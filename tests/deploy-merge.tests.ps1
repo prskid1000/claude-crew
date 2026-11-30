@@ -32,6 +32,10 @@ Expect "deploy merge: trunk = no merge; tag deploy pushes rel-<sha7> (retired {d
 @{ repos = @(@{ checkout = "$r/repo"; target = 'other'; deploys = @(@{ target = 'st'; branch = 'main'; from = @('main') }) }) } | ConvertTo-Json -Depth 5 | Set-Content $kl
 $o4 = pwsh @np $O deploy merge -Repo "$r/repo" -To st 2>&1 | Out-String
 Expect "deploy merge: no -From = deploys[].from before the repo target ($($o4.Trim()))" ($o4 -match 'source branch: main' -and $o4 -match 'trunk')
+$klSaved = Get-Content $kl -Raw   # repos[].targets: two main lines and no deploys[].from = a stop naming both, never the default; -From passes
+@{ repos = @(@{ name = 'shop'; checkout = "$r/repo"; target = 'other'; targets = @(@{ branch = 'main'; paths = @('web/**') }); deploys = @(@{ target = 'st'; branch = 'main' }) }) } | ConvertTo-Json -Depth 6 | Set-Content $kl
+$o4m = pwsh @np $O deploy merge -Repo "$r/repo" -To st 2>&1 | Out-String; $o4mc = $LASTEXITCODE; $o4f = pwsh @np $O deploy merge -Repo "$r/repo" -To st -From main 2>&1 | Out-String; Set-Content $kl $klSaved
+Expect "deploy merge: several main lines without deploys[].from stop (exit 2, lines named), -From passes ($($o4m.Trim()) | $($o4f.Trim()))" ($o4mc -eq 2 -and $o4m -match '2 main lines \(other, main\)' -and $o4m -match 'nothing merged' -and $o4f -notmatch 'main lines')
 # a deploy branch: -Push refused (nothing reaches it); -Mr pushes deploy/<env> (one per env), opens the MR (method merge = squash off), merges on green
 $stagingTip = "$(git -C "$r/origin.git" rev-parse staging)".Trim(); $hostLog = Join-Path (Kd) 'host.log'; $hostPs = Join-Path (Kd) 'host.ps1'
 Set-Content $hostPs @'

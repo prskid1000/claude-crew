@@ -110,12 +110,16 @@ $mg0 = (Get-Content (Join-Path (Get-KitPath briefs) b1.md) -Raw) -notmatch 'Migr
 Remove-Item (Join-Path (Get-KitPath briefs) b1.md); $null = Invoke-BugBrief -Task b1 -Repos w 3>$null 2>$null; "m:$($mg0 -and (Get-Content (Join-Path (Get-KitPath briefs) b1.md) -Raw) -match 'Migration range')"; $__cfg = $cfg0
 $klx = Join-Path (Split-Path (Split-Path $args[0])) 'crafty/kit.local.json'; $kl0 = Get-Content $klx -Raw; '{"repos":[{"checkout":"C:/w"}]}' | Set-Content $klx
 "e:$(try { $null = Invoke-BugBrief -Task b1 3>$null 2>$null; 'no throw' } catch { "$_" -match 'no repos in kit.local.json' })"; Set-Content $klx $kl0   # no repo name anywhere: an error
+'{"repos":[{"name":"w","checkout":"C:/w","target":"m","targets":[{"branch":"u","paths":["web/**"]}]}]}' | Set-Content $klx   # several main lines: all named with their paths, -Repos w@u pins one
+Remove-Item (Join-Path (Get-KitPath briefs) b1.md); $null = Invoke-BugBrief -Task b1 -Repos w 3>$null 2>$null; $ml1 = Get-Content (Join-Path (Get-KitPath briefs) b1.md) -Raw
+Remove-Item (Join-Path (Get-KitPath briefs) b1.md); $null = Invoke-BugBrief -Task b1 -Repos w@u 3>$null 2>$null; $ml2 = Get-Content (Join-Path (Get-KitPath briefs) b1.md) -Raw; Set-Content $klx $kl0
+"l:$($ml1 -match '\| `m` by default, else `u` for web/\*\*' -and $ml2 -match '\| `C:/w` \| `u` \|' -and $ml2 -notmatch 'by default')"
 function Get-TrackerTask { @{ name = 'E500'; description = "## Failed checks`n### C1 — a`n**Saw:** x`n### C2 — b`n**Saw:** y`n### C3 — c`n**Saw:** z" } }
 $null = Invoke-BugBrief -Task b1 -Repos w -Only C1, C2 -Skip 'C2=web; api area' 3>$null; $bt = Get-Content (Join-Path (Get-KitPath briefs) b1.md) -Raw
 "o:$($bt -match '(?s)## Failed checks\s+- \*\*C1\*\*[^\n]*\n\n## Not yours \(coordinator\)\s+- \*\*C2\*\* — web; api area\s+- \*\*C3\*\* — outside -Only')"
 "n:$(try { Invoke-BugBrief -Task b1 -Repos w -Only C9 3>$null; 0 } catch { "$_" -match 'no check C9 ' })"
 '@ @($bbScript); Remove-Item $kl
-Expect-Each $bb 'bugbrief without check headings: the task is the check, -Agent B-<task>, -Repos from its MRs, else the configured repos; -Only / -Skip -> a Not yours list (a ; in a why kept), an unknown id = error; no repo name anywhere = error; Migration range only with a configured tool (#)' 'd', 'r', 'm', 'e', 'o', 'n'
+Expect-Each $bb 'bugbrief without check headings: the task is the check, -Agent B-<task>, -Repos from its MRs, else the configured repos; -Only / -Skip -> a Not yours list (a ; in a why kept), an unknown id = error; no repo name anywhere = error; Migration range only with a configured tool; repos[].targets: every main line named with its paths, w@u pins one (#)' 'd', 'r', 'm', 'e', 'o', 'n', 'l'
 # Waste (context.tests: its cap): every item tagged (fixable / open / fixed / ignored, reason), fixable first; a pattern in 2 runs -> one
 # retro signal (then open); a win signal "fixed in <sha>" -> fixed; per-role columns of the role heat map
 $wz = Invoke-PsTest waste @'

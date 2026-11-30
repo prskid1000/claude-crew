@@ -63,7 +63,9 @@ $rows = foreach ($spec in $Repos) {
   if (-not $repo) { throw "unknown repo '$r' (kit.local.json repos: $(@($cfg.repos.name) -join ', '))" }
   # must not borrow the default's linked deps
   $deps = if ($branch -and $branch -ne $repo.target) { "a checkout on ``$branch`` (not ``$($repo.linkFrom)``, which is on ``$($repo.target)``; crafty.ps1 wt warns on a mismatch)" } elseif ($repo.linkFrom) { "``$($repo.linkFrom)`` (-LinkFrom)" } else { 'main checkout' }
-  "| $($repo.name) | ``$($repo.checkout)`` | ``$(if ($branch) { $branch } else { $repo.target })`` | $deps |"
+  # repos[].targets: several main lines, the fix goes to the line of the paths it touches (-Repos <repo>@<branch> pins one)
+  $line = if ($branch -or -not @($repo.targets).Count) { "``$(if ($branch) { $branch } else { $repo.target })``" } else { "``$($repo.target)`` by default, else " + ((@($repo.targets) | ForEach-Object { "``$($_.branch)`` for $(@($_.paths) -join ', ')" }) -join '; ') + ' (pin one: -Repos <repo>@<branch>)' }
+  "| $($repo.name) | ``$($repo.checkout)`` | $line | $deps |"
 }
 $ids = ($checks | ForEach-Object id) -join ', '
 # only what the config declares: a migration tool (repos[].migrations, migrations.tool, localEnv db.migrations) or -Range; an app lane (qa.lanes kind app)
