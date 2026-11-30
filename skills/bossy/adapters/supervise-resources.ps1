@@ -14,7 +14,7 @@ Sections: L16 builds · L60 supervise · L370 shells · L556 page · L1057 relea
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
-# keys with 3 failed builds in a row -> @{ key; who }, unless 60+ min old, agent gone or it built that dir green since
+# keys with 3 failed builds in a row -> @{ key; who }, unless 60+ min old, agent gone or green since
 function Get-KitBuildFailures($Hist, [datetime]$Now, $Log = @(), [int]$Minutes = 60) {
   if (-not $Hist) { return }
   foreach ($k in @($Hist.Keys)) {
@@ -26,7 +26,7 @@ function Get-KitBuildFailures($Hist, [datetime]$Now, $Log = @(), [int]$Minutes =
     [pscustomobject]@{ key = $k; who = $who }
   }
 }
-# over gate.buildsPerHour: the batching rule to that owner's inbox, once an hour (its gate prints it: a workflow step never beat it in)
+# over gate.buildsPerHour: the batching rule to that owner's inbox, once an hour
 function Send-KitBuildsRule([string]$Owner, [int]$N, [int]$Max, [datetime]$Now) {
   if (-not (Test-KitBoardAgent $Owner)) { return }   # a worktree-name owner: nobody reads its inbox
   $f = Get-InboxFile $Owner; $last = @(if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } } | Where-Object { "$($_.ref)" -eq 'gate.buildsPerHour' } }) | Select-Object -Last 1
@@ -58,7 +58,7 @@ function Invoke-KitCacheFlush([Alias('WaitMinutes')][int]$WaitMin, $Mem, [dateti
 }
 
 # ---- supervise: resource flags and report rows
-# a run is live while a holder lives or its folder was written within stuckMinutes (a resumed run keeps its folder; lib Get-KitWorkflowStop)
+# a run is live while a holder lives or its folder was written within stuckMinutes (a resumed run keeps its folder)
 function Test-KitRunLive($Dir, $Records) {
   if (@($Records | Where-Object { $_ -and (Test-KitHolder $_) -eq $true }).Count) { return $true }
   $q = (Get-Date).AddMinutes(-[double](Get-KitParam 'supervise.stuckMinutes')); "$Dir" -and [bool]@(Get-ChildItem -LiteralPath "$Dir" -Filter '*.jsonl' -File -ErrorAction SilentlyContinue | Where-Object LastWriteTime -gt $q).Count
@@ -82,8 +82,8 @@ function Get-KitQaQuestionFlags([datetime]$Now = (Get-Date)) {
       [pscustomobject]@{ level = 'WATCH'; kind = 'QA QUESTION'; who = "$run $($q.c)"; age = "$([int]$age) min"; problem = $q.x; what = "QA QUESTION · $run $($q.c): $($q.x)"
         action = "Answer it: pokey.ps1 lead-notes add -RunDir $($nf.DirectoryName) -Code $($q.c) -Text '<answer>'" } } }
 }
-# every ACT / WATCH flag's age (owner 2026-11-19) = since its text (Get-KitFlagKey: counts vary) first showed; supervise-state
-# flagSeen keeps first + last seen, an entry unseen for 2 h drops (a skipped section keeps its age); a producer's own age wins
+# every ACT / WATCH flag's age = since its text (Get-KitFlagKey: counts vary) first showed; supervise-state
+# flagSeen keeps first + last seen, unseen 2 h drops (a skipped section keeps its age); a producer's own age wins
 function Set-KitFlagAge($Flags, $State, [datetime]$Now) {
   $seen = if ($State.flagSeen -is [Collections.IDictionary]) { $State.flagSeen } else { @{} }; $keep = @{}
   $gapMin = [double](Get-KitParam 'supervise.flagGapMinutes'); $keepH = [double](Get-KitParam 'supervise.flagKeepHours')
@@ -636,7 +636,7 @@ function Write-KitSuperviseHtml($d, [string[]]$Sweep, [string]$Next) { try {
   $stats.settings = Get-KitSuperviseSettings $stats.params   # defaults + local overrides + learned params: never an empty section
   $stats.waste = @(try { Get-KitWasteItems @(Get-KitContextSteps $usage) | Select-Object tag, why, role, who, run, kind, tokens, what, runs } catch { $serr.Add("waste: $($_.Exception.Message)") })   # the Waste panel's items and tags
   $stats.gate = try { Get-KitGateStats $d.at @($d.resources) -StatsFrom $statsFrom } catch { $serr.Add("gate: $($_.Exception.Message)") }
-  $stats.waits = try { Get-KitLeaseWaits $d.at -StatsFrom $statsFrom } catch { $null }; $stats.qa = try { Get-KitQaDays $d.at -StatsFrom $statsFrom } catch { $null }; $stats.cpu = try { Update-KitCpuStats $prior.stats.cpu $d.at @($d.shells) @($d.resources) } catch { $serr.Add("cpu: $($_.Exception.Message)"); $prior.stats.cpu }   # adapters/supervise-stats.ps1
+  $stats.waits = try { Get-KitLeaseWaits $d.at -StatsFrom $statsFrom } catch { $null }; $stats.qa = try { Get-KitQaDays $d.at -StatsFrom $statsFrom } catch { $null }; $stats.plan = try { Get-KitPlanDays $d.at } catch { $null }; $stats.cpu = try { Update-KitCpuStats $prior.stats.cpu $d.at @($d.shells) @($d.resources) } catch { $serr.Add("cpu: $($_.Exception.Message)"); $prior.stats.cpu }   # adapters/supervise-stats.ps1
   $stats.writes = try { $wc = Get-Content -LiteralPath (Join-Path (Get-KitPath cache) 'supervise-writes.json') -Raw | ConvertFrom-Json; if ($wc.at) { Get-KitWriteView @($wc.samples) @(Get-Content -LiteralPath (Get-KitPath disk-writes) -ErrorAction SilentlyContinue | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } }) $d.at } } catch { $null }   # Get-KitSuperviseFlagsWrites; history: Update-KitWriteHistory
   $stats.flagHours = try { Update-KitFlagHours $prior.stats.flagHours $d.at $fl } catch { $serr.Add("flag hours: $($_.Exception.Message)"); @($prior.stats.flagHours) }   # the flags heatmap: 24 h (history keeps 12 sweeps)
   # a failed source keeps its last data or none: the sweep says which, never a silent stale section
@@ -779,7 +779,7 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages) {
   # Kit health's group line (owner 2026-11-25)
   $fdW = @(for ($i = 0; $i -lt 7; $i++) { if ([int]$fd[$i]) { [pscustomobject]@{ d = $d7[$i]; n = [int]$fd[$i] } } }) | Sort-Object { -$_.n } | Select-Object -First 1
   $khEx = if ($fdW) { "$(& $s7 $fd) agents failed, most on $($fdW.d) ($($fdW.n))" } else { 'all green: no agent failed' }
-  $dayMore = @(Get-KitQaDayRows $st.qa) + @($UP.dayRows) + @(@{ hd = 'Kit health'; g = 'kit'; ex = (& $e $khEx) }) + @($hRows) + @(Get-KitDiskDayRows $st.writes $diskW $dDays) + @(Get-KitRepoDayRows $st.repos $st.sync $lv $d7 $rTot)
+  $dayMore = @(Get-KitQaDayRows $st.qa) + @(Get-KitPlanDayRows $st.plan) + @($UP.dayRows) + @(@{ hd = 'Kit health'; g = 'kit'; ex = (& $e $khEx) }) + @($hRows) + @(Get-KitDiskDayRows $st.writes $diskW $dDays) + @(Get-KitRepoDayRows $st.repos $st.sync $lv $d7 $rTot)
   # a command on one line, cut at 120 chars with an ellipsis in the text (no CSS clip), the whole one a click away
   $cmdCell = { param([string]$c) $full = "$c".Trim(); $one = $full -replace '\s+', ' '; if ($one -eq $full -and $one.Length -le 120) { return $one }
     $hd = if ($one.Length -gt 120) { $one.Substring(0, 119).TrimEnd() + '…' } else { $one }

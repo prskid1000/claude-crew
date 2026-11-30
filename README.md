@@ -498,6 +498,7 @@ flowchart LR
   skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_supervise_stats_ps1["supervise-stats.ps1"]
   skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_task_clock_ps1["task-clock.ps1"]
   skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_task_rollup_ps1["task-rollup.ps1"]
+  skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_testplan_ps1["testplan.ps1"]
   skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_track_rebuild_ps1["track-rebuild.ps1"]
   skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_usage_ps1["usage.ps1"]
   skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_waits_ps1["waits.ps1"]

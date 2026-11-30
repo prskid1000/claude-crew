@@ -26,11 +26,12 @@ description: "Load when: you are the main session routed here: launching or supe
 State every run shares (STATE.md): launch record (`bossy.ps1 launch`), agent board (`board`), tracking (`track`),
 decisions (`decide`), contracts (`<brief>.contracts.md` or `<runDir>/lead-notes.md`), the run report (`report -Run <id>`), agent
 checkpoints (`crafty.ps1 checkpoint`), your own program state (`bossy.ps1 program set|get -Program <name>`: phases -> runs, MRs,
-synced; never only in the session). Both
+synced). Both
 workflows return `{ agents|results, deployBatch?, decisions?, retroDue }`.
 What happened when, who called what: `bossy.ps1 audit -Run <run|wf id> | -Agent <id> | -Task <id> [-Since 2h]` (one
-line per step, call, block, decision, deploy; never read journals or logs). Tunables learn live
-(supervise -AutoFix; `params.registry.json`). Launch by path:
+line per step, call, decision, deploy; never read journals). Tunables learn live
+(supervise -AutoFix; `params.registry.json`). /testy: `plan` first, relay its PLAN line;
+never a fixed cap or `maxMinutes`. Launch by path:
 `Workflow({ scriptPath: "<kit>/workflows/<wf>.js", args })` with `kitDir` (absolute); buildy / testy: `mandate` (owner's words).
 
 **Dev flow** (/buildy = `devy` -> `revy` -> CI -> merge -> `devy` (doc, tracker), or one `devy`, or you on a small change;

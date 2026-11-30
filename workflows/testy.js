@@ -11,24 +11,10 @@ export const meta = {
  ],
 }
 
-// Sections: L16 args · L80 record-args · L100 prepare · L130 config · L159 prompts · L248 local · L276 app · L306 test-prompt ·
-//   L364 verify · L426 run-item · L605 pool · L627 budget · L668 run · L722 learn
+// Sections: L16 args · L66 record-args · L86 prepare · L116 config · L145 prompts · L234 local · L262 app · L292 test-prompt ·
+//   L354 verify · L416 run-item · L595 pool · L617 budget · L668 run · L724 learn
 // ---- args: the run's input
-/* args, one of:
-1. Select (Prepare, pokey L1): { select: { statuses?: ['promoted', 'inTest'] (default inTest, else the next on-role), lists?, tasks?, exclude?, mine? },
- target: '<targets.local.json name | qa.targets group>', kitDir, name?, mandate? }
-2. Short form (preferred): { runDir, kitDir (absolute: every form), only?: [codes], lanes?, instance?: 'w2' (an extra worker), batch?: <items per run; the rest -> next>, maxMinutes?: <wall clock>, config?: { tiers, models } (bossy.ps1 recover: a resume) }
-3. Full run.json (+ runDir; also written to <runDir>/run.json for pokey.ps1 finalize):
-{ runDir: '<runtime>/work/qa-runs/<run>', kitDir: '<abs .claude>', title: '<doc names, bug titles>', target: '<targets name>',
- tester: 'Full Name', mandate: ['<the request, verbatim>'], context: '<builds, accounts, data, screens>', contextFiles: ['<read first>'],
- envLines: ['Web: ...'], tracker: { list, parent: '<ask of parentless tasks>', owner, closeStatus: 'closed' },
- outOfScope: ['<channel>'] (default qa.outOfScope), <lane>Parallel (webParallel, apiParallel): a lane's parallel cap, verify: true (false: no FAIL re-test),
- learn: true | 'auto', lanes: [{ n, name, serial, user, notes }] (phoney), devices: 'android' | 'none',
- localEnv: '<local env of the run>' (envy), envFixCycles: 2, envFixWaitMinutes: 300,
- items: [{ code: 'F2', title, guideFile, lane: '<qa.lanes name>' (default: the first; unknown: refused), target?, localEnv?, localParts? (MRs with no build on the target: their checks run on the local env), services? (leased, nothing else), subtasks: [{ id, name, mrs: '!12, !34' }],
-  retest: false, only: ['L3'], skipClose: false (test + verify only; the lead publishes), alsoWeb: false, extra, taskFiles: [],
-  model?, effort? (TEST step), role? (its seat login's role; default qa.userRecipes seats.roles.<lane>) }],
-} */
+// args (select form, short form { runDir, kitDir, only?, batch?, maxMinutes?, config? }, full run.json): skills/pokey/lead.md "testy.js args"
 // kit paths by name: the same names and values as skills/crafty/kit.example.json _paths (kit-lint RUNTIME-MAP keeps them equal)
 const KP = {"runtime": {"launches": "work/launches/", "qa-runs": "work/qa-runs/"}, "durable": {"tasks": "tasks/"}}
 const say = (it, s) => log(`${it.code}: ${s}`)
@@ -308,6 +294,9 @@ LANE "${laneOf(it)}" (kind ${k}): drive it with the tools ${QA}/SKILL.md names f
 const CHECK = (it, extra = '') => `& '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -Check -FixNames${extra}`
 const CHECK_FAILS = 'It prints EXIT=1 (plus a FAILED line: it crashed, read the error) =evidence named in it is missing, a name it could not fix, duplicate check ids, a human testing doc row no check covers (give a check its row id or case), or a doc check without a screenshot (run it from the UI and capture it)'
 
+// the plan's numbers and speed levers for one tester (bossy.ps1 plan): pace, API-first, one login session
+let PLANJ = null
+const planBlock = (it) => { const t = PLANJ && (PLANJ.tasks || []).find((x) => x.code === it.code); return t ? `PLAN: about ${Math.round(t.p50)} min (p90 ${Math.round(t.p90)}) for ${t.checks} checks. Fastest safe path: ${(PLANJ.levers || []).slice(0, 2).join('; ')}. Past the p90 with checks left: record them NOT_TESTED with their cause rather than running on.` : '' }
 function testPrompt(it, L) {
  return `You are checky (role test, kind ${it.retest ? 'regression' : 'task'}). Test ONE tester guide on the test environment and return a verdict per check.
 
@@ -323,6 +312,7 @@ ${COMMON(it)}
 ${laneBlock(it, L)}
 ${(it.taskFiles || []).length ? 'Task details (fix description, how-to-test comments, earlier evidence): ' + it.taskFiles.join(' , ') + '\nEvidence links in them (videos, recordings, screenshots): pokey.ps1 evidence index <link> first; frames marked unread: run vidy -> spawn vidy (R19) with the task, its testing doc and your question; use its report (read-chunk only to check one point).' : ''}
 ${it.extra || ''}
+${planBlock(it)}
 ${it.only ? `SCOPE: test ONLY these checks: ${it.only.join(', ')}. Return only those.` : 'Work through ALL checks in the guide. Return every check with the guide\'s own numbers.'}
 Return checks, findings, setup_changes and data_created.
 For a check you ran more than once (LLM-driven / timing: 5+), set attempts and window (conditions + UTC times): a verifier must
@@ -634,6 +624,13 @@ const PLAN = [...R.items.map((it) => `checky/${it.model || PM('test')}:1,checky/
 const REC = await recordArgs(RUN0, R.runDir, 'Test', PLAN)
 takeConfig(REC)
 Object.assign(BUD, jl('BUDGET', REC)); BUD.unit = BUD.estimate / R.items.length
+// bossy.ps1 plan (launch -Self prints PLAN <json>): order, pool per lane, run budget = predicted p90 + margin; none (old launch, no history file): the old limits
+PLANJ = jl('PLAN', REC) || null
+if (PLANJ) {
+ log(`${PLANJ.line}`)
+ const at = (c) => { const i = (PLANJ.order || []).indexOf(c); return i < 0 ? 9999 : i }
+ R = { ...R, items: [...R.items].sort((a, b) => at(a.code) - at(b.code)) }
+}
 // the caller's run options carry into next (a short-form call reads the rest from run.json)
 const OPTS = Object.fromEntries('maxMinutes devices verify learn webParallel apiParallel skipClose context contextFiles outOfScope envFixCycles envFixWaitMinutes alsoTargets'.split(' ').filter((k) => ARGS0[k] !== undefined).map((k) => [k, ARGS0[k]]))
 const nextCall = (only, extra) => ({ scriptPath: `${KIT}/workflows/testy.js`, args: { runDir: R.runDir, kitDir: K0, ...OPTS, ...(only && { only }), ...(ARGS0.lanes && { lanes: ARGS0.lanes }), ...(ARGS0.instance && { instance: ARGS0.instance }), ...extra } })
@@ -647,10 +644,13 @@ async function measure(phaseName) {
  const r = await runStep(`& ${ORCH} budget -Run '${RUN0}' -Json`, 'budget', phaseName).catch(() => null)
  try { const j = JSON.parse(r.output); BUD.spent = j.spent; BUD.min = j.minutes; BUD.guess = 0 } catch (e) {}
 }
-// wall-clock cap per launch (2026-11-25: "90 min" ran 4.5 h): args.maxMinutes, else budget.runMinutes
-const CAPMIN = +R.maxMinutes || +BUD.runMinutes || 0
+// wall-clock budget per launch (2026-11-25: "90 min" ran 4.5 h; owner 2026-11-30: a fixed cap does not fit): args.maxMinutes, else the plan's p90 + margin, else budget.runMinutes
+const CAPMIN = +R.maxMinutes || (PLANJ && +PLANJ.budgetMin) || +BUD.runMinutes || 0
+// the first wave of a planned run starts at minute 0: no clock read (a step) for it
+let FREE = PLANJ && !R.maxMinutes ? Object.values(PLANJ.pool || {}).reduce((a, b) => a + b, 0) : 0
 async function late(ph) {
  if (!CAPMIN || BUD.late) return !!BUD.late
+ if (FREE > 0) { FREE--; return false }
  BUD.m = BUD.m || measure(ph).then(() => { BUD.m = null }); await BUD.m
  if (BUD.min >= CAPMIN && !BUD.late) { BUD.late = true; log(`TIME CAP ${BUD.min}/${CAPMIN} min: no new step; unstarted items -> next`) }
  return !!BUD.late
@@ -672,11 +672,11 @@ if (odd.length) throw new Error(`testy.js: unknown lane(s) ${[...new Set(odd.map
 const lanes = LN.map((n, i) => ({ n, i, c: QL[n], items: R.items.filter((it) => laneOf(it) === n) }))
 // a lane's cap: args <lane>Parallel, else qa.lanes.<lane>.parallel, else free RAM (seat capacity), never login count
 const CAP = {}
-for (const l of lanes.filter((x) => x.items.length > 1 && !x.c.devices && !R[`${x.n}Parallel`] && !x.c.parallel)) {
+for (const l of lanes.filter((x) => x.items.length > 1 && !x.c.devices && !R[`${x.n}Parallel`] && !x.c.parallel && !(PLANJ && PLANJ.pool && PLANJ.pool[x.n]))) {
  const r = await runStep(`& ${Q} seat capacity -Kind ${l.n}`, `capacity:${l.n}`, 'Test').catch(() => null)
  CAP[l.n] = +((/CAPACITY \S+ (\d+)/.exec((r && r.output) || '') || [])[1]) || 0
 }
-const par = (l) => R[`${l.n}Parallel`] || l.c.parallel || CAP[l.n] || 5
+const par = (l) => R[`${l.n}Parallel`] || (PLANJ && PLANJ.pool && PLANJ.pool[l.n]) || l.c.parallel || CAP[l.n] || 5
 const devLanes = lanes.filter((l) => l.c.devices && l.items.length)
 if (devLanes.length && !LANES.length && !NODEV) throw new Error(`${devLanes.map((l) => l.n).join(', ')} items need args.lanes (one per device + its login; agents lease and boot them) or devices: none`)
 log(`verify ${VERIFY ? 'on' : 'off'}, learn ${LEARN}`)
@@ -717,6 +717,8 @@ await measure('Test')
 if (LANES.length) await runStep(`& ${ORCH} release -Agent '${LANES.map(LEASE).join(',')}' -Reason 'agent finished'`, 'release:lanes', 'Close').catch(() => null)   // backstop: idempotent
 // the run's seat logins are deactivated (a crashed run: bossy.ps1 cleanup deactivates idle ones)
 await runStep(`& ${Q} seat cleanup -RunDir '${R.runDir}'`, 'seat-logins', 'Close').catch(() => null)
+// actual against predicted minutes per task -> .state/qa-times.jsonl: the next plan and the dashboard learn from it
+await runStep(`& ${ORCH} plan -Record -RunDir '${R.runDir}'`, 'plan-record', 'Close').catch(() => null)
 log('DONE: ' + all.map((r) => r.summary || (r.skipped ? `${r.code}: skipped (other worker)` : `${r.code}: ${r.error}`)).join(' | '))
 
 // ---- learn: signals for /tidy
@@ -724,7 +726,7 @@ log('DONE: ' + all.map((r) => r.summary || (r.skipped ? `${r.code}: skipped (oth
 phase('Learn')
 // every finished run ends with a retro (bossy E10)
 const retroDue = (results) => { log('RETRO DUE: run /tidy (bossy E10) once no other workflow of this session runs'); return { results, unpublished: results.filter((r) => r.unpublished || r.error).map((r) => r.code), envFixOpen: results.filter((r) => r.envFixOpen).map((r) => r.code), retroDue: true,
- budget: { cap: BUD.cap, estimate: BUD.estimate, spent: BUD.spent, stopped: BUD.stop, ...(CAPMIN && { minutes: BUD.min, capMinutes: CAPMIN, timeCapped: !!BUD.late }) }, ...(STOPPED.length + LATER.length ? { next: nextCall([...STOPPED, ...LATER]) } : {}) } }
+ budget: { cap: BUD.cap, estimate: BUD.estimate, spent: BUD.spent, stopped: BUD.stop, ...(PLANJ && { plan: { wallP50: PLANJ.wallP50, wallP90: PLANJ.wallP90, budgetMin: PLANJ.budgetMin, basis: PLANJ.basis } }), ...(CAPMIN && { minutes: BUD.min, capMinutes: CAPMIN, timeCapped: !!BUD.late }) }, ...(STOPPED.length + LATER.length ? { next: nextCall([...STOPPED, ...LATER]) } : {}) } }
 const eventful = all.some((r) => r.error || r.eventful)
 if (LEARN === false || (LEARN === 'auto' && !eventful)) {
  await runStep(`& ${ORCH} cleanup -Quiet`, 'cleanup', 'Learn')

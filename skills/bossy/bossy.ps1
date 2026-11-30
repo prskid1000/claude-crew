@@ -9,6 +9,7 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
     stop at checkpoints; paused / crashed runs back; another live coordinator's runs only with -Everyone
   program set|get|list -Program <name> [-Key <k>] [-Value <v>]   the coordinator's program state in .state
   param show|history|learn|pin|unpin|freeze|reset|approve [<key>] [<value>] [-Context] [-Json]   learned parameters
+  plan -Workflow testy (-RunDir | -Tasks <ids>) [-Target] [-Out] | -Record -RunDir   test minutes, pool, order; -Record: actual vs predicted
   budget [-Model] [-Plan 'role/model:n,..'] [-Run <run>] [-Usage] [-Json]   agent budget, run cap + spend; -Usage: page usage
   usage -Context [-Agent <id> | -Run <run> | -Type <role>] [-Since 24h|7d] [-Json] [-Refresh]   context per agent: start, peak, sources, waste
   track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] | run [-Detail] | show|status [-Task] | ignore -Mrs -Reason   task <-> MRs; promoted when all merged and every launched area delivered (add: at once; -HoldPromotion '' releases)
@@ -32,9 +33,9 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   heartbeat [install|uninstall|status|tick] · health · setup [-Exclude] [-WriteLocal] [-Allow] [-BrowserPolicy [-Undo|-Clean]] · guard-sendmessage · prepush · precommit   hooks and install
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
-Sections: L40 init · L51 board · L260 budget · L290 launch · L522 recover · L611 pause · L622 resume · L689 program · L717 param ·
-  L723 track · L1116 supervise · L1469 report · L1549 audit · L1609 storage · L1612 bugbrief · L1614 cleanup · L1701 learn ·
-  L1730 decide · L1904 debate · L1948 health · L2021 setup
+Sections: L41 init · L52 board · L261 budget · L291 launch · L524 recover · L613 pause · L624 resume · L691 program · L719 param ·
+  L725 track · L1118 supervise · L1471 report · L1551 audit · L1611 storage · L1614 bugbrief · L1616 cleanup · L1703 learn ·
+  L1732 decide · L1906 debate · L1950 health · L2023 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -161,7 +162,7 @@ switch ($Action) {
     }
     "SESSION $tok   (pass -Session $tok to beat / check / leave)"
     $act = @(Active | Where-Object session -ne $tok)
-    # rows: your run and whoever shares a claim; other runs one line (the whole board cost a joining agent 1-2.6k tokens, 2026-11-26)
+    # rows: your run and whoever shares a claim; other runs one line
     $near = @($act | Where-Object { ($Run -and "$($_.run)" -eq "$Run") -or @(Split-KitList $_.worktrees | ForEach-Object { Norm $_ } | Where-Object { $_ -and $_ -in $myClaims }).Count })
     $far = @($act | Where-Object { $_ -notin $near })
     if ($Type -eq 'coordinator' -or -not $far.Count) { Print $act }
@@ -173,7 +174,7 @@ switch ($Action) {
     $w = @(Warnings ([pscustomobject]$me) $act)
     if ($w) { 'WARNINGS:'; $w | ForEach-Object { "  $_" } }
     $c = if ($Contracts) { $Contracts } else { (Active | Where-Object { $_.run -eq $Run -and $_.contracts } | Select-Object -First 1).contracts }
-    # a pointer, not a dump: the brief's readers Read it once (devy.md), the rest never needed it (2.5k tokens per join)
+    # a pointer, not a dump: the brief's readers Read it once (devy.md), the rest never needed it
     if ($c -and (Test-Path $c)) { "CONTRACTS: $c ($(@(Get-Content $c).Count) lines): Read it if your task uses it, and again before every push" }
     "budget: $($bg.tool) $(if ($bg.model) { $bg.model } else { '(default model)' }) $($bg.budget) tokens, handoff at $($bg.handoff) ($($bg.capBy)), never earlier; instructions cap $($bg.instrCap); design window $($bg.design) (no stop)"
   }
@@ -320,6 +321,7 @@ if ($Self) {
   "RECORDED $leaf $Run (fnv $got)"; $ln
   if (-not $prev -or $prev.completed -or $prev.paused) { Clear-KitPauseFor $Run }
   if ($leaf -like 'buildy*') { $ln += ($tl = Format-KitLaunchLines (Invoke-KitLaunchTaskSteps $a $Run $sf)); $tl }   # TASKS REFUSED: buildy.js refuses; AREA TASK lines
+  if ($leaf -like 'testy*') { Get-KitLaunchPlanLines $a $rec.runDir }
   Get-KitLaunchSum $ln   # last: a relay cut short or re-worded (task lines too) is refused
   exit 0
 }
@@ -756,7 +758,7 @@ if ($Action -eq 'status') { $Action = 'show' }   # agents typed status 3x (retro
 # throw is swallowed under SilentlyContinue
 function Fail([string]$m) { Stop-KitVerb "track: $m" 1 }
 if ($Action -eq 'ignore') { Add-KitMrIgnore @(Split-KitList $Mrs) $Reason
-  # an MR of a task stays in its MR set: name the verb that drops it (a task waited on a closed, ignored MR)
+  # an MR of a task stays in its MR set: name the verb that drops it
   $igTasks = (Read-KitTracking).tasks; foreach ($igR in @(Split-KitList $Mrs | ForEach-Object { NormRef $_ })) { foreach ($igT in @($igTasks.Values | Where-Object { @($_.mrs | ForEach-Object { NormRef $_ }) -contains $igR })) { "NOTE $igR is an MR of task $($igT.task): ignore only hides it from the untracked-MR watch; to drop it from the task: bossy.ps1 track remove -Task $($igT.task) -Mrs $igR" } }; return }
 if ($Action -eq 'show') { $rows = (Read-KitTracking).tasks
   foreach ($id in @(if ($Task) { NormTask $Task } else { $rows.Values | Where-Object { -not $_.done } | ForEach-Object task })) { $o = $rows[$id]; if (-not $o) { Fail "show: $Task untracked" }
@@ -2147,6 +2149,7 @@ if ($MyInvocation.InvocationName -ne '.') {  # dot-sourced (tests): functions on
     'resume' { Invoke-KitVerb Invoke-Resume $__rest }
     'program' { Invoke-KitVerb Invoke-Program $__rest }
     'param' { Invoke-KitVerb Invoke-Param $__rest }
+    'plan' { Invoke-KitVerb Invoke-Plan $__rest }
     'budget' { Invoke-KitVerb Invoke-Budget $__rest }
     'usage' { Invoke-KitVerb Invoke-KitContextUsage $__rest }
     'heartbeat' { Invoke-KitVerb 'Invoke-KitOsBeat' $__rest }
