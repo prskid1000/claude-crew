@@ -311,7 +311,21 @@ foreach ($ptR in 'pa', 'pb') { git init -q --bare -b main "$ptB/$ptR.git"; git i
 & $J @{ repos = @(@{ name = 'pa'; checkout = "$ptB/pa"; target = 'main'; poolSize = 2 }, @{ name = 'pb'; checkout = "$ptB/pb"; target = 'main'; poolSize = 2 }); tracker = @{ type = 'none' }; pool = @{ total = 2 } } "$k/skills/crafty/kit.local.json"
 $ptL = { param($rp, $ag, $br) (pwsh @np $ptD wt lease -Repo $rp -Branch $br -Agent $ag -WaitMinutes 0 2>&1 | ForEach-Object { "$_" }) -join ' ' }
 $null = & $ptL pa devA1 f/a1; $null = & $ptL pa devA2 f/a2; $null = pwsh @np $ptD wt release -Agent devA1 2>&1
+# revy pass 2: no minimum idle age let two repos at the total thrash: a slot released just now stays (pool.evictIdleMinutes 30)
+$tidO = & $ptL pb devB1 f/b1
+Expect "pool.total: a slot released just now is not evicted (pool.evictIdleMinutes), the wait names the cap ($tidO)" ($tidO -match 'pool\.total 2 reached .*pool\.evictIdleMinutes 30' -and $tidO -notmatch 'new slot' -and @(git -C "$ptB/pa" worktree list).Count -eq 3)
+& $J @{ repos = @(@{ name = 'pa'; checkout = "$ptB/pa"; target = 'main'; poolSize = 2 }, @{ name = 'pb'; checkout = "$ptB/pb"; target = 'main'; poolSize = 2 }); tracker = @{ type = 'none' }; pool = @{ total = 2; evictIdleMinutes = 0 } } "$k/skills/crafty/kit.local.json"
 $ptO1 = & $ptL pb devB1 f/b1; $ptO2 = & $ptL pb devB2 f/b2; $ptLog = Get-Content (TkPath $k leases) -Raw
-Expect "pool.total: at the total a lease evicts another repo's free clean slot (logged), never a leased one; none -> the wait names the cap ($ptO1 | $ptO2)" ($ptO1 -match 'new slot pb·Falcon' -and $ptLog -match 'pool.total: evicted for pb' -and @(git -C "$ptB/pa" worktree list).Count -eq 2 -and $ptO2 -match 'pool\.total 2 reached \(all repos\)' -and $ptO2 -notmatch 'new slot')
+Expect "pool.total: at the total a lease evicts another repo's free clean slot (logged), never a leased one; none -> the wait names the cap ($ptO1 | $ptO2)" ($ptO1 -match 'new slot pb·Falcon' -and $ptLog -match 'pool.total: evicted for pb' -and @(git -C "$ptB/pa" worktree list).Count -eq 2 -and $ptO2 -match 'pool\.total 2 reached \(all repos' -and $ptO2 -notmatch 'new slot')
+# revy pass 2 (F2): two repos' leases racing for the last slot of the total (the test holds total.pool so both queue on it): one new slot
+foreach ($tccR in 'pc', 'pd') { git init -q --bare -b main "$ptB/$tccR.git"; git init -q -b main "$ptB/$tccR"; 'a' | Set-Content "$ptB/$tccR/a.txt"; Save-GitRepo "$ptB/$tccR" base; git -C "$ptB/$tccR" remote add origin "$ptB/$tccR.git"; git -C "$ptB/$tccR" push -q origin main 2>$null }
+& $J @{ repos = @(@{ name = 'pc'; checkout = "$ptB/pc"; target = 'main'; poolSize = 2 }, @{ name = 'pd'; checkout = "$ptB/pd"; target = 'main'; poolSize = 2 }); tracker = @{ type = 'none' }; pool = @{ total = 1 } } "$k/skills/crafty/kit.local.json"
+$tccHold = Start-Process $pwshExe "-NoProfile -Command . '$ptD'; Invoke-KitLocked (Join-Path (Get-KitPath wt-slots -Create) 'total.pool') { Start-Sleep 12 }" -PassThru -NoNewWindow
+Start-Sleep 2
+$tccP = foreach ($tccR in 'pc', 'pd') { Start-Process $pwshExe "-NoProfile -File `"$ptD`" wt lease -Repo $tccR -Branch f/$tccR -Agent dev$tccR -WaitMinutes 0" -PassThru -NoNewWindow -RedirectStandardOutput "$ptB/$tccR.out" -RedirectStandardError "$ptB/$tccR.err" }
+$null = $tccHold.WaitForExit(30000); foreach ($tccX in $tccP) { $null = $tccX.WaitForExit(120000) }
+$tccOut = @('pc', 'pd' | ForEach-Object { (Get-Content "$ptB/$_.out", "$ptB/$_.err" -Raw -ErrorAction SilentlyContinue) -join ' ' })
+$tccSlots = @(git -C "$ptB/pc" worktree list).Count + @(git -C "$ptB/pd" worktree list).Count - 2
+Expect "pool.total 1: two repos' concurrent leases make exactly one new slot ($($tccOut -replace '\s+', ' ' -join ' | '))" (@($tccOut | Where-Object { $_ -match 'new slot' }).Count -eq 1 -and $tccSlots -eq 1)
 Remove-TestKit $k
 Complete-Tests
