@@ -2,8 +2,9 @@
 <#
 kit-tests.ps1: offline kit tests (throw-away kit copies, local git repos, mocked CLIs, no real services).
 Runs tests/<area>.tests.ps1 files in parallel, one pwsh each; each area file also runs on its own.
-Usage: pwsh -NoProfile -File <kit>/tests/kit-tests.ps1 [-Area all|<any tests/<area>.tests.ps1>[,...]] [-Full] [-Slow] [-Detail] [-Detached]
- (none): the areas a change since the merge-base with origin/main reaches (Get-ChangedArea); -Full or -Area all (KIT_TESTS_FULL=1): every area.
+Usage: pwsh -NoProfile -File <kit>/tests/kit-tests.ps1 [-Area all|<any tests/<area>.tests.ps1>[,...]] [-Set essential|extended|all] [-Full] [-Slow] [-Detail] [-Detached]
+ (none): the areas a change since the merge-base with origin/main reaches (Get-ChangedArea), essential ones plus the extended ones that name a changed file; -Full, -Area all, -Set all (KIT_TESTS_FULL=1): every area (the 7-day idle run).
+ -Set essential: the essential areas (every area not listed in $extended below); -Set extended: the rest. Owner 2026-11-30: half the tests per change; an unused adapter, the dashboard, the local bench / model, media and rare edges are extended.
  -Slow: also the checks that need real tools and take seconds each (KIT_TESTS_SLOW=1, e.g. a real headless Chrome).
  -Detail: every area's full output here too (else a green area is one line; all of it in <runtime>/logs/kit-tests-last.txt).
  K79: a run ends with what started it (a process of its parent chain gone: the run, its areas and their children stop) and,
@@ -14,16 +15,18 @@ Outputs: the picked areas and why, per area its time and pass count (a failed or
  joins the area that builds its setup, as a table row.
 Exit codes: 0 pass · 1 a check failed or a TEST-DUP · 2 usage error.
 #>
-param([string[]]$Area = @(), [switch]$Slow, [switch]$Full, [switch]$Detail, [switch]$Detached)
+param([string[]]$Area = @(), [ValidateSet('', 'essential', 'extended', 'all')][string]$Set = '', [switch]$Slow, [switch]$Full, [switch]$Detail, [switch]$Detached)
 $ErrorActionPreference = 'Stop'
 if ($Slow) { $env:KIT_TESTS_SLOW = '1' }   # the area processes inherit it
 Set-Location -LiteralPath (Split-Path $PSScriptRoot)   # areas run in the kit under test: a cwd in another clone (the live kit) failed local-env-3, runtimes
 # the areas a change reaches: a test file -> its area; the runner, the harness, a crafty adapter or another non-.md file the harness
 # copies into every kit -> all; else the areas naming the file (+ its skill's script for an adapter, kitbag.py for kitbag_*; a
 # generated .<dir>/ file: the areas naming .<dir>/); a non-.md file no area names -> all. -Full (pre-push to main) closes the rest.
+$extended = @('android-swarm', 'api-auth', 'bossy-generic', 'dashboard', 'dashboard-2', 'data-cap', 'db-engine-presets', 'db-engine-presets-2', 'db-generic', 'devtools', 'disk-writes', 'flow-map', 'github', 'host-rest', 'kit-admin', 'kitbag','lint-arch', 'liquibase', 'local-bench', 'local-env', 'local-env-2', 'local-env-3', 'local-env-4', 'local-env-5', 'local-env-6', 'local-model', 'media-evidence', 'mysql-base-move', 'naming', 'os-timer', 'outcomes', 'params', 'pokey-visual', 'qa-config', 'render', 'reversy', 'runtimes', 'scaffold', 'specs', 'supervise-generic', 'task-clock', 'task-rollup', 'tools')   # not on each change (the essential set is every other area)
 function Get-ChangedArea([string]$KitDir, [string[]]$Known) {
+  $core = @($Known | Where-Object { $_ -notin $extended })
   $base = "$(git -C $KitDir merge-base HEAD origin/main 2>$null)".Trim()
-  if (-not $base) { return [pscustomobject]@{ areas = $Known; why = 'no merge-base with origin/main: all' } }
+  if (-not $base) { return [pscustomobject]@{ areas = $core; why = 'no merge-base with origin/main: essential' } }
   $changed = @(@(git -c core.quotepath=off -C $KitDir diff --name-only $base 2>$null) + @(git -c core.quotepath=off -C $KitDir ls-files --others --exclude-standard 2>$null) | Where-Object { $_ } | Select-Object -Unique)
   $harness = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'harness.ps1')); $texts = @{}; foreach ($a in $Known) { $texts[$a] = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "$a.tests.ps1")) }
   $pick = [Collections.Generic.List[string]]::new(); $whyAll = ''
@@ -31,12 +34,12 @@ function Get-ChangedArea([string]$KitDir, [string[]]$Known) {
   foreach ($f in $changed) {
     # lib.ps1 loads every crafty adapter into every script; another skill's adapter loads with its skill's script only
     $own = if ($f -match '^skills/(\w+)/adapters/' -and $Matches[1] -ne 'crafty') { "$($Matches[1]).ps1" } elseif ($f -match '^skills/bossy/(kitbag_\w+\.py|lint-vocab\.json)$') { 'kitbag.py' }
-    if ($f -match '^tests/(harness|kit-tests|hostverb-shim|test-mysql)\.ps1$|^skills/crafty/adapters/' -or (-not $own -and $f -notmatch '\.md$' -and $harness.Contains("'$f'"))) { $whyAll = $f; break }
+    if ($f -match '^tests/(harness|kit-tests|hostverb-shim|test-mysql)\.ps1$|^skills/crafty/adapters/' -or (-not $own -and $f -notmatch '\.md$' -and $harness.Contains("'$f'"))) { if (-not $whyAll) { $whyAll = $f }; continue }
     if ($f -match '^tests/(.+)\.tests\.ps1$') { if ($Matches[1] -in $Known) { $pick.Add($Matches[1]) }; continue }
     $hit = @(& $names (Split-Path $f -Leaf)); if ($own) { $hit += & $names $own }
-    if ($hit.Count) { $pick.AddRange([string[]]$hit) } elseif ($f -notmatch '\.md$') { $whyAll = "$f (no area names it)"; break }
+    if ($hit.Count) { $pick.AddRange([string[]]$hit) } elseif ($f -notmatch '\.md$' -and -not $whyAll) { $whyAll = "$f (no area names it)" }
   }
-  if ($whyAll) { return [pscustomobject]@{ areas = $Known; why = "$whyAll changed: all" } }
+  if ($whyAll) { return [pscustomobject]@{ areas = @($Known | Where-Object { $_ -in $core -or $_ -in $pick }); why = "$whyAll changed: essential + the extended areas naming a changed file" } }
   [pscustomobject]@{ areas = @($Known | Where-Object { $_ -in $pick }); why = "$($changed.Count) changed file(s) since origin/main" }
 }
 # the real python first on PATH: a shim (pyenv-win python.bat runs chcp) flips the console code page all areas share, and a
@@ -46,12 +49,13 @@ if ($pyReal) { $env:PATH = (Split-Path $pyReal) + [IO.Path]::PathSeparator + $en
 # one file per area; each dot-sources harness.ps1
 $files = @(Get-ChildItem $PSScriptRoot -Filter '*.tests.ps1' | Sort-Object Name | ForEach-Object Name)
 $all = @($files | ForEach-Object { $_ -replace '\.tests\.ps1$' })
-$Full = $Full -or $Area -contains 'all' -or ([bool]$env:KIT_TESTS_FULL -and -not $Area.Count)
-$areas = if ($Full) { $all } elseif ($Area.Count) { @($Area | ForEach-Object { $_ -split ',' } | Where-Object { $_ }) }
-if (-not $Full -and -not $Area.Count) {
+$Full = $Full -or $Area -contains 'all' -or $Set -eq 'all' -or ([bool]$env:KIT_TESTS_FULL -and -not $Area.Count -and -not $Set)
+$areas = if ($Full) { $all } elseif ($Set -and -not $Area.Count) { @($all | Where-Object { ($_ -in $extended) -eq ($Set -eq 'extended') }) } elseif ($Area.Count) { @($Area | ForEach-Object { $_ -split ',' } | Where-Object { $_ }) }
+if (-not $Full -and -not $Area.Count -and -not $Set) {
   $ch = Get-ChangedArea (Split-Path $PSScriptRoot) $all; $areas = @($ch.areas)
   "areas: $($ch.why) -> $($areas.Count) of $($all.Count)$(if ($areas.Count -lt $all.Count) { ' (-Full runs all)' })"
   if (-not $areas.Count) { 'no area tests what changed: nothing to run'; exit 0 } }
+if ($Set -and $Area.Count) { Write-Error 'kit-tests.ps1: -Set and -Area are exclusive' -ErrorAction Continue; exit 2 }
 $unknown = @($areas | Where-Object { $_ -notin $all })
 if (-not $areas -or $unknown) { Write-Error "kit-tests.ps1: unknown or no area(s) '$($unknown -join ', ')'; known: $($all -join ', ')" -ErrorAction Continue; exit 2 }
 # a harness that does not parse loads no helpers (Kd, Assert-TestPath): an area then writes "$empty/app" at the drive root (D:\app, 2026-11-23)

@@ -194,6 +194,14 @@ $chg = foreach ($f in 'skills/x/notes.md', 'skills/x/foo.ps1', 'skills/pokey/ada
   $fp = Join-Path $cd $f; $had = Test-Path $fp; $null = New-Item -ItemType Directory -Force (Split-Path $fp); Add-Content $fp ''; $o = (Invoke-TestScript "$cd/tests/kit-tests.ps1").out
   if ($had) { git -C $cd checkout -q -- $f } else { Remove-Item $fp }; if ($o -match 'nothing to run') { 'none' } else { @([regex]::Matches($o, '(?m)^== (\w+)') | ForEach-Object { $_.Groups[1].Value }) -join '+' } }
 Expect "kit-tests default: changed areas (.md none, a named file its areas, an adapter its script's areas, an unnamed file or a harness file all, a test file its area) ($($chg -join ' | '))" (($chg -join '|') -eq 'none|a|b|a+b|a+b|b')
+# essential / extended (owner 2026-11-30): github is listed extended; a, b are essential
+"'PASS g'" | Set-Content "$cd/tests/github.tests.ps1"; $areaOf = { param($o) (@([regex]::Matches($o, '(?m)^== (\w+)') | ForEach-Object { $_.Groups[1].Value }) -join '+') }
+$setE = & $areaOf (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Set essential).out; $setX = & $areaOf (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Set extended).out; $setA = & $areaOf (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Set all).out
+Add-Content "$cd/skills/crafty/lib.ps1" ''; $setD = & $areaOf (Invoke-TestScript "$cd/tests/kit-tests.ps1").out; git -C $cd checkout -q -- skills/crafty/lib.ps1
+Expect "kit-tests -Set: essential = the areas not listed extended, extended = the listed ones, all = both; a harness-copied file plus a changed extended test file runs essential + that area ($setE | $setX | $setA | $setD)" ("$setE|$setX|$setA|$setD" -eq 'a+b|github|a+b+github|a+b+github')
+Remove-Item "$cd/tests/github.tests.ps1"
+$extList = [regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $src 'tests/kit-tests.ps1')), '(?m)^\$extended = @\((.*?)\)').Groups[1].Value -split '[,\s'']+' | Where-Object { $_ }
+Expect "kit-tests: every name in the runner's extended list has a tests/<name>.tests.ps1 (stale: $(@($extList | Where-Object { -not (Test-Path (Join-Path $src "tests/$_.tests.ps1")) }) -join ', '))" (@($extList).Count -gt 20 -and -not @($extList | Where-Object { -not (Test-Path (Join-Path $src "tests/$_.tests.ps1")) }).Count)
 $qo = (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Area a).out
 $qd = (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Area a -Detail).out; $cdp = (Read-Json "$cd/skills/crafty/kit.example.json")._paths; $ql = Get-Content -Raw -LiteralPath (Join-Path (Join-Path (Join-Path $cd $cdp.runtimeDir) $cdp.runtime.logs) 'kit-tests-last.txt') -ErrorAction SilentlyContinue
 Expect "kit-tests: a green area prints one line, its PASS lines in <runtime>/logs/kit-tests-last.txt; -Detail prints them" ($qo -match '(?m)^== a \(\d+ s\): 1 passed\s*$' -and $qo -notmatch 'PASS a uses' -and $ql -match 'PASS a uses' -and $qd -match '(?m)^PASS a uses')
