@@ -29,9 +29,9 @@ Claude Code reads this file through `CLAUDE.md` (`@AGENTS.md`); edit only here.
   git host, ...: native, or a documented fallback with the same outcome); not done until `kitbag.py parity` passes.
 
 ## The two flows
-- **Dev** (every code change): spec (`briefy`, ROUTER "Spec first") -> code -> testing-goals doc + human testing doc ->
-  reproduce / debug + test on the local env (loop) -> review (MR only, never merged by an agent): task at `review` with
-  the MR link -> a person merges (ROUTER "MR only"); `track` sets promoted -> merged work waits: nobody asks or proposes
+- **Dev** (every code change): spec (`briefy`, ROUTER "Spec first") -> code -> testing-goals doc ->
+  reproduce / debug + test on the local env (loop) -> human testing doc, MR, review (MR only, never merged by an agent):
+  task at `review` with the MR link -> a person merges (ROUTER "MR only"); `track` sets promoted -> merged work waits: nobody asks or proposes
   a deploy; a person says `deploy <env>` and `opsy` deploys at once (`deploy.trigger`) -> in test -> testers close it,
   or it fails testing and comes back. Bugs are reproduced locally before they are fixed.
 - **Tracker status keys** (never a raw board name like "for test"): `promoted` = merged, waiting for a deploy; `inTest` = deployed
