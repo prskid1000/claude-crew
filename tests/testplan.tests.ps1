@@ -35,8 +35,12 @@ $w = $p1.wallP90; "wall:$($p1.wallP50 -gt 0 -and $w -ge $p1.wallP50 -and $p1.bud
 # a longer history of a different pace: the EWMA moves toward it (the plan improves with every run)
 foreach ($i in 1..4) { Write-KitLog qa-times item ([ordered]@{ at = (Get-KitStamp stored (Get-Date).AddHours(-$i)); qaRun = "n$i"; code = "N$i"; lane = 'web'; model = 'm1'; checks = 10; api = 0; ui = 10; app = 0; minutes = 44; clean = $true }) }
 $a2 = (Get-KitTestPlan $items 'env1' 'm1' 0 'web=2').tasks | Where-Object code -eq 'A'; "ewma:$($a2.p50 -gt 24 -and $a2.p50 -lt 44)"
+# the run-wall factor learns against the raw p50 (a stored factored p50 would converge to the square root); a configured lane cap beats free RAM
+foreach ($i in 1..3) { Write-KitLog qa-times run ([ordered]@{ at = (Get-KitStamp stored (Get-Date).AddHours(-$i)); qaRun = "w$i"; tasks = 2; minutes = 120; p50 = 60 }) }
+"factor:$([math]::Abs((Get-KitPlanWallFactor) - 2.0) -lt 0.05)"
+$__cfg = [pscustomobject]@{ qa = [pscustomobject]@{ lanes = [pscustomobject]@{ web = [pscustomobject]@{ parallel = 2 } } } }; "cfgCap:$((Get-KitPlanCapacity 'web' '') -eq 2 -and (Get-KitPlanCapacity 'web' 'web=4') -eq 4)"
 '@
-Expect-Each (Invoke-PsTest tp-pred $ps @($O, ($gd -replace '\\', '/'))) 'plan: # (kinds from the table header; defaults without history; fixture history; pool, order, wall, budget; levers; EWMA moves)' 'kinds', 'noHist', 'noDoc', 'history', 'basisSaid', 'wall', 'levers', 'ewma' -Show 8
+Expect-Each (Invoke-PsTest tp-pred $ps @($O, ($gd -replace '\\', '/'))) 'plan: # (kinds from the table header; defaults without history; fixture history; pool, order, wall, budget; levers; EWMA moves)' 'kinds', 'noHist', 'noDoc', 'history', 'basisSaid', 'wall', 'levers', 'ewma', 'factor', 'cfgCap' -Show 8
 # learning: plan -Record writes actual against predicted per task and the run's wall; twice = once; the next plan moves; TEST OVER P90; dashboard rows
 $rd = Join-Path (TkPath $k qa-runs -Create) 'rr1'; New-Item -ItemType Directory -Force (Join-Path $rd 'T1/evidence'), (Join-Path $rd 'T2/evidence'), (Join-Path $rd 'T3/evidence') | Out-Null
 $t0 = (Get-Date).AddMinutes(-50)
@@ -49,7 +53,7 @@ $rec = Invoke-PsTest tp-rec @'
 . $args[0]; $rd = $args[1]
 $before = (Get-KitTestPlan @([pscustomobject]@{ code = 'A'; lane = 'web'; guideFile = "$($args[2])/A.md" }) '' '' 0 'web=1').tasks[0].p50
 Add-KitPlanRecord $rd | Out-Null; Add-KitPlanRecord $rd | Out-Null
-$it = @(Read-KitLog qa-times (Get-Date).AddDays(-1) | Where-Object { $_.event -eq 'item' -and $_.qaRun -eq 'rr1' }); $t1 = $it | Where-Object code -eq 'T1'; $rn = @(Read-KitLog qa-times (Get-Date).AddDays(-1) | Where-Object { $_.event -eq 'run' })
+$it = @(Read-KitLog qa-times (Get-Date).AddDays(-1) | Where-Object { $_.event -eq 'item' -and $_.qaRun -eq 'rr1' }); $t1 = $it | Where-Object code -eq 'T1'; $rn = @(Read-KitLog qa-times (Get-Date).AddDays(-1) | Where-Object { $_.event -eq 'run' -and $_.qaRun -eq 'rr1' })
 "recorded:$($it.Count -eq 2 -and [math]::Abs($t1.minutes - 40) -lt 1.5 -and $t1.p50 -eq 24 -and $t1.p90 -eq 28 -and $t1.model -eq 'm1' -and $t1.ui -eq 10 -and $t1.clean)"
 "runRow:$($rn.Count -eq 1 -and [math]::Abs($rn[0].minutes - 41) -lt 1.5 -and $rn[0].p50 -eq 30 -and $rn[0].p90 -eq 50)"
 $after = (Get-KitTestPlan @([pscustomobject]@{ code = 'A'; lane = 'web'; guideFile = "$($args[2])/A.md" }) '' '' 0 'web=1').tasks[0].p50
