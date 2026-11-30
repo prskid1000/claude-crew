@@ -76,8 +76,8 @@ ws, m0 = [], flow.model; flow.model = lambda k, p, c=None, write=True: ws.append
 for d in (lv, lv + '-wt'): flow.page_data(types.SimpleNamespace(files=[], texts={}, dir=d), [])
 flow.model = m0; print('cachelive=' + str(ws == [True, False]))
 rd, r0 = [], flow.render; flow.render = lambda *a, **kw: rd.append('page')   # no --html: no page (usage, exit 2); --html: one page
-r1 = flow.cmd_flow([lv]); flow.cmd_flow(['--html', '--out', cp + '.html', lv]); flow.cmd_flow([lv, '--html', cp + '.html']); flow.render = r0
-print('htmlonly=' + str(r1 == 2 and rd == ['page', 'page'] and not hasattr(flow, 'write_readme') and kitbag.load_plugins() is None and kitbag.check_args('flow', ['--html', 'x.html']) is None and kitbag.check_args('flow', ['--html']) is None))
+flow.is_kit = lambda d: d == lv; r1 = flow.cmd_flow([lv]); flow.cmd_flow(['--html', '--out', cp + '.html', lv]); flow.cmd_flow([lv, '--html', cp + '.html']); flow.cmd_flow(['--html', cp + '.htm', lv]); flow.render = r0
+print('htmlonly=' + str(r1 == 2 and rd == ['page', 'page', 'page'] and not hasattr(flow, 'write_readme') and kitbag.load_plugins() is None and kitbag.check_args('flow', ['--html', 'x.html']) is None and kitbag.check_args('flow', ['--html']) is None))
 g('-C', lv, 'worktree', 'remove', '--force', lv + '-wt'); shutil.rmtree(lv, ignore_errors=True)
 '@
 $f = Join-Path ([IO.Path]::GetTempPath()) "kit-flow-fixture-$PID.py"; Set-Content $f $fx -Encoding utf8

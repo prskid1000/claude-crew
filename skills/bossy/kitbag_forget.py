@@ -243,7 +243,7 @@ def plan(path, flags, now=None):
             cut += _choose(v, size[g] - cap)
         return dict(path=path, rel=rel, kind=kind, unit=unit, cap=cap, size=max(size.values(), default=0), items=items, cut=cut, lines=L, raw=raw)
     size = (words('\n'.join(L)) if unit == 'w' else len(L) - (L[-1] == '') if unit == 'l'
-            else size_tokens(KIT_DIR, rel) if rel else len('\n'.join(L).encode('utf-8')) // 4)   # README: graph blocks out, as lint
+            else size_tokens(KIT_DIR, rel) if rel else len('\n'.join(L).encode('utf-8')) // 4)   # README: Configuration table out, as lint
     return dict(path=path, rel=rel, kind=kind, unit=unit, cap=cap, size=size, items=items, cut=_choose(items, size - cap), lines=L, raw=raw)
 
 def _choose(items, over):

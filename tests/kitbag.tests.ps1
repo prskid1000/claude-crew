@@ -229,6 +229,10 @@ Expect "kitbag area: nothing uses Kd or `$k after Remove-TestKit ($($kbLate.Coun
 Remove-TestKit $k
 $hk = -join @('.githooks/pre-commit', '.githooks/post-merge' | ForEach-Object { [IO.File]::ReadAllText((Join-Path $src $_)) }) + [IO.File]::ReadAllText((Join-Path $src 'skills/bossy/adapters/kit-admin.ps1')) + [IO.File]::ReadAllText((Join-Path $src 'settings.json'))
 Expect 'hooks and health no longer build the kit map or README graph (flow --html is on demand)' ($hk -notmatch 'kitbag(\.py)?"? flow|flow --readme|"-Flow"' -and -not (Test-Path (Join-Path $src '.github/workflows/pages.yml')))
+$szd = Join-Path ([IO.Path]::GetTempPath()) "kit-sz-$PID"; New-Item -ItemType Directory -Force $szd | Out-Null; $szb = "# t`n`n## A`nx`n`n## Configuration`n" + ('word ' * 400) + "`n"
+[IO.File]::WriteAllText((Join-Path $szd 'README.md'), $szb + "`n## Z`ny`n"); $sz1 = KtPy "print(k.size_tokens(r'$szd', 'README.md'))"
+[IO.File]::WriteAllText((Join-Path $szd 'README.md'), $szb); $sz2 = KtPy "print(k.size_tokens(r'$szd', 'README.md'))"
+Remove-Item $szd -Recurse -Force; Expect "size_tokens: README's Configuration table is not counted, mid-file or last ($sz1 $sz2)" ([int]$sz1 -lt 20 -and [int]$sz2 -lt 20)
 $cpNoAgent = @(Get-ChildItem "$src/agents/*.md", "$src/skills/*/SKILL.md", "$src/workflows/*.js" | Select-String -Pattern '(crafty\.ps1|\$D) checkpoint (?!-Agent )' | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
 Expect "every documented checkpoint call names -Agent (crafty.ps1 exits 2 without it): $($cpNoAgent -join ', ')" (-not $cpNoAgent.Count)
 Complete-Tests
