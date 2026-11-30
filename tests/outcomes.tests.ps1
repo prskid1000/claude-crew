@@ -114,7 +114,20 @@ $aa = pwsh @np $O decide ask -Run r -Agent devy -Item t9 -Gate scope -Context 'm
 $aid = if ($aa -match 'DECISION (\S+)') { $Matches[1] }
 Expect 'decide ask matching an approved rule -> answered by it, option B, logged' ($aa -match 'ANSWERED by standing rule rule-' -and $aa -match 'B: No replay' -and (pwsh @np $O decide wait -Id $aid -MaxMinutes 0 | Out-String) -match '^ANSWERED')
 $ck = pwsh @np $O decide check -Id $aid -Gate scope -Item t9 | Out-String
-Expect 'decide check: a standing rule answer is no person''s word' ($ck -match 'NO-WORD' -and $ck -match 'no person' -and $ck -match 'never an open option')   # retro 2205: NO-WORD names what to do meanwhile
+Expect 'decide check: a standing rule answer is the owner''s word for a scope gate (shown by the rule), never for a deploy gate' ($ck -match '^WORD ' -and $ck -match 'by standing rule' -and (pwsh @np $O decide check -Id $aid -Gate deploy -Item t9 | Out-String) -match 'NO-WORD')   # owner 2026-11-30: standing rules are owner-approved
+# a rule's waiver asked under a run item serves the item's task (task state itemIds; a stub task without a spec title is ignored); sensitive or deploy never
+& $put tasks 'tzad5.json' @{ task = 'tzad5'; spec = @{ title = 'Merge app' }; itemIds = @('FVD-merge-app') }
+& $put tasks 'tstub1.json' @{ task = 'tstub1'; itemIds = @('FVD-merge-app') }
+$rw = @{ id = 'dec-rl-1'; kind = 'decision'; run = 'r'; agent = 'devy-merge-app'; item = 'FVD-merge-app'; task = 'FVD-merge-app'; status = 'answered'; answer = 'A: Yes, waive all'; by = 'standing rule rule-waive-local'; source = 'rule'; answeredAt = (Get-Date).ToString('o'); question = 'Waive the local screen checks?'; mrs = @() }
+& $put decisions 'dec-rl-1.json' $rw; $rw2 = $rw.Clone(); $rw2.id = 'dec-rl-2'; $rw2.question = 'Deploy the app to production?'; & $put decisions 'dec-rl-2.json' $rw2
+$mw = pwsh @np $O decide check -Id dec-rl-1 -Item tzad5 -Gate proof | Out-String
+$mx = pwsh @np $O decide check -Id dec-rl-2 -Item tzad5 -Gate proof | Out-String
+$my = pwsh @np $O decide check -Id dec-rl-1 -Item tzad5 -Gate deploy | Out-String
+& $put tasks 'tzad6.json' @{ task = 'tzad6'; spec = @{ title = 'Merge app 2' }; itemIds = @('FVD-merge-app') }
+$mz = pwsh @np $O decide check -Id dec-rl-1 -Item tzad5 -Gate proof | Out-String
+Expect "decide check: a proof waiver asked under a run item (agent id differs) counts for its task; a sensitive question, a deploy gate or an item two real tasks own does not ($(($mw -split "`
+")[0]) | $(($mx -split "`
+")[0]))" ($mw -match '^WORD dec-rl-1 .*by standing rule' -and $mx -match 'NO-WORD.*no person' -and $my -match 'NO-WORD' -and $mz -match 'NO-WORD')
 $dd = pwsh @np $O decide ask -Run r -Agent opsy -Item staging -Gate deploy -Context 'merged, not deployed' -Question 'Deploy the api to staging now?' -Options 'A: yes deploy — testers get it', 'B: wait — nothing changes' -Recommend B | Out-String
 Expect 'decide ask on a deploy gate: never auto-answered' ($dd -match 'pending' -and $dd -notmatch 'standing rule')
 $sid = if ($rl -match 'APPROVED (rule-[\w-]+) \[scope\]') { $Matches[1] }

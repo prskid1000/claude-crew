@@ -164,11 +164,12 @@ import json, sys, types
 sys.path.insert(0, sys.argv[1] + '/skills/bossy'); import kitbag
 src = open(sys.argv[1] + '/' + kitbag.PATHS_JSON, encoding='utf-8').read(); d = json.loads(src); ro = d['models']['runOn']
 ro.pop('devy@fix'); ro['devy@typo'] = 'cloud'; ro['revy@mr'] = 'maybe'
-k = types.SimpleNamespace(dir=sys.argv[1], texts={kitbag.PATHS_JSON: json.dumps(d), 'workflows/x.js': "await agent(p, { label: `zzz:${a}`, agentType: 'devy' })"}, workflows={'buildy': 'workflows/x.js'})
+k = types.SimpleNamespace(dir=sys.argv[1], texts={kitbag.PATHS_JSON: json.dumps(d), 'workflows/x.js': "await agent(p, { label: `zzz:${a}`, agentType: 'devy' })
+await runStep(`& x`, 'newstep', 'Close')"}, workflows={'buildy': 'workflows/x.js'})
 out = []; kitbag.runon_lint(k, kitbag.manifest(sys.argv[1]), lambda c, w, m: out.append(f'{c} {w} {m}')); print('\n'.join(out))
 '@ -Encoding utf8
 $roLn = @(python -X utf8 $roPy $src 2>&1) -join "`n"
-Expect "lint RUNON: an unknown unit, a missing one, a bad value, a step label no unit declares ($($roLn -replace '\s+', ' '))" ($roLn -match 'RUNON .*"devy@typo" is no run unit' -and $roLn -match 'misses unit "devy@fix"' -and $roLn -match '"revy@mr" = "maybe"' -and $roLn -match 'workflows/x\.js:1.*step unit devy:zzz')
+Expect "lint RUNON: an unknown unit, a missing one, a bad value, a step label no unit declares, also a runStep label ($($roLn -replace '\s+', ' '))" ($roLn -match 'RUNON .*"devy@typo" is no run unit' -and $roLn -match 'misses unit "devy@fix"' -and $roLn -match '"revy@mr" = "maybe"' -and $roLn -match 'workflows/x\.js:1.*step unit devy:zzz' -and $roLn -match 'workflows/x\.js:2.*step unit steppy:newstep')
 Stop-Job $srv -ErrorAction SilentlyContinue; Remove-Job $srv -Force -ErrorAction SilentlyContinue
 Remove-Item Env:LM_TEST_TOKEN; Remove-TestKit $k
 Complete-Tests

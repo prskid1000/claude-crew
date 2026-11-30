@@ -23,8 +23,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L40 paths · L137 state · L185 the one name normaliser (owner 2026-11-25) · L364 kitlog · L493 load · L1003 lint ·
-  L1426 lint command · L1739 audit · L1887 registry · L1948 runOn · L2002 tools · L2090 parity · L2621 arch lint · L2940 prose ·
-  L3195 sections · L3327 budget · L3345 migrate · L3531 plugins · L3588 state lint · L3776 main
+  L1426 lint command · L1739 audit · L1887 registry · L1948 runOn · L2007 tools · L2095 parity · L2626 arch lint · L2945 prose ·
+  L3200 sections · L3332 budget · L3350 migrate · L3536 plugins · L3593 state lint · L3781 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -1996,6 +1996,11 @@ def runon_lint(k, man, bad):
         src = k.texts.get(p, '')
         for m in re.finditer(r"""label:\s*[`']([a-z][\w-]*)[:`'@][^\n]*?agentType:\s*'([\w-]+)'|SO\([`']([a-z][\w-]*)[:`'][^\n]*?agentType:\s*'([\w-]+)'""", src):
             u = runon_unit_of(m.group(2) or m.group(4), m.group(1) or m.group(3))
+            if u not in mine:
+                bad('RUNON', f'{p}:{src.count(chr(10), 0, m.start()) + 1}', f'step unit {u} is not in _manifest.workflows.{w}.units: add it under its phase')
+        for m in re.finditer(r"""runStep\([^
+]*?[`'"],\s*[`']([a-z][\w-]*)[:`'@]""", src):   # runStep(cmd, 'label', 'Phase'): a steppy step
+            u = runon_unit_of('steppy', m.group(1))
             if u not in mine:
                 bad('RUNON', f'{p}:{src.count(chr(10), 0, m.start()) + 1}', f'step unit {u} is not in _manifest.workflows.{w}.units: add it under its phase')
 

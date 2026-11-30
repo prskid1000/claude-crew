@@ -37,7 +37,7 @@ Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHook
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
 Sections: L43 init · L54 board · L263 budget · L293 launch · L528 recover · L617 pause · L628 resume · L695 program · L723 param ·
   L729 track · L1120 supervise · L1469 report · L1549 audit · L1609 storage · L1612 bugbrief · L1614 cleanup · L1701 learn ·
-  L1730 decide · L1905 health · L1972 setup
+  L1730 decide · L1907 health · L1974 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -1873,13 +1873,15 @@ function Invoke-Decide {
         Where-Object { $_.status -eq 'answered' -and $_.kind -ne 'envfix' } |
         Where-Object {
           # every key given matches: a staging yes never serves production
-          $rec = $_; $recTasks = @($imap | Where-Object { $_.run -eq $rec.run -and ($_.agent -eq $rec.agent -or $rec.item -in $_.items) } | ForEach-Object { $_.tasks }); $itemOk = -not $items.Count -or $rec.item -in $items -or ($rec.task -and $rec.task -in $wantTasks) -or @($recTasks | Where-Object { $_ -in $wantTasks }).Count -or ($rec.task -and $rec.task -in @($imap | Where-Object { $_.run -eq $rec.run -and ($_.agent -in $items -or @($_.items | Where-Object { $_ -in $items }).Count) } | ForEach-Object { $_.tasks })) -or @(@($rec.mrs) + @($rec.branches) | Where-Object { $_ -and $_ -in $items }).Count -or
+          $rec = $_; $recTasks = @($imap | Where-Object { ($_.run -in @($rec.run, '*')) -and ($_.agent -eq $rec.agent -or $rec.item -in $_.items) } | ForEach-Object { $_.tasks }); $itemOk = -not $items.Count -or $rec.item -in $items -or ($rec.task -and $rec.task -in $wantTasks) -or @($recTasks | Where-Object { $_ -in $wantTasks }).Count -or ($rec.task -and $rec.task -in @($imap | Where-Object { ($_.run -in @($rec.run, '*')) -and ($_.agent -in $items -or @($_.items | Where-Object { $_ -in $items }).Count) } | ForEach-Object { $_.tasks })) -or @(@($rec.mrs) + @($rec.branches) | Where-Object { $_ -and $_ -in $items }).Count -or
             ($rec.gate -eq 'scope' -and @($items | Where-Object { $bt = $_ -split '[/_.-]'; @("$($rec.task)", "$($rec.item)" | Where-Object { $_.Length -ge 6 -and $_ -in $bt }).Count }).Count)   # an item's scope word serves its branch
           $mrOk = -not $wantMrs.Count -or -not @($wantMrs | Where-Object { $_ -notin @($rec.mrs) }).Count
           $gateOk = if ($Id) { $rec.id -eq $Id -and ($rec.gate -or $Item -or $wantMrs.Count) -and $(if ($gates.Count -gt 1) { $rec.gate -in $gates } else { -not $rec.gate -or $Gate -notin $kitGates -or $rec.gate -eq $Gate }) } else { $rec.gate -in $gates }
           $gateOk -and $itemOk -and $mrOk })
       foreach ($d in $found) {
-        if ($d.by -match $crewRx -or $d.source -eq 'rule') { $why += "$($d.id) answered by $($d.by), no person"; continue }
+        # a standing rule is the owner's approved word for proof / scope waivers only (never deploy, prod, data, customer-visible: Test-KitRuleSensitive)
+        $ruleWord = $d.source -eq 'rule' -and $gates.Count -and -not @($gates | Where-Object { $_ -notin 'proof', 'scope' }).Count -and -not (Test-KitRuleSensitive "$($d.gate)" "$($d.question) $($d.ask)")
+        if ($d.by -match $crewRx -or ($d.source -eq 'rule' -and -not $ruleWord)) { $why += "$($d.id) answered by $($d.by), no person"; continue }
         if ($wb = Get-KitWordBlock $d $wantMrs $Commit $since $Agent) { $why += $wb; continue }
         if ([datetime]$d.answeredAt -lt $since) { $why += "$($d.id) older than $MaxHours h"; continue }
         if ($Use) {   # under the record's lock: two agents never both use one word

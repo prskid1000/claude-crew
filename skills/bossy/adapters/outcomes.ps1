@@ -9,7 +9,7 @@ Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
 Sections: L15 outcomes · L126 summary · L296 patterns · L333 rules · L452 retro due · L463 tidy · L566 collisions ·
-  L584 decisions · L631 run end · L681 decision loops
+  L584 decisions · L634 run end · L684 decision loops
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -586,6 +586,9 @@ function Get-KitItemTaskMap {   # run item <-> task: every launched brief's agen
   $rows = @(); foreach ($f in @(Read-KitJsonFiles (Get-KitPath launches))) { $ba = if ($f.args) { $f.args } else { $f }
     foreach ($ag in @($ba.agents)) { if (-not "$($ag.id)") { continue }; $ts = @(@(NormTask "$($ag.task)") + @(Get-KitItemTasks "$($ag.items)") | Where-Object { $_ } | Select-Object -Unique)
       if ($ts.Count) { $rows += [pscustomobject]@{ run = "$($ba.run)"; agent = "$($ag.id)"; items = @("$($ag.items)" -split '[\s,;]+' | Where-Object { $_ }); tasks = $ts } } } }
+  # a task's own item ids (its state itemIds: the area task of a run item): any run, for an item id that one task owns (stubs without a spec title do not count)
+  $own = @{}; foreach ($x in @(Read-KitJsonFiles (Get-KitPath tasks))) { if ($x.task) { foreach ($i in @($x.itemIds | Where-Object { $_ })) { $own["$i"] = @($own["$i"]) + @([pscustomobject]@{ t = "$($x.task)"; real = [bool]$x.spec.title }) } } }
+  foreach ($i in @($own.Keys)) { $o1 = @($own[$i] | Where-Object real); if ($o1.Count -ne 1) { $o1 = @($own[$i]) }; if ($o1.Count -eq 1) { $rows += [pscustomobject]@{ run = '*'; agent = ''; items = @($i); tasks = @($o1.t) } } }
   $rows }
 # the task's Decisions checklist (Format-KitDecisionItems), no comment
 function Publish-KitDecisions([string]$Task, [string]$Link) {
