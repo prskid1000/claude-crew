@@ -248,7 +248,7 @@ Expect "decide check: a word on run item A1-app serves its task by id, the item 
 # buildy record-args: args.argsFile = the coordinator's file recorded as is (no JSON echoed, no -Fnv, -Canon = a hash of its args that the file must equal); a long JSON without it starts on the balanced tier
 $jsRa = @'
 const rec = []; const m = _mock((p, o) => { if (/^record-args/.test(o.label)) rec.push({ l: o.label, m: o.model, p }) })
-const base = { brief: 'C:/b/w.md', agents: [{ id: 'X1', items: 'A1', area: 'a \u00e9 \u2014 \u00fc \"q\" \\ x' }], mandate: ['m'], batch: 2, ..._kl }
+const base = { brief: 'C:/b/w.md', agents: [{ id: 'X1', items: 'A1', area: 'a \u00e9 \u2014 \u00fc \"q\" \\ x' }], mandate: ['m'], batch: 2, resume: { x: [0.00001, 1e-7, 1e21, 123456789012345678, -0, 0.1, 1.5, 7] }, ..._kl }
 const cap = async (args) => { rec.length = 0; const ag = (p, o) => { if (/^record-args/.test(o.label)) rec.push({ l: o.label, m: o.model, p }); return m.agent(p, o) }; await run(args, ag, _n, _n, pipeline).catch(() => {}); return rec.slice() }
 ;(async () => {
  const f = await cap({ ...base, argsFile: 'C:/w/launches/args-x.json' }), big = await cap({ ...base, agents: [{ id: 'X1', items: 'A1', area: 'a'.repeat(7000) }] }), small = await cap(base)
