@@ -59,7 +59,8 @@ it first); a spawned agent skips it.
   twice: add via contracts.
 - **Deploys start only from a person's word**, never from an agent: with `deploy.trigger: owner` (default) nobody asks or
   proposes; the person says `deploy <env>`, then `opsy` runs it end to end. **MR only** (owner 2026-11-30, `holdMerge: true`):
-  agents raise MRs and never merge one, in any repo, into any branch; a person reviews and merges.
+  agents raise MRs and never merge one, in any repo, into any branch; a person reviews and merges (guard gap: REST merges by
+  other HTTP clients than glab / gh / curl).
 
 ## Multi-agent work, builds and testing (every repo of the workspace)
 `<kit>` = the workspace's `.claude` folder; on every route:
