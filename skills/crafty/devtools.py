@@ -31,7 +31,7 @@
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L49 config · L104 run · L192 tracker · L388 process · L603 git host · L676 scope · L784 MR · L1004 merge · L1338 docs ·
-  L1575 publish · L2135 render · L2745 spec · L3289 plugins · L3303 selftest · L4052 CLI
+  L1575 publish · L2135 render · L2745 spec · L3289 plugins · L3303 selftest · L4053 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -1236,12 +1236,12 @@ BUILTIN_GATES.update({'testingDocs': {'finish': _finish_strict}, 'reproRow': {'b
 
 def _auto_merge(worktree, iid, max_wait):
     """Merge when green (GitLab merge-when-pipeline-succeeds, GitHub auto-merge), or at once when green already or without CI.
-    Waits <= max_wait s with flushed progress (fits a tool timeout). Last line = one merge_word, read back from the host:
+    Waits <= max_wait s with flushed progress. Last line = one merge_word, read back from the host:
     MERGED / SCHEDULED / WAIT (run again later) / CONFLICT / PIPELINE_FAILED / NOT_MERGED. Unmerged producer (track -MergeAfter): WAIT."""
     iid = str(iid).strip().rsplit('!', 1)[-1].lstrip('#')   # '!203' / 'web!203' / '#12' -> the number
     host, proj = remote(worktree)
     if held(proj):
-        return f'{proj}!{iid} is held for approval (kit.local.json holdMerge): a person merges it\nNOT_MERGED'
+        return f'{proj}!{iid} held (holdMerge: MR only): a person merges it\nNOT_MERGED'
     waiting = unmerged_producers(proj, iid, lambda r, i: _host_mr_state(host, proj, r, i))
     if waiting:
         lines =[f'waiting for producer {ref} ({st}; task {tid}): {proj}!{iid} merges only after it' for ref, st, tid in waiting]
@@ -3306,6 +3306,7 @@ def selftest():
     Exit 0 = all pass."""
     import contextlib as _c, io
     fails = 0
+    CFG.pop('holdMerge', None)
 
     def expect(what, cond):
         nonlocal fails
@@ -3529,8 +3530,8 @@ def selftest():
     cfg0, puts = dict(CFG), []
     try:
         g['remote'] = lambda wt: ('gitlab', 'g/web'); g['_run'] = lambda *a, **k: puts.append('called') or '{}'
-        CFG['holdMerge'] = ['web']; puts.clear()
-        expect('holdMerge: a held repo is NOT_MERGED, no host call', merge_word(auto_merge('.', '7')) == 'NOT_MERGED' and not puts)
+        puts.clear(); hm = [merge_word(auto_merge('.', '7')) for CFG['holdMerge'] in (['web'], True)]
+        expect('holdMerge (repos, true): NOT_MERGED, no host call', hm == ['NOT_MERGED'] * 2 and not puts)
         CFG.pop('holdMerge', None)
         fd, bad = tempfile.mkstemp(suffix='.json'); os.write(fd, b'{broken'); os.close(fd)
         w = saved['unmerged_producers']('g/web', '7', lambda r, i: 'merged', tracking=bad); os.remove(bad)

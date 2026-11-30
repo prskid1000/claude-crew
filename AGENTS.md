@@ -29,8 +29,8 @@ Claude Code reads this file through `CLAUDE.md` (`@AGENTS.md`); edit only here.
   git host, ...: native, or a documented fallback with the same outcome); not done until `kitbag.py parity` passes.
 
 ## The two flows
-- **Dev** (every code change): spec (`briefy`, ROUTER "Spec first") -> code -> testing-goals doc -> reproduce / debug + test on the local env (loop) -> review, merge,
-  human testing doc, tracker promoted (no user gate) -> merged work waits: nobody asks or proposes a deploy; a person says `deploy
+- **Dev** (every code change): spec (`briefy`, ROUTER "Spec first") -> code -> testing-goals doc -> reproduce / debug + test on the local env (loop) -> MR, review,
+  human testing doc, task at `review` with the MR link -> a person merges (ROUTER "MR only"); `track` sets promoted -> merged work waits: nobody asks or proposes a deploy; a person says `deploy
   <env>` and `opsy` deploys at once (`deploy.trigger`) -> in test -> testers close it, or it fails testing and comes
   back. Bugs are reproduced locally before they are fixed.
 - **Tracker status keys** (never a raw board name like "for test"): `promoted` = merged, waiting for a deploy; `inTest` = deployed on a
@@ -50,10 +50,10 @@ it first); a spawned agent skips it.
   Writing standards. Step 0 of every agent reads the board (who is alive here); a disagreement: /buildy `disputes`, a
   debate or `board msg`, still split -> the owner decides (`decide ask`, both sides). Agents message each other only by
   `bossy.ps1 board msg` (supervise and the dashboard see it), never SendMessage (hook-blocked); only the coordinator sends.
-- **Autonomous:** user invocation is the standing opt-in. The coordinator and agents run all routed steps (worktrees, checks, edits, local test loops, reviews, CI, merging) without approval pauses. A request running in a workflow is never launched twice: add via contracts.
+- **Autonomous:** user invocation is the standing opt-in. The coordinator and agents run all routed steps (worktrees, checks, edits, local test loops, reviews, CI, raising MRs) without approval pauses. A request running in a workflow is never launched twice: add via contracts.
 - **Deploys start only from a person's word**, never from an agent: with `deploy.trigger: owner` (default) nobody asks or proposes;
-  the person says `deploy <env>`, then `opsy` runs it end to end. Merges into branches that deploy (`holdMerge`) need a yes too; merges
-  into the main line after review, CI and the local test loop need none.
+  the person says `deploy <env>`, then `opsy` runs it end to end. **MR only** (owner 2026-11-30, `holdMerge: true`): agents raise MRs
+  and never merge one, in any repo, into any branch; a person reviews and merges.
 
 ## Multi-agent work, builds and testing (every repo of the workspace)
 `<kit>` = the workspace's `.claude` folder; on every route:

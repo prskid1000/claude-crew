@@ -34,9 +34,9 @@ line per step, call, decision, deploy; never read journals). Tunables learn live
 never a fixed cap or `maxMinutes`. Launch by path:
 `Workflow({ scriptPath: "<kit>/workflows/<wf>.js", args })` with `kitDir` (absolute); buildy / testy: `mandate` (owner's words).
 
-**Dev flow** (/buildy = `devy` -> `revy` -> CI -> merge -> `devy` (doc, tracker), or one `devy`, or you on a small change;
+**Dev flow** (/buildy = `devy` -> `revy` -> CI -> `devy` (doc, tracker) -> a person merges, or one `devy`, or you on a small fix;
 steps: AGENTS.md "The two flows"): merged work waits silently (`deploy request`) until a person says `deploy <env>` -> E5.
-Your own small or urgent fix (R6) still goes through a task (existing or new): `devtools.py mr`, `track add` before the merge;
+Your own small or urgent fix (R6) still goes through a task (existing or new): `devtools.py mr`, `track add` (MR only);
 a new task (merged MRs too): `crafty.ps1 tracker create -Spec`, never free text.
 
 Only these dev paths need you (the workflow handles the rest: `workflows/buildy.js`):
@@ -45,7 +45,7 @@ Only these dev paths need you (the workflow handles the rest: `workflows/buildy.
 |---|---|
 | still FAIL after the stronger local round (MRs open, item held) | a follow-up wave, or ask the owner |
 | ENV-FIX or needs decision (that item stops, the others continue) | E4 |
-| held repo (`holdMerge`): MR reviewed, green | the owner's yes (`decide record`), then `devtools.py merge` |
+| held repo (`holdMerge`, true = MR only): MR green | task at review, MR link commented; a person merges, `track run` promotes |
 | dispute / debate (`buildy.js`; `rechy` kind debate) | E4; the owner asks one: `rechy` kind debate (`debate start -Owner`), then `debate ask` |
 | stopped / restarted (launch record without completion) | E3 |
 

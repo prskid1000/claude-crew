@@ -4,7 +4,7 @@ budget -Usage; budget handoffs and their successors; dot-sourced by bossy.ps1 (s
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
 Sections: L10 usage · L398 context · L728 waste (owner 2026-11-23 · L798 split · L872 budget · L944 handoffs · L956 limits ·
-  L975 workflow config · L1003 dead runs
+  L975 workflow config · L1005 dead runs
 #>
 #Requires -Version 7
 # ---- usage: tokens, cost, time per run, step, role, model (Statistics "Usage"); transcripts parsed incrementally, cached
@@ -998,7 +998,9 @@ function Get-KitWorkflowConfig {
   $ro = if (Get-Command Get-KitRunOnConfig -ErrorAction SilentlyContinue) { Get-KitRunOnConfig }   # crafty adapters/local-model.ps1; null: every unit cloud
   if ($ov) { if (-not $md) { $md = [ordered]@{} }; foreach ($k in @($md.Keys)) { if ($md[$k] -is [string] -and $md[$k] -and $md[$k] -notin 'fast', 'balanced', 'strong', 'inherit' -and $k -notlike '*Effort') { $md[$k] = $ov.model } } }
   $wc = [ordered]@{ models = $md; tiers = Get-KitTiers; roles = $roles; local = $local; serial = @($serial); humanDoc = [bool]@(Get-KitProcessDocs | Where-Object key -eq 'testing-doc').Count; qaLanes = (& $plain (Get-KitSetting 'qa.lanes' $null)); intermittentRx = "$(Get-KitSetting 'qa.intermittentRx' '')" }
-  if ($ro) { $wc.runOn = $ro }; $wc
+  if ($ro) { $wc.runOn = $ro }
+  if (($hm = Get-KitSetting 'holdMerge' $null)) { $wc.holdMerge = $hm }   # MR only: buildy never ships (merges) these repos' MRs
+  $wc
 }
 # ---- dead runs: a wave record (waves/<run>.json) whose open steps and findings hold no promotion (owner 2026-11-26; bossy.ps1
 # track): its run marked done (launch -Done), or its workflow folder quiet 3x supervise.stuckMinutes (a step died: usage limit, crash)
