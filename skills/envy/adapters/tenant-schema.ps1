@@ -1,7 +1,7 @@
 #Requires -Version 7
 # Usage: dot-sourced by envy.ps1 from adapters/. Exit codes: none here (its verbs exit through envy.ps1).
 # tenant-schema.ps1: the schema tenant model (one schema per tenant + a registry; mysql / mariadb)
-# Sections: L5 tenants · L152 tenant import
+# Sections: L5 tenants · L169 tenant import
 # ---- tenants: local tenants nobody keeps dropped (envs.<env>.tenants; mysql / mariadb): admin rows (the registry row, its FK
 #      children found in information_schema, tenants.tables by idColumns / nameColumns), users no other tenant has, the schema
 # tenants.registry { schema, table, key, name, idColumns, nameColumns } (flat tenants.* keys: the older shape); no default column names
@@ -147,6 +147,23 @@ function Invoke-TenantDrop([string]$e, [string[]]$names, [switch]$DryRun) {
   })
   $okv
   if ($bad.Count) { throw "[$e] tenant drop done, but kept tenant(s) fail tenants.verify: $($bad -join '; ')" }
+}
+# orphans: admin rows (tenants.links [{ table, tenant, column, target: "<table>.<column>" of the tenant schema }]) whose tenant
+# schema exists but lacks the row they point at (a tenant reset re-created it: new ids collide with them) -> deleted, a mark first
+function Clear-TenantOrphans([string]$e, [switch]$DryRun, [switch]$NoMark) {
+  $t = TenantCfg $e; $adm = [string]$t.schema; $have = @(Invoke-DbSql $e 'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA' | ForEach-Object { "$($_[0])" })
+  $plan = @(foreach ($l in @($t.links | Where-Object { $_ })) {
+    $tt, $tc = "$($l.target)" -split '\.', 2; if (-not ($l.table -and $l.tenant -and $l.column -and $tt -and $tc)) { throw "[$e] tenants.links needs { table, tenant, column, target: <table>.<column> }" }
+    foreach ($tn in @(Invoke-DbSql $e "SELECT DISTINCT $(SqlId $l.tenant) FROM $(SqlId $adm).$(SqlId $l.table)" | ForEach-Object { "$($_[0])" } | Where-Object { $_ -in $have })) {
+      $w = "$(SqlId $l.tenant) = $(SqlQ $tn) AND NOT EXISTS (SELECT 1 FROM $(SqlId $tn).$(SqlId $tt) x WHERE x.$(SqlId $tc) = $(SqlId $adm).$(SqlId $l.table).$(SqlId $l.column))"
+      $n = [int]@(Invoke-DbSql $e "SELECT COUNT(*) FROM $(SqlId $adm).$(SqlId $l.table) WHERE $w")[0][0]
+      if ($n) { @{ table = [string]$l.table; tenant = $tn; rows = $n; where = $w } } } })
+  if (-not $plan.Count) { "[$e] tenant orphans: none"; return }
+  foreach ($p in $plan) { "[$e] tenant orphans: $($p.table) $($p.rows) row(s) of $($p.tenant) point at no $($p.tenant) row$(if ($DryRun) { ' (dry run)' })" }
+  if ($DryRun) { return }
+  if (-not $NoMark) { $mk = New-Mark $e "before-tenant-orphans" 'owner'; if ($mk) { "[$e] mark ${mk}: envy.ps1 restore -Env $e -Mark $mk brings them back" } }
+  foreach ($p in $plan) { $null = Invoke-DbSql $e "DELETE FROM $(SqlId $adm).$(SqlId $p.table) WHERE $($p.where)" 600; Event $e 'tenant-orphans' @{ table = $p.table; tenant = $p.tenant; rows = $p.rows } }
+  "[$e] tenant orphans deleted: $(@($plan | Measure-Object rows -Sum).Sum) row(s)"
 }
 
 # ---- tenant import: one tenant schema from a read-only, non-production source (tenants.import.sources), masked by a profile

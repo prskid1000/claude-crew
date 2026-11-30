@@ -9,8 +9,8 @@ Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
 Sections: L16 builds · L60 supervise · L385 shells · L571 page · L1072 release · L1118 lines · L1145 cleanup · L1212 launch ·
-  L1264 pause · L1383 heartbeat · L1399 sessions · L1458 ci tasks ·
-  L1523 the kit origin's default branch (kitBranch, else origin/HEAD)
+  L1264 pause · L1398 heartbeat · L1414 sessions · L1473 ci tasks ·
+  L1538 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -143,7 +143,7 @@ function Get-KitSuperviseGuardResources([switch]$AutoFix) {
   "gate: $($builds.Count) running ($((@($builds | ForEach-Object { "$($_.kind)" }) -join ', '))), $($queue.Count) queued, longest wait $wait min"
   if ($wait -ge 30) { & $flag 'ACT' "gate: $($oldest.owner) $($oldest.kind) has waited $wait min" 'Memory-bound: start no new agents, run bossy.ps1 cleanup, ask the owner to close big apps; fewer agents per wave.' }
   elseif ($queue.Count -ge 6) { & $flag 'WATCH' "gate: $($queue.Count) builds queued" 'Do not launch more build-heavy agents until the queue drains.' }
-  $hist = try { Get-Content (Join-Path $ledger 'history.json') -Raw | ConvertFrom-Json -AsHashtable } catch { @{} }
+  $hist = try { Get-Content -ErrorAction Stop (Join-Path $ledger 'history.json') -Raw | ConvertFrom-Json -AsHashtable } catch { @{} }
   $bLog = @(Read-KitLog builds $now.AddHours(-(Get-KitParam 'supervise.windowHours'))); $bph = [int](Get-KitParam 'gate.buildsPerHour')
   foreach ($bo in @(Get-KitBuildsByOwner @($bLog | Where-Object { $_.event -eq 'end' -and $_.at -and [datetime]$_.at -ge $now.AddHours(-1) }) | Where-Object { $bph -gt 0 -and $_.n -gt $bph })) {
     $sent = if ($AutoFix) { try { Send-KitBuildsRule $bo.name $bo.n $bph $now } catch { } }
@@ -205,7 +205,7 @@ function Get-KitSuperviseGuardResources([switch]$AutoFix) {
   # RAM rows: browsers, phones, builds; one process snapshot, each counted once
   $ps = @(Get-KitSweepProcs); $kids = @{}; $byId = @{}; foreach ($p in $ps) { $kids[$p.ParentId] = @($kids[$p.ParentId]) + $p; $byId[$p.Id] = $p }
   $seen = @{}; $tree = { param($r) $g = 0.0; $st = [Collections.Stack]::new(); $st.Push($r); while ($st.Count) { $q = $st.Pop(); if (-not $q -or $seen[$q.Id]) { continue }; $seen[$q.Id] = 1; $g += $q.WorkingSet; foreach ($c in @($kids[$q.Id])) { if ($c) { $st.Push($c) } } }; $g / 1GB }
-  $ports = try { Get-Content (Get-KitPath browser-ports) -Raw | ConvertFrom-Json -AsHashtable } catch { @{} }; if (-not $ports) { $ports = @{} }; $keyOf = @{}; foreach ($k in $ports.Keys) { $keyOf["$($ports[$k])"] = $k }
+  $ports = try { Get-Content -ErrorAction Stop (Get-KitPath browser-ports) -Raw | ConvertFrom-Json -AsHashtable } catch { @{} }; if (-not $ports) { $ports = @{} }; $keyOf = @{}; foreach ($k in $ports.Keys) { $keyOf["$($ports[$k])"] = $k }
   $isBrowser = { param($p) $p.Name -match '^(chrome|msedge|chromium)(\.exe)?$' }
   foreach ($b in @($ps | Where-Object { (& $isBrowser $_) -and -not ($byId[$_.ParentId] -and (& $isBrowser $byId[$_.ParentId])) })) {
     if ($b.CommandLine -notmatch '--remote-debugging-port=(\d+)' -or -not $keyOf[$Matches[1]]) { continue }
@@ -216,13 +216,13 @@ function Get-KitSuperviseGuardResources([switch]$AutoFix) {
     }
     $rows.Add([pscustomobject]@{ name = "browser $(($k -split '\|' | Where-Object { $_ }) -join '·')"; by = (@((Get-KitProps $tabs) | Where-Object { $_.Name -ne '_key' -and $_.Value.agent } | ForEach-Object { $_.Value.agent }) | Select-Object -Unique) -join ', '; gb = & $tree $b; pid = $b.Id })
   }
-  $lanes = try { (Get-Content (Join-Path $KitConf.Kit 'skills/phoney/swarm.config.json') -Raw | ConvertFrom-Json).lanes } catch { @() }
+  $lanes = try { (Get-Content -ErrorAction Stop (Join-Path $KitConf.Kit 'skills/phoney/swarm.config.json') -Raw | ConvertFrom-Json).lanes } catch { @() }
   foreach ($p in @($ps | Where-Object { $_.Name -match '^emulator' -and $_.CommandLine -match '-port\s+(\d+)' })) {
     # its own -port: $Matches after the filter above holds the last process's port (all three emulators were "phone Falcon");
     # no lane config (a kit worktree): the AVD name, which is the lane name (phoney avd create), never the serial
     $port = if ($p.CommandLine -match '-port\s+(\d+)') { $Matches[1] }; $ln = @($lanes | Where-Object { "$($_.port)" -eq $port })[0]
     $nm = if ($ln) { $ln.name } elseif ($p.CommandLine -match '-avd\s+"?([^\s"]+)') { $Matches[1] } else { "emulator-$port" }
-    $ls = try { Get-Content (Join-Path (Get-KitPath phones) "$nm.json") -Raw | ConvertFrom-Json } catch { $null }
+    $ls = try { Get-Content -ErrorAction Stop (Join-Path (Get-KitPath phones) "$nm.json") -Raw | ConvertFrom-Json } catch { $null }
     $rows.Add([pscustomobject]@{ name = "phone $nm"; by = $(if ($ls) { $ls.agent } else { 'no lease' }); gb = & $tree $p; pid = $p.Id })
   }
   foreach ($wq in @(Get-ChildItem (Join-Path (Get-KitPath phones) 'wait') -Filter '*.json' -ErrorAction SilentlyContinue | Where-Object { ($now - $_.LastWriteTime).TotalMinutes -lt (Get-KitParam 'phone.waitFreshMinutes') })) {   # queued / booting lanes
@@ -240,7 +240,7 @@ function Get-KitSuperviseGuardResources([switch]$AutoFix) {
   # idle holders: a leased resource whose holders all went quiet 3x idle.graceMinutes
   $quietMin = 3 * [double](Get-KitParam 'idle.graceMinutes')
   # quiet counts from the first beat that saw no live holder (an acquire row has no `seen`: its age alone flagged a holder dead 1 min)
-  $idf = Join-Path (Get-KitPath cache -Create) 'idle-holders.json'; $idOld = try { Get-Content -LiteralPath $idf -Raw | ConvertFrom-Json -AsHashtable } catch { $null }; if (-not $idOld) { $idOld = @{} }; $idNew = @{}
+  $idf = Join-Path (Get-KitPath cache -Create) 'idle-holders.json'; $idOld = try { Get-Content -ErrorAction Stop -LiteralPath $idf -Raw | ConvertFrom-Json -AsHashtable } catch { $null }; if (-not $idOld) { $idOld = @{} }; $idNew = @{}
   foreach ($ir in @(Get-KitResourceRows $now.AddHours(-(Get-KitParam 'supervise.windowHours')) | Where-Object { $null -ne $_.quiet })) {
     $idAt = if ($idOld[$ir.resource]) { [datetime]$idOld[$ir.resource] } else { $now }; $idNew[$ir.resource] = (Get-KitStamp stored $idAt)
     $q = [int][math]::Min([double]$ir.quiet, ($now - $idAt).TotalMinutes)
@@ -652,7 +652,7 @@ function Write-KitSuperviseHtml($d, [string[]]$Sweep, [string]$Next) { try {
   $stats.waste = @(try { Get-KitWasteItems @(Get-KitContextSteps $usage) | Select-Object tag, why, role, who, run, kind, tokens, what, runs } catch { $serr.Add("waste: $($_.Exception.Message)") })   # the Waste panel's items and tags
   $stats.gate = try { Get-KitGateStats $d.at @($d.resources) -StatsFrom $statsFrom } catch { $serr.Add("gate: $($_.Exception.Message)") }
   $stats.waits = try { Get-KitLeaseWaits $d.at -StatsFrom $statsFrom } catch { $null }; $stats.qa = try { Get-KitQaDays $d.at -StatsFrom $statsFrom } catch { $null }; $stats.plan = try { Get-KitPlanDays $d.at } catch { $null }; $stats.cpu = try { Update-KitCpuStats $prior.stats.cpu $d.at @($d.shells) @($d.resources) } catch { $serr.Add("cpu: $($_.Exception.Message)"); $prior.stats.cpu }   # adapters/supervise-stats.ps1
-  $stats.writes = try { $wc = Get-Content -LiteralPath (Join-Path (Get-KitPath cache) 'supervise-writes.json') -Raw | ConvertFrom-Json; if ($wc.at) { Get-KitWriteView @($wc.samples) @(Get-Content -LiteralPath (Get-KitPath disk-writes) -ErrorAction SilentlyContinue | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } }) $d.at } } catch { $null }   # Get-KitSuperviseFlagsWrites; history: Update-KitWriteHistory
+  $stats.writes = try { $wc = Get-Content -ErrorAction Stop -LiteralPath (Join-Path (Get-KitPath cache) 'supervise-writes.json') -Raw | ConvertFrom-Json; if ($wc.at) { Get-KitWriteView @($wc.samples) @(Get-Content -LiteralPath (Get-KitPath disk-writes) -ErrorAction SilentlyContinue | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } }) $d.at } } catch { $null }   # Get-KitSuperviseFlagsWrites; history: Update-KitWriteHistory
   $stats.flagHours = try { Update-KitFlagHours $prior.stats.flagHours $d.at $fl } catch { $serr.Add("flag hours: $($_.Exception.Message)"); @($prior.stats.flagHours) }   # the flags heatmap: 24 h (history keeps 12 sweeps)
   # a failed source keeps its last data or none: the sweep says which, never a silent stale section
   if ($serr.Count) { $stats.errs = @($serr); $w2 = [pscustomobject]@{ level = 'WATCH'; what = "dashboard data not updated this sweep: $($serr -join '; ')"; action = 'Fix the named source (adapters/supervise-stats.ps1); its section shows its last data.' }
@@ -1151,9 +1151,9 @@ function Invoke-KitCleanupResources {
   $qaActive = @(Read-KitJsonFiles (Get-KitPath board) |
     Where-Object { $_.status -ne 'left' -and ($now - [datetime]$_.beat).TotalMinutes -lt [double](Get-KitParam 'idle.beatMinutes') -and ($_.run -in $qaRuns -or "$($_.worktrees)" -match 'chrome:') }).Count
   # browsers go after idle.graceMinutes with no live tab holder (browser.mjs registry), never by age
-  $ports = try { Get-Content (Get-KitPath browser-ports) -Raw | ConvertFrom-Json -AsHashtable } catch { $null }; if (-not $ports) { $ports = @{} }; $keyOf = @{}; foreach ($k in @($ports.Keys)) { $keyOf["$($ports[$k])"] = $k }
+  $ports = try { Get-Content -ErrorAction Stop (Get-KitPath browser-ports) -Raw | ConvertFrom-Json -AsHashtable } catch { $null }; if (-not $ports) { $ports = @{} }; $keyOf = @{}; foreach ($k in @($ports.Keys)) { $keyOf["$($ports[$k])"] = $k }
   foreach ($c in $chromes | Where-Object { $_.ParentId -notin $chromes.Id }) {
-    $tabs = $null; if ($c.CommandLine -match '--remote-debugging-port=(\d+)' -and $keyOf[$Matches[1]]) { $tabs = try { Get-Content (Join-Path (Get-KitPath sessions) "tabs-$($keyOf[$Matches[1]] -replace '\|', '__').json") -Raw | ConvertFrom-Json } catch { $null } }
+    $tabs = $null; if ($c.CommandLine -match '--remote-debugging-port=(\d+)' -and $keyOf[$Matches[1]]) { $tabs = try { Get-Content -ErrorAction Stop (Join-Path (Get-KitPath sessions) "tabs-$($keyOf[$Matches[1]] -replace '\|', '__').json") -Raw | ConvertFrom-Json } catch { $null } }
     if (@((Get-KitProps $tabs) | Where-Object { $_.Name -notmatch '^_' -and $_.Value.pid -and (Get-Process -Id ([int]$_.Value.pid) -ErrorAction SilentlyContinue) }).Count) { continue }
     $since = if ($tabs._idle) { [DateTimeOffset]::FromUnixTimeMilliseconds([long]$tabs._idle).LocalDateTime } else { [datetime]$c.Created }
     if (($now - $since).TotalMinutes -ge [double](Get-KitParam 'idle.graceMinutes')) { [void]$actions.Add("killed headless browser pid $($c.Id) (no live tab holder for $([int]($now - $since).TotalMinutes) min)"); if (-not $DryRun) { Stop-SysProcess $c.Id } }
@@ -1323,13 +1323,27 @@ function Close-KitFinishedRuns([int]$Hours = 168) {
     "closed finished run $($s.run) ($id): its journal ended at the last phase"
   }
 }
-function Get-KitPauseJob([string]$Pf) { $b = Join-Path (Get-KitPath background -Create) (ConvertTo-KitSlug "pause-finish $(Split-Path $Pf -LeafBase)"); [pscustomobject]@{ log = "$b.out"; live = [bool]$(try { $j = Get-Content -LiteralPath "$b.json" -Raw | ConvertFrom-Json; Test-KitPid $j.pid $j.start } catch { $false }) } }
-function Get-KitPauseOpen($Rec) { @($Rec.agents | Where-Object { $e = try { Get-Content -LiteralPath $_.board -Raw | ConvertFrom-Json } catch { $null }; $e -and $e.status -ne 'left' -and (Test-KitHolder $e) -ne $false }) }
+function Get-KitPauseJob([string]$Pf) { $b = Join-Path (Get-KitPath background -Create) (ConvertTo-KitSlug "pause-finish $(Split-Path $Pf -LeafBase)"); [pscustomobject]@{ log = "$b.out"; live = [bool]$(try { $j = Get-Content -ErrorAction Stop -LiteralPath "$b.json" -Raw | ConvertFrom-Json; Test-KitPid $j.pid $j.start } catch { $false }) } }
+# an open pause nobody needs -> resumed: its run worked again (an unpaused agent joined after it; a launch releases it itself), or
+# $Hours old (pause's own scan window) with its session and finisher gone and no launch record for resume to restore (pause -Status, supervise -AutoFix)
+function Close-KitStalePauses([int]$Hours = 24) {
+  $rows = @(Read-KitJsonFiles (Get-KitPath board))
+  foreach ($p in @(Read-KitJsonFiles (Get-KitPath pauses) | Where-Object { $_.state -eq 'paused' -and $_.at })) {
+    $at = [datetimeoffset]$p.at; $own = @($p.agents | ForEach-Object session)
+    $back = if ("$($p.run)" -ne '*') { @($rows | Where-Object { $_.run -eq $p.run -and $_.at -and -not $_.paused -and $_.session -notin $own -and [datetimeoffset]$_.at -gt $at })[0] }
+    $why = if ($back) { "run $($p.run) worked again: $($back.agent) joined $(([datetimeoffset]$back.at).ToString('MM-dd HH:mm'))" }
+    elseif (($age = ([datetimeoffset]::Now - $at).TotalHours) -ge $Hours -and -not @($p.runs).Count -and (Test-KitHolder $p) -ne $true -and -not (Get-KitPauseJob $p.file).live -and -not ($p.finisher -and (Get-Process -Id $p.finisher -ErrorAction SilentlyContinue))) { "$([int]$age) h old, its session and finisher gone, no run to resume" }
+    if (-not $why) { continue }
+    Invoke-KitLocked $p.file { $j = Get-Content -LiteralPath $p.file -Raw | ConvertFrom-Json; if ($j.state -eq 'paused') { $j.state = 'resumed'; $j | Add-Member -Force NoteProperty resumedAt (Get-KitStamp); $j | Add-Member -Force NoteProperty releasedBy @(@($j.releasedBy | Where-Object { $_ }) + "stale: $why"); Write-KitAtomic $p.file ($j | ConvertTo-Json -Depth 30) } }
+    "closed pause $(Split-Path $p.file -Leaf) ($($p.reason)): $why"
+  }
+}
+function Get-KitPauseOpen($Rec) { @($Rec.agents | Where-Object { $e = try { Get-Content -ErrorAction Stop -LiteralPath $_.board -Raw | ConvertFrom-Json } catch { $null }; $e -and $e.status -ne 'left' -and (Test-KitHolder $e) -ne $false }) }
 # not confirmed, yet safe to power off (fails closed): a checkpoint since the pause, a worktree, all clean (no uncommitted file, no git
 # operation half done), no gated build, no local-env lease
 function Test-KitPauseSafe($A, $At) {
   $ck = Get-KitCheckpoint $A.agent "$($A.run)"; if (-not $ck -or $ck.done -or -not $ck.updated -or ($At -and [datetimeoffset]"$($ck.updated)" -lt [datetimeoffset]"$At")) { return $false }
-  $b = try { Get-Content -LiteralPath $A.board -Raw | ConvertFrom-Json } catch { $null }
+  $b = try { Get-Content -ErrorAction Stop -LiteralPath $A.board -Raw | ConvertFrom-Json } catch { $null }
   $wts = @(@($ck.worktrees) + @($b.worktrees) | Where-Object { "$_" -match '[\\/]' -and (Test-Path -LiteralPath "$_" -PathType Container) } | Select-Object -Unique)
   if (-not $wts.Count -or @(Get-KitAgentBuilds $A.agent $wts).Count) { return $false }
   if (@(Get-ChildItem (Get-KitPath localenv) -Filter '*.json' -ErrorAction SilentlyContinue | Select-String -SimpleMatch -List "`"$($A.agent)`"").Count) { return $false }   # its name in an env lease file
@@ -1349,7 +1363,7 @@ function Complete-KitPause([string]$Pf, [double]$Wait) {
   if (& $resumed) { "pause $Pf was resumed meanwhile: nothing stopped"; return }
   foreach ($s in @($rec.runs)) { Invoke-KitStopLearn ([pscustomobject]@{ run = $s.run; leaf = $s.leaf; runId = $s.runId; file = $s.file; selfFile = $s.selfFile; at = $s.at }) 'pause' }
   foreach ($a in @($rec.agents)) {
-    $b = try { Get-Content -LiteralPath $a.board -Raw | ConvertFrom-Json } catch { $null }; $ck = Get-KitCheckpoint $a.agent "$($a.run)"
+    $b = try { Get-Content -ErrorAction Stop -LiteralPath $a.board -Raw | ConvertFrom-Json } catch { $null }; $ck = Get-KitCheckpoint $a.agent "$($a.run)"
     $dirs = @(@($ck.worktrees) + @($b.worktrees | Where-Object { "$_" -match '[\\/]' -and (Test-Path -LiteralPath "$_" -PathType Container) }) | Where-Object { $_ } | Select-Object -Unique)
     foreach ($kv in @{ confirmed = $a.session -notin @($open.session); next = $ck.next; checkpoint = $ck; worktrees = @($dirs | ForEach-Object { Get-KitWtState $_ }) }.GetEnumerator()) { $a | Add-Member -Force NoteProperty $kv.Key $kv.Value }
   }
@@ -1368,6 +1382,7 @@ function Complete-KitPause([string]$Pf, [double]$Wait) {
 }
 # the newest open pause: who still works, safe to power off; a finisher that died is finished here (no wait)
 function Show-KitPause {
+  Close-KitStalePauses
   $p = @(Read-KitJsonFiles (Get-KitPath pauses) | Where-Object { $_.state -ne 'resumed' } | Sort-Object { [datetimeoffset]$_.at })[-1]
   if (-not $p) { 'no pause in effect'; return }
   $job = Get-KitPauseJob $p.file
@@ -1420,7 +1435,7 @@ function Get-KitOwnedLine($S, [bool]$Everyone) { if (-not $Everyone -and ($o = G
 function Update-KitCoordinatorBeat { foreach ($e in @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { $_.type -eq 'coordinator' -and $_.status -ne 'left' -and $_.holderPid -and "$($_.holderPid)" -eq "$((Get-KitMe).holderPid)" })) { try { Update-BoardEntry $e.file { param($x) $x.beat = (Get-KitStamp); $x } } catch {} } }
 # one session supervises (lock); a session that steps aside prints that sweep's flags of its own runs (workflow folders, launch holders)
 function Get-KitAsideFlags([string]$Me) {
-  $st = try { Get-Content (Get-KitPath supervise-state) -Raw | ConvertFrom-Json -AsHashtable } catch { $null }; if (-not $st.lastFlags) { return }
+  $st = try { Get-Content -ErrorAction Stop (Get-KitPath supervise-state) -Raw | ConvertFrom-Json -AsHashtable } catch { $null }; if (-not $st.lastFlags) { return }
   $rx = @(@(if ($Me) { Get-KitWorkflowDirs $Me | ForEach-Object { [regex]::Escape($_.Name) } }) + @(Read-KitJsonFiles (Get-KitPath launches) 'self-*.json' | Where-Object { -not $_.completed -and $_.holderPid -and (Test-KitMine $_) } | ForEach-Object { "\brun '?$([regex]::Escape($_.run))" }) |
     Select-Object -Unique | ForEach-Object { "(?<![\w-])$_(?![\w-])" })   # a workflow folder id anywhere; a run name only as 'run <name>' (short names hit other words)
   $fl = @($st.lastFlags | Where-Object { $t = "$($_.what) $($_.who)"; $_.level -and @($rx | Where-Object { $t -match $_ }).Count } | ForEach-Object { [pscustomobject]$_ })

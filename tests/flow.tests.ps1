@@ -243,6 +243,13 @@ try {
 $null = Px $O resume -Run pk
 Expect "fast pause: build stopped in $([int]$kt) s, gate says redo; queued gate refused (3), other owner runs; safe after a fresh checkpoint, not when dirty" ($kp -match '1 build\(s\) / test\(s\) stopped \(kq build' -and $kb -match 'stopped by the kit: PAUSE \(power off\): redo this step' -and $kt -lt 60 -and
   $kg.code -eq 3 -and $kg.out -match '\[gate\] PAUSE \(power off\): not started' -and $ko.code -eq 0 -and $ks.code -eq 0 -and $ks.out -match 'Safe to power off.*Q2: not confirmed, at a checkpoint' -and $kd.code -eq 1 -and $kd.out -match 'NOT safe yet: Q2')
+# stale pauses closed by -Status: 3 days old with session and finisher gone; its run worked again (an unpaused agent joined after it); a live one kept, its missing finisher cache read quietly
+$sps = TkPath $k pauses; $spStart = & { . (Lib); Get-KitPidStart $PID }
+foreach ($sp in @('ps-old', -4320, 999999), @('ps-back', -60, $PID), @('ps-live', -30, $PID)) { & $J ([ordered]@{ at = (Get-Date).AddMinutes($sp[1]).ToString('o'); reason = 'test'; run = $sp[0]; kind = 'all'; state = 'paused'; agents = @(); runs = @(); released = @(); holderPid = $sp[2]; holderStart = $spStart }) (Join-Path $sps "pause-$($sp[0]).json") }
+& $J @{ agent = 'B9'; run = 'ps-back'; session = 'B9-x'; status = 'left'; at = (Get-Date).AddMinutes(-10).ToString('o') } (Join-Path (TkPath $k board) 'B9-x.json')
+$spo = Invoke-TestScript $O pause -Status; $spState = @('ps-old', 'ps-back', 'ps-live' | ForEach-Object { (Read-Json (Join-Path $sps "pause-$_.json")).state })
+Expect 'pause -Status: stale pauses closed (old: its missing finisher cache read quietly; run worked again), the live one kept' (($spState -join ',') -eq 'resumed,resumed,paused' -and $spo.out -match 'closed pause pause-ps-old\.json.*session and finisher gone' -and $spo.out -match 'closed pause pause-ps-back\.json.*B9 joined' -and $spo.out -notmatch 'Cannot find path|ps-live')
+foreach ($sp in 'ps-old', 'ps-back', 'ps-live') { Remove-Item -LiteralPath (Join-Path $sps "pause-$sp.json") -Force }; Remove-Item -LiteralPath (Join-Path (TkPath $k board) 'B9-x.json') -Force
 # a journal that ended at the workflow's last phase = finished: closed, never listed; the time budget cuts recover with a partial line
 $env:KIT_TRANSCRIPTS = Join-Path (Kd) 'txf'; $lfd = TkPath $k launches
 $fwf = Join-Path $k 'workflows/finwf.js'; New-Item -ItemType Directory -Force (Split-Path $fwf) | Out-Null; "phase('Build')`nphase('Learn')" | Set-Content $fwf   # its last phase: Learn

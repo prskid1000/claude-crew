@@ -92,7 +92,7 @@ function Build-QaReportMd($Title, $Code, $Item, $Res, $Map, $Run, $Tester, $Date
           if ($v -isnot [bool] -and $s.Length -ge 3 -and $hits.Count -lt 3 -and $notes.Contains($s)) { $hits.Add($one) }
         }
       }
-      $jv = try { Get-Content -LiteralPath $p -Raw | ConvertFrom-Json -AsHashtable } catch { $null }
+      $jv = try { Get-Content -ErrorAction Stop -LiteralPath $p -Raw | ConvertFrom-Json -AsHashtable } catch { $null }
       if ($jv -is [Collections.IDictionary] -and $jv.request -is [Collections.IDictionary] -and $jv.response -is [Collections.IDictionary]) {   # pokey.ps1 api
         # a relative url or only request.path: PathAndQuery is $null (finalize crashed on .Substring)
         $u = [string]$(if ($jv.request.url) { $jv.request.url } else { $jv.request.path }); $path = "$(try { ([uri]$u).PathAndQuery } catch { })"; if (-not $path) { $path = $u }
@@ -192,7 +192,7 @@ function LeaseLive($o, [string]$file) {
   $v = [pscustomobject]@{ agent = "$($o.lease)"; holderPid = $o.holderPid; holderStart = $o.holderStart; seen = $o.seen }
   $live = Update-KitLease $v; $o | Add-Member -Force seen $v.seen; Write-KitAtomic $file ($o | ConvertTo-Json); $live
 }
-function Read-Seat($p) { try { Get-Content $p -Raw | ConvertFrom-Json } catch { $null } }   # half-written: skipped
+function Read-Seat($p) { try { Get-Content -ErrorAction Stop $p -Raw | ConvertFrom-Json } catch { $null } }   # half-written: skipped
 function Seats { @(Get-ChildItem $seats -Filter *.json | ForEach-Object { $o = Read-Seat $_.FullName; if (-not $o) { return }; if (LeaseLive $o $_.FullName) { $o } else { Remove-Item $_.FullName -Force } }) }
 $lease = (($Agent -split ':', 2)[-1] -split '@')[0]   # item code: Test-KitLive matches step labels, board
 # seat logins (qa.userRecipes.<r>.seats): an own login per parallel tester, made and removed only through user create / deactivate
@@ -318,14 +318,14 @@ switch ($Action) {
 function Get-KitEnvyLanes {
   $envy = Join-Path $KitConf.Kit 'skills/envy/envy.ps1'; if (-not (Test-Path -LiteralPath $envy)) { return @() }
   $cf = Join-Path (Get-KitPath cache -Create) 'envy-envs.json'; $ck = "$((Get-Item -LiteralPath $KitConf.ConfigFile -ErrorAction SilentlyContinue).LastWriteTimeUtc.Ticks)|$((Get-Item -LiteralPath $envy).LastWriteTimeUtc.Ticks)"
-  $c0 = try { Get-Content -LiteralPath $cf -Raw | ConvertFrom-Json } catch { $null }
+  $c0 = try { Get-Content -ErrorAction Stop -LiteralPath $cf -Raw | ConvertFrom-Json } catch { $null }
   if ($c0 -and $c0.key -eq $ck) { return @($c0.lanes) }
   $r = Invoke-KitExe 'pwsh' @('-NoProfile', '-NonInteractive', '-File', $envy, 'envs', '-Json') 60; $l0 = try { @($r.out | ConvertFrom-Json) } catch { @() }
   if ($l0.Count) { Write-KitAtomic $cf (@{ key = $ck; lanes = $l0 } | ConvertTo-Json -Depth 10) }; $l0
 }
 # the local env a target runs on: its web / api URL ports are a lane-1 env's ports ('' = a deployed env)
 function Get-TargetLocalEnv([string]$Name) {
-  $tc = try { (Get-Content (Get-TargetsFile) -Raw | ConvertFrom-Json).targets } catch { $null }; $t = Get-KitMember $tc $Name
+  $tc = try { (Get-Content -ErrorAction Stop (Get-TargetsFile) -Raw | ConvertFrom-Json).targets } catch { $null }; $t = Get-KitMember $tc $Name
   $urls = "$((Get-KitMember $t 'web')) $((Get-KitMember $t 'api'))"; if (-not $urls.Trim()) { return '' }
   "$(@(Get-KitEnvyLanes | Where-Object { $_.lane -eq 1 -and @((Get-KitProps $_.ports) | Where-Object { $urls -match ":$($_.Value)(?!\d)" }).Count })[0].env)"
 }
@@ -868,7 +868,7 @@ $stIds = @(@($item.subtasks) | ForEach-Object { [string]$_.id })
 $docSib = [bool]@(@($run.items) | Where-Object { $_.code -ne $Code -and @(@($_.subtasks) | Where-Object { [string]$_.id -in $stIds }).Count }).Count
 $docGaps = { if (-not $hDoc) { return }
   # a scoped retry (-Results <file>): the item's results.json covers the rows the retry does not touch
-  $gcAll = @(@($res.checks) + @(if ($Results -ne 'results.json' -and (Test-Path -LiteralPath (Join-Path $D 'results.json'))) { try { @((Get-Content -LiteralPath (Join-Path $D 'results.json') -Raw | ConvertFrom-Json).checks) } catch { } }))
+  $gcAll = @(@($res.checks) + @(if ($Results -ne 'results.json' -and (Test-Path -LiteralPath (Join-Path $D 'results.json'))) { try { @((Get-Content -ErrorAction Stop -LiteralPath (Join-Path $D 'results.json') -Raw | ConvertFrom-Json).checks) } catch { } }))
   $gc = @{}; foreach ($c in $gcAll) { if ($c -and -not $gc.ContainsKey([string]$c.id)) { $gc[[string]$c.id] = @{ result = [string]$c.result; case = "$($c.case)"; screen = "$($c.screen)" } } }
   $gf = New-KitTempFile '.json'; [IO.File]::WriteAllText($gf, (ConvertTo-Json $gc -Depth 3), [Text.UTF8Encoding]::new($false))
   $gapAll = @(& (Get-Python) -X utf8 $KitCmd.devtools docgaps --key "${pubKey}:testing-doc" --run $gf --run-id $runKey 2>&1); $gapRc = $LASTEXITCODE; Remove-Item -LiteralPath $gf -ErrorAction SilentlyContinue
@@ -876,7 +876,7 @@ $docGaps = { if (-not $hDoc) { return }
   @($gapAll | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] -and "$_".Trim() } | ForEach-Object { "$_".Trim() }) }
 # human doc checks run from the UI: a screenshot each (PASS / note / FAIL); a "No UI trigger" row also takes a .log excerpt; JSON alone = API-only
 $noShot = { if (-not $hDoc) { return }
-  $hRec = try { Get-Content -LiteralPath (Join-Path (Get-KitPath published) "$($pubKey -replace '[^\w.-]+', '_')_testing-doc.json") -Raw | ConvertFrom-Json } catch { $null }
+  $hRec = try { Get-Content -ErrorAction Stop -LiteralPath (Join-Path (Get-KitPath published) "$($pubKey -replace '[^\w.-]+', '_')_testing-doc.json") -Raw | ConvertFrom-Json } catch { $null }
   # the rows of the doc's case tables (a header with # and Result); only checks covering one need a screenshot
   $docRows = [Collections.Generic.List[string]]::new(); $noUiRows = [Collections.Generic.List[string]]::new(); $inCases = $false
   foreach ($hLine in ("$(@($hRec.rounds)[-1].body)" -split "`r?`n")) {
