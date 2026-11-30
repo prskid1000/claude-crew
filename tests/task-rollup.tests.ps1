@@ -130,11 +130,13 @@ $bf = & {
   $null = __TrNone $s2 'st' { param($x) $x.status = 'closed' }; $null = Invoke-TaskRollup -Task $p; $pd2 = (& $view $p).description
   $leaf = (__TrA 'create' @{ name = 'Leaf'; description = "**Items:**`n- HS (java, store): H-P1-S01" }).id; $ol = Invoke-TaskRollup -Task $leaf -From $b1
   $solo = (__TrA 'create' @{ name = 'Solo' }).id; $os = Invoke-TaskRollup -Task $solo
-  [pscustomobject]@{ o = "$o"; i1 = $i1; i2 = $i2; pd = $pd; pd2 = $pd2; ol = "$ol"; ld = (& $view $leaf).description; os = "$os"; s1 = $s1; s2 = $s2 }
+  $dl = Format-KitDelivery @([pscustomobject]@{ id = 'T1'; name = 'Fix'; url = 'u'; status = 'open'; area = ''; order = 999; repo = 'api'; mrs = @([pscustomobject]@{ iid = 5; url = 'https://g/5'; repo = 'api'; state = 'open'; envs = @() }); merged = $false; envs = @(); items = @(); inTest = $false; closed = $false }) '' -Own
+  [pscustomobject]@{ o = "$o"; i1 = $i1; i2 = $i2; pd = $pd; pd2 = $pd2; ol = "$ol"; ld = (& $view $leaf).description; os = "$os"; s1 = $s1; s2 = $s2; dl = $dl }
 }
 Expect "rollup -From 'a;b': briefy columns (Owner area, Ports -> '(ports X)'); a subtask's items = the ids its Items list names, beside its area items ($($bf.o))" ($bf.o -match '4 item\(s\)' -and $bf.i1 -match '(?s)- \[ \] H-P1-S01 · HM tables agent \(ports P1-JS-01\)\n- \[ \] H-P1-C01 · Chat with an agent \(ports P1-JC-02\)\n- \[ \] HS · HM tables agent \(ports P1-JS-01\)\n- \[ \] HC · Chat with an agent' -and $bf.i1 -notmatch 'H-P2-C01' -and $bf.i2 -match '- \[ \] H-P2-C01 · Unattended chats' -and $bf.i2 -notmatch 'H-P1')
 Expect "rollup parent: its Items checklist = one item per subtask '<code> · <name without [Kind]> · <URL>', ticked once closed" ($bf.pd -match "(?s)\*\*Items\*\*\n- \[ \] HM-P1 · HM P1: store · \S*$($bf.s1)\S*\n- \[ \] HM-P2 · HM P2: triggers · " -and $bf.pd2 -match '- \[x\] HM-P2 · HM P2: triggers')
-Expect "rollup without subtasks: the item table -> its own Items checklist; none stored -> says so ($($bf.ol) | $($bf.os))" ($bf.ld -match '- \[ \] H-P1-S01 · HM tables agent \(ports P1-JS-01\)' -and $bf.ld -notmatch 'H-P1-C01' -and $bf.ol -match 'its Items checklist only' -and $bf.os -match 'nothing to write')
+Expect "rollup without subtasks: the item table -> its own Items checklist; none stored -> says so ($($bf.ol) | $($bf.os))" ($bf.ld -match '- \[ \] H-P1-S01 · HM tables agent \(ports P1-JS-01\)' -and $bf.ld -notmatch 'H-P1-C01' -and $bf.ol -match 'no subtasks: its own MRs and Items' -and $bf.os -match 'nothing to write')
+Expect "rollup without subtasks (owner 2026-11-30): its delivery section is its own row and MRs ($($bf.dl -replace "`n", ' / '))" ($bf.ld -match '<!-- kit:delivery -->' -and $bf.dl -match '0 of 1 merged .* next: merge: 1 task\(s\) not merged' -and $bf.dl -match '\| Task \| Status \| MRs' -and $bf.dl -match '\[!5\]\(https://g/5\) open')
 # never another task's items: a row of an area another subtask owns, a '(ports X)' mention; track forget-item keeps a removed item out
 $fx = & {
   $env:KIT_TRACKER_TYPE = 'none'; . (Join-Path $k 'skills/bossy/bossy.ps1') 6>$null; $view = { param($i) __TrA 'view' @{ id = $i } }

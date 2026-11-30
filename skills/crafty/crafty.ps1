@@ -8,7 +8,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  check -Dir <module> [-Step quick|test|e2e|build|migrations] [-Tests <names>] [-Touched] [-Force] [-Lane <id>]  gated checks (e2e: the diff's specs only, on the branch's lane ports; -AllTests = whole suite;
    a pass on the same sources + command is not rerun, -Force reruns)
  gate -Dir <dir> -Cmd "<command>"  a heavy command through the machine-wide memory gate
- tracker <verb> <id> ...  tracker adapter (view, roles <scope>, status [-Back <why>: a step back; -Deployed <record>: inTest], comment -Kind [-ProseOk] [-Spec <json> (rendered)], uncomment <id> <comment id>, create -Spec <json> [-DryRun] ("task spec" below; free text -File only with -Key: a QA / watch defect), update <id> -Spec <json> (merged by key; -ReplaceItems [-Force]: its items are the whole list), describe <id> <text | file> | -Text | -File (a missing file refused, old text backed up), render -Spec <json>, bug -Parent -Key -Name -File [-Signature], scope -Task -Add, move <id> [-Parent] [-List] [-NoParent], group -Parent <p> | -Spec <json> -Tasks <ids> (another list: an Items link), order <parent> [-Apply <brief>.order.json] (waves, waits-on links, wave tags), tags <id> <group>=<value> | prune -Unused, retag <parents> [-DryRun], list, ...)
+ tracker <verb> <id> ...  tracker adapter (view, roles <scope>, status [-Back <why>: a step back; -Deployed <record>: inTest], comment -Kind [-ProseOk] [-Spec <json> (rendered)], uncomment <id> <comment id>, create -Spec <json> [-DryRun] [-Force: a split the owner asked for; else a bug under a bug or a one-item parent = action reused] ("task spec" below; free text -File only with -Key: a QA / watch defect), update <id> -Spec <json> (merged by key; -ReplaceItems [-Force]: its items are the whole list), describe <id> <text | file> | -Text | -File (a missing file refused, old text backed up), render -Spec <json>, bug -Parent -Key -Name -File [-Signature], scope -Task -Add, move <id> [-Parent] [-List] [-NoParent], group -Parent <p> | -Spec <json> -Tasks <ids> (another list: an Items link), order <parent> [-Apply <brief>.order.json] (waves, waits-on links, wave tags), tags <id> <group>=<value> | prune -Unused, retag <parents> [-DryRun], list, ...)
  prior -Task <id> [-Repo <r>] [-Query '<words>'] [-Symbol <s>] [-Json]  prior work (duplicate tasks, MRs, branches, commits, docs, QA runs): the gate of wt lease / new, devtools.py mr / finish / doc
  pipes [-Mrs <repo!iid | url>,...] [-Run <run>] [-MaxMinutes 8] [-UntilMerged] | -Repo <repo> -Branch <branch> [-Sha <commit>]  wait for MR pipelines, or a branch's newest one (of that commit; -MaxMinutes deploy.pipelineWaitMinutes) (JSON; no -Mrs: a wt worktree's branch's open MRs, else tracked open MRs [of -Run]); -UntilMerged: for the merges
  host <verb> '<args JSON>' | <iid | [group/]repo!iid | MR URL | repo iid>  git-host / ci adapter verb (README "Adapters")
@@ -20,7 +20,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
 Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1812 dir · L1822 checkpoint ·
-  L1862 prior · L1901 tracker · L1923 task spec · L2128 scope · L2176 host
+  L1862 prior · L1901 tracker · L1923 task spec · L2134 scope · L2182 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -1972,6 +1972,12 @@ function Publish-KitTaskSpec($Spec, [string]$Task, [switch]$DryRun, [switch]$Rep
     $dn = @(@($sp.items | Where-Object done | ForEach-Object { "$($_.code)" }) + @(if ($tx.itemsMrs -is [Collections.IDictionary]) { @($tx.itemsMrs.Values | ForEach-Object { $_ }) }) + @([regex]::Matches("$((Get-TrackerTask $Task).description)", '(?m)^- \[x\] (\S+) · ') | ForEach-Object { $_.Groups[1].Value }))
     $nk = @($Spec.items | ForEach-Object { "$($_.code)" }); $keep = @($sp.items | Where-Object { $_.code -and ("$($_.code)" -in $nk -or (-not $Force -and "$($_.code)" -in $dn)) }); foreach ($e in $keep) { if ("$($e.code)" -notin $nk) { $e.done = $true } }
     $drop = @($sp.items | Where-Object { $_.code -and $keep -notcontains $_ } | ForEach-Object { "$($_.code)" }); $sp.items = $keep }
+  if (-not $Task -and "$($sp.parent)" -notin '', '-' -and -not $Force) {   # owner 2026-11-30: a bug under a bug, or a parent of one item, is tracked on the parent (-Force: the owner's split)
+    $pt = try { Get-TrackerTask "$($sp.parent)" } catch { $null }; $pn = @((Read-KitState (Get-KitTaskFile "$($sp.parent)")).spec.items | Where-Object { $_.code }).Count
+    $same = "$($sp.kind)" -eq 'bug' -and $pt.name -and (Test-KitBugTask $pt); $one = (Read-KitState (Get-KitTaskFile "$($sp.parent)")).spec -and $pn -le 1
+    if ($pt.name -and ($same -or $one)) { return [pscustomobject]@{ id = "$($sp.parent)"; url = (Get-TrackerUrl "$($sp.parent)"); name = "$($pt.name)"; action = 'reused'
+        why = "no subtask: $(if ($same) { 'a bug under a bug' } else { "the parent has $pn item(s)" }): track this work (MRs, status, docs) on $($sp.parent) itself" } }
+  }
   Set-KitSpecKey $sp $Task   # a new task: <P>-<A>-000 until it passes the gates
   $gap = @(Test-KitTaskSpec $sp); if ($gap.Count) { throw "tracker spec refused: missing or wrong: $($gap -join '; ') (crafty.ps1 ""task spec"")" }
   $r = ConvertTo-KitTaskRender $sp $Task
@@ -2076,7 +2082,7 @@ function Invoke-Tracker {
     'update' { if (-not ($__id -and $__sp)) { 'usage: tracker update <id> -Spec <json> [-ReplaceItems [-Force]] (merged by key into the stored spec; -ReplaceItems: its items are the whole list)'; exit 2 }; __TrOut (Publish-KitTaskSpec $__sp -Task $__id -ReplaceItems:([bool]$__trOpt.ReplaceItems) -Force:([bool]$__trOpt.Force)) }
     'create' {   # -Spec: rendered ("task spec"); free text only for a keyed QA / watch defect
       if ($__sp) { foreach ($__f in @(@('List', 'list'), @('Parent', 'parent'), @('Area', 'area'), @('Product', 'product'))) { if ($__trOpt[$__f[0]] -and -not $__sp[$__f[1]]) { $__sp[$__f[1]] = "$($__trOpt[$__f[0]])" } }   # command-line values fill the spec
-        __TrOut (Publish-KitTaskSpec $__sp -DryRun:([bool]$__trOpt.DryRun)); return }
+        __TrOut (Publish-KitTaskSpec $__sp -DryRun:([bool]$__trOpt.DryRun) -Force:([bool]$__trOpt.Force)); return }
       $__specHint = 'tracker create -Spec <json> (crafty.ps1 "task spec": kind, title, problem, goal, items, acceptance, links)'
       if ("$($__trOpt.Key)" -notmatch '^(qa|watch)-') { "tracker create refused: every task the kit creates is rendered from a spec: $__specHint; free text only for a keyed QA / watch defect (-Key qa-<run> or watch-<env>-<signature>$(if ($__trOpt.Key) { "; '$($__trOpt.Key)' is neither" }))"; exit 1 }   # owner, 2026-11-15: a free-text [Bug] for merged MRs; 2026-11-16: a made-up key skipped the spec
       if ("$($__trOpt.Name)".Trim() -and -not (Test-KitKindName $__trOpt.Name)) { $__trOpt.Name = Format-KitBugName $__trOpt.Name }   # a keyed defect: the kit adds the configured bug prefix
