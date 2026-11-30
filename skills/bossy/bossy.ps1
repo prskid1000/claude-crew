@@ -35,9 +35,9 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   backup-local -Out <file> | restore-local -In <file>   local files + .state in one encrypted zip (usage: adapters/setup-check.ps1 header)
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
-Sections: L43 init · L54 board · L263 budget · L293 launch · L528 recover · L617 pause · L628 resume · L695 program · L723 param ·
-  L729 track · L1120 supervise · L1469 report · L1549 audit · L1609 storage · L1612 bugbrief · L1614 cleanup · L1701 learn ·
-  L1730 decide · L1907 health · L1974 setup
+Sections: L43 init · L54 board · L263 budget · L293 launch · L537 recover · L626 pause · L637 resume · L704 program · L732 param ·
+  L738 track · L1129 supervise · L1478 report · L1558 audit · L1618 storage · L1621 bugbrief · L1623 cleanup · L1710 learn ·
+  L1739 decide · L1916 health · L1983 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -294,7 +294,7 @@ if ($Plan) { "plan cap $($b.cap), estimate $($b.estimate): new items stop at $([
 function Invoke-Launch {
 param(
   [string]$RunId, [string]$Script, [string]$ArgsJson, [string]$ArgsFile, [string]$RunDir, [string]$Session,
-  [switch]$Done, [switch]$List, [switch]$Brief, [int]$Hours = 24, [switch]$Self, [string]$Run, [string]$Fnv, [string]$Plan = '', [switch]$Check, [switch]$NoTasks, [switch]$Verify, [switch]$Tasks
+  [switch]$Done, [switch]$List, [switch]$Brief, [int]$Hours = 24, [switch]$Self, [string]$Run, [string]$Fnv, [string]$Canon, [string]$Plan = '', [switch]$Check, [switch]$NoTasks, [switch]$Verify, [switch]$Tasks
 )
 $ErrorActionPreference = 'Stop'
 $kit = $KitConf.Kit
@@ -313,6 +313,7 @@ if ($Self) {
   $got = Get-KitFnv $raw
   if ($Fnv -and $got -ne $Fnv.Trim().ToLower()) { "MISMATCH: the file hashes to $got, not $Fnv ($($raw.Length) chars): write the args again, byte for byte"; exit 1 }
   try { $a = $raw | ConvertFrom-Json -AsHashtable -ErrorAction Stop } catch { "MISMATCH: not valid JSON ($($_.Exception.Message))"; exit 1 }
+  if ($Canon -and (Get-Command ConvertFrom-Json).Parameters.ContainsKey('DateKind')) { $cg = Get-KitArgsCanon ($raw | ConvertFrom-Json -AsHashtable -DateKind String); if ($cg -ne $Canon.Trim().ToLower()) { "MISMATCH: the args file differs from the args this workflow runs with (canon $cg, workflow $Canon): it holds other args; rewrite it from the launch args"; exit 1 } }
   $leaf = Split-Path $Script -Leaf
   $rec = [ordered]@{ script = (Join-Path $kit "workflows/$leaf"); run = $Run; args = $a; argsRaw = $raw; runDir = $(if ($RunDir) { $RunDir } else { $a.runDir }); fnv = $got; at = (Get-KitStamp) } + (Get-KitHolder)
   $bud = if ($Plan) { $c = Get-KitPlanCap $Plan; $b0 = Get-KitBudget; [ordered]@{ cap = $c.cap; estimate = $c.estimate; stopAt = $b0.runStopAt; handoffAt = $b0.handoffAt; plan = $Plan; runMinutes = [int](Get-KitSetting 'budget.runMinutes' 0) }; $rec += [ordered]@{ cap = $c.cap; estimate = $c.estimate; stopAt = $b0.runStopAt; plan = $Plan } }
@@ -378,6 +379,14 @@ if ($out.Count -and -not $Brief) { 'resume calls, resume briefs, finalize lines:
 exit 0
 }
 
+# a parsed args JSON as sorted leaf lines, hashed: the same walk as buildy.js canon (an args file against the args in memory)
+function Get-KitArgsCanon($V, [string]$P = '', $O = $null) {
+  $top = $null -eq $O; if ($top) { $O = [Collections.Generic.List[string]]::new() }
+  if ($V -is [Collections.IDictionary]) { foreach ($k in $V.Keys) { if ($P -or $k -ne 'argsFile') { $null = Get-KitArgsCanon $V[$k] "$P.$k" $O } } }
+  elseif ($V -is [Collections.IEnumerable] -and $V -isnot [string]) { $l = @($V); for ($i = 0; $i -lt $l.Count; $i++) { $null = Get-KitArgsCanon $l[$i] "$P.$i" $O } }
+  else { $t, $s = if ($null -eq $V) { 'object', 'null' } elseif ($V -is [string]) { 'string', $V } elseif ($V -is [bool]) { 'boolean', "$V".ToLower() } else { 'number', ([double]$V).ToString('R', [cultureinfo]::InvariantCulture) }; $O.Add("$P`t${t}:$s") }
+  if ($top) { $s = $O.ToArray(); [Array]::Sort($s, [StringComparer]::Ordinal); Get-KitFnv ($s -join "`n") }
+}
 function Get-LaunchArgsJson($r) { if ($r.argsRaw) { return [string]$r.argsRaw }; if ($r.argsFile -and (Test-Path -LiteralPath $r.argsFile)) { return (Get-Content -LiteralPath $r.argsFile -Raw).Trim() }; $r.args | ConvertTo-Json -Depth 30 -Compress }
 function Get-SelfLaunchFile([string]$Leaf, [string]$Run, [string]$Fnv = '') { Join-Path (Get-KitPath launches -Create) ("self-{0}-{1}{2}.json" -f (($Leaf -replace '\.js$', '') -replace '[^\w.-]', '_'), ($Run -replace '[^\w.-]', '_'), $(if ($Fnv) { "-$Fnv" } else { '' })) }
 function Get-LaunchRunName($a) {

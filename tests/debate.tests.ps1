@@ -245,18 +245,25 @@ $imId = if ($imA -match 'DECISION (\S+)') { $Matches[1] }
 $null = pwsh @np $O decide answer -Id $imId -Answer 'A' | Out-String
 $imT = pwsh @np $O decide check -Id $imId -Item tsk5001a | Out-String; $imI = pwsh @np $O decide check -Id $imId -Item A1-app | Out-String; $imO = pwsh @np $O decide check -Id $imId -Item tsk5009z | Out-String
 Expect "decide check: a word on run item A1-app serves its task by id, the item itself, not another run's task ($imT | $imI | $imO)" ($imT -match '^WORD ' -and $imI -match '^WORD ' -and $imO -notmatch '^WORD ')
-# buildy record-args: args.argsFile = the coordinator's file recorded as is (no JSON echoed, no -Fnv); a long JSON without it starts on the balanced tier
+# buildy record-args: args.argsFile = the coordinator's file recorded as is (no JSON echoed, no -Fnv, -Canon = a hash of its args that the file must equal); a long JSON without it starts on the balanced tier
 $jsRa = @'
 const rec = []; const m = _mock((p, o) => { if (/^record-args/.test(o.label)) rec.push({ l: o.label, m: o.model, p }) })
-const base = { brief: 'C:/b/w.md', agents: [{ id: 'X1', items: 'A1', area: 'a' }], mandate: ['m'], ..._kl }
+const base = { brief: 'C:/b/w.md', agents: [{ id: 'X1', items: 'A1', area: 'a \u00e9 \u2014 \u00fc \"q\" \\ x' }], mandate: ['m'], batch: 2, ..._kl }
 const cap = async (args) => { rec.length = 0; const ag = (p, o) => { if (/^record-args/.test(o.label)) rec.push({ l: o.label, m: o.model, p }); return m.agent(p, o) }; await run(args, ag, _n, _n, pipeline).catch(() => {}); return rec.slice() }
 ;(async () => {
  const f = await cap({ ...base, argsFile: 'C:/w/launches/args-x.json' }), big = await cap({ ...base, agents: [{ id: 'X1', items: 'A1', area: 'a'.repeat(7000) }] }), small = await cap(base)
- console.log(`ra-file:${f.length >= 1 && !/<<<ARGS/.test(f[0].p) && /-ArgsFile 'C:\/w\/launches\/args-x.json'/.test(f[0].p) && !/-Fnv/.test(f[0].p)}`)
+ console.log(`ra-file:${f.length >= 1 && !/<<<ARGS/.test(f[0].p) && /-ArgsFile 'C:\/w\/launches\/args-x.json'/.test(f[0].p) && !/-Fnv/.test(f[0].p) && /-Canon [0-9a-f]{8} /.test(f[0].p)}`)
+ ;(await import('node:fs')).writeFileSync(process.env.RA_OUT, JSON.stringify([/-Canon ([0-9a-f]{8}) /.exec(f[0].p)[1], JSON.stringify({ ...base, argsFile: 'C:/w/launches/args-x.json' })]))
  console.log(`ra-big:${big.length >= 1 && big[0].m !== small[0].m && /<<<ARGS/.test(small[0].p) && /-Fnv/.test(small[0].p)}`)
 })().catch(_err)
 '@
+$raOut = Join-Path (Kd) 'ra-canon.json'; $env:RA_OUT = $raOut
 Expect-Each (Invoke-Js bw-recargs $jsRa $wfd) 'buildy record-args: #' 'ra-file', 'ra-big' -Show 8
+# the args file is the same args (other key order, spacing, escapes: PowerShell's JSON) = RECORDED; a changed value = MISMATCH, nothing recorded
+$raC = Get-Content $raOut -Raw | ConvertFrom-Json; $raO = $raC[1] | ConvertFrom-Json -AsHashtable; $raF = Join-Path (Kd) 'args-ra.json'
+[IO.File]::WriteAllText($raF, ($raO | ConvertTo-Json -Depth 20)); $raOk = pwsh @np $O launch -Self -Script buildy.js -Run ra1 -ArgsFile $raF -Canon $raC[0] | Out-String
+$raO.agents[0].area = 'another area'; [IO.File]::WriteAllText($raF, ($raO | ConvertTo-Json -Depth 20)); $raBad = pwsh @np $O launch -Self -Script buildy.js -Run ra2 -ArgsFile $raF -Canon $raC[0] | Out-String
+Expect "launch -Self -Canon: the args file equal to the workflow's args (other key order and escapes) is recorded, a changed one refused ($(($raBad -split "`n")[0]))" ($raOk -match 'RECORDED buildy.js ra1' -and $raBad -match 'MISMATCH: the args file differs' -and $raBad -notmatch 'RECORDED')
 # standing rule matching on real missed asks (11-30): no gate, Today: context, longer labels, -Rule
 $srFile = & { . $O; Get-KitPath standing-rules -Create }
 $srW = @{ id = 'rule-waive-local'; status = 'approved'; gate = 'proof'; auto = $true; answer = 'Yes, waive all'; question = 'q'; words = 'waive local screen checks tonight skipped merging unit proof' -split ' ' }
