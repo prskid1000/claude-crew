@@ -3,8 +3,8 @@
 # task Items checklists: write one (adapter verb checklist, else a description section), item holds (counts match the task
 # state), spec items, the parent's line per subtask; item text: lib.ps1 Format-KitItemText; rollup: bossy adapters/task-rollup.ps1;
 # tracker move / group (K54)
-# Sections: L8 items · L98 move · L142 status roles · L316 task text · L333 naming · L337 meta (dec-60, owner 2026-11-25) ·
-#   L504 track lines · L509 task ids · L536 tags · L640 order
+# Sections: L8 items · L98 move · L142 status roles · L316 task text · L355 naming · L359 meta (dec-60, owner 2026-11-25) ·
+#   L526 track lines · L531 task ids · L558 tags · L662 order
 # ---- items: checklists, holds, the parent's Items
 $script:KitItemsSigV = 'prune1'   # in every Items signature: a new value rewrites each list once (prunes lines older writers left)
 # a named checklist on a task ({ text; done }; items keyed by the text before the first ' · '; done = false unticks): adapter verb
@@ -320,6 +320,28 @@ function Get-KitTaskTextGaps([string]$Name, [string]$Text, [switch]$Subtask, [sw
   @(foreach ($sec in @(Get-KitTaskTemplate)) { if ("$($sec.required)" -eq 'subtask' -and -not $Subtask) { continue }; if ("$($sec.required)" -eq 'False') { continue }
       $lb = (@($sec.label) + @($sec.alt) | Where-Object { $_ } | ForEach-Object { [regex]::Escape("$_") }) -join '|'
       if ($Text -notmatch "(?im)^(?:\s*\d+[.)])?\W{0,6}(?:$lb)\b(?:\s+\w+){0,2}(?:\s*\([^)\r\n]*\))?\W{0,3}(?::|\s+[-–—]|\s*$)") { "$($sec.label)" } })
+}
+# a legacy description (no Problem / Goal / Links) that has a Background, a Summary and doc links: the missing sections derived from them
+# (Problem <- Background, Goal <- Summary, Links <- labelled doc links + MR refs, Items <- the one MRs item); .Fill = the text to append (existing text stays), .Done = labels it covers
+function Get-KitLegacyFill([string]$Text, [string[]]$Gaps) {
+  $d = "$Text" -replace "`r`n", "`n"; $fill = [ordered]@{}
+  $first = { param($rx) if ($d -match $rx) { (($Matches.b -split "`n\s*`n")[0] -replace '\s*\n\s*', ' ').Trim() } }
+  $bg = & $first '(?im)^\W{0,4}Background\W{0,3}[:\s]+(?<b>[^\n#].*(?:\n(?!\s*\n|#|\*\*).*)*)'; if (-not $bg) { $bg = & $first '(?im)^#+\s*Background\s*\n+(?<b>(?:.|\n)+)' }
+  $sm = & $first '(?im)^#+\s*Summary\s*\n+(?<b>(?:.|\n)+)'; if (-not $sm) { $sm = & $first '(?im)^\W{0,4}Summary\W{0,3}[:\s]+(?<b>[^\n#].*(?:\n(?!\s*\n|#|\*\*).*)*)' }
+  $lk = @([regex]::Matches($d, '(?m)^\W{0,4}(?<n>(?!Testing)[A-Za-z][\w ()-]{0,30}?):\W{0,3}\s*\[[^\]]*\]\((?<u>https?://[^)\s]+)\)') | ForEach-Object { "- $($_.Groups['n'].Value.Trim()): $($_.Groups['u'].Value)" }) +
+    @([regex]::Matches($d, '(?<![\w/])([\w.-]+!\d+)(?!\d)') | ForEach-Object { "- MR: $($_.Groups[1].Value)" } | Select-Object -Unique)
+  $lbl = @{ problem = $bg; goal = $sm }
+  foreach ($sec in @(Get-KitTaskTemplate)) { $k = "$($sec.key)"; if ("$($sec.label)" -notin $Gaps) { continue }
+    if ($k -in 'problem', 'goal' -and $lbl[$k]) { $fill["$($sec.label)"] = "**$($sec.label):** $($lbl[$k])" } elseif ($k -eq 'links' -and $lk.Count) { $fill["$($sec.label)"] = "**$($sec.label):**`n$($lk -join "`n")" }  elseif ($k -eq 'items') { $fill["$($sec.label)"] = "**$($sec.label):** MRs" } }
+  $itl = Get-KitItemsLabel; if ($fill.Count -eq 1 -and $fill.Contains($itl)) { $fill.Remove($itl) }   # Items alone: an owner's plain task, not an old spec
+  [pscustomobject]@{ Fill = $fill; Done = @($fill.Keys); Text = (@($fill.Values) -join "`n`n") }
+}
+# the gaps left after the derived sections are appended to the description (not written when $File is set); Line says what was (would be) done
+function Resolve-KitLegacyGap([string]$Id, $T, [string[]]$Gap, [string]$File) {   # $File set: a dry run (launch -Check)
+  $DryRun = [bool]$File;
+  $lg = Get-KitLegacyFill "$($T.description)" $Gap; if (-not $lg.Done.Count) { return [pscustomobject]@{ Line = @(); Gap = $Gap } }
+  if (-not $DryRun) { $null = Set-TrackerDescription $Id "$("$($T.description)".TrimEnd())`n`n$($lg.Text)"; Clear-TrackerMemo $Id }
+  [pscustomobject]@{ Line = "TASKS LEGACY ${Id}: $(if ($DryRun) { 'would append' } else { 'appended' }) $($lg.Done -join ', ') derived from its Background / Summary / links (existing text kept)"; Gap = @($Gap | Where-Object { $_ -notin $lg.Done }) }
 }
 # tracker.kindPrefixes (kind -> name prefix; bug: tracker.bugPrefix), tracker.nameFormat, tracker.taskTemplate: today's kit shapes by default
 function Get-KitKindPrefix([string]$Kind) {

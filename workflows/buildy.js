@@ -21,7 +21,7 @@ export const meta = {
   migrations (datay reviews), debate: { item, question, options: [A, B], owner } }], debateModels: [A, B], openQuestions: [q] (rechy first),
  mandate: [owner words], mode: feature | bugfix | resume, resume: { X1: { state, skip: [STEPS], mrs, doc, worktrees, uncommitted } } (bossy.ps1 recover),
  complex: [ids], phases: true | false, holdMerge: [repo] | true, learn: true | false | 'auto', batch: <areas per run>,
- kitDir: '<abs .claude>', runtimeDir, run: '<board run>', config: { tiers, models } (bossy.ps1 recover: today's, a resume) }
+ kitDir: '<abs .claude>', runtimeDir, run: '<board run>', argsFile: '<abs args .json: recorded as is>', config: { tiers, models } (bossy.ps1 recover: today's, a resume) }
 Returns the outcome object (section stages, its end), or { resumedDone } / { refused, batch | taskGaps, next } / { spikeOpen, next }. */
 const A0 = args || {}   // as given (resume); A = this run's batch
 const cnt = (x) => (x || []).length, ltOf = (r) => r.localTest || {}, ls = (x) => [].concat(x || []), say = (a, s) => log(`${a.id}: ${s}`), halt = (x) => ({ ...x, budgetStopped: true }), urls = (l, s = ', ') => l.map((m) => m.url).join(s)
@@ -59,7 +59,7 @@ const skips = (a, s) => [].concat((RES[a.id] || {}).skip || []).includes(s)
 const allDone = (a) => STEPS.every((s) => skips(a, s))
 if (!['feature', 'bugfix', 'resume'].includes(MODE)) throw new Error(`args.mode '${MODE}' is not supported`)
 const unk = (o, keys, pre = '') => Object.keys(o).filter((k) => !keys.split(' ').includes(k)).map((k) => pre + k)
-const badArgs = [...unk(A0, 'brief agents openQuestions mandate mode resume complex phases holdMerge learn batch kitDir runtimeDir run label debateModels task config'), ...A.agents.flatMap((a) => [...unk(a, 'id items area paths note kind complex model effort dependsOn migrations branch branches debate task', `agents.${a.id}.`),
+const badArgs = [...unk(A0, 'brief agents openQuestions mandate mode resume complex phases holdMerge learn batch kitDir runtimeDir run label debateModels task config argsFile'), ...A.agents.flatMap((a) => [...unk(a, 'id items area paths note kind complex model effort dependsOn migrations branch branches debate task', `agents.${a.id}.`),
  ...(a.debate && ls(a.debate.options).length !== 2 ? [`agents.${a.id}.debate.options (2)`] : [])])]
 if (badArgs.length) throw new Error(`buildy.js args refused: unknown ${badArgs.join(', ')}; free text: agents[].note or the brief`)
 if (!A.mandate || !A.mandate.length) log('WARNING: no args.mandate (owner words): agents may drop items for the latest chat message (bossy step 3).')
@@ -162,15 +162,15 @@ function takeConfig(out) {
 function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 } return h.toString(16).padStart(8, '0') }
 async function recordArgs(wf, run, a, phaseName, plan) {
  const json = JSON.stringify(a)
- const file = `${rp('launches')}/args-${wf}-${run.replace(/[^\w.-]/g, '_')}.json`
+ const w = !!a.argsFile, file = a.argsFile || `${rp('launches')}/args-${wf}-${run.replace(/[^\w.-]/g, '_')}.json`
  const prompt = `STEP: record this workflow's launch args (crash recovery):${PATHS}
-1. Write the line between the markers to ${file} with the Write tool, byte for byte (one line of JSON; no markers, nothing added):
+${w ? '' : `1. Write the line between the markers to ${file} (Write tool), byte for byte: one line of JSON, no markers:
 <<<ARGS
 ${json}
 ARGS>>>
-2. Run in PowerShell: & ${ORCH} launch -Self -Script ${wf}.js -Run '${run}' -ArgsFile '${file}' -Fnv ${fnv(json)} -Plan '${plan}'
-Return ok=true when it prints RECORDED, else ok=false; output = its output verbatim (MISMATCH = the file differs: write it again once, re-run).`
- for (const [label, model] of [['record-args', MODELS.step], ['record-args-retry', MODELS.stepRetry]]) {
+`}${w ? 1 : 2}. Run in PowerShell: & ${ORCH} launch -Self -Script ${wf}.js -Run '${run}' -ArgsFile '${file}' ${w ? '' : `-Fnv ${fnv(json)} `}-Plan '${plan}'
+Return ok=true when it prints RECORDED, else ok=false; output = its output verbatim (MISMATCH: write the file again once, re-run).`
+ for (const [label, model] of [['record-args', !w && json.length > 6000 ? MODELS.stepRetry : MODELS.step], ['record-args-retry', MODELS.stepRetry]]) {
   const r = await agent(prompt, { ...SO(label, phaseName, model), agentType: 'steppy' })
   if (r && r.ok && recOk(r.output)) return r.output
  }
@@ -342,7 +342,7 @@ async function waitAnswer(id, label, tries) {
 }
 function mergeReports(x, r2, note) {
  if (!r2) return x
- const mrs = [...r2.mrs, ...x.mrs.filter((m) => !r2.mrs.some((n) => nu(n.url) === nu(m.url))).map((m) => ({ ...m, head: '' }))]   // unreported: no head
+ const mrs = [...r2.mrs, ...x.mrs.filter((m) => !r2.mrs.some((n) => nu(n.url) === nu(m.url))).map((m) => ({ ...m, head: '' }))]
  const both = (f) => [...(x[f] || []), ...(r2[f] || [])]
  const o = { needsDecision: 'decisionId', debate: 'item', needsEnvFix: 'envFixId' }
  for (const f in o) o[f] = byKey(both(f), o[f])
@@ -534,7 +534,7 @@ const results = await pipeline(
     const again = [rv2, mv2].flatMap((v) => v ? (v.findings || []) : [BLOCK(x.report.mrs, 'The re-review agent returned nothing: the fix round is unreviewed, not merged.', REREVIEW)])
     soft.push(...again.filter((f) => f.severity !== 'blocking')); open = again.filter((f) => f.severity === 'blocking')
     if (!open.length) break
-    if (round >= 2 || !rv2 || !mv2) { const d = await askBlocking(a, x.report, open, decided); return held(d ? { decisionAsked: d } : {}, d ? open : []) }   // no reviewer: nothing to fix
+    if (round >= 2 || !rv2 || !mv2) { const d = await askBlocking(a, x.report, open, decided); return held(d ? { decisionAsked: d } : {}, d ? open : []) }
     if (!(await gate('Fix'))) return held({ budgetStopped: true })
     say(a, `re-review: ${open.length} blocking finding(s) -> one last fix round`)
     const ownB = [...decided].filter(([, v]) => v === 'B').map(([k]) => k)

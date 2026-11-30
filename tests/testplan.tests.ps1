@@ -39,8 +39,13 @@ $a2 = (Get-KitTestPlan $items 'env1' 'm1' 0 'web=2').tasks | Where-Object code -
 foreach ($i in 1..3) { Write-KitLog qa-times run ([ordered]@{ at = (Get-KitStamp stored (Get-Date).AddHours(-$i)); qaRun = "w$i"; tasks = 2; minutes = 120; p50 = 60 }) }
 "factor:$([math]::Abs((Get-KitPlanWallFactor) - 2.0) -lt 0.05)"
 $__cfg = [pscustomobject]@{ qa = [pscustomobject]@{ lanes = [pscustomobject]@{ web = [pscustomobject]@{ parallel = 2 } } } }; "cfgCap:$((Get-KitPlanCapacity 'web' '') -eq 2 -and (Get-KitPlanCapacity 'web' 'web=4') -eq 4)"
+# a phone-check task needs a phone lane: the plan says so per task and in a lever (the lead boots one before any NOT_TESTED)
+Set-Content "$gd/P.md" "| # | Phone steps | Expected |`n|---|---|---|`n| P1 | tap | ok |`n| P2 | scroll | ok |"
+$__cfg = [pscustomobject]@{ devices = [pscustomobject]@{ type = 'android' } }
+$pp = Get-KitTestPlan @([pscustomobject]@{ code = 'P'; lane = 'web'; guideFile = "$gd/P.md" }, $items[0]) 'env1' '' 0 'web=2'
+"phone:$((@($pp.tasks[0].needs) -contains 'phone') -and -not @($pp.tasks[1].needs).Count -and @($pp.levers -match 'phone lane needed by P: .*phoney.ps1 acquire.*before any NOT_TESTED').Count -eq 1 -and @($p1.levers -match 'phone lane').Count -eq 0)"
 '@
-Expect-Each (Invoke-PsTest tp-pred $ps @($O, ($gd -replace '\\', '/'))) 'plan: # (kinds from the table header; defaults without history; fixture history; pool, order, wall, budget; levers; EWMA moves)' 'kinds', 'noHist', 'noDoc', 'history', 'basisSaid', 'wall', 'levers', 'ewma', 'factor', 'cfgCap' -Show 8
+Expect-Each (Invoke-PsTest tp-pred $ps @($O, ($gd -replace '\\', '/'))) 'plan: # (kinds from the table header; defaults without history; fixture history; pool, order, wall, budget; levers; EWMA moves)' 'kinds', 'noHist', 'noDoc', 'history', 'basisSaid', 'wall', 'levers', 'phone', 'ewma', 'factor', 'cfgCap' -Show 8
 # learning: plan -Record writes actual against predicted per task and the run's wall; twice = once; the next plan moves; TEST OVER P90; dashboard rows
 $rd = Join-Path (TkPath $k qa-runs -Create) 'rr1'; New-Item -ItemType Directory -Force (Join-Path $rd 'T1/evidence'), (Join-Path $rd 'T2/evidence'), (Join-Path $rd 'T3/evidence') | Out-Null
 $t0 = (Get-Date).AddMinutes(-50)
