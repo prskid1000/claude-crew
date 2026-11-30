@@ -186,7 +186,7 @@ switch ($Action) {
       if (Test-Path (Join-Path $Dir $hd)) { $c = @('-c', "core.hooksPath=$hd") }
       else { Write-Warning "core.hooksPath=$hp missing here: hooks would be skipped" }
     }
-    $stagePaths = @(Split-KitList $Paths)   # -Paths: a split commit stages only its group, the next group stays out
+    $stagePaths = @(Split-KitList $Paths '[,\r\n]+')   # a space is part of a path; -Paths: a split commit stages only its group, the next group stays out
     if ($stagePaths.Count -and $NoStage) { throw 'commit: -Paths or -NoStage, not both' }
     # test-run output never blocks a commit or lands in an MR
     $skipGlobs = @(@(Get-KitSetting 'commit.ignore' @(Get-KitTestRunners | ForEach-Object { $_.ignore })) | Where-Object { $_ } | ForEach-Object { ":(exclude,glob)$_" })
