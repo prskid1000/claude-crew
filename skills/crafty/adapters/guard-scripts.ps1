@@ -46,11 +46,11 @@ function Get-KitGitBash {   # Git for Windows' bash.exe (never WSL's System32 ba
     $script:KitGitBashFound = [string]$(if (-not $IsWindows) { '/bin/bash' } elseif ($gitExe) { @((Join-Path (Split-Path (Split-Path $gitExe)) 'bin/bash.exe'), (Join-Path (Split-Path (Split-Path (Split-Path $gitExe))) 'bin/bash.exe')) | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1 }) }
   $script:KitGitBashFound
 }
-function Test-KitBashParse([string]$Text) {   # bash -n's first error line ('' = parses, no bash, or no answer within 3 s)
+function Test-KitBashParse([string]$Text) {   # bash -n's first error line ('' = parses, no bash, or no answer within guard.bashParseMs)
   $bashExe = Get-KitGitBash; if (-not $bashExe) { return '' }
   $psi = [Diagnostics.ProcessStartInfo]::new($bashExe, '-n'); $psi.RedirectStandardInput = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
   try { $proc = [Diagnostics.Process]::Start($psi); $errTask = $proc.StandardError.ReadToEndAsync(); $proc.StandardInput.Write($Text.Replace("`r`n", "`n")); $proc.StandardInput.Close()
-    if (-not $proc.WaitForExit(3000)) { try { $proc.Kill() } catch {}; return '' }
+    if (-not $proc.WaitForExit([int](Get-KitParam 'guard.bashParseMs'))) { try { $proc.Kill() } catch {}; return '' }
     if ($proc.ExitCode -eq 0) { return '' }; "$(@("$($errTask.Result)" -split "`r?`n" | Where-Object { $_.Trim() })[0])" -replace '^.*?bash(\.exe)?: ', '' } catch { '' }
 }
 function Get-KitPsParseError([string]$Text) {   # the first PowerShell parse error: 'line <n>: <message>' ('' = parses)

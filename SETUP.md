@@ -60,16 +60,16 @@ The heartbeat is the session cron on every machine (`supervise.osTimer` stays of
 ## Services inventory (`setup -Services [-Apply] [-Detect <json>]`)
 Wanted: every `localEnv.envs.*.services[]` named like MySQL / MariaDB, Elasticsearch / OpenSearch, Redis, a queue or a mail sandbox, with its
 port, version and `ramGB`. Found: listening ports (and their process), running Windows services, `docker ps`, WSL distros, versions
-(`mysql --version`, the search root endpoint, `redis-cli INFO server`; no credentials are used). Decision per service:
+(MySQL / MariaDB greeting packet, the search root endpoint, Redis `INFO server`, read on each wanted port; no credentials are used). A service is classed by its name, else by the program its `start` runs. Decision per service:
 | Decision | When | Effect |
 |---|---|---|
-| reuse | a service of that kind runs and its version fits | set that port in the lane's `services[].port`; nothing of yours is changed |
+| reuse | a service of that kind runs and its version fits | `-Apply` sets that port (a container's published one) in the lane's `services[].port`; nothing of yours is changed |
 | kit | the service has a `start` command and its port is free | the kit starts it on lease, no container |
 | running | an instance of that kind already listens on the port | used as is |
 | docker | none found, or a version the lane cannot use | the kit's own container on its port |
-| conflict | the port belongs to another program | the table names the next free port; set it in `services[].port` |
+| conflict | the port belongs to another program | the next free port (not another lane's, not a kind's default) goes into `services[].port` on `-Apply` |
 Never stopped, reconfigured or deleted; a lane writes only its own new schema. Low RAM: reuse beats a container (the table says
-so). `-Apply` records the decisions in `.state/setup-services.json` (it edits no config); `setup -Check` re-detects each run and flags a reused service that moved or went.
+so). `-Apply` records the decisions in `.state/setup-services.json`, writes the chosen ports (a MySQL service: `db.host` / `db.port`) into `kit.local.json` (backup `.bak`), then runs `envy.ps1 doctor` on those lanes: a port FAIL puts the old file back (exit 1). `setup -Check` re-detects each run and flags a reused service that moved or went.
 
 ## Backup and restore of layer 0
 `backup-local -Out <file> [-Full] [-Force]`: `kit.local.json`, `localFiles`, `localOnly` paths, `*.local.*`, `rules/*.local.*`,

@@ -1,9 +1,9 @@
 <#
-bugbrief.ps1 (core): bossy.ps1 bugbrief (a bug-fix brief + /buildy args for QA-raised [Bug] or failedTesting tasks), dot-sourced by
+bugbrief.ps1 (core): bossy.ps1 bugbrief (a bug-fix brief + /buildy args for QA-raised [Bug] or failedTesting tasks) and debate (a written debate on a trigger; from bossy.ps1: its token cap), dot-sourced by
 bossy.ps1 (skills/bossy/adapters/).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L9 bugbrief
+Sections: L9 bugbrief · L127 debate
 #>
 #Requires -Version 7
 # ---- bugbrief: bug-fix brief + /buildy args
@@ -122,4 +122,48 @@ if ($tracked) { "already tracked: $Task" } else {
   $ta = @(& $KitCmd.orch track add -Task $Task -Discover 2>&1); $tc = $LASTEXITCODE
   if ($tc) { "NOT tracked: $Task (track add exit ${tc}: $(($ta | Select-Object -Last 2) -join ' ')): run bossy.ps1 track add -Task $Task -Discover" } else { "tracking $Task (-Discover)" }
 }
+}
+
+# ---- debate: a written debate on a trigger (agents/rechy.md kind debate moderates); the owner decides from its table
+function Invoke-Debate {
+  param([Parameter(Position = 0)][ValidateSet('start', 'brief', 'ask')][string]$Action, [string]$File, [string]$Run, [string]$Agent = 'coordinator',
+    [string]$Item, [string]$Question, [string[]]$Options = @(), [string]$Why = 'owner', [switch]$Owner, [ValidateSet('A', 'B', 'revy')][string]$Side = 'A', [int]$Round = 0)
+  $dir = Join-Path (Get-KitPath decisions -Create) debates; $null = New-Item -ItemType Directory -Force $dir
+  $read = { if (-not ($File -and (Test-Path -LiteralPath $File))) { "debate $Action`: no file '$File' (debate start prints it)"; exit 2 }; Get-Content -LiteralPath $File -Raw | ConvertFrom-Json }
+  switch ($Action) {
+    'start' {
+      $opts = @($Options | ForEach-Object { "$_" -split ',(?=\s*[AB]\s*:)' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+      if (-not ($Item -and $Question -and $opts.Count -eq 2 -and $opts[0] -match '^A\s*:' -and $opts[1] -match '^B\s*:')) { 'usage: debate start -Item <item> -Question "<q>" -Options "A: <label>","B: <label>" [-Run <run>] [-Agent <id>] [-Why <trigger>] [-Owner]'; exit 2 }
+      $own = $Owner -or $Why -eq 'owner'
+      $had = @(Read-KitJsonFiles $dir | Where-Object { $Run -and $_.run -eq $Run -and -not $_.owner })
+      if ($had.Count -and -not $own) { "REFUSED: run $Run had its debate ($($had[0].id)); 1 per run unless the owner asks (-Owner): ask A/B with decide ask"; exit 1 }
+      $id = New-KitName debate "$Question" $dir -Cap 16; $f = Join-Path $dir "$id.json"
+      Write-KitState $f ([ordered]@{ id = $id; run = $Run; agent = $Agent; item = $Item; question = $Question; options = $opts; trigger = $Why; owner = [bool]$own })
+      "DEBATE $f"
+    }
+    'brief' {
+      $d = & $read; $role = if ($Side -eq 'revy') { 'revy' } else { 'rechy' }
+      $char = [regex]::Match("$(Get-Content (Join-Path $KitConf.Kit "agents/$role.md") -Raw -ErrorAction SilentlyContinue)",'(?ms)^\*\*Character:\*\*.*?(?=\r?\n\s*\r?\n)').Value -replace '\s*\r?\n\s*', ' '
+      "DEBATE $($d.id) ($($d.trigger)), item $($d.item): $($d.question)"; @($d.options) | ForEach-Object { "  $_" }
+      "You are $(if ($Side -eq 'revy') { 'revy, the summariser (no vote, no new option)' } else { "the advocate of option $Side, fresh this round" }). $char (Re-read it each round: it shapes how you argue, never a rule.)"
+      'Read-only: code, docs, data, a check through crafty.ps1 check; no edits, no builds of your own; <= 250 words; evidence = file:line, a link, a test or a measurement.'
+      $(switch ("$Side$Round") {
+          { $_ -match '^[AB]0$' } { "ROUND 0 (blind: you have not seen the other case): argue option $Side only. Return {label, change (what a user sees), cost, risk, effort, evidence: []}." }
+          { $_ -match '^[AB]1$' } { 'ROUND 1, the last: the other option''s round-0 JSON is in your prompt. Return {against}: the strongest point against it, evidence only (no rhetoric, no repeat of your case).' }
+          'revy1' { 'SUMMARY: check each side''s evidence (open every file:line). Return {recommend: A|B, why: one line naming the deciding evidence, settleBy: one read-only check (a test, a query, a measurement) that would settle it, else empty}.' }
+          'revy2' { 'ROUND 2 (only to settle it): run the settleBy check once. Return {recommend, why, test: "<command> -> <result line>"}. Hard stop.' }
+          default { "debate brief: no part for -Side $Side -Round $Round (A|B 0-1, revy 1-2)"; exit 2 } })
+    }
+    'ask' {
+      $d = & $read; $rows = @($d.rows); $v = $d.verdict
+      if ($rows.Count -ne 2 -or "$($v.recommend)" -notmatch '^[AB]$') { "debate ask: $File needs rows (A, B) and verdict.recommend A|B (agents/rechy.md kind debate step 4)"; exit 2 }
+      $cell = { param($s) ((@($s) -join ' · ') -replace '[|\r\n]+', ' / ').Trim() }
+      $t = @("## Debate $($d.id) ($($d.trigger)): $($d.question)", '| Option | User-visible change | Cost | Risk | Effort | Evidence | Strongest point against |', '|---|---|---|---|---|---|---|') +
+        @($rows | ForEach-Object { "| $($_.option): $(& $cell $_.label) | $(& $cell $_.change) | $(& $cell $_.cost) | $(& $cell $_.risk) | $(& $cell $_.effort) | $(& $cell $_.evidence) | $(& $cell $_.against) |" }) +
+        "**revy recommends $($v.recommend):** $(& $cell $v.why)$(if ($v.test) { " · test: $(& $cell $v.test)" })"
+      $md = $File -replace '\.json$', '.md'; Set-Content -LiteralPath $md ($t -join "`n") -Encoding utf8; $t
+      $opt = { param($r) ("$($r.option): $($r.label) — $($r.change); cost $($r.cost); risk $($r.risk); effort $($r.effort); against: $($r.against)" -replace ',(?=\s*\w+\s*:)', ';') -replace '[\r\n]+', ' ' }
+      Invoke-Decide ask -Run $d.run -Agent $d.agent -Item $d.item -Question "$($d.question) (debate table: $md)" -Options @($rows | ForEach-Object { & $opt $_ }) -Recommend $v.recommend -Context "two advocates and a judge compared both options ($($d.trigger)); the table has the evidence"
+    }
+  }
 }

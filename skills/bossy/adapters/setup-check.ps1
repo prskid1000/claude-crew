@@ -7,7 +7,7 @@ Layers, presets, services, new teammate: SETUP.md.
 Inputs: kit.local.json (repos, localEnv, runtimes, devices, media, models, gate, pool, localOnly, setup {presets, checks, mcp, ownerOnly}), built-in presets below
 Outputs: text (-Json: rows). Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L13 machine+presets · L140 check · L260 services · L333 template · L396 backup
+Sections: L13 machine+presets · L140 check · L260 services · L381 template · L444 backup
 #>
 #Requires -Version 7
 # ---- machine+presets: RAM, cores, GPU, disk -> a preset class; recommended counts (SETUP.md "Presets")
@@ -233,7 +233,7 @@ function Get-KitSetupItems([int[]]$Layer, [switch]$Quick) {
   # L7 optional services
   foreach ($u in @(@('media.stt.baseUrl', 'speech-to-text server'), @('models.local.baseUrl', 'local model server'))) {
     $url = Get-KitCfgNum $cfg $u[0] ''; if (-not $url -or $Quick -or ($Layer -and 7 -notin $Layer)) { continue }
-    $up = try { $null = Invoke-WebRequest -Uri "$url" -TimeoutSec 4 -SkipHttpErrorCheck; $true } catch { $false }; & $add 7 'L7.service' $(if ($up) { 'PASS' } else { 'WARN' }) "$($u[1]) answers ($($u[0]))" 'start it (optional; off on small machines, SETUP.md "Presets")'
+    $up = try { $null = Invoke-WebRequest -Uri "$url" -TimeoutSec (Get-KitParam 'setup.httpProbeSec') -SkipHttpErrorCheck; $true } catch { $false }; & $add 7 'L7.service' $(if ($up) { 'PASS' } else { 'WARN' }) "$($u[1]) answers ($($u[0]))" 'start it (optional; off on small machines, SETUP.md "Presets")'
   }
   # L8 verify: run by hand
   & $add 8 'L8.tests' 'MANUAL' 'kit tests, lint, parity' 'pwsh -File tests/kit-tests.ps1 -Set essential; python -X utf8 skills/bossy/kitbag.py lint; python -X utf8 skills/bossy/kitbag.py parity'
@@ -260,74 +260,122 @@ function Get-KitHealthLinesSetup {
 # ---- services: what the lanes expect (localEnv services) vs what this machine already runs; reuse / docker / conflict, never touching a user's service
 $script:KitSvcKinds = [ordered]@{ mysql = '(?i)mysql|maria|\bdb\b'; elastic = '(?i)elastic|opensearch|\bes\b'; redis = '(?i)redis|valkey'; queue = '(?i)rabbit|kafka|activemq|\bmq\b'; mail = '(?i)mail|smtp' }
 $script:KitSvcPorts = @{ mysql = 3306; elastic = 9200; redis = 6379; queue = 5672; mail = 1025 }
-$script:KitSvcWin = @{ mysql = '(?i)mysql|maria'; elastic = '(?i)elastic|opensearch'; redis = '(?i)redis|memurai'; queue = '(?i)rabbit|kafka'; mail = '(?i)mail' }
+$script:KitSvcWin = @{ mysql = '(?i)mysql|maria'; elastic = '(?i)elastic|opensearch'; redis = '(?i)redis|redis-|memurai'; queue = '(?i)rabbit|kafka'; mail = '(?i)mail' }
+# the program a start command runs ("C:/x y/mysqld.exe" --opt, or bin/opensearch.bat -E..)
+function Get-KitSvcExe($S) { $c = "$(Get-KitMember $S 'start')".Trim(); if ($c -match '^"([^"]+)"') { $Matches[1] } elseif ($c -match '^(\S+)') { $Matches[1] } }
+# kind by service name, else by its program (a service called "search" that starts opensearch)
+function Get-KitSvcKind($S) { foreach ($t in "$(Get-KitMember $S 'name')", "$(Get-KitSvcExe $S)".Split([char[]]"\/")[-1]) { if ($t) { $k = @($script:KitSvcKinds.Keys | Where-Object { $t -match $script:KitSvcKinds[$_] })[0]; if ($k) { return $k } } } }
 function Get-KitServiceWant($Cfg) {
   $seen = @{}; $envs = $Cfg.localEnv.envs
   foreach ($e in @(Get-KitProps $envs | Where-Object { $_.Name -notlike '_*' })) {
     $sv = @(@($e.Value.services) | Where-Object { $_ }); if (-not $sv) { $sv = @(@($Cfg.localEnv.defaults.services) | Where-Object { $_ }) }
     $dbp = $e.Value.db.port ?? $Cfg.localEnv.defaults.db.port
     foreach ($x in $sv) {
-      $kind = @($script:KitSvcKinds.Keys | Where-Object { "$($x.name)" -match $script:KitSvcKinds[$_] })[0]; if (-not $kind) { continue }
+      $kind = Get-KitSvcKind $x; if (-not $kind) { continue }
       $port = if ("$($x.port)" -match '^\d+$') { [int]$x.port } elseif ($kind -eq 'mysql' -and "$dbp" -match '^\d+$') { [int]$dbp } else { $null }
-      $k = "$($e.Name)/$($x.name)"; if (-not $seen[$k]) { $seen[$k] = [pscustomobject]@{ env = $e.Name; service = "$($x.name)"; kind = $kind; port = $port; external = [bool]$x.external; managed = ([bool]$x.start -and -not $x.external); ramGB = [double]($x.ramGB ?? 0); version = "$($x.version)" } }
+      $k = "$($e.Name)/$($x.name)"; if (-not $seen[$k]) { $seen[$k] = [pscustomobject]@{ env = $e.Name; service = "$($x.name)"; kind = $kind; port = $port; external = [bool]$x.external; managed = ([bool]$x.start -and -not $x.external); ramGB = [double]($x.ramGB ?? 0); version = "$($x.version)"; exe = "$(Get-KitSvcExe $x)" } }
     }
   }
   @($seen.Values)
 }
-function Get-KitServiceFound([string]$Fixture) {
-  if ($Fixture) { $f = $Fixture | ConvertFrom-Json; return [pscustomobject]@{ ports = @($f.ports | ForEach-Object { [int]$_ }); services = @($f.services); docker = @($f.docker); wsl = @($f.wsl); versions = $f.versions; procs = $f.procs } }
-  $ports = @(); $svc = @(); $dk = @(); $wsl = @(); $ver = [ordered]@{}; $procs = [ordered]@{}
+# the version a server announces on its port, no login: MySQL / MariaDB greeting packet, Elasticsearch / OpenSearch root JSON, Redis INFO ("" when it wants credentials or is another program)
+function Get-KitPortVersion([string]$Kind, [int]$Port) {
+  try {
+    if ($Kind -eq 'elastic') { return "$((Invoke-RestMethod "http://127.0.0.1:$Port" -TimeoutSec (Get-KitParam 'setup.httpProbeSec')).version.number)" }
+    if ($Kind -notin 'mysql', 'redis') { return '' }
+    $tc = [Net.Sockets.TcpClient]::new(); try {
+      if (-not $tc.ConnectAsync('127.0.0.1', $Port).Wait(2000)) { return '' }
+      $st = $tc.GetStream(); $st.ReadTimeout = 2000; $buf = [byte[]]::new(256)
+      if ($Kind -eq 'redis') { $q = [Text.Encoding]::ASCII.GetBytes("INFO server`r`n"); $st.Write($q, 0, $q.Length) }
+      $n = $st.Read($buf, 0, 256); $t = [Text.Encoding]::ASCII.GetString($buf, 0, $n)
+      if ($Kind -eq 'redis') { return "$([regex]::Match($t, 'redis_version:(\S+)').Groups[1].Value)" }
+      if ($n -gt 5 -and $buf[4] -eq 10) { $e = [Array]::IndexOf($buf, [byte]0, 5); if ($e -gt 5) { return ([Text.Encoding]::ASCII.GetString($buf, 5, $e - 5) -replace '^5\.5\.5-', '') } }   # protocol 10: version string up to the first NUL
+    } finally { $tc.Dispose() }
+  } catch { }
+  ''
+}
+function Get-KitServiceFound([string]$Fixture, $Want) {
+  if ($Fixture) { $f = $Fixture | ConvertFrom-Json; return [pscustomobject]@{ ports = @($f.ports | ForEach-Object { [int]$_ }); services = @($f.services); docker = @($f.docker); dockerUp = ($null -eq $f.dockerUp -or [bool]$f.dockerUp); wsl = @($f.wsl); versions = $f.versions; procs = $f.procs; paths = $f.paths } }
+  $ports = @(); $svc = @(); $dk = @(); $wsl = @(); $ver = [ordered]@{}; $procs = [ordered]@{}; $paths = [ordered]@{}; $dkUp = $false
   if ($IsWindows) {
-    foreach ($ln in @(& netstat -ano -p tcp 2>$null)) { if ($ln -match '^\s*TCP\s+\S+:(\d+)\s+\S+\s+LISTENING\s+(\d+)') { $pt = [int]$Matches[1]; if ($pt -notin $ports) { $ports += $pt; $procs["$pt"] = "$((Get-Process -Id ([int]$Matches[2]) -ErrorAction SilentlyContinue).ProcessName)" } } }; $global:LASTEXITCODE = 0
+    foreach ($ln in @(& netstat -ano -p tcp 2>$null)) { if ($ln -match '^\s*TCP\s+\S+:(\d+)\s+\S+\s+LISTENING\s+(\d+)') { $pt = [int]$Matches[1]; if ($pt -notin $ports) { $ports += $pt; $pr = Get-Process -Id ([int]$Matches[2]) -ErrorAction SilentlyContinue; $procs["$pt"] = "$($pr.ProcessName)"; $paths["$pt"] = "$(try { $pr.Path } catch { })" } } }; $global:LASTEXITCODE = 0
     $ports = @($ports | Sort-Object)
-    $svc = @(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' -and $_.Name -match '(?i)mysql|maria|redis|memurai|elastic|opensearch|rabbit|kafka' } | ForEach-Object Name)
+    $svc = @(Get-Service -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'Running' -and $_.Name -match '(?i)mysql|maria|redis|redis-|memurai|elastic|opensearch|rabbit|kafka' } | ForEach-Object Name)
   } elseif (Get-Command ss -ErrorAction SilentlyContinue) { $ports = @(& ss -ltn 2>$null | ForEach-Object { if ($_ -match ':(\d+)\s') { [int]$Matches[1] } } | Sort-Object -Unique) }
   if (Get-Command docker -ErrorAction SilentlyContinue) {
-    $r = Invoke-KitSetupProbe "docker ps --format '{{.Names}}|{{.Image}}|{{.Ports}}'" 8
-    if ($r.code -eq 0) { $dk = @($r.out -split "`n" | Where-Object { $_ -match '\|' } | ForEach-Object { $p = $_.Trim() -split '\|'; [pscustomobject]@{ name = $p[0]; image = $p[1]; ports = @([regex]::Matches($p[2], ':(\d+)->') | ForEach-Object { [int]$_.Groups[1].Value }) } }) }
-  }
+    $r = Invoke-KitSetupProbe "docker ps --format '{{.Names}}|{{.Image}}|{{.Ports}}'" 8; $dkUp = ($r.code -eq 0)
+    if ($dkUp) { $dk = @($r.out -split "`n" | Where-Object { $_ -match '\|' } | ForEach-Object { $p = $_.Trim() -split '\|'; [pscustomobject]@{ name = $p[0]; image = $p[1]; ports = @([regex]::Matches($p[2], ':(\d+)->') | ForEach-Object { [int]$_.Groups[1].Value }) } }) }
+  } else { $dkUp = $null }
   if ($IsWindows -and (Get-Command wsl -ErrorAction SilentlyContinue)) { $r = Invoke-KitSetupProbe 'wsl -l -q' 6; if ($r.code -eq 0) { $wsl = @(($r.out -replace "`0") -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ }) } }
-  if (3306 -in $ports -and (Get-Command mysql -ErrorAction SilentlyContinue)) { $v = "$(& mysql --version 2>$null)"; if ($v -match 'Distrib ([\d.]+)|Ver ([\d.]+)') { $ver['mysql'] = "$($Matches[1])$($Matches[2])" } }
-  if (9200 -in $ports) { try { $ver['elastic'] = (Invoke-RestMethod 'http://localhost:9200' -TimeoutSec 3).version.number } catch { } }
-  $rcli = Get-Command redis-cli -ErrorAction SilentlyContinue
-  if (6379 -in $ports -and $rcli) { $v = "$(& $rcli.Source INFO server 2>$null | Select-String 'redis_version:(\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })"; if ($v) { $ver['redis'] = $v } }
-  [pscustomobject]@{ ports = $ports; services = $svc; docker = $dk; wsl = $wsl; versions = $ver; procs = $procs }
+  # each wanted port (and the kind's default) that listens: its version, keyed kind:port, the default port's also by kind
+  foreach ($p in @(@($Want | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ kind = $_.kind; port = [int]($_.port ?? $script:KitSvcPorts[$_.kind]) } }) + @(if ($Want) { $script:KitSvcPorts.Keys | ForEach-Object { [pscustomobject]@{ kind = $_; port = $script:KitSvcPorts[$_] } } }) | Where-Object { $_.port -in $ports })) {
+    if ($ver["$($p.kind):$($p.port)"]) { continue }; $v = Get-KitPortVersion $p.kind $p.port
+    if ($v) { $ver["$($p.kind):$($p.port)"] = $v; if ($p.port -eq $script:KitSvcPorts[$p.kind]) { $ver[$p.kind] = $v } }
+  }
+  [pscustomobject]@{ ports = $ports; services = $svc; docker = $dk; dockerUp = $dkUp; wsl = $wsl; versions = $ver; procs = $procs; paths = $paths }
 }
-# one row per wanted service: reuse (a running one of that kind), docker (none, or a version the lane cannot use), conflict (its port is taken by another program: shifted)
+# one row per wanted service: reuse (a running one of that kind), docker (none, or a version the lane cannot use), conflict (its port is taken by another program: shifted), running / kit (the lane's own, managed)
 function Get-KitServicePlan($Cfg, $Found, [double]$RamGB) {
-  $used = [Collections.Generic.HashSet[int]]::new([int[]]@($Found.ports)); $rows = @()
-  foreach ($w in @(Get-KitServiceWant $Cfg)) {
+  $used = [Collections.Generic.HashSet[int]]::new([int[]]@($Found.ports)); $rows = @(); $want = @(Get-KitServiceWant $Cfg); $lanePorts = @($want | Where-Object port | ForEach-Object port) + @($script:KitSvcPorts.Values)   # a shifted port avoids the ports the lanes use
+  foreach ($w in $want) {
     $def = $w.port ?? $script:KitSvcPorts[$w.kind]; $rx = $script:KitSvcKinds[$w.kind]
     $dockerHit = @($Found.docker | Where-Object { "$($_.image)$($_.name)" -match $rx } | Select-Object -First 1)[0]
     $winHit = @($Found.services | Where-Object { $_ -match $script:KitSvcWin[$w.kind] } | Select-Object -First 1)[0]; $wslHit = @($Found.wsl | Where-Object { $_ -match $rx } | Select-Object -First 1)[0]
-    $ver = Get-KitMember $Found.versions $w.kind
+    $ver = Get-KitMember $Found.versions "$($w.kind):$def"; if (-not $ver) { $ver = Get-KitMember $Found.versions $w.kind }
     $where = if ($winHit) { "windows service $winHit" } elseif ($dockerHit) { "docker $($dockerHit.name)" } elseif ($wslHit) { "wsl $wslHit" } elseif ($ver) { 'a local process' }
     $badVer = $w.version -and $ver -and "$ver" -notmatch "^$([regex]::Escape(($w.version -split '\.')[0]))"
     $own = "$(Get-KitMember $Found.procs "$def")"; $same = $own -and $own -match $script:KitSvcWin[$w.kind]
+    # the lane's own instance: the listener runs from the folder its start command's program lives in (opensearch.bat starts a bundled java)
+    $lp = "$(Get-KitMember $Found.paths "$def")" -replace '\\', '/'; $ld = if ($w.exe -match '[\\/].*[\\/]') { (Split-Path (Split-Path ($w.exe -replace '\\', '/'))) -replace '\\', '/' }; if ($ld -and $lp -and $lp.StartsWith($ld, [StringComparison]::OrdinalIgnoreCase)) { $same = $true }
     $dec = 'docker'; $port = $def; $why = "none found: the kit's container ($($w.ramGB) GB)"
     if ($w.managed) {
       if ($def -notin $used) { $dec = 'kit'; $why = 'the kit starts it from its own start command on lease: no container' }
       elseif ($same -or $where) { $dec = 'running'; $why = "an instance of it already listens on :$def ($(if ($own) { $own } else { $where }))" }
-      else { $dec = 'conflict'; $port = @(($def + 1)..($def + 50) | Where-Object { $_ -notin $used })[0]; $why = ":$def is taken by $(if ($own) { $own } else { 'another program' }): set the lane's services[].port to :$port"; $null = $used.Add($port) }
-      $rows += [pscustomobject]@{ env = $w.env; service = $w.service; kind = $w.kind; want = $def; decision = $dec; port = $port; why = $why }; continue
+      else { $dec = 'conflict'; $port = @(($def + 1)..($def + 50) | Where-Object { $_ -notin $used -and $_ -notin $lanePorts })[0]; $why = ":$def is taken by $(if ($own) { $own } else { 'another program' }): the lane's services[].port becomes :$port"; $null = $used.Add($port) }
+      $rows += [pscustomobject]@{ env = $w.env; service = $w.service; kind = $w.kind; want = $def; decision = $dec; host = '127.0.0.1'; port = $port; why = $why }; continue
     }
     if ($where -and $badVer) { $why = "$where v$ver, lane expects $($w.version): the kit's container instead" }
     elseif ($where -and $def -in $used) { $dec = 'reuse'; $why = "$where on :$def$(if ($ver) { " v$ver" } else { ', version unread' })" }
-    elseif ($where) { $dec = 'reuse'; $why = "$where, but not on :$def (set the lane's services[].port to its port)" }
-    elseif ($def -in $used) { $dec = 'conflict'; $port = @(($def + 1)..($def + 50) | Where-Object { $_ -notin $used })[0]; $why = ":$def is taken by another program: set the lane's services[].port to :$port"; $null = $used.Add($port) }
+    elseif ($where) {
+      $dec = 'reuse'; $dp = @($dockerHit.ports)[0]; if ($dp) { $port = $dp; $why = "$where, published on :$dp (the lane's services[].port becomes :$dp)" } else { $why = "$where, but not on :$def (its port is not readable: set the lane's services[].port)" }
+    }
+    elseif ($def -in $used) { $dec = 'conflict'; $port = @(($def + 1)..($def + 50) | Where-Object { $_ -notin $used -and $_ -notin $lanePorts })[0]; $why = ":$def is taken by another program: the lane's services[].port becomes :$port"; $null = $used.Add($port) }
     if ($dec -eq 'docker' -and $RamGB -lt 28) { $why += ' [low RAM: a native install of the right version saves the container]' }
-    $rows += [pscustomobject]@{ env = $w.env; service = $w.service; kind = $w.kind; want = $def; decision = $dec; port = $port; why = $why }
+    if ($dec -eq 'docker' -and $Found.dockerUp -eq $false) { $why += ' [docker is installed but its daemon is not running: start Docker Desktop first]' } elseif ($dec -eq 'docker' -and $null -eq $Found.dockerUp) { $why += ' [docker is not installed]' }
+    $rows += [pscustomobject]@{ env = $w.env; service = $w.service; kind = $w.kind; want = $def; decision = $dec; host = '127.0.0.1'; port = $port; why = $why }
   }
   $rows
 }
+# the chosen host and port into the lanes' config (only where they differ): a service's port, a MySQL one's db.host / db.port; reuse, docker and shifted rows (running / kit rows are the lane's own)
+function Set-KitServiceCfg($Cfg, $Rows) {
+  foreach ($r in @($Rows | Where-Object { ($_.decision -in 'reuse', 'conflict', 'docker') -and $_.port })) {
+    $en = Get-KitMember $Cfg.localEnv.envs $r.env; if (-not $en) { continue }
+    $sv = @(@($en.services) | Where-Object { $_ -and $_.name -eq $r.service })[0]; if (-not $sv) { $sv = @(@($Cfg.localEnv.defaults.services) | Where-Object { $_ -and $_.name -eq $r.service })[0] }; if (-not $sv) { continue }
+    if ("$($sv.port)" -ne "$($r.port)") { $sv | Add-Member -NotePropertyName port -NotePropertyValue ([int]$r.port) -Force; "set    localEnv.envs.$($r.env).services[$($r.service)].port = $($r.port)" }
+    if ($r.kind -ne 'mysql') { continue }
+    if (-not $en.db) { $en | Add-Member -NotePropertyName db -NotePropertyValue ([pscustomobject]@{}) -Force }
+    foreach ($kv in @(@('host', $r.host), @('port', [int]$r.port))) { $cur = Get-KitMember $en.db $kv[0]; if (-not $cur) { $cur = Get-KitMember $Cfg.localEnv.defaults.db $kv[0] }; if ("$cur" -ne "$($kv[1])") { $en.db | Add-Member -NotePropertyName $kv[0] -NotePropertyValue $kv[1] -Force; "set    localEnv.envs.$($r.env).db.$($kv[0]) = $($kv[1])" } }
+  }
+}
 function Invoke-KitSetupServices([switch]$Apply, [string]$Detect, [switch]$Json) {
-  $cfg = try { Read-KitText $KitConf.ConfigFile | ConvertFrom-Json } catch { $null }; $mc = Get-KitSetupMachine; $rows = @(Get-KitServicePlan $cfg (Get-KitServiceFound $Detect) $mc.ramGB)
+  $cfg = try { Read-KitText $KitConf.ConfigFile | ConvertFrom-Json } catch { $null }; $mc = Get-KitSetupMachine; $rows = @(Get-KitServicePlan $cfg (Get-KitServiceFound $Detect @(Get-KitServiceWant $cfg)) $mc.ramGB)
   if ($Json) { $rows | ConvertTo-Json -Depth 4; return }
   if (-not $rows) { 'no localEnv services in kit.local.json'; return }
   '{0,-10} {1,-18} {2,-8} {3,-5} {4,-9} {5}' -f 'env', 'service', 'kind', 'want', 'decision', 'why'
   foreach ($r in $rows) { '{0,-10} {1,-18} {2,-8} {3,-5} {4,-9} {5}' -f $r.env, $r.service, $r.kind, $r.want, $r.decision, $r.why }
   'never stopped, reconfigured or written: your own services and data; a lane writes only its own new schema'
-  if ($Apply) { $f = Join-Path (Get-KitSetupRoot) '.state/setup-services.json'; New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; [IO.File]::WriteAllText($f, (@{ at = (Get-Date).ToString('s'); rows = $rows } | ConvertTo-Json -Depth 5)); "recorded: $f (setup -Check flags a reused service that moved or went; ports in kit.local.json are yours to set)" }
+  if (-not $Apply) { 'dry run: add -Apply to write the chosen ports into the lane config (backup next to it) and check them with envy.ps1 doctor'; return }
+  $f = Join-Path (Get-KitSetupRoot) '.state/setup-services.json'; New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; [IO.File]::WriteAllText($f, (@{ at = (Get-Date).ToString('s'); rows = $rows } | ConvertTo-Json -Depth 5)); "recorded: $f (setup -Check flags a reused service that moved or went)"
+  $out = @(Set-KitServiceCfg $cfg $rows); $out
+  if (-not $out) { 'lane config already holds these hosts and ports'; return }
+  Write-KitCfgFile $KitConf.ConfigFile $cfg; "written: $($KitConf.ConfigFile)"
+  # envy must accept them: a port FAIL (a clash with another lane) puts the old file back
+  $bad = @(foreach ($en in @($out | ForEach-Object { if ($_ -match 'envs\.([^.]+)\.') { $Matches[1] } } | Select-Object -Unique)) {
+    $r = Invoke-KitSetupProbe "& '$($KitCmd.local)' doctor -Env '$en' -Json" 120
+    $d = @(try { $r.out | ConvertFrom-Json } catch { }); foreach ($x in $d) { if ($x.level -eq 'FAIL' -and $x.what -match '(?i)port') { "[$en] $($x.what)" } }
+  })
+  if ($bad) { Copy-Item -LiteralPath "$($KitConf.ConfigFile).bak" $KitConf.ConfigFile -Force; $bad | ForEach-Object { "REJECTED $_" }; 'envy.ps1 doctor refuses these ports: the previous kit.local.json is back; fix the clash, rerun'; exit 1 }
+  'verified: envy.ps1 doctor reports no port FAIL for the written lanes'
 }
 
 # ---- template: a teammate's kit.local.json from the owner's; org config kept, machine keys re-sized, paths rewritten, owner-only dropped, secrets never copied
@@ -438,7 +486,7 @@ function Invoke-KitRestoreLocal([Parameter(Mandatory)][string]$In, [switch]$Forc
     try {
       foreach ($e in $zip.Entries | Where-Object { $_.Name }) {
         $dest = [IO.Path]::GetFullPath((Join-Path $kit $e.FullName)); if (-not $dest.StartsWith($kit + [IO.Path]::DirectorySeparatorChar, 'OrdinalIgnoreCase')) { throw "unsafe path in backup: $($e.FullName)" }
-        if ((Test-Path -LiteralPath $dest) -and -not $Force -and (Get-Item -LiteralPath $dest -Force).LastWriteTime -gt $e.LastWriteTime.LocalDateTime.AddSeconds(2)) { $skip += $e.FullName; continue }
+        if ((Test-Path -LiteralPath $dest) -and -not $Force -and (Get-Item -LiteralPath $dest -Force).LastWriteTime -gt $e.LastWriteTime.LocalDateTime.AddSeconds((Get-KitParam 'setup.fileSkewSec'))) { $skip += $e.FullName; continue }
         New-Item -ItemType Directory -Force (Split-Path $dest) | Out-Null; $fs = [IO.File]::Create($dest); try { $es = $e.Open(); try { $es.CopyTo($fs) } finally { $es.Dispose() } } finally { $fs.Dispose() }
         (Get-Item -LiteralPath $dest -Force).LastWriteTime = $e.LastWriteTime.LocalDateTime; $n++
       }
