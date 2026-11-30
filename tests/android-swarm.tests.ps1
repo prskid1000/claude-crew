@@ -125,9 +125,13 @@ function Invoke-CimMethod { param($ClassName, $MethodName, $Arguments) Set-Conte
 $null = Invoke-Up -Lanes lane-01 -Mode None -Headless 3>&1
 "up:$((Get-Content "$t/argv.txt" -Raw) -match '-avd Owner_Phone -port 5594' -and -not (Test-Path "$t/Owner_Phone.avd/emulator-user.ini"))"
 $cr = Invoke-Avd create -NoBoot; "create:$("$cr" -match 'uses the existing AVD Owner_Phone' -and -not (Test-Path "$t/lane-01.avd"))"
-$rw = @(Invoke-Avd reset -Lanes lane-01 -Level recreate -NoBoot 3>&1); "recreate:$("$rw" -match 'recreate refused' -and "$(Get-Content "$t/Owner_Phone.avd/config.ini")" -eq 'hw.ramSize=2048')"
+$rw = @(Invoke-Avd reset -Lanes lane-01 -Level recreate -NoBoot 3>&1); "recreate:$("$rw" -match 'recreate refused' -and "$rw" -notmatch 'wipe' -and "$(Get-Content "$t/Owner_Phone.avd/config.ini")" -eq 'hw.ramSize=2048')"
+Set-Content "$t/Owner_Phone.avd/userdata-qemu.img" 'd'; $ww = @(Invoke-Avd reset -Lanes lane-01 -Level wipe -NoBoot 3>&1); $wk = Test-Path "$t/Owner_Phone.avd/userdata-qemu.img"
+$wf = @(Invoke-Avd reset -Lanes lane-01 -Level wipe -NoBoot -Force 3>&1); "wipe:$("$ww" -match 'wipe erases its data.+-Force' -and $wk -and "$wf" -match 'wiped' -and -not (Test-Path "$t/Owner_Phone.avd/userdata-qemu.img"))"
+function Get-SysProcs { [pscustomobject]@{ Id = 4242; Name = 'qemu-system-aarch64'; CommandLine = 'qemu-system-aarch64 -avd Owner_Phone -port 5554' } }; Remove-Item "$t/argv.txt"
+$ue = @(Invoke-Up -Lanes lane-01 -Mode None -Headless 3>&1); "elsewhere:$("$ue" -match 'AVD Owner_Phone already runs outside the lane \(pid 4242\): close that emulator first' -and -not (Test-Path "$t/argv.txt"))"
 '@ @((Join-Path $k 'skills/phoney/phoney.ps1'), $ad)
-Expect-Each $adoptRes 'swarm adopt: lanes[].avd boots the existing AVD by name, avd create skips it, reset recreate refused: #' @('up', 'create', 'recreate') -Show 8
+Expect-Each $adoptRes 'swarm adopt: lanes[].avd boots the existing AVD by name, avd create skips it, reset recreate refused (no wipe hint), wipe only with -Force, up refused while it runs elsewhere: #' @('up', 'create', 'recreate', 'wipe', 'elsewhere') -Show 8
 Remove-Item $ad -Recurse -Force -ErrorAction SilentlyContinue; Remove-TestKit $k
 # pokey.ps1 ui (adapters/ui-android.ps1): a tap that finds nothing and a wait that times out exit 1 (fake adb serves one screen)
 $k = New-TestKit swarm-qa; $Q = Join-Path $k 'skills/pokey/pokey.ps1'; & $J @{ devices = @{ type = 'android' } } (Join-Path $k 'skills/crafty/kit.local.json')   # devices.type default: none

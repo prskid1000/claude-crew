@@ -57,7 +57,9 @@ Output (APKs, logs, `swarm.json`): `<runtime>/cache/android-swarm/` (`outDir` ov
 - L1. Lane APK: `phoney.ps1 build` (memory gate; fast-forwards a clean checkout to `origin/<branch>`; refuses a branch without
   `app.branch`); a side checkout writes `app-<branch>-<commit>.apk` unless `-Shared`.
 - L2. `phoney.ps1 avd create` once per machine (a lane with `avd`: none); a stuck or corrupt lane: `avd reset -Lanes <name> -Level
-  cold|snapshots|wipe|recreate` (image: `swarm.config.json` `avd`; default `abi` = the host's: `arm64-v8a` or `x86_64`; `gpu`:
+  cold|snapshots|wipe|recreate`. An adopted AVD (`lanes[].avd`): never recreated, wiped only with `-Force` (the owner's word),
+  `up` refuses while it runs outside the lane (close it first), and `slim` (Play Store and Google extras off) changes it too
+  (image: `swarm.config.json` `avd`; default `abi` = the host's: `arm64-v8a` or `x86_64`; `gpu`:
   `host` (default) or a software mode (`swiftshader`: no GPU memory, no GPU lease; emulator 36.4 on Windows crashes on exit
   with it); a lane made before the virtual mic needs `recreate` for `ui mic`). `slim` turns the Play Store off (it updates
   apps on each boot: + 0.7 GB data, + 80 MB RAM measured), so Play services cannot fetch modules; ONE lane keeps it:
