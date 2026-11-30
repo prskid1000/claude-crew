@@ -56,7 +56,7 @@ Output (APKs, logs, `swarm.json`): `<runtime>/cache/android-swarm/` (`outDir` ov
 - L0. `bossy.ps1 learn -Read -Skill android-swarm`; `swarm.config.json` once.
 - L1. Lane APK: `phoney.ps1 build` (memory gate; fast-forwards a clean checkout to `origin/<branch>`; refuses a branch without
   `app.branch`); a side checkout writes `app-<branch>-<commit>.apk` unless `-Shared`.
-- L2. `phoney.ps1 avd create` once per machine; a stuck or corrupt lane: `avd reset -Lanes <name> -Level
+- L2. `phoney.ps1 avd create` once per machine (a lane with `avd`: none); a stuck or corrupt lane: `avd reset -Lanes <name> -Level
   cold|snapshots|wipe|recreate` (image: `swarm.config.json` `avd`; default `abi` = the host's: `arm64-v8a` or `x86_64`; `gpu`:
   `host` (default) or a software mode (`swiftshader`: no GPU memory, no GPU lease; emulator 36.4 on Windows crashes on exit
   with it); a lane made before the virtual mic needs `recreate` for `ui mic`). `slim` turns the Play Store off (it updates
@@ -92,7 +92,7 @@ env-blamed ask without `-Diagnostic "<checked>; <ENV-FIX id>"`.
 ```json
 {
  "swarm.config.json": {
-   "_readme": "Lanes = AVD names lane-<nn> (phoney.ps1 avd create; iOS: a udid; -Lane lane-<nn> or an old bird name also picks the nn-th lane), each with its test login (user: targets.local.json) and notes; caps: [\"play\"] on one lane = its Play Store stays on (acquire -Cap play). avd {abi, api, device, tag} over kit.local.json devices.avd (default android-35, pixel_7, google_apis). app.kind: native (default) | react-native | kmp; flutter, maui, capacitor (adapters/app-kinds.ps1). localManifests: cleartext manifests build -Local merges; localReverse: ports acquire -Apk local reverses (local API).",
+   "_readme": "Lanes = AVD names lane-<nn> (phoney.ps1 avd create; iOS: a udid; -Lane lane-<nn> or an old bird name also picks the nn-th lane; lanes[].avd: boot an existing AVD by name instead, no new copy, never created or recreated), each with its test login (user: targets.local.json) and notes; caps: [\"play\"] on one lane = its Play Store stays on (acquire -Cap play). avd {abi, api, device, tag} over kit.local.json devices.avd (default android-35, pixel_7, google_apis). app.kind: native (default) | react-native | kmp; flutter, maui, capacitor (adapters/app-kinds.ps1). localManifests: cleartext manifests build -Local merges; localReverse: ports acquire -Apk local reverses (local API).",
    "avdDir": "",
    "outDir": "",
    "headless": false,

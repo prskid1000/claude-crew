@@ -111,6 +111,24 @@ $pla = Invoke-PsTest swarm-alias @'
 (@('lane-02', 'Kestrel', 'lane-01', 'Falcon', 'lane-07', 'x') | ForEach-Object { Resolve-PhoneLane $_ }) -join ','
 '@ @((Join-Path $k 'skills/crafty/lib.ps1'), (Join-Path $src 'skills/phoney/phoney.ps1'))
 Expect "phoney -Lane alias: lane-02 / Kestrel -> the 2nd lane, Falcon -> lane-01, unknown kept ($pla)" ("$pla".Trim() -eq 'Pixel B,Pixel B,lane-01,lane-01,lane-07,x')
+# lanes[].avd adopts an existing AVD (owner 2026-11-30, low disk: no new AVD copy): up boots it by name, create and recreate never touch it
+$k = New-TestKit swarm-adopt; Copy-Item (Join-Path $src 'skills/phoney') (Join-Path $k 'skills') -Recurse -Force
+$ad = Join-Path (Kd) 'avd-adopt'; New-Item -ItemType Directory -Force "$ad/Owner_Phone.avd" | Out-Null; Set-Content "$ad/Owner_Phone.avd/config.ini" 'hw.ramSize=2048'
+$adoptRes = Invoke-PsTest 'swarm-adopt' @'
+. $args[0]; $t = $args[1]
+Set-Content "$t/adb.ps1" "'1'"; Set-Content "$t/noop.ps1" 'exit 0'; Set-Content "$t/emu.ps1" ''; $KitCmd.swarm = "$t/noop.ps1"; $KitCmd.dev = "$t/noop.ps1"; $env:KIT_SWARM_TURN_MIN = '0'
+$script:SwarmCfg = [pscustomobject]@{ lanes = @([pscustomobject]@{ name = 'lane-01'; port = 5594; avd = 'Owner_Phone' }); adb = "$t/adb.ps1"; emulator = "$t/emu.ps1"; avdDir = $t; dir = $t; out = $t; state = "$t/swarm.json"
+  avd = [pscustomobject]@{ gpu = 'swiftshader' }; app = [pscustomobject]@{ package = 'x'; localReverse = @(); permissions = @() } }
+function EmuProcs { }; function Wait-KitPoll { }; function Get-CimClass { }; function New-CimInstance { }
+function Start-Detached { param($FilePath, $ArgumentList, $WorkingDirectory, $Log) Set-Content "$t/argv.txt" ($ArgumentList -join ' ') }
+function Invoke-CimMethod { param($ClassName, $MethodName, $Arguments) Set-Content "$t/argv.txt" $Arguments.CommandLine; [pscustomobject]@{ ReturnValue = 0 } }
+$null = Invoke-Up -Lanes lane-01 -Mode None -Headless 3>&1
+"up:$((Get-Content "$t/argv.txt" -Raw) -match '-avd Owner_Phone -port 5594' -and -not (Test-Path "$t/Owner_Phone.avd/emulator-user.ini"))"
+$cr = Invoke-Avd create -NoBoot; "create:$("$cr" -match 'uses the existing AVD Owner_Phone' -and -not (Test-Path "$t/lane-01.avd"))"
+$rw = @(Invoke-Avd reset -Lanes lane-01 -Level recreate -NoBoot 3>&1); "recreate:$("$rw" -match 'recreate refused' -and "$(Get-Content "$t/Owner_Phone.avd/config.ini")" -eq 'hw.ramSize=2048')"
+'@ @((Join-Path $k 'skills/phoney/phoney.ps1'), $ad)
+Expect-Each $adoptRes 'swarm adopt: lanes[].avd boots the existing AVD by name, avd create skips it, reset recreate refused: #' @('up', 'create', 'recreate') -Show 8
+Remove-Item $ad -Recurse -Force -ErrorAction SilentlyContinue; Remove-TestKit $k
 # pokey.ps1 ui (adapters/ui-android.ps1): a tap that finds nothing and a wait that times out exit 1 (fake adb serves one screen)
 $k = New-TestKit swarm-qa; $Q = Join-Path $k 'skills/pokey/pokey.ps1'; & $J @{ devices = @{ type = 'android' } } (Join-Path $k 'skills/crafty/kit.local.json')   # devices.type default: none
 foreach ($f in 'skills/pokey/adapters/ui-android.ps1', 'skills/crafty/adapters/android-sdk.ps1') { $d = New-Item -ItemType Directory -Force (Join-Path $k (Split-Path $f)); Copy-Item (Join-Path $src $f) $d }   # Get-AndroidSdk lives in android-sdk.ps1
@@ -135,7 +153,7 @@ Set-Content "$ud/platform-tools/adb.cmd" "@echo off`r`necho %*>>`"$ud\adb.log`"`
 & $J @{ targets = @{ tu = @{ api = 'http://127.0.0.1:9'; defaultTenant = 'acme'; users = @{ 'qa-drv' = 'qa-drv', 'Pw-x7Kq2_LongEnough9' }; created = @{ 'qa-drv' = @{ tenant = 't2' } } } } } (Join-Path $k 'skills/pokey/targets.local.json') 6
 & $J @{ devices = @{ type = 'android' }; qa = @{ userRecipes = @{ r1 = @{ targets = '^tu$'; app = @{ steps = @(@{ into = 'username'; text = '{user}' }, @{ into = 'password'; text = '{pass}' }, @{ into = 'client-id'; text = '{tenant}'; optional = $true }, @{ tap = 'login-button' }) } } } } } (Join-Path $k 'skills/crafty/kit.local.json') 8
 Set-Content "$ud/l.ps1" '$a = @($args); Set-Item Env:CLAUDE_RUNTIME "$($a[1])/rt"; $env:ANDROID_HOME = $a[1]; . $a[0]; function Get-ExeName($n) { "$n.cmd" }; Invoke-UiLogin -Target tu -As qa-drv -Serial emulator-5554'
-$ul = Px "$ud/l.ps1" $Q $ud 2>&1 | Out-String; $ulc = $LASTEXITCODE; $ulog = Get-Content "$ud/adb.log" -Raw
+$ul = Px "$ud/l.ps1" $Q $ud 2>&1 | Out-String; $ulc = $LASTEXITCODE; $ulog = Get-Content "$ud/adb.log" -Raw -ErrorAction SilentlyContinue
 Expect "ui login: user + password typed via adb, client-id skipped (optional, not on screen), button tapped; stdout has no password ($ulc)" ($ulc -eq 0 -and $ulog -match 'input text qa-drv' -and $ulog -match 'input text Pw-x7Kq2_LongEnough9' -and $ulog -match 'KEYCODE_DEL' -and $ul -match 'typed #password \(hidden\)' -and $ul -match 'skipped #client-id' -and $ul -match "tapped #login-button" -and $ul -match "tenant 't2'" -and $ul -notmatch 'Pw-x7Kq2')
 # ui mic: no emulator serial = usage 2; an emulator with no gRPC discovery file = 1, nothing sent
 Set-Content "$ud/s.wav" 'x'; $env:ANDROID_SERIAL = $null; $null = Px "$ud/u.ps1" $Q $ud mic "$ud/s.wav" 2>&1; $m1 = $LASTEXITCODE

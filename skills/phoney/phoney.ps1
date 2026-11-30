@@ -13,8 +13,8 @@ In: swarm.config.json (lanes, app, avd), kit.local.json (devices.type, gate floo
 Out: text / JSON (acquire, ensure), APKs in <runtime>/cache/android-swarm.
 Exit codes: 0 ok · 1 problem (no phone, boot / install / build failed) · 2 usage error.
 Adapters (adapters/): app-kinds.ps1 (flutter, maui, capacitor, Expo prebuild), arrange.ps1 (arrange); swarm-ios.ps1 (devices.type ios).
-Sections: L24 config · L131 phone · L339 build · L485 install · L512 launch · L524 avd · L614 up · L715 down · L745 events ·
-  L802 slim
+Sections: L24 config · L133 phone · L341 build · L487 install · L514 launch · L526 avd · L618 up · L719 down · L749 events ·
+  L806 slim
 #>
 #Requires -Version 7
 $__verb = if ($args.Count) { [string]$args[0] } else { '' }
@@ -72,6 +72,8 @@ function SnapshotFlag($c, [string]$name, [bool]$cold) {
 }
 function EmuProcs($port) { Get-SysProcs -Name '^(emulator|qemu-system)' | Where-Object { $_.CommandLine -match "-port\s+$port\b" } }
 function LaneSerial($l) { "emulator-$($l.port)" }
+# lanes[].avd adopts an existing AVD by name (no new AVD copy on disk; avd create / reset recreate never touch it); default the lane name
+function LaneAvd($l) { if ("$($l.avd)") { "$($l.avd)" } else { "$($l.name)" } }
 # lanes[].caps: what only this lane offers; play = the Play Store stays on (Play services modules install through it): acquire -Cap play
 function Test-LaneCap($l, [string]$Cap) { [bool]($l -and @($l.caps | Where-Object { $_ }) -contains $Cap) }
 # what a lane offers and what it cannot do (SKILL.md "Lane capabilities"): status and the acquire JSON print it, so no agent guesses a limit
@@ -567,13 +569,14 @@ function Stop-Lane($l) {
 switch ($Action) {
   'list' {
     foreach ($l in $all) {
-      '{0,-8} {1,-14} avd={2,-8} {3,-5} {4}' -f $l.name, "emulator-$($l.port)", $(if (Test-Path (Join-Path $avdHome "$($l.name).avd/config.ini")) { 'present' } else { 'MISSING' }),
+      '{0,-8} {1,-14} avd={2,-8} {3,-5} {4}' -f $l.name, "emulator-$($l.port)", "$(if (Test-Path (Join-Path $avdHome "$(LaneAvd $l).avd/config.ini")) { 'present' } else { 'MISSING' })$(if ($l.avd) { " ($($l.avd), adopted)" })",
         $(if (Running $l) { 'up' } else { 'down' }), $(if ($h = Holder $l) { "leased by $h" } else { '' })
     }
   }
   'create' {
     $made = @()
     foreach ($l in $all) {
+      if ($l.avd) { "$($l.name) uses the existing AVD $($l.avd) (lanes[].avd) - never created"; continue }
       if (Test-Path (Join-Path $avdHome "$($l.name).avd/config.ini")) { "$($l.name) exists - kept (reset -Level recreate rebuilds it)"; continue }
       New-Avd $l.name; $made += $l.name
     }
@@ -584,8 +587,9 @@ switch ($Action) {
     foreach ($l in $all) {
       $h = Holder $l
       if ($h -and $h -ne 'manual' -and -not $Force) { Write-Warning "$($l.name) is leased by agent $h - skipped (wait for it, or -Force)"; continue }
+      if ($l.avd -and $Level -eq 'recreate') { Write-Warning "$($l.name) uses the existing AVD $($l.avd) (lanes[].avd): recreate refused (wipe resets its data)"; continue }
       Stop-Lane $l
-      $d = Join-Path $avdHome "$($l.name).avd"
+      $d = Join-Path $avdHome "$(LaneAvd $l).avd"
       switch ($Level) {
         'snapshots' {
           Remove-Item (Join-Path $d 'snapshots') -Recurse -Force -ErrorAction SilentlyContinue
@@ -655,11 +659,11 @@ foreach ($name in $Lanes) {
       Write-Warning $(if ($script:KitGpuRefused.vram) { "lane $name`: $($script:KitGpuRefused.holder); not started: no memory turn" } else { "$name not started: no memory turn (waiting for GPU)" }); continue
     }
     if (-not (Turn 'emulator' $script:PhoneGB)) { continue }
-    $ini = Join-Path $c.avdDir "$name.avd/emulator-user.ini"
-    if (Test-Path (Split-Path $ini)) { @('window.scale = 0.220000', 'resizable.config.id = -1', 'posture = 0') | Set-Content $ini -Encoding ascii }   # same window on every boot
+    $avdName = LaneAvd $l; $ini = Join-Path $c.avdDir "$avdName.avd/emulator-user.ini"
+    if (-not $l.avd -and (Test-Path (Split-Path $ini))) { @('window.scale = 0.220000', 'resizable.config.id = -1', 'posture = 0') | Set-Content $ini -Encoding ascii }   # same window on every boot
     # mic = pokey.ps1 ui mic (gRPC injectAudio on 127.0.0.1 with a token); injected audio reaches the guest only with -allow-host-audio
-    $a = @('-avd', $name, '-port', $l.port, '-grpc', ($l.port + 3000), '-grpc-use-token', '-allow-host-audio', '-gpu', $c.avd.gpu, '-no-boot-anim'); if ($ColdBoot) { $a += '-no-snapshot-load' }
-    $a += @(SnapshotFlag $c $name $ColdBoot)
+    $a = @('-avd', $avdName, '-port', $l.port, '-grpc', ($l.port + 3000), '-grpc-use-token', '-allow-host-audio', '-gpu', $c.avd.gpu, '-no-boot-anim'); if ($ColdBoot) { $a += '-no-snapshot-load' }
+    $a += @(SnapshotFlag $c $avdName $ColdBoot)
     $noWin = $Headless -or -not ($ShowAll -or $l.headless -eq $false -or ($null -eq $l.headless -and $c.headless -eq $false))   # window only with -ShowAll or headless: false
     if ($noWin) { $a += '-no-window' }
     # WMI: not our child (survives tool timeouts); SW_HIDE, CREATE_NO_WINDOW

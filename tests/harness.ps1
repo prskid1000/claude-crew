@@ -15,6 +15,7 @@ Get-ChildItem Env: | Where-Object Name -match '^KIT_(API_BEAT|PARAM_\w+|GATE_SIN
 foreach ($v in 'AUTHOR', 'COMMITTER') { Set-Item "env:GIT_${v}_NAME" 't'; Set-Item "env:GIT_${v}_EMAIL" 't@t' }   # test repos commit without a git config
 $np = '-NoProfile', '-File'   # pwsh @np <script>
 $py = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } else { 'python3' }
+if ($py -eq 'python3') { function python { & python3 @args } }   # macOS / Linux ship python3 only: every area's bare python runs
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $env:PYTHONIOENCODING = 'utf-8'   # child output (· …) read as UTF-8 under any console code page
 $env:KIT_POLL_MS = '200'; $env:CLAUDE_GATE_KEEP_FREE_GB = '0'; $env:KIT_STORAGE_SCAN = '0'; $env:KIT_KEEP_DAEMONS = '1'   # Wait-KitPoll fake clock; test builds are tiny: never queue for RAM; no drive scans; no daemon kills
 $tmpMap = (Get-Content (Join-Path $src 'skills/crafty/kit.example.json') -Raw | ConvertFrom-Json)._paths   # not lib.ps1: its adapters would register in this process
@@ -191,11 +192,12 @@ require('http').createServer((q, s) => { let b = ''; q.on('data', (d) => b += d)
   if (/^\/t\/acme\/(pdf|txt|empty)$/.test(u)) { s.writeHead(200, { 'content-type': 'application/octet-stream' }); return s.end({ pdf: '%PDF-1 x', txt: 'a,b' }[u.slice(8)] || '') }
   u === '/v' ? j({ v: { sha: process.argv[3] } }) : j({}, ok ? 200 : 401) }) }).listen(+process.argv[2], '127.0.0.1')
 '@
-  $taProc = Start-Process node -ArgumentList $sv, $port, $Sha -PassThru -NoNewWindow
+  # own output files: a leftover server never holds the runner's stdout pipe open (macOS: the area hung idle on it)
+  $taProc = Start-Process node -ArgumentList $sv, $port, $Sha -PassThru -NoNewWindow -RedirectStandardOutput "$sv.out" -RedirectStandardError "$sv.err"
   for ($taTry = 0; $taTry -lt 100; $taTry++) {   # ready when it accepts a connection (10 s at most), not after a fixed sleep
     $tc = [Net.Sockets.TcpClient]::new(); try { if ($tc.ConnectAsync('127.0.0.1', $port).Wait(200) -and $tc.Connected) { break } } catch { } finally { $tc.Dispose() }
     Start-Sleep -Milliseconds 100 }
-  if ($taTry -ge 100) { try { $taProc.Kill() } catch { }; throw "Start-TestApi: node not listening on $port after 10 s" }
+  if ($taTry -ge 100) { try { $taProc.Kill($true) } catch { }; throw "Start-TestApi: node not listening on $port after 10 s" }
   [pscustomobject]@{ port = $port; proc = $taProc }
 }
 # browser.mjs + the kit's puppeteer-core linked ($false: none); NodeT <name> <js> [args]: $js after m = await import(BM)

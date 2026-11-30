@@ -26,6 +26,11 @@ $o1 = & $lease devA feat/one; $s1 = & $slotOf $o1
 Expect "lease: the first slot created lazily (app·Falcon), the branch new from origin/main ($($o1 -replace '\s+', ' '))" ($o1 -match 'new slot app·Falcon \(pool 1/2\)' -and $s1 -eq $falcon -and (git -C $s1 branch --show-current) -eq 'feat/one' -and $o1 -match 'new, from origin/main' -and (git -C $s1 log -1 --format=%s) -eq 'feat: one')
 $o2 = & $lease devB feat/two; $o3 = & $lease devC feat/three; $o4 = & $lease devB feat/one
 Expect "lease: a second slot up to poolSize; all leased -> no slot within -WaitMinutes; a branch another agent holds -> refused" ($o2 -match 'new slot app·Kestrel' -and $o3 -match 'no app slot free within 0 min' -and $o4 -match 'two agents never share a slot')
+# pool.total (owner 2026-11-30, small Mac): at the total over all repos a lease makes no new slot, even with room in its repo
+& $J @{ repos = @(@{ name = 'app'; checkout = $app; target = 'main'; poolSize = 3 }); tracker = @{ type = 'none' }; pool = @{ wipRestore = @('one.txt'); total = 2 } } "$k/skills/crafty/kit.local.json"
+$o5 = & $lease devC feat/three
+& $J @{ repos = @(@{ name = 'app'; checkout = $app; target = 'main'; poolSize = 2 }); tracker = @{ type = 'none' }; pool = @{ wipRestore = @('one.txt') } } "$k/skills/crafty/kit.local.json"
+Expect "pool.total: at the total no new slot although the repo has room ($($o5 -replace '\s+', ' '))" ($o5 -match 'no app slot free within 0 min' -and $o5 -notmatch 'new slot')
 # retro 2205: -Agent from KIT_AGENT, -Repo / -Branch from the linked worktree at -Dir; outside one, the error names what is missing
 $lm = (pwsh @np $D wt lease -Dir (Kd) -WaitMinutes 0 2>&1 | ForEach-Object { "$_" }) -join ' '; $env:KIT_AGENT = 'devA'
 $ld = (pwsh @np $D wt lease -Dir $s1 -WaitMinutes 0 2>&1 | ForEach-Object { "$_" }) -join "`n"; $lo = (pwsh @np $D wt lease -Dir $s1 -Repo (Kd) -WaitMinutes 0 2>&1 | ForEach-Object { "$_" }) -join ' '; Remove-Item Env:KIT_AGENT
