@@ -929,11 +929,11 @@ switch ($Action) {
       foreach ($ref in @($am.Keys)) {
         if ($ref -notmatch '^(?<proj>.+)!(?<iid>\d+)$') { continue }
         $amProj = $Matches.proj; $iid = $Matches.iid
-        if (Test-KitMergeHeld $amProj) { $keep[$ref] = $am[$ref]; continue }   # holdMerge (MR only): a person merges; never re-armed
         $m = Invoke-HostVerb 'mr.get' @{ repo = $amProj; n = $iid }
         if (-not $m) { $keep[$ref] = $am[$ref]; continue }
-        if ($m.state -ne 'opened') { continue }
+        if ($m.state -ne 'opened') { continue }   # merged / closed: pruned, held or not
         $keep[$ref] = $am[$ref]
+        if (Test-KitMergeHeld $amProj) { continue }   # holdMerge (MR only): a person merges; never re-armed
         $hp = if ($m.head_pipeline) { ConvertTo-KitCiState "$($m.head_pipeline.status)" }
         if ($m.merge_when_pipeline_succeeds -or $m.draft -or $m.has_conflicts -or $m.detailed_merge_status -eq 'conflict' -or $hp -in 'failed', 'canceled') { continue }
         # no head pipeline: the host would merge at once

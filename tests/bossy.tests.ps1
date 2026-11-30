@@ -122,9 +122,12 @@ $st2 = & { function Get-TrackerTask($id) { [pscustomobject]@{ name = 'n'; status
 $KitConf.GitlabGroup = 'grp'; $null = Invoke-Track add -Task t10 -Mrs 'grp/web!4,https://h/grp/web/-/merge_requests/4,web!4'
 Update-KitTaskIndex t11 { param($x) $x.track = @{ task = 't11'; mrs = @('web!3', 'grp/web!3'); done = $true } }; $null = Invoke-Track add -Task t11
 $rt = Read-KitTracking; "mrref:$((@($rt.tasks['t10'].mrs) -join ',') -eq 'web!4' -and (@($rt.tasks['t11'].mrs) -join ',') -eq 'web!3')"
+# revy pass 2: a held repo's automerge ref is pruned once the MR is merged (the mock: every MR merged), never kept forever
+Update-KitTracking { param($t) $t.automerge['g/held!3'] = @{ at = 'x' } }; $__cfg | Add-Member -Force holdMerge $true; $null = Invoke-Track run; $__cfg.holdMerge = $false
+"heldprune:$(-not (Read-KitTracking).automerge.ContainsKey('g/held!3'))"
 '@
 $res = Invoke-PsTest 'track-test' $tt @($O)
-Expect-Each $res 'track: # (throttle: the MR search once per 30 min, tasks rotate by checkedAt; keep: a hold added mid-run survives; stalehold: closed = done, 1 read/30 min; deferhold: deferred to a done task = released; nodoc: promoted only with both doc links, the human one alone held; staledoc: a cached no-doc ATTENTION is dropped once the task is promoted; mrref: group/repo!n, URL and repo!n stored once, old duplicates dedupe on read)' @('skip', 'once', 'hold', 'throttle', 'keep', 'stalehold', 'deferhold', 'nodoc', 'staledoc', 'mrref') 10
+Expect-Each $res 'track: # (throttle: the MR search once per 30 min, tasks rotate by checkedAt; keep: a hold added mid-run survives; stalehold: closed = done, 1 read/30 min; deferhold: deferred to a done task = released; nodoc: promoted only with both doc links, the human one alone held; staledoc: a cached no-doc ATTENTION is dropped once the task is promoted; mrref: group/repo!n, URL and repo!n stored once, old duplicates dedupe on read)' @('skip', 'once', 'hold', 'throttle', 'keep', 'stalehold', 'deferhold', 'nodoc', 'staledoc', 'mrref', 'heldprune') 10
 $dp = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'exit' -PassThru -WindowStyle Hidden; $dp.WaitForExit()
 $gb = Join-Path (TkPath $k board -Create) 'gone-s.json'; Set-JsonFile $gb @{ session = 'gone-s'; agent = 'X9'; run = 'r1'; status = 'working'; beat = (Get-Date).ToString('o'); joined = (Get-Date).ToString('o'); holderPid = $dp.Id }
 $ad = New-Item -ItemType Directory -Force (Join-Path $k 'skills/bossy/adapters')

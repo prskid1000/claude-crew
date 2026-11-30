@@ -1143,11 +1143,11 @@ def unmerged_producers(proj, iid, state_of, tracking=None):
 
 
 def held(proj):
-    """holdMerge: true (all) or repo names / aliases / paths no script merges."""
+    """holdMerge: true = all; a repo or list (names / aliases / paths)."""
     h = CFG.get('holdMerge')
     if h is True:
         return True
-    names = [str((CFG.get('repoAliases') or {}).get(x) or x) for x in (h if isinstance(h, list) else [])]
+    names = [str((CFG.get('repoAliases') or {}).get(x) or x) for x in ([h] if isinstance(h, str) else h or [])]
     return any(_same_repo(n, proj) for n in names)
 
 
@@ -1236,7 +1236,7 @@ BUILTIN_GATES.update({'testingDocs': {'finish': _finish_strict}, 'reproRow': {'b
 
 def _auto_merge(worktree, iid, max_wait):
     """Merge when green (GitLab merge-when-pipeline-succeeds, GitHub auto-merge), or at once when green already or without CI.
-    Waits <= max_wait s with flushed progress. Last line = one merge_word, read back from the host:
+    Waits <= max_wait s (flushed progress). Last line = one merge_word, read from the host:
     MERGED / SCHEDULED / WAIT (run again later) / CONFLICT / PIPELINE_FAILED / NOT_MERGED. Unmerged producer (track -MergeAfter): WAIT."""
     iid = str(iid).strip().rsplit('!', 1)[-1].lstrip('#')   # '!203' / 'web!203' / '#12' -> the number
     host, proj = remote(worktree)
@@ -3530,8 +3530,8 @@ def selftest():
     cfg0, puts = dict(CFG), []
     try:
         g['remote'] = lambda wt: ('gitlab', 'g/web'); g['_run'] = lambda *a, **k: puts.append('called') or '{}'
-        puts.clear(); hm = [merge_word(auto_merge('.', '7')) for CFG['holdMerge'] in (['web'], True)]
-        expect('holdMerge (repos, true): NOT_MERGED, no host call', hm == ['NOT_MERGED'] * 2 and not puts)
+        puts.clear(); hm = [merge_word(auto_merge('.', '7')) for CFG['holdMerge'] in (['web'], True, 'web')]
+        expect('holdMerge list / true / str: NOT_MERGED, no host call', hm == ['NOT_MERGED'] * 3 and not puts)
         CFG.pop('holdMerge', None)
         fd, bad = tempfile.mkstemp(suffix='.json'); os.write(fd, b'{broken'); os.close(fd)
         w = saved['unmerged_producers']('g/web', '7', lambda r, i: 'merged', tracking=bad); os.remove(bad)
