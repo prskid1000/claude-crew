@@ -1,8 +1,8 @@
 #!/bin/sh
-# Kit pre-commit gate (enabled by bossy.ps1 setup): regenerates the README graph sections (kitbag.py flow --readme), runs lint.
+# Kit pre-commit gate (enabled by bossy.ps1 setup): runs lint.
 # Agents' Character blocks and tools lines (kitbag.py tools --write) are regenerated when a staged agent or the manifest changes
 # them. No tests: the agent runs them first.
-# Pre-commit blocks only on: flow --readme failure, or kitbag.py lint problems (unreached files, budgets: trim first,
+# Pre-commit blocks only on kitbag.py lint problems (unreached files, budgets: trim first,
 # then kitbag.py budget raise, file cap, conventions). Logic: skills/bossy/bossy.ps1 precommit. Exit 1 = blocked.
 root="$(git rev-parse --show-toplevel)"
 if command -v pwsh >/dev/null 2>&1; then

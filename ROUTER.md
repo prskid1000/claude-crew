@@ -28,7 +28,7 @@ the **Target**. A mixed request is split and each part routed on its own.
 | R17 | Research before building or deciding: compare options, pick a library, is X free / licensed / supported, how Y works; no code change | `rechy` agent (kind question / compare / library / licence / spike) | — |
 | R19 | Understand a video, screen recording or screenshot (a tester's or user's link or file): what it shows, what was done, where it failed | `vidy` agent (kind question / index) | — |
 | R20 | Reverse-engineer a shipped app or binary without its source (native exe / dll, .NET, APK, JS bundle / Electron / wasm, firmware, a capture or a live process) | `reversy` skill | — |
-| R18 | A question, an explanation, an analysis, a plan, or how the kit fits together (README graph sections); no code change | direct | — |
+| R18 | A question, an explanation, an analysis, a plan, or how the kit fits together (README; `kitbag.py flow --html`); no code change | direct | — |
 
 - One `devy` per brief area; `briefy` writes specs, briefs and contracts.
 - `steppy`: spawned only by /buildy, /testy and /tidy for one `STEP:` prompt (a kit command, a launch record); never routed.

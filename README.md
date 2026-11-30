@@ -4,58 +4,15 @@
 
 # claude-crew
 
-**[Interactive kit map ->](https://prskid1000.github.io/claude-crew/)** (every command, step, decision and loop; built on each push from `kitbag_flow.py`)
+Kit map (every command, step, decision and loop), on demand: `python -X utf8 skills/bossy/kitbag.py flow --html [out.html]` (default `.runtime/cache/kit-flow.html`).
 
 A multi-agent dev + QA kit for Claude Code for **any project type**: any stack, migration tool,
 local env shape, test env, deploy mechanism and tracker. Org specifics live only in git-ignored config
 (`skills/crafty/kit.local.json`, `rules/*.local.md`). Core defaults assume no tenants, no web + API + app trio, no database
 engine, migration tool, testing docs or deploy mechanism: each is a built-in or adapter that runs only when config selects it.
-Every diagram is generated at pre-commit (`kitbag.py flow --readme`) from the manifest, Router and flow model.
 
 ## The crew
 The owner talks to the coordinator; it routes each request to a workflow or one crew member (`kit.example.json` `_manifest`).
-<!-- kit-graph:start crew -->
-```mermaid
-flowchart LR
-  OW(["owner"]) -->|"asks, says deploy env"| CO["coordinator: Router + Events"]
-  CO -->|"R5"| W_buildy[/"buildy"/]
-  W_buildy -->|"spawns"| A_rechy("rechy")
-  W_buildy -->|"spawns"| A_devy("devy")
-  W_buildy -->|"spawns"| A_revy("revy")
-  W_buildy -->|"spawns"| A_datay("datay")
-  W_buildy -->|"spawns"| A_kitty("kitty")
-  CO -->|"R8"| W_testy[/"testy"/]
-  W_testy -->|"spawns"| A_checky("checky")
-  W_testy -->|"spawns"| A_kitty("kitty")
-  CO -->|"R4"| W_tidy[/"tidy"/]
-  W_tidy -->|"spawns"| A_kitty("kitty")
-  CO -->|"R5, R6"| A_devy("devy")
-  CO -->|"R13, R14"| A_revy("revy")
-  CO -->|"R10"| A_checky("checky")
-  CO -->|"R2, R3"| A_kitty("kitty")
-  CO -->|"R5"| A_briefy("briefy")
-  CO -->|"R17"| A_rechy("rechy")
-  CO -->|"R15"| A_datay("datay")
-  CO -->|"R7"| A_opsy("opsy")
-  CO -->|"R16"| A_watchy("watchy")
-  CO -->|"R19"| A_vidy("vidy")
-```
-<!-- kit-graph:end -->
-<!-- kit-graph:start table-crew -->
-| Agent | Job | Kinds / roles | Used in | Can't | Character |
-|---|---|---|---|---|---|
-| `devy` | builder: makes or changes anything in product repos through the dev flow | feature · fix · refactor · migration · config · doc · tests · foundation · spike · repro | /buildy, R5, R6 | deploy, merge into deploy branches, edit the kit | pragmatic builder: "Small, tested, shipped." |
-| `revy` | reviewer: reviews anything and suggests concrete changes | mr · kit · doc · qa · plan · module · config · dispute | /buildy, R13, R14 | edit anything (suggests only) | sceptical, blunt: "Show me the test." |
-| `checky` | tester: tests or verifies anything, always with evidence | task · smoke · regression · repro · data · perf · claim (roles: lead / test / verify) | /testy, R10 | edit code, leave its target, load shared envs | paranoid, evidence-obsessed: "Screenshot or it didn't happen." |
-| `kitty` | kit caretaker: the kit and the machine setup | build · fix · audit · retro · setup · env · recover · docs | /tidy, R2, R3 | touch product repos | tidy and frugal: "Measure before and after." |
-| `briefy` | spec + brief writer: specs, /buildy brief, contracts, rule changes | spec · brief · bugfix · rule-change | R5, E8 | write code, launch runs | system architect: "Who owns this field?" |
-| `rechy` | researcher: cited answers before building or deciding | question · compare · library · licence · spike · debate | /buildy, R17 | edit anything but its findings | skeptical librarian: "Cite it or drop it." |
-| `datay` | data guardian: test data, local DB, migration data, backfills | cleanup · fixture · migration · localdb · backfill · check | /buildy, R15, E2, E7 | write production, edit code or the kit | meticulous archivist: "Mark it, count it, then touch it." |
-| `opsy` | deploy pilot: deploys on a person's word, verifies, rolls back | deploy · rollback · status · secret | R7, E5 | deploy without a person's word, edit code | cautious pilot: "Checklist first." |
-| `watchy` | on-call watcher: errors of deployed envs, one [Bug] per issue | window · sweep · triage | R16, E15 | change systems, deploy, move tasks | calm on-call engineer: "What changed, and since when?" |
-| `vidy` | video reader: exact screen text, timed answers | question · index · segment | R19 | edit code, tracker, kit | frame-by-frame witness: "Which frame shows it?" |
-| `steppy` | one workflow STEP, verbatim |  | /buildy, /testy, /tidy | judge, edit, spawn | literal clerk: "Exactly as written." |
-<!-- kit-graph:end -->
 Board and disagreements: AGENTS.md "Crew".
 
 ## Flows
@@ -76,39 +33,14 @@ Board and disagreements: AGENTS.md "Crew".
   roles <scope>`. The local env: one shared
   instance per env, branches as layers. WIP commits after every dev-flow step: a fresh agent loses nothing after a crash. The kit
   learns from every run (`/tidy`) and fixes itself in a kit worktree.
-<!-- kit-graph:start table-workflows -->
-| Workflow | Covers | Crew | Router row |
-|---|---|---|---|
-| `/buildy` | any multi-item build: features, fixes, refactors, migrations, bug waves, resume, disputes, debates | `rechy`, `devy`, `revy`, `datay`, `kitty` | R5 |
-| `/testy` | any test run: tracker selection, smoke after a deploy, regression sweep, retest, on local or a test env | `checky`, `kitty` | R8 |
-| `/tidy` | kit upkeep in 2-5 min: `bossy.ps1 tidy prep` (digest of signals and task outcomes, standing-rule asks from repeated owner answers, upkeep; no LLM), then one kitty: lessons + rule updates | `kitty` | R4 |
-<!-- kit-graph:end -->
 
 ## Budget and handoff
 The rule: "Configuration" `budget`; per-tool defaults in the table. Models (`MODELS` in each workflow; `agents[].model` / `items[].model`
 win; owner 2026-11-26): build, fix, docs, test, debate, `complex` = sonnet; review, verify, audit, spike, one stronger
 retry = opus; steps (ci, ship, track, close, learn) = haiku. Agents spawned by hand: their agent file's `model`.
-<!-- kit-graph:start table-budget -->
-| Tool / window | Budget | Source |
-|---|---|---|
-| claude-1m | 967000 | Claude Code docs: 1M models compact at ~967k |
-| claude-200k | 167000 | conservative 83.5% of 200k (docs: at the limit) |
-| local | 32000 | a locally served model (llama.cpp -c, Ollama num_ctx): set tokens to its context; KIT_TOOL=local or a model id under local/ |
-| unknown | 160000 | 0.8 x 200k |
-<!-- kit-graph:end -->
 
 Handoff: the first of 80% x the tool's cap and `budget.agentCap.<role>`; kit sized to
-min(`budget.window`, the cap) (past: WATCH; self-check: C1).<!-- kit-graph:start flow-context -->
-```mermaid
-flowchart LR
-  F_transcripts["transcripts"] -->|"usage pass"| F_usage_ps1["usage.ps1"]
-  F_usage_ps1["usage.ps1"] -->|"live agent"| F_WATCH["WATCH"]
-  F_usage_ps1["usage.ps1"] -->|"2+ agents"| F_ACT["ACT"]
-  F_usage_ps1["usage.ps1"] -->|"ended starts"| F_startNorm["startNorm"]
-  F_WATCH["WATCH"] -->|"past peakWatch"| F_handoff_at_80_["handoff at 80%"]
-  F_ACT["ACT"] -->|"coordinator"| F_kitty_fix_at_the_source["kitty fix at the source"]
-```
-<!-- kit-graph:end -->
+min(`budget.window`, the cap) (past: WATCH; self-check: C1).
 
 ### Context plan
 Per session (`bossy.ps1 usage -Context`): kit instructions target 30k, max 50k (`budget.instructions`); the
@@ -269,8 +201,7 @@ dashboard checks a one-row header at desktop width, a text label on every bar an
 run and the page's own `window.uiBusy()` false (the kit map: a pending resize).
 
 ## Configuration
-`skills/crafty/kit.local.json`, every key optional; the table is generated from `kit.example.json` (`_readme` / `_doc`).
-<!-- kit-graph:start table-config -->
+`skills/crafty/kit.local.json`, every key optional; the table follows `kit.example.json` (`_readme` / `_doc`): change both together (lint CONFIG-UNDOC).
 | Key | Example / default | Meaning |
 |---|---|---|
 | `gitHost`, `gitHostType`, `githubHost`, `gitHostGroup` | gitlab.com | git host (no default), owner in &lt;repo&gt;!&lt;n&gt; (was `gitlabGroup`, still read) |
@@ -323,7 +254,6 @@ run and the page's own `window.uiBusy()` false (the kit map: a pending resize).
 | `params` | {"learning": "on", "shadowDays": 14} | Tunables (param show; keys: params.registry.json) learn both ways per machine (.state/params.json) within default/4..x4: a failure (timeout, OOM, short: holder back past grace, handoff, 2+ new ACTs a sweep) steps safe next use (x1.5 or the need); risky steps &lt;= 10%/day after 5 new samples, none 7 d after a failure; shadowDays: shown, then used; past 2x default: param approve (owner). kit.local.json value = pin; learning on / shadow / off. |
 | `budget` | {"window": 200000, "agentCap": {"_readme": "kit handoff budget per… | Budget = an agent tool's compaction point: handoff at handoffAt x it or a step &gt; stepHours (0: off); run cap = planned budgets: estimate &gt; runStopAt x cap refused (split), at it no new item; runMinutes: a testy run's wall-clock cap (args.maxMinutes wins; 0: none); defaults.&lt;tool&gt;: its compaction point; models: claude id -&gt; row; estimate per agent, item |
 | `tools` | {"roles": {}, "mainOnly": []} | coordinator: every tool; crew: _manifest.agents.&lt;role&gt;.tools + roles.&lt;role&gt; grants (["mcp__&lt;server&gt;"], kitbag.py tools --write and the kittools filter render them); a server no role grants: health line (mainOnly: quiet). A disabled server for one task: the owner enables it (/mcp), grants a role, then reverts both |
-<!-- kit-graph:end -->
 Env vars: `CLAUDE_RUNTIME`, `CLAUDE_WT_ROOT`, `CLAUDE_AGENT`, `CLAUDE_GATE_KEEP_FREE_GB`, `KIT_TRACKER_TYPE`, `KIT_TRACKER_DRYRUN`,
 `KIT_REPORT_TYPE`, `KIT_NET_TIMEOUT_SEC` / `KIT_NET_TRIES` / `KIT_NO_OUTBOX`, `CHROME_PATH`; adapters name theirs (file header).
 A repo whose stack is detected wrongly: `.claude-stack.json` next to its build file (`{ "commands": { "test": "make test T={tests}" } }`).
@@ -335,29 +265,6 @@ Registry: `skills/crafty/parity.json` (per family: verbs, caps, fallbacks, decla
 adapter x verb (native, config, fallback, gap); lint PARITY fails a verb with neither.
 `kitbag.py parity next [--n 3]`: the cells to close next (kit-admin.md "Parity"); supervise ACT `PARITY next batch` starts each batch.
 `kitbag.py faults [next]`: agents' failed commands -> recurring script-fault items (ACT `SCRIPT-FAULTS`; guard: `adapters/guard-scripts.ps1`).
-<!-- kit-graph:start table-adapters -->
-| Kind | Selected by | Interface (verbs; caps: Test-KitCap) | Built in | Vendor (config-selected) | Not native (adapters) | Code |
-|---|---|---|---|---|---|---|
-| tracker | `tracker.type` | view url status comment comments create describe rename list owner; caps: checklist commentEdit commentDelete statuses move attach dependencies labels tagPrune | command, none | clickup, github, gitlab, jira, jira-server, linear, youtrack, azure | fallback: checklist (1), dependencies (1), tagPrune (1) · gap: checklist (4), tagPrune (2) | `skills/crafty/adapters/tracker-local.ps1` |
-| git-host | `gitHostType` | mr.get mr.list mr.changes mr.create mr.update mr.merge mr.unauto mr.url mr.parseRef whoami repo.base repo.commit repo.compare branch.protect; caps: mr.labels | command | github, gitlab, bitbucket, azure, gitea | gap: mr.labels (1) | `skills/crafty/lib.ps1` |
-| report | `reports.type` | publish selftest; caps: evidence tags | markdown, html, command | gdocs, pdf, confluence, notion |  | `skills/crafty/devtools.py` |
-| ci | `ci.type` | runs jobs log status config failure parseUrl | command, none | github, gitlab, bitbucket, azure, gitea, jenkins |  | `skills/crafty/lib.ps1` |
-| transcript | `board tool` | root last; caps: agentMeta | claude, none |  | gap: agentMeta (1) | `skills/crafty/lib.ps1` |
-| deploy-kind | `repos[].deploys[] (kind)` | isDeployed plan; caps: deploy | command, ci-job, branch-mr, ssh, tag, probe, manual, awsStack, laneApk |  | fallback: deploy (1), isRunning (3), lastDeploy (2), restart (5) | `skills/pokey/adapters/deployed-checks.ps1` |
-| secret-store | `secrets.store` | get; caps: write list rotate | file, env, keychain, command |  | gap: delete (1), rotate (1), set (1), write (1) | `skills/crafty/adapters/secret-store.ps1` |
-| process-gate | `process.gates.<gate>` | promote merge finish bugFix mrBody |  | testingDocs, reproRow | not walked: a built-in is one rule for its own gates (testingDocs: promote here, finish / merge / mrBody in devtools.py; reproRow: bugFix in devtools.py); an unset gate passes | `skills/crafty/adapters/process-gates.ps1` |
-| db-engine | `localEnv db.engine` | query exec jdbc sql; caps: marks temp sizes kill snap revert unsnap |  | mysql, mariadb, postgres, sqlserver, sqlite, oracle, mongodb, redis, elasticsearch, opensearch | gap: binlogs (4), jdbc (1), kill (5), marks (3), pos (3), query (1), revert (3), snap (6), sql (1), temp (5), unsnap (6) | `skills/envy/adapters/db-engines.ps1` |
-| tenant-model | `localEnv tenants.model` | list drop import footprint scopes |  | none, schema, database, column, instance | fallback: drop (1), footprint (1), import (2) · gap: drop (1), footprint (1), import (1), list (1) | `skills/envy/adapters/tenant-models.ps1` |
-| migration | `migrations.tool` | check discover pendingSql tag rollback resetEdited missingRoutines rerunRoutines historyScopes appendOnly unmerged |  | liquibase |  | `skills/crafty/adapters/liquibase.ps1` |
-| envy-verb | `adapters/*.local.ps1` | ops run |  | tenant, priority |  | `skills/envy/adapters/tenant-models.ps1` |
-| api-auth | `targets auth.type` | invoke |  |  |  | `skills/pokey/pokey.ps1` |
-| login | `targets.<t>.users / profiles (targets.local.json)` | users secretRefs profiles | api, app, web |  |  | `skills/pokey/pokey.ps1` |
-| device | `devices.type` | dump tap tapid tapxy type clear key swipe openurl shot shotmark wait photo log mic | android, ios, none |  | gap: clear (1), dump (1), key (1), log (1), mic (2), openurl (1), photo (2), shot (1), shotmark (1), swipe (1), tap (1), tapid (1), tapxy (1), type (1), wait (1) | `skills/pokey/adapters/ui-android.ps1` |
-| browser-engine | `browser.engine` | session context; caps: reuse | chrome, chromium, firefox, webkit |  |  | `skills/pokey/adapters/engine-playwright.mjs` |
-| scheduler | `supervise.osTimer` | install uninstall status | windows, cron, launchd, none |  |  | `skills/bossy/adapters/os-timer.ps1` |
-| guard | `built-in guard rules` | check | deployed-env, large-writes, secrets, runtimes, script-faults, file-dumps |  |  | `skills/crafty/adapters/guard-localenv.ps1` |
-| stack | `repos[] stack detection` | detect | core, presets |  |  | `skills/crafty/adapters/stack-presets.ps1` |
-<!-- kit-graph:end -->
 
 ## Layout, state and safety
 - `<kit>/.runtime/` disposable (`work/` runs, `cache/` rebuildable, `logs/` service logs), `<kit>/.state/` durable; both
@@ -404,9 +311,6 @@ The rules, part shapes, lint codes and pre-push checks: `skills/bossy/kit-admin.
 (UTF-8 bytes / 4, README graph sections excluded): what a role loads at start (always-loaded files + its agent file, skill and
 lessons; lint START-BUDGET), per file (lint BUDGET), docs reached only through a SKILL.md pointer (lint ORPHAN-DOC); scripts are
 run, never named as files to read. `kitbag.py budget` prints each role's start and the repo / tests totals (INFO, no cap):
-<!-- kit-graph:start table-caps -->
-always 3500 · skill 3000 · agent 2400 · rule 900 · template 2600 · templates 4000 · doc 7000 · lessons 30000 · workflow 16800 · ps1 58000 · py 77000 · mjs 8000 · json 7000 · config 11000 · tests 16000 · start per role 12000 · files:33 content + 9 plumbing
-<!-- kit-graph:end -->
 
 One behaviour, one test case: in `tests/`, shared setup in `tests/harness.ps1`; a case name
 (its PASS / FAIL line) seen twice fails `tests/kit-tests.ps1` (TEST-DUP).
@@ -414,243 +318,3 @@ One behaviour, one test case: in `tests/`, shared setup in `tests/harness.ps1`; 
 ## Rule examples
 Path-scoped rule templates to copy into `rules/` (database migrations, any tool):
 `skills/bossy/kit-admin.md` "Rule examples".
-
-## How the kit fits together
-Generated by `kitbag.py flow --readme` (pre-commit); interactive: `kitbag_flow.py` (public: the kit map above).
-<!-- kit-graph:start map -->
-```mermaid
-flowchart LR
-  CLAUDE_md["CLAUDE.md"] -->|"main session"| ROUTER_md["ROUTER.md"]
-  agents_briefy_md("briefy")
-  agents_checky_md("checky")
-  agents_datay_md("datay")
-  agents_devy_md("devy")
-  agents_kitty_md("kitty")
-  agents_opsy_md("opsy")
-  agents_rechy_md("rechy")
-  agents_revy_md("revy")
-  agents_steppy_md("steppy")
-  agents_vidy_md("vidy")
-  agents_watchy_md("watchy")
-  skills_bossy_SKILL_md["bossy"]
-  skills_crafty_SKILL_md["crafty"]
-  skills_envy_SKILL_md["envy"]
-  skills_phoney_SKILL_md["phoney"]
-  skills_pokey_SKILL_md["pokey"]
-  skills_reversy_SKILL_md["reversy"]
-  workflows_buildy_js[/"buildy"/]
-  workflows_testy_js[/"testy"/]
-  workflows_tidy_js[/"tidy"/]
-  ROUTER_md --> agents_checky_md
-  ROUTER_md --> agents_datay_md
-  ROUTER_md --> agents_kitty_md
-  ROUTER_md --> agents_opsy_md
-  ROUTER_md --> agents_rechy_md
-  ROUTER_md --> agents_revy_md
-  ROUTER_md --> agents_vidy_md
-  ROUTER_md --> agents_watchy_md
-  ROUTER_md --> skills_bossy_SKILL_md
-  ROUTER_md --> skills_envy_SKILL_md
-  ROUTER_md --> skills_phoney_SKILL_md
-  ROUTER_md --> skills_pokey_SKILL_md
-  ROUTER_md --> skills_reversy_SKILL_md
-  ROUTER_md --> workflows_buildy_js
-  ROUTER_md --> workflows_testy_js
-  ROUTER_md --> workflows_tidy_js
-  workflows_buildy_js -->|"spawns"| agents_datay_md
-  workflows_buildy_js -->|"spawns"| agents_devy_md
-  workflows_buildy_js -->|"spawns"| agents_kitty_md
-  workflows_buildy_js -->|"spawns"| agents_rechy_md
-  workflows_buildy_js -->|"spawns"| agents_revy_md
-  workflows_buildy_js -->|"spawns"| agents_steppy_md
-  workflows_testy_js -->|"spawns"| agents_checky_md
-  workflows_testy_js -->|"spawns"| agents_kitty_md
-  workflows_testy_js -->|"spawns"| agents_steppy_md
-  workflows_testy_js -->|"spawns"| agents_vidy_md
-  workflows_tidy_js -->|"spawns"| agents_kitty_md
-  workflows_tidy_js -->|"spawns"| agents_steppy_md
-  agents_checky_md -->|"loads"| skills_pokey_SKILL_md
-  agents_devy_md -->|"loads"| skills_crafty_SKILL_md
-  agents_opsy_md -->|"loads"| skills_bossy_SKILL_md
-  agents_watchy_md -->|"loads"| skills_pokey_SKILL_md
-```
-<!-- kit-graph:end -->
-
-<!-- kit-graph:start skill-bossy -->
-```mermaid
-flowchart LR
-  skills_bossy_SKILL_md["bossy"]
-  skills_bossy_SKILL_md -->|"step 0: bossy.ps1 learn -Read -Skill bossy"| LESSONS_md["LESSONS.md"]
-  skills_bossy_SKILL_md -->|"every event row (verbs: its header); hooks:…"| skills_bossy_bossy_ps1["bossy.ps1"]
-  skills_bossy_SKILL_md -->|"every event row (verbs: its header); hooks:…"| skills_bossy_ctx_hook_mjs["ctx_hook.mjs"]
-  skills_bossy_SKILL_md -->|"a script's state file changes; an agent needs a…"| skills_bossy_STATE_md["STATE.md"]
-  skills_bossy_SKILL_md -->|"a timeout, wait or limit is added or changed…"| skills_bossy_params_registry_json["params.registry.json"]
-  skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_bugbrief_ps1["bugbrief.ps1"]
-  skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_deploy_merge_ps1["deploy-merge.ps1"]
-  skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_deploys_ps1["deploys.ps1"]
-  skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_guard_sendmessage_ps1["guard-sendmessage.ps1"]
-  skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_kit_admin_ps1["kit-admin.ps1"]
-  skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_localenv_supervise_ps1["localenv-supervise.ps1"]
-  skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_os_timer_ps1["os-timer.ps1"]
-  skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_outcomes_ps1["outcomes.ps1"]
-  skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_storage_ps1["storage.ps1"]
-  skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_supervise_resources_ps1["supervise-resources.ps1"]
-  skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_supervise_stats_ps1["supervise-stats.ps1"]
-  skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_task_clock_ps1["task-clock.ps1"]
-  skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_task_rollup_ps1["task-rollup.ps1"]
-  skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_testplan_ps1["testplan.ps1"]
-  skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_track_rebuild_ps1["track-rebuild.ps1"]
-  skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_usage_ps1["usage.ps1"]
-  skills_bossy_SKILL_md -->|"dot-sourced by bossy.ps1"| skills_bossy_adapters_waits_ps1["waits.ps1"]
-  skills_bossy_SKILL_md -->|"K3: run by git (bossy.ps1 setup sets…"| _githooks_pre_commit["pre-commit"]
-  skills_bossy_SKILL_md -->|"K3: run by git (bossy.ps1 setup sets…"| _githooks_pre_push["pre-push"]
-  skills_bossy_SKILL_md -->|"K3: run by git (bossy.ps1 setup sets…"| _githooks_post_merge["post-merge"]
-  skills_bossy_SKILL_md -->|"K3: run by git (bossy.ps1 setup sets…"| _githooks_post_rewrite["post-rewrite"]
-  skills_bossy_SKILL_md -->|"K1-K3 (the kitty agent runs them); E14: README…"| skills_bossy_kitbag_py["kitbag.py"]
-  skills_bossy_SKILL_md -->|"K1-K3 (the kitty agent runs them); E14: README…"| skills_bossy_kitbag_admin_py["kitbag_admin.py"]
-  skills_bossy_SKILL_md -->|"K1-K3 (the kitty agent runs them); E14: README…"| skills_bossy_kitbag_flow_py["kitbag_flow.py"]
-  skills_bossy_SKILL_md -->|"K1-K3 (the kitty agent runs them); E14: README…"| skills_bossy_kitbag_forget_py["kitbag_forget.py"]
-  skills_bossy_SKILL_md -->|"K1-K3 (the kitty agent runs them); E14: README…"| skills_bossy_kitbag_naming_py["kitbag_naming.py"]
-  skills_bossy_SKILL_md -->|"K1-K3 (the kitty agent runs them); E14: README…"| skills_bossy_kitbag_scaffold_py["kitbag_scaffold.py"]
-  skills_bossy_SKILL_md -->|"K1-K3 (the kitty agent runs them); E14: README…"| skills_bossy_lint_vocab_json["lint-vocab.json"]
-  skills_bossy_SKILL_md -->|"K1-K3 (the kitty agent runs them); E14: README…"| README_md["README.md"]
-  skills_bossy_SKILL_md -->|"K1-K3 (the kitty agent runs them); E14: README…"| tests_kit_tests_ps1["kit-tests.ps1"]
-  skills_bossy_SKILL_md -->|"K1-K3: kitty step 0, revy kind kit"| skills_bossy_kit_admin_md["kit-admin.md"]
-  skills_bossy_SKILL_md -->|"E5: opsy deploy steps"| skills_bossy_deploys_md["deploys.md"]
-```
-<!-- kit-graph:end -->
-
-<!-- kit-graph:start skill-crafty -->
-```mermaid
-flowchart LR
-  skills_crafty_SKILL_md["crafty"]
-  skills_crafty_SKILL_md -->|"step 0 (bossy.ps1 learn -Read -Skill crafty)"| LESSONS_md["LESSONS.md"]
-  skills_crafty_SKILL_md -->|"#quot;Writing standards#quot; whenever you write; steps 4…"| skills_crafty_templates_md["templates.md"]
-  skills_crafty_SKILL_md -->|"steps 2, 4-5 (impact map, proof per channel,…"| skills_crafty_testing_md["testing.md"]
-  skills_crafty_SKILL_md -->|"steps 6-9 (MR, docs, tracker, merge, deploy…"| skills_crafty_ship_md["ship.md"]
-  skills_crafty_SKILL_md -->|"steps 1-5, CI wait (pipes), the PreToolUse hook…"| skills_crafty_crafty_ps1["crafty.ps1"]
-  skills_crafty_SKILL_md -->|"the PreToolUse hook: a warm guard (~0.1 s a…"| skills_crafty_guard_client_mjs["guard_client.mjs"]
-  skills_crafty_SKILL_md -->|"the PreToolUse hook: a warm guard (~0.1 s a…"| skills_crafty_guard_server_ps1["guard_server.ps1"]
-  skills_crafty_SKILL_md -->|"dot-sourced by every kit script; never run by…"| skills_crafty_lib_ps1["lib.ps1"]
-  skills_crafty_SKILL_md -->|"run by lib.ps1 / envy.ps1 for the calls pwsh…"| skills_crafty_flagged_ps1["flagged.ps1"]
-  skills_crafty_SKILL_md -->|"steps 6-7, rebase conflicts (keepboth)"| skills_crafty_devtools_py["devtools.py"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_android_sdk_ps1["android-sdk.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_azure_devops_ps1["azure-devops.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_bitbucket_ps1["bitbucket.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_build_heap_ps1["build-heap.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_check_stamps_ps1["check-stamps.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_ci_jenkins_ps1["ci-jenkins.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_container_tests_ps1["container-tests.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_gitea_ps1["gitea.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_github_ps1["github.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_gitlab_ps1["gitlab.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_guard_localenv_ps1["guard-localenv.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_guard_scripts_ps1["guard-scripts.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_liquibase_ps1["liquibase.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_liquibase_py["liquibase.py"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_local_model_ps1["local-model.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_localbench_py["localbench.py"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_module_audit_py["module_audit.py"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_precheck_py["precheck.py"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_process_gates_ps1["process-gates.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_proof_py["proof.py"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_report_confluence_py["report_confluence.py"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_report_gdocs_py["report_gdocs.py"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_report_notion_py["report_notion.py"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_report_pdf_py["report_pdf.py"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_runtimes_ps1["runtimes.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_secret_store_ps1["secret-store.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_stack_presets_ps1["stack-presets.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_supervise_report_ps1["supervise-report.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_task_items_ps1["task-items.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_tracker_azure_ps1["tracker-azure.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_tracker_clickup_ps1["tracker-clickup.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_tracker_jira_ps1["tracker-jira.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_tracker_linear_ps1["tracker-linear.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_tracker_local_ps1["tracker-local.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_tracker_youtrack_ps1["tracker-youtrack.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_ts_typecheck_ps1["ts-typecheck.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_video_ps1["video.ps1"]
-  skills_crafty_SKILL_md -->|"loaded by lib.ps1 / devtools.py; a vendor one…"| skills_crafty_adapters_wt_pool_ps1["wt-pool.ps1"]
-  skills_crafty_SKILL_md -->|"step 4: check -Step test runs it for a web…"| skills_crafty_spec_mjs["spec.mjs"]
-  skills_crafty_SKILL_md -->|"revy kind module (devtools.py findings)"| skills_crafty_module_audit_md["module-audit.md"]
-  skills_crafty_SKILL_md -->|"setup (bossy.ps1 setup -WriteLocal; keys:…"| skills_crafty_kit_example_json["kit.example.json"]
-  skills_crafty_SKILL_md -->|"a new adapter verb (AGENTS.md #quot;Parity#quot;;…"| skills_crafty_parity_json["parity.json"]
-  skills_crafty_SKILL_md -->|"built-in defaults (statuses, tracker vendor ids…"| skills_crafty_vocab_json["vocab.json"]
-```
-<!-- kit-graph:end -->
-
-<!-- kit-graph:start skill-pokey -->
-```mermaid
-flowchart LR
-  skills_pokey_SKILL_md["pokey"]
-  skills_pokey_SKILL_md -->|"step 0 (and H0, L0): bossy.ps1 learn -Read…"| LESSONS_md["LESSONS.md"]
-  skills_pokey_SKILL_md -->|"steps 1-4, 6; L1, L3 (verbs: its header)"| skills_pokey_pokey_ps1["pokey.ps1"]
-  skills_pokey_SKILL_md -->|"step 3 (check -Step e2e); L1 Selection (tracker…"| skills_crafty_crafty_ps1["crafty.ps1"]
-  skills_pokey_SKILL_md -->|"step 3 (web: read its header first; one…"| skills_pokey_browser_mjs["browser.mjs"]
-  skills_pokey_SKILL_md -->|"step 3 (a UI case at every variant at once; run…"| skills_pokey_matrix_mjs["matrix.mjs"]
-  skills_pokey_SKILL_md -->|"used by the pokey.ps1 / browser.mjs verb that…"| skills_pokey_adapters_annotate_ps1["annotate.ps1"]
-  skills_pokey_SKILL_md -->|"used by the pokey.ps1 / browser.mjs verb that…"| skills_pokey_adapters_api_auth_ps1["api-auth.ps1"]
-  skills_pokey_SKILL_md -->|"used by the pokey.ps1 / browser.mjs verb that…"| skills_pokey_adapters_deployed_checks_ps1["deployed-checks.ps1"]
-  skills_pokey_SKILL_md -->|"used by the pokey.ps1 / browser.mjs verb that…"| skills_pokey_adapters_engine_playwright_mjs["engine-playwright.mjs"]
-  skills_pokey_SKILL_md -->|"used by the pokey.ps1 / browser.mjs verb that…"| skills_pokey_adapters_media_grab_mjs["media-grab.mjs"]
-  skills_pokey_SKILL_md -->|"used by the pokey.ps1 / browser.mjs verb that…"| skills_pokey_adapters_report_html_ps1["report-html.ps1"]
-  skills_pokey_SKILL_md -->|"used by the pokey.ps1 / browser.mjs verb that…"| skills_pokey_adapters_ui_android_ps1["ui-android.ps1"]
-  skills_pokey_SKILL_md -->|"used by the pokey.ps1 / browser.mjs verb that…"| skills_pokey_adapters_ui_checks_mjs["ui-checks.mjs"]
-  skills_pokey_SKILL_md -->|"used by the pokey.ps1 / browser.mjs verb that…"| skills_pokey_adapters_ui_ios_ps1["ui-ios.ps1"]
-  skills_pokey_SKILL_md -->|"used by the pokey.ps1 / browser.mjs verb that…"| skills_pokey_adapters_web_login_mjs["web-login.mjs"]
-  skills_pokey_SKILL_md -->|"used by the pokey.ps1 / browser.mjs verb that…"| skills_pokey_video_py["video.py"]
-  skills_pokey_SKILL_md -->|"task videos (pokey.ps1 evidence)"| skills_pokey_media_md["media.md"]
-  skills_pokey_SKILL_md -->|"L0-L3: checky lead, the coordinator (a…"| skills_pokey_lead_md["lead.md"]
-  skills_pokey_SKILL_md -->|"L0: npm install in this folder (puppeteer-core)"| skills_pokey_package_json["package.json"]
-```
-<!-- kit-graph:end -->
-
-<!-- kit-graph:start skill-envy -->
-```mermaid
-flowchart LR
-  skills_envy_SKILL_md["envy"]
-  skills_envy_SKILL_md -->|"step 0: bossy.ps1 learn -Read -Skill local-env"| LESSONS_md["LESSONS.md"]
-  skills_envy_SKILL_md -->|"Steps 1-6; owner verbs: Rules"| skills_envy_envy_ps1["envy.ps1"]
-  skills_envy_SKILL_md -->|"#quot;Train and leases#quot;, #quot;Lanes#quot;, #quot;Config#quot; (shape +…"| skills_envy_reference_md["reference.md"]
-  skills_envy_SKILL_md -->|"#quot;DB marks, restore, seed#quot;, #quot;DB temp#quot;, #quot;DB…"| skills_envy_db_md["db.md"]
-  skills_envy_SKILL_md -->|"kind db-engine: each engine's presets and verbs…"| skills_envy_adapters_db_engines_ps1["db-engines.ps1"]
-  skills_envy_SKILL_md -->|"dot-sourced by envy.ps1: db hooks from the…"| skills_envy_adapters_db_presets_ps1["db-presets.ps1"]
-  skills_envy_SKILL_md -->|"kind tenant-model (tenants.model, default none)…"| skills_envy_adapters_tenant_models_ps1["tenant-models.ps1"]
-  skills_envy_SKILL_md -->|"the schema tenant model: list, drop, import…"| skills_envy_adapters_tenant_schema_ps1["tenant-schema.ps1"]
-  skills_envy_SKILL_md -->|"deploy step 2: a lane's or a check's build of…"| skills_envy_adapters_shared_builds_ps1["shared-builds.ps1"]
-  skills_envy_SKILL_md -->|"doctor rows for the lane service standard:…"| skills_envy_adapters_lane_standard_ps1["lane-standard.ps1"]
-  skills_envy_SKILL_md -->|"owner / coordinator: moves a base env's MySQL…"| skills_envy_mysql_base_move_ps1["mysql-base-move.ps1"]
-  skills_envy_SKILL_md -->|"run by envy.ps1 restore, release slices, the…"| skills_envy_adapters_db_flashback_py["db_flashback.py"]
-```
-<!-- kit-graph:end -->
-
-<!-- kit-graph:start skill-phoney -->
-```mermaid
-flowchart LR
-  skills_phoney_SKILL_md["phoney"]
-  skills_phoney_SKILL_md -->|"step A0 / L0: bossy.ps1 learn -Read -Skill…"| LESSONS_md["LESSONS.md"]
-  skills_phoney_SKILL_md -->|"A1-A5 (acquire, ensure, launch, release,…"| skills_phoney_phoney_ps1["phoney.ps1"]
-  skills_phoney_SKILL_md -->|"never read: pokey.ps1 ui and the deploys[]…"| skills_pokey_adapters_ui_android_ps1["ui-android.ps1"]
-  skills_phoney_SKILL_md -->|"dot-sourced by phoney.ps1: app.kind presets,…"| skills_phoney_adapters_app_kinds_ps1["app-kinds.ps1"]
-  skills_phoney_SKILL_md -->|"dot-sourced by phoney.ps1: app.kind presets,…"| skills_phoney_adapters_arrange_ps1["arrange.ps1"]
-  skills_phoney_SKILL_md -->|"devices.type: ios: phoney.ps1 forwards its…"| skills_phoney_swarm_ios_ps1["swarm-ios.ps1"]
-```
-<!-- kit-graph:end -->
-
-<!-- kit-graph:start skill-reversy -->
-```mermaid
-flowchart LR
-  skills_reversy_SKILL_md["reversy"]
-  skills_reversy_SKILL_md -->|"step 0: bossy.ps1 learn -Read -Skill reversy"| LESSONS_md["LESSONS.md"]
-  skills_reversy_SKILL_md -->|"steps 1-3: the entry (--help per verb)"| skills_reversy_reversy_py["reversy.py"]
-  skills_reversy_SKILL_md -->|"imported by reversy.py (nothing to study)"| skills_reversy_lib_py["lib.py"]
-  skills_reversy_SKILL_md -->|"imported by reversy.py (nothing to study)"| skills_reversy_binary_py["binary.py"]
-  skills_reversy_SKILL_md -->|"imported by reversy.py (nothing to study)"| skills_reversy_managed_py["managed.py"]
-  skills_reversy_SKILL_md -->|"imported by reversy.py (nothing to study)"| skills_reversy_android_py["android.py"]
-  skills_reversy_SKILL_md -->|"imported by reversy.py (nothing to study)"| skills_reversy_web_py["web.py"]
-  skills_reversy_SKILL_md -->|"imported by reversy.py (nothing to study)"| skills_reversy_firmware_py["firmware.py"]
-  skills_reversy_SKILL_md -->|"imported by reversy.py (nothing to study)"| skills_reversy_runtime_py["runtime.py"]
-  skills_reversy_SKILL_md -->|"the only tool downloads allowed (tag, asset,…"| skills_reversy_pins_json["pins.json"]
-```
-<!-- kit-graph:end -->

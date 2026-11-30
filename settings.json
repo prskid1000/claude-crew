@@ -60,7 +60,7 @@
      {
       "type": "command",
       "command": "pwsh",
-      "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "${CLAUDE_PROJECT_DIR}/.claude/skills/bossy/bossy.ps1", "health", "-Flow", "-Fetch"],
+      "args": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", "${CLAUDE_PROJECT_DIR}/.claude/skills/bossy/bossy.ps1", "health", "-Fetch"],
       "timeout": 120,
       "async": true
      }

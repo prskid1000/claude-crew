@@ -93,7 +93,7 @@ Only these dev paths need you (the workflow handles the rest: `workflows/buildy.
   live clone), keeps the kit generic (org values in `kit.local.json`), prefers a script check over a rule; its run id
   (HANDOFF: pass it on). A queued kit item (`- [ ]` in `work/agents/kitty/kit-*.md`) = a kitty spawned now or live.
 - K2. Its checks and `revy` (kind kit) on the diff: kitty step 8.
-- K3. It commits (the pre-commit hook regenerates README graph and agents' generated lines, blocks on lint), rebases, pushes main
+- K3. It commits (the pre-commit hook regenerates agents' generated lines, blocks on lint), rebases, pushes main
   fast-forward (pre-push blocks org terms and local files) and retires the lesson the change fixes (`learn -Fixed`). You pull the
   live clone once no run uses it and relay its ASK lines.
 
