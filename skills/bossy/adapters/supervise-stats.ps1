@@ -39,7 +39,7 @@ function Get-KitBuildsByOwner($Ends) {
   @($by.Values | ForEach-Object { [pscustomobject]@{ name = $_.name; n = $_.n; min = [math]::Round($_.min); failed = $_.failed } } | Sort-Object @{ Expression = 'n'; Descending = $true }, @{ Expression = 'min'; Descending = $true })
 }
 function Get-KitGateStats([datetime]$Now = (Get-Date), $Resources = @(), [datetime]$StatsFrom = [datetime]::MinValue) {   # StatsFrom: Get-KitStatsCutoff
-  $h0 = $Now.Date.AddHours($Now.Hour - 23); $from = $h0; $led = Get-KitGateLedger; $rd = { param($f) try { Get-Content -LiteralPath $f -Raw | ConvertFrom-Json } catch { $null } }
+  $h0 = $Now.Date.AddHours($Now.Hour - 23); $from = $h0; $led = Get-KitGateLedger; $rd = { param($f) try { Get-Content -ErrorAction Stop -LiteralPath $f -Raw | ConvertFrom-Json } catch { $null } }
   $at = { param($v) $t = if ($v -is [datetime]) { $v } else { try { [datetime]"$v" } catch { $null } }; if ($t -and $t -ge $StatsFrom) { $t } }   # before the stats reset: no time, the line drops
   $run = @(Get-ChildItem $led -Filter '*.json' -ErrorAction SilentlyContinue | Where-Object Name -ne 'history.json' | ForEach-Object { & $rd $_.FullName } | Where-Object { $_ -and $_.pid -and (Test-KitPid $_.pid $_.start) })
   $que = @(Get-ChildItem (Join-Path $led 'queue') -Filter '*.json' -ErrorAction SilentlyContinue | ForEach-Object { & $rd $_.FullName } | Where-Object { $_ })
@@ -326,7 +326,7 @@ function Get-KitWriteOwners($Res) {
 function Get-KitSuperviseFlagsWrites([switch]$AutoFix) {
   $cf = Join-Path (Get-KitPath cache -Create) 'supervise-writes.json'
   if (-not $KitIsWindows) { if (-not (Test-Path -LiteralPath $cf)) { Set-Content -LiteralPath $cf '{}'; [pscustomobject]@{ info = 'disk writes per agent: no per-process I/O counters on this OS (Windows only)' } }; return }
-  $prior = try { Get-Content -LiteralPath $cf -Raw | ConvertFrom-Json } catch { $null }
+  $prior = try { Get-Content -ErrorAction Stop -LiteralPath $cf -Raw | ConvertFrom-Json } catch { $null }
   # Get-Variable -ValueOnly writes the array as one object: unrolled, or every resource was one owner with all their names and holders
   $owners = Get-KitWriteOwners @(Get-Variable res -ValueOnly -ErrorAction SilentlyContinue | ForEach-Object { $_ })
   # the tracer from the oldest sample still est. (24 h), else since the last beat; a locked or odd file: no tracer this beat
@@ -711,7 +711,7 @@ function Format-KitIcon([string]$Name, [string]$Label = $Name) {
 # sentence case (owner 2026-11-21): a label's first word capitalised unless it is an id (a - . _ / | : @ # · \ or digit, camelCase, a crew
 # agent type or workflow from _manifest, a unit); known acronyms upper-case; -Humanize: a camelCase key group reads as words (localEnv -> Local env)
 function Format-KitLabel([string]$Text, [switch]$Humanize) {
-  if (-not $script:KitLabelIds) { $mf = try { (Get-Content (Join-Path $KitConf.Kit 'skills/crafty/kit.example.json') -Raw | ConvertFrom-Json)._manifest } catch { $null }
+  if (-not $script:KitLabelIds) { $mf = try { (Get-Content -ErrorAction Stop (Join-Path $KitConf.Kit 'skills/crafty/kit.example.json') -Raw | ConvertFrom-Json)._manifest } catch { $null }
     $script:KitLabelIds = [Collections.Generic.HashSet[string]]::new([string[]](@((Get-KitProps $mf.agents).Name) + @((Get-KitProps $mf.workflows).Name) + @('coordinator', 'fork', 'general-purpose', 'workflow', 'min', 'h', 's', 'd', 'ms', 'gb', 'mb', 'kb', 'k', 'x', 'tok') | Where-Object { $_ }), [StringComparer]::OrdinalIgnoreCase) }
   $m = [regex]::Match($Text, '^(\s*)([^\s,;:()]+)(.*)$', 'Singleline'); if (-not $m.Success) { return $Text }; $w = $m.Groups[2].Value; $rest = $m.Groups[3].Value
   $acr = @{ api = 'API'; qa = 'QA'; ui = 'UI'; cpu = 'CPU'; ram = 'RAM'; ci = 'CI'; mr = 'MR'; mrs = 'MRs'; tsv = 'TSV'; js = 'JS' }

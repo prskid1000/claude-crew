@@ -19,8 +19,8 @@ function Invoke-Typecheck([string]$TcCmd) {
     $parent = Split-Path $d; if (-not $parent -or $parent -eq $d) { break }; $d = $parent
   }
   $ver = '5.0'; $tsVer = ''
-  if ($bin) { try { $tsVer = [string](Get-Content -LiteralPath (Join-Path (Split-Path (Split-Path $bin)) 'typescript/package.json') -Raw | ConvertFrom-Json).version; if ([int](($tsVer -split '\.')[0]) -ge 6) { $ver = '6.0' } } catch {} }
-  $raw = try { Get-Content -LiteralPath $base -Raw } catch { '' }
+  if ($bin) { try { $tsVer = [string](Get-Content -ErrorAction Stop -LiteralPath (Join-Path (Split-Path (Split-Path $bin)) 'typescript/package.json') -Raw | ConvertFrom-Json).version; if ([int](($tsVer -split '\.')[0]) -ge 6) { $ver = '6.0' } } catch {} }
+  $raw = try { Get-Content -ErrorAction Stop -LiteralPath $base -Raw } catch { '' }
   # the marker skips a doomed first run (~1 GB)
   $igd = if ($raw -match '"ignoreDeprecations"\s*:\s*"([^"]*)"') { $Matches[1] } else { '' }
   $flag = Join-Path (Get-KitPath tsbuild -Create) "ts5103.$(Hash12 "$($base.ToLower())|$igd|$tsVer").flag"

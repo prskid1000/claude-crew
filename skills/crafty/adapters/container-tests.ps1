@@ -8,7 +8,7 @@
 # one reactor with the tests (Add-KitReactorTestFlags), never installed: the local repository is shared by every agent and lane.
 # ---- poms: reactor walk shared with envy lane builds (Get-KitReactorPoms, Get-KitReactorNeeds, Get-KitReactorBetween, Get-KitReactorStale, Add-ToolFlags)
 function Get-KitPomInfo([string]$Pom) {
-  $x = try { ([xml](Get-Content -LiteralPath $Pom -Raw)).project } catch { return $null }
+  $x = try { ([xml](Get-Content -ErrorAction Stop -LiteralPath $Pom -Raw)).project } catch { return $null }
   $g = if ($x.groupId) { "$($x.groupId)" } else { "$($x.parent.groupId)" }; $v = if ($x.version) { "$($x.version)" } else { "$($x.parent.version)" }
   # keyed by artifactId (a dependency's groupId is often ${project.groupId}); deps = "<groupId>|<artifactId>"
   [pscustomobject]@{ dir = Split-Path $Pom; key = "$($x.artifactId)"; g = $g; a = "$($x.artifactId)"; v = $v; pk = "$($x.packaging)"

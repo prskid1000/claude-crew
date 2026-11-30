@@ -31,8 +31,8 @@ $sys = $sys -replace 'sonnet', 'opus'; Add-Fixture $ah 'agent-r1' revy 'review m
 $bd = Invoke-TestScript $D local bench build -Set t1 -Roles 'checky:close,watchy,datay,revy,vidy' -N 9 -Since 2000-01-01 -Transcripts $tr
 $sd = Join-Path $k '.state/local-bench/t1/tasks'
 $byLabel = @{}; foreach ($td in @(Get-ChildItem $sd -Directory -ErrorAction SilentlyContinue)) { $mt = Get-Content (Join-Path $td.FullName 'meta.json') -Raw | ConvertFrom-Json; $byLabel[$mt.label] = $mt }
-$c1 = $byLabel['close:T1']; $cj = try { Get-Content (Join-Path $sd "$($c1.id)/cloud.json") -Raw | ConvertFrom-Json } catch { $null }
-$dsch = try { Get-Content (Join-Path $sd "$($byLabel['data check'].id)/schema.json") -Raw | ConvertFrom-Json } catch { $null }
+$c1 = $byLabel['close:T1']; $cj = try { Get-Content -ErrorAction Stop (Join-Path $sd "$($c1.id)/cloud.json") -Raw | ConvertFrom-Json } catch { $null }
+$dsch = try { Get-Content -ErrorAction Stop (Join-Path $sd "$($byLabel['data check'].id)/schema.json") -Raw | ConvertFrom-Json } catch { $null }
 Expect "bench build: one task per recorded step, the cloud answer (StructuredOutput / final JSON), its tier, a prompt hash, a missing role named ($($bd.code): $($bd.out.Trim()))" ($bd.code -eq 0 -and $byLabel.Count -eq 10 -and $cj.ok -eq $true -and $byLabel['nightly sweep 2'].tier -eq 'sonnet' -and $byLabel['review mr'].role -eq 'revy@mr' -and $byLabel['review plan'].tier -eq 'opus' -and $c1.tier -eq 'haiku' -and $c1.promptSha -and $bd.out -match 'no history: vidy' -and (Get-Content (Join-Path $sd "$($c1.id)/prompt.md") -Raw) -match '(?s)never call a tool.*run close:T1.*3/3 pass.*JSON SCHEMA')
 Expect "bench build: a null in the cloud answer allows any type in the schema" ($dsch -and $null -eq $dsch.properties.mr.type -and $dsch.properties.rows.type -eq 'number')
 $b2 = Invoke-TestScript $D local bench build -Set t1 -Roles watchy -Since 2000-01-01 -Transcripts $tr

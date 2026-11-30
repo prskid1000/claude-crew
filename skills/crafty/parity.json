@@ -147,7 +147,8 @@
       "fallback": {
         "import": "the env's seed (envy.ps1 seed: the tenant's rows as seed items) or the app's own tenant import (column: rows share tables with every tenant; instance: the tenant's server is an env of its own)",
         "drop": "instance: the tenant's server is an env of its own (envy.ps1 teardown / down there)",
-        "footprint": "instance: the tenant's server is an env of its own (envy.ps1 sql -Query schemaSizes there)"
+        "footprint": "instance: the tenant's server is an env of its own (envy.ps1 sql -Query schemaSizes there)",
+        "orphans": "schema / database only (admin rows pointing into a tenant schema); other models: envy.ps1 sql -Fix on a lane DB"
       },
       "accepted": {
         "instance/drop,import,footprint": "each tenant is an env of its own: envy.ps1 on that env (teardown, seed, sql schemaSizes) is the native path",

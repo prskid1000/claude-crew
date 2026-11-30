@@ -565,7 +565,7 @@ function Get-OrphanQaItems([int]$Hours = 48) {
       $c = [string]$it.code; $id = Join-Path $d.FullName $c
       if (-not $c -or -not (Test-Path (Join-Path $id 'results.json')) -or (Test-Path (Join-Path $id 'finalize.json')) -or (Test-Path (Join-Path $id 'held.json'))) { continue }
       $codes += $c
-      $res = try { Get-Content (Join-Path $id 'results.json') -Raw | ConvertFrom-Json } catch { $null }
+      $res = try { Get-Content -ErrorAction Stop (Join-Path $id 'results.json') -Raw | ConvertFrom-Json } catch { $null }
       if (@($res.checks | Where-Object { $_.result -eq 'FAIL' -and -not $_.verify }).Count) { $fails += $c }
     }
     if ($codes.Count) { [pscustomobject]@{ run = $d.Name; dir = $d.FullName; codes = $codes; fails = $fails } }
@@ -645,7 +645,7 @@ function Get-KitAgentBranches([string]$Agent, [string]$Run = '') {
 # is in the run folder: a later beat = a one-off agent under the same name; no run folder: a row inside its beat window), every
 # row of a name another live launch uses (a relaunch into the same run folder), the coordinator
 function Close-KitRunRows([string[]]$Files, [switch]$Rows, [string]$By = 'launch -Done') {
-  $recs = @($Files | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | ForEach-Object { $lf = $_; try { Get-Content -LiteralPath $lf -Raw | ConvertFrom-Json | Add-Member -Force NoteProperty file $lf -PassThru } catch {} })
+  $recs = @($Files | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | ForEach-Object { $lf = $_; try { Get-Content -ErrorAction Stop -LiteralPath $lf -Raw | ConvertFrom-Json | Add-Member -Force NoteProperty file $lf -PassThru } catch {} })
   $namesOf = { param($r) @(@("$($r.run)", "$(Get-LaunchRunName $r.args)") + @(@($r.runDir, $r.args.runDir) | Where-Object { $_ } | ForEach-Object { Split-Path "$_".TrimEnd('\', '/') -Leaf }) | Where-Object { $_ } | Select-Object -Unique) }
   $names = @($recs | ForEach-Object { & $namesOf $_ } | Select-Object -Unique); if (-not $names.Count) { return }
   $wfs = @(Get-KitWorkflowDirs); $dirOf = { param($r) if ($r.wfDir) { "$($r.wfDir)" } elseif ($r.runId) { "$(@($wfs | Where-Object Name -eq $r.runId)[0].FullName)" } }
@@ -720,7 +720,7 @@ function Get-KitDecisionLoops($Events, $Dir) {
 # every item task: its Items list written as the Items checklist (task-rollup.ps1; a [Bug]: own shape); a subtask the whole template,
 # a parent the delivery section (rolled up from the brief's item table). One "TASKS REFUSED" line per gap; -Check (-File) writes nothing
 function Test-KitLaunchTasks($A, [string]$File, [string]$RunName = '') {
-  if ($File) { $A = try { Get-Content -LiteralPath $File -Raw | ConvertFrom-Json -AsHashtable } catch { 'usage: launch -Check -ArgsFile <buildy args .json>'; exit 2 } }
+  if ($File) { $A = try { Get-Content -ErrorAction Stop -LiteralPath $File -Raw | ConvertFrom-Json -AsHashtable } catch { 'usage: launch -Check -ArgsFile <buildy args .json>'; exit 2 } }
   $ids = @(@($A.agents) | ForEach-Object { @("$($_.task)") + @(Get-KitItemTasks "$($_.items)") } | ForEach-Object { NormTask $_ } | Where-Object { $_ } | Select-Object -Unique -First 20)
   $bd = if ($A.brief) { Split-Path ([string]$A.brief) }; $gc = { param($n) Get-Command $n -ErrorAction SilentlyContinue }   # adapters/task-rollup.ps1
   $roll = & $gc Invoke-TaskRollup; $itemsFn = & $gc Update-KitTaskItems; $triFn = & $gc Read-KitTriage; $par = @{}; $read = 0

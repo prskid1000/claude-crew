@@ -114,7 +114,7 @@ $lrx = & { . $L5; $rw = Join-Path $k 'lrx-wt'; $null = New-Item -ItemType Direct
   $own = Get-LayerReactorFlags t $sv 'mvn -q package -pl api' 6>$null
   & $g checkout -q main; & $layer 'other/src'; $f2 = Get-LayerReactorFlags t $sv 'mvn -q package' 6>$null
   & $g checkout -q main; (Get-Item (Join-Path $rw 'common/core/pom.xml')).LastWriteTime = (Get-Date).AddHours(3); $f0 = Get-LayerReactorFlags t $sv 'mvn -q package' 6>$null
-  try { & $lrxJar core -1; $fs = Get-LayerReactorFlags t $sv 'mvn -q package' 6>$null; $xs = Get-Content (Join-Path $rw '.localenv-reactor-api.xml') -Raw } finally { $env:MAVEN_REPO_LOCAL = $lrxPrevM2 }
+  try { & $lrxJar core -1; $fs = Get-LayerReactorFlags t $sv 'mvn -q package' 6>$null; $xs = Get-Content -ErrorAction Stop (Join-Path $rw '.localenv-reactor-api.xml') -Raw } finally { $env:MAVEN_REPO_LOCAL = $lrxPrevM2 }
   # Gradle: a changed separate build is included; the service's own and an enclosing build are not
   & $g checkout -q main; $null = New-Item -ItemType Directory -Force (Join-Path $rw 'app/src'), (Join-Path $rw 'lib/src')
   foreach ($sd in '.', 'app', 'lib') { 'x' | Set-Content (Join-Path $rw "$sd/settings.gradle") }; & $g add -A; & $g commit -q -m gradle-base

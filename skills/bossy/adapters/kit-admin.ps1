@@ -60,7 +60,7 @@ function Select-KitLessonScope([string[]]$Lines, [string]$Skill, [string]$Phase,
 }
 # a lesson naming a vendor / stack / runner word or an org-shaped name (lint-vocab.json lesson families, lessonOrg; lint LESSONS-ORG) -> local
 function Test-KitVendorLesson([string]$Text) {
-  $voc = try { Get-Content (Join-Path $PSScriptRoot '../lint-vocab.json') -Raw | ConvertFrom-Json } catch { $null }; if (-not $voc) { return $false }
+  $voc = try { Get-Content -ErrorAction Stop (Join-Path $PSScriptRoot '../lint-vocab.json') -Raw | ConvertFrom-Json } catch { $null }; if (-not $voc) { return $false }
   $words = @(foreach ($fam in (Get-KitProps $voc.families)) { if ($fam.Value.lesson) { $fam.Value.words } })
   (@($words | Where-Object { $Text -match "(?i)(?<![\w-])$([regex]::Escape($_))(?![\w-])" }).Count + @($voc.lessonOrg | Where-Object { $_ -and $Text -match "(?i)$_" }).Count) -gt 0
 }
@@ -283,7 +283,7 @@ function Get-KitLastGreen($S) {
     Where-Object { $_ } | ForEach-Object { try { [datetimeoffset]$_ } catch { } })
   @($ds | Sort-Object -Descending)[0]
 }
-function Get-KitFullTestsState { $sf = Join-Path (Get-KitPath cache -Create) 'kit-tests-full.json'; [pscustomobject]@{ file = $sf; log = (Join-Path (Get-KitPath logs -Create) 'kit-tests-full.txt'); s = $(try { Get-Content -LiteralPath $sf -Raw | ConvertFrom-Json } catch { $null }) } }
+function Get-KitFullTestsState { $sf = Join-Path (Get-KitPath cache -Create) 'kit-tests-full.json'; [pscustomobject]@{ file = $sf; log = (Join-Path (Get-KitPath logs -Create) 'kit-tests-full.txt'); s = $(try { Get-Content -ErrorAction Stop -LiteralPath $sf -Raw | ConvertFrom-Json } catch { $null }) } }
 function Invoke-KitWeeklyTests([bool]$Idle) {
   $kt = Join-Path $KitConf.Kit 'tests/kit-tests.ps1'; if ($env:KIT_TESTS_SNAPSHOT -or -not (Test-Path -LiteralPath $kt)) { return }   # inside a test run: never
   $fs = Get-KitFullTestsState; $sf = $fs.file; $lf = $fs.log; $s = $fs.s

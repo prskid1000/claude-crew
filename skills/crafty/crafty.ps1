@@ -60,7 +60,7 @@ function Test-WtRebasing($d) { $g = GitDir $d; (Test-Path -LiteralPath "$g/rebas
 function GitDir($d) { $g = (git -C $d rev-parse --git-dir).Trim(); if (-not [IO.Path]::IsPathRooted($g)) { $g = Join-Path $d $g }; $g }
 function Meta($d, $k, $v) { $f = Join-Path (GitDir $d) "claude-$k"; if ($PSBoundParameters.ContainsKey('v')) { Write-KitAtomic $f "$v`n" } elseif (Test-Path $f) { Get-Content $f } }
 function DepHash($pkgJson) {
-  try { $p = Get-Content $pkgJson -Raw | ConvertFrom-Json } catch { return '' }
+  try { $p = Get-Content -ErrorAction Stop $pkgJson -Raw | ConvertFrom-Json } catch { return '' }
   (@('dependencies', 'devDependencies') | ForEach-Object { if ((Get-KitMember $p $_)) { (Get-KitProps (Get-KitMember $p $_)) | Sort-Object Name | ForEach-Object { "$($_.Name)@$($_.Value)" } } }) -join ';'
 }
 # add -A would commit a symlink
@@ -305,7 +305,7 @@ function Wrapper($d, $name, $winExt, $fallback) {
 }
 
 function Has($d, [string[]]$pattern) { foreach ($p in $pattern) { if (Get-ChildItem -LiteralPath $d -Filter $p -File -ErrorAction SilentlyContinue | Select-Object -First 1) { return $true } }; $false }
-function ReadJson($f) { try { Get-Content -LiteralPath $f -Raw | ConvertFrom-Json } catch { $null } }
+function ReadJson($f) { try { Get-Content -ErrorAction Stop -LiteralPath $f -Raw | ConvertFrom-Json } catch { $null } }
 function ReadText($f) { if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f -Raw -ErrorAction SilentlyContinue } else { '' } }
 function Get-NodePm($d) {
   $top = (git -C $d rev-parse --show-toplevel 2>$null); if ($top) { $top = (Resolve-Path $top).Path }
