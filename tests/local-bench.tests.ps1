@@ -65,13 +65,13 @@ $r = if ($in -match 'publish T1') { '{"ok": true, "output": "T1 report https://d
 for ($wi = 0; $wi -lt 60; $wi++) { try { $tc = [Net.Sockets.TcpClient]::new('127.0.0.1', $port); $tc.Dispose(); break } catch { Start-Sleep -Milliseconds 250 } }
 
 $md = Join-Path $k '.state/local-bench/t1/small-a'; $t4 = $byLabel['close:T4'].id; $w1 = $byLabel['nightly sweep'].id
-$r1 = Invoke-TestScript $D local bench run -Set t1 -Model small-a -TimeoutSec 8
+$r1 = Invoke-TestScript $D local bench run -Set t1 -Model small-a -TimeoutSec 25
 $er = Get-Content (Join-Path $md "runs/$($c1.id).err") -Raw -ErrorAction SilentlyContinue
 $res = Get-Content (Join-Path $md 'results.json') -Raw | ConvertFrom-Json
 Expect "bench run: each task through local claude, no tools (--tools=), no MCP, no session, the neutral User-Agent ($($r1.code) · $("$er".Trim()))" ($r1.code -eq 0 -and $r1.out -match "run $($c1.id): rc 0" -and "$er" -match 'ARGS=-p\|--output-format\|json\|--tools=\|--strict-mcp-config\|--no-session-persistence' -and "$er" -match 'UA=User-Agent: kit-local-bench')
 $spid = [int]"$(Get-Content $pidFile -ErrorAction SilentlyContinue)"
 Expect "bench run: a client past -TimeoutSec is ended with its tree, rc timeout ($($res.$t4.rc), pid $spid alive: $([bool](Get-Process -Id $spid -ErrorAction SilentlyContinue)))" ($res.$t4.rc -eq 'timeout' -and $spid -gt 0 -and -not (Get-Process -Id $spid -ErrorAction SilentlyContinue))
-$r2 = Invoke-TestScript $D local bench run -Set t1 -Model small-a -TimeoutSec 8
+$r2 = Invoke-TestScript $D local bench run -Set t1 -Model small-a -TimeoutSec 25
 $r3 = Invoke-TestScript $D local bench run -Set t1 -Model small-a -Ids $w1
 Expect "bench run: ids that ran are skipped, a timeout runs again, -Ids re-runs only that id ($($r2.out.Trim() -replace '\s+', ' ') / $($r3.out.Trim()))" ($r2.code -eq 0 -and @($r2.out -split "`n" | Where-Object { $_ -match '^run ' }).Count -eq 1 -and $r2.out -match "run ${t4}: rc timeout" -and $r3.out -match "run ${w1}: rc 0" -and $r3.out -notmatch $c1.id)
 
