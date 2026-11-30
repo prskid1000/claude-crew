@@ -53,8 +53,8 @@ idle every `kitTests.fullEveryDays` (kit changed). pre-commit regenerates staged
 Character / tools lines (a staged source), blocks on lint (`flow: <reason>`: deliberate); pre-push: org terms, local files.
 
 ## kitty steps 1-3 (`$A` = `python -X utf8 <wt>/skills/bossy/kitbag.py audit`)
-1. **Setup:** `$A setup` (clone, git hooks, `localOnly` excludes, runtime + state folders, hooks clean and fast, CLIs and
-   auth: check only, never log in). `$A setup --fix` runs `bossy.ps1 setup` (idempotent).
+1. **Setup:** `setup -Check` first (SETUP.md; a new check: an id in setup-check.ps1 and SETUP.md). `$A setup` (clone, git hooks, `localOnly` excludes, runtime + state folders, clean fast hooks, CLIs and
+   auth: check only). `$A setup --fix` runs `bossy.ps1 setup` (idempotent).
 2. **Missing config:** `$A config` (local files vs `kit.example.json`, the README "Configuration" table and the keys scripts
    read). `--fill` writes only documented defaults (backup next to the file). Org values (hosts, ids, credentials, `orgTerms`)
    = ASK lines `<file> <key>: why`; never guess them, never print or copy a value from a `*.local.*` file.

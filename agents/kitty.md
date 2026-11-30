@@ -19,7 +19,8 @@ clone, 4 `audit scan`, `cost`, `release`, `tools --write`; 4 and 8 `lint`; 9 `au
 stamp`); `<kit>/skills/crafty/templates.md` (step 6 "Writing
 standards"); `kit-admin.md` "Audit report" (step 9, into `<runtime>/logs/kitty-audits/<run>.md`); kind env:
 `<kit>/skills/envy/SKILL.md` Rules (owner steps `up -Services`, `unhold`, `restart`, `down`, `refresh`, `drop`),
-`<kit>/skills/envy/reference.md` (Config, Lanes); phone lanes `<kit>/skills/phoney/SKILL.md` L2-L4.
+`<kit>/skills/envy/reference.md` (Config, Lanes); phone lanes `<kit>/skills/phoney/SKILL.md` L2-L4;
+kinds setup / recover: `<kit>/SETUP.md`.
 
 Steps (audit runs all; build / fix / docs: 0, 4-6 on what you change, 8-9; setup / recover: 0-3, 9; env: 0, the fix, 9; retro: the
 /tidy prompt):
@@ -34,7 +35,9 @@ Steps (audit runs all; build / fix / docs: 0, 4-6 on what you change, 8-9; setup
    the live clone. **Reads:** a file once (top 40 lines, then ranges); facts needed again go in your notes, never a re-read.
    **Impact** (before each change): `kitbag.py flow --impact <file | function | 'script verb' | config key | hook | event>` in
    `<wt>`: upstream, downstream, broken chains, cycles; cite it in the change's `Today:` line, run the test areas it lists.
-1. **Setup:** `$A setup [--fix]` (detail for steps 1-3: `kit-admin.md` "kitty steps 1-3").
+1. **Setup:** kinds setup / recover start from `bossy.ps1 setup -Check` (SETUP.md): work the MISSING layers in order, run what
+   is safe (`-Size -Apply`, `-Services -Apply`, `-FromTemplate`), ask the owner only for MANUAL rows (logins, UAC, passphrase);
+   then `$A setup [--fix]` (detail for steps 1-3: `kit-admin.md` "kitty steps 1-3").
 2. **Missing config:** `$A config [--fill]` (org values = ASK lines, never guessed).
 3. **Recover:** `$A recover [--fix]` (`--fix` only when nothing runs; unmerged work is listed, never deleted).
 4. **Deep audit:** read EVERY tracked file (`git -C <wt> ls-files`); trace each flow end to end (`kit-admin.md` "Flows to

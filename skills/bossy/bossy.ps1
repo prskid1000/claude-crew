@@ -31,11 +31,13 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   deploy plan|request|record|intest|schedule|watch ... · decide ask|list|answer|wait|watch|record|check|publish|rules ...   deploy batch; decision pauses; a person's gate word; a task's Decisions checklist; standing rules
   debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Why] [-Owner] | brief -File -Side A|B|revy -Round <n> | ask -File   a written debate (1 per run; rechy kind debate), its table + decide ask
   heartbeat [install|uninstall|status|tick] · health · setup [-Exclude] [-WriteLocal] [-Allow] [-BrowserPolicy [-Undo|-Clean]] · guard-sendmessage · prepush · precommit   hooks and install
+  setup -Check [-Layer n] [-Quick] | -Size [-Apply] [-Preset] | -Services [-Apply] | -FromTemplate <file> | -Onboard -Template <file>   machine audit, sizing, services, a config from the owner's (SETUP.md)
+  backup-local -Out <file> | restore-local -In <file>   local files + .state in one encrypted zip (usage: adapters/setup-check.ps1 header)
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
-Sections: L41 init · L52 board · L261 budget · L291 launch · L524 recover · L613 pause · L624 resume · L691 program · L719 param ·
-  L725 track · L1118 supervise · L1471 report · L1551 audit · L1611 storage · L1614 bugbrief · L1616 cleanup · L1703 learn ·
-  L1732 decide · L1907 debate · L1951 health · L2019 setup
+Sections: L43 init · L54 board · L263 budget · L293 launch · L526 recover · L615 pause · L626 resume · L693 program · L721 param ·
+  L727 track · L1120 supervise · L1473 report · L1553 audit · L1613 storage · L1616 bugbrief · L1618 cleanup · L1705 learn ·
+  L1734 decide · L1909 debate · L1953 health · L2021 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -2150,7 +2152,9 @@ if ($MyInvocation.InvocationName -ne '.') {  # dot-sourced (tests): functions on
     'usage' { Invoke-KitVerb Invoke-KitContextUsage $__rest }
     'heartbeat' { Invoke-KitVerb 'Invoke-KitOsBeat' $__rest }
     'health' { Invoke-KitVerb Invoke-Health $__rest }
-    'setup' { Invoke-KitVerb Invoke-Setup $__rest }
+    'setup' { Invoke-KitVerb $(if ($__rest -match '^-(Check|Size|Services|FromTemplate|Onboard)$') { 'Invoke-KitSetupMachine' } else { 'Invoke-Setup' }) $__rest }
+    'backup-local' { Invoke-KitVerb Invoke-KitBackupLocal $__rest }
+    'restore-local' { Invoke-KitVerb Invoke-KitRestoreLocal $__rest }
     'guard-sendmessage' { Invoke-KitVerb Invoke-GuardSendMessage $__rest }
     'prepush' { Invoke-KitVerb Invoke-PrePush $__rest }
     'precommit' { Invoke-KitVerb Invoke-PreCommit $__rest }
