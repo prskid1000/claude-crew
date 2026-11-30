@@ -36,8 +36,8 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
 Sections: L43 init · L54 board · L263 budget · L293 launch · L526 recover · L615 pause · L626 resume · L693 program · L721 param ·
-  L727 track · L1120 supervise · L1473 report · L1553 audit · L1613 storage · L1616 bugbrief · L1618 cleanup · L1705 learn ·
-  L1734 decide · L1909 debate · L1953 health · L2021 setup
+  L727 track · L1118 supervise · L1467 report · L1547 audit · L1607 storage · L1610 bugbrief · L1612 cleanup · L1699 learn ·
+  L1728 decide · L1903 debate · L1947 health · L2014 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -779,8 +779,6 @@ function HeldPast($o) { $nw = Get-Date; if ($o.holdCheckedAt -and ($nw - [dateti
   $o.holdCheckedAt = (Get-KitStamp stored $nw); $past = Test-TrackerStatus $hs 'closed', 'inTest'
   if ($past) { $o.done = $true; $o.doneAt = $o.holdCheckedAt }; $null = Save $o -Run
   if ($past) { "DONE $($o.task): status '$hs' already past promoted; hold dropped ($(if ($o.holdPromotion) { $o.holdPromotion } else { 'planned areas' }))" } }
-# a hold 'deferred items: <task> <why>, ...' naming only other done tracked tasks is stale: released with a line (owner
-# 2026-11-23); free text ('pin 744') or the task's own id stays held
 function Clear-KitStaleHold($o) {
   if ("$($o.holdPromotion)".Trim() -notmatch '^deferred items:\s*(?<l>.+)$') { return '' }
   $hp = "$($o.holdPromotion)"; $to = @([regex]::Split($Matches.l, ',(?![^()]*\))') | ForEach-Object { ($_.Trim() -split '[\s:]', 2)[0] } | Where-Object { $_ } | Select-Object -Unique)
@@ -1118,8 +1116,6 @@ function Invoke-Status([switch]$Watch, [int]$Seconds = 30, [switch]$Json, [strin
 function Get-KitFinishedRuns { $lr = @(Read-KitJsonFiles (Get-KitPath launches)); $wl = { param($x) if ($x.wfDir) { Split-Path "$($x.wfDir)".TrimEnd('\', '/') -Leaf } }
   $open = @($lr | Where-Object { -not $_.completed } | ForEach-Object { & $wl $_ }); @($lr | Where-Object completed | ForEach-Object { if ($_.runId) { "$($_.runId)" } elseif (($l = & $wl $_) -and $l -notin $open) { $l } } | Where-Object { $_ }) }
 # ---- supervise: coordinator heartbeat (FLAGS ACT / WATCH / INFO)
-# coordAt on disk as text: a session that stepped aside mid-sweep stamped it (ConvertFrom-Json makes a DateTime)
-# the last sweep: the lock's start while its pwsh runs, else the last report (a dead sweep's lock never counts)
 function Get-KitLastSweepAt { $h = try { Read-KitText (Join-Path (Get-KitPath cache -Create) 'supervise.lock') | ConvertFrom-Json -AsHashtable } catch { $null }
   $ra = try { (Read-KitText (Get-KitPath supervise-state) | ConvertFrom-Json -AsHashtable).report.at } catch { $null }
   # a live pid (a reused one started later never counts): its start or, a long-lived host, its finished report
@@ -1149,7 +1145,6 @@ Invoke-KitLocked $lk {
   $held = if (Test-Path $lk) { try { Get-Content $lk -Raw | ConvertFrom-Json } catch { $null } }
   $myHolder = Get-KitHolder   # only a live other process blocks (not a restart or a dead holder)
   $other = $held -and $held.session -ne $me -and -not ($held.holderPid -and $held.holderPid -eq $myHolder.holderPid -and $held.holderStart -eq $myHolder.holderStart) -and (Test-KitHolder $held) -ne $false
-  # report <= a beat old: the OS timer sweeps once the last is a beat old; a session skips one under half a beat
   $lsa = Get-KitLastSweepAt; $agoMin = if ($lsa) { ((Get-Date) - $lsa).TotalMinutes } else { 1e9 }; $asideMin = if ($me -eq 'os-timer') { Get-KitOsBeatAsideMinutes } else { (Get-KitBeatMinutes) * 0.5 }
   if (-not $Takeover -and ($other -or $me -eq 'os-timer') -and $agoMin -lt $asideMin) { $script:aside = "another session's supervisor ran $([int]$agoMin) min ago (session $($held.session)): this heartbeat steps aside (stop it, or -Takeover)"
     # a session that skips still beats: health OVERDUE reads coordAt
@@ -1291,7 +1286,6 @@ $nAct = [math]::Max($active.Count, @(Get-KitLiveTranscripts $now 10 '*').Count) 
 Phase 'memory'; $mem = Get-SysMem; $pct = [int](100 * (1 - $mem.AvailGB / $mem.TotalGB)); L "memory: $pct% used, $([math]::Round($mem.AvailGB, 1)) GB available"
 $state.load = @{ at = (Get-KitStamp stored $now); availGB = $mem.AvailGB; cpu = (Get-SysCpu); agents = $nAct + $wfAgents.Count }   # for Get-KitLoadTags
 $keepFree = if ($env:CLAUDE_GATE_KEEP_FREE_GB) { [double]$env:CLAUDE_GATE_KEEP_FREE_GB } else { [double](Get-KitSetting 'gate.keepFreeGB' ([math]::Max(6, [math]::Round($mem.TotalGB * 0.15)))) }
-# adapter hooks see $now, $mem, $keepFree, Within, Left; return a flag, {name,by,gb} row, {info}, {ramNeed} or a line
 $res = [Collections.Generic.List[object]]::new(); $script:ownerInfo = @(Get-KitParamChanges $(if ($state.settingsSeen) { [datetime]$state.settingsSeen } else { $now.AddHours(-1) })); if ($AutoFix -and $me -ne 'os-timer') { $state.settingsSeen = (Get-KitStamp stored $now) }; $script:ramNeed = 0   # SETTINGS changed since last beat
 function Add-KitResult($x) { if ($x -is [string]) { L $x } elseif ($x.level) { Set-ActSection $x.level $x.what; [void]$flags.Add($x) } elseif ($x.info) { $script:ownerInfo += $x.info } elseif ($x.ramNeed) { $script:ramNeed = [math]::Max($script:ramNeed, [double]$x.ramNeed) } elseif ($x.name) { $res.Add($x) } }
 # machine guards first (build gate, cache flush, phones, QA seats)
@@ -1740,7 +1734,7 @@ function Invoke-Decide {
     [string]$Task, [Alias('Mr')][string[]]$Mrs = @(), [string]$Commit, [string]$ParentId, [string]$Rationale,
     [string]$Gate = '',   # record: one of $kitGates; check -Id: a non-gate word is ignored
     [ValidateSet('', 'askuser', 'chat')][string]$Source = '', [int]$MaxHours = 12, [switch]$Use,
-    [string[]]$Supersedes = @(), [string]$Link, [switch]$NoPublish, [switch]$Propose, [string]$Approve, [string]$Revoke, [string]$Context, [string]$Diagnostic)
+    [string[]]$Supersedes = @(), [string]$Link, [switch]$NoPublish, [switch]$Propose, [string]$Approve, [string]$Revoke, [string]$Context, [string]$Diagnostic, [string]$Rule, [string]$PickRx)
   $dir = Get-KitPath decisions -Create; $kitGates = @('deploy', 'merge', 'premerge', 'close', 'rollback', 'secret', 'data', 'scope', 'proof', 'other')
   # a gate word is a person's: an agent or the coordinator as -By is none
   $crewNames = @('coordinator') + @(Get-ChildItem (Join-Path $KitConf.Kit 'agents') -Filter '*.md' -ErrorAction SilentlyContinue | ForEach-Object BaseName)
@@ -1766,7 +1760,7 @@ function Invoke-Decide {
         kind = $Kind; run = $Run; agent = $Agent; item = $Item; question = $Question
         options = $opts; recommend = $Recommend; blocking = -not $Fyi; contracts = $Contracts; status = 'pending'; at = (Get-KitStamp)
         task = $resolvedTask; mrs = $mrsClean; commit = $Commit; parentId = $ParentId; gate = $(if ($Gate -in $kitGates) { $Gate }) }
-      $sr = if (Get-Command Get-KitStandingRuleAnswer -ErrorAction SilentlyContinue) { Get-KitStandingRuleAnswer ([pscustomobject]$o) }   # an owner-approved standing rule answers it (adapters/outcomes.ps1)
+      $sr = if (Get-Command Get-KitStandingRuleAnswer -ErrorAction SilentlyContinue) { Get-KitStandingRuleAnswer ([pscustomobject]$o) $Rule $Context }
       if ($sr) { $o.status = 'answered'; $o.answer = $sr[0]; $o.by = "standing rule $($sr[1])"; $o.source = 'rule'; $o.answeredAt = $o.at }
       $o.question = $shown; $o.ask = "$Question"   # standing rules match the bare ask
       & $save ([pscustomobject]$o)
@@ -1821,7 +1815,7 @@ function Invoke-Decide {
       if ($o.item -eq 'standing-rules' -and $By -notmatch $crewRx -and (Get-Command Set-KitStandingRuleAnswer -ErrorAction SilentlyContinue)) { Set-KitStandingRuleAnswer $Id $Answer $By }   # approved -> rules/standing-rules.local.md
       if ($o.kind -ne 'envfix') { & $pub "$($o.task)" $false }   # a known task only: -Item A2 / staging / 3 is no tracker task
     }
-    'rules' { Invoke-KitStandingRules -Propose:$Propose -Approve $Approve -Revoke $Revoke -By $By -Json:$Json }
+    'rules' { Invoke-KitStandingRules -Propose:$Propose -Approve $Approve -Revoke $Revoke -By $By -Json:$Json -Rule $Rule -Pick $PickRx }
     'publish' {
       $pt = NormTask $Task; if (-not $pt) { 'usage: decide publish -Task <id> [-Link <plan / brief url>]   (the Decisions checklist of the task, items updated in place)'; exit 2 }
       $pr = Publish-KitDecisions $pt $Link; $pr; if ($pr -match '^(SKIP|NONE) ') { exit 1 }
@@ -2010,7 +2004,6 @@ if ((Get-Command Get-KitRunOnCounts -ErrorAction SilentlyContinue) -and ($roc = 
 if ($rs = Get-KitRepoSweep) { $msgs += "repos ($(([datetime]$rs.at).ToString('MM-dd HH:mm')) sweep): $(@($rs.repos | ForEach-Object { "$($_.repo) $($_.branches) branches · $($_.worktrees) worktrees$(if ($_.removable) { " · $($_.removable) to clean" })$(if ($_.kept) { " · $($_.kept) kept" })" }) -join '; ') (kept = unpushed, open or dirty: bossy.ps1 cleanup -DryRun -Detail)" }
 if ($due = Get-KitRetroDue) { $msgs += "Kit learning: $due. Run /tidy to turn them into lessons and rule updates." }
 $msgs += @(Invoke-KitHooks Get-KitHealthLines)   # adapters/kit-admin.ps1: weekly audit nudge
-# the router reaches the main session only (SessionStart; spawned agents never load it: AGENTS.md "Crew and routing")
 $routerFile = Join-Path $kit 'ROUTER.md'; $routerText = if (Test-Path -LiteralPath $routerFile) { [IO.File]::ReadAllText($routerFile).Trim() }
 $hText = if ($msgs) { ($msgs -join ' | ') + ' (bossy Events)' }; if ($hText.Length -gt 3000) { $hText = $hText.Substring(0, 3000) + ' ... (bossy.ps1 health for all)' }
 Format-KitSessionStart $hText $hook $routerText

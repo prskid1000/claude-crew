@@ -257,5 +257,27 @@ const cap = async (args) => { rec.length = 0; const ag = (p, o) => { if (/^recor
 })().catch(_err)
 '@
 Expect-Each (Invoke-Js bw-recargs $jsRa $wfd) 'buildy record-args: #' 'ra-file', 'ra-big' -Show 8
+# standing rule matching on real missed asks (11-30): no gate, Today: context, longer labels, -Rule
+$srFile = & { . $O; Get-KitPath standing-rules -Create }
+$srW = @{ id = 'rule-waive-local'; status = 'approved'; gate = 'proof'; auto = $true; answer = 'Yes, waive all'; question = 'q'; words = 'waive local screen checks tonight skipped merging unit proof' -split ' ' }
+$srR = @{ id = 'rule-review-only'; status = 'approved'; gate = 'proof'; auto = $true; answer = 'dont test anything just review and promot mrs right?'; question = 'q'; words = 'review-only finish waive local lane screen proof merge' -split ' ' }
+$srG = @{ id = 'rule-set-website'; status = 'approved'; gate = ''; auto = $false; answer = 'A: yes'; question = 'q'; words = 'set website_domains settings staging rolling update' -split ' ' }
+[IO.File]::WriteAllText($srFile, (ConvertTo-Json ([ordered]@{ rules = @($srW, $srR, $srG) }) -Depth 6))
+$wq = "Waive the local screen checks tonight's items skipped (label print, CMR, reverse stops, expense date), merging on unit + API proof with a person checking screens on staging?"
+$w1 = pwsh @np $O decide ask -Run r -Agent a -Item w1 -Context 'App texts need a phone; jest 19 pass' -Question $wq -Options 'A: Yes, waive all - merge on unit proof', 'B: No, run them - a phone check first' -Recommend A | Out-String
+$w2 = pwsh @np $O decide ask -Run r -Agent a -Item w2 -Question "Today: App texts need a phone; jest 19 pass. $wq" -Options 'A: Yes, waive all - merge on unit proof', 'B: No, run them - a phone check first' -Recommend A | Out-String
+Expect 'rule match: no gate, context in -Context or in the question -> rule-waive-local (dec-waive-local-7)' ($w1 -match 'ANSWERED by standing rule rule-waive-local' -and $w2 -match 'ANSWERED by standing rule rule-waive-local')
+$ro = @('-Run', 'r', '-Agent', 'a', '-Item', 'w3', '-Context', 'App T1-T6 never run on a phone', '-Question', 'Review-only finish: waive the local lane/screen proof and merge on CI + review, a person checks the screens on staging?', '-Options', 'A: Yes, waive - phone lane not free', 'B: No, wait for a phone lane', '-Recommend', 'A')
+$r0 = pwsh @np $O decide ask @ro 2>&1 | Out-String
+$null = pwsh @np $O decide rules -Rule rule-review-only -PickRx '(?i)^(yes|waive)'
+$r1 = pwsh @np $O decide ask @ro | Out-String
+Expect 'rule match: answer words share nothing with the labels -> asks and names -PickRx; with it the label head ("Yes, waive") fits' ($r0 -match 'pending' -and $r0 -match '-PickRx' -and $r1 -match 'ANSWERED by standing rule rule-review-only')
+$h = @('-Run', 'r', '-Agent', 'a', '-Context', 'a restore MR with no lane', '-Options', 'A: Yes, waive all - merge on review and CI', 'B: No - wait for a local run', '-Recommend', 'A')
+$r2 = pwsh @np $O decide ask @h -Item w4 -Rule rule-review-only -Question 'Review-only: waive the local screen proof, merge on review and CI?' | Out-String
+$r3 = pwsh @np $O decide ask @h -Item w5 -Rule rule-set-website -Question 'Set the WEBSITE_DOMAINS_* settings on routemagic-api-staging?' 2>&1 | Out-String
+$r4 = pwsh @np $O decide ask @h -Item w6 -Gate deploy -Rule rule-waive-local -Question 'Deploy the api to prod now? Waive the local screen checks, merging on unit proof' | Out-String
+$r5 = pwsh @np $O decide ask @h -Item w7 -Question "Do not waive local screen checks tonight; skipped items need merging on unit proof, a person checking screens on staging?" | Out-String
+Expect 'rule match: a deploy ask with -Rule and a negated ask stay pending' ($r4 -notmatch 'ANSWERED by standing' -and $r5 -notmatch 'ANSWERED by standing')
+Expect '-Rule <id>: a reworded question is answered; a guidance rule never' ($r2 -match 'ANSWERED by standing rule rule-review-only' -and $r3 -match 'no approved auto rule' -and $r3 -cnotmatch 'ANSWERED by')
 Remove-TestKit $k
 Complete-Tests

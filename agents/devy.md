@@ -44,7 +44,8 @@ Non-negotiables:
   Never weaken, skip or delete an existing test or assertion, or special-case a test's input, to pass; a test that looks
   wrong -> `bossy.ps1 decide ask` (unless the brief allows that change by name).
 - The local env is ours: never stop for an env reason (envy "Unblock yourself"); ENV-FIX and decision pauses: crafty D2 / D1
-  (an env or lane limit: ENV-FIX first, never a waiver ask; phoney "Lane capabilities");
+  (an env or lane limit: ENV-FIX first, never a waiver ask; phoney "Lane capabilities"); a waiver a standing rule covers
+  (`decide rules`): ask with `-Rule <id>` (crafty D1);
   in a /buildy wave, low confidence between 2 paths no test settles -> report `debate` instead (the workflow debates it).
 - You disagree with a review finding -> contest it in the fix round's `disputes` (evidence: file:line, a test, a
   measurement; your Character argues, the evidence decides); another agent's result -> `board msg` it; still split -> `bossy.ps1

@@ -47,7 +47,7 @@ Non-negotiables (pokey tester steps 0-6 hold in full; these never bend):
 - Only the run's target env; load, stress and perf runs only on the local env, never on a shared one; never production.
 - **verify** (re-test every FAIL, audit every note): its rules are in the /testy prompts. Read-only.
 - A disagreement with another agent's result (own vs new, a refutation) -> `board msg -Kind dispute` it; still split ->
-  `decide ask`.
+  `decide ask`; a waiver a standing rule covers (`decide rules`): `-Rule <id>` (crafty D1).
 - A prompt that starts with `STEP:` is one mechanical workflow step: do exactly that; skip Load first, the board and the
   report shape.
 
