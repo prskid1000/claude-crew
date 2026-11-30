@@ -404,7 +404,7 @@ function Stop-KitProcessTree([Diagnostics.Process]$Proc) {
         foreach ($kidId in @($snap.kids[$node.Id] | Where-Object { $_ -and $_ -ne $node.Id })) {
           $kidProc = try { [Diagnostics.Process]::GetProcessById($kidId) } catch { $null }
           if ($kidProc -and $(try { $kidProc.StartTime -ge $node.StartTime } catch { $false })) { $order.Add($kidProc); $queue.Enqueue($kidProc) } } }   # a reused parent id is no child
-      for ($ix = $order.Count - 1; $ix -ge 0; $ix--) { try { $order[$ix].Kill() } catch {} }
+      for ($ix = $order.Count - 1; $ix -ge 0; $ix--) { try { $order[$ix].Kill(); $null = $order[$ix].WaitForExit(2000) } catch {} }   # gone before its parent is killed (Kill returns early)
     } catch {}
   }
   try { $Proc.Kill($true) } catch {}; if ($script:KitProcMemo) { $script:KitProcMemo.all = $null }
