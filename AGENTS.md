@@ -29,7 +29,7 @@ Claude Code reads this file through `CLAUDE.md` (`@AGENTS.md`); edit only here.
   git host, ...: native, or a documented fallback with the same outcome); not done until `kitbag.py parity` passes.
 
 ## The two flows
-- **Dev** (every code change): code -> testing-goals doc -> reproduce / debug + test on the local env (loop) -> review, merge,
+- **Dev** (every code change): spec (`briefy`, ROUTER "Spec first") -> code -> testing-goals doc -> reproduce / debug + test on the local env (loop) -> review, merge,
   human testing doc, tracker promoted (no user gate) -> merged work waits: nobody asks or proposes a deploy; a person says `deploy
   <env>` and `opsy` deploys at once (`deploy.trigger`) -> in test -> testers close it, or it fails testing and comes
   back. Bugs are reproduced locally before they are fixed.
