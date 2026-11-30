@@ -33,7 +33,7 @@ $D = '<kit>/skills/crafty/crafty.ps1'; $O = '<kit>/skills/bossy/bossy.ps1'; $L =
 & $D prior -Task <id> -Repo <repo>   # 0. FOUND: stop, tell the coordinator
 & $O board join -Type <role> -Run <run> -Area "<area>" -Items "<ids>" -Claims <worktrees> -Contracts <brief>.contracts.md
 & $D tracker status <task> inProgress
-& $D wt lease -Repo <repo> -Task <task> -Agent <id> [-Target <t>] [-Scope '<globs>']; & $D wt sync -Dir <wt>   # 1. a pool slot (<wt> = its "worktree:" line), latest target
+& $D wt lease -Repo <repo> -Task <task> -Agent <id> [-Target <t>] [-Scope '<globs>']; & $D wt sync -Dir <wt>   # 1. no briefy spec (R6 too) -> stop, ask; a pool slot (<wt>: its "worktree:")
 #   2. INVESTIGATE (time-boxed), THEN edit (testing.md "Impact map"): logic, history, tests (disabled
 #      too), callers across repos, screens / record types / states, the tester's path; a bug: REPRODUCE it locally (envy "Debug
 #      locally"; cases `repro`; fixed on the deployed branch -> stop, report); `cases add` the map (wt commit refuses code without it)
@@ -41,9 +41,9 @@ $D = '<kit>/skills/crafty/crafty.ps1'; $O = '<kit>/skills/bossy/bossy.ps1'; $L =
 #   4. FIRST (templates.md "Test cases"): the task's cases spec, human checks from the request (never the code), UI-driven:
 #      devtools.py cases add <task> cases.json; automated tests (`testing.md`); each loop round: cases result / round, then
 #      devtools.py doc "<title>" cases --key <task>:testing-ai --label "round <n>"
-& $D check -Dir <wt>/<module>   #    compile + typecheck + lint (gated)
+& $D check -Dir <wt>/<module>   #    compile, typecheck, lint (gated)
 & $D check -Dir <wt>/<module> -Step test -Tests "<names>" -Touched   #    targeted + every test of the touched files
-& $D check -Dir <wt>/<module> -Step migrations   #    if you touched migrations: ISSUES 0
+& $D check -Dir <wt>/<module> -Step migrations   #    migrations touched: ISSUES 0
 & $D wt commit -Dir <wt> -Spec mr.json   #    hooks run
 #   5. LOCAL TEST LOOP (envy SKILL.md "Local testing"): deploy, lease, run each goal on its channel (testing.md "Proof";
 #      `devtools.py proof <task>` = 0 gaps); a failed goal or bug (yours, checky's)

@@ -31,9 +31,9 @@ the **Target**. A mixed request is split and each part routed on its own.
 | R18 | A question, an explanation, an analysis, a plan, or how the kit fits together (README; `kitbag.py flow --html`); no code change | direct | — |
 
 - One `devy` per brief area; `briefy` writes specs, briefs and contracts.
-- **Spec first** (owner 2026-11-30): every coding task (R5 and R6, however small) gets a `briefy` spec + testing-goals doc +
-  human testing doc before any devy work or code edit. A product decision (user-visible behaviour the task does not state, or
-  several valid ones) -> `bossy.ps1 decide ask` first; no `devy` until the owner answers.
+- **Spec first** (owner 2026-11-30): every coding task (R5 and R6, however small) gets a `briefy` spec before any devy work or
+  code edit; devy writes the testing-goals doc and the human testing doc after the code. A product decision (user-visible
+  behaviour the task does not state, or several valid ones) -> `bossy.ps1 decide ask` first; no `devy` until the owner answers.
 - **MR only** (owner 2026-11-30; `holdMerge: true`): every agent (devy, the coordinator, anyone) raises MRs and never merges
   one, in any repo, into any branch; a person reviews and merges. After the MR: task at `review`, MR link commented;
   `bossy.ps1 track run` sets `promoted` once a person merged it.
