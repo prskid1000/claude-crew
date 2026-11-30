@@ -9,7 +9,7 @@ Inputs: kit.local.json pool.size (10), pool.names, repos[].poolSize. State: <run
 Dot-sourced by lib.ps1 (adapters/*.ps1); the Invoke-Wt* verbs run inside crafty.ps1 Invoke-Wt (its parameters and helpers).
 Also the sweep of worktrees and local branches (crafty.ps1 wt remove, sweep, cleanup; from crafty.ps1: its token cap).
 Exit codes: 0 ok · 1 problem (no slot within -WaitMinutes, a branch another agent holds, git failed) · 2 usage.
-Sections: L15 worktrees · L191 names · L284 slots · L360 lease · L478 release · L524 lanes · L673 sync · L775 pool · L818 sweep
+Sections: L15 worktrees · L191 names · L284 slots · L381 lease · L500 release · L546 lanes · L695 sync · L797 pool · L840 sweep
 #>
 #Requires -Version 7
 # ---- worktrees: helpers of crafty.ps1 wt (Invoke-Wt, sweep); Get-WtDirty runs inside Invoke-Wt (its Meta)
@@ -302,11 +302,32 @@ function Get-StaleDepsNote([string]$nmDir) {
 }
 function Get-KitSlotFile([string]$Leaf) { Join-Path (Get-KitPath wt-slots -Create) "$Leaf.json" }
 # a repo's slots: worktrees marked <git dir>/claude-slot (= n, the bird index), by n
-# pool.total (0 = none): slot worktrees over every repo's pool; at it a lease reuses a free slot or waits, never makes one (small disk / RAM)
-function Test-KitPoolTotalFull {
-  $t = [int](Get-KitParam 'pool.total'); if ($t -lt 1) { return $false }
-  $cos = @(Get-KitValue 'repos' @() | Where-Object { $_.checkout } | ForEach-Object { (Resolve-Path -LiteralPath $_.checkout -ErrorAction SilentlyContinue).Path } | Where-Object { $_ } | Select-Object -Unique)
-  (@($cos | ForEach-Object { Get-KitSlots $_ }).Count) -ge $t
+# pool.total (0 = none; small disk / RAM): slots over every repo's pool plus live `creating` reservations, counted and reserved under one
+# total.pool lock (two repos never both take the last one). At it a lease evicts the least-recently-used free, clean slot of another repo
+# (never leased, parked, creating, dirty or holding commits on no ref; its repo's lock busy: skipped, never waited on); -NoEvict (warm
+# slots) or none -> the wait reason. '' = room: & $Reserve ran under the lock
+function Use-KitPoolTotal([string]$Repo, [scriptblock]$Reserve, [switch]$NoEvict) {
+  $t = [int](Get-KitParam 'pool.total'); if ($t -lt 1) { & $Reserve | Out-Null; return '' }
+  $sd = Get-KitPath wt-slots -Create
+  Invoke-KitLocked (Join-Path $sd 'total.pool') {
+    $me = [IO.Path]::GetFullPath($Repo).TrimEnd('\', '/'); $used = 0; $cands = @()
+    $cos = @(@(@(Get-KitValue 'repos' @() | Where-Object { $_.checkout } | ForEach-Object { (Resolve-Path -LiteralPath $_.checkout -ErrorAction SilentlyContinue).Path }) + $Repo) | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\', '/') } | Select-Object -Unique)
+    foreach ($co in $cos) { $crl = Split-Path $co -Leaf; $cs = @(Get-KitSlots $co); $have = @($cs | ForEach-Object n); $cps = Get-KitPoolSize $co
+      $used += $cs.Count + @(if ($cps -ge 1) { 1..$cps | Where-Object { $_ -notin $have -and ($cro = Read-KitSlotLease (Get-KitSlotFile (Get-KitSlotLeaf $_ $crl))) -and $cro.creating -and (Test-KitLive $cro) } }).Count
+      if ($co -ne $me) { $cands += @($cs | Where-Object { -not (Test-Path -LiteralPath $_.file) } | ForEach-Object { $_ | Add-Member -Force -PassThru co $co }) } }
+    if ($used -lt $t) { & $Reserve | Out-Null; return '' }
+    $lru = { @('HEAD', 'index' | ForEach-Object { (Get-Item -LiteralPath (Join-Path $_gd $_) -ErrorAction SilentlyContinue).LastWriteTime } | Where-Object { $_ } | Sort-Object)[-1] }
+    foreach ($c in @(if (-not $NoEvict) { $cands | Sort-Object { $_gd = $_.gitDir; & $lru } })) {
+      $cpl = Join-Path $sd "$(Split-Path $c.co -Leaf).pool.lock"; $cfs = Open-KitLockFile $cpl; if (-not $cfs) { continue }   # lock order: own repo -> total -> never wait on another
+      try { if ((Test-Path -LiteralPath $c.file) -or @(Get-WtDirty $c.path).Count -or -not "$(git -C $c.path for-each-ref --count=1 --contains HEAD refs/heads refs/remotes refs/tags 2>$null)".Trim()) { continue }
+        Write-KitAtomic $c.file (([ordered]@{ slot = $c.name; n = $c.n; repo = $c.co; creating = $true } + (New-KitLease 'wt-evict')) | ConvertTo-Json -Depth 5) } finally { Close-KitLockFile $cfs $cpl }
+      try { Remove-Item -LiteralPath (Join-Path $c.gitDir 'claude-slot') -Force   # no slot any more: wt remove refuses slots; it unlinks deps first
+        $erm = Invoke-KitExe 'pwsh' @('-NoProfile', '-NonInteractive', '-File', $KitCmd.dev, 'wt', 'remove', '-Dir', $c.path) 120
+        if ($erm.code -and (Test-Path -LiteralPath $c.path)) { Meta $c.path 'slot' $c.n; continue } } finally { Remove-Item -LiteralPath $c.file -Force -ErrorAction SilentlyContinue }
+      Write-KitLeaseLog reclaim slot $c.name @{ branch = "$($c.branch)" } "pool.total: evicted for $(Split-Path $Repo -Leaf)"
+      & $Reserve | Out-Null; return '' }
+    "pool.total $t reached (all repos)"
+  } | Select-Object -Last 1
 }
 function Get-KitSlots([string]$Repo) {
   $rl = Split-Path $Repo -Leaf
@@ -389,14 +410,14 @@ function Invoke-WtLease {   # a free slot of the repo's pool on -Branch (fair qu
   $sdir = Get-KitPath wt-slots -Create; $wdir = Join-Path $sdir 'wait'; New-Item -ItemType Directory -Force $wdir | Out-Null
   $poolLock = Join-Path $sdir "$rl.pool"; $wf = Join-Path $wdir "$(ConvertTo-KitSlug $Agent)-$rl.json"; $since = (Get-KitStamp)
   $slotRoot = if ($Root) { $Root } else { @($KitConf.WorktreeRoots)[0] }
-  $deadline = (Get-Date).AddMinutes($WaitMinutes); $got = $null; $told = $false
+  $deadline = (Get-Date).AddMinutes($WaitMinutes); $got = $null; $told = $false; $wfull = @{ total = '' }   # why the last poll waited at pool.total
   $waitTok = [guid]::NewGuid().ToString('n'); $ownWait = { "$((Read-KitSlotLease $wf).token)" -eq $waitTok }
   Write-KitAtomic $wf (@{ agent = $Agent; repo = $rl; branch = $Branch; since = $since; token = $waitTok; pid = $PID } | ConvertTo-Json -Compress)
   try {
     while (-not $got) {
       $got = Invoke-KitLocked $poolLock {
         if (Test-Path -LiteralPath $wf) { (Get-Item -LiteralPath $wf).LastWriteTime = Get-Date }   # heartbeat: 3 min untouched = a dead waiter
-        if (-not (& $ownWait)) { return $null }   # cancelled between polls: never a slot for a left agent (the check below throws)
+        $wfull.total = ''; if (-not (& $ownWait)) { return $null }   # cancelled between polls: never a slot for a left agent (the check below throws)
         $slots = @(Get-KitSlots $Repo); $byN = @{}; $ls = @{}
         foreach ($s in $slots) { $byN[$s.n] = $s; $ls[$s.n] = Read-KitSlotLease $s.file }
         $reserved = @(foreach ($n in 1..$size) { if (-not $byN[$n]) { $rf = Get-KitSlotFile (Get-KitSlotLeaf $n $rl); $ro = Read-KitSlotLease $rf
@@ -419,14 +440,14 @@ function Invoke-WtLease {   # a free slot of the repo's pool on -Branch (fair qu
           if ($ahead.Count -ge $free.Count + $room) { return $null }   # fair: older waiters first
           foreach ($s in @(@($free | Where-Object { "$(Meta $_.path 'lastbranch')".Trim() -eq $Branch }) + $free)) { if (-not @(Get-WtDirty $s.path).Count) { $pick = $s; break } }   # warm for this branch first, then the lowest
           if (-not $pick) {
-            if (-not $room -or (Test-KitPoolTotalFull)) { return $null }
+            if (-not $room) { return $null }
             $n = @(1..$size | Where-Object { -not $byN[$_] -and $_ -notin $reserved })[0]; $sleaf = Get-KitSlotLeaf $n $rl
             $pick = [pscustomobject]@{ n = $n; name = (Get-KitSlotName $n $rl); path = (Join-Path $slotRoot $sleaf); branch = ''; head = ''; new = $true; file = (Get-KitSlotFile $sleaf) }
           }
         }
         $lease = [ordered]@{ slot = $pick.name; n = $pick.n; repo = $Repo; path = $pick.path; branch = $Branch; since = (Get-KitStamp) } + (New-KitLease $Agent $Session)
-        if ($pick.new) { $lease.creating = $true }
-        Write-KitAtomic $pick.file ($lease | ConvertTo-Json -Depth 5)
+        if ($pick.new) { $lease.creating = $true; if ($wfull.total = Use-KitPoolTotal $Repo { Write-KitAtomic $pick.file ($lease | ConvertTo-Json -Depth 5) }) { return $null } }
+        else { Write-KitAtomic $pick.file ($lease | ConvertTo-Json -Depth 5) }
         $lg = @{}; foreach ($k in $lease.Keys) { $lg[$k] = $lease[$k] }; $lg.at = $since; Write-KitLeaseLog acquire slot $pick.name $lg   # since = when it began to wait
         $pick
       } | Select-Object -Last 1
@@ -434,8 +455,9 @@ function Invoke-WtLease {   # a free slot of the repo's pool on -Branch (fair qu
         # cancelled (board leave / handoff removed the wait, or a newer lease of this agent took it) or its agent left: an orphan never queues ahead of a successor
         if (-not (& $ownWait)) { throw "wt lease cancelled: the $rl wait of $Agent was removed (board leave / handoff) or replaced by a newer lease" }
         if (Test-KitPoolWaiterGone $Agent $since) { throw "wt lease stopped: $Agent left the board (no live row): its successor leases fresh" }
-        if ((Get-Date) -gt $deadline) { throw "no $rl slot free within $WaitMinutes min (all $size leased: wt pool -Repo $rl shows the holders)" }
-        if (-not $told) { "all $size $rl slots are leased; waiting for a release (fair queue) ..."; $told = $true }
+        $wwhy = if ($wfull.total) { "$($wfull.total): no free clean slot of another repo to evict" } else { "all $size leased" }
+        if ((Get-Date) -gt $deadline) { throw "no $rl slot free within $WaitMinutes min (${wwhy}: wt pool shows the holders)" }
+        if (-not $told) { "$rl lease waits: ${wwhy}; waiting for a release (fair queue) ..."; $told = $true }
         Wait-KitPoll 20
       }
     }
@@ -754,9 +776,9 @@ function Sync-KitRepo([string]$Repo, [switch]$DryRun) {
     }
     for ($wi = 0; $wi -lt $size; $wi++) {   # one warm slot at a time: reserved under the lock (a creating lease), made outside it
       $mk = Invoke-KitLocked $pl { $slots = @(Get-KitSlots $Repo); $byN = @{}; foreach ($s in $slots) { $byN[$s.n] = $s }
-        if (@($slots | Where-Object { -not (Read-KitSlotLease $_.file) }).Count -ge $warm -or (Test-KitPoolTotalFull)) { return $null }
+        if (@($slots | Where-Object { -not (Read-KitSlotLease $_.file) }).Count -ge $warm) { return $null }
         $n = @(1..$size | Where-Object { -not $byN[$_] -and -not (Test-Path -LiteralPath (Get-KitSlotFile (Get-KitSlotLeaf $_ $rl))) })[0]; if (-not $n) { return $null }
-        $lf = Get-KitSlotFile (Get-KitSlotLeaf $n $rl); Write-KitAtomic $lf (([ordered]@{ slot = (Get-KitSlotName $n $rl); n = $n; repo = $Repo; creating = $true } + (New-KitLease 'wt-sync')) | ConvertTo-Json -Depth 5)
+        $lf = Get-KitSlotFile (Get-KitSlotLeaf $n $rl); if (Use-KitPoolTotal $Repo { Write-KitAtomic $lf (([ordered]@{ slot = (Get-KitSlotName $n $rl); n = $n; repo = $Repo; creating = $true } + (New-KitLease 'wt-sync')) | ConvertTo-Json -Depth 5) } -NoEvict) { return $null }
         [pscustomobject]@{ n = $n; lf = $lf; p = (Join-Path @($KitConf.WorktreeRoots)[0] (Get-KitSlotLeaf $n $rl)) } } | Select-Object -Last 1
       if (-not $mk) { break }
       try { if (Test-Path -LiteralPath $mk.p) { $r.err = "$($mk.p) exists but is no slot"; break }
