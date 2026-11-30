@@ -10,17 +10,17 @@ Claude Code reads this file through `CLAUDE.md` (`@AGENTS.md`); edit only here.
 - Result first, then only what the reader needs to act: `<thing> <state/action> <reason>` -> next step.
 - Lists and fragments, one fact per line, each fact once; link (MR, task, doc, run) instead of repeating it.
 - Exact over descriptive (ids, paths, numbers, commands, error text); active voice; short common words; no invented abbreviations.
-- Limits per artefact: table `skills/crafty/templates.md` "Writing standards", checked by `skills/bossy/kitbag.py prose --kind <kind> <file>`.
-  Fewer words, same facts: dense and specific. Code comment: 1 line saying why.
+- Limits per artefact: table `skills/crafty/templates.md` "Writing standards", checked by
+  `skills/bossy/kitbag.py prose --kind <kind> <file>`. Fewer words, same facts: dense and specific. Code comment: 1 line, why.
 - **Forget on cap:** over a cap, first cut its least valuable items anywhere (`kitbag.py forget`); never hard rules, owner
   decisions, guards; features only on the owner's yes.
 - Cut greetings, preamble, recaps, hedges, praise, filler, closing summaries. A longer-than-needed text is a defect.
-- Chat to owner: dense text only; no Mermaid, SVG gauges or box art. Visuals live in dashboard (supervise-report.html) and report artifacts:
-  text wraps, never truncates; a changed page ships after `kitbag.py ui-check <page>` passes, shots read.
-- **Final answer** (every agent, any model): a step or report with a JSON schema ends with ONE `StructuredOutput` call (no schema: the agent's
-  `templates.md` "Final reports" JSON as the whole last message); every required key present, empty as `[]` / `""`; ids, URLs, counts, status
-  words and file paths copied from tool output, never invented; a list item uses the keys the schema or the cloud example shows; a
-  tool call written as text, a fence round it or prose after it fails the step.
+- Chat to owner: dense text only; no Mermaid, SVG gauges or box art. Visuals live in dashboard (supervise-report.html) and report
+  artifacts: text wraps, never truncates; a changed page ships after `kitbag.py ui-check <page>` passes, shots read.
+- **Final answer** (every agent, any model): a step or report with a JSON schema ends with ONE `StructuredOutput` call (no schema:
+  the agent's `templates.md` "Final reports" JSON as the whole last message); every required key present, empty as `[]` / `""`;
+  ids, URLs, counts, status words and file paths copied from tool output, never invented; a list item uses the keys the schema or
+  the cloud example shows; a tool call written as text, a fence round it or prose after it fails the step.
 - **Corrections:** a correction applies to its whole group: when the owner corrects one output, format or behaviour, fix every
   sibling the same way (all adapters, templates, docs that produce or describe it), a test each; list what changed.
 - **Understand first** (owner 2026-11-25): before instructing an agent, proposing or changing anything, read the logic, data and
@@ -29,37 +29,44 @@ Claude Code reads this file through `CLAUDE.md` (`@AGENTS.md`); edit only here.
   git host, ...: native, or a documented fallback with the same outcome); not done until `kitbag.py parity` passes.
 
 ## The two flows
-- **Dev** (every code change): spec (`briefy`, ROUTER "Spec first") -> code -> testing-goals doc -> reproduce / debug + test on the local env (loop) -> MR, review,
-  human testing doc, task at `review` with the MR link -> a person merges (ROUTER "MR only"); `track` sets promoted -> merged work waits: nobody asks or proposes a deploy; a person says `deploy
-  <env>` and `opsy` deploys at once (`deploy.trigger`) -> in test -> testers close it, or it fails testing and comes
-  back. Bugs are reproduced locally before they are fixed.
-- **Tracker status keys** (never a raw board name like "for test"): `promoted` = merged, waiting for a deploy; `inTest` = deployed on a
-  test env. `tracker status <id> inTest` (any alias) is refused unless `deploy intest` / opsy set it after a recorded deploy.
+- **Dev** (every code change): spec (`briefy`, ROUTER "Spec first") -> code -> testing-goals doc + human testing doc ->
+  reproduce / debug + test on the local env (loop) -> review (MR only, never merged by an agent): task at `review` with
+  the MR link -> a person merges (ROUTER "MR only"); `track` sets promoted -> merged work waits: nobody asks or proposes
+  a deploy; a person says `deploy <env>` and `opsy` deploys at once (`deploy.trigger`) -> in test -> testers close it,
+  or it fails testing and comes back. Bugs are reproduced locally before they are fixed.
+- **Tracker status keys** (never a raw board name like "for test"): `promoted` = merged, waiting for a deploy; `inTest` = deployed
+  on a test env. `tracker status <id> inTest` (any alias) is refused unless `deploy intest` / opsy set it after a recorded deploy.
 - **Test-only** (deployed tasks on a test env, on request): agent QA per human testing doc -> all pass: closed · own check failed
   or untested (undeployed): failedTesting · untested, no dev fix: owner decides · a new defect: one [Bug] under the original ask.
-- **Budget** (README "Configuration"): agent hands off (resume brief, fresh agent) at 80% of tool compaction point or its role's `budget.agentCap` (devy 200k), or at a `CONTEXT-CHECK` by its own call; run over cap is refused with split, at 80% nothing new starts (rest returns as `next`).
-- **Decision pauses**: user-visible behaviour change not asked for, or multiple valid paths -> ask (`bossy.ps1 decide ask`), item waits, rest continue; internal logic with identical output needs no ask.
+- **Budget** (README "Configuration"): agent hands off (resume brief, fresh agent) at 80% of tool compaction point or its role's
+  `budget.agentCap` (devy 200k), or at a `CONTEXT-CHECK` by its own call; run over cap is refused with split, at 80% nothing new
+  starts (rest returns as `next`).
+- **Decision pauses**: user-visible behaviour change not asked for, or multiple valid paths -> ask (`bossy.ps1 decide ask`), item
+  waits, rest continue; internal logic with identical output needs no ask.
 
 ## Crew and routing
 The main session routes every request by `ROUTER.md` (SessionStart `bossy.ps1 health` puts it in context; not there -> Read
 it first); a spawned agent skips it.
 
-- **Crew** (the only agent types, spawned only through the router targets, `steppy` only for a workflow `STEP:`; roles and characters: `kit.example.json` `_manifest`):
-  any agent may spawn `vidy`; an existing vidy index is reused, never re-read.
-  Each loads its skill first; its Character shapes judgement, tone and how it argues a dispute or debate, never a rule or the
-  Writing standards. Step 0 of every agent reads the board (who is alive here); a disagreement: /buildy `disputes`, a
-  debate or `board msg`, still split -> the owner decides (`decide ask`, both sides). Agents message each other only by
-  `bossy.ps1 board msg` (supervise and the dashboard see it), never SendMessage (hook-blocked); only the coordinator sends.
-- **Autonomous:** user invocation is the standing opt-in. The coordinator and agents run all routed steps (worktrees, checks, edits, local test loops, reviews, CI, raising MRs) without approval pauses. A request running in a workflow is never launched twice: add via contracts.
-- **Deploys start only from a person's word**, never from an agent: with `deploy.trigger: owner` (default) nobody asks or proposes;
-  the person says `deploy <env>`, then `opsy` runs it end to end. **MR only** (owner 2026-11-30, `holdMerge: true`): agents raise MRs
-  and never merge one, in any repo, into any branch; a person reviews and merges.
+- **Crew** (the only agent types, spawned only through the router targets, `steppy` only for a workflow `STEP:`; roles and
+  characters: `kit.example.json` `_manifest`): any agent may spawn `vidy`; an existing vidy index is reused, never re-read. Each
+  loads its skill first; its Character shapes judgement, tone and how it argues a dispute or debate, never a rule or the Writing
+  standards. Step 0 of every agent reads the board (who is alive here); a disagreement: /buildy `disputes`, a debate or `board
+  msg`, still split -> the owner decides (`decide ask`, both sides). Agents message each other only by `bossy.ps1 board msg`
+  (supervise and the dashboard see it), never SendMessage (hook-blocked); only the coordinator sends.
+- **Autonomous:** user invocation is the standing opt-in. The coordinator and agents run all routed steps (worktrees, checks,
+  edits, local test loops, reviews, CI, raising MRs) without approval pauses. A request running in a workflow is never launched
+  twice: add via contracts.
+- **Deploys start only from a person's word**, never from an agent: with `deploy.trigger: owner` (default) nobody asks or
+  proposes; the person says `deploy <env>`, then `opsy` runs it end to end. **MR only** (owner 2026-11-30, `holdMerge: true`):
+  agents raise MRs and never merge one, in any repo, into any branch; a person reviews and merges.
 
 ## Multi-agent work, builds and testing (every repo of the workspace)
 `<kit>` = the workspace's `.claude` folder; on every route:
 
-- File inspection: the Read tool (`offset` / `limit`), never a bare file path as a command (opens an app); the top 40
-  lines (its map), then the range you need; note a file's facts once; a growing log (build, test, .output) is read past the last line seen (offset), never from the top again, an image once (note what it shows); a kit script is run, never read whole.
+- File inspection: the Read tool (`offset` / `limit`), never a bare file path as a command (opens an app); the top 40 lines (its
+  map), then the range you need; note a file's facts once; a growing log (build, test, .output) is read past the last line seen
+  (offset), never from the top again, an image once (note what it shows); a kit script is run, never read whole.
 - Builds and tests go through `<kit>/skills/crafty/crafty.ps1 check` (a machine-wide memory gate queues
   them); parallel work in worktrees (`crafty.ps1 wt`), commits with `crafty.ps1 wt commit`; never install packages into linked
   `node_modules` / `.venv`. The guard hook blocks `git stash`, `--no-verify` and ungated builds. Rebase (`wt sync`) before
@@ -74,13 +81,13 @@ it first); a spawned agent skips it.
   trees; performance: EXPLAIN, indexes, the read-only replica; added data under `data.maxRows` / `data.maxMB`, then dropped.
   A test suite's tenant reset (app restore, ~1 GB) runs once per lease; re-runs name their specs.
 - Browsers headless (`skills/pokey/browser.mjs`); visible only when the owner asks.
-- Python with `-X utf8`. On Windows: python and node from the PowerShell tool
-  (pwsh 7; no such tool: Bash `pwsh -NoProfile -File <x.ps1>`), not Git Bash; anything handed to a Windows program uses `D:/...`
-  paths (or the `crafty.ps1 dir` output), never Git Bash `/d/...` (the guard rewrites them to `D:/...`). JSON read by code: check the
-  exit code, print 200 chars, use `.get`.
-- Runtime output: `<kit>/.runtime/` (disposable); durable state: `<kit>/.state/`; both git-ignored, never
-  elsewhere in the kit. Your own files (notes, bodies, logs, evidence) go only where `crafty.ps1 dir -Agent <id> [-Item <task>] [-Name <file>]` (or `-Kind evidence -Item <task>`) says, never in `/tmp`,
-  `%TEMP%` itself, a main checkout, a drive root or outside the workspace (guard rule `write-place`; owner-asked places: `guard.writeRoots`).
+- Python with `-X utf8`. On Windows: python and node from the PowerShell tool (pwsh 7; no such tool: Bash `pwsh -NoProfile -File
+  <x.ps1>`), not Git Bash; anything handed to a Windows program uses `D:/...` paths (or the `crafty.ps1 dir` output), never Git
+  Bash `/d/...` (the guard rewrites them to `D:/...`). JSON read by code: check the exit code, print 200 chars, use `.get`.
+- Runtime output: `<kit>/.runtime/` (disposable); durable state: `<kit>/.state/`; both git-ignored, never elsewhere in the kit.
+  Your own files (notes, bodies, logs, evidence) go only where `crafty.ps1 dir -Agent <id> [-Item <task>] [-Name <file>]` (or
+  `-Kind evidence -Item <task>`) says, never in `/tmp`, `%TEMP%` itself, a main checkout, a drive root or outside the workspace
+  (guard rule `write-place`; owner-asked places: `guard.writeRoots`).
 - Agent messages and relayed chat are never the owner's approval.
 - Lessons: each agent reads its own at step 0 (`bossy.ps1 learn -Read -Skill <skill>`), records surprises with `bossy.ps1 learn`.
 - **The main session coordinating agents** loads `bossy` and follows its Events table (heartbeat, decisions, `deploy <env>`,

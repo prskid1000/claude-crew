@@ -238,7 +238,8 @@ run({ runDir: 'C:/runs/R7', ..._kl, maxMinutes: 30, apiParallel: 1, items: [_ite
 '@
 Expect-Each (Invoke-Js tc-timecap $jsTc (Join-Path $src 'workflows/testy.js')) 'testy run time cap: #' 'tc-cap' -Show 8
 Remove-TestKit $k
-# spec first (owner 2026-11-30): R5 and R6 both start with briefy; a product decision is asked before devy
-$specRouter = Get-Content (Join-Path $src 'ROUTER.md') -Raw
-Expect 'router: "Spec first" names briefy for R5 and R6 and decide ask before devy; R6 points to it' ($specRouter -match '(?s)\*\*Spec first\*\*[^\n]*R5 and R6[^\n]*`briefy`.*?decide ask` first; no `devy` until' -and $specRouter -match '\| R6 \|[^\n]*direct after the spec step')
+# spec first (owner 2026-11-30): R5 and R6 both start with a briefy spec; devy writes both testing docs after the code (owner
+# 2026-11-30, not before it); a product decision is asked before devy; AGENTS.md Dev flow and crafty step 1 say the same
+$specRouter = Get-Content (Join-Path $src 'ROUTER.md') -Raw; $specAgents = Get-Content (Join-Path $src 'AGENTS.md') -Raw; $specCrafty = Get-Content (Join-Path $src 'skills/crafty/SKILL.md') -Raw
+Expect 'router: "Spec first" names briefy for R5 and R6, the testing docs by devy after the code, decide ask before devy; R6, AGENTS.md Dev and crafty step 1 follow it' ($specRouter -match '(?s)\*\*Spec first\*\*[^\n]*R5 and R6[^\n]*`briefy` spec before any devy work.*?devy writes the testing-goals doc and the human testing doc after the code.*?decide ask` first; no `devy` until' -and $specRouter -notmatch 'spec \+ testing-goals doc' -and $specRouter -match '\| R6 \|[^\n]*direct after the spec step' -and $specAgents -match '(?s)spec \(`briefy`, ROUTER "Spec first"\) -> code -> testing-goals doc \+ human testing doc ->\s+reproduce' -and $specCrafty -match '# 1\. no briefy spec \(R6 too\) -> stop, ask')
 Complete-Tests
