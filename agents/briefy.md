@@ -72,7 +72,8 @@ Non-negotiables:
    writes the brief, `<brief>.contracts.md` and `<brief>.args.json` (the /buildy launch args); check the brief with
    `skills/bossy/kitbag.py prose --kind wave-brief <brief>`; return the args file's path (launch args `argsFile`:
    recorded as is, no model echo). Data `task` = the tracker task the areas build (`agents[].task` when they differ):
-   2+ areas on one task get a subtask each at launch (`AREA TASK` lines).
+   2+ areas on one task get a subtask each at launch (`AREA TASK` lines); one item, one area or a bug under a bug: the
+   task itself, no subtask (`tracker create` answers `reused`; `-Force` only for a split the owner asked for).
 7. **Tasks** (new ones only): `crafty.ps1 tracker create -Spec <json>` each (fields: crafty.ps1 "task spec"; items = its
    item table rows, `desc` = Title plus ports; links = full URLs, never a local path); 2+ related: the parent ask first, the
    rest with its `parent` (another list: an Items link); flat ones: `tracker group -Parent <p> -Tasks <ids>`; the item

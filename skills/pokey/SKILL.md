@@ -89,7 +89,7 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
 
 **Result rule** (finalize applies it per task; the same for agents and people):
 all pass -> **closed** · an own check FAILED or not all tested -> **failedTesting** (fallback `inProgress` + comment),
-one QA comment (no doc link) names failed / untested checks, why; NO new task · a new defect -> ONE `[Bug] <product> —
+one QA comment (no doc link) names failed / untested checks, why; NO new task · a different defect -> ONE `[Bug] <product> —
 <first defect> (+n)` under the ask (one open collector; known `signature`: duplicate line); verify `inconclusive` + no
 request named: WATCH, no [Bug] · `knownBug` FAIL: not own, no task, "Seen again" line · PENDING: open.
 
