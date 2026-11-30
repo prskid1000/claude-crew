@@ -120,8 +120,12 @@ $mk = { param($i, $t) [pscustomobject]@{ iid = $i; title = $t; source_branch = "
 function Invoke-HostVerb($v, $p) { if ($v -eq 'mr.list') { @((& $mk 1 'ci: runner'), (& $mk 2 'chore: pipeline'), (& $mk 3 'feat: y')) } elseif ($v -eq 'mr.changes') { @{ changes = @(@{ new_path = $(if ($p.n -eq 2) { '.gitlab-ci.yml' } else { 'src/a.ts' }) }) } } }
 $KitConf.TrackerRepos = @('a'); $s = @{ hostUser = @{ at = "$n"; v = 'u' } }; $f = Get-KitUntrackedMrFlag $s $n
 "uc:$("$($f.what)" -match 'a!3' -and "$($f.what)" -notmatch 'a!1 |a!2 ')"
+$global:chg = 0; function Invoke-HostVerb($v, $p) { if ($v -eq 'mr.list') { @((& $mk 1 'ci: runner'), (& $mk 2 'chore: pipeline'), (& $mk 3 'feat: y')) } elseif ($v -eq 'mr.changes') { $global:chg++; @{ changes = @(@{ new_path = $(if ($p.n -eq 2) { '.gitlab-ci.yml' } else { 'src/a.ts' }) }) } } }
+$s = @{ hostUser = @{ at = "$n"; v = 'u' } }; $f = Get-KitUntrackedMrFlag $s $n; $c1 = $global:chg; $s.untrackedMrs.repos.Remove('a'); $f = Get-KitUntrackedMrFlag $s $n.AddMinutes(1)
+"uc2:$($c1):$($global:chg):$("$($f.what)" -match 'a!3')"
 '@ @($O)
 Expect "supervise: CI-only MRs (title ci:, or only CI config files) need no task: no untracked WATCH for them ($uc)" (@($uc | Where-Object { "$_" -eq 'uc:True' }).Count -eq 1)
+Expect "supervise: a merged MR's CI-only answer is kept: its relist asks mr.changes for no MR again ($(@($uc -match '^uc2:') -join ' '))" ($uc -contains 'uc2:2:2:True')
 # RT2 (retro 1508): pipes -Repo -Branch reads the branch's newest pipeline (a deploy branch) and names its failed job; -Branch alone = usage
 $pb = Invoke-PsTest hg-pipes @'
 . $args[0]; function Get-HostProject([string]$Repo, [switch]$Raw) { $Repo }
