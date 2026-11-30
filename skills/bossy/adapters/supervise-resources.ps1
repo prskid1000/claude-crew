@@ -8,9 +8,9 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L16 builds · L60 supervise · L370 shells · L556 page · L1057 release · L1103 lines · L1130 cleanup · L1197 launch ·
-  L1249 pause · L1368 heartbeat · L1384 sessions · L1443 ci tasks ·
-  L1508 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L16 builds · L60 supervise · L385 shells · L571 page · L1072 release · L1118 lines · L1145 cleanup · L1212 launch ·
+  L1264 pause · L1383 heartbeat · L1399 sessions · L1458 ci tasks ·
+  L1523 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -81,6 +81,21 @@ function Get-KitQaQuestionFlags([datetime]$Now = (Get-Date)) {
       $run = Split-Path $nf.DirectoryName -Leaf
       [pscustomobject]@{ level = 'WATCH'; kind = 'QA QUESTION'; who = "$run $($q.c)"; age = "$([int]$age) min"; problem = $q.x; what = "QA QUESTION · $run $($q.c): $($q.x)"
         action = "Answer it: pokey.ps1 lead-notes add -RunDir $($nf.DirectoryName) -Code $($q.c) -Text '<answer>'" } } }
+}
+# owner 2026-11-30 (8 of 9 tasks sat in test all day): a task a QA run left out with a fix route (pokey prepare LEFT-OUT) until a newer
+# run covers it; a task in test (task index inTestAt) longer than qa.untestedHours that no run started since covers
+function Get-KitQaLeftOutFlags([datetime]$Now = (Get-Date)) {
+  $last = @{}; $runs = @(Get-KitQaRunFiles run.json 3 | ForEach-Object { try { Read-KitText $_.FullName | ConvertFrom-Json } catch { } } | Where-Object started | Sort-Object { [datetimeoffset]"$($_.started)" })
+  foreach ($r in $runs) { $rn = Split-Path "$($r.runDir)" -Leaf
+    foreach ($id in @($r.items.subtasks.id) + @($r.items.task) | Where-Object { $_ }) { $last["$id"] = @{ covered = [datetimeoffset]"$($r.started)" } }
+    foreach ($l in @($r.left | Where-Object { $_.id -and $_.fix })) { $last["$($l.id)"] = @{ run = $rn; reason = "$($l.reason)"; fix = "$($l.fix)" } } }
+  foreach ($id in @($last.Keys | Where-Object { $last[$_].fix } | Sort-Object)) { $l = $last[$id]
+    [pscustomobject]@{ level = 'WATCH'; kind = 'LEFT-OUT'; who = "$id ($($l.run))"; problem = $l.reason; what = "LEFT-OUT $id ($($l.run)): $($l.reason)"; action = "$($l.fix); then /testy again (bossy E6)" } }
+  $hrs = [double](Get-KitParam 'qa.untestedHours')
+  foreach ($tf in @(Get-ChildItem (Get-KitPath tasks) -Filter '*.json' -File -ErrorAction SilentlyContinue)) { $x = Read-KitState $tf.FullName; if (-not $x.inTestAt) { continue }
+    $at = [datetimeoffset]"$($x.inTestAt)"; $h = ($Now - $at.LocalDateTime).TotalHours; if ($h -lt $hrs) { continue }
+    if ($last[$tf.BaseName].covered -and $last[$tf.BaseName].covered -ge $at) { continue }
+    [pscustomobject]@{ level = 'WATCH'; kind = 'IN TEST UNTESTED'; who = $tf.BaseName; age = "$([int]$h) h"; problem = 'no QA run covers it'; what = "IN TEST UNTESTED $($tf.BaseName): $([int]$h) h in test, no QA run since"; action = "Start /testy for it (ROUTER testy row), or fix its LEFT-OUT line" } }
 }
 # every ACT / WATCH flag's age = since its text (Get-KitFlagKey: counts vary) first showed; supervise-state
 # flagSeen keeps first + last seen, unseen 2 h drops (a skipped section keeps its age); a producer's own age wins

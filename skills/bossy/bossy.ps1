@@ -1286,7 +1286,7 @@ foreach ($s in $stale | Where-Object { $_.agent -notin $liveNames -and $_.agent 
 }
 foreach ($x in @(Get-KitPauseFlags @(Read-KitJsonFiles (Get-KitPath pauses)) $active $runTotal)) { Flag $x.level $x.what $x.action }
 # local, so before network sections; STUCK = a flag
-Phase 'status rows'; $rows = @(Get-KitStatusRows $now $runScope); foreach ($x in @(@(Get-KitStuckFlags $rows $now $idleMin) + @(Get-KitQaQuestionFlags $now))) { [void]$flags.Add($x) }
+Phase 'status rows'; $rows = @(Get-KitStatusRows $now $runScope); foreach ($x in @(@(Get-KitStuckFlags $rows $now $idleMin) + @(Get-KitQaQuestionFlags $now) + @(Get-KitQaLeftOutFlags $now))) { [void]$flags.Add($x) }
 # a subagent that returned but never left: left, never STUCK
 foreach ($r in @($rows | Where-Object { $AutoFix -and $_.session -and $_.done -eq 'turn complete' -and "$($_.tx)" -match '[\\/]subagents[\\/]' -and $_.last -and ($now - [datetime]$_.last).TotalMinutes -ge $bm })) {
   foreach ($e in @($entries | Where-Object { $_.session -eq $r.session -and $_.status -ne 'left' })) { & $markLeft $e 'finished'; Flag 'INFO' "auto-fixed: board entry $($e.agent) ($($e.run)) left: its agent returned" 'Nothing to do.' }
