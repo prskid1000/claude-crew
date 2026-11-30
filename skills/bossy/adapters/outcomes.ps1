@@ -771,7 +771,7 @@ function New-KitAreaTasks($A, [string]$RunName, [string]$RecFile) {
         items = @($its | ForEach-Object { $iid = $_; $ti = "$(@($rows | Where-Object { "$($_.id)" -eq $iid } | ForEach-Object title)[0])"; [ordered]@{ code = $iid; desc = $(if ($ti) { $ti } else { $area }) } })
         acceptance = @("Items $($its -join ', ') meet the parent task's acceptance, tested on the local env."); links = @($url); proseOk = 'rendered from the brief' }
       $sf2 = Join-Path (Get-KitTemp) "area-task-$($g.id)-$PID.json"; [IO.File]::WriteAllText($sf2, ($spec | ConvertTo-Json -Depth 6))
-      foreach ($try in 1, 2) { $o = (pwsh -NoProfile -NonInteractive -File $KitCmd.dev tracker create -Spec $sf2 2>&1 | Out-String); $j = try { $o.Substring($o.IndexOf('{')) | ConvertFrom-Json } catch { $null }; if ($j.id -or $o -notmatch 'HTTP 4\d\d' -or $o -match 'checklist') { break } }   # one retry on a 4xx before the task exists; never after a timeout or a checklist failure (the task landed)
+      foreach ($try in 1, 2) { $o = (pwsh -NoProfile -NonInteractive -File $KitCmd.dev tracker create -Spec $sf2 -Force 2>&1 | Out-String); $j = try { $o.Substring($o.IndexOf('{')) | ConvertFrom-Json } catch { $null }; if ($j.id -or $o -notmatch 'HTTP 4\d\d' -or $o -match 'checklist') { break } }   # -Force: 2+ areas are the split (a one-item parent was reused for every area); one retry on a 4xx before the task exists; never after a timeout or a checklist failure (the task landed)
       Remove-Item -LiteralPath $sf2 -ErrorAction SilentlyContinue
       if (-not $j.id) { "AREA TASK $($g.id) FAILED: $("$o" -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)"; continue }
       $map["$($g.id)"] = "$($j.id)"; "AREA TASK $($g.id) $($j.id) $($j.url)"
