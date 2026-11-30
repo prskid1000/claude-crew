@@ -4,12 +4,12 @@ outcomes.ps1: result signals for the learning loop (dot-sourced by bossy.ps1 fro
 (.state/outcomes.jsonl, one row per state change), their summary (tidy prep digest, dashboard Kit internals), owner decision
 patterns -> standing rule proposals; approved rules answer matching decide asks (never deploy, data, prod or customer-visible);
 the retro-due rule, open collisions and the tidy verb (from bossy.ps1: its token cap).
-Usage: & <kit>/skills/bossy/bossy.ps1 tidy prep · decide rules [-Propose] [-Approve <ids|all>] [-Revoke <id>] [-Json]
+Usage: & <kit>/skills/bossy/bossy.ps1 tidy prep · decide rules [-Propose] [-Approve <ids|all>] [-Revoke <id>] [-Text '<owner words>' -By <person>] [-Json]
 Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/board/*.json, .state/decisions.jsonl. Outputs: outcomes.jsonl,
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
-Sections: L15 outcomes · L126 summary · L296 patterns · L333 rules · L452 retro due · L463 tidy · L566 collisions ·
-  L584 decisions · L634 run end · L684 decision loops
+Sections: L15 outcomes · L126 summary · L296 patterns · L333 rules · L460 retro due · L471 tidy · L574 collisions ·
+  L592 decisions · L642 run end · L692 decision loops
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -338,7 +338,7 @@ function Save-KitStandingRules($Rules) {
   if (-not $ok.Count) { Remove-Item -LiteralPath $md -ErrorAction SilentlyContinue; return }
   $null = New-Item -ItemType Directory -Force (Split-Path $md)
   $lines = @('# Standing rules (owner-approved; written by bossy.ps1 decide rules, never by hand)', 'A question that matches one is answered by it: say "standing rule <id>". `decide ask` answers matching asks itself, except deploy, data, prod and customer-visible ones (marked guidance). Revoke: `bossy.ps1 decide rules -Revoke <id>`.', '') +
-    @($ok | ForEach-Object { "- $($_.id): asked `"$($_.question)`" -> `"$($_.answer)`"$(if (-not $_.auto) { ' (guidance: never auto-answered)' })$(if ($_.pick) { " (pick $($_.pick))" }) (evidence $(@($_.evidence) -join ', '); approved $("$($_.approvedAt)".Substring(0, [math]::Min(10, "$($_.approvedAt)".Length))) by $($_.approvedBy))" })
+    @($ok | ForEach-Object { if ($_.text) { "- $($_.id): `"$($_.text)`" (owner words; approved $("$($_.approvedAt)".Substring(0, [math]::Min(10, "$($_.approvedAt)".Length))) by $($_.approvedBy))"; return }; "- $($_.id): asked `"$($_.question)`" -> `"$($_.answer)`"$(if (-not $_.auto) { ' (guidance: never auto-answered)' })$(if ($_.pick) { " (pick $($_.pick))" }) (evidence $(@($_.evidence) -join ', '); approved $("$($_.approvedAt)".Substring(0, [math]::Min(10, "$($_.approvedAt)".Length))) by $($_.approvedBy))" })
   [IO.File]::WriteAllText($md, (($lines -join "`n") + "`n"))
 }
 function Find-KitStandingRule($Rules, [string]$Gate, $Words, [double]$Min = (Get-KitParam 'decide.ruleMatch')) {
@@ -403,8 +403,16 @@ function Get-KitStandingRuleAnswer($Ask, [string]$RuleId = '', [string]$Context 
   $file = Get-KitPath standing-rules; Invoke-KitLocked $file { $rules = @(Read-KitStandingRules); foreach ($x in @($rules | Where-Object id -eq $r.id)) { $x.used = [int]$x.used + 1 }; Save-KitStandingRules $rules }
   "$($fit[0].o.key): $($fit[0].o.label) (standing rule $($r.id))", $r.id
 }
-function Invoke-KitStandingRules([switch]$Propose, [string]$Approve, [string]$Revoke, [string]$By = 'owner', [switch]$Json, [string]$Rule, [string]$Pick) {
+function Invoke-KitStandingRules([switch]$Propose, [string]$Approve, [string]$Revoke, [string]$By = 'owner', [switch]$Json, [string]$Rule, [string]$Pick, [string]$Text) {
   $file = Get-KitPath standing-rules -Create
+  $show = { param($r) if ($r.text) { "`"$($r.text)`" (owner words)" } else { "asked `"$($r.question)`" -> `"$($r.answer)`"" } }
+  if ($Text) {   # owner 2026-11-30: a free-text rule (owner words, no question / answer pair): approved, guidance only (never auto-answers)
+    if ($By -match '^(coordinator|devy|checky|revy|kitty|briefy|rechy|datay|opsy|watchy|vidy|steppy)') { "REFUSED: a standing rule is the owner's words: use -By owner (the coordinator relays them)"; exit 1 }
+    $tr = Invoke-KitLocked $file { $rules = [Collections.Generic.List[object]]@(Read-KitStandingRules)
+      $r = [pscustomobject][ordered]@{ id = (New-KitName rule $Text -Cap 20); status = 'approved'; gate = ''; question = ''; answer = ''; text = $Text; evidence = @(); words = @(); auto = $false; approvedAt = (Get-KitStamp); approvedBy = $By }
+      $rules.Add($r); Save-KitStandingRules @($rules); $r }
+    "APPROVED $($tr.id): $(& $show $tr) (revoke: decide rules -Revoke $($tr.id))"; return
+  }
   if ($Rule -and $Pick) {   # the regex an option label must match for this rule's choice (when its answer words cannot tell)
     if ($By -match '^(coordinator|devy|checky|revy|kitty|briefy|rechy|datay|opsy|watchy|vidy|steppy)') { "REFUSED: a pick is the owner's (or the coordinator relaying one): use -By owner"; exit 1 }
     try { $null = [regex]::new($Pick) } catch { "$Pick is no regex"; exit 2 }
@@ -419,7 +427,7 @@ function Invoke-KitStandingRules([switch]$Propose, [string]$Approve, [string]$Re
       if ($hit.Count) { Save-KitStandingRules $rules }; $hit
     }
     if (-not @($out).Count) { "no standing rule $($ids -join ', ')"; exit 1 }
-    @($out | ForEach-Object { "$($_.status.ToUpper()) $($_.id): asked `"$($_.question)`" -> `"$($_.answer)`"" }); return
+    @($out | ForEach-Object { "$($_.status.ToUpper()) $($_.id): $(& $show $_)" }); return
   }
   if ($Propose) {
     $new = Invoke-KitLocked $file {
@@ -447,7 +455,7 @@ function Invoke-KitStandingRules([switch]$Propose, [string]$Approve, [string]$Re
   }
   $all = @(Read-KitStandingRules); if ($Json) { ConvertTo-Json @($all) -Depth 5; return }
   if (-not $all.Count) { 'no standing rules (decide rules -Propose finds patterns)'; return }
-  $all | ForEach-Object { "$($_.status.ToUpper()) $($_.id)$(if ($_.gate) { " [$($_.gate)]" }): asked `"$($_.question)`" -> `"$($_.answer)`"$(if (-not $_.auto) { ' (guidance)' }) | evidence $(@($_.evidence) -join ', ')$(if ($_.used) { " | used $($_.used)x" })" }
+  $all | ForEach-Object { "$($_.status.ToUpper()) $($_.id)$(if ($_.gate) { " [$($_.gate)]" }): $(& $show $_)$(if (-not $_.auto) { ' (guidance)' }) | evidence $(@($_.evidence) -join ', ')$(if ($_.used) { " | used $($_.used)x" })" }
 }
 # ---- retro due: one rule for health, supervise and report
 function Get-KitRetroSince { $m = Get-KitPath last-retro; if (Test-Path $m) { [datetime](Get-Content $m -Raw).Trim() } else { [datetime]::MinValue } }
