@@ -122,7 +122,7 @@ $gf = Invoke-PsTest gitfetch '. $args[0]; $d = $args[1]; git init -q $d; git -C 
 Expect 'Invoke-GitFetch: a failed fetch is not memoized' (($gf -join ',') -eq 'False,True')
 if ($IsWindows) {   # Stop-KitProcessTree: child first, root last (a root killed first: a starting child's FailFast popup)
   $tkF = Join-Path (Kd) 'tree-parent.ps1'; Set-Content $tkF '$treeOut = pwsh -NoProfile -Command "Start-Sleep 60"; $treeOut'
-  $tkP = Start-Process pwsh -ArgumentList '-NoProfile', '-File', $tkF -PassThru -WindowStyle Hidden; $tkC = $null
+  $tkP = Start-Process pwsh -ArgumentList '-NoProfile', '-File', $tkF -PassThru @TkHide; $tkC = $null
   for ($i = 0; $i -lt 150 -and -not $tkC; $i++) { $tkC = Get-CimInstance Win32_Process -Filter "ParentProcessId=$($tkP.Id) AND Name='pwsh.exe'" -ErrorAction SilentlyContinue | Select-Object -First 1; if (-not $tkC) { Start-Sleep -Milliseconds 200 } }
   $tkCp = Get-Process -Id $tkC.ProcessId; $null = $tkCp.Handle; & { . (Lib); Stop-KitProcessTree $tkP }; $null = $tkP.WaitForExit(10000); $null = $tkCp.WaitForExit(10000)
   Expect "Stop-KitProcessTree: a pwsh child and its root gone, the child first ($($tkCp.ExitTime.ToString('HH:mm:ss.fff')) <= $($tkP.ExitTime.ToString('HH:mm:ss.fff')))" ($tkP.HasExited -and $tkCp.HasExited -and $tkCp.ExitTime -le $tkP.ExitTime)

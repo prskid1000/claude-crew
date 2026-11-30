@@ -177,7 +177,7 @@ if ($IsWindows) {
   '$PID | Set-Content (Join-Path $PSScriptRoot "area.pid"); Start-Sleep 120' | Set-Content "$wdT/slow.tests.ps1"
   $wdR = foreach ($wdHow in 'starter', 'run', 'detached') {
     Remove-Item "$wdT/area.pid" -ErrorAction SilentlyContinue
-    $wdS = Start-Process $pwshExe -ArgumentList '-NoProfile', '-Command', "& '$pwshExe' -NoProfile -File '$wdT/kit-tests.ps1' -Area slow$(if ($wdHow -eq 'detached') { ' -Detached' })" -WindowStyle Hidden -PassThru
+    $wdS = Start-Process $pwshExe -ArgumentList '-NoProfile', '-Command', "& '$pwshExe' -NoProfile -File '$wdT/kit-tests.ps1' -Area slow$(if ($wdHow -eq 'detached') { ' -Detached' })" @TkHide -PassThru
     for ($i = 0; $i -lt 5 * (Get-TestBound 60) -and -not (Test-Path "$wdT/area.pid"); $i++) { Start-Sleep -Milliseconds 200 }   # a loaded full run started the area after 30 s ("starter:no area")
     $wdA = [int]"$(Get-Content "$wdT/area.pid" -ErrorAction SilentlyContinue)"; $wdP = [int](Get-CimInstance Win32_Process -Filter "ProcessId=$wdA").ParentProcessId
     Stop-Process -Id $(if ($wdHow -eq 'run') { $wdP } else { $wdS.Id }) -Force
@@ -211,7 +211,7 @@ Expect "kit-tests: an area or harness that does not parse -> no area runs, exit 
 Expect "kit-tests: areas run in the kit under test, whatever the caller's cwd" ($cwo -match "(?m)^cwd $([regex]::Escape((Resolve-Path $cd).Path))\s*$" -and (Get-Location).Path -ne (Resolve-Path $cd).Path)
 # K95: area slots are machine-wide: while another process holds every slot, an area waits, then runs
 $sd = New-Item -ItemType Directory -Force (Join-Path (Kd) 'slots'); $env:KIT_TESTS_SLOT_DIR = $sd.FullName
-$sh = Start-Process $pwshExe -ArgumentList '-NoProfile', '-Command', "`$h = 1..(2 * [Environment]::ProcessorCount) | ForEach-Object { [IO.File]::Open('$sd/' + `$_ + '.slot', 'OpenOrCreate', 'ReadWrite', 'None') }; 'x' | Set-Content '$sd/held'; `$d = (Get-Date).AddSeconds(120); while (-not (Test-Path '$sd/waiting') -and (Get-Date) -lt `$d) { Start-Sleep -Milliseconds 100 }; (Get-Date).ToUniversalTime().Ticks | Set-Content '$sd/freed'" -WindowStyle Hidden -PassThru
+$sh = Start-Process $pwshExe -ArgumentList '-NoProfile', '-Command', "`$h = 1..(2 * [Environment]::ProcessorCount) | ForEach-Object { [IO.File]::Open('$sd/' + `$_ + '.slot', 'OpenOrCreate', 'ReadWrite', 'None') }; 'x' | Set-Content '$sd/held'; `$d = (Get-Date).AddSeconds(120); while (-not (Test-Path '$sd/waiting') -and (Get-Date) -lt `$d) { Start-Sleep -Milliseconds 100 }; (Get-Date).ToUniversalTime().Ticks | Set-Content '$sd/freed'" @TkHide -PassThru
 for ($i = 0; $i -lt 10 * (Get-TestBound 30) -and -not (Test-Path "$sd/held"); $i++) { Start-Sleep -Milliseconds 100 }
 '(Get-Date).ToUniversalTime().Ticks | Set-Content (Join-Path $PSScriptRoot "s.at"); ''PASS s''' | Set-Content "$cd/tests/s.tests.ps1"; $so = (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Area s).out; Remove-Item Env:KIT_TESTS_SLOT_DIR
 $sh.WaitForExit(); $sAt = [long]"$(Get-Content "$cd/tests/s.at" -ErrorAction SilentlyContinue)"; $sFree = [long]"$(Get-Content "$sd/freed" -ErrorAction SilentlyContinue)"

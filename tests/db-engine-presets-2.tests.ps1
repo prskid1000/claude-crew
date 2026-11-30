@@ -98,7 +98,7 @@ INSERT INTO fa.o VALUES (1, 'a é', 1.5), (2, NULL, 2), (3, 'c', 3); INSERT INTO
   # the temp watchdog: a session holding temp (an InnoDB temp table) is listed by dbtemp and killed above db.tempMaxGB; doctor rows
   Expect "doctor: ibtmp1 without a max, max_execution_time 0, slow log off, the datadir outside storage.watch = WARN ($(($doc -split "`n" | Where-Object { $_ -match 'db temp' }) -join ' / '))" ($doc -match 'db temp: ibtmp1 has no max' -and $doc -match 'db temp: max_execution_time 0' -and $doc -match 'db temp: slow_query_log OFF' -and $doc -match 'db temp: storage.watch lacks the db datadir (/|[A-Za-z]:\\[^\\])')
   $tq = Join-Path $k3 'temp.sql'; "CREATE TEMPORARY TABLE fa.tt (id int primary key auto_increment, p varchar(1000)) ENGINE=InnoDB; INSERT INTO fa.tt (p) SELECT REPEAT('x', 1000) FROM information_schema.COLUMNS a, information_schema.COLUMNS b LIMIT 20000; SELECT SLEEP(120);" | Set-Content $tq
-  $hold = Start-Process mysql -ArgumentList "-h 127.0.0.1 -P $port -u root" -RedirectStandardInput $tq -WindowStyle Hidden -PassThru
+  $hold = Start-Process mysql -ArgumentList "-h 127.0.0.1 -P $port -u root" -RedirectStandardInput $tq @TkHide -PassThru
   for ($i = 0; $i -lt 30 -and -not ("$(Q "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE INFO LIKE 'SELECT SLEEP%'")" -eq '1'); $i++) { Start-Sleep 1 }
   $ls = @(Px $L3 dbtemp -Env s 2>&1); $top = @($ls | Where-Object { $_ -match '^\d+ \d' })[0]
   & $J @{ localEnv = @{ envs = @{ s = @{ services = @(); db = @{ engine = 'mysql'; port = $port; user = 'root'; schemas = @('fa', 'fb'); tempMaxGB = 0.005 } } } } } (Join-Path $k3 'skills/crafty/kit.local.json') 8

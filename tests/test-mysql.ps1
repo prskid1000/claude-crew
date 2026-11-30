@@ -97,7 +97,7 @@ function Start-TestMySql([switch]$Binlog) {   # -Binlog: kept for callers; the o
       $fp = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $fp.Start(); $tmPort = $fp.LocalEndpoint.Port; $fp.Stop()   # an OS-picked free port
       # its own tmpdir: the starting area's %TEMP% is deleted when that area ends, the server outlives it (InnoDB "Cannot create temporary merge file")
       $tmTmp = Join-Path $tmHome 'tmp'; New-Item -ItemType Directory -Force $tmTmp | Out-Null
-      $tmProc = Start-Process $tmExe -ArgumentList "--no-defaults `"--datadir=$tmData`" `"--tmpdir=$tmTmp`" --port=$tmPort --bind-address=127.0.0.1 --mysqlx=OFF $tmOpts" -WindowStyle Hidden -PassThru
+      $TkHide = if ($IsWindows) { @{ WindowStyle = 'Hidden' } } else { @{} }; $tmProc = Start-Process $tmExe -ArgumentList "--no-defaults `"--datadir=$tmData`" `"--tmpdir=$tmTmp`" --port=$tmPort --bind-address=127.0.0.1 --mysqlx=OFF $tmOpts" @TkHide -PassThru
       for ($i = 0; $i -lt 60 -and -not (Test-TestMySqlPort $tmPort); $i++) { Start-Sleep 1 }
       $St = @{ server = (Get-TestProcStamp $tmProc.Id); port = $tmPort; key = $tmKey; data = $tmData; holders = $tmOthers; owner = $tmHolder; lock = $St.lock; starts = @(@($St.starts) + $tmHolder | Where-Object { "$_" -match '^\d+:\d+$' } | Select-Object -Last 20) }
       Save-TestMySqlState $tmHome $St

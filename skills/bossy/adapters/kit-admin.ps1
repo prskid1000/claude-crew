@@ -168,7 +168,7 @@ function Get-KitHealthLinesAudit {
 # ---- browser policy: setup lines (bossy.ps1 setup [-BrowserPolicy [-Undo] [-Clean]])
 # browsers.chromePolicies -> HKCU\Software\Policies\<key> (this user's hive, admin-only ACL): test Chromium downloads no AI / optimization-guide models
 # (e.g. Google/Chrome: GenAILocalFoundationalModelSettings 1 + ComponentUpdatesEnabled 0)
-function Set-KitBrowserPolicy([switch]$Undo, [string]$Root = 'HKCU:\Software\Policies') {
+function Set-KitBrowserPolicy([switch]$Undo, [string]$Root = 'HKCU:\Software\Policies') {   # arch-ok: a default string; the body returns first off Windows
   $pol = Get-KitSetting 'browsers.chromePolicies' $null
   if (-not $pol -or -not @(Get-KitProps $pol).Count) { return $null }
   if (-not $KitIsWindows) { return 'browser policies: HKCU only (Windows); elsewhere use the OS policy store (Linux /etc/opt/chrome/policies/managed, macOS managed preferences)' }

@@ -45,7 +45,7 @@ Expect-Cases @(
 )
 
 # local-ai lease: one job per server; a second waits, gives up at its limit, gets it once the holder dies
-$hold = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru -WindowStyle Hidden
+$hold = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru @TkHide
 $lt = @"
 . '$(Lib)'
 `$f = Get-KitLocalAiFile 'local-stt'
@@ -136,12 +136,12 @@ class H(http.server.BaseHTTPRequestHandler):
         self.send_response(200); self.end_headers(); self.wfile.write(json.dumps({'text': 'the save failed with an error'}).encode())
 http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
 "@
-  $fake = Start-Process $py -ArgumentList '-X', 'utf8', $srv, $port, $plog -PassThru -WindowStyle Hidden; Start-Sleep -Milliseconds 800
+  $fake = Start-Process $py -ArgumentList '-X', 'utf8', $srv, $port, $plog -PassThru @TkHide; Start-Sleep -Milliseconds 800
   & $J @{ gpu = @{ exclusive = @{ emulator = @{} } }; media = @{ stt = @{ baseUrl = "http://127.0.0.1:$port"; ramGB = 0.1 } } } $cfgF
   $talk = Join-Path (Kd) 'talk.mp4'
   & $ff.Source -v error -y -f lavfi -i 'color=c=white:s=320x180:d=4:r=10' -f lavfi -i 'sine=frequency=440:duration=4' -vf "drawbox=x=40:y=40:w=80:h=40:color=red:t=fill:enable='gte(t,2)'" -pix_fmt yuv420p -shortest $talk 2>&1 | Out-Null
   Set-Content (Join-Path (Kd) 'other.vtt') "WEBVTT`n`n00:00.000 --> 00:02.000`nnot this video"
-  $emu = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 120' -PassThru -WindowStyle Hidden
+  $emu = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 120' -PassThru @TkHide
   $null = Invoke-PsTest 'gpu-emu' ". '$(Lib)'; `$null = Use-KitGpu -Kind emulator -Holder L1 -ProcessId $($emu.Id) -WaitMinutes 0"
   $i3 = Invoke-TestScript $Q evidence index $talk -WaitMinutes 0 -Json; $j3 = try { $i3.out.Substring($i3.out.IndexOf('{')) | ConvertFrom-Json } catch { $null }
   $md3 = if ($j3) { Get-Content $j3.index -Raw } else { '' }

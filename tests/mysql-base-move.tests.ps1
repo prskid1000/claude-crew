@@ -135,7 +135,7 @@ $s = Read-TestMySqlState $Dir; $s.lock.run = $(if ($Run -eq 'self') { $s.lock.ho
 '@
 $tmTake = foreach ($tmCase in @('1:1', 0, 0.5), @('self', 20, 0.05)) {
   Remove-Item (Join-Path $tmLd 'held') -ErrorAction SilentlyContinue
-  $tmHp = Start-Process $pwshExe -ArgumentList '-NoProfile', '-File', $tmHs, $tmLd, $tmCase[0], $tmCase[1], (Join-Path $PSScriptRoot 'test-mysql.ps1') -WindowStyle Hidden -PassThru
+  $tmHp = Start-Process $pwshExe -ArgumentList '-NoProfile', '-File', $tmHs, $tmLd, $tmCase[0], $tmCase[1], (Join-Path $PSScriptRoot 'test-mysql.ps1') @TkHide -PassThru
   for ($i = 0; $i -lt 100 -and -not (Test-Path (Join-Path $tmLd 'held')); $i++) { Start-Sleep -Milliseconds 200 }
   @(& { try { (Enter-TestMySqlLock $tmLd $tmCase[2]).Dispose(); 'got' } catch { "threw $($_.Exception.Message)" } } 3>&1) -join ' / '
   try { $tmHp.Kill($true) } catch {} }
@@ -156,7 +156,7 @@ $tmRow = [regex]::Match((Get-Content (Join-Path $src 'skills/bossy/STATE.md') -R
 Expect "test-mysql.ps1: its starter stops the server, another starter's stays, a run that never held it ends without the lock; server.json has the schema keys ($($tmOwn -join ' ; ') | $($tmRow -join ' '))" (
   $tmOwn[0] -eq "|$tmPar" -and $tmOwn[1] -eq "1:1|$tmPar" -and $tmOwn[2] -eq '1:1|0 s' -and $tmOwn[3] -eq '1:1|True' -and $tmRow.Count -ge 3 -and -not @($tmRow | Where-Object { -not $tmS.ContainsKey($_) }).Count)
 # a server.json that lost its server (moved aside): the mysqld on the same data dir is ended before a start; one on another dir stays
-$tmLost = @(1, 2 | ForEach-Object { Start-Process $pwshExe -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -WindowStyle Hidden -PassThru })
+$tmLost = @(1, 2 | ForEach-Object { Start-Process $pwshExe -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' @TkHide -PassThru })
 $tmLostP = @($tmLost | ForEach-Object { [pscustomobject]@{ ProcessId = $_.Id; ParentProcessId = 1; CommandLine = "mysqld.exe --no-defaults `"--datadir=D:\k$($_.Id -eq $tmLost[1].Id)\.state\kit-tests\mysql`"" } })
 $tmGot = @(Stop-TestMySqlLost 'D:/kFalse/.state/kit-tests/mysql/' $tmLostP); Start-Sleep -Milliseconds 300
 Expect "test-mysql.ps1: a mysqld on the one data dir that server.json lost is ended, another dir's stays ($($tmGot -join ','))" ($tmGot.Count -eq 1 -and $tmGot[0] -eq $tmLost[0].Id -and $tmLost[0].HasExited -and -not $tmLost[1].HasExited)
