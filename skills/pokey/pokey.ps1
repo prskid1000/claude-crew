@@ -1420,6 +1420,15 @@ function Get-QaGuideDocUrl([string]$Description, $Track, $Spec) {
 }
 
 # ---- prepare: a test-only run from a job (lead.md L1 Selection): run.json, lead-notes.md skeleton, Left out; -RunDir: print it
+# a left-out task's fix route (owner 2026-11-30: 8 of 9 tasks sat in test all day, the reasons only in lead-notes.md); '' = nothing to fix
+function Get-QaLeftOutFix([string]$Id, [string]$Why) {
+  switch -Regex ($Why) {
+    '^no MRs' { "devy (track): link its MRs: bossy.ps1 track add -Task $Id -Mrs <repo>!<iid>" }
+    '^no ".*" link' { "devy (finish): write the human testing doc and link it on $Id (crafty ship.md finish)" }
+    '^not readable' { "coordinator: check the task id $Id in the tracker" }
+    '^(no )?qa\.targets' { "kitty: a qa.targets rule for $Id's repos (kit.local.json)" }
+    default { '' } }   # not live / waits on / other product: a person's deploy word, nothing to fix
+}
 # kept testing doc -> the run's guide: its head + the newest "## <env> run <date>" / "## Round <n> — <date>" section without its
 # "### Evidence index", older runs only named (owner 2026-11-22: a 1494-line guide filled testers' context; 2026-11-25: one run's
 # 76 evidence links + a Round section = 8k tokens per tester read)
@@ -1491,7 +1500,7 @@ $gSpec = Get-QaGuideDocSpec
 $items = [Collections.Generic.List[object]]::new(); $left = [Collections.Generic.List[object]]::new(); $byDoc = @{}
 foreach ($tid in @($cand.Keys)) {
   $tk = Get-TrackerTask $tid; $nm = "$($tk.name)"
-  $out = { param($Why) $left.Add([ordered]@{ id = $tid; name = $nm; reason = $Why }) }
+  $out = { param($Why) $left.Add([ordered]@{ id = $tid; name = $nm; reason = $Why; fix = (Get-QaLeftOutFix $tid $Why) }) }
   if (-not $nm) { & $out 'not readable in the tracker'; continue }
   if ($owner -and -not (@($tk.assignees) -contains $owner)) { continue }
   # 2. MRs (tracking, else MR links in the description) and the human testing doc
@@ -1545,6 +1554,10 @@ $ln = @("# Lead notes: $(Split-Path $dir -Leaf)", "**Result:** $($items.Count) i
   @($left | ForEach-Object { "| $($_.id) $(& $cell $_.name) | $(& $cell $_.reason) |" }) + @('', '## Answers (newest last)', '')
 Write-KitAtomic "$dir/lead-notes.md" (($ln -join "`n") + "`n")
 "prepared $dir`: $($items.Count) item(s), $($left.Count) left out of $($cand.Count) (lists $nList, tracked off-list $nTracked)"
+$lfx = @($left | Where-Object fix); foreach ($l in $lfx) { "LEFT-OUT $($l.id): $($l.reason) -> $($l.fix)" }
+if ($lfx.Count) {   # the coordinator acts at once (bossy E6); supervise repeats it as a WATCH until a run covers the task
+  $lmsg = "LEFT-OUT $($lfx.Count) task(s) of $(Split-Path $dir -Leaf): $(@($lfx | ForEach-Object { "$($_.id) $($_.reason) -> $($_.fix)" }) -join ' · ')"
+  $null = try { & (Join-Path $KitConf.Kit 'skills/bossy/bossy.ps1') board msg -Agent (Split-Path $dir -Leaf) -To coordinator -Text $(if ($lmsg.Length -gt 1900) { $lmsg.Substring(0, 1900) } else { $lmsg }) 2>&1 } catch { } }
 & $printRun $run
 }
 # testers ask and the lead answers in lead-notes.md: one line each under "## Answers (newest last)"
