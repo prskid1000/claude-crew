@@ -3,6 +3,7 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 (adds the git-ignored LESSONS.local.md). Retired lines: `bossy.ps1 learn -History` (git + `.state`). Managed by `bossy.ps1 learn` (`-When -Do -Why`).
 
 ## bossy
+- a testy / buildy run is closed with launch -Done -> let its Learn phase finish first; -Done before it keeps only an auto friction signal, not the agents' lessons (3 runs in 2026-11-27 (testy-deploy3, buildy-site-theme, testy-overnight-silverline)
 - a deploy plan or script whose final JSON you need -> run it in the foreground with a timeout, not as a background task (background run lost the JSON 3x; monitor waited on unsettled output, ENOENT on the task file)
 - supervise flags a SHELL ORPHAN whose owner agent still shows on the board -> check the board row and its last beat before taskkill /T; kill only when the agent is gone (taskkill /T on checky-R2 pid 32160 cut a live agent)
 - A consumer MR waits on producer MRs -> register EVERY producer with `bossy.ps1 track add -MergeAfter '<web>!<iid>><api>!<iid>'` before any merge, read the printed list back, confirm API MRs merged before QA, never merge a consumer by hand (a consumer merged first broke QA). (9×)
@@ -177,6 +178,8 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - A review sheet of 100+ items -> split verification across read-only agents by surface plus one endpoint-inventory agent, each writing one fixed-shape file, then merge (one agent ran out of context). (1x)
 - Launch args mode -> feature, bugfix or resume; map a new-work ask to feature (buildy.js rejects anything else, e.g. build, at once). (1x)
 ## opsy
+- deploy plan on a new target -> pass the branch diff's MRs (git log --merges) with -Mrs; the plan lists only kit-tracked MRs (4 of 7 MRs missed)
+- counting errors in a deployed app log -> read one real error line first and grep its exact marker ('-ERROR ' has no leading space); a fresh instance logs a cold-start burst (' ERROR ' counted 0 of 268 errors)
 ## watchy
 ## rechy
 - a search or fetch returns a large page or list -> narrow it (filter, range, one section) and note the facts once (rechy bigresult 118k + reread 111k tokens in 5 runs)

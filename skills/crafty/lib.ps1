@@ -2,7 +2,7 @@
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
 Sections: L12 paths · L98 state · L179 config · L268 OS · L476 leases · L919 status · L1109 tracker · L1438 prior ·
-  L1457 ask bugs · L1656 deploy words · L1699 git-host · L1896 kitlog · L2008 params · L2313 entry-scripts
+  L1457 ask bugs · L1656 deploy words · L1699 git-host · L1896 kitlog · L2008 params · L2316 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -2144,7 +2144,10 @@ function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxVa
     $st = Read-KitParams -Strict; foreach ($n in 'byKey', 'pins', 'approved', 'queue') { if ($st[$n] -isnot [Collections.IDictionary]) { $st[$n] = @{} } }
     if ($Due -and $st.lastPass -and ($now - [datetime]$st.lastPass).TotalMinutes -lt 15) { return }
     $since = if ($st.cursor) { [datetime]$st.cursor } else { $now.AddDays(-30) }
-    foreach ($o in @(Read-KitLog params $since.AddDays(-1) | Where-Object { $_.event -in 'obs', 'trig' -and [datetime]$_.at -gt $since } | Sort-Object { [datetime]$_.at })) {
+    # a pass reads 1500 rows from the cursor on, never older than 24 h (a 3-day backlog read whole took 40 s per pass, the 3 s deadline
+    # then stopped it before the first row: the cursor never moved)
+    if ($st.cursor) { $floor = $now.AddHours(-24); if ($since -lt $floor) { $since = $floor } }
+    foreach ($o in @(Read-KitLog params $since | Where-Object { $_.event -in 'obs', 'trig' -and [datetime]$_.at -gt $since } | Select-Object -First 1500 | Sort-Object { [datetime]$_.at })) {
       if ((Get-Date) -gt $Deadline) { break }
       $st.cursor = (Get-KitStamp stored ([datetime]$o.at))
       if ($o.event -eq 'trig') { foreach ($k in @($st.byKey.Keys | Where-Object { $o.key -in '*', $_ })) { foreach ($c in @($st.byKey[$k].Keys | Where-Object { -not $o.ctx -or $_ -eq $o.ctx })) { & $enq $k $c "$($o.why)" } }; continue }
