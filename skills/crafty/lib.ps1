@@ -2,7 +2,7 @@
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
 Sections: L12 paths · L98 state · L179 config · L268 OS · L476 leases · L919 status · L1109 tracker · L1438 prior ·
-  L1457 ask bugs · L1656 deploy words · L1699 git-host · L1896 kitlog · L2008 params · L2316 entry-scripts
+  L1457 ask bugs · L1656 deploy words · L1699 git-host · L1896 kitlog · L2008 params · L2317 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -1940,7 +1940,7 @@ function Read-KitLog([string[]]$Stream = $script:KitLogMap.streams, [datetime]$S
   foreach ($s in $Stream) {
     $files = if ((Get-KitProps $script:KitPathMap.durable).Name -contains $s) { Get-KitPath $s } else { Get-ChildItem (Get-KitPath audit) -Directory -ErrorAction SilentlyContinue | Where-Object Name -ge $Since.ToString('yyyy-MM-dd') | Sort-Object Name | ForEach-Object { Join-Path $_.FullName "$s.jsonl" } }
     foreach ($f in @($files | Where-Object { Test-Path -LiteralPath $_ })) {
-      foreach ($l in (Get-KitLogLines $f $Since)) { $o = try { $l | ConvertFrom-Json } catch { $null }; if ($o.at -and [datetime]$o.at -ge $Since) { $o | Add-Member -Force NoteProperty stream $s; $o } }
+      foreach ($l in (Get-KitLogLines $f $Since)) { $o = try { $l | ConvertFrom-Json } catch { $null }; if ($o.at -and ([datetime]$o.at).ToUniversalTime() -ge $Since.ToUniversalTime()) { $o | Add-Member -Force NoteProperty stream $s; $o } }
     }
   }
 }
@@ -2131,7 +2131,7 @@ function Write-KitParamChange([string]$Key, [string]$Ctx, $From, $To, [string]$W
 function Get-KitParamChanges([datetime]$Since) { @(Read-KitLog params-changes $Since | ForEach-Object { "SETTINGS: $($_.key) [$($_.ctx)] $(if ($null -ne $_.from) { $_.from } else { 'default' }) -> $(if ($null -ne $_.to) { $_.to } else { 'default' }) ($($_.why))" }) }
 # the one writer (supervise -AutoFix, tidy prep): one change a day per key; steps, range, shadow, approve: kit.example.json params._readme
 $script:KitUrgent = 'fail', 'newCtx', 'newRule', 'load', 'wake', 'reboot', 'deploy'
-function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxValue) {
+function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxValue, [int]$MaxRows = 1500) {
   $mode = "$(Get-KitSetting 'params.learning' 'on')"; if ($mode -eq 'off') { return }
   $now = Get-KitNow; $file = Get-KitPath param-state -Create; $flags = [Collections.Generic.List[object]]::new()
   $shadow = [double](Get-KitSetting 'params.shadowDays' 14)
@@ -2144,10 +2144,11 @@ function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxVa
     $st = Read-KitParams -Strict; foreach ($n in 'byKey', 'pins', 'approved', 'queue') { if ($st[$n] -isnot [Collections.IDictionary]) { $st[$n] = @{} } }
     if ($Due -and $st.lastPass -and ($now - [datetime]$st.lastPass).TotalMinutes -lt 15) { return }
     $since = if ($st.cursor) { [datetime]$st.cursor } else { $now.AddDays(-30) }
-    # a pass reads 1500 rows from the cursor on, never older than 24 h (a 3-day backlog read whole took 40 s per pass, the 3 s deadline
+    # a pass reads -MaxRows (1500) rows from the cursor on, never older than 24 h (a 3-day backlog read whole took 40 s per pass, the 3 s deadline
     # then stopped it before the first row: the cursor never moved)
     if ($st.cursor) { $floor = $now.AddHours(-24); if ($since -lt $floor) { $since = $floor } }
-    foreach ($o in @(Read-KitLog params $since | Where-Object { $_.event -in 'obs', 'trig' -and [datetime]$_.at -gt $since } | Select-Object -First 1500 | Sort-Object { [datetime]$_.at })) {
+    $su = $since.ToUniversalTime()   # a row's time is UTC, the cursor local: compare as UTC
+    foreach ($o in @(Read-KitLog params $since | Where-Object { $_.event -in 'obs', 'trig' -and ([datetime]$_.at).ToUniversalTime() -gt $su } | Select-Object -First $MaxRows | Sort-Object { [datetime]$_.at })) {
       if ((Get-Date) -gt $Deadline) { break }
       $st.cursor = (Get-KitStamp stored ([datetime]$o.at))
       if ($o.event -eq 'trig') { foreach ($k in @($st.byKey.Keys | Where-Object { $o.key -in '*', $_ })) { foreach ($c in @($st.byKey[$k].Keys | Where-Object { -not $o.ctx -or $_ -eq $o.ctx })) { & $enq $k $c "$($o.why)" } }; continue }

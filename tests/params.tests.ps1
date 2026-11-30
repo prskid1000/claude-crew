@@ -58,6 +58,12 @@ $env:KIT_NOW = $t.AddDays(10).ToString('o'); $s = Read-KitParams; $s.cursor = $t
 foreach ($ago in 30, 1) { $env:KIT_NOW = $t.AddDays(10).AddHours(-$ago).ToString('o'); Add-KitParamObs gate.waitMinutes 40 w ok 90 }
 $env:KIT_NOW = $t.AddDays(10).ToString('o'); $script:KitParamMemo.Clear(); $null = Invoke-ParamLearn; $cu = [datetime](Read-KitParams).cursor
 "cursor:$([math]::Round(($t.AddDays(10) - $cu).TotalHours, 1)):$(@((Read-KitParams).byKey['gate.waitMinutes']['w'].obs).Count - $ob)"
+# a cursor 2 h back reads the row of 1 h ago (UTC row time against a local cursor lost the first 5.5 h on IST); -MaxRows 2 takes 2 of 3 rows, the next pass the third
+$d12 = $t.AddDays(12); $s = Read-KitParams; $s.cursor = $d12.AddHours(-4).ToString('o'); $s | ConvertTo-Json -Depth 8 -Compress | Set-Content (Get-KitPath param-state); $ob = @((Read-KitParams).byKey['gate.waitMinutes']['w'].obs).Count
+foreach ($ago in 3, 2, 1) { $env:KIT_NOW = $d12.AddHours(-$ago).ToString('o'); Add-KitParamObs gate.waitMinutes 40 w ok 90 }
+$env:KIT_NOW = $d12.ToString('o'); $script:KitParamMemo.Clear(); $null = Invoke-ParamLearn -MaxRows 2; $p1 = Read-KitParams; $c1 = [math]::Round(($d12 - [datetime]$p1.cursor).TotalHours, 1); $o1 = @($p1.byKey['gate.waitMinutes']['w'].obs).Count - $ob
+$script:KitParamMemo.Clear(); $null = Invoke-ParamLearn -MaxRows 2; $p2 = Read-KitParams
+"cap:$($c1):$($o1):$([math]::Round(($d12 - [datetime]$p2.cursor).TotalHours, 1)):$(@($p2.byKey['gate.waitMinutes']['w'].obs).Count - $ob)"
 '@ @((Lib))
 Expect "params: owner decision 3: old lines roll into logs-summary once (month, counts, facts, span), retired stay, raw for logs.keepDays; an appender's handle neither blocks nor loses a line ($(@($pr -match '^trim:') -join ' '))" ($pr -contains 'trim:2:kept,new,late:1:signals:2026-03:2:2:2x old a:30:True')
 Expect 'params: the gap since the last retro is a logs.keepDays observation (each trim); a reboot is one trigger' ($pr -contains 'look:2' -and $pr -contains 'wake:|reboot|1')
@@ -69,6 +75,7 @@ Expect "params: a deploy trigger is queued until the cadence minimum passed, the
 Expect "params: show has cadence, due, trigger, state and the What-learns-when table ($(@($pr -match '^show:') -join ' '))" ($pr -contains 'show:True:True:1')
 Expect "params: an urgent trigger on a key with a 1 d cadence is evaluated within 15 min; a frozen key's trigger drains ($(@($pr -match '^urgent:') -join ' '))" ($pr -contains 'urgent:True:15:0')
 Expect "params: a cursor older than 24 h restarts 24 h back, on the newest row read, not stuck on a backlog ($(@($pr -match '^cursor:') -join ' '))" ($pr -contains 'cursor:1:1')
+Expect "params: a pass reads at most -MaxRows rows (cursor on the last), the next pass the rest; UTC rows against a local cursor lose none ($(@($pr -match '^cap:') -join ' '))" ($pr -contains 'cap:2:2:1:3')
 Expect "params: a pin is a params-changes line; Settings since a time ($(@($pr -match '^changes:') -join ' '))" (@($pr -match '^changes:SETTINGS: idle\.graceMinutes \[_\] default -> 9 \(pin by').Count -eq 1)
 # supervise sweep: costs (EWMA) and starved sections; a slow -Background verb runs detached, its last result next sweep
 $bs = Join-Path (Kd) 'bg.ps1'; '"bg-out$($args -join '' '' -replace ''[^ -~]'', ''?'')"; Start-Sleep -Milliseconds 300' | Set-Content $bs

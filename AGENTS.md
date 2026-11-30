@@ -59,7 +59,7 @@ it first); a spawned agent skips it.
 `<kit>` = the workspace's `.claude` folder; on every route:
 
 - File inspection: the Read tool (`offset` / `limit`), never a bare file path as a command (opens an app); the top 40
-  lines (its map), then the range you need; note a file's facts once; a kit script is run, never read whole.
+  lines (its map), then the range you need; note a file's facts once; a growing log (build, test, .output) is read past the last line seen (offset), never from the top again, an image once (note what it shows); a kit script is run, never read whole.
 - Builds and tests go through `<kit>/skills/crafty/crafty.ps1 check` (a machine-wide memory gate queues
   them); parallel work in worktrees (`crafty.ps1 wt`), commits with `crafty.ps1 wt commit`; never install packages into linked
   `node_modules` / `.venv`. The guard hook blocks `git stash`, `--no-verify` and ungated builds. Rebase (`wt sync`) before
