@@ -2,7 +2,7 @@
 # Usage: dot-sourced by pokey.ps1 from adapters/. Exit codes: none here (its verbs exit through pokey.ps1).
 # deploys: pokey.ps1 deployed and the deploy-kind registry (ci-job, branch-mr, ssh, awsStack, probe, tag, manual, command, laneApk).
 # Test-DeployedExtra runs inside Invoke-Deployed and uses its $sha, $s8, $mr, $p, $r, $memo, Row, Hv, OnRef, LocalAncestor.
-# Sections: L6 shell · L15 probe · L78 kinds · L283 deployed
+# Sections: L6 shell · L15 probe · L78 kinds · L284 deployed
 # ---- shell: one shell line per OS
 function Invoke-Sh([string]$c) { if ($KitIsWindows) { cmd.exe /d /c $c 2>$null } else { /bin/sh -c $c 2>$null } }
 # a deploy's paths (globs): deploys[].paths, else its ssh.subdir (a monorepo host installs only that folder); none = every MR
@@ -126,9 +126,10 @@ Register-KitAdapter 'deploy-kind' 'command' @{
 function __DkHead($r, $d) { if (-not $r.checkout) { return '' }; $h = git -C $r.checkout rev-parse --verify --quiet "origin/$(if ($d.branch) { $d.branch } else { 'HEAD' })" 2>$null; if (-not $h) { $h = git -C $r.checkout rev-parse HEAD 2>$null }; "$h" }
 # deploy through the deploy-branch MR (ci-job: its job then deploys; tag: -Push)
 # a child bossy.ps1: deploy merge ends with exit, which would end deploy run before its other rows
+# -To <env>, plus -Branch <this row's branch> when the env has several rows of the repo (one may be named as the env)
+function __DkMergeTo($a) { $dmEnv = if ($a.env) { "$($a.env)" } else { "$($a.d.target)" }; @('-To', $dmEnv) + @(if ($a.d.branch -and @(@($a.repo.deploys) | Where-Object { $_.target -eq $dmEnv }).Count -gt 1) { '-Branch', "$($a.d.branch)" }) }
 function __DkMerge($a, [switch]$Push) {
-  $dmTo = if ($a.d.branch -and @(@($a.repo.deploys) | Where-Object { $_.target -eq $a.env }).Count -gt 1) { $a.d.branch } else { $a.env }   # several rows of one env: this row's branch
-  $dmArgs = @('deploy', 'merge', '-Repo', $(if ($a.repo.checkout) { $a.repo.checkout } else { $a.repo.name }), '-To', $dmTo,$(if ($Push) { '-Push' } else { '-Mr' })) + @(if (@($a.mrs).Count) { '-Mrs', (@($a.mrs) -join ',') }) + @(if ($a.decision) { '-Decision', $a.decision })
+  $dmArgs = @('deploy', 'merge', '-Repo', $(if ($a.repo.checkout) { $a.repo.checkout } else { $a.repo.name })) + @(__DkMergeTo $a) + @($(if ($Push) { '-Push' } else { '-Mr' })) + @(if (@($a.mrs).Count) { '-Mrs', (@($a.mrs) -join ',') }) + @(if ($a.decision) { '-Decision', $a.decision })
   $dmOut = & pwsh -NoProfile -File $KitCmd.orch @dmArgs 2>&1 | Out-String; if ($LASTEXITCODE) { throw $dmOut.Trim() }; @($dmOut.Trim() -split "`r?`n")[-1] }
 # CI deploy job on deploys[].branch (deploys[].job, a -like pattern): the MR on the branch and a green job run that holds it
 # adapter:deploy-kind/ci-job
@@ -146,14 +147,14 @@ Register-KitAdapter 'deploy-kind' 'ci-job' @{
   # newest first: the first green run = the last deploy; a running / pending one before it = a deploy in flight (manual / scheduled are not)
   lastDeploy = { param($a) foreach ($pl in @(Invoke-HostVerb 'ci.runs' @{ repo = $a.repo; ref = $a.d.branch; per_page = 5 })) { if ((ConvertTo-KitCiState "$($pl.status)") -eq 'success') { return @{ at = ([datetime]$(if ($pl.updated_at) { $pl.updated_at } else { $pl.created_at })).ToLocalTime(); source = "CI $($a.name) $($a.d.branch)" } } } }
   isRunning = { param($a) foreach ($pl in @(Invoke-HostVerb 'ci.runs' @{ repo = $a.repo; ref = $a.d.branch; per_page = 5 })) { $w = __CiWord "$($pl.status)"; if ($w -eq 'success') { return $false }; if ($w -in 'running', 'pending') { return $true } }; $false }
-  plan = { param($a) "merge into $($a.d.branch); CI job $($a.d.job) deploys (bossy.ps1 deploy merge -To $($a.d.target) -Mr)" }
+  plan = { param($a) "merge into $($a.d.branch); CI job $($a.d.job) deploys (bossy.ps1 deploy merge $(@(__DkMergeTo $a) -join ' ') -Mr)" }
   deploy = { param($a) @{ id = "$(__DkMerge $a)" } }
 }
 # deploys[].branch reached through a deploy MR (bossy.ps1 deploy merge -Mr); live = on that branch (no job to wait for)
 # adapter:deploy-kind/branch-mr
 Register-KitAdapter 'deploy-kind' 'branch-mr' @{
   isDeployed = { param($a) $d = $a.d; if (OnRef $p $mr $sha $d.branch) { Row $d 'DEPLOYED' "on $($d.branch)" } else { NotLiveRow $p $ref $d "not on $($d.branch) yet" } }
-  plan = { param($a) "deploy MR into $($a.d.branch) (bossy.ps1 deploy merge -To $($a.d.target) -Mr)" }
+  plan = { param($a) "deploy MR into $($a.d.branch) (bossy.ps1 deploy merge $(@(__DkMergeTo $a) -join ' ') -Mr)" }
   deploy = { param($a) @{ id = "$(__DkMerge $a)" } }
   # on the branch = live: its head commit's time is the last deploy
   lastDeploy = { param($a) $c = Invoke-HostVerb 'repo.commit' @{ repo = $a.repo; ref = $a.d.branch }; if ($c.committed_date) { @{ at = ([datetime]$c.committed_date).ToLocalTime(); source = "branch $($a.d.branch) head" } } }
