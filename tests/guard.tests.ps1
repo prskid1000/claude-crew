@@ -248,8 +248,8 @@ if ($mc = @(@(Get-KitValue 'repos' @()) | ForEach-Object { "$($_.checkout)" } | 
 $cases += @(@('B', "sed -Ei.b s/a/b/ $cr/skills/crafty/crafty.ps1", $true, 'use the Edit tool'), @('B', "sed -i s/a/b/ $cr/lf.md $cr/n.ps1; sed -n 1p $cr/skills/crafty/crafty.ps1; sed 's/ -i / /' $cr/skills/crafty/crafty.ps1", $false, 'use the Edit tool'))
 $bp = 'owner only'
 $cases += @(@('B', "setx $gbn 1", $true, $bp), @('B', "echo '{""env"":{""$gbn"":""1""}}' > $cr/settings.local.json", $true, $bp), @('B', "$gbn=1 node x.mjs; grep $gbn $cr/settings.json; git commit -m 'setx $gbn > settings.json'", $false, $bp), @('P', "Set-ItemProperty -Path x -Name $gbn -Value 1", $true, $bp), @('B', "grep x y; pwsh -c ""setx $gbn 1""", $true, $bp), @('B', "sed -i 's/}/,""$gbn"":1}/;s/a/b/' settings.json", $true, $bp), @('B', "git commit -m ""`$(setx $gbn 1)""", $true, $bp))
-# macOS / Linux: no Git Bash conversion (rule msys-path): a /d/x rewrite case runs unchanged (strict allow); a D:\ path is no path there
-if (-not $IsWindows) { $cases = @(foreach ($c in $cases) { if ($c[1] -cmatch '[A-Z]:\\') { continue }; if ("$($c[2])" -eq 'rw' -and "$($c[3])" -cmatch '(?<!\w)[A-Z]:/') { , @($c[0], $c[1], $false, '') } else { , $c } }) }
+# macOS / Linux: no Git Bash conversion (rule msys-path, Windows only): a /d/x rewrite case still runs, its path kept as /d/x; a D:\ path is no path there
+if (-not $IsWindows) { $cases = @(foreach ($c in $cases) { if ($c[1] -cmatch '[A-Z]:\\') { continue }; if ("$($c[2])" -eq 'rw' -and "$($c[3])" -cmatch '(?<!\w)[A-Z]:/') { , @($c[0], $c[1], 'rw', ("$($c[3])" -creplace '(?<!\w)([A-Z]):/', { '/' + $_.Groups[1].Value.ToLower() + '/' })) } else { , $c } }) }
 $nr = Join-Path (Get-KitPath agents) 'guard-selftest/neutral'; if (-not (Test-Path "$nr/.git")) { git init -q -b selftest $nr }   # cwd: a repo of its own on an unprotected branch, never the kit (K63s)
 $env:KIT_GUARD_SELFTEST_ACTIVE = '1'; $env:KIT_LIVE_EDIT = $null
 $live = Split-Path (git -C $cDir rev-parse --path-format=absolute --git-common-dir)
@@ -262,7 +262,7 @@ foreach ($c in $cases) {
   $json = $hookIn | ConvertTo-Json -Compress -Depth 4
   $out = (& $D guard -Json $json) -join ''
   $denied = $out -match '"permissionDecision":"deny"' -and $out -match $(if ($c.Count -gt 3) { [regex]::Escape($c[3]) } else { 'git stash is shared' })
-  $rwTo = if ($out -match '"updatedInput"') { "$(($out | ConvertFrom-Json).hookSpecificOutput.updatedInput.command)" }
+  $rwTo = if ($out -match '"updatedInput"') { "$(($out | ConvertFrom-Json).hookSpecificOutput.updatedInput.command)" } elseif (-not $IsWindows -and $out -notmatch '"permissionDecision":"deny"') { $v }   # macOS / Linux: no rewrite, it runs as is
   # 'rw': the command runs rewritten, containing $c[3]; a rewrite is no deny for an allow case
   $ok = if ("$($c[2])" -eq 'rw') { $rwTo -and $rwTo.Contains($c[3].Replace('{CR}', $cr).Replace('{RT}', '.runtime').Replace('{KIT}', (Split-Path (Split-Path $cDir)))) } elseif ($c[2]) { $denied } else { $out -notmatch '"permissionDecision":"deny"' }   # strict allow (K63s): a deny for any reason fails it
   if (-not $ok) { $fail++ }
@@ -364,7 +364,8 @@ $pp = Px $Q api /x -Target tt 2>&1 | Out-String; $pg = Px $Q api -Target tt -Pat
 Expect 'api: a Git Bash path (C:/Program Files/Git/x) is sent as /x' ($pg -match 'HTTP 200'); $pu = Px $Q api -Target tt 2>&1 | ForEach-Object { "$_" } | Out-String; $puc = $LASTEXITCODE
 Expect 'api: the first bare arg is -Path; none -> exit 2 with the usage line' ($pp -match 'HTTP 200' -and $puc -eq 2 -and $pu -match 'Usage: api -Target'); $api.proc.Kill($true)
 # a node shim (volta) runs the server as its child: Kill without the tree left it listening, holding the runner's pipe (macOS hang)
-$apiGone = $true; Start-Sleep -Milliseconds 300; $tcg = [Net.Sockets.TcpClient]::new(); try { $apiGone = -not ($tcg.ConnectAsync('127.0.0.1', $apiPort).Wait(500) -and $tcg.Connected) } catch { } finally { $tcg.Dispose() }
+$apiGone = $false; $agEnd = (Get-Date).AddSeconds(10)   # the kill is async: poll the port up to 10 s, never one fixed sleep
+while (-not $apiGone -and (Get-Date) -lt $agEnd) { $tcg = [Net.Sockets.TcpClient]::new(); try { $apiGone = -not ($tcg.ConnectAsync('127.0.0.1', $apiPort).Wait(500) -and $tcg.Connected) } catch { $apiGone = $true } finally { $tcg.Dispose() }; if (-not $apiGone) { Start-Sleep -Milliseconds 250 } }
 Expect 'test API: its process tree is killed, its port closed (no leftover server)' $apiGone
 $ke = try { & { $k = $null; Kd } } catch { "$_" }; $re = try { & { . (Lib); $script:KitRoot = '/'; Get-KitRuntime } } catch { "$_" }
 Expect "path guards ($ke|$re)" ($ke -match 'Kd:' -and $re -match 'bad runtime')

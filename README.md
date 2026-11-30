@@ -288,7 +288,7 @@ adapter x verb (native, config, fallback, gap); lint PARITY fails a verb with ne
 - The PreToolUse guard (one deny or rewrite per call, each named `(rule <id>)`, logged to the audit `guard.jsonl`: `bossy.ps1 audit`,
   supervise WATCH) rewrites what it can fix exactly and runs the corrected command (Claude Code `updatedInput`; asked first outside bypassPermissions; the reason in
   context): a script file in command position through its interpreter (`python -X utf8`, `node`, `pwsh -NoProfile -File`; rule
-  `open-file`), Git Bash `/d/...` paths for Windows programs as `D:/...` and `/x` args with `MSYS_NO_PATHCONV=1` (rule `msys-path`).
+  `open-file`), Git Bash `/d/...` paths for Windows programs as `D:/...` and `/x` args with `MSYS_NO_PATHCONV=1` (rule `msys-path`, Windows only).
   It blocks `git stash`, `--no-verify`, ungated builds, `adb kill-server`, whole-drive searches (`find /`, `grep -r C:/`: scope
   them), a doc or folder opened by its association (`start` / `ii` / `code`, a path as the command: the Read tool instead), script
   faults (rule `script-faults`), the push rule (`push`: force on a shared branch, a deploy branch `repos[].deploys[].branch`: a
