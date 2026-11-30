@@ -163,7 +163,7 @@ Return ok=true when it prints RECORDED, else ok=false; output = its output verba
   const r = await agent(mk(vf), { ...SO(label, phaseName, label !== 'record-args' || (!w && json.length > 6000) ? MODELS.stepRetry : MODELS.step), agentType: 'steppy' })
   if (r && r.ok && recOk(r.output)) return r.output
  }
- throw new Error(`launch -Self not recorded${w ? ` (is ${file} this run's args?)` : ''}`)
+ throw new Error(`launch -Self output re-worded twice: not started${w ? ` (or ${file} is not this run's args)` : ''}`)
 }
 async function recordTasks(run, a, ph) {
  if (!a.argsFile) return ''
