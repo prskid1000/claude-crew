@@ -3,8 +3,8 @@ usage.ps1 (core): tokens, cost and time per run, step, role and model for the su
 budget -Usage; budget handoffs and their successors; dot-sourced by bossy.ps1 (skills/bossy/adapters/).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L10 usage · L398 context · L727 waste (owner 2026-11-23 · L797 split · L871 budget · L943 handoffs · L955 limits ·
-  L974 workflow config · L1002 dead runs
+Sections: L10 usage · L398 context · L728 waste (owner 2026-11-23 · L798 split · L872 budget · L944 handoffs · L956 limits ·
+  L975 workflow config · L1003 dead runs
 #>
 #Requires -Version 7
 # ---- usage: tokens, cost, time per run, step, role, model (Statistics "Usage"); transcripts parsed incrementally, cached
@@ -709,7 +709,8 @@ function Get-KitContextFlags($Steps, [datetime]$Now, [switch]$Observe) {
 function Add-KitContextNormObs($Ended) {
   $sf = Join-Path (Get-KitPath cache -Create) 'context-norm-seen.json'; $seen = try { Read-KitText $sf | ConvertFrom-Json -AsHashtable } catch { $null }; if ($seen -isnot [hashtable]) { $seen = @{} }
   $cut = (Get-KitStamp stored (Get-Date).AddDays(-(Get-KitParam 'usage.keepDays'))); $new = 0
-  foreach ($s in @($Ended | Where-Object { $_.role -and [long]$_.cx.s0 })) { $k = "$(if ($s.tf) { $s.tf } else { "$($s.run)|$($s.label)" })"; if ($seen.ContainsKey($k)) { continue }; $seen[$k] = (Get-KitStamp); $new++; Add-KitParamObs 'usage.context.startNorm' ([double]$s.cx.s0) "$($s.role)"
+  # at most 25 new transcripts a sweep (a backlog of 1.5k took 20 s and the sweep's budget cut it before the seen list was saved: re-observed each sweep)
+  foreach ($s in @($Ended | Where-Object { $_.role -and [long]$_.cx.s0 })) { if ($new -ge 25) { break }; $k = "$(if ($s.tf) { $s.tf } else { "$($s.run)|$($s.label)" })"; if ($seen.ContainsKey($k)) { continue }; $seen[$k] = (Get-KitStamp); $new++; Add-KitParamObs 'usage.context.startNorm' ([double]$s.cx.s0) "$($s.role)"
     if ([int]$s.cx.n -ge 3) { foreach ($si in 1..7) { Add-KitParamObs "usage.context.slice.$($script:KitCtxCats[$si][0])" ([double]@($s.cx.add)[$si]) "$($s.role)" } } }   # a 1-2 call step is no session
   if ($new) { foreach ($k in @($seen.Keys | Where-Object { "$($seen[$_])" -lt $cut })) { $seen.Remove($k) }; try { Write-KitAtomic $sf ($seen | ConvertTo-Json -Compress) } catch { } }
 }

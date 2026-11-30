@@ -354,7 +354,7 @@ function Get-KitStatusRows([datetime]$Now = (Get-Date), [string]$Session) {
     $p = @($pauses | Where-Object { $Run -and (Test-KitPauseCovers $_ $Run) })[0]
     if ($p) { [pscustomobject]@{ why = "owner pause: $($p.reason)"; at = $p.at; next = "bossy.ps1 resume -Run $Run" } } }
   # a board transcript in a workflow folder maps its folder id to the run
-  $recent = @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { -not $_.takenOverBy -and ($Now - [datetime]$_.beat).TotalHours -lt $(if ($_.status -eq 'left') { 2 } else { 6 }) })   # supervise's window
+  $recent = @(Read-KitJsonFiles (Get-KitPath board) '*.json' 6 | Where-Object { -not $_.takenOverBy -and ($Now - [datetime]$_.beat).TotalHours -lt $(if ($_.status -eq 'left') { 2 } else { 6 }) })   # supervise's window
   $runOf = @{}; foreach ($e in $recent) { if ("$($e.transcript)" -match '[\\/]workflows[\\/]([^\\/]+)[\\/]agent-' -and $e.run) { $runOf[$Matches[1]] = $e.run } }
   $launch = @(Read-KitJsonFiles (Get-KitPath launches)); $steps = @{}; $anyRun = @{}; $runSteps = [Collections.Generic.List[object]]::new()
   $wfIdleMin = Get-KitParam 'supervise.workflowIdleMinutes'; $wfNoStepMin = Get-KitParam 'supervise.workflowNoStepMinutes'

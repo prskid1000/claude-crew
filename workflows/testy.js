@@ -12,7 +12,7 @@ export const meta = {
 }
 
 // Sections: L16 args · L66 record-args · L86 prepare · L116 config · L145 prompts · L234 local · L262 app · L292 test-prompt ·
-//   L354 verify · L416 run-item · L595 pool · L617 budget · L667 run · L724 learn
+//   L344 verify · L406 run-item · L585 pool · L607 budget · L657 run · L714 learn
 // ---- args: the run's input
 // args (select form, short form { runDir, kitDir, only?, batch?, maxMinutes?, config? }, full run.json): skills/pokey/lead.md "testy.js args"
 // kit paths by name: the same names and values as skills/crafty/kit.example.json _paths (kit-lint RUNTIME-MAP keeps them equal)
@@ -332,18 +332,8 @@ function auditPrompt(it, res) {
  const notes = res.checks.filter((c) => c.result === 'PASS_WITH_NOTE').map((c) => `- ${c.id} (${c.screen}): ${c.observed}`).join('\n')
  const finds = (res.findings || []).map((f, i) => `- F${i + 1}: ${f}`).join('\n')
  return `You are checky (role verify: the note audit): catch real defects hidden in notes. Package ${it.code} (${it.title}).${PATHS}
-- PASS_WITH_NOTE is legitimate ONLY for (a) guide text outdated by later intended work while the intent holds, or (b) a purely
- cosmetic difference with correct behaviour.
-- DEFECT: 5xx or unexpected 4xx, crash, stuck flow, data changed wrongly or not saved, wrong records, broken navigation, a missing
- screen the feature needs, in the guide's scope or not. NOT defects: test-data/setup notes, tester mistakes, intended decisions,
- platform limits, config missing on the target, guide-conditional checks whose condition does not hold (unless that is the defect).
-- NOT EXERCISED (neither defect nor pass): a part of Expected never exercised (a path not triggered, API-only because the UI was not
- reached): defect=false, notExercised=true, part, unreachable=true when the needed screen/endpoint is missing; it becomes its own
- check (<id>n: NOT_TESTED, FAIL when unreachable). Never leave it inside a note.
+Rules: ${KIT}/skills/pokey/lead.md "Note audit" (read it first; evidence in ${outDir(it)}/shots|evidence).
 ${R.tracker && R.tracker.parent ? `- Skip issues already tracked by a [Bug] task under ${R.tracker.parent} (& '${KIT}/skills/crafty/crafty.ps1' tracker view ${R.tracker.parent}).` : ''}
-- Return per note check {id, defect, reason, own (true = this task's expected behaviour)} plus notExercised/part/unreachable;
- defects only in findings -> newDefects (screen, what_was_done, observed with the failing call, evidence names in ${outDir(it)}/shots|evidence).
-- Read evidence and code, GET-only API calls; change nothing.
 PASS_WITH_NOTE checks:
 ${notes || '(none)'}
 
@@ -529,7 +519,7 @@ async function runItem(it, idx, L) {
   adoptRetry(res, r3, `after ENV-FIX ${id}`)
   retried = true
  }
- // still mostly NOT_TESTED after the stronger retry, shared env: a broken run, not a verdict (local items: ENV-FIX)
+ // mostly NOT_TESTED after the stronger retry on a shared env: a broken run, not a verdict (local: ENV-FIX)
  if (CAPMIN && await late('Verify')) for (const c of res.checks.filter(retryable)) c.observed = `${c.observed} (run time cap: not retried)`
  const broken = ntShare(res) > 0.5 && !LOCALENV(it) ? `${Math.round(ntShare(res) * 100)}% NOT_TESTED after the stronger retry on a shared env: a broken run, not a verdict - results held, the coordinator decides (retest or close)` : ''
  if (broken) say(it, `${broken}`)   // held below (held.json: supervise asks), never dropped unpublished
@@ -560,7 +550,7 @@ async function runItem(it, idx, L) {
    if (basis && !/^none\b/i.test(basis)) x.observed = `${x.observed} [basis: ${basis}]`
    const firstEv = (c.evidence || []).length > 0   // the first run's own evidence (before the verifier's)
    c.evidence = [...c.evidence, ...(x.evidence || [])]
-   // re-test + audit text in verify (rendered outside the Results cell); observed stays within the note cap
+   // re-test + audit text in verify (outside the Results cell); observed stays within the note cap
    const audit = c.verify
    if (outcome === 'confirmed' && String(x.knownBug || '').trim()) c.knownBug = String(x.knownBug).trim()   // pokey finalize checks the id exists
    if (outcome === 'confirmed' && ['own', 'new'].includes(x.defect)) c.defect = x.defect   // the verifier corrects the class
@@ -603,7 +593,7 @@ async function pool(list, size, offset, deviceOf) {
    if (!(await gate('Test'))) { STOPPED.push(list[k].code); continue }
    out[k] = await runItem(list[k], offset + k, deviceOf ? deviceOf(w) : null).catch((e) => ({ code: list[k].code, error: String(e) }))
   }
-  // app lane done: every lease of its id goes (phone unless someone waits, env, GPU, builds, tabs; leases.jsonl)
+  // app lane done: every lease of its id goes (phone unless someone waits, env, GPU, builds, tabs)
   const L = deviceOf ? deviceOf(w) : null
   if (L && L.name) {
    await runStep(`& ${ORCH} release -Agent '${LEASE(L)}' -Reason 'agent finished'`, `release:${L.name}`, 'Close').catch(() => null)

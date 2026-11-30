@@ -1,0 +1,94 @@
+#Requires -Version 7
+<#
+guard-2.tests.ps1: guard cases that start one pwsh each: new files outside every root, script rewrites, heredocs, the kit branch, large writes, retired lane / dev-server rules.
+Usage: pwsh -NoProfile -File <kit>/tests/guard-2.tests.ps1 (or tests/kit-tests.ps1 -Area guard-2). Extended set: the full run and a change to its own files.
+Exit codes: 0 pass · 1 a check failed.
+#>
+. (Join-Path $PSScriptRoot 'harness.ps1')
+$k = New-TestKit guard2; $D = Join-Path $k 'skills/crafty/crafty.ps1'
+$kl = "$k/skills/crafty/kit.local.json"
+# (cap move from guard) stray writes (D:\tmpj.txt, D:\c.md): a new file at a drive root or outside every root is denied per write pattern; guard.writeRoots lets an owner-asked place through
+$mvSwr = Invoke-PsTest 'guard-stray' @'
+$d, $kd = $args; $dq = [IO.Path]::GetPathRoot($kd); $dm = '/' + $dq.Substring(0, 1).ToLower(); $sf = "kit-stray-$PID"; $dr = 'at a drive root'; $ou = 'outside the workspace'
+$cases = @(@('Bash', "crafty.ps1 wt new x > $dq$sf.txt", $dr), @('Bash', "pokey.ps1 deployed > $dm/$sf.txt", $dr), @('Bash', "echo x >> `"$dq$sf.md`"", $dr),
+  @('Bash', "git log | tee $dq$sf.txt", $dr), @('Bash', "cp a.txt $dq", $dr), @('Bash', "cd $dm/ && git log > $sf.txt", $dr),
+  @('PowerShell', "git log | Out-File -FilePath $dq$sf.txt", $dr), @('PowerShell', "Set-Content -Path $dq$sf.txt -Value 1", $dr),
+  @('PowerShell', "[IO.File]::WriteAllText('$dq$sf.txt', 'x')", $dr), @('PowerShell', "'p' | Set-Content `"/$sf.txt`"", $dr), @('PowerShell', "git init -q --bare /$sf.git", $dr),
+  @('PowerShell', "git clone -q $kd /$sf", $dr), @('PowerShell', "git log > /dev/null; git log > /dev/stderr; git clone -q -b main /$sf.git; git init -b main; git clone https://h.example/r.git", ''),
+  @('Bash', "git clone https://h.example/r.git $dm/$sf 2>&1", $dr), @('Bash', "git -c a=b clone git@h.example:r.git $dm/$sf", $dr), @('PowerShell', "git init $sf", $dr, $dq),@('Write', "$dq$sf.md", $dr), @('Bash', "echo x > ~/$sf.txt", $ou), @('Write', "~/$sf/notes.md", $ou),
+  @('Bash', "cat $dq$sf.txt; git -C $dq status 2>/dev/null >/dev/null; echo x > nul; echo a > x:y; ls $dm > $kd/$sf.txt; echo x > ~/.claude/$sf/n.md", ''),
+  @('PowerShell', "Get-Content $dq$sf.txt; 'x' | Out-File ~/Downloads/$sf.html; git log > $kd/$sf.txt; 1 > `$null", ''), @('Write', "~/Downloads/$sf.html", ''),
+  @('PowerShell', "New-Item -ItemType Directory -Force -Path $kd/o; git log | Out-File -Encoding utf8 $kd/a.txt", '', $dq))   # option values from a cwd outside every root
+foreach ($c in $cases) {
+  $ti = if ($c[0] -eq 'Write') { @{ file_path = $c[1] } } else { @{ command = $c[1] } }
+  $o = (& $d guard -Json (@{ tool_name = $c[0]; cwd = $(if ($c[3]) { $c[3] } else { $kd }); tool_input = $ti } | ConvertTo-Json -Compress)) -join ''
+  $ok = if ($c[2]) { $o -match '"deny"' -and $o -match ([regex]::Escape($c[2]) + '.*dir -Agent') } else { $o -notmatch '"deny"' }; if (-not $ok) { "FAIL $($c[0]) $($c[1]) -> $o" }
+}
+$kl = "$kd/skills/crafty/kit.local.json"; '{"guard":{"writeRoots":["~/' + $sf + '"]}}' | Set-Content $kl
+if (((& $d guard -Json (@{ tool_name = 'Write'; cwd = $kd; tool_input = @{ file_path = "~/$sf/notes.md" } } | ConvertTo-Json -Compress)) -join '') -match '"deny"') { 'FAIL writeRoots' }; Remove-Item $kl
+'@ @($D, $k)
+Expect "guard: new files at a drive root or outside every root denied (redirect, tee, cp, cd + redirect, Out-File, Set-Content, WriteAllText, Write, PowerShell /x, git init / clone <dir>); reads, /dev/null, nul, kit, ~/.claude, Downloads, guard.writeRoots pass ($mvSwr)" (-not "$mvSwr".Trim())
+# guard: a script in command position is denied with its exact rewrite (retro 2026-11-17)
+$mvRw = foreach ($mvC in 'skills/bossy/bossy.ps1 learn -Skill kitty -Kind win', 'cd x && tools/run.py --n 2', 'skills/pokey/pokey.ps1 results patch -Patch ''{"set":{"T1":{"verify":"a | b; c"}}}''', 'tools/a.py --msg it''s --n 2 | head', 'skills/pokey/pokey.ps1 api -Path "D:\x\" -Flag 1') { $mvJ = @{ tool_name = 'Bash'; cwd = $k; tool_input = @{ command = $mvC } } | ConvertTo-Json -Compress; (pwsh -NoProfile -File (Join-Path $k 'skills/crafty/crafty.ps1') guard -Json $mvJ) -join '' }
+# owner 2026-11-27 (audit pick 1): the command runs rewritten (updatedInput), the rest of the line verbatim; what Bash cannot parse stays denied
+$mvRwTo = @($mvRw | ForEach-Object { $ro = $_ | ConvertFrom-Json; if ($ro.hookSpecificOutput.updatedInput) { $ro.hookSpecificOutput.updatedInput.command } else { 'DENY ' + $ro.hookSpecificOutput.permissionDecisionReason } })
+Expect "guard: a .ps1 / .py in command position runs rewritten through pwsh -File / python -X utf8, the rest verbatim ($($mvRwTo -join ' | '))" ($mvRwTo[0] -ceq 'pwsh -NoProfile -File skills/bossy/bossy.ps1 learn -Skill kitty -Kind win' -and $mvRwTo[1] -ceq 'cd x && python -X utf8 tools/run.py --n 2' -and
+  $mvRwTo[2] -ceq 'pwsh -NoProfile -File skills/pokey/pokey.ps1 results patch -Patch ''{"set":{"T1":{"verify":"a | b; c"}}}''' -and $mvRwTo[3] -match '^DENY kit guard: Bash cannot parse' -and $mvRwTo[4] -match '^DENY kit guard: Bash cannot parse')
+$mvEnv = foreach ($mvC in "export CLAUDE_AGENT='t'; & skills/bossy/bossy.ps1 track add -Mrs 'r!9' 2>&1 | tail -5", "`$env:CLAUDE_AGENT='p'; & skills/bossy/bossy.ps1 launch -List") { $mvJ = @{ tool_name = 'Bash'; cwd = $k; tool_input = @{ command = $mvC } } | ConvertTo-Json -Compress; "$(((pwsh -NoProfile -File (Join-Path $k 'skills/crafty/crafty.ps1') guard -Json $mvJ) -join '' | ConvertFrom-Json).hookSpecificOutput.updatedInput.command)" }
+Expect "guard rewrite keeps 2>&1 and an env var set before it (Bash: `$env:X= becomes export X=; retro 2026-11-22: $($mvEnv -join ' | '))" ($mvEnv[0] -ceq "export CLAUDE_AGENT='t'; pwsh -NoProfile -File skills/bossy/bossy.ps1 track add -Mrs 'r!9' 2>&1 | tail -5" -and $mvEnv[1] -ceq "export CLAUDE_AGENT='p'; pwsh -NoProfile -File skills/bossy/bossy.ps1 launch -List")
+# a heredoc fed to pwsh -Command - is PowerShell: & <script>.ps1 there runs in place (retro 2026-11-22: 50+ false blocks)
+$mvHd = foreach ($mvC in "pwsh -NoProfile -Command - <<'EOF'`n`$j = 'a'`n& 'skills/pokey/pokey.ps1' results patch -Code T1`nEOF", "cat <<'PS' | pwsh -NoProfile -Command -`n& skills/pokey/pokey.ps1 api`nPS", "bash <<'EOF'`nskills/pokey/pokey.ps1 api`nEOF") {
+  $mvJ = @{ tool_name = 'Bash'; cwd = $k; tool_input = @{ command = $mvC } } | ConvertTo-Json -Compress; $mvHo = (pwsh -NoProfile -File (Join-Path $k 'skills/crafty/crafty.ps1') guard -Json $mvJ) -join ''; $(if ($mvHo -match '"deny"') { 'deny' } elseif ($mvHo -match '"updatedInput"') { 'rw' } else { 'allow' }) }
+Expect "guard: & pokey.ps1 in a pwsh heredoc (either form) runs; the same in a bash heredoc runs rewritten through pwsh -File ($($mvHd -join ','))" (($mvHd -join ',') -eq 'allow,allow,rw')
+# guard: the kit's protected branch = kitBranch, else main
+$mvGi = -not (Test-Path "$k/.git"); if ($mvGi) { git init -q $k }
+$mvBr = foreach ($mvBv in '', 'trunk') { if ($mvBv) { & $J @{ kitBranch = $mvBv } $kl }; foreach ($mvBb in 'main', 'trunk') { "$($mvBv)/$($mvBb):$((& $D guard -Json (@{ tool_name = 'Bash'; cwd = $k; tool_input = @{ command = "git push origin --delete $mvBb" } } | ConvertTo-Json -Compress)) -join '' -match 'a protected kit branch')" } }
+if (Test-Path $kl) { Remove-Item $kl }; if ($mvGi) { Remove-Item -Recurse -Force "$k/.git" }
+Expect "guard: kit branch = kitBranch, else main ($($mvBr -join ' '))" (($mvBr -join ' ') -eq '/main:True /trunk:False trunk/main:False trunk/trunk:True')
+$lwk = New-TestKit lwguard
+New-Item -ItemType Directory -Force (Join-Path $lwk 'skills/crafty/adapters') | Out-Null
+if (-not (Test-Path (Join-Path $lwk 'skills/crafty/adapters/guard-localenv.ps1'))) { Copy-Item (Join-Path $(if ($Kit) { $Kit } else { $src }) 'skills/crafty/adapters/guard-localenv.ps1') (Join-Path $lwk 'skills/crafty/adapters') }
+# large writes (owner 2026-11-18): bulk generators past data.maxRows, scratch schemas on a shared DB, big imports, full dumps, copied trees
+$lwBigF = Join-Path $lwk 'big.sql'; $lwFs = [IO.File]::Create($lwBigF); $lwFs.SetLength(60MB); $lwFs.Dispose(); 'select 1;' | Set-Content (Join-Path $lwk 'small.sql')
+$lwBad = @(foreach ($lwC in @(@('B', 'mysql -u root -e "CREATE DATABASE scratch_ie1"', $true), @('B', 'mysql -h 127.0.0.1 -P 3306 -u root -e "create schema if not exists bench"', $true),
+    @('P', 'mysql -h 127.0.0.1 -P 53118 -u root -e "CREATE DATABASE t_area"', $false), @('B', 'mysqladmin -u root create bench', $true),
+    @('B', 'mysql -P 3317 -e "INSERT INTO t (n) WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM s WHERE n < 2000000) SELECT n FROM s"', $true),
+    @('B', 'mysql -P 3317 -e "WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM s WHERE n < 50) SELECT n FROM s"', $false),
+    @('B', 'python -X utf8 -c "cur.executemany(q, [(i,) for i in range(1_000_000)])"', $true), @('B', 'psql -c "insert into t select generate_series(1, 500000)"', $true),
+    @('B', "mysql -P 3317 db < $lwBigF", $true), @('B', "mysql -P 3317 db < $(Join-Path $lwk 'small.sql')", $false), @('B', 'mysqldump -u root --all-databases > all.sql', $true),
+    @('B', 'mysqldump -u root shop orders > o.sql', $false), @('P', 'Copy-Item D:/w/api/node_modules D:/w2/api/node_modules -Recurse', $true), @('B', 'cp -r ../_deps/node_modules .', $true),
+    @('B', 'cp -r src/fixtures tests/', $false), @('B', 'git log --grep "CREATE DATABASE" --oneline', $false), @('B', 'gh api repos/x/pulls/123456789', $false),
+    @('B', 'for i in $(seq 1 5); do curl -s --port 53118 x; done', $false), @('B', 'bossy.ps1 learn -Text "bench made 2100000 rows via generate_series"', $false),
+    @('B', 'rg -n "CREATE DATABASE|mysql " skills', $false), @('B', 'cp -r docs/mysql-notes docs2/', $false), @('B', 'cp -r app/build.gradle bak/', $false),
+    @('P', '& "C:\Program Files\MySQL\bin\mysql.exe" -u root -e "CREATE DATABASE scratch"', $true), @('B', 'envy.ps1 status; mysql -e "CREATE DATABASE x"', $true),
+    @('B', 'python -c "rows = range(10**6)"', $false), @('B', 'python -c "import pymysql; c.executemany(q, [(i,) for i in range(10**6)])"', $true), @('B', 'for i in {1..2000000}; do echo $i; done > ids.txt', $true), @('B', 'MYSQL_TCP_PORT=3317 mysql -e "CREATE DATABASE x"', $false),
+    @('B', 'git -C ../api archive abc123 | tar -x -C x', $true), @('P', 'git archive --format=zip -o r.zip HEAD', $true), @('B', 'git archive HEAD svc/tools.py | tar -x', $false), @('B', 'git archive --list', $false), @('B', 'git log --grep archive', $false), @('B', 'git --no-pager -c a=b archive HEAD > r.tar', $true),
+    @('B', 'python -c "for i in range(int(1e6)): pass"', $false), @('B', "python - <<'EOF'`ns = s.replace('range/1e6', 'range/1e3')`nEOF", $false), @('B', 'echo "decisions dec-12..20000 merged"', $false), @('B', 'seq 1 5000000 > ids.csv', $true), @('B', 'aws wafv2 get-web-acl --id 0b6a1c2d-1e2f-4a3b-93e6-5c4d3e2f1a0b; cat > d.json <<EOF
+{"Quantity":2,"PriceClass":"PriceClass_100","CallerReference":"x-$(date +%s)"}
+EOF', $false), @('B', 'bossy.ps1 board msg -Text "commit 031832e5 is pushed; range of work done"', $false))) {   # K98: a uuid group (93e6), a commit sha (031832e5) is no 10^k generator; audit 2026-11-27: a generator without a DB or file write is no data
+  $lwJson = @{ tool_name = @{ P = 'PowerShell'; B = 'Bash' }[$lwC[0]]; cwd = $lwk; tool_input = @{ command = $lwC[1] } } | ConvertTo-Json -Compress   # cwd: a run from a drive root denies `> x` for its own reason
+  $lwOut = pwsh @np (Join-Path $lwk 'skills/crafty/crafty.ps1') guard -Json $lwJson | Out-String
+  if (($lwOut -match '"permissionDecision":"deny"' -and $lwOut -match 'writes large data') -ne $lwC[2]) { $lwC[1] } })
+Expect "guard large-writes: bulk generators, shared-DB scratch schemas, big imports, full dumps, copied trees, whole-repo exports denied; small or scoped ones allowed ($($lwBad -join ' | '))" (-not $lwBad.Count)
+Remove-TestKit $lwk
+# guard rules lane-push and dev-server retired 2026-11-27 (0 hits in 30 d, owner yes): lane pushes and hand-started dev servers pass the guard; rows: tool, command, deny
+$lgk = New-TestKit leguard; New-Item -ItemType Directory -Force (Join-Path $lgk 'skills/crafty/adapters') | Out-Null
+# New-TestKit links it already (harness list): a copy over the link failed while another area held the shared file
+if (-not (Test-Path (Join-Path $lgk 'skills/crafty/adapters/guard-localenv.ps1'))) { Copy-Item (Join-Path $(if ($Kit) { $Kit } else { $src }) 'skills/crafty/adapters/guard-localenv.ps1') (Join-Path $lgk 'skills/crafty/adapters') }
+$env:KIT_GUARD_SELFTEST_ACTIVE = '1'; $lgBad = @()
+foreach ($lgC in @(@('P', 'git -C x push origin localenv/shop', $false), @('B', 'git push -u origin lane/shop-kestrel', $false), @('P', 'git push -u origin f/CU-1-x', $false), @('P', 'cd api; .\mvnw.cmd spring-boot:run', $false),
+    @('B', 'npx ng serve --port 4200', $false), @('P', '& D:/kit/skills/envy/envy.ps1 up -Env shop', $false), @('B', 'yarn start', $false), @('P', 'dotnet watch run', $false),
+    @('B', 'rg "ng serve" src', $false), @('B', 'git log -S bootRun --oneline', $false), @('P', 'git commit -m "fix: ng serve proxy"', $false), @('B', 'npm run dev:build', $false),
+    @('P', 'dotnet run -- migrate', $false), @('B', 'cd web && yarn start', $false), @('B', 'git push origin --delete localenv/shop', $false),
+    @('B', 'PORT=4201 npm start', $false), @('P', 'Start-Process yarn -ArgumentList start', $false),
+    @('B', 'nohup yarn start &', $false), @('B', 'npx --yes ng serve', $false), @('B', 'yarn --cwd web start', $false), @('B', 'yarn workspace web start', $false),
+    @('B', 'yarn lint --fix', $false), @('B', 'npm run dev:build -- --watch=false', $false))) {
+  $lgJson = @{ tool_name = @{ P = 'PowerShell'; B = 'Bash' }[$lgC[0]]; tool_input = @{ command = $lgC[1] } } | ConvertTo-Json -Compress
+  $lgDen = (pwsh @np (Join-Path $lgk 'skills/crafty/crafty.ps1') guard -Json $lgJson | Out-String) -match '"permissionDecision":"deny"'
+  if ($lgDen -ne $lgC[2]) { $lgBad += $lgC[1] }
+}
+Remove-Item Env:KIT_GUARD_SELFTEST_ACTIVE
+Expect "guard: lane pushes and hand-started dev servers pass (rules retired), the rest allowed ($($lgBad -join ' | '))" (-not $lgBad.Count)
+Remove-TestKit $lgk
+Remove-TestKit $k
+Complete-Tests
