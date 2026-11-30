@@ -19,8 +19,8 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  local claude|desktop|code|status [-Model] [-Print]  a client on the local model server
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
-Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1797 dir · L1807 checkpoint ·
-  L1847 prior · L1886 tracker · L1908 task spec · L2113 scope · L2161 host
+Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1804 dir · L1814 checkpoint ·
+  L1854 prior · L1893 tracker · L1915 task spec · L2120 scope · L2168 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -1504,8 +1504,16 @@ function Find-DriveRootSearch([string]$text, [string]$tool, [int]$depth = 0) {
 if (($ds = Find-DriveRootSearch $raw $tn)) { Deny "kit guard: that $($ds[0]) searches a whole drive ($($ds[1])): it runs for hours at full CPU and outlives you (an orphaned find / starved every local-env start). Search a scoped path: the Glob / Grep tools on the repo, the kit or ~/.claude (e.g. Glob **/SKILL.md in ~/.claude/skills), or name the folder (find <repo> -name x)." }
 $hl = "GUI windows on the owner's screen are not allowed (headless rule)."
 if ($hcExe -and $cmd -match "(?m)(^|[;&|({\n]|\`$\()\s*(\S*[\\/])?($hcExe)(\.exe)?\s+" + '(browse\b(?![^|;&\r\n]*\s(-n|--no-browser)\b)|(?!(run|workflow)\s)[^|;&\r\n]*\s(--web|-w)(?=[\s=;|&)]|$))') { Deny "the git-host CLI's --web, -w and browse open the owner's browser: read it in the terminal (its view verb, --json). $hl" }
+# holdMerge: a merge with no known repo (KIT_NO_TASK, a numeric project id) counts as held when any repo is held
+$mrHold = Get-KitSetting 'holdMerge' $null; $mrHeldAny = if ($mrHold -is [bool]) { $mrHold } else { [bool]@($mrHold | Where-Object { $_ }).Count }
+$mrOnly = "kit guard: MR only (kit.local.json holdMerge): agents raise MRs and never merge them (CLI, REST or KIT_NO_TASK); leave the task at review with the MR link commented, a person reviews and merges it (bossy.ps1 track run then promotes the task)."
+# a REST merge (glab / gh api, curl) is a merge too; other HTTP clients are a known gap (README holdMerge)
+if ($mrHeldAny -and ($rm = [regex]::Match((StripDocs $raw), '(?im)(?:^|[;&|({]|\$\()\s*(?:&\s*)?(?:\w+=\S*\s+)*(?:\S*[\\/])?(?:glab|gh|curl)(?:\.exe)?\s[^|;\n]*?(?:projects/(?<p>[^/\s''"]+)/merge_requests|repos/(?<o>[^/\s''"]+)/(?<r>[^/\s''"]+)/pulls|merge_requests|pulls)/[^/\s''"]+/merge(?![\w-])[^|;\n]*')).Success -and $rm.Value -notmatch '(?i)(?:-X\s*|--method[\s=]+|--request[\s=]+)[''"]?GET\b') {
+  $rr = if ($rm.Groups['r'].Success) { "$($rm.Groups['o'].Value)/$($rm.Groups['r'].Value)" } elseif ($rm.Groups['p'].Value -notmatch '^(\d+|:\w+)?$') { [uri]::UnescapeDataString($rm.Groups['p'].Value) }
+  if (-not $rr -or (Test-KitMergeHeld $rr)) { Deny $mrOnly }
+}
 # raw MR create / merge skips track add (KIT_NO_TASK=<reason>)
-$mrRx = '(?m)(?:^|[;&|({\n]|\$\()\s*(?:&\s*)?(?:\w+=(?:"[^"]*"|''[^'']*''|\S*)\s+)*(?:\S*[\\/])?(?<tool>' + $hcExe + ')(?:\.exe)?\s+(?:' + $hcNoun + ')\s+(?<verb>create|new|merge)\b'
+$mrRx ='(?m)(?:^|[;&|({\n]|\$\()\s*(?:&\s*)?(?:\w+=(?:"[^"]*"|''[^'']*''|\S*)\s+)*(?:\S*[\\/])?(?<tool>' + $hcExe + ')(?:\.exe)?\s+(?:' + $hcNoun + ')\s+(?<verb>create|new|merge)\b'
 $mrNoTr = $KitConf.TrackerType -eq 'none'   # no tracker: only the holdMerge check (MR only) runs
 if ((-not $mrNoTr -or $null -ne (Get-KitSetting 'holdMerge' $null)) -and $hcExe -and $cmd -match $mrRx) {
   # same-length copies: $mrJ joins continuations, $mrM blanks data
@@ -1513,9 +1521,8 @@ if ((-not $mrNoTr -or $null -ne (Get-KitSetting 'holdMerge' $null)) -and $hcExe 
   $mrJ = [regex]::Replace($raw, '[\\`](?=\r?\n)\r?\n', { param($m) ' ' * $m.Length })
   $mrM = [regex]::Replace([regex]::Replace([regex]::Replace($mrJ, '(?ms)<<-?\s*([''"]?)(\w+)\1[^\n]*\n.*?^\s*\2\s*$', $blank), '(?s)@''\r?\n.*?\r?\n''@|@"\r?\n.*?\r?\n"@', $blank), '"(?:[^"\\]|\\.)*"|''[^'']*''', { param($m) $m.Value[0] + (' ' * ($m.Length - 2)) + $m.Value[0] })
   $noTask = if ($env:KIT_NO_TASK) { $env:KIT_NO_TASK } elseif (($em = [regex]::Match($mrM, '(?:^|[\s;(])(?:\$env:)?KIT_NO_TASK\s*=\s*')).Success -and $mrJ.Substring($em.Index + $em.Length) -match '^(?:"([^"]+)"|''([^'']+)''|([^\s;''"]+))') { $Matches[1] + $Matches[2] + $Matches[3] }
-  if ($noTask -and (Test-KitMergeHeld '') -and @([regex]::Matches($mrM, $mrRx) | Where-Object { $_.Groups['verb'].Value -eq 'merge' }).Count) { Deny "kit guard: MR only (kit.local.json holdMerge): no agent merges an MR, KIT_NO_TASK or not; a person reviews and merges it." }
   if ($noTask) { Write-KitLog guard no-task @{ session = "$($in.session_id)"; reason = $noTask; cmd = $raw.Substring(0, [math]::Min(300, $raw.Length)) } }
-  else {
+  if (-not $noTask -or $null -ne $mrHold) {   # KIT_NO_TASK: only the holdMerge check runs
     # words from $i to an unquoted ; | & ) or line end
     function CliWords([string]$t, [int]$i) {
       $ws = [Collections.Generic.List[string]]::new(); $sb = [Text.StringBuilder]::new(); $q = ''; $has = $false
@@ -1538,7 +1545,7 @@ if ((-not $mrNoTr -or $null -ne (Get-KitSetting 'holdMerge' $null)) -and $hcExe 
       $gd = $here; foreach ($cm in [regex]::Matches($raw.Substring(0, $mm.Index), '\b(?:cd|chdir|sl|Set-Location|pushd|Push-Location)\s+(?:-(?:Literal)?Path\s+)?(?:"([^"]+)"|''([^'']+)''|([^\s;|&]+))')) {
         $cx = DrivePath ($cm.Groups[1].Value + $cm.Groups[2].Value + $cm.Groups[3].Value); $gd = if ([IO.Path]::IsPathRooted($cx)) { $cx } elseif ($gd) { Join-Path $gd $cx } }
       if ($mm.Groups['verb'].Value -ne 'merge') {
-        if ($mrNoTr -or -not $tagRx) { continue }
+        if ($noTask -or $mrNoTr -or -not $tagRx) { continue }
         $src = OptVal $ws @($hostClis.source | Select-Object -Unique); if (-not $src -and $gd) { $src = "$(git -C $gd branch --show-current 2>$null)".Trim() }
         if (Test-KitDeployMr $(if ($gd) { "$(git -C $gd remote get-url origin 2>$null)" -replace '\.git$' -replace '.*[/:]' }) $src (OptVal $ws @($hostClis.target | Select-Object -Unique))) { continue }   # a deploy MR: no task
         if ("$(OptVal $ws @($hostClis.title | Select-Object -Unique)) $src" -notmatch $tagRx) { Deny "kit guard: this MR names no tracker task ($tag in neither its title nor its source branch '$src'): the owner never sees it on the task. Open it with python -X utf8 $($KitCmd.devtools) mr <wt> '<title>' <body.md> from a branch with $tag, or put $tag in the title; $esc." }
@@ -1550,10 +1557,10 @@ if ((-not $mrNoTr -or $null -ne (Get-KitSetting 'holdMerge' $null)) -and $hcExe 
       $target = $null; for ($j = 0; $j -lt $ws.Count; $j++) { if ($ws[$j] -cin $valued) { $j++; continue }; if ($ws[$j] -like '-*') { continue }; $target = $ws[$j]; break }
       $repo = OptVal $ws '-R', '--repo'; $n = $null
       if (($u = ConvertFrom-MrUrl "$target")) { $repo = $u.repo; $n = $u.n } elseif ("$target" -match '^!?(\d+)$') { $n = $Matches[1] }
-      if (-not $n) { Deny "kit guard: $tool $($hc.noun) merge needs the MR number (merge <iid>), so the guard can check that a task tracks it; $esc." }
+      if (-not $n -and -not $noTask) { Deny "kit guard: $tool $($hc.noun) merge needs the MR number (merge <iid>), so the guard can check that a task tracks it; $esc." }
       if (-not $repo -and $gd -and "$(git -C $gd remote get-url origin 2>$null)".Trim() -match '^(?:\w+://(?:[^@/]+@)?[^/]+/|[^@]+@[^:]+:)(?<p>.+?)(?:\.git)?/?$') { $repo = $Matches.p -replace '/_git/', '/' }
-      if (Test-KitMergeHeld "$repo") { Deny "kit guard: MR only (kit.local.json holdMerge): agents raise MRs and never merge them; leave the task at review with the MR link commented, a person reviews and merges it (bossy.ps1 track run then promotes the task)." }
-      if ($mrNoTr) { continue }
+      if ($(if ($repo) { Test-KitMergeHeld "$repo" } else { $mrHeldAny })) { Deny $mrOnly }
+      if ($noTask -or $mrNoTr) { continue }
       if (-not (Test-KitMrTracked "$repo" $n)) {
         $h = if ($repo) { try { Invoke-HostVerb 'mr.get' @{ repo = "$repo"; n = $n } } catch { $null } }
         if ($h -and (Test-KitDeployMr "$repo" "$($h.source_branch)" "$($h.target_branch)")) { continue }   # a deploy MR: no task
@@ -2175,6 +2182,7 @@ function Invoke-Host([Parameter(Mandatory)][string]$Verb, [string]$ArgJson = '{}
   $a = if ($ArgJson -match '^\s*[{@]') { $(if ($ArgJson -like '@*') { Get-Content -LiteralPath $ArgJson.Substring(1) -Raw -Encoding utf8 } else { $ArgJson }) | ConvertFrom-Json -AsHashtable }
   else { ConvertFrom-MrRef (@($ArgJson) + @($MrRef)) }   # a bare MR ref: 17 usage errors in one retro
   if ($null -eq $a) { Stop-KitVerb "host: '$((@($ArgJson) + @($MrRef) | Where-Object { $_ }) -join ' ')' is no JSON and no MR ref. Usage: host <verb> '<args JSON>' | host <verb> <iid | [group/]repo!iid | MR URL | repo iid>" }
+  if ($a -is [hashtable]) { $a.Remove('deployMr') }   # the deploy MR exception is in-process only (deploy-merge.ps1), never a caller's claim
   $global:KitHostFailed = $false; $global:KitHostError = ''; $r = @(Invoke-HostVerb $Verb $a -NoMemo | Where-Object { $null -ne $_ })   # a failed call = null (unknown)
   # a failed call: null plus the host's reason on stderr
   if (-not $r.Count -and $global:KitHostFailed) { 'null'; if ($global:KitHostError) { [Console]::Error.WriteLine("host $Verb failed: $global:KitHostError") } } elseif ($Verb -in 'mr.list', 'ci.runs', 'ci.jobs') { ConvertTo-Json -InputObject $r -Depth 8 -Compress }

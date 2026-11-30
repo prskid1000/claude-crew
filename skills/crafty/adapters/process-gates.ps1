@@ -3,14 +3,16 @@
 # process-gate: Test-KitProcessGate (devtools.py process_gate is the python twin). Kind process-gate: verbs = gate names
 # (promote merge finish bugFix mrBody); built-ins testingDocs (promote here; devtools.py: merge, finish, mrBody) and reproRow (bugFix, devtools.py).
 # process.gates.<gate>: unset = pass · builtin:<name> · a command line (payload JSON on stdin, exit 0 = pass, stdout = why).
-# Sections: L7 gate · L58 process docs · L124 waits · L148 api budget
+# Sections: L7 gate · L60 process docs · L126 waits · L150 api budget
 # ---- gate: process gates, a bounded stdin command
 # holdMerge (devtools.py held): true = MR only (ROUTER), no agent merges; a list = those repos (names, repoAliases, paths)
 function Test-KitMergeHeld([string]$Repo) { $h = Get-KitSetting 'holdMerge' $null; if ($h -is [bool]) { return $h }; $b = "/$Repo".ToLower()
   [bool]@($h | Where-Object { $a = "$(Get-KitMember $KitConf.RepoAliases "$_")"; $a = "/$(if ($a) { $a } else { $_ })".ToLower(); $a -ne '/' -and $b.EndsWith($a) }).Count }
-# Invoke-HostVerb mr.merge: a held repo throws; only a deploy MR (deploy-merge.ps1 deployMr, a person's deploy word) passes
-function Assert-KitMergeAllowed([hashtable]$A) { $dm = $A.deployMr; $A.Remove('deployMr')
-  if ((Test-KitMergeHeld "$($A.repo)") -and -not ($dm -and (Test-KitDeployMr "$($A.repo)" "$($dm.source)" "$($dm.target)"))) { throw "githost: $($A.repo)!$($A.n) not merged: MR only (holdMerge), a person merges it" } }
+# Invoke-HostVerb mr.merge: a held repo throws; only a deploy MR (deploy-merge.ps1 deployMr, a person's deploy word) passes,
+# its branches read from the host, never from the caller (crafty.ps1 host strips deployMr)
+function Assert-KitMergeAllowed([hashtable]$A) { $dm = $A.deployMr; $A.Remove('deployMr'); if (-not (Test-KitMergeHeld "$($A.repo)")) { return }
+  $g = if ($dm) { $q = @{ repo = $A.repo; n = $A.n }; if ($A.type) { $q.type = $A.type }; Invoke-HostVerb 'mr.get' $q -NoMemo }
+  if (-not ($g -and (Test-KitDeployMr "$($A.repo)" "$($g.source_branch)" "$($g.target_branch)"))) { throw "githost: $($A.repo)!$($A.n) not merged: MR only (holdMerge), a person merges it" } }
 # a command with text on stdin, bounded: { code; out; err }
 function Invoke-KitStdinExe([string]$Exe, [string[]]$A, [string]$In, [Alias('TimeoutSeconds')][int]$TimeoutSec = 120) {
   $cmd = Get-Command $Exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
