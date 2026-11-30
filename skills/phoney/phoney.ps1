@@ -6,15 +6,15 @@ phoney.ps1: device lanes + the app under test (android-swarm SKILL.md). devices.
   ensure -Agent <id> · release -Agent <id> [-Keep] · status
   build [-AppDir <checkout>] [-Local] [-Shared]   apk/app.apk; -Local: release + cleartext apk/app-local.apk
   install [-Apk <path>] [-Serials <s>,..] [-Launch] · launch -Serial <s> [-Clear] [-Stop]
-  avd list|create|reset [-Lanes <names>] [-Level cold|snapshots|wipe|recreate]
+  avd list|create|reset [-Lanes <names>] [-Level cold|snapshots|wipe|recreate] [-Force] [-WipeAdopted]
   up [-Lanes ..] [-ShowAll] · down [-Lanes ..] · slim -Serial <s>
   events start|stop -Serial <s> [-Out <recording>]   taps, clicks, typing -> <recording>.events.json (swarm.config.json events: true)
 In: swarm.config.json (lanes, app, avd), kit.local.json (devices.type, gate floor).
 Out: text / JSON (acquire, ensure), APKs in <runtime>/cache/android-swarm.
 Exit codes: 0 ok · 1 problem (no phone, boot / install / build failed) · 2 usage error.
 Adapters (adapters/): app-kinds.ps1 (flutter, maui, capacitor, Expo prebuild), arrange.ps1 (arrange); swarm-ios.ps1 (devices.type ios).
-Sections: L24 config · L135 phone · L343 build · L489 install · L516 launch · L528 avd · L621 up · L723 down · L753 events ·
-  L810 slim
+Sections: L24 config · L135 phone · L343 build · L489 install · L516 launch · L528 avd · L622 up · L724 down · L754 events ·
+  L811 slim
 #>
 #Requires -Version 7
 $__verb = if ($args.Count) { [string]$args[0] } else { '' }
@@ -75,7 +75,7 @@ function LaneSerial($l) { "emulator-$($l.port)" }
 # lanes[].avd adopts an existing AVD by name (no new AVD copy on disk; avd create / reset recreate never touch it); default the lane name
 function LaneAvd($l) { if ("$($l.avd)") { "$($l.avd)" } else { "$($l.name)" } }
 # emulators running this AVD on another port (the owner's own window): one AVD runs once, so up refuses the lane until it is closed
-function AvdElsewhere($l) { $aeName = [regex]::Escape((LaneAvd $l)); @(Get-SysProcs -Name '^(emulator|qemu-system)' | Where-Object { $_.CommandLine -match "(?:-avd\s+|(?<=\s)@)$aeName(?:\s|$)" -and $_.CommandLine -notmatch "-port\s+$($l.port)\b" }) }
+function AvdElsewhere($l) { $aeName = [regex]::Escape((LaneAvd $l)); @(Get-SysProcs -Name '^(emulator|qemu-system)' | Where-Object { $_.CommandLine -match "(?:-avd[\s=]+|(?<=\s)@)[`"']?$aeName[`"']?(?:\s|$)" -and $_.CommandLine -notmatch "-ports?[\s=]+$($l.port)\b" }) }
 # lanes[].caps: what only this lane offers; play = the Play Store stays on (Play services modules install through it): acquire -Cap play
 function Test-LaneCap($l, [string]$Cap) { [bool]($l -and @($l.caps | Where-Object { $_ }) -contains $Cap) }
 # what a lane offers and what it cannot do (SKILL.md "Lane capabilities"): status and the acquire JSON print it, so no agent guesses a limit
@@ -532,7 +532,8 @@ param(
   [Alias('Lane')][string[]]$Lanes,
   [ValidateSet('cold', 'snapshots', 'wipe', 'recreate')][string]$Level = 'cold',
   [switch]$NoBoot, # create/reset: don't boot afterwards
-  [switch]$Force # even if leased; wipe of an adopted AVD (lanes[].avd)
+  [switch]$Force, # even if leased
+  [switch]$WipeAdopted # the owner's word: -Level wipe erases an adopted AVD (lanes[].avd)
 )
 $ErrorActionPreference = 'Stop'
 $Lanes = @(Split-KitList $Lanes | ForEach-Object { Resolve-PhoneLane $_ })
@@ -590,7 +591,7 @@ switch ($Action) {
       $h = Holder $l
       if ($h -and $h -ne 'manual' -and -not $Force) { Write-Warning "$($l.name) is leased by agent $h - skipped (wait for it, or -Force)"; continue }
       if ($l.avd -and $Level -eq 'recreate') { Write-Warning "$($l.name) uses the existing AVD $($l.avd) (lanes[].avd): recreate refused, the kit never rebuilds an AVD it did not make (cold or snapshots reset it)"; continue }
-      if ($l.avd -and $Level -eq 'wipe' -and -not $Force) { Write-Warning "$($l.name) uses the existing AVD $($l.avd) (lanes[].avd): wipe erases its data - skipped (the owner confirms: -Force)"; continue }
+      if ($l.avd -and $Level -eq 'wipe' -and -not $WipeAdopted) { Write-Warning "$($l.name) uses the existing AVD $($l.avd) (lanes[].avd): wipe erases its data - skipped (the owner's word only: -WipeAdopted; -Force does not)"; continue }
       Stop-Lane $l
       $d = Join-Path $avdHome "$(LaneAvd $l).avd"
       switch ($Level) {
