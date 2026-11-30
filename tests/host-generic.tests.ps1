@@ -123,8 +123,15 @@ $KitConf.TrackerRepos = @('a'); $s = @{ hostUser = @{ at = "$n"; v = 'u' } }; $f
 $global:chg = 0; function Invoke-HostVerb($v, $p) { if ($v -eq 'mr.list') { @((& $mk 1 'ci: runner'), (& $mk 2 'chore: pipeline'), (& $mk 3 'feat: y')) } elseif ($v -eq 'mr.changes') { $global:chg++; @{ changes = @(@{ new_path = $(if ($p.n -eq 2) { '.gitlab-ci.yml' } else { 'src/a.ts' }) }) } } }
 $s = @{ hostUser = @{ at = "$n"; v = 'u' } }; $f = Get-KitUntrackedMrFlag $s $n; $c1 = $global:chg; $s.untrackedMrs.repos.Remove('a'); $f = Get-KitUntrackedMrFlag $s $n.AddMinutes(1)
 "uc2:$($c1):$($global:chg):$("$($f.what)" -match 'a!3')"
+$global:chg = 0; $global:fail = $true; function Invoke-HostVerb($v, $p) { if ($v -eq 'mr.list') { @((& $mk 1 'ci: runner'), (& $mk 2 'chore: pipeline'), (& $mk 3 'feat: y')) } elseif ($v -eq 'mr.changes') { $global:chg++; if ($p.n -eq 2 -and $global:fail) { $global:fail = $false; throw 'timeout' }; @{ changes = @(@{ new_path = $(if ($p.n -eq 2) { '.gitlab-ci.yml' } else { 'src/a.ts' }) }) } } }
+$s = @{ hostUser = @{ at = "$n"; v = 'u' } }; $f = Get-KitUntrackedMrFlag $s $n; $w1 = "$($f.what)" -match 'a!2'; $s.untrackedMrs.repos.Remove('a'); $f = Get-KitUntrackedMrFlag $s $n.AddMinutes(1)
+"uc3:$($w1):$("$($f.what)" -notmatch 'a!2'):$($global:chg)"
+$global:chg = 0; $global:wn = 0; $s = @{ hostUser = @{ at = "$n"; v = 'u' } }; $f = Get-KitUntrackedMrFlag $s $n { $global:wn++; $global:wn -lt 3 }; $c4 = $global:chg; $h4 = [bool]$s.untrackedMrs.repos['a']; $i4 = @($s.untrackedMrs.ci.Keys) -join ','
+$f = Get-KitUntrackedMrFlag $s $n.AddMinutes(1); $s.untrackedMrs.repos.a.mrs = @($s.untrackedMrs.repos.a.mrs | Where-Object { $_.iid -ne '3' }); $s.untrackedMrs.repos.Remove('a'); $s.untrackedMrs.repos.b = @{ at = "$n"; mrs = @() }
+"uc4:$($c4):$($h4):$($i4):$($global:chg)"
 '@ @($O)
 Expect "supervise: CI-only MRs (title ci:, or only CI config files) need no task: no untracked WATCH for them ($uc)" (@($uc | Where-Object { "$_" -eq 'uc:True' }).Count -eq 1)
+Expect "supervise: a failed mr.changes is asked again, not kept as 'not CI-only' ($(@($uc -match '^uc3:') -join ' ')); a beat cut mid-list keeps the answers fetched, not the half list ($(@($uc -match '^uc4:') -join ' '))" ($uc -contains 'uc3:True:True:3' -and $uc -contains 'uc4:1:False:a!2:2')
 Expect "supervise: a merged MR's CI-only answer is kept: its relist asks mr.changes for no MR again ($(@($uc -match '^uc2:') -join ' '))" ($uc -contains 'uc2:2:2:True')
 # RT2 (retro 1508): pipes -Repo -Branch reads the branch's newest pipeline (a deploy branch) and names its failed job; -Branch alone = usage
 $pb = Invoke-PsTest hg-pipes @'

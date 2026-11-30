@@ -8,9 +8,9 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L16 builds · L60 supervise · L367 shells · L553 page · L1054 release · L1100 lines · L1127 cleanup · L1194 launch ·
-  L1311 pause · L1430 heartbeat · L1446 sessions · L1505 ci tasks ·
-  L1570 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L16 builds · L60 supervise · L370 shells · L556 page · L1057 release · L1103 lines · L1130 cleanup · L1197 launch ·
+  L1314 pause · L1433 heartbeat · L1449 sessions · L1508 ci tasks ·
+  L1573 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -324,7 +324,7 @@ function Format-KitResourceTable($Rows) {
 }
 
 # ONE WATCH for the owner's MRs merged in 24 h that no task tracks; each repo's host list cached 2 beats (min 30 min), the login a day
-# per repo, at most 2 lists a beat, oldest first (4 took 15 s of 40)
+# per repo, 2 lists a beat at most, oldest first
 function Get-KitUntrackedMrFlag($State, [datetime]$Now, [scriptblock]$Within = { $true }) {
   $um = $State.untrackedMrs; if (-not $um -or $um.repos -isnot [Collections.IDictionary]) { $um = @{ user = "$($um.user)"; repos = @{} } }; if ($um.ci -isnot [Collections.IDictionary]) { $um.ci = @{} }
   $ttl = [math]::Max([double](Get-KitParam 'supervise.claimTtlMinutes'), 2 * (Get-KitBeatMinutes)); $since = $Now.ToUniversalTime().AddHours(-(Get-KitParam 'supervise.windowHours')).ToString('o')
@@ -336,14 +336,17 @@ function Get-KitUntrackedMrFlag($State, [datetime]$Now, [scriptblock]$Within = {
     foreach ($rp in @(if ($hu) { $due })) {
       if (-not (& $Within)) { break }
       $got = $null; try { $got = @(Invoke-HostVerb 'mr.list' @{ repo = (Get-HostProject $rp -Raw); state = 'merged'; author_username = $hu; updated_after = $since; per_page = 50 }) } catch { }; if ($null -eq $got) { continue }   # failed: retried next beat (an empty list is a result)
-      # a merged MR never changes: one mr.changes call per MR ever (um.ci); cut short = this repo retried next beat
       $mrs = [Collections.Generic.List[object]]::new(); $cut = $false
       foreach ($m in @($got | Where-Object { $_.iid })) {
-        $ck = "$rp!$($m.iid)"; $ci = $um.ci[$ck]
-        if ($null -eq $ci) {
-          $ci = "$($m.title)" -match '^ci(\(.+?\))?!?:'
-          if (-not $ci -and $m.author.username -eq $hu) { if (-not (& $Within)) { $cut = $true; break }; $fs = @(try { (Invoke-HostVerb 'mr.changes' @{ repo = (Get-HostProject $rp -Raw); n = $m.iid }).changes.new_path } catch { }); $ci = [bool]($fs.Count -and -not @($fs | Where-Object { $_ -notmatch '(^|/)\.gitlab-ci[^/]*\.ya?ml$|^\.gitlab/ci/|^\.github/workflows/' }).Count) }
-          $um.ci[$ck] = [bool]$ci
+        # um.ci: the files answer per MR; a failed one is asked again; cut short = repo retried
+        $ck = "$rp!$($m.iid)"; $ci = "$($m.title)" -match '^ci(\(.+?\))?!?:'
+        if (-not $ci -and $m.author.username -eq $hu) {
+          if ($null -eq $um.ci[$ck]) {
+            if (-not (& $Within)) { $cut = $true; break }
+            $fs = @(); try { $fs = @((Invoke-HostVerb 'mr.changes' @{ repo = (Get-HostProject $rp -Raw); n = $m.iid }).changes.new_path | Where-Object { $_ }) } catch { }
+            if (@($fs).Count) { $um.ci[$ck] = -not @($fs | Where-Object { $_ -notmatch '(^|/)\.gitlab-ci[^/]*\.ya?ml$|^\.gitlab/ci/|^\.github/workflows/' }).Count }
+          }
+          $ci = [bool]$um.ci[$ck]
         }
         $mrs.Add(@{ repo = $rp; iid = "$($m.iid)"; title = "$($m.title)"; branch = "$($m.source_branch)"; target = "$($m.target_branch)"; author = $(if ($m.author.username) { $m.author.username } else { "$($m.author)" }); merged_at = "$($m.merged_at)"; ciOnly = [bool]$ci })
       }
