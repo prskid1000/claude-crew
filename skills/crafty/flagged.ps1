@@ -66,12 +66,14 @@ switch ($Verb) {
       $plain = [IO.File]::ReadAllBytes($Text); $salt = [Security.Cryptography.RandomNumberGenerator]::GetBytes(16); $nonce = [Security.Cryptography.RandomNumberGenerator]::GetBytes(12); $tag = [byte[]]::new(16); $ct = [byte[]]::new($plain.Length)
       $aes = [Security.Cryptography.AesGcm]::new([Security.Cryptography.Rfc2898DeriveBytes]::Pbkdf2($pw, $salt, 200000, $sha, 32), 16); $aes.Encrypt($nonce, $plain, $ct, $tag); $aes.Dispose()
       $o = [IO.File]::Create($To); try { foreach ($part in [Text.Encoding]::ASCII.GetBytes('KCB1'), $salt, $nonce, $tag, $ct) { $o.Write($part, 0, $part.Length) } } finally { $o.Dispose() }
+      exit 0
     } else {
       $b = [IO.File]::ReadAllBytes($Text); if ($b.Length -lt 48 -or [Text.Encoding]::ASCII.GetString($b, 0, 4) -ne 'KCB1') { [Console]::Error.WriteLine("$Text is not a kit backup (KCB1)"); exit 1 }
-      $ct = [byte[]]$b[48..($b.Length - 1)]; $plain = [byte[]]::new($ct.Length)
+      $ct = [byte[]]::new($b.Length - 48); [Buffer]::BlockCopy($b, 48, $ct, 0, $ct.Length); $plain = [byte[]]::new($ct.Length)
       $aes = [Security.Cryptography.AesGcm]::new([Security.Cryptography.Rfc2898DeriveBytes]::Pbkdf2($pw, [byte[]]$b[4..19], 200000, $sha, 32), 16)
       try { $aes.Decrypt([byte[]]$b[20..31], $ct, [byte[]]$b[32..47], $plain) } catch [Security.Cryptography.CryptographicException] { [Console]::Error.WriteLine('wrong passphrase or damaged backup'); exit 1 } finally { $aes.Dispose() }
       [IO.File]::WriteAllBytes($To, $plain)
+      exit 0
     }
   }
   'unsafeflag' { @{ claude = '--dangerously-skip-permissions' }[$Text] }

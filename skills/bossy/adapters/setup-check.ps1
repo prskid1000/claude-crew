@@ -7,7 +7,7 @@ Layers, presets, services, new teammate: SETUP.md.
 Inputs: kit.local.json (repos, localEnv, runtimes, devices, media, models, gate, pool, localOnly, setup {presets, checks, mcp, ownerOnly}), built-in presets below
 Outputs: text (-Json: rows). Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L13 machine+presets · L139 check · L253 services · L325 template · L378 backup
+Sections: L13 machine+presets · L140 check · L260 services · L333 template · L396 backup
 #>
 #Requires -Version 7
 # ---- machine+presets: RAM, cores, GPU, disk -> a preset class; recommended counts (SETUP.md "Presets")
@@ -29,7 +29,8 @@ function Get-KitSetupMachine([string]$Json) {
     $gpu = @(Get-CimInstance Win32_VideoController -ErrorAction SilentlyContinue | ForEach-Object Name) -join ' + '
   } elseif ($IsMacOS) { $ram = [math]::Round([double](& sysctl -n hw.memsize 2>$null) / 1GB, 1) }
   elseif (Test-Path /proc/meminfo) { $ram = [math]::Round([double]((Get-Content /proc/meminfo -TotalCount 1) -replace '\D') / 1MB, 1) }
-  if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) { $v = "$(& nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1)".Trim(); if ($v -match '^\d+$') { $vram = [math]::Round([double]$v / 1024, 1) } }
+  $nvs = Get-Command nvidia-smi -ErrorAction SilentlyContinue
+  if ($nvs) { $v = "$(& $nvs.Source --query-gpu=memory.total --format=csv,noheader,nounits 2>$null | Select-Object -First 1)".Trim(); if ($v -match '^\d+$') { $vram = [math]::Round([double]$v / 1024, 1) } }
   $free = try { [math]::Round(([IO.DriveInfo]::new([IO.Path]::GetPathRoot($KitConf.Kit))).AvailableFreeSpace / 1GB, 1) } catch { 0 }
   [pscustomobject]@{ ramGB = $ram; cores = [Environment]::ProcessorCount; gpu = $gpu; vramGB = $vram; freeGB = $free }
 }
@@ -175,11 +176,13 @@ function Get-KitSetupItems([int[]]$Layer, [switch]$Quick) {
   & $add 1 'L1.jq' $(if (& $has jq) { 'PASS' } else { 'WARN' }) 'jq (optional)' "$inst jqlang.jq"
   # L2 CLIs: the git host's CLI + its login; setup.checks adds the org's (tracker, gws, aws, ...)
   foreach ($hx in @($script:KitHostCli[$script:HostType] | Where-Object { $_.exe })) {
+    if ($Layer -and 2 -notin $Layer) { break }
     $ok = & $has $hx.exe; & $add 2 'L2.host' $(if ($ok) { 'PASS' } else { 'MISSING' }) "$($hx.exe) (git host CLI)" "$inst $($hx.exe)"
     if ($ok -and -not $Quick) { $r = Invoke-KitSetupProbe "$($hx.exe) auth status" 20; & $add 2 'L2.hostauth' $(if ($r.code -eq 0) { 'PASS' } else { 'MISSING' }) "$($hx.exe) logged in" "MANUAL log in: $($hx.exe) auth login" }
   }
   foreach ($c in @(Get-KitCfgList $cfg 'setup.checks')) {
-    $l = [int]($c.layer ?? 2); $ok = if ($c.name) { & $has $c.name } else { $true }; $st = if ($ok) { 'PASS' } elseif ($c.optional) { 'WARN' } else { 'MISSING' }
+    $l = [int]($c.layer ?? 2); if ($Layer -and $l -notin $Layer) { continue }
+    $ok = if ($c.name) { & $has $c.name } else { $true }; $st = if ($ok) { 'PASS' } elseif ($c.optional) { 'WARN' } else { 'MISSING' }
     if ($ok -and $c.verify -and -not $Quick) { $r = Invoke-KitSetupProbe "$($c.verify)" 30; if ($r.code -ne 0) { $st = if ($c.optional) { 'WARN' } else { 'MISSING' } } }
     & $add $l "L$l.$($c.name ?? $c.what)" $st "$($c.what ?? $c.name)" "$($c.fix)"
   }
@@ -189,18 +192,19 @@ function Get-KitSetupItems([int[]]$Layer, [switch]$Quick) {
   & $add 3 'L3.settings' $(if ($sj.hooks.PreToolUse -and $sj.hooks.SessionStart) { 'PASS' } else { 'MISSING' }) 'settings.json hooks (PreToolUse guard, SessionStart health)' 'git -C <kit> checkout settings.json'
   & $add 3 'L3.allow' $(if (Test-Path -LiteralPath (Join-Path $kit 'settings.local.json')) { 'PASS' } else { 'WARN' }) 'settings.local.json (allow-list, memory flag)' 'bossy.ps1 setup'
   $mcpFiles = @((Join-Path (Split-Path $kit) '.mcp.json'), (Join-Path $HOME '.claude.json'), (Join-Path $HOME '.claude/settings.json'), (Join-Path $kit '.mcp.json'))
-  $mcpHave = @($mcpFiles | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { try { (Read-KitText $_ | ConvertFrom-Json).mcpServers | Get-KitProps | ForEach-Object Name } catch { } })
+  $mcpHave = @($mcpFiles | Where-Object { Test-Path -LiteralPath $_ } | ForEach-Object { try { $mj = Read-KitText $_ | ConvertFrom-Json; @($mj.mcpServers) + @(Get-KitProps $mj.projects | ForEach-Object { $_.Value.mcpServers }) | Where-Object { $_ } | Get-KitProps | ForEach-Object Name } catch { } })
   foreach ($mn in @(Get-KitCfgList $cfg 'setup.mcp')) { & $add 3 "L3.mcp" $(if ("$mn" -in $mcpHave) { 'PASS' } else { 'MISSING' }) "MCP server $mn" "claude mcp add $mn ... (the org's setup note); its config file is local" }
   # L4 repos and toolchains
   foreach ($r in @($cfg.repos | Where-Object { $_.name })) {
     $ok = $r.checkout -and (Test-Path -LiteralPath (Join-Path "$($r.checkout)" '.git'))
     & $add 4 'L4.repo' $(if ($ok) { 'PASS' } else { 'MISSING' }) "repo $($r.name) at $($r.checkout)" "git clone <$($cfg.gitHost ?? 'host')>/$($cfg.gitHostGroup ?? '<group>')/$($r.name) $($r.checkout)"
   }
-  $pk = Join-Path $kit 'skills/pokey'; $nm = Join-Path $pk 'node_modules'; $pj = Join-Path $pk 'package.json'
-  & $add 4 'L4.pokey' $(if ((Test-Path -LiteralPath $nm) -and (-not (Test-Path -LiteralPath $pj) -or (Get-Item -LiteralPath $nm).LastWriteTime -ge (Get-Item -LiteralPath $pj).LastWriteTime)) { 'PASS' } else { 'MISSING' }) 'skills/pokey node_modules (browser tests)' 'npm ci --prefix skills/pokey'
+  $pk = Join-Path $kit 'skills/pokey'; $nm = Join-Path $pk 'node_modules'; $pl = Join-Path $pk 'package-lock.json'; $pi = Join-Path $nm '.package-lock.json'
+  $pst = if (-not (Test-Path -LiteralPath $nm)) { 'MISSING' } elseif ((Test-Path -LiteralPath $pl) -and (Test-Path -LiteralPath $pi) -and (Get-Item -LiteralPath $pl).LastWriteTime -gt (Get-Item -LiteralPath $pi).LastWriteTime) { 'MISSING' } else { 'PASS' }
+  & $add 4 'L4.pokey' $pst 'skills/pokey node_modules (browser tests; package-lock.json newer = packages added since the install)' 'npm ci --prefix skills/pokey'
   # L5 local env: runtimes up, sizing, browser policy, cache flush task
   $envs = $cfg.localEnv.envs
-  if ($envs) {
+  if ($envs -and (-not $Layer -or 5 -in $Layer)) {
     foreach ($rt in @(Get-KitProps $cfg.runtimes | Where-Object { $_.Name -notlike '_*' -and $_.Value.isUp })) {
       $up = if ($Quick) { $null } else { (Invoke-KitSetupProbe "$($rt.Value.isUp)" 20) }; $isUp = $up -and $up.code -eq 0 -and "$($up.out)".Trim()
       & $add 5 "L5.runtime" $(if ($Quick -or $isUp) { 'PASS' } else { 'WARN' }) "runtime $($rt.Name) running (started on lease)" $(if ($rt.Value.needsOwnerClick) { "MANUAL start $($rt.Name) (an owner click, e.g. UAC)" } else { "start $($rt.Name) (runtimes.$($rt.Name).up; a lease starts it)" })
@@ -212,20 +216,23 @@ function Get-KitSetupItems([int[]]$Layer, [switch]$Quick) {
     $sf = Join-Path $kit '.state/setup-services.json'
     if (Test-Path -LiteralPath $sf) {
       $rec = try { Read-KitText $sf | ConvertFrom-Json } catch { $null }; $lp = if ($Quick) { @() } else { @((Get-KitServiceFound '').ports) }
-      foreach ($r in @($rec.rows | Where-Object { $_.decision -in 'reuse', 'conflict', 'running' })) { & $add 5 'L5.service' $(if ($Quick -or [int]$r.port -in $lp) { 'PASS' } else { 'WARN' }) "$($r.service) ($($r.kind)) $($r.decision) on :$($r.port) still listening" 'bossy.ps1 setup -Services -Apply (re-detect)' }
+      foreach ($r in @($rec.rows | Where-Object { $_.decision -in 'reuse', 'running' })) { & $add 5 'L5.service' $(if ($Quick -or [int]$r.port -in $lp) { 'PASS' } else { 'WARN' }) "$($r.service) ($($r.kind)) $($r.decision) on :$($r.port) still listening" 'bossy.ps1 setup -Services -Apply (re-detect)' }
     } else { & $add 5 'L5.services' 'WARN' 'services not inventoried (MySQL, search, cache, queue: reuse or container)' 'bossy.ps1 setup -Services -Apply' }
     & $add 5 'L5.env' 'MANUAL' 'lane services, tenant restore (~1 GB per lane, once), masking' 'envy.ps1 up -Services <svc> then envy.ps1 doctor; restore: envy.ps1 restore -Mark <n> (db.md)'
   }
   # L6 phones
-  if ("$($cfg.devices.type)" -notin '', 'none') {
+  if ("$($cfg.devices.type)" -notin '', 'none' -and (-not $Layer -or 6 -in $Layer)) {
+    if ("$($cfg.devices.type)" -ne 'android') { & $add 6 'L6.sdk' 'MANUAL' "devices.type $($cfg.devices.type): its toolchain (Xcode simulators) is checked by hand" 'xcrun simctl list devices' }
+    else {
     $adb = (& $has adb) -or ($env:ANDROID_HOME -and (Test-Path (Join-Path $env:ANDROID_HOME 'platform-tools')))
     & $add 6 'L6.sdk' $(if ($adb) { 'PASS' } else { 'MISSING' }) 'Android SDK platform-tools (adb) + emulator' 'install Android Studio or cmdline-tools; set ANDROID_HOME'
     & $add 6 'L6.swarm' $(if (Test-Path -LiteralPath (Join-Path $kit 'skills/phoney/swarm.config.json')) { 'PASS' } else { 'MISSING' }) 'skills/phoney/swarm.config.json' "bossy.ps1 $rest"
     $avd = $env:ANDROID_AVD_HOME ?? (Join-Path $HOME '.android/avd'); & $add 6 'L6.avd' $(if (@(Get-ChildItem $avd -Filter '*.ini' -ErrorAction SilentlyContinue).Count) { 'PASS' } else { 'WARN' }) "virtual devices from devices.avd" 'phoney.ps1 avd create'
+    }
   }
   # L7 optional services
   foreach ($u in @(@('media.stt.baseUrl', 'speech-to-text server'), @('models.local.baseUrl', 'local model server'))) {
-    $url = Get-KitCfgNum $cfg $u[0] ''; if (-not $url -or $Quick) { continue }
+    $url = Get-KitCfgNum $cfg $u[0] ''; if (-not $url -or $Quick -or ($Layer -and 7 -notin $Layer)) { continue }
     $up = try { $null = Invoke-WebRequest -Uri "$url" -TimeoutSec 4 -SkipHttpErrorCheck; $true } catch { $false }; & $add 7 'L7.service' $(if ($up) { 'PASS' } else { 'WARN' }) "$($u[1]) answers ($($u[0]))" 'start it (optional; off on small machines, SETUP.md "Presets")'
   }
   # L8 verify: run by hand
@@ -282,7 +289,8 @@ function Get-KitServiceFound([string]$Fixture) {
   if ($IsWindows -and (Get-Command wsl -ErrorAction SilentlyContinue)) { $r = Invoke-KitSetupProbe 'wsl -l -q' 6; if ($r.code -eq 0) { $wsl = @(($r.out -replace "`0") -split "`n" | ForEach-Object { $_.Trim() } | Where-Object { $_ }) } }
   if (3306 -in $ports -and (Get-Command mysql -ErrorAction SilentlyContinue)) { $v = "$(& mysql --version 2>$null)"; if ($v -match 'Distrib ([\d.]+)|Ver ([\d.]+)') { $ver['mysql'] = "$($Matches[1])$($Matches[2])" } }
   if (9200 -in $ports) { try { $ver['elastic'] = (Invoke-RestMethod 'http://localhost:9200' -TimeoutSec 3).version.number } catch { } }
-  if (6379 -in $ports -and (Get-Command redis-cli -ErrorAction SilentlyContinue)) { $v = "$(& redis-cli INFO server 2>$null | Select-String 'redis_version:(\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })"; if ($v) { $ver['redis'] = $v } }
+  $rcli = Get-Command redis-cli -ErrorAction SilentlyContinue
+  if (6379 -in $ports -and $rcli) { $v = "$(& $rcli.Source INFO server 2>$null | Select-String 'redis_version:(\S+)' | ForEach-Object { $_.Matches[0].Groups[1].Value })"; if ($v) { $ver['redis'] = $v } }
   [pscustomobject]@{ ports = $ports; services = $svc; docker = $dk; wsl = $wsl; versions = $ver; procs = $procs }
 }
 # one row per wanted service: reuse (a running one of that kind), docker (none, or a version the lane cannot use), conflict (its port is taken by another program: shifted)
@@ -300,13 +308,13 @@ function Get-KitServicePlan($Cfg, $Found, [double]$RamGB) {
     if ($w.managed) {
       if ($def -notin $used) { $dec = 'kit'; $why = 'the kit starts it from its own start command on lease: no container' }
       elseif ($same -or $where) { $dec = 'running'; $why = "an instance of it already listens on :$def ($(if ($own) { $own } else { $where }))" }
-      else { $dec = 'conflict'; $port = @(($def + 1)..($def + 50) | Where-Object { $_ -notin $used })[0]; $why = ":$def is taken by $(if ($own) { $own } else { 'another program' }): the lane port shifts to :$port"; $null = $used.Add($port) }
+      else { $dec = 'conflict'; $port = @(($def + 1)..($def + 50) | Where-Object { $_ -notin $used })[0]; $why = ":$def is taken by $(if ($own) { $own } else { 'another program' }): set the lane's services[].port to :$port"; $null = $used.Add($port) }
       $rows += [pscustomobject]@{ env = $w.env; service = $w.service; kind = $w.kind; want = $def; decision = $dec; port = $port; why = $why }; continue
     }
     if ($where -and $badVer) { $why = "$where v$ver, lane expects $($w.version): the kit's container instead" }
     elseif ($where -and $def -in $used) { $dec = 'reuse'; $why = "$where on :$def$(if ($ver) { " v$ver" } else { ', version unread' })" }
-    elseif ($where) { $dec = 'reuse'; $why = "$where, but not on :$def (its own port is written to the lane)" }
-    elseif ($def -in $used) { $dec = 'conflict'; $port = @(($def + 1)..($def + 50) | Where-Object { $_ -notin $used })[0]; $why = ":$def is taken by another program: the lane port shifts to :$port"; $null = $used.Add($port) }
+    elseif ($where) { $dec = 'reuse'; $why = "$where, but not on :$def (set the lane's services[].port to its port)" }
+    elseif ($def -in $used) { $dec = 'conflict'; $port = @(($def + 1)..($def + 50) | Where-Object { $_ -notin $used })[0]; $why = ":$def is taken by another program: set the lane's services[].port to :$port"; $null = $used.Add($port) }
     if ($dec -eq 'docker' -and $RamGB -lt 28) { $why += ' [low RAM: a native install of the right version saves the container]' }
     $rows += [pscustomobject]@{ env = $w.env; service = $w.service; kind = $w.kind; want = $def; decision = $dec; port = $port; why = $why }
   }
@@ -319,36 +327,42 @@ function Invoke-KitSetupServices([switch]$Apply, [string]$Detect, [switch]$Json)
   '{0,-10} {1,-18} {2,-8} {3,-5} {4,-9} {5}' -f 'env', 'service', 'kind', 'want', 'decision', 'why'
   foreach ($r in $rows) { '{0,-10} {1,-18} {2,-8} {3,-5} {4,-9} {5}' -f $r.env, $r.service, $r.kind, $r.want, $r.decision, $r.why }
   'never stopped, reconfigured or written: your own services and data; a lane writes only its own new schema'
-  if ($Apply) { $f = Join-Path (Get-KitSetupRoot) '.state/setup-services.json'; New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; [IO.File]::WriteAllText($f, (@{ at = (Get-Date).ToString('s'); rows = $rows } | ConvertTo-Json -Depth 5)); "recorded: $f (setup -Check flags a reused service that moved or went)" }
+  if ($Apply) { $f = Join-Path (Get-KitSetupRoot) '.state/setup-services.json'; New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; [IO.File]::WriteAllText($f, (@{ at = (Get-Date).ToString('s'); rows = $rows } | ConvertTo-Json -Depth 5)); "recorded: $f (setup -Check flags a reused service that moved or went; ports in kit.local.json are yours to set)" }
 }
 
 # ---- template: a teammate's kit.local.json from the owner's; org config kept, machine keys re-sized, paths rewritten, owner-only dropped, secrets never copied
 # sealed backup -> a temp zip path (the caller deletes it); crypto lives in flagged.ps1 (pwsh logs scripts holding those calls)
 function Open-KitBackup([string]$Path) {
   $pw = Get-KitBackupPass; $tmp = Join-Path (Get-KitPath tmp -Create) "unseal-$PID.zip"; $env:KIT_BACKUP_PASSPHRASE = $pw
-  try { $r = & (Join-Path $script:KitLibDir 'flagged.ps1') unseal -Text $Path -To $tmp 2>&1; if ($LASTEXITCODE -ne 0) { throw "$r" } } finally { Remove-Item Env:KIT_BACKUP_PASSPHRASE -ErrorAction SilentlyContinue }
+  try { $global:LASTEXITCODE = 0; $r = & (Join-Path $script:KitLibDir 'flagged.ps1') unseal -Text $Path -To $tmp 2>&1; if ($LASTEXITCODE -ne 0) { throw "$r" } } finally { Remove-Item Env:KIT_BACKUP_PASSPHRASE -ErrorAction SilentlyContinue }
   $tmp
 }
 function Read-KitZipText($Zip, [string]$Name) { $e = $Zip.GetEntry($Name); if ($e) { $rd = [IO.StreamReader]::new($e.Open()); try { $rd.ReadToEnd() } finally { $rd.Dispose() } } }
 function Convert-KitTemplate($T, [string]$NewRoot, [string]$UserHome) {
   $log = [ordered]@{ paths = 0; ask = @(); dropped = @(); secrets = @() }; $norm = { param($s) ("$s" -replace '\\', '/').TrimEnd('/') }
-  $oldRoot = & $norm $T.reposRoot; $oldWt = @($T.worktreeRoots | ForEach-Object { & $norm $_ }); $NewRoot = & $norm $NewRoot; $UserHome = & $norm $UserHome
-  $wtNew = @{}; foreach ($w in $oldWt) { $wtNew[$w] = (& $norm (Split-Path $NewRoot)) + '/' + (Split-Path $w -Leaf) }
+  $oldRoot = & $norm $T.reposRoot; $oldWt = @($T.worktreeRoots | Where-Object { $_ } | ForEach-Object { & $norm $_ }); $NewRoot = & $norm $NewRoot; $UserHome = & $norm $UserHome
+  $wtNew = @{}; foreach ($w in $oldWt) { $wtNew[$w] = if ($oldRoot -and ($w -eq $oldRoot -or $w.StartsWith("$oldRoot/", 'OrdinalIgnoreCase'))) { $NewRoot + $w.Substring($oldRoot.Length) } else { (& $norm (Split-Path $NewRoot)) + '/' + (Split-Path $w -Leaf) } }
+  # old -> new prefixes, longest first (a worktree root may sit inside the repos root)
+  $pre = @(@($oldWt | ForEach-Object { [pscustomobject]@{ from = $_; to = $wtNew[$_] } }) + @(if ($oldRoot) { [pscustomobject]@{ from = $oldRoot; to = $NewRoot } }) | Sort-Object { $_.from.Length } -Descending)
+  $homeRx = '(?<![A-Za-z0-9])(?:[A-Za-z]:)?[/\\](?:Users|home)[/\\](?!(?:Public|Shared|Default)(?:[/\\"\s]|$))[^/\\\s"'']+'
   $fix = { param([string]$s, [string]$at)
-    $n = & $norm $s; $r = $null
-    foreach ($w in $oldWt) { if ($n -eq $w -or $n.StartsWith("$w/", 'OrdinalIgnoreCase')) { $r = $wtNew[$w] + $n.Substring($w.Length); break } }
-    if (-not $r -and $oldRoot -and ($n -eq $oldRoot -or $n.StartsWith("$oldRoot/", 'OrdinalIgnoreCase'))) { $r = $NewRoot + $n.Substring($oldRoot.Length) }
-    if (-not $r -and $n -match '^(?<h>[A-Za-z]:/Users/[^/]+|/home/[^/]+|/Users/[^/]+)(?<t>/.*)?$') { $r = $UserHome + $Matches.t }
-    if ($r) { $log.paths++; return $r }
-    if ($n -match '^[A-Za-z]:/\S*$') { $log.ask += $at }; $s }
-  $walk = { param($o, [string]$at)
-    if ($o -is [pscustomobject]) { foreach ($p in @(Get-KitProps $o)) { if ($p.Name -eq 'orgTerms') { continue }; $k = "$at$($p.Name)"
+    $c = $s; $hit = $false
+    foreach ($p in $pre) { $rx = '(?i)' + [regex]::Escape($p.from).Replace('/', '[/\\]') + '(?=[/\\"'' ]|$)'; if ($c -match $rx) { $c = [regex]::Replace($c, $rx, $p.to.Replace('$', '$$')); $hit = $true } }
+    if ($UserHome -and $c -match $homeRx) { $c = [regex]::Replace($c, $homeRx, { param($m) if ((& $norm $m.Value) -ieq $UserHome) { $m.Value } else { $UserHome } }); $hit = $true }
+    if ($hit -and $s -match '^[A-Za-z]:[/\\]\S*$') { $c = $c -replace '\\', '/' }
+    if ($hit) { $log.paths++ }
+    $left = $c; foreach ($t in @($NewRoot, $UserHome) + @($pre | ForEach-Object { $_.to })) { if ($t) { $left = $left.Replace($t, '') } }
+    if ($left -match '(?<![A-Za-z0-9])[A-Za-z]:[/\\]') { $log.ask += $at }
+    $c }
+  $secRx = '(?i)token|passw|passphrase|secret|api_?key|credential|private_?key|cookie|bearer|^auth(orization)?$'
+  $walk = { param($o, [string]$at, [bool]$sec)
+    if ($o -is [pscustomobject]) { foreach ($p in @(Get-KitProps $o)) { if ($p.Name -eq 'orgTerms') { continue }; $k = "$at$($p.Name)"; $hot = $sec -or $p.Name -match $secRx
       if ($p.Value -is [string]) {
-        if ($p.Name -match '(?i)token|password|passwd|secret|api_?key|credential' -and $p.Value -and $p.Value -notmatch '^(env|secret):') { Set-KitMember $o $p.Name ''; $log.secrets += $k }
+        if ($p.Value -and $p.Value -notmatch '^(env|secret):' -and ($hot -or $p.Value -match '^(Bearer|Basic)\s+\S' -or $p.Value -match '://[^/@\s:]+:[^@\s]+@')) { Set-KitMember $o $p.Name ''; $log.secrets += $k }
         else { Set-KitMember $o $p.Name (& $fix $p.Value $k) } }
-      else { & $walk $p.Value "$k." } } }
-    elseif ($o -is [array]) { for ($i = 0; $i -lt $o.Count; $i++) { if ($o[$i] -is [string]) { $o[$i] = & $fix $o[$i] "$at[$i]" } else { & $walk $o[$i] "$at[$i]." } } } }
-  & $walk $T ''
+      elseif ($null -ne $p.Value) { & $walk $p.Value "$k." $hot } } }
+    elseif ($o -is [array]) { for ($i = 0; $i -lt $o.Count; $i++) { if ($o[$i] -is [string]) { if ($o[$i] -and $o[$i] -notmatch '^(env|secret):' -and $sec) { $o[$i] = ''; $log.secrets += "$at[$i]" } else { $o[$i] = & $fix $o[$i] "$at[$i]" } } else { & $walk $o[$i] "$at[$i]." $sec } } } }
+  & $walk $T '' $false
   $own = @(@(Get-KitCfgList $T 'setup.ownerOnly') + @('models.local', 'media.stt') | Select-Object -Unique)
   foreach ($path in $own) { foreach ($m in @(Expand-KitCfgPath $T $path | Where-Object Exists)) { $m.Parent.PSObject.Members.Remove($m.Key); $log.dropped += $m.Path } }
   if ($log.dropped -match '^models\.') { foreach ($m in @(Expand-KitCfgPath $T 'models.runOn.*' | Where-Object Exists)) { if ((Get-KitCfgChild $m.Parent $m.Key).Value -eq 'local') { Set-KitMember $m.Parent $m.Key 'cloud' } }; $mo = Get-KitCfgChild $T.models 'mode'; if ($mo -and $mo.Value -ne 'cloud') { $T.models.mode = 'cloud' } }
@@ -356,8 +370,12 @@ function Convert-KitTemplate($T, [string]$NewRoot, [string]$UserHome) {
 }
 # names to fill, no values: a login file's strings become <fill>, the targets keep their url / host / name
 function ConvertTo-KitStub($O) {
-  if ($O -is [pscustomobject]) { $r = [ordered]@{}; foreach ($p in (Get-KitProps $O)) { $r[$p.Name] = if ($p.Value -is [string] -and $p.Name -notmatch '(?i)^(_.*|url|baseUrl|host|name|env|target|type|tenant|role|kind)$') { '<fill>' } else { ConvertTo-KitStub $p.Value } }; [pscustomobject]$r }
-  elseif ($O -is [array]) { , @($O | ForEach-Object { ConvertTo-KitStub $_ }) } else { $O }
+  $nested = { param($v) $v -is [pscustomobject] -or $v -is [array] }
+  if ($O -is [pscustomobject]) {
+    $r = [ordered]@{}
+    foreach ($p in (Get-KitProps $O)) { $keep = $p.Name -match '(?i)^(_.*|url|baseUrl|host|name|env|target|type|tenant|role|kind)$' -and $p.Value -is [string] -and $p.Value -notmatch '://[^/@\s:]+:[^@\s]+@'; $r[$p.Name] = if (& $nested $p.Value) { ConvertTo-KitStub $p.Value } elseif ($keep) { $p.Value } else { '<fill>' } }
+    [pscustomobject]$r
+  } elseif ($O -is [array]) { , @($O | ForEach-Object { if (& $nested $_) { ConvertTo-KitStub $_ } else { '<fill>' } }) } else { '<fill>' }
 }
 function Invoke-KitSetupTemplate([string]$FromTemplate, [string]$Root, [string]$Preset, [string]$Machine, [switch]$Size, [switch]$Apply) {
   $src = (Resolve-Path -LiteralPath $FromTemplate).Path; $stubSrc = $null
@@ -409,7 +427,7 @@ function Invoke-KitBackupLocal([Parameter(Mandatory)][string]$Out, [switch]$Full
       $es = $e.Open(); try { $fs = [IO.File]::Open($abs, 'Open', 'Read', 'ReadWrite'); try { $fs.CopyTo($es); $bytes += $fs.Length } finally { $fs.Dispose() } } finally { $es.Dispose() } }
     $zip.Dispose(); $zf.Dispose()
     if ((Get-Item -LiteralPath $tmp).Length -gt 1GB) { throw 'backup over 1 GB: leave caches out (no -Full)' }
-    $env:KIT_BACKUP_PASSPHRASE = $pw; $r = & (Join-Path $script:KitLibDir 'flagged.ps1') seal -Text $tmp -To $Out 2>&1; if ($LASTEXITCODE -ne 0) { throw "$r" }
+    $env:KIT_BACKUP_PASSPHRASE = $pw; $global:LASTEXITCODE = 0; $r = & (Join-Path $script:KitLibDir 'flagged.ps1') seal -Text $tmp -To $Out 2>&1; if ($LASTEXITCODE -ne 0) { throw "$r" }
   } finally { Remove-Item Env:KIT_BACKUP_PASSPHRASE -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
   "backup: $($files.Count) file(s), $([math]::Round($bytes / 1MB, 1)) MB -> $Out (AES-256-GCM, passphrase not stored)$(if (-not $Full) { '; caches and bench outputs left out (-Full keeps them)' })"
 }
@@ -428,8 +446,8 @@ function Invoke-KitRestoreLocal([Parameter(Mandatory)][string]$In, [switch]$Forc
   } finally { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue }
   "restore: $n file(s) written$(if ($skip) { "; $($skip.Count) newer on disk kept (-Force overwrites): $($skip -join ', ')" })"; if ($skip) { exit 1 }
 }
-# one command for a teammate: stubs, the template sized for this machine, the check (a fresh process reads the new config)
+# one command for a teammate: the template sized for this machine, then the hooks / stubs the template left (WriteLocal skips what exists), then the check (a fresh process reads the new config)
 function Invoke-KitSetupOnboard([string]$Template, [string]$Root, [string]$Preset, [string]$Machine) {
   if (-not $Template) { throw 'setup -Onboard needs -Template <owner kit.local.json or backup>' }
-  & $KitCmd.orch setup -WriteLocal; Invoke-KitSetupTemplate $Template $Root $Preset $Machine -Apply; & $KitCmd.orch setup -Check
+  Invoke-KitSetupTemplate $Template $Root $Preset $Machine -Apply; & $KitCmd.orch setup -WriteLocal; & $KitCmd.orch setup -Check
 }
