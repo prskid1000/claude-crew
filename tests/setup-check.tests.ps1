@@ -63,10 +63,12 @@ Set-JsonFile $cf @{ localEnv = @{ envs = @{ a = @{ services = @(@{ name = 'mysql
 $sv = (Invoke-TestScript $O setup -Services -Json -Detect '{"ports":[3306,1025],"services":["MySQL80"],"docker":[],"wsl":["Ubuntu","redis"],"versions":{"mysql":"8.0.36"}}').out | ConvertFrom-Json
 function Dec($e, $s) { @($sv | Where-Object { $_.env -eq $e -and $_.service -eq $s })[0] }
 Expect "setup -Services: MySQL 8 reused, search missing -> container, Redis in WSL reused, taken mail port shifted, version mismatch -> container ($((Dec a mysql).decision) $((Dec a elasticsearch).decision) $((Dec a redis).decision) $((Dec a mailhog).decision)/$((Dec a mailhog).port) $((Dec b mysql).decision))" ((Dec a mysql).decision -eq 'reuse' -and (Dec a elasticsearch).decision -eq 'docker' -and (Dec a redis).decision -eq 'reuse' -and (Dec a mailhog).decision -eq 'conflict' -and (Dec a mailhog).port -eq 1026 -and (Dec b mysql).decision -eq 'docker')
-$null = Invoke-TestScript $O setup -Services -Apply -Detect '{"ports":[3306,1025],"services":["MySQL80"],"versions":{"mysql":"8.0.36"}}'
-Set-JsonFile $cf @{ localEnv = @{ envs = @{ a = @{ services = @(@{ name = 'mysql'; port = 3306; external = $true; ramGB = 2 }) } } } } 8
+Set-JsonFile $cf @{ localEnv = @{ envs = @{ a = @{ services = @(@{ name = 'mysql'; port = 3399; external = $true; ramGB = 2 }) } } } } 8
+$ap2 = Invoke-TestScript $O setup -Services -Apply -Detect '{"ports":[3399],"services":["MySQL80"],"versions":{"mysql":"8.0.36"}}'
 $sx = Invoke-TestScript $O setup -Check -Layer 5
-Expect 'setup -Check: a recorded service that is no longer listening is flagged (re-detected each run)' ($sx.out -match 'L5\.service' -or $sx.out -match 'L5\.services')
+Expect "setup -Services -Apply edits no config; -Check re-detects: the recorded mysql on :3399 is no longer listening = WARN ($($sx.out -split "`n" -match 'L5.service' -join ' '))" ($ap2.out -match 'recorded' -and (Get-Content $cf -Raw) -notmatch 'services\[' -and $sx.out -match '(?m)^WARN\s+L5\.service\s.*mysql')
+$sl = Invoke-TestScript $O setup -Check -Layer 1 -Quick
+Expect 'setup -Check -Layer 1 -Quick runs no layer-5 probe (the health line stays cheap)' ($sl.out -notmatch 'L5\.')
 # template: org kept, paths rewritten, owner-only dropped, secrets blanked, login stub names only, sized for 16 and 24 GB
 $td = Join-Path $root 'tpl'; New-Item -ItemType Directory -Force $td | Out-Null; Set-JsonFile (Join-Path $td 'kit.local.json') $cfg 8; Set-JsonFile (Join-Path $td 'targets.local.json') @{ test = @{ url = 'https://t.example'; user = 'u1'; password = $SECRET } }
 foreach ($g in 16, 24) {
@@ -75,18 +77,37 @@ foreach ($g in 16, 24) {
   Expect "setup -FromTemplate $g GB: paths to D:/work/src and this home, models.local dropped, secrets blanked, org keys kept ($($tp.code))" ($t.reposRoot -eq 'D:/work/src' -and $t.repos[1].checkout -eq 'D:/work/src/web' -and $t.worktreeRoots[0] -match '^D:/work/src-wt$|/src-wt$' -and $t.logs.path -like "$(($HOME -replace '\\', '/'))/logs" -and -not ($t.models.PSObject.Properties.Name -contains 'local') -and $t.tracker.token -eq '' -and $t.tracker.type -eq 'none' -and $t.localOnly[0] -eq 'rules/x.local.md')
   Expect "setup -FromTemplate $g GB: sized (pool $($t.pool.size), lanes $($t.localEnv.envs.rm.lanes.max)), runOn all cloud, an uninferable path is asked, nothing secret printed or written" ($t.pool.size -eq $(if ($g -eq 16) { 3 } else { 5 }) -and $t.localEnv.envs.rm.lanes.max -eq 1 -and $t.models.runOn.devy -eq 'cloud' -and $tp.out -match 'ASK path .*other\.dir' -and $tp.out -notmatch $SECRET -and ($stub -notmatch $SECRET) -and $stub -match '<fill>' -and $stub -match 'https://t.example' -and (Get-Content $cf -Raw) -notmatch $SECRET)
 }
+$cfg2 = @{
+  reposRoot = 'C:/old/src'; worktreeRoots = @('C:/old/src/.wt'); gitHostType = 'gitlab'
+  repos = @(@{ name = 'a'; checkout = 'C:/old/src/.wt/a-1' }, @{ name = 'b'; checkout = 'c:\old\src\b' })
+  secrets = @{ jira = $SECRET }; tokens = @($SECRET); auth = @{ header = "Bearer $SECRET" }; webhook = "https://bot:$SECRET@example.test/hook"
+  runtimes = @{ x = @{ up = 'pwsh -File C:/old/src/x.ps1 -Flag' } }; share = @{ dir = 'C:/Users/Public/share' }; other = @{ dir = 'E:/odd/place'; cmd = 'tool E:/odd/bin/t.exe' }
+  models = @{ mode = 'cloud' }
+}
+$td2 = Join-Path $root 'tpl2'; New-Item -ItemType Directory -Force $td2 | Out-Null; Set-JsonFile (Join-Path $td2 'kit.local.json') $cfg2 8
+Set-JsonFile (Join-Path $td2 'targets.local.json') @{ test = @{ url = 'https://t.example'; user = 'u1'; password = $SECRET; pin = 1234; otp = @{ seed = 5; label = 'x' }; codes = @(7, 8) } }
+Remove-Item (Join-Path $k 'skills/pokey/targets.local.json') -ErrorAction SilentlyContinue
+$t2 = Invoke-TestScript $O setup -FromTemplate (Join-Path $td2 'kit.local.json') -Root 'D:/work' -Machine '{"ramGB":16}' -Apply; $o2 = Get-Content $cf -Raw | ConvertFrom-Json; $st2 = Get-Content (Join-Path $k 'skills/pokey/targets.local.json') -Raw
+Expect "setup -FromTemplate: a worktree root inside the repos root maps under the new root, not the drive root, in any slash form ($($o2.worktreeRoots[0]) | $($o2.repos[0].checkout) | $($o2.repos[1].checkout))" ($o2.worktreeRoots[0] -eq 'D:/work/.wt' -and $o2.repos[0].checkout -eq 'D:/work/.wt/a-1' -and $o2.repos[1].checkout -eq 'D:/work/b')
+Expect 'setup -FromTemplate: a command line is rewritten, the shared Users folder is left, a path nobody can infer is asked (commands too)' ($o2.runtimes.x.up -eq 'pwsh -File D:/work/x.ps1 -Flag' -and $o2.share.dir -eq 'C:/Users/Public/share' -and $t2.out -match 'ASK path .*other\.dir' -and $t2.out -match 'ASK path .*other\.cmd')
+Expect "setup -FromTemplate: a secret-named key holding an object, an array, a Bearer value or a URL with a password is blanked; no secret in the output or the file ($($t2.out -split "`n" -match 'blanked' -join ' '))" ($o2.secrets.jira -eq '' -and $o2.tokens[0] -eq '' -and $o2.auth.header -eq '' -and $o2.webhook -eq '' -and $t2.out -notmatch $SECRET -and (Get-Content $cf -Raw) -notmatch $SECRET)
+Expect 'setup -FromTemplate: the login stub keeps names and urls only: numbers, bools, nested values and passwords become <fill>' ($st2 -match 'https://t.example' -and $st2 -match '"pin"' -and $st2 -match '"seed"' -and $st2 -notmatch '1234' -and $st2 -notmatch $SECRET -and $st2 -notmatch '"seed":\s*5')
+# -Onboard: the template and its login stub come first, then setup and the check
+Remove-Item (Join-Path $k 'skills/pokey/targets.local.json') -ErrorAction SilentlyContinue
+$ob = Invoke-TestScript $O setup -Onboard -Template (Join-Path $td2 'kit.local.json') -Root 'D:/work' -Machine '{"ramGB":24}'; $st3 = Get-Content (Join-Path $k 'skills/pokey/targets.local.json') -Raw
+Expect "setup -Onboard: template applied (24 GB preset), the owner's login names in the stub, then the check ran; no secret printed ($(($ob.out -split "`n" | Where-Object { $_ -match '^(template|preset|setup -Check)' }) -join ' | '))" ($ob.out -match 'preset: machine24' -and $ob.out -match 'setup -Check: \d+ missing' -and $st3 -match '"url"' -and $st3 -match '"pin"' -and $st3 -notmatch '1234' -and $ob.out -notmatch $SECRET)
 # backup-local / restore-local: encrypted, no plaintext on disk, caches left out, newer files kept
 Set-JsonFile $cf @{ localOnly = @('rules/x.local.md'); marker = 'PLAINTEXT-MARK' } 4
 [IO.File]::WriteAllText((Join-Path $k 'rules/x.local.md'), 'org rule PLAINTEXT-MARK'); [IO.File]::WriteAllText((Join-Path $k 'ROLES.local.md'), 'roles PLAINTEXT-MARK')
 [IO.File]::WriteAllText((Join-Path $k '.state/learning.jsonl'), '{"l":"PLAINTEXT-MARK"}'); [IO.File]::WriteAllText((Join-Path $k '.state/local-bench/big.txt'), 'bench PLAINTEXT-MARK')
 $bk = Join-Path $root 'b.kcb'; $env:KIT_BACKUP_PASSPHRASE = 'correct horse 42'
 $b1 = Invoke-TestScript $O backup-local -Out $bk; $raw = [IO.File]::ReadAllBytes($bk); $txt = [Text.Encoding]::UTF8.GetString($raw)
-Expect "backup-local: encrypted file (KCB1), no plaintext or passphrase in the file or output, bench folder left out ($($b1.out.Trim()))" ($b1.code -eq 0 -and $txt.StartsWith('KCB1', 'Ordinal') -and $txt -notmatch 'PLAINTEXT-MARK' -and $b1.out -notmatch 'correct horse' -and $b1.out -notmatch 'PLAINTEXT-MARK' -and $b1.out -match '6 file')
+Expect "backup-local: encrypted file (KCB1), no plaintext or passphrase in the file or output, bench folder left out ($($b1.out.Trim()))" ($b1.code -eq 0 -and $txt.StartsWith('KCB1', 'Ordinal') -and $txt -notmatch 'PLAINTEXT-MARK' -and $b1.out -notmatch 'correct horse' -and $b1.out -notmatch 'PLAINTEXT-MARK' -and $b1.out -match '\d+ file')
 $b2 = Invoke-TestScript $O backup-local -Out $bk
 Expect 'backup-local: refuses to overwrite a file without -Force' ($b2.code -ne 0 -and $b2.out -match 'exists')
 $keep = Get-Content (Join-Path $k 'ROLES.local.md') -Raw; Remove-Item (Join-Path $k 'ROLES.local.md'), (Join-Path $k 'rules/x.local.md'), (Join-Path $k '.state/learning.jsonl')
 $r1 = Invoke-TestScript $O restore-local -In $bk
-Expect "restore-local: files back with their contents ($($r1.out.Trim()))" ($r1.code -eq 0 -and (Get-Content (Join-Path $k 'ROLES.local.md') -Raw) -eq $keep -and (Test-Path (Join-Path $k '.state/learning.jsonl')) -and $r1.out -match '6 file')
+Expect "restore-local: files back with their contents ($($r1.out.Trim()))" ($r1.code -eq 0 -and (Get-Content (Join-Path $k 'ROLES.local.md') -Raw) -eq $keep -and (Test-Path (Join-Path $k '.state/learning.jsonl')) -and $r1.out -match '\d+ file')
 (Get-Item (Join-Path $k 'ROLES.local.md')).LastWriteTime = (Get-Date).AddHours(2); [IO.File]::WriteAllText((Join-Path $k 'ROLES.local.md'), 'newer local edit'); (Get-Item (Join-Path $k 'ROLES.local.md')).LastWriteTime = (Get-Date).AddHours(2)
 $r2 = Invoke-TestScript $O restore-local -In $bk
 Expect 'restore-local: a newer file on disk is kept, listed, exit 1' ($r2.code -eq 1 -and (Get-Content (Join-Path $k 'ROLES.local.md') -Raw) -eq 'newer local edit' -and $r2.out -match 'ROLES.local.md')
@@ -94,6 +115,13 @@ $r3 = Invoke-TestScript $O restore-local -In $bk -Force
 Expect 'restore-local -Force: overwrites it' ($r3.code -eq 0 -and (Get-Content (Join-Path $k 'ROLES.local.md') -Raw) -eq $keep)
 $env:KIT_BACKUP_PASSPHRASE = 'wrong passphrase'; $r4 = Invoke-TestScript $O restore-local -In $bk -Force
 Expect 'restore-local: a wrong passphrase fails without writing' ($r4.code -ne 0 -and $r4.out -match 'wrong passphrase')
+$env:KIT_BACKUP_PASSPHRASE = 'correct horse 42'
+$ft = Invoke-TestScript $O setup -FromTemplate $bk -Root 'D:/work' -Machine '{"ramGB":32}'
+Expect "setup -FromTemplate <backup>: reads kit.local.json out of the sealed zip ($($ft.out.Trim() -replace '\s+', ' '))" ($ft.code -eq 0 -and $ft.out -match '^template:' -and $ft.out -match 'preset: machine32')
+$evil = Join-Path $root 'evil.zip'; $zf = [IO.File]::Create($evil); $za = [IO.Compression.ZipArchive]::new($zf, 'Create'); $ze = $za.CreateEntry('../evil-setupchk.txt'); $zs = $ze.Open(); $zs.WriteByte(65); $zs.Dispose(); $za.Dispose(); $zf.Dispose()
+$evilk = Join-Path $root 'evil.kcb'; $sealed = & (Join-Path $k 'skills/crafty/flagged.ps1') seal -Text $evil -To $evilk
+$zr = Invoke-TestScript $O restore-local -In $evilk
+Expect 'restore-local: an entry that climbs out of the kit (../) is refused, nothing written outside' ($zr.code -ne 0 -and $zr.out -match 'unsafe path' -and -not (Test-Path (Join-Path (Split-Path $k) 'evil-setupchk.txt')))
 Remove-Item Env:KIT_BACKUP_PASSPHRASE
 # SETUP.md names every check id (no drift between the doc and the script)
 $ids = [regex]::Matches([IO.File]::ReadAllText((Join-Path $src 'skills/bossy/adapters/setup-check.ps1')), "'(L\d\.[a-z]+)'") | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique

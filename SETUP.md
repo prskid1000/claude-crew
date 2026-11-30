@@ -63,13 +63,13 @@ port, version and `ramGB`. Found: listening ports (and their process), running W
 (`mysql --version`, the search root endpoint, `redis-cli INFO server`; no credentials are used). Decision per service:
 | Decision | When | Effect |
 |---|---|---|
-| reuse | a service of that kind runs and its version fits | its host and port go to the lane; nothing of yours is changed |
+| reuse | a service of that kind runs and its version fits | set that port in the lane's `services[].port`; nothing of yours is changed |
 | kit | the service has a `start` command and its port is free | the kit starts it on lease, no container |
 | running | an instance of that kind already listens on the port | used as is |
 | docker | none found, or a version the lane cannot use | the kit's own container on its port |
-| conflict | the port belongs to another program | the lane port shifts to the next free one |
+| conflict | the port belongs to another program | the table names the next free port; set it in `services[].port` |
 Never stopped, reconfigured or deleted; a lane writes only its own new schema. Low RAM: reuse beats a container (the table says
-so). `-Apply` records the decisions in `.state/setup-services.json`; `setup -Check` re-detects each run and flags a reused service that moved or went.
+so). `-Apply` records the decisions in `.state/setup-services.json` (it edits no config); `setup -Check` re-detects each run and flags a reused service that moved or went.
 
 ## Backup and restore of layer 0
 `backup-local -Out <file> [-Full] [-Force]`: `kit.local.json`, `localFiles`, `localOnly` paths, `*.local.*`, `rules/*.local.*`,
