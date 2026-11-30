@@ -75,8 +75,9 @@ print('live=' + str(flow.is_live(lv) and not flow.is_live(lv + '-wt') and not fl
 ws, m0 = [], flow.model; flow.model = lambda k, p, c=None, write=True: ws.append(write) or {}; os.environ.pop('KIT_FLOW_CACHE_RO', None)   # K48: only the live clone writes the parse cache
 for d in (lv, lv + '-wt'): flow.page_data(types.SimpleNamespace(files=[], texts={}, dir=d), [])
 flow.model = m0; print('cachelive=' + str(ws == [True, False]))
-rd, r0, w0 = [], flow.render, flow.write_readme; flow.render = lambda *a, **kw: rd.append('page'); flow.write_readme = lambda kit: rd.append('readme')   # pre-commit: README only, no 7 MB page
-flow.cmd_flow(['--readme', lv]); flow.cmd_flow(['--readme', '--out', cp + '.html', lv]); flow.render, flow.write_readme = r0, w0; print('readmeonly=' + str(rd == ['readme', 'readme', 'page']))
+rd, r0 = [], flow.render; flow.render = lambda *a, **kw: rd.append('page')   # no --html: no page (usage, exit 2); --html: one page
+r1 = flow.cmd_flow([lv]); flow.cmd_flow(['--html', '--out', cp + '.html', lv]); flow.cmd_flow([lv, '--html', cp + '.html']); flow.render = r0
+print('htmlonly=' + str(r1 == 2 and rd == ['page', 'page'] and not hasattr(flow, 'write_readme') and kitbag.load_plugins() is None and kitbag.check_args('flow', ['--html', 'x.html']) is None and kitbag.check_args('flow', ['--html']) is None))
 g('-C', lv, 'worktree', 'remove', '--force', lv + '-wt'); shutil.rmtree(lv, ignore_errors=True)
 '@
 $f = Join-Path ([IO.Path]::GetTempPath()) "kit-flow-fixture-$PID.py"; Set-Content $f $fx -Encoding utf8
@@ -143,8 +144,8 @@ $checks += [ordered]@{
   'the flow cache is rewritten only when a parse changed; a read-only cache (tests) is never written' = $res -match 'cachewrite=True'
   'only the live clone writes the flow parse cache, a linked worktree''s lint never (K48)' = $res -match 'cachelive=True'
   'the flow page is rewritten only when its bytes change' = $res -match 'pagewrite=True'
-  'flow --readme (pre-commit) writes README only, the page only with --out / --open' = $res -match 'readmeonly=True'
-  'lint draws the flow page in the live clone only, never from a linked worktree or a kit copy' = $res -match 'live=True'
+  'flow draws the page only with --html [out]; no README writer is left' = $res -match 'htmlonly=True'
+  'is_live: the main worktree only, never a linked worktree or a kit copy' = $res -match 'live=True'
   'a loop marked `flow: <reason>` is deliberate, not counted' = $res -match 'marked\.ps1=0' -and $res -match 'deliberate=1'
   'run-then-read is a loop from a script, never from a test file, a doc step or one read-modify-write' = $res -match 'scc-tests=0 scc-driver=1 scc-doc=0 scc-rmw=0'
   'flow --impact (fixture): a file = its parts, upstream runners, downstream writes and readers, test areas run + named, the broken ref, its loop; a name; a state file; no match = exit 1' = $res -match 'impact=file\|4\|True\|driver\.ps1,run\.json,t\.tests\.ps1\|named,t\|UNRESOLVED\|scc\|name\|tool\.ps1,tool\.ps1 go\|run\.json\|Invoke-Go\|driver\.ps1,t\.tests\.ps1\|0\|1'

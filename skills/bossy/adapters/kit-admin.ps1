@@ -322,19 +322,14 @@ function Get-KitSuperviseFlagsStateLint([switch]$AutoFix) {
   foreach ($b in @(try { $sl.out | ConvertFrom-Json } catch { @() }) | Where-Object level -eq 'BAD') { [pscustomobject]@{ level = 'WATCH'; what = "state file $($b.file): $($b.problem)"; action = 'Readers skip it: fix or move it aside, then kitbag.py state lint' } }
 }
 
-# ---- precommit: graph, agents' Character / tools lines, section maps, lint
-# the kit's git pre-commit hook (.githooks/pre-commit): regenerates + stages the README graph, section maps and agents' Character / tools lines, runs lint
+# ---- precommit: agents' Character / tools lines, section maps, lint
+# the kit's git pre-commit hook (.githooks/pre-commit): regenerates + stages section maps and agents' Character / tools lines, runs lint
 # never stage the user's changes
 function Test-UnstagedEdits([string]$Root, [string]$Path) { [bool]@(git -C $Root status --porcelain -- $Path | Where-Object { $_.Length -gt 1 -and $_[1] -ne ' ' }).Count }
 function Invoke-PreCommit {
   $root = $KitConf.Kit
   $py = Get-Python
   if (-not $py -or -not (Get-Command $py -ErrorAction SilentlyContinue)) { Write-Host 'pre-commit: BLOCKED - python is not installed (kitbag lint / flow cannot run)' -ForegroundColor Red; exit 1 }
-  $userEdits = Test-UnstagedEdits $root 'README.md'
-  & $py -X utf8 $KitCmd.kitbag flow --readme $root | Out-Null
-  if ($LASTEXITCODE) { Write-Host "pre-commit: kitbag flow failed (exit $LASTEXITCODE)"; exit 1 }
-  if ($userEdits) { Write-Host 'pre-commit: README.md has unstaged edits: graph sections regenerated but NOT staged (git add README.md yourself if they belong)' }
-  elseif (@(git -C $root status --porcelain -- README.md).Count) { git -C $root add -- README.md; Write-Host 'pre-commit: README graph sections regenerated and staged' }
   # staged scripts' Sections: maps (kitbag.py sections --fix); a file with unstaged edits is left to lint
   $sec = @(git -C $root diff --cached --name-only --diff-filter=ACMR -- '*.ps1' '*.py' '*.js' '*.mjs' | Where-Object { -not (Test-UnstagedEdits $root $_) })
   if ($sec.Count) {

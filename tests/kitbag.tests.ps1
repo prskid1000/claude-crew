@@ -65,16 +65,6 @@ $yq = KtPy "print(len(k.yaml_problems('steps:\n  - name: Lint: x\n')) > 0, k.yam
 Expect 'lint YAML: an unquoted ": " in a workflow fails, quoted / block scalars pass; old names after a /' ("$yq" -eq 'True [] True')
 $pc = KtPy "print(k.ps_case('function A {\n  `$s = \'{\'\n  `$o = 1\n}\nfunction B {\n  `$O = 2\n}\n'), k.ps_case('function A {\n  `$o = 1\n  if (`$x) { `$O = 2 }\n}\n'))"
 Expect "PS-CASE: per function, a brace in a string ignored ($pc)" ("$pc" -eq "[] [(3, 'O', 'o', 2)]")
-$mp = Join-Path $k 'mermaid.py'; @'
-import sys, re; sys.path.insert(0, sys.argv[1]); import kitbag as t
-k = t.load(sys.argv[2]); k.index['crafty'] = [(1, 'step 0 (bossy.ps1 learn -Read -Skill crafty)', ['LESSONS.md']), (2, 'say "q" a|b <x> #1; ' + 'word ' * 20, ['LESSONS.md'])]
-sec = t.readme_sections(k, t.graph(k)); q = r'"[^"]*"'
-node = re.compile(r'\w+(?:\[' + q + r'\]|\(' + q + r'\)|\(\[' + q + r'\]\)|\[/' + q + r'/\]|\{' + q + r'\})?$')
-bad = [l for n, ls in sec.items() if not n.startswith('table-') for l in ls[1:] if not all(node.match(x.strip()) for x in re.split(r'-->(?:\|' + q + r'\|)?', l))]
-print(len(bad), *sec['skill-crafty'][2:4], sep='\n')
-'@ | Set-Content $mp -Encoding utf8
-$mo = @(python -X utf8 $mp (Split-Path $KT) $src)   # GitHub: an unquoted ( ) ; in |label| = "Parse error ... got 'PS'"
-Expect "README graphs: every Mermaid label and node text quoted + escaped, cut at a word ($($mo -join ' / '))" ($mo[0] -eq '0' -and $mo[1] -like '*-->|"step 0 (bossy.ps1 learn -Read -Skill crafty)"| LESSONS_md*' -and $mo[2] -like '*-->|"say #quot;q#quot; a#124;b #lt;x#gt; #35;1; word word word*…"|*')
 $rj = Join-Path $k 'results.json'; '{"checks":[{"id":"T1","note":"ok"},{"id":"T2","note":"' + ('word ' * 45) + '"}]}' | Set-Content $rj
 $out = python -X utf8 $KT prose --kind result-note $rj | Out-String
 Expect 'prose: a results.json note over 40 words is a finding' ($LASTEXITCODE -eq 1 -and $out -match '45 words')
@@ -237,8 +227,8 @@ $kbLines = [IO.File]::ReadAllLines($PSCommandPath); $kbRm = [array]::FindLastInd
 $kbLate = @($kbLines[($kbRm + 1)..($kbLines.Count - 1)] | Where-Object { $_ -match '\(Kd\)|\$k\b' -and $_ -notmatch '^\s*#|kbLines' })
 Expect "kitbag area: nothing uses Kd or `$k after Remove-TestKit ($($kbLate.Count))" ($kbRm -gt 0 -and -not $kbLate.Count)
 Remove-TestKit $k
-$pg = [IO.File]::ReadAllText((Join-Path $src '.github/workflows/pages.yml')); $il = $pg.IndexOf('kitbag.py lint')
-Expect 'pages.yml: lint runs the flow checks (no --no-flow), so an issue the page would show fails CI' ($il -ge 0 -and $pg -notmatch '--no-flow')
+$hk = -join @('.githooks/pre-commit', '.githooks/post-merge' | ForEach-Object { [IO.File]::ReadAllText((Join-Path $src $_)) }) + [IO.File]::ReadAllText((Join-Path $src 'skills/bossy/adapters/kit-admin.ps1')) + [IO.File]::ReadAllText((Join-Path $src 'settings.json'))
+Expect 'hooks and health no longer build the kit map or README graph (flow --html is on demand)' ($hk -notmatch 'kitbag(\.py)?"? flow|flow --readme|"-Flow"' -and -not (Test-Path (Join-Path $src '.github/workflows/pages.yml')))
 $cpNoAgent = @(Get-ChildItem "$src/agents/*.md", "$src/skills/*/SKILL.md", "$src/workflows/*.js" | Select-String -Pattern '(crafty\.ps1|\$D) checkpoint (?!-Agent )' | ForEach-Object { "$($_.Filename):$($_.LineNumber)" })
 Expect "every documented checkpoint call names -Agent (crafty.ps1 exits 2 without it): $($cpNoAgent -join ', ')" (-not $cpNoAgent.Count)
 Complete-Tests

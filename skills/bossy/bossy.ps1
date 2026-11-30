@@ -35,7 +35,7 @@ Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHook
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
 Sections: L41 init · L52 board · L261 budget · L291 launch · L524 recover · L613 pause · L624 resume · L691 program · L719 param ·
   L725 track · L1118 supervise · L1471 report · L1551 audit · L1611 storage · L1614 bugbrief · L1616 cleanup · L1703 learn ·
-  L1732 decide · L1906 debate · L1950 health · L2023 setup
+  L1732 decide · L1906 debate · L1950 health · L2018 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -1962,11 +1962,6 @@ if ($Flow -or $Fetch) {
     # one fetch per 10 min across sessions; a failure = one hook-error line
     $fh = Join-Path $kit '.git/FETCH_HEAD'; if (-not (Test-Path -LiteralPath $fh) -or ((Get-Date) - (Get-Item -LiteralPath $fh).LastWriteTime).TotalMinutes -ge 10) { git -C $kit fetch --quiet 2>$null }
     $null = Test-KitWake   # reboot or wake: re-evaluate learned params
-  }
-  if ($Flow -and $py) {   # 15 s: only when the kit's tree or its uncommitted edits moved since the last build
-    $fst = Get-KitPath kit-flow-stamp -Create; $tree = "$(git -C $kit rev-parse 'HEAD^{tree}' 2>$null)|$(Get-KitHash "$(@(git -C $kit diff HEAD 2>$null) + @(git -C $kit ls-files -o --exclude-standard 2>$null) -join "`n")")"
-    $same = (Test-Path -LiteralPath (Get-KitPath kit-flow)) -and (Test-Path -LiteralPath $fst) -and ([IO.File]::ReadAllText($fst).Trim() -eq $tree)
-    if (-not $same) { & $py -X utf8 $KitCmd.kitbag flow $kit | Out-Null; if ($LASTEXITCODE -eq 0) { Write-KitAtomic $fst $tree } }
   }
   exit 0
 }

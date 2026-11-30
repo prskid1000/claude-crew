@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""kitbag.py: the kit's own tooling in one file - lint, README graph, audit stamp, prose, budget; plugins (kitbag_<name>.py) add commands.
+"""kitbag.py: the kit's own tooling in one file - lint, audit stamp, prose, budget; plugins (kitbag_<name>.py) add commands.
 
   python -X utf8 kitbag.py lint  [<kit>] [--summary] [--warn (+ the uncounted warnings, exit 0)] [--no-flow [--reuse: skip when the same files passed within 30 min]] [--ratchet] [--org-terms <kit.local.json | a,b>] [--json <out>]
-  python -X utf8 kitbag.py flow --readme [<kit>]       # README graph sections (the interactive page: kitbag_flow.py)
+  python -X utf8 kitbag.py flow [<kit>] --html [<out.html>] | --impact <x>   # on demand: the interactive kit map, the blast radius (kitbag_flow.py)
   python -X utf8 kitbag.py tools [--days 14] [--json] | --write | --deploy   # crew allowlists vs tool use (exit 1: a used tool not allowed); Character blocks + tools lines (kitbag_admin.py)
   python -X utf8 kitbag.py audit stamp | scan [--kit <dir>] [--json <file>]   # stamp resets the audit nudge; scan: kitbag_admin.py
   python -X utf8 kitbag.py cost  [<kit>] [--steps] [--json]   # start tokens per agent, workflow prompts (kitbag_admin.py)
@@ -23,8 +23,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L40 paths · L137 state · L185 the one name normaliser (owner 2026-11-25) · L364 kitlog · L493 load · L1003 lint ·
-  L1425 README graph · L1541 lint command · L1854 audit · L2002 registry · L2063 runOn · L2117 tools · L2205 parity ·
-  L2736 arch lint · L3055 prose · L3310 sections · L3442 budget · L3460 migrate · L3646 plugins · L3703 state lint · L3891 main
+  L1426 lint command · L1739 audit · L1887 registry · L1948 runOn · L2002 tools · L2090 parity · L2621 arch lint · L2940 prose ·
+  L3195 sections · L3327 budget · L3345 migrate · L3531 plugins · L3588 state lint · L3776 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -501,8 +501,8 @@ START_CAP = 12000   # what one role loads at start (always-loaded + its agent fi
 
 def size_tokens(kdir, f):   # git blob size (LF: a CRLF checkout must not count more)
     t = read(os.path.join(kdir, f))
-    if f == 'README.md':   # generated graph blocks excluded
-        t = re.sub(r'<!-- kit-graph:start .*?<!-- kit-graph:end -->', '', t, flags=re.S)
+    if f == 'README.md':   # the Configuration table is reference, read by lint and people, never loaded at start
+        t = re.sub(r'(?ms)^## Configuration\n.*?(?=^## )', '', t)
     return len(t.encode('utf-8')) // 4
 
 def counted_files(kdir):
@@ -1321,10 +1321,6 @@ def lint(k, g=None, org_terms=None):
         for l in m.group(2).splitlines():   # learn -When -Do -Why renders it
             if l.startswith('- ') and m.group(1) != 'Decisions' and not LESSON_SHAPE.match(l):
                 bad('LESSON-SHAPE', f'LESSONS.md ## {m.group(1)}', f'not "- <when> -> <do> (<why>)": {l[:80]}')
-    # ---- README graph sections current
-    rd = k.texts.get('README.md', '')
-    if '<!-- kit-graph:start' in rd and update_readme(rd, readme_sections(k, g)) != rd:
-        bad('README-GRAPH', 'README.md', 'graph sections out of date: python -X utf8 skills/bossy/kitbag.py flow --readme (the pre-commit hook does it)')
     # ---- runtime / durable paths: one map (_paths), resolved only by the helpers
     try:
         pmap = json.loads(k.texts.get(PATHS_JSON) or read(osp.join(k.dir, PATHS_JSON)) or '{}').get('_paths') or {}
@@ -1422,121 +1418,10 @@ def lint(k, g=None, org_terms=None):
                 bad('RETIRED-WORD', f'{f}:{i + 1}', 'the retired optional-part word: name the file, adapter or feature instead')
     return probs
 
-# ---- README graph: Mermaid and tables; pre-commit keeps them current
-def readme_sections(k, g):
-    """The README's generated sections: the map (root -> router -> skills / workflows / agents), tables, one per skill."""
-    nodes, edges = g['nodes'], g['edges']
-    label = lambda f: skill_of(f) if nodes[f]['kind'] == 'skill' else osp.basename(f).rsplit('.', 1)[0]
-    nid = lambda f: re.sub(r'[^A-Za-z0-9]', '_', f)
-    cut = lambda s, n: s if len(s) <= n else s[:n].rsplit(' ', 1)[0] + '…'   # at a word
-    # Mermaid text always quoted (bare ( ) ; : parse as shape tokens); token delimiters entity-escaped
-    mq = lambda s: '"' + re.sub(r'["#<>`|]', lambda m: {'"': '#quot;', '#': '#35;', '<': '#lt;', '>': '#gt;', '`': '#96;', '|': '#124;'}[m.group(0)], re.sub(r'\s+', ' ', str(s)).strip()) + '"'
-    out = {}
-    lines = ['flowchart LR', f'  CLAUDE_md[{mq("CLAUDE.md")}] -->|{mq("main session")}| ROUTER_md[{mq("ROUTER.md")}]']
-    # README is published: no local-overlay parts (localOnly, *.local.*)
-    pub = lambda f: f in nodes and not nodes[f].get('local')
-    tops = [f for f, n in sorted(nodes.items()) if n['kind'] in ('skill', 'workflow', 'agent') and pub(f)]
-    for f in tops:
-        shape = {'skill': '[{}]', 'workflow': '[/{}/]', 'agent': '({})'}[nodes[f]['kind']]
-        lines.append(f'  {nid(f)}' + shape.format(mq(label(f))))
-    for (a, b), typ in sorted(edges.items()):
-        if a == 'ROUTER.md' and b in tops and typ == 'route' and any(re.search(r'[`/]' + re.escape(label(b)) + r'[`\s]', ' '.join(c[2:3]) + ' ') for c in table_rows(k.router or '')):
-            lines.append(f'  ROUTER_md --> {nid(b)}')   # table targets only (steppy: spawned by workflows)
-        elif a in tops and b in tops and typ == 'spawn' and nodes[a]['kind'] == 'workflow':
-            lines.append(f'  {nid(a)} -->|{mq("spawns")}| {nid(b)}')
-    for a, p in sorted(k.agents.items()):   # the skill on its "Load first" line
-        m = re.search(r'Load first:\*\*\s*`[^`]*skills/([\w-]+)/SKILL\.md', k.texts.get(p, ''))
-        if m and f'skills/{m.group(1)}/SKILL.md' in nodes:
-            lines.append(f'  {nid(p)} -->|{mq("loads")}| {nid(f"skills/{m.group(1)}/SKILL.md")}')
-    out['map'] = lines
-    man = manifest(k.dir)
-    out['table-crew'] = ['| Agent | Job | Kinds / roles | Used in | Can\'t | Character |', '|---|---|---|---|---|---|'] + [
-     f"| `{a}` | {m.get('job', '')} | {' · '.join(m.get('kinds', []))}{(' (roles: ' + ' / '.join(m['roles']) + ')') if m.get('roles') else ''} | {', '.join(m.get('usedIn', []))} | {m.get('cant', '')} | "
-     f"{(m.get('character') or {}).get('traits', '')}: \"{(m.get('character') or {}).get('catchphrase', '')}\" |" for a, m in (man.get('agents') or {}).items()]
-    out['table-workflows'] = ['| Workflow | Covers | Crew | Router row |', '|---|---|---|---|'] + [
-     f"| `/{w}` | {m.get('covers', '')} | {', '.join('`' + c + '`' for c in m.get('crew', []))} | {m.get('router', '')} |" for w, m in (man.get('workflows') or {}).items()]
-    def odd(n, a):   # the family's non-native verbs: fallback / gap, with the adapter count
-        if a.get('parity'):
-            return 'not walked: ' + a['parity']
-        c = defaultdict(int)
-        for row in adapter_matrix(k, n, a).values():
-            for v, s in row.items():
-                if s in ('fallback', 'gap', 'MISSING'):
-                    c[(s, v)] += 1
-        return ' · '.join(f"{s}: " + ', '.join(f'{v} ({c[(s2, v)]})' for s2, v in sorted(c) if s2 == s) for s in ('fallback', 'gap', 'MISSING') if any(x[0] == s for x in c))
-    out['table-adapters'] = ['| Kind | Selected by | Interface (verbs; caps: Test-KitCap) | Built in | Vendor (config-selected) | Not native (adapters) | Code |', '|---|---|---|---|---|---|---|'] + [
-     f"| {n} | `{a.get('config', '')}` | {a.get('verbs', '')}{'; caps: ' + a['caps'] if a.get('caps') else ''} | {', '.join(a.get('names', '').split())} | {', '.join(a.get('vendors', '').split())} | {odd(n, a)} | `{a.get('file', '')}` |" for n, a in (man.get('adapters') or {}).items() if isinstance(a, dict)]
-    bd = ((json.loads(read(osp.join(k.dir, PATHS_JSON)) or '{}').get('budget') or {}).get('defaults') or {})   # per-tool budget defaults
-    out['table-budget'] = ['| Tool / window | Budget | Source |', '|---|---|---|'] + [f"| {n} | {v.get('tokens') or str(v.get('fraction')) + ' x window'} | {v.get('source', '')} |" for n, v in bd.items()]
-    ex = json.loads(read(osp.join(k.dir, PATHS_JSON)) or '{}')   # config table: each key's _readme, else its _doc row
-    cell = lambda v, n=70: cut(re.sub(r'\s+', ' ', json.dumps(v, ensure_ascii=False) if not isinstance(v, str) else v).replace('|', '/'), n).replace('<', '&lt;').replace('>', '&gt;')
-    rows, done = [], set()
-    for key, txt in (ex.get('_doc') or {}).items():
-        if not key.startswith('_'):
-            ks = [x.strip() for x in key.split(',')]; done.update(ks)
-            rows.append(f"| {', '.join('`' + x + '`' for x in ks)} | {cell(ex.get(ks[0], ''))} | {cell(txt, 999)} |")
-    for key, v in ex.items():
-        if not key.startswith('_') and key not in done and isinstance(v, dict):
-            rows.append(f"| `{key}` | {cell({a: b for a, b in v.items() if not a.startswith('_')})} | {cell(v.get('_readme', ''), 999)} |")
-    out['table-config'] = ['| Key | Example / default | Meaning |', '|---|---|---|'] + rows
-    caps = man.get('caps') or {}
-    out['table-caps'] = [' · '.join(f'{n} {v}' for n, v in BUDGETS.items()) + f" · start per role {START_CAP} · files:{caps.get('content')} content + {caps.get('plumbing')} plumbing"]
-    fid = lambda s: 'F_' + re.sub(r'[^A-Za-z0-9]', '_', s)
-    for fn, es in (man.get('flows') or {}).items():   # _manifest.flows: [from, label, to] edges
-        if not fn.startswith('_'):
-            out[f'flow-{fn}'] = ['flowchart LR'] + [f'  {fid(a)}[{mq(a)}] -->|{mq(lb)}| {fid(b)}[{mq(b)}]' for a, lb, b in es]
-    ma, mw = man.get('agents') or {}, man.get('workflows') or {}   # crew hero: who starts whom
-    out['crew'] = ['flowchart LR', f'  OW([{mq("owner")}]) -->|{mq("asks, says deploy env")}| CO[{mq("coordinator: Router + Events")}]'] + [
-     x for w, m in mw.items() for x in [f"  CO -->|{mq(m.get('router', ''))}| W_{w}[/{mq(w)}/]"] + [f'  W_{w} -->|{mq("spawns")}| A_{c}({mq(c)})' for c in m.get('crew', [])]] + [
-     f"  CO -->|{mq(', '.join(u for u in m.get('usedIn', []) if u.startswith('R')))}| A_{a}({mq(a)})" for a, m in ma.items() if any(u.startswith('R') for u in m.get('usedIn', []))]
-    for s in k.skills:
-        sk = f'skills/{s}/SKILL.md'
-        if not pub(sk):
-            continue
-        lines = ['flowchart LR', f'  {nid(sk)}[{mq(s)}]']
-        for n, when, hits in k.index.get(s, []):
-            for h in [h for h in hits if pub(h) or h not in nodes]:
-                lines.append(f'  {nid(sk)} -->|{mq(cut(re.sub(r"[`]", "", when), 48))}| {nid(h)}[{mq(osp.basename(h))}]')
-        out[f'skill-{s}'] = lines
-    return out
-
-def update_readme(text, sections):
-    """README text with every generated section replaced; missing sections are appended after the map marker."""
-    def block(name):
-        if name.startswith('table-'):   # generated table (manifest), no diagram
-            return f'<!-- kit-graph:start {name} -->\n' + '\n'.join(sections[name]) + '\n<!-- kit-graph:end -->'
-        return f'<!-- kit-graph:start {name} -->\n```mermaid\n' + '\n'.join(sections[name]) + '\n```\n<!-- kit-graph:end -->'
-    text = text.replace('\r\n', '\n')
-    # drop sections no part produces, with the blank line before
-    text = re.sub(r'\n*<!-- kit-graph:start ([\w-]+) -->.*?<!-- kit-graph:end -->',
-       lambda m: m.group(0) if m.group(1) in sections else '', text, flags=re.S)
-    for name in sections:
-        rx = re.compile(r'<!-- kit-graph:start ' + re.escape(name) + r' -->.*?<!-- kit-graph:end -->', re.S)
-        if rx.search(text):
-            text = rx.sub(lambda m: block(name), text)
-        else:
-            text = text.rstrip('\n') + '\n\n' + block(name) + '\n'
-    return text
-
-def write_readme(kit):
-    """Rewrite README.md's generated sections when they changed (flow --readme; the pre-commit hook runs it)."""
-    k = load(kit)
-    p = osp.join(kit, 'README.md')
-    old = read(p)
-    new = update_readme(old, readme_sections(k, graph(k)))
-    if new != old:
-        with open(p, 'w', encoding='utf-8', newline='\n') as fh:
-            fh.write(new)
-        print('kitbag flow: README.md graph sections updated')
-
 def cmd_flow(a):
-    """flow --readme [<kit>]; any other flow call draws the page (the kitbag_flow.py plugin replaces this command)."""
-    if '--readme' not in a:
-        print(__doc__)
-        return 2
-    flags, rest = parse_opts(a)
-    write_readme(osp.abspath(rest[0] if rest else KIT_DIR))
-    return 0
+    """The kitbag_flow.py plugin replaces this command (flow --html, --impact)."""
+    print(__doc__)
+    return 2
 
 # ---- lint command: print, --json, exit code
 def org_term_rx(terms):
@@ -3891,7 +3776,7 @@ def collections_counter(items):
 # ---- main: argument checks, command dispatch
 # per command: switches, value flags, kit dir positional? (`lint --help` once became a kit dir)
 ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse'}, {'--org-terms', '--json'}, True),
-  'flow': ({'--readme'}, set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds'}, {'--kind', '--fit', '--code'}, False),
+  'flow': (set(), set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds'}, {'--kind', '--fit', '--code'}, False),
   'budget': (set(), set(), False), 'migrate': (set(), set(), False), 'sections': ({'--fix'}, set(), False),
   'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click'}, False), 'parity': ({'--json'}, {'--n'}, False)}
 NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults')   # positionals: files, verbs or names, never a kit dir
@@ -3940,6 +3825,9 @@ def check_args(cmd, rest):
         if x.startswith('-') and x != '-' and x not in switches:
             print(f'kitbag {cmd}: unknown option {x} (kitbag.py --help)', file=sys.stderr)
             return 2
+        if i and rest[i - 1] == '--html':   # flow --html [<out>]: the optional page path
+            i += 1
+            continue
         if not x.startswith('-') and not (cmd == 'audit' and i == 0) and cmd not in NAMED_ARGS and (not positional or not is_kit(x)):
             print(f'kitbag {cmd}: {x!r} is not a kit folder (needs skills/ and AGENTS.md or CLAUDE.md)', file=sys.stderr)
             return 2

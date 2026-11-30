@@ -20,7 +20,7 @@ adapter sits in its skill's `adapters/` and runs only when config selects it.
 - **Doc and plumbing file caps** (`_manifest.caps`) [FILE-CAP, PLUMBING-CAP]: docs = tracked `.md` files; plumbing
   = LICENSE, .gitignore, .gitattributes, .githooks/*, .github/*, settings.json. Templates fold into a SKILL.md, an agent or
   `skills/crafty/templates.md`; tests in `tests/<area>.tests.ps1` (shared helpers: `tests/harness.ps1`).
-- **Token budgets** (UTF-8 bytes / 4; README graph sections excluded): a role's start load (always-loaded + its agent file, skill
+- **Token budgets** (UTF-8 bytes / 4): a role's start load (always-loaded + its agent file, skill
   and lessons) [START-BUDGET, 12000], each file by type [BUDGET] (kitbag `BUDGETS`, README "Extending"; LESSONS.md: 40 lines per
   skill). Over: `kitbag.py forget` first, then trim (dense prose, dedupe, no golf) or move detail behind a pointer.
 - **Progressive loading** [ORPHAN-DOC, SCRIPT-READ]: a doc outside the start set is named in the Files index of the skill whose
@@ -49,7 +49,7 @@ adapter sits in its skill's `adapters/` and runs only when config selects it.
 
 ## Before every push
 `agents/kitty.md` step 8 (lint, tests, org terms, cost); no hook tests (owner 2026-11-19); the full suite runs while
-idle every `kitTests.fullEveryDays` (kit changed). pre-commit regenerates README graph, staged `Sections:` maps and agents'
+idle every `kitTests.fullEveryDays` (kit changed). pre-commit regenerates staged `Sections:` maps and agents'
 Character / tools lines (a staged source), blocks on lint (`flow: <reason>`: deliberate); pre-push: org terms, local files.
 
 ## kitty steps 1-3 (`$A` = `python -X utf8 <wt>/skills/bossy/kitbag.py audit`)
@@ -67,7 +67,7 @@ Character / tools lines (a staged source), blocks on lint (`flow: <reason>`: del
    product, tenant, status, list id, host, path, stack, DB; each such value -> config key with default, org value in report
    additions. Any stack, local env shape, deploy mechanism and tracker must work through config.
 6. **Consistency:** Files indexes vs disk; README "Configuration" vs script keys; manifest vs agents, skills, workflows,
-   Router and Events; README graph, DESKTOP-OPEN, reach from root, budgets (`kitbag.py
+   Router and Events; DESKTOP-OPEN, reach from root, budgets (`kitbag.py
    budget`), script headers, parity (`kitbag.py parity`).
    Writing: lint PROSE for kit files; `kitbag.py prose --kind <kind> <file>` on sample artefacts (MR bodies,
    comments, briefs, testing docs, QA reports).

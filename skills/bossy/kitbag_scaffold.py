@@ -6,7 +6,7 @@
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove · 2 usage error.
-Sections: L16 helpers · L72 new · L246 shared · L274 rename · L395 remove
+Sections: L16 helpers · L72 new · L246 shared · L267 rename · L388 remove
 """
 import contextlib, datetime, io, json, os, re, shutil, subprocess, sys
 import os.path as osp
@@ -245,16 +245,9 @@ return r || {{ ok: false, summary: 'the agent returned nothing' }}
 
 # ---- shared: regenerate, find references
 def _regen(kit):
-    """After new / rename / remove: agents' Character / tools lines and README's generated sections follow the registry at once."""
+    """After new / rename / remove: agents' Character / tools lines follow the registry at once."""
     with contextlib.redirect_stdout(io.StringIO()):
         PLUGINS.get('tools', lambda a: 0)(['--write'])   # kitbag_admin.py, when present
-    k2 = load(kit)
-    p = osp.join(kit, 'README.md')
-    old = read(p)
-    new = update_readme(old, readme_sections(k2, graph(k2)))
-    if new != old:
-        with open(p, 'w', encoding='utf-8', newline='\n') as fh:
-            fh.write(new)
 
 def _references(kit, word, skip=()):
     rx = old_name_rx(word)

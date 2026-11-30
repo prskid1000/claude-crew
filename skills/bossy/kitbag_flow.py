@@ -1,9 +1,9 @@
 """kitbag_flow.py (plugin): the interactive kit-flow page and the FLOW-* lint checks (loop bounds, unresolved commands).
 
-  python -X utf8 skills/bossy/kitbag.py flow [<kit>] [--out <file.html>] [--readme] [--open] [--public]
+  python -X utf8 skills/bossy/kitbag.py flow [<kit>] --html [<file.html>] [--open] [--public]   # on demand only: default the kit-flow cache file (kit_path 'kit-flow')
   python -X utf8 skills/bossy/kitbag.py flow [<kit>] --impact <file | function | 'script verb' | config key | hook | event> [--depth N: 2, a file 1] [--json]
       the blast radius from the same model, no page: upstream, downstream, the test areas to run, broken chains, cycles (exit 1: no match)
-  python -X utf8 skills/bossy/kitbag.py lint ...   # adds FLOW-* problems; refreshes the page unless --no-flow
+  python -X utf8 skills/bossy/kitbag.py lint ...   # adds FLOW-* problems (never draws the page)
 
 kitbag.py loads it and shares its own names (read, load, graph, lint, kit_path).
 Sections: L20 rules · L91 parts · L176 control · L349 parse · L651 link · L892 cycles · L968 pack · L1105 page · L1576 command ·
@@ -14,7 +14,7 @@ import hashlib, json, os, re, subprocess, sys, time
 import os.path as osp
 from collections import defaultdict, deque
 
-ARGS = {'flow': ({'--readme', '--open', '--public', '--json'}, {'--out', '--impact', '--depth'}, True)}
+ARGS = {'flow': ({'--html', '--open', '--public', '--json'}, {'--out', '--impact', '--depth'}, True)}
 
 # ==== the flow model
 # ---- rules: patterns for refs, control flow, loops, outcomes
@@ -1722,15 +1722,19 @@ def render(kit, out, quiet=False, data=None, public=False):
     return data
 
 def cmd_flow(a):
+    a = list(a)
+    if '--html' in a:   # --html [<out>]: the optional path is the page file
+        i = a.index('--html')
+        if i + 1 < len(a) and not a[i + 1].startswith('-') and a[i + 1].lower().endswith('.html'):
+            a[i:i + 2] = ['--html', '--out', a[i + 1]]
     flags, rest = parse_opts(a, {'--out', '--impact', '--depth'})
     kit = osp.abspath(rest[0] if rest else KIT_DIR)
     if flags.get('--impact'):
         return cmd_impact(kit, flags)
+    if '--html' not in flags:
+        print(__doc__)
+        return 2
     out = osp.abspath(flags.get('--out') or default_out(kit))
-    if '--readme' in flags:
-        write_readme(kit)
-        if '--out' not in flags and '--open' not in flags:   # pre-commit: README only (each worktree commit rewrote the live 7 MB page)
-            return 0
     render(kit, out, public='--public' in flags)
     if '--open' in flags:
         if sys.platform.startswith('win'):
@@ -1749,11 +1753,5 @@ def lint_hook(k, problems, flags):
     except Exception as e:  # noqa - a model crash is itself a problem
         problems.append(('FLOW-MODEL', 'kitbag_flow.py', f'the flow model failed: {e}'))
         return
-    # keep the page current: the live clone's lint only (a worktree's page comes with the pull: post-merge; a test kit has none)
-    if '--no-flow' not in flags and is_live(k.dir):
-        try:
-            render(k.dir, default_out(k.dir), quiet='--summary' in flags, data=data)
-        except Exception as e:  # a convenience: never fail the lint
-            print(f'kitbag lint: flow page not regenerated: {e}', file=sys.stderr)
 
 COMMANDS = {'flow': cmd_flow}
