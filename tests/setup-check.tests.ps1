@@ -66,7 +66,29 @@ Expect "setup -Services: MySQL 8 reused, search missing -> container, Redis in W
 Set-JsonFile $cf @{ localEnv = @{ envs = @{ a = @{ services = @(@{ name = 'mysql'; port = 3399; external = $true; ramGB = 2 }) } } } } 8
 $ap2 = Invoke-TestScript $O setup -Services -Apply -Detect '{"ports":[3399],"services":["MySQL80"],"versions":{"mysql":"8.0.36"}}'
 $sx = Invoke-TestScript $O setup -Check -Layer 5
-Expect "setup -Services -Apply edits no config; -Check re-detects: the recorded mysql on :3399 is no longer listening = WARN ($($sx.out -split "`n" -match 'L5.service' -join ' '))" ($ap2.out -match 'recorded' -and (Get-Content $cf -Raw) -notmatch 'services\[' -and $sx.out -match '(?m)^WARN\s+L5\.service\s.*mysql')
+Expect "setup -Services -Apply on an unchanged lane edits no config; -Check re-detects: the recorded mysql on :3399 is no longer listening = WARN ($($sx.out -split "`n" -match 'L5.service' -join ' '))" ($ap2.out -match 'recorded' -and (Get-Content $cf -Raw) -notmatch 'services\[' -and $sx.out -match '(?m)^WARN\s+L5\.service\s.*mysql')
+# -Apply writes the chosen host and port into the lane config; envy.ps1 doctor (a stub that reports a port clash) must accept them, else the old file returns
+New-Item -ItemType Directory -Force (Join-Path $k 'skills/envy') | Out-Null
+Set-Content (Join-Path $k 'skills/envy/envy.ps1') @'
+param([string]$Action, [string]$Env, [switch]$Json)
+$c = Get-Content (Join-Path $PSScriptRoot '../crafty/kit.local.json') -Raw | ConvertFrom-Json; $p = @{}
+foreach ($e in $c.localEnv.envs.PSObject.Properties) { foreach ($s in @($e.Value.services)) { if ($s.port) { $p["$($s.port)"] += @("$($e.Name)/$($s.name)") } } }
+$r = @($p.GetEnumerator() | Where-Object { $_.Value.Count -gt 1 } | ForEach-Object { [pscustomobject]@{ level = 'FAIL'; env = $Env; what = "port $($_.Key) clash: $($_.Value -join ', ')" } }); if (-not $r) { $r = @([pscustomobject]@{ level = 'OK'; env = $Env; what = 'nothing to fix' }) }
+ConvertTo-Json -InputObject $r -AsArray
+'@
+Set-JsonFile $cf @{ localEnv = @{ envs = @{ a = @{ services = @(@{ name = 'mysql'; port = 3306; external = $true; ramGB = 2 }) }; b = @{ services = @(@{ name = 'mysql'; port = 3316; start = 'mysqld'; ramGB = 2 }) } } } } 8
+$dk = '{"ports":[],"docker":[{"name":"my8","image":"mysql:8","ports":[13306]}],"versions":{"mysql":"8.0.36"}}'
+$wr = Invoke-TestScript $O setup -Services -Apply -Detect $dk; $wc = Get-Content $cf -Raw | ConvertFrom-Json
+Expect "setup -Services -Apply: a container on :13306 is reused; the lane's mysql port, db.host and db.port are written and envy accepts them ($((@($wc.localEnv.envs.a.services)[0]).port) $($wc.localEnv.envs.a.db.host):$($wc.localEnv.envs.a.db.port))" ($wr.code -eq 0 -and $wr.out -match 'verified' -and (@($wc.localEnv.envs.a.services)[0]).port -eq 13306 -and $wc.localEnv.envs.a.db.port -eq 13306 -and $wc.localEnv.envs.a.db.host -eq '127.0.0.1' -and (Test-Path "$cf.bak"))
+$wr2 = Invoke-TestScript $O setup -Services -Apply -Detect $dk
+Expect 'setup -Services -Apply twice: the second run changes nothing' ($wr2.code -eq 0 -and $wr2.out -match 'already holds')
+Set-JsonFile $cf @{ localEnv = @{ envs = @{ a = @{ services = @(@{ name = 'mysql'; port = 3306; external = $true; ramGB = 2 }) }; b = @{ services = @(@{ name = 'mysql'; port = 3316; start = 'mysqld'; ramGB = 2 }) } } } } 8
+$rj = Invoke-TestScript $O setup -Services -Apply -Detect '{"ports":[],"docker":[{"name":"my8","image":"mysql:8","ports":[3316]}],"versions":{"mysql":"8.0.36"}}'; $rc = Get-Content $cf -Raw | ConvertFrom-Json
+Expect "setup -Services -Apply: a port envy rejects (another lane's :3316) puts the old config back, exit 1 ($((@($rc.localEnv.envs.a.services)[0]).port))" ($rj.code -eq 1 -and $rj.out -match 'REJECTED' -and (@($rc.localEnv.envs.a.services)[0]).port -eq 3306)
+# kind by the start program (a service named "search" starting opensearch), the lane's own bundled-java listener = running, docker installed but down is said
+Set-JsonFile $cf @{ localEnv = @{ envs = @{ a = @{ services = @(@{ name = 'search'; port = 9200; start = '"C:/x/bin/opensearch.bat" -E1'; ramGB = 1 }) } ; b = @{ services = @(@{ name = 'redis'; port = 6379; external = $true; ramGB = 1 }) } } } } 8
+$kd = (Invoke-TestScript $O setup -Services -Json -Detect '{"ports":[9200],"procs":{"9200":"java"},"paths":{"9200":"C:\\x\\jdk\\bin\\java.exe"},"dockerUp":false}').out | ConvertFrom-Json
+Expect "setup -Services: kind from the start program; the lane's own listener is running; docker down is said ($(($kd | ForEach-Object { "$($_.service)=$($_.kind)/$($_.decision)" }) -join ' '))" ((@($kd | Where-Object service -eq 'search')[0]).kind -eq 'elastic' -and (@($kd | Where-Object service -eq 'search')[0]).decision -eq 'running' -and (@($kd | Where-Object service -eq 'redis')[0]).why -match 'daemon is not running')
 $sl = Invoke-TestScript $O setup -Check -Layer 1 -Quick
 Expect 'setup -Check -Layer 1 -Quick runs no layer-5 probe (the health line stays cheap)' ($sl.out -notmatch 'L5\.')
 # template: org kept, paths rewritten, owner-only dropped, secrets blanked, login stub names only, sized for 16 and 24 GB

@@ -90,14 +90,24 @@ Expect 'Invoke-KitLocked: an old lock still held open waits for its holder, neve
 & $old; $sw = [Diagnostics.Stopwatch]::StartNew()
 $l2 = & { . (Lib); Invoke-KitLocked $lt { 'got' } }; $kf2 = Join-Path (Kd) 'kept.json'; '{}' | Set-Content $kf2; $null = & { . (Lib); Invoke-KitLocked $kf2 { 1 } }; $kept = (Test-Path "$kf2.lock") -and -not (Test-FileLockHeld $kf2)
 Expect 'Invoke-KitLocked: an old lock nobody holds is taken at once; its file absent: the lock goes too (a kept file keeps it)' ($l2 -eq 'got' -and $sw.Elapsed.TotalSeconds -lt (Get-TestBound 10) -and -not (Test-Path "$lt.lock") -and $kept)
-# python (kitbag.py locked) and PowerShell lock the same byte of the kept lock file: each waits for the other
-$pyf = Join-Path (Kd) 'pylock.py'; Set-Content $pyf "import sys, time`nsys.path.insert(0, r'$(Join-Path $k 'skills/bossy')')`nimport kitbag`nt = time.time()`nwith kitbag.locked(r'$lt'):`n    print(round(time.time() - t, 1), flush=True)`n    time.sleep(float(sys.argv[1]))"
-$pyp = Start-Process $py -ArgumentList '-X', 'utf8', $pyf, '2' -PassThru -WindowStyle Hidden; for ($pw = 0; $pw -lt 100 -and -not (Test-FileLockHeld $lt); $pw++) { Start-Sleep -Milliseconds 100 }
-$sw.Restart(); $psGot = & { . (Lib); Invoke-KitLocked $lt { 'got' } }; $psWait = $sw.Elapsed.TotalSeconds; $null = $pyp.WaitForExit(10000)
-# the holder keeps the lock 4 s and is awaited up to 30 s (a loaded lib load in the job): python still waits >= 0.8 s
-$lbp = Lib; $tj = Start-ThreadJob { . $using:lbp; Invoke-KitLocked $using:lt { Start-Sleep -Milliseconds 4000 } }; for ($pw = 0; $pw -lt 600 -and -not (Test-FileLockHeld $lt); $pw++) { Start-Sleep -Milliseconds 50 }
-$pyWait = [double]"$(& $py -X utf8 $pyf 0 | Select-Object -Last 1)"; $null = $tj | Wait-Job
-Expect "lock: python waits for a PowerShell holder and the other way round (ps waited $([math]::Round($psWait, 1)) s, python $pyWait s)" ($psGot -eq 'got' -and $psWait -ge 1 -and $pyWait -ge 0.8 -and -not (Test-FileLockHeld $lt))
+# python (kitbag.py locked) and PowerShell lock the same byte of the kept lock file: each waits for the other. Event-driven (no sleep races under load):
+# the holder keeps the lock until the test drops a release flag, the waiter marks that it is about to wait; the waiter must still be blocked a second later and get the lock only after the release.
+$pyf = Join-Path (Kd) 'pylock.py'; Set-Content $pyf "import os, sys, time`nsys.path.insert(0, r'$(Join-Path $k 'skills/bossy')')`nimport kitbag`nd, mode = sys.argv[1], sys.argv[2]`nopen(os.path.join(d, 'py-' + mode + '.start'), 'w').close()`nwith kitbag.locked(r'$lt'):`n    if mode == 'hold':`n        open(os.path.join(d, 'py-held'), 'w').close()`n        end = time.time() + 120`n        while not os.path.exists(os.path.join(d, 'release')) and time.time() < end:`n            time.sleep(0.05)`n    else:`n        open(os.path.join(d, 'py-got'), 'w').write(str(time.time()))"
+$fd = Join-Path (Kd) 'lockflags'; $lbp = Lib
+function Wait-Flag([string]$Name, [int]$Sec = 90) { for ($w = 0; $w -lt $Sec * 20 -and -not (Test-Path -LiteralPath (Join-Path $fd $Name)); $w++) { Start-Sleep -Milliseconds 50 }; Test-Path -LiteralPath (Join-Path $fd $Name) }
+function Reset-Flags { Remove-Item $fd -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $fd | Out-Null }
+# python holds, PowerShell waits
+Reset-Flags; $pyp = Start-Process $py -ArgumentList '-X', 'utf8', $pyf, $fd, 'hold' -PassThru -WindowStyle Hidden; $held = Wait-Flag 'py-held'
+$wj = Start-ThreadJob { . $using:lbp; New-Item -ItemType File (Join-Path $using:fd 'ps.start') -Force | Out-Null; Invoke-KitLocked $using:lt { [DateTime]::UtcNow.Ticks } }
+$null = Wait-Flag 'ps.start'; Start-Sleep -Milliseconds 1000; $psBlocked = $wj.State -eq 'Running'
+$tRel = [DateTime]::UtcNow.Ticks; New-Item -ItemType File (Join-Path $fd 'release') | Out-Null; $null = $wj | Wait-Job -Timeout 90; $psGot = [long](Receive-Job $wj); $null = $pyp.WaitForExit(30000)
+# PowerShell holds, python waits
+Reset-Flags; $tj = Start-ThreadJob { . $using:lbp; Invoke-KitLocked $using:lt { New-Item -ItemType File (Join-Path $using:fd 'ps-held') -Force | Out-Null; for ($w = 0; $w -lt 2400 -and -not (Test-Path (Join-Path $using:fd 'release')); $w++) { Start-Sleep -Milliseconds 50 } } }
+$held2 = Wait-Flag 'ps-held'; $pyw = Start-Process $py -ArgumentList '-X', 'utf8', $pyf, $fd, 'wait' -PassThru -WindowStyle Hidden
+$null = Wait-Flag 'py-wait.start'; Start-Sleep -Milliseconds 1000; $pyBlocked = -not $pyw.HasExited -and -not (Test-Path (Join-Path $fd 'py-got'))
+$tRel2 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000; New-Item -ItemType File (Join-Path $fd 'release') | Out-Null; $null = $pyw.WaitForExit(90000); $null = $tj | Wait-Job -Timeout 90
+$pyGot = if (Test-Path (Join-Path $fd 'py-got')) { [double](Get-Content (Join-Path $fd 'py-got') -Raw) } else { 0 }
+Expect "lock: python waits for a PowerShell holder and the other way round (each blocked until the holder released it: ps $psBlocked, python $pyBlocked)" ($held -and $held2 -and $psBlocked -and $psGot -ge $tRel -and $pyBlocked -and $pyGot -ge $tRel2 -and -not (Test-FileLockHeld $lt))
 # kept lock files (LESSONS.md.lock after learn) are git-ignored: never a lint REACH-NONE or a pre-push local-file block
 git -C $src check-ignore -q 'skills/crafty/LESSONS.md.lock'; Expect 'gitignore: *.lock (a kept LESSONS.md.lock is no kit file)' (-not $LASTEXITCODE)
 # board leave with the token lost: -Agent -Run leaves that agent's newest row (two rows: the older stays)
