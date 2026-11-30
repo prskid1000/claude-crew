@@ -145,11 +145,7 @@ $cases = @(
 @('P', 'git -C "{KIT}" update-ref -d refs/remotes/origin/main', $true, $pb),
 @('B', 'git -C "{KIT}" push -u origin HEAD:main; git -C "{KIT}" branch --show-current', $false, $pb),
 # review f11ca9f1: a rewrite builds on an earlier one; every bad segment gets MSYS_NO_PATHCONV=1; quoted text is data; a path in a message: deny
-@('B', 'node a.mjs /d/x/o.png; ./skills/crafty/devtools.py m', 'rw', 'node a.mjs D:/x/o.png; python -X utf8 ./skills/crafty/devtools.py m'),
-@('B', 'node a.mjs /api/x; node b.mjs /api/y', 'rw', 'MSYS_NO_PATHCONV=1 node a.mjs /api/x; MSYS_NO_PATHCONV=1 node b.mjs /api/y'),
-@('B', 'echo "node a.mjs /api/x"; node a.mjs /api/x', 'rw', 'echo "node a.mjs /api/x"; MSYS_NO_PATHCONV=1 node a.mjs /api/x'),
 @('B', './skills/crafty/devtools.py a; git commit -m "fix: call (b.py) here"', 'rw', 'python -X utf8 ./skills/crafty/devtools.py a; git commit -m "fix: call (b.py) here"'),
-@('B', 'git commit -m "note: was /d/x/a.png"; node a.mjs /d/x/a.png', $true, 'Git Bash path'),
 # only worktrees live in a worktree root (2026-11-27): a loose file or a folder that is no worktree is denied; a worktree's own file passes
 @('E', '{WTR}/kitty-x-dbg1.ps1', $true, 'only worktrees live there'), @('B', 'echo x > {WTR}/stray-rt/cache/a.txt', $true, 'that is no worktree'), @('E', '{WTR}/wt-ok/notes.md', $false, 'worktree root'),
 @('B', 'cd {KITB} && git push origin HEAD:main', $false, 'push refused'), @('B', 'cd {KITB} && git push --force origin HEAD:main', $true, $pb),   # Git Bash /d/... cd: the kit, not a product repo (audit pick 7)
@@ -232,6 +228,13 @@ $cases = @(
 )
 $gh = 'browser on Windows'   # Git for Windows help is HTML; elsewhere a man page
 if ($IsWindows) { $cases += @(@('B', 'git cherry-pick --help', $true, $gh), @('P', 'git -C x help rebase', $true, $gh), @('B', 'git cherry-pick -h; git help -a; git commit -m "see --help"', $false, $gh)) }
+# rule msys-path: Git Bash path conversion exists on Windows only; macOS / Linux Bash passes /x paths as they are
+$ms = 'Git Bash'
+if ($IsWindows) { $cases += @(@('B', 'node a.mjs /d/x/o.png; ./skills/crafty/devtools.py m', 'rw', 'node a.mjs D:/x/o.png; python -X utf8 ./skills/crafty/devtools.py m'),
+  @('B', 'node a.mjs /api/x; node b.mjs /api/y', 'rw', 'MSYS_NO_PATHCONV=1 node a.mjs /api/x; MSYS_NO_PATHCONV=1 node b.mjs /api/y'),
+  @('B', 'echo "node a.mjs /api/x"; node a.mjs /api/x', 'rw', 'echo "node a.mjs /api/x"; MSYS_NO_PATHCONV=1 node a.mjs /api/x'),
+  @('B', 'git commit -m "note: was /d/x/a.png"; node a.mjs /d/x/a.png', $true, $ms)) }
+else { $cases += @(@('B', 'python3 x.py /Users/someone/a.txt /tmp/b.txt; node a.mjs /d/x/o.png', $false, $ms)) }
 $cr = Join-Path (Get-KitPath agents -Create) 'guard-selftest/crlf'; New-Item -ItemType Directory -Force "$cr/skills/crafty" | Out-Null; git init -q $cr   # tracked CRLF, tracked LF, untracked CRLF
 foreach ($cf in 'skills/crafty/crafty.ps1', 'n.ps1') { [IO.File]::WriteAllText("$cr/$cf", "a`r`n") }; [IO.File]::WriteAllText("$cr/lf.md", "a`n"); git -C $cr -c core.autocrlf=false add skills lf.md
 [IO.File]::WriteAllText("$cr/NOTICE", "text`n"); [IO.File]::WriteAllText("$cr/run", "#!/bin/sh`necho ok`n")   # an extensionless file a desktop app would open; a #! script
