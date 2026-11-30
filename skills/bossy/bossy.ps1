@@ -384,7 +384,7 @@ function Get-KitArgsCanon($V, [string]$P = '', $O = $null) {
   $top = $null -eq $O; if ($top) { $O = [Collections.Generic.List[string]]::new() }
   if ($V -is [Collections.IDictionary]) { foreach ($k in $V.Keys) { if ($P -or $k -ne 'argsFile') { $null = Get-KitArgsCanon $V[$k] "$P.$k" $O } } }
   elseif ($V -is [Collections.IEnumerable] -and $V -isnot [string]) { $l = @($V); for ($i = 0; $i -lt $l.Count; $i++) { $null = Get-KitArgsCanon $l[$i] "$P.$i" $O } }
-  else { $t, $s = if ($null -eq $V) { 'object', 'null' } elseif ($V -is [string]) { 'string', $V } elseif ($V -is [bool]) { 'boolean', "$V".ToLower() } else { 'number', ([double]$V).ToString('R', [cultureinfo]::InvariantCulture) }; $O.Add("$P`t${t}:$s") }
+  else { $t, $s = if ($null -eq $V) { 'object', 'null' } elseif ($V -is [string]) { 'string', $V } elseif ($V -is [bool]) { 'boolean', "$V".ToLower() } else { 'number', [BitConverter]::ToUInt64([BitConverter]::GetBytes([double]$V + 0.0), 0) }; $O.Add("$P`t${t}:$s") }
   if ($top) { $s = $O.ToArray(); [Array]::Sort($s, [StringComparer]::Ordinal); Get-KitFnv ($s -join "`n") }
 }
 function Get-LaunchArgsJson($r) { if ($r.argsRaw) { return [string]$r.argsRaw }; if ($r.argsFile -and (Test-Path -LiteralPath $r.argsFile)) { return (Get-Content -LiteralPath $r.argsFile -Raw).Trim() }; $r.args | ConvertTo-Json -Depth 30 -Compress }
@@ -1882,7 +1882,7 @@ function Invoke-Decide {
         Where-Object { $_.status -eq 'answered' -and $_.kind -ne 'envfix' } |
         Where-Object {
           # every key given matches: a staging yes never serves production
-          $rec = $_; $recTasks = @($imap | Where-Object { ($_.run -in @($rec.run, '*')) -and ($_.agent -eq $rec.agent -or $rec.item -in $_.items) } | ForEach-Object { $_.tasks }); $itemOk = -not $items.Count -or $rec.item -in $items -or ($rec.task -and $rec.task -in $wantTasks) -or @($recTasks | Where-Object { $_ -in $wantTasks }).Count -or ($rec.task -and $rec.task -in @($imap | Where-Object { ($_.run -in @($rec.run, '*')) -and ($_.agent -in $items -or @($_.items | Where-Object { $_ -in $items }).Count) } | ForEach-Object { $_.tasks })) -or @(@($rec.mrs) + @($rec.branches) | Where-Object { $_ -and $_ -in $items }).Count -or
+          $rec = $_; $recTasks = @($imap | Where-Object { ($_.run -in @($rec.run, '*')) -and (($_.agent -and $_.agent -eq $rec.agent) -or $rec.item -in $_.items) } | ForEach-Object { $_.tasks }); $itemOk = -not $items.Count -or $rec.item -in $items -or ($rec.task -and $rec.task -in $wantTasks) -or @($recTasks | Where-Object { $_ -in $wantTasks }).Count -or ($rec.task -and $rec.task -in @($imap | Where-Object { ($_.run -in @($rec.run, '*')) -and ($_.agent -in $items -or @($_.items | Where-Object { $_ -in $items }).Count) } | ForEach-Object { $_.tasks })) -or @(@($rec.mrs) + @($rec.branches) | Where-Object { $_ -and $_ -in $items }).Count -or
             ($rec.gate -eq 'scope' -and @($items | Where-Object { $bt = $_ -split '[/_.-]'; @("$($rec.task)", "$($rec.item)" | Where-Object { $_.Length -ge 6 -and $_ -in $bt }).Count }).Count)   # an item's scope word serves its branch
           $mrOk = -not $wantMrs.Count -or -not @($wantMrs | Where-Object { $_ -notin @($rec.mrs) }).Count
           $gateOk = if ($Id) { $rec.id -eq $Id -and ($rec.gate -or $Item -or $wantMrs.Count) -and $(if ($gates.Count -gt 1) { $rec.gate -in $gates } else { -not $rec.gate -or $Gate -notin $kitGates -or $rec.gate -eq $Gate }) } else { $rec.gate -in $gates }

@@ -125,6 +125,10 @@ $mx = pwsh @np $O decide check -Id dec-rl-2 -Item tzad5 -Gate proof | Out-String
 $my = pwsh @np $O decide check -Id dec-rl-1 -Item tzad5 -Gate deploy | Out-String
 & $put tasks 'tzad6.json' @{ task = 'tzad6'; spec = @{ title = 'Merge app 2' }; itemIds = @('FVD-merge-app') }
 $mz = pwsh @np $O decide check -Id dec-rl-1 -Item tzad5 -Gate proof | Out-String
+& $put tasks 'tq1.json' @{ task = 'tq1'; spec = @{ title = 'Q' }; itemIds = @('QITEM') }
+$rw3 = $rw.Clone(); $rw3.id = 'dec-rl-3'; $rw3.agent = ''; $rw3.run = ''; $rw3.item = 'tqother'; $rw3.task = 'tqother'; $rw3.by = 'owner'; $rw3.source = 'chat'; $rw3.gate = 'proof'; & $put decisions 'dec-rl-3.json' $rw3
+$mq = pwsh @np $O decide check -Id dec-rl-3 -Item tq1 -Gate proof | Out-String
+Expect "decide check: an agent-less word on another task is no word for a task that owns an item ($(($mq -split "`n")[0]))" ($mq -match 'NO-WORD')
 Expect "decide check: a proof waiver asked under a run item (agent id differs) counts for its task; a sensitive question, a deploy gate or an item two real tasks own does not ($(($mw -split "`
 ")[0]) | $(($mx -split "`
 ")[0]))" ($mw -match '^WORD dec-rl-1 .*by standing rule' -and $mx -match 'NO-WORD.*no person' -and $my -match 'NO-WORD' -and $mz -match 'NO-WORD')
@@ -185,7 +189,7 @@ Expect "split cell: tokens · cost a line per type (output, fresh in, cache writ
 $lgd = & { . $O; $pt = [pscustomobject]@{ tm = $null; tmN = 3; tmAll = 74; wall = 288 }
   $e = { param($s) [Net.WebUtility]::HtmlEncode("$s") }; $so = [pscustomobject]@{ tok = 9; in = 1; out = 2; cr = 3; cw = 3; tm = @(1, 1, 0, 0, 0, 1); wall = 50 }
   $mh = Format-KitMetricHeat @(@{ n = 'r'; v = @(1, $null, $null); sk = @('', 'tc', 'time'); so = @($null, $so, $so) }) @('a', 'b', 'c') 'x' 'mh'
-  $gt = $mh -match "--gt:minmax\(48px,1fr\) minmax\(260px,3fr\) minmax\(190px,2\.2fr\);--xw:350px"
+  $gt = $mh -match "--gt:minmax\(48px,1fr\) minmax\(260px,3fr\) minmax\(190px,2\.2fr\);--xw:354px"
   "$(Format-KitLegend 'a b' "x's")|$(Format-KitSplitCell $pt 'time' (Get-KitSplitTip $pt))|$($gt -and (Format-KitSplitCell $so 'time' 't') -match "<b class='kq k-tot kt'>50 min</b>")|$(Format-KitCompactNum 4916)" }
 $skh = & { . $O; $e = { param($s) [Net.WebUtility]::HtmlEncode("$s") }; $so =[pscustomobject]@{ tok = 9; in = 1; out = 2; cr = 3; cw = 3; tm = @(1, 1, 0, 0, 0, 1); wall = 50 }
   $mh = Format-KitMetricHeat @(@{ n = 'r'; v = @(1, $null, $null); sk = @('', 'tc', 'time'); so = @($null, $so, $so) }) @('a', 'b', 'c') 'x' 'mh'

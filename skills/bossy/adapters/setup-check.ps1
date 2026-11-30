@@ -7,7 +7,7 @@ Layers, presets, services, new teammate: SETUP.md.
 Inputs: kit.local.json (repos, localEnv, runtimes, devices, media, models, gate, pool, localOnly, setup {presets, checks, mcp, ownerOnly}), built-in presets below
 Outputs: text (-Json: rows). Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L13 machine+presets · L140 check · L260 services · L381 template · L444 backup
+Sections: L13 machine+presets · L140 check · L260 services · L384 template · L447 backup
 #>
 #Requires -Version 7
 # ---- machine+presets: RAM, cores, GPU, disk -> a preset class; recommended counts (SETUP.md "Presets")
@@ -350,7 +350,10 @@ function Get-KitServicePlan($Cfg, $Found, [double]$RamGB) {
 function Set-KitServiceCfg($Cfg, $Rows) {
   foreach ($r in @($Rows | Where-Object { ($_.decision -in 'reuse', 'conflict', 'docker') -and $_.port })) {
     $en = Get-KitMember $Cfg.localEnv.envs $r.env; if (-not $en) { continue }
-    $sv = @(@($en.services) | Where-Object { $_ -and $_.name -eq $r.service })[0]; if (-not $sv) { $sv = @(@($Cfg.localEnv.defaults.services) | Where-Object { $_ -and $_.name -eq $r.service })[0] }; if (-not $sv) { continue }
+    $sv = @(@($en.services) | Where-Object { $_ -and $_.name -eq $r.service })[0]
+    if (-not $sv) {   # a lane on the shared defaults gets its own copy: never write the shared entry
+      if (-not @(@($Cfg.localEnv.defaults.services) | Where-Object { $_ -and $_.name -eq $r.service }).Count) { continue }
+      $en | Add-Member -NotePropertyName services -NotePropertyValue @(@($Cfg.localEnv.defaults.services) | ForEach-Object { $_ | ConvertTo-Json -Depth 20 | ConvertFrom-Json }) -Force; $sv = @($en.services | Where-Object name -eq $r.service)[0] }
     if ("$($sv.port)" -ne "$($r.port)") { $sv | Add-Member -NotePropertyName port -NotePropertyValue ([int]$r.port) -Force; "set    localEnv.envs.$($r.env).services[$($r.service)].port = $($r.port)" }
     if ($r.kind -ne 'mysql') { continue }
     if (-not $en.db) { $en | Add-Member -NotePropertyName db -NotePropertyValue ([pscustomobject]@{}) -Force }
@@ -371,8 +374,8 @@ function Invoke-KitSetupServices([switch]$Apply, [string]$Detect, [switch]$Json)
   Write-KitCfgFile $KitConf.ConfigFile $cfg; "written: $($KitConf.ConfigFile)"
   # envy must accept them: a port FAIL (a clash with another lane) puts the old file back
   $bad = @(foreach ($en in @($out | ForEach-Object { if ($_ -match 'envs\.([^.]+)\.') { $Matches[1] } } | Select-Object -Unique)) {
-    $r = Invoke-KitSetupProbe "& '$($KitCmd.local)' doctor -Env '$en' -Json" 120
-    $d = @(try { $r.out | ConvertFrom-Json } catch { }); foreach ($x in $d) { if ($x.level -eq 'FAIL' -and $x.what -match '(?i)port') { "[$en] $($x.what)" } }
+    $r = Invoke-KitSetupProbe "& '$($KitCmd.local)' doctor -Env '$en' -Json 3>`$null" 120
+    $d = @(try { $r.out | ConvertFrom-Json -ErrorAction Stop } catch { [pscustomobject]@{ level = 'FAIL'; what = "port check unreadable (doctor exit $($r.code))" } }); foreach ($x in $d) { if ($x.level -eq 'FAIL' -and $x.what -match '(?i)port') { "[$en] $($x.what)" } }
   })
   if ($bad) { Copy-Item -LiteralPath "$($KitConf.ConfigFile).bak" $KitConf.ConfigFile -Force; $bad | ForEach-Object { "REJECTED $_" }; 'envy.ps1 doctor refuses these ports: the previous kit.local.json is back; fix the clash, rerun'; exit 1 }
   'verified: envy.ps1 doctor reports no port FAIL for the written lanes'

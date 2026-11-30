@@ -73,7 +73,7 @@ Set-Content (Join-Path $k 'skills/envy/envy.ps1') @'
 param([string]$Action, [string]$Env, [switch]$Json)
 $c = Get-Content (Join-Path $PSScriptRoot '../crafty/kit.local.json') -Raw | ConvertFrom-Json; $p = @{}
 foreach ($e in $c.localEnv.envs.PSObject.Properties) { foreach ($s in @($e.Value.services)) { if ($s.port) { $p["$($s.port)"] += @("$($e.Name)/$($s.name)") } } }
-$r = @($p.GetEnumerator() | Where-Object { $_.Value.Count -gt 1 } | ForEach-Object { [pscustomobject]@{ level = 'FAIL'; env = $Env; what = "port $($_.Key) clash: $($_.Value -join ', ')" } }); if (-not $r) { $r = @([pscustomobject]@{ level = 'OK'; env = $Env; what = 'nothing to fix' }) }
+$r = @($p.GetEnumerator() | Where-Object { $_.Value.Count -gt 1 } | ForEach-Object { [pscustomobject]@{ level = 'FAIL'; env = $Env; what = "port $($_.Key) clash: $($_.Value -join ', ')" } }); if ($r) { Write-Warning 'localEnv port clash (stub)' }; if (-not $r) { $r = @([pscustomobject]@{ level = 'OK'; env = $Env; what = 'nothing to fix' }) }
 ConvertTo-Json -InputObject $r -AsArray
 '@
 Set-JsonFile $cf @{ localEnv = @{ envs = @{ a = @{ services = @(@{ name = 'mysql'; port = 3306; external = $true; ramGB = 2 }) }; b = @{ services = @(@{ name = 'mysql'; port = 3316; start = 'mysqld'; ramGB = 2 }) } } } } 8
@@ -85,6 +85,10 @@ Expect 'setup -Services -Apply twice: the second run changes nothing' ($wr2.code
 Set-JsonFile $cf @{ localEnv = @{ envs = @{ a = @{ services = @(@{ name = 'mysql'; port = 3306; external = $true; ramGB = 2 }) }; b = @{ services = @(@{ name = 'mysql'; port = 3316; start = 'mysqld'; ramGB = 2 }) } } } } 8
 $rj = Invoke-TestScript $O setup -Services -Apply -Detect '{"ports":[],"docker":[{"name":"my8","image":"mysql:8","ports":[3316]}],"versions":{"mysql":"8.0.36"}}'; $rc = Get-Content $cf -Raw | ConvertFrom-Json
 Expect "setup -Services -Apply: a port envy rejects (another lane's :3316) puts the old config back, exit 1 ($((@($rc.localEnv.envs.a.services)[0]).port))" ($rj.code -eq 1 -and $rj.out -match 'REJECTED' -and (@($rc.localEnv.envs.a.services)[0]).port -eq 3306)
+# lanes on the shared defaults.services: each gets its own copy, the shared entry stays
+Set-JsonFile $cf @{ localEnv = @{ defaults = @{ services = @(@{ name = 'mysql'; port = 3306; start = 'C:/m/bin/mysqld.exe'; ramGB = 2 }) }; envs = @{ a = @{ lanes = @{ max = 1 } }; b = @{ lanes = @{ max = 1 } } } } } 8
+$dfa = Invoke-TestScript $O setup -Services -Apply -Detect '{"ports":[3306],"procs":{"3306":"postgres"},"paths":{"3306":"C:/pg/postgres.exe"}}'; $dfc = Get-Content $cf -Raw | ConvertFrom-Json
+Expect "setup -Services -Apply: lanes on defaults.services get their own port; the shared entry keeps 3306 ($((@($dfc.localEnv.defaults.services)[0]).port) a=$((@($dfc.localEnv.envs.a.services)[0]).port)/$($dfc.localEnv.envs.a.db.port) b=$((@($dfc.localEnv.envs.b.services)[0]).port)/$($dfc.localEnv.envs.b.db.port))" ((@($dfc.localEnv.defaults.services)[0]).port -eq 3306 -and (@($dfc.localEnv.envs.a.services)[0]).port -eq $dfc.localEnv.envs.a.db.port -and (@($dfc.localEnv.envs.b.services)[0]).port -eq $dfc.localEnv.envs.b.db.port -and (@($dfc.localEnv.envs.a.services)[0]).port -ne (@($dfc.localEnv.envs.b.services)[0]).port)
 # kind by the start program (a service named "search" starting opensearch), the lane's own bundled-java listener = running, docker installed but down is said
 Set-JsonFile $cf @{ localEnv = @{ envs = @{ a = @{ services = @(@{ name = 'search'; port = 9200; start = '"C:/x/bin/opensearch.bat" -E1'; ramGB = 1 }) } ; b = @{ services = @(@{ name = 'redis'; port = 6379; external = $true; ramGB = 1 }) } } } } 8
 $kd = (Invoke-TestScript $O setup -Services -Json -Detect '{"ports":[9200],"procs":{"9200":"java"},"paths":{"9200":"C:\\x\\jdk\\bin\\java.exe"},"dockerUp":false}').out | ConvertFrom-Json
