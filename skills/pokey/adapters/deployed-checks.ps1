@@ -2,7 +2,7 @@
 # Usage: dot-sourced by pokey.ps1 from adapters/. Exit codes: none here (its verbs exit through pokey.ps1).
 # deploys: pokey.ps1 deployed and the deploy-kind registry (ci-job, branch-mr, ssh, awsStack, probe, tag, manual, command, laneApk).
 # Test-DeployedExtra runs inside Invoke-Deployed and uses its $sha, $s8, $mr, $p, $r, $memo, Row, Hv, OnRef, LocalAncestor.
-# Sections: L6 shell · L15 probe · L78 kinds · L282 deployed
+# Sections: L6 shell · L15 probe · L78 kinds · L283 deployed
 # ---- shell: one shell line per OS
 function Invoke-Sh([string]$c) { if ($KitIsWindows) { cmd.exe /d /c $c 2>$null } else { /bin/sh -c $c 2>$null } }
 # a deploy's paths (globs): deploys[].paths, else its ssh.subdir (a monorepo host installs only that folder); none = every MR
@@ -127,7 +127,8 @@ function __DkHead($r, $d) { if (-not $r.checkout) { return '' }; $h = git -C $r.
 # deploy through the deploy-branch MR (ci-job: its job then deploys; tag: -Push)
 # a child bossy.ps1: deploy merge ends with exit, which would end deploy run before its other rows
 function __DkMerge($a, [switch]$Push) {
-  $dmArgs = @('deploy', 'merge', '-Repo', $(if ($a.repo.checkout) { $a.repo.checkout } else { $a.repo.name }), '-To', $a.env, $(if ($Push) { '-Push' } else { '-Mr' })) + @(if (@($a.mrs).Count) { '-Mrs', (@($a.mrs) -join ',') }) + @(if ($a.decision) { '-Decision', $a.decision })
+  $dmTo = if ($a.d.branch -and @(@($a.repo.deploys) | Where-Object { $_.target -eq $a.env }).Count -gt 1) { $a.d.branch } else { $a.env }   # several rows of one env: this row's branch
+  $dmArgs = @('deploy', 'merge', '-Repo', $(if ($a.repo.checkout) { $a.repo.checkout } else { $a.repo.name }), '-To', $dmTo,$(if ($Push) { '-Push' } else { '-Mr' })) + @(if (@($a.mrs).Count) { '-Mrs', (@($a.mrs) -join ',') }) + @(if ($a.decision) { '-Decision', $a.decision })
   $dmOut = & pwsh -NoProfile -File $KitCmd.orch @dmArgs 2>&1 | Out-String; if ($LASTEXITCODE) { throw $dmOut.Trim() }; @($dmOut.Trim() -split "`r?`n")[-1] }
 # CI deploy job on deploys[].branch (deploys[].job, a -like pattern): the MR on the branch and a green job run that holds it
 # adapter:deploy-kind/ci-job
