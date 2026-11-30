@@ -35,7 +35,7 @@ Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHook
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
 Sections: L41 init · L52 board · L261 budget · L291 launch · L524 recover · L613 pause · L624 resume · L691 program · L719 param ·
   L725 track · L1118 supervise · L1471 report · L1551 audit · L1611 storage · L1614 bugbrief · L1616 cleanup · L1703 learn ·
-  L1732 decide · L1906 debate · L1950 health · L2018 setup
+  L1732 decide · L1908 debate · L1952 health · L2020 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -1724,7 +1724,7 @@ function Invoke-Learn {
   $kinds = 'friction | failure | defect-missed | false-positive | rule-violation | stale-env | flaky | idea | win'
   if ($Kind -and $Kind -notin ($kinds -split ' \| ')) { "learn: -Kind $kinds (not '$Kind')"; exit 2 }
   if (-not ($Skill -and $Kind -and $Text)) { "need -Skill -Kind -Text (Kind: $kinds; or -Read, -Show; kit-admin: -Stats, -History, -When -Do -Why, -Bump, -Fixed, -Trim)"; exit 2 }
-  if ($Text.Length -gt 400) { "learn: -Text $($Text.Length) chars > 400: what happened + what fixed it, one line"; exit 2 }
+  if ($Text.Length -gt 500) { "learn: -Text is $($Text.Length) chars, the limit is 500 (cut $($Text.Length - 500)+): keep what happened + what fixed it in one line; drop ids, paths, examples and a second cause"; exit 2 }
   Write-KitLog signals '' ([ordered]@{ skill = $Skill; kind = $Kind; text = $Text; ref = $Ref; source = $Source })
   "recorded ($Skill/$Kind)"
 }
@@ -1869,12 +1869,14 @@ function Invoke-Decide {
       # -Item a,b: any of them (also a record's MR); -Id with -Gate a,b: the record's gate is one of them (buildy NONE word)
       $wantMrs = @(Split-KitList $Mrs | ForEach-Object { ConvertTo-MrRef $_ }); $items = @(Split-KitList $Item); $gates = @(Split-KitList $Gate)
       $wantTasks = @($items | ForEach-Object { NormTask $_ } | Where-Object { $_ })
+      $imap = if ($items.Count) { @(Get-KitItemTaskMap) } else { @() }   # a run item <-> its task: one answer counts for both
+      $wantTasks = @($wantTasks + @($imap | Where-Object { $r = $_; $r.agent -in $items -or @($r.items | Where-Object { $_ -in $items }).Count } | ForEach-Object { $_.tasks }) | Select-Object -Unique)
       $since = (Get-Date).AddHours(-$MaxHours); $why = @()
       $found = @(Get-ChildItem $dir -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json } |
         Where-Object { $_.status -eq 'answered' -and $_.kind -ne 'envfix' } |
         Where-Object {
           # every key given matches: a staging yes never serves production
-          $rec = $_; $itemOk = -not $items.Count -or $rec.item -in $items -or ($rec.task -and $rec.task -in $wantTasks) -or @(@($rec.mrs) + @($rec.branches) | Where-Object { $_ -and $_ -in $items }).Count -or
+          $rec = $_; $recTasks = @($imap | Where-Object { $_.run -eq $rec.run -and ($_.agent -eq $rec.agent -or $rec.item -in $_.items) } | ForEach-Object { $_.tasks }); $itemOk = -not $items.Count -or $rec.item -in $items -or ($rec.task -and $rec.task -in $wantTasks) -or @($recTasks | Where-Object { $_ -in $wantTasks }).Count -or @(@($rec.mrs) + @($rec.branches) | Where-Object { $_ -and $_ -in $items }).Count -or
             ($rec.gate -eq 'scope' -and @($items | Where-Object { $bt = $_ -split '[/_.-]'; @("$($rec.task)", "$($rec.item)" | Where-Object { $_.Length -ge 6 -and $_ -in $bt }).Count }).Count)   # an item's scope word serves its branch
           $mrOk = -not $wantMrs.Count -or -not @($wantMrs | Where-Object { $_ -notin @($rec.mrs) }).Count
           $gateOk = if ($Id) { $rec.id -eq $Id -and ($rec.gate -or $Item -or $wantMrs.Count) -and $(if ($gates.Count -gt 1) { $rec.gate -in $gates } else { -not $rec.gate -or $Gate -notin $kitGates -or $rec.gate -eq $Gate }) } else { $rec.gate -in $gates }

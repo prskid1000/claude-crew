@@ -8,7 +8,7 @@ Usage: bossy.ps1 plan -Workflow testy (-RunDir <dir> | -Tasks <ids> [-Lane <lane
   Also: launch -Self for testy.js writes <runDir>/plan.json and prints its PLAN line; supervise hook Get-KitSuperviseFlagsPlan
   (TEST OVER P90); dashboard rows Get-KitPlanDayRows.
 Exit codes: 0 ok · 1 problem · 2 usage.
-Sections: L13 plan · L133 record · L165 watch
+Sections: L13 plan · L135 record · L167 watch
 #>
 # ---- plan: guide -> checks by kind, history -> minutes per check, pool + order + wall p50 / p90
 $script:KitPlanKinds = 'api', 'ui', 'app'
@@ -79,7 +79,7 @@ function Get-KitTestPlan($Items, [string]$Target, [string]$Model, [int]$Devices,
     if ($unk) { $lk = Get-KitPlanLaneKind $lane; $g = @{ checks = $dc; api = 0; ui = 0; app = 0 }; $g[$lk] = $dc }
     $p50 = $setup; $p90 = $setup; foreach ($k in $script:KitPlanKinds) { $p50 += [int]$g[$k] * $rt[$k].p50; $p90 += [int]$g[$k] * $rt[$k].p90 }
     $uses = @($script:KitPlanKinds | Where-Object { [int]$g[$_] })
-    $tasks += [pscustomobject]@{ code = "$($it.code)"; lane = $lane; model = $mo; checks = [int]$g.checks; api = [int]$g.api; ui = [int]$g.ui; app = [int]$g.app
+    $tasks += [pscustomobject]@{ code = "$($it.code)"; lane = $lane; model = $mo; checks = [int]$g.checks; api = [int]$g.api; ui = [int]$g.ui; app = [int]$g.app; needs = @(if ([int]$g.app -gt 0) { 'phone' })
       p50 = [math]::Round($p50, 1); p90 = [math]::Round($p90, 1); basis = $(if ($unk) { "no doc: $dc checks assumed" } else { @($uses | ForEach-Object { "$_ $($rt[$_].src)" }) -join '; ' }); defaults = @($uses | Where-Object { $rt[$_].n -lt [int](Get-KitParam 'plan.minHistory') }) } }
   $factor = Get-KitPlanWallFactor; $maxPool = [int](Get-KitParam 'plan.maxPool'); $pool = [ordered]@{}; $w50 = 0.0; $w90 = 0.0; $d50 = 0.0; $d90 = 0.0; $order = @()
   # lane-bound lanes (phones: one task per device) first, then the lanes with the most minutes; inside a lane the longest task first
@@ -96,6 +96,8 @@ function Get-KitTestPlan($Items, [string]$Target, [string]$Model, [int]$Devices,
   $dflt = @($tasks | ForEach-Object defaults | Select-Object -Unique)
   $basis = if ($rows.Count -ge [int](Get-KitParam 'plan.minHistory') -and -not $dflt.Count) { "history $($rows.Count) items" } elseif ($rows.Count) { "history $($rows.Count) items, defaults for $($dflt -join ', ') (too few past checks)" } else { 'defaults (no history): conservative minutes per check, p90 x' + (Get-KitParam 'plan.p90Factor') }
   $lev = @('API-first: an API call answers a check where the doc allows it, the screen only for what the call cannot show', 'one login session per tester: sign in once, reuse the context for every check')
+  $ph = @($tasks | Where-Object { @($_.needs) -contains 'phone' } | ForEach-Object code)   # lane needs per task: a phone check never ends NOT_TESTED while a lane can boot
+  if ($ph.Count -and "$(Get-KitSetting 'devices.type' 'none')" -ne 'none') { $lev += "phone lane needed by $($ph -join ', '): the lead runs phoney.ps1 acquire (about $(Get-KitSetting 'devices.phoneGB' 4.5) GB a lane, RAM gate) and boots one before any NOT_TESTED; NOT_TESTED phone-only only after a failed boot or for hardware the emulator lacks" }
   if ($pool.Count -and @($pool.Values | Where-Object { $_ -gt 1 }).Count) { $lev += "parallel testers: $(@($pool.Keys | ForEach-Object { "$_ x$($pool[$_])" }) -join ', ') (free RAM and seats; max $maxPool a lane)" }
   $o = [ordered]@{ workflow = 'testy'; target = $Target; at = (Get-KitStamp); basis = $basis; wallFactor = [math]::Round($factor, 2); tasks = $tasks; order = $order; pool = $pool; wallP50 = $w50; wallP90 = $w90; marginPct = $mp; budgetMin = $budget; levers = $lev }
   $o.line = "PLAN testy$(if ($Target) { " $Target" }) · $($tasks.Count) task(s) · pool $(@($pool.Keys | ForEach-Object { "$_ x$($pool[$_])" }) -join ' ') · order $($order -join ' ') · wall p50 $([int][math]::Round($w50)) min, p90 $([int][math]::Round($w90)) min · budget $budget min (p90 + margin, not a fixed cap) · basis: $basis"
@@ -127,7 +129,7 @@ $it = @(Get-KitPlanItems $RunDir $ids $Lane @()); if (-not $it.Count) { 'plan: n
 $p = Get-KitTestPlan $it $Target $Model $Devices $Capacity
 if (-not $Out -and $RunDir) { $Out = Join-Path $RunDir 'plan.json' }; if ($Out) { [IO.File]::WriteAllText($Out, ($p | ConvertTo-Json -Depth 8)) }
 if ($Json) { $p | ConvertTo-Json -Depth 8; return }
-$p.line; foreach ($t in $p.tasks) { "  $($t.code) [$($t.lane)] $($t.checks) checks (api $($t.api) ui $($t.ui) app $($t.app)): p50 $($t.p50) p90 $($t.p90) min; $($t.basis)" }; foreach ($l in $p.levers) { "  lever: $l" }
+$p.line; foreach ($t in $p.tasks) { "  $($t.code) [$($t.lane)] $($t.checks) checks (api $($t.api) ui $($t.ui) app $($t.app))$(if (@($t.needs).Count) { " needs $(@($t.needs) -join ',')" }): p50 $($t.p50) p90 $($t.p90) min; $($t.basis)" }; foreach ($l in $p.levers) { "  lever: $l" }
 }
 
 # ---- record: actual minutes per task against the prediction -> .state/qa-times.jsonl (the next plan and the dashboard read it)

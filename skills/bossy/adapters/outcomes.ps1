@@ -9,7 +9,7 @@ Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
 Sections: L15 outcomes · L126 summary · L296 patterns · L333 rules · L431 retro due · L442 tidy · L545 collisions ·
-  L563 decisions · L605 run end · L655 decision loops
+  L563 decisions · L610 run end · L660 decision loops
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -561,6 +561,11 @@ function Invoke-KitTrackAddPerTask($Refs, $Bound) {
   foreach ($t in @($by.Values | Where-Object { $_ } | Select-Object -Unique)) { Invoke-Track add -Task $t -Mrs @($Refs | Where-Object { $by[$_] -eq $t }) @sp }
 }
 # ---- decisions: the Decisions checklist, scope-word branches (from bossy.ps1: its token cap)
+function Get-KitItemTaskMap {   # run item <-> task: every launched brief's agents (run, agent id, item ids, task); one answer serves both names
+  $rows = @(); foreach ($f in @(Read-KitJsonFiles (Get-KitPath launches))) { $ba = if ($f.args) { $f.args } else { $f }
+    foreach ($ag in @($ba.agents)) { if (-not "$($ag.id)") { continue }; $ts = @(@(NormTask "$($ag.task)") + @(Get-KitItemTasks "$($ag.items)") | Where-Object { $_ } | Select-Object -Unique)
+      if ($ts.Count) { $rows += [pscustomobject]@{ run = "$($ba.run)"; agent = "$($ag.id)"; items = @("$($ag.items)" -split '[\s,;]+' | Where-Object { $_ }); tasks = $ts } } } }
+  $rows }
 # the task's Decisions checklist (Format-KitDecisionItems), no comment
 function Publish-KitDecisions([string]$Task, [string]$Link) {
   $rows = @(Get-KitTaskDecisionRows $Task); if (-not $rows.Count) { return "NONE $Task`: no decision records for it (decide ask / record -Task)" }

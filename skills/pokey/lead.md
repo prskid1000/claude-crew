@@ -26,7 +26,7 @@ Read by `checky` lead and the coordinator only; testers and verifiers never need
   5. `run.json` = `{ title, target, kitDir, runDir, mandate, tracker: { list }, items, left: [{ id, name, reason }] }` +
      `runSettings`; then `lead-notes.md`. Return `{ runDir, items, left, summary }`.
 - L2. Before launch: `bossy.ps1 plan -Workflow testy -RunDir <run> | -Tasks <ids> -Target <env>` (history -> minutes, pool, order, wall p50 / p90,
-  budget = p90 + margin); never write a fixed "cap N minutes" or `maxMinutes` into the mandate or args. Launch `/testy { runDir, kitDir }`, or let it select: `{ select: { statuses, lists?, tasks?, exclude? }, target,
+  budget = p90 + margin); never write a fixed "cap N minutes" or `maxMinutes` into the mandate or args. A plan task `needs phone` (app checks) and RAM allows (`devices.phoneGB`, about 4.5 GB a lane): `phoney.ps1 acquire` and boot a lane first; NOT_TESTED `phone-only` only after a boot failed, or for hardware the emulator lacks. Launch `/testy { runDir, kitDir }`, or let it select: `{ select: { statuses, lists?, tasks?, exclude? }, target,
   kitDir, mandate }` (Prepare = L1 Selection); `launch` record (bossy). Lead notes are the only channel to running testers.
 - L3. After the run: items the workflow could not publish -> `pokey.ps1 finalize -RunDir <run> -Code <code>` (results.json);
   a fix went live and needs a retest -> `pokey.ps1 retest -RunDir <run> -Task <id> -Code <code>R -Mrs <refs>`.

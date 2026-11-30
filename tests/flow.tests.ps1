@@ -202,6 +202,14 @@ $ck2 = Px $O launch -Check -ArgsFile $sbArgs 2>&1 | Out-String; $ck2c = $LASTEXI
 $null = Invoke-PsTest bare '. $args[0]; $null = Set-TrackerDescription $args[1] bare' @((Lib), $sbSub);$ck3 = Px $O launch -Self -Script buildy.js -Run wave-c -ArgsFile $sbArgs 2>&1 | Out-String
 Expect "launch -Check / -Self: TASKS REFUSED with the fix per gap, then ok ($ck1c $ck2c)" ($ck1c -eq 1 -and $ck1 -match "TASKS REFUSED ${sbSub}: parent $sbPar has no delivery section: bossy.ps1 track rollup -Task $sbPar" -and
   $ck1 -match "TASKS REFUSED ${sbTop}: its description lacks Items .*tracker scope -Task $sbTop" -and $ck2c -eq 0 -and $ck2 -match 'TASKS ok: 1 area' -and $ck3 -match 'RECORDED' -and $ck3 -match "TASKS REFUSED ${sbSub}: its description lacks Problem, Goal, Items, Acceptance, Links")
+# an old-format subtask (Background, Summary, a spec link, Acceptance): -Check says what it would append, -Self appends Problem / Goal / Items / Links and keeps every old line, then no refusal
+$lgOld = "**Spec:** [open](https://x.example/spec)`n`n**Background:** old reason`n`n## Summary`nthe old summary`n`n## Acceptance criteria`n- [ ] works"
+$null = Invoke-PsTest legacy '. $args[0]; $null = Set-TrackerDescription $args[1] $args[2]' @((Lib), $sbSub, $lgOld)
+$lgA = Join-Path (Kd) 'legacy-args.json'; [IO.File]::WriteAllText($lgA, (@{ brief = (Join-Path (Kd) 'wave-c.md'); agents = @(@{ id = 'X1'; items = $sbSub }) } | ConvertTo-Json -Depth 4 -Compress))
+$lg1 = Px $O launch -Check -ArgsFile $lgA 2>&1 | Out-String; $lg1c = $LASTEXITCODE; $lgD1 = (Px $crPath tracker view $sbSub | ConvertFrom-Json).description
+$lg2 = Px $O launch -Self -Script buildy.js -Run wave-lg -ArgsFile $lgA 2>&1 | Out-String; $lgD2 = (Px $crPath tracker view $sbSub | ConvertFrom-Json).description
+Expect "launch: an old-format subtask is not refused: -Check writes nothing, -Self appends derived Problem / Goal / Items / Links, old text kept ($lg1c)" ($lg1c -eq 0 -and $lg1 -match "TASKS LEGACY ${sbSub}: would append" -and $lg1 -notmatch 'REFUSED' -and "$lgD1" -notmatch 'Problem' -and
+  $lg2 -match "TASKS LEGACY ${sbSub}: appended" -and $lg2 -notmatch 'REFUSED' -and $lgD2 -match 'Problem:\*\* old reason' -and $lgD2 -match 'Goal:\*\* the old summary' -and $lgD2 -match 'Items:\*\* MRs' -and $lgD2 -match '- Spec: https://x.example/spec' -and $lgD2 -match 'old reason' -and $lgD2 -match 'works')
 # pause without -Wait: back in seconds, the wait runs in the background; -Status says when it is safe
 $qs = if ((Px $O board join -Agent Q1 -Run pq | Out-String) -match 'SESSION (\S+)') { $Matches[1] }; $null = Px $O launch -RunId wf_pq -Script (Join-Path $k 'workflows/buildy.js') -ArgsJson '{"brief":"C:/b/pq.md"}' 2>&1
 $sw = [Diagnostics.Stopwatch]::StartNew(); $qp = Px $O pause -Run pq -Reason 'go out' | Out-String; $qt = $sw.Elapsed.TotalSeconds

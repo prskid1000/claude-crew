@@ -1246,9 +1246,8 @@ function Clear-KitPauseFor([string]$Run) {
     "PAUSE $(Split-Path $p.file -Leaf) ($($p.reason)) released for run ${Run}: it was launched again"
   }
 }
-# every task: a description with an Items list (a [Bug] its own shape), written as its Items checklist (adapters/task-rollup.ps1); a subtask
-# the whole template and a parent with the delivery section, rolled up from the brief dir's item table when it has one.
-# One "TASKS REFUSED" line per gap; an unread task is skipped; -Check (-File) writes nothing
+# every item task: its Items list written as the Items checklist (task-rollup.ps1; a [Bug]: own shape); a subtask the whole template,
+# a parent the delivery section (rolled up from the brief's item table). One "TASKS REFUSED" line per gap; unread: skipped; -Check (-File) writes nothing
 function Test-KitLaunchTasks($A, [string]$File, [string]$RunName = '') {
   if ($File) { $A = try { Get-Content -LiteralPath $File -Raw | ConvertFrom-Json -AsHashtable } catch { 'usage: launch -Check -ArgsFile <buildy args .json>'; exit 2 } }
   $ids = @(@($A.agents) | ForEach-Object { @("$($_.task)") + @(Get-KitItemTasks "$($_.items)") } | ForEach-Object { NormTask $_ } | Where-Object { $_ } | Select-Object -Unique -First 20)
@@ -1258,6 +1257,7 @@ function Test-KitLaunchTasks($A, [string]$File, [string]$RunName = '') {
       $t = try { Get-TrackerTask $id } catch { $null }; if (-not $t.name) { continue }; $read++; $p = "$($t.parent)"
       $il = Get-KitItemsLabel; $gap = @(Get-KitTaskTextGaps $t.name $t.description -Subtask -Bug:(Test-KitBugTask $t) | Where-Object { $p -or $_ -in 'a description', $il })   # the owner's own task: Items only
       if ((Read-KitState (Get-KitTaskFile $id)).itemsSig) { $gap = @($gap | Where-Object { $_ -ne $il }) }   # a kit checklist
+      if ($gap.Count) { $lg = Resolve-KitLegacyGap $id $t $gap $File; $lg.Line; $gap = @($lg.Gap) }
       if ($gap.Count) { "TASKS REFUSED ${id}: its description lacks $($gap -join ', ') (templates.md task-description): $(if ($p) { "crafty.ps1 tracker update $id -Spec <json> (crafty.ps1 'task spec')" } else { "crafty.ps1 tracker scope -Task $id -Add '**$($il):** <ids>' (the owner's text stays)" })" }
       elseif ($itemsFn -and -not $File) { try { & $itemsFn $id $t } catch { "ITEMS $id failed: $("$_".Split("`n")[0])" } }
       if (-not $p -or $par.ContainsKey($p)) { continue }

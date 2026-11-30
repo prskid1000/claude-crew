@@ -234,5 +234,27 @@ run({ brief: 'C:/b/w.md', agents: [{ id: 'X1', items: 'A1', area: 'a' }], mandat
 }).catch(_err)
 '@
 Expect-Each (Invoke-Js bw-stepretry $jsBr $wfd) 'buildy step retry: #' 'br-redo', 'br-never' -Show 8
+# a run item's word counts for its task and back: the answer on item FPK-app serves a check by task tsk5001a (launch brief: agent texts-app = item FPK-app, task tsk5001a)
+$null = Invoke-PsTest itemmap @'
+$null = . $args[0] 6>$null; $d = Get-KitPath launches -Create
+@{ run = 'r-map'; agents = @(@{ id = 'texts-app'; items = 'FPK-app'; task = 'tsk5001a' }) } | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $d 'args-buildy-r-map.json') -Encoding utf8
+'@ @($O)
+$imA = pwsh @np $O decide ask -Run r-map -Agent texts-app -Item FPK-app -Question 'Waive the local screen checks for the app texts?' -Context 'today: no phone lane' -Options 'A: waive — merge on unit proof', 'B: run them — a phone check first' -Recommend A | Out-String
+$imId = if ($imA -match 'DECISION (\S+)') { $Matches[1] }
+$null = pwsh @np $O decide answer -Id $imId -Answer 'A' | Out-String
+$imT = pwsh @np $O decide check -Id $imId -Item tsk5001a | Out-String; $imI = pwsh @np $O decide check -Id $imId -Item FPK-app | Out-String; $imO = pwsh @np $O decide check -Id $imId -Item tsk5009z | Out-String
+Expect "decide check: a word on run item FPK-app serves its task by id, the item itself, not another task ($imT | $imI | $imO)" ($imT -match '^WORD ' -and $imI -match '^WORD ' -and $imO -notmatch '^WORD ')
+# buildy record-args: args.argsFile = the coordinator's file recorded as is (no JSON echoed, no -Fnv); a long JSON without it starts on the balanced tier
+$jsRa = @'
+const rec = []; const m = _mock((p, o) => { if (/^record-args/.test(o.label)) rec.push({ l: o.label, m: o.model, p }) })
+const base = { brief: 'C:/b/w.md', agents: [{ id: 'X1', items: 'A1', area: 'a' }], mandate: ['m'], ..._kl }
+const cap = async (args) => { rec.length = 0; const ag = (p, o) => { if (/^record-args/.test(o.label)) rec.push({ l: o.label, m: o.model, p }); return m.agent(p, o) }; await run(args, ag, _n, _n, pipeline).catch(() => {}); return rec.slice() }
+;(async () => {
+ const f = await cap({ ...base, argsFile: 'C:/w/launches/args-x.json' }), big = await cap({ ...base, agents: [{ id: 'X1', items: 'A1', area: 'a'.repeat(7000) }] }), small = await cap(base)
+ console.log(`ra-file:${f.length >= 1 && !/<<<ARGS/.test(f[0].p) && /-ArgsFile 'C:\/w\/launches\/args-x.json'/.test(f[0].p) && !/-Fnv/.test(f[0].p)}`)
+ console.log(`ra-big:${big.length >= 1 && big[0].m !== small[0].m && /<<<ARGS/.test(small[0].p) && /-Fnv/.test(small[0].p)}`)
+})().catch(_err)
+'@
+Expect-Each (Invoke-Js bw-recargs $jsRa $wfd) 'buildy record-args: #' 'ra-file', 'ra-big' -Show 8
 Remove-TestKit $k
 Complete-Tests

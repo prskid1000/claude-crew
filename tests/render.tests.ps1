@@ -245,12 +245,12 @@ $h = Format-KitSuperviseHtml ([pscustomobject]@{ at = '2026-01-02T10:00:00'; age
 '@ @((Join-Path $k 'skills/bossy/bossy.ps1'))) -join ' '
 Expect "supervise page: stale STOPPED agent finished, one hold item whole, notes grouped, release once, no machine header count, the flags heatmap (no line chart) ($dashFix)" ($dashFix -eq 'True True True 1 True True')
 # ---- lessons and signals (items 7, 18): one lesson shape (lint), signals <= 400 chars with a fixed key set (state lint)
-$bossyPs = Join-Path $k 'skills/bossy/bossy.ps1'; $null = pwsh -NoProfile -File $bossyPs learn -Skill kitty -Kind idea -Text ('z' * 401) 2>&1; $sigLongCode = $LASTEXITCODE
+$bossyPs = Join-Path $k 'skills/bossy/bossy.ps1'; $sigLongMsg = pwsh -NoProfile -File $bossyPs learn -Skill kitty -Kind idea -Text ('z' * 501) 2>&1 | Out-String; $sigLongCode = $LASTEXITCODE; $sigOk = pwsh -NoProfile -File $bossyPs learn -Skill kitty -Kind idea -Text ('y' * 500) 2>&1 | Out-String
 $null = pwsh -NoProfile -File $bossyPs learn -Skill kitty -Kind idea -Text 'short one' 2>&1
 Add-Content (TkPath $k signals) '{"at":"2026-11-13T10:00:00Z","skill":"kitty","kind":"idea","text":"x","colour":"red"}'
 $sigLint = @(& $py -X utf8 $KB state lint --json 2>$null | ConvertFrom-Json | Where-Object name -eq 'signals' | ForEach-Object problem) -join ' '
 $shape = python -X utf8 -c "import sys; sys.path.insert(0, r'$(Split-Path $KB)'); import kitbag as k; print([bool(k.LESSON_SHAPE.match(x)) for x in ('- a case -> do it (why) (2×)', '- free text (2×)', '- a -> b (3x)', '- (fixed in kit) a -> b (why)')])"
-Expect "learn: -Text over 400 chars refused (2); signals: a key outside the schema is drift; LESSON-SHAPE wants '<when> -> <do> (<why>)', a count is no why ($shape)" ($sigLongCode -eq 2 -and $sigLint -match 'drift: key\(s\) colour' -and "$shape".Trim() -eq '[True, False, False, True]')
+Expect "learn: -Text over 500 chars refused (2) naming the limit and how to cut, 500 accepted; signals: a key outside the schema is drift; LESSON-SHAPE wants '<when> -> <do> (<why>)', a count is no why ($shape)" ($sigLongCode -eq 2 -and $sigLongMsg -match 'limit is 500 \(cut 1\+\)' -and $sigOk -match 'recorded' -and $sigLint -match 'drift: key\(s\) colour' -and "$shape".Trim() -eq '[True, False, False, True]')
 foreach ($n in 'a', 'b', 'c') { Set-JsonFile "$wd/s$n.json" @{ title = $n; checks = @(@{ id = $(if ($n -eq 'c') { 'S2' } else { 'S1' }) }) } }
 $s = foreach ($n in 'AA:a', 'BB:b', 'BB:c') { $env:CLAUDE_AGENT, $f = $n -split ':'; Dt cases add T7 "$wd/s$f.json" }; $env:CLAUDE_AGENT = $null
 Expect 'cases add, shared task: another agent''s id refused, its title kept' ($s[1].out -match 'S1 \(AA\) belong to another' -and $s[2].out -match "title kept \('a', set by AA")
