@@ -8,8 +8,8 @@ Usage: & <kit>/skills/bossy/bossy.ps1 tidy prep · decide rules [-Propose] [-App
 Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/board/*.json, .state/decisions.jsonl. Outputs: outcomes.jsonl,
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
-Sections: L15 outcomes · L126 summary · L296 patterns · L333 rules · L431 retro due · L442 tidy · L545 collisions ·
-  L563 decisions · L610 run end · L660 decision loops
+Sections: L15 outcomes · L126 summary · L296 patterns · L333 rules · L452 retro due · L463 tidy · L566 collisions ·
+  L584 decisions · L631 run end · L681 decision loops
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -338,7 +338,7 @@ function Save-KitStandingRules($Rules) {
   if (-not $ok.Count) { Remove-Item -LiteralPath $md -ErrorAction SilentlyContinue; return }
   $null = New-Item -ItemType Directory -Force (Split-Path $md)
   $lines = @('# Standing rules (owner-approved; written by bossy.ps1 decide rules, never by hand)', 'A question that matches one is answered by it: say "standing rule <id>". `decide ask` answers matching asks itself, except deploy, data, prod and customer-visible ones (marked guidance). Revoke: `bossy.ps1 decide rules -Revoke <id>`.', '') +
-    @($ok | ForEach-Object { "- $($_.id): asked `"$($_.question)`" -> `"$($_.answer)`"$(if (-not $_.auto) { ' (guidance: never auto-answered)' }) (evidence $(@($_.evidence) -join ', '); approved $("$($_.approvedAt)".Substring(0, [math]::Min(10, "$($_.approvedAt)".Length))) by $($_.approvedBy))" })
+    @($ok | ForEach-Object { "- $($_.id): asked `"$($_.question)`" -> `"$($_.answer)`"$(if (-not $_.auto) { ' (guidance: never auto-answered)' })$(if ($_.pick) { " (pick $($_.pick))" }) (evidence $(@($_.evidence) -join ', '); approved $("$($_.approvedAt)".Substring(0, [math]::Min(10, "$($_.approvedAt)".Length))) by $($_.approvedBy))" })
   [IO.File]::WriteAllText($md, (($lines -join "`n") + "`n"))
 }
 function Find-KitStandingRule($Rules, [string]$Gate, $Words, [double]$Min = (Get-KitParam 'decide.ruleMatch')) {
@@ -376,20 +376,41 @@ function Get-KitAskGap([string]$Kind, [string]$Context, [string]$Question, $Opts
   if ($miss.Count) { return "decide ask refused: missing $($miss -join '; '). Plain words; a technical term gets a one-line explanation. Nothing was asked." }
   Get-KitEnvBlameGap "$Context $Question $OptionText" $Diagnostic $Dir
 }
-# a pending ask matching an approved, auto rule -> answered by it (decide ask); $null = ask the owner
-function Get-KitStandingRuleAnswer($Ask) {
-  if ($Ask.kind -ne 'decision' -or $Ask.item -eq 'standing-rules' -or (Test-KitRuleSensitive "$($Ask.gate)" "$($Ask.question)")) { return }
-  $r = Find-KitStandingRule @(Read-KitStandingRules | Where-Object { $_.status -eq 'approved' -and $_.auto }) "$($Ask.gate)" (Get-KitTopicWords $Ask.question); if (-not $r) { return }
+# a pending ask matching an approved, auto rule -> answered by it (decide ask); $null = ask the owner.
+# -Rule <id> (the agent's hint) names the rule: no word match, the same never-auto limits. Else the rule matches when its gate equals the ask's
+# or the ask has none, and the ask holds >= decide.ruleMatch of the rule's words (overlap) or >= 0.8 of them (a "Today: ..." context adds words).
+# Option: the rule's `pick` regex on an option's head (its label up to " - ", an em dash, ";"), else the rule's answer words (same choice).
+function Get-KitStandingRuleAnswer($Ask, [string]$RuleId = '', [string]$Context = '') {
+  if ($Ask.kind -ne 'decision' -or $Ask.item -eq 'standing-rules' -or (Test-KitRuleSensitive "$($Ask.gate)" "$($Ask.question) $Context")) { return }
+  $auto = @(Read-KitStandingRules | Where-Object { $_.status -eq 'approved' -and $_.auto -and -not (Test-KitRuleSensitive "$($_.gate)" "$($_.question)") })
+  if ($RuleId -and -not @($auto | Where-Object id -eq $RuleId).Count) { Write-Warning "-Rule $RuleId is no approved auto rule (decide rules lists them; guidance rules are never auto-answered)"; return }
+  # a hint picks the rule and lowers the bar to half its words; it never skips the match. A negation the rule's question lacks: no match
+  $aw = Get-KitTopicWords $Ask.question; $min = Get-KitParam 'decide.ruleMatch'; $neg = '(?i)\b(not|never|stop|don.?t|no longer)\b'
+  $best = @($auto | Where-Object { (-not $RuleId -or $_.id -eq $RuleId) -and (-not "$($Ask.gate)" -or "$($_.gate)" -eq "$($Ask.gate)") } | ForEach-Object {
+      $rw = ConvertTo-KitWordSet $_.words; $in = @($rw | Where-Object { $aw.Contains($_) }).Count; $cov = if ($rw.Count -ge 5) { $in / $rw.Count } else { 0 }; $ov = Get-KitOverlap $rw $aw
+      if ("$($Ask.question)" -match $neg -and "$($_.question)" -notmatch $neg) { $cov = 0; $ov = 0 }
+      [pscustomobject]@{ r = $_; s = [math]::Max($ov, $cov); ok = $(if ($RuleId) { $cov -ge 0.5 -or $ov -ge $min } else { $false }) } } | Where-Object { $_.s -ge $min -or $_.ok } | Sort-Object { -$_.s } | Select-Object -First 1)
+  if (-not $best.Count) { if ($RuleId) { Write-Warning "-Rule ${RuleId}: the question shares too few words with the rule's (decide rules shows it); asking the owner" }; return }
+  $r = $best[0].r
   $rw = Get-KitChoiceWords $r.answer; $opts = @($Ask.options | Where-Object { $_ })
   if (-not $opts.Count) { return "$($r.answer) (standing rule $($r.id))", $r.id }
-  # options that make the rule's choice; two such: the closer one, a tie asks the owner
-  $fit = @($opts | ForEach-Object { $ow = Get-KitChoiceWords "$($_.label)"; [pscustomobject]@{ o = $_; ok = (Test-KitSameChoice $ow $rw); s = (Get-KitOverlap $ow $rw) } } | Where-Object ok | Sort-Object { -$_.s })
-  if (-not ($fit.Count -and ($fit.Count -eq 1 -or $fit[0].s -gt $fit[1].s))) { return }
+  $head = { param($o) "$($o.label)" -split ' - | \u2014 |;' | Select-Object -First 1 }
+  $fit = @($opts | ForEach-Object {
+      $h = & $head $_; $ow = Get-KitChoiceWords $h
+      $ok = if ($r.pick) { $h -match $r.pick -and $h -notmatch '(?i)^\W*(no|not|never|don.?t|skip|cancel)' } else { Test-KitSameChoice $ow $rw }
+      [pscustomobject]@{ o = $_; ok = $ok; s = (Get-KitOverlap $ow $rw) } } | Where-Object ok | Sort-Object { -$_.s })
+  if (-not ($fit.Count -and ($fit.Count -eq 1 -or $fit[0].s -gt $fit[1].s))) { Write-Warning "standing rule $($r.id) matches but $(if ($fit.Count) { 'two options fit' } else { 'no option makes its choice' }) (the coordinator sets it: decide rules -Rule $($r.id) -PickRx '<regex of the wanted option label>')"; return }
   $file = Get-KitPath standing-rules; Invoke-KitLocked $file { $rules = @(Read-KitStandingRules); foreach ($x in @($rules | Where-Object id -eq $r.id)) { $x.used = [int]$x.used + 1 }; Save-KitStandingRules $rules }
   "$($fit[0].o.key): $($fit[0].o.label) (standing rule $($r.id))", $r.id
 }
-function Invoke-KitStandingRules([switch]$Propose, [string]$Approve, [string]$Revoke, [string]$By = 'owner', [switch]$Json) {
+function Invoke-KitStandingRules([switch]$Propose, [string]$Approve, [string]$Revoke, [string]$By = 'owner', [switch]$Json, [string]$Rule, [string]$Pick) {
   $file = Get-KitPath standing-rules -Create
+  if ($Rule -and $Pick) {   # the regex an option label must match for this rule's choice (when its answer words cannot tell)
+    if ($By -match '^(coordinator|devy|checky|revy|kitty|briefy|rechy|datay|opsy|watchy|vidy|steppy)') { "REFUSED: a pick is the owner's (or the coordinator relaying one): use -By owner"; exit 1 }
+    try { $null = [regex]::new($Pick) } catch { "$Pick is no regex"; exit 2 }
+    $hit = Invoke-KitLocked $file { $rules = @(Read-KitStandingRules); $h = @($rules | Where-Object id -eq $Rule); foreach ($r in $h) { $r.pick = $Pick }; if ($h.Count) { Save-KitStandingRules $rules }; $h }
+    if (-not @($hit).Count) { "no standing rule $Rule"; exit 1 }; "PICK ${Rule}: $Pick"; return
+  }
   if ($Revoke -or $Approve) {
     $ids = @(Split-KitList @($Revoke, $Approve | Where-Object { $_ }))
     $out = Invoke-KitLocked $file {
