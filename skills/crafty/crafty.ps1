@@ -1443,8 +1443,8 @@ function Split-CommandSegments([string]$text, [string]$tool) {
   $segs.Add($sb.ToString())
   , $segs
 }
-# rule msys-path: the command runs with D:/x for each Git Bash /d/x a Windows program would read as \d\x (a stray tree); unfixable -> deny
-if (($mp = Find-MsysPath $raw $tn)) {
+# rule msys-path: the command runs with D:/x for each Git Bash /d/x a Windows program would read as \d\x (a stray tree); unfixable -> deny; Windows only
+if ($IsWindows -and ($mp = Find-MsysPath $raw $tn)) {
   $msTo = if ($null -ne $script:rwCmd) { $script:rwCmd } else { $cmdIn }; $msN = 0
   # the same path in a message or echo text (data) would change too: then the deny with the fix, never a silent edit of the text
   while ($mp -and $msN++ -lt 8) { if ($msTo -match ('(?:-m|--message|-Message|\becho|\bprintf|Write-(?:Output|Host))\s+(?:"[^"]*|''[^'']*)' + [regex]::Escape($mp[1]))) { break }; $msTo = [regex]::Replace($msTo, '(?<![\w.:/~\\})\]])' + [regex]::Escape($mp[1]) + '(?![^\s''"`;|&<>(){}\[\],])', $mp[2].Replace('$', '$$')); $mp = Find-MsysPath $msTo $tn }

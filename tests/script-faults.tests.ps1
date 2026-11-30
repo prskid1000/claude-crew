@@ -30,7 +30,7 @@ $sfCases = @(
   @('B', "pwsh -NoProfile -Command 'if (`$x -eq ''y'') { 1 '", '', 'ps-parse', '0'),
   @('B', 'pwsh -NoProfile -Command "`$a = 1; `$a"', '', 'ps-parse', '0'),
   @('B', 'P=x; pwsh -NoProfile -Command "\$env:A=''x''; $P go"', '', '', '0'),
-  @('B', 'node api.mjs GET /api/roles/54', '', 'rw', '0'),   # runs as MSYS_NO_PATHCONV=1 node ...
+  @('B', 'node api.mjs GET /api/roles/54', '', $(if ($IsWindows) { 'rw' } else { '' }), '0'),   # Windows: runs as MSYS_NO_PATHCONV=1 node ...; elsewhere no conversion, allowed as is
   @('B', 'MSYS_NO_PATHCONV=1 node api.mjs GET /api/roles/54; grep -rn /api/x src; node a.mjs /tmp/x', '', '', '0'),
   @('B', 'cd sub && ./mvnw -v', '', '', '0'),   # wrapper-path retired 2026-11-27 (0 hits in 30 d)
   @('B', 'cd api && ./mvnw -v', '', '', '0'),
@@ -88,8 +88,8 @@ foreach ($sec in 'zzz999secret', 'qqq777secret') {   # two more agents hit the s
 }
 $env:KIT_TRANSCRIPTS = Join-Path $tx 'claude'
 $kb = Join-Path $k 'skills/bossy/kitbag.py'
-$f1 = python -X utf8 $kb faults --json --days 7 | Out-String | ConvertFrom-Json; $f2 = python -X utf8 $kb faults --json --days 7 | Out-String | ConvertFrom-Json
-$nx = python -X utf8 $kb faults next --n 2 | Out-String   # 2: from 2026-11-26 the guarded py-shim-quote is due too (same hits)
+$f1 = & $py -X utf8 $kb faults --json --days 7 | Out-String | ConvertFrom-Json; $f2 = & $py -X utf8 $kb faults --json --days 7 | Out-String | ConvertFrom-Json
+$nx = & $py -X utf8 $kb faults next --n 2 | Out-String   # 2: from 2026-11-26 the guarded py-shim-quote is due too (same hits)
 Remove-Item Env:KIT_TRANSCRIPTS
 $frob = @($f1.items | Where-Object { $_.sig -like 'exit Error: frobnicate failed*' })[0]; $shim = @($f1.items | Where-Object cls -eq 'py-shim-quote')[0]
 $logged = Get-Content (Join-Path $k ".state/audit/$day/faults.jsonl") -Raw
@@ -102,13 +102,13 @@ $fcDir = Join-Path $k 'skills/bossy'
 Set-Content $fcPy @('import sys, importlib.util', "sys.path.insert(0, r'$fcDir')", 'import kitbag as kb', "spec = importlib.util.spec_from_file_location('kitbag_admin', r'$fcDir/kitbag_admin.py')",
   'a = importlib.util.module_from_spec(spec); a.__dict__.update({n: v for n, v in vars(kb).items() if not n.startswith("__")}); spec.loader.exec_module(a)',
   "print(a.fault_class('python r.py', `"AttributeError: 'str' object has no attribute 'get'`")[0], a.fault_class('python r.py', `"AttributeError: 'Foo' object has no attribute 'bar'`")[0], a.fault_known('pwsh -File bossy.ps1 learn -Read -Skill x | head', 'was unexpected at this time.'), a.fault_known('pwsh -File k.ps1 go', 'was unexpected at this time.'), a.fault_known('bossy.ps1 learn -Skill x -Read', 'was unexpected at this time.'), a.fault_known('bossy.ps1 learn -Read && python k.py', 'was unexpected at this time.'))") -Encoding utf8
-$fcOut = "$(python -X utf8 $fcPy 2>&1)".Trim()
+$fcOut = "$(& $py -X utf8 $fcPy 2>&1)".Trim()
 Expect "faults: AttributeError .get on a str = data-shape, other attributes = py-exception, a learn -Read output is no fault ($fcOut)" ($fcOut -eq 'data-shape py-exception False True False True')
 # records scanned before a class shipped are relabelled from their first error line: a prevented class, never due on its day
 $rl = foreach ($n in 1..3) { @{ at = $at; harness = 'claude'; agent = "rl$n"; tool = 'Bash'; rc = 2; cls = 'kit-usage'; sig = 'kit-usage usage: board msg'; line = "usage: board msg -Agent <me> -To <id>"; cmd = 'pwsh -File bossy.ps1 board msg -To x -Text y'; prevent = '' } | ConvertTo-Json -Compress }
 Add-Content (Join-Path $k ".state/audit/$day/faults.jsonl") $rl -Encoding utf8
 $env:KIT_TRANSCRIPTS = Join-Path $tx 'claude'   # the fixtures only, never real transcripts
-$f3 = python -X utf8 $kb faults --json --days 7 | Out-String | ConvertFrom-Json; Remove-Item Env:KIT_TRANSCRIPTS; $bm = @($f3.items | Where-Object { $_.sig -like '*usage: board msg*' })
+$f3 = & $py -X utf8 $kb faults --json --days 7 | Out-String | ConvertFrom-Json; Remove-Item Env:KIT_TRANSCRIPTS; $bm = @($f3.items | Where-Object { $_.sig -like '*usage: board msg*' })
 Expect "faults: older records relabelled to a shipped class (board-msg-sender), not due on its day ($($bm.cls -join ',') due=$($bm.due -join ','))" ($bm.Count -eq 1 -and $bm[0].cls -eq 'board-msg-sender' -and $bm[0].hits -eq 3 -and $bm[0].due -eq ($day -gt '2026-11-25'))
 # board msg without -Agent: the sender is -Session's agent, else KIT_AGENT / CLAUDE_AGENT; neither = usage, exit 2
 $bmEnv = @($env:KIT_AGENT, $env:CLAUDE_AGENT); $env:KIT_AGENT = $null; $env:CLAUDE_AGENT = $null
