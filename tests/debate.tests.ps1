@@ -234,16 +234,17 @@ run({ brief: 'C:/b/w.md', agents: [{ id: 'X1', items: 'A1', area: 'a' }], mandat
 }).catch(_err)
 '@
 Expect-Each (Invoke-Js bw-stepretry $jsBr $wfd) 'buildy step retry: #' 'br-redo', 'br-never' -Show 8
-# a run item's word counts for its task and back: the answer on item FPK-app serves a check by task tsk5001a (launch brief: agent texts-app = item FPK-app, task tsk5001a)
+# a run item's word counts for its task and back: the answer on item A1-app serves a check by task tsk5001a (launch brief: agent texts-app = item A1-app, task tsk5001a)
 $null = Invoke-PsTest itemmap @'
 $null = . $args[0] 6>$null; $d = Get-KitPath launches -Create
-@{ run = 'r-map'; agents = @(@{ id = 'texts-app'; items = 'FPK-app'; task = 'tsk5001a' }) } | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $d 'args-buildy-r-map.json') -Encoding utf8
+@{ run = 'r-map'; agents = @(@{ id = 'texts-app'; items = 'A1-app'; task = 'tsk5001a' }) } | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $d 'args-buildy-r-map.json') -Encoding utf8
+@{ run = 'r-other'; agents = @(@{ id = 'texts-app'; items = 'A1-app'; task = 'tsk5009z' }) } | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $d 'args-buildy-r-other.json') -Encoding utf8
 '@ @($O)
-$imA = pwsh @np $O decide ask -Run r-map -Agent texts-app -Item FPK-app -Question 'Waive the local screen checks for the app texts?' -Context 'today: no phone lane' -Options 'A: waive — merge on unit proof', 'B: run them — a phone check first' -Recommend A | Out-String
+$imA = pwsh @np $O decide ask -Run r-map -Agent texts-app -Item A1-app -Question 'Waive the local screen checks for the app texts?' -Context 'today: no phone lane' -Options 'A: waive — merge on unit proof', 'B: run them — a phone check first' -Recommend A | Out-String
 $imId = if ($imA -match 'DECISION (\S+)') { $Matches[1] }
 $null = pwsh @np $O decide answer -Id $imId -Answer 'A' | Out-String
-$imT = pwsh @np $O decide check -Id $imId -Item tsk5001a | Out-String; $imI = pwsh @np $O decide check -Id $imId -Item FPK-app | Out-String; $imO = pwsh @np $O decide check -Id $imId -Item tsk5009z | Out-String
-Expect "decide check: a word on run item FPK-app serves its task by id, the item itself, not another task ($imT | $imI | $imO)" ($imT -match '^WORD ' -and $imI -match '^WORD ' -and $imO -notmatch '^WORD ')
+$imT = pwsh @np $O decide check -Id $imId -Item tsk5001a | Out-String; $imI = pwsh @np $O decide check -Id $imId -Item A1-app | Out-String; $imO = pwsh @np $O decide check -Id $imId -Item tsk5009z | Out-String
+Expect "decide check: a word on run item A1-app serves its task by id, the item itself, not another run's task ($imT | $imI | $imO)" ($imT -match '^WORD ' -and $imI -match '^WORD ' -and $imO -notmatch '^WORD ')
 # buildy record-args: args.argsFile = the coordinator's file recorded as is (no JSON echoed, no -Fnv); a long JSON without it starts on the balanced tier
 $jsRa = @'
 const rec = []; const m = _mock((p, o) => { if (/^record-args/.test(o.label)) rec.push({ l: o.label, m: o.model, p }) })
