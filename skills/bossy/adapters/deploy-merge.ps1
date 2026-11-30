@@ -25,7 +25,7 @@ $dep = & $hit $rc | Select-Object -First 1
 if ($dep.target -eq $To -and -not $dep.branch -and -not $dep.tag) { "deploy merge: deploys[] target $To has no branch (kit.local.json repos[].deploys[].branch = the branch its CI deploys from): add it or pass -To <branch>; nothing merged"; exit 2 }
 if (-not $From) {
   $From = @($dep.from)[0]   # deploys[].from: one repo, two products on different main lines
-  if (-not $From) { $ml = @(Get-KitMainLines "$($rc.name)"); if ($ml.Count -gt 1) { "deploy merge: $($rc.name) has $($ml.Count) main lines ($($ml -join ', ')): set repos[].deploys[].from for -To $To or pass -From <branch>; nothing merged"; exit 2 }; $From = $rc.target }
+  if (-not $From) { $ml = @(Get-KitMainLines "$($rc.name)"); $tb = if ($dep.branch) { "$($dep.branch)" } else { $To }; if ($ml.Count -gt 1 -and $tb -in $ml) { $From = $tb } elseif ($ml.Count -gt 1) { "deploy merge: $($rc.name) has $($ml.Count) main lines ($($ml -join ', ')): set repos[].deploys[].from for -To $To or pass -From <branch>; nothing merged"; exit 2 }; if (-not $From) { $From = $rc.target } }
   if (-not $From) { $h = (git -C $Repo symbolic-ref -q --short refs/remotes/origin/HEAD 2>$null); if ($h) { $From = ($h -replace '^origin/', '').Trim() } }
   if (-not $From) { "deploy merge: no source branch: pass -From <branch> or set repos[].target (origin/HEAD unknown); nothing merged"; exit 2 }   # no vendor default
   "source branch: $From"
