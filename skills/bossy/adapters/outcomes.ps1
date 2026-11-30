@@ -704,3 +704,77 @@ function Get-KitDecisionLoops($Events, $Dir) {
       action = "bossy.ps1 decide list: answer $($ids[0]) with the option named (decide answer -Id $($ids[0])); answered already: the answer never reached the agent. Then relaunch the area (buildy mode resume) with the answer in its resume brief."
       cols = @{ kind = 'DECISION LOOP'; who = "$ak ($($Dir.Name))"; problem = "ended on decision $($ids -join ', ') it reported $n times" } } }
 }
+
+# ---- launch tasks (launch -Self / -Tasks / -Check)
+# every item task: its Items list written as the Items checklist (task-rollup.ps1; a [Bug]: own shape); a subtask the whole template,
+# a parent the delivery section (rolled up from the brief's item table). One "TASKS REFUSED" line per gap; -Check (-File) writes nothing
+function Test-KitLaunchTasks($A, [string]$File, [string]$RunName = '') {
+  if ($File) { $A = try { Get-Content -LiteralPath $File -Raw | ConvertFrom-Json -AsHashtable } catch { 'usage: launch -Check -ArgsFile <buildy args .json>'; exit 2 } }
+  $ids = @(@($A.agents) | ForEach-Object { @("$($_.task)") + @(Get-KitItemTasks "$($_.items)") } | ForEach-Object { NormTask $_ } | Where-Object { $_ } | Select-Object -Unique -First 20)
+  $bd = if ($A.brief) { Split-Path ([string]$A.brief) }; $gc = { param($n) Get-Command $n -ErrorAction SilentlyContinue }   # adapters/task-rollup.ps1
+  $roll = & $gc Invoke-TaskRollup; $itemsFn = & $gc Update-KitTaskItems; $triFn = & $gc Read-KitTriage; $par = @{}; $read = 0
+  $out = @(foreach ($id in $ids) {
+      $t = try { Get-TrackerTask $id } catch { $null }; if (-not $t.name) { continue }; $read++; $p = "$($t.parent)"
+      $il = Get-KitItemsLabel; $gap = @(Get-KitTaskTextGaps $t.name $t.description -Subtask -Bug:(Test-KitBugTask $t) | Where-Object { $p -or $_ -in 'a description', $il })   # the owner's own task: Items only
+      if ((Read-KitState (Get-KitTaskFile $id)).itemsSig) { $gap = @($gap | Where-Object { $_ -ne $il }) }   # a kit checklist
+      if ($gap.Count) { $lg = Resolve-KitLegacyGap $id $t $gap $File; $lg.Line; $gap = @($lg.Gap); $t = $lg.T }
+      if ($gap.Count) { "TASKS REFUSED ${id}: its description lacks $($gap -join ', ') (templates.md task-description): $(if ($p) { "crafty.ps1 tracker update $id -Spec <json> (crafty.ps1 'task spec')" } else { "crafty.ps1 tracker scope -Task $id -Add '**$($il):** <ids>' (the owner's text stays)" })" }
+      elseif ($itemsFn -and -not $File) { try { & $itemsFn $id $t } catch { "ITEMS $id failed: $("$_".Split("`n")[0])" } }
+      if (-not $p -or $par.ContainsKey($p)) { continue }
+      $pt = try { Get-TrackerTask $p } catch { $null }; $par[$p] = 1; if (-not $pt.name -or "$($pt.description)" -match '<!-- kit:delivery -->') { continue }
+      if ($roll -and $triFn -and -not $File -and $bd -and @((& $triFn $bd).rows).Count) { & $roll -Task $p -From $bd -Quiet; Clear-TrackerMemo $p; if ("$((Get-TrackerTask $p).description)" -match '<!-- kit:delivery -->') { continue } }
+      "TASKS REFUSED ${id}: parent $p has no delivery section: bossy.ps1 track rollup -Task $p -From <brief dir with an item table (ID, Area columns)>"
+    })
+  if ($ids.Count -and -not $read) { $out += "TASKS UNKNOWN: none of $($ids.Count) item task(s) read from the tracker: not checked" }
+  $claims = Get-KitTaskClaims $(if ($RunName) { $RunName } else { Get-LaunchRunName $A })   # any session's live run: one run per task
+  $out = @($ids | Where-Object { $claims[$_] } | ForEach-Object { "TASKS REFUSED ${_}: $($claims[$_]) works on it now: add the work to that run (bossy E8), never launch it twice" }) + $out
+  $out; if (-not $File) { return }
+  if (@($out -match '^TASKS REFUSED').Count) { exit 1 }; "TASKS ok: $(@($A.agents).Count) area(s)"; exit 0
+}
+# 2+ areas on one task (agents[].task, else args.task; owner, 2026-11-19: one task flipped 11 times): one subtask per area, made
+# once (task state areaTasks), "<kind> <product> — <area id> <area> (<repos>)", the parent's assignee; prints "AREA TASK <area> <id>"
+# (buildy.js: each devy's task), writes <brief dir>/area-tasks.json (track rollup: area -> task) and the launch record's areaTasks
+# bossy.ps1 launch -Self of a buildy run: the task check (not on a resume), then the area subtasks when nothing was refused
+function Invoke-KitLaunchTaskSteps($A, [string]$RunName, [string]$RecFile) {
+  $tk = @(if ("$($A.mode)" -ne 'resume') { try { Test-KitLaunchTasks $A -RunName $RunName } catch { "TASKS UNKNOWN: $_" } }); $tk
+  if (-not ($tk -match '^TASKS REFUSED')) { try { New-KitAreaTasks $A $RunName $RecFile } catch { "AREA TASKS UNKNOWN: $_" } }
+}
+function New-KitAreaTasks($A, [string]$RunName, [string]$RecFile) {
+  $by = [ordered]@{}; foreach ($g in @($A.agents | Where-Object { $_.id })) { $t = NormTask "$(if ($g.task) { $g.task } else { $A.task })"; if ($t) { if (-not $by.Contains($t)) { $by[$t] = @() }; $by[$t] += , $g } }
+  $bd = if ($A.brief) { Split-Path ([string]$A.brief) }; $rows = @(if ($bd -and (Get-Command Read-KitTriage -ErrorAction Ignore)) { (Read-KitTriage $bd).rows })
+  $rc = @{}; if ($A.brief -and (Test-Path -LiteralPath $A.brief)) { foreach ($tb in @(ConvertFrom-KitMdTables (Get-Content -LiteralPath $A.brief -Raw))) { if ($tb.head -contains 'agent' -and $tb.head -contains 'repos') { foreach ($r in $tb.rows) { $rc["$($r['agent'])"] = ("$($r['repos'])" -split '[,\s]+' | ForEach-Object { ($_ -split '@')[0] } | Where-Object { $_ }) -join ', ' } } } }
+  $map = [ordered]@{}
+  foreach ($t in @($by.Keys)) { $gs = @($by[$t]); if ($gs.Count -lt 2) { continue }
+    $pt = Get-TrackerTask $t; if (-not $pt.name) { "AREA TASKS UNKNOWN ${t}: not read from the tracker"; continue }
+    $known = (Read-KitState (Get-KitTaskFile $t)).areaTasks; $nk = Get-KitNameKind "$($pt.name)"; $nm = $nk.rest; $kind = if (Test-KitBugTask $pt) { 'Bug' } else { $nk.kind }
+    $h1 = if ($A.brief -and (Test-Path -LiteralPath $A.brief)) { "$(@(Get-Content -LiteralPath $A.brief -TotalCount 3 | Where-Object { $_ -match '^#\s' })[0])" -replace '^#\s*(?:[\w -]*brief:\s*)?' -replace [regex]::Escape($t) -replace ',?\s*\d{4}-\d{2}-\d{2}\s*$' }   # "# Wave brief: <name> <id>, <date>"
+    $prod = if ($nm -match ' [—-] ') { ($nm -split ' [—-] ', 2)[0].Trim() } elseif ("$h1".Trim()) { "$h1".Trim() } else { ($nm -replace '\s*\([^)]*\)\s*$').Trim() }
+    $url = if ($pt.url) { "$($pt.url)" } else { Get-TrackerUrl $t }
+    foreach ($g in $gs) {
+      $sid = "$(Get-KitMember $known "$($g.id)")"
+      if ($sid -and "$(try { (Get-TrackerTask $sid).name } catch { '' })") { $map["$($g.id)"] = $sid; "AREA TASK $($g.id) $sid (kept)"; continue }
+      $area = ("$($g.area)" -split '[,;(]')[0].Trim(); if ($area.Length -gt 60) { $area = $area.Substring(0, 60).Trim() }
+      $its = @("$($g.items)" -split '[,\s]+' | Where-Object { $_ }); $rp = $rc["$($g.id)"]
+      $spec = [ordered]@{ kind = $kind; title = "$prod — $($g.id) $area$(if ($rp) { " ($rp)" })"; parent = $t; code = "$($g.id)"; assignee = "$(@($pt.assignees)[0])"; newTask = "area $($g.id) of run $RunName"
+        problem = "Area $($g.id) of $url`: $($g.area)"; goal = "Deliver items $($its -join ', ') (area $($g.id)) of the parent task."
+        items = @($its | ForEach-Object { $iid = $_; $ti = "$(@($rows | Where-Object { "$($_.id)" -eq $iid } | ForEach-Object title)[0])"; [ordered]@{ code = $iid; desc = $(if ($ti) { $ti } else { $area }) } })
+        acceptance = @("Items $($its -join ', ') meet the parent task's acceptance, tested on the local env."); links = @($url); proseOk = 'rendered from the brief' }
+      $sf2 = Join-Path (Get-KitTemp) "area-task-$($g.id)-$PID.json"; [IO.File]::WriteAllText($sf2, ($spec | ConvertTo-Json -Depth 6))
+      foreach ($try in 1, 2) { $o = (pwsh -NoProfile -NonInteractive -File $KitCmd.dev tracker create -Spec $sf2 2>&1 | Out-String); $j = try { $o.Substring($o.IndexOf('{')) | ConvertFrom-Json } catch { $null }; if ($j.id) { break } }   # one retry: a tracker 400 / timeout
+      Remove-Item -LiteralPath $sf2 -ErrorAction SilentlyContinue
+      if (-not $j.id) { "AREA TASK $($g.id) FAILED: $("$o" -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)"; continue }
+      $map["$($g.id)"] = "$($j.id)"; "AREA TASK $($g.id) $($j.id) $($j.url)"
+      $mk = "$($g.id)"; $mv = "$($j.id)"; Update-KitTaskIndex $t { param($x) $am = [ordered]@{}; if ($x.areaTasks -is [Collections.IDictionary]) { foreach ($k in $x.areaTasks.Keys) { $am[$k] = $x.areaTasks[$k] } }; $am[$mk] = $mv; $x.areaTasks = $am }   # kept at once: a killed run's rerun reuses it, no duplicate subtask
+    }
+    $mt = @{} + $map; Update-KitTaskIndex $t { param($x) $am = [ordered]@{}; if ($x.areaTasks -is [Collections.IDictionary]) { foreach ($k in $x.areaTasks.Keys) { $am[$k] = $x.areaTasks[$k] } }; foreach ($k in $mt.Keys) { $am[$k] = $mt[$k] }; $x.areaTasks = $am }
+  }
+  if (-not $map.Count) { return }
+  if ($bd -and (Test-Path -LiteralPath $bd)) { Write-KitAtomic (Join-Path $bd 'area-tasks.json') (@{ agents = @($map.Keys | ForEach-Object { [ordered]@{ id = $_; task = $map[$_] } }) } | ConvertTo-Json -Depth 4) }
+  if ($RecFile -and (Test-Path -LiteralPath $RecFile)) { $r = Read-KitState $RecFile; $r.areaTasks = $map; Write-KitState $RecFile $r }
+}
+function Invoke-KitLaunchTasksVerb([string]$Run, [string]$ArgsFile, [string]$Dir) {   # buildy.js after launch -Self -NoTasks: minutes on a slow tracker, so its own step; each created area task is kept at once (a rerun reuses it)
+  if (-not ($Run -and $ArgsFile)) { 'usage: launch -Tasks -Run <run> -ArgsFile <buildy args .json>'; exit 2 }
+  $a = ([IO.File]::ReadAllText((Resolve-Path -LiteralPath $ArgsFile).Path)).TrimStart([char]0xFEFF) | ConvertFrom-Json -AsHashtable
+  $sf = Get-ChildItem -LiteralPath $Dir -Filter ('self-buildy-{0}-*.json' -f ($Run -replace '[^\w.-]', '_')) -ErrorAction Ignore | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+  $ln = @(Format-KitLaunchLines (Invoke-KitLaunchTaskSteps $a $Run $(if ($sf) { $sf.FullName }))) + 'TASKS DONE'; $ln; Get-KitLaunchSum $ln
+}
