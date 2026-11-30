@@ -31,6 +31,7 @@ $env:KIT_FLOW_CACHE_RO = Join-Path (Join-Path $src $tmpMap.runtimeDir) $tmpMap.r
 # `pwsh -NoProfile -File <kit script>` runs in this process (0.07 s, not 0.7 s), seen as a child sees it (streams, exit code, cwd,
 # env, globals); stdin readers, gate / check / guard and KIT_TESTS_SPAWN=1: real processes
 $pwshExe = (Get-Command pwsh -CommandType Application | Select-Object -First 1).Source
+$TkHide = if ($IsWindows) { @{ WindowStyle = 'Hidden' } } else { @{} }   # Start-Process @TkHide: -WindowStyle is Windows-only (lint ARCH-PLATFORM)
 function pwsh {
   $a = @($args); $in = @($input)
   if ($env:KIT_TESTS_SPAWN -or $in.Count -or $a.Count -lt 3 -or $a[0] -ne '-NoProfile' -or $a[1] -ne '-File' -or "$($a[2])" -notmatch '\.ps1$' -or "$($a[3])" -in 'gate', 'check', 'guard' -or
@@ -201,7 +202,7 @@ require('http').createServer((q, s) => { let b = ''; q.on('data', (d) => b += d)
 # browser.mjs + the kit's puppeteer-core linked ($false: none); NodeT <name> <js> [args]: $js after m = await import(BM)
 function Use-BrowserKit {
   $nm = "$src/skills/pokey/node_modules"; if (-not (Test-Path "$nm/puppeteer-core")) { return $false }
-  Copy-Item "$src/skills/pokey/browser.mjs", "$src/skills/pokey/matrix.mjs" "$k/skills/pokey"; Copy-Item "$src/skills/pokey/adapters/engine-playwright.mjs", "$src/skills/pokey/adapters/ui-checks.mjs" (New-Item -ItemType Directory -Force "$k/skills/pokey/adapters"); if (-not (Test-Path "$k/skills/pokey/node_modules")) { New-Item -ItemType Junction -Path "$k/skills/pokey/node_modules" -Value (Resolve-Path $nm).Path | Out-Null }; $true   # a second call in one area keeps the link
+  Copy-Item "$src/skills/pokey/browser.mjs", "$src/skills/pokey/matrix.mjs" "$k/skills/pokey"; Copy-Item "$src/skills/pokey/adapters/engine-playwright.mjs", "$src/skills/pokey/adapters/ui-checks.mjs" (New-Item -ItemType Directory -Force "$k/skills/pokey/adapters"); if (-not (Test-Path "$k/skills/pokey/node_modules")) { New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path "$k/skills/pokey/node_modules" -Value (Resolve-Path $nm).Path | Out-Null }; $true   # a second call in one area keeps the link
 }
 # NodeT head: login app at `web` (/login form; /sso-app -> /idp on localhost; a 6-digit c logs in; posts counted; gen++ logs out)
 $LoginApp = @'

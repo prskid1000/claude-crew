@@ -23,8 +23,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L40 paths · L137 state · L185 the one name normaliser (owner 2026-11-25) · L364 kitlog · L493 load · L1003 lint ·
-  L1426 lint command · L1739 audit · L1887 registry · L1948 runOn · L2007 tools · L2095 parity · L2626 arch lint · L2945 prose ·
-  L3200 sections · L3332 budget · L3350 migrate · L3536 plugins · L3593 state lint · L3781 main
+  L1426 lint command · L1739 audit · L1887 registry · L1948 runOn · L2007 tools · L2095 parity · L2626 arch lint · L2947 prose ·
+  L3202 sections · L3334 budget · L3352 migrate · L3538 plugins · L3595 state lint · L3783 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -2757,10 +2757,12 @@ def arch_lint(k):
     # ARCH-PLATFORM: a Windows-only call needs a platform check on its line, an enclosing block header or an earlier early-exit
     plat = voc.get('platform') or {}
     prx, grd = [re.compile(p, re.I) for p in plat.get('calls') or []], re.compile(plat.get('guard') or r'(?!)')
-    for f in [f for f in code if not re.search(r'(?i)windows|win32|schtasks', osp.basename(f))]:   # arch-ok: platform-named files
-        ls = lines[f]
+    trx = [re.compile(p, re.I) for p in plat.get('tests') or []]   # tests run on every OS too (a macOS run died on -WindowStyle); lint-* hold fixtures
+    tcode = [f for f in k.files if re.match(r'tests/(?!lint-).*\.ps1$', f)]
+    for f in [f for f in code + tcode if not re.search(r'(?i)windows|win32|schtasks', osp.basename(f))]:   # arch-ok: platform-named files
+        ls, rxs = (lines[f], prx) if f in lines else (arch_lines(f, k.texts.get(f) or read(osp.join(k.dir, f))), trx)
         for i, (n, c, _) in enumerate(ls):
-            if selftest.match(c) or not (h := next((m for r in prx if (m := r.search(c))), None)) or grd.search(c):
+            if selftest.match(c) or not (h := next((m for r in rxs if (m := r.search(c))), None)) or grd.search(c):
                 continue
             if not arch_guarded(f, ls, i, grd):
                 probs.append(('ARCH-PLATFORM', f'{f}:{n}', f'Windows-only "{h.group(0).strip()[:30]}" without a platform check: '
