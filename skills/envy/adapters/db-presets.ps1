@@ -4,8 +4,8 @@
 # exec / jdbc / passwordEnv an env leaves unset; an engine with supportsMarks (mysql / mariadb) gives marks (binlog positions),
 # flashback restores and the cascade guard (db_flashback.py; db.cascadeGuard true); other engines: marks unsupported.
 # Placeholders: {H} {P} {U} {N} {URI} = db.host (127.0.0.1), db.port (the engine's), db.user, db.name, db.uri
-# Sections: L19 engine dispatch · L50 marks · L98 snapshot marks (sqlserver, sqlite, oracle, elasticsearch, opensearch ·
-#   L135 temp · L180 pool
+# Sections: L19 engine dispatch · L51 marks · L99 snapshot marks (sqlserver, sqlite, oracle, elasticsearch, opensearch ·
+#   L136 temp · L181 pool
 $script:DbPresets = @{}   # engine -> { port, query, exec, jdbc, passwordEnv, marks } (envy.ps1 checks it is loaded)
 foreach ($__en in @($KitAdapters['db-engine'].Keys)) { $__a = $KitAdapters['db-engine'][$__en]; $script:DbPresets[$__en] = @{ port = $__a.defaultPort; query = $__a.query; exec = $__a.exec; jdbc = $__a.jdbc; passwordEnv = $__a.passwordEnv; marks = [bool]$__a.supportsMarks } }
 foreach ($n in $(if ($script:LE.envs) { @((Get-KitProps $script:LE.envs).Name) })) {
@@ -36,6 +36,7 @@ function Invoke-DbSqlFix([string]$e, [string]$q, [string]$who) {
   elseif ($db.host -and "$($db.host)" -notin '127.0.0.1', 'localhost', '::1') { "[$e] db.host $($db.host) is remote" }
   elseif (-not $port -or $port -notin @(EnvServices $e | ForEach-Object { "$($_.port)" })) { "[$e] db.port $port is no port of its own services (a shared or base server)" }
   elseif ($shared.Count) { "[$e] db.port $port is shared with $($shared -join ', ')" }
+  elseif (($out = @([regex]::Matches($q, '(?i)\b(?:from|update|into|join)\s+`?(\w+)`?\.') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -notin @(Get-DataScopes $e) })).Count) { "schema $($out -join ', ') is outside the mark's scopes ($(@(Get-DataScopes $e) -join ', ')): a restore could not undo it" }
   if ($why) { throw "sql -Fix refused: $why" }
   $mk = New-Mark $e 'before-sql-fix' 'owner'; if (-not $mk) { throw "sql -Fix refused: [$e] no DB mark possible (an engine with marks): nothing to restore from" }
   $n = @(Invoke-DbSql $e "$($q.Trim().TrimEnd(';')); SELECT ROW_COUNT()" 600)[-1][0]; Event $e 'sql-fix' @{ by = $who; mark = $mk; rows = "$n"; sql = (Protect-KitText $q) }

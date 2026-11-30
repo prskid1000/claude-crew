@@ -9,8 +9,8 @@ Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
 Sections: L16 builds · L60 supervise · L385 shells · L571 page · L1072 release · L1118 lines · L1145 cleanup · L1212 launch ·
-  L1264 pause · L1398 heartbeat · L1414 sessions · L1473 ci tasks ·
-  L1538 the kit origin's default branch (kitBranch, else origin/HEAD)
+  L1264 pause · L1399 heartbeat · L1415 sessions · L1474 ci tasks ·
+  L1539 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -1324,17 +1324,18 @@ function Close-KitFinishedRuns([int]$Hours = 168) {
   }
 }
 function Get-KitPauseJob([string]$Pf) { $b = Join-Path (Get-KitPath background -Create) (ConvertTo-KitSlug "pause-finish $(Split-Path $Pf -LeafBase)"); [pscustomobject]@{ log = "$b.out"; live = [bool]$(try { $j = Get-Content -ErrorAction Stop -LiteralPath "$b.json" -Raw | ConvertFrom-Json; Test-KitPid $j.pid $j.start } catch { $false }) } }
-# an open pause nobody needs -> resumed: its run worked again (an unpaused agent joined after it; a launch releases it itself), or
-# $Hours old (pause's own scan window) with its session and finisher gone and no launch record for resume to restore (pause -Status, supervise -AutoFix)
+# an open pause nobody needs -> resumed: its run worked again (an agent joined after it and left unpaused, or still works 15 min
+# on; one that just joined gets PAUSE first; a launch releases it itself), or $Hours old (pause's own scan window) with its session
+# and finisher gone and no launch record for resume to restore (pause -Status, supervise -AutoFix)
 function Close-KitStalePauses([int]$Hours = 24) {
   $rows = @(Read-KitJsonFiles (Get-KitPath board))
-  foreach ($p in @(Read-KitJsonFiles (Get-KitPath pauses) | Where-Object { $_.state -eq 'paused' -and $_.at })) {
+  foreach ($p in @(Read-KitJsonFiles (Get-KitPath pauses) | Where-Object { $_.state -in 'paused', 'pausing' -and $_.at })) {
     $at = [datetimeoffset]$p.at; $own = @($p.agents | ForEach-Object session)
-    $back = if ("$($p.run)" -ne '*') { @($rows | Where-Object { $_.run -eq $p.run -and $_.at -and -not $_.paused -and $_.session -notin $own -and [datetimeoffset]$_.at -gt $at })[0] }
-    $why = if ($back) { "run $($p.run) worked again: $($back.agent) joined $(([datetimeoffset]$back.at).ToString('MM-dd HH:mm'))" }
+    $back = if ("$($p.run)" -ne '*' -and $p.state -eq 'paused') { @($rows | Where-Object { $_.run -eq $p.run -and $_.joined -and -not $_.paused -and $_.session -notin $own -and [datetimeoffset]$_.joined -gt $at -and ($_.status -eq 'left' -or ([datetimeoffset]::Now - [datetimeoffset]$_.joined).TotalMinutes -ge 15) })[0] }
+    $why = if ($back) { "run $($p.run) worked again: $($back.agent) joined $(([datetimeoffset]$back.joined).ToString('MM-dd HH:mm'))" }
     elseif (($age = ([datetimeoffset]::Now - $at).TotalHours) -ge $Hours -and -not @($p.runs).Count -and (Test-KitHolder $p) -ne $true -and -not (Get-KitPauseJob $p.file).live -and -not ($p.finisher -and (Get-Process -Id $p.finisher -ErrorAction SilentlyContinue))) { "$([int]$age) h old, its session and finisher gone, no run to resume" }
     if (-not $why) { continue }
-    Invoke-KitLocked $p.file { $j = Get-Content -LiteralPath $p.file -Raw | ConvertFrom-Json; if ($j.state -eq 'paused') { $j.state = 'resumed'; $j | Add-Member -Force NoteProperty resumedAt (Get-KitStamp); $j | Add-Member -Force NoteProperty releasedBy @(@($j.releasedBy | Where-Object { $_ }) + "stale: $why"); Write-KitAtomic $p.file ($j | ConvertTo-Json -Depth 30) } }
+    Invoke-KitLocked $p.file { $j = Get-Content -LiteralPath $p.file -Raw | ConvertFrom-Json; if ($j.state -in 'paused', 'pausing') { $j.state = 'resumed'; $j | Add-Member -Force NoteProperty resumedAt (Get-KitStamp); $j | Add-Member -Force NoteProperty releasedBy @(@($j.releasedBy | Where-Object { $_ }) + "stale: $why"); Write-KitAtomic $p.file ($j | ConvertTo-Json -Depth 30) } }
     "closed pause $(Split-Path $p.file -Leaf) ($($p.reason)): $why"
   }
 }
