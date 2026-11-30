@@ -148,10 +148,11 @@ const cp = await new Promise((r) => { const sv = net.createServer().listen(0, '1
 writeFileSync(m.kitPath('browser-ports', { create: true }), JSON.stringify({ [m.sessionKey('loc', '', '')]: cp }))
 process.env.CLAUDE_AGENT = 'kt-a'; const bf = join(m.kitPath('agents'), 'kt-a', `busy-${process.pid}.json`)
 const s = await m.session(); await m.go(s.page, '/'); await s.page.evaluate(() => localStorage.setItem('tok', 'T')); const busy = existsSync(bf)
-const work = async (v) => { await new Promise((r) => setTimeout(r, 1500)); return v.page.evaluate((t) => { const seen = localStorage.getItem('tok') + (localStorage.getItem('mine') || ''); localStorage.setItem('mine', t); return { result: 'PASS', w: innerWidth, l: navigator.language, seen } }, v.tag) }
+let live = 0, peak = 0   // variants running at once: counted, never timed (a loaded machine skewed the wall-clock ratio)
+const work = async (v) => { live++; peak = Math.max(peak, live); await new Promise((r) => setTimeout(r, 1500)); live--; return v.page.evaluate((t) => { const seen = localStorage.getItem('tok') + (localStorage.getItem('mine') || ''); localStorage.setItem('mine', t); return { result: 'PASS', w: innerWidth, l: navigator.language, seen } }, v.tag) }
 const mx = { viewports: ['800x600', '1024x700', '390x844'], fontScales: [1, 2, 3] }
-let t = Date.now(); const par = await m.matrix(s, work, { matrix: { ...mx, locales: ['de-DE'] }, parallel: 4 }), parMs = Date.now() - t
-t = Date.now(); const ser = await m.matrix(s, work, { matrix: mx }), serMs = Date.now() - t
+let t = Date.now(); const par = await m.matrix(s, work, { matrix: { ...mx, locales: ['de-DE'] }, parallel: 4 }), parPeak = peak; peak = 0
+const ser = await m.matrix(s, work, { matrix: mx }), serPeak = peak
 console.log(`par:${par.length === 9 && par.every((x) => x.result.seen === 'T' && x.result.l === 'de-DE' && x.variant.endsWith('_de-de')) && par.map((x) => x.result.w).join() === ser.map((x) => x.result.w).join() && ser[1].result.seen !== 'T'}`)
 // coordinator 2026-11-25: a context stayed open under load; a hung variant times out, FAILs, and its context still closes
 const to = await m.matrix(s, async (v) => { if (v.tag.startsWith('390')) await new Promise(() => {}); return { result: 'PASS' } }, { matrix: { viewports: ['800x600', '390x844'] }, parallel: 2, variantSec: 2 })
@@ -164,11 +165,11 @@ console.log(`cli:${full.status === 0 && j.rows.length === 9 && j.rows.every((x) 
 mkdirSync(m.kitPath('tasks'), { recursive: true }); writeFileSync(join(m.kitPath('tasks'), 'T9.json'), JSON.stringify({ cases: { matrixScope: { scope: 'reduced', reason: '1 file(s)', matrix: { viewports: ['1366x768', '390x844'] } } } }))
 const red = await cli({ FAILX: '1' }, '--task', 'T9'), none = await cli({}, '--task', 'T8')
 console.log(`reduced:${red.status === 1 && /^FAIL A1 390x844 /m.test(red.stdout) && /^Matrix: 1366x768, 390x844 \(reduced: 1 file\(s\)\)$/m.test(red.stdout) && none.status === 2 && /matrix-scope T8/.test(none.stderr)}`)
-console.log(`speed:${parMs < serMs * 0.75} ${serMs} ${parMs}`); await m.killSession(cp); srv.close(); process.exit(0)
+console.log(`speed:${parPeak >= 2 && parPeak <= 4 && serPeak === 1} peak ${parPeak} parallel, ${serPeak} serial`); await m.killSession(cp); srv.close(); process.exit(0)
 '@ $wp (Kd)
   if ("$res" -match 'nochrome') { 'SKIP matrix parallel (no Chrome or Edge)' } else {
     Expect-Each $res 'browser.mjs matrix: parallel = a context per variant (own viewport, locale, storage; the login copied), closed after (a hung variant: timed out, FAIL, closed too); matrix.mjs CLI (a case calling hitTest, openNav): per-variant results + the Matrix line, a recorded reduced set, exit 1 on a FAIL; a session marks its agent busy #' 'par', 'timeout', 'clean', 'busy', 'unbusy', 'cli', 'reduced'
-    $sp = "$(@($res) -match '^speed:')"; Expect "matrix: 9 variants of 1.5 s, 4 at once (3 waves + ~1 s context and load each) vs one after another ($sp ms)" ($sp -match '^speed:True ') }
+    $sp = "$(@($res) -match '^speed:')"; Expect "matrix: 9 variants of 1.5 s, 4 at once (3 waves + ~1 s context and load each) vs one after another (never more than 4 at once; $sp)" ($sp -match '^speed:True ') }
 }
 # prepare (moved from qa-config: its cap): the run title is cut to 25 words
 $ttl = pwsh -NoProfile -Command ". '$k/skills/crafty/lib.ps1'; (Limit-KitWords ((1..30 | ForEach-Object { ""w`$_"" }) -join ' ') 25 '+3-items'), (Limit-KitWords 'a b' 25 x)"
