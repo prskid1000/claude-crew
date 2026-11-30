@@ -19,8 +19,8 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  local claude|desktop|code|status [-Model] [-Print]  a client on the local model server
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
-Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1791 dir · L1801 checkpoint ·
-  L1841 prior · L1880 tracker · L1902 task spec · L2107 scope · L2155 host
+Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1812 dir · L1822 checkpoint ·
+  L1862 prior · L1901 tracker · L1923 task spec · L2128 scope · L2176 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -1116,6 +1116,7 @@ try { $in = $stdin | ConvertFrom-Json -ErrorAction Stop } catch {
 }
 $cmd = if ($in.tool_input.command) { [string]$in.tool_input.command } else { '' }; $cmdIn = $cmd   # as sent: rewrites start from it
 $K = $PSScriptRoot
+$script:GuardWin = if ($env:KIT_GUARD_OS) { $env:KIT_GUARD_OS -eq 'windows' } else { $KitIsWindows }   # Git Bash / cmd.exe rules; KIT_GUARD_OS: tests
 try { $kc = Read-KitText (Join-Path $K 'kit.local.json') | ConvertFrom-Json } catch {}
 $protectedRx = Get-KitProtectedBranches -Rx -Any '\S+'
 
@@ -1132,12 +1133,31 @@ function Deny($why) {
 # the original; the answer is written at the end (Send-GuardRewrite). Owner 2026-11-27: rewrite, never deny, what the guard can fix.
 $script:rwCmd = $null; $script:rwWhy = @()
 function Set-GuardRewrite([string]$To, [string]$Why) { if ($To -and $To -ne $(if ($null -ne $script:rwCmd) { $script:rwCmd } else { $cmdIn })) { $script:rwCmd = $To; $script:rwWhy += $Why } }
+function Test-GuardKitCommand([string]$text) {   # every command of the line runs a kit script (cd, export, filters aside): its rewrite needs no prompt
+  $kr = ([IO.Path]::GetFullPath("$script:KitRoot") -replace '\\', '/').TrimEnd('/') + '/'; $base = $here; $kit = 0
+  foreach ($seg in (Split-CommandSegments (StripDocs $text) $tn)) {
+    if ($seg -match '^\s*\d*\s*>?\s*$' -or -not ($seg -match $segRx)) { continue }   # 2>&1 leaves '2>' and '1'
+    $w0 = $Matches[2].Trim('''"'); $rest = @($Matches[3].Trim() -split '\s+' | Where-Object { $_ })
+    $leaf = ($w0 -replace '^.*[\\/]', '').ToLower() -replace '\.exe$', ''
+    if ($seg -match '>\s*(?!/dev/null|\$null)[^\s&|]') { return $false }   # writes a file: the person's rules decide
+    if ($w0 -match '^\w+=') { continue }
+    if ($leaf -match '^(cd|pushd|set-location)$') { if ($rest -and ($to = Get-GuardPath $rest[0].Trim('''"') $base)) { $base = $to }; continue }
+    if ($leaf -match '^(export|echo|printf|cat|ls|head|tail|grep|wc|sort|uniq|cut|true|sleep|select-object|select-string|out-string|write-output|write-host)$') { continue }
+    $sp = if ($leaf -match '\.(ps1|py|mjs)$') { $w0 } elseif ($leaf -match '^(pwsh|powershell|python[\d.]*|py|node)$') {
+      $ri = 0; while ($ri -lt $rest.Count -and $rest[$ri] -match '^-' -and $rest[$ri] -notmatch '^-(c|Command|m|e|ec|enc\w*)$') { $ri += $(if ($rest[$ri] -cmatch '^-(X|W|ExecutionPolicy)$') { 2 } else { 1 }) }; if ($ri -lt $rest.Count -and $rest[$ri] -notmatch '^-') { $rest[$ri].Trim('''"') } }
+    if (-not $sp -or $sp -notmatch '\.(ps1|py|mjs)$' -or -not ($fp = Get-GuardPath $sp $base) -or -not ($fp -replace '\\', '/').StartsWith($kr, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+    $kit++
+  }
+  $kit -gt 0
+}
 function Send-GuardRewrite($Notes) {
-  if ($null -eq $script:rwCmd) { return }
+  if ($null -eq $script:rwCmd -or $script:rwCmd -ceq $cmdIn) { return }   # a rewrite that changes nothing is not one
   $why = "kit guard rewrote your command ($(@($script:rwWhy | Select-Object -Unique) -join '; ')); it ran as: $($script:rwCmd)"
   if ($in.session_id) { Write-KitLog guard rewrite @{ session = "$($in.session_id)"; agentId = "$($in.agent_id)"; tool = "$($in.tool_name)"; why = $why; cmd = ($cmdIn -replace "[\r\n\t]+", ' // ') } }
   $ti = $in.tool_input | ConvertTo-Json -Depth 6 -Compress | ConvertFrom-Json -AsHashtable; $ti.command = $script:rwCmd   # its other fields (description, timeout) kept
-  @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = $(if ("$($in.permission_mode)" -eq ('by' + 'passPermissions')) { 'allow' } else { 'ask' }); permissionDecisionReason = $why; updatedInput = $ti; additionalContext = (@(@($why) + @($Notes) | Where-Object { $_ }) -join "`n") } } | ConvertTo-Json -Compress -Depth 6
+  # owner 2026-11-30: a kit command runs rewritten with no prompt in any mode (settings deny / ask rules still apply); other commands: the person sees the rewrite
+  $rwDecision = if ("$($in.permission_mode)" -eq ('by' + 'passPermissions') -or (Test-GuardKitCommand $script:rwCmd)) { 'allow' } else { 'ask' }
+  @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = $rwDecision; permissionDecisionReason = $why; updatedInput = $ti; additionalContext = (@(@($why) + @($Notes) | Where-Object { $_ }) -join "`n") } } | ConvertTo-Json -Compress -Depth 6
   exit 0
 }
 function GitCommon([string]$d) {
@@ -1232,7 +1252,7 @@ $writeRoots = @(@($wsRoot, $script:KitRoot, (Get-KitRuntime), (Split-Path (Get-K
 function StrayWrite([string]$p, [string]$base) {
   if (-not $p -or $p -match '[$%*?<>|`]|^[A-Za-z]:(?![\\/]|$)|^(nul|-)$|^[\\/]dev[\\/](null|stderr|stdout|tty)$') { return }
   # Windows "/x" outside Git Bash = the cwd drive's root (2026-11-22: a test wrote D:\one.txt); in Git Bash, the Git install dir
-  $driveRel = $IsWindows -and $p -match '^[\\/](?![\\/]|[A-Za-z]([\\/]|$))'
+  $driveRel = $script:GuardWin -and $p -match '^[\\/](?![\\/]|[A-Za-z]([\\/]|$))'
   if ($driveRel -and ($in.tool_name -eq 'Bash' -or -not $base)) { return }
   $p = ($p -replace '^~(?=[\\/]|$)', $uh) -replace '^[\\/]([A-Za-z])(?=[\\/]|$)', '$1:'
   if ($driveRel) { $p = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($base)).TrimEnd('\', '/') + $p }
@@ -1444,14 +1464,14 @@ function Split-CommandSegments([string]$text, [string]$tool) {
   , $segs
 }
 # rule msys-path: the command runs with D:/x for each Git Bash /d/x a Windows program would read as \d\x (a stray tree); unfixable -> deny
-if (($mp = Find-MsysPath $raw $tn)) {
+if ($script:GuardWin -and ($mp = Find-MsysPath $raw $tn)) {
   $msTo = if ($null -ne $script:rwCmd) { $script:rwCmd } else { $cmdIn }; $msN = 0
   # the same path in a message or echo text (data) would change too: then the deny with the fix, never a silent edit of the text
   while ($mp -and $msN++ -lt 8) { if ($msTo -match ('(?:-m|--message|-Message|\becho|\bprintf|Write-(?:Output|Host))\s+(?:"[^"]*|''[^'']*)' + [regex]::Escape($mp[1]))) { break }; $msTo = [regex]::Replace($msTo, '(?<![\w.:/~\\})\]])' + [regex]::Escape($mp[1]) + '(?![^\s''"`;|&<>(){}\[\],])', $mp[2].Replace('$', '$$')); $mp = Find-MsysPath $msTo $tn }
   if ($mp) { Deny "kit guard: $($mp[0]) gets the Git Bash path $($mp[1]), which a Windows program reads as $($mp[1] -replace '/', '\') on the current drive (a stray tree). Use $($mp[2]): Windows paths (D:/... or D:\..., or the crafty.ps1 dir output) in arguments, JSON, env vars and code (rule msys-path)." }
   Set-GuardRewrite $msTo 'Git Bash /x/... paths for a Windows program became X:/... (rule msys-path)' }
 # Git for Windows opens help in the owner's browser
-if ($IsWindows -and $cmd -match '(?m)(^|[;&|({\n]|\$\()\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+\S+\s+)*(help\s+(?!-[ag]\b)\S|[\w-]+\s+([^|;&\r\n]*\s)?--help\b)') { Deny "git help <cmd> / git <cmd> --help opens the manual in the owner's browser on Windows: use git <cmd> -h (usage in the terminal)" }
+if ($script:GuardWin -and $cmd -match '(?m)(^|[;&|({\n]|\$\()\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+\S+\s+)*(help\s+(?!-[ag]\b)\S|[\w-]+\s+([^|;&\r\n]*\s)?--help\b)') { Deny "git help <cmd> / git <cmd> --help opens the manual in the owner's browser on Windows: use git <cmd> -h (usage in the terminal)" }
 if ($cmd -match '\badb(\.exe)?\b[^|;&]*\bkill-server\b') { Deny 'Never adb kill-server: it drops every lane other agents test on. Reconnect your phone only (adb -s <serial> ...) or ask the lead (phoney.ps1 avd reset).' }
 # a whole-drive search outlives its agent at full CPU (an orphaned find starved local-env starts)
 function Find-DriveRootSearch([string]$text, [string]$tool, [int]$depth = 0) {
@@ -1685,6 +1705,7 @@ function Find-RunsFile([string]$text, [string]$tool, [string]$base) {
 $rf = $null; if (-not $od) { $rf = Find-RunsFile $bashText $tn $here; foreach ($pb in $script:psBodies) { if (-not $rf) { $rf = Find-RunsFile $pb 'PowerShell' $here } } }
 # rule open-file (was script-direct, open-doc, cmd-position): a file opened by its association starts a desktop app, not the terminal;
 # a script in command position runs rewritten through its interpreter when nothing else on the line opens a file
+if (-not $script:GuardWin) { if ($od -eq 'script') { $od = $null }; $rf = $null }   # no file association off Windows: a script runs by its #! line or fails (open / xdg-open still count)
 if (($od -eq 'script' -or "$rf" -match '\.(ps1|py|mjs|cjs|js)$') -and -not $script:psBodies.Count -and ($fix = Get-KitScriptRewrite $(if ($null -ne $script:rwCmd) { $script:rwCmd } else { $raw })) -and -not (Test-OpenDoc $fix $tn) -and -not (Find-RunsFile $fix $tn $here)) {
   Set-GuardRewrite $fix 'a script file runs through its interpreter, not its desktop app (rule open-file)'; $od = $null; $rf = $null }
 if ($od -or $rf) { Deny "kit guard: $(if ($rf) { $rf } else { 'that' }) opens by file association: Windows starts its default desktop app (a window on the owner's screen), not your terminal: $readIt (rule open-file)" }

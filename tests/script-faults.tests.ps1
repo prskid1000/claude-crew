@@ -70,6 +70,35 @@ foreach ($c in $rows) {
 '@ @($D, $sfHere, ($sfCases | ConvertTo-Json -Compress -Depth 3))
 $sfBad = @($sfOut | Where-Object { $_ -notmatch '^ok ' })
 Expect "guard script-faults: $($sfCases.Count) rows (shim quotes, bash -n, PowerShell payloads, MSYS paths rewritten, case clashes; retired rules allow) ($($sfBad -join ' | '))" ($sfOut.Count -eq $sfCases.Count -and -not $sfBad.Count)
+# owner 2026-11-30: Windows-only rules (.bat shim, MSYS paths, /tmp, /d/x, git help, open-file scripts) do nothing elsewhere (KIT_GUARD_OS);
+# a rewritten kit command runs with allow (no prompt), a rewritten other command still asks; the screenshot's multi-line shape passes untouched
+$osK = ($k -replace '\\', '/'); $osKd = '/' + $osK.Substring(0, 1).ToLower() + $osK.Substring(2); $osC = "pwsh -NoProfile -File $osK/skills/crafty/crafty.ps1"
+$osCases = @(
+  @('other', "MSYS_NO_PATHCONV=1 nohup pwsh -NoProfile -File /Users/t/w/.claude/skills/crafty/crafty.ps1 check -Dir `$PWD -Step test", '', 'C:/py/shims/python.bat'),
+  @('other', 'pwsh -NoProfile -File /Users/t/w/.claude/skills/crafty/crafty.ps1 check -Dir /Users/t/w/api -Step test', '', '0'),
+  @('other', "python -X utf8 -c `"import json`nprint(1)`"", '', 'C:/py/shims/python.bat'),
+  @('other', "python3 -c `"d = open('/tmp/a.js').read()`"", '', '0'),
+  @('other', 'node /d/w/tool.mjs', '', '0'),
+  @('other', 'git help log', '', '0'),
+  @('other', './tools/run.py --all', '', '0'),
+  @('windows', "cd $osK; cat notes.txt; export KIT_X=1; R=2`nMSYS_NO_PATHCONV=1 nohup $osC check -Dir /api -Step test", '', '0'),
+  @('windows', "cd $osK; echo go`n$osC dir -Agent t -Name /notes 2>&1 | tail -3", 'allow', '0'),
+  @('windows', "python -X utf8 $osKd/skills/crafty/x.py --all", 'allow', '0'),
+  @('windows', 'node tool.mjs /api/v1', 'ask', '0'),
+  @('windows', "$osC dir -Agent t -Name /notes > out.txt", 'ask', '0'),
+  @('windows', 'node /d/w/tool.mjs', 'ask', '0')
+)
+$osOut = Invoke-PsTest 'sf-guard-os' @'
+$d, $here, $rows = $args[0], $args[1], ($args[2] | ConvertFrom-Json)
+foreach ($c in $rows) {
+  $env:KIT_GUARD_OS = $c[0]; $env:KIT_PY_SHIM = $c[3]
+  $o = (& $d guard -Json (@{ tool_name = 'Bash'; cwd = $here; tool_input = @{ command = $c[1] } } | ConvertTo-Json -Compress)) -join ''
+  $got = if ($o -match '"permissionDecision":"deny"') { 'deny' } elseif ($o -match '"updatedInput"') { ($o | ConvertFrom-Json).hookSpecificOutput.permissionDecision } else { '' }
+  "$(if ($got -eq $c[2]) { 'ok' } else { 'BAD' }) [$($c[0])] $($c[1] -replace '\s+', ' ') -> '$got' (want '$($c[2])')"
+}
+'@ @($D, $sfHere, ($osCases | ConvertTo-Json -Compress -Depth 3))
+$osBad = @($osOut | Where-Object { $_ -notmatch '^ok ' })
+Expect "guard per OS: $($osCases.Count) rows (Windows-only rules off elsewhere; kit rewrite allow, other rewrite ask; screenshot shape untouched) ($($osBad -join ' | '))" ($osOut.Count -eq $osCases.Count -and -not $osBad.Count)
 # kitbag.py faults: one failure class seen by 3 agents across the 3 harnesses = due (secrets masked); a guarded class due only after its since day
 $tx = Join-Path (Kd) 'tx'; $ws = Split-Path $k; $day = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd'); $at = "${day}T01:02:03.000Z"
 $cl = Join-Path $tx 'claude/s1/subagents'; New-Item -ItemType Directory -Force $cl | Out-Null
