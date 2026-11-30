@@ -760,7 +760,7 @@ function New-KitAreaTasks($A, [string]$RunName, [string]$RecFile) {
         items = @($its | ForEach-Object { $iid = $_; $ti = "$(@($rows | Where-Object { "$($_.id)" -eq $iid } | ForEach-Object title)[0])"; [ordered]@{ code = $iid; desc = $(if ($ti) { $ti } else { $area }) } })
         acceptance = @("Items $($its -join ', ') meet the parent task's acceptance, tested on the local env."); links = @($url); proseOk = 'rendered from the brief' }
       $sf2 = Join-Path (Get-KitTemp) "area-task-$($g.id)-$PID.json"; [IO.File]::WriteAllText($sf2, ($spec | ConvertTo-Json -Depth 6))
-      foreach ($try in 1, 2) { $o = (pwsh -NoProfile -NonInteractive -File $KitCmd.dev tracker create -Spec $sf2 2>&1 | Out-String); $j = try { $o.Substring($o.IndexOf('{')) | ConvertFrom-Json } catch { $null }; if ($j.id) { break } }   # one retry: a tracker 400 / timeout
+      foreach ($try in 1, 2) { $o = (pwsh -NoProfile -NonInteractive -File $KitCmd.dev tracker create -Spec $sf2 2>&1 | Out-String); $j = try { $o.Substring($o.IndexOf('{')) | ConvertFrom-Json } catch { $null }; if ($j.id -or $o -notmatch 'HTTP 4\d\d' -or $o -match 'checklist') { break } }   # one retry on a 4xx before the task exists; never after a timeout or a checklist failure (the task landed)
       Remove-Item -LiteralPath $sf2 -ErrorAction SilentlyContinue
       if (-not $j.id) { "AREA TASK $($g.id) FAILED: $("$o" -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)"; continue }
       $map["$($g.id)"] = "$($j.id)"; "AREA TASK $($g.id) $($j.id) $($j.url)"
@@ -774,7 +774,7 @@ function New-KitAreaTasks($A, [string]$RunName, [string]$RecFile) {
 }
 function Invoke-KitLaunchTasksVerb([string]$Run, [string]$ArgsFile, [string]$Dir) {   # buildy.js after launch -Self -NoTasks: minutes on a slow tracker, so its own step; each created area task is kept at once (a rerun reuses it)
   if (-not ($Run -and $ArgsFile)) { 'usage: launch -Tasks -Run <run> -ArgsFile <buildy args .json>'; exit 2 }
-  $a = ([IO.File]::ReadAllText((Resolve-Path -LiteralPath $ArgsFile).Path)).TrimStart([char]0xFEFF) | ConvertFrom-Json -AsHashtable
-  $sf = Get-ChildItem -LiteralPath $Dir -Filter ('self-buildy-{0}-*.json' -f ($Run -replace '[^\w.-]', '_')) -ErrorAction Ignore | Sort-Object LastWriteTime -Descending | Select-Object -First 1
-  $ln = @(Format-KitLaunchLines (Invoke-KitLaunchTaskSteps $a $Run $(if ($sf) { $sf.FullName }))) + 'TASKS DONE'; $ln; Get-KitLaunchSum $ln
+  $raw = ([IO.File]::ReadAllText((Resolve-Path -LiteralPath $ArgsFile).Path)).TrimStart([char]0xFEFF).TrimEnd("`r", "`n"); $a = $raw | ConvertFrom-Json -AsHashtable
+  $sf = Get-SelfLaunchFile 'buildy.js' $Run (Get-KitFnv $raw); if (-not (Test-Path -LiteralPath $sf)) { "MISSING: no record $sf (launch -Self first)"; exit 1 }
+  $ln = @(Format-KitLaunchLines (Invoke-KitLaunchTaskSteps $a $Run $sf)) + 'TASKS DONE'; $ln; Get-KitLaunchSum $ln
 }
