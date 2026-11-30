@@ -4,24 +4,25 @@
 # Merges the main line into a deploy branch through a deploy MR (-Mr: deploy/<env> pushed, reused per env; MR per deploy.mergeMethod, merged on
 # green), or tags it (deploys[].tag, {n} = the deployed head's sha7; -Push pushes the tag). A deploy branch itself is never pushed to. Owner
 # 2026-11-24: no date or counter in a ref (the time is in the tag message and the commit); old deploy/<env>-<n> branches still resume.
-# Sections: L8 merge · L128 mr
+# Sections: L8 merge · L129 mr
 # ---- merge: tag or trunk, the merge in a worktree
 function Invoke-DeployMerge {
 param(
-  [Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$To, [string]$From, [string]$Commit,
+  [Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$To, [string]$From, [string]$Commit, [string]$Branch,
   [string]$Check, [switch]$Push, [switch]$Mr, [string[]]$Mrs = @(), [string]$Decision, [int]$WaitMinutes = 8, [int]$History = 300
 )
 $ErrorActionPreference = 'Stop'
 $rp = (Resolve-Path $Repo).Path.TrimEnd('\', '/')
 $rc = @(Get-KitValue 'repos' @()) | Where-Object { $_.checkout -and ((Resolve-Path $_.checkout -ErrorAction SilentlyContinue).Path -eq $rp) } | Select-Object -First 1
-# -To: a deploys[] target or branch; tag: tags origin/<From>; trunk (branch = From): no merge
-$hit = { param($x) @($x.deploys) | Where-Object { $_.target -eq $To -or $_.branch -eq $To } }
+# -To: a deploys[] target or branch; -Branch: the row of -To with that branch (two rows of one env, one branch named as the env); tag:
+# tags origin/<From>; trunk (branch = From): no merge
+$hit = { param($x) @($x.deploys) | Where-Object { ($_.target -eq $To -or $_.branch -eq $To) -and (-not $Branch -or $_.branch -eq $Branch) } }
 if (-not $rc) {   # -Repo a worktree or another clone: the one repo whose deploys name -To
   $cand = @(@(Get-KitValue 'repos' @()) | Where-Object { & $hit $_ })
   if ($cand.Count -gt 1) { "deploy merge: -To $To names deploys of $(@($cand.name) -join ', '): pass -Repo <that repo's checkout>; nothing merged"; exit 2 }
   $rc = $cand | Select-Object -First 1
 }
-$deps = @(& $hit $rc); if ($deps.Count -gt 1) { "deploy merge: -To $To names $($deps.Count) deploys of $($rc.name) (branches $(@($deps.branch) -join ', ')): pass -To <one of those branches>; nothing merged"; exit 2 }
+$deps = @(& $hit $rc); if ($deps.Count -gt 1) { "deploy merge: -To $To names $($deps.Count) deploys of $($rc.name) (branches $(@($deps.branch) -join ', ')): pass -To $To -Branch <one of those branches>; nothing merged"; exit 2 }
 $dep = $deps | Select-Object -First 1
 if ($dep.target -eq $To -and -not $dep.branch -and -not $dep.tag) { "deploy merge: deploys[] target $To has no branch (kit.local.json repos[].deploys[].branch = the branch its CI deploys from): add it or pass -To <branch>; nothing merged"; exit 2 }
 if (-not $From) {

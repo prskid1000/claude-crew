@@ -69,13 +69,17 @@ Expect "deploy merge: a pinned word refuses no -Commit, a foreign sha, an MR out
 $klKeep = Get-Content $kl -Raw; $klSq = $klKeep | ConvertFrom-Json; $klSq | Add-Member -Force NoteProperty deploy @{ mergeMethod = 'squash' }; $klSq | ConvertTo-Json -Depth 8 | Set-Content $kl
 $o5s = pwsh @np $O deploy merge -Repo "$r/repo" -To st -Push 2>&1 | Out-String; Set-Content $kl $klKeep -NoNewline
 Expect "deploy merge texts follow deploy.mergeMethod: squash never says squash off ($($o5s.Trim()))" ($o5s -match 'merge method squash' -and $o5s -notmatch 'squash off')
-# one repo, two deploy branches in one env (old + new UI): -To <env> refused naming both; -To <branch> picks its row, its own deploy branch; deploy run passes the branch
-$kl2 = $klKeep | ConvertFrom-Json; $kl2.repos[0].deploys = @(@{ target = 'st'; branch = 'staging' }, @{ target = 'st'; branch = 'rm/staging2' }); $kl2 | ConvertTo-Json -Depth 8 | Set-Content $kl
-$o2r = pwsh @np $O deploy merge -Repo "$r/repo" -To st -Mr 2>&1 | Out-String; $o2rc = $LASTEXITCODE; $o2b2 = pwsh @np $O deploy merge -Repo "$r/repo" -To rm/staging2 -Push 2>&1 | Out-String; Set-Content $kl $klKeep -NoNewline
+# one repo, two deploy branches in one env (old + new UI): -To <env> refused naming both; -To <branch> picks its row, its own deploy branch;
+# a row whose branch is the env's name only through -Branch (revy 2026-11-30); deploy run and the plan pass -To <env> -Branch <row's branch>
+$kl2 = $klKeep | ConvertFrom-Json; $kl2.repos[0].deploys = @(@{ target = 'st'; branch = 'st' }, @{ target = 'st'; branch = 'rm/staging2' }); $kl2 | ConvertTo-Json -Depth 8 | Set-Content $kl
+$o2r = pwsh @np $O deploy merge -Repo "$r/repo" -To st -Mr 2>&1 | Out-String; $o2rc = $LASTEXITCODE; $o2b2 = pwsh @np $O deploy merge -Repo "$r/repo" -To rm/staging2 -Push 2>&1 | Out-String
+$o2b3 = pwsh @np $O deploy merge -Repo "$r/repo" -To st -Branch st -Push 2>&1 | Out-String; Set-Content $kl $klKeep -NoNewline
 $dkEcho = Join-Path (Kd) 'dk-echo.ps1'; Set-Content $dkEcho '$args -join " "'
-$dkTo = & { . (Lib); . (Join-Path $k 'skills/pokey/adapters/deployed-checks.ps1'); $KitCmd.orch = $dkEcho; $two = @{ name = 'shop'; checkout = 'x'; deploys = @(@{ target = 'st'; branch = 'staging' }, @{ target = 'st'; branch = 'rm/staging2' }) }
-  "$(__DkMerge @{ repo = $two; d = $two.deploys[1]; env = 'st' }) | $(__DkMerge @{ repo = @{ name = 'shop'; checkout = 'x'; deploys = @($two.deploys[0]) }; d = $two.deploys[0]; env = 'st' })" }
-Expect "deploy merge, two rows of one env: -To env refused, -To branch its own deploy branch; deploy run passes the row's branch ($($o2r.Trim()) | $($o2b2.Trim()) | $dkTo)" ($o2rc -eq 2 -and $o2r -match 'names 2 deploys of .+branches staging, rm/staging2.+nothing merged' -and $o2b2 -match 'pushes deploy/st-rm-staging2' -and $dkTo -match '-To rm/staging2 -Mr\b.* \| .*-To st -Mr\b')
+$dkTo = & { . (Lib); . (Join-Path $k 'skills/pokey/adapters/deployed-checks.ps1'); $KitCmd.orch = $dkEcho; $two = @{ name = 'shop'; checkout = 'x'; deploys = @(@{ target = 'st'; branch = 'st'; job = 'j' }, @{ target = 'st'; branch = 'rm/staging2' }) }
+  "$(__DkMerge @{ repo = $two; d = $two.deploys[1]; env = 'st' }) | $(__DkMerge @{ repo = $two; d = $two.deploys[0]; env = 'st' }) | $(__DkMerge @{ repo = @{ name = 'shop'; checkout = 'x'; deploys = @($two.deploys[0]) }; d = $two.deploys[0]; env = 'st' })"
+  " | $(Invoke-KitAdapter 'deploy-kind' 'ci-job' 'plan' @{ repo = $two; d = $two.deploys[0]; env = 'st' }) | $(Invoke-KitAdapter 'deploy-kind' 'branch-mr' 'plan' @{ repo = $two; d = $two.deploys[1]; env = 'st' })" }
+$dkTo = "$dkTo"
+Expect "deploy merge, two rows of one env: -To env refused, -To branch / -Branch its own deploy branch; deploy run and the plan pass -To env -Branch (exit ${o2rc}: $($o2r.Trim()) | $($o2b2.Trim()) | $($o2b3.Trim()) | $dkTo)" ($o2rc -eq 2 -and $o2r -match 'names 2 deploys of .+branches st, rm/staging2.+-To st -Branch <one of those branches>; nothing merged' -and $o2b2 -match 'pushes deploy/st-rm-staging2' -and $o2b3 -match 'pushes deploy/st-st\b' -and $dkTo -match '-To st -Branch rm/staging2 -Mr\b.* \| .*-To st -Branch st -Mr\b.* \| .*-To st -Mr\b' -and $dkTo -match 'deploy merge -To st -Branch st -Mr\).* \| .*deploy merge -To st -Branch rm/staging2 -Mr\)')
 $env:DM_HOST_LOG = $hostLog
 $o6 = pwsh @np $O deploy merge -Repo "$r/repo" -To st -Mr -Mrs 'shop!12' -Decision ($d42 = & $wordOf 'yes') -WaitMinutes 1 2>&1 | Out-String
 $hl = if (Test-Path $hostLog) { Get-Content $hostLog -Raw } else { '' }; $depBr = @(git -C "$r/origin.git" for-each-ref --format='%(refname:short)' 'refs/heads/deploy/')
