@@ -35,7 +35,7 @@ Board and disagreements: AGENTS.md "Crew".
   learns from every run (`/tidy`) and fixes itself in a kit worktree.
 
 ## Budget and handoff
-The rule: "Configuration" `budget`; per-tool defaults in the table. Models (`MODELS` in each workflow; `agents[].model` / `items[].model`
+The rule: "Configuration" `budget`; per-tool defaults: `kit.example.json` `budget`. Models (`MODELS` in each workflow; `agents[].model` / `items[].model`
 win; owner 2026-11-26): build, fix, docs, test, debate, `complex` = sonnet; review, verify, audit, spike, one stronger
 retry = opus; steps (ci, ship, track, close, learn) = haiku. Agents spawned by hand: their agent file's `model`.
 
@@ -308,9 +308,9 @@ fast-forward pushes only, never force or delete; the guard denies force, delete 
 The rules, part shapes, lint codes and pre-push checks: `skills/bossy/kit-admin.md`. A script over
 ~2,000 tokens opens each part with a `# ---- <name>: <what>` line (`// ----` in JS) and maps them in a `Sections:` header line
 (`kitbag.py sections --fix`; lint SECTION-MAP, SECTION-UNMAPPED; a section over 600 lines: audit WARN SECTION-BIG). Token budgets
-(UTF-8 bytes / 4, README graph sections excluded): what a role loads at start (always-loaded files + its agent file, skill and
+(UTF-8 bytes / 4, the Configuration table excluded): what a role loads at start (always-loaded files + its agent file, skill and
 lessons; lint START-BUDGET), per file (lint BUDGET), docs reached only through a SKILL.md pointer (lint ORPHAN-DOC); scripts are
-run, never named as files to read. `kitbag.py budget` prints each role's start and the repo / tests totals (INFO, no cap):
+run, never named as files to read. `kitbag.py budget` prints each role's start, the per-type caps (`BUDGETS`) and the repo / tests totals (INFO, no cap).
 
 One behaviour, one test case: in `tests/`, shared setup in `tests/harness.ps1`; a case name
 (its PASS / FAIL line) seen twice fails `tests/kit-tests.ps1` (TEST-DUP).

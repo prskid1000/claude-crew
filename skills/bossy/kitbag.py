@@ -502,7 +502,7 @@ START_CAP = 12000   # what one role loads at start (always-loaded + its agent fi
 def size_tokens(kdir, f):   # git blob size (LF: a CRLF checkout must not count more)
     t = read(os.path.join(kdir, f))
     if f == 'README.md':   # the Configuration table is reference, read by lint and people, never loaded at start
-        t = re.sub(r'(?ms)^## Configuration\n.*?(?=^## )', '', t)
+        t = re.sub(r'(?ms)^## Configuration\n.*?(?=^## |\Z)', '', t)
     return len(t.encode('utf-8')) // 4
 
 def counted_files(kdir):

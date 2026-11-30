@@ -21,7 +21,7 @@ adapter sits in its skill's `adapters/` and runs only when config selects it.
   = LICENSE, .gitignore, .gitattributes, .githooks/*, .github/*, settings.json. Templates fold into a SKILL.md, an agent or
   `skills/crafty/templates.md`; tests in `tests/<area>.tests.ps1` (shared helpers: `tests/harness.ps1`).
 - **Token budgets** (UTF-8 bytes / 4): a role's start load (always-loaded + its agent file, skill
-  and lessons) [START-BUDGET, 12000], each file by type [BUDGET] (kitbag `BUDGETS`, README "Extending"; LESSONS.md: 40 lines per
+  and lessons) [START-BUDGET, 12000], each file by type [BUDGET] (kitbag `BUDGETS`, `kitbag.py budget`; LESSONS.md: 40 lines per
   skill). Over: `kitbag.py forget` first, then trim (dense prose, dedupe, no golf) or move detail behind a pointer.
 - **Progressive loading** [ORPHAN-DOC, SCRIPT-READ]: a doc outside the start set is named in the Files index of the skill whose
   step reads it; scripts are run (their header prints usage), never named as text to read.

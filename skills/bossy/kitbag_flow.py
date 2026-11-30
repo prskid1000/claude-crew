@@ -1725,7 +1725,7 @@ def cmd_flow(a):
     a = list(a)
     if '--html' in a:   # --html [<out>]: the optional path is the page file
         i = a.index('--html')
-        if i + 1 < len(a) and not a[i + 1].startswith('-') and a[i + 1].lower().endswith('.html'):
+        if i + 1 < len(a) and not a[i + 1].startswith('-') and not is_kit(a[i + 1]):
             a[i:i + 2] = ['--html', '--out', a[i + 1]]
     flags, rest = parse_opts(a, {'--out', '--impact', '--depth'})
     kit = osp.abspath(rest[0] if rest else KIT_DIR)
@@ -1733,6 +1733,9 @@ def cmd_flow(a):
         return cmd_impact(kit, flags)
     if '--html' not in flags:
         print(__doc__)
+        return 2
+    if not is_kit(kit):
+        print(f'kitbag flow: {kit!r} is not a kit folder', file=sys.stderr)
         return 2
     out = osp.abspath(flags.get('--out') or default_out(kit))
     render(kit, out, public='--public' in flags)
