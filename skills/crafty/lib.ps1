@@ -1,8 +1,8 @@
 <#
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
-Sections: L12 paths · L98 state · L179 config · L268 OS · L476 leases · L919 status · L1109 tracker · L1438 prior ·
-  L1457 ask bugs · L1656 deploy words · L1699 git-host · L1896 kitlog · L2008 params · L2317 entry-scripts
+Sections: L12 paths · L98 state · L179 config · L268 OS · L476 leases · L919 status · L1110 tracker · L1439 prior ·
+  L1458 ask bugs · L1657 deploy words · L1700 git-host · L1904 kitlog · L2016 params · L2327 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -958,10 +958,11 @@ function Test-KitRunCloseable($Dir, $Records, $Events, [datetime]$Now = (Get-Dat
 }
 function Get-KitClaudeStarts { @(Get-Process -ErrorAction SilentlyContinue | Where-Object ProcessName -match '^claude' | ForEach-Object { try { $_.StartTime } catch {} }) }
 # a broken file is skipped
-function Read-KitJsonFiles([string]$Dir, [string]$Filter = '*.json') {
+# -MaxAgeHours: only files written within it (a row's time never passes its file's)
+function Read-KitJsonFiles([string]$Dir, [string]$Filter = '*.json', [double]$MaxAgeHours = 0) {
   if (-not $Dir) { return }
-  $memo = $script:KitJsonMemo; $was = if ($null -ne $memo) { $memo["$Dir|$Filter"] }; $now = if ($null -ne $memo) { @{} }
-  $fl = @(Get-ChildItem -LiteralPath $Dir -Filter $Filter -File -ErrorAction SilentlyContinue); $got = [object[]]::new($fl.Count); $ri = [Collections.Generic.List[int]]::new(); $rt = [Collections.Generic.List[string]]::new()
+  $mk = "$Dir|$Filter$(if ($MaxAgeHours) { "|$MaxAgeHours" })"; $memo = $script:KitJsonMemo; $was = if ($null -ne $memo) { $memo[$mk] }; $now = if ($null -ne $memo) { @{} }
+  $fl = @(Get-ChildItem -LiteralPath $Dir -Filter $Filter -File -ErrorAction SilentlyContinue); if ($MaxAgeHours) { $old = [datetime]::UtcNow.AddHours(-$MaxAgeHours); $fl = @($fl | Where-Object { $_.LastWriteTimeUtc -gt $old }) }; $got = [object[]]::new($fl.Count); $ri = [Collections.Generic.List[int]]::new(); $rt = [Collections.Generic.List[string]]::new()
   for ($fi = 0; $fi -lt $fl.Count; $fi++) { $f = $fl[$fi]; $m = if ($was) { $was[$f.FullName] }
     if ($m -and $m.t -eq $f.LastWriteTimeUtc.Ticks -and $m.n -eq $f.Length) { $now[$f.FullName] = $m; $got[$fi] = $m; continue }
     $t = (& { try { [IO.File]::ReadAllText($f.FullName) } catch { '' } }).Trim()   # its path as the last key (Add-Member: 1 ms a file)
@@ -976,7 +977,7 @@ function Read-KitJsonFiles([string]$Dir, [string]$Filter = '*.json') {
     $got[$ri[$j]] = @{ t = $f.LastWriteTimeUtc.Ticks; n = $f.Length; o = $o }; if ($null -ne $now) { $now[$f.FullName] = $got[$ri[$j]] }
   }
   foreach ($m in $got) { if ($m) { if ($null -ne $now) { $m.o.PSObject.Copy() } else { $m.o } } }   # memo: a copy, callers set fields on it
-  if ($null -ne $memo) { $memo["$Dir|$Filter"] = $now }   # only this listing's files: deleted ones drop out
+  if ($null -ne $memo) { $memo[$mk] = $now }   # only this listing's files: deleted ones drop out
 }
 # one supervise sweep: Read-KitJsonFiles parses a file again only when its time or size changed (the board was read 6+ times a
 # sweep, 1 s each at 1.4k entries), Get-SysProcs is one process snapshot (CIM scans per section)
@@ -1116,7 +1117,7 @@ function Initialize-KitTracker([string]$Type, [switch]$DryRun) {
 $__trRepo = [string](Get-KitSetting 'tracker.repo' '')
 $__trNoneDir = Get-KitPath tracker-none
 
-# status roles (adapters/task-items.ps1): default names = vocab.json statuses (devtools.py too), tracker.statuses per role; null / [] = step skipped; per scope: Get-KitScopeRoles
+# status roles (adapters/task-items.ps1): names = vocab.json statuses, tracker.statuses per role; null / [] = step skipped; per scope: Get-KitScopeRoles
 $__trStatus = [ordered]@{}
 foreach ($__src in @($script:KitVocab.statuses, (Get-KitSetting 'tracker.statuses' $null))) { if ($__src) { foreach ($__p in (Get-KitProps $__src)) { $__trStatus[$__p.Name] = @($__p.Value | Where-Object { "$_".Trim() } | ForEach-Object { [string]$_ }) } } }
 
@@ -1375,7 +1376,7 @@ function ConvertTo-KitPriority([string]$Priority) {
   $n = @{ urgent = 1; highest = 1; critical = 1; high = 2; normal = 3; medium = 3; low = 4; lowest = 4 }[$p.ToLower()]
   if ($n) { "$n" } else { throw "tracker create: priority '$p' unknown: 1-4 or urgent / high / normal / low" }
 }
-# every description write: refused when empty; the text it replaces is kept first (desc-backups/<id>/, newest 10; its path: $script:KitDescBackup, printed by tracker describe / update)
+# every description write: refused when empty; the text it replaces is kept first (desc-backups/<id>/, newest 10; path $script:KitDescBackup)
 function Set-TrackerDescription([string]$Id, [string]$Text, [switch]$Resolved) {   # -Resolved: $Text is the body already (no second file lookup)
   $nd = if ($Resolved) { $Text } else { __TrText $Text }; if (-not "$nd".Trim()) { throw "tracker describe ${Id}: empty text refused (it would wipe the description)" }
   $script:KitDescBackup = ''
@@ -1829,6 +1830,13 @@ function Get-KitMrLink([string]$Ref) {
 }
 function Get-KitTaskLink([string]$Id) { $i = "$Id".Trim(); $u = if ($i) { try { "$(Get-TrackerUrl $i)".Trim() } catch { '' } }; @{ text = $i; url = $(if ($u -match '^https?://[^/\s]+/\S+$') { $u } else { '' }) } }
 # a repo alias or host path leaf -> the repos[] name (api -> backend); unknown: as given
+function ConvertTo-KitMrKeys($Mrs) {
+  foreach ($x in @(@($Mrs) | ForEach-Object { "$_" -split '[,;\s]+' } | Where-Object { $_ })) {
+    $u = ConvertFrom-MrUrl $x
+    $r = if ($u) { "$(($u.repo -split '/')[-1])!$($u.n)" } else { $x -replace '^[\w./-]+/(?=[\w.-]+![0-9]+$)' }
+    if ($r -match '^(?<r>.+?)!(?<n>\d+)$') { "$(Get-KitRepoName $Matches.r)!$($Matches.n)".ToLower() } else { $r.ToLower() }
+  }
+}
 function Get-KitRepoName([string]$Name) {
   if (-not $script:KitRepoNames) { $script:KitRepoNames = @{}; foreach ($rp in @(Get-KitValue 'repos' @())) { foreach ($n in @(@($rp.name) + @($rp.aliases) | Where-Object { $_ })) { $script:KitRepoNames["$n".ToLower()] = "$($rp.name)" } } }
   $k = "$Name".Trim(); if ($script:KitRepoNames.ContainsKey($k.ToLower())) { $script:KitRepoNames[$k.ToLower()] } else { $k }
@@ -2144,12 +2152,12 @@ function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxVa
     $st = Read-KitParams -Strict; foreach ($n in 'byKey', 'pins', 'approved', 'queue') { if ($st[$n] -isnot [Collections.IDictionary]) { $st[$n] = @{} } }
     if ($Due -and $st.lastPass -and ($now - [datetime]$st.lastPass).TotalMinutes -lt 15) { return }
     $since = if ($st.cursor) { [datetime]$st.cursor } else { $now.AddDays(-30) }
-    # a pass reads -MaxRows (1500) rows from the cursor on, never older than 24 h (a 3-day backlog read whole took 40 s per pass, the 3 s deadline
-    # then stopped it before the first row: the cursor never moved)
+    # a pass reads -MaxRows rows from the cursor, none older than 24 h; the first 150 always count (the log read alone passed the 3 s deadline: the cursor sat 4 h behind)
     if ($st.cursor) { $floor = $now.AddHours(-24); if ($since -lt $floor) { $since = $floor } }
     $su = $since.ToUniversalTime()   # a row's time is UTC, the cursor local: compare as UTC
+    $nRow = 0
     foreach ($o in @(Read-KitLog params $since | Where-Object { $_.event -in 'obs', 'trig' -and ([datetime]$_.at).ToUniversalTime() -gt $su } | Select-Object -First $MaxRows | Sort-Object { [datetime]$_.at })) {
-      if ((Get-Date) -gt $Deadline) { break }
+      if ($nRow++ -ge 150 -and (Get-Date) -gt $Deadline) { break }
       $st.cursor = (Get-KitStamp stored ([datetime]$o.at))
       if ($o.event -eq 'trig') { foreach ($k in @($st.byKey.Keys | Where-Object { $o.key -in '*', $_ })) { foreach ($c in @($st.byKey[$k].Keys | Where-Object { -not $o.ctx -or $_ -eq $o.ctx })) { & $enq $k $c "$($o.why)" } }; continue }
       $sp = Get-KitParamSpec $o.key; if (-not $sp -or $sp.how -eq 'config') { continue }
@@ -2177,9 +2185,11 @@ function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxVa
         if ($t -ne $cur) { $e.rec = $t; $e.changed = $st.cursor; $e.dir = $(if ($dn) { 'down' } else { 'up' }); $e.why = "failure: $($o.r) at $($o.v)" }
       }
     }
+    $evDl = if ($Deadline -lt [datetime]::MaxValue) { [datetime]::new([math]::Max($Deadline.Ticks, (Get-Date).Ticks)).AddSeconds(3) } else { [datetime]::MaxValue }
     foreach ($key in @($st.byKey.Keys)) {
       $sp = Get-KitParamSpec $key; if (-not $sp -or $sp.how -eq 'config') { continue }
       foreach ($ctx in @($st.byKey[$key].Keys)) {
+        if ((Get-Date) -gt $evDl) { break }
         $e = $st.byKey[$key][$ctx]; & $respec $e $sp $key $ctx; $d = [double]$e.d; $q = $st.queue["$key|$ctx"]
         if ($d -le 0 -or ($e.frozen -and [datetime]$e.frozen -gt $now)) { $st.queue.Remove("$key|$ctx"); continue }
         $c = if ($e.cad -is [Collections.IDictionary]) { $e.cad } else { @{ min = 60; stable = 0 } }

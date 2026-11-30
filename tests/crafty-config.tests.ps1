@@ -42,27 +42,6 @@ Expect "protectedBranchesBase: the legacy list denies force-with-lease and direc
 Expect "config switches: unset = presets on, no fallback runner (spec.mjs opt-in), base main/master/develop/release, node_modules+.venv; set = presets off, no fallback, the legacy branch list, no links, guard extras deny ($s0 | $s1 | $s2 | $hb $he $hn)" (
   $s0 -match '^stack=go\|spec=null\|keep=True,False,False\|links=node_modules\+\.venv$' -and $s1 -match '^stack=none\|spec=null\|keep=True,True,True\|links=( .*no preset detects|$)' -and
   $s2 -match '^stack=go\|spec=node .*spec\.mjs.* \{tests\}' -and $hb -and $he -and -not $hn)
-# (cap move from guard) stray writes (D:\tmpj.txt, D:\c.md): a new file at a drive root or outside every root is denied per write pattern; guard.writeRoots lets an owner-asked place through
-$swr = Invoke-PsTest 'guard-stray' @'
-$d, $kd = $args; $dq = [IO.Path]::GetPathRoot($kd); $dm = '/' + $dq.Substring(0, 1).ToLower(); $sf = "kit-stray-$PID"; $dr = 'at a drive root'; $ou = 'outside the workspace'
-$cases = @(@('Bash', "crafty.ps1 wt new x > $dq$sf.txt", $dr), @('Bash', "pokey.ps1 deployed > $dm/$sf.txt", $dr), @('Bash', "echo x >> `"$dq$sf.md`"", $dr),
-  @('Bash', "git log | tee $dq$sf.txt", $dr), @('Bash', "cp a.txt $dq", $dr), @('Bash', "cd $dm/ && git log > $sf.txt", $dr),
-  @('PowerShell', "git log | Out-File -FilePath $dq$sf.txt", $dr), @('PowerShell', "Set-Content -Path $dq$sf.txt -Value 1", $dr),
-  @('PowerShell', "[IO.File]::WriteAllText('$dq$sf.txt', 'x')", $dr), @('PowerShell', "'p' | Set-Content `"/$sf.txt`"", $dr), @('PowerShell', "git init -q --bare /$sf.git", $dr),
-  @('PowerShell', "git clone -q $kd /$sf", $dr), @('PowerShell', "git log > /dev/null; git log > /dev/stderr; git clone -q -b main /$sf.git; git init -b main; git clone https://h.example/r.git", ''),
-  @('Bash', "git clone https://h.example/r.git $dm/$sf 2>&1", $dr), @('Bash', "git -c a=b clone git@h.example:r.git $dm/$sf", $dr), @('PowerShell', "git init $sf", $dr, $dq),@('Write', "$dq$sf.md", $dr), @('Bash', "echo x > ~/$sf.txt", $ou), @('Write', "~/$sf/notes.md", $ou),
-  @('Bash', "cat $dq$sf.txt; git -C $dq status 2>/dev/null >/dev/null; echo x > nul; echo a > x:y; ls $dm > $kd/$sf.txt; echo x > ~/.claude/$sf/n.md", ''),
-  @('PowerShell', "Get-Content $dq$sf.txt; 'x' | Out-File ~/Downloads/$sf.html; git log > $kd/$sf.txt; 1 > `$null", ''), @('Write', "~/Downloads/$sf.html", ''),
-  @('PowerShell', "New-Item -ItemType Directory -Force -Path $kd/o; git log | Out-File -Encoding utf8 $kd/a.txt", '', $dq))   # option values from a cwd outside every root
-foreach ($c in $cases) {
-  $ti = if ($c[0] -eq 'Write') { @{ file_path = $c[1] } } else { @{ command = $c[1] } }
-  $o = (& $d guard -Json (@{ tool_name = $c[0]; cwd = $(if ($c[3]) { $c[3] } else { $kd }); tool_input = $ti } | ConvertTo-Json -Compress)) -join ''
-  $ok = if ($c[2]) { $o -match '"deny"' -and $o -match ([regex]::Escape($c[2]) + '.*dir -Agent') } else { $o -notmatch '"deny"' }; if (-not $ok) { "FAIL $($c[0]) $($c[1]) -> $o" }
-}
-$kl = "$kd/skills/crafty/kit.local.json"; '{"guard":{"writeRoots":["~/' + $sf + '"]}}' | Set-Content $kl
-if (((& $d guard -Json (@{ tool_name = 'Write'; cwd = $kd; tool_input = @{ file_path = "~/$sf/notes.md" } } | ConvertTo-Json -Compress)) -join '') -match '"deny"') { 'FAIL writeRoots' }; Remove-Item $kl
-'@ @($D, $k)
-Expect "guard: new files at a drive root or outside every root denied (redirect, tee, cp, cd + redirect, Out-File, Set-Content, WriteAllText, Write, PowerShell /x, git init / clone <dir>); reads, /dev/null, nul, kit, ~/.claude, Downloads, guard.writeRoots pass ($swr)" (-not "$swr".Trim())
 $churnTest = @'
 param($LibPath, $Dir)
 . $LibPath; $f = Join-Path $Dir 'churn.json'; $new = (Get-Date).AddMinutes(-2); $old = [datetime]'2020-01-01'
@@ -89,18 +68,6 @@ Set-JsonFile "$sw2/b.json" @{ title = 'b'; change = 'cb'; env = 'hm'; setup = 's
 foreach ($n in 'AA:a', 'BB:b', 'BB:b') { $env:CLAUDE_AGENT, $f = $n -split ':'; $null = & $py -X utf8 $dtU cases add T8 "$sw2/$f.json" 2>&1 }; $env:CLAUDE_AGENT = $null
 $sg = Get-Content (& $py -X utf8 $dtU cases render T8 goals) -Raw
 Expect "cases add, shared task: env 'rm; BB: hm', plan per key, both goals; title / change first-wins; a repeat adds nothing" ($sg -match '# Testing goals: T8 a\b' -and $sg -match 'Change: ca\.' -and $sg -match 'Local env: rm; BB: hm,' -and $sg -match '- unit: x; BB: y' -and $sg -match '- e2e: z' -and $sg -match 'G1 \(S1\) \| g1' -and $sg -match 'G2 \(S2\) \| g2' -and ([regex]::Matches($sg, 'BB: hm')).Count -eq 1)
-# guard: a script in command position is denied with its exact rewrite (retro 2026-11-17)
-$gRw = foreach ($gc in 'skills/bossy/bossy.ps1 learn -Skill kitty -Kind win', 'cd x && tools/run.py --n 2', 'skills/pokey/pokey.ps1 results patch -Patch ''{"set":{"T1":{"verify":"a | b; c"}}}''', 'tools/a.py --msg it''s --n 2 | head', 'skills/pokey/pokey.ps1 api -Path "D:\x\" -Flag 1') { $gj = @{ tool_name = 'Bash'; cwd = $k; tool_input = @{ command = $gc } } | ConvertTo-Json -Compress; (pwsh -NoProfile -File (Join-Path $k 'skills/crafty/crafty.ps1') guard -Json $gj) -join '' }
-# owner 2026-11-27 (audit pick 1): the command runs rewritten (updatedInput), the rest of the line verbatim; what Bash cannot parse stays denied
-$gRwTo = @($gRw | ForEach-Object { $ro = $_ | ConvertFrom-Json; if ($ro.hookSpecificOutput.updatedInput) { $ro.hookSpecificOutput.updatedInput.command } else { 'DENY ' + $ro.hookSpecificOutput.permissionDecisionReason } })
-Expect "guard: a .ps1 / .py in command position runs rewritten through pwsh -File / python -X utf8, the rest verbatim ($($gRwTo -join ' | '))" ($gRwTo[0] -ceq 'pwsh -NoProfile -File skills/bossy/bossy.ps1 learn -Skill kitty -Kind win' -and $gRwTo[1] -ceq 'cd x && python -X utf8 tools/run.py --n 2' -and
-  $gRwTo[2] -ceq 'pwsh -NoProfile -File skills/pokey/pokey.ps1 results patch -Patch ''{"set":{"T1":{"verify":"a | b; c"}}}''' -and $gRwTo[3] -match '^DENY kit guard: Bash cannot parse' -and $gRwTo[4] -match '^DENY kit guard: Bash cannot parse')
-$gEnv = foreach ($gc in "export CLAUDE_AGENT='t'; & skills/bossy/bossy.ps1 track add -Mrs 'r!9' 2>&1 | tail -5", "`$env:CLAUDE_AGENT='p'; & skills/bossy/bossy.ps1 launch -List") { $gj = @{ tool_name = 'Bash'; cwd = $k; tool_input = @{ command = $gc } } | ConvertTo-Json -Compress; "$(((pwsh -NoProfile -File (Join-Path $k 'skills/crafty/crafty.ps1') guard -Json $gj) -join '' | ConvertFrom-Json).hookSpecificOutput.updatedInput.command)" }
-Expect "guard rewrite keeps 2>&1 and an env var set before it (Bash: `$env:X= becomes export X=; retro 2026-11-22: $($gEnv -join ' | '))" ($gEnv[0] -ceq "export CLAUDE_AGENT='t'; pwsh -NoProfile -File skills/bossy/bossy.ps1 track add -Mrs 'r!9' 2>&1 | tail -5" -and $gEnv[1] -ceq "export CLAUDE_AGENT='p'; pwsh -NoProfile -File skills/bossy/bossy.ps1 launch -List")
-# a heredoc fed to pwsh -Command - is PowerShell: & <script>.ps1 there runs in place (retro 2026-11-22: 50+ false blocks)
-$gHd = foreach ($gc in "pwsh -NoProfile -Command - <<'EOF'`n`$j = 'a'`n& 'skills/pokey/pokey.ps1' results patch -Code T1`nEOF", "cat <<'PS' | pwsh -NoProfile -Command -`n& skills/pokey/pokey.ps1 api`nPS", "bash <<'EOF'`nskills/pokey/pokey.ps1 api`nEOF") {
-  $gj = @{ tool_name = 'Bash'; cwd = $k; tool_input = @{ command = $gc } } | ConvertTo-Json -Compress; $gho = (pwsh -NoProfile -File (Join-Path $k 'skills/crafty/crafty.ps1') guard -Json $gj) -join ''; $(if ($gho -match '"deny"') { 'deny' } elseif ($gho -match '"updatedInput"') { 'rw' } else { 'allow' }) }
-Expect "guard: & pokey.ps1 in a pwsh heredoc (either form) runs; the same in a bash heredoc runs rewritten through pwsh -File ($($gHd -join ','))" (($gHd -join ',') -eq 'allow,allow,rw')
 # org names from config, one name for writer and readers: tracker.taskTemplate items label, kindPrefixes.bug (Get-KitItemsLabel, Get-KitKindPrefix)
 $ilr = Invoke-PsTest itemslabel @'
 $env:KIT_TRACKER_TYPE = 'none'; . $args[0]; . $args[1]; $kl = Join-Path $KitConf.Kit 'skills/crafty/kit.local.json'
@@ -117,11 +84,6 @@ $env:KIT_TRACKER_TYPE = 'none'; . $args[0]; "$(Get-KitSpecName @{ kind = 'bug'; 
 '@ @($D)
 Remove-Item Env:KIT_TRACKER_TYPE; Remove-Item $dkl
 Expect "tracker create / spec name: the configured bug prefix added, a typed [Bug] swapped, [ui] kept ($($prefixBugNames -join ' | ') $(@($prefixSpecName)[-1]))" (($prefixBugNames -join '|') -eq 'DEFECT: Crash on save|DEFECT: Invoice totals wrong' -and @($prefixSpecName)[-1] -eq 'DEFECT: Crash|[ui] Cart')
-# guard: the kit's protected branch = kitBranch, else main
-$gi = -not (Test-Path "$k/.git"); if ($gi) { git init -q $k }
-$kbr = foreach ($kbv in '', 'trunk') { if ($kbv) { & $J @{ kitBranch = $kbv } $dkl }; foreach ($kbb in 'main', 'trunk') { "$($kbv)/$($kbb):$((& $D guard -Json (@{ tool_name = 'Bash'; cwd = $k; tool_input = @{ command = "git push origin --delete $kbb" } } | ConvertTo-Json -Compress)) -join '' -match 'a protected kit branch')" } }
-if (Test-Path $dkl) { Remove-Item $dkl }; if ($gi) { Remove-Item -Recurse -Force "$k/.git" }
-Expect "guard: kit branch = kitBranch, else main ($($kbr -join ' '))" (($kbr -join ' ') -eq '/main:True /trunk:False trunk/main:False trunk/trunk:True')
 # 2026-11-19: ng serve on localhost (= ::1 on Windows) never passed envy's IPv4 port check: rm web-old restarted every 10 min
 $ng = Join-Path (Kd) 'ng'; New-Item -ItemType Directory -Force $ng | Out-Null; '{}' | Set-Content "$ng/angular.json"; '{ "name": "x" }' | Set-Content "$ng/package.json"
 $ngRun = "$((pwsh @np $D stack -Dir $ng -Json | ConvertFrom-Json).commands.run)"

@@ -260,9 +260,9 @@ function Resolve-KitInTestWrite([string]$Id, [string]$Raw, [string]$Status, [str
     $recs = @(Read-KitLog deploy-log -Since (Get-Date).AddDays(-30) | Where-Object { $_.event -eq 'record' -and $p -and ("$($_.target)" -ieq $p -or "$($_.at)" -eq $p) })
     if (-not $recs.Count) { throw "tracker: $Id not set: inTest only after a deploy: use promoted for merged work (deploy intest, or -Deployed <deploy record: its target or time>)" }
     # the record must list the task's tracked MRs (a recent record of the target for other MRs proves nothing about this task)
-    $bare = { param($m) foreach ($x in @("$m" -split '[,;\s]+' | Where-Object { $_ })) { $u = ConvertFrom-MrUrl $x; $r = if ($u) { "$(($u.repo -split '/')[-1])!$($u.n)" } else { $x -replace '^[\w./-]+/(?=[\w.-]+![0-9]+$)' }; if ($r -match '^(?<r>.+?)!(?<n>\d+)$') { "$(Get-KitRepoName $Matches.r)!$($Matches.n)".ToLower() } else { $r.ToLower() } } }; $tf = Read-KitState (Get-KitTaskFile $Id)
-    $mine = @(@(if ($tf.track -is [Collections.IDictionary]) { $tf.track.mrs } else { (Read-KitTracking).tasks[$Id].mrs }) | Where-Object { $_ } | ForEach-Object { & $bare $_ } | Select-Object -Unique)
-    $listed = @($recs | ForEach-Object { @($_.mrs) } | Where-Object { $_ } | ForEach-Object { & $bare $_ })
+    $tf = Read-KitState (Get-KitTaskFile $Id)
+    $mine = @(ConvertTo-KitMrKeys @(if ($tf.track -is [Collections.IDictionary]) { $tf.track.mrs } else { (Read-KitTracking).tasks[$Id].mrs }) | Select-Object -Unique)
+    $listed = @(ConvertTo-KitMrKeys @($recs | ForEach-Object { @($_.mrs) }))
     $miss = @($mine | Where-Object { $_ -notin $listed })
     if ($miss.Count) { throw "tracker: $Id not set: no deploy record of '$p' lists its MR(s) $($miss -join ', '): deploy record -Env <target> -Mrs ... first" } }
   'inTest'

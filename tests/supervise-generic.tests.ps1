@@ -11,7 +11,9 @@ $k = New-TestKit supgen; $O = Join-Path $k 'skills/bossy/bossy.ps1'
 $sd = Join-Path (Kd) 'sdb'; New-Item -ItemType Directory -Force $sd | Out-Null
 # use / kill are shell builtins (cmd or sh): a pwsh fake missed the 5 s hook limit under a loaded suite (timed out -> db skipped 5 min)
 $cap = Invoke-PsTest storage-cap @'
-$null = . $args[0] 6>$null; $sd = $args[1]; $db = @{ use = 'echo 43 7 30 SELECT big'; kill = "echo {id} >> `"$sd/killed.txt`"" }
+$null = . $args[0] 6>$null; $sd = $args[1]   # the 5 s hook limit is timed elsewhere: a cmd start under a loaded suite took longer (flaky skip)
+function Invoke-KitShellLine([string]$Cmd, [int]$Sec = 90) { if ($KitIsWindows) { Invoke-KitExe 'cmd.exe' @() $Sec "/d /s /c `"$Cmd`"" } else { Invoke-KitExe '/bin/sh' @('-c', $Cmd) $Sec } }
+$db = @{ use = 'echo 43 7 30 SELECT big'; kill = "echo {id} >> `"$sd/killed.txt`"" }
 $__cfg = [pscustomobject]@{ storage = [pscustomobject]@{ db = [pscustomobject]$db } }; $null = Invoke-KitStorageTick -Force; "nocap:$(-not (Test-Path "$sd/killed.txt"))"
 $db.maxGB = 5; $__cfg = [pscustomobject]@{ storage = [pscustomobject]@{ db = [pscustomobject]$db } }; $null = Invoke-KitStorageTick -Force; "cap:$("$(Get-Content "$sd/killed.txt")".Trim() -eq '43')"
 '@ @($O, $sd)

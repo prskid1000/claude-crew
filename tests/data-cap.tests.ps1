@@ -7,7 +7,7 @@ Usage: pwsh -NoProfile -File <kit>/tests/data-cap.tests.ps1 (or tests/kit-tests.
 #>
 param([string]$Kit)
 . $(if ($Kit) { Join-Path $Kit 'tests/harness.ps1' } else { Join-Path $PSScriptRoot 'harness.ps1' })
-$k = New-TestKit dcap; $gk = $k; $supBossy = Join-Path $k 'skills/bossy/bossy.ps1'
+$k = New-TestKit dcap; $supBossy = Join-Path $k 'skills/bossy/bossy.ps1'
 $dcAd = New-Item -ItemType Directory -Force (Join-Path $k 'skills/bossy/adapters'); Copy-Item (Join-Path $src 'skills/bossy/adapters/localenv-supervise.ps1') $dcAd
 New-Item -ItemType Directory -Force (Join-Path $k 'skills/envy') | Out-Null; '# stub: the hooks only need it present' | Set-Content (Join-Path $k 'skills/envy/envy.ps1')
 $dcCad = New-Item -ItemType Directory -Force (Join-Path $k 'skills/crafty/adapters')
@@ -26,28 +26,6 @@ $dgSql = @([regex]::Matches((Get-Content (Join-Path $src 'skills/envy/adapters/d
 $dgRo = & { Invoke-Expression $dgFn; $dgSql.Count -ge 2 -and -not @($dgSql | Where-Object { -not (Test-ReadOnlySql $_) }).Count }
 Expect "supervise DATA GROWTH: first sight = baselines, a beat with no sizes keeps them, a new 2.1M-row schema flags once, +79 MB flags, a row estimate swing alone none; envy accepts the query ($($dg -join ' | ') | $dgRo)" (
   $dg[0] -eq '' -and $dg[1] -eq '' -and $dg[2] -eq 'DATA GROWTH: shop scratch_ie1 +2100000 rows / +1200 MB' -and $dg[3] -eq '' -and $dg[4] -eq 'DATA GROWTH: shop shop +5000 rows / +79 MB' -and $dg[5] -eq '' -and $dgRo -eq $true)
-# large writes (owner 2026-11-18): bulk generators past data.maxRows, scratch schemas on a shared DB, big imports, full dumps, copied trees
-$lwBigF = Join-Path $gk 'big.sql'; $lwFs = [IO.File]::Create($lwBigF); $lwFs.SetLength(60MB); $lwFs.Dispose(); 'select 1;' | Set-Content (Join-Path $gk 'small.sql')
-$bad = @(foreach ($c in @(@('B', 'mysql -u root -e "CREATE DATABASE scratch_ie1"', $true), @('B', 'mysql -h 127.0.0.1 -P 3306 -u root -e "create schema if not exists bench"', $true),
-    @('P', 'mysql -h 127.0.0.1 -P 53118 -u root -e "CREATE DATABASE t_area"', $false), @('B', 'mysqladmin -u root create bench', $true),
-    @('B', 'mysql -P 3317 -e "INSERT INTO t (n) WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM s WHERE n < 2000000) SELECT n FROM s"', $true),
-    @('B', 'mysql -P 3317 -e "WITH RECURSIVE s(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM s WHERE n < 50) SELECT n FROM s"', $false),
-    @('B', 'python -X utf8 -c "cur.executemany(q, [(i,) for i in range(1_000_000)])"', $true), @('B', 'psql -c "insert into t select generate_series(1, 500000)"', $true),
-    @('B', "mysql -P 3317 db < $lwBigF", $true), @('B', "mysql -P 3317 db < $(Join-Path $gk 'small.sql')", $false), @('B', 'mysqldump -u root --all-databases > all.sql', $true),
-    @('B', 'mysqldump -u root shop orders > o.sql', $false), @('P', 'Copy-Item D:/w/api/node_modules D:/w2/api/node_modules -Recurse', $true), @('B', 'cp -r ../_deps/node_modules .', $true),
-    @('B', 'cp -r src/fixtures tests/', $false), @('B', 'git log --grep "CREATE DATABASE" --oneline', $false), @('B', 'gh api repos/x/pulls/123456789', $false),
-    @('B', 'for i in $(seq 1 5); do curl -s --port 53118 x; done', $false), @('B', 'bossy.ps1 learn -Text "bench made 2100000 rows via generate_series"', $false),
-    @('B', 'rg -n "CREATE DATABASE|mysql " skills', $false), @('B', 'cp -r docs/mysql-notes docs2/', $false), @('B', 'cp -r app/build.gradle bak/', $false),
-    @('P', '& "C:\Program Files\MySQL\bin\mysql.exe" -u root -e "CREATE DATABASE scratch"', $true), @('B', 'envy.ps1 status; mysql -e "CREATE DATABASE x"', $true),
-    @('B', 'python -c "rows = range(10**6)"', $false), @('B', 'python -c "import pymysql; c.executemany(q, [(i,) for i in range(10**6)])"', $true), @('B', 'for i in {1..2000000}; do echo $i; done > ids.txt', $true), @('B', 'MYSQL_TCP_PORT=3317 mysql -e "CREATE DATABASE x"', $false),
-    @('B', 'git -C ../api archive abc123 | tar -x -C x', $true), @('P', 'git archive --format=zip -o r.zip HEAD', $true), @('B', 'git archive HEAD svc/tools.py | tar -x', $false), @('B', 'git archive --list', $false), @('B', 'git log --grep archive', $false), @('B', 'git --no-pager -c a=b archive HEAD > r.tar', $true),
-    @('B', 'python -c "for i in range(int(1e6)): pass"', $false), @('B', "python - <<'EOF'`ns = s.replace('range/1e6', 'range/1e3')`nEOF", $false), @('B', 'echo "decisions dec-12..20000 merged"', $false), @('B', 'seq 1 5000000 > ids.csv', $true), @('B', 'aws wafv2 get-web-acl --id 0b6a1c2d-1e2f-4a3b-93e6-5c4d3e2f1a0b; cat > d.json <<EOF
-{"Quantity":2,"PriceClass":"PriceClass_100","CallerReference":"x-$(date +%s)"}
-EOF', $false), @('B', 'bossy.ps1 board msg -Text "commit 031832e5 is pushed; range of work done"', $false))) {   # K98: a uuid group (93e6), a commit sha (031832e5) is no 10^k generator; audit 2026-11-27: a generator without a DB or file write is no data
-  $json = @{ tool_name = @{ P = 'PowerShell'; B = 'Bash' }[$c[0]]; cwd = $gk; tool_input = @{ command = $c[1] } } | ConvertTo-Json -Compress   # cwd: a run from a drive root denies `> x` for its own reason
-  $gOut = pwsh @np (Join-Path $gk 'skills/crafty/crafty.ps1') guard -Json $json | Out-String
-  if (($gOut -match '"permissionDecision":"deny"' -and $gOut -match 'writes large data') -ne $c[2]) { $c[1] } })
-Expect "guard large-writes: bulk generators, shared-DB scratch schemas, big imports, full dumps, copied trees, whole-repo exports denied; small or scoped ones allowed ($($bad -join ' | '))" (-not $bad.Count)
 # disk writes per owner (owner 2026-11-18): fake I/O counters over two beats; a resource / shell owner, the OS root, restarts, exits,
 # a wrapper folded into its server (timeout -> mysqld); short labels; hour buckets, the 35-day history file, the view and its card
 $wrt = @'

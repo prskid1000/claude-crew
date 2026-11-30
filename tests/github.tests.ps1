@@ -112,6 +112,8 @@ $it4 = (pwsh @np $Dc tracker create -Key qa-fx-tracker-intest4 -List L1 -Name 'T
 $null = pwsh -NoProfile -Command ". '$(Join-Path $ki 'skills/crafty/lib.ps1')'; Update-KitTaskIndex '$it4' { param(`$x) `$x.track = @{ task = '$it4'; mrs = @('web!5,web!6') } }" 2>&1
 Add-Content -LiteralPath (Join-Path $ki '.state/deploys.jsonl') -Value (@{ at = (Get-Date).ToString('s'); event = 'record'; target = 'prodx'; mrs = @('https://git.example.com/grp/webapp/-/merge_requests/5', 'webapp!6') } | ConvertTo-Json -Compress); $itN1 = pwsh @np $Dc tracker status $it4 inTest -Deployed prodx 2>&1 | Out-String; $itN1c = $LASTEXITCODE
 Expect "inTest match: a comma string tracked, URL and alias-named repo listed: allowed ($($itN1.Trim() -replace '\s+', ' '))" ($itN1c -eq 0 -and $itN1 -notmatch 'not set' -and (pwsh @np $Dc tracker view $it4 | ConvertFrom-Json).status -eq 'in test')
+$mk = & { . (Lib); (ConvertTo-KitMrKeys @('grp/web!5', 'https://h.example/grp/web/-/merge_requests/5', 'WEB!5, web!6')) -join ' ' }
+Expect "ConvertTo-KitMrKeys: a group path, a URL, an upper-case name and a comma list give one key per MR ($mk)" ($mk -eq 'web!5 web!5 web!5 web!6')
 Expect "a raw board name prints the kit role it maps to ($($itEcho.Trim()))" ($itEcho -match "'failed testing' -> failedTesting")
 $ip = (pwsh @np $Dc tracker create -Key qa-fx-tracker-intest-p -List L1 -Name 'P intest' -Description 'd' | ConvertFrom-Json).id
 $ic = (pwsh @np $Dc tracker create -Key qa-fx-tracker-intest-c -List L1 -Name 'C intest' -Description 'd' -Parent $ip | ConvertFrom-Json).id

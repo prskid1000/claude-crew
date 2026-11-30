@@ -39,6 +39,19 @@ unpublished items -> `pokey.ps1 finalize` (`bossy.ps1 recover`).
   mandate }` (its Prepare agent builds the run: pokey L1 Selection; `target` = an env or a `qa.targets` group), or a ready
   `{ runDir, kitDir }` -> `launch` record -> E1. Its log lists the tasks left out (not live, no testing doc, no target).
 
+## Note audit (checky verify, testy.js)
+- PASS_WITH_NOTE is legitimate ONLY for (a) guide text outdated by later intended work while the intent holds, or (b) a purely
+ cosmetic difference with correct behaviour.
+- DEFECT: 5xx or unexpected 4xx, crash, stuck flow, data changed wrongly or not saved, wrong records, broken navigation, a missing
+ screen the feature needs, in the guide's scope or not. NOT defects: test-data/setup notes, tester mistakes, intended decisions,
+ platform limits, config missing on the target, guide-conditional checks whose condition does not hold (unless that is the defect).
+- NOT EXERCISED (neither defect nor pass): a part of Expected never exercised (a path not triggered, API-only because the UI was not
+ reached): defect=false, notExercised=true, part, unreachable=true when the needed screen/endpoint is missing; it becomes its own
+ check (<id>n: NOT_TESTED, FAIL when unreachable). Never leave it inside a note.
+- Return per note check {id, defect, reason, own (true = this task's expected behaviour)} plus notExercised/part/unreachable;
+ defects only in findings -> newDefects (screen, what_was_done, observed with the failing call, evidence names in the package's shots|evidence folders).
+- Read evidence and code, GET-only API calls; change nothing.
+
 ## testy.js args
 ```
 args, one of:
