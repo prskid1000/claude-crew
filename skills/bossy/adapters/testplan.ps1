@@ -8,7 +8,7 @@ Usage: bossy.ps1 plan -Workflow testy (-RunDir <dir> | -Tasks <ids> [-Lane <lane
   Also: launch -Self for testy.js writes <runDir>/plan.json and prints its PLAN line; supervise hook Get-KitSuperviseFlagsPlan
   (TEST OVER P90); dashboard rows Get-KitPlanDayRows.
 Exit codes: 0 ok · 1 problem · 2 usage.
-Sections: L13 plan · L128 record · L157 watch
+Sections: L13 plan · L133 record · L165 watch
 #>
 # ---- plan: guide -> checks by kind, history -> minutes per check, pool + order + wall p50 / p90
 $script:KitPlanKinds = 'api', 'ui', 'app'
@@ -45,11 +45,11 @@ function Get-KitPlanRates($Rows, [string]$Model) {
   $setup = [double](Get-KitParam 'plan.setupMin'); $need = [int](Get-KitParam 'plan.minHistory'); $f90 = [double](Get-KitParam 'plan.p90Factor'); $o = @{}
   foreach ($k in $script:KitPlanKinds) {
     $d = [double](Get-KitParam "plan.minPerCheck.$k"); $rk = @($Rows | Where-Object { $_.dom -eq $k } | Sort-Object at)
-    $pm = @($rk | Where-Object { $Model -and "$($_.model)" -eq $Model }); $use = if ($pm.Count -ge $need) { $pm } else { $rk }
+    $pm = @($rk | Where-Object { $Model -and "$($_.model)" -eq $Model }); $byModel = $pm.Count -ge $need; $use = if ($byModel) { $pm } else { $rk }
     $v = [double[]]@($use | ForEach-Object { [math]::Max(0.05, ([double]$_.minutes - $setup) / [math]::Max(1.0, [double]$_.checks)) })
     if ($v.Count -ge $need) {
       $p50 = Get-KitPlanEwma $v; $p90 = [math]::Max((Get-KitQuantile $v 0.9), 1.2 * $p50); if ($v.Count -lt 5) { $p90 = [math]::Max($p90, $f90 * $p50) }
-      $o[$k] = @{ p50 = $p50; p90 = $p90; n = $v.Count; src = "history n=$($v.Count)$(if ($use -eq $pm) { ", model $Model" })" } }
+      $o[$k] = @{ p50 = $p50; p90 = $p90; n = $v.Count; src = "history n=$($v.Count)$(if ($byModel) { ", model $Model" })" } }
     else { $o[$k] = @{ p50 = $d; p90 = $d * $f90; n = $v.Count; src = "default $d min/check" } }
   }
   $o
@@ -65,8 +65,9 @@ function Get-KitPlanMakespan([double[]]$Mins, [int]$Pool) {   # longest first on
 }
 function Get-KitPlanCapacity([string]$Lane, [string]$Override) {   # seats the free RAM allows (pokey.ps1 seat capacity), else qa.lanes.<lane>.parallel, else 5
   foreach ($kv in @("$Override" -split '[,;]' | Where-Object { $_ -match '=' })) { $p = $kv -split '=', 2; if ($p[0].Trim() -eq $Lane -and $p[1] -as [int]) { return [int]$p[1] } }
+  $cf = [int](Get-KitSetting "qa.lanes.$Lane.parallel" 0); if ($cf -gt 0) { return $cf }   # a configured cap beats free RAM (testy.js par)
   $c = try { [int]((@(& $KitCmd.qa seat capacity -Kind $Lane *>&1 | ForEach-Object { "$_" }) -join "`n" | Select-String 'CAPACITY \S+ (\d+)').Matches[0].Groups[1].Value) } catch { 0 }
-  if ($c -gt 0) { $c } else { [int](Get-KitSetting "qa.lanes.$Lane.parallel" 5) }
+  if ($c -gt 0) { $c } else { 5 }
 }
 # items: @{ code; lane; guideFile; model } -> the plan object
 function Get-KitTestPlan($Items, [string]$Target, [string]$Model, [int]$Devices, [string]$Capacity) {
@@ -80,14 +81,16 @@ function Get-KitTestPlan($Items, [string]$Target, [string]$Model, [int]$Devices,
     $uses = @($script:KitPlanKinds | Where-Object { [int]$g[$_] })
     $tasks += [pscustomobject]@{ code = "$($it.code)"; lane = $lane; model = $mo; checks = [int]$g.checks; api = [int]$g.api; ui = [int]$g.ui; app = [int]$g.app
       p50 = [math]::Round($p50, 1); p90 = [math]::Round($p90, 1); basis = $(if ($unk) { "no doc: $dc checks assumed" } else { @($uses | ForEach-Object { "$_ $($rt[$_].src)" }) -join '; ' }); defaults = @($uses | Where-Object { $rt[$_].n -lt [int](Get-KitParam 'plan.minHistory') }) } }
-  $factor = Get-KitPlanWallFactor; $maxPool = [int](Get-KitParam 'plan.maxPool'); $pool = [ordered]@{}; $w50 = 0.0; $w90 = 0.0; $order = @()
+  $factor = Get-KitPlanWallFactor; $maxPool = [int](Get-KitParam 'plan.maxPool'); $pool = [ordered]@{}; $w50 = 0.0; $w90 = 0.0; $d50 = 0.0; $d90 = 0.0; $order = @()
   # lane-bound lanes (phones: one task per device) first, then the lanes with the most minutes; inside a lane the longest task first
   $lanes = @($tasks | Group-Object lane | Sort-Object @{ Expression = { if (Get-KitSetting "qa.lanes.$($_.Name).devices" $null) { 0 } else { 1 } } }, @{ Expression = { -($_.Group | Measure-Object p50 -Sum).Sum } })
   foreach ($l in $lanes) {
     $dev = [bool](Get-KitSetting "qa.lanes.$($l.Name).devices" $null)
-    $pl = if ($dev) { [math]::Max(1, $Devices) } else { [math]::Max(1, [math]::Min([math]::Min($l.Count, $maxPool), (Get-KitPlanCapacity $l.Name $Capacity))) }
+    $pl = if ($dev) { [math]::Max(1, [math]::Min($l.Count, $Devices)) } else { [math]::Max(1, [math]::Min([math]::Min($l.Count, $maxPool), (Get-KitPlanCapacity $l.Name $Capacity))) }
     $pool[$l.Name] = $pl; $order += @($l.Group | Sort-Object { -$_.p50 } | ForEach-Object code)
-    $w50 = [math]::Max($w50, (Get-KitPlanMakespan ([double[]]@($l.Group | ForEach-Object p50)) $pl)); $w90 = [math]::Max($w90, (Get-KitPlanMakespan ([double[]]@($l.Group | ForEach-Object p90)) $pl)) }
+    $m50 = Get-KitPlanMakespan ([double[]]@($l.Group | ForEach-Object p50)) $pl; $m90 = Get-KitPlanMakespan ([double[]]@($l.Group | ForEach-Object p90)) $pl
+    if ($dev) { $d50 += $m50; $d90 += $m90 } else { $w50 = [math]::Max($w50, $m50); $w90 = [math]::Max($w90, $m90) } }   # device lanes run in turn (testy.js), the rest in parallel
+  $w50 = [math]::Max($w50, $d50); $w90 = [math]::Max($w90, $d90)
   $w50 = [math]::Round($w50 * $factor, 1); $w90 = [math]::Round([math]::Max($w90 * $factor, $w50), 1)
   $mp = [double](Get-KitParam 'plan.marginPct'); $budget = [int][math]::Ceiling($w90 + [math]::Max([double](Get-KitParam 'plan.marginFloorMin'), $w90 * $mp / 100))
   $dflt = @($tasks | ForEach-Object defaults | Select-Object -Unique)
@@ -110,8 +113,10 @@ function Get-KitLaunchPlanLines($A, [string]$RunDir) {
   try {
     if (-not $RunDir -or -not (Test-Path -LiteralPath (Join-Path $RunDir 'run.json'))) { return @() }
     $it = @(Get-KitPlanItems $RunDir @() '' @($A.only | Where-Object { $_ })); if (-not $it.Count) { return @() }
-    $p = Get-KitTestPlan $it "$($A.target)" "$(Get-KitSetting 'models.test' '')" ([int]$(if ($A.lanes) { @($A.lanes).Count } else { 0 })) ''
-    [IO.File]::WriteAllText((Join-Path $RunDir 'plan.json'), ($p | ConvertTo-Json -Depth 8)); @("PLAN $($p | ConvertTo-Json -Compress -Depth 8)", $p.line)
+    $cap = @($A.Keys | Where-Object { $_ -match '^\w+Parallel$' -and [int]$A[$_] -gt 0 } | ForEach-Object { "$($_ -replace 'Parallel$', '')=$($A[$_])" }) -join ','   # testy's own <lane>Parallel args
+    $p = Get-KitTestPlan $it "$($A.target)" "$(Get-KitSetting 'models.test' '')" ([int]$(if ($A.lanes) { @($A.lanes).Count } else { 0 })) $cap
+    [IO.File]::WriteAllText((Join-Path $RunDir 'plan.json'), ($p | ConvertTo-Json -Depth 8)); $c = [ordered]@{ order = $p.order; pool = $p.pool; wallP50 = $p.wallP50; wallP90 = $p.wallP90; budgetMin = $p.budgetMin; basis = $p.basis; levers = @($p.levers | Select-Object -First 2); tasks = @($p.tasks | ForEach-Object { [ordered]@{ code = $_.code; checks = $_.checks; p50 = $_.p50; p90 = $_.p90 } }) }
+    @("PLAN $($c | ConvertTo-Json -Compress -Depth 5)", $p.line)   # the relay stays short: only what testy.js reads
   } catch { @() }
 }
 function Invoke-Plan {
@@ -136,7 +141,10 @@ function Get-KitPlanItemTimes([string]$Dir, $RunStart) {   # the tester's first 
 function Add-KitPlanRecord([string]$RunDir) {
   $rj = try { Get-Content -LiteralPath (Join-Path $RunDir 'run.json') -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json } catch { $null }; if (-not $rj) { 'plan -Record: no run.json'; exit 1 }
   $run = Split-Path $RunDir -Leaf; $pj = try { Get-Content -LiteralPath (Join-Path $RunDir 'plan.json') -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json } catch { $null }
-  $rs = try { [datetime]"$($rj.started)" } catch { $null }; $done = @(Read-KitLog qa-times (Get-KitNow).AddDays(-90) | Where-Object { "$($_.qaRun)" -eq $run -and $_.event -eq 'item' } | ForEach-Object code)
+  $rs = try { [datetime]"$($rj.started)" } catch { $null }
+  $ls = @(Read-KitJsonFiles (Get-KitPath launches) 'self-*.json' | Where-Object { "$($_.run)" -eq "$run" -or "$($_.run)" -like "$run-w*" } | ForEach-Object { [datetime]$_.at } | Sort-Object -Descending)[0]
+  if ($ls -and (-not $rs -or $ls -gt $rs)) { $rs = $ls }   # this launch: an item an earlier launch started counts from here
+  $done = @(Read-KitLog qa-times (Get-KitNow).AddDays(-90) | Where-Object { "$($_.qaRun)" -eq $run -and $_.event -eq 'item' } | ForEach-Object code)
   $maxMin = 480; $n = 0; $last = $null; $mins = 0.0
   foreach ($it in @($rj.items)) {
     $dir = Join-Path $RunDir "$($it.code)"; if (-not (Test-Path -LiteralPath $dir) -or "$($it.code)" -in $done) { continue }
@@ -150,7 +158,7 @@ function Add-KitPlanRecord([string]$RunDir) {
     $n++; $mins += $tm.minutes; if (-not $last -or $tm.end -gt $last) { $last = $tm.end } }
   if ($n -and $rs -and $last) {
     $wall = [math]::Round(($last - $rs).TotalMinutes, 1)
-    if ($wall -gt 0 -and $wall -le 2 * $maxMin) { Write-KitLog qa-times run ([ordered]@{ qaRun = $run; tasks = $n; minutes = $wall; taskMinutes = [math]::Round($mins, 1); p50 = $(if ($pj) { [double]$pj.wallP50 } else { $null }); p90 = $(if ($pj) { [double]$pj.wallP90 } else { $null }); pool = $(if ($pj) { ($pj.pool | ConvertTo-Json -Compress) } else { '' }) }) } }
+    if ($wall -gt 0 -and $wall -le 2 * $maxMin) { Write-KitLog qa-times run ([ordered]@{ qaRun = $run; tasks = $n; minutes = $wall; taskMinutes = [math]::Round($mins, 1); p50 = $(if ($pj) { [double]$pj.wallP50 / $(if ([double]$pj.wallFactor -gt 0) { [double]$pj.wallFactor } else { 1.0 }) } else { $null }); p90 = $(if ($pj) { [double]$pj.wallP90 } else { $null }); pool = $(if ($pj) { ($pj.pool | ConvertTo-Json -Compress) } else { '' }) }) } }
   "plan recorded: $run $n task(s), $([math]::Round($mins, 1)) task-minutes$(if ($pj) { "; wall predicted p50 $($pj.wallP50) p90 $($pj.wallP90) min" } else { '; no plan.json: nothing to compare' })"
 }
 
@@ -162,7 +170,8 @@ function Get-KitPlanOverrun([datetime]$Now) {
       $dir = Join-Path $pf.DirectoryName "$($t.code)"; if (-not (Test-Path -LiteralPath $dir)) { continue }
       $ev = Join-Path $dir 'evidence'; $any = @(Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue | ForEach-Object CreationTime)
       if (-not $any.Count -or (Test-Path -LiteralPath (Join-Path $dir 'results.json'))) { continue }   # not started, or its result is written
-      $m = [int]($Now - ($any | Measure-Object -Minimum).Minimum).TotalMinutes; $quiet = [int]($Now - (Get-ChildItem -LiteralPath $dir -Recurse -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime).TotalMinutes
+      $lf = Get-ChildItem -LiteralPath $dir -Recurse -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -First 1; if (-not $lf) { continue }   # nothing written yet
+      $m = [int]($Now - ($any | Measure-Object -Minimum).Minimum).TotalMinutes; $quiet = [int]($Now - $lf.LastWriteTime).TotalMinutes
       if ($m -gt [double]$t.p90 -and $quiet -lt 30) { [pscustomobject]@{ run = (Split-Path $pf.DirectoryName -Leaf); code = "$($t.code)"; min = $m; p50 = [double]$t.p50; p90 = [double]$t.p90; basis = "$($t.basis)" } } } }
 }
 function Get-KitSuperviseFlagsPlan([switch]$AutoFix, [datetime]$At = (Get-Date)) {

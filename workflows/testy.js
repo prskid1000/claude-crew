@@ -12,7 +12,7 @@ export const meta = {
 }
 
 // Sections: L16 args · L66 record-args · L86 prepare · L116 config · L145 prompts · L234 local · L262 app · L292 test-prompt ·
-//   L354 verify · L416 run-item · L595 pool · L617 budget · L668 run · L724 learn
+//   L354 verify · L416 run-item · L595 pool · L617 budget · L667 run · L724 learn
 // ---- args: the run's input
 // args (select form, short form { runDir, kitDir, only?, batch?, maxMinutes?, config? }, full run.json): skills/pokey/lead.md "testy.js args"
 // kit paths by name: the same names and values as skills/crafty/kit.example.json _paths (kit-lint RUNTIME-MAP keeps them equal)
@@ -51,7 +51,7 @@ const MODELS = {}, setStr = (o, src) => { for (const [k, v] of Object.entries(sr
 const tierModels = () => { for (const [k, v] of Object.entries(MT)) MODELS[k] = v in TIERS ? TIERS[v] : v }
 setStr(TIERS, (ARGS0.config || {}).tiers); tierModels()
 // test lanes: qa.lanes { <lane>: { kind, parallel, followUp, devices } }; unset = one web lane
-let QL = { web: { kind: 'web', parallel: 5 } }
+let QL = { web: { kind: 'web' } }   // parallel unset: the plan, else free RAM, else 5
 const jl = (k, s) => { try { return JSON.parse(new RegExp(`^${k} (\\{.*\\})`, 'm').exec(s)[1]) } catch { } }
 // SUM = launch -Self's fnv of its BUDGET / CONFIG lines
 const recOk = (s, plan) => /^RECORDED\b/m.test(s) && jl('CONFIG', s) && (!plan || jl('BUDGET', s)) && (/^SUM (\w+)/m.exec(s) || [])[1] === fnv((s.match(/^(BUDGET|CONFIG) \{.*\}/gm) || []).join('\n'))
@@ -294,7 +294,7 @@ LANE "${laneOf(it)}" (kind ${k}): drive it with the tools ${QA}/SKILL.md names f
 const CHECK = (it, extra = '') => `& '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -Check -FixNames${extra}`
 const CHECK_FAILS = 'It prints EXIT=1 (plus a FAILED line: it crashed, read the error) =evidence named in it is missing, a name it could not fix, duplicate check ids, a human testing doc row no check covers (give a check its row id or case), or a doc check without a screenshot (run it from the UI and capture it)'
 
-// the plan's numbers and speed levers for one tester (bossy.ps1 plan): pace, API-first, one login session
+// the plan's pace and levers for one tester (bossy.ps1 plan)
 let PLANJ = null
 const planBlock = (it) => { const t = PLANJ && (PLANJ.tasks || []).find((x) => x.code === it.code); return t ? `PLAN: about ${Math.round(t.p50)} min (p90 ${Math.round(t.p90)}) for ${t.checks} checks. Fastest safe path: ${(PLANJ.levers || []).slice(0, 2).join('; ')}. Past the p90 with checks left: record them NOT_TESTED with their cause rather than running on.` : '' }
 function testPrompt(it, L) {
@@ -624,10 +624,10 @@ const PLAN = [...R.items.map((it) => `checky/${it.model || PM('test')}:1,checky/
 const REC = await recordArgs(RUN0, R.runDir, 'Test', PLAN)
 takeConfig(REC)
 Object.assign(BUD, jl('BUDGET', REC)); BUD.unit = BUD.estimate / R.items.length
-// bossy.ps1 plan (launch -Self prints PLAN <json>): order, pool per lane, run budget = predicted p90 + margin; none (old launch, no history file): the old limits
+// launch -Self prints PLAN <json> (bossy.ps1 plan): order, pool, budget = p90 + margin; none: the old limits
 PLANJ = jl('PLAN', REC) || null
 if (PLANJ) {
- log(`${PLANJ.line}`)
+ log(`${PLANJ.line || (/^PLAN testy .*$/m.exec(REC) || [''])[0]}`)
  const at = (c) => { const i = (PLANJ.order || []).indexOf(c); return i < 0 ? 9999 : i }
  R = { ...R, items: [...R.items].sort((a, b) => at(a.code) - at(b.code)) }
 }
@@ -644,18 +644,17 @@ async function measure(phaseName) {
  const r = await runStep(`& ${ORCH} budget -Run '${RUN0}' -Json`, 'budget', phaseName).catch(() => null)
  try { const j = JSON.parse(r.output); BUD.spent = j.spent; BUD.min = j.minutes; BUD.guess = 0 } catch (e) {}
 }
-// wall-clock budget per launch (2026-11-25: "90 min" ran 4.5 h; owner 2026-11-30: a fixed cap does not fit): args.maxMinutes, else the plan's p90 + margin, else budget.runMinutes
+// wall-clock budget per launch (2026-11-25: "90 min" ran 4.5 h): args.maxMinutes, else the plan's p90 + margin, else budget.runMinutes
 const CAPMIN = +R.maxMinutes || (PLANJ && +PLANJ.budgetMin) || +BUD.runMinutes || 0
-// the first wave of a planned run starts at minute 0: no clock read (a step) for it
-let FREE = PLANJ && !R.maxMinutes ? Object.values(PLANJ.pool || {}).reduce((a, b) => a + b, 0) : 0
+let FREE = 0
 async function late(ph) {
  if (!CAPMIN || BUD.late) return !!BUD.late
- if (FREE > 0) { FREE--; return false }
  BUD.m = BUD.m || measure(ph).then(() => { BUD.m = null }); await BUD.m
  if (BUD.min >= CAPMIN && !BUD.late) { BUD.late = true; log(`TIME CAP ${BUD.min}/${CAPMIN} min: no new step; unstarted items -> next`) }
  return !!BUD.late
 }
 async function gate(phaseName) {   // before a new item; measures only near the stop line
+ if (FREE > 0) { FREE--; return true }   // the first wave of a planned run starts at minute 0
  if (CAPMIN && await late(phaseName)) return false
  if (BUD.stop || !BUD.cap) return !BUD.stop
  BUD.guess += BUD.unit
@@ -676,8 +675,9 @@ for (const l of lanes.filter((x) => x.items.length > 1 && !x.c.devices && !R[`${
  const r = await runStep(`& ${Q} seat capacity -Kind ${l.n}`, `capacity:${l.n}`, 'Test').catch(() => null)
  CAP[l.n] = +((/CAPACITY \S+ (\d+)/.exec((r && r.output) || '') || [])[1]) || 0
 }
-const par = (l) => R[`${l.n}Parallel`] || (PLANJ && PLANJ.pool && PLANJ.pool[l.n]) || l.c.parallel || CAP[l.n] || 5
+const par = (l) => R[`${l.n}Parallel`] || l.c.parallel || (PLANJ && PLANJ.pool && PLANJ.pool[l.n]) || CAP[l.n] || 5
 const devLanes = lanes.filter((l) => l.c.devices && l.items.length)
+if (PLANJ && !R.maxMinutes) FREE = lanes.filter((l) => l.items.length && !(l.c.devices && NODEV)).reduce((a, l) => a + Math.min(l.c.devices ? LANES.length : par(l), l.items.length), 0)   // first-wave gates: no clock read
 if (devLanes.length && !LANES.length && !NODEV) throw new Error(`${devLanes.map((l) => l.n).join(', ')} items need args.lanes (one per device + its login; agents lease and boot them) or devices: none`)
 log(`verify ${VERIFY ? 'on' : 'off'}, learn ${LEARN}`)
 log(`run ${R.runDir}: ${lanes.map((l) => `${l.n} ${l.items.length} (${l.c.devices ? `${LANES.length} devices` : `x${par(l)}`})`).join(', ')}`)
@@ -717,7 +717,7 @@ await measure('Test')
 if (LANES.length) await runStep(`& ${ORCH} release -Agent '${LANES.map(LEASE).join(',')}' -Reason 'agent finished'`, 'release:lanes', 'Close').catch(() => null)   // backstop: idempotent
 // the run's seat logins are deactivated (a crashed run: bossy.ps1 cleanup deactivates idle ones)
 await runStep(`& ${Q} seat cleanup -RunDir '${R.runDir}'`, 'seat-logins', 'Close').catch(() => null)
-// actual against predicted minutes per task -> .state/qa-times.jsonl: the next plan and the dashboard learn from it
+// actual vs predicted minutes -> .state/qa-times.jsonl (the next plan learns)
 await runStep(`& ${ORCH} plan -Record -RunDir '${R.runDir}'`, 'plan-record', 'Close').catch(() => null)
 log('DONE: ' + all.map((r) => r.summary || (r.skipped ? `${r.code}: skipped (other worker)` : `${r.code}: ${r.error}`)).join(' | '))
 
