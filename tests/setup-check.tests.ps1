@@ -1,0 +1,103 @@
+#Requires -Version 7
+<#
+setup-check.tests.ps1: bossy.ps1 setup -Check / -Size / -Services / -FromTemplate and backup-local / restore-local on fixture machines (16 / 24 / 32 / 64 GB), no secret in any output, SETUP.md names every check.
+Usage: pwsh -NoProfile -File <kit>/tests/setup-check.tests.ps1 (or tests/kit-tests.ps1 -Area setup-check).
+Exit codes: 0 pass · 1 a check failed.
+#>
+. (Join-Path $PSScriptRoot 'harness.ps1')
+$k = New-TestKit setupchk; $O = Join-Path $k 'skills/bossy/bossy.ps1'
+Copy-Item (Join-Path $src 'skills/bossy/adapters/setup-check.ps1') (Join-Path $k 'skills/bossy/adapters/setup-check.ps1') -Force
+$root = Join-Path $env:TEMP 'setupchk'; New-Item -ItemType Directory -Force $root | Out-Null
+$SECRET = 'SECRETVALUE-9f3a'; $cf = Join-Path $k 'skills/crafty/kit.local.json'
+New-Item -ItemType Directory -Force (Join-Path $root 'repos/api/.git'), (Join-Path $k 'rules'), (Join-Path $k '.state/local-bench'), (Join-Path $k 'skills/pokey') | Out-Null
+$cfg = @{
+  reposRoot = 'C:/old/src'; worktreeRoots = @('C:/old/src-wt'); gitHostType = 'gitlab'
+  repos = @(@{ name = 'api'; checkout = (Join-Path $root 'repos/api') }, @{ name = 'web'; checkout = 'C:/old/src/web' })
+  pool = @{ size = 10 }; localOnly = @('rules/x.local.md')
+  localEnv = @{ envs = @{ rm = @{ lanes = @{ max = 3 }; services = @(@{ name = 'mysql'; port = 3305; ramGB = 2.5; start = 'mysqld' }, @{ name = 'api'; ramGB = 3 }) } }; defaults = @{ services = @() } }
+  models = @{ mode = 'mixed'; runOn = @{ devy = 'local'; revy = 'cloud' }; local = @{ baseUrl = 'http://x'; token = $SECRET; maxConcurrent = 1 } }
+  tracker = @{ type = 'none'; token = $SECRET }; qa = @{ lanes = @{ web = @{ kind = 'web' } } }
+  logs = @{ path = 'C:/Users/owner/logs' }; other = @{ dir = 'E:/odd/place' }
+}
+Set-JsonFile $cf $cfg 8
+Set-JsonFile (Join-Path $k 'skills/pokey/targets.local.json') @{ test = @{ url = 'https://t.example'; user = 'u1'; password = $SECRET } }
+function Run-Setup([string[]]$a) { $r = Invoke-TestScript $O setup @a; $r }
+function Rows($mach) { (Run-Setup '-Size', '-Preset', '', '-Machine', $mach, '-Json').out | ConvertFrom-Json }
+# -Size: one preset per class, picked by RAM; counts and model tiers per class
+$sz = @{}; foreach ($g in 16, 24, 32, 64) { $r = Invoke-TestScript $O setup -Size -Json -Machine "{`"ramGB`":$g,`"freeGB`":500}"; $sz[$g] = try { $r.out | ConvertFrom-Json } catch { $null } }
+function Rec($g, $key) { @($sz[$g].rows | Where-Object key -eq $key)[0].rec }
+Expect "setup -Size: preset by RAM ($($sz[16].preset) $($sz[24].preset) $($sz[32].preset) $($sz[64].preset))" ($sz[16].preset -eq 'machine16' -and $sz[24].preset -eq 'machine24' -and $sz[32].preset -eq 'machine32' -and $sz[64].preset -eq 'machine64')
+Expect "setup -Size: pool slots 3 / 5 / 7 / 10 and lanes 1 / 1-2 / 2 / 3 ($((Rec 16 'pool.size')) $((Rec 24 'pool.size')) $((Rec 32 'pool.size')) $((Rec 64 'pool.size')); lanes $((Rec 16 'localEnv.envs.rm.lanes.max')) $((Rec 24 'localEnv.envs.rm.lanes.max')) $((Rec 32 'localEnv.envs.rm.lanes.max')) $((Rec 64 'localEnv.envs.rm.lanes.max')))" ((Rec 16 'pool.size') -eq 3 -and (Rec 24 'pool.size') -eq 5 -and (Rec 32 'pool.size') -eq 7 -and (Rec 64 'pool.size') -eq 10 -and (Rec 16 'localEnv.envs.rm.lanes.max') -eq 1 -and (Rec 24 'localEnv.envs.rm.lanes.max') -in 1, 2 -and (Rec 32 'localEnv.envs.rm.lanes.max') -eq 2 -and (Rec 64 'localEnv.envs.rm.lanes.max') -eq 3)
+Expect 'setup -Size: cheap tiers and the local model off below 48 GB, left alone at 64 GB' ((Rec 16 'models.mode') -eq 'cloud' -and (Rec 32 'models.mode') -eq 'cloud' -and (Rec 16 'models.tiers.claude.fast') -eq 'haiku' -and (Rec 64 'models.tiers.claude.strong') -eq 'opus' -and -not (@($sz[64].rows | Where-Object key -like 'models.runOn*').Count) -and (Rec 16 'models.runOn.devy') -eq 'cloud')
+Expect 'setup -Size: small machine keeps the gate floor, one browser seat, small-disk cleanup; builds queue instead of swapping' ((Rec 16 'gate.keepFreeGB') -eq 6 -and (Rec 64 'gate.keepFreeGB') -eq 10 -and (Rec 16 'cleanup.maxBrowserProfiles') -lt (Rec 64 'cleanup.maxBrowserProfiles') -and (Rec 16 'qa.lanes.web.parallel') -eq 1 -and (Rec 16 'idle.graceMinutes') -lt (Rec 64 'idle.graceMinutes'))
+$low = Invoke-TestScript $O setup -Size -Json -Machine '{"ramGB":64,"freeGB":60}'; $lj = $low.out | ConvertFrom-Json
+Expect 'setup -Size: under 100 GB free disk caps the pool at 3 slots' (@($lj.rows | Where-Object key -eq 'pool.size')[0].rec -eq 3)
+# -Apply: writes with a backup; -Preset overrides the RAM pick; dry run writes nothing
+$before = Get-Content $cf -Raw; $null = Invoke-TestScript $O setup -Size -Machine '{"ramGB":16}'
+Expect 'setup -Size without -Apply writes nothing' ((Get-Content $cf -Raw) -eq $before)
+$ap = Invoke-TestScript $O setup -Size -Apply -Machine '{"ramGB":16}'; $after = Get-Content $cf -Raw | ConvertFrom-Json
+Expect "setup -Size -Apply: pool 3, lanes 1, runOn local -> cloud, keys it does not own kept, a backup next to the file ($($ap.code))" ($after.pool.size -eq 3 -and $after.localEnv.envs.rm.lanes.max -eq 1 -and $after.models.runOn.devy -eq 'cloud' -and $after.reposRoot -eq 'C:/old/src' -and (Test-Path "$cf.bak"))
+Expect 'setup -Size: qa.lanes.api is not invented (existing-only keys)' (-not ($after.qa.lanes.PSObject.Properties.Name -contains 'api'))
+Set-JsonFile $cf $cfg 8
+$live = Invoke-PsTest livesize @'
+$null = . $args[0] 6>$null; $cfg = Get-Content $KitConf.ConfigFile -Raw | ConvertFrom-Json
+$plan = Get-KitSizePlan $cfg ([pscustomobject]@{ ramGB = 16; cores = 8; gpu = ''; vramGB = 0; freeGB = 500 }) ''
+$out = @(Set-KitSizePlan $cfg $plan 2)
+"kept:$($cfg.localEnv.envs.rm.lanes.max -eq 3 -and $cfg.pool.size -eq 10 -and ($out -match 'raise only').Count -ge 2)"
+"raised:$($cfg.gate.keepFreeGB -eq 6)"
+'@ @($O)
+Expect-Each $live 'setup -Size -Apply while runs are live never shrinks a count (kept lines say so): #' 'kept', 'raised'
+# -Check: layers, exit code = MISSING count, -Layer filter, no secret printed
+$ck = Invoke-TestScript $O setup -Check -Quick; $cj = Invoke-TestScript $O setup -Check -Quick -Json
+$items = try { ($cj.out -replace '(?s)^.*?(\[)', '$1' | ConvertFrom-Json) } catch { @() }
+Expect "setup -Check: a missing repo checkout is MISSING with its clone line, a present one PASS; exit code = missing count ($($ck.code))" (@($items | Where-Object { $_.id -eq 'L4.repo' -and $_.status -eq 'MISSING' -and $_.what -match 'web' }).Count -eq 1 -and @($items | Where-Object { $_.id -eq 'L4.repo' -and $_.status -eq 'PASS' }).Count -eq 1 -and $ck.code -eq @($items | Where-Object status -eq 'MISSING').Count)
+Expect 'setup -Check: base tools, local files and MANUAL steps are listed; nothing prints a secret' ($ck.out -match 'L1.git' -and $ck.out -match 'L0.localfile' -and $ck.out -match 'MANUAL' -and $ck.out -notmatch $SECRET -and $cj.out -notmatch $SECRET)
+$l1 = Invoke-TestScript $O setup -Check -Quick -Layer 1
+Expect 'setup -Check -Layer 1: only that layer' ($l1.out -match 'layer 1' -and $l1.out -notmatch 'layer 4' -and $l1.out -notmatch 'L4.repo')
+$sc = Invoke-PsTest healthline @'
+$null = . $args[0] 6>$null; Get-KitHealthLinesSetup
+'@ @($O)
+Expect "health: one line naming what is missing ($(($sc -join ' ').Substring(0, [math]::Min(80, ($sc -join ' ').Length))))" (($sc -join ' ') -match '^setup: \d+ missing' -and ($sc -join ' ') -match 'setup -Check')
+# services: native MySQL 8 on 3306, search missing, Redis in WSL, a taken port shifts, a wrong version gets the container
+Set-JsonFile $cf @{ localEnv = @{ envs = @{ a = @{ services = @(@{ name = 'mysql'; port = 3306; external = $true; version = '8.0'; ramGB = 2 }, @{ name = 'elasticsearch'; port = 9200; external = $true; ramGB = 1 }, @{ name = 'redis'; port = 6379; external = $true; ramGB = 0.2 }, @{ name = 'mailhog'; port = 1025; external = $true; ramGB = 0.1 }) }; b = @{ services = @(@{ name = 'mysql'; port = 3306; external = $true; version = '5.7'; ramGB = 2 }) } } } } 8
+$sv = (Invoke-TestScript $O setup -Services -Json -Detect '{"ports":[3306,1025],"services":["MySQL80"],"docker":[],"wsl":["Ubuntu","redis"],"versions":{"mysql":"8.0.36"}}').out | ConvertFrom-Json
+function Dec($e, $s) { @($sv | Where-Object { $_.env -eq $e -and $_.service -eq $s })[0] }
+Expect "setup -Services: MySQL 8 reused, search missing -> container, Redis in WSL reused, taken mail port shifted, version mismatch -> container ($((Dec a mysql).decision) $((Dec a elasticsearch).decision) $((Dec a redis).decision) $((Dec a mailhog).decision)/$((Dec a mailhog).port) $((Dec b mysql).decision))" ((Dec a mysql).decision -eq 'reuse' -and (Dec a elasticsearch).decision -eq 'docker' -and (Dec a redis).decision -eq 'reuse' -and (Dec a mailhog).decision -eq 'conflict' -and (Dec a mailhog).port -eq 1026 -and (Dec b mysql).decision -eq 'docker')
+$null = Invoke-TestScript $O setup -Services -Apply -Detect '{"ports":[3306,1025],"services":["MySQL80"],"versions":{"mysql":"8.0.36"}}'
+Set-JsonFile $cf @{ localEnv = @{ envs = @{ a = @{ services = @(@{ name = 'mysql'; port = 3306; external = $true; ramGB = 2 }) } } } } 8
+$sx = Invoke-TestScript $O setup -Check -Layer 5
+Expect 'setup -Check: a recorded service that is no longer listening is flagged (re-detected each run)' ($sx.out -match 'L5\.service' -or $sx.out -match 'L5\.services')
+# template: org kept, paths rewritten, owner-only dropped, secrets blanked, login stub names only, sized for 16 and 24 GB
+$td = Join-Path $root 'tpl'; New-Item -ItemType Directory -Force $td | Out-Null; Set-JsonFile (Join-Path $td 'kit.local.json') $cfg 8; Set-JsonFile (Join-Path $td 'targets.local.json') @{ test = @{ url = 'https://t.example'; user = 'u1'; password = $SECRET } }
+foreach ($g in 16, 24) {
+  Remove-Item (Join-Path $k 'skills/pokey/targets.local.json') -ErrorAction SilentlyContinue
+  $tp = Invoke-TestScript $O setup -FromTemplate (Join-Path $td 'kit.local.json') -Root 'D:/work/src' -Machine "{`"ramGB`":$g}" -Apply; $t = Get-Content $cf -Raw | ConvertFrom-Json; $stub = Get-Content (Join-Path $k 'skills/pokey/targets.local.json') -Raw
+  Expect "setup -FromTemplate $g GB: paths to D:/work/src and this home, models.local dropped, secrets blanked, org keys kept ($($tp.code))" ($t.reposRoot -eq 'D:/work/src' -and $t.repos[1].checkout -eq 'D:/work/src/web' -and $t.worktreeRoots[0] -match '^D:/work/src-wt$|/src-wt$' -and $t.logs.path -like "$(($HOME -replace '\\', '/'))/logs" -and -not ($t.models.PSObject.Properties.Name -contains 'local') -and $t.tracker.token -eq '' -and $t.tracker.type -eq 'none' -and $t.localOnly[0] -eq 'rules/x.local.md')
+  Expect "setup -FromTemplate $g GB: sized (pool $($t.pool.size), lanes $($t.localEnv.envs.rm.lanes.max)), runOn all cloud, an uninferable path is asked, nothing secret printed or written" ($t.pool.size -eq $(if ($g -eq 16) { 3 } else { 5 }) -and $t.localEnv.envs.rm.lanes.max -eq 1 -and $t.models.runOn.devy -eq 'cloud' -and $tp.out -match 'ASK path .*other\.dir' -and $tp.out -notmatch $SECRET -and ($stub -notmatch $SECRET) -and $stub -match '<fill>' -and $stub -match 'https://t.example' -and (Get-Content $cf -Raw) -notmatch $SECRET)
+}
+# backup-local / restore-local: encrypted, no plaintext on disk, caches left out, newer files kept
+Set-JsonFile $cf @{ localOnly = @('rules/x.local.md'); marker = 'PLAINTEXT-MARK' } 4
+[IO.File]::WriteAllText((Join-Path $k 'rules/x.local.md'), 'org rule PLAINTEXT-MARK'); [IO.File]::WriteAllText((Join-Path $k 'ROLES.local.md'), 'roles PLAINTEXT-MARK')
+[IO.File]::WriteAllText((Join-Path $k '.state/learning.jsonl'), '{"l":"PLAINTEXT-MARK"}'); [IO.File]::WriteAllText((Join-Path $k '.state/local-bench/big.txt'), 'bench PLAINTEXT-MARK')
+$bk = Join-Path $root 'b.kcb'; $env:KIT_BACKUP_PASSPHRASE = 'correct horse 42'
+$b1 = Invoke-TestScript $O backup-local -Out $bk; $raw = [IO.File]::ReadAllBytes($bk); $txt = [Text.Encoding]::UTF8.GetString($raw)
+Expect "backup-local: encrypted file (KCB1), no plaintext or passphrase in the file or output, bench folder left out ($($b1.out.Trim()))" ($b1.code -eq 0 -and $txt.StartsWith('KCB1', 'Ordinal') -and $txt -notmatch 'PLAINTEXT-MARK' -and $b1.out -notmatch 'correct horse' -and $b1.out -notmatch 'PLAINTEXT-MARK' -and $b1.out -match '6 file')
+$b2 = Invoke-TestScript $O backup-local -Out $bk
+Expect 'backup-local: refuses to overwrite a file without -Force' ($b2.code -ne 0 -and $b2.out -match 'exists')
+$keep = Get-Content (Join-Path $k 'ROLES.local.md') -Raw; Remove-Item (Join-Path $k 'ROLES.local.md'), (Join-Path $k 'rules/x.local.md'), (Join-Path $k '.state/learning.jsonl')
+$r1 = Invoke-TestScript $O restore-local -In $bk
+Expect "restore-local: files back with their contents ($($r1.out.Trim()))" ($r1.code -eq 0 -and (Get-Content (Join-Path $k 'ROLES.local.md') -Raw) -eq $keep -and (Test-Path (Join-Path $k '.state/learning.jsonl')) -and $r1.out -match '6 file')
+(Get-Item (Join-Path $k 'ROLES.local.md')).LastWriteTime = (Get-Date).AddHours(2); [IO.File]::WriteAllText((Join-Path $k 'ROLES.local.md'), 'newer local edit'); (Get-Item (Join-Path $k 'ROLES.local.md')).LastWriteTime = (Get-Date).AddHours(2)
+$r2 = Invoke-TestScript $O restore-local -In $bk
+Expect 'restore-local: a newer file on disk is kept, listed, exit 1' ($r2.code -eq 1 -and (Get-Content (Join-Path $k 'ROLES.local.md') -Raw) -eq 'newer local edit' -and $r2.out -match 'ROLES.local.md')
+$r3 = Invoke-TestScript $O restore-local -In $bk -Force
+Expect 'restore-local -Force: overwrites it' ($r3.code -eq 0 -and (Get-Content (Join-Path $k 'ROLES.local.md') -Raw) -eq $keep)
+$env:KIT_BACKUP_PASSPHRASE = 'wrong passphrase'; $r4 = Invoke-TestScript $O restore-local -In $bk -Force
+Expect 'restore-local: a wrong passphrase fails without writing' ($r4.code -ne 0 -and $r4.out -match 'wrong passphrase')
+Remove-Item Env:KIT_BACKUP_PASSPHRASE
+# SETUP.md names every check id (no drift between the doc and the script)
+$ids = [regex]::Matches([IO.File]::ReadAllText((Join-Path $src 'skills/bossy/adapters/setup-check.ps1')), "'(L\d\.[a-z]+)'") | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique
+$doc = [IO.File]::ReadAllText((Join-Path $src 'SETUP.md')); $gap = @($ids | Where-Object { $doc -notmatch [regex]::Escape($_) })
+Expect "SETUP.md names every check id ($($ids.Count) ids; missing: $($gap -join ' '))" ($ids.Count -gt 15 -and -not $gap.Count)
+foreach ($p in 'machine16', 'machine24', 'machine32', 'machine64') { Expect "SETUP.md has a row for preset $p" ($doc -match $p) }
+Complete-Tests
