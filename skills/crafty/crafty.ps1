@@ -19,8 +19,8 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  local claude|desktop|code|status [-Model] [-Print]  a client on the local model server
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
-Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1812 dir · L1822 checkpoint ·
-  L1862 prior · L1901 tracker · L1923 task spec · L2134 scope · L2182 host
+Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1817 dir · L1827 checkpoint ·
+  L1867 prior · L1906 tracker · L1928 task spec · L2139 scope · L2187 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -1135,17 +1135,22 @@ $script:rwCmd = $null; $script:rwWhy = @()
 function Set-GuardRewrite([string]$To, [string]$Why) { if ($To -and $To -ne $(if ($null -ne $script:rwCmd) { $script:rwCmd } else { $cmdIn })) { $script:rwCmd = $To; $script:rwWhy += $Why } }
 function Test-GuardKitCommand([string]$text) {   # every command of the line runs a kit script (cd, export, filters aside): its rewrite needs no prompt
   $kr = ([IO.Path]::GetFullPath("$script:KitRoot") -replace '\\', '/').TrimEnd('/') + '/'; $base = $here; $kit = 0
+  if ((StripDocs $text) -match '\$\(|`|[<>]\(') { return $false }   # a substitution runs inside double quotes too
   foreach ($seg in (Split-CommandSegments (StripDocs $text) $tn)) {
     if ($seg -match '^\s*\d*\s*>?\s*$' -or -not ($seg -match $segRx)) { continue }   # 2>&1 leaves '2>' and '1'
-    $w0 = $Matches[2].Trim('''"'); $rest = @($Matches[3].Trim() -split '\s+' | Where-Object { $_ })
+    $pre = @($Matches[1].Trim() -split '\s+' | Where-Object { $_ }); $w0 = $Matches[2].Trim('''"'); $rest = @($Matches[3].Trim() -split '\s+' | Where-Object { $_ })
     $leaf = ($w0 -replace '^.*[\\/]', '').ToLower() -replace '\.exe$', ''
+    $safeVar = '^(MSYS_NO_PATHCONV|MSYS2_ARG_CONV_EXCL|KIT_\w+|CLAUDE_\w+)='   # never PATH, PYTHON*, NODE_OPTIONS: they pick what runs
     if ($seg -match '>\s*(?!/dev/null|\$null)[^\s&|]') { return $false }   # writes a file: the person's rules decide
-    if ($w0 -match '^\w+=') { continue }
+    if (@($pre | Where-Object { $_ -notmatch "$safeVar|^(nohup|timeout|time|\d+[smh]?|-[\w-]+)$" }).Count) { return $false }   # sudo, env, xargs, exec, other variables
+    if ($w0 -match '^\w+=') { if ($w0 -notmatch $safeVar) { return $false }; continue }
+    if ($leaf -eq 'export') { if (@($rest | Where-Object { $_ -notmatch $safeVar }).Count) { return $false }; continue }
     if ($leaf -match '^(cd|pushd|set-location)$') { if ($rest -and ($to = Get-GuardPath $rest[0].Trim('''"') $base)) { $base = $to }; continue }
-    if ($leaf -match '^(export|echo|printf|cat|ls|head|tail|grep|wc|sort|uniq|cut|true|sleep|select-object|select-string|out-string|write-output|write-host)$') { continue }
+    if ($leaf -match '^(echo|printf|cat|ls|head|tail|grep|wc|cut|true|sleep|select-object|select-string|out-string|write-output|write-host)$') { continue }   # read-only (no sort -o, uniq OUT)
     $sp = if ($leaf -match '\.(ps1|py|mjs)$') { $w0 } elseif ($leaf -match '^(pwsh|powershell|python[\d.]*|py|node)$') {
-      $ri = 0; while ($ri -lt $rest.Count -and $rest[$ri] -match '^-' -and $rest[$ri] -notmatch '^-(c|Command|m|e|ec|enc\w*)$') { $ri += $(if ($rest[$ri] -cmatch '^-(X|W|ExecutionPolicy)$') { 2 } else { 1 }) }; if ($ri -lt $rest.Count -and $rest[$ri] -notmatch '^-') { $rest[$ri].Trim('''"') } }
-    if (-not $sp -or $sp -notmatch '\.(ps1|py|mjs)$' -or -not ($fp = Get-GuardPath $sp $base) -or -not ($fp -replace '\\', '/').StartsWith($kr, [StringComparison]::OrdinalIgnoreCase)) { return $false }
+      $ri = 0; while ($ri -lt $rest.Count -and $rest[$ri] -match '^-') { if ($rest[$ri] -notmatch '^-(X|W|NoProfile|NonInteractive|NoLogo|ExecutionPolicy|File|u|B|I)$') { return $false }   # --require, -e, -cwa: code from elsewhere
+        $ri += $(if ($rest[$ri] -cmatch '^-(X|W|ExecutionPolicy)$') { 2 } else { 1 }) }; if ($ri -lt $rest.Count) { $rest[$ri].Trim('''"') } }
+    if (-not $sp -or $sp -notmatch '\.(ps1|py|mjs)$' -or -not ($fp = Get-GuardPath $sp $base) -or ($fp -replace '\\', '/') -notmatch ('(?i)^' + [regex]::Escape($kr) + '(skills|tests|workflows)/')) { return $false }   # tracked kit scripts, never .runtime work files
     $kit++
   }
   $kit -gt 0
