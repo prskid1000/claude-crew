@@ -100,6 +100,13 @@ $itForge = pwsh @np $Dc tracker status $it2 inTest -Deployed ' Deploy-Intest ' 2
 $itOk = pwsh @np $Dc tracker status $it2 inTest -Deployed stage 2>&1 | Out-String; $itSt2 = (pwsh @np $Dc tracker view $it2 | ConvertFrom-Json).status
 Expect "tracker status inTest -Deployed <a recorded deploy target>: allowed, task in test; the internal proof padded or in other case from the CLI: refused ($itSt2)" ($itOk -notmatch 'only after a deploy' -and $itSt2 -eq 'in test' -and $itForge -match 'only after a deploy')
 $itEcho = pwsh @np $Dc tracker status $it1 'failed testing' 2>&1 | Out-String
+# the record must list the task's tracked MRs: the stage record above (no MRs) or one for another MR proves nothing about this task
+$it3 = (pwsh @np $Dc tracker create -Key qa-fx-tracker-intest3 -List L1 -Name 'T intest 3' -Description 'd' | ConvertFrom-Json).id; $null = pwsh @np $Dc tracker status $it3 review; $null = pwsh @np $Dc tracker status $it3 promoted
+$null = pwsh -NoProfile -Command ". '$(Join-Path $ki 'skills/crafty/lib.ps1')'; Update-KitTaskIndex '$it3' { param(`$x) `$x.track = @{ task = '$it3'; mrs = @('web!5', 'web!6') } }" 2>&1
+$itM0 = pwsh @np $Dc tracker status $it3 inTest -Deployed stage 2>&1 | Out-String; $itM0c = $LASTEXITCODE
+Add-Content -LiteralPath (Join-Path $ki '.state/deploys.jsonl') -Value (@{ at = (Get-Date).ToString('s'); event = 'record'; target = 'stage'; mrs = @('web!5') } | ConvertTo-Json -Compress); $itM1 = pwsh @np $Dc tracker status $it3 inTest -Deployed stage 2>&1 | Out-String
+Add-Content -LiteralPath (Join-Path $ki '.state/deploys.jsonl') -Value (@{ at = (Get-Date).ToString('s'); event = 'record'; target = 'stage'; mrs = @('grp/web!6') } | ConvertTo-Json -Compress); $itM2 = pwsh @np $Dc tracker status $it3 inTest -Deployed stage 2>&1 | Out-String; $itSt3 = (pwsh @np $Dc tracker view $it3 | ConvertFrom-Json).status
+Expect "tracker status inTest -Deployed <target>: refused until the target's records list every tracked MR of the task (an MR-less record, one MR of two), then allowed ($($itM0.Trim() -replace '\s+', ' ') | $($itM1.Trim() -replace '\s+', ' ') | $itSt3)" ($itM0c -ne 0 -and $itM0 -match "lists its MR\(s\) web!5, web!6" -and $itM1 -match "lists its MR\(s\) web!6" -and $itM1 -notmatch 'web!5,' -and $itM2 -notmatch 'not set' -and $itSt3 -eq 'in test')
 Expect "a raw board name prints the kit role it maps to ($($itEcho.Trim()))" ($itEcho -match "'failed testing' -> failedTesting")
 $ip = (pwsh @np $Dc tracker create -Key qa-fx-tracker-intest-p -List L1 -Name 'P intest' -Description 'd' | ConvertFrom-Json).id
 $ic = (pwsh @np $Dc tracker create -Key qa-fx-tracker-intest-c -List L1 -Name 'C intest' -Description 'd' -Parent $ip | ConvertFrom-Json).id

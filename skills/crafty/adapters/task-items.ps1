@@ -3,8 +3,8 @@
 # task Items checklists: write one (adapter verb checklist, else a description section), item holds (counts match the task
 # state), spec items, the parent's line per subtask; item text: lib.ps1 Format-KitItemText; rollup: bossy adapters/task-rollup.ps1;
 # tracker move / group (K54)
-# Sections: L8 items · L98 move · L142 status roles · L309 task text · L326 naming · L330 meta (dec-60, owner 2026-11-25) ·
-#   L497 track lines · L502 task ids · L529 tags · L633 order
+# Sections: L8 items · L98 move · L142 status roles · L316 task text · L333 naming · L337 meta (dec-60, owner 2026-11-25) ·
+#   L504 track lines · L509 task ids · L536 tags · L640 order
 # ---- items: checklists, holds, the parent's Items
 $script:KitItemsSigV = 'prune1'   # in every Items signature: a new value rewrites each list once (prunes lines older writers left)
 # a named checklist on a task ({ text; done }; items keyed by the text before the first ' · '; done = false unticks): adapter verb
@@ -256,8 +256,15 @@ function Resolve-KitInTestWrite([string]$Id, [string]$Raw, [string]$Status, [str
   $rk = if ($__trStatus.Contains($Status)) { $Status } else { Get-TrackerStatusKey $Raw $Scope }
   if ($Say -and $rk -and $rk -cne $Raw) { Write-Host "tracker: status '$Raw' -> $rk" }
   if ($rk -ne 'inTest') { return $Status }
-  $p = "$Proof".Trim(); if ($Proof -cne 'deploy-intest' -and -not @(Read-KitLog deploy-log -Since (Get-Date).AddDays(-30) | Where-Object { $_.event -eq 'record' -and $p -and ("$($_.target)" -ieq $p -or "$($_.at)" -eq $p) }).Count) {
-    throw "tracker: $Id not set: inTest only after a deploy: use promoted for merged work (deploy intest, or -Deployed <deploy record: its target or time>)" }
+  $p = "$Proof".Trim(); if ($Proof -cne 'deploy-intest') {
+    $recs = @(Read-KitLog deploy-log -Since (Get-Date).AddDays(-30) | Where-Object { $_.event -eq 'record' -and $p -and ("$($_.target)" -ieq $p -or "$($_.at)" -eq $p) })
+    if (-not $recs.Count) { throw "tracker: $Id not set: inTest only after a deploy: use promoted for merged work (deploy intest, or -Deployed <deploy record: its target or time>)" }
+    # the record must list the task's tracked MRs (a recent record of the target for other MRs proves nothing about this task)
+    $bare = { param($m) ("$m".Trim() -replace '^[\w./-]+/(?=[\w.-]+!\d+$)').ToLower() }; $tf = Read-KitState (Get-KitTaskFile $Id)
+    $mine = @(@(if ($tf.track -is [Collections.IDictionary]) { $tf.track.mrs } else { (Read-KitTracking).tasks[$Id].mrs }) | Where-Object { $_ } | ForEach-Object { & $bare $_ } | Select-Object -Unique)
+    $listed = @($recs | ForEach-Object { @($_.mrs) } | Where-Object { $_ } | ForEach-Object { & $bare $_ })
+    $miss = @($mine | Where-Object { $_ -notin $listed })
+    if ($miss.Count) { throw "tracker: $Id not set: no deploy record of '$p' lists its MR(s) $($miss -join ', '): deploy record -Env <target> -Mrs ... first" } }
   'inTest'
 }
 # lib.ps1 Invoke-KitOutbox: a queued status is checked again when sent (the task may have moved on meanwhile)
