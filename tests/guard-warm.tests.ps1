@@ -114,18 +114,18 @@ $env:KIT_GUARD_WARM = '0'; $ok0 = [IO.File]::ReadAllText($D); $put = { param($t)
 $env:KIT_GUARD_BYPASS = '1'; $cr2 = @($ins[2] | node $gc 2>&1); $rc2 = $LASTEXITCODE; Remove-Item Env:KIT_GUARD_BYPASS
 $nodeExe = (Get-Command node).Source; $path0 = $env:PATH; $env:PATH = Split-Path $nodeExe; $cr3 = @($ins[2] | & $nodeExe $gc 2>&1); $rc3 = $LASTEXITCODE; $env:PATH = $path0
 & $put "[Console]::Error.WriteLine('Authorization: Bearer SECRETX client_secret: SECRETY GITLAB_TOKEN=SECRETZ'); 'not json'; exit 0"; $cr4 = @($ins[2] | node $gc 2>&1); $rc4 = $LASTEXITCODE
-$env:KIT_GUARD_TIMEOUT_MS = '1500'; & $put 'Start-Sleep -Seconds 9'; $tin = $ins[2] -replace 'echo hi', 'echo slow'; $null = $tin | node $gc 2>&1; $rc5 = $LASTEXITCODE; $cr6 = @($tin | node $gc 2>&1); $rc6 = $LASTEXITCODE; Remove-Item Env:KIT_GUARD_TIMEOUT_MS
+$env:KIT_GUARD_TIMEOUT_MS = '1500'; & $put 'Start-Sleep -Seconds 9'; $tin = $ins[2] -replace 'echo hi', 'echo slow'; $cr5 = @($tin | node $gc 2>&1); $rc5 = $LASTEXITCODE; $null = $tin | node $gc 2>&1; $rc6 = $LASTEXITCODE; $cr7 = @($tin | node $gc 2>&1); $rc7 = $LASTEXITCODE; Remove-Item Env:KIT_GUARD_TIMEOUT_MS
 & $put $ok0; Remove-Item Env:KIT_GUARD_WARM
 $gl = @(Get-ChildItem -LiteralPath "$(pwsh -NoProfile -Command ". '$k/skills/crafty/lib.ps1'; Get-KitPath audit")".Trim() -Recurse -Filter guard.jsonl -ErrorAction SilentlyContinue | Get-Content); $glog = @($gl | ConvertFrom-Json | Where-Object event -eq 'crash')
 Expect "guard crash: blocked with exit 2 and the reason ($rc1 $($cr1 -join ' '))" ($rc1 -eq 2 -and "$cr1" -match 'kit guard crashed .*call blocked .*KIT_GUARD_BYPASS')
 Expect "guard crash: KIT_GUARD_BYPASS=1 lets the call through with a note ($rc2)" ($rc2 -eq 0 -and "$cr2" -match 'systemMessage.*unguarded')
-Expect "guard crash: no pwsh and non-JSON stdout block (secrets masked); a timeout passes once, logged; the same input slow again blocks ($rc3 $rc4 $rc5 $rc6 $cr4)" ($rc3 -eq 2 -and "$cr3" -match 'ENOENT' -and $rc4 -eq 2 -and "$cr4" -match 'Authorization \[redacted\]' -and "$gl $cr4" -notmatch 'SECRET[XYZ]' -and $rc5 -eq 0 -and $rc6 -eq 2 -and @($gl -match '"event":"timeout"').Count -ge 1)
+Expect "guard crash: no pwsh and non-JSON stdout block (secrets masked); a timeout blocks (the call did not run, retry), logged, a retry slow again too; a third time blocks as a crash ($rc3 $rc4 $rc5 $rc6 $rc7 $cr4)" ($rc3 -eq 2 -and "$cr3" -match 'ENOENT' -and $rc4 -eq 2 -and "$cr4" -match 'Authorization \[redacted\]' -and "$gl $cr4" -notmatch 'SECRET[XYZ]' -and $rc5 -eq 2 -and "$cr5" -match 'kit guard timed out .*run the same call again' -and "$cr5" -notmatch 'fail-closed' -and $rc6 -eq 2 -and $rc7 -eq 2 -and "$cr7" -match 'fail-closed' -and @($gl -match '"event":"timeout".*"letThrough":false').Count -ge 2)
 # a fresh test kit: its guard log holds only these
 Expect "guard crash: each logged as guard event crash, the switch marked ($($glog.Count))" ($glog.Count -eq 5 -and @($glog | Where-Object letThrough).Count -eq 1 -and $glog[0].tool -eq 'Bash' -and $gl[0] -match '"at":"[^"]+[+-]\d\d:\d\d"')
 $sv = pwsh @np (Join-Path $k 'skills/bossy/bossy.ps1') supervise 2>&1 | Out-String
 Expect "guard crash: supervise raises ACT with the count ($(([regex]::Match($sv, '.{0,20}guard crashed[^\r\n]{0,60}')).Value))" ($sv -match 'ACT.{0,40}guard crashed 5x')
 # K67r: a crafty.ps1 that does not load marks it once; the next calls start no server (the mark stays unchanged) until crafty.ps1 changes
-# cold calls below: no hook-time bound (a load timeout passes once with no answer, a second one on the same input is a crash)
+# cold calls below: no hook-time bound (a load timeout blocks once with no answer, a second one on the same input is a crash)
 $env:KIT_GUARD_TIMEOUT_MS = '120000'; & $mine | Stop-Process -ErrorAction SilentlyContinue; & $put "$ok0`nfunction Broken {"; $nlm = { @(Get-ChildItem "$k/$((Read-Json "$k/skills/crafty/kit.example.json")._paths.runtimeDir)/cache" -Filter 'kit-guard-*.noload' -ErrorAction SilentlyContinue) }
 $null = $ins[2] | node $gc 2>&1; for ($i = 0; $i -lt 40 -and -not (& $nlm).Count; $i++) { Start-Sleep -Milliseconds 250 }; $nl1 = @(& $nlm | ForEach-Object { $_.LastWriteTimeUtc.Ticks })
 $null = $ins[2] | node $gc 2>&1; Start-Sleep -Seconds 4; $nl2 = @(& $nlm | ForEach-Object { $_.LastWriteTimeUtc.Ticks }); & $put $ok0

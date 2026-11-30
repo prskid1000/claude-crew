@@ -2,10 +2,10 @@
 // (~0.1 s, no pwsh start); no server, busy, a reload or any error -> this call runs crafty.ps1 guard as before (same answer),
 // and a server is started for the next call. Usage: node <kit>/skills/crafty/guard_client.mjs < hook input. Exit codes: the guard's
 // (0 its answer · 2 blocked); a guard crash (any other exit, non-JSON stdout, no pwsh, node error) = 2, fail-closed (K67), logged as
-// guard event crash; no answer before the hook timeout = let through, logged as event timeout. KIT_GUARD_TIMEOUT_MS: tests only.
+// guard event crash; no answer before the hook timeout = blocked (retry the call; a warm server answers), logged as event timeout. KIT_GUARD_TIMEOUT_MS: tests only.
 // Not caught here: node missing or this file broken (the hook exits 1 / 127: pre-commit runs node --check on it).
 // KIT_GUARD_WARM=0: always the plain pwsh path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
-// Sections: L25 crash · L56 plain · L96 warm · L121 context · L190 idle
+// Sections: L25 crash · L57 plain · L97 warm · L122 context · L191 idle
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs'
@@ -42,13 +42,14 @@ function crashed(rc, err, event = 'crash') {
   const h = createHash('sha1').update(key).digest('hex').slice(0, 12)
   const why = `${err || ''}`.replace(/\x1b\[[0-9;]*[A-Za-z]/g, '').replace(/\s+/g, ' ').trim()
     .replace(/(bearer|basic|token|passw\w*|secret|api[-_]?key|authoriz\w*|cookie)[^\s=:]*(?:\s*[=:]\s*|\s+)(?:(?:bearer|basic)\s+)?[^\s;]+(?:;\s*[^\s;]+)*;?/gi, '$1 [redacted]').slice(0, 160)   // Write-KitLog masks; this line skips it
-  let tool = '', session = '', bypass = process.env.KIT_GUARD_BYPASS === '1' || event === 'timeout'
+  let tool = '', session = '', bypass = process.env.KIT_GUARD_BYPASS === '1'
   try { const j = JSON.parse(inp); tool = `${j.tool_name || ''}`; session = `${j.session_id || ''}` } catch { }
-  if (event === 'timeout') { let seen = ''; try { seen = readFileSync(guardLog(), 'utf8') } catch { }; if (seen.includes(`"in":"${h}"`)) { event = 'crash'; bypass = process.env.KIT_GUARD_BYPASS === '1' } }   // the same input slow again: a hang, not load
+  if (event === 'timeout') { let seen = ''; try { seen = readFileSync(guardLog(), 'utf8') } catch { }; if (seen.split(`"in":"${h}"`).length > 2) { event = 'crash'; bypass = process.env.KIT_GUARD_BYPASS === '1' } }   // the same input slow a third time: a hang, not load (a retry slow once more is load)
   logLine({ event, session, tool, in: h, rc, letThrough: bypass, why })
-  const what = `kit guard crashed (rc ${rc}${why ? `: ${why}` : ''})`
-  if (event === 'timeout') process.exit(0)
+  const what = event === 'timeout' ? `kit guard timed out (${why})` : `kit guard crashed (rc ${rc}${why ? `: ${why}` : ''})`
   if (bypass) { process.stdout.write(JSON.stringify({ systemMessage: `${what}; KIT_GUARD_BYPASS=1 let this call through unguarded` }) + '\n'); process.exit(0) }
+  if (event === 'timeout') { process.stderr.write(`${what}: this call did not run (fail-safe, the machine is loaded): run the same call again, the warm guard answers in ~0.1 s.
+`); process.exit(2) }
   process.stderr.write(`${what}: call blocked (fail-closed). Tell the coordinator: a kitty fixes skills/crafty in a worktree; the owner alone may set KIT_GUARD_BYPASS=1 for the session meanwhile.\n`)
   process.exit(2)
 }
@@ -80,7 +81,7 @@ function plain(start) {
       }
     } catch { }
   }
-  // ends before the hook's 10 s (Claude Code would let the call through unlogged); slow is not a crash: a loaded machine passes, logged
+  // ends before the hook's 10 s (Claude Code would let the call through unlogged); slow is not a crash: a loaded machine blocks this call once (retry), logged
   const ms = Number(process.env.KIT_GUARD_TIMEOUT_MS) || Math.max(1500, 9300 - (Date.now() - t0))
   const r = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(here, 'crafty.ps1'), 'guard'], { input, encoding: 'utf8', windowsHide: true, timeout: ms, killSignal: 'SIGKILL' })
   const end = () => {
@@ -104,7 +105,7 @@ function ask(tries) {
   let buf = '', done = false
   const c = net.connect(pipe)
   const fail = (noServer) => { if (done) return; done = true; c.destroy(); if (tries > 0) setTimeout(() => ask(tries - 1), kitParam('guard.clientRetryMs')); else plain(noServer) }   // busy or between two calls: retry
-  c.setTimeout(3000, () => { if (!done) { done = true; c.destroy(); plain(false) } })   // a slow server: this call the plain way (hook timeout 10 s)
+  c.setTimeout(5000, () => { if (!done) { done = true; c.destroy(); plain(false) } })   // a slow server: this call the plain way (hook timeout 10 s)
   c.on('error', (e) => fail(e.code === 'ENOENT'))   // still no server after the retries: start one
   c.on('connect', () => c.write(JSON.stringify({ env, input }) + '\n'))
   c.on('data', (d) => {
