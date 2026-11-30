@@ -19,8 +19,8 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  local claude|desktop|code|status [-Model] [-Print]  a client on the local model server
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
-Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1791 dir · L1801 checkpoint ·
-  L1841 prior · L1880 tracker · L1902 task spec · L2107 scope · L2155 host
+Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1793 dir · L1803 checkpoint ·
+  L1843 prior · L1882 tracker · L1904 task spec · L2109 scope · L2157 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -1153,10 +1153,12 @@ function GitCommon([string]$d) {
 $live = if (($lg = GitCommon (Split-Path (Split-Path $K)))) { Split-Path $lg }
 $here = if ($in.cwd) { [string]$in.cwd } else { (Get-Location).Path }
 $liveOk = $env:KIT_LIVE_EDIT -eq '1' -or $cmd -match '(^|[\s;])(\$env:)?KIT_LIVE_EDIT\s*=\s*[''"]?1'
+# Git Bash /d/x = D:/x on Windows only; elsewhere /d/x is a real path (rule msys-path)
+function DrivePath([string]$p) { if ($KitIsWindows) { $p -replace '^[\\/]([A-Za-z])(?=[\\/]|$)', '$1:' } else { $p } }
 function InLive([string]$p, [string]$base) {
   if (-not $live -or -not $p -or $p -match '[$*?<>|`]') { return $null }
   if (-not [IO.Path]::IsPathRooted($p)) { if (-not $base) { return $null }; $p = Join-Path $base $p }
-  $p = $p -replace '^[\\/]([A-Za-z])(?=[\\/]|$)', '$1:'   # Git Bash /d/x
+  $p = DrivePath $p
   $rel = [IO.Path]::GetRelativePath($live, [IO.Path]::GetFullPath($p))
   if ($rel -notmatch '^\.\.([\\/]|$)|^\.git([\\/]|$)' -and -not [IO.Path]::IsPathRooted($rel)) { $rel }
 }
@@ -1175,7 +1177,7 @@ function LiveFile([string]$p, [string]$base) {
 function CrlfKitFile([string]$p, [string]$base) {
   if (-not $p -or $p -match '[$*?<>|`]') { return }
   if (-not [IO.Path]::IsPathRooted($p)) { if (-not $base) { return }; $p = Join-Path $base $p }
-  $p = [IO.Path]::GetFullPath(($p -replace '^[\\/]([A-Za-z])(?=[\\/]|$)', '$1:'))
+  $p = [IO.Path]::GetFullPath((DrivePath $p))
   if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { return }
   $top = "$(git -C (Split-Path $p) rev-parse --show-toplevel 2>$null)".Trim()
   if (-not $top -or -not (Test-Path -LiteralPath (Join-Path $top 'skills/crafty/crafty.ps1'))) { return }
@@ -1188,7 +1190,7 @@ $rtFull = [IO.Path]::GetFullPath((Get-KitRuntime)).TrimEnd('\', '/'); $rtLeaf = 
 $wsRoot = Split-Path $(if ($live) { $live } else { $script:KitRoot })
 function FullOf([string]$p, [string]$base) {
   if (-not $p -or $p -match '[$%~*?<>|`]') { return }
-  $p = $p -replace '^[\\/]([A-Za-z])(?=[\\/]|$)', '$1:'
+  $p = DrivePath $p
   if (-not [IO.Path]::IsPathRooted($p)) { if (-not $base) { return }; $p = Join-Path $base $p }
   [IO.Path]::GetFullPath($p).TrimEnd('\', '/')
 }
@@ -1199,7 +1201,7 @@ function RuntimeKind([string]$tok, [string]$base) {
   if ((Under $up $wsRoot) -and @([IO.Path]::GetRelativePath($wsRoot, $up) -split '[\\/]' | Where-Object { $_ -ne '.' }).Count -le 2 -and -not (Test-Path -LiteralPath (Join-Path $up 'skills/crafty/crafty.ps1'))) { 'stray' } else { 'other' }
 }
 function RuntimeKinds([string]$seg, [string]$base) {
-  $n = ($seg -replace '\\', '/') -replace '(?<![\w:])/([A-Za-z])/', '$1:/'
+  $n = $seg -replace '\\', '/'; if ($KitIsWindows) { $n = $n -replace '(?<![\w:])/([A-Za-z])/', '$1:/' }
   if ($n -match ([regex]::Escape($rtFull.Replace('\', '/')) + '(?=[/''"\s;|)]|$)')) { 'kit' }   # a kit path with spaces
   [regex]::Matches($seg, "(?i)(?<![\w.-])[^\s'""=]*(?<![\w.-])$([regex]::Escape($rtLeaf))(?=[\\/'""\s;|)]|$)") | ForEach-Object { RuntimeKind $_.Value $base }
 }
@@ -1234,7 +1236,7 @@ function StrayWrite([string]$p, [string]$base) {
   # Windows "/x" outside Git Bash = the cwd drive's root (2026-11-22: a test wrote D:\one.txt); in Git Bash, the Git install dir
   $driveRel = $IsWindows -and $p -match '^[\\/](?![\\/]|[A-Za-z]([\\/]|$))'
   if ($driveRel -and ($in.tool_name -eq 'Bash' -or -not $base)) { return }
-  $p = ($p -replace '^~(?=[\\/]|$)', $uh) -replace '^[\\/]([A-Za-z])(?=[\\/]|$)', '$1:'
+  $p = DrivePath ($p -replace '^~(?=[\\/]|$)', $uh)
   if ($driveRel) { $p = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($base)).TrimEnd('\', '/') + $p }
   if (-not [IO.Path]::IsPathRooted($p)) { if (-not $base) { return }; $p = Join-Path $base $p }
   $f = [IO.Path]::GetFullPath($p); $r0 = [IO.Path]::GetPathRoot($f); if ($f.Length -gt $r0.Length) { $f = $f.TrimEnd('\', '/') }; $par = [IO.Path]::GetDirectoryName($f)
@@ -1261,7 +1263,7 @@ $layout = @(@((Get-KitRuntime), 'runtime'), @((Split-Path (Get-KitPath tracking)
 function OffLayout([string]$p, [string]$base) {
   if (-not $p -or $p -match '[$*?<>|`]') { return }
   if (-not [IO.Path]::IsPathRooted($p)) { if (-not $base) { return }; $p = Join-Path $base $p }
-  $p = [IO.Path]::GetFullPath(($p -replace '^[\\/]([A-Za-z])(?=[\\/]|$)', '$1:'))
+  $p = [IO.Path]::GetFullPath((DrivePath $p))
   foreach ($r in $layout) {
     $rel = [IO.Path]::GetRelativePath($r[0], $p).Replace('\', '/'); if ($rel -match '^\.\.(/|$)|^\.$' -or [IO.Path]::IsPathRooted($rel)) { continue }
     if (-not @((Get-KitProps (Get-KitMember $script:KitPathMap ($r[1]))).Value | ForEach-Object { ([string]$_).TrimEnd('/') } | Where-Object { $rel -eq $_ -or ($_ -notin 'work', 'cache', 'logs' -and $rel.StartsWith("$_/")) }).Count) { "$($r[1])/$rel" }
@@ -1532,7 +1534,7 @@ if ($KitConf.TrackerType -ne 'none' -and $hcExe -and $cmd -match $mrRx) {
       $ws = CliWords $mrJ ($mm.Index + $mm.Length); $tool = $mm.Groups['tool'].Value
       # last cd before it, else the hook's cwd
       $gd = $here; foreach ($cm in [regex]::Matches($raw.Substring(0, $mm.Index), '\b(?:cd|chdir|sl|Set-Location|pushd|Push-Location)\s+(?:-(?:Literal)?Path\s+)?(?:"([^"]+)"|''([^'']+)''|([^\s;|&]+))')) {
-        $cx = ($cm.Groups[1].Value + $cm.Groups[2].Value + $cm.Groups[3].Value) -replace '^/([A-Za-z])(?=/|$)', '$1:'; $gd = if ([IO.Path]::IsPathRooted($cx)) { $cx } elseif ($gd) { Join-Path $gd $cx } }
+        $cx = DrivePath ($cm.Groups[1].Value + $cm.Groups[2].Value + $cm.Groups[3].Value); $gd = if ([IO.Path]::IsPathRooted($cx)) { $cx } elseif ($gd) { Join-Path $gd $cx } }
       if ($mm.Groups['verb'].Value -ne 'merge') {
         if (-not $tagRx) { continue }
         $src = OptVal $ws @($hostClis.source | Select-Object -Unique); if (-not $src -and $gd) { $src = "$(git -C $gd branch --show-current 2>$null)".Trim() }
@@ -1626,7 +1628,7 @@ $readIt = "use the Read tool (offset / limit; Get-Content or cat in a script); r
 $docRx = '\.(md|txt|jsonl?|html?|log|csv|xml|ya?ml|ini|toml|cfg|conf|sql|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|svg)$'
 function Get-GuardPath([string]$word, [string]$base) {
   if (-not $word -or $word -match '[$*?<>|`]') { return $null }
-  $p = $word -replace '^~(?=[\\/]|$)', $HOME -replace '^[\\/]([A-Za-z])(?=[\\/]|$)', '$1:'
+  $p = DrivePath ($word -replace '^~(?=[\\/]|$)', $HOME)
   if (-not [IO.Path]::IsPathRooted($p)) { if (-not $base) { return $null }; $p = Join-Path $base $p }
   try { [IO.Path]::GetFullPath($p) } catch { $null }
 }
@@ -1702,7 +1704,7 @@ if ($cmd -match '\bgit\b[^|;&]*\b(push|branch|update-ref)\b') {
     $gv = $gm.Value; $verb = $gm.Groups['v'].Value
     $cdTo = @([regex]::Matches($pushText.Substring(0, $gm.Index), '\b(?:cd|chdir|sl|Set-Location|pushd|Push-Location)\s+(?:-(?:Literal)?Path\s+)?([^\s;|&]+)'))
     $gitDir = if ($gv -match '\s-C\s+("[^"]+"|''[^'']+''|\S+)') { $Matches[1].Trim('"', "'") } elseif ($cdTo.Count) { $cdTo[-1].Groups[1].Value } else { $here }
-    $gitDir = $gitDir -replace '^/([A-Za-z])(?=/|$)', '$1:'; if (-not [IO.Path]::IsPathRooted($gitDir)) { $gitDir = Join-Path $here $gitDir }
+    $gitDir = DrivePath $gitDir; if (-not [IO.Path]::IsPathRooted($gitDir)) { $gitDir = Join-Path $here $gitDir }
     $inKit = $kitGit -and (GitCommon $gitDir) -eq $kitGit
     $gTk = @(-split $gv); $mainHit = @($gTk | ForEach-Object { if ($_ -match $kitMain) { $Matches[1] } })[0]
     $pushWhy = $null

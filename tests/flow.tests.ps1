@@ -100,7 +100,7 @@ Expect 'api: a user missing from the target exits 2 NO-USER (not retried), known
 Expect 'api: no answer exits 1 (status shown); web-only target' ($ac -eq 1 -and $ao -match 'HTTP 0' -and $wo -match 'no api URL')
 Expect 'api -Save: a full path is split (api-auth.ps1 too); a control character is named' ((Test-Path "$(Kd)/q.json") -and $bs -match "-Save 'Q-T1_01\?_poll' holds a control" -and "$gx" -eq 'D:\z|q')
 $api = Start-TestApi; & $J @{ targets = @{ tb = @{ api = "http://127.0.0.1:$($api.port)"; auth = @{ type = 'login'; path = '/bad' }; users = @{ admin = 'u', 'K9' } } } } (Join-Path $k 'skills/pokey/targets.local.json') 6
-$lb = (Px $Q api -Target tb -Path '/l' 2>&1 | Out-String) -replace '\s+(\|\s+)?', ' '; $api.proc.Kill(); $lh = Px $Q api -Target tb -Path '/l' 2>&1 | Out-String
+$lb = (Px $Q api -Target tb -Path '/l' 2>&1 | Out-String) -replace '\s+(\|\s+)?', ' '; $api.proc.Kill($true); $lh = Px $Q api -Target tb -Path '/l' 2>&1 | Out-String
 (Get-Item (Join-Path $k 'skills/pokey/targets.local.json')).LastWriteTime = Get-Date; $lr = Px $Q api -Target tb -Path '/l' 2>&1 | Out-String
 Expect 'api: LOGIN-FAIL names target, tenant, user; held until targets.local.json changes' ($lb -match "LOGIN-FAIL target=tb tenant='' user=admin: login refused \(HTTP 401\): .*targets\.tb\.users\.admin" -and $lb -notmatch 'K9| char:' -and $lh -match 'not retried' -and $lr -notmatch 'not retried')
 # gate words (deploy, merge, close ...): a recorded person's answer, never relayed text
