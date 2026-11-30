@@ -85,8 +85,8 @@ function Get-KitQaQuestionFlags([datetime]$Now = (Get-Date)) {
 # owner 2026-11-30 (8 of 9 tasks sat in test all day): a task a QA run left out with a fix route (pokey prepare LEFT-OUT) until a newer
 # run covers it; a task in test (task index inTestAt) longer than qa.untestedHours that no run started since covers
 function Get-KitQaLeftOutFlags([datetime]$Now = (Get-Date)) {
-  $last = @{}; $runs = @(Get-KitQaRunFiles run.json 3 | ForEach-Object { try { Read-KitText $_.FullName | ConvertFrom-Json } catch { } } | Where-Object started | Sort-Object { [datetimeoffset]"$($_.started)" })
-  foreach ($r in $runs) { $rn = Split-Path "$($r.runDir)" -Leaf
+  $last = @{}; $runs = @(Get-KitQaRunFiles run.json 3 | ForEach-Object { $rf = $_; try { Read-KitText $rf.FullName | ConvertFrom-Json | Add-Member -NotePropertyName kitRunName -NotePropertyValue $rf.Directory.Name -PassThru -Force } catch { } } | Where-Object started | Sort-Object { [datetimeoffset]"$($_.started)" })   # run name = its folder (a run.json without runDir failed Split-Path)
+  foreach ($r in $runs) { $rn = $r.kitRunName
     foreach ($id in @($r.items.subtasks.id) + @($r.items.task) | Where-Object { $_ }) { $last["$id"] = @{ covered = [datetimeoffset]"$($r.started)" } }
     foreach ($l in @($r.left | Where-Object { $_.id -and $_.fix })) { $last["$($l.id)"] = @{ run = $rn; reason = "$($l.reason)"; fix = "$($l.fix)" } } }
   foreach ($id in @($last.Keys | Where-Object { $last[$_].fix } | Sort-Object)) { $l = $last[$id]
