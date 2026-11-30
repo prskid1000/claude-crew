@@ -3,8 +3,8 @@
 # task Items checklists: write one (adapter verb checklist, else a description section), item holds (counts match the task
 # state), spec items, the parent's line per subtask; item text: lib.ps1 Format-KitItemText; rollup: bossy adapters/task-rollup.ps1;
 # tracker move / group (K54)
-# Sections: L8 items · L98 move · L142 status roles · L316 task text · L355 naming · L359 meta (dec-60, owner 2026-11-25) ·
-#   L526 track lines · L531 task ids · L558 tags · L662 order
+# Sections: L8 items · L98 move · L142 status roles · L316 task text · L354 naming · L358 meta (dec-60, owner 2026-11-25) ·
+#   L525 track lines · L530 task ids · L557 tags · L661 order
 # ---- items: checklists, holds, the parent's Items
 $script:KitItemsSigV = 'prune1'   # in every Items signature: a new value rewrites each list once (prunes lines older writers left)
 # a named checklist on a task ({ text; done }; items keyed by the text before the first ' · '; done = false unticks): adapter verb
@@ -337,11 +337,10 @@ function Get-KitLegacyFill([string]$Text, [string[]]$Gaps) {
   [pscustomobject]@{ Fill = $fill; Done = @($fill.Keys); Text = (@($fill.Values) -join "`n`n") }
 }
 # the gaps left after the derived sections are appended to the description (not written when $File is set); Line says what was (would be) done
-function Resolve-KitLegacyGap([string]$Id, $T, [string[]]$Gap, [string]$File) {   # $File set: a dry run (launch -Check)
-  $DryRun = [bool]$File;
-  $lg = Get-KitLegacyFill "$($T.description)" $Gap; if (-not $lg.Done.Count) { return [pscustomobject]@{ Line = @(); Gap = $Gap } }
-  if (-not $DryRun) { $null = Set-TrackerDescription $Id "$("$($T.description)".TrimEnd())`n`n$($lg.Text)"; Clear-TrackerMemo $Id }
-  [pscustomobject]@{ Line = "TASKS LEGACY ${Id}: $(if ($DryRun) { 'would append' } else { 'appended' }) $($lg.Done -join ', ') derived from its Background / Summary / links (existing text kept)"; Gap = @($Gap | Where-Object { $_ -notin $lg.Done }) }
+function Resolve-KitLegacyGap([string]$Id, $T, [string[]]$Gap, [string]$File) {   # $File set: a dry run (launch -Check); written only when nothing stays refused
+  $no = [pscustomobject]@{ Line = @(); Gap = $Gap; T = $T }; $lg = Get-KitLegacyFill "$($T.description)" $Gap; if (-not $lg.Done.Count -or @($Gap | Where-Object { $_ -notin $lg.Done }).Count) { return $no }
+  if (-not $File) { try { $null = Set-TrackerDescription $Id "$("$($T.description)".TrimEnd())`n`n$($lg.Text)"; Clear-TrackerMemo $Id; $no.T = Get-TrackerTask $Id } catch { $no.Line = "TASKS LEGACY ${Id}: not written ($("$_".Split("`n")[0]))"; return $no } }
+  $no.Line = "TASKS LEGACY ${Id}: $(if ($File) { 'would append' } else { 'appended' }) $($lg.Done -join ', ') derived from its Background / Summary / links (existing text kept)"; $no.Gap = @(); $no
 }
 # tracker.kindPrefixes (kind -> name prefix; bug: tracker.bugPrefix), tracker.nameFormat, tracker.taskTemplate: today's kit shapes by default
 function Get-KitKindPrefix([string]$Kind) {
