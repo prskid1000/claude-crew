@@ -36,8 +36,8 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
 Sections: L43 init · L54 board · L263 budget · L293 launch · L537 recover · L626 pause · L637 resume · L704 program · L732 param ·
-  L738 track · L1129 supervise · L1478 report · L1558 audit · L1618 storage · L1621 bugbrief · L1623 cleanup · L1710 learn ·
-  L1739 decide · L1916 health · L1983 setup
+  L738 track · L1130 supervise · L1479 report · L1559 audit · L1619 storage · L1622 bugbrief · L1624 cleanup · L1711 learn ·
+  L1740 decide · L1917 health · L1984 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -929,6 +929,7 @@ switch ($Action) {
       foreach ($ref in @($am.Keys)) {
         if ($ref -notmatch '^(?<proj>.+)!(?<iid>\d+)$') { continue }
         $amProj = $Matches.proj; $iid = $Matches.iid
+        if (Test-KitMergeHeld $amProj) { $keep[$ref] = $am[$ref]; continue }   # holdMerge (MR only): a person merges; never re-armed
         $m = Invoke-HostVerb 'mr.get' @{ repo = $amProj; n = $iid }
         if (-not $m) { $keep[$ref] = $am[$ref]; continue }
         if ($m.state -ne 'opened') { continue }

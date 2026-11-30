@@ -90,5 +90,33 @@ foreach ($lgC in @(@('P', 'git -C x push origin localenv/shop', $false), @('B', 
 Remove-Item Env:KIT_GUARD_SELFTEST_ACTIVE
 Expect "guard: lane pushes and hand-started dev servers pass (rules retired), the rest allowed ($($lgBad -join ' | '))" (-not $lgBad.Count)
 Remove-TestKit $lgk
+# MR only (owner 2026-11-30, holdMerge true): the guard denies CLI merges (KIT_NO_TASK too), Invoke-HostVerb refuses mr.merge
+# (a deploy MR passes), and the merge verb has no call site beyond the three that check the hold
+'{"guard":{"layout":"block"},"holdMerge":true,"gitHostType":"command"}' | Set-Content $kl
+$moShop = Join-Path (Kd) 'mo-shop'; git init -q -b f/TT-1-x $moShop; git -C $moShop remote add origin 'https://h.example/g/shop.git'
+$mo = Invoke-PsTest 'guard-mr-only' @'
+$d, $kd, $shop = $args; . "$kd/skills/crafty/lib.ps1"
+Update-KitTracking { param($t) $t.tasks['T1'] = @{ task = 'T1'; mrs = @('shop!12') } }
+foreach ($c in @(@('cli-tracked', 'glab mr merge 12 --yes'), @('cli-gh', 'gh pr merge 12 --squash'), @('cli-escape', 'KIT_NO_TASK="x" glab mr merge 12'))) {
+  $j = @{ tool_name = 'Bash'; cwd = $shop; tool_input = @{ command = $c[1] } } | ConvertTo-Json -Compress
+  "$($c[0]):$((& $d guard -Json $j) -join '' -match 'MR only')" }
+$j = @{ tool_name = 'Bash'; cwd = $shop; tool_input = @{ command = 'glab mr create --title "fix: x" --fill' } } | ConvertTo-Json -Compress
+"create-passes:$(-not ((& $d guard -Json $j) -join '' -match 'deny'))"
+$global:hit = 0; Register-KitAdapter 'git-host' 'fakehost' @{ 'mr.merge' = { $global:hit++; @{ state = 'merged' } } }
+$r1 = try { $null = Invoke-HostVerb 'mr.merge' @{ type = 'fakehost'; repo = 'g/shop'; n = 12; method = 'squash' }; 'merged' } catch { "$_" }
+"host-refused:$($r1 -match 'MR only' -and $global:hit -eq 0)"
+$r2 = try { $null = Invoke-HostVerb 'mr.merge' @{ type = 'fakehost'; repo = 'g/shop'; n = 13; method = 'merge'; deployMr = @{ source = 'deploy/stage'; target = 'stage' } }; 'merged' } catch { "$_" }
+"deploy-passes:$($r2 -eq 'merged' -and $global:hit -eq 1)"
+'@ @($D, $k, $moShop)
+Expect-Each $mo 'MR only: # (guard denies CLI merges, host chokepoint refuses mr.merge, deploy MR passes, MR create passes)' @('cli-tracked', 'cli-gh', 'cli-escape', 'create-passes', 'host-refused', 'deploy-passes') 8
+$moSites = @(Get-ChildItem (Join-Path $src 'skills'), (Join-Path $src 'workflows') -Recurse -File -Include *.ps1, *.py, *.js, *.mjs | Select-String -Pattern "Invoke-HostVerb\s+'mr\.merge'|H\('mr\.merge'" |
+  ForEach-Object { "$($_.Filename):$(if ($_.Line -match 'deployMr') { 'deploy' } else { 'checked' })" } | Sort-Object)
+$moBossy = Get-Content (Join-Path $src 'skills/bossy/bossy.ps1') -Raw; $moDev = Get-Content (Join-Path $src 'skills/crafty/devtools.py') -Raw
+Expect "MR only: the merge verb is called only by devtools.py (after held()), bossy.ps1 track run (after Test-KitMergeHeld) and deploy-merge.ps1 (deployMr) ($($moSites -join ', '))" (
+  ($moSites -join ',') -eq 'bossy.ps1:checked,deploy-merge.ps1:deploy,devtools.py:checked' -and $moBossy -match "(?s)Test-KitMergeHeld \`$amProj(?:(?!\n  '\w+' \{).)*Invoke-HostVerb 'mr\.merge'" -and
+  $moDev -match "(?s)def _auto_merge\((?:(?!\ndef ).)*if held\(proj\):(?:(?!\ndef ).)*H\('mr\.merge'")
+$moRouter = Get-Content (Join-Path $src 'ROUTER.md') -Raw; $moAgents = Get-Content (Join-Path $src 'AGENTS.md') -Raw; $moEx = Get-Content (Join-Path $src 'skills/crafty/kit.example.json') -Raw | ConvertFrom-Json
+Expect 'MR only: ROUTER rule next to Spec first, AGENTS Dev flow has no agent merge, template holdMerge true' ($moRouter -match '(?s)\*\*Spec first\*\*.*\*\*MR only\*\*[^\n]*never merges' -and
+  $moAgents -notmatch 'merges\s+into the main line after review' -and $moAgents -match 'a person merges' -and $moEx.holdMerge -eq $true)
 Remove-TestKit $k
 Complete-Tests

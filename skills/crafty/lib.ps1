@@ -2,7 +2,7 @@
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
 Sections: L12 paths · L98 state · L179 config · L268 OS · L476 leases · L919 status · L1110 tracker · L1439 prior ·
-  L1458 ask bugs · L1657 deploy words · L1700 git-host · L1904 kitlog · L2016 params · L2327 entry-scripts
+  L1458 ask bugs · L1657 deploy words · L1700 git-host · L1905 kitlog · L2017 params · L2328 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -1719,7 +1719,7 @@ function Get-RepoConf([string]$Repo, [string]$Key, $Default) {
   foreach ($r in @(Get-KitValue 'repos' @())) { if (($r.name -in $n, $Repo -or @($r.aliases) -contains $n) -and "$((Get-KitMember $r $Key))" -ne '') { return (Get-KitMember $r $Key) } }
   $Default
 }
-# Main lines of a repo: repos[].target (default) + repos[].targets [{branch, paths, label}]; one repo may have several (product / path / UI)
+# Main lines of a repo: repos[].target (default) + repos[].targets [{branch, paths, label}]
 function Get-KitMainLines([string]$Repo) { @(@(Get-RepoConf $Repo 'target' '') + @(@(Get-RepoConf $Repo 'targets' @()) | ForEach-Object { $_.branch }) | Where-Object { $_ } | Select-Object -Unique) }
 # The main line for the paths a change touches: unmatched paths do not vote (none matched = the default); two lines = refused
 function Resolve-KitTarget([string]$Repo, [string[]]$Paths = @()) {
@@ -1788,6 +1788,7 @@ function Invoke-HostVerb([string]$Verb, [hashtable]$A = @{}, [switch]$NoMemo) {
   # no host known: UNKNOWN (null), one hint, never a vendor's call
   $ci = if ($t) { Get-KitCiType $A.repo $t } else { ([string](Get-KitSetting 'ci.type' '')).ToLower() }
   if (-not $(if ($Verb -like 'ci.*') { $ci } else { $t })) { if (-not $script:KitHostWarned) { $script:KitHostWarned = $true; Write-Warning 'githost: unknown git host: set gitHostType (gitlab | github | bitbucket | gitea | azure | command) in kit.local.json' }; $global:KitHostFailed = $true; return $null }
+  if ($Verb -eq 'mr.merge') { Assert-KitMergeAllowed $A }
   if ($Verb -in 'mr.merge', 'mr.create' -and -not $A.method) { $A.method = [string](Get-RepoConf $A.repo 'mergeMethod' 'squash') }
   $kind, $name, $v2 = if ($Verb -like 'ci.*') { 'ci', $ci, $Verb.Substring(3) } else { 'git-host', $t, $Verb }
   $mk = "$name|$Verb|$(($A.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join '&')"
