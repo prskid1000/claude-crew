@@ -13,7 +13,7 @@ export const meta = {
  ],
 }
 
-// Sections: L18 args · L150 record-args · L175 budget · L190 build-prompt · L275 ship-prompt · L293 plan · L311 spike ·
+// Sections: L18 args · L150 record-args · L176 budget · L191 build-prompt · L275 ship-prompt · L293 plan · L311 spike ·
 //   L323 local-loop · L404 stages · L559 ship · L595 debate · L707 deploy · L721 learn
 // ---- args: the run's input, checked
 // args and the outcome: skills/crafty/ship.md "buildy.js args"
@@ -109,7 +109,7 @@ const REVIEW_SCHEMA = obj({ findings: arr(obj({ mr: S, file: S, line: N, severit
 const mustFix = (f) => f.severity === 'blocking'   // should-fix -> MR Follow-ups (owner 2026-11-26)
 const CI_SCHEMA = obj({ done: B, mrs: arr(obj({ mr: S, status: S, job: S, error: S }, ['mr', 'status'])) })
 const OK_SCHEMA = obj({ ok: B, output: S }), LEARN_SCHEMA = obj({ signals: N })
-// runOn unit = one local STEP; refused: the cloud step; started, then failed: check what is done first
+// runOn unit = one local STEP; refused: cloud step; started, failed: check state first
 let RUNON = { units: [] }
 const onLocal = async (p, o) => { const u = `${o.agentType}:${String(o.label).split(/[:@~]/)[0].replace(/-retry$/, '')}`; if (!RUNON.units.some((x) => x === u || x === '*')) return
  const j = JSON.stringify({ unit: u, agentType: o.agentType, schema: o.schema, prompt: p })
@@ -121,7 +121,7 @@ const LIMIT = /\b(weekly|usage|session|daily) limit\b|usage_limit_reached/i, age
  try { return await agent1(p, o) } catch (e) { const em = String(e.message || e); if (o.agentType === 'steppy' && /steppy/.test(em)) return agent1(p, { ...o, agentType: 'kitty' }); if (!up || !LIMIT.test(em)) throw e; log(`${o.label}: ${o.model} usage limit: once on ${up}`); return agent1(p, { ...o, model: up, label: `${o.label}@up` }) } }
 try { agent = async (p, o = {}) => { const r = await agentUp(p, o), ed = EDIT.test(o.label); if (r || !(ed || REDO.test(o.label))) return r
  log(`${o.label}: redo`); if (typeof setTimeout === 'function') await new Promise((ok) => setTimeout(ok, 20000))
- return agentUp(p.replace(/^(STEP: )?/, `$1No report came back: ${ed ? 'first find what is done (wt lease + wt status, git log, the board, MR state), never apply a change twice; then ' : ''}do it now (a merged / scheduled MR: report it, never merge twice).\n`), { agentType: 'devy', ...o, label: `${o.label}@redo` }) } } catch { log('WARNING: no step retry') }
+ return agentUp(p.replace(/^(STEP: )?/, `$1No report came back: ${ed ? 'first find what is done (wt lease + wt status, git log, the board, MR state), never apply a change twice; then ' : ''}do it now (a merged MR: report it, never merge twice).\n`), { agentType: 'devy', ...o, label: `${o.label}@redo` }) } } catch { log('WARNING: no step retry') }
 const SO = (label, phase, model = MODELS.step) => ({ label, phase, schema: OK_SCHEMA, model, effort: 'low' })
 const runStep = (cmd, label, phaseName, { ok = 'when it ran', slow = false, whole = false } = {}) =>
  agent(`STEP: run exactly this in PowerShell${slow ? ' (tool timeout 600000)' : ''} and return ok=true ${ok} (else ok=false) with ${whole ? 'its full output' : 'its last output line'}, nothing else:${PATHS}\n${cmd}`, { ...SO(label, phaseName), agentType: 'steppy' })
@@ -147,8 +147,9 @@ function takeConfig(out) {
  CFG.roles = c.roles || {}; CFG.serial = ls(c.serial)
  CFG.local = c.local || {}; CFG.humanDoc = c.humanDoc; if (c.runOn) RUNON = c.runOn
 }
-// ---- record-args: the launch record (a resume reads it)
+// ---- record-args: the launch record
 function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 } return h.toString(16).padStart(8, '0') }
+const canon = (v, p = '', o = []) => (v && typeof v === 'object' ? Object.keys(v).forEach((k) => (p || k !== 'argsFile') && v[k] !== undefined && canon(v[k], `${p}.${k}`, o)) : o.push(`${p}\t${typeof v}:${v}`), o)
 async function recordArgs(wf, run, a, phaseName, plan) {
  const json = JSON.stringify(a), w = !!a.argsFile, file = a.argsFile || `${rp('launches')}/args-${wf}-${run.replace(/[^\w.-]/g, '_')}.json`
  const mk = (vf) => `STEP: record this workflow's launch args (crash recovery):${PATHS}
@@ -156,13 +157,13 @@ ${w ? '' : `1. Write the line between the markers to ${file} (Write tool), byte 
 <<<ARGS
 ${json}
 ARGS>>>
-`}${w ? 1 : 2}. Run in PowerShell: & ${ORCH} launch -Self -Script ${wf}.js -Run '${run}' -ArgsFile '${file}' ${w ? '-NoTasks ' : `-Fnv ${fnv(json)} `}${vf}-Plan '${plan}'
-Return ok=true when it prints RECORDED, else ok=false; output = its output verbatim (MISMATCH: write the file again once, re-run).`
+`}${w ? 1 : 2}. Run in PowerShell: & ${ORCH} launch -Self -Script ${wf}.js -Run '${run}' -ArgsFile '${file}' ${w ? `-NoTasks -Canon ${fnv(canon(a).sort().join('\n'))} ` : `-Fnv ${fnv(json)} `}${vf}-Plan '${plan}'
+Return ok=true when it prints RECORDED, else ok=false; output = its output verbatim ${w ? '' : '(MISMATCH: write the file again once, re-run).'}`
  for (const [label, vf] of [['record-args', ''], ['record-args-retry', ''], ['record-args-verify', '-Verify ']]) {
   const r = await agent(mk(vf), { ...SO(label, phaseName, label !== 'record-args' || (!w && json.length > 6000) ? MODELS.stepRetry : MODELS.step), agentType: 'steppy' })
   if (r && r.ok && recOk(r.output)) return r.output
  }
- throw new Error('launch -Self output re-worded twice: not started')
+ throw new Error(`launch -Self not recorded${w ? ` (is ${file} this run's args?)` : ''}`)
 }
 async function recordTasks(run, a, ph) {
  if (!a.argsFile) return ''
@@ -207,7 +208,7 @@ const GO = ' Under 80% of your budget (beat) go on yourself; at 80%: checkpoint,
 const PH = {
  code: `\nPHASE code (1 of 3): crafty steps 0-4 (code, cases spec, unit tests, commit, push), checkpoint -Step commit; then step 5, its PASS: ${K}/ship.md steps 6-9.${GO}`,
  local: `PHASE local (2 of 3): crafty step 5 on your pushed branch (a fix: steps 3-4 again), checkpoint -Step loop; its PASS: ${K}/ship.md steps 6-9.${GO}`,
- ship: `PHASE ship (3 of 3): ${K}/ship.md steps 6-9 only (MR, docs, tracker, deploy batch); code changes only when a check fails. Report.`,
+ ship: `PHASE ship (3 of 3): ${K}/ship.md steps 6-9 only; code changes only when a check fails. Report.`,
  held: ' The local loop is held (FAIL, BLOCKED or not run): Draft MRs only; no finish, tracker step or deploy request.' }
 
 function buildPrompt(a) {
@@ -217,10 +218,9 @@ You are devy ${a.id} in a parallel wave (${MODE}; kind: ${a.kind || (MODE === 'b
 Follow ${K}/SKILL.md (tools ${DEV}, ${DT}) and the brief ${A.brief} (it wins): its head, Repos, your Agents row, Contracts, rule changes only.
 ${MODE === 'resume' ? `RESUMING: done steps at recovery: ${ls(rs.skip).join(', ') || 'none'}${cnt(rs.mrs) ? `; open MRs ${urls(rs.mrs, ' ')}` : ''}${cnt(rs.worktrees) ? `; worktrees ${rs.worktrees.join(' ')} (continue there)` : ''}; the rest: templates.md "Resume brief".\n` : ''}YOU ARE ${a.id}. Items: ${a.items}. Area: ${a.area}.
 Board: & ${ORCH} board join -Type devy -Run ${RUN} -Area ${a.id} -Contracts <brief>.contracts.md (if any); DUPLICATE -> stop without writing.
-Worktrees: pool slots leased as ${a.id} (crafty Rules "Worktrees"). Never touch other agents' slots, branches or processes.
+Worktrees: pool slots leased as ${a.id} (crafty Rules "Worktrees").
 ${a.note || ''}
-${depNote(a)}${areaNote(a)}${FLOW}${HOLD_NOTE}
-Return the report.`
+${depNote(a)}${areaNote(a)}${FLOW}${HOLD_NOTE}`
 }
 function synth(a) {
  const s = RES[a.id], stage = allDone(a) ? 'done' : skips(a, 'merge') ? 'merged' : 'open'
@@ -240,18 +240,18 @@ Follow ${K}/SKILL.md and ${A.brief}. Your slots were released: lease your branch
 ${why}
 Before any edit: crafty step 2 (investigate, impact map).
 ${areaNote(a)}${FLOW}${HOLD_NOTE}
-Return the full report (every MR, all items done so far).`
+Return the full report.`
 }
 function reviewPrompt(a, r) {
  return `Kind mr: review devy ${a.id}'s MRs (items ${a.items}, area ${a.area}; brief ${A.brief}; run ${RUN}) per your agent definition.${ENV(`review-${a.id}`)}
 ${r.mrs.map((m) => `- ${m.url} (${m.repo}${m.merged ? ', merged' : ''})`).join('\n')}
 Testing-goals doc: ${ltOf(r).goalsDoc || '(none reported)'}; local test: ${ltOf(r).status || '?'} on ${ltOf(r).env || '?'}.
-Rules: ${K}/SKILL.md Rules, your steps 3 and 5 (precheck runs the mechanical rules: review logic). Only real problems; "blocking" = must be fixed before it ships; scope: the brief + these MRs.`
+Rules: ${K}/SKILL.md Rules, your steps 3 and 5 (precheck runs the mechanical rules: review logic). Only real problems; "blocking" = fix before it ships; scope: the brief + these MRs.`
 }
 function migrationPrompt(a, r) {
  return `Kind migration: review the migrations in devy ${a.id}'s MRs (brief ${A.brief}; run ${RUN}) per your agent definition; findings only.${ENV(`migration-review-${a.id}`)}
 ${r.mrs.map((m) => `- ${m.url} (${m.repo})`).join('\n')}
-blocking = data loss, no rollback, rows touched outside the change's filter. Return the findings (review schema).`
+blocking = data loss, no rollback, rows touched outside the change's filter.`
 }
 const reviews = (a, r, more = '', none = null) => Promise.all([agent(reviewPrompt(a, r) + more, { label: `review:${a.id}`, phase: 'Review', schema: REVIEW_SCHEMA, agentType: 'revy', ...pick('review') }),
  a.migrations ? agent(migrationPrompt(a, r) + more, { label: `migration-review:${a.id}`, phase: 'Review', schema: REVIEW_SCHEMA, agentType: 'datay', ...pick('review') }) : none])
@@ -303,7 +303,7 @@ const nextCall = (agents, extra = {}) => ({ scriptPath: `${KIT}/workflows/buildy
 if (GAPS) { log(`REFUSED:\n${GAPS.join('\n')}`); return { refused: true, taskGaps: GAPS, next: nextCall([], A0) } }
 if (BUD.cap && BUD.estimate > BUD.stopAt * BUD.cap) {
  const batch = Math.max(1, Math.floor(A.agents.length * BUD.stopAt * BUD.cap / BUD.estimate)), one = A.agents.length === 1   // a batch of 1 changes nothing: no next
- log(`REFUSED: ${one ? "one area's " : ''}estimate ${BUD.estimate} > ${BUD.stopAt * 100}% of the cap ${BUD.cap}: ${one ? 'split the brief or raise the cap (decide ask)' : `run ${batch} area(s) per run (args.batch)`}`)
+ log(`REFUSED: ${one ? "one area's " : ''}estimate ${BUD.estimate} > ${BUD.stopAt * 100}% of the cap ${BUD.cap}: ${one ? 'split the brief or raise the cap' : `args.batch ${batch}`}`)
  return { refused: true, estimate: BUD.estimate, cap: BUD.cap, ...(one ? { unsplittable: true } : { batch, next: nextCall([], { ...A0, batch }) }) }
 }
 log(`wave: ${A.agents.length} agents, mode ${MODE}, brief ${A.brief}`)
@@ -313,8 +313,8 @@ if (OQ.length) {
  phase('Spike')
  const sp = await agent(`Kind spike: answer the open questions of the brief ${A.brief} before any devy starts, as your agent definition says.${PATHS}
 ${OQ.map((q, i) => `${i + 1}. ${q}`).join('\n')}
-Append one block per question under "## Findings (rechy)" at the bottom of the brief: answer, evidence, recommendation, confidence
-(an owner choice: its decide ask id). Return ok=true when every question is answered (else ok=false: the open ones and decide ids), output = one line per question.`,
+Append one block per question under "## Findings (rechy)" in the brief: answer, evidence, recommendation, confidence (an owner choice: its decide ask id).
+Return ok=true when all are answered (else ok=false: the open ones, decide ids), output = one line per question.`,
   { label: 'spike', phase: 'Spike', schema: OK_SCHEMA, agentType: 'rechy', ...pick('spike') })
  if (!(sp && sp.ok)) { const why = sp ? sp.output : 'rechy returned nothing'; log(`SPIKE OPEN: ${why} - no devy started`); return { spikeOpen: why, next: nextCall(A.agents, { openQuestions: undefined }) } }
  log(`spike: ${OQ.length} open question(s) answered in the brief`)
@@ -355,7 +355,7 @@ function normLocal(r) {
  if (lt && lt.status === 'BLOCKED' && !['decision', 'remote'].includes(lt.blockedKind)) return { ...r, localTest: { ...lt, status: 'FAIL', failing: [...(lt.failing || []), `reported BLOCKED without blockedKind (${lt.blockedReason || lt.env || 'no reason'}): the local env is ours`] } }
  return r
 }
-// NONE: each MR repo's CONFIG local fallback (unit: a passed unitRun); no MR: any
+// NONE: each MR repo's CONFIG local fallback (unit: a passed unitRun)
 const unitRan = (u) => /crafty\.ps1\W+check\b/.test(String((u || {}).command)) && /\b(pass(ed)?|ok|green)\b/i.test(String((u || {}).result)) && !/\bfail/i.test(String((u || {}).result))
 const fallbackOk = (lt, r) => (lt.fallback !== 'unit' || unitRan(lt.unitRun)) && (((r && r.mrs) || []).length ? r.mrs.every((m) => [lt.fallback || 'ci', 'ci'].includes(repoNames(m).map((n) => CFG.local[n]).find(Boolean))) : !!Object.keys(CFG.local)[0])
 // BLOCKED, a FAIL beyond env gaps; with a: a code area's NONE, no decide id or fallback
@@ -420,7 +420,7 @@ const results = await pipeline(
   const ph = PHASED && !['spike', 'repro'].includes(a.kind)
   let r = await agent(buildPrompt(a) + (ph ? PH.code : ''), dvo(a, 'build', 'Build'))
   if (!r) return { id: a.id, error: 'agent returned nothing (twice)' }
-  // a HANDOFF stays in its phase; no report after a redo: the phase before stands
+  // a HANDOFF stays in its phase; no report after a redo: the earlier phase stands
   const asRep = (x) => (x && Array.isArray(x.mrs) ? x : null)
   const goOnIn = async (x, text) => { for (let h = 0; ph && x.handoff && h < HANDOFFS; h++) x = mergeReports({ ...x, handoff: '' }, asRep(await agent(continuePrompt(a, x, `${text === PH.code ? '' : loopFirst(a, x)}HANDOFF: read your resume brief ${x.handoff} first, continue.${LEARN_NOW} ${text}`), dvo(a, 'handoff', 'Build'))), 'Handoff'); return ph && x.handoff ? spent(a, x) : x }
   const phase = async (x, text, l, more) => ((await gate('Build')) ? goOnIn(mergeReports(x, asRep(await agent(continuePrompt(a, x, text), { ...dvo(a, l, 'Build'), ...more })), `Phase ${l}`), text) : halt(x))
@@ -493,7 +493,7 @@ const results = await pipeline(
   const lt = r.localTest || { status: 'NONE' }
   if (!holdsMerge(lt) && lt.status === 'FAIL') say(a, `local FAIL only env gaps (${fails(lt)}): merged on a green pipeline`)
   if (await mergeHeld(lt, r.mrs.length && a, r)) {
-   const why = lt.status === 'BLOCKED' ? `${lt.blockedKind}: ${lt.blockedReason || ''}` : lt.status === 'NONE' ? 'no local loop: run it, or an owner word (localTest.decisionId) or repos[].localTest' : fails(lt) || lt.env
+   const why = lt.status === 'BLOCKED' ? `${lt.blockedKind}: ${lt.blockedReason || ''}` : lt.status === 'NONE' ? 'no local loop: run it, or an owner word (localTest.decisionId)' : fails(lt) || lt.env
    say(a, `local test ${lt.status} - not reviewed, not merged (${why})${['FAIL', 'NONE'].includes(lt.status) || lt.blockedKind === 'remote' ? ': the coordinator decides' : ''}`)
    return { id: a.id, report: r, findings: [], blocked: `local test ${lt.status}${lt.status === 'FAIL' ? ' after the stronger fix round' : ''}: ${why}` }
   }
@@ -504,7 +504,7 @@ const results = await pipeline(
   if (same.length) say(a, `${urls(same)}: reviewed in the owner wait`)
   const [[rv0, mv], ciFails] = await Promise.all([rest.mrs.length ? reviews(a, rest) : [{}], ciGate(a, r)])
   const rv = rv0 && { findings: [...ls(rv0.findings), ...ls(ev && ev.findings).filter((f) => !rest.mrs.some((m) => has(f, m.url)))] }
-  if (!rv || (a.migrations && !mv)) return { id: a.id, report: r, findings: [BLOCK(r.mrs, `The ${rv ? 'migration review (datay)' : 'review agent'} returned nothing: unreviewed, not merged.`, rv ? 'Re-run datay kind migration on these MRs, then merge.' : REREVIEW)], reviewFailed: true }
+  if (!rv || (a.migrations && !mv)) return { id: a.id, report: r, findings: [BLOCK(r.mrs, `The ${rv ? 'migration review (datay)' : 'review agent'} returned nothing: unreviewed, not merged.`, rv ? 'Re-run datay kind migration, then merge.' : REREVIEW)], reviewFailed: true }
   const findings = [...rv.findings, ...ls(mv && mv.findings)]
   const blocking = [...findings.filter(mustFix), ...ciFails], sf = findings.filter((f) => f.severity === 'should-fix')
   let x = { id: a.id, report: r, findings, followUps: sf.map((f) => ({ ...f, written: false })) }
