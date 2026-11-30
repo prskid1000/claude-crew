@@ -3,7 +3,7 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   board join|beat|check|leave|show|msg|inbox -Agent -Run [-Subject <words>: the run label] [-Claims] [-Session] [-Tool] [-Kind] [-Ref]   agent board, messages;
     check -Decision continue|handoff -Reason <why> -Ctx <key>: answers a CONTEXT-CHECK (board beat, the Claude Code hook)
   learn -Skill -Kind -Text | -Read [-Phase -Project] | -Show (-When -Do -Why | -Bump | -Fixed | -Trim | -Stats | -History)   signals, lessons
-  launch -RunId -Script -ArgsJson | -Self -Script -Run -ArgsFile -Fnv [-Plan] | -Check -ArgsFile (buildy item tasks) | -Done -RunId|-Run | -List [-Brief]
+  launch -RunId -Script -ArgsJson | -Self -Script -Run -ArgsFile -Fnv [-Plan] [-NoTasks] [-Verify] | -Tasks -Run -ArgsFile | -Check -ArgsFile (buildy item tasks) | -Done -RunId|-Run | -List [-Brief]
   recover [-RunId <id> | -Run <runs>] [-Hours 24] [-MaxSeconds 150] [-Everyone]   stopped runs: state, resume brief, exact resume call
   pause -Run <run> | -All [-Reason] [-Wait <min>] [-Everyone] | -Status · resume -Run <run> | -All [-Wait <min>] [-Hours 24] [-MaxSeconds 150] [-Everyone]
     stop at checkpoints; paused / crashed runs back; another live coordinator's runs only with -Everyone
@@ -35,9 +35,9 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   backup-local -Out <file> | restore-local -In <file>   local files + .state in one encrypted zip (usage: adapters/setup-check.ps1 header)
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
-Sections: L43 init · L54 board · L263 budget · L293 launch · L526 recover · L615 pause · L626 resume · L693 program · L721 param ·
-  L727 track · L1118 supervise · L1467 report · L1547 audit · L1607 storage · L1610 bugbrief · L1612 cleanup · L1699 learn ·
-  L1728 decide · L1903 debate · L1947 health · L2014 setup
+Sections: L43 init · L54 board · L263 budget · L293 launch · L528 recover · L617 pause · L628 resume · L695 program · L723 param ·
+  L729 track · L1120 supervise · L1469 report · L1549 audit · L1609 storage · L1612 bugbrief · L1614 cleanup · L1701 learn ·
+  L1730 decide · L1905 debate · L1949 health · L2016 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -63,7 +63,7 @@ function Set-KitBoardCrashed {
   }
 }
 function Get-KitCheckpoint([string]$Agent, [string]$Run = '') { $f = Get-KitCheckpointFile $Agent $Run; if (Test-Path -LiteralPath $f) { try { Get-Content -LiteralPath $f -Raw | ConvertFrom-Json } catch {} } }
-function Get-KitResumeBriefFile([string]$Agent, [string]$Run = '') { (Get-KitCheckpointFile $Agent $Run) -replace '\.json$', '-brief.md' }   # resume.json -> resume-brief.md
+function Get-KitResumeBriefFile([string]$Agent, [string]$Run = '') { (Get-KitCheckpointFile $Agent $Run) -replace '\.json$', '-brief.md' }
 function Get-KitActivePause([string]$Run) { @(Read-KitJsonFiles (Get-KitPath pauses) | Where-Object { $_.state -ne 'resumed' -and (Test-KitPauseCovers $_ $Run) } | Sort-Object { [datetime]$_.at })[-1] }
 function Invoke-Board {
 param(
@@ -73,7 +73,7 @@ param(
   [string]$To, [string]$Text, [switch]$All, [string]$Model = '', [string]$Tool = '', [string]$Handoff = '', [double]$Wait = 1.5, [switch]$Force, [string]$Kind = 'note', [string]$Ref = '',
   [ValidateSet('', 'continue', 'handoff')][string]$Decision = '', [string]$Reason = '', [string]$Ctx = '', [string]$Subject = ''
 )
-if ($Action -eq 'help') { (Get-Content $PSCommandPath -TotalCount 6 | Select-String -Pattern '^\s+(board |check -Decision)').Line; return }   # retro 1709: board help failed validation
+if ($Action -eq 'help') { (Get-Content $PSCommandPath -TotalCount 6 | Select-String -Pattern '^\s+(board |check -Decision)').Line; return }
 $dir = Get-KitPath board -Create
 $staleMin = [double](Get-KitParam 'idle.beatMinutes')
 function All { Read-KitJsonFiles $dir }
@@ -122,9 +122,9 @@ switch ($Action) {
     # a legacy row (area id or <type>-<run>) keeps its id
     if ($auto) { $Agent = @(All | Where-Object { $Run -and $Area -and $_.type -eq $Type -and $_.run -eq $Run -and $_.area -eq $Area -and ($_.agent -like "$($Type.ToLower())-*" -or $_.agent -in @($Area, "$Type-$Run")) } | Sort-Object { [datetime]$_.joined })[-1].agent
       if (-not $Agent) { $Agent = New-KitAgentId $Type $(if ($Run) { "$Type-$Run" }) $Area $Items $Subject }; $notes += "RUN-ID: you are $Agent (checkpoint, inbox: -Agent $Agent)" }
-    if ($auto -and $Run) { try { $null = Invoke-KitNaming @('check', 'run', $Run) } catch { $notes += "$_" -replace '^kitbag\.py naming check run \S+: ' } }   # a warning, never a refusal
+    if ($auto -and $Run) { try { $null = Invoke-KitNaming @('check', 'run', $Run) } catch { $notes += "$_" -replace '^kitbag\.py naming check run \S+: ' } }
     if (-not $Agent) { $Agent = $Type }; $notes += @(Get-KitModelNote)
-    Remove-Item -LiteralPath ([IO.Path]::ChangeExtension((Get-InboxFile $Agent), 'pushed')) -Force -ErrorAction SilentlyContinue   # a successor rereads them
+    Remove-Item -LiteralPath ([IO.Path]::ChangeExtension((Get-InboxFile $Agent), 'pushed')) -Force -ErrorAction SilentlyContinue
     $now = Get-Date
     $myClaims = @(Split-KitList $Worktrees | ForEach-Object { Norm $_ } | Where-Object { $_ } | Sort-Object -Unique)
     $same = @(All | Where-Object { $_.agent -eq $Agent -and "$($_.run)" -eq "$Run" -and $_.status -ne 'left' })
@@ -189,7 +189,7 @@ switch ($Action) {
     $me = $script:beatEntry
     $rt = if ($me.tool) { Invoke-KitAdapter transcript (Get-KitTranscriptKind $me.tool) root }
     $tf = if ($me.transcript) { $me.transcript } elseif ($rt -and -not ($me.txTry -and ((Get-Date) - [datetime]$me.txTry).TotalMinutes -lt (Get-KitParam 'board.transcriptRetryMinutes'))) { Update-BoardEntry $f { param($x) $x | Add-Member -Force NoteProperty txTry (Get-KitStamp); $x }; Find-KitTranscript "(pass -Session $Session to beat" $rt.filter $rt.dir }; $sp = Get-KitSpend $tf
-    if ($tf -and -not $sp -and -not $me.transcript) { Update-BoardEntry $f { param($x) $x | Add-Member -Force NoteProperty transcript $tf; $x } }   # no usage lines yet
+    if ($tf -and -not $sp -and -not $me.transcript) { Update-BoardEntry $f { param($x) $x | Add-Member -Force NoteProperty transcript $tf; $x } }
     if ($sp) {
       $bg = if ($sp.model -and $sp.model -ne $me.model) { Get-KitBudget -Model $sp.model -Role $me.type } else { [pscustomobject]@{ budget = $me.budget; handoff = $me.handoff; model = $me.model; capBy = $me.capBy } }
       Update-BoardEntry $f { param($x) foreach ($p in @{ transcript = $tf; spend = $sp.spend; model = $bg.model; budget = $bg.budget; handoff = $bg.handoff; capBy = $bg.capBy }.GetEnumerator()) { $x | Add-Member -Force NoteProperty $p.Key $p.Value }; $x }
@@ -294,7 +294,7 @@ if ($Plan) { "plan cap $($b.cap), estimate $($b.estimate): new items stop at $([
 function Invoke-Launch {
 param(
   [string]$RunId, [string]$Script, [string]$ArgsJson, [string]$ArgsFile, [string]$RunDir, [string]$Session,
-  [switch]$Done, [switch]$List, [switch]$Brief, [int]$Hours = 24, [switch]$Self, [string]$Run, [string]$Fnv, [string]$Plan = '', [switch]$Check
+  [switch]$Done, [switch]$List, [switch]$Brief, [int]$Hours = 24, [switch]$Self, [string]$Run, [string]$Fnv, [string]$Plan = '', [switch]$Check, [switch]$NoTasks, [switch]$Verify, [switch]$Tasks
 )
 $ErrorActionPreference = 'Stop'
 $kit = $KitConf.Kit
@@ -317,16 +317,18 @@ if ($Self) {
   $rec = [ordered]@{ script = (Join-Path $kit "workflows/$leaf"); run = $Run; args = $a; argsRaw = $raw; runDir = $(if ($RunDir) { $RunDir } else { $a.runDir }); fnv = $got; at = (Get-KitStamp) } + (Get-KitHolder)
   $bud = if ($Plan) { $c = Get-KitPlanCap $Plan; $b0 = Get-KitBudget; [ordered]@{ cap = $c.cap; estimate = $c.estimate; stopAt = $b0.runStopAt; handoffAt = $b0.handoffAt; plan = $Plan; runMinutes = [int](Get-KitSetting 'budget.runMinutes' 0) }; $rec += [ordered]@{ cap = $c.cap; estimate = $c.estimate; stopAt = $b0.runStopAt; plan = $Plan } }
   $sf = Get-SelfLaunchFile $leaf $Run $got
+  if ($Verify -and -not (Test-Path -LiteralPath $sf)) { "MISSING: no record $sf"; exit 1 }
   $prev = if (Test-Path -LiteralPath $sf) { Get-Content -LiteralPath $sf -Raw | ConvertFrom-Json }   # a live run re-recording keeps its pause
-  Write-KitState $sf $rec
+  if (-not $Verify) { Write-KitState $sf $rec }
   $ln = @(if ($bud) { "BUDGET $($bud | ConvertTo-Json -Compress)" }) + "CONFIG $(Get-KitWorkflowConfig | ConvertTo-Json -Compress -Depth 10 -EscapeHandling EscapeNonAscii)"
   "RECORDED $leaf $Run (fnv $got)"; $ln
-  if (-not $prev -or $prev.completed -or $prev.paused) { Clear-KitPauseFor $Run }
-  if ($leaf -like 'buildy*') { $ln += ($tl = Format-KitLaunchLines (Invoke-KitLaunchTaskSteps $a $Run $sf)); $tl }   # TASKS REFUSED: buildy.js refuses; AREA TASK lines
+  if (-not $Verify -and (-not $prev -or $prev.completed -or $prev.paused)) { Clear-KitPauseFor $Run }
+  if ($leaf -like 'buildy*' -and -not $NoTasks) { $ln += ($tl = Format-KitLaunchLines (Invoke-KitLaunchTaskSteps $a $Run $sf)); $tl }   # TASKS REFUSED: buildy.js refuses; AREA TASK lines
   if ($leaf -like 'testy*') { Get-KitLaunchPlanLines $a $rec.runDir }
   Get-KitLaunchSum $ln   # last: a relay cut short or re-worded (task lines too) is refused
   exit 0
 }
+if ($Tasks) { Invoke-KitLaunchTasksVerb $Run $ArgsFile $dir; exit 0 }
 if ($Check) { Test-KitLaunchTasks -File $ArgsFile }   # the coordinator, before a /buildy launch
 
 if ($Done) {
