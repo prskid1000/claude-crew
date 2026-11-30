@@ -13,8 +13,8 @@ In: swarm.config.json (lanes, app, avd), kit.local.json (devices.type, gate floo
 Out: text / JSON (acquire, ensure), APKs in <runtime>/cache/android-swarm.
 Exit codes: 0 ok · 1 problem (no phone, boot / install / build failed) · 2 usage error.
 Adapters (adapters/): app-kinds.ps1 (flutter, maui, capacitor, Expo prebuild), arrange.ps1 (arrange); swarm-ios.ps1 (devices.type ios).
-Sections: L24 config · L133 phone · L341 build · L487 install · L514 launch · L526 avd · L618 up · L719 down · L749 events ·
-  L806 slim
+Sections: L24 config · L135 phone · L343 build · L489 install · L516 launch · L528 avd · L621 up · L723 down · L753 events ·
+  L810 slim
 #>
 #Requires -Version 7
 $__verb = if ($args.Count) { [string]$args[0] } else { '' }
@@ -74,6 +74,8 @@ function EmuProcs($port) { Get-SysProcs -Name '^(emulator|qemu-system)' | Where-
 function LaneSerial($l) { "emulator-$($l.port)" }
 # lanes[].avd adopts an existing AVD by name (no new AVD copy on disk; avd create / reset recreate never touch it); default the lane name
 function LaneAvd($l) { if ("$($l.avd)") { "$($l.avd)" } else { "$($l.name)" } }
+# emulators running this AVD on another port (the owner's own window): one AVD runs once, so up refuses the lane until it is closed
+function AvdElsewhere($l) { $aeName = [regex]::Escape((LaneAvd $l)); @(Get-SysProcs -Name '^(emulator|qemu-system)' | Where-Object { $_.CommandLine -match "(?:-avd\s+|(?<=\s)@)$aeName(?:\s|$)" -and $_.CommandLine -notmatch "-port\s+$($l.port)\b" }) }
 # lanes[].caps: what only this lane offers; play = the Play Store stays on (Play services modules install through it): acquire -Cap play
 function Test-LaneCap($l, [string]$Cap) { [bool]($l -and @($l.caps | Where-Object { $_ }) -contains $Cap) }
 # what a lane offers and what it cannot do (SKILL.md "Lane capabilities"): status and the acquire JSON print it, so no agent guesses a limit
@@ -530,7 +532,7 @@ param(
   [Alias('Lane')][string[]]$Lanes,
   [ValidateSet('cold', 'snapshots', 'wipe', 'recreate')][string]$Level = 'cold',
   [switch]$NoBoot, # create/reset: don't boot afterwards
-  [switch]$Force # even if leased
+  [switch]$Force # even if leased; wipe of an adopted AVD (lanes[].avd)
 )
 $ErrorActionPreference = 'Stop'
 $Lanes = @(Split-KitList $Lanes | ForEach-Object { Resolve-PhoneLane $_ })
@@ -587,7 +589,8 @@ switch ($Action) {
     foreach ($l in $all) {
       $h = Holder $l
       if ($h -and $h -ne 'manual' -and -not $Force) { Write-Warning "$($l.name) is leased by agent $h - skipped (wait for it, or -Force)"; continue }
-      if ($l.avd -and $Level -eq 'recreate') { Write-Warning "$($l.name) uses the existing AVD $($l.avd) (lanes[].avd): recreate refused (wipe resets its data)"; continue }
+      if ($l.avd -and $Level -eq 'recreate') { Write-Warning "$($l.name) uses the existing AVD $($l.avd) (lanes[].avd): recreate refused, the kit never rebuilds an AVD it did not make (cold or snapshots reset it)"; continue }
+      if ($l.avd -and $Level -eq 'wipe' -and -not $Force) { Write-Warning "$($l.name) uses the existing AVD $($l.avd) (lanes[].avd): wipe erases its data - skipped (the owner confirms: -Force)"; continue }
       Stop-Lane $l
       $d = Join-Path $avdHome "$(LaneAvd $l).avd"
       switch ($Level) {
@@ -651,6 +654,7 @@ foreach ($name in $Lanes) {
     $left | ForEach-Object { Stop-SysProcess $_.Id }; Wait-KitPoll 2
   }
   if (-not (Test-LaneUp $l)) {
+    if (($ae = @(AvdElsewhere $l)).Count) { Write-Warning "$name not started: AVD $(LaneAvd $l) already runs outside the lane (pid $(@($ae.Id) -join ', ')): close that emulator first"; continue }
     # the GPU (gpu.exclusive): no emulator boots while another GPU kind holds it, nor under minFreeMB free (a GPU
     # user outside the kit; each running lane counts too); the caller's queue retries on 'no memory turn'
     $gpuCmd = Get-Command Use-KitGpu -ErrorAction SilentlyContinue
