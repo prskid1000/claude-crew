@@ -30,11 +30,11 @@ Expect 'spec.mjs: no esbuild -> exit 2 with the reason' ($LASTEXITCODE -eq 2 -an
 # tests.specTimeoutMs: a kit.local.json pin wins over the registry default (5000), KIT_PARAM_ over both
 $spK = Join-Path (Kd) 'spk'; New-Item -ItemType Directory -Force "$spK/skills/crafty", "$spK/skills/bossy" | Out-Null; & $J @{ params = @{ 'tests.specTimeoutMs' = 'config default=5000 unit=ms' } } "$spK/skills/bossy/params.registry.json"
 $spJ = Join-Path (Kd) 'spk.mjs'; [IO.File]::WriteAllText($spJ, @'
-import fs from 'node:fs'; import { join } from 'node:path'
-const { readFileSync } = fs, src = readFileSync(process.argv[2], 'utf8'), KIT = process.argv[3]
-const { kitPin } = await import(new URL('kit-config.mjs', 'file:///' + process.argv[2].replace(/\\/g, '/')).href)   // spec.mjs imports it (org layer)
-eval(src.slice(src.indexOf('function kitParam'), src.indexOf('const SPEC_TIMEOUT_MS')).replace('function kitParam', 'globalThis.kitParam = function'))
-console.log(kitParam('tests.specTimeoutMs'))
+import fs from 'node:fs'
+const src = fs.readFileSync(process.argv[2], 'utf8'), KIT = process.argv[3]
+const { kitParam } = await import(new URL('kit-config.mjs', 'file:///' + process.argv[2].replace(/\\/g, '/')).href)   // spec.mjs reads it from there
+if (!src.includes("kitParam(KIT, 'tests.specTimeoutMs')")) throw new Error('spec.mjs no longer reads tests.specTimeoutMs through kitParam')
+console.log(kitParam(KIT, 'tests.specTimeoutMs'))
 '@)
 $spD = node $spJ $spec $spK; & $J @{ tests = @{ specTimeoutMs = 20000 } } "$spK/skills/crafty/kit.local.json"; $spP = node $spJ $spec $spK
 $env:KIT_PARAM_TESTS_SPECTIMEOUTMS = '7000'; $spE = node $spJ $spec $spK; $env:KIT_PARAM_TESTS_SPECTIMEOUTMS = $null

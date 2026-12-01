@@ -2075,9 +2075,11 @@ function Add-KitParamObs([string]$Key, [double]$Value, [string]$Context = '', [s
 # src=elapsed: a guarded call's duration (a stopwatch) in the param's unit; at 90% of the value: a timeout (censored);
 # -Failed under that: a fast failure says nothing about the timeout, not logged
 function Add-KitParamElapsed([string]$Key, [Diagnostics.Stopwatch]$Sw, [switch]$Failed, [string]$Context = '') {
-  $u = @{ ms = 1000; s = 1; min = 1 / 60; h = 1 / 3600 }[[string](Get-KitParamSpec $Key).unit]; if (-not $u) { return }
-  $v = $Sw.Elapsed.TotalSeconds * $u; $to = $v -ge 0.9 * [double](Get-KitParam $Key $null $Context); if ($Failed -and -not $to) { return }
-  Add-KitParamObs $Key $v $Context $(if ($to) { 'timeout' } else { 'ok' })
+  try {   # a measurement never breaks the call it measures
+    $u = @{ ms = 1000; s = 1; min = 1 / 60; h = 1 / 3600 }[[string](Get-KitParamSpec $Key).unit]; if (-not $u) { return }
+    $v = $Sw.Elapsed.TotalSeconds * $u; $to = $v -ge 0.9 * [double](Get-KitParam $Key $null $Context); if ($Failed -and -not $to) { return }
+    Add-KitParamObs $Key $v $Context $(if ($to) { 'timeout' } else { 'ok' })
+  } catch { }
 }
 # an outside trigger for the next learn pass: wake, reboot, deploy (key * = every key)
 function Add-KitParamTrigger([string]$Why, [string]$Key = '*', [string]$Context = '') { Write-KitLog params trig ([ordered]@{ at = (Get-KitStamp stored (Get-KitNow)); key = $Key; ctx = $Context; why = $Why }) }
