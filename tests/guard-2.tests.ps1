@@ -48,9 +48,12 @@ $ogWt = Join-Path (Kd) 'kit-wt-org'; $ogLone = Join-Path (Kd) 'lone-org/org'
 if ($mvGi) { git -C $k -c user.name=t -c user.email=t@t.t commit -q --allow-empty -m i }
 git -C $k worktree add -q $ogWt -b kit/og 2>$null; git init -q "$ogWt/org"; git init -q $ogLone; & $J @{ org = @{ repo = 'https://h.example/team-org.git' } } $kl
 git -C "$ogWt/org" remote add origin https://u@h.example/team-org; git -C $ogLone remote add origin https://h.example/team-org.git
-$ogRes = foreach ($ogD in "$ogWt/org", 'product', $ogLone) { if ($ogD -eq 'product') { git -C "$ogWt/org" remote set-url origin https://h.example/product.git; $ogD = "$ogWt/org" }; $ogJ = @{ tool_name = 'Bash'; cwd = $k; tool_input = @{ command = 'git -C "' + $ogD + '" push origin HEAD:main' } } | ConvertTo-Json -Compress; [string](((& $D guard -Json $ogJ) -join '') -match 'push refused') }
-git -C $k worktree remove --force $ogWt 2>$null
-Expect "guard: a push to main from the org repo (origin = org.repo) inside a kit worktree passes; the same folder with a product origin and a repo named org outside a worktree are refused ($($ogRes -join ','))" (($ogRes -join ',') -eq 'False,True,True')
+$ogRes = foreach ($ogD in "$ogWt/org", 'product', $ogLone, 'remote') {
+  if ($ogD -eq 'product') { git -C "$ogWt/org" remote set-url origin https://h.example/product.git; $ogD = "$ogWt/org" }
+  if ($ogD -eq 'remote') { Remove-Item $kl; git -C $k remote add ogup https://h.example/kit.git; git -C "$ogWt/org" remote set-url origin https://h.example/kit-org.git; $ogD = "$ogWt/org" }   # no org.repo: a kit remote's <url>-org (.git once)
+  $ogJ = @{ tool_name = 'Bash'; cwd = $k; tool_input = @{ command = 'git -C "' + $ogD + '" push origin HEAD:main' } } | ConvertTo-Json -Compress; [string](((& $D guard -Json $ogJ) -join '') -match 'push refused') }
+git -C $k worktree remove --force $ogWt 2>$null; git -C $k remote remove ogup 2>$null
+Expect "guard: a push to main from the org repo (origin = org.repo, or a kit remote's <url>-org) inside a kit worktree passes; the same folder with a product origin and a repo named org outside a worktree are refused ($($ogRes -join ','))" (($ogRes -join ',') -eq 'False,True,True,False')
 if (Test-Path $kl) { Remove-Item $kl }; if ($mvGi) { Remove-Item -Recurse -Force "$k/.git" }
 Expect "guard: kit branch = kitBranch, else main ($($mvBr -join ' '))" (($mvBr -join ' ') -eq '/main:True /trunk:False trunk/main:False trunk/trunk:True')
 $lwk = New-TestKit lwguard
