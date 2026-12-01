@@ -126,8 +126,8 @@ Register-KitAdapter 'deploy-kind' 'command' @{
 function __DkHead($r, $d) { if (-not $r.checkout) { return '' }; $h = git -C $r.checkout rev-parse --verify --quiet "origin/$(if ($d.branch) { $d.branch } else { 'HEAD' })" 2>$null; if (-not $h) { $h = git -C $r.checkout rev-parse HEAD 2>$null }; "$h" }
 # deploy through the deploy-branch MR (ci-job: its job then deploys; tag: -Push)
 # a child bossy.ps1: deploy merge ends with exit, which would end deploy run before its other rows
-# -To <env>, plus -Branch <this row's branch> when the env has several rows of the repo (one may be named as the env)
-function __DkMergeTo($a) { $dmEnv = if ($a.env) { "$($a.env)" } else { "$($a.d.target)" }; @('-To', $dmEnv) + @(if ($a.d.branch -and @(@($a.repo.deploys) | Where-Object { $_.target -eq $dmEnv }).Count -gt 1) { '-Branch', "$($a.d.branch)" }) }
+# -To <env>, plus -Branch <this row's branch> when -To matches several rows of the repo (deploy-merge.ps1 $hit: target or branch)
+function __DkMergeTo($a) { $dmEnv = if ($a.env) { "$($a.env)" } else { "$($a.d.target)" }; @('-To', $dmEnv) + @(if ($a.d.branch -and @(@($a.repo.deploys) | Where-Object { $_.target -eq $dmEnv -or $_.branch -eq $dmEnv }).Count -gt 1) { '-Branch', "$($a.d.branch)" }) }
 function __DkMerge($a, [switch]$Push) {
   $dmArgs = @('deploy', 'merge', '-Repo', $(if ($a.repo.checkout) { $a.repo.checkout } else { $a.repo.name })) + @(__DkMergeTo $a) + @($(if ($Push) { '-Push' } else { '-Mr' })) + @(if (($dmMrs = @($a.mrs | Where-Object { $_ })).Count) { '-Mrs', ($dmMrs -join ',') }) + @(if ($a.decision) { '-Decision', $a.decision })
   $dmOut = & pwsh -NoProfile -File $KitCmd.orch @dmArgs 2>&1 | Out-String; if ($LASTEXITCODE) { throw $dmOut.Trim() }; @($dmOut.Trim() -split "`r?`n")[-1] }

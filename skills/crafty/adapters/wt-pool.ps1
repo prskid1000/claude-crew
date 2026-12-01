@@ -314,7 +314,7 @@ function Use-KitPoolTotal([string]$Repo, [scriptblock]$Reserve, [switch]$NoEvict
     $me = [IO.Path]::GetFullPath($Repo).TrimEnd('\', '/'); $used = 0; $cands = @()
     $cos = @(@(@(Get-KitValue 'repos' @() | Where-Object { $_.checkout } | ForEach-Object { (Resolve-Path -LiteralPath $_.checkout -ErrorAction SilentlyContinue).Path }) + $Repo) | Where-Object { $_ } | ForEach-Object { [IO.Path]::GetFullPath($_).TrimEnd('\', '/') } | Select-Object -Unique)
     foreach ($co in $cos) { $crl = Split-Path $co -Leaf; $cs = @(Get-KitSlots $co); $have = @($cs | ForEach-Object n); $cps = Get-KitPoolSize $co
-      $used += $cs.Count + @(if ($cps -ge 1) { 1..$cps | Where-Object { $_ -notin $have -and ($cro = Read-KitSlotLease (Get-KitSlotFile (Get-KitSlotLeaf $_ $crl))) -and $cro.creating -and (Test-KitLive $cro) } }).Count
+      $used += $cs.Count + @(if ($cps -ge 1) { 1..$cps | Where-Object { $_ -notin $have -and ($cro = Read-KitSlotLease (Get-KitSlotFile (Get-KitSlotLeaf $_ $crl))) -and $cro.creating -and ((Test-KitLive $cro) -or ($cro.maker -and (Test-KitPid $cro.maker $cro.makerStart))) } }).Count
       if ($co -ne $me) { $cands += @($cs | Where-Object { -not (Test-Path -LiteralPath $_.file) } | ForEach-Object { $_ | Add-Member -Force -PassThru co $co }) } }
     if ($used -lt $t) { & $Reserve | Out-Null; return '' }
     # last use: HEAD, index or the release mark (wt release writes claude-released)
@@ -452,7 +452,7 @@ function Invoke-WtLease {   # a free slot of the repo's pool on -Branch (fair qu
           }
         }
         $lease = [ordered]@{ slot = $pick.name; n = $pick.n; repo = $Repo; path = $pick.path; branch = $Branch; since = (Get-KitStamp) } + (New-KitLease $Agent $Session)
-        if ($pick.new) { $lease.creating = $true; if ($wfull.total = Use-KitPoolTotal $Repo { Write-KitAtomic $pick.file ($lease | ConvertTo-Json -Depth 5) }) { return $null } }
+        if ($pick.new) { $lease.creating = $true; $lease.maker = $PID; $lease.makerStart = Get-KitPidStart $PID; if ($wfull.total = Use-KitPoolTotal $Repo { Write-KitAtomic $pick.file ($lease | ConvertTo-Json -Depth 5) }) { return $null } }
         else { Write-KitAtomic $pick.file ($lease | ConvertTo-Json -Depth 5) }
         $lg = @{}; foreach ($k in $lease.Keys) { $lg[$k] = $lease[$k] }; $lg.at = $since; Write-KitLeaseLog acquire slot $pick.name $lg   # since = when it began to wait
         $pick
@@ -489,7 +489,7 @@ function Invoke-WtLease {   # a free slot of the repo's pool on -Branch (fair qu
     $scf = Join-Path (GitDir $p) 'claude-scope'
     if ($Scope) { Meta $p 'scope' (@(Split-KitList $Scope -Sep ',(?![^{}]*\})') -join "`n") } elseif (Test-Path -LiteralPath $scf) { Remove-Item -LiteralPath $scf -Force }   # brief agents[].paths; a comma inside {a,b} is no separator (one brace level, as the glob matchers)
     $depOut = @(Set-WtDeps $p $Repo $Target $LinkFrom)
-    $o = Read-KitSlotLease $got.file; if ($o) { $o = $o | Select-Object -Property * -ExcludeProperty creating; Set-KitProp $o branch $Branch; Write-KitAtomic $got.file ($o | ConvertTo-Json -Depth 5) }
+    $o = Read-KitSlotLease $got.file; if ($o) { $o = $o | Select-Object -Property * -ExcludeProperty creating, maker, makerStart; Set-KitProp $o branch $Branch; Write-KitAtomic $got.file ($o | ConvertTo-Json -Depth 5) }
     foreach ($wp in @(Get-ChildItem -LiteralPath (Get-KitPath wip-patches -Create) -Filter "$($Branch -replace '[^\w.-]', '_')~*.patch" -File)) { "WIP patch of ${Branch}: git -C $p apply --3way $($wp.FullName), then delete it (saved when hooks refused the WIP commit)" }
   } catch {
     $err = $_; Invoke-KitLocked $poolLock { $o = Read-KitSlotLease $got.file; if ($o -and $o.agent -eq $Agent) {   # dirty (a resumed parked slot): parked again, never orphaned
@@ -786,7 +786,7 @@ function Sync-KitRepo([string]$Repo, [switch]$DryRun) {
       $mk = Invoke-KitLocked $pl { $slots = @(Get-KitSlots $Repo); $byN = @{}; foreach ($s in $slots) { $byN[$s.n] = $s }
         if (@($slots | Where-Object { -not (Read-KitSlotLease $_.file) }).Count -ge $warm) { return $null }
         $n = @(1..$size | Where-Object { -not $byN[$_] -and -not (Test-Path -LiteralPath (Get-KitSlotFile (Get-KitSlotLeaf $_ $rl))) })[0]; if (-not $n) { return $null }
-        $lf = Get-KitSlotFile (Get-KitSlotLeaf $n $rl); if (Use-KitPoolTotal $Repo { Write-KitAtomic $lf (([ordered]@{ slot = (Get-KitSlotName $n $rl); n = $n; repo = $Repo; creating = $true } + (New-KitLease 'wt-sync')) | ConvertTo-Json -Depth 5) } -NoEvict) { return $null }
+        $lf = Get-KitSlotFile (Get-KitSlotLeaf $n $rl); if (Use-KitPoolTotal $Repo { Write-KitAtomic $lf (([ordered]@{ slot = (Get-KitSlotName $n $rl); n = $n; repo = $Repo; creating = $true; maker = $PID; makerStart = (Get-KitPidStart $PID) } + (New-KitLease 'wt-sync')) | ConvertTo-Json -Depth 5) } -NoEvict) { return $null }
         [pscustomobject]@{ n = $n; lf = $lf; p = (Join-Path @($KitConf.WorktreeRoots)[0] (Get-KitSlotLeaf $n $rl)) } } | Select-Object -Last 1
       if (-not $mk) { break }
       try { if (Test-Path -LiteralPath $mk.p) { $r.err = "$($mk.p) exists but is no slot"; break }
