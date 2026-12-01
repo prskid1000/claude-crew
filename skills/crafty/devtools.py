@@ -2,7 +2,7 @@
 `origin` remote, the MR target from its crafty.ps1 wt record. Tracker reads and status changes: crafty.ps1 tracker.
 
  python -X utf8 devtools.py comment <taskId> --spec <c.json> [comment-solution|comment-status] (templates.md "Comment spec") [--prose-ok "<why>"]   kind: comment-status (default), comment-deploy, decision-request ...
- python -X utf8 devtools.py finish <taskId> <testing.md|url|-> <solution.md> [review] [--ai <ai.md|url>] [--prose-ok "<why>"]   the docs given
+ python -X utf8 devtools.py finish <taskId> <testing.md|url|-> <solution.md> [review] [--ai <ai.md|url>] [--prose-ok "<why>"] [--quality-ok "<why>"]   the docs given
   (process.gates.finish builtin:testingDocs: process.docs) by key after the local loop PASS, the links block, the solution comment, status;
   `cases` for a doc (finish <task> cases ... --ai cases): rendered from the cases spec
  python -X utf8 devtools.py cases add|result|round|render|show <task> ...   the task's test cases (one spec, "render" section):
@@ -30,8 +30,8 @@
  python -X utf8 devtools.py keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L49 config · L104 run · L192 tracker · L388 process · L603 git host · L676 scope · L784 MR · L1004 merge · L1338 docs ·
-  L1575 publish · L2135 render · L2745 spec · L3289 plugins · L3303 selftest · L4052 CLI
+Sections: L49 config · L104 run · L192 tracker · L387 process · L609 git host · L682 scope · L789 MR · L1008 merge · L1342 docs ·
+  L1576 publish · L2143 render · L2752 spec · L3296 plugins · L3310 selftest · L4059 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -259,7 +259,7 @@ def prose(kind, text, tool=None):
     return found
 
 
-PROSE_OK = OVERRIDE = NO_DOCS = SCOPE = SCOPE_OK = ''   # CLI flags (the docstring)
+PROSE_OK = OVERRIDE = NO_DOCS = SCOPE = SCOPE_OK = QUALITY_OK = ''   # CLI flags (the docstring)
 def vendor():
     """The tracker vendor's built-in vocabulary (vocab.json trackers.<tracker.type>)."""
     return (VOCAB.get('trackers') or {}).get(TRACKER_TYPE) or {}
@@ -285,9 +285,8 @@ def statuses():
 
 
 def prior_gate(task, repo, what):
-    """Check before create (crafty.ps1 prior; lib.ps1 Assert-KitPrior is the same gate for wt lease / new): prior ran within prior.validHours
-    and found nothing for this repo (or a duplicate task); work tagged with the task (its wave branches *<tag><task>*, their commits
-    and MRs) is its own: INFO, never a stop; --override passes, logged with the hits it passed."""
+    """Check before create (crafty.ps1 prior; lib.ps1 Assert-KitPrior: the same gate): prior ran within prior.validHours,
+    nothing for this repo (or a duplicate task); the task's own tagged work (wave branches, commits, MRs): INFO; --override passes, logged."""
     if not task:
         return
     p = (state_read(os.path.join(kit_path('tasks'), re.sub(r'[^\w.-]', '_', task) + '.json')) or {}).get('prior') or {}
@@ -502,7 +501,7 @@ def _finish_strict(p):
     rounds = _pub_read(f'{tid}:testing-ai').get('rounds') or []
     ai_md = rd(ai) if os.path.isfile(ai) else ((rounds or [{}])[-1].get('body') or '')
     own = rounds[:-1] if rounds and rounds[-1].get('body') == ai_md else rounds   # the newest round, already published, is the caller's
-    gaps = case_gaps(ai_md, rd(guide) if os.path.isfile(guide) else None, t.get('description') or '', [r['body'] for r in own],
+    gaps = case_gaps(ai_md, rd(guide) if os.path.isfile(guide) else None, own_part(t.get('description') or '', t.get('name') or ''), [r['body'] for r in own],
                      f'finish {tid}', [r['body'] for r in _pub_read(f'{tid}:testing-doc').get('rounds') or []], tid,
                      {str(e.get('id')) for e in (ts.get('cases') or {}).get('checks') or []
                       if isinstance(e, dict) and e.get('by') and me_agent() and e['by'] != me_agent()}) if ai_md.strip() else []
@@ -527,6 +526,12 @@ def bug_twins(tid, ts):
     return out
 
 
+def note_quality_ok(ai):
+    """finish --quality-ok: its reason as the AI doc's last line, once."""
+    if QUALITY_OK and ai and os.path.isfile(ai) and (ln := f'**Quality check waived (--quality-ok):** {QUALITY_OK}') not in open(ai, encoding='utf-8').read():
+        open(ai, 'a', encoding='utf-8').write(f'\n{ln}\n')
+
+
 def finish(tid, guide, solution_md, status='review', ai=None):
     """The docs given (human, AI; process.gates.finish builtin:testingDocs: the required process.docs) published by key, the
     description's links block, one solution comment, status (never backwards). guide '-' = none."""
@@ -546,6 +551,7 @@ def finish(tid, guide, solution_md, status='review', ai=None):
         raise SystemExit(f'finish {tid}: spec S-id(s) {", ".join(gaps)} have no test case: cases add a check or case with "spec" naming each. Nothing was written.')
     if (sr := spec_rec(tid)).get('data') and not sr.get('retired') and (dg := spec_diagram_gap(sr['data'])):   # owner 2026-11-24: proper diagrams
         raise SystemExit(f'finish {tid}: spec section {dg} has no diagram: spec write a Mermaid diagram (or {{"diagrams": {{"na": "<why>"}}}}). Nothing was written.')
+    note_quality_ok(ai)
     ai_url = _doc_url(tid, 'testing-ai', ai) if ai else ''
     guide_url = _doc_url(tid, 'testing-doc', guide) if guide else ''
     md = t.get('description') or ''
@@ -704,9 +710,8 @@ def scope_dropped(given, recorded):
 
 
 def scope_of(worktree, given='', mr='', log=None, branch=''):
-    """Area globs: --scope (comma list), else the worktree's wt lease / new -Scope record when the worktree is on `branch` (a pool
-    slot re-leased to another area holds that area's record), else the MR's last scope-log area (a deferred merge: bossy.ps1
-    track run); [] = no area."""
+    """Area globs: --scope (comma list), else the worktree's wt lease / new -Scope record when it is on `branch`, else the
+    MR's last scope-log area (a deferred merge); [] = no area."""
     on = not branch or _run(['git', '-C', worktree, 'rev-parse', '--abbrev-ref', 'HEAD']).strip() == branch
     if given or (on and (rec := wt_record(worktree, 'scope'))):
         return [g.strip() for g in re.split(r',(?![^{}]*\})', given) if g.strip()] if given else rec
@@ -823,9 +828,8 @@ def doc_link_rx(d):
 
 
 def with_doc_lines(body, tid):
-    """(body, missing): each process doc's "<mrLabel>: <url>" line from <tid>'s published records (older lines of a published kind
-    replaced: its own URL or no link), under "## Links" or above the footer; missing = the required doc keys with no record.
-    Another task's linked line stays: one MR of several tasks lists every task's docs (retro tidy-20261123-01)."""
+    """(body, missing): each process doc's "<mrLabel>: <url>" line from <tid>'s published records (a published kind's old line
+    replaced), under "## Links" or above the footer; missing = required doc keys with no record; other tasks' lines stay."""
     dk = docs()
     urls = {d['key']: _pub_read(f'{tid}:{d["key"]}').get('url') for d in dk}
     lines = [ln for ln in (body or '').split('\n') if not any(urls[d['key']] and doc_label_rx(d).match(ln) and (urls[d['key']] in ln or not doc_link_rx(d).match(ln)) for d in dk)]
@@ -1115,8 +1119,8 @@ def _host_mr_state(host, proj, repo, iid):
 
 
 def unmerged_producers(proj, iid, state_of, tracking=None):
-    """Unmerged producers of this MR (<proj>!<iid>): tracking-file mergeAfter pairs ('<consumer>!<iid>><producer>!<iid>', bossy.ps1
-    track add -MergeAfter). state_of(repo, iid) -> 'merged'/'opened'/'closed'/''. Returns [(producer ref, state, task id)]."""
+    """Unmerged producers of this MR (<proj>!<iid>) from the tracking file's mergeAfter pairs (track add -MergeAfter);
+    state_of(repo, iid) -> 'merged'/'opened'/'closed'/''. -> [(producer ref, state, task id)]."""
     try:
         data = read_tracking(tracking)
     except FileNotFoundError:
@@ -1235,9 +1239,9 @@ BUILTIN_GATES.update({'testingDocs': {'finish': _finish_strict}, 'reproRow': {'b
 
 
 def _auto_merge(worktree, iid, max_wait):
-    """Merge when green (GitLab merge-when-pipeline-succeeds, GitHub auto-merge), or at once when green already or without CI.
-    Waits <= max_wait s with flushed progress (fits a tool timeout). Last line = one merge_word, read back from the host:
-    MERGED / SCHEDULED / WAIT (run again later) / CONFLICT / PIPELINE_FAILED / NOT_MERGED. Unmerged producer (track -MergeAfter): WAIT."""
+    """Merge when green (GitLab merge-when-pipeline-succeeds, GitHub auto-merge), or at once when green or without CI; waits
+    <= max_wait s. Last line = one merge_word from the host: MERGED / SCHEDULED / WAIT / CONFLICT / PIPELINE_FAILED / NOT_MERGED;
+    an unmerged producer (track -MergeAfter): WAIT."""
     iid = str(iid).strip().rsplit('!', 1)[-1].lstrip('#')   # '!203' / 'web!203' / '#12' -> the number
     host, proj = remote(worktree)
     if held(proj):
@@ -1391,8 +1395,7 @@ COL_ROLES = ((30, r'screenshot|ui steps'), (12, r'extra evidence'), (20, r'expec
 
 def col_widths(headers):
     """Column widths in % by header role (# 5, Step 40, Expected 25, Result 10, Evidence 20; human doc: UI steps 30, Expected on
-    screen 20, Screenshot 30, Extra evidence 12; others share the rest), summing to
-    100; None when no header has a known role (the renderer's default widths)."""
+    screen 20, Screenshot 30, Extra evidence 12; others share the rest); None: no known role."""
     w = [next((p for p, rx in COL_ROLES if re.fullmatch(rx, re.sub(r'[*_`]', '', h).strip().lower())), 0) for h in headers]
     if not any(w):
         return None
@@ -1415,9 +1418,8 @@ def full_link(src):
 
 
 def md_to_html(md, title=''):
-    """Dependency-free Markdown -> HTML for `doc` (gws uploads Markdown as plain text): headings, tables (header bold and shaded,
-    widths by role, cells padded and top-aligned; an image in a cell fits it, with an "open full" link under it), lists,
-    emphasis, monospace code spans and blocks, links, images, rules."""
+    """Dependency-free Markdown -> HTML for `doc` (gws uploads Markdown as plain text): headings, tables (bold shaded header,
+    widths by role, an image fits its cell with an "open full" link), lists, emphasis, code, links, images, rules."""
 
     def img(m, cap):
         w = min(600, int(m[3] or m[4] or 600))   # default and cap 600 px (the page width)
@@ -1494,8 +1496,8 @@ def _html_of(a):
 
 
 def make_doc(title, path, parent=None, url=None, tags=(), old_tags=()):
-    """Publish via reports.type -> URL or kept path; parent: a remote id or a folder to keep it in; url: an earlier publish of
-    this doc, updated in place where the adapter can; tags: its task's (a 'tags' adapter sets them natively too, old ones off)."""
+    """Publish via reports.type -> URL or kept path; parent: a remote id or folder; url: an earlier publish, updated in place
+    where the adapter can; tags: its task's (a 'tags' adapter sets them natively)."""
     ad = ADAPTERS['report'].get(REPORT_TYPE) or no_report_adapter()
     keep = parent if parent and os.path.isdir(parent) else None
     return ad['publish']({'title': title, 'path': path, 'parent': None if keep else parent, 'keep': keep, 'url': url, 'tags': list(tags), 'oldTags': list(old_tags)})
@@ -1554,8 +1556,7 @@ def redact_files(files):
 
 def make_evidence(name, files, folder=None, parent=None, key=None):
     """Host evidence files -> {folderId, folderLink, label, files}; {} = they stay in the run folder; key: reuse its folder.
-    Evidence store (README "Adapters"): reports.evidence report (default: the report adapter's own host, e.g. gdocs = Drive) |
-    local (the run folder) | command (reports.evidenceCommand: a bucket / share CLI)."""
+    Store (README "Adapters"): reports.evidence report (default: the report host) | local | command (reports.evidenceCommand)."""
     st = str(RCFG.get('evidence') or 'report').lower()
     ad = ADAPTERS['report'].get(REPORT_TYPE)
     if ad is None and st == 'report':   # evidence stays in the run folder; say why once
@@ -1657,9 +1658,8 @@ def _body_of(h):
 
 
 def _table_rows(md, cells=None, full=False):
-    """Rows of every table whose header has '#', 'Result' and 'Evidence' (or 'Screenshot' + 'Extra evidence'): [(id, result, evidence)]
-    (full: + its other cells joined); cells {id: {result, evidence}} -> the Markdown with those cells filled (images -> Screenshot,
-    the rest -> Extra evidence). -> (rows, md)"""
+    """Rows of each table with '#', 'Result', 'Evidence' (or 'Screenshot' + 'Extra evidence'): [(id, result, evidence)] (full: + other
+    cells); cells {id: {result, evidence}} -> the Markdown filled (images -> Screenshot, rest -> Extra evidence). -> (rows, md)"""
     out, rows, cols = [], [], None
     one = lambda v: re.sub(r'\s*\n\s*', ' ', str(v or '')).replace('|', '\\|')   # a newline would end the row
     for line in md.split('\n'):
@@ -1724,9 +1724,8 @@ def _word(result):
 
 
 def _runs_cells(md, runs):
-    """Each human-doc row over every run that covers it (oldest first): the newest PASS / FAIL run decides, so a later NOT TESTED,
-    PENDING or OUT OF SCOPE never replaces an earlier result and a later FAIL does; 2+ runs: each named by its env, the ones with
-    another result after ' · ' with their why ('PASS (stg V5, V7) · local: not tested (T2) — <why>'); one run: its cell as is."""
+    """Each human-doc row over its runs (oldest first): the newest PASS / FAIL decides (a later NOT TESTED, PENDING or OUT OF
+    SCOPE never replaces it); 2+ runs: each by env, others after ' · ' with their why; one run: its cell as is."""
     per, out = {}, {}
     for r in runs:
         for rid, c in _row_cells(md, r.get('cells') or {}).items():
@@ -1789,11 +1788,20 @@ def _warn_earlier(where, earlier):
                   ' their owner fixes them in a later round', file=sys.stderr)
 
 
+def own_part(md, name):
+    """QUALITY's text: the heading naming the task ('### X2 — <name>') to the next of its level, + checklist lines; else all."""
+    nm, ls = (lambda s: re.sub(r'^\S+ [—–-] ', '', re.sub(r'[\s*_`\\]+', ' ', s or '').strip().lower())), (md or '').split('\n')   # 'Web — x' = 'X2 — x'
+    hs, n = [(i, len(m[1]), nm(m[2])) for i, ln in enumerate(ls) if (m := re.match(r'\s*(#+)\s+(.*)', ln))], nm(name)
+    hit = next(((i, lv) for i, lv, h in hs if len(n) > 8 and len(h) > 8 and (n in h or h in n)), None)
+    if not hit:
+        return md or ''
+    end = next((i for i, lv, _ in hs if i > hit[0] and lv <= hit[1]), len(ls))
+    return '\n'.join(ls[hit[0]:end] + [ln for ln in ls[:hit[0]] + ls[end:] if re.match(r'\s*[-*] \[[ xX]\]', ln)])
+
+
 def case_gaps(ai_md, human_md=None, task_md='', prior=(), where='testing-ai', human_prior=(), tid='', skip=()):
-    """AI doc rule breaks of the rows this round adds or changes (prior / human_prior = published round bodies; earlier rows
-    and checks: WARN only), each
-    naming its fix (pre-existing waiver, qa.notLocal PASS, qa.matrix gap); with the human doc and task: a human check no AI row
-    ran, a NOT_TESTED_LOCAL row no check carries, an unmeasured stated quality. -> [str]"""
+    """AI doc rule breaks of the rows this round adds or changes (earlier rows and checks: WARN only), each naming its fix;
+    with the human doc and task: a human check no AI row ran, a NOT_TESTED_LOCAL row no check carries, an unmeasured quality. -> [str]"""
     qa, out = CFG.get('qa') or {}, []
     rows, earlier = split_rows(ai_md, prior)
     passed = lambda r: (m := RAN.match(r or '')) and m.group(1).lower() == 'pass'
@@ -1853,7 +1861,9 @@ def case_gaps(ai_md, human_md=None, task_md='', prior=(), where='testing-ai', hu
         stem = lambda w: re.sub(r'(er|ly)$', '', w.lower())
         terms = {(g.get('n') or stem(g.get('w') or m.group(0))) for m in found for g in [m.groupdict()]}
         miss = sorted(t for t in terms if not any(re.search(rf'(?<![\w.]){re.escape(t)}', text.lower()) and THRESHOLD.search(text) for *_, text in rows + earlier))
-        if miss:
+        if miss and QUALITY_OK:
+            print(f'[{where}] --quality-ok waives {miss}: {QUALITY_OK}', file=sys.stderr)
+        elif miss:
             out.append(f'the task states {", ".join(repr(t) for t in miss)}: add a case per term measuring it, a threshold in'
                        ' Expected (contrast() >= 3, layoutIssues() count = 0, p95 of 5 runs <= the bound)')
     return out
@@ -1876,10 +1886,9 @@ def _after(a, b):
 
 
 def _compose(title, rounds, runs=(), kind=''):
-    """The newest version on top (Result / Evidence filled from the env runs newer than that version, _runs_cells: a fix round
-    after a run starts empty), then env runs and earlier rounds newest first under dated headings ('## <env> run <date>',
-    '## Round <n> — <date>'), each kept whole; the human doc (testing-doc) keeps only earlier rounds an env run tested, the
-    rest become one 'Replaced drafts (not tested): <dates>' line; one round, no run = unchanged. -> (text, ext)"""
+    """Newest version on top (Result / Evidence from env runs newer than it; a fix round after a run starts empty), then env
+    runs and earlier rounds newest first under dated headings, each whole; the human doc keeps only rounds an env run tested, the
+    rest one 'Replaced drafts (not tested): <dates>' line; one round, no run = unchanged. -> (text, ext)"""
     top = rounds[-1]
     if runs and top['ext'] == '.md' and _after(runs[-1], top):
         top = dict(top, body=_table_rows(top['body'], _runs_cells(top['body'], [r for r in runs if _after(r, top)]))[1])   # every run of this version
@@ -1899,8 +1908,8 @@ def _compose(title, rounds, runs=(), kind=''):
 
 
 def _check_doc(kind, scope, path, body, prior=()):
-    """testing-doc (human, positive cases, after the loop PASS) / testing-ai (the local loop record, every case): their tables;
-    row rules judge only rows not in a published round (prior: their bodies), so one agent's round passes on a shared doc."""
+    """testing-doc (human, positive cases, after the loop PASS) / testing-ai (the loop record, every case): their tables;
+    row rules judge only rows no published round holds (prior), so one agent's round passes on a shared doc."""
     if GOALS_MARK.search(body):
         raise SystemExit(f'{path} is the local goals file (templates.md "Test cases"): never published; publish the AI doc'
                          ' (`doc "<title>" cases --key <task>:testing-ai`) and, after the loop PASS, the human doc. Nothing was published.')
@@ -1941,11 +1950,10 @@ def _check_doc(kind, scope, path, body, prior=()):
 
 
 def publish(key, title, path, parent=None, mode=None, label='', run=None, run_id=''):
-    """Publish or update by key: the first call creates the doc, later calls update the same doc (append: a dated round on top,
-    earlier rounds below; replace: the new text only). run = {check id: {result, evidence, case, screen}} of a deployed-env run
-    (pokey finalize on <task>:testing-doc): fills the human doc's Result / Evidence per row (_row_cells) and adds the report as a
-    dated '<env> run' section; run_id: a re-publish of the same run replaces its section; no human doc yet -> the report is
-    published as <scope>:qa-report."""
+    """Publish or update by key: the first call creates the doc, later calls update it (append: a dated round on top; replace:
+    the new text). run = {check id: {result, evidence, case, screen}} of a deployed-env run (pokey finalize on <task>:testing-doc):
+    fills the human doc's Result / Evidence per row (_row_cells), adds the report as a dated '<env> run' section (run_id: replaces
+    its own); no human doc yet -> published as <scope>:qa-report."""
     scope, _, kind = key.rpartition(':')
     if not scope or not kind:
         raise SystemExit(f'--key {key!r}: use <task or run>:<kind>, e.g. 86abc:testing-doc')
@@ -2626,9 +2634,8 @@ def _oq(q):
 
 
 def wave_ids(s):
-    """Area ids say what the area covers (owner 2026-11-24): <feature>-<topic> (ask-prompts: the key's AREA code + words of the
-    agents[].area text; a tie -2), dependsOn and contract producers / consumers with them. A word id briefy typed stays; a
-    numbered area-<AREA>[-n] is refused at render (render_cmd). Naming off, or no key and no area text: the id stays."""
+    """Area ids say what the area covers (owner 2026-11-24): <feature>-<topic> (ask-prompts: AREA code + area text words; a tie
+    -2), dependsOn and contract producers / consumers with them; a typed word id stays; numbered area-<AREA>[-n]: refused at render."""
     if not naming_on():
         return s
     n, used, new = naming(), {a['id'] for a in s['agents']}, {}
@@ -2662,8 +2669,8 @@ def run_label(s):
 
 
 def wave_order(s):
-    """Areas in waves (owner 2026-11-23): an area waits on its dependsOn and the producers of contracts it consumes; wave n = the
-    areas whose waits all sit in earlier waves (one wave = parallel); a cycle is the last row. -> [(wave, [ids])], {id: [waits]}."""
+    """Areas in waves (owner 2026-11-23): an area waits on its dependsOn and its consumed contracts' producers; wave n = areas
+    whose waits sit in earlier waves; a cycle is the last row. -> [(wave, [ids])], {id: [waits]}."""
     ids, ws = [a['id'] for a in s['agents']], lambda v: re.findall(r'[^,;\s]+', ' '.join(v) if isinstance(v, list) else str(v or ''))
     waits = {a['id']: set(a.get('dependsOn') or []) for a in s['agents']}
     for c in s.get('contracts') or []:
@@ -4051,7 +4058,7 @@ def _report_selftest(expect):
 
 # ---- CLI: argument checks, verb dispatch
 def _cli():
-    global REPORT_TYPE, PROSE_OK, OVERRIDE, SCOPE, SCOPE_OK, NO_DOCS
+    global REPORT_TYPE, PROSE_OK, OVERRIDE, SCOPE, SCOPE_OK, NO_DOCS, QUALITY_OK
     a = sys.argv[1:]
     cmd = a[0] if a else ''
     if cmd in VERBS:   # a plugin verb parses its own arguments
@@ -4071,7 +4078,7 @@ def _cli():
     CHECK = cmd == 'mr' and '--check' in a   # the body gates before the push (retro 2026-11-22: 9 mr-body refusals after it)
     DRY = cmd == 'doc' and '--dry-run' in a   # pokey finalize -Check (tidy-6)
     a = [x for x in a if not (CHECK and x == '--check') and not (DRY and x == '--dry-run')]
-    for f in ('--type', '--parent', '--folder', '--files-from', '--key', '--mode', '--label', '--run', '--run-id', '--override') if cmd in ('doc', 'evidence', 'docgaps') else ('--prose-ok', '--ai', '--override', '--spec') + (('--scope', '--scope-ok') if cmd == 'mr' else ()) if cmd in ('comment', 'finish', 'mr') else ('--override', '--scope', '--scope-ok', '--no-docs', '--head') if cmd == 'merge' else ():
+    for f in ('--type', '--parent', '--folder', '--files-from', '--key', '--mode', '--label', '--run', '--run-id', '--override') if cmd in ('doc', 'evidence', 'docgaps') else ('--prose-ok', '--ai', '--override', '--spec') + (('--scope', '--scope-ok') if cmd == 'mr' else ('--quality-ok',) if cmd == 'finish' else ()) if cmd in ('comment', 'finish', 'mr') else ('--override', '--scope', '--scope-ok', '--no-docs', '--head') if cmd == 'merge' else ():
         if f in a[1:-1]:
             i = a.index(f, 1); opt[f] = a[i + 1]; del a[i:i + 2]
         elif len(a) > 1 and a[-1] == f:   # an empty variable left the flag bare: name it, not "unknown option"
@@ -4079,7 +4086,7 @@ def _cli():
             sys.exit(2)
     ARITY['mr'], ARITY['comment'] = (1, 1) if opt.get('--spec') else (3, 2)
     REPORT_TYPE = (opt.get('--type') or REPORT_TYPE).lower()
-    PROSE_OK = opt.get('--prose-ok') or ''
+    PROSE_OK, QUALITY_OK = opt.get('--prose-ok') or '', opt.get('--quality-ok') or ''
     OVERRIDE = opt.get('--override') or ''
     SCOPE, SCOPE_OK, NO_DOCS = opt.get('--scope') or '', opt.get('--scope-ok') or '', opt.get('--no-docs') or ''
     if PROSE_OK:
