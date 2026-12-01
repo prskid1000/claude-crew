@@ -56,14 +56,18 @@ $sfCases = @(
   @('B', "pwsh -NoProfile -Command `"python -X utf8 -c 'print(1)'`"", '', 'py-shell-source', '0'),
   @('B', 'sed -i "s/x/\\n/" gen.py', '', 'py-shell-source', '0'),
   @('B', 'sed -i "s/x/y/" gen.py; sed -i "s/a/\\n/" notes.md', '', '', '0'),
-  # what the Bash tool breaks while bash -n passes (Windows only): a long command, \\ in a heredoc or '...', two $'\x' in one "...$(...)"
+  # what breaks after bash -n passed (Windows only): a long command, \\ the Bash tool halves, $'\r' inside $(...)
   @('B', "cat > a.java <<'EOF'`n$('// x' * 1700)`nEOF", '', $(if ($IsWindows) { 'sh-quote' } else { '' }), '0'),
   @('B', "cat > a.java <<'EOF'`n$('// x' * 1500)`nEOF", '', '', '0'),
   @('B', "cat > a.py <<'EOF'`nt = t.replace('\n', '\\r\\n')`nEOF", '', $(if ($IsWindows) { 'py-shell-source' } else { '' }), '0'),
   @('B', "grep -n 'a\\.b' x.txt", '', $(if ($IsWindows) { 'py-shell-source' } else { '' }), '0'),
   @('B', "grep -n `"a\\.b`" x.txt; cat > a.py <<'EOF'`nt = '\r\n'`nEOF", '', '', '0'),
   @('B', "echo `"x `$(echo `$'a\r' | wc -c) y `$(echo `$'b\r' | wc -c)`"", '', $(if ($IsWindows) { 'sh-quote' } else { '' }), '0'),
-  @('B', "echo `"x `$(echo `$'a') y `$(echo `$'b')`"; A=`$(echo `$'a\r'); B=`$(echo `$'b\r')", '', '', '0')
+  @('B', "A=`$(echo `$'a\r')", '', $(if ($IsWindows) { 'sh-quote' } else { '' }), '0'),
+  @('B', "echo `"`$(cut -d`$'\t' -f1 f) `$(cut -d`$'\t' -f2 f)`"; cr=`$'\r'; echo `"`$(echo `"a`$cr`" | wc -c)`"", '', '', '0'),
+  @('B', "cat > a.py <<EOF`nprint(`"a\\nb`")`nEOF", '', '', '0'),
+  @('B', 'echo x\\y', '', $(if ($IsWindows) { 'py-shell-source' } else { '' }), '0'),
+  @('B', 'echo "a\\b" "C:\\Users\\"', '', '', '0')
 )
 $sfOut = Invoke-PsTest 'sf-guard' @'
 $d, $here, $rows = $args[0], $args[1], ($args[2] | ConvertFrom-Json)

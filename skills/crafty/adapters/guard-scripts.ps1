@@ -5,12 +5,12 @@
 # again and again: python -c through a .bat shim, a Bash command bash -n cannot parse, a PowerShell payload (pwsh -Command from Bash)
 # that does not parse, a Git Bash "/x" argument to a Windows program (rewritten with MSYS_NO_PATHCONV=1), a work/agents .ps1 whose
 # variables differ only by case; decide wait under a shell timeout, Git Bash /tmp to a Windows python or node, python -c inside
-# pwsh -Command, sed -i with backslashes on a .py; what the Bash tool itself breaks (a command over guard.bashMaxChars, \\ in a
-# heredoc or '...', two $'\x' in one "...$(...)"). Test-KitScriptEdit (crafty.ps1 guard, file edits): the .ps1 case check.
+# pwsh -Command, sed -i with backslashes on a .py; what the Bash tool and Git Bash break after bash -n passed (a command over
+# guard.bashMaxChars, \\ the tool halves, $'\r' inside $(...)). Test-KitScriptEdit (crafty.ps1 guard, file edits): the .ps1 case check.
 # Retired 2026-11-27 (0 hits in 30 d, the tool says it): a PowerShell tool command that does not parse, a missing mvnw / gradlew,
 # .state/tracking.json, illegal Java escapes. Each deny names the fix and its class (script-fault <class>). Rule file-dumps: a
 # whole-file cat / type / Get-Content over the Read caps.
-# Sections: L14 helpers · L96 edits · L108 commands · L168 reads
+# Sections: L14 helpers · L96 edits · L108 commands · L171 reads
 # ---- helpers: bash words, the python shim, Git Bash, parsers
 function Get-KitBashWord([string]$Text, [int]$At) {   # the bash word at $At, quotes removed ($vars kept): @(value, next index); $null = an open quote
   $sb = [Text.StringBuilder]::new(); $i = $At
@@ -59,17 +59,17 @@ function Get-KitPsParseError([string]$Text) {   # the first PowerShell parse err
   $tokens = $null; $errs = $null; $null = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$errs)
   if (@($errs).Count) { "line $($errs[0].Extent.StartLineNumber): $($errs[0].Message)" } else { '' }
 }
-function Find-KitAnsiPair([string]$Text) {   # two $'..\x..' strings inside one "...$(...)...": the Bash tool breaks the pair (eval: unexpected EOF), bash -n passes
-  $stack = [Collections.Generic.List[char]]::new(); $hits = 0; $i = 0
+function Find-KitAnsiCr([string]$Text) {   # a $'..\r..' inside $(...): Git Bash drops the CR, two in one "..." fail (eval: unexpected EOF); bash -n passes
+  $stack = [Collections.Generic.List[char]]::new(); $i = 0
   while ($i -lt $Text.Length) {
     $ch = $Text[$i]; $top = if ($stack.Count) { $stack[$stack.Count - 1] } else { [char]0 }
     if ($ch -eq [char]'\') { $i += 2; continue }
     if ($top -ne [char]'"' -and $ch -eq [char]"'") {
       $end = $i + 1; $ansi = $i -gt 0 -and $Text[$i - 1] -eq [char]'$'
       while ($end -lt $Text.Length -and $Text[$end] -ne [char]"'") { if ($ansi -and $Text[$end] -eq [char]'\') { $end++ }; $end++ }
-      if ($ansi -and $stack.Contains([char]'"') -and $Text.Substring($i, [Math]::Min($end, $Text.Length) - $i).Contains('\') -and ++$hits -ge 2) { return $true }
+      if ($ansi -and $stack.Contains([char]'(') -and $Text.Substring($i + 1, [Math]::Max(0, [Math]::Min($end, $Text.Length) - $i - 1)) -match '\\(r|x0?[dD](?![0-9a-fA-F])|0?15(?![0-7])|u0*[dD](?![0-9a-fA-F])|c[mM])') { return $true }
       $i = $end + 1; continue }
-    if ($ch -eq [char]'"') { if ($top -eq [char]'"') { $stack.RemoveAt($stack.Count - 1); if (-not $stack.Contains([char]'"')) { $hits = 0 } } else { $stack.Add([char]'"') } }
+    if ($ch -eq [char]'"') { if ($top -eq [char]'"') { $stack.RemoveAt($stack.Count - 1) } else { $stack.Add([char]'"') } }
     elseif ($ch -eq [char]'$' -and $i + 1 -lt $Text.Length -and $Text[$i + 1] -eq [char]'(') { $stack.Add([char]'('); $i += 2; continue }
     elseif ($ch -eq [char]')' -and $top -eq [char]'(') { $stack.RemoveAt($stack.Count - 1) }
     $i++
@@ -121,12 +121,15 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
       if (@($codes | Where-Object { $_ -match '[\r\n"]' -or ($_ -notmatch '\s' -and $_ -match '[&|<>^()%]') }).Count) { return "kit guard: python here is $shim (a .bat shim: cmd.exe re-reads python -c code, so quotes, | & < > ^ ( ) % and newlines break it: '|| goto :error'). Write the program to a .py file (Write tool; $fix x.py) and run python -X utf8 <file> (script-fault py-shim-quote)." }
     }
     if ($isBash -and $raw -match '[''"`(]|<<' -and ($be = Test-KitBashParse $raw)) { return "kit guard: Bash cannot parse this command (bash -n: $be): an unbalanced quote or heredoc marker. Put the program in a file (Write tool; $fix x.sh / x.py / x.ps1) and run it; keep shell quoting one level deep (script-fault sh-quote)." }
-    # the Bash tool (Windows) changes a command before bash runs it, so bash -n passes and the run fails (measured 2026-12-01)
+    # the Bash tool and Git Bash on Windows change a command after bash -n passed (measured 2026-12-01)
     if ($script:GuardWin -and $isBash) {
       if ($raw.Length -gt [int](Get-KitParam 'guard.bashMaxChars')) { return "kit guard: this Bash command is $($raw.Length) chars: the Bash tool breaks commands over ~7000 (-c: line <n>: unexpected EOF while looking for a matching quote; bash -n passes). Write file content with the Write tool (a heredoc body is file content), then run a short command (script-fault sh-quote)." }
-      $singles = @([regex]::Matches($raw, '(?ms)<<-?\s*([''"]?)(\w+)\1[^\n]*\n(.*?)^\s*\2\s*$') | ForEach-Object { $_.Groups[3].Value }) + @(foreach ($seg in $segs) { foreach ($sw in @(Get-KitBashWords $seg -Source)) { [regex]::Matches(($sw -replace '"(?:\\.|[^"\\])*"', ''), "'[^']*'") | ForEach-Object Value } })
-      if (@($singles | Where-Object { $_.Contains('\\') }).Count) { return "kit guard: the Bash tool turns \\ into \ before bash runs, in heredoc bodies and '...' too (a written '\\n' arrives as '\n': SyntaxError: unterminated string literal). Write the program or file with the Write tool ($fix x.py) and run it (script-fault py-shell-source)." }
-      if (Find-KitAnsiPair $body) { return "kit guard: two `$'\x' strings inside one `"...`$(...)...`" break in the Bash tool (eval: unexpected EOF while looking for a matching paren; bash -n passes): write the script to a .sh file ($fix x.sh) and run it (script-fault sh-quote)." }
+      # \\ arrives as \: in a quoted heredoc, '...', outside quotes and \\\\ in "..." that changes the text bash gets ("\\" alone: same result)
+      $halved = @([regex]::Matches($raw, '(?ms)<<-?\s*([''"]?)(\w+)\1[^\n]*\n(.*?)^\s*\2\s*$') | Where-Object { $_.Groups[1].Value -or $_.Groups[3].Value -match '\\\\[\\$`]' } | ForEach-Object { $_.Groups[3].Value }) + @(foreach ($seg in $segs) { foreach ($sw in @(Get-KitBashWords $seg -Source)) {
+            $noDq = $sw -replace '"(?:\\.|[^"\\])*"', ''; [regex]::Matches($noDq, "'[^']*'") | ForEach-Object Value
+            if (($noDq -replace "'[^']*'", '') -match '\\\\' -or ($sw -replace "'[^']*'", '') -match '"[^"]*\\\\\\\\') { $sw } } })
+      if (@($halved | Where-Object { $_.Contains('\\') }).Count) { return "kit guard: the Bash tool turns \\ into \ before bash runs (in heredoc bodies, '...', outside quotes, \\\\ in `"...`"; a written '\\n' arrives as '\n': SyntaxError: unterminated string literal). Write the program or file with the Write tool ($fix x.py) and run it (script-fault py-shell-source)." }
+      if (Find-KitAnsiCr $body) { return "kit guard: a `$'\r' inside `$(...) loses its CR in Git Bash, two in one `"...`" fail (eval: unexpected EOF while looking for a matching paren; bash -n passes; a .sh file fails the same way): set cr=`$'\r' before the `$(...) and use `"`$cr`", or tr -d '\r' (script-fault sh-quote)." }
     }
     $msIns = [Collections.Generic.List[int]]::new(); $msFrom = 0; $msWhy = $null   # msys rewrite: each bad segment's place in the command (in order)
     foreach ($seg in $segs) {
