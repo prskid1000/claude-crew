@@ -1,7 +1,7 @@
 #Requires -Version 7
 <#
 workflows-generic.tests.ps1: buildy.js / testy.js on neutral and custom config (CONFIG line of launch -Self): repo roles, qa.lanes, models.<phase>, model tiers per tool;
-testy.js resultsPatch -> pokey.ps1 results patch / hold; tidy.js run name, parity next proposals, judge retry.
+testy.js resultsPatch -> pokey.ps1 results patch / hold.
 Usage: pwsh -NoProfile -File <kit>/tests/workflows-generic.tests.ps1 (or tests/kit-tests.ps1 -Area workflows-generic).
 Exit codes: 0 pass · 1 a check failed.
 #>
