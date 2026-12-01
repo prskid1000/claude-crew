@@ -26,7 +26,7 @@ a non-kit dir).
 
 Sections: L42 paths · L139 state · L187 the one name normaliser (owner 2026-11-25) · L366 kitlog · L495 load · L1007 lint ·
   L1431 lint command · L1745 audit · L1893 registry · L1954 runOn · L2013 tools · L2101 parity · L2741 arch lint · L3062 prose ·
-  L3317 sections · L3449 budget · L3467 migrate · L3676 plugins · L3835 state lint · L4023 main
+  L3318 sections · L3450 budget · L3468 migrate · L3677 plugins · L3836 state lint · L4024 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp

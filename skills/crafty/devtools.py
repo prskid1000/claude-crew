@@ -30,7 +30,7 @@
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L48 config · L104 run · L192 tracker · L378 process · L598 git host · L671 scope · L778 MR · L997 merge · L1330 docs ·
-  L1564 publish · L2132 render · L2713 spec · L3256 plugins · L3270 selftest · L4011 CLI
+  L1564 publish · L2132 render · L2720 spec · L3263 plugins · L3277 selftest · L4018 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
