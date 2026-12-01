@@ -266,13 +266,52 @@ $trR = & { . $O; $__cfg = '{"steps":{"tracker":{"review":"off","inTest":"off"}}}
 Expect "steps.tracker.<role> off skips the status write; inTest is class c ($trR)" ($trR -eq 'True|False|False')
 # settings writer (kitbag_settings.py): set in place (other keys and order kept), a backup, one params-changes line; refusals; byKind; reset
 $swKb = Join-Path $k 'skills/bossy/kitbag.py'; $swCf = Join-Path $k 'skills/crafty/kit.local.json'; $swKeys0 = @((Get-Content $swCf -Raw | ConvertFrom-Json).PSObject.Properties.Name)
-$swA = & $py -X utf8 $swKb settings set steps.buildy.debate off --why t 2>&1; $swB = & $py -X utf8 $swKb settings set steps.buildy.review advisory 2>&1; $swBc = $LASTEXITCODE
-$swC = & $py -X utf8 $swKb settings set steps.buildy.review advisory --via ui 2>&1; $swD = & $py -X utf8 $swKb settings set steps.buildy.fix.rounds 9 2>&1; $swDc = $LASTEXITCODE
-$swE = & $py -X utf8 $swKb settings set steps.buildy.local.rounds 0 --kind doc 2>&1; $swJ = Get-Content $swCf -Raw | ConvertFrom-Json
+$swA = & $py -X utf8 $swKb settings set steps.buildy.debate off --why t --layer machine 2>&1; $swB = & $py -X utf8 $swKb settings set steps.buildy.review advisory --layer machine 2>&1; $swBc = $LASTEXITCODE
+$swC = & $py -X utf8 $swKb settings set steps.buildy.review advisory --via ui --layer machine 2>&1; $swD = & $py -X utf8 $swKb settings set steps.buildy.fix.rounds 9 2>&1; $swDc = $LASTEXITCODE
+$swE = & $py -X utf8 $swKb settings set steps.buildy.local.rounds 0 --kind doc --layer machine 2>&1; $swJ = Get-Content $swCf -Raw | ConvertFrom-Json
 $swF = & $py -X utf8 $swKb settings reset steps.buildy.debate 2>&1; $swJ2 = Get-Content $swCf -Raw | ConvertFrom-Json; $swLog = & { . $O; @(Get-Content (Get-KitPath params-changes) -ErrorAction SilentlyContinue | Where-Object { $_ -match 'steps.buildy' }) }
-Expect "settings set / reset: written in place, keys kept, backup, log; class b advisory needs a word (ui = owner), a bad value refused ($swA | $swB | $swD | $swF)" (
+Expect "settings set / reset: written in place, keys kept, .bak backup, log; class b advisory needs a word (ui = owner), a bad value refused; reset finds the key's layer ($swA | $swB | $swD | $swF)" (
   $swJ.steps.buildy.debate -eq 'off' -and $swJ.steps.buildy.review -eq 'advisory' -and $swBc -eq 0 -and $swDc -eq 1 -and $swJ.steps.byKind.doc.'steps.buildy.local.rounds' -eq 0 -and
-  $null -eq $swJ2.steps.buildy.debate -and (@($swKeys0 | Where-Object { $_ -notin @($swJ2.PSObject.Properties.Name) }).Count -eq 0) -and @(Get-ChildItem "$swCf.bak-*").Count -ge 1 -and $swLog.Count -ge 3)
+  $null -eq $swJ2.steps.buildy.debate -and (@($swKeys0 | Where-Object { $_ -notin @($swJ2.PSObject.Properties.Name) }).Count -eq 0) -and (Test-Path "$swCf.bak") -and $swLog.Count -ge 3)
+# settings panel (M7): facets + controls metadata (STEP-META), filters, default layer, the server's request checks
+$spPy = Join-Path (Kd) 'panel.py'; Set-Content $spPy @'
+import http.client, json, os, sys, threading; sys.path.insert(0, sys.argv[1] + '/skills/bossy'); import kitbag as kb
+st = kb.plugin('settings'); k = sys.argv[1]; fr = st.facet_rules(k)
+print('meta:' + str(len(st.meta_problems(k))))
+c = lambda **x: {'key': 'a.b', 'base': 'any', 'default': None, 'modes': None, 'min': None, 'max': None, 'unit': '', 'entry': {}, **x}
+cs = [c(base='modes', modes=['on', 'off']), c(base='modes', modes=['a', 'b', 'c']), c(base='modes', modes=list('abcde')), c(base='number', min=0, max=3), c(base='number', unit='min'),
+      c(key='net.probePort', base='number'), c(base='number'), c(base='map', default={'x': 1}), c(key='watch.windows', base='list', default=['1']), c(base='list', default=['x']),
+      c(base='list', default=[{'a': 1}]), c(base='string', default='http://h'), c(base='string', default='{name}Test'), c(key='x.root', base='string', default='D:/x'), c(base='string', default='x'),
+      c(base='boolean', default=True), c(base='list', default=[1, 2])]
+print('ctl:' + ','.join(st.control_of(x, fr, 'path') for x in cs))
+bad = st.facets_of(c(key='zz.unknown'), fr); print('facet:' + '|'.join(bad))
+rs = [{'key': 'q1', 'doc': 'qa thing', 'value': 1, 'audience': 'qa', 'kind': 'step', 'class': 'a', 'layers': ['personal', 'byKind'], 'state': ['changed']},
+      {'key': 'd1', 'doc': '', 'value': 2, 'audience': 'dev', 'kind': 'step', 'class': 'b', 'layers': ['default'], 'state': []}]
+w = [{'audience': ['qa', 'dev']}, {'audience': ['qa', 'dev'], 'class': ['b']}, {'layer': ['byKind']}, {'q': ['qa thing']}, {'state': ['week']}]
+print('match:' + ','.join(''.join(r['key'] for r in rs if st.match(r, x)) for x in w))
+print('layer:' + st.default_layer('steps.buildy.debate') + '|' + st.default_layer('gate.waitMinutes') + '|' + st.default_layer('steps.buildy.review'))
+rc, msg, old = st.set_setting('steps.buildy.debate', 'always'); print('pers:' + str(rc) + '|' + str(kb.cfg_at(st.raw_layer('personal'), 'steps.buildy.debate')))
+print('refuse:' + '|'.join(str(st.set_setting(*a)[0]) for a in (('steps.tracker.inTest', 'off'), ('models.local.token', 'x'), ('net.probePort', 70000), ('gitHost', 3), ('steps.buildy.spec', 'current', None, None, 'org'))))
+got = {}
+t = threading.Thread(target=lambda: st.serve(on_ready=lambda p, tk: got.update(p=p, t=tk), idle=4)); t.start()
+while 'p' not in got: pass
+def req(m, path, h=None, body=None):
+    cn = http.client.HTTPConnection('127.0.0.1', got['p'], timeout=10); cn.request(m, path, body=body, headers={'Host': f"127.0.0.1:{got['p']}", **(h or {})}); r = cn.getresponse(); return r.status, r.getheader('Set-Cookie') or '', r.read()
+o = [req('GET', '/')[0], req('GET', '/', {'Host': 'evil.example:80'})[0], req('GET', '/open/nope')[0]]
+s, ck, _ = req('GET', '/open/' + got['t']); o += [s, req('GET', '/open/' + got['t'])[0]]; ck = {'Cookie': ck.split(';')[0]}
+s, _, b = req('GET', '/rows', ck); o += [s, len(json.loads(b)['rows']) > 300]
+org = {'Origin': f"http://127.0.0.1:{got['p']}", 'Content-Type': 'application/json'}; bd = json.dumps({'key': 'steps.buildy.fix.rounds', 'value': 3, 'layer': 'personal'})
+o += [req('POST', '/set', {**ck, 'Content-Type': 'application/json'}, bd)[0], req('POST', '/set', {**ck, **org, 'Content-Type': 'text/plain'}, bd)[0], req('POST', '/set', org, bd)[0]]
+o += [req('POST', '/set', {**ck, **org}, bd)[0], req('POST', '/set', {**ck, **org}, json.dumps({'key': 'steps.tracker.inTest', 'value': 'off'}))[0]]
+t.join(30); print('serve:' + ','.join(map(str, o)) + '|' + str(kb.cfg_at(st.raw_layer('personal'), 'steps.buildy.fix.rounds')) + '|' + str(t.is_alive()))
+'@
+$spOut = @(& $py -X utf8 $spPy $k 2>&1 | ForEach-Object { "$_" })
+Expect "settings panel: every key has facets (STEP-META 0); a control per type; an unmatched key has no audience ($($spOut -match '^(meta|ctl|facet):' -join ' / '))" (
+  $spOut -contains 'meta:0' -and $spOut -contains 'ctl:toggle,segmented,dropdown,slider,duration,port,number,map,order,chips,json,url,template,path,text,toggle,range' -and $spOut -contains 'facet:|policy')
+Expect "settings panel: AND across facets, OR within; layer = any layer setting it; default layer personal, machine for a machine key or where it lives ($($spOut -match '^(match|layer|pers):' -join ' / '))" (
+  $spOut -contains 'match:q1d1,d1,q1,q1,' -and $spOut -contains 'layer:personal|machine|machine' -and $spOut -contains 'pers:0|always')
+Expect "settings set refuses class c, a secret, a bad port, a wrong type, org without an org clone ($($spOut -match '^refuse:'))" ($spOut -contains 'refuse:1|1|1|1|1')
+Expect "settings serve: no cookie, a foreign Host, a bad or used link 403; the link sets the cookie; POST needs Origin + JSON + cookie; class c 409; idle exit ($($spOut -match '^serve:'))" ($spOut -contains 'serve:403,403,403,303,403,200,True,403,403,403,200,409|3|False')
 Expect "steps: PowerShell and Python resolvers pass every vector (failed: $($stepPs -join ', ') / $($stepPy -match '^vec:'))" (-not $stepPs.Count -and $stepPy -contains 'vec:')
 Expect "steps lint: an unregistered read, a registered key no reader names ($($stepPy -match '^lint:'))" ($stepPy -contains 'lint:STEP-UNREAD skills/bossy/steps.registry.json|STEP-UNREG a.ps1:1')
 # journal (moved from bossy.tests for its cap)
