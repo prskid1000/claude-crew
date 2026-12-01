@@ -133,9 +133,9 @@ $cA = pwsh @np $D tracker attach $ak "$bk/fix.sql" -Text 'The fix:' 2>&1 | Out-S
 $cKl = "$k/skills/crafty/kit.local.json"; $cKo = if (Test-Path $cKl) { Get-Content -Raw $cKl }; Set-JsonFile $cKl @{ docs = @{ codeSink = 'drive' } }
 $cDr = pwsh @np $D tracker attach $ak "$bk/fix.sql" 2>&1 | Out-String
 # -DryRun smokes the Drive fallback: share + store resolved, nothing uploaded or commented (no gws call)
-Set-JsonFile $cKl @{ docs = @{ codeSink = 'attach' }; reports = @{ type = 'gdocs'; share = 'domain:ex.com' } }; $env:KIT_TRACKER_DRYRUN = '1'
+Set-JsonFile $cKl @{ docs = @{ codeSink = 'attach' }; reports = @{ evidence = 'command'; evidenceCommand = 'never-run {files}'; share = 'domain:ex.com' } }; $env:KIT_TRACKER_DRYRUN = '1'   # the test kit has no report adapter files: the command store
 $cDy = pwsh @np $D tracker attach $ak "$bk/fix.sql" 2>&1 | Out-String; $cDyc = $LASTEXITCODE; Remove-Item Env:KIT_TRACKER_DRYRUN
-Expect "tracker attach dry run: the Drive fallback resolves (gdocs store), nothing uploaded or commented ($cDyc $($cDy.Trim()))" ($cDyc -eq 0 -and $cDy -match "dry run: would attach fix\.sql to $ak via Drive \(dry-run:.*fix\.sql\).*nothing uploaded")
+Expect "tracker attach dry run: the Drive fallback resolves (evidence store), nothing uploaded or commented ($cDyc $($cDy.Trim()))" ($cDyc -eq 0 -and $cDy -match "dry run: would attach fix\.sql to $ak via Drive \(dry-run:.*fix\.sql\).*nothing uploaded")
 if ($cKo) { Set-Content $cKl $cKo -NoNewline } else { Remove-Item $cKl }
 Expect "tracker attach, docs.codeSink drive: never shared beyond the org domain (reports.share unset -> refused, an ASK line)" (($cDr -replace '\s+', ' ') -match 'not on Drive: reports\.share is .anyone \(default\).*ASK set reports\.share domain:')
 $cLog = @(& { . (Lib); Read-KitLog calls } | Where-Object { $_.event -eq 'code-override' }).Count
