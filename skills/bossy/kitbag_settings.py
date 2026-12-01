@@ -4,8 +4,8 @@ settings one", facets and a control per type).
   python -X utf8 skills/bossy/kitbag.py settings list [--where <facet>=<v>,<v>]... [--q "<words>"] [--group <g>] [--changed] [--kind <k>] [--repo <r>] [--json]
   python -X utf8 skills/bossy/kitbag.py settings facets [--json]   # counts per facet; dead (unread params) and duplicate (two registries) candidates
   python -X utf8 skills/bossy/kitbag.py settings explain <key> [--kind k] [--repo r] [--json]   # each layer's value and the winner (any config key)
-  python -X utf8 skills/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--layer personal|machine|org] [--decision <id>] [--why "<text>"] [--via cli|ui]
-  python -X utf8 skills/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--layer personal|machine|org] [--why "<text>"] [--via cli|ui]
+  python -X utf8 skills/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--layer personal|machine|org] [--decision <id>] [--why "<text>"]
+  python -X utf8 skills/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--layer personal|machine|org] [--why "<text>"]
   python -X utf8 skills/bossy/kitbag.py settings open           # the owner's panel: serve detached (a running one is replaced), the browser opens it
   python -X utf8 skills/bossy/kitbag.py settings serve [--open]  # the panel server in the foreground: 127.0.0.1, a random port, idle exit settings.idleMinutes
   python -X utf8 skills/bossy/kitbag.py settings page [--out <file>]   # the panel as one static file (read-only: a save shows its command; ui-check)
@@ -14,14 +14,14 @@ Keys: every entry of steps.registry.json, params.registry.json and kit.example.j
 skip). Facets: audience and kind (_facets rules, lint STEP-META), layer (each layer setting it; the winner), class, state (changed,
 week, locked, unused, duplicate, secret, learned); a control per type (control_of; an entry's own `control` must fit its type).
 set / reset validate (modes, type, range, port, URL, a machine-layer path exists) and refuse class c, an org-locked key and a
-secret; a class b key off needs --decision <id> (--via ui: the owner's click is the word, who owner-ui). Layers: personal
+secret; a class b key off needs --decision <id> (the panel's own click is the owner's word, who owner-ui). Layers: personal
 (kit.personal.local.json; the default) | machine (kit.local.json; the default for machine keys and where a key already lives) |
 org (org/kit.org.json, committed and pushed to the org repo's origin on gitHost, never a kit remote; person-keyed keys refused).
 Each write: a lock, a .bak copy (bak_name; org: git is the backup), the key set in place (order, _readme, indent kept), an atomic
 replace, one params-changes line (at, key, ctx, from, to, why, who, via). Learned tunables also: bossy.ps1 param pin|unpin|reset.
-Server: Host and Origin checked, a one-time path token -> an HttpOnly SameSite=Strict cookie, JSON-only POST, no CORS.
+Server: Host and Origin checked, a one-time path token -> an HttpOnly SameSite=Lax cookie, JSON-only POST, no CORS.
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L30 catalog · L212 rows · L332 check · L377 write · L476 serve · L622 page
+Sections: L30 catalog · L212 rows · L332 check · L377 write · L488 serve · L640 page
 """
 import datetime, json, os, re, subprocess, sys, time
 import os.path as osp
@@ -358,8 +358,8 @@ def check_value(key, value, decision='', via='cli', layer='machine'):
             return f'{key}: {json.dumps(value)} is not a number'
         if re.search(r'(?i)port$', key) and not (isinstance(value, int) and 1 <= value <= 65535):
             return f'{key}: a port is a whole number 1..65535'
-        if (c['min'] is not None and value < c['min'] and c['origin'] == 'config') or (c['default'] is not None and c['default'] >= 0 and value < 0):
-            return f'{key}: {value} is below its range'
+        if (c['min'] is not None and value < c['min']) or (c['max'] is not None and value > c['max']) or (c['min'] is None and c['default'] is not None and c['default'] >= 0 and value < 0):
+            return f'{key}: {value} is outside {c["min"] if c["min"] is not None else 0}..{c["max"] if c["max"] is not None else "-"}'
         return ''
     if c['base'] != 'any' and _base(value) not in (c['base'], _base(cfg_at(resolve_config(config_layers(KIT_DIR)), key))):   # or the shape in use (holdMerge: true)
         return f'{key}: {json.dumps(value)[:60]} is a {_base(value)}, the key takes a {c["base"]}'
@@ -383,7 +383,7 @@ def _indent(text):
 def write_key(path, dotted, value, remove=False, backup=True):
     """Set (or remove) one dotted key in a JSON file, other keys and their order untouched; -> the old value."""
     with locked(path):
-        text = open(path, encoding='utf-8').read() if osp.isfile(path) else '{}\n'
+        text = open(path, encoding='utf-8-sig').read() if osp.isfile(path) else '{}\n'   # a BOM (PowerShell 5) reads like load_json
         data = json.loads(text or '{}')
         parts, cur = dotted.split('.'), data
         for p in parts[:-1]:
@@ -409,6 +409,12 @@ def write_key(path, dotted, value, remove=False, backup=True):
         return old
 
 
+def _repo_id(u):
+    """host/owner/repo of a remote URL (https, ssh or scp form) for comparing remotes."""
+    u = re.sub(r'^\w+://', '', u.strip()).split('@')[-1].replace(':', '/', 1)
+    return re.sub(r'(\.git)?/*$', '', u).lower()
+
+
 def org_ready():
     """'' when the org layer can be written (a git clone with an origin on gitHost, not a kit remote), else why not."""
     d = org_dir(KIT_DIR)
@@ -418,7 +424,7 @@ def org_ready():
     if rc or not url.strip():
         return 'org layer: the org repo has no origin remote'
     rc, kv, _ = git(main_clone(KIT_DIR), 'remote', '-v', timeout=20)
-    if url.strip() in {ln.split()[1] for ln in kv.splitlines() if len(ln.split()) > 1}:
+    if _repo_id(url) in {_repo_id(ln.split()[1]) for ln in kv.splitlines() if len(ln.split()) > 1}:
         return 'org layer: its origin is a kit remote (the kit is public): never pushed there'
     host = str(resolve_config(config_layers(KIT_DIR)).get('gitHost') or '')
     if host and not re.search(r'[@/.]' + re.escape(host.split('://')[-1].strip('/')) + r'[:/]', url.strip()):
@@ -430,7 +436,9 @@ def org_push(key):
     d = org_dir(KIT_DIR)
     for step in (('add', 'kit.org.json'), ('commit', '-m', f'chore(settings): {key} from the settings panel', '--', 'kit.org.json')):
         rc, _, err = git(d, *step, timeout=60)
-        if rc:
+        if rc:   # never a live, uncommitted org value
+            git(d, 'reset', '-q', '--', 'kit.org.json', timeout=20)
+            git(d, 'checkout', '--', 'kit.org.json', timeout=20)
             return f'org commit failed: {err.strip()[:200]}'
     rc, _, err = git(d, 'push', 'origin', 'HEAD', timeout=90)
     return '' if rc == 0 else f'committed in the org repo, push failed ({err.strip()[:160]}): git -C {d} push origin HEAD'
@@ -451,6 +459,8 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
     if layer not in WRITE_LAYERS:
         return 1, f'--layer {layer}: {" | ".join(WRITE_LAYERS)}', None
     bad = check_value(key, None if reset else value, decision, via, layer) or (org_ready() if layer == 'org' else '')
+    if not bad and layer == 'org' and git(org_dir(KIT_DIR), 'pull', '-q', '--ff-only', timeout=90)[0]:
+        bad = 'org layer: git pull --ff-only failed in the org repo (behind or diverged): sync it first'
     if bad:
         return 1, bad, None
     path = layer_file(layer)
@@ -467,6 +477,8 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
     kitlog('params-changes', 'change', {'key': key, 'ctx': (f'kind {kind}' if kind else f'repo {repo}' if repo else layer), 'from': old, 'to': None if reset else value,
                                         'why': why or (f'decision {decision}' if decision else ''), 'who': who, 'via': via})
     note = org_push(key) if layer == 'org' else ''
+    if note.startswith('org commit failed'):
+        return 1, note, None
     order = ('org', 'personal', 'machine')   # last wins
     shadow = next((n for n in reversed(order[order.index(layer) + 1:]) if cfg_at(raw_layer(n), key) is not None), '')
     msg = f'{key}{f" ({at})" if at != key else ""}: {json.dumps(old)} -> {"default" if reset else json.dumps(value)} in {osp.basename(path)}'
@@ -482,6 +494,8 @@ def payload(static=False):
 
 
 def explain_text(key, kind=None, repos=()):
+    if ((catalog().get(key) or {}).get('entry') or {}).get('secret') or SECRET.search(key):
+        return f'{key}: a secret: never shown here'
     if key not in steps_registry():
         r = settings_explain(key, KIT_DIR)
         return '\n'.join([f"{key}: {json.dumps(r['value'])} from {r['winner']}" + (f" (org lock: {r['locked']})" if r['locked'] else '')] +
@@ -539,7 +553,8 @@ def serve(open_page=False, on_ready=None, idle=None):
                 if used[0] or not secrets.compare_digest(u.path[6:], token):
                     return self._send(403, '<p>This link was used already: run <code>kitbag.py settings open</code> again.</p>', 'text/html')
                 used[0] = True
-                return self._send(303, '', 'text/plain', (('Location', '/'), ('Set-Cookie', f'kit_settings={sess}; HttpOnly; SameSite=Strict; Path=/')))
+                # Lax: the dashboard's link works; POST still needs Origin + JSON
+                return self._send(303, '', 'text/plain', (('Location', '/'), ('Set-Cookie', f'kit_settings={sess}; HttpOnly; SameSite=Lax; Path=/')))
             if not self._authed():
                 return self._send(403, '<p>Open the panel with <code>python -X utf8 skills/bossy/kitbag.py settings open</code>.</p>', 'text/html')
             if u.path == '/':
@@ -563,8 +578,11 @@ def serve(open_page=False, on_ready=None, idle=None):
                 q = json.loads(self.rfile.read(min(int(self.headers.get('Content-Length') or 0), 262144)) or b'{}')
             except ValueError:
                 return self._send(400, {'msg': 'not JSON'})
-            rc, msg, old = set_setting(str(q.get('key') or ''), q.get('value'), q.get('kind'), q.get('repo'), q.get('layer') or None, '', str(q.get('why') or ''),
-                                       'ui', bool(q.get('reset')))
+            try:
+                rc, msg, old = set_setting(str(q.get('key') or ''), q.get('value'), q.get('kind'), q.get('repo'), q.get('layer') or None, '', str(q.get('why') or ''),
+                                           'ui', bool(q.get('reset')))
+            except Exception as x:   # an answer, never a dropped request
+                return self._send(500, {'msg': f'{type(x).__name__}: {x}'[:300]})
             self._send(200 if rc == 0 else 409, {'msg': msg, 'old': old, 'layer': q.get('layer')})
 
     srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
@@ -666,7 +684,7 @@ details.mx>summary{cursor:pointer;font-size:12px;color:var(--mt);padding:2px 0;l
 #toasts{position:fixed;right:16px;bottom:16px;display:flex;flex-direction:column;gap:8px;z-index:9;max-width:min(520px,calc(100vw - 32px))}
 .toast{background:var(--sf);border:1px solid var(--ln);border-left:4px solid var(--sage2);border-radius:8px;padding:8px 10px;box-shadow:0 4px 16px #0002;display:flex;gap:10px;align-items:flex-start;overflow-wrap:anywhere}
 .toast.bad{border-left-color:var(--act)}.toast code{font:11px var(--mono)}.empty{padding:30px;text-align:center;color:var(--mt)}
-@media(max-width:900px){.wrap{grid-template-columns:1fr}aside{position:static}.row{grid-template-columns:1fr}.ac{justify-content:flex-start}}
+@media(max-width:900px){header{position:static}.wrap{grid-template-columns:1fr}aside{position:static}.row{grid-template-columns:1fr}.ac{justify-content:flex-start}}
 </style></head><body>
 <header><h1>Kit settings</h1><input id=q type=search placeholder="Search key, description, value" aria-label="Search settings">
 <span class=n id=cnt></span><span class=lay><label for=layer class=n>Save to</label><select id=layer><option value=auto>each key's layer</option><option value=personal>personal</option><option value=machine>machine</option><option value=org>org (org repo)</option></select></span>
@@ -678,19 +696,20 @@ const DATA=/*DATA*/null;
 const F=['audience','kind','layer','class','state'],DUR={ms:.001,s:1,min:60,h:3600,d:86400},$=s=>document.querySelector(s);
 const E=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const J=v=>JSON.stringify(v),LOCK='<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M4 7V5a4 4 0 0 1 8 0v2h1v8H3V7zm2 0h4V5a2 2 0 0 0-4 0z"/></svg>';
-let R=[],M={},W=Object.fromEntries(F.map(f=>[f,new Set()])),SHUT=new Set(JSON.parse(localStorage.kitSetShut||'[]')),busy=true,ID=0;
+let R=[],M={},W=Object.fromEntries(F.map(f=>[f,new Set()])),SHUT=new Set(JSON.parse(localStorage.kitSetShut||'[]')),busy=true,ID=0,PEND={};   // PEND: unsaved edits, kept across redraws
 const UV=()=>JSON.parse(localStorage.kitSetViews||'{}');
 const qs=new URLSearchParams(location.search);F.forEach(f=>(qs.get(f)||'').split(',').filter(Boolean).forEach(v=>W[f].add(v)));$('#q').value=qs.get('q')||'';
 const vals=(r,f)=>f==='layer'?r.layers:f==='state'?r.state:[String(r[f])];
 const ok=(r,skip)=>F.every(f=>f===skip||!W[f].size||vals(r,f).some(v=>W[f].has(v)))&&$('#q').value.toLowerCase().split(/\s+/).every(w=>!w||(r.key+' '+r.doc+' '+J(r.value)).toLowerCase().includes(w));
-async function api(p,b){const r=await fetch(p,{method:b?'POST':'GET',credentials:'same-origin',headers:b?{'Content-Type':'application/json'}:{},body:b?J(b):undefined});let j={};try{j=await r.json()}catch(e){}return [r.status,j]}
+async function api(p,b){let r;try{r=await fetch(p,{method:b?'POST':'GET',credentials:'same-origin',headers:b?{'Content-Type':'application/json'}:{},body:b?J(b):undefined})}
+ catch(e){return [0,{msg:'server not reachable: python -X utf8 skills/bossy/kitbag.py settings open',error:'offline'}]}let j={};try{j=await r.json()}catch(e){}return [r.status,j]}
 function keep(){const p=new URLSearchParams();F.forEach(f=>W[f].size&&p.set(f,[...W[f]].join(',')));$('#q').value&&p.set('q',$('#q').value);history.replaceState(null,'',location.pathname+(p.toString()?'?'+p:''))}
 function facets(){let o='';for(const f of F){const vs=[...new Set(R.flatMap(r=>vals(r,f)))].sort();o+=`<fieldset><legend>${f}</legend>`+vs.map(v=>{const n=R.filter(r=>ok(r,f)&&vals(r,f).includes(v)).length;
  return `<button class=chip aria-pressed=${W[f].has(v)} data-f="${f}" data-v="${E(v)}" ${n||W[f].has(v)?'':'disabled'}>${E(v)} <span class=n>${n}</span></button>`}).join('')+'</fieldset>'}$('#facets').innerHTML=o;
  const all={...(M.views||{}),...UV()};$('#views').innerHTML=Object.keys(all).map(n=>`<button class=chip aria-pressed=false data-view="${E(n)}">${E(n)}</button>`).join('')}
 // controls: one per type (control_of); each wrapper .c[data-c] reads back with read()
 function lockv(r){return `<span class=ro>${LOCK}<span>${E(r.secret?r.value||'(unset)':J(r.value))}<br><span class=n>${E(r.locked)}</span></span></span>`}
-function ctl(r){const v=r.value??r.default,id='c'+(++ID),c=r.control;
+function ctl(r){const v=r.key in PEND?PEND[r.key]:r.value??r.default,id='c'+(++ID),c=r.control;
  if(c==='locked')return lockv(r);
  if(c==='toggle'){const on=r.modes?v==='on':!!v;return `<div class=c data-c=toggle><button type=button class=tg role=switch aria-checked=${on} data-a=toggle aria-label="${E(r.key)}"><span class=tr></span><span>${on?'on':'off'}</span></button></div>`}
  if(c==='segmented')return `<div class=c data-c=segmented><div class=seg role=radiogroup aria-label="${E(r.key)}">${r.modes.map(m=>`<button type=button role=radio aria-checked=${J(m)===J(v)} data-a=seg data-m="${E(J(m))}">${E(m)}</button>`).join('')}</div></div>`;
@@ -707,7 +726,7 @@ function ctl(r){const v=r.value??r.default,id='c'+(++ID),c=r.control;
  if(c==='template')return `<div class=c data-c=template><textarea class=f rows=2 aria-label="${E(r.key)}">${E(v)}</textarea><div class=pv>${pv(v)}</div></div>`;
  if(c==='json')return `<div class=c data-c=json><textarea class=f rows=${Math.min(10,Math.max(2,J(v??null).length/60|0))} aria-label="${E(r.key)}">${E(JSON.stringify(v??null,null,1))}</textarea></div>`;
  return `<div class=c data-c=${c}><input class=f style="width:100%" value="${E(v)}" placeholder="${E(r.example??'')}" aria-label="${E(r.key)}"></div>`}
-const mrow=(a,b)=>`<tr><td><input class=f value="${E(a)}" aria-label=key></td><td><input class=f value="${E(typeof b==='string'?b:J(b))}" aria-label=value></td><td><button class=x data-a=rmrow aria-label="remove ${E(a)}">&times;</button></td></tr>`;
+const mrow=(a,b)=>`<tr><td><input class=f value="${E(a)}" aria-label=key></td><td><input class=f value="${E(typeof b==='string'&&parse(b)===b?b:J(b))}" aria-label=value></td><td><button class=x data-a=rmrow aria-label="remove ${E(a)}">&times;</button></td></tr>`;
 const pv=t=>E(t).replace(/\{\{?([\w.#-]+)\}?\}/g,'<mark>$1</mark>');
 function parse(s){s=s.trim();if(/^(-?\d|\[|\{|"|true$|false$|null$)/.test(s)){try{return JSON.parse(s)}catch(e){}}return s}
 function read(r,el){const c=el.dataset.c,i=el.querySelector('input,textarea');
@@ -715,14 +734,14 @@ function read(r,el){const c=el.dataset.c,i=el.querySelector('input,textarea');
  if(c==='segmented')return JSON.parse(el.querySelector('[aria-checked=true]')?.dataset.m??'null');
  if(c==='dropdown'||c==='text'||c==='path'||c==='url'||c==='template')return i.value;
  if(c==='slider'||c==='number'||c==='port'){const n=el.querySelector('input[type=number]');return n.value===''?null:Number(n.value)}
- if(c==='duration'){const n=Number(i.value),u=el.querySelector('select').value;return Math.round(n*DUR[u]/DUR[el.dataset.u]*1000)/1000}
+ if(c==='duration'){if(i.value==='')return null;const n=Number(i.value),u=el.querySelector('select').value;return Math.round(n*DUR[u]/DUR[el.dataset.u]*1000)/1000}
  if(c==='range')return [...el.querySelectorAll('input')].map(x=>Number(x.value));
  if(c==='chips'||c==='order')return [...el.querySelectorAll('[data-v]')].map(x=>JSON.parse(x.dataset.v));
  if(c==='map'){const o={};el.querySelectorAll('tr').forEach(t=>{const [a,b]=t.querySelectorAll('input');if(a.value.trim())o[a.value.trim()]=parse(b.value)});return o}
  if(c==='json')return JSON.parse(i.value)}
 function check(r,v){if(r.modes&&!r.modes.some(m=>J(m)===J(v)))return `one of ${r.modes.join(' | ')}`;
  if(r.base==='number'){if(v===null||!Number.isFinite(v))return 'a number';if(r.control==='port'&&!(Number.isInteger(v)&&v>=1&&v<=65535))return 'a port: a whole number 1..65535';
-  if(r.min!=null&&v<r.min)return `at least ${r.min}`;if(r.max!=null&&r.origin==='step'&&v>r.max)return `at most ${r.max}`;if(r.default>=0&&v<0)return 'not below 0'}
+  if(r.min!=null&&v<r.min)return `at least ${r.min}`;if(r.max!=null&&v>r.max)return `at most ${r.max}`;if(r.default>=0&&v<0)return 'not below 0'}
  if(r.control==='url'&&v&&!/^https?:\/\/\S+$/.test(v))return 'an http(s) URL';return ''}
 const rowOf=k=>R.find(r=>r.key===k),cmd=(k,v,layer,reset)=>`python -X utf8 skills/bossy/kitbag.py settings ${reset?'reset':'set'} ${k}${reset?'':' '+JSON.stringify(J(v))} --layer ${layer}`;
 function target(r){const s=$('#layer').value;return s==='auto'?r.target:s}
@@ -734,7 +753,7 @@ function rowHtml(r){const st=r.state.filter(s=>s!=='changed').map(s=>`<span clas
  <div>${ctl(r)}<div class=err role=alert></div></div><div class=ac>${rw?`<button class="btn pri" data-a=save hidden>Save</button><button class=btn data-a=revert hidden>Revert</button><span class=to hidden></span>`:''}${def?`<button class=btn data-a=reset title="remove it from ${E(r.layer)}">Reset</button>`:''}<button class=btn data-a=more aria-expanded=false>Details</button></div><div class=ex hidden></div></div>`}
 function draw(){keep();facets();ID=0;const rs=R.filter(r=>ok(r)),by={};rs.forEach(r=>((by[r.audience]??={})[r.kind]??=[]).push(r));$('#cnt').textContent=`${rs.length} of ${R.length} keys`;
  $('#list').innerHTML=rs.length?Object.keys(by).sort().map(a=>{const n=Object.values(by[a]).flat().length;return `<details class=g data-g="${E(a)}" ${SHUT.has(a)?'':'open'}><summary>${E(a)} <span class=n>${n}</span></summary>`+
-  Object.keys(by[a]).sort().map(k=>`<details class=k data-g="${E(a+'/'+k)}" ${SHUT.has(a+'/'+k)?'':'open'}><summary>${E(k)} <span class=n>${by[a][k].length}</span></summary>${by[a][k].map(rowHtml).join('')}</details>`).join('')+'</details>'}).join(''):'<p class=empty>No key matches these filters.</p>';busy=false}
+  Object.keys(by[a]).sort().map(k=>`<details class=k data-g="${E(a+'/'+k)}" ${SHUT.has(a+'/'+k)?'':'open'}><summary>${E(k)} <span class=n>${by[a][k].length}</span></summary>${by[a][k].map(rowHtml).join('')}</details>`).join('')+'</details>'}).join(''):'<p class=empty>No key matches these filters.</p>';document.querySelectorAll('.row').forEach(x=>x.dataset.k in PEND&&dirty(x));busy=false}
 function toast(html,bad,undo){const t=document.createElement('div');t.className='toast'+(bad?' bad':'');t.innerHTML=`<div>${html}</div>`;if(undo){const b=document.createElement('button');b.className='btn';b.textContent='Undo';b.onclick=()=>{t.remove();undo()};t.append(b)}
  const x=document.createElement('button');x.className='x';x.setAttribute('aria-label','dismiss');x.innerHTML='&times;';x.onclick=()=>t.remove();t.append(x);$('#toasts').append(t);setTimeout(()=>t.remove(),bad?16000:9000)}
 async function load(){if(DATA){R=DATA.rows;M=DATA;$('#mode').textContent=`static page (${DATA.at}): read-only, a save shows its command`;$('#layer').querySelector('[value=org]').disabled=true;return draw()}
@@ -743,9 +762,9 @@ async function load(){if(DATA){R=DATA.rows;M=DATA;$('#mode').textContent=`static
 async function save(r,v,reset,undoable){const layer=reset&&['personal','machine','org'].includes(r.layer)?r.layer:target(r);
  if(DATA){toast(`Run: <code>${E(cmd(r.key,v,layer,reset))}</code>`);return false}
  const [s,j]=await api('/set',{key:r.key,value:reset?null:v,reset,layer});if(s!==200){toast(E(j.msg||j.error||s),true);const er=document.querySelector(`.row[data-k="${CSS.escape(r.key)}"] .err`);if(er)er.textContent=j.msg||'';return false}
- toast(E(j.msg),false,undoable?()=>save({...r,layer,target:layer},j.old,j.old===null||j.old===undefined,false):null);const y=scrollY;await load();scrollTo(0,y);return true}
+ delete PEND[r.key];toast(E(j.msg),false,undoable?()=>save({...r,layer,target:layer},j.old,j.old===null||j.old===undefined,false):null);const y=scrollY;await load();scrollTo(0,y);return true}
 function dirty(rowEl){const r=rowOf(rowEl.dataset.k),el=rowEl.querySelector('.c');if(!el)return;let v,err='';try{v=read(r,el);err=check(r,v)}catch(e){err='not valid JSON: '+e.message}
- const d=err||J(v)!==J(r.value??r.default);rowEl.classList.toggle('dirty',!!d);rowEl.querySelector('.err').textContent=err;el.querySelectorAll('input,textarea').forEach(i=>i.setAttribute('aria-invalid',!!err));
+ const d=err||J(v)!==J(r.value??r.default);if(d&&!err)PEND[r.key]=v;else if(!d)delete PEND[r.key];rowEl.classList.toggle('dirty',!!d);rowEl.querySelector('.err').textContent=err;el.querySelectorAll('input,textarea').forEach(i=>i.setAttribute('aria-invalid',!!err));
  rowEl.querySelectorAll('[data-a=save],[data-a=revert],.to').forEach(b=>b.hidden=!d);const s=rowEl.querySelector('[data-a=save]');if(s)s.disabled=!!err;const to=rowEl.querySelector('.to');if(to)to.textContent='to '+target(r)}
 document.addEventListener('click',async e=>{const b=e.target.closest('[data-a],[data-f],[data-view]');if(!b)return;const d=b.dataset,rowEl=b.closest('.row'),r=rowEl&&rowOf(rowEl.dataset.k);
  if(d.f){W[d.f].has(d.v)?W[d.f].delete(d.v):W[d.f].add(d.v);return draw()}
@@ -760,7 +779,7 @@ document.addEventListener('click',async e=>{const b=e.target.closest('[data-a],[
  if(a==='up'||a==='dn'){const li=b.closest('li');a==='up'?li.previousElementSibling?.before(li):li.nextElementSibling?.after(li);b.focus();return dirty(rowEl)}
  if(a==='addrow'){el.querySelector('details')?.setAttribute('open','');el.querySelector('tbody').insertAdjacentHTML('beforeend',mrow('',''));el.querySelector('tr:last-child input').focus();return dirty(rowEl)}
  if(a==='rmrow'){b.closest('tr').remove();return dirty(rowEl)}
- if(a==='revert'){const t=document.createElement('div');t.innerHTML=ctl(r);el.replaceWith(t.firstElementChild);return dirty(rowEl)}
+ if(a==='revert'){delete PEND[r.key];const t=document.createElement('div');t.innerHTML=ctl(r);el.replaceWith(t.firstElementChild);return dirty(rowEl)}
  if(a==='save'){let v;try{v=read(r,el)}catch(x){return}return save(r,v,false,true)}
  if(a==='reset')return save(r,null,true,true);
  if(a==='more'){const x=rowEl.querySelector('.ex'),open=x.hidden;x.hidden=!open;b.setAttribute('aria-expanded',open);if(!open)return;
@@ -838,7 +857,7 @@ def cmd_settings(argv):
         return 0
     if verb in ('set', 'reset') and pos and (verb == 'reset' or len(pos) > 1):
         rc, msg, _ = set_setting(pos[0], None if verb == 'reset' else _val(pos[1]), opt('--kind'), repos[0] if repos else None, opt('--layer'),
-                                 opt('--decision', ''), opt('--why', ''), opt('--via', 'cli'), verb == 'reset')
+                                 opt('--decision', ''), opt('--why', ''), 'cli', verb == 'reset')   # ui = the panel's own click only
         print(msg, file=sys.stderr if rc else sys.stdout)
         return rc
     if verb == 'serve':
@@ -856,4 +875,4 @@ def cmd_settings(argv):
 
 
 COMMANDS = {'settings': cmd_settings}
-ARGS = {'settings': ({'--changed', '--json', '--open'}, {'--group', '--kind', '--repo', '--layer', '--decision', '--why', '--via', '--where', '--q', '--out'}, False)}
+ARGS = {'settings': ({'--changed', '--json', '--open'}, {'--group', '--kind', '--repo', '--layer', '--decision', '--why', '--where', '--q', '--out'}, False)}
