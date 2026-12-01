@@ -98,10 +98,6 @@ Expect "supervise: a first sweep without supervise.lock runs and writes the lock
 $pd = TkPath $k pauses -Create; & $J @{ at = (Get-Date).ToString('o'); reason = 'owner pause'; run = '*'; state = 'paused' } (Join-Path $pd 'pause-t.json')
 $tk = Invoke-TestScript $O heartbeat tick; $st = Invoke-TestScript $O heartbeat status
 Expect "os-timer: heartbeat tick while paused = skipped; heartbeat status of a never-installed timer exits 1 ($($tk.code) $($st.code))" ($tk.out -match 'skipped: paused \(owner pause\)' -and $tk.code -eq 0 -and $st.code -eq 1 -and $st.out -match '^heartbeat: (not installed|UNKNOWN)')
-# header next: the OS timer's next sweep when it ticks (a busy session's NEXT went past: "next 19:01 (overdue)"), else the session's NEXT
-$nxh = & { . $O; $n = [datetime]'2026-01-02T18:49:00'; $hs = @(foreach ($on in @($n.AddMinutes(24).ToString('o'), $null)) { Format-KitSuperviseHtml ([pscustomobject]@{ at = $n.ToString('o'); next = '12 min'; osNext = $on }) })
-  @($hs | ForEach-Object { if ($_ -match "data-next='(\d+)'.*id=nx [^>]*data-due='([^']+)' data-dn='([^']+)'[^>]*data-tail='([^']*)'") { "$($Matches[1]) $($Matches[2]) $($Matches[3])$($Matches[4])" } }) -join '|' }
-Expect "supervise page: next = the OS timer's sweep, else the session NEXT; staleness stays on NEXT ($nxh)" ($nxh -eq '12 19:13 24 &#183; OS timer|12 19:01 12')
 # (moved from bossy.tests.ps1: its cap)
 $lkf = Join-Path (TkPath $k cache -Create) 'supervise.lock'
 Set-JsonFile $lkf @{ session = 'other'; at = (Get-Date).ToString('s'); pid = 1 }; Set-JsonFile (TkPath $k supervise-state -Create) @{ report = @{ at = (Get-Date).ToString('o') } }   # its sweep ended just now

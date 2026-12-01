@@ -2,7 +2,7 @@
 <#
 sessions.tests.ps1: several coordinators on one machine (adapters/supervise-resources.ps1 "sessions"): run owners for pause /
 resume / recover (-Everyone), a stepped-aside supervise prints its own runs' flags, task claims at launch, the step-age HANDOFF;
-handoff successors, placeholder task ids, planned areas holding promotion, pause / resume leftovers, pokey api user hints; git-host adapters, crafty.ps1 host MR refs and check's python stale-env; the kit to-do ACT; crafty.ps1 pipes default and statuses; board beat of an unknown session.
+handoff successors, placeholder task ids, planned areas holding promotion, pause / resume leftovers, pokey api user hints; git-host adapters, crafty.ps1 host MR refs and the python stale-module probe (check runs: crafty-check-slow.tests); the kit to-do ACT; crafty.ps1 pipes default and statuses; board beat of an unknown session.
 Usage: pwsh -NoProfile -File <kit>/tests/sessions.tests.ps1 (or tests/kit-tests.ps1 -Area sessions).
 Exit codes: 0 pass · 1 a check failed.
 #>
@@ -116,17 +116,6 @@ Expect 'host: an argument after the JSON and an iid outside a git folder: exit 2
 Remove-TestKit $ka
 # crafty.ps1 check, python stale-env
 $D = Join-Path $k 'skills/crafty/crafty.ps1'
-$pyCase = { param([string]$caseName, [string]$imports, [string]$body, [string[]]$extra)
-  $cd = Join-Path (Kd) "py-$caseName"; New-Item -ItemType Directory -Force "$cd/src/localpkg" | Out-Null; 'NoSuchMod-Kit-Probe[x]==1.0', 'kit-bare-absent' | Set-Content "$cd/requirements.txt"; '' | Set-Content "$cd/src/localpkg/__init__.py"
-  "import unittest`n$imports`nclass T(unittest.TestCase):`n    def test_a(self): $body" | Set-Content "$cd/test_$caseName.py"
-  $caseOut = pwsh @np $D check -Dir $cd -Step test @extra 2>&1 | Out-String; "$LASTEXITCODE|$caseOut" }
-$pyOut = @{ pin = & $pyCase pin 'import nosuchmod_kit_probe' pass @('-Tests', 'test_pin.py'); all = & $pyCase all 'import yaml_kit_absent.sub' pass @('-AllTests')
-  bare = & $pyCase bare 'import kit_bare_absent' pass @('-Tests', 'test_bare.py')
-  fail = & $pyCase fail 'print("optional: No module named ''zz_kit''")' 'self.assertEqual(1, 2)' @('-Tests', 'test_fail.py'); src = & $pyCase src 'import localpkg' pass @('-Tests', 'test_src.py') }
-Expect "check python: a ModuleNotFoundError line = stale-env, exit 5 + the pinned ENV-FIX command; -AllTests too (a bare requirements line counts; none: no command); a failed assert (a printed optional ImportError too) or a src/ module = FAILED" (
-  $pyOut.pin -match '^5\|' -and $pyOut.pin -match 'stale-env: nosuchmod_kit_probe' -and $pyOut.pin -match 'never run it from a worktree\): ".*" -m pip install -c ".*constraints-\w+\.txt" "NoSuchMod-Kit-Probe\[x\]==1\.0"' -and
-  $pyOut.bare -match '^5\|' -and $pyOut.bare -match '-m pip install -c ".*" "kit-bare-absent"' -and $pyOut.all -match '^5\|' -and $pyOut.all -match 'no requirements.txt line for yaml_kit_absent' -and $pyOut.all -notmatch 'pip install' -and
-  $pyOut.fail -match '(?s)^1\|.*test FAILED' -and $pyOut.fail -notmatch 'stale-env' -and $pyOut.src -match '^1\|' -and $pyOut.src -notmatch 'stale-env')
 $probeRes = Invoke-PsTest 'py-probe' @'
 . $args[0]; Get-PyStaleModules $args[1] 'python -X utf8' "x`nModuleNotFoundError: No module named 'zz_kit_absent.sub'`nModuleNotFoundError: No module named 'os.zz'" @()
 '@ @($D, (Kd))

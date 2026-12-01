@@ -1042,11 +1042,11 @@ switch ($Action) {
       # never backwards (QA may have closed it)
       $now = TaskStatus $o.task
       if ($script:gone[$o.task]) { "DROPPED $($o.task): deleted in the tracker, no longer tracked"; continue }
-      if (Test-TrackerStatus $now 'closed', 'inTest') { Update-KitSolutionMrs $o.task; $o.done = $true; Save $o -Run; if (-not $Quiet) { "DONE $($o.task): all MRs merged; status '$now' kept (already past promoted)" }; continue }
+      if (Test-TrackerStatus $now 'closed', 'inTest') { $o.done = $true; Save $o -Run; if (-not $Quiet) { "DONE $($o.task): all MRs merged; status '$now' kept (already past promoted)" }; continue }
       $todo = @($o.onMerged)
       for ($q = $todo.Count - 1; $q -ge 0; $q--) { if (Test-TrackerStatus $now $todo[$q]) { $todo = @($todo | Select-Object -Skip ($q + 1)); break } }
       $ciTask = Get-KitCiTask $o.task   # a CI job's task: the job passing again is its test, no testing docs
-      if ($todo -contains 'promoted' -and -not $ciTask -and $KitConf.TrackerType -ne 'none' -and -not ($pg = Test-KitProcessGate promote @{ task = $o.task }).ok) { if (-not $Quiet) { "ATTENTION $($o.task): MRs merged, $(if ($pg.how -eq 'builtin:testingDocs' -and $pg.why -match '^task id not readable') { $pg.why } elseif ($pg.how -eq 'builtin:testingDocs') { 'no testing-doc link (process.docs)' } else { "process.gates.promote refused ($($pg.how)): $($pg.why)" }): not promoted (devtools.py finish $($o.task) <testing.md> <solution.md> --ai <ai.md>); MRs $(@($o.mrs) -join ', ')" }; continue }
+      if ($todo -contains 'promoted' -and -not $ciTask -and $KitConf.TrackerType -ne 'none' -and -not ($pg = Test-KitProcessGate promote @{ task = $o.task }).ok) { if (-not $Quiet) { "ATTENTION $($o.task): MRs merged, $(if ($pg.how -eq 'builtin:testingDocs' -and $pg.why -match '^task id not readable') { $pg.why } elseif ($pg.how -eq 'builtin:testingDocs') { 'no testing-doc link (process.docs)' } else { "process.gates.promote refused ($($pg.how)): $($pg.why)" }): not promoted (devtools.py finish $($o.task) <testing.md> --ai <ai.md>); MRs $(@($o.mrs) -join ', ')" }; continue }
       $setFailed = $false; $kept = ''
       $fixBack = if (Test-TrackerStatus $now 'failedTesting') { "failed testing, fixed by $(@($(if (@($o.routedMrs | Where-Object { $_ }).Count) { $o.routedMrs } else { $o.mrs })) -join ', ')" } else { '' }
       foreach ($s in $todo) { try { if (($sr = "$(Set-TrackerStatus $o.task $s $fixBack)") -like 'SKIPPED*' -and $sr -notmatch 'has no \w+ status') { $kept = $sr.Substring(9); break } } catch { $setFailed = $true; if (-not $Quiet) { "ATTENTION $($o.task): could not set status '$s' (retried next run): $_" }; break } }
@@ -1054,7 +1054,7 @@ switch ($Action) {
       if ($kept) { $o.done = $true; Save $o -Run; "KEPT $($o.task): $kept"; continue }
       if ($ciTask) { Set-KitTaskMrItems $o.task; $cj = Close-KitCiTask $o.task $ciTask @($o.mrs)
         if ($cj.state -eq 'wait') { Hold "HOLD $($o.task): $($cj.why)" } elseif ($cj.state -ne 'closed') { if (-not $Quiet) { "ATTENTION $($o.task): $($cj.why)" } } else { $o.done = $true; $o.doneAt = (Get-KitStamp); Save $o -Run; "DONE $($o.task): $($cj.why)"; $script:merged = $true }; continue }
-      Update-KitSolutionMrs $o.task; $cmts =@(try { Get-TrackerComments $o.task } catch {}) | ForEach-Object { [string]$_.text }
+      $cmts =@(try { Get-TrackerComments $o.task } catch {}) | ForEach-Object { [string]$_.text }
       if ('promoted' -in $o.onMerged -and (Test-KitTaskDocLink $o.task) -ne $true -and -not ($cmts | Where-Object { $_ -match [string](Get-KitSetting 'locale.testCommentPattern' '(?i)how to test|test(ing)? (steps|guide|instructions|doc)|tester guide|live check') })) {
         $steps = @(Get-KitWorkflowDirs | ForEach-Object { Get-Item (Join-Path $_.FullName 'journal.jsonl') -ErrorAction SilentlyContinue } | Where-Object { $_.LastWriteTime -gt (Get-Date).AddDays(-3) } | Sort-Object LastWriteTime -Descending | ForEach-Object {
             foreach ($line in Get-Content $_.FullName) {
@@ -1066,7 +1066,7 @@ switch ($Action) {
           try { $null = Add-TrackerComment $o.task ("How to test (from the dev agent's report; run after the next deploy of the MRs in the Items checklist):`n" + (($steps | ForEach-Object { "- $_" }) -join "`n")) } catch {}
           "COMMENTED $($o.task): posted $($steps.Count) how-to-test step(s) from the agent's report (its own testing comment was missing)"
         } else {
-          "ATTENTION $($o.task): merged, but no solution/testing comment from its agent - post the solution, MR links and how-to-test on the task"
+          "ATTENTION $($o.task): merged, but no testing-doc link and no how-to-test steps from its agent - add the testing doc (devtools.py finish <id> <testing doc> --ai <ai doc>)"
         }
       }
       $o.done = $true; $o.doneAt = (Get-KitStamp); Save $o -Run; Set-KitTaskMrItems $o.task   # its Items tick
@@ -1347,7 +1347,7 @@ if ($AutoFix -and (Within 'tracker checks')) {
     elseif ($l -match '^HOLD') { Flag 'INFO' $l 'Merge/promotion waits for the review or fix round; it resumes by itself.' }
     elseif ($l -match '^ATTENTION \S+: could not set status') { Flag 'ACT' $l "MRs merged, the tracker refused the status (track retries each round): check auth and tracker.statuses (& $($KitCmd.dev) tracker view <id>), or set it by hand." }
     elseif ($l -match '^ATTENTION \S+: MRs merged, task id not readable') { Flag 'ACT' $l 'Re-track its MRs under the native id: track add -Task <id> -Mrs <refs>; track remove -Task <key> -Mrs <refs>.' }
-    elseif ($l -match '^ATTENTION .*no (solution/testing comment|testing-doc link)') { Flag 'ACT' $l "Post the solution, MR links and how-to-test steps (testing doc link) on the task (& $($KitCmd.dev) tracker comment <id> -File <solution.md> -Kind comment-solution: the template, edited in place)." }
+    elseif ($l -match '^ATTENTION .*no testing-doc link') { Flag 'ACT' $l "Add the testing doc links to the task: python -X utf8 <kit>/skills/crafty/devtools.py finish <id> <testing doc> --ai <ai doc> (the description's links block)." }
     elseif ($l -match '^ATTENTION .* (?<repo>[\w./-]+)!(?<iid>\d+) opened \((conflict|pipeline \w+)\)' -and ($owner = OwnerOf $Matches.repo $Matches.iid)) {
       Flag 'INFO' "$l - being handled by $owner" 'An active agent has that MR branch checked out; re-check next round.'
     }

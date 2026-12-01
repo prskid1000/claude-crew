@@ -526,9 +526,9 @@ function Get-KitItemsLabel([switch]$All) {
 }
 # ---- track lines: ATTENTION / LAG lines a hold or a later status makes stale (lib.ps1 track, bossy.ps1 supervise)
 # track's LAG / missing-doc ATTENTION of a task held on purpose: dropped (the background run may predate the hold)
-function Test-KitHeldLine([string]$Line, [string[]]$Held) { $Line -match '^(LAG|ATTENTION) (?<tid>[^\s:]+):' -and $Matches.tid -in $Held -and ($Line -match '^LAG' -or $Line -match 'no (solution/testing comment|testing-doc link)|task id not readable') }
-# a cached track-run ATTENTION about missing testing docs / solution whose task moved on since (devtools.py finish promoted it)
-function Test-KitTrackLineStale([string]$Line) { $Line -match '^ATTENTION (?<t>\S+): .*(no (solution/testing comment|testing-doc link)|task id not readable)' -and (Test-TrackerStatus $(try { [string](Get-TrackerTask $Matches.t).status } catch { '' }) 'promoted', 'inTest', 'closed') }
+function Test-KitHeldLine([string]$Line, [string[]]$Held) { $Line -match '^(LAG|ATTENTION) (?<tid>[^\s:]+):' -and $Matches.tid -in $Held -and ($Line -match '^LAG' -or $Line -match 'no (testing-doc link)|task id not readable') }
+# a cached track-run ATTENTION about missing testing docs whose task moved on since (devtools.py finish promoted it)
+function Test-KitTrackLineStale([string]$Line) { $Line -match '^ATTENTION (?<t>\S+): .*(no testing-doc link|task id not readable)' -and (Test-TrackerStatus $(try { [string](Get-TrackerTask $Matches.t).status } catch { '' }) 'promoted', 'inTest', 'closed') }
 # ---- task ids: a kit key -> the tracker's native id (lib.ps1 __TrA)
 # a kit key (<PRODUCT>-<AREA>-<nnn>, kitbag.py naming) where the tracker wants its native id: the id a read of that keyed task recorded
 # (cache task-keys.json), else refused with the hint (a display key read as unread showed as "no testing-doc link", run 1123)

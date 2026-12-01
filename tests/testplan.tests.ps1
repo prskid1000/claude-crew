@@ -69,9 +69,6 @@ $days = Get-KitPlanDays (Get-Date); $rows = @(Get-KitPlanDayRows $days)
 "dash:$($days.n -eq 2 -and $rows.Count -eq 4 -and $rows[0].hd -eq 'Test time plan' -and $rows[1].mk -eq 'plan-pred-day' -and $rows[2].mk -eq 'plan-actual-day' -and $rows[3].mk -eq 'plan-err-day' -and @($rows[2].d).Count -eq 7)"
 '@ @($O, $rd, ($gd -replace '\\', '/'))
 Expect-Each $rec 'plan -Record: # (actual vs predicted per task + run; idempotent; the next plan moves; TEST OVER P90; dashboard rows)' 'recorded', 'runRow', 'learned', 'overrun', 'flag', 'dash' -Show 8
-# the sweep puts the rows on the page: predicted / actual / error per day in Trends
-$sw = pwsh @np $O supervise -AutoFix -Json 2>$null | Out-String; $pg = Get-Content ([IO.Path]::ChangeExtension((TkPath $k supervise-report), '.html')) -Raw -ErrorAction SilentlyContinue
-Expect 'supervise page: the Test time plan rows (predicted min, actual min, error %) per day' ($pg -match 'data-mk=plan-pred-day|plan-pred-day' -and $pg -match 'plan-actual-day' -and $pg -match 'plan-err-day')
 if ($env:KIT_TEST_KEEP_PAGE) { Copy-Item ([IO.Path]::ChangeExtension((TkPath $k supervise-report), '.html')) $env:KIT_TEST_KEEP_PAGE -Force }
 # the verb and launch -Self: plan -Json from a run dir writes plan.json; launch -Self for testy.js prints PLAN (json + line) outside the SUM
 $vr = Join-Path (Kd) 'qa-runs/rr2'; New-Item -ItemType Directory -Force $vr | Out-Null

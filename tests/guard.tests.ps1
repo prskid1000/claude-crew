@@ -254,13 +254,17 @@ $nr = Join-Path (Get-KitPath agents) 'guard-selftest/neutral'; if (-not (Test-Pa
 $env:KIT_GUARD_SELFTEST_ACTIVE = '1'; $env:KIT_LIVE_EDIT = $null
 $live = Split-Path (git -C $cDir rev-parse --path-format=absolute --git-common-dir)
 $krt = [IO.Path]::GetFullPath((Get-KitRuntime)).Replace('\', '/'); $fail = 0
+# one loaded guard, a call per case, as guard_server.ps1 runs it (a cold load per case took ~60 s of the table)
+$grs = [runspacefactory]::CreateRunspace(); $grs.Open(); $gp0 = [powershell]::Create(); $gp0.Runspace = $grs
+$null = $gp0.AddScript("`$ErrorActionPreference = 'SilentlyContinue'; . '$($D.Replace("'", "''"))'; `$script:KitScript = 'crafty.ps1'; `$script:KitVerb = 'guard'").Invoke(); $gp0.Dispose()
+$gcall = { param($j) $gp = [powershell]::Create(); $gp.Runspace = $grs; try { @($gp.AddScript('param($j, $d) Set-Location -LiteralPath $d; $ErrorActionPreference = ''Stop''; Invoke-Guard -Json $j').AddArgument($j).AddArgument((Get-Location).Path).Invoke()) -join '' } catch { "guard threw: $($_.Exception.Message)" } finally { $gp.Dispose() } }
 foreach ($c in $cases) {
   $tool = @{ P = 'PowerShell'; B = 'Bash'; E = 'Edit' }[$c[0]]
   $v = $c[1].Replace('{KRTU}', ($krt -replace '[^/]+$', { $_.Value.ToUpper() })).Replace('{RTU}', '.RUNTIME').Replace('{KRTB}', ($krt -replace '^([A-Za-z]):', { '/' + $_.Groups[1].Value.ToLower() })).Replace('{KRT}', $krt).Replace('{WS}', (Split-Path $live)).Replace('{RT}', '.runtime').Replace('{WTR}', $wtrT).Replace('{KITB}', ((Split-Path (Split-Path $cDir)).Replace('\', '/') -replace '^([A-Za-z]):', { '/' + $_.Groups[1].Value.ToLower() })).Replace('{KIT}', (Split-Path (Split-Path $cDir))).Replace('{LIVE}', $live).Replace('{CR}', $cr)
   # cwd-independent results
   $hookIn = @{ tool_name = $tool; cwd = $nr; tool_input = $(if ($tool -eq 'Edit') { @{ file_path = $v } } else { @{ command = $v } }) }
   $json = $hookIn | ConvertTo-Json -Compress -Depth 4
-  $out = (& $D guard -Json $json) -join ''
+  $out = & $gcall $json
   $denied = $out -match '"permissionDecision":"deny"' -and $out -match $(if ($c.Count -gt 3) { [regex]::Escape($c[3]) } else { 'git stash is shared' })
   $rwTo = if ($out -match '"updatedInput"') { "$(($out | ConvertFrom-Json).hookSpecificOutput.updatedInput.command)" } elseif (-not $IsWindows -and $out -notmatch '"permissionDecision":"deny"') { $v }   # macOS / Linux: no rewrite, it runs as is
   # 'rw': the command runs rewritten, containing $c[3]; a rewrite is no deny for an allow case
@@ -344,7 +348,7 @@ Expect "track add -Task b1 with an MR titled for m1: keyed by -Task; track show 
 git -C $shop worktree add -q -b gone "$(Kd)/gone" 2>$null; Remove-Item -Recurse -Force "$(Kd)/gone"; $wg = "$(pwsh @np $D wt remove -Dir "$(Kd)/gone" -Repo $shop 2>&1) rc=$LASTEXITCODE"
 $wt = "$(pwsh @np $D wt remove -Dir "$(Kd)/typo" -Repo $shop 2>&1) rc=$LASTEXITCODE"
 Expect "wt remove, folder gone: said, exit 0, record pruned; a path git never listed: error ($wg | $wt)" ($wg -match 'already gone.*rc=0$' -and "$(git -C $shop worktree list)" -notmatch 'gone' -and $wt -match 'no such folder.*rc=1$')
-$env:KIT_TRACKER_TYPE = 'none'; $ni =pwsh @np $D tracker comment '' x -Kind comment-status -ProseOk t 2>&1 | Out-String; $env:KIT_TRACKER_TYPE = $null
+$env:KIT_TRACKER_TYPE = 'none'; $ni =pwsh @np $D tracker comment '' x -Kind comment-deploy -ProseOk t 2>&1 | Out-String; $env:KIT_TRACKER_TYPE = $null
 Expect "tracker comment without a task id: refused, never a branch guess" ($ni -match 'no task id')
 $bf = & { . $O; function Test-KitLive($l) { $l.agent -ne 'gone' }; $n = Get-Date; $f = { param($h, $ok) @{ ok = $ok; at = $n.AddMinutes(-$h).ToString('o') } }; $x = { param($h) (& $f ($h + 2) $false), (& $f ($h + 1) $false), (& $f $h $false) }
   $e = { param($p, $o, $c, $h) @{ event = 'end'; kind = 'm'; project = $p; owner = $o; code = $c; at = $n.AddMinutes(-$h).ToString('o') } }

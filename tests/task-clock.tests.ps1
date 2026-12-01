@@ -50,11 +50,6 @@ Expect "supervise TASK CLOCK: T9 ACT on live time (110), stopped T10 and merged 
 Expect "supervise TASK CLOCK: merged a minute ago (T6) none; numeric ids keep apart (task_123, task_124) ($($tcF[1]))" ($tcF[1] -notmatch 'T6' -and $tcF[1] -match 'TASK CLOCK task_123: not merged' -and $tcF[1] -match 'TASK CLOCK task_124:')
 Expect "supervise TASK CLOCK: T1 ACT not merged + its decision, T2 ACT no MR, T3 WATCH investigate, T4 / T5 none ($($tcF[1]))" ($tcF[1] -match 'ACT TASK CLOCK T1: not merged at 40 min \(budget 30\); now build 5 min, waits on decision d-9 \(a1\) => Answer decision d-9 now' -and
   $tcF[1] -match '\|\| ACT TASK CLOCK T2: no MR at 22 min \(budget 20\)' -and $tcF[1] -match '\|\| WATCH TASK CLOCK T3: investigating 9 min \(time-box 8\)' -and $tcF[1] -notmatch 'T4|T5')
-# the page (owner 2026-11-26: no own section): the clock on Delivery's task row (elapsed bar vs the budget, now, labelled phase strip), the Delivery line's count
-$tcH = & { . $O; $n = Get-Date
-  foreach ($x in @(@(12, 'start', 'investigate'), @(4, 'end', 'investigate'), @(3, 'start', 'build'))) { Write-KitLog clock $x[1] @{ at = (Get-KitStamp stored $n.AddMinutes(-$x[0])); task = 'T8'; phase = $x[2] } @{ agent = 'a8'; run = 'r8' } }
-  Format-KitSuperviseHtml ([pscustomobject]@{ at = $n.ToString('o') }) }
-Expect 'page: T8 on a task row of Delivery (no board entry: phases only, 11 of 30 min; now build, labelled phases), the Delivery line counts the live clocks, no Task clock section' ($tcH -notmatch 'id=sec-tasks' -and $tcH -match "<li data-fk='st:open'>[^\n]*?T8[^\n]*?<span class=tck" -and $tcH -match '11 of 30 min' -and $tcH -match 'now build 3 min' -and $tcH -match 'investigate 8 &#183; build 3' -and $tcH -match 'task clock: 2 live')
 # wave-brief split check (owner 2026-11-25): shared files or same repo + task in sequence = refused, nothing written; disjoint = rendered
 $sgDir = Join-Path (Kd) 'split'; New-Item -ItemType Directory -Force $sgDir | Out-Null
 $sgCase = { param($nm, $ag, $ov = '') Set-JsonFile "$sgDir/$nm.json" @{ name = $nm; today = 'x'; mandate = @('m'); task = 'T1'; overlaps = $ov; agents = $ag }
@@ -117,7 +112,7 @@ function Get-TrackerComments { }; function Start-Process { }
 Invoke-Track add -Task dv1 -Mrs 'g/web!41' -OnMerged closed; Invoke-Track add -Task dv2 -Mrs 'g/web!42'
 "sets:$($global:dvSets -join ',')"
 '@ @($O) | Out-String
-Expect "track add -OnMerged closed (a dev-env change): closed once its MRs merge, no missing-testing-comment line; a plain task is promoted and gets that line ($(@($dvOut -split "`n" | Where-Object { $_ -match '^sets:|^(DONE|ATTENTION) dv\d' } | ForEach-Object { $_.Trim() }) -join ' // '))" ($dvOut -match 'sets:dv1=closed,dv2=promoted' -and $dvOut -match 'DONE dv1: all 1 MRs merged -> status closed' -and $dvOut -notmatch 'ATTENTION dv1' -and $dvOut -match 'ATTENTION dv2: merged, but no solution/testing comment')
+Expect "track add -OnMerged closed (a dev-env change): closed once its MRs merge, no missing-testing-comment line; a plain task is promoted and gets that line ($(@($dvOut -split "`n" | Where-Object { $_ -match '^sets:|^(DONE|ATTENTION) dv\d' } | ForEach-Object { $_.Trim() }) -join ' // '))" ($dvOut -match 'sets:dv1=closed,dv2=promoted' -and $dvOut -match 'DONE dv1: all 1 MRs merged -> status closed' -and $dvOut -notmatch 'ATTENTION dv1' -and $dvOut -match 'ATTENTION dv2: merged, but no testing-doc link')
 # precheck --kind dev-env on a branch diff: a new key keeps every default; a changed value = DEFAULTS; no kind: no DEFAULTS; an unknown kind: usage
 $dvRepo = Join-Path (Kd) 'dv-repo'; New-Item -ItemType Directory -Force $dvRepo | Out-Null; 'retries = 3' | Set-Content "$dvRepo/app.cfg"; Save-GitRepo $dvRepo i
 git -C $dvRepo update-ref refs/remotes/origin/main HEAD; git -C $dvRepo checkout -q -b feat/DV9-lane

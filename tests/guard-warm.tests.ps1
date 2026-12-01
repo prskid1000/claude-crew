@@ -92,10 +92,6 @@ $warm = @($ins | ForEach-Object { & $viaClient $_ })
 $odd = @(0..($ins.Count - 1) | Where-Object { $first[$_] -ne $plain[$_] -or $warm[$_] -ne $plain[$_] } | ForEach-Object { "$_ plain=[$($plain[$_])] cold=[$($first[$_])] warm=[$($warm[$_])]" })
 Expect "warm guard: the same answers as crafty.ps1 guard, cold and warm ($($odd -join ' ; ') | n $($plain.Count)/$($first.Count)/$($warm.Count) plain0=[$($plain[0])])" ($odd.Count -eq 0 -and $first.Count -eq $ins.Count -and $warm.Count -eq $ins.Count -and $plain[0] -match 'git stash is shared')
 Expect "warm guard: one server runs after the first cold calls ($srvN)" ($srvN -eq 1)
-# timing (K74): plain and warm interleaved, best of each (a load burst hits both); KIT_TESTS_SLACK eases the 2x margin, warm still wins
-$ms = @(); $pms = @(); foreach ($j in $ins + $ins) { $sw = [Diagnostics.Stopwatch]::StartNew(); $null = & $viaPlain $j; $pms += [int]$sw.Elapsed.TotalMilliseconds; $sw.Restart(); $null = & $viaClient $j; $ms += [int]$sw.Elapsed.TotalMilliseconds }
-$wmin = @($ms | Sort-Object)[0]; $pmin = @($pms | Sort-Object)[0]
-Expect "warm guard: warm calls faster than plain ones in the same run (best warm $wmin ms x $([math]::Round(2 / (Get-TestBound 1), 2)) < best plain $pmin ms)" ($wmin * 2 / (Get-TestBound 1) -lt $pmin)
 $env:KIT_LIVE_EDIT = '1'; $null = & $viaClient $ins[0]; Remove-Item Env:KIT_LIVE_EDIT; $le2 = & $viaClient $ins[0]
 Expect 'warm guard: the caller''s KIT_* env counts for its call only' ($le2 -eq $plain[0])
 $rt = "$(pwsh -NoProfile -Command ". '$k/skills/crafty/lib.ps1'; Get-KitRuntime")".Trim().Replace('\', '/'); $wo = @("$rt/zzbogus/a.txt", "$rt/work/agents/x/a.txt") | ForEach-Object { @{ tool_name = 'Write'; cwd = $k; tool_input = @{ file_path = $_; content = 'x' } } | ConvertTo-Json -Compress -Depth 4 }

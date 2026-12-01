@@ -121,11 +121,6 @@ $irmMock = ${function:Invoke-RestMethod}; Remove-Item function:Invoke-RestMethod
 Start-Sleep -Milliseconds 300; $hr = Invoke-KitHttp 'POST' "http://127.0.0.1:$port/task/T1/tag/x" @{} @{} 3>$null; $hits = Receive-Job $srv -Wait -AutoRemoveJob; Set-Item function:Invoke-RestMethod $irmMock
 $pass = $rlW -match '^7 3 [56] [56] 0 0$' -and $rlC -eq '0/3 1' -and $hr.ok -eq $true -and $hits -eq 2; if (-not $pass) { $global:failed++; "  $rlW | $rlC | $($hr | ConvertTo-Json -Compress) | $hits" }
 "$(if ($pass) { 'PASS' } else { 'FAIL' }) rate limit 429: waits per header; a CLI write retried, CU-429 not; a REST POST retried once"
-# every MR merged (bossy track): the solution comment's '(OPEN)' MRs read MERGED, edited in place; another comment untouched
-$sCm = @([pscustomobject]@{ id = 'c1'; user = 'u'; date = ''; text = 'Started work' }, [pscustomobject]@{ id = 'c2'; user = 'u'; date = ''; text = "**Solution:** grid`n**MRs:** web!4 (OPEN) · api!7 (OPEN) · **Local proof:** ok`n**Deferred:** flag (OPEN)" })
-Register-KitAdapter 'tracker' 'fks' @{ caps = @{ commentEdit = $true }; comments = { $sCm }; 'comment-edit' = { param($a) ($sCm | Where-Object id -eq $a.comment).text = $a.text; 'edited' }; comment = { 'new' }; url = { param($a) $a.id } }
-$__trType = 'fks'; Update-KitSolutionMrs 'T9'; $sMg = "$($sCm[1].text)"
-$pass = $sMg -match 'web!4 \(MERGED\) · api!7 \(MERGED\)' -and $sMg -match 'Deferred:\*\* flag \(OPEN\)' -and $sMg -notmatch 'MRs:.*OPEN' -and $sCm[0].text -eq 'Started work'; if (-not $pass) { $global:failed++; "  $sMg" }; "$(if ($pass) { 'PASS' } else { 'FAIL' }) solution comment: MRs (OPEN) -> (MERGED) once every MR merged, the MRs line only, the same comment edited"
 # azure tags prune (parity next 2026-11-25): wit/tags (preview api), each counted by WIQL; a used one skipped, kit-checklist tags never listed
 Cap azure tag-prune ([ordered]@{ 'GET .*_apis/wit/tags\?api-version=7\.1-preview\.1' = '{"value":[{"name":"old"},{"name":"used"},{"name":"kit-checklist-Items"}]}'
  'POST .*wit/wiql.*CONTAINS ''old''' = '{"workItems":[]}'; 'POST .*wit/wiql.*CONTAINS ''used''' = '{"workItems":[{"id":7}]}'; 'DELETE .*_apis/wit/tags/old\?api-version=7\.1-preview\.1' = '' }) @{ names = @(); lists = @() } {

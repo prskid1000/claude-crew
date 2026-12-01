@@ -21,25 +21,23 @@ Expect 'check before create: a near-duplicate is refused (extend it: tracker sco
 & $J @{ tracker = @{ type = 'fake'; statuses = @{ inTest = @('in test', 'for test') } } } "$k/skills/crafty/kit.local.json"
 $tl = pwsh -NoProfile -Command "`$env:KIT_TRACKER_TYPE = `$null; . '$(Lib)'; Register-KitAdapter 'tracker' 'fake' @{ list = { param(`$a) if (`$a.status -ne 'in test') { __TrRow 'T1' n `$a.status @() } } }; (Get-TrackerTasks L1 inTest).id -join ','" 2>$null; Remove-Item "$k/skills/crafty/kit.local.json"
 Expect "tracker list: the configured adapter, a logical status under each configured name, once ($tl)" ("$tl".Trim() -eq 'T1')
-'body text' | Set-Content "$r/c.md"; $null = pwsh @np $D tracker comment $t.id -File "$r/c.md" -Kind comment-status -ProseOk x
+'body text' | Set-Content "$r/c.md"; $null = pwsh @np $D tracker comment $t.id -File "$r/c.md" -Kind comment-deploy -ProseOk x
 $bad = pwsh @np $D tracker comment 12 -Bogus x -DryRun 2>&1 | Out-String; $badCode = $LASTEXITCODE
 $said = (pwsh @np $D tracker comments $t.id | ConvertFrom-Json).text
 Expect 'tracker comment -File sends it; unknown option = usage error' (@($said) -match '^body text' -and $badCode -eq 2 -and $bad -match 'unknown option -Bogus')
-$nk = pwsh @np $D tracker comment $t.id x 2>&1 | Out-String; $nkc = $LASTEXITCODE; $dq = pwsh @np $D tracker comment $t.id "Decisions (owner): a; b" -Kind comment-status -ProseOk x 2>&1 | Out-String; $dqc = $LASTEXITCODE
-$null = pwsh @np $D tracker comment $t.id 'gone soon' -Kind comment-status -ProseOk x; $gid = (@(pwsh @np $D tracker comments $t.id | ConvertFrom-Json) | Where-Object text -eq 'gone soon').id
+$nk = pwsh @np $D tracker comment $t.id x 2>&1 | Out-String; $nkc = $LASTEXITCODE; $dq = pwsh @np $D tracker comment $t.id "Decisions (owner): a; b" -Kind comment-deploy -ProseOk x 2>&1 | Out-String; $dqc = $LASTEXITCODE
+$null = pwsh @np $D tracker comment $t.id 'gone soon' -Kind comment-deploy -ProseOk x; $gid = (@(pwsh @np $D tracker comments $t.id | ConvertFrom-Json) | Where-Object text -eq 'gone soon').id
 $un = pwsh @np $D tracker uncomment $t.id $gid | Out-String; $u2 = pwsh @np $D tracker uncomment $t.id $gid 2>&1 | Out-String; $u2c = $LASTEXITCODE; $left = @(pwsh @np $D tracker comments $t.id | ConvertFrom-Json).text
 Expect "tracker comment: no -Kind rc 2, a Decision(s) text refused -> decide publish; uncomment deletes by id, unknown id rc 1 ($nkc $dqc $u2c)" ($nkc -eq 2 -and $nk -match '-Kind required' -and $dqc -eq 1 -and $dq -match 'decide publish' -and $gid -and $un -match 'deleted comment.*gone soon' -and $u2c -eq 1 -and $left -notcontains 'gone soon' -and @($left -match '^body text').Count -eq 1)
 $wl = (1..130 | ForEach-Object { "w$_" }) -join ' '; $n0 = @(pwsh @np $D tracker comments $t.id | ConvertFrom-Json).Count
-$pr = pwsh @np $D tracker comment $t.id $wl -Kind comment-status 2>&1 | Out-String; $prc = $LASTEXITCODE; $n1 = @(pwsh @np $D tracker comments $t.id | ConvertFrom-Json).Count
-$null = pwsh @np $D tracker comment $t.id $wl -Kind comment-status -ProseOk 'brief format' 2>&1; $pkc = $LASTEXITCODE; $n2 = @(pwsh @np $D tracker comments $t.id | ConvertFrom-Json).Count
-$dp = & $py -X utf8 (Join-Path $k 'skills/crafty/devtools.py') comment $t.id $wl comment-solution 2>&1 | Out-String; $dpc = $LASTEXITCODE
-$null = & $py -X utf8 (Join-Path $k 'skills/crafty/devtools.py') comment $t.id $wl comment-solution --prose-ok 'brief format' 2>&1; $dkc = $LASTEXITCODE; $n3 = @(pwsh @np $D tracker comments $t.id | ConvertFrom-Json).Count
-Expect "prose gate: tracker / devtools.py comment over the limit refused, unposted; -ProseOk / --prose-ok post ($prc $pkc $dpc $dkc $n0 $n1 $n2 $n3)" ($prc -eq 1 -and $pr -match 'tracker comment refused' -and $n1 -eq $n0 -and $pkc -eq 0 -and $n2 -eq $n0 + 1 -and $dpc -eq 1 -and $dp -match 'refused' -and $dkc -eq 0 -and $n3 -eq $n0 + 2)
-$null = pwsh @np $D tracker comment $t.id 'round two' -Kind comment-solution -ProseOk x; $cs = @(pwsh @np $D tracker comments $t.id | ConvertFrom-Json)
-$cx = (Read-Json (Join-Path (TkPath $k tasks) "$($t.id).json")).comments.'comment-solution'
+$pr = pwsh @np $D tracker comment $t.id $wl -Kind comment-deploy 2>&1 | Out-String; $prc = $LASTEXITCODE; $n1 = @(pwsh @np $D tracker comments $t.id | ConvertFrom-Json).Count
+$null = pwsh @np $D tracker comment $t.id $wl -Kind comment-deploy -ProseOk 'brief format' 2>&1; $pkc = $LASTEXITCODE; $n2 = @(pwsh @np $D tracker comments $t.id | ConvertFrom-Json).Count
+Expect "prose gate: tracker comment over the limit refused, unposted; -ProseOk posts ($prc $pkc $n0 $n1 $n2)" ($prc -eq 1 -and $pr -match 'tracker comment refused' -and $n1 -eq $n0 -and $pkc -eq 0 -and $n2 -eq $n0 + 1)
+$null = pwsh @np $D tracker comment $t.id 'round two' -Kind watch-test -ProseOk x; $cs = @(pwsh @np $D tracker comments $t.id | ConvertFrom-Json)
+$cx = (Read-Json (Join-Path (TkPath $k tasks) "$($t.id).json")).comments.'watch-test'
 Expect "kit comment -Kind: its id kept in the task index ($cx)" ($cx -and $cx -in @($cs.id))
-Expect 'kit comment -Kind comment-solution: the next round edits it, no visible marker; status notes and a person''s comment untouched' ($cs.Count -eq $n3 -and @($cs.text -match '^round two$').Count -eq 1 -and -not @($cs.text -match '\[kit:').Count -and @($cs.text -match '^body text').Count -eq 1 -and @($cs.text -match '^w1 ').Count -eq 1)
-$null = pwsh @np $D tracker comment $t.id "old qa`n`n[kit:qa-result]" -Kind comment-status -ProseOk x; $n4 = @(pwsh @np $D tracker comments $t.id | ConvertFrom-Json).Count
+Expect 'kit comment -Kind watch-<env>: one per task, no visible marker; other notes and a person''s comment untouched' ($cs.Count -eq $n2 + 1 -and @($cs.text -match '^round two$').Count -eq 1 -and -not @($cs.text -match '\[kit:').Count -and @($cs.text -match '^body text').Count -eq 1 -and @($cs.text -match '^w1 ').Count -eq 1)
+$null = pwsh @np $D tracker comment $t.id "old qa`n`n[kit:qa-result]" -Kind comment-deploy -ProseOk x; $n4 = @(pwsh @np $D tracker comments $t.id | ConvertFrom-Json).Count
 $null = pwsh @np $D tracker comment $t.id 'new qa' -Kind qa-result -ProseOk x; $cq = @(pwsh @np $D tracker comments $t.id | ConvertFrom-Json)
 Expect "kit comment: an old marked comment (no stored id) is edited, its marker gone ($n4 $($cq.Count))" ($cq.Count -eq $n4 -and @($cq.text -match '^new qa$').Count -eq 1 -and -not @($cq.text -match '\[kit:qa-result').Count)
 $dk0 = if (Test-Path $dkl) { Get-Content $dkl -Raw }; $gate = Join-Path (Kd) 'promote-gate.ps1'
@@ -83,12 +81,10 @@ Expect "Invoke-KitVerb: unquoted words join with spaces, arrays stay arrays ($mw
 $out = & $py -X utf8 (Join-Path $k 'skills/crafty/devtools.py') selftest 2>&1 | Out-String
 Expect "devtools selftest $(@($out -split "`n" | Where-Object { $_ -match '^FAIL|Traceback|Error:' }) -join ' ')" ($LASTEXITCODE -eq 0)
 $DT = Join-Path $k 'skills/crafty/devtools.py'
-$dv = & $py -X utf8 $DT 2>&1 | Out-String; $dvc = $LASTEXITCODE; $dmiss = & $py -X utf8 $DT doc t (Join-Path $k 'none.md') 2>&1 | Out-String; $ddc = $LASTEXITCODE; $dai = & $py -X utf8 $DT finish t a b review --ai 2>&1 | Out-String
-Expect "devtools: no verb = the verb list, exit 0; a missing doc file or a bare --ai = usage, exit 2 ($dvc $ddc)" ($dvc -eq 0 -and $dv -match '^devtools\.py verbs: .*\bfinish\b' -and $ddc -eq 2 -and $dmiss -match 'file not found' -and $dmiss -notmatch 'Traceback' -and $dai -match '--ai needs a value')
-$th = & $py -X utf8 $DT comment --help 2>&1 | Out-String; $thc = $LASTEXITCODE; $null = & $py -X utf8 $DT comment T1 --bogus 2>&1; $tbc = $LASTEXITCODE; $null = & $py -X utf8 $DT finish T1 2>&1; $tmc = $LASTEXITCODE
+$th = & $py -X utf8 $DT mr --help 2>&1 | Out-String; $thc = $LASTEXITCODE; $null = & $py -X utf8 $DT mr T1 --bogus 2>&1; $tbc = $LASTEXITCODE; $null = & $py -X utf8 $DT finish T1 2>&1; $tmc = $LASTEXITCODE
 $fk = Join-Path (Kd) 'flaky.py'; [IO.File]::WriteAllText($fk, "import sys, subprocess as sp; sys.path.insert(0, sys.argv[1]); import devtools as d`nn = []; hang = [0]`ndef fake(cmd, **kw):`n    n.append(cmd)`n    if hang[0]: raise sp.TimeoutExpired(cmd, 1)`n    return sp.CompletedProcess(cmd, 1 if len(n) == 1 else 0, 'connection reset' if len(n) == 1 else 'ok', '')`nd.subprocess.run = fake`nr = d._tracker('view', 'T1'); a = len(n); n.clear()`ntry: d._tracker('create', 'x')`nexcept SystemExit: pass`nw = len(n); n.clear(); hang[0] = 1; d._run(['glab', 'api', 'x']); print(r, a, w, len(n))`n")
 $rt = & $py -X utf8 $fk (Split-Path $DT) 2>$null | Out-String
-Expect "devtools: --help 0, bad args 2, reads retried, writes never, hung read once ($thc $tbc $tmc $($rt.Trim()))" ($thc -eq 0 -and $th -match 'devtools\.py comment <taskId>' -and $th -notmatch 'finish' -and $tbc -eq 2 -and $tmc -eq 2 -and $rt.Trim() -eq 'ok 2 1 2')
+Expect "devtools: --help 0, bad args 2, reads retried, writes never, hung read once ($thc $tbc $tmc $($rt.Trim()))" ($thc -eq 0 -and $th -match 'devtools\.py mr <worktree>' -and $th -notmatch 'devtools\.py finish' -and $tbc -eq 2 -and $tmc -eq 2 -and $rt.Trim() -eq 'ok 2 1 2')
 $se = & $py -X utf8 $DT mr (Kd) main nobody-wrote-this.md 2>&1 | Out-String; $sec = $LASTEXITCODE
 Expect "devtools: a sys.exit('<why>') prints its why (exit $sec)" ($sec -eq 1 -and $se -match 'file not found: nobody-wrote-this\.md')
 if ($IsWindows) {

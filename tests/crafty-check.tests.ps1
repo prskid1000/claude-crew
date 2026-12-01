@@ -79,27 +79,6 @@ $pwDir = Join-Path (Kd) 'pw'; New-Item -ItemType Directory -Force $pwDir | Out-N
 $pwe = "$((pwsh @np $D stack -Dir $pwDir -Json | ConvertFrom-Json).commands.e2e)"
 Expect "e2e runners: bare playwright test refused (exit $pwc); @playwright/test -> its e2e step ($pwe)" ($pwc -eq 2 -and $pwg -match 'runs the whole e2e suite' -and $pwe -eq 'npx playwright test {specs}')
 
-# digest (owner 2026-11-22: 60 agents pasted whole logs): a 200-line failing run prints its failure line (+2 after), the last 10 and
-# the log path, never line 50; a passing run the last 10; a short run whole
-$dg = Join-Path (Kd) 'digest-repo'; New-Item -ItemType Directory -Force $dg | Out-Null; '<project></project>' | Set-Content "$dg/pom.xml"
-'param($n, $rc) 1..$n | ForEach-Object { if ($_ -eq 100) { "ERROR boom in Foo" } else { "noise $_" } }; exit $rc' | Set-Content "$dg/gen.ps1"
-$dgr = foreach ($c in @(@('fail', 200, 1), @('pass', 200, 0), @('short', 5, 0))) {
-  "{ ""stack"": ""java-maven"", ""commands"": { ""test"": ""pwsh -NoProfile -File gen.ps1 $($c[1]) $($c[2]) {tests}"" } }" | Set-Content "$dg/.claude-stack.json"
-  $o = pwsh @np $D check -Dir $dg -Step test -Tests DigestTest -Force 2>&1 | Out-String
-  "$($c[0]):$LASTEXITCODE,$($o -match 'ERROR boom in Foo'),$($o -match 'noise 101\b'),$($o -match 'noise [15]0\b'),$($o -match 'noise (200|5)\b'),$($o -match 'the full log: \S+\.log')" }
-Expect "check digest: failure line + 2 after, the last 10, the log path; a pass only the tail; a short run whole ($($dgr -join ' '))" (($dgr -join ' ') -eq 'fail:1,True,True,False,True,True pass:0,False,False,False,True,True short:0,False,False,False,True,False')
-'"x" * 900; ("y" * 300) + " AssertionError: b"; "tail-ok"; exit 1' | Set-Content "$dg/gen3.ps1"; '{ "stack": "java-maven", "commands": { "test": "pwsh -NoProfile -File gen3.ps1 {tests}" } }' | Set-Content "$dg/.claude-stack.json"
-$lo = pwsh @np $D check -Dir $dg -Step test -Tests DigestTest -Force 2>&1 | Out-String; $loX = @($lo -split "`r?`n" | Where-Object { $_ -match '^x{20}' })
-Expect "check digest (ACT 2026-11-25): a line cut to 200 + …, a marker past it found ($(@($loX | ForEach-Object Length) -join ','))" ($loX.Count -eq 1 -and $loX[0].Length -eq 202 -and $loX[0].EndsWith(' …') -and $lo -match 'tail-ok' -and $lo -match '\[gate\] first failures:\s+y{20}')
-# first failures last (agents | tail -N): compile errors before test failures; zero counts and warnings are no failure
-@'
-1..40 | ForEach-Object { "[WARNING] deprecated API: errors may fail $_" }; '[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0'
-'[ERROR]   FooTest.bar:42 expected: <1> but was: <2>'; '[ERROR] Tests run: 5, Failures: 1, Errors: 0, Skipped: 0'; 1..30 | ForEach-Object { "noise $_" }
-'[ERROR] /w/src/main/java/a/Foo.java:[12,5] cannot find symbol'; 'BUILD FAILURE'; exit 1
-'@ | Set-Content "$dg/gen2.ps1"
-'{ "stack": "java-maven", "commands": { "test": "pwsh -NoProfile -File gen2.ps1 {tests}" } }' | Set-Content "$dg/.claude-stack.json"
-$ff = @((pwsh @np $D check -Dir $dg -Step test -Tests DigestTest -Force 2>&1 | Out-String).Trim() -split "`r?`n"); $fi = [array]::IndexOf($ff, '[gate] first failures:')
-Expect "check digest: first failures last, compile error first, no zero counts or warnings ($fi $($ff[$fi + 1]))" ($fi -gt 0 -and $ff[$fi + 1] -match 'Foo\.java:\[12,5\] cannot find symbol' -and $ff[$fi + 2] -match 'FooTest\.bar:42' -and $ff[$fi + 3] -match 'Failures: 1' -and -not @($ff | Select-Object -Skip $fi | Where-Object { $_ -match 'Failures: 0|WARNING' }).Count -and $ff[-1] -match 'FAILED \(exit 1\)')
 # Invoke-KitVerb (moved here for the per-file test caps)
 $dashRun = pwsh -NoProfile -Command ". '$(Lib)'; function Invoke-M { param([string]`$Run, [string]`$Message) ""`$Run|`$Message"" }; Invoke-KitVerb Invoke-M @('-Run', '-hm-1121', '-Message', 'm'); Invoke-KitVerb Invoke-M @('-Run', '-Mess', 'x')"
 $dashTypo = pwsh -NoProfile -Command ". '$(Lib)'; function Invoke-M { param([string]`$Run) `$Run }; Invoke-KitVerb Invoke-M @('-Run', '-Agnet', 'x')" 2>&1 | Out-String; $dashRc = $LASTEXITCODE

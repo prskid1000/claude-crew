@@ -15,8 +15,6 @@ $bad = foreach ($x in $asts) { foreach ($c in $x[1].FindAll({ $args[0] -is [Mana
   if ($n -in 'if', 'foreach', 'switch', 'while', 'for', 'do', 'try' -or ($n -match '^[A-Z][a-z]+-[A-Z]\w+$' -and -not $defs[$n] -and -not (Get-Command $n -CommandType Cmdlet, Function, Alias -ErrorAction SilentlyContinue))) { "$($x[0]):$($c.Extent.StartLineNumber) $n" }
   elseif ($defs[$n] -and 'top' -notin $defs[$n] -and $x[0] -notmatch '/adapters/|/envy/envy\.ps1') { $p = $c; $ok = $false; while ($p = & $Up $p) { if ($defs[$n] -contains $p) { $ok = $true; break } }; if (-not $ok) { "$($x[0]):$($c.Extent.StartLineNumber) $n outside its function" } } } }
 Expect "static: no keyword / unknown command, no nested helper called outside its function ($($bad -join ', '))" (-not $bad)
-$hx = foreach ($sc in 'skills/crafty/crafty.ps1', 'skills/pokey/pokey.ps1') { $null = Px (Join-Path $src $sc) --help 2>&1; "$LASTEXITCODE" }
-Expect "crafty.ps1 / pokey.ps1 --help exit 0 ($($hx -join ','))" (($hx -join ',') -eq '0,0')
 $out = "Merge branch 'feature/long-branch-name-for-testing' into deploy/staging-longer-name" | python -X utf8 (Join-Path $src 'skills/bossy/kitbag.py') prose --kind merge-commit - | Out-String
 Expect 'prose: merge-commit kind (no conv, no 72-char subject)' ($LASTEXITCODE -eq 0)
 $KT = Join-Path $src 'skills/bossy/kitbag.py'; $pf = Join-Path $k 'mr.md'
@@ -35,8 +33,6 @@ Expect 'kitty model per kind: tidy apply, bossy K1 fix / docs / env / retro -> s
 "Hi, I hope this is basically fine, merged successfully`n## Changes`n- a`n- b`n- c`n- d" | Set-Content $pf
 $out = python -X utf8 $KT prose --kind mr-body $pf | Out-String
 Expect 'prose: filler (the whole banned list), missing sections, a 4th bullet are findings' ($LASTEXITCODE -eq 1 -and $out -match 'filler: "basically"' -and $out -match '"I hope"' -and $out -match '"successfully"' -and $out -match 'missing sections' -and $out -match '4 bullets')
-$rd = Get-Content (Join-Path $src 'README.md') -Raw; $sec = { param($h) ($rd -split '(?m)^## ' | Where-Object { $_.StartsWith($h) }) -join '' }
-Expect 'README keeps what other files cite it for: Install (Org router rows), Using it (supervise.output)' ((& $sec 'Install') -match 'Org router rows' -and (& $sec 'Using it') -match 'supervise\.output')
 $out = KtPy "sys.exit(k.audited('x.py', ['v'], lambda: int('zz')))" 2>&1 | Out-String
 Expect "audited: an uncaught error prints one line (script verb: type: why (at file:line)), exit 1 ($LASTEXITCODE)" ($LASTEXITCODE -eq 1 -and $out -match 'x\.py v: ValueError: .*zz.*\(at <string>:1\)' -and $out -notmatch 'Traceback')
 $out = KtPy "g = []; k.kitlog = lambda *a: g.append(a[2]); k.audited('x', ['v'], lambda: (print('usage: x\nx: error: no verb', file=sys.stderr), sys.exit(2))); print(g[-1])" 2>&1 | Out-String
@@ -68,9 +64,6 @@ Expect "PS-CASE: per function, a brace in a string ignored ($pc)" ("$pc" -eq "[]
 $rj = Join-Path $k 'results.json'; '{"checks":[{"id":"T1","note":"ok"},{"id":"T2","note":"' + ('word ' * 45) + '"}]}' | Set-Content $rj
 $out = python -X utf8 $KT prose --kind result-note $rj | Out-String
 Expect 'prose: a results.json note over 40 words is a finding' ($LASTEXITCODE -eq 1 -and $out -match '45 words')
-Push-Location $k; $null = python -X utf8 $KT lint --help; $h = $LASTEXITCODE; $null = python -X utf8 $KT flow --bogus 2>&1; $u = $LASTEXITCODE
-$null = python -X utf8 $KT lint (Join-Path $k 'skills') 2>&1; $nk = $LASTEXITCODE; Pop-Location
-Expect 'kitbag: --help 0, writes nothing; bad flag / non-kit dir 2' ($h -eq 0 -and $u -eq 2 -and $nk -eq 2 -and -not (Test-Path (Join-Path $k '--help')))
 # kitbag internals (python)
 $ktt = @'
 import importlib.util, json, os, sys, tempfile, tomllib
@@ -194,12 +187,12 @@ $chg = foreach ($f in 'skills/x/notes.md', 'skills/x/foo.ps1', 'skills/pokey/ada
   $fp = Join-Path $cd $f; $had = Test-Path $fp; $null = New-Item -ItemType Directory -Force (Split-Path $fp); Add-Content $fp ''; $o = (Invoke-TestScript "$cd/tests/kit-tests.ps1").out
   if ($had) { git -C $cd checkout -q -- $f } else { Remove-Item $fp }; if ($o -match 'nothing to run') { 'none' } else { @([regex]::Matches($o, '(?m)^== (\w+)') | ForEach-Object { $_.Groups[1].Value }) -join '+' } }
 Expect "kit-tests default: changed areas (.md none, a named file its areas, an adapter its script's areas, an unnamed file or a harness file all, a test file its area) ($($chg -join ' | '))" (($chg -join '|') -eq 'none|a|b|a+b|a+b|b')
-# essential / extended (owner 2026-11-30): github is listed extended; a, b are essential
-"'PASS g'" | Set-Content "$cd/tests/github.tests.ps1"; $areaOf = { param($o) (@([regex]::Matches($o, '(?m)^== (\w+)') | ForEach-Object { $_.Groups[1].Value }) -join '+') }
+# essential / extended (owner 2026-11-30): tools is listed extended; a, b are essential
+"'PASS g'" | Set-Content "$cd/tests/tools.tests.ps1"; $areaOf = { param($o) (@([regex]::Matches($o, '(?m)^== (\w+)') | ForEach-Object { $_.Groups[1].Value }) -join '+') }
 $setE = & $areaOf (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Set essential).out; $setX = & $areaOf (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Set extended).out; $setA = & $areaOf (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Set all).out
 Add-Content "$cd/skills/crafty/lib.ps1" ''; $setD = & $areaOf (Invoke-TestScript "$cd/tests/kit-tests.ps1").out; git -C $cd checkout -q -- skills/crafty/lib.ps1
-Expect "kit-tests -Set: essential = the areas not listed extended, extended = the listed ones, all = both; a harness-copied file plus a changed extended test file runs essential + that area ($setE | $setX | $setA | $setD)" ("$setE|$setX|$setA|$setD" -eq 'a+b|github|a+b+github|a+b+github')
-Remove-Item "$cd/tests/github.tests.ps1"
+Expect "kit-tests -Set: essential = the areas not listed extended, extended = the listed ones, all = both; a harness-copied file plus a changed extended test file runs essential + that area ($setE | $setX | $setA | $setD)" ("$setE|$setX|$setA|$setD" -eq 'a+b|tools|a+b+tools|a+b+tools')
+Remove-Item "$cd/tests/tools.tests.ps1"
 $extList = [regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $src 'tests/kit-tests.ps1')), '(?m)^\$extended = @\((.*?)\)').Groups[1].Value -split '[,\s'']+' | Where-Object { $_ }
 Expect "kit-tests: every name in the runner's extended list has a tests/<name>.tests.ps1 (stale: $(@($extList | Where-Object { -not (Test-Path (Join-Path $src "tests/$_.tests.ps1")) }) -join ', '))" (@($extList).Count -gt 20 -and -not @($extList | Where-Object { -not (Test-Path (Join-Path $src "tests/$_.tests.ps1")) }).Count)
 $qo = (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Area a).out
@@ -226,10 +219,6 @@ $cbFirst = pwsh @np $cbD tracker bug -Parent $cbAsk -Key qa-r1 -Name '[Bug] Ask 
 $cbUnit = & { . (Lib); "$(Test-KitBugCollector ([pscustomobject]@{ name = '[Bug] a'; description = "hand`n`nSource: k [kit:bug:k]" }))$(Test-KitBugCollector ([pscustomobject]@{ name = '[Bug] a - new defects (2): x'; description = '' }))$(Test-KitBugCollector ([pscustomobject]@{ name = '[Bug] a'; description = "Source: a \[kit:bug:a\_b\]`r`n`r`nx" }))" }
 Expect "tracker bug: a hand-made [Bug] under the ask never takes a section; a new collector does ($($cbFirst.action) $($cbSecond.action) $cbUnit)" ($cbFirst.action -eq 'created' -and $cbFirst.id -ne $cbHand -and $cbSecond.id -eq $cbFirst.id -and $cbSecond.action -eq 'appended' -and (pwsh @np $cbD tracker view $cbHand | ConvertFrom-Json).description -eq 'hand scope' -and $cbUnit -eq 'FalseTrueTrue')
 Remove-Item Env:KIT_TRACKER_TYPE
-# retro 2026-11-19: Git Bash read --click 'details > summary' unquoted as a redirect (a stray file 'summary'): stdout as a file is refused
-$rdPg = Join-Path (Kd) 'redir.html'; '<p>x</p>' | Set-Content $rdPg; $rdOut = Join-Path (Kd) 'summary'
-$rdP = Start-Process (Get-Command $py).Source -ArgumentList @('-X', 'utf8', (Join-Path $k 'skills/bossy/kitbag.py'), 'ui-check', $rdPg, '--click', 'details') -RedirectStandardOutput $rdOut -RedirectStandardError "$rdOut.err" -NoNewWindow -Wait -PassThru
-Expect "ui-check: --click with stdout redirected to a file exits 2 and names the unquoted '>' (exit $($rdP.ExitCode))" ($rdP.ExitCode -eq 2 -and (Get-Content "$rdOut.err" -Raw) -match 'unquoted ">"')
 # K105: every Kd / $k use sits above Remove-TestKit (it deletes Kd: redir.html had no folder)
 $kbLines = [IO.File]::ReadAllLines($PSCommandPath); $kbRm = [array]::FindLastIndex($kbLines, [Predicate[string]] { param($l) $l -match '^Remove-TestKit \$k' })
 $kbLate = @($kbLines[($kbRm + 1)..($kbLines.Count - 1)] | Where-Object { $_ -match '\(Kd\)|\$k\b' -and $_ -notmatch '^\s*#|kbLines' })

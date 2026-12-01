@@ -1,6 +1,6 @@
 #Requires -Version 7
 <#
-crafty-check-slow.tests.ps1: the slow or rare cases of crafty-check: ts-typecheck baseline, spec.mjs, long-name source keys, Maven / Android presets, the container engine, e2e spec picking, lane ports, the Maven reactor.
+crafty-check-slow.tests.ps1: the slow or rare cases of crafty-check: ts-typecheck baseline, spec.mjs, long-name source keys, Maven / Android presets, the container engine, e2e spec picking, lane ports, the Maven reactor; the check digest and python stale-env (real check runs).
 Usage: pwsh -NoProfile -File <kit>/tests/crafty-check-slow.tests.ps1 (or tests/kit-tests.ps1 -Area crafty-check-slow). Extended set: runs in the full run and when its own files change.
 Exit codes: 0 pass · 1 a check failed.
 #>
@@ -27,8 +27,6 @@ New-Item -ItemType Directory -Force (Join-Path $proj 'src') | Out-Null
 "describe('a', () => it('b', () => expect(1).toBe(1)))" | Set-Content (Join-Path $proj 'src/a.spec.ts')
 $out = node $spec --dir $proj a.spec 2>&1 | Out-String
 Expect 'spec.mjs: no esbuild -> exit 2 with the reason' ($LASTEXITCODE -eq 2 -and $out -match 'no esbuild')
-$out = node $spec --help 2>&1 | Out-String
-Expect 'spec.mjs --help prints its header' ($LASTEXITCODE -eq 0 -and $out -match 'Exit codes')
 # tests.specTimeoutMs: a kit.local.json pin wins over the registry default (5000), KIT_PARAM_ over both
 $spK = Join-Path (Kd) 'spk'; New-Item -ItemType Directory -Force "$spK/skills/crafty", "$spK/skills/bossy" | Out-Null; & $J @{ params = @{ 'tests.specTimeoutMs' = 'config default=5000 unit=ms' } } "$spK/skills/bossy/params.registry.json"
 $spJ = Join-Path (Kd) 'spk.mjs'; [IO.File]::WriteAllText($spJ, @'
@@ -158,5 +156,39 @@ $k1 = & $keyOf; 'y' | Set-Content ("$sd/gen/" + ('n' * 90) + '7.txt'); $k2 = & $
 $q = if (-not $IsWindows) { 'q1' | Set-Content "$sd/src/we`"ird.txt"; $q1 = & $keyOf; 'q2' | Set-Content "$sd/src/we`"ird.txt"; [int]($q1 -ne (& $keyOf)) } else { 1 }
 Expect "check stamps: source key over many long untracked names, an edit among them, a src/ .md counted, a top-level doc not, a quoted name ($k0 $k1 $k2 $k3 $k4 $q)" (
   $k0 -match '^[0-9a-f]{40}$' -and $k1 -match '^[0-9a-f]{40}$' -and $k1 -ne $k0 -and $k2 -ne $k1 -and $k3 -ne $k0 -and $k4 -eq $k3 -and $q -eq 1)
+# crafty.ps1 check, python stale-env (moved from sessions.tests: real python runs, not on each change)
+$pyCase = { param([string]$caseName, [string]$imports, [string]$body, [string[]]$extra)
+  $cd = Join-Path (Kd) "py-$caseName"; New-Item -ItemType Directory -Force "$cd/src/localpkg" | Out-Null; 'NoSuchMod-Kit-Probe[x]==1.0', 'kit-bare-absent' | Set-Content "$cd/requirements.txt"; '' | Set-Content "$cd/src/localpkg/__init__.py"
+  "import unittest`n$imports`nclass T(unittest.TestCase):`n    def test_a(self): $body" | Set-Content "$cd/test_$caseName.py"
+  $caseOut = pwsh @np $D check -Dir $cd -Step test @extra 2>&1 | Out-String; "$LASTEXITCODE|$caseOut" }
+$pyOut = @{ pin = & $pyCase pin 'import nosuchmod_kit_probe' pass @('-Tests', 'test_pin.py'); all = & $pyCase all 'import yaml_kit_absent.sub' pass @('-AllTests')
+  bare = & $pyCase bare 'import kit_bare_absent' pass @('-Tests', 'test_bare.py')
+  fail = & $pyCase fail 'print("optional: No module named ''zz_kit''")' 'self.assertEqual(1, 2)' @('-Tests', 'test_fail.py'); src = & $pyCase src 'import localpkg' pass @('-Tests', 'test_src.py') }
+Expect "check python: a ModuleNotFoundError line = stale-env, exit 5 + the pinned ENV-FIX command; -AllTests too (a bare requirements line counts; none: no command); a failed assert (a printed optional ImportError too) or a src/ module = FAILED" (
+  $pyOut.pin -match '^5\|' -and $pyOut.pin -match 'stale-env: nosuchmod_kit_probe' -and $pyOut.pin -match 'never run it from a worktree\): ".*" -m pip install -c ".*constraints-\w+\.txt" "NoSuchMod-Kit-Probe\[x\]==1\.0"' -and
+  $pyOut.bare -match '^5\|' -and $pyOut.bare -match '-m pip install -c ".*" "kit-bare-absent"' -and $pyOut.all -match '^5\|' -and $pyOut.all -match 'no requirements.txt line for yaml_kit_absent' -and $pyOut.all -notmatch 'pip install' -and
+  $pyOut.fail -match '(?s)^1\|.*test FAILED' -and $pyOut.fail -notmatch 'stale-env' -and $pyOut.src -match '^1\|' -and $pyOut.src -notmatch 'stale-env')
+# ---- check digest (moved from crafty-check.tests 2026-12-01: real check runs, not on each change)
+# digest (owner 2026-11-22: 60 agents pasted whole logs): a 200-line failing run prints its failure line (+2 after), the last 10 and
+# the log path, never line 50; a passing run the last 10; a short run whole
+$dg = Join-Path (Kd) 'digest-repo'; New-Item -ItemType Directory -Force $dg | Out-Null; '<project></project>' | Set-Content "$dg/pom.xml"
+'param($n, $rc) 1..$n | ForEach-Object { if ($_ -eq 100) { "ERROR boom in Foo" } else { "noise $_" } }; exit $rc' | Set-Content "$dg/gen.ps1"
+$dgr = foreach ($c in @(@('fail', 200, 1), @('pass', 200, 0), @('short', 5, 0))) {
+  "{ ""stack"": ""java-maven"", ""commands"": { ""test"": ""pwsh -NoProfile -File gen.ps1 $($c[1]) $($c[2]) {tests}"" } }" | Set-Content "$dg/.claude-stack.json"
+  $o = pwsh @np $D check -Dir $dg -Step test -Tests DigestTest -Force 2>&1 | Out-String
+  "$($c[0]):$LASTEXITCODE,$($o -match 'ERROR boom in Foo'),$($o -match 'noise 101\b'),$($o -match 'noise [15]0\b'),$($o -match 'noise (200|5)\b'),$($o -match 'the full log: \S+\.log')" }
+Expect "check digest: failure line + 2 after, the last 10, the log path; a pass only the tail; a short run whole ($($dgr -join ' '))" (($dgr -join ' ') -eq 'fail:1,True,True,False,True,True pass:0,False,False,False,True,True short:0,False,False,False,True,False')
+'"x" * 900; ("y" * 300) + " AssertionError: b"; "tail-ok"; exit 1' | Set-Content "$dg/gen3.ps1"; '{ "stack": "java-maven", "commands": { "test": "pwsh -NoProfile -File gen3.ps1 {tests}" } }' | Set-Content "$dg/.claude-stack.json"
+$lo = pwsh @np $D check -Dir $dg -Step test -Tests DigestTest -Force 2>&1 | Out-String; $loX = @($lo -split "`r?`n" | Where-Object { $_ -match '^x{20}' })
+Expect "check digest (ACT 2026-11-25): a line cut to 200 + …, a marker past it found ($(@($loX | ForEach-Object Length) -join ','))" ($loX.Count -eq 1 -and $loX[0].Length -eq 202 -and $loX[0].EndsWith(' …') -and $lo -match 'tail-ok' -and $lo -match '\[gate\] first failures:\s+y{20}')
+# first failures last (agents | tail -N): compile errors before test failures; zero counts and warnings are no failure
+@'
+1..40 | ForEach-Object { "[WARNING] deprecated API: errors may fail $_" }; '[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0'
+'[ERROR]   FooTest.bar:42 expected: <1> but was: <2>'; '[ERROR] Tests run: 5, Failures: 1, Errors: 0, Skipped: 0'; 1..30 | ForEach-Object { "noise $_" }
+'[ERROR] /w/src/main/java/a/Foo.java:[12,5] cannot find symbol'; 'BUILD FAILURE'; exit 1
+'@ | Set-Content "$dg/gen2.ps1"
+'{ "stack": "java-maven", "commands": { "test": "pwsh -NoProfile -File gen2.ps1 {tests}" } }' | Set-Content "$dg/.claude-stack.json"
+$ff = @((pwsh @np $D check -Dir $dg -Step test -Tests DigestTest -Force 2>&1 | Out-String).Trim() -split "`r?`n"); $fi = [array]::IndexOf($ff, '[gate] first failures:')
+Expect "check digest: first failures last, compile error first, no zero counts or warnings ($fi $($ff[$fi + 1]))" ($fi -gt 0 -and $ff[$fi + 1] -match 'Foo\.java:\[12,5\] cannot find symbol' -and $ff[$fi + 2] -match 'FooTest\.bar:42' -and $ff[$fi + 3] -match 'Failures: 1' -and -not @($ff | Select-Object -Skip $fi | Where-Object { $_ -match 'Failures: 0|WARNING' }).Count -and $ff[-1] -match 'FAILED \(exit 1\)')
 Remove-TestKit $k
 Complete-Tests

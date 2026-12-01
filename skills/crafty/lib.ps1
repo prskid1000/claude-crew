@@ -1,8 +1,8 @@
 <#
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
-Sections: L12 paths · L98 state · L179 config · L268 OS · L476 leases · L919 status · L1110 tracker · L1439 prior ·
-  L1458 ask bugs · L1657 deploy words · L1700 git-host · L1905 kitlog · L2017 params · L2328 entry-scripts
+Sections: L12 paths · L98 state · L179 config · L268 OS · L477 leases · L921 status · L1112 tracker · L1435 prior ·
+  L1454 ask bugs · L1653 deploy words · L1696 git-host · L1901 kitlog · L2013 params · L2324 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -13,7 +13,7 @@ if (-not $env:GIT_CONFIG_COUNT) { $env:GIT_CONFIG_COUNT = 1; $env:GIT_CONFIG_KEY
 $script:KitRoot = Split-Path (Split-Path $PSScriptRoot)
 $script:KitExample = Get-Content (Join-Path $PSScriptRoot 'kit.example.json') -Raw | ConvertFrom-Json; $script:KitPathMap = $script:KitExample._paths
 $script:KitVocab = try { Get-Content (Join-Path $PSScriptRoot 'vocab.json') -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }   # statuses, tracker vendors, docs (devtools.py reads it too)
-# an old numbered run id (<kind>-<nnnn>, dated <kind>-<YYYYMMDD>-<nn>): its record gives the title; a word id (kitbag.py naming next name) is its own
+# an old numbered run id (<kind>-<nnnn>, <kind>-<YYYYMMDD>-<nn>): its record gives the title; a word id is its own
 $script:KitRunIdRx = '^[a-z]+(?:-[a-z]+)*-(?:\d{8}-\d{2,}|\d{4,})$'
 # pwsh 7 logs the full text of a script it finds suspicious (event 4104) on every load: kit scripts stay free of
 # lint-vocab.json "sbLog" words and of $o.$name members (kitbag lint SBLOG), so property access goes through these two
@@ -32,7 +32,7 @@ function Set-KitMember($InputObject, [string]$Name, $Value) {   # = $InputObject
 function Get-KitFnv([string]$s) { [uint64]$h = 2166136261; foreach ($c in $s.ToCharArray()) { $h = (($h -bxor [uint64][int]$c) * 16777619) % 4294967296 }; ([uint32]$h).ToString('x8') }
 function Get-KitHash([string]$Text, [ValidateSet('MD5', 'SHA1', 'SHA256')][string]$Algorithm = 'SHA256') { & (Join-Path $script:KitLibDir 'flagged.ps1') hash -Text $Text -Algorithm $Algorithm }   # upper hex of the UTF-8 bytes
 $script:KitLibDir = $PSScriptRoot
-# a relative CLAUDE_RUNTIME is kit-relative; one that starts with the kit's own folder name is workspace-relative (it made <kit>/.claude/.runtime, retro 1549)
+# a relative CLAUDE_RUNTIME is kit-relative; one starting with the kit's folder name is workspace-relative (retro 1549)
 function Get-KitRuntime { $rt = if ($env:CLAUDE_RUNTIME) { if ([IO.Path]::IsPathRooted($env:CLAUDE_RUNTIME) -or -not $script:KitRoot) { $env:CLAUDE_RUNTIME } elseif (($env:CLAUDE_RUNTIME -split '[\\/]')[0] -eq (Split-Path $script:KitRoot -Leaf)) { Join-Path (Split-Path $script:KitRoot) $env:CLAUDE_RUNTIME } else { Join-Path $script:KitRoot $env:CLAUDE_RUNTIME } } elseif ($script:KitRoot -and $script:KitRoot -notin '/', '\') { Join-Path $script:KitRoot $script:KitPathMap.runtimeDir }; if (-not $rt -or $rt -in '/', '\') { throw "Get-KitRuntime: bad runtime '$rt'" }; $rt }
 function Get-KitPath([Parameter(Mandatory)][string]$Name, [switch]$Create) {
   $m = $script:KitPathMap
@@ -347,9 +347,10 @@ function Get-KitProcSnap {
   $snap
 }
 function Get-KitTreeGB([int]$Root, $Snap = $(Get-KitProcSnap)) {
-  $sum = 0; $stack = [Collections.Stack]::new(); $stack.Push($Root)
+  $sum = 0; $stack = [Collections.Stack]::new(); $stack.Push($Root); $seen = [Collections.Generic.HashSet[int]]::new()
   while ($stack.Count) {
     $node = $stack.Pop()
+    if (-not $seen.Add([int]$node)) { continue }   # a reused parent id or pid 0 loops
     if ($Snap.procs.ContainsKey($node)) { $sum += $Snap.procs[$node] }
     if ($Snap.kids.ContainsKey($node)) { foreach ($k in $Snap.kids[$node]) { $stack.Push($k) } }
   }
@@ -483,6 +484,7 @@ function New-KitLease([string]$Agent, [string]$Session = '', [int]$OwnerMinutes 
 }
 $script:KitLiveCache = @{}
 function Get-KitGateLedger { Get-KitPath build-gate }   # one <pid>.json per running gated command (crafty.ps1 gate)
+function New-KitGateMutex { [Threading.Mutex]::new($false, ($env:KIT_GATE_MUTEX ?? 'Global\claude-build-gate')) }
 # a check of the agent runs: a gated build / test (running or queued) or a browser.mjs session (agents/<id>/busy-<pid>.json); envy: a use
 function Test-KitAgentBusy([string]$Agent) {
   if (-not $Agent) { return $false }; $gl = Get-KitGateLedger
@@ -839,7 +841,7 @@ function Resolve-Tool {
   $null
 }
 
-# one time format per use (kitbag.py kit_stamp): stored UTC ISO ms · file / dir name UTC yyyyMMdd-HHmmss (day: yyyyMMdd) · display local yyyy-MM-dd HH:mm
+# one time format per use (kitbag.py kit_stamp): stored UTC ISO ms · file / dir UTC yyyyMMdd-HHmmss (day yyyyMMdd) · display local
 function Get-KitStamp([ValidateSet('stored', 'file', 'day', 'display')][string]$Kind = 'stored', $At = [datetime]::UtcNow) {
   $u = if ($At -is [datetimeoffset]) { $At.UtcDateTime } else { ([datetime]$At).ToUniversalTime() }; $At = $u; switch ($Kind) { 'stored' { $u.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'") } 'file' { $u.ToString('yyyyMMdd-HHmmss') } 'day' { $u.ToString('yyyyMMdd') } 'display' { $At.ToLocalTime().ToString('yyyy-MM-dd HH:mm') } }
 }
@@ -950,7 +952,7 @@ function Get-KitRunState($Dir, $Records, $Events, [datetime]$Now = (Get-Date)) {
   if (-not $open -and @($Events)[-1].type -eq 'result' -and "$(@($Events | Where-Object type -eq 'started')[-1].phase)" -eq 'Learn') { return 'ended' }   # the harness writes no end event: Learn is the last phase
   if ($q -lt $sm) { 'running' } elseif ($open -and $q -lt 3 * $sm) { 'stuck' } else { 'stale' }
 }
-# supervise -AutoFix closes a stale run's record: no open step, and no live session or quiet 6x stuckMinutes (a CI or merge wait between steps)
+# supervise -AutoFix closes a stale run's record: no open step, no live session or quiet 6x stuckMinutes (CI / merge waits)
 function Test-KitRunCloseable($Dir, $Records, $Events, [datetime]$Now = (Get-Date)) {
   if ((Get-KitRunState $Dir $Records $Events $Now) -ne 'stale') { return $false }
   if (@(Get-JournalRunning @($Events | Where-Object type -eq 'started') @($Events | Where-Object type -eq 'result' | ForEach-Object agentId)).Count) { return $false }
@@ -1117,7 +1119,7 @@ function Initialize-KitTracker([string]$Type, [switch]$DryRun) {
 $__trRepo = [string](Get-KitSetting 'tracker.repo' '')
 $__trNoneDir = Get-KitPath tracker-none
 
-# status roles (adapters/task-items.ps1): names = vocab.json statuses, tracker.statuses per role; null / [] = step skipped; per scope: Get-KitScopeRoles
+# status roles (adapters/task-items.ps1): vocab.json statuses, tracker.statuses; null / [] = skipped
 $__trStatus = [ordered]@{}
 foreach ($__src in @($script:KitVocab.statuses, (Get-KitSetting 'tracker.statuses' $null))) { if ($__src) { foreach ($__p in (Get-KitProps $__src)) { $__trStatus[$__p.Name] = @($__p.Value | Where-Object { "$_".Trim() } | ForEach-Object { [string]$_ }) } } }
 
@@ -1291,7 +1293,7 @@ function Set-TrackerStatus([string]$Id, [string]$Status, [string]$Back, [string]
   $r = Invoke-TrackerWrite 'status' $Id $Status { __Set-TrackerStatus $Id $Status $sc }; Complete-KitStatusWrite $Id $Status $r $was $Back
   $r
 }
-function Add-TrackerComment([string]$Id, [string]$Text) { if (-not "$Id".Trim()) { throw 'tracker comment: no task id (a tracker CLI would guess it from the branch name)' }; $t = __TrText $Text; if (-not "$t".Trim()) { throw "tracker comment: empty text for $Id (a tracker CLI would open an editor): pass the text, -File or -Spec" }; Invoke-TrackerWrite 'comment' $Id $t { __Add-TrackerComment $Id $t } }
+function Add-TrackerComment([string]$Id, [string]$Text) { if (-not "$Id".Trim()) { throw 'tracker comment: no task id (a tracker CLI would guess it from the branch name)' }; $t = __TrText $Text; if (-not "$t".Trim()) { throw "tracker comment: empty text for $Id (a tracker CLI would open an editor): pass the text or -File" }; Invoke-TrackerWrite 'comment' $Id $t { __Add-TrackerComment $Id $t } }
 function __Set-TrackerStatus([string]$Id, [string]$Status, [string]$Scope) { Clear-TrackerMemo $Id; $k = ConvertTo-TrackerStatusKey $Status; $nm = @(if ($__trStatus.Contains($k)) { Get-KitRoleNames $k $Scope }); __TrA 'status' @{ id = $Id; status = $(if ($nm.Count) { $nm[0] } else { $Status }); logical = $Status; names = $nm } }
 function __Add-TrackerComment([string]$Id, [string]$Text) { Clear-TrackerMemo $Id; __TrA 'comment' @{ id = $Id; text = (__TrText $Text) } }
 function Get-TrackerComments([string]$Id) { @(__TrA 'comments' @{ id = $Id } | Where-Object { $_ } | Sort-Object date) }
@@ -1305,7 +1307,7 @@ function Get-TrackerHeadComments([string]$Id, [string]$Heading, [scriptblock]$Ma
 # -Heading: found by heading, not this kit copy's index (agents run from several copies), under a machine-wide lock
 function Set-TrackerKitComment([string]$Id, [string]$Kind, $Text, [string]$Heading, [scriptblock]$Match) {
   if ($Heading) { return Invoke-KitLocked (Join-Path (Get-KitTemp) "claude-kit-comment-$("$Id-$Kind" -replace '[^\w.-]', '_')") { Set-TrackerHeadComment $Id $Kind $Text $Heading $Match } }
-  $body = (__TrText "$Text").TrimEnd(); if (-not $body.Trim()) { throw "tracker comment: empty $Kind text for $Id (a tracker CLI would open an editor): pass the text, -File or -Spec" }; $ad = $KitAdapters['tracker'][$__trType]; $edit = __TrCan commentEdit; $sig = Get-KitCommentSig $body
+  $body = (__TrText "$Text").TrimEnd(); if (-not $body.Trim()) { throw "tracker comment: empty $Kind text for $Id (a tracker CLI would open an editor): pass the text or -File" }; $ad = $KitAdapters['tracker'][$__trType]; $edit = __TrCan commentEdit; $sig = Get-KitCommentSig $body
   $keep = { param($cid) try { Update-KitTaskIndex $Id { param($x) if ($cid) { $x.comments[$Kind] = "$cid"; $x.comments.Remove("$Kind#text") } else { $x.comments["$Kind#text"] = $sig } } } catch { } }
   $ix = (Read-KitState (Get-KitTaskFile $Id)).comments; if ($ix -isnot [Collections.IDictionary]) { $ix = @{} }; $known = "$((Get-KitMember $ix $Kind))"; $last = "$($ix["$Kind#text"])"
   if ($known -and $edit) { try { Clear-TrackerMemo $Id; return __TrA 'comment-edit' @{ id = $Id; comment = $known; text = $body } } catch { Write-KitLog calls comment-index-stale @{ task = $Id; kind = $Kind; error = "$_" } } }
@@ -1317,16 +1319,10 @@ function Set-TrackerKitComment([string]$Id, [string]$Kind, $Text, [string]$Headi
   if ($old -and (__TrCan commentDelete) -and "$r" -notmatch '^QUEUED') { try { $null = __TrA 'comment-delete' @{ id = $Id; comment = $old.id } } catch { Write-Warning "tracker ($__trType): superseded comment $($old.id) not deleted: $_" } }
   $r
 }
-# every MR merged (bossy track): the solution comment devtools.py finish wrote with '(OPEN)' MRs says MERGED; no such comment: nothing
-function Update-KitSolutionMrs([string]$Id) {
-  $c = @(try { Get-TrackerComments $Id } catch { @() }) | Where-Object { "$($_.text)" -match 'Solution:' -and "$($_.text)" -match 'MRs:[^\r\n]*\(OPEN\)' } | Select-Object -Last 1
-  $nt = [regex]::Replace("$($c.text)", '(?m)^.*MRs:.*$', { param($m) $m.Value -replace '\(OPEN\)', '(MERGED)' })   # the MRs line only
-  if ($c) { try { if ($c.id -and (__TrCan commentEdit)) { Clear-TrackerMemo $Id; $null = __TrA 'comment-edit' @{ id = $Id; comment = "$($c.id)"; text = $nt } } else { $null = Set-TrackerKitComment $Id 'comment-solution' $nt } } catch { Write-Warning "tracker: solution comment of $Id not refreshed: $_" } }
-}
 # $Text may be a scriptblock run under the lock, so a writer never drops another's MRs
 function Set-TrackerHeadComment([string]$Id, [string]$Kind, $Text, [string]$Heading, [scriptblock]$Match) {
   if ($Text -is [scriptblock]) { $Text = & $Text }; if (-not "$Text".Trim()) { return }
-  $body = (__TrText "$Text").TrimEnd(); if (-not $body.Trim()) { throw "tracker comment: empty $Kind text for $Id (a tracker CLI would open an editor): pass the text, -File or -Spec" }; $ad = $KitAdapters['tracker'][$__trType]; if (-not $ad) { throw "tracker: no adapter for type '$__trType'" }
+  $body = (__TrText "$Text").TrimEnd(); if (-not $body.Trim()) { throw "tracker comment: empty $Kind text for $Id (a tracker CLI would open an editor): pass the text or -File" }; $ad = $KitAdapters['tracker'][$__trType]; if (-not $ad) { throw "tracker: no adapter for type '$__trType'" }
   $all = @(Get-TrackerHeadComments $Id $Heading $Match)   # a failed read throws: a duplicate is worse than a late one
   $first = $all | Select-Object -First 1; $extra = @($all | Select-Object -Skip 1)
   if ($first -and (__TrCan commentEdit)) { Clear-TrackerMemo $Id; $r = __TrA 'comment-edit' @{ id = $Id; comment = $first.id; text = $body }; $cid = $first.id }
@@ -1448,7 +1444,7 @@ function Find-KitSimilarTasks([string]$Name, [string]$List, [string]$Parent, [st
   $c = @{}; if (-not $Parent -or $Parent -eq '-') { foreach ($st in @($__trStatus.Keys | Where-Object { $_ -ne 'closed' })) { foreach ($x in @(Get-TrackerTasks $List $st)) { $c["$($x.id)"] = $x } } }
   foreach ($id in @(@($Parent) + @($Related) | Where-Object { $_ -and $_ -ne '-' })) { $v = Get-TrackerTask $id; if ($id -ne $Parent -and $v.name) { $c[$id] = $v }; foreach ($s in @($v.subtasks)) { if (-not (Test-TrackerStatus "$($s.status)" 'closed')) { $c["$($s.id)"] = $s } } }
   $min = [double](Get-KitParam 'tracker.duplicateScore')
-  # a shared title prefix ("<wave> — ...", "[Area] ...") is no duplicate evidence: its words leave both sides (retro 1709: sibling tasks at 0.67)
+  # a shared title prefix ("<wave> — ...", "[Area] ...") is no duplicate evidence: its words leave both sides
   $pfx = { param($t) if ("$t" -match '^(.{3,}?)(\s[—–-]\s|:\s|\]\s)') { "$(@(Get-KitTitleWords $Matches[1]))" } }; $myP = & $pfx $Name
   @(foreach ($x in $c.Values) { if ("$($x.id)" -in $Skip -or "$($x.id)" -eq $Parent) { continue }
       $w = @(Get-KitTitleWords $x.name); $me2 = $mine; if ($myP -and (& $pfx $x.name) -eq $myP) { $pw = $myP -split ' '; $w2 = @($w | Where-Object { $_ -notin $pw }); $m3 = @($mine | Where-Object { $_ -notin $pw }); if ($w2.Count -ge 2 -and $m3.Count -ge 2) { $w = $w2; $me2 = $m3 } }
@@ -1626,7 +1622,7 @@ function Get-KitTaskDecisionRows([string]$Task) {
   @($rows.Values | Where-Object { $_.status -ne 'pending' -or "$($_.id)" -in $live } | Sort-Object { Get-KitUtcTicks $_.at })
 }
 function Get-KitUtcTicks($At) { try { ([datetimeoffset]"$At").UtcTicks } catch { 0 } }
-# templates.md decisions: the task's Decisions checklist, one item per decision "<short id> · <question> → <answer> · <by> <MM-dd>" (resolved),
+# templates.md decisions: one Decisions item per decision "<short id> · <question> → <answer> · <by> <MM-dd>" (resolved),
 # a pending ask unresolved, an OLDER answer the same question, -Supersedes or "supersedes dec-<nnnn>" replaced -> "superseded by <id>"
 function Format-KitDecisionItems($Rows, [string]$Link, [string]$Task) {
   $ans = @($Rows | Where-Object { $_.status -eq 'answered' -and $_.answer }); $sup = @{}; $tk = @{}; foreach ($r in $ans) { $tk["$($r.id)"] = Get-KitUtcTicks $r.at }
@@ -2153,7 +2149,7 @@ function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxVa
     $st = Read-KitParams -Strict; foreach ($n in 'byKey', 'pins', 'approved', 'queue') { if ($st[$n] -isnot [Collections.IDictionary]) { $st[$n] = @{} } }
     if ($Due -and $st.lastPass -and ($now - [datetime]$st.lastPass).TotalMinutes -lt 15) { return }
     $since = if ($st.cursor) { [datetime]$st.cursor } else { $now.AddDays(-30) }
-    # a pass reads -MaxRows rows from the cursor, none older than 24 h; the first 150 always count (the log read alone passed the 3 s deadline: the cursor sat 4 h behind)
+    # a pass reads -MaxRows rows from the cursor, none older than 24 h; the first 150 always count (a lagging cursor broke the 3 s deadline)
     if ($st.cursor) { $floor = $now.AddHours(-24); if ($since -lt $floor) { $since = $floor } }
     $su = $since.ToUniversalTime()   # a row's time is UTC, the cursor local: compare as UTC
     $nRow = 0

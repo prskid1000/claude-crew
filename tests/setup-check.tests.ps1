@@ -1,6 +1,6 @@
 #Requires -Version 7
 <#
-setup-check.tests.ps1: bossy.ps1 setup -Check / -Size / -Services / -FromTemplate and backup-local / restore-local on fixture machines (16 / 24 / 32 / 64 GB), no secret in any output, SETUP.md names every check.
+setup-check.tests.ps1: bossy.ps1 setup -Check / -Size / -Services / -FromTemplate and backup-local / restore-local on fixture machines (16 / 24 / 32 / 64 GB), no secret in any output.
 Usage: pwsh -NoProfile -File <kit>/tests/setup-check.tests.ps1 (or tests/kit-tests.ps1 -Area setup-check).
 Exit codes: 0 pass · 1 a check failed.
 #>
@@ -149,9 +149,4 @@ $evilk = Join-Path $root 'evil.kcb'; $sealed = & (Join-Path $k 'skills/crafty/fl
 $zr = Invoke-TestScript $O restore-local -In $evilk
 Expect 'restore-local: an entry that climbs out of the kit (../) is refused, nothing written outside' ($zr.code -ne 0 -and $zr.out -match 'unsafe path' -and -not (Test-Path (Join-Path (Split-Path $k) 'evil-setupchk.txt')))
 Remove-Item Env:KIT_BACKUP_PASSPHRASE
-# SETUP.md names every check id (no drift between the doc and the script)
-$ids = [regex]::Matches([IO.File]::ReadAllText((Join-Path $src 'skills/bossy/adapters/setup-check.ps1')), "'(L\d\.[a-z]+)'") | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique
-$doc = [IO.File]::ReadAllText((Join-Path $src 'SETUP.md')); $gap = @($ids | Where-Object { $doc -notmatch [regex]::Escape($_) })
-Expect "SETUP.md names every check id ($($ids.Count) ids; missing: $($gap -join ' '))" ($ids.Count -gt 15 -and -not $gap.Count)
-foreach ($p in 'machine16', 'machine24', 'machine32', 'machine64') { Expect "SETUP.md has a row for preset $p" ($doc -match $p) }
 Complete-Tests

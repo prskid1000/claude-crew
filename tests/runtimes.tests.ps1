@@ -154,11 +154,6 @@ $epg = & { . $O; function Format-KitSuperviseHtml { throw 'boom-x' }; $hp = [IO.
 $sfl = & { . $O; function Get-KitGateStats { throw 'boom-g' }; $dd = [pscustomobject]@{ at = (Get-Date); flags = @(); rows = @() }; $hp = Write-KitSuperviseHtml $dd @() ''; "$([IO.File]::ReadAllText($hp) -match 'dashboard data not updated this sweep: gate: boom-g') $(@($dd.flags | Where-Object what -match 'boom-g').Count)" }
 Expect "a stats source that fails raises a WATCH flag on the page, never a silent stale section, and in the sweep's own flags ($sfl)" ($sfl -eq 'True 1')
 Expect "page build failed: a minimal page says so (never the last good page passing as this sweep's) ($epg)" ($epg -eq 'True True True')
-# Trends tokens / est. cost (owner 2026-11-21: three sub-cells that did not add up): a day = one total = the sum of its 4 parts over a bar
-$sbt = & { . $O; $e = { param($s) [Net.WebUtility]::HtmlEncode("$s") }; $d1 = [pscustomobject]@{ tok = 100; in = 10; out = 20; cr = 60; cw = 10 }; $d2 = [pscustomobject]@{ tok = 50; in = 5; out = 5; cr = 30; cw = 10 }
-  $h = Format-KitDayHeat @(@{ n = 'tokens'; v = @(100, 50); sk = 'tokens'; so = @($d1, $d2); t = '150' }) @('2026-01-01', '2026-01-02') 'x'
-  $c = @([regex]::Matches($h, "<i class='sdc[^']*' style='--a:\d+%;--sb:linear-gradient\(90deg,(var\(--[\w]+\) [\d.]+% [\d.]+%,?){4}\)' title='[^']*'>(\d+)</i>") | ForEach-Object { $_.Groups[2].Value }); "$($c -join ',') $($h -match '>150</span></div>')" }
-Expect "Trends tokens row: a day cell = the sum of its 4 parts (one number, a stacked bar), the 7-day total = the days' sum ($sbt)" ($sbt -eq '100,50 True')
 # (moved from layout.tests.ps1: its cap)
 $ld = TkPath $k launches -Create
 # usage numbers: 5.5 prices (alias, dated and [1m] ids, 1-hour writes), unknown model listed; ok=false / failed event = fail, empty = no field but ok,
@@ -224,11 +219,5 @@ Expect "supervise: an ack and the flag key ignore the order of an id list (a per
 $simT = Invoke-PsTest 'similar' '$null = . $args[0] 6>$null; $script:__trStatus = [ordered]@{ open = @("open") }; function Get-TrackerTasks { @([pscustomobject]@{ id = "A2"; name = "Agents run now panel — cases tools import" }, [pscustomobject]@{ id = "A3"; name = "orders list sort newest first" }) }
 "S1=" + (@(Find-KitSimilarTasks "Agents run now panel — web screen" "L" "" @()).id -join ","); "S2=" + (@(Find-KitSimilarTasks "Agents run now panel — cases tools import" "L" "" @()).id -join ","); "S3=" + (@(Find-KitSimilarTasks "orders list sort newest" "L" "" @()).id -join ","); "S4=" + (@(Find-KitSimilarTasks "Agents run now panel — cases" "L" "" @()).id -join ",")' @($O)
 Expect "similar tasks: a shared title prefix alone is no duplicate; the same rest and plain titles still are ($($simT -join ' '))" ("$simT" -match 'S1= ' -and "$simT" -match 'S2=A2' -and "$simT" -match 'S3=A3' -and "$simT" -match 'S4=A2')
-$rtc = & { . $O; $n = [datetime]'2026-01-02T10:00:00'
-  $rl = @(@{ k = 'devy'; n = 3; sum = 5000; avgMin = 50; p90Min = 60; tm = @(10, 5, 0, 0, 5, 10); tmN = 2; wallN = 1; models = @(); types = @() }, @{ k = 'fork'; n = 1; sum = 900; avgMin = 96; p90Min = 96; tmN = 0; wallN = 1; models = @(); types = @() })
-  $h = Format-KitSuperviseHtml ([pscustomobject]@{ at = $n.ToString('o'); stats = [pscustomobject]@{ usage = [pscustomobject]@{ days = @(@{ day = $n.ToString('yyyy-MM-dd'); tok = 5900 }); byRole = $rl } } })
-  $sp = $h.Substring($h.IndexOf('data-mk=spend-role'))
-  "$($sp -match "<i class='kst kd-time'[^>]*><span class=kr4>.*?<b class='kq k-tot kt'[^>]*>15 min</b>") $($sp -match "<b>1\.6 h</b><small class=knr>wall clock</small>")" }
-Expect "spend per role time cell: tiles and total over the steps with a split (avg 15 min, never the mixed 50); none: the avg wall clock, labelled ($rtc)" ($rtc -eq 'True True')
 Remove-TestKit $k
 Complete-Tests

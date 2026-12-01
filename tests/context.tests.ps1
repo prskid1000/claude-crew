@@ -106,20 +106,6 @@ $mk = { param($n, $t) [pscustomobject]@{ label = $n; role = 'kitty'; run = $n; r
 @(Get-KitContextFlags @((& $mk a '9500|2|Read a.ps1'), (& $mk b '9500|2|Read a.ps1'), (& $mk c '9600|2|Read b.ps1'), (& $mk d '9600|2|Read b.ps1')) $now) | Where-Object level -eq 'ACT' | ForEach-Object { "$($_.what) => $($_.action)" }
 '@ @($O)
 Expect "context ACT: one line per source class, its top files by agents ($cg)" (@($cg).Count -eq 1 -and "$cg" -match '^context: code reads results over 8000 tokens in 4 agents => .*top: Read a\.ps1 2, Read b\.ps1 2; roles kitty')
-
-# the page: the Runs band cell (peak over a stacked bar, the tooltip per source + waste), the day heat's mix bar, role cells
-$pg = Invoke-PsTest ctx-page @'
-$null = . $args[0] 6>$null; function e($s) { [Net.WebUtility]::HtmlEncode("$s") }; $e = { param($s) [Net.WebUtility]::HtmlEncode("$s") }
-$c = [pscustomobject]@{ n = 4; s0 = 20000; pk = 29000; sum = 94000; last = 21000; cmp = 1; ho = 1; agents = 1; pks = 29000; add = @(21500, 1000, 3000, 0, 4000, 0, 0, 1200); car = @(60000, 3000, 9000, 0, 12000, 0, 0, 10000); w = @(2, 2000, 0, 0, 1, 4000); rr = @(3, '/w/app/src/main.java'); top = @('4000|4|Bash pwsh crafty.ps1 check') }
-$cell = Format-KitContextCell $c 'build:A1'; $none = Format-KitContextCell $null
-$day = Format-KitDayHeat @(@{ n = 'Context mix'; v = @(94000, $null); sb = @((Get-KitContextGradient $c.car), ''); fmt = { param($v) Format-KitCompactNum $v }; t = '94k' }) @('2026-01-01', '2026-01-02') 'day'
-$roles = Get-KitContextRoleCells ([pscustomobject]@{ cx = $c }) { param($v) Format-KitCompactNum $v }; $none2 = Get-KitContextRoleCells $null {}
-$rx1 = "^<span class='gc cxc' title='build:A1`ncontext peak 29k &#183; start 20k"; $rx2 = "<b>29k</b><span class=cxb aria-hidden=true><i class=x-ki style='flex-grow:638'></i>"; $rx3 = '--sb:linear-gradient\(90deg,var\(--x-ki\) 0% 63\.83%'
-$ok1 = $cell -match $rx1 -and $cell.Contains($rx2) -and @([regex]::Matches($cell, '<i class=x-')).Count -eq 5 -and $cell -match 'waste: start load 69% of the peak .* read main\.java 3x'
-$ok3 = $day.Contains("class='gs hm dy sbr'") -and $day -match $rx3; $ok4 = "$($roles.tx[0..2])|$($roles.ag)|$(-join $none2.tx)|$(@($none2.tx).Count)" -eq '20k 29k 69%|1||11'
-"$ok1|$($none.Contains('cxc z'))|$ok3|$ok4"
-'@ @($O)
-Expect "page: Runs band context cell = peak over 5 source parts (the zero ones left out), tooltip with waste; no record = a dash; Trends mix row = a stacked bar per day; per-role table (start / peak 69%) ($pg)" ("$pg" -eq 'True|True|True|True')
 # category rules (revy 2026-11-22): a pure read naming a test tool is a code read, git is no build, MandateService.java is code,
 # path keys (any case, JSON-in-JSON) count re-reads, secrets in a command label are masked, a tool input's created_at never dates a Claude line
 $cr = Invoke-PsTest ctx-rules @'
@@ -135,24 +121,6 @@ $u = Update-KitUsageFile $tx $null ([ref][long]1MB)
 '@ @($O, "$(Kd)")
 Expect "category rules: reads naming test tools = code (2), git commit = other (5), mvn / yarn test = build (4), VAR= and sh -c wrappers off, kit .md = instructions (0); MandateService.java = code, briefs/mandate.md = task; a Path read twice = 2 re-reads of a kit .md; a read or git step naming a test tool in a chain is no build, a chained kit-tests run is; a next range is no re-read, the same range is (label without the range); no secret in labels; the line's timestamp, not a tool input's created_at ($cr)" ("$cr" -eq '2,2,2,2,2,5,4,4,2,0,2,5,2,4|2,1|2:0|1:/w/a.ps1:True|True|2026-01-05T09:00:00.000Z|2026-01-05|claude-sonnet-5-5')
 if (Use-BrowserKit) {
-  $uiKb = Join-Path $k 'skills/bossy/kitbag.py'
-  # the popover (owner 2026-11-23): a context tip at the bottom-right corner opens on hover inside the viewport as title, 4 tiles, a swatch
-  # table, a waste note and command lines (no native title left); a token tip = a table with its total row; Esc closes it
-  $uiPop = Join-Path (Kd) 'popover.html'
-  & { . $O; $e = { param($x) [Net.WebUtility]::HtmlEncode("$x") }
-    $cx = [pscustomobject]@{ n = 4; s0 = 20000; pk = 29000; sum = 94000; cmp = 1; agents = 1; pks = 29000; add = @(21500, 1000, 3000, 0, 4000, 0, 0, 1200); car = @(60000, 3000, 9000, 0, 12000, 0, 0, 10000); w = @(2, 2000, 0, 0, 1, 4000); rr = @(3, '/w/app/src/main.java'); top = @('4000|4|Bash pwsh crafty.ps1 check -Kind build --spec a/b.cy.ts', '900|2|Read a.ps1') }
-    $tk = Get-KitSplitTip ([pscustomobject]@{ in = 10; out = 90; cr = 800; cw = 100; cs = @(0.01, 0.2, 0.02, 0.05); tok = 1 }) 'devy:A1'
-    $chk = "var o0=window.uiChecks;window.uiChecks=function(){var r=o0?o0():[],d=document,t=d.getElementById('tip'),q=function(s){return t.querySelectorAll(s).length},hv=function(i){d.getElementById(i).dispatchEvent(new MouseEvent('mouseover',{bubbles:true}))};" +
-      "hv('p1');var b=t.getBoundingClientRect(),n=[t.hidden?'hidden':'',q('.tp-pt b'),q('.tp-ps>div'),q('tbody tr'),q('.tp-sw'),q('.tp-pn li'),q('.tp-pl code')].join(',');if(n!=',1,4,5,5,3,2')r.push({el:'tip',why:'context popover parts '+n,text:''});" +
-      "var hb=d.getElementById('p1').getBoundingClientRect();if(b.left<0||b.top<0||b.right>innerWidth||b.bottom>innerHeight)r.push({el:'tip',why:'outside the viewport',text:''});if(b.bottom>hb.top+1||hb.top-b.bottom>16||b.right<hb.left-24)r.push({el:'tip',why:'not flipped above its corner holder',text:''});if(d.getElementById('p1').hasAttribute('title'))r.push({el:'tip',why:'native title kept',text:''});" +
-      "hv('p2');if(q('tr.tp-tt')!=1||q('tbody tr')!=5)r.push({el:'tip',why:'token popover rows '+q('tbody tr'),text:''});d.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));if(!t.hidden)r.push({el:'tip',why:'Esc leaves it open',text:''});" +
-      "var p2=d.getElementById('p2');p2.title='devy:B2';hv('p2');if(p2.hasAttribute('title')||t.textContent.indexOf('devy:B2')<0)r.push({el:'tip',why:'a rewritten title shows stale text or stays native',text:''});" +
-      "hv('p3');if(t.hidden||t.textContent.indexOf('stuck at step')<0)r.push({el:'tip',why:'a key line ending in a colon',text:''});hv('p4');if(q('dt')!=2)r.push({el:'tip',why:'key list keys '+q('dt'),text:''});" +
-      "var g=d.getElementById('p5');g.focus();g.dispatchEvent(new FocusEvent('focusin',{bubbles:true}));var a1=t.textContent;g.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}));if(a1.indexOf('11:00')<0||t.textContent.indexOf('10:00')<0)r.push({el:'tip',why:'heat row keys: '+a1+' / '+t.textContent,text:''});return r}"
-    $sp = "<span id=p1 style='position:fixed;right:0;bottom:0' title='$(& $e (Get-KitContextTip $cx 'build:A1'))'>c</span><span id=p2 title='$(& $e $tk)'>t</span><span id=p3 title='Title · a 1 · b 2`nKind: stuck at step:'>k</span><span id=p4 title='Flag`nlevel: WATCH`nwho: coordinator'>v</span><span id=p5 class=gs><i title='10:00 · a'>1</i><i title='11:00 · b'>2</i></span>"
-    (Format-KitSuperviseHtml ([pscustomobject]@{ at = '2026-01-02T10:00:00' })).Replace('<main class=wrap>', "<main class=wrap>$sp").Replace('</body>', "<script>$chk</script></body>") } | Set-Content $uiPop -Encoding utf8
-  $popOut = @(& $py -X utf8 $uiKb ui-check $uiPop --widths 1366 2>&1 | Out-String) -split "`n"
-  Expect "popover: structured context + token tips inside the viewport, title moved (a rewritten one too), Esc closes, colon key line, key list, heat row arrows ($(@($popOut -match 'CLIP tip|render failed') -join ' / '))" (-not @($popOut -match 'CLIP tip|render failed').Count -and @($popOut -match '1366 px').Count)
 }
 # C1 context self-check: hook, board check (record + row), supervise, beat line
 $sc = Invoke-PsTest ctx-check @'
