@@ -7,8 +7,8 @@ kit-admin.ps1: kitty's tools in bossy.ps1, dot-sourced by bossy.ps1 (adapters/):
   setup: clones / pulls the org layer, writes rules/org (Get-KitSetupLinesOrg; README "Org layer")
   setup [-BrowserPolicy [-Undo] [-Clean]]: browsers.chromePolicies -> HKCU policies; model folders left in test profiles (Get-KitSetupLinesBrowser)
 Learn record, -Read and -Show stay in core.
-Sections: L15 learn · L172 health · L181 org layer · L242 browser policy · L286 impact gate · L326 prepush · L398 weekly tests ·
-  L439 state lint · L448 precommit
+Sections: L15 learn · L172 health · L181 org layer · L242 browser policy · L286 impact gate · L327 prepush · L399 weekly tests ·
+  L440 state lint · L449 precommit
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / -Bump or -Fixed matched not exactly one lesson · 2 usage.
 #>
 #Requires -Version 7
@@ -295,7 +295,8 @@ function Get-KitMainPath([string]$Name) {
 }
 function Test-KitImpactGate([string]$Stage, $Blobs, [string]$Tree = '', [string]$Sha = '') {
   $root = $KitConf.Kit; $br = "$(git -C $root rev-parse --abbrev-ref HEAD 2>$null)".Trim()
-  if ($Sha -and $br -notlike 'kit/*') { $br = "$(@(git -C $root for-each-ref --points-at $Sha --format='%(refname:short)' 'refs/heads/kit/*')[0])".Trim() }   # a push of a kit branch from elsewhere
+  if ($Sha) { $null = git -C $root merge-base --is-ancestor $Sha refs/remotes/origin/main 2>$null; if (-not $LASTEXITCODE) { return @() } }   # already on origin/main (gated there): a mirror push
+  if ($Sha -and $br -notlike 'kit/*') { $br ="$(@(git -C $root for-each-ref --points-at $Sha --format='%(refname:short)' 'refs/heads/kit/*')[0])".Trim() }   # a push of a kit branch from elsewhere
   $global:LASTEXITCODE = 0
   if ($br -notlike 'kit/*' -or -not $Blobs.Count) { return @() }
   if ($env:KIT_IMPACT_OK) {

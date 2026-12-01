@@ -81,6 +81,9 @@ Set-JsonFile (Join-Path (TkPath $kc decisions -Create) 'dec-pend.json') @{ statu
 Set-JsonFile (Join-Path (TkPath $kc decisions) 'dec-gate.json') @{ status = 'answered'; by = 'owner' }; $env:KIT_IMPACT_OK = 'dec-gate'; $ip4 = & $igPush; $ip4c = $LASTEXITCODE; Remove-Item Env:KIT_IMPACT_OK
 $igG = @(Get-ChildItem (TkPath $kc audit) -Recurse -Filter guard.jsonl -ErrorAction SilentlyContinue | Get-Content) -match 'kit-impact-ok.+dec-gate'
 Expect "kit-admin: impact gate push: an area with no green run of the tree (or of one differing in its files) refused, a pass of a tree differing elsewhere lets it go; KIT_IMPACT_OK needs an answered owner decision, logged ($ip1c $ip5c $ip2c $ip3c $ip6c $ip4c)" ($ip1c -eq 1 -and $ip5c -eq 1 -and $ip6c -eq 1 -and $ip1 -match 'no green kit-tests run of this tree for area\(s\) kit-admin' -and $ip2c -eq 0 -and $ip3c -eq 1 -and $ip3 -match 'KIT_IMPACT_OK=dec-none names no answered owner decision' -and $ip4c -eq 0 -and $igG.Count -eq 1)
+# a mirror push of commits already on origin/main (git push <other remote> main:main) is not gated again
+git -C $kc push -q origin kit/gate:main 2>&1 | Out-Null; git -C $kc fetch -q origin; $ip7 = & $igPush; $ip7c = $LASTEXITCODE
+Expect "kit-admin: impact gate skips a push of commits origin/main already has ($ip7c)" ($ip7c -eq 0 -and $ip7 -notmatch 'IMPACT')
 # --impact-diff: a rename (both paths), a deletion (blob ''), an untracked file; the staged result passes the commit gate
 git -C $kc mv LICENSE LICENSE.txt; git -C $kc rm -q .gitattributes; 'n' | Set-Content (Join-Path $kc 'notes-new.txt')
 $idf = & $py -X utf8 $KT flow $kc --impact-diff --base origin/main 2>&1 | Out-String; git -C $kc add -A; $ig3 = pwsh @np $Ob precommit 2>&1 | Out-String
