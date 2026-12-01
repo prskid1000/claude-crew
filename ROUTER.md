@@ -32,7 +32,8 @@ the **Target**. A mixed request is split and each part routed on its own.
 
 - One `devy` per brief area; `briefy` writes specs, briefs and contracts.
 - **Spec first** (`steps.buildy.spec: spec-first`; default `current`: AGENTS.md Dev flow): every coding task (R5 and R6) gets a
-  `briefy` spec before any devy work or code edit; devy writes the testing-goals doc and the human testing doc after the code. A
+  `briefy` spec before any devy work or code edit (`by-size`: features, migrations and cross-repo changes only; the rest get their
+  spec after the code); devy writes the testing-goals doc and the human testing doc after the code. A
   product decision (user-visible behaviour the task does not state, or several valid ones) -> `bossy.ps1 decide ask` first.
 - **MR only** (`steps.buildy.merge: mr-only`; default `auto`: merged after review, CI and the local loop): no agent merges an
   MR, in any repo or branch (guard denies CLI and REST merges; opsy's deploy MRs pass); task at `review`, MR link commented; a person

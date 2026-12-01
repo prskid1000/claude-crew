@@ -62,6 +62,8 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
   `services[].aiStack` service; once it does, they are due.
 - **Failure paths:** at least one negative or edge case (what a tester tries: invalid input, a denial, empty data); not
   runnable locally: the case's `waiver` = the owner's decision id (no Evidence; the doc prints "waived by <id>").
+  `testing.missingValueCase: on`: one run case has `missing: true` (an optional value left out, its fallback proven), else the
+  goals doc's `missingValue` says `n/a: <why>`.
 
 ## Test cases (the gates judge the rendered text)
 - `checks` = the human doc (`| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |`), POSITIVE only, from

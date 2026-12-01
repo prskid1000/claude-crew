@@ -6,10 +6,11 @@ Git (diff, commits, line endings, scope, loop head): --dir, else the repos[] che
 Rules: TITLE (mrTitleFormat / keyed form, task id) · SECTIONS (the MR spec sections, empty, order) · PROSE (mr-title, mr-body; footer,
 doc lines, Tags, Follow-ups uncounted) · HOW-TESTED (table, Not run / Pure logic line, a mark against its verdict) · UI (UI files
 changed: a UI line, never "not a UI change") · DOCS (each required process doc linked by URL) · TRACKER (task link) · LINKS (every
-Links bullet naming an MR / PR has its URL or ref) · COMMITS (commit prose: commitStyle subject, caps; no wip subject; the head
+Links bullet naming an MR / PR has its URL or ref) · COMMITS (commit prose: commitStyle subject, a repo's repos[].commitStyle instead, caps; no wip subject; the head
 carries repos[].commitMarker) · EOL (a file
 whose diff is mostly line endings) · SCOPE (files outside the area globs) · LOOP (a local loop PASS whose head is the MR head, or only
-docs changed since) · PROOF (devtools.py proof <task> gaps).
+docs changed since) · PROOF (devtools.py proof <task> gaps) · BEHIND (target commits missing or a conflict; policy default off) ·
+ID-COMMENT (added comments matching mr.commentIds; unset: none) · BODY-LINES (each mr.requiredLines regex has a body line; unset: none).
 --kind dev-env (crafty ship.md "Dev-env change"; also read from the task's track record, onMerged closed): DOCS and PROOF off, DEFAULTS
 on (a removed line of a code / config file with a string, number, flag or name its hunk's added code no longer holds = a changed
 default: no dev-env change; a heuristic that fails closed: a rename or a refactor is flagged too).
@@ -20,7 +21,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.ps1 tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L33 rules · L270 context · L396 verb · L440 selftest · L529 areas"""
+Sections: L34 rules · L318 context · L464 verb · L508 selftest · L607 areas"""
 import contextlib, io, json, os, re, subprocess, sys
 
 DT = None
@@ -134,6 +135,20 @@ def r_commits(c):
         out.append(('COMMITS', f'the head commit lacks repos[].commitMarker "{c["marker"]}" (its commit hook did not run)',
                     'fix the hook setup (core.hooksPath, its deps), git commit --amend --no-edit (the hook runs again; never type the marker), push --force-with-lease'))
     return out
+
+
+CONV = 'required fact missing: conv'
+
+
+def repo_style(commits, style):
+    """repos[].commitStyle (the repo's own commitlint rule) replaces the kit-wide subject rule (commitStyle) for that repo."""
+    if not style:
+        return commits
+    try:
+        ok = re.compile(DT.py_rx(style) if DT else style).search
+    except re.error:
+        return [(s, m, f + [f'repos[].commitStyle {style!r} is no valid regex']) for s, m, f in commits]
+    return [(s, m, [x for x in f if x != CONV] + ([] if ok(m.split('\n', 1)[0]) else [f'subject misses repos[].commitStyle {style!r}'])) for s, m, f in commits]
 
 
 def r_eol(c):
@@ -259,7 +274,40 @@ def r_defaults(c):
     return [('DEFAULTS', f'{f}: "{old}" loses {", ".join(lost[:3])}', fix) for f, old, lost in default_changes(c['diff'])[:5]]
 
 
-RULES = (r_title, r_sections, r_prose, r_how_tested, r_ui, r_docs, r_tracker, r_links, r_commits, r_eol, r_scope, r_loop, r_proof, r_defaults)
+def r_behind(c):
+    """BEHIND: target commits missing from the branch, or a conflict with the target (default off; an org switches it on)."""
+    sync = 'crafty.ps1 wt sync -Dir <wt>, re-run the checks, push --force-with-lease (your own branch)'
+    out = [('BEHIND', f'{c["behind"]} commit(s) of the target are not in the branch', sync)] if c.get('behind') else []
+    return out + ([('BEHIND', f'the branch conflicts with its target: {", ".join(c["conflicts"][:5])}', 'resolve them in ' + sync)] if c.get('conflicts') else [])
+
+
+CMT = re.compile(r'(?:^\s*(?:#|//|/?\*|--|<!--)|\s(?://|#|/\*|<!--))(.*)$')   # a full-line or trailing comment's text
+
+
+def id_comments(diff, rx):
+    """[(file, hit)]: added comment lines (non-doc files) whose text matches rx (mr.commentIds)."""
+    out, f = [], ''
+    for ln in (diff or '').splitlines():
+        if ln.startswith('+++ '):
+            f = ln[6:] if ln.startswith('+++ b/') else ''
+        elif ln.startswith('+') and f and not DOC_ONLY.search(f) and (m := CMT.search(ln[1:])) and (h := rx.search(m.group(1))):
+            out.append((f, h.group(0)))
+    return out
+
+
+def r_id_comment(c):
+    hits = c.get('idHits') or []
+    return [('ID-COMMENT', f'{len(hits)} added comment(s) name a task or audit id: ' + ', '.join(f'{f} "{h}"' for f, h in hits[:5]),
+             'drop the id from the code; it belongs in the commit, MR and tracker (mr.commentIds)')] if hits else []
+
+
+def r_body_lines(c):
+    miss = [rx for rx in c.get('requiredLines') or [] if not re.search(f'(?m){rx}', c.get('body') or '')]
+    return [('BODY-LINES', f'the MR body has no line matching {rx!r}', 'add that line to the Summary (mr.requiredLines), re-render the body') for rx in miss]
+
+
+RULES = (r_title, r_sections, r_prose, r_how_tested, r_ui, r_docs, r_tracker, r_links, r_commits, r_eol, r_scope, r_loop, r_proof, r_defaults,
+         r_behind, r_id_comment, r_body_lines)
 KIND_OFF = {'dev-env': {'DOCS', 'PROOF'}}   # a kind's rules that do not apply (no testing docs, no cases)
 
 
@@ -281,6 +329,16 @@ def git(gdir, *a):
     except (OSError, subprocess.SubprocessError):
         return ''
     return r.stdout if r.returncode == 0 else ''
+
+
+def merge_conflicts(gdir, base, head):
+    """Files a merge of head into base would conflict on (git merge-tree --write-tree, git 2.38+; an older git or a failure: [])."""
+    try:
+        r = subprocess.run(['git', '-C', gdir, '-c', 'core.quotepath=false', 'merge-tree', '--write-tree', '--name-only', '--no-messages', base, head],
+                           capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
+    except (OSError, subprocess.SubprocessError):
+        return []
+    return [ln.strip() for ln in r.stdout.splitlines()[1:] if ln.strip()] if r.returncode == 1 else []
 
 
 def git_facts(gdir, base, head):
@@ -306,13 +364,23 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
     text = counted(body, DT.FOOTER, [DT.doc_label_rx(d) for d in DT.docs()])
     c = {'task': tid, 'title': title, 'body': body, 'titleFormat': DT.CFG.get('mrTitleFormat') or '', 'tag': DT.TAG, 'key': DT.task_key(tid) if tid else '',
          'repo': ref.split('!')[0] if '!' in ref else '', 'sections': list(DT.MR_SECTIONS), 'sectionGaps': DT.doc_section_gaps('mr-body', text), 'docs': docs, 'taskLink': DT.task_link(),
-         'prose': {k: f for k, f in (('mr-title', prose('mr-title', title)), ('mr-body', prose('mr-body', text))) if f}}
+         'prose': {k: f for k, f in (('mr-title', prose('mr-title', title)), ('mr-body', prose('mr-body', text))) if f},
+         'requiredLines': [str(x) for x in DT.cfg('mr.requiredLines', None) or [] if str(x).strip()]}
+    if gdir and base and head and DT.step('steps.policy.precheck.BEHIND', DT.CFG) != 'off':
+        c['behind'] = int((git(gdir, 'rev-list', '--count', f'{head}..{base}').strip() or '0'))
+        c['conflicts'] = merge_conflicts(gdir, base, head)
+    if gdir and base and head and (idrx := DT.cfg('mr.commentIds', '')):
+        try:
+            c['idHits'] = id_comments(diff_u0(gdir, f'{base}...{head}'), re.compile(DT.py_rx(str(idrx))))
+        except re.error as e:
+            c['idHits'] = [('kit config', f'mr.commentIds is no valid regex ({e})')]
     if gdir and base and head:
         files, commits, eol = git_facts(gdir, base, head)
         c.update(head=head, uiFiles=[f for f in files if DT.UI_FILES.search(f)], eol=eol, commits=[(s, m, prose('commit', m)) for s, m in commits],
                  codeFiles=[f for f in files if not DOC_ONLY.search(f)])
         rn = ((c['repo'] or '').split('/')[-1] or os.path.basename(os.path.normpath(gdir))).lower()
-        c['marker'] = next((r.get('commitMarker') or '' for r in DT.CFG.get('repos') or [] if isinstance(r, dict) and rn in [str(x).lower() for x in [r.get('name'), *(r.get('aliases') or [])]]), '')
+        row = next((r for r in DT.CFG.get('repos') or [] if isinstance(r, dict) and rn in [str(x).lower() for x in [r.get('name'), *(r.get('aliases') or [])]]), {})
+        c['marker'], c['commits'] = row.get('commitMarker') or '', repo_style(c['commits'], str(row.get('commitStyle') or ''))
         c['headMsg'] = git(gdir, 'log', '-1', '--format=%B', head) if c['marker'] else ''
         c['globs'] = DT.scope_of(gdir, DT.SCOPE, ref)
         c['outside'] = DT.scope_outside(files, c['globs']) if DT.scope_refusal(files, c['globs'], branch, ref, 'precheck') else []   # a recorded scope word passes
@@ -473,6 +541,16 @@ def selftest():
     ex('LOOP: only docs changed after the PASS head', 'LOOP' not in codes({**good, 'head': 'def5678', 'sinceLoop': []}))
     ex('LOOP: an owner word in the PASS evidence passes a changed head', 'LOOP' not in codes({**good, 'head': 'def5678', 'sinceLoop': ['a.ts'], 'loopEv': 'PASS owner word: ship it'}))
     ex('PROOF: proof gaps', 'PROOF' in codes({**good, 'proofGaps': ["check T1 (ui): no PASS case with UI evidence"]}))
+    ex('BEHIND: commits behind and a conflict each fire; 0 behind, no conflict: none', len([x for x in run_rules({**good, 'behind': 3, 'conflicts': ['a.ts']}) if x[0] == 'BEHIND']) == 2 and 'BEHIND' not in codes({**good, 'behind': 0, 'conflicts': []}))
+    idd = ('diff --git a/A.java b/A.java\n--- a/A.java\n+++ b/A.java\n@@ -1 +1,4 @@\n+// fix for RP-022\n+int x = 1; // CU-86abc\n+String s = "RP-022";\n+// keep the order\n'
+           'diff --git a/notes.md b/notes.md\n--- a/notes.md\n+++ b/notes.md\n@@ -1 +1 @@\n+RP-022 done\n')
+    hits = id_comments(idd, re.compile(r'\b(?:[A-Z]{2,4}-\d{2,}|CU-\w+)\b'))
+    ex(f'ID-COMMENT: a full-line and a trailing comment hit; a string, a plain comment and a doc file do not ({hits})', hits == [('A.java', 'RP-022'), ('A.java', 'CU-86abc')] and 'ID-COMMENT' in codes({**good, 'idHits': hits}))
+    rsc = [('a' * 40, 'example-org-19/web-ui: save the order on edit', [CONV]), ('b' * 40, 'feat(web): save it', [])]
+    rs = repo_style(rsc, '^(?:example-org-19/web-ui|root): .{20,}')
+    ex('COMMITS: repos[].commitStyle replaces the conv rule: a match passes, a miss is named; unset: unchanged', rs[0][2] == [] and 'misses repos[].commitStyle' in rs[1][2][0] and repo_style(rsc, '') == rsc)
+    ex('BODY-LINES: a required line missing fires; present or none required: none', 'BODY-LINES' in codes({**good, 'requiredLines': [r'^Customer-visible change: (Yes|No)\b']})
+       and 'BODY-LINES' not in codes({**good, 'requiredLines': [r'^Customer-visible change: (Yes|No)\b'], 'body': body.replace('Save orders.', 'Save orders.\nCustomer-visible change: No')}))
     # --kind dev-env (owner 2026-11-26): no testing docs or cases; the diff keeps every default
     hd = lambda f, old, new: f'diff --git a/{f} b/{f}\n--- a/{f}\n+++ b/{f}\n@@ -1 +1 @@\n' + ''.join(f'-{x}\n' for x in old) + ''.join(f'+{x}\n' for x in new)
     keep = hd('app/config.py', ['    BASE_URL = "https://svc.example"', 'def run_it('], ['    # a lane sets BASE_URL; unset = today', '    BASE_URL = (os.getenv("BASE_URL") or "https://svc.example").rstrip("/")', 'def run_it(*, cmd, **kw):', 'def run_proc('])
