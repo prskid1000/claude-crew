@@ -1,0 +1,15 @@
+{
+ "points": [10, 50, 90],
+ "data": {
+  "plain": { "from": "main", "to": "deploy/stage", "env": "stage", "conflicts": false },
+  "conflicts": { "from": "main", "to": "release | x", "env": "", "conflicts": true }
+ },
+ "golden": {
+  "plain@10:markdown": "chore(deploy): merge main into deploy/stage",
+  "plain@50:markdown": "chore(deploy): merge main into deploy/stage",
+  "plain@90:markdown": "chore(deploy): merge main into deploy/stage",
+  "conflicts@10:markdown": "chore(deploy): merge main into release | x\n\nAdd/add conflicts (old squash merge): release | x held older main versions; took main's.",
+  "conflicts@50:markdown": "chore(deploy): merge main into release | x\n\nAdd/add conflicts (old squash merge): release | x held older main versions; took main's.",
+  "conflicts@90:markdown": "chore(deploy): merge main into release | x\n\nAdd/add conflicts (old squash merge): release | x held older main versions; took main's."
+ }
+}

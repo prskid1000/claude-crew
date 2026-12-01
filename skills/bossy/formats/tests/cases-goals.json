@@ -1,0 +1,79 @@
+{
+ "points": [
+  10,
+  50,
+  90
+ ],
+ "data": {
+  "full": {
+   "head": "T1 Orders | sort",
+   "change": "sort orders",
+   "repos": "api · web",
+   "env": "local r3",
+   "services": "api · mysql",
+   "goals": [
+    {
+     "id": "G1 (C1)",
+     "goal": "newest first [S1]",
+     "how": "UI: Open Orders | click Date · A1",
+     "rule": "newest first",
+     "result": "PASS"
+    },
+    {
+     "id": "G2 (C2)",
+     "goal": "no error",
+     "how": "UI: open log",
+     "rule": "no error",
+     "result": ""
+    },
+    {
+     "id": "Q1",
+     "goal": "under 2 s",
+     "how": "timer",
+     "rule": "< 2 s",
+     "result": ""
+    }
+   ],
+   "plan": [
+    "unit: OrderSortTest"
+   ],
+   "data": "two orders\nwith dates",
+   "repro": "",
+   "rounds": [
+    {
+     "round": 1,
+     "bugs": "A2: 500",
+     "fix": "abc"
+    }
+   ]
+  },
+  "minimal": {
+   "head": "T1 t",
+   "change": "",
+   "repos": "",
+   "env": "none",
+   "services": "none",
+   "goals": [
+    {
+     "id": "G1 (C1)",
+     "goal": "see",
+     "how": "UI: click",
+     "rule": "see",
+     "result": ""
+    }
+   ],
+   "plan": [],
+   "data": "",
+   "repro": "",
+   "rounds": []
+  }
+ },
+ "golden": {
+  "full@10:markdown": "# Testing goals: T1 Orders | sort\n\nChange: sort orders. Repos/MRs: api · web. Local env: local r3, services api · mysql.\n\n## Goals (what must be true)\n\nBefore merge (each human check; Q = a stated quality, measured):\n\n| # | Goal | How checked | Pass rule | Result |\n|---|---|---|---|---|\n| G1 (C1) | newest first [S1] | UI: Open Orders \\| click Date · A1 | newest first | PASS |\n| G2 (C2) | no error | UI: open log | no error |  |\n| Q1 | under 2 s | timer | < 2 s |  |\n\n## Test plan (automated)\n\n- unit: OrderSortTest\n\n## Data needed\n\ntwo orders\nwith dates\n\n## Reproduction (bugs)\n\nn/a — not a bug\n\n## Rounds\n\n| Round | What failed | Fix |\n|---|---|---|\n| 1 | A2: 500 | abc |\n",
+  "full@50:markdown": "# Testing goals: T1 Orders | sort\n\nChange: sort orders. Repos/MRs: api · web. Local env: local r3, services api · mysql.\n\n## Goals (what must be true)\n\nBefore merge (each human check; Q = a stated quality, measured):\n\n| # | Goal | How checked | Pass rule | Result |\n|---|---|---|---|---|\n| G1 (C1) | newest first [S1] | UI: Open Orders \\| click Date · A1 | newest first | PASS |\n| G2 (C2) | no error | UI: open log | no error |  |\n| Q1 | under 2 s | timer | < 2 s |  |\n\n## Test plan (automated)\n\n- unit: OrderSortTest\n\n## Data needed\n\ntwo orders\nwith dates\n\n## Reproduction (bugs)\n\nn/a — not a bug\n\n## Rounds\n\n| Round | What failed | Fix |\n|---|---|---|\n| 1 | A2: 500 | abc |\n",
+  "full@90:markdown": "# Testing goals: T1 Orders | sort\n\nChange: sort orders. Repos/MRs: api · web. Local env: local r3, services api · mysql.\n\n## Goals (what must be true)\n\nBefore merge (each human check; Q = a stated quality, measured):\n\n| # | Goal | How checked | Pass rule | Result |\n|---|---|---|---|---|\n| G1 (C1) | newest first [S1] | UI: Open Orders \\| click Date · A1 | newest first | PASS |\n| G2 (C2) | no error | UI: open log | no error |  |\n| Q1 | under 2 s | timer | < 2 s |  |\n\n## Test plan (automated)\n\n- unit: OrderSortTest\n\n## Data needed\n\ntwo orders\nwith dates\n\n## Reproduction (bugs)\n\nn/a — not a bug\n\n## Rounds\n\n| Round | What failed | Fix |\n|---|---|---|\n| 1 | A2: 500 | abc |\n",
+  "minimal@10:markdown": "# Testing goals: T1 t\n\nChange: . Repos/MRs: . Local env: none, services none.\n\n## Goals (what must be true)\n\nBefore merge (each human check; Q = a stated quality, measured):\n\n| # | Goal | How checked | Pass rule | Result |\n|---|---|---|---|---|\n| G1 (C1) | see | UI: click | see |  |\n\n## Test plan (automated)\n\nn/a — no automated test planned\n\n## Data needed\n\nn/a — no test data needed\n\n## Reproduction (bugs)\n\nn/a — not a bug\n\n## Rounds\n\n| Round | What failed | Fix |\n|---|---|---|\n",
+  "minimal@50:markdown": "# Testing goals: T1 t\n\nChange: . Repos/MRs: . Local env: none, services none.\n\n## Goals (what must be true)\n\nBefore merge (each human check; Q = a stated quality, measured):\n\n| # | Goal | How checked | Pass rule | Result |\n|---|---|---|---|---|\n| G1 (C1) | see | UI: click | see |  |\n\n## Test plan (automated)\n\nn/a — no automated test planned\n\n## Data needed\n\nn/a — no test data needed\n\n## Reproduction (bugs)\n\nn/a — not a bug\n\n## Rounds\n\n| Round | What failed | Fix |\n|---|---|---|\n",
+  "minimal@90:markdown": "# Testing goals: T1 t\n\nChange: . Repos/MRs: . Local env: none, services none.\n\n## Goals (what must be true)\n\nBefore merge (each human check; Q = a stated quality, measured):\n\n| # | Goal | How checked | Pass rule | Result |\n|---|---|---|---|---|\n| G1 (C1) | see | UI: click | see |  |\n\n## Test plan (automated)\n\nn/a — no automated test planned\n\n## Data needed\n\nn/a — no test data needed\n\n## Reproduction (bugs)\n\nn/a — not a bug\n\n## Rounds\n\n| Round | What failed | Fix |\n|---|---|---|\n"
+ }
+}

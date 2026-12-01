@@ -27,66 +27,6 @@ Expect "cases round: each failed case and its reason per round; an unknown id li
 $ai = Get-Content -Raw (Dt cases render T1 ai).out;$hu = Get-Content -Raw (Dt cases render T1 human).out; $go = Get-Content -Raw (Dt cases render T1 goals).out
 $day = Get-Date -Format 'yyyy-MM-dd'
 Expect "cases add / result / round: the task's spec changes by key; an unknown case id is refused ($($ca.code)$($cr.code)$($cn.code)$($cx.code))" ($ca.code + $cr.code + $cn.code -eq 0 -and $cx.code -ne 0 -and $cx.out -match 'no case A9')
-Expect 'cases render ai: golden text (case # names its human check, evidence image inline / link named by type, a pipe escaped, Rounds row)' (Gold $ai @"
-# Testing doc (AI): T1 Sort orders
-
-Setup and cleanup: order rows via the API, deleted after.
-
-Cases:
-
-| # | Type | Steps / API call + payload | Expected | Result | Evidence |
-|---|---|---|---|---|---|
-| A1 (T1) | positive | click Date | newest first | PASS | ![A1](https://x/a1.png) |
-| A2 | negative | GET /orders?sort=x | 400 \| bad sort | PASS | [json](https://x/a2.json) |
-
-Matrix: n/a — no qa.matrix variant
-
-Rounds (one per round, appended):
-
-| Round | Date | Cases run | Result | Bugs found | Fix commit | Retest |
-|---|---|---|---|---|---|---|
-| 1 | $day | A1, A2 | 2 PASS | none | abc1234 |  |
-"@)
-Expect 'cases render human: golden text (positive checks only, Result / Evidence empty, switches table)' (Gold $hu @"
-# Testing: Sort orders
-
-|  |  |
-|---|---|
-| Tasks | T1 |
-| Environment |  |
-| Logins |  |
-| Test data |  |
-
-## What changed
-
-orders sort by date
-
-## Before you start / Feature switches
-
-Set these first, restore them after:
-
-| Setting | Where | Value |
-|---|---|---|
-| sortV2 | Settings | on |
-
-## Checks
-
-Do each check in the app as a user would; a screenshot of what you see, every check; network or log JSON from that action only as extra evidence. "No UI trigger": check the visible effect it names.
-
-Orders screen:
-
-| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |
-|---|---|---|---|---|---|
-| T1 | 1. Open Orders 2. Click Date | newest first |  |  |  |
-
-## Out of scope
-
-n/a — nothing left out
-
-## Result (testers)
-
-All checks pass -> close the task. A check of this change fails or could not be tested -> failedTesting with the check ids and why. A defect outside this change -> one [Bug] task under the original ask.
-"@)
 Expect 'cases render goals: a goal per human check (its result from the AI rows naming it) and quality, the rounds' ($go -match '(?m)^\| G1 \(T1\) \| newest first \| UI: 1\. Open Orders 2\. Click Date · A1 \| newest first \| PASS \|$' -and $go -match '(?m)^\| Q1 \| list loads fast \| 5 timings \| p95 <= 2 s \|  \|$' -and $go -match '(?m)^- unit: OrderSortTest$' -and $go -match '(?m)^\| 1 \| none \| abc1234 \|$')
 # the gates judge the rendered text: the goals file is never published; the AI doc publishes (markdown and html adapters: same text)
 $env:KIT_REPORT_TYPE = 'markdown'; $pg = Dt doc 'goals' (Dt cases render T1 goals).out --key T1:testing-ai --override t; $pm = Dt doc 'Sort orders' cases --key T1:testing-ai --override t
@@ -101,37 +41,6 @@ $ms = @{ task = 'T1'; taskUrl = 'https://tr/t/T1'; type = 'feat'; scope = 'order
   localEnv = 'local r3: round 2 PASS'; risks = @(@{ text = 'old clients keep id order' }); siblings = @('api!4'); trailers = @('Co-Authored-By: A <a@b>') }
 Set-JsonFile "$wd/mr.json" $ms
 $mt = Dt render mr-title "$wd/mr.json"; $mb = Dt render mr-body "$wd/mr.json"; $mc = Dt render commit "$wd/mr.json"
-Expect "render mr-title / commit: default formats (templates.md mr-title, Conventional Commits), bullets, trailer ($($mt.out))" ($mt.out -eq 'feat(orders): sort orders by date (T1)' -and (Gold $mc.out "feat(orders): sort orders by date`n`n- Orders list sorts by date (``OrderService.sort``)`n`nCo-Authored-By: A <a@b>"))
-Expect 'render mr-body: golden text (templates.md "MR spec": sections, How tested table, risks, links)' (Gold $mb.out @"
-## Summary
-
-[T1](https://tr/t/T1) — Orders sort newest first.
-
-## Changes
-
-- Orders list sorts by date · **Technical:** ``OrderService.sort``
-
-## How tested
-
-| Check | Result |
-|---|---|
-| Checks | check quick ✅ · tests OrderSortTest ✅ |
-| Local env | local r3: round 2 PASS |
-| Not run | nothing |
-| UI | not a UI change |
-| Pure logic | none |
-| Regression | not a fix |
-
-## Risks
-
-- old clients keep id order
-- **Behaviour limits:** none
-- **Needs after deploy:** none
-
-## Links
-
-- **Sibling MRs:** api!4 (merge order: producers first)
-"@)
 Set-JsonFile "$k/skills/crafty/kit.local.json" @{ mrTitleFormat = '{type}: {change} - {code} ({tag}{task}) ({repo})'; commitFormat = '{repo}: {change}'; tracker = @{ branchTag = 'X-' } }
 $mt2 = Dt render mr-title "$wd/mr.json"; $ms.code = ''; Set-JsonFile "$wd/mr2.json" $ms; $mt3 = Dt render mr-title "$wd/mr2.json"; $mc2 = Dt render commit "$wd/mr2.json"; Remove-Item "$k/skills/crafty/kit.local.json"
 Expect "render: mrTitleFormat / commitFormat from kit config; an empty placeholder drops its ' -' and () ($($mt2.out) | $($mt3.out))" ($mt2.out -eq 'feat: sort orders by date - P1 (X-T1) (web)' -and $mt3.out -eq 'feat: sort orders by date (X-T1) (web)' -and $mc2.out -match '^web: sort orders by date\r?\n')

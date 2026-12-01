@@ -1,0 +1,27 @@
+{
+ "kind": "mr-body",
+ "doc": "MR / PR body (templates.md MR spec): Summary, Changes, How tested, Risks, Links; the merge and promote gates read the How tested and Links sections. Writer: devtools.py render mr-body / mr --spec.",
+ "end": "\n",
+ "fields": {
+  "task": { "type": "string" }, "url": { "type": "string" }, "summary": { "type": "text", "max": 60 },
+  "changes": { "type": "list", "of": { "text": { "type": "text" }, "technical": { "type": "string" } } },
+  "tested": { "type": "list", "of": { "check": { "type": "string" }, "result": { "type": "text" } } },
+  "risks": { "type": "list", "of": { "text": { "type": "text" }, "kind": { "type": "enum", "enum": ["limits", "after"] }, "value": { "type": "text" } } },
+  "mrWord": { "type": "string" }, "siblings": { "type": "list" }, "specIds": { "type": "list" }, "ver": { "type": "scalar" }
+ },
+ "blocks": [
+  { "id": "summary-link", "type": "text", "title": "Summary", "headGap": "\n", "needs": "task && url", "text": "[{{task}}]({{url}}) — {{summary}}" },
+  { "id": "summary-task", "type": "text", "title": "Summary", "headGap": "\n", "needs": "task && !url", "text": "{{task}} — {{summary}}" },
+  { "id": "summary", "type": "text", "title": "Summary", "headGap": "\n", "needs": "!task", "text": "{{summary}}" },
+  { "id": "changes", "type": "list", "title": "Changes", "headGap": "\n", "always": true, "source": "changes", "empty": "n/a — the spec lists no change",
+   "item": [{ "when": "technical", "text": "{{text}} · **Technical:** `{{technical}}`" }, { "text": "{{text}}" }] },
+  { "id": "tested", "type": "table", "title": "How tested", "headGap": "\n", "gate": true, "source": "tested", "columns": [{ "label": "Check", "source": "check" }, { "label": "Result", "source": "result" }] },
+  { "id": "risks", "type": "list", "title": "Risks", "headGap": "\n", "always": true, "source": "risks",
+   "item": [{ "when": "kind == limits", "text": "**Behaviour limits:** {{value|none}}" }, { "when": "kind == after", "text": "**Needs after deploy:** {{value|none}}" }, { "text": "{{text}}" }] },
+  { "id": "links", "type": "text", "title": "Links", "headGap": "\n", "needs": "siblings", "text": "- **Sibling {{mrWord}}s:** {{siblings}} (merge order: producers first)" },
+  { "id": "links-none", "type": "text", "title": "Links", "headGap": "\n", "needs": "!siblings", "text": "- **Sibling {{mrWord}}s:** none" },
+  { "id": "spec", "type": "text", "glue": "", "source": "specIds", "text": " · **Spec S-ids:** {{specIds}}" },
+  { "id": "ver", "type": "text", "glue": "", "needs": "specIds && ver", "text": " (v{{ver}})" }
+ ],
+ "destinations": ["mr-body"]
+}

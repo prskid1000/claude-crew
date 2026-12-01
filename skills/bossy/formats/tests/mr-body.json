@@ -1,0 +1,177 @@
+{
+ "points": [
+  10,
+  50,
+  90
+ ],
+ "data": {
+  "minimal": {
+   "task": "",
+   "url": "",
+   "summary": "Stops the crash.",
+   "changes": [],
+   "tested": [
+    {
+     "check": "Checks",
+     "result": "none"
+    },
+    {
+     "check": "Local env",
+     "result": "none"
+    },
+    {
+     "check": "Not run",
+     "result": "nothing"
+    },
+    {
+     "check": "UI",
+     "result": "not a UI change"
+    },
+    {
+     "check": "Pure logic",
+     "result": "none"
+    },
+    {
+     "check": "Regression",
+     "result": "not a fix"
+    }
+   ],
+   "risks": [
+    {
+     "kind": "limits",
+     "value": ""
+    },
+    {
+     "kind": "after",
+     "value": ""
+    }
+   ],
+   "mrWord": "MR",
+   "siblings": [],
+   "specIds": [],
+   "ver": ""
+  },
+  "full": {
+   "task": "T-1",
+   "url": "https://t/1",
+   "summary": "Adds | export",
+   "changes": [
+    {
+     "text": "one",
+     "technical": "A.b()"
+    },
+    {
+     "text": "two\nlines"
+    }
+   ],
+   "tested": [
+    {
+     "check": "Checks",
+     "result": "unit ✅ · lint ❌ FAIL 2"
+    },
+    {
+     "check": "Local env",
+     "result": "local: run 3 PASS"
+    },
+    {
+     "check": "Not run",
+     "result": "e2e"
+    },
+    {
+     "check": "UI",
+     "result": "screens"
+    },
+    {
+     "check": "Pure logic",
+     "result": "calc"
+    },
+    {
+     "check": "Regression",
+     "result": "T5"
+    }
+   ],
+   "risks": [
+    {
+     "text": "cache | stale"
+    },
+    {
+     "kind": "limits",
+     "value": "max 10"
+    },
+    {
+     "kind": "after",
+     "value": "flag on"
+    }
+   ],
+   "mrWord": "MR",
+   "siblings": [
+    "web!7",
+    "see api!8"
+   ],
+   "specIds": [
+    "S1",
+    "S2"
+   ],
+   "ver": ""
+  },
+  "task-nourl": {
+   "task": "T-2",
+   "url": "https://t/2",
+   "summary": "x",
+   "changes": [],
+   "tested": [
+    {
+     "check": "Checks",
+     "result": "none"
+    },
+    {
+     "check": "Local env",
+     "result": "none"
+    },
+    {
+     "check": "Not run",
+     "result": "nothing"
+    },
+    {
+     "check": "UI",
+     "result": "not a UI change"
+    },
+    {
+     "check": "Pure logic",
+     "result": "none"
+    },
+    {
+     "check": "Regression",
+     "result": "not a fix"
+    }
+   ],
+   "risks": [
+    {
+     "kind": "limits",
+     "value": ""
+    },
+    {
+     "kind": "after",
+     "value": ""
+    }
+   ],
+   "mrWord": "MR",
+   "siblings": [],
+   "specIds": [
+    "S9"
+   ],
+   "ver": ""
+  }
+ },
+ "golden": {
+  "minimal@10:markdown": "## Summary\n\nStops the crash.\n\n## Changes\n\nn/a — the spec lists no change\n\n## How tested\n\n| Check | Result |\n|---|---|\n| Checks | none |\n| Local env | none |\n| Not run | nothing |\n| UI | not a UI change |\n| Pure logic | none |\n| Regression | not a fix |\n\n## Risks\n\n- **Behaviour limits:** none\n- **Needs after deploy:** none\n\n## Links\n\n- **Sibling MRs:** none\n",
+  "minimal@50:markdown": "## Summary\n\nStops the crash.\n\n## Changes\n\nn/a — the spec lists no change\n\n## How tested\n\n| Check | Result |\n|---|---|\n| Checks | none |\n| Local env | none |\n| Not run | nothing |\n| UI | not a UI change |\n| Pure logic | none |\n| Regression | not a fix |\n\n## Risks\n\n- **Behaviour limits:** none\n- **Needs after deploy:** none\n\n## Links\n\n- **Sibling MRs:** none\n",
+  "minimal@90:markdown": "## Summary\n\nStops the crash.\n\n## Changes\n\nn/a — the spec lists no change\n\n## How tested\n\n| Check | Result |\n|---|---|\n| Checks | none |\n| Local env | none |\n| Not run | nothing |\n| UI | not a UI change |\n| Pure logic | none |\n| Regression | not a fix |\n\n## Risks\n\n- **Behaviour limits:** none\n- **Needs after deploy:** none\n\n## Links\n\n- **Sibling MRs:** none\n",
+  "full@10:markdown": "## Summary\n\n[T-1](https://t/1) — Adds | export\n\n## Changes\n\n- one · **Technical:** `A.b()`\n- two\nlines\n\n## How tested\n\n| Check | Result |\n|---|---|\n| Checks | unit ✅ · lint ❌ FAIL 2 |\n| Local env | local: run 3 PASS |\n| Not run | e2e |\n| UI | screens |\n| Pure logic | calc |\n| Regression | T5 |\n\n## Risks\n\n- cache | stale\n- **Behaviour limits:** max 10\n- **Needs after deploy:** flag on\n\n## Links\n\n- **Sibling MRs:** web!7, see api!8 (merge order: producers first) · **Spec S-ids:** S1, S2\n",
+  "full@50:markdown": "## Summary\n\n[T-1](https://t/1) — Adds | export\n\n## Changes\n\n- one · **Technical:** `A.b()`\n- two\nlines\n\n## How tested\n\n| Check | Result |\n|---|---|\n| Checks | unit ✅ · lint ❌ FAIL 2 |\n| Local env | local: run 3 PASS |\n| Not run | e2e |\n| UI | screens |\n| Pure logic | calc |\n| Regression | T5 |\n\n## Risks\n\n- cache | stale\n- **Behaviour limits:** max 10\n- **Needs after deploy:** flag on\n\n## Links\n\n- **Sibling MRs:** web!7, see api!8 (merge order: producers first) · **Spec S-ids:** S1, S2\n",
+  "full@90:markdown": "## Summary\n\n[T-1](https://t/1) — Adds | export\n\n## Changes\n\n- one · **Technical:** `A.b()`\n- two\nlines\n\n## How tested\n\n| Check | Result |\n|---|---|\n| Checks | unit ✅ · lint ❌ FAIL 2 |\n| Local env | local: run 3 PASS |\n| Not run | e2e |\n| UI | screens |\n| Pure logic | calc |\n| Regression | T5 |\n\n## Risks\n\n- cache | stale\n- **Behaviour limits:** max 10\n- **Needs after deploy:** flag on\n\n## Links\n\n- **Sibling MRs:** web!7, see api!8 (merge order: producers first) · **Spec S-ids:** S1, S2\n",
+  "task-nourl@10:markdown": "## Summary\n\n[T-2](https://t/2) — x\n\n## Changes\n\nn/a — the spec lists no change\n\n## How tested\n\n| Check | Result |\n|---|---|\n| Checks | none |\n| Local env | none |\n| Not run | nothing |\n| UI | not a UI change |\n| Pure logic | none |\n| Regression | not a fix |\n\n## Risks\n\n- **Behaviour limits:** none\n- **Needs after deploy:** none\n\n## Links\n\n- **Sibling MRs:** none · **Spec S-ids:** S9\n",
+  "task-nourl@50:markdown": "## Summary\n\n[T-2](https://t/2) — x\n\n## Changes\n\nn/a — the spec lists no change\n\n## How tested\n\n| Check | Result |\n|---|---|\n| Checks | none |\n| Local env | none |\n| Not run | nothing |\n| UI | not a UI change |\n| Pure logic | none |\n| Regression | not a fix |\n\n## Risks\n\n- **Behaviour limits:** none\n- **Needs after deploy:** none\n\n## Links\n\n- **Sibling MRs:** none · **Spec S-ids:** S9\n",
+  "task-nourl@90:markdown": "## Summary\n\n[T-2](https://t/2) — x\n\n## Changes\n\nn/a — the spec lists no change\n\n## How tested\n\n| Check | Result |\n|---|---|\n| Checks | none |\n| Local env | none |\n| Not run | nothing |\n| UI | not a UI change |\n| Pure logic | none |\n| Regression | not a fix |\n\n## Risks\n\n- **Behaviour limits:** none\n- **Needs after deploy:** none\n\n## Links\n\n- **Sibling MRs:** none · **Spec S-ids:** S9\n"
+ }
+}

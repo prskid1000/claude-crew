@@ -1,0 +1,137 @@
+{
+ "points": [
+  10,
+  50,
+  90
+ ],
+ "data": {
+  "full": {
+   "title": "Orders | sort",
+   "info": [
+    {
+     "k": "Tasks",
+     "v": "T1, T2"
+    },
+    {
+     "k": "Environment",
+     "v": "stage"
+    },
+    {
+     "k": "Logins",
+     "v": "qa user"
+    },
+    {
+     "k": "Test data",
+     "v": "order 5"
+    }
+   ],
+   "changed": "Orders now sort by date.",
+   "switches": [
+    {
+     "setting": "sortFlag",
+     "where": "admin",
+     "value": "on"
+    }
+   ],
+   "uiOnly": true,
+   "cols": [
+    "#",
+    "UI steps",
+    "Expected on screen",
+    "Screenshot",
+    "Extra evidence",
+    "Result"
+   ],
+   "areas": [
+    {
+     "name": "Orders",
+     "rows": [
+      [
+       "C1",
+       "Open Orders | click Date",
+       "newest first [S1]",
+       "",
+       "",
+       ""
+      ]
+     ]
+    },
+    {
+     "name": "Checks",
+     "rows": [
+      [
+       "C2",
+       "**No UI trigger** (backend only): open log",
+       "no error",
+       "",
+       "",
+       ""
+      ]
+     ]
+    }
+   ],
+   "oos": [
+    {
+     "item": "export",
+     "why": "not touched"
+    }
+   ]
+  },
+  "minimal": {
+   "title": "t",
+   "info": [
+    {
+     "k": "Tasks",
+     "v": "T1"
+    },
+    {
+     "k": "Environment",
+     "v": ""
+    },
+    {
+     "k": "Logins",
+     "v": ""
+    },
+    {
+     "k": "Test data",
+     "v": ""
+    }
+   ],
+   "changed": "x",
+   "switches": [],
+   "uiOnly": true,
+   "cols": [
+    "#",
+    "UI steps",
+    "Expected on screen",
+    "Screenshot",
+    "Extra evidence",
+    "Result"
+   ],
+   "areas": [
+    {
+     "name": "Checks",
+     "rows": [
+      [
+       "C1",
+       "click",
+       "see",
+       "",
+       "",
+       ""
+      ]
+     ]
+    }
+   ],
+   "oos": []
+  }
+ },
+ "golden": {
+  "full@10:markdown": "# Testing: Orders | sort\n\n|  |  |\n|---|---|\n| Tasks | T1, T2 |\n| Environment | stage |\n| Logins | qa user |\n| Test data | order 5 |\n\n## What changed\n\nOrders now sort by date.\n\n## Before you start / Feature switches\n\nSet these first, restore them after:\n\n| Setting | Where | Value |\n|---|---|---|\n| sortFlag | admin | on |\n\n## Checks\n\nDo each check in the app as a user would; a screenshot of what you see, every check; network or log JSON from that action only as extra evidence. \"No UI trigger\": check the visible effect it names.\n\nOrders:\n\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n|---|---|---|---|---|---|\n| C1 | Open Orders \\| click Date | newest first [S1] |  |  |  |\n\nChecks:\n\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n|---|---|---|---|---|---|\n| C2 | **No UI trigger** (backend only): open log | no error |  |  |  |\n\n## Out of scope\n\n| Item | Why |\n|---|---|\n| export | not touched |\n\n## Result (testers)\n\nAll checks pass -> close the task. A check of this change fails or could not be tested -> failedTesting with the check ids and why. A defect outside this change -> one [Bug] task under the original ask.\n",
+  "full@50:markdown": "# Testing: Orders | sort\n\n|  |  |\n|---|---|\n| Tasks | T1, T2 |\n| Environment | stage |\n| Logins | qa user |\n| Test data | order 5 |\n\n## What changed\n\nOrders now sort by date.\n\n## Before you start / Feature switches\n\nSet these first, restore them after:\n\n| Setting | Where | Value |\n|---|---|---|\n| sortFlag | admin | on |\n\n## Checks\n\nDo each check in the app as a user would; a screenshot of what you see, every check; network or log JSON from that action only as extra evidence. \"No UI trigger\": check the visible effect it names.\n\nOrders:\n\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n|---|---|---|---|---|---|\n| C1 | Open Orders \\| click Date | newest first [S1] |  |  |  |\n\nChecks:\n\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n|---|---|---|---|---|---|\n| C2 | **No UI trigger** (backend only): open log | no error |  |  |  |\n\n## Out of scope\n\n| Item | Why |\n|---|---|\n| export | not touched |\n\n## Result (testers)\n\nAll checks pass -> close the task. A check of this change fails or could not be tested -> failedTesting with the check ids and why. A defect outside this change -> one [Bug] task under the original ask.\n",
+  "full@90:markdown": "# Testing: Orders | sort\n\n|  |  |\n|---|---|\n| Tasks | T1, T2 |\n| Environment | stage |\n| Logins | qa user |\n| Test data | order 5 |\n\n## What changed\n\nOrders now sort by date.\n\n## Before you start / Feature switches\n\nSet these first, restore them after:\n\n| Setting | Where | Value |\n|---|---|---|\n| sortFlag | admin | on |\n\n## Checks\n\nDo each check in the app as a user would; a screenshot of what you see, every check; network or log JSON from that action only as extra evidence. \"No UI trigger\": check the visible effect it names.\n\nOrders:\n\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n|---|---|---|---|---|---|\n| C1 | Open Orders \\| click Date | newest first [S1] |  |  |  |\n\nChecks:\n\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n|---|---|---|---|---|---|\n| C2 | **No UI trigger** (backend only): open log | no error |  |  |  |\n\n## Out of scope\n\n| Item | Why |\n|---|---|\n| export | not touched |\n\n## Result (testers)\n\nAll checks pass -> close the task. A check of this change fails or could not be tested -> failedTesting with the check ids and why. A defect outside this change -> one [Bug] task under the original ask.\n",
+  "minimal@10:markdown": "# Testing: t\n\n|  |  |\n|---|---|\n| Tasks | T1 |\n| Environment |  |\n| Logins |  |\n| Test data |  |\n\n## What changed\n\nx\n\n## Before you start / Feature switches\n\nn/a — no feature switch to set\n\n## Checks\n\nDo each check in the app as a user would; a screenshot of what you see, every check; network or log JSON from that action only as extra evidence. \"No UI trigger\": check the visible effect it names.\n\nChecks:\n\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n|---|---|---|---|---|---|\n| C1 | click | see |  |  |  |\n\n## Out of scope\n\nn/a — nothing left out\n\n## Result (testers)\n\nAll checks pass -> close the task. A check of this change fails or could not be tested -> failedTesting with the check ids and why. A defect outside this change -> one [Bug] task under the original ask.\n",
+  "minimal@50:markdown": "# Testing: t\n\n|  |  |\n|---|---|\n| Tasks | T1 |\n| Environment |  |\n| Logins |  |\n| Test data |  |\n\n## What changed\n\nx\n\n## Before you start / Feature switches\n\nn/a — no feature switch to set\n\n## Checks\n\nDo each check in the app as a user would; a screenshot of what you see, every check; network or log JSON from that action only as extra evidence. \"No UI trigger\": check the visible effect it names.\n\nChecks:\n\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n|---|---|---|---|---|---|\n| C1 | click | see |  |  |  |\n\n## Out of scope\n\nn/a — nothing left out\n\n## Result (testers)\n\nAll checks pass -> close the task. A check of this change fails or could not be tested -> failedTesting with the check ids and why. A defect outside this change -> one [Bug] task under the original ask.\n",
+  "minimal@90:markdown": "# Testing: t\n\n|  |  |\n|---|---|\n| Tasks | T1 |\n| Environment |  |\n| Logins |  |\n| Test data |  |\n\n## What changed\n\nx\n\n## Before you start / Feature switches\n\nn/a — no feature switch to set\n\n## Checks\n\nDo each check in the app as a user would; a screenshot of what you see, every check; network or log JSON from that action only as extra evidence. \"No UI trigger\": check the visible effect it names.\n\nChecks:\n\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n|---|---|---|---|---|---|\n| C1 | click | see |  |  |  |\n\n## Out of scope\n\nn/a — nothing left out\n\n## Result (testers)\n\nAll checks pass -> close the task. A check of this change fails or could not be tested -> failedTesting with the check ids and why. A defect outside this change -> one [Bug] task under the original ask.\n"
+ }
+}

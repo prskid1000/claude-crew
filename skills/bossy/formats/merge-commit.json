@@ -1,0 +1,10 @@
+{
+ "kind": "merge-commit",
+ "doc": "The deploy merge commit (deploy branch <- the main line). Writer: bossy.ps1 deploy merge (deploy-merge.ps1); the legacy deploy.commitTemplate / deploys[].commitTemplate wins when set.",
+ "fields": { "from": { "type": "string", "required": true }, "to": { "type": "string", "required": true }, "env": { "type": "string" }, "conflicts": { "type": "bool" } },
+ "blocks": [
+  { "id": "subject", "type": "text", "gate": true, "text": "chore(deploy): merge {{from}} into {{to}}" },
+  { "id": "conflicts", "type": "text", "needs": "conflicts", "text": "Add/add conflicts (old squash merge): {{to}} held older {{from}} versions; took {{from}}'s." }
+ ],
+ "destinations": ["commit"]
+}
