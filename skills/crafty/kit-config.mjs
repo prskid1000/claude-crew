@@ -6,7 +6,7 @@
 import { readFileSync, existsSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-const PERSONAL = ['tracker.owner', 'memory', 'guard.writeRoots', 'setup.ownerOnly']   // never from the shared org layer
+const PERSONAL = ['tracker.owner', 'memory', 'guard.writeRoots', 'setup.ownerOnly', 'deploy.ssh.key']   // never from the shared org layer
 const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return {} } }
 const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x)
 const at = (o, k) => k.split('.').reduce((x, y) => x?.[y], o)

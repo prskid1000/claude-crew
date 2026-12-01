@@ -3706,7 +3706,7 @@ def local_config_path(kit, fname):
                 return osp.join(base, 'skills', d, fname)
     return None
 
-ORG_PERSONAL = ('tracker.owner', 'memory', 'guard.writeRoots', 'setup.ownerOnly')   # person-keyed: never from the org layer (lib.ps1 KitOrgPersonal)
+ORG_PERSONAL = ('tracker.owner', 'memory', 'guard.writeRoots', 'setup.ownerOnly', 'deploy.ssh.key')   # person-keyed: never from the org layer (lib.ps1 KitOrgPersonal)
 
 def org_dir(kit):
     """The org layer (README "Org layer"): KIT_ORG_DIR, else <kit>/org, else the main clone's."""

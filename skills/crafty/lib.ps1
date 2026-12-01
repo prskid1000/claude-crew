@@ -215,7 +215,7 @@ function Set-KitCfgAt($Obj, [string]$Path, $Value) {   # $null removes the key
   if ($null -eq $Value) { $Obj.PSObject.Members.Remove($pp[-1]) } else { $Obj | Add-Member -Force NoteProperty $pp[-1] $Value }
 }
 # person-keyed settings: never from the shared org layer (they act for one person only)
-$script:KitOrgPersonal = @('tracker.owner', 'memory', 'guard.writeRoots', 'setup.ownerOnly')
+$script:KitOrgPersonal = @('tracker.owner', 'memory', 'guard.writeRoots', 'setup.ownerOnly', 'deploy.ssh.key')
 function Read-KitOrgConfig([string]$Dir = (Get-KitOrgDir)) {
   $of = Join-Path $Dir 'kit.org.json'; if (-not (Test-Path -LiteralPath $of)) { return $null }
   $oc = try { Get-Content -LiteralPath $of -Raw | ConvertFrom-Json } catch { Write-Warning "ignoring $of (invalid JSON): $_"; return $null }

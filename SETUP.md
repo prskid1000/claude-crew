@@ -79,7 +79,7 @@ and writes `rules/org/`; health says when it is missing, behind or unpushed. It 
 there wins; its router rows: the org rules' "Org router rows").
 - **Settings**, last wins: kit default < org < personal (`kit.personal.local.json`) < machine (`kit.local.json`) < byKind < byRepo
   < run args < class c clamp; objects merge per key, named lists per `name`; the org's `_locks: {key: reason}` holds; `tracker.owner`,
-  `memory`, `guard.writeRoots`, `setup.ownerOnly` never come from it. `kitbag.py settings explain <key>`.
+  `memory`, `guard.writeRoots`, `setup.ownerOnly`, `deploy.ssh.key` never come from it. `kitbag.py settings explain <key>`.
 - **Rule text**, same order: a block holding `{#<id>}` (router row: its first cell) in a personal file replaces the org's, an org one
   the kit's; others stack. `kitbag.py rules`.
 - **Never public:** pre-push refuses `org/`, `rules/org/`, `*.local.*` paths and `orgTerms` on every remote. Standing rules and "my
