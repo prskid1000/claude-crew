@@ -20,7 +20,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
 Sections: L26 init · L33 wt · L295 stack · L394 gate · L711 check · L1041 pipes · L1111 guard · L1850 dir · L1860 checkpoint ·
-  L1901 prior · L1940 tracker · L1962 task spec · L2171 scope · L2219 host
+  L1901 prior · L1940 tracker · L1962 task spec · L2171 scope · L2220 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -684,7 +684,7 @@ try {
   Remove-Item $entry -ErrorAction SilentlyContinue; Write-KitLeaseLog release build "$kind $(Split-Path $Dir -Leaf)" $buildLease $(if ($why) { $why } else { "ended, exit $code" })
 }
 if ($why) { Write-Host "[gate] stopped by the kit: $why (exit $code)" }   # a killed build teaches neither time nor peak
-if ($kind -ne 'emulator' -and -not $why) { Add-KitParamObs 'gate.waitMinutes' $sw.Elapsed.TotalMinutes -Default 90 }   # learns build time, not wait time
+if ($kind -ne 'emulator' -and -not $why) { Add-KitParamObs 'gate.waitMinutes' $sw.Elapsed.TotalMinutes -Default 90; Add-KitParamElapsed 'gate.maxHours' $sw }   # learns build time, not wait time; maxHours: the peak-sampling cap
 Write-KitLog builds end ([ordered]@{ owner = $owner; kind = $kind; project = $project; code = $code; sec = [int]$sw.Elapsed.TotalSeconds; peakGB = [math]::Round($peak, 2); ctrGB = [math]::Round($ctrPeak, 2); waitSec = $waitSec })
 if ($peak -gt 0.2 -and $kind -ne 'emulator' -and -not $why) {
   # oom: exit 137 / 134 near its reservation
@@ -2199,11 +2199,11 @@ function Invoke-Scope([Alias('Mr')][string]$Mrs, [int]$Days = 7, [switch]$Json) 
   }
   # post-hoc: MRs merged within -Days with a logged area, each checked once
   # an open MR re-asked after 30 min, host calls cut at 20 s
-  $pf = Join-Path (Get-KitPath cache -Create) 'scope-probes.json'; $probed = try { Read-KitText $pf | ConvertFrom-Json -AsHashtable } catch { @{} }; if ($probed -isnot [hashtable]) { $probed = @{} }; $stopAt = $now.AddSeconds((Get-KitParam 'scope.probeBudgetSec'))
+  $pf = Join-Path (Get-KitPath cache -Create) 'scope-probes.json'; $probed = try { Read-KitText $pf | ConvertFrom-Json -AsHashtable } catch { @{} }; if ($probed -isnot [hashtable]) { $probed = @{} }; $stopAt = $now.AddSeconds((Get-KitParam 'scope.probeBudgetSec')); $swProbe = [Diagnostics.Stopwatch]::StartNew(); $nProbe = 0
   $hits = foreach ($a in @($areas.Values | Where-Object { [datetime]$_.at -ge $now.AddDays(-$Days) } | Sort-Object { if ($probed["$($_.mr)"]) { [datetime]$probed["$($_.mr)"] } else { [datetime]::MinValue } })) {   # least recently asked first: the 20 s cut never starves one
     if (-not ($c = $seen["$($a.mr)"])) {
       if ((Get-Date) -gt $stopAt -or ($probed["$($a.mr)"] -and ($now - [datetime]$probed["$($a.mr)"]).TotalMinutes -lt (Get-KitParam 'scope.probeCacheMinutes'))) { continue }
-      $rn, $iid = "$($a.mr)" -split '!', 2; $m = try { Invoke-HostVerb 'mr.get' @{ repo = (Get-HostProject $rn -Raw); n = $iid } } catch { $null }
+      $rn, $iid = "$($a.mr)" -split '!', 2; $nProbe++; $m = try { Invoke-HostVerb 'mr.get' @{ repo = (Get-HostProject $rn -Raw); n = $iid } } catch { $null }
       if ($m.state -and $m.state -ne 'merged') { $probed["$($a.mr)"] = (Get-KitStamp stored $now) }   # open or closed; unknown: next round
       if ($m.state -ne 'merged' -or -not ($f = @(& $filesOf "$($a.mr)")).Count) { continue }   # open: devtools.py merge checks it; unknown: next round
       $c = [ordered]@{ mr ="$($a.mr)"; branch = "$($a.branch)"; globs = @($a.globs); outside = @(Get-KitScopeOutside $f @($a.globs)); mergedAt = "$($m.merged_at)" }
@@ -2212,6 +2212,7 @@ function Invoke-Scope([Alias('Mr')][string]$Mrs, [int]$Days = 7, [switch]$Json) 
     if (-not @($c.outside).Count -or ($c.mergedAt -and ($now - [datetime]$c.mergedAt).TotalDays -gt $Days) -or (& $lifted $c)) { continue }
     "$($c.mr) ($(@($c.outside).Count) file(s) outside $(@($c.globs) -join ', '): $((@($c.outside) | Select-Object -First 4) -join ', '))"
   }
+  if ($nProbe) { Add-KitParamElapsed 'scope.probeBudgetSec' $swProbe }   # the host probes' time; cut at the budget: censored
   foreach ($pk in @($probed.Keys | Where-Object { ($now - [datetime]$probed[$_]).TotalDays -gt 1 })) { $probed.Remove($pk) }; Write-KitAtomic $pf ($probed | ConvertTo-Json -Compress)
   if (@($hits).Count) { "WATCH OUT-OF-AREA merged: $(@($hits) -join '; ') | Tell the owner before any deploy of it: a revert MR, or their yes: decide record -Gate scope -Item <branch> (then supervise -Ack)." } else { 'scope: no merged MR outside its area' }
 }

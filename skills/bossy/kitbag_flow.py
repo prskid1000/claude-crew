@@ -8,8 +8,8 @@
   python -X utf8 skills/bossy/kitbag.py lint ...   # adds FLOW-* problems (never draws the page)
 
 kitbag.py loads it and shares its own names (read, load, graph, lint, kit_path).
-Sections: L22 rules · L93 parts · L178 control · L351 parse · L653 link · L894 cycles · L970 pack · L1107 page · L1578 command ·
-  L1579 impact · L1687 receipt
+Sections: L22 rules · L94 parts · L179 control · L352 parse · L654 link · L895 cycles · L971 pack · L1108 page · L1579 command ·
+  L1580 impact · L1688 receipt
 Exit codes: 0 ok · 2 usage error.
 """
 import hashlib, json, os, re, subprocess, sys, time
@@ -30,6 +30,7 @@ except (OSError, NameError):
     PARSER_KEY = str(VER)
 CODE = ('.ps1', '.psm1', '.py', '.js', '.mjs', '.sh')
 STR = re.compile(r"'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"")
+PS_STR = re.compile(r"'(?:[^'\n]|'')*'|\"(?:[^\"`\n]|`.)*\"")   # PowerShell: '\' is a whole string ('' escapes a quote, ` in "...")
 FN = {'ps1': re.compile(r'^\s*function\s+([\w-]+)'),
  'js': re.compile(r'^\s*(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)|const\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>)')}
 GIT_VERBS = set('add am apply bisect branch checkout cherry-pick clean clone commit config diff fetch for-each-ref init log ls-files '
@@ -335,7 +336,7 @@ def spans_of(lines, lg):
             continue
         depth, seen, j = 0, False, i
         while j < len(lines):
-            s = STR.sub('', lines[j])
+            s = (PS_STR if lg == 'ps1' else STR).sub('', lines[j])
             s = s.split('#')[0] if lg == 'ps1' else s
             for ch in s:
                 if ch == '{':

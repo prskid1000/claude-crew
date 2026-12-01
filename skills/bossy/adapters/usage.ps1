@@ -3,8 +3,8 @@ usage.ps1 (core): tokens, cost and time per run, step, role and model for the su
 budget -Usage; budget handoffs and their successors; dot-sourced by bossy.ps1 (skills/bossy/adapters/).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L10 usage · L405 context · L735 waste (owner 2026-11-23 · L805 split · L879 budget · L951 handoffs · L1001 limits ·
-  L1020 workflow config · L1064 dead runs
+Sections: L10 usage · L407 context · L747 waste (owner 2026-11-23 · L817 split · L891 budget · L963 handoffs · L1013 limits ·
+  L1032 workflow config · L1076 dead runs
 #>
 #Requires -Version 7
 # ---- usage: tokens, cost, time per run, step, role, model (Statistics "Usage"); transcripts parsed incrementally, cached
@@ -169,6 +169,7 @@ function Get-KitUsage([datetime]$Now = (Get-Date), [int]$Days = 7, [double]$Seco
   $script:KitUsagePartial = $false
   $lk = "$cf.lock"; if ((Test-Path -LiteralPath $lk) -and ((Get-Date) - [IO.File]::GetLastWriteTime($lk)).TotalMinutes -gt (Get-KitParam 'usage.lockStaleMinutes')) { Remove-Item -LiteralPath $lk -Force -ErrorAction SilentlyContinue }   # a killed run's
   try { $lkh = [IO.File]::Open($lk, 'CreateNew', 'Write', 'None') } catch { return (Read-KitUsageResult) }   # another run reads: its last result
+  $swp = [Diagnostics.Stopwatch]::StartNew()   # the pass with the lock: usage.passSeconds and how long a live pass holds the lock
   try {
   $meta = { param([string]$f) try { Read-KitText ($f -replace '\.jsonl$', '.meta.json') | ConvertFrom-Json } catch { $null } }
   # elapsed inside the window: a main session open for 15 days read 22184 min in a 7-day window (2026-11-20)
@@ -281,7 +282,8 @@ function Get-KitUsage([datetime]$Now = (Get-Date), [int]$Days = 7, [double]$Seco
   $hot = [ordered]@{}; $cold = [ordered]@{}; foreach ($ck in @($cache.Keys | Sort-Object)) { if ([IO.File]::GetLastWriteTime($ck) -lt $Now.Date) { $cold[$ck] = $cache[$ck] } else { $hot[$ck] = $cache[$ck] } }
   try { Write-KitAtomic $cf (@{ files = $hot; host = $hostMrs } | ConvertTo-Json -Depth 7 -Compress); Write-KitAtomic $cfCold (@{ files = $cold } | ConvertTo-Json -Depth 7 -Compress); Write-KitAtomic ($cf -replace '\.json$', '.result.json') ($usageOut | ConvertTo-Json -Depth 10 -Compress) -Volatile '^\{"at":"[^"]*","since":"[^"]*"' } catch {}
   $usageOut
-  } finally { $lkh.Dispose(); Remove-Item -LiteralPath $lk -Force -ErrorAction SilentlyContinue }
+  } finally { $lkh.Dispose(); Remove-Item -LiteralPath $lk -Force -ErrorAction SilentlyContinue
+    try { Add-KitParamElapsed 'usage.passSeconds' $swp -Failed:$script:KitUsagePartial; Add-KitParamObs 'usage.lockStaleMinutes' $swp.Elapsed.TotalMinutes } catch {} }
 }
 # the last budget -Usage result (the page, a run that finds the lock taken)
 function Read-KitUsageResult { try { Read-KitText ((Get-KitPath usage-cache) -replace '\.json$', '.result.json') | ConvertFrom-Json -Depth 12 } catch { $null } }
@@ -718,8 +720,18 @@ function Add-KitContextNormObs($Ended) {
   $cut = (Get-KitStamp stored (Get-Date).AddDays(-(Get-KitParam 'usage.keepDays'))); $new = 0
   # at most 25 new transcripts a sweep (a backlog of 1.5k took 20 s and the sweep's budget cut it before the seen list was saved: re-observed each sweep)
   foreach ($s in @($Ended | Where-Object { $_.role -and [long]$_.cx.s0 })) { if ($new -ge 25) { break }; $k = "$(if ($s.tf) { $s.tf } else { "$($s.run)|$($s.label)" })"; if ($seen.ContainsKey($k)) { continue }; $seen[$k] = (Get-KitStamp); $new++; Add-KitParamObs 'usage.context.startNorm' ([double]$s.cx.s0) "$($s.role)"
-    if ([int]$s.cx.n -ge 3) { foreach ($si in 1..7) { Add-KitParamObs "usage.context.slice.$($script:KitCtxCats[$si][0])" ([double]@($s.cx.add)[$si]) "$($s.role)" } } }   # a 1-2 call step is no session
+    if ([int]$s.cx.n -ge 3) { foreach ($si in 1..7) { Add-KitParamObs "usage.context.slice.$($script:KitCtxCats[$si][0])" ([double]@($s.cx.add)[$si]) "$($s.role)" }   # a 1-2 call step is no session
+      try { Add-KitContextFlagObs $s } catch { } } }
   if ($new) { foreach ($k in @($seen.Keys | Where-Object { "$($seen[$_])" -lt $cut })) { $seen.Remove($k) }; try { Write-KitAtomic $sf ($seen | ConvertTo-Json -Compress) } catch { } }
+}
+# an ended session's values behind Get-KitContextFlags' thresholds (once per transcript: Add-KitContextNormObs' seen list); ratios only against a learned norm
+function Add-KitContextFlagObs($S) {
+  $c = $S.cx; $r = "$($S.role)"; $lrn = { param([string]$p) $rv = try { Resolve-KitParam $p $null $r (Get-KitParamState) } catch { @($null, 'default') }; if ("$($rv[1])" -notlike 'default*') { [double]$rv[0] } }
+  Add-KitParamObs 'usage.context.startAim' ([double]$c.s0); Add-KitParamObs 'usage.context.rereadWatch' ([double]@($c.rr)[0])
+  $tp = [double](("$(@($c.top)[0])" -split '\|')[0]); if ($tp) { Add-KitParamObs 'usage.context.bigResultTokens' $tp }
+  $b = (Get-KitBudget -Tool $(if ("$($S.tool)" -eq 'local') { 'local' } else { '' }) -Model "$($S.model)").budget; if ([double]$b -and [double]$c.pk) { Add-KitParamObs 'usage.context.peakWatch' ([double]$c.pk / [double]$b) }
+  $nr = & $lrn 'usage.context.startNorm'; if ($nr) { Add-KitParamObs 'usage.context.startFactor' ([double]$c.s0 / $nr) }
+  $sl = @(foreach ($si in 1..7) { $sn = & $lrn "usage.context.slice.$($script:KitCtxCats[$si][0])"; if ($sn) { [double]@($c.add)[$si] / $sn } }); if ($sl.Count) { Add-KitParamObs 'usage.context.sliceFactor' ([double]($sl | Measure-Object -Maximum).Maximum) }   # its worst slice, as the WATCH
 }
 # the role map's Context group (owner 2026-11-22: "cut devy's start context", "trim build output"; 2026-11-24: one role map): avg start (the
 # instruction load), avg peak, start / peak, then each source's share of what its calls re-sent; no record: blank cells

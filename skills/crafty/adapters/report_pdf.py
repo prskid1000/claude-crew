@@ -1,9 +1,9 @@
 # Usage: dot-sourced by lib.ps1 from adapters/. Exit codes: none here (its verbs exit through lib.ps1).
 """Report adapter pdf: reports.type pdf = the HTML printed by a headless Chrome / Chromium / Edge (or reports.pdfCommand with
 {in} {out}), kept like markdown. Loaded by devtools.py from skills/crafty/adapters/."""
-import os, shutil, subprocess, sys
+import os, shutil, sys
 from pathlib import Path
-from kitbag import kit_param   # devtools.py put the kitbag folder on sys.path
+from kitbag import kit_param, run   # devtools.py put the kitbag folder on sys.path
 
 dt = None
 
@@ -30,14 +30,14 @@ def publish(a):
     if os.path.exists(out):
         os.remove(out)
     if cmd:
-        r = subprocess.run(cmd.replace('{in}', dt._q(src)).replace('{out}', dt._q(out)), shell=True, capture_output=True, text=True, errors='replace', timeout=tmo)
+        _, so, se = run(cmd.replace('{in}', dt._q(src)).replace('{out}', dt._q(out)), timeout=tmo, param='reports.pdfTimeoutSec', shell=True)
     else:
         browser = _browser() or sys.exit('pdf: no Chrome / Chromium / Edge: install one or set reports.pdfCommand')
         quiet = [*dt.VOCAB.get('chromeQuietArgs', []), '--disk-cache-size=1']   # the shared list: no model downloads
-        r = subprocess.run(browser + ['--headless', '--disable-gpu', *quiet, '--no-pdf-header-footer', '--print-to-pdf=' + out, Path(src).as_uri()],
-                           capture_output=True, text=True, errors='replace', timeout=tmo)
+        _, so, se = run(browser + ['--headless', '--disable-gpu', *quiet, '--no-pdf-header-footer', '--print-to-pdf=' + out, Path(src).as_uri()],
+                        timeout=tmo, param='reports.pdfTimeoutSec')
     if not os.path.isfile(out):
-        sys.exit(f'reports.type pdf: {out} not written: {(r.stdout + r.stderr)[-300:]}')
+        sys.exit(f'reports.type pdf: {out} not written: {(so + se)[-300:]}')
     if a.get('tags') and not keywords(out, a['tags']):
         print(f'pdf: {os.path.basename(out)} : no plain xref table or info dict (an xref / object stream): tags only in the Tags: line', file=sys.stderr)
     return dt.keep_doc(a['title'], out, a['keep'])

@@ -61,6 +61,8 @@ print('impact=' + '|'.join([ia['matched'], str(len(ia['seeds'])), str({'driver.p
 J = '{\n "a": {\n  "list": [\n   {\n    "name": 1,\n    "port": 2\n   }\n  ],\n  "x": 1\n },\n "orgTerms": [\n  "t"\n ]\n}'
 print('pickparts=' + str(flow.json_keys(J, [6, 9, 12]) == {'a.list.port', 'a.x', 'orgTerms'} and flow.part_hit(['crafty.ps1 check', 'cmd'], "$D = 'crafty.ps1'; & $D check -Dir x")
       and not flow.part_hit(['crafty.ps1 check', 'cmd'], 'check the crafty.ps1 log') and flow.part_hit(['lint()', 'fn'], 'k.lint(1)') and not flow.part_hit(['lint()', 'fn'], 'kitbag.py lint')))
+# a PowerShell '\' is a whole string (no backslash escape): the function ends at its own brace, not past it (a hunk then held by no function)
+print('psspan=' + str([s[:2] for s in flow.spans_of(['function A {', "  $q = $p -replace '/', '\\'; if ($q) { 1 }", "  \"a`\"{\"", '}', 'function B { 2 }'], 'ps1')] == [(0, 3), (4, 4)]))
 import hashlib, json, os   # a cache from an older parser (same file text, old key) is dropped, never reused
 cp = os.path.join(sys.argv[2], f'kit-flow-cache-{os.getpid()}.json'); S = {'fp.py': T['fp.py']}
 with open(cp, 'w') as fh: json.dump({'v': flow.VER, 'files': {'fp.py': {'h': hashlib.sha1(S['fp.py'].encode()).hexdigest(), 'p': {'parts': [], 'refs': []}}}}, fh)
@@ -105,6 +107,7 @@ $checks += [ordered]@{
   'verbs from COMMANDS tables and multi-line switch ($__verb) cases resolve (a nested default does not end the scan); an unknown verb or a non-verb table does not' = $res -match 'verbs=a\.ps1 nope,tool\.py json(\s|$)'
   'a skill step moved from SKILL.md to a reference of the same skill resolves; an unknown one stays UNRESOLVED' = $res -match 'refsteps=sk step L9(\s|$)'
   'the pick: a JSON line maps to its key path (arrays of objects add none); a verb is named as $Script <verb>, a python function as name(' = $res -match 'pickparts=True'
+  "a PowerShell '\' string ends no function early: the span closes at its own brace" = $res -match 'psspan=True'
 }
 $fails = 0
 foreach ($c in $checks.GetEnumerator()) { if ($c.Value) { "PASS flow-map: $($c.Key)" } else { "FAIL flow-map: $($c.Key)"; $fails++ } }

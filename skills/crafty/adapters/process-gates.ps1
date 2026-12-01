@@ -3,7 +3,7 @@
 # process-gate: Test-KitProcessGate (devtools.py process_gate is the python twin). Kind process-gate: verbs = gate names
 # (promote merge finish bugFix mrBody); built-ins testingDocs (promote here; devtools.py: merge, finish, mrBody) and reproRow (bugFix, devtools.py).
 # process.gates.<gate>: unset = pass · builtin:<name> · a command line (payload JSON on stdin, exit 0 = pass, stdout = why).
-# Sections: L7 steps · L42 docs · L56 gate · L116 process docs · L182 waits · L206 api budget · L231 deploy words
+# Sections: L7 steps · L42 docs · L56 gate · L116 process docs · L182 waits · L208 api budget · L234 deploy words
 # ---- steps: step / policy switches (skills/bossy/steps.registry.json _readme; kitbag.py step_resolve: tests/steps-vectors.json)
 $script:KitStepReg = try { (Get-Content -LiteralPath (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'bossy/steps.registry.json') -Raw -ErrorAction Stop | ConvertFrom-Json).steps } catch { $null }
 function Get-KitDot($O, [string]$Path) { foreach ($p in $Path -split '\.') { if ($null -eq $O) { return $null }; $O = Get-KitMember $O $p }; if ("$O" -eq '' -and $O -isnot [array]) { $null } else { , $O } }
@@ -187,6 +187,8 @@ function Get-KitKeepFreeGB {
 }
 # a poll's wait: -Seen unchanged since the last round doubles it up to poll.maxSec, a change resets it to -Base; never past -End
 function Wait-KitBackoff([hashtable]$State, [string]$Seen, [double]$Base, [datetime]$End) {
+  if ($State.wait -and $Seen -cne $State.seen) { if ($State.since) { try { Add-KitParamObs 'poll.maxSec' ((Get-Date) - $State.since).TotalSeconds } catch {} }; $State.since = Get-Date }   # time between the changes it waits for
+  elseif (-not $State.since) { $State.since = Get-Date }
   $State.wait = if ($Seen -cne $State.seen -or -not $State.wait) { $Base } else { [math]::Min([double](Get-KitParam 'poll.maxSec'), 2 * $State.wait) }; $State.seen = $Seen
   Start-Sleep -Seconds ([int][math]::Max(1.0, [math]::Min($State.wait, ($End - (Get-Date)).TotalSeconds + 1)))
 }
@@ -224,6 +226,7 @@ function Start-KitApiBeat {
 function Get-KitApiBeatFlag([string]$Ledger) {
   $calls = @(Get-Content -LiteralPath $Ledger -ErrorAction SilentlyContinue | Where-Object { $_ }); Remove-Item -LiteralPath $Ledger -Force -ErrorAction SilentlyContinue
   if ($env:KIT_API_BEAT) { Remove-Item -LiteralPath (Join-Path (Get-KitPath cache) "api-memo/$env:KIT_API_BEAT") -Recurse -Force -ErrorAction SilentlyContinue; Remove-Item Env:KIT_API_BEAT }   # walk-ok: one beat's folder
+  try { Add-KitParamObs 'supervise.apiCallsPerBeat' $calls.Count } catch {}   # one beat's adapter calls
   $cap = [double](Get-KitParam 'supervise.apiCallsPerBeat'); if ($calls.Count -le $cap) { return }
   $top = @($calls | Group-Object { ($_ -split ' ', 3)[2] } | Sort-Object Count -Descending | Select-Object -First 3 | ForEach-Object { "$($_.Name) $($_.Count)" })
   [pscustomobject]@{ level = 'WATCH'; what = "API budget: $($calls.Count) host / tracker adapter verbs this beat (supervise.apiCallsPerBeat $cap): $($top -join ', ')"; action = 'Cache or back off the top caller (kitty kind fix); raise the cap in kit.local.json only for a real need.' }

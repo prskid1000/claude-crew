@@ -9,7 +9,7 @@ deploys.ps1: the deploy batch of bossy E5, dot-sourced by bossy.ps1 (skills/boss
   bossy.ps1 deploy watch -Env <target>[,..] [-Started <name>=<sha>,..] [-Finished <name>=success|failed,..] [-WaitMinutes <deploy.pipelineWaitMinutes>] [-Json]   one bounded poll loop over the schedule's started pipelines: START (a gate opened) · DONE (verify it) · FAILED (its dependents held) · WAIT; logs actual vs predicted
   bossy.ps1 deploy restart -Env <target>[,..] [-Service <a,b>] [-WaitMinutes 20] [-RecheckSeconds 120] [-Ungated] [-Agent <ids> (laneApk: phones free or leased by them only)]   an ssh deploy's services; ssh.busy re-checked on the host right before each restart: busy past -WaitMinutes = REFUSED (exit 3)
 supervise -AutoFix calls Get-KitSuperviseFlagsDeploys: a done task live on a test env -> inTest (one background run); the plan cached 1 h (DEPLOY ASK; an env's newest deploy word no / wait: one muted held / waiting line).
-Sections: L17 helpers · L108 intest · L313 deploy · L530 schedule · L771 restart · L855 supervise
+Sections: L17 helpers · L108 intest · L314 deploy · L532 schedule · L774 restart · L858 supervise
 Exit codes: 0 ok · 1 failed / unknown (restart) · 2 usage · 3 restart refused: the host stayed busy.
 #>
 #Requires -Version 7
@@ -224,8 +224,8 @@ while ($todo.Count) {
   foreach ($x in @('-NoProfile', '-NonInteractive', '-File', $KitCmd.qa, 'deployed', '-Mrs', ($todo -join ','), '-Lines', '-Exclude', (Get-NoTestRx), '-TimeoutSec', $TimeoutSec)) { $si.ArgumentList.Add([string]$x) }
   $si.RedirectStandardOutput = $si.RedirectStandardError = $si.CreateNoWindow = $true; $si.UseShellExecute = $false
   $si.StandardOutputEncoding = $si.StandardErrorEncoding = [Text.UTF8Encoding]::new($false)
-  $pr = [Diagnostics.Process]::Start($si); $so = $pr.StandardOutput.ReadToEndAsync(); $se = $pr.StandardError.ReadToEndAsync()
-  $fin = $pr.WaitForExit($cap * 1000); if (-not $fin) { Stop-KitProcessTree $pr }; $null = $so.Wait(5000); $null = $se.Wait(1000)
+  $pr = [Diagnostics.Process]::Start($si); $so = $pr.StandardOutput.ReadToEndAsync(); $se = $pr.StandardError.ReadToEndAsync(); $swp = [Diagnostics.Stopwatch]::StartNew()
+  $fin = $pr.WaitForExit($cap * 1000); Add-KitParamElapsed 'deploy.deployedTimeoutSec' $swp -Failed:(-not $fin); if (-not $fin) { Stop-KitProcessTree $pr }; $null = $so.Wait(5000); $null = $se.Wait(1000)
   $got = [ordered]@{}; $skip = @{}; $lastMr = $null
   foreach ($ln in @("$($so.Result)" -split "`r?`n" | Where-Object { $_ -match '^\s*[\[{]' })) {
     foreach ($x in @(try { $ln | ConvertFrom-Json } catch { })) {
@@ -294,6 +294,7 @@ $sw = $null
 if ($curF) {
   $cur.done = @(@($curDone) + @($chk | Where-Object { $_ -notin $unpr }) | Select-Object -Unique); $cur.left = @(@($unpr) + @($order | Where-Object { $_ -notin $chk }) | Select-Object -Unique)
   try { Write-KitAtomic $curF ($cur | ConvertTo-Json -Compress -Depth 3) } catch { }
+  if ($Apply -and -not @($cur.left).Count) { try { Add-KitParamObs 'deploy.inTestDueHours' ((Get-Date) - [datetime]$cur.startedAt).TotalHours } catch { } }   # a sweep's span, first page to last
   $sw = @{ page = $cur.page; done = @($cur.done).Count; left = @($cur.left).Count; file = Split-Path $curF -Leaf }
 }
 if (-not $Quiet -or $gone.Count -or $tally.Contains('blocked') -or $tally.Contains('unreadable')) { Format-KitInTestSummary $cand.Count $nKit $nList $Days ([bool]($Task.Count -or $scoped)) $tally $sw }
@@ -397,7 +398,7 @@ function Invoke-Deploy {  param([Parameter(Position = 0)][ValidateSet('plan', 'r
   $rowsOf = { param($m) if ($rows.ContainsKey($m)) { $rows[$m] } else { $rows[(Get-CanonMr $m)] } }
   if ($fx) { foreach ($m in $cand.Keys) { $rows[$m] = @((Get-KitMember $fx.mrs $m).rows) } }
   elseif ($cand.Count) {
-    $lim = [math]::Max(2, $TimeoutSec); $t0 = Get-Date   # 100 (default): a foreground call ends under a 120 s tool timeout; supervise passes deploy.planTimeoutSec
+    $lim = [math]::Max(2, $TimeoutSec); $t0 = Get-Date; $swPlan = [Diagnostics.Stopwatch]::StartNew()   # 100 (default): a foreground call ends under a 120 s tool timeout; supervise passes deploy.planTimeoutSec
     $until = $t0.AddSeconds([math]::Max($lim * 0.9, $lim - 10))   # one deadline for all; the rest of the plan fits in the remainder
     $anc = Get-DeployedByAncestry @($cand.Keys) $repos $targets $Days $t0.AddSeconds($lim / 3)
     foreach ($kv in $anc.GetEnumerator()) { $km, $kt = $kv.Key -split '\|', 2; if (-not $rows.ContainsKey($km)) { $rows[$km] = @() }; $rows[$km] += [pscustomobject]@{ mr = $km; target = $kt; state = 'DEPLOYED'; detail = $kv.Value } }
@@ -448,6 +449,7 @@ function Invoke-Deploy {  param([Parameter(Position = 0)][ValidateSet('plan', 'r
       foreach ($x in @($parsed | ForEach-Object { $_ })) { if ($x.mr) { if (-not $rows.ContainsKey($x.mr)) { $rows[$x.mr] = @() }; $rows[$x.mr] += $x; if ($x.branch) { $null = Get-KitMrTbMemo; $script:KitMrTb[(Get-CanonMr $x.mr)] = $x.branch } } }   # Get-MrTargetBranch's memo
     }
     } finally { if ($ownBeat) { Remove-Item -LiteralPath (Join-Path (Get-KitPath cache) "api-memo/$env:KIT_API_BEAT") -Recurse -Force -ErrorAction SilentlyContinue; Remove-Item Env:KIT_API_BEAT; $env:KIT_PARAM_DEPLOY_DEPLOYEDKEEPHOURS = $keep0 } }   # walk-ok: this plan's folder
+    if ($TimeoutSec -eq [int](Get-KitParam 'deploy.planTimeoutSec')) { Add-KitParamElapsed 'deploy.planTimeoutSec' $swPlan }   # supervise's background plan: its probe phase
     if (-not $Json -and $runs.Count) { [Console]::Error.WriteLine("deploy plan probes: $((@($script:probeCount.GetEnumerator() | Sort-Object Key | ForEach-Object { "$($_.Key) $($_.Value)" }) + @(if ($anc.Count) { "DEPLOYED (green job) $($anc.Count)" })) -join ' · ')") }
   }
   # a deploy MR ships work, it is none: out of the batch (opsy 2026-11-21: merged deploy MRs listed NOT-DEPLOYED) = into a deploys[].branch
@@ -737,6 +739,7 @@ function Invoke-DeployWatch([string[]]$Envs, [string[]]$Started, [string[]]$Fini
       $tot = if ($i.run -and $null -ne $sp.total) { $sp.total } else { Get-KitMinutes $i.startedAt $i.finishedAt }
       Write-KitLog deploy-log timing ([ordered]@{ target = $i.target; repo = $i.repo; sha = $i.sha; status = $i.status; startedAt = $i.startedAt; totalMin = $tot; buildMin = $sp.build; deployMin = $sp.deploy; predictedMin = $i.p50; p90Min = $i.p90 })
       $i.recorded = $true; $i.actual = $tot; $i.Remove('run')
+      if ($i.status -eq 'success' -and $null -ne $tot) { try { Add-KitParamObs 'deploy.pipelineWaitMinutes' ([double]$tot); if ($null -ne $i.p50) { Add-KitParamObs 'deploy.schedule.marginMinutes' ([math]::Max(0.0, [double]$tot - [double]$i.p50)) } } catch { } }   # the awaited run's length; the overrun past its p50
       $vs = if ($null -ne $i.p50 -and $null -ne $tot) { "predicted $($i.p50), p90 $($i.p90): $(if ($tot -gt $i.p90) { 'slower than p90' } elseif ($tot -lt $i.p50) { 'faster' } else { 'on time' })" } else { 'no prediction' }
       if ($i.status -eq 'success') { $out.Add("DONE $($i.name) -> $($i.target) in $tot min ($vs): verify it now (opsy step 5); the others go on") }
       else { $out.Add("FAILED $($i.name) -> $($i.target)$(if ($tot) { " after $tot min" }): opsy step 6 for this target only; the others go on"); & $held $i.name }

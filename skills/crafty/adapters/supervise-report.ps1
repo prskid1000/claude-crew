@@ -2,7 +2,7 @@
 # Usage: dot-sourced by lib.ps1 from adapters/ (moved out of lib.ps1 for its token cap). Exit codes: none here.
 # supervise report: bossy.ps1 supervise -Brief tables, flags, acks, anomalies and the report file; the board's Doing · next;
 # the supervise sweep (sections by learned cost, background calls).
-# Sections: L6 supervise report · L171 transcript tails · L239 supervise sweep · L319 status rows
+# Sections: L6 supervise report · L172 transcript tails · L240 supervise sweep · L320 status rows
 # ---- supervise report: -Brief, no LLM step; pure on $d, so fixtures test it
 # a FINISHED row shows for supervise.finishedMinutes after it ended
 function Select-KitBriefRows($Rows, [datetime]$Now) {
@@ -159,6 +159,7 @@ function Format-KitSuperviseOut($d, $Shown, [string]$Path) {
   # T8 (coordinator context): at most supervise.briefLines lines: every ACT, then WATCH; past it one WATCH line per kind (+N more: who)
   $ln = { param($f) $c = Get-KitFlagCells $f; "$($f.level) · $(@($c.kind, $c.who, $c.problem | Where-Object { "$_".Trim() } | ForEach-Object { ("$_" -replace '\s+', ' ').Trim() }) -join ' · ')$(if ("$($c.action)".Trim()) { " -> $(("$($c.action)" -replace '\s+', ' ').Trim())" })" }
   $acts = @($d.flags | Where-Object level -eq 'ACT'); $ws = @($d.flags | Where-Object level -eq 'WATCH'); $fx = @($d.flags | Where-Object { $_.level -eq 'INFO' -and "$($_.what)" -like 'auto-fixed:*' } | ForEach-Object { "$($_.what)" -replace '^auto-fixed:\s*' })
+  try { Add-KitParamObs 'supervise.briefLines' (2 + [int][bool]$fx.Count + $acts.Count + $ws.Count) } catch { }   # the lines this brief needs uncut
   $acts | ForEach-Object { & $ln $_ }; $room = [int](Get-KitParam 'supervise.briefLines') - 2 - [int][bool]$fx.Count - $acts.Count
   if ($ws.Count -le $room) { $ws | ForEach-Object { & $ln $_ } }
   else { $gs = @($ws | Group-Object { "$((Get-KitFlagCells $_).kind)" }); $n = 0

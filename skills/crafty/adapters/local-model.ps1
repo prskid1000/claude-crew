@@ -272,7 +272,9 @@ if (-not $mdl -and @($sv.ids).Count -ne $okIds.Count) {   # no id named: a one-m
   else { Stop-KitVerb "REFUSED: $($cfg.baseUrl) serves a forbidden model ($((@($sv.ids) | Where-Object { $_ -notin $okIds }) -join ', ')): pass -Model <an allowed id> or set models.local.defaultModel" 1 } }
 $over = $headless -and (Get-KitModelMode) -eq 'mixed' -and $cfg.overflow -eq 'cloud'
 $wait = if ($WaitMinutes -ge 0) { $WaitMinutes } elseif ($over) { 0 } else { [double](Get-KitParam 'models.local.queueMinutes') }
-if (-not (Use-KitLocalAi 'local-model' -Agent $Agent -Session $Session -WaitMinutes $wait -Max $cfg.maxConcurrent)) {
+$swq = [Diagnostics.Stopwatch]::StartNew(); $seat = Use-KitLocalAi 'local-model' -Agent $Agent -Session $Session -WaitMinutes $wait -Max $cfg.maxConcurrent
+if ($WaitMinutes -lt 0 -and -not $over) { Add-KitParamElapsed 'models.local.queueMinutes' $swq }   # the seat wait; at the limit: censored
+if (-not $seat) {
   $full = "local model seats full ($($cfg.maxConcurrent)/$($cfg.maxConcurrent): $(@((Get-KitLocalAiState 'local-model').leases.agent) -join ', '))"
   if ($over) { Stop-KitVerb "OVERFLOW cloud: $full -> run this step on the cloud (models.local.overflow)" 3 }; Stop-KitVerb "QUEUED: $full after $wait min -> rerun" 3
 }

@@ -54,6 +54,7 @@ $s3 = Update-KitWriteStats ($s3 | ConvertTo-Json -Depth 6 | ConvertFrom-Json) $t
 # not kit-owned -> never ACT, no WATCH while the disks stay under hard; the tracer CSV caps a row by its process name
 $e2 = Update-KitWriteStats ($s1 | ConvertTo-Json -Depth 6 | ConvertFrom-Json) $t1 $b2 $own 102GB; $eh = @{}; foreach ($h in $e2.hour) { $eh[$h.label] = $h.gb }
 "scaled:$($e2.samples[-1].e -eq 1 -and $e2.samples[-1].m -eq 2 -and $eh['build x'] -eq 1.2 -and $eh['devy-a'] -eq 0.5 -and $eh['mysqld · x'] -eq 0.3 -and @($e2.flags).Count -eq 1 -and $e2.flags[0].level -eq 'WATCH' -and $e2.flags[0].what -match 'build x \(kitty\): est\. 1\.2 GB')"
+"softobs:$(@(Read-KitLog params (Get-Date).AddHours(-1) | Where-Object { $_.key -eq 'writes.softGBPerHour' } | ForEach-Object { $_.v })[-1] -eq 1.2)"   # the top kit-owned writer's hour: soft's observation
 $n2 = Update-KitWriteStats ($s1 | ConvertTo-Json -Depth 6 | ConvertFrom-Json) $t1 $b2 $own
 "nodisk:$(-not @($n2.flags).Count -and -not $n2.samples[-1].e -and -not @($n2.hour).Count)"
 # a raw sample (no prior disk value) and a scaled one in the same hour: only the scaled one counts (robocopy +1 GB, disks +0.5 GB)
@@ -159,7 +160,7 @@ $bgRx = 'WRITE BUDGET: the kit wrote 2\.8 GB today \(budget writes\.kitBudgetGBP
 $bgt = foreach ($bv in '2', '3', '0') { $env:KIT_PARAM_WRITES_KITBUDGETGBPERDAY = $bv; $bf = @(Get-KitWriteBudgetFlag $v); "$($bf.Count):$($bf.level):$($bf.what -match $bgRx)" }; Remove-Item Env:KIT_PARAM_WRITES_KITBUDGETGBPERDAY
 "budget:$(($bgt -join ' ') -eq '1:ACT:True 0::False 0::False')"
 '@
-Expect-Each (Invoke-PsTest 'writes' $wrt @($supBossy, (Kd))) 'disk writes per owner: #' @('first', 'soft', 'hard', 'fold', 'unseen', 'over', 'scaled', 'nodisk', 'mixed', 'notkit', 'tracer', 'folders', 'redo', 'owners', 'twomysqld', 'laneini', 'bound', 'labels', 'buckets', 'history', 'view', 'label', 'card', 'drives', 'budget') -Show 8
+Expect-Each (Invoke-PsTest 'writes' $wrt @($supBossy, (Kd))) 'disk writes per owner: #' @('first', 'soft', 'hard', 'fold', 'unseen', 'over', 'scaled', 'softobs', 'nodisk', 'mixed', 'notkit', 'tracer', 'folders', 'redo', 'owners', 'twomysqld', 'laneini', 'bound', 'labels', 'buckets', 'history', 'view', 'label', 'card', 'drives', 'budget') -Show 8
 # the hour counts each second once: a 2 h window by its part in the hour, two sweeps' overlapping tracer windows once, never above all
 # disks; kit-owned when any sample saw it so; a process below the tree's root naming a kit folder makes the tree the kit's
 $ovl = Invoke-PsTest 'overlap' @'

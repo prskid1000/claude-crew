@@ -2,7 +2,7 @@
 # Usage: dot-sourced by pokey.ps1 from adapters/. Exit codes: none here (its verbs exit through pokey.ps1).
 # deploys: pokey.ps1 deployed and the deploy-kind registry (ci-job, branch-mr, ssh, awsStack, probe, tag, manual, command, laneApk).
 # Test-DeployedExtra runs inside Invoke-Deployed and uses its $sha, $s8, $mr, $p, $r, $memo, Row, Hv, OnRef, LocalAncestor.
-# Sections: L6 shell · L15 probe · L78 kinds · L286 deployed
+# Sections: L6 shell · L15 probe · L79 kinds · L288 deployed
 # ---- shell: one shell line per OS
 function Invoke-Sh([string]$c) { if ($KitIsWindows) { cmd.exe /d /c $c 2>$null } else { /bin/sh -c $c 2>$null } }
 # a deploy's paths (globs): deploys[].paths, else its ssh.subdir (a monorepo host installs only that folder); none = every MR
@@ -65,8 +65,9 @@ function SshState($s, $sha) {
   ) -join "`n"
   $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($sh))
   $key = Get-KitSshKey $s
-  $sec = [int](Get-KitParam 'deploy.sshTimeoutSeconds')
+  $sec = [int](Get-KitParam 'deploy.sshTimeoutSeconds'); $sws = [Diagnostics.Stopwatch]::StartNew()
   $lines = Invoke-BoundedSsh @('-i', $key, '-o', 'BatchMode=yes', '-o', "ConnectTimeout=$([math]::Min(15, $sec))", '-o', 'StrictHostKeyChecking=accept-new', $s.host, "echo $b64 | base64 -d | bash") $sec
+  Add-KitParamElapsed 'deploy.sshTimeoutSeconds' $sws -Failed:(-not ($lines -match '^RC='))
   $res = if (-not ($lines -match '^RC=')) { $null } else {
     @{ head = (($lines -match '^HEAD=') -replace '^HEAD=', '' | Select-Object -First 1).Trim()
       anc = [bool]($lines -match '^ANC=yes'); rc = [int](($lines -match '^RC=') -replace '^RC=', '' | Select-Object -First 1)
@@ -180,7 +181,8 @@ Register-KitAdapter 'deploy-kind' 'ssh' @{ isDeployed = { param($a) Test-Deploye
   # in flight = the host's deploy lock names a live pid (the kit's ssh deploy writes it; a CI deploy on the host may too); no answer = unknown
   isRunning = { param($a) $s = $a.d.ssh; $key = Get-KitSshKey $s; $lk = Sq (__DkSshLock $a.d)
     $c = 'p=$(cat ' + $lk + ' 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo KIT_RUN=yes; else echo KIT_RUN=no; fi'
-    $o = "$(@(Invoke-BoundedSsh @(@(if ($key) { '-i', $key }) + @('-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', $s.host, $c)) ([int](Get-KitParam 'deploy.sshTimeoutSeconds'))) -join ' ')"
+    $swr = [Diagnostics.Stopwatch]::StartNew(); $o = "$(@(Invoke-BoundedSsh @(@(if ($key) { '-i', $key }) + @('-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', $s.host, $c)) ([int](Get-KitParam 'deploy.sshTimeoutSeconds'))) -join ' ')"
+    Add-KitParamElapsed 'deploy.sshTimeoutSeconds' $swr -Failed:($o -notmatch 'KIT_RUN=')
     if ($o -match 'KIT_RUN=yes') { $true } elseif ($o -match 'KIT_RUN=no') { $false } }
   plan = { param($a) if ($a.d.ssh.deployCmd) { "deploys[].ssh.deployCmd on $($a.d.ssh.host) (bossy.ps1 deploy run -To $($a.d.target))" } else { "a person deploys on $($a.d.ssh.host), then bossy.ps1 deploy record" } } }
 # the host's deploy lock file: deploys[].ssh.lockFile, else /tmp/kit-deploy-<target>.lock (a pid while a deploy runs)

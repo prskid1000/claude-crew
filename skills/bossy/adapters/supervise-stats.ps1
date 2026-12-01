@@ -7,8 +7,8 @@ page drawer render inside Format-KitSuperviseHtml; the page's icons and sentence
 every title / data-tip (Get-KitPopoverJs, Get-KitPopoverCss; the page and its run pages); the PARITY next batch flag.
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L14 gate · L66 waits · L92 qa · L109 cpu · L145 writes (owner 2026-11-18 · L438 cards · L767 flags · L998 bands ·
-  L1171 shells · L1242 reset · L1296 parity · L1308 faults
+Sections: L14 gate · L66 waits · L92 qa · L109 cpu · L145 writes (owner 2026-11-18 · L439 cards · L768 flags · L999 bands ·
+  L1172 shells · L1243 reset · L1297 parity · L1309 faults
 #>
 #Requires -Version 7
 # ---- gate: the build gate per kind, 24 h
@@ -305,6 +305,7 @@ function Update-KitWriteStats($Prior, [datetime]$Now, $Procs, $Owners = @(), $Di
   # kit-owned when any sample of the hour saw it so (a tree's root changes between sweeps); never above all disks
   $hour = @($hr.Keys | ForEach-Object { [ordered]@{ label = $_; tag = $(if ($kk.ContainsKey($_)) { $kk[$_] } else { "$($last[$_].a)" }); gb = [math]::Round($(if ($hd -gt 0) { [math]::Min($hr[$_], $hd) } else { $hr[$_] }), 2); cmd = "$($last[$_].c)"; k = [int]$kk.ContainsKey($_); est = [int]$est.ContainsKey($_) } } | Sort-Object { - $_.gb })
   $soft = [double](Get-KitParam 'writes.softGBPerHour'); $hard = [double](Get-KitParam 'writes.hardGBPerHour')
+  $kTop = @($hour | Where-Object { $_.k } | ForEach-Object { [double]$_.gb }); if ($he -and $kTop.Count) { Add-KitParamObs 'writes.softGBPerHour' ([double]($kTop | Measure-Object -Maximum).Maximum) }   # the top kit-owned writer's hour (the flags' own rows), once a sweep
   # a burst that is over (no write in the last 2 samples: exited or stopped) leaves the flags, the card keeps its hour; not kit-owned:
   # only the tracer's own disk MB flags it (never ACT), an estimate never (2026-11-19: Edge est. 1.12 GB, ~0 MB on disk)
   $nowS = @($samples | Where-Object { "$($_.at)" -eq (Get-KitStamp stored $Now) })[0]; $cur = @($samples | Select-Object -Last 2 | ForEach-Object { Get-KitWriteRows $_ } | ForEach-Object { "$($_.n)" })

@@ -3,7 +3,7 @@
 // kitConfig(kit) = org (<kit>/org/kit.org.json, person-keyed settings dropped) < personal (kit.personal.local.json) < machine (kit.local.json);
 // an org "_locks" {key: reason} key keeps the org value. kitPin(kit, key): a number pin through the same layers, else undefined.
 // A kit worktree reads the main clone's local files and org layer. Inputs: those files; KIT_ORG_DIR. Exit codes: none (a module).
-import { readFileSync, existsSync } from 'node:fs'
+import { readFileSync, existsSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const PERSONAL = ['tracker.owner', 'memory', 'guard.writeRoots', 'setup.ownerOnly', 'deploy.ssh.key']   // never from the shared org layer
@@ -32,13 +32,16 @@ export const kitConfig = (kit) => {
 }
 export const kitPin = (kit, key) => { const v = at(kitConfig(kit), key); return typeof v === 'number' ? v : undefined }
 // a param as lib.ps1 Get-KitParam (no context): KIT_PARAM_<KEY>, a layer pin, a param pin, learned (params.learning on), else the registry default
+// lib.ps1 Read-KitParamHot's small copy of the param state when built from the state as it is now (src = write time in .NET ticks | size), else null
+export const paramHot = (sf, hf) => { try { const s = statSync(sf, { bigint: true }), h = JSON.parse(readFileSync(hf, 'utf8')); return h.src === `${s.mtimeNs / 100n + 621355968000000000n}|${s.size}` ? h : null } catch { return null } }
 const memo = new Map(), once = (f, make) => (memo.has(f) ? memo.get(f) : memo.set(f, make()).get(f))   // one read per process (a hook)
 export const kitParam = (kit, key) => {
   const env = +process.env['KIT_PARAM_' + key.replace(/\W/g, '_').toUpperCase()]; if (env) return env
   const cfg = once(`cfg|${kit}`, () => kitConfig(kit)), pin = at(cfg, key); if (typeof pin === 'number') return pin
   const p = once(`ex|${kit}`, () => readJson(join(kit, 'skills', 'crafty', 'kit.example.json'))._paths || {}), sf = join(kit, p.stateDir || '.state', p.durable?.['param-state'] || 'params.json')
-  const raw = once(`raw|${sf}`, () => { try { return readFileSync(sf, 'utf8') } catch { return '' } })
-  const st = raw.includes(`"${key}`) ? once(sf, () => { try { return JSON.parse(raw) } catch { return {} } }) : {}   // hot path (hooks): parse ~1.6 MB only for a key it names
+  const hot = once(`hot|${sf}`, () => paramHot(sf, join(kit, p.runtimeDir || '.runtime', p.runtime?.cache || 'cache/', 'params-hot.json')))   // a moved runtime: the full read below
+  const raw = hot ? '' : once(`raw|${sf}`, () => { try { return readFileSync(sf, 'utf8') } catch { return '' } })
+  const st = hot || (raw.includes(`"${key}`) ? once(sf, () => { try { return JSON.parse(raw) } catch { return {} } }) : {})   // stale hot file: parse ~1.6 MB only for a key it names
   const v = st.pins?.[`${key}|`]?.value ?? ((cfg.params?.learning ?? 'on') !== 'off' ? st.byKey?.[key]?._?.value : undefined); if (typeof v === 'number') return v
   const rf = join(kit, 'skills', 'bossy', 'params.registry.json')
   return +(/default=([\d.]+)/.exec(once(rf, () => readJson(rf)).params?.[key] || '') || [])[1] || 0

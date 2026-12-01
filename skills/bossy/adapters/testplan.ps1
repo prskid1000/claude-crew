@@ -8,7 +8,7 @@ Usage: bossy.ps1 plan -Workflow testy (-RunDir <dir> | -Tasks <ids> [-Lane <lane
   Also: launch -Self for testy.js writes <runDir>/plan.json and prints its PLAN line; supervise hook Get-KitSuperviseFlagsPlan
   (TEST OVER P90); dashboard rows Get-KitPlanDayRows.
 Exit codes: 0 ok · 1 problem · 2 usage.
-Sections: L13 plan · L135 record · L167 watch
+Sections: L13 plan · L135 record · L177 watch
 #>
 # ---- plan: guide -> checks by kind, history -> minutes per check, pool + order + wall p50 / p90
 $script:KitPlanKinds = 'api', 'ui', 'app'
@@ -140,6 +140,14 @@ function Get-KitPlanItemTimes([string]$Dir, $RunStart) {   # the tester's first 
   $st = ($b | Measure-Object -Minimum).Minimum; if ($RunStart -and $st -lt $RunStart) { $st = $RunStart }
   [pscustomobject]@{ start = $st; end = $rs.LastWriteTime; minutes = [math]::Round(($rs.LastWriteTime - $st).TotalMinutes, 1) }
 }
+# a recorded item's actuals behind the plan defaults (once per item: Add-KitPlanRecord skips recorded codes): checks per doc, clean
+# minutes per check of its dominant kind, actual / predicted p50
+function Add-KitPlanItemObs($G, [double]$Minutes, $Pt, [bool]$Clean) {
+  Add-KitParamObs 'plan.defaultChecks' ([double]$G.checks); if (-not $Clean -or -not [int]$G.checks) { return }
+  $dom = @('ui', 'api', 'app' | Sort-Object { -[int]$G[$_] })[0]
+  Add-KitParamObs "plan.minPerCheck.$dom" ([math]::Max(0.05, ($Minutes - [double](Get-KitParam 'plan.setupMin')) / [int]$G.checks))
+  if ([double]$Pt.p50 -gt 0) { Add-KitParamObs 'plan.p90Factor' ($Minutes / [double]$Pt.p50) }
+}
 function Add-KitPlanRecord([string]$RunDir) {
   $rj = try { Get-Content -LiteralPath (Join-Path $RunDir 'run.json') -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json } catch { $null }; if (-not $rj) { 'plan -Record: no run.json'; exit 1 }
   $run = Split-Path $RunDir -Leaf; $pj = try { Get-Content -LiteralPath (Join-Path $RunDir 'plan.json') -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json } catch { $null }
@@ -157,10 +165,12 @@ function Add-KitPlanRecord([string]$RunDir) {
     if (-not $g) { if (-not $tot) { continue }; $lk = Get-KitPlanLaneKind "$($it.lane)"; $g = @{ checks = $tot; api = 0; ui = 0; app = 0 }; $g[$lk] = $tot }
     Write-KitLog qa-times item ([ordered]@{ qaRun = $run; code = "$($it.code)"; lane = "$($it.lane)"; model = $(if ($pt) { "$($pt.model)" } else { "$($it.model)" }); checks = [int]$g.checks; api = [int]$g.api; ui = [int]$g.ui; app = [int]$g.app
         minutes = $tm.minutes; p50 = $(if ($pt) { [double]$pt.p50 } else { $null }); p90 = $(if ($pt) { [double]$pt.p90 } else { $null }); notTested = $nt; clean = ($tot -gt 0 -and $nt / $tot -le 0.25) })
-    $n++; $mins += $tm.minutes; if (-not $last -or $tm.end -gt $last) { $last = $tm.end } }
+    $n++; $mins += $tm.minutes; if (-not $last -or $tm.end -gt $last) { $last = $tm.end }
+    try { Add-KitPlanItemObs $g $tm.minutes $pt ($tot -gt 0 -and $nt / $tot -le 0.25) } catch { } }
   if ($n -and $rs -and $last) {
     $wall = [math]::Round(($last - $rs).TotalMinutes, 1)
-    if ($wall -gt 0 -and $wall -le 2 * $maxMin) { Write-KitLog qa-times run ([ordered]@{ qaRun = $run; tasks = $n; minutes = $wall; taskMinutes = [math]::Round($mins, 1); p50 = $(if ($pj) { [double]$pj.wallP50 / $(if ([double]$pj.wallFactor -gt 0) { [double]$pj.wallFactor } else { 1.0 }) } else { $null }); p90 = $(if ($pj) { [double]$pj.wallP90 } else { $null }); pool = $(if ($pj) { ($pj.pool | ConvertTo-Json -Compress) } else { '' }) }) } }
+    if ($wall -gt 0 -and $wall -le 2 * $maxMin) { Write-KitLog qa-times run ([ordered]@{ qaRun = $run; tasks = $n; minutes = $wall; taskMinutes = [math]::Round($mins, 1); p50 = $(if ($pj) { [double]$pj.wallP50 / $(if ([double]$pj.wallFactor -gt 0) { [double]$pj.wallFactor } else { 1.0 }) } else { $null }); p90 = $(if ($pj) { [double]$pj.wallP90 } else { $null }); pool = $(if ($pj) { ($pj.pool | ConvertTo-Json -Compress) } else { '' }) })
+      if ([double]$pj.wallP90 -gt 0) { try { Add-KitParamObs 'plan.marginPct' ([math]::Max(0.0, 100 * ($wall - [double]$pj.wallP90) / [double]$pj.wallP90)) } catch { } } } }   # the overrun past p90 the margin must cover
   "plan recorded: $run $n task(s), $([math]::Round($mins, 1)) task-minutes$(if ($pj) { "; wall predicted p50 $($pj.wallP50) p90 $($pj.wallP90) min" } else { '; no plan.json: nothing to compare' })"
 }
 

@@ -8,8 +8,8 @@ Usage: & <kit>/skills/bossy/bossy.ps1 tidy prep · decide rules [-Propose] [-App
 Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/board/*.json, .state/decisions.jsonl. Outputs: outcomes.jsonl,
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
-Sections: L15 outcomes · L126 summary · L296 patterns · L333 rules · L465 retro due · L476 tidy · L580 collisions ·
-  L598 decisions · L648 run end · L698 decision loops · L846 params
+Sections: L15 outcomes · L127 summary · L297 patterns · L334 rules · L466 retro due · L477 tidy · L582 collisions ·
+  L600 decisions · L650 run end · L700 decision loops · L848 params
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -111,12 +111,13 @@ function Get-KitMrSpreadFlags {
   $cf = Join-Path (Get-KitPath cache -Create) 'mr-opened.json'; $op = @{}; if (Test-Path -LiteralPath $cf) { try { $op = Get-Content -LiteralPath $cf -Raw | ConvertFrom-Json -AsHashtable } catch { } }; if ($op -isnot [hashtable]) { $op = @{} }   # an empty file reads as null
   if (-not $op.flagged) { $op.flagged = @() }; $lim = [double](Get-KitParam 'track.mrSpreadMinutes'); $new = 0
   foreach ($o in @((Read-KitTracking).tasks.Values | Where-Object { $_ -and -not $_.done -and "$($_.task)" -notin $op.flagged -and @($_.mrs | Where-Object { $_ }).Count -ge 2 })) {
-    $first = @{}; $cut = $false
+    $first = @{}; $cut = $false; $new0 = $new
     # a repo's lowest iid is its first MR: one host call per repo (27 refs over 3 tasks took 3 sweeps of 10 calls, 2026-11-25)
     foreach ($ref in @($o.mrs | Where-Object { "$_" -match '^[\w./-]+!\d+$' } | Group-Object { ("$_" -split '!')[0] } | ForEach-Object { @($_.Group | Sort-Object { [long](("$_" -split '!')[1]) })[0] })) { $rp, $n = "$ref" -split '!', 2
       if (-not $op.ContainsKey("$ref")) { if ($new -ge 10) { $cut = $true; continue }; $new++; $m = try { Invoke-HostVerb 'mr.get' @{ repo = (Get-HostProject $rp -Raw); n = $n } } catch { $null }; if (-not $m.created_at) { continue }; $op["$ref"] = ConvertTo-KitOutcomeIso $m.created_at }
       $ra = [datetimeoffset]$op["$ref"]; $rn = ($rp -split '/')[-1]; if (-not $first[$rn] -or $ra -lt $first[$rn]) { $first[$rn] = $ra } }
     $at = @($first.Values | Sort-Object)
+    if (-not $cut -and $new -gt $new0 -and $at.Count -ge 2) { try { Add-KitParamObs 'track.mrSpreadMinutes' ($at[-1] - $at[0]).TotalMinutes } catch { } }   # once per new MR open time, not every sweep
     if (-not $cut -and $at.Count -ge 2 -and ($sp = [math]::Round(($at[-1] - $at[0]).TotalMinutes)) -gt $lim) { $op.flagged = @(@($op.flagged) + "$($o.task)")
       [pscustomobject]@{ level = 'WATCH'; what = "MR-SPREAD $($o.task): its repos' first MRs opened $sp min apart (over $lim; $(@($first.Keys | Sort-Object) -join ', '))"; action = 'devy opens every MR of a task together and merges each, producers first, once green (crafty ship.md); retro: why the late MR' } }
   }
@@ -484,6 +485,7 @@ if ($Action -eq 'done') {   # signals up to the prep time count as reviewed
 }
 if ($Action -ne 'prep') { 'usage: tidy prep [-DryRun] [-Json] | tidy done -At <time> [-DryRun]'; exit 2 }
 $t0 = Get-Date; $since = Get-KitRetroSince; $winDays = [double](Get-KitParam 'tidy.windowDays'); $from = if ($since -gt $t0.AddDays(-$winDays)) { $since } else { $t0.AddDays(-$winDays) }
+if (-not $DryRun -and $since -gt [datetime]::MinValue) { try { Add-KitParamObs 'tidy.windowDays' ($t0 - $since).TotalDays } catch { } }   # how far back this prep needs: the last retro's age
 $cut = { param($s, [int]$n = 140) $s = "$s" -replace '\s+', ' '; if ($s.Length -gt $n) { $s.Substring(0, $n - 3) + '...' } else { $s } }
 $steps = [Collections.Generic.List[object]]::new()
 $run = { param([string]$Name, [scriptblock]$Body) $s0 = Get-Date; $st = 'ok'
