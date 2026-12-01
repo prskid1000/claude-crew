@@ -93,11 +93,11 @@ Expect "kit-admin: flow --impact-diff receipts a rename's both paths, a deletion
 '# x' | Set-Content (Join-Path $kc 'skills/bossy/zz-untested.ps1'); 'doc' | Add-Content (Join-Path $kc 'README.md')
 $null = & $py -X utf8 $KT flow $kc --impact-diff --base origin/main 2>&1; git -C $kc add -A; $ig8 = pwsh @np $Ob precommit 2>&1 | Out-String
 $idr2 = @((Get-Content $igRf -Raw | ConvertFrom-Json -AsHashtable).receipts)[-1]; $rmA = @($idr2.fileAreas['README.md'] | Where-Object { $_ })
-$rmBad = @($rmA | Where-Object { -not (Select-String -LiteralPath (Join-Path $kc "tests/$_.tests.ps1") -SimpleMatch 'README.md' -Quiet -ErrorAction SilentlyContinue) })
+$rmBad = @($rmA | Where-Object { -not (Select-String -LiteralPath (Join-Path $src "tests/$_.tests.ps1") -SimpleMatch 'README.md' -Quiet -ErrorAction SilentlyContinue) })
 Expect "kit-admin: impact gate: a doc's receipt areas are only those naming it ($($rmA -join ',')), a code file no area names is refused" ($ig8 -match 'no test area names 1 code file\(s\) \(skills/bossy/zz-untested\.ps1\)' -and $idr2.fileAreas.ContainsKey('README.md') -and -not $rmBad.Count)
 # one gate path rule: a relative CLAUDE_RUNTIME resolves the same in the gate (Get-KitMainPath) and the receipts (kitbag.py kit_path)
 $rtOld = (Get-Item Env:CLAUDE_RUNTIME -ErrorAction SilentlyContinue).Value; Set-Item Env:CLAUDE_RUNTIME 'rtx'
-$rtPs = pwsh @np -Command ". '$Ob' 6>`$null; Get-KitMainPath logs" 2>&1 | Select-Object -Last 1
+$rtPs = pwsh -NoProfile -Command ". '$Ob' 6>`$null; Get-KitMainPath logs" 2>&1 | Select-Object -Last 1
 $rtPy = & $py -X utf8 -c "import sys; sys.path.insert(0, sys.argv[1]); import kitbag; print(kitbag.kit_path('logs', kit=sys.argv[2]))" (Join-Path $kc 'skills/bossy') $kc 2>&1 | Select-Object -Last 1
 if ($rtOld) { Set-Item Env:CLAUDE_RUNTIME $rtOld } else { Remove-Item Env:CLAUDE_RUNTIME }
 Expect "kit-admin: gate and receipts share one runtime rule under CLAUDE_RUNTIME ($rtPs | $rtPy)" ("$rtPs".Trim() -and [IO.Path]::GetFullPath("$rtPs".Trim()).TrimEnd('\', '/') -eq [IO.Path]::GetFullPath("$rtPy".Trim()).TrimEnd('\', '/') -and "$rtPs" -match 'rtx')

@@ -215,14 +215,14 @@ const PH = {
  ship: `PHASE ship (3 of 3): ${K}/ship.md steps 6-9 only; code changes only when a check fails. Report.`,
  held: ' The local loop is held (FAIL, BLOCKED or not run): Draft MRs only; no finish, tracker step or deploy request.' }
 
-const BOARD = (a) => `Board: & ${ORCH} board join -Type devy -Run ${RUN} -Area ${a.id}`
+const BOARD = (a) => `Board: & ${ORCH} board join -Type devy -Run ${RUN} -Area ${a.id} -Items '${a.items}'`
 function buildPrompt(a) {
  const dn = a.debate && MODE !== 'resume' ? `ITEM ${a.debate.item} WAITS for the owner (${a.debate.question}; the workflow debates and asks): build the rest, never report it.\n` : '', rs = RES[a.id] || {}
  return `${WHY}${dn}
 You are devy ${a.id} in a parallel wave (${MODE}; kind: ${a.kind || (MODE === 'bugfix' ? 'fix' : 'feature')}).${ENV(a.id)}
 Follow ${K}/SKILL.md (tools ${DEV}, ${DT}) and the brief ${A.brief} (it wins): its head, Repos, your Agents row, Contracts, rule changes only.
 ${MODE === 'resume' ? `RESUMING: done steps at recovery: ${ls(rs.skip).join(', ') || 'none'}${cnt(rs.mrs) ? `; open MRs ${urls(rs.mrs, ' ')}` : ''}${cnt(rs.worktrees) ? `; worktrees ${rs.worktrees.join(' ')} (continue there)` : ''}; the rest: templates.md "Resume brief".\n` : ''}YOU ARE ${a.id}. Items: ${a.items}. Area: ${a.area}.
-${BOARD(a)} -Contracts <brief>.contracts.md (if any); DUPLICATE -> stop.
+${BOARD(a)} -Contracts <brief>.contracts.md if any; DUPLICATE -> stop.
 Worktrees: pool slots leased as ${a.id} (crafty Rules "Worktrees").
 ${a.note || ''}
 ${depNote(a)}${areaNote(a)}${FLOW}${HOLD_NOTE}`
@@ -242,7 +242,7 @@ function continuePrompt(a, r, why) {
  return `${WHY}
 You are devy ${a.id} again (items ${a.items}, area ${a.area}).${ENV(a.id)}
 ${BOARD(a)}
-Follow ${K}/SKILL.md and ${A.brief}. Lease your branch again (wt lease -Repo <repo> -Branch <branch> -Agent ${a.id}; last in ${(r.worktrees || []).join(', ') || 'see the board'}). Testing-goals doc: ${ltOf(r).goalsDoc || '(yours)'}.
+Follow ${K}/SKILL.md and ${A.brief}. Lease again (& ${DEV} wt lease -Repo <repo> -Branch <branch> -Agent ${a.id}; last in ${(r.worktrees || []).join(', ') || 'see the board'}). Testing-goals doc: ${ltOf(r).goalsDoc || '(yours)'}.
 ${why}
 Before any edit: crafty step 2 (investigate, impact map).
 ${areaNote(a)}${FLOW}${HOLD_NOTE}

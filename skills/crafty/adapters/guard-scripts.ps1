@@ -123,7 +123,7 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
     }
     if ($isBash -and $raw -match '[''"`(]|<<' -and ($be = Test-KitBashParse $raw)) { return "kit guard: Bash cannot parse this command (bash -n: $be): an unbalanced quote or heredoc marker. Put the program in a file (Write tool; $fix x.sh / x.py / x.ps1) and run it; keep shell quoting one level deep (script-fault sh-quote)." }
     # a heredoc that writes a .ps1 (often run next in the same call): its code must parse (faults 2026-11-26: ParserError <file>:2)
-    if ($isBash) { foreach ($hdRx in '(?ms)>\s*["'']?(?<f>[^\s"''<>;&|]+\.ps1)["'']?\s*<<-?\s*([''"]?)(?<t>\w+)\1[^\n]*\n(?<b>.*?)^\s*\k<t>\s*$', '(?ms)<<-?\s*([''"]?)(?<t>\w+)\1\s*>\s*["'']?(?<f>[^\s"''<>;&|]+\.ps1)["'']?[^\n]*\n(?<b>.*?)^\s*\k<t>\s*$') {
+    if ($isBash) { foreach ($hdRx in '(?ms)(?<!>)>\s*["'']?(?<f>[^\s"''<>;&|]+\.ps1)["'']?\s*<<-?\s*([''"]?)(?<t>\w+)\1[^\n]*\n(?<b>.*?)^\s*\k<t>\s*$', '(?ms)<<-?\s*([''"]?)(?<t>\w+)\1\s*(?<!>)>(?!>)\s*["'']?(?<f>[^\s"''<>;&|]+\.ps1)["'']?[^\n]*\n(?<b>.*?)^\s*\k<t>\s*$') {
         foreach ($hdM in [regex]::Matches($raw, $hdRx)) { if ($pe = Get-KitPsParseError $hdM.Groups['b'].Value) { return "kit guard: the heredoc writes $($hdM.Groups['f'].Value) with PowerShell that does not parse ($pe): write the file with the Write tool, then run it (script-fault ps-parse)." } } } }
     # the Bash tool and Git Bash on Windows change a command after bash -n passed (measured 2026-12-01)
     if ($script:GuardWin -and $isBash) {

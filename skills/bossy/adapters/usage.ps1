@@ -3,8 +3,8 @@ usage.ps1 (core): tokens, cost and time per run, step, role and model for the su
 budget -Usage; budget handoffs and their successors; dot-sourced by bossy.ps1 (skills/bossy/adapters/).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L10 usage · L405 context · L735 waste (owner 2026-11-23 · L805 split · L879 budget · L951 handoffs · L972 limits ·
-  L991 workflow config · L1035 dead runs
+Sections: L10 usage · L405 context · L735 waste (owner 2026-11-23 · L805 split · L879 budget · L951 handoffs · L974 limits ·
+  L993 workflow config · L1037 dead runs
 #>
 #Requires -Version 7
 # ---- usage: tokens, cost, time per run, step, role, model (Statistics "Usage"); transcripts parsed incrementally, cached
@@ -960,14 +960,16 @@ function Get-KitHandoffs([double]$Hours = 48, [string]$Except = '') {
   @($boardRows | Where-Object { $ho = $_; $ho.handoffBrief -and -not $ho.continuedBy -and ((Get-Date) - [datetime]$ho.beat).TotalHours -lt $Hours -and
       -not @($boardRows | Where-Object { (($_.agent -eq $ho.agent -and ("$($_.run)" -eq "$($ho.run)" -or $ho.agent -eq $ho.type)) -or ($_.agent -ne $ho.agent -and (Test-KitRunLineage $ho $_) -and "$($_.run)" -ne "$($ho.run)") -or (Test-KitAreaHeir $ho $_)) -and $_.session -ne $Except -and $_.session -ne $ho.session -and $_.joined -and [datetime]$_.joined -gt [datetime]$ho.beat }).Count })
 }
-# a handoff of a workflow agent: $true while its workflow lives (buildy / testy start the fresh agent themselves, HANDOFFS loop);
-# $false when it ended (state file not running) or went quiet past 3x supervise.stuckMinutes, or the agent ran outside a workflow
+# a handoff of a workflow agent: $true while its open buildy / testy run lives (they start the fresh agent themselves, HANDOFFS
+# loop); $false when it ended, went quiet or the handoff is 3x supervise.stuckMinutes old, or no such workflow ran it
 function Test-KitHandoffByWorkflow($H) {
   $t = "$($H.transcript)"; if ($t -notmatch '[\\/]workflows[\\/](wf_[^\\/]+)[\\/]agent-[^\\/]+\.jsonl$') { return $false }
   $wid = $Matches[1]; $wd = Split-Path $t; if (-not (Test-Path -LiteralPath $wd)) { return $false }
   $sf = Join-Path (Split-Path (Split-Path (Split-Path $wd))) "workflows/$wid.json"   # <session>/workflows/<id>.json, written by the harness
   if (Test-Path -LiteralPath $sf) { $st = try { "$((Get-Content -LiteralPath $sf -Raw | ConvertFrom-Json).status)" } catch { '' }; if ($st -and $st -ne 'running') { return $false } }
-  ((Get-Date) - (Get-KitWorkflowLastWrite $wd)).TotalMinutes -lt 3 * [double](Get-KitParam 'supervise.stuckMinutes')
+  $sm = 3 * [double](Get-KitParam 'supervise.stuckMinutes'); if (((Get-Date) - [datetime]$H.beat).TotalMinutes -ge $sm) { return $false }   # its restart never came
+  $own = @(Get-ChildItem (Get-KitPath launches) -Filter 'self-*.json' -ErrorAction SilentlyContinue | Where-Object Name -match '^self-(buildy|testy)-' | ForEach-Object { try { Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json } catch { } } | Where-Object { $_ -and "$($_.run)" -eq "$($H.run)" -and -not $_.completed })
+  $own.Count -and ((Get-Date) - (Get-KitWorkflowLastWrite $wd)).TotalMinutes -lt $sm   # only buildy / testy restart their own heirs (tidy: none)
 }
 # ---- limits: a model's usage limit (owner 2026-11-26): one ACT per limit with its reset time; workflows fall back one tier (@up)
 # the tail of each agent transcript written in $Hours (a limit ends the agent: its last lines); Claude Code's "You've hit your ... limit" text
