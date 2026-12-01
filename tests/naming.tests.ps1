@@ -54,11 +54,12 @@ Expect "DUP-WORDS: 7 repeating names refused (missed: $($dupMiss -join ' | ')); 
 # ---- org formats (owner 2026-12-01): naming.branchFormat / branchTypes and titleKind prefix; unset keeps the kit standard above
 Set-JsonFile $lc @{ naming = @{ products = @{ SHOP = 'Shop' }; areas = @{ CAT = 'Catalogue'; PAY = 'Payments' }; branchFormat = '{type}/{task}-{slug}'; branchTypes = @{ feat = 'f'; fix = 'b' }; titleKind = 'prefix' } }
 $ofb = Kb naming make branch type=fix 'slug=Sort the list' tag=CU-14ab9; $ofn = Kb naming make branch type=feat 'slug=Sort it'; $oft = Kb naming make title key=SHOP-CAT-004 type=fix 'outcome=[Bug] Catalogue: sort breaks'
-$ofc = @('b/CU-14ab9-sort-the-list', 'shop/f/CU-9-x', 'Public page', '[Bug] Sort breaks' | ForEach-Object { (Kb naming check $(if ($_ -match '/') { 'branch' } else { 'title' }) $_).code })
-$ofx = @('feat/SHOP-CAT-004-x', '[Defect] Sort' | ForEach-Object { (Kb naming check $(if ($_ -match '/') { 'branch' } else { 'title' }) $_).code })
+$ofc = @('b/CU-14ab9-sort-the-list', 'shop/f/CU-9-x', 'f/123-x', 'f/PROJ_X-12-x', 'Public page', '[Bug] Sort breaks' | ForEach-Object { (Kb naming check $(if ($_ -match '/') { 'branch' } else { 'title' }) $_).code })
+$ofx = @('feat/SHOP-CAT-004-x', 'f/sort-it', '[Defect] Sort' | ForEach-Object { (Kb naming check $(if ($_ -match '/') { 'branch' } else { 'title' }) $_).code })
 Set-JsonFile $lc @{ naming = @{ products = @{ SHOP = 'Shop' }; areas = @{ CAT = 'Catalogue'; PAY = 'Payments' }; branchFormat = '{type}/{id}' } }; $ofbad = Kb naming make branch type=feat slug=x
 Expect "org formats: f|b/<task>-<slug>, no empty-part hyphen, [Kind] titles pass check; old forms fail; a bad placeholder named ($($ofb.out) | $($ofn.out) | $($oft.out) | $($ofc -join ',') | $($ofx -join ','))" ($ofb.out -eq 'b/CU-14ab9-sort-the-list' -and $ofn.out -eq 'f/sort-it' -and
-  $oft.out -eq '[Bug] Sort breaks' -and ($ofc -join ',') -eq '0,0,0,0' -and ($ofx -join ',') -eq '1,1' -and $ofbad.code -ne 0 -and $ofbad.out -match 'branchFormat.*placeholders')
+  $oft.out -eq '[Bug] Sort breaks' -and ($ofc -join ',') -eq '0,0,0,0,0,0' -and ($ofx -join ',') -eq '1,1,1' -and $ofbad.code -ne 0 -and $ofbad.out -match "branchFormat.*unknown \['id'\].*placeholders" -and
+  (Kb naming check branch 'f/CU-1-x').code -ne 0)
 Set-JsonFile $lc @{ naming = @{ products = @{ SHOP = 'Shop' }; areas = @{ CAT = 'Catalogue'; PAY = 'Payments' } } }
 
 # ---- rename: a dry-run table, old code -> new key; plan registries for codes not yet in kit.local.json
@@ -110,7 +111,14 @@ $null = & $py -X utf8 $DT doc 'T1 testing goals' "$wd/goals.md" --key "$($tNew.i
 $tDoc = (Get-ChildItem (TkPath $k published) -Filter '*testing-goals*.json' | Get-Content -Raw | ConvertFrom-Json).title
 $tBr = Invoke-PsTest branch @'
 $env:KIT_TRACKER_TYPE = 'none'; . $args[0]; Get-KitTaskBranch $args[1]; try { Get-KitTaskBranch $args[2] } catch { "REFUSED $_" }
-'@ @($D, $tBug.id, (pwsh -NoProfile -File $D tracker create -Key qa-fx-naming-2 -List L1 -Name 'Loose bug' -Description 'd' 2>$null | ConvertFrom-Json).id)
+'@ @($D, $tBug.id, ($tLoose = (pwsh -NoProfile -File $D tracker create -Key qa-fx-naming-2 -List L1 -Name 'Loose bug' -Description 'd' 2>$null | ConvertFrom-Json).id))
+# an org naming.branchFormat without {key}: an unkeyed task gets <f|b>/<ref>-<slug>; a -Branch without the ref warns, with it is silent
+$lcWas = Get-Content $lc -Raw; Set-JsonFile $lc @{ naming = @{ products = @{ SHOP = 'Shop' }; areas = @{ CAT = 'Catalogue'; PAY = 'Payments' }; branchFormat = '{type}/{task}-{slug}'; branchTypes = @{ feat = 'f'; fix = 'b' } } }
+$tOrgBr = @(Invoke-PsTest orgbranch @'
+$env:KIT_TRACKER_TYPE = 'none'; . $args[0]; $b = Get-KitTaskBranch $args[1]; $b; "W1 $(Test-KitTaskBranch $args[1] 'f/other-x' 2>&1)"; "W2 $(Test-KitTaskBranch $args[1] "rm/$b" 2>&1)"
+'@ @($D, $tLoose)); Set-Content $lc $lcWas -NoNewline
+Expect "org branchFormat: an unkeyed task gets f|b/<ref>-<slug>; -Branch without the ref warns, with it (a product prefix too) silent ($($tOrgBr -join ' | '))" (
+  $tOrgBr[0] -match '^[fb]/local-\d+-loose' -and $tOrgBr[1] -match '^W1 WARNING: .*misses local-\d+' -and $tOrgBr[2] -eq 'W2 ')
 $tTyped = pwsh -NoProfile -File $D tracker create -List L2 -Spec (@{ kind = 'feature'; title = 'SHOP-CAT-999 [Feature] Catalogue: typed key'; problem = 'p.'; goal = 'g.'; items = @(@{ code = 'A1'; desc = 'x' }); acceptance = @('a') } | ConvertTo-Json -Compress -Depth 4) 2>$null | ConvertFrom-Json
 $tArea = Invoke-PsTest samearea @'
 $env:KIT_TRACKER_TYPE = 'none'; . $args[0]; "$(Test-KitSameArea 'SHOP-CAT-012 [Bug] Catalogue: x' $args[1])|$(Test-KitSameArea 'SHOP-PAY-001 [Bug] Payments: x' $args[1])|$(Test-KitSameArea '[Bug] old collector' $args[1])"
