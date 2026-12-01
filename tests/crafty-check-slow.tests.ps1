@@ -32,6 +32,7 @@ $spK = Join-Path (Kd) 'spk'; New-Item -ItemType Directory -Force "$spK/skills/cr
 $spJ = Join-Path (Kd) 'spk.mjs'; [IO.File]::WriteAllText($spJ, @'
 import fs from 'node:fs'; import { join } from 'node:path'
 const { readFileSync } = fs, src = readFileSync(process.argv[2], 'utf8'), KIT = process.argv[3]
+const { kitPin } = await import(new URL('kit-config.mjs', 'file:///' + process.argv[2].replace(/\\/g, '/')).href)   // spec.mjs imports it (org layer)
 eval(src.slice(src.indexOf('function kitParam'), src.indexOf('const SPEC_TIMEOUT_MS')).replace('function kitParam', 'globalThis.kitParam = function'))
 console.log(kitParam('tests.specTimeoutMs'))
 '@)
