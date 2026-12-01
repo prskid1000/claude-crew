@@ -6,7 +6,7 @@ settings one", facets and a control per type).
   python -X utf8 skills/bossy/kitbag.py settings explain <key> [--kind k] [--repo r] [--json]   # each layer's value and the winner (any config key)
   python -X utf8 skills/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--layer personal|machine|org] [--decision <id>] [--why "<text>"]
   python -X utf8 skills/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--layer personal|machine|org] [--why "<text>"]
-  python -X utf8 skills/bossy/kitbag.py settings open           # no server (owner 2026-12-01): prints where to edit (the dashboard's Settings section)
+  python -X utf8 skills/bossy/kitbag.py settings open           # no server (owner 2026-12-01): prints where to view and change keys
 
 Keys: every entry of steps.registry.json, params.registry.json and kit.example.json (steps.registry.json _facets: maps, ordered,
 skip). Facets: audience and kind (_facets rules, lint STEP-META), layer (each layer setting it; the winner), class, state (changed,
@@ -553,7 +553,7 @@ def cmd_settings(argv):
         print(msg, file=sys.stderr if rc else sys.stdout)
         return rc
     if verb == 'open':
-        print('settings: no server; edit in the dashboard\'s Settings section (supervise-report.html), or kitbag.py settings set <key> <value>')
+        print('settings: no server; view keys in the dashboard\'s Settings section (supervise-report.html); change one: kitbag.py settings set <key> <value>')
         return 0
     print(__doc__.split('\n\n')[1], file=sys.stderr)
     return 2
