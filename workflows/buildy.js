@@ -430,7 +430,7 @@ const results = await pipeline(
   const ph = PHASED && !['spike', 'repro'].includes(a.kind)
   let r = await agent(buildPrompt(a) + (ph ? PH.code : ''), dvo(a, 'build', 'Build'))
   if (!r) return { id: a.id, error: 'agent returned nothing (twice)' }
-  // a HANDOFF keeps its phase; no report: the earlier stands
+  // a HANDOFF keeps its phase; no report: earlier stands
   const asRep = (x) => (x && Array.isArray(x.mrs) ? x : null)
   const goOnIn = async (x, text) => { for (let h = 0; ph && x.handoff && h < HANDOFFS; h++) x = mergeReports({ ...x, handoff: '' }, asRep(await agent(continuePrompt(a, x, `${text === PH.code ? '' : loopFirst(a, x)}HANDOFF: read your resume brief ${x.handoff} first, continue.${LEARN_NOW} ${text}`), dvo(a, 'handoff', 'Build'))), 'Handoff'); return ph && x.handoff ? spent(a, x) : x }
   const phase = async (x, text, l, more) => ((await gate('Build')) ? goOnIn(mergeReports(x, asRep(await agent(continuePrompt(a, x, text), { ...dvo(a, l, 'Build'), ...more })), `Phase ${l}`), text) : halt(x))
