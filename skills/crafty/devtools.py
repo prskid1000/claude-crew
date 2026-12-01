@@ -29,8 +29,8 @@
  python -X utf8 devtools.py keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L48 config · L104 run · L192 tracker · L378 process · L598 git host · L671 scope · L778 MR · L997 merge · L1330 docs ·
-  L1564 publish · L2132 render · L2739 spec · L3285 plugins · L3299 selftest · L4040 CLI
+Sections: L48 config · L104 run · L192 tracker · L378 process · L607 git host · L680 scope · L787 MR · L1006 merge · L1339 docs ·
+  L1573 publish · L2141 render · L2748 spec · L3294 plugins · L3308 selftest · L4049 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -559,6 +559,7 @@ def finish(tid, guide, status='review', ai=None):
         elif nd != od:
             _tracker('describe', o['id'], nd)
         print(f'[finish] {o["id"]}: {tid}\'s testing doc links (fixed by the same MRs)', file=sys.stderr)
+    link_mrs(tid)   # after the describe above: the MR line joins the doc lines
     mst, read_ok = [], True
     if gate_how('mrBody') == 'builtin:testingDocs':
         try:   # after the tracker writes: a host error must not fail finish
@@ -593,6 +594,14 @@ def track_now(tid):
     """bossy.ps1 track run -Task for an open tracked task: promoted now (all merged, docs linked), not on a supervise sweep."""
     if tid and not (((read_tracking().get('tasks') or {}).get(tid) or {'done': 1}).get('done')):
         print(_run([PWSH, '-NoProfile', '-NonInteractive', '-File', os.path.join(KIT_DIR, 'skills', 'bossy', 'bossy.ps1'), 'track', 'run', '-Task', tid], write=True, sec=180), file=sys.stderr)
+
+
+def link_mrs(tid):
+    """bossy.ps1 track links -Task: the task's tracked MRs into its description's links block (any tracker; no MR tracked: nothing)."""
+    tid = tid[len(TAG):] if tid and TAG and tid.startswith(TAG) else tid   # tracking keys carry no tag
+    if tid and ((read_tracking().get('tasks') or {}).get(tid) or {}).get('mrs'):
+        if out := _run([PWSH, '-NoProfile', '-NonInteractive', '-File', os.path.join(KIT_DIR, 'skills', 'bossy', 'bossy.ps1'), 'track', 'links', '-Task', tid], write=True, sec=120):
+            print(out, file=sys.stderr)
 
 
 # ---- git host: lib.ps1 git-host adapters via crafty.ps1 host
@@ -4117,8 +4126,10 @@ def _cli():
     elif cmd == 'merge':   # merge now / arm merge-when-green; waits <= 90 s
         res = auto_merge(a[1], a[2])
         print(res)
+        if merge_word(res) in ('MERGED', 'SCHEDULED'):   # the MR on its task's links block
+            link_mrs(mt := _mr_task({}, remote(a[1])[1], str(a[2]).rsplit('!', 1)[-1].lstrip('#')))
         if merge_word(res) == 'MERGED':   # the task's last MR: promoted at once (rechy-5: merge -> promoted p90 156 min)
-            track_now(_mr_task({}, remote(a[1])[1], str(a[2]).rsplit('!', 1)[-1].lstrip('#')))
+            track_now(mt)
         sys.exit(0 if merge_word(res) in ('MERGED', 'SCHEDULED') else 1)   # 1: refused, conflict, wait
     elif cmd == 'selftest':
         sys.exit(selftest())
