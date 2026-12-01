@@ -25,9 +25,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L43 paths · L140 state · L188 the one name normaliser (owner 2026-11-25) · L367 kitlog · L496 load · L1060 lint ·
-  L1488 lint command · L1802 audit · L1950 registry · L2011 runOn · L2070 tools · L2158 parity · L2799 arch lint · L3120 prose ·
-  L3376 sections · L3508 budget · L3529 migrate · L3738 plugins · L3902 state lint · L4090 main
+Sections: L43 paths · L140 state · L188 the one name normaliser (owner 2026-11-25) · L367 kitlog · L496 load · L1065 lint ·
+  L1493 lint command · L1807 audit · L1955 registry · L2016 runOn · L2075 tools · L2163 parity · L2804 arch lint · L3125 prose ·
+  L3381 sections · L3513 budget · L3534 migrate · L3743 plugins · L3907 state lint · L4095 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
