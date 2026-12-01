@@ -37,7 +37,7 @@ Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHook
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
 Sections: L43 init · L54 board · L270 budget · L300 launch · L545 recover · L634 pause · L645 resume · L712 program · L740 param ·
   L746 track · L1138 supervise · L1489 report · L1569 audit · L1629 storage · L1632 bugbrief · L1634 cleanup · L1721 learn ·
-  L1750 decide · L1927 health · L1994 setup
+  L1750 decide · L1927 health · L1995 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -1937,7 +1937,8 @@ if ($Checks) {   # 6-7 s: background, health shows the last run
 if ($Flow -or $Fetch) {
   if ($Fetch -and (Test-Path (Join-Path $kit '.git'))) {
     # one fetch per 10 min across sessions; a failure = one hook-error line
-    $fh = Join-Path $kit '.git/FETCH_HEAD'; if (-not (Test-Path -LiteralPath $fh) -or ((Get-Date) - (Get-Item -LiteralPath $fh).LastWriteTime).TotalMinutes -ge 10) { git -C $kit fetch --quiet 2>$null }
+    $fh = Join-Path $kit '.git/FETCH_HEAD'; if (-not (Test-Path -LiteralPath $fh) -or ((Get-Date) - (Get-Item -LiteralPath $fh).LastWriteTime).TotalMinutes -ge 10) { git -C $kit fetch --quiet 2>$null
+      if (Test-Path -LiteralPath (Join-Path $KitConf.OrgDir '.git')) { $env:GIT_TERMINAL_PROMPT = '0'; git -C $KitConf.OrgDir fetch --quiet 2>$null } }   # the org layer's behind count (health)
     $null = Test-KitWake   # reboot or wake: re-evaluate learned params
   }
   exit 0

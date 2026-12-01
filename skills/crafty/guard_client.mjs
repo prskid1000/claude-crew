@@ -5,7 +5,7 @@
 // guard event crash; no answer before the hook timeout = blocked (retry the call; a warm server answers), logged as event timeout. KIT_GUARD_TIMEOUT_MS: tests only.
 // Not caught here: node missing or this file broken (the hook exits 1 / 127: pre-commit runs node --check on it).
 // KIT_GUARD_WARM=0: always the plain pwsh path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
-// Sections: L25 crash · L57 plain · L97 warm · L122 context · L191 idle
+// Sections: L26 crash · L58 plain · L98 warm · L123 context · L191 idle
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs'
@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os'
 import net from 'node:net'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { kitPin } from './kit-config.mjs'
 
 const t0 = Date.now(), here = dirname(fileURLToPath(import.meta.url)), kit = resolve(here, '..', '..')
 const name = 'kit-guard-' + createHash('sha1').update(kit.toLowerCase()).digest('hex').slice(0, 12).toUpperCase()
@@ -98,7 +99,7 @@ function plain(start) {
 // a config key as lib.ps1 Get-KitParam: KIT_PARAM_<KEY>, a kit.local.json pin, else the registry default (no browser.mjs import: hot path)
 function kitParam(key) {
   const env = +process.env['KIT_PARAM_' + key.replace(/\W/g, '_').toUpperCase()], json = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return {} } }
-  const pin = key.split('.').reduce((o, k) => o?.[k], json(join(here, 'kit.local.json')))
+  const pin = kitPin(kit, key)   // org < personal < machine (kit-config.mjs)
   return env || (typeof pin === 'number' ? pin : +(/default=([\d.]+)/.exec(json(join(kit, 'skills', 'bossy', 'params.registry.json')).params?.[key] || '') || [])[1] || 0)
 }
 function ask(tries) {
@@ -123,8 +124,7 @@ function ask(tries) {
 // agents' context): a Read (whole file or one offset / limit range) of a text file over guard.readMaxLines lines or guard.readMaxKB; a SELECT * over 10 rows or a row
 // SELECT without LIMIT <= guard.sqlMaxRows (aggregates, SHOW, DESCRIBE, EXPLAIN pass). Pins: kit.local.json guard.<key>. Denies go to guard.jsonl.
 function param(key) {
-  let v; try { v = key.split('.').reduce((o, k) => o?.[k], JSON.parse(readFileSync(join(here, 'kit.local.json'), 'utf8'))) } catch { }
-  if (typeof v === 'number') return v
+  const v = kitPin(kit, key); if (v !== undefined) return v
   try { return Number(/default=([\d.]+)/.exec(JSON.parse(readFileSync(join(kit, 'skills', 'bossy', 'params.registry.json'), 'utf8')).params[key])[1]) } catch { return 0 }
 }
 // a deny here is logged like crafty.ps1 guard's (bossy.ps1 audit, supervise WATCH); test runs (no session_id) are not

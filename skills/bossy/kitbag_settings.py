@@ -1,7 +1,7 @@
 """kitbag_settings.py (plugin): the one settings writer (owner 2026-12-01 "make it editable", "make all settings one").
 
   python -X utf8 skills/bossy/kitbag.py settings list [--group <g>] [--changed] [--kind <k>] [--repo <r>] [--json]   # every registered key: value, default, source, class
-  python -X utf8 skills/bossy/kitbag.py settings explain <key> [--kind k] [--repo r]   # each layer's value and the winner
+  python -X utf8 skills/bossy/kitbag.py settings explain <key> [--kind k] [--repo r] [--json]   # each layer's value and the winner (any config key)
   python -X utf8 skills/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--layer machine|personal] [--decision <id>] [--why "<text>"] [--via cli|ui]
   python -X utf8 skills/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--layer machine|personal] [--why "<text>"] [--via cli|ui]
 
@@ -149,9 +149,15 @@ def cmd_settings(argv):
         return 0
     if verb == 'explain' and pos:
         key = pos[0]
-        if key not in steps_registry():
-            print(f'{key}: not in {STEPS_JSON}', file=sys.stderr)
-            return 1
+        if key not in steps_registry():   # any config key: kit default < org < personal < machine, org _locks (kitbag.py settings_explain)
+            r = settings_explain(key, KIT_DIR)
+            if '--json' in rest:
+                print(json.dumps(r, indent=1))
+                return 0
+            print(f"{key}: {json.dumps(r['value'])} from {r['winner']}" + (f" (org lock: {r['locked']})" if r['locked'] else ''))
+            for x in r['layers']:
+                print(f"  {x['layer']}: {'-' if x['value'] is None else json.dumps(x['value'])}")
+            return 0
         r = resolve(key, opt('--kind'), repos)
         print(f'{key} (class {r["class"]}): {json.dumps(r["value"])} from {r["source"]}')
         print(f'  default: {json.dumps(steps_registry()[key].get("default"))}')

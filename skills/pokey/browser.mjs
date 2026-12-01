@@ -6,22 +6,20 @@
 //   import { session, go, clickText, shot, ... } from 'file:///<kit>/skills/pokey/browser.mjs'
 //   s = await session({ target, tenant, as, path: '/x' }); waitFor(s.page, 'Saved'); shot(s.page, f); sheet(s, [f, g], out); saveNet(s, f): s.net.failed; s.done(); waits <= 20 s, no sleeps
 //   stop = await record(s, 'x.mp4') (+ .events.json); matrix(s, fn) runs fn per qa.matrix variant
-// Sections: L16 config · L48 login · L117 browsers · L160 tabs · L249 session · L303 actions · L402 ui checks · L406 evidence
+// Sections: L17 config · L46 login · L115 browsers · L158 tabs · L248 session · L302 actions · L401 ui checks · L405 evidence
 import puppeteer from 'puppeteer-core'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, delimiter, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
+import { kitConfig as layered, mainKit } from '../crafty/kit-config.mjs'
 
 // ---- config: targets.local.json, kit paths, the browser binary
 const __HERE = dirname(fileURLToPath(import.meta.url))
 export const KIT = resolve(__HERE, '..', '..')
 // worktree: the main clone's *.local.* files
-export function localFile(rel, kit = KIT) {
-  const own = join(kit, rel)
-  try { const gd = resolve(kit, readFileSync(join(kit, '.git'), 'utf8').slice(8).trim()), alt = join(resolve(gd, readFileSync(join(gd, 'commondir'), 'utf8').trim(), '..'), rel); return existsSync(own) || !existsSync(alt) ? own : alt } catch { return own }
-}
-const TF = localFile('skills/pokey/targets.local.json'), KLF = localFile('skills/crafty/kit.local.json')
+export function localFile(rel, kit = KIT) { const own = join(kit, rel), alt = join(mainKit(kit), rel); return existsSync(own) || !existsSync(alt) ? own : alt }
+const TF = localFile('skills/pokey/targets.local.json')
 const CFG = existsSync(TF) ? JSON.parse(readFileSync(TF, 'utf8')) : { targets: {} }
 const MAP = JSON.parse(readFileSync(join(__HERE, '..', 'crafty', 'kit.example.json'), 'utf8'))._paths
 export const runtimeDir = () => { const d = process.env.CLAUDE_RUNTIME || join(KIT, MAP.runtimeDir); if (!d || d === '/' || d === '\\') throw new Error(`runtimeDir: bad '${d}'`); return resolve(d.split(/[\\/]/)[0] === basename(KIT) ? dirname(KIT) : KIT, d) }
@@ -161,6 +159,7 @@ async function ensureLogin(page, t, tenant, as, key) {
 // tab registry <sessions>/tabs-<key>.json { tabId: { agent, pid, at } }
 const tabsFile = (key) => `${kitPath('sessions', { create: true })}/tabs-${keyFile(key)}.json`
 const readJson = (f, d) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return d } }
+export const kitConfig = () => layered(KIT)   // org < personal < machine (README "Org layer")
 const saveJson = (f, o) => { writeFileSync(`${f}.tmp`, JSON.stringify(o)); renameSync(`${f}.tmp`, f) }
 // lease log as lib.ps1 Write-KitLeaseLog; never fails a tab
 const leaseLog = (event, key, h, reason) => { try { appendFileSync(kitPath('leases', { create: true }), JSON.stringify({ at: new Date().toISOString(), script: 'browser.mjs', event, kind: 'tab', name: key, agent: h.agent, since: new Date(h.at).toISOString(), ...(reason && { reason }) }) + '\n') } catch {} }
@@ -174,7 +173,7 @@ const tabId = async (p) => p.__tid || (p.__tid = await (async () => { const c = 
 // as lib.ps1 Get-KitParam: KIT_PARAM_<KEY>, a pin, learned, else def
 export function kitParam(key, def, ctx = '') {
   const env = process.env['KIT_PARAM_' + key.replace(/\W/g, '_').toUpperCase()]; if (env) return +env
-  const cfg = readJson(KLF, {}), at = (p) => p.split('.').reduce((o, k) => o?.[k], cfg)
+  const cfg = kitConfig(), at = (p) => p.split('.').reduce((o, k) => o?.[k], cfg)
   for (const p of ctx ? [key, `${key}.${ctx}`] : [key]) { const v = at(p); if (v != null && v !== '' && typeof v !== 'object') return v }
   const s = readJson(kitPath('param-state'), {}), pin = s.pins?.[`${key}|${ctx}`]
   if (pin) return pin.value
@@ -248,7 +247,7 @@ export function releaseOnExit(done) {
 export const relogin = (s) => ensureLogin(s.page, s.target, s.tenant, s.as, s.key)
 // ---- session: your logged-in tab
 export function defaultUser(t, name = '') {
-  const u = Object.keys(t.users || {}).filter((n) => !t.created?.[n]?.seat), d = t.defaultUser || readJson(KLF, {}).api?.defaultUser || (u.length == 1 && u[0])
+  const u = Object.keys(t.users || {}).filter((n) => !t.created?.[n]?.seat), d = t.defaultUser || kitConfig().api?.defaultUser || (u.length == 1 && u[0])
   if (d || !u.length) return d || ''
   throw new Error(`target ${name}: several users: { as } or defaultUser`)
 }
@@ -400,7 +399,7 @@ export async function setInput(page, selector, value, { nth = 0, enter = true } 
 }
 
 // ---- ui checks: adapters/ui-checks.mjs (qa.matrix, layout, contrast, waits, views)
-export const matrix = async (s, fn, { matrix: m = readJson(KLF, {}).qa?.matrix || {}, ...o } = {}) => (await adapter('ui-checks.mjs')).matrix(s, fn, m, o)
+export const matrix = async (s, fn, { matrix: m = kitConfig().qa?.matrix || {}, ...o } = {}) => (await adapter('ui-checks.mjs')).matrix(s, fn, m, o)
 export const [layoutIssues, contrast, hitTest, testerScreen, quiet, waitFor, sheet] = ['layoutIssues', 'contrast', 'hitTest', 'testerScreen', 'quiet', 'waitFor', 'sheet'].map((n) => async (...a) => (await adapter('ui-checks.mjs'))[n](...a))
 
 // ---- evidence: marks, network logs, screenshots, token

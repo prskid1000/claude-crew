@@ -8,8 +8,8 @@ Usage: & <kit>/skills/bossy/bossy.ps1 tidy prep · decide rules [-Propose] [-App
 Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/board/*.json, .state/decisions.jsonl. Outputs: outcomes.jsonl,
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
-Sections: L15 outcomes · L126 summary · L296 patterns · L333 rules · L460 retro due · L471 tidy · L574 collisions ·
-  L592 decisions · L642 run end · L692 decision loops
+Sections: L15 outcomes · L126 summary · L296 patterns · L333 rules · L463 retro due · L474 tidy · L577 collisions ·
+  L595 decisions · L645 run end · L695 decision loops
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -332,9 +332,12 @@ function Get-KitDecisionPatterns([int]$Min = (Get-KitParam 'decide.patternMin'),
 
 # ---- rules: proposals, the owner's approval (one decide ask), rules/standing-rules.local.md, auto-answers
 function Read-KitStandingRules { @((Read-KitState (Get-KitPath standing-rules)).rules | Where-Object { $_ }) }
+# standing rules and "your tasks only" act for one person, never on a teammate's kit (owner 2026-12-01): tracker.owner, else the
+# kit's git user.email, else the OS user (kitbag.py person_id: the same)
+function Get-KitPersonId { $p = [string](Get-KitSetting 'tracker.owner' ''); if (-not $p) { $p = "$(git -C $KitConf.Kit config user.email 2>$null)".Trim() }; if (-not $p) { $p = [Environment]::UserName }; $p.ToLower() }
 function Save-KitStandingRules($Rules) {
   Write-KitState (Get-KitPath standing-rules -Create) ([ordered]@{ rules = @($Rules) }) 1
-  $md = Join-Path $KitConf.Kit 'rules/standing-rules.local.md'; $ok = @($Rules | Where-Object status -eq 'approved')
+  $me = Get-KitPersonId; $md = Join-Path $KitConf.Kit 'rules/standing-rules.local.md'; $ok = @($Rules | Where-Object { $_.status -eq 'approved' -and (-not $_.person -or "$($_.person)" -eq $me) })
   if (-not $ok.Count) { Remove-Item -LiteralPath $md -ErrorAction SilentlyContinue; return }
   $null = New-Item -ItemType Directory -Force (Split-Path $md)
   $lines = @('# Standing rules (owner-approved; written by bossy.ps1 decide rules, never by hand)', 'A question that matches one is answered by it: say "standing rule <id>". `decide ask` answers matching asks itself, except deploy, data, prod and customer-visible ones (marked guidance). Revoke: `bossy.ps1 decide rules -Revoke <id>`.', '') +
@@ -352,7 +355,7 @@ function Set-KitStandingRuleAnswer([string]$AskId, [string]$Answer, [string]$By)
     $named = @($mine | Where-Object { "$Answer" -match "(?<![\w-])$([regex]::Escape($_.id))(?![\w-])" } | ForEach-Object id)   # a proposed rule's own id (old sr-<hex>, new rule-<words>); prose 'rule-based' is none
     if ("$Answer" -match '(?i)\b(except|but not|excluding)\b') { foreach ($r in $mine) { $r.askId = '' }; Save-KitStandingRules $rules; return }   # unclear pick: the next prep asks again
     $all = -not $named.Count -and "$Answer" -match '(?i)^\s*(a\s*([:.)]|$)|approve all\b|all\b|yes\b)'
-    foreach ($r in $mine) { if ($all -or $r.id -in $named) { $r.status = 'approved'; $r.approvedAt = (Get-KitStamp); $r.approvedBy = $By } else { $r.status = 'rejected' } }
+    foreach ($r in $mine) { if ($all -or $r.id -in $named) { $r.status = 'approved'; $r.approvedAt = (Get-KitStamp); $r.approvedBy = $By; $r | Add-Member -Force NoteProperty person (Get-KitPersonId) } else { $r.status = 'rejected' } }
     Save-KitStandingRules $rules
   }
 }
@@ -382,7 +385,7 @@ function Get-KitAskGap([string]$Kind, [string]$Context, [string]$Question, $Opts
 # Option: the rule's `pick` regex on an option's head (its label up to " - ", an em dash, ";"), else the rule's answer words (same choice).
 function Get-KitStandingRuleAnswer($Ask, [string]$RuleId = '', [string]$Context = '') {
   if ($Ask.kind -ne 'decision' -or $Ask.item -eq 'standing-rules' -or (Test-KitRuleSensitive "$($Ask.gate)" "$($Ask.question) $Context")) { return }
-  $auto = @(Read-KitStandingRules | Where-Object { $_.status -eq 'approved' -and $_.auto -and -not (Test-KitRuleSensitive "$($_.gate)" "$($_.question)") })
+  $me = Get-KitPersonId; $auto = @(Read-KitStandingRules | Where-Object { $_.status -eq 'approved' -and $_.auto -and "$($_.person)" -eq $me -and -not (Test-KitRuleSensitive "$($_.gate)" "$($_.question)") })   # another person's rule never answers here
   if ($RuleId -and -not @($auto | Where-Object id -eq $RuleId).Count) { Write-Warning "-Rule $RuleId is no approved auto rule (decide rules lists them; guidance rules are never auto-answered)"; return }
   # a hint picks the rule and lowers the bar to half its words; it never skips the match. A negation the rule's question lacks: no match
   $aw = Get-KitTopicWords $Ask.question; $min = Get-KitParam 'decide.ruleMatch'; $neg = '(?i)\b(not|never|stop|don.?t|no longer)\b'

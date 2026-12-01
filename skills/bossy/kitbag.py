@@ -24,9 +24,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L42 paths · L139 state · L187 the one name normaliser (owner 2026-11-25) · L366 kitlog · L495 load · L1005 lint ·
-  L1429 lint command · L1742 audit · L1890 registry · L1951 runOn · L2010 tools · L2098 parity · L2745 arch lint · L3066 prose ·
-  L3321 sections · L3453 budget · L3471 migrate · L3657 plugins · L3728 state lint · L3916 main
+Sections: L42 paths · L139 state · L187 the one name normaliser (owner 2026-11-25) · L366 kitlog · L495 load · L1007 lint ·
+  L1431 lint command · L1745 audit · L1893 registry · L1954 runOn · L2013 tools · L2101 parity · L2741 arch lint · L3062 prose ·
+  L3317 sections · L3449 budget · L3467 migrate · L3676 plugins · L3833 state lint · L4021 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -783,7 +783,7 @@ def load(kit):
     allf, junk, repo_files = [], [], []
     for d, dirs, fs in os.walk(k.dir):
         top = osp.relpath(d, k.dir) == '.'
-        skip = SKIP_DIRS if top else SKIP_DIRS - {'.runtime', '.state', '.claude-runtime', 'worktrees', 'memory'}   # runtime, harness worktrees, memory: kit root only
+        skip = (SKIP_DIRS if top else SKIP_DIRS - {'.runtime', '.state', '.claude-runtime', 'worktrees', 'memory'}) | {'org'}   # runtime, harness worktrees, memory: kit root only; org: the org layer, rules/org its link
         dirs[:] = [x for x in dirs if x not in skip]
         for f in fs:
             rel = osp.relpath(osp.join(d, f), k.dir).replace('\\', '/')
@@ -822,7 +822,9 @@ def load(kit):
             k.texts[f] = resolve_imports(k.texts[f], k.dir)
     claude = k.texts.get('CLAUDE.md', '')
     k.router = section(k.texts['ROUTER.md'], 'Router') if 'ROUTER.md' in k.texts else section(claude, 'Router')   # main session only
-    k.org_rows = ''.join(section(k.texts.get(r, ''), 'Org router rows') or '' for r in k.local_rules)
+    ord_ = osp.join(org_dir(k.dir), 'rules')   # the org layer's rules (README "Org layer"), then personal rules/*.local.md
+    org_rules = [read(osp.join(ord_, f)) for f in sorted(os.listdir(ord_)) if f.endswith('.md')] if osp.isdir(ord_) else []
+    k.org_rows = ''.join(section(t, 'Org router rows') or '' for t in org_rules + [k.texts.get(r, '') for r in k.local_rules])
     k.index = {}   # skill -> [(entry as written, when-cell, [matching files])]
     for s in k.skills:
         base = f'skills/{s}/'
@@ -1031,8 +1033,8 @@ def lint(k, g=None, org_terms=None):
 
     g = g or graph(k)
     # ---- router
-    if k.local_rules and not k.org_rows:
-        bad('OVERLAY-ROUTER', 'rules/*.local.md', 'no "## Org router rows" section: add one (router format) for org-only skills and needs')
+    if any(p.startswith('skills/') and osp.isdir(osp.join(k.dir, p)) for p in k.local_only) and not k.org_rows:
+        bad('OVERLAY-ROUTER', 'org/rules/*.md', 'org-only skills but no "## Org router rows" section (org layer or rules/*.local.md): add one (router format)')
     router = k.router
     if router is None:
         bad('ROUTER-MISSING', 'ROUTER.md', 'no "## Router" section')
@@ -1433,7 +1435,7 @@ def org_term_rx(terms):
                        0 if t.strip() != t.strip().lower() else re.I) for t in terms if isinstance(t, str) and t.strip() and not t.strip().startswith('<')]
 
 def org_terms_of(value):
-    """--org-terms: a kit.local.json (its orgTerms) or a comma list."""
+    """--org-terms: a kit.local.json (its orgTerms + its kit's org layer's) or a comma list."""
     if value.lower().endswith('.json') and not osp.isfile(value):   # a mistyped path as a "term" passes every file
         print(f'kitbag lint: --org-terms {value}: no such file', file=sys.stderr); sys.exit(2)
     if not osp.isfile(value):
@@ -1441,7 +1443,8 @@ def org_terms_of(value):
     data, err = load_json(value)
     if err:
         sys.exit(f'kitbag lint: {value}: {err}')
-    return data.get('orgTerms') or []
+    kit = osp.dirname(osp.dirname(osp.dirname(osp.abspath(value))))
+    return list(dict.fromkeys((data.get('orgTerms') or []) + (org_config(kit).get('orgTerms') or [])))
 
 LINT_REUSE_MIN = 30   # pre-commit right after the agent's own clean lint: one full lint, not two (33 s a kit commit)
 
@@ -2607,18 +2610,11 @@ def steps_registry():
         return {}
 
 
-def org_config(kit=KIT_DIR):
-    """org/kit.org.json (the org layer: a private repo at <kit>/org; a worktree reads the main clone's), {} when absent."""
-    for base in (kit, main_clone(kit)):
-        if base and osp.isfile(p := osp.join(base, 'org', 'kit.org.json')):
-            return load_json(p)[0] or {}
-    return {}
-
-
 def step(key, conf=None, kind=None, repos=(), run=None):
     """A setting's value: org < personal < conf (machine: kit.local.json by default) through the registry; never throws."""
-    return step_resolve(key, steps_registry(), local_config(KIT_DIR, 'kit.local.json') if conf is None else conf,
-                        {'kind': kind, 'repos': list(repos or []), 'run': run, 'org': org_config(), 'personal': local_config(KIT_DIR, PERSONAL_JSON)})['value']
+    ly = dict(config_layers(KIT_DIR))   # raw layers: the registry applies the order and the org _locks itself
+    return step_resolve(key, steps_registry(), ly['machine'] if conf is None else conf,
+                        {'kind': kind, 'repos': list(repos or []), 'run': run, 'org': ly['org'], 'personal': ly['personal']})['value']
 
 
 STEP_SITE = re.compile(r"(?:Get-KitStep|\bstep|\bstepOf)\(?\s*'((?:steps|ask|policy|tracker|tags|flags|formats|docs|testing|tasks)\.[\w.-]+)'")
@@ -2902,7 +2898,7 @@ def arch_lint(k):
         for n, c, _ in arch_lines(f, k.texts.get(f) or ''):
             if lrx and (ws := sorted({m.group(0).lower() for m in lrx.finditer(c)})):
                 probs.append(('ARCH-LESSON', f'{f}:{n}', f'names {", ".join(ws)}: a vendor / stack lesson goes in a rules/*.local.md'))
-    cfg, _ = load_json(osp.join(k.dir, 'skills', 'crafty', 'kit.local.json')) if osp.isfile(osp.join(k.dir, 'skills', 'crafty', 'kit.local.json')) else ({}, None)
+    cfg = local_config(k.dir, 'kit.local.json')
     orx = [lrx] + [re.compile(p, re.I) for p in voc.get('lessonOrg') or []] + org_term_rx((cfg or {}).get('orgTerms') or [] if isinstance(cfg, dict) else [])
     for n, c, _ in (arch_lines('LESSONS.md', k.texts.get('LESSONS.md') or '') if 'LESSONS.md' in base else []):
         if hits := [r for r in orx if r and r.search(c)]:
@@ -3114,11 +3110,11 @@ def words(s):   # CJK / kana / hangul: a word per character
     return len(re.findall(cjk, s)) + len(re.findall(r"[^\W_][\w'’.-]*", re.sub(cjk, ' ', s)))
 
 def commit_rx():   # commitStyle: conventional | free | <regex>
-    st = (load_json(osp.join(main_clone(KIT_DIR), 'skills', 'crafty', 'kit.local.json'))[0] or {}).get('commitStyle', 'conventional')
+    st = local_config(KIT_DIR, 'kit.local.json').get('commitStyle', 'conventional')
     return REQ_RX['conv'] if st == 'conventional' else r'\S' if st == 'free' else st
 
 def locale_terms():   # locale.proseTerms: {expected, recommended, ...: regex} for non-English texts
-    return ((load_json(osp.join(main_clone(KIT_DIR), 'skills', 'crafty', 'kit.local.json'))[0] or {}).get('locale') or {}).get('proseTerms') or {}
+    return (local_config(KIT_DIR, 'kit.local.json').get('locale') or {}).get('proseTerms') or {}
 
 def prose_check(kind, text, spec, banned):
     """Findings (strings) for one produced text of one kind."""
@@ -3505,6 +3501,28 @@ def retire_ports(kit):
     os.remove(pm)
     return out + ['ports-deployed.json: removed']
 
+def person_id(kit=KIT_DIR):
+    """The person this kit acts for (outcomes.ps1 Get-KitPersonId): tracker.owner, else the kit's git user.email, else the OS user."""
+    p = str((local_config(kit, 'kit.local.json').get('tracker') or {}).get('owner') or '')
+    if not p:
+        rc, out, _ = git(kit, 'config', 'user.email', timeout=10)
+        p = out.strip() if rc == 0 else ''
+    return (p or os.environ.get('USERNAME') or os.environ.get('USER') or '').lower()
+
+def stamp_standing_rules(kit):
+    """Standing rules approved before they were keyed to a person: this kit's person (owner 2026-12-01: never a teammate's kit)."""
+    p = kit_path('standing-rules')
+    d = state_read(p) or {}
+    rules = d.get('rules') or []
+    todo = [r for r in rules if isinstance(r, dict) and not r.get('person')]
+    if not todo:
+        return []
+    me = person_id(kit)
+    for r in todo:
+        r['person'] = me
+    state_write(p, {'rules': rules})
+    return [f'standing rules: {len(todo)} keyed to this kit\'s person']
+
 def cmd_migrate(a):
     """kitbag.py migrate: drops the retired install blocks from .git/info/exclude (shared by every worktree), deletes the
     files they listed that git no longer tracks (never a kit.local.json localOnly path), the install-use stamps
@@ -3512,6 +3530,7 @@ def cmd_migrate(a):
     (retire_ports). Idempotent; silent when done."""
     kit, done = KIT_DIR, []
     done += retire_ports(kit)
+    done += stamp_standing_rules(kit)
     rc, ex, _ = git(kit, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude', timeout=20)
     lines = read(ex).split('\n') if rc == 0 and ex and osp.isfile(ex) else []
     keep, listed, markers, inside = [], [], set(), False
@@ -3681,7 +3700,93 @@ def local_config_path(kit, fname):
                 return osp.join(base, 'skills', d, fname)
     return None
 
+ORG_PERSONAL = ('tracker.owner', 'memory', 'guard.writeRoots', 'setup.ownerOnly')   # person-keyed: never from the org layer (lib.ps1 KitOrgPersonal)
+
+def org_dir(kit):
+    """The org layer (README "Org layer"): KIT_ORG_DIR, else <kit>/org, else the main clone's."""
+    if os.environ.get('KIT_ORG_DIR'):
+        return os.environ['KIT_ORG_DIR']
+    own = osp.join(kit, 'org')
+    return own if osp.isdir(own) or not osp.isfile(osp.join(kit, '.git')) else osp.join(main_clone(kit), 'org')
+
+def merge_config(base, over):
+    """lib.ps1 Merge-KitConfig: objects per key, lists of named objects per name, else over wins."""
+    if base is None:
+        return over
+    if over is None:
+        return base
+    if isinstance(base, dict) and isinstance(over, dict):
+        out = dict(base)
+        for k, v in over.items():
+            out[k] = merge_config(out.get(k), v)
+        return out
+    named = lambda l: isinstance(l, list) and l and all(isinstance(x, dict) and x.get('name') for x in l)
+    if named(base) and named(over):
+        out = {}
+        for x in base + over:
+            out[x['name']] = merge_config(out.get(x['name']), x)
+        return list(out.values())
+    return over
+
+def org_config(kit=KIT_DIR):
+    """org/kit.org.json without the person-keyed settings; {} when there is no org layer."""
+    p = osp.join(org_dir(kit), 'kit.org.json')
+    oc = (load_json(p)[0] or {}) if osp.isfile(p) else {}
+    for key in ORG_PERSONAL:
+        *head, last = key.split('.')
+        node = oc
+        for h in head:
+            node = node.get(h) if isinstance(node, dict) else None
+        if isinstance(node, dict):
+            node.pop(last, None)
+    return oc
+
+def cfg_at(o, key):
+    for part in key.split('.'):
+        o = o.get(part) if isinstance(o, dict) else None
+    return o
+
+def config_layers(kit):
+    """[(layer, values)], last wins (lib.ps1 Resolve-KitConfig): org < personal (kit.personal.local.json) < machine (kit.local.json)."""
+    def raw(fname):
+        p = local_config_path(kit, fname)
+        v = (load_json(p)[0] or {}) if p else {}
+        return v if isinstance(v, dict) else {}
+    return [('org', org_config(kit)), ('personal', raw(PERSONAL_JSON)), ('machine', raw('kit.local.json'))]
+
+def resolve_config(layers):
+    """The merged config; a key in the org's "_locks" {key: reason} keeps the org value."""
+    eff = {}
+    for _, vals in layers:
+        eff = merge_config(eff, vals)
+    org = dict(layers)['org']
+    for key in (org.get('_locks') or {}):
+        *head, last = key.split('.')
+        node = eff
+        for h in head:
+            node = node.setdefault(h, {}) if isinstance(node.get(h), dict) or h not in node else {}
+        val = cfg_at(org, key)
+        if val is None:
+            node.pop(last, None)
+        else:
+            node[last] = val
+    return eff
+
+def settings_explain(key, kit=None):
+    """kitbag.py settings explain <key>: each layer's value and the winner (kit default = kit.example.json)."""
+    kit = kit or KIT_DIR
+    layers = config_layers(kit)
+    ex = load_json(osp.join(kit, 'skills', 'crafty', 'kit.example.json'))[0] or {}
+    org = dict(layers)['org']
+    lock = (org.get('_locks') or {}).get(key)
+    rows = [('kit', cfg_at(ex, key))] + [(n, cfg_at(v, key)) for n, v in layers]
+    won = 'org (locked)' if lock is not None and cfg_at(org, key) is not None else next((n for n, v in reversed(rows) if v is not None), 'none')
+    return {'key': key, 'layers': [{'layer': n, 'value': v} for n, v in rows], 'winner': won, 'locked': lock,
+            'value': cfg_at(resolve_config(layers), key) if won != 'kit' else cfg_at(ex, key)}
+
 def local_config(kit, fname):
+    if fname == 'kit.local.json':
+        return resolve_config(config_layers(kit))
     p = local_config_path(kit, fname)
     return (load_json(p)[0] or {}) if p else {}
 
@@ -3919,7 +4024,7 @@ ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse'}, {
   'flow': (set(), set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds'}, {'--kind', '--fit', '--code'}, False),
   'budget': (set(), set(), False), 'migrate': (set(), set(), False), 'sections': ({'--fix'}, set(), False),
   'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click'}, False), 'parity': ({'--json'}, {'--n'}, False)}
-NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults', 'settings', 'doc')   # positionals: files, verbs or names, never a kit dir
+NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults', 'settings', 'doc', 'rules')   # positionals: files, verbs or names, never a kit dir
 COMMANDS = {'lint': cmd_lint, 'flow': cmd_flow, 'audit': audit_main, 'prose': cmd_prose, 'budget': cmd_budget, 'migrate': cmd_migrate, 'sections': cmd_sections, 'state': cmd_state, 'ui-check': cmd_ui_check, 'parity': cmd_parity}
 
 def parse_opts(a, valued=()):

@@ -3,7 +3,7 @@
 # process-gate: Test-KitProcessGate (devtools.py process_gate is the python twin). Kind process-gate: verbs = gate names
 # (promote merge finish bugFix mrBody); built-ins testingDocs (promote here; devtools.py: merge, finish, mrBody) and reproRow (bugFix, devtools.py).
 # process.gates.<gate>: unset = pass · builtin:<name> · a command line (payload JSON on stdin, exit 0 = pass, stdout = why).
-# Sections: L7 steps · L47 gate · L107 process docs · L173 waits · L197 api budget
+# Sections: L7 steps · L42 gate · L102 process docs · L168 waits · L192 api budget · L217 deploy words
 # ---- steps: step / policy switches (skills/bossy/steps.registry.json _readme; kitbag.py step_resolve: tests/steps-vectors.json)
 $script:KitStepReg = try { (Get-Content -LiteralPath (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'bossy/steps.registry.json') -Raw -ErrorAction Stop | ConvertFrom-Json).steps } catch { $null }
 function Get-KitDot($O, [string]$Path) { foreach ($p in $Path -split '\.') { if ($null -eq $O) { return $null }; $O = Get-KitMember $O $p }; if ("$O" -eq '' -and $O -isnot [array]) { $null } else { , $O } }
@@ -35,14 +35,9 @@ function Resolve-KitStep([string]$Key, $Reg, $Conf, $Ctx) {
   if ($lock -and $src -like 'org*') { $src += " (locked: $lock)" }
   [pscustomobject]@{ value = $val; source = $src; class = $cls; refused = $refused; replacement = $(if ("$val" -ceq 'off' -and $e.off.say) { "$($e.off.say)" } else { '' }) }
 }
-# the org (org/kit.org.json) and personal (skills/crafty/kit.personal.local.json) layers: the kit's own, else the main clone's
-function Get-KitLayerConfig([string]$Rel) { if (-not $script:KitLayerCfg) { $script:KitLayerCfg = @{} }; if (-not $script:KitLayerCfg.ContainsKey($Rel)) { $script:KitLayerCfg[$Rel] = $null
-    foreach ($f in @((Join-Path $KitConf.Kit $Rel), (Join-Path (Split-Path (Split-Path (Split-Path $__cfgFile))) $Rel))) {
-      if (Test-Path -LiteralPath $f) { try { $script:KitLayerCfg[$Rel] = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json } catch { Write-Warning "ignoring $f (invalid JSON): $_" }; break } } }
-  $script:KitLayerCfg[$Rel] }
 # a setting's value for this kit; -Info: value, source, class, refused, replacement
 function Get-KitStep([Parameter(Mandatory)][string]$Key, [string]$Kind = '', [string[]]$Repos = @(), $Run, [switch]$Info) {
-  $r = Resolve-KitStep $Key $script:KitStepReg $__cfg @{ kind = $Kind; repos = $Repos; run = $Run; org = (Get-KitLayerConfig 'org/kit.org.json'); personal = (Get-KitLayerConfig 'skills/crafty/kit.personal.local.json') }; if ($Info) { $r } else { $r.value }
+  $r = Resolve-KitStep $Key $script:KitStepReg $__cfgMachine @{ kind = $Kind; repos = $Repos; run = $Run; org = $__orgCfg; personal = $__personal }; if ($Info) { $r } else { $r.value }   # lib.ps1's raw layers
 }
 # ---- gate: process gates, a bounded stdin command
 # steps.buildy.merge: auto (default: agents merge after review, CI, local loop) | mr-only (ROUTER "MR only": no agent merges)
@@ -218,4 +213,47 @@ function Get-KitApiBeatFlag([string]$Ledger) {
   $cap = [double](Get-KitParam 'supervise.apiCallsPerBeat'); if ($calls.Count -le $cap) { return }
   $top = @($calls | Group-Object { ($_ -split ' ', 3)[2] } | Sort-Object Count -Descending | Select-Object -First 3 | ForEach-Object { "$($_.Name) $($_.Count)" })
   [pscustomobject]@{ level = 'WATCH'; what = "API budget: $($calls.Count) host / tracker adapter verbs this beat (supervise.apiCallsPerBeat $cap): $($top -join ', ')"; action = 'Cache or back off the top caller (kitty kind fix); raise the cap in kit.local.json only for a real need.' }
+}
+# ---- deploy words: single use, pins (decide check, deploy holds / merge / run / schedule)
+# single-use words (owner 2026-11-25): a used event (decisions log) or usedAt on its record ends it; id -> the agent that used it
+function Get-KitUsedWords([datetime]$Since = [datetime]'2000-01-01') {
+  $u = @{}
+  foreach ($l in @(Read-KitLog decisions-log $Since | Where-Object { $_.event -eq 'used' -and $_.id })) { $u["$($l.id)"] = "$($l.usedBy)" }
+  foreach ($f in @(Read-KitJsonFiles (Get-KitPath decisions) | Where-Object { $_.usedAt -and $_.id })) { $u["$($f.id)"] = "$($f.usedBy)" }
+  $u
+}
+# an MR ref, URL or group/repo!n -> repo!n (bossy.ps1 ConvertTo-MrRef when loaded)
+function ConvertTo-KitPinRef([string]$R) { if (Get-Command ConvertTo-MrRef -ErrorAction SilentlyContinue) { ConvertTo-MrRef $R } else { $R.Trim() -replace '^[\w./-]+/(?=[\w.-]+!\d+$)' } }
+# a word's pin: commit (-Commit, "pinned at / commit <sha>"), MRs (-Mrs, refs in a yes); per clause (; , but) refs after "except /
+# without / not" or before "not included / excluded" are out; full: deploys.md "Full"
+function Get-KitDeployWordPin($D) {
+  $ans = "$($D.answer)"; $sha = "$($D.commit)".Trim().ToLowerInvariant(); $rx = '(?:https?://\S+?/-/merge_requests/\d+|https?://\S+?/pull/\d+|[\w./-]*![0-9]+)'
+  if (-not $sha -and $ans -match '(?i)\b(?:pinned\s+(?:at|to)|pin|commit|sha|head)\s+((?=[0-9a-f]*\d)[0-9a-f]{7,40})\b') { $sha = $Matches[1].ToLowerInvariant() }
+  $in = @(@($D.mrs) | Where-Object { $_ } | ForEach-Object { ConvertTo-KitPinRef "$_" }); $out = @()
+  $refsOf = { param($s) @([regex]::Matches($s, $rx) | ForEach-Object { ConvertTo-KitPinRef $_.Value }) }
+  foreach ($cl in @($ans -split '[;\r\n,]|\bbut\b')) { if (-not (& $refsOf $cl).Count) { continue }
+    $ng = [regex]::Match($cl, '(?i)\b(not included|excluded?|left out|skipped|excluding|except|without|leave out|skip|do not deploy|not)\b(?!\s+(wait|urgent|now)\b)')
+    if (-not $ng.Success) { $in += & $refsOf $cl }
+    elseif ($ng.Value -match '(?i)^(not included|excluded?|left out|skipped)$') { $out += & $refsOf $cl }
+    else { $in += & $refsOf $cl.Substring(0, $ng.Index); $out += & $refsOf $cl.Substring($ng.Index) } }
+  $pd = [bool]($sha -or $in.Count -or $out.Count)
+  [pscustomobject]@{ commit = $sha; mrs = @($in | Select-Object -Unique); not = @($out | Select-Object -Unique); pinned = $pd; full = (-not $pd -and $ans -match '(?i)^\W*(yes\W+)?(deploy\s+\S+\s+)?full\W*$|\bfull\s+deploy' -and $ans -notmatch '(?i)\b(not|no|never|don''?t|without|skip|except)\b(\W+\w+){0,3}?\W+full\b') }
+}
+# decide check: why a found word does not serve (used, or asked MRs / commit outside its pin), else $null; -Commit = the pin (7+
+# prefix); an older commit: deploy merge -Commit checks ancestry
+function Get-KitWordBlock($D, [string[]]$WantMrs, [string]$Commit, [datetime]$Since, [string]$Agent) {
+  $ub = (Get-KitUsedWords $Since)["$($D.id)"]; if ($D.usedAt -and -not $ub) { $ub = "$($D.usedBy)" }   # used: its deploy agent only, by name (never unknown / guard), live on the board (2026-11-25)
+  $own = $Agent -and $Agent -notin 'unknown', 'guard' -and $ub -eq $Agent -and @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { "$($_.agent)" -eq $Agent -and $_.status -ne 'left' }).Count
+  if (($D.usedAt -or $null -ne $ub) -and -not $own) { return "$($D.id) already used$(if ($D.usedAt) { " by $($D.usedBy) at $($D.usedAt)" })" }
+  $pn = Get-KitDeployWordPin $D; $po = @($WantMrs | Where-Object { -not (Test-KitDeployPinCovers $pn $_) }); $c = "$Commit".ToLowerInvariant()
+  if ($po.Count -or ($c -and $pn.commit -and ($c.Length -lt 7 -or -not ($c.StartsWith($pn.commit, [StringComparison]::Ordinal) -or $pn.commit.StartsWith($c, [StringComparison]::Ordinal))))) { "$($D.id) pinned ($(@(@($pn.commit) + @($pn.mrs) | Where-Object { $_ }) -join ', ')), not $(@(@($po) + @($Commit) | Where-Object { $_ }) -join ', ')" }
+}
+# the WORD line's pin part
+function Format-KitWordPin($D) { $pn = Get-KitDeployWordPin $D; if ($pn.pinned) { " | pin: $(@(@($pn.commit) + @($pn.mrs) | Where-Object { $_ }) -join ', ')$(if (@($pn.not).Count) { "; not $(@($pn.not) -join ', ')" }) only" } elseif ($pn.full) { ' | mode: full' } }
+# an MR in a pin's lists ("!12" matches any repo's !12); a commit pin: deploy merge checks it
+function Test-KitDeployPinCovers($Pin, [string]$Mr) {
+  $cn = { param($x) if (Get-Command Get-CanonMr -ErrorAction SilentlyContinue) { Get-CanonMr $x } else { $x } }   # adapters/deploys.ps1: repo aliases
+  $m = & $cn (ConvertTo-KitPinRef $Mr); $hit = { param($r) $c = & $cn "$r"; $c -eq $m -or ($c -like '!*' -and $m -like "*$c") }
+  if (@($Pin.not | Where-Object { & $hit $_ }).Count) { return $false }
+  -not @($Pin.mrs).Count -or [bool]@($Pin.mrs | Where-Object { & $hit $_ }).Count
 }

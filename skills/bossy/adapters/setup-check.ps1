@@ -7,7 +7,7 @@ Layers, presets, services, new teammate: SETUP.md.
 Inputs: kit.local.json (repos, localEnv, runtimes, devices, media, models, gate, pool, localOnly, setup {presets, checks, mcp, ownerOnly}), built-in presets below
 Outputs: text (-Json: rows). Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L13 machine+presets · L140 check · L260 services · L384 template · L447 backup
+Sections: L13 machine+presets · L140 check · L262 services · L386 template · L449 backup
 #>
 #Requires -Version 7
 # ---- machine+presets: RAM, cores, GPU, disk -> a preset class; recommended counts (SETUP.md "Presets")
@@ -151,6 +151,7 @@ function Get-KitSetupRoot { $gd = "$(git -C $KitConf.Kit rev-parse --path-format
 function Get-KitSetupItems([int[]]$Layer, [switch]$Quick) {
   $items = [Collections.Generic.List[object]]::new(); $kit = Get-KitSetupRoot
   $cfg = if (Test-Path -LiteralPath $KitConf.ConfigFile) { try { Read-KitText $KitConf.ConfigFile | ConvertFrom-Json } catch { $null } }
+  $orgCfg = Read-KitOrgConfig $KitConf.OrgDir; if ($cfg -and $orgCfg) { $cfg = Merge-KitConfig $orgCfg $cfg }   # repos, git host: the org layer's
   $add = { param([int]$l, $id, $st, $what, $fix) if (-not $Layer -or $l -in $Layer) { $items.Add([pscustomobject]@{ layer = $l; id = $id; status = $st; what = $what; fix = "$fix" }) } }
   $has = { param($n) [bool](Get-Command $n -ErrorAction SilentlyContinue) }
   $inst = if ($IsWindows) { 'winget install' } elseif ($IsMacOS) { 'brew install' } else { 'apt install' }
@@ -159,8 +160,9 @@ function Get-KitSetupItems([int[]]$Layer, [switch]$Quick) {
   & $add 0 'L0.config' $(if ($cfg) { 'PASS' } else { 'MISSING' }) 'skills/crafty/kit.local.json' "bossy.ps1 $rest"
   $ex = try { Read-KitText (Join-Path $kit 'skills/crafty/kit.example.json') | ConvertFrom-Json } catch { $null }
   foreach ($lf in @(Get-KitProps $ex.localFiles | Where-Object { $_.Name -notlike '_*' })) { & $add 0 'L0.localfile' $(if (Test-Path -LiteralPath (Join-Path $kit $lf.Name)) { 'PASS' } else { 'MISSING' }) $lf.Name "bossy.ps1 $rest; logins are per person, never copied" }
-  & $add 0 'L0.roles' $(if (Test-Path -LiteralPath (Join-Path $kit 'ROLES.local.md')) { 'PASS' } else { 'WARN' }) 'ROLES.local.md (role rules)' "bossy.ps1 $rest"
-  & $add 0 'L0.rules' $(if (@(Get-ChildItem (Join-Path $kit 'rules') -Filter '*.local.md' -ErrorAction SilentlyContinue).Count) { 'PASS' } else { 'WARN' }) 'rules/*.local.md (org + standing rules)' "bossy.ps1 $rest"
+  $ol = if (Get-Command Get-KitOrgLayer -ErrorAction SilentlyContinue) { Get-KitOrgLayer } else { [pscustomobject]@{ state = 'none'; repo = '' } }   # adapters/kit-admin.ps1
+  & $add 0 'L0.org' $(if ($ol.state -eq 'ok') { 'PASS' } elseif ($ol.state -eq 'none') { 'WARN' } else { 'MISSING' }) "org layer ($($ol.state)$(if ($ol.repo) { ": $($ol.repo)" }))" 'bossy.ps1 setup (clones / pulls it; README "Org layer")'
+  & $add 0 'L0.rules' $(if (@(Get-ChildItem (Join-Path $kit 'rules') -Filter '*.local.md' -ErrorAction SilentlyContinue).Count -or (Test-Path -LiteralPath (Join-Path $kit 'rules/org'))) { 'PASS' } else { 'WARN' }) 'rules/org (org layer) or rules/*.local.md (personal, standing rules)' "bossy.ps1 setup, or $rest"
   $lo = @($cfg.localOnly | Where-Object { $_ -and -not (Test-Path -LiteralPath (Join-Path $kit $_)) })
   & $add 0 'L0.localOnly' $(if ($lo) { 'WARN' } else { 'PASS' }) "localOnly paths$(if ($lo) { ' missing: ' + ($lo -join ', ') })" "bossy.ps1 $rest"
   & $add 0 'L0.state' $(if (Test-Path -LiteralPath (Join-Path $kit '.state/learning.jsonl')) { 'PASS' } else { 'WARN' }) '.state (lessons, decisions, outcomes, params)' "bossy.ps1 $rest; a new machine starts empty"

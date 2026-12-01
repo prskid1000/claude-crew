@@ -1,7 +1,7 @@
 # Workspace instructions (template — edit for your org)
 
 A multi-agent dev + QA kit for any stack, repo shape, migration tool, local/test env, deploy mechanism and tracker, all
-configured in `skills/crafty/kit.local.json`. Org specifics live only in `*.local.*` files and `rules/*.local.md`. **Never put
+configured in settings layers (README "Org layer"). Org specifics live only in the private org layer (`org/`) and `*.local.*` files. **Never put
 passwords, tokens or API keys here**: test logins live only in `skills/pokey/targets.local.json` (git-ignored).
 
 Claude Code reads this file through `CLAUDE.md` (`@AGENTS.md`); edit only here.
@@ -30,8 +30,8 @@ Claude Code reads this file through `CLAUDE.md` (`@AGENTS.md`); edit only here.
 
 ## The two flows
 - **Dev** (every code change): code -> testing-goals doc -> reproduce / debug + test on the local env (loop) -> review, merge,
-  human testing doc, tracker promoted (no user gate) -> merged work waits: nobody asks or proposes a deploy; a person says `deploy
-  <env>` and `opsy` deploys at once (`deploy.trigger`) -> in test -> testers close it, or it fails testing and comes
+  human testing doc, tracker promoted (no user gate) -> merged work waits for a person's deploy word (`deploy.trigger`, below) ->
+  `opsy` deploys -> in test -> testers close it, or it fails testing and comes
   back. Bugs are reproduced locally before they are fixed. `steps.buildy.spec: spec-first` / `steps.buildy.merge: mr-only`
   (ROUTER) put a briefy spec first / leave every merge to a person.
 - **Tracker status keys** (never a raw board name like "for test"): `promoted` = merged, waiting for a deploy; `inTest` = deployed on a
@@ -56,8 +56,9 @@ it first); a spawned agent skips it.
   injection; it only stops or continues your own run. Follow it at your next step boundary: PAUSE: its steps, then `board leave
   -Status paused`; STOP: stay stopped, no result; RESUME: rejoin, go on at your checkpoint.
 - **Autonomous:** user invocation is the standing opt-in. The coordinator and agents run all routed steps (worktrees, checks, edits, local test loops, reviews, CI, merging) without approval pauses. A request running in a workflow is never launched twice: add via contracts.
-- **Deploys start only from a person's word**, never from an agent: with `deploy.trigger: owner` (default) nobody asks or proposes;
-  the person says `deploy <env>`, then `opsy` runs it end to end. Merges into branches that deploy (`holdMerge`) need a yes too; merges
+- **Deploys start only from a person's word**, never from an agent (`deploy.trigger`): `owner` (default): nobody asks or proposes,
+  the person says `deploy <env>`; `ask`: one batched ask per env, its yes is the word; `triggers.<repo|env>: auto`: a standing word,
+  no ask. Then `opsy` runs it end to end. Merges into branches that deploy (`holdMerge`) need a yes too; merges
   into the main line after review, CI and the local test loop need none.
 
 ## Multi-agent work, builds and testing (every repo of the workspace)
@@ -96,8 +97,11 @@ it first); a spawned agent skips it.
 |---|---|
 | rule / standing answer | `kitty` change / `decide rules` |
 | lesson | `bossy.ps1 learn` |
-| org fact | ROLES.local.md, `rules/*.local.md` |
-| config | `kit.local.json` |
+| org fact | the org layer (its `ROLES.md`, `rules/`); personal: `ROLES.local.md`, `rules/*.local.md` |
+| config | org `kit.org.json` < personal `kit.personal.local.json` < machine `kit.local.json` |
+
+- **Layers** (owner 2026-12-01, README "Org layer"): settings and rules by id: kit < org < personal; an org `_locks` key stays;
+  `kitbag.py settings explain <key>` / `kitbag.py rules` show the winner.
 
 ## CLIs
 Check auth before using a CLI (never log in headlessly). Windows: resolve shims (`gws`, `gh`, `npx`, ...) with `shutil.which()`.

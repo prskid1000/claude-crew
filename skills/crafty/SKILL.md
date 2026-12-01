@@ -15,16 +15,16 @@ description: "Load when: you write, fix, test or ship code in a repo of this wor
 | `testing.md` | steps 2, 4-5 (impact map, proof per channel, tests: what, how, where, when) |
 | `ship.md` | steps 6-9 (MR, docs, tracker, merge, deploy batch; rules Ship, Tracker, Publish) |
 | `crafty.ps1` | steps 1-5, CI wait (`pipes`), the PreToolUse hook (`guard`) |
-| `guard_client.mjs`, `guard_server.ps1` | the PreToolUse hook: a warm `guard` (~0.1 s a call); `KIT_GUARD_WARM=0`: the plain path; a guard crash blocks the call (fail-closed), `KIT_GUARD_BYPASS=1` (owner only) lets it through; never by hand |
-| `lib.ps1` | dot-sourced by every kit script; never run by hand |
-| `flagged.ps1` | run by `lib.ps1` / `envy.ps1` for the calls pwsh logs a script for (hash, IPv4 list); never by hand |
+| `guard_client.mjs`, `guard_server.ps1` | the PreToolUse hook: a warm `guard`; `KIT_GUARD_WARM=0`: the plain path; a guard crash blocks the call (fail-closed), `KIT_GUARD_BYPASS=1` (owner only) lets it through; never by hand |
+| `lib.ps1`, `kit-config.mjs` | dot-sourced by every kit script / imported by node ones; never by hand |
+| `flagged.ps1` | run by `lib.ps1` / `envy.ps1` for calls pwsh would log; never by hand |
 | `devtools.py` | steps 6-7, rebase conflicts (`keepboth`) |
 | `adapters/*` | loaded by `lib.ps1` / `devtools.py`; a vendor one (tracker, git host, ci, report) only when config selects it |
 | `spec.mjs` | step 4: `check -Step test` runs it for a web project with no unit-test target |
 | `module-audit.md` | `revy` kind module (`devtools.py findings`) |
 | `kit.example.json` | setup (`bossy.ps1 setup -WriteLocal`; keys: README "Configuration"); `_paths`: every state path |
 | `parity.json` | a new adapter verb (AGENTS.md "Parity"; `kitbag.py parity`) |
-| `vocab.json` | built-in defaults (statuses, tracker vendor ids and links, testing docs); config keys override them |
+| `vocab.json` | built-in defaults (statuses, tracker vendor ids and links, testing docs); config overrides them |
 
 ## Steps (every devy; your brief wins where it differs)
 ```powershell

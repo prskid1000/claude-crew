@@ -75,7 +75,7 @@ Non-negotiables:
   A to-do or what-is-left list: `kitbag.py state todo add|done <file> <code> ...` (`- [ ] <code> · <desc> · <ref>`).
 - Never log in to a CLI, never print or copy a value from a `*.local.*` file; org values you cannot derive go to the lead as ASK
   lines. Evidence or it is not a finding; unproven -> "candidate".
-- Keep the kit generic (org specifics -> `kit.local.json`, `rules/*.local.md`); parts: `kit-admin.md`
+- Keep the kit generic (org specifics -> the org layer `org/`, README "Org layer"; never pushed to the kit); parts: `kit-admin.md`
   "Parts" (no aliases); `main` is protected: fast-forward only.
 - Edits: the Edit tool first; a scripted one uses absolute paths, full command names (no short helpers), distinct variable
   names and keeps the file's line endings (CRLF too); a new file: the Write tool, never a Bash heredoc (crafty Rules "Text

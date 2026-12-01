@@ -27,8 +27,8 @@ adapter sits in its skill's `adapters/` and runs only when config selects it.
   step reads it; scripts are run (their header prints usage), never named as text to read.
 - **Reached from the root** [REACH-NONE, REACH-MENTION]: CLAUDE.md -> ROUTER.md -> skill / workflow / agent -> its Files
   row; mentions do not count; every edge has its reason.
-- **Generic** [ORG-TERM, RETIRED-WORD]: no org, product, tenant, host, id, person, local path or assumed stack; org values -> `kit.local.json`,
-  org rules -> `rules/*.local.md`, org lessons -> `LESSONS.local.md` [LESSONS-ORG].
+- **Generic** [ORG-TERM, RETIRED-WORD]: no org, product, tenant, host, id, person, local path or assumed stack; org values, rules, roles,
+  lessons -> the org layer (README "Org layer") [LESSONS-ORG]; a person's -> `*.local.*`.
 - **Neutral** [ARCH-*, `lint-vocab.json`]: defaults off / none; vendor calls in `adapters/`; Windows calls checked.
   A changed default = a `kitbag.py migrate` LEGACY_DEFAULTS row.
 
