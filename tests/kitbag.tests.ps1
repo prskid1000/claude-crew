@@ -190,7 +190,7 @@ if ($IsWindows) {
     $wdS = Start-Process $pwshExe -ArgumentList '-NoProfile', '-Command', "& '$pwshExe' -NoProfile -File '$wdT/kit-tests.ps1' -Area slow$(if ($wdHow -eq 'detached') { ' -Detached' })" @TkHide -PassThru
     for ($i = 0; $i -lt 5 * (Get-TestBound 60) -and -not (Test-Path "$wdT/area.pid"); $i++) { Start-Sleep -Milliseconds 200 }   # a loaded full run started the area after 30 s ("starter:no area")
     $wdA = [int]"$(Get-Content "$wdT/area.pid" -ErrorAction SilentlyContinue)"; $wdP = [int](Get-CimInstance Win32_Process -Filter "ProcessId=$wdA").ParentProcessId
-    Stop-Process -Id $(if ($wdHow -eq 'run') { $wdP } else { $wdS.Id }) -Force
+    $wdKill = if ($wdHow -eq 'run') { $wdP } else { $wdS.Id }; if ($wdKill -gt 0) { Stop-Process -Id $wdKill -Force -ErrorAction SilentlyContinue }   # no area pid (never started): pid 0 is Idle, the check below fails by name
     $wdGone = $false; for ($i = 0; $i -lt $(if ($wdHow -eq 'detached') { 16 } else { 60 }) -and -not $wdGone; $i++) { Start-Sleep -Milliseconds 500; $wdGone = -not @(Get-Process -Id $wdA, $wdP -ErrorAction SilentlyContinue).Count }
     if (-not $wdGone) { Stop-Process -Id $wdA, $wdP -Force -ErrorAction SilentlyContinue }
     "${wdHow}:$(if ($wdA -le 0) { 'no area' } else { $wdGone })" }
