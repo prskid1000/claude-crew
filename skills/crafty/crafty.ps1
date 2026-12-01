@@ -20,7 +20,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
 Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1830 dir · L1840 checkpoint ·
-  L1880 prior · L1919 tracker · L1941 task spec · L2144 scope · L2192 host
+  L1881 prior · L1920 tracker · L1942 task spec · L2145 scope · L2193 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -1859,20 +1859,21 @@ $c.decisions = @(Get-ChildItem (Get-KitPath decisions) -Filter '*.json' -ErrorAc
 Write-KitState $jf $c
 # compact for the resumer's context: last 8 steps and 6 notes, the worktree once (head sha per row)
 $ckRows = @($c.steps); $ckOld = [Math]::Max(0, $ckRows.Count - 8); $ckNotes = @($c.notes | Where-Object { $_ }); $ckNoteOld = [Math]::Max(0, $ckNotes.Count - 6)
-$md = @("# Checkpoint: $Agent (run ``$($c.run)``)", "**Result:** Next: $($c.next) (start here; the steps below are done: verify, never redo) · $($c.updated)", '', "## Done$(if ($ckOld) { " (last 8; $ckOld earlier: $(@($ckRows[0..($ckOld - 1)] | ForEach-Object step | Select-Object -Unique) -join ', '))" })", '') +
-  @(Format-KitMdTable 'At', 'Step', 'Item', 'Evidence', 'Head' @($ckRows | Select-Object -Skip $ckOld | ForEach-Object { , @($(if ($_.at -is [datetime]) { $_.at.ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) } else { "$($_.at)".Substring(0, [Math]::Min(16, "$($_.at)".Length)).Replace('T', ' ') }), $_.step, $_.item, $_.evidence, $_.head) })) +
-  @('', '## Open', '', "**Worktrees:** $(@($c.worktrees) -join ', ')", "**Leases:** $(@($c.leases) -join ', ')", "**Decisions pending:** $(@($c.decisions) -join ', ')") +
-  @(if ($ckNotes) { '', "## Notes$(if ($ckNoteOld) { " (last 6)" })", ''; @($ckNotes | Select-Object -Skip $ckNoteOld | ForEach-Object { "- $_" }) })
+$ckData = @{ agent = $Agent; run = "$($c.run)"; next = "$($c.next)"; updated = "$($c.updated)"; older = $(if ($ckOld) { $ckOld } else { '' }); olderSteps = @(if ($ckOld) { @($ckRows[0..($ckOld - 1)] | ForEach-Object { "$($_.step)" } | Select-Object -Unique) })   # formats/resume-brief.json
+  steps = @($ckRows | Select-Object -Skip $ckOld | ForEach-Object { @{ at = Get-KitMdCell $(if ($_.at -is [datetime]) { $_.at.ToString('yyyy-MM-dd HH:mm', [Globalization.CultureInfo]::InvariantCulture) } else { "$($_.at)".Substring(0, [Math]::Min(16, "$($_.at)".Length)).Replace('T', ' ') })
+    step = Get-KitMdCell $_.step; item = Get-KitMdCell $_.item; evidence = Get-KitMdCell $_.evidence; head = Get-KitMdCell $_.head } })
+  worktrees = @($c.worktrees | ForEach-Object { "$_" }); leases = @($c.leases | ForEach-Object { "$_" }); decisions = @($c.decisions | ForEach-Object { "$_" }); notes = @($ckNotes | Select-Object -Skip $ckNoteOld | ForEach-Object { "$_" }); notesOld = [bool]$ckNoteOld }
+$ckDocs = Format-KitDoc -Many @(@{ kind = 'resume-brief'; data = @{ label = 'Checkpoint' } + $ckData }; if ($Brief) { @{ kind = 'resume-brief'; data = @{ label = 'Resume brief' } + $ckData } })
 # hand-written text above <!-- checkpoint --> is kept; the generated part follows it
 $ckPrev = if (Test-Path -LiteralPath $mf) { [IO.File]::ReadAllText($mf) } else { '' }
 $own0 = if ($ckPrev -match '<!-- checkpoint -->') { ($ckPrev -split '<!-- checkpoint -->')[0] } elseif ($ckPrev -notmatch '^# Checkpoint: ') { $ckPrev }
-Write-KitAtomic $mf ("$(if ("$own0".Trim()) { "$("$own0".TrimEnd())`n`n" })<!-- checkpoint -->`n" + ($md -join "`n") + "`n")
+Write-KitAtomic $mf ("$(if ("$own0".Trim()) { "$("$own0".TrimEnd())`n`n" })<!-- checkpoint -->`n" + $ckDocs[0] + "`n")
 if ($Brief) { $briefOld = if (Test-Path -LiteralPath $Brief) { [IO.File]::ReadAllText($Brief) } else { '' }
   # an existing brief without the marker is hand-written: never overwritten, the stub goes next to it
   $briefOut = if ($briefOld -and $briefOld -notmatch '<!-- checkpoint -->' -and $briefOld -notmatch '^# Resume brief: \S+ \(run `[^`]*`\)\r?\n\*\*Result:\*\* Next: ') {   # an older generated one (no marker) is still refreshed
     [IO.Path]::ChangeExtension($Brief, '.generated.md') } else { $Brief }
   $own = if ($briefOut -eq $Brief -and $briefOld -match '<!-- checkpoint -->') { ($briefOld -split '<!-- checkpoint -->')[0] } else { '' }
-  Write-KitAtomic $briefOut ("$(if ($own.Trim()) { "$($own.TrimEnd())`n`n" })<!-- checkpoint -->`n# Resume brief: $Agent (run ``$($c.run)``)`n" + ($md[1..($md.Count - 1)] -join "`n") + "`n")
+  Write-KitAtomic $briefOut ("$(if ($own.Trim()) { "$($own.TrimEnd())`n`n" })<!-- checkpoint -->`n" + $ckDocs[1] + "`n")
   "resume brief: $Brief$(if ($briefOut -ne $Brief) { " (hand-written: kept; checkpoint part in $briefOut)" }) (board leave -Handoff $Brief)" }
 "checkpoint $Agent`: $Step done -> next $($c.next) ($mf)"
 }

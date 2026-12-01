@@ -2,7 +2,7 @@
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
 Sections: L12 paths · L98 state · L179 config · L314 OS · L523 leases · L967 status · L1158 tracker · L1481 prior ·
-  L1500 ask bugs · L1701 git-host · L1906 kitlog · L2018 params · L2329 entry-scripts
+  L1500 ask bugs · L1702 git-host · L1907 kitlog · L2019 params · L2330 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -1625,8 +1625,10 @@ function ConvertFrom-KitMdInline([string]$Text) {
 # rows: , @(cells)
 function Format-KitMdTable([string[]]$Head, $Rows) {
   "| $($Head -join ' | ') |"; "|$('---|' * $Head.Count)"
-  foreach ($r in @($Rows)) { "| $(@($r | ForEach-Object { $s = ("$_" -replace '[\r\n]+', ' ' -replace '\|', '\|').Trim(); if ($s) { $s } else { '—' } }) -join ' | ') |" }
+  foreach ($r in @($Rows)) { "| $(@($r | ForEach-Object { Get-KitMdCell $_ }) -join ' | ') |" }
 }
+# one markdown table cell: one line, pipes escaped, empty -> — (engine callers pass cells through it)
+function Get-KitMdCell($Text) { $s = ("$Text" -replace '[\r\n]+', ' ' -replace '\|', '\|').Trim(); if ($s) { $s } else { '—' } }
 # "A: <label> — <trade-off>" -> the native question tools' shape
 function Get-KitDecisionChoices([string[]]$Options, [string]$Recommend) {
   foreach ($o in $Options) {
@@ -1641,12 +1643,11 @@ function Get-KitDecisionOrder($d) {
   @($ch | Where-Object recommended) + @($ch | Where-Object { -not $_.recommended })
 }
 # contracts note, and the fallback for a CLI with no question tool
-function Format-KitDecision($d) {
-  $mr = @($d.mrs | Where-Object { $_ })
-  "## DECISION NEEDED $($d.id) ($($d.agent), item $($d.item))$(if ($d.task) { " [Task: $($d.task)]" })$(if ($mr.Count) { " [MRs: $($mr -join ', ')]" })"
-  "**Question:** $($d.question)"; "**Blocking:** $(if ($d.blocking -eq $false) { 'no (FYI): the item goes on' } else { "yes: item $($d.item) waits" })"; ''
-  Format-KitMdTable 'Option', 'Choice', 'Trade-off' @(foreach ($c in Get-KitDecisionOrder $d) { , @("$($c.key)$(if ($c.recommended) { ' (recommended)' })", $c.label, $c.description) })
-  ''; "**Recommended:** $(if ($d.recommend) { $d.recommend } else { 'none' })"; '**Answer:** pending (the coordinator appends it below)'
+function Format-KitDecision($d) { Format-KitDoc decision-request (ConvertTo-KitDecisionRequestData $d) }   # formats/decision-request.json
+function ConvertTo-KitDecisionRequestData($d) {
+  @{ id = "$($d.id)"; agent = "$($d.agent)"; item = "$($d.item)"; task = "$($d.task)"; mrs = @($d.mrs | Where-Object { $_ } | ForEach-Object { "$_" }); question = "$($d.question)"
+    fyi = ($d.blocking -eq $false); recommend = "$($d.recommend)"
+    options = @(foreach ($c in Get-KitDecisionOrder $d) { @{ key = Get-KitMdCell "$($c.key)$(if ($c.recommended) { ' (recommended)' })"; label = Get-KitMdCell $c.label; tradeoff = Get-KitMdCell $c.description } }) }
 }
 # numbered so the owner answers "1 A, 2 B"
 function Format-KitFyiList($Decisions) {

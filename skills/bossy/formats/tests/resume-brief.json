@@ -1,0 +1,165 @@
+{
+ "points": [
+  10,
+  50,
+  90
+ ],
+ "data": {
+  "first": {
+   "run": "kitty-x",
+   "olderSteps": [],
+   "decisions": [],
+   "worktrees": [
+    "D:/wt/a"
+   ],
+   "leases": [],
+   "older": "",
+   "agent": "kitty-1",
+   "notesOld": false,
+   "next": "commit",
+   "notes": [],
+   "steps": [
+    {
+     "at": "2026-12-01 10:00",
+     "head": "abc1234",
+     "item": "T1",
+     "step": "s1",
+     "evidence": "ev \\| 1"
+    }
+   ],
+   "label": "Checkpoint",
+   "updated": "2026-12-01T10:00:00.000Z"
+  },
+  "long": {
+   "run": "r2",
+   "olderSteps": [
+    "s1",
+    "s2",
+    "s3"
+   ],
+   "decisions": [
+    "dec-1"
+   ],
+   "worktrees": [
+    "D:/wt/a",
+    "D:/wt/b"
+   ],
+   "leases": [
+    "web",
+    "db"
+   ],
+   "older": 3,
+   "agent": "devy-2",
+   "notesOld": true,
+   "next": "the next check",
+   "notes": [
+    "12-01 10:03 note 3 | pipe",
+    "12-01 10:04 note 4 | pipe",
+    "12-01 10:05 note 5 | pipe",
+    "12-01 10:06 note 6 | pipe",
+    "12-01 10:07 note 7 | pipe",
+    "12-01 10:08 note 8 | pipe"
+   ],
+   "steps": [
+    {
+     "at": "2026-12-01 09:30",
+     "head": "—",
+     "item": "T4",
+     "step": "s4",
+     "evidence": "—"
+    },
+    {
+     "at": "2026-12-01 09:30",
+     "head": "abc1234",
+     "item": "T5",
+     "step": "s5",
+     "evidence": "ev \\| 5"
+    },
+    {
+     "at": "2026-12-01 09:30",
+     "head": "—",
+     "item": "—",
+     "step": "s6",
+     "evidence": "—"
+    },
+    {
+     "at": "2026-12-01 09:30",
+     "head": "abc1234",
+     "item": "T7",
+     "step": "s7",
+     "evidence": "ev \\| 7"
+    },
+    {
+     "at": "2026-12-01 09:30",
+     "head": "—",
+     "item": "T8",
+     "step": "s8",
+     "evidence": "—"
+    },
+    {
+     "at": "2026-12-01 09:30",
+     "head": "abc1234",
+     "item": "—",
+     "step": "s9",
+     "evidence": "ev \\| 9"
+    },
+    {
+     "at": "2026-12-01 09:30",
+     "head": "—",
+     "item": "T10",
+     "step": "s10",
+     "evidence": "—"
+    },
+    {
+     "at": "2026-12-01 09:30",
+     "head": "abc1234",
+     "item": "T11",
+     "step": "s11",
+     "evidence": "ev \\| 11"
+    }
+   ],
+   "label": "Resume brief",
+   "updated": "u"
+  },
+  "short": {
+   "run": "",
+   "olderSteps": [],
+   "decisions": [],
+   "worktrees": [
+    ""
+   ],
+   "leases": [
+    ""
+   ],
+   "older": "",
+   "agent": "a",
+   "notesOld": false,
+   "next": "none",
+   "notes": [
+    "one"
+   ],
+   "steps": [
+    {
+     "at": "short",
+     "head": "—",
+     "item": "T2",
+     "step": "s2",
+     "evidence": "—"
+    }
+   ],
+   "label": "Resume brief",
+   "updated": "x"
+  }
+ },
+ "golden": {
+  "first@10:markdown": "# Checkpoint: kitty-1 (run `kitty-x`)\n**Result:** Next: commit (start here; the steps below are done: verify, never redo) · 2026-12-01T10:00:00.000Z\n\n## Done\n\n| At | Step | Item | Evidence | Head |\n|---|---|---|---|---|\n| 2026-12-01 10:00 | s1 | T1 | ev \\| 1 | abc1234 |\n\n## Open\n\n**Worktrees:** D:/wt/a\n**Leases:** \n**Decisions pending:** ",
+  "first@50:markdown": "# Checkpoint: kitty-1 (run `kitty-x`)\n**Result:** Next: commit (start here; the steps below are done: verify, never redo) · 2026-12-01T10:00:00.000Z\n\n## Done\n\n| At | Step | Item | Evidence | Head |\n|---|---|---|---|---|\n| 2026-12-01 10:00 | s1 | T1 | ev \\| 1 | abc1234 |\n\n## Open\n\n**Worktrees:** D:/wt/a\n**Leases:** \n**Decisions pending:** ",
+  "first@90:markdown": "# Checkpoint: kitty-1 (run `kitty-x`)\n**Result:** Next: commit (start here; the steps below are done: verify, never redo) · 2026-12-01T10:00:00.000Z\n\n## Done\n\n| At | Step | Item | Evidence | Head |\n|---|---|---|---|---|\n| 2026-12-01 10:00 | s1 | T1 | ev \\| 1 | abc1234 |\n\n## Open\n\n**Worktrees:** D:/wt/a\n**Leases:** \n**Decisions pending:** ",
+  "long@10:markdown": "# Resume brief: devy-2 (run `r2`)\n**Result:** Next: the next check (start here; the steps below are done: verify, never redo) · u\n\n## Done (last 8; 3 earlier: s1, s2, s3)\n\n| At | Step | Item | Evidence | Head |\n|---|---|---|---|---|\n| 2026-12-01 09:30 | s4 | T4 | — | — |\n| 2026-12-01 09:30 | s5 | T5 | ev \\| 5 | abc1234 |\n| 2026-12-01 09:30 | s6 | — | — | — |\n| 2026-12-01 09:30 | s7 | T7 | ev \\| 7 | abc1234 |\n| 2026-12-01 09:30 | s8 | T8 | — | — |\n| 2026-12-01 09:30 | s9 | — | ev \\| 9 | abc1234 |\n| 2026-12-01 09:30 | s10 | T10 | — | — |\n| 2026-12-01 09:30 | s11 | T11 | ev \\| 11 | abc1234 |\n\n## Open\n\n**Worktrees:** D:/wt/a, D:/wt/b\n**Leases:** web, db\n**Decisions pending:** dec-1\n\n## Notes (last 6)\n\n- 12-01 10:03 note 3 | pipe\n- 12-01 10:04 note 4 | pipe\n- 12-01 10:05 note 5 | pipe\n- 12-01 10:06 note 6 | pipe\n- 12-01 10:07 note 7 | pipe\n- 12-01 10:08 note 8 | pipe",
+  "long@50:markdown": "# Resume brief: devy-2 (run `r2`)\n**Result:** Next: the next check (start here; the steps below are done: verify, never redo) · u\n\n## Done (last 8; 3 earlier: s1, s2, s3)\n\n| At | Step | Item | Evidence | Head |\n|---|---|---|---|---|\n| 2026-12-01 09:30 | s4 | T4 | — | — |\n| 2026-12-01 09:30 | s5 | T5 | ev \\| 5 | abc1234 |\n| 2026-12-01 09:30 | s6 | — | — | — |\n| 2026-12-01 09:30 | s7 | T7 | ev \\| 7 | abc1234 |\n| 2026-12-01 09:30 | s8 | T8 | — | — |\n| 2026-12-01 09:30 | s9 | — | ev \\| 9 | abc1234 |\n| 2026-12-01 09:30 | s10 | T10 | — | — |\n| 2026-12-01 09:30 | s11 | T11 | ev \\| 11 | abc1234 |\n\n## Open\n\n**Worktrees:** D:/wt/a, D:/wt/b\n**Leases:** web, db\n**Decisions pending:** dec-1\n\n## Notes (last 6)\n\n- 12-01 10:03 note 3 | pipe\n- 12-01 10:04 note 4 | pipe\n- 12-01 10:05 note 5 | pipe\n- 12-01 10:06 note 6 | pipe\n- 12-01 10:07 note 7 | pipe\n- 12-01 10:08 note 8 | pipe",
+  "long@90:markdown": "# Resume brief: devy-2 (run `r2`)\n**Result:** Next: the next check (start here; the steps below are done: verify, never redo) · u\n\n## Done (last 8; 3 earlier: s1, s2, s3)\n\n| At | Step | Item | Evidence | Head |\n|---|---|---|---|---|\n| 2026-12-01 09:30 | s4 | T4 | — | — |\n| 2026-12-01 09:30 | s5 | T5 | ev \\| 5 | abc1234 |\n| 2026-12-01 09:30 | s6 | — | — | — |\n| 2026-12-01 09:30 | s7 | T7 | ev \\| 7 | abc1234 |\n| 2026-12-01 09:30 | s8 | T8 | — | — |\n| 2026-12-01 09:30 | s9 | — | ev \\| 9 | abc1234 |\n| 2026-12-01 09:30 | s10 | T10 | — | — |\n| 2026-12-01 09:30 | s11 | T11 | ev \\| 11 | abc1234 |\n\n## Open\n\n**Worktrees:** D:/wt/a, D:/wt/b\n**Leases:** web, db\n**Decisions pending:** dec-1\n\n## Notes (last 6)\n\n- 12-01 10:03 note 3 | pipe\n- 12-01 10:04 note 4 | pipe\n- 12-01 10:05 note 5 | pipe\n- 12-01 10:06 note 6 | pipe\n- 12-01 10:07 note 7 | pipe\n- 12-01 10:08 note 8 | pipe",
+  "short@10:markdown": "# Resume brief: a (run ``)\n**Result:** Next: none (start here; the steps below are done: verify, never redo) · x\n\n## Done\n\n| At | Step | Item | Evidence | Head |\n|---|---|---|---|---|\n| short | s2 | T2 | — | — |\n\n## Open\n\n**Worktrees:** \n**Leases:** \n**Decisions pending:** \n\n## Notes\n\n- one",
+  "short@50:markdown": "# Resume brief: a (run ``)\n**Result:** Next: none (start here; the steps below are done: verify, never redo) · x\n\n## Done\n\n| At | Step | Item | Evidence | Head |\n|---|---|---|---|---|\n| short | s2 | T2 | — | — |\n\n## Open\n\n**Worktrees:** \n**Leases:** \n**Decisions pending:** \n\n## Notes\n\n- one",
+  "short@90:markdown": "# Resume brief: a (run ``)\n**Result:** Next: none (start here; the steps below are done: verify, never redo) · x\n\n## Done\n\n| At | Step | Item | Evidence | Head |\n|---|---|---|---|---|\n| short | s2 | T2 | — | — |\n\n## Open\n\n**Worktrees:** \n**Leases:** \n**Decisions pending:** \n\n## Notes\n\n- one"
+ }
+}
