@@ -1257,11 +1257,11 @@ function Select-KitUsageSince($U, [datetime]$StatsFrom) {
   if ($null -ne $U.rates) { $uo.rates = [pscustomobject]@{ n = $endSteps.Count; empty = @($endSteps | Where-Object result -eq 'empty').Count; fail = @($endSteps | Where-Object result -eq 'fail').Count; stopped = @($endSteps | Where-Object result -eq 'stopped').Count; stuck = @($wfSteps | Where-Object result -eq 'stuck').Count; running = @($wfSteps | Where-Object result -eq 'running').Count } }
   $uo
 }
-# ---- parity: the catch-up ACT (owner 2026-11-24): kitbag.py parity next has cells and no parity kitty (run or subject parity) is live = an ACT,
+# ---- parity: the catch-up ACT (owner 2026-11-24; off unless steps.flags.parity on, owner 2026-12-01): kitbag.py parity next has cells and no parity kitty (run or subject parity) is live = an ACT,
 # so the next batch starts once the last one pushes; the count is cached per kit HEAD + parity.json time (one kitbag run per change)
 function Test-KitKittyOn($Board, [string]$Rx) { @($Board | Where-Object { $_.status -ne 'left' -and $_.beat -and ((Get-Date) - [datetime]$_.beat).TotalHours -lt [double](Get-KitParam 'supervise.kittyLiveHours') -and ($_.type -eq 'kitty' -or "$($_.agent)" -match '^kitty') -and "$($_.run) $($_.subject)" -match $Rx }).Count -gt 0 }
 function Get-KitSuperviseFlagsParity([switch]$AutoFix, $Board = $entries) {
-  if (Test-KitKittyOn $Board 'parity') { return }
+  if ((Get-KitStep 'steps.flags.parity') -ne 'on' -or (Test-KitKittyOn $Board 'parity')) { return }
   $pj = Join-Path $KitConf.Kit 'skills/crafty/parity.json'; $cf = Join-Path (Get-KitPath cache -Create) 'parity-next.json'
   $key = "$(git -C $KitConf.Kit rev-parse HEAD 2>$null)|$((Get-Item -LiteralPath $pj -ErrorAction SilentlyContinue).LastWriteTimeUtc.Ticks)"
   $c = try { Get-Content -LiteralPath $cf -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }

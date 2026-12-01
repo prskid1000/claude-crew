@@ -80,6 +80,12 @@ $wm = foreach ($c in @(@('mon', 'Monitor', @{ command = 'x'; description = 'd'; 
     @('psarg', 'PowerShell', @{ command = "glab mr update 1 --description (Get-Content $rdK -Raw)" }))) { "$($c[0]):$(& $dn $c[1] $c[2] $c[3])" }
 Expect "guard context: Monitor / foreground sleep over 270 s, a shot with a view copy, an unchanged re-read, whole cat / Get-Content over the caps denied; limiters, redirects, background, limit 1 pass ($($wm -join ' '))" (($wm -join ' ') -eq 'mon:deny monok:ok sleep:deny sleepm:deny short:ok bg:ok ps:deny psms:deny quoted:ok s300:deny mainmon:ok view:deny full:ok samename:ok once:ok twice:deny other:ok catkit:deny headkit:ok copy:ok catbig:deny gc:deny gchead:ok subst:ok pipepy:ok stderr:deny psarg:ok')
 Remove-Item $imShot, $imShot2, $imShot3, $imView, $rdKit, $rdOut
+# whole re-reads (owner 2026-12-01): the 3rd whole Read (usage.context.rereadWatch) of one file by one agent gets a note, never a deny; ranges and other agents do not count
+$rrF = Join-Path (Kd) 'zz-reread.md'; Set-Content $rrF 'a'; $rrIn = { param($ti, $sid) @{ tool_name = 'Read'; cwd = $k; session_id = $sid; agent_id = 'a1'; tool_input = $ti } | ConvertTo-Json -Compress }
+$rr = foreach ($c in @(@('w1', @{ file_path = $rrF }, 's3'), @('rng', @{ file_path = $rrF; offset = 1; limit = 5 }, 's3'), @('w2', @{ file_path = $rrF }, 's3'), @('oth', @{ file_path = $rrF }, 's4'), @('w3', @{ file_path = $rrF }, 's3'), @('w4', @{ file_path = $rrF }, 's3'))) {
+  "$($c[0]):$(@(& $viaClient (& $rrIn $c[1] $c[2])) -join '' -replace '^\|\|kit guard: whole Read (\d) .*note its facts once.*', 'note$1' -replace '^$', 'ok')" }
+Expect "guard context: a 3rd+ whole Read of one file by one agent adds the note-once context, no deny; a range, another agent pass silently ($($rr -join ' '))" (($rr -join ' ') -eq 'w1:ok rng:ok w2:ok oth:ok w3:note3 w4:note4')
+Remove-Item $rrF
 $plain = @($ins | ForEach-Object { & $viaPlain $_ })
 # K75: a cold call past the client's hook-time bound under load passes once with no answer; answers are compared without that bound
 $env:KIT_GUARD_TIMEOUT_MS = '120000'
