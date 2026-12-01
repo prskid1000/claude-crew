@@ -1,10 +1,10 @@
 <#
 storage.ps1 (core): bossy.ps1 storage (free space per drive, folder scans, disk rescue; kit.example.json storage), orphan processes
-(scratch DB servers, suspended git children) for bossy.ps1 cleanup, dot-sourced by
+(scratch DB servers, suspended git children) for bossy.ps1 cleanup, process starts per hour (supervise), dot-sourced by
 bossy.ps1 (skills/bossy/adapters/); its tick runs inside board beat and supervise.
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L10 storage · L249 orphans
+Sections: L10 storage · L249 orphans · L287 starts
 #>
 #Requires -Version 7
 # ---- storage: free space trend, folder scans, rescue (kit.example.json storage; TODO-PARAM)
@@ -283,4 +283,27 @@ function Get-KitSuspendedOrphans($Procs = $null, [datetime]$At = (Get-Date), [sc
 function Stop-KitSuspendedOrphans([switch]$DryRun) {
   if ($env:KIT_KEEP_DAEMONS -or -not $IsWindows) { return }
   foreach ($o in @(Get-KitSuspendedOrphans)) { if (-not $DryRun) { Stop-SysProcess $o.id }; "$(if ($DryRun) { 'would stop' } else { 'stopped' }) suspended orphan pid $($o.id) ($($o.cmd))" }
+}
+# ---- starts: process starts per hour of the kit's tools (supervise INFO line, dashboard notes; Windows writes the registry per start)
+# a thread polls the process table every 40 ms while the sweep runs (no admin, no child process; a shorter start is missed); the
+# sweep's own descendants are left out
+function Start-KitSupervisePrefetchProcStarts([string[]]$Names = @('git', 'pwsh', 'python', 'node')) {
+  $box = [hashtable]::Synchronized(@{ stop = $false; sec = 0.0; n = @{} }); $ps = [powershell]::Create()
+  $null = $ps.AddScript({ param($Names, $Self, $Box)
+      $seen = [Collections.Generic.HashSet[int]]::new(); foreach ($p in [Diagnostics.Process]::GetProcesses()) { [void]$seen.Add($p.Id) }
+      $own = [Collections.Generic.HashSet[int]]::new(); [void]$own.Add($Self); $sw = [Diagnostics.Stopwatch]::StartNew()
+      while (-not $Box.stop -and $sw.Elapsed.TotalMinutes -lt 10) {
+        foreach ($p in [Diagnostics.Process]::GetProcesses()) {
+          if (-not $seen.Add($p.Id)) { continue }
+          $pp = try { $p.Parent.Id } catch { 0 }; if ($pp -and $own.Contains([int]$pp)) { [void]$own.Add($p.Id); continue }
+          if ($p.ProcessName -in $Names) { $Box.n[$p.ProcessName] = 1 + [int]$Box.n[$p.ProcessName] } }
+        $Box.sec = $sw.Elapsed.TotalSeconds; Start-Sleep -Milliseconds 40 } }).AddArgument($Names).AddArgument($PID).AddArgument($box)
+  $script:KitProcStarts = @{ ps = $ps; box = $box; names = $Names; h = $ps.BeginInvoke() }
+}
+function Get-KitSuperviseFlagsProcStarts([switch]$AutoFix) {
+  $s = $script:KitProcStarts; if (-not $s) { return }; $script:KitProcStarts = $null
+  $s.box.stop = $true; try { if (-not $s.h.AsyncWaitHandle.WaitOne(2000)) { $s.ps.Stop() }; $s.ps.Dispose() } catch { }
+  $sec = [double]$s.box.sec; if ($sec -lt 5) { return }
+  $per = @($s.names | ForEach-Object { "$_ $('{0:N0}' -f ([int]$s.box.n[$_] * 3600 / $sec))" }) -join ' · '
+  [pscustomobject]@{ level = 'INFO'; what = "PROCESS STARTS: per hour $per (sampled $([int]$sec) s this sweep, its own children left out)"; action = 'Nothing to do; many git starts: kitty (kind fix) looks for a loop.' }
 }
