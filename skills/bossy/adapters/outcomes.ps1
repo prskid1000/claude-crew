@@ -385,7 +385,7 @@ function Get-KitAskGap([string]$Kind, [string]$Context, [string]$Question, $Opts
 # Option: the rule's `pick` regex on an option's head (its label up to " - ", an em dash, ";"), else the rule's answer words (same choice).
 function Get-KitStandingRuleAnswer($Ask, [string]$RuleId = '', [string]$Context = '') {
   if ($Ask.kind -ne 'decision' -or $Ask.item -eq 'standing-rules' -or (Test-KitRuleSensitive "$($Ask.gate)" "$($Ask.question) $Context")) { return }
-  $me = Get-KitPersonId; $auto = @(Read-KitStandingRules | Where-Object { $_.status -eq 'approved' -and $_.auto -and "$($_.person)" -eq $me -and -not (Test-KitRuleSensitive "$($_.gate)" "$($_.question)") })   # another person's rule never answers here
+  $me = Get-KitPersonId; $auto = @(Read-KitStandingRules | Where-Object { $_.status -eq 'approved' -and $_.auto -and (-not $_.person -or "$($_.person)" -eq $me) -and -not (Test-KitRuleSensitive "$($_.gate)" "$($_.question)") })   # another person's rule never answers here
   if ($RuleId -and -not @($auto | Where-Object id -eq $RuleId).Count) { Write-Warning "-Rule $RuleId is no approved auto rule (decide rules lists them; guidance rules are never auto-answered)"; return }
   # a hint picks the rule and lowers the bar to half its words; it never skips the match. A negation the rule's question lacks: no match
   $aw = Get-KitTopicWords $Ask.question; $min = Get-KitParam 'decide.ruleMatch'; $neg = '(?i)\b(not|never|stop|don.?t|no longer)\b'

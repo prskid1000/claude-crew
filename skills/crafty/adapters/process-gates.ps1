@@ -37,7 +37,7 @@ function Resolve-KitStep([string]$Key, $Reg, $Conf, $Ctx) {
 }
 # a setting's value for this kit; -Info: value, source, class, refused, replacement
 function Get-KitStep([Parameter(Mandatory)][string]$Key, [string]$Kind = '', [string[]]$Repos = @(), $Run, [switch]$Info) {
-  $r = Resolve-KitStep $Key $script:KitStepReg $__cfgMachine @{ kind = $Kind; repos = $Repos; run = $Run; org = $__orgCfg; personal = $__personal }; if ($Info) { $r } else { $r.value }   # lib.ps1's raw layers
+  $r = Resolve-KitStep $Key $script:KitStepReg $__cfg @{ kind = $Kind; repos = $Repos; run = $Run; org = $__orgCfg; personal = $__personal }; if ($Info) { $r } else { $r.value }   # $__cfg: the resolved view (callers and tests set it); org _locks still hold
 }
 # ---- gate: process gates, a bounded stdin command
 # steps.buildy.merge: auto (default: agents merge after review, CI, local loop) | mr-only (ROUTER "MR only": no agent merges)

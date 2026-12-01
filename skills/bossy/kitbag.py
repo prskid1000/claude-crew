@@ -26,7 +26,7 @@ a non-kit dir).
 
 Sections: L42 paths · L139 state · L187 the one name normaliser (owner 2026-11-25) · L366 kitlog · L495 load · L1007 lint ·
   L1431 lint command · L1745 audit · L1893 registry · L1954 runOn · L2013 tools · L2101 parity · L2741 arch lint · L3062 prose ·
-  L3317 sections · L3449 budget · L3467 migrate · L3676 plugins · L3833 state lint · L4021 main
+  L3317 sections · L3449 budget · L3467 migrate · L3676 plugins · L3835 state lint · L4023 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -2898,8 +2898,8 @@ def arch_lint(k):
         for n, c, _ in arch_lines(f, k.texts.get(f) or ''):
             if lrx and (ws := sorted({m.group(0).lower() for m in lrx.finditer(c)})):
                 probs.append(('ARCH-LESSON', f'{f}:{n}', f'names {", ".join(ws)}: a vendor / stack lesson goes in a rules/*.local.md'))
-    cfg = local_config(k.dir, 'kit.local.json')
-    orx = [lrx] + [re.compile(p, re.I) for p in voc.get('lessonOrg') or []] + org_term_rx((cfg or {}).get('orgTerms') or [] if isinstance(cfg, dict) else [])
+    terms = list(dict.fromkeys(t for _, v in config_layers(k.dir) for t in (v.get('orgTerms') or [])))   # every layer's: a merge keeps only the last list
+    orx = [lrx] + [re.compile(p, re.I) for p in voc.get('lessonOrg') or []] + org_term_rx(terms)
     for n, c, _ in (arch_lines('LESSONS.md', k.texts.get('LESSONS.md') or '') if 'LESSONS.md' in base else []):
         if hits := [r for r in orx if r and r.search(c)]:
             probs.append(('LESSONS-ORG', f'LESSONS.md:{n}', f'{len(hits)} org / vendor / stack pattern(s): a kit lesson only; this one goes in LESSONS.local.md '
@@ -3739,6 +3739,8 @@ def org_config(kit=KIT_DIR):
             node = node.get(h) if isinstance(node, dict) else None
         if isinstance(node, dict):
             node.pop(last, None)
+        if isinstance(oc.get('_locks'), dict):
+            oc['_locks'].pop(key, None)
     return oc
 
 def cfg_at(o, key):
