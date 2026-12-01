@@ -1,0 +1,42 @@
+{
+ "points": [
+  10,
+  50,
+  90
+ ],
+ "data": {
+  "minimal": {
+   "title": "Kit audit 2026-12-01",
+   "result": "0 findings."
+  },
+  "full": {
+   "title": "Kit audit | weekly",
+   "result": "3 fixed, 1 proposed, 0 ask.",
+   "sections": [
+    {
+     "head": "Fixed",
+     "items": [
+      "lib.ps1:12 a `|` cell",
+      "two"
+     ]
+    },
+    {
+     "head": "Proposed",
+     "body": "One edit:\nsee below."
+    },
+    {
+     "head": "Next",
+     "body": "n/a — nothing open"
+    }
+   ]
+  }
+ },
+ "golden": {
+  "minimal@10:markdown": "# Kit audit 2026-12-01\n\n**Result:** 0 findings.\n",
+  "minimal@50:markdown": "# Kit audit 2026-12-01\n\n**Result:** 0 findings.\n",
+  "minimal@90:markdown": "# Kit audit 2026-12-01\n\n**Result:** 0 findings.\n",
+  "full@10:markdown": "# Kit audit | weekly\n\n**Result:** 3 fixed, 1 proposed, 0 ask.\n\n## Fixed\n\n- lib.ps1:12 a `|` cell\n- two\n\n## Proposed\n\nOne edit:\nsee below.\n\n## Next\n\nn/a — nothing open\n",
+  "full@50:markdown": "# Kit audit | weekly\n\n**Result:** 3 fixed, 1 proposed, 0 ask.\n\n## Fixed\n\n- lib.ps1:12 a `|` cell\n- two\n\n## Proposed\n\nOne edit:\nsee below.\n\n## Next\n\nn/a — nothing open\n",
+  "full@90:markdown": "# Kit audit | weekly\n\n**Result:** 3 fixed, 1 proposed, 0 ask.\n\n## Fixed\n\n- lib.ps1:12 a `|` cell\n- two\n\n## Proposed\n\nOne edit:\nsee below.\n\n## Next\n\nn/a — nothing open\n"
+ }
+}

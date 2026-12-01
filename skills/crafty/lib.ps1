@@ -1,8 +1,8 @@
 <#
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
-Sections: L12 paths · L98 state · L179 config · L314 OS · L523 leases · L967 status · L1158 tracker · L1481 prior ·
-  L1500 ask bugs · L1702 git-host · L1907 kitlog · L2019 params · L2330 entry-scripts
+Sections: L12 paths · L98 state · L179 config · L314 OS · L523 leases · L967 status · L1163 tracker · L1486 prior ·
+  L1505 ask bugs · L1707 git-host · L1912 kitlog · L2024 params · L2335 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -1142,17 +1142,22 @@ function Limit-KitCell($Text, [int]$Max = 80) {
 }
 # worst states first
 function Format-KitStatusTable($Rows, $Now, $Versions, [int]$Cap = 0) {
+  '| Agent | Task / run | State | Since | Last progress | Next |'; '|---|---|---|---|---|---|'
+  foreach ($c in @(Get-KitStatusCells $Rows $Now $Cap)) { "| $($c.agent) | $($c.task) | $($c.state) | $($c.since) | $($c.last) | $($c.next) |" }
+  if ($Versions -and $Versions.Count) { "transcripts read: $(@($Versions.Values | Sort-Object) -join ', ')" }
+}
+# the status table's cells, cut and escaped (terminal table, formats/supervise-report.json)
+function Get-KitStatusCells($Rows, $Now, [int]$Cap = 0) {
   $Now = if ($Now) { [datetime]$Now } else { Get-Date }
   $cut = { param($t) Format-KitCell (Limit-KitCell $t $Cap) }
   $hm = { param($t) if ($t) { ([datetime]$t).ToString('HH:mm') } else { '—' } }
-  '| Agent | Task / run | State | Since | Last progress | Next |'; '|---|---|---|---|---|---|'
   foreach ($r in @($Rows | Sort-Object { @{ STUCK = 0; STOPPED = 1; WAITING = 2; ACTIVE = 3; FINISHED = 4 }[$_.state] }, name)) {
     $sc = switch ($r.state) { 'ACTIVE' { "ACTIVE$(if ($r.left) { " ($($r.left) step$(if ($r.left -ne 1) { 's' }) left)" })" } 'WAITING' { "WAITING: $($r.wait)" } 'FINISHED' { "FINISHED: $($r.done)" }
       'STUCK' { "STUCK ($(if ($r.last) { "$([int]($Now - [datetime]$r.last).TotalMinutes) min" } else { 'no progress seen' }))" } default { "STOPPED ($($r.stopped))" } }
-    "| $(& $cut $r.name) | $(& $cut $r.task) | $(& $cut $sc) | $(& $hm $r.since) | $(& $hm $r.last)$(if ($r.doing) { ' ' + (Limit-KitCell (Format-KitCell $r.doing) $(if ($Cap) { $Cap - 6 } else { 0 })) }) | $(if ($r.next) { & $cut $r.next } else { '—' }) |"
+    @{ agent = "$(& $cut $r.name)"; task = "$(& $cut $r.task)"; state = "$(& $cut $sc)"; since = "$(& $hm $r.since)"; next = $(if ($r.next) { "$(& $cut $r.next)" } else { '—' })
+      last = "$(& $hm $r.last)$(if ($r.doing) { ' ' + (Limit-KitCell (Format-KitCell $r.doing) $(if ($Cap) { $Cap - 6 } else { 0 })) })" }
   }
-  if (-not @($Rows).Count) { '| — | nothing running | — | — | — | — |' }
-  if ($Versions -and $Versions.Count) { "transcripts read: $(@($Versions.Values | Sort-Object) -join ', ')" }
+  if (-not @($Rows).Count) { @{ agent = '—'; task = 'nothing running'; state = '—'; since = '—'; last = '—'; next = '—' } }
 }
 
 # ---- tracker: adapter (a Register-KitAdapter block per tracker.type)
