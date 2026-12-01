@@ -30,7 +30,7 @@
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L48 config · L104 run · L192 tracker · L378 process · L598 git host · L671 scope · L778 MR · L997 merge · L1330 docs ·
-  L1564 publish · L2132 render · L2733 spec · L3279 plugins · L3293 selftest · L4034 CLI
+  L1564 publish · L2132 render · L2739 spec · L3285 plugins · L3299 selftest · L4040 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -2192,6 +2192,12 @@ def _ev(cid, ev):
     return ' · '.join(one(e) for e in (str(x).strip() for x in (ev if isinstance(ev, list) else [ev] if ev else [])))
 
 
+def case_result(x):
+    """A case's Result; a case with "waiver": "<decision id>" that did not run: NOT_TESTED_LOCAL naming it (a person checks it on staging)."""
+    r = str(x.get('result') or '')
+    return f'NOT_TESTED_LOCAL: waived by {x["waiver"]}: a person checks it on staging' if x.get('waiver') and not r.upper().startswith(('PASS', 'FAIL')) else r
+
+
 def _verdict(results):
     rs = [str(r).upper() for r in results if r]
     nt = [r for r in rs if r.startswith('NOT_TESTED')]   # PASS + NOT_TESTED_LOCAL: the goal is not tested there (blank read as a gap in review)
@@ -2234,7 +2240,7 @@ def cases_data(c, kind, tid=''):
     if kind == 'goals':
         row = lambda g, gid: {'id': gid, 'goal': (g.get('goal') or g.get('expected') or g.get('steps', '')) + _sids(g), 'how': g.get('how') or ' · '.join(
                               filter(None, [f'UI: {g["steps"]}' if g.get('steps') and g.get('expected') else '', ', '.join(x['id'] for x in of(g['id']))])),
-                              'rule': g.get('rule') or g.get('expected', ''), 'result': _verdict([x.get('result') for x in of(g['id'])]) if of(g['id']) else ''}
+                              'rule': g.get('rule') or g.get('expected', ''), 'result': _verdict([case_result(x) for x in of(g['id'])]) if of(g['id']) else ''}
         return {'head': head, 'change': str(c.get('change', '')), 'repos': _cell(c.get('repos', '')), 'env': str(c.get('env', 'none')), 'services': _cell(c.get('services', 'none')),
                 'goals': [row(g, f'G{i} ({g["id"]})') for i, g in enumerate(c.get('checks') or [], 1)] + [row(g, g['id']) for k in ('qualities', 'unchanged') for g in c.get(k) or []],
                 'plan': [f'{k}: {_cell(v)}' for k, v in (c.get('plan') or {}).items() if v], 'data': c.get('data') or '', 'repro': c.get('repro') or '',
@@ -2244,7 +2250,7 @@ def cases_data(c, kind, tid=''):
     if kind == 'ai':
         return {'head': head, 'setup': c.get('setup') or '', 'matrix': _cell(c['matrix']) if c.get('matrix') else '',
                 'cases': [{'id': f'{x["id"]} ({x["check"]})' if x.get('check') else x['id'], 'type': x.get('type'), 'steps': x.get('steps', ''), 'expected': x.get('expected', '') + _sids(x),
-                           'result': x.get('result') or '', 'evidence': _ev(x['id'], x.get('evidence'))} for x in cases],
+                           'result': case_result(x), 'evidence': _ev(x['id'], x.get('evidence'))} for x in cases],
                 'rounds': [{k: r.get(k, '') for k in ('round', 'date', 'cases', 'result', 'bugs', 'fix', 'retest')} for r in rnd]}
     if kind != 'human':
         raise SystemExit(f'cases render: kind {kind!r}: goals | ai | human')
@@ -2282,7 +2288,7 @@ def cases_fill_checks(c):
     """finish: a NOT_TESTED_LOCAL case no human check carries gets one from its steps + expected (the deployed run tests it). -> [notes]"""
     ids, notes = {str(h.get('id')) for key in ('checks', 'qualities', 'unchanged') for h in c.get(key) or [] if isinstance(h, dict)}, []
     for k in c.get('cases') or []:
-        if isinstance(k, dict) and str(k.get('result') or '').upper().startswith('NOT_TESTED') and str(k.get('check') or '') not in ids:
+        if isinstance(k, dict) and case_result(k).upper().startswith('NOT_TESTED') and str(k.get('check') or '') not in ids:
             n = len(ids) + 1
             while f'T{n}' in ids:
                 n += 1
