@@ -71,6 +71,10 @@ $env:KIT_PARAM_GUARD_FGTIMEOUTMAXSEC = '30'; $tdW = @(pwsh @np $O tidy prep -Dry
 $tdJ = $null; foreach ($tdI in 1..8) { $tdL = @(pwsh @np $O tidy prep -DryRun -Json -Detach -Run 'tdt-1')[-1]; if ("$tdL" -notlike 'WAIT*') { $tdJ = try { $tdL | ConvertFrom-Json } catch { $null }; break } }
 $tdF = Join-Path (TkPath $k retros) 'prep-tdt-1.json'; $tdAgain = @(pwsh @np $O tidy prep -Json -Detach -Run 'tdt-1')[-1]; $null = pwsh @np $O tidy prep -Detach -Run 'a b'; $tdBad = $LASTEXITCODE
 $tdD = if ($tdJ.digest) { Get-Content $tdJ.digest -Raw } else { '' }
+$tdLk = Join-Path (TkPath $k retros) 'prep.lock'; Set-Content $tdLk (@{ pid = $PID; start = (Get-Process -Id $PID).StartTime.ToUniversalTime().ToString('o'); run = 'tdt-other' } | ConvertTo-Json -Compress)
+$env:KIT_PARAM_GUARD_FGTIMEOUTMAXSEC = '30'; $tdOther = @(pwsh @np $O tidy prep -DryRun -Json -Detach -Run 'tdt-2')[-1]; $env:KIT_PARAM_GUARD_FGTIMEOUTMAXSEC = $null
+Expect "tidy prep -Detach: another run's live prep (a retry's new name) = WAIT, no second prep ($tdOther)" ("$tdOther" -like 'WAIT tidy prep tdt-other*' -and (Get-Content $tdLk -Raw) -match 'tdt-other' -and -not (Test-Path (Join-Path (TkPath $k retros) 'prep-tdt-2.json')))
+Remove-Item $tdLk
 Expect "tidy prep -Detach: WAIT under the cap, then the JSON from prep-<run>.json, a rerun reads it, a bad run name exit 2 ($tdW | $tdBad)" ("$tdW" -like 'WAIT tidy prep tdt-1*' -and $tdJ.digest -and (Test-Path $tdF) -and "$tdAgain" -eq (Get-Content $tdF -Raw).Trim() -and $tdBad -eq 2)
 Expect 'tidy prep: script errors list a usage exit, never a local-model queue (rc 3)' ($tdD -match 'wt: Wt: missing -Action' -and $tdD -notmatch 'QUEUED: seats full')
 # stats reset (owner 2026-11-20): the newest stats-reset folder's creation time cuts what charts read; a wait across it is clipped
