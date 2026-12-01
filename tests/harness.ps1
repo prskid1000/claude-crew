@@ -19,7 +19,7 @@ if ($py -eq 'python3') { function python { & python3 @args } }   # macOS / Linux
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $env:PYTHONIOENCODING = 'utf-8'   # child output (· …) read as UTF-8 under any console code page
 $env:KIT_GATE_MUTEX = "Global\kit-test-gate-$PID"   # the area's own gate lock: a real build holding the machine's never queues a test (2026-12-01: a wedged lock held every gated test)
 $env:KIT_POLL_MS = '200'; $env:CLAUDE_GATE_KEEP_FREE_GB = '0'; $env:KIT_STORAGE_SCAN = '0'; $env:KIT_KEEP_DAEMONS = '1'   # Wait-KitPoll fake clock; test builds are tiny: never queue for RAM; no drive scans; no daemon kills
-$env:KIT_GUARD_BASETOOLS = 'off'   # guard rows test their own rule; base-tools.tests.ps1 turns the rule on
+$env:KIT_GUARD_BASETOOLS = 'off'   # guard rows test their own rule; script-faults.tests.ps1 (base-tools block) turns it on
 $tmpMap = (Get-Content (Join-Path $src 'skills/crafty/kit.example.json') -Raw | ConvertFrom-Json)._paths   # not lib.ps1: its adapters would register in this process
 $tmpRoot = Join-Path (Join-Path $src $tmpMap.runtimeDir) $tmpMap.runtime.tmp.TrimEnd('/'); New-Item -ItemType Directory -Force $tmpRoot | Out-Null   # the source kit's <runtime>/tmp (CLAUDE_RUNTIME unset above)
 $env:TEMP = $env:TMP = $env:TMPDIR = Join-Path $tmpRoot "kit-tests-$PID"; New-Item -ItemType Directory -Force $env:TEMP | Out-Null   # GetTempPath, python tempfile, node tmpdir of every test

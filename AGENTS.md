@@ -30,7 +30,7 @@ Claude Code reads this file through `CLAUDE.md` (`@AGENTS.md`); edit only here.
 
 ## Base tools first (hard rule, owner 2026-12-01)
 Bash / PowerShell only run programs (builds, tests, kit scripts, git, CLIs), one short step per call: <= 5 commands, <= 1,500
-chars (kit script calls: commands only); a script over ~10 lines: Write a file, run it. Guard rule `base-tools` denies the shell
+chars (kit script calls: commands only); code over 8 lines: Write a file, run it. Guard rule `base-tools` denies the shell
 way (`guard.baseTools`, params `guard.*`). A tool not in your list: ToolSearch `select:<name>`; (proxy): a local model proxy's tool.
 
 | Job | Tool (proxy) | Never |

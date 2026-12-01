@@ -188,7 +188,7 @@ $sfl = & { . $O; $global:sfx = 0; $global:sfo = "exit Error: x · 3 hit(s)`nfaul
 Expect "supervise SCRIPT-FAULTS: ACT while items are open and no fault kitty lives; a live one = none; cached; 0 open = none ($sfl)" ($sfl -eq 'True|0|1|2|0')
 # rule base-tools (owner 2026-12-01): each class denies the shell way with its base tool; lookalikes that run programs pass.
 # rows: tool, command (W: file), want (class | '' allowed | note:<class> warned), tool_input extras (JSON)
-$btKit = 'pwsh -NoProfile -File skills/crafty/crafty.ps1'; $btLines = { param($n, $t) (1..$n | ForEach-Object { "$t $_" }) -join "`n" }
+$btK = $k -replace '\\', '/'; $btKit = "pwsh -NoProfile -File $btK/skills/crafty/crafty.ps1"; Set-Content (Join-Path $sfHere 'nb.ipynb') '{"cells": []}'; $btLines = { param($n, $t) (1..$n | ForEach-Object { "$t $_" }) -join "`n" }
 $btCases = @(
   @('B', 'cat notes.md', 'read', '{}'), @('B', 'head -40 notes.md', 'read', '{}'), @('B', 'cat notes.md | head -5', 'read', '{}'),
   @('B', "sed -n '1,40p' notes.md", 'read', '{}'), @('P', 'Get-Content notes.md -TotalCount 40', 'read', '{}'), @('B', 'xxd shot.png', 'read', '{}'),
@@ -213,7 +213,16 @@ $btCases = @(
   @('B', "python -X utf8 -c `"$(& $btLines 10 'print(1) #')`"", 'inline', '{}'), @('B', "python - <<'EOF'`n$(& $btLines 10 'print(1) #')`nEOF", 'inline', '{}'),
   @('B', "python -X utf8 -c `"import json`nprint(1)`"", '', '{}'),
   @('B', 'cd a; git status; git log -1; git diff --stat; ls', '', '{}'), @('B', 'cd a; git status; git log -1; git diff --stat; ls; pwd', 'chain', '{}'),
-  @('B', "pwsh -NoProfile -File skills/bossy/bossy.ps1 learn -Skill kitty -Text `"$('x' * 1600)`"", '', '{}'), @('B', "echo `"$('x' * 1600)`"", 'chain', '{}')
+  @('B', "pwsh -NoProfile -File $btK/skills/bossy/bossy.ps1 learn -Skill kitty -Text `"$('x' * 1600)`"", '', '{}'), @('B', "echo `"$('x' * 1600)`"", 'chain', '{}'),
+  # review rows: every statement checked, a kit file named as an argument is no kit run, data here-strings / heredocs pass
+  @('B', 'cd src && grep -rn foo .', 'grep', '{}'), @('B', 'git status; cat notes.md', 'read', '{}'), @('B', "git commit -m `"$('x' * 1100)`" && echo ok > s.txt", '', '{}'),
+  @('B', "sed -i 's/a/b/' skills/crafty/lib.ps1", 'edit', '{}'), @('B', 'cat skills/crafty/lib.ps1', 'read', '{}'),
+  @('P', "`$m = @'`n$(& $btLines 10 'line')`n'@`ngit commit -m `$m", '', '{}'), @('B', "python tool.py <<'EOF'`n$(& $btLines 10 'row')`nEOF", '', '{}'),
+  @('B', 'python tool.py --until 2026-12-01 && sleep 2', '', '{}'),
+  @('P', "`$D = '$btK/skills/crafty/crafty.ps1'; `$O = '$btK/skills/bossy/bossy.ps1'; `$L = 'x'; `$P = 'y'; & `$O learn -Read -Skill devy; & `$D prior -Item t1", '', '{"timeout": 600000}'),
+  @('B', "find . -name '*.java' | xargs grep -l OrderService", 'grep', '{}'), @('P', 'Get-ChildItem -Recurse -Filter *.java | Select-String OrderService', 'grep', '{}'),
+  @('P', '$t = Get-Content notes.md -Raw', 'read', '{}'), @('P', 'Get-Content x.json | ConvertFrom-Json | ConvertTo-Json | Set-Content y.json', '', '{}'),
+  @('W', 'new.ipynb', '{"cells": []}', '')
 )
 $btCfg = Join-Path $k 'skills/crafty/kit.local.json'; if (-not (Test-Path -LiteralPath $btCfg)) { & $J @{ guard = @{ baseTools = @{ local = @{ WebSearch = 'web_search' } } } } $btCfg }
 $btOut = Invoke-PsTest 'bt-guard' @'
