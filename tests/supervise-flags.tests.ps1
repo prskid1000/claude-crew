@@ -101,7 +101,7 @@ $bz = foreach ($i in 0, 1) { $kid.Cpu += 30; $w = Get-KitShellSweep $st2 $t0.Add
 "busy:$($bz -join '#')|$(-not $p6.HasExited -and -not $p7.HasExited)"; $p6, $p7 | Stop-Process -Force; Remove-Item "$bd/R2.json"
 $hd = "cd /d/x && export A=1; python - <<'`"'`"'EOF'`"'`"'`nimport a`nb`nEOF"; "short:$(Get-KitShellShort $hd)|$((Get-KitShellShort ('npm run x ' * 9)).Length)"
 $dd = @{ at = $t0; rows = @(); flags = @(); mem = @{ TotalGB = 8; AvailGB = 4 }; keepFree = 1; resources = @(@{ name = 'r'; gb = 1 }); shells = $rs[1].rows }
-$rp = (Format-KitReport $dd) -join "`n"; Write-KitSuperviseReport $dd @($rp) @() n; $f = Get-Content (Get-KitPath supervise-report) -Raw
+$rp = (Format-KitReport $dd) -join "`n"; Write-KitSuperviseReport $dd @() n; $f = Get-Content (Get-KitPath supervise-report) -Raw
 "order:$($rp.IndexOf('| Resource |') -lt $rp.IndexOf('| Shell |') -and $f.IndexOf('## Resources') -lt $f.IndexOf('## Shells'))"
 $dd.flags = @([pscustomobject]@{ level = 'WATCH'; what = 'w1'; action = 'a1' }, [pscustomobject]@{ level = 'ACT'; what = 'DECISION <b>x</b>'; who = 'devy'; action = 'answer it' }, [pscustomobject]@{ level = 'INFO'; what = 'auto-fixed: killed shell 7' }, [pscustomobject]@{ level = 'INFO'; what = 'plain info' })
 '{"at":"2026-01-02T10:00:00","since":"2026-01-01","runs":[],"days":[]}' | Set-Content ((Get-KitPath usage-cache -Create) -replace '\.json$', '.result.json')   # the json must not copy it

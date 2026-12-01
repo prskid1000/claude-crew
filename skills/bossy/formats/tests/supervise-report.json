@@ -1,0 +1,465 @@
+{
+ "points": [
+  10,
+  50,
+  90
+ ],
+ "data": {
+  "empty": {
+   "low": true,
+   "used": "12.8",
+   "total": "16",
+   "status": [
+    {
+     "task": "nothing running",
+     "state": "—",
+     "next": "—",
+     "agent": "—",
+     "since": "—",
+     "last": "—"
+    }
+   ],
+   "shells": [],
+   "resHead": [
+    "Resource",
+    "Used by",
+    "RAM"
+   ],
+   "flags": [],
+   "res": [],
+   "keepFree": "4",
+   "free": "3.2"
+  },
+  "busy": {
+   "low": false,
+   "used": "12",
+   "total": "32",
+   "status": [
+    {
+     "task": "task revy-3 \\| run",
+     "state": "STUCK (5 min)",
+     "next": "review",
+     "agent": "revy-3",
+     "since": "09:10",
+     "last": "09:55"
+    },
+    {
+     "task": "task opsy-5 \\| run",
+     "state": "STOPPED (crash)",
+     "next": "review",
+     "agent": "opsy-5",
+     "since": "09:10",
+     "last": "09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now"
+    },
+    {
+     "task": "task checky-2 \\| run",
+     "state": "WAITING: decision dec-3",
+     "next": "—",
+     "agent": "checky-2",
+     "since": "09:10",
+     "last": "— editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now"
+    },
+    {
+     "task": "task devy-1 \\| run",
+     "state": "ACTIVE (2 steps left)",
+     "next": "review",
+     "agent": "devy-1",
+     "since": "09:10",
+     "last": "09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now"
+    },
+    {
+     "task": "task kitty-4 \\| run",
+     "state": "FINISHED: merged",
+     "next": "review",
+     "agent": "kitty-4",
+     "since": "—",
+     "last": "09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now"
+    }
+   ],
+   "shells": [
+    {
+     "age": "90 min",
+     "state": "idle",
+     "next": "kill it",
+     "shell": "npm run dev 3 \\| tee",
+     "owner": "devy-3"
+    },
+    {
+     "age": "30 min",
+     "state": "running",
+     "next": "kill it",
+     "shell": "npm run dev 1 \\| tee",
+     "owner": "devy-1"
+    }
+   ],
+   "resHead": [
+    "Resource",
+    "Used by",
+    "RAM",
+    "Resource",
+    "Used by",
+    "RAM"
+   ],
+   "flags": [
+    {
+     "flag": "DECISION",
+     "step": "answer it",
+     "level": "ACT",
+     "age": "—",
+     "who": "checky-2",
+     "problem": "dec-3 \\| waits"
+    },
+    {
+     "flag": "TASK CLOCK",
+     "step": "look",
+     "level": "WATCH",
+     "age": "—",
+     "who": "devy-1",
+     "problem": "devy-1: 81 min"
+    },
+    {
+     "flag": "—",
+     "step": "—",
+     "level": "INFO",
+     "age": "—",
+     "who": "—",
+     "problem": "stage: 2 MRs ready"
+    }
+   ],
+   "res": [
+    [
+     "service- number-5 …",
+     "devy-5",
+     "6.2",
+     "service- number-4 …",
+     "",
+     "4.9"
+    ],
+    [
+     "service- number-2 …",
+     "",
+     "2.5",
+     "service- number-1 …",
+     "devy-1",
+     "1.2"
+    ],
+    [
+     "service- number-3 …",
+     "devy-3",
+     "",
+     "",
+     "",
+     ""
+    ]
+   ],
+   "keepFree": "4",
+   "free": "20"
+  },
+  "fullEmpty": {
+   "agents": [],
+   "total": "16",
+   "shells": [],
+   "resHead": [
+    "Resource",
+    "Used by",
+    "RAM"
+   ],
+   "used": "12.8",
+   "versions": [],
+   "free": "3.2",
+   "full": true,
+   "keepFree": "4",
+   "flags": [],
+   "act": 0,
+   "sweep": [
+    "sweep: 12 s",
+    "kit: lint ok"
+   ],
+   "finished": [],
+   "watch": 0,
+   "res": [],
+   "next": "NEXT 5 min (calm)",
+   "live": 0,
+   "at": "2026-12-01 10:00",
+   "allFlags": [],
+   "resFull": [],
+   "status": [
+    {
+     "task": "nothing running",
+     "state": "—",
+     "next": "—",
+     "agent": "—",
+     "since": "—",
+     "last": "—"
+    }
+   ],
+   "low": true,
+   "shellsFull": []
+  },
+  "fullBusy": {
+   "agents": [
+    {
+     "state": "ACTIVE",
+     "task": "task devy-1 \\| run",
+     "next": "review",
+     "doing": "editing a very-long-path/that/needs/breaking/into/parts.ps1 now",
+     "name": "devy-1"
+    },
+    {
+     "state": "WAITING decision dec-3",
+     "task": "task checky-2 \\| run",
+     "next": "—",
+     "doing": "editing a very-long-path/that/needs/breaking/into/parts.ps1 now",
+     "name": "checky-2"
+    },
+    {
+     "state": "STUCK",
+     "task": "task revy-3 \\| run",
+     "next": "review",
+     "doing": "—",
+     "name": "revy-3"
+    },
+    {
+     "state": "STOPPED crash",
+     "task": "task opsy-5 \\| run",
+     "next": "review",
+     "doing": "editing a very-long-path/that/needs/breaking/into/parts.ps1 now",
+     "name": "opsy-5"
+    }
+   ],
+   "total": "32",
+   "shells": [
+    {
+     "age": "90 min",
+     "state": "idle",
+     "next": "kill it",
+     "shell": "npm run dev 3 \\| tee",
+     "owner": "devy-3"
+    },
+    {
+     "age": "30 min",
+     "state": "running",
+     "next": "kill it",
+     "shell": "npm run dev 1 \\| tee",
+     "owner": "devy-1"
+    }
+   ],
+   "resHead": [
+    "Resource",
+    "Used by",
+    "RAM",
+    "Resource",
+    "Used by",
+    "RAM"
+   ],
+   "used": "12",
+   "versions": [
+    "2.0.9",
+    "2.1.0"
+   ],
+   "free": "20",
+   "full": true,
+   "keepFree": "4",
+   "flags": [
+    {
+     "flag": "DECISION",
+     "step": "answer it",
+     "level": "ACT",
+     "age": "—",
+     "who": "checky-2",
+     "problem": "dec-3 \\| waits"
+    },
+    {
+     "flag": "TASK CLOCK",
+     "step": "look",
+     "level": "WATCH",
+     "age": "—",
+     "who": "devy-1",
+     "problem": "devy-1: 81 min"
+    },
+    {
+     "flag": "—",
+     "step": "—",
+     "level": "INFO",
+     "age": "—",
+     "who": "—",
+     "problem": "stage: 2 MRs ready"
+    }
+   ],
+   "act": 1,
+   "sweep": [
+    "sweep: 12 s",
+    "kit: lint ok"
+   ],
+   "finished": [
+    {
+     "state": "FINISHED merged",
+     "task": "task kitty-4 \\| run",
+     "next": "review",
+     "doing": "editing a very-long-path/that/needs/breaking/into/parts.ps1 now",
+     "name": "kitty-4"
+    }
+   ],
+   "watch": 1,
+   "res": [
+    [
+     "service- number-5 …",
+     "devy-5",
+     "6.2",
+     "service- number-4 …",
+     "",
+     "4.9"
+    ],
+    [
+     "service- number-2 …",
+     "",
+     "2.5",
+     "service- number-1 …",
+     "devy-1",
+     "1.2"
+    ],
+    [
+     "service- number-3 …",
+     "devy-3",
+     "",
+     "",
+     "",
+     ""
+    ]
+   ],
+   "next": "NEXT 5 min (calm)",
+   "live": 4,
+   "at": "2026-12-01 10:00",
+   "allFlags": [
+    {
+     "action": "look",
+     "level": "WATCH",
+     "flag": "TASK CLOCK devy-1: 81 min"
+    },
+    {
+     "action": "answer it",
+     "level": "ACT",
+     "flag": "DECISION dec-3 \\| waits"
+    },
+    {
+     "action": "—",
+     "level": "INFO",
+     "flag": "auto-fixed: x"
+    },
+    {
+     "action": "—",
+     "level": "INFO",
+     "flag": "stage: 2 MRs ready"
+    }
+   ],
+   "resFull": [
+    {
+     "holder": "devy-1",
+     "name": "service-number-1-with-a-long-name",
+     "gb": "1.234"
+    },
+    {
+     "holder": "—",
+     "name": "service-number-2-with-a-long-name",
+     "gb": "2.468"
+    },
+    {
+     "holder": "devy-3",
+     "name": "service-number-3-with-a-long-name",
+     "gb": "0"
+    },
+    {
+     "holder": "—",
+     "name": "service-number-4-with-a-long-name",
+     "gb": "4.936"
+    },
+    {
+     "holder": "devy-5",
+     "name": "service-number-5-with-a-long-name",
+     "gb": "6.17"
+    }
+   ],
+   "status": [
+    {
+     "task": "task revy-3 \\| run",
+     "state": "STUCK (5 min)",
+     "next": "review",
+     "agent": "revy-3",
+     "since": "09:10",
+     "last": "09:55"
+    },
+    {
+     "task": "task opsy-5 \\| run",
+     "state": "STOPPED (crash)",
+     "next": "review",
+     "agent": "opsy-5",
+     "since": "09:10",
+     "last": "09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now"
+    },
+    {
+     "task": "task checky-2 \\| run",
+     "state": "WAITING: decision dec-3",
+     "next": "—",
+     "agent": "checky-2",
+     "since": "09:10",
+     "last": "— editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now"
+    },
+    {
+     "task": "task devy-1 \\| run",
+     "state": "ACTIVE (2 steps left)",
+     "next": "review",
+     "agent": "devy-1",
+     "since": "09:10",
+     "last": "09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now"
+    },
+    {
+     "task": "task kitty-4 \\| run",
+     "state": "FINISHED: merged",
+     "next": "review",
+     "agent": "kitty-4",
+     "since": "—",
+     "last": "09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now"
+    }
+   ],
+   "low": false,
+   "shellsFull": [
+    {
+     "dir": "D:/x",
+     "last": "ready \\| ok",
+     "cmd": "npm run dev \\n line2",
+     "quiet": "5",
+     "age": "30",
+     "next": "kill it",
+     "state": "running",
+     "owner": "devy-1",
+     "pid": "101"
+    },
+    {
+     "dir": "D:/x",
+     "last": "ready \\| ok",
+     "cmd": "npm run dev \\n line2",
+     "quiet": "5",
+     "age": "90",
+     "next": "kill it",
+     "state": "idle",
+     "owner": "devy-3",
+     "pid": "103"
+    }
+   ]
+  }
+ },
+ "golden": {
+  "empty@10:markdown": "| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| — | nothing running | — | — | — | — |\n\n**RAM** 12.8 / 16 GB used, 3.2 GB free (below the floor 4 GB)\n",
+  "empty@50:markdown": "| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| — | nothing running | — | — | — | — |\n\n**RAM** 12.8 / 16 GB used, 3.2 GB free (below the floor 4 GB)\n",
+  "empty@90:markdown": "| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| — | nothing running | — | — | — | — |\n\n**RAM** 12.8 / 16 GB used, 3.2 GB free (below the floor 4 GB)\n",
+  "busy@10:markdown": "| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| revy-3 | task revy-3 \\| run | STUCK (5 min) | 09:10 | 09:55 | review |\n| opsy-5 | task opsy-5 \\| run | STOPPED (crash) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| checky-2 | task checky-2 \\| run | WAITING: decision dec-3 | 09:10 | — editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | — |\n| devy-1 | task devy-1 \\| run | ACTIVE (2 steps left) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| kitty-4 | task kitty-4 \\| run | FINISHED: merged | — | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n\n| Level | Flag | Who / item | Age | Problem | Next step |\n|---|---|---|---|---|---|\n| ACT | DECISION | checky-2 | — | dec-3 \\| waits | answer it |\n| WATCH | TASK CLOCK | devy-1 | — | devy-1: 81 min | look |\n| INFO | — | — | — | stage: 2 MRs ready | — |\n\n**RAM** 12 / 32 GB used, 20 GB free\n\n| Resource | Used by | RAM | Resource | Used by | RAM |\n|---|---|---|---|---|---|\n| service- number-5 … | devy-5 | 6.2 | service- number-4 … |  | 4.9 |\n| service- number-2 … |  | 2.5 | service- number-1 … | devy-1 | 1.2 |\n| service- number-3 … | devy-3 |  |  |  |  |\n\n| Shell | Owner | Age | State | Next |\n|---|---|---|---|---|\n| npm run dev 3 \\| tee | devy-3 | 90 min | idle | kill it |\n| npm run dev 1 \\| tee | devy-1 | 30 min | running | kill it |\n",
+  "busy@50:markdown": "| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| revy-3 | task revy-3 \\| run | STUCK (5 min) | 09:10 | 09:55 | review |\n| opsy-5 | task opsy-5 \\| run | STOPPED (crash) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| checky-2 | task checky-2 \\| run | WAITING: decision dec-3 | 09:10 | — editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | — |\n| devy-1 | task devy-1 \\| run | ACTIVE (2 steps left) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| kitty-4 | task kitty-4 \\| run | FINISHED: merged | — | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n\n| Level | Flag | Who / item | Age | Problem | Next step |\n|---|---|---|---|---|---|\n| ACT | DECISION | checky-2 | — | dec-3 \\| waits | answer it |\n| WATCH | TASK CLOCK | devy-1 | — | devy-1: 81 min | look |\n| INFO | — | — | — | stage: 2 MRs ready | — |\n\n**RAM** 12 / 32 GB used, 20 GB free\n\n| Resource | Used by | RAM | Resource | Used by | RAM |\n|---|---|---|---|---|---|\n| service- number-5 … | devy-5 | 6.2 | service- number-4 … |  | 4.9 |\n| service- number-2 … |  | 2.5 | service- number-1 … | devy-1 | 1.2 |\n| service- number-3 … | devy-3 |  |  |  |  |\n\n| Shell | Owner | Age | State | Next |\n|---|---|---|---|---|\n| npm run dev 3 \\| tee | devy-3 | 90 min | idle | kill it |\n| npm run dev 1 \\| tee | devy-1 | 30 min | running | kill it |\n",
+  "busy@90:markdown": "| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| revy-3 | task revy-3 \\| run | STUCK (5 min) | 09:10 | 09:55 | review |\n| opsy-5 | task opsy-5 \\| run | STOPPED (crash) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| checky-2 | task checky-2 \\| run | WAITING: decision dec-3 | 09:10 | — editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | — |\n| devy-1 | task devy-1 \\| run | ACTIVE (2 steps left) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| kitty-4 | task kitty-4 \\| run | FINISHED: merged | — | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n\n| Level | Flag | Who / item | Age | Problem | Next step |\n|---|---|---|---|---|---|\n| ACT | DECISION | checky-2 | — | dec-3 \\| waits | answer it |\n| WATCH | TASK CLOCK | devy-1 | — | devy-1: 81 min | look |\n| INFO | — | — | — | stage: 2 MRs ready | — |\n\n**RAM** 12 / 32 GB used, 20 GB free\n\n| Resource | Used by | RAM | Resource | Used by | RAM |\n|---|---|---|---|---|---|\n| service- number-5 … | devy-5 | 6.2 | service- number-4 … |  | 4.9 |\n| service- number-2 … |  | 2.5 | service- number-1 … | devy-1 | 1.2 |\n| service- number-3 … | devy-3 |  |  |  |  |\n\n| Shell | Owner | Age | State | Next |\n|---|---|---|---|---|\n| npm run dev 3 \\| tee | devy-3 | 90 min | idle | kill it |\n| npm run dev 1 \\| tee | devy-1 | 30 min | running | kill it |\n",
+  "fullEmpty@10:markdown": "# Supervise report 2026-12-01 10:00\n**Result:** 0 ACT · 0 WATCH · 0 live · NEXT 5 min (calm)\n\n| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| — | nothing running | — | — | — | — |\n\n**RAM** 12.8 / 16 GB used, 3.2 GB free (below the floor 4 GB)\n\n\n## Agents (whole cells)\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n\n## Finished today\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n\n## All flags\n\n| Level | Flag | Action |\n|---|---|---|\n\n## Resources\n\n| Resource | Holder | GB |\n|---|---|---|\n\n## Shells (whole commands)\n\n| PID | Owner | Age min | State | Quiet min | Dir | Command | Last line | Next |\n|---|---|---|---|---|---|---|---|---|\n\n## Sweep\n\n```text\nsweep: 12 s\nkit: lint ok\n```",
+  "fullEmpty@50:markdown": "# Supervise report 2026-12-01 10:00\n**Result:** 0 ACT · 0 WATCH · 0 live · NEXT 5 min (calm)\n\n| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| — | nothing running | — | — | — | — |\n\n**RAM** 12.8 / 16 GB used, 3.2 GB free (below the floor 4 GB)\n\n\n## Agents (whole cells)\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n\n## Finished today\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n\n## All flags\n\n| Level | Flag | Action |\n|---|---|---|\n\n## Resources\n\n| Resource | Holder | GB |\n|---|---|---|\n\n## Shells (whole commands)\n\n| PID | Owner | Age min | State | Quiet min | Dir | Command | Last line | Next |\n|---|---|---|---|---|---|---|---|---|\n\n## Sweep\n\n```text\nsweep: 12 s\nkit: lint ok\n```",
+  "fullEmpty@90:markdown": "# Supervise report 2026-12-01 10:00\n**Result:** 0 ACT · 0 WATCH · 0 live · NEXT 5 min (calm)\n\n| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| — | nothing running | — | — | — | — |\n\n**RAM** 12.8 / 16 GB used, 3.2 GB free (below the floor 4 GB)\n\n\n## Agents (whole cells)\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n\n## Finished today\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n\n## All flags\n\n| Level | Flag | Action |\n|---|---|---|\n\n## Resources\n\n| Resource | Holder | GB |\n|---|---|---|\n\n## Shells (whole commands)\n\n| PID | Owner | Age min | State | Quiet min | Dir | Command | Last line | Next |\n|---|---|---|---|---|---|---|---|---|\n\n## Sweep\n\n```text\nsweep: 12 s\nkit: lint ok\n```",
+  "fullBusy@10:markdown": "# Supervise report 2026-12-01 10:00\n**Result:** 1 ACT · 1 WATCH · 4 live · NEXT 5 min (calm) · transcripts: 2.0.9, 2.1.0\n\n| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| revy-3 | task revy-3 \\| run | STUCK (5 min) | 09:10 | 09:55 | review |\n| opsy-5 | task opsy-5 \\| run | STOPPED (crash) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| checky-2 | task checky-2 \\| run | WAITING: decision dec-3 | 09:10 | — editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | — |\n| devy-1 | task devy-1 \\| run | ACTIVE (2 steps left) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| kitty-4 | task kitty-4 \\| run | FINISHED: merged | — | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n\n| Level | Flag | Who / item | Age | Problem | Next step |\n|---|---|---|---|---|---|\n| ACT | DECISION | checky-2 | — | dec-3 \\| waits | answer it |\n| WATCH | TASK CLOCK | devy-1 | — | devy-1: 81 min | look |\n| INFO | — | — | — | stage: 2 MRs ready | — |\n\n**RAM** 12 / 32 GB used, 20 GB free\n\n| Resource | Used by | RAM | Resource | Used by | RAM |\n|---|---|---|---|---|---|\n| service- number-5 … | devy-5 | 6.2 | service- number-4 … |  | 4.9 |\n| service- number-2 … |  | 2.5 | service- number-1 … | devy-1 | 1.2 |\n| service- number-3 … | devy-3 |  |  |  |  |\n\n| Shell | Owner | Age | State | Next |\n|---|---|---|---|---|\n| npm run dev 3 \\| tee | devy-3 | 90 min | idle | kill it |\n| npm run dev 1 \\| tee | devy-1 | 30 min | running | kill it |\n\n\n## Agents (whole cells)\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n| devy-1 | task devy-1 \\| run | ACTIVE | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | review |\n| checky-2 | task checky-2 \\| run | WAITING decision dec-3 | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | — |\n| revy-3 | task revy-3 \\| run | STUCK | — | review |\n| opsy-5 | task opsy-5 \\| run | STOPPED crash | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | review |\n\n## Finished today\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n| kitty-4 | task kitty-4 \\| run | FINISHED merged | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | review |\n\n## All flags\n\n| Level | Flag | Action |\n|---|---|---|\n| WATCH | TASK CLOCK devy-1: 81 min | look |\n| ACT | DECISION dec-3 \\| waits | answer it |\n| INFO | auto-fixed: x | — |\n| INFO | stage: 2 MRs ready | — |\n\n## Resources\n\n| Resource | Holder | GB |\n|---|---|---|\n| service-number-1-with-a-long-name | devy-1 | 1.234 |\n| service-number-2-with-a-long-name | — | 2.468 |\n| service-number-3-with-a-long-name | devy-3 | 0 |\n| service-number-4-with-a-long-name | — | 4.936 |\n| service-number-5-with-a-long-name | devy-5 | 6.17 |\n\n## Shells (whole commands)\n\n| PID | Owner | Age min | State | Quiet min | Dir | Command | Last line | Next |\n|---|---|---|---|---|---|---|---|---|\n| 101 | devy-1 | 30 | running | 5 | D:/x | npm run dev \\n line2 | ready \\| ok | kill it |\n| 103 | devy-3 | 90 | idle | 5 | D:/x | npm run dev \\n line2 | ready \\| ok | kill it |\n\n## Sweep\n\n```text\nsweep: 12 s\nkit: lint ok\n```",
+  "fullBusy@50:markdown": "# Supervise report 2026-12-01 10:00\n**Result:** 1 ACT · 1 WATCH · 4 live · NEXT 5 min (calm) · transcripts: 2.0.9, 2.1.0\n\n| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| revy-3 | task revy-3 \\| run | STUCK (5 min) | 09:10 | 09:55 | review |\n| opsy-5 | task opsy-5 \\| run | STOPPED (crash) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| checky-2 | task checky-2 \\| run | WAITING: decision dec-3 | 09:10 | — editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | — |\n| devy-1 | task devy-1 \\| run | ACTIVE (2 steps left) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| kitty-4 | task kitty-4 \\| run | FINISHED: merged | — | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n\n| Level | Flag | Who / item | Age | Problem | Next step |\n|---|---|---|---|---|---|\n| ACT | DECISION | checky-2 | — | dec-3 \\| waits | answer it |\n| WATCH | TASK CLOCK | devy-1 | — | devy-1: 81 min | look |\n| INFO | — | — | — | stage: 2 MRs ready | — |\n\n**RAM** 12 / 32 GB used, 20 GB free\n\n| Resource | Used by | RAM | Resource | Used by | RAM |\n|---|---|---|---|---|---|\n| service- number-5 … | devy-5 | 6.2 | service- number-4 … |  | 4.9 |\n| service- number-2 … |  | 2.5 | service- number-1 … | devy-1 | 1.2 |\n| service- number-3 … | devy-3 |  |  |  |  |\n\n| Shell | Owner | Age | State | Next |\n|---|---|---|---|---|\n| npm run dev 3 \\| tee | devy-3 | 90 min | idle | kill it |\n| npm run dev 1 \\| tee | devy-1 | 30 min | running | kill it |\n\n\n## Agents (whole cells)\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n| devy-1 | task devy-1 \\| run | ACTIVE | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | review |\n| checky-2 | task checky-2 \\| run | WAITING decision dec-3 | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | — |\n| revy-3 | task revy-3 \\| run | STUCK | — | review |\n| opsy-5 | task opsy-5 \\| run | STOPPED crash | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | review |\n\n## Finished today\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n| kitty-4 | task kitty-4 \\| run | FINISHED merged | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | review |\n\n## All flags\n\n| Level | Flag | Action |\n|---|---|---|\n| WATCH | TASK CLOCK devy-1: 81 min | look |\n| ACT | DECISION dec-3 \\| waits | answer it |\n| INFO | auto-fixed: x | — |\n| INFO | stage: 2 MRs ready | — |\n\n## Resources\n\n| Resource | Holder | GB |\n|---|---|---|\n| service-number-1-with-a-long-name | devy-1 | 1.234 |\n| service-number-2-with-a-long-name | — | 2.468 |\n| service-number-3-with-a-long-name | devy-3 | 0 |\n| service-number-4-with-a-long-name | — | 4.936 |\n| service-number-5-with-a-long-name | devy-5 | 6.17 |\n\n## Shells (whole commands)\n\n| PID | Owner | Age min | State | Quiet min | Dir | Command | Last line | Next |\n|---|---|---|---|---|---|---|---|---|\n| 101 | devy-1 | 30 | running | 5 | D:/x | npm run dev \\n line2 | ready \\| ok | kill it |\n| 103 | devy-3 | 90 | idle | 5 | D:/x | npm run dev \\n line2 | ready \\| ok | kill it |\n\n## Sweep\n\n```text\nsweep: 12 s\nkit: lint ok\n```",
+  "fullBusy@90:markdown": "# Supervise report 2026-12-01 10:00\n**Result:** 1 ACT · 1 WATCH · 4 live · NEXT 5 min (calm) · transcripts: 2.0.9, 2.1.0\n\n| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| revy-3 | task revy-3 \\| run | STUCK (5 min) | 09:10 | 09:55 | review |\n| opsy-5 | task opsy-5 \\| run | STOPPED (crash) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| checky-2 | task checky-2 \\| run | WAITING: decision dec-3 | 09:10 | — editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | — |\n| devy-1 | task devy-1 \\| run | ACTIVE (2 steps left) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| kitty-4 | task kitty-4 \\| run | FINISHED: merged | — | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n\n| Level | Flag | Who / item | Age | Problem | Next step |\n|---|---|---|---|---|---|\n| ACT | DECISION | checky-2 | — | dec-3 \\| waits | answer it |\n| WATCH | TASK CLOCK | devy-1 | — | devy-1: 81 min | look |\n| INFO | — | — | — | stage: 2 MRs ready | — |\n\n**RAM** 12 / 32 GB used, 20 GB free\n\n| Resource | Used by | RAM | Resource | Used by | RAM |\n|---|---|---|---|---|---|\n| service- number-5 … | devy-5 | 6.2 | service- number-4 … |  | 4.9 |\n| service- number-2 … |  | 2.5 | service- number-1 … | devy-1 | 1.2 |\n| service- number-3 … | devy-3 |  |  |  |  |\n\n| Shell | Owner | Age | State | Next |\n|---|---|---|---|---|\n| npm run dev 3 \\| tee | devy-3 | 90 min | idle | kill it |\n| npm run dev 1 \\| tee | devy-1 | 30 min | running | kill it |\n\n\n## Agents (whole cells)\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n| devy-1 | task devy-1 \\| run | ACTIVE | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | review |\n| checky-2 | task checky-2 \\| run | WAITING decision dec-3 | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | — |\n| revy-3 | task revy-3 \\| run | STUCK | — | review |\n| opsy-5 | task opsy-5 \\| run | STOPPED crash | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | review |\n\n## Finished today\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n| kitty-4 | task kitty-4 \\| run | FINISHED merged | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | review |\n\n## All flags\n\n| Level | Flag | Action |\n|---|---|---|\n| WATCH | TASK CLOCK devy-1: 81 min | look |\n| ACT | DECISION dec-3 \\| waits | answer it |\n| INFO | auto-fixed: x | — |\n| INFO | stage: 2 MRs ready | — |\n\n## Resources\n\n| Resource | Holder | GB |\n|---|---|---|\n| service-number-1-with-a-long-name | devy-1 | 1.234 |\n| service-number-2-with-a-long-name | — | 2.468 |\n| service-number-3-with-a-long-name | devy-3 | 0 |\n| service-number-4-with-a-long-name | — | 4.936 |\n| service-number-5-with-a-long-name | devy-5 | 6.17 |\n\n## Shells (whole commands)\n\n| PID | Owner | Age min | State | Quiet min | Dir | Command | Last line | Next |\n|---|---|---|---|---|---|---|---|---|\n| 101 | devy-1 | 30 | running | 5 | D:/x | npm run dev \\n line2 | ready \\| ok | kill it |\n| 103 | devy-3 | 90 | idle | 5 | D:/x | npm run dev \\n line2 | ready \\| ok | kill it |\n\n## Sweep\n\n```text\nsweep: 12 s\nkit: lint ok\n```"
+ }
+}

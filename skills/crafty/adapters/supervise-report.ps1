@@ -2,50 +2,41 @@
 # Usage: dot-sourced by lib.ps1 from adapters/ (moved out of lib.ps1 for its token cap). Exit codes: none here.
 # supervise report: bossy.ps1 supervise -Brief tables, flags, acks, anomalies and the report file; the board's Doing · next;
 # the supervise sweep (sections by learned cost, background calls).
-# Sections: L6 supervise report · L187 transcript tails · L255 supervise sweep · L335 status rows
+# Sections: L6 supervise report · L171 transcript tails · L239 supervise sweep · L319 status rows
 # ---- supervise report: -Brief, no LLM step; pure on $d, so fixtures test it
 # a FINISHED row shows for supervise.finishedMinutes after it ended
 function Select-KitBriefRows($Rows, [datetime]$Now) {
   $fm = [double](Get-KitParam 'supervise.finishedMinutes')
   @($Rows | Where-Object { $_.state -ne 'FINISHED' -or -not $_.ended -or ($Now - [datetime]$_.ended).TotalMinutes -le $fm })
 }
-function Format-KitReport($d) {
+function Format-KitReport($d) { (Format-KitDoc supervise-report (ConvertTo-KitReportData $d)) -split "`n" }   # formats/supervise-report.json
+# the report's data: cells cut and escaped here (Format-KitCell / Limit-KitCell), the layout in the definition; -Full: the report file's whole-cell sections
+function ConvertTo-KitReportData($d, [switch]$Full, [string[]]$Sweep = @(), [string]$Next = '') {
   $g1 = { param($x) [math]::Round([double]$x, 1) }
-  $reportLines = [Collections.Generic.List[string]]::new()
-  foreach ($l in @(Format-KitStatusTable $d.rows $d.at $null -Cap 80) + '') { $reportLines.Add($l) }
-  # flags: ACT, WATCH, then INFO (deploy-ready envs)
   $fl = @(@($d.flags | Where-Object { $_.level -ne 'INFO' } | Sort-Object { @{ ACT = 0; WATCH = 1 }[$_.level] }) + @($d.info | ForEach-Object { [pscustomobject]@{ level = 'INFO'; what = $_; action = '' } }))
-  if ($fl.Count) { $reportLines.Add('| Level | Flag | Who / item | Age | Problem | Next step |'); $reportLines.Add('|---|---|---|---|---|---|') }
-  foreach ($f in $fl) {
-    $c = Get-KitFlagCells $f -Fill:($f.level -ne 'INFO')
-    $reportLines.Add("| $($f.level) | $(@($c.kind, $c.who, $c.age, $c.problem, $c.action | ForEach-Object { if ("$_".Trim()) { Format-KitCell (Limit-KitCell $_ 80) -Exact } else { '—' } }) -join ' | ') |")
-  }
-  if ($fl.Count) { $reportLines.Add('') }   # GFM: a plain line right after a table becomes a row
-  # RAM below the flags: the owner reads flags first
-  $m = $d.mem
-  $reportLines.Add("**RAM** $(& $g1 ($m.TotalGB - $m.AvailGB)) / $(& $g1 $m.TotalGB) GB used, $(& $g1 $m.AvailGB) GB free$(if ($m.AvailGB -lt $d.keepFree) { " (below the floor $($d.keepFree) GB)" })")
-  $rs = @($d.resources | Sort-Object { -[double]$_.gb })
-  if ($rs.Count) {
-    # up to 3 column groups side by side: 9 columns fit only short cells (words at 9, cells at 24)
-    $gs = if ($rs.Count -le 4) { 1 } elseif ($rs.Count -le 8) { 2 } else { 3 }
-    $reportLines.Add(''); $reportLines.Add('|' + ' Resource | Used by | RAM |' * $gs); $reportLines.Add('|' + '---|' * (3 * $gs))
-    $rc = @(foreach ($r in $rs) { "$(Limit-KitCell (Format-KitCell $r.name 9) 24) | $(if ($r.by) { Limit-KitCell (Format-KitCell $r.by 9) 24 }) | $(if ($r.gb) { & $g1 $r.gb })" })
-    for ($i = 0; $i -lt $rc.Count; $i += $gs) { $row = @($rc[$i..([math]::Min($i + $gs, $rc.Count) - 1)]); while ($row.Count -lt $gs) { $row += ' |  | ' }; $reportLines.Add('| ' + ($row -join ' | ') + ' |') }
-  }
-  $reportLines.Add('')
-  foreach ($l in @(Format-KitShellTable $d.shells)) { $reportLines.Add($l) }
-  @($reportLines)
+  $fc = { param($v) if ("$v".Trim()) { Format-KitCell (Limit-KitCell $v 80) -Exact } else { '—' } }
+  $m = $d.mem; $rs = @($d.resources | Sort-Object { -[double]$_.gb }); $gs = if ($rs.Count -le 4) { 1 } elseif ($rs.Count -le 8) { 2 } else { 3 }
+  $rc = @(foreach ($r in $rs) { , @("$(Limit-KitCell (Format-KitCell $r.name 9) 24)", "$(if ($r.by) { Limit-KitCell (Format-KitCell $r.by 9) 24 })", "$(if ($r.gb) { & $g1 $r.gb })") })
+  $res = @(for ($i = 0; $i -lt $rc.Count; $i += $gs) { $row = [Collections.Generic.List[string]]::new(); for ($j = $i; $j -lt $i + $gs; $j++) { $row.AddRange([string[]]$(if ($j -lt $rc.Count) { $rc[$j] } else { @('', '', '') })) }; , $row.ToArray() })
+  $o = @{ status = @(Get-KitStatusCells $d.rows $d.at -Cap 80); used = "$(& $g1 ($m.TotalGB - $m.AvailGB))"; total = "$(& $g1 $m.TotalGB)"; free = "$(& $g1 $m.AvailGB)"; low = [bool]($m.AvailGB -lt $d.keepFree); keepFree = "$($d.keepFree)"
+    flags = @(foreach ($f in $fl) { $c = Get-KitFlagCells $f -Fill:($f.level -ne 'INFO'); @{ level = "$($f.level)"; flag = & $fc $c.kind; who = & $fc $c.who; age = & $fc $c.age; problem = & $fc $c.problem; step = & $fc $c.action } })
+    resHead = @(1..$gs | ForEach-Object { 'Resource', 'Used by', 'RAM' }); res = $res
+    shells = @(Get-KitShellCells $d.shells) }
+  if ($Full) { $ag = { param($st) @($d.rows | Where-Object { ($_.state -eq 'FINISHED') -eq $st } | ForEach-Object { @{ name = Get-KitMdCell $_.name; task = Get-KitMdCell $_.task; state = Get-KitMdCell "$($_.state) $($_.wait)$($_.done)$($_.stopped)"; doing = Get-KitMdCell $_.doing; next = Get-KitMdCell $_.next } }) }
+    $o += @{ full = $true; at = $d.at.ToString('yyyy-MM-dd HH:mm'); act = @($d.flags | Where-Object level -eq 'ACT').Count; watch = @($d.flags | Where-Object level -eq 'WATCH').Count; live = @($d.rows | Where-Object state -ne 'FINISHED').Count; next = $Next
+      versions = @($d.versions.Values | Sort-Object | ForEach-Object { "$_" }); agents = @(& $ag $false); finished = @(& $ag $true); sweep = @($Sweep | ForEach-Object { "$_" })
+      allFlags = @(@($d.flags | ForEach-Object { @{ level = Get-KitMdCell $_.level; flag = Get-KitMdCell $_.what; action = Get-KitMdCell $_.action } }) + @($d.info | Where-Object { $_ } | ForEach-Object { @{ level = 'INFO'; flag = Get-KitMdCell $_; action = '—' } }))
+      resFull = @($d.resources | ForEach-Object { @{ name = Get-KitMdCell $_.name; holder = Get-KitMdCell $_.by; gb = Get-KitMdCell $_.gb } })
+      shellsFull = @($d.shells | ForEach-Object { @{ pid = Get-KitMdCell $_.pid; owner = Get-KitMdCell $_.owner; age = Get-KitMdCell $_.age; state = Get-KitMdCell $_.state; quiet = Get-KitMdCell $_.quiet; dir = Get-KitMdCell $_.dir; cmd = Get-KitMdCell ($_.cmd -replace '\r?\n', ' \n '); last = Get-KitMdCell $_.last; next = Get-KitMdCell $_.next } }) } }
+  $o
 }
-# Get-KitShellSweep rows: problems first, then oldest
-function Format-KitShellTable($Shells) {
-  if (-not @($Shells | Where-Object { $_ }).Count) { return }
+# Get-KitShellSweep rows: problems first, then oldest; cells cut and escaped
+function Get-KitShellCells($Shells) {
   $cut = { param($t, [int]$m) if ("$t".Trim()) { Limit-KitCell (Format-KitCell $t -Exact) $m } else { '—' } }
-  '| Shell | Owner | Age | State | Next |'; '|---|---|---|---|---|'
-  foreach ($s in @($Shells | Sort-Object { $_.state -eq 'running' }, { -$_.age })) {
-    "| $(& $cut $s.short 60) | $(& $cut $s.owner 40) | $(if ($s.age -ge 120) { '{0:0.#} h' -f ($s.age / 60) } else { "$($s.age) min" }) | $($s.state) | $(& $cut $s.next 80) |"
-  }
-  ''
+  foreach ($s in @($Shells | Where-Object { $_ } | Sort-Object { $_.state -eq 'running' }, { -$_.age })) {
+    @{ shell = "$(& $cut $s.short 60)"; owner = "$(& $cut $s.owner 40)"; age = $(if ($s.age -ge 120) { '{0:0.#} h' -f ($s.age / 60) } else { "$($s.age) min" }); state = "$($s.state)"; next = "$(& $cut $s.next 80)" } }
 }
+function Format-KitShellTable($Shells) { $c = @(Get-KitShellCells $Shells); if ($c.Count) { '| Shell | Owner | Age | State | Next |'; '|---|---|---|---|---|'; $c | ForEach-Object { "| $($_.shell) | $($_.owner) | $($_.age) | $($_.state) | $($_.next) |" } } }
 # no producer kind: an upper-case lead ("RESTART LOOP: ...") is the kind, an id-like "<subject>:" (a digit in it) the who ("ATTENTION
 # <task>: ..."; "DISK C: ..." keeps its text); -Fill (the flag tables, owner 2026-11-19: every row has a kind, who and age): no kind =
 # the first word, no who = coordinator
@@ -113,15 +104,8 @@ function Get-KitAnomalies($c, $p) {
   [pscustomobject]@{ flags = @($f); state = @{ outbox = $c.outbox; toolErrors = $c.toolErrors } }
 }
 # supervise -Brief's report file: whole cells, one table per section
-function Write-KitSuperviseReport($d, [string[]]$Md, [string[]]$Sweep, [string]$Next) {
-  $ag = { param($st) Format-KitMdTable 'Agent', 'Task', 'State', 'Doing', 'Next' @($d.rows | Where-Object { ($_.state -eq 'FINISHED') -eq $st } | ForEach-Object { , @($_.name, $_.task, "$($_.state) $($_.wait)$($_.done)$($_.stopped)", $_.doing, $_.next) }) }
-  $n = { param($l) @($d.flags | Where-Object level -eq $l).Count }
-  @("# Supervise report $($d.at.ToString('yyyy-MM-dd HH:mm'))", "**Result:** $(& $n ACT) ACT · $(& $n WATCH) WATCH · $(@($d.rows | Where-Object state -ne 'FINISHED').Count) live · $Next$(if ($d.versions.Count) { " · transcripts: $(@($d.versions.Values | Sort-Object) -join ', ')" })", '') + $Md +
-    @('', '## Agents (whole cells)', '') + @(& $ag $false) + @('', '## Finished today', '') + @(& $ag $true) + @('', '## All flags', '') +
-    @(Format-KitMdTable 'Level', 'Flag', 'Action' @(@($d.flags | ForEach-Object { , @($_.level, $_.what, $_.action) }) + @($d.info | Where-Object { $_ } | ForEach-Object { , @('INFO', $_, '') }))) +
-    @('', '## Resources', '') + @(Format-KitMdTable 'Resource', 'Holder', 'GB' @($d.resources | ForEach-Object { , @($_.name, $_.by, $_.gb) })) +
-    @('', '## Shells (whole commands)', '') + @(Format-KitMdTable 'PID', 'Owner', 'Age min', 'State', 'Quiet min', 'Dir', 'Command', 'Last line', 'Next' @($d.shells | ForEach-Object { , @($_.pid, $_.owner, $_.age, $_.state, $_.quiet, $_.dir, ($_.cmd -replace '\r?\n', ' \n '), $_.last, $_.next) })) +
-    @('', '## Sweep', '', '```text') + $Sweep + '```' | ForEach-Object { ConvertTo-KitLaneText "$_" } |   # one lane name (K55)
+function Write-KitSuperviseReport($d, [string[]]$Sweep, [string]$Next) {
+  (Format-KitDoc supervise-report (ConvertTo-KitReportData $d -Full -Sweep $Sweep -Next $Next)) -split "`n" | ForEach-Object { ConvertTo-KitLaneText "$_" } |   # one lane name (K55)
     Set-Content (Get-KitPath supervise-report -Create) -Encoding utf8
 }
 # board messages (bossy.ps1 board msg | inbox): one jsonl per agent; the unread ones as lines, then marked read (inbox, board beat and

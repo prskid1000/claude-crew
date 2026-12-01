@@ -11,9 +11,9 @@ the engine renders it (owner 2026-12-01: generic formats, continuous detail, ski
   python -X utf8 skills/bossy/kitbag.py doc testplan --data <json> [--strategy regression|scenario|full|smoke] [--detail n]   # the checks to run + coverage
       data: kind, items [{id, area, flow, target, risks, edge}], repro {target}, impact [{target, direct}], prior [{target, failures}], risks, smoke
 
-Definition: kind, enabled, title, fields {name: {type string|text|number|bool|enum|list|object, max (words; list: items), enum,
+Definition: kind, enabled, title, fields {name: {type string|text|number|bool|enum|list|object|any, max (words; list: items), enum,
 required, of: {fields of a list item}}}, blocks [{id, type heading|text|table|list|checklist|kv|code|link|marker|each, title, h,
-head (a literal head line), headGap, glue (the separator before it), source, text, item, bullet, columns [{label, source | text}],
+head (a literal head line), headGap, glue (the separator before it, in an each too), raw (columnsFrom cells as given), source, text, item, bullet, columns [{label, source | text}],
 when / needs (relevance), minDetail, words {min, max, curve linear|sqrt|step}, collapseBelow + collapse, empty hide | 'why: <text>',
 gate, off; each: blocks per source item, join, sep}], labels, detail {offset, min, max}, join, trim, end, markers, dataMarker,
 destinations, origin {title, body}. Overrides: kit.local.json formats.<kind> (blocks by id) and skills/bossy/formats.local/<kind>.json.
@@ -33,7 +33,7 @@ FORMATS_DIR = 'skills/bossy/formats'
 PRESETS = {'compact': 15, 'detailed': 50, 'full': 85}   # docs.presets: a preset = its centre on the dial
 WEIGHTS = {'items': 6, 'areas': 15, 'repos': 15, 'files': 1, 'migrations': 25, 'risks': 20, 'decisions': 5, 'bump': 1}   # docs.weights
 BLOCK_TYPES = ('heading', 'text', 'table', 'list', 'checklist', 'kv', 'code', 'link', 'marker', 'each')
-FIELD_TYPES = ('string', 'text', 'number', 'scalar', 'bool', 'enum', 'list', 'object')
+FIELD_TYPES = ('string', 'text', 'number', 'scalar', 'bool', 'enum', 'list', 'object', 'any')
 
 
 def _merge(base, over):
@@ -239,8 +239,8 @@ def render_block(b, data, detail, labels, html=False):
         parts = []
         for r in (src if isinstance(src, list) else []):
             dd = {**data, **(r if isinstance(r, dict) else {'value': r})}
-            sub = [x for c in b.get('blocks') or [] if shown(c, dd, detail)[0] and (x := render_block(c, dd, detail, labels, html))]
-            parts.append(('\n' if html else b.get('join', '\n\n')).join('\n'.join(x) for x in sub))
+            sub = [(c.get('glue'), x) for c in b.get('blocks') or [] if shown(c, dd, detail)[0] and (x := render_block(c, dd, detail, labels, html))]
+            parts.append(''.join(('' if i == 0 else '\n' if html else b.get('join', '\n\n') if g is None else g) + '\n'.join(x) for i, (g, x) in enumerate(sub)))   # glue: as at the top level
         return out + ['\n'.join(parts) if html else b.get('sep', '\n\n').join(parts)] if parts else out
     if t == 'heading':
         return [f'<h{h}>{_esc(head)}</h{h}>'] if html else [f'{"#" * h} {head}']
@@ -263,7 +263,7 @@ def render_block(b, data, detail, labels, html=False):
         labs = [fill(c.get('label', ''), data, labels) for c in cols]
         vals = [_row_vals(cols, r, data, labels) for r in rows]
         if b.get('columnsFrom'):   # labels from the data (a configured column set), rows as lists in that order
-            labs, vals = [str(x) for x in get(data, b['columnsFrom']) or get({'labels': labels}, b['columnsFrom']) or []], [[_cell(x) for x in r] for r in rows]
+            labs, vals = [str(x) for x in get(data, b['columnsFrom']) or get({'labels': labels}, b['columnsFrom']) or []], [[str(x) if b.get('raw') else _cell(x) for x in r] for r in rows]   # raw: cells the caller cut and escaped
         if html:
             return out + ['<table><tr>' + ''.join(f'<th>{_esc(x)}</th>' for x in labs) + '</tr>'] + ['<tr>' + ''.join(f'<td>{_esc(x)}</td>' for x in v) + '</tr>' for v in vals] + ['</table>']
         return out + [b.get('headerRow') or '| ' + ' | '.join(labs) + ' |', '|' + '---|' * len(labs)] + ['| ' + ' | '.join(v) + ' |' for v in vals]   # headerRow: a literal head row

@@ -9,7 +9,7 @@ deploys.ps1: the deploy batch of bossy E5, dot-sourced by bossy.ps1 (skills/boss
   bossy.ps1 deploy watch -Env <target>[,..] [-Started <name>=<sha>,..] [-Finished <name>=success|failed,..] [-WaitMinutes <deploy.pipelineWaitMinutes>] [-Json]   one bounded poll loop over the schedule's started pipelines: START (a gate opened) · DONE (verify it) · FAILED (its dependents held) · WAIT; logs actual vs predicted
   bossy.ps1 deploy restart -Env <target>[,..] [-Service <a,b>] [-WaitMinutes 20] [-RecheckSeconds 120] [-Ungated] [-Agent <ids> (laneApk: phones free or leased by them only)]   an ssh deploy's services; ssh.busy re-checked on the host right before each restart: busy past -WaitMinutes = REFUSED (exit 3)
 supervise -AutoFix calls Get-KitSuperviseFlagsDeploys: a done task live on a test env -> inTest (one background run); the plan cached 1 h (DEPLOY ASK; an env's newest deploy word no / wait: one muted held / waiting line).
-Sections: L17 helpers · L108 intest · L313 deploy · L532 schedule · L773 restart · L857 supervise
+Sections: L17 helpers · L108 intest · L313 deploy · L530 schedule · L771 restart · L855 supervise
 Exit codes: 0 ok · 1 failed / unknown (restart) · 2 usage · 3 restart refused: the host stayed busy.
 #>
 #Requires -Version 7
@@ -516,17 +516,15 @@ function Invoke-Deploy {  param([Parameter(Position = 0)][ValidateSet('plan', 'r
     return
   }
   if ($Json) { ConvertTo-Json @($plan) -Depth 6; return }
-  foreach ($p in $plan) {
-    $when = switch ($p.status) { 'WAIT' { " until $(([datetime]$p.nextAllowed).ToString('yyyy-MM-dd HH:mm')) (one deploy per $($p.windowHours) h)" } 'ASK' { ': ask the owner ONCE with this batch' } 'READY' { ": waits for a person's 'deploy $($p.target)' (deploy.trigger owner: nobody asks)" } 'UNKNOWN' { ": the deploy check failed: $($p.why) (plan again)" } 'DEPLOYING' { ': a deploy pipeline runs now (wait, then plan again)' } default { '' } }
-    "DEPLOY $($p.target): $($p.status)$when | last $(if ($p.last) { "$(([datetime]$p.last).ToString('yyyy-MM-dd HH:mm')) ($($p.lastSource))" } else { 'unknown' })"
-    foreach ($b in $p.mrs) {
-      $ms = (@($b.mrState, $b.mergedAt) | Where-Object { $_ }) -join ' '
-      "  - $($b.mr)$(if ($b.task) { " task $($b.task)" })$(if ($ms) { " $ms," }) $($b.state): $($b.detail) [$($b.why)]$(if ($b.files) { " · $($b.files) file(s): $(@($b.source).Count) source, $($b.test) test" })"
-      if (($bo = @($b.outOfArea | Where-Object { $_ })).Count) { "    OUT-OF-AREA: $($b.mr) changes $($bo.Count) file(s) outside its area ($(@($b.globs) -join ', ')): $($bo -join ', ')" }
-    }
-  }
-  if (-not @($plan).Count) { 'no test deploy targets in kit.local.json repos[].deploys' }
-  if ($hostErr) { "last deploy unknown: $hostErr" }   # once, not per target
+  (Format-KitDoc deploy-plan (ConvertTo-KitDeployPlanData $plan $hostErr)) -split "`n"   # formats/deploy-plan.json; the host error once, not per target
+}
+# deploy plan text data: values as text here, so PowerShell's own formatting (dates, numbers, arrays) stays
+function ConvertTo-KitDeployPlanData($Plan, [string]$HostErr) {
+  @{ hostErr = "$HostErr"; plan = @(foreach ($p in $Plan) {
+        @{ target = "$($p.target)"; status = "$($p.status)"; windowHours = "$($p.windowHours)"; why = "$($p.why)"; lastSource = "$($p.lastSource)"
+          nextAt = $(if ($p.status -eq 'WAIT') { ([datetime]$p.nextAllowed).ToString('yyyy-MM-dd HH:mm') } else { '' }); lastAt = $(if ($p.last) { ([datetime]$p.last).ToString('yyyy-MM-dd HH:mm') } else { '' })
+          mrs = @(foreach ($b in $p.mrs) { @{ mr = "$($b.mr)"; task = "$($b.task)"; ms = (@($b.mrState, $b.mergedAt) | Where-Object { $_ }) -join ' '; state = "$($b.state)"; detail = "$($b.detail)"; why = "$($b.why)"
+                files = $(if ($b.files) { "$($b.files)" } else { '' }); nSource = "$(@($b.source).Count)"; test = "$($b.test)"; outOfArea = @($b.outOfArea | Where-Object { $_ } | ForEach-Object { "$_" }); globs = @($b.globs | ForEach-Object { "$_" }) } }) } }) }
 }
 
 # ---- schedule: the deploy's shape from past pipeline times; one poll loop for every started pipeline
