@@ -16,7 +16,7 @@ export const meta = {
 // Sections: L18 args · L154 record-args · L180 budget · L195 build-prompt · L281 ship-prompt · L299 plan · L317 spike ·
 //   L329 local-loop · L414 stages · L571 ship · L608 debate · L721 deploy · L735 learn
 // ---- args: the run's input, checked
-// args and the outcome: skills/crafty/ship.md "buildy.js args"
+// args and the outcome: skills/crafty/templates.md "buildy.js args"
 const A0 = args || {}
 const cnt = (x) => (x || []).length, ltOf = (r) => r.localTest || {}, ls = (x) => [].concat(x || []), say = (a, s) => log(`${a.id}: ${s}`), halt = (x) => ({ ...x, budgetStopped: true }), urls = (l, s = ', ') => l.map((m) => m.url).join(s)
 const BATCH = A0.batch > 0 && Array.isArray(A0.agents) && A0.agents.length > A0.batch ? A0.batch : 0
