@@ -981,7 +981,7 @@ function Get-KitWorkflowStop($Dir, $Records) {
 }
 # a workflow folder's newest journal / transcript write (the folder's own time moves only when a file is added)
 function Get-KitWorkflowLastWrite($Dir) { $m = (@(Get-ChildItem -LiteralPath "$Dir" -Filter '*.jsonl' -File -ErrorAction SilentlyContinue) | Measure-Object LastWriteTime -Maximum).Maximum; if ($m) { [datetime]$m } else { (Get-Item -LiteralPath "$Dir").CreationTime } }
-# workflow folders written in $Hours, newest write last (a folder's own time misses a long run's later writes; top 6 by it hid live runs)
+# workflow folders written in $Hours, newest write last (a folder's own time missed a long run's later writes)
 function Get-KitRecentWorkflowDirs([string]$Session, [double]$Hours = 48, [int]$Max = 12) { $cut = (Get-Date).AddHours(-$Hours)
   @(Get-KitWorkflowDirs $Session | Where-Object { $_.LastWriteTime -gt $cut.AddDays(-7) } | ForEach-Object { $lw = Get-KitWorkflowLastWrite $_; if ($lw -gt $cut) { $_ | Add-Member -Force NoteProperty KitLastWrite $lw -PassThru } } | Sort-Object KitLastWrite | Select-Object -Last $Max) }
 # THE run state (Runs band, usage, supervise close; a live holder is no live run): ended | paused | stopped | running (a write within
@@ -1828,7 +1828,7 @@ function Format-KitMrLink([string]$Ref) {
   $u = if ($r -match '^https?://') { $r } else { try { "$(Invoke-HostVerb 'mr.url' @{ repo = $p.repo; n = $p.n })".Trim() } catch { '' } }
   if ($u -notmatch '^https?://[^/\s]+/\S+$') { return $r }; "[$(if ($r -match '^https?://') { "$(($p.repo -split '/')[-1])!$($p.n)" } else { $r })]($u)"
 }
-# mr.parseRef of a vendor's short MR reference ($Pattern with an (?<n>) group, e.g. GitLab !7) in $A.repo; no repo: none; other refs: core
+# mr.parseRef of a vendor's short MR ref ($Pattern with an (?<n>) group, GitLab !7) in $A.repo; no repo: none
 function ConvertFrom-KitMrShortRef([hashtable]$A, [string]$Pattern, [string]$Type) { $r = "$($A.ref)".Trim(); if ($r -notmatch $Pattern) { return (ConvertFrom-KitMrRef $r) }; if ($A.repo) { @{ repo = (Get-HostProject $(if ("$($A.repo)".Contains('/')) { "$($A.repo)" } else { Get-KitRepoName "$($A.repo)" }) -Raw); n = $Matches.n; type = $Type } } }
 function ConvertFrom-KitMrRef([string]$Ref) { $r = "$Ref".Trim(); if ($u = ConvertFrom-MrUrl $r) { $u } elseif ($r -match '^(?<repo>[\w./-]+)[!#](?<n>\d+)$') { $rp = $Matches.repo; $rn = $Matches.n; @{ repo = (Get-HostProject $(if ($rp.Contains('/')) { $rp } else { Get-KitRepoName $rp }) -Raw); n = $rn; type = $script:HostType } } }   # an alias ref names its repo
 # page links: MR ref / URL or task id -> @{ text = <repo>!<n> | <repo>#<n> | id; url }; no web URL: url '' (plain text)
@@ -2158,7 +2158,7 @@ function Get-KitParamRec($Spec, [object[]]$Obs, [double]$Cur, [datetime]$Now, $S
 function Write-KitParamChange([string]$Key, [string]$Ctx, $From, $To, [string]$Why, $Data) { $o = [ordered]@{ at = (Get-KitStamp stored (Get-KitNow)); key = $Key; ctx = $Ctx; from = $From; to = $To; why = $Why; host = [Environment]::MachineName; lb = (Get-KitLoadTags).lb }; if ($Data) { $o.data = $Data }; Write-KitLog params-changes change $o }
 # heartbeat "Settings": changes since a time
 function Get-KitParamChanges([datetime]$Since) { @(Read-KitLog params-changes $Since | ForEach-Object { "SETTINGS: $($_.key) [$($_.ctx)] $(if ($null -ne $_.from) { $_.from } else { 'default' }) -> $(if ($null -ne $_.to) { $_.to } else { 'default' }) ($($_.why))" }) }
-# the one writer (supervise -AutoFix, tidy prep): one change a day per key; steps, range, shadow, approve: kit.example.json params._readme
+# the one writer (supervise -AutoFix, tidy prep): one change a day per key (kit.example.json params._readme)
 $script:KitUrgent = 'fail', 'newCtx', 'newRule', 'load', 'wake', 'reboot', 'deploy'
 function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxValue, [int]$MaxRows = 1500) {
   $mode = "$(Get-KitSetting 'params.learning' 'on')"; if ($mode -eq 'off') { return }
