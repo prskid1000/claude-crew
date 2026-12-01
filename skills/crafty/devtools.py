@@ -42,7 +42,7 @@ KIT = os.path.dirname(os.path.abspath(__file__))  # crafty skill folder
 KIT_DIR = os.path.dirname(os.path.dirname(KIT))   # the kit (.claude)
 os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # git probes never rewrite a repo's index (lib.ps1, kitbag.py too)
 sys.path.insert(0, os.path.join(KIT_DIR, 'skills', 'bossy'))
-from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live   # shared with every kit script
+from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, step   # shared
 
 
 # ---- config: kit.local.json (a kit worktree reads the main clone's), report adapters, plugin verbs
@@ -1131,7 +1131,7 @@ def unmerged_producers(proj, iid, state_of, tracking=None):
 def held(proj):
     """mr-only, or holdMerge: true, a repo, a list."""
     h = CFG.get('holdMerge')
-    if h is True or cfg('steps.buildy.merge') == 'mr-only':
+    if h is True or step('steps.buildy.merge', CFG) == 'mr-only':
         return True
     names = [str((CFG.get('repoAliases') or {}).get(x) or x) for x in ([h] if isinstance(h, str) else h or [])]
     return any(_same_repo(n, proj) for n in names)

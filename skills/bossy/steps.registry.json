@@ -1,0 +1,10 @@
+{
+ "_readme": "Every step, policy and behaviour switch, one entry each; the key is its kit.local.json path. Fields: class a (off freely) | b (off only with its replacement: off.say) | c (fixed: shown read-only, config and run overrides ignored); default; modes (strictest first) or type number + min / max; strict max | min (numbers); alias (an older config path, read when the key is unset) + aliasMap; needs (pipeline order); reads (files that read it: lint STEP-UNREAD); group (Settings panel); doc. Layers, last wins: default (= kit.example.json; lint STEP-REG) < org (org/kit.org.json) < kit.local.json (each: the alias, then the key) < steps.byKind.<kind>.<key> < steps.byRepo.<repo>.<key> (strictest of the item's repos) < run args.steps.<key> (class b: args.stepsDecision) < class c clamp. Resolvers: Get-KitStep (crafty adapters/process-gates.ps1), kitbag.py step(); workflows get resolved values in CONFIG; vectors: tests/steps-vectors.json.",
+ "steps": {
+  "steps.buildy.spec": { "class": "a", "default": "current", "modes": ["spec-first", "current"], "reads": ["ROUTER.md"], "group": "Steps / buildy",
+   "doc": "spec-first: briefy writes a spec before every coding task (ROUTER \"Spec first\")" },
+  "steps.buildy.merge": { "class": "b", "default": "auto", "modes": ["mr-only", "auto"], "off": { "say": "no agent merges: a person merges every MR" },
+   "reads": ["skills/crafty/adapters/process-gates.ps1", "skills/crafty/devtools.py", "skills/crafty/crafty.ps1"], "group": "Steps / buildy",
+   "doc": "auto: merged after review, CI and the local loop; mr-only: agents raise MRs, a person merges (ROUTER \"MR only\")" }
+ }
+}

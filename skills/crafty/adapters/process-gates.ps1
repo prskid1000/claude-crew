@@ -3,10 +3,50 @@
 # process-gate: Test-KitProcessGate (devtools.py process_gate is the python twin). Kind process-gate: verbs = gate names
 # (promote merge finish bugFix mrBody); built-ins testingDocs (promote here; devtools.py: merge, finish, mrBody) and reproRow (bugFix, devtools.py).
 # process.gates.<gate>: unset = pass · builtin:<name> · a command line (payload JSON on stdin, exit 0 = pass, stdout = why).
-# Sections: L7 gate · L62 process docs · L128 waits · L152 api budget
+# Sections: L7 steps · L47 gate · L102 process docs · L168 waits · L192 api budget
+# ---- steps: step / policy switches (skills/bossy/steps.registry.json _readme; kitbag.py step_resolve: tests/steps-vectors.json)
+$script:KitStepReg = try { (Get-Content -LiteralPath (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'bossy/steps.registry.json') -Raw -ErrorAction Stop | ConvertFrom-Json).steps } catch { $null }
+function Get-KitDot($O, [string]$Path) { foreach ($p in $Path -split '\.') { if ($null -eq $O) { return $null }; $O = Get-KitMember $O $p }; if ("$O" -eq '' -and $O -isnot [array]) { $null } else { , $O } }
+function Resolve-KitStep([string]$Key, $Reg, $Conf, $Ctx) {
+  $e = Get-KitMember $Reg $Key; if (-not $e) { return [pscustomobject]@{ value = $null; source = 'unregistered'; class = ''; refused = $false; replacement = '' } }
+  $cls = if ($e.class) { "$($e.class)" } else { 'a' }; $val = $e.default; $src = 'default'; $refused = $false
+  $num = { param($v) $v -is [int] -or $v -is [long] -or $v -is [double] -or $v -is [decimal] }
+  $ok = { param($v) if ($null -eq $v) { return $false }
+    if ($e.modes) { return ($v -isnot [bool] -and @($e.modes) -ccontains $v) }
+    if ($e.type -eq 'number') { return ((& $num $v) -and ($null -eq $e.min -or $v -ge $e.min) -and ($null -eq $e.max -or $v -le $e.max)) }
+    if ($e.type -eq 'boolean') { return $v -is [bool] }; $true }
+  $org = Get-KitMember $Ctx org; $lock = Get-KitMember (Get-KitMember $org '_locks') $Key   # an org lock: later layers cannot override it
+  $ly = @(@(@('org', $org), @('personal', (Get-KitMember $Ctx personal)), @('machine', $Conf)) | Where-Object { $null -ne $_[1] -and -not ($lock -and $_[0] -ne 'org') })
+  foreach ($l in $ly) { $c = $l[1]
+    if ($e.alias -and $null -ne ($av = Get-KitDot $c $e.alias)) {
+      $mv = if ($e.aliasMap) { Get-KitMember $e.aliasMap $(if ($av -is [string]) { $av } else { $av | ConvertTo-Json -Compress }) } else { $av }
+      if (& $ok $mv) { $val = $mv; $src = "$($l[0]) alias $($e.alias)" } }
+    if (& $ok ($cv = Get-KitDot $c $Key)) { $val = $cv; $src = $l[0] } }
+  $by = { param($m, $x) for ($i = $ly.Count - 1; $i -ge 0; $i--) { $v = Get-KitMember (Get-KitMember (Get-KitDot $ly[$i][1] "steps.$m") $x) $Key; if ($null -ne $v) { return , $v } } }
+  $kind = "$(Get-KitMember $Ctx kind)"
+  if (-not $lock -and $kind -and (& $ok ($kv = & $by byKind $kind))) { $val = $kv; $src = "kind $kind" }
+  $rl = Get-KitMember $Ctx repos; $rv = @(foreach ($r in @($rl | Where-Object { $_ -and -not $lock })) { $v = & $by byRepo "$r"; if (& $ok $v) { [pscustomobject]@{ r = "$r"; v = $v } } })
+  if ($rv.Count) { $rank = { param($v) if ($e.modes) { [array]::IndexOf(@($e.modes), $v) } elseif ($e.strict -eq 'min') { [double]$v } elseif (& $num $v) { - [double]$v } else { 0 } }
+    $best = $rv[0]; foreach ($x in $rv) { if ((& $rank $x.v) -lt (& $rank $best.v)) { $best = $x } }; $val = $best.v; $src = "repo $($best.r)" }
+  $run = Get-KitMember $Ctx run
+  if ($null -ne ($sv = Get-KitMember (Get-KitMember $run steps) $Key)) {
+    if ($cls -eq 'c' -or $lock -or ($cls -eq 'b' -and -not (Get-KitMember $run stepsDecision)) -or -not (& $ok $sv)) { $refused = $true } else { $val = $sv; $src = 'run' } }
+  if ($cls -eq 'c' -and "$val" -cne "$($e.default)") { $val = $e.default; $src = 'clamp (class c)' }
+  if ($lock -and $src -like 'org*') { $src += " (locked: $lock)" }
+  [pscustomobject]@{ value = $val; source = $src; class = $cls; refused = $refused; replacement = $(if ("$val" -ceq 'off' -and $e.off.say) { "$($e.off.say)" } else { '' }) }
+}
+# the org (org/kit.org.json) and personal (skills/crafty/kit.personal.local.json) layers: the kit's own, else the main clone's
+function Get-KitLayerConfig([string]$Rel) { if (-not $script:KitLayerCfg) { $script:KitLayerCfg = @{} }; if (-not $script:KitLayerCfg.ContainsKey($Rel)) { $script:KitLayerCfg[$Rel] = $null
+    foreach ($f in @((Join-Path $KitConf.Kit $Rel), (Join-Path (Split-Path (Split-Path (Split-Path $__cfgFile))) $Rel))) {
+      if (Test-Path -LiteralPath $f) { try { $script:KitLayerCfg[$Rel] = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json } catch { Write-Warning "ignoring $f (invalid JSON): $_" }; break } } }
+  $script:KitLayerCfg[$Rel] }
+# a setting's value for this kit; -Info: value, source, class, refused, replacement
+function Get-KitStep([Parameter(Mandatory)][string]$Key, [string]$Kind = '', [string[]]$Repos = @(), $Run, [switch]$Info) {
+  $r = Resolve-KitStep $Key $script:KitStepReg $__cfg @{ kind = $Kind; repos = $Repos; run = $Run; org = (Get-KitLayerConfig 'org/kit.org.json'); personal = (Get-KitLayerConfig 'skills/crafty/kit.personal.local.json') }; if ($Info) { $r } else { $r.value }
+}
 # ---- gate: process gates, a bounded stdin command
 # steps.buildy.merge: auto (default: agents merge after review, CI, local loop) | mr-only (ROUTER "MR only": no agent merges)
-function Test-KitMrOnly { "$(Get-KitSetting 'steps.buildy.merge' 'auto')" -eq 'mr-only' }
+function Test-KitMrOnly { "$(Get-KitStep 'steps.buildy.merge')" -eq 'mr-only' }
 # held = mr-only, or holdMerge (devtools.py held): true = all, a repo or list (names, repoAliases, paths)
 function Test-KitMergeHeld([string]$Repo) { if (Test-KitMrOnly) { return $true }; $h = Get-KitSetting 'holdMerge' $null; if ($h -is [bool]) { return $h }; $b = "/$Repo".ToLower()
   [bool]@($h | Where-Object { $a = "$(Get-KitMember $KitConf.RepoAliases "$_")"; $a = "/$(if ($a) { $a } else { $_ })".ToLower(); $a -ne '/' -and $b.EndsWith($a) }).Count }

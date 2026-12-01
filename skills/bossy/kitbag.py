@@ -13,6 +13,7 @@
   python -X utf8 kitbag.py budget [show]   # start tokens per role vs START_CAP (lint START-BUDGET); repo and tests totals (INFO)
   python -X utf8 kitbag.py naming check|next|make|scan|rename ...   # the naming standard: keys, titles, docs, runs, branches (kitbag_naming.py)
   python -X utf8 kitbag.py parity [--json] | parity next [--n 3]   # adapter x verb: native / fallback / gap (lint PARITY; skills/crafty/parity.json); next: cells to close first
+  python -X utf8 kitbag.py settings explain <key> [--kind k] [--repo r]   # each layer's value (default < org < personal < machine) and the winner (skills/bossy/steps.registry.json)
   python -X utf8 kitbag.py migrate         # one-time: retired install records out (.githooks/post-merge runs it)
   python -X utf8 kitbag.py state lint [--since <min>] [--json] | state writers | state todo add|done|lint <file> ...   # state files vs STATE.md Inventory; run files vs its Artefacts (drift guard)
   python -X utf8 kitbag.py ui-check <page.html> [--widths 1920,1366,900,390] [--click 'sel,sel;sel']   # headless shots (<shots>/ui-check) + clipped text
@@ -22,9 +23,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L40 paths · L137 state · L185 the one name normaliser (owner 2026-11-25) · L364 kitlog · L493 load · L1003 lint ·
-  L1426 lint command · L1739 audit · L1887 registry · L1948 runOn · L2007 tools · L2095 parity · L2626 arch lint · L2947 prose ·
-  L3202 sections · L3334 budget · L3352 migrate · L3538 plugins · L3595 state lint · L3783 main
+Sections: L41 paths · L138 state · L186 the one name normaliser (owner 2026-11-25) · L365 kitlog · L494 load · L1004 lint ·
+  L1428 lint command · L1741 audit · L1889 registry · L1950 runOn · L2009 tools · L2097 parity · L2766 arch lint · L3087 prose ·
+  L3342 sections · L3474 budget · L3492 migrate · L3678 plugins · L3735 state lint · L3923 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -1385,6 +1386,7 @@ def lint(k, g=None, org_terms=None):
     # ---- registry, schemas, old names, agent types, scaffold stubs
     registry_lint(k, bad)
     params_lint(k, bad)
+    steps_lint(k, bad)
     for c, w, m in arch_lint(k):   # the rest print as WARN (cmd_lint)
         if c in ARCH_COUNTED or c == 'ARCH-VOCAB':
             bad(c, w, m)
@@ -2542,6 +2544,144 @@ def kit_param(key):
     pin = os.environ.get('KIT_PARAM_' + re.sub(r'\W', '_', key).upper()) or next((v for v in config_values(local_config(KIT_DIR, 'kit.local.json'), key)
                                                                                     if isinstance(v, (int, float, str)) and v != ''), None)
     return float(pin if pin is not None else param_spec(((load_json(osp.join(KIT_DIR, PARAMS_JSON))[0] or {}).get('params') or {}).get(key, ''))['default'])
+
+def _dot(o, path):
+    for p in path.split('.'):
+        if not isinstance(o, dict) or p not in o:
+            return None
+        o = o[p]
+    return None if o == '' else o
+
+
+def step_resolve(key, reg, conf, ctx=None):
+    """One key through its layers (steps.registry.json _readme; process-gates.ps1 Resolve-KitStep: same vectors)."""
+    e, ctx = (reg or {}).get(key), ctx or {}
+    if not e:
+        return {'value': None, 'source': 'unregistered', 'class': '', 'refused': False, 'replacement': ''}
+    cls, val, src, refused = e.get('class') or 'a', e.get('default'), 'default', False
+    num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
+    ok = lambda v: (v in e['modes'] and not isinstance(v, bool)) if e.get('modes') else (num(v) and e.get('min', v) <= v <= e.get('max', v)) if e.get('type') == 'number' \
+        else isinstance(v, bool) if e.get('type') == 'boolean' else v is not None
+    lock = ((ctx.get('org') or {}).get('_locks') or {}).get(key)   # an org lock: later layers cannot override it
+    layers = [(n, c) for n, c in (('org', ctx.get('org')), ('personal', ctx.get('personal')), ('machine', conf)) if c and not (lock and n != 'org')]
+    trace = []
+    for n, c in layers:
+        if e.get('alias') and (av := _dot(c, e['alias'])) is not None:
+            mv = (e.get('aliasMap') or {}).get(av if isinstance(av, str) else json.dumps(av)) if e.get('aliasMap') else av
+            trace.append((f'{n} alias', av))
+            if ok(mv):
+                val, src = mv, f'{n} alias {e["alias"]}'
+        if (cv := _dot(c, key)) is not None:
+            trace.append((n, cv))
+            if ok(cv):
+                val, src = cv, n
+    by = lambda m, x: next((v for _, c in reversed(layers) if (v := ((_dot(c, f'steps.{m}') or {}).get(x) or {}).get(key)) is not None), None)
+    if not lock and ctx.get('kind') and ok(kv := by('byKind', ctx['kind'])):
+        val, src = kv, f'kind {ctx["kind"]}'
+    rv = [(r, by('byRepo', r)) for r in ([] if lock else ctx.get('repos') or [])]
+    if rv := [(r, v) for r, v in rv if ok(v)]:
+        rank = (lambda v: e['modes'].index(v)) if e.get('modes') else (lambda v: v) if e.get('strict') == 'min' else (lambda v: -v) if num(rv[0][1]) else (lambda v: 0)
+        r, val = min(rv, key=lambda x: rank(x[1])); src = f'repo {r}'
+    run = ctx.get('run') or {}
+    if (sv := (run.get('steps') or {}).get(key)) is not None:
+        if cls == 'c' or lock or (cls == 'b' and not run.get('stepsDecision')) or not ok(sv):
+            refused = True
+        else:
+            val, src = sv, 'run'
+    if cls == 'c' and val != e.get('default'):
+        val, src = e.get('default'), 'clamp (class c)'
+    return {'value': val, 'source': src + (f' (locked: {lock})' if lock and src.startswith('org') else ''), 'class': cls, 'refused': refused, 'trace': trace,
+            'replacement': ((e.get('off') or {}).get('say') or '') if val == 'off' else ''}
+
+
+STEPS_JSON = 'skills/bossy/steps.registry.json'
+PERSONAL_JSON = 'kit.personal.local.json'   # the owner's own layer (skills/crafty/, git-ignored): above org, below machine (kit.local.json)
+
+
+@functools.lru_cache(maxsize=1)
+def steps_registry():
+    try:
+        return json.load(open(osp.join(KIT_DIR, STEPS_JSON), encoding='utf-8')).get('steps') or {}
+    except Exception:
+        return {}
+
+
+def org_config(kit=KIT_DIR):
+    """org/kit.org.json (the org layer: a private repo at <kit>/org; a worktree reads the main clone's), {} when absent."""
+    for base in (kit, main_clone(kit)):
+        if base and osp.isfile(p := osp.join(base, 'org', 'kit.org.json')):
+            return load_json(p)[0] or {}
+    return {}
+
+
+def step(key, conf=None, kind=None, repos=(), run=None):
+    """A setting's value: org < personal < conf (machine: kit.local.json by default) through the registry; never throws."""
+    return step_resolve(key, steps_registry(), local_config(KIT_DIR, 'kit.local.json') if conf is None else conf,
+                        {'kind': kind, 'repos': list(repos or []), 'run': run, 'org': org_config(), 'personal': local_config(KIT_DIR, PERSONAL_JSON)})['value']
+
+
+def cmd_settings(argv):
+    """settings explain <key> [--kind k] [--repo r ...]: each layer's value (default, org, personal, machine) and the winner."""
+    if len(argv) < 2 or argv[0] != 'explain':
+        print('usage: kitbag.py settings explain <key> [--kind <kind>] [--repo <repo> ...]', file=sys.stderr)
+        return 2
+    key, kind, repos = argv[1], None, []
+    for i, x in enumerate(argv):
+        kind = argv[i + 1] if x == '--kind' and i + 1 < len(argv) else kind
+        repos += [argv[i + 1]] if x == '--repo' and i + 1 < len(argv) else []
+    reg, org = steps_registry(), org_config()
+    if key not in reg:
+        print(f'{key}: not in {STEPS_JSON}', file=sys.stderr)
+        return 1
+    r = step_resolve(key, reg, local_config(KIT_DIR, 'kit.local.json'), {'kind': kind, 'repos': repos, 'org': org, 'personal': local_config(KIT_DIR, PERSONAL_JSON)})
+    print(f'{key} (class {r["class"]}): {json.dumps(r["value"])} from {r["source"]}')
+    print(f'  default: {json.dumps(reg[key].get("default"))}')
+    for n, v in r['trace']:
+        print(f'  {n}: {json.dumps(v)}')
+    if r['replacement']:
+        print(f'  off means: {r["replacement"]}')
+    return 0
+
+
+STEP_SITE = re.compile(r"(?:Get-KitStep|\bstep|\bstepOf)\(?\s*'((?:steps|ask|policy|tracker|tags|flags|formats|docs|testing|tasks)\.[\w.-]+)'")
+
+
+def steps_lint(k, bad):
+    """STEP-REG (entry shape), STEP-UNREG (a key read in code but not registered), STEP-UNREAD (no file in its reads names the key
+    or its alias), STEP-ALIAS (kit.local.json sets a key and its alias to different values)."""
+    reg, err = load_json(osp.join(k.dir, STEPS_JSON))
+    if err:
+        bad('STEP-REG', STEPS_JSON, err)
+        return
+    steps = reg.get('steps') or {}
+    for key, e in steps.items():
+        num = e.get('type') == 'number'
+        if e.get('class') not in ('a', 'b', 'c') or not (e.get('modes') or e.get('type') in ('number', 'boolean')) or not e.get('reads') or not e.get('group'):
+            bad('STEP-REG', STEPS_JSON, f'{key}: needs class a|b|c, modes or type number|boolean, reads, group')
+        elif step_resolve(key, steps, {})['value'] != e.get('default') or (num and isinstance(e.get('default'), bool)):
+            bad('STEP-REG', STEPS_JSON, f'{key}: default {e.get("default")!r} is not one of its modes / in its range')
+        elif e.get('class') == 'b' and 'off' in (e.get('modes') or []) and not (e.get('off') or {}).get('say'):
+            bad('STEP-REG', STEPS_JSON, f'{key}: class b with an off mode needs off.say (the replacement)')
+        for f in e.get('reads') or []:
+            if f not in k.texts:
+                bad('STEP-UNREAD', STEPS_JSON, f'{key}: reads names {f}, not a tracked file')
+        if not any(key in (k.texts.get(f) or '') or (e.get('alias') and e['alias'] in (k.texts.get(f) or '')) for f in e.get('reads') or []):
+            bad('STEP-UNREAD', STEPS_JSON, f'{key}: no file in its reads names it: wire it or drop the entry')
+    for f in k.files:
+        t = (k.texts.get(f) or '') if f.endswith(('.ps1', '.py', '.mjs', '.js')) and not f.startswith('tests/') else ''
+        for m in STEP_SITE.finditer(t):
+            if m.group(1) not in steps:
+                bad('STEP-UNREG', f'{f}:{t.count(chr(10), 0, m.start()) + 1}', f'{m.group(1)} is read here but not in {STEPS_JSON}: register it')
+    conf = local_config(k.dir, 'kit.local.json')
+    ex = load_json(osp.join(k.dir, 'skills/crafty/kit.example.json'))[0] or {}
+    for key, e in steps.items():
+        if (xv := _dot(ex, key)) is not None and xv != e.get('default'):
+            bad('STEP-REG', 'skills/crafty/kit.example.json', f'{key} = {xv!r}, the registry default is {e.get("default")!r}: make them equal')
+    for key, e in steps.items():
+        a, b = (_dot(conf, e['alias']) if e.get('alias') else None), _dot(conf, key)
+        if a is not None and b is not None and (e.get('aliasMap') or {}).get(a if isinstance(a, str) else json.dumps(a), a) != b:
+            bad('STEP-ALIAS', 'kit.local.json', f'{key} = {b!r} but its alias {e["alias"]} = {a!r}: drop the alias')
+
 
 def params_lint(k, bad):
     """PARAM-REG (registry shape), PARAM-UNREG (a key read or observed in code but not registered), PARAM-DEFAULT (a site literal
@@ -3785,9 +3925,9 @@ def collections_counter(items):
 ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse'}, {'--org-terms', '--json'}, True),
   'flow': (set(), set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds'}, {'--kind', '--fit', '--code'}, False),
   'budget': (set(), set(), False), 'migrate': (set(), set(), False), 'sections': ({'--fix'}, set(), False),
-  'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click'}, False), 'parity': ({'--json'}, {'--n'}, False)}
-NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults')   # positionals: files, verbs or names, never a kit dir
-COMMANDS = {'lint': cmd_lint, 'flow': cmd_flow, 'audit': audit_main, 'prose': cmd_prose, 'budget': cmd_budget, 'migrate': cmd_migrate, 'sections': cmd_sections, 'state': cmd_state, 'ui-check': cmd_ui_check, 'parity': cmd_parity}
+  'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click'}, False), 'parity': ({'--json'}, {'--n'}, False), 'settings': (set(), {'--kind', '--repo'}, False)}
+NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults', 'settings')   # positionals: files, verbs or names, never a kit dir
+COMMANDS = {'lint': cmd_lint, 'flow': cmd_flow, 'audit': audit_main, 'prose': cmd_prose, 'budget': cmd_budget, 'migrate': cmd_migrate, 'sections': cmd_sections, 'state': cmd_state, 'ui-check': cmd_ui_check, 'parity': cmd_parity, 'settings': cmd_settings}
 
 def parse_opts(a, valued=()):
     """(flags, positionals) of arguments check_args accepted: a switch maps to True, a value flag to its value."""
