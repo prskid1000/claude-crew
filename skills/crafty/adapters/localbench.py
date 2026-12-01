@@ -34,7 +34,7 @@ derived from the answer the cloud run returned (cloud.json). Nothing runs tools:
 writes a tool call as text scores tool-call-text. Store: <state>/local-bench/<set>/tasks/<id>/ (set) and
 <state>/local-bench/<set>/<model>/ (runs/<id>.json, results.json, score.json); re-running ids overwrites only those ids.
 Transcripts: Claude Code subagent transcripts (the transcript adapter's root, */subagents/**). Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage.
-Sections: L53 store · L105 runon · L242 reply parsing · L287 outcome · L439 build · L590 contract · L672 curate · L877 run
+Sections: L53 store · L105 runon · L242 reply parsing · L287 outcome · L439 build · L590 contract · L672 curate · L879 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, time
 import os.path as osp
@@ -736,7 +736,8 @@ def quotas(n, strata):
     """{(unit, tier): tasks}: each unit up to 3 (its tiers in turn), each tier near its share (half real volume, half equal),
     the rest to the stratum with the most recorded runs per task it has."""
     q = {s: 0 for s in strata}
-    floor = max(1, min(3, n // max(1, len({s[0] for s in strata}))))   # N caps the per-unit floor
+    nu = len({s[0] for s in strata})
+    floor = 3 if 3 * nu <= 1.25 * n else max(1, min(3, n // max(1, nu)))   # 3 per unit (owner) unless that is far past N
     for u in sorted({s[0] for s in strata}):
         mine = sorted((s for s in strata if s[0] == u), key=lambda s: -strata[s]['runs'])
         for _ in range(floor):
@@ -837,7 +838,8 @@ def cmd_curate(a):
             took += 1
         need, picked = q[(u, t)] - took, []
         pool = sorted((c for c in e['cand'] if c['js'] not in seen), key=lambda c: c['size'])   # file size: a cheap proxy for tool calls
-        for c in spread(pool, min(len(pool), need * 3)):   # 3x the need: some have no final answer
+        first = spread(pool, min(len(pool), need * 3))   # easy / typical / hard first; the rest when some have no final answer
+        for c in first + [c for c in pool if c not in first][:40]:   # bounded: a unit whose runs end without JSON
             if len(picked) >= need:
                 break
             prompt, seq, final, model = read_transcript(c['js'])
