@@ -25,6 +25,10 @@ $sfCases = @(
   @('B', "`"C:/py/versions/3/python.exe`" -c `"import a`nb`"", '', '', 'C:/py/shims/python.bat'),
   @('B', "python -X utf8 -c `"import json`nprint(1)`"", '', '', '0'),
   @('P', "python -c `"import json`nprint(1)`"", '', 'py-shim-quote', 'C:/py/shims/python.bat'),
+  # owner 2026-12-01: the real python.exe known (6th field: KIT_PY_REAL): Bash runs python -c rewritten; a python past the command word, PowerShell: denied
+  @('B', "python -X utf8 -c `"import json`nprint(1)`"", '', 'rw', 'C:/py/shims/python.bat', 'C:/py/versions/3/python.exe'),
+  @('B', "xargs python -c `"import a`nb`"", '', 'py-shim-quote','C:/py/shims/python.bat', 'C:/py/versions/3/python.exe'),
+  @('P', "python -c `"import json`nprint(1)`"", '', 'py-shim-quote', 'C:/py/shims/python.bat', 'C:/py/versions/3/python.exe'),
   @('B', 'echo "unclosed', '', 'sh-quote', '0'),
   @('B', "echo 'ok' && ls `"a b`" | head -2", '', '', '0'),
   @('P', 'Get-Item (', '', '', '0'),   # retired 2026-11-27: the PowerShell tool reports its own parse error
@@ -80,7 +84,7 @@ $sfCases = @(
 $sfOut = Invoke-PsTest 'sf-guard' @'
 $d, $here, $rows = $args[0], $args[1], ($args[2] | ConvertFrom-Json)
 foreach ($c in $rows) {
-  $env:KIT_PY_SHIM = $c[4]
+  $env:KIT_PY_SHIM = $c[4]; $env:KIT_PY_REAL = if ($c.Count -gt 5) { $c[5] } else { '' }
   $ti = switch ($c[0]) { 'W' { @{ file_path = $c[1]; content = $c[2] } } 'E' { $p = $c[2] -split '>>'; @{ file_path = $c[1]; old_string = $p[0]; new_string = $p[1] } } default { @{ command = $c[1] } } }
   $j = @{ tool_name = @{ B = 'Bash'; P = 'PowerShell'; W = 'Write'; E = 'Edit' }[$c[0]]; cwd = $here; tool_input = $ti } | ConvertTo-Json -Compress -Depth 4
   $o = (& $d guard -Json $j) -join ''
@@ -102,6 +106,16 @@ foreach ($c in "D=x; javac -d out P.java && java -cp out P /api/x", "cat > P.jav
 Expect 'guard jdk-path (Windows): bare javac / java run from JAVA_HOME (MSYS prefix kept); heredoc text, a full path, a tool JAVA_HOME lacks: untouched' ($(if ($IsWindows) { $jdkOut[0] -ceq 'D=x; "$JAVA_HOME/bin/javac" -d out P.java && MSYS_NO_PATHCONV=1 "$JAVA_HOME/bin/java" -cp out P /api/x' } else { $jdkOut[0] -eq '-' }) -and $jdkOut[1] -eq '-' -and $jdkOut[2] -eq '-' -and
   (-not $IsWindows -or (($jdkOut[3..6] -join '|') -ceq ('"$JAVA_HOME/bin/javac" A.java && "$JAVA_HOME/bin/javac" B.java|"$JAVA_HOME/bin/java" -version && git commit -m "run java now"|' +
   "`"`$JAVA_HOME/bin/java`" -version; git commit -F - <<EOF`nfix: java x`nEOF|CMD=java `"`$JAVA_HOME/bin/java`" -version"))))
+# owner 2026-12-01 (no throwaway scripts): a piped python -c runs as the real python.exe; SessionStart puts its folder first on Bash's PATH once
+$pyEnvFile = Join-Path (Kd) 'claude-env.sh'
+$pyRwOut = Invoke-PsTest 'sf-pyreal' @'
+$d, $here, $orchPs, $envFile = $args; $env:KIT_PY_SHIM = 'C:/py/shims/python.bat'; $env:KIT_PY_REAL = 'C:\py\versions\3\python.exe'
+$j = @{ tool_name = 'Bash'; cwd = $here; tool_input = @{ command = "git log -1 | python -X utf8 -c `"import sys`nprint(sys.stdin.read())`"" } } | ConvertTo-Json -Compress -Depth 4
+$o = (& $d guard -Json $j) -join ''; if ($o -match '"updatedInput"') { (($o | ConvertFrom-Json).hookSpecificOutput.updatedInput.command) -replace "`n", '\n' } else { $o }
+. $orchPs; $script:KitPythonExe = 'C:\py\versions\3\python.exe'; Set-KitBashPython $envFile; Set-KitBashPython $envFile; "env:$((Get-Content $envFile -ErrorAction SilentlyContinue) -join '|')"
+'@ @($D, $sfHere, $O, $pyEnvFile)
+Expect "guard py-shim-quote: Bash python -c runs as the real exe (rewrite); health writes one PATH line ($($pyRwOut -join ' / '))" ($pyRwOut[0] -ceq 'git log -1 | "C:/py/versions/3/python.exe" -X utf8 -c "import sys\nprint(sys.stdin.read())"' -and
+  $pyRwOut[1] -ceq $(if ($IsWindows) { 'env:export PATH="/c/py/versions/3:$PATH"' } else { 'env:' }))
 # owner 2026-11-30: Windows-only rules (.bat shim, MSYS paths, /tmp, /d/x, git help, open-file scripts) do nothing elsewhere (KIT_GUARD_OS);
 # a rewritten kit command runs with allow (no prompt), a rewritten other command still asks; the screenshot's multi-line shape passes untouched
 $osK = ($k -replace '\\', '/'); $osKd = '/' + $osK.Substring(0, 1).ToLower() + $osK.Substring(2); $osC = "pwsh -NoProfile -File $osK/skills/crafty/crafty.ps1"
@@ -237,7 +251,9 @@ $btCases = @(
   @('B', 'claude -p "review x"', 'agent', '{}'), @('B', 'claude --version', '', '{}'),
   @('B', "python -X utf8 -c `"$(& $btLines 10 'print(1) #')`"", 'inline', '{}'), @('B', "python - <<'EOF'`n$(& $btLines 10 'print(1) #')`nEOF", 'inline', '{}'),
   @('B', "python -X utf8 -c `"import json`nprint(1)`"", '', '{}'),
-  @('B', 'cd a; git status; git log -1; git diff --stat; ls', '', '{}'), @('B', 'cd a; git status; git log -1; git diff --stat; ls; pwd', 'chain', '{}'),
+  # owner 2026-12-01: read-only steps are free under guard.chainMaxSegments; writes, installs, pushes count
+  @('B', 'cd a; git status; git log -1; git diff --stat; ls; pwd; echo x', '', '{}'), @('B', "pwsh -File a.ps1 2>&1 | grep -iE x | sed -E 's/a//' | cut -c1-9 | sort | uniq -c | sort -rn | head -30", '', '{}'),
+  @('B', 'echo a > f1; echo b > f2; echo c > f3; echo d > f4; echo e > f5; echo f > f6', 'chain', '{}'), @('B', 'touch a; mkdir c; cp a b; mv b d; git add a; git -C x status; touch e', 'chain', '{}'),
   @('B', "pwsh -NoProfile -File $btK/skills/bossy/bossy.ps1 learn -Skill kitty -Text `"$('x' * 1600)`"", '', '{}'), @('B', "echo `"$('x' * 1600)`"", 'chain', '{}'),
   # review rows: every statement checked, a kit file named as an argument is no kit run, data here-strings / heredocs pass
   @('B', 'cd src && grep -rn foo .', 'grep', '{}'), @('B', 'git status; cat notes.md', 'read', '{}'), @('B', "git commit -m `"$('x' * 1100)`" && echo ok > s.txt", '', '{}'),

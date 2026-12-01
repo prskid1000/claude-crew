@@ -29,8 +29,10 @@ Claude Code reads this file through `CLAUDE.md` (`@AGENTS.md`); edit only here.
   git host, ...: native, or a documented fallback with the same outcome); not done until `kitbag.py parity` passes.
 
 ## Base tools first (hard rule, owner 2026-12-01)
-Bash / PowerShell only run programs (builds, tests, kit scripts, git, CLIs): <= 5 commands, <= 1,500 chars per call (kit
-scripts: no char cap); code over 8 lines: Write a file, run it. Guard rule `base-tools` denies the rest (`guard.baseTools`,
+Bash / PowerShell only run programs (builds, tests, kit scripts, git, CLIs): <= 5 commands that change something (ls, cd,
+echo, git log / status / show / diff, grep / sort / uniq / wc / cut on output: free), <= 1,500 chars per call (kit scripts: no
+char cap). No throwaway scripts (owner 2026-12-01): a one-off job runs inline (Bash / PowerShell, `python -X utf8 -c`); Write a
+script only when it is reused, multi-step logic, or over 8 lines. Guard rule `base-tools` denies the rest (`guard.baseTools`,
 `guard.*`). A tool not in your list: ToolSearch `select:<name>`; (proxy): a local model proxy's tool.
 
 | Job | Tool (proxy) | Never |
@@ -98,8 +100,8 @@ it first); a spawned agent skips it.
   trees; performance: EXPLAIN, indexes, the read-only replica; added data under `data.maxRows` / `data.maxMB`, then dropped.
   A test suite's tenant reset (app restore, ~1 GB) runs once per lease; re-runs name their specs.
 - Browsers headless (`skills/pokey/browser.mjs`); visible only when the owner asks.
-- Python with `-X utf8`. On Windows: python and node from the PowerShell tool
-  (pwsh 7; no such tool: Bash `pwsh -NoProfile -File <x.ps1>`), not Git Bash; anything handed to a Windows program uses `D:/...`
+- Python with `-X utf8`, from Bash or PowerShell (Windows: Bash runs the real python.exe, never the .bat shim; no .ps1
+  wrapper); anything handed to a Windows program uses `D:/...`
   paths (or the `crafty.ps1 dir` output), never Git Bash `/d/...` (the guard rewrites them to `D:/...`). JSON read by code: check the
   exit code, print 200 chars, use `.get`.
 - Runtime output: `<kit>/.runtime/` (disposable); durable state: `<kit>/.state/`; both git-ignored, never

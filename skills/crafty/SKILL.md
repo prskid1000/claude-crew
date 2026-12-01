@@ -111,7 +111,8 @@ $D = '<kit>/skills/crafty/crafty.ps1'; $O = '<kit>/skills/bossy/bossy.ps1'; $L =
   every render path) and fix them in the same MR. An API status-code change: grep the API / e2e specs for the
   endpoint and delete stale known-bug blocks in the same MR.
 - **Text files:** Write creates, Edit changes (AGENTS.md "Base tools first"), pass file paths (MR, commit, test docs:
-  specs); a scratchpad file passed to the interpreter is fine.
+  specs). No throwaway scripts (owner 2026-12-01): a one-off job runs inline (`python -X utf8 -c`); a script file only
+  when reused, multi-step logic, or over 8 lines.
 - **Migrations** (any tool): only your assigned range; never edit a merged migration; a down / rollback for every change;
   append-only changelog conflicts: `python devtools.py keepboth <file>`; before every push `check -Step migrations` = exit 0
   (`repos[].migrations.check`, else the `migrations.tool` adapter; exit 5 = UNRUN: say so in the MR). Local env DB drift (a

@@ -8,8 +8,8 @@ Usage: & <kit>/skills/bossy/bossy.ps1 tidy prep · decide rules [-Propose] [-App
 Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/board/*.json, .state/decisions.jsonl. Outputs: outcomes.jsonl,
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
-Sections: L15 outcomes · L126 summary · L296 patterns · L333 rules · L465 retro due · L476 tidy · L579 collisions ·
-  L597 decisions · L647 run end · L697 decision loops
+Sections: L15 outcomes · L126 summary · L296 patterns · L333 rules · L465 retro due · L476 tidy · L580 collisions ·
+  L598 decisions · L648 run end · L698 decision loops
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -534,6 +534,7 @@ $d.Add("# tidy digest $($t0.ToString('yyyy-MM-dd HH:mm'))"); $d.Add("Since the l
 & $part 'Standing rules proposed (owner answers repeated 3+ times; the owner approves in one decide ask)' $srs
 & $part 'Parity next (proposals; a parity kitty closes them: supervise PARITY)' $pn
 & $part 'Guard blocks' (& $top $deny { & $cut $_.why 110 })
+& $part 'Wasted round trips per agent (guard denies)' @(if ($deny.Count) { Format-KitWastedTrips $deny @() 10 })
 & $part 'Script errors (crash or usage)' (& $top $errs { "$($_.script) $($_.verb): $(if ($_.error) { & $cut $_.error 90 } else { "exit $($_.rc), message on stderr only (not a crash)" })" })
 & $part 'Builds per kind (gate)' @($bld | Group-Object kind | ForEach-Object { $q = @($_.Group.sec | ForEach-Object { [double]$_ } | Sort-Object); "$($_.Name): $($_.Count), $(@($_.Group | Where-Object { "$($_.code)" -ne '0' }).Count) failed, p50 $($q[[int][math]::Floor(($q.Count - 1) / 2)]) s, max $($q[-1]) s, wait max $(($_.Group.waitSec | Measure-Object -Maximum).Maximum) s, peak max $(($_.Group.peakGB | Measure-Object -Maximum).Maximum) GB" })
 & $part 'Local env failures' (& $top $envF { "$($_.event) $($_.env) $($_.service)".Trim() } 8)

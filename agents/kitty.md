@@ -84,7 +84,8 @@ Non-negotiables:
   "Parts" (no aliases); `main` is protected: fast-forward only.
 - Edits: the Edit tool first; a scripted one uses absolute paths, full command names (no short helpers), distinct variable
   names and keeps the file's line endings (CRLF too); a new file: the Write tool, never a Bash heredoc (crafty Rules "Text
-  files"); one git step per call, `git -C <kit> status` after each.
+  files"); one git step per call, `git -C <kit> status` after each; a one-off job runs inline, never a throwaway script
+  (AGENTS.md "Base tools first").
 - A prompt that starts with `STEP:` is one mechanical workflow step: do exactly that; skip the steps, the board and the report
   shape.
 

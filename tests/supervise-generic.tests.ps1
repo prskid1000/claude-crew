@@ -294,6 +294,9 @@ $hx = Get-Content ([IO.Path]::ChangeExtension((TkPath $k supervise-report), '.ht
 Expect '-Brief html: link, WATCH line, counts, no tables / INFO; the page: refresh 60, theme, INFO zi' ($sb -match 'report: file:///\S+supervise-report\.html \(updated \d\d:\d\d\) · detail: \S+\.json' -and $sb -match '(?m)^WATCH · w w w' -and
   $sb -match '\d+ agent\(s\) active · \d+ ACT · \d+ WATCH' -and $sb -notmatch '\| Level \||\| Resource \||zi' -and $hx -match 'http-equiv=refresh content=60>.*prefers-color-scheme:dark' -and $hx -match "colspan=5>zi<")
 $wc = ($sr -split '## Agents \(whole cells\)')[1]; Expect '-Brief: tables, stderr NEXT + HEARTBEAT_PROMPT; report: all, INFO' ($wc -match '## All flags' -and $wc -notmatch '\(full: report\)' -and $wc -match '\| INFO \| zi' -and $sb -match 'NEXT=\d+' -and $sb -match 'HEARTBEAT_PROMPT=Run &' -and $sb -cnotmatch 'whole:|report\)|NEXT \d')
+# owner 2026-12-01: wasted round trips per agent (guard denies; one <= 5 min after the last = denied again), in the WATCH line and the digest
+$wasteOut = & { . $O; Format-KitWastedTrips @(@{ agent = 'devy-a'; at = '2026-12-01T10:00:00' }, @{ agent = 'devy-a'; at = '2026-12-01T10:02:00' }, @{ agent = 'devy-a'; at = '2026-12-01T10:30:00' }, @{ agent = 'checky-b'; at = '2026-12-01T10:01:00' }) @() }
+Expect "wasted round trips: per agent, most first, retries denied again ($wasteOut)" ($wasteOut -eq 'devy-a 3 (1 denied again), checky-b 1')
 $sd = Join-Path $qs 'seats'; New-Item -ItemType Directory -Force $sd | Out-Null
 '{"agent":"test:Q1","kind":"web","need":2,"since":"2026-10-16T10:00:00"}' | Set-Content "$sd/q1.json"
 # the env's leases come from envy.ps1 status -Json (a stub here): never its state files

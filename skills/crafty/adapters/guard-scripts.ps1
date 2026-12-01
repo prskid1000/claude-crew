@@ -2,7 +2,7 @@
 # Usage: dot-sourced by lib.ps1 from adapters/. Exit codes: none here (its verbs exit through lib.ps1).
 # The .bat shim, MSYS path, JDK path and /tmp rules run on Windows only ($script:GuardWin, crafty.ps1 guard): Git Bash, cmd.exe shims.
 # guard rule script-faults (owner 2026-11-25; the classes of kitbag.py faults): agents' own commands and scripts that fail the same way
-# again and again: python -c through a .bat shim, a Bash command bash -n cannot parse, a PowerShell payload (pwsh -Command from Bash)
+# again and again: python -c through a .bat shim (Bash: rewritten to the real python.exe), a Bash command bash -n cannot parse, a PowerShell payload (pwsh -Command from Bash)
 # that does not parse, a Git Bash "/x" argument to a Windows program (rewritten with MSYS_NO_PATHCONV=1), a bare java / javac / jshell / jar (rewritten to "$JAVA_HOME/bin/<tool>"), a work/agents .ps1 whose
 # variables differ only by case; decide wait under a shell timeout, Git Bash /tmp to a Windows python or node, python -c inside
 # pwsh -Command, sed -i with backslashes on a .py; what the Bash tool and Git Bash break after bash -n passed (a command over
@@ -10,7 +10,7 @@
 # Retired 2026-11-27 (0 hits in 30 d, the tool says it): a PowerShell tool command that does not parse, a missing mvnw / gradlew,
 # .state/tracking.json, illegal Java escapes. Each deny names the fix and its class (script-fault <class>). Rule file-dumps: a
 # whole-file cat / type / Get-Content over the Read caps. Rule base-tools: a shell command doing a base tool's job (Read, Write, Edit, Glob, ...).
-# Sections: L14 helpers · L96 edits · L109 commands · L191 reads · L211 base tools
+# Sections: L14 helpers · L105 edits · L118 commands · L211 reads · L231 base tools
 # ---- helpers: bash words, the python shim, Git Bash, parsers
 function Get-KitBashWord([string]$Text, [int]$At) {   # the bash word at $At, quotes removed ($vars kept): @(value, next index); $null = an open quote
   $sb = [Text.StringBuilder]::new(); $i = $At
@@ -39,8 +39,17 @@ function Get-KitPyCode([string[]]$Words) {   # the -c code of a bare python / py
 }
 function Get-KitPyShim {   # the python on PATH when it is a .bat / .cmd shim (pyenv-win): cmd.exe re-reads its arguments; KIT_PY_SHIM: tests ('0' = none)
   if ($null -eq $script:KitPyShimFound) {
-    $script:KitPyShimFound = if ($env:KIT_PY_SHIM) { if ($env:KIT_PY_SHIM -eq '0') { '' } else { $env:KIT_PY_SHIM } } else { [string](@(Get-Command python -CommandType Application -ErrorAction SilentlyContinue | ForEach-Object Source | Where-Object { $_ -match '\.(bat|cmd)$' })[0]) } }
+    $script:KitPyShimFound = if ($env:KIT_PY_SHIM) { if ($env:KIT_PY_SHIM -eq '0') { '' } else { $env:KIT_PY_SHIM } } else { [string](@(Get-Command python -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 | ForEach-Object Source | Where-Object { $_ -match '\.(bat|cmd)$' })[0]) } }   # the first one runs
   $script:KitPyShimFound
+}
+function Get-KitPyReal {   # the python.exe behind the shim, / separators, '' = unknown; cached a day (cache/python-exe.txt: shim, exe): a guard call skips the shim's start. KIT_PY_REAL: tests
+  if ($env:KIT_PY_SHIM) { return "$env:KIT_PY_REAL" -replace '\\', '/' }
+  $shim = Get-KitPyShim; $pf = Join-Path (Get-KitPath cache) 'python-exe.txt'
+  $pc = @(if ((Test-Path -LiteralPath $pf) -and ((Get-Date) - (Get-Item -LiteralPath $pf).LastWriteTime).TotalHours -lt 24) { Get-Content -LiteralPath $pf })
+  $exe = if ($pc.Count -ge 2 -and $pc[0] -eq $shim -and (Test-Path -LiteralPath $pc[1])) { $pc[1] } else { try { Get-Python } catch { 'python' } }
+  if ($exe -eq 'python' -or -not (Test-Path -LiteralPath $exe)) { return '' }
+  if (($pc -join '|') -ne "$shim|$exe") { try { $null = New-Item -ItemType Directory -Force (Split-Path $pf); Set-Content -LiteralPath $pf $shim, $exe } catch { } }
+  $exe -replace '\\', '/'
 }
 function Get-KitGitBash {   # Git for Windows' bash.exe (never WSL's System32 bash); elsewhere /bin/bash
   if ($null -eq $script:KitGitBashFound) {
@@ -113,15 +122,20 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
     $fix = "& $($KitCmd.dev) dir -Agent <id> -Name"
     $body = [regex]::Replace($raw, '(?ms)<<-?\s*([''"]?)(\w+)\1([^\n]*)\n.*?^\s*\2\s*$', '<<doc$3')   # heredoc bodies are data
     $segs = if ($isBash -or -not $tool) { @(Split-CommandSegments $body 'Bash') } else { @() }
-    # python -c through a .bat shim: cmd.exe re-parses quotes, | & < > ^ % and cuts at a newline ('|| goto :error')
+    # python -c through a .bat shim: cmd.exe re-parses quotes, | & < > ^ % and cuts at a newline ('|| goto :error'); Bash: a bare python /
+    # python3 runs as the real python.exe behind it (rewrite below; owner 2026-12-01: a one-off python -c runs inline, no script file)
+    $pyRisky = { param($code) $code -match '[\r\n"]' -or ($code -notmatch '\s' -and $code -match '[&|<>^()%]') }   # cmd.exe ends at a newline, toggles on \", splits a space-free argument at & | < > ^
+    $pyReal = ''; $pyShimDeny = $null
     if ($script:GuardWin -and ($shim = Get-KitPyShim)) {
       # a bare python / python3 / py only: an explicit python.exe path skips the shim
       $codes = if ($tool -eq 'PowerShell') { @(@(CmdAsts $raw) | ForEach-Object { Get-KitPyCode @($_.CommandElements | ForEach-Object { if ($null -ne $_.Value) { "$($_.Value)" } else { "$($_.Extent.Text)" } }) }) }
         else { @(foreach ($seg in @(Split-CommandSegments $body 'Bash')) { Get-KitPyCode @(Get-KitBashWords $seg) }) }
-      # cmd.exe ends the call at a newline, toggles on \" and splits an unquoted (space-free) argument at & | < > ^
-      if (@($codes | Where-Object { $_ -match '[\r\n"]' -or ($_ -notmatch '\s' -and $_ -match '[&|<>^()%]') }).Count) { return "kit guard: python here is $shim (a .bat shim: cmd.exe re-reads python -c code, so quotes, | & < > ^ ( ) % and newlines break it: '|| goto :error'). Write the program to a .py file (Write tool; $fix x.py) and run python -X utf8 <file> (script-fault py-shim-quote)." }
+      if (@($codes | Where-Object { & $pyRisky $_ }).Count) { $pyReal = Get-KitPyReal
+        $pyHow = if ($pyReal) { 'Run the real exe inline: "' + $pyReal + '" -X utf8 -c ''<code>'' (PowerShell: & first)' } else { 'Feed the code on stdin: python -X utf8 - <<''EOF'' (<= 8 lines)' }
+        $pyShimDeny = "kit guard: python here is $shim (a .bat shim: cmd.exe re-reads python -c code, so quotes, | & < > ^ ( ) % and newlines break it: '|| goto :error'). $pyHow (script-fault py-shim-quote)."
+        if (-not ($isBash -and $pyReal)) { return $pyShimDeny } }
     }
-    if ($isBash -and $raw -match '[''"`(]|<<' -and ($be = Test-KitBashParse $raw)) { return "kit guard: Bash cannot parse this command (bash -n: $be): an unbalanced quote or heredoc marker. Put the program in a file (Write tool; $fix x.sh / x.py / x.ps1) and run it; keep shell quoting one level deep (script-fault sh-quote)." }
+    if ($isBash -and $raw -match '[''"`(]|<<' -and ($be = Test-KitBashParse $raw)) { return "kit guard: Bash cannot parse this command (bash -n: $be): an unbalanced quote or heredoc marker. Fix the quoting and keep it one level deep (code in '...', a ' inside it as '\''); a program over 8 lines: Write a file and run it (script-fault sh-quote)." }
     # a heredoc that writes a .ps1 (often run next in the same call): its code must parse (faults 2026-11-26: ParserError <file>:2)
     if ($isBash) { foreach ($hdRx in '(?ms)(?<!>)>\s*["'']?(?<f>[^\s"''<>;&|]+\.ps1)["'']?\s*<<-?\s*([''"]?)(?<t>\w+)\1[^\n]*\n(?<b>.*?)^\s*\k<t>\s*$', '(?ms)<<-?\s*([''"]?)(?<t>\w+)\1\s*(?<!>)>(?!>)\s*["'']?(?<f>[^\s"''<>;&|]+\.ps1)["'']?[^\n]*\n(?<b>.*?)^\s*\k<t>\s*$') {
         foreach ($hdM in [regex]::Matches($raw, $hdRx)) { if ($pe = Get-KitPsParseError $hdM.Groups['b'].Value) { return "kit guard: the heredoc writes $($hdM.Groups['f'].Value) with PowerShell that does not parse ($pe): write the file with the Write tool, then run it (script-fault ps-parse)." } } } }
@@ -136,30 +150,36 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
       if (Find-KitAnsiCr $body) { return "kit guard: a `$'\r' inside `$(...) loses its CR in Git Bash, two in one `"...`" fail (eval: unexpected EOF while looking for a matching paren; bash -n passes; a .sh file fails the same way): set cr=`$'\r' before the `$(...) and use `"`$cr`", or tr -d '\r' (script-fault sh-quote)." }
     }
     $msIns = [Collections.Generic.List[int]]::new(); $msFrom = 0; $msWhy = $null   # msys rewrite: each bad segment's place in the command (in order)
-    $jvEd = [Collections.Generic.List[object]]::new()   # jdk rewrite: (place, length) of each bare java / javac / jshell / jar
+    $jvEd = [Collections.Generic.List[object]]::new()   # command-word swaps: (place, length, new text, why) of each bare java / javac / jshell / jar, shimmed python
+    $cmdWordAt = { param($seg, $wi, $sAt, $st)   # the command word itself: past its prefix words, inside this segment; @(place, length) or $null
+      $jvSrc = @(Get-KitBashWords $seg -Source); $jvRw = "$($a.rw)"; $jvAt = $sAt
+      for ($jp = 0; $jp -le $wi -and $jp -lt $jvSrc.Count -and $jvAt -ge 0; $jp++) { $jvHit = $jvRw.IndexOf($jvSrc[$jp], $jvAt); $jvAt = if ($jvHit -lt 0) { -1 } elseif ($jp -lt $wi) { $jvHit + $jvSrc[$jp].Length } else { $jvHit } }
+      if ($jvAt -ge 0 -and $wi -lt $jvSrc.Count -and $jvAt + $jvSrc[$wi].Length -le $sAt + $st.Length -and -not @($jvEd | Where-Object { $_[0] -eq $jvAt }).Count) { @($jvAt, $jvSrc[$wi].Length) } }
     foreach ($seg in $segs) {
       $st = $seg.Trim(); $sAt = if ($st) { "$($a.rw)".IndexOf($st, $msFrom) } else { -1 }; if ($sAt -ge 0) { $msFrom = $sAt + $st.Length }
       $words = @(Get-KitBashWords $seg); if (-not $words.Count) { continue }
       $wi = 0; while ($wi -lt $words.Count -and $words[$wi] -match '^\w+=|^(env|command|exec|nohup|timeout|sudo|time|\d+[smh]?)$') { $wi++ }; if ($wi -ge $words.Count) { continue }
       $leaf = ($words[$wi] -replace '^.*[\\/]', '').ToLower() -replace '\.(exe|cmd|bat)$', ''
       # Git Bash misses a JDK that PATH holds in Windows form (faults 2026-11-26: javac: command not found): run JAVA_HOME's binary
-      if ($script:GuardWin -and $isBash -and $sAt -ge 0 -and $words[$wi] -match '^(java|javac|jshell|jar)(\.exe)?$' -and $env:JAVA_HOME -and (Test-Path -LiteralPath (Join-Path $env:JAVA_HOME "bin/$leaf.exe"))) {
-        $jvSrc = @(Get-KitBashWords $seg -Source); $jvRw = "$($a.rw)"; $jvAt = $sAt   # the command word itself: past its prefix words, inside this segment
-        for ($jp = 0; $jp -le $wi -and $jp -lt $jvSrc.Count -and $jvAt -ge 0; $jp++) { $jvHit = $jvRw.IndexOf($jvSrc[$jp], $jvAt); $jvAt = if ($jvHit -lt 0) { -1 } elseif ($jp -lt $wi) { $jvHit + $jvSrc[$jp].Length } else { $jvHit } }
-        if ($jvAt -ge 0 -and $wi -lt $jvSrc.Count -and $jvAt + $jvSrc[$wi].Length -le $sAt + $st.Length -and -not @($jvEd | Where-Object { $_[0] -eq $jvAt }).Count) { $jvEd.Add(@($jvAt, $jvSrc[$wi].Length, $leaf)) } }
+      if ($script:GuardWin -and $isBash -and $sAt -ge 0 -and $words[$wi] -match '^(java|javac|jshell|jar)(\.exe)?$' -and $env:JAVA_HOME -and (Test-Path -LiteralPath (Join-Path $env:JAVA_HOME "bin/$leaf.exe")) -and ($cw = & $cmdWordAt $seg $wi $sAt $st)) {
+        $jvEd.Add(@($cw[0], $cw[1], "`"`$JAVA_HOME/bin/$leaf`"", "Git Bash misses $leaf when PATH holds the JDK in Windows form: `"`$JAVA_HOME/bin/$leaf`" runs the JDK the gated build uses (script-fault jdk-path)")) }
+      # python -c code the shim breaks: the real python.exe runs it (a python not at the command word: denied above's way)
+      if ($pyReal -and ($pyC = Get-KitPyCode $words) -and (& $pyRisky $pyC)) {
+        if ($sAt -lt 0 -or $words[$wi] -notmatch '^python3?$' -or -not ($cw = & $cmdWordAt $seg $wi $sAt $st)) { return $pyShimDeny }
+        $jvEd.Add(@($cw[0], $cw[1], "`"$pyReal`"", "python here is a .bat shim that breaks python -c code: `"$pyReal`" runs it (script-fault py-shim-quote)")) }
       if ($leaf -match '^(pwsh|powershell)$') {   # the payload PowerShell gets after Bash removed the quotes ('' is no escape in Bash)
         $ci = [array]::FindIndex([string[]]$words, [Predicate[string]] { param($w) $w -match '^-(c|command)$' }); $src = @(Get-KitBashWords $seg -Source)
         $exp = if ($ci -gt 0 -and $ci + 1 -lt $src.Count) { Get-KitBashExpansion $src[$ci + 1] }
-        if ($exp -eq '`') { return "kit guard: Bash runs the backticks inside this double-quoted pwsh -Command as a command substitution (PowerShell's escape character is Bash's): single-quote the code, or write it to a .ps1 (Write tool; $fix x.ps1) and run pwsh -NoProfile -File <file> (script-fault ps-parse)." }
+        if ($exp -eq '`') { return "kit guard: Bash runs the backticks inside this double-quoted pwsh -Command as a command substitution (PowerShell's escape character is Bash's): single-quote the code; code over 8 lines: write it to a .ps1 (Write tool; $fix x.ps1) and run pwsh -NoProfile -File <file> (script-fault ps-parse)." }
         # -Command -: the code comes on stdin
-        if (-not $exp -and $ci -gt 0 -and $ci + 1 -lt $words.Count -and $words[$ci + 1] -ne '-' -and ($pe = Get-KitPsParseError $words[$ci + 1])) { return "kit guard: the -Command code PowerShell gets after Bash quoting does not parse ($pe; '' inside '...' ends the Bash quote). Write it to a .ps1 (Write tool; $fix x.ps1) and run pwsh -NoProfile -File <file> (script-fault ps-parse)." }
+        if (-not $exp -and $ci -gt 0 -and $ci + 1 -lt $words.Count -and $words[$ci + 1] -ne '-' -and ($pe = Get-KitPsParseError $words[$ci + 1])) { return "kit guard: the -Command code PowerShell gets after Bash quoting does not parse ($pe; '' inside '...' ends the Bash quote). Fix the quoting (a ' inside '...' as '\''); code over 8 lines: write it to a .ps1 (Write tool; $fix x.ps1) and run pwsh -NoProfile -File <file> (script-fault ps-parse)." }
         # "...$x...": Bash puts its own (mostly unset: empty) value in first; what PowerShell then gets must parse (faults 2026-12-01)
         if ($exp -eq '$' -and $ci -gt 0 -and $ci + 1 -lt $src.Count -and $src[$ci + 1] -match '^"(?<in>[\s\S]*)"$') { $psSim = $Matches['in'] -replace '\\\$', "`u{1}" -replace '\$(\{[^}]*\}|[\w?@*#!-]+)', '' -replace "`u{1}", '$' -replace '\\(["\\`])', '$1'
-          if ($pe = Get-KitPsParseError $psSim) { return "kit guard: Bash replaces each `$name in this double-quoted pwsh -Command before PowerShell runs it (an unset one with nothing), and the code it then gets does not parse ($pe). Single-quote the code, or write it to a .ps1 (Write tool; $fix x.ps1) and run pwsh -NoProfile -File <file> (script-fault ps-parse)." } }
+          if ($pe = Get-KitPsParseError $psSim) { return "kit guard: Bash replaces each `$name in this double-quoted pwsh -Command before PowerShell runs it (an unset one with nothing), and the code it then gets does not parse ($pe). Single-quote the code; code over 8 lines: write it to a .ps1 (Write tool; $fix x.ps1) and run pwsh -NoProfile -File <file> (script-fault ps-parse)." } }
         # pwsh -File <an agent's .ps1>: parsed first, so a syntax slip costs no run (the PowerShell tool parses its own)
         $fi = [array]::FindIndex([string[]]$words, [Predicate[string]] { param($w) $w -match '^-(f|file)$' })
         if ($fi -gt 0 -and $fi + 1 -lt $words.Count -and ($words[$fi + 1] -replace '\\', '/') -match '/work/agents/.+\.ps1$' -and (Test-Path -LiteralPath $words[$fi + 1] -PathType Leaf) -and ($pe = Get-KitPsParseError ([IO.File]::ReadAllText($words[$fi + 1])))) { return "kit guard: $($words[$fi + 1]) does not parse ($pe): fix it with the Edit tool, then run it (script-fault ps-parse)." }
-        if ($ci -gt 0 -and $ci + 1 -lt $words.Count -and $words[$ci + 1] -match '(^|[\s;&(])python[\d.]*(\.exe)?\s(-\w+\s+\S+\s+)*-c\s') { return "kit guard: python -c inside pwsh -Command passes three quoting layers (Bash, PowerShell, the python shim): its strings end early (SyntaxError: unterminated string literal). Write the program to a .py (Write tool; $fix x.py) and run python -X utf8 <file> (script-fault py-shell-source)." }
+        if ($ci -gt 0 -and $ci + 1 -lt $words.Count -and $words[$ci + 1] -match '(^|[\s;&(])python[\d.]*(\.exe)?\s(-\w+\s+\S+\s+)*-c\s') { return "kit guard: python -c inside pwsh -Command passes three quoting layers (Bash, PowerShell, the python shim): its strings end early (SyntaxError: unterminated string literal). Run python -X utf8 -c '<code>' straight from Bash (one layer; the guard runs the real python.exe) (script-fault py-shell-source)." }
       }
       # sed -i with an escaped backslash on a .py: Bash and sed each eat one level of the escapes (SyntaxError at the next run)
       if ($leaf -eq 'sed' -and @($words | Where-Object { $_ -cmatch '^-[a-zA-Z]*i' }).Count -and @($words | Where-Object { $_ -match '\.py$' }).Count -and $seg -match '\\\\') { return "kit guard: sed -i with escaped backslashes on a .py file loses a level of escaping (SyntaxError: unexpected character after line continuation character): change it with the Edit tool (script-fault py-shell-source)." }
@@ -183,10 +203,10 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
       if ((Test-Path -LiteralPath $sp -PathType Leaf) -and ($cc = @(Find-KitPsCaseClash ([IO.File]::ReadAllText($sp))))) { return "kit guard: $($m.Groups['p'].Value): $($cc[0]) are ONE variable (PowerShell names are case-insensitive: the second overwrites the first): rename one to a full word, then run it (script-fault ps-case-clash)." }
     }
     if ($msIns.Count -or $jvEd.Count) { $msOut = "$($a.rw)"   # every edit, last first; at one place the jdk swap before the msys prefix
-      $allEd = @(@($jvEd | ForEach-Object { [pscustomobject]@{ at = $_[0]; len = $_[1]; text = "`"`$JAVA_HOME/bin/$($_[2])`""; ord = 0 } }) + @($msIns | ForEach-Object { [pscustomobject]@{ at = $_; len = 0; text = 'MSYS_NO_PATHCONV=1 '; ord = 1 } }))
+      $allEd = @(@($jvEd | ForEach-Object { [pscustomobject]@{ at = $_[0]; len = $_[1]; text = $_[2]; ord = 0 } }) + @($msIns | ForEach-Object { [pscustomobject]@{ at = $_; len = 0; text = 'MSYS_NO_PATHCONV=1 '; ord = 1 } }))
       foreach ($ed in @($allEd | Sort-Object @{ Expression = 'at'; Descending = $true }, @{ Expression = 'ord'; Descending = $false })) { $msOut = $msOut.Remove($ed.at, $ed.len).Insert($ed.at, $ed.text) }
-      $jvWhy = if ($jvEd.Count) { "Git Bash misses $($jvEd[0][2]) when PATH holds the JDK in Windows form: `"`$JAVA_HOME/bin/$($jvEd[0][2])`" runs the JDK the gated build uses (script-fault jdk-path)" }
-      return @{ rewrite = $msOut; why = (@($msWhy, $jvWhy) | Where-Object { $_ }) -join '; ' } }
+      $whyAll = @($msWhy) + @($jvEd | ForEach-Object { $_[3] })
+      return @{ rewrite = $msOut; why = (@($whyAll | Where-Object { $_ } | Select-Object -Unique) -join '; ') } }
   } }
 # ---- reads: cat / type / Get-Content of a whole file skips the Read caps (owner 2026-11-27: SKILL.md, lead notes, briefs, results
 # and product files dumped whole); a pipe to a limiter, a redirect or a ranged Get-Content passes
@@ -243,13 +263,22 @@ function Split-KitShellStatements([string]$Text, [string]$Tool) {   # statements
   }
   & $endSt; , $out.ToArray()
 }
+# a chain step that changes nothing is free under guard.chainMaxSegments (owner 2026-12-01): a literal assignment, ls / cd / echo, git
+# log / status / show / diff, filters (grep, sort, uniq, wc, cut, sed without -i) on output; a write redirect, tee, install or push counts
+function Test-KitFreeStep($P) {
+  if ($P.text -match '^\$\w+\s*=\s*(''[^'']*''|"[^"]*")$' -or ($P.leaf -eq '' -and $P.text -notmatch '\$\(|`')) { return $true }
+  if ($P.text -match '(?<![\d&<>-])>>?\s*(?!&|/dev/null|\$null|nul\b)[^\s|&;]') { return $false }
+  $av = @($P.args)
+  if ($P.leaf -eq 'git') { $gi = 0; while ($gi -lt $av.Count -and $av[$gi] -match '^-') { $gi += $(if ($av[$gi] -cmatch '^-[Cc]$') { 2 } else { 1 }) }; return ($gi -lt $av.Count -and $av[$gi] -in 'log', 'status', 'show', 'diff', 'rev-parse', 'ls-files', 'blame') }
+  if ($P.leaf -eq 'sed') { return -not @($av | Where-Object { $_ -cmatch '^(-[a-zA-Z]*i|--in-place)' }).Count }
+  $P.leaf -in 'ls', 'dir', 'pwd', 'cd', 'echo', 'printf', 'true', 'test', '[', 'grep', 'egrep', 'fgrep', 'sort', 'uniq', 'wc', 'cut', 'head', 'tail', 'tr', 'jq'
+}
 Register-KitAdapter 'guard' 'base-tools' @{ check = { param($a)
     $hook = $a.hook; $tool = "$($hook.tool_name)"; if ($tool -notin 'Bash', 'PowerShell') { return }
     $raw = "$($a.raw)"; $ti = $hook.tool_input; $bg = $ti.run_in_background -eq $true; $bash = $tool -eq 'Bash'
     $notes = [Collections.Generic.List[string]]::new(); $hit = @{ deny = $null }
     $say = { param($class, $what, $use, $eg) if ($hit.deny) { return }; $mode = Get-KitBaseMode $class; if ($mode -eq 'off') { return }
       $msg = "kit guard: $what`: use $use, e.g. $eg (base-tool $class; AGENTS.md `"Base tools first`")"; if ($mode -eq 'warn') { $notes.Add($msg) } else { $hit.deny = $msg } }
-    $fix = "Write it to $($KitCmd.dev) dir -Agent <id> -Name <file>, then run it"
     $kitRx = '(^|[\\/])(skills|workflows|tests)[\\/]([\w.-]+[\\/])*[\w.-]+\.(ps1|py|mjs)$'
     $limit = '^(head|tail|more|less|cat|nl|select-object|select|out-host|out-string|format-table|ft|format-list|fl)$'
     $codeExt = '\.(java|kt|kts|scala|ts|tsx|js|jsx|mjs|py|cs|go|rs|php|rb|swift|dart|vue)$'
@@ -276,7 +305,7 @@ Register-KitAdapter 'guard' 'base-tools' @{ check = { param($a)
     $kr = ([IO.Path]::GetFullPath("$script:KitRoot") -replace '\\', '/').TrimEnd('/') + '/'; $cwdB = if ($hook.cwd) { "$($hook.cwd)" } else { (Get-Location).Path }
     foreach ($st in $sts) {
       $pipe = @($(foreach ($c in $st) { $c -replace '^((do|then|else|elif|\{|\(|!)\s+)+', '' }) | Where-Object { $_ -and $_ -notmatch '^(do|done|then|fi|else|elif|esac|\{|\}|\(|\))$' })
-      $segN += @($pipe | Where-Object { $_ -notmatch '^\$\w+\s*=\s*(''[^'']*''|"[^"]*")$' }).Count; if (-not $pipe.Count) { continue }   # a literal assignment ($D = '<kit>/...') runs nothing
+      if (-not $pipe.Count) { continue }
       $parsed = @(foreach ($c in $pipe) {
           $w = @(Get-KitBashWords $c); $wi = 0
           while ($wi -lt $w.Count) { if ($w[$wi] -match '^\w+=|^(env|command|exec|nohup|time|sudo|&|\.|xargs)$') { $wi++ } elseif ($w[$wi] -match '^\$[\w:]+$' -and $wi + 1 -lt $w.Count -and $w[$wi + 1] -match '^[+-]?=$') { $wi += 2 } else { break } }   # $t = Get-Content ...: the command after the assignment
@@ -288,7 +317,8 @@ Register-KitAdapter 'guard' 'base-tools' @{ check = { param($a)
           $kitRun = "$script0" -match $kitRx -and $(try { ([IO.Path]::GetFullPath([IO.Path]::Combine($cwdB, "$script0")) -replace '\\', '/').StartsWith($kr, [StringComparison]::OrdinalIgnoreCase) } catch { $false })
           if ($kitRun) { $anyKit = $true }
           [pscustomobject]@{ text = $c; words = $w; at = $wi; leaf = $leaf; args = @($w | Select-Object -Skip ($wi + 1)); timeout = $to; kit = $kitRun } })
-      $head = $parsed[0]; $fed = @($parsed | Select-Object -Skip 1 | Where-Object { $_.leaf -notmatch $limit }).Count -gt 0   # piped into a program: its input
+      $segN += @($parsed | Where-Object { -not (Test-KitFreeStep $_) }).Count
+      $head = $parsed[0]; $fed =@($parsed | Select-Object -Skip 1 | Where-Object { $_.leaf -notmatch $limit }).Count -gt 0   # piped into a program: its input
       $toFile = $pipe[-1] -match '(?<![\d&<>-])>>?\s*(?!&|/dev/null|\$null|nul\b)[^\s|&;]'
       $stText = $pipe -join ' | '; $stData = [regex]::Replace($stText, '"(?:\\.|[^"\\])*"|''[^'']*''', '""')
       foreach ($p in $parsed) {
@@ -350,8 +380,8 @@ Register-KitAdapter 'guard' 'base-tools' @{ check = { param($a)
     $tMax = [int](Get-KitParam 'guard.fgTimeoutMaxSec')
     if (-not $bg -and $null -ne $ti.timeout -and [double]$ti.timeout -gt $tMax * 1000 -and -not $anyKit) { & $say 'timeout' "a $([math]::Round([double]$ti.timeout / 1000)) s foreground timeout (cap $tMax s: guard.fgTimeoutMaxSec)" "run_in_background + $(Get-KitBaseTool 'Monitor')" 'run_in_background true, then Monitor until-loop timeout_ms 270000' }
     $segMax = [int](Get-KitParam 'guard.chainMaxSegments'); $cMax = [int](Get-KitParam 'guard.cmdMaxChars')
-    if ($segMax -and $segN -gt $segMax) { & $say 'chain' "$segN commands in one call (cap $($segMax): guard.chainMaxSegments)" 'separate tool calls (repeated logic: Write a script file, run it)' 'one call per step' }
-    if ($cMax -and $raw.Length -gt $cMax -and -not $anyKit) { & $say 'chain' "a $($raw.Length)-char command (cap $($cMax): guard.cmdMaxChars)" 'separate tool calls, file content via Write' $fix }
+    if ($segMax -and $segN -gt $segMax) { & $say 'chain' "$segN commands that change something in one call (cap $($segMax): guard.chainMaxSegments; ls, cd, echo, git log / status / show / diff, grep / sort / uniq / wc / cut on output are free)" 'separate tool calls' 'one call per step' }
+    if ($cMax -and $raw.Length -gt $cMax -and -not $anyKit) { & $say 'chain' "a $($raw.Length)-char command (cap $($cMax): guard.cmdMaxChars)" 'separate tool calls, file content via Write' 'one call per step; code over 8 lines: Write a file, run it' }
     if ($hit.deny) { return $hit.deny }
     if ($notes.Count) { return @{ note = ($notes -join "`n") } }
   } }

@@ -37,7 +37,7 @@ Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHook
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
 Sections: L43 init · L54 board · L270 budget · L300 launch · L545 recover · L634 pause · L645 resume · L712 program · L740 param ·
   L746 track · L1138 supervise · L1489 report · L1569 audit · L1629 storage · L1632 bugbrief · L1634 cleanup · L1721 learn ·
-  L1750 decide · L1927 health · L1995 setup
+  L1750 decide · L1927 health · L2004 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -1316,8 +1316,8 @@ $ramAct = [int](Get-KitSetting 'supervise.ramActPct' 90)
 if ($pct -ge $ramAct) { Flag 'ACT' "RAM $pct% used" 'Hold new launches; run bossy.ps1 cleanup; check for orphaned java/node/chrome from finished agents.' }
 if (Within 'storage') { try { foreach ($x in @(Get-KitStorageRound)) { Add-KitResult $x } } catch { Flag 'WATCH' "storage round failed: $($_.Exception.Message)" 'bossy.ps1 storage' } }
 Phase 'guard log'; $blocks = @(Read-KitLog guard $now.AddHours(-1) | Where-Object event -eq 'deny')
-if ($blocks.Count -ge 3) { $bWho = @($blocks | Group-Object { Get-KitDenyWho $_ $rows } | Sort-Object Count -Descending | Select-Object -First 2 | ForEach-Object { "$($_.Name) ($($_.Count))" }) -join ', '
-  Flag 'WATCH' "guard blocked $($blocks.Count) commands in the last hour" 'Agents are tripping a rule: bossy.ps1 audit -Since 1h shows them; add a contracts note or a lesson so they stop.' @{ kind = 'GUARD'; who = $bWho; problem = "$($blocks.Count) commands blocked in the last hour" } }
+if ($blocks.Count -ge 3) { $bWho = Format-KitWastedTrips $blocks $rows
+  Flag 'WATCH' "guard blocked $($blocks.Count) commands in the last hour: wasted round trips $bWho" 'Agents are tripping a rule: bossy.ps1 audit -Since 1h shows them; add a contracts note or a lesson so they stop.' @{ kind = 'GUARD'; who = $bWho; problem = "$($blocks.Count) commands blocked in the last hour" } }
 # one beat with its run time
 $g20 = @(Read-KitLog guard $now.AddMinutes(-[math]::Max(20.0, 1.25 * (Get-KitBeatMinutes)))); $crash = @($g20 | Where-Object event -eq 'crash'); $slow = @($g20 | Where-Object event -eq 'timeout')
 if ($slow.Count -ge 3) { Flag 'WATCH' "guard timed out $($slow.Count)x in a beat: those calls were blocked (retry)" 'A loaded machine (Resources) or a dead warm guard server (guard_server.ps1 answers in ~0.1 s).' }   # K67: blocked, or let through by the owner's switch (guard_client.mjs header); one beat: a fixed crash stops flagging
@@ -1925,11 +1925,20 @@ function Invoke-Decide {
 }
 
 # ---- health: SessionStart hook; no network
+# the real python first on Bash's PATH: Claude Code sources CLAUDE_ENV_FILE before each Bash command (owner 2026-12-01: python -c inline)
+function Set-KitBashPython([string]$EnvFile = $env:CLAUDE_ENV_FILE) {
+  if (-not $KitIsWindows -or -not $EnvFile) { return }
+  $exe = Get-Python; if ($exe -eq 'python' -or -not [IO.Path]::IsPathRooted($exe)) { return }
+  $pyDir = (Split-Path $exe) -replace '\\', '/'; $pyDir = '/' + $pyDir.Substring(0, 1).ToLower() + $pyDir.Substring(2)   # C:/x -> /c/x (Git Bash)
+  $line = "export PATH=`"${pyDir}:`$PATH`""
+  if (@(Get-Content -LiteralPath $EnvFile -ErrorAction SilentlyContinue) -notcontains $line) { Add-Content -LiteralPath $EnvFile $line }
+}
 function Invoke-Health {
 param([switch]$Flow, [switch]$Fetch, [switch]$Checks)
 $ErrorActionPreference = 'SilentlyContinue'
 $kit = $KitConf.Kit
 $py = if (Get-Command (Get-Python) -ErrorAction SilentlyContinue) { Get-Python }
+Set-KitBashPython
 if ($Checks) {   # 6-7 s: background, health shows the last run
   if ($py) { "$(& $py -X utf8 $KitCmd.kitbag lint $kit --summary --warn --no-flow 2>$null)"; & $py -X utf8 $KitCmd.kitbag tools --deploy 2>$null }
   exit 0
