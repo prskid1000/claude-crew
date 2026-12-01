@@ -27,6 +27,7 @@ $sfCases = @(
   @('P', "python -c `"import json`nprint(1)`"", '', 'py-shim-quote', 'C:/py/shims/python.bat'),
   # owner 2026-12-01: the real python.exe known (6th field: KIT_PY_REAL): Bash runs python -c rewritten; a python past the command word, PowerShell: denied
   @('B', "python -X utf8 -c `"import json`nprint(1)`"", '', 'rw', 'C:/py/shims/python.bat', 'C:/py/versions/3/python.exe'),
+  @('B', "echo py; python -c 'print(`"y`")'", '', 'rw', 'C:/py/shims/python.bat', 'C:/py/versions/3/python.exe'),
   @('B', "xargs python -c `"import a`nb`"", '', 'py-shim-quote','C:/py/shims/python.bat', 'C:/py/versions/3/python.exe'),
   @('P', "python -c `"import json`nprint(1)`"", '', 'py-shim-quote', 'C:/py/shims/python.bat', 'C:/py/versions/3/python.exe'),
   @('B', 'echo "unclosed', '', 'sh-quote', '0'),
@@ -254,6 +255,7 @@ $btCases = @(
   # owner 2026-12-01: read-only steps are free under guard.chainMaxSegments; writes, installs, pushes count
   @('B', 'cd a; git status; git log -1; git diff --stat; ls; pwd; echo x', '', '{}'), @('B', "pwsh -File a.ps1 2>&1 | grep -iE x | sed -E 's/a//' | cut -c1-9 | sort | uniq -c | sort -rn | head -30", '', '{}'),
   @('B', 'echo a > f1; echo b > f2; echo c > f3; echo d > f4; echo e > f5; echo f > f6', 'chain', '{}'), @('B', 'touch a; mkdir c; cp a b; mv b d; git add a; git -C x status; touch e', 'chain', '{}'),
+  @('B', ((1..6 | ForEach-Object { "echo a 1>f$_" }) -join '; '), 'chain', '{}'), @('B', ((1..6 | ForEach-Object { "echo `"`$(touch f$_)`"" }) -join '; '), 'chain', '{}'),
   @('B', "pwsh -NoProfile -File $btK/skills/bossy/bossy.ps1 learn -Skill kitty -Text `"$('x' * 1600)`"", '', '{}'), @('B', "echo `"$('x' * 1600)`"", 'chain', '{}'),
   # review rows: every statement checked, a kit file named as an argument is no kit run, data here-strings / heredocs pass
   @('B', 'cd src && grep -rn foo .', 'grep', '{}'), @('B', 'git status; cat notes.md', 'read', '{}'), @('B', "git commit -m `"$('x' * 1100)`" && echo ok > s.txt", '', '{}'),
