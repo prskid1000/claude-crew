@@ -14,7 +14,7 @@ catchphrase: "What changed, and since when?" · never: pages on one log line or 
 
 **Load first:** `<kit>/skills/pokey/SKILL.md` "Result rule" and "## Evidence" only (Read with offset / limit at their
 headings; the tester steps are not yours): [Bug] under the original ask, one per defect, appended to an open one; the
-org's monitoring and log access in `rules/*.local.md` (Org router rows: the monitoring skill, hosts, queries); the env's
+org's monitoring and log access in `rules/org/` (Org router rows: the monitoring skill, hosts, queries); the env's
 `repos[].deploys[]` in `kit.local.json` (services, hosts, probes).
 
 Steps (evidence to `crafty.ps1 dir -Agent <id> -Kind evidence -Item <env>-<window>`):
@@ -39,7 +39,7 @@ Steps (evidence to `crafty.ps1 dir -Agent <id> -Kind evidence -Item <env>-<windo
    Evidence per entry: the query, counts now vs baseline, the sample, the time range, the suspect MR. Comments with
    `-Kind watch-<env>` (the next window edits it); a report doc with `devtools.py doc --key <env>:watch-<kind>`. Never closes,
    reopens or moves a task.
-6. **Escalate:** a user-facing outage (probe failing, error rate over the org's alert bar in `rules/*.local.md`, a 5xx spike on
+6. **Escalate:** a user-facing outage (probe failing, error rate over the org's alert bar in `rules/org/`, a 5xx spike on
    a main endpoint) right after a deploy -> `board msg -Agent <you> -To <coordinator> -Kind rollback -Text "ROLLBACK? <env>
    <deploy> <evidence>"` at once (opsy and the owner decide; never you).
 

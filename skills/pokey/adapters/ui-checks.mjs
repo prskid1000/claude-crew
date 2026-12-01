@@ -141,7 +141,7 @@ export async function matrix(s, fn, m, { parallel = 1, variantSec = 300 } = {}) 
   try { await Promise.all(Array.from({ length: Math.min(parallel, vs.length) }, work)) } finally { bye() }
   return out
 }
-export const qaCfg = async () => { const b = await import('../browser.mjs'), { readFileSync } = await import('node:fs'); try { return JSON.parse(readFileSync(b.localFile('skills/crafty/kit.local.json'), 'utf8')).qa || {} } catch { return {} } }
+export const qaCfg = async () => (await import('../browser.mjs')).kitConfig().qa || {}   // the org layer under kit.local.json
 // browser.mjs testerScreen(s, fn, { mobile }): fn at qa.testerViewport (web 1366x768, mobile 390x844)
 export async function testerScreen(s, fn, { mobile = false } = {}) { const v = { web: '1366x768', mobile: '390x844', ...(await qaCfg()).testerViewport }; return matrix(s, fn, { viewports: [v[mobile ? 'mobile' : 'web']] }) }
 export const passed = (r) => r === true || /^pass/i.test(String(r?.result ?? r))

@@ -19,8 +19,8 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  local claude|desktop|code|status [-Model] [-Print]  a client on the local model server
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
-Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1829 dir · L1839 checkpoint ·
-  L1879 prior · L1918 tracker · L1940 task spec · L2145 scope · L2193 host
+Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1830 dir · L1840 checkpoint ·
+  L1880 prior · L1919 tracker · L1941 task spec · L2146 scope · L2194 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -1742,6 +1742,7 @@ if ($cmd -match '\bgit\b[^|;&]*\b(push|branch|update-ref)\b') {
     $gitDir = if ($gv -match '\s-C\s+("[^"]+"|''[^'']+''|\S+)') { $Matches[1].Trim('"', "'") } elseif ($cdTo.Count) { $cdTo[-1].Groups[1].Value } else { $here }
     $gitDir = DrivePath $gitDir; if (-not [IO.Path]::IsPathRooted($gitDir)) { $gitDir = Join-Path $here $gitDir }
     $inKit = $kitGit -and (GitCommon $gitDir) -eq $kitGit
+    if (-not $inKit -and $KitConf.OrgDir -and (Test-Path -LiteralPath (Join-Path $KitConf.OrgDir '.git'))) { $inKit = (GitCommon $gitDir) -eq (GitCommon $KitConf.OrgDir) }   # the org layer repo: kit rules (main fast-forward only)
     $gTk = @(-split $gv); $mainHit = @($gTk | ForEach-Object { if ($_ -match $kitMain) { $Matches[1] } })[0]
     $pushWhy = $null
     if ($verb -ne 'push') { if ($inKit -and (($verb -eq 'branch' -and $mainHit -and $gv -match '\s(-[a-zA-Z]*[dDfMm][a-zA-Z]*|--delete|--force|--move)(?=\s|$)') -or ($verb -eq 'update-ref' -and $mainHit))) { $pushWhy = "${mainHit}: a protected kit branch: fast-forward pushes only (rebase on origin first); never force-push, delete or move it" } }

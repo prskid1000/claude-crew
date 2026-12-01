@@ -3,7 +3,7 @@
 One folder, feature or service; findings only, no code changes. `<kit>` = the workspace's `.claude` folder.
 
 0. `python -X utf8 <kit>/skills/crafty/devtools.py findings schema` (each key's format, an example, the profile shape); read the
-   profile `<kit>/skills/crafty/projects/<project>.local.md` (none -> return a draft in that shape for the caller to save).
+   profile `<kit>/org/projects/<project>.md`, else `<kit>/skills/crafty/projects/<project>.local.md` (none -> return a draft in that shape for the caller to save).
    Golden rule: every finding cites evidence, or is marked unverified; a wrong finding costs more than a missing one.
 1. Scope: **Bug** (wrong output for a defined-correct input: logic, validation, race, leak, crash), **Performance** (N+1, leaked
    listeners, redundant renders, missing batch/index, oversized payloads, blocking I/O, unbounded caches), **Tech Debt**

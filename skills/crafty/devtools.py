@@ -29,8 +29,8 @@
  python -X utf8 devtools.py keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L48 config · L103 run · L191 tracker · L377 process · L597 git host · L670 scope · L777 MR · L996 merge · L1329 docs ·
-  L1563 publish · L2131 render · L2712 spec · L3255 plugins · L3269 selftest · L4010 CLI
+Sections: L48 config · L104 run · L192 tracker · L378 process · L598 git host · L671 scope · L778 MR · L997 merge · L1330 docs ·
+  L1564 publish · L2132 render · L2713 spec · L3256 plugins · L3270 selftest · L4011 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -42,7 +42,7 @@ KIT = os.path.dirname(os.path.abspath(__file__))  # crafty skill folder
 KIT_DIR = os.path.dirname(os.path.dirname(KIT))   # the kit (.claude)
 os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # git probes never rewrite a repo's index (lib.ps1, kitbag.py too)
 sys.path.insert(0, os.path.join(KIT_DIR, 'skills', 'bossy'))
-from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, step, plugin   # shared
+from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, step, plugin, resolve_config, config_layers   # shared
 
 
 # ---- config: kit.local.json (a kit worktree reads the main clone's), report adapters, plugin verbs
@@ -63,6 +63,7 @@ try:
     CFG = json.load(open(_cfg_file(), encoding='utf-8'))
 except Exception:
     CFG = {}
+CFG = resolve_config([x if x[0] != 'machine' else ('machine', CFG) for x in config_layers(KIT_DIR)])   # org < personal < this (README "Org layer")
 try:   # vocab.json: the built-in vocabulary lib.ps1 reads too (statuses, tracker vendors, testing docs)
     VOCAB = json.load(open(os.path.join(KIT, 'vocab.json'), encoding='utf-8'))
 except Exception:

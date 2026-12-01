@@ -1,0 +1,33 @@
+// kit-config.mjs: the kit's settings layers for node scripts, as lib.ps1 Resolve-KitConfig and kitbag.py config_layers (README "Org layer"):
+// Usage: import { kitConfig, kitPin } from '<kit>/skills/crafty/kit-config.mjs'
+// kitConfig(kit) = org (<kit>/org/kit.org.json, person-keyed settings dropped) < personal (kit.personal.local.json) < machine (kit.local.json);
+// an org "_locks" {key: reason} key keeps the org value. kitPin(kit, key): a number pin through the same layers, else undefined.
+// A kit worktree reads the main clone's local files and org layer. Inputs: those files; KIT_ORG_DIR. Exit codes: none (a module).
+import { readFileSync, existsSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+
+const PERSONAL = ['tracker.owner', 'memory', 'guard.writeRoots', 'setup.ownerOnly']   // never from the shared org layer
+const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return {} } }
+const isObj = (x) => x && typeof x === 'object' && !Array.isArray(x)
+const at = (o, k) => k.split('.').reduce((x, y) => x?.[y], o)
+// a worktree (.git is a file): the main clone
+export const mainKit = (kit) => { try { const gd = resolve(kit, readFileSync(join(kit, '.git'), 'utf8').slice(8).trim()); return resolve(gd, readFileSync(join(gd, 'commondir'), 'utf8').trim(), '..') } catch { return kit } }
+const files = (kit) => { const own = join(kit, 'skills', 'crafty', 'kit.local.json'), base = existsSync(own) ? kit : mainKit(kit)
+  return { org: join(process.env.KIT_ORG_DIR || join(existsSync(join(kit, 'org')) ? kit : base, 'org'), 'kit.org.json'), personal: join(base, 'skills', 'crafty', 'kit.personal.local.json'), machine: join(base, 'skills', 'crafty', 'kit.local.json') } }
+// objects per key, lists of named objects per name, else the later layer
+export const mergeCfg = (b, o) => {
+  if (b == null) return o; if (o == null) return b
+  if (isObj(b) && isObj(o)) { const r = { ...b }; for (const k of Object.keys(o)) r[k] = mergeCfg(r[k], o[k]); return r }
+  const named = (l) => Array.isArray(l) && l.length && l.every((x) => isObj(x) && x.name)
+  if (named(b) && named(o)) { const m = new Map(); for (const x of [...b, ...o]) m.set(x.name, mergeCfg(m.get(x.name), x)); return [...m.values()] }
+  return o
+}
+export const orgConfig = (kit) => { const org = readJson(files(kit).org)
+  for (const k of PERSONAL) { const p = k.split('.'), parent = p.length > 1 ? at(org, p.slice(0, -1).join('.')) : org; if (isObj(parent)) delete parent[p.at(-1)] }
+  return org }
+export const kitConfig = (kit) => {
+  const f = files(kit), org = orgConfig(kit), eff = mergeCfg(mergeCfg(org, readJson(f.personal)), readJson(f.machine))
+  for (const k of Object.keys(org._locks || {})) { const p = k.split('.'), n = p.slice(0, -1).reduce((o, x) => (isObj(o[x]) ? o[x] : (o[x] = {})), eff), v = at(org, k); if (v === undefined) delete n[p.at(-1)]; else n[p.at(-1)] = v }
+  return eff
+}
+export const kitPin = (kit, key) => { const v = at(kitConfig(kit), key); return typeof v === 'number' ? v : undefined }

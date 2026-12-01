@@ -1,6 +1,6 @@
 # Kit lessons
 Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = times seen, `- [local|ship]` = those phases only (`-Phase`; local also reads code), `### <title> (<skills, phases>)` = a block for those only (both match). Read your skill's section: `bossy.ps1 learn -Read -Skill <skill>`
-(adds the git-ignored LESSONS.local.md). Retired lines: `bossy.ps1 learn -History` (git + `.state`). Managed by `bossy.ps1 learn` (`-When -Do -Why`).
+(adds the org layer's `org/LESSONS.md` and a personal LESSONS.local.md). Retired lines: `bossy.ps1 learn -History` (git + `.state`). Managed by `bossy.ps1 learn` (`-When -Do -Why`).
 
 ## bossy
 - a testy / buildy run is closed with launch -Done -> let its Learn phase finish first; -Done before it keeps only an auto friction signal, not the agents' lessons (3 runs in 2026-11-27 (testy-deploy3, buildy-site-theme, testy-overnight-silverline)
@@ -30,14 +30,8 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - wt commit -ScopeOk after an owner answer saying scope ok -> record scope with decide record -Gate scope -Item <branch>; the check reads a record keyed by branch (NO-WORD 2x) (5×)
 - opening an MR -> run kitbag.py prose --kind mr-title and mr-body before ship; title carries the task id, max 3 link bullets, body states UI change truthfully (MR title and body failed the prose check only at ship time)
 - one-off python from Git Bash -> write a scratch .py and run it with pwsh python -X utf8, not python -c (python shim echoes goto :error) (2×)
-- [ship] Review returns blocking findings and the MR head has not moved -> fix and push a commit, then re-request review; do not repeat the round unchanged (2 blocking findings stayed unresolved after round 1)
-- [local|ship] A spec is edited (e.g. a revert) after the last green local pass -> re-run that spec before finish (role-gating revert left 6 tests never re-run)
-- [ship] deploy plan shows a MERGED MR as NOT-DEPLOYED, or mr.get prints null -> Re-query MR state with the host verb before reporting; run deploy plan with a long timeout (Wrong not-merged summary and skipped MR body, docs and tracker updates)
 - [code] a change touches files outside the area paths of the brief -> raise the scope decide ask at plan time, not at wt commit (wt commit refused files and the agent waited with no answer) (2×)
 - [local|ship] A testing-doc row is NOT_TESTED_LOCAL -> Add its human check (or needsLiveCheck) at write time, before devtools.py finish (finish refused 3x, blocking sibling items' publish)
-- [ship] devtools.py finish runs on a task created without a spec (no Problem, Goal, Items, Acceptance, Links) -> write the tracker spec sections before finish, or create tasks through tracker create with a spec (tracker describe refused finish 3 times, task stuck before promoted)
-- [code] A spec-only (test-only) area finds a product bug -> pin today's behaviour in the spec, report BACKEND FIX + `decide ask`, never edit product source (a spec-only area's MR changed 4 service / repository files, passed review and CI, and reached a test env). (1x)
-- [ship] devtools.py finish on a parent task whose description is rendered from a spec -> update the description with crafty.ps1 tracker update -Spec before finish; finish must skip describe on spec-rendered tasks (finish failed 3x at tracker describe after docs and MRs were already posted)
 - [ship] Wave branches of one task -> pass `--override` with the wave id to devtools finish and mr on each sibling branch (the prior-work gate refuses siblings until it counts the batch as one task). (3×) (2×)
 - [ship] Writing a shared task doc (one testing-ai key, many wave agents) -> read the current doc first, keep every other area's section and Rounds rows, write patches with the Edit tool or a file (heredoc python collapses backslash-n; areas lost rows). (4x)
 - [local] envy deploy REFUSED by a foreign layer not based on the published head -> board msg its holder; holder off the board: raise an ENV-FIX (deploying over it breaks the holder's test). (2x)
@@ -59,6 +53,12 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - [ship] A resumed or split task -> register planned repos (`track add -Task <id> -Discover`) before any sibling merges and read the status before setting one (`track` promotes once every known MR merged). (2×)
 - [code] Moving a job off the request path -> grep its other callers, build the new data before deleting the old (swap in one locked step), scope retries; readiness = the health endpoint answering (data went missing between the steps). (4×)
 - [code] Mocking a producer -> fixtures from captured payloads, replay write semantics (PATCH deep-merge), dumped SQL read-only on a replica, flag-off golden from origin/<target>, call the real method, dates server-side (mocks hid producer behaviour). (18×)
+- Linked shared deps older than the target fail typecheck, build or unit tests -> keep the earlier local result, no reinstall, CI decides (a reinstall breaks every linked worktree). (7×)
+- [ship] Merging a code MR -> run the local test loop and write the goals doc and tester guide first; never merge with localTest NONE (two MRs merged with no goals doc, testing docs or guide)
+- [ship] Opening or editing an MR with devtools.py mr -> run it only from your own worktree and check the branch and task id it prints (run from another agent's worktree, an MR got another task's title and body)
+- [local] A failing container test -> it is yours only once it passes on the target: start the container runtime and rerun (check exits 4 when it is down), run the failing class on origin/<target> and call that the baseline in the MR (3×)
+- [ship] Git host 500/502, a CI gateway timeout or merge's `INFRA <reason>` -> retry the failed job on the same sha, merge only after green, no code change (infra is not a code fault). (6×)
+- [ship] An LLM answer path changes -> sample 5 fresh live answers on an env before merge, or mark needsLiveCheck with the env (unit tests cannot judge live answers). (3×)
 - Optional context, expiry or revert logic -> never gate the main action on optional context; set the terminal state only when the revert completes; access from structured data, not regex; anchor expiry to the source timestamp; clear a stored reason with its state (each broke a flow once). (5×)
 
 ## pokey
@@ -143,7 +143,6 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - counting a property that may be null in PowerShell -> use @($x.prop | Where-Object { $_ }).Count or test $null first; @($null).Count is 1 (deploy plan printed OUT-OF-AREA for every MR, supervise info on an empty cache, a route hold skipped) (3×)
 - Working after a push in a merged clean worktree -> run every later command with absolute paths into it, never cd then a command that falls back to the live clone (cleanup swept the worktree: hard failure). (2×)
 - A test string holds a regex -> put it in a here-string or a variable (an unbalanced paren in a single-quoted string inside a double-quoted subexpression does not parse). (2x)
-- Kit tests clean up -> remove only the fake files they wrote, never a whole folder (Remove-Item adapters -Recurse broke the bossy area for 2 days when a core function moved into adapters/). (1×)
 - Scripted replace pairs in PowerShell -> wrap each concatenation in parentheses (the comma binds tighter than +: @('a', 'b' + 'c') has 3 items). (2×)
 - Profiling a live supervise -> use a scratch copy; back up supervise-state, lock, report and .runtime/work/deploys/plan-cache.json first, restore after (a live profile overwrote them). (1×)
 - Naming a scripted edit helper or a new kit function -> check the name with Get-Command / `git grep 'function <Name>'`, full verb-noun names only (an alias Rd = Remove-Item deleted README.md and lib.ps1; a second Format-KitCell replaced the first). (2x)
@@ -151,6 +150,8 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - Editing a CRLF kit file -> the Edit tool or pwsh ReadAllText / Replace / WriteAllText, never sed -i from Git Bash (it rewrites LF). (11×)
 - Naming a test variable -> never reuse a name of the area file or the harness in any case (q vs Q, $sRc vs $src) (pwsh names are case-insensitive). (3×)
 - Adding agents/<x>.md -> update the router row, reach mentions and manifest in the same commit (pre-commit lint ROUTER-UNROUTED, REACH-MENTION, MANIFEST blocks a lone file). (3x)
+- A local-env test that creates and drops tenants fails once in a parallel kit-tests run -> rerun that area alone before calling it a regression (areas share the machine). (2x)
+- A crawler or runbook script -> exit non-zero (2) when any page fails (exit 0 with failures made a run look green) (1×)
 - Kit token cap work -> measure the whole pass's headroom first (one trim plan), then one file per agent, never trim a file another agent edits, prove each trim by token or AST equality (parallel trims collided). (4×)
 
 ## revy

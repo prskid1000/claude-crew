@@ -5,14 +5,15 @@ scan, token cost and releases.
   python -X utf8 skills/bossy/kitbag.py cost [<kit>] [--steps] [--json]   # start tokens per agent type, workflow prompts
   python -X utf8 skills/bossy/kitbag.py release [--tag] [--publish]        # next SemVer + notes from Conventional Commits
   python -X utf8 skills/bossy/kitbag.py faults [next] [--n 3] [--days 7] [--json]   # agents' failed commands -> recurring script-fault items
+  python -X utf8 skills/bossy/kitbag.py rules [--json] | --write   # the effective rule set (kit < org < personal by rule id); --write: rules/org
   python -X utf8 skills/bossy/kitbag.py popups [--minutes 30]   # Windows: the program behind each console window that pops up
   python -X utf8 skills/bossy/kitbag.py tools [--days 14] [--json] | --write | --deploy   # crew allowlists vs tool use; --write: Character
     blocks + tools lines from the manifest (pre-commit, scaffold); --deploy: the grants filter, MCP lines (post-merge, health)
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L21 helpers · L62 setup · L172 config · L402 recover · L547 release · L598 cost · L708 scan · L839 faults ·
-  L1026 popups · L1147 characters · L1182 tools
+Sections: L22 helpers · L63 setup · L173 config · L403 recover · L548 release · L599 cost · L709 scan · L840 faults ·
+  L1027 popups · L1148 characters · L1183 tools · L1329 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -1325,9 +1326,94 @@ def cmd_tools(a):
         print(line)
     return 1 if any(x['denied'] for x in rows) else 0
 
+# ---- org layer: settings explain, the effective rule set (README "Org layer"; settings: kitbag.py config_layers)
+RULE_ID = re.compile(r'\{#([\w.-]+)\}')
+ROW_ID = re.compile(r'^\|\s*([A-Z]{1,3}\d+[a-z]?)\s*\|')   # a router table row: its first cell
+
+def rule_blocks(text):
+    """[[id or None, lines]]: a block starts at a line holding {#id} (a router row: its first cell), a list item, a heading,
+    a table row or a blank line; indented lines continue it."""
+    out = []
+    for ln in text.split('\n'):
+        rid = RULE_ID.search(ln) or ROW_ID.match(ln)
+        if rid or not out or re.match(r'(- |#|\||---)', ln) or not ln.strip():
+            out.append([rid.group(1) if rid else None, [ln]])
+        else:
+            out[-1][1].append(ln)
+    return out
+
+def rule_layers(kit):
+    """{layer: [file]}, kit < org < personal (the same rule id: the later layer replaces it)."""
+    od = org_dir(kit)
+    rd = osp.join(kit, 'rules')
+    kit_files = [f for f in ('AGENTS.md', 'ROUTER.md') if osp.isfile(osp.join(kit, f))] + (sorted(
+        'rules/' + f for f in os.listdir(rd) if f.endswith('.md') and '.local.' not in f) if osp.isdir(rd) else [])
+    org_files = sorted(osp.join(od, 'rules', f) for f in os.listdir(osp.join(od, 'rules')) if f.endswith('.md')) if osp.isdir(osp.join(od, 'rules')) else []
+    org_files += [osp.join(od, 'ROLES.md')] if osp.isfile(osp.join(od, 'ROLES.md')) else []
+    mc = main_clone(kit)   # git-ignored personal files: a worktree reads the main clone's
+    pr = osp.join(mc, 'rules')
+    personal = [osp.join(pr, f) for f in sorted(os.listdir(pr)) if f.endswith('.local.md')] if osp.isdir(pr) else []
+    personal += [osp.join(mc, 'ROLES.local.md')] if osp.isfile(osp.join(mc, 'ROLES.local.md')) else []
+    return {'kit': [osp.join(kit, f) for f in kit_files], 'org': org_files, 'personal': personal}
+
+def rules_effective(kit):
+    """{id: [(layer, file)]} in layer order (the last one wins), {layer: id-less block count}."""
+    ids, loose = {}, {}
+    for layer, files in rule_layers(kit).items():
+        for f in files:
+            for rid, lines in rule_blocks(read(f)):
+                if rid:
+                    ids.setdefault(rid, []).append((layer, f))
+                elif any(x.strip() for x in lines):
+                    loose[layer] = loose.get(layer, 0) + 1
+    return ids, loose
+
+def rules_write(kit):
+    """rules/org/<f>.md from org/rules/<f>.md without the blocks a personal file replaces (Claude Code loads rules/ itself)."""
+    od, dst = org_dir(kit), osp.join(kit, 'rules', 'org')
+    src = osp.join(od, 'rules')
+    ids, _ = rules_effective(kit)
+    mine = {i for i, v in ids.items() if v[-1][0] == 'personal'}
+    want = {f for f in os.listdir(src) if f.endswith('.md')} if osp.isdir(src) else set()
+    os.makedirs(dst, exist_ok=True) if want else None
+    for f in want:
+        blocks = rule_blocks(read(osp.join(src, f)))
+        cut = [b[0] for b in blocks if b[0] in mine]
+        body = [ln for b in blocks if b[0] not in mine for ln in b[1]]
+        fm = body.index('---', 1) + 1 if body and body[0] == '---' and '---' in body[1:] else 0   # paths: front matter stays first
+        note = f'<!-- generated from the org layer org/rules/{f} by kitbag.py rules --write (bossy.ps1 setup): edit it there'
+        note += (f'; replaced by a personal rule: {", ".join(cut)}' if cut else '') + ' -->'
+        text = '\n'.join(body[:fm] + [note] + body[fm:])
+        p = osp.join(dst, f)
+        if read(p) != text:
+            with open(p, 'w', encoding='utf-8', newline='\n') as fh:
+                fh.write(text)
+    for f in os.listdir(dst) if osp.isdir(dst) else []:
+        if f not in want:
+            os.remove(osp.join(dst, f))
+    return sorted(want)
+
+def cmd_rules(a):
+    """rules [--json] | rules --write: the effective rule set (kit < org < personal by rule id); --write: rules/org from the org layer."""
+    if '--write' in a:
+        out = rules_write(OWN)
+        print(f'rules/org: {len(out)} file(s) from the org layer' if out else 'rules/org: no org layer rules (org/rules)')
+        return 0
+    ids, loose = rules_effective(OWN)
+    rows = {i: v for i, v in ids.items() if len(v) > 1}
+    if '--json' in a:
+        print(json.dumps({'ids': {i: [{'layer': l, 'file': f} for l, f in v] for i, v in ids.items()}, 'stacked': loose}, indent=1))
+        return 0
+    rel = lambda f: osp.relpath(f, OWN).replace('\\', '/')
+    print(f'rules: {len(ids)} with an id ({len(rows)} replaced by a later layer), id-less blocks stack: '
+          + ' · '.join(f'{l} {n}' for l, n in loose.items()))
+    for i, v in sorted(rows.items()):
+        print(f'  {i}: {v[-1][0]} {rel(v[-1][1])} (replaces ' + ', '.join(f'{l} {rel(f)}' for l, f in v[:-1]) + ')')
+    return 0
+
 AUDIT_VERBS = {'scan': lambda kit, flags: cmd_scan(kit), 'setup': lambda kit, flags: cmd_setup(kit, '--fix' in flags), 'config': lambda kit, flags: cmd_config(kit, '--fill' in flags, '--ack-caps' in flags),
   'recover': lambda kit, flags: cmd_recover(kit, '--fix' in flags)}
-COMMANDS = {'cost': cmd_cost, 'release': cmd_release, 'faults': cmd_faults, 'popups': cmd_popups, 'tools': cmd_tools}
+COMMANDS = {'cost': cmd_cost, 'release': cmd_release, 'faults': cmd_faults, 'popups': cmd_popups, 'tools': cmd_tools, 'rules': cmd_rules}
 ARGS = {'audit': ({'--fix', '--fill', '--ack-caps'}, {'--kit', '--json'}, False), 'cost': ({'--steps', '--json'}, set(), True),
   'release': ({'--tag', '--publish'}, set(), False), 'faults': ({'--json'}, {'--n', '--days'}, False), 'popups': (set(), {'--minutes', '--exe'}, False),
-  'tools': ({'--json', '--write', '--deploy'}, {'--filter', '--file', '--days'}, False)}
+  'tools': ({'--json', '--write', '--deploy'}, {'--filter', '--file', '--days'}, False), 'rules': ({'--json', '--write'}, set(), False)}

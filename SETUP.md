@@ -18,8 +18,8 @@ layers in order and asks the owner only for the manual steps (logins, UAC clicks
 |---|---|---|---|
 | 0 local files | L0.config | `skills/crafty/kit.local.json` | all org config; `restore-local -In <backup>` or `setup -WriteLocal` |
 | | L0.localfile | `localFiles` (`skills/pokey/targets.local.json`) | test logins, per person, never copied |
-| | L0.roles | `ROLES.local.md` | role rules |
-| | L0.rules | `rules/*.local.md` | org rules, standing rules |
+| | L0.org | the org layer `org/` (README "Org layer") | org settings, rules, role rules, lessons |
+| | L0.rules | `rules/org/`, `rules/*.local.md` | org rules (from the org layer), personal and standing rules |
 | | L0.localOnly | every `localOnly` path | org-only skills and rules |
 | | L0.state | `.state/learning.jsonl` | lessons, decisions, outcomes, params; empty on a new machine |
 | 1 base tools | L1.git, L1.pwsh, L1.python, L1.node | git, pwsh 7, Python 3.8+ (real `python.exe` first on PATH), Node 18+ | `winget install` / `brew install` line printed |
@@ -70,6 +70,18 @@ port, version and `ramGB`. Found: listening ports (and their process), running W
 | conflict | the port belongs to another program | the next free port (not another lane's, not a kind's default) goes into `services[].port` on `-Apply` |
 Never stopped, reconfigured or deleted; a lane writes only its own new schema. Low RAM: reuse beats a container (the table says
 so). `-Apply` records the decisions in `.state/setup-services.json`, writes the chosen ports (a MySQL service: `db.host` / `db.port`) into `kit.local.json` (backup `.bak`), then runs `envy.ps1 doctor` on those lanes: a port FAIL puts the old file back (exit 1). `setup -Check` re-detects each run and flags a reused service that moved or went.
+
+## Org layer
+A private org repo at `<kit>/org` (git-ignored; `org.repo`, else a kit remote's `<url>-org`): `bossy.ps1 setup` clones / pulls it
+and writes `rules/org/`; health says when it is missing, behind or unpushed. It holds `kit.org.json` (settings), `rules/*.md`,
+`ROLES.md` (`learn -Read`), `LESSONS.md` (`learn` writes org lessons there: commit + push), `projects/<p>.md` (module audits).
+- **Settings**, last wins: kit default < org < personal (`kit.personal.local.json`) < machine (`kit.local.json`) < byKind < byRepo
+  < run args < class c clamp; objects merge per key, named lists per `name`; the org's `_locks: {key: reason}` holds; `tracker.owner`,
+  `memory`, `guard.writeRoots`, `setup.ownerOnly` never come from it. `kitbag.py settings explain <key>`.
+- **Rule text**, same order: a block holding `{#<id>}` (router row: its first cell) in a personal file replaces the org's, an org one
+  the kit's; others stack. `kitbag.py rules`.
+- **Never public:** pre-push refuses `org/`, `rules/org/`, `*.local.*` paths and `orgTerms` on every remote. Standing rules and "my
+  tasks only" filters are keyed to the person (`tracker.owner`, else git `user.email`).
 
 ## Backup and restore of layer 0
 `backup-local -Out <file> [-Full] [-Force]`: `kit.local.json`, `localFiles`, `localOnly` paths, `*.local.*`, `rules/*.local.*`,

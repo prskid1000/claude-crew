@@ -3,35 +3,44 @@ kit-admin.ps1: kitty's tools in bossy.ps1, dot-sourced by bossy.ps1 (adapters/):
   prepush · precommit                       the kit's git hooks (.githooks)
   learn -Stats | -History [-Grep] [-Last]   signals since the last retro, retired lessons
   learn -Skill <s> -When <w> -Do <d> -Why <y> (or -Lesson "<when> -> <do> (<why>)") [-Project <p>] | -Bump <words> [-Append] | -Fixed <words> | -Trim [-Max 40]
-  health: the weekly kitty audit nudge (Get-KitHealthLinesAudit)
+  health: the weekly kitty audit nudge (Get-KitHealthLinesAudit); the org layer missing, behind or unpushed (Get-KitHealthLinesOrg)
+  setup: clones / pulls the org layer, writes rules/org (Get-KitSetupLinesOrg; README "Org layer")
   setup [-BrowserPolicy [-Undo] [-Clean]]: browsers.chromePolicies -> HKCU policies; model folders left in test profiles (Get-KitSetupLinesBrowser)
 Learn record, -Read and -Show stay in core.
-Sections: L13 learn · L159 health · L168 browser policy · L212 prepush · L275 weekly tests · L316 state lint · L325 precommit
+Sections: L15 learn · L169 health · L178 org layer · L239 browser policy · L283 prepush · L347 weekly tests · L388 state lint ·
+  L397 precommit
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / -Bump or -Fixed matched not exactly one lesson · 2 usage.
 #>
 #Requires -Version 7
 # ---- learn: lesson tools, -Stats, -History
-# learn -Read: org rules only some roles need (kept out of the always-loaded rules/): each ROLES.local.md '## a, b' section naming the skill, blank lines dropped, never cut (rules)
+# role rules by layer (README "Org layer"): the org's ROLES.md, then the person's ROLES.local.md; a personal block whose {#id} an
+# org block states replaces it, id-less blocks stack (kitbag.py rules prints the effective set)
+function Read-KitRoleLines {
+  $org = @(foreach ($x in (Read-KitLessonLines (Join-Path $KitConf.OrgDir 'ROLES.md'))) { $x }); $mine = @(foreach ($x in (Read-KitLessonLines (Join-Path $KitConf.Kit 'ROLES.local.md'))) { $x })
+  $ids = @($mine | ForEach-Object { if ($_ -match '\{#([\w.-]+)\}') { $Matches[1] } }); $skip = $false
+  @(foreach ($ol in $org) { if ($ol -match '\{#([\w.-]+)\}') { $skip = $Matches[1] -in $ids } elseif ($ol -match '^(- |#|\|)' -or -not $ol.Trim()) { $skip = $false }; if (-not $skip) { $ol } }) + $mine
+}
+# learn -Read: org rules only some roles need (kept out of the always-loaded rules/): each '## a, b' section naming the skill, blank lines dropped, never cut (rules)
 function Get-KitRoleRules([string]$Skill, [string]$Phase = '', [string]$Project = '') {
   $on = $false
-  $ro = @(foreach ($rl in (Read-KitLessonLines (Join-Path $KitConf.Kit 'ROLES.local.md'))) { if ($rl -match '^## (.+)$') { $on = @($Matches[1] -split ',' | ForEach-Object { $_.Trim() }) -contains $Skill }; if ($on -and $rl.Trim()) { $rl } })
+  $ro = @(foreach ($rl in (Read-KitRoleLines)) { if ($rl -match '^## (.+)$') { $on = @($Matches[1] -split ',' | ForEach-Object { $_.Trim() }) -contains $Skill }; if ($on -and $rl.Trim()) { $rl } })
   $ro = @(Select-KitLessonScope $ro $Skill $Phase $Project)
-  if ($ro.Count -gt 1) { "(org rules for ${Skill}: ROLES.local.md)`n$($ro -join "`n")" }
+  if ($ro.Count -gt 1) { "(org rules for ${Skill}: org/ROLES.md < ROLES.local.md)`n$($ro -join "`n")" }
 }
-# learn -Read: each skill's lessons (LESSONS.md, LESSONS.local.md: the most-hit $Max / learn.readCap) + its org rules
+# learn -Read: each skill's lessons (LESSONS.md, the org layer's LESSONS.md, LESSONS.local.md: the most-hit $Max / learn.readCap) + its org rules
 function Show-KitLessons([string]$Skill, [string]$Phase = '', [string]$Project = '', [int]$Max = -1) {
   # -Skill a,b: one call; an org rule section an earlier skill of the list printed is not printed again (2.7k tokens twice per reviewer,
   # 2026-11-26); keyed by section + line: a skill's own repeated lines (a second table's rule row) stay
   $orgShown = [Collections.Generic.HashSet[string]]::new()
   foreach ($sk in @(Split-KitList $Skill)) {
-    foreach ($f in (Join-Path $KitConf.Kit 'LESSONS.md'), (Join-Path $KitConf.Kit 'LESSONS.local.md')) {
+    foreach ($f in (Join-Path $KitConf.Kit 'LESSONS.md'), (Join-Path $KitConf.OrgDir 'LESSONS.md'), (Join-Path $KitConf.Kit 'LESSONS.local.md')) {
       $L = Read-KitLessonLines $f; $r = Find-KitLessonSection $L $sk; if (-not $r) { continue }
       # read cap (learn.readCap, -Max): most-hit lessons first
       $lines = @($L[$r[0]..($r[1] - 1)] | Where-Object { $_ -match '^(##|###|- )' }); $rcap = if ($Max -ge 0) { $Max } else { [int](Get-KitParam 'learn.readCap') }
       $lines = @(Select-KitLessonScope $lines $sk $Phase $Project)
       $lsIdx = @(0..($lines.Count - 1) | Where-Object { $lines[$_] -like '- *' }); $lsOut = @($lsIdx | Sort-Object { if ($lines[$_] -match '\((\d+)[x×]\)\s*$') { -[int]$Matches[1] } else { -1 } }, { $_ } | Select-Object -Skip $rcap)   # equal hits: the newest (the section's top) stays
       $lines = @(0..($lines.Count - 1) | Where-Object { $_ -notin $lsOut } | ForEach-Object { $lines[$_] }) + @(if ($lsOut.Count) { "($($lsOut.Count) more, fewest hits: learn -Read -Skill $sk$(if ($Phase) { " -Phase $Phase" }) -Max 99)" })
-      if ($lines.Count -gt 1) { "$(if ($f -like '*.local.md') { '(local) ' })$($lines -join "`n")" }
+      if ($lines.Count -gt 1) { "$(if ($f -like '*.local.md') { '(local) ' } elseif ($f -ne (Join-Path $KitConf.Kit 'LESSONS.md')) { '(org) ' })$($lines -join "`n")" }
     }
     $orgHead = ''; $orgKeys = @(); $orgNew = @(foreach ($orgLine in @("$(Get-KitRoleRules $sk $Phase $Project)" -split "`n" | Where-Object { $_ })) {
       if ($orgLine -match '^## ') { $orgHead = $orgLine }; $orgKey = "$orgHead`n$orgLine"; $orgKeys += $orgKey; if (-not $orgShown.Contains($orgKey)) { $orgLine } })
@@ -75,6 +84,7 @@ function Invoke-LearnAdmin {
   if ($Lesson -and ("- $($Lesson.Trim() -replace '^-\s*')" -notmatch '^- \S.*? -> \S.*\((?!\d+[x×]\)).+?\)')) { 'learn: a lesson is "<when> -> <do> (<why>)": -When -Do -Why render it'; exit 2 }
   if ($Lesson -and @(Test-KitProse lesson "- $($Lesson.Trim() -replace '^-\s*')" -WarnSkip).Count) { 'learn: lesson refused: over the templates.md "Writing standards" lesson cap (warning above); shorten it'; exit 2 }   # lint would flag it after the write
   $pub = Join-Path $KitConf.Kit 'LESSONS.md'; $loc = Join-Path $KitConf.Kit 'LESSONS.local.md'
+  $orgLes = Join-Path $KitConf.OrgDir 'LESSONS.md'; if (Test-Path -LiteralPath $orgLes) { $loc = $orgLes }   # org / project lessons: the shared org layer (commit + push it there)
   if ($Stats) {
     $since = Get-KitRetroSince
     $all = if (Test-Path $file) { @(Get-Content $file | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { [datetime]$_.at -gt $since -and $_.kind -ne 'retired' }) } else { @() }
@@ -106,7 +116,7 @@ function Invoke-LearnAdmin {
   $inLocal = $key -and (Test-Path $loc) -and ([IO.File]::ReadAllText($loc)).Contains($key) -and -not ([IO.File]::ReadAllText($pub)).Contains($key)
   $f = if ($Project -or $orgWord -or $inLocal) { $loc } else { $pub }
   if ($f -eq $loc -and -not (Test-Path $loc)) { [IO.File]::WriteAllText($loc, "# Kit lessons - org / project (LOCAL ONLY, never published)`nShape of LESSONS.md; learn -Read prints both.`n") }
-  if ($orgWord -and -not $Project) { "org term: written to LESSONS.local.md" }
+  if ($orgWord -and -not $Project) { "org term: written to $(if ($loc -eq $orgLes) { 'the org layer LESSONS.md (commit + push it: git -C ' + $KitConf.OrgDir + ')' } else { 'LESSONS.local.md' })" }
   # concurrent learners lost lines
   $script:learnRc = 0
   $sigF = $file   # $file inside would be Invoke-KitLocked's -File (case-insensitive)
@@ -164,6 +174,67 @@ function Get-KitHealthLinesAudit {
   if ($last -and ((Get-Date) - $last).TotalDays -lt $every) { return }
   $busy = @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { ($_.type -eq 'kitty' -or "$($_.agent)" -match '^kitty') -and $_.status -ne 'left' -and ((Get-Date) - [datetime]$_.beat).TotalMinutes -lt (Get-KitParam 'kitAudit.liveBeatMinutes') }).Count
   if (-not $busy) { "Kit audit due (last $(if ($last) { $last.ToString('yyyy-MM-dd') } else { 'never' }), every $every days): spawn one kitty agent (bossy E13)." }
+}
+# ---- org layer: the private org repo at <kit>/org (README "Org layer"): setup clones / pulls it, health says when it is missing, behind or unpushed
+# org.repo: its URL; none = no org layer; unset = the first kit remote whose <url>-org answers (setup writes it to kit.local.json)
+function Resolve-KitOrgRepo {
+  $set = [string](Get-KitSetting 'org.repo' ''); if ($set) { return $(if ($set -eq 'none') { '' } else { $set }) }
+  $env:GIT_TERMINAL_PROMPT = '0'   # an unknown repo must fail, never prompt for a login
+  foreach ($rn in @(git -C $KitConf.Kit remote 2>$null | Where-Object { $_ })) {
+    $u = "$(git -C $KitConf.Kit remote get-url $rn 2>$null)".Trim(); if (-not $u) { continue }
+    $cand = ($u -replace '\.git$', '') + '-org.git'
+    if ((Invoke-KitExe git @('ls-remote', '--heads', $cand) -TimeoutSec 20).code -eq 0) { return $cand }
+  }
+  ''
+}
+# state (no network): none (no org layer here) | missing (org.repo set, no clone) | ok | behind | changed (commits or files to push)
+function Get-KitOrgLayer {
+  $dir = $KitConf.OrgDir; $repo = [string](Get-KitSetting 'org.repo' ''); if ($repo -eq 'none') { $repo = '' }
+  if (-not (Test-Path -LiteralPath (Join-Path $dir '.git'))) { return [pscustomobject]@{ dir = $dir; repo = $repo; state = $(if ($repo) { 'missing' } else { 'none' }); behind = 0; ahead = 0; changes = 0 } }
+  $st = @(git -C $dir status --porcelain=v1 --branch 2>$null); $hd = [string]$st[0]
+  $b = if ($hd -match 'behind (\d+)') { [int]$Matches[1] } else { 0 }; $a = if ($hd -match 'ahead (\d+)') { [int]$Matches[1] } else { 0 }; $c = @($st | Select-Object -Skip 1).Count
+  if (-not $repo) { $repo = "$(git -C $dir remote get-url origin 2>$null)".Trim() }
+  [pscustomobject]@{ dir = $dir; repo = $repo; state = $(if ($a -or $c) { 'changed' } elseif ($b) { 'behind' } else { 'ok' }); behind = $b; ahead = $a; changes = $c }
+}
+# rules/org = org/rules minus the blocks a personal rule replaces (kitbag.py rules --write); stale when a source is newer
+function Update-KitOrgRules([switch]$IfStale) {
+  $src = Join-Path $KitConf.OrgDir 'rules'; $dst = Join-Path $KitConf.Kit 'rules/org'
+  if (-not (Test-Path -LiteralPath $src) -and -not (Test-Path -LiteralPath $dst)) { return }
+  if ($IfStale) {
+    $newest = @(@(Get-ChildItem -LiteralPath $src -Filter '*.md' -File -ErrorAction SilentlyContinue) + @(Get-ChildItem -LiteralPath (Join-Path $KitConf.Kit 'rules') -Filter '*.local.md' -File -ErrorAction SilentlyContinue) | Sort-Object LastWriteTimeUtc)[-1]
+    $made = @(Get-ChildItem -LiteralPath $dst -Filter '*.md' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc)[0]
+    if ($made -and (-not $newest -or $made.LastWriteTimeUtc -ge $newest.LastWriteTimeUtc) -and @(Get-ChildItem -LiteralPath $src -Filter '*.md' -File -ErrorAction SilentlyContinue).Count -eq @(Get-ChildItem -LiteralPath $dst -Filter '*.md' -File -ErrorAction SilentlyContinue).Count) { return }
+  }
+  $py = Get-Python; if (Get-Command $py -ErrorAction SilentlyContinue) { & $py -X utf8 $KitCmd.kitbag rules --write 2>&1 }
+}
+# health: one line when the org layer needs a hand (no network: behind = since the last fetch, health -Fetch fetches it)
+function Get-KitHealthLinesOrg {
+  $ol = Get-KitOrgLayer
+  switch ($ol.state) {
+    'missing' { "org layer missing ($($ol.repo)): bossy.ps1 setup clones it (README ""Org layer"")" }
+    'behind' { "org layer $($ol.behind) commit(s) behind: bossy.ps1 setup pulls it" }
+    'changed' { "org layer: $($ol.changes) uncommitted file(s), $($ol.ahead) unpushed commit(s) (org lessons, rules): commit + push them in $($ol.dir) (its own GitLab-only repo)" }
+  }
+  if ($ol.state -ne 'none') { $null = Update-KitOrgRules -IfStale }
+}
+# setup: clone or fast-forward the org layer, then rules/org; never in a kit worktree (it reads the main clone's)
+function Get-KitSetupLinesOrg([switch]$Undo, [switch]$Clean) {
+  if (Test-Path -LiteralPath (Join-Path $KitConf.Kit '.git') -PathType Leaf) { return }
+  $dir = $KitConf.OrgDir; $env:GIT_TERMINAL_PROMPT = '0'
+  if (-not (Test-Path -LiteralPath (Join-Path $dir '.git'))) {
+    $repo = Resolve-KitOrgRepo; if (-not $repo) { return }   # no org layer: nothing to say (README "Org layer")
+    $r = Invoke-KitExe git @('clone', '--quiet', $repo, $dir) -TimeoutSec 120
+    if ($r.code -ne 0) { return "org layer: clone of $repo failed (exit $($r.code); git host login? check its auth status, never log in headlessly): $("$($r.err)".Trim())" }
+    if (-not [string](Get-KitSetting 'org.repo' '')) {   # remember it: health then knows a missing clone
+      $cf = $KitConf.ConfigFile; $lc = if (Test-Path -LiteralPath $cf) { Read-KitText $cf | ConvertFrom-Json } else { [pscustomobject]@{} }
+      Set-KitCfgAt $lc 'org.repo' $repo; Write-KitCfgFile $cf $lc }
+    "org layer: cloned $repo into $dir"
+  } else {
+    $ol = Get-KitOrgLayer
+    if ($ol.changes) { "org layer: $($ol.changes) uncommitted file(s) in ${dir}: not pulled (commit + push them first)" }
+    else { $r = Invoke-KitExe git @('-C', $dir, 'pull', '--ff-only', '--quiet') -TimeoutSec 60; if ($r.code -ne 0) { "org layer: pull failed (exit $($r.code)): $("$($r.err)".Trim())" } }
+  }
+  Update-KitOrgRules | Where-Object { $_ } | ForEach-Object { "org layer: $_" }
 }
 # ---- browser policy: setup lines (bossy.ps1 setup [-BrowserPolicy [-Undo] [-Clean]])
 # browsers.chromePolicies -> HKCU\Software\Policies\<key> (this user's hive, admin-only ACL): test Chromium downloads no AI / optimization-guide models
@@ -232,14 +303,15 @@ if ($revs.Count) {
       elseif ($xn) { $xb += $l.Trim().TrimStart('/') } }
     $ign = @($ign | Where-Object { $_ -notin $xb })
     foreach ($f in $ign) { $hits += "LOCAL FILE  $f is git-ignored or local-only (.gitignore / .git/info/exclude) but a pushed commit carries it: git rm --cached it and amend" }
+    # the org layer lives only in its own private repo (README "Org layer"), never in a kit commit, whatever the remote
+    foreach ($f in @($files | Where-Object { $_ -match '^(org|rules/org)/' -or $_ -match '(^|/)kit\.(org|personal\.local)\.json$' })) { $hits += "ORG PATH    $f is org-layer content: it belongs in the org repo (git -C <kit>/org), never in the kit" }
   }
 }
 
 $terms = @()
-$cfg = $KitConf.ConfigFile
 if ($env:KIT_ORG_TERMS) { $terms = @($env:KIT_ORG_TERMS -split ',' | Where-Object { $_.Trim() }) }
-elseif (Test-Path $cfg) { try { $terms = @((Get-Content $cfg -Raw | ConvertFrom-Json).orgTerms | Where-Object { $_ }) } catch { $hits += "CONFIG      $cfg is not valid JSON: $_" } }
-if (-not $terms.Count) { Write-Host 'pre-push: no orgTerms in skills/crafty/kit.local.json - org-term scan skipped' }
+else { $terms = @(Get-KitValue 'orgTerms' @() | Where-Object { $_ -and "$_" -notmatch '^<' }) }   # org layer + kit.local.json (lib.ps1 Resolve-KitConfig)
+if (-not $terms.Count) { Write-Host 'pre-push: no orgTerms (org layer kit.org.json or kit.local.json) - org-term scan skipped' }
 else {
   $py = if (Get-Command (Get-Python) -ErrorAction SilentlyContinue) { Get-Python }
   if (-not $py) { $hits += 'PYTHON      python is not installed: the org-term scan (kitbag.py lint) cannot run' }

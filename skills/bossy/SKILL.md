@@ -7,13 +7,13 @@ description: "Load when: you are the main session routed here: launching or supe
 **Not when:** you are `devy` -> `crafty`; `checky` -> `pokey`; `revy` / `kitty` -> their agent steps; one small change ->
 `crafty`.
 **Hands off to:** `/buildy` (spawns `devy` + `revy`), `/testy` (spawns `checky` lead / test / verify), `/tidy`
-(`kitty`), one `kitty` (kit changes, audits, ENV-FIX), the owner (decisions, debate picks).
+(`kitty`), one `kitty` (kit changes, audits, ENV-FIX), the owner (decisions, debates).
 **Files** (each only at its step or event row):
 
 | File | Read / run at |
 |---|---|
 | `<kit>/LESSONS.md` | step 0: `bossy.ps1 learn -Read -Skill bossy` |
-| `bossy.ps1`, `ctx_hook.mjs` | every event row (verbs: its header); hooks: SessionStart `health`, SendMessage `guard-sendmessage`, PostToolUse (.mjs), git `prepush` / `precommit` (`.githooks`) |
+| `bossy.ps1`, `ctx_hook.mjs` | every event row; hooks: SessionStart `health`, SendMessage `guard-sendmessage`, PostToolUse (.mjs), git `prepush` / `precommit` (`.githooks`) |
 | `STATE.md` | a script's state file changes; an agent needs a task's doc / comment / MR / env-run links |
 | `params.registry.json`, `steps.registry.json` | a tunable (`param show`) or a step / policy switch is added or changed |
 | `adapters/*.ps1` | dot-sourced by bossy.ps1 |
@@ -25,17 +25,16 @@ description: "Load when: you are the main session routed here: launching or supe
 ## One orchestration model (both flows)
 State every run shares (STATE.md): launch record (`bossy.ps1 launch`), agent board (`board`), tracking (`track`),
 decisions (`decide`), contracts (`<brief>.contracts.md` or `<runDir>/lead-notes.md`), the run report (`report -Run <id>`), agent
-checkpoints (`crafty.ps1 checkpoint`), your own program state (`bossy.ps1 program set|get -Program <name>`: phases -> runs, MRs,
-synced). Both
+checkpoints (`crafty.ps1 checkpoint`), your own program state (`bossy.ps1 program set|get`). Both
 workflows return `{ agents|results, deployBatch?, decisions?, retroDue }`.
-What happened when, who called what: `bossy.ps1 audit -Run <run|wf id> | -Agent <id> | -Task <id> [-Since 2h]` (one
-line per step, call, decision, deploy; never read journals). Tunables learn live
-(supervise -AutoFix; `params.registry.json`). /testy: `plan` first, relay its PLAN line;
+What happened when, who called what: `bossy.ps1 audit -Run <run|wf id> | -Agent <id> | -Task <id> [-Since 2h]` (never
+read journals). Tunables learn live
+(supervise -AutoFix). /testy: `plan` first, relay its PLAN line;
 never a fixed cap or `maxMinutes`. Launch by path:
 `Workflow({ scriptPath: "<kit>/workflows/<wf>.js", args })` with `kitDir` (absolute); buildy / testy: `mandate` (owner's words).
 
 **Dev flow** (/buildy = `devy` -> `revy` -> CI -> merge -> `devy` (doc, tracker), or one `devy`, or you on a small change;
-steps: AGENTS.md "The two flows"): merged work waits silently (`deploy request`) until a person says `deploy <env>` -> E5.
+steps: AGENTS.md "The two flows"): merged work waits for a person's deploy word (`deploy.trigger`) -> E5.
 Your own small or urgent fix (R6) still goes through a task (existing or new): `devtools.py mr`, `track add` before the merge;
 a new task (merged MRs too): `crafty.ps1 tracker create -Spec`, never free text.
 
@@ -56,6 +55,8 @@ Only these dev paths need you (the workflow handles the rest: `workflows/buildy.
    (sessions): each `board join -Type coordinator`; one supervises, the others' heartbeat prints
    their own runs' flags; pause / resume / recover act on your runs (`-Everyone`: all); a task another run works on is refused.
 1. **Scope:** group work by area (disjoint screens / packages per agent), not item count; the local env each repo uses.
+   **Whose work:** only `tracker.owner`'s tasks / MRs; others': drop, ack; another's report: read-only triage, ask before
+   fixing; new tasks: assignee = asker.
 2. **Brief:** spawn `briefy` (kind brief, bugs: bugfix; the owner's words verbatim): brief, `<brief>.contracts.md`, impact check,
    openQuestions, launch args; then one `revy` (kind plan) on it; openQuestions -> `/buildy` args `openQuestions` (phase Spike).
 3. **Status:** before the first agent of ANY task (spikes, analysis, docs too): `crafty.ps1 tracker status <task> inProgress`.
@@ -83,7 +84,7 @@ Only these dev paths need you (the workflow handles the rest: `workflows/buildy.
 | E11 | HEAL: guard block wrong, script crash, workaround, kit friction | spawn `kitty` (kind fix; K1-K3) |
 | E12 | LEARN: something cost time, failed or surprised you | `bossy.ps1 learn -Skill <s> -Kind <kind> -Text "<what + fix>"`; 2x -> lesson (`-When -Do -Why`); 3x -> script check / default |
 | E13 | SessionStart kit line (git state, gates, lint, stopped runs, retro/audit due) | stopped runs -> E3 + E1; uncommitted -> commit + push; behind -> `git pull --rebase` when idle; audit due -> spawn ONE `kitty` (kind audit); pulls live clone when idle, relays ASK list |
-| E14 | A new repo or stack joins | `crafty.ps1 stack -Dir <module>`; wrong commands -> `.claude-stack.json`; conventions -> `rules/*.local.md` (README "Rule examples") |
+| E14 | A new repo or stack joins | `crafty.ps1 stack -Dir <module>`; wrong commands -> `.claude-stack.json`; conventions -> the org layer (README "Rule examples") |
 | E15 | opsy reported `watch` (a deploy recorded), the nightly timer, or a watchy `ROLLBACK?` board msg | `watch`: one-shot timers (`watch.windows`), each spawning `watchy` kind window; nightly: one `watchy` kind sweep (model haiku); `ROLLBACK?` -> `decide ask` (roll back / fix forward / keep); the owner's answer -> `opsy` kind rollback |
 
 ## Change the kit (HEAL and extending)

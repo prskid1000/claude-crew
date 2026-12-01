@@ -1,6 +1,6 @@
 #Requires -Version 7
 <#
-crafty-config.tests.ps1: crafty.ps1 stack / check config, lib.ps1 file writes and reads (Write-KitAtomic, Read-KitText): -Touched, .claude-stack.json, switches (stack.presets, tests.fallbackRunner, protectedBranchesBase, kitBranch, items label, bug prefix, linkDefaults, guard.heavyPatterns / e2ePatterns); guard stray writes (drive root, outside every root, guard.writeRoots).
+crafty-config.tests.ps1: crafty.ps1 stack / check config, the settings layers (org, personal, machine; README "Org layer"), lib.ps1 file writes and reads (Write-KitAtomic, Read-KitText): -Touched, .claude-stack.json, switches (stack.presets, tests.fallbackRunner, protectedBranchesBase, kitBranch, items label, bug prefix, linkDefaults, guard.heavyPatterns / e2ePatterns); guard stray writes (drive root, outside every root, guard.writeRoots).
 Usage: pwsh -NoProfile -File <kit>/tests/crafty-config.tests.ps1 (or tests/kit-tests.ps1 -Area crafty-config).
 Exit codes: 0 pass · 1 a check failed.
 #>
@@ -172,5 +172,40 @@ $mlRes = pwsh -NoProfile -Command ". '$(Lib)'; `$r = foreach (`$p in @('hm/web/a
 $mlPy = "$(python -X utf8 -c "import sys; sys.path.insert(0, r'$k/skills/crafty'); import devtools as m; r = {'name': 'w', 'target': 'rm/new', 'targets': [{'branch': 'main', 'paths': ['hm/web/**']}]}; print(m.resolve_target(r, ['hm/web/a.ts']), m.resolve_target(r, ['x']))" 2>&1)"
 if ($mlWas) { Set-Content $mlCf $mlWas -NoNewline } else { Remove-Item $mlCf }
 Expect "repos[].targets: the touched paths (a space is part of one) pick the main line, a change on two is refused, python agrees ($($mlRes.Trim() -replace '\s+', ' ') | $mlPy)" ($mlRes -match 'main rm/new rm/new main rm/new main\s' -and $mlRes -match 'REFUSED main lines: .*main and rm/new' -and $mlRes -match 'rm/new,main\s+False\s+True' -and $mlPy -eq 'main rm/new')
+# org layer (owner 2026-12-01, README "Org layer"): kit < org < personal < machine; an org _locks key keeps the org value;
+# person keys never from the org; settings explain names each layer; a personal rule id replaces the org's; pwsh, python, node agree
+$olOrg = Join-Path (Kd) 'org-layer'; New-Item -ItemType Directory -Force "$olOrg/rules" | Out-Null
+Set-JsonFile "$olOrg/kit.org.json" @{ deploy = @{ trigger = 'ask'; hold = @('o-env') }; naming = @{ digits = 4 }; tracker = @{ owner = 'org-person' }; qa = @{ outOfScope = @('chat') }; _locks = @{ 'qa.outOfScope' = 'org decision' } }
+$olPf = "$k/skills/crafty/kit.personal.local.json"; Set-JsonFile $olPf @{ deploy = @{ trigger = 'owner' }; qa = @{ outOfScope = @('none') } }
+$olWas = Get-Content $dkl -Raw -ErrorAction SilentlyContinue; Set-JsonFile $dkl @{ naming = @{ digits = 5 } }
+"---`npaths: ['**/*.x']`n---`n- **One** {#r-one} org text`n- **Two** {#r-two} org two" | Set-Content "$olOrg/rules/org.md"
+New-Item -ItemType Directory -Force "$k/rules" | Out-Null; '- **One** {#r-one} personal text' | Set-Content "$k/rules/mine.local.md"
+$env:KIT_ORG_DIR = $olOrg
+$olPsF = Join-Path (Kd) 'org-layer.ps1'
+". '$(Lib)'" + @'
+
+"$(Get-KitSetting 'deploy.trigger' 'x')|$(@(Get-KitSetting 'deploy.hold' @()) -join ',')|$(Get-KitSetting 'naming.digits' 0)|$(Get-KitSetting 'tracker.owner' 'none')|$(@(Get-KitSetting 'qa.outOfScope' @()) -join ',')"
+'@ | Set-Content $olPsF -Encoding utf8
+$olPs = "$(pwsh @np $olPsF 2>&1)"
+$olPyF = Join-Path (Kd) 'org-layer.py'
+@"
+import sys, json, importlib.util as u
+sys.path.insert(0, r'$src/skills/bossy'); import kitbag as kb
+s = u.spec_from_file_location('ka', r'$src/skills/bossy/kitbag_admin.py'); m = u.module_from_spec(s); m.__dict__.update({n: v for n, v in vars(kb).items() if not n.startswith('__')}); s.loader.exec_module(m)
+k = r'$k'; c = kb.local_config(k, 'kit.local.json'); e = kb.settings_explain('qa.outOfScope', k)
+m.rules_write(k); w = open(k + '/rules/org/org.md', encoding='utf-8').read()
+print('|'.join([c['deploy']['trigger'], ','.join(c['deploy']['hold']), str(c['naming']['digits']), str((c.get('tracker') or {}).get('owner', 'none')), ','.join(c['qa']['outOfScope'])]))
+print(e['winner'], e['locked'], json.dumps([x['value'] for x in e['layers']]))
+print(w.startswith('---') and 'personal text' not in w and 'org text' not in w and 'org two' in w and 'replaced by a personal rule: r-one' in w)
+"@ | Set-Content $olPyF -Encoding utf8
+$olPy = @(python -X utf8 $olPyF 2>&1)
+$olJsF = Join-Path (Kd) 'org-layer.mjs'
+"import { kitConfig } from '$([Uri]::new((Join-Path $src 'skills/crafty/kit-config.mjs')).AbsoluteUri)'; const c = kitConfig(process.argv[2]); console.log([c.deploy.trigger, c.deploy.hold.join(','), c.naming.digits, c.tracker?.owner ?? 'none', c.qa.outOfScope.join(',')].join('|'))" | Set-Content $olJsF -Encoding utf8
+$olJs = "$(node $olJsF $k 2>&1)"
+Remove-Item Env:KIT_ORG_DIR; Remove-Item $olPf; if ($olWas) { Set-Content $dkl $olWas -NoNewline } else { Remove-Item $dkl }
+$olWant = 'owner|o-env|5|none|chat'
+Expect "org layer: personal beats org, machine beats personal, an org lock holds, tracker.owner never from org; pwsh, python, node agree ($olPs | $($olPy[0]) | $olJs)" ($olPs -eq $olWant -and $olPy[0] -eq $olWant -and $olJs -eq $olWant)
+Expect "settings explain: each layer's value, the org lock wins ($($olPy[1]))" ($olPy[1] -eq 'org (locked) org decision [null, ["chat"], ["none"], null]')
+Expect "rules --write: rules/org keeps the front matter, drops the org block a personal rule id replaces, keeps the rest ($($olPy[2]))" ($olPy[2] -eq 'True')
 Remove-TestKit $k
 Complete-Tests

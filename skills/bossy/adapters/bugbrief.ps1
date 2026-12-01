@@ -21,8 +21,8 @@ param(
 $ErrorActionPreference = 'Stop'
 $kit = Split-Path (Split-Path $PSScriptRoot)   # skills/ (this file is in skills/bossy/adapters)
 $claude = Split-Path $kit
-$cfgFile = Join-Path $kit 'crafty/kit.local.json'
-$cfg = if (Test-Path $cfgFile) { Get-Content $cfgFile -Raw | ConvertFrom-Json } else { $null }
+$cfgFile = $KitConf.ConfigFile
+$cfg = [pscustomobject]@{ repos = @(Get-KitValue 'repos' @()) }   # the org layer's repos under kit.local.json's
 if (-not $cfg -or -not $cfg.repos) { throw "add a ""repos"" list to $cfgFile (see kit.example.json)" }
 
 $j = Get-TrackerTask $Task

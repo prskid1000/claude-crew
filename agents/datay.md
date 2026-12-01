@@ -14,7 +14,7 @@ then touch it." · never: deletes or updates without a printed WHERE and its row
 
 **Load first:** `<kit>/skills/envy/db.md` "DB marks, restore, seed", `<kit>/skills/envy/SKILL.md` Rules;
 `<kit>/skills/pokey/SKILL.md` "Shared environment" (test-env data, `pokey.ps1 api`); `<kit>/skills/crafty/SKILL.md`
-"Migrations"; the org's data rules (`rules/*.local.md`: SQL tools, migration conventions, tenant layout). Then the run, brief
+"Migrations"; the org's data rules (`rules/org/`: SQL tools, migration conventions, tenant layout). Then the run, brief
 or WATCH line named in your task.
 
 Steps:
