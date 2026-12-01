@@ -1,7 +1,7 @@
 <#
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
-Sections: L12 paths · L98 state · L179 config · L310 OS · L519 leases · L963 status · L1159 tracker · L1482 prior ·
+Sections: L12 paths · L98 state · L179 config · L310 OS · L519 leases · L964 status · L1160 tracker · L1482 prior ·
   L1501 ask bugs · L1708 git-host · L1913 kitlog · L2025 params · L2319 entry-scripts
 #>
 #Requires -Version 7
@@ -890,21 +890,22 @@ function Get-KitStamp([ValidateSet('stored', 'file', 'day', 'display')][string]$
 function Get-Python {
   if (-not $KitIsWindows) { $p = Resolve-Tool python3 python; if ($p) { return $p }; return 'python3' }
   if ($script:KitPythonExe) { return $script:KitPythonExe }
-  # a .bat / .cmd shim (pyenv-win) runs through cmd.exe: an arg with ( ) & | broke it (exit 255, finalize evidence upload)
+  # a .bat shim (pyenv-win) runs through cmd.exe: ( ) & | broke args (exit 255)
   $exe = 'python'; $shim = Resolve-Tool python
   if ($shim -match '\.(bat|cmd)$') { $real = "$(& $shim -c 'import sys; print(sys.executable)' 2>$null | Select-Object -Last 1)".Trim(); if ($real -and (Test-Path -LiteralPath $real)) { $exe = $real } }
   $script:KitPythonExe = $exe; $exe
 }
 
-# -WarnSkip: a check that could not run (no kitbag.py, no python, no JSON) warns instead of passing silently
-function Test-KitProse([string]$Kind, [string]$Text, [string]$Path, [switch]$WarnSkip) {
+# -WarnSkip: an unrun check warns; -Target / -CodeOnly: docs.<kind>.code (task-items.ps1 Assert-KitCode)
+function Test-KitProse([string]$Kind, [string]$Text, [string]$Path, [switch]$WarnSkip, [string]$Target, [switch]$CodeOnly) {
   $skip = { param($why) if ($WarnSkip) { Write-Warning "[prose] $Kind`: not checked: $why (kitbag.py prose --kind $Kind)" }; @() }
   $kt = $KitCmd.kitbag; if (-not $kt -or -not (Test-Path $kt)) { return (& $skip "kitbag.py not found ($kt)") }
   $pyExe = try { Get-Python } catch { $null }; if (-not $pyExe) { return (& $skip 'python not found') }
   $tmp = $null
   if (-not $Path) { $tmp = Join-Path (Get-KitTemp) "kit-prose-$PID-$([guid]::NewGuid().ToString('N').Substring(0, 6)).md"; [IO.File]::WriteAllText($tmp, $Text); $Path = $tmp }
   $lec = $global:LASTEXITCODE   # kitbag's exit 1 on findings is no exit code of the caller
-  try { $r = & $pyExe -X utf8 $kt prose --kind $Kind $Path --json 2>$null | ConvertFrom-Json; $prc = $global:LASTEXITCODE } catch { $r = $null; $prc = "$_" } finally { if ($tmp) { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }; $global:LASTEXITCODE = $lec }
+  $cx = @(if ($Target) { '--target', $Target }; if ($CodeOnly) { '--code-only' })
+  try { $r = & $pyExe -X utf8 $kt prose --kind $Kind $Path --json @cx 2>$null | ConvertFrom-Json; $prc = $global:LASTEXITCODE } catch { $r = $null; $prc = "$_" } finally { if ($tmp) { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }; $global:LASTEXITCODE = $lec }
   if (-not $r) { return (& $skip "kitbag.py prose gave no JSON (exit $prc)") }
   $found = @($r.findings | Where-Object { $_ })
   foreach ($f in $found) { Write-Warning "[prose] $Kind`: $f (templates.md ""Writing standards"": rewrite, nothing was cut)" }
@@ -1175,9 +1176,9 @@ function ConvertTo-TrackerStatusKey([string]$Status) { $n = $Status -replace '[\
 function Resolve-TrackerStatus([string]$Status, [string]$Scope) { $k = ConvertTo-TrackerStatusKey $Status; if ($__trStatus.Contains($k)) { "$(@(Get-KitRoleNames $k $Scope)[0])" } else { $Status } }   # '' = the status is off
 function Test-TrackerStatusOff([string]$Status) { $k = ConvertTo-TrackerStatusKey $Status; ($__trStatus.Contains($k) -and -not @($__trStatus[$k]).Count) -or (Get-KitStep "steps.tracker.$k") -eq 'off' }   # null role or steps.tracker.<role> off
 function Test-TrackerStatus([string]$Status, [string[]]$Logical, [string]$Scope) { $k = Get-TrackerStatusKey $Status $Scope; [bool]($k -and @($Logical | Where-Object { $_ -ieq $k }).Count) }
-# one line that reads as a file path: a drive / ./ / ~/ / UNC start, or one word ending .md / .txt / .json
+# a file-path-like line: drive / ./ / ~/ / UNC start, or one word ending .md / .txt / .json
 function Test-KitPathLike([string]$s) { $t = "$s".Trim(); $t -and $t -notmatch '[\r\n]' -and $t -notmatch '^\w+://' -and ($t -match '^(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|~[\\/]|\\\\)' -or ($t -notmatch '\s' -and $t -match '(?i)\.(md|txt|json)$')) }
-# a body: an existing file's text, else the text itself; a path-like non-file throws
+# a body: a file's text, else the text; a path-like non-file throws
 function __TrText([string]$s) {
   $isFile = $false; if ($s -and $s.Length -lt 260 -and $s -notmatch '[\r\n<>|"*?]') { try { $isFile = Test-Path -LiteralPath $s -PathType Leaf } catch {} }
   if ($isFile) { return Get-Content -LiteralPath $s -Raw -Encoding utf8 }
@@ -1340,12 +1341,11 @@ function Set-TrackerStatus([string]$Id, [string]$Status, [string]$Back, [string]
   $r = Invoke-TrackerWrite 'status' $Id $Status { __Set-TrackerStatus $Id $Status $sc }; Complete-KitStatusWrite $Id $Status $r $was $Back
   $r
 }
-function Add-TrackerComment([string]$Id, [string]$Text) { if (-not "$Id".Trim()) { throw 'tracker comment: no task id (a tracker CLI would guess it from the branch name)' }; $t = __TrText $Text; if (-not "$t".Trim()) { throw "tracker comment: empty text for $Id (a tracker CLI would open an editor): pass the text or -File" }; Invoke-TrackerWrite 'comment' $Id $t { __Add-TrackerComment $Id $t } }
+function Add-TrackerComment([string]$Id, [string]$Text, [string]$Kind = 'comment') { if (-not "$Id".Trim()) { throw 'tracker comment: no task id (a tracker CLI would guess it from the branch name)' }; $t = __TrText $Text; if (-not "$t".Trim()) { throw "tracker comment: empty text for $Id (a tracker CLI would open an editor): pass the text or -File" }; Assert-KitCode $Kind $t -Ref $Id; Invoke-TrackerWrite 'comment' $Id $t { __Add-TrackerComment $Id $t } }
 function __Set-TrackerStatus([string]$Id, [string]$Status, [string]$Scope) { Clear-TrackerMemo $Id; $k = ConvertTo-TrackerStatusKey $Status; $nm = @(if ($__trStatus.Contains($k)) { Get-KitRoleNames $k $Scope }); __TrA 'status' @{ id = $Id; status = $(if ($nm.Count) { $nm[0] } else { $Status }); logical = $Status; names = $nm } }
 function __Add-TrackerComment([string]$Id, [string]$Text) { Clear-TrackerMemo $Id; __TrA 'comment' @{ id = $Id; text = (__TrText $Text) } }
 function Get-TrackerComments([string]$Id) { @(__TrA 'comments' @{ id = $Id } | Where-Object { $_ } | Sort-Object date) }
-# ONE kit comment per kind: edit, else post + delete old, else post; found by id, last text or legacy '[kit:<kind>]'
-# marker. People's comments are never touched
+# ONE kit comment per kind: edit, else post + delete old, else post; found by id, last text or '[kit:<kind>]'; people's never touched
 function Get-KitCommentSig([string]$Text) { $n = ConvertTo-KitLetters ("$Text" -replace '\\?\[kit:[^\]\\]*\\?\]', ''); $n.Substring(0, [math]::Min(60, $n.Length)) }   # trackers re-render markdown: letters and digits only
 $script:KitMrsHeading = 'MRs (merge order)'   # the retired MRs comment: never written (MR links: Items checklist)
 function ConvertTo-KitLetters([string]$Text) { ("$Text" -replace '[^\p{L}\p{N}]', '').ToLower() }
@@ -1354,13 +1354,13 @@ function Get-TrackerHeadComments([string]$Id, [string]$Heading, [scriptblock]$Ma
 # -Heading: found by heading, not this kit copy's index (agents run from several copies), under a machine-wide lock
 function Set-TrackerKitComment([string]$Id, [string]$Kind, $Text, [string]$Heading, [scriptblock]$Match) {
   if ($Heading) { return Invoke-KitLocked (Join-Path (Get-KitTemp) "claude-kit-comment-$("$Id-$Kind" -replace '[^\w.-]', '_')") { Set-TrackerHeadComment $Id $Kind $Text $Heading $Match } }
-  $body = (__TrText "$Text").TrimEnd(); if (-not $body.Trim()) { throw "tracker comment: empty $Kind text for $Id (a tracker CLI would open an editor): pass the text or -File" }; $ad = $KitAdapters['tracker'][$__trType]; $edit = __TrCan commentEdit; $sig = Get-KitCommentSig $body
+  $body = (__TrText "$Text").TrimEnd(); if (-not $body.Trim()) { throw "tracker comment: empty $Kind text for $Id (a tracker CLI would open an editor): pass the text or -File" }; Assert-KitCode $Kind $body -Ref $Id; $ad = $KitAdapters['tracker'][$__trType]; $edit = __TrCan commentEdit; $sig = Get-KitCommentSig $body
   $keep = { param($cid) try { Update-KitTaskIndex $Id { param($x) if ($cid) { $x.comments[$Kind] = "$cid"; $x.comments.Remove("$Kind#text") } else { $x.comments["$Kind#text"] = $sig } } } catch { } }
   $ix = (Read-KitState (Get-KitTaskFile $Id)).comments; if ($ix -isnot [Collections.IDictionary]) { $ix = @{} }; $known = "$((Get-KitMember $ix $Kind))"; $last = "$($ix["$Kind#text"])"
   if ($known -and $edit) { try { Clear-TrackerMemo $Id; return __TrA 'comment-edit' @{ id = $Id; comment = $known; text = $body } } catch { Write-KitLog calls comment-index-stale @{ task = $Id; kind = $Kind; error = "$_" } } }
   $old = @(try { Get-TrackerComments $Id } catch { @() }) | Where-Object { $_.id -and ("$($_.text)" -match ('\\?\[kit:' + [regex]::Escape($Kind) + '\\?\]\s*$') -or ($last -and (Get-KitCommentSig $_.text) -eq $last)) } | Select-Object -Last 1
   if ($old -and $edit) { Clear-TrackerMemo $Id; $r = __TrA 'comment-edit' @{ id = $Id; comment = $old.id; text = $body }; & $keep $old.id; return $r }
-  $r = Add-TrackerComment $Id $body; $cid = $r.id
+  $r = Add-TrackerComment $Id $body $Kind; $cid = $r.id
   if (-not $cid -and "$r" -notmatch '^QUEUED') { $cid = (@(try { Get-TrackerComments $Id } catch { @() }) | Where-Object { $_.id -and (Get-KitCommentSig $_.text) -eq $sig } | Select-Object -Last 1).id }   # adapters that print no id
   & $keep $cid
   if ($old -and (__TrCan commentDelete) -and "$r" -notmatch '^QUEUED') { try { $null = __TrA 'comment-delete' @{ id = $Id; comment = $old.id } } catch { Write-Warning "tracker ($__trType): superseded comment $($old.id) not deleted: $_" } }
@@ -1369,13 +1369,13 @@ function Set-TrackerKitComment([string]$Id, [string]$Kind, $Text, [string]$Headi
 # $Text may be a scriptblock run under the lock, so a writer never drops another's MRs
 function Set-TrackerHeadComment([string]$Id, [string]$Kind, $Text, [string]$Heading, [scriptblock]$Match) {
   if ($Text -is [scriptblock]) { $Text = & $Text }; if (-not "$Text".Trim()) { return }
-  $body = (__TrText "$Text").TrimEnd(); if (-not $body.Trim()) { throw "tracker comment: empty $Kind text for $Id (a tracker CLI would open an editor): pass the text or -File" }; $ad = $KitAdapters['tracker'][$__trType]; if (-not $ad) { throw "tracker: no adapter for type '$__trType'" }
+  $body = (__TrText "$Text").TrimEnd(); if (-not $body.Trim()) { throw "tracker comment: empty $Kind text for $Id (a tracker CLI would open an editor): pass the text or -File" }; Assert-KitCode $Kind $body -Ref $Id; $ad = $KitAdapters['tracker'][$__trType]; if (-not $ad) { throw "tracker: no adapter for type '$__trType'" }
   $all = @(Get-TrackerHeadComments $Id $Heading $Match)   # a failed read throws: a duplicate is worse than a late one
   $first = $all | Select-Object -First 1; $extra = @($all | Select-Object -Skip 1)
   if ($first -and (__TrCan commentEdit)) { Clear-TrackerMemo $Id; $r = __TrA 'comment-edit' @{ id = $Id; comment = $first.id; text = $body }; $cid = $first.id }
   elseif ($all.Count -and -not (__TrCan commentDelete) -and (ConvertTo-KitLetters $all[-1].text) -eq (ConvertTo-KitLetters (ConvertTo-KitPlainText $body))) { return }   # no edit, no delete: post only on a change
   else {
-    $r = Add-TrackerComment $Id $body; if ("$r" -match '^QUEUED') { return $r }
+    $r = Add-TrackerComment $Id $body $Kind; if ("$r" -match '^QUEUED') { return $r }
     $cid = (@(Get-TrackerHeadComments $Id $Heading $Match) | Where-Object { @($all.id) -notcontains $_.id } | Select-Object -Last 1).id; $extra = $all
   }
   if ($extra.Count -and -not (__TrCan commentDelete)) { Write-Warning "tracker ($__trType): earlier '$Heading' comment(s) $($extra.id -join ', ') on $Id (the adapter cannot delete): remove by hand" }
@@ -1419,7 +1419,7 @@ function ConvertTo-KitPriority([string]$Priority) {
   $n = @{ urgent = 1; highest = 1; critical = 1; high = 2; normal = 3; medium = 3; low = 4; lowest = 4 }[$p.ToLower()]
   if ($n) { "$n" } else { throw "tracker create: priority '$p' unknown: 1-4 or urgent / high / normal / low" }
 }
-# every description write: refused when empty; the text it replaces is kept first (desc-backups/<id>/, newest 10; path $script:KitDescBackup)
+# a description write: empty refused; the old text backed up first (desc-backups/<id>/, 10 kept; $script:KitDescBackup)
 function Set-TrackerDescription([string]$Id, [string]$Text, [switch]$Resolved) {   # -Resolved: $Text is the body already (no second file lookup)
   $nd = if ($Resolved) { $Text } else { __TrText $Text }; if (-not "$nd".Trim()) { throw "tracker describe ${Id}: empty text refused (it would wipe the description)" }
   $script:KitDescBackup = ''
@@ -1431,7 +1431,7 @@ function Set-TrackerDescription([string]$Id, [string]$Text, [switch]$Resolved) {
       $script:KitDescBackup = $bf } }
   Clear-TrackerMemo $Id; __TrA 'describe' @{ id = $Id; text = $nd }
 }
-# owner text stays: only the <!-- kit:<name> --> block is replaced; new: after $After, else under the testing-doc links
+# only the <!-- kit:<name> --> block is replaced; new: after $After, else under the doc links
 function Set-KitDescSection([string]$Desc, [string]$Name, [string]$Body, [string]$After) {
   $s = "<!-- kit:$Name -->"; $e = "<!-- /kit:$Name -->"; $block = "$s`n$Body`n$e"; $d = "$Desc" -replace "`r`n", "`n"
   $i = $d.IndexOf($s); $j = if ($i -ge 0) { $d.IndexOf($e, $i) } else { -1 }

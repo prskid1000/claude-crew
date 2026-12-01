@@ -8,7 +8,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  check -Dir <module> [-Step quick|test|e2e|build|migrations] [-Tests <names>] [-Touched] [-Force] [-Lane <id>]  gated checks (e2e: the diff's specs only, on the branch's lane ports; -AllTests = whole suite;
    a pass on the same sources + command is not rerun, -Force reruns)
  gate -Dir <dir> -Cmd "<command>"  a heavy command through the machine-wide memory gate
- tracker <verb> <id> ...  tracker adapter (view, roles <scope>, status [-Back <why>: a step back; -Deployed <record>: inTest], comment -Kind [-ProseOk], uncomment <id> <comment id>, create -Spec <json> [-DryRun] [-Force: a split the owner asked for; else a bug under a bug or a one-item parent = action reused] ("task spec" below; free text -File only with -Key: a QA / watch defect), update <id> -Spec <json> (merged by key; -ReplaceItems [-Force]: its items are the whole list), describe <id> <text | file> | -Text | -File (a missing file refused, old text backed up), render -Spec <json>, bug -Parent -Key -Name -File [-Signature], scope -Task -Add, move <id> [-Parent] [-List] [-NoParent], group -Parent <p> | -Spec <json> -Tasks <ids> (another list: an Items link), order <parent> [-Apply <brief>.order.json] (waves, waits-on links, wave tags), tags <id> <group>=<value> | prune -Unused, retag <parents> [-DryRun], list, ...)
+ tracker <verb> <id> ...  tracker adapter (view, roles <scope>, status [-Back <why>: a step back; -Deployed <record>: inTest], comment -Kind [-ProseOk] [-CodeOk '<owner's words>': code in it, one post, logged], attach <id> <file> [-Text] (docs.codeSink: attachment, else Drive; linked), images <id> (inline description images -> evidence/<id>/), uncomment <id> <comment id>, create -Spec <json> [-DryRun] [-Force: a split the owner asked for; else a bug under a bug or a one-item parent = action reused] ("task spec" below; free text -File only with -Key: a QA / watch defect), update <id> -Spec <json> (merged by key; -ReplaceItems [-Force]: its items are the whole list), describe <id> <text | file> | -Text | -File (a missing file refused, old text backed up), render -Spec <json>, bug -Parent -Key -Name -File [-Signature], scope -Task -Add, move <id> [-Parent] [-List] [-NoParent], group -Parent <p> | -Spec <json> -Tasks <ids> (another list: an Items link), order <parent> [-Apply <brief>.order.json] (waves, waits-on links, wave tags), tags <id> <group>=<value> | prune -Unused, retag <parents> [-DryRun], list, ...)
  prior -Task <id> [-Repo <r>] [-Query '<words>'] [-Symbol <s>] [-Json]  prior work (duplicate tasks, MRs, branches, commits, docs, QA runs): the gate of wt lease / new, devtools.py mr / finish / doc
  pipes [-Mrs <repo!iid | url>,...] [-Run <run>] [-MaxMinutes 8] [-UntilMerged] [-Findings (failed: blocking findings)] | -Repo <repo> -Branch <branch> [-Sha <commit>]  wait for MR pipelines, or a branch's newest one (of that commit; -MaxMinutes deploy.pipelineWaitMinutes) (JSON; no -Mrs: a wt worktree's branch's open MRs, else tracked open MRs [of -Run]); -UntilMerged: for the merges
  host <verb> '<args JSON>' | <iid | [group/]repo!iid | MR URL | repo iid>  git-host / ci adapter verb (docs/reference/adapters.md)
@@ -20,7 +20,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
 Sections: L26 init · L33 wt · L295 stack · L394 gate · L711 check · L1041 pipes · L1111 guard · L1850 dir · L1860 checkpoint ·
-  L1901 prior · L1940 tracker · L1962 task spec · L2165 scope · L2213 host
+  L1901 prior · L1940 tracker · L1962 task spec · L2169 scope · L2217 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -2024,6 +2024,7 @@ function Publish-KitTaskSpec($Spec, [string]$Task, [switch]$DryRun, [switch]$Rep
     $pf = @(@($pf | Where-Object { $_ -notmatch '^\(all\): \d+ words' }) + @(Test-KitProse -Kind task-description -Text "$($r.name)`n`n$(Format-KitTaskText $pq)$dt" | Where-Object { $_ -match '^\(all\): \d+ words' }))
   }
   if ($pf.Count) { throw "tracker spec refused: $($pf.Count) prose finding(s): $($pf -join '; ')" }
+  if ($Spec.proseOk) { Assert-KitCode task-description "$($r.name)`n`n$($r.description)" tracker $Task }   # -ProseOk never lets code in (docs.<kind>.code)
   $r.name = Get-KitKeptName $Task $Spec $r.name "$($sp.key)"
   if ($DryRun) { return $r }
   if ($Task) {   # kept from the live text: doc links the spec lacks, rollup sections
@@ -2070,8 +2071,8 @@ function Invoke-Tracker {
   for ($__i = 0; $__i -lt $__trA.Count; $__i++) {
     $__a = [string]$__trA[$__i]
     if ($__a -match '^-(DryRun|Json|NoParent|ReplaceItems|Force|Unused)$') { $__trOpt[$Matches[1]] = $true }
-    elseif ($__a -match '^-(Type|List|Name|Description|Parent|Assignee|Priority|Text|File|Kind|ProseOk|Key|NewTask|Related|Task|Tasks|Add|Signature|Spec|Back|Deployed|Area|Product|Shape|Apply)$' -and $__i + 1 -lt $__trA.Count) { $__trOpt[$Matches[1]] = [string]$__trA[++$__i] }
-    elseif ($__a -match '^-[A-Za-z]+$') { "tracker: unknown option $__a (options: -Spec -Area -Product -Shape small|medium|large -Key -Text -File -Name -Description -List -Parent -Assignee -Priority -Type -Kind -ProseOk -NewTask -Related -Task -Tasks -Add -Signature -Back -Deployed -Apply -NoParent -ReplaceItems -Force -Unused -DryRun -Json)"; exit 2 }
+    elseif ($__a -match '^-(Type|List|Name|Description|Parent|Assignee|Priority|Text|File|Kind|ProseOk|CodeOk|Key|NewTask|Related|Task|Tasks|Add|Signature|Spec|Back|Deployed|Area|Product|Shape|Apply)$' -and $__i + 1 -lt $__trA.Count) { $__trOpt[$Matches[1]] = [string]$__trA[++$__i] }
+    elseif ($__a -match '^-[A-Za-z]+$') { "tracker: unknown option $__a (options: -Spec -Area -Product -Shape small|medium|large -Key -Text -File -Name -Description -List -Parent -Assignee -Priority -Type -Kind -ProseOk -CodeOk -NewTask -Related -Task -Tasks -Add -Signature -Back -Deployed -Apply -NoParent -ReplaceItems -Force -Unused -DryRun -Json)"; exit 2 }
     else { [void]$__trPos.Add($__a) }
   }
   $__sp = if ($__trOpt.Spec) {   # `skills/crafty/crafty.ps1` "task spec": a file or inline JSON
@@ -2079,6 +2080,7 @@ function Invoke-Tracker {
     try { $__sj | ConvertFrom-Json -AsHashtable } catch { "tracker: -Spec is not valid JSON: $($_.Exception.Message)"; exit 2 } }
   if ($__trOpt.File) { if (-not (Test-Path -LiteralPath $__trOpt.File -PathType Leaf)) { "tracker: no such file $($__trOpt.File)"; exit 2 }; $__trOpt.Text = Get-Content -LiteralPath $__trOpt.File -Raw -Encoding utf8; if (-not $__trOpt.Description) { $__trOpt.Description = $__trOpt.Text } }
   Initialize-KitTracker -Type $__trOpt.Type -DryRun:([bool]$__trOpt.DryRun)
+  if ($__trOpt.CodeOk) { $script:KitCodeOk = "$($__trOpt.CodeOk)" }   # the owner's explicit "paste it in": one post (lib.ps1 Assert-KitCode logs it)
   $ErrorActionPreference = 'Stop'
   $__v = if ($__trPos.Count) { $__trPos[0] } else { '' }
   $__id = if ($__trPos.Count -gt 1) { $__trPos[1] } else { '' }
@@ -2095,10 +2097,10 @@ function Invoke-Tracker {
       if ($__k -like 'mrs-*' -or (Test-KitHeadText $__ct $script:KitMrsHeading)) { "tracker comment refused: no MRs comment: MR links live in the task's Items checklist (bossy.ps1 track add -Task $__id -Mrs <repo>!<n>[,...] writes them)"; exit 1 }
       if ($__k -eq 'comment-decisions' -or (Test-KitDecisionText $__ct)) { "tracker comment refused: decisions live in the task's Decisions checklist, rendered from the decision records: bossy.ps1 decide ask|record|answer (it republishes), or decide publish -Task $__id [-Link <plan url>]"; exit 1 }
       if (-not $__k) { "tracker comment refused: -Kind required (templates.md ""Writing standards""): qa-result | watch-<env> edit their one comment in place; the rest append"; exit 2 }
-      $__pf = @(if (-not $__trOpt.ProseOk) { Test-KitProse -Kind $__k -Text $__ct })
-      if ($__pf.Count) { "tracker comment refused: $($__pf.Count) prose finding(s) above ($__k): rewrite it (same facts), or -ProseOk '<why>' for a format the brief fixes"; exit 1 }
-      # one-per-task kinds edit in place, others append
-      if (Test-KitKeyedComment $__trOpt.Kind) { Set-TrackerKitComment $__id $__trOpt.Kind $__ct } else { Add-TrackerComment $__id $__ct }; exit 0   # a failure throws
+      $__pf = @(if (-not $__trOpt.ProseOk) { Test-KitProse -Kind $__k -Text $__ct | Where-Object { -not $__trOpt.CodeOk -or $_ -notmatch '^code ' } })
+      if ($__pf.Count) { "tracker comment refused: $($__pf.Count) prose finding(s) above ($__k): rewrite it (same facts), or -ProseOk '<why>' for a format the brief fixes (code: attach it, crafty.ps1 tracker attach $__id <file>, and link)"; exit 1 }
+      # one-per-task kinds edit in place, others append; code (docs.<kind>.code) is checked there, -ProseOk or not
+      try { if (Test-KitKeyedComment $__trOpt.Kind) { Set-TrackerKitComment $__id $__trOpt.Kind $__ct } else { Add-TrackerComment $__id $__ct $__k } } catch { if ("$_" -match '^tracker text refused') { "tracker comment refused: $_"; exit 1 }; throw }; exit 0   # a failure throws
     }
     'comments' { __TrOut @(Get-TrackerComments $__id) }
     'uncomment' {   # one comment by id (tracker comments <id>): a stale hand-written kit comment
@@ -2143,6 +2145,7 @@ function Invoke-Tracker {
       $__oldG = @(Get-KitTaskTextGaps 'x' "$($__ot.description)" -Subtask:$__sub); if ($__oldG -contains 'a description') { $__oldG = @(Get-KitTaskTemplate | ForEach-Object { "$($_.label)" }) }   # empty today: nothing to lose
       $__lost = @(Get-KitTaskTextGaps 'x' $__nd -Subtask:$__sub | Where-Object { $_ -notin $__oldG })
       if ($__lost.Count) { "tracker describe refused: the text lacks $($__lost -join ', ') (templates.md task-description): render it from a spec: tracker update $__id -Spec <json> (crafty.ps1 ""task spec""; doc links and kit sections stay)"; exit 1 }
+      try { Assert-KitCode task-description $__nd tracker $__id } catch { "tracker describe refused: $_"; exit 1 }
       Set-TrackerDescription $__id $__nd -Resolved; if ($script:KitDescBackup) { "old description kept: $script:KitDescBackup" } }
     'rename' { Set-TrackerName $__id $(if ($__x) { $__x } else { $__trOpt.Name }) }
     'move' {   # K54: re-parent, list or top-level; state and both parents' Items follow
@@ -2155,10 +2158,11 @@ function Invoke-Tracker {
       if (-not $__id) { 'usage: tracker order <parent> [-Apply <brief>.order.json] [-Json]'; exit 2 }
       if ($__trOpt.Apply) { foreach ($__ot in @((Get-Content -LiteralPath $__trOpt.Apply -Raw | ConvertFrom-Json).tasks)) { Set-KitTaskOrder "$($__ot.task)" @($__ot.waitsOn) "$($__ot.wave)" } }
       $__o = Get-KitTaskOrder $__id; if ($__trOpt.Json) { $__o | ConvertTo-Json -Depth 6 } else { Format-KitTaskOrder $__o }; if (@($__o.flags -match '^CYCLE').Count) { exit 1 } }
-    'attach' { Add-TrackerAttachment $__id $__trPos[2] $__trOpt.Text }
+    'attach' { if (-not ($__id -and $__trPos.Count -gt 2)) { 'usage: tracker attach <task> <file> [-Text <line>] (docs.codeSink: an attachment, Drive when that fails; the comment links it)'; exit 2 }; Send-KitCodeFile $__id $__trPos[2] $__trOpt.Text }
+    'images' { if (-not $__id) { 'usage: tracker images <task> (the description''s inline images -> crafty.ps1 dir -Kind evidence -Item <task>)'; exit 2 }; $__im = @(Save-TrackerImages $__id); if (-not $__im.Count) { "no inline image in $__id's description"; return }; __TrOut $__im; if (@($__im | Where-Object { -not $_.file }).Count) { exit 1 } }
     { $_ -in 'tags', 'retag' } { Invoke-KitTagVerb $__v $__id @($__trPos | Select-Object -Skip 2) $__trOpt }
     'list' { __TrOut @(Get-TrackerTasks $__id $__x) }
-    default { 'usage: crafty.ps1 tracker view|statuses|status|comment|comments|uncomment|create|update|render|bug|scope|owner|url|describe|rename|move|group|order|tags|retag|attach|list <id> ... [-Type <backend>] [-DryRun]'; exit 2 }
+    default { 'usage: crafty.ps1 tracker view|statuses|status|comment|comments|uncomment|create|update|render|bug|scope|owner|url|describe|rename|move|group|order|tags|retag|attach|images|list <id> ... [-Type <backend>] [-DryRun]'; exit 2 }
   }
 }
 

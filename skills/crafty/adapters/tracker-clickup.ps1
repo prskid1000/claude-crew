@@ -121,6 +121,11 @@ Register-KitAdapter 'tracker' 'clickup' @{
       $w = @($o | Where-Object { $_ -is [Management.Automation.WarningRecord] }); if ($w) { throw "tracker (clickup) move: $($w[0].Message)" } }
     "moved $($a.id)$(if ($a.list -and $a.list -ne $lid) { " to list $($a.list)" })$(if ($a.parent) { " under $($a.parent)" })" }
   'attach' = { param($a) __TrCli 'clickup' @('attachment', 'add', $a.id, $a.file); __TrNote $a }
+  # an inline description image (lib.ps1 Save-TrackerImages): the attachment host with the API token, no redirect followed (a
+  # sign-in redirect = the token refused); the token never leaves this call
+  'image' = { param($a) if ($__trDry) { Write-Host "DRYRUN: GET $($a.url)"; return @{ why = 'dry run' } }
+    try { $w = Invoke-WebRequest -Uri $a.url -Headers @{ Authorization = (__TrClickupToken) } -OutFile $a.file -PassThru -MaximumRedirection 0 -SkipHttpErrorCheck -TimeoutSec 60 -ErrorAction Stop; @{ code = [int]$w.StatusCode; type = "$($w.Headers['Content-Type'])" } }
+    catch { @{ why = "GET $(([uri]$a.url).Host) failed: $($_.Exception.Message -replace 'pk_\w+', 'pk_***')" } } }
   'list' = { param($a)
     # lib.ps1 Get-TrackerTasks already fell back to tracker.list, then trackerLists; without one the CLI exits 1 'no list specified'
     if (-not $a.list) { throw 'tracker list needs -List <id> (or tracker.list / trackerLists in kit.local.json)' }

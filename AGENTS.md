@@ -15,6 +15,7 @@ Claude Code reads this file through `CLAUDE.md` (`@AGENTS.md`); edit only here.
 - **Forget on cap:** over a cap, first cut its least valuable items anywhere (`kitbag.py forget`); never hard rules, owner
   decisions, guards; features only on the owner's yes.
 - Cut greetings, preamble, recaps, hedges, praise, filler, closing summaries. A longer-than-needed text is a defect.
+- Code lives in the repo or a linked file, never in tracker or MR text (owner 2026-12-01; `docs.<kind>.code`): `crafty.ps1 tracker attach <task> <file>`, then link.
 - Chat to owner: dense text only; no Mermaid, SVG gauges or box art. Visuals live in dashboard (supervise-report.html) and report artifacts:
   text wraps, never truncates; a changed page ships after `kitbag.py ui-check <page>` passes, shots read.
 - **Final answer** (every agent, any model): a step or report with a JSON schema ends with ONE `StructuredOutput` call (no schema: the agent's

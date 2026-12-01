@@ -4,12 +4,12 @@
  "fields": {
   "env": { "type": "string", "required": true }, "signature": { "type": "text", "required": true, "max": 20 },
   "count": { "type": "number", "required": true }, "before": { "type": "number", "doc": "the baseline window's count" },
-  "window": { "type": "string", "required": true }, "sample": { "type": "text", "max": 30 }, "query": { "type": "text" }, "evidence": { "type": "string", "doc": "a link or path" }
+  "window": { "type": "string", "required": true }, "sample": { "type": "text", "max": 30 }, "query": { "type": "text", "doc": "a link to the saved query (query text is code: docs.<kind>.code none)" }, "evidence": { "type": "string", "doc": "a link or path" }
  },
  "blocks": [
   { "id": "counts", "type": "text", "gate": true, "text": "**{{signature}}** on {{env}}: {{count}} in {{window}}{{if:before: (baseline $)}}" },
   { "id": "sample", "type": "text", "glue": "\n", "source": "sample", "text": "Sample: {{sample}}" },
-  { "id": "query", "type": "text", "glue": "\n", "source": "query", "text": "Query: `{{query}}`" },
+  { "id": "query", "type": "text", "glue": "\n", "source": "query", "text": "Query: {{query}}" },
   { "id": "evidence", "type": "text", "glue": "\n", "source": "evidence", "text": "Evidence: {{evidence}}" }
  ],
  "destinations": ["tracker-comment"]

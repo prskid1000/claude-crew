@@ -1,7 +1,7 @@
 #Requires -Version 7
 <#
 tracker.tests.ps1: task texts rendered from a spec (crafty.ps1 "task spec": description, Items / Decisions checklists, the
-parent's subtask items), the prose check of tracker kinds (no local paths); (cap moves) supervise page long flag text, build gate heatmap, unknown workflow args, tracker comment -Spec, board msg, board check claims, the online check, the heartbeat cron line and the OS timer's place in supervise (adapters/os-timer.ps1), the area scope (globs, wt commit, buildy prompts, the OUT-OF-AREA watch).
+parent's subtask items), the prose check of tracker kinds (no local paths), code in tracker text (docs.<kind>.code, attach, -CodeOk), tracker images; (cap moves) supervise page long flag text, build gate heatmap, unknown workflow args, tracker comment -Spec, board msg, board check claims, the online check, the heartbeat cron line and the OS timer's place in supervise (adapters/os-timer.ps1), the area scope (globs, wt commit, buildy prompts, the OUT-OF-AREA watch).
 Usage: pwsh -NoProfile -File <kit>/tests/tracker.tests.ps1 (or tests/kit-tests.ps1 -Area tracker).
 Exit codes: 0 pass · 1 a check failed.
 #>
@@ -124,6 +124,24 @@ Expect "tracker create: a bug under a bug and a one-item parent reuse the parent
 $se = pwsh @np $D tracker comment $ak -Kind comment-deploy 2>&1 | Out-String; $sec = $LASTEXITCODE
 $fo = & $py -X utf8 (Join-Path $k 'skills/crafty/devtools.py') finish $ak - sol.md review --ai - 2>&1 | Out-String; $foc = $LASTEXITCODE
 Expect "tracker comment with no text refused before any CLI; finish with an old solution argument refused, nothing written ($sec $foc)" ($sec -eq 2 -and $se -match 'no text' -and $foc -ne 0 -and $fo -match 'no solution argument')
+# docs.<kind>.code (owner 2026-12-01): code in a tracker comment refused, -ProseOk too; the owner's -CodeOk posts once, logged; attach links the file
+$cq = '```'; $cBody = "Fixed the export.`n`n${cq}sql`nALTER TABLE orders ADD due DATE;`n$cq"; 'SELECT 1;' | Set-Content "$bk/fix.sql"
+$cR = pwsh @np $D tracker comment $ak $cBody -Kind comment-deploy 2>&1 | Out-String; $cRc = $LASTEXITCODE
+$cP = pwsh @np $D tracker comment $ak $cBody -Kind comment-deploy -ProseOk 'brief format' 2>&1 | Out-String; $cPc = $LASTEXITCODE
+$cO = pwsh @np $D tracker comment $ak $cBody -Kind comment-deploy -CodeOk 'owner: paste it in' 2>&1 | Out-String; $cOc = $LASTEXITCODE
+$cA = pwsh @np $D tracker attach $ak "$bk/fix.sql" -Text 'The fix:' 2>&1 | Out-String; $cAc = $LASTEXITCODE; $cAu = pwsh @np $D tracker attach $ak 2>&1 | Out-String
+$cKl = "$k/skills/crafty/kit.local.json"; $cKo = if (Test-Path $cKl) { Get-Content -Raw $cKl }; Set-JsonFile $cKl @{ docs = @{ codeSink = 'drive' } }
+$cDr = pwsh @np $D tracker attach $ak "$bk/fix.sql" 2>&1 | Out-String; if ($cKo) { Set-Content $cKl $cKo -NoNewline } else { Remove-Item $cKl }
+Expect "tracker attach, docs.codeSink drive: never shared beyond the org domain (reports.share unset -> refused, an ASK line)" ($cDr -match 'not on Drive: reports\.share is .anyone \(default\).*ASK set reports\.share domain:')
+$cLog = @(& { . (Lib); Read-KitLog calls } | Where-Object { $_.event -eq 'code-override' }).Count
+Expect "tracker comment: a code block refused (none, also with -ProseOk), -CodeOk posts it once and logs it; tracker attach <task> <file> attaches + notes it ($cRc $cPc $cOc $cAc $cLog)" ($cRc -eq 1 -and $cR -match 'code none \(comment-deploy/tracker\): a fenced code block' -and $cR -match 'tracker attach' -and $cPc -eq 1 -and $cOc -eq 0 -and $cLog -ge 1 -and $cAc -eq 0 -and $cA -match 'attached fix\.sql' -and $cAu -match 'usage: tracker attach')
+# tracker images: inline description images -> evidence/<task>/ through the adapter's image verb; a sign-in page is no file, its why named
+$imT = Invoke-PsTest images @'
+. $args[0]; Register-KitAdapter 'tracker' 'fakeimg' @{ caps = @{ image = $true }; 'view' = { param($a) __TrTask $a.id 'T' 'open' 'u' $null @() '' @() 'see ![a](https://t1.p.example/a.png) and ![b](https://t1.p.example/b)' }
+  'image' = { param($a) if ($a.url -match 'a\.png') { [IO.File]::WriteAllBytes($a.file, [byte[]](0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10)); @{ code = 200; type = 'image/png' } } else { 'login' | Set-Content $a.file; @{ code = 302; type = 'text/html' } } } }
+Initialize-KitTracker -Type fakeimg; $r = @(Save-TrackerImages 'IMG1'); "n:$($r.Count)|ok:$($r[0].file -match 'IMG1-img-1\.png$' -and (Test-Path $r[0].file))|no:$(-not $r[1].file -and $r[1].why -match 'sign-in page' -and -not (Test-Path ($r[0].file -replace '1\.png$', '2.png')))"
+'@ @(Lib)
+Expect "tracker images: a saved image in the task's evidence folder, a sign-in page refused with its why ($imT)" ("$imT" -match 'n:2\|ok:True\|no:True')
 Remove-Item Env:KIT_TRACKER_TYPE
 # (cap move) an unknown workflow arg is refused, never dropped (a coordinator's notes reached no tester)
 $ua = foreach ($w in @(@('buildy', "{ brief: 'b', agents: [{ id: 'X1', items: 'A1' }], notes: 'n' }"), @('testy', "{ runDir: 'r', notes: 'n' }"), @('testy', "{ skipClose: 1, driveParent: 'd' }"), @('tidy', "{ notes: 'n' }"))) { Invoke-Js "ua-$($w[0])" "run($($w[1]), _n, _n, _n).catch(_err)" (Join-Path $src "workflows/$($w[0]).js") }
