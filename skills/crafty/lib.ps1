@@ -6,7 +6,7 @@ Sections: L12 paths · L98 state · L179 config · L310 OS · L519 leases · L96
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
-$env:GIT_OPTIONAL_LOCKS = '0'   # probes never rewrite the index; no gc per fetch / commit (wt pool -Sync)
+$env:GIT_OPTIONAL_LOCKS = '0'   # probes never rewrite the index; no gc per fetch / commit (pool -Sync)
 $PSDefaultParameterValues['ConvertFrom-Json:DateKind'] = 'Local'   # ...Z times read as local (board hours, beat ages)
 if (-not $env:GIT_CONFIG_COUNT) { $env:GIT_CONFIG_COUNT = 1; $env:GIT_CONFIG_KEY_0 = 'maintenance.auto'; $env:GIT_CONFIG_VALUE_0 = 'false' }
 # ---- paths: kit.example.json _paths
@@ -18,7 +18,7 @@ $script:KitRunIdRx = '^[a-z]+(?:-[a-z]+)*-(?:\d{8}-\d{2,}|\d{4,})$'
 # pwsh 7 logs the full text of a script it finds suspicious (event 4104) on every load: kit scripts stay free of
 # lint-vocab.json "sbLog" words and of $o.$name members (kitbag lint SBLOG), so property access goes through these two
 function Get-KitProps($InputObject) { if ($null -ne $InputObject) { $InputObject.PSObject.Members.Match('*', [System.Management.Automation.PSMemberTypes]'AliasProperty,CodeProperty,Property,NoteProperty,ScriptProperty,InferredProperty') } }
-function Get-KitMember($InputObject, [string]$Name) {   # = $InputObject.$Name (keys, members, member enumeration one level flat)
+function Get-KitMember($InputObject, [string]$Name) {   # = $InputObject.$Name (keys, members, enumeration one level flat)
   if ($InputObject -is [System.Collections.IDictionary] -and $InputObject.Contains($Name)) { return , $InputObject[$Name] }
   if ($null -eq $InputObject) { return , $null }
   $m = $InputObject.PSObject.Members[$Name]; if ($m) { return , $m.Value }
@@ -182,7 +182,7 @@ $__kit = Split-Path (Split-Path $__devkit)
 $__ws = Split-Path $__kit
 $__cfg = $null
 $__cfgFile = Join-Path $__devkit 'kit.local.json'
-# common git dir from .git (a worktree: gitdir + commondir), else git
+# reads .git: no git.exe start
 function Get-KitCommonDir([string]$Dir) { $dot = "$Dir/.git"; $c = if (Test-Path -LiteralPath $dot -PathType Container) { $dot } else { try { $gd = [IO.Path]::Combine($Dir, ([IO.File]::ReadAllText($dot) -replace '^gitdir:\s*').Trim())
   [IO.Path]::Combine($gd, [IO.File]::ReadAllText("$gd/commondir").Trim()) } catch { "$(git -C $Dir rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim() } }; if ($c) { [IO.Path]::GetFullPath($c) } }
 if (-not (Test-Path $__cfgFile) -and ($__cd = Get-KitCommonDir $__kit) -and (Test-Path ($__alt = Join-Path (Split-Path $__cd) 'skills/crafty/kit.local.json'))) { $__cfgFile = $__alt }
@@ -411,7 +411,7 @@ function Get-KitTcpRows {
       [pscustomobject]@{ LocalPort = [int]($f[1] -replace '^.*:'); RemoteAddress = $Matches[1]; RemotePort = [int]$Matches[2]; State = $f[3]; OwningProcess = [int]$f[4] } } })
 }
 function Get-SysProcs([string]$Name, [switch]$NoCommandLine) {   # -NoCommandLine: faster on Windows, no CommandLine/Created
-  $pm = $script:KitProcMemo   # a sweep (Start-KitSweepMemo): the first full scan serves every later call
+  $pm = $script:KitProcMemo   # a sweep (Start-KitSweepMemo): the first full scan serves later calls
   if ($null -ne $pm -and $pm.all) { $all = $pm.all; return $(if ($Name) { @($all | Where-Object { $_.Name -match $Name }) } else { @($all) }) }
   if ($null -ne $pm) { $NoCommandLine = $false }
   $all = if ($KitIsWindows) {
@@ -549,7 +549,7 @@ function Test-KitLive($l) {
   if (@($all | Where-Object { $_.status -ne 'left' -and ((& $fresh $_ $bm) -or ($_.pid -and (Test-KitPid $_.pid $_.pidStart))) }).Count) { return $true }
   if ($mine.Count -or $l.session) { return $false }   # its step finished / its board entry left or went quiet
   if ($a -match '^(main|coordinator)$') { $f = Get-Item (Get-KitPath supervise-state) -ErrorAction SilentlyContinue; if ($f -and ($now - $f.LastWriteTime).TotalMinutes -lt [math]::Max($bm, (Get-KitBeatMinutes) + 5)) { return $true } }   # its heartbeat writes it
-  if ($all.Count -and -not @($all | Where-Object { $_.status -ne 'left' -and (& $fresh $_ (3 * $bm)) }).Count) { return $false }   # left / long quiet: its holder pid is the shared session process (a subagent)
+  if ($all.Count -and -not @($all | Where-Object { $_.status -ne 'left' -and (& $fresh $_ (3 * $bm)) }).Count) { return $false }   # left / long quiet: the holder pid is the shared session's (a subagent)
   (Test-KitHolder $l) -eq $true
 }
 # last supervise NEXT; one older than 2 beats = coordinator stopped
@@ -573,7 +573,7 @@ function Get-KitNextBeat([double]$Prev, [double]$Base, [int]$Act, [int]$EnvFix, 
 }
 function Update-KitLease($l) {
   $now = Get-Date
-  if (Test-KitLive $l) {   # seen at most once a minute: re-confirming a live holder writes nothing
+  if (Test-KitLive $l) {   # seen once a minute at most: re-confirming a live holder writes nothing
     if ($null -ne $l.graceLeft -and $l.seen) { Add-KitParamObs 'idle.graceMinutes' ($now - [datetime]$l.seen).TotalMinutes -Default 10 }   # how long a live holder went silent
     if (-not $l.seen -or ($now - [datetime]$l.seen).TotalSeconds -ge 60) { Set-KitProp $l seen (Get-KitStamp stored $now) }
     if ($null -ne $l.graceLeft) { Set-KitProp $l graceLeft $null; Set-KitProp $l graceMin $null; Set-KitProp $l released $null }; return $true
@@ -779,7 +779,7 @@ function Invoke-KitNetExe([string]$Exe, [string[]]$A) {
 function Add-KitNetCount([switch]$Retry, [switch]$Check) {
   $f = Get-KitPath net-budget -Create; $m = (Get-Date).ToString('yyyyMMddHHmm'); $ok = $true; $lk = $null
   for ($i = 0; $i -lt 20 -and -not ($lk = Open-KitLockFile "$f.lock"); $i++) { [void][Threading.Thread]::Yield() }
-  if (-not $lk) { return $true }   # busy: best effort (20 tries, no sleep), never a wait on a network call
+  if (-not $lk) { return $true }   # busy: best effort (20 tries, no sleep), never waits on a network call
   try { $s = try { Read-KitText $f | ConvertFrom-Json -AsHashtable } catch { @{} }; if (-not $s) { $s = @{} }
     foreach ($k in @($s.Keys)) { if ([long]$k -lt [long](Get-Date).AddMinutes(-10).ToString('yyyyMMddHHmm')) { $s.Remove($k) } }
     if ($Check) { $c = ($s.Values | ForEach-Object { [int]$_.c } | Measure-Object -Sum).Sum; $rt = ($s.Values | ForEach-Object { [int]$_.r } | Measure-Object -Sum).Sum; $ok = [int]$s[$m].r -lt 1 -or $rt -lt 0.1 * $c }
@@ -951,7 +951,7 @@ function Invoke-KitHttp([string]$Method, [string]$Uri, $Body, [hashtable]$Header
   $p = @{ Method = $Method; Uri = $Uri; Headers = $Headers; TimeoutSec = (Get-KitNetTimeout) }
   if ($Method -eq 'GET') { $p.MaximumRetryCount = 2; $p.RetryIntervalSec = 3 }
   if ($null -ne $Body) { $p.Body = [Text.Encoding]::UTF8.GetBytes(($Body | ConvertTo-Json -Depth 20 -Compress)); $p.ContentType = 'application/json' }
-  for ($rl = 0; ; $rl++) {   # a 429 (any method: refused, never done): wait per its headers, up to 6 times
+  for ($rl = 0; ; $rl++) {   # a 429 (refused, never done): wait per its headers, 6 times max
     $global:KitHttpCode = 0; try { return Invoke-RestMethod @p } catch { $h = $_.Exception.Response.Headers
       if ([int]$_.Exception.Response.StatusCode -eq 429 -and $rl -lt 6) { Wait-KitPoll (Get-KitRateWait "http 429$(if ($h.RetryAfter.Delta) { " retry-after $([int]$h.RetryAfter.Delta.TotalSeconds)" })$(try { " x-ratelimit-reset $(@($h.GetValues('X-RateLimit-Reset'))[0])" } catch { '' })" (2 * [math]::Pow(3, $rl))); continue }
       $global:KitHostFailed = $true; $global:KitHttpCode = [int]$_.Exception.Response.StatusCode; $global:KitHostError = "http $Method $($Uri -replace '\?.*'):$($_.Exception.Message) $($_.ErrorDetails.Message)".Trim(); Write-Warning "http $Method $($Uri -replace '\?.*') failed: $($_.Exception.Message)"; return $null } }
@@ -1082,7 +1082,7 @@ function Format-KitSessionStart([string]$Text, $Hook, [string]$Context = '') {
 function Get-KitTranscriptKind([string]$Tool) { if (-not $Tool) { 'claude' } elseif ($KitAdapters.transcript[$Tool]) { $Tool } else { 'none' } }
 # liveness (STUCK rows, stale board rows, lease grace, shell owners): newest board beat or transcript (+ task output) write
 function Get-KitLastActivity([string]$Tx, $Entry, [string]$Tool) {
-  $fi = if ($Tx) { Get-Item -LiteralPath $Tx -ErrorAction SilentlyContinue }   # one tail read per transcript write (sweeps ask per step, shell, lease)
+  $fi = if ($Tx) { Get-Item -LiteralPath $Tx -ErrorAction SilentlyContinue }   # one tail read per transcript write (sweeps ask per step, shell)
   $t = if ($fi) { Get-KitLiveCached "tx:$($fi.FullName)" { Get-KitTailCached (Get-KitTranscriptKind $Tool) $Tx } }
   @(@($t.at) + @($(if ($Entry.beat) { try { [datetime]$Entry.beat } catch {} })) | Where-Object { $_ } | ForEach-Object { [datetime]$_ } | Sort-Object)[-1]
 }
@@ -1265,7 +1265,7 @@ function __TrOsFullName {
 # registry: vendor adapter files: crafty/adapters/<vendor>.ps1
 $script:KitVendorOf = @{ github = 'github'; gitlab = 'gitlab'; bitbucket = 'bitbucket'; 'azure-devops' = 'azure'; gitea = 'gitea'; 'ci-jenkins' = 'jenkins'
   'tracker-azure' = 'azure'; 'tracker-clickup' = 'clickup'; 'tracker-jira' = @('jira', 'jira-server'); 'tracker-linear' = 'linear'; 'tracker-youtrack' = 'youtrack' }
-function Import-KitVendorAdapters([string[]]$Want) {   # the file paths to dot-source (at script scope: functions stay defined)
+function Import-KitVendorAdapters([string[]]$Want) {   # paths to dot-source (at script scope: functions stay defined)
   @(Get-ChildItem (Join-Path $PSScriptRoot 'adapters') -Filter '*.ps1' -ErrorAction SilentlyContinue | Where-Object {
     $v = $script:KitVendorOf[$_.BaseName]; $_.FullName -notin $script:KitAdapterFiles -and (-not $v -or @($v | Where-Object { $_ -in $Want }).Count) } | ForEach-Object FullName)
 }
@@ -1347,7 +1347,7 @@ function Get-TrackerComments([string]$Id) { @(__TrA 'comments' @{ id = $Id } | W
 # ONE kit comment per kind: edit, else post + delete old, else post; found by id, last text or legacy '[kit:<kind>]'
 # marker. People's comments are never touched
 function Get-KitCommentSig([string]$Text) { $n = ConvertTo-KitLetters ("$Text" -replace '\\?\[kit:[^\]\\]*\\?\]', ''); $n.Substring(0, [math]::Min(60, $n.Length)) }   # trackers re-render markdown: letters and digits only
-$script:KitMrsHeading = 'MRs (merge order)'   # the retired MRs comment: never written (MR links: the Items checklist)
+$script:KitMrsHeading = 'MRs (merge order)'   # the retired MRs comment: never written (MR links: Items checklist)
 function ConvertTo-KitLetters([string]$Text) { ("$Text" -replace '[^\p{L}\p{N}]', '').ToLower() }
 function Test-KitHeadText([string]$Text, [string]$Heading) { (ConvertTo-KitLetters (("$Text".Trim() -split "`r?`n")[0])) -eq (ConvertTo-KitLetters $Heading) }
 function Get-TrackerHeadComments([string]$Id, [string]$Heading, [scriptblock]$Match) { @(Get-TrackerComments $Id | Where-Object { $_.id -and (Test-KitHeadText $_.text $Heading) -and (-not $Match -or (& $Match $_)) }) }
@@ -1687,7 +1687,7 @@ function ConvertTo-KitDecisionData($Rows, [string]$Link, [string]$Task) {
     foreach ($o in $ans) { if ($tk["$($o.id)"] -lt $tk["$($r.id)"] -and ("$($o.id)" -in $ids -or (ConvertTo-KitLetters $o.question) -eq (ConvertTo-KitLetters $r.question))) { $sup["$($o.id)"] = $r.id } }
   }
   $dup = @($Rows | Group-Object { ("$($_.id)" -split '-')[-1] } | Where-Object Count -gt 1 | ForEach-Object Name)
-  $sid = { param($i) if ("$i" -match '^(?:dec|envfix)-(.+)$') { return $Matches[1] }; $p = "$i" -split '-'; if ($p[-1] -in $dup) { $p[-2..-1] -join '-' } else { $p[-1] } }   # checklist key (dec-12: 12, dec-close-parent: close-parent; d-<stamp>: its tail)
+  $sid = { param($i) if ("$i" -match '^(?:dec|envfix)-(.+)$') { return $Matches[1] }; $p = "$i" -split '-'; if ($p[-1] -in $dup) { $p[-2..-1] -join '-' } else { $p[-1] } }   # checklist key (dec-12: 12, dec-a-b: a-b; d-<stamp>: its tail)
   $day = { param($r) try { ([datetimeoffset]"$($r.at)").ToString('MM-dd') } catch { '' } }
   $q = { param($r) $t = ("$($r.question)" -replace "\s*\($([regex]::Escape($Task))\)", '').Trim(); if ($t -match '^(.{4,}?\?)(\s|$)') { $t = $Matches[1] }; $t }
   $a = { param($r) ("$($r.answer)" -replace '\s*\([\w ]+,? \d{4}-\d\d-\d\d(?: \d\d:\d\d)?\)', '' -replace '\([\w ]+,? \d{4}-\d\d-\d\d(?: \d\d:\d\d)?;\s*', '(').Trim() }   # "(owner, <date>)": the item says both
@@ -2010,7 +2010,7 @@ function Invoke-KitVerb([string]$Fn, [object[]]$Tokens) {
       if ($inline -eq '') { $inline = $null; if ($pm.SwitchParameter -and $i -lt $Tokens.Count -and ($Tokens[$i] -is [bool] -or "$($Tokens[$i])" -match '^(true|false)$')) { $inline = "$($Tokens[$i])"; $i++ } }
       if ($pm.SwitchParameter) { $named[$p[0]] = if ($null -ne $inline) { $inline -notmatch '^(\$?false|0)$' } else { $true }; continue }
       $vals = [Collections.Generic.List[object]]::new(); if ($null -ne $inline) { $vals.Add($inline) }
-      # -Run '-hm-1121' (a digit or inner dash, no such parameter) is a value; a typo (-Agnet) fails
+      # -Run '-hm-1121' (digit or inner dash, no such param) is a value; a typo (-Agnet) fails
       if ($null -eq $inline -and $i -lt $Tokens.Count -and "$($Tokens[$i])" -match '^-([A-Za-z][\w-]*[\d-][\w-]*)$' -and -not @($own | Where-Object { $_ -like "$($Matches[1])*" -or @($meta[$_].Aliases) -contains $Matches[1] }).Count) { $vals.Add($Tokens[$i]); $i++ }
       while ($i -lt $Tokens.Count -and "$($Tokens[$i])" -ne '--' -and "$($Tokens[$i])" -notmatch '^-[A-Za-z][\w-]*(:.*)?$') { $vals.Add($Tokens[$i]); $i++ }
       $named[$p[0]] = if ($pm.ParameterType.IsArray) { @($vals) } elseif ($vals.Count -gt 1) { @($vals) -join ' ' } elseif ($vals.Count) { $vals[0] } else { '' }
@@ -2091,7 +2091,7 @@ function Get-KitQuantile([double[]]$V, [double]$Q, [double[]]$W) {
 $script:KitSketchG = 1.02 / 0.98
 function Add-KitSketch($H, [double]$V, [double]$W = 1) { $i = if ($V -gt 0) { [string][int][math]::Ceiling([math]::Log($V) / [math]::Log($script:KitSketchG)) } else { 'z' }; $H[$i] = [double]$H[$i] + $W }
 function Get-KitSketchValue([string]$I) { if ($I -eq 'z') { 0.0 } else { 2 * [math]::Pow($script:KitSketchG, [int]$I) / ($script:KitSketchG + 1) } }
-function Update-KitParamWindow($E, [datetime]$Now, $New) {   # $New: an observation to add; raw past 14 d or past 50 -> its hour's sketch
+function Update-KitParamWindow($E, [datetime]$Now, $New) {   # $New: an observation; raw past 14 d or past 50 -> its hour's sketch
   if ($E.hr -isnot [Collections.IDictionary]) { $E.hr = @{} }
   $roll = { param($x) if ($x[2] -eq 'ok') { $hk = ([datetime]$x[0]).ToString('yyyy-MM-ddTHH:00'); if ($E.hr[$hk] -isnot [Collections.IDictionary]) { $E.hr[$hk] = @{} }; Add-KitSketch $E.hr[$hk] ([double]$x[1]) $(if ($x.Count -gt 3 -and [double]$x[3] -gt 0) { [double]$x[3] } else { 1 }) } }
   $all = [Collections.Generic.List[object]]::new(); foreach ($x in @($E.obs)) { $all.Add($x) }; if ($New) { $all.Add($New) }   # a List: @() would flatten a lone [at, v, r, w]
@@ -2161,7 +2161,7 @@ function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxVa
     $st = Read-KitParams -Strict; foreach ($n in 'byKey', 'pins', 'approved', 'queue') { if ($st[$n] -isnot [Collections.IDictionary]) { $st[$n] = @{} } }
     if ($Due -and $st.lastPass -and ($now - [datetime]$st.lastPass).TotalMinutes -lt 15) { return }
     $since = if ($st.cursor) { [datetime]$st.cursor } else { $now.AddDays(-30) }
-    # a pass: -MaxRows rows, none older than 24 h; the first 150 always count (a lagging cursor broke the 3 s deadline)
+    # a pass: -MaxRows rows, none over 24 h old; the first 150 count (a lagging cursor broke the 3 s deadline)
     if ($st.cursor) { $floor = $now.AddHours(-24); if ($since -lt $floor) { $since = $floor } }
     $su = $since.ToUniversalTime()   # a row's time is UTC, the cursor local: compare as UTC
     $nRow = 0
@@ -2206,7 +2206,7 @@ function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxVa
         if (-not (($q -and (-not $e.evalAt -or ($now - [datetime]$e.evalAt).TotalMinutes -ge $mn)) -or -not $c.due -or $now -ge [datetime]$c.due)) { continue }   # debounced to its cadence
         $whys = @(if ($q) { $q.why } else { 'cadence' }); $st.queue.Remove("$key|$ctx"); $e.evalAt = (Get-KitStamp stored $now); Update-KitParamWindow $e $now $null
         $lo = if ($sp.floor) { [double]$sp.floor } else { $d / 4 }; $hi = if ($sp.ceil) { [double]$sp.ceil } else { 4 * $d }
-        # rollback: 2x the failure rate after a change (2+ fails) -> old value, 7 d frozen
+        # rollback: 2x fail rate after a change (2+ fails) -> old value, 7 d frozen
         $fails = { param($xs) @($xs | Where-Object { $_[2] -in 'timeout', 'oom', 'short' }).Count }
         if ($e.changed -and $null -ne $e.value) { $af = @($e.obs | Where-Object { [datetime]$_[0] -gt [datetime]$e.changed }); $bf = @($e.obs | Where-Object { [datetime]$_[0] -le [datetime]$e.changed })
           $ra = if ($af.Count) { (& $fails $af) / $af.Count } else { 0 }; $rb = if ($bf.Count) { (& $fails $bf) / $bf.Count } else { 0 }
