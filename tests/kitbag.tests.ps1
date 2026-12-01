@@ -72,6 +72,15 @@ spec = importlib.util.spec_from_file_location('kitbag', sys.argv[1]); kt = impor
 tmp = Path(tempfile.mkdtemp())
 # a linked worktree reads localOnly from the main clone; a non-repo folder is its own main clone
 ok_main = kt.main_clone(str(tmp)) == str(tmp)
+# a linked worktree: the main clone from its .git file and commondir, no git start, once per process (800 git.exe per lint before)
+import subprocess
+rep, lw = tmp / 'rep', tmp / 'lw'
+subprocess.run(['git', 'init', '-q', str(rep)]); subprocess.run(['git', '-C', str(rep), '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'i'])
+subprocess.run(['git', '-C', str(rep), 'worktree', 'add', '-q', str(lw)], capture_output=True)
+calls = []; real_run = kt.run; kt.run = lambda *a, **kw: (calls.append(a), real_run(*a, **kw))[1]
+mc = [kt.main_clone(str(lw)) for _ in range(3)] + [kt.main_clone(str(rep))]
+kt.run = real_run
+ok_main = ok_main and {os.path.normcase(x) for x in mc} == {os.path.normcase(str(rep))} and not calls
 # lint measures PROSE against the linted kit's templates.md (k.dir), not the script's kit
 src = open(sys.argv[1], encoding='utf-8').read()
 ok_prose = 'writing_standards(k.dir)' in src and 'writing_standards(KIT)' not in src

@@ -53,8 +53,11 @@ Write-KitAtomic $f '{"at": "2", "n": 1}' -Volatile '"at":\s*"[^"]*"'; "volatile:
 Write-KitAtomic $f '{"at": "3", "n": 2}' -Volatile '"at":\s*"[^"]*"'; "changed:$([IO.File]::ReadAllText($f) -match '"3".*2')"
 $e0 = $Error.Count; $t = Read-KitText (Join-Path $Dir 'no-such.json'); "missing:$($null -eq $t -and $Error.Count -eq $e0)"; "text:$((Read-KitText $f) -match '"n": 2')"
 "locks:$($env:GIT_OPTIONAL_LOCKS -eq '0')"
+$cr = Join-Path $Dir 'cr'; $cw = Join-Path $Dir 'cw'; $null = git init -q $cr; $null = git -C $cr -c user.email=t@t -c user.name=t commit -q --allow-empty -m i; $null = git -C $cr worktree add -q $cw 2>&1
+$want = "$(git -C $cw rev-parse --path-format=absolute --git-common-dir)".Trim(); function git { throw 'git started' }
+"common:$((Get-KitCommonDir $cw).TrimEnd('\', '/') -eq [IO.Path]::GetFullPath($want).TrimEnd('\', '/') -and (Get-KitCommonDir $cr) -eq [IO.Path]::GetFullPath("$cr/.git"))"
 '@
-Expect-Each (Invoke-PsTest 'churn' $churnTest @((Lib), (Kd))) 'churn #: Write-KitAtomic skips same bytes (an old file: time only), a -Volatile-only change moves the file time, a change outside it writes; Read-KitText misses quietly; git probes skip optional locks' 'same', 'nested', 'volatile', 'changed', 'missing', 'text', 'locks'
+Expect-Each (Invoke-PsTest 'churn' $churnTest @((Lib), (Kd))) 'churn #: Write-KitAtomic skips same bytes (an old file: time only), a -Volatile-only change moves the file time, a change outside it writes; Read-KitText misses quietly; git probes skip optional locks; a worktree''s common git dir read from .git, no git start' 'same', 'nested', 'volatile', 'changed', 'missing', 'text', 'locks', 'common'
 # K32: cases add on a shared task merges a second agent's goals / env per item; title / change stay first-wins; a repeat adds nothing
 $dtU = Join-Path $k 'skills/crafty/devtools.py'; $sw2 = Join-Path (Kd) 'shared'; New-Item -ItemType Directory -Force $sw2 | Out-Null
 Set-JsonFile "$sw2/a.json" @{ title = 'a'; change = 'ca'; env = 'rm'; plan = @{ unit = 'x' }; checks = @(@{ id = 'S1'; goal = 'g1' }) }
