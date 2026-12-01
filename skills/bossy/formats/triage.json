@@ -1,0 +1,17 @@
+{
+ "kind": "triage",
+ "doc": "A parent's triage section (between kit:triage markers): counts, severity x verdict, the items not in this wave. Writer: bossy.ps1 track rollup (task-rollup.ps1 ConvertTo-KitTriageData); the verdict codes stay internal.",
+ "fields": {
+  "total": { "type": "number" }, "summary": { "type": "list" },
+  "counts": { "type": "list", "of": { "sev": { "type": "string" }, "fix": { "type": "scalar" }, "defer": { "type": "scalar" }, "duplicate": { "type": "scalar" }, "already": { "type": "scalar" }, "all": { "type": "scalar" } } },
+  "out": { "type": "list", "of": { "id": { "type": "string" }, "sev": { "type": "string" }, "verdict": { "type": "string" }, "reason": { "type": "text" } } }
+ },
+ "blocks": [
+  { "id": "summary", "type": "text", "gate": true, "text": "**Triage**: {{total}} = {{join:summary: · }}" },
+  { "id": "counts", "type": "table", "source": "counts", "columns": [{ "label": "Severity", "text": "{{sev}}" }, { "label": "fix", "text": "{{fix}}" }, { "label": "defer", "text": "{{defer}}" },
+   { "label": "duplicate", "text": "{{duplicate}}" }, { "label": "already fixed", "text": "{{already}}" }, { "label": "Total", "text": "{{all}}" }] },
+  { "id": "out", "type": "table", "source": "out", "head": "**Not in this wave**", "headGap": "\n", "columns": [{ "label": "Id", "text": "{{id}}" }, { "label": "Severity", "text": "{{sev}}" },
+   { "label": "Verdict", "text": "{{verdict}}" }, { "label": "Reason", "text": "{{reason}}" }] }
+ ],
+ "destinations": ["tracker-description"]
+}

@@ -1,0 +1,27 @@
+{
+ "kind": "qa-result",
+ "doc": "The QA result comment on a tested task (one line, edited in place; tracker comment kind qa-result). Writer: pokey.ps1 finalize; the counts and check ids are the tester's verdict trail.",
+ "join": "",
+ "fields": {
+  "icon": { "type": "string" }, "retest": { "type": "bool" }, "env": { "type": "string" }, "date": { "type": "string" },
+  "pass": { "type": "number" }, "total": { "type": "number" }, "fails": { "type": "list" }, "untested": { "type": "list" }, "oos": { "type": "scalar" },
+  "unproven": { "type": "list" }, "pend": { "type": "scalar" }, "late": { "type": "list" }, "defects": { "type": "list" }, "kept": { "type": "bool" },
+  "bug": { "type": "string" }, "known": { "type": "list" }, "inDoc": { "type": "bool" }, "doc": { "type": "string" }
+ },
+ "blocks": [
+  { "id": "retest", "type": "text", "needs": "retest", "text": "{{icon}} Retest of the fix ({{date}}): {{pass}} of {{total}} checks pass" },
+  { "id": "result", "type": "text", "needs": "!retest", "text": "{{icon}} Test results ({{env}}, {{date}}): {{pass}} of {{total}} checks pass" },
+  { "id": "fails", "type": "text", "source": "fails", "text": ", {{count:fails}} of this task's checks failed ({{fails}})" },
+  { "id": "untested", "type": "text", "source": "untested", "text": ", {{count:untested}} not tested ({{untested}})" },
+  { "id": "oos", "type": "text", "source": "oos", "text": ", {{oos}} out of scope" },
+  { "id": "unproven", "type": "text", "source": "unproven", "text": ", {{count:unproven}} unproven finding(s) ({{unproven}}: verify inconclusive, no request named) left to a monitoring triage, no [Bug]" },
+  { "id": "pend", "type": "text", "source": "pend", "text": ". {{pend}} check(s) are tested next in another lane" },
+  { "id": "late", "type": "text", "source": "late", "text": ". Status unchanged: {{late}} merged after this run started; retest after their deploy" },
+  { "id": "kept", "type": "text", "needs": "kept", "text": ". New defects ({{defects}}) stay in the results report (process.qaResult.newDefect none)" },
+  { "id": "bug", "type": "text", "source": "bug", "text": ". New defects ({{defects}}) moved to [Bug] task {{bug}}" },
+  { "id": "known", "type": "text", "source": "known", "text": ". Known defects seen again: {{known}}" },
+  { "id": "indoc", "type": "text", "needs": "inDoc", "text": ". Screenshots and evidence: the human testing doc in the description" },
+  { "id": "doc", "type": "text", "needs": "!inDoc", "text": ". Screenshots and evidence: {{doc}}" }
+ ],
+ "destinations": ["tracker-comment"]
+}

@@ -22,7 +22,7 @@ Exit codes: 0 ok · 1 problem (evidence check, not deployed, publish refused, ap
 Adapters (adapters/): ui-android (ui, deploys[] laneApk), annotate, deployed-checks (deployed), api-auth, report-html (the styled
   HTML report), ui-ios, media evidence (evidence).
 Sections: L32 lanes · L46 report · L166 seat · L315 api · L590 users · L743 login surfaces (parity.json login) · L776 finalize ·
-  L1321 results · L1356 retest · L1413 prepare
+  L1317 results · L1352 retest · L1409 prepare
 #>
 #Requires -Version 7
 $__verb = if ($args.Count) { [string]$args[0] } else { '' }
@@ -1274,23 +1274,19 @@ foreach ($st in @($item.subtasks)) {
       $out.subtasks += $rec; Resolve-Outcome $rec $st $pend; Save-Fin; continue
     }
     $icon = if ($allFails.Count) { '❌' } elseif ($nt -or $pend) { '⚠️' } else { '✅' }
-    $msg = "$icon " + $(if ($item.retest) { "Retest of the fix ($Date): $pass of $($mine.Count - $oos) checks pass" } else { "Test results ($(if ($item.target) { $item.target } else { $run.target }), $Date): $pass of $($mine.Count - $oos) checks pass" })
-    if ($ownFails.Count) { $msg += ", $($ownFails.Count) of this task's checks failed ($(($ownFails | ForEach-Object id) -join ', '))" }
-    if ($nt) { $msg += ", $nt not tested ($(($ntChecks | ForEach-Object id) -join ', '))" }
-    if ($oos) { $msg += ", $oos out of scope" }
-    if ($unproven.Count) { $msg += ", $($unproven.Count) unproven finding(s) ($(($unproven | ForEach-Object id) -join ', '): verify inconclusive, no request named) left to a monitoring triage, no [Bug]" }
-    if ($pend) { $msg += ". $pend check(s) are tested next in another lane" }
-    if ($rec.late.Count) { $msg += ". Status unchanged: $($rec.late -join ', ') merged after this run started; retest after their deploy" }
+    $ids = { param($xs) @($xs | ForEach-Object { "$($_.id)" }) }   # formats/qa-result.json: one line; details live in the doc
+    $qa = @{ icon = $icon; retest = [bool]$item.retest; env = "$(if ($item.target) { $item.target } else { $run.target })"; date = "$Date"; pass = $pass; total = $mine.Count - $oos
+      fails = @(& $ids $ownFails); untested = @(if ($nt) { & $ids $ntChecks }); oos = $(if ($oos) { $oos } else { '' }); unproven = @(& $ids $unproven)
+      pend = $(if ($pend) { $pend } else { '' }); late = @($rec.late | ForEach-Object { "$_" }); known = @($knownFails | ForEach-Object { "$($_.id) ($("$($_.knownBug)".Trim()))" }) }
     if ($newDefects.Count -and $canCreate) {
       $b = TrySay { Add-NewDefects $st $newDefects } 'record the new defects in the [Bug] task'
-      if ($b.none) { $msg += ". New defects ($(($newDefects | ForEach-Object id) -join ', ')) stay in the results report (process.qaResult.newDefect none)" }
-      elseif ($b.id) { $rec.bug = $b.id; $msg += ". New defects ($(($newDefects | ForEach-Object id) -join ', ')) moved to [Bug] task $($b.id)" }   # one link: the report
+      if ($b.none) { $qa.defects = @(& $ids $newDefects); $qa.kept = $true }
+      elseif ($b.id) { $rec.bug = $b.id; $qa.defects = @(& $ids $newDefects); $qa.bug = "$($b.id)" }   # one link: the report
       else { $rec.bugError = '[Bug] task could not be created'; Write-Warning "$($st.id): could not create the [Bug] task for $(($newDefects | ForEach-Object id) -join ', ')" }
     }
     elseif ($newDefects.Count) { $rec.bugError = 'no bug list configured'; Write-Warning "$($st.id): no tracker list for bug tasks (tracker.list) - task kept open" }
-    if ($knownFails.Count) { $msg += ". Known defects seen again: $(($knownFails | ForEach-Object { "$($_.id) ($("$($_.knownBug)".Trim()))" }) -join ', ')" }
-    $msg += if ($hDoc -and (Test-KitTaskDocLink $st.id) -eq $true) { '. Screenshots and evidence: the human testing doc in the description' } else { ". Screenshots and evidence: $docUrl" }   # testing doc links live only in the description
-    $text = $msg   # one line; details live in the doc
+    if ($hDoc -and (Test-KitTaskDocLink $st.id) -eq $true) { $qa.inDoc = $true } else { $qa.doc = "$docUrl" }   # testing doc links live only in the description
+    $text = Format-KitDoc qa-result $qa
     $posted = if ($reportFile) { TrySay { $null = Add-TrackerAttachment $st.id $reportFile $text; $true } "post the report on $($st.id)" }
     else { TrySay { $null = Set-TrackerKitComment $st.id 'qa-result' $text; $true } "comment on $($st.id)" }   # edits the last result comment
     $out.subtasks += $rec

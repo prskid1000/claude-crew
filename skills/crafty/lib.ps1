@@ -2,7 +2,7 @@
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
 Sections: L12 paths · L98 state · L179 config · L314 OS · L523 leases · L967 status · L1158 tracker · L1481 prior ·
-  L1500 ask bugs · L1699 git-host · L1904 kitlog · L2016 params · L2327 entry-scripts
+  L1500 ask bugs · L1701 git-host · L1906 kitlog · L2018 params · L2329 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -1528,10 +1528,8 @@ function Add-KitAskBug([string]$Ask, [string]$Key, [string]$Name, [string]$Head,
       foreach ($d in @($Defects | Where-Object { $_ })) {
         $hit = @($d.sig | Where-Object { Test-KitBugSig $hay $_ }) | Select-Object -First 1
         if ($hit) { $dup += "$($d.label) (``$hit``)" } else { $new += $d } }
-      $lines = @("Source: $Key [kit:bug:$Key]") + @($Head | Where-Object { $_ } | ForEach-Object { $_.TrimEnd() })
-      foreach ($g in @($new | ForEach-Object { "$($_.group)" } | Select-Object -Unique)) { if ($g) { $lines += "## $g" }; $lines += @($new | Where-Object { "$($_.group)" -eq $g } | ForEach-Object { "$($_.md)".TrimEnd() }) }
-      if ($dup.Count) { $lines += "**Duplicates** (already in this task, not added again): $($dup -join '; ')" }
-      $sec = $lines -join "`n`n"
+      $sec = Format-KitDoc bug-section @{ key = $Key; head = @($Head | Where-Object { $_ } | ForEach-Object { "$_".TrimEnd() }); dups = @($dup)   # formats/bug-section.json
+        groups = @(foreach ($g in @($new | ForEach-Object { "$($_.group)" } | Select-Object -Unique)) { @{ group = $g; defects = @($new | Where-Object { "$($_.group)" -eq $g } | ForEach-Object { "$($_.md)".TrimEnd() }) } }) }
       if (-not $bug.id) { return [pscustomobject]@{ section = $sec; duplicates = $dup } }
       $secs[$Key] = $sec; $null = Set-TrackerDescription $bug.id ((@($lead | Where-Object { $_ }) + @($secs.Values)) -join "`n`n")
       [pscustomobject]@{ id = $bug.id; url = (Get-TrackerUrl $bug.id); action = $(if ($Id -and $bug.id -eq $Id) { 'updated' } else { 'appended' }); duplicates = $dup }
@@ -1671,6 +1669,11 @@ function Get-KitUtcTicks($At) { try { ([datetimeoffset]"$At").UtcTicks } catch {
 # templates.md decisions: one Decisions item per decision "<short id> · <question> → <answer> · <by> <MM-dd>" (resolved),
 # a pending ask unresolved, an OLDER answer the same question, -Supersedes or "supersedes dec-<nnnn>" replaced -> "superseded by <id>"
 function Format-KitDecisionItems($Rows, [string]$Link, [string]$Task) {
+  $its = @(ConvertTo-KitDecisionData $Rows $Link $Task); if (-not $its.Count) { return }
+  $tx = Format-KitDoc -Many @($its | ForEach-Object { @{ kind = 'decision-item'; data = $_ } })   # formats/decision-item.json
+  for ($i = 0; $i -lt $its.Count; $i++) { [pscustomobject]@{ text = $tx[$i]; done = $its[$i].state -ne 'open' } }
+}
+function ConvertTo-KitDecisionData($Rows, [string]$Link, [string]$Task) {
   $ans = @($Rows | Where-Object { $_.status -eq 'answered' -and $_.answer }); $sup = @{}; $tk = @{}; foreach ($r in $ans) { $tk["$($r.id)"] = Get-KitUtcTicks $r.at }
   foreach ($r in $ans) {
     $ids = @($r.supersedes) + @([regex]::Matches("$($r.answer)", '(?i)\bsupersedes\s+((?:dec|envfix)-[a-z0-9]+(?:-[a-z0-9]+)*|d-\d{14}-[\w-]+)') | ForEach-Object { $_.Groups[1].Value })
@@ -1683,10 +1686,9 @@ function Format-KitDecisionItems($Rows, [string]$Link, [string]$Task) {
   $a = { param($r) ("$($r.answer)" -replace '\s*\([\w ]+,? \d{4}-\d\d-\d\d(?: \d\d:\d\d)?\)', '' -replace '\([\w ]+,? \d{4}-\d\d-\d\d(?: \d\d:\d\d)?;\s*', '(').Trim() }   # "(owner, <date>)": the item says both
   foreach ($r in @($Rows | Where-Object { $_.status -eq 'pending' -or ($_.status -eq 'answered' -and $_.answer) })) {
     $f = $sup["$($r.id)"]; $hop = 0; while ($sup.ContainsKey("$f") -and $hop++ -lt 20) { $f = $sup["$f"] }
-    $tail = if ($r.status -eq 'pending') { "open · asked $(& $day $r)" } elseif ($f) { "superseded by $(& $sid $f)" } else { "$(& $a $r) · $(if ($r.by) { $r.by } else { 'owner' }) $(& $day $r)" }
-    [pscustomobject]@{ text = "$(& $sid $r.id) · $(& $q $r) → $tail"; done = $r.status -ne 'pending' }
-  }
-  if ($Link) { [pscustomobject]@{ text = "plan · $Link"; done = $true } }
+    @{ id = "$(& $sid $r.id)"; question = "$(& $q $r)"; state = $(if ($r.status -eq 'pending') { 'open' } elseif ($f) { 'superseded' } else { 'answered' }); day = "$(& $day $r)"
+      newer = $(if ($f) { "$(& $sid $f)" } else { '' }); answer = "$(& $a $r)"; by = $(if ($r.by) { "$($r.by)" } else { 'owner' }) } }
+  if ($Link) { @{ state = 'plan'; link = $Link } }
 }
 # blocking decisions as ONE native question call (AskUserQuestion: 4 questions, 4 options, header <= 12 chars)
 function ConvertTo-KitAskPayload($Decisions, [int]$Max = 4) {

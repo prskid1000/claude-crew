@@ -1,0 +1,44 @@
+{
+ "points": [
+  10,
+  50,
+  90
+ ],
+ "data": {
+  "merged": {
+   "event": "merged",
+   "n": 3
+  },
+  "deployed": {
+   "event": "deployed",
+   "env": "stage",
+   "n": 3
+  },
+  "closed": {
+   "event": "closed",
+   "n": 2
+  },
+  "parent": {
+   "event": "parent-closed",
+   "subtasks": [
+    "[Store / x](https://t/S1)",
+    "Chat more (S2)"
+   ],
+   "n": 2
+  }
+ },
+ "golden": {
+  "merged@10:markdown": "All 3 subtasks merged: delivery status in the description.",
+  "merged@50:markdown": "All 3 subtasks merged: delivery status in the description.",
+  "merged@90:markdown": "All 3 subtasks merged: delivery status in the description.",
+  "deployed@10:markdown": "All 3 subtasks deployed to stage: delivery status in the description.",
+  "deployed@50:markdown": "All 3 subtasks deployed to stage: delivery status in the description.",
+  "deployed@90:markdown": "All 3 subtasks deployed to stage: delivery status in the description.",
+  "closed@10:markdown": "All 2 subtasks closed.",
+  "closed@50:markdown": "All 2 subtasks closed.",
+  "closed@90:markdown": "All 2 subtasks closed.",
+  "parent@10:markdown": "All 2 subtasks closed: parent closed.\n- [Store / x](https://t/S1)\n- Chat more (S2)",
+  "parent@50:markdown": "All 2 subtasks closed: parent closed.\n- [Store / x](https://t/S1)\n- Chat more (S2)",
+  "parent@90:markdown": "All 2 subtasks closed: parent closed.\n- [Store / x](https://t/S1)\n- Chat more (S2)"
+ }
+}
