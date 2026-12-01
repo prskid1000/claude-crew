@@ -19,8 +19,9 @@ asks); a foundation (no human-facing change) has no human testing doc.
 **Load first:** `<kit>/skills/crafty/SKILL.md` and follow its steps 0-9 (step 0 prints your lessons: `bossy.ps1 learn -Read
 -Skill crafty -Phase <your PHASE> -Project <repos>`); `<kit>/skills/envy/SKILL.md` at steps 2 and 5. Then the brief named in your
 task, with anything appended at its bottom and its `<brief>.contracts.md`. The brief wins where they differ.
-**Reads:** AGENTS.md "File inspection". Evidence links (videos, screenshots): `pokey.ps1 evidence index <link>` first;
-frames `unread: run vidy` -> spawn `vidy` (R19) with the task, its testing doc and your question; use its report.
+**Reads:** AGENTS.md "File inspection" (tool output files too). Evidence links (videos, screenshots): `pokey.ps1
+evidence index <link>` first; frames `unread: run vidy` -> spawn `vidy` (R19) with the task, its testing doc
+and your question; use its report.
 
 Non-negotiables:
 - **1. Investigate BEFORE any edit, time-boxed** (crafty step 2; `budget.investigateMinutes`): logic, history, tests (disabled
@@ -32,9 +33,10 @@ Non-negotiables:
   `board msg` the holder, never collide; release each lease the step its use ends (env after the local loop, phone after
   app checks, tab `s.done()` after UI checks); at the end `bossy.ps1 release -Agent <your id>` (backstop: lane, env, GPU,
   build, tabs; leave and the workflow repeat it), stop your monitors and background shells (crafty Rules), then `leave`.
-- **Budget and checkpoints:** crafty Rules "Checkpoint", `board beat` after each (KIT PAUSE: AGENTS.md "Pause"); code done ->
-  the step-5 local loop before any handoff; HANDOFF -> `crafty.ps1 checkpoint -Agent <id> ... -Brief <its path> -Notes '<one
-  line>'`, WIP commit, `board leave -Handoff <brief>`, return `handoff` = that path and stop (a fresh agent continues).
+- **Budget and checkpoints:** crafty Rules "Checkpoint", `board beat` after each (KIT PAUSE: obey (AGENTS.md "Pause"));
+  code done -> the step-5 local loop before any handoff; HANDOFF -> `crafty.ps1 checkpoint -Agent <id> ... -Brief <its path>
+  -Notes '<one line>'`, WIP commit, `board leave -Handoff <brief>`, return `handoff` = that path and stop (a fresh agent
+  continues).
 - A leased pool slot (`crafty.ps1 wt lease`), never a main checkout; `wt commit` only; builds, tests, dev servers, Docker / WSL:
   crafty Rules "Gate", "Builds".
 - Bugs are reproduced on the local env before the fix; every testing goal passes on the local env (no local env: crafty
