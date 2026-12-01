@@ -36,8 +36,8 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
 Sections: L43 init · L54 board · L270 budget · L300 launch · L545 recover · L634 pause · L645 resume · L712 program · L740 param ·
-  L746 track · L1138 supervise · L1488 report · L1568 audit · L1628 storage · L1631 bugbrief · L1633 cleanup · L1720 learn ·
-  L1749 decide · L1926 health · L1993 setup
+  L746 track · L1138 supervise · L1489 report · L1569 audit · L1629 storage · L1632 bugbrief · L1634 cleanup · L1721 learn ·
+  L1750 decide · L1927 health · L1994 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -1155,7 +1155,8 @@ $liveLabels = New-Object System.Collections.ArrayList; $runningLabels = New-Obje
 $flags = New-Object System.Collections.ArrayList; $lines = New-Object System.Collections.ArrayList
 # $what stays whole for dedupe and -Ack
 $actSec = @{}; $lastWithin = @{ n = $null }; function Set-ActSection($lvl, $what) { $sn = if ($kitSweep.cur) { $kitSweep.cur } else { $lastWithin.n }; if ($lvl -eq 'ACT' -and $sn) { $actSec[(Get-KitFlagKey $what)] = $sn } }   # a skipped section keeps its ACTs (Add-KitActObs)
-function Flag($lvl, $what, $action, $cols) { Set-ActSection $lvl $what; [void]$flags.Add([pscustomobject](@{ level = $lvl; what = $what; action = $action } + $(if ($cols) { $cols } else { @{} }))) }
+function Flag($lvl, $what, $action, $cols) { if ($lvl -eq 'WATCH' -and ($fw = Get-KitStep 'steps.flags.watch') -ne 'on') { if ($fw -eq 'off') { return }; $lvl = 'INFO' }   # ACT stays
+  Set-ActSection $lvl $what; [void]$flags.Add([pscustomobject](@{ level = $lvl; what = $what; action = $action } + $(if ($cols) { $cols } else { @{} }))) }
 function L($s) { [void]$lines.Add($s) }
 $lk = Join-Path (Get-KitPath cache -Create) 'supervise.lock'
 Start-KitSweepMemo; $me = Get-SuperviseOwner $Session; Update-KitCoordinatorBeat   # the registry: this session's coordinator row stays live

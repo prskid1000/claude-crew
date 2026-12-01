@@ -1126,7 +1126,7 @@ foreach ($__src in @($script:KitVocab.statuses, (Get-KitSetting 'tracker.statuse
 # in-test, in test -> inTest
 function ConvertTo-TrackerStatusKey([string]$Status) { $n = $Status -replace '[\s_-]'; foreach ($k in @($__trStatus.Keys)) { if ($k -ieq $n) { return $k } }; $Status }
 function Resolve-TrackerStatus([string]$Status, [string]$Scope) { $k = ConvertTo-TrackerStatusKey $Status; if ($__trStatus.Contains($k)) { "$(@(Get-KitRoleNames $k $Scope)[0])" } else { $Status } }   # '' = the status is off
-function Test-TrackerStatusOff([string]$Status) { $k = ConvertTo-TrackerStatusKey $Status; $__trStatus.Contains($k) -and -not @($__trStatus[$k]).Count }
+function Test-TrackerStatusOff([string]$Status) { $k = ConvertTo-TrackerStatusKey $Status; ($__trStatus.Contains($k) -and -not @($__trStatus[$k]).Count) -or (Get-KitStep "steps.tracker.$k") -eq 'off' }   # null role or steps.tracker.<role> off
 function Test-TrackerStatus([string]$Status, [string[]]$Logical, [string]$Scope) { $k = Get-TrackerStatusKey $Status $Scope; [bool]($k -and @($Logical | Where-Object { $_ -ieq $k }).Count) }
 # one line that reads as a file path: a drive / ./ / ~/ / UNC start, or one word ending .md / .txt / .json
 function Test-KitPathLike([string]$s) { $t = "$s".Trim(); $t -and $t -notmatch '[\r\n]' -and $t -notmatch '^\w+://' -and ($t -match '^(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|~[\\/]|\\\\)' -or ($t -notmatch '\s' -and $t -match '(?i)\.(md|txt|json)$')) }
