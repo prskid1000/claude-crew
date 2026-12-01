@@ -1831,16 +1831,39 @@ def key_areas(kit, texts, path, mb, cap):
     why.append(f"{path}: {len(names)} changed key(s): " + ('; '.join(f"{k} -> {','.join(sorted(s))}" for k, s in sorted(names.items())) or 'no area names them'))
     return picked, why
 
+DOC_NAME = r'(?:(?:[\w.-]+/)*[\w.-]+\.md(?:#[\w-]+)?|\b(?:README|AGENTS|ROUTER|LESSONS|SETUP|CLAUDE|STATE)\b)'
+POINTER = re.compile(r'\[[^\]\n]*\]\([^)\n]*\)|' + DOC_NAME + r'''(?:[ \t]*,?[ \t]*("{1,2}|')[^"'\n]{1,60}\1|[ \t]+[A-Z][\w-]*(?:[ \t]+[a-z][\w-]*){0,2})*''')
+
+def pointer_edit(kit, mb, path):
+    """The pointers (markdown links, doc names with their quoted or titled section) a diff changes when it changes nothing else
+    (each changed line equals its old side once they are masked), else None."""
+    out = git(kit, '-c', 'core.quotepath=off', 'diff', '-U0', '--no-renames', mb, '--', path)[1] if mb else ''
+    old = [ln[1:] for ln in out.split('\n') if ln.startswith('-') and not ln.startswith('---')]
+    new = [ln[1:] for ln in out.split('\n') if ln.startswith('+') and not ln.startswith('+++')]
+    def bare(x):   # pointers out (with up to 2 words after one, an emptied bracket or separator), spacing collapsed
+        s = re.sub(r'\(\s*[;,]?\s*\)|\s*[;,]\s*(?=\))', '', re.sub(r'\x00(?:[ \t]+[a-z][\w-]*){0,2}', '', POINTER.sub('\x00', x)))
+        return re.sub(r'\s+([:;,.)])', r'\1', re.sub(r'\s+', ' ', s)).strip()
+    mask = lambda ls: sorted(bare(x) for x in ls)
+    if not new or len(old) != len(new) or mask(old) != mask(new):
+        return None
+    return {m.group(0) for x in old + new for m in POINTER.finditer(x)}
+
 def pick_areas(kit, data, texts, path, mb, r=None):
     """([area], [why line]) to run for one changed file: the areas naming it or its graph neighbours (impact depth 1); a hub (more than
     kitTests.maxAreas of them) narrows to its changed functions: diff hunks -> the functions holding them -> the areas naming those, their
-    direct callers and the verbs they serve. A doc: only the areas naming it; kit.example.json: its changed keys (key_areas). A non-.md
+    direct callers and the verbs they serve. A doc, or a code file whose diff only rewrites pointers (pointer_edit): only the areas
+    naming it (over the cap: those quoting a changed pointer); kit.example.json: its changed keys (key_areas). A non-.md
     file or hunk no area names: a WARN line (add a case to the area that owns it)."""
     cap = int(kit_param('kitTests.maxAreas'))
     if (m := BUNDLE_SRC.match(path)):   # a workflow source: the areas of its bundle (rebuilt in the same change: lint BUNDLE-STALE)
         return pick_areas(kit, data, texts, f'workflows/{m.group(1)}.js', mb)
     if osp.basename(path) == 'kit.example.json':
         return key_areas(kit, texts, path, mb, cap)
+    if not is_doc(path) and (ptr := pointer_edit(kit, mb, path)) is not None:   # a pointer rewrite runs no code: the areas naming the file, else those quoting a pointer
+        na = named_areas(texts, path)
+        if len(na) > cap:
+            na = sorted(a for a, t in area_texts(texts).items() if any(p in t for p in ptr) or AREA_RX.match(path) and f'tests/{a}.tests.ps1' == path)[:cap]
+        return na, [f'{path}: pointer-only edit ({len(ptr)} pointer(s)): {len(na)} area(s) ' + ('name it or quote a pointer' if na else '(lint checks the pointers)')]
     graph = [] if is_doc(path) else (r or impact(data, path, 1, texts))['areas']   # a doc's graph reaches most of the suite
     whole = sorted(set(graph) | set(named_areas(texts, path)))
     if len(whole) <= cap:

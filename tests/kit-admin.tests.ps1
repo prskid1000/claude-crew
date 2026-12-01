@@ -124,6 +124,9 @@ $pkGate = if ($pkP -match 'for area\(s\) (.+?): pwsh') { (@($Matches[1] -split '
 $pkNm = @($pkFa['tests/naming.tests.ps1']); $pkKx = @($pkFa['skills/crafty/kit.example.json'])
 Expect "kit-admin: flow --impact-diff picks a hub's changed function's areas, a test file's area, a kit.example.json key's areas; the push gate asks that pick (hub $($pkHub -join ',') · test $($pkNm -join ',') · key $($pkKx -join ',') · gate same $($pkGate -eq ((@($pkJ.areas) | Sort-Object) -join ',')))" ($pkHub -contains 'guard' -and $pkHub.Count -le 20 -and @($pkJ.why -match '^skills/crafty/crafty\.ps1: hub \(\d+ areas').Count -and $pkNm -contains 'naming' -and $pkNm.Count -le 10 -and $pkKx.Count -and $pkKx.Count -le 10 -and $pkGate -eq ((@($pkJ.areas) | Sort-Object) -join ','))
 git -C $kc checkout -q main; git -C $kc branch -qD kit/pick
+# a pointer-only rewrite in a hub (a README pointer: 77 areas once): only the areas quoting a changed pointer
+[IO.File]::WriteAllText($pkCr, $pkT.Replace('README "Adapters"', 'docs/reference/adapters.md')); $ptJ = & $py -X utf8 $KT flow $kc --impact-diff --json 2>$null | Select-Object -Last 1 | ConvertFrom-Json; git -C $kc checkout -q -- skills/crafty/crafty.ps1
+Expect "kit-admin: flow --impact-diff on a pointer-only edit picks only the areas quoting the pointer ($(@($ptJ.areas) -join ',') | $(@($ptJ.why) -join ' '))" (@($ptJ.areas).Count -and -not @($ptJ.areas | Where-Object { $_ -notin 'adapters', 'sessions', 'kit-admin' }).Count -and @($ptJ.why -match '^skills/crafty/crafty\.ps1: pointer-only edit').Count)
 # kitty-kit-5: no merge-base (no origin/main): the working-tree diff against HEAD, with a WARN; never exit 2
 Add-Content (Join-Path $kc 'tests/naming.tests.ps1') '# probe2'; $nbO = @(& $py -X utf8 $KT flow $kc --impact-diff --base no/such --json 2>&1); $nbC = $LASTEXITCODE; git -C $kc checkout -q -- tests/naming.tests.ps1
 $nbJ = try { $nbO[-1] | ConvertFrom-Json } catch { $null }

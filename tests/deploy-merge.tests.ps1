@@ -184,11 +184,14 @@ $rxBud = 'not checked \(time budget\) \('; $rxOf = 'mark-in-test: 1 of \d+ task\
 $script:viewed = @(); $pq2 = Invoke-MarkInTest -BudgetSec 1 | Out-String
 $rxPg = '(?m)^PAGE  \d+ task\(s\) left in this sweep \(page 1, 1 done; cursor intest-cursor-all-dry\.json\): run deploy intest again'; "page:$($script:viewed[0] -and $script:viewed[0] -notin $pv1 -and $pq1 -match $rxPg)"
 $cfa = Join-Path (Get-KitPath deploys) 'intest-cursor-all-dry.json'; $cf0 = Get-Content $cfa -Raw; $null = Invoke-MarkInTest -Task old3 | Out-String; "keep:$((Get-Content $cfa -Raw) -eq $cf0)"   # a -Task run keeps the pages
+# -Tasks (alias): only those, no trackerLists read
+$gkvO = ${function:Get-KitValue}; ${function:Get-KitValue} = { param($kk, $dd) if ($kk -eq 'trackerLists') { @('L1') } else { & $gkvO $kk $dd } }; function Get-TrackerOwner { 'me' }; function Get-TrackerTasks { $script:listed++; @() }
+$script:listed = 0; $script:viewed = @(); $tsq = Invoke-Deploy intest -Tasks old3 | Out-String; "tasks:$($script:listed -eq 0 -and ($script:viewed -join ',') -eq 'old3' -and $tsq -match 'SKIP  old3')"; ${function:Get-KitValue} = $gkvO
 # a tracker with no promoted / review role (tracker.statuses.<role> null): merged work waits in inProgress, the source role
 function Test-TrackerStatusOff($s) { $s -in 'promoted', 'review' }; $tq2 = Invoke-MarkInTest -Task old3 | Out-String; "minimal:$($tq2 -notmatch 'SKIP  old3  status')"
 '@
 $itR = Invoke-PsTest 'intest-gone' $it @($O);Expect 'deploy intest: one progress line per task on stderr' (@($itR -match '^intest \d+s task 1/').Count -gt 0)
-Expect-Each $itR 'deploy intest -Apply: a task deleted in the tracker is skipped, reported and dropped; the rest go on; candidates = tracked tasks promoted in -Days, -Task any (SKIP line), -Mrs only their tasks; pages by cursor; no promoted / review role: inProgress is the source (#)' @('gone', 'scope', 'task', 'mrs', 'budget', 'page', 'keep', 'minimal')
+Expect-Each $itR 'deploy intest -Apply: a task deleted in the tracker is skipped, reported and dropped; the rest go on; candidates = tracked tasks promoted in -Days, -Task any (SKIP line), -Mrs only their tasks; pages by cursor; no promoted / review role: inProgress is the source; -Tasks reads no list (#)' @('gone', 'scope', 'task', 'mrs', 'budget', 'page', 'keep', 'tasks', 'minimal')
 # 2026-11-25: ~188 tasks paged 13 a call, never converging: -Env / -Mrs check only the deployed tasks; the full sweep ends in few pages
 $sw = @'
 $env:KIT_TRACKER_TYPE = 'none'

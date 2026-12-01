@@ -7,6 +7,8 @@ dot-sourced by bossy.ps1 (skills/bossy/adapters/).
   bossy.ps1 track rollup -Status (-Task <parent> | -All) [-Apply]   parent status = its least advanced open subtask (lib.ps1 Sync-TrackerParent, also run on
     every status set and subtask create); dry run unless -Apply; a closed parent with an open subtask reopens
   bossy.ps1 track forget-item -Task <id> -Item <code>[,<code>]   items deleted on the tracker stay deleted (task state itemsDropped)
+  bossy.ps1 track links -Task <id> | [-Since 7d] [-Apply]   a task's tracked MRs as one line of its description's links block
+    (<!-- kit:mrs -->, after the doc lines; track add, devtools.py merge / finish write it); no -Task: a dry-run list unless -Apply
 Reads: task state (.state/tasks: track), the git host (Invoke-HostVerb mr.get / mr.url; merged MRs cached for good),
 the deploy log, the tracker (parent + its subtasks, one view per read). Writes (tracker adapter, only on a diff): the parent
 description between <!-- kit:delivery --> / <!-- kit:triage --> markers, the parent's "Items" checklist (one per subtask, crafty adapters/task-items.ps1
@@ -16,7 +18,7 @@ An item ticks only when done: its MRs merged, no open fix-round MR naming it, no
 an area not delivered); else unticked with ' · <reason>'; checklists are pruned of stale kit lines and repeats.
 Every subtask closed: the rollup closes the parent, one comment links the subtasks; a reopened parent rolls up again.
 No read while nothing local changed and track.rollupMinutes (30) has not passed: an unchanged run makes 0 calls.
-Sections: L24 triage · L73 render · L145 rollup · L258 items · L312 close
+Sections: L26 triage · L75 render · L147 rollup · L260 items · L314 mrlinks · L338 close
 Exit codes: 0 ok · 1 no item table in -From · 2 usage.
 #>
 #Requires -Version 7
@@ -307,6 +309,30 @@ function Update-KitTaskItems([string]$Task, $T, [switch]$Force) {
   $null = Set-KitItemsChecklist $Task $items; $fin = -not @($items | Where-Object { -not $_.done }).Count
   Update-KitTaskIndex $Task { param($y) $y.itemsSig = $sig; $y.itemsFrom = 'desc'; $y.itemIds = $ids; $y.itemDesc = $dsc; $y.itemsMrs = $mc; $y.itemsFinal = $fin; $y.heldNote = $hn }
   "items ${Task}: $(@($items | Where-Object done).Count)/$($items.Count) done"
+}
+
+# ---- mrlinks: a task's tracked MRs on the task itself, any tracker (describe verb; checklist-less trackers keep the same section form)
+function Format-KitTaskMrLine($Refs) {
+  $w = [string]$(if ("$(Get-KitMember $script:KitVocab.mrWord $script:HostType)") { Get-KitMember $script:KitVocab.mrWord $script:HostType } else { 'MR' })   # vocab.json mrWord: PR off GitLab
+  $ls = @(@($Refs) | Where-Object { $_ } | ForEach-Object { Format-KitMrLink "$_" } | Where-Object { $_ }); if ($ls.Count) { "**${w}s:** $($ls -join ' · ')" } }
+function Update-KitTaskMrLinks([string]$Task, [switch]$DryRun) {
+  $refs = @(Get-KitTrackRefs (Read-KitTracking).tasks[$Task].mrs); if (-not $refs.Count) { return '' }
+  Clear-TrackerMemo $Task; $t = Get-TrackerTask $Task; if (-not $t.name) { return "MRLINKS ${Task}: tracker read failed, nothing written" }
+  $d = "$($t.description)" -replace "`r`n", "`n"; $nd = Set-KitDescSection $d 'mrs' (Format-KitTaskMrLine $refs); if ($nd -eq $d) { return '' }
+  if ($DryRun) { return "MRLINKS ${Task}: would link $($refs -join ', ')" }
+  try { $null = Set-TrackerDescription $Task $nd -Resolved; "MRLINKS ${Task}: $($refs -join ', ')" } catch { "MRLINKS ${Task}: FAILED $("$_".Split("`n")[0])" }
+}
+# the backfill: every task tracked (created, reopened or done) since -Since whose description lacks its MR line; -Apply writes
+function Invoke-KitTaskMrLinks([string]$Task, [string]$Since = '7d', [switch]$Apply) {
+  if ($Task) { return (Update-KitTaskMrLinks $Task) }   # one named task: written (track add, devtools.py merge / finish)
+  if (-not $Since) { $Since = '7d' }; if ($Since -notmatch '^(?<n>\d+)(?<u>[hd])$') { 'usage: bossy.ps1 track links [-Task <id> | -Since <n>h|<n>d] [-Apply]'; exit 2 }
+  $from = (Get-Date).AddHours([double]$Matches.n * $(if ($Matches.u -eq 'd') { -24 } else { -1 })); $n = 0
+  foreach ($o in @((Read-KitTracking).tasks.Values | Where-Object { @($_.mrs | Where-Object { $_ }).Count })) {
+    $at = @('created', 'reopenedAt', 'doneAt', 'mergedSeenAt' | ForEach-Object { try { [datetime]"$($o[$_])" } catch { } } | Where-Object { $_ } | Sort-Object -Descending)
+    if (-not $at.Count -or $at[0] -lt $from) { continue }
+    $r = Update-KitTaskMrLinks "$($o.task)" -DryRun:(-not $Apply); if ($r) { $r; $n++ }
+  }
+  "track links: $n task(s) $(if ($Apply) { 'linked' } else { 'to link (dry run; -Apply writes)' }) since $Since"
 }
 
 # ---- close: every subtask in the tracker's closed status -> the rollup closes the parent; one comment links the subtasks

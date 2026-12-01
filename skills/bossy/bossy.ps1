@@ -16,6 +16,7 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
     | rollup -Task <parent> [-From <brief dir>]   parent's delivery + triage sections, subtask Items checklists
     | rollup -Status (-Task <parent> | -All) [-Apply]   parent status = its least advanced open subtask (dry run unless -Apply)
     | forget-item -Task -Item <codes>   items removed from a task's checklist on purpose: never written back
+    | links [-Task] [-Since 7d] [-Apply]   MRs into the links block (no -Task: backfill, dry run)
     | remove -Task -Mrs [-Reason]   a wrongly attached MR off the task (kept in its removed list; add -Mrs re-attaches)
     | route -From <failed / [Bug] task> -To <task | run> [-Items <check ids>] [-Mrs]   fixed in that wave: its new MRs join, all merged -> promoted
   supervise [-AutoFix] [-Brief] [-Json] [-Takeover] [-Session] | -Ack '<flag start>' [-Reason]   heartbeat
@@ -35,9 +36,9 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   backup-local -Out <file> | restore-local -In <file>   local files + .state in one encrypted zip (usage: adapters/setup-check.ps1 header)
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
-Sections: L43 init · L54 board · L270 budget · L300 launch · L545 recover · L634 pause · L645 resume · L712 program · L740 param ·
-  L746 track · L1139 supervise · L1490 report · L1570 audit · L1630 storage · L1633 bugbrief · L1635 cleanup · L1722 learn ·
-  L1751 decide · L1928 health · L2005 setup
+Sections: L44 init · L55 board · L271 budget · L301 launch · L546 recover · L635 pause · L646 resume · L713 program · L741 param ·
+  L747 track · L1141 supervise · L1492 report · L1572 audit · L1632 storage · L1635 bugbrief · L1637 cleanup · L1724 learn ·
+  L1753 decide · L1930 health · L2007 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -772,7 +773,7 @@ function NormRef($r) {
 }
 function ConvertTo-MrRef([string]$m) { if ($u = ConvertFrom-MrUrl $m) { "$(($u.repo -split '/')[-1])!$($u.n)" } else { $m.Trim() -replace '^[\w./-]+/(?=[\w.-]+!\d+$)' } }   # group/repo!n too
 function Invoke-Track {
-param([Parameter(Position = 0)][ValidateSet('add', 'run', 'show', 'status', 'rebuild', 'ignore', 'remove', 'rollup', 'forget-item', 'route')][string]$Action = 'show', [string]$Reason, [string]$From, [string]$To, [Alias('Items')][string[]]$Item = @(), [switch]$Rebuild, [switch]$Force, [string]$Task, [Alias('Mr')][string[]]$Mrs = @(), [string]$OnMerged = 'promoted', [switch]$Quiet, [switch]$Discover, [string[]]$MergeAfter = @(), [string]$Wave, [switch]$Detail, [string]$HoldPromotion, [switch]$Status, [switch]$All, [switch]$Apply, [string]$Area)
+param([Parameter(Position = 0)][ValidateSet('add', 'run', 'show', 'status', 'rebuild', 'ignore', 'remove', 'rollup', 'forget-item', 'route', 'links')][string]$Action = 'show', [string]$Since, [string]$Reason, [string]$From, [string]$To, [Alias('Items')][string[]]$Item = @(), [switch]$Rebuild, [switch]$Force, [string]$Task, [Alias('Mr')][string[]]$Mrs = @(), [string]$OnMerged = 'promoted', [switch]$Quiet, [switch]$Discover, [string[]]$MergeAfter = @(), [string]$Wave, [switch]$Detail, [string]$HoldPromotion, [switch]$Status, [switch]$All, [switch]$Apply, [string]$Area)
 $ErrorActionPreference = 'SilentlyContinue'
 if ($Rebuild) { $Action = 'rebuild' }
 if ($Action -eq 'status') { $Action = 'show' }   # agents typed status 3x (retro tidy-6)
@@ -889,8 +890,8 @@ function RouteRefs($rt) {
     else { @((Read-KitTracking).tasks["$($rt.to)"].mrs) }
   @(@($rr) | ForEach-Object { NormRef $_ } | Where-Object { $_ } | Select-Object -Unique)
 }
-# MR links: the task's Items checklist (adapters/task-rollup.ps1), no MRs comment
-function Set-KitTaskMrItems($id) { if ($fn = Get-Command Update-KitTaskItems -ErrorAction Ignore) { try { $null = & $fn $id (Get-TrackerTask $id) -Force } catch { Write-Warning "Items of ${id} not updated: $_" } } }
+# MR links: Items checklist + links block (adapters/task-rollup.ps1), no MRs comment
+function Set-KitTaskMrItems($id) { if ($fn = Get-Command Update-KitTaskItems -ErrorAction Ignore) { try { $null = & $fn $id (Get-TrackerTask $id) -Force; Update-KitTaskMrLinks $id } catch { Write-Warning "Items of ${id} not updated: $_" } } }
 switch ($Action) {
   'rebuild' { Invoke-TrackRebuild }
   'add' {
@@ -1119,6 +1120,7 @@ switch ($Action) {
   }
   'rollup' { Invoke-TaskRollup -Task $Task -From $From -Quiet:$Quiet -Status:$Status -All:$All -Apply:$Apply }
   'forget-item' { Invoke-KitForgetItems -Task $Task -Item $Item }
+  'links' { Invoke-KitTaskMrLinks (NormTask $Task) $Since -Apply:$Apply }
 }
 }
 

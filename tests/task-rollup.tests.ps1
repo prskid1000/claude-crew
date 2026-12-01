@@ -230,5 +230,22 @@ Expect "parent status (tracker none): follows its open subtasks on every status 
 Expect "parent status: a new subtask reopens a closed parent (to the child's status) and pulls an in-test parent back to open; a closed child's reopen (a new round: -Back) reopens it" ((& $sv 't6') -eq 'open' -and (& $sv 't7') -eq 'open' -and (& $sv 't8') -eq 'in progress')
 Expect "track rollup -Status: dry run lists and writes nothing; -Apply reopens the closed parent ($(& $sv 'dry') | $(& $sv 'app'))" ((& $sv 'dry') -match '^closed\|' -and (& $sv 'dry') -match 'to change \(dry run' -and (& $sv 'app') -match '^open\|SET parent \S+: closed -> open' -and (& $sv 'app') -match '1 changed')
 Expect "parent status: a subtask status the kit does not know -> the parent is left alone ($(& $sv 'unk'))" ((& $sv 'unk') -eq 'open')
+# track links: tracked MRs into the links block (tracker none = any tracker's describe), after the doc lines; backfill by -Since
+$ml = Invoke-PsTest mrlinks @'
+$env:KIT_TRACKER_TYPE = 'none'; . $args[0]; . $args[1]; $ErrorActionPreference = 'Stop'
+function Invoke-HostVerb([string]$Verb, [hashtable]$A) { if ($Verb -eq 'mr.url') { "https://git.test/$($A.repo)/-/merge_requests/$($A.n)" } }
+function Mk($n, $ds) { (__TrA 'create' @{ name = $n; description = $ds }).id }
+$t = Mk 'New' "**Testing doc (human):** [open](https://h)`n`nThe owner's words."; $o = Mk 'Old' 'Old words.'; $u = Mk 'NoMr' 'x'
+Update-KitTaskIndex $t { param($x) $x.track = @{ task = $t; mrs = @('api-repo!7', 'web-repo!3'); created = (Get-Date).AddDays(-1).ToString('o') } }
+Update-KitTaskIndex $o { param($x) $x.track = @{ task = $o; mrs = @('api-repo!2'); created = (Get-Date).AddDays(-30).ToString('o') } }
+Update-KitTaskIndex $u { param($x) $x.track = @{ task = $u; mrs = @(); created = (Get-Date).ToString('o') } }
+"dry:$(@(Invoke-KitTaskMrLinks) -join '|')"; "same:$((Get-TrackerTask $t).description -replace "`n", '\n')"
+"app:$(@(Invoke-KitTaskMrLinks -Apply) -join '|')"; "desc:$((Get-TrackerTask $t).description -replace "`n", '\n')"
+"again:$(Update-KitTaskMrLinks $t)|$(@(Invoke-KitTaskMrLinks -Since 60d) -join '|')"; "old:$((Get-TrackerTask $o).description)"
+'@ @((Join-Path $k 'skills/crafty/crafty.ps1'), $ad)
+$mv = { param($key) "$(@($ml | Where-Object { "$_" -like "${key}:*" })[0])".Substring($key.Length + 1) }
+Expect "track links: dry run lists only tasks tracked within -Since that have MRs, writes nothing ($(& $mv 'dry'))" ((& $mv 'dry') -match '^MRLINKS \S+: would link api-repo!7, web-repo!3\|track links: 1 task\(s\) to link \(dry run' -and (& $mv 'same') -notmatch 'kit:mrs')
+Expect "track links -Apply: one MRs line after the doc lines, owner text kept; a second run writes nothing; older tasks only by a wider -Since ($(& $mv 'desc') | $(& $mv 'again'))" ((& $mv 'desc') -match '^\*\*Testing doc \(human\):\*\* \[open\]\(https://h\)\\n\\n<!-- kit:mrs -->\\n\*\*MRs:\*\* \[api-repo!7\]\(https://git\.test/[^)]*api-repo/-/merge_requests/7\) · \[web-repo!3\]\([^)]+/3\)\\n<!-- /kit:mrs -->\\n\\nThe owner''s words\.$' -and
+  (& $mv 'again') -match '^\|MRLINKS \S+: would link api-repo!2\|track links: 1 task' -and (& $mv 'old') -eq 'Old words.')
 Remove-TestKit $k
 Complete-Tests

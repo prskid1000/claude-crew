@@ -2,7 +2,7 @@
 deploys.ps1: the deploy batch of bossy E5, dot-sourced by bossy.ps1 (skills/bossy/adapters/).
   bossy.ps1 deploy plan [-Env <target>] [-Json] [-Offline <fixture>] [-TimeoutSec <deploy.deployedTimeoutSec, 100>]   merged-not-deployed MRs per test env, trigger, window; per MR its source / test files and OUT-OF-AREA (crafty.ps1 scope)
   bossy.ps1 deploy request -Mrs <refs> -Run <run> [-Note ..] [-Json] [-Quiet: recorded only, no plan] (a summary; the full plan: crafty.ps1 dir -Agent <run> -Name deploy-request.json) · record -Env <target> [-Mrs <refs>] [-By ..] [-Note ..]
-  bossy.ps1 deploy intest [-Apply] [-Quiet] [-Task <ids> | -Mrs <refs> | -Env <targets>] [-Days 14]   promoted tasks (tracked: done in -Days; the owner's in trackerLists; -Mrs: only their tasks; -Env: its deploy records' MRs; pages: deploys/intest-cursor-<env>.json) whose MRs are live on a test env -> inTest; last line: tasks checked, where from, a count per outcome
+  bossy.ps1 deploy intest [-Apply] [-Quiet] [-Tasks <ids> (only those: no list reads, no pages) | -Mrs <refs> | -Env <targets>] [-Days 14]   promoted tasks (tracked: done in -Days; the owner's in trackerLists; -Mrs: only their tasks; -Env: its deploy records' MRs; pages: deploys/intest-cursor-<env>.json) whose MRs are live on a test env -> inTest; last line: tasks checked, where from, a count per outcome
   bossy.ps1 deploy merge ...   adapters/deploy-merge.ps1
   bossy.ps1 deploy run -To <target> [-Repo <name>] [-Mrs <refs>] [-Decision <id>]   each deploys[] row of <target> through its kind's deploy verb (a person's word first)
   bossy.ps1 deploy schedule -Env <target>[,..] [-Mrs <refs> | -Repo <names>] [-After <consumer>=<producer>,..] [-Strict ..] [-Mode auto|parallel|serial] [-Decision <id>] [-Json]   the deploy's shape (parallel / serial / staggered / mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges, deploy.schedule limits; saved deploys/schedule-<env>.json
@@ -111,7 +111,7 @@ function Get-DeployedByAncestry([Alias('Mr')][string[]]$Mrs, $Repos, [string[]]$
 function Get-KitInTestProbeSec([int]$BudgetSec, [Alias('TimeoutSeconds')][int]$TimeoutSec, [datetime]$Start) { if ($BudgetSec -gt 0) { [math]::Max($TimeoutSec + 10.0, $BudgetSec - ((Get-Date) - $Start).TotalSeconds) } else { 10.0 * $TimeoutSec } }
 # deployed promoted tasks -> inTest
 function Invoke-MarkInTest {
-param([switch]$Apply, [switch]$Quiet, [Alias('Item')][string[]]$Task = @(), [Alias('TimeoutSeconds')][int]$TimeoutSec = 100, [int]$Days = 14, [string[]]$FromMrs = @(), [Alias('BudgetSeconds')][int]$BudgetSec = -1, [string[]]$Env = @())   # not $Mrs: pwsh names ignore case ($mrs below)
+param([switch]$Apply, [switch]$Quiet, [Alias('Item', 'Tasks')][string[]]$Task = @(), [Alias('TimeoutSeconds')][int]$TimeoutSec = 100, [int]$Days = 14, [string[]]$FromMrs = @(), [Alias('BudgetSeconds')][int]$BudgetSec = -1, [string[]]$Env = @())   # not $Mrs: pwsh names ignore case ($mrs below)
 $ErrorActionPreference = 'SilentlyContinue'
 $Env = @(Split-KitList $Env | Select-Object -Unique); $dueH = [double](Get-KitParam 'deploy.inTestDueHours'); if ($dueH -le 0) { $dueH = 24 }
 # -Env without -Mrs: the MRs its deploy records name (deploy.inTestDueHours back, else each target's newest record)
@@ -145,7 +145,7 @@ $nKit = $cand.Count; $nList = 0   # the summary says where the checked tasks cam
 $ownerId = try { "$(Get-TrackerOwner)".Trim() } catch { '' }
 # the role merged work waits in: promoted, else (tracker.statuses.promoted null / []) review, else inProgress
 $srcRole = @(@('promoted', 'review', 'inProgress') | Where-Object { -not (Test-TrackerStatusOff $_) })[0]
-$lists = @(Get-KitValue 'trackerLists' @() | Where-Object { $_ -and -not $scoped } | Select-Object -Unique)
+$lists = @(Get-KitValue 'trackerLists' @() | Where-Object { $_ -and -not $scoped -and -not $Task.Count } | Select-Object -Unique)   # -Tasks: no list reads, only those
 if ($lists.Count -and -not $ownerId -and -not $Task.Count) { Out-Line "SKIP  trackerLists: the owner is unknown (tracker.owner), so other people's tasks stay out" }
 elseif ($lists.Count) {
   foreach ($l in $lists) {
@@ -316,7 +316,7 @@ function Invoke-Deploy {  param([Parameter(Position = 0)][ValidateSet('plan', 'r
     [object]$Repo, [string]$To, [string]$From, [string]$Commit, [string]$Branch, [string]$Check, [switch]$Push, [switch]$Mr, [string]$Decision, [int]$WaitMinutes = 45, [int]$History = 300,
     [string]$Service, [int]$RecheckSeconds = 120, [switch]$Ungated, [string]$Agent,
     [string[]]$After = @(), [string[]]$Strict = @(), [string]$Mode, [string[]]$Started = @(), [string[]]$Finished = @(),
-    [switch]$Apply, [switch]$Quiet, [Alias('Item')][string[]]$Task = @(), [Alias('TimeoutSeconds')][int]$TimeoutSec = (Get-KitParam 'deploy.deployedTimeoutSec'))
+    [switch]$Apply, [switch]$Quiet, [Alias('Item', 'Tasks')][string[]]$Task = @(), [Alias('TimeoutSeconds')][int]$TimeoutSec = (Get-KitParam 'deploy.deployedTimeoutSec'))
   if ($Action -in 'schedule', 'watch') {
     $envs = @(Split-KitList @($Env) | Select-Object -Unique); if (-not $envs.Count) { "usage: deploy schedule -Env <target>[,..] [-Mrs <refs> | -Repo <names>] [-After <consumer>=<producer>,..] [-Strict ..] [-Mode auto|parallel|serial] [-Decision <id>] [-Json] · deploy watch -Env <target>[,..] [-Started <name>=<sha>,..] [-Finished <name>=success|failed,..] [-WaitMinutes]"; exit 2 }
     if ($Action -eq 'schedule') { Invoke-DeploySchedule $envs @(Split-KitList $Mrs) @(Split-KitList @($Repo)) @(Split-KitList $After) @(Split-KitList $Strict) $Mode $Decision -Json:$Json; return }
