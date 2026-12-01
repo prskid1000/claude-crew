@@ -449,7 +449,7 @@ function Get-KitDriveWrites([string[]]$Days) {
   $col = { param($k, $d) $x = "$(Get-KitMember $c $k)"; if ($x) { $x } else { $d } }; $tc = & $col 'time' 'Time'; $dc = & $col 'drive' 'Drive'; $gc = & $col 'gb' 'WriteGB'; $nm = Get-KitMember $c 'names'
   $want = @{}; foreach ($d in $Days) { $want[$d] = 1 }
   $fs = [IO.FileStream]::new($csv, 'Open', 'Read', 'ReadWrite'); try { $rows = [IO.StreamReader]::new($fs).ReadToEnd() | ConvertFrom-Csv } finally { $fs.Dispose() }   # the sampler appends meanwhile
-  foreach ($r in @($rows)) { $tv = "$(Get-KitMember $r $tc)"; $d = $tv.Substring(0, [math]::Min(10, $tv.Length)); if (-not $want.ContainsKey($d)) { continue }
+  foreach ($r in @($rows)) { $tv = "$(Get-KitMember $r $tc)"; $dt = [datetime]::MinValue; $d = if ($tv -match '^\d{4}-\d\d-\d\d') { $Matches[0] } elseif ([datetime]::TryParse($tv, [ref]$dt)) { $dt.ToString('yyyy-MM-dd') } else { '' }; if (-not $want.ContainsKey($d)) { continue }
     $dv = "$(Get-KitMember $r $dc)"; $lb = "$(Get-KitMember $nm $dv)"; if (-not $lb) { $lb = $dv }; if (-not $out.ContainsKey($lb)) { $out[$lb] = @{} }
     $g = 0.0; if ([double]::TryParse("$(Get-KitMember $r $gc)", [Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$g)) { $out[$lb][$d] = [double]$out[$lb][$d] + $g } }
   $out
