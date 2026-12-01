@@ -65,6 +65,14 @@ $tp = pwsh @np $O tidy prep -DryRun -Json | ConvertFrom-Json
 Expect 'tidy prep: digest.md (a tie digest-2) has the Outcomes section' ((Get-Content $tp.digest -Raw) -match '## Outcomes, 30 days' -and $tp.digest -match 'digest(?:-\d+)?\.md$')
 $tpp = @($tp.parity | Where-Object { $_ })
 Expect "tidy prep: up to 3 kitbag.py parity next cells in the JSON, the same in the digest, never judge work ($($tpp.Count): $($tpp -join ' / '))" ($tp.PSObject.Properties.Name -contains 'parity' -and $tpp.Count -le 3 -and -not @($tpp | Where-Object { $_ -notmatch '^[\w-]+/[\w-]+/[\w.]+: (fallback|gap) -> native' }).Count -and (-not $tpp.Count -or (Get-Content $tp.digest -Raw) -match '## Parity next'))
+# tidy prep -Detach (tidy-10, tidy-11: a 3-min prep in one capped agent call died): detached, each call returns under guard.fgTimeoutMaxSec, rerun until the JSON
+pwsh @np $fx "Write-KitLog calls '' ([ordered]@{ script = 'crafty.ps1'; verb = 'local claude'; event = 'end'; rc = 3; error = 'QUEUED: seats full -> rerun' }); Write-KitLog calls '' ([ordered]@{ script = 'crafty.ps1'; verb = 'wt'; event = 'end'; rc = 2; error = 'Wt: missing -Action' })"
+$env:KIT_PARAM_GUARD_FGTIMEOUTMAXSEC = '30'; $tdW = @(pwsh @np $O tidy prep -DryRun -Json -Detach -Run 'tdt-1')[-1]; $env:KIT_PARAM_GUARD_FGTIMEOUTMAXSEC = $null
+$tdJ = $null; foreach ($tdI in 1..8) { $tdL = @(pwsh @np $O tidy prep -DryRun -Json -Detach -Run 'tdt-1')[-1]; if ("$tdL" -notlike 'WAIT*') { $tdJ = try { $tdL | ConvertFrom-Json } catch { $null }; break } }
+$tdF = Join-Path (TkPath $k retros) 'prep-tdt-1.json'; $tdAgain = @(pwsh @np $O tidy prep -Json -Detach -Run 'tdt-1')[-1]; $null = pwsh @np $O tidy prep -Detach -Run 'a b'; $tdBad = $LASTEXITCODE
+$tdD = if ($tdJ.digest) { Get-Content $tdJ.digest -Raw } else { '' }
+Expect "tidy prep -Detach: WAIT under the cap, then the JSON from prep-<run>.json, a rerun reads it, a bad run name exit 2 ($tdW | $tdBad)" ("$tdW" -like 'WAIT tidy prep tdt-1*' -and $tdJ.digest -and (Test-Path $tdF) -and "$tdAgain" -eq (Get-Content $tdF -Raw).Trim() -and $tdBad -eq 2)
+Expect 'tidy prep: script errors list a usage exit, never a local-model queue (rc 3)' ($tdD -match 'wt: Wt: missing -Action' -and $tdD -notmatch 'QUEUED: seats full')
 # stats reset (owner 2026-11-20): the newest stats-reset folder's creation time cuts what charts read; a wait across it is clipped
 $cutT = & { . $O; $n = (Get-Date).Date.AddHours(12); $y = $n.Date.AddDays(-1); $fgDir = Get-KitPath forgotten -Create
   $cutDirs = @((Join-Path $fgDir "stats-reset-$($n.AddDays(-3).ToString('yyyyMMdd'))"), (Join-Path $fgDir "stats-reset-$($n.ToString('yyyyMMdd'))-101500")); foreach ($cd in $cutDirs) { $null = New-Item -ItemType Directory -Force $cd }; (Get-Item $cutDirs[0]).CreationTime = $n.AddDays(-3).Date; (Get-Item $cutDirs[1]).CreationTime = $n.Date

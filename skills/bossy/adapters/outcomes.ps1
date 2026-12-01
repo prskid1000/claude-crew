@@ -8,8 +8,8 @@ Usage: & <kit>/skills/bossy/bossy.ps1 tidy prep · decide rules [-Propose] [-App
 Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/board/*.json, .state/decisions.jsonl. Outputs: outcomes.jsonl,
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
-Sections: L15 outcomes · L127 summary · L297 patterns · L334 rules · L466 retro due · L477 tidy · L582 collisions ·
-  L600 decisions · L650 run end · L700 decision loops · L848 params
+Sections: L15 outcomes · L127 summary · L297 patterns · L334 rules · L466 retro due · L477 tidy · L598 collisions ·
+  L616 decisions · L666 run end · L716 decision loops · L864 params
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -476,14 +476,29 @@ function Get-KitRetroDue([switch]$RunFinished) {
 
 # ---- tidy: /tidy script step (digest + upkeep) and retro stamp
 function Invoke-Tidy {
-param([Parameter(Position = 0)][string]$Action, [string]$At, [switch]$DryRun, [switch]$Json)
+param([Parameter(Position = 0)][string]$Action, [string]$At, [switch]$DryRun, [switch]$Json, [Alias('Run')][string]$PrepRun, [switch]$Detach)
 if ($Action -eq 'done') {   # signals up to the prep time count as reviewed
   $t = try { [datetime]$At } catch { $null }; if (-not $t) { 'usage: tidy done -At <time>'; exit 2 }
   $m = Get-KitPath last-retro -Create
   if (-not $DryRun) { Set-Content $m (Get-KitStamp stored $t); Remove-Item "$m.start" -ErrorAction SilentlyContinue }   # .start: the old workflow's marker
   "last retro = $($t.ToString('s'))"; return
 }
-if ($Action -ne 'prep') { 'usage: tidy prep [-DryRun] [-Json] | tidy done -At <time> [-DryRun]'; exit 2 }
+if ($Action -ne 'prep') { 'usage: tidy prep [-DryRun] [-Json] [-Detach -Run <run>] | tidy done -At <time> [-DryRun]'; exit 2 }
+if ($PrepRun -and $PrepRun -notmatch '^[\w.-]+$') { 'usage: tidy prep -Detach -Run <run> (letters, digits, . _ -)'; exit 2 }
+$pf = if ($PrepRun) { Join-Path (Get-KitPath retros -Create) "prep-$PrepRun" }   # <run>.json: the result line; .lock: the detached prep's pid
+if ($Detach) {   # a workflow step: prep takes 2-4 min, one call is capped (guard.fgTimeoutMaxSec) and an agent's background shell dies with it (tidy-10, tidy-11)
+  if (-not $PrepRun) { 'usage: tidy prep -Detach -Run <run>'; exit 2 }
+  $live = { $lo = try { Read-KitText "$pf.lock" | ConvertFrom-Json } catch { $null }; [bool]($lo -and $lo.pid -and (Test-KitPid $lo.pid $lo.start)) }
+  if (-not (Test-Path -LiteralPath "$pf.json") -and -not (& $live)) {
+    $pa = @('-NoProfile', '-NonInteractive', '-File', "`"$($KitCmd.orch)`"", 'tidy', 'prep', '-Json', '-Run', $PrepRun) + @(if ($DryRun) { '-DryRun' })
+    $pp = if ($KitIsWindows) { Start-Process pwsh -ArgumentList $pa -WindowStyle Hidden -PassThru } else { Start-Process pwsh -ArgumentList $pa -PassThru }
+    Write-KitAtomic "$pf.lock" (@{ pid = $pp.Id; start = (Get-KitPidStart $pp.Id) } | ConvertTo-Json -Compress) }
+  $until = (Get-Date).AddSeconds([double](Get-KitParam 'guard.fgTimeoutMaxSec') - 30)   # returns under the cap: the step reruns it
+  while (-not (Test-Path -LiteralPath "$pf.json") -and (& $live) -and (Get-Date) -lt $until) { Wait-KitPoll 2 }   # poll-ok: a local file, bounded under the cap
+  if (Test-Path -LiteralPath "$pf.json") { (Read-KitText "$pf.json").Trim(); return }
+  if (& $live) { "WAIT tidy prep $PrepRun still running: run the same command again"; return }
+  Stop-KitVerb "tidy prep $PrepRun ended without a result: run bossy.ps1 tidy prep by hand (its error: bossy.ps1 audit -Since 1h)" 1
+}
 $t0 = Get-Date; $since = Get-KitRetroSince; $winDays = [double](Get-KitParam 'tidy.windowDays'); $from = if ($since -gt $t0.AddDays(-$winDays)) { $since } else { $t0.AddDays(-$winDays) }
 if (-not $DryRun -and $since -gt [datetime]::MinValue) { try { Add-KitParamObs 'tidy.windowDays' ($t0 - $since).TotalDays } catch { } }   # how far back this prep needs: the last retro's age
 $cut = { param($s, [int]$n = 140) $s = "$s" -replace '\s+', ' '; if ($s.Length -gt $n) { $s.Substring(0, $n - 3) + '...' } else { $s } }
@@ -514,7 +529,7 @@ $retired = @($sig | Where-Object kind -eq 'retired' | ForEach-Object { [pscustom
 $regSim = [double](Get-KitParam 'tidy.regressionSimilarity'); $back = @(foreach ($s in $new) { $w = Get-KitWordSet $s.text; $r = @($retired | Where-Object { $_.skill -eq $s.skill -and (Get-KitOverlap $_.words $w) -ge $regSim } | Select-Object -First 1); if ($r) { "$($s.skill): $(& $cut $s.text 100) <- retired: $(& $cut $r[0].text 100)" } })
 $log = @(Read-KitLog -Since $from | Where-Object { [datetime]$_.at -gt $since })
 $by = { param($S, $E) @($log | Where-Object { $_.stream -eq $S -and $_.event -match $E }) }; $deny = & $by guard '^deny$'
-$errs = @($log | Where-Object { $_.stream -eq 'calls' -and ($_.event -eq 'error' -or "$($_.rc)" -eq '2' -or ($_.event -eq 'end' -and $_.error)) })   # end + error: Stop-KitVerb
+$errs = @($log | Where-Object { $_.stream -eq 'calls' -and "$($_.rc)" -ne '3' -and ($_.event -eq 'error' -or "$($_.rc)" -eq '2' -or ($_.event -eq 'end' -and $_.error)) })   # end + error: Stop-KitVerb; rc 3 = queued / overflow / fallback (local-model.ps1): a route, not a crash
 $bld = & $by builds '^end$'
 $envF = & $by env 'fail'
 $runs = @(Read-KitJsonFiles (Get-KitPath launches) 'self-*.json' | Where-Object { $_.at -and [datetime]$_.at -gt $since } | Sort-Object { [datetime]$_.at })
@@ -547,6 +562,7 @@ $file = Join-Path (Get-KitPath retros -Create) "$(New-KitName digest '' (Get-Kit
 $stamped = -not $work -and -not $DryRun -and -not @($steps | Where-Object state -eq 'failed').Count
 if ($stamped) { $null = Invoke-Tidy done -At (Get-KitStamp stored $t0) }   # nothing to judge
 $o = [ordered]@{ digest = $file; at = (Get-KitStamp stored $t0); work = $work; groups = @($groups | Where-Object n -ge 2).Count; minutes = $min; stamped = $stamped; parity = $pn; sec = [math]::Round(((Get-Date) - $t0).TotalSeconds, 1); steps = @($steps | ForEach-Object { "$($_.step) $($_.state) $($_.sec)s" }) }
+if ($pf) { Write-KitAtomic "$pf.json" ($o | ConvertTo-Json -Compress) }   # -Detach reads it
 if ($Json) { $o | ConvertTo-Json -Compress; return }
 "DIGEST $file"; "AT $($o.at)"; "WORK $work ($($o.groups) group(s) of 2+)$(if ($stamped) { '; nothing to judge: last retro stamped' })"; "MINUTES $min"; $o.steps | ForEach-Object { "  $_" }
 }
