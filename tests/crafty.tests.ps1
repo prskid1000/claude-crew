@@ -95,10 +95,12 @@ function docker { $global:LASTEXITCODE = 0; "1.5GiB / 15GiB`n512MiB / 15GiB`n0B 
 "ctrgb:$((Get-GateContainerGB) -eq 2)"
 "histcmd:$((Get-GateHistCmd 'mvn -f C:\w\a\p.xml' 'C:/W/a') -eq 'mvn -f .\p.xml' -and (Get-GateHistCmd ('x' * 200) 'C:\w').Length -eq 120)"
 "cache:$((Get-GateAvailGB ([pscustomobject]@{ AvailGB = 13.6; CacheGB = 21 })) -eq 24.1)"
+# commit over gate.commitRatio (0.95) x RAM counts as used: new starts queue before the pagefile takes it; under it: unchanged
+"commit:$((Get-GateAvailGB ([pscustomobject]@{ AvailGB = 13.6; CacheGB = 21; TotalGB = 64; CommitGB = 70.8 })) -eq 14.1 -and (Get-GateAvailGB ([pscustomobject]@{ AvailGB = 13.6; CacheGB = 21; TotalGB = 64; CommitGB = 40 })) -eq 24.1)"
 "keep:$((Test-GateStart 11 10 0 64) -and -not (Test-GateStart 9 10 5 64))"
 "starved:$((Test-GateStart 4 10 25 64) -and -not (Test-GateStart 2 10 25 64))"
 '@
-Expect-Each (Invoke-PsTest 'gate-test' $gt @($D, $k)) 'gate: #' 'cache', 'keep', 'starved', 'kinds', 'histcmd', 'pkgkind', 'ctrgb'
+Expect-Each (Invoke-PsTest 'gate-test' $gt @($D, $k)) 'gate: #' 'cache', 'commit', 'keep', 'starved', 'kinds', 'histcmd', 'pkgkind', 'ctrgb'
 $na = Join-Path $k 'skills/crafty/adapters/note_test.ps1'; New-Item -ItemType Directory -Force (Split-Path $na) | Out-Null
 "Register-KitAdapter 'guard' 'note' @{ check = { param(`$a) if (`$a.cmd -match 'notecmd') { @{ note = 'lease noted' } } } }" | Set-Content $na
 $gn = Px $D guard -Json '{"tool_name":"Bash","tool_input":{"command":"notecmd x"}}' | Out-String; Remove-Item $na

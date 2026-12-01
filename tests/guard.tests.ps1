@@ -240,7 +240,9 @@ foreach ($cf in 'skills/crafty/crafty.ps1', 'n.ps1') { [IO.File]::WriteAllText("
 [IO.File]::WriteAllText("$cr/NOTICE", "text`n"); [IO.File]::WriteAllText("$cr/run", "#!/bin/sh`necho ok`n")   # an extensionless file a desktop app would open; a #! script
 $cases += @(@('B', 'git fetch -q origin merge-requests/12/head:mr12', $true, 'local branch from an MR'), @('P', 'gh pr checkout 7', $true, 'local branch from an MR'),
   @('B', 'git fetch origin merge-requests/12/head && git diff origin/main...FETCH_HEAD; git fetch origin pull/3/head:refs/remotes/origin/pr3', $false, 'local branch from an MR'),
-  @('B', 'git -C x worktree remove --force y', $true, 'wt remove -Dir'), @('B', 'git worktree list; git worktree prune', $false, 'wt remove -Dir'))
+  @('B', 'git -C x worktree remove --force y', $true, 'wt remove -Dir'), @('B', 'git worktree list; git worktree prune', $false, 'wt remove -Dir'),
+  @('B', 'git -C x worktree add -b b ../y origin/main', $true, 'permanent pool slot'), @('P', "& $D wt new -Repo $cr/shop -Branch b -Target main -Name n", $true, 'has a worktree pool'),
+  @('P', "& $D wt new -Repo $cr/shop -Branch b -Target main -Name n -Override 'lane'; & $D wt new -Repo $(Split-Path (Split-Path $cDir)) -Branch kit/x -Target main -Name x; & $D wt new -Repo `$R -Branch b", $false, 'worktree pool'))
 if ($mc = @(@(Get-KitValue 'repos' @()) | ForEach-Object { "$($_.checkout)" } | Where-Object { $_ -and (Test-Path -LiteralPath $_) })[0]) {   # a configured main checkout
   $ef = @(Get-ChildItem -LiteralPath $mc -File | Select-Object -First 1).Name
   $cases += @(@('B', "echo x > $mc/kit-scratch-$PID.txt", $true, 'shared main checkout'), @('B', "cd $mc && git status > kit-scratch-$PID.txt", $true, 'shared main checkout'), @('E', "$mc/kit-scratch-$PID.md", $true, 'shared main checkout'),

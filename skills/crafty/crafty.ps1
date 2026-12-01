@@ -19,8 +19,8 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  local claude|desktop|code|status [-Model] [-Print]  a client on the local model server
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
-Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1109 guard · L1840 dir · L1850 checkpoint ·
-  L1891 prior · L1930 tracker · L1952 task spec · L2155 scope · L2203 host
+Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1109 guard · L1848 dir · L1858 checkpoint ·
+  L1899 prior · L1938 tracker · L1960 task spec · L2163 scope · L2211 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -1424,6 +1424,14 @@ foreach ($seg in DeleteSegments $raw) {
 }
 # a bare remove leaves junction skeletons no repo lists, and the branch
 if ($raw -match '(?m)(^|[;&|(\n])\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+("[^"]*"|\S+)\s+)*worktree\s+remove\b') { Deny "kit guard: use & $($KitCmd.dev) wt remove -Dir <worktree>: it unlinks shared folders first, prunes and deletes the branch once nothing is lost (a bare git worktree remove leaves junctions behind)" }
+# disk writes (owner 2026-12-01, rule-minimal): agents work in permanent pool slots; a new tree per task rewrites ~50k files and its build outputs
+$wtLease = "& $($KitCmd.dev) wt lease -Repo <repo> -Branch <branch> -Agent <your id> (a permanent pool slot, reset in place)"
+if ($raw -match '(?m)(^|[;&|(\n])\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+("[^"]*"|\S+)\s+)*worktree\s+add\b') { Deny "kit guard: no new worktrees by hand: $wtLease; a permanent tree on purpose: crafty.ps1 wt new ... -Override '<why>'" }
+foreach ($wnm in [regex]::Matches($raw, '(?m)crafty\.ps1[''"]?\s+wt\s+new\b(?<a>[^;&|\n]*)')) {
+  $wna = $wnm.Groups['a'].Value; if ($wna -match '-Override\b') { continue }
+  $wnr = if ($wna -match '-Repo\s+(?<r>"[^"]+"|''[^'']+''|\S+)') { $Matches.r.Trim('''"') } else { '' }
+  if (-not $wnr -or $wnr -match '[$<{]') { continue }   # a variable or placeholder: unknown repo
+  if ((Get-KitPoolSize $wnr) -gt 0) { Deny "kit guard: $wnr has a worktree pool: $($wtLease -replace '<repo>', $wnr); a permanent tree on purpose: add -Override '<why>'" } }
 # host CLIs from the git-host adapters (Get-KitHostCli), not literals
 $hostClis = @(Get-KitHostCli); $hcExe = (@($hostClis.exe | Select-Object -Unique | ForEach-Object { [regex]::Escape($_) }) -join '|'); $hcNoun = (@($hostClis.noun | Select-Object -Unique | ForEach-Object { [regex]::Escape($_) }) -join '|')
 # an MR fetched into a local branch (mr8520) outlives its reader
