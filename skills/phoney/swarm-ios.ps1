@@ -30,9 +30,9 @@ function Get-SwarmConfig {
   if (-not $c.app.kind) { $c.app | Add-Member -Force kind $(if ($c.kind -eq 'ios') { 'ios' } else { 'native' }) }
   if (-not $c.app.buildTask) { $c.app | Add-Member -Force buildTask $(if ($c.app.kind -in 'native', 'kmp') { 'assembleDebug' } else { 'assembleRelease' }) }
   if (-not $c.app.apkGlob) { $v = if ($c.app.buildTask -match 'Release') { 'release' } else { 'debug' }; $c.app | Add-Member -Force apkGlob "$(if ($c.app.kind -eq 'kmp') { 'composeApp' } else { 'app' })/build/outputs/apk/$v/*.apk" }
-  # non-Gradle kinds: 'command|artifact glob' (app.buildCmd / app.artifact override)
+  # non-Gradle kinds: 'command|artifact glob' (app.buildCmd / app.artifact override); ios: the Simulators' (host) arch only, phoney.ps1 Get-LaneAbis' counterpart (owner 2026-12-01)
   $pre = @{ flutter = 'flutter build apk --release|build/app/outputs/flutter-apk/app-release.apk'; maui = 'dotnet publish -f {tfm} -c Release|bin/Release/*/publish/*-Signed.apk'
-    capacitor = 'npx cap sync android && cd android && {gw} assembleRelease|android/app/build/outputs/apk/release/*.apk'; ios = 'xcodebuild -scheme {scheme} -sdk iphonesimulator -derivedDataPath build/kit build|build/kit/Build/Products/*-iphonesimulator/*.app' }
+    capacitor = 'npx cap sync android && cd android && {gw} assembleRelease|android/app/build/outputs/apk/release/*.apk'; ios = 'xcodebuild -scheme {scheme} -sdk iphonesimulator -derivedDataPath build/kit ONLY_ACTIVE_ARCH=YES build|build/kit/Build/Products/*-iphonesimulator/*.app' }
   $bc, $ar = "$($pre[$c.app.kind])" -split '\|'
   foreach ($k in @{ buildCmd = $bc; artifact = $ar; permissions = @(); localReverse = @(); localManifests = @('src/debugOptimized/AndroidManifest.xml', 'src/debug/AndroidManifest.xml') }.GetEnumerator()) { if (-not $c.app.($k.Key)) { $c.app | Add-Member -Force $k.Key $k.Value } }
   $sdk = Get-AndroidSdk

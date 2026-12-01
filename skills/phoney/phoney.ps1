@@ -13,8 +13,8 @@ In: swarm.config.json (lanes, app, avd fallback), settings (devices.type, device
 Out: text / JSON (acquire, ensure), APKs in <runtime>/cache/android-swarm.
 Exit codes: 0 ok · 1 problem (no phone, boot / install / build failed) · 2 usage error.
 Adapters (adapters/): app-kinds.ps1 (flutter, maui, capacitor, Expo prebuild), arrange.ps1 (arrange); swarm-ios.ps1 (devices.type ios).
-Sections: L24 config · L135 phone · L343 build · L489 install · L516 launch · L528 avd · L622 up · L724 down · L754 events ·
-  L811 slim
+Sections: L24 config · L135 phone · L343 build · L492 install · L528 launch · L540 avd · L634 up · L736 down · L766 events ·
+  L823 slim
 #>
 #Requires -Version 7
 $__verb = if ($args.Count) { [string]$args[0] } else { '' }
@@ -356,10 +356,13 @@ $ErrorActionPreference = 'Stop'
 $c = Get-SwarmConfig
 if (-not $AppDir) { $AppDir = $c.app.appDir }
 if (-not $Task) { $Task = $c.app.buildTask }
-if (-not $PSBoundParameters.ContainsKey('BuildArgs')) { $BuildArgs = [string]$c.app.buildArgs }
-$gate = ({ & $KitCmd.dev gate @args })
 $gw = if ($KitIsWindows) { 'gradlew.bat' } else { 'gradlew' }   # the gate runs .\gradlew.bat or ./gradlew
 $cmd = [string]$c.app.buildCmd   # a non-Gradle kind (Get-SwarmConfig presets) or a custom command: no Gradle / Java steps
+if (-not $PSBoundParameters.ContainsKey('BuildArgs')) {   # -BuildArgs given (install's all-ABI fallback): as passed
+  $BuildArgs = [string]$c.app.buildArgs
+  if ($c.app.kind -eq 'react-native' -and -not $cmd -and $BuildArgs -notmatch 'reactNativeArchitectures' -and ($abis = @(Get-LaneAbis $c)).Count) { $BuildArgs = "$BuildArgs -PreactNativeArchitectures=$($abis -join ',')".Trim(); "lane ABIs only: $($abis -join ', ')" }
+}
+$gate = ({ & $KitCmd.dev gate @args })
 if (-not $cmd -and ($ext = Get-Command Invoke-AppPrebuild -ErrorAction SilentlyContinue)) { & $ext $AppDir $gw }   # adapters/app-kinds.ps1: Expo apps generate android/
 $android = if ($cmd) { $AppDir } elseif (Test-Path (Join-Path $AppDir "android/$gw")) { Join-Path $AppDir 'android' } elseif (Test-Path (Join-Path $AppDir $gw)) { $AppDir } else { throw "no $gw in $AppDir or $(Join-Path $AppDir 'android') (an Expo app: adapters/app-kinds.ps1 runs its prebuild)" }
 
@@ -505,6 +508,15 @@ foreach ($s in $Serials) {
   $r = & $adb -s $s install -r -g $apk 2>&1 | Select-Object -Last 1
   # an uninstall wipes the app's data and login: only for a signature or version clash, never for a bad APK, full disk or offline phone
   if ($r -match 'INSTALL_FAILED_(UPDATE_INCOMPATIBLE|VERSION_DOWNGRADE)|SIGNATURES_DO_NOT_MATCH|INCONSISTENT_CERTIFICATES') { & $adb -s $s uninstall $pkg | Out-Null; $r = & $adb -s $s install -g $apk 2>&1 | Select-Object -Last 1 }
+  # a lane-ABI build lacks this phone's ABI: the shared APK (app / app-local) is rebuilt once for every ABI, then installed again
+  $lapk = Join-Path $c.apkDir 'app-local.apk'
+  if ($r -match 'NO_MATCHING_ABIS' -and -not $script:AllAbis -and $c.app.kind -eq 'react-native' -and $apk -in $c.appFile, $lapk) {
+    $script:AllAbis = $true; "$s : the APK lacks this phone's ABI: building every ABI"
+    $stf = Join-Path $c.apkDir $(if ($apk -eq $lapk) { 'app-local.json' } else { 'app.json' }); $st = if (Test-Path $stf) { Get-Content $stf -Raw | ConvertFrom-Json }   # the same source as the APK it replaces
+    $ba = @{ BuildArgs = ("$($c.app.buildArgs)" -replace '-PreactNativeArchitectures=\S+', '').Trim(); NoUpdate = $true }
+    if ($st.appDir) { $ba.AppDir = "$($st.appDir)" }; if ($apk -eq $lapk) { $ba.Local = $true } elseif ($st.appDir) { $ba.Shared = $true }
+    & $KitCmd.swarm build @ba | Out-Host; if ($LASTEXITCODE) { throw "all-ABI build failed (exit $LASTEXITCODE)" }
+    $r = & $adb -s $s install -r -g $apk 2>&1 | Select-Object -Last 1 }
   if ($r -notmatch 'Success') { Write-Warning "$s : install failed ($r)"; $failed += $s; continue }
   foreach ($p in @($c.app.permissions)) { & $adb -s $s shell pm grant $pkg "android.permission.$p" 2>$null }
   "$s : app installed ($r)"

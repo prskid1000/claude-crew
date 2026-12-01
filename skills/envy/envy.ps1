@@ -23,8 +23,8 @@ DB parts (README "Adapters"): db.engine = adapters/db-engines.ps1 (kind db-engin
   db.migrations.tool / migrations.tool = crafty/adapters/<tool>.ps1 (kind migration); db.rollback = any tool command, or the tool's
   name for its tag / rollback (only with db.restoreVia tool-then-kit or restore -UseToolRollback).
 Sections: L36 config · L244 state · L291 layer drops · L366 leases · L477 code · L488 migrations ·
-  L491 migration tool (kind migration; crafty/adapters/<tool>.ps1) · L641 shared builds · L761 hooks · L835 marks · L1019 seed ·
-  L1086 processes · L1442 daemon · L1923 cleanup · L1995 verbs
+  L491 migration tool (kind migration; crafty/adapters/<tool>.ps1) · L643 shared builds · L763 hooks · L837 marks · L1021 seed ·
+  L1088 processes · L1444 daemon · L1925 cleanup · L1997 verbs
 #>
 #Requires -Version 7
 $__envyArgs = @($args); if ($__envyArgs.Count -and "$($__envyArgs[0])" -eq 'localenv') { $__envyArgs = @($__envyArgs | Select-Object -Skip 1) }   # agents repeat the old action word: envy.ps1 localenv mark
@@ -611,6 +611,7 @@ function Sync-Repo([string]$e, $r, [object[]]$layers, [switch]$NoFetch, [string]
   if (-not $KeepRunning) { Stop-TreeHolders $e $r }
   $dirty = @(git -C $d status --porcelain --untracked-files=no)
   if ($dirty.Count) { Write-Host "[$e] $d had $($dirty.Count) uncommitted edits: discarded (the env worktree is never edited by hand)"; G $d reset -q --hard HEAD | Out-Null }
+  Set-LaneSparse $e $r   # services[].sharedFiles: out of the checkout before the target reset writes them
   if (-not $NoFetch) { G $d fetch -q origin $r.target | Out-Null }
   $tref = if ($Base) { $Base } else { "origin/$($r.target)" }; G $d reset -q --hard $tref | Out-Null
   $base = "$(git -C $d rev-parse HEAD)".Trim()
@@ -629,6 +630,7 @@ function Sync-Repo([string]$e, $r, [object[]]$layers, [switch]$NoFetch, [string]
     }
     $l.sha = $sha; $kept += $l
   }
+  Sync-LaneShared $e $r   # before prepare: it may read them
   # services[].prepare: a local-only edit of the env worktree after every sync (a build cache path, ...): committed on localenv/<env>, never pushed
   foreach ($s in EnvServices $e | Where-Object { $_.prepare -and $_.repo -and (RepoOf $e $_) -eq $r.name }) {
     $sd = SvcDir $e $s; $cd = if ($KitIsWindows) { "cd /d `"$sd`"" } else { "cd `"$sd`"" }

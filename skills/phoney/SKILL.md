@@ -95,7 +95,7 @@ env-blamed ask without `-Diagnostic "<checked>; <ENV-FIX id>"`.
 ```json
 {
  "swarm.config.json": {
-   "_readme": "Lanes = AVD names lane-<nn> (phoney.ps1 avd create; iOS: a udid; -Lane lane-<nn> or an old bird name also picks the nn-th lane; lanes[].avd: boot an existing AVD by name instead, no new copy, never created or recreated), each with its test login (user: targets.local.json) and notes; caps: [\"play\"] on one lane = its Play Store stays on (acquire -Cap play). avd {abi, api, device, tag} over kit.local.json devices.avd (default android-35, pixel_7, google_apis). app.kind: native (default) | react-native | kmp; flutter, maui, capacitor (adapters/app-kinds.ps1). localManifests: cleartext manifests build -Local merges; localReverse: ports acquire -Apk local reverses (local API).",
+   "_readme": "Lanes = AVD names lane-<nn> (phoney.ps1 avd create; iOS: a udid; -Lane lane-<nn> or an old bird name also picks the nn-th lane; lanes[].avd: boot an existing AVD by name instead, no new copy, never created or recreated), each with its test login (user: targets.local.json) and notes; caps: [\"play\"] on one lane = its Play Store stays on (acquire -Cap play). avd {abi, api, device, tag} over kit.local.json devices.avd (default android-35, pixel_7, google_apis). app.kind: native (default) | react-native | kmp; flutter, maui, capacitor (adapters/app-kinds.ps1). localManifests: cleartext manifests build -Local merges; localReverse: ports acquire -Apk local reverses (local API). react-native buildArgs without -PreactNativeArchitectures: build compiles the lanes' ABIs only (AVD abi.type, attached phones); an install whose phone ABI is missing rebuilds every ABI once.",
    "avdDir": "",
    "outDir": "",
    "headless": false,
@@ -106,7 +106,7 @@ env-blamed ask without `-Diagnostic "<checked>; <ENV-FIX id>"`.
    ],
    "app": {
     "kind": "react-native", "package": "com.example.app", "appDir": "/path/to/example-app/app", "branch": "main",
-    "buildTask": "assembleRelease", "buildArgs": "-PreactNativeArchitectures=x86_64 -Dorg.gradle.workers.max=4",
+    "buildTask": "assembleRelease", "buildArgs": "-Dorg.gradle.workers.max=4",
     "apkGlob": "app/build/outputs/apk/release/*.apk", "permissions": ["CAMERA", "ACCESS_FINE_LOCATION"],
     "localManifests": ["src/debugOptimized/AndroidManifest.xml", "src/debug/AndroidManifest.xml"], "localReverse": [8080],
     "javaHome": "", "javaVersions": [17, 21]
