@@ -36,8 +36,8 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
 Sections: L43 init · L54 board · L270 budget · L300 launch · L544 recover · L633 pause · L644 resume · L711 program · L739 param ·
-  L745 track · L1136 supervise · L1486 report · L1566 audit · L1626 storage · L1629 bugbrief · L1631 cleanup · L1718 learn ·
-  L1747 decide · L1924 health · L1991 setup
+  L745 track · L1137 supervise · L1487 report · L1567 audit · L1627 storage · L1630 bugbrief · L1632 cleanup · L1719 learn ·
+  L1748 decide · L1925 health · L1992 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -938,8 +938,9 @@ switch ($Action) {
         $amProj = $Matches.proj; $iid = $Matches.iid
         $m = Invoke-HostVerb 'mr.get' @{ repo = $amProj; n = $iid }
         if (-not $m) { $keep[$ref] = $am[$ref]; continue }
-        if ($m.state -ne 'opened') { continue }
+        if ($m.state -ne 'opened') { continue }   # merged / closed: pruned, held or not
         $keep[$ref] = $am[$ref]
+        if (Test-KitMergeHeld $amProj) { continue }   # holdMerge (MR only): a person merges; never re-armed
         $hp = if ($m.head_pipeline) { ConvertTo-KitCiState "$($m.head_pipeline.status)" }
         if ($m.merge_when_pipeline_succeeds -or $m.draft -or $m.has_conflicts -or $m.detailed_merge_status -eq 'conflict' -or $hp -in 'failed', 'canceled') { continue }
         # no head pipeline: the host would merge at once

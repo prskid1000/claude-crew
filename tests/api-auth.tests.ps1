@@ -10,7 +10,7 @@ $pa = Px $Q api GET '/x' -Target nosuch 2>&1 | Out-String; $pb = Px $Q api '/x' 
 Expect "pokey api: <METHOD> <path> positional (reaches the targets file), a second path refused" ($pa -notmatch 'positional parameter|missing -Path' -and $pa -match 'targets\.local\.json' -and $pb -match "a second positional '/y'")
 $api = Start-TestApi; $P = $api.port
 # K63h: an OS-picked port per server (two at once differ) and ready on return (no sleep)
-$api2 = Start-TestApi; $taUp = $null; try { $taUp = (Invoke-WebRequest "http://127.0.0.1:$($api2.port)/v" -TimeoutSec 5).StatusCode } catch { }; $api2.proc.Kill()
+$api2 = Start-TestApi; $taUp = $null; try { $taUp = (Invoke-WebRequest "http://127.0.0.1:$($api2.port)/v" -TimeoutSec 5).StatusCode } catch { }; $api2.proc.Kill($true)
 Expect "Start-TestApi: two servers get different free ports, each answers at once ($P / $($api2.port): $taUp)" ($P -ne $api2.port -and $taUp -eq 200)
 $T = { param($a) @{ api = "http://127.0.0.1:$P"; auth = $a; users = @{ admin = 'u', 'K9' } } }; $L = @{ path = '/login'; body = @{} }
 $two = & $T ($L + @{ type = 'login'; tokenField = 'access_token' }); $two.users = @{ admin = 'u', 'K9'; viewer = 'v', 'K8' }
@@ -41,7 +41,7 @@ $xo1 = Px $Q api -Target tx -Path '/l' 2>&1 | Out-String
 Set-Content (Join-Path $k 'skills/pokey/adapters/x.local.ps1') "Register-KitAdapter api-auth vendorx @{ invoke = { param(`$a) `"VX `$(`$a.Target) `$(`$a.As) `$(`$a.Path)`" } }"
 $xo2 = Px $Q api -Target tx -Path '/l' 2>&1 | Out-String
 Expect "api: a local api-auth adapter handles its auth.type; none registered -> refused naming the kinds ($($xo2.Trim()))" ($xo1 -match "auth.type 'vendorx' unknown" -and $xo2.Trim() -eq 'VX tx admin /l')
-$api.proc.Kill()
+$api.proc.Kill($true)
 # user create (owner 2026-11-21): a qa.userRecipes recipe templated per role, password generated + stored, never printed; idempotent; api -As uses its tenant; deactivate
 $us = Join-Path (Kd) 'us.cjs'; $usLog = Join-Path (Kd) 'us.log'; Set-Content $us @'
 const fs = require('fs'), log = process.argv[3], emps = {}
@@ -60,7 +60,7 @@ require('http').createServer((q, s) => { let b = ''; q.on('data', (d) => b += d)
   j({}, u === '/me' ? 200 : 404) }) }).listen(+process.argv[2], '127.0.0.1')
 '@
 $uFp = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $uFp.Start(); $uPort = $uFp.LocalEndpoint.Port; $uFp.Stop()
-$uProc = Start-Process node -ArgumentList $us, $uPort, $usLog -PassThru -NoNewWindow; for ($ui = 0; $ui -lt 100; $ui++) { $uTc = [Net.Sockets.TcpClient]::new(); try { if ($uTc.ConnectAsync('127.0.0.1', $uPort).Wait(200) -and $uTc.Connected) { break } } catch { } finally { $uTc.Dispose() }; Start-Sleep -Milliseconds 100 }
+$uProc = Start-Process node -ArgumentList $us, $uPort, $usLog -PassThru -NoNewWindow -RedirectStandardOutput "$us.out" -RedirectStandardError "$us.err"; for ($ui = 0; $ui -lt 100; $ui++) { $uTc = [Net.Sockets.TcpClient]::new(); try { if ($uTc.ConnectAsync('127.0.0.1', $uPort).Wait(200) -and $uTc.Connected) { break } } catch { } finally { $uTc.Dispose() }; Start-Sleep -Milliseconds 100 }
 $tjf = Join-Path $k 'skills/pokey/targets.local.json'
 & $J @{ targets = @{ tu = @{ api = "http://127.0.0.1:$uPort"; defaultTenant = 'acme'; auth = @{ type = 'login'; path = '/login'; body = @{ u = '{user}'; p = '{pass}'; t = '{tenant}' }; tokenField = 'access_token' }; users = @{ admin = 'a', 'K9' } } } } $tjf 6
 & $J @{ qa = @{ userRecipes = @{ r1 = @{ targets = '^tu$'; check = '/me'; roles = @{ driver = @{ roles = @('R_DRIVER') } }
@@ -146,6 +146,6 @@ $evKey = "$((Get-Item $seKl).LastWriteTimeUtc.Ticks)|$((Get-Item $evEnvy).LastWr
 & $J @{ key = $evKey; lanes = @(@{ env = 'zz-falcon'; group = 'zz'; lane = 1; ports = @{ api = $uPort } }, @{ env = 'zz-osprey'; group = 'zz'; lane = 3; ports = @{ api = 1 } }) } (Join-Path (TkPath $k cache -Create) 'envy-envs.json') 6
 $evOut = foreach ($evN in 'zz-osprey', 'zz-local', 'lane-03') { "$evN=$((Px $Q user list -Target $evN 2>&1 | Out-String) -match "$seLu · created")" }; $evBad = Px $Q user list -Target nope-x 2>&1 | Out-String
 Expect "user list -Target <env | group-local | lane-<n>>: the target on that group's lane-1 ports; unknown names point at envy.ps1 envs ($($evOut -join ' '))" (@($evOut | Where-Object { $_ -like '*=True' }).Count -eq 3 -and ($evBad -replace '\s+', ' ') -match 'a lane/env name: use its target; envy\.ps1 envs')
-$uProc.Kill()
+$uProc.Kill($true)
 Remove-TestKit $k
 Complete-Tests

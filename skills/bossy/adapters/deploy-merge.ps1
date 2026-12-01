@@ -4,24 +4,26 @@
 # Merges the main line into a deploy branch through a deploy MR (-Mr: deploy/<env> pushed, reused per env; MR per deploy.mergeMethod, merged on
 # green), or tags it (deploys[].tag, {n} = the deployed head's sha7; -Push pushes the tag). A deploy branch itself is never pushed to. Owner
 # 2026-11-24: no date or counter in a ref (the time is in the tag message and the commit); old deploy/<env>-<n> branches still resume.
-# Sections: L8 merge · L126 mr
+# Sections: L8 merge · L129 mr
 # ---- merge: tag or trunk, the merge in a worktree
 function Invoke-DeployMerge {
 param(
-  [Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$To, [string]$From, [string]$Commit,
+  [Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$To, [string]$From, [string]$Commit, [string]$Branch,
   [string]$Check, [switch]$Push, [switch]$Mr, [string[]]$Mrs = @(), [string]$Decision, [int]$WaitMinutes = 8, [int]$History = 300
 )
 $ErrorActionPreference = 'Stop'
 $rp = (Resolve-Path $Repo).Path.TrimEnd('\', '/')
 $rc = @(Get-KitValue 'repos' @()) | Where-Object { $_.checkout -and ((Resolve-Path $_.checkout -ErrorAction SilentlyContinue).Path -eq $rp) } | Select-Object -First 1
-# -To: a deploys[] target or branch; tag: tags origin/<From>; trunk (branch = From): no merge
-$hit = { param($x) @($x.deploys) | Where-Object { $_.target -eq $To -or $_.branch -eq $To } }
+# -To: a deploys[] target or branch; -Branch: the row of -To with that branch (two rows of one env, one branch named as the env); tag:
+# tags origin/<From>; trunk (branch = From): no merge
+$hit = { param($x) @($x.deploys) | Where-Object { ($_.target -eq $To -or $_.branch -eq $To) -and (-not $Branch -or $_.branch -eq $Branch) } }
 if (-not $rc) {   # -Repo a worktree or another clone: the one repo whose deploys name -To
   $cand = @(@(Get-KitValue 'repos' @()) | Where-Object { & $hit $_ })
   if ($cand.Count -gt 1) { "deploy merge: -To $To names deploys of $(@($cand.name) -join ', '): pass -Repo <that repo's checkout>; nothing merged"; exit 2 }
   $rc = $cand | Select-Object -First 1
 }
-$dep = & $hit $rc | Select-Object -First 1
+$deps = @(& $hit $rc); if ($deps.Count -gt 1) { "deploy merge: -To $To names $($deps.Count) deploys of $($rc.name) (branches $(@($deps.branch) -join ', ')): pass -To $To -Branch <one of those branches>; nothing merged"; exit 2 }
+$dep = $deps | Select-Object -First 1
 if ($dep.target -eq $To -and -not $dep.branch -and -not $dep.tag) { "deploy merge: deploys[] target $To has no branch (kit.local.json repos[].deploys[].branch = the branch its CI deploys from): add it or pass -To <branch>; nothing merged"; exit 2 }
 if (-not $From) {
   $From = @($dep.from)[0]   # deploys[].from: one repo, two products on different main lines
@@ -68,8 +70,9 @@ if ($To -eq $From) { "trunk: $To deploys from itself, nothing to merge (deploy r
 $bp = [string]$(if ($dep.branchPrefix) { $dep.branchPrefix } else { Get-KitSetting 'deploy.branchPrefix' 'deploy/' })
 $dmm = [string]$(if ($dep.mergeMethod) { $dep.mergeMethod } else { Get-KitSetting 'deploy.mergeMethod' 'merge' })
 $dmmText = if ($dmm -eq 'merge') { 'a merge commit, squash off' } else { "merge method $dmm" }   # the MR texts follow deploy.mergeMethod
-if ($Push) { "REFUSED: deploy merge -Push would push straight to $To (a deploy branch). It changes only through a deploy MR: re-run with -Mr (pushes $bp$envName, opens the MR ($dmmText), merges on a green pipeline)."; exit 2 }
-$envSlug = $envName -replace '[^\w]+', '-'
+# one repo, two deploy branches in one env (two UIs): the branch joins the slug, else both rows share one deploy branch
+$envSlug = ($envName + $(if (@(@($rc.deploys) | Where-Object { $_.target -eq $envName }).Count -gt 1) { "-$To" })) -replace '[^\w]+', '-'
+if ($Push) { "REFUSED: deploy merge -Push would push straight to $To (a deploy branch). It changes only through a deploy MR: re-run with -Mr (pushes $bp$envSlug, opens the MR ($dmmText), merges on a green pipeline)."; exit 2 }
 if ($Mr) {   # host project + adapter from the origin URL (else repos[].name and gitHostType)
   $hostRepo = Get-HostProject "$($rc.name)" -Raw; $hostType = $script:HostType
   if ("$(git -C $Repo remote get-url origin 2>$null)".Trim() -match '^(?:https?://(?:[^@/]+@)?(?<host>[^/]+)/|[^@]+@(?<host>[^:]+):)(?<path>.+?)(?:\.git)?/?$') {
@@ -150,7 +153,7 @@ do {   # wait for its pipeline: success merges, any other end state stops; an un
 if ($cur.state -eq 'merged') { "deploy MR $url already merged"; exit 0 }
 if ($cur.state -ne 'opened') { "deploy MR $url is $(if ($cur) { $cur.state } else { 'unreadable' }): not merged"; exit 1 }
 if (-not $noCi -and $cs -ne 'success') { "deploy MR $url pipeline $(if ($st) { $st } else { 'none' })$(if ((Get-Date) -gt $end) { " after $WaitMinutes min" }): not merged$(if ($cs -notin 'failed', 'canceled') { '; re-run the same command: it resumes this MR' } else { " (crafty.ps1 pipes -Mrs $url; merge it on green)" })"; exit 1 }
-$done = Invoke-HostVerb 'mr.merge' ($ha + @{ n = $iid; method = $dmm; sha = $cur.sha })
+$done = Invoke-HostVerb 'mr.merge' ($ha + @{ n = $iid; method = $dmm; sha = $cur.sha; deployMr = $true })
 # the host merges asynchronously: 'opened' for some seconds after an accepted merge call
 for ($i = 0; $i -lt 30 -and "$($done.state)" -ne 'merged'; $i++) { if ($i) { Start-Sleep (Get-KitParam 'deploy.mergeSettleSec') }; $done = Invoke-HostVerb 'mr.get' ($ha + @{ n = $iid }) -NoMemo; if ($done -and $done.state -notin 'opened', 'locked') { break } }
 if ($done.state -ne 'merged') { "deploy MR $url merge FAILED (state $($done.state)): merge it by hand ($dmmText)"; exit 1 }

@@ -54,11 +54,14 @@ const ci = await go('{"api":"ci"}', 'ci'), unit = await go('{"api":"unit"}', 'un
 console.log(`fallback-ci:${ci.includes('ship:F1') && !ci.some((l) => /^none-word/.test(l))}`)
 console.log(`fallback-unit:${unit.includes('ship:F1') && !unitCi.includes('ship:F1') && !unitBare.includes('ship:F1') && !unitFail.includes('ship:F1')}`)   // RF: unit needs its passed run
 console.log(`required-held:${!req.includes('ship:F1') && !req.includes('review:F1')}`)
+console.log(`hold-config:${!(await go('{"api":"ci"},"holdMerge":true', 'ci')).includes('ship:F1')}`)   // MR only (owner 2026-11-30): CONFIG holdMerge true, no ship
 '@
 $lcR = & { . $O; $__cfg = '{"repos":[{"name":"api","aliases":["be"],"localTest":"none"},{"name":"web","localTest":"optional","localFallback":"unit"},{"name":"app","localTest":"none","ci":{"mrPipelines":false}},{"name":"core"}]}' | ConvertFrom-Json; $wc = Get-KitWorkflowConfig; "$($wc.local | ConvertTo-Json -Compress) $($wc.humanDoc)"
   $__cfg = '{"process":{"docs":[{"key":"testing-ai","label":"AI"}]}}' | ConvertFrom-Json; "$((Get-KitWorkflowConfig).humanDoc)" }
 Expect "launch CONFIG: local = repos[].localTest optional / none -> localFallback (no MR pipelines -> unit), required repos absent; humanDoc follows process.docs ($lcR)" ("$lcR" -eq '{"api":"ci","be":"ci","web":"unit","app":"unit"} True False')
-Expect-Each (Invoke-Js dw-fallback $jslf $wfd) 'buildy merge gate: repos[].localTest # (a repo without a local env merges on CI + review, ours stay required)' 'fallback-ci', 'fallback-unit', 'required-held' -Show 6
+Expect-Each (Invoke-Js dw-fallback $jslf $wfd) 'buildy merge gate: repos[].localTest # (a repo without a local env merges on CI + review, ours stay required)' 'fallback-ci', 'fallback-unit', 'required-held', 'hold-config' -Show 6
+$hmC = & { . $O; foreach ($hmK in '{"holdMerge":true}', '{"steps":{"buildy":{"merge":"mr-only"}}}', '{"steps":{"buildy":{"merge":"auto"}}}', '{}') { $__cfg = $hmK | ConvertFrom-Json; "$((Get-KitWorkflowConfig).holdMerge)" } }
+Expect "launch CONFIG holdMerge to buildy: holdMerge true / mr-only -> True, auto and unset -> none ($($hmC -join ','))" (($hmC -join ',') -eq 'True,True,,')
 # buildy kind foundation (no human-facing change): no human doc asked, merge passes the docs gate with --no-docs, the report says exempt (2026-11-21: 5 consumer areas never started)
 $jsfd = @'
 const pass = { status: 'PASS', failing: [] }, logs = []

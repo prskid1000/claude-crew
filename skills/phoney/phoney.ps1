@@ -6,15 +6,15 @@ phoney.ps1: device lanes + the app under test (android-swarm SKILL.md). devices.
   ensure -Agent <id> · release -Agent <id> [-Keep] · status
   build [-AppDir <checkout>] [-Local] [-Shared]   apk/app.apk; -Local: release + cleartext apk/app-local.apk
   install [-Apk <path>] [-Serials <s>,..] [-Launch] · launch -Serial <s> [-Clear] [-Stop]
-  avd list|create|reset [-Lanes <names>] [-Level cold|snapshots|wipe|recreate]
+  avd list|create|reset [-Lanes <names>] [-Level cold|snapshots|wipe|recreate] [-Force] [-WipeAdopted]
   up [-Lanes ..] [-ShowAll] · down [-Lanes ..] · slim -Serial <s>
   events start|stop -Serial <s> [-Out <recording>]   taps, clicks, typing -> <recording>.events.json (swarm.config.json events: true)
 In: swarm.config.json (lanes, app, avd), kit.local.json (devices.type, gate floor).
 Out: text / JSON (acquire, ensure), APKs in <runtime>/cache/android-swarm.
 Exit codes: 0 ok · 1 problem (no phone, boot / install / build failed) · 2 usage error.
 Adapters (adapters/): app-kinds.ps1 (flutter, maui, capacitor, Expo prebuild), arrange.ps1 (arrange); swarm-ios.ps1 (devices.type ios).
-Sections: L24 config · L131 phone · L339 build · L485 install · L512 launch · L524 avd · L614 up · L715 down · L745 events ·
-  L802 slim
+Sections: L24 config · L135 phone · L343 build · L489 install · L516 launch · L528 avd · L622 up · L724 down · L754 events ·
+  L811 slim
 #>
 #Requires -Version 7
 $__verb = if ($args.Count) { [string]$args[0] } else { '' }
@@ -72,6 +72,10 @@ function SnapshotFlag($c, [string]$name, [bool]$cold) {
 }
 function EmuProcs($port) { Get-SysProcs -Name '^(emulator|qemu-system)' | Where-Object { $_.CommandLine -match "-port\s+$port\b" } }
 function LaneSerial($l) { "emulator-$($l.port)" }
+# lanes[].avd adopts an existing AVD by name (no new AVD copy on disk; avd create / reset recreate never touch it); default the lane name
+function LaneAvd($l) { if ("$($l.avd)") { "$($l.avd)" } else { "$($l.name)" } }
+# emulators running this AVD on another port (the owner's own window): one AVD runs once, so up refuses the lane until it is closed
+function AvdElsewhere($l) { $aeName = [regex]::Escape((LaneAvd $l)); @(Get-SysProcs -Name '^(emulator|qemu-system)' | Where-Object { $_.CommandLine -match "(?:-avd[\s=]+|(?<=\s)@)[`"']?$aeName[`"']?(?:\s|$)" -and $_.CommandLine -notmatch "-ports?[\s=]+$($l.port)\b" }) }
 # lanes[].caps: what only this lane offers; play = the Play Store stays on (Play services modules install through it): acquire -Cap play
 function Test-LaneCap($l, [string]$Cap) { [bool]($l -and @($l.caps | Where-Object { $_ }) -contains $Cap) }
 # what a lane offers and what it cannot do (SKILL.md "Lane capabilities"): status and the acquire JSON print it, so no agent guesses a limit
@@ -528,7 +532,8 @@ param(
   [Alias('Lane')][string[]]$Lanes,
   [ValidateSet('cold', 'snapshots', 'wipe', 'recreate')][string]$Level = 'cold',
   [switch]$NoBoot, # create/reset: don't boot afterwards
-  [switch]$Force # even if leased
+  [switch]$Force, # even if leased
+  [switch]$WipeAdopted # the owner's word: -Level wipe erases an adopted AVD (lanes[].avd)
 )
 $ErrorActionPreference = 'Stop'
 $Lanes = @(Split-KitList $Lanes | ForEach-Object { Resolve-PhoneLane $_ })
@@ -567,13 +572,14 @@ function Stop-Lane($l) {
 switch ($Action) {
   'list' {
     foreach ($l in $all) {
-      '{0,-8} {1,-14} avd={2,-8} {3,-5} {4}' -f $l.name, "emulator-$($l.port)", $(if (Test-Path (Join-Path $avdHome "$($l.name).avd/config.ini")) { 'present' } else { 'MISSING' }),
+      '{0,-8} {1,-14} avd={2,-8} {3,-5} {4}' -f $l.name, "emulator-$($l.port)", "$(if (Test-Path (Join-Path $avdHome "$(LaneAvd $l).avd/config.ini")) { 'present' } else { 'MISSING' })$(if ($l.avd) { " ($($l.avd), adopted)" })",
         $(if (Running $l) { 'up' } else { 'down' }), $(if ($h = Holder $l) { "leased by $h" } else { '' })
     }
   }
   'create' {
     $made = @()
     foreach ($l in $all) {
+      if ($l.avd) { "$($l.name) uses the existing AVD $($l.avd) (lanes[].avd) - never created"; continue }
       if (Test-Path (Join-Path $avdHome "$($l.name).avd/config.ini")) { "$($l.name) exists - kept (reset -Level recreate rebuilds it)"; continue }
       New-Avd $l.name; $made += $l.name
     }
@@ -584,8 +590,10 @@ switch ($Action) {
     foreach ($l in $all) {
       $h = Holder $l
       if ($h -and $h -ne 'manual' -and -not $Force) { Write-Warning "$($l.name) is leased by agent $h - skipped (wait for it, or -Force)"; continue }
+      if ($l.avd -and $Level -eq 'recreate') { Write-Warning "$($l.name) uses the existing AVD $($l.avd) (lanes[].avd): recreate refused, the kit never rebuilds an AVD it did not make (cold or snapshots reset it)"; continue }
+      if ($l.avd -and $Level -eq 'wipe' -and -not $WipeAdopted) { Write-Warning "$($l.name) uses the existing AVD $($l.avd) (lanes[].avd): wipe erases its data - skipped (the owner's word only: -WipeAdopted; -Force does not)"; continue }
       Stop-Lane $l
-      $d = Join-Path $avdHome "$($l.name).avd"
+      $d = Join-Path $avdHome "$(LaneAvd $l).avd"
       switch ($Level) {
         'snapshots' {
           Remove-Item (Join-Path $d 'snapshots') -Recurse -Force -ErrorAction SilentlyContinue
@@ -647,6 +655,7 @@ foreach ($name in $Lanes) {
     $left | ForEach-Object { Stop-SysProcess $_.Id }; Wait-KitPoll 2
   }
   if (-not (Test-LaneUp $l)) {
+    if (($ae = @(AvdElsewhere $l)).Count) { Write-Warning "$name not started: AVD $(LaneAvd $l) already runs outside the lane (pid $(@($ae.Id) -join ', ')): close that emulator first"; continue }
     # the GPU (gpu.exclusive): no emulator boots while another GPU kind holds it, nor under minFreeMB free (a GPU
     # user outside the kit; each running lane counts too); the caller's queue retries on 'no memory turn'
     $gpuCmd = Get-Command Use-KitGpu -ErrorAction SilentlyContinue
@@ -655,11 +664,11 @@ foreach ($name in $Lanes) {
       Write-Warning $(if ($script:KitGpuRefused.vram) { "lane $name`: $($script:KitGpuRefused.holder); not started: no memory turn" } else { "$name not started: no memory turn (waiting for GPU)" }); continue
     }
     if (-not (Turn 'emulator' $script:PhoneGB)) { continue }
-    $ini = Join-Path $c.avdDir "$name.avd/emulator-user.ini"
-    if (Test-Path (Split-Path $ini)) { @('window.scale = 0.220000', 'resizable.config.id = -1', 'posture = 0') | Set-Content $ini -Encoding ascii }   # same window on every boot
+    $avdName = LaneAvd $l; $ini = Join-Path $c.avdDir "$avdName.avd/emulator-user.ini"
+    if (-not $l.avd -and (Test-Path (Split-Path $ini))) { @('window.scale = 0.220000', 'resizable.config.id = -1', 'posture = 0') | Set-Content $ini -Encoding ascii }   # same window on every boot
     # mic = pokey.ps1 ui mic (gRPC injectAudio on 127.0.0.1 with a token); injected audio reaches the guest only with -allow-host-audio
-    $a = @('-avd', $name, '-port', $l.port, '-grpc', ($l.port + 3000), '-grpc-use-token', '-allow-host-audio', '-gpu', $c.avd.gpu, '-no-boot-anim'); if ($ColdBoot) { $a += '-no-snapshot-load' }
-    $a += @(SnapshotFlag $c $name $ColdBoot)
+    $a = @('-avd', $avdName, '-port', $l.port, '-grpc', ($l.port + 3000), '-grpc-use-token', '-allow-host-audio', '-gpu', $c.avd.gpu, '-no-boot-anim'); if ($ColdBoot) { $a += '-no-snapshot-load' }
+    $a += @(SnapshotFlag $c $avdName $ColdBoot)
     $noWin = $Headless -or -not ($ShowAll -or $l.headless -eq $false -or ($null -eq $l.headless -and $c.headless -eq $false))   # window only with -ShowAll or headless: false
     if ($noWin) { $a += '-no-window' }
     # WMI: not our child (survives tool timeouts); SW_HIDE, CREATE_NO_WINDOW

@@ -122,9 +122,12 @@ $st2 = & { function Get-TrackerTask($id) { [pscustomobject]@{ name = 'n'; status
 $KitConf.GitlabGroup = 'grp'; $null = Invoke-Track add -Task t10 -Mrs 'grp/web!4,https://h/grp/web/-/merge_requests/4,web!4'
 Update-KitTaskIndex t11 { param($x) $x.track = @{ task = 't11'; mrs = @('web!3', 'grp/web!3'); done = $true } }; $null = Invoke-Track add -Task t11
 $rt = Read-KitTracking; "mrref:$((@($rt.tasks['t10'].mrs) -join ',') -eq 'web!4' -and (@($rt.tasks['t11'].mrs) -join ',') -eq 'web!3')"
+# revy pass 2: a held repo's automerge ref is pruned once the MR is merged (the mock: every MR merged), never kept forever
+Update-KitTracking { param($t) $t.automerge['g/held!3'] = @{ at = 'x' } }; $__cfg | Add-Member -Force holdMerge $true; $null = Invoke-Track run; $__cfg.holdMerge = $false
+"heldprune:$(-not (Read-KitTracking).automerge.ContainsKey('g/held!3'))"
 '@
 $res = Invoke-PsTest 'track-test' $tt @($O)
-Expect-Each $res 'track: # (throttle: the MR search once per 30 min, tasks rotate by checkedAt; keep: a hold added mid-run survives; stalehold: closed = done, 1 read/30 min; deferhold: deferred to a done task = released; nodoc: promoted only with both doc links, the human one alone held; staledoc: a cached no-doc ATTENTION is dropped once the task is promoted; mrref: group/repo!n, URL and repo!n stored once, old duplicates dedupe on read)' @('skip', 'once', 'hold', 'throttle', 'keep', 'stalehold', 'deferhold', 'nodoc', 'staledoc', 'mrref') 10
+Expect-Each $res 'track: # (throttle: the MR search once per 30 min, tasks rotate by checkedAt; keep: a hold added mid-run survives; stalehold: closed = done, 1 read/30 min; deferhold: deferred to a done task = released; nodoc: promoted only with both doc links, the human one alone held; staledoc: a cached no-doc ATTENTION is dropped once the task is promoted; mrref: group/repo!n, URL and repo!n stored once, old duplicates dedupe on read)' @('skip', 'once', 'hold', 'throttle', 'keep', 'stalehold', 'deferhold', 'nodoc', 'staledoc', 'mrref', 'heldprune') 10
 $dp = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'exit' -PassThru @TkHide; $dp.WaitForExit()
 $gb = Join-Path (TkPath $k board -Create) 'gone-s.json'; Set-JsonFile $gb @{ session = 'gone-s'; agent = 'X9'; run = 'r1'; status = 'working'; beat = (Get-Date).ToString('o'); joined = (Get-Date).ToString('o'); holderPid = $dp.Id }
 $ad = New-Item -ItemType Directory -Force (Join-Path $k 'skills/bossy/adapters')
@@ -238,4 +241,9 @@ run({ runDir: 'C:/runs/R7', ..._kl, maxMinutes: 30, apiParallel: 1, items: [_ite
 '@
 Expect-Each (Invoke-Js tc-timecap $jsTc (Join-Path $src 'workflows/testy.js')) 'testy run time cap: #' 'tc-cap' -Show 8
 Remove-TestKit $k
+# spec first and MR only are settings (owner 2026-12-01): defaults current / auto keep the Dev flow; ROUTER, AGENTS.md and crafty
+# step 1 name the setting, never a hard rule
+$specRouter = Get-Content (Join-Path $src 'ROUTER.md') -Raw; $specAgents = Get-Content (Join-Path $src 'AGENTS.md') -Raw; $specCrafty = Get-Content (Join-Path $src 'skills/crafty/SKILL.md') -Raw
+$specEx = Get-Content (Join-Path $src 'skills/crafty/kit.example.json') -Raw | ConvertFrom-Json
+Expect 'settings: steps.buildy spec current / merge auto by default; ROUTER Spec first / MR only name them; AGENTS.md Dev flow unchanged; crafty step 1 conditional' ($specEx.steps.buildy.spec -eq 'current' -and $specEx.steps.buildy.merge -eq 'auto' -and @($specEx.holdMerge).Count -eq 0 -and $specRouter -match '\*\*Spec first\*\* \(`steps\.buildy\.spec: spec-first`; default `current`' -and $specRouter -match '\*\*MR only\*\* \(`steps\.buildy\.merge: mr-only`; default `auto`' -and $specRouter -match '\| R6 \|[^\n]*direct, crafty steps \(a task, `track add` before merge' -and $specAgents -match '(?s)\(every code change\): code -> testing-goals doc -> reproduce / debug \+ test on the local env \(loop\) -> review, merge,' -and $specAgents -match 'steps\.buildy\.merge: mr-only' -and $specCrafty -match '# 1\. spec-first: no spec -> ask')
 Complete-Tests

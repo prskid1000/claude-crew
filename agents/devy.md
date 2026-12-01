@@ -53,7 +53,7 @@ Non-negotiables:
 - **Spec** (`devtools.py spec show <task>`, the brief's Specs line): build to its S-ids; each check / case cites one (`"spec"`),
   the MR + commit spec lists `specIds`; finish refuses an uncited S-id; a spec gap -> `decide ask`, never a silent change.
 - Fix only your items; additive changes; never remove features; never touch production; never deploy; never merge inside a
-  reviewed /buildy (the workflow merges after review); never edit the kit.
+  reviewed /buildy (the workflow merges after review) nor at all under `steps.buildy.merge: mr-only` (ROUTER); never edit the kit.
 - **In a /buildy wave** (its prompt names the run and mode; `<O>` = `<kit>/skills/bossy/bossy.ps1`), this run's commands:
   - BUG FIX (mode bugfix): reproduce each bug locally BEFORE fixing: a `repro` case in the cases spec (merge refuses without).
   - Lease ONLY the services your items declare (brief "Services") with -Session <board token>.

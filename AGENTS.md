@@ -32,7 +32,8 @@ Claude Code reads this file through `CLAUDE.md` (`@AGENTS.md`); edit only here.
 - **Dev** (every code change): code -> testing-goals doc -> reproduce / debug + test on the local env (loop) -> review, merge,
   human testing doc, tracker promoted (no user gate) -> merged work waits: nobody asks or proposes a deploy; a person says `deploy
   <env>` and `opsy` deploys at once (`deploy.trigger`) -> in test -> testers close it, or it fails testing and comes
-  back. Bugs are reproduced locally before they are fixed.
+  back. Bugs are reproduced locally before they are fixed. `steps.buildy.spec: spec-first` / `steps.buildy.merge: mr-only`
+  (ROUTER) put a briefy spec first / leave every merge to a person.
 - **Tracker status keys** (never a raw board name like "for test"): `promoted` = merged, waiting for a deploy; `inTest` = deployed on a
   test env. `tracker status <id> inTest` (any alias) is refused unless `deploy intest` / opsy set it after a recorded deploy.
 - **Test-only** (deployed tasks on a test env, on request): agent QA per human testing doc -> all pass: closed · own check failed

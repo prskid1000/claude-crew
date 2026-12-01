@@ -26,6 +26,11 @@ $o1 = & $lease devA feat/one; $s1 = & $slotOf $o1
 Expect "lease: the first slot created lazily (app·Falcon), the branch new from origin/main ($($o1 -replace '\s+', ' '))" ($o1 -match 'new slot app·Falcon \(pool 1/2\)' -and $s1 -eq $falcon -and (git -C $s1 branch --show-current) -eq 'feat/one' -and $o1 -match 'new, from origin/main' -and (git -C $s1 log -1 --format=%s) -eq 'feat: one')
 $o2 = & $lease devB feat/two; $o3 = & $lease devC feat/three; $o4 = & $lease devB feat/one
 Expect "lease: a second slot up to poolSize; all leased -> no slot within -WaitMinutes; a branch another agent holds -> refused" ($o2 -match 'new slot app·Kestrel' -and $o3 -match 'no app slot free within 0 min' -and $o4 -match 'two agents never share a slot')
+# pool.total (owner 2026-11-30, small Mac): at the total over all repos a lease makes no new slot, even with room in its repo
+& $J @{ repos = @(@{ name = 'app'; checkout = $app; target = 'main'; poolSize = 3 }); tracker = @{ type = 'none' }; pool = @{ wipRestore = @('one.txt'); total = 2 } } "$k/skills/crafty/kit.local.json"
+$o5 = & $lease devC feat/three
+& $J @{ repos = @(@{ name = 'app'; checkout = $app; target = 'main'; poolSize = 2 }); tracker = @{ type = 'none' }; pool = @{ wipRestore = @('one.txt') } } "$k/skills/crafty/kit.local.json"
+Expect "pool.total: at the total no new slot although the repo has room ($($o5 -replace '\s+', ' '))" ($o5 -match 'no app slot free within 0 min' -and $o5 -notmatch 'new slot')
 # retro 2205: -Agent from KIT_AGENT, -Repo / -Branch from the linked worktree at -Dir; outside one, the error names what is missing
 $lm = (pwsh @np $D wt lease -Dir (Kd) -WaitMinutes 0 2>&1 | ForEach-Object { "$_" }) -join ' '; $env:KIT_AGENT = 'devA'
 $ld = (pwsh @np $D wt lease -Dir $s1 -WaitMinutes 0 2>&1 | ForEach-Object { "$_" }) -join "`n"; $lo = (pwsh @np $D wt lease -Dir $s1 -Repo (Kd) -WaitMinutes 0 2>&1 | ForEach-Object { "$_" }) -join ' '; Remove-Item Env:KIT_AGENT
@@ -65,11 +70,11 @@ $o7 = & $lease devE feat/five
 Expect "reaper: a slot with no live holder past the grace is reclaimed by the next lease" ((& $slotOf $o7) -eq $kestrel -and (Get-Content (TkPath $k leases) -Raw) -match '"reclaim".*app·Kestrel.*ghost|ghost.*reclaim')
 
 # a WIP commit the hooks refuse (no hook skip: guard) -> the work goes to a patch file, the slot frees; the branch's next lease prints it
-$hd = "$base/hooks"; New-Item -ItemType Directory -Force $hd | Out-Null; "#!/bin/sh`nexit 1" | Set-Content "$hd/pre-commit" -NoNewline; git -C $app config core.hooksPath $hd; 'u' | Set-Content "$kestrel/u.txt"; 'v2' | Set-Content "$kestrel/a.txt"; 'k' | Set-Content "$kestrel/api-credentials.json"; New-Item -ItemType Directory -Force "$kestrel/cfg" | Out-Null; 'k' | Set-Content "$kestrel/cfg/.env"; 'c' | Set-Content "$kestrel/cfg/c.txt"
+$hd = "$base/hooks"; New-Item -ItemType Directory -Force $hd | Out-Null; "#!/bin/sh`nexit 1" | Set-Content "$hd/pre-commit" -NoNewline; if (-not $IsWindows) { chmod +x "$hd/pre-commit" }; git -C $app config core.hooksPath $hd; 'u' | Set-Content "$kestrel/u.txt"; 'v2' | Set-Content "$kestrel/a.txt"; 'k' | Set-Content "$kestrel/api-credentials.json"; New-Item -ItemType Directory -Force "$kestrel/cfg" | Out-Null; 'k' | Set-Content "$kestrel/cfg/.env"; 'c' | Set-Content "$kestrel/cfg/c.txt"
 $r3 = pwsh @np $D wt release -Agent devE 2>&1 | Out-String; git -C $app config --unset core.hooksPath; $wpr = Get-ChildItem (TkPath $k wip-patches) -Filter '*.patch' | Get-Content -Raw
 $sec = $r3 -match 'kept untracked api-credentials.json, cfg/.env \(secret-named, never committed\)' -and (Test-Path "$kestrel/api-credentials.json") -and (Test-Path "$kestrel/cfg/.env") -and $wpr -notmatch 'credentials|\.env' -and $wpr -match 'cfg/c\.txt'
-Expect "release: untracked secret-named files (one in a new folder) are never patched or committed, they stay and are named" $sec; Remove-Item "$kestrel/api-credentials.json", "$kestrel/cfg" -Recurse
-$o9 = & $lease devG feat/five; $wpf = if ($o9 -match '(?m)^WIP patch of feat/five: git -C \S+ apply --3way (\S+\.patch)') { $Matches[1] }; git -C $kestrel apply --3way $wpf 2>$null
+Expect "release: untracked secret-named files (one in a new folder) are never patched or committed, they stay and are named" $sec; Remove-Item "$kestrel/api-credentials.json", "$kestrel/cfg" -Recurse -Force
+$o9 = & $lease devG feat/five; $wpf = if ($o9 -match '(?m)^WIP patch of feat/five: git -C \S+ apply --3way (\S+\.patch)') { $Matches[1] }; if ($wpf) { git -C $kestrel apply --3way $wpf 2>$null }   # no patch: never git apply from stdin (hung 30 min)
 Expect "refused WIP: a patch file, the slot released clean; the same branch's lease prints it, it restores both files ($($r3 -replace '\s+', ' '))" ($r3 -match 'saved to \S+feat_five~\w+\.patch' -and $r3 -notmatch 'PARKED' -and (& $slotOf $o9) -eq $kestrel -and $wpf -and (Get-Content "$kestrel/u.txt") -eq 'u' -and (Get-Content "$kestrel/a.txt") -eq 'v2')
 Remove-Item -LiteralPath $wpf
 
@@ -299,5 +304,28 @@ Remove-Item -LiteralPath `$sff; "free:[`$(Get-KitSlotForeign '$sfSlot' 'devy-sig
 "@
 $sfOut = $sfTest -join ' // '; $sfCrafty = Get-Content (Join-Path $k 'skills/crafty/crafty.ps1') -Raw; $sfEnvy = Get-Content (Join-Path $src 'skills/envy/envy.ps1') -Raw
 Expect "pool: a slot leased to another agent is refused with its holder and the wt lease command; the holder, a free slot, a plain repo or no caller id pass; envy deploy, wt commit and wt sync call it ($sfOut)" ($sfOut -match 'other:\S+ is pool slot sf-Heron, leased to devy-kyc \(no live holder yet\) on f/theirs since .+wt lease -Repo sf-repo -Branch <your branch> -Agent devy-signup' -and $sfOut -match 'holder:\[\]' -and $sfOut -match 'noid:\[\]' -and $sfOut -match 'envid:\S+ is pool slot sf-Heron, leased to devy-kyc' -and $sfOut -match 'repo:\[\]' -and $sfOut -match 'free:\[\]' -and $sfOut -match 'assert:1\|commit refused: \S+ is pool slot sf-Heron' -and $sfOut -notmatch 'passed' -and $sfCrafty -match "Assert-KitSlotOwn \`$Dir \`$Agent 'wt sync'" -and $sfCrafty -match "Assert-KitSlotOwn \`$Dir \`$Agent 'commit'" -and $sfEnvy -match 'Assert-KitSlotOwn \$dd \$Agent "envy\.ps1: \[\$e\] deploy"')
+# revy 2026-11-30: pool.total starved a repo with no slot (the others' idle slots only shrink after days): at the total a lease evicts
+# another repo's least-recently-used free, clean slot; a leased one never goes; none left -> the wait names the cap
+$ptB = Kd; $env:CLAUDE_WT_ROOT = "$ptB/wt"; $ptD = Join-Path $k 'skills/crafty/crafty.ps1'
+foreach ($ptR in 'pa', 'pb') { git init -q --bare -b main "$ptB/$ptR.git"; git init -q -b main "$ptB/$ptR"; 'a' | Set-Content "$ptB/$ptR/a.txt"; Save-GitRepo "$ptB/$ptR" base; git -C "$ptB/$ptR" remote add origin "$ptB/$ptR.git"; git -C "$ptB/$ptR" push -q origin main 2>$null }
+& $J @{ repos = @(@{ name = 'pa'; checkout = "$ptB/pa"; target = 'main'; poolSize = 2 }, @{ name = 'pb'; checkout = "$ptB/pb"; target = 'main'; poolSize = 2 }); tracker = @{ type = 'none' }; pool = @{ total = 2 } } "$k/skills/crafty/kit.local.json"
+$ptL = { param($rp, $ag, $br) (pwsh @np $ptD wt lease -Repo $rp -Branch $br -Agent $ag -WaitMinutes 0 2>&1 | ForEach-Object { "$_" }) -join ' ' }
+$null = & $ptL pa devA1 f/a1; $null = & $ptL pa devA2 f/a2; $null = pwsh @np $ptD wt release -Agent devA1 2>&1
+# revy pass 2: no minimum idle age let two repos at the total thrash: a slot released just now stays (pool.evictIdleMinutes 30)
+$tidO = & $ptL pb devB1 f/b1
+Expect "pool.total: a slot released just now is not evicted (pool.evictIdleMinutes), the wait names the cap ($tidO)" ($tidO -match 'pool\.total 2 reached .*pool\.evictIdleMinutes 30' -and $tidO -notmatch 'new slot' -and @(git -C "$ptB/pa" worktree list).Count -eq 3)
+& $J @{ repos = @(@{ name = 'pa'; checkout = "$ptB/pa"; target = 'main'; poolSize = 2 }, @{ name = 'pb'; checkout = "$ptB/pb"; target = 'main'; poolSize = 2 }); tracker = @{ type = 'none' }; pool = @{ total = 2; evictIdleMinutes = 0 } } "$k/skills/crafty/kit.local.json"
+$ptO1 = & $ptL pb devB1 f/b1; $ptO2 = & $ptL pb devB2 f/b2; $ptLog = Get-Content (TkPath $k leases) -Raw
+Expect "pool.total: at the total a lease evicts another repo's free clean slot (logged), never a leased one; none -> the wait names the cap ($ptO1 | $ptO2)" ($ptO1 -match 'new slot pb·Falcon' -and $ptLog -match 'pool.total: evicted for pb' -and @(git -C "$ptB/pa" worktree list).Count -eq 2 -and $ptO2 -match 'pool\.total 2 reached \(all repos' -and $ptO2 -notmatch 'new slot')
+# revy pass 2 (F2): two repos' leases racing for the last slot of the total (the test holds total.pool so both queue on it): one new slot
+foreach ($tccR in 'pc', 'pd') { git init -q --bare -b main "$ptB/$tccR.git"; git init -q -b main "$ptB/$tccR"; 'a' | Set-Content "$ptB/$tccR/a.txt"; Save-GitRepo "$ptB/$tccR" base; git -C "$ptB/$tccR" remote add origin "$ptB/$tccR.git"; git -C "$ptB/$tccR" push -q origin main 2>$null }
+& $J @{ repos = @(@{ name = 'pc'; checkout = "$ptB/pc"; target = 'main'; poolSize = 2 }, @{ name = 'pd'; checkout = "$ptB/pd"; target = 'main'; poolSize = 2 }); tracker = @{ type = 'none' }; pool = @{ total = 1 } } "$k/skills/crafty/kit.local.json"
+$tccHold = Start-Process $pwshExe "-NoProfile -Command . '$ptD'; Invoke-KitLocked (Join-Path (Get-KitPath wt-slots -Create) 'total.pool') { Start-Sleep 12 }" -PassThru -NoNewWindow
+Start-Sleep 2
+$tccP = foreach ($tccR in 'pc', 'pd') { Start-Process $pwshExe "-NoProfile -File `"$ptD`" wt lease -Repo $tccR -Branch f/$tccR -Agent dev$tccR -WaitMinutes 0" -PassThru -NoNewWindow -RedirectStandardOutput "$ptB/$tccR.out" -RedirectStandardError "$ptB/$tccR.err" }
+$null = $tccHold.WaitForExit(30000); foreach ($tccX in $tccP) { $null = $tccX.WaitForExit(120000) }
+$tccOut = @('pc', 'pd' | ForEach-Object { (Get-Content "$ptB/$_.out", "$ptB/$_.err" -Raw -ErrorAction SilentlyContinue) -join ' ' })
+$tccSlots = @(git -C "$ptB/pc" worktree list).Count + @(git -C "$ptB/pd" worktree list).Count - 2
+Expect "pool.total 1: two repos' concurrent leases make exactly one new slot ($($tccOut -replace '\s+', ' ' -join ' | '))" (@($tccOut | Where-Object { $_ -match 'new slot' }).Count -eq 1 -and $tccSlots -eq 1)
 Remove-TestKit $k
 Complete-Tests

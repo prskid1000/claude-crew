@@ -60,10 +60,9 @@ const RUN = A.run || 'buildy-' + (A.brief.split(/[\\/]/).pop().toLowerCase().rep
 const LEARN = A.learn === undefined ? true : A.learn
 const PHASED = A.phases !== false && MODE !== 'resume'
 const LOCAL_RETRIES = 1, WAIT_SLICES = 34, ENV_FIX_CYCLES = 2
-const HOLD = A.holdMerge === true ? ['*'] : (Array.isArray(A.holdMerge) ? A.holdMerge : [])
-const HOLD_NOTE = HOLD.length
- ? `\nMERGE HOLD: never merge or schedule a merge for MRs in ${HOLD.includes('*') ? 'ANY repo' : HOLD.join(', ')} (their branch deploys; the owner approves): open and green, merged=false, "held for approval".`
- : ''
+let HOLD = [], HOLD_NOTE = ''
+const hold = (h) => { HOLD = [...HOLD, ...(h === true ? ['*'] : [].concat(h || []))]
+ HOLD_NOTE = HOLD.length ? `\nMERGE HOLD: never merge or schedule MRs in ${HOLD.includes('*') ? 'ANY repo' : HOLD.join(', ')} (a person merges): open, merged=false, "held for approval".` : '' }; hold(A.holdMerge)
 const has = (f, u) => new RegExp(u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?!\\d)').test(String(f.mr || ''))
 const nu = (u) => String(u || '').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase()
 const uniqMr = (l) => l.filter((m, i) => l.findIndex((n) => nu(n.url) === nu(m.url)) === i).map((m) => ({ ...m, merged: l.every((n) => nu(n.url) !== nu(m.url) || n.merged) }))
@@ -146,6 +145,7 @@ function takeConfig(out) {
  const ov = A0.config || {}; setStr(TIERS, c.tiers); setStr(MT, c.models); setStr(TIERS, ov.tiers); setStr(MT, ov.models); tierModels()
  CFG.roles = c.roles || {}; CFG.serial = ls(c.serial)
  CFG.local = c.local || {}; CFG.humanDoc = c.humanDoc; if (c.runOn) RUNON = c.runOn
+ hold(c.holdMerge)
 }
 // ---- record-args: the launch record
 function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 } return h.toString(16).padStart(8, '0') }
