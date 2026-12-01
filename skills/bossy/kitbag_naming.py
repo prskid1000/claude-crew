@@ -26,7 +26,7 @@ DUP-WORDS: a name never repeats what its key or tags say (product, a leading are
 rename strip them. TAGS (owner 2026-11-24): the facts a title no longer says, one vocabulary (TAG_GROUPS, naming.tags);
 one kind, one broad area (naming.tags.areaMap) and one product tag first (scan, WATCH TAGS; fix: tracker retag); no wave or kit state tag (env, decision, origin).
 Exit codes: 0 ok · 1 names off the standard · 2 usage error.
-Sections: L34 model · L125 no repeats · L239 tags
+Sections: L34 model · L127 no repeats · L238 tags
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -39,6 +39,8 @@ DOC_KINDS = ('Spec', 'Brief', 'Testing goals', 'Testing doc', 'Testing doc (AI)'
 
 def naming_cfg(kit=None):
     c = local_config(kit or KIT_DIR, 'kit.local.json').get('naming') or {}
+    if bad := sorted(set(re.findall(r'\{([^}]*)\}', str(c.get('branchFormat') or ''))) - {'type', 'key', 'task', 'slug'}):   # make and check share one error
+        raise SystemExit(f"naming.branchFormat {c.get('branchFormat')!r}: unknown {bad} (placeholders {{type}} {{key}} {{task}} {{slug}})")
     codes = lambda k: {str(x).upper(): str(v) for x, v in (c.get(k) or {}).items() if re.match(r'^[A-Za-z]{2,6}$', str(x))}
     return {'products': codes('products'), 'areas': codes('areas'), 'digits': int(c['digits']) if str(c.get('digits') or '').isdigit() else 3,   # a bad value: the default
             'tags': c['tags'] if isinstance(c.get('tags'), dict) else {},
@@ -52,7 +54,7 @@ def branch_rx(cfg, key):
     one leading '<product>/' segment); unset: <type>/<key>-<slug>."""
     fmt, types = cfg.get('branchFormat') or '', cfg.get('branchTypes') or {}
     ty, slug = '|'.join(map(re.escape, sorted({types.get(t, t) for t in TYPES}))), r'[a-z0-9]+(?:-[a-z0-9]+)*'
-    parts = {'type': f'(?:{ty})', 'key': key, 'task': r'[A-Za-z][A-Za-z0-9]*-?[A-Za-z0-9]+', 'slug': slug}
+    parts = {'type': f'(?:{ty})', 'key': key, 'task': r'(?:[A-Za-z][A-Za-z0-9_]*-)?[A-Za-z0-9]*\d[A-Za-z0-9]*', 'slug': slug}   # a tracker ref holds a digit: a bare word is a slug
     body = ''.join(parts.get(p[1:-1], re.escape(p)) for p in re.split(r'(\{\w+\})', fmt or '{type}/{key}-{slug}') if p)
     return '^' + ('(?:[a-z0-9]+/)?' if fmt else '') + body + '$'
 
@@ -221,7 +223,7 @@ def make(kind, p, cfg=None):
     kind_of = lambda t: next((k for k in TITLE_TYPES if k.lower() == t.lower() or KIND_WORDS.get(t.lower()) == k.lower()), 'Feature')
     title = lambda: readable(clean(g("outcome"), key, cfg, g("type", "Feature"), labels=True), key, cfg)   # dec-60: plain words; key, area, product: the kit table; type: a tag
     bslug = lambda: slugify(cl(g("slug") or g("title"), g("type", "feat")))
-    fmt = {'type': cfg.get('branchTypes', {}).get(g('type', 'feat'), g('type', 'feat')), 'key': key, 'task': re.sub(r'[^A-Za-z0-9-]+', '', g('tag')), 'slug': ''}
+    fmt = {'type': cfg.get('branchTypes', {}).get(g('type', 'feat'), g('type', 'feat')), 'key': key, 'task': re.sub(r'[^A-Za-z0-9_-]+', '', g('tag')), 'slug': ''}   # git allows _; jira keys hold it
     out = {'title': lambda: f'[{kind_of(g("type", "Feature"))}] {title()}' if cfg.get('titleKind') == 'prefix' else title(),
            'doc': lambda: f'{key} {g("kind", "Spec")} v{g("ver", "1")} — {cl(g("title"), g("kind", "Spec"))}',
            'branch': lambda: re.sub(r'(?<=/)-+|^-+|-+(?=/|$)', '', re.sub(r'-{2,}', '-', cfg['branchFormat'].format_map({**fmt, 'slug': bslug()})))   # an empty part leaves no stray hyphen
@@ -230,10 +232,7 @@ def make(kind, p, cfg=None):
            'case': lambda: f'{key}-TC{int(g("n", "1")):02d}', 'item': lambda: f'{key}.{g("m", "1")} {slugify(cl(g("slug")))}'}
     if kind not in out:
         raise SystemExit(f'naming make: kind {kind!r} ({", ".join(out)})')
-    try:
-        return out[kind]()
-    except (KeyError, ValueError, IndexError) as e:   # a bad naming.branchFormat placeholder
-        raise SystemExit(f'naming make: naming.branchFormat {cfg.get("branchFormat")!r}: {e!r} (placeholders {{type}} {{key}} {{task}} {{slug}})')
+    return out[kind]()
 
 
 # ---- tags: what a title no longer says (owner 2026-11-24); tracker labels / tags, MR labels, doc properties carry them
