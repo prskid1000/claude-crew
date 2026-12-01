@@ -212,14 +212,6 @@ $open = @(Get-KitHandoffs 24).agent -contains 'HA1'; & $row HA2 devy DOM 5 $fals
 $irow = { param($ag, $ar, $ago, $ho) $r = @{ agent = $ag; type = 'devy'; session = "$ag-s"; run = 'wv'; area = $ar; items = 'FUA-groups'; status = $(if ($ho) { 'left' } else { 'working' }); joined = (Get-Date).AddMinutes(-$ago).ToString('o'); beat = (Get-Date).AddMinutes(-$ago).ToString('o') }; if ($ho) { $r.handoffBrief = 'C:/b/i.md' }; $r | ConvertTo-Json | Set-Content (Join-Path $bd "$ag-s.json") }
 & $irow HI1 'ord-groups' 30 $true; $iOpen = @(Get-KitHandoffs 24).agent -contains 'HI1'; & $irow HI2 'Order Group window' 5 $false
 "items:$($iOpen -and @(Get-KitHandoffs 24).agent -notcontains 'HI1')"
-# 2026-12-01 (HANDOFF flags on finished work): items merged, the run's workflow completed after it, or a later agent of its type on its subject
-# closes a handoff; -Close (supervise) marks it, so it never comes back; an unfinished one stays open
-$drow = { param($ag, $ty, $rn, $it, $sj, $ago, $ho) $r = @{ agent = $ag; type = $ty; session = "$ag-s"; run = $rn; area = "a-$ag"; items = $it; subject = $sj; status = 'left'; joined = (Get-Date).AddMinutes(-$ago).ToString('o'); beat = (Get-Date).AddMinutes(-$ago).ToString('o') }; if ($ho) { $r.handoffBrief = "C:/b/$ag.md" }; $r | ConvertTo-Json | Set-Content (Join-Path $bd "$ag-s.json") }
-Update-KitTracking { param($t) $t.tasks['td-1'] = @{ task = 'td-1'; done = $true; mrs = @('g/api!9') } }
-@{ run = 'wvf'; completed = (Get-Date).AddMinutes(-5).ToString('o') } | ConvertTo-Json | Set-Content (Join-Path (Get-KitPath launches) 'self-buildy-wvf-x.json')
-& $drow HD1 devy wvd 'td-1' '' 40 $true; & $drow HF1 devy wvf '' '' 40 $true; & $drow HK1 kitty kk-1 '' 'subj' 40 $true; & $drow HK2 kitty kk-2 '' 'subj' 20 $false; & $drow HO1 devy wvo 'td-open' '' 40 $true
-$dOpen = @(Get-KitHandoffs 24 -Close).agent; $dMark = (Get-Content (Join-Path $bd 'HD1-s.json') -Raw | ConvertFrom-Json).continuedBy
-"done:$(($dOpen -contains 'HO1') -and -not @($dOpen | Where-Object { $_ -in 'HD1', 'HF1', 'HK1' }).Count -and $dMark -eq 'closed: items td-1 merged')"
 $hw = New-Item -ItemType Directory -Force (Join-Path $env:KIT_TRANSCRIPTS 's2/subagents/workflows/wf_h1'); $htf = Join-Path $hw 'agent-h1.jsonl'; '{}' | Set-Content $htf; $hoW = { param($rn, $ago) [pscustomobject]@{ transcript = $htf; run = $rn; beat = (Get-Date).AddMinutes(-$ago).ToString('o') } }
 @{ run = 'wvh' } | ConvertTo-Json | Set-Content (Join-Path (Get-KitPath launches -Create) 'self-buildy-wvh-x.json'); @{ run = 'wvt' } | ConvertTo-Json | Set-Content (Join-Path (Get-KitPath launches) 'self-tidy-wvt-x.json')
 $wfLive = Test-KitHandoffByWorkflow (& $hoW 'wvh' 1); $wfTidy = Test-KitHandoffByWorkflow (& $hoW 'wvt' 1); $wfOld = Test-KitHandoffByWorkflow (& $hoW 'wvh' 999)
@@ -239,6 +231,14 @@ $pd = Get-KitPath pauses -Create; foreach ($pn in 'pause-0001', 'pause-all') { @
 $pa = @('pause-0001', 'pause-all' | ForEach-Object { Get-KitPauseAt (Join-Path $pd "$_.json") })
 $po = [pscustomobject]@{ run = '*'; state = 'paused'; released = @('kitty-7') }
 "pauseat:$($pa.Count -eq 2 -and -not @($pa | Where-Object { ([datetimeoffset]$_).ToString('HH:mm') -ne (([datetimeoffset]'2026-11-24T15:50:03.688+05:30').ToLocalTime().ToString('HH:mm')) }).Count -and (Get-KitPauseAt '2026-11-24T10:00:00Z') -and $null -eq (Get-KitPauseAt $null) -and (Test-KitPauseCovers $po 'kitty-8') -and -not (Test-KitPauseCovers $po 'kitty-7'))"
+# 2026-12-01 (HANDOFF flags on finished work): items merged, the run's workflow completed after it, or a later agent of its type on its subject
+# closes a handoff; -Close (supervise) marks it, so it never comes back; an unfinished one stays open (last: its rows and launch would change the cases above)
+$drow = { param($ag, $ty, $rn, $it, $sj, $ago, $ho) $r = @{ agent = $ag; type = $ty; session = "$ag-s"; run = $rn; area = "a-$ag"; items = $it; subject = $sj; status = 'left'; joined = (Get-Date).AddMinutes(-$ago).ToString('o'); beat = (Get-Date).AddMinutes(-$ago).ToString('o') }; if ($ho) { $r.handoffBrief = "C:/b/$ag.md" }; $r | ConvertTo-Json | Set-Content (Join-Path $bd "$ag-s.json") }
+Update-KitTracking { param($t) $t.tasks['td-1'] = @{ task = 'td-1'; done = $true; mrs = @('g/api!9') } }
+@{ run = 'wvf'; completed = (Get-Date).AddMinutes(-5).ToString('o') } | ConvertTo-Json | Set-Content (Join-Path (Get-KitPath launches -Create) 'self-buildy-wvf-x.json')
+& $drow HD1 devy wvd 'td-1' '' 40 $true; & $drow HF1 devy wvf '' '' 40 $true; & $drow HK1 kitty kk-1 '' 'subj' 40 $true; & $drow HK2 kitty kk-2 '' 'subj' 20 $false; & $drow HO1 devy wvo 'td-open' '' 40 $true
+$dOpen = @(Get-KitHandoffs 24 -Close).agent; $dMark = (Get-Content (Join-Path $bd 'HD1-s.json') -Raw | ConvertFrom-Json).continuedBy
+"done:$(($dOpen -contains 'HO1') -and -not @($dOpen | Where-Object { $_ -in 'HD1', 'HF1', 'HK1' }).Count -and $dMark -eq 'closed: items td-1 merged')"
 '@
 Expect-Each (Invoke-PsTest 'false-flags' $sfTest @($O, (Kd))) 'supervise false flags: # (heir: same-area new agent id continues a handoff; items: same items, re-worded area; done: merged items, a completed run, a subject heir close it; wfho: a live workflow restarts its own handoff, an ended one or none -> the coordinator; collision: a later delivery clears it; ended: a finished workflow agent row is no STUCK)' @('heir', 'items', 'done', 'wfho', 'collision', 'ended', 'pausekind', 'pauseat') 4
 Expect 'supervise: retro due only with no open workflow (paused, or between agents, counts as open)' ((Get-Content (Join-Path $src 'skills/bossy/bossy.ps1') -Raw) -like "*if (-not `$done) { `$wfOpen++ }*Phase 'retro'; if (-not `$runTotal -and -not `$wfOpen -and -not `$pausedRuns.Count)*")

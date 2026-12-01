@@ -10,6 +10,7 @@
   python -X utf8 kitbag.py release [--tag] [--publish]   # next SemVer + notes from Conventional Commits (kitbag_admin.py)
   python -X utf8 kitbag.py faults [next] [--n 3] [--days 7] [--json]   # agents' failed commands -> recurring script-fault items (kitbag_admin.py)
   python -X utf8 kitbag.py sections [--fix] [<file> ...]   # section maps vs `---- <name>:` markers (lint SECTION-*)
+  python -X utf8 kitbag.py bundle [--check]   # workflows/<name>.js from its sources workflows/<name>/*.js (lint BUNDLE-STALE; kitbag_scaffold.py)
   python -X utf8 kitbag.py budget [show]   # start tokens per role vs START_CAP (lint START-BUDGET; + local-only files: WARN START-LOCAL); repo and tests totals (INFO)
   python -X utf8 kitbag.py naming check|next|make|scan|rename ...   # the naming standard: keys, titles, docs, runs, branches (kitbag_naming.py)
   python -X utf8 kitbag.py parity [--json] | parity next [--n 3]   # adapter x verb: native / fallback / gap (lint PARITY; skills/crafty/parity.json); next: cells to close first
@@ -24,9 +25,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L42 paths · L139 state · L187 the one name normaliser (owner 2026-11-25) · L366 kitlog · L495 load · L1028 lint ·
-  L1456 lint command · L1770 audit · L1918 registry · L1979 runOn · L2038 tools · L2126 parity · L2767 arch lint · L3088 prose ·
-  L3344 sections · L3476 budget · L3497 migrate · L3706 plugins · L3869 state lint · L4057 main
+Sections: L43 paths · L140 state · L188 the one name normaliser (owner 2026-11-25) · L367 kitlog · L496 load · L1038 lint ·
+  L1466 lint command · L1780 audit · L1928 registry · L1989 runOn · L2048 tools · L2136 parity · L2777 arch lint · L3098 prose ·
+  L3354 sections · L3486 budget · L3507 migrate · L3716 plugins · L3879 state lint · L4067 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -608,10 +609,17 @@ def read_rows(k, sizes):
 BUDGETS = {'always': 3500, 'skill': 3000, 'agent': 2400, 'rule': 900, 'template': 2600, 'templates': 4000, 'doc': 7000, 'lessons': 30000,
   'workflow': 17000, 'ps1': 58000, 'py': 77000, 'mjs': 8000, 'json': 7000, 'config': 11000, 'tests': 16000}   # tests 9000 -> 16000: split areas merged back (owner 2026-11-27); config +5% (retro 1549: 3-6 lint rounds per new key), +100 models.mode / models.local (2026-11-27), +925 models.runOn: every run unit listed; workflow +500: settings read at launch (owner 2026-12-01 configurable steps)
 
-def budget_type(f):
-    """The BUDGETS key of a tracked kit file (relative, /), None = no per-file cap (CLAUDE.md, AGENTS.md: the 'always' cap)."""
+BUNDLE_SRC = re.compile(r'workflows/([\w-]+)/[^/]+\.js$')   # a workflow's source module; kitbag.py bundle joins them into workflows/<name>.js
+
+def is_bundle(f, files=None):
+    """A generated workflow (workflows/<name>.js with sources in workflows/<name>/): no cap of its own, its sources have it."""
+    return bool(re.match(r'workflows/[\w-]+\.js$', f)) and (any(BUNDLE_SRC.match(x) and x.startswith(f[:-3] + '/') for x in files)
+                                                         if files is not None else osp.isdir(osp.join(KIT_DIR, f[:-3])))
+
+def budget_type(f, files=None):
+    """The BUDGETS key of a tracked kit file (relative, /), None = no per-file cap (CLAUDE.md, AGENTS.md: the 'always' cap; a bundle)."""
     b = osp.basename(f)
-    if f in ('CLAUDE.md', 'AGENTS.md'):
+    if f in ('CLAUDE.md', 'AGENTS.md') or is_bundle(f, files):
         return None
     if f == 'ROUTER.md':   # the main session's start, one SessionStart hook output
         return 'always'
@@ -1004,6 +1012,8 @@ def graph(k):
     for f in nodes:   # tests/kit-tests.ps1 runs every tests/*.tests.ps1 (a glob, no names)
         if re.match(r'tests/[^/]+\.tests\.ps1$', f):
             add('tests/kit-tests.ps1', f, 'calls')
+        elif (m := BUNDLE_SRC.match(f)):   # a workflow's sources: its bundle is built from them (kitbag.py bundle)
+            add(f'workflows/{m.group(1)}.js', f, 'index')
     entries = [f for f in ('CLAUDE.md',) if f in nodes] or [f for f, n in nodes.items() if n['kind'] == 'root']   # ONE root
     out = defaultdict(list)
     for (a, b), typ in edges.items():
@@ -1231,7 +1241,7 @@ def lint(k, g=None, org_terms=None):
             bad('READ-BUDGET', f'agents/{role}.md', f'{role} start + every doc its skill can read = {total} tokens (target {icap} = '
                 f'budget.instructions.watchAt x cap): split a reference so a step reads only its section ({", ".join(reads[:4])})')
     caps_t = {**BUDGETS, 'skill': instr_cap(k.dir, 'skillAlways', BUDGETS['skill'])}
-    over = [(f, n, caps_t[b]) for f, n in sizes.items() if (b := budget_type(f)) and n > caps_t[b]]
+    over = [(f, n, caps_t[b]) for f, n in sizes.items() if (b := budget_type(f, sizes)) and n > caps_t[b]]
     always = sum(sizes.get(f, 0) for f in ('CLAUDE.md', 'AGENTS.md') + tuple(f for f in counted if re.match(r'rules/[^/]+\.md$', f) and 'paths' not in frontmatter(k.texts.get(f, ''))))
     if always > BUDGETS['always']:
         over.append(('always-loaded (CLAUDE.md + AGENTS.md + rules)', always, BUDGETS['always']))
@@ -3349,7 +3359,7 @@ SEC_FN = {'.ps1': r'function\s+([\w-]+)', '.py': r'(?:async\s+)?(?:def|class)\s+
 SEC_INDIRECT = re.compile(r'Assert-Kit\w+|Get-Command|Invoke-KitVerb')   # a handler looked up by name (an adapter's function)
 
 def sec_files(files):
-    return [f for f in files if osp.splitext(f)[1] in SEC_CM and not f.startswith('tests/')]
+    return [f for f in files if osp.splitext(f)[1] in SEC_CM and not f.startswith('tests/') and not BUNDLE_SRC.match(f)]   # a source: its bundle holds the map
 
 def sec_marks(lines, cm):
     return [(i + 1, m.group(1).strip()) for i, l in enumerate(lines) if (m := re.match(re.escape(cm) + r' ---- ([^:·]+):', l))]
