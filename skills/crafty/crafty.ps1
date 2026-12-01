@@ -688,7 +688,7 @@ if ($kind -ne 'emulator' -and -not $why) { Add-KitParamObs 'gate.waitMinutes' $s
 Write-KitLog builds end ([ordered]@{ owner = $owner; kind = $kind; project = $project; code = $code; sec = [int]$sw.Elapsed.TotalSeconds; peakGB = [math]::Round($peak, 2); ctrGB = [math]::Round($ctrPeak, 2); waitSec = $waitSec })
 if ($peak -gt 0.2 -and $kind -ne 'emulator' -and -not $why) {
   # oom: exit 137 / 134 near its reservation
-  if ($NeedGB -le 0) { Add-KitParamObs 'gate.needGB' $peak $histKey $(if ($code -eq 0) { 'ok' } elseif ($code -in 134, 137 -and $peak -ge 0.9 * $reserved) { 'oom' } else { 'fail' }) $estimate }
+  if ($NeedGB -le 0) { $res = if ($code -eq 0) { 'ok' } elseif ($code -in 134, 137 -and $peak -ge 0.9 * $reserved) { 'oom' } else { 'fail' }; Add-KitParamObs 'gate.needGB' $peak $histKey $res $estimate; Add-KitParamObs "gate.kindGB.$kind" $peak '' $res }   # the kind's default learns its peaks too
   # concurrent ends; never reset an unreadable file
   $got = $false
   try {
@@ -732,7 +732,8 @@ print(' '.join(x for x in sorted(t) if gone(x)))
   $psi = [Diagnostics.ProcessStartInfo]::new($pyExe); foreach ($x in @('-X', 'utf8', '-', $mode) + $items) { $psi.ArgumentList.Add($x) }   # stdin: a .bat shim (pyenv) mangles a multi-line -c
   $psi.WorkingDirectory = $Dir; $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $psi.RedirectStandardOutput = $psi.RedirectStandardError = $true
   $pr = try { [Diagnostics.Process]::Start($psi) } catch { return @() }; $pr.StandardInput.Write($probe); $pr.StandardInput.Close(); $outTask = $pr.StandardOutput.ReadToEndAsync(); $null = $pr.StandardError.ReadToEndAsync()
-  if (-not $pr.WaitForExit(1000 * [int](Get-KitParam 'check.importProbeSec'))) { Stop-KitProcessTree $pr; return @() }
+  $swi = [Diagnostics.Stopwatch]::StartNew(); $ended = $pr.WaitForExit(1000 * [int](Get-KitParam 'check.importProbeSec')); Add-KitParamElapsed 'check.importProbeSec' $swi -Failed:(-not $ended)
+  if (-not $ended) { Stop-KitProcessTree $pr; return @() }
   @("$($outTask.Result)".Trim() -split '\s+' | Where-Object { $_ })
 }
 # stale-env hint: each module's requirements.txt pins as constraints (a full -r rebuilt other pins)

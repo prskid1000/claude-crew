@@ -99,7 +99,7 @@ $pk = Join-Path (Kd) 'pk/.claude/skills/crafty'; New-Item -ItemType Directory -F
 Copy-Item "$k/skills/crafty/adapters/process-gates.ps1" "$pk/adapters"   # Read-KitLog's Get-KitLogLines
 & $J @{ params = @{ shadowDays = 3 }; supervise = @{ heartbeatMinutes = 12 } } "$pk/kit.local.json"
 $pr = Invoke-PsTest params @'
-. $args[0]; $t = [datetime]'2026-01-01T08:00'; $fl = @()
+. $args[0]; . (Join-Path (Split-Path (Split-Path $args[0])) 'bossy/adapters/outcomes.ps1'); $t = [datetime]'2026-01-01T08:00'; $fl = @()   # + the param verbs
 function F($y, $v, $n, $h, $c = '', $r = 'ok', $d = 10) { for ($i = 0; $i -lt $n; $i++) { $env:KIT_NOW = $t.AddHours($h + $i).ToString('o'); Add-KitParamObs $y $v $c $r $d } }
 function L($h) { $env:KIT_NOW = $t.AddHours($h).ToString('o'); $script:KitParamMemo.Clear(); $script:fl += @(Invoke-ParamLearn) }
 foreach ($w in 0..6) { $h = 24 * $w; F idle.graceMinutes 30 4 $h; F net.timeoutSec 4 6 $h gh -d 60; if (!$w) { F net.timeoutSec 60 1 7 gh timeout 60; L 7.5; "fail:$(Get-KitParam net.timeoutSec 60 gh)" }; F gate.needGB 9 5 $h 'w|a' -d 2; L ($h + 8); if ($w -eq 2) { "d2:$(Get-KitParam idle.graceMinutes 10)" } }

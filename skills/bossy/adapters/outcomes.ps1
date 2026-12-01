@@ -9,7 +9,7 @@ Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
 Sections: L15 outcomes · L126 summary · L296 patterns · L333 rules · L465 retro due · L476 tidy · L580 collisions ·
-  L598 decisions · L648 run end · L698 decision loops
+  L598 decisions · L648 run end · L698 decision loops · L815 params
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -842,4 +842,42 @@ function Invoke-KitLaunchTasksVerb([string]$Run, [string]$ArgsFile, [string]$Dir
   $raw = ([IO.File]::ReadAllText((Resolve-Path -LiteralPath $ArgsFile).Path)).TrimStart([char]0xFEFF).TrimEnd("`r", "`n"); $a = $raw | ConvertFrom-Json -AsHashtable
   $sf = Get-SelfLaunchFile 'buildy.js' $Run (Get-KitFnv $raw); if (-not (Test-Path -LiteralPath $sf)) { "MISSING: no record $sf (launch -Self first)"; exit 1 }
   $ln = @(Format-KitLaunchLines (Invoke-KitLaunchTaskSteps $a $Run $sf)) + 'TASKS DONE'; $ln; Get-KitLaunchSum $ln
+}
+# ---- params: the bossy.ps1 param verbs (moved from lib.ps1 for its token cap)
+# bossy.ps1 param verbs (audited in history and params-changes.jsonl)
+function Invoke-KitParamVerb([string]$Action, [string]$Key, [string]$Value, [string]$Context, [switch]$Json) {
+  $st = Read-KitParams; $reg = @(Get-KitParamKeys)
+  if ($Action -eq 'history') { $h = @($st.history | Where-Object { -not $Key -or $_.key -eq $Key } | Select-Object -Last 30); if ($Json) { return ConvertTo-Json @($h) -Depth 4 -Compress }; return @($h | ForEach-Object { "$(([datetime]$_.at).ToString('yyyy-MM-dd HH:mm')) $($_.key) [$($_.ctx)] $(if ($null -ne $_.from) { $_.from } else { 'default' }) -> $(if ($null -ne $_.to) { $_.to } else { 'default' }): $($_.why)" }) }
+  if ($Action -eq 'show') {
+    $hm = { param($t) if ($t) { ([datetime]$t).ToString('MM-dd HH:mm') } }
+    $rows = foreach ($k in @($reg | Where-Object { -not $Key -or $_ -eq $Key })) { $sp = Get-KitParamSpec $k
+      $cs = @(if ((Get-KitMember $st.byKey $k)) { (Get-KitMember $st.byKey $k).Keys | Where-Object { -not $Context -or $_ -eq $Context } }); if (-not $cs.Count) { $rv = Resolve-KitParam $k $sp.default $Context $st; [pscustomobject]@{ key = $k; ctx = '_'; how = $sp.spec; default = $sp.default; effective = $rv[0]; source = $rv[1]; n = 0; win = $sp.win; clamp = $(if ($sp.how -ne 'config') { (Get-KitParamClamp $sp ([double]$sp.default)) -join '..' }); state = $(if ($sp.how -eq 'config') { 'config' } elseif ($rv[1] -like 'pin*') { 'pinned' } else { 'collecting' }) }; continue }
+      foreach ($c in $cs) { $e = (Get-KitMember $st.byKey $k)[$c]; $rv = Resolve-KitParam $k $e.d $(if ($c -ne '_') { $c }) $st; $q = (Get-KitMember $st.queue "$k|$c")
+        [pscustomobject]@{ key = $k; ctx = $c; how = $sp.spec; default = $e.d; learned = $e.rec; effective = $rv[0]; source = $rv[1]; n = [int]$e.n; conf = $e.conf; p50 = $e.p50; p90 = $e.p90; max = $e.max; clamp = [bool]$e.clamp; changed = $e.changed; dir = $e.dir; why = $e.why; frozen = $e.frozen; nextRisky = @(@($(if ($e.changed) { ([datetime]$e.changed).AddDays(1) }), $(if ($e.hold) { [datetime]$e.hold }), (Get-KitNow)) | Sort-Object)[-1].ToString('o'); obsNeeded = [math]::Max(0, 5 - [int]$e.fresh); shadowLeft = [math]::Max(0, [math]::Ceiling([double](Get-KitSetting 'params.shadowDays' 14) - ((Get-KitNow) - [datetime]$e.since).TotalDays))
+          cadence = $e.cad.min; due = $e.cad.due; trigger = $(if ($q) { "queued: $(@($q.why) -join ',')" } else { "$($e.cad.lastTrig)" -replace ' \S+$' }); byLoad = $e.byLoad; loadP90 = @(@($e.byLoad.Keys) | Sort-Object | ForEach-Object { "$_ $($e.byLoad[$_].p90)" }) -join ', '
+          state = $(if ($rv[1] -like 'pin*' -or $rv[1] -eq 'env') { 'pinned' } elseif ($e.frozen -and [datetime]$e.frozen -gt (Get-KitNow)) { 'frozen' } elseif ($rv[1] -eq 'learned') { 'live' } elseif ($null -ne $e.rec) { 'shadow' } else { 'default' }) } } }
+    if ($Json) { return ConvertTo-Json @($rows) -Depth 4 -Compress }
+    $when = if (-not $Key) { @('What learns when (a pass every 15 min; a key is evaluated when due):', '| Trigger | Effect |', '|---|---|', '| fail: timeout, OOM, short | one step to the safe side now; evaluated within 15 min |',
+        '| new context or rule, drift, load bucket change, wake, reboot, deploy | evaluated within 15 min; its cadence back to 15 min |', '| an hour of new data, 5 new observations, its cadence due | evaluated (cadence 15 min, x2 per 3 stable passes, max 1 d) |', '| how config | never learned: its default or a kit.local.json pin |', '') }
+    return @($when) + @($rows | ForEach-Object { if (-not $_.n -and $null -eq $_.learned) { "$($_.key): $($_.effective) ($($_.source); $($_.state)$(if ($_.how -notmatch '^config') { ": $($_.how), window $($_.win) d, clamp $($_.clamp)" }))" } else { "$($_.key) [$($_.ctx)]: $($_.effective) ($($_.source)); $($_.state); default $($_.default), learned $(if ($null -ne $_.learned) { $_.learned } else { '-' })$(if ($_.shadowLeft) { ", shadow $($_.shadowLeft) d left" })$(if ($_.n) { "; n $($_.n) conf $($_.conf) p50 $($_.p50) p90 $($_.p90) max $($_.max)" })$(if ($_.clamp) { ' (clamped)' })$(if ($_.frozen) { "; frozen to $(([datetime]$_.frozen).ToString('MM-dd'))" })$(if ($_.changed) { "; last change $(& $hm $_.changed) $($_.dir): $($_.why)" })$(if ($null -ne $_.nextRisky) { "; next risky step from $(& $hm $_.nextRisky)$(if ($_.obsNeeded) { " + $($_.obsNeeded) obs" })" }); cadence $($_.cadence) min, due $(& $hm $_.due), trigger $($_.trigger)$(if ($_.loadP90) { "; p90 by load: $($_.loadP90)" })" } })
+  }
+  if ($Key -notin $reg) { return "ERROR unknown param '$Key' (skills/bossy/params.registry.json: $($reg -join ', '))" }
+  if ($Action -eq 'pin' -and $Value -notmatch '^-?[\d.]+$') { return 'ERROR param pin <key> <number> [-Context <ctx>]' }
+  $file = Get-KitPath param-state -Create; $ck = "$Key|$Context"; $cx = if ($Context) { $Context } else { '_' }
+  Invoke-KitLocked $file {
+    $s = Read-KitParams -Strict; foreach ($n in 'byKey', 'pins', 'approved') { if (-not $s[$n]) { $s[$n] = @{} } }
+    $es = @(@(if ($s.byKey[$Key]) { if ($Context) { $s.byKey[$Key][$cx] } else { $s.byKey[$Key].Values } }) | Where-Object { $_ })   # no -Context: every context of the key
+    switch ($Action) {
+      'pin' { $s.pins[$ck] = @{ value = [double]$Value; at = (Get-KitStamp stored (Get-KitNow)) } }
+      'unpin' { $s.pins.Remove($ck) }
+      'approve' { $s.approved[$ck] = (Get-KitStamp stored (Get-KitNow)); foreach ($e in $es) { $e.ask = $null } }
+      'freeze' { foreach ($e in $es) { $e.frozen = (Get-KitStamp stored (Get-KitNow).AddYears(10)) } }
+      'reset' { if ($s.byKey[$Key]) { if ($Context) { $s.byKey[$Key].Remove($cx) } else { $s.byKey.Remove($Key) } } }
+    }
+    foreach ($e in $es) { $e.evalAt = $null; if ($e.cad -is [Collections.IDictionary]) { $e.cad.due = $null } }   # an owner's verb: evaluated at the next pass
+    $why = "$Action by $((Get-KitWho).agent)"; $to = $(if ($Action -eq 'pin') { [double]$Value })
+    $s.history = @(@($s.history | Where-Object { $_ }) + @{ at = (Get-KitStamp stored (Get-KitNow)); key = $Key; ctx = $cx; from = $null; to = $to; why = $why } | Select-Object -Last 200)
+    Write-KitAtomic $file ($s | ConvertTo-Json -Depth 8 -Compress); Write-KitParamChange $Key $cx $null $to $why
+  }
+  "param $Key$(if ($Context) { " [$Context]" }): $Action$(if ($Action -eq 'pin') { " $Value" }) done"
 }

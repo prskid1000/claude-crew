@@ -3,10 +3,11 @@
 // line to the agent's context; the agent decides continue or a fresh agent and records it (bossy.ps1 board check -Decision). Same
 // record and line as usage.ps1 Get-KitCtxCheckLine (board beat asks it too). Node, not pwsh: it runs after every
 // tool call (~50 ms). Also the event queue: a joined agent's unread board msgs (inboxLines) and, while a pause covers it, the KIT PAUSE line (pauseLine). Usage: node <kit>/skills/bossy/ctx_hook.mjs < hook input. Exit codes: 0 always (a check never blocks a call).
-// Sections: L11 context · L38 events · L79 main
+// Sections: L12 context · L39 events · L80 main
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, openSync, readSync, fstatSync, closeSync, statSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { kitParam } from '../crafty/kit-config.mjs'
 
 // ---- context: helpers, a transcript and its last call's context
 const here = dirname(fileURLToPath(import.meta.url)), kit = resolve(here, '..', '..')
@@ -87,8 +88,7 @@ try {
   try { const board = join(rt, ex._paths.runtime.board), row = rowOf(tf, board)
     if (row) { out.push(...inboxLines(row, board)); const pl = pauseLine(row, join(kit, ex._paths.stateDir, ex._paths.durable.pauses)); if (pl) out.push(pl) } } catch { }
   const ctx = contextOf(tf); if (!ctx) emit()
-  const reg = (json(join(here, 'params.registry.json')) || {}).params || {}
-  const param = (k) => { const v = at(loc, k); if (typeof v === 'number') return v; const m = /default=([\d.]+)/.exec(reg[k] || ''); return m ? Number(m[1]) : 0 }
+  const param = (k) => kitParam(kit, k)
   const win = Number(at(loc, 'budget.window') || at(ex, 'budget.window') || 0), first = Math.round(param('budget.reviewAt') * win), every = param('budget.reviewEvery')
   if (first <= 0 || every <= 0 || ctx < first) emit()
   const th = first + every * Math.floor((ctx - first) / every), key = basename(tf).replace(/\.jsonl?$/i, '')

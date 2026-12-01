@@ -1,5 +1,5 @@
 // kit-config.mjs: the kit's settings layers for node scripts, as lib.ps1 Resolve-KitConfig and kitbag.py config_layers (SETUP.md "Org layer"):
-// Usage: import { kitConfig, kitPin } from '<kit>/skills/crafty/kit-config.mjs'
+// Usage: import { kitConfig, kitPin, kitParam } from '<kit>/skills/crafty/kit-config.mjs'
 // kitConfig(kit) = org (<kit>/org/kit.org.json, person-keyed settings dropped) < personal (kit.personal.local.json) < machine (kit.local.json);
 // an org "_locks" {key: reason} key keeps the org value. kitPin(kit, key): a number pin through the same layers, else undefined.
 // A kit worktree reads the main clone's local files and org layer. Inputs: those files; KIT_ORG_DIR. Exit codes: none (a module).
@@ -31,3 +31,13 @@ export const kitConfig = (kit) => {
   return eff
 }
 export const kitPin = (kit, key) => { const v = at(kitConfig(kit), key); return typeof v === 'number' ? v : undefined }
+// a param as lib.ps1 Get-KitParam (no context): KIT_PARAM_<KEY>, a layer pin, a param pin, learned (params.learning on), else the registry default
+const memo = new Map(), once = (f, make) => (memo.has(f) ? memo.get(f) : memo.set(f, make()).get(f))   // one read per process (a hook)
+export const kitParam = (kit, key) => {
+  const env = +process.env['KIT_PARAM_' + key.replace(/\W/g, '_').toUpperCase()]; if (env) return env
+  const cfg = once(`cfg|${kit}`, () => kitConfig(kit)), pin = at(cfg, key); if (typeof pin === 'number') return pin
+  const p = once(`ex|${kit}`, () => readJson(join(kit, 'skills', 'crafty', 'kit.example.json'))._paths || {}), sf = join(kit, p.stateDir || '.state', p.durable?.['param-state'] || 'params.json'), st = once(sf, () => readJson(sf))
+  const v = st.pins?.[`${key}|`]?.value ?? ((cfg.params?.learning ?? 'on') !== 'off' ? st.byKey?.[key]?._?.value : undefined); if (typeof v === 'number') return v
+  const rf = join(kit, 'skills', 'bossy', 'params.registry.json')
+  return +(/default=([\d.]+)/.exec(once(rf, () => readJson(rf)).params?.[key] || '') || [])[1] || 0
+}

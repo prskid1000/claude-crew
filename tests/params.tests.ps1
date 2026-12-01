@@ -14,7 +14,7 @@ $k = New-TestKit params; $O = Join-Path $k 'skills/bossy/bossy.ps1'
 $null = Px $O program set -Program 'Big Plan' -Key phases -Value '{"p1":"wf_1"}'; $pg = Px $O program get -Program 'Big Plan' -Key phases | Out-String; $pm = Invoke-TestScript $O program get -Program 'Big Plan' -Key nope
 Expect 'program state in .state: set, get, a missing key exit 1' ($pg -match 'wf_1' -and $pm.code -eq 1)
 $pr = Invoke-PsTest params @'
-. $args[0]
+. $args[0]; . (Join-Path (Split-Path (Split-Path $args[0])) 'bossy/adapters/outcomes.ps1')   # the param verbs
 # owner decision 3: old lines roll into logs-summary.jsonl (one line per stream and month), retired lessons stay, a look back is an observation
 $sg = Get-KitPath signals -Create; $n0 = [datetime]'2026-10-30T10:00'
 @(@{ at = '2026-03-10T10:00'; skill = 'kitty'; kind = 'friction'; text = 'old a' }, @{ at = '2026-03-11T10:00'; skill = 'kitty'; kind = 'friction'; text = 'old a' },
@@ -28,7 +28,7 @@ $null = Invoke-KitLogTrim -Now $n0; $left = @(Get-Content $sg | ConvertFrom-Json
 $w1 = Test-KitWake; $s = Read-KitParams; $s.boot = (Get-Date).AddDays(-3).ToString('o'); $s | ConvertTo-Json -Depth 8 | Set-Content (Get-KitPath param-state); $w3 = Test-KitWake
 "wake:$w1|$w3|$(@(Read-KitLog params (Get-Date).AddHours(-1) | Where-Object { $_.event -eq 'trig' -and $_.why -eq 'reboot' }).Count)"
 # registry: a config key's default, a kit.local.json pin, an unknown key
-"reg:$(Get-KitParam 'supervise.stuckMinutes'):$(Get-KitParam 'logs.keepDays' $null signals):$([int](Get-KitParam 'no.such.key')):$((Get-KitParamSpec 'idle.beatMinutes').how):$(Get-KitParam 'supervise.ramCleanupPct')"
+"reg:$(Get-KitParam 'supervise.stuckMinutes'):$(Get-KitParam 'logs.keepDays' $null signals):$([int](Get-KitParam 'no.such.key')):$((Get-KitParamSpec 'net.probePort').how):$(Get-KitParam 'supervise.ramCleanupPct')"
 # K99 (retro 2026-11-20): the tidy and storage literals are registry keys with their old values
 "k99:$((@('tidy.windowDays', 'tidy.busyBeatMinutes', 'tidy.regressionSimilarity', 'tidy.judgeMinutes', 'storage.dbDownRetryMinutes', 'storage.dbFastMinutes', 'storage.dbSlowMinutes', 'storage.rescueEveryMinutes', 'storage.topCacheMinutes', 'gate.heapMinGB', 'flow.gitTimeoutSec') | ForEach-Object { Get-KitParam $_ }) -join ',')"
 # load tags and wake on an observation
@@ -46,7 +46,7 @@ function Ln($m) { $env:KIT_NOW = $t.AddMinutes($m).ToString('o'); $script:KitPar
 F 30 6 1; Ln 420; $env:KIT_NOW = $t.AddMinutes(425).ToString('o'); Add-KitParamTrigger deploy; Ln 430; $q1 = @((Read-KitParams).queue['gate.waitMinutes|w'].why) -join ','
 Ln 440; $p = Read-KitParams; "queue:${q1}:$([bool]$p.queue['gate.waitMinutes|w']):$($p.byKey['gate.waitMinutes']['w'].cad.lastTrig -match '^deploy '):$($p.byKey['gate.waitMinutes']['w'].byLoad.busy.n)"
 $sh = (Invoke-KitParamVerb show gate.waitMinutes) -join ' '; $all = @(Invoke-KitParamVerb show)
-"show:$($sh -match 'cadence 15 min, due \d\d-\d\d \d\d:\d\d, trigger deploy; p90 by load: busy 30'):$($all -contains '| Trigger | Effect |'):$(@($all -match '^supervise\.stuckMinutes: 20 \(default; config\)').Count)"
+"show:$($sh -match 'cadence 15 min, due \d\d-\d\d \d\d:\d\d, trigger deploy; p90 by load: busy 30'):$($all -contains '| Trigger | Effect |'):$(@($all -match '^supervise\.stuckMinutes: 20 \(default; collecting: quantile .*src=elapsed.*, window 14 d, clamp 5\.\.80\)').Count)"
 $null = Invoke-KitParamVerb pin idle.graceMinutes 9; "changes:$((Get-KitParamChanges $t) -join '|')"
 # a stable key (cadence 1 d) with a fail trigger: evaluated after 15 min, not a day; a frozen key's trigger drains
 $s = Read-KitParams; $e = $s.byKey['gate.waitMinutes']['w']; $e.cad = @{ min = 1440; stable = 0; due = $t.AddDays(3).ToString('o') }; $e.evalAt = $t.AddMinutes(440).ToString('o')
@@ -64,7 +64,18 @@ foreach ($ago in 3, 2, 1) { $env:KIT_NOW = $d12.AddHours(-$ago).ToString('o'); A
 $env:KIT_NOW = $d12.ToString('o'); $script:KitParamMemo.Clear(); $null = Invoke-ParamLearn -MaxRows 2; $p1 = Read-KitParams; $c1 = [math]::Round(($d12 - [datetime]$p1.cursor).TotalHours, 1); $o1 = @($p1.byKey['gate.waitMinutes']['w'].obs).Count - $ob
 $script:KitParamMemo.Clear(); $null = Invoke-ParamLearn -MaxRows 2; $p2 = Read-KitParams
 "cap:$($c1):$($o1):$([math]::Round(($d12 - [datetime]$p2.cursor).TotalHours, 1)):$(@($p2.byKey['gate.waitMinutes']['w'].obs).Count - $ob)"
+# rule-data-driven (owner 2026-12-01): an owner cap holds at once, a counter learns from its 7 d window only, a structural key never
+# shrinks on under 60 d of data; each change logs the data it used
+$n1 = $t.AddDays(40); $s = Read-KitParams; $s.byKey = @{ 'guard.cmdMaxChars' = @{ _ = @{ d = 1500; obs = @(); since = $t.ToString('o'); rec = 3000; live = $true } } }; $s.queue = @{}; $s.cursor = $null; $s.lastPass = $null
+$s | ConvertTo-Json -Depth 8 -Compress | Set-Content (Get-KitPath param-state)
+foreach ($i in 0..7) { $env:KIT_NOW = $n1.AddDays(-10).AddHours($i).ToString('o'); Add-KitParamObs scriptFaults.minHits 9 '' ok 3; $env:KIT_NOW = $n1.AddHours(-$i - 1).ToString('o'); Add-KitParamObs gate.kindGB.go 0.5 '' ok 2 }
+$env:KIT_NOW = $n1.ToString('o'); $script:KitParamMemo.Clear(); $null = Invoke-ParamLearn; $p = Read-KitParams; $ch = @(Read-KitLog params-changes $n1.AddDays(-1) | Where-Object { $_.key -eq 'guard.cmdMaxChars' })[-1]
+$swt = [Diagnostics.Stopwatch]::StartNew(); Add-KitParamElapsed 'flow.gitTimeoutSec' $swt; Add-KitParamElapsed 'setup.httpProbeSec' $swt -Failed
+"el:$(@(Read-KitLog params $n1.AddDays(-1) | Where-Object { $_.key -in 'flow.gitTimeoutSec', 'setup.httpProbeSec' } | ForEach-Object { "$($_.key)/$($_.r)" }) -join ',')"
+"rdd:$($p.byKey['guard.cmdMaxChars']['_'].value):$((Get-KitParamClamp (Get-KitParamSpec 'guard.cmdMaxChars') 1500) -join '..'):$($null -eq $p.byKey['scriptFaults.minHits']['_'].n):$($p.byKey['gate.kindGB.go']['_'].why -like 'structural: * d of data < its 60 d window*'):$($null -eq $p.byKey['gate.kindGB.go']['_'].rec):$($ch.data.win)/$($ch.data.src)/$($ch.data.clamp -join '..')"
 '@ @((Lib))
+Expect "params: rule-data-driven: an owner cap is a hard maximum, a 7 d counter window, no structural shrink on a short window, a change logs its data ($(@($pr -match '^rdd:')))" ($pr -contains 'rdd:1500:375..1500:True:True:True:7/count/375..1500')
+Expect "params: a guarded call's duration is its param's observation; a fast failure is none ($(@($pr -match '^el:')))" ($pr -contains 'el:flow.gitTimeoutSec/ok')
 Expect "params: owner decision 3: old lines roll into logs-summary once (month, counts, facts, span), retired stay, raw for logs.keepDays; an appender's handle neither blocks nor loses a line ($(@($pr -match '^trim:') -join ' '))" ($pr -contains 'trim:2:kept,new,late:1:signals:2026-03:2:2:2x old a:30:True')
 Expect 'params: the gap since the last retro is a logs.keepDays observation (each trim); a reboot is one trigger' ($pr -contains 'look:2' -and $pr -contains 'wake:|reboot|1')
 Expect 'params: the registry gives config defaults; kit.local.json pins; an unknown key is null' ($pr -contains 'reg:20:30:0:config:85')
@@ -179,11 +190,19 @@ print('ratchet:' + str(len(kb.literal_warns(k, True))))
 k.texts['b.py'] += 'time.sleep(9)\n'; print('again:' + '|'.join(w for c, w, m in kb.literal_warns(k)))
 import json; p = k.dir + '/' + kb.PARAMS_JSON; r = json.load(open(p, encoding='utf-8')); r['_literals'] = {}; json.dump(r, open(p, 'w', encoding='utf-8'))
 print('zero:' + str(len(kb.literal_warns(k, True))))
+r['params'].update({'x.waitSec': 'config default=5 unit=s', 'y.port': 'config tier=behaviour default=1', 'z.n': 'quantile tier=counter default=3'}); json.dump(r, open(p, 'w', encoding='utf-8'))
+out = []; kb.params_lint(k, lambda c, w, m: out.append(c + ' ' + m.split(':')[0])); print('norule:' + '|'.join(sorted(o for o in out if 'NORULE' in o)) + ':' + str(len(kb.nosrc_warns(k))))
+open(kb.kit_path('param-state', True), 'w').write('{"byKey": {"supervise.stuckMinutes": {"_": {"value": 7}}}, "pins": {"idle.graceMinutes|": {"value": 9}}}')
+kb.run([sys.executable, '-c', 'pass'], param='audit.authTimeoutSec'); kb.run([sys.executable, '-c', 'exit(3)'], param='audit.probeTimeoutSec')
+print('pyobs:' + ','.join(sorted(json.loads(x).get('key') for x in open(kb.log_file('params'), encoding='utf-8') if 'audit.' in x)))
+print('read:' + ','.join(str(kb.kit_param(x)) for x in ('supervise.stuckMinutes', 'idle.graceMinutes', 'flow.gitTimeoutSec')))
 '@
 $rj = "$k/skills/bossy/params.registry.json"; $rg = Get-Content $rj -Raw | ConvertFrom-Json -AsHashtable; $rg.Remove('_literals'); Undo-TestKitLink $rj; $rg | ConvertTo-Json -Depth 5 | Set-Content $rj   # no baseline yet
 $plf = Join-Path (Kd) 'pl.py'; Set-Content $plf $pl; $lr = @(& $py -X utf8 $plf $k 2>&1 | ForEach-Object { "$_" })
 Expect "lint: an unregistered key, a literal other than the registry default ($(@($lr -match '^lint:') -join ' '))" ($lr -contains 'lint:PARAM-DEFAULT a.ps1:1|PARAM-UNREG a.ps1:1')
 Expect "lint: tunable literals WARN over the baseline; --ratchet records them; a new one warns again ($(@($lr -match '^(warn|ratchet|again):') -join ' '))" ($lr -contains 'warn:a.ps1 1 tunable literal(s)|b.py 2 tunable literal(s)|c.mjs 1 tunable literal(s)' -and $lr -contains 'ratchet:0' -and $lr -contains 'again:b.py' -and $lr -contains 'zero:3')
+$nr = node --input-type=module -e "import { kitParam } from '$("$k/skills/crafty/kit-config.mjs" -replace '\\', '/' -replace '^([A-Za-z]):', 'file:///$1:')'; console.log([kitParam('$($k -replace '\\', '/')', 'supervise.stuckMinutes'), kitParam('$($k -replace '\\', '/')', 'idle.graceMinutes')].join(','))" 2>&1
+Expect "lint PARAM-NORULE: a numeric config key without tier=behaviour, a learned one without src; learned values and pins reach python and node readers ($(@($lr -match '^(norule|read):')) node $nr)" ($lr -contains 'norule:PARAM-NORULE x.waitSec|PARAM-NORULE z.n:1' -and $lr -contains 'read:7.0,9.0,20.0' -and $lr -contains 'pyobs:audit.authTimeoutSec' -and "$nr" -eq '7,9')
 $qr = Join-Path (Kd) 'qg'; foreach ($x in 'A1', 'B1') { $null = New-Item -ItemType Directory -Force "$qr/r1/$x", "$qr/r0"; '{}' | Set-Content "$qr/r1/$x/results.json" }; 'r' | Set-Content "$qr/r1/A1/report.md"
 $qg = pwsh -NoProfile -Command ". '$O'; Get-KitQaRunGap '$qr/r1'; Get-KitQaRunGap '$qr/r0'"
 Expect "tidy digest: QA reports are per item; the items without one named, an empty run said ($qg)" ("$qg" -eq ', no report: B1 , no item tested')

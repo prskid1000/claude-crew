@@ -10,7 +10,8 @@ settings one", facets and a control per type).
 
 Keys: every entry of steps.registry.json, params.registry.json and kit.example.json (steps.registry.json _facets: maps, ordered,
 skip). Facets: audience and kind (_facets rules, lint STEP-META), layer (each layer setting it; the winner), class, state (changed,
-week, locked, unused, duplicate, secret, learned); a control per type (control_of; an entry's own `control` must fit its type).
+week, locked, unused, duplicate, secret, learned, collecting: no measurement yet or under 5 observations; a learned key's doc: rule,
+source, window, clamp); a control per type (control_of; an entry's own `control` must fit its type).
 set / reset validate (modes, type, range, port, URL, a machine-layer path exists) and refuse class c, an org-locked key and a
 secret; a class b key off needs --decision <id> (the owner's own dashboard edit is the owner's word, who owner-ui). Layers: personal
 (kit.personal.local.json; the default) | machine (kit.local.json; the default for machine keys and where a key already lives) |
@@ -97,9 +98,13 @@ def catalog(kit=None):
             lo, hi = 0 if lo is None else lo, 1 if hi is None else hi
         elif unit == '%':
             lo, hi = 0 if lo is None else lo, 100 if hi is None else hi
-        how = sp.get('how', '')
+        how, d = sp.get('how', ''), _num(sp.get('default')) or 0
+        hi = _num(sp.get('cap')) if sp.get('cap') else hi
+        rule = ' '.join(f'{x}={sp[x]}' for x in ('q', 'k', 'up', 'down', 'min', 'safe') if x in sp)
+        clamp = f'{_num(sp.get("floor")) if sp.get("floor") else _num(round(d / 4, 3))}..{hi if hi is not None else 4 * d}{" (owner cap)" if sp.get("cap") else ""}'
         out[key] = {'key': key, 'origin': 'param', 'base': 'number', 'default': _num(sp.get('default')), 'modes': None, 'min': lo, 'max': hi, 'unit': unit,
-                    'doc': ('fixed' if how == 'config' else f'learned ({how}) from live observations; a value here pins it') + (f', {unit}' if unit else ''),
+                    'doc': (f'owner-set ({sp.get("tier", "fixed")})' if how == 'config' else f'learned: rule {how} {rule}'.rstrip() + f'; source {sp.get("src", "-")}; '
+                            f'window {_num(sp.get("win")) or PARAM_WINDOWS.get(sp.get("tier"), 90)} d ({sp.get("tier", "-")}); clamp {clamp}; a value here pins it') + (f', {unit}' if unit else ''),
                     'group': key.split('.')[0], 'class': 'a', 'entry': {}, 'learned': how != 'config', 'needs': [], 'reads': []}
     ex = load_json(osp.join(kit, EXAMPLE_JSON))[0] or {}
     docs, maps, skip = ex.get('_doc') or {}, set(fr.get('maps') or []), set(fr.get('skip') or [])
@@ -197,7 +202,9 @@ def candidates(kit=None):
     params = (load_json(osp.join(kit, PARAMS_JSON))[0] or {}).get('params') or {}
     steps = (load_json(osp.join(kit, STEPS_JSON))[0] or {}).get('steps') or {}
     ex = load_json(osp.join(kit, EXAMPLE_JSON))[0] or {}
-    code = '\n'.join(read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.ps1', '.py', '.mjs', '.js')) and not f.startswith('tests/'))
+    texts = {f: read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.ps1', '.py', '.mjs', '.js')) and not f.startswith('tests/')}
+    code = '\n'.join(texts.values())
+    _CAND[kit + '|nosrc'] = set(param_unmeasured(texts=texts))
     dead = {key for key in params if key not in code and not re.search(re.escape(key.rsplit('.', 1)[0]) + r'''\.(?:[{$]|['"]\s*\+)''', code)}
     dup = {}
     for key in set(params) | set(steps):
@@ -272,6 +279,10 @@ def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
     last = last_changes()
     week = changed_since(7, last)
     dead, dup = candidates() if dead_check else (set(), {})
+    pst = (load_json(kit_path('param-state'))[0] or {}).get('byKey') or {}
+    # learning: collecting = a learned key no code observes yet, or no context with enough observations
+    collecting = _CAND.get(KIT_DIR + '|nosrc', set()) | {x for x, c in cat.items() if c.get('learned') and
+                                            not any((e or {}).get('n', 0) >= 5 for e in (pst.get(x) or {}).values())}
     out = []
     for key, c in cat.items():
         if group and not str(c['group']).lower().startswith(group.lower()):
@@ -292,7 +303,7 @@ def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
         secret = bool(c['entry'].get('secret') or SECRET.search(key))
         aud, knd = facets_of(c, fr)
         state = [s for s, on in (('changed', layer != 'default'), ('week', key in week), ('locked', bool(lock)), ('unused', key in dead),
-                                 ('duplicate', key in dup), ('secret', secret), ('learned', bool(c.get('learned')))) if on]
+                                 ('duplicate', key in dup), ('secret', secret), ('learned', bool(c.get('learned'))), ('collecting', key in collecting)) if on]
         odd = value is not None and c['base'] in ('list', 'map', 'number', 'boolean', 'string') and _base(value) != c['base']   # holdMerge: true over a list
         ctl = 'locked' if cls == 'c' or lock or secret else 'json' if odd else control_of(c, fr, knd, value)
         out.append({'key': key, 'value': ('(set)' if value not in (None, '') else '') if secret else value, 'default': c['default'], 'example': c.get('example'),
