@@ -243,6 +243,11 @@ try {
 $null = Px $O resume -Run pk
 Expect "fast pause: build stopped in $([int]$kt) s, gate says redo; queued gate refused (3), other owner runs; safe after a fresh checkpoint, not when dirty" ($kp -match '1 build\(s\) / test\(s\) stopped \(kq build' -and $kb -match 'stopped by the kit: PAUSE \(power off\): redo this step' -and $kt -lt 60 -and
   $kg.code -eq 3 -and $kg.out -match '\[gate\] PAUSE \(power off\): not started' -and $ko.code -eq 0 -and $ks.code -eq 0 -and $ks.out -match 'Safe to power off.*Q2: not confirmed, at a checkpoint' -and $kd.code -eq 1 -and $kd.out -match 'NOT safe yet: Q2')
+# stopped = left the board paused (owner 2026-12-01): a stopped workflow's open rows close with board leave -Run -Status stopped, counted gone
+$null = Px $O board join -Agent W1 -Run pw; $null = Px $O board join -Agent W2 -Run pw; $null = Px $O pause -Run pw -Reason drill -Wait 0
+$wa = Invoke-TestScript $O pause -Status; $wl = Px $O board leave -Run pw -Status stopped | Out-String; $wb = Invoke-TestScript $O pause -Status; $wu = Invoke-TestScript $O board leave -Status stopped; $null = Px $O resume -Run pw
+Expect "pause -Status: a killed workflow's agents are gone, never stopped; board leave -Run -Status stopped closes its rows ($($wb.out))" ($wa.out -match '0 of 2 agent\(s\) stopped \(left the board paused\)' -and $wa.out -match 'board leave -Run <run> -Status stopped \(pw\)' -and
+  $wl -match 'left \(workflow stopped\): 2 row\(s\) of run pw: (W1, W2|W2, W1)' -and $wb.out -match '0 of 2 agent\(s\) stopped \(left the board paused\); gone without a pause \(workflow killed or crashed\): (W1, W2|W2, W1)' -and $wb.out -notmatch 'still working' -and $wu.code -eq 2)
 # stale pauses closed by -Status: 3 days old with session and finisher gone; its run worked again (an unpaused agent joined after it); a live one kept, its missing finisher cache read quietly
 $sps = TkPath $k pauses; $spStart = & { . (Lib); Get-KitPidStart $PID }
 foreach ($sp in @('ps-old', -4320, 999999), @('ps-back', -60, $PID), @('ps-live', -30, $PID)) { & $J ([ordered]@{ at = (Get-Date).AddMinutes($sp[1]).ToString('o'); reason = 'test'; run = $sp[0]; kind = 'all'; state = 'paused'; agents = @(); runs = @(); released = @(); holderPid = $sp[2]; holderStart = $spStart }) (Join-Path $sps "pause-$($sp[0]).json") }

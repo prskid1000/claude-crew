@@ -6,7 +6,7 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   launch -RunId -Script -ArgsJson | -Self -Script -Run -ArgsFile -Fnv [-Plan] [-NoTasks] [-Verify] | -Tasks -Run -ArgsFile | -Check -ArgsFile (buildy item tasks) | -Done -RunId|-Run | -List [-Brief]
   recover [-RunId <id> | -Run <runs>] [-Hours 24] [-MaxSeconds 150] [-Everyone]   stopped runs: state, resume brief, exact resume call
   pause -Run <run> | -All [-Reason] [-Wait <min>] [-Everyone] | -Status · resume -Run <run> | -All [-Wait <min>] [-Hours 24] [-MaxSeconds 150] [-Everyone]
-    stop at checkpoints; paused / crashed runs back; another live coordinator's runs only with -Everyone
+    stop at checkpoints; paused / crashed runs back; another live coordinator's runs only with -Everyone; a stopped workflow: board leave -Run <run> -Status stopped
   program set|get|list -Program <name> [-Key <k>] [-Value <v>]   the coordinator's program state in .state
   param show|history|learn|pin|unpin|freeze|reset|approve [<key>] [<value>] [-Context] [-Json]   learned parameters
   plan -Workflow testy (-RunDir | -Tasks <ids>) [-Target] [-Out] | -Record -RunDir   test minutes, pool, order; -Record: actual vs predicted
@@ -35,9 +35,9 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   backup-local -Out <file> | restore-local -In <file>   local files + .state in one encrypted zip (usage: adapters/setup-check.ps1 header)
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
-Sections: L43 init · L54 board · L263 budget · L293 launch · L537 recover · L626 pause · L637 resume · L704 program · L732 param ·
-  L738 track · L1129 supervise · L1479 report · L1559 audit · L1619 storage · L1622 bugbrief · L1624 cleanup · L1711 learn ·
-  L1740 decide · L1917 health · L1984 setup
+Sections: L43 init · L54 board · L269 budget · L299 launch · L543 recover · L632 pause · L643 resume · L710 program · L738 param ·
+  L744 track · L1135 supervise · L1485 report · L1565 audit · L1625 storage · L1628 bugbrief · L1630 cleanup · L1717 learn ·
+  L1746 decide · L1923 health · L1990 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -201,7 +201,7 @@ switch ($Action) {
     if (-not $ho) { $ho = Get-KitStepAgeHandoff $me $Session }; $ho   # past budget.stepHours: a fresh agent from the checkpoint
     try { $null = Invoke-KitStorageTick } catch {}
     foreach ($m in @(Read-KitInboxNew $me.agent)) { "MESSAGE (follow it; a rule holds for the rest of your run): $m" }
-    $pz = Get-KitActivePause $me.run; if ($pz) { "PAUSE ($($pz.reason)): $(Get-KitPauseSteps $Session)" }
+    $pz = Get-KitActivePause $me.run; if ($pz) { Get-KitPauseLine $pz.reason $Session }
     $w = @(Warnings $me @(Active)); if ($w) { 'WARNINGS:'; $w | ForEach-Object { "  $_" }; if ($w -notlike 'STALE:*') { exit 1 } }
   }
   { $_ -in 'show', 'list' } { $act = @(Active | Where-Object { -not $Run -or $_.run -eq $Run }); Print $act; @($act | ForEach-Object { Warnings $_ $act }) | Sort-Object -Unique | ForEach-Object { "  ! $_" }
@@ -216,6 +216,12 @@ switch ($Action) {
     'ok: no other active agent claims this worktree'; exit 0
   }
   'leave' {
+    if ($Status -eq 'stopped') {   # the coordinator stopped a workflow: its agents' rows close (a live session kept them working); leases and checkpoints stay for resume
+      if (-not $Run -or $Session -or $Agent) { 'usage: board leave -Run <run> -Status stopped (every open row of a workflow you stopped)'; exit 2 }
+      $gone = @(All | Where-Object { $_.status -ne 'left' -and $_.run -eq $Run -and "$($_.type)" -ne 'coordinator' })
+      foreach ($e in $gone) { Update-BoardEntry $e.file { param($x) $x.status = 'left'; $x | Add-Member -Force NoteProperty stopped (Get-KitStamp); $x | Add-Member -Force NoteProperty closedBy 'workflow stopped'; $x } }
+      "left (workflow stopped): $($gone.Count) row(s) of run $Run$(if ($gone.Count) { ": $(@($gone.agent) -join ', ')" }); resume starts them at their last checkpoint"; exit 0
+    }
     $mine = @(if (-not $Session -and $Agent) { All | Where-Object { $_.agent -eq $Agent -and $_.status -ne 'left' -and (-not $Run -or $_.run -eq $Run) } })
     if ($mine.Count -and -not $Force) { $Session = @($mine | Sort-Object { (Test-KitHolder $_) -ne $false }, { "$($_.beat)" } -Descending)[0].session }   # token lost: the agent's newest live row
     elseif ($Force -and -not $Session) { $Session = @($mine | Where-Object { (Test-KitHolder $_) -eq $false -or $_.session -notin (Active).session })[0].session }   # else a gone / quiet one
@@ -235,8 +241,8 @@ switch ($Action) {
     if ($paused) {
       # poll-ok: local pause record, bounded by -Wait minutes
       $until = (Get-Date).AddMinutes($Wait); while (($pz = Get-KitActivePause $script:leftEntry.run) -and (Get-Date) -lt $until) { Wait-KitPoll 10 }
-      if ($pz) { "PAUSED ($Session): stay stopped, return no result; the coordinator stops this run or resumes it. Run this same leave again now"; exit 0 }
-      "RESUMED: board join -Agent $($script:leftEntry.agent) -Run '$($script:leftEntry.run)' -Resume, then go on at your checkpoint's next step"; exit 0
+      if ($pz) { "KIT STOP from the coordinator ($Session): stay stopped, return no result; the coordinator stops this run or resumes it. Run this same leave again now"; exit 0 }
+      "KIT RESUME from the coordinator: board join -Agent $($script:leftEntry.agent) -Run '$($script:leftEntry.run)' -Resume, then go on at your checkpoint's next step"; exit 0
     }
     "left ($Session)$(if ($Handoff) { ": handoff brief $Handoff (a fresh agent continues: board join prints CONTINUE)" })"; $global:LASTEXITCODE = 0   # a release's git call left its code (no exit: dot-sourced callers)
   }

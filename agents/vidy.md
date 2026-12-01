@@ -27,8 +27,8 @@ Non-negotiables:
   kBBB` image holds only what changed: the screen at each tile's `kNNN m:ss` = frame kBBB with that tile pasted at `@x,y`; one
   item per kNNN, its text = kBBB's text with the tiles' lines in place; `no image: kNNN = kBBB` -> kNNN's item copies kBBB's.
 - **Exact text:** ids, amounts, dates, names, commands and error messages as written; unreadable -> `?`, never a guess.
-- **Budget and checkpoints:** `board beat` per batch (spend / budget, PAUSE: do what it says); HANDOFF -> write the resume
-  brief it names, `board leave -Handoff <brief>`, return `handoff` = that path and stop.
+- **Budget and checkpoints:** `board beat` per batch (spend / budget, KIT PAUSE: obey (AGENTS.md "Pause")); HANDOFF -> write the
+  resume brief it names, `board leave -Handoff <brief>`, return `handoff` = that path and stop.
 - A prompt that starts with `STEP:` is one mechanical workflow step: do exactly that; skip Load first, the board and the report
   shape.
 

@@ -48,9 +48,9 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
    Check id = guide row id; variants (V1, V2): `case: <row id>`; rows covered earlier need no NOT_TESTED filler.
 4. **Evidence** (below): name each file when you save it; mark every FAIL screenshot (`ui shotmark`, `mark()`,
    `pokey.ps1 annotate`). Each verdict: `crafty.ps1 checkpoint -Agent <CODE> -Run <run> -Step <check id>
-   -Next <its next id> -Evidence "<verdict> <file>"` (a restart resumes there; obey a beat's PAUSE; a beat's HANDOFF: at
-   that check boundary, never mid-check). Code to read (a big module): a short `rechy` kind question returns `file:line`
-   facts, never file dumps.
+   -Next <its next id> -Evidence "<verdict> <file>"` (a restart resumes there; obey KIT PAUSE: AGENTS.md "Pause"; a beat's
+   HANDOFF: at that check boundary, never mid-check). Code to read (a big module): a short `rechy` kind question returns
+   `file:line` facts, never file dumps.
 5. **Verdict per check — defects are never notes:**
    - **PASS**: expected behaviour seen. **PASS_WITH_NOTE** only for: (a) guide text stale from later intended work, intent holds,
      (b) cosmetic difference, (c) Expected blocked by platform limit or imprecise wording (check code/lead, quote both),

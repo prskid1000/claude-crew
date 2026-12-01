@@ -96,8 +96,8 @@ names or sources match `match` (no names: all) holds `lock`; others queue up to 
   start time (a pid reused after a cold boot holds nothing); a lock whose holder died is taken at once (Windows).
 - **Pause** (power off, a day offline): `bossy.ps1 pause -All | -Run <run> [-Reason]` returns in seconds; `pause -Status`
   says "safe to power off" (exit 1 until then; `-Wait <min>` blocks): every agent left, or at a checkpoint with a clean
-  worktree and no build. The paused agents' gated builds stop at once (queued ones never start: `redo`); agents read PAUSE on
-  their next `board beat` (and inbox), let a git or MR call finish, checkpoint `-Next 'redo: <step>'`, commit WIP locally,
+  worktree and no build. The paused agents' gated builds stop at once (queued ones never start: `redo`); agents read `KIT PAUSE` (AGENTS.md
+  "Pause") after every tool call (PostToolUse hook) and `board beat`, let a git or MR call finish, checkpoint `-Next 'redo: <step>'`, commit WIP locally,
   release leases, leave the board `paused`; a background finisher stops env services no live holder needs;
   `.state/pauses/` records runs, launch records, agents, checkpoints and worktree heads. Nothing after it needs the network.
 - **Crash** (power loss, kill): SessionStart `health` marks dead board entries and launch records crashed: `paused/crashed runs: N -> bossy.ps1 resume`.

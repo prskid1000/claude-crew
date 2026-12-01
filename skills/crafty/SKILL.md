@@ -96,8 +96,8 @@ $D = '<kit>/skills/crafty/crafty.ps1'; $O = '<kit>/skills/bossy/bossy.ps1'; $L =
   review round, CI result, testing doc url, tracker, merge) `& $D checkpoint -Agent <id> -Run <run> -Step <worktree|commit|goals|
   loop|mr|review|ci|doc|tracker|merge> -Evidence "<sha|url|result>" -Dir <wt>`, and a WIP commit (`chore(wip): <step>`) after
   steps 1-5. `board join` prints CHECKPOINT: start at that step; verify the done ones, never redo them; keep an uncommitted
-  diff. `board beat` prints PAUSE (do what it says; a gate line `stopped by the kit: PAUSE` = that build or test is not done:
-  checkpoint `-Next 'redo: <step>'`, never a fix round). Phases (code + unit, local loop, ship): under 80% of your
+  diff. `board beat` prints KIT PAUSE (AGENTS.md "Pause"; a gate line `stopped by the kit: PAUSE` = that build or test is
+  not done: checkpoint `-Next 'redo: <step>'`, never a fix round). Phases (code + unit, local loop, ship): under 80% of your
   budget go on into the next one yourself; at 80% hand off: checkpoint, then HANDOFF as the beat says.
 - **Big modules:** a module too big to read: spawn a short read-only reader (`rechy` kind question: the question, the
   paths, "facts only, <= 30 lines"); it returns `file:line`, signatures and callers, never file dumps.

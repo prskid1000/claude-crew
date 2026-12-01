@@ -3,8 +3,8 @@ usage.ps1 (core): tokens, cost and time per run, step, role and model for the su
 budget -Usage; budget handoffs and their successors; dot-sourced by bossy.ps1 (skills/bossy/adapters/).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L10 usage · L398 context · L728 waste (owner 2026-11-23 · L798 split · L872 budget · L944 handoffs · L956 limits ·
-  L975 workflow config · L1003 dead runs
+Sections: L10 usage · L405 context · L735 waste (owner 2026-11-23 · L805 split · L879 budget · L951 handoffs · L963 limits ·
+  L982 workflow config · L1010 dead runs
 #>
 #Requires -Version 7
 # ---- usage: tokens, cost, time per run, step, role, model (Statistics "Usage"); transcripts parsed incrementally, cached
@@ -142,8 +142,15 @@ function Get-KitBoardRuns([datetime]$Since, $U = $null, [switch]$All, [string]$R
       started = $st0; at = @($g.Group | ForEach-Object { [datetime]$_.beat } | Sort-Object)[-1]; live = $lv
       spend = [long](@($g.Group | ForEach-Object { [double]$_.spend }) | Measure-Object -Sum).Sum; agents = $g.Count; rows = @($g.Group) } }
 }
-# the Runs band: the status rows ($Agents) + a finished row per ended agent of those runs they no longer list (older days)
-function Get-KitBoardRunAgents($BoardRuns, $Agents) { $have = @{}; @($Agents); foreach ($a in @($Agents)) { $have["$($a.run)|$(("$($a.name)" -split ' ')[0])"] = 1 }
+# the board's working agents now (board show: not left, a fresh beat, a live holder; no coordinator): the Agents live tile, the live runs
+function Get-KitBoardLive { $bm = [double](Get-KitParam 'idle.beatMinutes')
+  @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { $_.agent -and $_.status -ne 'left' -and "$($_.type)" -ne 'coordinator' -and $_.beat -and ((Get-Date) - [datetime]$_.beat).TotalMinutes -lt $bm -and (Test-KitHolder $_) -ne $false } | Sort-Object agent) }
+# the Runs band: the status rows ($Agents) + a finished row per ended agent of those runs they no longer list (older days); a run with
+# working board rows ($Live) and no live status row (owner 2026-12-01: today's 5 live runs missing): those rows, running
+function Get-KitBoardRunAgents($BoardRuns, $Agents, $Live = @()) { $have = @{}; @($Agents); foreach ($a in @($Agents)) { $have["$($a.run)|$(("$($a.name)" -split ' ')[0])"] = 1 }
+  $runsLive = @{}; foreach ($a in @($Agents | Where-Object { $_ -and "$($_.name)" -notmatch '\(workflow\)$' -and "$($_.state)" -notmatch '^(FINISHED|STOPPED|CRASHED)' })) { $runsLive["$($a.run)"] = 1 }
+  foreach ($b in @($Live | Where-Object { $_ -and -not $runsLive.ContainsKey("$($_.run)") })) {
+    [pscustomobject]@{ name = "$($b.agent) ($($b.type))"; area = "$($b.area)"; run = "$($b.run)"; tx = "$($b.transcript)"; started = $b.joined; since = $b.joined; last = $b.beat; state = 'ACTIVE'; spend = $b.spend } }
   foreach ($b in @(@($BoardRuns | Where-Object { $_ -and -not $_.live }) | ForEach-Object { $_.rows })) { if ($b -and -not $have.ContainsKey("$($b.run)|$($b.agent)")) {
       [pscustomobject]@{ name = "$($b.agent) ($($b.type))"; area = "$($b.area)"; run = "$($b.run)"; tx = "$($b.transcript)"; started = $b.joined; ended = $b.beat; last = $b.beat; since = $b.beat; state = 'FINISHED' } } } }
 # budget -Run of a run outside a workflow: its board agents' spend, no cap; returns the exit code
