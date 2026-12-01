@@ -19,8 +19,8 @@
  mr / merge [--scope "<glob>,.."] [--scope-ok <decision id>]: a diff outside the area (--scope, else the wt lease / new -Scope record)
   is refused naming the files; --scope-ok = a person's decide record -Gate scope -Item <branch>, logged
  python -X utf8 devtools.py merge <worktree> <iid> [--override "<why>"] [--no-docs "<why>"]   merge now (per repos[].mergeMethod; green / no CI) or arm merge-when-green; waits <= 90 s;
-  last line: MERGED / SCHEDULED / WAIT (also: producer unmerged) / CONFLICT / PIPELINE_FAILED / NOT_MERGED (also: a bug fix
-  with no local reproduction in its AI doc; --override passes); --no-docs: no human-facing change, logged
+  last line: a merge_word (_auto_merge; NOT_MERGED also: a bug fix with no local reproduction in its AI doc; --override
+  passes); --no-docs: no human-facing change, logged
  python -X utf8 devtools.py doc "<title>" <file.html|.md> [parent] [--type <t>] [--key <task|run>:<kind> [--mode append|replace] [--label <l>]] [--dry-run]
   publish a document (reports.type), prints its URL/path; --key: one doc (.state/published), a dated round each
   --run <cells.json> [--run-id <id>] (pokey finalize): each human doc row's Result / Evidence from its checks (newest run decides)
@@ -30,8 +30,8 @@
  python -X utf8 devtools.py keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L49 config · L104 run · L192 tracker · L387 process · L609 git host · L682 scope · L789 MR · L1008 merge · L1342 docs ·
-  L1576 publish · L2144 render · L2753 spec · L3297 plugins · L3311 selftest · L4060 CLI
+Sections: L49 config · L104 run · L192 tracker · L387 process · L609 git host · L682 scope · L789 MR · L1008 merge · L1341 docs ·
+  L1575 publish · L2143 render · L2752 spec · L3296 plugins · L3310 selftest · L4060 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -43,7 +43,7 @@ KIT = os.path.dirname(os.path.abspath(__file__))  # crafty skill folder
 KIT_DIR = os.path.dirname(os.path.dirname(KIT))   # the kit (.claude)
 os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # git probes never rewrite a repo's index (lib.ps1, kitbag.py too)
 sys.path.insert(0, os.path.join(KIT_DIR, 'skills', 'bossy'))
-from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live   # one path map, lock, call log for all kit scripts
+from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live   # shared with every kit script
 
 
 # ---- config: kit.local.json (a kit worktree reads the main clone's), report adapters, plugin verbs
@@ -1147,11 +1147,11 @@ def unmerged_producers(proj, iid, state_of, tracking=None):
 
 
 def held(proj):
-    """holdMerge: true (all) or repo names / aliases / paths no script merges."""
+    """mr-only, or holdMerge: true, a repo, a list."""
     h = CFG.get('holdMerge')
-    if h is True:
+    if h is True or cfg('steps.buildy.merge') == 'mr-only':
         return True
-    names = [str((CFG.get('repoAliases') or {}).get(x) or x) for x in (h if isinstance(h, list) else [])]
+    names = [str((CFG.get('repoAliases') or {}).get(x) or x) for x in ([h] if isinstance(h, str) else h or [])]
     return any(_same_repo(n, proj) for n in names)
 
 
@@ -1239,13 +1239,12 @@ BUILTIN_GATES.update({'testingDocs': {'finish': _finish_strict}, 'reproRow': {'b
 
 
 def _auto_merge(worktree, iid, max_wait):
-    """Merge when green (GitLab merge-when-pipeline-succeeds, GitHub auto-merge), or at once when green or without CI; waits
-    <= max_wait s. Last line = one merge_word from the host: MERGED / SCHEDULED / WAIT / CONFLICT / PIPELINE_FAILED / NOT_MERGED;
-    an unmerged producer (track -MergeAfter): WAIT."""
+    """Merge when green (host auto-merge), at once when green or without CI; waits <= max_wait s. Last line: a merge_word
+    (MERGED SCHEDULED WAIT CONFLICT PIPELINE_FAILED NOT_MERGED); an unmerged producer (track -MergeAfter): WAIT."""
     iid = str(iid).strip().rsplit('!', 1)[-1].lstrip('#')   # '!203' / 'web!203' / '#12' -> the number
     host, proj = remote(worktree)
     if held(proj):
-        return f'{proj}!{iid} is held for approval (kit.local.json holdMerge): a person merges it\nNOT_MERGED'
+        return f'{proj}!{iid} held (holdMerge / mr-only): a person merges it\nNOT_MERGED'
     waiting = unmerged_producers(proj, iid, lambda r, i: _host_mr_state(host, proj, r, i))
     if waiting:
         lines =[f'waiting for producer {ref} ({st}; task {tid}): {proj}!{iid} merges only after it' for ref, st, tid in waiting]
@@ -3314,6 +3313,7 @@ def selftest():
     Exit 0 = all pass."""
     import contextlib as _c, io
     fails = 0
+    CFG.pop('holdMerge', None); CFG.pop('steps', None)
 
     def expect(what, cond):
         nonlocal fails
@@ -3537,9 +3537,9 @@ def selftest():
     cfg0, puts = dict(CFG), []
     try:
         g['remote'] = lambda wt: ('gitlab', 'g/web'); g['_run'] = lambda *a, **k: puts.append('called') or '{}'
-        CFG['holdMerge'] = ['web']; puts.clear()
-        expect('holdMerge: a held repo is NOT_MERGED, no host call', merge_word(auto_merge('.', '7')) == 'NOT_MERGED' and not puts)
-        CFG.pop('holdMerge', None)
+        hm = [merge_word(auto_merge('.', '7')) for CFG['holdMerge'], CFG['steps'] in ((['web'], 0), (True, 0), ('web', 0), ([], {'buildy': {'merge': 'mr-only'}}))]
+        expect('holdMerge list / true / str, mr-only: NOT_MERGED, no host call', hm == ['NOT_MERGED'] * 4 and not puts)
+        CFG.pop('holdMerge'); CFG.pop('steps')
         fd, bad = tempfile.mkstemp(suffix='.json'); os.write(fd, b'{broken'); os.close(fd)
         w = saved['unmerged_producers']('g/web', '7', lambda r, i: 'merged', tracking=bad); os.remove(bad)
         expect('an unreadable tracking file is a wait', len(w) == 1 and 'unreadable' in w[0][0])

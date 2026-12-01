@@ -14,7 +14,7 @@ the **Target**. A mixed request is split and each part routed on its own.
 | R3 | The owner asks to audit, review, recover or repair the whole kit, set it up or fix missing config, or the local env or the phone lanes need admin (start, stop, refresh, wiring, create or reset lanes) or an ENV-FIX | `kitty` agent (one at a time; kind audit / recover / setup / env) | — |
 | R4 | A /buildy or /testy finished (any outcome), the session-start nudge says signals piled up, or the owner asks for a kit retrospective | `/tidy` | `bossy` |
 | R5 | Coding (features, fixes, QA-raised bugs or failedTesting tasks) with more than 2 items, 2+ repos, or one large item (new feature, migrations, many screens) | `/buildy` | `bossy` |
-| R6 | Coding: one small change in one repo (one screen, file or endpoint, a quick fix, a config edit) | direct, crafty steps (a task, `track add` before merge) | `crafty` |
+| R6 | Coding: one small change in one repo (one screen, file or endpoint, a quick fix, a config edit) | direct, crafty steps (a task, `track add` before merge; settings below) | `crafty` |
 | R7 | A person says `deploy <env>` (or approves an ask under `deploy.trigger: ask`), deployed tasks are to move to in test, a deploy is to be rolled back, or a deploy secret is to be moved or rotated | `opsy` agent (kind deploy / rollback / status / secret; bossy E5) | — |
 | R8 | Deployed tasks on a test environment, each with a human testing doc, are to be tested by agents | `/testy` | `bossy` |
 | R9 | A person tests by hand from a human testing doc | `pokey` → H steps | — |
@@ -31,4 +31,10 @@ the **Target**. A mixed request is split and each part routed on its own.
 | R18 | A question, an explanation, an analysis, a plan, or how the kit fits together (README; `kitbag.py flow --html`); no code change | direct | — |
 
 - One `devy` per brief area; `briefy` writes specs, briefs and contracts.
+- **Spec first** (`steps.buildy.spec: spec-first`; default `current`: AGENTS.md Dev flow): every coding task (R5 and R6) gets a
+  `briefy` spec before any devy work or code edit; devy writes the testing-goals doc and the human testing doc after the code. A
+  product decision (user-visible behaviour the task does not state, or several valid ones) -> `bossy.ps1 decide ask` first.
+- **MR only** (`steps.buildy.merge: mr-only`; default `auto`: merged after review, CI and the local loop): no agent merges an
+  MR, in any repo or branch (guard denies CLI and REST merges; opsy's deploy MRs pass); task at `review`, MR link commented; a person
+  merges, `bossy.ps1 track run` sets `promoted`. Guard gap: REST merges by other HTTP clients than glab / gh / curl.
 - `steppy`: spawned only by /buildy, /testy and /tidy for one `STEP:` prompt (a kit command, a launch record); never routed.

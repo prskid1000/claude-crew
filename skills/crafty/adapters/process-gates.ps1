@@ -3,8 +3,18 @@
 # process-gate: Test-KitProcessGate (devtools.py process_gate is the python twin). Kind process-gate: verbs = gate names
 # (promote merge finish bugFix mrBody); built-ins testingDocs (promote here; devtools.py: merge, finish, mrBody) and reproRow (bugFix, devtools.py).
 # process.gates.<gate>: unset = pass · builtin:<name> · a command line (payload JSON on stdin, exit 0 = pass, stdout = why).
-# Sections: L7 gate · L52 process docs · L118 waits · L142 api budget
+# Sections: L7 gate · L62 process docs · L128 waits · L152 api budget
 # ---- gate: process gates, a bounded stdin command
+# steps.buildy.merge: auto (default: agents merge after review, CI, local loop) | mr-only (ROUTER "MR only": no agent merges)
+function Test-KitMrOnly { "$(Get-KitSetting 'steps.buildy.merge' 'auto')" -eq 'mr-only' }
+# held = mr-only, or holdMerge (devtools.py held): true = all, a repo or list (names, repoAliases, paths)
+function Test-KitMergeHeld([string]$Repo) { if (Test-KitMrOnly) { return $true }; $h = Get-KitSetting 'holdMerge' $null; if ($h -is [bool]) { return $h }; $b = "/$Repo".ToLower()
+  [bool]@($h | Where-Object { $a = "$(Get-KitMember $KitConf.RepoAliases "$_")"; $a = "/$(if ($a) { $a } else { $_ })".ToLower(); $a -ne '/' -and $b.EndsWith($a) }).Count }
+# Invoke-HostVerb mr.merge under mr-only throws; only a deploy MR (deploy-merge.ps1 deployMr, a person's deploy word) passes,
+# its branches read from the host, never from the caller (crafty.ps1 host strips deployMr); holdMerge alone: the owner's yes merges
+function Assert-KitMergeAllowed([hashtable]$A) { $dm = $A.deployMr; $A.Remove('deployMr'); if (-not (Test-KitMrOnly)) { return }
+  $g = if ($dm) { $q = @{ repo = $A.repo; n = $A.n }; if ($A.type) { $q.type = $A.type }; Invoke-HostVerb 'mr.get' $q -NoMemo }
+  if (-not ($g -and (Test-KitDeployMr "$($A.repo)" "$($g.source_branch)" "$($g.target_branch)"))) { throw "githost: $($A.repo)!$($A.n) not merged: MR only (steps.buildy.merge), a person merges it" } }
 # a command with text on stdin, bounded: { code; out; err }
 function Invoke-KitStdinExe([string]$Exe, [string[]]$A, [string]$In, [Alias('TimeoutSeconds')][int]$TimeoutSec = 120) {
   $cmd = Get-Command $Exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1

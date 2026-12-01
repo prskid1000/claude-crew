@@ -30,6 +30,12 @@ $cp2 = & $py -X utf8 $KT audit config --kit $kc 2>&1 | Out-String
 Expect "kit-admin: CAPS lists each capability; one switched off since the baseline = CAPS-LOST, a gain passes ($(($cp2 -split "`n" -match 'CAPS') -join ' '))" ($cp1 -match 'INFO CAPS .*phones=android' -and $cp1 -notmatch 'CAPS-LOST' -and
   $cp2 -match 'ACT\s+CAPS-LOST\s+kit\.local\.json phones' -and $cp2 -notmatch 'CAPS-LOST.*(docStore|migrations)' -and ((& $py -X utf8 $KT audit config --kit $kc --ack-caps 2>&1 | Out-String) -match 'CAPS-LOST') -and
   ((& $py -X utf8 $KT audit config --kit $kc 2>&1 | Out-String) -notmatch 'CAPS-LOST'))
+# a per-repo migrations.tool counts as the capability (top level unset)
+Set-JsonFile (Join-Path $kc 'skills/crafty/kit.local.json') @{ tracker = @{ type = 'zzt' }; migrations = @{ tool = 'liquibase' }; reports = @{ type = 'html' }; repos = @(@{ name = 'jv'; migrations = @{ tool = 'liquibase' } }) }
+$cpRepoTool = & $py -X utf8 $KT audit config --kit $kc 2>&1 | Out-String
+Set-JsonFile (Join-Path $kc 'skills/crafty/kit.local.json') @{ tracker = @{ type = 'zzt' }; reports = @{ type = 'html' }; repos = @(@{ name = 'jv'; migrations = @{ tool = 'liquibase' } }) }
+$cpRepoOnly = & $py -X utf8 $KT audit config --kit $kc 2>&1 | Out-String
+Expect "kit-admin: CAPS migrations reads repos[].migrations.tool ($(($cpRepoOnly -split "`n" -match 'CAPS') -join ' '))" ($cpRepoTool -match 'migrations=liquibase' -and $cpRepoOnly -match 'migrations=liquibase' -and $cpRepoOnly -notmatch 'CAPS-LOST.*migrations')
 Set-JsonFile (Join-Path $kc 'skills/crafty/kit.local.json') @{ tracker = @{ type = 'zzt' }; repos = @(@{ name = 'pycode'; deploys = @(@{ target = 'pyx-staging' }) }); deploy = @{ triggers = @{ pyx = 'auto'; pycode = 'auto'; ghost = 'auto' } } }
 $ctr = @((& $py -X utf8 $KT audit config --kit $kc 2>&1) -match 'CONFIG-TRIGGER')
 Expect "kit-admin: audit config warns a deploy.triggers key that matches no env, env group or repo ($($ctr -join ' '))" ($ctr.Count -eq 1 -and "$ctr" -match 'deploy\.triggers\.ghost')
@@ -208,8 +214,10 @@ $tr = & $lo -Skill zeta -Trim -Max 1; $ls = [IO.File]::ReadAllText((Join-Path $k
 Expect "learn -Trim forgets by score (the bumped lesson stays), archives it, -History lists it ($($tr.Trim()))" ($ls -match 'a first case' -and $ls -notmatch 'a second case' -and $tr -match 'retired 1' -and (& $lo -History) -match 'a second case')
 Remove-Item $root -Recurse -Force -ErrorAction SilentlyContinue
 # setup -BrowserPolicy: browsers.chromePolicies -> HKCU policy values (idempotent, undo leaves no key); model folders in kit and Cypress profiles reported, -Clean deletes them
+# $k outside the Windows-only block: later blocks use (Kd) on every OS
+$k = New-TestKit kitadminbp
 if ($IsWindows) {
-  $k = New-TestKit kitadminbp; $O = Join-Path $k 'skills/bossy/bossy.ps1'
+  $O = Join-Path $k 'skills/bossy/bossy.ps1'
   $bpKey = "KitTest$PID"
   & $J @{ browsers = @{ chromePolicies = @{ "$bpKey/Chrome" = [ordered]@{ GenAILocalFoundationalModelSettings = 1; ComponentUpdatesEnabled = 0; Note = 'x' } } } } (Join-Path $k 'skills/crafty/kit.local.json')
   $bp = Invoke-PsTest browserpolicy @'

@@ -11,8 +11,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L21 helpers · L62 setup · L172 config · L401 recover · L546 release · L597 cost · L707 scan · L838 faults ·
-  L1025 popups · L1146 characters · L1181 tools
+Sections: L21 helpers · L62 setup · L172 config · L402 recover · L547 release · L598 cost · L708 scan · L839 faults ·
+  L1026 popups · L1147 characters · L1182 tools
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -254,7 +254,8 @@ def caps_of(c):
             'lanes': 'on' if le.get('laneIds') or any(e.get('lane') for e in envs) else 'off', 'dataStore': v(eng),
             'dbMarks': 'on' if set(eng) & {'mysql', 'mariadb'} else 'off',
             'partitions': v(get(le, 'defaults.tenants.model') or next((get(e, 'tenants.model') for e in envs if get(e, 'tenants.model')), None), 'none'),
-            'migrations': v(get(c, 'migrations.tool'), 'none'), 'phones': v(get(c, 'devices.type'), 'none'),
+            # the tool may be set per repo (repos[].migrations.tool) instead of top level
+            'migrations': v(sorted({str(t) for t in [get(c, 'migrations.tool')] + [get(r, 'migrations.tool') for r in c.get('repos') or [] if isinstance(r, dict)] if t}) or None, 'none'), 'phones': v(get(c, 'devices.type'), 'none'),
             'qaLanes': v(sorted((get(c, 'qa.lanes') or {}).keys())), 'e2e': 'on' if get(c, 'tests.e2e') else 'off',
             'fallbackRunner': v(get(c, 'tests.fallbackRunner'), 'none'), 'mavenOffline': v(get(c, 'build.mavenOffline'), 'False'),
             # adapter contracts (README "Adapters"): a tracker cap switched off in tracker.caps, the stores, the QA result rule
