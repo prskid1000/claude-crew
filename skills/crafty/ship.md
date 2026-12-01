@@ -67,6 +67,7 @@ args = { brief: '<abs>/wave-brief.md' (required; templates.md "Wave" / "Bug-fix"
   migrations (datay reviews), debate: { item, question, options: [A, B], owner } }], debateModels: [A, B], openQuestions: [q] (rechy first),
  mandate: [owner words], mode: feature | bugfix | resume, resume: { X1: { state, skip: [STEPS], mrs, doc, worktrees, uncommitted } } (bossy.ps1 recover),
  complex: [ids], phases: true | false, holdMerge: [repo] | true, learn: true | false | 'auto', batch: <areas per run>,
- kitDir: '<abs .claude>', runtimeDir, run: '<board run>', argsFile: '<abs args .json: recorded as is>', config: { tiers, models } (bossy.ps1 recover: today's, a resume) }
+ kitDir: '<abs .claude>', runtimeDir, run: '<board run>', argsFile: '<abs args .json: recorded as is>', config: { tiers, models } (bossy.ps1 recover: today's, a resume),
+ steps: { '<setting key>': <value> } (this run only; class b: + stepsDecision: '<decision id>'; class c: STEPS REFUSED) }
 Returns the outcome object (section stages, its end), or { resumedDone } / { refused, batch | taskGaps, next } / { spikeOpen, next }.
 ```

@@ -11,8 +11,8 @@ export const meta = {
  ],
 }
 
-// Sections: L16 args · L66 record-args · L86 prepare · L116 config · L145 prompts · L234 local · L262 app · L292 test-prompt ·
-//   L344 verify · L406 run-item · L585 pool · L607 budget · L657 run · L714 learn
+// Sections: L16 args · L75 record-args · L95 prepare · L125 config · L153 prompts · L242 local · L270 app · L300 test-prompt ·
+//   L352 verify · L414 run-item · L593 pool · L615 budget · L666 run · L723 learn
 // ---- args: the run's input
 // args (select form, short form { runDir, kitDir, only?, batch?, maxMinutes?, config? }, full run.json): skills/pokey/lead.md "testy.js args"
 // kit paths by name: the same names and values as skills/crafty/kit.example.json _paths (kit-lint RUNTIME-MAP keeps them equal)
@@ -35,7 +35,7 @@ try { agent = async (p, o = {}) => { let r; for (let n = 0; n < (TRY2.test(o.lab
 const ARGS0 = args || {}   // recorded as given: a resume needs them byte-exact
 let R = ARGS0
 // an unknown arg is refused, never dropped: forms 1-3 + run.json keys (STATE.md qa-runs:run)
-const ARG_KEYS = 'maxMinutes select name label started only instance batch runtimeDir envFixWaitMinutes title runDir items kitDir tracker target mandate left lanes tester envLines localEnv envFixCycles webParallel apiParallel verify learn context contextFiles alsoTargets outOfScope runSettings devices skipClose driveParent config'.split(' ')
+const ARG_KEYS = 'maxMinutes select name label started only instance batch runtimeDir envFixWaitMinutes title runDir items kitDir tracker target mandate steps stepsDecision left lanes tester envLines localEnv envFixCycles webParallel apiParallel verify learn context contextFiles alsoTargets outOfScope runSettings devices skipClose driveParent config'.split(' ')
 const badArgs = Object.keys(ARGS0).filter((k) => !ARG_KEYS.includes(k))
 if (badArgs.length) throw new Error(`testy.js args refused: unknown ${badArgs.join(', ')}; free text for testers goes in args.context`)
 const K0 = (R.kitDir || '.claude').replace(/[\\/]+$/, '')
@@ -62,6 +62,15 @@ function takeConfig(out) {
  if (c.runOn) RUNON = c.runOn
  if (c.qaLanes && typeof c.qaLanes === 'object' && Object.keys(c.qaLanes).length) QL = c.qaLanes
  if (typeof c.intermittentRx === 'string' && c.intermittentRx) { try { INTERMITTENT = new RegExp(c.intermittentRx, 'i') } catch (e) { log(`WARNING: qa.intermittentRx is no regex (${e.message}): the default stays`) } }
+}
+// settings resolved at launch (steps.registry.json; CONFIG steps); a run arg wins, an old record keeps the defaults
+function takeSteps(c) {
+ const sv = (k, d) => (c && c.steps && c.steps._ && k in c.steps._ ? c.steps._[k] : d)
+ if (R.verify === undefined) VERIFY = sv('steps.testy.verify', 'on') !== 'off'
+ if (R.learn === undefined) LEARN = { on: true, off: false, auto: 'auto' }[sv('steps.testy.learn', 'on')]
+ if (!Number.isFinite(R.envFixCycles)) ENV_FIX_CYCLES = sv('ask.envFixCycles', 2)
+ if (!Number.isFinite(R.envFixWaitMinutes)) ENV_FIX_TRIES = Math.max(1, Math.ceil(sv('ask.waitMinutes', 300) / 9))
+ AUDIT = sv('steps.testy.noteAudit', 'on') !== 'off'; STRONG = MT.retest !== '' && sv('steps.testy.strongRetry', 'on') !== 'off'   // models.retest '' = off; inherit = the session model
 }
 // ---- record-args: the launch record (a resume needs it byte-exact)
 // launch record first (bossy.ps1 launch -Self, FNV-1a); runDir rides along once known
@@ -135,12 +144,11 @@ const LANES = R.lanes || []
 const NODEV = R.devices === 'none'
 if (R.devices === 'ios') throw new Error('devices: ios: /testy drives Android lanes only (iOS Simulators: test by hand, or devices: none)')
 const OWNER = R.instance || 'w1'
-const VERIFY = R.verify !== false
-const LEARN = R.learn === undefined ? true : R.learn
+let VERIFY = R.verify !== false, LEARN = R.learn === undefined ? true : R.learn, AUDIT = true, STRONG = true
 // local items: we own the env, so NOT_TESTED is never final
 const LOCALENV = (it) => (it && it.localEnv) || R.localEnv || ''
-const ENV_FIX_CYCLES = Number.isFinite(R.envFixCycles) ? R.envFixCycles : 2
-const ENV_FIX_TRIES = Math.max(1, Math.ceil((Number.isFinite(R.envFixWaitMinutes) ? R.envFixWaitMinutes : 300) / 9))   // 9 min slices: the tool timeout is 10
+let ENV_FIX_CYCLES = Number.isFinite(R.envFixCycles) ? R.envFixCycles : 2
+let ENV_FIX_TRIES = Math.max(1, Math.ceil((Number.isFinite(R.envFixWaitMinutes) ? R.envFixWaitMinutes : 300) / 9))   // 9 min slices: the tool timeout is 10
 const RUNNAME = String(R.runDir).split(/[\\/]/).filter(Boolean).pop() || 'qa-run'
 // ---- prompts: seats, models, schemas
 // pokey.ps1 seat: parallel counts are caps; free memory sets concurrency
@@ -461,7 +469,7 @@ async function runItem(it, idx, L) {
  res.checks = uniq(res.checks)   // unique ids before audit/verify (a shared id shares one verdict)
 
  // Note audit: defects hidden in notes become FAIL (own, or new X checks)
- if (res.checks.some((c) => c.result === 'PASS_WITH_NOTE') || (res.findings || []).length) {
+ if (AUDIT && (res.checks.some((c) => c.result === 'PASS_WITH_NOTE') || (res.findings || []).length)) {
   const a = await agent(auditPrompt(it, res), { label: `audit:${it.code}`, phase: 'Verify', schema: AUDIT_SCHEMA, agentType: 'checky', ...pick('audit') })
   for (const d of (a && a.reclassify) || []) {
    const c = res.checks.find((x) => x.id === d.id)
@@ -486,12 +494,12 @@ async function runItem(it, idx, L) {
 
  // Stronger retry (owner rule): ONE scoped MODELS.retest attempt before the result rule
  const blocked = res.checks.filter(retryable)
- if (blocked.length && MODELS.retest && !(CAPMIN && await late('Verify'))) {
-  say(it, `${blocked.length} check(s) NOT_TESTED -> one retry on ${MODELS.retest} (${blocked.map((c) => c.id).join(', ')})`)
+ if (blocked.length && STRONG && !(CAPMIN && await late('Verify'))) {
+  say(it, `${blocked.length} check(s) NOT_TESTED -> one retry on ${MODELS.retest || 'the session model'} (${blocked.map((c) => c.id).join(', ')})`)
   const why = blocked.map((c) => `- ${c.id} (${c.screen}): blocked by ${c.cause || 'unknown'}: ${c.observed} -> ${causeHint(c)}`).join('\n')
   const r2 = await agent(testPrompt({ ...it, only: [...new Set(blocked.map((c) => c.guideId || c.id))], scoped: true }, L) +
    `\nSTRONGER RETRY: a first tester could not complete these checks. What blocked it:\n${why}\nWork around each blocker (other data, user, path, the API, the lead notes) and execute the check; NOT_TESTED again only when truly impossible, with the cause.`,
-   { label: `retest-strong:${it.code}${tag(L)}`, phase: 'Verify', schema: CHECKS_SCHEMA, agentType: 'checky', model: MODELS.retest, effort: MODELS.retestEffort || 'high' })
+   { label: `retest-strong:${it.code}${tag(L)}`, phase: 'Verify', schema: CHECKS_SCHEMA, agentType: 'checky', model: MODELS.retest || undefined, effort: MODELS.retestEffort || 'high' })
   adoptRetry(res, r2, 'stronger retry')
   retried = true
  }
@@ -612,7 +620,8 @@ if (BATCH) R = { ...R, items: R.items.slice(0, BATCH) }
 const BUD = { cap: 0, estimate: 0, stopAt: 0.8, spent: 0, guess: 0, stop: false, unit: 0 }
 const PLAN = [...R.items.map((it) => `checky/${it.model || PM('test')}:1,checky/${PM('verify')}:1,step/${PM('close')}:1,item:1`), `step/${PM('step')}:6,kitty/${PM('learn')}:1`].join(',')
 const REC = await recordArgs(RUN0, R.runDir, 'Test', PLAN)
-takeConfig(REC)
+takeConfig(REC); takeSteps(jl('CONFIG', REC))
+if (/^STEPS REFUSED/m.test(REC)) throw new Error(`testy.js: ${REC.match(/^STEPS REFUSED .*$/gm).join('; ')}: not started (a class b override needs args.stepsDecision)`)
 Object.assign(BUD, jl('BUDGET', REC)); BUD.unit = BUD.estimate / R.items.length
 // launch -Self prints PLAN <json> (bossy.ps1 plan): order, pool, budget = p90 + margin; none: the old limits
 PLANJ = jl('PLAN', REC) || null

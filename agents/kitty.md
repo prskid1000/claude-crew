@@ -53,7 +53,8 @@ Steps (audit runs all; build / fix / docs: 0, 4-6 on what you change, 8-9; setup
    `bossy.ps1 audit -Since 7d` (guard blocks, crashes, gate waits), `kitbag.py faults` (agents' failed commands); a retired
    lesson ("(fixed in kit)") seen again = a regression finding. Each pattern -> the smallest durable change.
 8. **Fix in `<wt>`:** every finding with a safe fix, each with a test; a change an open kit branch also makes (diff it first)
-   or an owner decision -> proposed with the exact edit. Then in `<wt>`: lint 0 (0 counted flow issues), `tools
+   or an owner decision -> proposed with the exact edit. Once all code is written (`testing.cadence: end`), in `<wt>`:
+   lint 0 (0 counted flow issues), `tools
    --write`, parse touched .ps1, `py_compile` .py, `node --check` .mjs / workflows, `kit-tests.ps1 -Area <touched>`,
    `cost --steps` after a workflow change; a page generator changed (dashboard, reports, flow graph): `kitbag.py ui-check <page>`
    0 clipped, then read its shots (overlap, gaps, contrast; graphs before vs after: never a graph traded for text, every bar

@@ -62,6 +62,24 @@ Expect "launch CONFIG: local = repos[].localTest optional / none -> localFallbac
 Expect-Each (Invoke-Js dw-fallback $jslf $wfd) 'buildy merge gate: repos[].localTest # (a repo without a local env merges on CI + review, ours stay required)' 'fallback-ci', 'fallback-unit', 'required-held', 'hold-config' -Show 6
 $hmC = & { . $O; foreach ($hmK in '{"holdMerge":true}', '{"steps":{"buildy":{"merge":"mr-only"}}}', '{"steps":{"buildy":{"merge":"auto"}}}', '{}') { $__cfg = $hmK | ConvertFrom-Json; "$((Get-KitWorkflowConfig).holdMerge)" } }
 Expect "launch CONFIG holdMerge to buildy: holdMerge true / mr-only -> True, auto and unset -> none ($($hmC -join ','))" (($hmC -join ',') -eq 'True,True,,')
+# settings at launch (steps.registry.json): base, an area's kind override, a class b run override refused without a decision
+$stC = & { . $O; $__cfg = '{"steps":{"buildy":{"fix":{"rounds":0}},"byKind":{"doc":{"steps.buildy.review":"advisory"}}},"ask":{"waitMinutes":90}}' | ConvertFrom-Json
+  $s1 = (Get-KitWorkflowConfig @{ agents = @(@{ id = 'D1'; kind = 'doc' }, @{ id = 'F1' }) } 'buildy.js').steps; $s2 = (Get-KitWorkflowConfig @{ steps = @{ 'steps.buildy.review' = 'advisory' } } 'buildy.js').steps
+  "$($s1._.'steps.buildy.fix.rounds')|$($s1._.'ask.waitMinutes')|$($s1.by.D1.'steps.buildy.review')|$(@($s1.by.Keys) -join ',')|$($s2.refused)" }
+Expect "launch CONFIG steps: config, byKind per area, a class b run override refused without stepsDecision ($stC)" ($stC -eq '0|90|advisory|D1|steps.buildy.review (class b: needs args.stepsDecision)')
+$jsst = @'
+const blk = { findings: [{ mr: 'https://h/g/api/-/merge_requests/1', file: 'a.js', severity: 'blocking', problem: 'p', fix: 'f' }] }, pass = { status: 'PASS', failing: [] }
+const go = async (steps, extra = '') => { const m = _mock((p, o) => /^build:/.test(o.label) ? _rep(pass) : /^ship:/.test(o.label) ? _rep(pass, _merged(1)) : /^review:/.test(o.label) ? blk : /^decide:/.test(o.label) ? _ok('DECISION dec-x') : undefined, '[]')
+ const a = async (p, o) => /^record-args/.test(o.label) ? (m.calls.push({ label: o.label }), _ok(`RECORDED\nCONFIG {"roles":{},"local":{},"steps":${JSON.stringify(steps)}}${extra}`)) : m.agent(p, o)
+ const out = await run({ brief: 'C:/b/s.md', mandate: ['m'], ..._kl, agents: [{ id: 'S1', items: 'A1' }] }, a, _n, _n, pipeline); return { L: m.calls.map((c) => c.label), out } }
+const adv = await go({ _: { 'steps.buildy.review': 'advisory', 'steps.buildy.followUps': 'off', 'steps.buildy.deployBatch': 'off' } })
+const ask = await go({ _: { 'steps.buildy.fix.rounds': 0, 'steps.buildy.debate': 'off' } })
+const ref = await go({}, '\nSTEPS REFUSED steps.buildy.review (class b: needs args.stepsDecision)')
+console.log(`advisory:${adv.L.includes('ship:S1') && !adv.L.some((l) => /^(fix|followups):/.test(l)) && !adv.L.includes('deploy-batch') && adv.out.followUps.length === 1}`)
+console.log(`rounds-0:${!ask.L.some((l) => /^fix:/.test(l)) && ask.L.includes('decide:S1') && !ask.L.some((l) => /^debate/.test(l)) && !ask.L.includes('ship:S1')}`)
+console.log(`refused:${ref.out.refused === true && !ref.L.some((l) => /^build:/.test(l))}`)
+'@
+Expect-Each (Invoke-Js dw-steps $jsst $wfd) 'buildy settings from CONFIG steps: #' 'advisory', 'rounds-0', 'refused' -Show 6
 # buildy kind foundation (no human-facing change): no human doc asked, merge passes the docs gate with --no-docs, the report says exempt (2026-11-21: 5 consumer areas never started)
 $jsfd = @'
 const pass = { status: 'PASS', failing: [] }, logs = []

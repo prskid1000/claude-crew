@@ -35,9 +35,9 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   backup-local -Out <file> | restore-local -In <file>   local files + .state in one encrypted zip (usage: adapters/setup-check.ps1 header)
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
-Sections: L43 init · L54 board · L270 budget · L300 launch · L544 recover · L633 pause · L644 resume · L711 program · L739 param ·
-  L745 track · L1137 supervise · L1487 report · L1567 audit · L1627 storage · L1630 bugbrief · L1632 cleanup · L1719 learn ·
-  L1748 decide · L1925 health · L1992 setup
+Sections: L43 init · L54 board · L270 budget · L300 launch · L545 recover · L634 pause · L645 resume · L712 program · L740 param ·
+  L746 track · L1138 supervise · L1488 report · L1568 audit · L1628 storage · L1631 bugbrief · L1633 cleanup · L1720 learn ·
+  L1749 decide · L1926 health · L1993 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -328,8 +328,9 @@ if ($Self) {
   if ($Verify -and -not (Test-Path -LiteralPath $sf)) { "MISSING: no record $sf"; exit 1 }
   $prev = if (Test-Path -LiteralPath $sf) { Get-Content -LiteralPath $sf -Raw | ConvertFrom-Json }   # a live run re-recording keeps its pause
   if (-not $Verify) { Write-KitState $sf $rec }
-  $ln = @(if ($bud) { "BUDGET $($bud | ConvertTo-Json -Compress)" }) + "CONFIG $(Get-KitWorkflowConfig | ConvertTo-Json -Compress -Depth 10 -EscapeHandling EscapeNonAscii)"
+  $ln = @(if ($bud) { "BUDGET $($bud | ConvertTo-Json -Compress)" }) + "CONFIG $(($wcf = Get-KitWorkflowConfig $a $leaf) | ConvertTo-Json -Compress -Depth 10 -EscapeHandling EscapeNonAscii)"
   "RECORDED $leaf $Run (fnv $got)"; $ln
+  foreach ($sr in @($wcf.steps.refused)) { "STEPS REFUSED $sr" }   # the workflow stops before any agent
   if (-not $Verify -and (-not $prev -or $prev.completed -or $prev.paused)) { Clear-KitPauseFor $Run }
   if ($leaf -like 'buildy*' -and -not $NoTasks) { $ln += ($tl = Format-KitLaunchLines (Invoke-KitLaunchTaskSteps $a $Run $sf)); $tl }   # TASKS REFUSED: buildy.js refuses; AREA TASK lines
   if ($leaf -like 'testy*') { Get-KitLaunchPlanLines $a $rec.runDir }
