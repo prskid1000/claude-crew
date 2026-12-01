@@ -3,7 +3,7 @@
 # process-gate: Test-KitProcessGate (devtools.py process_gate is the python twin). Kind process-gate: verbs = gate names
 # (promote merge finish bugFix mrBody); built-ins testingDocs (promote here; devtools.py: merge, finish, mrBody) and reproRow (bugFix, devtools.py).
 # process.gates.<gate>: unset = pass · builtin:<name> · a command line (payload JSON on stdin, exit 0 = pass, stdout = why).
-# Sections: L7 steps · L42 gate · L102 process docs · L168 waits · L192 api budget · L217 deploy words
+# Sections: L7 steps · L42 docs · L53 gate · L113 process docs · L179 waits · L203 api budget · L228 deploy words
 # ---- steps: step / policy switches (skills/bossy/steps.registry.json _readme; kitbag.py step_resolve: tests/steps-vectors.json)
 $script:KitStepReg = try { (Get-Content -LiteralPath (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'bossy/steps.registry.json') -Raw -ErrorAction Stop | ConvertFrom-Json).steps } catch { $null }
 function Get-KitDot($O, [string]$Path) { foreach ($p in $Path -split '\.') { if ($null -eq $O) { return $null }; $O = Get-KitMember $O $p }; if ("$O" -eq '' -and $O -isnot [array]) { $null } else { , $O } }
@@ -38,6 +38,17 @@ function Resolve-KitStep([string]$Key, $Reg, $Conf, $Ctx) {
 # a setting's value for this kit; -Info: value, source, class, refused, replacement
 function Get-KitStep([Parameter(Mandatory)][string]$Key, [string]$Kind = '', [string[]]$Repos = @(), $Run, [switch]$Info) {
   $r = Resolve-KitStep $Key $script:KitStepReg $__cfg @{ kind = $Kind; repos = $Repos; run = $Run; org = $__orgCfg; personal = $__personal }; if ($Info) { $r } else { $r.value }   # $__cfg: the resolved view (callers and tests set it); org _locks still hold
+}
+# ---- docs: the document engine renders a kind (skills/bossy/formats/<kind>.json) from the data code computed (kitbag.py doc batch);
+# -Many @(@{ kind; data }, ...): the texts in order, one python process
+function Format-KitDoc([string]$Kind, $Data, [object[]]$Many) {
+  $jobs = if ($Many) { @($Many) } else { @(@{ kind = $Kind; data = $Data }) }
+  $jf = Join-Path (Get-KitTemp) "kit-doc-$PID-$([guid]::NewGuid().ToString('N').Substring(0, 8)).json"; [IO.File]::WriteAllText($jf, (ConvertTo-Json -InputObject $jobs -Depth 20 -Compress))
+  $lec = $global:LASTEXITCODE
+  try { $o = & (Get-Python) -X utf8 $KitCmd.kitbag doc batch --data $jf 2>$null; $rc = $global:LASTEXITCODE } finally { Remove-Item -LiteralPath $jf -Force -ErrorAction SilentlyContinue; $global:LASTEXITCODE = $lec }
+  if ($rc -or -not $o) { throw "doc $(@($jobs.kind) -join ','): kitbag.py doc batch exit $rc" }
+  $txt = "$(@($o) -join '')" | ConvertFrom-Json -NoEnumerate
+  if ($Many) { , [string[]]@($txt) } else { "$(@($txt)[0])" }
 }
 # ---- gate: process gates, a bounded stdin command
 # steps.buildy.merge: auto (default: agents merge after review, CI, local loop) | mr-only (ROUTER "MR only": no agent merges)

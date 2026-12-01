@@ -235,7 +235,7 @@ for t, data, want in v['fill']:
     if m.fill(t, data, {'ok': 'Fine'}) != want: bad.append(f'fill {t}')
 d = v['def']
 for c in v['render']:
-    got = m.render('t', c['data'], c['as'], c['detail'], d=d)
+    got = m.render('t', c['data'], c['as'], c['detail'], d=c.get('def', d))
     if got != c['want']: bad.append(f'render {c["name"]}: {got!r}')
 for c in v['merge']:
     if m.merge_existing('t', c['existing'], c['rendered'], c['origin'], c.get('mode')) != c['want']: bad.append(f'merge {c["name"]}')

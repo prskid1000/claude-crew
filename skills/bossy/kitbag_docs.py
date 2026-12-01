@@ -7,13 +7,15 @@ the engine renders it (owner 2026-12-01: generic formats, continuous detail, ski
       [--into <existing file> [--origin kit|person]] [--out <file>] [--to <destination> --id <ref>]
   python -X utf8 skills/bossy/kitbag.py doc read <kind> <file> [--fields a,b]   # the data a rendered doc carries (its kit:data marker) as JSON
   python -X utf8 skills/bossy/kitbag.py doc check [--update]   # every definition valid; every fixture renders to its goldens (formats/tests/<kind>.json)
+  python -X utf8 skills/bossy/kitbag.py doc batch --data <json [{kind, data, detail}]>   # code callers (lib.ps1 Format-KitDoc): a JSON list of texts
   python -X utf8 skills/bossy/kitbag.py doc testplan --data <json> [--strategy regression|scenario|full|smoke] [--detail n]   # the checks to run + coverage
       data: kind, items [{id, area, flow, target, risks, edge}], repro {target}, impact [{target, direct}], prior [{target, failures}], risks, smoke
 
 Definition: kind, enabled, title, fields {name: {type string|text|number|bool|enum|list|object, max (words; list: items), enum,
-required, of: {fields of a list item}}}, blocks [{id, type heading|text|table|list|checklist|kv|code|link|marker, title, h,
-source, text, item, columns [{label, source}], when / needs (relevance), minDetail, words {min, max, curve linear|sqrt|step},
-collapseBelow + collapse, empty hide | 'why: <text>', gate, off}], labels, detail {offset, min, max}, markers, dataMarker,
+required, of: {fields of a list item}}}, blocks [{id, type heading|text|table|list|checklist|kv|code|link|marker|each, title, h,
+head (a literal head line), headGap, glue (the separator before it), source, text, item, bullet, columns [{label, source | text}],
+when / needs (relevance), minDetail, words {min, max, curve linear|sqrt|step}, collapseBelow + collapse, empty hide | 'why: <text>',
+gate, off; each: blocks per source item, join, sep}], labels, detail {offset, min, max}, join, trim, end, markers, dataMarker,
 destinations, origin {title, body}. Overrides: kit.local.json formats.<kind> (blocks by id) and skills/bossy/formats.local/<kind>.json.
 Conditions: `f` (non-empty) · `!f` · `f == v` · `f != v` · `count(f) > n` (> >= < <= ==) · `&&` · `||`. Placeholders: {{f}},
 {{f|default}}, {{label:k}}, {{count:f}}. Detail: --detail, else --level (docs.presets), else the data's complexity (docs.weights),
@@ -21,7 +23,7 @@ plus the kind's offset, clamped to its min / max. A block shows when detail >= m
 a gate block always shows (empty: its why). Existing text (--into): origin kit = replaced; origin person = untouched, the kit's
 region (<!-- kit:<kind> --> ... <!-- /kit:<kind> -->) updated in place or appended (formats.origin.body: append-blocks | comment-only | off).
 Exit codes: 0 ok · 1 invalid data / definition, a golden differs · 2 usage error.
-Sections: L29 model · L95 conditions · L140 detail · L191 render · L282 existing · L326 tests · L395 commands
+Sections: L31 model · L97 conditions · L157 detail · L208 render · L314 existing · L358 tests · L427 commands
 """
 import json, math, os, re, subprocess, sys
 import os.path as osp
@@ -30,7 +32,7 @@ import os.path as osp
 FORMATS_DIR = 'skills/bossy/formats'
 PRESETS = {'compact': 15, 'detailed': 50, 'full': 85}   # docs.presets: a preset = its centre on the dial
 WEIGHTS = {'items': 6, 'areas': 15, 'repos': 15, 'files': 1, 'migrations': 25, 'risks': 20, 'decisions': 5, 'bump': 1}   # docs.weights
-BLOCK_TYPES = ('heading', 'text', 'table', 'list', 'checklist', 'kv', 'code', 'link', 'marker')
+BLOCK_TYPES = ('heading', 'text', 'table', 'list', 'checklist', 'kv', 'code', 'link', 'marker', 'each')
 FIELD_TYPES = ('string', 'text', 'number', 'scalar', 'bool', 'enum', 'list', 'object')
 
 
@@ -124,7 +126,7 @@ def _atom(a, data):
 
 
 def fill(text, data, labels=None):
-    """{{f}}, {{f|default}}, {{label:k}}, {{count:f}} -> text; a list joins with ', '."""
+    """{{f}}, {{f|default}}, {{label:k}}, {{count:f}}, {{join:f:<sep>}} -> text; a list joins with ', '."""
     def one(m):
         key, _, dflt = m.group(1).partition('|')
         if key.startswith('label:'):
@@ -132,9 +134,24 @@ def fill(text, data, labels=None):
         if key.startswith('count:'):
             v = get(data, key[6:])
             return str(len(v) if isinstance(v, (list, dict)) else 0)
+        if key.startswith('join:'):   # {{join:f:<sep>}}: a list joined by sep (spaces kept)
+            f, _, sep = m.group(1)[m.group(1).index('join:') + 5:].partition(':')
+            v = get(data, f.strip())
+            return sep.join(map(str, v)) if isinstance(v, list) else '' if empty(v) else str(v)
         v = get(data, key.strip())
         return dflt if empty(v) else ', '.join(map(str, v)) if isinstance(v, list) else str(v)
-    return re.sub(r'\{\{\s*([^{}]+?)\s*\}\}', one, str(text or ''))
+    return re.sub(r'\{\{\s*(join:[^{}:]+:[^{}]*|[^{}]+?)\s*\}\}', one, str(text or ''))
+
+
+def fill_tidy(text, data, labels=None):
+    """A one-line format (titles, subjects; devtools.py fmt_line): an empty placeholder's () and dangling ' -' dropped, spaces squeezed."""
+    keep = []
+    def one(m):
+        v = fill(m.group(0), data, labels)
+        return (keep.append(v) or f'\x00{len(keep) - 1}\x00') if v else ''
+    out = re.sub(r'\{\{[^{}]+\}\}', one, str(text or ''))
+    out = re.sub(r'\s{2,}', ' ', re.sub(r'\s+-\s*(?=\(|$)', ' ', re.sub(r'\s*\(\s*\)', '', out))).strip()
+    return re.sub(r'\x00(\d+)\x00', lambda m: keep[int(m.group(1))], out)
 
 
 # ---- detail: one dial 0-100 (owner 2026-12-01: continuous, presets are marks on it)
@@ -183,7 +200,7 @@ def shown(b, data, detail, skip=(), add=()):
         return False, 'detail'
     if not cond(b.get('needs') or b.get('when'), data):
         return False, 'not needed'
-    if b.get('source') and empty(get(data, b['source'])) and b.get('type') not in ('heading', 'marker'):
+    if b.get('source') and empty(get(data, b['source'])) and b.get('type') not in ('heading', 'marker') and not b.get('keepEmpty'):   # keepEmpty: a table's head alone
         return False, 'empty'
     return True, ''
 
@@ -213,15 +230,24 @@ def render_block(b, data, detail, labels, html=False):
     head = fill(b.get('title', ''), data, labels)
     h = int(b.get('h', 2))
     out = ([f'<h{h}>{_esc(head)}</h{h}>'] if html else [f'{"#" * h} {head}' + b.get('headGap', '')]) if head and t != 'heading' else []
+    if b.get('head'):   # a literal head line instead of a # heading (e.g. **Items:**)
+        out = [f'<p>{_esc(fill(b["head"], data, labels))}</p>'] if html else [fill(b['head'], data, labels) + b.get('headGap', '')]
     if (b.get('gate') or b.get('always')) and b.get('source') and empty(src):   # shown when empty: its empty text says why
         why = fill(b.get('empty') if b.get('empty') not in (None, 'hide') else 'n/a — not given', data, labels)
         return out + ([f'<p>{_esc(why)}</p>'] if html else [why])
+    if t == 'each':   # its blocks once per item of source (item fields over the data), items joined by sep
+        parts = []
+        for r in (src if isinstance(src, list) else []):
+            dd = {**data, **(r if isinstance(r, dict) else {'value': r})}
+            sub = [x for c in b.get('blocks') or [] if shown(c, dd, detail)[0] and (x := render_block(c, dd, detail, labels, html))]
+            parts.append(('\n' if html else b.get('join', '\n\n')).join('\n'.join(x) for x in sub))
+        return out + ['\n'.join(parts) if html else b.get('sep', '\n\n').join(parts)] if parts else out
     if t == 'heading':
         return [f'<h{h}>{_esc(head)}</h{h}>'] if html else [f'{"#" * h} {head}']
     if t == 'marker':
         return [f'<!-- kit:{b.get("id")} -->']
     if t == 'text':
-        txt = fill(b['text'], data, labels) if b.get('text') else _cell(src)
+        txt = (fill_tidy if b.get('tidy') else fill)(b['text'], data, labels) if b.get('text') else _cell(src)
         return out + ([f'<p>{_esc(txt)}</p>'] if html else [txt])
     if t == 'code':
         return out + ([f'<pre>{_esc(_cell(src))}</pre>'] if html else [f'```{b.get("lang", "")}', _cell(src), '```'])
@@ -236,16 +262,21 @@ def render_block(b, data, detail, labels, html=False):
         cols = b.get('columns') or []
         labs = [fill(c.get('label', ''), data, labels) for c in cols]
         vals = [_row_vals(cols, r, data, labels) for r in rows]
+        if b.get('columnsFrom'):   # labels from the data (a configured column set), rows as lists in that order
+            labs, vals = [str(x) for x in get(data, b['columnsFrom']) or []], [[_cell(x) for x in r] for r in rows]
         if html:
             return out + ['<table><tr>' + ''.join(f'<th>{_esc(x)}</th>' for x in labs) + '</tr>'] + ['<tr>' + ''.join(f'<td>{_esc(x)}</td>' for x in v) + '</tr>' for v in vals] + ['</table>']
         return out + ['| ' + ' | '.join(labs) + ' |', '|' + '---|' * len(labs)] + ['| ' + ' | '.join(v) + ' |' for v in vals]
     if t in ('list', 'checklist'):
-        it = b.get('item')
-        txt = [fill(it, {**data, **(r if isinstance(r, dict) else {'value': r})}, labels) if it else _cell(r.get('text') if isinstance(r, dict) else r) for r in rows]
+        def it(r):   # item: a template, or [{when, text}]: the first whose when holds on the row
+            rd = {**data, **(r if isinstance(r, dict) else {'value': r})}
+            tp = next((v.get('text', '') for v in b['item'] if cond(v.get('when'), rd)), '') if isinstance(b.get('item'), list) else b.get('item')
+            return fill(tp, rd, labels) if tp else _cell(r.get('text') if isinstance(r, dict) else r)
+        txt = [it(r) for r in rows]
         done = [bool(r.get('done')) if isinstance(r, dict) else False for r in rows]
         if html:
             return out + ['<ul>'] + [f'<li>{"&#9745; " if t == "checklist" and d else "&#9744; " if t == "checklist" else ""}{_esc(x)}</li>' for x, d in zip(txt, done)] + ['</ul>']
-        return out + [(f'- [{"x" if d else " "}] ' if t == 'checklist' else '- ') + x for x, d in zip(txt, done)]
+        return out + [(f'- [{"x" if d else " "}] ' if t == 'checklist' else b.get('bullet', '- ')) + x for x, d in zip(txt, done)]
     if t == 'kv':
         cols = b.get('columns') or [{'label': k, 'source': k} for k in (src or {})] if isinstance(src, dict) or b.get('columns') else []
         base = src if isinstance(src, dict) else data
@@ -267,12 +298,13 @@ def render(kind, data, as_='markdown', detail=None, level=None, skip=(), add=(),
     parts = []
     if d.get('title'):
         t = fill(d['title'], data, lab)
-        parts.append([f'<h1>{_esc(t)}</h1>'] if html else [f'# {t}'])
+        parts.append((None, [f'<h1>{_esc(t)}</h1>'] if html else [f'# {t}']))
     for b in d.get('blocks') or []:
         if shown(b, data, dt, skip, add)[0] and (lines := render_block(b, data, dt, lab, html)):
-            parts.append(lines)
-    sep = d.get('join', '\n\n')
-    body = ('\n' if html else sep).join('\n'.join(p) for p in parts) + ('' if html else d.get('end', ''))
+            parts.append((b.get('glue') if parts and b.get('glue') is not None else None, lines))   # glue: this block's separator before it
+    sep = '\n' if html else d.get('join', '\n\n')
+    body = ''.join(('' if i == 0 else sep if g is None or html else g) + '\n'.join(p) for i, (g, p) in enumerate(parts))
+    body = (body.rstrip() if d.get('trim') else body) + ('' if html else d.get('end', ''))
     meta = [f'<!-- kit:data {json.dumps(data, ensure_ascii=True, separators=(",", ":")).replace(">", chr(92) + "u003e")} -->'] if d.get('dataMarker') else []
     if d.get('markers'):
         return '\n'.join([f'<!-- kit:{kind} -->', *meta, body, f'<!-- /kit:{kind} -->'])
@@ -490,7 +522,8 @@ def check_defs(kit=None, update=False):
         if not d or d.get('kind') != kind:
             probs.append(f'{kind}: definition unreadable or kind differs')
             continue
-        for b in d.get('blocks') or []:
+        flat = lambda bs: [x for b in bs or [] for x in [b, *flat(b.get('blocks'))]]
+        for b in flat(d.get('blocks')):
             if b.get('type', 'text') not in BLOCK_TYPES:
                 probs.append(f'{kind}.{b.get("id")}: type {b.get("type")!r}')
             if b.get('gate') and float(b.get('minDetail', 0)) > 0:
@@ -563,6 +596,10 @@ def cmd_doc(argv):
         det = _opt(rest, '--detail')
         print(json.dumps(test_plan(json.load(open(_opt(rest, '--data'), encoding='utf-8')) if _opt(rest, '--data') else {}, _opt(rest, '--strategy'),
                                    float(det) if det is not None else None), indent=1, ensure_ascii=False))
+        return 0
+    if verb == 'batch':   # code callers (pwsh): [{kind, data, detail}] -> JSON texts, one process; data computed by code, not validated
+        jobs = json.load(open(_opt(rest, '--data'), encoding='utf-8-sig'))
+        print(json.dumps([render(j['kind'], j.get('data') or {}, j.get('as') or 'markdown', j.get('detail'), j.get('level')) for j in (jobs if isinstance(jobs, list) else [jobs])]))
         return 0
     if verb not in ('schema', 'fill', 'render', 'read') or not rest:
         print(__doc__.split('\n\n')[1], file=sys.stderr)

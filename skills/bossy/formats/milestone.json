@@ -1,0 +1,16 @@
+{
+ "kind": "milestone",
+ "doc": "A parent's milestone comment, once each: all subtasks merged, deployed to an env, closed, parent closed (the subtasks linked). Writer: bossy.ps1 track rollup (task-rollup.ps1).",
+ "fields": {
+  "event": { "type": "enum", "enum": ["merged", "deployed", "closed", "parent-closed"], "required": true },
+  "n": { "type": "number" }, "env": { "type": "string" }, "subtasks": { "type": "list" }
+ },
+ "blocks": [
+  { "id": "merged", "type": "text", "needs": "event == merged", "text": "All {{n}} subtasks merged: delivery status in the description." },
+  { "id": "deployed", "type": "text", "needs": "event == deployed", "text": "All {{n}} subtasks deployed to {{env}}: delivery status in the description." },
+  { "id": "closed", "type": "text", "needs": "event == closed", "text": "All {{n}} subtasks closed." },
+  { "id": "parent-closed", "type": "text", "needs": "event == parent-closed", "text": "All {{n}} subtasks closed: parent closed." },
+  { "id": "subtasks", "type": "list", "needs": "event == parent-closed", "source": "subtasks", "glue": "\n", "item": "{{value}}" }
+ ],
+ "destinations": ["tracker-comment"]
+}

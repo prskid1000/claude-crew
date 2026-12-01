@@ -16,7 +16,7 @@ An item ticks only when done: its MRs merged, no open fix-round MR naming it, no
 an area not delivered); else unticked with ' · <reason>'; checklists are pruned of stale kit lines and repeats.
 Every subtask closed: the rollup closes the parent, one comment links the subtasks; a reopened parent rolls up again.
 No read while nothing local changed and track.rollupMinutes (30) has not passed: an unchanged run makes 0 calls.
-Sections: L24 triage · L73 render · L153 rollup · L260 items · L314 close
+Sections: L24 triage · L73 render · L145 rollup · L255 items · L309 close
 Exit codes: 0 ok · 1 no item table in -From · 2 usage.
 #>
 #Requires -Version 7
@@ -70,7 +70,7 @@ function ConvertTo-KitTriage($T) {
   [pscustomobject]@{ source = "$($T.source)"; rows = @($T.rows | Where-Object { $_ } | ForEach-Object { [pscustomobject]$_ }); agents = @($T.agents | Where-Object { $_ } | ForEach-Object { [pscustomobject]$_ }) }
 }
 
-# ---- render: pure Markdown builders and the marker splice
+# ---- render: the data of formats/delivery.json and triage.json (kitbag.py doc), the marker splice
 $script:KitSevOrder = @('critical', 'high', 'medium', 'low')
 function Get-KitSevRank([string]$Sev) { $i = [array]::IndexOf($script:KitSevOrder, "$Sev".Trim().ToLower()); if ($i -lt 0) { 9 } else { $i } }
 function Get-KitItemKind([string]$Decision) { if ($Decision -match '(?i)^dup') { 'duplicate' } elseif ($Decision -match '(?i)defer') { 'defer' } elseif ($Decision -match '(?i)already') { 'already fixed' } else { 'fix' } }
@@ -106,20 +106,14 @@ function Get-KitSubItems($Tri, [string]$Area, [string[]]$DoneIds, [bool]$AllDone
       [pscustomobject]@{ id = $rid; sev = "$($_.sev)"; area = "$($_.area)"; text = $text; fix = ($k -eq 'fix'); done = ($k -eq 'fix' -and ($AllDone -or $DoneIds -contains $rid)) } })
 }
 # counts of severity x decision, then the items not in this wave (per-subtask ids live in the delivery tables)
-function Format-KitTriage($Tri) {
+function ConvertTo-KitTriageData($Tri) {   # formats/triage.json
   $rows = @($Tri.rows); $kinds = @('fix', 'defer', 'duplicate', 'already fixed')
   $cnt = { param($s, $k) @($rows | Where-Object { ($null -eq $s -or $_.sev -eq $s) -and ($null -eq $k -or (Get-KitItemKind $_.decision) -eq $k) }).Count }
-  $sevs = @($rows | ForEach-Object sev | Select-Object -Unique | Sort-Object { Get-KitSevRank $_ })
-  $l = @("**Triage**: $($rows.Count) = $(@($kinds | Where-Object { & $cnt $null $_ } | ForEach-Object { "$(& $cnt $null $_) $_" }) -join ' · ')", '',
-    "| Severity | $($kinds -join ' | ') | Total |", "|---$('|---' * ($kinds.Count + 1))|")
-  foreach ($s in $sevs) { $l += "| $s | $(@($kinds | ForEach-Object { & $cnt $s $_ }) -join ' | ') | $(& $cnt $s $null) |" }
-  $l += "| **Total** | $(@($kinds | ForEach-Object { & $cnt $null $_ }) -join ' | ') | **$($rows.Count)** |"
-  $out = @($rows | Where-Object { (Get-KitItemKind $_.decision) -in 'defer', 'duplicate' })
-  if ($out.Count) {
-    $l += @('', '**Not in this wave**', '', '| Id | Severity | Verdict | Reason |', '|---|---|---|---|')
-    foreach ($r in $out) { $l += "| $(ConvertTo-KitOneLine $r.id) | $(ConvertTo-KitOneLine $r.sev) | $(if ((Get-KitItemKind $r.decision) -eq 'defer') { 'deferred' } else { ConvertTo-KitOneLine $r.decision }) | $(ConvertTo-KitOneLine $r.title)$(if ($r.decisionId) { " (decision $($r.decisionId))" }) |" }
-  }
-  $l -join "`n"
+  $row = { param($s, $lab, $all) @{ sev = "$lab"; fix = & $cnt $s 'fix'; defer = & $cnt $s 'defer'; duplicate = & $cnt $s 'duplicate'; already = & $cnt $s 'already fixed'; all = "$all" } }
+  @{ total = $rows.Count; summary = @($kinds | Where-Object { & $cnt $null $_ } | ForEach-Object { "$(& $cnt $null $_) $_" })
+    counts = @(@($rows | ForEach-Object sev | Select-Object -Unique | Sort-Object { Get-KitSevRank $_ } | ForEach-Object { & $row $_ $_ (& $cnt $_ $null) }) + @(& $row $null '**Total**' "**$($rows.Count)**"))
+    out = @($rows | Where-Object { (Get-KitItemKind $_.decision) -in 'defer', 'duplicate' } | ForEach-Object { @{ id = ConvertTo-KitOneLine $_.id; sev = ConvertTo-KitOneLine $_.sev
+      verdict = $(if ((Get-KitItemKind $_.decision) -eq 'defer') { 'deferred' } else { ConvertTo-KitOneLine $_.decision }); reason = "$(ConvertTo-KitOneLine $_.title)$(if ($_.decisionId) { " (decision $($_.decisionId))" })" } }) }
 }
 # a repo's table heading: its shortest alias (API, UI ... in capitals) + the name, e.g. "API (backend)"
 $script:KitAcronyms = @('api', 'ui', 'db', 'cli', 'sdk', 'ios', 'cs', 'ai', 'ml', 'etl')
@@ -131,24 +125,22 @@ function Get-KitRepoLabel([string]$Repo) {
 # fix items per severity: 11C/1H (C H M L initials, another severity in full, zero counts left out)
 function Format-KitSevCounts($Items) { @(@($Items) | Group-Object sev | Sort-Object { Get-KitSevRank $_.Name } | ForEach-Object { $sn = "$($_.Name)".Trim(); "$($_.Count)$(if ((Get-KitSevRank $sn) -lt 9) { $sn.Substring(0, 1).ToUpper() } elseif ($sn) { " $(ConvertTo-KitOneLine $sn)" } else { ' ?' })" }) -join '/' }
 # $Rows: one per subtask (Update-KitParentRollup): the summary line, then one table per repo, merge order inside
-function Format-KitDelivery($Rows, [string]$Note, [switch]$Own) {   # -Own: a task with no subtasks, its own row (owner 2026-11-30)
+function ConvertTo-KitDeliveryData($Rows, [string]$Note, [switch]$Own) {   # formats/delivery.json; -Own: a task with no subtasks, its own row (owner 2026-11-30)
   $unit = if ($Own) { 'task' } else { 'subtask' }
   $n = $Rows.Count; $m = @($Rows | Where-Object merged).Count; $t = @($Rows | Where-Object inTest).Count; $c = @($Rows | Where-Object closed).Count
-  $envs = @($Rows | ForEach-Object { @($_.envs) } | Group-Object | ForEach-Object { "$($_.Name) ($($_.Count))" })
   $notMerged = $n - $m; $undeployed = @($Rows | Where-Object { $_.merged -and -not @($_.envs).Count }).Count; $toTest = @($Rows | Where-Object { @($_.envs).Count -and -not $_.inTest -and -not $_.closed }).Count
-  $next = if ($notMerged) { "merge: $notMerged $unit(s) not merged" } elseif ($undeployed) { "$undeployed merged, not deployed" } elseif ($toTest) { "move to in test: $toTest" } elseif ($t) { "QA: $t in test" } else { 'done' }
-  $l = @("**Delivery status**: $m of $n merged · deployed: $(if ($envs.Count) { $envs -join ', ' } else { 'none' }) · $t in test · $c closed · next: $next$(if ($Note) { " · $Note" })")
-  foreach ($g in @($Rows | Group-Object repo | Sort-Object { @($_.Group | ForEach-Object order | Measure-Object -Minimum).Minimum })) {
-    $gr = @($g.Group | Sort-Object -Stable @{ Expression = { -not $_.merged } }, @{ Expression = { if ($_.merged) { @($_.mrs | ForEach-Object { ConvertTo-KitWhen $_.mergedAt } | Sort-Object)[-1] } else { [datetimeoffset]::MinValue } } }, order)
-    $l += @('', "**$(Get-KitRepoLabel $g.Name)**", '', "| $((Get-Culture).TextInfo.ToTitleCase($unit)) | Status | MRs | Items | Severity | Item ids |", '|---|---|---|---|---|---|')
-    foreach ($r in $gr) {
-      $mr = @($r.mrs | ForEach-Object { "$(if ($_.url) { "[!$($_.iid)]($($_.url))" } else { "!$($_.iid)" })$(if ($_.repo -ne $g.Name) { " $($_.repo)" }) $($_.state)$(if (@($_.envs).Count) { ' · ' + (@($_.envs) -join ', ') })" }) -join '<br>'
-      $fx = @($r.items | Where-Object fix); $sv = Format-KitSevCounts $fx
-      $l += "| [$(ConvertTo-KitOneLine "$(if ($r.area) { "$($r.area) · " })$($r.name)")]($($r.url)) | $(ConvertTo-KitOneLine $r.status) | $(if ($mr) { $mr } else { '—' }) | $(if ($fx.Count) { "$(@($fx | Where-Object done).Count)/$($fx.Count)" } else { '—' }) | $(if ($sv) { $sv } else { '—' }) | $(if ($fx.Count) { ConvertTo-KitOneLine (@($fx.id) -join ', ') } else { '—' }) |"
-    }
-  }
-  $l -join "`n"
+  @{ merged = $m; total = $n; inTest = $t; closed = $c; note = $Note; unit = (Get-Culture).TextInfo.ToTitleCase($unit)
+    envs = @($Rows | ForEach-Object { @($_.envs) } | Group-Object | ForEach-Object { "$($_.Name) ($($_.Count))" })
+    next = $(if ($notMerged) { "merge: $notMerged $unit(s) not merged" } elseif ($undeployed) { "$undeployed merged, not deployed" } elseif ($toTest) { "move to in test: $toTest" } elseif ($t) { "QA: $t in test" } else { 'done' })
+    groups = @(foreach ($g in @($Rows | Group-Object repo | Sort-Object { @($_.Group | ForEach-Object order | Measure-Object -Minimum).Minimum })) {
+      $gr = @($g.Group | Sort-Object -Stable @{ Expression = { -not $_.merged } }, @{ Expression = { if ($_.merged) { @($_.mrs | ForEach-Object { ConvertTo-KitWhen $_.mergedAt } | Sort-Object)[-1] } else { [datetimeoffset]::MinValue } } }, order)
+      @{ label = Get-KitRepoLabel $g.Name; rows = @(foreach ($r in $gr) {
+        $mr = @($r.mrs | ForEach-Object { "$(if ($_.url) { "[!$($_.iid)]($($_.url))" } else { "!$($_.iid)" })$(if ($_.repo -ne $g.Name) { " $($_.repo)" }) $($_.state)$(if (@($_.envs).Count) { ' · ' + (@($_.envs) -join ', ') })" }) -join '<br>'
+        $fx = @($r.items | Where-Object fix); $sv = Format-KitSevCounts $fx
+        @{ name = "[$(ConvertTo-KitOneLine "$(if ($r.area) { "$($r.area) · " })$($r.name)")]($($r.url))"; status = ConvertTo-KitOneLine $r.status; mrs = $(if ($mr) { $mr } else { '—' })
+          items = $(if ($fx.Count) { "$(@($fx | Where-Object done).Count)/$($fx.Count)" } else { '—' }); sev = $(if ($sv) { $sv } else { '—' }); ids = $(if ($fx.Count) { ConvertTo-KitOneLine (@($fx.id) -join ', ') } else { '—' }) } }) } }) }
 }
+function Format-KitDelivery($Rows, [string]$Note, [switch]$Own) { Format-KitDoc delivery (ConvertTo-KitDeliveryData $Rows $Note -Own:$Own) }
 
 # ---- rollup: read (throttled), build, write on a diff
 function Get-KitDeployIndex {
@@ -230,7 +222,8 @@ function Update-KitParentRollup([string]$Parent, [switch]$Force) {
   }
   $rows = @($rows)
   $pc = if ($leaf) { @{} } else { Update-KitParentClose $Parent $pt $rows $ro }; if ($pc.did) { $did.Add($pc.did) }
-  $want = [ordered]@{ delivery = (Format-KitDelivery $rows $pc.note -Own:$leaf) }; if ($tri -and $tri.rows.Count -and -not $leaf) { $want.triage = Format-KitTriage $tri }
+  $jobs = @(@{ kind = 'delivery'; data = (ConvertTo-KitDeliveryData $rows $pc.note -Own:$leaf) }) + @(if ($tri -and $tri.rows.Count -and -not $leaf) { @{ kind = 'triage'; data = (ConvertTo-KitTriageData $tri) } })
+  $tx = Format-KitDoc -Many $jobs; $want = [ordered]@{}; for ($i = 0; $i -lt $jobs.Count; $i++) { $want[$jobs[$i].kind] = $tx[$i] }   # one engine call: delivery (+ triage)
   $sec = @{}; if ($ro.sections -is [Collections.IDictionary]) { foreach ($k in $ro.sections.Keys) { $sec[$k] = $ro.sections[$k] } }
   if ($leaf -and @($did -like 'items *').Count) { Clear-TrackerMemo $Parent; $pt = Get-TrackerTask $Parent }   # its own Items checklist was just written into it
   $desc = "$($pt.description)"; $nd = $desc -replace "`r`n", "`n"; $changed = @()
@@ -241,11 +234,13 @@ function Update-KitParentRollup([string]$Parent, [switch]$Force) {
   $pio = try { Update-KitParentItems $Parent $pt $codeOf } catch { "parent items FAILED: $("$_".Split("`n")[0])" }; if ($pio) { $did.Add("$pio") }
   $ms = @($ro.milestones | Where-Object { $_ }); $kit = @($rows | Where-Object { $_.area -or $trk.ContainsKey($_.id) }); $n = $kit.Count   # only subtasks the kit tracks or triaged
   $due = [ordered]@{}
-  if ($n -and -not @($kit | Where-Object { -not $_.merged }).Count) { $due['merged'] = "All $n subtasks merged: delivery status in the description." }
-  foreach ($en in @($kit | ForEach-Object { @($_.envs) } | Select-Object -Unique)) { if (-not @($kit | Where-Object { @($_.envs) -notcontains $en }).Count) { $due["deployed:$en"] = "All $n subtasks deployed to ${en}: delivery status in the description." } }
-  if ($n -and -not @($kit | Where-Object { -not $_.closed }).Count) { $due['closed'] = "All $n subtasks closed." }
+  if ($n -and -not @($kit | Where-Object { -not $_.merged }).Count) { $due['merged'] = @{ event = 'merged'; n = $n } }   # formats/milestone.json
+  foreach ($en in @($kit | ForEach-Object { @($_.envs) } | Select-Object -Unique)) { if (-not @($kit | Where-Object { @($_.envs) -notcontains $en }).Count) { $due["deployed:$en"] = @{ event = 'deployed'; n = $n; env = "$en" } } }
+  if ($n -and -not @($kit | Where-Object { -not $_.closed }).Count) { $due['closed'] = @{ event = 'closed'; n = $n } }
   if ($pc.comment) { $due.Remove('closed'); if ($ms -notcontains 'parent-closed') { $due['parent-closed'] = $pc.comment } }   # one comment for the close
-  foreach ($k in @($due.Keys | Where-Object { $ms -notcontains $_ })) { try { $null = Add-TrackerComment $Parent $due[$k]; $ms += $k; $did.Add("milestone $k") } catch { $did.Add("milestone $k FAILED: $("$_".Split("`n")[0])") } }
+  $new = @($due.Keys | Where-Object { $ms -notcontains $_ }); $dk = @($new | Where-Object { $due[$_] -is [hashtable] })
+  if ($dk.Count) { $tx = Format-KitDoc -Many @($dk | ForEach-Object { @{ kind = 'milestone'; data = $due[$_] } }); for ($i = 0; $i -lt $dk.Count; $i++) { $due[$dk[$i]] = $tx[$i] } }
+  foreach ($k in $new) { try { $null = Add-TrackerComment $Parent $due[$k]; $ms += $k; $did.Add("milestone $k") } catch { $did.Add("milestone $k FAILED: $("$_".Split("`n")[0])") } }
   $subIds = @($subs.id)
   Update-KitTaskIndex $Parent { param($x)
     if ($x.rollup -isnot [Collections.IDictionary]) { $x.rollup = @{} }
@@ -314,7 +309,7 @@ function Update-KitTaskItems([string]$Task, $T, [switch]$Force) {
 # ---- close: every subtask in the tracker's closed status -> the rollup closes the parent; one comment links the subtasks
 # (owner 2026-11-27: "you can close it, it's fine, no need for my word"; a task without subtasks never gets here). A person reopened it: no re-close until a subtask reopens
 function Update-KitParentClose([string]$Parent, $Pt, $Rows, $Ro) {
-  $txt = { (@("All $($Rows.Count) subtasks closed: parent closed.") + @($Rows | ForEach-Object { $nm = ConvertTo-KitOneLine "$($_.name)"; "- $(if ($_.url) { "[$nm]($($_.url))" } else { "$nm ($($_.id))" })" })) -join "`n" }
+  $txt = { @{ event = 'parent-closed'; n = $Rows.Count; subtasks = @($Rows | ForEach-Object { $nm = ConvertTo-KitOneLine "$($_.name)"; if ($_.url) { "[$nm]($($_.url))" } else { "$nm ($($_.id))" } }) } }   # milestone data: rendered when posted
   if (Test-TrackerStatus "$($Pt.status)" 'closed') { return $(if ($Ro.closedByRollup) { @{ note = 'parent closed'; byRollup = $true; comment = (& $txt) } } else { @{ note = 'parent closed' } }) }   # its comment: once (milestone parent-closed)
   if (-not $Rows.Count -or @($Rows | Where-Object { -not $_.closed }).Count) { if ($Ro.closeHold) { Update-KitTaskIndex $Parent { param($y) $y.rollup.closeHold = '' } }; return @{ note = '' } }
   if ($Ro.closeHold) { return @{ note = 'parent reopened: closed again once a subtask reopens and closes' } }

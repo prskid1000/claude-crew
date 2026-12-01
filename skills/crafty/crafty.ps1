@@ -20,7 +20,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
 Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1830 dir · L1840 checkpoint ·
-  L1880 prior · L1919 tracker · L1941 task spec · L2146 scope · L2194 host
+  L1880 prior · L1919 tracker · L1941 task spec · L2144 scope · L2192 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -1961,18 +1961,16 @@ function Get-KitSpecName($Spec) {
 # a spec doc's link: docs.<doc key>, or the legacy docs.human / docs.ai: testing-doc / testing-ai by key (a one-doc set), other keys by place
 function Get-KitSpecDocUrl($Spec, $Doc, [int]$At) { $u = (Get-KitMember $Spec.docs "$($Doc.key)"); $o = if ("$($Doc.key)" -like 'testing-*') { @{ 'testing-doc' = 'human'; 'testing-ai' = 'ai' }["$($Doc.key)"] } else { @('human', 'ai')[$At] }
   if (-not $u -and $o) { $u = (Get-KitMember $Spec.docs $o) }; "$u" }
-# the description: doc links (process.docs, once they exist), then the tracker.taskTemplate sections
-function Format-KitTaskText($Spec) {
-  $ln = @(); $dk = @(Get-KitProcessDocs); for ($i = 0; $i -lt $dk.Count; $i++) { if ($u = Get-KitSpecDocUrl $Spec $dk[$i] $i) { $ln += "**$($dk[$i].label):** [open]($u)", '' } }
-  $lb = @{}; foreach ($s in Get-KitTaskTemplate) { $lb["$($s.key)"] = "$($s.label)" }; $L = { param($k, $d) if ($lb.ContainsKey($k)) { $lb[$k] } else { $d } }
-  $ln += "**$(& $L problem Problem):** $("$($Spec.problem)".Trim())", ''; if ($Spec.goal) { $ln += "**$(& $L goal Goal):** $("$($Spec.goal)".Trim())", '' }
-  $its = @(@($Spec.items) + @($Spec.subtasks) | Where-Object { $_.code } | ForEach-Object { "- $(Format-KitItemText "$($_.code)" "$($_.desc)" @())" })
-  if ($its.Count) { $ln += @("**$(& $L items Items):**") + $its + '' }
-  $ac = @($Spec.acceptance | Where-Object { $_ } | ForEach-Object { "- $_" }); if ($ac.Count) { $ln += @("**$(& $L acceptance Acceptance):**") + $ac + '' }
-  $lk = @($Spec.links | Where-Object { $_ } | ForEach-Object { if ($_ -is [Collections.IDictionary]) { "[$(if ($_.text) { $_.text } else { $_.url })]($($_.url))" } else { "$_" } })
-  if ($lk.Count) { $ln += "**$(& $L links Links):** $($lk -join ' · ')" }
-  ($ln -join "`n").TrimEnd()
+# the description (formats/task.json): doc links (process.docs, once they exist), then the tracker.taskTemplate sections
+function ConvertTo-KitTaskData($Spec) {
+  $dk = @(Get-KitProcessDocs); $lb = @{}; foreach ($s in Get-KitTaskTemplate) { $lb["$($s.key)"] = "$($s.label)" }
+  @{ docs = @(for ($i = 0; $i -lt $dk.Count; $i++) { if ($u = Get-KitSpecDocUrl $Spec $dk[$i] $i) { @{ label = "$($dk[$i].label)"; url = "$u" } } }); labels = $lb
+    problem = "$($Spec.problem)".Trim(); goal = $(if ($Spec.goal) { "$($Spec.goal)".Trim() } else { '' })
+    items = @(@($Spec.items) + @($Spec.subtasks) | Where-Object { $_.code } | ForEach-Object { Format-KitItemText "$($_.code)" "$($_.desc)" @() })
+    acceptance = @($Spec.acceptance | Where-Object { $_ } | ForEach-Object { "$_" })
+    links = @($Spec.links | Where-Object { $_ } | ForEach-Object { if ($_ -is [Collections.IDictionary]) { "[$(if ($_.text) { $_.text } else { $_.url })]($($_.url))" } else { "$_" } }) }
 }
+function Format-KitTaskText($Spec) { Format-KitDoc task (ConvertTo-KitTaskData $Spec) }
 # the rendered task: name, description, checklists (Items: items with MR URLs; Decisions: templates.md decisions)
 function ConvertTo-KitTaskRender($Spec, [string]$Task) {
   $dec = @($Spec.decisions | Where-Object { $_.id } | ForEach-Object { [ordered]@{ id = "$($_.id)"; question = "$($_.question)"; answer = "$($_.answer)"; by = "$($_.by)"; at = "$($_.at)"; status = $(if ($_.answer) { 'answered' } else { 'pending' }) } })

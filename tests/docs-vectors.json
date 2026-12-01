@@ -5,7 +5,7 @@
   ["count(l) > 1", { "l": [1, 2] }, true], ["count(l) >= 3", { "l": [1, 2] }, false], ["a && !b", { "a": 1 }, true], ["b || c", { "c": [1] }, true], ["", {}, true]
  ],
  "fill": [
-  ["{{a}}-{{b|none}}", { "a": "x" }, "x-none"], ["{{count:l}} rows", { "l": [1, 2, 3] }, "3 rows"], ["{{l}}", { "l": ["a", "b"] }, "a, b"], ["{{label:ok}}", {}, "Fine"]
+  ["{{a}}-{{b|none}}", { "a": "x" }, "x-none"], ["{{count:l}} rows", { "l": [1, 2, 3] }, "3 rows"], ["{{l}}", { "l": ["a", "b"] }, "a, b"], ["{{label:ok}}", {}, "Fine"], ["{{join:l: · }}", { "l": ["a", "b"] }, "a · b"]
  ],
  "def": {
   "kind": "t", "title": "T {{name}}", "labels": { "ok": "Fine" },
@@ -32,7 +32,12 @@
   { "name": "full detail: table, checklist, alternatives; needs flow", "data": { "name": "x", "how": "unit", "rows": [{ "id": "A1", "v": "a|b" }], "notes": [{ "text": "n1", "done": true }], "alt": "b", "flow": true }, "detail": 90, "as": "markdown",
    "want": "# T x\n\n## How tested\nunit\n\n## Rows\n| # | Value |\n|---|---|\n| A1 | a\\|b |\n\n- n1\n\n- [x] n1\n\n## Alternatives\nb\n\n## Flow\nsee the map\n\n**Name:** x\n\n<!-- kit:end -->" },
   { "name": "html", "data": { "name": "<x>", "how": "u", "rows": [{ "id": "A1", "v": 1 }] }, "detail": 50, "as": "html",
-   "want": "<h1>T &lt;x&gt;</h1>\n<h2>How tested</h2>\n<p>u</p>\n<h2>Rows</h2>\n<table><tr><th>#</th><th>Value</th></tr>\n<tr><td>A1</td><td>1</td></tr>\n</table>\n<p><b>Name:</b> &lt;x&gt;</p>\n<!-- kit:end -->" }
+   "want": "<h1>T &lt;x&gt;</h1>\n<h2>How tested</h2>\n<p>u</p>\n<h2>Rows</h2>\n<table><tr><th>#</th><th>Value</th></tr>\n<tr><td>A1</td><td>1</td></tr>\n</table>\n<p><b>Name:</b> &lt;x&gt;</p>\n<!-- kit:end -->" },
+  { "name": "each, head, glue, bullet, trim", "as": "markdown", "detail": 50, "data": { "g": [{ "n": "A", "r": ["x", "y"] }, { "n": "B", "r": [] }], "note": "late", "tail": "  " },
+   "def": { "kind": "t", "trim": true, "blocks": [{ "id": "s", "type": "text", "text": "Sum" }, { "id": "note", "type": "text", "source": "note", "glue": "", "text": " · {{note}}" },
+    { "id": "g", "type": "each", "source": "g", "blocks": [{ "id": "n", "type": "text", "text": "**{{n}}**" }, { "id": "r", "type": "list", "source": "r", "head": "Rows:", "bullet": "* ", "item": "{{value}}" }] },
+    { "id": "tail", "type": "text", "source": "tail", "text": "{{tail}}" }] },
+   "want": "Sum · late\n\n**A**\n\nRows:\n* x\n* y\n\n**B**" }
  ],
  "merge": [
   { "name": "person text kept, region appended", "existing": "Person line\n\nMore\n", "rendered": "kit text", "origin": "person",

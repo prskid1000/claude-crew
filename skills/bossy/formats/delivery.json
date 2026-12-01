@@ -1,0 +1,18 @@
+{
+ "kind": "delivery",
+ "doc": "A parent's delivery status (description section between kit:delivery markers): the summary line, then one table per repo. Writer: bossy.ps1 track rollup (task-rollup.ps1 ConvertTo-KitDeliveryData).",
+ "fields": {
+  "merged": { "type": "number" }, "total": { "type": "number" }, "inTest": { "type": "number" }, "closed": { "type": "number" },
+  "envs": { "type": "list" }, "next": { "type": "string" }, "note": { "type": "text" }, "unit": { "type": "string" },
+  "groups": { "type": "list", "of": { "label": { "type": "string" }, "rows": { "type": "list" } } }
+ },
+ "blocks": [
+  { "id": "summary", "type": "text", "gate": true, "text": "**Delivery status**: {{merged}} of {{total}} merged · deployed: {{envs|none}} · {{inTest}} in test · {{closed}} closed · next: {{next}}" },
+  { "id": "note", "type": "text", "source": "note", "glue": "", "text": " · {{note}}" },
+  { "id": "repos", "type": "each", "source": "groups", "blocks": [
+   { "id": "repo", "type": "text", "text": "**{{label}}**" },
+   { "id": "rows", "type": "table", "source": "rows", "columns": [{ "label": "{{unit}}", "text": "{{name}}" }, { "label": "Status", "text": "{{status}}" },
+    { "label": "MRs", "text": "{{mrs}}" }, { "label": "Items", "text": "{{items}}" }, { "label": "Severity", "text": "{{sev}}" }, { "label": "Item ids", "text": "{{ids}}" }] }] }
+ ],
+ "destinations": ["tracker-description"]
+}
