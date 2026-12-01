@@ -250,9 +250,9 @@ def area_narrow(cfg):
 
 
 def tag_groups(cfg):
-    """{group: (exclusive, values)}; naming.tags.<group>: a list replaces its values, false turns it off (repo: {repo: tag} map)."""
+    """{group: (exclusive, values)}; naming.tags.<group>: a list replaces its values, false (or steps.tags.<group> off) turns it off."""
     over = cfg.get('tags') or {}
-    return {g: (one, tuple(map(str, over[g])) if isinstance(over.get(g), list) else vals) for g, (one, vals) in TAG_GROUPS.items() if over.get(g) is not False}
+    return {g: (one, tuple(map(str, over[g])) if isinstance(over.get(g), list) else vals) for g, (one, vals) in TAG_GROUPS.items() if over.get(g) is not False and step(f'steps.tags.{g}') != 'off'}
 
 
 def tag_value(group, value, cfg):

@@ -262,6 +262,8 @@ $stepPyFile = Join-Path (Kd) 'steps.py'; Set-Content $stepPyFile $stepPyCode; $s
 $gpR = & { . $O; $__cfg = '{"process":{"gates":{"promote":"builtin:nosuch"}},"steps":{"policy":{"promote":"warn"}}}' | ConvertFrom-Json; $w = Test-KitProcessGate promote
   $__cfg.steps.policy.promote = 'off'; $f = Test-KitProcessGate promote; $__cfg.steps.policy.promote = 'block'; $b = Test-KitProcessGate promote; "gate:$($w.ok)|$($w.why -like 'WARN*')|$($f.how)|$($b.ok)" }
 Expect "steps.policy.<gate>: warn passes with WARN, off skips, block refuses: PowerShell and Python ($gpR / $($stepPy -match '^gate:'))" ($gpR -eq 'gate:True|True|off|False' -and $stepPy -contains 'gate:True|True|off|False')
+$trR = & { . $O; $__cfg = '{"steps":{"tracker":{"review":"off","inTest":"off"}}}' | ConvertFrom-Json; "$(Test-TrackerStatusOff review)|$(Test-TrackerStatusOff inTest)|$(Test-TrackerStatusOff closed)" }
+Expect "steps.tracker.<role> off skips the status write; inTest is class c ($trR)" ($trR -eq 'True|False|False')
 Expect "steps: PowerShell and Python resolvers pass every vector (failed: $($stepPs -join ', ') / $($stepPy -match '^vec:'))" (-not $stepPs.Count -and $stepPy -contains 'vec:')
 Expect "steps lint: an unregistered read, a registered key no reader names ($($stepPy -match '^lint:'))" ($stepPy -contains 'lint:STEP-UNREAD skills/bossy/steps.registry.json|STEP-UNREG a.ps1:1')
 # journal (moved from bossy.tests for its cap)
