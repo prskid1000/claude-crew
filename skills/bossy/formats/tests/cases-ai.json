@@ -1,8 +1,6 @@
 {
  "points": [
-  10,
-  50,
-  90
+  50
  ],
  "data": {
   "full": {
@@ -48,11 +46,7 @@
   }
  },
  "golden": {
-  "full@10:markdown": "# Testing doc (AI): T1 Orders | sort\n\nSetup and cleanup: seed 2 orders.\n\nCases:\n\n| # | Type | Steps / API call + payload | Expected | Result | Evidence |\n|---|---|---|---|---|---|\n| A1 (C1) | ui | s | e | PASS | ![A1](https://x/a.png) · [log](https://d/view) |\n| A2 | api | GET /x | 200 [S2] | FAIL: 500 |  |\n\nMatrix: chrome · edge\n\nRounds (one per round, appended):\n\n| Round | Date | Cases run | Result | Bugs found | Fix commit | Retest |\n|---|---|---|---|---|---|---|\n| 1 | 2026-12-01 | A1 A2 | 1 FAIL | A2: 500 | abc | r2 |\n",
   "full@50:markdown": "# Testing doc (AI): T1 Orders | sort\n\nSetup and cleanup: seed 2 orders.\n\nCases:\n\n| # | Type | Steps / API call + payload | Expected | Result | Evidence |\n|---|---|---|---|---|---|\n| A1 (C1) | ui | s | e | PASS | ![A1](https://x/a.png) · [log](https://d/view) |\n| A2 | api | GET /x | 200 [S2] | FAIL: 500 |  |\n\nMatrix: chrome · edge\n\nRounds (one per round, appended):\n\n| Round | Date | Cases run | Result | Bugs found | Fix commit | Retest |\n|---|---|---|---|---|---|---|\n| 1 | 2026-12-01 | A1 A2 | 1 FAIL | A2: 500 | abc | r2 |\n",
-  "full@90:markdown": "# Testing doc (AI): T1 Orders | sort\n\nSetup and cleanup: seed 2 orders.\n\nCases:\n\n| # | Type | Steps / API call + payload | Expected | Result | Evidence |\n|---|---|---|---|---|---|\n| A1 (C1) | ui | s | e | PASS | ![A1](https://x/a.png) · [log](https://d/view) |\n| A2 | api | GET /x | 200 [S2] | FAIL: 500 |  |\n\nMatrix: chrome · edge\n\nRounds (one per round, appended):\n\n| Round | Date | Cases run | Result | Bugs found | Fix commit | Retest |\n|---|---|---|---|---|---|---|\n| 1 | 2026-12-01 | A1 A2 | 1 FAIL | A2: 500 | abc | r2 |\n",
-  "minimal@10:markdown": "# Testing doc (AI): T1 t\n\nSetup and cleanup: n/a — no setup.\n\nCases:\n\n| # | Type | Steps / API call + payload | Expected | Result | Evidence |\n|---|---|---|---|---|---|\n\nMatrix: n/a — no qa.matrix variant\n\nRounds (one per round, appended):\n\n| Round | Date | Cases run | Result | Bugs found | Fix commit | Retest |\n|---|---|---|---|---|---|---|\n",
-  "minimal@50:markdown": "# Testing doc (AI): T1 t\n\nSetup and cleanup: n/a — no setup.\n\nCases:\n\n| # | Type | Steps / API call + payload | Expected | Result | Evidence |\n|---|---|---|---|---|---|\n\nMatrix: n/a — no qa.matrix variant\n\nRounds (one per round, appended):\n\n| Round | Date | Cases run | Result | Bugs found | Fix commit | Retest |\n|---|---|---|---|---|---|---|\n",
-  "minimal@90:markdown": "# Testing doc (AI): T1 t\n\nSetup and cleanup: n/a — no setup.\n\nCases:\n\n| # | Type | Steps / API call + payload | Expected | Result | Evidence |\n|---|---|---|---|---|---|\n\nMatrix: n/a — no qa.matrix variant\n\nRounds (one per round, appended):\n\n| Round | Date | Cases run | Result | Bugs found | Fix commit | Retest |\n|---|---|---|---|---|---|---|\n"
+  "minimal@50:markdown": "# Testing doc (AI): T1 t\n\nSetup and cleanup: n/a — no setup.\n\nCases:\n\n| # | Type | Steps / API call + payload | Expected | Result | Evidence |\n|---|---|---|---|---|---|\n\nMatrix: n/a — no qa.matrix variant\n\nRounds (one per round, appended):\n\n| Round | Date | Cases run | Result | Bugs found | Fix commit | Retest |\n|---|---|---|---|---|---|---|\n"
  }
 }

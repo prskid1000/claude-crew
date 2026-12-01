@@ -16,7 +16,7 @@ An item ticks only when done: its MRs merged, no open fix-round MR naming it, no
 an area not delivered); else unticked with ' · <reason>'; checklists are pruned of stale kit lines and repeats.
 Every subtask closed: the rollup closes the parent, one comment links the subtasks; a reopened parent rolls up again.
 No read while nothing local changed and track.rollupMinutes (30) has not passed: an unchanged run makes 0 calls.
-Sections: L24 triage · L73 render · L145 rollup · L255 items · L309 close
+Sections: L24 triage · L73 render · L145 rollup · L258 items · L312 close
 Exit codes: 0 ok · 1 no item table in -From · 2 usage.
 #>
 #Requires -Version 7
@@ -222,8 +222,19 @@ function Update-KitParentRollup([string]$Parent, [switch]$Force) {
   }
   $rows = @($rows)
   $pc = if ($leaf) { @{} } else { Update-KitParentClose $Parent $pt $rows $ro }; if ($pc.did) { $did.Add($pc.did) }
-  $jobs = @(@{ kind = 'delivery'; data = (ConvertTo-KitDeliveryData $rows $pc.note -Own:$leaf) }) + @(if ($tri -and $tri.rows.Count -and -not $leaf) { @{ kind = 'triage'; data = (ConvertTo-KitTriageData $tri) } })
-  $tx = Format-KitDoc -Many $jobs; $want = [ordered]@{}; for ($i = 0; $i -lt $jobs.Count; $i++) { $want[$jobs[$i].kind] = $tx[$i] }   # one engine call: delivery (+ triage)
+  $due = [ordered]@{}; $new = @(); $dk = @(); $ms = @($ro.milestones | Where-Object { $_ })
+  if (-not $leaf) {   # the milestones due: rendered in the same engine call as the sections, posted after the description write
+    $ms = @($ro.milestones | Where-Object { $_ }); $kit = @($rows | Where-Object { $_.area -or $trk.ContainsKey($_.id) }); $n = $kit.Count   # only subtasks the kit tracks or triaged
+    $due = [ordered]@{}
+    if ($n -and -not @($kit | Where-Object { -not $_.merged }).Count) { $due['merged'] = @{ event = 'merged'; n = $n } }   # formats/milestone.json
+    foreach ($en in @($kit | ForEach-Object { @($_.envs) } | Select-Object -Unique)) { if (-not @($kit | Where-Object { @($_.envs) -notcontains $en }).Count) { $due["deployed:$en"] = @{ event = 'deployed'; n = $n; env = "$en" } } }
+    if ($n -and -not @($kit | Where-Object { -not $_.closed }).Count) { $due['closed'] = @{ event = 'closed'; n = $n } }
+    if ($pc.comment) { $due.Remove('closed'); if ($ms -notcontains 'parent-closed') { $due['parent-closed'] = $pc.comment } }   # one comment for the close
+    $new = @($due.Keys | Where-Object { $ms -notcontains $_ }); $dk = @($new | Where-Object { $due[$_] -is [hashtable] })
+  }
+  $jobs = @(@{ kind = 'delivery'; data = (ConvertTo-KitDeliveryData $rows $pc.note -Own:$leaf) }) + @(if ($tri -and $tri.rows.Count -and -not $leaf) { @{ kind = 'triage'; data = (ConvertTo-KitTriageData $tri) } }) + @($dk | ForEach-Object { @{ kind = 'milestone'; data = $due[$_] } })
+  $tx = Format-KitDoc -Many $jobs; $want = [ordered]@{}; $m0 = $jobs.Count - $dk.Count   # one engine call: delivery (+ triage, milestones)
+  for ($i = 0; $i -lt $jobs.Count; $i++) { if ($i -ge $m0) { $due[$dk[$i - $m0]] = $tx[$i] } else { $want[$jobs[$i].kind] = $tx[$i] } }
   $sec = @{}; if ($ro.sections -is [Collections.IDictionary]) { foreach ($k in $ro.sections.Keys) { $sec[$k] = $ro.sections[$k] } }
   if ($leaf -and @($did -like 'items *').Count) { Clear-TrackerMemo $Parent; $pt = Get-TrackerTask $Parent }   # its own Items checklist was just written into it
   $desc = "$($pt.description)"; $nd = $desc -replace "`r`n", "`n"; $changed = @()
@@ -232,14 +243,6 @@ function Update-KitParentRollup([string]$Parent, [switch]$Force) {
   if ($leaf) { Update-KitTaskIndex $Parent { param($x) if ($x.rollup -isnot [Collections.IDictionary]) { $x.rollup = @{} }; $x.rollup.mrs = $mc; $x.rollup.sections = $sec; $x.rollup.readAt = (Get-KitStamp); $x.rollup.localSig = $sig0 }; return "ROLLUP ${Parent}: $(if ($did.Count) { $did -join ' · ' } else { 'no change' }) (no subtasks: its own MRs and Items)" }
   $codeOf = @{}; foreach ($k in $areaOf.Keys) { $codeOf[$k] = "$($areaOf[$k].area)" }   # the parent's Items, one per subtask (crafty adapters/task-items.ps1), after the description write
   $pio = try { Update-KitParentItems $Parent $pt $codeOf } catch { "parent items FAILED: $("$_".Split("`n")[0])" }; if ($pio) { $did.Add("$pio") }
-  $ms = @($ro.milestones | Where-Object { $_ }); $kit = @($rows | Where-Object { $_.area -or $trk.ContainsKey($_.id) }); $n = $kit.Count   # only subtasks the kit tracks or triaged
-  $due = [ordered]@{}
-  if ($n -and -not @($kit | Where-Object { -not $_.merged }).Count) { $due['merged'] = @{ event = 'merged'; n = $n } }   # formats/milestone.json
-  foreach ($en in @($kit | ForEach-Object { @($_.envs) } | Select-Object -Unique)) { if (-not @($kit | Where-Object { @($_.envs) -notcontains $en }).Count) { $due["deployed:$en"] = @{ event = 'deployed'; n = $n; env = "$en" } } }
-  if ($n -and -not @($kit | Where-Object { -not $_.closed }).Count) { $due['closed'] = @{ event = 'closed'; n = $n } }
-  if ($pc.comment) { $due.Remove('closed'); if ($ms -notcontains 'parent-closed') { $due['parent-closed'] = $pc.comment } }   # one comment for the close
-  $new = @($due.Keys | Where-Object { $ms -notcontains $_ }); $dk = @($new | Where-Object { $due[$_] -is [hashtable] })
-  if ($dk.Count) { $tx = Format-KitDoc -Many @($dk | ForEach-Object { @{ kind = 'milestone'; data = $due[$_] } }); for ($i = 0; $i -lt $dk.Count; $i++) { $due[$dk[$i]] = $tx[$i] } }
   foreach ($k in $new) { try { $null = Add-TrackerComment $Parent $due[$k]; $ms += $k; $did.Add("milestone $k") } catch { $did.Add("milestone $k FAILED: $("$_".Split("`n")[0])") } }
   $subIds = @($subs.id)
   Update-KitTaskIndex $Parent { param($x)

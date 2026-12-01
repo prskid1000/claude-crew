@@ -21,8 +21,8 @@ Exit codes: 0 ok · 1 problem (evidence check, not deployed, publish refused, ap
   api NO-USER · 3 seat ALREADY (item taken) · 4 seat still waiting (run it again).
 Adapters (adapters/): ui-android (ui, deploys[] laneApk), annotate, deployed-checks (deployed), api-auth, report-html (the styled
   HTML report), ui-ios, media evidence (evidence).
-Sections: L32 lanes · L46 report · L166 seat · L315 api · L590 users · L743 login surfaces (parity.json login) · L776 finalize ·
-  L1317 results · L1352 retest · L1409 prepare
+Sections: L32 lanes · L46 report · L148 seat · L297 api · L572 users · L725 login surfaces (parity.json login) · L758 finalize ·
+  L1299 results · L1334 retest · L1391 prepare
 #>
 #Requires -Version 7
 $__verb = if ($args.Count) { [string]$args[0] } else { '' }
@@ -68,7 +68,7 @@ function NoteFull([string]$Dir, $c, [string]$Field) { $t = [string](Get-KitMembe
   if ($nf -and (Test-Path -LiteralPath $nf)) { [IO.File]::ReadAllText($nf) } else { $t } }
 function VerifyFile($Code, $c) { if (@(([string]$c.verify) -split '\s+' | Where-Object { $_ }).Count -gt 20) { "$Code-$(([string]$c.id) -replace '[^A-Za-z0-9-]', '')_verify_retest.txt" } }
 
-function Build-QaReportMd($Title, $Code, $Item, $Res, $Map, $Run, $Tester, $Date, $GuideUrl, [hashtable]$Cells) {
+function ConvertTo-QaReportData($Title, $Code, $Item, $Res, $Map, $Run, $Tester, $Date, $GuideUrl, [hashtable]$Cells) {
   if ($null -eq $Map.files) { $Map = @{ files = @{}; folderLink = $Map.folderLink } }   # no upload map yet (-Check): plain file names, no crash
   function MdEsc($t) { ([string]$t -replace '\|', '\|' -replace "`r?`n", ' ').Trim() }
   # gdocs src or link; title = width px (md_to_html)
@@ -110,57 +110,39 @@ function Build-QaReportMd($Title, $Code, $Item, $Res, $Map, $Run, $Tester, $Date
   $n = @{}; foreach ($k in $label.Keys) { $n[$k] = @($checks | Where-Object result -eq $k).Count }
   $fails = @($checks | Where-Object result -eq 'FAIL')
   $verdict = if ($fails.Count) { 'Failures found' } elseif ($n.NOT_TESTED) { 'Partly tested' } elseif ($n.PENDING) { 'Passed so far — other-lane checks pending' } else { 'All checks passed' }
-  $o = New-Object System.Collections.Generic.List[string]
-  $o.Add("# $Title — $Code"); $o.Add(''); $o.Add("Test results · $Date · **$verdict**"); $o.Add('')
-  $o.Add("PASS $($n.PASS + $n.PASS_WITH_NOTE) (with note $($n.PASS_WITH_NOTE)) · FAIL $($n.FAIL) · NOT TESTED $($n.NOT_TESTED) · PENDING $($n.PENDING) · OUT OF SCOPE $($n.OUT_OF_SCOPE) · total $($checks.Count)"); $o.Add('')
-  $o.Add('| | |'); $o.Add('|---|---|')
-  $o.Add("| Scope | $(if ($GuideUrl) { "[$(MdEsc $Item.title)]($GuideUrl) (tester guide)" } else { MdEsc $Item.title }) |")
+  $info = @(@{ k = 'Scope'; v = $(if ($GuideUrl) { "[$(MdEsc $Item.title)]($GuideUrl) (tester guide)" } else { MdEsc $Item.title }) })
   # name + MR list broke the prose limit
-  if (@($Item.subtasks).Count) { $o.Add("| Tasks | $((@($Item.subtasks) | ForEach-Object { $mrN = @(@($_.mrs) | ForEach-Object { "$_" -split ',' } | Where-Object { $_.Trim() }).Count; "[$(MdEsc $_.id)]($(TaskLink $_.id))$(if ($mrN) { " · $mrN MR$(if ($mrN -ne 1) { 's' })" })" }) -join '<br>') |") }
-  if (@($Run.envLines).Count) { $o.Add("| Environment | $((@($Run.envLines) | ForEach-Object { MdEsc $_ }) -join '<br>') |") }
-  $o.Add("| Tested by | $(MdEsc $Tester) with Claude Code · $Date |")
-  $o.Add("| Evidence | $(MdEsc $Map.folderLink) · $(@($Map.files.Keys).Count) files |"); $o.Add('')
-  $o.Add('## Tasks'); $o.Add(''); $o.Add('Result per task:'); $o.Add(''); $o.Add('| Task | Pass | Fail | Not tested | Status |'); $o.Add('|---|---|---|---|---|')
-  foreach ($st in @(if (@($Item.subtasks).Count) { @($Item.subtasks) } else { [pscustomobject]@{ id = ''; name = $Item.title } })) {
+  if (@($Item.subtasks).Count) { $info += @{ k = 'Tasks'; v = (@($Item.subtasks) | ForEach-Object { $mrN = @(@($_.mrs) | ForEach-Object { "$_" -split ',' } | Where-Object { $_.Trim() }).Count; "[$(MdEsc $_.id)]($(TaskLink $_.id))$(if ($mrN) { " · $mrN MR$(if ($mrN -ne 1) { 's' })" })" }) -join '<br>' } }
+  if (@($Run.envLines).Count) { $info += @{ k = 'Environment'; v = (@($Run.envLines) | ForEach-Object { MdEsc $_ }) -join '<br>' } }
+  $info += @{ k = 'Tested by'; v = "$(MdEsc $Tester) with Claude Code · $Date" }, @{ k = 'Evidence'; v = "$(MdEsc $Map.folderLink) · $(@($Map.files.Keys).Count) files" }
+  $tasks = @(foreach ($st in @(if (@($Item.subtasks).Count) { @($Item.subtasks) } else { [pscustomobject]@{ id = ''; name = $Item.title } })) {
     $tc = @($checks | Where-Object { -not $st.id -or $_.subtask_id -eq $st.id -or @($Item.subtasks).Count -eq 1 }); $tn = @{}; foreach ($k in $label.Keys) { $tn[$k] = @($tc | Where-Object result -eq $k).Count }
     $tk = @($tc | Where-Object { $_.result -eq 'FAIL' -and "$($_.knownBug)".Trim() }).Count   # known defects: FAIL, not the task's own
-    $o.Add("| $(MdEsc $st.name) | $($tn.PASS + $tn.PASS_WITH_NOTE) | $($tn.FAIL) | $($tn.NOT_TESTED) | $(if ($tn.FAIL -gt $tk) { 'failed' } elseif ($tk -and -not $tn.NOT_TESTED -and -not $tn.PENDING) { "passed ($tk known defect$(if ($tk -ne 1) { 's' }))" } elseif ($tn.NOT_TESTED) { 'partly tested' } elseif ($tn.PENDING) { 'pending' } else { 'passed' }) |")
-  }
-  $o.Add(''); $o.Add('## Results'); $o.Add(''); $o.Add('Each check, its evidence inline:'); $o.Add(''); $o.Add('| Check | Result | Observed | Evidence |'); $o.Add('|---|---|---|---|')
-  foreach ($c in $checks) {    $saw = if ($c.result -eq 'FAIL') { '[details](#' + ("$($c.id) — $($c.screen)".ToLower() -replace '[^\w\- ]', '' -replace ' ', '-') + ')' } else { MdEsc $c.observed }
+    @{ name = "$(MdEsc $st.name)"; pass = $tn.PASS + $tn.PASS_WITH_NOTE; fail = $tn.FAIL; nt = $tn.NOT_TESTED
+      status = $(if ($tn.FAIL -gt $tk) { 'failed' } elseif ($tk -and -not $tn.NOT_TESTED -and -not $tn.PENDING) { "passed ($tk known defect$(if ($tk -ne 1) { 's' }))" } elseif ($tn.NOT_TESTED) { 'partly tested' } elseif ($tn.PENDING) { 'pending' } else { 'passed' }) } })
+  $results = @(foreach ($c in $checks) {    $saw = if ($c.result -eq 'FAIL') { '[details](#' + ("$($c.id) — $($c.screen)".ToLower() -replace '[^\w\- ]', '' -replace ' ', '-') + ')' } else { MdEsc $c.observed }
     $evc = (@($c.evidence | Where-Object { $_ }) | ForEach-Object { if ($_ -match '\.(png|jpe?g)$' -and $Map.files[$_]) { MdImg $_ } elseif ($pk = Peek $_ $c) { "$pk<br>[full $(([IO.Path]::GetExtension($_)).TrimStart('.').ToLower() -replace '^$', 'file')]($(([string]$Map.files[$_].link) -replace ' ', '%20'))" } else { "file: $(Lnk $_)" } }) -join '<br>'
     $vt = @(([string]$c.verify -replace ' \| ', ' · ') -split '\s+' | Where-Object { $_ }); $rt = if ($vt.Count) { " (re-test: $(MdEsc (($vt | Select-Object -First 20) -join ' '))$(if ($vt.Count -gt 20) { ' …' }))" }
     $kb = "$($c.knownBug)".Trim(); $kn = if ($kb -and $c.result -eq 'FAIL') { " (known: [$(MdEsc $kb)]($(TaskLink $kb)))" } else { '' }   # FAIL (known: <task id>)
-    $o.Add("| **$(MdEsc $c.id)** $(MdEsc $c.screen) | $($label[[string]$c.result])$kn$rt | $saw | $evc |")
     if ($null -ne $Cells) {   # the human doc's row (devtools.py _row_cells: by id, case or screen); one line per file
       $hev = (@($c.evidence | Where-Object { $_ }) | ForEach-Object { if ($_ -match '\.(png|jpe?g)$' -and $Map.files[$_]) { MdImg $_ } elseif (($pk = Peek $_ $c -Line) -and $Map.files[$_]) { "$pk [$(Caption $_)]($(([string]$Map.files[$_].link) -replace ' ', '%20'))" } else { "file: $(Lnk $_)" } }) -join '<br>'
       $Cells[[string]$c.id] = @{ result = ([string]$c.result -replace '_', ' ') + $(if ($kn) { " (known: $kb)" }); evidence = $hev; case = "$($c.case)"; screen = "$($c.screen)"
         why = if ([string]$c.result -notin 'PASS', 'PASS_WITH_NOTE', 'FAIL') { (("$($c.observed)" -split ' vs ', 2)[0]).Trim() } else { '' } } }   # a later run's NOT TESTED row names why
-  }
-  $o.Add(''); $o.Add('## Failures in detail')   # every report section always (templates.md qa-report): n/a — <why> when empty
-  if (-not $fails.Count) { $o.Add(''); $o.Add('n/a — no check failed') }
-  if ($fails.Count) {
-    foreach ($c in $fails) {
-      $o.Add(''); $o.Add("### $($c.id) — $($c.screen)"); $o.Add("**Steps:** $($c.what_was_done)"); $o.Add(''); $o.Add("**Saw:** $($c.observed)")
-      if (($kb = "$($c.knownBug)".Trim())) { $o.Add(''); $o.Add("**Known defect:** tracked in [$kb]($(TaskLink $kb)); no new [Bug]") }
-      if ($c.verify) { $o.Add(''); $o.Add("**Independent re-test:** $(VerifyMd $c)") }
-    }
-  }
+    @{ check = "**$(MdEsc $c.id)** $(MdEsc $c.screen)"; result = "$($label[[string]$c.result])$kn$rt"; saw = "$saw"; ev = "$evc" } })
+  # every report section always (templates.md qa-report): n/a — <why> when empty
+  $fd = @(foreach ($c in $fails) { $kb = "$($c.knownBug)".Trim()
+    @{ id = "$($c.id)"; screen = "$($c.screen)"; steps = "$($c.what_was_done)"; saw = "$($c.observed)"; known = $kb; knownUrl = $(if ($kb) { "$(TaskLink $kb)" } else { '' }); verify = $(if ($c.verify) { "$(VerifyMd $c)" } else { '' }) } })
   $vNotes = @($checks | Where-Object { $_.result -ne 'FAIL' -and $_.verify -and [string]$_.verify -ne (VerifyStatus $_.verify) })   # a FAIL's verify is in its detail
   $fnd = @($Res.findings | Where-Object { $_ })   # @($null).Count is 1: an absent list printed a bare '- '
-  $o.Add(''); $o.Add('## Notes'); $o.Add(''); if (-not ($fnd.Count -or $vNotes.Count)) { $o.Add('n/a — no re-test note or finding') }
-  foreach ($c in $vNotes) { $o.Add("- **$(MdEsc $c.id)** re-test / note audit: $(VerifyMd $c)") }   # observed is in Results already
-  foreach ($f in $fnd) { $o.Add("- $(MdEsc $f)") }
   $setup = @($Res.setup_changes) + @($Res.data_created) | Where-Object { $_ }
-  $o.Add(''); $o.Add('## Setup changes and test data'); $o.Add(''); if ($setup.Count) { foreach ($s in $setup) { $o.Add("- $(MdEsc $s)") } } else { $o.Add('n/a — no setup change, no test data created') }
-  $all = @($Map.files.Keys | Sort-Object)
-  $o.Add(''); $o.Add('## Evidence index'); $o.Add(''); if (-not $all.Count) { $o.Add('n/a — no evidence file hosted') }
-  if ($all.Count) {
-    $o.Add('| File | Check | Shows |'); $o.Add('|---|---|---|')
-    foreach ($f in $all) { $chk = if ($f -match '^[A-Za-z0-9]+-([A-Za-z]*\d+)') { $Matches[1] } else { '' }; $o.Add("| $(Lnk $f) | $chk | $(MdEsc (Caption $f)) |") }
-  }
-  $o.Add(''); $o.Add('_Generated by the Claude Code QA kit. Defects are always FAIL; every FAIL is re-tested independently before a bug task is raised._')
-  $o -join "`n"
+  @{ title = "$Title"; code = "$Code"; date = "$Date"; verdict = $verdict; pass = $n.PASS + $n.PASS_WITH_NOTE; note = $n.PASS_WITH_NOTE; fail = $n.FAIL; nt = $n.NOT_TESTED; pend = $n.PENDING
+    oos = $n.OUT_OF_SCOPE; total = $checks.Count; info = $info; tasks = $tasks; results = $results; fails = $fd
+    notes = @(@($vNotes | ForEach-Object { "**$(MdEsc $_.id)** re-test / note audit: $(VerifyMd $_)" }) + @($fnd | ForEach-Object { MdEsc $_ }))   # observed is in Results already
+    setup = @($setup | ForEach-Object { MdEsc $_ })
+    evidence = @(foreach ($f in @($Map.files.Keys | Sort-Object)) { @{ file = "$(Lnk $f)"; check = $(if ($f -match '^[A-Za-z0-9]+-([A-Za-z]*\d+)') { $Matches[1] } else { '' }); shows = "$(MdEsc (Caption $f))" } }) }
+}
+function Build-QaReportMd($Title, $Code, $Item, $Res, $Map, $Run, $Tester, $Date, $GuideUrl, [hashtable]$Cells) {   # formats/qa-report.json
+  Format-KitDoc qa-report (ConvertTo-QaReportData $Title $Code $Item $Res $Map $Run $Tester $Date $GuideUrl $Cells)
 }
 
 # ---- seat: item claim (first claimer owns <run>/<code>) + a gate memory turn
@@ -1286,7 +1268,7 @@ foreach ($st in @($item.subtasks)) {
     }
     elseif ($newDefects.Count) { $rec.bugError = 'no bug list configured'; Write-Warning "$($st.id): no tracker list for bug tasks (tracker.list) - task kept open" }
     if ($hDoc -and (Test-KitTaskDocLink $st.id) -eq $true) { $qa.inDoc = $true } else { $qa.doc = "$docUrl" }   # testing doc links live only in the description
-    $text = Format-KitDoc qa-result $qa
+    $text = try { Format-KitDoc qa-result $qa } catch { Write-Warning "$($st.id): qa-result format failed: $_"; "$icon $pass of $($mine.Count - $oos) checks pass. Screenshots and evidence: $docUrl" }   # one bad format never stops the other subtasks
     $posted = if ($reportFile) { TrySay { $null = Add-TrackerAttachment $st.id $reportFile $text; $true } "post the report on $($st.id)" }
     else { TrySay { $null = Set-TrackerKitComment $st.id 'qa-result' $text; $true } "comment on $($st.id)" }   # edits the last result comment
     $out.subtasks += $rec
@@ -1535,11 +1517,10 @@ $lb = if (($lk = Get-KitTaskKey "$(@(@($items)[0].subtasks)[0].id)") -and (Remov
 $run = [ordered]@{ name = "$($jb.name)"; label = "$lb"; started = (Get-KitStamp); title = (Limit-KitWords "$($jb.target): $(@($items | ForEach-Object title) -join '; ')" 25 "+$(@($items).Count)-items"); target = "$($jb.target)"; kitDir = "$($jb.kitDir)"; runDir = $dir; mandate = @($jb.runSettings.mandate); tracker = [ordered]@{ list = "$(@($lists)[0])" }; items = @($items); left = @($left) }
 foreach ($rk in @(@($jb.runSettings.Keys) | Where-Object { $_ -and $_ -notin $run.Keys })) { $run[$rk] = $jb.runSettings[$rk] }
 Write-KitAtomic "$dir/run.json" ($run | ConvertTo-Json -Depth 8)
-$cell = { param($Text) "$Text" -replace '\s+', ' ' -replace '\|', '\|' }
-$ln = @("# Lead notes: $(Split-Path $dir -Leaf)", "**Result:** $($items.Count) in, $($left.Count) left out of $($cand.Count) $($sts -join ' / ') task(s) on $($jb.target) (lists $nList, tracked off-list $nTracked)", '', '## Prerequisites', '', '| Item | Flags / accounts / data ids | State |', '|---|---|---|') +
-  @($items | ForEach-Object { "| $($_.code) $(& $cell $_.title) | from the guide | $(if ($_.localEnv) { "envy.ps1 status -Env $($_.localEnv): every MR commit running?" } else { 'to check' }) |" }) + @('', '## Left out', '', '| Task | Reason |', '|---|---|') +
-  @($left | ForEach-Object { "| $($_.id) $(& $cell $_.name) | $(& $cell $_.reason) |" }) + @('', '## Answers (newest last)', '')
-Write-KitAtomic "$dir/lead-notes.md" (($ln -join "`n") + "`n")
+$cell = { param($Text) "$Text" -replace '\s+', ' ' -replace '\|', '\|' }   # formats/lead-notes.json
+Write-KitAtomic "$dir/lead-notes.md" (Format-KitDoc lead-notes @{ name = (Split-Path $dir -Leaf); in = $items.Count; out = $left.Count; of = $cand.Count; statuses = ($sts -join ' / '); target = "$($jb.target)"; lists = "$nList"; offList = "$nTracked"
+  items = @($items | ForEach-Object { @{ item = "$($_.code) $(& $cell $_.title)"; state = $(if ($_.localEnv) { "envy.ps1 status -Env $($_.localEnv): every MR commit running?" } else { 'to check' }) } })
+  left = @($left | ForEach-Object { @{ task = "$($_.id) $(& $cell $_.name)"; reason = "$(& $cell $_.reason)" } }) })
 "prepared $dir`: $($items.Count) item(s), $($left.Count) left out of $($cand.Count) (lists $nList, tracked off-list $nTracked)"
 $lfx = @($left | Where-Object fix); foreach ($l in $lfx) { "LEFT-OUT $($l.id): $($l.reason) -> $($l.fix)" }
 if ($lfx.Count) {   # the coordinator acts at once (bossy E6); supervise repeats it as a WATCH until a run covers the task

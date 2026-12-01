@@ -1,0 +1,42 @@
+{
+ "points": [
+  10,
+  50,
+  90
+ ],
+ "data": {
+  "none": {
+   "name": "w1",
+   "contracts": []
+  },
+  "two": {
+   "name": "w2",
+   "contracts": [
+    [
+     "GET /orders | x",
+     "endpoint",
+     "api-sort",
+     "web-sort",
+     "api first",
+     "yes"
+    ],
+    [
+     "dto.a",
+     "",
+     "",
+     "",
+     "",
+     "no"
+    ]
+   ]
+  }
+ },
+ "golden": {
+  "none@10:markdown": "# Contracts: w1\nn/a — nothing crosses areas\n## Rule changes during the wave (newest last)\nn/a — none yet (appended during the wave)\n",
+  "none@50:markdown": "# Contracts: w1\nn/a — nothing crosses areas\n## Rule changes during the wave (newest last)\nn/a — none yet (appended during the wave)\n",
+  "none@90:markdown": "# Contracts: w1\nn/a — nothing crosses areas\n## Rule changes during the wave (newest last)\nn/a — none yet (appended during the wave)\n",
+  "two@10:markdown": "# Contracts: w2\n| Field / endpoint | Type | Producer | Consumers | Merge / deploy order | Backward-compatible |\n|---|---|---|---|---|---|\n| GET /orders \\| x | endpoint | api-sort | web-sort | api first | yes |\n| dto.a |  |  |  |  | no |\n## Rule changes during the wave (newest last)\nn/a — none yet (appended during the wave)\n",
+  "two@50:markdown": "# Contracts: w2\n| Field / endpoint | Type | Producer | Consumers | Merge / deploy order | Backward-compatible |\n|---|---|---|---|---|---|\n| GET /orders \\| x | endpoint | api-sort | web-sort | api first | yes |\n| dto.a |  |  |  |  | no |\n## Rule changes during the wave (newest last)\nn/a — none yet (appended during the wave)\n",
+  "two@90:markdown": "# Contracts: w2\n| Field / endpoint | Type | Producer | Consumers | Merge / deploy order | Backward-compatible |\n|---|---|---|---|---|---|\n| GET /orders \\| x | endpoint | api-sort | web-sort | api first | yes |\n| dto.a |  |  |  |  | no |\n## Rule changes during the wave (newest last)\nn/a — none yet (appended during the wave)\n"
+ }
+}
