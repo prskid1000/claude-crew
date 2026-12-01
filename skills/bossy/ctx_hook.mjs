@@ -2,11 +2,13 @@
 // coordinator (owner 2026-11-23). At budget.reviewAt x budget.window tokens, then every budget.reviewEvery, it adds one CONTEXT-CHECK
 // line to the agent's context; the agent decides continue or a fresh agent and records it (bossy.ps1 board check -Decision). Same
 // record and line as usage.ps1 Get-KitCtxCheckLine (board beat asks it too). Node, not pwsh: it runs after every
-// tool call (~50 ms). Also the event queue: a joined agent's unread board msgs (inboxLines). Usage: node <kit>/skills/bossy/ctx_hook.mjs < hook input. Exit codes: 0 always (a check never blocks a call).
+// tool call (~50 ms). Also the event queue: a joined agent's unread board msgs (inboxLines) and, while a pause covers it, the KIT PAUSE line (pauseLine). Usage: node <kit>/skills/bossy/ctx_hook.mjs < hook input. Exit codes: 0 always (a check never blocks a call).
+// Sections: L11 context · L38 events · L76 main
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, openSync, readSync, fstatSync, closeSync, statSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
+// ---- context: helpers, a transcript and its last call's context
 const here = dirname(fileURLToPath(import.meta.url)), kit = resolve(here, '..', '..')
 const json = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return null } }
 const at = (o, path) => path.split('.').reduce((v, k) => (v && typeof v === 'object' ? v[k] : undefined), o)
@@ -33,14 +35,27 @@ function contextOf(file) {
   return 0
 }
 
+// ---- events: the board row, its unread msgs, the KIT PAUSE line
 // board inbox push (event queue): the unread board msgs of this transcript's agent (the live row of the SESSION line board join
 // printed into its first 512 KB), added to its context after the tool call. Keys go to inbox/<agent>.pushed: Read-KitInboxNew (the
 // per-command print) marks those read without printing them again. A parallel hook or no live row: nothing (the print still works).
-function inboxLines(tf, board) {
+function rowOf(tf, board) {
   const fd = openSync(tf, 'r'); let head = '', row = null
   try { const b = Buffer.alloc(Math.min(fstatSync(fd).size, 512 * 1024)); readSync(fd, b, 0, b.length, 0); head = b.toString('utf8') } finally { closeSync(fd) }
-  for (const m of head.matchAll(/SESSION ([\w.-]+) {3}\(pass -Session \1 to beat/g)) { const r = json(join(board, `${m[1]}.json`)); if (r && r.agent && r.status !== 'left' && (!r.transcript || resolve(r.transcript).toLowerCase() === resolve(tf).toLowerCase())) row = r }   // a row bound to another transcript: a quoted line
-  if (!row) return []
+  const joinLine = /SESSION ([\w.-]+) {3}\(pass -Session \1 to beat/g
+  for (const m of head.matchAll(joinLine)) { const r = json(join(board, `${m[1]}.json`)); if (r && r.agent && r.status !== 'left' && (!r.transcript || resolve(r.transcript).toLowerCase() === resolve(tf).toLowerCase())) row = r }   // a row bound to another transcript: a quoted line
+  return row
+}
+// KIT PAUSE (AGENTS.md "Pause"): every tool call of a live row an open pause covers (lib.ps1 Test-KitPauseCovers), from the pause
+// record's own line; a resumed pause says nothing (its old inbox msg is never pushed again)
+function pauseLine(row, dir) {
+  let ps = []; try { ps = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => json(join(dir, f))).filter((p) => p && p.state !== 'resumed' && p.line) } catch { }
+  const run = `${row.run || ''}`, kr = /^(kitty|tidy|kit)-/.test(run)
+  const covers = (p) => (p.agents || []).some((a) => a && a.agent === row.agent) || (p.run === '*' ? !(p.released || []).includes(run) && !(p.kind === 'product' && kr) && !(p.kind === 'kit' && !kr) : !!run && p.run === run)
+  const p = ps.filter(covers).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).pop()
+  return p ? `${p.line}`.split('{session}').join(row.session) : ''
+}
+function inboxLines(row, board) {
   const name = `${row.agent}`.toLowerCase().replace(/[^\w.-]/g, '_'), f = join(board, 'inbox', `${name}.jsonl`), pf = join(board, 'inbox', `${name}.pushed`)
   if (!existsSync(f)) return []
   const key = (m) => { let h = 0x811c9dc5; for (const c of `${m.text}`.split('')) h = Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0; return `${Date.parse(m.at)}|${m.from}|${h.toString(16).padStart(8, '0')}` }   // = Read-KitInboxNew $key
@@ -54,10 +69,11 @@ function inboxLines(tf, board) {
     if (!fresh.length) return []
     appendFileSync(pf, fresh.map((m) => `${key(m)}\n`).join(''))
     const hm = (t) => { const d = new Date(t); return `${`${d.getHours()}`.padStart(2, '0')}:${`${d.getMinutes()}`.padStart(2, '0')}` }
-    return fresh.map((m) => `MESSAGE for ${row.agent} (board inbox; follow it; a rule holds for the rest of your run): ${hm(m.at)} from ${m.from}${m.kind && m.kind !== 'note' ? ` [${m.kind}]` : ''}: ${m.text}${m.ref ? ` (ref ${m.ref})` : ''}`)
+    return fresh.filter((m) => m.kind !== 'pause').map((m) => `MESSAGE for ${row.agent} (board inbox; follow it; a rule holds for the rest of your run): ${hm(m.at)} from ${m.from}${m.kind && m.kind !== 'note' ? ` [${m.kind}]` : ''}: ${m.text}${m.ref ? ` (ref ${m.ref})` : ''}`)
   } finally { try { unlinkSync(lock) } catch { } }
 }
 
+// ---- main: inbox lines, the KIT PAUSE line, then the context check
 const out = []
 const emit = () => { if (out.length) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: out.join('\n') } })); process.exit(0) }
 try {
@@ -65,7 +81,8 @@ try {
   const ex = json(join(kit, 'skills/crafty/kit.example.json')) || {}, loc = json(join(kit, 'skills/crafty/kit.local.json')) || {}
   const rtv = process.env.CLAUDE_RUNTIME || ex._paths.runtimeDir   // lib.ps1 Get-KitRuntime: kit-relative; '<kit name>/..' workspace-relative
   const rt = resolve(rtv.split(/[\\/]/)[0] === basename(kit) ? dirname(kit) : kit, rtv)
-  try { out.push(...inboxLines(tf, join(rt, ex._paths.runtime.board))) } catch { }
+  try { const board = join(rt, ex._paths.runtime.board), row = rowOf(tf, board)
+    if (row) { out.push(...inboxLines(row, board)); const pl = pauseLine(row, join(kit, ex._paths.stateDir, ex._paths.durable.pauses)); if (pl) out.push(pl) } } catch { }
   const ctx = contextOf(tf); if (!ctx) emit()
   const reg = (json(join(here, 'params.registry.json')) || {}).params || {}
   const param = (k) => { const v = at(loc, k); if (typeof v === 'number') return v; const m = /default=([\d.]+)/.exec(reg[k] || ''); return m ? Number(m[1]) : 0 }

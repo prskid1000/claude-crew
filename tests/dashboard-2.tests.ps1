@@ -133,7 +133,7 @@ Expect "TS-STORED: board beat stored as UTC ...Z, read back local ($($tsRead -jo
   [int]$tsRead[0] -le 1 -and $tsRead[1] -eq $tsLocal -and $tsShow -match "tsz-01.*\| beat $tsLocal" -and "$(@($tsShow -split "`n") -match 'tsz-01')" -notmatch 'STALE|QUIET')   # its own row: this kit's earlier cases leave other agents
 Remove-TestKit $tsK
 # Runs list (owner 2026-11-26): ONE name (the run's topic in full, id in the tooltip); a run marked done (launch -Done on a self record:
-# its wfDir) never "running"; one stopped by a usage limit says so; the state chips stay on the title line (no wrap)
+# its wfDir) never "running"; one stopped by a usage limit says so; the state chips sit on the title line (it wraps, never clips: 5a815ac2)
 $rl = & { . $O; $n = (Get-Date).Date.AddHours(12); $iso = { param($m) $n.AddMinutes($m).ToString('o') }
   @{ run = 'hm-x'; script = 'buildy.js'; wfDir = 'C:/t/workflows/wf_r1'; completed = (& $iso -5) } | ConvertTo-Json | Set-Content (Join-Path (Get-KitPath launches -Create) 'self-buildy-hm-x-1.json')
   function Get-KitUsageLimits { [pscustomobject]@{ text = 'weekly limit'; models = @('m'); runs = @('wf_r2'); at = $n } }
@@ -142,7 +142,7 @@ $rl = & { . $O; $n = (Get-Date).Date.AddHours(12); $iso = { param($m) $n.AddMinu
   $u.runs[1].status = 'ended'
   Format-KitSuperviseHtml ([pscustomobject]@{ at = $n.ToString('o'); stats = [pscustomobject]@{ usage = $u }; agents = @() }) }
 $r1 = [regex]::Match($rl, "data-g='rr-wf_r1'.{0,900}?</span>(?=<span class=gs|<span class='gs)").Value; $r2 = [regex]::Match($rl, "data-g='rr-wf_r2'.{0,900}?</span>(?=<span class=gs|<span class='gs)").Value
-Expect "Runs list: the topic in full as the one name, id in the tooltip; marked done = not running; usage limit = stopped (usage limit); chips on the title line ($($r1.Length)/$($r2.Length))" ($r1 -match "title='HM parity in RM app: driver app, messaging, app texts and merge stops &#183; r-wf_r1 &#183; wf_r1'><button type=button class=rtg aria-expanded=false>HM parity in RM app: driver app, messaging, app texts and merge stops</button>" -and $r1 -notmatch 'chip s-act' -and $r2 -match "rtg aria-expanded=false>buildy-wf_r2</button>.*chip s-oth'>stopped \(usage limit\)" -and $rl -match '\.rtl \.rr>\.gn\{display:flex;flex-wrap:nowrap')
+Expect "Runs list: the topic in full as the one name, id in the tooltip; marked done = not running; usage limit = stopped (usage limit); chips on the title line ($($r1.Length)/$($r2.Length))" ($r1 -match "title='HM parity in RM app: driver app, messaging, app texts and merge stops &#183; r-wf_r1 &#183; wf_r1'><button type=button class=rtg aria-expanded=false>HM parity in RM app: driver app, messaging, app texts and merge stops</button>" -and $r1 -notmatch 'chip s-act' -and $r2 -match "rtg aria-expanded=false>buildy-wf_r2</button>.*chip s-oth'>stopped \(usage limit\)" -and $rl -match '\.rtl \.rr>\.gn\{display:flex;flex-wrap:wrap')
 # owner 2026-11-27: a tile strip is one row at desktop width (tiles share it, labels wrap), a zero tile dimmed; the machine row adds
 # agents live / supervise.manyAgents, lane services up, CPU now + 24 h peak, disk written today (top writer in the tooltip)
 $mt = & { . $O; $n = Get-Date; $ag = { param($nm, $st) [pscustomobject]@{ name = $nm; state = $st } }
@@ -152,6 +152,12 @@ $mt = & { . $O; $n = Get-Date; $ag = { param($nm, $st) [pscustomobject]@{ name =
   $ba = @(Get-KitBoardRunAgents @([pscustomobject]@{ live = $false; rows = @([pscustomobject]@{ run = 'solo-o'; agent = 'devy-o'; type = 'devy'; joined = $n.AddDays(-2).ToString('o'); beat = $n.AddDays(-2).ToString('o') }) }) @((& $ag 'devy-1 (devy)' 'ACTIVE')))
   "$($h -match "<b>2 / 8</b><span>Agents live</span>")|$($h -match "<b>1 / 2</b><span>Lane services up</span>" -and $h -match 'ln-a 1/2')|$($h -match "<b>40<small>%</small></b><span>CPU now &#183; 24 h peak 90%</span>")|$($h -match "<b>3.5<small> GB</small></b><span>Disk written today</span>" -and $h -match 'top writer mysqld 2.1 GB')|$($h -match "class='tl z'[^>]*><b>0</b><span>Builds queued")|$($h -match '@media\(min-width:1100px\)\{\.tls\{flex-wrap:nowrap\}')|$(@($ba).Count):$($ba[-1].name):$($ba[-1].state)" }
 Expect "tile strips: one row at desktop width, zero dimmed; machine tiles agents live, lane services up, CPU, disk written today; an older ended solo agent keeps its run row ($mt)" ("$mt" -eq 'True|True|True|True|True|True|2:devy-o (devy):FINISHED')
+# owner 2026-12-01 ("where is today's record?"): a sweep with no status rows still counts the board's working agents and lists their
+# runs first as Today (running) (agents, start time); ended today = the Today group
+$tdy = & { . $O; $n = Get-Date; $bw = { param($a, $r) [pscustomobject]@{ agent = $a; type = 'devy'; run = $r; area = ''; transcript = ''; joined = $n.AddMinutes(-30).ToString('o'); beat = $n.AddMinutes(-1).ToString('o'); spend = 1000 } }
+  $h = Format-KitSuperviseHtml ([pscustomobject]@{ at = $n.ToString('o'); agents = @(); boardLive = @((& $bw 'devy-a' 'run-live'), (& $bw 'devy-b' 'run-live'), (& $bw 'checky-c' 'run-two')); stats = [pscustomobject]@{ usage = [pscustomobject]@{ days = @(@{ day = $n.ToString('yyyy-MM-dd'); tok = 9 }); runs = @() } } })
+  "$($h -match '<b>3 / 8</b><span>Agents live</span>')|$($h -match 'working on the board \(board show\): devy-a, devy-b, checky-c')|$($h -match "data-g='rd-live'.{0,700}Today \(running\)</span><span class=gcn[^>]*>2 running (·|&#183;) 3 agents")|$(([regex]::Matches($h, '(?i)>started \d\d:\d\d (·|&#183;) \d agents</small>')).Count)|$($h -notmatch 'gn0>ended today')" }
+Expect "Today (running): agents live = the board's working agents (none in the status rows), their runs first with start time and agents ($tdy)" ("$tdy" -eq 'True|True|True|2|True')
 # ---- from layout.tests.ps1: Statistics tiles, grids, sentence case, ui-check of the page
 # supervise page: sweep lines -> Statistics tiles (value, change vs the previous sample, 7 days); a silent board entry = its STUCK flag, no count lines
 $tilePage = (Invoke-PsTest tiles @'

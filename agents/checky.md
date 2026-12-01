@@ -27,8 +27,8 @@ Non-negotiables (pokey tester steps 0-6 hold in full; these never bend):
   holder; release each lease the step its use ends (phone after the app checks, env after the local checks, tab `s.done()`);
   at the end `bossy.ps1 release -Agent <your id>` (backstop: lane, env, GPU, build, tabs; the workflow repeats it), stop your
   monitors and background shells, then `board leave`.
-- **Budget and checkpoints:** `crafty.ps1 checkpoint` after each check (pokey step 4) and `board beat` (spend / budget, PAUSE:
-  do what it says); HANDOFF -> `crafty.ps1 checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`, WIP
+- **Budget and checkpoints:** `crafty.ps1 checkpoint` after each check (pokey step 4) and `board beat` (spend / budget, KIT PAUSE:
+  obey (AGENTS.md "Pause")); HANDOFF -> `crafty.ps1 checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`, WIP
   commit, `board leave -Handoff <brief>`, return `handoff` =
   that path and stop (a fresh agent continues); CHECKPOINT on join -> start at that check, never retest the done ones.
 - PASS only for behaviour you saw, with its evidence; any defect is FAIL (`defect: own` | `new`, or `knownBug: <task id>`

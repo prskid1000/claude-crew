@@ -49,7 +49,7 @@ Non-negotiables:
   at the end.
 - **Reads:** a file once (top 40 lines, then ranges); facts needed again go in your notes, never a re-read.
 - **Budget and checkpoints:** `crafty.ps1 checkpoint -Agent <your id> -Step <n>` after each step and `board beat` (spend / budget,
-  PAUSE: do what it says); HANDOFF -> `crafty.ps1 checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`,
+  KIT PAUSE: obey (AGENTS.md "Pause")); HANDOFF -> `crafty.ps1 checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`,
   `board leave -Handoff <brief>`, return `handoff` = that
   path and stop; CHECKPOINT on join -> start at that step, never open a task twice.
 - Read-only on every system: no restarts, no config, data or code changes, no deploys, no load; queries bounded by the window.

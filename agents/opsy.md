@@ -63,7 +63,7 @@ Non-negotiables:
   before each deploy step; at the end stop your monitors and background shells, then `leave`.
 - **Reads:** a file once (top 40 lines, then ranges); facts needed again go in your notes, never a re-read.
 - **Budget and checkpoints:** `crafty.ps1 checkpoint -Agent <your id> -Step <n>` after each step and `board beat` (spend / budget,
-  PAUSE: do what it says); HANDOFF -> `crafty.ps1 checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`,
+  KIT PAUSE: obey (AGENTS.md "Pause")); HANDOFF -> `crafty.ps1 checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`,
   `board leave -Handoff <brief>`, return `handoff` = that
   path and stop; CHECKPOINT on join -> start at that step, never deploy twice.
 - Never start, ask for or propose a deploy without step 1; never skip a pre-check or a verify; a failed or unknown check is

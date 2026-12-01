@@ -672,7 +672,7 @@ function Get-KitLeaveMiss([string]$Session, [string]$Agent, [string]$Run, [bool]
   $own = @($Rows | Where-Object { $Agent -and -not $Session -and $_.agent -eq $Agent -and (-not $Run -or $_.run -eq $Run) } | Sort-Object { "$($_.beat)" })
   $open = @($own | Where-Object status -ne 'left')
   if ($open.Count) { return [pscustomobject]@{ code = 1; text = "board leave -Force: $Agent ($($open[-1].session)) beat $([int]((Get-Date) - [datetime]$open[-1].beat).TotalMinutes) min ago in a live session: kept (-Force leaves a row quiet for $StaleMin min or whose session process is gone; a stopped run: bossy.ps1 launch -Done -RunId <id> leaves its rows)" } }
-  if ($own.Count) { $r = $own[-1]; $why = @('crashed', 'finished', 'takenOverAt', 'paused' | Where-Object { Get-KitMember $r $_ })[0]
+  if ($own.Count) { $r = $own[-1]; $why = @('crashed', 'finished', 'takenOverAt', 'paused', 'stopped' | Where-Object { Get-KitMember $r $_ })[0]
     return [pscustomobject]@{ code = 0; text = "board leave: $Agent already left ($($r.session)$(if ($why) { ", $($why -replace 'At$')" })$(if ($r.closedBy) { " by $($r.closedBy)" }), last beat $(([datetime]$r.beat).ToString('HH:mm'))): nothing to do" } }
   [pscustomobject]@{ code = 1; text = "board leave: unknown session '$Session' (nothing left; token lost: -Agent [-Run]; a gone row: -Force)" }
 }

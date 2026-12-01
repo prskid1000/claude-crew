@@ -9,8 +9,8 @@ Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
 Sections: L16 builds · L60 supervise · L385 shells · L571 page · L1072 release · L1118 lines · L1145 cleanup · L1212 launch ·
-  L1264 pause · L1399 heartbeat · L1415 sessions · L1474 ci tasks ·
-  L1539 the kit origin's default branch (kitBranch, else origin/HEAD)
+  L1264 pause · L1408 heartbeat · L1424 sessions · L1483 ci tasks ·
+  L1548 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -658,7 +658,7 @@ function Write-KitSuperviseHtml($d, [string[]]$Sweep, [string]$Next) { try {
   if ($serr.Count) { $stats.errs = @($serr); $w2 = [pscustomobject]@{ level = 'WATCH'; what = "dashboard data not updated this sweep: $($serr -join '; ')"; action = 'Fix the named source (adapters/supervise-stats.ps1); its section shows its last data.' }
     $fl = @($fl) + $w2; $d.flags = @($d.flags) + $w2; if ($flags -is [Collections.IList]) { [void]$flags.Add($w2) } }
   $osNext = if (Get-Command Get-KitOsBeatNextSweep -ErrorAction SilentlyContinue) { try { Get-KitStamp stored (Get-KitOsBeatNextSweep $d.at) } catch { $null } }   # adapters/os-timer.ps1
-  $j = [pscustomobject]@{ at = (Get-KitStamp stored $d.at); next = $Next; osNext = $osNext; flags = @($fl); agents = @($d.rows); mem = $d.mem; resources = @($d.resources); shells = @($d.shells); history = @($History); stats = $stats }
+  $j = [pscustomobject]@{ at = (Get-KitStamp stored $d.at); next = $Next; osNext = $osNext; flags = @($fl); agents = @($d.rows); boardLive = @(Get-KitBoardLive | Select-Object agent, type, run, area, transcript, joined, beat, spend); mem = $d.mem; resources = @($d.resources); shells = @($d.shells); history = @($History); stats = $stats }
   # compact, no copy of usage.result.json (0.7 MB): each sweep rewrote 1.8 MB (NTFS journal churn); the page still shows it
   $sj = [ordered]@{}; foreach ($sk in $stats.Keys) { if ($sk -ne 'usage') { $sj[$sk] = $stats[$sk] } }; $sj.usageFile = (Get-KitPath usage-cache) -replace '\.json$', '.result.json'
   $jw = $j.PSObject.Copy(); $jw.stats = $sj; Write-KitAtomic $pj ($jw | ConvertTo-Json -Depth 9 -Compress)
@@ -944,7 +944,7 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages) {
   # Trends (owner 2026-11-19): Delivery + Usage + kit health in one day heatmap, tiles one strip, spend and repos sub-blocks (outcomes.ps1)
   $oc = if (Get-Command Get-KitOutcomeStats -ErrorAction SilentlyContinue) { try { Get-KitOutcomeStats -StatsFrom (Get-KitStatsCutoff) } catch { $null } }
   $trends = try { Format-KitDeliveryHtml $oc $UP $dayMore "$($UP.spend)" } catch { "<p class=m>Trends view failed: $(& $e $_.Exception.Message)</p>" }
-  $runsH = try { Format-KitRunsTimeline @($st.usage.runs) @(Get-KitBoardRunAgents $UP.boardRuns $agents) @($UP.pages.Keys) $st.usage.at @($st.usage.agentSteps) } catch { "<p class=m>Runs view failed: $(& $e $_.Exception.Message)</p>" }
+  $runsH = try { Format-KitRunsTimeline @($st.usage.runs) @(Get-KitBoardRunAgents $UP.boardRuns $agents @($j.boardLive)) @($UP.pages.Keys) $st.usage.at @($st.usage.agentSteps) } catch { "<p class=m>Runs view failed: $(& $e $_.Exception.Message)</p>" }
   $popJs = Get-KitPopoverJs
   if ($null -ne $Pages -and $UP.pages) { foreach ($pk in @($UP.pages.Keys)){ $Pages["$pk"] = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Run $(& $e $pk)</title><style>$css</style><script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body><main class='wrap rpg'>$(ConvertTo-KitLabelCase $UP.pages[$pk])</main><script>$popJs</script></body></html>" } }
   $main = "<main class=wrap>" + (& $section 'flags' 'Flags' '' $flagHtml -Open -extra '<button type=button class=ga data-tg=fl-hist aria-expanded=false>24 h history</button>') +
@@ -1262,8 +1262,9 @@ function Clear-KitPauseFor([string]$Run) {
   }
 }
 # ---- pause: pause / pause -Status and the finisher behind them; finished runs closed (bossy.ps1 pause, resume, recover, health)
-# one PAUSE text for the board message and every beat: fast (stopped builds are redone) and safe (no cut git / MR call)
-function Get-KitPauseSteps([string]$Session) { "now: let a running git, push or MR call finish, never cut one; a build, test, env deploy or browser run stops (the kit stopped gated builds: that step is not done); crafty.ps1 checkpoint -Step <last done step> -Next 'redo: <the step you were in>', crafty.ps1 wt commit (WIP, no push), release your leases, then board leave -Session $Session -Status paused (again while it prints PAUSED); return no result" }
+# one KIT PAUSE line (AGENTS.md "Pause": the coordinator's word) for the board message, every beat and ctx_hook.mjs: fast (stopped
+# builds are redone) and safe (no cut git / MR call)
+function Get-KitPauseLine([string]$Reason, [string]$Session) { "KIT PAUSE from the coordinator (bossy.ps1 pause: $Reason): now: let a running git, push or MR call finish, never cut one; a build, test, env deploy or browser run stops (the kit stopped gated builds: that step is not done); crafty.ps1 checkpoint -Step <last done step> -Next 'redo: <the step you were in>', crafty.ps1 wt commit (WIP, no push), release your leases, then board leave -Session $Session -Status paused (again while it prints KIT STOP); return no result" }
 # returns in seconds: record + PAUSE messages + runs marked; waiting for agents, stop-learn and the local-env stop run in the
 # background (-Wait <min> given: inline, as before). An agent stops only at a step boundary: a build or test step takes minutes.
 function Start-KitPause {
@@ -1275,11 +1276,11 @@ $board0 = @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { $_.status -ne
 $foreign = if ($Everyone) { @{} } else { Get-KitForeignRuns @(@(Get-StoppedRuns -Hours 24 -All) + $board0) }   # another live coordinator's runs: its own pause
 if ($Run -and $foreign[$Run]) { "OWNED: run $Run belongs to $($foreign[$Run]): pause it in that session, or add -Everyone"; exit 1 }
 $pf = Join-Path (Get-KitPath pauses -Create) "$(New-KitName pause $(if ($All) { if ($Kind) { $Kind } else { 'all' } } else { $Run }) (Get-KitPath pauses)).json"   # pause-all / pause-<run>
-$rec = [ordered]@{ at = (Get-KitStamp); reason = $Reason; run = $(if ($All) { '*' } else { $Run }); kind = $Kind; state = 'pausing'; wait = $Wait; finisher = $(if ($PSBoundParameters.ContainsKey('Wait')) { $PID }); agents = @(); runs = @(); released = @($foreign.Keys) } + (Get-KitMe)
+$rec = [ordered]@{ at = (Get-KitStamp); reason = $Reason; line = (Get-KitPauseLine $Reason '{session}'); run = $(if ($All) { '*' } else { $Run }); kind = $Kind; state = 'pausing'; wait = $Wait; finisher = $(if ($PSBoundParameters.ContainsKey('Wait')) { $PID }); agents = @(); runs = @(); released = @($foreign.Keys) } + (Get-KitMe)
 Write-KitState $pf $rec   # from now every board beat prints PAUSE
 $mine = { param($x) ($All -or $x.run -eq $Run) -and -not $foreign["$($x.run)"] -and (Test-KitPauseCovers $rec "$($x.run)") }
 $live = @($board0 | Where-Object { (& $mine $_) -and ($Everyone -or $_.run -or -not (Get-KitRunOwner $_)) })   # a run's agents follow its owner
-foreach ($b in $live) { Send-BoardMsg 'coordinator' $b.agent "PAUSE ($Reason): $(Get-KitPauseSteps $b.session)" 'pause' }
+foreach ($b in $live) { Send-BoardMsg 'coordinator' $b.agent (Get-KitPauseLine $Reason $b.session) 'pause' }
 # a build or test blocks its agent for minutes: stopped now (queued ones leave the gate), the agent redoes that step after resume
 $stoppedBuilds = @(if ($All -and -not $foreign.Count -and $Kind -eq 'all') { Stop-KitAgentBuilds '*' "PAUSE ($Reason): redo this step after resume" } else { foreach ($b in $live) { Stop-KitAgentBuilds $b.agent "PAUSE ($Reason): redo this step after resume" @($b.worktrees) } })
 $closed = @(Close-KitFinishedRuns 24)   # after PAUSE went out: agents stop at once
@@ -1340,6 +1341,11 @@ function Close-KitStalePauses([int]$Hours = 24) {
   }
 }
 function Get-KitPauseOpen($Rec) { @($Rec.agents | Where-Object { $e = try { Get-Content -ErrorAction Stop -LiteralPath $_.board -Raw | ConvertFrom-Json } catch { $null }; $e -and $e.status -ne 'left' -and (Test-KitHolder $e) -ne $false }) }
+# stopped = left the board with status paused; a killed workflow, crash or lost row is gone, never stopped (resume: its last checkpoint)
+function Get-KitPauseStopped($Rec) { @($Rec.agents | Where-Object { $e = try { Get-Content -ErrorAction Stop -LiteralPath $_.board -Raw | ConvertFrom-Json } catch { $null }; $e -and $e.status -eq 'left' -and $e.paused }) }
+function Get-KitPauseCount($Rec, $Open) { $st = @(Get-KitPauseStopped $Rec); $gone = @($Rec.agents | Where-Object { $_.session -notin @($st.session) -and $_.session -notin @($Open.session) })
+  "$($st.Count) of $(@($Rec.agents).Count) agent(s) stopped (left the board paused)$(if ($gone.Count) { "; gone without a pause (workflow killed or crashed): $(@($gone.agent) -join ', ') (resume starts them at their last checkpoint)" })"
+  $wf = @($Open | Where-Object run | ForEach-Object run | Select-Object -Unique); if ($wf.Count) { "a workflow you stopped keeps its rows working: & $($KitCmd.orch) board leave -Run <run> -Status stopped ($($wf -join ', '))" } }
 # not confirmed, yet safe to power off (fails closed): a checkpoint since the pause, a worktree, all clean (no uncommitted file, no git
 # operation half done), no gated build, no local-env lease
 function Test-KitPauseSafe($A, $At) {
@@ -1363,17 +1369,19 @@ function Complete-KitPause([string]$Pf, [double]$Wait) {
   while ($true) { $open = @(Get-KitPauseOpen $rec); if (-not @($open | Where-Object { -not (Test-KitPauseSafe $_ $rec.at) }).Count -or (Get-Date) -ge $until -or (& $resumed)) { break }; Wait-KitPoll 15 }   # safe unconfirmed agents: no wait
   if (& $resumed) { "pause $Pf was resumed meanwhile: nothing stopped"; return }
   foreach ($s in @($rec.runs)) { Invoke-KitStopLearn ([pscustomobject]@{ run = $s.run; leaf = $s.leaf; runId = $s.runId; file = $s.file; selfFile = $s.selfFile; at = $s.at }) 'pause' }
+  $count = @(Get-KitPauseCount $rec $open); $stopped = @(Get-KitPauseStopped $rec)
   foreach ($a in @($rec.agents)) {
     $b = try { Get-Content -ErrorAction Stop -LiteralPath $a.board -Raw | ConvertFrom-Json } catch { $null }; $ck = Get-KitCheckpoint $a.agent "$($a.run)"
     $dirs = @(@($ck.worktrees) + @($b.worktrees | Where-Object { "$_" -match '[\\/]' -and (Test-Path -LiteralPath "$_" -PathType Container) }) | Where-Object { $_ } | Select-Object -Unique)
-    foreach ($kv in @{ confirmed = $a.session -notin @($open.session); next = $ck.next; checkpoint = $ck; worktrees = @($dirs | ForEach-Object { Get-KitWtState $_ }) }.GetEnumerator()) { $a | Add-Member -Force NoteProperty $kv.Key $kv.Value }
+    foreach ($kv in @{ confirmed = $a.session -in @($stopped.session); next = $ck.next; checkpoint = $ck; worktrees = @($dirs | ForEach-Object { Get-KitWtState $_ }) }.GetEnumerator()) { $a | Add-Member -Force NoteProperty $kv.Key $kv.Value }
   }
   if (& $resumed) { "pause $Pf was resumed meanwhile: nothing stopped"; return }
   $hooks = @(Invoke-KitHooks Invoke-KitPause)   # localenv-supervise.ps1: stops unheld services
   if (& $resumed) { "resumed while the local env stopped: start what the run needs again (envy.ps1 up)" }
   # only this finisher's fields onto the current record: a resume's state / released written meanwhile stay
   Invoke-KitLocked $Pf { $now = Get-Content -LiteralPath $Pf -Raw | ConvertFrom-Json; if ($now.state -ne 'resumed') { $now.state = 'paused'; foreach ($kv in @{ finishedAt = (Get-KitStamp); notes = @($hooks | ForEach-Object { "$_" }); agents = @($rec.agents) }.GetEnumerator()) { $now | Add-Member -Force NoteProperty $kv.Key $kv.Value }; Write-KitState $Pf $now } }
-  "PAUSED $(@($rec.agents).Count - $open.Count) of $(@($rec.agents).Count) agent(s) at a checkpoint$(if ($open.Count) { "; not confirmed: $(@($open.agent) -join ', ') (their last checkpoint and worktree hold the state; resume treats them as crashed)" }); $(@($rec.runs).Count) run(s) marked paused$(if (@($rec.runs).Count) { ": $(@($rec.runs.run) -join ', ')" })"
+  "PAUSED $($count[0])$(if ($open.Count) { "; not confirmed: $(@($open.agent) -join ', ') (their last checkpoint and worktree hold the state; resume treats them as crashed)" }); $(@($rec.runs).Count) run(s) marked paused$(if (@($rec.runs).Count) { ": $(@($rec.runs.run) -join ', ')" })"
+  @($count | Select-Object -Skip 1)
   $hooks
   "record: $Pf"
   $unsafe = @($open | Where-Object { -not (Test-KitPauseSafe $_ $rec.at) })
@@ -1390,7 +1398,8 @@ function Show-KitPause {
   if ($p.finisher -and (Get-Process -Id $p.finisher -ErrorAction SilentlyContinue)) { $job.live = $true }   # a -Wait pause finishes inline
   if ($p.state -eq 'pausing' -and -not $job.live) { Complete-KitPause $p.file 0; if (@(Get-KitPauseOpen $p | Where-Object { -not (Test-KitPauseSafe $_ $p.at) }).Count) { exit 1 }; return }
   $open = @(Get-KitPauseOpen $p); $unsafe = @($open | Where-Object { -not (Test-KitPauseSafe $_ $p.at) })
-  "pause $($p.file): $($p.state) since $(([datetimeoffset]$p.at).ToString('HH:mm')) ($($p.reason)); $(@($p.agents).Count - $open.Count) of $(@($p.agents).Count) agent(s) stopped; $(@($p.runs).Count) run(s) paused$(if ($job.live) { "; finishing in the background (log $($job.log))" })"
+  "pause $($p.file): $($p.state) since $(([datetimeoffset]$p.at).ToString('HH:mm')) ($($p.reason)); $(@(Get-KitPauseCount $p $open)[0]); $(@($p.runs).Count) run(s) paused$(if ($job.live) { "; finishing in the background (log $($job.log))" })"
+  @(Get-KitPauseCount $p $open | Select-Object -Skip 1)
   @($p.notes) | Where-Object { $_ }
   if ($unsafe.Count -or $p.state -ne 'paused') { "NOT safe yet: $(if ($unsafe.Count) { "$(@($unsafe.agent) -join ', ') still working" } else { 'local env still stopping' }); check again in a minute"; exit 1 }
   "Safe to power off: nothing after this needs the network.$(if ($open.Count) { " $(@($open.agent) -join ', '): not confirmed, at a checkpoint with a clean worktree and no build (resume starts there)" })"
