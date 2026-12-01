@@ -1426,7 +1426,7 @@ foreach ($seg in DeleteSegments $raw) {
 if ($raw -match '(?m)(^|[;&|(\n])\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+("[^"]*"|\S+)\s+)*worktree\s+remove\b') { Deny "kit guard: use & $($KitCmd.dev) wt remove -Dir <worktree>: it unlinks shared folders first, prunes and deletes the branch once nothing is lost (a bare git worktree remove leaves junctions behind)" }
 # disk writes (owner 2026-12-01, rule-minimal): agents work in permanent pool slots; a new tree per task rewrites ~50k files and its build outputs
 $wtLease = "& $($KitCmd.dev) wt lease -Repo <repo> -Branch <branch> -Agent <your id> (a permanent pool slot, reset in place)"
-if ($raw -match '(?m)(^|[;&|(\n])\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+("[^"]*"|\S+)\s+)*worktree\s+add\b') { Deny "kit guard: no new worktrees by hand: $wtLease; a permanent tree on purpose: crafty.ps1 wt new ... -Override '<why>'" }
+if ($raw -match '(?m)(^|[;&|(\n])\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+("[^"]*"|\S+)\s+)*worktree\s+add\b(?![^;&|\n]*--detach)') { Deny "kit guard: no new worktrees by hand: $wtLease; a permanent tree on purpose: crafty.ps1 wt new ... -Override '<why>'" }
 foreach ($wnm in [regex]::Matches($raw, '(?m)crafty\.ps1[''"]?\s+wt\s+new\b(?<a>[^;&|\n]*)')) {
   $wna = $wnm.Groups['a'].Value; if ($wna -match '-Override\b') { continue }
   $wnr = if ($wna -match '-Repo\s+(?<r>"[^"]+"|''[^'']+''|\S+)') { $Matches.r.Trim('''"') } else { '' }

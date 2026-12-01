@@ -9,7 +9,7 @@ Inputs: kit.local.json pool.size (10), pool.names, repos[].poolSize. State: <run
 Dot-sourced by lib.ps1 (adapters/*.ps1); the Invoke-Wt* verbs run inside crafty.ps1 Invoke-Wt (its parameters and helpers).
 Also the sweep of worktrees and local branches (crafty.ps1 wt remove, sweep, cleanup; from crafty.ps1: its token cap).
 Exit codes: 0 ok · 1 problem (no slot within -WaitMinutes, a branch another agent holds, git failed) · 2 usage.
-Sections: L15 worktrees · L191 names · L284 slots · L381 lease · L500 release · L550 lanes · L699 sync · L804 pool · L847 sweep
+Sections: L15 worktrees · L191 names · L284 slots · L381 lease · L501 release · L551 lanes · L700 sync · L805 pool · L848 sweep
 #>
 #Requires -Version 7
 # ---- worktrees: helpers of crafty.ps1 wt (Invoke-Wt, sweep); Get-WtDirty runs inside Invoke-Wt (its Meta)
@@ -401,7 +401,8 @@ function Invoke-WtLease {   # a free slot of the repo's pool on -Branch (fair qu
   if (-not $Target) { $Target = Resolve-KitTarget (Get-KitCheckoutName $Repo) @($Paths); if (-not $Target) { $Target = "$(git -C $Repo symbolic-ref --short refs/remotes/origin/HEAD 2>$null)".Trim() -replace '^origin/' } }
   if (-not $Target) { throw 'wt lease: no target (repos[].target, origin/HEAD): pass -Target' }
   G -C $Repo fetch -q origin $Target | Out-Null
-  $remoteBranch = "$(git -C $Repo ls-remote --heads origin "refs/heads/$Branch" 2>$null)".Trim()   # bare name would suffix-match  git -C $Repo show-ref --verify --quiet "refs/heads/$Branch"; $localBranch = -not $LASTEXITCODE
+  $remoteBranch = "$(git -C $Repo ls-remote --heads origin "refs/heads/$Branch" 2>$null)".Trim()   # bare name would suffix-match
+  git -C $Repo show-ref --verify --quiet "refs/heads/$Branch"; $localBranch = -not $LASTEXITCODE
   if (-not $localBranch -and -not $remoteBranch) {   # a new branch: wt new's prior-work gate
     $tk = if ($Task) { $Task } elseif (($rx = Get-KitTaskTagRx) -and $Branch -match $rx) { $Matches.id }
     Assert-KitPrior $tk $Repo "wt lease $Branch" $Override $Branch
