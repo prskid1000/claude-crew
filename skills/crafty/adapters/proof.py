@@ -93,7 +93,7 @@ def proof_gaps(c, tid='', me=''):
             if x.get('waiver') and not _ran(x) and not words[str(x['waiver'])].startswith('WORD ')]
     if not any(x.get('type') in ('negative', 'edge') and (_ran(x) or x.get('waiver') and words[str(x['waiver'])].startswith('WORD ')) for x in cases):
         out.append('happy path only: run negative / edge cases (invalid input, role denial, empty data, the failure path a tester tries)')
-    if DT.step('testing.missingValueCase', DT.CFG) == 'on' and not str(c.get('missingValue') or '').lower().startswith('n/a') and not any(x.get('missing') and _ran(x) for x in cases):
+    if DT.step('testing.missingValueCase', DT.CFG) == 'on' and not re.match(r'(?i)n/a:\s*\S', str(c.get('missingValue') or '')) and not any(x.get('missing') is True and _ran(x) for x in cases):
         out.append('no missing-value case: run one case with "missing": true (an optional value left out, its fallback proven), or set the goals doc\'s missingValue "n/a: <why>"')
     for g in [g for g in c['checks'] if not (me and g.get('by') and g['by'] != me)]:
         gid, ch = g.get('id'), str(g.get('channel') or '').lower()
@@ -629,6 +629,16 @@ def proof_cmd(argv):
 
 
 def selftest():
+    """The fixed cases run with testing.missingValueCase off, whatever this machine's layers say (its own case turns it on)."""
+    st = DT.step
+    DT.step = lambda key, *a, **k: 'off' if key == 'testing.missingValueCase' else st(key, *a, **k)
+    try:
+        return _selftest()
+    finally:
+        DT.step = st
+
+
+def _selftest():
     res = []
     ex = lambda what, cond: res.append(print(f'{"PASS" if cond else "FAIL"} proof: {what}') or bool(cond))
     imp = {'logic': 'x is so since abc1 (test X disabled: expects login)', 'callers': ['web list', 'app sync'], 'renders': [{'item': 'list', 'result': 'A1 PASS'}], 'path': 'UI -> API -> DB -> UI'}
@@ -708,7 +718,7 @@ def selftest():
         DT.step = lambda key, *a, **k: 'off' if key == 'testing.missingValueCase' else st0(key, *a, **k)
         off = mv()
         DT.step = lambda key, *a, **k: 'on' if key == 'testing.missingValueCase' else st0(key, *a, **k)
-        ex('testing.missingValueCase: off no gap; on: a gap until a run missing case or missingValue n/a', not off and mv() and not mv(missingValue='n/a: no optional field')
+        ex('testing.missingValueCase: off no gap; on: a gap until a run missing case or missingValue n/a', not off and mv() and not mv(missingValue='n/a: no optional field') and mv(missingValue='n/a')
            and not mv(cases=[good['cases'][0], {**good['cases'][1], 'missing': True}]) and mv(cases=[good['cases'][0], {**good['cases'][1], 'missing': True, 'result': ''}]))
     finally:
         DT.step = st0

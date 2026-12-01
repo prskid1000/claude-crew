@@ -21,7 +21,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.ps1 tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L34 rules · L318 context · L464 verb · L508 selftest · L607 areas"""
+Sections: L34 rules · L331 context · L480 verb · L524 selftest · L628 areas"""
 import contextlib, io, json, os, re, subprocess, sys
 
 DT = None
@@ -145,7 +145,7 @@ def repo_style(commits, style):
     if not style:
         return commits
     try:
-        ok = re.compile(DT.py_rx(style) if DT else style).search
+        ok = re.compile(DT.py_rx(style) if DT else style, re.I).search   # parity: wt commit's PowerShell -match ignores case
     except re.error:
         return [(s, m, f + [f'repos[].commitStyle {style!r} is no valid regex']) for s, m, f in commits]
     return [(s, m, [x for x in f if x != CONV] + ([] if ok(m.split('\n', 1)[0]) else [f'subject misses repos[].commitStyle {style!r}'])) for s, m, f in commits]
@@ -278,32 +278,45 @@ def r_behind(c):
     """BEHIND: target commits missing from the branch, or a conflict with the target (default off; an org switches it on)."""
     sync = 'crafty.ps1 wt sync -Dir <wt>, re-run the checks, push --force-with-lease (your own branch)'
     out = [('BEHIND', f'{c["behind"]} commit(s) of the target are not in the branch', sync)] if c.get('behind') else []
+    out += [('BEHIND', f'not checked: {c["behindErr"]}', 'git fetch origin <target>, update git to 2.38+, re-run precheck')] if c.get('behindErr') else []
     return out + ([('BEHIND', f'the branch conflicts with its target: {", ".join(c["conflicts"][:5])}', 'resolve them in ' + sync)] if c.get('conflicts') else [])
 
 
-CMT = re.compile(r'(?:^\s*(?:#|//|/?\*|--|<!--)|\s(?://|#|/\*|<!--))(.*)$')   # a full-line or trailing comment's text
+CMT = re.compile(r'(?:^\s*(?:#(?!\s*(?:include|define|if|ifdef|ifndef|endif|pragma|region|endregion)\b)|//|/?\*|--|<!--)|\s(?://|#|/\*|<!--|--))(.*)$')
+QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|`(?:[^`\\]|\\.)*`')
 
 
 def id_comments(diff, rx):
-    """[(file, hit)]: added comment lines (non-doc files) whose text matches rx (mr.commentIds)."""
+    """[(file, hit)]: added comment lines (non-doc files) whose text matches rx (mr.commentIds); markers inside strings are no comment."""
     out, f = [], ''
     for ln in (diff or '').splitlines():
         if ln.startswith('+++ '):
             f = ln[6:] if ln.startswith('+++ b/') else ''
-        elif ln.startswith('+') and f and not DOC_ONLY.search(f) and (m := CMT.search(ln[1:])) and (h := rx.search(m.group(1))):
-            out.append((f, h.group(0)))
+        elif ln.startswith('+') and f and not DOC_ONLY.search(f):
+            code = ln[1:]
+            if (m := CMT.search(QUOTED.sub(lambda q: ' ' * len(q.group(0)), code))) and (h := rx.search(code[m.start(1):])):
+                out.append((f, h.group(0)))
     return out
 
 
 def r_id_comment(c):
     hits = c.get('idHits') or []
-    return [('ID-COMMENT', f'{len(hits)} added comment(s) name a task or audit id: ' + ', '.join(f'{f} "{h}"' for f, h in hits[:5]),
-             'drop the id from the code; it belongs in the commit, MR and tracker (mr.commentIds)')] if hits else []
+    return ([('ID-COMMENT', c['idErr'], 'fix the regex in the kit config')] if c.get('idErr') else []) + \
+        ([('ID-COMMENT', f'{len(hits)} added comment(s) name a task or audit id: ' + ', '.join(f'{f} "{h}"' for f, h in hits[:5]),
+           'drop the id from the code; it belongs in the commit, MR and tracker (mr.commentIds)')] if hits else [])
 
 
 def r_body_lines(c):
-    miss = [rx for rx in c.get('requiredLines') or [] if not re.search(f'(?m){rx}', c.get('body') or '')]
-    return [('BODY-LINES', f'the MR body has no line matching {rx!r}', 'add that line to the Summary (mr.requiredLines), re-render the body') for rx in miss]
+    out = []
+    for rx in c.get('requiredLines') or []:
+        try:
+            hit = re.search(DT.py_rx(rx) if DT else rx, c.get('body') or '', re.M)
+        except re.error as e:
+            out.append(('BODY-LINES', f'mr.requiredLines {rx!r} is no valid regex ({e})', 'fix the regex in the kit config'))
+            continue
+        if not hit:
+            out.append(('BODY-LINES', f'the MR body has no line matching {rx!r}', 'add that line to the Summary (mr.requiredLines), re-render the body'))
+    return out
 
 
 RULES = (r_title, r_sections, r_prose, r_how_tested, r_ui, r_docs, r_tracker, r_links, r_commits, r_eol, r_scope, r_loop, r_proof, r_defaults,
@@ -336,9 +349,11 @@ def merge_conflicts(gdir, base, head):
     try:
         r = subprocess.run(['git', '-C', gdir, '-c', 'core.quotepath=false', 'merge-tree', '--write-tree', '--name-only', '--no-messages', base, head],
                            capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
-    except (OSError, subprocess.SubprocessError):
-        return []
-    return [ln.strip() for ln in r.stdout.splitlines()[1:] if ln.strip()] if r.returncode == 1 else []
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, f'git merge-tree failed ({e})'
+    if r.returncode not in (0, 1):   # an older git (no --write-tree) or a missing ref: unknown, never a silent pass
+        return None, f'git merge-tree exit {r.returncode} (needs git 2.38+ and both refs fetched)'
+    return [ln.strip() for ln in r.stdout.splitlines()[1:] if ln.strip()] if r.returncode == 1 else [], ''
 
 
 def git_facts(gdir, base, head):
@@ -367,13 +382,14 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
          'prose': {k: f for k, f in (('mr-title', prose('mr-title', title)), ('mr-body', prose('mr-body', text))) if f},
          'requiredLines': [str(x) for x in DT.cfg('mr.requiredLines', None) or [] if str(x).strip()]}
     if gdir and base and head and DT.step('steps.policy.precheck.BEHIND', DT.CFG) != 'off':
-        c['behind'] = int((git(gdir, 'rev-list', '--count', f'{head}..{base}').strip() or '0'))
-        c['conflicts'] = merge_conflicts(gdir, base, head)
+        n = git(gdir, 'rev-list', '--count', f'{head}..{base}').strip()
+        c['behind'], (c['conflicts'], err) = int(n) if n.isdigit() else 0, merge_conflicts(gdir, base, head)
+        c['behindErr'] = '; '.join(x for x in ('' if n.isdigit() else f'git rev-list {head}..{base} unread', err) if x)
     if gdir and base and head and (idrx := DT.cfg('mr.commentIds', '')):
         try:
             c['idHits'] = id_comments(diff_u0(gdir, f'{base}...{head}'), re.compile(DT.py_rx(str(idrx))))
-        except re.error as e:
-            c['idHits'] = [('kit config', f'mr.commentIds is no valid regex ({e})')]
+        except (re.error, TypeError) as e:
+            c['idErr'] = f'mr.commentIds {idrx!r} is no valid regex ({e})'
     if gdir and base and head:
         files, commits, eol = git_facts(gdir, base, head)
         c.update(head=head, uiFiles=[f for f in files if DT.UI_FILES.search(f)], eol=eol, commits=[(s, m, prose('commit', m)) for s, m in commits],
@@ -541,14 +557,19 @@ def selftest():
     ex('LOOP: only docs changed after the PASS head', 'LOOP' not in codes({**good, 'head': 'def5678', 'sinceLoop': []}))
     ex('LOOP: an owner word in the PASS evidence passes a changed head', 'LOOP' not in codes({**good, 'head': 'def5678', 'sinceLoop': ['a.ts'], 'loopEv': 'PASS owner word: ship it'}))
     ex('PROOF: proof gaps', 'PROOF' in codes({**good, 'proofGaps': ["check T1 (ui): no PASS case with UI evidence"]}))
-    ex('BEHIND: commits behind and a conflict each fire; 0 behind, no conflict: none', len([x for x in run_rules({**good, 'behind': 3, 'conflicts': ['a.ts']}) if x[0] == 'BEHIND']) == 2 and 'BEHIND' not in codes({**good, 'behind': 0, 'conflicts': []}))
+    ex('BEHIND: commits behind, a conflict and an unread check each fire; 0 behind, no conflict: none', len([x for x in run_rules({**good, 'behind': 3, 'conflicts': ['a.ts'], 'behindErr': 'git merge-tree exit 129'}) if x[0] == 'BEHIND']) == 3
+       and 'BEHIND' not in codes({**good, 'behind': 0, 'conflicts': []}))
     idd = ('diff --git a/A.java b/A.java\n--- a/A.java\n+++ b/A.java\n@@ -1 +1,4 @@\n+// fix for RP-022\n+int x = 1; // CU-86abc\n+String s = "RP-022";\n+// keep the order\n'
+           '+String t = "Order #RP-023";\n+String u = "see // RP-024";\n+#include "RP-025.h"\n+x = 1 -- RP-026\n'
            'diff --git a/notes.md b/notes.md\n--- a/notes.md\n+++ b/notes.md\n@@ -1 +1 @@\n+RP-022 done\n')
     hits = id_comments(idd, re.compile(r'\b(?:[A-Z]{2,4}-\d{2,}|CU-\w+)\b'))
-    ex(f'ID-COMMENT: a full-line and a trailing comment hit; a string, a plain comment and a doc file do not ({hits})', hits == [('A.java', 'RP-022'), ('A.java', 'CU-86abc')] and 'ID-COMMENT' in codes({**good, 'idHits': hits}))
-    rsc = [('a' * 40, 'example-org-19/web-ui: save the order on edit', [CONV]), ('b' * 40, 'feat(web): save it', [])]
-    rs = repo_style(rsc, '^(?:example-org-19/web-ui|root): .{20,}')
-    ex('COMMITS: repos[].commitStyle replaces the conv rule: a match passes, a miss is named; unset: unchanged', rs[0][2] == [] and 'misses repos[].commitStyle' in rs[1][2][0] and repo_style(rsc, '') == rsc)
+    ex(f'ID-COMMENT: full-line, trailing // and -- comments hit; strings, an #include, a plain comment and a doc file do not ({hits})', hits == [('A.java', 'RP-022'), ('A.java', 'CU-86abc'), ('A.java', 'RP-026')] and 'ID-COMMENT' in codes({**good, 'idHits': hits}))
+    ex('ID-COMMENT: a bad mr.commentIds is named as a config fault', any('no valid regex' in x[1] and 'kit config' in x[2] for x in run_rules({**good, 'idErr': 'mr.commentIds ( is no valid regex'})))
+    rsc = [('a' * 40, 'shop/web-ui: save the order on edit', [CONV]), ('b' * 40, 'feat(web): save it', [])]
+    rs = repo_style(rsc, '^(?:shop/web-ui|root): .{20,}')
+    ex('COMMITS: repos[].commitStyle replaces the conv rule: a match passes, a miss is named, case as wt commit; unset: unchanged', rs[0][2] == [] and 'misses repos[].commitStyle' in rs[1][2][0] and repo_style(rsc, '') == rsc
+       and repo_style([('c' * 40, 'Feat: x', [CONV])], '^feat')[0][2] == [])
+    ex('BODY-LINES: a bad or .NET-style regex is a finding, no crash', len([x for x in run_rules({**good, 'requiredLines': ['(Yes|No', '^(?<v>## Summary)']}) if x[0] == 'BODY-LINES']) == 1)
     ex('BODY-LINES: a required line missing fires; present or none required: none', 'BODY-LINES' in codes({**good, 'requiredLines': [r'^Customer-visible change: (Yes|No)\b']})
        and 'BODY-LINES' not in codes({**good, 'requiredLines': [r'^Customer-visible change: (Yes|No)\b'], 'body': body.replace('Save orders.', 'Save orders.\nCustomer-visible change: No')}))
     # --kind dev-env (owner 2026-11-26): no testing docs or cases; the diff keeps every default
