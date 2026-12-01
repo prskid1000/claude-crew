@@ -1746,7 +1746,7 @@ if ($cmd -match '\bgit\b[^|;&]*\b(push|branch|update-ref)\b') {
     if (-not $inKit -and $kitGit) { $ogTop = "$(git -C $gitDir rev-parse --show-toplevel 2>$null)".Trim(); if ($ogTop -and (Split-Path $ogTop -Leaf) -eq 'org') { $ogUp = [IO.Path]::GetFullPath((Split-Path $ogTop)); $ogUpTop = "$(git -C $ogUp rev-parse --show-toplevel 2>$null)".Trim(); $inKit = $ogUpTop -and [IO.Path]::GetFullPath($ogUpTop) -eq $ogUp -and (GitCommon $ogUp) -eq $kitGit
       if ($inKit) {   # and its origin is the org layer: org.repo, else a kit remote's <url>-org (kit-admin.ps1 Resolve-KitOrgRepo)
         $ogNorm = { param($u) "$u".Trim() -replace '//[^/@\s]+@', '//' -replace '(\.git)?/?$', '' }
-        $ogWant = @(@([string]$kc.org.repo) + @(git -C $ogUp remote 2>$null | ForEach-Object { "$(git -C $ogUp remote get-url $_ 2>$null)".Trim() -replace '(\.git)?/?$', '-org' }) | Where-Object { $_ } | ForEach-Object { & $ogNorm $_ })
+        $ogWant = @(@([string]$kc.org.repo) + @(git -C $ogUp remote 2>$null | ForEach-Object { $ogR = & $ogNorm "$(git -C $ogUp remote get-url $_ 2>$null)"; if ($ogR) { "$ogR-org" } }) | Where-Object { $_ } | ForEach-Object { & $ogNorm $_ })
         $inKit = (& $ogNorm "$(git -C $ogTop remote get-url origin 2>$null)") -in $ogWant } } }   # the org repo cloned in a kit worktree (kitty)
     $gTk = @(-split $gv); $mainHit = @($gTk | ForEach-Object { if ($_ -match $kitMain) { $Matches[1] } })[0]
     $pushWhy = $null
