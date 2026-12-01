@@ -1,12 +1,12 @@
 # Templates (crafty)
 
-Copy a section, fill the `<...>` parts; which step fills which: the using skill's Files index.
+Copy a section, fill `<...>`; which step fills which: the skill's Files index.
 
 ## Writing standards (every artefact the kit reads or writes)
 Rules: AGENTS.md "Writing"; every limit is a ceiling. `skills/bossy/kitbag.py prose --kind <kind> <file>` measures a text (exit 1 =
 findings); the generators (`devtools.py mr/comment/finish`, `crafty.ps1 wt commit`, `bossy.ps1 bugbrief/decide`,
 `pokey.ps1 finalize`) run it, print findings, never truncate; fix by rewriting. Listed `##` sections: always,
-in order, never empty or bare "none": `n/a — <why>` (prose; `devtools.py doc` / `finish` refuse a doc without).
+in order, never empty or bare "none": `n/a — <why>` (`doc` / `finish` refuse a doc without).
 Limits: `Nw` words · `Nl` lines · `Nch` line width · `Nsw` words per sentence · `Nb` bullets · `each:` per `##` section ·
 `<Section>:` that section (`_` for a space) · `prose:` without table rows (cells: their own kind) and image lines. Required facts: `link` URL / MR / PR ref · `id` task or check id · `path` file or `file:line` ·
 `cmd` a command in backticks · `evidence` a screenshot / JSON / log path or link · `expected` an `Expected:` line ·
@@ -15,7 +15,7 @@ Banned everywhere: greetings, thanks · "I hope" · "please note" · "it is wort
 "in conclusion" · "basically" · "simply" · "actually" · "really" · "very" · "successfully" · "feel free" · "let me know" ·
 "happy to" · "great job" · "as an AI" · task recap · restating template words.
 Markdown: commands, paths, class names, config keys and ids in `backticks` (monospace; nothing else is guessed); labels
-`**Label:**`; links `[text](url)`; a blank line between blocks; plain-text trackers: the adapter drops markup.
+`**Label:**`; links `[text](url)`; a blank line between blocks.
 
 | Kind | Purpose | Format (sections in order) | Limits | Required facts |
 |---|---|---|---|---|
@@ -25,7 +25,7 @@ Markdown: commands, paths, class names, config keys and ids in `backticks` (mono
 | rule | a hard rule for one file kind | `paths:` front matter (path-scoped), bullets | 900t 12b 130ch | — |
 | reference | a guide inside a SKILL.md / README | `##` per topic, bullets, tables | each:250w 130ch | path |
 | lesson | one LESSONS.md line | `- <when> -> <do this> (<why>)` | 1l 50w 300ch | — |
-| history | one retired lesson (`learn -History`; an older LESSONS.local.md `## History`) | `- <date> <what was retired / merged> -> <where it lives now>` | 1l 50w 300ch | — |
+| history | one retired lesson (`learn -History`) | `- <date> <what was retired / merged> -> <where it lives now>` | 1l 50w 300ch | — |
 | wave-brief | what a wave builds, by whom | ## Repos, ## Agents, ## openQuestions, ## Findings (rechy), ## Rule changes during the wave (newest last) | 600w each:12b 130ch | id path today |
 | spec | a task's or subject's spec ("Spec") | every section always: answered, `n/a — <why>` or its open question; S-id rules + acceptance; change log | 2500w 130ch | id |
 | bug-brief | one bug to fix | the "Bug-fix brief" template + failed checks + evidence | 350w 130ch | id evidence |
@@ -56,14 +56,15 @@ today (what exists now, read first; refused without), items, decisions, localEnv
 repos, migrationRange, services, complex, note?, dependsOn?, migrations?, model?, effort?, debate?, task? }], task?, overlaps, branch, tracker,
 contracts: [{ name, type, producer, consumers, order, compatible }], openQuestions: [{ question, blocks, answers }], mandate, mode,
 holdMerge?, wave? }`.
-Layout: the renderer (`**Specs:**` links each task's spec); `name` titles it, `run` the /buildy run.
 Split (owner 2026-11-25): areas only for disjoint files that run in parallel, else one item and one MR per repo per task; render
 refuses two areas sharing a glob (unless `overlaps` names it) and a same-repo `dependsOn` chain on one task.
 
 ## buildy.js args
-`.args.json`: the spec's fields + `brief` (required), `agents[].kind|branch|debate: { item, question, options, owner }`,
-`debateModels`, `resume` + `config` (`bossy.ps1 recover`), `complex`, `phases`, `learn` (+ `'auto'`), `batch` (areas per run), `runtimeDir`, `run`, `argsFile`,
-`steps: { '<setting key>': <value> }` (class b: + `stepsDecision`; class c: refused).
+`.args.json` (render writes it; unknown keys refused): `brief` (required), `agents[]` (the spec's, no repos / migrationRange /
+services; + kind, branch(es); debate: { item, question, options: [A, B], owner }), `mode`
+(feature | bugfix | resume), `mandate`, `task`, `openQuestions`, `holdMerge`, `kitDir`, `label`, `debateModels`, `resume` +
+`config` (`bossy.ps1 recover`), `complex`, `phases`, `learn` (+ `'auto'`), `batch`, `runtimeDir`, `run`, `argsFile`, `steps`
+(class b: + `stepsDecision`; c: refused).
 Returns: outcome, `{ resumedDone }` / `{ refused, batch | taskGaps, next }` / `{ spikeOpen, next }`.
 
 ## Spec
@@ -114,8 +115,8 @@ One spec renders the MR title (`mrTitleFormat`), body (Summary, Changes, How tes
 (`commitFormat` subject + change bullets + trailers): `devtools.py mr <wt> --spec mr.json`, `crafty.ps1 wt commit -Dir <wt>
 -Spec mr.json`; `devtools.py render mr-title|mr-body|commit mr.json` reads it first. Local env row: the loop checkpoint
 (`checkpoint -Step loop -Evidence`) unless `localEnv`; testing doc lines: `devtools.py finish` (`builtin:testingDocs`: merge refuses without).
-Limits (`devtools.py mr` refuses more): rows mr-title, mr-body, commit above; **max 3 bullets per section** (`risks` 1 +
-`limits` + `afterDeploy`).
+Limits (`devtools.py mr` refuses more): body 260 words, **max 3 bullets per section** (`changes` 3; `risks` 1, +
+`limits` + `afterDeploy`; Links 9), Summary 40 words; title 90 chars; commit subject 72 chars, lines 100 chars.
 ```json
 { "task": "<id>", "type": "feat|fix|refactor", "scope": "", "change": "<subject>", "code": "<item code>", "repo": "", "summary": "<one-line goal and outcome>",
   "changes": [{ "text": "<behaviour change, user terms>", "technical": "<files / endpoints / migrations>" }],
