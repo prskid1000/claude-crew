@@ -1,6 +1,6 @@
 #Requires -Version 7
 <#
-guard-2.tests.ps1: guard cases that start one pwsh each: new files outside every root, script rewrites, heredocs, the kit branch, large writes, retired lane / dev-server rules.
+guard-2.tests.ps1: guard cases that start one pwsh each: new files outside every root, script rewrites, heredocs, the kit branch (and the org repo in a kit worktree), large writes, retired lane / dev-server rules.
 Usage: pwsh -NoProfile -File <kit>/tests/guard-2.tests.ps1 (or tests/kit-tests.ps1 -Area guard-2). Extended set: the full run and a change to its own files.
 Exit codes: 0 pass · 1 a check failed.
 #>
@@ -43,6 +43,13 @@ Expect "guard: & pokey.ps1 in a pwsh heredoc (either form) runs; the same in a b
 # guard: the kit's protected branch = kitBranch, else main
 $mvGi = -not (Test-Path "$k/.git"); if ($mvGi) { git init -q $k }
 $mvBr = foreach ($mvBv in '', 'trunk') { if ($mvBv) { & $J @{ kitBranch = $mvBv } $kl }; foreach ($mvBb in 'main', 'trunk') { "$($mvBv)/$($mvBb):$((& $D guard -Json (@{ tool_name = 'Bash'; cwd = $k; tool_input = @{ command = "git push origin --delete $mvBb" } } | ConvertTo-Json -Compress)) -join '' -match 'a protected kit branch')" } }
+# the org repo cloned in a kit worktree (<wt>/org, kitty edits the org layer there): kit rules, main fast-forward pushes pass
+$ogWt = Join-Path (Kd) 'kit-wt-org'; $ogLone = Join-Path (Kd) 'lone-org/org'
+if ($mvGi) { git -C $k -c user.name=t -c user.email=t@t.t commit -q --allow-empty -m i }
+git -C $k worktree add -q $ogWt -b kit/og 2>$null; git init -q "$ogWt/org"; git init -q $ogLone
+$ogRes = foreach ($ogD in "$ogWt/org", $ogLone) { $ogJ = @{ tool_name = 'Bash'; cwd = $k; tool_input = @{ command = 'git -C "' + $ogD + '" push origin HEAD:main' } } | ConvertTo-Json -Compress; [string](((& $D guard -Json $ogJ) -join '') -match 'push refused') }
+git -C $k worktree remove --force $ogWt 2>$null
+Expect "guard: a push to main from the org repo inside a kit worktree passes; an unrelated repo named org is refused ($($ogRes -join ','))" (($ogRes -join ',') -eq 'False,True')
 if (Test-Path $kl) { Remove-Item $kl }; if ($mvGi) { Remove-Item -Recurse -Force "$k/.git" }
 Expect "guard: kit branch = kitBranch, else main ($($mvBr -join ' '))" (($mvBr -join ' ') -eq '/main:True /trunk:False trunk/main:False trunk/trunk:True')
 $lwk = New-TestKit lwguard

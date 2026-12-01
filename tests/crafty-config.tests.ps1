@@ -1,6 +1,6 @@
 #Requires -Version 7
 <#
-crafty-config.tests.ps1: crafty.ps1 stack / check config, the settings layers (org, personal, machine; README "Org layer"), lib.ps1 file writes and reads (Write-KitAtomic, Read-KitText): -Touched, .claude-stack.json, switches (stack.presets, tests.fallbackRunner, protectedBranchesBase, kitBranch, items label, bug prefix, linkDefaults, guard.heavyPatterns / e2ePatterns); guard stray writes (drive root, outside every root, guard.writeRoots).
+crafty-config.tests.ps1: crafty.ps1 stack / check config, the settings layers (org, personal, machine; README "Org layer"), org skill links, lib.ps1 file writes and reads (Write-KitAtomic, Read-KitText): -Touched, .claude-stack.json, switches (stack.presets, tests.fallbackRunner, protectedBranchesBase, kitBranch, items label, bug prefix, linkDefaults, guard.heavyPatterns / e2ePatterns); guard stray writes (drive root, outside every root, guard.writeRoots).
 Usage: pwsh -NoProfile -File <kit>/tests/crafty-config.tests.ps1 (or tests/kit-tests.ps1 -Area crafty-config).
 Exit codes: 0 pass · 1 a check failed.
 #>
@@ -209,5 +209,22 @@ Expect "org layer: personal beats org, machine beats personal, an org lock holds
 Expect "settings explain: each layer's value, the org lock wins ($($olPy[1]))" ($olPy[1] -eq 'org (locked) org decision [null, ["chat"], ["none"], null]')
 Expect "org layer: orgTerms of every layer together (lint, pre-push) ($($olPy[3]))" ($olPy[3] -eq 'acme,mine')
 Expect "rules --write: rules/org keeps the front matter, drops the org block a personal rule id replaces, keeps the rest ($($olPy[2]))" ($olPy[2] -eq 'True')
+# org skills (owner 2026-12-01): setup links org/skills/<n> into skills/<n> (Skill tool, kit lint see it); a folder there wins; a link
+# whose org skill is gone is removed, never its content; kitbag counts org skills as local-only router targets
+$osOrg = Join-Path (Kd) 'org-skills'; foreach ($n in 'demo', 'own', 'gone') { New-Item -ItemType Directory -Force "$osOrg/skills/$n" | Out-Null; "---`nname: $n`n---" | Set-Content "$osOrg/skills/$n/SKILL.md" }
+New-Item -ItemType Directory -Force "$k/skills/own" | Out-Null; 'mine' | Set-Content "$k/skills/own/SKILL.md"
+$osF = Join-Path (Kd) 'org-skills.ps1'
+". '$(Lib)'; . '$src/skills/bossy/adapters/kit-admin.ps1'" + @'
+
+(Update-KitOrgSkills) -join ';'
+'@ | Set-Content $osF -Encoding utf8
+$env:KIT_ORG_DIR = $osOrg
+$os1 = "$(pwsh @np $osF 2>&1)"; $os2 = "$(pwsh @np $osF 2>&1)"
+Remove-Item -LiteralPath "$osOrg/skills/gone" -Recurse -Force; $os3 = "$(pwsh @np $osF 2>&1)"
+$osPy = "$(python -X utf8 -c "import sys; sys.path.insert(0, r'$src/skills/bossy'); import kitbag as kb; k = kb.load(r'$k'); print(','.join(k.org_skills), 'skills/demo' in k.local_only)" 2>&1)"
+Remove-Item Env:KIT_ORG_DIR
+$osDemo = "$(Get-Content -LiteralPath "$k/skills/demo/SKILL.md" -Raw -ErrorAction SilentlyContinue)"; $osOwn = "$(Get-Content -LiteralPath "$k/skills/own/SKILL.md" -Raw)"
+Expect "org skills: linked once, a skills/ folder wins, a dropped org skill's link goes and its org copy stays ($os1 | $os2 | $os3 | $osPy)" ($os1 -match 'skill demo: linked' -and $os1 -match 'skill gone: linked' -and $os1 -match 'skill own: skills/own is a folder' -and $os2 -notmatch 'linked' -and $os3 -match 'skill gone: link removed' -and -not (Test-Path -LiteralPath "$k/skills/gone") -and $osDemo -match 'name: demo' -and $osOwn -match 'mine' -and (Get-Item -LiteralPath "$k/skills/demo").LinkType -and $osPy -eq 'demo,own True')
+foreach ($n in 'demo') { [IO.Directory]::Delete("$k/skills/$n", $false) }   # the link only, never the org copy
 Remove-TestKit $k
 Complete-Tests
