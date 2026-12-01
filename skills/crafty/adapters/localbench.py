@@ -34,7 +34,7 @@ derived from the answer the cloud run returned (cloud.json). Nothing runs tools:
 writes a tool call as text scores tool-call-text. Store: <state>/local-bench/<set>/tasks/<id>/ (set) and
 <state>/local-bench/<set>/<model>/ (runs/<id>.json, results.json, score.json); re-running ids overwrites only those ids.
 Transcripts: Claude Code subagent transcripts (the transcript adapter's root, */subagents/**). Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage.
-Sections: L53 store · L105 runon · L242 reply parsing · L287 outcome · L439 build · L590 contract · L672 curate · L882 run
+Sections: L53 store · L105 runon · L242 reply parsing · L287 outcome · L439 build · L590 contract · L672 curate · L892 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, time
 import os.path as osp
@@ -870,6 +870,16 @@ def cmd_curate(a):
                                                'why': f'{why}; {lv} by tool calls ({len(seq)})'})
             took += 1
         per_tier[t] = per_tier.get(t, 0) + took
+    byu = {}   # level by rank of tool calls within the unit (a stratum of 1-3 tasks has no terciles)
+    for tid in os.listdir(osp.join(sd, 'tasks')):
+        mp = osp.join(sd, 'tasks', tid, 'meta.json')
+        byu.setdefault((rjson(mp, {}) or {}).get('unit'), []).append(mp)
+    for mps in byu.values():
+        ms = sorted(((rjson(mp, {}) or {}) | {'_p': mp} for mp in mps), key=lambda m: int(m.get('calls') or 0))
+        for i, m in enumerate(ms):
+            mp = m.pop('_p')
+            m['level'] = 'easy' if 3 * i < len(ms) else 'hard' if 3 * i >= 2 * len(ms) else 'typical'
+            wjson(mp, m)
     n = sum(made.values())
     gaps = [f'{u} {made.get(u, 0)}' for u in units if made.get(u, 0) < 3]
     wjson(osp.join(sd, 'set.json'), {'frozen': True, 'built': datetime.datetime.now().isoformat(timespec='seconds'), 'target': a.curate, 'tasks': n, 'keep': a.keep,
