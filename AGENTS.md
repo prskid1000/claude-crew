@@ -28,6 +28,25 @@ Claude Code reads this file through `CLAUDE.md` (`@AGENTS.md`); edit only here.
 - **Parity** (owner 2026-11-24; Claude Code only, owner 2026-11-27): a kit feature works on every adapter of its family (tracker,
   git host, ...: native, or a documented fallback with the same outcome); not done until `kitbag.py parity` passes.
 
+## Base tools first (hard rule, owner 2026-12-01)
+Bash / PowerShell only run programs (builds, tests, kit scripts, git, CLIs), one short step per call: <= 5 commands, <= 1,500
+chars (kit script calls: commands only); a script over ~10 lines: Write a file, run it. Guard rule `base-tools` denies the shell
+way (`guard.baseTools`, params `guard.*`). A tool not in your list: ToolSearch `select:<name>`; (proxy): a local model proxy's tool.
+
+| Job | Tool (proxy) | Never |
+|---|---|---|
+| read a file, image, PDF | Read | cat, head, tail, sed -n, type, Get-Content |
+| create a file | Write | echo / printf / heredoc > (> 20 lines / 1,000 chars), Set-Content |
+| change a file (.ipynb: NotebookEdit) | Edit | sed -i, perl -pi, -replace + Set-Content |
+| find files | Glob | find -name, ls -R, Get-ChildItem -Recurse |
+| search content (symbols: LSP) | Grep (its own symbol tools) | grep, rg, findstr, Select-String |
+| read a web page | WebFetch | curl / wget / Invoke-WebRequest GET (not auth APIs) |
+| search the web | WebSearch (its own search) | curl to a search engine |
+| SQL reads | the SQL MCP tool | mysql -e SELECT |
+| wait, poll (long: run_in_background) | Monitor | sleep > 30 s, poll loops, tail -f, timeout > 120 s |
+| stop a background shell | TaskStop | kill, taskkill, Stop-Process |
+| another agent | Agent | claude -p, codex exec |
+
 ## The two flows
 - **Dev** (every code change): code -> testing-goals doc -> reproduce / debug + test on the local env (loop) -> review, merge,
   human testing doc, tracker promoted (no user gate) -> merged work waits for a person's deploy word (`deploy.trigger`, below) ->
@@ -64,15 +83,14 @@ it first); a spawned agent skips it.
 ## Multi-agent work, builds and testing (every repo of the workspace)
 `<kit>` = the workspace's `.claude` folder; on every route:
 
-- File inspection: the Read tool (`offset` / `limit`), never a bare file path as a command (opens an app); the top 40
-  lines (its map), then the range you need; note a file's facts once; a growing log (build, test, .output) is read past the last line seen (offset), never from the top again, an image once (note what it shows); a kit script is run, never read whole.
+- File inspection (Read): never a bare file path as a command (opens an app); the top 40 lines (its map), then the range
+  you need; facts noted once; a growing log past the last line seen (offset); an image once; a kit script is run, never read whole.
 - Builds and tests go through `<kit>/skills/crafty/crafty.ps1 check` (a machine-wide memory gate queues
   them); parallel work in worktrees (`crafty.ps1 wt`), commits with `crafty.ps1 wt commit`; never install packages into linked
   `node_modules` / `.venv`. The guard hook blocks `git stash`, `--no-verify` and ungated builds. Rebase (`wt sync`) before
   editing, pushing and merging; merge only on a green pipeline, producers before consumers.
 - **Waits** (the prompt cache lives 5 min; a longer idle re-writes your whole context): one call idles <= 270 s
-  (`guard.warmSeconds`): a long command runs in the background, watched by a Monitor of `timeout_ms` <= 270000, re-armed
-  (no Monitor: poll it); kit waits (`decide wait`, `envy.ps1 wait`, `use`, `deploy`) return within it: rerun them.
+  (`guard.warmSeconds`): Monitor `timeout_ms` <= 270000, re-armed; kit waits (`decide wait`, `envy.ps1 wait`, `use`, `deploy`) return within it: rerun them.
 - Phones only through `skills/phoney/phoney.ps1 acquire`. Every kit resource (env service,
   browser tab, phone, build) has a holder: lease only what your item declares, release when done; no live holder for
   `idle.graceMinutes` -> released (README "Leases").

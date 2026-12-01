@@ -297,7 +297,7 @@ adapter x verb (native, config, fallback, gap); lint PARITY fails a verb with ne
   `open-file`), Git Bash `/d/...` paths for Windows programs as `D:/...` and `/x` args with `MSYS_NO_PATHCONV=1` (rule `msys-path`, Windows only).
   It blocks `git stash`, `--no-verify`, ungated builds, `adb kill-server`, whole-drive searches (`find /`, `grep -r C:/`: scope
   them), a doc or folder opened by its association (`start` / `ii` / `code`, a path as the command: the Read tool instead), script
-  faults (rule `script-faults`), the push rule (`push`: force on a shared branch, a deploy branch `repos[].deploys[].branch`: a
+  faults (rule `script-faults`), a shell command doing a base tool's job (rule `base-tools`, AGENTS.md "Base tools first": the tool to use; `guard.baseTools`), the push rule (`push`: force on a shared branch, a deploy branch `repos[].deploys[].branch`: a
   deploy MR only, `bossy.ps1 deploy merge -Mr`; a protected product branch; kit main: fast-forward only), the write-place rule
   (`write-place`: a stray `.runtime`, scratch at a main checkout's top, a loose file or a non-worktree folder in a worktree root,
   shared temp names, a drive root or outside the workspace,

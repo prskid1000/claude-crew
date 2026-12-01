@@ -21,7 +21,7 @@ const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\${name}` : join(tmpdir
 let dying = false
 process.on('uncaughtException', (e) => crashed('node', (e && e.stack) || e))   // node's own exit 1 would fail open
 const input = readFileSync(0, 'utf8')
-const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(CLAUDE|KIT)_|^(TEMP|TMP)$/i.test(k)))
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(CLAUDE|KIT)_|^(TEMP|TMP|ANTHROPIC_BASE_URL)$/i.test(k)))   // ANTHROPIC_BASE_URL: a local model proxy's tool names (rule base-tools)
 
 // ---- crash: block (exit 2, the reason to the agent) or, under KIT_GUARD_BYPASS=1, allow; both logged for supervise
 // guard.jsonl in Write-KitLog's line shape (pwsh is broken, absent or not asked here); a write error never blocks

@@ -186,5 +186,54 @@ $sfl = & { . $O; $global:sfx = 0; $global:sfo = "exit Error: x · 3 hit(s)`nfaul
   $actRx = '^ACT SCRIPT-FAULTS: 2 open .*top: exit Error: x\)$'; $b0 = @(Get-KitSuperviseFlagsFaults -Board $kb2).Count
   "$($b1 -match $actRx)|$b2|$b3|$global:sfx|$b0" }
 Expect "supervise SCRIPT-FAULTS: ACT while items are open and no fault kitty lives; a live one = none; cached; 0 open = none ($sfl)" ($sfl -eq 'True|0|1|2|0')
+# rule base-tools (owner 2026-12-01): each class denies the shell way with its base tool; lookalikes that run programs pass.
+# rows: tool, command (W: file), want (class | '' allowed | note:<class> warned), tool_input extras (JSON)
+$btKit = 'pwsh -NoProfile -File skills/crafty/crafty.ps1'; $btLines = { param($n, $t) (1..$n | ForEach-Object { "$t $_" }) -join "`n" }
+$btCases = @(
+  @('B', 'cat notes.md', 'read', '{}'), @('B', 'head -40 notes.md', 'read', '{}'), @('B', 'cat notes.md | head -5', 'read', '{}'),
+  @('B', "sed -n '1,40p' notes.md", 'read', '{}'), @('P', 'Get-Content notes.md -TotalCount 40', 'read', '{}'), @('B', 'xxd shot.png', 'read', '{}'),
+  @('B', 'git log --oneline | head -5', '', '{}'), @('B', 'cat notes.md | python -X utf8 tally.py', '', '{}'), @('B', 'cat a.txt b.txt > c.txt', '', '{}'),
+  @('B', "cat > out.md <<'EOF'`n$(& $btLines 25 'line')`nEOF", 'write', '{}'), @('B', "cat > out.md <<'EOF'`n$(& $btLines 3 'line')`nEOF", '', '{}'),
+  @('P', "Set-Content out.md '$('x' * 1200)'", 'write', '{}'), @('B', 'echo done > status.txt', '', '{}'),
+  @('B', "sed -i 's/a/b/' notes.md", 'edit', '{}'), @('B', "perl -pi -e 's/a/b/' notes.md", 'edit', '{}'), @('P', "(Get-Content notes.md) -replace 'a', 'b' | Set-Content notes.md", 'edit', '{}'),
+  @('W', 'nb.ipynb', '{"cells": []}', 'notebook'), @('B', "sed -i 's/a/b/' nb.ipynb", 'notebook', '{}'),
+  @('B', "find . -name '*.md'", 'glob', '{}'), @('B', 'ls skills/*.md', 'glob', '{}'), @('P', 'Get-ChildItem -Recurse -Filter *.md', 'glob', '{}'),
+  @('B', 'ls -la', '', '{}'), @('B', "find . -name '*.tmp' -delete", '', '{}'),
+  @('B', 'grep -rn foo src', 'grep', '{}'), @('B', 'rg foo', 'grep', '{}'), @('P', 'Select-String -Path *.md -Pattern foo', 'grep', '{}'),
+  @('B', 'git diff | grep foo', '', '{}'), @('B', 'grep -q foo notes.md', '', '{}'), @('B', 'grep -rln OrderService --include=*.java src | wc -l', 'note:lsp', '{}'),
+  @('B', 'curl -s https://example.com/docs/page', 'webfetch', '{}'), @('B', 'curl -s -H "Authorization: Bearer x" https://example.com/api/v1/x', '', '{}'),
+  @('B', 'curl -s http://localhost:8080/health', '', '{}'), @('B', 'curl -s "https://www.google.com/search?q=kit"', 'websearch', '{}'),
+  @('B', 'mysql -h db -e "SELECT id FROM t LIMIT 5"', 'sql', '{}'), @('B', 'mysql -h db -e "UPDATE t SET a = 1"', '', '{}'),
+  @('B', 'sleep 60', 'monitor', '{}'), @('B', 'sleep 30', '', '{}'), @('B', 'while ! test -f done.txt; do sleep 5; done', 'monitor', '{}'),
+  @('B', 'tail -f app.log', 'monitor', '{}'), @('B', 'timeout 300 ./run.sh', 'monitor', '{}'), @('B', 'sleep 300', '', '{"run_in_background": true}'),
+  @('B', 'git status', '', '{"timeout": 120000}'), @('B', 'git status', 'timeout', '{"timeout": 180000}'),
+  @('B', "$btKit check -Dir api -Step test", '', '{"timeout": 600000, "run_in_background": true}'), @('B', "$btKit check -Dir api -Step test", '', '{"timeout": 600000}'),
+  @('B', 'kill 1234', 'kill', '{}'), @('P', 'Stop-Process -Id 12', 'kill', '{}'), @('B', 'kill -0 1234', '', '{}'),
+  @('B', 'claude -p "review x"', 'agent', '{}'), @('B', 'claude --version', '', '{}'),
+  @('B', "python -X utf8 -c `"$(& $btLines 10 'print(1) #')`"", 'inline', '{}'), @('B', "python - <<'EOF'`n$(& $btLines 10 'print(1) #')`nEOF", 'inline', '{}'),
+  @('B', "python -X utf8 -c `"import json`nprint(1)`"", '', '{}'),
+  @('B', 'cd a; git status; git log -1; git diff --stat; ls', '', '{}'), @('B', 'cd a; git status; git log -1; git diff --stat; ls; pwd', 'chain', '{}'),
+  @('B', "pwsh -NoProfile -File skills/bossy/bossy.ps1 learn -Skill kitty -Text `"$('x' * 1600)`"", '', '{}'), @('B', "echo `"$('x' * 1600)`"", 'chain', '{}')
+)
+$btCfg = Join-Path $k 'skills/crafty/kit.local.json'; if (-not (Test-Path -LiteralPath $btCfg)) { & $J @{ guard = @{ baseTools = @{ local = @{ WebSearch = 'web_search' } } } } $btCfg }
+$btOut = Invoke-PsTest 'bt-guard' @'
+$d, $here, $rows = $args[0], $args[1], ($args[2] | ConvertFrom-Json)
+$env:KIT_GUARD_BASETOOLS = ''; $env:KIT_PY_SHIM = '0'
+foreach ($c in $rows) {
+  $ti = if ($c[0] -eq 'W') { @{ file_path = (Join-Path $here $c[1]); content = $c[2] } } else { $x = $c[3] | ConvertFrom-Json -AsHashtable; $x.command = $c[1]; $x }
+  $j = @{ tool_name = @{ B = 'Bash'; P = 'PowerShell'; W = 'Write' }[$c[0]]; cwd = $here; tool_input = $ti } | ConvertTo-Json -Compress -Depth 4
+  $o = (& $d guard -Json $j) -join ''; $want = if ($c[0] -eq 'W') { $c[3] } else { $c[2] }
+  $got = if ($o -match '"permissionDecision":"deny"') { if ($o -match 'base-tool (\w+)') { $Matches[1] } else { 'other: ' + ($o -replace '^.*Reason":"', '').Substring(0, 80) } } elseif ($o -match 'base-tool (\w+)') { "note:$($Matches[1])" } else { '' }
+  "$(if ($got -eq $want) { 'ok' } else { 'BAD' }) [$($c[0])] $(($c[1] -replace '\s+', ' ').Substring(0, [math]::Min(70, $c[1].Length))) -> '$got' (want '$want')"
+}
+# the deny names a deferred tool with its ToolSearch step; under a local model proxy, its own tool name (guard.baseTools.local)
+$j = @{ tool_name = 'Bash'; cwd = $here; tool_input = @{ command = 'curl -s https://example.com/docs/page' } } | ConvertTo-Json -Compress
+"hint:$((& $d guard -Json $j) -join '' -match 'ToolSearch select:WebFetch')"
+$env:ANTHROPIC_BASE_URL = 'http://localhost:1235'; $j = @{ tool_name = 'Bash'; cwd = $here; tool_input = @{ command = 'curl -s "https://www.google.com/search?q=kit"' } } | ConvertTo-Json -Compress
+"local:$((& $d guard -Json $j) -join '' -match 'use web_search,')"
+'@ @($D, $sfHere, ($btCases | ConvertTo-Json -Compress -Depth 3))
+$btRows = @($btOut | Where-Object { $_ -match '^(ok|BAD) ' }); $btBad = @($btRows | Where-Object { $_ -notmatch '^ok ' })
+Expect "guard base-tools: $($btCases.Count) rows, a deny per class (read, write, edit, notebook, glob, grep, webfetch, websearch, sql, monitor, timeout, kill, agent, inline, chain), lsp warns, lookalikes pass ($($btBad -join ' | '))" ($btRows.Count -eq $btCases.Count -and -not $btBad.Count)
+Expect "guard base-tools: a deferred tool's deny names ToolSearch; a local proxy gets its configured name ($($btOut | Where-Object { $_ -match '^(hint|local):' }))" (@($btOut | Where-Object { $_ -in 'hint:True', 'local:True' }).Count -eq 2)
 Remove-TestKit $k
 Complete-Tests

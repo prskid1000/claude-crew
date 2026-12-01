@@ -110,9 +110,8 @@ $D = '<kit>/skills/crafty/crafty.ps1'; $O = '<kit>/skills/bossy/bossy.ps1'; $L =
   A fix on one path: grep every other path that writes, serves or proxies the same data (sibling services, other products,
   every render path) and fix them in the same MR. An API status-code change: grep the API / e2e specs for the
   endpoint and delete stale known-bug blocks in the same MR.
-- **Text files:** write with the Write tool, change with Edit, pass file paths (MR, commit, test docs: specs);
-  never heredocs / sed / string-replace for text with backticks, backslashes, quotes or CRLF, or over ~8 KB (mangled); a
-  scratchpad file passed to the interpreter is fine.
+- **Text files:** Write creates, Edit changes (AGENTS.md "Base tools first"), pass file paths (MR, commit, test docs:
+  specs); a scratchpad file passed to the interpreter is fine.
 - **Migrations** (any tool): only your assigned range; never edit a merged migration; a down / rollback for every change;
   append-only changelog conflicts: `python devtools.py keepboth <file>`; before every push `check -Step migrations` = exit 0
   (`repos[].migrations.check`, else the `migrations.tool` adapter; exit 5 = UNRUN: say so in the MR). Local env DB drift (a
