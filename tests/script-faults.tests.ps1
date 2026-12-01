@@ -94,11 +94,14 @@ Expect "guard script-faults: $($sfCases.Count) rows (shim quotes, bash -n, Power
 $jdkHome = Join-Path (Kd) 'jdk'; New-Item -ItemType Directory -Force (Join-Path $jdkHome 'bin') | Out-Null; foreach ($jdkTool in 'java', 'javac') { Set-Content (Join-Path $jdkHome "bin/$jdkTool.exe") 'x' }
 $jdkOut = Invoke-PsTest 'sf-jdk' @'
 $d, $here, $env:JAVA_HOME = $args; $env:KIT_PY_SHIM = '0'
-foreach ($c in "D=x; javac -d out P.java && java -cp out P /api/x", "cat > P.java <<'EOF'`njava x`nEOF", '"$JAVA_HOME/bin/javac" A.java; echo javac; jshell') {
+foreach ($c in "D=x; javac -d out P.java && java -cp out P /api/x", "cat > P.java <<'EOF'`njava x`nEOF", '"$JAVA_HOME/bin/javac" A.java; echo javac; jshell',
+  '"javac" A.java && javac B.java', 'java -version && git commit -m "run java now"', "java -version; git commit -F - <<EOF`nfix: java x`nEOF", 'CMD=java java -version') {
   $j = @{ tool_name = 'Bash'; cwd = $here; tool_input = @{ command = $c } } | ConvertTo-Json -Compress -Depth 4
   $o = (& $d guard -Json $j) -join ''; if ($o -match '"updatedInput"') { ($o | ConvertFrom-Json).hookSpecificOutput.updatedInput.command } else { '-' } }
 '@ @($D, $sfHere, $jdkHome)
-Expect 'guard jdk-path (Windows): bare javac / java run from JAVA_HOME (MSYS prefix kept); heredoc text, a full path, a tool JAVA_HOME lacks: untouched' ($(if ($IsWindows) { $jdkOut[0] -ceq 'D=x; "$JAVA_HOME/bin/javac" -d out P.java && MSYS_NO_PATHCONV=1 "$JAVA_HOME/bin/java" -cp out P /api/x' } else { $jdkOut[0] -eq '-' }) -and $jdkOut[1] -eq '-' -and $jdkOut[2] -eq '-')
+Expect 'guard jdk-path (Windows): bare javac / java run from JAVA_HOME (MSYS prefix kept); heredoc text, a full path, a tool JAVA_HOME lacks: untouched' ($(if ($IsWindows) { $jdkOut[0] -ceq 'D=x; "$JAVA_HOME/bin/javac" -d out P.java && MSYS_NO_PATHCONV=1 "$JAVA_HOME/bin/java" -cp out P /api/x' } else { $jdkOut[0] -eq '-' }) -and $jdkOut[1] -eq '-' -and $jdkOut[2] -eq '-' -and
+  (-not $IsWindows -or (($jdkOut[3..6] -join '|') -ceq ('"$JAVA_HOME/bin/javac" A.java && "$JAVA_HOME/bin/javac" B.java|"$JAVA_HOME/bin/java" -version && git commit -m "run java now"|' +
+  "`"`$JAVA_HOME/bin/java`" -version; git commit -F - <<EOF`nfix: java x`nEOF|CMD=java `"`$JAVA_HOME/bin/java`" -version"))))
 # owner 2026-11-30: Windows-only rules (.bat shim, MSYS paths, /tmp, /d/x, git help, open-file scripts) do nothing elsewhere (KIT_GUARD_OS);
 # a rewritten kit command runs with allow (no prompt), a rewritten other command still asks; the screenshot's multi-line shape passes untouched
 $osK = ($k -replace '\\', '/'); $osKd = '/' + $osK.Substring(0, 1).ToLower() + $osK.Substring(2); $osC = "pwsh -NoProfile -File $osK/skills/crafty/crafty.ps1"

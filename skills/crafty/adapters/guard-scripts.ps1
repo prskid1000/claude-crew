@@ -10,7 +10,7 @@
 # Retired 2026-11-27 (0 hits in 30 d, the tool says it): a PowerShell tool command that does not parse, a missing mvnw / gradlew,
 # .state/tracking.json, illegal Java escapes. Each deny names the fix and its class (script-fault <class>). Rule file-dumps: a
 # whole-file cat / type / Get-Content over the Read caps. Rule base-tools: a shell command doing a base tool's job (Read, Write, Edit, Glob, ...).
-# Sections: L14 helpers · L96 edits · L109 commands · L189 reads · L209 base tools
+# Sections: L14 helpers · L96 edits · L109 commands · L191 reads · L211 base tools
 # ---- helpers: bash words, the python shim, Git Bash, parsers
 function Get-KitBashWord([string]$Text, [int]$At) {   # the bash word at $At, quotes removed ($vars kept): @(value, next index); $null = an open quote
   $sb = [Text.StringBuilder]::new(); $i = $At
@@ -144,7 +144,9 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
       $leaf = ($words[$wi] -replace '^.*[\\/]', '').ToLower() -replace '\.(exe|cmd|bat)$', ''
       # Git Bash misses a JDK that PATH holds in Windows form (faults 2026-11-26: javac: command not found): run JAVA_HOME's binary
       if ($script:GuardWin -and $isBash -and $sAt -ge 0 -and $words[$wi] -match '^(java|javac|jshell|jar)(\.exe)?$' -and $env:JAVA_HOME -and (Test-Path -LiteralPath (Join-Path $env:JAVA_HOME "bin/$leaf.exe"))) {
-        $jvM = [regex]::new('(?<![\w/\\.$-])' + [regex]::Escape($words[$wi]) + '(?=\s|$)').Match("$($a.rw)", $sAt); if ($jvM.Success) { $jvEd.Add(@($jvM.Index, $jvM.Length, $leaf)) } }
+        $jvSrc = @(Get-KitBashWords $seg -Source); $jvRw = "$($a.rw)"; $jvAt = $sAt   # the command word itself: past its prefix words, inside this segment
+        for ($jp = 0; $jp -le $wi -and $jp -lt $jvSrc.Count -and $jvAt -ge 0; $jp++) { $jvHit = $jvRw.IndexOf($jvSrc[$jp], $jvAt); $jvAt = if ($jvHit -lt 0) { -1 } elseif ($jp -lt $wi) { $jvHit + $jvSrc[$jp].Length } else { $jvHit } }
+        if ($jvAt -ge 0 -and $wi -lt $jvSrc.Count -and $jvAt + $jvSrc[$wi].Length -le $sAt + $st.Length -and -not @($jvEd | Where-Object { $_[0] -eq $jvAt }).Count) { $jvEd.Add(@($jvAt, $jvSrc[$wi].Length, $leaf)) } }
       if ($leaf -match '^(pwsh|powershell)$') {   # the payload PowerShell gets after Bash removed the quotes ('' is no escape in Bash)
         $ci = [array]::FindIndex([string[]]$words, [Predicate[string]] { param($w) $w -match '^-(c|command)$' }); $src = @(Get-KitBashWords $seg -Source)
         $exp = if ($ci -gt 0 -and $ci + 1 -lt $src.Count) { Get-KitBashExpansion $src[$ci + 1] }

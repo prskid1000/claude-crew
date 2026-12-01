@@ -8,7 +8,7 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16 gaps · L180 wraps · L270 matrix scope · L368 preflight · L596 verb"""
+Sections: L16 gaps · L192 wraps · L282 matrix scope · L380 preflight · L608 verb"""
 import json, os, re, sys
 
 DT = None
@@ -61,13 +61,22 @@ def _passed(x):
     return str(x.get('result') or '').upper().startswith('PASS')
 
 
+def _ran(x):
+    return str(x.get('result') or '').upper().startswith(('PASS', 'FAIL'))
+
+
+def _word(wid, tid, gate=''):
+    """decide check -Id <wid> -Item <task> [-Gate <gate>] -> its first line (WORD ... = the owner's word)."""
+    orch = os.path.join(DT.KIT_DIR, 'skills', 'bossy', 'bossy.ps1')
+    return DT._run([DT.PWSH, '-NoProfile', '-NonInteractive', '-File', orch, 'decide', 'check', '-Id', str(wid), '-Item', tid] + (['-Gate', gate] if gate else [])
+                   + ['-MaxHours', '720'], write=False)
+
+
 def waiver_gap(g, tid):
     """A ui goal not provable locally: a staging pre-verify (its evidence link) or an owner's word (decide check -Id)."""
     if g.get('preverify'):
         return '' if re.search(r'https?://', str(g['preverify'])) else f'check {g.get("id")}: preverify names no evidence link (the staging run\'s screenshot or trace)'
-    orch = os.path.join(DT.KIT_DIR, 'skills', 'bossy', 'bossy.ps1')
-    word = DT._run([DT.PWSH, '-NoProfile', '-NonInteractive', '-File', orch, 'decide', 'check', '-Id', str(g['waiver']), '-Item', tid, '-Gate', 'proof',
-                    '-MaxHours', '720'], write=False)   # gate proof: a scope or merge yes waives nothing
+    word = _word(g['waiver'], tid, 'proof')   # gate proof: a scope or merge yes waives nothing
     return '' if word.startswith('WORD ') else f'check {g.get("id")}: waiver {g["waiver"]} is no owner word for {tid} ({word[:80]})'
 
 
@@ -79,7 +88,10 @@ def proof_gaps(c, tid='', me=''):
     cases, vp, out = [x for x in c.get('cases') or [] if isinstance(x, dict)], viewports(), impact_gaps(c)
     out += [f'impact.renders {r["item"]!r}: no result (a case id + PASS, or "excluded: <why>")' for r in renders(c) if r.get('item') and not r.get('result')]
     out += preflight_gaps(c)
-    if not any(x.get('type') in ('negative', 'edge') and str(x.get('result') or '').upper().startswith(('PASS', 'FAIL')) for x in cases):
+    words = {w: _word(w, tid, 'proof') for w in {str(x['waiver']) for x in cases if x.get('waiver') and not _ran(x)}}   # case waivers: an owner word each
+    out += [f'case {x.get("id")}: waiver {x["waiver"]} is no owner word for {tid} ({words[str(x["waiver"])][:80]})' for x in cases
+            if x.get('waiver') and not _ran(x) and not words[str(x['waiver'])].startswith('WORD ')]
+    if not any(x.get('type') in ('negative', 'edge') and (_ran(x) or x.get('waiver') and words[str(x['waiver'])].startswith('WORD ')) for x in cases):
         out.append('happy path only: run negative / edge cases (invalid input, role denial, empty data, the failure path a tester tries)')
     for g in [g for g in c['checks'] if not (me and g.get('by') and g['by'] != me)]:
         gid, ch = g.get('id'), str(g.get('channel') or '').lower()
@@ -696,6 +708,11 @@ def selftest():
         wv = lambda w: proof_gaps({**nt, 'checks': [{**good['checks'][0], 'waiver': w}] + good['checks'][1:]}, 'T1')
         ex('a waiver is an owner word on gate proof (decide check -Gate proof); another id is a gap', not wv('d-1') and any('is no owner word' in g for g in wv('d-2'))
            and all(c[c.index('-Gate') + 1] == 'proof' for c in calls))
+        neg = lambda **k: proof_gaps({**good, 'cases': [good['cases'][0], {**good['cases'][1], 'result': '', **k}]}, 'T1')
+        ex('a case waiver (owner word, gate proof) counts as the negative case run; another id is a gap; the doc names it, no Evidence needed',
+           not any(g.startswith(('happy path only', 'case ')) for g in neg(waiver='d-1')) and any(g.startswith('case ') and 'is no owner word' in g for g in neg(waiver='d-2')) and any(g.startswith('happy path only') for g in neg(waiver='d-2'))
+           and DT.case_result({'waiver': 'd-1'}) == 'NOT_TESTED_LOCAL: waived by d-1: a person checks it on staging' and DT.case_result({'waiver': 'd-1', 'result': 'PASS'}) == 'PASS'
+           and not DT.bare_evidence([('A2', DT.case_result({'waiver': 'd-1'}), '')]))
         st = {'cases': {'cases': [{'id': 'A1'}]}}
         DT.state_read, DT.task_index = (lambda f: None), (lambda t, fn: fn(st))
         seen = []

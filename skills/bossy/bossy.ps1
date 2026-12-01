@@ -37,7 +37,7 @@ Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHook
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
 Sections: L43 init · L54 board · L270 budget · L300 launch · L545 recover · L634 pause · L645 resume · L712 program · L740 param ·
   L746 track · L1138 supervise · L1489 report · L1569 audit · L1629 storage · L1632 bugbrief · L1634 cleanup · L1721 learn ·
-  L1750 decide · L1927 health · L1995 setup
+  L1750 decide · L1928 health · L1996 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -1896,7 +1896,8 @@ function Invoke-Decide {
           $rec = $_; $recTasks = @($imap | Where-Object { ($_.run -in @($rec.run, '*')) -and (($_.agent -and $_.agent -eq $rec.agent) -or $rec.item -in $_.items) } | ForEach-Object { $_.tasks }); $itemOk = -not $items.Count -or $rec.item -in $items -or ($rec.task -and $rec.task -in $wantTasks) -or @($recTasks | Where-Object { $_ -in $wantTasks }).Count -or ($rec.task -and $rec.task -in @($imap | Where-Object { ($_.run -in @($rec.run, '*')) -and ($_.agent -in $items -or @($_.items | Where-Object { $_ -in $items }).Count) } | ForEach-Object { $_.tasks })) -or @(@($rec.mrs) + @($rec.branches) | Where-Object { $_ -and $_ -in $items }).Count -or
             ($rec.gate -eq 'scope' -and @($items | Where-Object { $bt = $_ -split '[/_.-]'; @("$($rec.task)", "$($rec.item)" | Where-Object { $_.Length -ge 6 -and $_ -in $bt }).Count }).Count)   # an item's scope word serves its branch
           $mrOk = -not $wantMrs.Count -or -not @($wantMrs | Where-Object { $_ -notin @($rec.mrs) }).Count
-          $gateOk = if ($Id) { $rec.id -eq $Id -and ($rec.gate -or $Item -or $wantMrs.Count -or (($rec.item -or $rec.task) -and $Gate -notin $kitGates)) -and $(if ($gates.Count -gt 1) { $rec.gate -in $gates } else { -not $rec.gate -or $Gate -notin $kitGates -or $rec.gate -eq $Gate }) } else { $rec.gate -in $gates }
+          $kitAsk = @($gates | Where-Object { $_ -in $kitGates }).Count   # the split list, never the raw -Gate string ('deploy,')
+          $gateOk = if ($Id) { $rec.id -eq $Id -and ($rec.gate -or $Item -or $wantMrs.Count -or (($rec.item -or $rec.task) -and -not $kitAsk)) -and $(if ($gates.Count -gt 1) { $rec.gate -in $gates } else { -not $rec.gate -or -not $kitAsk -or $rec.gate -eq $gates[0] }) } else { $rec.gate -in $gates }
           $gateOk -and $itemOk -and $mrOk })
       foreach ($d in $found) {
         # a standing rule is the owner's approved word for proof / scope waivers only (never deploy, prod, data, customer-visible: Test-KitRuleSensitive)

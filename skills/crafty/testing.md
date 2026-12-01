@@ -60,7 +60,8 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
   dec-came-back C): the pass rate = n real model runs on a lane before merge, `cases result <task> <id> PASS
   runs=<passed>/<runs>` (runs >= n, the share >= k/n). `qa.aiWaiver` (the owner's decision id) waives the runs while the doc's `env` runs no
   `services[].aiStack` service; once it does, they are due.
-- **Failure paths:** at least one negative or edge case (what a tester tries: invalid input, a denial, empty data).
+- **Failure paths:** at least one negative or edge case (what a tester tries: invalid input, a denial, empty data); not
+  runnable locally: the case's `waiver` = the owner's decision id (no Evidence; the doc prints "waived by <id>").
 
 ## Test cases (the gates judge the rendered text)
 - `checks` = the human doc (`| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |`), POSITIVE only, from
