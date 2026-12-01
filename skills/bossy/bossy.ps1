@@ -1884,7 +1884,7 @@ function Invoke-Decide {
     }
     'check' {
       if (-not ($Id -or ($Gate -and ($Item -or $Mrs)))) { 'usage: decide check (-Id <id> [-Item <env|task|mr>,..] [-Gate <g>,..] | -Gate <gate> (-Item <env|task> | -Mrs <refs>)) [-Commit] [-MaxHours 12] [-Use -Agent <id>]   (with -Id a non-gate -Gate such as ask is ignored)'; exit 2 }
-      # -Item a,b: any of them (also a record's MR); -Id with -Gate a,b: the record's gate is one of them (buildy NONE word)
+      # -Item a,b: any of them (also a record's MR); -Id with -Gate a,b: the record's gate is one of them (buildy NONE word); -Id alone (no kit gate): the record's own item / task scopes it
       $wantMrs = @(Split-KitList $Mrs | ForEach-Object { ConvertTo-MrRef $_ }); $items = @(Split-KitList $Item); $gates = @(Split-KitList $Gate)
       $wantTasks = @($items | ForEach-Object { NormTask $_ } | Where-Object { $_ })
       $imap = if ($items.Count) { @(Get-KitItemTaskMap) } else { @() }   # a run item <-> its task: one answer counts for both
@@ -1896,7 +1896,7 @@ function Invoke-Decide {
           $rec = $_; $recTasks = @($imap | Where-Object { ($_.run -in @($rec.run, '*')) -and (($_.agent -and $_.agent -eq $rec.agent) -or $rec.item -in $_.items) } | ForEach-Object { $_.tasks }); $itemOk = -not $items.Count -or $rec.item -in $items -or ($rec.task -and $rec.task -in $wantTasks) -or @($recTasks | Where-Object { $_ -in $wantTasks }).Count -or ($rec.task -and $rec.task -in @($imap | Where-Object { ($_.run -in @($rec.run, '*')) -and ($_.agent -in $items -or @($_.items | Where-Object { $_ -in $items }).Count) } | ForEach-Object { $_.tasks })) -or @(@($rec.mrs) + @($rec.branches) | Where-Object { $_ -and $_ -in $items }).Count -or
             ($rec.gate -eq 'scope' -and @($items | Where-Object { $bt = $_ -split '[/_.-]'; @("$($rec.task)", "$($rec.item)" | Where-Object { $_.Length -ge 6 -and $_ -in $bt }).Count }).Count)   # an item's scope word serves its branch
           $mrOk = -not $wantMrs.Count -or -not @($wantMrs | Where-Object { $_ -notin @($rec.mrs) }).Count
-          $gateOk = if ($Id) { $rec.id -eq $Id -and ($rec.gate -or $Item -or $wantMrs.Count) -and $(if ($gates.Count -gt 1) { $rec.gate -in $gates } else { -not $rec.gate -or $Gate -notin $kitGates -or $rec.gate -eq $Gate }) } else { $rec.gate -in $gates }
+          $gateOk = if ($Id) { $rec.id -eq $Id -and ($rec.gate -or $Item -or $wantMrs.Count -or (($rec.item -or $rec.task) -and $Gate -notin $kitGates)) -and $(if ($gates.Count -gt 1) { $rec.gate -in $gates } else { -not $rec.gate -or $Gate -notin $kitGates -or $rec.gate -eq $Gate }) } else { $rec.gate -in $gates }
           $gateOk -and $itemOk -and $mrOk })
       foreach ($d in $found) {
         # a standing rule is the owner's approved word for proof / scope waivers only (never deploy, prod, data, customer-visible: Test-KitRuleSensitive)

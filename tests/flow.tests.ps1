@@ -112,9 +112,9 @@ $rid = if ($rec -match 'RECORDED (dec-[a-z0-9-]+)') { $Matches[1] }
 $wm = Px $O decide check -Gate deploy -Mrs 'grp/api!8' | Out-String; $null = Px $O decide check -Gate merge -Item hx; $c3 = $LASTEXITCODE
 $wu = Px $O decide check -Gate deploy -Id $rid -Use -Agent op1 | Out-String; $wv = Px $O decide check -Gate deploy -Item hx | Out-String; $c4 = $LASTEXITCODE
 $aid = (Px $O decide ask -Run w1 -Agent X1 -Item A2 -Context 'T1 is tested' -Question 'Close T1?' -Options 'A: close — testers stop on it','B: keep — it stays in test' -Recommend A | Out-String) -replace '(?s).*DECISION (\S+) pending.*', '$1'
-$null = Px $O decide answer -Id $aid -Answer 'A, close it'; $wl = Px $O decide check -Gate close -Id $aid -Item A2 | Out-String; $null = Px $O decide check -Gate deploy -Id $aid; $c6 = $LASTEXITCODE
+$null = Px $O decide answer -Id $aid -Answer 'A, close it'; $wl = Px $O decide check -Gate close -Id $aid -Item A2 | Out-String; $null = Px $O decide check -Gate deploy -Id $aid; $c6 = $LASTEXITCODE; $wIdOnly = Px $O decide check -Id $aid | Out-String
 $null = Px $O decide record -Gate deploy -Item hx -Question q -Answer y -Source chat -Agent opsy; $c7 = $LASTEXITCODE
-Expect 'decide record/check: none, an agent -By / -Agent refused; found by MR (group/repo!n too), gate-bound, used once; an answered ask by -Id + its item only' ("$c1$c2$c3$c4$c6$c7" -eq '121112' -and $nw -match 'NO-WORD' -and $rid -and (Get-Content $gcf -Raw) -match "$rid RECORDED" -and
+Expect 'decide record/check: none, an agent -By / -Agent refused; found by MR (group/repo!n too), gate-bound, used once; an answered ask by -Id alone (its own item scopes it), never for a kit gate' ($wIdOnly -match "^WORD $aid" -and"$c1$c2$c3$c4$c6$c7" -eq '121112' -and $nw -match 'NO-WORD' -and $rid -and (Get-Content $gcf -Raw) -match "$rid RECORDED" -and
   $wm -match "WORD $rid .*Go \(Recommended\). by owner via askuser" -and $wu -match "WORD $rid" -and $wv -match 'used by op1' -and $wl -match "WORD $aid .*close it")
 $sid = (Px $O decide record -Gate deploy -Item stg -Mrs 'api!9' -Question q -Answer y -Source chat | Out-String) -replace '(?s).*RECORDED (\S+) .*', '$1'
 $null = Px $O decide check -Gate deploy -Item prd -Mrs 'api!9'; $c5 = $LASTEXITCODE

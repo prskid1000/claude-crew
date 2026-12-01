@@ -19,9 +19,9 @@ asks); a foundation (no human-facing change) has no human testing doc.
 **Load first:** `<kit>/skills/crafty/SKILL.md` and follow its steps 0-9 (step 0 prints your lessons: `bossy.ps1 learn -Read
 -Skill crafty -Phase <your PHASE> -Project <repos>`); `<kit>/skills/envy/SKILL.md` at steps 2 and 5. Then the brief named in your
 task, with anything appended at its bottom and its `<brief>.contracts.md`. The brief wins where they differ.
-**Reads:** AGENTS.md "File inspection" (tool output files too). Evidence links (videos, screenshots): `pokey.ps1
-evidence index <link>` first; frames `unread: run vidy` -> spawn `vidy` (R19) with the task, its testing doc
-and your question; use its report.
+**Reads:** AGENTS.md "File inspection": note a file's facts once, then read ranges; never a whole re-read (tool output files too).
+Evidence links (videos, screenshots): `pokey.ps1 evidence index <link>` first; frames `unread: run vidy` -> spawn `vidy` (R19)
+with the task, its testing doc and your question; use its report.
 
 Non-negotiables:
 - **1. Investigate BEFORE any edit, time-boxed** (crafty step 2; `budget.investigateMinutes`): logic, history, tests (disabled

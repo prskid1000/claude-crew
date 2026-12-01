@@ -10,7 +10,7 @@
   python -X utf8 kitbag.py release [--tag] [--publish]   # next SemVer + notes from Conventional Commits (kitbag_admin.py)
   python -X utf8 kitbag.py faults [next] [--n 3] [--days 7] [--json]   # agents' failed commands -> recurring script-fault items (kitbag_admin.py)
   python -X utf8 kitbag.py sections [--fix] [<file> ...]   # section maps vs `---- <name>:` markers (lint SECTION-*)
-  python -X utf8 kitbag.py budget [show]   # start tokens per role vs START_CAP (lint START-BUDGET); repo and tests totals (INFO)
+  python -X utf8 kitbag.py budget [show]   # start tokens per role vs START_CAP (lint START-BUDGET; + local-only files: WARN START-LOCAL); repo and tests totals (INFO)
   python -X utf8 kitbag.py naming check|next|make|scan|rename ...   # the naming standard: keys, titles, docs, runs, branches (kitbag_naming.py)
   python -X utf8 kitbag.py parity [--json] | parity next [--n 3]   # adapter x verb: native / fallback / gap (lint PARITY; skills/crafty/parity.json); next: cells to close first
   python -X utf8 kitbag.py settings list|explain|set|reset ...   # the registered settings: layers, the one writer (kitbag_settings.py)
@@ -24,9 +24,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L42 paths · L139 state · L187 the one name normaliser (owner 2026-11-25) · L366 kitlog · L495 load · L1012 lint ·
-  L1436 lint command · L1750 audit · L1898 registry · L1959 runOn · L2018 tools · L2106 parity · L2746 arch lint · L3067 prose ·
-  L3323 sections · L3455 budget · L3473 migrate · L3682 plugins · L3841 state lint · L4029 main
+Sections: L42 paths · L139 state · L187 the one name normaliser (owner 2026-11-25) · L366 kitlog · L495 load · L1019 lint ·
+  L1447 lint command · L1761 audit · L1909 registry · L1970 runOn · L2029 tools · L2117 parity · L2757 arch lint · L3078 prose ·
+  L3334 sections · L3466 budget · L3486 migrate · L3695 plugins · L3854 state lint · L4042 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -516,13 +516,20 @@ def split_total(sizes):
     tests = sum(n for f, n in sizes.items() if f.startswith('tests/'))
     return sum(sizes.values()) - tests, tests
 
+def start_local(k):
+    """(local-only skill descriptions, rules/*.local.md) tokens: this machine's files that load at session start too (in start_rows)."""
+    tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
+    skills = sum(tok(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills if is_overlay(k, f'skills/{s}/SKILL.md'))
+    rules = sum(tok(read(osp.join(k.dir, r)) or '') for r in k.local_rules if 'paths' not in frontmatter(k.texts.get(r, '')))
+    return skills, rules
+
 def start_rows(k):
-    """[(role, always, own)]: tokens a role loads at start: always-loaded files + every skill description, then its agent file,
-    its skill and both LESSONS.md sections. Everything else loads later, through a pointer (progressive)."""
+    """[(role, always, own)]: tokens a role loads at start: always-loaded files (CLAUDE.md, AGENTS.md, rules, local rules too) + every
+    skill description, then its agent file, its skill and both LESSONS.md sections. Everything else loads later, through a pointer."""
     tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
     ftok = lambda rel: tok(read(osp.join(k.dir, rel)) or '')   # the file as stored (k.texts inlines CLAUDE.md's @AGENTS.md)
     rules = [f for f in k.files if re.match(r'rules/[^/]+\.md$', f) and not f.endswith('.local.md') and 'paths' not in frontmatter(k.texts.get(f, ''))]
-    always = ftok('CLAUDE.md') + ftok('AGENTS.md') + sum(ftok(r) for r in rules)
+    always = ftok('CLAUDE.md') + ftok('AGENTS.md') + sum(ftok(r) for r in rules) + start_local(k)[1]
     always += sum(tok(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills)
     lessons = k.texts.get('LESSONS.md') or ''
     section_tok = lambda name: tok((re.search(r'^## ' + re.escape(name) + r'\r?\n(.*?)(?=^## |\Z)', lessons, re.S | re.M) or [''])[0])
@@ -1198,10 +1205,14 @@ def lint(k, g=None, org_terms=None):
         bad('PLUMBING-CAP', 'kit', f'{len(plumbing)} plumbing files (cap {cap_p}: LICENSE, .gitignore, .gitattributes, .githooks/*, '
          f'.github/*, settings.json): {", ".join(plumbing)}')
     # ---- token budgets: per role (and devy phase) at start, per file type
+    loc_skills, loc_rules = start_local(k)   # this machine's local-only files: a WARN, the kit's own files: the cap (same on every clone)
     for role, always, own in start_rows(k) + phase_rows(k):
-        if always + own > instr_cap(k.dir, 'start', START_CAP):
-            bad('START-BUDGET', f'agents/{role.split(":")[0]}.md', f'{role} loads {always + own} tokens at start (always-loaded {always} + own {own}; cap '
+        if always + own - loc_skills - loc_rules > instr_cap(k.dir, 'start', START_CAP):
+            bad('START-BUDGET', f'agents/{role.split(":")[0]}.md', f'{role} loads {always + own - loc_skills - loc_rules} tokens at start (kit files: always-loaded {always - loc_skills - loc_rules} + own {own}; cap '
                 f'{START_CAP}): move detail behind a pointer (a doc its skill names at the step that needs it)')
+        elif always + own > instr_cap(k.dir, 'start', START_CAP):
+            print(f'WARN START-LOCAL agents/{role.split(":")[0]}.md: {role} starts at {always + own} tokens with local-only files (skill descriptions {loc_skills}, '
+                  f'rules/*.local.md {loc_rules}; cap {START_CAP}): trim the local rules or the role', file=sys.stderr)
     for ghost in phase_sync(k):
         bad('START-BUDGET', 'workflows/buildy.js', f'{ghost}: kitbag.py PHASES names a phase PH no longer prompts ("PHASE <name> "): update PHASES')
     sizes = {f: size_tokens(k.dir, f) for f in counted}
@@ -3466,6 +3477,8 @@ def cmd_budget(a):
         print(f'{role:10} start {always + own:6} of {START_CAP} (always-loaded {always} + own {own}: phase lessons, entry docs)')
     for role, always, own in start_rows(k):
         print(f'{role:8} start {always + own:6} of {START_CAP} (always-loaded {always} + own {own}) · with every read {reads.get(role, 0)} of {instr_target(KIT_DIR)} (live max {instr_cap(KIT_DIR)})')
+    loc_skills, loc_rules = start_local(k)
+    print(f'INFO always-loaded counts this machine\'s local-only files: skill descriptions {loc_skills} · rules/*.local.md {loc_rules} tokens')
     total, tests = split_total(sizes)
     print(f'INFO repo total {total} tokens · tests {tests} (no cap: agents load per role, then through pointers)')
     return 0

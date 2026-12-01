@@ -32,8 +32,8 @@ Steps (audit runs all; build / fix / docs: 0, 4-6 on what you change, 8-9; setup
    -Name <run>` (exists -> never reuse it: another kitty's), then `& $O board check -Worktree <wt> -Session <yours>` (claims
    it: a clean worktree without a claim gets swept). Busy check:
    `& $O launch -List -Brief` + `& $O board show`: anything running -> no `--fix` on worktrees, board or cleanup, and no pull into
-   the live clone. **Reads:** a file once (top 40 lines, then ranges); its facts go in your notes once; never a whole re-read
-   (tool output files too).
+   the live clone. **Reads:** AGENTS.md "File inspection": note a file's facts once, then read
+   ranges; never a whole re-read (tool output files too).
    **Impact** (before each change): `kitbag.py flow --impact <file | function | 'script verb' | config key | hook | event>` in
    `<wt>`: upstream, downstream, broken chains, cycles; cite it in the change's `Today:` line, run the test areas it lists.
 1. **Setup:** kinds setup / recover start from `bossy.ps1 setup -Check` (SETUP.md): work the MISSING layers in order, run what

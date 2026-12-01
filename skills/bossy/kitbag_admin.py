@@ -13,7 +13,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L22 helpers · L63 setup · L173 config · L405 recover · L550 release · L601 cost · L711 scan · L842 faults ·
-  L1032 popups · L1153 characters · L1188 tools · L1334 org layer
+  L1033 popups · L1154 characters · L1189 tools · L1335 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -867,6 +867,7 @@ FAULT_CLASSES = [
     ('own-script-check', r'^Error: (?!Cannot find module|ENOENT|EACCES|spawn )', r'work[\\/]agents[\\/].*\bnode\s+\S+\.m?js\b|\bnode\s+\S*work[\\/]agents[\\/]\S+\.m?js\b', 'accepted: an agent\'s own node script (in its work/agents folder) threw its own check (a login or capture it expected), nothing the kit runs', ''),
     ('file-locked', r'being used by another process|Device or resource busy|Text file busy', None, '', ''),
     ('json-input', r'JSONDecodeError|is not valid JSON|Unexpected token .* in JSON', None, 'doc: AGENTS.md "Multi-agent work" (JSON read by code: exit code, first 200 chars); lesson crafty: a CLI can print warnings or two JSON documents: raw_decode the first, or read the file it writes', '2026-12-01'),
+    ('jdk-path', r'\b(javac|java|jshell|jar): command not found', None, FAULT_GUARD + 'a bare java / javac / jshell / jar in Git Bash runs as "$JAVA_HOME/bin/<tool>" (PATH can hold the JDK in Windows form)', '2026-12-01'),
     ('not-found', r'command not found|is not recognized as (the name of )?a|No module named', None, '', ''),
     ('probe', r'^(ls|cat|grep|head|tail|wc|find|stat|cd|du|file|diff|cmp|sed|rg):', None, 'accepted: a look at a path that is not there (no fix)', ''),
     ('path-missing', r'No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError', None, 'lesson crafty: a script tests a path it reads first (Test-Path / os.path.isfile) and prints the missing one; kit files: crafty.ps1 dir names them', '2026-12-01'),
