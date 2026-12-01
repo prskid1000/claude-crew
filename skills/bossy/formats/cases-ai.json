@@ -1,0 +1,22 @@
+{
+ "kind": "cases-ai",
+ "doc": "The AI testing doc (Google Doc via devtools.py doc): setup, one row per case with its result and evidence, the matrix line, one row per round. Writer: devtools.py cases render ai.",
+ "title": "Testing doc (AI): {{head}}",
+ "end": "\n",
+ "fields": {
+  "head": { "type": "string" }, "setup": { "type": "text" }, "matrix": { "type": "string" },
+  "cases": { "type": "list", "of": { "id": { "type": "string" }, "type": { "type": "string" }, "steps": { "type": "text" }, "expected": { "type": "text" }, "result": { "type": "string" }, "evidence": { "type": "text" } } },
+  "rounds": { "type": "list", "of": { "round": { "type": "scalar" }, "date": { "type": "string" }, "cases": { "type": "scalar" }, "result": { "type": "string" }, "bugs": { "type": "text" }, "fix": { "type": "string" }, "retest": { "type": "string" } } }
+ },
+ "blocks": [
+  { "id": "setup", "type": "text", "gate": true, "text": "Setup and cleanup: {{setup|n/a — no setup}}." },
+  { "id": "cases-intro", "type": "text", "text": "Cases:" },
+  { "id": "cases", "type": "table", "source": "cases", "keepEmpty": true, "columns": [{ "label": "#", "source": "id" }, { "label": "Type", "source": "type" },
+   { "label": "Steps / API call + payload", "source": "steps" }, { "label": "Expected", "source": "expected" }, { "label": "Result", "source": "result" }, { "label": "Evidence", "source": "evidence" }] },
+  { "id": "matrix", "type": "text", "text": "Matrix: {{matrix|n/a — no qa.matrix variant}}" },
+  { "id": "rounds-intro", "type": "text", "text": "Rounds (one per round, appended):" },
+  { "id": "rounds", "type": "table", "source": "rounds", "keepEmpty": true, "columns": [{ "label": "Round", "source": "round" }, { "label": "Date", "source": "date" },
+   { "label": "Cases run", "source": "cases" }, { "label": "Result", "source": "result" }, { "label": "Bugs found", "source": "bugs" }, { "label": "Fix commit", "source": "fix" }, { "label": "Retest", "source": "retest" }] }
+ ],
+ "destinations": ["gdoc", "file"]
+}

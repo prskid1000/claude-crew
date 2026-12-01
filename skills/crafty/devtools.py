@@ -30,7 +30,7 @@
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L48 config · L104 run · L192 tracker · L378 process · L598 git host · L671 scope · L778 MR · L997 merge · L1330 docs ·
-  L1564 publish · L2132 render · L2720 spec · L3263 plugins · L3277 selftest · L4018 CLI
+  L1564 publish · L2132 render · L2722 spec · L3265 plugins · L3279 selftest · L4020 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -2226,48 +2226,40 @@ def _sids(x):
     return f' [{", ".join(map(str, _as_list(x.get("spec"))))}]' if _as_list(x.get('spec')) else ''
 
 
-def render_cases(c, kind, tid=''):
-    """The goals file, AI doc or human doc (templates.md "Test cases") from one cases spec."""
+def cases_data(c, kind, tid=''):
+    """formats/cases-<goals|ai|human>.json data from one cases spec (templates.md "Test cases")."""
     cases, head = c.get('cases') or [], f'{tid} {c.get("title", "")}'.strip()
     of = lambda cid: [x for x in cases if x.get('check') == cid]
     rnd = c.get('rounds') or []
     if kind == 'goals':
-        row = lambda g, gid: [gid, (g.get('goal') or g.get('expected') or g.get('steps', '')) + _sids(g), g.get('how') or ' · '.join(
+        row = lambda g, gid: {'id': gid, 'goal': (g.get('goal') or g.get('expected') or g.get('steps', '')) + _sids(g), 'how': g.get('how') or ' · '.join(
                               filter(None, [f'UI: {g["steps"]}' if g.get('steps') and g.get('expected') else '', ', '.join(x['id'] for x in of(g['id']))])),
-                              g.get('rule') or g.get('expected', ''), _verdict([x.get('result') for x in of(g['id'])]) if of(g['id']) else '']
-        goals = [row(g, f'G{i} ({g["id"]})') for i, g in enumerate(c.get('checks') or [], 1)] + [row(g, g['id']) for k in ('qualities', 'unchanged') for g in c.get(k) or []]
-        plan = c.get('plan') or {}
-        return '\n\n'.join([f'# Testing goals: {head}', f'Change: {c.get("change", "")}. Repos/MRs: {_cell(c.get("repos", ""))}. Local env: {c.get("env", "none")}, services {_cell(c.get("services", "none"))}.',
-                          '## Goals (what must be true)', 'Before merge (each human check; Q = a stated quality, measured):',
-                          _table(['#', 'Goal', 'How checked', 'Pass rule', 'Result'], goals), '## Test plan (automated)']
-                         + ([f'- {k}: {_cell(v)}' for k, v in plan.items() if v] or ['n/a — no automated test planned']) + ['## Data needed', c.get('data') or 'n/a — no test data needed', '## Reproduction (bugs)', c.get('repro') or 'n/a — not a bug',
-                         '## Rounds', _table(['Round', 'What failed', 'Fix'], [[r.get('round'), r.get('bugs') or 'none', r.get('fix') or ''] for r in rnd])]) + '\n'
+                              'rule': g.get('rule') or g.get('expected', ''), 'result': _verdict([x.get('result') for x in of(g['id'])]) if of(g['id']) else ''}
+        return {'head': head, 'change': str(c.get('change', '')), 'repos': _cell(c.get('repos', '')), 'env': str(c.get('env', 'none')), 'services': _cell(c.get('services', 'none')),
+                'goals': [row(g, f'G{i} ({g["id"]})') for i, g in enumerate(c.get('checks') or [], 1)] + [row(g, g['id']) for k in ('qualities', 'unchanged') for g in c.get(k) or []],
+                'plan': [f'{k}: {_cell(v)}' for k, v in (c.get('plan') or {}).items() if v], 'data': c.get('data') or '', 'repro': c.get('repro') or '',
+                'rounds': [{'round': r.get('round'), 'bugs': r.get('bugs') or 'none', 'fix': r.get('fix') or ''} for r in rnd]}
     if kind == 'ai':
-        rows = [[f'{x["id"]} ({x["check"]})' if x.get('check') else x['id'], x.get('type'), x.get('steps', ''), x.get('expected', '') + _sids(x), x.get('result') or '',
-                 _ev(x['id'], x.get('evidence'))] for x in cases]
-        return '\n\n'.join([f'# Testing doc (AI): {head}', f'Setup and cleanup: {c.get("setup") or "n/a — no setup"}.', 'Cases:',
-                          _table(['#', 'Type', 'Steps / API call + payload', 'Expected', 'Result', 'Evidence'], rows)]
-                         + [f'Matrix: {_cell(c["matrix"]) if c.get("matrix") else "n/a — no qa.matrix variant"}']
-                         + ['Rounds (one per round, appended):', _table(['Round', 'Date', 'Cases run', 'Result', 'Bugs found', 'Fix commit', 'Retest'],
-                            [[r.get(k, '') for k in ('round', 'date', 'cases', 'result', 'bugs', 'fix', 'retest')] for r in rnd])]) + '\n'
+        return {'head': head, 'setup': c.get('setup') or '', 'matrix': _cell(c['matrix']) if c.get('matrix') else '',
+                'cases': [{'id': f'{x["id"]} ({x["check"]})' if x.get('check') else x['id'], 'type': x.get('type'), 'steps': x.get('steps', ''), 'expected': x.get('expected', '') + _sids(x),
+                           'result': x.get('result') or '', 'evidence': _ev(x['id'], x.get('evidence'))} for x in cases],
+                'rounds': [{k: r.get(k, '') for k in ('round', 'date', 'cases', 'result', 'bugs', 'fix', 'retest')} for r in rnd]}
     if kind != 'human':
         raise SystemExit(f'cases render: kind {kind!r}: goals | ai | human')
     areas, hh = {}, human_head()
     for t in c.get('checks') or []:   # a column by its name: '#', *step*, *expect*; the rest stay empty for the run
         st = (f'**No UI trigger** ({t["noUi"]}): ' if t.get('noUi') else '') + t.get('steps', '')
         areas.setdefault(t.get('area') or 'Checks', []).append([t['id'] if h == '#' else st if 'step' in h.lower() else t.get('expected', '') + _sids(t) if 'expect' in h.lower() else '' for h in hh])
-    sw, oos = c.get('switches') or [], c.get('outOfScope') or []
-    return '\n\n'.join([f'# Testing: {c.get("title", "")}', _table(['', ''], [['Tasks', c.get('tasks') or tid], ['Environment', c.get('environment') or ''],
-                      ['Logins', c.get('logins') or ''], ['Test data', c.get('testData') or '']]), '## What changed', c.get('whatChanged') or c.get('change', ''),
-                      '## Before you start / Feature switches'] + (['Set these first, restore them after:', _table(['Setting', 'Where', 'Value'],
-                      [[s.get('setting'), s.get('where', ''), s.get('value', '')] for s in sw])] if sw else ['n/a — no feature switch to set'])
-                     + ['## Checks', ('Do each check in the app as a user would; a screenshot of what you see, every check; network or log JSON'
-                        ' from that action only as extra evidence. "No UI trigger": check the visible effect it names.') if cfg('process.humanDocUiOnly', True) is not False
-                        else 'Do each check as its steps say (UI or API); evidence for every check.']
-                     + [f'{a}:\n\n' + _table(human_head(), r) for a, r in areas.items()]
-                     + ['## Out of scope'] + ([_table(['Item', 'Why'], [[o.get('item'), o.get('why', '')] for o in oos])] if oos else ['n/a — nothing left out'])
-                     + ['## Result (testers)', 'All checks pass -> close the task. A check of this change fails or could not be tested -> failedTesting with the'
-                        ' check ids and why. A defect outside this change -> one [Bug] task under the original ask.']) + '\n'
+    return {'title': str(c.get('title', '')), 'info': [{'k': k, 'v': v} for k, v in (('Tasks', c.get('tasks') or tid), ('Environment', c.get('environment') or ''), ('Logins', c.get('logins') or ''),
+            ('Test data', c.get('testData') or ''))], 'changed': str(c.get('whatChanged') or c.get('change', '')),
+            'switches': [{'setting': s.get('setting'), 'where': s.get('where', ''), 'value': s.get('value', '')} for s in c.get('switches') or []],
+            'uiOnly': cfg('process.humanDocUiOnly', True) is not False, 'cols': list(hh), 'areas': [{'name': a, 'rows': r} for a, r in areas.items()],
+            'oos': [{'item': o.get('item'), 'why': o.get('why', '')} for o in c.get('outOfScope') or []]}
+
+
+def render_cases(c, kind, tid=''):
+    """The goals file, AI doc or human doc (formats/cases-<kind>.json) from one cases spec."""
+    return plugin('docs').render(f'cases-{kind}', cases_data(c, kind, tid))
 
 
 def cases_file(tid, kind):
@@ -2489,27 +2481,36 @@ def task_key(tid):
     return _KEYS[tid]
 
 
+def _line_vals(s, k):
+    """A one-line format's values (fmt_line placeholders), the branch tag."""
+    return {'tag': TAG, **{x: str(v) for x, v in {**s, 'key': k}.items() if v and x in ('type', 'scope', 'change', 'task', 'key', 'code', 'repo') and not isinstance(v, (list, dict))}}
+
+
 def render_title(s):
-    """MR / PR title: a keyed task (naming): `<type>(<scope>): <change> [<KEY>]` (kitbag.py naming make mr) unless mrTitleFormat
-    names {key}; else kit.local.json mrTitleFormat (templates.md kind mr-title)."""
+    """MR / PR title (formats/mr-title.json): a keyed task -> naming `<type>(<scope>): <change> [<KEY>]` (kitbag.py naming make mr)
+    unless mrTitleFormat names {key}; the legacy mrTitleFormat ({type} style) wins over the format when set."""
     k = str(s.get('key') or '') or task_key(s.get('task'))
     fmt = CFG.get('mrTitleFormat') or ''
     if k and '{key}' not in fmt:
         return naming().make('mr', {'type': s.get('type'), 'scope': s.get('scope'), 'summary': s.get('change') or s.get('summary'), 'key': k})
-    return fmt_line(fmt or '{type}({scope}): {change} ({task})', {**s, 'key': k})
+    return fmt_line(fmt, {**s, 'key': k}) if fmt else plugin('docs').render('mr-title', _line_vals(s, k))
+
+
+def commit_data(s):
+    """formats/commit.json data: the subject when naming or the legacy commitFormat makes it, the body rows, trailers."""
+    k = str(s.get('key') or '') or task_key(s.get('task'))   # naming: the MR title's form, <type>(<scope>): <change> [<KEY>]
+    subj = naming().make('mr', {**s, 'summary': s.get('change'), 'key': k}) if k and not CFG.get('commitFormat') else fmt_line(CFG['commitFormat'], {**s, 'key': k}) if CFG.get('commitFormat') else ''
+    body = [{x: c[x] for x in ('text', 'technical') if c.get(x)} for c in s.get('changes') or [] if c.get('text')]
+    return {**_line_vals(s, k), 'subject': subj, 'body': body + ([{'spec': ', '.join(map(str, _as_list(s['specIds'])))}] if _as_list(s.get('specIds')) else []),   # the S-ids this commit builds
+            'trailers': [str(x) for x in s.get('trailers') or []]}
 
 
 def render_commit(s):
-    """Commit message: commitFormat subject, a bullet per change, trailers (e.g. Co-Authored-By) after a blank line."""
-    body = [f'- {c["text"]}' + (f' (`{c["technical"]}`)' if c.get('technical') else '') for c in s.get('changes') or [] if c.get('text')]
-    body += [f'- Spec: {", ".join(map(str, _as_list(s["specIds"])))}'] if _as_list(s.get('specIds')) else []   # the S-ids this commit builds
-    k = str(s.get('key') or '') or task_key(s.get('task'))   # naming: the MR title's form, <type>(<scope>): <change> [<KEY>]
-    subj = naming().make('mr', {**s, 'summary': s.get('change'), 'key': k}) if k and not CFG.get('commitFormat') else fmt_line(CFG.get('commitFormat') or '{type}({scope}): {change}', {**s, 'key': k})
-    return '\n'.join([subj] +([''] + body if body else []) + ([''] + list(s['trailers']) if s.get('trailers') else [])) + '\n'
+    return plugin('docs').render('commit', commit_data(s))
 
 
-def render_mr_body(s):
-    """templates.md "MR spec" from an MR spec; the Local env row from the loop checkpoint when the spec has none."""
+def mr_body_data(s):
+    """formats/mr-body.json data from an MR spec; the Local env row from the loop checkpoint when the spec has none."""
     t = s.get('task') or ''
     url = s.get('taskUrl') or (t and ((_tracker('url', t) or '').strip().splitlines() or [''])[-1])
     ev = '' if s.get('localEnv') or not t else local_pass(t)[1]
@@ -2518,14 +2519,15 @@ def render_mr_body(s):
     rows = [['Checks', ' · '.join(f'{c["name"]} {"✅" if str(c.get("result", "")).upper() in ("PASS", "OK", "0", "") else "❌ " + str(c["result"])}' for c in checks) or 'none'],
             ['Local env', loop], ['Not run', s.get('notRun') or 'nothing'], ['UI', s.get('ui') or 'not a UI change'],
             ['Pure logic', s.get('pureLogic') or 'none'], ['Regression', s.get('regression') or 'not a fix']]
-    risks = [f'- {r["text"]}' for r in s.get('risks') or [] if r.get('text')] + [f'- **Behaviour limits:** {s.get("limits") or "none"}', f'- **Needs after deploy:** {s.get("afterDeploy") or "none"}']
-    sib = s.get('siblings') or []
-    return '\n\n'.join(['## Summary', (f'[{t}]({url}) — ' if t and url else f'{t} — ' if t else '') + str(s.get('summary') or s.get('change') or ''),
-                        '## Changes', '\n'.join(f'- {c["text"]}' + (f' · **Technical:** `{c["technical"]}`' if c.get('technical') else '') for c in s.get('changes') or []) or 'n/a — the spec lists no change',
-                        '## How tested', _table(['Check', 'Result'], rows), '## Risks', '\n'.join(risks), '## Links',
-                        (f'- **Sibling {mr_word()}s:** {", ".join(link_refs(x) for x in sib)} (merge order: producers first)' if sib else f'- **Sibling {mr_word()}s:** none')
-                        + (f' · **Spec S-ids:** {", ".join(map(str, _as_list(s["specIds"])))}' + (f' (v{v})' if (v := spec_rec(t).get('version')) else '')   # one bullet: Links cap
-                           if _as_list(s.get('specIds')) else '')]) + '\n'
+    sp = _as_list(s.get('specIds'))
+    return {'task': t, 'url': url or '', 'summary': str(s.get('summary') or s.get('change') or ''), 'changes': [{x: c[x] for x in ('text', 'technical') if c.get(x)} for c in s.get('changes') or []],
+            'tested': [{'check': a, 'result': b} for a, b in rows], 'risks': [{'text': r['text']} for r in s.get('risks') or [] if r.get('text')]
+            + [{'kind': 'limits', 'value': str(s.get('limits') or '')}, {'kind': 'after', 'value': str(s.get('afterDeploy') or '')}],
+            'mrWord': mr_word(), 'siblings': [link_refs(x) for x in s.get('siblings') or []], 'specIds': [str(x) for x in sp], 'ver': (spec_rec(t).get('version') or '') if sp else ''}
+
+
+def render_mr_body(s):
+    return plugin('docs').render('mr-body', mr_body_data(s))
 
 
 
