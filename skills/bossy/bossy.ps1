@@ -35,9 +35,9 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   backup-local -Out <file> | restore-local -In <file>   local files + .state in one encrypted zip (usage: adapters/setup-check.ps1 header)
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
-Sections: L43 init · L54 board · L269 budget · L299 launch · L543 recover · L632 pause · L643 resume · L710 program · L738 param ·
-  L744 track · L1135 supervise · L1485 report · L1565 audit · L1625 storage · L1628 bugbrief · L1630 cleanup · L1717 learn ·
-  L1746 decide · L1923 health · L1990 setup
+Sections: L43 init · L54 board · L270 budget · L300 launch · L544 recover · L633 pause · L644 resume · L711 program · L739 param ·
+  L745 track · L1136 supervise · L1486 report · L1566 audit · L1626 storage · L1629 bugbrief · L1631 cleanup · L1718 learn ·
+  L1747 decide · L1924 health · L1991 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -218,6 +218,7 @@ switch ($Action) {
   'leave' {
     if ($Status -eq 'stopped') {   # the coordinator stopped a workflow: its agents' rows close (a live session kept them working); leases and checkpoints stay for resume
       if (-not $Run -or $Session -or $Agent) { 'usage: board leave -Run <run> -Status stopped (every open row of a workflow you stopped)'; exit 2 }
+      if (-not (Get-KitActivePause $Run) -and -not $Force) { "refused: no pause covers run $Run (its agents may still work); pause it first, or -Force for a workflow you stopped"; exit 1 }
       $gone = @(All | Where-Object { $_.status -ne 'left' -and $_.run -eq $Run -and "$($_.type)" -ne 'coordinator' })
       foreach ($e in $gone) { Update-BoardEntry $e.file { param($x) $x.status = 'left'; $x | Add-Member -Force NoteProperty stopped (Get-KitStamp); $x | Add-Member -Force NoteProperty closedBy 'workflow stopped'; $x } }
       "left (workflow stopped): $($gone.Count) row(s) of run $Run$(if ($gone.Count) { ": $(@($gone.agent) -join ', ')" }); resume starts them at their last checkpoint"; exit 0

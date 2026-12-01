@@ -560,7 +560,7 @@ function Format-KitMachineTop($Gs, $Nw, $MemPct, $MemFree, $TotalGB, [double]$Fl
   # owner 2026-11-27 (the row fills the width): agents live vs supervise.manyAgents, lane services up, CPU now / 24 h peak, disk written
   # today; from the caller's report ($j, $st: dynamic scope), each tile's source in its tooltip
   # agents live = the board's working agents (owner 2026-12-01: a sweep's empty status rows read 0 / 8 beside 9 on the board); no board field: the status rows
-  $agB = if ($null -ne $j.boardLive) { @($j.boardLive | Where-Object { $_ } | ForEach-Object { "$($_.agent)" }) }
+  $agB = $null; if ($null -ne $j.boardLive) { $agB = @($j.boardLive | Where-Object { $_ } | ForEach-Object { "$($_.agent)" }) }   # an empty board: 0, not the status rows
   $agN = if ($null -ne $agB) { $agB.Count } else { @($j.agents | Where-Object { $_ -and "$($_.name)" -notmatch '\(workflow\)$' -and "$($_.state)" -notmatch '^(FINISHED|STOPPED|CRASHED)' }).Count }; $agCap = [int](Get-KitParam 'supervise.manyAgents')
   $svc = @($st.cpu.svc | Where-Object { $_ }); $up = @($j.resources | Where-Object { $_ -and $_.kind -eq 'env' } | ForEach-Object { "$($_.name)" })
   $lanes = @($svc | Group-Object { ("$_" -split ' · ')[0] } | ForEach-Object { "$($_.Name) $(@($_.Group | Where-Object { $_ -in $up }).Count)/$($_.Count)" })

@@ -3,7 +3,7 @@
 // line to the agent's context; the agent decides continue or a fresh agent and records it (bossy.ps1 board check -Decision). Same
 // record and line as usage.ps1 Get-KitCtxCheckLine (board beat asks it too). Node, not pwsh: it runs after every
 // tool call (~50 ms). Also the event queue: a joined agent's unread board msgs (inboxLines) and, while a pause covers it, the KIT PAUSE line (pauseLine). Usage: node <kit>/skills/bossy/ctx_hook.mjs < hook input. Exit codes: 0 always (a check never blocks a call).
-// Sections: L11 context · L38 events · L76 main
+// Sections: L11 context · L38 events · L79 main
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, openSync, readSync, fstatSync, closeSync, statSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -49,11 +49,14 @@ function rowOf(tf, board) {
 // KIT PAUSE (AGENTS.md "Pause"): every tool call of a live row an open pause covers (lib.ps1 Test-KitPauseCovers), from the pause
 // record's own line; a resumed pause says nothing (its old inbox msg is never pushed again)
 function pauseLine(row, dir) {
-  let ps = []; try { ps = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => json(join(dir, f))).filter((p) => p && p.state !== 'resumed' && p.line) } catch { }
+  let ps = []; try { ps = readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => json(join(dir, f))).filter((p) => p && p.state !== 'resumed') } catch { }
   const run = `${row.run || ''}`, kr = /^(kitty|tidy|kit)-/.test(run)
-  const covers = (p) => (p.agents || []).some((a) => a && a.agent === row.agent) || (p.run === '*' ? !(p.released || []).includes(run) && !(p.kind === 'product' && kr) && !(p.kind === 'kit' && !kr) : !!run && p.run === run)
+  const covers = (p) => !(p.released || []).includes(run) && ((p.agents || []).some((a) => a && a.agent === row.agent && (!a.run || a.run === run)) ||
+    (p.run === '*' ? !(p.kind === 'product' && kr) && !(p.kind === 'kit' && !kr) : !!run && p.run === run))
   const p = ps.filter(covers).sort((a, b) => Date.parse(a.at) - Date.parse(b.at)).pop()
-  return p ? `${p.line}`.split('{session}').join(row.session) : ''
+  if (!p) return ''
+  const line = p.line || `KIT PAUSE from the coordinator (bossy.ps1 pause: ${p.reason || 'pause'}): now: checkpoint, wt commit (WIP, no push), release your leases, then board leave -Session {session} -Status paused`   // a record from before the line field
+  return `${line}`.split('{session}').join(row.session)
 }
 function inboxLines(row, board) {
   const name = `${row.agent}`.toLowerCase().replace(/[^\w.-]/g, '_'), f = join(board, 'inbox', `${name}.jsonl`), pf = join(board, 'inbox', `${name}.pushed`)
