@@ -793,6 +793,21 @@ function New-KitAreaTasks($A, [string]$RunName, [string]$RecFile) {
   if ($bd -and (Test-Path -LiteralPath $bd)) { Write-KitAtomic (Join-Path $bd 'area-tasks.json') (@{ agents = @($map.Keys | ForEach-Object { [ordered]@{ id = $_; task = $map[$_] } }) } | ConvertTo-Json -Depth 4) }
   if ($RecFile -and (Test-Path -LiteralPath $RecFile)) { $r = Read-KitState $RecFile; $r.areaTasks = $map; Write-KitState $RecFile $r }
 }
+# the area subtask of $Task for area $Area (else the calling agent's board area, CLAUDE_AGENT): its task index areaTasks; '' = none
+function Get-KitAreaSubtask([string]$Task, [string]$Area) {
+  $am = (Read-KitState (Get-KitTaskFile $Task)).areaTasks; if (-not $am) { return '' }
+  if (-not $Area -and $env:CLAUDE_AGENT) { $Area = "$(@(Read-KitJsonFiles (Get-KitPath board) | Where-Object { $_.agent -eq $env:CLAUDE_AGENT } | Sort-Object { [string]$_.joined } -Descending)[0].area)" }
+  $sid = if ($Area) { "$(Get-KitMember $am $Area)" } else { '' }; if ($sid -and $sid -ne $Task) { $sid } else { '' }
+}
+# ACT: an area subtask left open while its parent's tracked MRs all merged (agents tracked the parent only); fix: the parent's add with -Area
+function Get-KitSuperviseFlagsAreaTasks([switch]$AutoFix) {
+  $tr = Read-KitTracking
+  foreach ($p in @($tr.tasks.Values | Where-Object { $_.done -and $_.doneAt -and ((Get-Date) - [datetime]$_.doneAt).TotalDays -lt 14 })) {
+    $am = (Read-KitState (Get-KitTaskFile $p.task)).areaTasks; if (-not $am) { continue }
+    foreach ($an in @($am.Keys)) { $sid = "$($am[$an])"; if (-not $sid -or $sid -eq $p.task -or $tr.tasks[$sid]) { continue }
+      [pscustomobject]@{ level = 'ACT'; what = "AREA TASK $sid (area $an of $($p.task)) open: its parent's MRs all merged, the subtask never tracked"; kind = 'AREA TASK'; who = 'tracker'
+        action = "& $($KitCmd.orch) track add -Task $($p.task) -Area $an -Mrs '$(@($p.mrs) -join ',')' (the subtask gets the MRs: Items tick, it promotes)"; problem = "area subtask $sid not tracked"; next = "track add -Task $($p.task) -Area $an" } } }
+}
 # an existing area subtask of $Pt (or of its own parent: some trackers nest one level only) for area $Id: a stored task file whose
 # spec has code $Id under it, else a subtask named exactly $Title or carrying the area marker "— <id> " with "Area <id> of" in its text
 function Find-KitAreaTask($Pt, [string]$Id, [string]$Title) {

@@ -26,7 +26,7 @@ Expect-Each $capR 'caps: #' @('declOff', 'verb', 'noVerb', 'unsupported', 'cfgOf
 
 # tags parity (owner 2026-11-24): every tracker has verb labels (add + remove) or the description fallback, every git host mr.labels or
 # the body line; the fallback writes / reads a Tags line; no kit state tags (dec-keep-kit); tracker retag dry run + apply + resume
-Set-JsonFile (Join-Path $k 'skills/crafty/kit.local.json') @{ naming = @{ products = @{ SHOP = 'Shop' }; areas = @{ CAT = 'Catalogue' } } }
+Set-JsonFile (Join-Path $k 'skills/crafty/kit.local.json') @{ naming = @{ products = @{ SHOP = 'Shop' }; areas = @{ CAT = 'Catalogue' } }; steps = @{ tags = @{ kind = 'on'; area = 'on'; product = 'on'; repo = 'on'; flow = 'on' } } }   # tags default off (owner 2026-12-01): the on path
 $tagR = & { . (Join-Path $k 'skills/crafty/lib.ps1')
   foreach ($af in 'tracker-clickup', 'tracker-jira', 'tracker-azure', 'tracker-linear', 'tracker-youtrack', 'github', 'gitlab', 'gitea', 'bitbucket', 'azure-devops') { . (Join-Path $k "skills/crafty/adapters/$af.ps1") }
   $o = [ordered]@{}; $natT = 'azure clickup github gitlab jira jira-server linear none youtrack'; $natH = 'azure gitea github gitlab'   # README "Adapters": native; the rest fall back

@@ -17,7 +17,7 @@ Outputs: the picked areas and why, per area its time and pass count (a failed or
  pass / fail for the working files' tree (logs/kit-tests-areas.jsonl: the pre-push impact gate reads it). No git hook runs it: the agent runs the touched areas before it
  commits and pushes; -Full runs from supervise -AutoFix while idle, every kitTests.fullEveryDays, else -Set essential once per changed tree, a stamped tree skipped (adapters/kit-admin.ps1). One setup per area: a new case
  joins the area that builds its setup, as a table row.
-Exit codes: 0 pass · 1 a check failed or a TEST-DUP · 2 usage error, a wide run refused, no pick.
+Exit codes: 0 pass · 1 a check failed or a TEST-DUP · 2 usage error, a wide run refused, no pick · 3 queued 60 min behind another run (QUEUED-SKIP): nothing ran.
 #>
 param([string[]]$Area = @(), [ValidateSet('', 'essential', 'extended', 'all')][string]$Set = '', [switch]$Slow, [switch]$Full, [switch]$Detail, [switch]$Detached)
 $ErrorActionPreference = 'Stop'
@@ -154,7 +154,8 @@ if ($lockDir) {
     else { foreach ($si in 1..$par) { try { $runLocks = @([IO.File]::Open((Join-Path $lockDir "run.lock.$si"), 'OpenOrCreate', 'ReadWrite', 'None')); $slotNo = $si; break } catch {} }
       if ($slotNo) { break } }
     if (-not $lockTold) { $lockTold = $true; "kit-tests: queued: $(if ($wide) { "a wide run waits for all $slotTop slots" } else { "all $par slots busy" }) ($(@(1..$slotTop | ForEach-Object { "$(Get-Content -LiteralPath (Join-Path $lockDir "run.lock.$_.holder") -ErrorAction SilentlyContinue)".Trim() } | Where-Object { $_ }) -join '; '))" }
-    if (((Get-Date) - $lockAt).TotalMinutes -gt 60) { 'kit-tests: other runs held the slots 60 min: stopped, rerun later'; exit 2 }
+    $qMax = if ("$env:KIT_TESTS_QUEUE_MINUTES" -match '^\d+(\.\d+)?$') { [double]$env:KIT_TESTS_QUEUE_MINUTES } else { 60 }   # env: tests only
+    if (((Get-Date) - $lockAt).TotalMinutes -gt $qMax) { "kit-tests: QUEUED-SKIP other runs held the slots $qMax min: nothing ran, rerun later"; exit 3 }
     Start-Sleep -Seconds 2 }
   foreach ($si in $(if ($wide) { 1..$slotTop } else { $slotNo })) { "pid $PID, $(Split-Path $PSScriptRoot), since $((Get-Date).ToString('HH:mm:ss'))" | Set-Content -LiteralPath (Join-Path $lockDir "run.lock.$si.holder") }
   "kit-tests: $(if ($wide) { "all $slotTop slots (wide run, alone)" } else { "slot $slotNo of $par" }), queue wait $([int]((Get-Date) - $lockAt).TotalSeconds) s"

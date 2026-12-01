@@ -385,6 +385,8 @@ def tag_scan(cfg):
 
     kind / product tag or keep an area / wave tag; fix: crafty.ps1 tracker retag <ids> [-DryRun] (supervise WATCH TAGS)."""
     out, tr, d = [], (read_tracking() or {}).get('tasks') or {}, kit_path('tasks')
+    if not {'kind', 'area', 'product'} & set(tag_groups(cfg)):   # tagging off (steps.tags.*): no tag rule to check
+        return out
     for fn in sorted(os.listdir(d)) if osp.isdir(d) else []:
         x = state_read(osp.join(d, fn)) if fn.endswith('.json') else None
         tid = str((x or {}).get('task') or '')

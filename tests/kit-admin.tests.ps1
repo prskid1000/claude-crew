@@ -124,6 +124,10 @@ $pkGate = if ($pkP -match 'for area\(s\) (.+?): pwsh') { (@($Matches[1] -split '
 $pkNm = @($pkFa['tests/naming.tests.ps1']); $pkKx = @($pkFa['skills/crafty/kit.example.json'])
 Expect "kit-admin: flow --impact-diff picks a hub's changed function's areas, a test file's area, a kit.example.json key's areas; the push gate asks that pick (hub $($pkHub -join ',') · test $($pkNm -join ',') · key $($pkKx -join ',') · gate same $($pkGate -eq ((@($pkJ.areas) | Sort-Object) -join ',')))" ($pkHub -contains 'guard' -and $pkHub.Count -le 20 -and @($pkJ.why -match '^skills/crafty/crafty\.ps1: hub \(\d+ areas').Count -and $pkNm -contains 'naming' -and $pkNm.Count -le 10 -and $pkKx.Count -and $pkKx.Count -le 10 -and $pkGate -eq ((@($pkJ.areas) | Sort-Object) -join ','))
 git -C $kc checkout -q main; git -C $kc branch -qD kit/pick
+# kitty-kit-5: no merge-base (no origin/main): the working-tree diff against HEAD, with a WARN; never exit 2
+Add-Content (Join-Path $kc 'tests/naming.tests.ps1') '# probe2'; $nbO = @(& $py -X utf8 $KT flow $kc --impact-diff --base no/such --json 2>&1); $nbC = $LASTEXITCODE; git -C $kc checkout -q -- tests/naming.tests.ps1
+$nbJ = try { $nbO[-1] | ConvertFrom-Json } catch { $null }
+Expect "kit-admin: flow --impact-diff with no merge-base picks from the working-tree diff (exit $nbC, $($nbJ.base), $(@($nbJ.areas) -join ','))" ($nbC -eq 0 -and @($nbJ.why)[0] -match '^WARN no merge-base with no/such' -and @($nbJ.areas) -contains 'naming' -and $nbJ.changed -eq 1)
 # weekly (kitTests.fullEveryDays): idle + no green full run within the days -> one detached full run; read once; one try a day;
 # a green run within the week -> none; a week old -> due again (catch-up), unless the tree is green-stamped (unchanged kit); health names the last green and the last run
 $nf = Join-Path $root 'weekly.ps1'; Set-Content $nf @'
@@ -161,8 +165,11 @@ $lfn = (Get-KitFullTestsState).log; $cutAt = { param($t) @{ at = $t.ToString('o'
 & $cutAt (Get-KitBootTime).AddMinutes(-5); $o4 = @(Invoke-KitWeeklyTests $false); $s4 = Get-Content $sf -Raw | ConvertFrom-Json
 & $cutAt (Get-Date).AddMinutes(-5); $o5 = @(Invoke-KitWeeklyTests $false)
 "cut:$(-not $o4.Count -and $s4.read -and $s4.cut -eq 'machine restart' -and ((Get-Date) - [datetime]$s4.at).TotalHours -ge 24 -and $o5.Count -eq 1 -and $o5[0] -match 'no total \(crashed\)')"; "cut detail: $($o4 -join ' ') | $($o5 -join ' ')"
+# kitty-kit-5: 60 min in the kit-tests queue (exit 3, QUEUED-SKIP) = skipped, due again; never a crash
+& $cutAt (Get-Date).AddMinutes(-5); 'kit-tests: QUEUED-SKIP the other run held the queue 60 min: nothing ran, rerun later' | Set-Content $lfn; $o6 = @(Invoke-KitWeeklyTests $false); $s6 = Get-Content $sf -Raw | ConvertFrom-Json
+"queued:$($o6.Count -eq 1 -and $o6[0] -match 'skipped, queued behind' -and $o6[0] -notmatch 'crash' -and $s6.cut -eq 'queued' -and ((Get-Date) - [datetime]$s6.at).TotalHours -ge 24)"; "queued detail: $($o6 -join ' ')"
 '@; $ng = @(pwsh @np $nf (Join-Path $kc 'skills/crafty/lib.ps1') (Join-Path $kc 'skills/bossy/adapters/kit-admin.ps1') 2>&1)
-Expect-Each $ng 'kit-admin: weekly full kit tests: #' 'busy', 'read', 'week', 'manual', 'other', 'cut', 'ess' -Show 10
+Expect-Each $ng 'kit-admin: weekly full kit tests: #' 'busy', 'read', 'week', 'manual', 'other', 'cut', 'queued', 'ess' -Show 10
 $env:KIT_TESTS_SNAPSHOT = $snap; git -C $kc reset -q --hard $base
 # release: the next SemVer from Conventional Commits
 $rel = & $py -X utf8 $KT release 2>&1 | Out-String

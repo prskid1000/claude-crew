@@ -1717,17 +1717,21 @@ def cmd_impact_diff(kit, flags):
     (pick_areas; tests/kit-tests.ps1 with no -Area runs them)."""
     base = flags.get('--base') or 'origin/main'
     rc, mb, err = git(kit, 'merge-base', 'HEAD', base, timeout=20)
-    if rc:
-        print(f'flow --impact-diff: no merge-base with {base}: {err[:200]}', file=sys.stderr)
-        return 2
+    mb, fb = mb.strip(), []
+    if rc:   # no base ref (a fresh clone, no fetch): the working-tree diff against HEAD, said once (kitty-kit-5)
+        if git(kit, 'rev-parse', '--verify', 'HEAD', timeout=20)[0]:
+            print(f'flow --impact-diff: no merge-base with {base} and no HEAD: {err[:200]}', file=sys.stderr)
+            return 2
+        mb, fb = 'HEAD', [f'WARN no merge-base with {base} ({err.strip()[:120]}): picked from the working-tree diff against HEAD']
+        base = f'HEAD (no {base})'
     changed = sorted(set(git(kit, '-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', mb)[1].split('\n') +
                          git(kit, '-c', 'core.quotepath=off', 'ls-files', '--others', '--exclude-standard')[1].split('\n')) - {''})
     if not changed:
-        print(json.dumps({'base': base, 'changed': 0, 'areas': [], 'why': [], 'receipt': ''}) if '--json' in flags else f'impact-diff: nothing changed since {base}')
+        print(json.dumps({'base': base, 'changed': 0, 'areas': [], 'why': fb, 'receipt': ''}) if '--json' in flags else f'impact-diff: nothing changed since {base}')
         return 0
     k = load(kit)
     data, texts = page_data(k, []), {f: k.texts.get(f, '') for f in k.files}
-    fa, why, down = {}, [], []
+    fa, why, down = {}, list(fb), []
     for f in changed:
         r = impact(data, f, 1, texts)
         fa[f], w = pick_areas(kit, data, texts, f, mb, r)

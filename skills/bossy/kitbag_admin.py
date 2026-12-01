@@ -12,8 +12,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L22 helpers · L63 setup · L173 config · L405 recover · L550 release · L601 cost · L711 scan · L842 faults ·
-  L1033 popups · L1154 characters · L1189 tools · L1335 org layer
+Sections: L22 helpers · L63 setup · L173 config · L406 recover · L551 release · L602 cost · L712 scan · L843 faults ·
+  L1034 popups · L1155 characters · L1190 tools · L1336 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -39,7 +39,7 @@ def example_of(ex_rel):
         return {k: v for k, v in (ex or {}).items() if k != 'localFiles'}, err
     return ((ex or {}).get('localFiles') or {}).get(ex_rel[len('localFiles:'):]), err
 # example value IS the default: --fill may write it
-SAFE_DEFAULTS = {'kitAudit.everyDays', 'cleanup.maxBrowserProfiles', 'supervise.ramActPct', 'supervise.minDiskFreeGB',
+SAFE_DEFAULTS = {'cleanup.maxBrowserProfiles', 'supervise.ramActPct', 'supervise.minDiskFreeGB',
     'build.mavenOffline', 'gate.heapMinGB'}
 PLACEHOLDER = re.compile(r'<[^>]+>|/path/to|example\.(com|app)|your[- ]', re.I)
 def pwsh(script, *a, timeout=120, stdin=''):
@@ -192,6 +192,7 @@ def cmd_config(kit, fill, ack=False):
             else: out('ACT', 'CONFIG-FILE', loc_rel, 'no example to compare with')
             continue
         changed = False
+        regs = {key for f, sec in ((PARAMS_JSON, 'params'), (STEPS_JSON, 'steps')) for key in ((load_json(osp.join(OWN, f))[0] or {}).get(sec) or {})}   # their defaults live there, not in the example
         for p in key_paths(ex):
             if any(p.startswith(m + '.') for m in USER_MAPS):
                 continue
@@ -211,7 +212,7 @@ def cmd_config(kit, fill, ack=False):
                 out('ACT', 'CONFIG-TYPE', f'{loc_rel} {p}', f'is {type(lv).__name__}, expected {type(ev).__name__} (as in {osp.basename(ex_rel)})')
         for p in key_paths(loc):
             top = p.split('.')[0]
-            if get(ex, p) is None and p not in documented and f'`{p}' not in doc and not any(p.startswith(m + '.') for m in USER_MAPS) \
+            if get(ex, p) is None and p not in documented and p not in regs and f'`{p}' not in doc and not any(p.startswith(m + '.') for m in USER_MAPS) \
               and top not in ('default', 'browser', 'keepFreeGB') and not under_documented(p, documented):
                 out('WARN', 'CONFIG-UNKNOWN', f'{loc_rel} {p}', 'key not in the example nor README "Configuration": a typo, or an undocumented key a script reads?')
         # deploy.triggers: a key = an env, its group (<key>-*) or a repo; one matching nothing never gives the standing word
