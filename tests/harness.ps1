@@ -125,10 +125,17 @@ function Save-GitRepo($Dir, $Message) { if (-not (Test-Path "$Dir/.git")) { git 
 # a direct area run never reuses a finished suite's snapshot (an in-process kit-tests run leaves the variable set: stale copies, retro 1709)
 $snapOwner = if ($env:KIT_TESTS_SNAPSHOT) { "$(Get-Content -LiteralPath (Join-Path $env:KIT_TESTS_SNAPSHOT '.owner') -ErrorAction SilentlyContinue)".Trim() }
 if (-not ($snapOwner -match '^\d+$' -and (Get-Process -Id ([int]$snapOwner) -ErrorAction SilentlyContinue))) { if ($env:KIT_TESTS_SNAPSHOT) { Write-Warning "harness: snapshot $env:KIT_TESTS_SNAPSHOT has no live suite: a fresh one for this run" }; $env:KIT_TESTS_SNAPSHOT = Join-Path $env:TEMP 'src'; $null = New-Item -ItemType Directory -Force $env:KIT_TESTS_SNAPSHOT; Set-Content -LiteralPath (Join-Path $env:KIT_TESTS_SNAPSHOT '.owner') $PID }
+# $src/$Rel copied as git stores it: an installed kit's agents/*.md carry the person's rendered grants (kittools smudge, ', mcp__x'):
+# dropped as the filter's clean fallback does (kitbag_admin.py tools_filter), else test repos commit them and show agent files modified
+function Copy-TestSourceFile([string]$Rel, [string]$To) {
+  $s1 = Join-Path $src $Rel
+  if (($Rel -replace '\\', '/') -match '^agents/[^/]+\.md$') { [IO.File]::WriteAllText($To, ([IO.File]::ReadAllText($s1) -replace '(?m)^(tools:[^\r\n]*?)(?:,\s*mcp__[\w*-]+)+(?=\r?$)', '$1')) }
+  else { Copy-Item -LiteralPath $s1 $To -Force }
+}
 function Get-TestSnapshotFile([string]$Rel) {   # the snapshot's copy of $src/$Rel, made on first use (parallel areas: first rename wins)
   $sf = Join-Path $env:KIT_TESTS_SNAPSHOT $Rel; if (Test-Path -LiteralPath $sf) { return $sf }
   $s1 = Join-Path $src $Rel; if (-not (Test-Path -LiteralPath $s1 -PathType Leaf)) { return $null }
-  $null = New-Item -ItemType Directory -Force (Split-Path $sf); $tf = "$sf.$PID.tmp"; Copy-Item -LiteralPath $s1 $tf -Force
+  $null = New-Item -ItemType Directory -Force (Split-Path $sf); $tf = "$sf.$PID.tmp"; Copy-TestSourceFile $Rel $tf
   try { [IO.File]::Move($tf, $sf) } catch { Remove-Item -LiteralPath $tf -Force -ErrorAction SilentlyContinue }; $sf
 }
 # files a test or a kit script writes in place: copied, never linked (a write through a hard link changes every area's kit)
@@ -160,7 +167,7 @@ function Remove-TestKit($k) {
 }
 # every tracked kit file copied to $To (no git)
 function Copy-KitTree([string]$To) {
-  foreach ($f in @(git -C $src ls-files)) { $s1 = Join-Path $src $f; if (Test-Path $s1) { $d = Join-Path $To (Split-Path $f); New-Item -ItemType Directory -Force $d | Out-Null; Copy-Item $s1 $d -Force } }
+  foreach ($f in @(git -C $src ls-files)) { $s1 = Join-Path $src $f; if (Test-Path $s1) { $d = Join-Path $To (Split-Path $f); New-Item -ItemType Directory -Force $d | Out-Null; Copy-TestSourceFile $f (Join-Path $d (Split-Path $f -Leaf)) } }
 }
 # Copy-KitTree into <Dir>/.claude as a git repo (one commit on main) with the bare <Dir>/origin.git; -Push: main pushed + fetched
 # (a shared clone of one such repo per suite run, made on first use: no second copy of every file into git objects)
