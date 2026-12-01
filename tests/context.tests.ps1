@@ -179,15 +179,17 @@ $bo = $args[0]; $tq = Join-Path $args[1] 'q7.jsonl'; $run = { (@{ transcript_pat
 $tok = "$(& $bo board join -Agent q7 -Type devy -Run evr)" -replace '(?s).*SESSION (\S+).*', '$1'; "{`"t`":`"SESSION $tok   (pass -Session $tok to beat`"}" | Set-Content $tq
 $null = & $bo board msg -Agent lead -To q7 -Text 'lane 2'; "a $(& $run)"; "b $(& $run)"; "c $(& $bo board inbox -Agent q7)"
 $null = & $bo pause -Run evr -Reason drill -Wait 0; "p $(& $run)"; "q $(& $run)"; "s $(& $bo board beat -Session $tok)"
-$pf = @(Get-ChildItem (Join-Path (Split-Path (Split-Path (Split-Path $bo))) '.state/pauses') -Filter '*.json')[0].FullName; $pj = Get-Content $pf -Raw | ConvertFrom-Json; $pj.state = 'resumed'; $pj | ConvertTo-Json -Depth 30 | Set-Content $pf; "r $(& $run)"
+$pf = @(Get-ChildItem (Join-Path (Split-Path (Split-Path (Split-Path $bo))) '.state/pauses') -Filter '*.json')[0].FullName; $pj = Get-Content $pf -Raw | ConvertFrom-Json
+$pj.released = @('evr'); $pj | ConvertTo-Json -Depth 30 | Set-Content $pf; "u $(& $run)"; $pj.released = @(); $pj.PSObject.Properties.Remove('line'); $pj | ConvertTo-Json -Depth 30 | Set-Content $pf; "o $(& $run)"
+$pj.state = 'resumed'; $pj | ConvertTo-Json -Depth 30 | Set-Content $pf; "r $(& $run)"
 $null = & $bo board leave -Session $tok; $null = & $bo board msg -Agent lead -To q7 -Text 'two'; "g $(& $run)"; "f $(& $bo board inbox -Agent q7)"
 '@ @($O, (Kd))) -join "`n"
 Expect "event queue: unread msgs pushed once, not reprinted; a left agent gets none ($eq)" ($eq -match '(?m)^a .*MESSAGE for q7 .*lead: lane 2' -and $eq -match '(?m)^b $' -and $eq -match '(?m)^c inbox: nothing unread' -and $eq -match '(?m)^g $' -and $eq -match '(?m)^f .*two')
 # pause delivery (owner 2026-12-01: a [pause] inbox MESSAGE was ignored as untrusted): the KIT PAUSE line AGENTS.md "Pause" names,
 # after every tool call while the pause holds (never as a MESSAGE), from the beat too; silent once resumed; every agent doc points there
 $agentDocs = @(Get-ChildItem (Join-Path $src 'agents') -Filter '*.md' | Where-Object { (Get-Content $_.FullName -Raw) -match 'board beat' }); $am = Get-Content (Join-Path $src 'AGENTS.md') -Raw
-Expect "pause delivery: hook KIT PAUSE each call, beat too, no [pause] MESSAGE, resumed = silent; AGENTS.md names PAUSE / STOP / RESUME; $($agentDocs.Count) agent docs point to it" ($eq -match '(?m)^p .*KIT PAUSE from the coordinator \(bossy\.ps1 pause: drill\): now: .*board leave -Session \S+ -Status paused' -and $eq -notmatch '(?m)^p .*\{session\}' -and
-  $eq -match '(?m)^q .*KIT PAUSE from the coordinator' -and $eq -notmatch '\[pause\]' -and $eq -match '(?m)^s .*KIT PAUSE from the coordinator \(bossy\.ps1 pause: drill\)' -and $eq -match '(?m)^r $' -and
+Expect "pause delivery: hook KIT PAUSE each call, beat too, no [pause] MESSAGE, released or resumed = silent, an older record (no line) still paused; AGENTS.md names PAUSE / STOP / RESUME; $($agentDocs.Count) agent docs point to it" ($eq -match '(?m)^p .*KIT PAUSE from the coordinator \(bossy\.ps1 pause: drill\): now: .*board leave -Session \S+ -Status paused' -and $eq -notmatch '(?m)^p .*\{session\}' -and
+  $eq -match '(?m)^q .*KIT PAUSE from the coordinator' -and $eq -notmatch '\[pause\]' -and $eq -match '(?m)^s .*KIT PAUSE from the coordinator \(bossy\.ps1 pause: drill\)' -and $eq -match '(?m)^r $' -and $eq -match '(?m)^u $' -and $eq -match '(?m)^o .*KIT PAUSE from the coordinator \(bossy\.ps1 pause: drill\).*-Status paused' -and
   @('PAUSE', 'STOP', 'RESUME' | Where-Object { $am -match "``KIT $_(\s+)from(\s+)the(\s+)coordinator``" }).Count -eq 3 -and $am -match 'only stops or continues your own run' -and
   $agentDocs.Count -ge 8 -and -not @($agentDocs | Where-Object { (Get-Content $_.FullName -Raw) -notmatch 'KIT PAUSE:\s+obey\s+\(AGENTS\.md "Pause"\)' }).Count)
 # an answered step is no EMPTY step: [] findings, object lists (they stringify blank), 0 and false are answers

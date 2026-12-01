@@ -31,7 +31,7 @@
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L49 config · L104 run · L192 tracker · L387 process · L609 git host · L682 scope · L789 MR · L1008 merge · L1342 docs ·
-  L1576 publish · L2143 render · L2752 spec · L3296 plugins · L3310 selftest · L4059 CLI
+  L1576 publish · L2144 render · L2753 spec · L3297 plugins · L3311 selftest · L4060 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -1790,9 +1790,10 @@ def _warn_earlier(where, earlier):
 
 def own_part(md, name):
     """QUALITY's text: the heading naming the task ('### X2 — <name>') to the next of its level, + checklist lines; else all."""
-    nm, ls = (lambda s: re.sub(r'^\S+ [—–-] ', '', re.sub(r'[\s*_`\\]+', ' ', s or '').strip().lower())), (md or '').split('\n')   # 'Web — x' = 'X2 — x'
+    nm, ls = (lambda s: re.sub(r'^\S+ [—–-] ', '', re.sub(r'[\s*_`\\]+', ' ', s or '').strip().lower())), (md or '').split('\n')
     hs, n = [(i, len(m[1]), nm(m[2])) for i, ln in enumerate(ls) if (m := re.match(r'\s*(#+)\s+(.*)', ln))], nm(name)
-    hit = next(((i, lv) for i, lv, h in hs if len(n) > 8 and len(h) > 8 and (n in h or h in n)), None)
+    hit = max(((h == n, len(h), i, lv) for i, lv, h in hs if len(n) > 8 and len(h) > 8 and (n in h or h in n)), default=None)
+    hit = hit and hit[2:]
     if not hit:
         return md or ''
     end = next((i for i, lv, _ in hs if i > hit[0] and lv <= hit[1]), len(ls))

@@ -241,8 +241,9 @@ q = lambda tm: [x[:40] for x in d.case_gaps(ai, None, tm) if x.startswith('the t
 print('ALL', q(md), 'OWN', q(d.own_part(md, 'Web — Rebuild preview')), 'NONE', q(d.own_part(md, 'Not here')))
 d.QUALITY_OK = 'X3 is another task'; print('WAIVED', q(md)); open(sys.argv[2], 'w').write('# AI\n'); d.note_quality_ok(sys.argv[2]); d.note_quality_ok(sys.argv[2])
 print('NOTE', open(sys.argv[2]).read().count('waived (--quality-ok):** X3 is another task'))
+print('BEST', d.own_part('### X1 — Label print\na\n### X2 — Label print fix\nb\n', 'Web — Label print fix').split('\n')[0])
 '@)
 $qOut = & $py -X utf8 $qPy (Split-Path $DT) $qAi 2>&1 | Out-String
-Expect "QUALITY: a shared description counts only the task's own section + checklist; --quality-ok waives it, noted once ($($qOut.Trim() -replace '\s+', ' '))" ($qOut -match "ALL \[`"the task states '10', '2'" -and $qOut -match "OWN \[`"the task states '2'[^,]*\] NONE \[`"the task states '10', '2'" -and $qOut -match 'WAIVED \[\]' -and $qOut -match 'NOTE 1')
+Expect "QUALITY: a shared description counts only the task's own section + checklist; --quality-ok waives it, noted once ($($qOut.Trim() -replace '\s+', ' '))" ($qOut -match "ALL \[`"the task states '10', '2'" -and $qOut -match "OWN \[`"the task states '2'[^,]*\] NONE \[`"the task states '10', '2'" -and $qOut -match 'WAIVED \[\]' -and $qOut -match 'NOTE 1' -and $qOut -match 'BEST ### X2')
 Remove-TestKit $k
 Complete-Tests
