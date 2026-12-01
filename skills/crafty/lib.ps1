@@ -244,7 +244,7 @@ $__trType = ([string]$(if ($env:KIT_TRACKER_TYPE) { $env:KIT_TRACKER_TYPE } else
 $__trTag = [string](Get-KitSetting 'tracker.branchTag' "$((Get-KitMember $script:KitVocab.trackers $__trType).branchTag)")
 $__repos = Get-KitValue 'reposRoot' $__ws
 function Get-KitWtKitRoot { Join-Path $__ws '.kit-worktrees' }
-# wt new's root: the first one; the kit's own worktree under a product's CLAUDE.md / AGENTS.md would load it (12k tokens a kitty session)
+# wt new's root: the first one; a kit worktree under a product's CLAUDE.md would load it (12k tokens)
 function Get-KitWtRootFor([string]$Repo) {
   $fp = { [IO.Path]::GetFullPath($args[0]).TrimEnd('\', '/') }; $root = @($KitConf.WorktreeRoots)[0]; $ws = & $fp $KitConf.Workspace
   if ((& $fp $Repo) -eq (& $fp $KitConf.Kit)) { for ($up = & $fp $root; $up.Length -gt $ws.Length -and $up.StartsWith($ws, 'OrdinalIgnoreCase'); $up = Split-Path $up) {
@@ -527,7 +527,7 @@ function New-KitLease([string]$Agent, [string]$Session = '', [int]$OwnerMinutes 
 $script:KitLiveCache = @{}
 function Get-KitGateLedger { Get-KitPath build-gate }   # one <pid>.json per running gated command (crafty.ps1 gate)
 function New-KitGateMutex { [Threading.Mutex]::new($false, ($env:KIT_GATE_MUTEX ?? 'Global\claude-build-gate')) }
-# a check of the agent runs: a gated build / test (running or queued) or a browser.mjs session (agents/<id>/busy-<pid>.json); envy: a use
+# an agent's check runs: a gated build / test (running or queued) or a browser.mjs session (busy-<pid>.json); envy: a use
 function Test-KitAgentBusy([string]$Agent) {
   if (-not $Agent) { return $false }; $gl = Get-KitGateLedger
   [bool]@(@(Read-KitJsonFiles $gl) + @(Read-KitJsonFiles (Join-Path $gl 'queue')) | Where-Object { "$($_.owner)" -eq $Agent -and (Test-KitPid $_.pid $_.start) }).Count -or
@@ -1498,7 +1498,7 @@ function Find-KitSimilarTasks([string]$Name, [string]$List, [string]$Parent, [st
       $n = @($w | Where-Object { $_ -in $me2 }).Count; $lo = [math]::Max(2, [math]::Min($w.Count, $me2.Count))
       if ($n -ge 2 -and $n / $lo -ge $min) { [pscustomobject]@{ id = "$($x.id)"; name = $x.name; score = [math]::Round($n / $lo, 2) } } }) | Sort-Object score -Descending
 }
-# ---- ask bugs: ONE open QA collector [Bug] per ask across agents; each source owns a "[kit:bug:<key>]" section; known signatures = duplicates
+# ---- ask bugs: ONE open QA collector [Bug] per ask; a "[kit:bug:<key>]" section per source; known signatures = duplicates
 function ConvertTo-KitBugNorm([string]$Text) { ((("$Text" -replace '\\(.)', '$1') -replace '/\d+(?=/|\b)', '/{id}') -replace '\s+', ' ').ToLower().Trim() }
 # a whole signature in a text (vector.py:120 is not in vector.py:1205)
 function Test-KitBugSig([string]$Hay, [string]$Sig) { $q = ConvertTo-KitBugNorm $Sig; $q.Length -ge 6 -and $Hay -match "(?<![\w.:-])$([regex]::Escape($q))(?![\w/:-])" }
