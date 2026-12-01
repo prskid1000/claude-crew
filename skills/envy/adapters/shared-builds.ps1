@@ -378,7 +378,7 @@ function Wait-Room([string]$e, $s) {
     while ($true) {
       $m = Get-SysMem; $cpu = if ($small) { 0 } else { Get-SysCpu }; $avail = Get-GateAvailGB $m   # a small start (localEnv.cpuSmallStartSec) never waits for CPU
       $ramOk = Test-GateStart ($avail - $need) $keep ((Get-Date) - $t0).TotalMinutes $m.TotalGB; $cpuOk = $cpu -lt $script:CpuMax
-      if ($ramOk -and $cpuOk) { $roomOk = $true; return }
+      if ($ramOk -and $cpuOk) { if ($cpu0) { try { Add-KitParamObs 'localEnv.cpuWaitMinutes' ((Get-Date) - $cpu0).TotalMinutes } catch { } }; $roomOk = $true; return }   # a busy CPU that calmed down: how long it stayed busy
       $for = if ($ramOk) { 'CPU' } else { 'RAM' }
       if ($ramOk) { if (-not $cpu0) { $cpu0 = Get-Date } } else { $cpu0 = $null }   # CPU only delays: cpuWaitMinutes of busy CPU in a row, then it starts
       if (-not $cpu0 -and $tk) { Remove-Item -LiteralPath $tk -Force -ErrorAction SilentlyContinue; $tk = $null }   # waiting for RAM: out of the CPU queue
@@ -387,7 +387,7 @@ function Wait-Room([string]$e, $s) {
       $lastF = Join-Path (StartQueueDir) 'last.admit'; $last = try { Get-Content -LiteralPath $lastF -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }
       $spaced = -not $last -or ((Get-Date) - [datetime]$last.at).TotalSeconds -ge [math]::Min(60.0, [double]$last.cost)   # busy CPU: one big start at a time
       if ($cpu0 -and $mine -and $spaced -and ((Get-Date) - $cpu0).TotalMinutes -ge $script:CpuWaitMin) {
-        Write-KitAtomic $lastF (@{ at = (Get-KitStamp stored (Get-Date)); cost = $cost } | ConvertTo-Json -Compress)
+        Write-KitAtomic $lastF (@{ at = (Get-KitStamp stored (Get-Date)); cost = $cost } | ConvertTo-Json -Compress); try { Add-KitParamObs 'localEnv.cpuWaitMinutes' ((Get-Date) - $cpu0).TotalMinutes '' 'timeout' } catch { }
         "$(Get-Date -Format 'HH:mm:ss') [$e] CPU $cpu% for $($script:CpuWaitMin) min (localEnv.cpuWaitMinutes), first in the CPU queue (start ~$([int]$cost) s): starting $($s.name) anyway"; $roomOk = $true; $by = 'cpu-queue'; return }
       $eta = if ($cpu0) { $cpu0.AddMinutes($script:CpuWaitMin) } else { $until }
       if ($marked -ne $for) { Update-State $e { param($x) $v = $x.services[$s.name]; $v.status = 'waiting'; $v.waitFor = $for; $v.waitPid = $PID; $v.waitStart = Get-KitPidStart $PID; $v.waitSince = (Get-KitStamp stored $t0); $v.waitUntil = (Get-KitStamp stored $eta) }; $marked = $for }
@@ -536,4 +536,61 @@ srv.on('error', (e) => { if (e.code === 'EAFNOSUPPORT' && host === '::') { up('0
 '@
   if (-not (Test-Path -LiteralPath $f) -or (Get-Content -LiteralPath $f -Raw) -ne $js) { New-Item -ItemType Directory -Force (Split-Path $f) | Out-Null; Set-Content -LiteralPath $f $js -NoNewline -Encoding utf8 }
   $f
+}
+# ---- restore plan (moved from envy.ps1 at its token cap; envy.ps1 Invoke-RestoreDb / restore use it; every envy test kit loads this file)
+# what a restore to mark $m changes (read-only): the row flashback plan, the tables whose structure changed (binlog DDL) and how
+# each comes back (the slices of a mark at or after $m taken before that DDL; created after $m: dropped; renamed: renamed back)
+function Get-RestorePlan([string]$e, $m, [string[]]$schemas, [string]$tag) {
+  if (SnapOn $e) { return Get-SnapRestorePlan $e $m $schemas }
+  $st = Read-State $e; $to = Get-DbPos $e
+  $p = Invoke-DbFlashback $e -From $m.pos -To $to -Schemas $schemas -Skip @($st.undone)
+  $p.to = $to; $p.steps = @(); $p.drops = @(); $p.objects = @(); $p.objectDrops = @(); $p.renames = @(@($p.ddl | Where-Object { $_.kind -eq 'rename' }) | Sort-Object { DbPosKey $_.at } -Descending)
+  $p.fallback = @($p.fallback | Where-Object { $_ })
+  $later = @($st.marks | Where-Object { $_ -and $_.slices -and -not (Test-DbPosBefore $_.pos $m.pos) } | Sort-Object { DbPosKey $_.pos })
+  $first = @{}; foreach ($d in @($p.ddl | Where-Object { $_.table -and $_.kind -ne 'object' })) { $k = "$($d.schema).$($d.table)"; if (-not $first[$k]) { $first[$k] = $d } }
+  # views / routines / triggers / events changed after the mark: back to the oldest later mark's definitions, else dropped when created after it
+  $objFirst = [ordered]@{}; foreach ($d in @($p.ddl | Where-Object { $_.kind -eq 'object' -and $_.table -notlike 'kit_cg_*' })) { $k = "$($d.object):$($d.schema).$($d.table)"; if (-not $objFirst[$k]) { $objFirst[$k] = $d } }
+  # a schema dropped after the mark (then created again) changed all its tables and objects then, with no per-object DDL
+  $dbAt = @{}; foreach ($d in @($p.ddl | Where-Object { $_.kind -eq 'database' -and $_.sql -match '(?i)^\s*(/\*.*?\*/\s*)?DROP\s' })) { if (-not $dbAt[$d.schema]) { $dbAt[$d.schema] = $d } }
+  $byDb = { param($d) $x = $dbAt[$d.schema]; if ($x -and (Test-DbPosBefore $x.at $d.at)) { $x } }
+  $objBy = [ordered]@{}
+  foreach ($k in $objFirst.Keys) {
+    $d = $objFirst[$k]; $x = & $byDb $d; $at = if ($x) { $x.at } else { $d.at }
+    $mk = @($later | Where-Object { $_.slices.objects -and -not (Test-DbPosBefore $at $_.pos) })[0]
+    if ($mk) { if (-not $objBy[$mk.name]) { $objBy[$mk.name] = @{ mark = $mk.name; dir = $mk.slices.dir; names = @() } }; $objBy[$mk.name].names += $k }
+    elseif ($x) { $p.warnings = @($p.warnings) + "$k : its schema was dropped / created after the mark ($($x.at)), no mark kept its definition: left as it is now" }
+    elseif ($d.op -eq 'CREATE' -and $d.sql -notmatch '(?i)^\s*CREATE\s+OR\s+REPLACE') { $p.objectDrops = @($p.objectDrops) + $k }
+    else { $p.warnings = @($p.warnings) + "$k : changed after the mark ($($d.op) at $($d.at)) and no mark kept its definition: left as it is now" }
+  }
+  $p.objects = @($objBy.Values)
+  $cover = @{}
+  foreach ($k in $first.Keys) {
+    $d = $first[$k]; $tb = ($k -split '\.', 2)[1]; $x = & $byDb $d; if ($x) { $d = $x }
+    $mk = @($later | Where-Object { $tb -in @($_.slices.tables) -and -not (Test-DbPosBefore $d.at $_.pos) })[0]   # the oldest mark kept before that DDL
+    if ($mk) { $cover[$k] = $mk.name; continue }
+    if ($d.kind -eq 'create') { $p.drops = @($p.drops) + $k; continue }
+    if (@($p.renames | Where-Object { $_.to -eq $k }).Count) { continue }   # renamed into place: renamed back
+    $why = @($later | Where-Object { -not (Test-DbPosBefore $d.at $_.pos) -and @($_.slices.unknown).Count } | ForEach-Object { "$($_.name): the migrations' tables were not found" })
+    $p.fallback = @(@($p.fallback | Where-Object { $_.table -ne $k }) + @{ table = $k; why = "structure changed after the mark ($($d.kind) at $($d.at)) and no mark kept its slice$(if ($why) { " ($($why -join '; '))" }): it keeps today's structure" })
+  }
+  foreach ($mk in @($later | Sort-Object { DbPosKey $_.pos } -Descending)) {   # newest first: each step = the structure at that mark
+    $tabs = @(foreach ($k in @($cover.Keys | Sort-Object)) {
+        if (($k -split '\.', 2)[1] -notin @($mk.slices.tables)) { continue }
+        $after = @($p.ddl | Where-Object { "$($_.schema).$($_.table)" -eq $k -and -not (Test-DbPosBefore $_.at $mk.pos) })
+        if ($after.Count) { $k }
+      })
+    if ($tabs.Count) { $p.steps = @($p.steps) + @{ mark = $mk.name; dir = $mk.slices.dir; tables = $tabs } }
+  }
+  $p.bytes = [long](@($later | ForEach-Object { [long]$_.slices.bytes }) | Measure-Object -Sum).Sum
+  $p
+}
+function RestorePlanText($p) {
+  $t = @($p.tables.Keys | Sort-Object | ForEach-Object { $c = $p.tables[$_]; "  $_ : $($c.insert) insert(s) -> delete, $($c.update) update(s) -> back, $($c.delete) delete(s) -> back in" })
+  @($(if ($p.snapshot) { "snapshot: $($p.snapshot)" } else { "rows: $($p.statements) change(s) undone in $(@($p.tables.Keys).Count) table(s)" })) + $t +
+    @($p.renames | ForEach-Object { "structure: $($_.to) renamed back to $($_.schema).$($_.table)" }) +
+    @($p.steps | ForEach-Object { "structure: $(@($_.tables) -join ', ') back to mark $($_.mark) (its CREATE text + slices)" }) +
+    @($p.drops | ForEach-Object { "structure: $_ dropped (created after the mark)" }) +
+    @($p.objects | ForEach-Object { "objects: $(@($_.names) -join ', ') back to mark $($_.mark)" }) + @($p.objectDrops | ForEach-Object { "objects: $_ dropped (created after the mark)" }) +
+    @($p.fallback | ForEach-Object { "FALLBACK $($_.table) : $($_.why) -> seed" }) +
+    @($p.warnings | ForEach-Object { "WARN $_" }) + @($p.refused | ForEach-Object { "REFUSED $_" })
 }

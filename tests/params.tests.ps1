@@ -199,8 +199,8 @@ r['params'].update({'x.waitSec': 'config default=5 unit=s', 'y.port': 'config ti
 out = []; kb.params_lint(k, lambda c, w, m: out.append(c + ' ' + m.split(':')[0])); print('norule:' + '|'.join(sorted(o for o in out if 'NORULE' in o)) + ':' + str(len(kb.nosrc_warns(k))))
 [r['params'].pop(x) for x in ('x.waitSec', 'y.port', 'z.n')]; json.dump(r, open(p, 'w', encoding='utf-8'))   # later checks see the kit's own keys
 open(kb.kit_path('param-state', True), 'w').write('{"byKey": {"supervise.stuckMinutes": {"_": {"value": 7}}}, "pins": {"idle.graceMinutes|": {"value": 9}}}')
-kb.run([sys.executable, '-c', 'pass'], param='audit.authTimeoutSec'); kb.run([sys.executable, '-c', 'exit(3)'], param='audit.probeTimeoutSec')
-print('pyobs:' + ','.join(sorted(json.loads(x).get('key') for x in open(kb.log_file('params'), encoding='utf-8') if 'audit.' in x)))
+kb.run([sys.executable, '-c', 'pass'], param='audit.authTimeoutSec'); kb.run([sys.executable, '-c', 'exit(3)'], param='audit.probeTimeoutSec'); kb.run(f'"{sys.executable}" -c pass', param='reports.commandTimeoutSec', shell=True)
+print('pyobs:' + ','.join(sorted(json.loads(x).get('key') for x in open(kb.log_file('params'), encoding='utf-8') if 'audit.' in x or 'reports.' in x)))
 print('read:' + ','.join(str(kb.kit_param(x)) for x in ('supervise.stuckMinutes', 'idle.graceMinutes', 'flow.gitTimeoutSec')))
 '@
 $rj = "$k/skills/bossy/params.registry.json"; $rg = Get-Content $rj -Raw | ConvertFrom-Json -AsHashtable; $rg.Remove('_literals'); Undo-TestKitLink $rj; $rg | ConvertTo-Json -Depth 5 | Set-Content $rj   # no baseline yet
@@ -209,7 +209,7 @@ Expect "lint: an unregistered key, a literal other than the registry default ($(
 Expect "lint: tunable literals WARN over the baseline; --ratchet records them; a new one warns again ($(@($lr -match '^(warn|ratchet|again):') -join ' '))" ($lr -contains 'warn:a.ps1 1 tunable literal(s)|b.py 2 tunable literal(s)|c.mjs 1 tunable literal(s)' -and $lr -contains 'ratchet:0' -and $lr -contains 'again:b.py' -and $lr -contains 'zero:3')
 $nr = node --input-type=module -e "import { kitParam } from '$("$k/skills/crafty/kit-config.mjs" -replace '\\', '/' -replace '^([A-Za-z]):', 'file:///$1:')'; console.log([kitParam('$($k -replace '\\', '/')', 'supervise.stuckMinutes'), kitParam('$($k -replace '\\', '/')', 'idle.graceMinutes')].join(','))" 2>&1
 Remove-Item "$k/.state/params.json" -ErrorAction SilentlyContinue   # later checks start without these values
-Expect "lint PARAM-NORULE: a numeric config key without tier=behaviour, a learned one without src; learned values and pins reach python and node readers ($(@($lr -match '^(norule|read):')) node $nr)" ($lr -contains 'norule:PARAM-NORULE x.waitSec|PARAM-NORULE z.n:1' -and $lr -contains 'read:7.0,9.0,20.0' -and $lr -contains 'pyobs:audit.authTimeoutSec' -and "$nr" -eq '7,9')
+Expect "lint PARAM-NORULE: a numeric config key without tier=behaviour, a learned one without src; learned values and pins reach python and node readers ($(@($lr -match '^(norule|read):')) node $nr)" ($lr -contains 'norule:PARAM-NORULE x.waitSec|PARAM-NORULE z.n:1' -and $lr -contains 'read:7.0,9.0,20.0' -and $lr -contains 'pyobs:audit.authTimeoutSec,reports.commandTimeoutSec' -and "$nr" -eq '7,9')
 $qr = Join-Path (Kd) 'qg'; foreach ($x in 'A1', 'B1') { $null = New-Item -ItemType Directory -Force "$qr/r1/$x", "$qr/r0"; '{}' | Set-Content "$qr/r1/$x/results.json" }; 'r' | Set-Content "$qr/r1/A1/report.md"
 $qg = pwsh -NoProfile -Command ". '$O'; Get-KitQaRunGap '$qr/r1'; Get-KitQaRunGap '$qr/r0'"
 Expect "tidy digest: QA reports are per item; the items without one named, an empty run said ($qg)" ("$qg" -eq ', no report: B1 , no item tested')
@@ -225,6 +225,13 @@ Invoke-Track run -Detail; "t1:$($global:st.t1)"
 Expect 'track: an open MR moves an Open task to review; merged 60+ min = LAG, held = HOLD only' ($lg -match "DONE t1: status 'Open' -> review" -and $lg -match 't1:for review' -and $lg -match "LAG t3: all MRs merged at \d\d:\d\d, status still 'for review'" -and $lg -notmatch 'LAG t[24]' -and $lg -match 'HOLD t2' -and $lg -match 'HOLD t4')
 $hl = pwsh -NoProfile -Command ". '$O'; `$s = @{ acts = @('a') }; Add-KitActObs `$s @('a', 'b') (Get-Date); foreach (`$l in 'LAG h: x', 'ATTENTION h: no testing-doc link', 'ATTENTION h: w!1 closed', 'LAG g: x') { Test-KitHeldLine `$l h }"
 Expect "supervise: only a NEW ACT (b) paces fast; a held task's LAG / no-doc line dropped, others kept ($hl)" ("$hl" -eq 'b True True False False')
+# PARAM-HOT: Get-KitParam builds the small effective copy (no obs); node and python take it while the state is unchanged; a state write rebuilds it
+$hs = TkPath $k param-state -Create; $hf = Join-Path (TkPath $k cache -Create) 'params-hot.json'; & $J @{ byKey = @{ 'idle.graceMinutes' = @{ _ = @{ value = 4.6; obs = @(1, 2) } } } } $hs
+$hg = pwsh -NoProfile -Command ". '$(Lib)'; Get-KitParam idle.graceMinutes 10"; $hj = Get-Content $hf -Raw
+$hn = node --input-type=module -e "import { paramHot } from '$("$k/skills/crafty/kit-config.mjs" -replace '\\', '/' -replace '^([A-Za-z]):', 'file:///$1:')'; console.log(paramHot(process.argv[1], process.argv[2])?.byKey['idle.graceMinutes']._.value)" $hs $hf 2>&1
+$hp = & $py -X utf8 -c "import sys; sys.path.insert(0, sys.argv[1]); sys.argv = ['x']; import kitbag as kb; print(((kb.param_hot() or {}).get('byKey') or {}).get('idle.graceMinutes'))" "$k/skills/bossy" 2>&1
+& $J @{ byKey = @{ 'idle.graceMinutes' = @{ _ = @{ value = 5.5; obs = @(1, 2) } } } } $hs; $hg2 = pwsh -NoProfile -Command ". '$(Lib)'; Get-KitParam idle.graceMinutes 10"; Remove-Item $hs, $hf -ErrorAction SilentlyContinue
+Expect "params PARAM-HOT: readers take the small effective copy, rebuilt on a state write ($hg $hn $hp $hg2)" ("$hg" -eq '4.6' -and $hj -notmatch 'obs' -and "$hn" -eq '4.6' -and "$hp" -match '4\.6' -and "$hg2" -eq '5.5')
 # ---- moved here for the per-file test caps: browser.mjs exit release, kitParam, ports (pokey)
 if (Use-BrowserKit) {
   $relf = Join-Path (Kd) 'released.txt'

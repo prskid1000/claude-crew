@@ -26,8 +26,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L43 paths · L140 state · L188 the one name normaliser (owner 2026-11-25) · L367 kitlog · L496 load · L1065 lint ·
-  L1493 lint command · L1807 audit · L1960 registry · L2021 runOn · L2080 tools · L2168 parity · L2862 arch lint · L3183 prose ·
-  L3292 code · L3485 sections · L3617 budget · L3638 migrate · L3847 plugins · L4011 state lint · L4199 main
+  L1493 lint command · L1807 audit · L1960 registry · L2021 runOn · L2080 tools · L2168 parity · L2872 arch lint · L3193 prose ·
+  L3302 code · L3495 sections · L3627 budget · L3648 migrate · L3857 plugins · L4021 state lint · L4209 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -1824,11 +1824,11 @@ def stdout_is_file():
         return False
 
 
-def run(cmd, cwd=None, timeout=60, stdin='', param=''):
+def run(cmd, cwd=None, timeout=60, stdin='', param='', shell=False):
     """(exit code, stdout, stderr); 124 = timeout, 127 = not runnable. param=<key>: its duration is that param's observation (src=elapsed)."""
     t0 = time.monotonic()
     try:
-        p = subprocess.run(cmd, cwd=cwd, input=stdin, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout)
+        p = subprocess.run(cmd, cwd=cwd, input=stdin, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout, shell=shell)
         if param and p.returncode == 0:   # a fast failure says nothing about the timeout
             param_obs(param, time.monotonic() - t0, unit='s')
         return p.returncode, (p.stdout or '').strip(), (p.stderr or '').strip()
@@ -2613,12 +2613,22 @@ def param_spec(s):
     w = str(s).split()
     return dict([('how', w[0] if w else '')] + [tuple((x.split('=', 1) + [''])[:2]) for x in w[1:]])
 
+def param_hot():
+    """lib.ps1 Read-KitParamHot's small copy of the param state when built from the state as it is now (src = write time in .NET ticks | size), else None."""
+    try:
+        s = os.stat(kit_path('param-state'))
+        h = load_json(osp.join(kit_path('cache'), 'params-hot.json'))[0] or {}
+        return h if h.get('src') == f'{s.st_mtime_ns // 100 + 621355968000000000}|{s.st_size}' else None
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 def kit_param(key):
     """A param as lib.ps1 Get-KitParam (no context): KIT_PARAM_<KEY>, a settings-layer pin, a param pin, learned (params.learning on), else the registry default."""
     cfg = local_config(KIT_DIR, 'kit.local.json')
     pin = os.environ.get('KIT_PARAM_' + re.sub(r'\W', '_', key).upper()) or next((v for v in config_values(cfg, key) if isinstance(v, (int, float, str)) and v != ''), None)
     if pin is None:
-        st = load_json(kit_path('param-state'))[0] or {}
+        st = param_hot() or load_json(kit_path('param-state'))[0] or {}
         pin = ((st.get('pins') or {}).get(key + '|') or {}).get('value')
         if pin is None and next(iter(config_values(cfg, 'params.learning')), 'on') != 'off':
             pin = (((st.get('byKey') or {}).get(key) or {}).get('_') or {}).get('value')

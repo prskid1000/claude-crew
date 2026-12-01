@@ -22,9 +22,9 @@ DB parts (docs/reference/adapters.md): db.engine = adapters/db-engines.ps1 (kind
   (db.cascadeGuard) = adapters/db-presets.ps1; tenants.model = adapters/tenant-models.ps1 + tenant-schema.ps1 (kind tenant-model);
   db.migrations.tool / migrations.tool = crafty/adapters/<tool>.ps1 (kind migration); db.rollback = any tool command, or the tool's
   name for its tag / rollback (only with db.restoreVia tool-then-kit or restore -UseToolRollback).
-Sections: L36 config · L244 state · L291 layer drops · L366 leases · L477 code · L488 migrations ·
-  L491 migration tool (kind migration; crafty/adapters/<tool>.ps1) · L643 shared builds · L763 hooks · L837 marks · L1021 seed ·
-  L1088 processes · L1444 daemon · L1925 cleanup · L1997 verbs
+Sections: L36 config · L244 state · L291 layer drops · L366 leases · L478 code · L489 migrations ·
+  L492 migration tool (kind migration; crafty/adapters/<tool>.ps1) · L644 shared builds · L764 hooks · L838 marks · L967 seed ·
+  L1034 processes · L1395 daemon · L1876 cleanup · L1948 verbs
 #>
 #Requires -Version 7
 $__envyArgs = @($args); if ($__envyArgs.Count -and "$($__envyArgs[0])" -eq 'localenv') { $__envyArgs = @($__envyArgs | Select-Object -Skip 1) }   # agents repeat the old action word: envy.ps1 localenv mark
@@ -180,7 +180,7 @@ function LanIp {
 function Expand-Placeholders([string]$t, [string]$e, $s, [string]$dir, [string]$artifact) {
   if (-not $t) { return $t }
   $wt = if ($s.repo) { (EnvRepos $e)[(RepoOf $e $s)].wt } else { '' }
-  if ($t -match '\{aot\}') {   # the AOT cache once a training run wrote it (services[].aotUse, default the JDK 24+ option), else nothing
+  if ($t -match '\{aot\}') {   # the AOT cache once a training run wrote it (services[].aotUse, default: the JDK 24+ option)
     $af = AotFile $artifact; $t = $t.Replace('{aot}', $(if ($af -and (Test-Path -LiteralPath $af)) { $(if ($s.aotUse) { [string]$s.aotUse } else { '-XX:AOTCache="{aotFile}"' }).Replace('{aotFile}', $af) } else { '' }))
   }
   if ($artifact -and $t.Contains('{javaArgs}')) {   # services[].classpathFile: the argfile of the release being started (its own artifact + libraries)
@@ -267,7 +267,7 @@ function Update-State([string]$e, [scriptblock]$Change) {
     if ($__json -ceq $__was -and (Test-Path $f)) { return }   # nothing changed: no write (the loop calls this every tick)
     $__json | Set-Content "$f.tmp" -Encoding utf8
     for ($i = 0; ; $i++) { try { [IO.File]::Move("$f.tmp", $f, $true); break } catch [IO.IOException], [UnauthorizedAccessException] { if ($i -ge 100) { throw }; [Threading.Thread]::Sleep(50) } }   # an open reader (Windows: access denied) blocks the rename; a real wait
-    try { foreach ($k in 'leases', 'holds') {   # leases.jsonl: every lease / hold that came or went (docs/reference/leases.md); never fails a write
+    try { foreach ($k in 'leases', 'holds') {   # leases.jsonl: each lease / hold that came or went (docs/reference/leases.md); never fails a write
       foreach ($n in @($__state[$k].Keys | Where-Object { -not $__had.ContainsKey("$k|$_") })) { $l = [hashtable]::new($__state[$k][$n]); if (-not $l.agent) { $l.agent = $n }; Write-KitLeaseLog acquire env $e $l }
       foreach ($hk in @($__had.Keys | Where-Object { $_ -like "$k|*" -and -not $__state[$k].ContainsKey($_.Substring($k.Length + 1)) })) { $l = [hashtable]::new($__had[$hk]); if (-not $l.agent) { $l.agent = $hk.Substring($k.Length + 1) }; Write-KitLeaseLog release env $e $l $script:EnvLeaseWhy[$hk] }
     } } catch {}
@@ -430,11 +430,12 @@ function Wait-Leases([string]$e, [string[]]$services, [string[]]$repos, [string[
       if ($o.who.Count -and -not $script:LeaseWait0) { $script:LeaseWait0 = Get-Date }   # one clock per train
       if ($x.train) { $x.train.waitingFor = @($o.who); $x.train.waitSince = $(if ($script:LeaseWait0) { Get-KitStamp stored $script:LeaseWait0 }) }
     }
-    if (-not $o.who.Count) { & $logWait; return }
+    if (-not $o.who.Count) { if ($w0 -and $lw -eq $script:LeaseMin) { Add-KitParamObs 'localEnv.leaseMinutes' ((Get-Date) - $w0).TotalMinutes }; & $logWait; return }   # holders let go: how long it took
     $held = @(@($held) + @($o.who) | Select-Object -Unique); if (-not $w0) { $w0 = Get-Date }; $waited = ((Get-Date) - $script:LeaseWait0).TotalMinutes; $on = @(@($services) + @($repos) | Where-Object { $_ }) -join ', '
     $busy = $waited -ge $lw -and $waited -lt $lx -and @($o.who | Where-Object { Test-LeaseBusy $e $_ }).Count   # a check runs or the lease is in use: no swap under it
     if ($waited -ge $lw -and -not $busy) {
       if (Test-LateRequests $e) { & $logWait; return }   # they join first (Run-Train): holders are told once, for the full set
+      if ($lw -eq $script:LeaseMin -and $lw -gt 0) { Add-KitParamObs 'localEnv.leaseMinutes' $waited '' 'timeout' }
       Send-LeaseNotice $e $o.who "deploy of $on starting (a train waited $([int]$waited) min, leaseMinutes $lw$ln): pause your checks there; resume after 'deploy done'"
       $script:Preempted = @(@($script:Preempted) + @($o.who) | Select-Object -Unique)
       "[$e] told $($o.who -join ', ') after $([int]$waited) min: deploying while their leases stay"
@@ -603,7 +604,7 @@ function Get-MergedWhy([string]$d, [string]$branch, [string]$sha, [string]$targe
   $mr = try { @(Get-MergedMrs $d $branch $target | Where-Object { $_.sha -and ($_.sha -eq $sha -or $(git -C $d cat-file -e "$($_.sha)^{commit}" 2>$null; if ($LASTEXITCODE) { git -C $d fetch -q origin $_.sha 2>$null }; git -C $d merge-base --is-ancestor $sha $_.sha 2>$null; $LASTEXITCODE -eq 0) -or (Test-KitRebasedCopy $d $sha $_.sha)) })[0] } catch { $null }
   if ($mr) { "merged into $target (MR $($mr.iid))" }
 }
-function Sync-Repo([string]$e, $r, [object[]]$layers, [switch]$NoFetch, [string]$Base, [switch]$KeepRunning) {   # -Base: a target commit (restore), else origin/<target>; -KeepRunning: no train restarts them (lane resync)
+function Sync-Repo([string]$e, $r, [object[]]$layers, [switch]$NoFetch, [string]$Base, [switch]$KeepRunning) {   # -Base: a target commit (restore), else origin/<target>; -KeepRunning: no train restart (lane resync)
   Ensure-Worktree $e $r
   Sync-DepLinks $e $r
   $d = $r.wt
@@ -634,7 +635,7 @@ function Sync-Repo([string]$e, $r, [object[]]$layers, [switch]$NoFetch, [string]
   # services[].prepare: a local-only edit of the env worktree after every sync (a build cache path, ...): committed on localenv/<env>, never pushed
   foreach ($s in EnvServices $e | Where-Object { $_.prepare -and $_.repo -and (RepoOf $e $_) -eq $r.name }) {
     $sd = SvcDir $e $s; $cd = if ($KitIsWindows) { "cd /d `"$sd`"" } else { "cd `"$sd`"" }
-    $code = Invoke-Shell "$cd && $(Expand-Placeholders ([string]$s.prepare) $e $s $sd '')" (LogFile $e "$($s.name)-build") (EnvVars $e $s) ([int](Get-KitParam 'localEnv.prepareTimeoutSec'))
+    $swp = [Diagnostics.Stopwatch]::StartNew(); $code = Invoke-Shell "$cd && $(Expand-Placeholders ([string]$s.prepare) $e $s $sd '')" (LogFile $e "$($s.name)-build") (EnvVars $e $s) ([int](Get-KitParam 'localEnv.prepareTimeoutSec')); Add-KitParamElapsed 'localEnv.prepareTimeoutSec' $swp -Failed:([bool]$code)
     if ($code) { Write-Warning "[$e] $($s.name) prepare failed ($(Get-ShellWhy $code)): $((@($script:ShellOut) | Select-Object -Last 2) -join ' | ')"; continue }
     if (@(git -C $d status --porcelain --untracked-files=no).Count) { G $d -c "core.hooksPath=$nh" -c user.name=localenv -c user.email=localenv@localhost commit -q -a -m "localenv prepare $($s.name) (local only)" | Out-Null }
   }
@@ -733,7 +734,7 @@ function Add-ReleaseFiles([string]$from, [string]$to, [switch]$Release, [switch]
 # services[].unpack: unpacks {artifact} into {out}: a runnable file of its type + libraries
 function Expand-Artifact([string]$e, $s, [string]$file, [string]$to) {
   $tmp = Join-Path (Split-Path $to) '_unpack'; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
-  $code = Invoke-Shell (Expand-Placeholders ([string]$s.unpack) $e $s (SvcDir $e $s) $file).Replace('{out}', $tmp) (LogFile $e "$($s.name)-build") (EnvVars $e $s) ([int](Get-KitParam 'localEnv.buildTimeoutSec'))
+  $swu = [Diagnostics.Stopwatch]::StartNew(); $code = Invoke-Shell (Expand-Placeholders ([string]$s.unpack) $e $s (SvcDir $e $s) $file).Replace('{out}', $tmp) (LogFile $e "$($s.name)-build") (EnvVars $e $s) ([int](Get-KitParam 'localEnv.buildTimeoutSec')); Add-KitParamElapsed 'localEnv.buildTimeoutSec' $swu -Failed:([bool]$code)
   if ($code) { throw "[$e] $($s.name): unpack failed ($(Get-ShellWhy $code)): $((@($script:ShellOut) | Select-Object -Last 3) -join ' | ')" }
   Add-ReleaseFiles $tmp $to -Move; Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
   $run = Get-ChildItem -LiteralPath $to -File | Where-Object Extension -eq ([IO.Path]::GetExtension($file)) | Select-Object -First 1
@@ -809,7 +810,7 @@ function Test-Smoke([string]$e) {
         $u = Expand-Placeholders ([string]$c.url) $e ([pscustomobject]@{ port = '' }) $KitConf.Workspace ''
         $want = if ($c.status) { [string]$c.status } else { '^[23]\d\d$|^401$|^403$' }
         try { $r = Invoke-WebRequest $u -ConnectionTimeoutSeconds 15 -OperationTimeoutSeconds 30 -UseBasicParsing -SkipCertificateCheck -SkipHttpErrorCheck; if ("$($r.StatusCode)" -match $want) { $why = $null } else { $why = "$u returned $($r.StatusCode)" } } catch { $why = "$u : $($_.Exception.Message)" }
-      } elseif ($c.login) {   # POST login.body (${VAR}: env file) to login.url: a token in the reply passes; login.get: a GET with it
+      } elseif ($c.login) {   # POST login.body (${VAR}: env file) to login.url: a token in the reply passes; login.get: GET with it
         $lv = EnvVars $e ([pscustomobject]@{}); $none = [pscustomobject]@{ port = '' }
         $x = { param($t) [regex]::Replace((Expand-Placeholders "$t" $e $none $KitConf.Workspace ''), '\$\{(\w+)\}', { param($mm) "$($lv[$mm.Groups[1].Value])" }) }
         $body = [ordered]@{}; foreach ($pp in @((Get-KitProps $c.login.body))) { $body[$pp.Name] = if ($pp.Value -is [string]) { & $x $pp.Value } else { $pp.Value } }
@@ -910,62 +911,7 @@ function Find-Mark($st, [string]$mark, [int]$release) {
   if (-not $m) { throw "no mark $n$(if ($n -in @($st.expiredMarks)) { ' (expired: its binlog is gone)' } elseif ($n -in @(@($st.pendingMarks) | Where-Object { $_ } | ForEach-Object name)) { ' yet: queued until the DB service starts (nothing changed since)' }) - marks: $(@($st.marks | Where-Object { $_ } | ForEach-Object name) -join ', ')" }
   $m
 }
-# what a restore to mark $m changes (read-only): the row flashback plan, the tables whose structure changed (binlog DDL) and how
-# each comes back (the slices of a mark at or after $m taken before that DDL; created after $m: dropped; renamed: renamed back)
-function Get-RestorePlan([string]$e, $m, [string[]]$schemas, [string]$tag) {
-  if (SnapOn $e) { return Get-SnapRestorePlan $e $m $schemas }
-  $st = Read-State $e; $to = Get-DbPos $e
-  $p = Invoke-DbFlashback $e -From $m.pos -To $to -Schemas $schemas -Skip @($st.undone)
-  $p.to = $to; $p.steps = @(); $p.drops = @(); $p.objects = @(); $p.objectDrops = @(); $p.renames = @(@($p.ddl | Where-Object { $_.kind -eq 'rename' }) | Sort-Object { DbPosKey $_.at } -Descending)
-  $p.fallback = @($p.fallback | Where-Object { $_ })
-  $later = @($st.marks | Where-Object { $_ -and $_.slices -and -not (Test-DbPosBefore $_.pos $m.pos) } | Sort-Object { DbPosKey $_.pos })
-  $first = @{}; foreach ($d in @($p.ddl | Where-Object { $_.table -and $_.kind -ne 'object' })) { $k = "$($d.schema).$($d.table)"; if (-not $first[$k]) { $first[$k] = $d } }
-  # views / routines / triggers / events changed after the mark: back to the oldest later mark's definitions, else dropped when created after it
-  $objFirst = [ordered]@{}; foreach ($d in @($p.ddl | Where-Object { $_.kind -eq 'object' -and $_.table -notlike 'kit_cg_*' })) { $k = "$($d.object):$($d.schema).$($d.table)"; if (-not $objFirst[$k]) { $objFirst[$k] = $d } }
-  # a schema dropped after the mark (then created again) changed all its tables and objects then, with no per-object DDL
-  $dbAt = @{}; foreach ($d in @($p.ddl | Where-Object { $_.kind -eq 'database' -and $_.sql -match '(?i)^\s*(/\*.*?\*/\s*)?DROP\s' })) { if (-not $dbAt[$d.schema]) { $dbAt[$d.schema] = $d } }
-  $byDb = { param($d) $x = $dbAt[$d.schema]; if ($x -and (Test-DbPosBefore $x.at $d.at)) { $x } }
-  $objBy = [ordered]@{}
-  foreach ($k in $objFirst.Keys) {
-    $d = $objFirst[$k]; $x = & $byDb $d; $at = if ($x) { $x.at } else { $d.at }
-    $mk = @($later | Where-Object { $_.slices.objects -and -not (Test-DbPosBefore $at $_.pos) })[0]
-    if ($mk) { if (-not $objBy[$mk.name]) { $objBy[$mk.name] = @{ mark = $mk.name; dir = $mk.slices.dir; names = @() } }; $objBy[$mk.name].names += $k }
-    elseif ($x) { $p.warnings = @($p.warnings) + "$k : its schema was dropped / created after the mark ($($x.at)), no mark kept its definition: left as it is now" }
-    elseif ($d.op -eq 'CREATE' -and $d.sql -notmatch '(?i)^\s*CREATE\s+OR\s+REPLACE') { $p.objectDrops = @($p.objectDrops) + $k }
-    else { $p.warnings = @($p.warnings) + "$k : changed after the mark ($($d.op) at $($d.at)) and no mark kept its definition: left as it is now" }
-  }
-  $p.objects = @($objBy.Values)
-  $cover = @{}
-  foreach ($k in $first.Keys) {
-    $d = $first[$k]; $tb = ($k -split '\.', 2)[1]; $x = & $byDb $d; if ($x) { $d = $x }
-    $mk = @($later | Where-Object { $tb -in @($_.slices.tables) -and -not (Test-DbPosBefore $d.at $_.pos) })[0]   # the oldest mark kept before that DDL
-    if ($mk) { $cover[$k] = $mk.name; continue }
-    if ($d.kind -eq 'create') { $p.drops = @($p.drops) + $k; continue }
-    if (@($p.renames | Where-Object { $_.to -eq $k }).Count) { continue }   # renamed into place: renamed back
-    $why = @($later | Where-Object { -not (Test-DbPosBefore $d.at $_.pos) -and @($_.slices.unknown).Count } | ForEach-Object { "$($_.name): the migrations' tables were not found" })
-    $p.fallback = @(@($p.fallback | Where-Object { $_.table -ne $k }) + @{ table = $k; why = "structure changed after the mark ($($d.kind) at $($d.at)) and no mark kept its slice$(if ($why) { " ($($why -join '; '))" }): it keeps today's structure" })
-  }
-  foreach ($mk in @($later | Sort-Object { DbPosKey $_.pos } -Descending)) {   # newest first: each step = the structure at that mark
-    $tabs = @(foreach ($k in @($cover.Keys | Sort-Object)) {
-        if (($k -split '\.', 2)[1] -notin @($mk.slices.tables)) { continue }
-        $after = @($p.ddl | Where-Object { "$($_.schema).$($_.table)" -eq $k -and -not (Test-DbPosBefore $_.at $mk.pos) })
-        if ($after.Count) { $k }
-      })
-    if ($tabs.Count) { $p.steps = @($p.steps) + @{ mark = $mk.name; dir = $mk.slices.dir; tables = $tabs } }
-  }
-  $p.bytes = [long](@($later | ForEach-Object { [long]$_.slices.bytes }) | Measure-Object -Sum).Sum
-  $p
-}
-function RestorePlanText($p) {
-  $t = @($p.tables.Keys | Sort-Object | ForEach-Object { $c = $p.tables[$_]; "  $_ : $($c.insert) insert(s) -> delete, $($c.update) update(s) -> back, $($c.delete) delete(s) -> back in" })
-  @($(if ($p.snapshot) { "snapshot: $($p.snapshot)" } else { "rows: $($p.statements) change(s) undone in $(@($p.tables.Keys).Count) table(s)" })) + $t +
-    @($p.renames | ForEach-Object { "structure: $($_.to) renamed back to $($_.schema).$($_.table)" }) +
-    @($p.steps | ForEach-Object { "structure: $(@($_.tables) -join ', ') back to mark $($_.mark) (its CREATE text + slices)" }) +
-    @($p.drops | ForEach-Object { "structure: $_ dropped (created after the mark)" }) +
-    @($p.objects | ForEach-Object { "objects: $(@($_.names) -join ', ') back to mark $($_.mark)" }) + @($p.objectDrops | ForEach-Object { "objects: $_ dropped (created after the mark)" }) +
-    @($p.fallback | ForEach-Object { "FALLBACK $($_.table) : $($_.why) -> seed" }) +
-    @($p.warnings | ForEach-Object { "WARN $_" }) + @($p.refused | ForEach-Object { "REFUSED $_" })
-}
+# Get-RestorePlan, RestorePlanText (what a restore to a mark changes): adapters/shared-builds.ps1
 # a restore's DB part (writers stopped): [db.rollback] renames, structure, created tables dropped, objects, row flashback; inexact
 # tables -> $script:RestoreFallback (seeded); range recorded undone, its marks dropped (unless no row written); $null = ok
 function Invoke-RestoreDb([string]$e, $m, [string[]]$schemas, $plan, [switch]$UseTool) {
@@ -1200,7 +1146,7 @@ function Stop-Svc([string]$e, $s, [string]$why = 'stopped') {
   }
   if ($s.port) { foreach ($p in Get-PortPids ([int]$s.port)) { if ($p -gt 4 -and ($p -in $mine -or (EnvProcess $p $e))) { Stop-SysProcess $p } } }
   $script:ListenSnap = $null
-  if ($x.peakGB) { Save-LocalEnvHistory "$e/$($s.name)" ([double]$x.peakGB) }   # the learned need: its peak while it ran, not its size at start
+  if ($x.peakGB) { Save-LocalEnvHistory "$e/$($s.name)" ([double]$x.peakGB); try { Add-KitParamObs "localEnv.needGB.$(StackFam $e $s)" ([double]$x.peakGB) } catch { } }   # learned need: its peak while running, not its start size (service and stack family)
   Update-State $e { param($z) $o = $z.services[$s.name]; $z.services[$s.name] = @{ status = 'down'; port = $s.port; at = (Now); release = $o.release; artifact = $o.artifact; why = $why; restarts = @($o.restarts); aot = $o.aot } }
   if ($ran) { Event $e 'stop' @{ service = $s.name; why = $why } }
 }
@@ -1214,10 +1160,12 @@ function Need-GB([string]$e, $s) {
   if ($s.ramGB) { return [double]$s.ramGB }
   $xs = @((Get-LocalEnvHistory)["$e/$($s.name)"] | Where-Object { $_ })
   if ($xs.Count) { return [math]::Round(($xs | Measure-Object -Maximum).Maximum * 1.15, 1) }
-  $st = if ($s.repo -or $s.dir) { "$((StackOf (SvcDir $e $s)).stack)" } else { '' }
   # a first start's guess per stack family (params.registry.json localEnv.needGB.<family>), until a start is measured
-  $fam = switch -regex ($st) { '^java|^gradle|^android' { 'jvm' } '^angular' { 'angular' } '^dotnet' { 'dotnet' } '^node|^react' { 'node' } '^python|^go|^rust' { 'light' } default { 'other' } }
-  [double](Get-KitParam "localEnv.needGB.$fam")
+  [double](Get-KitParam "localEnv.needGB.$(StackFam $e $s)")
+}
+function StackFam([string]$e, $s) {
+  $st = if ($s.repo -or $s.dir) { "$((StackOf (SvcDir $e $s)).stack)" } else { '' }
+  switch -regex ($st) { '^java|^gradle|^android' { 'jvm' } '^angular' { 'angular' } '^dotnet' { 'dotnet' } '^node|^react' { 'node' } '^python|^go|^rust' { 'light' } default { 'other' } }
 }
 function GraceMin([string]$e, $s) {
   $xs = @((Get-LocalEnvHistory)["$e/$($s.name)/startSec"] | Where-Object { $_ })
@@ -1280,7 +1228,7 @@ $script:DepFailPattern = [string](Opt 'logClasses.dependency' '(?i)connection re
 # a dependency that is down and that nobody starts is claimed (status waiting, waitFor dep: the loop leaves it) and started here
 # a train's DB steps (marks, slices, migration checks, the guard, a restore) on a lane whose own DB service rests: a start in
 # progress is waited for, else the train starts it (-Latest: a start that got there first wins) -> its lines; throws when it fails
-function Test-SvcStartLive([string]$e, [string]$name) {   # a start in progress: owned starting, a live claim (room, lock, dep) or the loop's worker pre-claim
+function Test-SvcStartLive([string]$e, [string]$name) {   # a start in progress: owned starting, a live claim (room, lock, dep) or the loop worker's pre-claim
   $x = (Read-State $e).services[$name]
   if (($x.status -eq 'starting' -and (Owned $x)) -or ($x.status -eq 'waiting' -and (Test-KitPid $x.waitPid $x.waitStart))) { return $true }
   [bool]@(Get-SysProcs | Where-Object { "$($_.CommandLine)" -match "$([regex]::Escape("_daemon -Env $e -Start $name"))(\s|$)" }).Count
@@ -1367,7 +1315,8 @@ function Start-SvcOnce([string]$e, $s, [int]$release, [string]$artifact, [switch
   try {
     for ($round = 1; ; $round++) {
       Wait-Room $e $s
-      try { $got = $mx.WaitOne([TimeSpan]::FromMinutes((Get-KitParam 'localEnv.startLockMinutes'))) } catch [Threading.AbandonedMutexException] { $got = $true }
+      $swl = [Diagnostics.Stopwatch]::StartNew(); try { $got = $mx.WaitOne([TimeSpan]::FromMinutes((Get-KitParam 'localEnv.startLockMinutes'))) } catch [Threading.AbandonedMutexException] { $got = $true }
+      if (-not $got -or $swl.Elapsed.TotalSeconds -ge 1) { Add-KitParamElapsed 'localEnv.startLockMinutes' $swl -Failed:(-not $got) }   # uncontended: no data
       if (-not $got) { throw "[$e] $($s.name): another service start held the machine-wide start lock for $(Get-KitParam 'localEnv.startLockMinutes') min (localEnv.startLockMinutes) - not started (envy.ps1 events)" }
       if (Test-Room $e $s ((Get-Date) - $tw).TotalMinutes) { break }
       $mx.ReleaseMutex(); $got = $false
@@ -1396,6 +1345,7 @@ function Start-SvcOnce([string]$e, $s, [int]$release, [string]$artifact, [switch
       $hit = if ($fail) { Find-NewLogLine $log $fail $failPos }
       $why = if ($hit) { "failed to start (log line: $hit)" } elseif (-not (Alive $p)) { 'exited while starting' } elseif ((Get-Date) -gt $limit) { "not healthy within $(StartMin $s) min" } else { $null }
       if ($why) {
+        if (-not $hit -and -not $s.startMinutes -and (Get-Date) -gt $limit) { Add-KitParamObs 'localEnv.startMinutes' ((Get-Date) - $t0).TotalMinutes '' 'timeout' }
         Stop-Svc $e $s $why; Update-State $e { param($x) $x.services[$s.name].status = 'failed' }
         Event $e 'start-failed' @{ service = $s.name; why = $why; release = $release }
         throw "[$e] $($s.name) $why. $(Save-FailLog $log $release)`n$((Get-Content $log -Tail 25 -ErrorAction SilentlyContinue) -join "`n")"   # the tail: DepFailPattern reads it
@@ -1406,6 +1356,7 @@ function Start-SvcOnce([string]$e, $s, [int]$release, [string]$artifact, [switch
     $sec = [int]((Get-Date) - $t0).TotalSeconds
     $snap = Get-KitProcSnap; $gb = TreeGB (@(TreeIds $p $snap) + @(if ($s.port) { Get-PortPids ([int]$s.port) })) $snap
     Save-LocalEnvHistory "$e/$($s.name)" $gb; Save-LocalEnvHistory "$e/$($s.name)/startSec" $sec
+    if (-not $s.startMinutes) { Add-KitParamObs 'localEnv.startMinutes' ($sec / 60) }   # launch to healthy
     Update-State $e { param($x) $x.services[$s.name].status = 'up'; $x.services[$s.name].gb = $gb; $x.services[$s.name].upAt = (Now) }
     Event $e 'up' @{ service = $s.name; release = $release; sec = $sec; gb = $gb; aot = [bool]($artifact -and (Test-Path -LiteralPath "$(AotFile $artifact)")) }
     "[$e] $($s.name) up$(if ($s.port) { " on port $($s.port)" }) in $sec s ($gb GB)"
@@ -1515,7 +1466,7 @@ function Run-Train {
       continue
     }
     $repoSvcs = @(EnvServices $e | Where-Object { (Managed $_) -and (RepoOf $e $_) -eq $rn }); $same = @(if ([int]$st.release.n -gt 0 -and -not $missing.Count) { Get-SameInputs $e $rn $st })
-    if ($repoSvcs.Count -and $same.Count -eq $repoSvcs.Count -and -not @($kept | Where-Object { (& $isNew $_) -and $_.migrations }).Count) {   # the layers / target moved outside its inputs (no new migrations): the running release is this code
+    if ($repoSvcs.Count -and $same.Count -eq $repoSvcs.Count -and -not @($kept | Where-Object { (& $isNew $_) -and $_.migrations }).Count) {   # layers / target moved outside its inputs (no new migrations): the running release is this code
       "[$e] $rn : inputs of $($same -join ', ') unchanged (services[].inputs): no build, no restart"; Event $e 'build-skip' @{ repo = $rn; services = $same }
       foreach ($l in $kept) { if ($l.request -and $results[$l.request].outcome -eq 'live') { $results[$l.request].message = "inputs of $($same -join ', ') unchanged: no restart" } }
       $newLayers[$rn] = @($kept | Where-Object { & $isNew $_ }); $repoOut[$rn] = @{ target = $r.target; targetSha = $targetSha; layers = @($kept) }; $ok.Add($rn); $noSwitch += $same; $skippedRepos += $rn
@@ -1644,7 +1595,7 @@ function Run-Train {
     }
   }
   $migLive = @($ok | Where-Object { $_ -in $migRepos })
-  if ($migLive.Count) {   # a layer's changeSet included above the target's newest one: a "latest changeSet" marker would skip it
+  if ($migLive.Count) {   # a layer's changeSet above the target's newest: a "latest changeSet" marker would skip it
     Phase "migration checks before the switch-over ($($migLive -join ', '))" $block @($affected)
     $mn = @($newLayers.Keys | Where-Object { $_ -in $migLive }); $sub = @{}; foreach ($rn in $mn) { $sub[$rn] = $newLayers[$rn] }
     foreach ($n in @(try { Reset-EditedChecksums $e $envRepos $cur $sub } catch { "checksum reset failed: $("$_".Split("`n")[0])" }) + @(Invoke-RestoreAfter $e "release-$newN" -Migrations)) { $notes.Add($n); Add-Content (LogFile $e 'migrations') "== $(Now) $n" }
@@ -2259,7 +2210,7 @@ switch ($Action) {
     foreach ($rn in @($mig.Keys | Where-Object { $mig[$_] })) { "[$e]   $rn MIGRATIONS: they change the shared local DB$(if (MarksOn $e) { '; the release mark keeps what their DDL destroys (envy.ps1 migrations -Env ' + $e + ' -Branch ' + $Branch + ' lists the tables)' })" }
     Exit-Request (Wait-Request $rid)
   }
-  'drop' {   # -Agent (release): a finished agent's layers; -Stale (supervise): merged, gone or orphan layers of all envs
+  'drop' {   # -Agent (release): a finished agent's layers; -Stale (supervise): merged, gone, orphan layers, all envs
     if ($Stale) { foreach ($n in $(if ($EnvName) { @($EnvName) } else { EnvNames })) { $e = $n; $sl = @(Get-StaleLayers $n -DryRun:$DryRun); if ($DryRun) { $sl | ForEach-Object { "[$n] stale $($_.why)" } } elseif ($sl.Count) { Add-LayerDrops $n $sl } }; return }
     if (-not $Branch -and $PSBoundParameters.ContainsKey('Agent')) {
       if (Test-Parked $Agent) { "[$e] layers of $Agent kept: it paused or handed off"; return }
@@ -2327,7 +2278,7 @@ switch ($Action) {
     Update-State $e { param($x) if ($x.holds[$Agent]) { $left = @($x.holds[$Agent].services | Where-Object { $Services -and $_ -notin (Closure $e $Services) }); if ($left.Count) { $x.holds[$Agent].services = $left } else { $x.holds.Remove($Agent) } } }
     Event $e 'unhold' @{ agent = $Agent; services = @($Services) }; "[$e] hold of $Agent $(if ($Services) { "on $($Services -join ', ') " })removed: services stop after their idle grace"
   }
-  'restart' {   # down would end leases and stop dependents: this stops -Services only; the controller restarts them
+  'restart' {   # down ends leases and stops dependents: this stops -Services only; the controller restarts them
     if (-not $Services) { throw 'restart needs -Services <svc,..>' }
     $order = @(EnvServices $e | Where-Object { $_.name -in $Services -and (Managed $_) }); [array]::Reverse($order)
     foreach ($s in $order) { if (Healthy $e $s) { Stop-Svc $e $s 'restarted' }; "[$e] $($s.name) restarting$(if ((Read-State $e).services[$s.name].artifact) { " from $((Read-State $e).services[$s.name].artifact)" })" }
@@ -2382,7 +2333,7 @@ switch ($Action) {
     } finally { Update-State $e { param($x) $x.leases.Remove($key) } }
     if ($code) { throw "[$e] task $Task failed (exit $code)" }
   }
-  'migrations' {   # the migration layers live, or the tables -Branch's migrations touch (what its release mark slices)
+  'migrations' {   # live migration layers, or the tables -Branch's migrations touch (what its release mark slices)
     $envRepos = EnvRepos $e; $st = Read-State $e
     if ($Dir -and -not $Branch) { $Branch = "$(git -C (Resolve-Path @(Split-KitList $Dir -Sep ',')[0]).Path rev-parse --abbrev-ref HEAD)".Trim() }
     if (-not $Branch) { foreach ($rn in $st.release.repos.Keys) { foreach ($l in @(Layers $st $rn | Where-Object { $_.migrations })) { "[$e] $rn $($l.branch) ($($l.agent)) since release $($l.since): MIGRATIONS" } }; return }
@@ -2393,14 +2344,14 @@ switch ($Action) {
       foreach ($i in @($tm.items)) { '   {0,-7} {1}{2}' -f $i.kind, $i.table, $(if (@($i.columns).Count) { " ($(@($i.columns) -join ', '))" }) }
     }
   }
-  'sql' {   # read-only, through db.query (a db.engine preset or the env's hook); -Query schemaSizes = the engine's own query; -Fix: one guarded write (ENV-FIX)
+  'sql' {   # read-only via db.query (engine preset or env hook); -Query schemaSizes: the engine's query; -Fix: one guarded write (ENV-FIX)
     if ($Fix) { Invoke-DbSqlFix $e $Query $Agent; return }   # adapters/db-presets.ps1
     if ($Query -eq 'schemaSizes' -and (Get-DbEngine $e).sizes -is [scriptblock]) { & (Get-DbEngine $e).sizes @{ e = $e }; return }
     if ($Query -eq 'schemaSizes') { $Query = (Get-DbEngine $e).schemaSizes; if (-not $Query) { throw "engine $(Get-DbEngineName $e): no schemaSizes query (adapters/db-engines.ps1)" } }
     if (-not (Test-ReadOnlySql $Query)) { throw 'sql needs -Query with ONE read-only statement (select / show / explain / with ...)' }
     $err = Invoke-Hook $e 'query' @{ sql = $Query }; $script:HookOut; if ($err) { throw $err }
   }
-  'dbtemp' {   # '<id> <temp GB> <seconds> <query>' per connection (storage.db.use); -Kill <id> ends one (storage.db.kill)
+  'dbtemp' {   # '<id> <temp GB> <seconds> <query>' a connection (storage.db.use); -Kill <id> ends one (storage.db.kill)
     if (-not (Get-Command Get-DbTempUse -ErrorAction SilentlyContinue) -or -not (Get-Command Test-DbTempUse -ErrorAction SilentlyContinue) -or -not (Test-DbTempUse $e)) { throw "[$e] dbtemp needs an engine with tempSql (adapters/db-engines.ps1)" }
     # storage.db.use polls a resting lane DB every tick (11 refused errors): no connections, no temp
     if (DbSvcDown $e) { "[$e] dbtemp: $((DbSvc $e).name) rests (starts with a lease): no temp"; return }
@@ -2411,7 +2362,7 @@ switch ($Action) {
     foreach ($q in @(Get-DbTempUse $e)) { '{0} {1} {2} {3}' -f $q.id, $q.gb.ToString([Globalization.CultureInfo]::InvariantCulture), $q.secs, (Protect-KitText $q.query) }
   }
   'logs' {
-    if (-not $Services) {   # no -Service: localEnv.defaultService (when running), else the only service, else a usage line (never a crash)
+    if (-not $Services) {   # no -Service: localEnv.defaultService (running), else the only service, else usage (no crash)
       $sn = @(EnvServices $e | ForEach-Object name); $dsv = [string](Opt 'defaultService' ''); $Services = @(if ($dsv -and $dsv -in $sn) { $dsv } elseif ($sn.Count -eq 1) { $sn[0] })
       if (-not $Services) { "logs needs -Service: one of $($sn -join ', ') (envy.ps1 logs -Env $e -Service <name>)"; exit 2 }
     }

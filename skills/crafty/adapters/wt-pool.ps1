@@ -9,7 +9,7 @@ Inputs: kit.local.json pool.size (10), pool.names, repos[].poolSize. State: <run
 Dot-sourced by lib.ps1 (adapters/*.ps1); the Invoke-Wt* verbs run inside crafty.ps1 Invoke-Wt (its parameters and helpers).
 Also the sweep of worktrees and local branches (crafty.ps1 wt remove, sweep, cleanup; from crafty.ps1: its token cap).
 Exit codes: 0 ok · 1 problem (no slot within -WaitMinutes, a branch another agent holds, git failed) · 2 usage.
-Sections: L15 worktrees · L192 names · L285 slots · L382 lease · L502 release · L552 lanes · L701 sync · L807 pool · L850 sweep
+Sections: L15 worktrees · L192 names · L285 slots · L382 lease · L502 release · L552 lanes · L701 sync · L808 pool · L851 sweep
 #>
 #Requires -Version 7
 # ---- worktrees: helpers of crafty.ps1 wt (Invoke-Wt, sweep); Get-WtDirty runs inside Invoke-Wt (its Meta)
@@ -292,7 +292,7 @@ function Get-KitCheckoutName([string]$Repo) {
 # repos[].poolSize, else pool.size (10); the kit's own clone: 0 (kitty keeps wt new)
 function Get-KitPoolSize([string]$Repo) {
   if ((Resolve-Path -LiteralPath $Repo -ErrorAction SilentlyContinue).Path -eq (Resolve-Path -LiteralPath $KitConf.Kit).Path) { return 0 }
-  $n = Get-RepoConf (Get-KitCheckoutName $Repo) 'poolSize' $null; if ($null -ne $n) { [int]$n } else { [int](Get-KitParam 'pool.size') }
+  $n = Get-RepoConf (Get-KitCheckoutName $Repo) 'poolSize' $null; if ($null -ne $n) { [int]$n } else { [int](Get-KitParam 'pool.size' $null (Get-KitCheckoutName $Repo)) }   # learned per repo (Update-KitPoolUsage)
 }
 # a lock file newer than the install: packages added since are missing (fails at runtime, not at link time)
 function Get-StaleDepsNote([string]$nmDir) {
@@ -730,7 +730,8 @@ function Update-KitPoolUsage([string]$Repo, [int]$Size, [int]$Default, $Slots, [
     $keep = (@($pk.Values) | Measure-Object -Maximum).Maximum + $res.warm; $covered = $months -gt 0 -and [datetime]$u.peaksSince -le $winCut.Date
     if ($covered -and @($Slots).Count -gt $keep -and -not ($u.shrunk -and [datetime]$u.shrunk -gt $Now.AddDays(-1))) {
       $res.drop = @($Slots | Where-Object { -not (Read-KitSlotLease $_.file) -and [datetime]$u.used["$($_.n)"] -lt $winCut } | Sort-Object n -Descending | ForEach-Object n) }
-    $u.target = $res.target; Write-KitState $f $st }
+    $u.target = $res.target; $res.held = $held.Count; Write-KitState $f $st }
+  if ($null -ne $res.held) { try { Add-KitParamObs 'pool.size' $res.held $rk } catch {} }   # slots held at once (each sync): the pool's peak demand
   $res
 }
 function Sync-KitRepo([string]$Repo, [switch]$DryRun) {

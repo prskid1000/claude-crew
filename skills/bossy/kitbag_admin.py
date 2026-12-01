@@ -13,7 +13,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L22 helpers · L63 setup · L173 config · L406 recover · L551 release · L602 cost · L712 scan · L843 faults ·
-  L1034 popups · L1155 characters · L1190 tools · L1336 org layer
+  L1034 popups · L1155 characters · L1190 tools · L1332 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -1243,17 +1243,13 @@ def tools_deploy():
     if (line := mcp_line()):
         print(line)
 
-def mcp_failed(run=None):
+def mcp_failed(lister=None):
     """MCP servers that do not connect now (`claude mcp list`, ~4 s: tools --deploy from health -Checks, in the background), shown before the
     next run (chrome-devtools failed unseen in testy-wave2). No claude CLI: no line."""
-    import subprocess
     exe = shutil.which('claude')
-    if not exe and not run:
+    if not exe and not lister:
         return ''
-    try:
-        out = (run or (lambda: subprocess.run([exe, 'mcp', 'list'], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=kit_param('tools.mcpListSec')).stdout))()
-    except (OSError, subprocess.SubprocessError):
-        return ''
+    out = (lister or (lambda: run([exe, 'mcp', 'list'], timeout=kit_param('tools.mcpListSec'), param='tools.mcpListSec')[1]))()   # a timeout or no exe: ''
     bad = [m.group(1) for m in re.finditer(r'(?m)^(\S+?): .* - ✗ ', out or '')]
     return (f"tools: MCP server(s) {', '.join(bad)} failed to connect (claude mcp list): reconnect with /mcp or fix its config before a run "
       'that needs it') if bad else ''

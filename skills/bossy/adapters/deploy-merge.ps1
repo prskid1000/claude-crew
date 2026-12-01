@@ -154,9 +154,10 @@ do {   # wait for its pipeline: success merges, any other end state stops; an un
 if ($cur.state -eq 'merged') { "deploy MR $url already merged"; exit 0 }
 if ($cur.state -ne 'opened') { "deploy MR $url is $(if ($cur) { $cur.state } else { 'unreadable' }): not merged"; exit 1 }
 if (-not $noCi -and $cs -ne 'success') { "deploy MR $url pipeline $(if ($st) { $st } else { 'none' })$(if ((Get-Date) -gt $end) { " after $WaitMinutes min" }): not merged$(if ($cs -notin 'failed', 'canceled') { '; re-run the same command: it resumes this MR' } else { " (crafty.ps1 pipes -Mrs $url; merge it on green)" })"; exit 1 }
-$done = Invoke-HostVerb 'mr.merge' ($ha + @{ n = $iid; method = $dmm; sha = $cur.sha; deployMr = $true })
+$swm = [Diagnostics.Stopwatch]::StartNew(); $done = Invoke-HostVerb 'mr.merge' ($ha + @{ n = $iid; method = $dmm; sha = $cur.sha; deployMr = $true })
 # the host merges asynchronously: 'opened' for some seconds after an accepted merge call
 for ($i = 0; $i -lt 30 -and "$($done.state)" -ne 'merged'; $i++) { if ($i) { Start-Sleep (Get-KitParam 'deploy.mergeSettleSec') }; $done = Invoke-HostVerb 'mr.get' ($ha + @{ n = $iid }) -NoMemo; if ($done -and $done.state -notin 'opened', 'locked') { break } }
+if ($done.state -eq 'merged') { try { Add-KitParamObs 'deploy.mergeSettleSec' $swm.Elapsed.TotalSeconds } catch { } }   # merge call to merged state
 if ($done.state -ne 'merged') { "deploy MR $url merge FAILED (state $($done.state)): merge it by hand ($dmmText)"; exit 1 }
 $msha = "$(@($done.merge_commit_sha, $done.squash_commit_sha) | Where-Object { $_ } | Select-Object -First 1)"
 "merged deploy MR $url into $To (merge commit$(if ($msha) { " $($msha.Substring(0, [math]::Min(8, $msha.Length)))" })$(if ($ahead) { ", $ahead commits from $From" }))"

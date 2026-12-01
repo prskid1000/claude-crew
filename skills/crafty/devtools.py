@@ -29,8 +29,8 @@
  python -X utf8 devtools.py keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L48 config · L104 run · L192 tracker · L382 process · L611 git host · L684 scope · L791 MR · L1010 merge · L1343 docs ·
-  L1584 publish · L2158 render · L2765 spec · L3311 plugins · L3325 selftest · L4066 CLI
+Sections: L48 config · L104 run · L192 tracker · L382 process · L611 git host · L684 scope · L791 MR · L1010 merge · L1345 docs ·
+  L1586 publish · L2160 render · L2767 spec · L3313 plugins · L3327 selftest · L4068 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -42,7 +42,7 @@ KIT = os.path.dirname(os.path.abspath(__file__))  # crafty skill folder
 KIT_DIR = os.path.dirname(os.path.dirname(KIT))   # the kit (.claude)
 os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # git probes never rewrite a repo's index (lib.ps1, kitbag.py too)
 sys.path.insert(0, os.path.join(KIT_DIR, 'skills', 'bossy'))
-from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, step, plugin, resolve_config, config_layers   # shared
+from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, step, plugin, resolve_config, config_layers, run as kit_run, param_obs   # shared
 
 
 # ---- config: kit.local.json (a kit worktree reads the main clone's), report adapters, plugin verbs
@@ -1057,11 +1057,13 @@ def _failed(H, hp, iid):
 
 def _final(H, iid, put, st, proj):
     """Re-read the MR after the merge call -> result text + status word."""
-    m = {}
+    m, t0 = {}, time.monotonic()
     for i in range(4):
         m = H('mr.get')
         m = m if isinstance(m, dict) else {}
         if m.get('state') == 'merged' or m.get('merge_when_pipeline_succeeds') or i == 3:
+            if i and m.get('state') == 'merged':   # how long the host took to settle after the merge call
+                param_obs('merge.rereadSec', time.monotonic() - t0, unit='s')
             break
         _progress(f're-reading !{iid} ({m.get("detailed_merge_status") or m.get("state")})')
         time.sleep(kit_param('merge.rereadSec'))
@@ -2125,9 +2127,9 @@ def _command(a):
     c = RCFG.get('command') or sys.exit('reports.type command needs reports.command')
     for k, v in (('title', a['title']), ('path', a['path']), ('parent', a['parent'] or a['keep'] or ''), ('url', a.get('url') or ''), ('tags', ','.join(a.get('tags') or []))):
         c = c.replace('{' + k + '}', _q(v))
-    r = subprocess.run(c, shell=True, capture_output=True, text=True, errors='replace', timeout=kit_param('reports.commandTimeoutSec'))
-    u = (r.stdout.split() or [''])[-1]
-    return u if u and not r.returncode else sys.exit(f'reports.command failed (exit {r.returncode}): {(r.stdout + r.stderr)[-300:]}')
+    rc, so, se = kit_run(c, timeout=kit_param('reports.commandTimeoutSec'), param='reports.commandTimeoutSec', shell=True)
+    u = (so.split() or [''])[-1]
+    return u if u and not rc else sys.exit(f'reports.command failed (exit {rc}): {(so + se)[-300:]}')
 
 
 # evidence (reports.evidence report, the default): the same org CLI family, reports.evidenceCommand; unset: the run folder, said once
@@ -2147,11 +2149,11 @@ ADAPTERS['report']['command'] = {'publish': _command, 'evidence': _command_evide
 def _evidence_command(a):
     c = RCFG.get('evidenceCommand') or sys.exit('reports.evidence command needs reports.evidenceCommand')
     c = c.replace('{name}', _q(a['name'])).replace('{parent}', _q(a.get('parent') or '')).replace('{files}', ' '.join(_q(f) for f in a['files']))
-    r = subprocess.run(c, shell=True, capture_output=True, text=True, errors='replace', timeout=kit_param('reports.evidenceTimeoutSec'))
-    if r.returncode:
-        print(f'reports.evidenceCommand failed (exit {r.returncode}): {(r.stdout + r.stderr)[-300:]}; evidence stays in the run folder', file=sys.stderr)
+    rc, so, se = kit_run(c, timeout=kit_param('reports.evidenceTimeoutSec'), param='reports.evidenceTimeoutSec', shell=True)
+    if rc:
+        print(f'reports.evidenceCommand failed (exit {rc}): {(so + se)[-300:]}; evidence stays in the run folder', file=sys.stderr)
         return {}
-    got = dict(ln.rsplit(None, 1) for ln in r.stdout.splitlines() if len(ln.rsplit(None, 1)) == 2)   # the URL last: a file name may hold spaces
+    got = dict(ln.rsplit(None, 1) for ln in so.splitlines() if len(ln.rsplit(None, 1)) == 2)   # the URL last: a file name may hold spaces
     return {'folderLink': got.pop('folder', ''), 'label': a['name'], 'files': {k: {'src': v.strip(), 'link': v.strip()} for k, v in got.items()}}
 
 

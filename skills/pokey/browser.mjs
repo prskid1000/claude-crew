@@ -12,12 +12,12 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renam
 import { basename, delimiter, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
-import { kitConfig as layered, mainKit } from '../crafty/kit-config.mjs'
+import { kitConfig as layered, mainKit, paramHot } from '../crafty/kit-config.mjs'
 
 // ---- config: targets.local.json, kit paths, the browser binary
 const __HERE = dirname(fileURLToPath(import.meta.url))
 export const KIT = resolve(__HERE, '..', '..')
-// worktree: the main clone's *.local.* files
+// a worktree: the main clone's *.local.* files
 export function localFile(rel, kit = KIT) { const own = join(kit, rel), alt = join(mainKit(kit), rel); return existsSync(own) || !existsSync(alt) ? own : alt }
 const TF = localFile('skills/pokey/targets.local.json')
 const CFG = existsSync(TF) ? JSON.parse(readFileSync(TF, 'utf8')) : { targets: {} }
@@ -161,7 +161,7 @@ const tabsFile = (key) => `${kitPath('sessions', { create: true })}/tabs-${keyFi
 const readJson = (f, d) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return d } }
 export const kitConfig = () => layered(KIT)   // org < personal < machine (SETUP.md "Org layer")
 const saveJson = (f, o) => { writeFileSync(`${f}.tmp`, JSON.stringify(o)); renameSync(`${f}.tmp`, f) }
-// lease log as lib.ps1 Write-KitLeaseLog; never fails a tab
+// lease log: lib.ps1 Write-KitLeaseLog; never fails a tab
 const leaseLog = (event, key, h, reason) => { try { appendFileSync(kitPath('leases', { create: true }), JSON.stringify({ at: new Date().toISOString(), script: 'browser.mjs', event, kind: 'tab', name: key, agent: h.agent, since: new Date(h.at).toISOString(), ...(reason && { reason }) }) + '\n') } catch {} }
 const alive = (pid) => { try { process.kill(pid, 0); return true } catch (e) { return e.code === 'EPERM' } }
 function leftBoard(agent) {   // all its board entries say left
@@ -170,12 +170,12 @@ function leftBoard(agent) {   // all its board entries say left
   return es.length > 0 && es.every((e) => e.status === 'left')
 }
 const tabId = async (p) => p.__tid || (p.__tid = await (async () => { const c = await p.createCDPSession(); try { return (await c.send('Target.getTargetInfo')).targetInfo.targetId } finally { await c.detach().catch(() => {}) } })())
-// as lib.ps1 Get-KitParam: KIT_PARAM_<KEY>, a pin, learned, else def
+// = lib.ps1 Get-KitParam (env, pin, learned, def)
 export function kitParam(key, def, ctx = '') {
   const env = process.env['KIT_PARAM_' + key.replace(/\W/g, '_').toUpperCase()]; if (env) return +env
   const cfg = kitConfig(), at = (p) => p.split('.').reduce((o, k) => o?.[k], cfg)
   for (const p of ctx ? [key, `${key}.${ctx}`] : [key]) { const v = at(p); if (v != null && v !== '' && typeof v !== 'object') return v }
-  const s = readJson(kitPath('param-state'), {}), pin = s.pins?.[`${key}|${ctx}`]
+  const sf = kitPath('param-state'), s = paramHot(sf, join(kitPath('cache'), 'params-hot.json')) || readJson(sf, {}), pin = s.pins?.[`${key}|${ctx}`]
   if (pin) return pin.value
   const v = (cfg.params?.learning ?? 'on') === 'on' ? s.byKey?.[key]?.[ctx || '_']?.value : null
   return v ?? def

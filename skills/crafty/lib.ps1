@@ -2,7 +2,7 @@
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
 Sections: L12 paths · L98 state · L179 config · L310 OS · L519 leases · L964 status · L1160 tracker · L1497 prior ·
-  L1516 ask bugs · L1723 git-host · L1928 kitlog · L2040 params · L2334 entry-scripts
+  L1516 ask bugs · L1723 git-host · L1928 kitlog · L2040 params · L2345 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -562,7 +562,7 @@ function Get-KitBeatPrompt { "Run & '$($KitCmd.orch -replace '\\', '/')' supervi
 # base = learned heartbeatMinutes (15: how often new ACTs appear); drifts back halfway per beat
 # Act / EnvFix = NEW since the last sweep: an ACT left open (owner's call, being fixed) keeps the normal pace
 function Get-KitNextBeat([double]$Prev, [double]$Base, [int]$Act, [int]$EnvFix, [bool]$Storage, [int]$BuildFails, [int]$Agents, [int]$Live, [int]$Running) {
-  $many = [int](Get-KitParam 'supervise.manyAgents')
+  $many = [int](Get-KitParam 'supervise.manyAgents'); if ($Agents -gt 0) { try { Add-KitParamObs 'supervise.manyAgents' $Agents } catch {} }   # once per sweep: the live-agent peak
   $r = if ($Act -or $EnvFix) { @(5, $(if ($EnvFix) { "fast pace: $EnvFix new ENV-FIX" } else { "fast pace: $Act new ACT" })) }
     elseif ($Storage -or $BuildFails -ge 3 -or $Agents -ge $many) { @([math]::Round($Base / 2), "quick pace: $(if ($Storage) { 'storage anomaly' } elseif ($BuildFails -ge 3) { "$BuildFails failed builds in a row" } else { "$Agents live agents" })") }
     elseif (-not $Running -and -not $Agents) { @(30, 'slow pace: nothing runs') }
@@ -2067,7 +2067,18 @@ function Resolve-KitParam([string]$Key, $Default, [string]$Context, $St) {
   @($Default, $(if ($null -ne $e.rec) { 'default (learned in shadow)' } else { 'default' }))
 }
 $script:KitParamMemo = @{}
-function Get-KitParamState { Get-KitMemo $script:KitParamMemo state 60 { Read-KitParams } }
+function Get-KitParamState { Get-KitMemo $script:KitParamMemo state 60 { Read-KitParamHot } }
+# the effective values only (pins, learned values, wakeAt, priority; ~1 KB): <cache>/params-hot.json, rebuilt when param-state (~1.6 MB, ~400 ms
+# to parse) changed since; src = the state's write time + size it was built from (kit-config.mjs, browser.mjs, kitbag.py read it too)
+function Read-KitParamHot {
+  $f = Get-KitPath param-state; $src = try { $fi = Get-Item -LiteralPath $f -ErrorAction Stop; "$($fi.LastWriteTimeUtc.Ticks)|$($fi.Length)" } catch { return @{} }
+  $h = Join-Path (Get-KitPath cache) params-hot.json; try { $o = Read-KitText $h | ConvertFrom-Json -AsHashtable; if ($o -and $o.src -eq $src) { return $o } } catch {}
+  $s = Read-KitParams; $hot = @{ src = $src; pins = $s.pins; wakeAt = $s.wakeAt; priority = $s.priority; priorityRuns = $s.priorityRuns; byKey = @{} }
+  foreach ($k in @(if ($s.byKey -is [Collections.IDictionary]) { $s.byKey.Keys })) { foreach ($c in @(if ($s.byKey[$k] -is [Collections.IDictionary]) { $s.byKey[$k].Keys })) {
+    $e = $s.byKey[$k][$c]; if ($e -is [Collections.IDictionary] -and $null -ne $e.value) { if (-not $hot.byKey[$k]) { $hot.byKey[$k] = @{} }; $hot.byKey[$k][$c] = @{ value = $e.value } } } }
+  try { Write-KitAtomic (Join-Path (Get-KitPath cache -Create) params-hot.json) ($hot | ConvertTo-Json -Depth 6 -Compress) } catch {}
+  $hot
+}
 # never throws: the default on any error; state cached 60 s
 function Get-KitParam([Parameter(Mandatory)][string]$Key, $Default, [string]$Context = '') {
   if ($null -eq $Default) { $Default = (Get-KitParamSpec $Key).default }
@@ -2077,15 +2088,15 @@ function Get-KitParam([Parameter(Mandatory)][string]$Key, $Default, [string]$Con
 function Get-KitLoadTags { Get-KitMemo $script:KitParamMemo load 60 { $l = try { (Read-KitText (Get-KitPath supervise-state) | ConvertFrom-Json).load } catch { $null }
     if (-not $l.at -or ((Get-Date) - [datetime]$l.at).TotalHours -ge 1) { return @{ lb = '' } }
     @{ availGB = $l.availGB; cpu = $l.cpu; agents = $l.agents; lb = $(if ([double]$l.cpu -ge 80 -or [double]$l.agents -ge [double](Get-KitParam 'supervise.manyAgents')) { 'busy' } else { 'calm' }) } } }
-# $Default = the call site's fixed default (clamps); Result ok | fail | timeout (censored) | oom | short
-function Add-KitParamObs([string]$Key, [double]$Value, [string]$Context = '', [string]$Result = 'ok', [double]$Default = 0) {
+# $Default = the call site's fixed default (clamps); Result ok | fail | timeout (censored) | oom | short; never throws (the measured call goes on)
+function Add-KitParamObs([string]$Key, [double]$Value, [string]$Context = '', [string]$Result = 'ok', [double]$Default = 0) { try {
   $sp = Get-KitParamSpec $Key; if (-not $sp -or $sp.how -eq 'config' -or "$(Get-KitSetting 'params.learning' 'on')" -eq 'off') { return }; if ($Default -le 0 -and $sp.default) { $Default = [double]$sp.default }
   $w = if ($Result -eq 'ok' -and $sp.sample -gt 1) { if ([long]((Get-KitNow).Ticks / 10000) % [int]$sp.sample) { return }; [int]$sp.sample } else { 1 }   # 1 in N ok lines, weight N; failures always
   if (-not $script:KitBoot) { $script:KitBoot = (Get-KitBootTime).ToString('yyyy-MM-ddTHH:mmzzz') }   # a reboot changes it
   $now = Get-KitNow; $ld = Get-KitLoadTags; $o = [ordered]@{ at = (Get-KitStamp stored $now); key = $Key; ctx = $Context; v = [math]::Round($Value, 3); r = $Result; d = $Default; w = $w; boot = $script:KitBoot; host = [Environment]::MachineName; lb = $ld.lb }
   if ($null -ne $ld.availGB) { $o.load = [ordered]@{ availGB = $ld.availGB; cpu = $ld.cpu; agents = $ld.agents } }
   $wk = (Get-KitParamState).wakeAt; if ($wk -and ($now - [datetime]$wk).TotalMinutes -lt 60) { $o.wake = [int]($now - [datetime]$wk).TotalMinutes }
-  Write-KitLog params obs $o
+  Write-KitLog params obs $o } catch { }
 }
 # src=elapsed: a guarded call's duration (a stopwatch) in the param's unit; at 90% of the value: a timeout (censored);
 # -Failed under that: a fast failure says nothing about the timeout, not logged

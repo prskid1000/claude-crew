@@ -103,7 +103,8 @@ function Invoke-KitOsBeatTick {
   if ($p = Get-KitActivePause '') { $s.result = "skipped: paused ($($p.reason))" }
   elseif (($last = Get-KitLastSweepAt) -and ($ago = ((Get-Date) - $last).TotalMinutes) -lt (Get-KitOsBeatAsideMinutes)) { $s.result = "stepped aside: last sweep $([int]$ago) min ago, under a beat" }   # no child pwsh
   else {
-    $r = Invoke-KitExe ([Environment]::ProcessPath) @('-NoProfile', '-NonInteractive', '-File', $KitCmd.orch, 'supervise', '-Session', 'os-timer', '-AutoFix', '-Brief') 300
+    $swt = [Diagnostics.Stopwatch]::StartNew(); $r = Invoke-KitExe ([Environment]::ProcessPath) @('-NoProfile', '-NonInteractive', '-File', $KitCmd.orch, 'supervise', '-Session', 'os-timer', '-AutoFix', '-Brief') 300
+    try { if ($r.timedOut) { Add-KitParamObs 'supervise.osTimerLimitMinutes' 5 '' 'timeout' } elseif (-not $r.code) { Add-KitParamObs 'supervise.osTimerLimitMinutes' $swt.Elapsed.TotalMinutes } } catch { }   # the tick's run time: the task's execution limit
     $last = @("$($r.out)" -split "`r?`n" | Where-Object { $_.Trim() })[-1]
     $s.result = if ($r.timedOut) { 'timed out after 300 s' } elseif ($r.code) { "exit $($r.code): $last" } elseif ("$($r.out)" -match 'steps aside') { 'stepped aside: a session supervises' } else { "ok: $last" }
   }

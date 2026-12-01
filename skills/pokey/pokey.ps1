@@ -21,8 +21,8 @@ Exit codes: 0 ok · 1 problem (evidence check, not deployed, publish refused, ap
   api NO-USER · 3 seat ALREADY (item taken) · 4 seat still waiting (run it again).
 Adapters (adapters/): ui-android (ui, deploys[] laneApk), annotate, deployed-checks (deployed), api-auth, report-html (the styled
   HTML report), ui-ios, media evidence (evidence).
-Sections: L32 lanes · L46 report · L148 seat · L297 api · L572 users · L725 login surfaces (parity.json login) · L758 finalize ·
-  L1301 results · L1336 retest · L1393 prepare
+Sections: L32 lanes · L46 report · L148 seat · L297 api · L573 users · L726 login surfaces (parity.json login) · L759 finalize ·
+  L1302 results · L1337 retest · L1394 prepare
 #>
 #Requires -Version 7
 $__verb = if ($args.Count) { [string]$args[0] } else { '' }
@@ -496,6 +496,7 @@ function Login([switch]$Refresh) {
     if ($a.refreshField) { $j = $r.Content | ConvertFrom-Json; $nrt = $j; foreach ($k in ([string]$a.refreshField).Split('.')) { $nrt = (Get-KitMember $nrt $k) }; if ($nrt) { $script:rt = $nrt } }   # a refresh answer may omit it: keep the old one
   }
   if (-not $tok) { throw "login to $Target as $As returned no token$(if ($a.tokenField) { " (auth.tokenField $($a.tokenField))" })" }
+  if ($fm) { try { Add-KitParamObs 'api.loginHoldMinutes' ((Get-Date) - $fm.LastWriteTime).TotalMinutes } catch {} }   # refused -> fixed login: how long the hold had to last
   Remove-Item -LiteralPath $failMark -ErrorAction SilentlyContinue
   "$tok`n$script:rt" | Set-Content $cache -NoNewline
   $tok

@@ -10,7 +10,7 @@ Inputs: kit.local.json media.stt (maxConcurrent 1, ramGB, baseUrl). State: <runt
 belongs to the job process (pid + start time): a killed job frees it at once. Loaded by lib.ps1 (adapters/*.ps1): bossy.ps1
 supervise gets Get-KitSuperviseGuardLocalAi ("waiting for local AI").
 Exit codes: 0 ok · 1 problem (video.py's) · 2 usage.
-Sections: L16 lease · L71 stt · L90 verb
+Sections: L16 lease · L72 stt · L93 verb
 #>
 #Requires -Version 7
 # ---- lease: local-stt, one job at a time per server, bound to the job's process
@@ -33,14 +33,15 @@ function Update-KitLocalAi([string]$Name, [scriptblock]$Change) {
 function Use-KitLocalAi([string]$Name, [string]$Agent = $(if ($env:CLAUDE_AGENT) { $env:CLAUDE_AGENT } else { 'main' }), [string]$Session = '', [double]$WaitMinutes = 30, [int]$Max = 0) {
   $max = if ($Max -gt 0) { $Max } else { [math]::Max(1, [int](Get-KitSetting 'media.stt.maxConcurrent' 1)) }   # -Max: local-model.ps1 seats
   $me = @{ agent = $Agent; session = $Session; pid = $PID; pidStart = (Get-KitPidStart $PID); at = (Get-KitStamp) }
-  $end = (Get-Date).AddMinutes($WaitMinutes); $said = $false
+  $end = (Get-Date).AddMinutes($WaitMinutes); $said = $false; $dem = @{ n = 0 }
   while ($true) {
     $got = Update-KitLocalAi $Name { param($st)
       $st.waiting = @($st.waiting | Where-Object { $_.pid -ne $PID })
+      $dem.n = [math]::Max($dem.n, $st.leases.Count + $st.waiting.Count + 1)   # seats wanted at once, this caller included
       if ($st.leases.Count -lt $max) { $st.leases += $me; return $true }
       $st.waiting += $me; $false
     }
-    if ($got) { Write-KitLeaseLog acquire local-ai $Name $me; return $true }
+    if ($got) { Write-KitLeaseLog acquire local-ai $Name $me; if ($Name -eq 'local-model') { try { Add-KitParamObs 'models.local.maxConcurrent' $dem.n } catch {} }; return $true }
     if (-not $said) { $h = (Get-KitLocalAiState $Name).leases | Select-Object -First 1; Write-Host "waiting for local AI: $Name busy ($($h.agent) since $(([datetime]$h.at).ToString('HH:mm')))"; $said = $true }
     if ((Get-Date) -ge $end) { $null = Update-KitLocalAi $Name { param($st) $st.waiting = @($st.waiting | Where-Object { $_.pid -ne $PID }) }; return $false }
     Wait-KitPoll 5
@@ -73,7 +74,9 @@ function Invoke-KitVideoStt([string]$Key, [double]$WaitMinutes, [string]$Agent, 
   $vp = Join-Path $KitConf.Kit 'skills/pokey/video.py'; $ref = @(if ($Refresh) { '--refresh' })
   $ix = try { ("$((Invoke-KitExe (Get-Python) @('-X', 'utf8', $vp, 'paths', $Key) 120).out)".Trim() -split "`n" | Select-Object -Last 1 | ConvertFrom-Json).ixDir } catch { $null }
   if (-not $ix) { return @{ degraded = $true; reason = "FAILED: no index folder for $Key (video.py paths)" } }
-  if (-not (Use-KitLocalAi 'local-stt' -Agent $Agent -WaitMinutes $WaitMinutes)) { return @{ degraded = $true; reason = "waiting for local AI: local-stt still busy after $WaitMinutes min" } }
+  $sws = [Diagnostics.Stopwatch]::StartNew(); $sttSeat = Use-KitLocalAi 'local-stt' -Agent $Agent -WaitMinutes $WaitMinutes
+  if ($sttSeat) { try { Add-KitParamObs 'media.stt.longWaitMinutes' $sws.Elapsed.TotalMinutes } catch {} }   # a seat wait that ended: the WATCH line's normal
+  if (-not $sttSeat) { return @{ degraded = $true; reason = "waiting for local AI: local-stt still busy after $WaitMinutes min" } }
   try {
     $cmd = "`"$((Get-Command (Get-Python)).Source)`" -X utf8 `"$vp`" transcribe $Key $($ref -join ' ')"
     $g = @(& (Get-Process -Id $PID).Path -NoProfile -File $KitCmd.dev gate -Dir (Split-Path (Split-Path $ix)) -Cmd $cmd -NeedGB ([double](Get-KitParam 'media.stt.ramGB')) -WaitMinutes ([math]::Max(1, [int][math]::Ceiling($WaitMinutes))) 2>&1)

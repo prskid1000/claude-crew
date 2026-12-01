@@ -11,7 +11,7 @@ defaults to $env:CLAUDE_AGENT, else main. State: <state>/runtimes/<name>.json. C
 Dot-sourced by lib.ps1 (adapters/*.ps1): crafty.ps1 gets the verb and the guard rule, bossy.ps1 supervise its sweep
 (Get-KitSuperviseGuardRuntimes: a lease with no live holder for idle.graceMinutes -> released; kit-started + no lease -> down).
 Exit codes: 0 ok · 1 problem (not configured, up or down failed) · 2 usage.
-Sections: L17 state · L47 leases · L113 verb · L159 supervise
+Sections: L17 state · L48 leases · L115 verb · L161 supervise
 #>
 #Requires -Version 7
 # ---- state: names, state file, probes
@@ -35,7 +35,8 @@ function Invoke-KitRuntimeCmd([string]$Line, [Alias('TimeoutSeconds')][int]$Time
 # $true running · $false not running · $null unknown (timed out): unknown is never a state, so it never starts or stops anything
 # runtimeProbe.isUpSec: a full wait; the guard's no-wait probe a quarter, the sweep's a half (under load 5 s timed out: K76 flakes)
 function Test-KitRuntimeUp([string]$Name, [int]$TimeoutSec = (Get-KitParam 'runtimeProbe.isUpSec')) {
-  $r = Invoke-KitRuntimeCmd (Get-KitSetting "runtimes.$Name.isUp" '') $TimeoutSec
+  $swu = [Diagnostics.Stopwatch]::StartNew(); $r = Invoke-KitRuntimeCmd (Get-KitSetting "runtimes.$Name.isUp" '') $TimeoutSec
+  try { if ($r.timedOut) { Add-KitParamObs 'runtimeProbe.isUpSec' $TimeoutSec '' 'timeout' } elseif (-not $r.code) { Add-KitParamObs 'runtimeProbe.isUpSec' $swu.Elapsed.TotalSeconds } } catch { }   # the cut probes (a quarter, a half) log their own limit as censored
   if ($r.timedOut) { return $null }
   -not $r.code -and [bool]("$($r.out)" -replace "`0").Trim()
 }
@@ -76,9 +77,10 @@ function Use-KitRuntime([string]$Name, [string]$Agent, [string]$Session, [switch
   if ($click) { Write-Host "runtime ${Name}: waiting up to $(Get-KitParam 'runtimeProbe.ownerWaitMinutes') min for the owner: $click" }
   $waitSec = if ($click) { 60 * [double](Get-KitParam 'runtimeProbe.ownerWaitMinutes') } else { 120 }
   $deadline = (Get-Date).AddSeconds($waitSec)   # an owner step: one window for up + polls (up may block on the prompt)
-  $r = Invoke-KitRuntimeCmd $line ([math]::Max(300, $waitSec))
+  $swo = [Diagnostics.Stopwatch]::StartNew(); $r = Invoke-KitRuntimeCmd $line ([math]::Max(300, $waitSec))
   if (-not $click) { $deadline = (Get-Date).AddSeconds($waitSec) }
   while (-not ($ok = Test-KitRuntimeUp $Name) -and (Get-Date) -lt $deadline) { Wait-KitPoll 3 }
+  if ($click) { Add-KitParamElapsed 'runtimeProbe.ownerWaitMinutes' $swo -Failed:(-not $ok) }   # how long the owner took to click
   if (-not $ok) { throw "runtime ${Name}: started ($line, exit $($r.code)) but isUp does not answer after $waitSec s$(if ($click) { " (owner step not done: $click)" }): $(@("$($r.err)" -split "`n")[0])" }
   "runtime ${Name}: started by the kit ($line); leased by $Agent"
 }
