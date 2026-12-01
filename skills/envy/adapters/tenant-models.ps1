@@ -5,9 +5,9 @@
 #   engine whose databases are schemas; column = one shared scope, tenants = the values of tenants.column { table, column } (list
 #   only); none = no tenant verbs (every other verb works on the db scope: db.schemas / db.schemasQuery / db.name).
 # Verbs: list @{ e } -> { name, registry, keep, mb } · drop @{ e; names; dryRun } -> lines · import @{ e; from; tenant; as; mask;
-#   dryRun; refresh } -> lines · footprint @{ e; name } -> { steps, schema, mb } · scopes @{ e } -> extra data scopes (optional).
+#   dryRun; refresh } -> lines · orphans @{ e; dryRun; noMark } -> lines (tenants.links) · footprint @{ e; name } -> { steps, schema, mb } · scopes @{ e } -> extra data scopes (optional).
 # A model without a verb refuses it ("tenant-model <m>: verb <v> not implemented"). A local adapter adds a model the same way.
-# Sections: L11 models · L60 envy.ps1 tenant
+# Sections: L11 models · L61 envy.ps1 tenant
 # ---- models: the model lookup and each tenant-model registration
 function Get-TenantModel([string]$e) { $m = "$((Get-EnvCfg $e).tenants.model)".ToLower(); if ($m) { $m } else { 'none' } }
 function Invoke-TenantModel([string]$e, [string]$Verb, [hashtable]$a = @{}) {
@@ -22,6 +22,7 @@ Register-KitAdapter tenant-model none @{ scopes = { param($a) @() } }
     list      = { param($a) Get-TenantList $a.e }
     footprint = { param($a) Get-TenantPlan $a.e $a.name @() -NoUsers }
     drop      = { param($a) Invoke-TenantDrop $a.e $a.names -DryRun:([bool]$a.dryRun) }
+    orphans   = { param($a) Clear-TenantOrphans $a.e -DryRun:([bool]$a.dryRun) -NoMark:([bool]$a.noMark) }
     import    = { param($a) Invoke-TenantImport $a.e -From $a.from -Tenant $a.tenant -As $a.as -Mask $a.mask -DryRun:([bool]$a.dryRun) -Refresh:([bool]$a.refresh) }
     # an env with neither db.schemas nor db.schemasQuery: marks / restores cover the registry schema + every existing registered tenant schema
     scopes    = { param($a) $db = (Get-EnvCfg $a.e).db; if (@($db.schemas | Where-Object { $_ }).Count -or $db.schemasQuery) { return @() }
@@ -59,7 +60,8 @@ Register-KitAdapter tenant-model instance @{
 
 # ---- envy.ps1 tenant: list = keep / drop with sizes; drop -Name a,b [-DryRun]; import -From -Tenant [-As] -Mask [-DryRun] [-Refresh]
 #      (runs inside Invoke-LocalEnv: its parameters and helpers are in scope)
-Register-KitAdapter envy-verb tenant @{ ops = @('list', 'drop', 'import'); run = {
+Register-KitAdapter envy-verb tenant @{ ops = @('list', 'drop', 'import', 'orphans'); run = {
+  if ($Op -eq 'orphans') { Invoke-TenantModel $e 'orphans' @{ dryRun = [bool]$DryRun }; return }
   if ($Op -eq 'drop') {
     $tn = @(Split-KitList $Name); if (-not $tn.Count) { throw 'tenant drop needs -Name <tenant>[,<tenant>]' }
     Invoke-TenantModel $e 'drop' @{ names = $tn; dryRun = [bool]$DryRun }; return
@@ -94,6 +96,6 @@ Register-KitAdapter envy-verb tenant @{ ops = @('list', 'drop', 'import'); run =
     Invoke-Seed $e -Check; if ($script:SeedBad) { "[$e] tenant $nt imported; seed -Check not green: point the seed file at it, then envy.ps1 seed -Env $e"; exit 1 }
     return
   }
-  if ($Op -and $Op -ne 'list') { throw "tenant $Op : unknown (list, drop, import)" }
+  if ($Op -and $Op -ne 'list') { throw "tenant $Op : unknown (list, drop, import, orphans)" }
   foreach ($x in Invoke-TenantModel $e 'list') { '  {0,-5} {1,-28} {2,9:N1} MB  {3}' -f $(if ($x.keep) { 'KEEP' } else { 'DROP' }), $x.name, $x.mb, $(if ($x.keep) { $x.keep } elseif (-not $x.registry) { 'schema without a registry row' } else { 'nobody keeps it' }) }
 } }

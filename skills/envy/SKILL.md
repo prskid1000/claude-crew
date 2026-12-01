@@ -108,7 +108,8 @@ $L = '<kit>/skills/envy/envy.ps1'
   there.
 - A migration layer changes the shared local DB for every layer: say so.
 - Local DB drift (a leftover table, a missing user or grant) breaking a deploy: ENV-FIX to the coordinator ("Unblock
-  yourself"; it runs `seed` or `restore -Mark <n>`), never repair the shared DB by hand.
+  yourself"; it runs `seed`, `restore -Mark <n>` or, for rows on a lane DB, `sql -Fix -Query <one DML>` (coordinator, kitty,
+  datay: loopback lane port only, a mark first)), never repair the shared DB by hand.
 - `up` (only named services), `unhold`, `restart -Services` (keeps leases; `down` ends them), `down`, `drop`, `refresh`,
   `restore`, `teardown`, `tenant`, `cleanup`: owner / coordinator only.
 - `priority high | normal -Run <run>` (coordinator, on the owner's word; 72 h; no op: the list): the run's agents go first in the

@@ -10,7 +10,7 @@ Exit codes: 0 pass · 1 a check failed.
 $k = New-TestKit sess; $O = Join-Path $k 'skills/bossy/bossy.ps1'
 $env:KIT_TRANSCRIPTS = Join-Path (Kd) 'tx'; New-Item -ItemType Directory -Force $env:KIT_TRANSCRIPTS | Out-Null   # no real session folders
 $self = { param($run, $json) $f = Join-Path (Kd) "args-$(Get-Random).json"; [IO.File]::WriteAllText($f, $json); pwsh @np $O launch -Self -Script buildy.js -Run $run -ArgsFile $f -Fnv (& { . $O; Get-KitFnv $json }) | Out-String }
-$sp = { Start-Process $pwshExe -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 300' }
+$sp = { Start-Process $pwshExe -PassThru @TkHide -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 300' }
 $fp = & $sp; $mp = & $sp; $env:KIT_HOLDER_PID = $mp.Id   # session processes: another coordinator's, this one's (a test shell has none above it)
 $hold = { param($p) @{ holderPid = $p.Id; holderStart = $p.StartTime.ToUniversalTime().ToString('o') } }; $fh = & $hold $fp
 $bd = TkPath $k board -Create; $ld = TkPath $k launches -Create
@@ -177,7 +177,7 @@ $__cfg = [pscustomobject]@{ supervise = [pscustomobject]@{ heartbeatMinutes = 10
 "$($s.'supervise.ramActPct'.source) $($s.'supervise.shellStuckMinutes'.source) $($h -match "data-k='supervise\.ramActPct'><td class='tk'[^>]*>ramActPct<span hidden>[^<]*</span></td><td class=tv>90</td>") $($l.value)/$($l.source)/$($l.default)"
 '@ @($O)
 Expect "settings: effective defaults with no override, learned, an override names its default ($setOut)" ("$setOut" -eq 'default learned True 10/local/15')
-$deadH = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'exit' -PassThru -WindowStyle Hidden; $deadH.WaitForExit()   # a restart: the old session id, its holder process gone
+$deadH = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'exit' -PassThru @TkHide; $deadH.WaitForExit()   # a restart: the old session id, its holder process gone
 $lkR = Join-Path (TkPath $k cache -Create) 'supervise.lock'; & $J @{ session = 'before-restart'; at = (Get-Date).ToString('s'); pid = 1; holderPid = $deadH.Id; holderStart = $deadH.StartTime.ToUniversalTime().ToString('o') } $lkR
 $svR = pwsh @np $O supervise -Brief -Session after-restart 2>$null | Out-String
 Expect 'supervise: a fresh lock whose holder process is gone (session restart) -> no step aside, the lock now names this session and its holder' ($svR -notmatch 'steps aside' -and (Get-Content $lkR -Raw) -match 'after-restart' -and (Get-Content $lkR -Raw) -match 'holderPid')

@@ -661,7 +661,7 @@ function Invoke-LaneResync([switch]$DryRun) {
 function Get-KitPortFilesMark([string]$Dir) { Join-Path (Get-KitPath work -Create) "e2e-portfiles-$((Get-KitHash ([IO.Path]::GetFullPath($Dir).ToLower()) MD5).Substring(0, 12)).json" }
 function Restore-KitLanePortFiles([string]$Dir) {
   $mf = Get-KitPortFilesMark $Dir; if (-not (Test-Path -LiteralPath $mf)) { return }
-  $o = try { Get-Content -LiteralPath $mf -Raw | ConvertFrom-Json } catch { $null }
+  $o = try { Get-Content -ErrorAction Stop -LiteralPath $mf -Raw | ConvertFrom-Json } catch { $null }
   foreach ($rel in @($o.files | Where-Object { $_ })) { git -C $Dir checkout -q -- $rel 2>$null }; Remove-Item -LiteralPath $mf -Force -ErrorAction SilentlyContinue
 }
 # crafty.ps1 check -Step e2e: each run through the gate (its own log), the lane's portFiles written around them -> the last failing exit

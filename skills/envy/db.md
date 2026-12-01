@@ -1,7 +1,6 @@
 # Local env DB (envy SKILL.md "Model" detail)
 Read by datay, the coordinator (`mark`, `restore`, `seed`, `tenant`, `teardown`, `dbtemp`), kitty wiring `db`, devy with a
-migration layer. `db.engine` = an `adapters/db-engines.ps1` adapter (kind db-engine, README
-Adapters; a verb an engine lacks refuses, never another engine's client); the cascade
+migration layer. `db.engine` = an `adapters/db-engines.ps1` adapter (kind db-engine; a verb it lacks refuses); the cascade
 guard and the schema tenant model need mysql / mariadb (`supportsMarks`); never a whole dump. Snapshot marks (sqlserver,
 sqlite, oracle, search engines) revert the scopes whole.
 - Scopes (`Get-DataScopes`): `db.schemas` + `db.schemasQuery`, else `db.name`; a mark records them, a restore uses the mark's.
@@ -72,12 +71,13 @@ sqlite, oracle, search engines) revert the scopes whole.
 - `SET GLOBAL` only: keep the configured size (my.cnf / `SET PERSIST`) the idle one.
 
 ## Tenants (owner upkeep)
-- `tenants.model` (kind tenant-model, `adapters/tenant-models.ps1`): none (default: tenant verbs refuse) | schema (a
-  schema per tenant + a registry, `adapters/tenant-schema.ps1`) | database (same, databases as schemas) | column (one
-  scope; `tenants.column` { table, column }) | instance (`tenants.instances` [{ name, db }]): list only. Non-SQL engines (redis,
-  search): `sizes` only.
+- `tenants.model`: none (default: tenant verbs refuse) | schema (a schema per tenant + a registry) | database (same,
+  databases as schemas) | column (one scope; `tenants.column` { table, column }) | instance (`tenants.instances` [{ name, db
+  }]): list only. Non-SQL engines (redis, search): `sizes` only.
 - `tenant list | drop -Name <t,..> [-DryRun]` (schema model: `tenants.registry` or flat `tenants` { schema, table, key, name
   (required, no defaults), tables, idColumns, nameColumns, users { table, key, tenantTable, tenantKey }, keep, keepFrom, verify }).
+- `tenant orphans [-DryRun]` (and at `restore.after`): `links` [{ table, tenant, column, target `<table>.<column>` }] rows
+  pointing at no row of their tenant's schema (a tenant reset) go, after a mark.
 - Kept = `keep` or a name in `keepFrom` (default none; files, { file, keys }, `builtin:kit-config` / `builtin:targets` /
   `builtin:seed`); no keep source refuses. Drop takes a mark first.
 - Drop: refused while a lease, hold or train is on; per tenant one transaction (the registry row, its FK children, `tables`
@@ -95,15 +95,14 @@ sqlite, oracle, search engines) revert the scopes whole.
     names { first, last, streets } }: the org's masking for every 'personal' profile.
 - Import refused: a source marked prod or matching `prodPattern`, a writable one (`@@read_only` 0), a schema over `maxMB`, a
   taken name, or while a lease, hold or train is on.
-- The schema is streamed through the mask (never stored unmasked; per value deterministic: the same email, login or name
-  masks alike in every table), loaded as `<name>`, registered by cloning the `template` tenant's registry rows (new ids;
+- The schema is streamed through the mask (never stored unmasked; deterministic: a value masks alike in every table), loaded as `<name>`, registered by cloning the `template` tenant's registry rows (new ids;
   name columns and text values equal to the template's name = `<name>`; `set` on top) in one transaction (a failure drops
   the new schema and its registry rows); routines, triggers and events come with it (DEFINER dropped); a routine the source
   lacks while its history says it ran is made pending (tool verb `rerunRoutines`); a mark before the load, `restore.after` hooks (marker resets), the cascade guard;
   then `db.migrations.runAt`, `verify`, `seed -Check`. `tenants.import.register`: builtin:clone (default) or a command
   ({tenant} {template} {source}).
-- Saved copy: one masked dump per source + tenant + profile config (`profiles.<p>` + `masking`; a kit or masker update keeps it:
-  the migrations bring its schema up to date), reused until `-Refresh` or `cacheHours`; the source is read only with no usable
+- Saved copy: one masked dump per source + tenant + profile config (`profiles.<p>` + `masking`; kept over kit updates:
+  migrations update it), reused until `-Refresh` or `cacheHours`; the source is read only with no usable
   copy (on reuse only its metadata: read-only, size, charset, `set` values). Profile changed: the old copy is reused, warned (no unmasked copy to re-mask); `-Refresh`
   masks a new one. Lanes (own DB copies): import on each lane (`-Env <env><k>`), one source read.
 - A failed load or registration deletes only the registry rows it inserted (auto-increment id above the max before it; a

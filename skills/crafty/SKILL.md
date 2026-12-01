@@ -33,7 +33,7 @@ $D = '<kit>/skills/crafty/crafty.ps1'; $O = '<kit>/skills/bossy/bossy.ps1'; $L =
 & $D prior -Task <id> -Repo <repo>   # 0. FOUND: stop, tell the coordinator
 & $O board join -Type <role> -Run <run> -Area "<area>" -Items "<ids>" -Claims <worktrees> -Contracts <brief>.contracts.md
 & $D tracker status <task> inProgress
-& $D wt lease -Repo <repo> -Task <task> -Agent <id> [-Target <t>] [-Scope '<globs>']; & $D wt sync -Dir <wt>   # 1. no briefy spec (R6 too) -> stop, ask; a pool slot (<wt>: its "worktree:")
+& $D wt lease -Repo <repo> -Task <task> -Agent <id> [-Target <t>] [-Scope '<globs>']; & $D wt sync -Dir <wt>   # 1. no briefy spec (R6 too) -> stop, ask; a pool slot (<wt>: "worktree:")
 #   2. INVESTIGATE (time-boxed), THEN edit (testing.md "Impact map"): logic, history, tests (disabled
 #      too), callers across repos, screens / record types / states, the tester's path; a bug: REPRODUCE it locally (envy "Debug
 #      locally"; cases `repro`; fixed on the deployed branch -> stop, report); `cases add` the map (wt commit refuses code without it)
@@ -41,7 +41,7 @@ $D = '<kit>/skills/crafty/crafty.ps1'; $O = '<kit>/skills/bossy/bossy.ps1'; $L =
 #   4. FIRST (templates.md "Test cases"): the task's cases spec, human checks from the request (never the code), UI-driven:
 #      devtools.py cases add <task> cases.json; automated tests (`testing.md`); each loop round: cases result / round, then
 #      devtools.py doc "<title>" cases --key <task>:testing-ai --label "round <n>"
-& $D check -Dir <wt>/<module>   #    compile, typecheck, lint (gated)
+& $D check -Dir <wt>/<module>   #    compile, typecheck, lint
 & $D check -Dir <wt>/<module> -Step test -Tests "<names>" -Touched   #    targeted + every test of the touched files
 & $D check -Dir <wt>/<module> -Step migrations   #    migrations touched: ISSUES 0
 & $D wt commit -Dir <wt> -Spec mr.json   #    hooks run
@@ -96,8 +96,8 @@ $D = '<kit>/skills/crafty/crafty.ps1'; $O = '<kit>/skills/bossy/bossy.ps1'; $L =
   review round, CI result, testing doc url, tracker, merge) `& $D checkpoint -Agent <id> -Run <run> -Step <worktree|commit|goals|
   loop|mr|review|ci|doc|tracker|merge> -Evidence "<sha|url|result>" -Dir <wt>`, and a WIP commit (`chore(wip): <step>`) after
   steps 1-5. `board join` prints CHECKPOINT: start at that step; verify the done ones, never redo them; keep an uncommitted
-  diff. `board beat` prints PAUSE (do what it says; a gate line `stopped by the kit: PAUSE` = that build or test is not done:
-  checkpoint `-Next 'redo: <step>'`, never a fix round). Phases (code + unit, local loop, ship): under 80% of your
+  diff. `board beat` prints KIT PAUSE (AGENTS.md "Pause"; a gate line `stopped by the kit: PAUSE` = that build or test is
+  not done: checkpoint `-Next 'redo: <step>'`, never a fix round). Phases (code + unit, local loop, ship): under 80% of your
   budget go on into the next one yourself; at 80% hand off: checkpoint, then HANDOFF as the beat says.
 - **Big modules:** a module too big to read: spawn a short read-only reader (`rechy` kind question: the question, the
   paths, "facts only, <= 30 lines"); it returns `file:line`, signatures and callers, never file dumps.

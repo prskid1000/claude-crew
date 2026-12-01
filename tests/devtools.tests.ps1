@@ -229,5 +229,21 @@ $pmPy = Join-Path (Kd) 'promote-merge.py'
 [IO.File]::WriteAllText($pmPy, "import sys; sys.path.insert(0, sys.argv[1]); import devtools as d`nruns = []`nd._run = lambda c, **kw: runs.append(c[-1]) or ''`nd.remote = lambda w: ('gitlab', 'grp/api')`nd.read_tracking = lambda: {'tasks': {'T1': {'mrs': ['api!7']}, 'T2': {'mrs': ['api!8'], 'done': True}}}`nfor iid, word in (('7', 'MERGED'), ('8', 'MERGED'), ('9', 'SCHEDULED')):`n    d.auto_merge = lambda w, i, word=word: 'x\n' + word`n    sys.argv = ['devtools.py', 'merge', '.', iid]`n    try: d._cli()`n    except SystemExit: pass`nprint('RUNS', runs)`n")
 $pmOut = & $py -X utf8 $pmPy (Split-Path $DT) 2>&1 | Out-String
 Expect "devtools.py merge MERGED: track run -Task of the open task only ($(($pmOut -split "`n" | Select-String 'RUNS') -join ''))" ($pmOut -match "RUNS \['T1'\]")
+# QUALITY on a shared bug description (owner 2026-12-01: X3's "picked within 10s" refused X2's finish): the task's own section +
+# checklist only ('Web — x' names '### X2 — x'); --quality-ok waives a stated bound, its reason the AI doc's last line once
+$qPy = Join-Path (Kd) 'quality-scope.py'; $qAi = Join-Path (Kd) 'quality-ai.md'
+[IO.File]::WriteAllText($qPy, @'
+import sys; sys.path.insert(0, sys.argv[1]); import devtools as d
+d.CFG = {**d.CFG, 'qa': {}}
+md = '# Defects\n### X2 — Rebuild preview\nSaw a 400.\n- [ ] list loads within 2 s\n### X3 — Picker\nthe slot is picked within 10s\n'
+ai = '# AI\n| # | Type | Steps | Expected | Result | Evidence |\n|---|---|---|---|---|---|\n| A1 | positive | s | ok | PASS | [j](https://j) |\n'
+q = lambda tm: [x[:40] for x in d.case_gaps(ai, None, tm) if x.startswith('the task states')]
+print('ALL', q(md), 'OWN', q(d.own_part(md, 'Web — Rebuild preview')), 'NONE', q(d.own_part(md, 'Not here')))
+d.QUALITY_OK = 'X3 is another task'; print('WAIVED', q(md)); open(sys.argv[2], 'w').write('# AI\n'); d.note_quality_ok(sys.argv[2]); d.note_quality_ok(sys.argv[2])
+print('NOTE', open(sys.argv[2]).read().count('waived (--quality-ok):** X3 is another task'))
+print('BEST', d.own_part('### X1 — Label print\na\n### X2 — Label print fix\nb\n', 'Web — Label print fix').split('\n')[0])
+'@)
+$qOut = & $py -X utf8 $qPy (Split-Path $DT) $qAi 2>&1 | Out-String
+Expect "QUALITY: a shared description counts only the task's own section + checklist; --quality-ok waives it, noted once ($($qOut.Trim() -replace '\s+', ' '))" ($qOut -match "ALL \[`"the task states '10', '2'" -and $qOut -match "OWN \[`"the task states '2'[^,]*\] NONE \[`"the task states '10', '2'" -and $qOut -match 'WAIVED \[\]' -and $qOut -match 'NOTE 1' -and $qOut -match 'BEST ### X2')
 Remove-TestKit $k
 Complete-Tests

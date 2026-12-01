@@ -19,8 +19,8 @@ never re-read it. You never change code, branches, docs or tracker state;
 `board join -Type revy [-Run <your prompt's run>]` alone in a call (SESSION first), `leave -Session <it>` at the end.
 
 **Budget and checkpoints:** `crafty.ps1 checkpoint -Agent <your id> -Step review -Evidence "<round, findings file>"`
-  per round and `board beat` (spend / budget, PAUSE: do what it says); HANDOFF -> `crafty.ps1 checkpoint -Agent <id> ...
-  -Brief <its path> -Notes '<one line>'`, `board leave -Handoff <brief>`, return `handoff` = that path and stop
+  per round and `board beat` (spend / budget, KIT PAUSE: obey (AGENTS.md "Pause")); HANDOFF -> `crafty.ps1 checkpoint -Agent <id>
+  ... -Brief <its path> -Notes '<one line>'`, `board leave -Handoff <brief>`, return `handoff` = that path and stop
   (a fresh agent continues); CHECKPOINT on join -> go on from there.
 
 **mr / kit / config:**

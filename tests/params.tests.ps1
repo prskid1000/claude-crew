@@ -100,7 +100,7 @@ $s5 = New-KitSweep $n0.AddSeconds(20) @{ sweep = @{ v = 2; cost = @{}; last = @{
 "due:$(Test-KitSweep $s5 'deploy checks' $n0)$(Test-KitSweep $s5 cleanup $n0)$(Test-KitSweep $s5 cleanup $n0):$($s5.skipped.Count):$($null = Complete-KitSweep $s5 $st5 $n0.AddSeconds(1); [datetime]$st5.sweep.last.cleanup -gt $n0)"
 $top = Complete-KitSweep $s3 $st3 $n0.AddSeconds(8); "phase:$($st3.sweep.cost.a):$($st3.sweep.cost.b):$($st3.sweep.cost.ContainsKey('~hook')):$top"
 $slg = @(Get-Content (Get-KitLogFile calls) | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object event -eq sweep)[-1]; "slog:$($slg.secs.'~hook'):$($slg.secs.a):$($slg.secs.b)"
-$hp = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru -WindowStyle Hidden; $hb = Join-Path (Get-KitPath background) 'hung.json'
+$TkHide = if ($IsWindows) { @{ WindowStyle = 'Hidden' } } else { @{} }; $hp = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -PassThru @TkHide; $hb = Join-Path (Get-KitPath background) 'hung.json'
 @{ pid = $hp.Id; start = (Get-KitPidStart $hp.Id); at = (Get-Date).AddHours(-2).ToString('o') } | ConvertTo-Json | Set-Content $hb
 $hu = @(Invoke-KitBackground hung $args[1] @() $null 5); $null = $hp.WaitForExit(5000)
 $ce = Join-Path (Split-Path $args[1]) 'ce.ps1'; '[Console]::Error.WriteLine("boom: no tracker"); exit 1' | Set-Content $ce; $null = Invoke-KitBackground crash $ce @(); & $wait crash

@@ -38,7 +38,7 @@ Register-KitAdapter 'stack' 'core' @{ 'detect' = { param($a)
     $c.build = 'npx ng build --configuration production'
     $ngTest = $null
     try {
-      $aj = Get-Content (Join-Path $d 'angular.json') -Raw | ConvertFrom-Json
+      $aj = Get-Content -ErrorAction Stop (Join-Path $d 'angular.json') -Raw | ConvertFrom-Json
       $bt = foreach ($p in (Get-KitProps $aj.projects)) { $b = if ($p.Value.architect.build) { $p.Value.architect.build } else { $p.Value.targets.build }; if ($b) { $b; break } }
       if ($bt -and -not ($bt.configurations -and (Get-KitProps $bt.configurations).Name -contains 'production')) { $c.build = 'npx ng build' }
       foreach ($p in (Get-KitProps $aj.projects)) {

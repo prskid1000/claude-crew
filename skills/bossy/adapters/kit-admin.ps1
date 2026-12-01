@@ -60,7 +60,7 @@ function Select-KitLessonScope([string[]]$Lines, [string]$Skill, [string]$Phase,
 }
 # a lesson naming a vendor / stack / runner word or an org-shaped name (lint-vocab.json lesson families, lessonOrg; lint LESSONS-ORG) -> local
 function Test-KitVendorLesson([string]$Text) {
-  $voc = try { Get-Content (Join-Path $PSScriptRoot '../lint-vocab.json') -Raw | ConvertFrom-Json } catch { $null }; if (-not $voc) { return $false }
+  $voc = try { Get-Content -ErrorAction Stop (Join-Path $PSScriptRoot '../lint-vocab.json') -Raw | ConvertFrom-Json } catch { $null }; if (-not $voc) { return $false }
   $words = @(foreach ($fam in (Get-KitProps $voc.families)) { if ($fam.Value.lesson) { $fam.Value.words } })
   (@($words | Where-Object { $Text -match "(?i)(?<![\w-])$([regex]::Escape($_))(?![\w-])" }).Count + @($voc.lessonOrg | Where-Object { $_ -and $Text -match "(?i)$_" }).Count) -gt 0
 }
@@ -168,7 +168,7 @@ function Get-KitHealthLinesAudit {
 # ---- browser policy: setup lines (bossy.ps1 setup [-BrowserPolicy [-Undo] [-Clean]])
 # browsers.chromePolicies -> HKCU\Software\Policies\<key> (this user's hive, admin-only ACL): test Chromium downloads no AI / optimization-guide models
 # (e.g. Google/Chrome: GenAILocalFoundationalModelSettings 1 + ComponentUpdatesEnabled 0)
-function Set-KitBrowserPolicy([switch]$Undo, [string]$Root = 'HKCU:\Software\Policies') {
+function Set-KitBrowserPolicy([switch]$Undo, [string]$Root = 'HKCU:\Software\Policies') {   # arch-ok: a default string; the body returns first off Windows
   $pol = Get-KitSetting 'browsers.chromePolicies' $null
   if (-not $pol -or -not @(Get-KitProps $pol).Count) { return $null }
   if (-not $KitIsWindows) { return 'browser policies: HKCU only (Windows); elsewhere use the OS policy store (Linux /etc/opt/chrome/policies/managed, macOS managed preferences)' }
@@ -283,7 +283,7 @@ function Get-KitLastGreen($S) {
     Where-Object { $_ } | ForEach-Object { try { [datetimeoffset]$_ } catch { } })
   @($ds | Sort-Object -Descending)[0]
 }
-function Get-KitFullTestsState { $sf = Join-Path (Get-KitPath cache -Create) 'kit-tests-full.json'; [pscustomobject]@{ file = $sf; log = (Join-Path (Get-KitPath logs -Create) 'kit-tests-full.txt'); s = $(try { Get-Content -LiteralPath $sf -Raw | ConvertFrom-Json } catch { $null }) } }
+function Get-KitFullTestsState { $sf = Join-Path (Get-KitPath cache -Create) 'kit-tests-full.json'; [pscustomobject]@{ file = $sf; log = (Join-Path (Get-KitPath logs -Create) 'kit-tests-full.txt'); s = $(try { Get-Content -ErrorAction Stop -LiteralPath $sf -Raw | ConvertFrom-Json } catch { $null }) } }
 function Invoke-KitWeeklyTests([bool]$Idle) {
   $kt = Join-Path $KitConf.Kit 'tests/kit-tests.ps1'; if ($env:KIT_TESTS_SNAPSHOT -or -not (Test-Path -LiteralPath $kt)) { return }   # inside a test run: never
   $fs = Get-KitFullTestsState; $sf = $fs.file; $lf = $fs.log; $s = $fs.s

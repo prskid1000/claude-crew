@@ -28,7 +28,8 @@
   "\\bschtasks(?:\\.exe)?\\s+/"
  ],
  "platform": {
-  "calls": ["\\bschtasks\\b", "\\bGet-CimInstance\\b", "\\bGet-WmiObject\\b", "\\bGet-WinEvent\\b", "\\bwmic\\b", "\\breg(?:\\.exe)?\\s+(?:query|add|delete)\\b", "\\btaskkill\\b", "\\bmklink\\b", "\\bcmd(?:\\.exe)?['\"]?\\s+/[cdsk]", "-WindowStyle\\s+\\w", "['\"][\\w.-]+\\.(?:cmd|bat)['\"]", "\\bos\\.startfile\\(", "\\bwinreg\\b", "\\bctypes\\.windll\\b", "CREATE_NO_WINDOW"],
+  "calls": ["\\bschtasks\\b", "\\bGet-CimInstance\\b", "\\bGet-WmiObject\\b", "\\bGet-WinEvent\\b", "\\bwmic\\b", "\\breg(?:\\.exe)?\\s+(?:query|add|delete)\\b", "\\btaskkill\\b", "\\bmklink\\b", "\\bcmd(?:\\.exe)?['\"]?\\s+/[cdsk]", "-WindowStyle\\s+\\w", "['\"][\\w.-]+\\.(?:cmd|bat)['\"]", "\\bos\\.startfile\\(", "\\bwinreg\\b", "\\bctypes\\.windll\\b", "CREATE_NO_WINDOW", "-ItemType\\s+['\"]?Junction\\b", "\\bHK(?:CU|LM):", "\\bUnblock-File\\b", "-Verb\\s+['\"]?RunAs\\b", "\\bMicrosoft\\.Win32\\b", "-Encoding\\s+['\"]?(?:Oem|Ansi)\\b"],
+  "tests": ["-WindowStyle\\s+\\w", "(?<!function )\\bGet-(?:CimInstance|WmiObject|WinEvent)\\b", "-ItemType\\s+['\"]?Junction\\b", "\\bHK(?:CU|LM):", "\\bUnblock-File\\b", "-Verb\\s+['\"]?RunAs\\b", "\\bMicrosoft\\.Win32\\b", "-Encoding\\s+['\"]?(?:Oem|Ansi)\\b"],
   "guard": "\\$KitIsWindows|\\$KitIsMac|\\$IsWindows|\\$IsLinux|\\$IsMacOS|Win32NT|\\bos\\.name\\b|\\bsys\\.platform\\b|\\bplatform\\.system\\(|\\bprocess\\.platform\\b"
  },
  "osTemp": ["\\[(?:System\\.)?IO\\.Path\\]::GetTemp(?:Path|FileName)\\(", "\\bNew-TemporaryFile\\b", "\\$env:(?:TEMP|TMP|TMPDIR)\\b", "GetEnvironmentVariable\\(\\s*['\"](?:TEMP|TMP|TMPDIR)['\"]",

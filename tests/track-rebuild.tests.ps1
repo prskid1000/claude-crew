@@ -72,13 +72,14 @@ $af = Join-Path (Kd) 'args-area.json'; [IO.File]::WriteAllText($af, $aj)
 $atOut = Invoke-PsTest areatasks @'
 $env:KIT_TRACKER_TYPE = 'none'; . $args[0] 6>$null; $realGet = ${function:Get-TrackerTask}   # tracker none URLs are file paths: the parent gets a web one
 ${function:Get-TrackerTask} = { param($Id) $v = & $realGet $Id; if ($v) { $v.url = "https://t.test/$Id" }; $v }.GetNewClosure()
-$a = Get-Content -Raw $args[1] | ConvertFrom-Json -AsHashtable; @(New-KitAreaTasks $a 'area-r' '') | ForEach-Object { "one:$_" }; @(New-KitAreaTasks $a 'area-r' '') | ForEach-Object { "two:$_" }
+$a = Get-Content -Raw $args[1] | ConvertFrom-Json -AsHashtable; $a1 = Get-Content -Raw $args[1] | ConvertFrom-Json -AsHashtable; $a1.agents = @($a1.agents[0]); @(New-KitAreaTasks $a1 'area-s' '') | ForEach-Object { "single:$_" }; @(New-KitAreaTasks $a 'area-r' '') | ForEach-Object { "one:$_" }; @(New-KitAreaTasks $a 'area-r' '') | ForEach-Object { "two:$_" }
 '@ @((Join-Path $k 'skills/bossy/bossy.ps1'), $af)
 $at1 = @($atOut | Where-Object { "$_" -like 'one:*' } | ForEach-Object { "$_".Substring(4) }); $at2 = @($atOut | Where-Object { "$_" -like 'two:*' } | ForEach-Object { "$_".Substring(4) })
 $subsA = @(Get-ChildItem $tst -Filter 'LOCAL-*.json' | ForEach-Object { Read-Json $_.FullName } | Where-Object { $_.parent -eq 'PAR1' })
 $apiSub = @($subsA | Where-Object { $_.name -like '*API1*' })[0]
 Expect "launch -Self: 2 areas on one task -> a subtask each under it, kept on a relaunch ($(@($at1 -match '^AREA TASK') -join ' | ') / $(@($at2 -match '^AREA TASK') -join ' | ') / $($apiSub.name))" (@($at1 -match '^AREA TASK (API1|WEB1) LOCAL-\d+').Count -eq 2 -and @($at2 -match '^AREA TASK \S+ LOCAL-\d+ \(kept\)').Count -eq 2 -and $subsA.Count -eq 2 -and
   $apiSub.name -eq '[Feature] Site builder — API1 API guard (api)' -and "$($apiSub.assignees)" -match 'Ann Lee' -and $apiSub.description -match 'A-1 · Guard the path' -and (Read-Json (Join-Path $ab 'area-tasks.json')).agents.Count -eq 2)
+Expect "launch -Self: one area on a task -> no subtask, tracked on the task (owner 2026-11-30) ($(@($atOut -like 'single:*') -join ' | '))" (-not @($atOut -like 'single:AREA TASK*').Count)
 Expect "status write: the same status twice = one write ($(& $sx 'deb'))" ((& $sx 'deb') -eq '1')
 Expect "tracker move: the old parent re-syncs to the children it keeps ($(& $sx 'old'))" ((& $sx 'old') -eq 'open>promoted')
 Expect "status write: review -> inProgress (review changes) moves; inTest -> review kept; -Back '<why>' (a new code round) moves it; promoted -> failedTesting ($(& $sx 'rv') $(& $sx 'back') $(& $sx 'backok') $(& $sx 'ft'))" ((& $sx 'rv') -eq 'inProgress' -and (& $sx 'back') -eq 'inTest' -and (& $sx 'backok') -eq 'inProgress' -and (& $sx 'ft') -eq 'failedTesting')

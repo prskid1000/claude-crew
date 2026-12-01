@@ -83,7 +83,7 @@ function Find-SharedBuild([string]$e, $s, [string]$key) {
 # only modules in its parent chain (others lack its pluginManagement: from the local repository, doctor lists them)
 function Get-PomParents([string]$pom) {   # groupId:artifactId of each parent found on disk (relativePath, default ../pom.xml)
   for ($i = 0; $i -lt 8 -and (Test-Path -LiteralPath $pom); $i++) {
-    $x = try { [xml](Get-Content -LiteralPath $pom -Raw) } catch { break }; $p = $x.project.parent; if (-not $p) { break }
+    $x = try { [xml](Get-Content -ErrorAction Stop -LiteralPath $pom -Raw) } catch { break }; $p = $x.project.parent; if (-not $p) { break }
     "$($p.groupId):$($p.artifactId)"
     $pom = Join-Path (Split-Path $pom) $(if ($p.relativePath) { [string]$p.relativePath } else { '../pom.xml' }); if (Test-Path -LiteralPath $pom -PathType Container) { $pom = Join-Path $pom 'pom.xml' }
   }

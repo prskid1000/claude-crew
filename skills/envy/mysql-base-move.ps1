@@ -33,7 +33,7 @@ if (-not $Runtime) { $Runtime = Join-Path $KitDir '.runtime' }
 if (-not $PokeyFile) { $PokeyFile = Join-Path $KitDir 'skills/pokey/targets.local.json' }
 if (-not $ConfigFile) { $ConfigFile = Join-Path $KitDir 'skills/crafty/kit.local.json' }
 # org values: args, else localEnv.baseMove (no built-in product, port or service)
-$bm = try { (Get-Content -LiteralPath $ConfigFile -Raw | ConvertFrom-Json -AsHashtable -Depth 50)['localEnv']['baseMove'] } catch { $null }
+$bm = try { (Get-Content -ErrorAction Stop -LiteralPath $ConfigFile -Raw | ConvertFrom-Json -AsHashtable -Depth 50)['localEnv']['baseMove'] } catch { $null }
 if ($bm) {
   if (-not $Targets) { $Targets = @($bm['targets'] | Where-Object { $_ }) }
   foreach ($bmKey in 'DonorPort', 'VerifyPort', 'Bin', 'Service', 'AdminSchema', 'RegistryTable', 'PoolTable') { $bmVal = $bm[$bmKey.Substring(0, 1).ToLower() + $bmKey.Substring(1)]; if (-not (Get-Variable $bmKey -ValueOnly) -and $bmVal) { Set-Variable $bmKey ([string]$bmVal) } }
@@ -43,7 +43,7 @@ if (-not $Bin -and ($mysqldCmd = Get-Command mysqld -ErrorAction SilentlyContinu
 
 # ---- names: the bird of a lane number
 if (-not $Birds) {
-  $Birds = try { @((Get-Content -LiteralPath $ConfigFile -Raw | ConvertFrom-Json -AsHashtable -Depth 50)['pool']['names']) } catch { @() }
+  $Birds = try { @((Get-Content -ErrorAction Stop -LiteralPath $ConfigFile -Raw | ConvertFrom-Json -AsHashtable -Depth 50)['pool']['names']) } catch { @() }
   if (-not $Birds -or -not $Birds[0]) { $Birds = @('Falcon', 'Kestrel', 'Osprey', 'Heron', 'Merlin', 'Harrier', 'Kite', 'Swift') }
 }
 function Get-Bird([int]$N) { if ($N -ge 1 -and $N -le @($Birds).Count) { "$(@($Birds)[$N - 1])".ToLower() } else { "bird$N" } }

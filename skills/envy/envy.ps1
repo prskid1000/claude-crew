@@ -3,11 +3,11 @@ envy.ps1: ONE shared local instance per env (kit.local.json localEnv.envs) that 
 on; a service = a start command in a folder (default crafty.ps1 stack `run`). Model: envy SKILL.md "Local testing".
   & <kit>/skills/envy/envy.ps1 <verb> [args]
 Verbs: envs · status · doctor [-Fix] · deploy · wait (-Id | -Until up [-Services] [-Timeout s]) · use -Services <svc,..> (+ deps) | -All · release · promote · task · logs [-Grep <re>] [-Since <min>] · events ·
-       migrations · sql -Query (read-only) · dbtemp [-Kill <id>] (temp per db connection; storage.db.use / kill) · mark [-Name <n>] (marks = list) ·
+       migrations · sql -Query (read-only) [-Fix: one guarded write on a lane DB, coordinator / kitty / datay] · dbtemp [-Kill <id>] (temp per db connection; storage.db.use / kill) · mark [-Name <n>] (marks = list) ·
        seed [-Check] · drop -Agent <id> [-Note <why>] | -Stale [-DryRun] (bossy.ps1 release / supervise: layers of a finished agent,
        merged, gone or orphan ones)
        (owner) up -Services [-Owner] · unhold · restart -Services · down -Env <e> | -All · drop -Branch <b> · refresh · teardown · restore -Mark <n> | -Release <n>
-       [-Schemas a,b] [-DryRun] [-UseToolRollback] · tenant list | drop -Name <t,..> [-DryRun] | import -From <source> -Tenant <schema>
+       [-Schemas a,b] [-DryRun] [-UseToolRollback] · tenant list | drop -Name <t,..> [-DryRun] | orphans [-DryRun] | import -From <source> -Tenant <schema>
        [-As <name>] -Mask <profile> [-DryRun] [-Refresh] (adapters/tenant-models.ps1) · cleanup [-Quick] [-DryRun] ·
        lanes -Migrate [-LanesOnly] [-DryRun] | -Sync [-DryRun] (wt-pool.ps1 lanes) ·
        priority high | normal -Run <run> | -Agent <id,..> (no op: the list; adapters/shared-builds.ps1) · <verb> an adapter registers (kind envy-verb) ·
@@ -23,8 +23,8 @@ DB parts (README "Adapters"): db.engine = adapters/db-engines.ps1 (kind db-engin
   db.migrations.tool / migrations.tool = crafty/adapters/<tool>.ps1 (kind migration); db.rollback = any tool command, or the tool's
   name for its tag / rollback (only with db.restoreVia tool-then-kit or restore -UseToolRollback).
 Sections: L36 config · L244 state · L291 layer drops · L366 leases · L477 code · L488 migrations ·
-  L491 migration tool (kind migration; crafty/adapters/<tool>.ps1) · L640 shared builds · L760 hooks · L834 marks · L1018 seed ·
-  L1085 processes · L1441 daemon · L1922 cleanup · L1994 verbs
+  L491 migration tool (kind migration; crafty/adapters/<tool>.ps1) · L641 shared builds · L761 hooks · L835 marks · L1019 seed ·
+  L1086 processes · L1442 daemon · L1923 cleanup · L1995 verbs
 #>
 #Requires -Version 7
 $__envyArgs = @($args); if ($__envyArgs.Count -and "$($__envyArgs[0])" -eq 'localenv') { $__envyArgs = @($__envyArgs | Select-Object -Skip 1) }   # agents repeat the old action word: envy.ps1 localenv mark
@@ -577,6 +577,7 @@ function Reset-EditedChecksums([string]$e, $envRepos, $cur, $newLayers) {
 # restore.after: derived state outside the DB (marker resets, reindex, cache clears); after a restore, and before a release with
 # migrations starts unless the hook says "onMigrations": false
 function Invoke-RestoreAfter([string]$e, [string]$mark, [switch]$Migrations) {
+  if (@((Get-EnvCfg $e).tenants.links | Where-Object { $_ }).Count) { try { Invoke-TenantModel $e 'orphans' @{ noMark = $true } } catch { "tenant orphans: FAILED $("$_".Split("`n")[0])" } }   # a tenant reset since the mark leaves admin rows pointing at no row
   foreach ($h in @((Get-EnvCfg $e).restore.after | Where-Object { $_.cmd -and -not ($Migrations -and $_.onMigrations -eq $false) })) {
     $code = Invoke-Shell (Expand-Placeholders ([string]$h.cmd).Replace('{mark}', $mark) $e ([pscustomobject]@{ port = '' }) $KitConf.Workspace '') (LogFile $e 'restore') (EnvVars $e ([pscustomobject]@{})) 1800
     "restore.after $($h.name): $(if ($code) { "FAILED ($(Get-ShellWhy $code)): $((@($script:ShellOut) | Select-Object -Last 2) -join ' | ')" } else { "ok$(if (@($script:ShellOut).Count) { ": $((@($script:ShellOut) | Select-Object -Last 2) -join ' | ')" })" })"
@@ -1805,7 +1806,7 @@ try {
       $st = Read-State $e
       # ---- config or env scripts edited: between trains a fresh loop takes over (all else stays)
       $cfgNow = Get-LoopStamp
-      if (-not $st.train -and $cfgNow -ne $cfgAt -and $(try { $null = -not $__cfgFile -or (Get-Content -LiteralPath $__cfgFile -Raw | ConvertFrom-Json); $true } catch { $false })) { Say "kit.local.json or the env scripts changed: the loop restarts with them"; Event $e 'loop-reload' @{ pid = $PID }; $reload = $true; break }   # a half-written file waits
+      if (-not $st.train -and $cfgNow -ne $cfgAt -and $(try { $null = -not $__cfgFile -or (Get-Content -ErrorAction Stop -LiteralPath $__cfgFile -Raw | ConvertFrom-Json); $true } catch { $false })) { Say "kit.local.json or the env scripts changed: the loop restarts with them"; Event $e 'loop-reload' @{ pid = $PID }; $reload = $true; break }   # a half-written file waits
 
       # ---- trains: one worker takes all queued requests
       $queued = @($st.requests | Where-Object { $_.status -eq 'queued' })
@@ -2275,7 +2276,7 @@ switch ($Action) {
     if ("$Agent" -match '^test:(?<c>[^@]+)@(?<t>.+)$') { $tc = $Matches.c; $tt = $Matches.t   # the tag: testy.js RUNTAG (HHmmss, else the dir name)
       $tj = @(Get-ChildItem -LiteralPath (Get-KitPath qa-runs) -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -eq $tt -or $_.Name -match "^\d{4}-\d\d-\d\d-$([regex]::Escape($tt))(-|$)" } |
         Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'run.json' } | Where-Object { Test-Path -LiteralPath $_ })[0]
-      $tr = if ($tj) { try { Get-Content -LiteralPath $tj -Raw | ConvertFrom-Json } catch { $null } }
+      $tr = if ($tj) { try { Get-Content -ErrorAction Stop -LiteralPath $tj -Raw | ConvertFrom-Json } catch { $null } }
       $ti = if ($tr) { $tx = @($tr.items | Where-Object { "$($_.code)" -eq $tc })[0]; if ($tx) { $tx } else { @($tr.items | Where-Object { "$($_.code)" -eq ($tc -creplace '[A-Z]$') })[0] } }
       if ($ti -and -not @($ti.localParts | Where-Object { $_ }).Count -and -not "$($ti.localEnv)" -and -not "$($tr.localEnv)") {
         "[$e] use refused for ${Agent}: item $tc tests target $(if ($ti.target) { $ti.target } else { $tr.target }) and run.json gives it no localParts or localEnv; a check that needs the local env: NOT_TESTED with env_fix / a lead-notes question (the lead adds localParts), never a lease of its own"; exit 1 } }
@@ -2390,7 +2391,8 @@ switch ($Action) {
       foreach ($i in @($tm.items)) { '   {0,-7} {1}{2}' -f $i.kind, $i.table, $(if (@($i.columns).Count) { " ($(@($i.columns) -join ', '))" }) }
     }
   }
-  'sql' {   # read-only, through db.query (a db.engine preset or the env's hook); -Query schemaSizes = the engine's own query
+  'sql' {   # read-only, through db.query (a db.engine preset or the env's hook); -Query schemaSizes = the engine's own query; -Fix: one guarded write (ENV-FIX)
+    if ($Fix) { Invoke-DbSqlFix $e $Query $Agent; return }   # adapters/db-presets.ps1
     if ($Query -eq 'schemaSizes' -and (Get-DbEngine $e).sizes -is [scriptblock]) { & (Get-DbEngine $e).sizes @{ e = $e }; return }
     if ($Query -eq 'schemaSizes') { $Query = (Get-DbEngine $e).schemaSizes; if (-not $Query) { throw "engine $(Get-DbEngineName $e): no schemaSizes query (adapters/db-engines.ps1)" } }
     if (-not (Test-ReadOnlySql $Query)) { throw 'sql needs -Query with ONE read-only statement (select / show / explain / with ...)' }

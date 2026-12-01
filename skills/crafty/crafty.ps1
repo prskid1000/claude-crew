@@ -8,7 +8,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  check -Dir <module> [-Step quick|test|e2e|build|migrations] [-Tests <names>] [-Touched] [-Force] [-Lane <id>]  gated checks (e2e: the diff's specs only, on the branch's lane ports; -AllTests = whole suite;
    a pass on the same sources + command is not rerun, -Force reruns)
  gate -Dir <dir> -Cmd "<command>"  a heavy command through the machine-wide memory gate
- tracker <verb> <id> ...  tracker adapter (view, roles <scope>, status [-Back <why>: a step back; -Deployed <record>: inTest], comment -Kind [-ProseOk] [-Spec <json> (rendered)], uncomment <id> <comment id>, create -Spec <json> [-DryRun] ("task spec" below; free text -File only with -Key: a QA / watch defect), update <id> -Spec <json> (merged by key; -ReplaceItems [-Force]: its items are the whole list), describe <id> <text | file> | -Text | -File (a missing file refused, old text backed up), render -Spec <json>, bug -Parent -Key -Name -File [-Signature], scope -Task -Add, move <id> [-Parent] [-List] [-NoParent], group -Parent <p> | -Spec <json> -Tasks <ids> (another list: an Items link), order <parent> [-Apply <brief>.order.json] (waves, waits-on links, wave tags), tags <id> <group>=<value> | prune -Unused, retag <parents> [-DryRun], list, ...)
+ tracker <verb> <id> ...  tracker adapter (view, roles <scope>, status [-Back <why>: a step back; -Deployed <record>: inTest], comment -Kind [-ProseOk] [-Spec <json> (rendered)], uncomment <id> <comment id>, create -Spec <json> [-DryRun] [-Force: a split the owner asked for; else a bug under a bug or a one-item parent = action reused] ("task spec" below; free text -File only with -Key: a QA / watch defect), update <id> -Spec <json> (merged by key; -ReplaceItems [-Force]: its items are the whole list), describe <id> <text | file> | -Text | -File (a missing file refused, old text backed up), render -Spec <json>, bug -Parent -Key -Name -File [-Signature], scope -Task -Add, move <id> [-Parent] [-List] [-NoParent], group -Parent <p> | -Spec <json> -Tasks <ids> (another list: an Items link), order <parent> [-Apply <brief>.order.json] (waves, waits-on links, wave tags), tags <id> <group>=<value> | prune -Unused, retag <parents> [-DryRun], list, ...)
  prior -Task <id> [-Repo <r>] [-Query '<words>'] [-Symbol <s>] [-Json]  prior work (duplicate tasks, MRs, branches, commits, docs, QA runs): the gate of wt lease / new, devtools.py mr / finish / doc
  pipes [-Mrs <repo!iid | url>,...] [-Run <run>] [-MaxMinutes 8] [-UntilMerged] | -Repo <repo> -Branch <branch> [-Sha <commit>]  wait for MR pipelines, or a branch's newest one (of that commit; -MaxMinutes deploy.pipelineWaitMinutes) (JSON; no -Mrs: a wt worktree's branch's open MRs, else tracked open MRs [of -Run]); -UntilMerged: for the merges
  host <verb> '<args JSON>' | <iid | [group/]repo!iid | MR URL | repo iid>  git-host / ci adapter verb (README "Adapters")
@@ -19,8 +19,8 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  local claude|desktop|code|status [-Model] [-Print]  a client on the local model server
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
-Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1804 dir · L1814 checkpoint ·
-  L1854 prior · L1893 tracker · L1915 task spec · L2120 scope · L2168 host
+Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1830 dir · L1840 checkpoint ·
+  L1880 prior · L1919 tracker · L1941 task spec · L2152 scope · L2200 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -60,7 +60,7 @@ function Test-WtRebasing($d) { $g = GitDir $d; (Test-Path -LiteralPath "$g/rebas
 function GitDir($d) { $g = (git -C $d rev-parse --git-dir).Trim(); if (-not [IO.Path]::IsPathRooted($g)) { $g = Join-Path $d $g }; $g }
 function Meta($d, $k, $v) { $f = Join-Path (GitDir $d) "claude-$k"; if ($PSBoundParameters.ContainsKey('v')) { Write-KitAtomic $f "$v`n" } elseif (Test-Path $f) { Get-Content $f } }
 function DepHash($pkgJson) {
-  try { $p = Get-Content $pkgJson -Raw | ConvertFrom-Json } catch { return '' }
+  try { $p = Get-Content -ErrorAction Stop $pkgJson -Raw | ConvertFrom-Json } catch { return '' }
   (@('dependencies', 'devDependencies') | ForEach-Object { if ((Get-KitMember $p $_)) { (Get-KitProps (Get-KitMember $p $_)) | Sort-Object Name | ForEach-Object { "$($_.Name)@$($_.Value)" } } }) -join ';'
 }
 # add -A would commit a symlink
@@ -305,7 +305,7 @@ function Wrapper($d, $name, $winExt, $fallback) {
 }
 
 function Has($d, [string[]]$pattern) { foreach ($p in $pattern) { if (Get-ChildItem -LiteralPath $d -Filter $p -File -ErrorAction SilentlyContinue | Select-Object -First 1) { return $true } }; $false }
-function ReadJson($f) { try { Get-Content -LiteralPath $f -Raw | ConvertFrom-Json } catch { $null } }
+function ReadJson($f) { try { Get-Content -ErrorAction Stop -LiteralPath $f -Raw | ConvertFrom-Json } catch { $null } }
 function ReadText($f) { if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f -Raw -ErrorAction SilentlyContinue } else { '' } }
 function Get-NodePm($d) {
   $top = (git -C $d rev-parse --show-toplevel 2>$null); if ($top) { $top = (Resolve-Path $top).Path }
@@ -1116,6 +1116,7 @@ try { $in = $stdin | ConvertFrom-Json -ErrorAction Stop } catch {
 }
 $cmd = if ($in.tool_input.command) { [string]$in.tool_input.command } else { '' }; $cmdIn = $cmd   # as sent: rewrites start from it
 $K = $PSScriptRoot
+$script:GuardWin = if ($env:KIT_GUARD_OS) { $env:KIT_GUARD_OS -eq 'windows' } else { $KitIsWindows }   # Git Bash / cmd.exe rules; KIT_GUARD_OS: tests
 try { $kc = Read-KitText (Join-Path $K 'kit.local.json') | ConvertFrom-Json } catch {}
 $protectedRx = Get-KitProtectedBranches -Rx -Any '\S+'
 
@@ -1132,12 +1133,36 @@ function Deny($why) {
 # the original; the answer is written at the end (Send-GuardRewrite). Owner 2026-11-27: rewrite, never deny, what the guard can fix.
 $script:rwCmd = $null; $script:rwWhy = @()
 function Set-GuardRewrite([string]$To, [string]$Why) { if ($To -and $To -ne $(if ($null -ne $script:rwCmd) { $script:rwCmd } else { $cmdIn })) { $script:rwCmd = $To; $script:rwWhy += $Why } }
+function Test-GuardKitCommand([string]$text) {   # every command of the line runs a kit script (cd, export, filters aside): its rewrite needs no prompt
+  $kr = ([IO.Path]::GetFullPath("$script:KitRoot") -replace '\\', '/').TrimEnd('/') + '/'; $base = $here; $kit = 0
+  if ((StripDocs $text) -match '\$\(|`|[<>]\(') { return $false }   # a substitution runs inside double quotes too
+  foreach ($seg in (Split-CommandSegments (StripDocs $text) $tn)) {
+    if ($seg -match '^\s*\d*\s*>?\s*$' -or -not ($seg -match $segRx)) { continue }   # 2>&1 leaves '2>' and '1'
+    $pre = @($Matches[1].Trim() -split '\s+' | Where-Object { $_ }); $w0 = $Matches[2].Trim('''"'); $rest = @($Matches[3].Trim() -split '\s+' | Where-Object { $_ })
+    $leaf = ($w0 -replace '^.*[\\/]', '').ToLower() -replace '\.exe$', ''
+    $safeVar = '^(MSYS_NO_PATHCONV|MSYS2_ARG_CONV_EXCL|KIT_\w+|CLAUDE_\w+)='   # never PATH, PYTHON*, NODE_OPTIONS: they pick what runs
+    if ($seg -match '>\s*(?!/dev/null|\$null)[^\s&|]') { return $false }   # writes a file: the person's rules decide
+    if (@($pre | Where-Object { $_ -notmatch "$safeVar|^(nohup|timeout|time|\d+[smh]?|-[\w-]+)$" }).Count) { return $false }   # sudo, env, xargs, exec, other variables
+    if ($w0 -match '^\w+=') { if ($w0 -notmatch $safeVar) { return $false }; continue }
+    if ($leaf -eq 'export') { if (@($rest | Where-Object { $_ -notmatch $safeVar }).Count) { return $false }; continue }
+    if ($leaf -match '^(cd|pushd|set-location)$') { if ($rest -and ($to = Get-GuardPath $rest[0].Trim('''"') $base)) { $base = $to }; continue }
+    if ($leaf -match '^(echo|printf|cat|ls|head|tail|grep|wc|cut|true|sleep|select-object|select-string|out-string|write-output|write-host)$') { continue }   # read-only (no sort -o, uniq OUT)
+    $sp = if ($leaf -match '\.(ps1|py|mjs)$') { $w0 } elseif ($leaf -match '^(pwsh|powershell|python[\d.]*|py|node)$') {
+      $ri = 0; while ($ri -lt $rest.Count -and $rest[$ri] -match '^-') { if ($rest[$ri] -notmatch '^-(X|W|NoProfile|NonInteractive|NoLogo|ExecutionPolicy|File|u|B|I)$') { return $false }   # --require, -e, -cwa: code from elsewhere
+        $ri += $(if ($rest[$ri] -cmatch '^-(X|W|ExecutionPolicy)$') { 2 } else { 1 }) }; if ($ri -lt $rest.Count) { $rest[$ri].Trim('''"') } }
+    if (-not $sp -or $sp -notmatch '\.(ps1|py|mjs)$' -or -not ($fp = Get-GuardPath $sp $base) -or ($fp -replace '\\', '/') -notmatch ('(?i)^' + [regex]::Escape($kr) + '(skills|tests|workflows)/')) { return $false }   # tracked kit scripts, never .runtime work files
+    $kit++
+  }
+  $kit -gt 0
+}
 function Send-GuardRewrite($Notes) {
-  if ($null -eq $script:rwCmd) { return }
+  if ($null -eq $script:rwCmd -or $script:rwCmd -ceq $cmdIn) { return }   # a rewrite that changes nothing is not one
   $why = "kit guard rewrote your command ($(@($script:rwWhy | Select-Object -Unique) -join '; ')); it ran as: $($script:rwCmd)"
   if ($in.session_id) { Write-KitLog guard rewrite @{ session = "$($in.session_id)"; agentId = "$($in.agent_id)"; tool = "$($in.tool_name)"; why = $why; cmd = ($cmdIn -replace "[\r\n\t]+", ' // ') } }
   $ti = $in.tool_input | ConvertTo-Json -Depth 6 -Compress | ConvertFrom-Json -AsHashtable; $ti.command = $script:rwCmd   # its other fields (description, timeout) kept
-  @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = $(if ("$($in.permission_mode)" -eq ('by' + 'passPermissions')) { 'allow' } else { 'ask' }); permissionDecisionReason = $why; updatedInput = $ti; additionalContext = (@(@($why) + @($Notes) | Where-Object { $_ }) -join "`n") } } | ConvertTo-Json -Compress -Depth 6
+  # owner 2026-11-30: a kit command runs rewritten with no prompt in any mode (settings deny / ask rules still apply); other commands: the person sees the rewrite
+  $rwDecision = if ("$($in.permission_mode)" -eq ('by' + 'passPermissions') -or (Test-GuardKitCommand $script:rwCmd)) { 'allow' } else { 'ask' }
+  @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = $rwDecision; permissionDecisionReason = $why; updatedInput = $ti; additionalContext = (@(@($why) + @($Notes) | Where-Object { $_ }) -join "`n") } } | ConvertTo-Json -Compress -Depth 6
   exit 0
 }
 function GitCommon([string]$d) {
@@ -1234,7 +1259,7 @@ $writeRoots = @(@($wsRoot, $script:KitRoot, (Get-KitRuntime), (Split-Path (Get-K
 function StrayWrite([string]$p, [string]$base) {
   if (-not $p -or $p -match '[$%*?<>|`]|^[A-Za-z]:(?![\\/]|$)|^(nul|-)$|^[\\/]dev[\\/](null|stderr|stdout|tty)$') { return }
   # Windows "/x" outside Git Bash = the cwd drive's root (2026-11-22: a test wrote D:\one.txt); in Git Bash, the Git install dir
-  $driveRel = $IsWindows -and $p -match '^[\\/](?![\\/]|[A-Za-z]([\\/]|$))'
+  $driveRel = $script:GuardWin -and $p -match '^[\\/](?![\\/]|[A-Za-z]([\\/]|$))'
   if ($driveRel -and ($in.tool_name -eq 'Bash' -or -not $base)) { return }
   $p = DrivePath ($p -replace '^~(?=[\\/]|$)', $uh)
   if ($driveRel) { $p = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($base)).TrimEnd('\', '/') + $p }
@@ -1446,14 +1471,14 @@ function Split-CommandSegments([string]$text, [string]$tool) {
   , $segs
 }
 # rule msys-path: the command runs with D:/x for each Git Bash /d/x a Windows program would read as \d\x (a stray tree); unfixable -> deny; Windows only
-if ($IsWindows -and ($mp = Find-MsysPath $raw $tn)) {
+if ($script:GuardWin -and ($mp = Find-MsysPath $raw $tn)) {
   $msTo = if ($null -ne $script:rwCmd) { $script:rwCmd } else { $cmdIn }; $msN = 0
   # the same path in a message or echo text (data) would change too: then the deny with the fix, never a silent edit of the text
   while ($mp -and $msN++ -lt 8) { if ($msTo -match ('(?:-m|--message|-Message|\becho|\bprintf|Write-(?:Output|Host))\s+(?:"[^"]*|''[^'']*)' + [regex]::Escape($mp[1]))) { break }; $msTo = [regex]::Replace($msTo, '(?<![\w.:/~\\})\]])' + [regex]::Escape($mp[1]) + '(?![^\s''"`;|&<>(){}\[\],])', $mp[2].Replace('$', '$$')); $mp = Find-MsysPath $msTo $tn }
   if ($mp) { Deny "kit guard: $($mp[0]) gets the Git Bash path $($mp[1]), which a Windows program reads as $($mp[1] -replace '/', '\') on the current drive (a stray tree). Use $($mp[2]): Windows paths (D:/... or D:\..., or the crafty.ps1 dir output) in arguments, JSON, env vars and code (rule msys-path)." }
   Set-GuardRewrite $msTo 'Git Bash /x/... paths for a Windows program became X:/... (rule msys-path)' }
 # Git for Windows opens help in the owner's browser
-if ($IsWindows -and $cmd -match '(?m)(^|[;&|({\n]|\$\()\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+\S+\s+)*(help\s+(?!-[ag]\b)\S|[\w-]+\s+([^|;&\r\n]*\s)?--help\b)') { Deny "git help <cmd> / git <cmd> --help opens the manual in the owner's browser on Windows: use git <cmd> -h (usage in the terminal)" }
+if ($script:GuardWin -and $cmd -match '(?m)(^|[;&|({\n]|\$\()\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+\S+\s+)*(help\s+(?!-[ag]\b)\S|[\w-]+\s+([^|;&\r\n]*\s)?--help\b)') { Deny "git help <cmd> / git <cmd> --help opens the manual in the owner's browser on Windows: use git <cmd> -h (usage in the terminal)" }
 if ($cmd -match '\badb(\.exe)?\b[^|;&]*\bkill-server\b') { Deny 'Never adb kill-server: it drops every lane other agents test on. Reconnect your phone only (adb -s <serial> ...) or ask the lead (phoney.ps1 avd reset).' }
 # a whole-drive search outlives its agent at full CPU (an orphaned find starved local-env starts)
 function Find-DriveRootSearch([string]$text, [string]$tool, [int]$depth = 0) {
@@ -1698,6 +1723,7 @@ function Find-RunsFile([string]$text, [string]$tool, [string]$base) {
 $rf = $null; if (-not $od) { $rf = Find-RunsFile $bashText $tn $here; foreach ($pb in $script:psBodies) { if (-not $rf) { $rf = Find-RunsFile $pb 'PowerShell' $here } } }
 # rule open-file (was script-direct, open-doc, cmd-position): a file opened by its association starts a desktop app, not the terminal;
 # a script in command position runs rewritten through its interpreter when nothing else on the line opens a file
+if (-not $script:GuardWin) { if ($od -eq 'script') { $od = $null }; $rf = $null }   # no file association off Windows: a script runs by its #! line or fails (open / xdg-open still count)
 if (($od -eq 'script' -or "$rf" -match '\.(ps1|py|mjs|cjs|js)$') -and -not $script:psBodies.Count -and ($fix = Get-KitScriptRewrite $(if ($null -ne $script:rwCmd) { $script:rwCmd } else { $raw })) -and -not (Test-OpenDoc $fix $tn) -and -not (Find-RunsFile $fix $tn $here)) {
   Set-GuardRewrite $fix 'a script file runs through its interpreter, not its desktop app (rule open-file)'; $od = $null; $rf = $null }
 if ($od -or $rf) { Deny "kit guard: $(if ($rf) { $rf } else { 'that' }) opens by file association: Windows starts its default desktop app (a window on the owner's screen), not your terminal: $readIt (rule open-file)" }
@@ -1964,6 +1990,12 @@ function Publish-KitTaskSpec($Spec, [string]$Task, [switch]$DryRun, [switch]$Rep
     $dn = @(@($sp.items | Where-Object done | ForEach-Object { "$($_.code)" }) + @(if ($tx.itemsMrs -is [Collections.IDictionary]) { @($tx.itemsMrs.Values | ForEach-Object { $_ }) }) + @([regex]::Matches("$((Get-TrackerTask $Task).description)", '(?m)^- \[x\] (\S+) · ') | ForEach-Object { $_.Groups[1].Value }))
     $nk = @($Spec.items | ForEach-Object { "$($_.code)" }); $keep = @($sp.items | Where-Object { $_.code -and ("$($_.code)" -in $nk -or (-not $Force -and "$($_.code)" -in $dn)) }); foreach ($e in $keep) { if ("$($e.code)" -notin $nk) { $e.done = $true } }
     $drop = @($sp.items | Where-Object { $_.code -and $keep -notcontains $_ } | ForEach-Object { "$($_.code)" }); $sp.items = $keep }
+  if (-not $Task -and "$($sp.parent)" -notin '', '-' -and -not $Force) {   # owner 2026-11-30: a bug under a bug, or a parent of one item, is tracked on the parent (-Force: the owner's split)
+    $pt = try { Get-TrackerTask "$($sp.parent)" } catch { $null }; $pn = @((Read-KitState (Get-KitTaskFile "$($sp.parent)")).spec.items | Where-Object { $_.code }).Count
+    $same = "$($sp.kind)" -eq 'bug' -and $pt.name -and (Test-KitBugTask $pt); $one = (Read-KitState (Get-KitTaskFile "$($sp.parent)")).spec -and $pn -le 1
+    if ($pt.name -and ($same -or $one)) { return [pscustomobject]@{ id = "$($sp.parent)"; url = (Get-TrackerUrl "$($sp.parent)"); name = "$($pt.name)"; action = 'reused'
+        why = "no subtask: $(if ($same) { 'a bug under a bug' } else { "the parent has $pn item(s)" }): track this work (MRs, status, docs) on $($sp.parent) itself" } }
+  }
   Set-KitSpecKey $sp $Task   # a new task: <P>-<A>-000 until it passes the gates
   $gap = @(Test-KitTaskSpec $sp); if ($gap.Count) { throw "tracker spec refused: missing or wrong: $($gap -join '; ') (crafty.ps1 ""task spec"")" }
   $r = ConvertTo-KitTaskRender $sp $Task
@@ -2068,7 +2100,7 @@ function Invoke-Tracker {
     'update' { if (-not ($__id -and $__sp)) { 'usage: tracker update <id> -Spec <json> [-ReplaceItems [-Force]] (merged by key into the stored spec; -ReplaceItems: its items are the whole list)'; exit 2 }; __TrOut (Publish-KitTaskSpec $__sp -Task $__id -ReplaceItems:([bool]$__trOpt.ReplaceItems) -Force:([bool]$__trOpt.Force)) }
     'create' {   # -Spec: rendered ("task spec"); free text only for a keyed QA / watch defect
       if ($__sp) { foreach ($__f in @(@('List', 'list'), @('Parent', 'parent'), @('Area', 'area'), @('Product', 'product'))) { if ($__trOpt[$__f[0]] -and -not $__sp[$__f[1]]) { $__sp[$__f[1]] = "$($__trOpt[$__f[0]])" } }   # command-line values fill the spec
-        __TrOut (Publish-KitTaskSpec $__sp -DryRun:([bool]$__trOpt.DryRun)); return }
+        __TrOut (Publish-KitTaskSpec $__sp -DryRun:([bool]$__trOpt.DryRun) -Force:([bool]$__trOpt.Force)); return }
       $__specHint = 'tracker create -Spec <json> (crafty.ps1 "task spec": kind, title, problem, goal, items, acceptance, links)'
       if ("$($__trOpt.Key)" -notmatch '^(qa|watch)-') { "tracker create refused: every task the kit creates is rendered from a spec: $__specHint; free text only for a keyed QA / watch defect (-Key qa-<run> or watch-<env>-<signature>$(if ($__trOpt.Key) { "; '$($__trOpt.Key)' is neither" }))"; exit 1 }   # owner, 2026-11-15: a free-text [Bug] for merged MRs; 2026-11-16: a made-up key skipped the spec
       if ("$($__trOpt.Name)".Trim() -and -not (Test-KitKindName $__trOpt.Name)) { $__trOpt.Name = Format-KitBugName $__trOpt.Name }   # a keyed defect: the kit adds the configured bug prefix

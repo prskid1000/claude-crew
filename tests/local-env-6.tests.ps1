@@ -152,7 +152,7 @@ $svr = & { . $lkL; function SvcDir { $args[1].dir }; $wtd = Join-Path $laneKit '
   '<html>i</html>' | Set-Content (Join-Path $wtd 'web/dist/app/index.html'); 'x' | Set-Content (Join-Path $wtd 'web/dist/app/main.js'); $fp = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $fp.Start(); $port = $fp.LocalEndpoint.Port; $fp.Stop()
   $rs = [pscustomobject]@{ name = 'web'; dir = (Join-Path $wtd 'web'); static = 'dist/app'; port = $port; routes = @(@{ match = '^/s1/(.+\.json)$'; cmd = 'echo {"f":"$1"}' }, @{ match = '^/s1/no\.txt$'; cmd = 'exit 3' }, @{ match = '^/s1(/.*)?$'; rewrite = '$1' }) }
   $sc = StartCmd t $rs (Join-Path $wtd 'web/dist/app'); $rj = Get-Content -Raw ([regex]::Match($sc, '"([^"]+routes\.json)"').Groups[1].Value) | ConvertFrom-Json
-  $srv = Start-Process node -ArgumentList ($sc -replace '^node ') -PassThru -WindowStyle Hidden
+  $srv = Start-Process node -ArgumentList ($sc -replace '^node ') -PassThru @TkHide
   try { for ($i = 0; $i -lt 120 -and -not (Test-PortListening $port); $i++) { Start-Sleep -Milliseconds 250 }
     $g = { param($u) try { $x = Invoke-WebRequest "http://127.0.0.1:$port$u" -SkipHttpErrorCheck -TimeoutSec 10; "$($x.StatusCode):$("$($x.Content)".Trim())" } catch { 'ERR' } }
     "$(@($rj).Count)|$(& $g '/s1/main.js')|$(& $g '/s1/about')|$(& $g '/s1/site.json')|$((& $g '/s1/a%26b.json') -replace ':.*')|$((& $g '/s1/no.txt') -replace ':.*')|$(& $g '/main.js')" } finally { Stop-Process -Id $srv.Id -Force -ErrorAction SilentlyContinue } }

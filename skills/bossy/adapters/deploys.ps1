@@ -166,7 +166,7 @@ $first = @(@($mapped) + @($Task | ForEach-Object { "$_" -split '[,\s]+' }) | Whe
 $scope = if ($scoped) { @($FromMrs | ForEach-Object { "$_" -split '[,\s]+' } | Where-Object { $_ } | ForEach-Object { Get-CanonMr (ConvertTo-MrRef $_) } | Sort-Object -Unique) -join ',' } else { 'all' }
 $curKey = if ($Env.Count) { $Env -join '-' } elseif ($scoped) { 'mrs-' + "$(Get-KitHash $scope 'SHA1')".Substring(0, 8) } else { 'all' }
 $cur = $null; $curF = if (-not $Task.Count) { Join-Path (Get-KitPath deploys -Create) "intest-cursor-$(ConvertTo-KitSlug "$curKey$(if (-not $Apply) { '-dry' })").json" }
-if ($curF) { $cur = try { Get-Content -LiteralPath $curF -Raw | ConvertFrom-Json -AsHashtable } catch { $null } }
+if ($curF) { $cur = try { Get-Content -ErrorAction Stop -LiteralPath $curF -Raw | ConvertFrom-Json -AsHashtable } catch { $null } }
 if ($cur -isnot [hashtable] -or "$($cur.scope)" -ne $scope -or -not @($cur.left).Count -or -not $cur.startedAt -or [datetime]$cur.startedAt -lt (Get-Date).AddHours(-$dueH)) {
   $cur = @{ scope = $scope; startedAt = (Get-Date).ToString('o'); page = 0; done = @(); left = @(@($first) + @($cand.Keys | Where-Object { $_ -notin $first } | Sort-Object @{ e = { try { [datetime]$track[$_].doneAt } catch { [datetime]::MinValue } }; Descending = $true }, @{ e = { $_ } })) }
 }
@@ -360,7 +360,7 @@ function Invoke-Deploy {  param([Parameter(Position = 0)][ValidateSet('plan', 'r
     $Env = $envs -join ', '
     $bgPlan = Join-Path (Get-KitPath background) (ConvertTo-KitSlug 'bossy.ps1 deploy plan')   # supervise's last plan predates this deploy: no second ask, no stale "deploy ready"
     Remove-Item -LiteralPath (Join-Path (Get-KitPath deploys) 'plan-cache.json') -ErrorAction SilentlyContinue
-    if (-not (Test-KitPid ($r = try { Get-Content -LiteralPath "$bgPlan.json" -Raw | ConvertFrom-Json } catch { $null }).pid $r.start)) { Remove-Item -LiteralPath "$bgPlan.json", "$bgPlan.out", "$bgPlan.err" -ErrorAction SilentlyContinue }   # a running one is left whole
+    if (-not (Test-KitPid ($r = try { Get-Content -ErrorAction Stop -LiteralPath "$bgPlan.json" -Raw | ConvertFrom-Json } catch { $null }).pid $r.start)) { Remove-Item -LiteralPath "$bgPlan.json", "$bgPlan.out", "$bgPlan.err" -ErrorAction SilentlyContinue }   # a running one is left whole
     $done = @($Mrs | ForEach-Object { Get-CanonMr (ConvertTo-MrRef $_) })
     $hit = @(@(Get-KitValue 'repos' @()) | Where-Object { @(@($_.deploys) | Where-Object { $_.target -in $envs }).Count } | ForEach-Object { "$($_.name)" })   # no -Mrs: the recorded targets' repos only
     if (Test-Path $pf) { & $pendEdit { param($p) foreach ($q in @($p.requests)) { $q.mrs = @(@($q.mrs) | Where-Object { if ($done.Count) { (Get-CanonMr (ConvertTo-MrRef $_)) -notin $done } else { (((ConvertTo-MrRef $_) -split '!')[0] -split '/')[-1] -notin $hit } }) }; $p.requests = @(@($p.requests) | Where-Object { @($_.mrs).Count }) } }
@@ -547,7 +547,7 @@ function Get-KitRunSplit([string]$Project, $Run, $Row) {
 function Get-KitDeployHistory([string]$Repo, $Row, [int]$Runs = (Get-KitParam 'deploy.schedule.historyRuns')) {
   $out = [Collections.Generic.List[object]]::new(); $seen = @{}
   if ($Row.branch -and (Get-KitDeployKind $Row) -in 'ci-job', 'branch-mr') {
-    $cf = Join-Path (Get-KitPath cache -Create) 'deploy-timings.json'; $cache = try { Get-Content -LiteralPath $cf -Raw | ConvertFrom-Json -AsHashtable } catch { $null }; if ($cache -isnot [hashtable]) { $cache = @{} }
+    $cf = Join-Path (Get-KitPath cache -Create) 'deploy-timings.json'; $cache = try { Get-Content -ErrorAction Stop -LiteralPath $cf -Raw | ConvertFrom-Json -AsHashtable } catch { $null }; if ($cache -isnot [hashtable]) { $cache = @{} }
     $p = Get-HostProject $Repo -Raw; $n0 = $cache.Count
     foreach ($r in @(@(try { Invoke-HostVerb 'ci.runs' @{ repo = $p; ref = $Row.branch; per_page = 2 * $Runs } } catch { }) | Where-Object { $_ -and (ConvertTo-KitCiState "$($_.status)") -eq 'success' } | Select-Object -First $Runs)) {
       $key = "$Repo|$($Row.branch)|$($Row.job)|$($r.id)"; if (-not $cache.ContainsKey($key)) { $cache[$key] = Get-KitRunSplit $p $r $Row }
@@ -697,7 +697,7 @@ function Invoke-DeploySchedule([string[]]$Envs, [Alias('Mr')][string[]]$Mrs, [st
   }
   $sh = Get-KitDeployShape $items $Mode ([int](Get-KitParam 'deploy.schedule.maxParallel')) ([double](Get-KitParam 'deploy.schedule.marginMinutes'))
   $key = ConvertTo-KitSlug ($Envs -join '-'); $f = Join-Path (Get-KitPath deploys -Create) "schedule-$key.json"
-  $old = try { Get-Content -LiteralPath $f -Raw | ConvertFrom-Json } catch { $null }; $busy = @($old.items | Where-Object { $_.status -eq 'running' } | ForEach-Object { $_.name })
+  $old = try { Get-Content -ErrorAction Stop -LiteralPath $f -Raw | ConvertFrom-Json } catch { $null }; $busy = @($old.items | Where-Object { $_.status -eq 'running' } | ForEach-Object { $_.name })
   if ($busy.Count) { "deploy schedule: $($busy -join ', ') still running in $(Split-Path $f -Leaf): deploy watch -Env $($Envs -join ',') until they finish (a new schedule would drop their state)"; exit 1 }
   $doc =[ordered]@{ envs = $Envs; at = (Get-Date).ToString('o'); decision = $Decision; pin = "$($sp.commit)"; maxParallel = [int](Get-KitParam 'deploy.schedule.maxParallel') } + $sh
   Write-KitAtomic $f ($doc | ConvertTo-Json -Depth 6 -Compress)
@@ -716,7 +716,7 @@ function Invoke-DeploySchedule([string[]]$Envs, [Alias('Mr')][string[]]$Mrs, [st
 # step 6 for that target only, its dependents held, the rest go on. Each finish logs actual vs predicted (deploy-log timing)
 function Invoke-DeployWatch([string[]]$Envs, [string[]]$Started, [string[]]$Finished, [double]$WaitMinutes, [switch]$Json) {
   $f = Join-Path (Get-KitPath deploys -Create) "schedule-$(ConvertTo-KitSlug ($Envs -join '-')).json"
-  $doc = try { Get-Content -LiteralPath $f -Raw | ConvertFrom-Json -AsHashtable } catch { $null }
+  $doc = try { Get-Content -ErrorAction Stop -LiteralPath $f -Raw | ConvertFrom-Json -AsHashtable } catch { $null }
   if (-not $doc) { "deploy watch: no schedule for $($Envs -join ', '): run bossy.ps1 deploy schedule -Env $($Envs -join ',') first"; exit 2 }
   $by = @{}; foreach ($i in $doc.items) { $by[$i.name] = $i }; $now = { [datetimeoffset](Get-Date) }
   foreach ($pr in @(@($Started | ForEach-Object { , @($_, 'running') }) + @($Finished | ForEach-Object { , @($_, '') }))) {
@@ -762,7 +762,7 @@ function Invoke-DeployWatch([string[]]$Envs, [string[]]$Started, [string[]]$Fini
   # another watch (a -Started / -Finished call while this one polled) may have moved an item on: the further state wins
   $rank = @{ pending = 0; running = 1; success = 2; failed = 2; held = 2 }
   Invoke-KitLocked $f {
-    $disk = try { Get-Content -LiteralPath $f -Raw | ConvertFrom-Json -AsHashtable } catch { $null }
+    $disk = try { Get-Content -ErrorAction Stop -LiteralPath $f -Raw | ConvertFrom-Json -AsHashtable } catch { $null }
     foreach ($d in @($disk.items)) { $mine = $by[$d.name]; if ($mine -and $rank["$($d.status)"] -gt $rank["$($mine.status)"]) { foreach ($dk in @($d.Keys)) { $mine[$dk] = $d[$dk] } } }
     Write-KitAtomic $f ($doc | ConvertTo-Json -Depth 6 -Compress)
   }
@@ -1008,7 +1008,7 @@ function Get-KitSuperviseFlagsDeploys([switch]$AutoFix) {
     # in test: opsy moves every promoted task after its deploy; the safety net (owner 2026-11-23): while no opsy is live, ALL promoted
     # tasks (tracked + trackerLists, whoever deployed) when a task went live or every deploy.inTestSweepMinutes; one background run
     $due = @((Read-KitTracking).tasks.Values | Where-Object { $_.inTestDue -and ($now - [datetime]$_.inTestDue).TotalHours -lt (Get-KitParam 'deploy.inTestDueHours') } | ForEach-Object task | Sort-Object)
-    $swf = Join-Path (Get-KitPath deploys -Create) 'intest-sweep.json'; $swAt = try { [datetime](Get-Content $swf -Raw | ConvertFrom-Json).at } catch { [datetime]::MinValue }
+    $swf = Join-Path (Get-KitPath deploys -Create) 'intest-sweep.json'; $swAt = try { [datetime](Get-Content -ErrorAction Stop $swf -Raw | ConvertFrom-Json).at } catch { [datetime]::MinValue }
     $opsy = @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { ($_.type -eq 'opsy' -or "$($_.agent)" -match '^opsy') -and $_.status -ne 'left' -and (Test-KitHolder $_) -ne $false -and (-not $_.beat -or ($now - [datetime]$_.beat).TotalMinutes -lt (Get-KitParam 'deploy.opsyBeatMinutes')) }).Count
     $out = @(if (-not $opsy -and (($due.Count -and ($now - $swAt).TotalMinutes -ge (Get-KitParam 'deploy.inTestRetryMinutes')) -or ($now - $swAt).TotalMinutes -ge (Get-KitParam 'deploy.inTestSweepMinutes'))) {   # a due retry: at most every 10 min
         Set-Content $swf (@{ at = (Get-KitStamp stored $now) } | ConvertTo-Json -Compress) -Encoding utf8; foreach ($t1 in $due) { Set-KitTaskFields $t1 @{ inTestDue = $null } }
@@ -1054,7 +1054,7 @@ function Get-KitSuperviseFlagsDeploys([switch]$AutoFix) {
   }
   # what waits for a person's deploy <env> (the cached plan): INFO lines of the supervise report; a held or waiting env: one muted line
   $pcf = Join-Path (Get-KitPath deploys) 'plan-cache.json'
-  $pcd = try { Get-Content $pcf -Raw | ConvertFrom-Json } catch { $null }
+  $pcd = try { Get-Content -ErrorAction Stop $pcf -Raw | ConvertFrom-Json } catch { $null }
   if ($null -eq $holds) { $holds = Get-KitDeployHolds $pcd $pcf $now }
   $age = if ($pcd.at) { [int]($now - [datetime]$pcd.at).TotalMinutes } else { 0 }
   $stale = if ($age -ge 60) { "; plan $age min old, refresh pending" } else { '' }
