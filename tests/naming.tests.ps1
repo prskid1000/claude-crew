@@ -175,6 +175,10 @@ Expect "backups: .bak, older .bak.prev; NAME-BACKUP flags .orig ($bkOut)" ($bkOu
 $lnOther = Px $O board join -Type kitty -Agent kitty-kit-x-1530 -Run kit-x-1530 | Out-String; $lnMid = @(& { . $O; Get-KitHandoffs 24 }).agent -contains 'kitty-kit-x-1520c'
 $lnJoin = Px $O board join -Type kitty -Agent kitty-kit-x-1520d -Run kit-x-1520d | Out-String; $lnAfter = @(& { . $O; Get-KitHandoffs 24 }).agent -contains 'kitty-kit-x-1520c'
 Expect "handoff lineage: kitty-kit-x-1520d continues kitty-kit-x-1520c (CONTINUE, no HANDOFF left); kit-x-1530 does not" ($lnOther -notmatch 'CONTINUE' -and $lnMid -and $lnJoin -match 'CONTINUE: the previous kitty-kit-x-1520c \(kit-x-1520c\) handed off.*C:/b/kx\.md' -and -not $lnAfter)
+# a subject heir (same type + -Subject, the handoff-done rule) never hides the handoff from the joiner itself: it still gets CONTINUE
+& $J @{ agent = 'kitty-sj-a'; type = 'kitty'; session = 'sj-a'; run = 'kit-sj-1'; subject = 'sj'; status = 'left'; handoffBrief = 'C:/b/sj.md'; joined = (Get-Date).AddHours(-2).ToString('o'); beat = (Get-Date).AddMinutes(-30).ToString('o') } (Join-Path (TkPath $k board) 'sj-a.json')
+$sjJoin = Px $O board join -Type kitty -Agent kitty-sj-a -Run kit-sj-1 -Subject sj | Out-String
+Expect "handoff: a join with the same -Subject still prints CONTINUE" ($sjJoin -match 'CONTINUE: the previous kitty-sj-a \(kit-sj-1\) handed off.*C:/b/sj\.md')
 # ---- N3 (owner 2026-11-23): board join gives <role>-<nn> (same run + area: the same id); legacy <role>-<run> aliased; labels
 $O = Join-Path $k 'skills/bossy/bossy.ps1'
 $bj = { param($bjArgs) $bo = pwsh -NoProfile -File $O board join @bjArgs | Out-String; [pscustomobject]@{ id = $(if ($bo -match 'RUN-ID: you are (\S+)') { $Matches[1] }); out = $bo } }
@@ -201,8 +205,10 @@ Set-JsonFile $lc @{ naming = @{ products = @{ SHOP = 'Shop' }; areas = @{ CAT = 
 Set-JsonFile (Join-Path (TkPath $k tasks -Create) 'tg-1.json') @{ task = 'tg-1'; tags = @('shop', 'wave-3') }; Set-JsonFile (Join-Path (TkPath $k tasks) 'tg-2.json') @{ task = 'tg-2'; tags = @('bug', 'catalogue', 'shop') }
 $tsc = @((Kb naming scan --json).out | ConvertFrom-Json | Where-Object { $_.kind -eq 'tags' -and $_.where -match ' tg-\d$' }); $tgf = pwsh -NoProfile -Command ". '$O'; (Get-KitTagGapFlag).action" | Out-String
 $tgPers = Join-Path $k 'skills/crafty/kit.personal.local.json'; $tgKeep = Get-Content $tgPers -Raw; Remove-Item $tgPers
-$tgOff = @((Kb naming scan --json).out | ConvertFrom-Json | Where-Object { $_.kind -eq 'tags' }).Count; $tgOffF = pwsh -NoProfile -Command ". '$O'; [bool](Get-KitTagGapFlag)" | Out-String; Set-Content $tgPers $tgKeep
-Expect "tags off by default (owner 2026-12-01): no tag gaps, no TAGS WATCH ($tgOff / $($tgOffF.Trim()))" ($tgOff -eq 0 -and $tgOffF.Trim() -eq 'False')
+$tgOff = @((Kb naming scan --json).out | ConvertFrom-Json | Where-Object { $_.kind -eq 'tags' }).Count; $tgOffF = pwsh -NoProfile -Command ". '$O'; [bool](Get-KitTagGapFlag)" | Out-String
+Set-JsonFile $lc @{ naming = @{ products = @{ SHOP = 'Shop' }; areas = @{ CAT = 'Catalogue' }; tags = @{ kind = @('feature', 'bug') } } }; $tgList = (Kb settings explain steps.tags.kind).out; $tgPs = pwsh -NoProfile -Command ". '$O'; Get-KitStep 'steps.tags.kind'" | Out-String
+Set-Content $tgPers $tgKeep
+Expect "tags off by default (owner 2026-12-01): no tag gaps, no TAGS WATCH; an org's naming.tags.<group> list keeps it on, Python and PowerShell ($tgOff / $($tgOffF.Trim()) / $tgList / $($tgPs.Trim()))" ($tgOff -eq 0 -and $tgOffF.Trim() -eq 'False' -and $tgList -match '"on"' -and $tgPs.Trim() -eq 'on')
 Set-JsonFile $lc @{ naming = @{ products = @{ SHOP = 'Shop' }; areas = @{ CAT = 'Catalogue'; PAY = 'Payments' }; tags = @{ areaMap = @{ CAT = 'website'; PAY = 'website' } } } }
 $am = (Kb naming tags key=SHOP-CAT-004 kind=bug --have 'catalogue,shop,urgent').out | ConvertFrom-Json; $amG = Kb naming tags area=catalogue; $amL = (Kb naming tags key=SHOP-CAT-004 kind=bug level=sub --have 'shop').out | ConvertFrom-Json
 Expect "show; scan ($($tsc.why)); $($am.tags)" ($show2 -match 'run kitty-rest \(kitty-fix-0007\)' -and $ks.out -match 'NAME run' -and

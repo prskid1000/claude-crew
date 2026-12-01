@@ -25,8 +25,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L42 paths · L139 state · L187 the one name normaliser (owner 2026-11-25) · L366 kitlog · L495 load · L1028 lint ·
-  L1456 lint command · L1770 audit · L1918 registry · L1979 runOn · L2038 tools · L2126 parity · L2766 arch lint · L3087 prose ·
-  L3343 sections · L3475 budget · L3496 migrate · L3705 plugins · L3864 state lint · L4052 main
+  L1456 lint command · L1770 audit · L1918 registry · L1979 runOn · L2038 tools · L2126 parity · L2767 arch lint · L3088 prose ·
+  L3344 sections · L3476 budget · L3497 migrate · L3706 plugins · L3869 state lint · L4057 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -2596,7 +2596,8 @@ def step_resolve(key, reg, conf, ctx=None):
     trace = []
     for n, c in layers:
         if e.get('alias') and (av := _dot(c, e['alias'])) is not None:
-            mv = (e.get('aliasMap') or {}).get(av if isinstance(av, str) else json.dumps(av)) if e.get('aliasMap') else av
+            am = e.get('aliasMap') or {}   # "*": any other value (naming.tags.<group> as a list = on)
+            mv = am.get(av if isinstance(av, str) else json.dumps(av), am.get('*')) if am else av
             trace.append((f'{n} alias', av))
             if ok(mv):
                 val, src = mv, f'{n} alias {e["alias"]}'
@@ -3804,16 +3805,20 @@ def resolve_config(layers):
     return eff
 
 def settings_explain(key, kit=None):
-    """kitbag.py settings explain <key>: each layer's value and the winner (kit default = kit.example.json)."""
+    """kitbag.py settings explain <key>: each layer's value and the winner (kit default = kit.example.json, else its registry)."""
     kit = kit or KIT_DIR
     layers = config_layers(kit)
     ex = load_json(osp.join(kit, 'skills', 'crafty', 'kit.example.json'))[0] or {}
+    kd = cfg_at(ex, key)
+    if kd is None or plugin('settings')._placeholder(kd):   # a shape-only sample: the default lives in params / steps registry
+        ps = ((load_json(osp.join(kit, PARAMS_JSON))[0] or {}).get('params') or {}).get(key)
+        kd = (((load_json(osp.join(kit, STEPS_JSON))[0] or {}).get('steps') or {}).get(key) or {}).get('default') if ps is None else plugin('settings')._num(param_spec(ps).get('default'))
     org = dict(layers)['org']
     lock = (org.get('_locks') or {}).get(key)
-    rows = [('kit', cfg_at(ex, key))] + [(n, cfg_at(v, key)) for n, v in layers]
+    rows = [('kit', kd)] + [(n, cfg_at(v, key)) for n, v in layers]
     won = 'org (locked)' if lock is not None and cfg_at(org, key) is not None else next((n for n, v in reversed(rows) if v is not None), 'none')
     return {'key': key, 'layers': [{'layer': n, 'value': v} for n, v in rows], 'winner': won, 'locked': lock,
-            'value': cfg_at(resolve_config(layers), key) if won != 'kit' else cfg_at(ex, key)}
+            'value': cfg_at(resolve_config(layers), key) if won != 'kit' else kd}
 
 def local_config(kit, fname):
     if fname == 'kit.local.json':
