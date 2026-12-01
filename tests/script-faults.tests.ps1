@@ -13,6 +13,7 @@ $k = New-TestKit faults; $D = Join-Path $k 'skills/crafty/crafty.ps1'; $O = Join
 $sfAgents = TkPath $k agents -Create; $sfHere = Join-Path (Kd) 'sf-cwd'; New-Item -ItemType Directory -Force $sfHere, (Join-Path $sfHere 'api') | Out-Null
 Set-Content (Join-Path $sfHere 'api/mvnw') '#!/bin/sh'
 Set-Content (Join-Path $sfAgents 'clash.ps1') "param([string]`$Path)`n`$a = 'x'`nforeach (`$A in 1..2) { `$A }`n`$a" -Encoding utf8
+$sfFw = $sfAgents -replace '\\', '/'; Set-Content (Join-Path $sfAgents 'broken.ps1') "if (" -Encoding utf8; Set-Content (Join-Path $sfAgents 'ok-run.ps1') "`$runOk = 1" -Encoding utf8
 Set-Content (Join-Path $sfAgents 'Old.java') "class Old { String a = `"\q`"; }" -Encoding utf8
 # rows: tool (B Bash, P PowerShell, W Write, E Edit), command or file, content / old>>new, the class it denies ('' = allowed), KIT_PY_SHIM
 $sfCases = @(
@@ -30,6 +31,12 @@ $sfCases = @(
   @('B', "pwsh -NoProfile -Command 'if (`$x -eq ''y'') { 1 '", '', 'ps-parse', '0'),
   @('B', 'pwsh -NoProfile -Command "`$a = 1; `$a"', '', 'ps-parse', '0'),
   @('B', 'P=x; pwsh -NoProfile -Command "\$env:A=''x''; $P go"', '', '', '0'),
+  # faults 2026-12-01: a double-quoted payload after Bash fills its $names, pwsh -File of an agent .ps1, a heredoc-written .ps1
+  @('B', 'pwsh -NoProfile -Command "if ($x -eq 1) { 1 }"', '', 'ps-parse', '0'),
+  @('B', "pwsh -NoProfile -File $sfFw/broken.ps1", '', 'ps-parse', '0'),
+  @('B', "pwsh -NoProfile -File $sfFw/ok-run.ps1", '', '', '0'),
+  @('B', "cat > $sfFw/h.ps1 <<'EOF'`nif (`nEOF`npwsh -NoProfile -File $sfFw/h.ps1", '', 'ps-parse', '0'),
+  @('B', "cat > $sfFw/g.ps1 <<'EOF'`n`$x = 1`nEOF", '', '', '0'),
   @('B', 'node api.mjs GET /api/roles/54', '', $(if ($IsWindows) { 'rw' } else { '' }), '0'),   # Windows: runs as MSYS_NO_PATHCONV=1 node ...; elsewhere no conversion, allowed as is
   @('B', 'MSYS_NO_PATHCONV=1 node api.mjs GET /api/roles/54; grep -rn /api/x src; node a.mjs /tmp/x', '', '', '0'),
   @('B', 'cd sub && ./mvnw -v', '', '', '0'),   # wrapper-path retired 2026-11-27 (0 hits in 30 d)
@@ -153,6 +160,11 @@ Set-Content $fcPy @('import sys, importlib.util', "sys.path.insert(0, r'$fcDir')
   "print(a.fault_class('python r.py', `"AttributeError: 'str' object has no attribute 'get'`")[0], a.fault_class('python r.py', `"AttributeError: 'Foo' object has no attribute 'bar'`")[0], a.fault_known('pwsh -File bossy.ps1 learn -Read -Skill x | head', 'was unexpected at this time.'), a.fault_known('pwsh -File k.ps1 go', 'was unexpected at this time.'), a.fault_known('bossy.ps1 learn -Skill x -Read', 'was unexpected at this time.'), a.fault_known('bossy.ps1 learn -Read && python k.py', 'was unexpected at this time.'))") -Encoding utf8
 $fcOut = "$(& $py -X utf8 $fcPy 2>&1)".Trim()
 Expect "faults: AttributeError .get on a str = data-shape, other attributes = py-exception, a learn -Read output is no fault ($fcOut)" ($fcOut -eq 'data-shape py-exception False True False True')
+# faults next 2026-12-01: each of the 10 open classes has a prevention (guard, lesson or accepted)
+$fcPy2 = Join-Path (Kd) 'fault-class-2.py'
+Set-Content $fcPy2 @((Get-Content $fcPy | Select-Object -First 5) + "for c, t in [('python x.py', 'AssertionError'), ('node pl.mjs setup', 'Error: no staff header captured'), ('python - <<EOF', 'commit refused: 1 prose finding(s): rewrite'), ('python t.py', 're.PatternError: unterminated character set at position 4'), ('python r.py', 'json.decoder.JSONDecodeError: Extra data: line 1'), ('pwsh -File a.ps1', 'Get-Content: Cannot find path'), ('pwsh -File a.ps1', 'ParserError: a.ps1:2')]: k = a.fault_class(c, t); print(k[0] + ('+' if k[1] else '-'), end=' ')") -Encoding utf8
+$fcOut2 = "$(& $py -X utf8 $fcPy2 2>&1)".Trim()
+Expect "faults: the 2026-12-01 classes each carry a prevention ($fcOut2)" ($fcOut2 -eq 'own-assert+ own-script-check+ prose-refused+ py-shell-source+ json-input+ path-missing+ ps-parse+')
 # records scanned before a class shipped are relabelled from their first error line: a prevented class, never due on its day
 $rl = foreach ($n in 1..3) { @{ at = $at; harness = 'claude'; agent = "rl$n"; tool = 'Bash'; rc = 2; cls = 'kit-usage'; sig = 'kit-usage usage: board msg'; line = "usage: board msg -Agent <me> -To <id>"; cmd = 'pwsh -File bossy.ps1 board msg -To x -Text y'; prevent = '' } | ConvertTo-Json -Compress }
 Add-Content (Join-Path $k ".state/audit/$day/faults.jsonl") $rl -Encoding utf8

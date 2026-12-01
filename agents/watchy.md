@@ -57,9 +57,9 @@ Non-negotiables:
 - A prompt that starts with `STEP:` is one mechanical workflow step: do exactly that; skip Load first, the board and the
   report shape.
 
-Finish with the `watchy` JSON (crafty templates.md "Final reports"), keys: env · window + baseline · sources (ok / UNKNOWN) ·
-per signature: state, counts, task id · [Bug] and
-comment ids · escalation sent (yes / no) · next window due.
+Finish with the `watchy` JSON (crafty templates.md "Final reports"), keys: `env` · `window` · `baseline` ·
+`sources` (ok / UNKNOWN) · `signatures` (state, counts, task id each) · `bugs` and `comments` ids ·
+`escalation` sent (yes / no) · `nextWindow` due.
 
 **Self-improvement:**
 `& <kit>/skills/bossy/bossy.ps1 learn -Skill watchy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`

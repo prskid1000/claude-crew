@@ -1665,7 +1665,7 @@ def cmd_impact(kit, flags):
         depth = 1   # a whole file at depth 2 reaches most of the suite (buildy.js: 60 of 71 areas)
     r = impact(data, flags['--impact'], max(1, depth), {f: k.texts.get(f, '') for f in k.files})
     # a part (function, verb) covers no whole file: only a file query or --impact-diff writes a receipt
-    note = write_receipt(kit, r['query'], {f: r['areas'] for f in r['files']}, r['downstream']) if r['matched'] == 'file' else 'receipt: none (a part, not a file: --impact <file> or --impact-diff)'
+    note = write_receipt(kit, r['query'], {f: file_areas(f, r['areas'], k.texts) for f in r['files']}, r['downstream']) if r['matched'] == 'file' else 'receipt: none (a part, not a file: --impact <file> or --impact-diff)'
     if '--json' in flags:
         print(json.dumps(dict(r, receipt=note), indent=1))
         return 0 if r['seeds'] else 1
@@ -1718,13 +1718,21 @@ def cmd_impact_diff(kit, flags):
     fa, down = {}, []
     for f in changed:
         r = impact(data, f, 1, texts)
-        fa[f] = sorted(set(r['areas']) | set(named_areas(texts, f)))
+        fa[f] = file_areas(f, r['areas'], texts)
         down += r['downstream']
     areas = sorted({a for x in fa.values() for a in x})
     print(f"impact-diff: {len(changed)} file(s) since {base}; downstream {len(down)}; tests: "
           + (f"pwsh -NoProfile -File tests/kit-tests.ps1 -Area {','.join(areas)}" if areas else 'no area'))
     print(write_receipt(kit, f'diff {base}', fa, down))
     return 0
+
+def is_doc(path):
+    """A doc-only file (.md, kit.example.json): read by many parts, run by none."""
+    return path.endswith('.md') or osp.basename(path) == 'kit.example.json'
+
+def file_areas(path, graph_areas, texts):
+    """A receipt's areas for one file: a doc only the areas that name it (its graph reaches most of the suite), code its graph + named ones."""
+    return named_areas(texts, path) if is_doc(path) else sorted(set(graph_areas) | set(named_areas(texts, path)))
 
 def named_areas(texts, path):
     """The test areas whose file names path's basename or is it (kit-tests.ps1 Get-ChangedArea: the same rule)."""

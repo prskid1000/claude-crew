@@ -73,12 +73,16 @@ $atOut = Invoke-PsTest areatasks @'
 $env:KIT_TRACKER_TYPE = 'none'; . $args[0] 6>$null; $realGet = ${function:Get-TrackerTask}   # tracker none URLs are file paths: the parent gets a web one
 ${function:Get-TrackerTask} = { param($Id) $v = & $realGet $Id; if ($v) { $v.url = "https://t.test/$Id" }; $v }.GetNewClosure()
 $a = Get-Content -Raw $args[1] | ConvertFrom-Json -AsHashtable; $a1 = Get-Content -Raw $args[1] | ConvertFrom-Json -AsHashtable; $a1.agents = @($a1.agents[0]); @(New-KitAreaTasks $a1 'area-s' '') | ForEach-Object { "single:$_" }; @(New-KitAreaTasks $a 'area-r' '') | ForEach-Object { "one:$_" }; @(New-KitAreaTasks $a 'area-r' '') | ForEach-Object { "two:$_" }
+Update-KitTaskIndex 'PAR1' { param($x) $x.Remove('areaTasks') }; @(New-KitAreaTasks $a 'area-r2' '') | ForEach-Object { "three:$_" }   # index lost: the stored task files
+Update-KitTaskIndex 'PAR1' { param($x) $x.Remove('areaTasks') }; Get-ChildItem (Get-KitPath tasks) -Filter 'LOCAL-*.json' | Remove-Item; @(New-KitAreaTasks $a 'area-r3' '') | ForEach-Object { "four:$_" }   # and those: the tracker's subtasks
 '@ @((Join-Path $k 'skills/bossy/bossy.ps1'), $af)
 $at1 = @($atOut | Where-Object { "$_" -like 'one:*' } | ForEach-Object { "$_".Substring(4) }); $at2 = @($atOut | Where-Object { "$_" -like 'two:*' } | ForEach-Object { "$_".Substring(4) })
 $subsA = @(Get-ChildItem $tst -Filter 'LOCAL-*.json' | ForEach-Object { Read-Json $_.FullName } | Where-Object { $_.parent -eq 'PAR1' })
 $apiSub = @($subsA | Where-Object { $_.name -like '*API1*' })[0]
 Expect "launch -Self: 2 areas on one task -> a subtask each under it, kept on a relaunch ($(@($at1 -match '^AREA TASK') -join ' | ') / $(@($at2 -match '^AREA TASK') -join ' | ') / $($apiSub.name))" (@($at1 -match '^AREA TASK (API1|WEB1) LOCAL-\d+').Count -eq 2 -and @($at2 -match '^AREA TASK \S+ LOCAL-\d+ \(kept\)').Count -eq 2 -and $subsA.Count -eq 2 -and
   $apiSub.name -eq '[Feature] Site builder — API1 API guard (api)' -and "$($apiSub.assignees)" -match 'Ann Lee' -and $apiSub.description -match 'A-1 · Guard the path' -and (Read-Json (Join-Path $ab 'area-tasks.json')).agents.Count -eq 2)
+$at34 = @($atOut | Where-Object { "$_" -match '^(three|four):AREA TASK' }); $subsB = @(Get-ChildItem $tst -Filter 'LOCAL-*.json' | ForEach-Object { Read-Json $_.FullName } | Where-Object { $_.parent -eq 'PAR1' })
+Expect "launch -Tasks relaunched with the area index lost: each area's subtask found again, never a second ($($at34 -join ' | '))" (@($at34 -match ':AREA TASK (API1|WEB1) LOCAL-\d+ \(found\)$').Count -eq 4 -and $subsB.Count -eq 2)
 Expect "launch -Self: one area on a task -> no subtask, tracked on the task (owner 2026-11-30) ($(@($atOut -like 'single:*') -join ' | '))" (-not @($atOut -like 'single:AREA TASK*').Count)
 Expect "status write: the same status twice = one write ($(& $sx 'deb'))" ((& $sx 'deb') -eq '1')
 Expect "tracker move: the old parent re-syncs to the children it keeps ($(& $sx 'old'))" ((& $sx 'old') -eq 'open>promoted')
@@ -196,6 +200,12 @@ $row = { param($ag, $ty, $ar, $ago, $ho) $r = @{ agent = $ag; type = $ty; sessio
 & $row HA1 devy DOM 30 $true; & $row HR1 revy DOM 10 $false; & $row HB1 devy CAT 10 $false
 $open = @(Get-KitHandoffs 24).agent -contains 'HA1'; & $row HA2 devy DOM 5 $false
 "heir:$($open -and @(Get-KitHandoffs 24).agent -notcontains 'HA1')"
+$irow = { param($ag, $ar, $ago, $ho) $r = @{ agent = $ag; type = 'devy'; session = "$ag-s"; run = 'wv'; area = $ar; items = 'FUA-groups'; status = $(if ($ho) { 'left' } else { 'working' }); joined = (Get-Date).AddMinutes(-$ago).ToString('o'); beat = (Get-Date).AddMinutes(-$ago).ToString('o') }; if ($ho) { $r.handoffBrief = 'C:/b/i.md' }; $r | ConvertTo-Json | Set-Content (Join-Path $bd "$ag-s.json") }
+& $irow HI1 'ord-groups' 30 $true; $iOpen = @(Get-KitHandoffs 24).agent -contains 'HI1'; & $irow HI2 'Order Group window' 5 $false
+"items:$($iOpen -and @(Get-KitHandoffs 24).agent -notcontains 'HI1')"
+$hw = New-Item -ItemType Directory -Force (Join-Path $env:KIT_TRANSCRIPTS 's2/subagents/workflows/wf_h1'); $htf = Join-Path $hw 'agent-h1.jsonl'; '{}' | Set-Content $htf; $wfLive = Test-KitHandoffByWorkflow ([pscustomobject]@{ transcript = $htf })
+New-Item -ItemType Directory -Force (Join-Path $env:KIT_TRANSCRIPTS 's2/workflows') | Out-Null; '{"status":"completed"}' | Set-Content (Join-Path $env:KIT_TRANSCRIPTS 's2/workflows/wf_h1.json')
+"wfho:$($wfLive -and -not (Test-KitHandoffByWorkflow ([pscustomobject]@{ transcript = $htf })) -and -not (Test-KitHandoffByWorkflow ([pscustomobject]@{ transcript = 'C:/x/subagents/agent-z.jsonl' })))"
 $c = @(@{ label = 'build:area-ASK-3'; created = (Get-Date).AddHours(-2) }, @{ label = 'build:CAT'; created = (Get-Date).AddHours(-2) }) | ForEach-Object { [pscustomobject]$_ }
 "collision:$((@(Select-KitOpenCollisions $c @{ 'ASK-3' = (Get-Date).AddHours(-1); CAT = (Get-Date).AddHours(-3) }).label -join ',') -eq 'build:CAT')"
 $wd = New-Item -ItemType Directory -Force (Join-Path $env:KIT_TRANSCRIPTS 's1/subagents/workflows/wf_e1'); '{"type":"started","agentId":"a1","label":"review:DOM"}' | Set-Content (Join-Path $wd 'journal.jsonl')
@@ -211,7 +221,7 @@ $pa = @('pause-0001', 'pause-all' | ForEach-Object { Get-KitPauseAt (Join-Path $
 $po = [pscustomobject]@{ run = '*'; state = 'paused'; released = @('kitty-7') }
 "pauseat:$($pa.Count -eq 2 -and -not @($pa | Where-Object { ([datetimeoffset]$_).ToString('HH:mm') -ne (([datetimeoffset]'2026-11-24T15:50:03.688+05:30').ToLocalTime().ToString('HH:mm')) }).Count -and (Get-KitPauseAt '2026-11-24T10:00:00Z') -and $null -eq (Get-KitPauseAt $null) -and (Test-KitPauseCovers $po 'kitty-8') -and -not (Test-KitPauseCovers $po 'kitty-7'))"
 '@
-Expect-Each (Invoke-PsTest 'false-flags' $sfTest @($O, (Kd))) 'supervise false flags: # (heir: same-area new agent id continues a handoff; collision: a later delivery clears it; ended: a finished workflow agent row is no STUCK)' @('heir', 'collision', 'ended', 'pausekind', 'pauseat') 4
+Expect-Each (Invoke-PsTest 'false-flags' $sfTest @($O, (Kd))) 'supervise false flags: # (heir: same-area new agent id continues a handoff; items: same items, re-worded area; wfho: a live workflow restarts its own handoff, an ended one or none -> the coordinator; collision: a later delivery clears it; ended: a finished workflow agent row is no STUCK)' @('heir', 'items', 'wfho', 'collision', 'ended', 'pausekind', 'pauseat') 4
 Expect 'supervise: retro due only with no open workflow (paused, or between agents, counts as open)' ((Get-Content (Join-Path $src 'skills/bossy/bossy.ps1') -Raw) -like "*if (-not `$done) { `$wfOpen++ }*Phase 'retro'; if (-not `$runTotal -and -not `$wfOpen -and -not `$pausedRuns.Count)*")
 Expect 'supervise: a stale planned-area HOLD line is an ACT, other HOLD lines INFO' ((Get-Content (Join-Path $src 'skills/bossy/bossy.ps1') -Raw) -like "*-match '^HOLD \S+: .*\(stale: ') { Flag 'ACT'*")
 $tbr = Invoke-PsTest release-tabrow @'

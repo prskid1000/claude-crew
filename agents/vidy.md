@@ -50,10 +50,11 @@ Non-negotiables:
    within `media.vidy.labelTokens`) and, for a real miss, `bossy.ps1 learn -Skill vidy -Kind defect-missed -Text
    "<window: what>"`. Perfect -> nothing more.
 Finish with the `vidy` JSON (crafty templates.md "Final reports"), keys: **answer** (one line) · **timeline** (`m:ss` action ->
-result) · **steps to reproduce** ·
+result) · **steps** (to reproduce) ·
 **errors** (exact screen text, `m:ss`) · **proof** (claim -> frame path) · **confidence** (high / medium / low) + **gaps** (unread
-keyframes, unclear text, what the video does not show) · index path · frames read · tokens · last line `verify <key>: perfect`
-or `verify <key>: <n> misses · APPLIED | NOT APPLIED ...` (the script output; NOT APPLIED: the coordinator spawns one kitty).
+keyframes, unclear text, what the video does not show) · **index** (path) · **frames** (read) · **tokens** ·
+last line `verify <key>: perfect` or `verify <key>: <n> misses · APPLIED | NOT APPLIED ...` (the script output; NOT APPLIED:
+the coordinator spawns one kitty).
 
 **Self-improvement:**
 `& <kit>/skills/bossy/bossy.ps1 learn -Skill vidy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
