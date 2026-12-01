@@ -63,10 +63,10 @@ Expect-Each (Invoke-Js dw-fallback $jslf $wfd) 'buildy merge gate: repos[].local
 $hmC = & { . $O; foreach ($hmK in '{"holdMerge":true}', '{"steps":{"buildy":{"merge":"mr-only"}}}', '{"steps":{"buildy":{"merge":"auto"}}}', '{}') { $__cfg = $hmK | ConvertFrom-Json; "$((Get-KitWorkflowConfig).holdMerge)" } }
 Expect "launch CONFIG holdMerge to buildy: holdMerge true / mr-only -> True, auto and unset -> none ($($hmC -join ','))" (($hmC -join ',') -eq 'True,True,,')
 # settings at launch (steps.registry.json): base, an area's kind override, a class b run override refused without a decision
-$stC = & { . $O; $__cfg = '{"steps":{"buildy":{"fix":{"rounds":0}},"byKind":{"doc":{"steps.buildy.review":"advisory"}}},"ask":{"waitMinutes":90}}' | ConvertFrom-Json
+$stC = & { . $O; $__cfg = '{"steps":{"buildy":{"fix":{"rounds":0}},"pipeline":{"ci":"before-review"},"byKind":{"doc":{"steps.buildy.review":"advisory"}}},"ask":{"waitMinutes":90}}' | ConvertFrom-Json
   $s1 = (Get-KitWorkflowConfig @{ agents = @(@{ id = 'D1'; kind = 'doc' }, @{ id = 'F1' }) } 'buildy.js').steps; $s2 = (Get-KitWorkflowConfig @{ steps = @{ 'steps.buildy.review' = 'advisory' } } 'buildy.js').steps
-  "$($s1._.'steps.buildy.fix.rounds')|$($s1._.'ask.waitMinutes')|$($s1.by.D1.'steps.buildy.review')|$(@($s1.by.Keys) -join ',')|$($s2.refused)" }
-Expect "launch CONFIG steps: config, byKind per area, a class b run override refused without stepsDecision ($stC)" ($stC -eq '0|90|advisory|D1|steps.buildy.review (class b: needs args.stepsDecision)')
+  "$($s1._.'steps.buildy.fix.rounds')|$($s1._.'ask.waitMinutes')|$($s1.by.D1.'steps.buildy.review')|$(@($s1.by.Keys) -join ',')|$($s2.refused)|$($s1._.'steps.pipeline.ci')" }
+Expect "launch CONFIG steps: config, byKind per area, a class b run override refused without stepsDecision, a key the registry says buildy.js reads (steps.pipeline.ci) ($stC)" ($stC -eq '0|90|advisory|D1|steps.buildy.review (class b: needs args.stepsDecision)|before-review')
 $jsst = @'
 const blk = { findings: [{ mr: 'https://h/g/api/-/merge_requests/1', file: 'a.js', severity: 'blocking', problem: 'p', fix: 'f' }] }, pass = { status: 'PASS', failing: [] }
 const go = async (steps, extra = '') => { const m = _mock((p, o) => /^build:/.test(o.label) ? _rep(pass) : /^ship:/.test(o.label) ? _rep(pass, _merged(1)) : /^review:/.test(o.label) ? blk : /^decide:/.test(o.label) ? _ok('DECISION dec-x') : undefined, '[]')

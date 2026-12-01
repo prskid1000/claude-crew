@@ -344,7 +344,7 @@ function Save-KitStandingRules($Rules) {
 }
 function ConvertTo-KitStandingRulesData($Ok) {
   @{ rules = @($Ok | ForEach-Object { @{ id = "$($_.id)"; text = "$($_.text)"; question = "$($_.question)"; answer = "$($_.answer)"; guidance = -not $_.auto; pick = "$($_.pick)"
-        evidence = @($_.evidence | Where-Object { $null -ne $_ } | ForEach-Object { "$_" }); approved = "$($_.approvedAt)".Substring(0, [math]::Min(10, "$($_.approvedAt)".Length)); by = "$($_.approvedBy)" } }) }
+        evidence = @($_.evidence | ForEach-Object { "$_" }); approved = "$($_.approvedAt)".Substring(0, [math]::Min(10, "$($_.approvedAt)".Length)); by = "$($_.approvedBy)" } }) }
 }
 function Find-KitStandingRule($Rules, [string]$Gate, $Words, [double]$Min = (Get-KitParam 'decide.ruleMatch')) {
   @($Rules | Where-Object { "$($_.gate)" -eq $Gate } | ForEach-Object { $rw = ConvertTo-KitWordSet $_.words; [pscustomobject]@{ r = $_; s = (Get-KitOverlap $rw $Words) } } | Where-Object { $_.s -ge $Min } | Sort-Object { -$_.s } | Select-Object -First 1).r

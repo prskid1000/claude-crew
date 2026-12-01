@@ -14,7 +14,7 @@ export const meta = {
 }
 
 // Sections: L18 args · L154 record-args · L180 budget · L195 build-prompt · L281 ship-prompt · L299 plan · L317 spike ·
-//   L329 local-loop · L414 stages · L572 ship · L607 debate · L720 deploy · L734 learn
+//   L328 local-loop · L415 stages · L580 ship · L615 debate · L728 deploy · L742 learn
 // ---- args: the run's input, checked
 // args, outcome: crafty templates.md "buildy.js args"
 const A0 = args || {}
@@ -274,7 +274,7 @@ ${findings.map((f) => `- ${f.mr} ${fkey(f)}: ${f.problem} -> ${f.fix}`).join('\n
 Then ${SW} FIX round; devtools.py precheck <task> --dir <wt> = 0 problems before you report.`)
 }
 function ciPrompt(r, a) {
- return `STEP: run exactly this PowerShell command (tool timeout 600000) and return its JSON output (fields done, mrs). Nothing else.${PATHS}
+ return `STEP: run exactly this PowerShell command (tool timeout 600000) and return its JSON output (fields done, findings) as printed. Nothing else.${PATHS}
 $env:CLAUDE_AGENT='ci-${a.id}'; & ${DEV} pipes -Mrs ${urls(r.mrs.filter((m) => !m.merged), ',')} -MaxMinutes 8 -Findings
 Repeat while "done": false (3 runs at most); return the last JSON.`
 }
@@ -319,7 +319,6 @@ if (OQ.length) {
  phase('Spike')
  const sp = await agent(`Kind spike: answer the open questions of the brief ${A.brief} before any devy starts, as your agent definition says.${PATHS}
 ${OQ.map((q, i) => `${i + 1}. ${q}`).join('\n')}
-Append one block per question under "## Findings (rechy)" in the brief: answer, evidence, recommendation, confidence (an owner choice: its decide ask id).
 Return ok=true when all are answered (else ok=false: the open ones, decide ids), output = one line per question.`,
   { label: 'spike', phase: 'Spike', schema: OK_SCHEMA, agentType: 'rechy', ...pick('spike') })
  if (!(sp && sp.ok)) { const why = sp ? sp.output : 'rechy returned nothing'; log(`SPIKE OPEN: ${why} - no devy started`); return { spikeOpen: why, next: nextCall(A.agents, { openQuestions: undefined }) } }
@@ -375,6 +374,8 @@ async function noneWordOk(a, r, id) {
  return /^WORD /.test(out)
 }
 const mergeHeld = async (lt, a, r) => holdsMerge(lt, a, r) || (noneGated(lt, a, r) && !(await noneWordOk(a, r, lt.decisionId)))
+// a fix round's local loop; held: why the merge waits
+const fixLoop = async (a, b, r5, n) => { const rep = await releasing(a, 'Fix', () => localLoop(a, mergeReports(b, r5, n), 0, 'Fix')), l = ltOf(rep); return { rep, held: (await mergeHeld(l, a, rep)) && `local test ${l.status} after ${n.toLowerCase()}` } }
 const LEARN_NOW = LEARN === false ? '' : ` First record its notable events (failures, rounds, blockers, decisions) as signals: & ${ORCH} learn -Skill <skill> -Kind <kind> -Text "<what + fix>" -Ref ${RUN} -Source workflow.`
 const LOOPED = new Set(), loopFirst = (a, x) => (['doc', 'spike', 'repro'].includes(a.kind) || LOOPED.has(a.id) || ltOf(x).status === 'PASS' ? '' : 'LOOP FIRST: finish the open code, then the local test loop (step 5). ')
 const HANDOFFS = 8, spent = (a, x) => (say(a, 'handoffs used up'), halt(x))
@@ -498,28 +499,35 @@ const results = await pipeline(
  // Review + CI, fix, ship
  (r, a) => settleOnThrow(a, async () => {
   if (!r || r.error) return r && r.error ? r : { id: a.id, error: 'agent returned nothing' }
-  if (r.budgetStopped) return { id: a.id, report: r, findings: [], budgetStopped: true }
-  if (['done', 'merged'].includes(r.resumed)) return { id: a.id, report: r, findings: [], resumed: r.resumed }
+  let c0 = []; const cf = (o) => ({ id: a.id, report: r, findings: c0, ...o })
+  if (r.budgetStopped) return cf({ budgetStopped: true })
+  if (['done', 'merged'].includes(r.resumed)) return cf({ resumed: r.resumed })
   const lt = r.localTest || { status: 'NONE' }
   if (!holdsMerge(lt) && lt.status === 'FAIL') say(a, `local FAIL only env gaps (${fails(lt)}): merged on a green pipeline`)
   if (await mergeHeld(lt, r.mrs.length && a, r)) {
    const why = lt.status === 'BLOCKED' ? `${lt.blockedKind}: ${lt.blockedReason || ''}` : lt.status === 'NONE' ? 'no local loop: run it, or an owner word (localTest.decisionId)' : fails(lt) || lt.env
    say(a, `local test ${lt.status} - not reviewed, not merged (${why})${['FAIL', 'NONE'].includes(lt.status) || lt.blockedKind === 'remote' ? ': the coordinator decides' : ''}`)
-   return { id: a.id, report: r, findings: [], blocked: `local test ${lt.status}${lt.status === 'FAIL' ? ' after the stronger fix round' : ''}: ${why}` }
+   return cf({ blocked: `local test ${lt.status}${lt.status === 'FAIL' ? ' after the stronger fix round' : ''}: ${why}` })
   }
-  if (!r.mrs.length) return { id: a.id, report: r, findings: [] }
-  // review and CI together (owner 2026-11-25): one fix round takes both; steps.pipeline.ci before-review: a CI fix round first
-  let c0; if (stepOf('steps.pipeline.ci', a, 'with-review') === 'before-review' && (c0 = await ciGate(a, r)).length && (await gate('Fix'))) { say(a, `${c0.length} failed pipeline(s) before review -> fix round`); r = mergeReports(r, await agent(fixPrompt(a, r, c0), dvo(a, 'fix', 'Fix')), 'CI fix') }
+  if (!r.mrs.length) return cf()
+  // steps.pipeline.ci before-review: a CI fix round + local loop first, revy reviews green code
+  if (stepOf('steps.pipeline.ci', a) === 'before-review' && stepOf('steps.buildy.fix.rounds', a, 2) && (c0 = await ciGate(a, r)).length) {
+   if (!(await gate('Fix'))) return halt(cf())
+   say(a, `${c0.length} failed pipeline(s) before review -> fix round`); const rc = await agent(fixPrompt(a, r, c0), dvo(a, 'fix', 'Fix'))
+   if (!rc) return cf({ stopped: true })
+   const f = await fixLoop(a, r, rc, 'Pipeline fix round'); r = f.rep; if (f.held) return cf({ blocked: f.held })
+  }
+  // review and CI together (owner 2026-11-25): one fix round takes both
   const E = EARLY[a.id], ev = E && (await E.p), same = ev ? r.mrs.filter((m) => E.h.includes(nu(m.url) + m.head)) : [], rest = { ...r, mrs: r.mrs.filter((m) => !same.includes(m)) }
   if (ev) E.pin = E.h
   if (same.length) say(a, `${urls(same)}: reviewed in the owner wait`)
   const [[rv0, mv], ciFails] = await Promise.all([rest.mrs.length ? reviews(a, rest) : [{}], ciGate(a, r)])
   const rv = rv0 && { findings: [...ls(rv0.findings), ...ls(ev && ev.findings).filter((f) => !rest.mrs.some((m) => has(f, m.url)))] }
-  if (!rv || (a.migrations && !mv)) return { id: a.id, report: r, findings: [BLOCK(r.mrs, `The ${rv ? 'migration review (datay)' : 'review agent'} returned nothing: unreviewed, not merged.`, rv ? 'Re-run datay kind migration, then merge.' : REREVIEW)], reviewFailed: true }
+  if (!rv || (a.migrations && !mv)) return cf({ findings: [BLOCK(r.mrs, `The ${rv ? 'migration review (datay)' : 'review agent'} returned nothing: unreviewed, not merged.`, rv ? 'Re-run datay kind migration, then merge.' : REREVIEW)], reviewFailed: true })
   const adv = stepOf('steps.buildy.review', a, 'blocking') === 'advisory', FR = stepOf('steps.buildy.fix.rounds', a, 2)   // advisory: revy's blocking -> Follow-ups (datay's stay)
   const findings = [...rv.findings.map((f) => (adv && mustFix(f) ? { ...f, severity: 'should-fix' } : f)), ...ls(mv && mv.findings)]
   const blocking = [...findings.filter(mustFix), ...ciFails], sf = findings.filter((f) => f.severity === 'should-fix')
-  let x = { id: a.id, report: r, findings, followUps: sf.map((f) => ({ ...f, written: false })) }
+  let x = cf({ findings, followUps: sf.map((f) => ({ ...f, written: false })) })
   if (blocking.length && !FR) { const d = await askBlocking(a, r, blocking, new Map()); return { ...x, fixed: false, findings: [...findings.filter((f) => !mustFix(f)), ...blocking], ...(d && { decisionAsked: d }), ...(sf.length && { followUps: await followUps(a, r, sf) }) } }
   if (blocking.length) {
    if (!(await gate('Fix'))) return halt(x)
@@ -528,7 +536,7 @@ const results = await pipeline(
    x = { ...x, findings: [...findings.filter((f) => !mustFix(f)), ...blocking], fixed: !!r2 }
    if (!r2) return { ...x, stopped: true }
 
-   const loop2 = async (b, r5, n) => { x = { ...x, report: await releasing(a, 'Fix', () => localLoop(a, mergeReports(b, r5, n), 0, 'Fix')) }; const l = ltOf(x.report); return (await mergeHeld(l, a, x.report)) && `local test ${l.status} after ${n.toLowerCase()}` }
+   const loop2 = async (b, r5, n) => { const f = await fixLoop(a, b, r5, n); x = { ...x, report: f.rep }; return f.held }
    let lh = await loop2(r, r2, 'Fix round'); if (lh) return { ...x, fixed: false, blocked: lh }
    // re-review: blocking holds (a round, then a decision)
    const gone = [], decided = new Map()   // finding key -> 'A' | 'B' | a pending decision id
