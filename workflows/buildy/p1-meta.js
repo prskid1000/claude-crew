@@ -1,4 +1,4 @@
-export const meta = {
+const meta = {
  name: 'buildy',
  description: 'Multi-item dev flow (any stack): code, local loop, review, CI, merge, docs, tracker; deploy on a person\'s word',
  whenToUse: 'Coding (features, fixes, QA-raised bugs or failedTesting tasks) with more than 2 items, 2+ repos, or one large item (new feature, migrations, many screens)',
