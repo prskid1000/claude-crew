@@ -5,11 +5,12 @@
 # again and again: python -c through a .bat shim, a Bash command bash -n cannot parse, a PowerShell payload (pwsh -Command from Bash)
 # that does not parse, a Git Bash "/x" argument to a Windows program (rewritten with MSYS_NO_PATHCONV=1), a work/agents .ps1 whose
 # variables differ only by case; decide wait under a shell timeout, Git Bash /tmp to a Windows python or node, python -c inside
-# pwsh -Command, sed -i with backslashes on a .py. Test-KitScriptEdit (crafty.ps1 guard, file edits): the .ps1 case check.
+# pwsh -Command, sed -i with backslashes on a .py; what the Bash tool itself breaks (a command over guard.bashMaxChars, \\ in a
+# heredoc or '...', two $'\x' in one "...$(...)"). Test-KitScriptEdit (crafty.ps1 guard, file edits): the .ps1 case check.
 # Retired 2026-11-27 (0 hits in 30 d, the tool says it): a PowerShell tool command that does not parse, a missing mvnw / gradlew,
 # .state/tracking.json, illegal Java escapes. Each deny names the fix and its class (script-fault <class>). Rule file-dumps: a
 # whole-file cat / type / Get-Content over the Read caps.
-# Sections: L13 helpers · L78 edits · L90 commands · L143 reads
+# Sections: L14 helpers · L96 edits · L108 commands · L168 reads
 # ---- helpers: bash words, the python shim, Git Bash, parsers
 function Get-KitBashWord([string]$Text, [int]$At) {   # the bash word at $At, quotes removed ($vars kept): @(value, next index); $null = an open quote
   $sb = [Text.StringBuilder]::new(); $i = $At
@@ -58,6 +59,23 @@ function Get-KitPsParseError([string]$Text) {   # the first PowerShell parse err
   $tokens = $null; $errs = $null; $null = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$errs)
   if (@($errs).Count) { "line $($errs[0].Extent.StartLineNumber): $($errs[0].Message)" } else { '' }
 }
+function Find-KitAnsiPair([string]$Text) {   # two $'..\x..' strings inside one "...$(...)...": the Bash tool breaks the pair (eval: unexpected EOF), bash -n passes
+  $stack = [Collections.Generic.List[char]]::new(); $hits = 0; $i = 0
+  while ($i -lt $Text.Length) {
+    $ch = $Text[$i]; $top = if ($stack.Count) { $stack[$stack.Count - 1] } else { [char]0 }
+    if ($ch -eq [char]'\') { $i += 2; continue }
+    if ($top -ne [char]'"' -and $ch -eq [char]"'") {
+      $end = $i + 1; $ansi = $i -gt 0 -and $Text[$i - 1] -eq [char]'$'
+      while ($end -lt $Text.Length -and $Text[$end] -ne [char]"'") { if ($ansi -and $Text[$end] -eq [char]'\') { $end++ }; $end++ }
+      if ($ansi -and $stack.Contains([char]'"') -and $Text.Substring($i, [Math]::Min($end, $Text.Length) - $i).Contains('\') -and ++$hits -ge 2) { return $true }
+      $i = $end + 1; continue }
+    if ($ch -eq [char]'"') { if ($top -eq [char]'"') { $stack.RemoveAt($stack.Count - 1); if (-not $stack.Contains([char]'"')) { $hits = 0 } } else { $stack.Add([char]'"') } }
+    elseif ($ch -eq [char]'$' -and $i + 1 -lt $Text.Length -and $Text[$i + 1] -eq [char]'(') { $stack.Add([char]'('); $i += 2; continue }
+    elseif ($ch -eq [char]')' -and $top -eq [char]'(') { $stack.RemoveAt($stack.Count - 1) }
+    $i++
+  }
+  $false
+}
 $script:KitPsAutoVars = @('_', 'psitem', 'true', 'false', 'null', 'args', 'input', 'this', 'matches', 'error', 'lastexitcode', 'home', 'host', 'pid', 'pwd', 'psscriptroot', 'pscommandpath', 'myinvocation', 'psboundparameters', 'executioncontext', 'foreach', 'switch', 'ofs', 'sender', 'event', 'eventargs', 'profile', 'psversiontable', 'psitem', 'stacktrace', 'iswindows', 'islinux', 'ismacos', 'erroractionpreference', 'verbosepreference', 'progresspreference', 'warningpreference', 'informationpreference', 'confirmpreference', 'whatifpreference', 'pshome', 'shellid', 'nestedpromptlevel')
 function Find-KitPsCaseClash([string]$Text) {   # one variable assigned under two spellings in one function or the script body (the second overwrites the first): '$a (line 3) / $A (line 9)'
   $tokens = $null; $errs = $null; $ast = [System.Management.Automation.Language.Parser]::ParseInput($Text, [ref]$tokens, [ref]$errs)
@@ -103,6 +121,13 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
       if (@($codes | Where-Object { $_ -match '[\r\n"]' -or ($_ -notmatch '\s' -and $_ -match '[&|<>^()%]') }).Count) { return "kit guard: python here is $shim (a .bat shim: cmd.exe re-reads python -c code, so quotes, | & < > ^ ( ) % and newlines break it: '|| goto :error'). Write the program to a .py file (Write tool; $fix x.py) and run python -X utf8 <file> (script-fault py-shim-quote)." }
     }
     if ($isBash -and $raw -match '[''"`(]|<<' -and ($be = Test-KitBashParse $raw)) { return "kit guard: Bash cannot parse this command (bash -n: $be): an unbalanced quote or heredoc marker. Put the program in a file (Write tool; $fix x.sh / x.py / x.ps1) and run it; keep shell quoting one level deep (script-fault sh-quote)." }
+    # the Bash tool (Windows) changes a command before bash runs it, so bash -n passes and the run fails (measured 2026-12-01)
+    if ($script:GuardWin -and $isBash) {
+      if ($raw.Length -gt [int](Get-KitParam 'guard.bashMaxChars')) { return "kit guard: this Bash command is $($raw.Length) chars: the Bash tool breaks commands over ~7000 (-c: line <n>: unexpected EOF while looking for a matching quote; bash -n passes). Write file content with the Write tool (a heredoc body is file content), then run a short command (script-fault sh-quote)." }
+      $singles = @([regex]::Matches($raw, '(?ms)<<-?\s*([''"]?)(\w+)\1[^\n]*\n(.*?)^\s*\2\s*$') | ForEach-Object { $_.Groups[3].Value }) + @(foreach ($seg in $segs) { foreach ($sw in @(Get-KitBashWords $seg -Source)) { [regex]::Matches(($sw -replace '"(?:\\.|[^"\\])*"', ''), "'[^']*'") | ForEach-Object Value } })
+      if (@($singles | Where-Object { $_.Contains('\\') }).Count) { return "kit guard: the Bash tool turns \\ into \ before bash runs, in heredoc bodies and '...' too (a written '\\n' arrives as '\n': SyntaxError: unterminated string literal). Write the program or file with the Write tool ($fix x.py) and run it (script-fault py-shell-source)." }
+      if (Find-KitAnsiPair $body) { return "kit guard: two `$'\x' strings inside one `"...`$(...)...`" break in the Bash tool (eval: unexpected EOF while looking for a matching paren; bash -n passes): write the script to a .sh file ($fix x.sh) and run it (script-fault sh-quote)." }
+    }
     $msIns = [Collections.Generic.List[int]]::new(); $msFrom = 0; $msWhy = $null   # msys rewrite: each bad segment's place in the command (in order)
     foreach ($seg in $segs) {
       $st = $seg.Trim(); $sAt = if ($st) { "$($a.rw)".IndexOf($st, $msFrom) } else { -1 }; if ($sAt -ge 0) { $msFrom = $sAt + $st.Length }
