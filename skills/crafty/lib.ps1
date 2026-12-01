@@ -324,9 +324,9 @@ function Get-SysMem {
   $kv = { param($lines, $re) $h = @{}; foreach ($l in $lines) { if ($l -match $re) { $h[$Matches[1]] = [double]$Matches[2] } }; $h }
   if ($KitIsWindows) {
     $total = (Get-CimInstance Win32_ComputerSystem -Property TotalPhysicalMemory).TotalPhysicalMemory / 1GB
-    $pm = Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory -Property AvailableMBytes, CacheBytes
-    $cache = $pm.CacheBytes / 1GB   # system file cache: resident, trimmed only under pressure
-    $avail = $pm.AvailableMBytes / 1KB   # Available = free + standby (the cache is not "used")
+    $pm = Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory -Property AvailableMBytes, CacheBytes, CommittedBytes
+    $cache = $pm.CacheBytes / 1GB; $commit = $pm.CommittedBytes / 1GB
+    $avail = $pm.AvailableMBytes / 1KB
     $free = (Get-CimInstance Win32_OperatingSystem -Property FreePhysicalMemory).FreePhysicalMemory / 1MB
   }
   elseif ($KitIsMac) {
@@ -342,8 +342,9 @@ function Get-SysMem {
     $total = $m['MemTotal'] / 1MB
     $free = $m['MemFree'] / 1MB
     $avail = $(if ($m.ContainsKey('MemAvailable')) { $m['MemAvailable'] } else { $m['MemFree'] + $m['Cached'] + $m['Buffers'] }) / 1MB
+    $commit = [double]$m['Committed_AS'] / 1MB
   }
-  [pscustomobject]@{ TotalGB = [math]::Round($total, 1); AvailGB = [math]::Round($avail, 1); FreeGB = [math]::Round($free, 1); CacheGB = [math]::Round([double]$cache, 1) }
+  [pscustomobject]@{ TotalGB = [math]::Round($total, 1); AvailGB = [math]::Round($avail, 1); FreeGB = [math]::Round($free, 1); CacheGB = [math]::Round([double]$cache, 1); CommitGB = [math]::Round([double]$commit, 1) }
 }
 
 function Get-FreeGB { $m = Get-SysMem; if ($KitIsWindows) { $m.FreeGB } else { $m.AvailGB } }
@@ -352,9 +353,8 @@ function Get-SysCpu {
   try { if ($KitIsWindows) { [int](Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'" -Property PercentProcessorTime -ErrorAction Stop).PercentProcessorTime }
     else { $la = if ($KitIsMac) { [double]((sysctl -n vm.loadavg) -replace '[{}]' -split '\s+' | Where-Object { $_ })[0] } else { [double]((Get-Content /proc/loadavg) -split ' ')[0] }; [int][math]::Min(100.0, 100 * $la / [Environment]::ProcessorCount) } } catch { $null }
 }
-# RAM every build, phone and QA seat leaves free
-# the file cache is freed only under RAM pressure, which a gate never allows: half of it counts as available
-function Get-GateAvailGB($Mem) { [math]::Round([double]$Mem.AvailGB + 0.5 * [double]$Mem.CacheGB, 1) }
+# RAM free for new starts: half the file cache counts; commit over gate.commitRatio x RAM is used (pagefile, owner 2026-12-01)
+function Get-GateAvailGB($Mem) { [math]::Round([double]$Mem.AvailGB + 0.5 * [double]$Mem.CacheGB - [math]::Max(0.0, [double]$Mem.CommitGB - [double](Get-KitParam 'gate.commitRatio') * [double]$Mem.TotalGB), 1) }
 # bossy.ps1 storage disk-rescue hold on a kit drive: crafty.ps1 gate holds new builds
 function Get-KitDiskHold { $hs = try { (Read-KitText (Join-Path (Get-KitPath storage) 'state.json') | ConvertFrom-Json).rescues } catch { $null }; @((Get-KitProps $hs).Value | Where-Object { $_.kit -and ((Get-Date) - [datetime]$_.at).TotalMinutes -lt [double](Get-KitSetting 'storage.holdMinutes' 60) })[0] }
 # after 20 min waiting, a start needs only a hard floor

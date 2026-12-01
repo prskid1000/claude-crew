@@ -147,10 +147,18 @@ $pg = Format-KitSuperviseHtml ([pscustomobject]@{ at = $now.ToString('o'); resou
 $vt = $v | ConvertTo-Json -Depth 8 | ConvertFrom-Json; $vt.src = 'tracer'
 $pgT = Format-KitSuperviseHtml ([pscustomobject]@{ at = $now.ToString('o'); resources = @([pscustomobject]@{ name = 'build x'; by = 'kitty'; gb = 1 }); stats = [pscustomobject]@{ writes = $vt } })
 "label:$($v.src -eq 'est' -and $pg -match '>Writes GB est\.</button>' -and $pg -match 'a cell = est\. GB written' -and $pgT -match '>Writes GB</button>' -and $pgT -match 'a cell = GB written')"
-$cardRx = '^Disk\|[\d.]+ GB written in 7 days \(kit [\d.]+ GB, \d+%\) · free now C: 40 GB\|Written GB\|linear-gradient\(90deg,var\(--k3\) 0% \d+%,var\(--slate\) \d+% 100%\)\|[^|]+ written, [^|]+ kit-owned \(\d+%\) · top hours: \d\d:00 [^|]+\|C: free\|,*50,40▼10\|,*warn$'
+$cardRx = '^Disk\|[\d.]+ GB written in 7 days \(kit [\d.]+ GB, \d+%\) · free now C: 40 GB\|Writers GB\|linear-gradient\(90deg,var\(--k3\) 0% \d+%,var\(--slate\) \d+% 100%\)\|[^|]+ written, [^|]+ kit-owned \(\d+%\) · top hours: \d\d:00 [^|]+\|C: free\|,*50,40▼10\|,*warn$'
 "card:$($card -match $cardRx -and $pg -match "data-g='rg-build'>.*?>build x<small>kitty</small>.*?<span data-mv=w class='gs hm ws'" -and $pg -match '>other processes<')"
+# writes.drives (owner 2026-12-01): one row per drive from its own counter CSV, summed per day, labelled by names; a day without rows: no value
+$dcsv = Join-Path $args[1] 'drives.csv'; @('"Time","Drive","WriteGB"', '"2026-11-17 23:50:00","M1","1.5"', '"2026-11-18 00:00:00","M1","2.25"', '"2026-11-18 00:10:00","M1","0.25"', '"2026-11-18 00:10:00","M2","4"') | Set-Content $dcsv
+function Get-KitSetting($Key, $Default) { if ($Key -eq 'writes.drives') { [pscustomobject]@{ csv = $dcsv; names = [pscustomobject]@{ M1 = 'C:' } } } else { $Default } }
+$drw = @(Get-KitDiskDayRows ($v | ConvertTo-Json -Depth 8 | ConvertFrom-Json) @() @() | Where-Object { "$($_.n)" -match ' written GB$' })
+"drives:$(($drw.n -join ',') -eq 'C: written GB,M2 written GB' -and (@($drw[0].v)[-2..-1] -join ',') -eq '1.5,2.5' -and $null -eq @($drw[1].v)[-2] -and @($drw[1].v)[-1] -eq 4 -and $drw[0].t -eq '4')"
+# the daily kit write budget: today's kit-owned GB (2.8) at or over writes.kitBudgetGBPerDay -> one ACT with the top writers; under it or 0 -> none
+$bgt = foreach ($bv in '2', '3', '0') { $env:KIT_PARAM_WRITES_KITBUDGETGBPERDAY = $bv; $bf = @(Get-KitWriteBudgetFlag $v); "$($bf.Count):$($bf.level):$($bf.what -match 'WRITE BUDGET: the kit wrote 2\.8 GB today \(budget writes\.kitBudgetGBPerDay 2 GB.*top: .*build x \(kitty\)')" }; Remove-Item Env:KIT_PARAM_WRITES_KITBUDGETGBPERDAY
+"budget:$(($bgt -join ' ') -eq '1:ACT:True 0::False 0::False')"
 '@
-Expect-Each (Invoke-PsTest 'writes' $wrt @($supBossy, (Kd))) 'disk writes per owner: #' @('first', 'soft', 'hard', 'fold', 'unseen', 'over', 'scaled', 'nodisk', 'mixed', 'notkit', 'tracer', 'folders', 'redo', 'owners', 'twomysqld', 'laneini', 'bound', 'labels', 'buckets', 'history', 'view', 'label', 'card') -Show 8
+Expect-Each (Invoke-PsTest 'writes' $wrt @($supBossy, (Kd))) 'disk writes per owner: #' @('first', 'soft', 'hard', 'fold', 'unseen', 'over', 'scaled', 'nodisk', 'mixed', 'notkit', 'tracer', 'folders', 'redo', 'owners', 'twomysqld', 'laneini', 'bound', 'labels', 'buckets', 'history', 'view', 'label', 'card', 'drives', 'budget') -Show 8
 # the hour counts each second once: a 2 h window by its part in the hour, two sweeps' overlapping tracer windows once, never above all
 # disks; kit-owned when any sample saw it so; a process below the tree's root naming a kit folder makes the tree the kit's
 $ovl = Invoke-PsTest 'overlap' @'

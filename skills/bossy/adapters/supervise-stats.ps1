@@ -7,8 +7,8 @@ page drawer render inside Format-KitSuperviseHtml; the page's icons and sentence
 every title / data-tip (Get-KitPopoverJs, Get-KitPopoverCss; the page and its run pages); the PARITY next batch flag.
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L14 gate · L66 waits · L92 qa · L109 cpu · L145 writes (owner 2026-11-18 · L429 cards · L741 flags · L962 bands ·
-  L1135 shells · L1206 reset · L1260 parity · L1272 faults
+Sections: L14 gate · L66 waits · L92 qa · L109 cpu · L145 writes (owner 2026-11-18 · L438 cards · L767 flags · L988 bands ·
+  L1161 shells · L1232 reset · L1286 parity · L1298 faults
 #>
 #Requires -Version 7
 # ---- gate: the build gate per kind, 24 h
@@ -335,7 +335,16 @@ function Get-KitSuperviseFlagsWrites([switch]$AutoFix) {
   $w = Update-KitWriteStats $prior $now @(Get-KitWriteProcs) $owners (Get-KitDiskWritten) $trc @(@($KitConf.Kit) + @($KitConf.WorktreeRoots))
   Write-KitAtomic $cf ([ordered]@{ at = $w.at; acc = $w.acc; samples = $w.samples; hour = $w.hour } | ConvertTo-Json -Depth 6 -Compress)
   try { Update-KitWriteHistory (Get-KitPath disk-writes) $w.samples $now $w.redo } catch { }   # the card's 7 / 30 days; a failed append costs one hour
-  $w.flags
+  $bf = try { Get-KitWriteBudgetFlag (Get-KitWriteView $w.samples @(Get-Content -LiteralPath (Get-KitPath disk-writes) -ErrorAction SilentlyContinue | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } }) $now) } catch { $null }
+  @($w.flags) + @($bf | Where-Object { $_ })
+}
+# the kit's daily write budget (owner 2026-12-01, rule-minimal): today's kit-owned GB over writes.kitBudgetGBPerDay (0 = off) -> one ACT
+# naming the day's top kit writers; $View = Get-KitWriteView
+function Get-KitWriteBudgetFlag($View) {
+  $bud = [double](Get-KitParam 'writes.kitBudgetGBPerDay'); $td = @($View.days)[0]; if ($bud -le 0 -or -not $td -or [double]$td.k -lt $bud) { return }
+  $top = @(@($View.rows) + @($View.more) | Where-Object { $_ -and $_.n -notin 'whole machine', 'kit-owned', 'others' -and [double]$_.day -gt 0 } | Sort-Object { - [double]$_.day } | Select-Object -First 3 | ForEach-Object { "$($_.n)$(if ($_.a) { " ($($_.a))" }) $($_.day) GB" })
+  [pscustomobject]@{ level = 'ACT'; kind = 'WRITES'; who = 'kit today'; what = "WRITE BUDGET: the kit wrote $([math]::Round([double]$td.k, 1)) GB today (budget writes.kitBudgetGBPerDay $bud GB; all writers $([math]::Round([double]$td.m, 1)) GB); top: $($top -join ', ')"
+    action = 'Find the writer (Disk rows, Writes metric): a full rebuild, clean, reinstall, tree copy or restore loop; stop or fix it (pool slots, incremental builds, linked deps), then tell its owner.' }
 }
 # a sample's owner rows; a row from before 2026-11-19 (no k): "<proc> pid N" -> its short label, "<agent> shell", "<holder> (<resource>)" -> kit-owned
 function Get-KitWriteRows($S) {
@@ -432,6 +441,19 @@ function Get-KitWriteView($Samples, $Hist, [datetime]$Now, [int]$Top = 8) {
 # the 24 hour labels over a heatmap: every 6th clock hour, "now" over the last cell; -Clock: a calendar day (00-23), no "now"
 # a label spans 3 cells, "now" the last 4 (2 cells clipped them at 900 px); labels end before "now"
 function Format-KitHourHead([datetime]$H0, [switch]$Clock) { @(for ($hi = 0; $hi -lt $(if ($Clock) { 23 } else { 18 }); $hi++) { if ($H0.AddHours($hi).Hour % 6 -eq 0) { "<b style='grid-column:$($hi + 1)/span $([math]::Min(3, 24 - $hi))'>$($H0.AddHours($hi).ToString('HH'))</b>" } }) + $(if (-not $Clock) { "<b class=nw style='grid-column:21/span 4'>now</b>" }) -join '' }
+# kit.local.json writes.drives { csv, time, drive, gb, names {<drive>: <label>} }: a per-drive write log (a SMART sampler's CSV, one row per
+# drive per window, GB written in it) -> @{ <label> = @{ 'yyyy-MM-dd' = GB } } for the days asked; @{} without one (owner 2026-12-01: the Disk
+# rows show what each drive really wrote, apart from the per-process estimate)
+function Get-KitDriveWrites([string[]]$Days) {
+  $c = Get-KitSetting 'writes.drives' $null; $csv = "$(Get-KitMember $c 'csv')"; $out = @{}; if (-not $csv -or -not (Test-Path -LiteralPath $csv)) { return $out }
+  $col = { param($k, $d) $x = "$(Get-KitMember $c $k)"; if ($x) { $x } else { $d } }; $tc = & $col 'time' 'Time'; $dc = & $col 'drive' 'Drive'; $gc = & $col 'gb' 'WriteGB'; $nm = Get-KitMember $c 'names'
+  $want = @{}; foreach ($d in $Days) { $want[$d] = 1 }
+  $fs = [IO.FileStream]::new($csv, 'Open', 'Read', 'ReadWrite'); try { $rows = [IO.StreamReader]::new($fs).ReadToEnd() | ConvertFrom-Csv } finally { $fs.Dispose() }   # the sampler appends meanwhile
+  foreach ($r in @($rows)) { $tv = "$(Get-KitMember $r $tc)"; $d = $tv.Substring(0, [math]::Min(10, $tv.Length)); if (-not $want.ContainsKey($d)) { continue }
+    $dv = "$(Get-KitMember $r $dc)"; $lb = "$(Get-KitMember $nm $dv)"; if (-not $lb) { $lb = $dv }; if (-not $out.ContainsKey($lb)) { $out[$lb] = @{} }
+    $g = 0.0; if ([double]::TryParse("$(Get-KitMember $r $gc)", [Globalization.NumberStyles]::Float, [cultureinfo]::InvariantCulture, [ref]$g)) { $out[$lb][$d] = [double]$out[$lb][$d] + $g } }
+  $out
+}
 # Disk (owner 2026-11-27: a row group of Trends' Per day, the one day heatmap; was the Disk · 7 days card): Written GB per day (the bar
 # = kit share), each drive's free GB at day end (▼ / ▲ change; amber = a drop of writes.freeDropWarnGB+); a day's hour detail (top hours,
 # their writers) in its tooltip; the summary line = the group header. $W: stats.writes (days newest first); $Drives: Resources disk rows
@@ -449,7 +471,11 @@ function Get-KitDiskDayRows($W, $Drives = @(), $DDays = @()) {
     $top = @(for ($hi = 0; $hi -lt @($dy.h).Count; $hi++) { $hv = @($dy.h)[$hi]; if ([double]@($hv)[0] -gt 0) { [pscustomobject]@{ h = $hi; m = [double]@($hv)[0]; w = "$(@($hv)[2])" } } }) | Sort-Object { -$_.m } | Select-Object -First 3
     $wv += [double]$dy.m; $wsb += "linear-gradient(90deg,var(--k3) 0% $kp%,var(--slate) $kp% 100%)"
     $wtp += "$(& $gbT $dy.m) written, $(& $gbT $dy.k) kit-owned ($kp%)$(if ($top) { " · top hours: $(@($top | ForEach-Object { "$('{0:00}' -f $_.h):00 $(& $gbT $_.m)$(if ($_.w) { " ($($_.w))" })" }) -join ', ')" })" }
-  $rows = @(@{ n = 'Written GB'; mk = 'disk-written-day'; d = $dk; v = $wv; sb = $wsb; tips = $wtp; fmt = { param($v) & $n1 $v }; t = (& $n1 ([double](@($wv | Where-Object { $null -ne $_ }) + 0 | Measure-Object -Sum).Sum)); title = 'GB the machine wrote per day (disk-write monitor); the bar: kit-owned share; 7 d: sum' })
+  $rows = @(@{ n = 'Writers GB'; mk = 'disk-written-day'; d = $dk; v = $wv; sb = $wsb; tips = $wtp; fmt = { param($v) & $n1 $v }; t = (& $n1 ([double](@($wv | Where-Object { $null -ne $_ }) + 0 | Measure-Object -Sum).Sum)); title = 'GB the writing processes wrote per day (write tracer, else est. process I/O; the drives'' own totals: the drive rows); the bar: kit-owned share; 7 d: sum' })
+  $dw = Get-KitDriveWrites $dk
+  foreach ($lb in @($dw.Keys | Sort-Object)) { $dv = @(foreach ($d in $dk) { if ($dw[$lb].ContainsKey($d)) { [math]::Round([double]$dw[$lb][$d], 1) } else { $null } })
+    $rows += @{ n = "$lb written GB"; mk = "disk-drive-$lb"; d = $dk; v = $dv; fmt = { param($v) & $n1 $v }; t = (& $n1 ([double](@($dv | Where-Object { $null -ne $_ }) + 0 | Measure-Object -Sum).Sum)); title = "GB drive $lb really wrote per day (writes.drives: the drive's own counter, exact); 7 d: sum"
+      tips = @(foreach ($x in $dv) { if ($null -eq $x) { 'no drive sample that day' } else { "$(& $n1 $x) GB written by $lb (drive counter)" } }) } }
   foreach ($dv in $drv) { $fr = @(foreach ($d in $dk) { $ix = [array]::IndexOf(@($DDays), $d); if ($ix -ge 0) { @($dv.free)[$ix] } else { $null } }); $lo = [double](@($fr | Where-Object { $null -ne $_ }) | Measure-Object -Minimum).Minimum
     $dd = @(for ($i = 0; $i -lt $dk.Count; $i++) { if ($i -and $null -ne $fr[$i] -and $null -ne $fr[$i - 1]) { [double]$fr[$i] - [double]$fr[$i - 1] } else { $null } })
     $rows += @{ n = "$($dv.n -replace '^disk ') free"; mk = "disk-free-$($dv.n)"; d = $dk; v = $fr; keep = $true; t = "$(& $fGB $dv.fnow)"; title = "$($dv.n): free GB at the day's last sample; ▼ / ▲ = change vs the day before, amber = a drop of $(& $n1 $dropGB) GB or more; 7 d: free now"
