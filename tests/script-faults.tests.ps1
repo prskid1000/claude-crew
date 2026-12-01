@@ -45,6 +45,8 @@ $sfCases = @(
   @('B', "cat > $sfFw/g.ps1 <<'EOF'`n`$x = 1`nEOF", '', '', '0'),
   @('B', 'node api.mjs GET /api/roles/54', '', $(if ($IsWindows) { 'rw' } else { '' }), '0'),   # Windows: runs as MSYS_NO_PATHCONV=1 node ...; elsewhere no conversion, allowed as is
   @('B', 'MSYS_NO_PATHCONV=1 node api.mjs GET /api/roles/54; grep -rn /api/x src; node a.mjs /tmp/x', '', '', '0'),
+  @('B', "git grep -nE 'domains|`"/domains`"' src", '', $(if ($IsWindows) { 'rw' } else { '' }), '0'),   # faults 2026-12-01: git (a Windows program) got "C:/Program Files/Git/domains"
+  @('B', 'git commit -m "fix /api/x"; git log origin/main', '', '', '0'),
   @('B', 'cd sub && ./mvnw -v', '', '', '0'),   # wrapper-path retired 2026-11-27 (0 hits in 30 d)
   @('B', 'cd api && ./mvnw -v', '', '', '0'),
   @('P', "& crafty.ps1 gate -Dir $sfHere -Cmd './mvnw -q test' -Log x.log", '', '', '0'),

@@ -33,8 +33,9 @@ if ($bk) {
 import { createRequire } from 'node:module'
 const exe = m.CHROME   // browser.mjs: the kit's one lookup and quiet flags
 if (!exe) { console.log('nochrome'); process.exit(0) }
-const br = await createRequire(BM)('puppeteer-core').launch({ executablePath: exe, headless: true, args: [...m.QUIET_ARGS, '--disk-cache-size=1'] }), page = await br.newPage()
-await page.setViewport({ width: 800, height: 600 })
+// a loaded machine (parallel full runs) starts Chrome and answers CDP slowly: 180 s launch / protocol / page timeouts (all 4 failed before)
+const br = await createRequire(BM)('puppeteer-core').launch({ executablePath: exe, headless: true, timeout: 180000, protocolTimeout: 180000, args: [...m.QUIET_ARGS, '--disk-cache-size=1'] }), page = await br.newPage()
+page.setDefaultTimeout(180000); await page.setViewport({ width: 800, height: 600 })
 const at = (l, t) => `position:absolute;left:${l}px;top:${t}px`
 await page.setContent(`<body style="margin:0;font:14px sans-serif"><div style="position:absolute;right:10px;bottom:10px"><button id="next">Next</button></div>
 <div id="fab" style="position:fixed;right:0;bottom:0;width:80px;height:60px;background:#06c"></div><span id="h1" style="${at(100, 100)}">08:00</span>
@@ -55,7 +56,7 @@ const q0 = Date.now(); await m.quiet(page, 40000); const qd = Date.now() - q0; a
 console.log(`waits:${pending && wf >= 0 && /gone.*not within 300 ms/.test(miss) && qd < 20000 && fs.statSync(sh).size > fs.statSync(f('b.jpeg')).size}`)
 await br.close()
 '@
-  if ("$res" -match 'nochrome') { 'SKIP ui-checks (no Chrome or Edge)' } else { Expect-Each $res 'ui-checks (hit: hitTest covered / found / missing, testerScreen 1366 then restored; waits: waitFor, quiet, sheet) #' 'layout', 'contrast', 'hit', 'waits' }
+  if ("$res" -match 'nochrome') { 'SKIP ui-checks (no Chrome or Edge)' } else { Expect-Each $res 'ui-checks (hit: hitTest covered / found / missing, testerScreen 1366 then restored; waits: waitFor, quiet, sheet) #' 'layout', 'contrast', 'hit', 'waits' -Show 12 }
 } else { 'SKIP ui-checks (no puppeteer-core in skills/pokey)' }
 # ---- web-login-types
 if ($bk) {
