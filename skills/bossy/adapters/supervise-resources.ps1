@@ -8,9 +8,9 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L16 builds · L60 supervise · L385 shells · L571 page · L1076 release · L1122 lines · L1149 cleanup · L1216 launch ·
-  L1268 pause · L1413 heartbeat · L1429 sessions · L1488 ci tasks ·
-  L1553 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L16 builds · L60 supervise · L391 shells · L577 page · L1082 release · L1128 lines · L1155 cleanup · L1222 launch ·
+  L1274 pause · L1419 heartbeat · L1435 sessions · L1494 ci tasks ·
+  L1559 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -114,6 +114,12 @@ function Get-KitDenyWho($D, $Rows) {
   if ("$($D.agent)".Trim()) { return "$($D.agent)" }; $id = "$($D.agentId)"; $sid = "$($D.session)"
   $r = @($Rows | Where-Object { $_.tx -and (($id -and "$($_.tx)".Contains($id)) -or ($sid -and [IO.Path]::GetFileNameWithoutExtension("$($_.tx)") -eq $sid)) })[0]
   if ($r) { ("$($r.name)" -split ' ')[0] } elseif ($sid) { "session $($sid.Substring(0, [math]::Min(8, $sid.Length)))" } else { 'unknown' }
+}
+# wasted round trips per agent (owner 2026-12-01): each deny is a call that did nothing; "denied again" = its next try (<= 5 min) was denied too
+function Format-KitWastedTrips($Denies, $Rows, [int]$Max = 3) {
+  (@($Denies | Group-Object { Get-KitDenyWho $_ $Rows } | Sort-Object Count -Descending | Select-Object -First $Max | ForEach-Object {
+        $ts = @($_.Group | ForEach-Object { [datetime]$_.at } | Sort-Object); $again = @(for ($i = 1; $i -lt $ts.Count; $i++) { if (($ts[$i] - $ts[$i - 1]).TotalMinutes -le 5) { 1 } }).Count
+        "$($_.Name) $($_.Count)$(if ($again) { " ($again denied again)" })" }) -join ', ')
 }
 # an active pause whose runs work (relaunched by hand): their agents stop next beat
 function Get-KitPauseFlags($Pauses, $Active, [int]$WfAgents) {
