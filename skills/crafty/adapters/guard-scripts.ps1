@@ -190,8 +190,8 @@ Register-KitAdapter 'guard' 'file-dumps' @{ check = { param($a)
       }
     } } }
 # ---- base tools: a shell command doing a base tool's job is denied with that tool (owner 2026-12-01, AGENTS.md "Base tools first";
-# 519 commands over 6,500 chars in one session). guard.baseTools.<class>: on (default; lsp: warn) | warn | off; KIT_GUARD_BASETOOLS:
-# every class (tests). Thresholds: guard.* params. A kit script is run (exempt); background shells skip the wait classes.
+# 519 commands over 6,500 chars in one session). kit.local.json guard.baseTools.<class>: on (default; lsp: warn) | warn | off;
+# guard.baseTools.local.<Tool>: a local model proxy's own tool name; KIT_GUARD_BASETOOLS: every class (tests). Thresholds: guard.* params. A kit script is run (exempt); background shells skip the wait classes.
 $script:KitBaseDeferred = 'WebFetch', 'WebSearch', 'NotebookEdit', 'LSP', 'Monitor', 'TaskStop'
 function Get-KitBaseMode([string]$Class) {
   if ($env:KIT_GUARD_BASETOOLS) { return "$env:KIT_GUARD_BASETOOLS" }
