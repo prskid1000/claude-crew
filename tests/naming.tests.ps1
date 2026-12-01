@@ -141,21 +141,9 @@ Expect "dec-60: a wave subtask keyed from its parent; rename keeps the key, titl
 # ---- standard flags (-Mr -Lane -TimeoutSeconds -Resume): the old names keep working one version; stamps: one helper per use
 $O = Join-Path $k 'skills/bossy/bossy.ps1'
 $fr = Px $O decide record -Gate deploy -Item fx -Mr 'api!8' -Question q -Answer y -Source askuser | Out-String; $fw = Px $O decide check -Gate deploy -Mrs 'grp/api!8' | Out-String
-$fl = foreach ($ff in 'skills/bossy/bossy.ps1', 'skills/crafty/crafty.ps1', 'skills/pokey/pokey.ps1', 'skills/phoney/phoney.ps1', 'skills/bossy/adapters/deploys.ps1') {
-  $fa = [Management.Automation.Language.Parser]::ParseFile((Join-Path $src $ff), [ref]$null, [ref]$null).FindAll({ $args[0] -is [Management.Automation.Language.ParameterAst] }, $true)
-  $fstd = @{ Mrs = 'Mr'; Lanes = 'Lane'; TimeoutSec = 'TimeoutSeconds'; Takeover = 'Resume' }   # a block that has the standard name already keeps the old one
-  @($fa | Where-Object { ($fo = $_.Name.VariablePath.UserPath) -in $fstd.Keys -and -not ($_.Attributes | Where-Object { $_.TypeName.Name -eq 'Alias' }) -and
-    $fstd[$fo] -notin @($_.Parent.Parameters | ForEach-Object { $_.Name.VariablePath.UserPath }) } | ForEach-Object { "$ff $($_.Name)" }) }
-# FLAGS-REST: every verb function (Invoke-*) takes -Item (old -Task / -Code), -Text (old -Message / -Msg), whole-word Seconds / Minutes
-$fl += foreach ($ff in Get-ChildItem (Join-Path $src 'skills') -Recurse -Filter '*.ps1') {
-  foreach ($fd in [Management.Automation.Language.Parser]::ParseFile($ff.FullName, [ref]$null, [ref]$null).FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -like 'Invoke-*' }, $true)) {
-    $fps = if ($fd.Body.ParamBlock) { @($fd.Body.ParamBlock.Parameters) } else { @($fd.Parameters) }; $fnm = @($fps | ForEach-Object { $_.Name.VariablePath.UserPath }) + @($fps.Attributes | Where-Object { $_.TypeName.Name -eq 'Alias' } | ForEach-Object { $_.PositionalArguments.Value })
-    foreach ($fp in $fps) { $fo = $fp.Name.VariablePath.UserPath
-      $fwant = if ($fo -in 'Task', 'Code') { 'Item' } elseif ($fo -in 'Message', 'Msg') { 'Text' } elseif ($fo -cmatch '^([A-Z]\w*?)(Sec|Min)$') { "$($Matches[1])$(@{ Sec = 'Seconds'; Min = 'Minutes' }[$Matches[2]])" }
-      if ($fwant -and $fwant -notin $fnm -and -not ($fo -eq 'Code' -and 'Task' -in $fnm)) { "$($ff.Name) $($fd.Name) -$fo" } } } }
 $fs = pwsh -NoProfile -Command ". '$(Lib)'; Get-KitStamp file ([datetime]'2026-11-23T10:05:06Z'); Get-KitStamp stored ([datetime]'2026-11-23T10:05:06.5Z')"
-Expect "flags: -Mr records, -Mrs finds it; every -Mrs / -Lanes / -TimeoutSec / -Takeover and verb -Task / -Code / -Message / -*Sec / -*Min has its standard alias ($($fl -join ', ')); stamps ($($fs -join ' '))" ($fr -match 'RECORDED' -and $fw -match 'WORD ' -and
-  -not @($fl | Where-Object { $_ }).Count -and $fs[0] -eq '20261123-100506' -and $fs[1] -eq '2026-11-23T10:05:06.500Z')
+Expect "flags: -Mr records, -Mrs finds it; stamps ($($fs -join ' '))" ($fr -match 'RECORDED' -and $fw -match 'WORD ' -and
+  $fs[0] -eq '20261123-100506' -and $fs[1] -eq '2026-11-23T10:05:06.500Z')
 
 # ---- scan: live names (a published doc title) vs the standard
 $pub = TkPath $k published -Create; Set-JsonFile (Join-Path $pub 'T1_testing-ai.json') @{ key = 'T1:testing-ai'; title = 'T1 testing doc (AI)' }

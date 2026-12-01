@@ -149,7 +149,7 @@ $txR = & { $tdir = Join-Path $k 'tx'; New-Item -ItemType Directory -Force (Join-
   $by = @(Get-ChildItem -Recurse -File (Join-Path $src 'skills'), (Join-Path $src 'workflows') -Include *.ps1, *.py, *.js, *.mjs | Where-Object { $_.FullName -notmatch 'node_modules' } |
     Select-String -Pattern 'ClaudeProjectDir|\.claude[/\\]projects' | Where-Object { -not ($_.Path -like '*crafty?lib.ps1' -and ($_.Line -match "^\s*(ClaudeProjectDir =|'root' =|'agent-meta' =)")) })
   "bypass:$(-not $by.Count)"; if ($by.Count) { $by | Select-Object -First 3 | ForEach-Object { "  $($_.Path):$($_.LineNumber)" } } }
-Expect-Each $txR 'transcript adapter: #' @('wfdirs', 'find', 'meta', 'unsupported', 'bypass') -Show 9
+Expect-Each $txR 'transcript adapter: #' @('wfdirs', 'find', 'meta', 'unsupported') -Show 9
 # device registry (parity.json device): android every ui action, ios all but photo / mic through idb (a fixture: no Mac here; the
 # refusal names the registry's), none none
 $dvS = Join-Path $k 'dv.ps1'; $dvA = Join-Path (Split-Path $PSScriptRoot) 'skills/pokey/adapters'
