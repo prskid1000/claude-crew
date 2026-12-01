@@ -5,7 +5,7 @@
 // guard event crash; no answer before the hook timeout = blocked (retry the call; a warm server answers), logged as event timeout. KIT_GUARD_TIMEOUT_MS: tests only.
 // Not caught here: node missing or this file broken (the hook exits 1 / 127: pre-commit runs node --check on it).
 // KIT_GUARD_WARM=0: always the plain pwsh path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
-// Sections: L26 crash · L58 plain · L98 warm · L123 context · L191 idle
+// Sections: L26 crash · L58 plain · L98 warm · L123 context · L199 idle
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs'
@@ -135,17 +135,22 @@ function deny(why) {
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why } }) + '\n'); process.exit(0) }
 // a screenshot costs ~2k tokens per read (owner 2026-11-27: 14 per test session, 1.3 of them re-reads): its browser.viewScale copy
 // first, never the same unchanged image twice in one agent's session; Read limit: 1 = the full image on purpose (small text, after a compaction)
+function cacheDir() { try { const map = JSON.parse(readFileSync(join(here, 'kit.example.json'), 'utf8'))._paths; return join(kit, map.runtimeDir, map.runtime.cache) } catch { return '' } }
+// one agent's read log (guard-reads/<who><ext>): its prior lines equal to key, then key appended; a new session prunes logs and view copies (48 h)
+function seenCount(who, ext, key) {
+  const cache = cacheDir(); if (!cache) return 0
+  const log = join(cache, 'guard-reads', `${who.replace(/[^\w.-]/g, '_')}${ext}`)
+  let seen = ''; try { seen = readFileSync(log, 'utf8') } catch { }
+  if (!seen) for (const d of ['guard-reads', 'shot-view']) try { for (const x of readdirSync(join(cache, d))) { const fx = join(cache, d, x); if (statSync(fx).mtimeMs < Date.now() - 172800000) unlinkSync(fx) } } catch { }
+  try { mkdirSync(dirname(log), { recursive: true }); appendFileSync(log, key + '\n') } catch { }
+  return seen.split('\n').filter((x) => x === key).length
+}
 function imageRule(f, who) {
-  let cache; try { const map = JSON.parse(readFileSync(join(here, 'kit.example.json'), 'utf8'))._paths; cache = join(kit, map.runtimeDir, map.runtime.cache) } catch { return }
+  const cache = cacheDir(); if (!cache) return
   let mt; try { mt = statSync(f).mtimeMs } catch { return }
   const view = join(cache, 'shot-view', `${createHash('sha1').update(resolve(f).toLowerCase()).digest('hex').slice(0, 10)}-${f.replace(/^.*[\\/]/, '').replace(/\.\w+$/, '')}.jpg`)   // ui-checks.mjs viewCopy: same key
   if (resolve(f).toLowerCase() !== view.toLowerCase()) { try { if (statSync(view).mtimeMs >= mt - 5000) deny(`kit guard: read the smaller copy ${view} (same screen at browser.viewScale, ~40% fewer image tokens); the full image (small text): Read ${f} with limit: 1`) } catch { } }
-  if (!who) return
-  const log = join(cache, 'guard-reads', `${who.replace(/[^\w.-]/g, '_')}.txt`), key = `${resolve(f).toLowerCase()}|${Math.round(mt)}`
-  let seen = ''; try { seen = readFileSync(log, 'utf8') } catch { }
-  if (!seen) for (const d of ['guard-reads', 'shot-view']) try { for (const x of readdirSync(join(cache, d))) { const fx = join(cache, d, x); if (statSync(fx).mtimeMs < Date.now() - 172800000) unlinkSync(fx) } } catch { }   // a new session prunes both: 48 h
-  if (seen.split('\n').includes(key)) deny(`kit guard: you already read ${f} in this session (unchanged; its image is in your context): use what you saw or noted; to look again (after a compaction, a detail): Read it with limit: 1`)
-  try { mkdirSync(dirname(log), { recursive: true }); appendFileSync(log, key + '\n') } catch { }
+  if (who && seenCount(who, '.txt', `${resolve(f).toLowerCase()}|${Math.round(mt)}`)) deny(`kit guard: you already read ${f} in this session (unchanged; its image is in your context): use what you saw or noted; to look again (after a compaction, a detail): Read it with limit: 1`)
 }
 // rule secrets: the same text as adapters/guard-localenv.ps1 (a command that reads the store)
 const SECRET_WAYS = "Instead: names + tenants: pokey.ps1 user list -Target <t> · a call: pokey.ps1 api -Target <t> -As <login> -Method GET -Path '/...' · a browser: session({ target, as }) · an app: pokey.ps1 ui login -Target <t> -As <login> · none fits: pokey.ps1 user create -Target <t> -Name <login> -Role <role> · keys: kitbag.py audit config"
@@ -167,6 +172,9 @@ function readRule(ti, who = '') {
       kb = Math.round((by + Math.min(lb, 2000)) / 1024) }   // a range (offset 1, limit 700 passed the cap): its own lines and bytes (the tool cuts a line at 2000)
     else lines = upto - from } catch { return }
   if ((maxL && lines > maxL) || (maxKB && kb > maxKB)) deny(`kit guard: ${f}${ranged ? ` lines ${from}-${from + lines - 1}` : ''} is ${lines} lines / ${kb} KB (cap ${maxL} lines / ${maxKB} KB, AGENTS.md "File inspection"): read its section map (top 40 lines; a .md: Grep '^#' for its headings) then the range you need (offset / limit); note what you need from it once (your crafty.ps1 dir notes)`)
+  // whole re-reads (owner 2026-12-01: 17 agents read one file 3+ times): from the usage.context.rereadWatch-th whole Read by one agent, a note, never a deny
+  const rrW = param('usage.context.rereadWatch'), n = !ranged && who && rrW ? seenCount(who, '.whole.txt', resolve(f).toLowerCase()) + 1 : 0
+  if (n >= rrW && n) return `kit guard: whole Read ${n} of ${f} by you: note its facts once (crafty.ps1 dir notes), then read ranges (offset / limit); never re-read a whole file or a tool output file`
 }
 function sqlRule(ti) {
   const q0 = `${ti.query || ti.sql || ti.statement || ''}`; if (!q0.trim()) return
@@ -204,7 +212,8 @@ function warmRule(tn, ti, sub) {   // subagents only: the main session writes it
 if (!input.trim()) process.exit(0)
 { let j = null; try { j = JSON.parse(input) } catch { }
   hookIn = j; const tn = `${j?.tool_name || ''}`
-  if (tn === 'Read') { readRule(j.tool_input || {}, j.session_id ? `${j.session_id}-${j.agent_id || 'main'}` : ''); process.exit(0) }
+  if (tn === 'Read') { const note = readRule(j.tool_input || {}, j.session_id ? `${j.session_id}-${j.agent_id || 'main'}` : '')
+    if (note) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: note } }) + '\n'); process.exit(0) }
   warmRule(tn, j?.tool_input || {}, j?.agent_id); if (tn === 'Monitor') process.exit(0)
   if (/^mcp__/.test(tn)) { sqlRule(j.tool_input || {}); process.exit(0) } }
 if (process.env.KIT_GUARD_WARM === '0') plain(false); else ask(2)

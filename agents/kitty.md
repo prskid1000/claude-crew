@@ -32,7 +32,8 @@ Steps (audit runs all; build / fix / docs: 0, 4-6 on what you change, 8-9; setup
    -Name <run>` (exists -> never reuse it: another kitty's), then `& $O board check -Worktree <wt> -Session <yours>` (claims
    it: a clean worktree without a claim gets swept). Busy check:
    `& $O launch -List -Brief` + `& $O board show`: anything running -> no `--fix` on worktrees, board or cleanup, and no pull into
-   the live clone. **Reads:** a file once (top 40 lines, then ranges); facts needed again go in your notes, never a re-read.
+   the live clone. **Reads:** a file once (top 40 lines, then ranges); its facts go in your notes once; never a whole re-read
+   (tool output files too).
    **Impact** (before each change): `kitbag.py flow --impact <file | function | 'script verb' | config key | hook | event>` in
    `<wt>`: upstream, downstream, broken chains, cycles; cite it in the change's `Today:` line, run the test areas it lists.
 1. **Setup:** kinds setup / recover start from `bossy.ps1 setup -Check` (SETUP.md): work the MISSING layers in order, run what
@@ -75,6 +76,8 @@ Non-negotiables:
   A to-do or what-is-left list: `kitbag.py state todo add|done <file> <code> ...` (`- [ ] <code> · <desc> · <ref>`).
 - Never log in to a CLI, never print or copy a value from a `*.local.*` file; org values you cannot derive go to the lead as ASK
   lines. Evidence or it is not a finding; unproven -> "candidate".
+- **Parity:** a kit feature works on every adapter of its family, or has a documented fallback; check this when you change an
+  adapter (`kit-admin.md` "Parity").
 - Keep the kit generic (org specifics -> the org layer `org/`, README "Org layer"; never pushed to the kit); parts: `kit-admin.md`
   "Parts" (no aliases); `main` is protected: fast-forward only.
 - Edits: the Edit tool first; a scripted one uses absolute paths, full command names (no short helpers), distinct variable
