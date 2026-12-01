@@ -1,16 +1,16 @@
 #Requires -Version 7
 # Usage: dot-sourced by lib.ps1 from adapters/. Exit codes: none here (its verbs exit through lib.ps1).
-# The .bat shim, MSYS path and /tmp rules run on Windows only ($script:GuardWin, crafty.ps1 guard): Git Bash, cmd.exe shims.
+# The .bat shim, MSYS path, JDK path and /tmp rules run on Windows only ($script:GuardWin, crafty.ps1 guard): Git Bash, cmd.exe shims.
 # guard rule script-faults (owner 2026-11-25; the classes of kitbag.py faults): agents' own commands and scripts that fail the same way
 # again and again: python -c through a .bat shim, a Bash command bash -n cannot parse, a PowerShell payload (pwsh -Command from Bash)
-# that does not parse, a Git Bash "/x" argument to a Windows program (rewritten with MSYS_NO_PATHCONV=1), a work/agents .ps1 whose
+# that does not parse, a Git Bash "/x" argument to a Windows program (rewritten with MSYS_NO_PATHCONV=1), a bare java / javac / jshell / jar (rewritten to "$JAVA_HOME/bin/<tool>"), a work/agents .ps1 whose
 # variables differ only by case; decide wait under a shell timeout, Git Bash /tmp to a Windows python or node, python -c inside
 # pwsh -Command, sed -i with backslashes on a .py; what the Bash tool and Git Bash break after bash -n passed (a command over
 # guard.bashMaxChars, \\ the tool halves, $'\r' inside $(...)). Test-KitScriptEdit (crafty.ps1 guard, file edits): the .ps1 case check.
 # Retired 2026-11-27 (0 hits in 30 d, the tool says it): a PowerShell tool command that does not parse, a missing mvnw / gradlew,
 # .state/tracking.json, illegal Java escapes. Each deny names the fix and its class (script-fault <class>). Rule file-dumps: a
 # whole-file cat / type / Get-Content over the Read caps. Rule base-tools: a shell command doing a base tool's job (Read, Write, Edit, Glob, ...).
-# Sections: L14 helpers · L96 edits · L109 commands · L181 reads · L201 base tools
+# Sections: L14 helpers · L96 edits · L109 commands · L189 reads · L209 base tools
 # ---- helpers: bash words, the python shim, Git Bash, parsers
 function Get-KitBashWord([string]$Text, [int]$At) {   # the bash word at $At, quotes removed ($vars kept): @(value, next index); $null = an open quote
   $sb = [Text.StringBuilder]::new(); $i = $At
@@ -136,11 +136,15 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
       if (Find-KitAnsiCr $body) { return "kit guard: a `$'\r' inside `$(...) loses its CR in Git Bash, two in one `"...`" fail (eval: unexpected EOF while looking for a matching paren; bash -n passes; a .sh file fails the same way): set cr=`$'\r' before the `$(...) and use `"`$cr`", or tr -d '\r' (script-fault sh-quote)." }
     }
     $msIns = [Collections.Generic.List[int]]::new(); $msFrom = 0; $msWhy = $null   # msys rewrite: each bad segment's place in the command (in order)
+    $jvEd = [Collections.Generic.List[object]]::new()   # jdk rewrite: (place, length) of each bare java / javac / jshell / jar
     foreach ($seg in $segs) {
       $st = $seg.Trim(); $sAt = if ($st) { "$($a.rw)".IndexOf($st, $msFrom) } else { -1 }; if ($sAt -ge 0) { $msFrom = $sAt + $st.Length }
       $words = @(Get-KitBashWords $seg); if (-not $words.Count) { continue }
       $wi = 0; while ($wi -lt $words.Count -and $words[$wi] -match '^\w+=|^(env|command|exec|nohup|timeout|sudo|time|\d+[smh]?)$') { $wi++ }; if ($wi -ge $words.Count) { continue }
       $leaf = ($words[$wi] -replace '^.*[\\/]', '').ToLower() -replace '\.(exe|cmd|bat)$', ''
+      # Git Bash misses a JDK that PATH holds in Windows form (faults 2026-11-26: javac: command not found): run JAVA_HOME's binary
+      if ($script:GuardWin -and $isBash -and $sAt -ge 0 -and $words[$wi] -match '^(java|javac|jshell|jar)(\.exe)?$' -and $env:JAVA_HOME -and (Test-Path -LiteralPath (Join-Path $env:JAVA_HOME "bin/$leaf.exe"))) {
+        $jvM = [regex]::new('(?<![\w/\\.$-])' + [regex]::Escape($words[$wi]) + '(?=\s|$)').Match("$($a.rw)", $sAt); if ($jvM.Success) { $jvEd.Add(@($jvM.Index, $jvM.Length, $leaf)) } }
       if ($leaf -match '^(pwsh|powershell)$') {   # the payload PowerShell gets after Bash removed the quotes ('' is no escape in Bash)
         $ci = [array]::FindIndex([string[]]$words, [Predicate[string]] { param($w) $w -match '^-(c|command)$' }); $src = @(Get-KitBashWords $seg -Source)
         $exp = if ($ci -gt 0 -and $ci + 1 -lt $src.Count) { Get-KitBashExpansion $src[$ci + 1] }
@@ -176,7 +180,11 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
       $sp = $m.Groups['p'].Value -replace '^/([A-Za-z])(?=/)', '$1:'; $sp = if ([IO.Path]::IsPathRooted($sp)) { $sp } else { Join-Path $cwd0 $sp }
       if ((Test-Path -LiteralPath $sp -PathType Leaf) -and ($cc = @(Find-KitPsCaseClash ([IO.File]::ReadAllText($sp))))) { return "kit guard: $($m.Groups['p'].Value): $($cc[0]) are ONE variable (PowerShell names are case-insensitive: the second overwrites the first): rename one to a full word, then run it (script-fault ps-case-clash)." }
     }
-    if ($msIns.Count) { $msOut = "$($a.rw)"; foreach ($i in @($msIns | Sort-Object -Descending)) { $msOut = $msOut.Insert($i, 'MSYS_NO_PATHCONV=1 ') }; return @{ rewrite = $msOut; why = $msWhy } }   # every bad segment, last first
+    if ($msIns.Count -or $jvEd.Count) { $msOut = "$($a.rw)"   # every edit, last first; at one place the jdk swap before the msys prefix
+      $allEd = @(@($jvEd | ForEach-Object { [pscustomobject]@{ at = $_[0]; len = $_[1]; text = "`"`$JAVA_HOME/bin/$($_[2])`""; ord = 0 } }) + @($msIns | ForEach-Object { [pscustomobject]@{ at = $_; len = 0; text = 'MSYS_NO_PATHCONV=1 '; ord = 1 } }))
+      foreach ($ed in @($allEd | Sort-Object @{ Expression = 'at'; Descending = $true }, @{ Expression = 'ord'; Descending = $false })) { $msOut = $msOut.Remove($ed.at, $ed.len).Insert($ed.at, $ed.text) }
+      $jvWhy = if ($jvEd.Count) { "Git Bash misses $($jvEd[0][2]) when PATH holds the JDK in Windows form: `"`$JAVA_HOME/bin/$($jvEd[0][2])`" runs the JDK the gated build uses (script-fault jdk-path)" }
+      return @{ rewrite = $msOut; why = (@($msWhy, $jvWhy) | Where-Object { $_ }) -join '; ' } }
   } }
 # ---- reads: cat / type / Get-Content of a whole file skips the Read caps (owner 2026-11-27: SKILL.md, lead notes, briefs, results
 # and product files dumped whole); a pipe to a limiter, a redirect or a ranged Get-Content passes

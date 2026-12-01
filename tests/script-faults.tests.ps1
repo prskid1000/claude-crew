@@ -90,6 +90,15 @@ foreach ($c in $rows) {
 '@ @($D, $sfHere, ($sfCases | ConvertTo-Json -Compress -Depth 3))
 $sfBad = @($sfOut | Where-Object { $_ -notmatch '^ok ' })
 Expect "guard script-faults: $($sfCases.Count) rows (shim quotes, bash -n, PowerShell payloads, MSYS paths rewritten, case clashes; retired rules allow) ($($sfBad -join ' | '))" ($sfOut.Count -eq $sfCases.Count -and -not $sfBad.Count)
+# faults 2026-11-26 (javac: command not found): a bare JDK tool in Git Bash runs as "$JAVA_HOME/bin/<tool>"; a heredoc body, a path, no such binary: untouched
+$jdkHome = Join-Path (Kd) 'jdk'; New-Item -ItemType Directory -Force (Join-Path $jdkHome 'bin') | Out-Null; foreach ($jdkTool in 'java', 'javac') { Set-Content (Join-Path $jdkHome "bin/$jdkTool.exe") 'x' }
+$jdkOut = Invoke-PsTest 'sf-jdk' @'
+$d, $here, $env:JAVA_HOME = $args; $env:KIT_PY_SHIM = '0'
+foreach ($c in "D=x; javac -d out P.java && java -cp out P /api/x", "cat > P.java <<'EOF'`njava x`nEOF", '"$JAVA_HOME/bin/javac" A.java; echo javac; jshell') {
+  $j = @{ tool_name = 'Bash'; cwd = $here; tool_input = @{ command = $c } } | ConvertTo-Json -Compress -Depth 4
+  $o = (& $d guard -Json $j) -join ''; if ($o -match '"updatedInput"') { ($o | ConvertFrom-Json).hookSpecificOutput.updatedInput.command } else { '-' } }
+'@ @($D, $sfHere, $jdkHome)
+Expect 'guard jdk-path (Windows): bare javac / java run from JAVA_HOME (MSYS prefix kept); heredoc text, a full path, a tool JAVA_HOME lacks: untouched' ($(if ($IsWindows) { $jdkOut[0] -ceq 'D=x; "$JAVA_HOME/bin/javac" -d out P.java && MSYS_NO_PATHCONV=1 "$JAVA_HOME/bin/java" -cp out P /api/x' } else { $jdkOut[0] -eq '-' }) -and $jdkOut[1] -eq '-' -and $jdkOut[2] -eq '-')
 # owner 2026-11-30: Windows-only rules (.bat shim, MSYS paths, /tmp, /d/x, git help, open-file scripts) do nothing elsewhere (KIT_GUARD_OS);
 # a rewritten kit command runs with allow (no prompt), a rewritten other command still asks; the screenshot's multi-line shape passes untouched
 $osK = ($k -replace '\\', '/'); $osKd = '/' + $osK.Substring(0, 1).ToLower() + $osK.Substring(2); $osC = "pwsh -NoProfile -File $osK/skills/crafty/crafty.ps1"
