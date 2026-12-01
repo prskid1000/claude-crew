@@ -15,7 +15,8 @@ Kinds: key `SHOP-CAT-004` · item `SHOP-CAT-004.2 add-price-projection` · title
  · tag `website` (lowercase kebab, from the TAG_GROUPS vocabulary) · desc `ask catalogue create-only prompt`
  · doc `SHOP-CAT-004 Spec v3 — <title>` · run `buildy-ask` · agent `devy-ask-prompts` (no topic: `devy-4`) · area `ask-prompts`
    (what it covers; a tie `-2`) · lane `lane-01` · label `fix: rest` (a dashboard / board run label: no role word, no date)
- · branch `feat/SHOP-CAT-004-public-catalogue` · mr `feat(web): <summary> [SHOP-CAT-004]` · case `SHOP-CAT-004-TC03` · id `dec-close-parent`.
+ · branch `feat/SHOP-CAT-004-public-catalogue` (org: naming.branchFormat `{type}/{task}-{slug}` + branchTypes {feat: f} -> `f/CU-1ab-x`;
+   naming.titleKind prefix: title `[Bug] <outcome>`) · mr `feat(web): <summary> [SHOP-CAT-004]` · case `SHOP-CAT-004-TC03` · id `dec-close-parent`.
 WORDS (owner 2026-11-24): a name says what it is; a number only breaks a tie. NO-DATE: the date lives in the record's fields
 (at, started). PADDED: no zero-padded counter. SHOWN (owner 2026-11-25): '<role>-<2-3 topic words> · <plain words>'
 (kitbag.py name_shown: the one normaliser; SHAPE, TIE-LETTER, NUMBERED, DESC flag the rest; lint NAME-NUMBER: a counter name says why). Old dated / padded ids (`buildy-20261123-01`, `dec-0012`) still resolve, never made.
@@ -25,7 +26,7 @@ DUP-WORDS: a name never repeats what its key or tags say (product, a leading are
 rename strip them. TAGS (owner 2026-11-24): the facts a title no longer says, one vocabulary (TAG_GROUPS, naming.tags);
 one kind, one broad area (naming.tags.areaMap) and one product tag first (scan, WATCH TAGS; fix: tracker retag); no wave or kit state tag (env, decision, origin).
 Exit codes: 0 ok · 1 names off the standard · 2 usage error.
-Sections: L33 model · L112 no repeats · L216 tags
+Sections: L34 model · L125 no repeats · L239 tags
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -41,7 +42,19 @@ def naming_cfg(kit=None):
     codes = lambda k: {str(x).upper(): str(v) for x, v in (c.get(k) or {}).items() if re.match(r'^[A-Za-z]{2,6}$', str(x))}
     return {'products': codes('products'), 'areas': codes('areas'), 'digits': int(c['digits']) if str(c.get('digits') or '').isdigit() else 3,   # a bad value: the default
             'tags': c['tags'] if isinstance(c.get('tags'), dict) else {},
-            'strip': [str(x) for x in c.get('titleStrip') or [] if str(x).strip()] if isinstance(c.get('titleStrip'), list) else []}   # org regexes: old codes out of titles
+            'strip': [str(x) for x in c.get('titleStrip') or [] if str(x).strip()] if isinstance(c.get('titleStrip'), list) else [],   # org regexes: old codes out of titles
+            'branchFormat': str(c.get('branchFormat') or ''), 'titleKind': 'prefix' if c.get('titleKind') == 'prefix' else 'tag',
+            'branchTypes': {str(x): str(v) for x, v in (c.get('branchTypes') or {}).items()} if isinstance(c.get('branchTypes'), dict) else {}}
+
+
+def branch_rx(cfg, key):
+    """naming.branchFormat as a regex ({type} via naming.branchTypes, {key}, {task} a tracker ref, {slug}; a set format also takes
+    one leading '<product>/' segment); unset: <type>/<key>-<slug>."""
+    fmt, types = cfg.get('branchFormat') or '', cfg.get('branchTypes') or {}
+    ty, slug = '|'.join(map(re.escape, sorted({types.get(t, t) for t in TYPES}))), r'[a-z0-9]+(?:-[a-z0-9]+)*'
+    parts = {'type': f'(?:{ty})', 'key': key, 'task': r'[A-Za-z][A-Za-z0-9]*-?[A-Za-z0-9]+', 'slug': slug}
+    body = ''.join(parts.get(p[1:-1], re.escape(p)) for p in re.split(r'(\{\w+\})', fmt or '{type}/{key}-{slug}') if p)
+    return '^' + ('(?:[a-z0-9]+/)?' if fmt else '') + body + '$'
 
 
 def patterns(cfg):
@@ -50,11 +63,11 @@ def patterns(cfg):
     key = rf'(?:{alt(cfg["products"])})-(?:{alt(cfg["areas"])})-\d{{{cfg["digits"]},}}'
     ty, slug = '|'.join(TYPES), r'[a-z0-9]+(?:-[a-z0-9]+)*'
     return {'key': rf'^{key}$', 'item': rf'^{key}\.\d+ {slug}$', 'case': rf'^{key}-TC\d{{2,}}$',
-            'title': r'^(?!\[|[A-Z]{2,6}-[A-Z]{2,6}-\d)\S.*$', 'tag': r'^[a-z0-9]+(?:-[a-z0-9]+)*$',
+            'title': (rf'^(?:\[(?:{"|".join(TITLE_TYPES)})\] )?' if cfg.get('titleKind') == 'prefix' else '^') + r'(?!\[|[A-Z]{2,6}-[A-Z]{2,6}-\d)\S.*$', 'tag': r'^[a-z0-9]+(?:-[a-z0-9]+)*$',
             'doc': rf'^{key}(?:\.\d+)? (?:{"|".join(map(re.escape, DOC_KINDS))}) v\d+ — \S.*$',
             'run': r'^[a-z]+(?:-[a-z0-9]+)*$', 'id': r'^[a-z]+(?:-[a-z0-9]+)+$', 'agent': r'^[a-z]+(?:-[a-z0-9]+)+$',
             'area': r'^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$', 'lane': r'^lane-\d{2,}$', 'label': r'^\S.*$', 'desc': r'^[a-z0-9].*$',
-            'branch': rf'^(?:{ty})/{key}-{slug}$', 'mr': rf'^(?:{ty})(?:\([\w./-]+\))?!?: \S.* \[{key}\]$'}
+            'branch': branch_rx(cfg, key), 'mr': rf'^(?:{ty})(?:\([\w./-]+\))?!?: \S.* \[{key}\]$'}
 
 
 def name_problem(kind, name, cfg=None, key=''):
@@ -164,6 +177,8 @@ def dup_words(kind, name, cfg):
     key = km[0]
     if kind == 'title':   # <KEY> <outcome>: a [Type] or a leading area word is a tag now (owner 2026-11-24)
         ty, free = '', re.sub(rf'^{re.escape(key)}(?:\.\d+)?\s+', '', name)
+        if cfg.get('titleKind') == 'prefix' and (pm := re.match(rf'\[({"|".join(TITLE_TYPES)})\] ', free)):   # naming.titleKind prefix: the [Kind] is the standard
+            ty, free = pm[1], free[pm.end():]
     elif kind == 'doc':
         ty, free = '', name.split(' — ', 1)[1]
         ty = next((k for k in DOC_KINDS if name[len(key):].strip().startswith(k)), '')
@@ -203,14 +218,22 @@ def make(kind, p, cfg=None):
     key = g('key')
     cl = lambda t, ty='': clean(t, key, cfg, ty)
     tag = slugify(g('tag'), 3)   # a tracker's native branch tag (CU-<id>): kept so its links and the kit's branch parsers still match
-    out = {'title': lambda: readable(clean(g("outcome"), key, cfg, g("type", "Feature"), labels=True), key, cfg),   # dec-60: plain words; key, area, product: the kit table; type: a tag
+    kind_of = lambda t: next((k for k in TITLE_TYPES if k.lower() == t.lower() or KIND_WORDS.get(t.lower()) == k.lower()), 'Feature')
+    title = lambda: readable(clean(g("outcome"), key, cfg, g("type", "Feature"), labels=True), key, cfg)   # dec-60: plain words; key, area, product: the kit table; type: a tag
+    bslug = lambda: slugify(cl(g("slug") or g("title"), g("type", "feat")))
+    fmt = {'type': cfg.get('branchTypes', {}).get(g('type', 'feat'), g('type', 'feat')), 'key': key, 'task': re.sub(r'[^A-Za-z0-9-]+', '', g('tag')), 'slug': ''}
+    out = {'title': lambda: f'[{kind_of(g("type", "Feature"))}] {title()}' if cfg.get('titleKind') == 'prefix' else title(),
            'doc': lambda: f'{key} {g("kind", "Spec")} v{g("ver", "1")} — {cl(g("title"), g("kind", "Spec"))}',
-           'branch': lambda: f'{g("type", "feat")}/{key}-' + '-'.join(x for x in (tag, slugify(cl(g("slug") or g("title"), g("type", "feat")))) if x),
+           'branch': lambda: re.sub(r'(?<=/)-+|^-+|-+(?=/|$)', '', re.sub(r'-{2,}', '-', cfg['branchFormat'].format_map({**fmt, 'slug': bslug()})))   # an empty part leaves no stray hyphen
+           if cfg.get('branchFormat') else f'{g("type", "feat")}/{key}-' + '-'.join(x for x in (tag, bslug()) if x),
            'mr': lambda: f'{g("type", "feat")}{"(" + g("scope") + ")" if g("scope") else ""}: {cl(g("summary"), g("type", "feat"))} [{key}]',
            'case': lambda: f'{key}-TC{int(g("n", "1")):02d}', 'item': lambda: f'{key}.{g("m", "1")} {slugify(cl(g("slug")))}'}
     if kind not in out:
         raise SystemExit(f'naming make: kind {kind!r} ({", ".join(out)})')
-    return out[kind]()
+    try:
+        return out[kind]()
+    except (KeyError, ValueError, IndexError) as e:   # a bad naming.branchFormat placeholder
+        raise SystemExit(f'naming make: naming.branchFormat {cfg.get("branchFormat")!r}: {e!r} (placeholders {{type}} {{key}} {{task}} {{slug}})')
 
 
 # ---- tags: what a title no longer says (owner 2026-11-24); tracker labels / tags, MR labels, doc properties carry them

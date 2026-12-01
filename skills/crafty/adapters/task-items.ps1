@@ -4,7 +4,7 @@
 # state), spec items, the parent's line per subtask; item text: lib.ps1 Format-KitItemText; rollup: bossy adapters/task-rollup.ps1;
 # tracker move / group (K54)
 # Sections: L8 items · L98 move · L142 status roles · L318 task text · L356 naming · L360 meta (dec-60, owner 2026-11-25) ·
-#   L527 track lines · L532 task ids · L559 tags · L663 order
+#   L530 track lines · L535 task ids · L562 tags · L666 order
 # ---- items: checklists, holds, the parent's Items
 $script:KitItemsSigV = 'prune1'   # in every Items signature: a new value rewrites each list once (prunes lines older writers left)
 # a named checklist on a task ({ text; done }; items keyed by the text before the first ' · '; done = false unticks): adapter verb
@@ -475,16 +475,19 @@ function Update-KitKeyedTask([string]$File, $Old, [string]$Live, [string]$Name, 
 }
 function Resolve-KitTaskName([string]$Name, [string]$Parent, [string]$Area, [switch]$NoAllocate) { $script:KitNameTags = @(); $script:KitNameMeta = $null; if (-not (Test-KitNamingOn)) { return $Name }; Format-KitKeyedName $Name (Get-KitNewTaskKey $Name $Parent $Area -NoAllocate:$NoAllocate) }
 # wt new / lease -Task without -Branch: <feat|fix>/<KEY>-<tracker tag>-<slug> (kitbag.py naming make branch; the tag keeps every
-# branch -> task parser and the tracker's own links working); a task without a key: throw (pass -Branch)
+# branch -> task parser and the tracker's own links working); naming.branchFormat without {key}: no key needed; else a task without one: throw (pass -Branch)
 function Get-KitTaskBranch([string]$Task) {
   $tk = Get-TrackerTask $Task; $nm = "$($tk.name)"; $ky = Get-KitTaskKey $tk
-  if (-not $ky) { throw "wt: task $Task has no kit key (a kit table or an old title prefix; '$nm'): pass -Branch, or key the task first (kitbag.py naming)" }
+  if (-not $ky -and "$(Get-KitSetting 'naming.branchFormat' '')" -notmatch '^$|\{key\}') { $ky = '' } elseif (-not $ky) { throw "wt: task $Task has no kit key (a kit table or an old title prefix; '$nm'): pass -Branch, or key the task first (kitbag.py naming)" }
   $nk = Get-KitNameKind $nm; $rest = $nk.rest -creplace '\s*\(was [^)]*\)\s*$', ''   # an old "<Area>: " head: make's clean drops it
   Invoke-KitNaming @('make', 'branch', "key=$ky", "type=$(if (Test-KitBugTask $tk) { 'fix' } else { 'feat' })", "slug=$rest", "tag=$($KitConf.TrackerTag)$Task")
 }
 # an explicit -Branch of a keyed task off the standard: a warning (old-style names accepted one version)
 function Test-KitTaskBranch([string]$Task, [string]$Branch) {
-  if (-not ($Task -and (Test-KitNamingOn))) { return }; $ky = Get-KitTaskKey $Task
+  if (-not ($Task -and (Test-KitNamingOn))) { return }
+  if ("$(Get-KitSetting 'naming.branchFormat' '')" -match '\{task\}') {   # an org format: the branch names the task ref
+    if ($Branch -notmatch "(?i)(^|[/-])$([regex]::Escape("$($KitConf.TrackerTag)$Task"))(-|$)") { [Console]::Error.WriteLine("WARNING: wt: branch '$Branch' misses $($KitConf.TrackerTag)$Task (naming.branchFormat; omit -Branch to get it)") }; return }
+  $ky = Get-KitTaskKey $Task
   if ($ky -and $Branch -cnotmatch "/$([regex]::Escape($ky))-") { [Console]::Error.WriteLine("WARNING: wt: branch '$Branch' of $ky is off the naming standard (<type>/$ky-<slug>; omit -Branch to get it): accepted one version") }
 }
 # naming on and the ask keyed: $Task (a read, or an old keyed name) is in the ask's area (its key's AREA); naming off or an unkeyed ask: true
