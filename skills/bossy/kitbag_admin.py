@@ -297,6 +297,7 @@ def deploy_kind(d):
 def config_rules(kit, c):
     """Values a feature in use needs and no default can supply: ASK the lead (key paths only, never values)."""
     dks = _deploy_kinds()
+    ssh_fb = get(local_config(kit, 'kit.local.json'), 'deploy.ssh.key')   # merged layers: the personal one holds it
     if not c.get('gitHostType') and not c.get('gitHost') and not any(isinstance(r, dict) and r.get('checkout') for r in c.get('repos') or []):
         out('ASK', 'CONFIG-NEED', 'kit.local.json gitHostType', 'git host unknown (no gitHostType, gitHost or repos[].checkout origin): gitlab / github / bitbucket / gitea / azure / command')
     tt =(os.environ.get('KIT_TRACKER_TYPE') or get(c, 'tracker.type') or 'none').lower()
@@ -358,7 +359,7 @@ def config_rules(kit, c):
                 out('ASK', 'CONFIG-NEED', f'{dw}.region', 'awsStack deploys need the region')
             s = d.get('ssh')
             if isinstance(s, dict):
-                sk = s.get('key') or get(c, 'deploy.ssh.key')   # ssh.key, else deploy.ssh.key (personal layer)
+                sk = s.get('key') or ssh_fb   # ssh.key, else deploy.ssh.key
                 for k in ('host', 'key', 'repoDir', 'appDir'):
                     if not (sk if k == 'key' else s.get(k)):
                         out('ASK', 'CONFIG-NEED', f'{dw}.ssh.{k}', 'missing (key: ssh.key or deploy.ssh.key in kit.personal.local.json)' if k == 'key' else 'missing')

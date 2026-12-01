@@ -31,8 +31,9 @@ $env:JOB_ST = 'success'; $env:KIT_API_BEAT = 'bt4'; $j2 = Invoke-Deployed -Mrs '
 "job:$($j1.state -eq 'NOT-DEPLOYED' -and $j1.detail -match 'no successful' -and $j2.state -eq 'DEPLOYED') $($j1.state)/$($j2.state)"; Set-Item function:Invoke-HostApi $hostApi0
 Invoke-Deployed -Mrs 'web!5' -Detail
 '@
-'{"repos":[{"name":"web","deploys":[{"target":"stg","branch":"staging","job":"deploy-*"},{"target":"phones","laneApk":true}]},{"name":"docs"}],"deploy":{"ssh":{"key":"~/kp.pem"}}}' | Set-Content $kl
-$res = @(Px "$(Kd)/dp.ps1" $Q $gr $s1 $s2 "http://127.0.0.1:$P/v" (Kd) 2>&1); $api.proc.Kill($true)
+'{"repos":[{"name":"web","deploys":[{"target":"stg","branch":"staging","job":"deploy-*"},{"target":"phones","laneApk":true}]},{"name":"docs"}]}' | Set-Content $kl
+$kpl = Join-Path $k 'skills/crafty/kit.personal.local.json'; '{"deploy":{"ssh":{"key":"~/kp.pem"}}}' | Set-Content $kpl   # the personal layer holds the key path
+$res = @(Px "$(Kd)/dp.ps1" $Q $gr $s1 $s2 "http://127.0.0.1:$P/v" (Kd) 2>&1); $api.proc.Kill($true); Remove-Item $kpl
 $dl = @(Px $Q deployed -Mrs 'nope,zz!1' -Lines 2>&1); $dlc = $LASTEXITCODE
 $dt = @(Px $Q deployed -Mrs 'nope,zz!1' -Json -TimeoutSec 0 2>&1 | Out-String | ConvertFrom-Json)
 $dDoc = Px $Q deployed -Mrs 'docs!2' -Target stg -Json 2>&1 | Out-String | ConvertFrom-Json; $dDocC = $LASTEXITCODE; Remove-Item $kl

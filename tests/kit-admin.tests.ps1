@@ -22,6 +22,12 @@ $cad = Join-Path $kc 'skills/crafty/adapters'; New-Item -ItemType Directory -For
 Set-JsonFile (Join-Path $kc 'skills/crafty/kit.local.json') @{ tracker = @{ type = 'zzt' } }; '{"lanes": []}' | Set-Content (Join-Path $kc 'skills/phoney/swarm.config.json')
 $cfo = & $py -X utf8 $KT audit config --kit $kc 2>&1 | Out-String; $sco = & $py -X utf8 $KT audit scan --kit $kc 2>&1 | Out-String
 Expect "kit-admin: config knows vendor tracker names and example-less local files; scan reads plain sub-keys ($(($cfo + $sco) -split "`n" -match 'CONFIG-(VALUE|FILE|UNDOC)' -join ' '))" ($cfo -notmatch 'CONFIG-VALUE.+tracker\.type|CONFIG-FILE.+swarm' -and $sco -notmatch 'CONFIG-UNDOC kit\.example\.json supervise\.heartbeatMinutes')
+# an ssh deploy row with no key reads deploy.ssh.key from the personal layer (a missing file = CONFIG-VALUE); none anywhere = CONFIG-NEED
+$skPf = Join-Path $kc 'skills/crafty/kit.personal.local.json'; Set-JsonFile $skPf @{ deploy = @{ ssh = @{ key = '~/no-such-kit-key.pem' } } }
+Set-JsonFile (Join-Path $kc 'skills/crafty/kit.local.json') @{ tracker = @{ type = 'zzt' }; repos = @(@{ name = 'sk'; deploys = @(@{ target = 'sk-test'; production = $false; ssh = @{ host = 'u@h'; repoDir = '/r'; appDir = '/a' } }) }) }
+$skOn = & $py -X utf8 $KT audit config --kit $kc 2>&1 | Out-String; Remove-Item $skPf; $skOff = & $py -X utf8 $KT audit config --kit $kc 2>&1 | Out-String
+Expect "kit-admin: ssh.key falls back to the personal deploy.ssh.key ($(($skOn + $skOff) -split "`n" -match 'ssh\.key' -join ' '))" ($skOn -match 'CONFIG-VALUE.+ssh\.key' -and $skOn -notmatch 'CONFIG-NEED.+ssh\.key' -and $skOff -match 'CONFIG-NEED.+ssh\.key')
+Set-JsonFile (Join-Path $kc 'skills/crafty/kit.local.json') @{ tracker = @{ type = 'zzt' } }; $null = & $py -X utf8 $KT audit config --kit $kc --ack-caps 2>&1   # caps baseline back to before this block
 # capabilities: the first config run writes the baseline; a capability on there and off now = ACT CAPS-LOST (gains pass)
 Set-JsonFile (Join-Path $kc 'skills/crafty/kit.local.json') @{ tracker = @{ type = 'zzt' }; devices = @{ type = 'android' }; migrations = @{ tool = 'liquibase' } }
 $cp1 = & $py -X utf8 $KT audit config --kit $kc 2>&1 | Out-String
