@@ -29,8 +29,8 @@
  python -X utf8 devtools.py keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L48 config · L103 run · L191 tracker · L377 process · L591 git host · L664 scope · L771 MR · L990 merge · L1323 docs ·
-  L1557 publish · L2125 render · L2712 spec · L3255 plugins · L3269 selftest · L4010 CLI
+Sections: L48 config · L103 run · L191 tracker · L377 process · L597 git host · L670 scope · L777 MR · L996 merge · L1329 docs ·
+  L1563 publish · L2131 render · L2718 spec · L3261 plugins · L3275 selftest · L4016 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -414,8 +414,14 @@ BUILTIN_GATES = {}   # adapter kind process-gate: builtin name -> {gate: fn(payl
 
 
 def process_gate(gate, payload):
-    """lib.ps1 Test-KitProcessGate -> (ok, why, how): unset = pass; builtin:<name>; else the command with the payload JSON on stdin
-    (exit 0 = pass, stdout = why). Callable payload values reach built-ins only."""
+    """Test-KitProcessGate's twin -> (ok, why, how) under steps.policy.<gate>: block | warn (a failure passes) | off."""
+    pol = step(f'steps.policy.{gate}', CFG)
+    ok, why, how = (True, f'steps.policy.{gate} off', 'off') if pol == 'off' else _gate_run(gate, payload)
+    return (True, f'WARN (steps.policy.{gate} warn): {why}', how) if not ok and pol == 'warn' else (ok, why, how)
+
+
+def _gate_run(gate, payload):
+    """unset = pass; builtin:<name>; else the command, payload JSON on stdin (exit 0 = pass, stdout = why); callables: built-ins only."""
     how = gate_how(gate)
     if not how:
         return True, '', 'none'

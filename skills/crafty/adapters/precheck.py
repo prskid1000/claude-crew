@@ -20,7 +20,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.ps1 tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L33 rules · L270 context · L396 verb · L437 selftest · L526 areas"""
+Sections: L33 rules · L270 context · L396 verb · L440 selftest · L529 areas"""
 import contextlib, io, json, os, re, subprocess, sys
 
 DT = None
@@ -415,7 +415,7 @@ def precheck_cmd(argv):
     if not kind and tid and ((DT.read_tracking().get('tasks') or {}).get(tid) or {}).get('onMerged') == ['closed']:
         kind = 'dev-env'   # its track record (track add -OnMerged closed): revy's plain precheck reads the same rules
         print(f'precheck {tid}: kind dev-env from its track record (onMerged closed): DOCS and PROOF off, DEFAULTS on', file=sys.stderr)
-    found, todo = [], mr_targets(tid, refs, wt, opt('--spec'))
+    found, warned, todo = [], [], mr_targets(tid, refs, wt, opt('--spec'))
     if not todo:
         print(f'precheck {tid}: no MR (pass --mr, --dir with an open MR, or --spec mr.json)', file=sys.stderr)
         return 2
@@ -423,11 +423,14 @@ def precheck_cmd(argv):
         c = context(tid, title, body.replace('\r\n', '\n'), gdir, base, head, ref, branch)
         if kind:
             c.update(kind=kind, diff=diff_u0(gdir, f'{base}...{head}') if gdir and base and head else '')
-        for code, problem, fix in run_rules(c):
-            found.append({'mr': ref, 'code': code, 'problem': problem, 'fix': fix})
+        for code, problem, fix in run_rules(c):   # steps.policy.precheck.<CODE>: block | warn (printed, not counted) | off
+            if (pol := DT.step(f'steps.policy.precheck.{code}', DT.CFG)) != 'off':
+                (warned if pol == 'warn' else found).append({'mr': ref, 'code': code, 'problem': problem, 'fix': fix})
     if '--json' in argv:
         print(json.dumps(found, indent=1, ensure_ascii=False))
     else:
+        for f in warned:
+            print(f"PRECHECK-WARN {f['mr']} {f['code']}: {f['problem']} -> {f['fix']}")
         for f in found:
             print(f"PRECHECK {f['mr']} {f['code']}: {f['problem']} -> {f['fix']}")
         print(f'precheck {tid or "-"}: {len(found)} problem(s) in {len(todo)} MR(s)' + ('' if found else ' - ask for review'))

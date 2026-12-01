@@ -253,8 +253,15 @@ print('vec:' + '|'.join(c['name'] for c in v['cases'] if {x: kb.step_resolve(c['
 class K: pass
 k = K(); k.dir = sys.argv[1]; k.files = ['a.ps1']; k.texts = {'a.ps1': "Get-KitStep 'steps.no.such'", 'skills/crafty/adapters/process-gates.ps1': ''}
 out = []; kb.steps_lint(k, lambda c, w, m: out.append(c + ' ' + w)); print('lint:' + '|'.join(sorted(set(out))))
+sys.path.insert(0, sys.argv[1] + '/skills/crafty'); import devtools as dt
+dt.CFG.clear(); dt.CFG.update({'process': {'gates': {'merge': 'builtin:nosuch'}}, 'steps': {'policy': {'merge': 'warn'}}}); w = dt.process_gate('merge', {})
+dt.CFG['steps']['policy']['merge'] = 'off'; f = dt.process_gate('merge', {}); dt.CFG['steps']['policy'] = {}; b = dt.process_gate('merge', {})
+print(f'gate:{w[0]}|{w[1].startswith("WARN")}|{f[2]}|{b[0]}')
 '@
 $stepPyFile = Join-Path (Kd) 'steps.py'; Set-Content $stepPyFile $stepPyCode; $stepPy = @(& $py -X utf8 $stepPyFile $k $stepVecFile 2>&1 | ForEach-Object { "$_" })
+$gpR = & { . $O; $__cfg = '{"process":{"gates":{"promote":"builtin:nosuch"}},"steps":{"policy":{"promote":"warn"}}}' | ConvertFrom-Json; $w = Test-KitProcessGate promote
+  $__cfg.steps.policy.promote = 'off'; $f = Test-KitProcessGate promote; $__cfg.steps.policy.promote = 'block'; $b = Test-KitProcessGate promote; "gate:$($w.ok)|$($w.why -like 'WARN*')|$($f.how)|$($b.ok)" }
+Expect "steps.policy.<gate>: warn passes with WARN, off skips, block refuses: PowerShell and Python ($gpR / $($stepPy -match '^gate:'))" ($gpR -eq 'gate:True|True|off|False' -and $stepPy -contains 'gate:True|True|off|False')
 Expect "steps: PowerShell and Python resolvers pass every vector (failed: $($stepPs -join ', ') / $($stepPy -match '^vec:'))" (-not $stepPs.Count -and $stepPy -contains 'vec:')
 Expect "steps lint: an unregistered read, a registered key no reader names ($($stepPy -match '^lint:'))" ($stepPy -contains 'lint:STEP-UNREAD skills/bossy/steps.registry.json|STEP-UNREG a.ps1:1')
 # journal (moved from bossy.tests for its cap)

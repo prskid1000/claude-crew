@@ -24,8 +24,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L41 paths · L138 state · L186 the one name normaliser (owner 2026-11-25) · L365 kitlog · L494 load · L1004 lint ·
-  L1428 lint command · L1741 audit · L1889 registry · L1950 runOn · L2009 tools · L2097 parity · L2766 arch lint · L3087 prose ·
-  L3342 sections · L3474 budget · L3492 migrate · L3678 plugins · L3735 state lint · L3923 main
+  L1428 lint command · L1741 audit · L1889 registry · L1950 runOn · L2009 tools · L2097 parity · L2767 arch lint · L3088 prose ·
+  L3343 sections · L3475 budget · L3493 migrate · L3679 plugins · L3736 state lint · L3924 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -2665,7 +2665,8 @@ def steps_lint(k, bad):
         for f in e.get('reads') or []:
             if f not in k.texts:
                 bad('STEP-UNREAD', STEPS_JSON, f'{key}: reads names {f}, not a tracked file')
-        if not any(key in (k.texts.get(f) or '') or (e.get('alias') and e['alias'] in (k.texts.get(f) or '')) for f in e.get('reads') or []):
+        fam = re.compile(re.escape(key.rsplit('.', 1)[0]) + r'\.[{$]')   # a family read by a built key: steps.policy.{gate}
+        if not any(key in (k.texts.get(f) or '') or fam.search(k.texts.get(f) or '') or (e.get('alias') and e['alias'] in (k.texts.get(f) or '')) for f in e.get('reads') or []):
             bad('STEP-UNREAD', STEPS_JSON, f'{key}: no file in its reads names it: wire it or drop the entry')
     for f in k.files:
         t = (k.texts.get(f) or '') if f.endswith(('.ps1', '.py', '.mjs', '.js')) and not f.startswith('tests/') else ''

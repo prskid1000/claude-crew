@@ -3,7 +3,7 @@
 # process-gate: Test-KitProcessGate (devtools.py process_gate is the python twin). Kind process-gate: verbs = gate names
 # (promote merge finish bugFix mrBody); built-ins testingDocs (promote here; devtools.py: merge, finish, mrBody) and reproRow (bugFix, devtools.py).
 # process.gates.<gate>: unset = pass · builtin:<name> · a command line (payload JSON on stdin, exit 0 = pass, stdout = why).
-# Sections: L7 steps · L47 gate · L102 process docs · L168 waits · L192 api budget
+# Sections: L7 steps · L47 gate · L107 process docs · L173 waits · L197 api budget
 # ---- steps: step / policy switches (skills/bossy/steps.registry.json _readme; kitbag.py step_resolve: tests/steps-vectors.json)
 $script:KitStepReg = try { (Get-Content -LiteralPath (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'bossy/steps.registry.json') -Raw -ErrorAction Stop | ConvertFrom-Json).steps } catch { $null }
 function Get-KitDot($O, [string]$Path) { foreach ($p in $Path -split '\.') { if ($null -eq $O) { return $null }; $O = Get-KitMember $O $p }; if ("$O" -eq '' -and $O -isnot [array]) { $null } else { , $O } }
@@ -82,7 +82,12 @@ function Test-KitCommitMarker([string]$Repo, [string]$Dir, [int]$Code) {
   1
 }
 # -> { ok; why; how }: how = none | builtin:<name> | the command
+# steps.policy.<gate> (steps.registry.json): block (default) | warn (a failure passes, why starts WARN) | off (not run)
 function Test-KitProcessGate([Parameter(Mandatory)][ValidateSet('promote', 'merge', 'finish', 'bugFix', 'mrBody')][string]$Gate, [hashtable]$Payload = @{}) {
+  $pol = Get-KitStep "steps.policy.$Gate"; if ($pol -eq 'off') { return [pscustomobject]@{ ok = $true; why = "steps.policy.$Gate off"; how = 'off' } }
+  $r = Test-KitProcessGateRun $Gate $Payload; if (-not $r.ok -and $pol -eq 'warn') { $r.ok = $true; $r.why = "WARN (steps.policy.$Gate warn): $($r.why)" }; $r
+}
+function Test-KitProcessGateRun([string]$Gate, [hashtable]$Payload) {
   $how = "$(Get-KitSetting "process.gates.$Gate" '')".Trim(); $res = { param($ok, $why) [pscustomobject]@{ ok = [bool]$ok; why = "$why".Trim(); how = $(if ($how) { $how } else { 'none' }) } }
   if (-not $how) { return & $res $true '' }
   if ($how -match '^builtin:(?<n>[\w-]+)$') {
