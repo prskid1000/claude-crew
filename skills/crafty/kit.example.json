@@ -230,7 +230,7 @@
    "shots": "work/shots/", "chrome-profiles": "cache/chrome-profiles/", "sessions": "cache/sessions/",
    "tokens": "cache/tokens/", "tsbuild": "cache/tsbuild/", "check-builds": "cache/check-builds/", "check-stamps": "cache/check-stamps/", "check-logs": "logs/check-logs/", "android-swarm": "cache/android-swarm/",
    "android-tmp": "cache/android-tmp/", "stopped": "cache/stopped/", "kit-flow": "cache/kit-flow.html",
-   "kit-flow-cache": "cache/kit-flow-model.json", "settings-serve": "cache/settings.json",
+   "kit-flow-cache": "cache/kit-flow-model.json",
    "supervise-state": "cache/supervise-state.json", "live-steps": "cache/live-steps.json", "supervise-report": "logs/supervise-report.md", "supervise-digest": "logs/supervise-digest.md", "mem-samples": "cache/mem-samples.txt",
    "last-cleanup": "cache/last-cleanup.txt", "repo-sweep": "cache/repo-sweep.json", "net-budget": "cache/net-budget.json", "transcript-dirs": "cache/transcript-dirs.json", "transcript-tails": "cache/transcript-tails.json", "usage-cache": "cache/usage.json", "background": "cache/background/",
    "agents": "work/agents/", "node-spec": "cache/node-spec/", "apks": "cache/android-swarm/apk/",

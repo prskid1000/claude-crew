@@ -85,7 +85,7 @@ Their skills: `bossy` (coordinate), `crafty` (build), `envy` (local env), `phone
 | Stop safely before a power off | `bossy.ps1 pause -All`, then `bossy.ps1 pause -Status` |
 | Go on after a pause or a crash | `bossy.ps1 resume -All` |
 | Check this machine's setup | `bossy.ps1 setup -Check` |
-| Change settings | `kitbag.py settings open` |
+| Change settings | `kitbag.py settings set <key> <value>` |
 | Clean up old files and branches | `bossy.ps1 cleanup -DryRun`, then without `-DryRun` |
 | See the whole kit as a map | `kitbag.py flow --html [out.html]` (default `.runtime/cache/kit-flow.html`) |
 
@@ -102,9 +102,9 @@ Settings come in layers; a later layer wins:
 Which layer won: `kitbag.py settings explain <key>`; for rules: `kitbag.py rules`.
 Org layer setup: [SETUP.md](SETUP.md#org-layer).
 
-**Settings panel:** `kitbag.py settings open` opens a local page with every key. Filter by group or facet, change a value
-with a control that fits its type, and save to your personal, machine or org layer. The dashboard's "Edit settings" opens it
-too. Every key and its default: [configuration](docs/reference/configuration.md).
+**Change a key:** `kitbag.py settings set <key> <value> [--layer personal|machine|org]` checks the value and writes it to its
+layer (`reset` removes it); no settings server. The dashboard's Settings section lists every key. Every key and its default:
+[configuration](docs/reference/configuration.md).
 
 ## Safety in short
 - Deploys start only when a person says so.
