@@ -19,8 +19,8 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  local claude|desktop|code|status [-Model] [-Print]  a client on the local model server
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
-Sections: L26 init · L33 wt · L295 stack · L394 gate · L711 check · L1040 pipes · L1110 guard · L1849 dir · L1859 checkpoint ·
-  L1900 prior · L1939 tracker · L1961 task spec · L2164 scope · L2212 host
+Sections: L26 init · L33 wt · L295 stack · L394 gate · L711 check · L1041 pipes · L1111 guard · L1850 dir · L1860 checkpoint ·
+  L1901 prior · L1940 tracker · L1962 task spec · L2165 scope · L2213 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
