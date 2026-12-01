@@ -1,0 +1,28 @@
+{
+ "points": [
+  10,
+  50,
+  90
+ ],
+ "data": {
+  "two": {
+   "steps": [
+    "Open the cart",
+    "Pay with a | pipe"
+   ]
+  },
+  "one": {
+   "steps": [
+    "Run the report"
+   ]
+  }
+ },
+ "golden": {
+  "two@10:markdown": "How to test (from the dev agent's report; run after the next deploy of the MRs in the Items checklist):\n- Open the cart\n- Pay with a | pipe",
+  "two@50:markdown": "How to test (from the dev agent's report; run after the next deploy of the MRs in the Items checklist):\n- Open the cart\n- Pay with a | pipe",
+  "two@90:markdown": "How to test (from the dev agent's report; run after the next deploy of the MRs in the Items checklist):\n- Open the cart\n- Pay with a | pipe",
+  "one@10:markdown": "How to test (from the dev agent's report; run after the next deploy of the MRs in the Items checklist):\n- Run the report",
+  "one@50:markdown": "How to test (from the dev agent's report; run after the next deploy of the MRs in the Items checklist):\n- Run the report",
+  "one@90:markdown": "How to test (from the dev agent's report; run after the next deploy of the MRs in the Items checklist):\n- Run the report"
+ }
+}

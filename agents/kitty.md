@@ -23,7 +23,9 @@ standards"); `kit-admin.md` "Audit report" (step 9, into `<runtime>/logs/kitty-a
 kinds setup / recover: `<kit>/SETUP.md`.
 
 Steps (audit runs all; build / fix / docs: 0, 4-6 on what you change, 8-9; setup / recover: 0-3, 9; env: 0, the fix, 9; retro: the
-/tidy prompt):
+/tidy prompt; retro (learn step): one `learn -Source workflow` signal per notable event of the prompt's outcome JSON
+(failures, rounds, blocks, decisions, findings, deferrals, budget stops, handoffs, slow or unusually good), then its cleanup;
+return the count):
 0. **Start:** `& $O learn -Read -Skill kitty`; read `kit-admin.md`; `& $O board
    join -Type kitty -Run <run> -Subject <subject> -Area kit` (`<run>` = `kitbag.py naming next name kitty <subject>`, or the run
    your prompt names on a resume; the prompt gives kind + subject, no dated run id; its RUN-ID `kitty-<n>` = `<id>`, yours for

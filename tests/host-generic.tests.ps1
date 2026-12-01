@@ -139,9 +139,11 @@ $pb = Invoke-PsTest hg-pipes @'
 function Invoke-HostVerb([string]$Verb, [hashtable]$A = @{}, [switch]$NoMemo) { [Console]::Error.WriteLine("CALL $Verb $($A.repo) $($A.ref)")
   switch ($Verb) { 'ci.runs' { , @([pscustomobject]@{ id = 6; sha = 'aaa111'; state = 'success' }, [pscustomobject]@{ id = 7; sha = 'bbb222'; state = 'failed' }) } 'ci.jobs' { , @([pscustomobject]@{ id = 9; name = 'deploy-stg'; status = 'failed' }) } 'ci.log' { "ok`nERROR: rollout timed out" } } }
 Invoke-Pipes -Repo shop -Branch staging -Sha bbb -MaxMinutes 1   # the older run of another commit answers first: skipped
+Invoke-Pipes -Repo shop -Branch staging -Sha bbb -MaxMinutes 1 -Findings   # buildy.js CI gate: the failure as a blocking finding
 '@ @((Join-Path $k 'skills/crafty/crafty.ps1'))
 $pu = @(pwsh @np (Join-Path $k 'skills/crafty/crafty.ps1') pipes -Branch staging 2>&1) -join ' '
-Expect "pipes -Repo -Branch: the branch's newest pipeline, its failed job and error; -Branch without -Repo = usage ($pb | $pu)" ("$pb" -match '"done":true' -and "$pb" -match '"mr":"branch:shop@staging","status":"failed","job":"deploy-stg","error":"ERROR: rollout timed out"' -and "$pb" -match 'CALL ci\.runs shop staging' -and $pu -match '-Branch needs -Repo')
+Expect "pipes -Repo -Branch: the branch's newest pipeline, its failed job and error (-Findings: a blocking finding); -Branch without -Repo = usage ($pb | $pu)" ("$pb" -match '"done":true' -and "$pb" -match '"mr":"branch:shop@staging","status":"failed","job":"deploy-stg","error":"ERROR: rollout timed out"' -and "$pb" -match 'CALL ci\.runs shop staging' -and $pu -match '-Branch needs -Repo' -and
+  "$pb" -match '"findings":\[\{"mr":"branch:shop@staging","file":"CI job deploy-stg","severity":"blocking","problem":"The MR pipeline failed in job deploy-stg:\\nERROR: rollout timed out"')
 # a failed host call says why on stderr (devtools.py mr printed "MR not created: null", retro 2026-11-25)
 $hfPs = Join-Path (Kd) 'hf.ps1'; Set-Content $hfPs "[Console]::Error.WriteLine('409 branch already has an MR'); exit 3"
 $hlPs = Join-Path (Kd) 'hl.ps1'; Set-Content $hlPs "'[{`"iid`":1}]'"

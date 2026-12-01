@@ -10,7 +10,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  gate -Dir <dir> -Cmd "<command>"  a heavy command through the machine-wide memory gate
  tracker <verb> <id> ...  tracker adapter (view, roles <scope>, status [-Back <why>: a step back; -Deployed <record>: inTest], comment -Kind [-ProseOk], uncomment <id> <comment id>, create -Spec <json> [-DryRun] [-Force: a split the owner asked for; else a bug under a bug or a one-item parent = action reused] ("task spec" below; free text -File only with -Key: a QA / watch defect), update <id> -Spec <json> (merged by key; -ReplaceItems [-Force]: its items are the whole list), describe <id> <text | file> | -Text | -File (a missing file refused, old text backed up), render -Spec <json>, bug -Parent -Key -Name -File [-Signature], scope -Task -Add, move <id> [-Parent] [-List] [-NoParent], group -Parent <p> | -Spec <json> -Tasks <ids> (another list: an Items link), order <parent> [-Apply <brief>.order.json] (waves, waits-on links, wave tags), tags <id> <group>=<value> | prune -Unused, retag <parents> [-DryRun], list, ...)
  prior -Task <id> [-Repo <r>] [-Query '<words>'] [-Symbol <s>] [-Json]  prior work (duplicate tasks, MRs, branches, commits, docs, QA runs): the gate of wt lease / new, devtools.py mr / finish / doc
- pipes [-Mrs <repo!iid | url>,...] [-Run <run>] [-MaxMinutes 8] [-UntilMerged] | -Repo <repo> -Branch <branch> [-Sha <commit>]  wait for MR pipelines, or a branch's newest one (of that commit; -MaxMinutes deploy.pipelineWaitMinutes) (JSON; no -Mrs: a wt worktree's branch's open MRs, else tracked open MRs [of -Run]); -UntilMerged: for the merges
+ pipes [-Mrs <repo!iid | url>,...] [-Run <run>] [-MaxMinutes 8] [-UntilMerged] [-Findings (failed: blocking findings)] | -Repo <repo> -Branch <branch> [-Sha <commit>]  wait for MR pipelines, or a branch's newest one (of that commit; -MaxMinutes deploy.pipelineWaitMinutes) (JSON; no -Mrs: a wt worktree's branch's open MRs, else tracked open MRs [of -Run]); -UntilMerged: for the merges
  host <verb> '<args JSON>' | <iid | [group/]repo!iid | MR URL | repo iid>  git-host / ci adapter verb (README "Adapters")
  guard [-Json <in>] PreToolUse hook (tool call JSON on stdin): deny, rewrite (updatedInput) or a note
  dir -Agent <id> [-Item <task>] [-Name <file>] | -Kind evidence -Item <task> [-Agent]  an agent's own folder (created) or file path
@@ -19,8 +19,8 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  local claude|desktop|code|status [-Model] [-Print]  a client on the local model server
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
-Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1835 dir · L1845 checkpoint ·
-  L1886 prior · L1925 tracker · L1947 task spec · L2150 scope · L2198 host
+Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1109 guard · L1840 dir · L1850 checkpoint ·
+  L1891 prior · L1930 tracker · L1952 task spec · L2155 scope · L2203 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -1038,7 +1038,7 @@ exit 0
 
 # ---- pipes: wait for MR/PR pipelines (JSON)
 function Invoke-Pipes {
-param([Alias('Mr')][string[]]$Mrs, [int]$MaxMinutes = 8, [switch]$UntilMerged, [string]$Run, [string]$Repo, [string]$Branch, [string]$Sha)   # -UntilMerged: a consumer waits for producers; -Sha: the branch run of that commit
+param([Alias('Mr')][string[]]$Mrs, [int]$MaxMinutes = 8, [switch]$UntilMerged, [string]$Run, [string]$Repo, [string]$Branch, [string]$Sha, [switch]$Findings)   # -UntilMerged: a consumer waits for producers; -Sha: the branch run of that commit; -Findings: failed pipelines as blocking review findings (buildy.js CI gate)
 if ($Branch) { if (-not $Repo) { Stop-KitVerb 'pipes: -Branch needs -Repo <repo> (a deploy branch: its newest pipeline)' }; $Mrs = @("branch:$Repo@$Branch") }   # retro 1508: opsy waits on a deploy branch
 if ($Branch -and -not $PSBoundParameters.ContainsKey('MaxMinutes')) { $MaxMinutes = [int](Get-KitParam 'deploy.pipelineWaitMinutes') }
 if (-not $Mrs) {   # a wt worktree: its branch's open MRs; else the tracked tasks' (-Run: its)
@@ -1098,6 +1098,11 @@ do {
   $states = $states.ForEach({ if ($_.status -notin 'merged', 'closed', 'bad-url') { State $_.mr } else { $_ } })
 } while ($true)
 if ($busy) { [Console]::Error.WriteLine("pipes: still $($busy.status) after $MaxMinutes min: run it again") }
+if ($Findings) {   # the workflow's fix round reads these as they are
+  return ([ordered]@{ done = (-not $busy); findings = @($states | Where-Object status -eq 'failed' | ForEach-Object { $jn = if ($_.job) { $_.job } else { '?' }
+        [ordered]@{ mr = $_.mr; file = "CI job $jn"; severity = 'blocking'; problem = "The MR pipeline failed in job ${jn}:`n$(if ($_.error) { $_.error } else { '(no error text captured)' })"
+          fix = 'Reproduce the failing job locally through the gate (crafty.ps1 check), fix the cause, push, green pipeline.' } }) } | ConvertTo-Json -Depth 4 -Compress)
+}
 [ordered]@{ done = (-not $busy); mrs = $states } | ConvertTo-Json -Depth 4 -Compress
 }
 

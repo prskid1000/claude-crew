@@ -1520,7 +1520,7 @@ function Test-KitCiTaskJob($Ci, [string[]]$Mrs) {
 function Close-KitCiTask([string]$Task, $Ci, [string[]]$Mrs) {
   $cj = Test-KitCiTaskJob $Ci $Mrs; if ($cj.state -ne 'pass') { return @{ state = $cj.state; why = "CI task not closed: $($cj.why)" } }
   try { if ("$(Set-TrackerStatus $Task 'closed')" -like 'SKIPPED*') { return @{ state = 'wait'; why = 'CI task not closed: it follows its open subtasks' } } } catch { return @{ state = 'error'; why = "could not set status 'closed' (retried next run): $_" } }
-  try { $null = Set-TrackerKitComment $Task 'qa-result' "QA: PASS · CI job $($cj.name) passed on $($Ci.branch) with $(@($Mrs | ForEach-Object { Format-KitMrLink $_ }) -join ', ') merged: $($cj.url)" } catch { Write-Warning "QA comment of $Task not written: $_" }
+  try { $null = Set-TrackerKitComment $Task 'qa-result' (Format-KitDoc status-comment @{ event = 'ci-pass'; job = "$($cj.name)"; branch = "$($Ci.branch)"; mrs = @($Mrs | ForEach-Object { "$(Format-KitMrLink $_)" }); url = "$($cj.url)" }) } catch { Write-Warning "QA comment of $Task not written: $_" }   # formats/status-comment.json
   @{ state = 'closed'; why = "all $(@($Mrs).Count) MRs merged, CI job $($cj.name) passed on $($Ci.branch) -> closed" }
 }
 # track: launched areas (track.planHours) no wave lists done. -Merged: an area whose agent left for good = delivered; never joined, run ended -> planStale

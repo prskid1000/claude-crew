@@ -1,0 +1,17 @@
+{
+ "kind": "standing-rules",
+ "doc": "The approved standing rules every session loads (doc-formats 37): rules/standing-rules.local.md. Writer: bossy.ps1 decide rules (outcomes.ps1 Save-KitStandingRules); the rules themselves live in .state (the never-auto list stays code).",
+ "title": "Standing rules (owner-approved; written by bossy.ps1 decide rules, never by hand)",
+ "fields": {
+  "rules": { "type": "list", "of": { "id": { "type": "string" }, "text": { "type": "text" }, "question": { "type": "text" }, "answer": { "type": "text" }, "guidance": { "type": "bool" },
+   "pick": { "type": "string" }, "evidence": { "type": "list" }, "approved": { "type": "string" }, "by": { "type": "string" } } }
+ },
+ "blocks": [
+  { "id": "intro", "type": "text", "glue": "\n", "text": "A question that matches one is answered by it: say \"standing rule <id>\". `decide ask` answers matching asks itself, except deploy, data, prod and customer-visible ones (marked guidance). Revoke: `bossy.ps1 decide rules -Revoke <id>`." },
+  { "id": "rules", "type": "list", "source": "rules", "item": [
+   { "when": "text", "text": "{{id}}: \"{{text}}\" (owner words; approved {{approved}} by {{by}})" },
+   { "text": "{{id}}: asked \"{{question}}\" -> \"{{answer}}\"{{if:guidance: (guidance: never auto-answered)}}{{if:pick: (pick $)}} (evidence {{join:evidence:, }}; approved {{approved}} by {{by}})" }] }
+ ],
+ "end": "\n",
+ "destinations": ["file"]
+}

@@ -1,0 +1,50 @@
+{
+ "points": [
+  10,
+  50,
+  90
+ ],
+ "allowBareHeadings": true,
+ "data": {
+  "min": {
+   "title": "Restart the worker",
+   "purpose": "Bring the queue worker back after a stuck job.",
+   "steps": [
+    "`systemctl restart worker`"
+   ],
+   "verify": [
+    "`systemctl is-active worker` prints active"
+   ],
+   "noRollback": "a restart changes no data"
+  },
+  "full": {
+   "title": "Deploy the API to staging",
+   "purpose": "Ship the merged main line to staging.",
+   "preconditions": [
+    "pipeline green on main",
+    "the owner's deploy word"
+   ],
+   "steps": [
+    "`git push origin main:staging`",
+    "wait for the deploy job"
+   ],
+   "verify": [
+    "`curl -s https://stage/health` returns ok"
+   ],
+   "rollback": [
+    "`git push --force-with-lease origin <previous>:staging`"
+   ],
+   "notes": [
+    "the cache warms in about 2 minutes"
+   ]
+  }
+ },
+ "golden": {
+  "min@10:markdown": "# Restart the worker\n\n## Purpose\nBring the queue worker back after a stuck job.\n\n## Steps\n1. `systemctl restart worker`\n\n## Verify\n- `systemctl is-active worker` prints active\n\n## Rollback\nn/a — a restart changes no data\n",
+  "min@50:markdown": "# Restart the worker\n\n## Purpose\nBring the queue worker back after a stuck job.\n\n## Steps\n1. `systemctl restart worker`\n\n## Verify\n- `systemctl is-active worker` prints active\n\n## Rollback\nn/a — a restart changes no data\n",
+  "min@90:markdown": "# Restart the worker\n\n## Purpose\nBring the queue worker back after a stuck job.\n\n## Steps\n1. `systemctl restart worker`\n\n## Verify\n- `systemctl is-active worker` prints active\n\n## Rollback\nn/a — a restart changes no data\n",
+  "full@10:markdown": "# Deploy the API to staging\n\n## Purpose\nShip the merged main line to staging.\n\n## Preconditions\n- pipeline green on main\n- the owner's deploy word\n\n## Steps\n1. `git push origin main:staging`\n1. wait for the deploy job\n\n## Verify\n- `curl -s https://stage/health` returns ok\n\n## Rollback\n- `git push --force-with-lease origin <previous>:staging`\n",
+  "full@50:markdown": "# Deploy the API to staging\n\n## Purpose\nShip the merged main line to staging.\n\n## Preconditions\n- pipeline green on main\n- the owner's deploy word\n\n## Steps\n1. `git push origin main:staging`\n1. wait for the deploy job\n\n## Verify\n- `curl -s https://stage/health` returns ok\n\n## Rollback\n- `git push --force-with-lease origin <previous>:staging`\n\n## Notes\n- the cache warms in about 2 minutes\n",
+  "full@90:markdown": "# Deploy the API to staging\n\n## Purpose\nShip the merged main line to staging.\n\n## Preconditions\n- pipeline green on main\n- the owner's deploy word\n\n## Steps\n1. `git push origin main:staging`\n1. wait for the deploy job\n\n## Verify\n- `curl -s https://stage/health` returns ok\n\n## Rollback\n- `git push --force-with-lease origin <previous>:staging`\n\n## Notes\n- the cache warms in about 2 minutes\n"
+ }
+}

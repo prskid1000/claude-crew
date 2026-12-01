@@ -2,7 +2,7 @@
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
 Sections: L12 paths · L98 state · L179 config · L314 OS · L523 leases · L967 status · L1163 tracker · L1486 prior ·
-  L1505 ask bugs · L1707 git-host · L1912 kitlog · L2024 params · L2335 entry-scripts
+  L1505 ask bugs · L1712 git-host · L1917 kitlog · L2029 params · L2340 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -1655,8 +1655,13 @@ function ConvertTo-KitDecisionRequestData($d) {
     options = @(foreach ($c in Get-KitDecisionOrder $d) { @{ key = Get-KitMdCell "$($c.key)$(if ($c.recommended) { ' (recommended)' })"; label = Get-KitMdCell $c.label; tradeoff = Get-KitMdCell $c.description } }) }
 }
 # numbered so the owner answers "1 A, 2 B"
-function Format-KitFyiList($Decisions) {
-  $n = 0; foreach ($d in @($Decisions)) { $n++; "$n. $($d.question) (``$($d.id)``): $(@(Get-KitDecisionOrder $d | ForEach-Object { "$($_.key) $($_.label)$(if ($_.recommended) { ' (recommended)' })" }) -join ' · ')" }
+function Format-KitFyiList($Decisions) { if (@($Decisions).Count) { Format-KitDecisionList $Decisions fyi } }
+# decide list (log) and the FYI list: formats/decision-list.json
+function Format-KitDecisionList($Decisions, [string]$Style) { Format-KitDoc decision-list (ConvertTo-KitDecisionListData $Decisions $Style) }
+function ConvertTo-KitDecisionListData($Decisions, [string]$Style) {
+  $n = 0; @{ style = $Style; decisions = @(foreach ($d in @($Decisions)) { $n++
+      @{ n = $n; state = "$($d.status)".ToUpper(); id = "$($d.id)"; run = "$($d.run)"; agent = "$($d.agent)"; item = "$($d.item)"; task = "$($d.task)"; question = "$($d.question)"; recommend = "$($d.recommend)"; answer = "$($d.answer)"; rationale = "$($d.rationale)"
+        options = @(Get-KitDecisionOrder $d | ForEach-Object { @{ key = "$($_.key)"; label = "$($_.label)"; recommended = [bool]$_.recommended } }) } }) }
 }
 # one task's decisions: the last publish (kept after the log trim), the log, live records (newest state wins)
 function Get-KitTaskDecisionRows([string]$Task) {

@@ -14,7 +14,7 @@ export const meta = {
 }
 
 // Sections: L18 args · L154 record-args · L180 budget · L195 build-prompt · L281 ship-prompt · L299 plan · L317 spike ·
-//   L329 local-loop · L414 stages · L571 ship · L608 debate · L721 deploy · L735 learn
+//   L329 local-loop · L414 stages · L572 ship · L607 debate · L720 deploy · L734 learn
 // ---- args: the run's input, checked
 // args, outcome: crafty templates.md "buildy.js args"
 const A0 = args || {}
@@ -106,7 +106,7 @@ const REPORT = {
 }
 const REVIEW_SCHEMA = obj({ findings: arr(obj({ mr: S, file: S, line: N, severity: { ...S, enum: ['blocking', 'should-fix', 'nit'] }, problem: S, fix: S }, ['mr', 'file', 'severity', 'problem', 'fix'])) })
 const mustFix = (f) => f.severity === 'blocking'   // should-fix -> MR Follow-ups (owner 2026-11-26)
-const CI_SCHEMA = obj({ done: B, mrs: arr(obj({ mr: S, status: S, job: S, error: S }, ['mr', 'status'])) })
+const CI_SCHEMA = obj({ done: B, findings: REVIEW_SCHEMA.properties.findings })
 const OK_SCHEMA = obj({ ok: B, output: S }), LEARN_SCHEMA = obj({ signals: N })
 // runOn unit = one local STEP; refused: cloud step; started, failed: check state first
 let RUNON = { units: [] }
@@ -275,7 +275,7 @@ Then ${SW} FIX round; devtools.py precheck <task> --dir <wt> = 0 problems before
 }
 function ciPrompt(r, a) {
  return `STEP: run exactly this PowerShell command (tool timeout 600000) and return its JSON output (fields done, mrs). Nothing else.${PATHS}
-$env:CLAUDE_AGENT='ci-${a.id}'; & ${DEV} pipes -Mrs ${urls(r.mrs.filter((m) => !m.merged), ',')} -MaxMinutes 8
+$env:CLAUDE_AGENT='ci-${a.id}'; & ${DEV} pipes -Mrs ${urls(r.mrs.filter((m) => !m.merged), ',')} -MaxMinutes 8 -Findings
 Repeat while "done": false (3 runs at most); return the last JSON.`
 }
 // ---- ship-prompt: merge order and holds
@@ -508,7 +508,8 @@ const results = await pipeline(
    return { id: a.id, report: r, findings: [], blocked: `local test ${lt.status}${lt.status === 'FAIL' ? ' after the stronger fix round' : ''}: ${why}` }
   }
   if (!r.mrs.length) return { id: a.id, report: r, findings: [] }
-  // review and CI together (owner 2026-11-25): one fix round takes both
+  // review and CI together (owner 2026-11-25): one fix round takes both; steps.pipeline.ci before-review: a CI fix round first
+  let c0; if (stepOf('steps.pipeline.ci', a, 'with-review') === 'before-review' && (c0 = await ciGate(a, r)).length && (await gate('Fix'))) { say(a, `${c0.length} failed pipeline(s) before review -> fix round`); r = mergeReports(r, await agent(fixPrompt(a, r, c0), dvo(a, 'fix', 'Fix')), 'CI fix') }
   const E = EARLY[a.id], ev = E && (await E.p), same = ev ? r.mrs.filter((m) => E.h.includes(nu(m.url) + m.head)) : [], rest = { ...r, mrs: r.mrs.filter((m) => !same.includes(m)) }
   if (ev) E.pin = E.h
   if (same.length) say(a, `${urls(same)}: reviewed in the owner wait`)
@@ -572,10 +573,8 @@ const results = await pipeline(
 async function ciGate(a, r) {
  if (!r.mrs.some((m) => !m.merged)) return []
  const ci = await agent(ciPrompt(r, a), { label: `ci:${a.id}`, phase: 'Review', schema: CI_SCHEMA, agentType: 'steppy', model: MODELS.ci || MODELS.step, effort: 'low' })
- if (!ci) { say(a, `WARNING CI gate: no answer; merge-when-green still waits for the pipelines`); return [] }
- return (ci.mrs || []).filter((m) => m.status === 'failed').map((m) => ({ mr: m.mr, file: `CI job ${m.job || '?'}`, severity: 'blocking',
-  problem: `The MR pipeline failed in job ${m.job || '?'}:\n${m.error || '(no error text captured)'}`,
-  fix: 'Reproduce the failing job locally through the gate (crafty.ps1 check), fix the cause, push, green pipeline.' }))
+ if (!ci) say(a, `WARNING CI gate: no answer; merge-when-green still waits for the pipelines`)
+ return ls(ci && ci.findings)   // crafty.ps1 pipes -Findings: failed pipelines as blocking findings
 }
 // soft findings -> MR Follow-ups
 async function followUps(a, r, soft) {
@@ -740,12 +739,8 @@ if (LEARN === false || (LEARN === 'auto' && !eventful)) {
  await runStep(`& ${ORCH} cleanup -Quiet -WorktreeIdleHours 0`, 'cleanup', 'Learn')
  return retroDue(outcome)
 }
-const learned = await agent(`Kind retro (learn step): record this /buildy run's signals.${PATHS}
+const learned = await agent(`Kind retro (learn step): this /buildy run's signals (skills crafty | envy | other), as your agent definition says; cleanup: & ${ORCH} cleanup -WorktreeIdleHours 0 (say what it freed).${PATHS}
 Outcome (JSON):
-${JSON.stringify(outcome).slice(0, 60000)}
-
-1. One signal per notable event (failures, local rounds, blocks, decisions, findings, deferrals, budget stops, handoffs, slow or unusually good): & ${ORCH} learn -Skill <crafty|envy|other skill> -Kind <kind> -Text "<what + fix>" -Ref <id> -Source workflow
-2. & ${ORCH} cleanup -WorktreeIdleHours 0: mention what it freed.
-Return how many signals you recorded.`, { label: 'learn', phase: 'Learn', schema: LEARN_SCHEMA, agentType: 'kitty', ...pick('learn'), effort: 'low' })
+${JSON.stringify(outcome).slice(0, 60000)}`, { label: 'learn', phase: 'Learn', schema: LEARN_SCHEMA, agentType: 'kitty', ...pick('learn'), effort: 'low' })
 if (learned) log(`learn: ${learned.signals} signal(s)`)
 return retroDue(outcome)

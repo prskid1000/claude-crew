@@ -1,0 +1,13 @@
+{
+ "kind": "status-comment",
+ "doc": "One-line kit comments on a status event (doc-formats 7): ci-pass = a CI-only task closed on its passing job (supervise, edits the qa-result comment); no-failed-status = a failed test on a board with no failedTesting status (pokey.ps1 finalize).",
+ "fields": {
+  "event": { "type": "enum", "enum": ["ci-pass", "no-failed-status"], "required": true },
+  "job": { "type": "string" }, "branch": { "type": "string" }, "mrs": { "type": "list" }, "url": { "type": "string" }
+ },
+ "blocks": [
+  { "id": "ci-pass", "type": "text", "needs": "event == ci-pass", "text": "QA: PASS · CI job {{job}} passed on {{branch}} with {{join:mrs:, }} merged: {{url}}" },
+  { "id": "no-failed-status", "type": "text", "needs": "event == no-failed-status", "text": "Failed testing (this board has no 'failedTesting' status: map one in kit.local.json tracker.statusMap.<list>.failedTesting): moved back to in progress." }
+ ],
+ "destinations": ["tracker-comment"]
+}

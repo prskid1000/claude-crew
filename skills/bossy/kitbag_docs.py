@@ -13,17 +13,17 @@ the engine renders it (owner 2026-12-01: generic formats, continuous detail, ski
 
 Definition: kind, enabled, title, fields {name: {type string|text|number|bool|enum|list|object|any, max (words; list: items), enum,
 required, of: {fields of a list item}}}, blocks [{id, type heading|text|table|list|checklist|kv|code|link|marker|each, title, h,
-head (a literal head line), headGap, glue (the separator before it, in an each too), raw (columnsFrom cells as given), source, text, item, bullet, columns [{label, source | text}],
+head (a literal head line), headGap, glue (the separator before it, in an each too), raw (columnsFrom cells as given), source, text, item, bullet, inline (a list on one line, this separator), columns [{label, source | text}],
 when / needs (relevance), minDetail, words {min, max, curve linear|sqrt|step}, collapseBelow + collapse, empty hide | 'why: <text>',
 gate, off; each: blocks per source item, join, sep}], labels, detail {offset, min, max}, join, trim, end, markers, dataMarker,
 destinations, origin {title, body}, input {fields, via} (what an agent fills, then the command that reads it: doc schema / fill use it; --render: the render data). Overrides: kit.local.json formats.<kind> (blocks by id) and skills/bossy/formats.local/<kind>.json.
 Conditions: `f` (non-empty) · `!f` · `f == v` · `f != v` · `count(f) > n` (> >= < <= ==) · `&&` · `||`. Placeholders: {{f}},
-{{f|default}}, {{label:k}}, {{count:f}}. Detail: --detail, else --level (docs.presets), else the data's complexity (docs.weights),
+{{f|default}}, {{label:k}}, {{count:f}}, {{join:f:sep}}, {{if:<condition>:<text; $ = the field>}}. Detail: --detail, else --level (docs.presets), else the data's complexity (docs.weights),
 a data shape (docs.shapes: small compact, medium detailed, large full), plus the kind's offset, clamped to its min / max. A block shows when detail >= minDetail, its needs hold and its data is not empty;
 a gate block always shows (empty: its why). Existing text (--into): origin kit = replaced; origin person = untouched, the kit's
 region (<!-- kit:<kind> --> ... <!-- /kit:<kind> -->) updated in place or appended (formats.origin.body: append-blocks | comment-only | off).
 Exit codes: 0 ok · 1 invalid data / definition, a golden differs · 2 usage error.
-Sections: L31 model · L98 conditions · L158 detail · L211 render · L317 existing · L361 tests · L430 commands
+Sections: L31 model · L98 conditions · L162 detail · L215 render · L323 existing · L367 tests · L436 commands
 """
 import json, math, os, re, subprocess, sys
 import os.path as osp
@@ -127,8 +127,12 @@ def _atom(a, data):
 
 
 def fill(text, data, labels=None):
-    """{{f}}, {{f|default}}, {{label:k}}, {{count:f}}, {{join:f:<sep>}} -> text; a list joins with ', '."""
+    """{{f}}, {{f|default}}, {{label:k}}, {{count:f}}, {{join:f:<sep>}}, {{if:<condition>:<text, $ = the field>}} -> text; a list joins with ', '."""
     def one(m):
+        if m.group(1).startswith('if:'):   # an optional fragment: ' (pick $)' only when pick is set
+            c, _, txt = m.group(1)[3:].partition(':')
+            v = get(data, c.strip()) if re.fullmatch(r'\s*[\w.]+\s*', c) else ''
+            return txt.replace('$', '' if empty(v) else str(v)) if cond(c, data) else ''
         key, _, dflt = m.group(1).partition('|')
         if key.startswith('label:'):
             return str((labels or {}).get(key[6:], key[6:]))
@@ -141,7 +145,7 @@ def fill(text, data, labels=None):
             return sep.join(map(str, v)) if isinstance(v, list) else '' if empty(v) else str(v)
         v = get(data, key.strip())
         return dflt if empty(v) else ', '.join(map(str, v)) if isinstance(v, list) else str(v)
-    return re.sub(r'\{\{\s*(join:[^{}:]+:[^{}]*|[^{}]+?)\s*\}\}', one, str(text or ''))
+    return re.sub(r'\{\{\s*(join:[^{}:]+:[^{}]*|if:[^{}]*|[^{}]+?)\s*\}\}', one, str(text or ''))
 
 
 def fill_tidy(text, data, labels=None):
@@ -279,6 +283,8 @@ def render_block(b, data, detail, labels, html=False):
         done = [bool(r.get('done')) if isinstance(r, dict) else False for r in rows]
         if html:
             return out + ['<ul>'] + [f'<li>{"&#9745; " if t == "checklist" and d else "&#9744; " if t == "checklist" else ""}{_esc(x)}</li>' for x, d in zip(txt, done)] + ['</ul>']
+        if b.get('inline') is not None:   # one line: items joined by inline (a list inside a sentence)
+            return out + [b['inline'].join(txt)]
         return out + [(f'- [{"x" if d else " "}] ' if t == 'checklist' else b.get('bullet', '- ')) + x for x, d in zip(txt, done)]
     if t == 'kv':
         cols = b.get('columns') or [{'label': k, 'source': k} for k in (src or {})] if isinstance(src, dict) or b.get('columns') else []
@@ -431,7 +437,7 @@ def test_plan(data, strategy=None, detail=None):
 def schema(d, detail=100.0, data=None):
     """Only the fields the shown blocks need at this detail (and the data's relevance): name, type, cap, required."""
     data = data or {}
-    need = set(re.findall(r'\{\{\s*(?:count:)?([\w]+)', str(d.get('title') or '')))
+    need = set(re.findall(r'\{\{\s*(?:count:|if:!?)?([\w]+)', str(d.get('title') or '')))
     for b in d.get('blocks') or []:
         if detail < float(b.get('minDetail', 0)) and not b.get('gate'):
             continue
@@ -440,7 +446,7 @@ def schema(d, detail=100.0, data=None):
                 continue
         except ValueError:
             pass
-        refs = {str(b.get('source') or '').split('.')[0]} | set(re.findall(r'\{\{\s*(?:count:)?([\w]+)', json.dumps(b))) \
+        refs = {str(b.get('source') or '').split('.')[0]} | set(re.findall(r'\{\{\s*(?:count:|if:!?)?([\w]+)', json.dumps(b))) \
             | set(re.findall(r'(?:count\()?([A-Za-z_][\w]*)', str(b.get('needs') or b.get('when') or ''))) - {'count'} \
             | ({str(c.get('source') or '').split('.')[0] for c in b.get('columns') or []} if not b.get('source') else set())
         need |= {r for r in refs if r}
