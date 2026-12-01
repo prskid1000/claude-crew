@@ -263,6 +263,7 @@
   "data.maxMB": "config default=50 unit=MB",
   "kitTests.fullEveryDays": "config default=7 unit=d",
   "kitTests.maxAreas": "config default=10 unit=count",
+  "kitTests.parallel": "aimd min=5 safe=down default=3 floor=1 ceil=4 unit=runs",
   "writes.softGBPerHour": "config default=1 unit=GB",
   "writes.hardGBPerHour": "config default=2 unit=GB",
   "writes.cellMinGB": "config default=0.5 unit=GB",
