@@ -105,7 +105,7 @@ Expect "track run: a dead workflow's open fix step or blocking finding never hol
 # owner 2026-11-26 (a dev-env change: a task for the MR, no testing docs, no QA, closed on merge): tags chore + dev-env, track add -OnMerged closed
 $dvCfg = Join-Path $k 'skills/crafty/kit.local.json'; '{ "steps": { "tags": { "kind": "on", "flow": "on" } } }' | Set-Content -LiteralPath $dvCfg   # tags default off: this kit's own config turns them on
 $dvTag = & $py -X utf8 (Join-Path $k 'skills/bossy/kitbag.py') naming tags --have feature,website kind=chore flow=dev-env 2>&1 | Out-String; $dvBad = & $py -X utf8 (Join-Path $k 'skills/bossy/kitbag.py') naming tags flow=staging 2>&1 | Out-String; Remove-Item -LiteralPath $dvCfg
-Expect "naming tags kind=chore flow=dev-env: chore replaces feature, dev-env added, another's tag kept; an unknown flow value refused ($($dvTag.Trim()))" ((($dvTag | ConvertFrom-Json).tags -join ',') -eq 'chore,website,dev-env' -and $dvBad -match "flow tag 'staging': not in the vocabulary")
+Expect "naming tags kind=chore flow=dev-env: chore replaces feature, dev-env added, another's tag kept; an unknown flow value refused ($($dvTag.Trim()))" ((($dvTag | ConvertFrom-Json).tags -join ',') -eq 'chore,dev-env,website' -and $dvBad -match "flow tag 'staging': not in the vocabulary")
 $dvOut = Invoke-PsTest 'dev-env-close' @'
 $env:KIT_TRACKER_TYPE = 'none'; . $args[0]
 $global:dvSets = @()

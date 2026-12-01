@@ -496,7 +496,7 @@ def cmd_bundle(a):
 
 def lint_hook(k, problems, flags):
     """BUNDLE-STALE: a generated workflow that differs from its sources (an edit in the bundle is lost at the next bundle)."""
-    problems += [('BUNDLE-STALE', rel, f'{why}: edit workflows/<name>/*.js, then kitbag.py bundle') for rel, why in bundle_stale(k.dir, k.files)]
+    problems += [('BUNDLE-STALE', rel, f'{why}: edit workflows/<name>/*.js, then kitbag.py bundle') for rel, why in bundle_stale(k.dir, getattr(k, 'files', None))]   # a caller may pass only dir
 
 
 COMMANDS = {'new': cmd_new, 'rename': cmd_rename, 'remove': cmd_remove, 'bundle': cmd_bundle}
