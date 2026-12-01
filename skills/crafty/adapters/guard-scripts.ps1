@@ -10,7 +10,7 @@
 # Retired 2026-11-27 (0 hits in 30 d, the tool says it): a PowerShell tool command that does not parse, a missing mvnw / gradlew,
 # .state/tracking.json, illegal Java escapes. Each deny names the fix and its class (script-fault <class>). Rule file-dumps: a
 # whole-file cat / type / Get-Content over the Read caps. Rule base-tools: a shell command doing a base tool's job (Read, Write, Edit, Glob, ...).
-# Sections: L14 helpers · L105 edits · L118 commands · L211 reads · L231 base tools
+# Sections: L14 helpers · L106 edits · L119 commands · L212 reads · L232 base tools
 # ---- helpers: bash words, the python shim, Git Bash, parsers
 function Get-KitBashWord([string]$Text, [int]$At) {   # the bash word at $At, quotes removed ($vars kept): @(value, next index); $null = an open quote
   $sb = [Text.StringBuilder]::new(); $i = $At
@@ -44,9 +44,10 @@ function Get-KitPyShim {   # the python on PATH when it is a .bat / .cmd shim (p
 }
 function Get-KitPyReal {   # the python.exe behind the shim, / separators, '' = unknown; cached a day (cache/python-exe.txt: shim, exe): a guard call skips the shim's start. KIT_PY_REAL: tests
   if ($env:KIT_PY_SHIM) { return "$env:KIT_PY_REAL" -replace '\\', '/' }
-  $shim = Get-KitPyShim; $pf = Join-Path (Get-KitPath cache) 'python-exe.txt'
+  $verF = Join-Path "$(if ($env:PYENV) { $env:PYENV } else { Split-Path (Split-Path (Get-KitPyShim)) })" 'version'   # pyenv global: a switch changes the key
+  $shim = "$(Get-KitPyShim)|$(if (Test-Path -LiteralPath $verF) { (Get-Item -LiteralPath $verF).LastWriteTimeUtc.Ticks })"; $pf = Join-Path (Get-KitPath cache) 'python-exe.txt'
   $pc = @(if ((Test-Path -LiteralPath $pf) -and ((Get-Date) - (Get-Item -LiteralPath $pf).LastWriteTime).TotalHours -lt 24) { Get-Content -LiteralPath $pf })
-  $exe = if ($pc.Count -ge 2 -and $pc[0] -eq $shim -and (Test-Path -LiteralPath $pc[1])) { $pc[1] } else { try { Get-Python } catch { 'python' } }
+  $exe = if ($pc.Count -ge 2 -and $pc[0] -eq $shim -and (Test-Path -LiteralPath $pc[1])) { $pc[1] } else { $script:KitPythonExe = $null; try { Get-Python } catch { 'python' } }   # the warm server keeps Get-Python's answer
   if ($exe -eq 'python' -or -not (Test-Path -LiteralPath $exe)) { return '' }
   if (($pc -join '|') -ne "$shim|$exe") { try { $null = New-Item -ItemType Directory -Force (Split-Path $pf); Set-Content -LiteralPath $pf $shim, $exe } catch { } }
   $exe -replace '\\', '/'
@@ -129,7 +130,7 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
     if ($script:GuardWin -and ($shim = Get-KitPyShim)) {
       # a bare python / python3 / py only: an explicit python.exe path skips the shim
       $codes = if ($tool -eq 'PowerShell') { @(@(CmdAsts $raw) | ForEach-Object { Get-KitPyCode @($_.CommandElements | ForEach-Object { if ($null -ne $_.Value) { "$($_.Value)" } else { "$($_.Extent.Text)" } }) }) }
-        else { @(foreach ($seg in @(Split-CommandSegments $body 'Bash')) { Get-KitPyCode @(Get-KitBashWords $seg) }) }
+        else { @(foreach ($seg in $segs) { Get-KitPyCode @(Get-KitBashWords $seg) }) }
       if (@($codes | Where-Object { & $pyRisky $_ }).Count) { $pyReal = Get-KitPyReal
         $pyHow = if ($pyReal) { 'Run the real exe inline: "' + $pyReal + '" -X utf8 -c ''<code>'' (PowerShell: & first)' } else { 'Feed the code on stdin: python -X utf8 - <<''EOF'' (<= 8 lines)' }
         $pyShimDeny = "kit guard: python here is $shim (a .bat shim: cmd.exe re-reads python -c code, so quotes, | & < > ^ ( ) % and newlines break it: '|| goto :error'). $pyHow (script-fault py-shim-quote)."
@@ -267,7 +268,7 @@ function Split-KitShellStatements([string]$Text, [string]$Tool) {   # statements
 # log / status / show / diff, filters (grep, sort, uniq, wc, cut, sed without -i) on output; a write redirect, tee, install or push counts
 function Test-KitFreeStep($P) {
   if ($P.text -match '^\$\w+\s*=\s*(''[^'']*''|"[^"]*")$' -or ($P.leaf -eq '' -and $P.text -notmatch '\$\(|`')) { return $true }
-  if ($P.text -match '(?<![\d&<>-])>>?\s*(?!&|/dev/null|\$null|nul\b)[^\s|&;]') { return $false }
+  if ($P.text -match '\$\(|`|[<>]\(' -or $P.text -match '(?<![<>-])(\d*|&)>>?\|?\s*(?!&|/dev/null|\$null|nul\b)[^\s|&;]') { return $false }   # a substitution runs anything; 1>f, &>f write
   $av = @($P.args)
   if ($P.leaf -eq 'git') { $gi = 0; while ($gi -lt $av.Count -and $av[$gi] -match '^-') { $gi += $(if ($av[$gi] -cmatch '^-[Cc]$') { 2 } else { 1 }) }; return ($gi -lt $av.Count -and $av[$gi] -in 'log', 'status', 'show', 'diff', 'rev-parse', 'ls-files', 'blame') }
   if ($P.leaf -eq 'sed') { return -not @($av | Where-Object { $_ -cmatch '^(-[a-zA-Z]*i|--in-place)' }).Count }
