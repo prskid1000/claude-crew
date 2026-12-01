@@ -9,7 +9,7 @@ phoney.ps1: device lanes + the app under test (android-swarm SKILL.md). devices.
   avd list|create|reset [-Lanes <names>] [-Level cold|snapshots|wipe|recreate] [-Force] [-WipeAdopted]
   up [-Lanes ..] [-ShowAll] · down [-Lanes ..] · slim -Serial <s>
   events start|stop -Serial <s> [-Out <recording>]   taps, clicks, typing -> <recording>.events.json (swarm.config.json events: true)
-In: swarm.config.json (lanes, app, avd), kit.local.json (devices.type, gate floor).
+In: swarm.config.json (lanes, app, avd fallback), settings (devices.type, devices.avd, gate floor).
 Out: text / JSON (acquire, ensure), APKs in <runtime>/cache/android-swarm.
 Exit codes: 0 ok · 1 problem (no phone, boot / install / build failed) · 2 usage error.
 Adapters (adapters/): app-kinds.ps1 (flutter, maui, capacitor, Expo prebuild), arrange.ps1 (arrange); swarm-ios.ps1 (devices.type ios).
@@ -50,10 +50,10 @@ function Get-SwarmConfig {
   $c | Add-Member -Force appFile (Join-Path $apkDir 'app.apk')
   $arm = if ($KitIsWindows) { "$env:PROCESSOR_ARCHITEW6432 $env:PROCESSOR_ARCHITECTURE" -match 'ARM64' } else { "$(uname -m)" -match 'arm64|aarch64' }   # not RuntimeInformation: its name logs the whole script (event 4104)
   $abi = if ($arm) { 'arm64-v8a' } else { 'x86_64' }   # the host's own ABI: no translation
-  # lane AVD: neutral defaults < kit.local.json devices.avd < swarm.config.json avd; gpu: emulator -gpu (swiftshader = CPU rendering, no GPU memory)
+  # lane AVD: neutral defaults < swarm.config.json avd < devices.avd (settings layers: one value per team, owner 2026-12-01); gpu: emulator -gpu (swiftshader = CPU rendering, no GPU memory)
   $av = @{ abi = $abi; api = 'android-35'; device = 'pixel_7'; tag = 'google_apis'; gpu = 'host' }
-  $ka = Get-KitSetting 'devices.avd' $null; if ($ka) { foreach ($p in (Get-KitProps $ka)) { if ("$($p.Value)" -ne '') { $av[$p.Name] = $p.Value } } }
-  if ($c.avd) { foreach ($p in (Get-KitProps $c.avd)) { if ("$($p.Value)" -ne '') { $av[$p.Name] = $p.Value } } }; $c | Add-Member -Force avd ([pscustomobject]$av)
+  if ($c.avd) { foreach ($p in (Get-KitProps $c.avd)) { if ("$($p.Value)" -ne '') { $av[$p.Name] = $p.Value } } }
+  $ka = Get-KitSetting 'devices.avd' $null; if ($ka) { foreach ($p in (Get-KitProps $ka)) { if ("$($p.Value)" -ne '') { $av[$p.Name] = $p.Value } } }; $c | Add-Member -Force avd ([pscustomobject]$av)
   $c | Add-Member -Force state (Join-Path $out 'swarm.json')
   $script:SwarmCfg = $c; $c
 }
