@@ -76,8 +76,8 @@ function Get-KitBranchVerdict([string]$Repo, [string]$Branch, [hashtable]$Ctx, [
     $Ctx.bases = @(@("$(git -C $Repo symbolic-ref --short refs/remotes/origin/HEAD 2>$null)".Trim(), $(if ($tg) { "origin/$tg" })) | Where-Object { $_ -and (git -C $Repo rev-parse -q --verify "refs/remotes/$_" 2>$null) } | Select-Object -Unique) }
   if ($Branch -match $Ctx.keep) { return & $v $false 'protected (default, target or deploy branch)' }
   if (-not $IgnoreCheckout -and $Ctx.out[$Branch]) { return & $v $false "checked out in $($Ctx.out[$Branch])" }
-  if ($null -eq $Ctx.refs) { $Ctx.refs = @{}; foreach ($l in @(git -C $Repo for-each-ref --format='%(refname)|%(objectname)|%(upstream:short)|%(upstream:track)' refs/heads 2>$null)) { $n, $rest = "$l" -split '\|', 2; $Ctx.refs[$n.Substring(11)] = $rest } }   # one git per repo, not 3 per branch
-  $tip, $up, $track = "$($Ctx.refs[$Branch])" -split '\|', 3; if (-not $tip) { return & $v $false 'no such branch' }
+  if ($null -eq $Ctx.refs) { $Ctx.refs = [hashtable]::new([StringComparer]::Ordinal); foreach ($l in @(git -C $Repo for-each-ref --format='%(refname)%09%(objectname)%09%(upstream:short)%09%(upstream:track)' refs/heads 2>$null)) { $n, $rest = "$l" -split "`t", 2; $Ctx.refs[$n.Substring(11)] = $rest } }   # one git per repo; ordinal: Foo and foo are two refs
+  $tip, $up, $track = "$($Ctx.refs[$Branch])" -split "`t", 3; if (-not $tip) { return & $v $false 'no such branch' }
   $t = if ("$(git -C $Repo reflog show -1 --format=%gd --date=unix "refs/heads/$Branch" 2>$null)" -match '@\{(\d+)\}') { $Matches[1] } else { "$(git -C $Repo log -1 --format=%ct $tip 2>$null)".Trim() }   # last move, not commit time
   if ($t -and $IdleHours -gt 0 -and ($age = ([DateTimeOffset]::UtcNow - [DateTimeOffset]::FromUnixTimeSeconds([long]$t)).TotalHours) -lt $IdleHours) { return & $v $false "moved $([math]::Round($age * 60)) min ago" }
   if ($null -eq $Ctx.merged) { $Ctx.merged = @{}; foreach ($b in $Ctx.bases) { $Ctx.merged[$b] = @(git -C $Repo for-each-ref --merged="refs/remotes/$b" --format='%(refname)' refs/heads 2>$null) } }   # one git per base
