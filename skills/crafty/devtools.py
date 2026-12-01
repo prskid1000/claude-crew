@@ -63,7 +63,7 @@ try:
     CFG = json.load(open(_cfg_file(), encoding='utf-8'))
 except Exception:
     CFG = {}
-CFG = resolve_config([x if x[0] != 'machine' else ('machine', CFG) for x in config_layers(KIT_DIR)])   # org < personal < this (README "Org layer")
+CFG = resolve_config([x if x[0] != 'machine' else ('machine', CFG) for x in config_layers(KIT_DIR)])   # org < personal < this (SETUP.md "Org layer")
 try:   # vocab.json: the built-in vocabulary lib.ps1 reads too (statuses, tracker vendors, testing docs)
     VOCAB = json.load(open(os.path.join(KIT, 'vocab.json'), encoding='utf-8'))
 except Exception:
@@ -375,7 +375,7 @@ def set_status(tid, status):
     return _tracker('status', tid, status)
 
 
-# ---- process: gates + testing docs (lib.ps1 Test-KitProcessGate is the twin; README "Configuration" process)
+# ---- process: gates + testing docs (lib.ps1 Test-KitProcessGate is the twin; docs/reference/configuration.md process)
 def docs():
     """process.docs (an empty list = none), else vocab.json docs -> [{key, label, mrLabel, linkRx, headerRx, required}]."""
     pc = CFG.get('process') if isinstance(CFG.get('process'), dict) else {}
@@ -1544,7 +1544,7 @@ def redact_files(files):
 
 def make_evidence(name, files, folder=None, parent=None, key=None):
     """Host evidence files -> {folderId, folderLink, label, files}; {} = they stay in the run folder; key: reuse its folder.
-    Store (README "Adapters"): reports.evidence report (default: the report host) | local | command (reports.evidenceCommand)."""
+    Store (docs/reference/adapters.md): reports.evidence report (default: the report host) | local | command (reports.evidenceCommand)."""
     st = str(RCFG.get('evidence') or 'report').lower()
     ad = ADAPTERS['report'].get(REPORT_TYPE)
     if ad is None and st == 'report':   # evidence stays in the run folder; say why once

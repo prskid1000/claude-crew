@@ -101,7 +101,7 @@ function Test-KitProcessGateRun([string]$Gate, [hashtable]$Payload) {
   if (-not $how) { return & $res $true '' }
   if ($how -match '^builtin:(?<n>[\w-]+)$') {
     $ad = $KitAdapters['process-gate'][$Matches.n]
-    if (-not ($ad -and $ad.ContainsKey($Gate))) { return & $res $false "process.gates.$Gate = $how`: no such built-in for this gate in pwsh (built-ins: README ""Adapters"" process-gate)" }
+    if (-not ($ad -and $ad.ContainsKey($Gate))) { return & $res $false "process.gates.$Gate = $how`: no such built-in for this gate in pwsh (built-ins: docs/reference/adapters.md process-gate)" }
     $r = & $ad[$Gate] $Payload $Gate; return & $res $r.ok $r.why
   }
   $t = @(Split-KitCommand $how @{}); $p = @{} + $Payload; $p.gate = $Gate

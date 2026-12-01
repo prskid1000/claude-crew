@@ -159,7 +159,7 @@ async function ensureLogin(page, t, tenant, as, key) {
 // tab registry <sessions>/tabs-<key>.json { tabId: { agent, pid, at } }
 const tabsFile = (key) => `${kitPath('sessions', { create: true })}/tabs-${keyFile(key)}.json`
 const readJson = (f, d) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return d } }
-export const kitConfig = () => layered(KIT)   // org < personal < machine (README "Org layer")
+export const kitConfig = () => layered(KIT)   // org < personal < machine (SETUP.md "Org layer")
 const saveJson = (f, o) => { writeFileSync(`${f}.tmp`, JSON.stringify(o)); renameSync(`${f}.tmp`, f) }
 // lease log as lib.ps1 Write-KitLeaseLog; never fails a tab
 const leaseLog = (event, key, h, reason) => { try { appendFileSync(kitPath('leases', { create: true }), JSON.stringify({ at: new Date().toISOString(), script: 'browser.mjs', event, kind: 'tab', name: key, agent: h.agent, since: new Date(h.at).toISOString(), ...(reason && { reason }) }) + '\n') } catch {} }

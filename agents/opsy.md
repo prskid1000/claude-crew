@@ -27,8 +27,8 @@ Steps (each step's evidence goes to `crafty.ps1 dir -Agent <id> -Kind evidence -
    `deploys.md` "Full" (whole source branch; per-MR plan and checks skipped, running pipelines and migration order kept).
 2. **Plan:** `bossy.ps1 deploy plan -Env <env> -Json` (test envs; production: the MRs the word names); nothing to deploy ->
    report `nothing` and stop.
-3. **Pre-checks** (all, every deploy): no pipeline running on the env's deploy branch (host CLI, README "Adapters"); order:
-   producers before consumers (`repos[].role`), plus every "deploy after / before" in the MR bodies, briefs and
+3. **Pre-checks** (all, every deploy): no pipeline running on the env's deploy branch (host CLI, docs/reference/adapters.md);
+   order: producers before consumers (`repos[].role`), plus every "deploy after / before" in the MR bodies, briefs and
    `<brief>.contracts.md`; migrations of the batch listed; the credentials, roles and secrets the deploy needs exist (names
    only, never print a value); the host reachable; a service restart cuts no live work there (the busy check of the org's deploy
    rules: busy -> wait, re-check, bounded); each MR's source / test file counts from the plan, and every `OUT-OF-AREA` MR (diff

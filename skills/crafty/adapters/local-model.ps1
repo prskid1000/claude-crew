@@ -25,7 +25,7 @@ Inputs: kit.local.json models.mode (cloud | local: every unit; mixed: models.run
 here gets local), models.runOn { <unit>: cloud | local | { on, evidence } } (units: local bench runon), models.local { baseUrl,
 token (env:<VAR> | secret:<name>; never printed), defaultModel, forbiddenModels, commands, env (name: value, null drops a
 default), overflow, maxConcurrent, needGB, probeSec, queueMinutes }
-(README "Configuration"). Lease state: video.ps1 Get-KitLocalAiState local-model. Outputs: text, JSON with -Json.
+(docs/reference/configuration.md). Lease state: video.ps1 Get-KitLocalAiState local-model. Outputs: text, JSON with -Json.
 Exit codes: 0 ok · 1 refused (forbidden model, RAM, server down, model not served, client missing) · 2 usage · 3 no seat, run: fall back to the cloud · 4 run: MISMATCH (job file differs from -Fnv) · else the client's (its 1-3 as 11-13).
 Sections: L33 config · L145 checks · L175 verb
 #>

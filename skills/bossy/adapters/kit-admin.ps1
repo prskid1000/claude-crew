@@ -4,7 +4,7 @@ kit-admin.ps1: kitty's tools in bossy.ps1, dot-sourced by bossy.ps1 (adapters/):
   learn -Stats | -History [-Grep] [-Last]   signals since the last retro, retired lessons
   learn -Skill <s> -When <w> -Do <d> -Why <y> (or -Lesson "<when> -> <do> (<why>)") [-Project <p>] | -Bump <words> [-Append] | -Fixed <words> | -Trim [-Max 40]
   health: the weekly kitty audit nudge (Get-KitHealthLinesAudit); the org layer missing, behind or unpushed (Get-KitHealthLinesOrg)
-  setup: clones / pulls the org layer, writes rules/org, links org skills into skills/ (Get-KitSetupLinesOrg; README "Org layer")
+  setup: clones / pulls the org layer, writes rules/org, links org skills into skills/ (Get-KitSetupLinesOrg; SETUP.md "Org layer")
   setup [-BrowserPolicy [-Undo] [-Clean]]: browsers.chromePolicies -> HKCU policies; model folders left in test profiles (Get-KitSetupLinesBrowser)
 Learn record, -Read and -Show stay in core.
 Sections: L15 learn · L172 health · L181 org layer · L258 browser policy · L302 impact gate · L345 prepush · L417 weekly tests ·
@@ -15,7 +15,7 @@ Exit codes: 0 ok · 1 blocked (prepush, precommit) / -Bump or -Fixed matched not
 # ---- learn: lesson tools, -Stats, -History
 # orgTerms of every layer together (the merge lets a later list replace the org's: pre-push would scan less)
 function Get-KitOrgTerms { @(@(Get-KitMember $__orgCfg 'orgTerms') + @(Get-KitMember $__personal 'orgTerms') + @(Get-KitMember $__cfgMachine 'orgTerms') | Where-Object { $_ -and "$_" -notmatch '^<' } | Select-Object -Unique) }
-# role rules by layer (README "Org layer"): the org's ROLES.md, then the person's ROLES.local.md; a personal block whose {#id} an
+# role rules by layer (SETUP.md "Org layer"): the org's ROLES.md, then the person's ROLES.local.md; a personal block whose {#id} an
 # org block states replaces it, id-less blocks stack (kitbag.py rules prints the effective set)
 function Read-KitRoleLines {
   $org = @(foreach ($x in (Read-KitLessonLines (Join-Path $KitConf.OrgDir 'ROLES.md'))) { $x }); $mine = @(foreach ($x in (Read-KitLessonLines (Join-Path $KitConf.Kit 'ROLES.local.md'))) { $x })
@@ -178,7 +178,7 @@ function Get-KitHealthLinesAudit {
   $busy = @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { ($_.type -eq 'kitty' -or "$($_.agent)" -match '^kitty') -and $_.status -ne 'left' -and ((Get-Date) - [datetime]$_.beat).TotalMinutes -lt (Get-KitParam 'kitAudit.liveBeatMinutes') }).Count
   if (-not $busy) { "Kit audit due (last $(if ($last) { $last.ToString('yyyy-MM-dd') } else { 'never' }), every $every days): spawn one kitty agent (bossy E13)." }
 }
-# ---- org layer: the private org repo at <kit>/org (README "Org layer"): setup clones / pulls it, health says when it is missing, behind or unpushed
+# ---- org layer: the private org repo at <kit>/org (SETUP.md "Org layer"): setup clones / pulls it, health says when it is missing, behind or unpushed
 # org.repo: its URL; none = no org layer; unset = the first kit remote whose <url>-org answers (setup writes it to kit.local.json)
 function Resolve-KitOrgRepo {
   $set = [string](Get-KitSetting 'org.repo' ''); if ($set) { return $(if ($set -eq 'none') { '' } else { $set }) }
@@ -229,7 +229,7 @@ function Update-KitOrgSkills {
 function Get-KitHealthLinesOrg {
   $ol = Get-KitOrgLayer
   switch ($ol.state) {
-    'missing' { "org layer missing ($($ol.repo -replace '//[^/@\s]+@', '//')): bossy.ps1 setup clones it (README ""Org layer"")" }
+    'missing' { "org layer missing ($($ol.repo -replace '//[^/@\s]+@', '//')): bossy.ps1 setup clones it (SETUP.md ""Org layer"")" }
     'behind' { "org layer $($ol.behind) commit(s) behind: bossy.ps1 setup pulls it" }
     'changed' { "org layer: $($ol.changes) uncommitted file(s), $($ol.ahead) unpushed commit(s) (org lessons, rules): commit + push them in $($ol.dir) (its own GitLab-only repo)" }
   }
@@ -240,7 +240,7 @@ function Get-KitSetupLinesOrg([switch]$Undo, [switch]$Clean) {
   if (Test-Path -LiteralPath (Join-Path $KitConf.Kit '.git') -PathType Leaf) { return }
   $dir = $KitConf.OrgDir; $env:GIT_TERMINAL_PROMPT = '0'
   if (-not (Test-Path -LiteralPath (Join-Path $dir '.git'))) {
-    $repo = Resolve-KitOrgRepo; if (-not $repo) { return }   # no org layer: nothing to say (README "Org layer")
+    $repo = Resolve-KitOrgRepo; if (-not $repo) { return }   # no org layer: nothing to say (SETUP.md "Org layer")
     $r = Invoke-KitExe git @('clone', '--quiet', $repo, $dir) -TimeoutSec 120
     if ($r.code -ne 0) { return "org layer: clone of $repo failed (exit $($r.code); git host login? check its auth status, never log in headlessly): $("$($r.err)".Trim())" }
     if (-not [string](Get-KitSetting 'org.repo' '')) {   # remember it: health then knows a missing clone
@@ -365,7 +365,7 @@ if ($revs.Count) {
       elseif ($xn) { $xb += $l.Trim().TrimStart('/') } }
     $ign = @($ign | Where-Object { $_ -notin $xb })
     foreach ($f in $ign) { $hits += "LOCAL FILE  $f is git-ignored or local-only (.gitignore / .git/info/exclude) but a pushed commit carries it: git rm --cached it and amend" }
-    # the org layer lives only in its own private repo (README "Org layer"), never in a kit commit, whatever the remote
+    # the org layer lives only in its own private repo (SETUP.md "Org layer"), never in a kit commit, whatever the remote
     foreach ($f in @($files | Where-Object { $_ -match '^(org|rules/org)/' -or $_ -match '(^|/)kit\.(org|personal\.local)\.json$' })) { $hits += "ORG PATH    $f is org-layer content: it belongs in the org repo (git -C <kit>/org), never in the kit" }
   }
 }

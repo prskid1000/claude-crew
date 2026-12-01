@@ -11,7 +11,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  tracker <verb> <id> ...  tracker adapter (view, roles <scope>, status [-Back <why>: a step back; -Deployed <record>: inTest], comment -Kind [-ProseOk], uncomment <id> <comment id>, create -Spec <json> [-DryRun] [-Force: a split the owner asked for; else a bug under a bug or a one-item parent = action reused] ("task spec" below; free text -File only with -Key: a QA / watch defect), update <id> -Spec <json> (merged by key; -ReplaceItems [-Force]: its items are the whole list), describe <id> <text | file> | -Text | -File (a missing file refused, old text backed up), render -Spec <json>, bug -Parent -Key -Name -File [-Signature], scope -Task -Add, move <id> [-Parent] [-List] [-NoParent], group -Parent <p> | -Spec <json> -Tasks <ids> (another list: an Items link), order <parent> [-Apply <brief>.order.json] (waves, waits-on links, wave tags), tags <id> <group>=<value> | prune -Unused, retag <parents> [-DryRun], list, ...)
  prior -Task <id> [-Repo <r>] [-Query '<words>'] [-Symbol <s>] [-Json]  prior work (duplicate tasks, MRs, branches, commits, docs, QA runs): the gate of wt lease / new, devtools.py mr / finish / doc
  pipes [-Mrs <repo!iid | url>,...] [-Run <run>] [-MaxMinutes 8] [-UntilMerged] [-Findings (failed: blocking findings)] | -Repo <repo> -Branch <branch> [-Sha <commit>]  wait for MR pipelines, or a branch's newest one (of that commit; -MaxMinutes deploy.pipelineWaitMinutes) (JSON; no -Mrs: a wt worktree's branch's open MRs, else tracked open MRs [of -Run]); -UntilMerged: for the merges
- host <verb> '<args JSON>' | <iid | [group/]repo!iid | MR URL | repo iid>  git-host / ci adapter verb (README "Adapters")
+ host <verb> '<args JSON>' | <iid | [group/]repo!iid | MR URL | repo iid>  git-host / ci adapter verb (docs/reference/adapters.md)
  guard [-Json <in>] PreToolUse hook (tool call JSON on stdin): deny, rewrite (updatedInput) or a note
  dir -Agent <id> [-Item <task>] [-Name <file>] | -Kind evidence -Item <task> [-Agent]  an agent's own folder (created) or file path
  checkpoint -Agent <id> [-Run <run>] -Step <step> [-Evidence] [-Dir <wt>] [-Next] | -Read  resume point (bossy.ps1 pause / resume)
@@ -362,7 +362,7 @@ function Get-Stack($d) {
   foreach ($plugin in $order) { if (-not $s) { $s = & $plugin.detect $det } }
   $deps = @($det.deps)
   $ovr = ReadJson (Join-Path $d '.claude-stack.json')
-  if (-not $s -and -not $ovr.stack -and ((Has $d 'build.gradle', 'build.gradle.kts', 'settings.gradle*') -or (Has $d '*.sln', '*.csproj', '*.fsproj', 'go.mod', 'Cargo.toml', 'CMakeLists.txt', 'Makefile'))) { throw "stack: no preset detects $d (a .claude-stack.json sets one; README ""Adapters"")" }
+  if (-not $s -and -not $ovr.stack -and ((Has $d 'build.gradle', 'build.gradle.kts', 'settings.gradle*') -or (Has $d '*.sln', '*.csproj', '*.fsproj', 'go.mod', 'Cargo.toml', 'CMakeLists.txt', 'Makefile'))) { throw "stack: no preset detects $d (a .claude-stack.json sets one; docs/reference/adapters.md)" }
   if (-not $s -and -not $ovr.stack) { return $null }   # an override's stack alone counts
 
   if ($ovr) {
@@ -1546,7 +1546,7 @@ if ($hcExe -and $cmd -match "(?m)(^|[;&|({\n]|\`$\()\s*(\S*[\\/])?($hcExe)(\.exe
 # steps.buildy.merge mr-only: every agent merge is denied (any repo, KIT_NO_TASK too); default auto and holdMerge alone deny none
 $mrHeldAny = Test-KitMrOnly
 $mrOnly = "kit guard: MR only (kit.local.json steps.buildy.merge: mr-only): agents raise MRs and never merge them (CLI, REST or KIT_NO_TASK); leave the task at review with the MR link commented, a person reviews and merges it (bossy.ps1 track run then promotes the task)."
-# a REST merge (glab / gh api, curl) is a merge too; other HTTP clients are a known gap (README holdMerge)
+# a REST merge (glab / gh api, curl) is a merge too; other HTTP clients are a known gap (docs/reference/configuration.md holdMerge)
 if ($mrHeldAny -and ($rm = [regex]::Match((StripDocs $raw), '(?im)(?:^|[;&|({]|\$\()\s*(?:&\s*)?(?:\w+=\S*\s+)*(?:\S*[\\/])?(?:glab|gh|curl)(?:\.exe)?\s[^|;\n]*?(?:projects/(?<p>[^/\s''"]+)/merge_requests|repos/(?<o>[^/\s''"]+)/(?<r>[^/\s''"]+)/pulls|merge_requests|pulls)/[^/\s''"]+/merge(?![\w-])[^|;\n]*')).Success -and $rm.Value -notmatch '(?i)(?:-X\s*|--method[\s=]+|--request[\s=]+)[''"]?GET\b') {
   Deny $mrOnly
 }

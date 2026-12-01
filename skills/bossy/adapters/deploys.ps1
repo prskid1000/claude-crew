@@ -772,7 +772,7 @@ function Invoke-DeployWatch([string[]]$Envs, [string[]]$Started, [string[]]$Fini
 # deploys[].ssh.busy: a host shell command whose output = live work (e.g. a running agent turn); busy -> wait, re-check, bounded
 # a row's command.restart first, else its deploy kind's restart (ssh: below; awsStack: ecsService; laneApk: free or own phones), else its
 # ssh block; none of them = refused
-# deploy run (README "Adapters" deploy-kind deploy): only on a person's word (deploy.trigger); a kind without a deploy verb prints
+# deploy run (docs/reference/adapters.md deploy-kind deploy): only on a person's word (deploy.trigger); a kind without a deploy verb prints
 # UNSUPPORTED + its plan line (a person deploys, then deploy record); DEPLOY / FAILED per row
 function Invoke-DeployRun([string]$To, [string]$Repo, [Alias('Mr')][string[]]$Mrs, [string]$Decision, [string]$Agent) {
   $rows = @(foreach ($r in @(Get-KitValue 'repos' @())) { if (-not $Repo -or $r.name -eq $Repo) { foreach ($d in @($r.deploys | Where-Object { "$($_.target)" -eq $To })) { [pscustomobject]@{ r = $r; d = $d } } } })

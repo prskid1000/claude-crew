@@ -502,9 +502,12 @@ ASSETS = ('assets/',)   # outside the token budget and the file caps
 PLUMBING = ('LICENSE', '.gitignore', '.gitattributes', '.githooks/', '.github/', 'settings.json')
 START_CAP = 12000   # what one role loads at start (always-loaded + its agent file + its skill + its lessons; lint START-BUDGET)
 
+CONF_DOC = 'docs/reference/configuration.md'   # every config key's row (lint CONFIG-UNDOC, scaffold, audit scan)
+DOCS = ('README.md', 'docs/')   # people's docs: README and its reference pages (budget 'doc', no Files-index pointer)
+
 def size_tokens(kdir, f):   # git blob size (LF: a CRLF checkout must not count more)
     t = read(os.path.join(kdir, f))
-    if f == 'README.md':   # the Configuration table is reference, read by lint and people, never loaded at start
+    if f == CONF_DOC:   # the Configuration table is reference, read by lint and people, never loaded at start
         t = re.sub(r'(?ms)^## Configuration\n.*?(?=^## |\Z)', '', t)
     return len(t.encode('utf-8')) // 4
 
@@ -605,7 +608,7 @@ def read_rows(k, sizes):
         docs['skills/crafty/templates.md'] = sizes.get('skills/crafty/templates.md', 0)
         rows.append((role, always + own + sum(docs.values()), [f for f, _ in sorted(docs.items(), key=lambda x: -x[1])]))
     return rows
-# token budgets (UTF-8 bytes / 4), README "Extending"; skill = its always-part (budget.instructions.skillAlways): the rest in references
+# token budgets (UTF-8 bytes / 4), docs/reference/extending.md; skill = its always-part (budget.instructions.skillAlways): the rest in references
 BUDGETS = {'always': 3500, 'skill': 3000, 'agent': 2400, 'rule': 900, 'template': 2600, 'templates': 4000, 'doc': 7000, 'lessons': 30000,
   'workflow': 17000, 'ps1': 58000, 'py': 77000, 'mjs': 8000, 'json': 7000, 'config': 11000, 'tests': 16000}   # tests 9000 -> 16000: split areas merged back (owner 2026-11-27); config +5% (retro 1549: 3-6 lint rounds per new key), +100 models.mode / models.local (2026-11-27), +925 models.runOn: every run unit listed; workflow +500: settings read at launch (owner 2026-12-01 configurable steps)
 
@@ -633,7 +636,7 @@ def budget_type(f, files=None):
         return 'rule'
     if b == 'LESSONS.md':
         return 'lessons'
-    if f == 'README.md':
+    if f.startswith(DOCS):
         return 'doc'
     if f == 'skills/crafty/templates.md':   # every template + Writing standards
         return 'templates'
@@ -873,7 +876,7 @@ def load(kit):
             k.texts[f] = resolve_imports(k.texts[f], k.dir)
     claude = k.texts.get('CLAUDE.md', '')
     k.router = section(k.texts['ROUTER.md'], 'Router') if 'ROUTER.md' in k.texts else section(claude, 'Router')   # main session only
-    ord_ = osp.join(org_dir(k.dir), 'rules')   # the org layer's rules (README "Org layer"), then personal rules/*.local.md
+    ord_ = osp.join(org_dir(k.dir), 'rules')   # the org layer's rules (SETUP.md "Org layer"), then personal rules/*.local.md
     org_rules = [read(osp.join(ord_, f)) for f in sorted(os.listdir(ord_)) if f.endswith('.md')] if osp.isdir(ord_) else []
     k.org_rows = ''.join(section(t, 'Org router rows') or '' for t in org_rules + [k.texts.get(r, '') for r in k.local_rules])
     k.index = {}   # skill -> [(entry as written, when-cell, [matching files])]
@@ -908,7 +911,7 @@ def file_kind(f, texts, hook_targets):
     b = osp.basename(f)
     if f in ('CLAUDE.md', 'AGENTS.md', 'ROUTER.md'):
         return 'root'
-    if f == 'README.md':
+    if f.startswith(DOCS):
         return 'doc'
     if f.startswith('.githooks/') or f in hook_targets:
         return 'hook'
@@ -976,6 +979,8 @@ def graph(k):
         if ks in ('script', 'hook') and kd in ('script', 'hook'):
             return 'calls'
         if ks in ('reference', 'template') and skill_of(src) == skill_of(dst) and kd in ('reference', 'template', 'script'):
+            return 'index'
+        if ks == 'doc' and kd == 'doc':   # README "Where to go next" indexes docs/reference/*
             return 'index'
         return 'mention'
 
@@ -1348,12 +1353,12 @@ def lint(k, g=None, org_terms=None):
             if f.startswith('skills/bossy/') and re.search(r'Get-ChildItem\b.*-Recurse\b', line) and not re.search(r'-Depth\b|walk-ok', line) \
                     and re.search(r'qa-runs|\bwork\b|\bcache\b|\blanes\b|\baudit\b|Get-KitRuntime|\$rt\b', line):
                 bad('DEEP-WALK', f'{f}:{i + 1}', 'a -Recurse walk over the runtime trees without -Depth: name the depth (Get-KitQaRunFiles for qa-runs) or mark the line "# walk-ok: <why>"')
-    # ---- every lease or hold is written with its holder (README "Leases")
+    # ---- every lease or hold is written with its holder (docs/reference/leases.md)
     for f in counted:
         if f.endswith('.ps1') and not f.startswith('tests/'):
             for i, line in enumerate(k.texts.get(f, '').splitlines()):
                 if re.search(r'\.(leases|holds)\[[^\]]+\]\s*=\s*@\{', line) and 'New-KitLease' not in line:
-                    bad('LEASE-HOLDER', f'{f}:{i + 1}', 'a lease or hold written without New-KitLease: nothing would free it (README "Leases")')
+                    bad('LEASE-HOLDER', f'{f}:{i + 1}', 'a lease or hold written without New-KitLease: nothing would free it (docs/reference/leases.md)')
     # ---- writing standards: kit files, lessons, History lines
     try:
         wkinds, wbanned = writing_standards(k.dir)
@@ -1430,7 +1435,7 @@ def lint(k, g=None, org_terms=None):
             for n in sorted(set(re.findall(r"""\brp\(['"]([\w-]+)['"]\)""", k.texts.get(p, ''))) - known):
                 bad('RUNTIME-MAP', p, f"rp('{n}') is not in const KP (resolves to .../undefined): add it from kit.example.json _paths")
     # ---- config keys documented (kit copy of the reference)
-    conf = section(k.texts.get('README.md', ''), 'Configuration') or ''
+    conf = section(k.texts.get(CONF_DOC, ''), 'Configuration') or ''
     if conf:
         for f in k.files:
             if not f.endswith('.example.json'):
@@ -1442,7 +1447,7 @@ def lint(k, g=None, org_terms=None):
                 continue
             for key in data:
                 if not key.startswith('_') and f'`{key}' not in conf and f'"{key}"' not in conf:
-                    bad('CONFIG-UNDOC', f, f'key "{key}" is not documented in README.md "Configuration"')
+                    bad('CONFIG-UNDOC', f, f'key "{key}" is not documented in {CONF_DOC}')
     # ---- registry, schemas, old names, agent types, scaffold stubs
     registry_lint(k, bad)
     params_lint(k, bad)
@@ -1790,7 +1795,7 @@ def cmd_ui_check(a):
         print(f'  LANE-ID {ln}')
     if bad or lane_bad:
         print(f'kitbag ui-check: {bad + len(lane_bad)} issue(s): content wraps, never truncates; lanes show as <product>·<Bird> '
-              '(README "Live supervisor dashboard", "Worktrees and lanes")')
+              '(docs/reference/dashboard.md, docs/reference/worktrees.md)')
         return 1
     stamp = ui_check_stamp()
     os.makedirs(osp.dirname(stamp), exist_ok=True)
@@ -2451,7 +2456,7 @@ def parity_next(k, man, cfg):
     return sorted(out)
 
 def cmd_parity(a):
-    """parity [--json] | parity next [--n 3]: the family x adapter x verb matrix (README "Adapters");
+    """parity [--json] | parity next [--n 3]: the family x adapter x verb matrix (docs/reference/adapters.md);
     next: the cells to close first (kit-admin.md "Parity")."""
     k = load(KIT_DIR)
     probs, man = [], manifest(KIT_DIR)
@@ -3442,7 +3447,7 @@ def sec_check(f, text):
         return [], None
     marks = sec_marks(lines, cm)
     if not marks:
-        return [('SECTION-MAP', f, f'no section markers: a `{cm} ---- <name>: <what>` line opens each part (README "Extending")')], None
+        return [('SECTION-MAP', f, f'no section markers: a `{cm} ---- <name>: <what>` line opens each part (docs/reference/extending.md)')], None
     if not mp:
         return [('SECTION-MAP', f, 'no "Sections:" line in the first 40 lines: add one to the header, then kitbag.py sections --fix')], None
     i, j, pre, have, tail = mp
@@ -3661,7 +3666,7 @@ def cmd_migrate(a):
 # own old values (hosts, branch names, stack, tracker patterns) go in the git-ignored LEGACY_LOCAL next to kit.local.json.
 CONFIG_VERSION = 4
 # legacy-defaults:start
-LEGACY_DEFAULTS = {   # version -> {dotted key -> the default before it} (README "Configuration" has today's)
+LEGACY_DEFAULTS = {   # version -> {dotted key -> the default before it} (docs/reference/configuration.md has today's)
     2: {
         'process.gates': {'promote': 'builtin:testingDocs', 'merge': 'builtin:testingDocs', 'finish': 'builtin:testingDocs', 'mrBody': 'builtin:testingDocs', 'bugFix': 'builtin:reproRow'},
         'mr.footer': '\U0001f916 Generated with [Claude Code](https://claude.com/claude-code)',
@@ -3766,7 +3771,7 @@ def local_config_path(kit, fname):
 ORG_PERSONAL = ('tracker.owner', 'memory', 'guard.writeRoots', 'setup.ownerOnly', 'deploy.ssh.key')   # person-keyed: never from the org layer (lib.ps1 KitOrgPersonal)
 
 def org_dir(kit):
-    """The org layer (README "Org layer"): KIT_ORG_DIR, else <kit>/org, else the main clone's."""
+    """The org layer (SETUP.md "Org layer"): KIT_ORG_DIR, else <kit>/org, else the main clone's."""
     if os.environ.get('KIT_ORG_DIR'):
         return os.environ['KIT_ORG_DIR']
     own = osp.join(kit, 'org')

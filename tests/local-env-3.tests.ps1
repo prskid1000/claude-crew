@@ -180,7 +180,7 @@ $dq = & { . $ckL; $global:dSql = @(); function Read-State { @{ marks = @(); undo
   function Invoke-DbFlashback { @{ applied = $true; fallback = @(); refused = @() } }; function Update-State { }; function Remove-MarkSlices { }; function Event { }
   $null = Invoke-RestoreDb t @{ pos = 'b.000008:50'; name = 'm1' } @('s1') @{ to = 'b.000009:1'; steps = @(); objects = @(); renames = @(); drops = @('s1.agent', 's1.agent_eval_case'); objectDrops = @() }; @($global:dSql -match 'DROP TABLE') }
 Expect "localenv: restore drops post-mark tables in one statement with FOREIGN_KEY_CHECKS = 0 ($dq)" (@($dq).Count -eq 1 -and $dq -match '^SET FOREIGN_KEY_CHECKS = 0; DROP TABLE IF EXISTS `s1`.`agent`, `s1`.`agent_eval_case`; SET FOREIGN_KEY_CHECKS = 1$')
-# lane names (README "Worktrees and lanes"): an old-scheme lane worktree (localenv-<env>-<repo>, branch localenv/<env>) is moved to
+# lane names (docs/reference/worktrees.md): an old-scheme lane worktree (localenv-<env>-<repo>, branch localenv/<env>) is moved to
 # lane-<product>-<bird>-<repo> on lane/<product>-<bird> at its next build; a fresh lane gets the new names
 $lnr = Join-Path $sq 'lnr'; git init -q -b main $lnr; 'x' | Set-Content "$lnr/x.txt"; Save-GitRepo $lnr init; $lwr = Join-Path $sq 'lwr'; New-Item -ItemType Directory -Force $lwr | Out-Null
 git -C $lnr worktree add -q -b localenv/shop2 (Join-Path $lwr 'localenv-shop2-lnr') main 2>$null

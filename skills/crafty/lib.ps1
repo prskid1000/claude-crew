@@ -187,7 +187,7 @@ function Get-KitCommonDir([string]$Dir) { $dot = "$Dir/.git"; $c = if (Test-Path
   [IO.Path]::Combine($gd, [IO.File]::ReadAllText("$gd/commondir").Trim()) } catch { "$(git -C $Dir rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim() } }; if ($c) { [IO.Path]::GetFullPath($c) } }
 if (-not (Test-Path $__cfgFile) -and ($__cd = Get-KitCommonDir $__kit) -and (Test-Path ($__alt = Join-Path (Split-Path $__cd) 'skills/crafty/kit.local.json'))) { $__cfgFile = $__alt }
 if (Test-Path $__cfgFile) { try { $__cfg = Get-Content $__cfgFile -Raw | ConvertFrom-Json } catch { Write-Warning "ignoring $__cfgFile (invalid JSON): $_" } }
-# the org layer (README "Org layer"): <kit>/org, a private org repo bossy.ps1 setup clones; kit.org.json sits under kit.local.json
+# the org layer (SETUP.md "Org layer"): <kit>/org, a private org repo bossy.ps1 setup clones; kit.org.json sits under kit.local.json
 function Get-KitOrgDir([string]$Kit = $__kit) { if ($env:KIT_ORG_DIR) { return $env:KIT_ORG_DIR }
   $own = Join-Path $Kit 'org'; if ((Test-Path -LiteralPath $own) -or -not (Test-Path -LiteralPath "$Kit/.git" -PathType Leaf) -or -not ($cd = Get-KitCommonDir $Kit)) { $own } else { Join-Path (Split-Path $cd) 'org' } }   # a kit worktree: the main clone's
 # objects merge per key, lists of named objects per name, anything else: $Over wins
@@ -218,7 +218,7 @@ function Read-KitOrgConfig([string]$Dir = (Get-KitOrgDir)) {
   foreach ($pk in $script:KitOrgPersonal) { if ($null -ne (Get-KitCfgAt $oc $pk)) { Set-KitCfgAt $oc $pk $null }; $lk = Get-KitMember $oc '_locks'; if ($lk -is [pscustomobject] -and $lk.PSObject.Members[$pk]) { $lk.PSObject.Members.Remove($pk) } }
   $oc
 }
-# settings layers, last wins (README "Org layer"): kit default (the caller's) < org < personal (kit.personal.local.json) < machine
+# settings layers, last wins (SETUP.md "Org layer"): kit default (the caller's) < org < personal (kit.personal.local.json) < machine
 # (kit.local.json); a key in the org's "_locks" {key: reason} keeps the org value
 function Resolve-KitConfig($Org, $Personal, $Machine) {
   $eff = Merge-KitConfig (Merge-KitConfig $Org $Personal) $Machine
@@ -516,7 +516,7 @@ function Test-KitPauseCovers($P, [string]$Run) { if ("$($P.run)" -ne '*') { retu
 function Get-KitPauseAt($Ref) { $v = "$(@($Ref | Where-Object { $_ })[0])"; if (-not $v) { return $null }
   $p = @(Read-KitJsonFiles (Get-KitPath pauses) | Where-Object { (Split-Path "$($_.file)" -Leaf) -eq (Split-Path $v -Leaf) })[0]
   if ($p) { $p.at } elseif ($v -as [datetimeoffset]) { $v } }
-# ---- leases: README "Leases"; one rule for env services, browsers, phones, builds
+# ---- leases: docs/reference/leases.md; one rule for env services, browsers, phones, builds
 function Set-KitProp($o, [string]$k, $v) { if ($o -is [Collections.IDictionary]) { $o[$k] = $v } else { $o | Add-Member -Force NoteProperty $k $v } }
 function New-KitLease([string]$Agent, [string]$Session = '', [int]$OwnerMinutes = 0, [int]$ProcessId = 0) {
   $l = [ordered]@{ agent = $Agent; session = $Session; at = (Get-KitStamp) } + (Get-KitHolder); Test-KitLeaseBack $Agent
@@ -919,18 +919,18 @@ function Start-Detached([string]$FilePath, [string[]]$ArgumentList = @(), [strin
   ([Diagnostics.Process]::Start($psi)).WaitForExit()
 }
 
-# ----- adapters (README "Adapters"): kind -> name -> verb -> { param($a, $verb) }; '*' = any verb
+# ----- adapters (docs/reference/adapters.md): kind -> name -> verb -> { param($a, $verb) }; '*' = any verb
 if (-not $global:KitAdapters) { $global:KitAdapters = @{} }
 function Register-KitAdapter([string]$Kind, [string]$Name, [hashtable]$Verbs) { if (-not $KitAdapters[$Kind]) { $KitAdapters[$Kind] = @{} }; $KitAdapters[$Kind][$Name] = $Verbs }
 function Invoke-KitAdapter([string]$Kind, [string]$Name, [string]$Verb, [hashtable]$a = @{}) {
   $ad = $KitAdapters[$Kind][$Name]; $f = if (-not $ad) { $null } elseif ($ad.ContainsKey($Verb)) { $ad[$Verb] } else { $ad['*'] }
-  if (-not $ad -and $Name) { throw "$Kind ${Name}: no such adapter (README ""Adapters"")" }
-  if (-not $f -and $ad.caps) { throw "UNSUPPORTED $Kind/$Name/$Verb (check Test-KitCap first, README ""Adapters"")" }
-  if (-not $f) { Write-Warning "$Kind ($Name): no adapter or verb $Verb (README ""Adapters"")"; return $null }
+  if (-not $ad -and $Name) { throw "$Kind ${Name}: no such adapter (docs/reference/adapters.md)" }
+  if (-not $f -and $ad.caps) { throw "UNSUPPORTED $Kind/$Name/$Verb (check Test-KitCap first, docs/reference/adapters.md)" }
+  if (-not $f) { Write-Warning "$Kind ($Name): no adapter or verb $Verb (docs/reference/adapters.md)"; return $null }
   if ($env:KIT_API_LEDGER) { Add-KitApiCall $Kind $Verb }
   & $f $a $Verb
 }
-# a capability (README "Adapters" caps): config <kind>.caps.<cap> false switches it off; else the adapter's caps entry
+# a capability: config <kind>.caps.<cap> false switches it off; else the adapter's caps entry
 # (hashtable or a scriptblock returning one), else its verb (cap name -> kebab verb: commentEdit -> comment-edit)
 function Test-KitCap([string]$Kind, [string]$Name, [string]$Cap) {
   $ad = $KitAdapters[$Kind][$Name]; if (-not $ad -or (Get-KitSetting "$Kind.caps.$Cap" $true) -eq $false) { return $false }
@@ -1705,7 +1705,7 @@ function ConvertTo-KitAskPayload($Decisions, [int]$Max = 4) {
     [pscustomobject]@{ question = $d.question; header = $h.Substring(0, [math]::Min(12, $h.Length)); multiSelect = $false
       options = @(Get-KitDecisionOrder $d | Select-Object -First 4 | ForEach-Object { [pscustomobject]@{ label = "$($_.key): $($_.label)$(if ($_.recommended) { ' (Recommended)' })" -replace '^: ', ''; description = $_.description } }) } }) }
 }
-# ---- git-host: git-host + ci adapters (README "Adapters"); Invoke-HostVerb <verb> @{ repo = '<group/name>'; n; ... }
+# ---- git-host: git-host + ci adapters (docs/reference/adapters.md); Invoke-HostVerb <verb> @{ repo = '<group/name>'; n; ... }
 # host name -> adapter; '' = unknown (self-hosted on its own name: set gitHostType)
 function Get-HostKind([string]$HostName) { switch -Regex ($HostName) { 'github' { 'github' } 'bitbucket' { 'bitbucket' } 'dev\.azure\.com|visualstudio\.com' { 'azure' } 'gitea|forgejo|codeberg' { 'gitea' } 'gitlab' { 'gitlab' } default { '' } } }
 if (-not (Get-KitValue 'gitHost' '') -and ($__o = @(@(Get-KitValue 'repos' @()).checkout | Where-Object { $_ -and (Test-Path $_) })[0]) -and "$(git -C $__o remote get-url origin 2>$null)" -match '^(?:\w+://)?(?:[^@/]+@)?(?:ssh\.)?([^/:]+)') { $KitConf.GitHost = $Matches[1] }
@@ -2022,7 +2022,7 @@ function Invoke-KitVerb([string]$Fn, [object[]]$Tokens) {
 }
 # a verb's own refusal: the message to stderr and the calls log (tidy digest "Script errors"), then exit
 function Stop-KitVerb([string]$Msg, [int]$Code = 2) { $script:KitRc = $Code; $script:KitWhy = $Msg; [Console]::Error.WriteLine($Msg); exit $Code }
-# ---- params: tunable parameters (skills/bossy/params.registry.json; README "Configuration")
+# ---- params: tunable parameters (skills/bossy/params.registry.json)
 $script:KitParamReg = try { (Get-Content -LiteralPath (Join-Path (Split-Path $PSScriptRoot) 'bossy/params.registry.json') -Raw -ErrorAction Stop | ConvertFrom-Json).params } catch { $null }
 function Get-KitNow { if ($env:KIT_NOW) { [datetime]$env:KIT_NOW } else { Get-Date } }   # KIT_NOW: the tests' fake clock
 # entry: '<how> q=.95 k=1.5 up=.25 down=.1 min=5 safe=up gate=accuracy class=timeout sample=10 default=60 unit=s floor=1 ceil=9' or

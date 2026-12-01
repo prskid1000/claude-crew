@@ -29,10 +29,10 @@ description: "Load when: you reproduce, debug or test a change on the local env 
 ## Model
 - Env = ONE shared running instance of its services (`localEnv.envs.<env>`: any stack; a service = a start command in a folder;
   ports unique across envs). Release N = target commit + agent branches merged as **layers** (branch `lane/<product>-<bird>`,
-  never pushed; README "Worktrees and lanes").
+  never pushed; docs/reference/worktrees.md).
 - **Train**: every deploy queued when it starts = one merge, one gated build, one switch-over; a conflict refuses that branch;
   a failed build bisects to the culprit (reference.md "Train and leases").
-- **Lease** (`use`): keeps the services you test up while you use them (README "Leases"); unused past `leaseIdleMinutes`:
+- **Lease** (`use`): keeps the services you test up while you use them (docs/reference/leases.md); unused past `leaseIdleMinutes`:
   released. A train changing a leased service tells you "deploy of <svc> starting, pause", then "deploy done, re-run your checks".
 - Starts wait for RAM + CPU; idle services stop after the grace. **Lanes**: side-by-side copies `<env>-<bird>` (API target
   `<target>-<bird>`); `deploy` / `use` pick yours (reference.md "Lanes").
@@ -59,7 +59,7 @@ $L = '<kit>/skills/envy/envy.ps1'
 1-2. `deploy` prints LIVE r<n> | REFUSED | REJECTED | ROLLED BACK; "[<env>-<bird>] lane k": test there (target `<target>-<bird>`).
    REFUSED: `crafty.ps1 wt sync`, resolve, deploy again. REJECTED / ROLLED BACK: read the message + `logs`, fix, deploy again.
 3. Lease only the services you test (`-Services`, their dependencies come along; no `-Services` = refused, the whole env only
-   with `-All`), right before the checks; it lives while you use it (README "Leases"); exit 3 = no lease
+   with `-All`), right before the checks; it lives while you use it (docs/reference/leases.md); exit 3 = no lease
    yet, call again. A NOTICE "deploy of <svc> starting, pause" (board inbox or `status -Agent`): stop checks there until
    "deploy done" (`wait -Until up -Services <svc>`), then re-run the checks of that service. Release right after your last check.
    Test data: prefix with your agent id.

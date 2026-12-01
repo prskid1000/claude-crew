@@ -667,7 +667,7 @@ function Get-KitContextFlags($Steps, [datetime]$Now, [switch]$Observe) {
     if ($tw -and ($Now - $tw).TotalMinutes -ge 2 * $beat) { return $false }
     if ($s.result) { "$($s.result)" -in 'running', 'stuck' } else { $at = try { [datetime]"$($s.at)" } catch { $null }; $at -and ($Now - $at).TotalMinutes -lt 2 * $beat } }
   $norm = { param([string]$r, [string]$p = 'usage.context.startNorm') $rv = try { Resolve-KitParam $p $null $r (Get-KitParamState) } catch { @($null, 'default') }; if ("$($rv[1])" -notlike 'default*') { [double]$rv[0] } }   # only a learned (or pinned) norm: the 30k default would flag every main-session start
-  # context plan (owner 2026-11-26, README "Context plan"): a slice's tokens added over the session vs its role's learned p90 (usage.context.slice.<key>)
+  # context plan (owner 2026-11-26, docs/reference/budget.md "Context plan"): a slice's tokens added over the session vs its role's learned p90 (usage.context.slice.<key>)
   $sfac = [double](Get-KitParam 'usage.context.sliceFactor'); $slMin = [double](Get-KitParam 'usage.context.wasteMinTokens'); $slOver = [Collections.Generic.List[object]]::new()
   $plan = @{ 1 = 'link the brief, never paste it; a resume brief holds done steps, the next step and open findings'; 2 = 'read ranges, note a file''s facts once'; 3 = 'ask kit verbs for the summary, details from their file'; 4 = 'failures only, one rebuild per batch'; 5 = 'narrow the call (a filter, LIMIT, the lines you need)'; 6 = 'fetch only the needed section'; 7 = 'result first, no recaps; hand off at the phase end' }
   $who = { param($s) "$($s.role) $(if ("$($s.label)".Trim()) { $s.label } else { [IO.Path]::GetFileNameWithoutExtension("$($s.tf)") })".Trim() }
@@ -679,7 +679,7 @@ function Get-KitContextFlags($Steps, [datetime]$Now, [switch]$Observe) {
     if ($dn) { $fl.Add([pscustomobject]@{ level = 'INFO'; what = "context: $nm self-check $($ck.check.decision) at $(& $f $ck.check.ctx)"; action = "$($ck.check.reason)" }) }
     elseif ($bo.design -lt $b -and [double]$c.last -gt $bo.design) { $wl.Add(@(3, "context: $nm past the $(& $f $bo.design) design window", "at $(& $f $c.last) (the model holds $(& $f $b)), $(if ($ck.asked) { "self-check asked at $(& $f $ck.asked), no answer" } else { 'no self-check' }): board msg it to answer its CONTEXT-CHECK (continue or hand off)")) }
     # what = stable per agent (the flag key: Get-KitFlagKey keeps 412k as is), the moving numbers in the action
-    $pw = [double](Get-KitParam 'usage.context.peakWatch'); if (-not $dn -and $b -and [double]$c.last -gt $pw * $b) { $wl.Add(@(3, "context: $nm over $([math]::Round(100 * $pw))% of its budget", "at $(& $f $c.last) of $(& $f $b): hand it off now (crafty.ps1 checkpoint -Brief, a fresh agent: README Budget); bossy.ps1 usage -Context -Agent <its label>")) }
+    $pw = [double](Get-KitParam 'usage.context.peakWatch'); if (-not $dn -and $b -and [double]$c.last -gt $pw * $b) { $wl.Add(@(3, "context: $nm over $([math]::Round(100 * $pw))% of its budget", "at $(& $f $c.last) of $(& $f $b): hand it off now (crafty.ps1 checkpoint -Brief, a fresh agent: docs/reference/budget.md); bossy.ps1 usage -Context -Agent <its label>")) }
     $ic = Get-KitInstrCap $b; $kl = [long]$c.kl + $ic.start   # kit docs held + the kit start
     if ($kl -gt $ic.cap) { $fl.Add([pscustomobject]@{ level = 'ACT'; what = "context: $nm holds kit instructions over the cap"; action = "$(& $f $kl) of cap $(& $f $ic.cap): its next board beat prints HANDOFF itself (checkpoint, fresh agent with its phase's instructions); no beat within 2 heartbeats: board msg it to hand off now" }) }
     elseif ($kl -gt $ic.watch) { $wl.Add(@(2, "context: $nm kit instructions near the cap", "$(& $f $kl) of cap $(& $f $ic.cap): reads whole skills or references; tell it to read only the section its step names")) }
@@ -876,7 +876,7 @@ function Format-KitLegend([string]$Keys, [string]$Info = '') {
   "<div class=hk>$Keys$(if ($Info) { " <span class=hki tabindex=0 role=note title='$enc' aria-label='$enc'>&#9432;</span>" })</div>"
 }
 
-# ---- budget: a tool + model's token budget (compaction point), its handoff and run-stop fractions (README "Configuration")
+# ---- budget: a tool + model's token budget (compaction point), its handoff and run-stop fractions (docs/reference/configuration.md)
 # the kit-instruction cap of a budget window: min(cap, capPct x window); watch = watchAt x it (a 32k local model: 12k, 9.6k)
 function Get-KitInstrCap([double]$Window) {
   $ei = (Get-Content (Join-Path $KitConf.Kit 'skills/crafty/kit.example.json') -Raw | ConvertFrom-Json).budget.instructions
