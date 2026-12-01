@@ -2075,7 +2075,7 @@ function Invoke-Tracker {
       if (-not "$__ct".Trim()) { "tracker comment refused: no text: pass <text>, -Text or -File"; exit 2 }
       if ($__k -like 'mrs-*' -or (Test-KitHeadText $__ct $script:KitMrsHeading)) { "tracker comment refused: no MRs comment: MR links live in the task's Items checklist (bossy.ps1 track add -Task $__id -Mrs <repo>!<n>[,...] writes them)"; exit 1 }
       if ($__k -eq 'comment-decisions' -or (Test-KitDecisionText $__ct)) { "tracker comment refused: decisions live in the task's Decisions checklist, rendered from the decision records: bossy.ps1 decide ask|record|answer (it republishes), or decide publish -Task $__id [-Link <plan url>]"; exit 1 }
-      if (-not $__k) { "tracker comment refused: -Kind required (templates.md ""Writing standards""): qa-result | watch-<env> edit their one comment in place; comment-deploy and the rest append"; exit 2 }
+      if (-not $__k) { "tracker comment refused: -Kind required (templates.md ""Writing standards""): qa-result | watch-<env> edit their one comment in place; the rest append"; exit 2 }
       $__pf = @(if (-not $__trOpt.ProseOk) { Test-KitProse -Kind $__k -Text $__ct })
       if ($__pf.Count) { "tracker comment refused: $($__pf.Count) prose finding(s) above ($__k): rewrite it (same facts), or -ProseOk '<why>' for a format the brief fixes"; exit 1 }
       # one-per-task kinds edit in place, others append

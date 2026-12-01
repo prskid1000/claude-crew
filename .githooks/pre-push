@@ -1,7 +1,7 @@
 #!/bin/sh
 # Kit pre-push gate (enabled by bossy.ps1 setup: git config core.hooksPath .githooks): blocks a push that carries an org term or a
-# git-ignored / local-only file. No tests (owner 2026-11-19): the agent runs
-# tests/kit-tests.ps1 -Area <touched areas> before it commits and pushes. Logic: skills/bossy/bossy.ps1 prepush (pwsh 7 + python). Exit 1 = blocked.
+# git-ignored / local-only file, and (impact gate) a kit/* push to main whose changed files lack an impact receipt or whose
+# receipt areas have no green tests/kit-tests.ps1 run of that tree; the agent runs them (no full suite here, owner 2026-11-19). Logic: skills/bossy/bossy.ps1 prepush (pwsh 7 + python). Exit 1 = blocked.
 # The kit is this hook's own checkout.
 root="$(cd "$(dirname "$0")/.." && pwd)"
 if command -v pwsh >/dev/null 2>&1; then

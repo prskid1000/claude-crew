@@ -41,7 +41,9 @@ Markdown: commands, paths, class names, config keys and ids in `backticks` (mono
 | merge-commit | a merge commit (deploy merge, target into a branch) | subject naming both branches; blank line; why | 12l 100ch | — |
 | task-name | tracker task name (`tracker create`: `naming make title`) | `<outcome>`, plain words (dec-60: Code, Area, Product in the description's kit table); kind, broad area, product: one tag each (`naming tags`); DUP-WORDS | 1l 100ch | — |
 | task-description | tracker task text (`tracker create -Spec`; Items, doc links, the kit table uncounted) | Problem, Goal, Items, Acceptance, Links | 200w each:6b | link |
-| comment-deploy | a deploy record (+ the batched ask under `deploy.trigger` ask) | env, MRs (merge order), who said deploy, result | 8l 120w | link |
+| qa-result | QA result comment (`pokey.ps1 finalize`) | one line: icon, env, date, pass of n, fails, untested, [Bug], evidence | 1l 120w | — |
+| watch-<env> | watchy's comment on a known signature | counts vs baseline, window, sample, query | 8l 120w | evidence |
+| milestone | parent task milestone (`track rollup`) | `All <n> subtasks merged / deployed / closed` | 1l 30w | — |
 | decisions | a task's Decisions checklist | `decide publish`: `<id> · <question> → <answer> · <by> <MM-dd>`, open unresolved | 80l 600ch | — |
 | decision-request | a decision the owner makes | the "Decision request" template | 120w 4b | options recommended |
 | kit-report | supervise report, retro, lead notes, resume brief | `# <title>`, a `**Result:**` line, `##` sections, tables for like items | prose:400w 130ch | — |
@@ -145,4 +147,9 @@ Before it: stop every Monitor and background shell you started (by its id; super
 - **checky**: `{ "role": "checky", "summary": ["<a line per package>"], "report": "<lead: run report link>", "rule": "<result rule applied>",
   "results": "<results.json path>" }`
 - **kitty**: `{ "role": "kitty", "branch", "commits": [], "fixed": 0, "proposed": 0, "ask": 0, "report": "<path>", "next": [] }`
+- keys of the rest (their agent file says what each holds):
+  briefy `specs brief contracts areas order impact openQuestions launchArgs messaged decisions` · datay `items leftovers decisions` ·
+  opsy `env mrs shape prechecks verify recorded inTest rollback watch` · rechy `answer findings recommendation confidence unread
+  decisions` · vidy `answer timeline steps errors proof confidence gaps index frames tokens` · watchy `env window baseline sources
+  signatures bugs comments escalation nextWindow`
 - any other: `{ "role", "agent", "result": "<one line>", "links": [], "next": [] }`

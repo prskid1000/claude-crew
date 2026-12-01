@@ -60,6 +60,27 @@ $env:FAKE_RAN = Join-Path $root 'ran.txt'; Set-Content (Join-Path $kc 'tests/kit
 git -C $kc commit -qam 'test: fake runner'; $hd = git -C $kc rev-parse HEAD; $snap = $env:KIT_TESTS_SNAPSHOT; Remove-Item Env:KIT_TESTS_SNAPSHOT
 $pr = "refs/heads/main $hd refs/heads/main $base" | pwsh @np (Join-Path $kc 'skills/bossy/bossy.ps1') prepush 2>&1 | Out-String; $prc = $LASTEXITCODE
 Expect "kit-admin: prepush to main runs no kit tests, passes a clean push ($prc)" ($prc -eq 0 -and -not (Test-Path $env:FAKE_RAN) -and $pr -notmatch 'TESTS')
+# impact gate (kit/* branch): no receipt -> commit refused; flow --impact writes one with the staged blob -> the gate passes; a push to
+# main needs a pass record of its tree per receipt area; KIT_IMPACT_OK must name a decision, then passes and is logged
+$Ob = Join-Path $kc 'skills/bossy/bossy.ps1'; $igF = 'skills/bossy/kit-admin.md'; git -C $kc checkout -q -b kit/gate
+'gate edit' | Add-Content (Join-Path $kc $igF); git -C $kc add -- $igF; $igB = "$(git -C $kc rev-parse ":$igF")".Trim()
+$ig1 = pwsh @np $Ob precommit 2>&1 | Out-String
+$igR = & $py -X utf8 $KT flow $kc --impact $igF 2>&1 | Out-String; $igRf = Join-Path (TkPath $kc work) 'impact/kit-gate.json'
+$ig2 = pwsh @np $Ob precommit 2>&1 | Out-String
+Expect "kit-admin: impact gate refuses a staged file with no receipt, passes once flow --impact wrote it ($(($igR -split "`n" -match '^receipt') -join ''))" ($ig1 -match 'impact gate:[\s\S]*no impact receipt for 1 commit file\(s\).+kit-admin\.md' -and (Get-Content $igRf -Raw) -match [regex]::Escape($igB) -and $ig2 -notmatch 'impact gate')
+git -C $kc commit -qm 'docs: gate edit'; $igH = "$(git -C $kc rev-parse HEAD)".Trim(); $igT = "$(git -C $kc rev-parse 'HEAD^{tree}')".Trim(); $igBase = "$(git -C $kc rev-parse HEAD~1)".Trim()
+Set-JsonFile $igRf @{ receipts = @(@{ files = @{ $igF = $igB }; areas = @('kit-admin') }) }
+$igPush = { "refs/heads/kit/gate $igH refs/heads/main $igBase" | pwsh @np $Ob prepush 2>&1 | Out-String }
+$ip1 = & $igPush; $ip1c = $LASTEXITCODE; $igLog = Join-Path (TkPath $kc logs -Create) 'kit-tests-areas.jsonl'
+# a pass of the base tree (its kit-admin.md differs: mapped to kit-admin) never counts; one differing only in an unmapped file does
+$env:GIT_INDEX_FILE = Join-Path $root 'ig.index'; git -C $kc read-tree $igH; $igX = 'x' | git -C $kc hash-object -w --stdin; git -C $kc update-index --add --cacheinfo "100644,$igX,other.txt"; $igO = "$(git -C $kc write-tree)".Trim(); Remove-Item Env:GIT_INDEX_FILE
+Add-Content $igLog (@{ tree = "$(git -C $kc rev-parse "$igBase^{tree}")".Trim(); areas = @{ 'kit-admin' = 'pass' } } | ConvertTo-Json -Compress); $ip5 = & $igPush; $ip5c = $LASTEXITCODE
+Add-Content $igLog (@{ tree = $igO; areas = @{ 'kit-admin' = 'pass' } } | ConvertTo-Json -Compress); $ip2 = & $igPush; $ip2c = $LASTEXITCODE
+Remove-Item $igLog; $env:KIT_IMPACT_OK = 'dec-none'; $ip3 = & $igPush; $ip3c = $LASTEXITCODE
+'{}' | Set-Content (Join-Path (TkPath $kc decisions -Create) 'dec-gate.json'); $env:KIT_IMPACT_OK = 'dec-gate'; $ip4 = & $igPush; $ip4c = $LASTEXITCODE; Remove-Item Env:KIT_IMPACT_OK
+$igG = @(Get-ChildItem (TkPath $kc audit) -Recurse -Filter guard.jsonl -ErrorAction SilentlyContinue | Get-Content) -match 'kit-impact-ok.+dec-gate'
+Expect "kit-admin: impact gate push: an area with no green run of the tree (or of one differing in its files) refused, a pass of a tree differing elsewhere lets it go; KIT_IMPACT_OK needs a decision, logged ($ip1c $ip5c $ip2c $ip3c $ip4c)" ($ip1c -eq 1 -and $ip5c -eq 1 -and $ip1 -match 'no green kit-tests run of this tree for area\(s\) kit-admin' -and $ip2c -eq 0 -and $ip3c -eq 1 -and $ip3 -match 'KIT_IMPACT_OK=dec-none names no decision' -and $ip4c -eq 0 -and $igG.Count -eq 1)
+git -C $kc checkout -q main; git -C $kc branch -qD kit/gate
 # weekly (kitTests.fullEveryDays): idle + no green full run within the days -> one detached full run; read once; one try a day;
 # a green run within the week -> none; a week old -> due again (catch-up), unless the tree is green-stamped (unchanged kit); health names the last green and the last run
 $nf = Join-Path $root 'weekly.ps1'; Set-Content $nf @'

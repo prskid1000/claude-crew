@@ -776,7 +776,7 @@ def target_of(worktree):
 
 
 # ---- MR: open a merge / pull request
-MR_SECTIONS = tuple(f'## {s}' for s in cfg('mr.sections', ['Summary', 'Changes', 'How tested', 'Risks', 'Links']))  # templates.md "MR spec"
+MR_SECTIONS = ('## Summary', '## Changes', '## How tested', '## Risks', '## Links')  # templates.md "MR spec"; render_mr_body writes them (no mr.sections key)
 FOOTER = str(cfg('mr.footer', '') or '')   # a line every MR body ends with (default none)
 
 
@@ -2573,7 +2573,14 @@ def spec_gaps(s, kind):
 # templates.md "Final reports": each role's JSON keys in reading order (others: the generic shape)
 REPORT_KEYS = {'devy': ('mrs', 'localTest', 'doc', 'done', 'deferred', 'needsDecision', 'seed', 'hooks', 'disputes'),
                'revy': ('findings',), 'checky': ('summary', 'report', 'rule', 'results'),
-               'kitty': ('branch', 'commits', 'fixed', 'proposed', 'ask', 'report', 'next'), '*': ('result', 'links', 'next')}
+               'kitty': ('branch', 'commits', 'fixed', 'proposed', 'ask', 'report', 'next'),
+               'briefy': ('specs', 'brief', 'contracts', 'areas', 'order', 'impact', 'openQuestions', 'launchArgs', 'messaged', 'decisions'),
+               'datay': ('items', 'leftovers', 'decisions'),
+               'opsy': ('env', 'mrs', 'shape', 'prechecks', 'verify', 'recorded', 'inTest', 'rollback', 'watch'),
+               'rechy': ('answer', 'findings', 'recommendation', 'confidence', 'unread', 'decisions'),
+               'vidy': ('answer', 'timeline', 'steps', 'errors', 'proof', 'confidence', 'gaps', 'index', 'frames', 'tokens'),
+               'watchy': ('env', 'window', 'baseline', 'sources', 'signatures', 'bugs', 'comments', 'escalation', 'nextWindow'),
+               '*': ('result', 'links', 'next')}   # templates.md "Final reports" (devtools.tests: every role there has a row)
 
 
 def render_report(s):
