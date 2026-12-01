@@ -27,7 +27,7 @@ a non-kit dir).
 
 Sections: L43 paths · L140 state · L188 the one name normaliser (owner 2026-11-25) · L367 kitlog · L496 load · L1065 lint ·
   L1493 lint command · L1807 audit · L1960 registry · L2021 runOn · L2080 tools · L2168 parity · L2862 arch lint · L3183 prose ·
-  L3292 code · L3484 sections · L3616 budget · L3637 migrate · L3846 plugins · L4010 state lint · L4198 main
+  L3292 code · L3485 sections · L3617 budget · L3638 migrate · L3847 plugins · L4011 state lint · L4199 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -3324,7 +3324,8 @@ def code_findings(kind, text, target=None):
     if n >= CODE_MAX[val]:
         out.append(f'code {val} ({where}): {n} code-looking line(s) (SQL, `;` ends, braces, deep indents): {hint}')
     for sp in re.findall(r'`([^`\n]+)`', '\n'.join(lines)):
-        if len(sp) > 80 or (val == 'none' and CODE_LINE.match(sp)):
+        codey = CODE_LINE.match(sp) or re.search(r'[;{}=$]|^\s*(?:&|pwsh|python|node|git|npm|npx|curl|java|mvn|gradle|docker)\b', sp)   # a quoted sentence is no code
+        if (len(sp) > 80 and codey) or (val == 'none' and CODE_LINE.match(sp)):
             out.append(f'code {val} ({where}): inline `{sp[:40]}`: {f"{len(sp)} chars (names, one-line commands <= 80)" if len(sp) > 80 else "a statement, not a name"}: {hint}')
             break
     return out
