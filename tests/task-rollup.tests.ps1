@@ -248,5 +248,19 @@ $mv = { param($key) "$(@($ml | Where-Object { "$_" -like "${key}:*" })[0])".Subs
 Expect "track links: dry run lists only tasks tracked within -Since that have MRs, writes nothing ($(& $mv 'dry'))" ((& $mv 'dry') -match '^MRLINKS \S+: would link api-repo!7, web-repo!3\|track links: 1 task\(s\) to link \(dry run' -and (& $mv 'same') -notmatch 'kit:mrs')
 Expect "track links -Apply: one MRs line after the doc lines, owner text kept; a second run writes nothing; older tasks only by a wider -Since ($(& $mv 'desc') | $(& $mv 'again'))" ((& $mv 'desc') -match '^\*\*Testing doc \(human\):\*\* \[open\]\(https://h\)\\n\\n<!-- kit:mrs -->\\n\*\*MRs:\*\* \[api-repo!7\]\(https://git\.test/[^)]*api-repo/-/merge_requests/7\) · \[web-repo!3\]\([^)]+/3\)\\n<!-- /kit:mrs -->\\n\\nThe owner''s words\.$' -and
   (& $mv 'again') -match '^\|MRLINKS \S+: would link api-repo!2\|track links: 1 task' -and (& $mv 'old') -eq 'Old words.')
+# track markers: a tracker that shows HTML comments as text (caps linkMarkers, ClickUp: \<!--) -> zero-width links; reads stay plain
+$mk = Invoke-PsTest markers @'
+$env:KIT_TRACKER_TYPE = 'none'; . $args[0]; . $args[1]; $ErrorActionPreference = 'Stop'; $KitAdapters['tracker']['none'].caps = @{ linkMarkers = $true }
+$raw = "**Spec:** open`n`n\<!-- kit:mrs -->`n**MRs:** a!1`n\<!-- /kit:mrs -->`n`nA person's \<!-- note --> words."
+$t = (__TrA 'create' @{ name = 'Old'; description = $raw }).id; $p = (__TrA 'create' @{ name = 'Plain'; description = 'no markers' }).id
+Update-KitTaskIndex $t { param($x) $x.track = @{ task = $t } }; Update-KitTaskIndex $p { param($x) $x.track = @{ task = $p } }; "ids:$t|$p"
+"read:$((Get-TrackerTask $t).description -replace "`n", '\n')"; "dry:$(@(Invoke-KitTaskMarkers) -join '|')"; "same:$((__TrA 'view' @{ id = $t }).description -ceq $raw)"
+"app:$(@(Invoke-KitTaskMarkers -Apply) -join '|')"; "stored:$((__TrA 'view' @{ id = $t }).description -replace "`n", '\n')"
+"plain:$((Get-TrackerTask $t).description -replace "`n", '\n')"; "again:$(@(Invoke-KitTaskMarkers -Task $t) -join '|')"
+'@ @((Join-Path $k 'skills/crafty/crafty.ps1'), $ad)
+$mm = { param($key) "$(@($mk | Where-Object { "$_" -like "${key}:*" })[0])".Substring($key.Length + 1) }; $mt, $mp = (& $mm 'ids') -split '\|'
+$mPlain = '^\*\*Spec:\*\* open\\n\\n<!-- kit:mrs -->\\n\*\*MRs:\*\* a!1\\n<!-- /kit:mrs -->\\n\\nA person''s \\<!-- note --> words\.$'
+Expect "track markers: reads give plain markers; dry run lists the escaped task only, writes nothing ($(& $mm 'dry'))" ((& $mm 'read') -match $mPlain -and (& $mm 'dry') -match "MARKERS ${mt}: would rewrite 2 marker" -and (& $mm 'dry') -notmatch "MARKERS ${mp}:" -and (& $mm 'same') -eq 'True')
+Expect "track markers -Apply: marker lines -> zero-width links, a person's comment and text kept, reads plain, a rerun finds nothing ($(& $mm 'stored'))" ((& $mm 'app') -match "MARKERS ${mt}: rewritten" -and (& $mm 'stored') -cmatch '^\*\*Spec:\*\* open\\n\\n\[\u200B\]\(https://kit\.invalid/m/kit%3Amrs\)\\n\*\*MRs:\*\* a!1\\n\[\u200B\]\(https://kit\.invalid/m/%2Fkit%3Amrs\)\\n\\nA person''s \\<!-- note --> words\.$' -and (& $mm 'plain') -match $mPlain -and (& $mm 'again') -match '^track markers: 0 task\(s\) to rewrite .* of 1$')
 Remove-TestKit $k
 Complete-Tests

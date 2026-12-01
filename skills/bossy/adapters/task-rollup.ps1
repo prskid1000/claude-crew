@@ -9,6 +9,7 @@ dot-sourced by bossy.ps1 (skills/bossy/adapters/).
   bossy.ps1 track forget-item -Task <id> -Item <code>[,<code>]   items deleted on the tracker stay deleted (task state itemsDropped)
   bossy.ps1 track links -Task <id> | [-Since 7d] [-Apply]   a task's tracked MRs as one line of its description's links block
     (<!-- kit:mrs -->, after the doc lines; track add, devtools.py merge / finish write it); no -Task: a dry-run list unless -Apply
+  bossy.ps1 track markers [-Task <id>] [-Apply]   old kit markers shown as text (ClickUp: \<!--) -> the tracker's hidden form; dry run unless -Apply
 Reads: task state (.state/tasks: track), the git host (Invoke-HostVerb mr.get / mr.url; merged MRs cached for good),
 the deploy log, the tracker (parent + its subtasks, one view per read). Writes (tracker adapter, only on a diff): the parent
 description between <!-- kit:delivery --> / <!-- kit:triage --> markers, the parent's "Items" checklist (one per subtask, crafty adapters/task-items.ps1
@@ -18,7 +19,7 @@ An item ticks only when done: its MRs merged, no open fix-round MR naming it, no
 an area not delivered); else unticked with ' · <reason>'; checklists are pruned of stale kit lines and repeats.
 Every subtask closed: the rollup closes the parent, one comment links the subtasks; a reopened parent rolls up again.
 No read while nothing local changed and track.rollupMinutes (30) has not passed: an unchanged run makes 0 calls.
-Sections: L26 triage · L75 render · L147 rollup · L260 items · L314 mrlinks · L341 close
+Sections: L27 triage · L76 render · L148 rollup · L261 items · L315 mrlinks · L341 markers · L356 close
 Exit codes: 0 ok · 1 no item table in -From · 2 usage.
 #>
 #Requires -Version 7
@@ -336,6 +337,20 @@ function Invoke-KitTaskMrLinks([string]$Task, [string]$Since = '7d', [switch]$Ap
     $r = Update-KitTaskMrLinks "$id" -DryRun:(-not $Apply); if ($r) { $r; $n++ }
   }
   "track links: $n task(s) $(if ($Apply) { 'linked' } else { 'to link (dry run; -Apply writes)' }) since $Since"
+}
+# ---- markers: old kit markers a tracker shows as text (\<!-- kit:x -->) -> its own form (lib.ps1 ConvertTo-KitTrackerMarkers); only marker lines change
+function Update-KitTaskMarkers([string]$Task, [switch]$DryRun) {
+  Clear-TrackerMemo $Task; $t = Get-TrackerTask $Task; if (-not $t.name) { return "MARKERS ${Task}: tracker read failed, nothing written" }
+  $raw = if ($null -ne $t.descriptionRaw) { "$($t.descriptionRaw)" } else { "$($t.description)" }
+  if ((ConvertTo-KitTrackerMarkers "$($t.description)") -ceq $raw) { return '' }
+  if ($DryRun) { return "MARKERS ${Task}: would rewrite $(@([regex]::Matches($raw, '<!-- /?kit:')).Count) marker(s)" }
+  try { $null = Set-TrackerDescription $Task "$($t.description)" -Resolved; "MARKERS ${Task}: rewritten" } catch { "MARKERS ${Task}: FAILED $("$_".Split("`n")[0])" }
+}
+# every task the kit tracks (-Task: one); -Apply writes, else a dry-run list
+function Invoke-KitTaskMarkers([string]$Task, [switch]$Apply) {
+  $ids = if ($Task) { @($Task) } else { @((Read-KitTracking).tasks.Keys | Sort-Object) }; $n = 0; $bad = 0
+  foreach ($id in $ids) { $r = Update-KitTaskMarkers "$id" -DryRun:(-not $Apply); if ($r) { $r; if ($r -match 'FAILED|read failed') { $bad++ } else { $n++ } } }
+  "track markers: $n task(s) $(if ($Apply) { 'rewritten' } else { 'to rewrite (dry run; -Apply writes)' }) of $($ids.Count)$(if ($bad) { ", $bad failed" })"
 }
 
 # ---- close: every subtask in the tracker's closed status -> the rollup closes the parent; one comment links the subtasks

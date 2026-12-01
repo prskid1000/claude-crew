@@ -28,7 +28,7 @@ function __TrClickupWorkspace([string]$Verb) {
 # comments: the CLI posts plain text (Markdown shows as typed) -> lib.ps1 ConvertTo-KitPlainText; descriptions render Markdown
 # adapter:tracker/clickup: clickup CLI
 Register-KitAdapter 'tracker' 'clickup' @{
-  'caps' = @{ checklist = $true; subtasks = $true; commentEdit = $true; commentDelete = $true; statuses = $true; move = $true; attach = $true; dependencies = $true; labels = $true; tagPrune = $true }
+  'caps' = @{ checklist = $true; subtasks = $true; commentEdit = $true; commentDelete = $true; statuses = $true; move = $true; attach = $true; dependencies = $true; labels = $true; tagPrune = $true; linkMarkers = $true }   # linkMarkers: it escapes <!-- to visible \<!-- (lib.ps1 ConvertTo-KitTrackerMarkers)
   # waits on (REST v2 dependency: task_id waits on depends_on); on = ids to add (missing only); returns what it waits on now
   'dependencies' = { param($a)
     $have = @(@((__TrJson (__TrCli 'clickup' @('task', 'view', $a.id, '--json'))).dependencies) | Where-Object { "$($_.task_id)" -eq $a.id } | ForEach-Object { "$($_.depends_on)" })

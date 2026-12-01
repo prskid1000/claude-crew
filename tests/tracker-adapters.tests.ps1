@@ -169,6 +169,10 @@ $global:log.Clear(); $nl = try { @(Get-TrackerTasks '' inTest 3>$null); 'no thro
 $__cfg | Add-Member trackerLists L9, L9; $tl = Get-TrackerTasks '' inTest; $__cfg.trackerLists = ''
 $pass = $nl -match 'tracker list needs -List <id>' -and !$nlc -and "$($tl.id)" -eq 'C3' -and @($global:log -match 'task list').Count -eq 1; if (-not $pass) { $global:failed++ }
 "$(if ($pass) { 'PASS' } else { 'FAIL' }) tracker clickup: list without -List / tracker.list stops before the CLI ($nl), or lists trackerLists"
+$global:fx.Insert(0, 'task view M1', '{"id":"M1","name":"Old","status":{"status":"open"},"list":{"id":"L9"},"markdown_description":"Spec\n\n\\<!-- kit:mrs -->\n**MRs:** a!1\n\\<!-- /kit:mrs -->"}'); $global:fx['task edit M1'] = '{}'; $global:log.Clear()
+$mv = try { Clear-TrackerMemo M1; $m1 = Get-TrackerTask M1; $null = Set-TrackerDescription M1 "$($m1.description)" -Resolved; "$($m1.description)" } catch { "error: $_" }; $me = @($global:log -match '^task edit M1') -join ''
+$pass = $mv -ceq "Spec`n`n<!-- kit:mrs -->`n**MRs:** a!1`n<!-- /kit:mrs -->" -and $me -cmatch '\[\u200B\]\(https://kit\.invalid/m/kit%3Amrs\)\n\*\*MRs:\*\* a!1\n\[\u200B\]\(https://kit\.invalid/m/%2Fkit%3Amrs\)$' -and $me -notmatch '<!--'; if (-not $pass) { $global:failed++ }
+"$(if ($pass) { 'PASS' } else { 'FAIL' }) tracker clickup: escaped kit markers (\<!--) read back plain; written as hidden zero-width links ($me)"
 $f = Join-Path ([IO.Path]::GetTempPath()) "clickup-body-$PID.md"; 'body text' | Set-Content $f
 Initialize-KitTracker -Type clickup -DryRun
 $out = Add-TrackerComment 12 $f 6>&1 | Out-String; Remove-Item $f
