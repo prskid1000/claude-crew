@@ -1107,7 +1107,7 @@ function Add-NewDefects($st, [object[]]$defects) {
   $h = (Get-KitHash ($RunDir.ToLower()) SHA256).Substring(0, 16)
   $mx = [Threading.Mutex]::new($false, "Global\kit-bugs-$h")
   $own = $true; $swl = [Diagnostics.Stopwatch]::StartNew(); try { $own = $mx.WaitOne(1000 * [int](Get-KitParam 'qa.bugsLockSec')) } catch [Threading.AbandonedMutexException] { $own = $true }   # abandoned = ours now
-  Add-KitParamElapsed 'qa.bugsLockSec' $swl -Failed:(-not $own)
+  if (-not $own -or $swl.Elapsed.TotalSeconds -ge 1) { Add-KitParamElapsed 'qa.bugsLockSec' $swl -Failed:(-not $own) }   # an uncontended lock says nothing
   if (-not $own) { $mx.Dispose(); throw "bugs.json of $RunDir is locked by another finalize for $(Get-KitParam 'qa.bugsLockSec') s (qa.bugsLockSec): re-run finalize -Code $Code" }
   try {
     $f = "$RunDir/bugs.json"
@@ -1222,7 +1222,7 @@ function Resolve-Outcome($rec, $st, [int]$pend) {
 $fh = (Get-KitHash ($RunDir.ToLower()) SHA256).Substring(0, 16)
 $fmx = [Threading.Mutex]::new($false, "Global\kit-finalize-$fh")
 $fOwn = $true; $swf = [Diagnostics.Stopwatch]::StartNew(); try { $fOwn = $fmx.WaitOne(1000 * [int](Get-KitParam 'qa.finalizeLockSec')) } catch [Threading.AbandonedMutexException] { $fOwn = $true }
-Add-KitParamElapsed 'qa.finalizeLockSec' $swf -Failed:(-not $fOwn)
+if (-not $fOwn -or $swf.Elapsed.TotalSeconds -ge 1) { Add-KitParamElapsed 'qa.finalizeLockSec' $swf -Failed:(-not $fOwn) }   # an uncontended lock says nothing
 if (-not $fOwn) { $fmx.Dispose(); throw "another finalize of $RunDir held the tracker step for $(Get-KitParam 'qa.finalizeLockSec') s (qa.finalizeLockSec): re-run finalize -Code $Code" }
 function Save-Fin { Write-KitAtomic $fin ($out | ConvertTo-Json -Depth 6) }
 try {

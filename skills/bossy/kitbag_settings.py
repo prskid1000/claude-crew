@@ -99,9 +99,11 @@ def catalog(kit=None):
         elif unit == '%':
             lo, hi = 0 if lo is None else lo, 100 if hi is None else hi
         how, d = sp.get('how', ''), _num(sp.get('default')) or 0
-        hi = _num(sp.get('cap')) if sp.get('cap') else hi
         rule = ' '.join(f'{x}={sp[x]}' for x in ('q', 'k', 'up', 'down', 'min', 'safe') if x in sp)
-        clamp = f'{_num(sp.get("floor")) if sp.get("floor") else _num(round(d / 4, 3))}..{hi if hi is not None else 4 * d}{" (owner cap)" if sp.get("cap") else ""}'
+        # the learner's range (lib.ps1 Get-KitParamClamp); the owner's own value may sit outside it
+        top = _num(sp.get('ceil')) or (min(100, 4 * d) if unit == '%' else 1 if d <= 1 and (unit in ('ratio', 'share') or sp.get('src') == 'share') else 4 * d)
+        top = min(top, _num(sp['cap'])) if sp.get('cap') else top
+        clamp = f'{_num(sp.get("floor")) if sp.get("floor") else _num(round(d / 4, 3))}..{_num(top)}{" (owner cap)" if sp.get("cap") else ""}'
         out[key] = {'key': key, 'origin': 'param', 'base': 'number', 'default': _num(sp.get('default')), 'modes': None, 'min': lo, 'max': hi, 'unit': unit,
                     'doc': (f'owner-set ({sp.get("tier", "fixed")})' if how == 'config' else f'learned: rule {how} {rule}'.rstrip() + f'; source {sp.get("src", "-")}; '
                             f'window {_num(sp.get("win")) or PARAM_WINDOWS.get(sp.get("tier"), 90)} d ({sp.get("tier", "-")}); clamp {clamp}; a value here pins it') + (f', {unit}' if unit else ''),
