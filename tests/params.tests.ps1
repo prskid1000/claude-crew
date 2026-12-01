@@ -273,7 +273,7 @@ $swF = & $py -X utf8 $swKb settings reset steps.buildy.debate 2>&1; $swJ2 = Get-
 Expect "settings set / reset: written in place, keys kept, .bak backup, log; class b advisory needs a word (ui = owner), a bad value refused; reset finds the key's layer ($swA | $swB | $swD | $swF)" (
   $swJ.steps.buildy.debate -eq 'off' -and $swJ.steps.buildy.review -eq 'advisory' -and $swBc -eq 0 -and $swCc -eq 2 -and $swDc -eq 1 -and $swJ.steps.byKind.doc.'steps.buildy.local.rounds' -eq 0 -and
   $null -eq $swJ2.steps.buildy.debate -and (@($swKeys0 | Where-Object { $_ -notin @($swJ2.PSObject.Properties.Name) }).Count -eq 0) -and (Test-Path "$swCf.bak") -and $swLog.Count -ge 3)
-# settings catalog: facets + controls metadata (STEP-META), filters, default layer; settings open is gone
+# settings catalog: facets + controls metadata (STEP-META), filters, default layer; settings open prints a pointer
 $spPy = Join-Path (Kd) 'panel.py'; Set-Content $spPy @'
 import json, os, sys; sys.path.insert(0, sys.argv[1] + '/skills/bossy'); import kitbag as kb
 st = kb.plugin('settings'); k = sys.argv[1]; fr = st.facet_rules(k)
@@ -297,10 +297,10 @@ st.write_key(st.layer_file('personal'), 'models.local.token', 'sk-live-x'); prin
 print('open:' + str(st.cmd_settings(['open'])) + '|' + str(hasattr(st, 'serve')))
 '@
 $spOut = @(& $py -X utf8 $spPy $k 2>&1 | ForEach-Object { "$_" })
-Expect "settings panel: every key has facets (STEP-META 0); a control per type; an unmatched key has no audience ($($spOut -match '^(meta|ctl|facet):' -join ' / '))" (
+Expect "settings catalog: every key has facets (STEP-META 0); a control per type; an unmatched key has no audience ($($spOut -match '^(meta|ctl|facet):' -join ' / '))" (
   $spOut -contains 'meta:0' -and $spOut -contains 'ctl:toggle,segmented,dropdown,slider,duration,port,number,map,order,chips,json,url,template,path,text,toggle,range' -and $spOut -contains 'facet:|policy')
 Expect "settings: one default per key (registry; the example shows a shape only), a docs-only example object is no key; explain shows the registry default ($($spOut -match '^dup:'))" ($spOut -contains 'dup:0|True|False|None|10|10|4')
-Expect "settings panel: AND across facets, OR within; layer = any layer setting it; default layer personal, machine for a machine key or where it lives ($($spOut -match '^(match|layer|pers):' -join ' / '))" (
+Expect "settings catalog: AND across facets, OR within; layer = any layer setting it; default layer personal, machine for a machine key or where it lives ($($spOut -match '^(match|layer|pers):' -join ' / '))" (
   $spOut -contains 'match:q1d1,d1,q1,q1,' -and $spOut -contains 'layer:personal|machine|machine' -and $spOut -contains 'pers:0|always')
 Expect "settings set refuses class c, a secret, a bad port, a wrong type, org without an org clone, a param outside floor..ceil; explain hides a secret; remotes compare across URL forms ($($spOut -match '^(refuse|hide):' -join ' / '))" ($spOut -contains 'refuse:1|1|1|1|1|1' -and $spOut -contains 'hide:False|True')
 Expect "settings open: no server (owner 2026-12-01): one line pointing to the dashboard, exit 0 ($($spOut -match '^open:'))" ($spOut -contains 'open:0|False')
