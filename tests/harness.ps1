@@ -149,7 +149,7 @@ function New-TestKit([string]$name) {
     $d = Join-Path $k (Split-Path $f); New-Item -ItemType Directory -Force $d | Out-Null; $to = Join-Path $d (Split-Path $f -Leaf)
     $sf = if ($f -notin $TestKitWrites -and $f -notin $TestKitFiles) { Get-TestSnapshotFile $f }   # an area's own files: copied (areas copy over them)
     if ($sf -and -not (Test-Path -LiteralPath $to)) { try { $null = New-Item -ItemType HardLink -Path $to -Target $sf -ErrorAction Stop; continue } catch { } }
-    Copy-Item (Join-Path $src $f) $d -Force
+    Copy-TestSourceFile $f $to
   }
   $k
 }
