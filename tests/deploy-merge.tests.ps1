@@ -186,7 +186,8 @@ $rxPg = '(?m)^PAGE  \d+ task\(s\) left in this sweep \(page 1, 1 done; cursor in
 $cfa = Join-Path (Get-KitPath deploys) 'intest-cursor-all-dry.json'; $cf0 = Get-Content $cfa -Raw; $null = Invoke-MarkInTest -Task old3 | Out-String; "keep:$((Get-Content $cfa -Raw) -eq $cf0)"   # a -Task run keeps the pages
 # -Tasks (alias): only those, no trackerLists read
 $gkvO = ${function:Get-KitValue}; ${function:Get-KitValue} = { param($kk, $dd) if ($kk -eq 'trackerLists') { @('L1') } else { & $gkvO $kk $dd } }; function Get-TrackerOwner { 'me' }; function Get-TrackerTasks { $script:listed++; @() }
-$script:listed = 0; $script:viewed = @(); $tsq = Invoke-Deploy intest -Tasks old3 | Out-String; "tasks:$($script:listed -eq 0 -and ($script:viewed -join ',') -eq 'old3' -and $tsq -match 'SKIP  old3')"; ${function:Get-KitValue} = $gkvO
+$curN = { @(Get-ChildItem (Get-KitPath deploys) -Filter 'intest-cursor-*' | ForEach-Object { "$($_.Name)$($_.LastWriteTimeUtc.Ticks)" }) -join ',' }; $cuB = & $curN
+$script:listed = 0; $script:viewed = @(); $tsq = Invoke-Deploy intest -Tasks old3 | Out-String; "tasks:$($script:listed -eq 0 -and ($script:viewed -join ',') -eq 'old3' -and $tsq -match 'SKIP  old3' -and (& $curN) -eq $cuB)"; ${function:Get-KitValue} = $gkvO
 # a tracker with no promoted / review role (tracker.statuses.<role> null): merged work waits in inProgress, the source role
 function Test-TrackerStatusOff($s) { $s -in 'promoted', 'review' }; $tq2 = Invoke-MarkInTest -Task old3 | Out-String; "minimal:$($tq2 -notmatch 'SKIP  old3  status')"
 '@

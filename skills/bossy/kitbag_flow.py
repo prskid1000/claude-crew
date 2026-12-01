@@ -1832,21 +1832,25 @@ def key_areas(kit, texts, path, mb, cap):
     return picked, why
 
 DOC_NAME = r'(?:(?:[\w.-]+/)*[\w.-]+\.md(?:#[\w-]+)?|\b(?:README|AGENTS|ROUTER|LESSONS|SETUP|CLAUDE|STATE)\b)'
-POINTER = re.compile(r'\[[^\]\n]*\]\([^)\n]*\)|' + DOC_NAME + r'''(?:[ \t]*,?[ \t]*("{1,2}|')[^"'\n]{1,60}\1|[ \t]+[A-Z][\w-]*(?:[ \t]+[a-z][\w-]*){0,2})*''')
+POINTER = re.compile(r'\[[^\]\n]*\]\((?:https?://|#|[\w./-]+\.md)[^)\n]*\)|' + DOC_NAME + r'''(?:[ \t]*,?[ \t]*("{1,2}|')[^"'\n]{1,60}\1|[ \t]+[A-Z][\w-]*(?:[ \t]+[a-z][\w-]*){0,2})*''')
+PATH_LIT = re.compile(r'''(["'])(?:[\w./-]+/)?[\w.-]+\.md\1''')   # a doc path as a whole string literal: code opens that file
 
-def pointer_edit(kit, mb, path):
-    """The pointers (markdown links, doc names with their quoted or titled section) a diff changes when it changes nothing else
-    (each changed line equals its old side once they are masked), else None."""
-    out = git(kit, '-c', 'core.quotepath=off', 'diff', '-U0', '--no-renames', mb, '--', path)[1] if mb else ''
-    old = [ln[1:] for ln in out.split('\n') if ln.startswith('-') and not ln.startswith('---')]
-    new = [ln[1:] for ln in out.split('\n') if ln.startswith('+') and not ln.startswith('+++')]
-    def bare(x):   # pointers out (with up to 2 words after one, an emptied bracket or separator), spacing collapsed
-        s = re.sub(r'\(\s*[;,]?\s*\)|\s*[;,]\s*(?=\))', '', re.sub(r'\x00(?:[ \t]+[a-z][\w-]*){0,2}', '', POINTER.sub('\x00', x)))
-        return re.sub(r'\s+([:;,.)])', r'\1', re.sub(r'\s+', ' ', s)).strip()
-    mask = lambda ls: sorted(bare(x) for x in ls)
-    if not new or len(old) != len(new) or mask(old) != mask(new):
+def pointer_bare(x):
+    """A line with its pointers out (with up to 2 words after one, an emptied bracket or separator), spacing collapsed."""
+    s = re.sub(r'\(\s*[;,]?\s*\)|\s*[;,]\s*(?=\))', '', re.sub(r'\x00(?:[ \t]+[a-z][\w-]*){0,2}', '', POINTER.sub('\x00', x)))
+    return re.sub(r'\s+([:;,.)])', r'\1', re.sub(r'\s+', ' ', s)).strip()
+
+def pointer_lines(old, new):
+    """The pointers old -> new lines change when they change nothing else (a doc path literal is code: None), else None."""
+    if not new or len(old) != len(new) or any(PATH_LIT.search(x) for x in old + new) or sorted(map(pointer_bare, old)) != sorted(map(pointer_bare, new)):
         return None
     return {m.group(0) for x in old + new for m in POINTER.finditer(x)}
+
+def pointer_edit(kit, mb, path):
+    """pointer_lines of path's diff since mb."""
+    out = git(kit, '-c', 'core.quotepath=off', 'diff', '-U0', '--no-renames', mb, '--', path)[1] if mb else ''
+    return pointer_lines([ln[1:] for ln in out.split('\n') if ln.startswith('-') and not ln.startswith('---')],
+                         [ln[1:] for ln in out.split('\n') if ln.startswith('+') and not ln.startswith('+++')])
 
 def pick_areas(kit, data, texts, path, mb, r=None):
     """([area], [why line]) to run for one changed file: the areas naming it or its graph neighbours (impact depth 1); a hub (more than
