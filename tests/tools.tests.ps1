@@ -38,7 +38,7 @@ Remove-Item $pcRoot -Recurse -Force -ErrorAction SilentlyContinue
 $k = New-TestKit 'tools-git'; $tg = Join-Path (Kd) 'tg/ws/.claude'
 foreach ($sub in 'skills/bossy', 'skills/crafty', 'agents') { New-Item -ItemType Directory -Force (Join-Path $tg $sub) | Out-Null }
 Copy-Item (Join-Path $src 'skills/bossy/*.py'), (Join-Path $src 'skills/bossy/*.json') (Join-Path $tg 'skills/bossy/'); Copy-Item (Join-Path $src 'skills/crafty/kit.example.json') (Join-Path $tg 'skills/crafty/')
-Copy-Item (Join-Path $src 'agents/devy.md') (Join-Path $tg 'agents/'); Copy-Item (Join-Path $src '.gitattributes') $tg
+Copy-TestSourceFile 'agents/devy.md' (Join-Path $tg 'agents/devy.md'); Copy-Item (Join-Path $src '.gitattributes') $tg
 Set-Content (Join-Path $tg 'AGENTS.md') 'x'; Set-Content (Join-Path $tg '.gitignore') "*.local.*`n.runtime/`n.state/`n__pycache__/"
 git -C $tg init -q -b main; git -C $tg add -A; git -C $tg -c user.email=t@t -c user.name=t commit -qm init
 Set-Content (Join-Path $tg 'skills/crafty/kit.local.json') '{"tools": {"roles": {"devy": ["mcp__db"]}}}'
@@ -47,5 +47,8 @@ $tgLine = { @(Get-Content (Join-Path $tg 'agents/devy.md') | Where-Object { $_ -
 $tgR = & $tgLine; $tgS = "$(git -C $tg status --porcelain)"; $tgC = @(git -C $tg show HEAD:agents/devy.md | Where-Object { $_ -like 'tools:*' })[0]
 Remove-Item (Join-Path $tg 'agents/devy.md'); git -C $tg checkout -- agents/devy.md; $tgO = & $tgLine; $tgS += "$(git -C $tg status --porcelain)"
 Expect "tools: kittools filter: grant rendered + checked out ($tgO), never committed ($tgC), status clean [$tgS]" ($tgR -like '*, mcp__db' -and $tgO -eq $tgR -and $tgC -notlike '*mcp__db*' -and -not $tgS)
+# harness Copy-TestSourceFile: a live clone's rendered grants never reach a test copy (2026-12-02 full run: 3 FAILs from dirty agent files)
+$ctsD = Join-Path (Kd) 'cts'; $null = New-Item -ItemType Directory -Force "$ctsD/agents"; [IO.File]::WriteAllText("$ctsD/agents/x.md", "---`r`ntools: Read, Bash, mcp__db, mcp__x-y`r`nmodel: opus`r`n---`r`n"); & { $src = $ctsD; Copy-TestSourceFile 'agents/x.md' "$ctsD/out.md" }
+Expect "harness Copy-TestSourceFile: agents/*.md copied without rendered mcp__ grants, CRLF kept" ([IO.File]::ReadAllText("$ctsD/out.md") -ceq "---`r`ntools: Read, Bash`r`nmodel: opus`r`n---`r`n")
 Remove-TestKit $k
 Complete-Tests
