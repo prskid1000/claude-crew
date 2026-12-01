@@ -8,7 +8,7 @@ python $P finish <task> cases review --ai cases   # human doc, links block, stat
 python $P precheck <task> --dir <wt>   # before review (report done, a fix round): 0 problems; its fix per line
 #   7. merge: `steps.buildy.merge: mr-only` (ROUTER): never; task stays review, a person merges. Else inside /buildy the workflow merges (never you); one small change:
 python $P merge <wt> <iid>   #    producers first; last line MERGED|SCHEDULED|WAIT|...
-& $O track add -Task <task> -Mrs <repo>!<iid>,...   #    promoted once all merge (automatic); no task: & $D tracker create -Spec <json> (crafty.ps1 "task spec"; its refusals name the parent / group / no-subtask cases)
+& $O track add -Task <task> -Mrs <repo>!<iid>,...   #    promoted once all merge (automatic); no task: & $D tracker create -Spec <json> (crafty.ps1 "task spec"; 2+ related: parent first; its refusal names the no-subtask case)
 & $O deploy request -Mrs <repo>!<iid>,... -Run <run>   # 8. deploy batch, silently (never deploy, never ask)
 & $O board leave -Session <token> -Status done   # 9. final report (templates.md "Final reports")
 ```

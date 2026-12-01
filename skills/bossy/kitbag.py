@@ -609,7 +609,7 @@ def read_rows(k, sizes):
 BUDGETS = {'always': 3500, 'skill': 3000, 'agent': 2400, 'rule': 900, 'template': 2600, 'templates': 4000, 'doc': 7000, 'lessons': 30000,
   'workflow': 17000, 'ps1': 58000, 'py': 77000, 'mjs': 8000, 'json': 7000, 'config': 11000, 'tests': 16000}   # tests 9000 -> 16000: split areas merged back (owner 2026-11-27); config +5% (retro 1549: 3-6 lint rounds per new key), +100 models.mode / models.local (2026-11-27), +925 models.runOn: every run unit listed; workflow +500: settings read at launch (owner 2026-12-01 configurable steps)
 
-BUNDLE_SRC = re.compile(r'workflows/([\w-]+)/[^/]+\.js$')   # a workflow's source module; kitbag.py bundle joins them into workflows/<name>.js
+BUNDLE_SRC = re.compile(r'workflows/([\w-]+)/p\d+-[^/]+\.js$')   # a workflow's source module; kitbag.py bundle joins them into workflows/<name>.js
 
 def is_bundle(f, files=None):
     """A generated workflow (workflows/<name>.js with sources in workflows/<name>/): no cap of its own, its sources have it."""
@@ -2719,7 +2719,7 @@ def params_lint(k, bad):
 
 def literal_sites(k):
     """{file: sorted line numbers} of tunable literals in the core's code files (registered keys read through Get-KitParam are none)."""
-    files = [f for f in k.files if f.endswith(('.ps1', '.py', '.mjs', '.js')) and not f.startswith(('tests/', '.githooks/'))]
+    files = [f for f in k.files if f.endswith(('.ps1', '.py', '.mjs', '.js')) and not f.startswith(('tests/', '.githooks/')) and not is_bundle(f, k.files)]   # a bundle's literals: its sources'
     hits = defaultdict(set)
     for f in files:
         t = k.texts.get(f) or ''
