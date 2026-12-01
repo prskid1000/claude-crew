@@ -9,8 +9,8 @@ Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
 Sections: L16 builds · L60 supervise · L385 shells · L571 page · L1073 release · L1119 lines · L1146 cleanup · L1213 launch ·
-  L1265 pause · L1409 heartbeat · L1425 sessions · L1484 ci tasks ·
-  L1549 the kit origin's default branch (kitBranch, else origin/HEAD)
+  L1265 pause · L1410 heartbeat · L1426 sessions · L1485 ci tasks ·
+  L1550 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -1404,6 +1404,7 @@ function Show-KitPause {
   @($p.notes) | Where-Object { $_ }
   if ($unsafe.Count -or $p.state -ne 'paused') { "NOT safe yet: $(if ($unsafe.Count) { "$(@($unsafe.agent) -join ', ') still working" } else { 'local env still stopping' }); check again in a minute"; exit 1 }
   "Safe to power off: nothing after this needs the network.$(if ($open.Count) { " $(@($open.agent) -join ', '): not confirmed, at a checkpoint with a clean worktree and no build (resume starts there)" })"
+  $global:LASTEXITCODE = 0   # safe = exit 0: a git check's leftover exit code (128 outside a repo) read as unsafe
 }
 
 # ---- heartbeat: the E1 cron call, an overdue coordinator (health)

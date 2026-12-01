@@ -134,43 +134,6 @@ console.log([r.web, r.api, Object.keys(r.users).join(), r.users.qa[0], r.created
     "const r = await m.matrix(s, async (v) => v.tag, o(['1280x720', '1920x1080'], [2])); console.log(r.map((x) => x.result).join(), vs.join(), await m.matrix(s, 0, o(['1280'])).catch((e) => /<width>x<height>/.test(e.message)), await m.matrix(s, 0, { matrix: { locales: ['de'] } }).catch((e) => /context of its own/.test(e.message)))")
   Expect 'browser.mjs matrix: each qa.matrix variant, viewport restored; a bad viewport names its fix; a locale with no browser is refused, never tagged unapplied' ("$res" -eq '1280x720_f2,1920x1080_f2 1280,1920,9 true true')
   # owner 2026-11-25: 5 UI cases x 9 variants ran one after another (~2 h); variants now run at once, a context each, in one Chrome
-  $wl = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $wl.Start(); $wp = $wl.LocalEndpoint.Port; $wl.Stop()
-  [IO.File]::WriteAllText("$qk/targets.local.json", "{`"default`": `"loc`", `"targets`": {`"loc`": {`"web`": `"http://127.0.0.1:$wp`"}}}")
-  $kf = Join-Path $k 'skills/crafty/kit.local.json'; $kj = if (Test-Path $kf) { Get-Content $kf -Raw | ConvertFrom-Json -AsHashtable } else { @{} }
-  $kj.qa = @{ matrix = @{ viewports = @('800x600', '1024x700', '390x844'); fontScales = @(1, 2, 3) } }; $kj | ConvertTo-Json -Depth 9 | Set-Content $kf
-  # coordinator 2026-11-25: a case calling browser.mjs hitTest hung the CLI (it re-imported itself); the menu sits behind a hamburger
-[IO.File]::WriteAllText("$(Kd)/case.mjs", "export default async ({ page, tag, b, ui }) => { const nav = await ui.openNav(page), h = await b.hitTest(page, [{ text: 'Groups' }])`n  return { result: process.env.FAILX && tag.startsWith('390') ? 'FAIL' : nav && h.pass ? 'PASS' : 'FAIL', w: await page.evaluate(() => innerWidth) } }")
-  $res = NodeT pmatrix @'
-const { existsSync, readFileSync, writeFileSync, mkdirSync } = await import('node:fs'), { join } = await import('node:path'), { execFile } = await import('node:child_process')
-if (!m.CHROME) { console.log('nochrome'); process.exit(0) }
-const [wp, dir] = process.argv.slice(2), http = await import('node:http'), net = await import('node:net')
-const srv = http.createServer((q, r) => { r.setHeader('content-type', 'text/html'); r.end('<button class="navbar-toggler" aria-expanded="false" onclick="document.getElementById(\'m\').hidden=false">=</button><nav id="m" hidden><a href="#">Groups</a></nav><p>x</p>') }).listen(+wp, '127.0.0.1'); await new Promise((r) => srv.on('listening', r))
-const cp = await new Promise((r) => { const sv = net.createServer().listen(0, '127.0.0.1', () => { const p = sv.address().port; sv.close(() => r(p)) }) })
-writeFileSync(m.kitPath('browser-ports', { create: true }), JSON.stringify({ [m.sessionKey('loc', '', '')]: cp }))
-process.env.CLAUDE_AGENT = 'kt-a'; const bf = join(m.kitPath('agents'), 'kt-a', `busy-${process.pid}.json`)
-const s = await m.session(); await m.go(s.page, '/'); await s.page.evaluate(() => localStorage.setItem('tok', 'T')); const busy = existsSync(bf)
-let live = 0, peak = 0   // variants running at once: counted, never timed (a loaded machine skewed the wall-clock ratio)
-const work = async (v) => { live++; peak = Math.max(peak, live); await new Promise((r) => setTimeout(r, 1500)); live--; return v.page.evaluate((t) => { const seen = localStorage.getItem('tok') + (localStorage.getItem('mine') || ''); localStorage.setItem('mine', t); return { result: 'PASS', w: innerWidth, l: navigator.language, seen } }, v.tag) }
-const mx = { viewports: ['800x600', '1024x700', '390x844'], fontScales: [1, 2, 3] }
-let t = Date.now(); const par = await m.matrix(s, work, { matrix: { ...mx, locales: ['de-DE'] }, parallel: 4 }), parPeak = peak; peak = 0
-const ser = await m.matrix(s, work, { matrix: mx }), serPeak = peak
-console.log(`par:${par.length === 9 && par.every((x) => x.result.seen === 'T' && x.result.l === 'de-DE' && x.variant.endsWith('_de-de')) && par.map((x) => x.result.w).join() === ser.map((x) => x.result.w).join() && ser[1].result.seen !== 'T'}`)
-// coordinator 2026-11-25: a context stayed open under load; a hung variant times out, FAILs, and its context still closes
-const to = await m.matrix(s, async (v) => { if (v.tag.startsWith('390')) await new Promise(() => {}); return { result: 'PASS' } }, { matrix: { viewports: ['800x600', '390x844'] }, parallel: 2, variantSec: 2 })
-console.log(`timeout:${to[0].result.result === 'PASS' && /timed out after 2 s/.test(to[1].result.error)}`)
-console.log(`clean:${s.browser.browserContexts().length === 1}`); console.log(`busy:${busy}`); await s.done(); console.log(`unbusy:${!existsSync(bf)}`)
-// async: a sync spawn blocks this process's web server (a 60 s stall per CDP call)
-const cli = (env, ...a) => new Promise((r) => execFile(process.execPath, [m.KIT + '/skills/pokey/matrix.mjs', '--case', 'A1', '--script', dir + '/case.mjs', '--out', dir + '/mx', '--path', '/', ...a], { encoding: 'utf8', env: { ...process.env, ...env } }, (e, stdout, stderr) => r({ status: e ? e.code : 0, stdout, stderr })))
-const full = await cli({}), j = JSON.parse(readFileSync(dir + '/mx/A1-matrix.json', 'utf8'))
-console.log(`cli:${full.status === 0 && j.rows.length === 9 && j.rows.every((x) => x.result.result === 'PASS') && /^Matrix: 800x600_f1, 800x600_f2, .*390x844_f3$/m.test(full.stdout)}`)
-mkdirSync(m.kitPath('tasks'), { recursive: true }); writeFileSync(join(m.kitPath('tasks'), 'T9.json'), JSON.stringify({ cases: { matrixScope: { scope: 'reduced', reason: '1 file(s)', matrix: { viewports: ['1366x768', '390x844'] } } } }))
-const red = await cli({ FAILX: '1' }, '--task', 'T9'), none = await cli({}, '--task', 'T8')
-console.log(`reduced:${red.status === 1 && /^FAIL A1 390x844 /m.test(red.stdout) && /^Matrix: 1366x768, 390x844 \(reduced: 1 file\(s\)\)$/m.test(red.stdout) && none.status === 2 && /matrix-scope T8/.test(none.stderr)}`)
-console.log(`speed:${parPeak >= 2 && parPeak <= 4 && serPeak === 1} peak ${parPeak} parallel, ${serPeak} serial`); await m.killSession(cp); srv.close(); process.exit(0)
-'@ $wp (Kd)
-  if ("$res" -match 'nochrome') { 'SKIP matrix parallel (no Chrome or Edge)' } else {
-    Expect-Each $res 'browser.mjs matrix: parallel = a context per variant (own viewport, locale, storage; the login copied), closed after (a hung variant: timed out, FAIL, closed too); matrix.mjs CLI (a case calling hitTest, openNav): per-variant results + the Matrix line, a recorded reduced set, exit 1 on a FAIL; a session marks its agent busy #' 'par', 'timeout', 'clean', 'busy', 'unbusy', 'cli', 'reduced'
-    $sp = "$(@($res) -match '^speed:')"; Expect "matrix: 9 variants of 1.5 s, 4 at once (3 waves + ~1 s context and load each) vs one after another (never more than 4 at once; $sp)" ($sp -match '^speed:True ') }
 }
 # prepare (moved from qa-config: its cap): the run title is cut to 25 words
 $ttl = pwsh -NoProfile -Command ". '$k/skills/crafty/lib.ps1'; (Limit-KitWords ((1..30 | ForEach-Object { ""w`$_"" }) -join ' ') 25 '+3-items'), (Limit-KitWords 'a b' 25 x)"

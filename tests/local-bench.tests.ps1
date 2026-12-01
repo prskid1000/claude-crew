@@ -129,6 +129,19 @@ $dg = Invoke-TestScript $D local bench build -Set badc -Degrade cov -N 3
 $dgIds = @(Get-ChildItem (Join-Path $k '.state/local-bench/badc/tasks') -Directory -ErrorAction SilentlyContinue)
 $dgP = if ($dgIds) { Get-Content -Raw (Join-Path $dgIds[0].FullName 'prompt.md') } else { '' }
 Expect "bench build -Degrade: a new set of degraded copies (mode in the id), cloud.json kept, the first one (vague) still has its tool outputs ($($dg.code): $($dg.out.Trim()))" ($dg.code -eq 0 -and $dgIds.Count -ge 1 -and $dgIds[0].Name -match '-vague$' -and (Test-Path (Join-Path $dgIds[0].FullName 'cloud.json')) -and $dgP -match 'TOOL CALLS ALREADY RUN')
+# owner 2026-12-01: one frozen curated set every compare uses; a rebuild needs -Force -Unfreeze; diff against the last baseline
+$cu = Invoke-TestScript $D local bench build -Set std -Curate 8 -Keep cov -Transcripts $tr
+$stdJ = try { Get-Content -Raw -ErrorAction Stop (Join-Path $k '.state/local-bench/std/set.json') | ConvertFrom-Json } catch { $null }
+$stdM = @(Get-ChildItem (Join-Path $k '.state/local-bench/std/tasks') -Directory -ErrorAction SilentlyContinue | ForEach-Object { Get-Content -Raw (Join-Path $_.FullName 'meta.json') | ConvertFrom-Json })
+Expect "bench build -Curate: a frozen set, each task with its unit, cloud tier, kind, scoring and why; -Keep tasks first ($($cu.code): $($cu.out.Trim()))" ($cu.code -eq 0 -and $stdJ.frozen -and $stdM.Count -ge 6 -and -not @($stdM | Where-Object { -not ($_.unit -and $_.cloudTier -and $_.kind -and $_.scoring -and $_.why) }).Count -and @($stdM | Where-Object { $_.source -like 'cov/*' }).Count -ge 1 -and @($stdM | Where-Object { $_.unit -eq 'checky:close' -and $_.cloudTier -eq 'fast' -and $_.kind -eq 'step' }).Count -ge 3)
+$fz = @(foreach ($fzArgs in @(@('-Force'), @('-Add'), @('-Force', '-Curate', '8'))) { (Invoke-TestScript $D local bench build -Set std -Roles watchy -Since 2000-01-01 -Transcripts $tr @fzArgs) })
+$uf = Invoke-TestScript $D local bench build -Set std -Roles watchy -Since 2000-01-01 -Transcripts $tr -Force -Unfreeze
+Expect "bench build: a frozen set refuses -Force, -Add and -Curate (exit 1, tasks kept); -Force -Unfreeze rebuilds it ($(@($fz.code) -join ' ') $($uf.code))" (-not @($fz | Where-Object { $_.code -ne 1 -or $_.out -notmatch 'is frozen' }).Count -and $uf.code -eq 0 -and -not (Test-Path (Join-Path $k '.state/local-bench/std/set.json')))
+$bl = Invoke-TestScript $D local bench baseline -Set cov -Model m1; $blName = "m1_$((Get-Date).ToString('MMdd'))"
+& $J @{ models = @{ mode = 'mixed'; local = @{ baseUrl = "http://127.0.0.1:$port"; defaultModel = 'small-a'; bench = @{ set = 'cov'; withinPoints = 15 } } } } $cfgFile
+$dd = Invoke-TestScript $D local bench diff -Model m1; $bt = Invoke-TestScript $D local bench report -Model m1 -ByTier -Json; $btj = try { $bt.out | ConvertFrom-Json } catch { $null }
+$btFast = @($btj.tiers | Where-Object tier -eq 'fast')[0]
+Expect "bench baseline + defaults: <model>_<MMDD> snapshot; no -Set = models.local.bench.set, diff with no -Against = the last baseline; report -ByTier: rate per tier vs the recorded output, units within 15 ($($bl.code) $($dd.code) $($bt.code): $($btFast.unitRates | ConvertTo-Json -Compress))" ($bl.code -eq 0 -and (Test-Path (Join-Path $cd "$blName/score.json")) -and $dd.code -eq 0 -and $dd.out -match [regex]::Escape($blName) -and $btFast.unitRates.'checky:close' -eq 80 -and 'checky:close' -notin $btFast.within -and 'watchy@sweep' -in $btFast.within)
 Stop-Job $srv -ErrorAction SilentlyContinue; Remove-Job $srv -Force -ErrorAction SilentlyContinue
 Remove-TestKit $k
 Complete-Tests

@@ -5,6 +5,12 @@
          -Degrade <set> -Set <new> [-N 3]: a bad-prompt set: per role -N tasks of <set> with their prompt degraded mechanically (modes
          vague: steps cut to 400 chars · noformat: no schema block, no JSON-only line · noisy: numbered steps dropped, log noise added);
          cloud.json / schema.json kept; the answer shape reaches the model only through the run's system contract
+         -Curate 200 [-Keep pilot,opus,gaps]: a fixed set from the whole history: every run unit that can go local, 3+ tasks
+         where history has them, the rest by how often the unit ran; easy / typical / hard by tool calls; -Keep sets' tasks first
+         (same prompt: old scores stay comparable); meta: unit, kind (script | analysis | step), scoring, why; frozen when built
+         frozen set (<set>/set.json "frozen": true): build -Force / -Add / -Degrade into it refused; -Force -Unfreeze rebuilds it
+  baseline -Model m [-Set s] [-Force]   the model's results copied to <model>_<MMDD> (diff's default -Against)
+  Compare on the frozen set (-Set default: models.local.bench.set, else standard-200); don't rebuild it.
   coverage [-Set s,s2] [-Min 3] [-Json]   bench tasks per models.runOn unit and set; a unit under -Min: gap
   runon  [-Write <kit.local.json | kit.example.json>] [-Json]   every run unit (kitbag.py runon_units), its setting and source;
          -Write: missing units added as cloud, models.local.use folded in (its units local) and dropped, unknown units listed
@@ -19,14 +25,16 @@
          verdict + reason cached in <set>/<model>/judge.json (audit: score -Judge x -Json prints none; read the file)
   contract: -Model <m>~contract runs with the system contract (reply-shape text as a system prompt file), stored apart; a plain -Model runs bare
   report -Model m [-Set s] [-Json]   accept rate over the ids that ran, infra fails apart, median / p90 s per role, cloud tier
-  diff   -Model m -Against m2 [-Set s] [-Json]   per role delta and the ids that flip
+         -ByTier: per cloud tier (opus / sonnet / haiku recorded the reference = 100) the local rate, the units within
+         models.local.bench.withinPoints (15) of it; -WriteRunonEvidence stores that as evidence.<set>.qualifies
+  diff   -Model m [-Against m2] [-Set s] [-Json]   per role delta and the ids that flip; no -Against: the model's last baseline
 A role: <agentType>:<step label> (workflow steps, e.g. checky:close, kitty:learn) or <agentType> (ad hoc agents, e.g. watchy).
 A task: the step's prompt, every tool call it made with its output (cut), then "answer from these outputs" + the JSON schema
 derived from the answer the cloud run returned (cloud.json). Nothing runs tools: run passes --tools "" (claude); a reply that
 writes a tool call as text scores tool-call-text. Store: <state>/local-bench/<set>/tasks/<id>/ (set) and
 <state>/local-bench/<set>/<model>/ (runs/<id>.json, results.json, score.json); re-running ids overwrites only those ids.
 Transcripts: Claude Code subagent transcripts (the transcript adapter's root, */subagents/**). Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage.
-Sections: L45 store · L79 runon · L214 reply parsing · L259 outcome · L411 build · L562 contract · L644 run
+Sections: L53 store · L105 runon · L242 reply parsing · L287 outcome · L439 build · L590 contract · L672 curate · L872 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, time
 import os.path as osp
@@ -45,6 +53,24 @@ PREFIX = ('SHADOW TASK. No tools exist in this session: never call a tool, never
 # ---- store: models.local config, <state>/local-bench paths, JSON files
 def cfg():
     return ((local_config(KIT_DIR, 'kit.local.json').get('models') or {}).get('local') or {})
+
+
+def default_set():
+    return str((cfg().get('bench') or {}).get('set') or 'standard-200')
+
+
+def frozen(st):
+    return bool((rjson(osp.join(bench_dir(st), 'set.json'), {}) or {}).get('frozen'))
+
+
+def refused(a, st):
+    """Why build must not write into set st (None: it may): tasks without -Force, a frozen set without -Force -Unfreeze."""
+    td = osp.join(bench_dir(st), 'tasks')
+    if frozen(st) and not (a.force and a.unfreeze):
+        return f'build: set {st} is frozen (compare on it; don\'t rebuild): -Force -Unfreeze rebuilds it, or name a new -Set'
+    if osp.isdir(td) and os.listdir(td) and not a.force and not (a.add and not a.degrade and not a.curate):
+        return f'build: set {st} has tasks ({td}): -Force rebuilds it, -Add tops it up, or name a new -Set'
+    return None
 
 
 def bench_dir(st, model=None, create=False):
@@ -79,6 +105,8 @@ def wjson(p, v):
 # ---- runon: models.runOn units, edited in place in a config file (its layout kept: only the runOn object is rewritten)
 def bench_unit(meta, units):
     """The run unit of a bench task (its role and step label); None: no unit (an ad hoc kind the manifest lacks)."""
+    if meta.get('unit') in units:   # a curated task names its unit
+        return meta['unit']
     role, label = str(meta.get('role') or ''), str(meta.get('label') or '')
     t = re.split(r'[:@]', role)[0]
     if '@' in role:
@@ -487,6 +515,8 @@ def wanted(want, role):
 
 def cmd_build(a):
     root = transcript_root(a.transcripts)
+    if refused(a, a.set):
+        print(refused(a, a.set)); return 1
     if not osp.isdir(root):
         print(f'build: no transcripts at {root} (-Transcripts <dir>)'); return 1
     want = list(a.roles or ([u for u, e in runon_units().items() if not e['boot'] and ('@' in u or ':' in u)] if a.add else DEFAULT_ROLES))   # -Add: every run unit
@@ -503,9 +533,7 @@ def cmd_build(a):
                 if s == a.set:
                     ou = bench_unit(om, units) or om.get('role')
                     have[ou] = have.get(ou, 0) + 1
-    elif osp.isdir(old) and os.listdir(old):
-        if not a.force:
-            print(f'build: set {a.set} has tasks ({old}): -Force rebuilds it, -Add tops it up, or name a new -Set'); return 1
+    if not a.add and osp.isdir(old) and os.listdir(old):
         for e in os.listdir(sd):   # tasks and every model's runs and scores: ids are reused
             shutil.rmtree(osp.join(sd, e)) if osp.isdir(osp.join(sd, e)) else os.remove(osp.join(sd, e))
     metas = []
@@ -612,8 +640,8 @@ def cmd_degrade(a):
         print(f'build: no set {a.degrade} to degrade'); return 1
     if a.set == a.degrade:
         print('build: -Set must name a new set, not the source'); return 2
-    if osp.isdir(dst) and os.listdir(dst) and not a.force:
-        print(f'build: set {a.set} has tasks: -Force rebuilds it'); return 1
+    if refused(a, a.set):
+        print(refused(a, a.set)); return 1
     shutil.rmtree(dst, ignore_errors=True)
     per, made = {}, 0
     for tid in sorted(os.listdir(src)):
@@ -639,6 +667,206 @@ def cmd_degrade(a):
         made += 1
     print(f"build {a.set}: {made} degraded task(s) from {a.degrade}: " + ', '.join(f'{k} {v}' for k, v in per.items()))
     return 0 if made else 1
+
+
+# ---- curate: a fixed, stratified set from the whole history (build -Curate N); the set it writes is frozen
+ANALYSIS = re.compile(r'triage|review|revy|rechy|briefy|decide|debate|spec|brief|plan|watchy|audit|verify|dispute|question|compare|learn|retro')
+
+
+def first_prompt(js):
+    """The transcript's brief (first user text) and its model id, read up to both only."""
+    prompt, model = None, ''
+    with open(js, encoding='utf-8', errors='replace') as fh:
+        for i, ln in enumerate(fh):
+            if i > 60 or (prompt is not None and model):
+                break
+            if not model:
+                mm = re.search(r'"model":\s*"(claude-[a-z0-9-]+)"', ln)
+                model = mm.group(1) if mm else ''
+            try:
+                e = json.loads(ln)
+            except ValueError:
+                continue
+            if e.get('type') == 'user' and prompt is None:
+                c = (e.get('message') or {}).get('content')
+                prompt = c if isinstance(c, str) else ''.join(x.get('text', '') for x in c or [] if isinstance(x, dict) and x.get('type') == 'text')
+    return prompt or '', model
+
+
+def tiers():
+    """{model alias: tier} from models.tiers.claude (fast / balanced / strong -> haiku / sonnet / opus)."""
+    conf = (local_config(KIT_DIR, 'kit.local.json').get('models') or {}).get('tiers') or {}
+    tm = conf.get('claude') or {'fast': 'haiku', 'balanced': 'sonnet', 'strong': 'opus'}
+    return {str(v).lower(): k for k, v in tm.items()}
+
+
+def tier_of(model, tmap):
+    """A model id or alias (claude-opus-5-5, opus) -> its tier; an unknown model: other."""
+    m = str(model or '').lower()
+    return next((t for al, t in tmap.items() if al and al in m), 'other')
+
+
+def task_traits(unit, cloud):
+    """kind: script (a STEP that returns command output) | analysis | step; scoring: how the answer is judged without a model
+    where it can be (exact: ok + output facts · verdict: the flags / status words gate · keys: fields; judge: free text only)."""
+    kind = 'script' if unit.startswith('steppy') else 'analysis' if ANALYSIS.search(unit) else 'step'
+    if set(cloud) == {'ok', 'output'}:
+        scoring = 'exact'
+    elif any(isinstance(v, bool) or (isinstance(v, str) and enum(v)) for v in cloud.values()):
+        scoring = 'verdict'
+    elif any(isinstance(v, (int, float, list, dict)) for v in cloud.values()):
+        scoring = 'keys'
+    else:
+        scoring = 'judge'
+    return kind, scoring
+
+
+def spread(items, k):
+    """k items spread over a list sorted by difficulty (tool calls): easy, typical and hard ones."""
+    if k >= len(items):
+        return list(items)
+    return [items[min(len(items) - 1, int((i + 0.5) * len(items) / k))] for i in range(k)]
+
+
+def level(calls, cuts):
+    return 'easy' if calls <= cuts[0] else 'hard' if calls >= cuts[1] else 'typical'
+
+
+def quotas(n, strata):
+    """{(unit, tier): tasks}: each unit up to 3 (its tiers in turn), each tier near its share (half real volume, half equal),
+    the rest to the stratum with the most recorded runs per task it has."""
+    q = {s: 0 for s in strata}
+    for u in sorted({s[0] for s in strata}):
+        mine = sorted((s for s in strata if s[0] == u), key=lambda s: -strata[s]['runs'])
+        for _ in range(3):
+            s = next((s for s in mine if q[s] < strata[s]['avail'] and q[s] == min(q[x] for x in mine if q[x] < strata[x]['avail'])), None)
+            if s:
+                q[s] += 1
+    vol = {}
+    for (u, t), e in strata.items():
+        vol[t] = vol.get(t, 0) + e['runs']
+    tot = sum(vol.values()) or 1
+    share = {t: 0.5 * v / tot + 0.5 / len(vol) for t, v in vol.items()}
+    target = {t: round(n * share[t]) for t in vol}
+    left = n - sum(q.values())
+    while left > 0:
+        have = {t: sum(q[s] for s in q if s[1] == t) for t in vol}
+        open_s = [s for s in strata if q[s] < strata[s]['avail']]
+        under = [s for s in open_s if have[s[1]] < target[s[1]]] or open_s
+        if not under:
+            break
+        s = max(under, key=lambda x: strata[x]['runs'] / (q[x] + 1))
+        q[s] += 1
+        left -= 1
+    return q, target
+
+
+def cmd_curate(a):
+    root = transcript_root(a.transcripts)
+    if refused(a, a.set):
+        print(refused(a, a.set)); return 1
+    if not osp.isdir(root):
+        print(f'build: no transcripts at {root} (-Transcripts <dir>)'); return 1
+    units = {u: e for u, e in runon_units().items() if not e['boot']}   # a boot unit always runs in the cloud
+    tmap, cand = tiers(), []
+    for dp, _, fs in os.walk(root):
+        for f in fs:
+            if not f.endswith('.meta.json'):
+                continue
+            js = osp.join(dp, f[:-len('.meta.json')] + '.jsonl')
+            if not osp.exists(js):
+                continue
+            m = rjson(osp.join(dp, f), {}) or {}
+            role = role_of(m, js)
+            prompt, model = first_prompt(js)
+            if ':' not in role and kind_of(prompt):
+                role = f'{role}@{kind_of(prompt)}'
+            u = bench_unit({'role': role, 'label': m.get('description')}, units)
+            if u:
+                cand.append({'js': js, 'unit': u, 'tier': tier_of(model, tmap), 'role': role, 'label': m.get('description'), 'size': osp.getsize(js)})
+    keep = []   # tasks of the -Keep sets: their prompt as it was scored
+    for s in [x for x in re.split(r'[,\s]+', a.keep) if x]:
+        td = osp.join(bench_dir(s), 'tasks')
+        for tid in sorted(os.listdir(td)) if osp.isdir(td) else []:
+            m = rjson(osp.join(td, tid, 'meta.json'), {}) or {}
+            u = bench_unit(m, units)
+            if u and not m.get('degrade'):
+                keep.append({'src': osp.join(td, tid), 'from': f'{s}/{tid}', 'unit': u, 'tier': tier_of(m.get('tier'), tmap), 'meta': m, 'js': m.get('transcript'), 'calls': int(m.get('calls') or 0)})
+    kept_js = {k['js'] for k in keep}
+    strata = {}
+    for c in cand:
+        e = strata.setdefault((c['unit'], c['tier']), {'runs': 0, 'avail': 0, 'cand': [], 'keep': []})
+        e['runs'] += 1
+        if c['js'] not in kept_js:
+            e['avail'] += 1
+            e['cand'].append(c)
+    for k in keep:
+        e = strata.setdefault((k['unit'], k['tier']), {'runs': 0, 'avail': 0, 'cand': [], 'keep': []})
+        e['avail'] += 1
+        e['keep'].append(k)
+    q, target = quotas(a.curate, strata)
+    sd = bench_dir(a.set, create=True)
+    for e in os.listdir(sd):
+        shutil.rmtree(osp.join(sd, e)) if osp.isdir(osp.join(sd, e)) else os.remove(osp.join(sd, e))
+    made, per_tier, seen = {}, {}, set()
+
+    def tid_of(u):
+        made[u] = made.get(u, 0) + 1
+        return f"{re.sub(r'[^a-z0-9]+', '-', u.lower()).strip('-')}-{made[u]}"
+
+    for (u, t), e in sorted(strata.items()):
+        why = f"unit {u}, tier {t}: {e['runs']} recorded runs, {q[(u, t)]} task(s) here"
+        kp = sorted(e['keep'], key=lambda k: k['calls'])
+        cs = sorted(k['calls'] for k in kp) or [0]
+        cuts = (cs[len(cs) // 3], cs[2 * len(cs) // 3])
+        took = 0
+        for k in spread(kp, q[(u, t)]):
+            if k['js'] in seen:
+                continue
+            seen.add(k['js'])
+            tid = tid_of(u)
+            shutil.copytree(k['src'], osp.join(sd, 'tasks', tid))
+            kind, scoring = task_traits(u, rjson(osp.join(k['src'], 'cloud.json'), {}) or {})
+            wjson(osp.join(sd, 'tasks', tid, 'meta.json'), dict(k['meta'], id=tid, unit=u, cloudTier=t, kind=kind, scoring=scoring, level=level(k['calls'], cuts),
+                                                                source=k['from'], why=f"{why}; kept from {k['from']} (old scores comparable)"))
+            took += 1
+        need, picked = q[(u, t)] - took, []
+        pool = sorted((c for c in e['cand'] if c['js'] not in seen), key=lambda c: c['size'])   # file size: a cheap proxy for tool calls
+        for c in spread(pool, min(len(pool), need * 3)):   # 3x the need: some have no final answer
+            if len(picked) >= need:
+                break
+            prompt, seq, final, model = read_transcript(c['js'])
+            if not isinstance(final, dict) or not final or not seq or prompt[:3000] in seen:
+                continue
+            seen.update((c['js'], prompt[:3000]))
+            picked.append((c, prompt, seq, final, model))
+        cs = sorted(len(p[2]) for p in picked) or [0]
+        cuts = (cs[len(cs) // 3], cs[2 * len(cs) // 3])
+        for c, prompt, seq, final, model in picked:
+            tid = tid_of(u)
+            sch = derive_schema(final)
+            body = PREFIX + prompt[:20000] + '\n\n=== TOOL CALLS ALREADY RUN (in order) ===\n' + replay(seq)
+            body += f'\n\n=== JSON SCHEMA OF THE ANSWER (reply with the JSON object only) ===\n{json.dumps(sch)}\n'
+            td = osp.join(sd, 'tasks', tid)
+            os.makedirs(td, exist_ok=True)
+            with open(osp.join(td, 'prompt.md'), 'w', encoding='utf-8') as fh:
+                fh.write(body)
+            wjson(osp.join(td, 'schema.json'), sch)
+            wjson(osp.join(td, 'cloud.json'), final)
+            kind, scoring = task_traits(u, final)
+            lv = level(len(seq), cuts)
+            wjson(osp.join(td, 'meta.json'), {'id': tid, 'unit': u, 'role': c['role'], 'tier': model, 'cloudTier': t, 'label': c['label'], 'transcript': c['js'],
+                                               'calls': len(seq), 'kind': kind, 'scoring': scoring, 'level': lv, 'promptSha': sha(body),
+                                               'why': f'{why}; {lv} by tool calls ({len(seq)})'})
+            took += 1
+        per_tier[t] = per_tier.get(t, 0) + took
+    n = sum(made.values())
+    gaps = [f'{u} {made.get(u, 0)}' for u in units if made.get(u, 0) < 3]
+    wjson(osp.join(sd, 'set.json'), {'frozen': True, 'built': datetime.datetime.now().isoformat(timespec='seconds'), 'target': a.curate, 'tasks': n, 'keep': a.keep,
+                                     'tiers': per_tier, 'tierTarget': target, 'units': made})
+    print(f'build {a.set}: {n} task(s) over {len(made)} unit(s), frozen ({sd}); per tier: '
+          + ', '.join(f'{t} {v} (target {target.get(t)})' for t, v in sorted(per_tier.items())) + f'; under 3 (history has fewer): {", ".join(gaps) or "none"}')
+    return 0 if n else 1
 
 
 # ---- run: each task through crafty.ps1 local claude (the launcher's checks, seat and env), no tools, one id at a time
@@ -716,7 +944,7 @@ def cmd_score(a):
     td, ids = tasks_of(a)
     md = bench_dir(a.set, a.model)
     jm = a.judge or str((cfg().get('bench') or {}).get('judge') or '')
-    JUDGE = make_judge(jm, osp.join(md, 'judge.json')) if jm and jm != 'off' else None
+    judge = make_judge(jm, osp.join(md, 'judge.json')) if jm and jm != 'off' else None
     res = rjson(osp.join(md, 'results.json'), {}) or {}
     sc_p = osp.join(md, 'score.json')
     sc = {k: v for k, v in (rjson(sc_p, {}) or {}).items() if osp.isdir(osp.join(td, k))}   # ids of a rebuilt set drop out
@@ -726,13 +954,14 @@ def cmd_score(a):
             sc.pop(tid, None)   # never run, or run on an older prompt
             continue
         meta, schema, cloud = (rjson(osp.join(td, tid, f), {}) for f in ('meta.json', 'schema.json', 'cloud.json'))
+        JUDGE = judge if meta.get('scoring') in (None, 'judge') else None   # a curated task with objective fields: no model call
         rp = parse_reply(reply_of(osp.join(md, 'runs', tid + '.json')))
         best = next((rp[k] for k in ('strict', 'repairable', 'lenient') if isinstance(rp[k], dict)), None)
         sv = best is not None and valid(best, schema)
         oc, why = outcome(best, cloud) if sv else (False, 'tool-call-text' if rp['toolText'] else 'no schema-valid JSON')
         if r['rc'] not in ('0', 'timeout'):
             oc, why = None, f"infra: rc {r['rc']} (launcher refusal or client error; {open(osp.join(md, 'runs', tid + '.err'), encoding='utf-8', errors='replace').read()[-160:].strip() if osp.exists(osp.join(md, 'runs', tid + '.err')) else ''})"
-        sc[tid] = {'id': tid, 'role': meta.get('role'), 'tier': meta.get('tier'), 'rc': r['rc'], 'sec': r['sec'], 'strict': isinstance(rp['strict'], dict),
+        sc[tid] = {'id': tid, 'role': meta.get('role'), 'tier': meta.get('tier'), 'cloudTier': meta.get('cloudTier') or tier_of(meta.get('tier'), tiers()), 'rc': r['rc'], 'sec': r['sec'], 'strict': isinstance(rp['strict'], dict),
                    'repairable': isinstance(rp['repairable'], dict), 'lenient': isinstance(rp['lenient'], dict), 'toolText': rp['toolText'],
                    'schema': sv, 'outcome': oc, 'accepted': bool(isinstance(rp['strict'], dict) and sv and oc), 'why': why}
     JUDGE = None
@@ -777,10 +1006,12 @@ def write_evidence(a, sc):
             e[0] += bool(s['accepted'])
             e[1] += 1
     ro = dict(((rjson(p, {}) or {}).get('models') or {}).get('runOn') or {})
+    within = int((cfg().get('bench') or {}).get('withinPoints') or 15)   # the recorded tier output scores 100 by definition
     for u, (acc, n) in per.items():
         v = ro.get(u, 'cloud')
         v = dict(v) if isinstance(v, dict) else {'on': v}
-        v['evidence'] = {**(v.get('evidence') or {}), a.set: {'model': a.model, 'accepted': acc, 'n': n, 'rate': round(100 * acc / n), 'at': datetime.date.today().isoformat()}}
+        v['evidence'] = {**(v.get('evidence') or {}), a.set: {'model': a.model, 'accepted': acc, 'n': n, 'rate': round(100 * acc / n), 'at': datetime.date.today().isoformat(),
+                                                               'qualifies': 100 * acc / n >= 100 - within}}
         ro[u] = v
     write_runon(p, ro)
     print(f'report: evidence for {len(per)} unit(s) written to {p} (models.runOn.<unit>.evidence.{a.set}; settings unchanged)')
@@ -793,6 +1024,8 @@ def cmd_report(a):
     rows = summary(sc)
     if a.evidence:
         write_evidence(a, sc)
+    if a.bytier:
+        return report_tiers(a, sc)
     if a.json:
         print(json.dumps(rows)); return 0
     print(f'{a.set} on {a.model}: {sum(r["accepted"] for r in rows)}/{sum(r["n"] - r["infra"] for r in rows)} accepted ({sum(r["infra"] for r in rows)} infra)')
@@ -802,8 +1035,62 @@ def cmd_report(a):
     return 0
 
 
+def report_tiers(a, sc):
+    """Per cloud tier (the model that recorded the reference: opus / sonnet / haiku): the local accept rate against that output,
+    and per unit whether it is within models.local.bench.withinPoints of it (the recorded output = 100)."""
+    within, td, units = int((cfg().get('bench') or {}).get('withinPoints') or 15), osp.join(bench_dir(a.set), 'tasks'), runon_units()
+    by = {}
+    for tid, s in sc.items():
+        if s['rc'] not in ('0', 'timeout'):
+            continue   # infra fails are no evidence
+        m = rjson(osp.join(td, tid, 'meta.json'), {}) or {}
+        t = s.get('cloudTier') or m.get('cloudTier') or tier_of(m.get('tier'), tiers())
+        u = bench_unit(m, units) or str(s.get('role'))
+        e = by.setdefault(t, {}).setdefault(u, [0, 0])
+        e[0] += bool(s['accepted'])
+        e[1] += 1
+    rows = []
+    for t, us in sorted(by.items()):
+        acc, n = sum(x[0] for x in us.values()), sum(x[1] for x in us.values())
+        ok = sorted(u for u, (x, y) in us.items() if 100 * x / y >= 100 - within)
+        rows.append({'tier': t, 'n': n, 'accepted': acc, 'rate': round(100 * acc / n) if n else None, 'units': len(us), 'within': ok,
+                     'unitRates': {u: round(100 * x / y) for u, (x, y) in sorted(us.items())}})
+    if a.json:
+        print(json.dumps({'set': a.set, 'model': a.model, 'withinPoints': within, 'tiers': rows})); return 0
+    print(f'{a.set} on {a.model} vs the recorded cloud output per tier (= 100; a unit qualifies within {within} points):')
+    for r in rows:
+        print(f"  {r['tier']:9} {r['accepted']:3}/{r['n']:<3} {pct(r['rate']):>5}  {len(r['within'])}/{r['units']} units within: {', '.join(r['within']) or '-'}")
+    return 0
+
+
+def last_baseline(st, model):
+    """The newest <model>_<MMDD> (or _<yyyymmdd>) snapshot of this set with a score: diff's default -Against."""
+    sd = bench_dir(st)
+    hits = [d for d in (os.listdir(sd) if osp.isdir(sd) else []) if re.fullmatch(re.escape(re.sub(r'[^\w.-]', '_', model)) + r'_\d{4}(\d{4})?', d)
+            and osp.exists(osp.join(sd, d, 'score.json'))]
+    return max(hits, key=lambda d: osp.getmtime(osp.join(sd, d, 'score.json')), default='')
+
+
+def cmd_baseline(a):
+    src = bench_dir(a.set, a.model)
+    if not osp.exists(osp.join(src, 'score.json')):
+        print(f'baseline: no score for {a.set}/{a.model} (local bench score first)'); return 1
+    name = f"{re.sub(r'[^\w.-]', '_', a.model)}_{datetime.date.today().strftime('%m%d')}"
+    dst = bench_dir(a.set, name)
+    if osp.exists(dst) and not a.force:
+        print(f'baseline: {a.set}/{name} exists: -Force replaces it'); return 1
+    shutil.rmtree(dst, ignore_errors=True)
+    shutil.copytree(src, dst)
+    print(f'baseline {a.set}/{name}: {len(rjson(osp.join(dst, "score.json"), {}) or {})} scored id(s) from {a.model} ({dst})')
+    return 0
+
+
 def cmd_diff(a):
-    s1, s2 = (rjson(osp.join(bench_dir(a.set, m), 'score.json'), {}) or {} for m in (a.model, a.against))
+    if not a.against:
+        a.against = last_baseline(a.set, a.model)
+        if not a.against:
+            print(f'diff: no baseline of {a.model} in {a.set} (local bench baseline -Model {a.model}, or -Against <model>)'); return 1
+    s1, s2 =(rjson(osp.join(bench_dir(a.set, m), 'score.json'), {}) or {} for m in (a.model, a.against))
     if not s1 or not s2:
         print(f'diff: a score is missing ({a.model}: {len(s1)}, {a.against}: {len(s2)})'); return 1
     both = sorted(set(s1) & set(s2))
@@ -824,8 +1111,12 @@ def cmd_diff(a):
 
 def main(argv):
     ap = argparse.ArgumentParser(prog='crafty.ps1 local bench', add_help=True)
-    ap.add_argument('verb', choices=['build', 'run', 'score', 'report', 'diff', 'coverage', 'runon'])
-    ap.add_argument('-Set', '--set', dest='set', default='default')
+    ap.add_argument('verb', choices=['build', 'run', 'score', 'report', 'diff', 'coverage', 'runon', 'baseline'])
+    ap.add_argument('-Set', '--set', dest='set', default='')
+    ap.add_argument('-Curate', '--curate', dest='curate', type=int, default=0)
+    ap.add_argument('-Keep', '--keep', dest='keep', default='pilot,opus,gaps')
+    ap.add_argument('-Unfreeze', '--unfreeze', dest='unfreeze', action='store_true')
+    ap.add_argument('-ByTier', '--by-tier', dest='bytier', action='store_true')
     ap.add_argument('-Add', '--add', dest='add', action='store_true')
     ap.add_argument('-Min', '--min', dest='min', type=int, default=3)
     ap.add_argument('-Write', '--write', dest='write', default='')
@@ -846,18 +1137,20 @@ def main(argv):
     a = ap.parse_args(argv)
     a.roles = [x for x in re.split(r'[,\s]+', a.roles) if x]
     a.ids = [x for x in re.split(r'[,\s]+', a.ids) if x]
-    a.sets = [x for x in re.split(r'[,\s]+', a.set) if x] if a.verb == 'coverage' and a.set != 'default' else []
-    if a.verb in ('run', 'score', 'report', 'diff') and not a.model:
+    a.sets = [x for x in re.split(r'[,\s]+', a.set) if x] if a.verb == 'coverage' else []   # coverage without -Set: every set
+    a.set = a.set or default_set()
+    if a.verb in ('run', 'score', 'report', 'diff', 'baseline') and not a.model:
         a.model = str(cfg().get('defaultModel') or '')
         if not a.model:
             print(f'{a.verb}: -Model <served id> or models.local.defaultModel'); return 2
-    if a.verb == 'diff' and not a.against:
-        print('diff: -Against <model>'); return 2
     if a.ids and a.verb == 'run':
         a.force = True   # named ids: a repro re-runs them
     if a.verb == 'build' and a.degrade:
         return cmd_degrade(a)
-    return {'build': cmd_build, 'run': cmd_run, 'score': cmd_score, 'report': cmd_report, 'diff': cmd_diff, 'coverage': cmd_coverage, 'runon': cmd_runon}[a.verb](a)
+    if a.verb == 'build' and a.curate:
+        return cmd_curate(a)
+    return {'build': cmd_build, 'run': cmd_run, 'score': cmd_score, 'report': cmd_report, 'diff': cmd_diff, 'coverage': cmd_coverage, 'runon': cmd_runon,
+            'baseline': cmd_baseline}[a.verb](a)
 
 
 if __name__ == '__main__':
