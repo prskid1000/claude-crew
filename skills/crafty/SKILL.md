@@ -41,10 +41,10 @@ $D = '<kit>/skills/crafty/crafty.ps1'; $O = '<kit>/skills/bossy/bossy.ps1'; $L =
 #   4. FIRST (templates.md "Test cases"): the task's cases spec, human checks from the request (never the code), UI-driven:
 #      devtools.py cases add <task> cases.json; automated tests (`testing.md`); each loop round: cases result / round, then
 #      devtools.py doc "<title>" cases --key <task>:testing-ai --label "round <n>"
-& $D check -Dir <wt>/<module>   #    compile, typecheck, lint (gated)
-& $D check -Dir <wt>/<module> -Step test -Tests "<names>" -Touched   #    targeted + every test of the touched files
-& $D check -Dir <wt>/<module> -Step migrations   #    migrations touched: ISSUES 0
-& $D wt commit -Dir <wt> -Spec mr.json   #    hooks run
+& $D check -Dir <wt>/<module>   # all code first, then: compile, typecheck, lint
+& $D check -Dir <wt>/<module> -Step test -Tests "<names>" -Touched   # targeted + every test of the touched files
+& $D check -Dir <wt>/<module> -Step migrations   # migrations touched: ISSUES 0
+& $D wt commit -Dir <wt> -Spec mr.json   # hooks run
 #   5. LOCAL TEST LOOP (envy SKILL.md "Local testing"): deploy, lease, run each goal on its channel (testing.md "Proof";
 #      `devtools.py proof <task>` = 0 gaps); a failed goal or bug (yours, checky's)
 #      -> back to 3 until 0 open bugs (max 3 rounds; then FAIL + failing goals: a stronger round, then the

@@ -5,6 +5,21 @@
    "doc": "spec-first: briefy writes a spec before every coding task (ROUTER \"Spec first\")" },
   "steps.buildy.merge": { "class": "b", "default": "auto", "modes": ["mr-only", "auto"], "off": { "say": "no agent merges: a person merges every MR" },
    "reads": ["skills/crafty/adapters/process-gates.ps1", "skills/crafty/devtools.py", "skills/crafty/crafty.ps1"], "group": "Steps / buildy",
-   "doc": "auto: merged after review, CI and the local loop; mr-only: agents raise MRs, a person merges (ROUTER \"MR only\")" }
+   "doc": "auto: merged after review, CI and the local loop; mr-only: agents raise MRs, a person merges (ROUTER \"MR only\")" },
+  "steps.buildy.local.rounds": { "class": "a", "default": 1, "type": "number", "min": 0, "max": 3, "reads": ["workflows/buildy.js"], "group": "Steps / buildy", "doc": "local loop rounds after a FAIL before review (each: debug, fix, re-run every goal)" },
+  "steps.buildy.local.strong": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["workflows/buildy.js"], "group": "Steps / buildy", "doc": "one more local round on models.retest when the rounds still FAIL" },
+  "steps.buildy.review": { "class": "b", "default": "blocking", "modes": ["blocking", "advisory"], "off": { "say": "advisory: revy findings go to the MR Follow-ups, no fix round; a failed pipeline still blocks" }, "reads": ["workflows/buildy.js"], "group": "Steps / buildy", "doc": "revy per area; blocking findings get fix rounds" },
+  "steps.buildy.fix.rounds": { "class": "a", "default": 2, "type": "number", "min": 0, "max": 3, "reads": ["workflows/buildy.js"], "group": "Steps / buildy", "doc": "fix rounds for blocking findings, then an owner ask (never a silent merge)" },
+  "steps.buildy.debate": { "class": "a", "default": "once", "modes": ["always", "once", "off"], "reads": ["workflows/buildy.js"], "group": "Steps / buildy", "doc": "a rechy debate before a split owner ask: every ask, the first per run, or never (plain A/B ask)" },
+  "steps.buildy.followUps": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["workflows/buildy.js"], "group": "Steps / buildy", "doc": "should-fix findings written into the MR Follow-ups section" },
+  "steps.buildy.deployBatch": { "class": "b", "default": "on", "modes": ["on", "off"], "off": { "say": "merged MRs are not recorded as pending: a person names them in deploy <env>" }, "reads": ["workflows/buildy.js"], "group": "Steps / buildy", "doc": "merged MRs recorded as pending deploys (bossy.ps1 deploy request)" },
+  "steps.buildy.learn": { "class": "a", "default": "on", "modes": ["on", "auto", "off"], "reads": ["workflows/buildy.js"], "group": "Steps / buildy", "doc": "learn signals at the end (auto: only after an eventful run); args.learn wins" },
+  "steps.testy.verify": { "class": "b", "default": "on", "modes": ["on", "off"], "off": { "say": "each FAIL says not re-tested; a [Bug] is still raised" }, "reads": ["workflows/testy.js"], "group": "Steps / testy", "doc": "an independent re-test of every FAIL; args.verify wins" },
+  "steps.testy.noteAudit": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["workflows/testy.js"], "group": "Steps / testy", "doc": "checky verify audits PASS_WITH_NOTE checks for hidden defects" },
+  "steps.testy.strongRetry": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["workflows/testy.js"], "group": "Steps / testy", "doc": "one retry of NOT_TESTED checks on models.retest" },
+  "steps.testy.learn": { "class": "a", "default": "on", "modes": ["on", "auto", "off"], "reads": ["workflows/testy.js"], "group": "Steps / testy", "doc": "learn signals at the end (auto: only after an eventful run); args.learn wins" },
+  "ask.waitMinutes": { "class": "a", "default": 300, "type": "number", "min": 9, "max": 1440, "reads": ["workflows/buildy.js", "workflows/testy.js"], "group": "Asks", "doc": "how long a run waits for a decision or ENV-FIX answer (9 min slices); then the item is deferred, never auto-picked; args.envFixWaitMinutes wins (testy)" },
+  "ask.envFixCycles": { "class": "a", "default": 2, "type": "number", "min": 0, "max": 5, "reads": ["workflows/buildy.js", "workflows/testy.js"], "group": "Asks", "doc": "ENV-FIX cycles per item before it is deferred to the coordinator; args.envFixCycles wins (testy)" },
+  "testing.cadence": { "class": "a", "default": "end", "modes": ["end", "step"], "reads": ["agents/kitty.md"], "group": "Testing", "doc": "end: write all the code first, then lint and the touched test areas once; step: test after each change" }
  }
 }

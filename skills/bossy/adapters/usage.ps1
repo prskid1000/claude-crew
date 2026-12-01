@@ -4,7 +4,7 @@ budget -Usage; budget handoffs and their successors; dot-sourced by bossy.ps1 (s
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
 Sections: L10 usage · L405 context · L735 waste (owner 2026-11-23 · L805 split · L879 budget · L951 handoffs · L963 limits ·
-  L982 workflow config · L1012 dead runs
+  L982 workflow config · L1026 dead runs
 #>
 #Requires -Version 7
 # ---- usage: tokens, cost, time per run, step, role, model (Statistics "Usage"); transcripts parsed incrementally, cached
@@ -991,8 +991,21 @@ function Add-KitResumeConfig([string]$Aj, [string]$Leaf) {
   $wc = Get-KitWorkflowConfig
   "$($t.Substring(0, $t.Length - 1)),""config"":$(ConvertTo-Json ([ordered]@{ tiers = $wc.tiers; models = $wc.models }) -Depth 5 -Compress)}"
 }
-# a workflow's config (CONFIG line of launch -Self): models.<phase>, repos[].role by name + alias, qa.lanes
-function Get-KitWorkflowConfig {
+# CONFIG steps: the workflow's settings resolved at launch (steps.<wf>.*, ask.*, testing.*): _ = the base, by.<agent id> = an area's
+# differing values (agents[].kind, repos named in its paths / branch), refused = run overrides refused (STEPS REFUSED: not started)
+function Get-KitWorkflowSteps($RunArgs, [string]$Leaf) {
+  $wf = ($Leaf -replace '\.js$', ''); $keys = @((Get-KitProps $script:KitStepReg).Name | Where-Object { $_ -like "steps.$wf.*" -or $_ -like 'ask.*' -or $_ -like 'testing.*' })
+  $run = @{ steps = (Get-KitMember $RunArgs steps); stepsDecision = (Get-KitMember $RunArgs stepsDecision) }; $base = [ordered]@{}; $by = [ordered]@{}; $ref = @()
+  foreach ($k in $keys) { $i = Get-KitStep $k -Run $run -Info; $base[$k] = $i.value; if ($i.refused) { $ref += "$k ($(if ($i.class -eq 'c') { 'class c: fixed' } elseif ($i.source -like '*locked*') { $i.source } else { "class $($i.class): needs args.stepsDecision" }))" } }
+  $rn = @(@(Get-KitSetting 'repos' @()) | ForEach-Object { @($_.name) + @($_.aliases) } | Where-Object { $_ } | ForEach-Object { "$_".ToLower() })
+  $ags = Get-KitMember $RunArgs agents; foreach ($ag in @($ags | Where-Object { $_ })) { $hay = "$(@(Get-KitMember $ag paths) + @(Get-KitMember $ag branch) + @(Get-KitMember $ag branches) -join ' ')".ToLower()
+    $rs = @($rn | Where-Object { $hay -match "(^|[\s/\\:])$([regex]::Escape($_))([\s/\\:!]|$)" }); $d = [ordered]@{}
+    foreach ($k in $keys) { $v = Get-KitStep $k -Kind "$(Get-KitMember $ag kind)" -Repos $rs -Run $run; if (($v | ConvertTo-Json -Compress) -ne ($base[$k] | ConvertTo-Json -Compress)) { $d[$k] = $v } }
+    if ($d.Count) { $by["$(Get-KitMember $ag id)"] = $d } }
+  [ordered]@{ _ = $base; by = $by; refused = @($ref) }
+}
+# a workflow's config (CONFIG line of launch -Self): models.<phase>, repos[].role by name + alias, qa.lanes, steps (-RunArgs)
+function Get-KitWorkflowConfig($RunArgs, [string]$Leaf = '') {
   $roles = [ordered]@{}; $local = [ordered]@{}; $serial = @()
   foreach ($r in @(Get-KitSetting 'repos' @())) { $nm = @(@($r.name) + @($r.aliases) | Where-Object { $_ } | ForEach-Object { "$_".ToLower() }); if ($r.role) { foreach ($n in $nm) { $roles[$n] = "$($r.role)".ToLower() } }
     # repos[].localTest optional / none: its localFallback; ci needs MR pipelines, else unit
@@ -1006,6 +1019,7 @@ function Get-KitWorkflowConfig {
   if ($ov) { if (-not $md) { $md = [ordered]@{} }; foreach ($k in @($md.Keys)) { if ($md[$k] -is [string] -and $md[$k] -and $md[$k] -notin 'fast', 'balanced', 'strong', 'inherit' -and $k -notlike '*Effort') { $md[$k] = $ov.model } } }
   $wc = [ordered]@{ models = $md; tiers = Get-KitTiers; roles = $roles; local = $local; serial = @($serial); humanDoc = [bool]@(Get-KitProcessDocs | Where-Object key -eq 'testing-doc').Count; qaLanes = (& $plain (Get-KitSetting 'qa.lanes' $null)); intermittentRx = "$(Get-KitSetting 'qa.intermittentRx' '')" }
   if ($ro) { $wc.runOn = $ro }
+  if ($Leaf) { $wc.steps = Get-KitWorkflowSteps $RunArgs $Leaf }
   if (($hm = $(if (Test-KitMrOnly) { $true } else { Get-KitSetting 'holdMerge' $null }))) { $wc.holdMerge = $hm }   # buildy never ships (merges) these MRs
   $wc
 }
