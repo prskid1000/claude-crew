@@ -7,8 +7,8 @@ kit-admin.ps1: kitty's tools in bossy.ps1, dot-sourced by bossy.ps1 (adapters/):
   setup: clones / pulls the org layer, writes rules/org (Get-KitSetupLinesOrg; README "Org layer")
   setup [-BrowserPolicy [-Undo] [-Clean]]: browsers.chromePolicies -> HKCU policies; model folders left in test profiles (Get-KitSetupLinesBrowser)
 Learn record, -Read and -Show stay in core.
-Sections: L15 learn · L172 health · L181 org layer · L242 browser policy · L286 prepush · L350 weekly tests · L391 state lint ·
-  L400 precommit
+Sections: L15 learn · L172 health · L181 org layer · L242 browser policy · L286 impact gate · L326 prepush · L398 weekly tests ·
+  L439 state lint · L448 precommit
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / -Bump or -Fixed matched not exactly one lesson · 2 usage.
 #>
 #Requires -Version 7
