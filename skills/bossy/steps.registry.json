@@ -1,5 +1,38 @@
 {
  "_readme": "Every step, policy and behaviour switch, one entry each; the key is its kit.local.json path. Fields: class a (off freely) | b (off only with its replacement: off.say) | c (fixed: shown read-only, config and run overrides ignored); default; modes (strictest first) or type number + min / max; strict max | min (numbers); alias (an older config path, read when the key is unset) + aliasMap; needs (pipeline order); reads (files that read it: lint STEP-UNREAD); group (Settings panel); doc. Layers, last wins: default (= kit.example.json; lint STEP-REG) < org (org/kit.org.json) < kit.local.json (each: the alias, then the key) < steps.byKind.<kind>.<key> < steps.byRepo.<repo>.<key> (strictest of the item's repos) < run args.steps.<key> (class b: args.stepsDecision) < class c clamp. Resolvers: Get-KitStep (crafty adapters/process-gates.ps1), kitbag.py step(); workflows get resolved values in CONFIG; vectors: tests/steps-vectors.json.",
+ "_facets": {
+  "_readme": "Settings panel facets (owner 2026-12-01; kitbag.py settings): every key of this registry, params.registry.json and kit.example.json gets audience + kind from its entry, else the first rule [key glob, audience, kind] ('' kind: by unit, key word, then type); lint STEP-META. maps: dicts edited as one key -> value table; ordered: lists edited by drag; skip: never shown; views: saved filters.",
+  "audiences": ["dev", "qa", "ops", "data", "kit", "tracker", "docs", "models", "machine"],
+  "kinds": ["step", "policy", "format", "limit", "timeout", "path", "model", "tag", "flag"],
+  "rules": [
+   ["steps.policy.*", "dev", "policy"], ["steps.tracker.*", "tracker", "step"], ["steps.tags.*", "tracker", "tag"], ["steps.flags.*", "kit", "flag"],
+   ["steps.testy.*", "qa", "step"], ["steps.*", "dev", "step"], ["buildy.*", "dev", "step"], ["testing.cadence", "kit", "step"], ["testing.*", "qa", "step"],
+   ["ask.*", "kit", "timeout"], ["docs.*", "docs", "format"], ["formats.*", "docs", "format"], ["reports.*", "docs", ""], ["driveParent", "docs", "path"],
+   ["supervise.flags.*", "kit", "flag"], ["models.*", "models", "model"], ["budget.*", "models", "limit"],
+   ["deploy.*", "ops", ""], ["watch.*", "ops", ""], ["browsers.*", "qa", ""], ["devices.*", "qa", ""], ["qa.*", "qa", ""], ["phone.*", "qa", ""], ["media.*", "qa", ""],
+   ["data.*", "data", "limit"], ["migrations.*", "data", ""], ["track.*", "tracker", ""], ["tracker.statuses.*", "tracker", "format"], ["tracker.*", "tracker", ""],
+   ["trackerLists", "tracker", ""], ["naming.*", "tracker", "tag"],
+   ["gitHostType", "dev", "policy"], ["gitHost*", "dev", "path"], ["githubHost", "dev", "path"], ["ci.*", "dev", "policy"], ["repos", "dev", "policy"], ["repoAliases", "dev", "policy"],
+   ["reposRoot", "machine", "path"], ["worktreeRoots", "machine", "path"], ["protectedBranches", "dev", "policy"], ["holdMerge", "dev", "policy"], ["productTargets", "qa", "policy"],
+   ["trackerRepos", "tracker", "policy"], ["tests.maven.*", "dev", "format"], ["build.*", "dev", ""], ["reverse.*", "dev", "path"],
+   ["plan.*", "dev", ""], ["scope.*", "dev", ""], ["prior.*", "dev", ""], ["merge.*", "dev", ""], ["check.*", "dev", ""], ["sync.*", "dev", ""],
+   ["gate.*", "machine", ""], ["localEnv.*", "machine", ""], ["pool.*", "machine", ""], ["writes.*", "machine", ""], ["storage.*", "machine", ""], ["cleanup.*", "machine", ""],
+   ["net.*", "machine", ""], ["idle.*", "machine", ""], ["proc.*", "machine", ""], ["runtimeProbe.*", "machine", ""],
+   ["supervise.*", "kit", ""], ["usage.*", "kit", ""], ["guard.*", "kit", ""], ["tidy.*", "kit", ""], ["retro.*", "kit", ""], ["learn.*", "kit", ""], ["audit.*", "kit", ""],
+   ["kitAudit.*", "kit", ""], ["decide.*", "kit", ""], ["scriptFaults.*", "kit", ""], ["outcomes.*", "kit", ""], ["launch.*", "kit", ""], ["board.*", "kit", ""], ["setup", "kit", "policy"],
+   ["setup.*", "kit", ""], ["kitTests.*", "kit", ""], ["tests.*", "kit", ""], ["tools.*", "kit", "policy"], ["logs.*", "kit", ""], ["log.*", "kit", ""], ["poll.*", "kit", ""],
+   ["uiCheck.*", "kit", ""], ["flow.*", "kit", ""], ["api.*", "kit", ""], ["params.*", "kit", "policy"], ["memory.*", "kit", "flag"], ["settings.*", "kit", ""],
+   ["localOnly", "kit", "path"], ["orgTerms", "kit", "policy"]
+  ],
+  "kindByUnit": { "ms": "timeout", "s": "timeout", "min": "timeout", "h": "timeout", "d": "timeout" },
+  "kindByWord": [["(?i)(port|path|dir|root|url)$", "path"], ["(?i)(timeout|seconds|minutes|hours|days|wait|ttl)", "timeout"]],
+  "maps": ["repoAliases", "naming.products", "gitHostApi.commands", "tracker.statusMap", "qa.seatGB", "qa.testerViewport", "deploy.minIntervalHours", "browsers.chromePolicies",
+   "setup", "budget.agentCap", "budget.prices", "budget.estimate", "budget.defaults", "models.tiers", "models.runOn", "tools.roles"],
+  "ordered": ["watch.windows", "worktreeRoots", "tests.maven.testFor"],
+  "skip": ["configVersion", "localFiles"],
+  "views": { "QA on this machine": { "audience": ["qa"], "layer": ["machine"] }, "org-locked": { "state": ["locked"] }, "changed this week": { "state": ["week"] },
+   "dev steps": { "audience": ["dev"], "kind": ["step", "policy"] }, "machine resources": { "audience": ["machine"] } }
+ },
  "steps": {
   "steps.buildy.spec": { "class": "a", "default": "current", "modes": ["spec-first", "current"], "reads": ["ROUTER.md"], "group": "Steps / buildy",
    "doc": "spec-first: briefy writes a spec before every coding task (ROUTER \"Spec first\")" },

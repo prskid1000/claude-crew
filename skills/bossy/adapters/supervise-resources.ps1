@@ -8,9 +8,9 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L16 builds · L60 supervise · L385 shells · L571 page · L1073 release · L1119 lines · L1146 cleanup · L1213 launch ·
-  L1265 pause · L1410 heartbeat · L1426 sessions · L1485 ci tasks ·
-  L1550 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L16 builds · L60 supervise · L385 shells · L571 page · L1076 release · L1122 lines · L1149 cleanup · L1216 launch ·
+  L1268 pause · L1413 heartbeat · L1429 sessions · L1488 ci tasks ·
+  L1553 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -861,7 +861,10 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages) {
       $tbl = "<div class=tw><table class=tkt><colgroup>$(@($cols | ForEach-Object { "<col style='width:$(($_ -split '\|')[1])'>" }) -join '')</colgroup><thead><tr>$(@($cols | ForEach-Object { "<th aria-sort=none><button type=button class=tks>$(& $e ($_ -split '\|')[0])</button></th>" }) -join '')</tr></thead><tbody>$($trs -join '')</tbody></table></div>"
       "<button type=button class='tgb$(if ($g7) { ' c7g' })' id=tg-$gid aria-expanded=false aria-controls=tp-$gid aria-label='$(& $e $gSay)'><span class=tgh><span class=tgn title='$(& $e $g.Name)'>$(& $e $g.Name)</span><small>$($g.Count)</small></span><span class=tgm>$(if ($g7) { "<span class=bdg>$g7 changed</span>" })</span>$gBar</button>" +
       "<section class='tgp f$(if ($g7) { ' c7g' })' id=tp-$gid data-t=tg-$gid aria-label='$(& $e $g.Name) keys'><div class=tph><b>$(& $e (Format-KitLabel $g.Name -Humanize))</b><small>$($g.Count) key$(if ($g.Count -ne 1) { 's' })</small>$(if ($g7) { "<span class=bdg>$g7 changed</span>" })<button type=button class=tpx aria-label='Close $(& $e $g.Name)' title='Close (Esc)'>×</button></div>$tbl</section>" })
-  $tgBar = "<div class=tgc><input id=tgq type=search placeholder='Search keys' aria-label='Search settings keys'><button type=button class=tgk data-tga=ch aria-pressed=false>Changed only</button><button type=button class=tgk data-tga=all aria-pressed=false>Expand all</button><button type=button class=tgk data-tga=none>Collapse all</button></div>"
+  # editing lives in the Settings panel (kitbag_settings.py, owner 2026-12-01): its server's link when one runs, else the command that opens it
+  $tPort = try { [int](Get-Content -LiteralPath (Get-KitPath settings-serve) -Raw -ErrorAction Stop | ConvertFrom-Json).port } catch { 0 }
+  $tEdit = if ($tPort) { "<a class=tgk href='http://127.0.0.1:$tPort/' target=_blank rel=noopener>Edit settings</a>" } else { "<span class=tgk title='the main session runs it for you: open settings'>Edit: kitbag.py settings open</span>" }
+  $tgBar = "<div class=tgc><input id=tgq type=search placeholder='Search keys' aria-label='Search settings keys'><button type=button class=tgk data-tga=ch aria-pressed=false>Changed only</button><button type=button class=tgk data-tga=all aria-pressed=false>Expand all</button><button type=button class=tgk data-tga=none>Collapse all</button>$tEdit</div>"
   $tLeg = Format-KitLegend "bar: <i class='lgk pl'></i>learned <i class='lgk ps'></i>shadow <i class='lgk pc'></i>local <i class='lgk pd'></i>default · <span class=bdg>n changed</span> = in 7 days" 'a tile = a key group; its bar = the share of its keys from each source (shadow = proposed, not applied; local = set in config or pinned) · tap a tile or press Enter: its keys open under its row; again or Esc closes · Expand all = every group as a list · tap a table header to sort'
   # owner 2026-11-19: no rendered table; its rows go to the clipboard as TSV
   $tTsv = (@("key`tcontext`tvalue`tsource`tchanged`twhy") + @($tun | Sort-Object key, ctx | ForEach-Object { (@($_.key, $_.ctx, $_.val, $(if ($_.src) { $_.src } else { 'default' }), $_.chg, $_.why) | ForEach-Object { "$_" -replace '[\t\r\n]+', ' ' }) -join "`t" })) -join "`n"
