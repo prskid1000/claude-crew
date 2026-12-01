@@ -11,8 +11,8 @@ export const meta = {
  ],
 }
 
-// Sections: L16 args · L75 record-args · L95 prepare · L125 config · L153 prompts · L242 local · L270 app · L300 test-prompt ·
-//   L352 verify · L414 run-item · L593 pool · L615 budget · L666 run · L723 learn
+// Sections: L16 args · L78 record-args · L99 prepare · L131 config · L159 prompts · L248 local · L276 app · L306 test-prompt ·
+//   L358 verify · L420 run-item · L599 pool · L621 budget · L672 run · L729 learn
 // ---- args: the run's input
 // args (select form, short form { runDir, kitDir, only?, batch?, maxMinutes?, config? }, full run.json): skills/pokey/lead.md "testy.js args"
 // kit paths by name: the same names and values as skills/crafty/kit.example.json _paths (kit-lint RUNTIME-MAP keeps them equal)
@@ -53,8 +53,11 @@ setStr(TIERS, (ARGS0.config || {}).tiers); tierModels()
 // test lanes: qa.lanes { <lane>: { kind, parallel, followUp, devices } }; unset = one web lane
 let QL = { web: { kind: 'web' } }   // parallel unset: the plan, else free RAM, else 5
 const jl = (k, s) => { try { return JSON.parse(new RegExp(`^${k} (\\{.*\\})`, 'm').exec(s)[1]) } catch { } }
+// unwrap: echo minus fences, indents; packPlan: counts summed per role/model
+const unwrap = (s) => String(s || '').replace(/\r/g, '').replace(/^[ \t]*```\w*[ \t]*$/gm, '').replace(/^[ \t>]+/gm, '')
+const packPlan = (p) => { const m = new Map(); for (const t of String(p || '').split(',')) { const x = /^\s*([^:]+):(\d+)$/.exec(t); if (x) m.set(x[1], (m.get(x[1]) || 0) + +x[2]) } return [...m].map(([k, n]) => `${k}:${n}`).join(',') }
 // SUM = launch -Self's fnv of its BUDGET / CONFIG lines
-const recOk = (s, plan) => /^RECORDED\b/m.test(s) && jl('CONFIG', s) && (!plan || jl('BUDGET', s)) && (/^SUM (\w+)/m.exec(s) || [])[1] === fnv((s.match(/^(BUDGET|CONFIG) \{.*\}/gm) || []).join('\n'))
+const recOk = (s, plan) => /\bRECORDED\b/.test(s) && jl('CONFIG', s) && (!plan || jl('BUDGET', s)) && (/^SUM (\w+)/m.exec(s) || [])[1] === fnv((s.match(/^(BUDGET|CONFIG) \{.*\}/gm) || []).join('\n'))
 function takeConfig(out) {
  const c = jl('CONFIG', out)
  // args.config wins: a resume replays the cached CONFIG step; bossy.ps1 recover passes today's tiers / models
@@ -75,30 +78,32 @@ function takeSteps(c) {
 // ---- record-args: the launch record (a resume needs it byte-exact)
 // launch record first (bossy.ps1 launch -Self, FNV-1a); runDir rides along once known
 const fnv = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 } return h.toString(16).padStart(8, '0') }
-const RUN0 = (R.runDir ? String(R.runDir).split(/[\\/]/).filter(Boolean).pop() : String(R.name || R.target || 'run').replace(/^(?!testy-)/, 'testy-')) + (R.instance ? `-${R.instance}` : '')
-async function recordArgs(run, runDir, phaseName, plan = '') {
- const json = JSON.stringify(ARGS0), file = `${(R.runtimeDir || `${K0}/.runtime`).replace(/[\\/]+$/, '')}/${KP.runtime.launches}args-testy-${run.replace(/[^\w.-]/g, '_')}.json`
+const RTD = (R.runtimeDir || `${K0}/.runtime`).replace(/[\\/]+$/, ''), RUN0 = (R.runDir ? String(R.runDir).split(/[\\/]/).filter(Boolean).pop() : String(R.name || R.target || 'run').replace(/^(?!testy-)/, 'testy-')) + (R.instance ? `-${R.instance}` : '')
+async function recordArgs(run, runDir, phaseName, plan0 = '') {
+ const plan = packPlan(plan0), json = JSON.stringify(ARGS0), file = `${RTD}/${KP.runtime.launches}args-testy-${run.replace(/[^\w.-]/g, '_')}.json`
  const prompt = `STEP: record this workflow's launch args (crash recovery):
 1. Write the line between the markers to ${file} with the Write tool, byte for byte (one line of JSON; no markers, nothing added):
 <<<ARGS
 ${json}
 ARGS>>>
-2. Run in PowerShell (pwsh 7): & ${K0}/skills/bossy/bossy.ps1 launch -Self -Script testy.js -Run '${run}' -ArgsFile '${file}' -Fnv ${fnv(json)}${runDir ? ` -RunDir '${runDir}'` : ''}${plan ? ` -Plan '${plan}'` : ''}
-Return ok=true when it prints RECORDED, else ok=false; output = its output verbatim (MISMATCH = the file differs: write it again once, re-run).`
+2. Run with the PowerShell tool (pwsh 7), as one call: & ${K0}/skills/bossy/bossy.ps1 launch -Self -Script testy.js -Run '${run}' -ArgsFile '${file}' -Fnv ${fnv(json)}${runDir ? ` -RunDir '${runDir}'` : ''}${plan ? ` -Plan '${plan}'` : ''}
+Return ok=true when it prints RECORDED, else ok=false; output = every line it printed, RECORDED through SUM, whole (long BUDGET / CONFIG / PLAN JSON lines too: SUM checks them) (MISMATCH = the file differs: write it again once, re-run).`
  for (const [label, model] of [['record-args', MODELS.step], ['record-args-retry', MODELS.stepRetry]]) {
-  const r = await agent(prompt, { label, phase: phaseName, schema: FINAL_SCHEMA, agentType: 'steppy', model, effort: 'low' })
-  if (r && r.ok && recOk(r.output, plan)) return r.output
+  const r = await agent(prompt, { label, phase: phaseName, schema: FINAL_SCHEMA, agentType: 'steppy', model, effort: 'low' }), out = unwrap(r && r.output)
+  if (r && r.ok && recOk(out, plan)) return out
+  log(`${label}: echo unusable: ${out.slice(0, 160)}`)
  }
  throw new Error('launch -Self output re-worded twice: not started')
 }
 if (!Array.isArray(R.items)) await recordArgs(RUN0, R.runDir || '', R.runDir ? 'Test' : 'Prepare')   // recorded again with its plan once its items are known
 // ---- prepare: pokey.ps1 prepare builds the run (args.select, pokey L1) or prints one (runDir); one STEP, last line RUN <json>
 const q0 = (s) => String(s).replace(/'/g, "''")
-const prepStep = async (cmd, label) => {
+const runOf = (s) => { const t = unwrap(s), i = t.search(/\bRUN \{/), j = t.lastIndexOf('}'); try { const f = JSON.parse(t.slice(t.indexOf('{', i), j + 1)); return f && Array.isArray(f.items) ? f : null } catch { return null } }
+const prepStep = async (cmd, label, pre = '') => {
  for (const [lb, model] of [[label, MODELS.step], [`${label}-retry`, MODELS.stepRetry]]) {
-  const got = await agent(`STEP: run exactly this in PowerShell (pwsh 7; tool timeout 600000) and return ok=true when it exits 0 (else ok=false) with its LAST output line (it starts with "RUN "), unchanged, as output; nothing else (a <yyyy-...> placeholder stays as typed: the script fills it):\n${cmd}`,
+  const got = await agent(`STEP: ${pre}run exactly this with the PowerShell tool (minutes long: run_in_background, Monitor, Read its output file). Return ok=true when it exits 0 (else ok=false); output = its "RUN {" line whole (~20 KB JSON), nothing else:\n${cmd}`,
    { label: lb, phase: 'Prepare', schema: FINAL_SCHEMA, agentType: 'steppy', model, effort: 'low' })
-  try { const f = JSON.parse(String((got && got.output) || '').trim().replace(/^RUN /, '')); if (f && Array.isArray(f.items)) return f } catch (e) { /* retried once */ }
+  const f = runOf(got && got.output); if (f) return f
  }
  return null
 }
@@ -108,9 +113,10 @@ if (R.select && !R.runDir && !Array.isArray(R.items)) {
  if (!T) throw new Error('args.select needs args.target (a targets.local.json name or a qa.targets group)')
  const statuses = [].concat(S.statuses && S.statuses.length ? S.statuses : [])   // none: pokey prepare picks inTest, else the next on-role
  // the folder is the run name testy-<words> (pokey fills <testy-id>); the name rides in run.json
- const job = { runFolder: `${(R.runtimeDir || `${K0}/.runtime`).replace(/[\\/]+$/, '')}/${KP.runtime['qa-runs']}<testy-id>`, name: String(N || `${T}-${statuses.join('-') || 'deployed'}`),
+ const job = { runFolder: `${RTD}/${KP.runtime['qa-runs']}<testy-id>`, name: String(N || `${T}-${statuses.join('-') || 'deployed'}`),
   statuses, lists: S.lists || [], tasks: S.tasks || [], exclude: S.exclude || [], mine: !!S.mine, target: T, kitDir: K0, runSettings: rest }
- const run = await prepStep(`& ${K0}/skills/pokey/pokey.ps1 prepare -Job '${q0(JSON.stringify(job))}'`, 'prepare')
+ const jobFile = `${RTD}/${KP.runtime.launches}job-testy-${RUN0.replace(/[^\w.-]/g, '_')}.json`
+ const run = await prepStep(`& ${K0}/skills/pokey/pokey.ps1 prepare -Job '${q0(jobFile)}'`, 'prepare', `first Write the line between the markers to ${jobFile} (one line, no markers; <testy-id> stays as typed):\n<<<JOB\n${JSON.stringify(job)}\nJOB>>>\nthen `)
  if (!run || !run.runDir) throw new Error('pokey.ps1 prepare gave no run: run it by hand (pokey L1), launch with { runDir }')
  for (const l of run.left || []) log(l.fix ? `LEFT-OUT ${l.id}: ${l.reason} -> ${l.fix}` : `left out ${l.id}: ${l.reason}`)
  log(`prepared ${run.runDir}: ${run.items.length} item(s), ${(run.left || []).length} left out`)
