@@ -13,7 +13,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L22 helpers · L63 setup · L173 config · L403 recover · L548 release · L599 cost · L709 scan · L840 faults ·
-  L1027 popups · L1148 characters · L1183 tools · L1329 org layer
+  L1030 popups · L1151 characters · L1186 tools · L1332 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -849,10 +849,10 @@ FAULT_CLASSES = [
     ('java-escape', r'illegal escape character', None, 'accepted: guard rule retired 2026-11-27 (0 hits in 30 d): javac names the illegal escape and its line', ''),
     ('wrapper-path', r"(mvnw|gradlew)(\.cmd|\.bat)?['\"]?:? (No such file|not found|is not recognized|command not found)|there is no POM in this directory", None, 'accepted: guard rule retired 2026-11-27 (0 hits in 30 d): the shell says the wrapper is not found; run it from the module root or crafty.ps1 check -Dir', ''),
     ('sh-quote', r'unexpected EOF while looking for matching|syntax error near unexpected token|syntax error: unexpected end of file', None, FAULT_GUARD + 'bash -n before every Bash call; what breaks after bash -n passed: a command over guard.bashMaxChars, $\'\\r\' inside $(...)', '2026-12-01'),
-    ('ps-parse', r'ParserError|Unexpected token|Missing closing|string is missing the terminator|Missing expression', None, FAULT_GUARD + 'bash pwsh -Command payloads parsed first; backticks in a double-quoted payload (a PowerShell tool call reports its own parse error)', '2026-11-25'),
+    ('ps-parse', r'ParserError|Unexpected token|Missing closing|string is missing the terminator|Missing expression', None, FAULT_GUARD + 'bash pwsh -Command payloads parsed first, a double-quoted one after Bash fills its $names; backticks in one; pwsh -File <work/agents .ps1> and a heredoc-written .ps1 parsed before they run (a PowerShell tool call reports its own parse error)', '2026-12-01'),
     ('state-moved', r'[\\/]\.state[\\/]+tracking\.json', None, 'accepted: guard rule retired 2026-11-27 (0 hits in 30 d): the one-off tracking.json move is done; tasks/<id>.json, bossy.ps1 track show', ''),
     ('posix-path', r"No such file or directory: '/(tmp|[A-Za-z])/", None, FAULT_GUARD + 'a /tmp path inside python or node code (a /c/... from a $(...) expansion: not seen)', '2026-11-25'),   # arch-ok: matches agents' /tmp, writes none
-    ('py-shell-source', r'SyntaxError: (unterminated string literal|unexpected character after line continuation)', None, FAULT_GUARD + 'python -c inside pwsh -Command, sed -i with escaped backslashes on a .py, \\\\ the Bash tool halves (heredoc, \'...\', unquoted)', '2026-12-01'),
+    ('py-shell-source', r'SyntaxError: (unterminated string literal|unexpected character after line continuation)|re\.(PatternError|error): (unterminated character set|bad escape)', None, FAULT_GUARD + 'python -c inside pwsh -Command, sed -i with escaped backslashes on a .py, \\\\ the Bash tool halves (heredoc, \'...\', unquoted)', '2026-12-01'),
     ('decide-wait-timeout', r'^Terminated\b', r'\bdecide\s+wait\b', FAULT_GUARD + 'a shell timeout around decide wait; its default -MaxMinutes 4 stays inside the 5 min prompt cache', '2026-11-25'),
     ('shell-timeout', r'^Terminated\b', r'(^|[;&|(]\s*)timeout\s', 'accepted: the caller\'s own shell timeout ended its own script (the limit it chose; crafty SKILL.md: the tool timeout or run_in_background)', ''),
     ('replace-miss', r'^Exception:( miss)?\s*$', r'ReadAllText', 'accepted: the caller\'s scripted replace stopped on its own miss check, nothing written (the Edit tool reports a miss itself)', ''),
@@ -860,11 +860,14 @@ FAULT_CLASSES = [
     ('board-msg-sender', r'^usage: board msg', FAULT_KIT, 'script: board msg takes the sender from -Session or KIT_AGENT / CLAUDE_AGENT; the SendMessage deny names -Agent', '2026-11-25'),
     ('kit-usage', r'^usage:', FAULT_KIT, '', ''),
     ('kit-verb', r'.', FAULT_KIT, 'accepted: a kit verb refusing by design (calls.jsonl rc; friction: bossy.ps1 learn)', ''),
+    ('prose-refused', r'refused: \d+ prose finding', None, 'accepted: a kit prose check refusing by design (wt commit, mr, tracker): its line names the fix (rewrite, same facts, or -ProseOk <why>)', ''),
+    ('own-assert', r'^AssertionError\b', None, 'accepted: the caller\'s own assert stopped its script (a scripted replace\'s miss check, nothing written); base-tools (2026-12-01) sends edits to the Edit tool', ''),
+    ('own-script-check', r'^Error: (?!Cannot find module|ENOENT|EACCES|spawn )', r'\bnode\s+\S+\.m?js\b', 'accepted: an agent\'s own node script threw its own check (a login or capture it expected), nothing the kit runs', ''),
     ('file-locked', r'being used by another process|Device or resource busy|Text file busy', None, '', ''),
-    ('json-input', r'JSONDecodeError|is not valid JSON|Unexpected token .* in JSON', None, '', ''),
+    ('json-input', r'JSONDecodeError|is not valid JSON|Unexpected token .* in JSON', None, 'doc: AGENTS.md "Multi-agent work" (JSON read by code: exit code, first 200 chars); lesson crafty: a CLI can print warnings or two JSON documents: raw_decode the first, or read the file it writes', '2026-12-01'),
     ('not-found', r'command not found|is not recognized as (the name of )?a|No module named', None, '', ''),
     ('probe', r'^(ls|cat|grep|head|tail|wc|find|stat|cd|du|file|diff|cmp|sed|rg):', None, 'accepted: a look at a path that is not there (no fix)', ''),
-    ('path-missing', r'No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError', None, '', ''),
+    ('path-missing', r'No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError', None, 'lesson crafty: a script tests a path it reads first (Test-Path / os.path.isfile) and prints the missing one; kit files: crafty.ps1 dir names them', '2026-12-01'),
     ('py-exception', r'^Traceback|^[\w.]+(Error|Exception): ', None, '', ''),
 ]
 FAULT_KNOWN = re.compile('|'.join(c[1] for c in FAULT_CLASSES[2:6]))   # error text that marks a fault even under exit 0 (a pipe hides it)

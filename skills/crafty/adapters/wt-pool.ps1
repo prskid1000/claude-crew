@@ -9,7 +9,7 @@ Inputs: kit.local.json pool.size (10), pool.names, repos[].poolSize. State: <run
 Dot-sourced by lib.ps1 (adapters/*.ps1); the Invoke-Wt* verbs run inside crafty.ps1 Invoke-Wt (its parameters and helpers).
 Also the sweep of worktrees and local branches (crafty.ps1 wt remove, sweep, cleanup; from crafty.ps1: its token cap).
 Exit codes: 0 ok · 1 problem (no slot within -WaitMinutes, a branch another agent holds, git failed) · 2 usage.
-Sections: L15 worktrees · L191 names · L284 slots · L387 lease · L508 release · L554 lanes · L703 sync · L805 pool · L848 sweep
+Sections: L15 worktrees · L191 names · L284 slots · L398 lease · L520 release · L570 lanes · L719 sync · L821 pool · L864 sweep
 #>
 #Requires -Version 7
 # ---- worktrees: helpers of crafty.ps1 wt (Invoke-Wt, sweep); Get-WtDirty runs inside Invoke-Wt (its Meta)
@@ -371,6 +371,17 @@ function Move-KitSlotLease($l) {
   $mvFile = Get-KitSlotFile (Split-Path $mvPath -Leaf); if (Test-Path -LiteralPath $mvFile) { Write-KitAtomic $mvFile ($l | ConvertTo-Json -Depth 5) }
   Write-KitLeaseLog acquire slot "$($l.slot)" $l; $true
 }
+# the caller's board session (its transcript ran $Verb), else the one live row named $Agent or <role>-$Agent; '' = unknown
+function Resolve-KitLeaseSession([string]$Agent, [string]$Verb) {
+  $rows = @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { "$($_.status)" -ne 'left' -and $_.session })
+  $s = if (Get-Command Find-KitCallerSession -ErrorAction Ignore) { try { Find-KitCallerSession $Verb $rows } catch { '' } }; if ($s) { return "$s" }
+  $by = @(if ($Agent) { $rows | Where-Object { "$($_.agent)" -eq $Agent -or "$($_.agent)" -like "*-$Agent" } }); if ($by.Count -eq 1) { "$($by[0].session)" } else { '' }
+}
+# the live board row of the session that leased $L (owner 2026-12-01: leases are per agent session), else $null
+function Get-KitLiveLeaseRow($L) {
+  if (-not "$($L.session)") { return $null }; $f = Join-Path (Get-KitPath board) "$($L.session).json"; if (-not (Test-Path -LiteralPath $f)) { return $null }
+  $r = try { Get-Content -LiteralPath $f -Raw | ConvertFrom-Json } catch { $null }; if ($r -and "$($r.status)" -ne 'left' -and -not $r.takenOverBy -and (Test-KitHolder $r) -ne $false) { $r }
+}
 function Read-KitSlotLease([string]$File) { if (Test-Path -LiteralPath $File) { try { Get-Content -LiteralPath $File -Raw | ConvertFrom-Json } catch { $null } } }
 # a pool slot leased to another agent is theirs (2026-11-26: a round's successor deployed a re-leased slot's branch as its own layer):
 # envy deploy, wt commit and wt sync refuse -> the reason; '' = the caller's slot (-Agent, else KIT_AGENT / CLAUDE_AGENT), a free one, no slot or no id
@@ -401,6 +412,7 @@ function Invoke-WtLease {   # a free slot of the repo's pool on -Branch (fair qu
   if (-not $Branch -and $Task) { $Branch = Get-KitTaskBranch $Task; "branch:   $Branch (kitbag.py naming make branch)" } elseif ($Task) { Test-KitTaskBranch $Task $Branch }
   $miss = @(@{ '-Repo' = $Repo; '-Branch' = $Branch; '-Agent' = $Agent }.GetEnumerator() | Where-Object { -not $_.Value } | ForEach-Object Name | Sort-Object)
   if ($miss.Count) { throw "lease needs $($miss -join ' '): wt lease -Repo <repo> -Branch <branch> -Agent <id> (-Agent: -Session <board session> or KIT_AGENT; -Repo / -Branch: run it in the linked worktree or pass -Dir <it>)" }
+  if (-not $Session) { $Session = Resolve-KitLeaseSession $Agent 'wt lease' }   # the slot is this board session's: another session's release keeps it
   $Repo = Resolve-WtRepo $Repo; $rl = Split-Path $Repo -Leaf; $size = Get-KitPoolSize $Repo
   if ($size -lt 1) { throw "wt lease: $(Get-KitCheckoutName $Repo) has no pool (repos[].poolSize 0, or the kit itself): wt new" }
   if (-not $Target) { $Target = Resolve-KitTarget (Get-KitCheckoutName $Repo) @($Paths); if (-not $Target) { $Target = "$(git -C $Repo symbolic-ref --short refs/remotes/origin/HEAD 2>$null)".Trim() -replace '^origin/' } }
@@ -429,7 +441,7 @@ function Invoke-WtLease {   # a free slot of the repo's pool on -Branch (fair qu
         $reserved = @(foreach ($n in 1..$size) { if (-not $byN[$n]) { $rf = Get-KitSlotFile (Get-KitSlotLeaf $n $rl); $ro = Read-KitSlotLease $rf
               if ($ro.creating -and (Test-KitLive $ro)) { $n } elseif ($ro) { Remove-Item -LiteralPath $rf -Force -ErrorAction SilentlyContinue } } })   # a slot being created
         $mine = @($slots | Where-Object { $o = $ls[$_.n]; $o -and -not $o.parked -and $o.agent -eq $Agent -and $o.branch -eq $Branch })[0]
-        if ($mine) { return $mine }   # already ours
+        if ($mine) { $mo = $ls[$mine.n]; if ($Session -and "$($mo.session)" -ne $Session -and -not (Get-KitLiveLeaseRow $mo)) { Set-KitProp $mo session $Session; Write-KitAtomic $mine.file ($mo | ConvertTo-Json -Depth 5) }; return $mine }   # already ours (a successor takes the session)
         $pick = @($slots | Where-Object { $_.branch -eq $Branch })[0]   # a resume, handoff or fix round: the slot that has the branch
         if ($pick -and ($o = $ls[$pick.n]) -and -not $o.parked -and (Update-KitLease $o)) { if ("$($o.agent)" -eq $Agent) { return $pick }   # moved to us just now (Move-KitSlotLease)
           throw "wt lease: $Branch is checked out in $($pick.name) ($($pick.path)), leased by $($o.agent): two agents never share a slot; board msg $($o.agent) or wait for its release" }
@@ -523,6 +535,10 @@ function Invoke-WtRelease {   # -Agent: every slot it holds (-Repo: of one repo)
   $held = @(Get-ChildItem -LiteralPath (Get-KitPath wt-slots -Create) -Filter '*.json' -File | ForEach-Object { $o = Read-KitSlotLease $_.FullName; if ($o -is [pscustomobject] -and $o.slot) { [pscustomobject]@{ f = $_.FullName; o = $o } } } |
     Where-Object { if ($want) { "$($_.o.path)".Replace('\', '/').TrimEnd('/').ToLower() -eq $want } else { $_.o.agent -eq $Agent -and -not $_.o.parked -and (-not $Repo -or (Split-Path "$($_.o.repo)" -Leaf) -eq (Split-Path $Repo -Leaf)) } })
   if (-not $held.Count) { "$(if ($Dir) { "${Dir}: no lease" } else { "no slot held by $Agent" })"; return }
+  $me = if ($Session) { $Session } else { Resolve-KitLeaseSession '' 'release' }   # the caller only: a name match proves nothing here
+  $kept = [Collections.Generic.List[string]]::new()
+  $held = @(foreach ($h in $held) { $hr = Get-KitLiveLeaseRow $h.o; if ($hr -and "$($hr.session)" -ne $me -and -not $Force) { $kept.Add("KEPT $($h.o.slot): leased by live session $($hr.session) ($($hr.agent)); its leave releases it (board msg $($hr.agent); -Session <yours> when it is yours)"); continue }; $h })
+  $kept; if (-not $held.Count) { return }
   $why = if ($Reason) { $Reason } else { 'released' }
   foreach ($h in $held) {
     $o = $h.o; $p = $o.path; $lf = $h.f

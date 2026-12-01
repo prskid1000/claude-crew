@@ -3,8 +3,8 @@ usage.ps1 (core): tokens, cost and time per run, step, role and model for the su
 budget -Usage; budget handoffs and their successors; dot-sourced by bossy.ps1 (skills/bossy/adapters/).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L10 usage · L405 context · L735 waste (owner 2026-11-23 · L805 split · L879 budget · L951 handoffs · L963 limits ·
-  L982 workflow config · L1026 dead runs
+Sections: L10 usage · L405 context · L735 waste (owner 2026-11-23 · L805 split · L879 budget · L951 handoffs · L972 limits ·
+  L991 workflow config · L1035 dead runs
 #>
 #Requires -Version 7
 # ---- usage: tokens, cost, time per run, step, role, model (Statistics "Usage"); transcripts parsed incrementally, cached
@@ -954,11 +954,20 @@ function Get-KitBudget([string]$Tool = '', [string]$Model = '', [int]$Window = 0
 # a handoff's successor: same run, or same type + area on the next letter suffix (kit-x-1520c -> kit-x-1520d)
 function Test-KitRunLineage($Ho, $Row) { "$($Row.run)" -eq "$($Ho.run)" -or ($Ho.run -and $Ho.type -and $Row.type -eq $Ho.type -and "$($Row.area)" -eq "$($Ho.area)" -and ("$($Row.run)" -replace '(?<=\d)[a-z]$') -eq ("$($Ho.run)" -replace '(?<=\d)[a-z]$')) }
 # same run, another agent of its type on its area or worktree (devy-40 continued devy-39's area)
-function Test-KitAreaHeir($Ho, $Row) { "$($Row.run)" -eq "$($Ho.run)" -and $Row.agent -ne $Ho.agent -and (-not $Ho.type -or -not $Row.type -or $Row.type -eq $Ho.type) -and (("$($Ho.area)" -and "$($Row.area)" -eq "$($Ho.area)") -or @(@($Ho.worktrees) | Where-Object { $_ -and $_ -in @($Row.worktrees) }).Count) }
+function Test-KitAreaHeir($Ho, $Row) { "$($Row.run)" -eq "$($Ho.run)" -and $Row.agent -ne $Ho.agent -and (-not $Ho.type -or -not $Row.type -or $Row.type -eq $Ho.type) -and (("$($Ho.area)" -and "$($Row.area)" -eq "$($Ho.area)") -or ("$($Ho.items)" -and (@("$($Row.items)" -split '[,\s]+' | Where-Object { $_ } | Sort-Object) -join ',') -eq (@("$($Ho.items)" -split '[,\s]+' | Where-Object { $_ } | Sort-Object) -join ',')) -or @(@($Ho.worktrees) | Where-Object { $_ -and $_ -in @($Row.worktrees) }).Count) }
 function Get-KitHandoffs([double]$Hours = 48, [string]$Except = '') {
   $boardRows = @(Read-KitJsonFiles (Get-KitPath board))
   @($boardRows | Where-Object { $ho = $_; $ho.handoffBrief -and -not $ho.continuedBy -and ((Get-Date) - [datetime]$ho.beat).TotalHours -lt $Hours -and
       -not @($boardRows | Where-Object { (($_.agent -eq $ho.agent -and ("$($_.run)" -eq "$($ho.run)" -or $ho.agent -eq $ho.type)) -or ($_.agent -ne $ho.agent -and (Test-KitRunLineage $ho $_) -and "$($_.run)" -ne "$($ho.run)") -or (Test-KitAreaHeir $ho $_)) -and $_.session -ne $Except -and $_.session -ne $ho.session -and $_.joined -and [datetime]$_.joined -gt [datetime]$ho.beat }).Count })
+}
+# a handoff of a workflow agent: $true while its workflow lives (buildy / testy start the fresh agent themselves, HANDOFFS loop);
+# $false when it ended (state file not running) or went quiet past 3x supervise.stuckMinutes, or the agent ran outside a workflow
+function Test-KitHandoffByWorkflow($H) {
+  $t = "$($H.transcript)"; if ($t -notmatch '[\\/]workflows[\\/](wf_[^\\/]+)[\\/]agent-[^\\/]+\.jsonl$') { return $false }
+  $wid = $Matches[1]; $wd = Split-Path $t; if (-not (Test-Path -LiteralPath $wd)) { return $false }
+  $sf = Join-Path (Split-Path (Split-Path (Split-Path $wd))) "workflows/$wid.json"   # <session>/workflows/<id>.json, written by the harness
+  if (Test-Path -LiteralPath $sf) { $st = try { "$((Get-Content -LiteralPath $sf -Raw | ConvertFrom-Json).status)" } catch { '' }; if ($st -and $st -ne 'running') { return $false } }
+  ((Get-Date) - (Get-KitWorkflowLastWrite $wd)).TotalMinutes -lt 3 * [double](Get-KitParam 'supervise.stuckMinutes')
 }
 # ---- limits: a model's usage limit (owner 2026-11-26): one ACT per limit with its reset time; workflows fall back one tier (@up)
 # the tail of each agent transcript written in $Hours (a limit ends the agent: its last lines); Claude Code's "You've hit your ... limit" text

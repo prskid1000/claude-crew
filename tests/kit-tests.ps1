@@ -187,12 +187,15 @@ $failed = @($cases | Where-Object fail); if ($failed.Count) { 'Failed checks:'; 
 $kitDir = Split-Path $PSScriptRoot
 $gMain = "$(git -C $kitDir rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim() -replace '[\\/]\.git$', ''
 $gRoot = if ($gMain -and (Test-Path (Join-Path $gMain 'skills/crafty/kit.example.json'))) { $gMain } else { $kitDir }
+# the one gate runtime rule (kit-admin.ps1 Get-KitMainPath, kitbag.py kit_path(kit=main)): lib.ps1 Get-KitRuntime with the main clone
+# as the kit root; receipts, these records and the gate all use it
+$gRt = if ($tmpMap) { & { . (Join-Path $kitDir 'skills/crafty/lib.ps1'); $script:KitRoot = $gRoot; Get-KitRuntime } }
 if ($wTree) {
-  $af = Join-Path (Join-Path (Join-Path $gRoot $tmpMap.runtimeDir) $tmpMap.runtime.logs) 'kit-tests-areas.jsonl'
+  $af = Join-Path (Join-Path $gRt $tmpMap.runtime.logs) 'kit-tests-areas.jsonl'
   $rec = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); tree = $wTree; clean = $wClean; branch = "$(git -C $kitDir rev-parse --abbrev-ref HEAD 2>$null)".Trim(); areas = $areaState } | ConvertTo-Json -Compress
   $null = New-Item -ItemType Directory -Force (Split-Path $af); @(@(Get-Content -LiteralPath $af -ErrorAction SilentlyContinue) + $rec | Select-Object -Last 500) | Set-Content -LiteralPath $af
 }
 if ($Full -and -not $fails -and $tmpMap -and -not (git -C $kitDir status --porcelain 2>$null)) {
-  $tree = "$(git -C $kitDir rev-parse 'HEAD^{tree}' 2>$null)".Trim(); $gf = Join-Path (Join-Path (Join-Path $gRoot $tmpMap.runtimeDir) $tmpMap.runtime.cache) 'kit-tests-green.txt'
+  $tree = "$(git -C $kitDir rev-parse 'HEAD^{tree}' 2>$null)".Trim(); $gf = Join-Path (Join-Path $gRt $tmpMap.runtime.cache) 'kit-tests-green.txt'
   if ($tree) { $null = New-Item -ItemType Directory -Force (Split-Path $gf); @(@(Get-Content -LiteralPath $gf -ErrorAction SilentlyContinue) + "$tree $((Get-Date).ToString('o'))" | Select-Object -Last 20) | Set-Content -LiteralPath $gf; "green full run: tree $tree stamped ($gf)" } }
 exit [int]($fails -gt 0)

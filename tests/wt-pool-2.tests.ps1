@@ -142,5 +142,11 @@ $null = pwsh @np $ptD wt release -Agent "dev$tdR" 2>&1; 'wip' | Set-Content "$td
 & $J @{ repos = @(@{ name = 'pc'; checkout = "$ptB/pc"; target = 'main'; poolSize = 2 }, @{ name = 'pd'; checkout = "$ptB/pd"; target = 'main'; poolSize = 2 }); tracker = @{ type = 'none' }; pool = @{ total = 1; evictIdleMinutes = 0 } } "$k/skills/crafty/kit.local.json"
 $tdOut = & $ptL $tdO "dev${tdO}2" "f/${tdO}2"
 Expect "pool.total: a free slot with uncommitted work is never evicted, the wait names the cap ($tdOut)" ($tdOut -match 'pool\.total 1 reached' -and (Test-Path "$tdSlot/wip.txt"))
+# owner 2026-12-01: a slot lease belongs to its board session: another live session's release (same lease name) keeps it, its own frees it
+& $J @{ repos = @(@{ name = 'pa'; checkout = "$ptB/pa"; target = 'main'; poolSize = 3 }); tracker = @{ type = 'none' }; pool = @{ total = 9 } } "$k/skills/crafty/kit.local.json"
+$lsBd = TkPath $k board -Create; @{ agent = 'devy-lsx'; type = 'devy'; session = 'LS-a'; run = 'wv'; status = 'working'; joined = (Get-Date).ToString('o'); beat = (Get-Date).ToString('o') } | ConvertTo-Json | Set-Content (Join-Path $lsBd 'LS-a.json')
+$lsL = pwsh @np $ptD wt lease -Repo pa -Branch f/ls -Agent lsx -Session LS-a -WaitMinutes 0 2>&1 | Out-String
+$lsOther = pwsh @np $ptD wt release -Agent lsx -Session LS-b 2>&1 | Out-String; $lsOwn = pwsh @np $ptD wt release -Agent lsx -Session LS-a 2>&1 | Out-String
+Expect "wt release: a slot leased by another live board session is KEPT, its own session releases it ($lsOther | $lsOwn)" ($lsL -match 'worktree:' -and $lsOther -match 'KEPT pa\S*: leased by live session LS-a \(devy-lsx\)' -and $lsOther -notmatch 'released' -and $lsOwn -match 'released ')
 Remove-TestKit $k
 Complete-Tests

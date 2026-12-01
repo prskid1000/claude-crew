@@ -1084,7 +1084,7 @@ function Stop-KitAgentBuilds([string]$Agent, [string]$Reason, [string[]]$Dirs = 
   foreach ($t in @(Get-KitAgentBuilds $Agent $Dirs)) { $bp = Get-Process -Id ([int]$t.pid) -ErrorAction SilentlyContinue
     if ($bp) { $bf = $t.file; $t.PSObject.Members.Remove('file'); $t | Add-Member -Force reclaimed $Reason; $t | ConvertTo-Json | Set-Content $bf; Stop-KitProcessTree $bp; "$($t.owner) build: stopped $($t.kind) (pid $($t.pid))" } }
 }
-function Invoke-KitReleaseAgent([string[]]$Agent, [string]$Reason = 'agent finished') {
+function Invoke-KitReleaseAgent([string[]]$Agent, [string]$Reason = 'agent finished', [string]$Session = '') {   # -Session: the leaver's; a slot another live session leased stays
   $Agent = @(Split-KitList $Agent); if (-not $Agent.Count) { Stop-KitVerb 'usage: bossy.ps1 release -Agent <id>[,<id>] [-Reason <why>]' }
   Invoke-KitLeaseReason $Reason {
     $sub = { param($script, [string[]]$a) $r = Invoke-KitExe 'pwsh' (@('-NoProfile', '-NonInteractive', '-File', $script) + $a) 180; if ($r.code) { $script:KitReleaseFailed = $true; 'FAILED ' }; @("$($r.out) $($r.err)" -split "`r?`n" | Where-Object { $_.Trim() })[-1] }
@@ -1093,7 +1093,7 @@ function Invoke-KitReleaseAgent([string[]]$Agent, [string]$Reason = 'agent finis
     foreach ($a in $Agent) {
       $n = 0
       if ($KitCmd.swarm -and (Test-Path $KitCmd.swarm) -and @(Read-KitJsonFiles (Get-KitPath phones) | Where-Object agent -eq $a).Count) { "$a phone: $(& $sub $KitCmd.swarm 'release', '-Agent', $a)"; $n++ }
-      if (@(Read-KitJsonFiles (Get-KitPath wt-slots) | Where-Object { $_.slot -and $_.agent -eq $a -and -not $_.parked }).Count) { "$a slot: $(& $sub $KitCmd.dev 'wt', 'release', '-Agent', $a, '-Reason', $Reason)"; $n++ }   # WIP commit or parked: never lost
+      if (@(Read-KitJsonFiles (Get-KitPath wt-slots) | Where-Object { $_.slot -and $_.agent -eq $a -and -not $_.parked }).Count) { "$a slot: $(& $sub $KitCmd.dev (@('wt', 'release', '-Agent', $a, '-Reason', $Reason) + @(if ($Session) { '-Session', $Session })))"; $n++ }   # WIP commit or parked: never lost
       foreach ($ev in $envs) {
         if (@($ev.leases | Where-Object agent -eq $a).Count) { "$a env: $(& $sub $KitCmd.local 'release', '-Env', $ev.env, '-Agent', $a)"; $n++ }
         if (@($ev.holds | Where-Object who -eq $a).Count) { "$a env: $(& $sub $KitCmd.local 'unhold', '-Env', $ev.env, '-Agent', $a)"; $n++ }

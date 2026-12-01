@@ -10,7 +10,7 @@
 # Retired 2026-11-27 (0 hits in 30 d, the tool says it): a PowerShell tool command that does not parse, a missing mvnw / gradlew,
 # .state/tracking.json, illegal Java escapes. Each deny names the fix and its class (script-fault <class>). Rule file-dumps: a
 # whole-file cat / type / Get-Content over the Read caps. Rule base-tools: a shell command doing a base tool's job (Read, Write, Edit, Glob, ...).
-# Sections: L14 helpers · L96 edits · L109 commands · L172 reads · L192 base tools
+# Sections: L14 helpers · L96 edits · L109 commands · L181 reads · L201 base tools
 # ---- helpers: bash words, the python shim, Git Bash, parsers
 function Get-KitBashWord([string]$Text, [int]$At) {   # the bash word at $At, quotes removed ($vars kept): @(value, next index); $null = an open quote
   $sb = [Text.StringBuilder]::new(); $i = $At
@@ -122,6 +122,9 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
       if (@($codes | Where-Object { $_ -match '[\r\n"]' -or ($_ -notmatch '\s' -and $_ -match '[&|<>^()%]') }).Count) { return "kit guard: python here is $shim (a .bat shim: cmd.exe re-reads python -c code, so quotes, | & < > ^ ( ) % and newlines break it: '|| goto :error'). Write the program to a .py file (Write tool; $fix x.py) and run python -X utf8 <file> (script-fault py-shim-quote)." }
     }
     if ($isBash -and $raw -match '[''"`(]|<<' -and ($be = Test-KitBashParse $raw)) { return "kit guard: Bash cannot parse this command (bash -n: $be): an unbalanced quote or heredoc marker. Put the program in a file (Write tool; $fix x.sh / x.py / x.ps1) and run it; keep shell quoting one level deep (script-fault sh-quote)." }
+    # a heredoc that writes a .ps1 (often run next in the same call): its code must parse (faults 2026-11-26: ParserError <file>:2)
+    if ($isBash) { foreach ($hdRx in '(?ms)>\s*["'']?(?<f>[^\s"''<>;&|]+\.ps1)["'']?\s*<<-?\s*([''"]?)(?<t>\w+)\1[^\n]*\n(?<b>.*?)^\s*\k<t>\s*$', '(?ms)<<-?\s*([''"]?)(?<t>\w+)\1\s*>\s*["'']?(?<f>[^\s"''<>;&|]+\.ps1)["'']?[^\n]*\n(?<b>.*?)^\s*\k<t>\s*$') {
+        foreach ($hdM in [regex]::Matches($raw, $hdRx)) { if ($pe = Get-KitPsParseError $hdM.Groups['b'].Value) { return "kit guard: the heredoc writes $($hdM.Groups['f'].Value) with PowerShell that does not parse ($pe): write the file with the Write tool, then run it (script-fault ps-parse)." } } } }
     # the Bash tool and Git Bash on Windows change a command after bash -n passed (measured 2026-12-01)
     if ($script:GuardWin -and $isBash) {
       if ($raw.Length -gt [int](Get-KitParam 'guard.bashMaxChars')) { return "kit guard: this Bash command is $($raw.Length) chars: the Bash tool breaks commands over ~7000 (-c: line <n>: unexpected EOF while looking for a matching quote; bash -n passes). Write file content with the Write tool (a heredoc body is file content), then run a short command (script-fault sh-quote)." }
@@ -144,6 +147,12 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
         if ($exp -eq '`') { return "kit guard: Bash runs the backticks inside this double-quoted pwsh -Command as a command substitution (PowerShell's escape character is Bash's): single-quote the code, or write it to a .ps1 (Write tool; $fix x.ps1) and run pwsh -NoProfile -File <file> (script-fault ps-parse)." }
         # -Command -: the code comes on stdin
         if (-not $exp -and $ci -gt 0 -and $ci + 1 -lt $words.Count -and $words[$ci + 1] -ne '-' -and ($pe = Get-KitPsParseError $words[$ci + 1])) { return "kit guard: the -Command code PowerShell gets after Bash quoting does not parse ($pe; '' inside '...' ends the Bash quote). Write it to a .ps1 (Write tool; $fix x.ps1) and run pwsh -NoProfile -File <file> (script-fault ps-parse)." }
+        # "...$x...": Bash puts its own (mostly unset: empty) value in first; what PowerShell then gets must parse (faults 2026-12-01)
+        if ($exp -eq '$' -and $ci -gt 0 -and $ci + 1 -lt $src.Count -and $src[$ci + 1] -match '^"(?<in>[\s\S]*)"$') { $psSim = $Matches['in'] -replace '\\\$', "`u{1}" -replace '\$(\{[^}]*\}|[\w?@*#!-]+)', '' -replace "`u{1}", '$' -replace '\\(["\\`])', '$1'
+          if ($pe = Get-KitPsParseError $psSim) { return "kit guard: Bash replaces each `$name in this double-quoted pwsh -Command before PowerShell runs it (an unset one with nothing), and the code it then gets does not parse ($pe). Single-quote the code, or write it to a .ps1 (Write tool; $fix x.ps1) and run pwsh -NoProfile -File <file> (script-fault ps-parse)." } }
+        # pwsh -File <an agent's .ps1>: parsed first, so a syntax slip costs no run (the PowerShell tool parses its own)
+        $fi = [array]::FindIndex([string[]]$words, [Predicate[string]] { param($w) $w -match '^-(f|file)$' })
+        if ($fi -gt 0 -and $fi + 1 -lt $words.Count -and ($words[$fi + 1] -replace '\\', '/') -match '/work/agents/.+\.ps1$' -and (Test-Path -LiteralPath $words[$fi + 1] -PathType Leaf) -and ($pe = Get-KitPsParseError ([IO.File]::ReadAllText($words[$fi + 1])))) { return "kit guard: $($words[$fi + 1]) does not parse ($pe): fix it with the Edit tool, then run it (script-fault ps-parse)." }
         if ($ci -gt 0 -and $ci + 1 -lt $words.Count -and $words[$ci + 1] -match '(^|[\s;&(])python[\d.]*(\.exe)?\s(-\w+\s+\S+\s+)*-c\s') { return "kit guard: python -c inside pwsh -Command passes three quoting layers (Bash, PowerShell, the python shim): its strings end early (SyntaxError: unterminated string literal). Write the program to a .py (Write tool; $fix x.py) and run python -X utf8 <file> (script-fault py-shell-source)." }
       }
       # sed -i with an escaped backslash on a .py: Bash and sed each eat one level of the escapes (SyntaxError at the next run)

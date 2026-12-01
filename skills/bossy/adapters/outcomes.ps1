@@ -746,7 +746,7 @@ function Test-KitLaunchTasks($A, [string]$File, [string]$RunName = '') {
   if (@($out -match '^TASKS REFUSED').Count) { exit 1 }; "TASKS ok: $(@($A.agents).Count) area(s)"; exit 0
 }
 # 2+ areas on one task (agents[].task, else args.task; owner, 2026-11-19: one task flipped 11 times): one subtask per area, made
-# once (task state areaTasks), "<kind> <product> — <area id> <area> (<repos>)", the parent's assignee; prints "AREA TASK <area> <id>"
+# once (task state areaTasks, else Find-KitAreaTask: never a second), "<kind> <product> — <area id> <area> (<repos>)", the parent's assignee; prints "AREA TASK <area> <id>"
 # (buildy.js: each devy's task), writes <brief dir>/area-tasks.json (track rollup: area -> task) and the launch record's areaTasks
 # bossy.ps1 launch -Self of a buildy run: the task check (not on a resume), then the area subtasks when nothing was refused
 function Invoke-KitLaunchTaskSteps($A, [string]$RunName, [string]$RecFile) {
@@ -768,13 +768,17 @@ function New-KitAreaTasks($A, [string]$RunName, [string]$RecFile) {
       $sid = "$(Get-KitMember $known "$($g.id)")"
       if ($sid -and "$(try { (Get-TrackerTask $sid).name } catch { '' })") { $map["$($g.id)"] = $sid; "AREA TASK $($g.id) $sid (kept)"; continue }
       $area = ("$($g.area)" -split '[,;(]')[0].Trim(); if ($area.Length -gt 60) { $area = $area.Substring(0, 60).Trim() }
-      $its = @("$($g.items)" -split '[,\s]+' | Where-Object { $_ }); $rp = $rc["$($g.id)"]
-      $spec = [ordered]@{ kind = $kind; title = "$prod — $($g.id) $area$(if ($rp) { " ($rp)" })"; parent = $t; code = "$($g.id)"; assignee = "$(@($pt.assignees)[0])"; newTask = "area $($g.id) of run $RunName"
+      $its = @("$($g.items)" -split '[,\s]+' | Where-Object { $_ }); $rp = $rc["$($g.id)"]; $ttl = "$prod — $($g.id) $area$(if ($rp) { " ($rp)" })"
+      $fnd = Find-KitAreaTask $pt "$($g.id)" $ttl   # the index lost it (a create whose output was cut, a rerun): reuse, never a second subtask
+      if ($fnd) { $map["$($g.id)"] = $fnd; "AREA TASK $($g.id) $fnd (found)"; $mk = "$($g.id)"; $mv = $fnd; Update-KitTaskIndex $t { param($x) $am = [ordered]@{}; if ($x.areaTasks -is [Collections.IDictionary]) { foreach ($k in $x.areaTasks.Keys) { $am[$k] = $x.areaTasks[$k] } }; $am[$mk] = $mv; $x.areaTasks = $am }; continue }
+      $spec = [ordered]@{ kind = $kind; title = $ttl; parent = $t; code = "$($g.id)"; assignee = "$(@($pt.assignees)[0])"; newTask = "area $($g.id) of run $RunName"
         problem = "Area $($g.id) of $url`: $($g.area)"; goal = "Deliver items $($its -join ', ') (area $($g.id)) of the parent task."
         items = @($its | ForEach-Object { $iid = $_; $ti = "$(@($rows | Where-Object { "$($_.id)" -eq $iid } | ForEach-Object title)[0])"; [ordered]@{ code = $iid; desc = $(if ($ti) { $ti } else { $area }) } })
         acceptance = @("Items $($its -join ', ') meet the parent task's acceptance, tested on the local env."); links = @($url); proseOk = 'rendered from the brief' }
       $sf2 = Join-Path (Get-KitTemp) "area-task-$($g.id)-$PID.json"; [IO.File]::WriteAllText($sf2, ($spec | ConvertTo-Json -Depth 6))
-      foreach ($try in 1, 2) { $o = (pwsh -NoProfile -NonInteractive -File $KitCmd.dev tracker create -Spec $sf2 -Force 2>&1 | Out-String); $j = try { $o.Substring($o.IndexOf('{')) | ConvertFrom-Json } catch { $null }; if ($j.id -or $o -notmatch 'HTTP 4\d\d' -or $o -match 'checklist') { break } }   # -Force: 2+ areas are the split (a one-item parent was reused for every area); one retry on a 4xx before the task exists; never after a timeout or a checklist failure (the task landed)
+      foreach ($try in 1, 2) { $o = (pwsh -NoProfile -NonInteractive -File $KitCmd.dev tracker create -Spec $sf2 -Force 2>&1 | Out-String); $j = try { $o.Substring($o.IndexOf('{')) | ConvertFrom-Json } catch { $null }
+        if (-not $j.id -and ($fnd = Find-KitAreaTask $pt "$($g.id)" $ttl -Fresh)) { $j = [pscustomobject]@{ id = $fnd; url = (Get-TrackerUrl $fnd) } }   # it landed, its output did not
+        if ($j.id -or $o -notmatch 'HTTP 4\d\d' -or $o -match 'checklist') { break } }   # -Force: 2+ areas are the split (a one-item parent was reused for every area); one retry on a 4xx before the task exists; never after a timeout or a checklist failure (the task landed)
       Remove-Item -LiteralPath $sf2 -ErrorAction SilentlyContinue
       if (-not $j.id) { "AREA TASK $($g.id) FAILED: $("$o" -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)"; continue }
       $map["$($g.id)"] = "$($j.id)"; "AREA TASK $($g.id) $($j.id) $($j.url)"
@@ -785,6 +789,18 @@ function New-KitAreaTasks($A, [string]$RunName, [string]$RecFile) {
   if (-not $map.Count) { return }
   if ($bd -and (Test-Path -LiteralPath $bd)) { Write-KitAtomic (Join-Path $bd 'area-tasks.json') (@{ agents = @($map.Keys | ForEach-Object { [ordered]@{ id = $_; task = $map[$_] } }) } | ConvertTo-Json -Depth 4) }
   if ($RecFile -and (Test-Path -LiteralPath $RecFile)) { $r = Read-KitState $RecFile; $r.areaTasks = $map; Write-KitState $RecFile $r }
+}
+# an existing area subtask of $Pt (or of its own parent: some trackers nest one level only) for area $Id: a stored task file whose
+# spec has code $Id under it, else a subtask named exactly $Title or carrying the area marker "— <id> " with "Area <id> of" in its text
+function Find-KitAreaTask($Pt, [string]$Id, [string]$Title, [switch]$Fresh) {
+  $par = @("$($Pt.id)", "$($Pt.parent)" | Where-Object { $_ -and $_ -ne '-' }); $live = { param($s) "$(try { (Get-TrackerTask $s).name } catch { '' })" }
+  $tf = @(Get-ChildItem (Get-KitPath tasks) -Filter '*.json' -ErrorAction SilentlyContinue | Where-Object { [IO.File]::ReadAllText($_.FullName).Contains("""$Id""") } | Sort-Object LastWriteTime -Descending | Where-Object { $x = Read-KitState $_.FullName; "$($x.spec.code)" -eq $Id -and "$($x.spec.parent)" -eq "$($Pt.id)" })
+  foreach ($f in $tf) { if (& $live $f.BaseName) { return $f.BaseName } }
+  $mark = "— $Id "; foreach ($p in $par) { if ($Fresh) { Clear-TrackerMemo $p }
+    $subs = @((Get-TrackerTask $p).subtasks | Where-Object { $_.id -and "$($_.id)" -ne "$($Pt.id)" })
+    $hit = @($subs | Where-Object { (Get-KitNameKind "$($_.name)").rest -eq $Title }) + @($subs | Where-Object { $p -eq "$($Pt.id)" -and "$($_.name) ".Contains($mark) -and "$((Get-TrackerTask $_.id).description)" -match "Area $([regex]::Escape($Id)) of" })
+    $open = @($hit | Where-Object { -not (Test-TrackerStatus "$($_.status)" 'closed') }); $one = @(@($open) + @($hit) | Where-Object { $_ })[0]
+    if ($one) { return "$($one.id)" } }
 }
 function Invoke-KitLaunchTasksVerb([string]$Run, [string]$ArgsFile, [string]$Dir) {   # buildy.js after launch -Self -NoTasks: minutes on a slow tracker, so its own step; each created area task is kept at once (a rerun reuses it)
   if (-not ($Run -and $ArgsFile)) { 'usage: launch -Tasks -Run <run> -ArgsFile <buildy args .json>'; exit 2 }

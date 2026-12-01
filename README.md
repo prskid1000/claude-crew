@@ -51,7 +51,8 @@ others: the role's p90 (`usage.context.slice.<key>`); over: WATCH with its rule,
 One rule (`lib.ps1` `Update-KitLease`, lint LEASE-HOLDER) for env services, browser tabs, phones, builds, runtimes, worktree slots;
 only owner holds (`envy.ps1 up -Owner`, phone `manual`) keep minutes, with a reminder.
 Worktree slots (`crafty.ps1 wt lease / release / pool`): a fixed pool per repo (`pool.size`), created lazily, never deleted; a
-released slot keeps its build caches and goes detached, a fair queue when all are leased. Names: "Worktrees and lanes".
+released slot keeps its build caches and goes detached, a fair queue when all are leased; a slot belongs to the board session that
+leased it: another live session's release (the same lease name) keeps it. Names: "Worktrees and lanes".
 Local AI, held by a process: `local-stt` (`skills/pokey/media.md`) one job, RAM via the memory gate; `local-model`
 (`crafty.ps1 local`) `models.local.maxConcurrent` seats.
 GPU (`gpu.exclusive.<kind>`, `lib.ps1` `Use-KitGpu`): one kind at a time (e.g. lane emulators), others wait (`waiting for GPU:

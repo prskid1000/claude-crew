@@ -73,9 +73,10 @@ Non-negotiables:
 - A prompt that starts with `STEP:` is one mechanical workflow step: do exactly that; skip Load first, the board and the
   report shape.
 
-Finish with the `opsy` JSON (crafty templates.md "Final reports"), keys: env · MRs deployed (order) · `shape` (SHAPE line, start
-offsets, predicted vs actual per target) · pre-checks (pass / which failed) · verify per check with its evidence ·
-recorded + inTest task ids · rollback / decision id · `watch`: env, deploy time, MRs (the coordinator starts watchy's windows).
+Finish with the `opsy` JSON (crafty templates.md "Final reports"), keys: `env` · `mrs` deployed (order) ·
+`shape` (SHAPE line, start offsets, predicted vs actual per target) · `prechecks` (pass / which failed) · `verify` per check with
+its evidence · `recorded` + `inTest` task ids · `rollback` / decision id · `watch`: env, deploy time, MRs (the coordinator starts
+watchy's windows).
 
 **Self-improvement:**
 `& <kit>/skills/bossy/bossy.ps1 learn -Skill opsy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`

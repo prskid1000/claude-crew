@@ -7,8 +7,8 @@ kit-admin.ps1: kitty's tools in bossy.ps1, dot-sourced by bossy.ps1 (adapters/):
   setup: clones / pulls the org layer, writes rules/org, links org skills into skills/ (Get-KitSetupLinesOrg; README "Org layer")
   setup [-BrowserPolicy [-Undo] [-Clean]]: browsers.chromePolicies -> HKCU policies; model folders left in test profiles (Get-KitSetupLinesBrowser)
 Learn record, -Read and -Show stay in core.
-Sections: L15 learn · L172 health · L181 org layer · L258 browser policy · L302 impact gate · L343 prepush · L415 weekly tests ·
-  L456 state lint · L465 precommit
+Sections: L15 learn · L172 health · L181 org layer · L258 browser policy · L302 impact gate · L344 prepush · L416 weekly tests ·
+  L457 state lint · L466 precommit
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / -Bump or -Fixed matched not exactly one lesson · 2 usage.
 #>
 #Requires -Version 7
@@ -302,12 +302,11 @@ function Get-KitSetupLinesBrowser([switch]$Undo, [switch]$Clean) { Set-KitBrowse
 # ---- impact gate: a kit/* branch commits only files its impact receipts cover (same blob); a push to main also needs their areas green
 # on that tree (or one whose differing files map to other areas). Receipts: kitbag.py flow --impact |
 # --impact-diff (per file: its areas); records: tests/kit-tests.ps1; both in the main clone's runtime. Escape: KIT_IMPACT_OK=<decision id>, logged (guard stream).
+# the one gate path rule (kitbag.py kit_path(kit=main_clone), tests/kit-tests.ps1 $gRt): the main clone as the kit root of the path lookup
+# (CLAUDE_RUNTIME: absolute as is, relative from the main clone, '<kit name>/..' from the workspace)
 function Get-KitMainPath([string]$Name) {
-  $p = Get-KitPath $Name; $m = Get-KitSetupRoot
-  if ($m -eq $KitConf.Kit) { return $p }
-  foreach ($sub in $script:KitPathMap.runtimeDir, $script:KitPathMap.stateDir) { $from = Join-Path $KitConf.Kit $sub
-    if ($p.StartsWith($from, [StringComparison]::OrdinalIgnoreCase)) { return Join-Path (Join-Path $m $sub) $p.Substring($from.Length) } }
-  $p
+  $m = Get-KitSetupRoot; if (-not $m -or $m -eq $KitConf.Kit) { return Get-KitPath $Name }
+  $kr = $script:KitRoot; try { $script:KitRoot = $m; Get-KitPath $Name } finally { $script:KitRoot = $kr }
 }
 function Test-KitImpactGate([string]$Stage, $Blobs, [string]$Tree = '', [string]$Sha = '') {
   $root = $KitConf.Kit; $br = "$(git -C $root rev-parse --abbrev-ref HEAD 2>$null)".Trim()
@@ -327,6 +326,8 @@ function Test-KitImpactGate([string]$Stage, $Blobs, [string]$Tree = '', [string]
   $need = [Collections.Generic.HashSet[string]]::new(); $hits = @(); $fArea = @{}   # file -> the areas its receipt maps it to
   $miss = @(foreach ($f in @($Blobs.Keys)) { $cov = @($rcpt | Where-Object { $_.files -and $_.files.ContainsKey($f) -and "$($_.files[$f])" -eq "$($Blobs[$f])" })
     if (-not $cov.Count) { $f } else { $fArea[$f] = @(foreach ($c in $cov) { if ($c.fileAreas -and $c.fileAreas.ContainsKey($f)) { $c.fileAreas[$f] } else { $c.areas } }) | Where-Object { $_ }; foreach ($a in $fArea[$f]) { $null = $need.Add($a) } } })
+  $bare = @($fArea.Keys | Where-Object { $Blobs[$_] -and -not @($fArea[$_] | Where-Object { $_ }).Count -and $_ -match '\.(ps1|psm1|py|js|mjs|cjs|sh)$|^\.githooks/' })   # code no area tests can't pass untested
+  if ($bare.Count) { $hits += "IMPACT      no test area names $($bare.Count) code file(s) ($(@($bare | Select-Object -First 6) -join ', ')): add a case to the area that should cover it (tests/<area>.tests.ps1 naming the file), then flow --impact-diff" }
   if ($miss.Count) { $hits += "IMPACT      no impact receipt (after the last edit, sections --fix and tools --write) for $($miss.Count) $Stage file(s) as they are now ($(@($miss | Select-Object -First 6) -join ', ')): python -X utf8 skills/bossy/kitbag.py flow --impact-diff" }
   if ($Stage -eq 'push' -and $need.Count) {
     $recs = @(Get-Content -LiteralPath (Join-Path (Get-KitMainPath logs) 'kit-tests-areas.jsonl') -ErrorAction SilentlyContinue | ForEach-Object { try { $_ | ConvertFrom-Json -AsHashtable } catch {} })

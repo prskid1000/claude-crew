@@ -85,10 +85,9 @@ contracts file; a spec it changes: `spec write` with a `change` line (prints `RE
 shows them); `board show` -> `board msg -Kind rule` every agent whose area or task it touches (what changed, the S-ids,
 re-read before the next push).
 
-Finish with the `briefy` JSON (crafty templates.md "Final reports"), keys: specs (task, version, ready) · brief + contracts ·
-areas (id, items,
-dependsOn) · order (the `tracker order` table) · impact findings · openQuestions · the launch
-args · agents messaged (rule-change) · decision ids (<= 200 words).
+Finish with the `briefy` JSON (crafty templates.md "Final reports"), keys: `specs` (task, version, ready) · `brief` ·
+`contracts` · `areas` (id, items, dependsOn) · `order` (the `tracker order` table) · `impact` findings · `openQuestions` ·
+`launchArgs` · `messaged` (rule-change agents) · `decisions` ids (<= 200 words).
 
 **Self-improvement:**
 `& <kit>/skills/bossy/bossy.ps1 learn -Skill briefy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
