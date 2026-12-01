@@ -193,11 +193,12 @@ Update-KitTracking $old; $l1 = Invoke-Track run -Detail | Out-String; $global:li
 "lag:$($l1 -notmatch 'LAG tz3' -and $l2 -match 'LAG tz3: all MRs merged' -and $l2 -notmatch 'LAG tz2' -and $l2 -match 'HOLD tz2: ')"
 # owner 2026-12-01: an item's area subtask (index areaTasks) gets the item's MRs (-Area, else the agent's board area); one left untracked
 # under a done parent = supervise ACT with the fix command
-Update-KitTaskIndex tz5 { param($x) $x.areaTasks = [ordered]@{ A1 = 'tz5a'; A2 = 'tz5b' } }; $null = Invoke-Track add -Task tz5 -Mrs 'g/web!9' -Area A1
+Update-KitTaskIndex tz5 { param($x) $x.areaTasks = [ordered]@{ A1 = 'tz5a'; A2 = 'tz5b'; A3 = 'tz5c' } }; $null = Invoke-Track add -Task tz5 -Mrs 'g/web!9' -Area A1; $null = Invoke-Track add -Task tz5 -Mrs 'g/web!11'
+@{ agents = @{ A2 = @{ mrs = @('g/web!11') } } } | ConvertTo-Json -Depth 5 | Set-Content (Join-Path (Get-KitPath waves -Create) 'wv-area.json')   # A2 delivered; A3 never launched
 $env:CLAUDE_AGENT = 'devy-a2'; @{ agent = 'devy-a2'; run = 'pa'; area = 'A2'; status = 'working'; session = 'sa2'; joined = (Get-Date).ToString('o') } | ConvertTo-Json | Set-Content (Join-Path (Get-KitPath board) 'sa2.json')
 Update-KitTaskIndex tz6 { param($x) $x.areaTasks = [ordered]@{ A2 = 'tz6b' } }; $null = Invoke-Track add -Task tz6 -Mrs 'g/web!10'; Remove-Item Env:CLAUDE_AGENT
 Update-KitTracking { param($t) $t.tasks['tz5'].done = $true; $t.tasks['tz5'].doneAt = (Get-Date).ToString('o') }; $af = @(Get-KitSuperviseFlagsAreaTasks); $tk = (Read-KitTracking).tasks
-"area:$((@($tk['tz5a'].mrs) -join ',') -eq 'g/web!9' -and (@($tk['tz6b'].mrs) -join ',') -eq 'g/web!10' -and -not $tk['tz5b'] -and $af.Count -eq 1 -and $af[0].what -match '^AREA TASK tz5b \(area A2 of tz5\)' -and $af[0].action -match 'track add -Task tz5 -Area A2')"
+"area:$((@($tk['tz5a'].mrs) -join ',') -eq 'g/web!9' -and (@($tk['tz6b'].mrs) -join ',') -eq 'g/web!10' -and -not $tk['tz5b'] -and $af.Count -eq 1 -and $af[0].what -match '^AREA TASK tz5b \(area A2 of tz5\)' -and $af[0].action -match "track add -Task tz5 -Area A2 -Mrs 'g/web!11'")"
 '@
 Expect-Each (Invoke-PsTest 'track-status' $stTest @($O)) 'track run: # (stale: a finished area is delivered, a never-joined one in an ended run = HOLD stale -> supervise ACT; lag: LAG only on the live status; area: the area subtask tracked with its item)' @('stale', 'lag', 'area') 2
 # supervise false flags (2026-11-24): heir = a handoff's area continued by a new agent id in its run (a revy or another area: no);

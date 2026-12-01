@@ -799,14 +799,30 @@ function Get-KitAreaSubtask([string]$Task, [string]$Area) {
   if (-not $Area -and $env:CLAUDE_AGENT) { $Area = "$(@(Read-KitJsonFiles (Get-KitPath board) | Where-Object { $_.agent -eq $env:CLAUDE_AGENT } | Sort-Object { [string]$_.joined } -Descending)[0].area)" }
   $sid = if ($Area) { "$(Get-KitMember $am $Area)" } else { '' }; if ($sid -and $sid -ne $Task) { $sid } else { '' }
 }
+# track add's step: the item's area subtask (launch -Tasks: <parent> — <area>) gets the same MRs, so its Items tick and it promotes with
+# them; -OnMerged / -HoldPromotion only when the caller passed them; an unresolvable id warns (its add would exit after the item's save)
+function Add-KitAreaSubtaskTrack([string]$Task, [string]$Area, [string[]]$Refs, $Bound) {
+  if (-not ($sub = Get-KitAreaSubtask $Task $Area)) { return }
+  $ax = @{ Task = $sub; Mrs = ($Refs -join ','); Quiet = [bool]$Bound['Quiet']; Detail = [bool]$Bound['Detail'] }
+  foreach ($pk in 'OnMerged', 'HoldPromotion') { if ($Bound.ContainsKey($pk)) { $ax[$pk] = $Bound[$pk] } }
+  $subErr = try { $null = Resolve-TrackerId $sub; '' } catch { "$_" }
+  if ($subErr) { "WARNING area subtask $sub not tracked (the item is): $subErr" } else { Invoke-Track add @ax }
+}
 # ACT: an area subtask left open while its parent's tracked MRs all merged (agents tracked the parent only); fix: the parent's add with -Area
 function Get-KitSuperviseFlagsAreaTasks([switch]$AutoFix) {
   $tr = Read-KitTracking
   foreach ($p in @($tr.tasks.Values | Where-Object { $_.done -and $_.doneAt -and ((Get-Date) - [datetime]$_.doneAt).TotalDays -lt 14 })) {
     $am = (Read-KitState (Get-KitTaskFile $p.task)).areaTasks; if (-not $am) { continue }
     foreach ($an in @($am.Keys)) { $sid = "$($am[$an])"; if (-not $sid -or $sid -eq $p.task -or $tr.tasks[$sid]) { continue }
-      [pscustomobject]@{ level = 'ACT'; what = "AREA TASK $sid (area $an of $($p.task)) open: its parent's MRs all merged, the subtask never tracked"; kind = 'AREA TASK'; who = 'tracker'
-        action = "& $($KitCmd.orch) track add -Task $($p.task) -Area $an -Mrs '$(@($p.mrs) -join ',')' (the subtask gets the MRs: Items tick, it promotes)"; problem = "area subtask $sid not tracked"; next = "track add -Task $($p.task) -Area $an" } } }
+      $mine = @(Get-KitAreaMrs $an | Where-Object { $_ -in @($p.mrs) })   # only an area a run delivered (never launched / dropped: none), its own MRs
+      if (-not $mine.Count) { continue }
+      [pscustomobject]@{ level = 'ACT'; what = "AREA TASK $sid (area $an of $($p.task)) open: its area's MRs merged, the subtask never tracked"; kind = 'AREA TASK'; who = 'tracker'
+        action = "& $($KitCmd.orch) track add -Task $($p.task) -Area $an -Mrs '$($mine -join ',')' (the subtask gets the MRs: Items tick, it promotes)"; problem = "area subtask $sid not tracked"; next = "track add -Task $($p.task) -Area $an" } } }
+}
+# the MR refs a wave file (<waves>/<run>.json agents.<area>.mrs) records for area $Area, normalised like tracking (repo!iid)
+function Get-KitAreaMrs([string]$Area) {
+  @(foreach ($wf in @(Get-ChildItem (Get-KitPath waves) -Filter '*.json' -File -ErrorAction SilentlyContinue)) { $w = Read-KitState $wf.FullName; $ag = Get-KitMember (Get-KitMember $w 'agents') $Area
+      foreach ($m in @(Get-KitMember $ag 'mrs')) { $u = if ($m -is [Collections.IDictionary]) { "$($m['url'])" } else { "$m" }; if ($u -match '([^/]+)/-/merge_requests/(\d+)') { "$($Matches[1])!$($Matches[2])" } elseif ($u) { $u } } }) | Select-Object -Unique
 }
 # an existing area subtask of $Pt (or of its own parent: some trackers nest one level only) for area $Id: a stored task file whose
 # spec has code $Id under it, else a subtask named exactly $Title or carrying the area marker "— <id> " with "Area <id> of" in its text

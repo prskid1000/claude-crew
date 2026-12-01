@@ -3,8 +3,8 @@ usage.ps1 (core): tokens, cost and time per run, step, role and model for the su
 budget -Usage; budget handoffs and their successors; dot-sourced by bossy.ps1 (skills/bossy/adapters/).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L10 usage · L405 context · L735 waste (owner 2026-11-23 · L805 split · L879 budget · L951 handoffs · L992 limits ·
-  L1011 workflow config · L1055 dead runs
+Sections: L10 usage · L405 context · L735 waste (owner 2026-11-23 · L805 split · L879 budget · L951 handoffs · L993 limits ·
+  L1012 workflow config · L1056 dead runs
 #>
 #Requires -Version 7
 # ---- usage: tokens, cost, time per run, step, role, model (Statistics "Usage"); transcripts parsed incrementally, cached
@@ -959,20 +959,21 @@ function Get-KitHandoffs([double]$Hours = 48, [string]$Except = '', [switch]$Clo
   $boardRows = @(Read-KitJsonFiles (Get-KitPath board)); $tr = $null
   @($boardRows | Where-Object { $ho = $_; $ho.handoffBrief -and -not $ho.continuedBy -and ((Get-Date) - [datetime]$ho.beat).TotalHours -lt $Hours -and
       -not @($boardRows | Where-Object { (($_.agent -eq $ho.agent -and ("$($_.run)" -eq "$($ho.run)" -or $ho.agent -eq $ho.type)) -or ($_.agent -ne $ho.agent -and (Test-KitRunLineage $ho $_) -and "$($_.run)" -ne "$($ho.run)") -or (Test-KitAreaHeir $ho $_)) -and $_.session -ne $Except -and $_.session -ne $ho.session -and $_.joined -and [datetime]$_.joined -gt [datetime]$ho.beat }).Count } |
-    Where-Object { $ho = $_; if ($null -eq $tr) { $tr = Read-KitTracking }; $why = Get-KitHandoffDone $ho $boardRows $tr
-      if ($why -and $Close -and $ho.file) { Invoke-KitLocked $ho.file { if (Test-Path -LiteralPath $ho.file) { $hx = Get-Content -LiteralPath $ho.file -Raw | ConvertFrom-Json; $hx | Add-Member -Force NoteProperty continuedBy "closed: $why"; Write-KitState $ho.file $hx } } }
+    Where-Object { $ho = $_; if ($null -eq $tr) { $tr = Read-KitTracking }; $why = Get-KitHandoffDone $ho $boardRows $tr $Except
+      if ($why -and $Close -and $ho.file) { $cw = "closed: $why"; Update-BoardEntry $ho.file { param($x) $x | Add-Member -Force NoteProperty continuedBy $cw; $x } }
       -not $why })
 }
 # a handoff with nothing left to continue (supervise kept a HANDOFF ACT on finished work: devy-template, kitty-steps): its items merged /
 # closed (tracking done), its run's workflow completed after it, a later agent of its type on its subject joined, or (kit) its worktree
 # gone with no unmerged branch left; '' = still open
-function Get-KitHandoffDone($Ho, $Rows, $Tr) {
+function Get-KitHandoffDone($Ho, $Rows, $Tr, [string]$Except = '') {
   $its = @("$($Ho.items)" -split '[,\s]+' | Where-Object { $_ })
   if ($its.Count -and -not @($its | Where-Object { -not ($Tr.tasks[$_] -and ((Get-KitMember $Tr.tasks[$_] 'done') -or "$(Get-KitMember $Tr.tasks[$_] 'status')" -match '^(closed|promoted|inTest|merged)$')) }).Count) { return "items $($its -join ',') merged" }
   if ($Ho.run) {
     $lr = @(Get-ChildItem (Get-KitPath launches) -Filter 'self-*.json' -ErrorAction SilentlyContinue | ForEach-Object { try { Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json } catch { } } | Where-Object { $_ -and "$($_.run)" -eq "$($Ho.run)" })
-    if (-not @($lr | Where-Object { -not $_.completed }).Count -and @($lr | Where-Object { [datetime]$_.completed -ge [datetime]$Ho.beat }).Count) { return "run $($Ho.run) finished" } }
-  $nx = @($Rows | Where-Object { $_.session -ne $Ho.session -and $Ho.subject -and $_.type -eq $Ho.type -and "$($_.subject)" -eq "$($Ho.subject)" -and $_.joined -and [datetime]$_.joined -gt [datetime]$Ho.beat } | Sort-Object joined)
+    if (-not @($lr | Where-Object { -not $_.completed -or $_.next -or $_.budgetStopped }).Count -and @($lr | Where-Object { [datetime]$_.completed -ge [datetime]$Ho.beat }).Count) { return "run $($Ho.run) finished" } }   # a budget stop goes on in the next run
+  # a subject heir: same type + subject, joined within 6 h of the handoff (a later run on the subject is other work); never the joiner itself
+  $nx = @($Rows | Where-Object { $_.session -ne $Ho.session -and $_.session -ne $Except -and $Ho.subject -and $_.type -eq $Ho.type -and "$($_.subject)" -eq "$($Ho.subject)" -and $_.joined -and [datetime]$_.joined -gt [datetime]$Ho.beat -and [datetime]$_.joined -lt ([datetime]$Ho.beat).AddHours(6) } | Sort-Object joined)
   if ($nx.Count) { return "$($nx[0].agent) continued" }
   $wts = @(@($Ho.worktrees) | Where-Object { $_ })
   if ($Ho.type -eq 'kitty' -and $Ho.run -and $wts.Count -and -not @($wts | Where-Object { Test-Path -LiteralPath $_ }).Count -and -not "$(git -C $KitConf.Kit branch --list --no-merged origin/main "kit/$($Ho.run)" 2>$null)".Trim()) { return "kit/$($Ho.run) landed" }

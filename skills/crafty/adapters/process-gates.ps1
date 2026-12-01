@@ -19,7 +19,7 @@ function Resolve-KitStep([string]$Key, $Reg, $Conf, $Ctx) {
   $ly = @(@(@('org', $org), @('personal', (Get-KitMember $Ctx personal)), @('machine', $Conf)) | Where-Object { $null -ne $_[1] -and -not ($lock -and $_[0] -ne 'org') })
   foreach ($l in $ly) { $c = $l[1]
     if ($e.alias -and $null -ne ($av = Get-KitDot $c $e.alias)) {
-      $mv = if ($e.aliasMap) { Get-KitMember $e.aliasMap $(if ($av -is [string]) { $av } else { $av | ConvertTo-Json -Compress }) } else { $av }
+      $mv = if ($e.aliasMap) { $mk = if ($av -is [string]) { $av } else { $av | ConvertTo-Json -Compress }; if ($(if ($e.aliasMap -is [Collections.IDictionary]) { $e.aliasMap.Contains($mk) } else { (Get-KitProps $e.aliasMap).Name -contains $mk })) { Get-KitMember $e.aliasMap $mk } else { Get-KitMember $e.aliasMap '*' } } else { $av }   # "*": any other value
       if (& $ok $mv) { $val = $mv; $src = "$($l[0]) alias $($e.alias)" } }
     if (& $ok ($cv = Get-KitDot $c $Key)) { $val = $cv; $src = $l[0] } }
   $by = { param($m, $x) for ($i = $ly.Count - 1; $i -ge 0; $i--) { $v = Get-KitMember (Get-KitMember (Get-KitDot $ly[$i][1] "steps.$m") $x) $Key; if ($null -ne $v) { return , $v } } }
