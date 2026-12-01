@@ -4,11 +4,11 @@ kit-admin.ps1: kitty's tools in bossy.ps1, dot-sourced by bossy.ps1 (adapters/):
   learn -Stats | -History [-Grep] [-Last]   signals since the last retro, retired lessons
   learn -Skill <s> -When <w> -Do <d> -Why <y> (or -Lesson "<when> -> <do> (<why>)") [-Project <p>] | -Bump <words> [-Append] | -Fixed <words> | -Trim [-Max 40]
   health: the weekly kitty audit nudge (Get-KitHealthLinesAudit); the org layer missing, behind or unpushed (Get-KitHealthLinesOrg)
-  setup: clones / pulls the org layer, writes rules/org (Get-KitSetupLinesOrg; README "Org layer")
+  setup: clones / pulls the org layer, writes rules/org, links org skills into skills/ (Get-KitSetupLinesOrg; README "Org layer")
   setup [-BrowserPolicy [-Undo] [-Clean]]: browsers.chromePolicies -> HKCU policies; model folders left in test profiles (Get-KitSetupLinesBrowser)
 Learn record, -Read and -Show stay in core.
-Sections: L15 learn · L172 health · L181 org layer · L242 browser policy · L286 impact gate · L327 prepush · L399 weekly tests ·
-  L440 state lint · L449 precommit
+Sections: L15 learn · L172 health · L181 org layer · L256 browser policy · L300 impact gate · L341 prepush · L413 weekly tests ·
+  L454 state lint · L463 precommit
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / -Bump or -Fixed matched not exactly one lesson · 2 usage.
 #>
 #Requires -Version 7
@@ -210,6 +210,19 @@ function Update-KitOrgRules([switch]$IfStale) {
   }
   $py = Get-Python; if (Get-Command $py -ErrorAction SilentlyContinue) { & $py -X utf8 $KitCmd.kitbag rules --write 2>&1 }
 }
+# org skills: skills/<name> links to org/skills/<name> (Claude Code and the kit find skills only under skills/); a folder already there wins
+function Get-KitOrgSkillNames { @(Get-ChildItem -LiteralPath (Join-Path $KitConf.OrgDir 'skills') -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md') } | ForEach-Object Name | Sort-Object) }
+function Update-KitOrgSkills {
+  $sk = Join-Path $KitConf.Kit 'skills'; $org = [IO.Path]::GetFullPath((Join-Path $KitConf.OrgDir 'skills')).TrimEnd('\', '/')
+  foreach ($it in @(Get-ChildItem -LiteralPath $sk -Directory -ErrorAction SilentlyContinue | Where-Object LinkType)) {   # a link left by a skill the org dropped
+    $tg = "$(@($it.Target)[0])"; if ($tg -and $tg.StartsWith($org, [StringComparison]::OrdinalIgnoreCase) -and -not (Test-Path -LiteralPath $tg)) { [IO.Directory]::Delete($it.FullName, $false); "skill $($it.Name): link removed (gone from the org layer)" }
+  }
+  foreach ($n in (Get-KitOrgSkillNames)) {
+    $lnk = Join-Path $sk $n; $tg = Join-Path $org $n; $it = Get-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue
+    if (-not $it) { $null = New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path $lnk -Target $tg; "skill ${n}: linked from the org layer" }
+    elseif (-not $it.LinkType) { "skill ${n}: skills/$n is a folder, used instead of the org layer's (delete it to use the shared one)" }
+  }
+}
 # health: one line when the org layer needs a hand (no network: behind = since the last fetch, health -Fetch fetches it)
 function Get-KitHealthLinesOrg {
   $ol = Get-KitOrgLayer
@@ -238,6 +251,7 @@ function Get-KitSetupLinesOrg([switch]$Undo, [switch]$Clean) {
     else { $r = Invoke-KitExe git @('-C', $dir, 'pull', '--ff-only', '--quiet') -TimeoutSec 60; if ($r.code -ne 0) { "org layer: pull failed (exit $($r.code)): $("$($r.err)".Trim())" } }
   }
   Update-KitOrgRules | Where-Object { $_ } | ForEach-Object { "org layer: $_" }
+  Update-KitOrgSkills | ForEach-Object { "org layer: $_" }
 }
 # ---- browser policy: setup lines (bossy.ps1 setup [-BrowserPolicy [-Undo] [-Clean]])
 # browsers.chromePolicies -> HKCU\Software\Policies\<key> (this user's hive, admin-only ACL): test Chromium downloads no AI / optimization-guide models

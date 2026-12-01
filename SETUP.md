@@ -74,7 +74,9 @@ so). `-Apply` records the decisions in `.state/setup-services.json`, writes the 
 ## Org layer
 A private org repo at `<kit>/org` (git-ignored; `org.repo`, else a kit remote's `<url>-org`): `bossy.ps1 setup` clones / pulls it
 and writes `rules/org/`; health says when it is missing, behind or unpushed. It holds `kit.org.json` (settings), `rules/*.md`,
-`ROLES.md` (`learn -Read`), `LESSONS.md` (`learn` writes org lessons there: commit + push), `projects/<p>.md` (module audits).
+`ROLES.md` (`learn -Read`), `LESSONS.md` (`learn` writes org lessons there: commit + push), `projects/<p>.md` (module audits),
+`skills/<name>/` (setup links each to `skills/<name>`: a junction on Windows, a symlink elsewhere, git-excluded; a folder already
+there wins; its router rows: the org rules' "Org router rows").
 - **Settings**, last wins: kit default < org < personal (`kit.personal.local.json`) < machine (`kit.local.json`) < byKind < byRepo
   < run args < class c clamp; objects merge per key, named lists per `name`; the org's `_locks: {key: reason}` holds; `tracker.owner`,
   `memory`, `guard.writeRoots`, `setup.ownerOnly` never come from it. `kitbag.py settings explain <key>`.
