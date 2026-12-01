@@ -83,9 +83,9 @@ Register-KitAdapter 'guard' 'secrets' @{ check = { param($a)
 # the areas its change picks and named product tests; the wide runs are supervise -AutoFix's idle runs (KIT_TESTS_WIDE) or a person's
 Register-KitAdapter 'guard' 'full-tests' @{ check = { param($a)
   if (-not "$($a.hook.agent_id)") { return }   # the main session: a person's word runs there
-  $ftCmd = StripDocs "$($a.raw)"
-  $ftAreas = if ($ftCmd -match '(?i)\s-Area[:\s]+["'']?([\w-]+(?:\s*,\s*[\w-]+)*)') { @($Matches[1] -split '\s*,\s*' | Where-Object { $_ }) } else { @() }
-  $ftWhy = if ($ftCmd -match '(?i)\bKIT_TESTS_(WIDE|FULL)\b|\bKIT_E2E_ALL\b') { "it sets $($Matches[0]) (the idle runs' marker)" }
+  $ftCmd = "$($a.cmd)"   # quoted text dropped: a commit message, -Text or grep pattern naming the flags is no run
+  $ftAreas = if ($ftCmd -match '(?i)\s-Area[:\s]+([\w-]+(?:\s*,\s*[\w-]+)*)') { @($Matches[1] -split '\s*,\s*' | Where-Object { $_ }) } else { @() }
+  $ftWhy = if ($ftCmd -match '(?i)(?:\$env:|\b(?:set|export)\s+|^|[;&|(]\s*)(KIT_TESTS_(?:WIDE|FULL)|KIT_E2E_ALL)\s*=') { "it sets $($Matches[1]) (the idle runs' marker)" }
     elseif ($ftCmd -match 'kit-tests\.ps1' -and $ftCmd -match '(?i)\s-(Full|Set)\b') { "kit-tests.ps1 -$($Matches[1]) runs most of the suite" }
     elseif ($ftCmd -match 'kit-tests\.ps1' -and ($ftAreas -contains 'all' -or $ftAreas.Count -gt [int](Get-KitParam 'kitTests.maxAreas'))) { "kit-tests.ps1 -Area with $(if ($ftAreas -contains 'all') { 'all' } else { "$($ftAreas.Count) areas (over kitTests.maxAreas)" })" }
     elseif ($ftCmd -match 'crafty\.ps1["'']?\s+check\b' -and $ftCmd -match '(?i)\s-AllTests\b') { 'crafty.ps1 check -AllTests runs the whole product suite' }
