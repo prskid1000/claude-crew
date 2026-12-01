@@ -22,7 +22,7 @@ $ErrorActionPreference = 'Stop'
 $kit = Split-Path (Split-Path $PSScriptRoot)   # skills/ (this file is in skills/bossy/adapters)
 $claude = Split-Path $kit
 $cfgFile = $KitConf.ConfigFile
-$cfg = [pscustomobject]@{ repos = @(Get-KitValue 'repos' @()) }   # the org layer's repos under kit.local.json's
+$cfg = Resolve-KitConfig $__orgCfg $__personal $(if (Test-Path -LiteralPath $cfgFile) { Get-Content -LiteralPath $cfgFile -Raw | ConvertFrom-Json })   # read now, through the layers
 if (-not $cfg -or -not $cfg.repos) { throw "add a ""repos"" list to $cfgFile (see kit.example.json)" }
 
 $j = Get-TrackerTask $Task

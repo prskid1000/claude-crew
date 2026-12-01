@@ -23,7 +23,7 @@ export const mergeCfg = (b, o) => {
   return o
 }
 export const orgConfig = (kit) => { const org = readJson(files(kit).org)
-  for (const k of PERSONAL) { const p = k.split('.'), parent = p.length > 1 ? at(org, p.slice(0, -1).join('.')) : org; if (isObj(parent)) delete parent[p.at(-1)] }
+  for (const k of PERSONAL) { const p = k.split('.'), parent = p.length > 1 ? at(org, p.slice(0, -1).join('.')) : org; if (isObj(parent)) delete parent[p.at(-1)]; if (isObj(org._locks)) delete org._locks[k] }
   return org }
 export const kitConfig = (kit) => {
   const f = files(kit), org = orgConfig(kit), eff = mergeCfg(mergeCfg(org, readJson(f.personal)), readJson(f.machine))

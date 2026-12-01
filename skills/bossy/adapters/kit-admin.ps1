@@ -7,12 +7,14 @@ kit-admin.ps1: kitty's tools in bossy.ps1, dot-sourced by bossy.ps1 (adapters/):
   setup: clones / pulls the org layer, writes rules/org (Get-KitSetupLinesOrg; README "Org layer")
   setup [-BrowserPolicy [-Undo] [-Clean]]: browsers.chromePolicies -> HKCU policies; model folders left in test profiles (Get-KitSetupLinesBrowser)
 Learn record, -Read and -Show stay in core.
-Sections: L15 learn · L169 health · L178 org layer · L239 browser policy · L283 prepush · L347 weekly tests · L388 state lint ·
-  L397 precommit
+Sections: L15 learn · L172 health · L181 org layer · L242 browser policy · L286 prepush · L350 weekly tests · L391 state lint ·
+  L400 precommit
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / -Bump or -Fixed matched not exactly one lesson · 2 usage.
 #>
 #Requires -Version 7
 # ---- learn: lesson tools, -Stats, -History
+# orgTerms of every layer together (the merge lets a later list replace the org's: pre-push would scan less)
+function Get-KitOrgTerms { @(@(Get-KitMember $__orgCfg 'orgTerms') + @(Get-KitMember $__personal 'orgTerms') + @(Get-KitMember $__cfgMachine 'orgTerms') | Where-Object { $_ -and "$_" -notmatch '^<' } | Select-Object -Unique) }
 # role rules by layer (README "Org layer"): the org's ROLES.md, then the person's ROLES.local.md; a personal block whose {#id} an
 # org block states replaces it, id-less blocks stack (kitbag.py rules prints the effective set)
 function Read-KitRoleLines {
@@ -84,7 +86,7 @@ function Invoke-LearnAdmin {
   if ($Lesson -and ("- $($Lesson.Trim() -replace '^-\s*')" -notmatch '^- \S.*? -> \S.*\((?!\d+[x×]\)).+?\)')) { 'learn: a lesson is "<when> -> <do> (<why>)": -When -Do -Why render it'; exit 2 }
   if ($Lesson -and @(Test-KitProse lesson "- $($Lesson.Trim() -replace '^-\s*')" -WarnSkip).Count) { 'learn: lesson refused: over the templates.md "Writing standards" lesson cap (warning above); shorten it'; exit 2 }   # lint would flag it after the write
   $pub = Join-Path $KitConf.Kit 'LESSONS.md'; $loc = Join-Path $KitConf.Kit 'LESSONS.local.md'
-  $orgLes = Join-Path $KitConf.OrgDir 'LESSONS.md'; if (Test-Path -LiteralPath $orgLes) { $loc = $orgLes }   # org / project lessons: the shared org layer (commit + push it there)
+  $orgLes = Join-Path $KitConf.OrgDir 'LESSONS.md'; $orgOn = Test-Path -LiteralPath $orgLes   # new org / project lessons: the shared org layer (commit + push it there)
   if ($Stats) {
     $since = Get-KitRetroSince
     $all = if (Test-Path $file) { @(Get-Content $file | ForEach-Object { $_ | ConvertFrom-Json } | Where-Object { [datetime]$_.at -gt $since -and $_.kind -ne 'retired' }) } else { @() }
@@ -110,13 +112,14 @@ function Invoke-LearnAdmin {
     return
   }
   if (-not $Skill) { 'need -Skill <skill> with -Lesson / -Bump / -Fixed / -Trim'; exit 2 }
-  $terms = @(Get-KitValue 'orgTerms' @()) | Where-Object { $_ -and $_ -notmatch '^<' }
+  $terms = @(Get-KitOrgTerms)
   $key = if ($Bump) { $Bump } elseif ($Fixed) { $Fixed } else { $null }
   $orgWord = $Lesson -and (@($terms | Where-Object { $Lesson -match [regex]::Escape($_) }).Count -or (Test-KitVendorLesson $Lesson))
-  $inLocal = $key -and (Test-Path $loc) -and ([IO.File]::ReadAllText($loc)).Contains($key) -and -not ([IO.File]::ReadAllText($pub)).Contains($key)
-  $f = if ($Project -or $orgWord -or $inLocal) { $loc } else { $pub }
+  $has = { param($p) $key -and (Test-Path -LiteralPath $p) -and ([IO.File]::ReadAllText($p)).Contains($key) }
+  $inOrg = $orgOn -and (& $has $orgLes) -and -not (& $has $pub); $inLocal = (& $has $loc) -and -not (& $has $pub) -and -not $inOrg
+  $f = if ($inOrg -or ($orgOn -and ($Project -or $orgWord) -and -not $inLocal)) { $orgLes } elseif ($Project -or $orgWord -or $inLocal) { $loc } else { $pub }
   if ($f -eq $loc -and -not (Test-Path $loc)) { [IO.File]::WriteAllText($loc, "# Kit lessons - org / project (LOCAL ONLY, never published)`nShape of LESSONS.md; learn -Read prints both.`n") }
-  if ($orgWord -and -not $Project) { "org term: written to $(if ($loc -eq $orgLes) { 'the org layer LESSONS.md (commit + push it: git -C ' + $KitConf.OrgDir + ')' } else { 'LESSONS.local.md' })" }
+  if ($orgWord -and -not $Project) { "org term: written to $(if ($f -eq $orgLes) { 'the org layer LESSONS.md (commit + push it: git -C ' + $KitConf.OrgDir + ')' } else { 'LESSONS.local.md' })" }
   # concurrent learners lost lines
   $script:learnRc = 0
   $sigF = $file   # $file inside would be Invoke-KitLocked's -File (case-insensitive)
@@ -211,7 +214,7 @@ function Update-KitOrgRules([switch]$IfStale) {
 function Get-KitHealthLinesOrg {
   $ol = Get-KitOrgLayer
   switch ($ol.state) {
-    'missing' { "org layer missing ($($ol.repo)): bossy.ps1 setup clones it (README ""Org layer"")" }
+    'missing' { "org layer missing ($($ol.repo -replace '//[^/@\s]+@', '//')): bossy.ps1 setup clones it (README ""Org layer"")" }
     'behind' { "org layer $($ol.behind) commit(s) behind: bossy.ps1 setup pulls it" }
     'changed' { "org layer: $($ol.changes) uncommitted file(s), $($ol.ahead) unpushed commit(s) (org lessons, rules): commit + push them in $($ol.dir) (its own GitLab-only repo)" }
   }
@@ -227,8 +230,8 @@ function Get-KitSetupLinesOrg([switch]$Undo, [switch]$Clean) {
     if ($r.code -ne 0) { return "org layer: clone of $repo failed (exit $($r.code); git host login? check its auth status, never log in headlessly): $("$($r.err)".Trim())" }
     if (-not [string](Get-KitSetting 'org.repo' '')) {   # remember it: health then knows a missing clone
       $cf = $KitConf.ConfigFile; $lc = if (Test-Path -LiteralPath $cf) { Read-KitText $cf | ConvertFrom-Json } else { [pscustomobject]@{} }
-      Set-KitCfgAt $lc 'org.repo' $repo; Write-KitCfgFile $cf $lc }
-    "org layer: cloned $repo into $dir"
+      Set-KitCfgAt $lc 'org.repo' ($repo -replace '//[^/@\s]+@', '//'); Write-KitCfgFile $cf $lc }
+    "org layer: cloned $($repo -replace '//[^/@\s]+@', '//') into $dir"
   } else {
     $ol = Get-KitOrgLayer
     if ($ol.changes) { "org layer: $($ol.changes) uncommitted file(s) in ${dir}: not pulled (commit + push them first)" }
@@ -310,7 +313,7 @@ if ($revs.Count) {
 
 $terms = @()
 if ($env:KIT_ORG_TERMS) { $terms = @($env:KIT_ORG_TERMS -split ',' | Where-Object { $_.Trim() }) }
-else { $terms = @(Get-KitValue 'orgTerms' @() | Where-Object { $_ -and "$_" -notmatch '^<' }) }   # org layer + kit.local.json (lib.ps1 Resolve-KitConfig)
+else { $terms = @(Get-KitOrgTerms) }
 if (-not $terms.Count) { Write-Host 'pre-push: no orgTerms (org layer kit.org.json or kit.local.json) - org-term scan skipped' }
 else {
   $py = if (Get-Command (Get-Python) -ErrorAction SilentlyContinue) { Get-Python }

@@ -35,6 +35,12 @@ $rd = pwsh @np $O learn -Read -Skill crafty | Out-String
 [IO.File]::WriteAllText((Join-Path $k 'ROLES.local.md'), "## opsy , crafty `n- role one`n`n### sub`n- role sub`n### pk (pokey)`n- role pk`n## pokey`n- role two`n## crafty`n- role three`n## datay`n")
 $roleRead = pwsh @np $O learn -Read -Skill crafty | Out-String; $roleNone = (pwsh @np $O learn -Read -Skill revy) + (pwsh @np $O learn -Read -Skill datay) | Out-String
 Expect 'learn -Read: ROLES.local.md sections of the skill (padded heading, no blank lines; a "### (other skill)" block hidden until the next ##; empty or other: none)' ($roleRead -match "role one`r?`n### sub`r?`n- role sub" -and $roleRead -notmatch 'role two|role pk' -and $roleRead -match 'role three' -and "$roleNone$rd" -notmatch 'org rules')
+# org layer (owner 2026-12-01): the org's ROLES.md first; a personal block with the same {#id} replaces the org one, id-less blocks stack
+$rlOrg = Join-Path (Kd) 'org-roles'; New-Item -ItemType Directory -Force $rlOrg | Out-Null
+[IO.File]::WriteAllText((Join-Path $rlOrg 'ROLES.md'), "## crafty`n- **A** {#r-a} org a`n  org a more`n- org b`n")
+[IO.File]::WriteAllText((Join-Path $k 'ROLES.local.md'), "## crafty`n- **A** {#r-a} mine a`n")
+$env:KIT_ORG_DIR = $rlOrg; $rlRead = pwsh @np $O learn -Read -Skill crafty | Out-String; Remove-Item Env:KIT_ORG_DIR
+Expect "learn -Read: org ROLES.md then ROLES.local.md; a personal {#id} block replaces the org one with its continuation, the rest stacks" ($rlRead -match 'mine a' -and $rlRead -match 'org b' -and $rlRead -notmatch 'org a')
 Remove-Item (Join-Path $k 'ROLES.local.md')
 $w1 = pwsh @np $O learn -Skill crafty -When 'an Acme host 502' -Do 'retry the job' -Why 'infra' | Out-String
 $null = pwsh @np $O learn -Skill crafty -When 'a vendor CLI 404s' -Do 'use its API verb' -Why 'cli drift' -Project shop

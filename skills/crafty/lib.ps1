@@ -219,7 +219,7 @@ $script:KitOrgPersonal = @('tracker.owner', 'memory', 'guard.writeRoots', 'setup
 function Read-KitOrgConfig([string]$Dir = (Get-KitOrgDir)) {
   $of = Join-Path $Dir 'kit.org.json'; if (-not (Test-Path -LiteralPath $of)) { return $null }
   $oc = try { Get-Content -LiteralPath $of -Raw | ConvertFrom-Json } catch { Write-Warning "ignoring $of (invalid JSON): $_"; return $null }
-  foreach ($pk in $script:KitOrgPersonal) { if ($null -ne (Get-KitCfgAt $oc $pk)) { Set-KitCfgAt $oc $pk $null } }
+  foreach ($pk in $script:KitOrgPersonal) { if ($null -ne (Get-KitCfgAt $oc $pk)) { Set-KitCfgAt $oc $pk $null }; $lk = Get-KitMember $oc '_locks'; if ($lk -is [pscustomobject] -and $lk.PSObject.Members[$pk]) { $lk.PSObject.Members.Remove($pk) } }
   $oc
 }
 # settings layers, last wins (README "Org layer"): kit default (the caller's) < org < personal (kit.personal.local.json) < machine
@@ -231,7 +231,7 @@ function Resolve-KitConfig($Org, $Personal, $Machine) {
 }
 $__orgDir = Get-KitOrgDir; $__orgCfg = Read-KitOrgConfig $__orgDir
 $__pf = Join-Path (Split-Path $__cfgFile) 'kit.personal.local.json'; $__personal = if (Test-Path -LiteralPath $__pf) { try { Get-Content -LiteralPath $__pf -Raw | ConvertFrom-Json } catch { Write-Warning "ignoring $__pf (invalid JSON): $_" } }
-$__cfgMachine = $__cfg; $__cfg = Resolve-KitConfig $__orgCfg $__personal $__cfg   # Get-KitStep (process-gates.ps1) takes the raw layers through the registry
+$__cfgMachine = $__cfg; $__cfg = Resolve-KitConfig $__orgCfg $__personal $__cfg   # the raw layers stay for Get-KitStep and Get-KitOrgTerms
 function Get-KitValue([string]$Name, $Default) { if ($__cfg -and $null -ne (Get-KitMember $__cfg $Name) -and "$((Get-KitMember $__cfg $Name))" -ne '') { return (Get-KitMember $__cfg $Name) }; $Default }   # arrays stay whole
 function Get-KitSetting([string]$Path, $Default) {
   $cur = $__cfg
