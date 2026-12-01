@@ -111,7 +111,9 @@ matching place decides). `kitbag.py lint` [ARTEFACT]: a kind without a row fails
 | `merge-commit` | `crafty.ps1 wt commit` | — | — |
 | `task-name` | `crafty.ps1 tracker` | — | — |
 | `task-description` | `crafty.ps1 tracker` | — | — |
-| `comment-deploy` | `bossy.ps1 deploy` | — | — |
+| `qa-result` | `pokey.ps1 finalize` | — | — |
+| `watch-<env>` | free: watchy (`crafty.ps1 tracker comment -Kind watch-<env>`) | — | — |
+| `milestone` | `bossy.ps1 track rollup` | — | — |
 | `decisions` | `bossy.ps1 decide` | — | — |
 | `decision-request` | `bossy.ps1 decide` | — | — |
 | `kit-report` | `bossy.ps1 supervise`; free: kit audit | — | — |

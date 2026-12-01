@@ -259,7 +259,7 @@ Expect "doc engine: every vector ($($docRun -match '^docs:'))" ($docRun -contain
 Expect "doc check: definitions, fixtures, goldens ($($docRun -match '^check:'))" ($docRun -contains 'check:')
 Remove-TestKit $k
 $hk = -join @('.githooks/pre-commit', '.githooks/post-merge' | ForEach-Object { [IO.File]::ReadAllText((Join-Path $src $_)) }) + [IO.File]::ReadAllText((Join-Path $src 'skills/bossy/adapters/kit-admin.ps1')) + [IO.File]::ReadAllText((Join-Path $src 'settings.json'))
-Expect 'hooks and health no longer build the kit map or README graph (flow --html is on demand)' ($hk -notmatch 'kitbag(\.py)?"? flow|flow --readme|"-Flow"' -and -not (Test-Path (Join-Path $src '.github/workflows/pages.yml')))
+Expect 'hooks and health no longer build the kit map or README graph (flow --html is on demand; the impact gate only names flow --impact)' ($hk -notmatch 'kitbag(\.py)?"? flow(?! --impact)|flow --readme|"-Flow"' -and -not (Test-Path (Join-Path $src '.github/workflows/pages.yml')))
 $szd = Join-Path ([IO.Path]::GetTempPath()) "kit-sz-$PID"; New-Item -ItemType Directory -Force $szd | Out-Null; $szb = "# t`n`n## A`nx`n`n## Configuration`n" + ('word ' * 400) + "`n"
 [IO.File]::WriteAllText((Join-Path $szd 'README.md'), $szb + "`n## Z`ny`n"); $sz1 = KtPy "print(k.size_tokens(r'$szd', 'README.md'))"
 [IO.File]::WriteAllText((Join-Path $szd 'README.md'), $szb); $sz2 = KtPy "print(k.size_tokens(r'$szd', 'README.md'))"

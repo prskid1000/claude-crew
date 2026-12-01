@@ -3,7 +3,7 @@
 before it asks for review (crafty ship.md) so revy reads logic. Each problem prints `PRECHECK <ref> <CODE>: <problem> -> <fix>`.
 MRs: --mr refs, else the task's tracked MRs, else the open MR of --dir's branch (or --spec rendered: before the MR opens).
 Git (diff, commits, line endings, scope, loop head): --dir, else the repos[] checkout of each MR's repo (origin fetched).
-Rules: TITLE (mrTitleFormat / keyed form, task id) · SECTIONS (mr.sections, empty, order) · PROSE (mr-title, mr-body; footer,
+Rules: TITLE (mrTitleFormat / keyed form, task id) · SECTIONS (the MR spec sections, empty, order) · PROSE (mr-title, mr-body; footer,
 doc lines, Tags, Follow-ups uncounted) · HOW-TESTED (table, Not run / Pure logic line, a mark against its verdict) · UI (UI files
 changed: a UI line, never "not a UI change") · DOCS (each required process doc linked by URL) · TRACKER (task link) · LINKS (every
 Links bullet naming an MR / PR has its URL or ref) · COMMITS (commit prose: commitStyle subject, caps; no wip subject; the head

@@ -10,7 +10,8 @@ Usage: pwsh -NoProfile -File <kit>/tests/kit-tests.ps1 [-Area all|<any tests/<ar
  K79: a run ends with what started it (a process of its parent chain gone: the run, its areas and their children stop) and,
  on Windows, its areas die with it (a kill-on-close job); -Detached: no parent watch (the nightly run, started by a short beat).
 Outputs: the picked areas and why, per area its time and pass count (a failed or crashed area: its whole output), TEST-DUP lines (one case name in two places), TEST-WRITE lines (a test changed a shared snapshot file), TEST-ROOT lines (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice: tests/test-mysql.ps1), a recap of the failed checks, then a total.
- A green full run of a clean tree stamps its tree and date in the main clone's cache (kit-tests-green.txt). No git hook runs it: the agent runs the touched areas before it
+ A green full run of a clean tree stamps its tree and date in the main clone's cache (kit-tests-green.txt); every run logs each area's
+ pass / fail for the working files' tree (logs/kit-tests-areas.jsonl: the pre-push impact gate reads it). No git hook runs it: the agent runs the touched areas before it
  commits and pushes; -Full runs from supervise -AutoFix while idle, every kitTests.fullEveryDays, a stamped tree skipped (adapters/kit-admin.ps1). One setup per area: a new case
  joins the area that builds its setup, as a table row.
 Exit codes: 0 pass · 1 a check failed or a TEST-DUP · 2 usage error.
@@ -67,6 +68,12 @@ $kx = Join-Path (Split-Path $PSScriptRoot) 'skills/crafty/kit.example.json'; $tm
 $tmpRoot = if ($tmpMap) { Join-Path (Join-Path (Split-Path $PSScriptRoot) $tmpMap.runtimeDir) $tmpMap.runtime.tmp.TrimEnd('/') } else { [IO.Path]::GetTempPath() }   # a bare tests/ copy (kitbag.tests)
 foreach ($old in @(Get-ChildItem -LiteralPath $tmpRoot -Directory -Filter 'kit-tests-*' -ErrorAction SilentlyContinue)) {
   if ($old.Name -match '^kit-tests-(?:src-)?(\d+)$' -and -not (Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $old.FullName -Recurse -Force -ErrorAction SilentlyContinue } }
+# impact gate (adapters/kit-admin.ps1 Test-KitImpactGate): the tree of the working files at the start (a temp index); each area's
+# result for it goes to the main clone's logs at the end
+$gIdx = "$(git -C (Split-Path $PSScriptRoot) rev-parse --path-format=absolute --git-path index 2>$null)".Trim(); $wTree = ''
+if ($tmpMap -and $gIdx -and (Test-Path -LiteralPath $gIdx)) {
+  $tIdx = "$gIdx.kit-tests-$PID"; Copy-Item -LiteralPath $gIdx $tIdx; $env:GIT_INDEX_FILE = $tIdx
+  try { $null = git -C (Split-Path $PSScriptRoot) add -A 2>$null; $wTree = "$(git -C (Split-Path $PSScriptRoot) write-tree 2>$null)".Trim() } finally { Remove-Item Env:GIT_INDEX_FILE; Remove-Item -LiteralPath $tIdx -ErrorAction SilentlyContinue } }
 $env:KIT_TESTS_SNAPSHOT = Join-Path $tmpRoot "kit-tests-src-$PID"; $null = New-Item -ItemType Directory -Force $env:KIT_TESTS_SNAPSHOT; Set-Content -LiteralPath (Join-Path $env:KIT_TESTS_SNAPSHOT '.owner') $PID   # harness: a snapshot whose owner is gone is stale
 # timing bounds stretch with the load this run puts on the CPU (harness Get-TestBound): 1 alone, at most 3
 if (-not $env:KIT_TESTS_SLACK) { $env:KIT_TESTS_SLACK = [Math]::Round([Math]::Min(3, [Math]::Max(1, $areas.Count / [Environment]::ProcessorCount)), 2).ToString([Globalization.CultureInfo]::InvariantCulture) }
@@ -143,12 +150,13 @@ $results = $areas | ForEach-Object -ThrottleLimit ([Math]::Min($areas.Count, 2 *
 } finally {   # Ctrl-C or a crash too: this run lets the test mysqld go (it stops, data kept, when no other run holds it)
   if ($myMysql) { try { $myMysqlRun = Exit-TestMySqlHolder (Get-TestMySqlHome) $PID } catch { $myMysqlErr = $_.Exception.Message } }
 }
-$fails = 0; $logLines = [Collections.Generic.List[string]]::new()
+$fails = 0; $logLines = [Collections.Generic.List[string]]::new(); $areaState = [ordered]@{}
 foreach ($r in $results) {
   $f0 = $fails
   # a crash before Complete-Tests prints no count: its FAIL lines, at least one
   if ($r.out -match '(?m)^(\d+) failure\(s\)\s*\z') { $fails += [int]$Matches[1] }
   elseif ($r.code) { $fails += [Math]::Max(1, ([regex]::Matches($r.out, '(?m)^FAIL ')).Count) }
+  $areaState[$r.area] = if ($fails -gt $f0 -or $r.code) { 'fail' } else { 'pass' }
   $logLines.Add("== $($r.area) ($($r.seconds) s)"); $logLines.Add($r.out)
   # a green area is one line here (its output reads tokens, not news); a failed one in full
   if ($Detail -or $fails -gt $f0 -or $r.code) { "== $($r.area) ($($r.seconds) s)"; $r.out } else { $sk = ([regex]::Matches($r.out, '(?m)^SKIP ')).Count; "== $($r.area) ($($r.seconds) s): $(([regex]::Matches($r.out, '(?m)^PASS ')).Count) passed$(if ($sk) { ", $sk skipped" })" }
@@ -176,9 +184,13 @@ $failed = @($cases | Where-Object fail); if ($failed.Count) { 'Failed checks:'; 
 # a green full run of a clean tree: "<tree id> <date>" in the main clone's cache (a worktree's cache goes with it): the weekly full
 # run skips a stamped tree; health names the date of the kit's tree as its last green
 $kitDir = Split-Path $PSScriptRoot
+$gMain = "$(git -C $kitDir rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim() -replace '[\\/]\.git$', ''
+$gRoot = if ($gMain -and (Test-Path (Join-Path $gMain 'skills/crafty/kit.example.json'))) { $gMain } else { $kitDir }
+if ($wTree) {
+  $af = Join-Path (Join-Path (Join-Path $gRoot $tmpMap.runtimeDir) $tmpMap.runtime.logs) 'kit-tests-areas.jsonl'
+  $null = New-Item -ItemType Directory -Force (Split-Path $af); Add-Content -LiteralPath $af ([ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); tree = $wTree; branch = "$(git -C $kitDir rev-parse --abbrev-ref HEAD 2>$null)".Trim(); areas = $areaState } | ConvertTo-Json -Compress)
+}
 if ($Full -and -not $fails -and $tmpMap -and -not (git -C $kitDir status --porcelain 2>$null)) {
-  $gMain = "$(git -C $kitDir rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim() -replace '[\\/]\.git$', ''
-  $gRoot = if ($gMain -and (Test-Path (Join-Path $gMain 'skills/crafty/kit.example.json'))) { $gMain } else { $kitDir }
   $tree = "$(git -C $kitDir rev-parse 'HEAD^{tree}' 2>$null)".Trim(); $gf = Join-Path (Join-Path (Join-Path $gRoot $tmpMap.runtimeDir) $tmpMap.runtime.cache) 'kit-tests-green.txt'
   if ($tree) { $null = New-Item -ItemType Directory -Force (Split-Path $gf); @(@(Get-Content -LiteralPath $gf -ErrorAction SilentlyContinue) + "$tree $((Get-Date).ToString('o'))" | Select-Object -Last 20) | Set-Content -LiteralPath $gf; "green full run: tree $tree stamped ($gf)" } }
 exit [int]($fails -gt 0)

@@ -188,6 +188,11 @@ Expect "state todo add: a missing field is named, with one filled example line (
 Set-JsonFile "$wd/fr.json" ([ordered]@{ role = 'devy'; agent = 'X1'; disputes = @(); mrs = @([ordered]@{ url = 'https://g/r/-/merge_requests/5'; state = 'MERGED' }); localTest = [ordered]@{ status = 'PASS'; rounds = 2 }; done = @('S01', 'S02'); extra = 'kept' })
 Set-JsonFile "$wd/fr2.json" ([ordered]@{ role = 'opsy'; env = 'staging'; verify = 'ok' }); $fr = Dt render final-report "$wd/fr.json"; $fr2 = Dt render final-report "$wd/fr2.json"
 Expect 'render final-report: the role''s keys in order, empty ones dropped, other keys kept; any role renders' ((Gold $fr.out "**devy** X1`n**mrs:** url https://g/r/-/merge_requests/5 state MERGED`n**localTest:** status PASS rounds 2`n**done:** S01 · S02`n**extra:** kept") -and (Gold $fr2.out "**opsy**`n**env:** staging`n**verify:** ok"))
+$frRoles = @([regex]::Matches(((Get-Content (Join-Path $src 'skills/crafty/templates.md') -Raw) -split '## Final reports')[1],'(?m)^- \*\*(\w+)\*\*: `\{ "role"|(?m)(?:^  |· )(\w+) `[a-z]') | ForEach-Object { $_.Groups[1].Value + $_.Groups[2].Value })
+$frKeys = & $py -X utf8 -c "import sys; sys.path.insert(0, sys.argv[1]); import devtools; print(' '.join(devtools.REPORT_KEYS))" (Split-Path $DT) 2>&1 | Out-String
+Expect "render final-report: every role in templates.md Final reports has its REPORT_KEYS row ($($frRoles -join ' ') vs $($frKeys.Trim()))" ($frRoles.Count -ge 10 -and -not @($frRoles | Where-Object { $_ -notin ($frKeys.Trim() -split ' ') }).Count)
+$wtf = Join-Path $wd 'watch.md'; (1..9 | ForEach-Object { "sig $_ count 3" }) -join "`n" | Set-Content $wtf; $wto = & $py -X utf8 $KB prose --kind watch-staging $wtf 2>&1 | Out-String
+Expect "prose: a watch-staging comment is measured by the watch-<env> row ($($wto.Trim()))" ($LASTEXITCODE -eq 1 -and $wto -match 'PROSE watch-<env> ')
 # ---- retro report (item 9) from the judge's lists
 Set-JsonFile "$wd/retro.json" ([ordered]@{ date = '2026-11-13'; applied = @([ordered]@{ change = 'gate waits learned'; file = '`lib.ps1`'; count = 3 }); rejected = @([ordered]@{ signal = 'one flaky run'; why = 'single' }) })
 $rr = Dt render retro "$wd/retro.json" (Join-Path $wd 'retro.md')

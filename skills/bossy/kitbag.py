@@ -3294,6 +3294,7 @@ def cmd_prose(a):
             print(f'{name:17} {spec["limits"]:32} {spec["purpose"]}')
         return 0
     kind = flags.get('--kind', '')
+    kind = kind if kind in kinds else next((k for k in kinds if '<' in k and re.fullmatch('.+'.join(map(re.escape, re.split(r'<[^>]+>', k))), kind)), kind)   # watch-<env>: watch-staging
     if kind not in kinds or not files:
         print(f'kitbag prose: --kind <{"|".join(kinds)}> <file | -> [--json]', file=sys.stderr)
         return 2
@@ -3846,7 +3847,7 @@ def state_schemas(kit=None):
     """{name: schema} from the STATE.md Inventory rows: | `name` | owner | `schema` | ..."""
     return dict(re.findall(r'(?m)^\| `([\w:-]+)` \|[^|\n]*\| `([^`]+)` \|', section(read(osp.join(kit or KIT_DIR, STATE_DOC)), 'Inventory') or ''))
 
-ART_ROW = re.compile(r'(?m)^\| `([\w-]+)` \| ([^|\n]+) \| (`[^`]+`|—) \| (`[^`]+`|—) \|')
+ART_ROW = re.compile(r'(?m)^\| `([\w<>-]+)` \| ([^|\n]+) \| (`[^`]+`|—) \| (`[^`]+`|—) \|')
 
 def artefacts(kit=None):
     """[(kind, writer, where glob, shape)] from STATE.md "Artefacts (drift guard)"; '' for —."""

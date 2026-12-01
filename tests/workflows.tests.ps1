@@ -29,8 +29,8 @@ const mk = (envfix, gap) => _mock((prompt, o) => {
  if (/^ship:/.test(o.label)) return rep('PASS', _merged(1))
 }, '[]')
 const args = { brief: 'C:/b/w.md', agents: [{ id: 'X1', items: 'A1', area: 'a' }], mandate: ['m'], ..._kl }
-const a = mk(false), b = mk(true), c = mk(false, 'gap'), d = mk(false, 'fail')
-run(args, c.agent, _n, _n, pipeline).then((oc) => run(args, d.agent, _n, _n, pipeline).then((od) => {
+const a = mk(false), b = mk(true), c = mk(false, 'gap'), d = mk(false, 'fail'), e = mk(false, 'fail')
+run({ ...args, config: { models: { retest: 'inherit' } } }, e.agent, _n, _n, pipeline).then(() => console.log(`strong-inherit:${e.calls.some((x) => x.label === 'local-strong:X1' && !x.model)}`)).then(() => run(args, c.agent, _n, _n, pipeline)).then((oc) => run(args, d.agent, _n, _n, pipeline).then((od) => {
  const lb = (m, l) => m.calls.some((x) => x.label === l)
  console.log(`env-gap:${!c.calls.some((x) => /^local/.test(x.label)) && lb(c, 'review:X1') && lb(c, 'ship:X1') && !oc.blocked.length && lb(d, 'local-strong:X1') && !lb(d, 'ship:X1') && od.blocked.length === 1}`)
 })).then(() => run(args, a.agent, _n, _n, pipeline)).then((oa) => run(args, b.agent, _n, _n, pipeline).then((ob) => {
@@ -41,7 +41,7 @@ run(args, c.agent, _n, _n, pipeline).then((oc) => run(args, d.agent, _n, _n, pip
  console.log(`flow-text:${/"In a \/buildy wave" commands: run \S+, mode \w+, <O> = \S+bossy\.ps1/.test(a.calls.find((c) => c.label === 'build:X1').prompt)}`)
 })).catch(_err)
 '@
-Expect-Each (Invoke-Js dw-local $jsd $wfd) 'buildy local loop: # (env-gap: FAIL only for env gaps is reviewed and shipped, a real FAIL blocks)' 'blocked-is-fail', 'strong-round', 'envfix', 'flow-text', 'env-gap' -Show 5
+Expect-Each (Invoke-Js dw-local $jsd $wfd) 'buildy local loop: # (env-gap: FAIL only for env gaps is reviewed and shipped, a real FAIL blocks)' 'blocked-is-fail', 'strong-round', 'envfix', 'flow-text', 'env-gap', 'strong-inherit' -Show 5
 # buildy: blocking -> fix -> ONE re-review; a deferred item holds promotion, an owner-deferred one or a people step (kind people) not
 $jsr = @'
 const lt = { status: 'PASS', env: 'shop r1', rounds: 1, failing: [], goalsDoc: 'g.md' }
@@ -165,14 +165,15 @@ const { calls, agent } = _mock((prompt, o) => {
  if (/^close/.test(o.label)) return { ok: true, output: 'published' }
 })
 const args = { runDir: 'C:/runs/R1', ..._kl, items: [_item('A1', 'web')] }
-run(args, agent, _n, _n, null).then(() => {
+const inh = _mock((prompt, o) => /^(test|retest):/.test(o.label) ? _res('A1', [_ck('C1', 'NOT_TESTED', { cause: 'env-data' })]) : /^retest-strong:/.test(o.label) ? _res('A1', [_ck('C1', 'PASS')]) : /^close/.test(o.label) ? { ok: true, output: 'published' } : undefined)
+run({ ...args, config: { models: { retest: 'inherit' } } }, inh.agent, _n, _n, null).then(() => console.log(`strong-inherit:${inh.calls.some((c) => c.label === 'retest-strong:A1' && !c.model)}`)).then(() => run(args, agent, _n, _n, null)).then(() => {
  const s = calls.find((c) => c.label === 'retest-strong:A1'), cl = calls.find((c) => c.label === 'close:A1')
  console.log(`strong:${!!s && s.model === 'opus' && /blocked by env-data/.test(s.prompt) && /ONLY these checks: C1/.test(s.prompt)}`)
  console.log(`test-sonnet:${calls.find((c) => c.label === 'test:A1').model === 'sonnet'}`)
  console.log(`closed-pass:${!!cl && /"C1":\{[^}]*"result":"PASS"/.test(cl.prompt) && /\(stronger retry\)"[^}]*"firstAttempt":/.test(cl.prompt)}`)
 }).catch(_err)
 '@
-Expect-Each (Invoke-Js tc-retry $js $wf) 'testy NOT_TESTED retry: #' 'strong', 'closed-pass', 'test-sonnet'
+Expect-Each (Invoke-Js tc-retry $js $wf) 'testy NOT_TESTED retry: #' 'strong', 'closed-pass', 'test-sonnet', 'strong-inherit'
 # testy local: NOT_TESTED -> ENV-FIX + retest; 2 cycles: held
 $js3 = @'
 const mk = (fixWorks) => _mock((prompt, o) => {

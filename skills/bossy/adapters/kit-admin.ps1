@@ -283,8 +283,41 @@ function Get-KitBrowserModelLine([switch]$Clean) {
   "browser models: deleted $($dirs.Count - $left.Count) folder(s) ($mb MB)$(if ($left.Count) { "; $($left.Count) in use (close that browser, rerun): $(@($left.FullName) -join ', ')" })"
 }
 function Get-KitSetupLinesBrowser([switch]$Undo, [switch]$Clean) { Set-KitBrowserPolicy -Undo:$Undo; Get-KitBrowserModelLine -Clean:$Clean }
-# ---- prepush: local files, org terms (no tests: the agent tests before it commits and pushes, owner 2026-11-19)
-# the kit's git pre-push hook (.githooks/pre-push): blocks local files and org terms
+# ---- impact gate: a kit/* branch commits only files its impact receipts cover (same blob); a push to main also needs their areas green
+# on that tree (or one whose differing files map to other areas). Receipts: kitbag.py flow --impact |
+# --impact-diff (per file: its areas); records: tests/kit-tests.ps1; both in the main clone's runtime. Escape: KIT_IMPACT_OK=<decision id>, logged (guard stream).
+function Get-KitMainPath([string]$Name) {
+  $p = Get-KitPath $Name; $m = Get-KitSetupRoot
+  $rt = Get-KitRuntime; if ($m -ne $KitConf.Kit -and $rt.StartsWith($KitConf.Kit) -and $p.StartsWith($rt)) { Join-Path (Join-Path $m $script:KitPathMap.runtimeDir) $p.Substring($rt.Length) } else { $p }
+}
+function Test-KitImpactGate([string]$Stage, $Blobs, [string]$Tree = '') {
+  $root = $KitConf.Kit; $br = "$(git -C $root rev-parse --abbrev-ref HEAD 2>$null)".Trim(); $global:LASTEXITCODE = 0
+  if ($br -notlike 'kit/*' -or -not $Blobs.Count) { return @() }
+  if ($env:KIT_IMPACT_OK) {
+    if (-not (Test-Path -LiteralPath (Join-Path (Get-KitMainPath decisions) "$env:KIT_IMPACT_OK.json"))) { return @("IMPACT      KIT_IMPACT_OK=$env:KIT_IMPACT_OK names no decision (the owner's: bossy.ps1 decide record -Gate kit-impact)") }
+    $lf = Join-Path (Get-KitMainPath audit) "$((Get-Date).ToString('yyyy-MM-dd'))/guard.jsonl"; $null = New-Item -ItemType Directory -Force (Split-Path $lf)
+    Add-Content -LiteralPath $lf ([ordered]@{ at = Get-KitStamp; event = 'kit-impact-ok'; decision = $env:KIT_IMPACT_OK; stage = $Stage; branch = $br; files = @($Blobs.Keys) } | ConvertTo-Json -Compress)
+    Write-Host "pre-$Stage`: impact gate skipped: KIT_IMPACT_OK=$env:KIT_IMPACT_OK (logged)"; return @()
+  }
+  $rf = Join-Path (Join-Path (Get-KitMainPath work) 'impact') "$($br -replace '[^\w.-]', '-').json"
+  $rcpt = @(try { (Get-Content -LiteralPath $rf -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable).receipts } catch {})
+  $need = [Collections.Generic.HashSet[string]]::new(); $hits = @(); $fArea = @{}   # file -> the areas its receipt maps it to
+  $miss = @(foreach ($f in @($Blobs.Keys)) { $cov = @($rcpt | Where-Object { $_.files -and $_.files.ContainsKey($f) -and "$($_.files[$f])" -eq "$($Blobs[$f])" })
+    if (-not $cov.Count) { $f } else { $fArea[$f] = @(foreach ($c in $cov) { if ($c.fileAreas -and $c.fileAreas.ContainsKey($f)) { $c.fileAreas[$f] } else { $c.areas } }) | Where-Object { $_ }; foreach ($a in $fArea[$f]) { $null = $need.Add($a) } } })
+  if ($miss.Count) { $hits += "IMPACT      no impact receipt for $($miss.Count) $Stage file(s) as they are now ($(@($miss | Select-Object -First 6) -join ', ')): python -X utf8 skills/bossy/kitbag.py flow --impact-diff" }
+  if ($Stage -eq 'push' -and $need.Count) {
+    $recs = @(Get-Content -LiteralPath (Join-Path (Get-KitMainPath logs) 'kit-tests-areas.jsonl') -ErrorAction SilentlyContinue | ForEach-Object { try { $_ | ConvertFrom-Json -AsHashtable } catch {} })
+    # a record of another tree counts for area a when no file between the trees maps to a (a fix in one area reruns that area only)
+    $diffs = @{}; $onTree = { param($t, $a) if ($t -eq $Tree) { return $true }; if (-not $diffs.ContainsKey("$t")) { $diffs["$t"] = @(git -C $root diff --name-only $t $Tree 2>$null); if ($LASTEXITCODE) { $diffs["$t"] = @('?') } }
+      -not @($diffs["$t"] | Where-Object { $_ -eq '?' -or $fArea[$_] -contains $a }).Count }
+    $red = @(foreach ($a in $need) { $last = @($recs | Where-Object { $_.areas -and $_.areas.ContainsKey($a) -and (& $onTree $_.tree $a) })[-1]; if (-not $last -or $last.areas[$a] -ne 'pass') { $a } })
+    $global:LASTEXITCODE = 0
+    if ($red.Count) { $hits += "IMPACT      no green kit-tests run of this tree for area(s) $($red -join ', '): pwsh -NoProfile -File tests/kit-tests.ps1 -Area $($red -join ',')" }
+  }
+  $hits
+}
+# ---- prepush: local files, org terms, impact gate (no full suite: the agent tests before it commits and pushes, owner 2026-11-19)
+# the kit's git pre-push hook (.githooks/pre-push): blocks local files, org terms and untested kit changes
 function Invoke-PrePush {
 $ErrorActionPreference = 'Stop'
 $root = $KitConf.Kit
@@ -309,6 +342,13 @@ if ($revs.Count) {
     # the org layer lives only in its own private repo (README "Org layer"), never in a kit commit, whatever the remote
     foreach ($f in @($files | Where-Object { $_ -match '^(org|rules/org)/' -or $_ -match '(^|/)kit\.(org|personal\.local)\.json$' })) { $hits += "ORG PATH    $f is org-layer content: it belongs in the org repo (git -C <kit>/org), never in the kit" }
   }
+}
+
+foreach ($u in @($updates | Where-Object rref -eq 'refs/heads/main' | Select-Object -Last 1)) {
+  $pf = @($revs | ForEach-Object { git -C $root -c core.quotepath=off diff-tree --no-commit-id --name-only --no-renames -r $_ } | Where-Object { $_ } | Select-Object -Unique)
+  $pb = [ordered]@{}; foreach ($f in $pf) { $pb[$f] = '' }
+  foreach ($l in @(if ($pf.Count) { git -C $root -c core.quotepath=off ls-tree -r $u.lsha -- @pf })) { if ($l -match '^\S+ blob (\w+)\t(.+)$') { $pb[$Matches[2]] = $Matches[1] } }
+  $hits += @(Test-KitImpactGate push $pb "$(git -C $root rev-parse "$($u.lsha)^{tree}" 2>$null)".Trim())
 }
 
 $terms = @()
@@ -405,6 +445,9 @@ function Invoke-PreCommit {
   $root = $KitConf.Kit
   $py = Get-Python
   if (-not $py -or -not (Get-Command $py -ErrorAction SilentlyContinue)) { Write-Host 'pre-commit: BLOCKED - python is not installed (kitbag lint / flow cannot run)' -ForegroundColor Red; exit 1 }
+  $stb = [ordered]@{}; foreach ($l in @(git -C $root -c core.quotepath=off diff --cached --raw --no-renames --no-abbrev)) { if ($l -match '^:\S+ \S+ \S+ (\w+) \w+\t(.+)$') { $stb[$Matches[2]] = $(if ($Matches[1] -match '^0+$') { '' } else { $Matches[1] }) } }
+  $ig = @(Test-KitImpactGate commit $stb)
+  if ($ig.Count) { Write-Host 'pre-commit: BLOCKED - impact gate:' -ForegroundColor Red; $ig | ForEach-Object { Write-Host "  $_" }; exit 1 }
   # staged scripts' Sections: maps (kitbag.py sections --fix); a file with unstaged edits is left to lint
   $sec = @(git -C $root diff --cached --name-only --diff-filter=ACMR -- '*.ps1' '*.py' '*.js' '*.mjs' | Where-Object { -not (Test-UnstagedEdits $root $_) })
   if ($sec.Count) {

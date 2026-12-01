@@ -2,19 +2,21 @@
 
   python -X utf8 skills/bossy/kitbag.py flow [<kit>] --html [<file.html>] [--open] [--public]   # on demand only: default the kit-flow cache file (kit_path 'kit-flow')
   python -X utf8 skills/bossy/kitbag.py flow [<kit>] --impact <file | function | 'script verb' | config key | hook | event> [--depth N: 2, a file 1] [--json]
-      the blast radius from the same model, no page: upstream, downstream, the test areas to run, broken chains, cycles (exit 1: no match)
+      the blast radius from the same model, no page: upstream, downstream, the test areas to run, broken chains, cycles (exit 1: no match);
+      writes a receipt (<runtime>/work/impact/<branch>.json: files + blobs, downstream, areas) the kit's pre-commit / pre-push check
+  python -X utf8 skills/bossy/kitbag.py flow [<kit>] --impact-diff [--base origin/main]   # every file changed since the merge-base: one receipt
   python -X utf8 skills/bossy/kitbag.py lint ...   # adds FLOW-* problems (never draws the page)
 
 kitbag.py loads it and shares its own names (read, load, graph, lint, kit_path).
-Sections: L20 rules · L91 parts · L176 control · L349 parse · L651 link · L892 cycles · L968 pack · L1105 page · L1576 command ·
-  L1577 impact
+Sections: L22 rules · L93 parts · L178 control · L351 parse · L653 link · L894 cycles · L970 pack · L1107 page · L1578 command ·
+  L1579 impact · L1675 receipt
 Exit codes: 0 ok · 2 usage error.
 """
 import hashlib, json, os, re, subprocess, sys, time
 import os.path as osp
 from collections import defaultdict, deque
 
-ARGS = {'flow': ({'--html', '--open', '--public', '--json'}, {'--out', '--impact', '--depth'}, True)}
+ARGS = {'flow': ({'--html', '--open', '--public', '--json', '--impact-diff'}, {'--out', '--impact', '--depth', '--base'}, True)}
 
 # ==== the flow model
 # ---- rules: patterns for refs, control flow, loops, outcomes
@@ -1662,10 +1664,72 @@ def cmd_impact(kit, flags):
     if not flags.get('--depth') and impact_seeds(data, flags['--impact'])[1] == 'file':
         depth = 1   # a whole file at depth 2 reaches most of the suite (buildy.js: 60 of 71 areas)
     r = impact(data, flags['--impact'], max(1, depth), {f: k.texts.get(f, '') for f in k.files})
+    note = write_receipt(kit, r['query'], {f: r['areas'] for f in r['files']}, r['downstream']) if r['seeds'] else ''
     if '--json' in flags:
-        print(json.dumps(r, indent=1))
+        print(json.dumps(dict(r, receipt=note), indent=1))
         return 0 if r['seeds'] else 1
-    return print_impact(r)
+    rc = print_impact(r)
+    print(note)
+    return rc
+
+# ---- receipt: what the kit's git hooks check (.githooks; bossy kit-admin.md "Before every push")
+def receipt_file(kit, branch):
+    return osp.join(kit_path('work', kit=main_clone(kit)), 'impact', re.sub(r'[^\w.-]', '-', branch) + '.json')
+
+def blobs(kit, paths):
+    """{path: the blob git add would store ('' = deleted)}."""
+    have = [p for p in paths if osp.isfile(osp.join(kit, p))]
+    rc, out, _ = run(['git', '-C', kit, 'hash-object', '--stdin-paths'], stdin='\n'.join(have)) if have else (0, '', '')
+    ids = dict(zip(have, out.split())) if rc == 0 else {}
+    return {p: ids.get(p, '') for p in paths}
+
+def write_receipt(kit, query, file_areas, downstream):
+    """Appends {at, head, query, files: {path: blob}, fileAreas: {path: [area]}, downstream, areas} to the branch's receipt file (last 60 kept)."""
+    rc, branch, _ = git(kit, 'rev-parse', '--abbrev-ref', 'HEAD', timeout=20)
+    files = [f for f in file_areas if not f.startswith('(')]
+    areas = sorted({a for f in files for a in file_areas[f]})
+    if rc or branch in ('', 'HEAD') or not files:
+        return 'receipt: none (no branch or no file)'
+    p = receipt_file(kit, branch)
+    old, _ = load_json(p)
+    rows = (old or {}).get('receipts') or []
+    rows.append({'at': kit_stamp(), 'head': git(kit, 'rev-parse', 'HEAD', timeout=20)[1], 'query': query, 'files': blobs(kit, files), 'fileAreas': {f: file_areas[f] for f in files},
+                 'downstream': [f"{x['kind']} {x['label']} ({x['file']}:{x['line']})" for x in downstream[:60]], 'areas': areas})
+    os.makedirs(osp.dirname(p), exist_ok=True)
+    with open(p, 'w', encoding='utf-8') as fh:
+        json.dump({'branch': branch, 'receipts': rows[-60:]}, fh, indent=1)
+    return f"receipt: {p} ({len(files)} file(s), areas {','.join(areas) or 'none'})"
+
+def cmd_impact_diff(kit, flags):
+    """--impact-diff [--base <ref>]: every file changed since the merge-base (+ untracked), one receipt, one union of areas."""
+    base = flags.get('--base') or 'origin/main'
+    rc, mb, err = git(kit, 'merge-base', 'HEAD', base, timeout=20)
+    if rc:
+        print(f'flow --impact-diff: no merge-base with {base}: {err[:200]}', file=sys.stderr)
+        return 2
+    changed = sorted(set(git(kit, '-c', 'core.quotepath=off', 'diff', '--name-only', mb)[1].split('\n') +
+                         git(kit, '-c', 'core.quotepath=off', 'ls-files', '--others', '--exclude-standard')[1].split('\n')) - {''})
+    if not changed:
+        print(f'impact-diff: nothing changed since {base}')
+        return 0
+    k = load(kit)
+    data, texts = page_data(k, []), {f: k.texts.get(f, '') for f in k.files}
+    fa, down = {}, []
+    for f in changed:
+        r = impact(data, f, 1, texts)
+        fa[f] = sorted(set(r['areas']) | set(named_areas(texts, f)))
+        down += r['downstream']
+    areas = sorted({a for x in fa.values() for a in x})
+    print(f"impact-diff: {len(changed)} file(s) since {base}; downstream {len(down)}; tests: "
+          + (f"pwsh -NoProfile -File tests/kit-tests.ps1 -Area {','.join(areas)}" if areas else 'no area'))
+    print(write_receipt(kit, f'diff {base}', fa, down))
+    return 0
+
+def named_areas(texts, path):
+    """The test areas whose file names path's basename or is it (kit-tests.ps1 Get-ChangedArea: the same rule)."""
+    m = re.match(r'tests/(.+)\.tests\.ps1$', path)
+    rx = re.compile(r'(?<![\w.-])' + re.escape(osp.basename(path)) + r'(?![\w-])')
+    return sorted({m.group(1)} if m else set()) + sorted({a.group(1) for f, t in texts.items() if (a := re.match(r'tests/(.+)\.tests\.ps1$', f)) and f != path and rx.search(t)})
 def live_root(kit):
     """The live clone (main worktree): a worktree's lint refreshes the page the owner opens."""
     main = main_clone(kit)
@@ -1727,8 +1791,10 @@ def cmd_flow(a):
         i = a.index('--html')
         if i + 1 < len(a) and not a[i + 1].startswith('-') and not is_kit(a[i + 1]):
             a[i:i + 2] = ['--html', '--out', a[i + 1]]
-    flags, rest = parse_opts(a, {'--out', '--impact', '--depth'})
+    flags, rest = parse_opts(a, {'--out', '--impact', '--depth', '--base'})
     kit = osp.abspath(rest[0] if rest else KIT_DIR)
+    if '--impact-diff' in flags:
+        return cmd_impact_diff(kit, flags)
     if flags.get('--impact'):
         return cmd_impact(kit, flags)
     if '--html' not in flags:
