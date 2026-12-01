@@ -254,6 +254,7 @@ $env:KIT_TRACKER_TYPE = 'none'; . $args[0]; . $args[1]; $ErrorActionPreference =
 $raw = "**Spec:** open`n`n\<!-- kit:mrs -->`n**MRs:** a!1`n\<!-- /kit:mrs -->`n`nA person's \<!-- note --> words."
 $t = (__TrA 'create' @{ name = 'Old'; description = $raw }).id; $p = (__TrA 'create' @{ name = 'Plain'; description = 'no markers' }).id
 Update-KitTaskIndex $t { param($x) $x.track = @{ task = $t } }; Update-KitTaskIndex $p { param($x) $x.track = @{ task = $p } }; "ids:$t|$p"
+$gtOrig = ${function:Get-TrackerTask}; function Get-TrackerTask([string]$Id) { if ($Id -eq '0-gone') { throw 'HTTP 404 Task not found, deleted' }; & $gtOrig $Id }; Update-KitTaskIndex '0-gone' { param($x) $x.track = @{ task = '0-gone' } }   # sorts first
 "read:$((Get-TrackerTask $t).description -replace "`n", '\n')"; "dry:$(@(Invoke-KitTaskMarkers) -join '|')"; "same:$((__TrA 'view' @{ id = $t }).description -ceq $raw)"
 "app:$(@(Invoke-KitTaskMarkers -Apply) -join '|')"; "stored:$((__TrA 'view' @{ id = $t }).description -replace "`n", '\n')"
 "plain:$((Get-TrackerTask $t).description -replace "`n", '\n')"; "again:$(@(Invoke-KitTaskMarkers -Task $t) -join '|')"
@@ -263,7 +264,7 @@ $m = (__TrA 'create' @{ name = 'Meta'; description = $tb }).id; $null = Invoke-K
 '@ @((Join-Path $k 'skills/crafty/crafty.ps1'), $ad)
 $mm = { param($key) "$(@($mk | Where-Object { "$_" -like "${key}:*" })[0])".Substring($key.Length + 1) }; $mt, $mp = (& $mm 'ids') -split '\|'
 $mPlain = '^\*\*Spec:\*\* open\\n\\n<!-- kit:mrs -->\\n\*\*MRs:\*\* a!1\\n<!-- /kit:mrs -->\\n\\nA person''s \\<!-- note --> words\.$'
-Expect "track markers: reads give plain markers; dry run lists the escaped task only, writes nothing ($(& $mm 'dry'))" ((& $mm 'read') -match $mPlain -and (& $mm 'dry') -match "MARKERS ${mt}: would rewrite 2 marker" -and (& $mm 'dry') -notmatch "MARKERS ${mp}:" -and (& $mm 'same') -eq 'True')
+Expect "track markers: reads give plain markers; dry run lists the escaped task only, writes nothing ($(& $mm 'dry'))" ((& $mm 'read') -match $mPlain -and (& $mm 'dry') -match "MARKERS ${mt}: would rewrite 2 marker" -and (& $mm 'dry') -match '^MARKERS 0-gone: tracker read failed' -and (& $mm 'dry') -notmatch "MARKERS ${mp}:" -and (& $mm 'same') -eq 'True')
 Expect "track markers -Apply: marker lines -> zero-width links, a person's comment and text kept, reads plain, a rerun finds nothing ($(& $mm 'stored'))" ((& $mm 'app') -match "MARKERS ${mt}: rewritten" -and (& $mm 'stored') -cmatch '^\*\*Spec:\*\* open\\n\\n\[\u200B\]\(https://kit\.invalid/m/kit%3Amrs\)\\n\*\*MRs:\*\* a!1\\n\[\u200B\]\(https://kit\.invalid/m/%2Fkit%3Amrs\)\\n\\nA person''s \\<!-- note --> words\.$' -and (& $mm 'plain') -match $mPlain -and (& $mm 'again') -match '^track markers: 0 task\(s\) to rewrite .* of 1$')
 Expect "track markers -Apply: a kit table mid-text keeps its place, rows and escapes; only its marker lines change ($(& $mm 'table'))" ((& $mm 'table') -eq 'True')
 Remove-TestKit $k

@@ -340,7 +340,7 @@ function Invoke-KitTaskMrLinks([string]$Task, [string]$Since = '7d', [switch]$Ap
 }
 # ---- markers: old kit markers a tracker shows as text (\<!-- kit:x -->) -> its own form (lib.ps1 ConvertTo-KitTrackerMarkers); only marker lines change
 function Update-KitTaskMarkers([string]$Task, [switch]$DryRun) {
-  Clear-TrackerMemo $Task; $t = Get-TrackerTask $Task; if (-not $t.name) { return "MARKERS ${Task}: tracker read failed, nothing written" }
+  Clear-TrackerMemo $Task; $t = try { Get-TrackerTask $Task } catch { $null }; if (-not $t.name) { return "MARKERS ${Task}: tracker read failed, nothing written" }   # a deleted task (404) must not end the sweep
   $raw = if ($null -ne $t.descriptionRaw) { "$($t.descriptionRaw)" } else { "$($t.description)" }
   $old = @([regex]::Matches($raw, '<!-- /?kit:')).Count; if (-not $old -or -not (Test-KitCap 'tracker' $__trType 'linkMarkers')) { return '' }
   if ($DryRun) { return "MARKERS ${Task}: would rewrite $old marker(s)" }
