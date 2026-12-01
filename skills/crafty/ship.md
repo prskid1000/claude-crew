@@ -2,6 +2,7 @@
 `$D`, `$O`, `$P`: crafty SKILL.md "Steps".
 
 ```powershell
+git -C <wt> diff origin/<target>...HEAD   # read your whole diff end to end first; push only a clean one (revy reviews after)
 & $D wt sync -Dir <wt>; & $D check -Dir <wt>/<module>; python $P mr <wt> --spec mr.json --check; git -C <wt> push -u origin <branch>
 python $P mr <wt> --spec mr.json   # 6. MR (doc schema mr-body); after finish: again
 python $P finish <task> cases review --ai cases   # human doc, links block, status; lists each MR's tester guide (an open one without: refused)

@@ -8,7 +8,7 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16 gaps · L192 wraps · L282 matrix scope · L380 preflight · L608 verb"""
+Sections: L16 gaps · L194 wraps · L284 matrix scope · L382 preflight · L610 verb"""
 import json, os, re, sys
 
 DT = None
@@ -93,6 +93,8 @@ def proof_gaps(c, tid='', me=''):
             if x.get('waiver') and not _ran(x) and not words[str(x['waiver'])].startswith('WORD ')]
     if not any(x.get('type') in ('negative', 'edge') and (_ran(x) or x.get('waiver') and words[str(x['waiver'])].startswith('WORD ')) for x in cases):
         out.append('happy path only: run negative / edge cases (invalid input, role denial, empty data, the failure path a tester tries)')
+    if DT.step('testing.missingValueCase', DT.CFG) == 'on' and not str(c.get('missingValue') or '').lower().startswith('n/a') and not any(x.get('missing') and _ran(x) for x in cases):
+        out.append('no missing-value case: run one case with "missing": true (an optional value left out, its fallback proven), or set the goals doc\'s missingValue "n/a: <why>"')
     for g in [g for g in c['checks'] if not (me and g.get('by') and g['by'] != me)]:
         gid, ch = g.get('id'), str(g.get('channel') or '').lower()
         ok = [x for x in cases if x.get('check') == gid and _passed(x)]
@@ -700,6 +702,16 @@ def selftest():
        and not ev('https://drive.example/file/d/1Ab/view') and any('UI evidence' in g for g in ev('https://drive.example/file/d/1Ab/view', viewport=''))
        and not ev('my shot.png=https://h/v'))
     ex('a negative case never run is happy path only', any(g.startswith('happy path only') for g in proof_gaps({**good, 'cases': [good['cases'][0], {**good['cases'][1], 'result': ''}]})))
+    st0 = DT.step
+    try:
+        mv = lambda **k: [g for g in proof_gaps({**good, **k}) if g.startswith('no missing-value')]
+        DT.step = lambda key, *a, **k: 'off' if key == 'testing.missingValueCase' else st0(key, *a, **k)
+        off = mv()
+        DT.step = lambda key, *a, **k: 'on' if key == 'testing.missingValueCase' else st0(key, *a, **k)
+        ex('testing.missingValueCase: off no gap; on: a gap until a run missing case or missingValue n/a', not off and mv() and not mv(missingValue='n/a: no optional field')
+           and not mv(cases=[good['cases'][0], {**good['cases'][1], 'missing': True}]) and mv(cases=[good['cases'][0], {**good['cases'][1], 'missing': True, 'result': ''}]))
+    finally:
+        DT.step = st0
     ex('a shared task: another agent\'s open check is its own', not proof_gaps({**good, 'checks': good['checks'] + [{'id': 'B1', 'by': 'devy-b'}]}, '', 'devy-a'))
     keep = {n: getattr(DT, n) for n in ('_run', 'state_read', 'task_index')}
     try:

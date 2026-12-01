@@ -34,8 +34,9 @@
    "dev steps": { "audience": ["dev"], "kind": ["step", "policy"] }, "machine resources": { "audience": ["machine"] } }
  },
  "steps": {
-  "steps.buildy.spec": { "class": "a", "default": "current", "modes": ["spec-first", "current"], "reads": ["ROUTER.md"], "group": "Steps / buildy",
-   "doc": "spec-first: briefy writes a spec before every coding task (ROUTER \"Spec first\")" },
+  "steps.buildy.spec": { "class": "a", "default": "current", "modes": ["spec-first", "by-size", "current"], "reads": ["ROUTER.md"], "group": "Steps / buildy",
+   "doc": "spec-first: briefy writes a spec before every coding task; by-size: before features, migrations and cross-repo changes, after the code for the rest (ROUTER \"Spec first\")" },
+  "testing.missingValueCase": { "class": "a", "default": "off", "modes": ["on", "off"], "reads": ["skills/crafty/adapters/proof.py"], "group": "Testing", "doc": "on: proof needs a run case with missing: true (an optional value left out, its fallback proven), or the goals doc's missingValue \"n/a: <why>\"" },
   "steps.buildy.merge": { "class": "b", "default": "auto", "modes": ["mr-only", "auto"], "off": { "say": "no agent merges: a person merges every MR" },
    "reads": ["skills/crafty/adapters/process-gates.ps1", "skills/crafty/devtools.py", "skills/crafty/crafty.ps1"], "group": "Steps / buildy",
    "doc": "auto: merged after review, CI and the local loop; mr-only: agents raise MRs, a person merges (ROUTER \"MR only\")" },
@@ -76,6 +77,9 @@
   "steps.policy.precheck.EOL": { "class": "a", "default": "block", "modes": ["block", "warn", "off"], "reads": ["skills/crafty/adapters/precheck.py"], "group": "Policies / precheck", "doc": "precheck rule EOL before review" },
   "steps.policy.precheck.SCOPE": { "class": "b", "default": "block", "modes": ["block", "warn", "off"], "off": { "say": "precheck SCOPE findings print as PRECHECK-WARN or are skipped; revy still reads the MR" }, "reads": ["skills/crafty/adapters/precheck.py"], "group": "Policies / precheck", "doc": "precheck rule SCOPE before review" },
   "steps.policy.precheck.LOOP": { "class": "b", "default": "block", "modes": ["block", "warn", "off"], "off": { "say": "precheck LOOP findings print as PRECHECK-WARN or are skipped; revy still reads the MR" }, "reads": ["skills/crafty/adapters/precheck.py"], "group": "Policies / precheck", "doc": "precheck rule LOOP before review" },
+  "steps.policy.precheck.BEHIND": { "class": "a", "default": "off", "modes": ["block", "warn", "off"], "reads": ["skills/crafty/adapters/precheck.py"], "group": "Policies / precheck", "doc": "precheck rule BEHIND: the branch misses target commits or conflicts with its target (an org switches it on)" },
+  "steps.policy.precheck.ID-COMMENT": { "class": "a", "default": "block", "modes": ["block", "warn", "off"], "reads": ["skills/crafty/adapters/precheck.py"], "group": "Policies / precheck", "doc": "precheck rule ID-COMMENT: added code comments matching mr.commentIds (unset: no check)" },
+  "steps.policy.precheck.BODY-LINES": { "class": "a", "default": "block", "modes": ["block", "warn", "off"], "reads": ["skills/crafty/adapters/precheck.py"], "group": "Policies / precheck", "doc": "precheck rule BODY-LINES: a body line for each mr.requiredLines regex (unset: no check)" },
   "steps.policy.precheck.PROOF": { "class": "b", "default": "block", "modes": ["block", "warn", "off"], "off": { "say": "precheck PROOF findings print as PRECHECK-WARN or are skipped; revy still reads the MR" }, "reads": ["skills/crafty/adapters/precheck.py"], "group": "Policies / precheck", "doc": "precheck rule PROOF before review" },
   "steps.policy.precheck.DEFAULTS": { "class": "b", "default": "block", "modes": ["block", "warn", "off"], "off": { "say": "precheck DEFAULTS findings print as PRECHECK-WARN or are skipped; revy still reads the MR" }, "reads": ["skills/crafty/adapters/precheck.py"], "group": "Policies / precheck", "doc": "precheck rule DEFAULTS before review" },
   "steps.tracker.inProgress": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["skills/crafty/lib.ps1"], "group": "Tracker", "doc": "agents set the inProgress status (tracker.statuses.inProgress names it; null = off too)" },
