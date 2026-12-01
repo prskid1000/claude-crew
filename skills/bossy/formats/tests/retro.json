@@ -1,0 +1,48 @@
+{
+ "points": [
+  10,
+  50,
+  90
+ ],
+ "data": {
+  "minimal": {
+   "date": "2026-12-01"
+  },
+  "full": {
+   "date": "2026-12-01",
+   "applied": [
+    {
+     "change": "cap a | b\nnext",
+     "file": "D:\\work\\x.ps1",
+     "count": 3
+    },
+    {
+     "change": "two",
+     "file": "a.md",
+     "count": "1"
+    }
+   ],
+   "proposed": [
+    {
+     "proposal": "p",
+     "edit": "e"
+    }
+   ],
+   "rejected": [
+    {
+     "signal": "s",
+     "why": "w"
+    }
+   ],
+   "lint": "0 problems"
+  }
+ },
+ "golden": {
+  "minimal@10:markdown": "# Retro 2026-12-01\n\n**Result:** 0 applied · 0 awaiting approval · 0 rejected\n\n## Changed\n\nn/a — nothing changed\n\n## Awaiting approval\n\nn/a — nothing awaiting approval\n\n## Rejected\n\nn/a — nothing rejected\n",
+  "minimal@50:markdown": "# Retro 2026-12-01\n\n**Result:** 0 applied · 0 awaiting approval · 0 rejected\n\n## Changed\n\nn/a — nothing changed\n\n## Awaiting approval\n\nn/a — nothing awaiting approval\n\n## Rejected\n\nn/a — nothing rejected\n",
+  "minimal@90:markdown": "# Retro 2026-12-01\n\n**Result:** 0 applied · 0 awaiting approval · 0 rejected\n\n## Changed\n\nn/a — nothing changed\n\n## Awaiting approval\n\nn/a — nothing awaiting approval\n\n## Rejected\n\nn/a — nothing rejected\n",
+  "full@10:markdown": "# Retro 2026-12-01\n\n**Result:** 2 applied · 1 awaiting approval · 1 rejected\n\n## Changed\n\n| Change | File | Digest count |\n|---|---|---|\n| cap a \\| b next | D:\\work\\x.ps1 | 3 |\n| two | a.md | 1 |\n\n## Awaiting approval\n\n| Proposal | Exact edit |\n|---|---|\n| p | e |\n\n## Rejected\n\n| Signal | Why |\n|---|---|\n| s | w |\n\n**Lint:** 0 problems\n",
+  "full@50:markdown": "# Retro 2026-12-01\n\n**Result:** 2 applied · 1 awaiting approval · 1 rejected\n\n## Changed\n\n| Change | File | Digest count |\n|---|---|---|\n| cap a \\| b next | D:\\work\\x.ps1 | 3 |\n| two | a.md | 1 |\n\n## Awaiting approval\n\n| Proposal | Exact edit |\n|---|---|\n| p | e |\n\n## Rejected\n\n| Signal | Why |\n|---|---|\n| s | w |\n\n**Lint:** 0 problems\n",
+  "full@90:markdown": "# Retro 2026-12-01\n\n**Result:** 2 applied · 1 awaiting approval · 1 rejected\n\n## Changed\n\n| Change | File | Digest count |\n|---|---|---|\n| cap a \\| b next | D:\\work\\x.ps1 | 3 |\n| two | a.md | 1 |\n\n## Awaiting approval\n\n| Proposal | Exact edit |\n|---|---|\n| p | e |\n\n## Rejected\n\n| Signal | Why |\n|---|---|\n| s | w |\n\n**Lint:** 0 problems\n"
+ }
+}

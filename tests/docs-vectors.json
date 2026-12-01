@@ -1,0 +1,72 @@
+{
+ "_readme": "Document engine vectors (kitbag_docs.py), run by the kitbag area: conditions, placeholders, each block type in markdown and html, detail, relevance, empty skip, gate why, existing-content merge, title policy, data marker, validation, schema.",
+ "cond": [
+  ["a", { "a": "x" }, true], ["a", { "a": "" }, false], ["!a", {}, true], ["k == bug", { "k": "bug" }, true], ["k != bug", { "k": "bug" }, false],
+  ["count(l) > 1", { "l": [1, 2] }, true], ["count(l) >= 3", { "l": [1, 2] }, false], ["a && !b", { "a": 1 }, true], ["b || c", { "c": [1] }, true], ["", {}, true]
+ ],
+ "fill": [
+  ["{{a}}-{{b|none}}", { "a": "x" }, "x-none"], ["{{count:l}} rows", { "l": [1, 2, 3] }, "3 rows"], ["{{l}}", { "l": ["a", "b"] }, "a, b"], ["{{label:ok}}", {}, "Fine"]
+ ],
+ "def": {
+  "kind": "t", "title": "T {{name}}", "labels": { "ok": "Fine" },
+  "fields": { "name": { "type": "string", "max": { "min": 2, "max": 6 }, "required": true }, "kind": { "type": "enum", "enum": ["bug", "feature"] },
+   "rows": { "type": "list", "max": 3, "of": { "id": { "type": "string" }, "v": { "type": "scalar" } } }, "notes": { "type": "list" }, "alt": { "type": "text", "max": 50 },
+   "flow": { "type": "bool" }, "how": { "type": "text" } },
+  "blocks": [
+   { "id": "how", "type": "text", "title": "How tested", "gate": true, "source": "how", "empty": "n/a — {{kind|no kind}}" },
+   { "id": "rows", "type": "table", "title": "Rows", "source": "rows", "collapseBelow": 30, "collapse": "{{count:rows}} rows",
+    "columns": [{ "label": "#", "source": "id" }, { "label": "Value", "source": "v" }] },
+   { "id": "notes", "type": "list", "source": "notes" },
+   { "id": "todo", "type": "checklist", "source": "notes", "minDetail": 60 },
+   { "id": "alt", "type": "text", "title": "Alternatives", "source": "alt", "minDetail": 70 },
+   { "id": "flowmap", "type": "text", "title": "Flow", "text": "see the map", "needs": "flow" },
+   { "id": "facts", "type": "kv", "columns": [{ "label": "Kind", "source": "kind" }, { "label": "Name", "source": "name" }] },
+   { "id": "end", "type": "marker" }
+  ]
+ },
+ "render": [
+  { "name": "minimal: gate why, no empty heading", "data": { "name": "x" }, "detail": 10, "as": "markdown",
+   "want": "# T x\n\n## How tested\nn/a — no kind\n\n**Name:** x\n\n<!-- kit:end -->" },
+  { "name": "collapsed table below 30, low detail drops todo/alt", "data": { "name": "x", "kind": "bug", "how": "unit", "rows": [{ "id": "A1", "v": 2 }], "notes": ["n1"], "alt": "b" }, "detail": 20, "as": "markdown",
+   "want": "# T x\n\n## How tested\nunit\n\n1 rows\n\n- n1\n\n**Kind:** bug\n**Name:** x\n\n<!-- kit:end -->" },
+  { "name": "full detail: table, checklist, alternatives; needs flow", "data": { "name": "x", "how": "unit", "rows": [{ "id": "A1", "v": "a|b" }], "notes": [{ "text": "n1", "done": true }], "alt": "b", "flow": true }, "detail": 90, "as": "markdown",
+   "want": "# T x\n\n## How tested\nunit\n\n## Rows\n| # | Value |\n|---|---|\n| A1 | a\\|b |\n\n- n1\n\n- [x] n1\n\n## Alternatives\nb\n\n## Flow\nsee the map\n\n**Name:** x\n\n<!-- kit:end -->" },
+  { "name": "html", "data": { "name": "<x>", "how": "u", "rows": [{ "id": "A1", "v": 1 }] }, "detail": 50, "as": "html",
+   "want": "<h1>T &lt;x&gt;</h1>\n<h2>How tested</h2>\n<p>u</p>\n<h2>Rows</h2>\n<table><tr><th>#</th><th>Value</th></tr>\n<tr><td>A1</td><td>1</td></tr>\n</table>\n<p><b>Name:</b> &lt;x&gt;</p>\n<!-- kit:end -->" }
+ ],
+ "merge": [
+  { "name": "person text kept, region appended", "existing": "Person line\n\nMore\n", "rendered": "kit text", "origin": "person",
+   "want": "Person line\n\nMore\n\n<!-- kit:t -->\nkit text\n<!-- /kit:t -->" },
+  { "name": "region updated in place, text around it byte for byte", "existing": "A  \n<!-- kit:t -->\nold\n<!-- /kit:t -->\n  B\r\n", "rendered": "new", "origin": "person",
+   "want": "A  \n<!-- kit:t -->\nnew\n<!-- /kit:t -->\n  B\r\n" },
+  { "name": "origin kit: replaced", "existing": "old", "rendered": "new", "origin": "kit", "want": "new" },
+  { "name": "off: untouched", "existing": "old", "rendered": "new", "origin": "person", "mode": "off", "want": "old" }
+ ],
+ "title": [
+  ["Fix login", "[Bug] Login fails", "person", "keep", "Fix login"], ["Fix login", "[Bug] Login fails", "person", "prefix-only", "[Bug] Fix login"],
+  ["x", "y", "kit", "keep", "y"]
+ ],
+ "validate": [
+  { "data": { "kind": "x", "rows": [{ "id": "1" }, { "id": "2" }, { "id": "3" }, { "id": "4" }], "alt": "a b c", "extra": 1 }, "detail": 0,
+   "want": ["name: required", "kind: x not in bug|feature", "rows: 4 > 3 items", "extra: not a field of t (doc schema t)"] },
+  { "data": { "name": "one two three four" }, "detail": 0, "want": ["name: 4 > 2 words"] },
+  { "data": { "name": "one two three four" }, "detail": 100, "want": [] }
+ ],
+ "schema": [
+  { "detail": 10, "data": {}, "want": ["flow", "how", "kind", "name", "notes", "rows"] },
+  { "detail": 90, "data": {}, "want": ["alt", "flow", "how", "kind", "name", "notes", "rows"] },
+  { "detail": 90, "data": { "flow": false }, "want": ["alt", "how", "kind", "name", "notes", "rows"] }
+ ],
+ "testplan": [
+  { "name": "bug: repro + the neighbour that failed before, the rest skipped", "strategy": "regression", "detail": 0,
+   "data": { "kind": "bug", "items": [{ "id": "A1", "area": "login" }, { "id": "A2", "area": "login" }], "repro": { "target": "/login" },
+    "impact": [{ "target": "login screen" }, { "target": "token api" }, { "target": "reset screen" }, { "target": "audit", "direct": false }], "prior": [{ "target": "reset screen", "failures": 2 }] },
+   "types": ["repro", "neighbour"], "targets": ["/login", "reset screen"], "skipped": 2 },
+  { "name": "feature: scenarios cover every item, the risky one gets an edge", "strategy": "scenario", "detail": 100,
+   "data": { "kind": "feature", "items": [{ "id": "I1", "area": "cart" }, { "id": "I2", "area": "cart" }, { "id": "I3", "area": "cart" }, { "id": "I4", "area": "cart" }, { "id": "I5", "area": "pay", "risks": ["money"] }] },
+   "types": ["scenario", "scenario", "scenario", "edge"], "targets": ["cart", "cart", "pay", ""], "skipped": 0 },
+  { "name": "low detail: one big scenario, the risk floor adds a check", "strategy": "scenario", "detail": 0,
+   "data": { "kind": "feature", "items": [{ "id": "I1", "area": "cart" }, { "id": "I2", "area": "cart" }, { "id": "I5", "area": "pay", "risks": ["money"] }] },
+   "types": ["scenario", "scenario", "risk"], "targets": ["cart", "pay", ""], "skipped": 0 }
+ ]
+}

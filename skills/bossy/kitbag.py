@@ -13,7 +13,8 @@
   python -X utf8 kitbag.py budget [show]   # start tokens per role vs START_CAP (lint START-BUDGET); repo and tests totals (INFO)
   python -X utf8 kitbag.py naming check|next|make|scan|rename ...   # the naming standard: keys, titles, docs, runs, branches (kitbag_naming.py)
   python -X utf8 kitbag.py parity [--json] | parity next [--n 3]   # adapter x verb: native / fallback / gap (lint PARITY; skills/crafty/parity.json); next: cells to close first
-  python -X utf8 kitbag.py settings explain <key> [--kind k] [--repo r]   # each layer's value (default < org < personal < machine) and the winner (skills/bossy/steps.registry.json)
+  python -X utf8 kitbag.py settings list|explain|set|reset ...   # the registered settings: layers, the one writer (kitbag_settings.py)
+  python -X utf8 kitbag.py doc schema|fill|render|read|check <kind> ...   # the document engine: definitions in skills/bossy/formats (kitbag_docs.py)
   python -X utf8 kitbag.py migrate         # one-time: retired install records out (.githooks/post-merge runs it)
   python -X utf8 kitbag.py state lint [--since <min>] [--json] | state writers | state todo add|done|lint <file> ...   # state files vs STATE.md Inventory; run files vs its Artefacts (drift guard)
   python -X utf8 kitbag.py ui-check <page.html> [--widths 1920,1366,900,390] [--click 'sel,sel;sel']   # headless shots (<shots>/ui-check) + clipped text
@@ -23,9 +24,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L41 paths · L138 state · L186 the one name normaliser (owner 2026-11-25) · L365 kitlog · L494 load · L1004 lint ·
-  L1428 lint command · L1741 audit · L1889 registry · L1950 runOn · L2009 tools · L2097 parity · L2767 arch lint · L3088 prose ·
-  L3343 sections · L3475 budget · L3493 migrate · L3679 plugins · L3736 state lint · L3924 main
+Sections: L42 paths · L139 state · L187 the one name normaliser (owner 2026-11-25) · L366 kitlog · L495 load · L1005 lint ·
+  L1429 lint command · L1742 audit · L1890 registry · L1951 runOn · L2010 tools · L2098 parity · L2745 arch lint · L3066 prose ·
+  L3321 sections · L3453 budget · L3471 migrate · L3657 plugins · L3728 state lint · L3916 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -2620,29 +2621,6 @@ def step(key, conf=None, kind=None, repos=(), run=None):
                         {'kind': kind, 'repos': list(repos or []), 'run': run, 'org': org_config(), 'personal': local_config(KIT_DIR, PERSONAL_JSON)})['value']
 
 
-def cmd_settings(argv):
-    """settings explain <key> [--kind k] [--repo r ...]: each layer's value (default, org, personal, machine) and the winner."""
-    if len(argv) < 2 or argv[0] != 'explain':
-        print('usage: kitbag.py settings explain <key> [--kind <kind>] [--repo <repo> ...]', file=sys.stderr)
-        return 2
-    key, kind, repos = argv[1], None, []
-    for i, x in enumerate(argv):
-        kind = argv[i + 1] if x == '--kind' and i + 1 < len(argv) else kind
-        repos += [argv[i + 1]] if x == '--repo' and i + 1 < len(argv) else []
-    reg, org = steps_registry(), org_config()
-    if key not in reg:
-        print(f'{key}: not in {STEPS_JSON}', file=sys.stderr)
-        return 1
-    r = step_resolve(key, reg, local_config(KIT_DIR, 'kit.local.json'), {'kind': kind, 'repos': repos, 'org': org, 'personal': local_config(KIT_DIR, PERSONAL_JSON)})
-    print(f'{key} (class {r["class"]}): {json.dumps(r["value"])} from {r["source"]}')
-    print(f'  default: {json.dumps(reg[key].get("default"))}')
-    for n, v in r['trace']:
-        print(f'  {n}: {json.dumps(v)}')
-    if r['replacement']:
-        print(f'  off means: {r["replacement"]}')
-    return 0
-
-
 STEP_SITE = re.compile(r"(?:Get-KitStep|\bstep|\bstepOf)\(?\s*'((?:steps|ask|policy|tracker|tags|flags|formats|docs|testing|tasks)\.[\w.-]+)'")
 
 
@@ -3707,6 +3685,20 @@ def local_config(kit, fname):
     p = local_config_path(kit, fname)
     return (load_json(p)[0] or {}) if p else {}
 
+_PLUGIN_MODS = {}
+
+
+def plugin(name):
+    """A plugin module (kitbag_<name>.py) with this module's names, loaded once: devtools.py renders through plugin('docs')."""
+    if name not in _PLUGIN_MODS:
+        spec = importlib.util.spec_from_file_location(f'kitbag_{name}', osp.join(osp.dirname(osp.abspath(__file__)), f'kitbag_{name}.py'))
+        mod = importlib.util.module_from_spec(spec)
+        mod.__dict__.update({n: v for n, v in globals().items() if not n.startswith('__')})
+        spec.loader.exec_module(mod)
+        _PLUGIN_MODS[name] = mod
+    return _PLUGIN_MODS[name]
+
+
 def load_plugins():
     """Load the plugins (kitbag_<name>.py): each sees this module's names, adds COMMANDS, AUDIT_VERBS, ARGS and a lint_hook."""
     here = osp.dirname(osp.abspath(__file__))
@@ -3926,9 +3918,9 @@ def collections_counter(items):
 ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse'}, {'--org-terms', '--json'}, True),
   'flow': (set(), set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds'}, {'--kind', '--fit', '--code'}, False),
   'budget': (set(), set(), False), 'migrate': (set(), set(), False), 'sections': ({'--fix'}, set(), False),
-  'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click'}, False), 'parity': ({'--json'}, {'--n'}, False), 'settings': (set(), {'--kind', '--repo'}, False)}
-NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults', 'settings')   # positionals: files, verbs or names, never a kit dir
-COMMANDS = {'lint': cmd_lint, 'flow': cmd_flow, 'audit': audit_main, 'prose': cmd_prose, 'budget': cmd_budget, 'migrate': cmd_migrate, 'sections': cmd_sections, 'state': cmd_state, 'ui-check': cmd_ui_check, 'parity': cmd_parity, 'settings': cmd_settings}
+  'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click'}, False), 'parity': ({'--json'}, {'--n'}, False)}
+NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults', 'settings', 'doc')   # positionals: files, verbs or names, never a kit dir
+COMMANDS = {'lint': cmd_lint, 'flow': cmd_flow, 'audit': audit_main, 'prose': cmd_prose, 'budget': cmd_budget, 'migrate': cmd_migrate, 'sections': cmd_sections, 'state': cmd_state, 'ui-check': cmd_ui_check, 'parity': cmd_parity}
 
 def parse_opts(a, valued=()):
     """(flags, positionals) of arguments check_args accepted: a switch maps to True, a value flag to its value."""
