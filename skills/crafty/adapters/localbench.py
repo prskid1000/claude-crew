@@ -34,7 +34,7 @@ derived from the answer the cloud run returned (cloud.json). Nothing runs tools:
 writes a tool call as text scores tool-call-text. Store: <state>/local-bench/<set>/tasks/<id>/ (set) and
 <state>/local-bench/<set>/<model>/ (runs/<id>.json, results.json, score.json); re-running ids overwrites only those ids.
 Transcripts: Claude Code subagent transcripts (the transcript adapter's root, */subagents/**). Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage.
-Sections: L53 store · L105 runon · L242 reply parsing · L287 outcome · L439 build · L590 contract · L672 curate · L872 run
+Sections: L53 store · L105 runon · L242 reply parsing · L287 outcome · L439 build · L590 contract · L672 curate · L877 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, time
 import os.path as osp
@@ -736,9 +736,10 @@ def quotas(n, strata):
     """{(unit, tier): tasks}: each unit up to 3 (its tiers in turn), each tier near its share (half real volume, half equal),
     the rest to the stratum with the most recorded runs per task it has."""
     q = {s: 0 for s in strata}
+    floor = max(1, min(3, n // max(1, len({s[0] for s in strata}))))   # N caps the per-unit floor
     for u in sorted({s[0] for s in strata}):
         mine = sorted((s for s in strata if s[0] == u), key=lambda s: -strata[s]['runs'])
-        for _ in range(3):
+        for _ in range(floor):
             s = next((s for s in mine if q[s] < strata[s]['avail'] and q[s] == min(q[x] for x in mine if q[x] < strata[x]['avail'])), None)
             if s:
                 q[s] += 1
@@ -767,6 +768,8 @@ def cmd_curate(a):
         print(refused(a, a.set)); return 1
     if not osp.isdir(root):
         print(f'build: no transcripts at {root} (-Transcripts <dir>)'); return 1
+    if a.set in [x for x in re.split(r'[,\s]+', a.keep) if x]:
+        print(f'build: -Keep names the set being built ({a.set}): keep other sets, or copy it to a new -Set first'); return 2
     units = {u: e for u, e in runon_units().items() if not e['boot']}   # a boot unit always runs in the cloud
     tmap, cand = tiers(), []
     for dp, _, fs in os.walk(root):
@@ -808,11 +811,13 @@ def cmd_curate(a):
     sd = bench_dir(a.set, create=True)
     for e in os.listdir(sd):
         shutil.rmtree(osp.join(sd, e)) if osp.isdir(osp.join(sd, e)) else os.remove(osp.join(sd, e))
-    made, per_tier, seen = {}, {}, set()
+    made, per_tier, seen, slugs = {}, {}, set(), {}
 
     def tid_of(u):
         made[u] = made.get(u, 0) + 1
-        return f"{re.sub(r'[^a-z0-9]+', '-', u.lower()).strip('-')}-{made[u]}"
+        slug = re.sub(r'[^a-z0-9]+', '-', u.lower()).strip('-')
+        slugs[slug] = slugs.get(slug, 0) + 1   # devy@fix and devy:fix share a slug
+        return f'{slug}-{slugs[slug]}'
 
     for (u, t), e in sorted(strata.items()):
         why = f"unit {u}, tier {t}: {e['runs']} recorded runs, {q[(u, t)]} task(s) here"

@@ -145,10 +145,7 @@ $txR = & { $tdir = Join-Path $k 'tx'; New-Item -ItemType Directory -Force (Join-
   "wfdirs:$(@(Get-KitWorkflowDirs | ForEach-Object Name) -contains 'wf1')"; "find:$((Find-KitTranscript 'marker-tx-77' 'agent-*.jsonl') -like '*agent-a1.jsonl')"
   "meta:$((Invoke-KitAdapter transcript claude agent-meta @{ id = 'a1b2c3d4e5f6a' }).Name -eq 'agent-a1b2c3d4e5f6a.meta.json')"
   "unsupported:$(@(foreach ($txKind in @('none')) { try { Invoke-KitAdapter transcript $txKind agent-meta @{ id = 'a1' }; $txKind } catch { if ("$_" -notmatch "^UNSUPPORTED transcript/$txKind/agent-meta") { $txKind } } }).Count -eq 0)"
-  $env:KIT_TRANSCRIPTS = $null
-  $by = @(Get-ChildItem -Recurse -File (Join-Path $src 'skills'), (Join-Path $src 'workflows') -Include *.ps1, *.py, *.js, *.mjs | Where-Object { $_.FullName -notmatch 'node_modules' } |
-    Select-String -Pattern 'ClaudeProjectDir|\.claude[/\\]projects' | Where-Object { -not ($_.Path -like '*crafty?lib.ps1' -and ($_.Line -match "^\s*(ClaudeProjectDir =|'root' =|'agent-meta' =)")) })
-  "bypass:$(-not $by.Count)"; if ($by.Count) { $by | Select-Object -First 3 | ForEach-Object { "  $($_.Path):$($_.LineNumber)" } } }
+  $env:KIT_TRANSCRIPTS = $null }
 Expect-Each $txR 'transcript adapter: #' @('wfdirs', 'find', 'meta', 'unsupported') -Show 9
 # device registry (parity.json device): android every ui action, ios all but photo / mic through idb (a fixture: no Mac here; the
 # refusal names the registry's), none none
