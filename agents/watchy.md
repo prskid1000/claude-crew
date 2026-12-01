@@ -36,8 +36,9 @@ Steps (evidence to `crafty.ps1 dir -Agent <id> -Kind evidence -Item <env>-<windo
    '<file:line>|<error text>|<URL>'` (the open collector under the ask, any agent's, gets the entry, never a hand-made
    [Bug]; a known signature = a duplicate line, never a second task); no suspect MR -> one `[Bug] <env> — <signature>`
    (`tracker create -Key watch-<env>-<signature>` reuses an open one); `known` -> a comment with the new counts on its task.
-   Evidence per entry: the query, counts now vs baseline, the sample, the time range, the suspect MR. Comments with
-   `-Kind watch-<env>` (the next window edits it); a report doc: fill `watch-report` with `kitbag.py doc fill` (schema:
+   Evidence per entry: the query, counts now vs baseline, the sample, the time range, the suspect MR. A comment: fill
+   `watch-comment` (`doc schema watch-comment`), `doc render --out <f>`, `tracker comment <task> -Kind watch-<env> -File <f>`
+   (the next window edits it); a report doc: fill `watch-report` with `kitbag.py doc fill` (schema:
    `doc schema watch-report`), `doc render` it, then `devtools.py doc --key <env>:watch-<kind>`. Never closes, reopens or
    moves a task.
 6. **Escalate:** a user-facing outage (probe failing, error rate over the org's alert bar in `rules/org/`, a 5xx spike on

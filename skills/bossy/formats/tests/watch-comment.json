@@ -1,0 +1,33 @@
+{
+ "points": [
+  10,
+  50,
+  90
+ ],
+ "data": {
+  "min": {
+   "env": "stage",
+   "signature": "timeout | gateway",
+   "count": 30,
+   "window": "10:00-10:15"
+  },
+  "full": {
+   "env": "prod",
+   "signature": "NullPointer in OrderService.total",
+   "count": 12,
+   "before": 0,
+   "window": "2026-12-01 10:00-12:00",
+   "sample": "at OrderService.java:88",
+   "query": "level:error message:NullPointer | count",
+   "evidence": "https://logs/q/1"
+  }
+ },
+ "golden": {
+  "min@10:markdown": "**timeout | gateway** on stage: 30 in 10:00-10:15",
+  "min@50:markdown": "**timeout | gateway** on stage: 30 in 10:00-10:15",
+  "min@90:markdown": "**timeout | gateway** on stage: 30 in 10:00-10:15",
+  "full@10:markdown": "**NullPointer in OrderService.total** on prod: 12 in 2026-12-01 10:00-12:00 (baseline 0)\nSample: at OrderService.java:88\nQuery: `level:error message:NullPointer | count`\nEvidence: https://logs/q/1",
+  "full@50:markdown": "**NullPointer in OrderService.total** on prod: 12 in 2026-12-01 10:00-12:00 (baseline 0)\nSample: at OrderService.java:88\nQuery: `level:error message:NullPointer | count`\nEvidence: https://logs/q/1",
+  "full@90:markdown": "**NullPointer in OrderService.total** on prod: 12 in 2026-12-01 10:00-12:00 (baseline 0)\nSample: at OrderService.java:88\nQuery: `level:error message:NullPointer | count`\nEvidence: https://logs/q/1"
+ }
+}

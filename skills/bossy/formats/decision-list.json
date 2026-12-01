@@ -1,0 +1,20 @@
+{
+ "kind": "decision-list",
+ "doc": "Decision records shown to the coordinator (doc-formats 35-36, display only; the stored record stays internal): style log = bossy.ps1 decide list, fyi = decide list -Fyi (the owner's non-blocking questions). Writer: lib.ps1 Format-KitDecisionList.",
+ "fields": {
+  "style": { "type": "enum", "enum": ["log", "fyi"], "required": true },
+  "decisions": { "type": "list", "of": { "n": { "type": "number" }, "state": { "type": "string" }, "id": { "type": "string" }, "run": { "type": "string" }, "agent": { "type": "string" }, "item": { "type": "string" },
+   "task": { "type": "string" }, "question": { "type": "text" }, "recommend": { "type": "string" }, "answer": { "type": "text" }, "rationale": { "type": "text" }, "options": { "type": "list" } } }
+ },
+ "blocks": [
+  { "id": "none", "type": "text", "needs": "style == log && count(decisions) == 0", "text": "no decisions" },
+  { "id": "log", "type": "each", "needs": "style == log", "source": "decisions", "sep": "\n", "blocks": [
+   { "id": "line", "type": "text", "text": "{{state}} {{id}} {{run}}/{{agent}} item {{item}}{{if:task: [Task: $]}}: {{question}} | options: " },
+   { "id": "options", "type": "list", "source": "options", "glue": "", "inline": " ; ", "item": "{{key}}: {{label}}" },
+   { "id": "more", "type": "text", "glue": "", "text": "{{if:recommend: | recommended: $}}{{if:answer: | answer: $}}{{if:rationale: | rationale: $}}" }] },
+  { "id": "fyi", "type": "each", "needs": "style == fyi", "source": "decisions", "sep": "\n", "blocks": [
+   { "id": "line", "type": "text", "text": "{{n}}. {{question}} (`{{id}}`): " },
+   { "id": "options", "type": "list", "source": "options", "glue": "", "inline": " · ", "item": "{{key}} {{label}}{{if:recommended: (recommended)}}" }] }
+ ],
+ "destinations": ["stdout"]
+}

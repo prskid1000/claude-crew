@@ -8,8 +8,8 @@ Usage: & <kit>/skills/bossy/bossy.ps1 tidy prep · decide rules [-Propose] [-App
 Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/board/*.json, .state/decisions.jsonl. Outputs: outcomes.jsonl,
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
-Sections: L15 outcomes · L126 summary · L296 patterns · L333 rules · L463 retro due · L474 tidy · L577 collisions ·
-  L595 decisions · L645 run end · L695 decision loops
+Sections: L15 outcomes · L126 summary · L296 patterns · L333 rules · L465 retro due · L476 tidy · L579 collisions ·
+  L597 decisions · L647 run end · L697 decision loops
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -340,9 +340,11 @@ function Save-KitStandingRules($Rules) {
   $me = Get-KitPersonId; $md = Join-Path $KitConf.Kit 'rules/standing-rules.local.md'; $ok = @($Rules | Where-Object { $_.status -eq 'approved' -and (-not $_.person -or "$($_.person)" -eq $me) })
   if (-not $ok.Count) { Remove-Item -LiteralPath $md -ErrorAction SilentlyContinue; return }
   $null = New-Item -ItemType Directory -Force (Split-Path $md)
-  $lines = @('# Standing rules (owner-approved; written by bossy.ps1 decide rules, never by hand)', 'A question that matches one is answered by it: say "standing rule <id>". `decide ask` answers matching asks itself, except deploy, data, prod and customer-visible ones (marked guidance). Revoke: `bossy.ps1 decide rules -Revoke <id>`.', '') +
-    @($ok | ForEach-Object { if ($_.text) { "- $($_.id): `"$($_.text)`" (owner words; approved $("$($_.approvedAt)".Substring(0, [math]::Min(10, "$($_.approvedAt)".Length))) by $($_.approvedBy))"; return }; "- $($_.id): asked `"$($_.question)`" -> `"$($_.answer)`"$(if (-not $_.auto) { ' (guidance: never auto-answered)' })$(if ($_.pick) { " (pick $($_.pick))" }) (evidence $(@($_.evidence) -join ', '); approved $("$($_.approvedAt)".Substring(0, [math]::Min(10, "$($_.approvedAt)".Length))) by $($_.approvedBy))" })
-  [IO.File]::WriteAllText($md, (($lines -join "`n") + "`n"))
+  [IO.File]::WriteAllText($md, (Format-KitDoc standing-rules (ConvertTo-KitStandingRulesData $ok)))   # formats/standing-rules.json
+}
+function ConvertTo-KitStandingRulesData($Ok) {
+  @{ rules = @($Ok | ForEach-Object { @{ id = "$($_.id)"; text = "$($_.text)"; question = "$($_.question)"; answer = "$($_.answer)"; guidance = -not $_.auto; pick = "$($_.pick)"
+        evidence = @($_.evidence | Where-Object { $null -ne $_ } | ForEach-Object { "$_" }); approved = "$($_.approvedAt)".Substring(0, [math]::Min(10, "$($_.approvedAt)".Length)); by = "$($_.approvedBy)" } }) }
 }
 function Find-KitStandingRule($Rules, [string]$Gate, $Words, [double]$Min = (Get-KitParam 'decide.ruleMatch')) {
   @($Rules | Where-Object { "$($_.gate)" -eq $Gate } | ForEach-Object { $rw = ConvertTo-KitWordSet $_.words; [pscustomobject]@{ r = $_; s = (Get-KitOverlap $rw $Words) } } | Where-Object { $_.s -ge $Min } | Sort-Object { -$_.s } | Select-Object -First 1).r

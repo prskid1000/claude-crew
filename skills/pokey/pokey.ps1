@@ -1171,7 +1171,7 @@ function Set-FailedTesting($rec, $st) {
   if ($null -ne $ok) { foreach ($kid in @(try { Clear-TrackerMemo $st.id; (Get-TrackerTask $st.id).subtasks } catch { }) | Where-Object { $_.id -and (Test-TrackerStatus "$($_.status)" 'promoted', 'inTest') }) { $null = TrySay { Set-TrackerStatus $kid.id 'failedTesting'; $true } "set subtask $($kid.id) failedTesting (its parent $($st.id) failed testing)" } }
   if ($null -eq $ok) {
     $ok = TrySay { Set-TrackerStatus $st.id 'inProgress' 'failed testing, no failedTesting status'; $true } "set $($st.id) inProgress (fallback: no failedTesting status)"
-    if ($null -ne $ok) { $rec.statusFallback = 'inProgress'; $null = TrySay { Add-TrackerComment $st.id "Failed testing (this board has no 'failedTesting' status: map one in kit.local.json tracker.statusMap.<list>.failedTesting): moved back to in progress." } "comment on $($st.id)" }
+    if ($null -ne $ok) { $rec.statusFallback = 'inProgress'; $null = TrySay { Add-TrackerComment $st.id (Format-KitDoc status-comment @{ event = 'no-failed-status' }) } "comment on $($st.id)" }   # formats/status-comment.json
   }
   if ($null -ne $ok) { $rec.failedTesting = $true } else { $rec.keptOpen = 'the tracker refused the failedTesting status (see warning)' }
 }

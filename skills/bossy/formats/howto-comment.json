@@ -1,0 +1,10 @@
+{
+ "kind": "howto-comment",
+ "doc": "The task comment with the dev agent's how-to-test steps, posted once when a task is tracked without a testing doc (doc-formats 7, a status comment). Writer: bossy.ps1 track.",
+ "fields": { "steps": { "type": "list", "required": true } },
+ "blocks": [
+  { "id": "head", "type": "text", "text": "How to test (from the dev agent's report; run after the next deploy of the MRs in the Items checklist):" },
+  { "id": "steps", "type": "list", "glue": "\n", "source": "steps", "item": "{{value}}" }
+ ],
+ "destinations": ["tracker-comment"]
+}

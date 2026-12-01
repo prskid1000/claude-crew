@@ -41,13 +41,13 @@ Markdown: commands, paths, class names, config keys and ids in `backticks` (mono
 | task-name | tracker task name (`tracker create`: `naming make title`) | `<outcome>`, plain words (dec-60: Code, Area, Product in the description's kit table); kind, broad area, product: one tag each (`naming tags`); DUP-WORDS | 1l 100ch | — |
 | task-description | tracker task text (`tracker create -Spec`; Items, doc links, the kit table uncounted) | Problem, Goal, Items, Acceptance, Links | 200w each:6b | link |
 | qa-result | QA result comment (`pokey.ps1 finalize`) | one line: icon, env, date, pass of n, fails, untested, [Bug], evidence | 1l 120w | — |
-| watch-<env> | watchy's comment on a known signature | counts vs baseline, window, sample, query | 8l 120w | evidence |
+| watch-<env> | watchy's comment on a known signature (fill `watch-comment`) | counts vs baseline, window, sample, query | 8l 120w | evidence |
 | milestone | parent task milestone (`track rollup`) | `All <n> subtasks merged / deployed to <env> / closed`, the detail's place | 1l 30w | — |
 | decisions | a task's Decisions checklist | `decide publish`: `<id> · <question> → <answer> · <by> <MM-dd>`, open unresolved | 80l 600ch | — |
 | decision-request | a decision the owner makes | the "Decision request" template | 120w 4b | options recommended |
 | kit-report | supervise report, retro, lead notes, resume brief | `# <title>`, a `**Result:**` line, `##` sections, tables for like items | prose:400w 130ch | — |
 | retro | the /tidy retro (`render retro`) | ## Changed, ## Awaiting approval, ## Rejected | prose:400w 130ch | — |
-| runbook | an ops procedure (deploy, restore, rollback) | ## Purpose, ## Preconditions, ## Steps, ## Verify, ## Rollback | 800w 130ch | cmd |
+| runbook | an ops procedure (deploy, restore, rollback; fill `runbook`) | ## Purpose, ## Preconditions, ## Steps, ## Verify, ## Rollback | 800w 130ch | cmd |
 | final-report | an agent's last reply | the "Final reports" JSON of its role (`render final-report`) | 200w 25sw | link |
 | owner-message | coordinator -> owner | result first, then the ask / next step | 150w 25sw 8b | — |
 ## Wave brief

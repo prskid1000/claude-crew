@@ -37,7 +37,7 @@ Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHook
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
 Sections: L43 init · L54 board · L270 budget · L300 launch · L545 recover · L634 pause · L645 resume · L712 program · L740 param ·
   L746 track · L1138 supervise · L1489 report · L1569 audit · L1629 storage · L1632 bugbrief · L1634 cleanup · L1721 learn ·
-  L1750 decide · L1928 health · L1996 setup
+  L1750 decide · L1927 health · L1995 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -1064,7 +1064,7 @@ switch ($Action) {
               if ($j.type -eq 'result' -and $mine -and @($j.result.needsLiveCheck).Count) { @($j.result.needsLiveCheck) }
             } } | Where-Object { $_ } | Select-Object -Unique)
         if ($steps.Count) {
-          try { $null = Add-TrackerComment $o.task ("How to test (from the dev agent's report; run after the next deploy of the MRs in the Items checklist):`n" + (($steps | ForEach-Object { "- $_" }) -join "`n")) } catch {}
+          try { $null = Add-TrackerComment $o.task (Format-KitDoc howto-comment @{ steps = @($steps | ForEach-Object { "$_" }) }) } catch {}   # formats/howto-comment.json
           "COMMENTED $($o.task): posted $($steps.Count) how-to-test step(s) from the agent's report (its own testing comment was missing)"
         } else {
           "ATTENTION $($o.task): merged, but no testing-doc link and no how-to-test steps from its agent - add the testing doc (devtools.py finish <id> <testing doc> --ai <ai doc>)"
@@ -1804,8 +1804,7 @@ function Invoke-Decide {
       if ($Ask) { if ($Json) { ConvertTo-KitAskPayload $all $Max | ConvertTo-Json -Depth 6 } else { $all | Select-Object -First $Max | ForEach-Object { (Format-KitDecision $_) -join "`n"; '' } }; return }
       if ($Fyi) { Format-KitFyiList $all; return }
       if ($Json) { ConvertTo-Json @($all) -Depth 5; return }
-      foreach ($d in $all) { "$($d.status.ToUpper()) $($d.id) $($d.run)/$($d.agent) item $($d.item)$(if ($d.task) { " [Task: $($d.task)]" }): $($d.question) | options: $(@(Get-KitDecisionOrder $d | ForEach-Object { "$($_.key): $($_.label)" }) -join ' ; ')$(if ($d.recommend) { " | recommended: $($d.recommend)" })$(if ($d.answer) { " | answer: $($d.answer)" })$(if ($d.rationale) { " | rationale: $($d.rationale)" })" }
-      if (-not $all.Count) { 'no decisions' }
+      Format-KitDecisionList $all log   # formats/decision-list.json; none: 'no decisions'
     }
     'answer' {
       $o = & $get $Id; if (-not $o) { "no decision $Id"; exit 1 }
