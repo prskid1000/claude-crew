@@ -12,8 +12,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L22 helpers · L63 setup · L173 config · L403 recover · L548 release · L599 cost · L709 scan · L840 faults ·
-  L1030 popups · L1151 characters · L1186 tools · L1332 org layer
+Sections: L22 helpers · L63 setup · L173 config · L405 recover · L550 release · L601 cost · L711 scan · L842 faults ·
+  L1032 popups · L1153 characters · L1188 tools · L1334 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
