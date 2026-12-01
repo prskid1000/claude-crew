@@ -67,7 +67,7 @@ $Ob = Join-Path $kc 'skills/bossy/bossy.ps1'; $igF = 'skills/bossy/kit-admin.md'
 $ig1 = pwsh @np $Ob precommit 2>&1 | Out-String
 $igR = & $py -X utf8 $KT flow $kc --impact $igF 2>&1 | Out-String; $igRf = Join-Path (TkPath $kc work) 'impact/kit-gate.json'
 $ig2 = pwsh @np $Ob precommit 2>&1 | Out-String
-Expect "kit-admin: impact gate refuses a staged file with no receipt, passes once flow --impact wrote it ($(($igR -split "`n" -match '^receipt') -join ''))" ($ig1 -match 'impact gate:[\s\S]*no impact receipt for 1 commit file\(s\).+kit-admin\.md' -and (Get-Content $igRf -Raw) -match [regex]::Escape($igB) -and $ig2 -notmatch 'impact gate')
+Expect "kit-admin: impact gate refuses a staged file with no receipt, passes once flow --impact wrote it ($(($igR -split "`n" -match '^receipt') -join ''))" ($ig1 -match 'impact gate:[\s\S]*no impact receipt .*for 1 commit file\(s\).+kit-admin\.md' -and (Get-Content $igRf -Raw) -match [regex]::Escape($igB) -and $ig2 -notmatch 'impact gate')
 git -C $kc commit -qm 'docs: gate edit'; $igH = "$(git -C $kc rev-parse HEAD)".Trim(); $igT = "$(git -C $kc rev-parse 'HEAD^{tree}')".Trim(); $igBase = "$(git -C $kc rev-parse HEAD~1)".Trim()
 Set-JsonFile $igRf @{ receipts = @(@{ files = @{ $igF = $igB }; areas = @('kit-admin') }) }
 $igPush = { "refs/heads/kit/gate $igH refs/heads/main $igBase" | pwsh @np $Ob prepush 2>&1 | Out-String }
@@ -80,7 +80,7 @@ Remove-Item $igLog; $env:KIT_IMPACT_OK = 'dec-none'; $ip3 = & $igPush; $ip3c = $
 Set-JsonFile (Join-Path (TkPath $kc decisions -Create) 'dec-pend.json') @{ status = 'pending'; by = '' }; $env:KIT_IMPACT_OK = 'dec-pend'; $ip6 = & $igPush; $ip6c = $LASTEXITCODE
 Set-JsonFile (Join-Path (TkPath $kc decisions) 'dec-gate.json') @{ status = 'answered'; by = 'owner' }; $env:KIT_IMPACT_OK = 'dec-gate'; $ip4 = & $igPush; $ip4c = $LASTEXITCODE; Remove-Item Env:KIT_IMPACT_OK
 $igG = @(Get-ChildItem (TkPath $kc audit) -Recurse -Filter guard.jsonl -ErrorAction SilentlyContinue | Get-Content) -match 'kit-impact-ok.+dec-gate'
-Expect "kit-admin: impact gate push: an area with no green run of the tree (or of one differing in its files) refused, a pass of a tree differing elsewhere lets it go; KIT_IMPACT_OK needs an answered owner decision, logged ($ip1c $ip5c $ip2c $ip3c $ip6c $ip4c)" ($ip1c -eq 1 -and $ip5c -eq 1 -and $ip6c -eq 1 -and $ip1 -match 'no green kit-tests run of this tree for area\(s\) kit-admin' -and $ip2c -eq 0 -and $ip3c -eq 1 -and $ip3 -match 'KIT_IMPACT_OK=dec-none names no decision' -and $ip4c -eq 0 -and $igG.Count -eq 1)
+Expect "kit-admin: impact gate push: an area with no green run of the tree (or of one differing in its files) refused, a pass of a tree differing elsewhere lets it go; KIT_IMPACT_OK needs an answered owner decision, logged ($ip1c $ip5c $ip2c $ip3c $ip6c $ip4c)" ($ip1c -eq 1 -and $ip5c -eq 1 -and $ip6c -eq 1 -and $ip1 -match 'no green kit-tests run of this tree for area\(s\) kit-admin' -and $ip2c -eq 0 -and $ip3c -eq 1 -and $ip3 -match 'KIT_IMPACT_OK=dec-none names no answered owner decision' -and $ip4c -eq 0 -and $igG.Count -eq 1)
 # --impact-diff: a rename (both paths), a deletion (blob ''), an untracked file; the staged result passes the commit gate
 git -C $kc mv LICENSE LICENSE.txt; git -C $kc rm -q .gitattributes; 'n' | Set-Content (Join-Path $kc 'notes-new.txt')
 $idf = & $py -X utf8 $KT flow $kc --impact-diff --base origin/main 2>&1 | Out-String; git -C $kc add -A; $ig3 = pwsh @np $Ob precommit 2>&1 | Out-String
