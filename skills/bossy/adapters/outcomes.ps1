@@ -777,7 +777,7 @@ function New-KitAreaTasks($A, [string]$RunName, [string]$RecFile) {
         acceptance = @("Items $($its -join ', ') meet the parent task's acceptance, tested on the local env."); links = @($url); proseOk = 'rendered from the brief' }
       $sf2 = Join-Path (Get-KitTemp) "area-task-$($g.id)-$PID.json"; [IO.File]::WriteAllText($sf2, ($spec | ConvertTo-Json -Depth 6))
       foreach ($try in 1, 2) { $o = (pwsh -NoProfile -NonInteractive -File $KitCmd.dev tracker create -Spec $sf2 -Force 2>&1 | Out-String); $j = try { $o.Substring($o.IndexOf('{')) | ConvertFrom-Json } catch { $null }
-        if (-not $j.id -and ($fnd = Find-KitAreaTask $pt "$($g.id)" $ttl -Fresh)) { $j = [pscustomobject]@{ id = $fnd; url = (Get-TrackerUrl $fnd) } }   # it landed, its output did not
+        if (-not $j.id -and ($fnd = Find-KitAreaTask $pt "$($g.id)" $ttl)) { $j = [pscustomobject]@{ id = $fnd; url = (Get-TrackerUrl $fnd) } }   # it landed, its output did not
         if ($j.id -or $o -notmatch 'HTTP 4\d\d' -or $o -match 'checklist') { break } }   # -Force: 2+ areas are the split (a one-item parent was reused for every area); one retry on a 4xx before the task exists; never after a timeout or a checklist failure (the task landed)
       Remove-Item -LiteralPath $sf2 -ErrorAction SilentlyContinue
       if (-not $j.id) { "AREA TASK $($g.id) FAILED: $("$o" -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)"; continue }
@@ -792,11 +792,11 @@ function New-KitAreaTasks($A, [string]$RunName, [string]$RecFile) {
 }
 # an existing area subtask of $Pt (or of its own parent: some trackers nest one level only) for area $Id: a stored task file whose
 # spec has code $Id under it, else a subtask named exactly $Title or carrying the area marker "— <id> " with "Area <id> of" in its text
-function Find-KitAreaTask($Pt, [string]$Id, [string]$Title, [switch]$Fresh) {
+function Find-KitAreaTask($Pt, [string]$Id, [string]$Title) {
   $par = @("$($Pt.id)", "$($Pt.parent)" | Where-Object { $_ -and $_ -ne '-' }); $live = { param($s) "$(try { (Get-TrackerTask $s).name } catch { '' })" }
   $tf = @(Get-ChildItem (Get-KitPath tasks) -Filter '*.json' -ErrorAction SilentlyContinue | Where-Object { [IO.File]::ReadAllText($_.FullName).Contains("""$Id""") } | Sort-Object LastWriteTime -Descending | Where-Object { $x = Read-KitState $_.FullName; "$($x.spec.code)" -eq $Id -and "$($x.spec.parent)" -eq "$($Pt.id)" })
   foreach ($f in $tf) { if (& $live $f.BaseName) { return $f.BaseName } }
-  $mark = "— $Id "; foreach ($p in $par) { if ($Fresh) { Clear-TrackerMemo $p }
+  $mark = "— $Id "; foreach ($p in $par) { Clear-TrackerMemo $p   # a sibling area made in this launch is not in an older read
     $subs = @((Get-TrackerTask $p).subtasks | Where-Object { $_.id -and "$($_.id)" -ne "$($Pt.id)" })
     $pu = if ($Pt.url) { "$($Pt.url)" } else { Get-TrackerUrl "$($Pt.id)" }   # off $Pt itself: its marker names $Pt (two tasks under one epic)
     $hit = @($subs | Where-Object { (Get-KitNameKind "$($_.name)").rest -eq $Title -and ($p -eq "$($Pt.id)" -or "$((Get-TrackerTask $_.id).description)".Contains("Area $Id of $pu")) }) + @($subs | Where-Object { $p -eq "$($Pt.id)" -and "$($_.name) ".Contains($mark) -and "$((Get-TrackerTask $_.id).description)" -match "Area $([regex]::Escape($Id)) of" })

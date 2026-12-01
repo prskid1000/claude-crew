@@ -88,13 +88,14 @@ Expect "kit-admin: impact gate skips a push of commits origin/main already has (
 git -C $kc mv LICENSE LICENSE.txt; git -C $kc rm -q .gitattributes; 'n' | Set-Content (Join-Path $kc 'notes-new.txt')
 $idf = & $py -X utf8 $KT flow $kc --impact-diff --base origin/main 2>&1 | Out-String; git -C $kc add -A; $ig3 = pwsh @np $Ob precommit 2>&1 | Out-String
 $idr = @((Get-Content $igRf -Raw | ConvertFrom-Json -AsHashtable).receipts)[-1]
-Expect "kit-admin: flow --impact-diff receipts a rename's both paths, a deletion, an untracked file; the commit gate passes ($(($idf -split "`n" -match '^impact-diff') -join ''))" ($idr.files.ContainsKey('LICENSE') -and $idr.files['LICENSE'] -eq '' -and $idr.files['LICENSE.txt'] -and $idr.files['.gitattributes'] -eq '' -and $idr.files['notes-new.txt'] -and $idr.fileAreas.ContainsKey('notes-new.txt') -and $ig3 -notmatch 'impact gate')
-# owner 2026-12-01 (gate follow-ups): a doc maps only to the areas naming it; a code file no area names is a gate hit
-'# x' | Set-Content (Join-Path $kc 'skills/bossy/zz-untested.ps1'); 'doc' | Add-Content (Join-Path $kc 'README.md')
+Expect "kit-admin: flow --impact-diff receipts a rename's both paths, a deletion, an untracked file; the commit gate passes ($(($idf -split "`n" -match '^impact-diff') -join ''))" ($idr.files.ContainsKey('LICENSE') -and $idr.files['LICENSE'] -eq '' -and $idr.files['LICENSE.txt'] -and $idr.files['.gitattributes'] -eq '' -and $idr.files['notes-new.txt'] -and $idr.fileAreas.ContainsKey('notes-new.txt') -and $ig3 -notmatch 'impact gate|PreCommit FAILED')
+# owner 2026-12-01 (gate follow-ups): a doc maps only to the areas naming it; a code file no area names is a gate hit (its name
+# is built: written here it would be named by this area)
+$zzRel = 'skills/bossy/zz-' + 'untested.ps1'; '# x' | Set-Content (Join-Path $kc $zzRel); 'doc' | Add-Content (Join-Path $kc 'README.md')
 $null = & $py -X utf8 $KT flow $kc --impact-diff --base origin/main 2>&1; git -C $kc add -A; $ig8 = pwsh @np $Ob precommit 2>&1 | Out-String
 $idr2 = @((Get-Content $igRf -Raw | ConvertFrom-Json -AsHashtable).receipts)[-1]; $rmA = @($idr2.fileAreas['README.md'] | Where-Object { $_ })
 $rmBad = @($rmA | Where-Object { -not (Select-String -LiteralPath (Join-Path $src "tests/$_.tests.ps1") -SimpleMatch 'README.md' -Quiet -ErrorAction SilentlyContinue) })
-Expect "kit-admin: impact gate: a doc's receipt areas are only those naming it ($($rmA -join ',')), a code file no area names is refused" ($ig8 -match 'no test area names 1 code file\(s\) \(skills/bossy/zz-untested\.ps1\)' -and $idr2.fileAreas.ContainsKey('README.md') -and -not $rmBad.Count)
+Expect "kit-admin: impact gate: a doc's receipt areas are only those naming it ($($rmA -join ',')), a code file no area names is refused ($(@($ig8 -split "`n" -match 'IMPACT|FAILED') -join ' / '))" ($ig8 -match "no test area names 1 code file\(s\) \($([regex]::Escape($zzRel))\)" -and $idr2.fileAreas.ContainsKey('README.md') -and -not $rmBad.Count)
 # one gate path rule: a relative CLAUDE_RUNTIME resolves the same in the gate (Get-KitMainPath) and the receipts (kitbag.py kit_path)
 $rtOld = (Get-Item Env:CLAUDE_RUNTIME -ErrorAction SilentlyContinue).Value; Set-Item Env:CLAUDE_RUNTIME 'rtx'
 $rtPs = pwsh -NoProfile -Command ". '$Ob' 6>`$null; Get-KitMainPath logs" 2>&1 | Select-Object -Last 1
