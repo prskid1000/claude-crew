@@ -241,6 +241,7 @@ Update-KitTaskIndex $o { param($x) $x.track = @{ task = $o; mrs = @('api-repo!2'
 Update-KitTaskIndex $u { param($x) $x.track = @{ task = $u; mrs = @(); created = (Get-Date).ToString('o') } }
 "dry:$(@(Invoke-KitTaskMrLinks) -join '|')"; "same:$((Get-TrackerTask $t).description -replace "`n", '\n')"
 "app:$(@(Invoke-KitTaskMrLinks -Apply) -join '|')"; "desc:$((Get-TrackerTask $t).description -replace "`n", '\n')"
+$null = __TrNone $t 'esc' { param($x) $x.description = $x.description.Replace('<!--', '\<!--') + "`n`n*   re-rendered" }   # ClickUp's round trip
 "again:$(Update-KitTaskMrLinks $t)|$(@(Invoke-KitTaskMrLinks -Since 60d) -join '|')"; "old:$((Get-TrackerTask $o).description)"
 '@ @((Join-Path $k 'skills/crafty/crafty.ps1'), $ad)
 $mv = { param($key) "$(@($ml | Where-Object { "$_" -like "${key}:*" })[0])".Substring($key.Length + 1) }
