@@ -36,7 +36,9 @@ const memo = new Map(), once = (f, make) => (memo.has(f) ? memo.get(f) : memo.se
 export const kitParam = (kit, key) => {
   const env = +process.env['KIT_PARAM_' + key.replace(/\W/g, '_').toUpperCase()]; if (env) return env
   const cfg = once(`cfg|${kit}`, () => kitConfig(kit)), pin = at(cfg, key); if (typeof pin === 'number') return pin
-  const p = once(`ex|${kit}`, () => readJson(join(kit, 'skills', 'crafty', 'kit.example.json'))._paths || {}), sf = join(kit, p.stateDir || '.state', p.durable?.['param-state'] || 'params.json'), st = once(sf, () => readJson(sf))
+  const p = once(`ex|${kit}`, () => readJson(join(kit, 'skills', 'crafty', 'kit.example.json'))._paths || {}), sf = join(kit, p.stateDir || '.state', p.durable?.['param-state'] || 'params.json')
+  const raw = once(`raw|${sf}`, () => { try { return readFileSync(sf, 'utf8') } catch { return '' } })
+  const st = raw.includes(`"${key}`) ? once(sf, () => { try { return JSON.parse(raw) } catch { return {} } }) : {}   // hot path (hooks): parse ~1.6 MB only for a key it names
   const v = st.pins?.[`${key}|`]?.value ?? ((cfg.params?.learning ?? 'on') !== 'off' ? st.byKey?.[key]?._?.value : undefined); if (typeof v === 'number') return v
   const rf = join(kit, 'skills', 'bossy', 'params.registry.json')
   return +(/default=([\d.]+)/.exec(once(rf, () => readJson(rf)).params?.[key] || '') || [])[1] || 0

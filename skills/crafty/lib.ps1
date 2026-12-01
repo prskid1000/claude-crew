@@ -2036,7 +2036,7 @@ function Get-KitParamSpec([string]$Key) {
   if (-not $o.win) { $o.win = switch ("$($o.tier)") { 'structural' { 60 } 'timing' { 14 } 'counter' { 7 } default { 90 } } }; $o   # the observation window (days)
 }
 # learned range: floor..ceil, else default/4..x4; an owner cap= is a hard maximum
-function Get-KitParamClamp($Spec, [double]$D) { $hi = if ($Spec.ceil) { [double]$Spec.ceil } else { 4 * $D }; if ($Spec.cap) { $hi = [math]::Min($hi, [double]$Spec.cap) }; @($(if ($Spec.floor) { [double]$Spec.floor } else { $D / 4 }), $hi) }
+function Get-KitParamClamp($Spec, [double]$D) { $hi = if ($Spec.ceil) { [double]$Spec.ceil } elseif ("$($Spec.unit)" -eq '%') { [math]::Min(100, 4 * $D) } elseif ($D -le 1 -and ("$($Spec.unit)" -in 'ratio', 'share' -or "$($Spec.src)" -eq 'share')) { 1 } else { 4 * $D }; if ($Spec.cap) { $hi = [math]::Min($hi, [double]$Spec.cap) }; @($(if ($Spec.floor) { [double]$Spec.floor } else { $D / 4 }), $hi) }
 function Get-KitParamKeys([switch]$Learned) { @(if ($script:KitParamReg) { (Get-KitProps $script:KitParamReg).Name | Where-Object { -not $Learned -or (Get-KitParamSpec $_).how -ne 'config' } }) }
 function Read-KitParams([switch]$Strict) {   # -Strict (writers): a broken file throws, never overwritten
   $f = Get-KitPath param-state; if ($Strict -and -not (Test-Path -LiteralPath $f)) { return @{} }
@@ -2165,7 +2165,8 @@ function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxVa
   $flag = { param($l, $w, $a) $flags.Add([pscustomobject]@{ level = $l; what = $w; action = $a }) }
   $enq = { param($k, $c, $why) $qk = "$k|$c"; if ($st.queue[$qk] -isnot [Collections.IDictionary]) { $st.queue[$qk] = @{ at = (Get-KitStamp stored $now); why = @() } }; if ($why -notin @($st.queue[$qk].why)) { $st.queue[$qk].why = @(@($st.queue[$qk].why) + $why) } }
   # registry entry changed: relearn from the default
-  $respec = { param($e, $sp, $key, $ctx) if ("$($e.spec)" -ne $sp.spec) { if ($e.spec) { foreach ($n in 'rec', 'value', 'hold', 'changed', 'clamp', 'dir', 'why', 'ask') { $e.Remove($n) }; $e.obs = @(); $e.hr = @{}; $e.fresh = 0; & $enq $key $ctx 'newRule'
+  # tier / src / cap / win labels do not change how it learns: kept
+  $respec = { param($e, $sp, $key, $ctx) if (("$($e.spec)" -replace '\s(tier|src|cap|win)=\S+') -ne ($sp.spec -replace '\s(tier|src|cap|win)=\S+')) { if ($e.spec) { foreach ($n in 'rec', 'value', 'hold', 'changed', 'clamp', 'dir', 'why', 'ask') { $e.Remove($n) }; $e.obs = @(); $e.hr = @{}; $e.fresh = 0; & $enq $key $ctx 'newRule'
         $st.history = @(@($st.history | Where-Object { $_ }) + @{ at = (Get-KitStamp stored $now); key = $key; ctx = $ctx; from = $null; to = $null; why = 'rule changed: relearn from the default' } | Select-Object -Last 200) }; $e.spec = $sp.spec } }
   Invoke-KitLocked $file {
     $st = Read-KitParams -Strict; foreach ($n in 'byKey', 'pins', 'approved', 'queue') { if ($st[$n] -isnot [Collections.IDictionary]) { $st[$n] = @{} } }
@@ -2217,7 +2218,8 @@ function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxVa
         $whys = @(if ($q) { $q.why } else { 'cadence' }); $st.queue.Remove("$key|$ctx"); $e.evalAt = (Get-KitStamp stored $now); Update-KitParamWindow $e $now $null
         $lo, $hi = Get-KitParamClamp $sp $d
         # its own window: observations older than win days do not count
-        $win = @(@(Get-KitParamHistory $e) + @($e.obs) | Where-Object { ($now - [datetime]$_[0]).TotalDays -le $sp.win }); $span = if ($win.Count) { [math]::Round(($now - @($win | ForEach-Object { [datetime]$_[0] } | Sort-Object)[0]).TotalDays, 1) } else { 0 }
+        $allo = @(@(Get-KitParamHistory $e) + @($e.obs) | Where-Object { $_ }); $win = @($allo | Where-Object { ($now - [datetime]$_[0]).TotalDays -le $sp.win })
+        $span = if ($allo.Count) { [math]::Round(($now - @($allo | ForEach-Object { [datetime]$_[0] } | Sort-Object)[0]).TotalDays, 1) } else { 0 }   # data coverage, not the window
         # rollback: 2x the failure rate after a change (2+ failures) -> old value, frozen 7 d
         $fails = { param($xs) @($xs | Where-Object { $_[2] -in 'timeout', 'oom', 'short' }).Count }
         if ($e.changed -and $null -ne $e.value) { $af = @($e.obs | Where-Object { [datetime]$_[0] -gt [datetime]$e.changed }); $bf = @($e.obs | Where-Object { [datetime]$_[0] -le [datetime]$e.changed })

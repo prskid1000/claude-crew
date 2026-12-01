@@ -67,14 +67,19 @@ $script:KitParamMemo.Clear(); $null = Invoke-ParamLearn -MaxRows 2; $p2 = Read-K
 # rule-data-driven (owner 2026-12-01): an owner cap holds at once, a counter learns from its 7 d window only, a structural key never
 # shrinks on under 60 d of data; each change logs the data it used
 $n1 = $t.AddDays(40); $s = Read-KitParams; $s.byKey = @{ 'guard.cmdMaxChars' = @{ _ = @{ d = 1500; obs = @(); since = $t.ToString('o'); rec = 3000; live = $true } } }; $s.queue = @{}; $s.cursor = $null; $s.lastPass = $null
+# a registry text that only gains tier= / src= keeps the learned value; 70 d of daily data lets a structural key shrink
+$s.byKey['gate.kindGB.rust'] = @{ _ = @{ d = 4; obs = @(); since = $t.ToString('o'); rec = 5; value = 5; live = $true; spec = 'peak k=1.15 default=4 unit=GB' } }
+$en = @{ obs = @(); d = 3; since = $t.ToString('o'); fresh = 9; spec = (Get-KitParamSpec 'gate.kindGB.native').spec }; foreach ($dd in 70..1) { Update-KitParamWindow $en $n1 @($n1.AddDays(-$dd).ToString('o'), 1.0, 'ok', 1.0, 'calm') }; $s.byKey['gate.kindGB.native'] = @{ _ = $en }
 $s | ConvertTo-Json -Depth 8 -Compress | Set-Content (Get-KitPath param-state)
 foreach ($i in 0..7) { $env:KIT_NOW = $n1.AddDays(-10).AddHours($i).ToString('o'); Add-KitParamObs scriptFaults.minHits 9 '' ok 3; $env:KIT_NOW = $n1.AddHours(-$i - 1).ToString('o'); Add-KitParamObs gate.kindGB.go 0.5 '' ok 2 }
 $env:KIT_NOW = $n1.ToString('o'); $script:KitParamMemo.Clear(); $null = Invoke-ParamLearn; $p = Read-KitParams; $ch = @(Read-KitLog params-changes $n1.AddDays(-1) | Where-Object { $_.key -eq 'guard.cmdMaxChars' })[-1]
 $swt = [Diagnostics.Stopwatch]::StartNew(); Add-KitParamElapsed 'flow.gitTimeoutSec' $swt; Add-KitParamElapsed 'setup.httpProbeSec' $swt -Failed
+"keep:$($p.byKey['gate.kindGB.rust']['_'].value):$($p.byKey['gate.kindGB.native']['_'].rec):$((Get-KitParamClamp (Get-KitParamSpec 'tidy.groupSimilarity') 0.3) -join '..')"
 "el:$(@(Read-KitLog params $n1.AddDays(-1) | Where-Object { $_.key -in 'flow.gitTimeoutSec', 'setup.httpProbeSec' } | ForEach-Object { "$($_.key)/$($_.r)" }) -join ',')"
 "rdd:$($p.byKey['guard.cmdMaxChars']['_'].value):$((Get-KitParamClamp (Get-KitParamSpec 'guard.cmdMaxChars') 1500) -join '..'):$($null -eq $p.byKey['scriptFaults.minHits']['_'].n):$($p.byKey['gate.kindGB.go']['_'].why -like 'structural: * d of data < its 60 d window*'):$($null -eq $p.byKey['gate.kindGB.go']['_'].rec):$($ch.data.win)/$($ch.data.src)/$($ch.data.clamp -join '..')"
 '@ @((Lib))
 Expect "params: rule-data-driven: an owner cap is a hard maximum, a 7 d counter window, no structural shrink on a short window, a change logs its data ($(@($pr -match '^rdd:')))" ($pr -contains 'rdd:1500:375..1500:True:True:True:7/count/375..1500')
+Expect "params: a label-only registry change keeps learned values; a full 60 d window shrinks a structural key; a share clamps at 1 ($(@($pr -match '^keep:')))" ($pr -contains 'keep:5:2.7:0.075..1')
 Expect "params: a guarded call's duration is its param's observation; a fast failure is none ($(@($pr -match '^el:')))" ($pr -contains 'el:flow.gitTimeoutSec/ok')
 Expect "params: owner decision 3: old lines roll into logs-summary once (month, counts, facts, span), retired stay, raw for logs.keepDays; an appender's handle neither blocks nor loses a line ($(@($pr -match '^trim:') -join ' '))" ($pr -contains 'trim:2:kept,new,late:1:signals:2026-03:2:2:2x old a:30:True')
 Expect 'params: the gap since the last retro is a logs.keepDays observation (each trim); a reboot is one trigger' ($pr -contains 'look:2' -and $pr -contains 'wake:|reboot|1')
@@ -260,7 +265,7 @@ $lp = TkPath $k logs -Create; Set-Content "$lp/k4.log" (1..5000); Set-Content "$
 try { $cd = pwsh @np $O cleanup -DryRun -WorktreeRoot (Join-Path (Kd) 'no') 2>&1 | Out-String } finally { $hw.Dispose() }
 Expect 'cleanup: a log over 5000 lines rotates while a writer holds it; 5000 lines stay' ($cd -match 'rotated.*k6\.log' -and $cd -notmatch 'k4')
 # track's cleanup after a merge: the learned idle hours (2 h), never 0 (a fresh worktree has no commit = merged: it went)
-Expect "track cleanup: -WorktreeIdleHours = cleanup.worktreeIdleHours (default 2 h), never 0" ((Get-Content (Join-Path $src 'skills/bossy/params.registry.json') -Raw) -match '"cleanup\.worktreeIdleHours": "config default=2 unit=h"' -and (Get-Content (Join-Path $src 'skills/bossy/bossy.ps1') -Raw) -match "'-WorktreeIdleHours', ""\`$\(Get-KitParam cleanup\.worktreeIdleHours\)""")
+Expect "track cleanup: -WorktreeIdleHours = cleanup.worktreeIdleHours (default 2 h), never 0" ((Get-Content (Join-Path $src 'skills/bossy/params.registry.json') -Raw) -match '"cleanup\.worktreeIdleHours": "config tier=behaviour default=2 unit=h"' -and (Get-Content (Join-Path $src 'skills/bossy/bossy.ps1') -Raw) -match "'-WorktreeIdleHours', ""\`$\(Get-KitParam cleanup\.worktreeIdleHours\)""")
 # steps: the PowerShell and Python resolvers pass the same vectors; lint STEP-UNREG, STEP-UNREAD
 $stepVecFile = Join-Path $PSScriptRoot 'steps-vectors.json'
 $stepPs = & { . $O; $sv0 = Get-Content $stepVecFile -Raw | ConvertFrom-Json
