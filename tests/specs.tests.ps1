@@ -6,6 +6,7 @@ Usage: pwsh -NoProfile -File <kit>/tests/specs.tests.ps1 (or tests/kit-tests.ps1
 Exit codes: 0 pass · 1 a check failed.
 #>
 . (Join-Path $PSScriptRoot 'harness.ps1')
+$TestKitFiles = @('skills/crafty/adapters/precheck.py')   # area grouping and the split check (group_areas, area_gaps)
 $k = New-TestKit specs; $DT = Join-Path $k 'skills/crafty/devtools.py'; $wd = Join-Path (Kd) 'w'; New-Item -ItemType Directory -Force $wd | Out-Null
 $docs = TkPath $k docs
 function Dt { $o = & $py -X utf8 $DT @args 2>&1 | Out-String; [pscustomobject]@{ out = $o.Trim(); code = $LASTEXITCODE } }
