@@ -78,8 +78,15 @@ const ref = await go({}, '\nSTEPS REFUSED steps.buildy.review (class b: needs ar
 console.log(`advisory:${adv.L.includes('ship:S1') && !adv.L.some((l) => /^(fix|followups):/.test(l)) && !adv.L.includes('deploy-batch') && adv.out.followUps.length === 1}`)
 console.log(`rounds-0:${!ask.L.some((l) => /^fix:/.test(l)) && ask.L.includes('decide:S1') && !ask.L.some((l) => /^debate/.test(l)) && !ask.L.includes('ship:S1')}`)
 console.log(`refused:${ref.out.refused === true && !ref.L.some((l) => /^build:/.test(l))}`)
+// steps.buildy.local.onFail ask (owner 2026-12-01): the loop still FAILS -> one decide ask, no stronger round; hold (default): none
+const fl = async (steps) => { const m = _mock((p, o) => /^build:/.test(o.label) ? _rep({ status: 'FAIL', failing: ['g1'] }) : /^decide:/.test(o.label) ? _ok('DECISION dec-l') : undefined, '[]')
+ const a = async (p, o) => /^record-args/.test(o.label) ? (m.calls.push({ label: o.label }), _ok(`RECORDED\nCONFIG {"roles":{},"local":{},"steps":${JSON.stringify(steps)}}`)) : m.agent(p, o)
+ await run({ brief: 'C:/b/s.md', mandate: ['m'], ..._kl, agents: [{ id: 'S1', items: 'A1' }] }, a, _n, _n, pipeline); return m.calls.map((c) => c.label) }
+const lf = await fl({ _: { 'steps.buildy.local.rounds': 0, 'steps.buildy.local.strong': 'off', 'steps.buildy.local.onFail': 'ask' } })
+const lh = await fl({ _: { 'steps.buildy.local.rounds': 0, 'steps.buildy.local.strong': 'off' } })
+console.log(`local-ask:${lf.includes('decide:S1') && !lf.some((l) => /^(local-strong|debate)/.test(l)) && !lh.includes('decide:S1')}`)
 '@
-Expect-Each (Invoke-Js dw-steps $jsst $wfd) 'buildy settings from CONFIG steps: #' 'advisory', 'rounds-0', 'refused' -Show 6
+Expect-Each (Invoke-Js dw-steps $jsst $wfd) 'buildy settings from CONFIG steps: #' 'advisory', 'rounds-0', 'refused', 'local-ask' -Show 6
 # buildy kind foundation (no human-facing change): no human doc asked, merge passes the docs gate with --no-docs, the report says exempt (2026-11-21: 5 consumer areas never started)
 $jsfd = @'
 const pass = { status: 'PASS', failing: [] }, logs = []

@@ -14,7 +14,7 @@ export const meta = {
 }
 
 // Sections: L18 args · L154 record-args · L180 budget · L195 build-prompt · L279 ship-prompt · L297 plan · L315 spike ·
-//   L327 local-loop · L408 stages · L565 ship · L602 debate · L715 deploy · L729 learn
+//   L327 local-loop · L412 stages · L569 ship · L606 debate · L719 deploy · L733 learn
 // ---- args: the run's input, checked
 // args and the outcome: skills/crafty/ship.md "buildy.js args"
 const A0 = args || {}
@@ -139,7 +139,7 @@ const pick = (stage) => (MODELS[stage] ? { model: MODELS[stage] } : {})
 const PM = (stage) => `@${stage}=${MODELS[stage] || ''}`
 // repos[].role (name / alias): merge order
 const CFG = { roles: {}, local: {}, serial: [], steps: {} }
-// a setting resolved at launch (steps.registry.json; CONFIG steps): the area's value, else the run's, else d (an old record)
+// a setting at launch: the area's, else the run's, else d
 const stepOf = (k, a, d) => { const s = CFG.steps, b = (s.by || {})[a && a.id] || {}; return k in b ? b[k] : k in (s._ || {}) ? s._[k] : d }
 function takeConfig(out) {
  const c = jl('CONFIG', out)
@@ -401,6 +401,10 @@ async function localLoop(a, r, retries, stage) {
 From the evidence (logs, DB state, the reproduction): root cause, fix, redeploy, re-run every goal. An env problem is ours to fix
 (THE DEV FLOW step 3), never a reason to stop.`, 'local-strong', 'Stronger fix round', { model: MODELS.retest || undefined, effort: MODELS.retestEffort || 'high' })
  }
+ if (failing() && stepOf('steps.buildy.local.onFail', a) === 'ask') {
+  const q = `FAIL: ${fails(r.localTest)}`, id = await debateOrAsk(a, { item: a.id, question: q, options: ['A: merge', 'B: hold'] }, stage, 1)
+  if (id) decisions.push({ agent: a.id, item: a.id, decisionId: id, question: q })
+ }
  if (ltOf(r).status === 'PASS') LOOPED.add(a.id)
  return r
 }
@@ -621,11 +625,11 @@ ${ds.map((d) => `- ${d.finding}: ${of(d).problem} | devy: ${d.evidence}`).join('
  return open.filter((f) => decided.get(fkey(f)) !== 'A').map((f) => (said.has(fkey(f)) ? { ...f, fix: `${f.fix || ''} (owner: ${cl(said.get(fkey(f)), 300)})` } : f))
 }
 // one debate per run, else an A/B ask
-async function debateOrAsk(a, d, ph) {
+async function debateOrAsk(a, d, ph, plain) {
  const arg = `-Item '${cl(d.item, 200)}' -Question "${cl(d.question, 400)}" -Options ${[].concat(d.options).slice(0, 2).map((o) => `"${cl(o, 300)}"`).join(',')}`
  const did = (s) => (((s && s.output) || '').match(/DECISION (\S+)/) || [])[1] || '', DOK = { ok: 'when it prints DECISION <id>' }
  const dm = stepOf('steps.buildy.debate', a, 'once')
- if ((d.owner || dm === 'always' || (dm === 'once' && !DEB.used++)) && await gate(ph)) {
+ if (!plain && (d.owner || dm === 'always' || (dm === 'once' && !DEB.used++)) && await gate(ph)) {
   const mod = await agent(`Kind debate: & ${ORCH} debate start -Run ${RUN} -Agent ${a.id} ${arg} -Why '${d.trigger}'${d.owner ? ' -Owner' : ''}, then moderate the file it prints
 as your agent definition says (advocate models: ${DM.join(', ') || MODELS.debate}); output = that file.${PATHS}`, { label: `debate:${a.id}`, phase: ph, schema: OK_SCHEMA, agentType: 'rechy', ...pick('debate') })
   const id = did(mod && mod.ok && await runStep(`& ${ORCH} debate ask -File '${mod.output}'`, `debate-ask:${a.id}`, ph, DOK))
