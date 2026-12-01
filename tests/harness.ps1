@@ -17,6 +17,7 @@ $np = '-NoProfile', '-File'   # pwsh @np <script>
 $py = if (Get-Command python -ErrorAction SilentlyContinue) { 'python' } else { 'python3' }
 if ($py -eq 'python3') { function python { & python3 @args } }   # macOS / Linux ship python3 only: every area's bare python runs
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false); $env:PYTHONIOENCODING = 'utf-8'   # child output (· …) read as UTF-8 under any console code page
+$env:KIT_GATE_MUTEX = "Global\kit-test-gate-$PID"   # the area's own gate lock: a real build holding the machine's never queues a test (2026-12-01: a wedged lock held every gated test)
 $env:KIT_POLL_MS = '200'; $env:CLAUDE_GATE_KEEP_FREE_GB = '0'; $env:KIT_STORAGE_SCAN = '0'; $env:KIT_KEEP_DAEMONS = '1'   # Wait-KitPoll fake clock; test builds are tiny: never queue for RAM; no drive scans; no daemon kills
 $tmpMap = (Get-Content (Join-Path $src 'skills/crafty/kit.example.json') -Raw | ConvertFrom-Json)._paths   # not lib.ps1: its adapters would register in this process
 $tmpRoot = Join-Path (Join-Path $src $tmpMap.runtimeDir) $tmpMap.runtime.tmp.TrimEnd('/'); New-Item -ItemType Directory -Force $tmpRoot | Out-Null   # the source kit's <runtime>/tmp (CLAUDE_RUNTIME unset above)
@@ -30,12 +31,12 @@ $env:GIT_TEMPLATE_DIR = (New-Item -ItemType Directory -Force (Join-Path $tmpRoot
 $env:GIT_CONFIG_COUNT = '1'; $env:GIT_CONFIG_KEY_0 = 'maintenance.auto'; $env:GIT_CONFIG_VALUE_0 = 'false'   # test repos never start auto gc (lib.ps1 does the same)
 $env:KIT_FLOW_CACHE_RO = Join-Path (Join-Path $src $tmpMap.runtimeDir) $tmpMap.runtime.'kit-flow-cache'   # flow parses: the source kit's cache, read only (each test kit wrote MBs)
 # `pwsh -NoProfile -File <kit script>` runs in this process (0.07 s, not 0.7 s), seen as a child sees it (streams, exit code, cwd,
-# env, globals); stdin readers, gate / check / guard and KIT_TESTS_SPAWN=1: real processes
+# env, globals); stdin readers, gate / check (their adapters' functions outlive the call) and KIT_TESTS_SPAWN=1: real processes
 $pwshExe = (Get-Command pwsh -CommandType Application | Select-Object -First 1).Source
 $TkHide = if ($IsWindows) { @{ WindowStyle = 'Hidden' } } else { @{} }   # Start-Process @TkHide: -WindowStyle is Windows-only (lint ARCH-PLATFORM)
 function pwsh {
   $a = @($args); $in = @($input)
-  if ($env:KIT_TESTS_SPAWN -or $in.Count -or $a.Count -lt 3 -or $a[0] -ne '-NoProfile' -or $a[1] -ne '-File' -or "$($a[2])" -notmatch '\.ps1$' -or "$($a[3])" -in 'gate', 'check', 'guard' -or
+  if ($env:KIT_TESTS_SPAWN -or $in.Count -or $a.Count -lt 3 -or $a[0] -ne '-NoProfile' -or $a[1] -ne '-File' -or "$($a[2])" -notmatch '\.ps1$' -or "$($a[3])" -in 'gate', 'check' -or
     "$((Get-PSCallStack)[1].ScriptName)" -notlike "$PSScriptRoot*") { $in | & $pwshExe @a; return }
   $ErrorActionPreference = 'Continue'; $here = Get-Location; $envs = [Environment]::GetEnvironmentVariables(); $g0 = @((Get-Variable -Scope Global).Name)
   $ew = [IO.StringWriter]::new(); $e0 = [Console]::Error; [Console]::SetError($ew); $i0 = [Console]::In; [Console]::SetIn([IO.StringReader]::new('')); $global:LASTEXITCODE = 0
@@ -77,7 +78,7 @@ function Get-TestBound([double]$Seconds, [double]$Below = 0) {
   $sl = 1.0; if (-not [double]::TryParse("$env:KIT_TESTS_SLACK", [Globalization.NumberStyles]::Float, [Globalization.CultureInfo]::InvariantCulture, [ref]$sl)) { $sl = 1.0 }
   $b = $Seconds * [Math]::Min(3, [Math]::Max(1, $sl)); if ($Below -and $b -ge $Below) { $Below - 1 } else { $b }
 }
-# KIT_TESTS_TIME=1: Complete-Tests lists the slowest checks (time since the previous check)
+# KIT_TESTS_TIME=1 (or N): Complete-Tests lists the 8 (N) slowest checks (time since the previous check)
 $script:clock = [Diagnostics.Stopwatch]::StartNew(); $script:times = [Collections.Generic.List[object]]::new()
 function Expect($what, $cond) {
   $script:times.Add([pscustomobject]@{ s = $script:clock.Elapsed.TotalSeconds; what = $what }); $script:clock.Restart()
@@ -259,7 +260,7 @@ const pipeline = async (items, ...stages) => Promise.all(items.map(async (a) => 
 '@
 function Invoke-Js($name, $js, $wf) { $f = Join-Path (Kd) "$name.mjs"; [IO.File]::WriteAllText($f, ($jsLib + "`n" + $js).Replace('__BODY__', ([IO.File]::ReadAllText($wf) -replace '(?m)^export const meta', 'const meta'))); @(node $f 2>&1) }
 function Complete-Tests {
-  if ($env:KIT_TESTS_TIME) { $script:times | Sort-Object s -Descending | Select-Object -First 8 | ForEach-Object { 'TIME {0,5:N1} s  {1}' -f $_.s, $_.what } }
+  if ($env:KIT_TESTS_TIME) { $script:times | Sort-Object s -Descending | Select-Object -First ([Math]::Max(8, [int]("$env:KIT_TESTS_TIME" -replace '\D', ''))) | ForEach-Object { 'TIME {0,5:N1} s  {1}' -f $_.s, $_.what } }
   foreach ($dr in $script:rootsAt.Keys) { foreach ($nw in @(Get-ChildItem -LiteralPath $dr -Force -Name -ErrorAction SilentlyContinue | Where-Object { $_ -notin $script:rootsAt[$dr] -and $_ -notmatch '^\$|\.sys$' })) {
     Expect "TEST-ROOT $(Join-Path $dr $nw): no new entry at a drive root while this area ran (a parallel area or process can make it too: rerun this area alone)" $false } }
   Set-Location $src; Remove-Item -LiteralPath (Join-Path $tmpRoot "kit-tests-$PID") -Recurse -Force -ErrorAction SilentlyContinue   # this area's own scratch; a held file: cleanup ages it out (_paths.keep tmp)

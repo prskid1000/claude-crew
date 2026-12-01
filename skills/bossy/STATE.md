@@ -111,8 +111,6 @@ matching place decides). `kitbag.py lint` [ARTEFACT]: a kind without a row fails
 | `merge-commit` | `crafty.ps1 wt commit` | — | — |
 | `task-name` | `crafty.ps1 tracker` | — | — |
 | `task-description` | `crafty.ps1 tracker` | — | — |
-| `comment-solution` | `devtools.py comment --spec`, `devtools.py finish` | `work/agents/*/*.md` | `md ^\*\*Solution:\*\*` |
-| `comment-status` | `devtools.py comment --spec` | — | — |
 | `comment-deploy` | `bossy.ps1 deploy` | — | — |
 | `decisions` | `bossy.ps1 decide` | — | — |
 | `decision-request` | `bossy.ps1 decide` | — | — |

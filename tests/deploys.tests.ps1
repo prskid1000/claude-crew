@@ -232,7 +232,6 @@ $KitCmd.qa = $args[3]; $many = @(Invoke-MarkInTest -Task (@(1..10 | ForEach-Obje
 "rounds:$(@($many -match '^MARK ').Count -eq 10 -and (@(Get-Content $args[4]) -join ',') -eq '10,8,6,4,2' -and [bool]($many -match '^PROBE 10 MR\(s\) checked in 5 round'))"
 $ci = @(Invoke-MarkInTest -Task t6,t7 -Quiet:$false | Where-Object { $_ -match '^(MARK|WAIT)' })   # jc!6: closed, track ignore
 "closed:$([bool]($ci -match '^MARK\s+t6 .*jc!1 on b-st') -and -not ($ci -match 'jc!6 on') -and [bool]($ci -match '^WAIT\s+t7\s+its only MRs are closed and ignored'))"
-$null = Invoke-MarkInTest -Task t1 -Apply -Quiet; "keyed:$("$global:kc" -eq 't1|comment-intest' -and $global:kt -match '\[jc!1\]\(https://git\.example/\S*jc/-/merge_requests/1\) on b-st')"
 $fs = Format-KitInTestSummary 63 62 1 14 $false ([ordered]@{ 'moved to in test' = @('a'); 'already closed' = @('b', 'c'); 'not deployed yet' = @('d'); 'blocked' = @('e: no status') })
 "summary:$($fs -eq 'mark-in-test: 63 task(s) checked (62 promoted by the kit in 14 d, subtasks included, 1 more assigned to you in trackerLists): 1 moved to in test, 2 already closed, 1 not deployed yet, 1 blocked (e: no status)')"
 '@
@@ -241,6 +240,6 @@ $tu = Read-Json $tf; foreach ($n in 1..10) { $tu.tasks | Add-Member -Force NoteP
 $ign = Px $O track ignore -Mrs 'jc!6' -Reason 'wrong task' | Out-String
 Expect 'track ignore: an MR of a task names track remove (ignore only hides the untracked-MR watch)' ($ign -match 'NOTE jc!6 is an MR of task t6: .*bossy\.ps1 track remove -Task t6 -Mrs jc!6' -and $ign -match 'task t7')
 $hang = Join-Path (Kd) 'hang.ps1'; Set-Content $hang 'Start-Sleep 60'; $res = Invoke-PsTest 'intest-gate' $ug @($O, $fq2, $hang, $fq3, $calls)
-Expect-Each $res 'deploy intest: a deploy MR is live on its own target (green job or recorded deploy); from / paths set the targets an MR must be live on, productTargets aside; ONE probe for all tasks, rounds until every MR is checked; a closed ignored MR is not the task''s work; the in-test note is ONE comment edited in place; the summary counts each outcome and says where the tasks came from (#)' @('live', 'record', 'wait', 'paths', 'shared', 'hang', 'rounds', 'closed', 'keyed', 'summary') 20
+Expect-Each $res 'deploy intest: a deploy MR is live on its own target (green job or recorded deploy); from / paths set the targets an MR must be live on, productTargets aside; ONE probe for all tasks, rounds until every MR is checked; a closed ignored MR is not the task''s work; no in-test comment (dec-remove); the summary counts each outcome and says where the tasks came from (#)' @('live', 'record', 'wait', 'paths', 'shared', 'hang', 'rounds', 'closed', 'summary') 20
 Remove-TestKit $k
 Complete-Tests

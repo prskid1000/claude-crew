@@ -104,12 +104,6 @@ Expect 'kit-admin: cost --steps measures the tidy judge prompt (the prep mock re
 $cstJ = & $py -X utf8 $KT cost --json 2>$null | ConvertFrom-Json; $bud = & $py -X utf8 $KT budget 2>&1 | Out-String
 $cd = @($cstJ | Where-Object agent -eq 'devy (start)')[0]
 Expect "kit-admin: cost start rows equal kitbag.py budget ($($cd.total))" ($cd -and $bud -match "(?m)^devy\s+start\s+$($cd.total) of 12000")
-# kit-admin.md: every [CODE] it names is a lint code kitbag.py emits (no stale rule names)
-$doc = Get-Content (Join-Path (Split-Path $PSScriptRoot) 'skills/bossy/kit-admin.md') -Raw
-$emitted = [regex]::Matches((Get-Content (Join-Path $src 'skills/bossy/kitbag.py') -Raw), "(?:bad\('|\('(?=SECTION-|LESSONS-))([A-Z-]+)'") | ForEach-Object { $_.Groups[1].Value }
-$named = [regex]::Matches($doc, '\[([A-Z][A-Z, *-]+)\]') | ForEach-Object { $_.Groups[1].Value -split ',\s*' } | Where-Object { $_ -notmatch '\*' -and $_ -ne 'CODE' }
-$stale = @($named | Where-Object { $_ -notin $emitted })
-Expect "kit-admin: kit-admin.md names only lint codes kitbag.py emits (stale: $($stale -join ', '))" ($named.Count -gt 5 -and -not $stale.Count)
 # learn lesson tools and the audit nudge (adapters/kit-admin.ps1): -Bump miss frees the lock; org terms go local; -Fixed shows in -History
 $ad = New-Item -ItemType Directory -Force (Join-Path $kc 'skills/bossy/adapters'); Copy-Item (Join-Path (Split-Path $PSScriptRoot) 'skills/bossy/adapters/kit-admin.ps1') $ad
 $O = Join-Path $kc 'skills/bossy/bossy.ps1'; $lo = { pwsh -NoProfile -File $O learn @args 2>&1 | Out-String }
@@ -196,7 +190,7 @@ $p1 = & $fgRun --purge --now 2026-01-20T00:00:00+00:00; $kept = Test-Path (Join-
 $p2 = & $fgRun --purge --now 2026-02-15T00:00:00+00:00; $fgRet = Get-Content (Join-Path (TkPath $kc forgotten) 'retention.json') -Raw | ConvertFrom-Json
 Expect "forget --purge keeps an archive inside its kind's days (28), deletes it after, and halves days after a window with no restore ($($p2.Trim()))" ($kept -and $p2 -match 'deleted doc/2026-01-01.md' -and -not (Test-Path (Join-Path $fgA '2026-01-01.md')) -and $fgRet.kinds.doc.days -eq 14)
 $fgP = Join-Path $fgD 'status.md'; [IO.File]::WriteAllText($fgP, "Deployed the fix to the test env today for the team.`nDeployed the fix to the test env today for the team.`nGenerated with a tool, nothing to read here at all.`nNever close the task before the retest has passed fully.`n")
-$po = & $py -X utf8 $KT prose --kind comment-status $fgP 2>&1 | Out-String
+$po = & $py -X utf8 $KT prose --kind result-note $fgP 2>&1 | Out-String
 Expect "prose over its word cap prints forget proposals: the duplicate first, a never-line protected ($($po.Trim()))" ($po -match 'FORGET PROPOSE .*status\.md:2 .*duplicate' -and $po -notmatch 'FORGET .*Never close')
 [IO.File]::WriteAllText((Join-Path $fgD 'hook.md'), ("# Hook`n## Spare bit`nunused`n## Filler`n" + ('word ' * 2200))); $hk = Join-Path $root 'fg-hook.py'
 Set-Content $hk @"

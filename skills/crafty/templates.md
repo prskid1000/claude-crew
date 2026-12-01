@@ -41,8 +41,6 @@ Markdown: commands, paths, class names, config keys and ids in `backticks` (mono
 | merge-commit | a merge commit (deploy merge, target into a branch) | subject naming both branches; blank line; why | 12l 100ch | — |
 | task-name | tracker task name (`tracker create`: `naming make title`) | `<outcome>`, plain words (dec-60: Code, Area, Product in the description's kit table); kind, broad area, product: one tag each (`naming tags`); DUP-WORDS | 1l 100ch | — |
 | task-description | tracker task text (`tracker create -Spec`; Items, doc links, the kit table uncounted) | Problem, Goal, Items, Acceptance, Links | 200w each:6b | link |
-| comment-solution | solution comment on a task | "Comment spec" | 8l 120w | — |
-| comment-status | a status change note ("Comment spec") | `<status> — <why> · <link>` | 2l 40w | link |
 | comment-deploy | a deploy record (+ the batched ask under `deploy.trigger` ask) | env, MRs (merge order), who said deploy, result | 8l 120w | link |
 | decisions | a task's Decisions checklist | `decide publish`: `<id> · <question> → <answer> · <by> <MM-dd>`, open unresolved | 80l 600ch | — |
 | decision-request | a decision the owner makes | the "Decision request" template | 120w 4b | options recommended |
@@ -94,7 +92,7 @@ devy writes ONE spec per task (crafty step 4), never the three docs: `devtools.p
 each loop round `cases result <task> <id> PASS|FAIL|NOT_TESTED_LOCAL <file>=<evidence link> ...` (the link reads as its type: json, screenshot, log) + `cases round <task> --fix <sha>
 --bugs "<what>"`; `cases render <task> goals|ai|human` prints the file (goals: local, never published). Publish: `devtools.py doc
 "<title>" cases --key <task>:testing-ai --label "round <n>"` each round; after the loop PASS `devtools.py finish <task> cases
-solution.md review --ai cases`.
+review --ai cases`.
 ```json
 { "title": "", "change": "<one line, user terms>", "repos": ["<refs>"], "env": "<env> r<n>", "services": "<leased>", "setup": "<data via the API, prefixed; cleanup>",
   "data": "", "repro": "<bugs: steps, logs, DB state>", "plan": { "unit": "", "regression": "", "api": "", "ui": "", "run": "" }, "matrix": "<qa.matrix line>",
@@ -121,12 +119,9 @@ Limits (`devtools.py mr` refuses more): body 260 words, **max 3 bullets per sect
   "limits": "", "afterDeploy": "<settings / data>", "siblings": ["<refs, producers first>"], "trailers": ["<org / harness trailer lines>"] }
 ```
 
-## Comment spec
-`devtools.py comment <task> --spec c.json [comment-solution|comment-status]`; `finish <task> ... c.json` (a .json = this spec).
-comment-solution `{ "solution": "<what was wrong / built, and the fix>", "mrs": ["<ref (MERGED|OPEN)>"], "localProof": "", "afterDeploy":
-"", "deferred": "<item — reason>" }` (mrs: the task's tracking, localProof: the loop checkpoint when left out) renders `**Solution:**
-...` / `**MRs:** ... · **Local proof:** ...` / `**After deploy:** ... · **Deferred:** ...`; comment-status `{ "status", "why", "link" }`
-renders `<status> — <why> · <link>`. MR and task refs in a comment or MR body: full URLs (MR: `[repo!n](<url>)`, host `mr.url`). Kit comments, one per kind, edited: solution, QA result (MR URLs: Items); doc links: crafty "Tracker".
+## Comment refs
+MR and task refs in a comment or MR body: full URLs (MR: `[repo!n](<url>)`, host `mr.url`). Kit comments, one per kind, edited: QA
+result (MR URLs: Items); doc links: crafty "Tracker".
 
 ## Decision request
 `bossy.ps1 decide ask` writes it to the contracts file; structured options feed the question tools (bossy E4).

@@ -60,7 +60,7 @@ $m1 = Move-TrackerTask 'o/r#8' -Parent 'o/r#5'; $m2 = Move-TrackerTask 'o/r#6' -
 '@
 Expect-Each (Invoke-PsTest 'github-tracker' $tb @(Join-Path $k 'skills/crafty/lib.ps1')) 'github #: view, status, comment, create, list; comment ids, edit, delete; move (task-list line once, transfer, top refused) on recorded answers' 'tracker', 'cmt', 'mv'
 $env:KIT_TRACKER_TYPE = 'github'; 'body text' | Set-Content "$(Kd)/c.md"
-$out = pwsh @np $D tracker comment o/r#12 -File "$(Kd)/c.md" -Kind comment-status -ProseOk x -DryRun 6>&1 2>&1 | Out-String
+$out = pwsh @np $D tracker comment o/r#12 -File "$(Kd)/c.md" -Kind comment-deploy -ProseOk x -DryRun 6>&1 2>&1 | Out-String
 Remove-Item Env:KIT_TRACKER_TYPE
 Expect 'github: tracker comment -File sends the file as the body' ($out -match 'issue comment 12 -R o/r --body "body text')
 # (cap move) a CI task with a job and a run link: github's run id is read too

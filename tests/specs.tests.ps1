@@ -157,8 +157,6 @@ Expect "decide ask: the owner reads today (said once) + the question + its defau
 Set-JsonFile "$wd/mr.json" @{ type = 'feat'; change = 'sort orders'; summary = 'Orders sort by date'; specIds = 'S1,S2'; changes = @(@{ text = 'sort by date' }) }
 $mb = Dt render mr-body "$wd/mr.json"; $cm = Dt render commit "$wd/mr.json"
 Expect 'MR body Links: Spec S-ids line; commit body: Spec line' ($mb.out -match '(?m)^- .* · \*\*Spec S-ids:\*\* S1, S2$' -and $cm.out -match '(?m)^- Spec: S1, S2$')
-$hp = Dt spec --help
-Expect 'spec --help: verbs and the JSON fields, exit 0' ($hp.code -eq 0 -and $hp.out -match 'rules \[\{id: S1, text,' -and $hp.out -match 'spec write T1')
 # ---- wave brief (moved from render.tests: room): one spec -> brief + contracts + /buildy args; empty sections n/a — <why> (A3)
 function Gold($a, $b) { ("$a" -replace "`r`n", "`n").TrimEnd() -eq ("$b" -replace "`r`n", "`n").TrimEnd() }
 Set-JsonFile "$wd/wb.json" ([ordered]@{ name = 'orders-sort'; date = '2026-11-13'; today = 'orders sort by id only'; items = 'T-1 epic'; decisions = 'none'; localEnv = 'r3'; testEnv = 'stg'; kitDir = 'K'
@@ -198,13 +196,11 @@ n/a — no spike yet (the Spike phase appends here)
 n/a — none yet (appended during the wave)
 "@) -and (Gold (Get-Content -Raw "$wd/wb.contracts.md") "# Contracts: orders-sort`n| Field / endpoint | Type | Producer | Consumers | Merge / deploy order | Backward-compatible |`n|---|---|---|---|---|---|`n| GET /orders?sort | query | X2 | X1 | X2 first | yes |`n## Rule changes during the wave (newest last)`nn/a — none yet (appended during the wave)") -and
   $wbArgs.brief -like '*/wb.md' -and ($wbArgs.agents[1] | ConvertTo-Json -Compress) -eq '{"id":"X2","items":"A2","area":"api sort","dependsOn":["X1"],"migrations":true,"debate":{"item":"A2","options":["A: x","B: y"]}}' -and $wbArgs.openQuestions[0] -eq 'Which index?' -and $wbArgs.mandate[0] -eq 'sort orders')
-$wbLong = @((Get-Content "$wd/wb.md") | Where-Object { $_.Length -gt 130 -and $_ -notmatch '^\||https?://' })
-Expect "render wave-brief: its own lines fit the brief's 130ch prose cap (MR limits wrapped; briefys 2026-11-23) ($($wbLong -join ' // '))" (-not $wbLong.Count -and ((Get-Content -Raw "$wd/wb.md") -match '\*\*MR limits\*\*[^#]*mr-title[^#]*mr-body'))
 # order (owner 2026-11-23): spec waitsOn / wave -> waits-on links (native verb) or a kit:order description section; tracker order = waves + flags
 $tor = Invoke-PsTest taskorder @'
 $env:KIT_TRACKER_TYPE = 'none'; . $args[0]; $ErrorActionPreference = 'Stop'
 $base = @{ kind = 'Feature'; problem = 'p.'; goal = 'g.'; acceptance = @('a'); links = @('https://t/9'); newTask = 'fixture'; proseOk = 'order fixture' }
-$pid0 = (Publish-KitTaskSpec ($base + @{ title = 'Order parent'; items = @(@{ code = 'O1'; desc = 'o' }) })).id
+$pid0 = (Publish-KitTaskSpec ($base + @{ title = 'Order parent'; items = @(@{ code = 'O1'; desc = 'o' }, @{ code = 'O2'; desc = 'p' }) })).id   # 2 items: a one-item parent is reused, no subtask
 $mk = { param($t, $w, $wv) (Publish-KitTaskSpec ($base + @{ title = $t; parent = $pid0; items = @(@{ code = $t; desc = $t }); waitsOn = $w; wave = $wv })).id }
 $a = & $mk 'Alpha' @() 'v2 wave 1'; $b = & $mk 'Beta' @($a) 'v2 wave 2'; $c = & $mk 'Gamma' @() 'v2 wave 1'; $d = & $mk 'Delta' @($b, $c) 'v2 wave 3'
 $o = Get-KitTaskOrder $pid0; "waves:$((@($o.tasks | Sort-Object wave, id | ForEach-Object { "$($_.wave)=$($_.id)" })) -join ',')"

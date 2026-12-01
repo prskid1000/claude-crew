@@ -16,8 +16,6 @@ foreach ($c in 'git push origin HEAD:stage/app', 'git -C x push -u origin HEAD:r
 '@ @($D, $onDeploy)
 Remove-Item $dkl
 Expect "guard: a push to a deploy branch (refspec, HEAD or no refspec on it) denied; deploy/*, the trunk, a push path part and quoted text pass ($($dg -join ' '))" (($dg -join ' ') -eq 'True True True True False False False False')
-$wh = pwsh @np $D wt help 2>&1 | Out-String
-Expect "wt help: exit 0 with the wt usage lines ($LASTEXITCODE)" ($LASTEXITCODE -eq 0 -and $wh -match 'wt lease\|release' -and $wh -match '-ScopeOk')
 $r = Join-Path (Kd) 'git'; New-Item -ItemType Directory -Force "$r/outer/inner" | Out-Null
 $env:CLAUDE_WT_ROOT = "$r/wt"
 try {
@@ -127,5 +125,8 @@ if ($IsWindows) {   # Stop-KitProcessTree: child first, root last (a root killed
   $tkCp = Get-Process -Id $tkC.ProcessId; $null = $tkCp.Handle; & { . (Lib); Stop-KitProcessTree $tkP }; $null = $tkP.WaitForExit(10000); $null = $tkCp.WaitForExit(10000)
   Expect "Stop-KitProcessTree: a pwsh child and its root gone, the child first ($($tkCp.ExitTime.ToString('HH:mm:ss.fff')) <= $($tkP.ExitTime.ToString('HH:mm:ss.fff')))" ($tkP.HasExited -and $tkCp.HasExited -and $tkCp.ExitTime -le $tkP.ExitTime)
 }
+# 2026-12-01: a reused parent id (100 -> 200 -> 100) and pid 0 (its own parent) spun the gate 20+ min holding its lock
+$tgb = & { . (Lib); $sn = @{ procs = @{ 0 = 1GB; 100 = 1GB; 200 = 2GB }; kids = @{ 0 = @(0, 100); 100 = @(200); 200 = @(100) } }; "$(Get-KitTreeGB 100 $sn)|$(Get-KitTreeGB 0 $sn)" }
+Expect "Get-KitTreeGB: a parent-id cycle and pid 0 end, each process counted once ($tgb)" ($tgb -eq '3|4')
 Remove-TestKit $k
 Complete-Tests

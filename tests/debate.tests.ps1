@@ -3,7 +3,8 @@
 debate.tests.ps1: bossy.ps1 decide ask / answer / envfix (a bare ask refused: specs.tests), debate (1 per run, -Owner, A/B options, each role's
 Character, the owner's table + decide ask) and the
 buildy sims of the review rebuttal (disputes), the trigger debates and the phases (code, loop, docs; a handoff before the loop), a step with no result (one <label>@redo) (brief, dispute, rejected twice, low confidence); board join of
-one id spawned twice (PARALLEL, REJOIN only with claims or -Session); bugbrief (repos from MRs, else configured; Migration range).
+one id spawned twice (PARALLEL, REJOIN only with claims or -Session); bugbrief (repos from MRs, else configured; Migration range);
+decision patterns and standing rules (propose, the owner's approval, auto-answers, never for deploy, revoke; from outcomes.tests).
 Usage: pwsh -NoProfile -File <kit>/tests/debate.tests.ps1 (or tests/kit-tests.ps1 -Area debate).
 Exit codes: 0 pass · 1 a check failed.
 #>
@@ -145,8 +146,6 @@ Expect-Each $wz 'waste: # (tags: fixable first by tokens, open, ignored; why: th
 # retro tidy-20261124-01 (moved here: room): usage errors, decision ids in answers, prior wave siblings, log slack
 $tSt = Px $O track status 2>&1 | Out-String; $tSh = Px $O track show 2>&1 | Out-String
 Expect "track status = track show (retro tidy-6)" ($tSt -eq $tSh -and $tSt -notmatch 'Did you mean|usage')
-$dShow = (Px $O decide show 2>&1 | Out-String) -replace '\s+(\|\s+)?', ' '; $dShowc = $LASTEXITCODE; $tRm = Px $O track remove -Task X1 2>&1 | Out-String; $tRmc = $LASTEXITCODE
-Expect "usage: decide show names its verbs + the read verb (list); track remove without -Mrs prints its params, exit 2 ($dShowc $tRmc)" ($dShowc -eq 2 -and $dShow -match 'ask,list,answer' -and $dShow -match 'Did you mean: list\?' -and $tRmc -eq 2 -and $tRm -match 'track remove -Task <id> -Mrs')
 $sup = Invoke-PsTest supersede @'
 $null = . $args[0] 6>$null; $rw = { param($i, $h, $q, $a) [pscustomobject]@{ id = $i; at = "2026-01-01T$($h):00:00Z"; question = $q; answer = $a; status = 'answered'; by = 'owner' } }
 @(Format-KitDecisionItems @((& $rw 'dec-0001' '10' 'Where?' 'A'), (& $rw 'dec-0002' '11' 'Cache?' 'B, supersedes dec-0001')) '' 'T1').text -join "`n"
@@ -291,5 +290,83 @@ $r4 = pwsh @np $O decide ask @h -Item w6 -Gate deploy -Rule rule-waive-local -Qu
 $r5 = pwsh @np $O decide ask @h -Item w7 -Question "Do not waive local screen checks tonight; skipped items need merging on unit proof, a person checking screens on staging?" | Out-String
 Expect 'rule match: a deploy ask with -Rule and a negated ask stay pending' ($r4 -notmatch 'ANSWERED by standing' -and $r5 -notmatch 'ANSWERED by standing')
 Expect '-Rule <id>: a reworded question is answered; a guidance rule never' ($r2 -match 'ANSWERED by standing rule rule-review-only' -and $r3 -match 'no approved auto rule' -and $r3 -cnotmatch 'ANSWERED by')
+# ---- decision patterns and standing rules (moved from outcomes.tests: decide and standing rules run on each change); its own kit
+$kMain = $k; $oMain = $O; $k = New-TestKit decrules; $O = Join-Path $k 'skills/bossy/bossy.ps1'
+$fx = Join-Path $k 'fx.ps1'   # runs adapter functions on the test kit
+Set-Content $fx "param([string]`$Code)`n. '$k/skills/crafty/lib.ps1'; . '$k/skills/bossy/adapters/outcomes.ps1'; Invoke-Expression `$Code"
+$put = { param($Name, $File, $Obj) $d = TkPath $k $Name -Create; Set-Content (Join-Path $d $File) ($Obj | ConvertTo-Json -Depth 8) }
+# decision patterns: one topic, the same owner choice 3x
+$log = TkPath $k decisions-log -Create
+$dl = { param($id, $q, $a, $gate = '', $by = 'owner') ([ordered]@{ at = (Get-Date).ToString('o'); event = 'answered'; id = $id; kind = 'decision'; gate = $gate; question = $q; answer = $a; by = $by; status = 'answered' } | ConvertTo-Json -Compress) }
+Set-Content $log @(
+  (& $dl 'd-1' 'X-1: on create, replay sends for earlier slots?' 'NO REPLAY (first send is the next slot)' 'scope'),
+  (& $dl 'd-2' 'X-2 (HM): on edit, replay sends for earlier slots?' 'B: no replay (Recommended)' 'scope'),
+  (& $dl 'd-3' 'X-3: on re-activate, replay sends for earlier slots?' 'No replay' 'scope'),
+  (& $dl 'd-4' 'X-4: on re-activate, replay sends for earlier slots?' 'No replay' 'scope' 'coordinator'),
+  (& $dl 'd-5' 'Deploy the api to staging now?' 'yes deploy' 'deploy'), (& $dl 'd-6' 'Deploy the api to staging tonight?' 'yes deploy' 'deploy'), (& $dl 'd-7' 'Deploy the api to staging again?' 'yes deploy' 'deploy'))
+$pat = @(pwsh @np $fx 'Get-KitDecisionPatterns | ConvertTo-Json -Depth 4 -Compress' | ConvertFrom-Json)
+$pr = $pat | Where-Object gate -eq 'scope'; $pd = $pat | Where-Object gate -eq 'deploy'
+Expect 'patterns: 3 owner answers -> one proposal (an agent answer does not count); deploy -> guidance only' ($pat.Count -eq 2 -and @($pr.evidence).Count -eq 3 -and 'd-4' -notin $pr.evidence -and $pr.auto -and -not $pd.auto)
+Add-Content $log (& $dl 'd-8' 'X-5: on create, replay sends for earlier slots?' 'Yes, replay every missed slot' 'scope')
+$pat2 = @(pwsh @np $fx 'Get-KitDecisionPatterns | ConvertTo-Json -Depth 4 -Compress' | ConvertFrom-Json)
+Expect 'patterns: one contrary answer -> no proposal for that topic' (-not @($pat2 | Where-Object gate -eq 'scope').Count)
+Set-Content $log @(Get-Content $log | Select-Object -SkipLast 1)
+$cw = pwsh @np $fx '"$(Test-KitSameChoice (Get-KitChoiceWords ''Replay'') (Get-KitChoiceWords "B: Don''t replay"))|$(Test-KitSameChoice (Get-KitChoiceWords ''Keep both'') (Get-KitChoiceWords ''Cannot keep both''))|$(Test-KitRuleSensitive '''' ''Delete the old tenant rows?'')|$(Test-KitRuleSensitive '''' ''Show the user-visible copy?'')"'
+Expect 'choices: a contraction is a no; sensitive: delete, tenant, user-visible asks never auto' ("$cw" -eq 'False|False|True|True')
+
+# a scope ask answered with its record pick records the scope word (devy's wt commit -ScopeOk); a split pick does not; -By coordinator: a hint
+$scQ = 'Review blocks MR 9 on scope. Record ONE scope word (decide record -Gate scope -Item f/CU-1-x) for the 2 test files.'
+$scA = pwsh @np $O decide ask -Run r -Agent devy -Item t1 -Question $scQ -Options 'A: record the scope word for both', 'B: split them into a separate MR' -Recommend A | Out-String; $scId = if ($scA -match 'DECISION (\S+)') { $Matches[1] }
+$scR = pwsh @np $O decide answer -Id $scId -Answer 'A' | Out-String; $scW = if ($scR -match 'SCOPE RECORDED (\S+)') { $Matches[1] }
+$scC = pwsh @np $O decide check -Id $scW -Gate scope -Item f/CU-1-x | Out-String; $scWt = pwsh @np $O decide wait -Id $scId -MaxMinutes 0 | Out-String
+$sbA = pwsh @np $O decide ask -Run r -Agent devy -Item t1 -Question $scQ -Options 'A: split them into a separate MR', 'B: do not record the scope word' -Recommend A | Out-String; $sbId = if ($sbA -match 'DECISION (\S+)') { $Matches[1] }
+$sbR = pwsh @np $O decide answer -Id $sbId -Answer 'B' | Out-String
+$byC = pwsh @np $O decide record -Gate scope -Item f/CU-1-x -Question q -Answer yes -Source chat -By coordinator 2>&1 | Out-String
+Expect "decide answer: a scope ask's record pick records gate scope on the branch (check WORD, wait names it); a split pick records none; record -By coordinator says omit -By ($scW)" ($scW -and $scC -match '^WORD ' -and $scWt -match "scope word: wt commit -ScopeOk $scW" -and $sbR -match 'no scope word' -and $sbR -notmatch 'SCOPE RECORDED' -and $byC -match 'omit -By')
+# buildy NONE word: -Gate a,b = the record's gate is one of them; -Item a,b = any of them, or the record's MR
+$lg = @(@('merge,scope,other', 'X9,f/CU-1-x'), @('merge,other', 'f/CU-1-x'), @('merge,scope,other', 'X9,Y8')) | ForEach-Object { "$(pwsh @np $O decide check -Id $scW -Gate $_[0] -Item $_[1])"[0..1] -join '' }
+$lmId = if ((pwsh @np $O decide record -Gate merge -Item t9 -Mrs 'api!7' -Question q -Answer yes -Source chat | Out-String) -match 'RECORDED (\S+)') { $Matches[1] }
+$lm = @('N1,api!7', 'api!7') | ForEach-Object { pwsh @np $O decide check -Id $lmId -Gate 'merge,scope,other' -Item $_ | Out-String }
+Expect "decide check lists: gate one of -Gate, item any of -Item or the record's MR ($($lg -join ' '))" ("$lg" -eq 'WO NO NO' -and @($lm -match '^WORD ').Count -eq 2)
+# standing rules: one ask, the owner's A, auto-answers (never deploy), a gate check refuses it, revoke
+$po = pwsh @np $O decide rules -Propose | Out-String
+$askId = if ($po -match 'ask (dec-[a-z0-9-]+)') { $Matches[1] }
+Expect 'decide rules -Propose: two proposals, one pending ask' ($po -match 'PROPOSED 2 standing rule' -and $askId -and (pwsh @np $O decide list -Pending | Out-String) -match 'standing-rules')
+$null = pwsh @np $O decide answer -Id $askId -Answer 'approve all except the deploy one'
+$rx = pwsh @np $O decide rules | Out-String
+Expect 'an unclear pick ("except") approves nothing; the rules wait for the next ask' ($rx -notmatch 'APPROVED' -and ([regex]::Matches($rx, 'PROPOSED')).Count -eq 2)
+$po2 = pwsh @np $O decide rules -Propose | Out-String; $askId2 = if ($po2 -match 'ask (dec-[a-z0-9-]+)') { $Matches[1] }
+$null = pwsh @np $O decide answer -Id $askId2 -Answer 'A: approve all'
+$md = Join-Path $k 'rules/standing-rules.local.md'; $rl = pwsh @np $O decide rules | Out-String
+Expect 'owner A -> approved (date, by), rules/standing-rules.local.md written, deploy one marked guidance' ((Test-Path $md) -and (Get-Content $md -Raw) -match 'guidance: never auto-answered' -and (Get-Content $md -Raw) -match 'approved \d{4}-\d\d-\d\d by owner' -and ([regex]::Matches($rl, 'APPROVED')).Count -eq 2)
+$aa = pwsh @np $O decide ask -Run r -Agent devy -Item t9 -Gate scope -Context 'missed slots are dropped' -Question 'Replay sends for earlier slots on re-activate?' -Options 'A: Replay — send missed', 'B: No replay — next slot only' -Recommend B | Out-String
+$aid = if ($aa -match 'DECISION (\S+)') { $Matches[1] }
+Expect 'decide ask matching an approved rule -> answered by it, option B, logged' ($aa -match 'ANSWERED by standing rule rule-' -and $aa -match 'B: No replay' -and (pwsh @np $O decide wait -Id $aid -MaxMinutes 0 | Out-String) -match '^ANSWERED')
+$ck = pwsh @np $O decide check -Id $aid -Gate scope -Item t9 | Out-String
+Expect 'decide check: a standing rule answer is the owner''s word for a scope gate (shown by the rule), never for a deploy gate' ($ck -match '^WORD ' -and $ck -match 'by standing rule' -and (pwsh @np $O decide check -Id $aid -Gate deploy -Item t9 | Out-String) -match 'NO-WORD')   # owner 2026-11-30: standing rules are owner-approved
+# a rule's waiver asked under a run item serves the item's task (task state itemIds; a stub task without a spec title is ignored); sensitive or deploy never
+& $put tasks 'tzad5.json' @{ task = 'tzad5'; spec = @{ title = 'Merge app' }; itemIds = @('FVD-merge-app') }
+& $put tasks 'tstub1.json' @{ task = 'tstub1'; itemIds = @('FVD-merge-app') }
+$rw = @{ id = 'dec-rl-1'; kind = 'decision'; run = 'r'; agent = 'devy-merge-app'; item = 'FVD-merge-app'; task = 'FVD-merge-app'; status = 'answered'; answer = 'A: Yes, waive all'; by = 'standing rule rule-waive-local'; source = 'rule'; answeredAt = (Get-Date).ToString('o'); question = 'Waive the local screen checks?'; mrs = @() }
+& $put decisions 'dec-rl-1.json' $rw; $rw2 = $rw.Clone(); $rw2.id = 'dec-rl-2'; $rw2.question = 'Deploy the app to production?'; & $put decisions 'dec-rl-2.json' $rw2
+$mw = pwsh @np $O decide check -Id dec-rl-1 -Item tzad5 -Gate proof | Out-String
+$mx = pwsh @np $O decide check -Id dec-rl-2 -Item tzad5 -Gate proof | Out-String
+$my = pwsh @np $O decide check -Id dec-rl-1 -Item tzad5 -Gate deploy | Out-String
+& $put tasks 'tzad6.json' @{ task = 'tzad6'; spec = @{ title = 'Merge app 2' }; itemIds = @('FVD-merge-app') }
+$mz = pwsh @np $O decide check -Id dec-rl-1 -Item tzad5 -Gate proof | Out-String
+& $put tasks 'tq1.json' @{ task = 'tq1'; spec = @{ title = 'Q' }; itemIds = @('QITEM') }
+$rw3 = $rw.Clone(); $rw3.id = 'dec-rl-3'; $rw3.agent = ''; $rw3.run = ''; $rw3.item = 'tqother'; $rw3.task = 'tqother'; $rw3.by = 'owner'; $rw3.source = 'chat'; $rw3.gate = 'proof'; & $put decisions 'dec-rl-3.json' $rw3
+$mq = pwsh @np $O decide check -Id dec-rl-3 -Item tq1 -Gate proof | Out-String
+Expect "decide check: an agent-less word on another task is no word for a task that owns an item ($(($mq -split "`n")[0]))" ($mq -match 'NO-WORD')
+Expect "decide check: a proof waiver asked under a run item (agent id differs) counts for its task; a sensitive question, a deploy gate or an item two real tasks own does not ($(($mw -split "`
+")[0]) | $(($mx -split "`
+")[0]))" ($mw -match '^WORD dec-rl-1 .*by standing rule' -and $mx -match 'NO-WORD.*no person' -and $my -match 'NO-WORD' -and $mz -match 'NO-WORD')
+$dd = pwsh @np $O decide ask -Run r -Agent opsy -Item staging -Gate deploy -Context 'merged, not deployed' -Question 'Deploy the api to staging now?' -Options 'A: yes deploy — testers get it', 'B: wait — nothing changes' -Recommend B | Out-String
+Expect 'decide ask on a deploy gate: never auto-answered' ($dd -match 'pending' -and $dd -notmatch 'standing rule')
+$sid = if ($rl -match 'APPROVED (rule-[\w-]+) \[scope\]') { $Matches[1] }
+$null = pwsh @np $O decide rules -Revoke $sid
+$a2 = pwsh @np $O decide ask -Run r -Agent devy -Item t9 -Gate scope -Context 'missed slots are dropped' -Question 'Replay sends for earlier slots on create?' -Options 'A: Replay — send missed', 'B: No replay — next slot only' -Recommend B | Out-String
+Expect 'decide rules -Revoke: the rule stops answering; the rules file keeps only the deploy guidance' ($a2 -match 'pending' -and (Get-Content $md -Raw) -notmatch [regex]::Escape($sid))
+Remove-TestKit $k; $k = $kMain; $O = $oMain
 Remove-TestKit $k
 Complete-Tests

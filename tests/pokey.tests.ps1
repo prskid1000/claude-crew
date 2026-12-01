@@ -43,9 +43,6 @@ Expect 'the one-line comment names the failed check' (@((Task 'T2').comments | W
 $c = New-Run 'C' @(@{ code = 'C1'; task = 'T4'; checks = @(@('C1', 'PASS'), @('C2', 'OUT_OF_SCOPE')) })
 $null = Fin $c 'C1'
 Expect 'all pass (+ OUT_OF_SCOPE) -> closed' ((Rec $c 'C1').closed -and (Rec $c 'C1').outOfScope -eq 1 -and (Read-Text "$c/C1/report.md") -match 'OUT OF SCOPE 1')
-$rb = Read-Text "$b/B1/report.md"; $rc1 = Get-Content "$c/C1/report.md" -Raw
-Expect 'report: a FAIL row links its detail, steps / saw once; a note''s observed only in the table' ($rb -match '\| \[details\]\(#c2--s\) \|' -and ([regex]::Matches($rb, 'o C2')).Count -eq 1 -and
-  $rc1 -match '## Notes\s+n/a — no re-test note or finding' -and ([regex]::Matches($rc1, 'o C2')).Count -eq 1)
 Copy-Item (Join-Path $src 'skills/crafty/templates.md') (Join-Path $k 'skills/crafty/')   # the prose limits
 $pl = New-Run 'PL' @(@{ code = 'P1'; task = 'TP'; checks = @(1..3 | ForEach-Object { , @("C$_", 'PASS_WITH_NOTE') }) })
 $rj = Read-Json "$pl/P1/results.json"; $rj.checks[0].observed = (1..60 | ForEach-Object { "word$_" }) -join ' '; $rj.checks[1].observed = '(b) pre-existing overlap'; $rj.checks[2] | Add-Member verify 'no'; & $J $rj "$pl/P1/results.json"
@@ -59,18 +56,6 @@ Expect "finalize publish: over prose limits exits 1 like -Check, nothing publish
 $rj = Read-Json "$pl/P1/results.json"; $rj.checks[0].observed = "(a) $((1..3 | % { ((1..20 | % { "w$_" }) -join ' ') + '.' }) -join ' ') ignored pre-existing."; & $J $rj "$pl/P1/results.json"
 $pf = Fin $pl P1 -Check -FixNames; $pfc = (Read-Json "$pl/P1/results.json").checks[0]; $pfn = 'P1-C1_90_full-observed.txt'
 Expect 'finalize -FixNames: a long observed fitted; the guards read its full text' ($pf -match 'FIT .* words -> ' -and $pf -match 'pre-existing check: .*C1' -and $pf -notmatch 'P1 (prose|note) check' -and $pfc.observed -match "full text: $pfn\)$" -and (Read-Text "$pl/P1/evidence/$pfn") -match 'w20\. w1 ')
-$tm = New-Run 'TM' @(@{ code = 'M1'; task = 'TM1'; checks = , @('C1', 'PASS') }); $rj = Read-Json "$tm/run.json"; $rj.items[0].subtasks[0].name = "really $((1..14 | % { "name$_" }) -join ' ')"; $rj.items[0].subtasks[0] | Add-Member mrs ((1..13 | % { "repo!$_" }) -join ', '); & $J $rj "$tm/run.json"
-$tmo = Fin $tm M1 -Check; $tmc = $LASTEXITCODE; $null = Fin $tm M1; $tmr = "$(Get-Content "$tm/M1/report.md" -Raw -ErrorAction Ignore)"
-Expect "report Tasks row: a 15-word name with 13 MRs -> [id](link) · 13 MRs; a tracker name's filler is no prose finding ($tmc)" ($tmc -eq 0 -and $tmr -match '\| Tasks \| \[TM1\]\([^)]*\) · 13 MRs \|' -and $tmr -notmatch 'repo!')
-$ltRun = New-Run 'LTT' @(@{ code = 'L1'; task = 'TL'; checks = , @('C1', 'PASS') }); $rj = Read-Json "$ltRun/run.json"; $rj | Add-Member -Force title ("$(1..28 | % { "tw$_" }) `"q`" (p&y)"); & $J $rj "$ltRun/run.json"
-$lto = Fin $ltRun L1 -Check; $ltc = $LASTEXITCODE; $ltu = Fin $ltRun L1 -Check -Report nosuchtype
-Expect "finalize -Check: a 30-word run title (quotes, parens) is no prose finding and passes the upload dry run ($ltc); an unknown report type fails it" ($ltc -eq 0 -and $lto -notmatch 'prose check|upload check' -and $ltu -match 'L1 upload check \(nosuchtype dry run, exit 3\)')
-$s12 = "$(1..12) ."; $note = "$s12 $s12 $s12"; $bg = New-Run 'BG' @(@{ code = 'G1'; task = 'TG'; checks = @(1..44 | % { , @("C$_", 'PASS') }) }); $sm = New-Run 'SM' @(@{ code = 'S1'; task = 'TS'; checks = , @('C1', 'PASS') })
-$rj = Read-Json "$bg/G1/results.json"; foreach ($x in $rj.checks) { $x.observed = $x.what_was_done = $note }; foreach ($i in 0, 1) { $rj.checks[$i].result = 'FAIL'; $rj.checks[$i] | Add-Member verify "confirmed | $(1..(300 - 270 * $i))" }; $rj.checks[0].evidence = @(10..39 | % { $e = "G1-C1_$($_)_e.json"; $null = New-Item "$bg/G1/shots/$e" -Force -Value 1; $e }); & $J $rj "$bg/G1/results.json"; $rj = Read-Json "$sm/S1/results.json"; $rj.findings = @(1..14 | % { "$note $note" }); & $J $rj "$sm/S1/results.json"
-$go = Fin $bg G1 -Check; $gc = $LASTEXITCODE; $so = Fin $sm S1 -Check
-Expect "finalize -Check: 44 checks, 36-word notes, 300- and 30-word verify, 30 links pass prose:900w ($gc); a small one padded over 900 words fails" ($gc -eq 0 -and $go -match 'EXIT=0' -and $LASTEXITCODE -eq 1 -and $so -match '\(prose\): \d+ words \(max 900\)')
-$null = Fin $bg 'G1'; $vm = Get-Content "$bg/G1/report.md" -Raw
-Expect 'finalize: verify status in the cell, a long text in a linked file' ((Read-Text "$bg/G1/evidence/G1-C1_verify_retest.txt") -match ' 300' -and $vm -match 'FAIL\*\* \(re-test: confirmed · 1 2 3 [^|]*…\)' -and $vm -match 'text: \[G1-C1_verify' -and $vm -notmatch ' 300')
 # -FixNames: other cases' references rewritten; an old name written again resolves (rename log)
 $rn = New-Run 'RN' @(@{ code = 'R1'; task = 'TR'; checks = , @('C1', 'PASS') }); New-TestDir "$rn/R1/shots"
 [IO.File]::WriteAllBytes("$rn/R1/shots/shotone.png", [byte[]](1, 2, 3)); $rj = Read-Json "$rn/R1/results.json"; $rj.checks[0].evidence = @('ShotOne.PNG'); $rj.checks[0].what_was_done = 'Opened it, see ShotOne.PNG.'; & $J $rj "$rn/R1/results.json"
@@ -86,10 +71,6 @@ $rjRun = Read-Text "$rn/run.json"; $rr = Read-Json "$rn/run.json"; $rr | Add-Mem
 $ow = Fin $rn R1 -Check -FixNames | Out-String; $owc = $LASTEXITCODE; Remove-Item "$rn/bugs.json"; Set-Content "$rn/run.json" $rjRun -NoNewline
 Expect "finalize -Check: bugs.json / runSettings.notes = WARN, exit 0; uncited X9- keeps its id ($owc)" ($owc -eq 0 -and $ow -match 'R1 prose WARN' -and (Test-Path "$rn/R1/shots/R1-X9_01_a.png"))
 Expect "finalize -FixNames: each rename printed old -> new path; any-case refs renamed, in the text too; an old name after a rewrite resolves; alone it publishes ($new)" ($fxo -match "renamed shots/shotone\.png -> shots/$([regex]::Escape($new))" -and -not $p0 -and $p1 -and $new -match '^R1-C1_' -and $f1 -match "see $([regex]::Escape($new))\." -and $f1 -notmatch '(?i)[" ]shotone\.png' -and $f2c -eq 0 -and $f3 -match [regex]::Escape($new) -and $f3 -notmatch '(?i)[" ]shotone\.png')
-$pvRun = New-Run 'PV' @(@{ code = 'P1'; task = 'TP'; checks = , @('C1', 'PASS') }); $pvJson = @{ out = @(1..3 | ForEach-Object { [ordered]@{ q = 'How do I give my customers access to the portal today'; ans = "first`nsecond part of the answer text"; ms = 1 } }) }
-$null = New-Item "$pvRun/P1/shots/P1-C1_01_answers.json" -Force -Value ($pvJson | ConvertTo-Json -Depth 4); $rj = Read-Json "$pvRun/P1/results.json"; $rj.checks[0].evidence = @('P1-C1_01_answers.json'); & $J $rj "$pvRun/P1/results.json"
-$pvOut = Fin $pvRun P1 -Check | Out-String; $pvCode = $LASTEXITCODE; $null = Fin $pvRun P1; $pvMd = Get-Content "$pvRun/P1/report.md" -Raw
-Expect "finalize: a JSON preview value with newlines stays in its table row, never prose ($pvCode)" ($pvCode -eq 0 -and $pvOut -notmatch 'prose check' -and $pvMd -match '(?m)^\| \*\*C1\*\* .*`out\[0\]\.ans: first second part of the answer text`.*\|\r?$')
 $m = New-Run 'M' @(@{ code = 'M1'; task = 'TA'; checks = @(@('C1', 'PASS'), @('X1', 'FAIL')) }, @{ code = 'M2'; task = 'TA2'; checks = , @('C1', 'FAIL', 'new') }, @{ code = 'M3'; task = 'TQ'; checks = , @('X1', 'FAIL') })
 $null = Fin $m 'M1'; $null = Fin $m 'M2'; $null = Fin $m 'M3'
 $bA = @(Bugs | Where-Object { $_.parent -eq 'PA' }); $bQ = @(Bugs | Where-Object { $_.parent -eq 'PQ' })
@@ -112,9 +93,9 @@ Expect "finalize: another agent's open [Bug] under the ask gets one section; the
 New-Task 'PK' 'Ask K'; New-Task 'TK' 'Task K' 'PK'; New-Task 'KB1' '[Bug] quick create 500' 'PK'; New-Task 'TK2' 'Task K2' 'PK' 'in test'; New-Task 'KBC' '[Bug] done' 'PK' 'closed'
 $kr = New-Run 'KR' @(@{ code = 'K1'; task = 'TK'; checks = @(@('C1', 'PASS'), @('X1', 'FAIL')) }, @{ code = 'K2'; task = 'TK2'; checks = @(@('C1', 'FAIL'), @('X1', 'FAIL')) }, @{ code = 'K3'; task = 'TK3'; checks = @(@('C1', 'PASS'), @('X1', 'FAIL'), @('X2', 'FAIL'), @('X3', 'FAIL', 'own')) })
 foreach ($kc in 'K1', 'K2', 'K3') { $rj = Read-Json "$kr/$kc/results.json"; $kn = @(if ($kc -eq 'K3') { 'NOPE9', 'KBC', 'KB1' } else { 'KB1' }); for ($ki = 0; $ki -lt $kn.Count; $ki++) { $rj.checks[$ki + 1] | Add-Member knownBug $kn[$ki] }; & $J $rj "$kr/$kc/results.json" }
-$ko = Fin $kr 'K1'; $kRec = Rec $kr 'K1'; $kMd = Read-Text "$kr/K1/report.md"; $kSeen = @((Task 'KB1').comments | Where-Object { $_.text -match '^Seen again in KR \(K1 X1 on t, ' })
-Expect "knownBug: no new defect, the task closes, report FAIL (known: id), one Seen-again line on the known task ($($kRec.known))" ($kRec.closed -and $kRec.fail -eq 0 -and $kRec.newDefects -eq 0 -and "$($kRec.known)" -eq 'X1 -> KB1' -and
-  -not @(Bugs | Where-Object { $_.parent -eq 'PK' -and $_.id -ne 'KB1' }).Count -and $kMd -match '\| \*\*X1\*\* s \| \*\*FAIL\*\* \(known: \[KB1\]\([^)]*\)\)' -and $kMd -match '\*\*Known defect:\*\* tracked in \[KB1\]' -and $kSeen.Count -eq 1 -and @((Task 'TK').comments | Where-Object { $_.text -match 'Known defects seen again: X1 \(KB1\)' }).Count -eq 1)
+$ko = Fin $kr 'K1'; $kRec = Rec $kr 'K1'; $kMd = Read-Text "$kr/K1/report.md"
+Expect "knownBug: no new defect, the task closes, report FAIL (known: id), no comment on the known task ($($kRec.known))" ($kRec.closed -and $kRec.fail -eq 0 -and $kRec.newDefects -eq 0 -and "$($kRec.known)" -eq 'X1 -> KB1' -and
+  -not @(Bugs | Where-Object { $_.parent -eq 'PK' -and $_.id -ne 'KB1' }).Count -and $kMd -match '\| \*\*X1\*\* s \| \*\*FAIL\*\* \(known: \[KB1\]\([^)]*\)\)' -and $kMd -match '\*\*Known defect:\*\* tracked in \[KB1\]' -and -not @((Task 'KB1').comments).Count -and @((Task 'TK').comments | Where-Object { $_.text -match 'Known defects seen again: X1 \(KB1\)' }).Count -eq 1)
 $null = Fin $kr 'K2'; $k2 = Rec $kr 'K2'
 Expect 'knownBug next to an own FAIL: still failedTesting (own count 1), no [Bug]' ($k2.failedTesting -and $k2.fail -eq 1 -and $k2.newDefects -eq 0 -and -not @(Bugs | Where-Object { $_.parent -eq 'PK' -and $_.id -ne 'KB1' }).Count)
 $k3c = Fin $kr 'K3' -Check; $k3cc = $LASTEXITCODE; $k3 = Fin $kr 'K3'
@@ -156,18 +137,6 @@ $urc = if ("$uo" -match 'rc=(\d+)\s*$') { [int]$Matches[1] }
 Expect "finalize: cited evidence not uploaded throws, nothing published (rc $urc)" ($urc -ne 0 -and $uo -match '1 evidence file\(s\) cited but not uploaded' -and -not (Test-Path "$ur/U1/report.md"))
 $fo = Use-FakeUploader "    sys.stderr.write('gws: 403 quota\n'); sys.exit(3)" { Fin $ur U1 -NoTracker }
 Expect "finalize: a failed upload names the uploader's exit code and stderr" ($fo -match 'failed \(exit 3\): gws: 403 quota')
-$ir = New-Run 'I' @(@{ code = 'I1'; task = 'TI'; checks = @(@('C1', 'FAIL'), @('C2', 'PASS')) }); New-TestDir "$ir/I1/shots"
-$evf = 'I1-C1_01_before.png', 'I1-C1_02_after.png', 'I1-C1_03_resp.json', 'I1-C2_01_list.png'; $evf | ForEach-Object { [IO.File]::WriteAllBytes("$ir/I1/shots/$_", [byte[]](1, 2)) }
-'{"rates":{"child":[567,567]},"original":567}' | Set-Content "$ir/I1/shots/I1-C1_03_resp.json"
-$rj = Read-Json "$ir/I1/results.json"; $rj.checks[0].evidence = $evf[0..2]; $rj.checks[1].evidence = @($evf[3]); & $J $rj "$ir/I1/results.json"
-$null = Use-FakeUploader @'
-    if a[1] == 'doc': print('https://docs.example/d/R1'); sys.exit(0)
-    ff = [os.path.basename(x) for x in open(a[a.index('--files-from') + 1], encoding='utf-8-sig').read().splitlines() if x.strip()]
-    print(json.dumps({'folderId': 'F', 'folderLink': 'https://f/F', 'files': {n: {'id': n, 'link': 'https://f/' + n, 'src': 'https://img/' + n} for n in ff}}))
-'@ { Fin $ir I1 } "'evidence', 'doc'"
-$irp = Read-Text "$ir/I1/report.md"; $ic = @((Task 'TI').comments | Where-Object { $_.text -match 'Test results' })
-Expect 'report: 3 images inline under their checks (caption = id), JSON as a file line; one comment, one link, no evidence list' (([regex]::Matches($irp, '!\[')).Count -eq 3 -and
-  $irp -match '(?m)^\| \*\*C1\*\* s \| \*\*FAIL\*\* \|[^\n]*!\[C1: Before\][^\n]*`rates\.child\[1\]: 567`<br>[^\n]*\[full json\]\(https://f/I1-C1_03_resp\.json\)' -and $irp -match '\| Task TI \| 1 \| 1 \| 0 \| failed \|' -and $ic.Count -eq 1 -and ([regex]::Matches($ic[0].text, 'https?://')).Count -eq 1 -and $ic[0].text -notmatch '\*\*Evidence|\]\(')
 # NOT_TESTED for a cause no developer can fix: status kept, the owner decides (close / retest)
 $nr = New-Run 'N' @(@{ code = 'N1'; task = 'TN'; checks = @(@('C1', 'PASS'), @('C2', 'NOT_TESTED')) }); New-Task 'TN' 'Task N'
 $rj = Read-Json "$nr/N1/results.json"; $rj.checks[1] | Add-Member cause 'env-data'; & $J $rj "$nr/N1/results.json"

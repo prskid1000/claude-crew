@@ -17,7 +17,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.ps1 tracker create -Spec <json> (kind Chore); crafty.ps1 tracker tags <task> kind=chore flow=dev-env
   crafty.ps1 checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir <wt> -Evidence "round 1 PASS: <the env run that used it>"
   devtools.py mr <wt> --spec mr.json; bossy.ps1 track add -Task <task> -Mrs <repo>!<iid> -OnMerged closed   (closed once merged, never promoted)
-  devtools.py comment <task> --spec solution.json comment-solution; crafty.ps1 tracker status <task> review
+  crafty.ps1 tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
 Sections: L33 rules · L270 context · L396 verb · L437 selftest · L526 areas"""
@@ -106,7 +106,7 @@ def r_docs(c):
     out = []
     for d in c.get('docs') or []:
         if not d['rx'].search(c.get('body') or ''):
-            fix = 'devtools.py mr --spec mr.json again (adds its published line)' if d.get('url') else 'devtools.py finish <task> cases solution.json review --ai cases'
+            fix = 'devtools.py mr --spec mr.json again (adds its published line)' if d.get('url') else 'devtools.py finish <task> cases review --ai cases'
             out.append(('DOCS', f'no "{d["label"]}: <url>" line{" (published: " + d["url"] + ")" if d.get("url") else ""}', fix))
     return out
 

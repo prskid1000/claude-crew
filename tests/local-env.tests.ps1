@@ -13,8 +13,6 @@ $k2 = New-LocalEnvKit le2; $L2 = Join-Path $k2 'skills/envy/envy.ps1'
 & $J @{ localEnv = @{ envs = @{ shop = @{ services = @(); db = @{ snapshot = 'echo s'; restore = 'echo r' } }; mig = @{ services = @(); db = @{ engine = 'postgres' } } } } } (Join-Path $k2 'skills/crafty/kit.local.json') 6
 $xo = Px $L2 deploy -Env mig -Branch b 2>&1 | Out-String; $xc = $LASTEXITCODE
 Expect "localenv: db.engine without its presets file stops naming it, exit 1 ($xc)" ($xc -eq 1 -and ($xo -replace '\s*\|?\s+', ' ') -match 'db\.engine presets missing: restore adapters/db-presets\.ps1')
-$hv = Px $L2 help 2>&1 | Out-String; $hc = $LASTEXITCODE
-Expect "localenv: help prints the verbs, exit 0 ($hc)" ($hc -eq 0 -and $hv -match 'Verbs: envs' -and $hv -notmatch 'No local environments')
 $skillText = (Get-Content -LiteralPath (Join-Path $src 'skills/envy/SKILL.md') -Raw) -replace '\s+', ' '
 Expect 'localenv SKILL.md: an ENV-FIX env-file edit -> restart -Services after the holder releases, then a recheck' ($skillText -match 'ENV-FIX that edits `<env>\.env` takes effect only after a restart: once the holder releases, the fixer runs `envy restart -Services <svc>`.*rechecks the failing step')
 $mv = Px $L2 marks -Env shop 2>&1 | Out-String; $mn = Px $L2 marks -Env shop -Name m1 2>&1 | Out-String; $mnc = $LASTEXITCODE

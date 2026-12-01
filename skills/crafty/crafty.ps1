@@ -8,7 +8,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  check -Dir <module> [-Step quick|test|e2e|build|migrations] [-Tests <names>] [-Touched] [-Force] [-Lane <id>]  gated checks (e2e: the diff's specs only, on the branch's lane ports; -AllTests = whole suite;
    a pass on the same sources + command is not rerun, -Force reruns)
  gate -Dir <dir> -Cmd "<command>"  a heavy command through the machine-wide memory gate
- tracker <verb> <id> ...  tracker adapter (view, roles <scope>, status [-Back <why>: a step back; -Deployed <record>: inTest], comment -Kind [-ProseOk] [-Spec <json> (rendered)], uncomment <id> <comment id>, create -Spec <json> [-DryRun] [-Force: a split the owner asked for; else a bug under a bug or a one-item parent = action reused] ("task spec" below; free text -File only with -Key: a QA / watch defect), update <id> -Spec <json> (merged by key; -ReplaceItems [-Force]: its items are the whole list), describe <id> <text | file> | -Text | -File (a missing file refused, old text backed up), render -Spec <json>, bug -Parent -Key -Name -File [-Signature], scope -Task -Add, move <id> [-Parent] [-List] [-NoParent], group -Parent <p> | -Spec <json> -Tasks <ids> (another list: an Items link), order <parent> [-Apply <brief>.order.json] (waves, waits-on links, wave tags), tags <id> <group>=<value> | prune -Unused, retag <parents> [-DryRun], list, ...)
+ tracker <verb> <id> ...  tracker adapter (view, roles <scope>, status [-Back <why>: a step back; -Deployed <record>: inTest], comment -Kind [-ProseOk], uncomment <id> <comment id>, create -Spec <json> [-DryRun] [-Force: a split the owner asked for; else a bug under a bug or a one-item parent = action reused] ("task spec" below; free text -File only with -Key: a QA / watch defect), update <id> -Spec <json> (merged by key; -ReplaceItems [-Force]: its items are the whole list), describe <id> <text | file> | -Text | -File (a missing file refused, old text backed up), render -Spec <json>, bug -Parent -Key -Name -File [-Signature], scope -Task -Add, move <id> [-Parent] [-List] [-NoParent], group -Parent <p> | -Spec <json> -Tasks <ids> (another list: an Items link), order <parent> [-Apply <brief>.order.json] (waves, waits-on links, wave tags), tags <id> <group>=<value> | prune -Unused, retag <parents> [-DryRun], list, ...)
  prior -Task <id> [-Repo <r>] [-Query '<words>'] [-Symbol <s>] [-Json]  prior work (duplicate tasks, MRs, branches, commits, docs, QA runs): the gate of wt lease / new, devtools.py mr / finish / doc
  pipes [-Mrs <repo!iid | url>,...] [-Run <run>] [-MaxMinutes 8] [-UntilMerged] | -Repo <repo> -Branch <branch> [-Sha <commit>]  wait for MR pipelines, or a branch's newest one (of that commit; -MaxMinutes deploy.pipelineWaitMinutes) (JSON; no -Mrs: a wt worktree's branch's open MRs, else tracked open MRs [of -Run]); -UntilMerged: for the merges
  host <verb> '<args JSON>' | <iid | [group/]repo!iid | MR URL | repo iid>  git-host / ci adapter verb (README "Adapters")
@@ -20,7 +20,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
 Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1829 dir · L1839 checkpoint ·
-  L1879 prior · L1918 tracker · L1940 task spec · L2151 scope · L2199 host
+  L1879 prior · L1918 tracker · L1940 task spec · L2145 scope · L2193 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -584,7 +584,7 @@ function Top-Users($Snap) {
     Sort-Object gb -Descending | Select-Object -First 5 | ForEach-Object { '{0} {1:N1} GB' -f $_.n, $_.gb }) -join ', '
 }
 
-$gate = New-Object System.Threading.Mutex($false, 'Global\claude-build-gate')
+$gate = New-KitGateMutex
 $deadline = (Get-Date).AddMinutes($WaitMinutes); $queuedAt = Get-Date
 $learned = if ($NeedGB -le 0 -and $peaks.Count -ge 2) { " (learned from $($peaks.Count) runs)" } else { '' }
 $usual = if ($secs.Count -ge 2) { " usually ~$([math]::Ceiling((Get-MedianSec $secs) / 60)) min," } else { '' }
@@ -2034,7 +2034,7 @@ function Publish-KitTaskSpec($Spec, [string]$Task, [switch]$DryRun, [switch]$Rep
 # a hand-written decision record ("Decision(s) (owner ...): ..." / "Decisions:"), a stale copy; "Decision needed for X" passes
 function Test-KitDecisionText([string]$Text) { "$Text".Trim() -match '^\W{0,3}decisions?\W*(\(|:|\r?\n|$)' }
 # one-per-task comment kinds: edited in place (Set-TrackerKitComment)
-function Test-KitKeyedComment([string]$Kind) { $Kind -in 'comment-solution', 'qa-result', 'comment-intest' -or $Kind -like 'mrs-*' -or $Kind -like 'watch-*' }
+function Test-KitKeyedComment([string]$Kind) { $Kind -eq 'qa-result' -or $Kind -like 'mrs-*' -or $Kind -like 'watch-*' }
 # appends a dated scope section; the old text (doc links on top) stays
 function Add-TrackerScope([string]$Id, [string]$Item) {
   $d = "$((Get-TrackerTask $Id).description)".TrimEnd(); if (-not (Get-TrackerTask $Id).name) { throw "tracker scope: task $Id not found (UNKNOWN)" }
@@ -2071,16 +2071,10 @@ function Invoke-Tracker {
     'status' { if (-not $__id -or -not $__x) { 'tracker: usage: tracker status <id> <status> [-Back <why>] [-Deployed <record>: inTest] (read it: tracker view <id>)'; exit 2 }; $__sr = Set-TrackerStatus $__id $__x $__trOpt.Back $(if ($__trOpt.Deployed -ine 'deploy-intest') { $__trOpt.Deployed }); $__sr; if ("$__sr" -like 'SKIPPED*' -and "$__sr" -notmatch 'has no \w+ status') { exit 1 } }   # an empty status set Open
     'comment' {   # -Kind required; over prose limits = refused
       $__ct = __TrText $(if ($__x) { $__x } else { $__trOpt.Text }); $__k = "$($__trOpt.Kind)"
-      if ($__sp -and -not "$__ct".Trim()) {   # -Spec: rendered as -Kind (templates.md "Comment spec")
-        if (-not $__k) { $__k = 'comment-status' }
-        $__sf = Join-Path (Get-KitTemp) "tracker-spec-$PID.json"; Write-KitAtomic $__sf ($__sp | ConvertTo-Json -Depth 10)   # a file: inline JSON loses its quotes on the way to python
-        try { $__ct = (@(& (Get-Python) -X utf8 $KitCmd.devtools render $__k $__sf "$__sf.md" 2>&1) | ForEach-Object { "$_" }) -join "`n"; $__rc = $LASTEXITCODE; if (-not $__rc) { $__ct = (Get-Content -LiteralPath "$__sf.md" -Raw -Encoding utf8).TrimEnd() } }   # the out file keeps UTF-8 (stdout: console code page)
-        finally { Remove-Item -LiteralPath $__sf, "$__sf.md" -ErrorAction SilentlyContinue }
-        if ($__rc) { "tracker comment refused: -Spec does not render as ${__k}: $__ct"; exit 2 } }
-      if (-not "$__ct".Trim()) { "tracker comment refused: no text: pass <text>, -Text, -File or -Spec <file | '{...}'>"; exit 2 }
+      if (-not "$__ct".Trim()) { "tracker comment refused: no text: pass <text>, -Text or -File"; exit 2 }
       if ($__k -like 'mrs-*' -or (Test-KitHeadText $__ct $script:KitMrsHeading)) { "tracker comment refused: no MRs comment: MR links live in the task's Items checklist (bossy.ps1 track add -Task $__id -Mrs <repo>!<n>[,...] writes them)"; exit 1 }
       if ($__k -eq 'comment-decisions' -or (Test-KitDecisionText $__ct)) { "tracker comment refused: decisions live in the task's Decisions checklist, rendered from the decision records: bossy.ps1 decide ask|record|answer (it republishes), or decide publish -Task $__id [-Link <plan url>]"; exit 1 }
-      if (-not $__k) { "tracker comment refused: -Kind required (templates.md ""Writing standards""): comment-solution | qa-result | comment-intest | watch-<env> edit their one comment in place; comment-status and the rest append"; exit 2 }
+      if (-not $__k) { "tracker comment refused: -Kind required (templates.md ""Writing standards""): qa-result | watch-<env> edit their one comment in place; comment-deploy and the rest append"; exit 2 }
       $__pf = @(if (-not $__trOpt.ProseOk) { Test-KitProse -Kind $__k -Text $__ct })
       if ($__pf.Count) { "tracker comment refused: $($__pf.Count) prose finding(s) above ($__k): rewrite it (same facts), or -ProseOk '<why>' for a format the brief fixes"; exit 1 }
       # one-per-task kinds edit in place, others append

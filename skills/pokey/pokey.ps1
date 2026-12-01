@@ -22,7 +22,7 @@ Exit codes: 0 ok · 1 problem (evidence check, not deployed, publish refused, ap
 Adapters (adapters/): ui-android (ui, deploys[] laneApk), annotate, deployed-checks (deployed), api-auth, report-html (the styled
   HTML report), ui-ios, media evidence (evidence).
 Sections: L32 lanes · L46 report · L166 seat · L315 api · L590 users · L743 login surfaces (parity.json login) · L776 finalize ·
-  L1330 results · L1365 retest · L1422 prepare
+  L1321 results · L1356 retest · L1413 prepare
 #>
 #Requires -Version 7
 $__verb = if ($args.Count) { [string]$args[0] } else { '' }
@@ -1176,14 +1176,6 @@ function Add-NewDefectEach($st, [object[]]$defects, $ask) {
   }
 }
 # no failedTesting status -> inProgress + comment
-# knownBug FAILs: no [Bug]; one edited-in-place "Seen again" line per known task and run item; a failure is retried next run
-function Send-KnownSeen($rec, [object[]]$known) {
-  $rn = Split-Path $RunDir -Leaf; $lost = $false
-  foreach ($kg in @($known | Group-Object { "$($_.knownBug)".Trim() })) {
-    $seen = "Seen again in $rn ($Code $(($kg.Group | ForEach-Object id) -join ', ') on $(if ($item.target) { $item.target } else { $run.target }), $Date): $docUrl"
-    if ($null -eq (TrySay { $null = Set-TrackerKitComment $kg.Name "qa-seen-$rn-$Code" $seen; $true } "comment on known bug $($kg.Name)")) { $lost = $true } }
-  if ($rec -is [Collections.IDictionary]) { $rec.seenFailed = $lost } else { $rec | Add-Member -Force NoteProperty seenFailed $lost }
-}
 function Set-FailedTesting($rec, $st) {
   # process.qaResult.fail: role (default: the failed-testing status role, else inProgress) | reopen (inProgress) | none (status kept)
   $qf = "$(Get-KitSetting 'process.qaResult.fail' 'role')"
@@ -1273,12 +1265,11 @@ foreach ($st in @($item.subtasks)) {
     $rec.noTracker = $true
   } else {
     if ($prevRec.noTracker -or $prevRec.commentFailed) { $prevRec = $null }   # failed comment: post again
-    if ($prevRec.seenFailed -and $knownFails.Count) { Send-KnownSeen $prevRec $knownFails }   # a lost "Seen again" line is posted on the next run
     if ($prevRec.closed -or $prevRec.failedTesting) { $out.subtasks += $prevRec; continue }   # keep the first run's record
     $rec.late = @(Get-LateMerges $st)
     # sibling re-run: re-resolve only
     if ($prevRec) {
-      $rec.bug = $prevRec.bug; if ($prevRec.seenFailed) { $rec.seenFailed = $true }
+      $rec.bug = $prevRec.bug
       $rec.bugError = if ($prevRec.bugError) { $prevRec.bugError } elseif ($newDefects.Count -and -not $rec.bug) { 'new defects have no [Bug] task' }
       $out.subtasks += $rec; Resolve-Outcome $rec $st $pend; Save-Fin; continue
     }
@@ -1297,7 +1288,7 @@ foreach ($st in @($item.subtasks)) {
       else { $rec.bugError = '[Bug] task could not be created'; Write-Warning "$($st.id): could not create the [Bug] task for $(($newDefects | ForEach-Object id) -join ', ')" }
     }
     elseif ($newDefects.Count) { $rec.bugError = 'no bug list configured'; Write-Warning "$($st.id): no tracker list for bug tasks (tracker.list) - task kept open" }
-    if ($knownFails.Count) { $msg += ". Known defects seen again: $(($knownFails | ForEach-Object { "$($_.id) ($("$($_.knownBug)".Trim()))" }) -join ', ')"; Send-KnownSeen $rec $knownFails }
+    if ($knownFails.Count) { $msg += ". Known defects seen again: $(($knownFails | ForEach-Object { "$($_.id) ($("$($_.knownBug)".Trim()))" }) -join ', ')" }
     $msg += if ($hDoc -and (Test-KitTaskDocLink $st.id) -eq $true) { '. Screenshots and evidence: the human testing doc in the description' } else { ". Screenshots and evidence: $docUrl" }   # testing doc links live only in the description
     $text = $msg   # one line; details live in the doc
     $posted = if ($reportFile) { TrySay { $null = Add-TrackerAttachment $st.id $reportFile $text; $true } "post the report on $($st.id)" }

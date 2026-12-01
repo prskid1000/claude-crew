@@ -8,7 +8,7 @@ Exit codes: 0 pass · 1 a check failed.
 . (Join-Path $PSScriptRoot 'harness.ps1')
 $k = New-TestKit tracker; $KT = Join-Path $k 'skills/bossy/kitbag.py'; $O = Join-Path $k 'skills/bossy/bossy.ps1'
 function KtPy($code) { python -X utf8 -c "import sys; sys.path.insert(0, r'$(Split-Path $KT)'); import kitbag as k; $code" }
-$lp = KtPy "s = {'limits': '', 'format': '', 'required': []}; print([len(k.prose_check(kd, t, s, [])) for kd, t in (('comment-status', 'see ~/notes/a.md'), ('task-description', 'D:\\x\\y.md'), ('decisions', 'https://h/a/b.md ``common/agent-core``'), ('mr-body', '~/x.md'), ('task-description', 'GET /users/5 and /home/dashboard'))])"
+$lp = KtPy "s = {'limits': '', 'format': '', 'required': []}; print([len(k.prose_check(kd, t, s, [])) for kd, t in (('comment-deploy', 'see ~/notes/a.md'), ('task-description', 'D:\\x\\y.md'), ('decisions', 'https://h/a/b.md ``common/agent-core``'), ('mr-body', '~/x.md'), ('task-description', 'GET /users/5 and /home/dashboard'))])"
 Expect "prose: a local path in a tracker text (task-*, comment-*, decisions) is a finding; a URL, repo path or route is not, other kinds unchecked ($lp)" ("$lp".Trim() -eq '[1, 1, 0, 0, 0]')
 # (cap move) board messages: { kind, to, text, ref }, checked by board msg
 $bm1 = pwsh -NoProfile -File $O board msg -Agent m1 -To m2 -Kind dispute -Ref 'web!5' -Text 'own, not new' 2>&1 | Out-String
@@ -88,30 +88,6 @@ $u8db = (Get-Content -Raw -Encoding utf8 "$(Kd)/fake-tracker.json" | ConvertFrom
 Expect "task spec, non-ASCII: the adapter gets · → £ é intact, the long item uncut in Items and its checklist; kit stdout is UTF-8 with no console ($($u8c.Trim() -replace '\s+', ' '))" (
   $u8db.name -eq '[Feature] Café · £ → é' -and $u8db.description.Contains("- SG-1 · $longDesc") -and $u8db.description.Contains("- [ ] SG-1 · $longDesc") -and $u8db.description.Contains('bulk orders that skip the sample-setup step entirely? → yes') -and $u8db.description -notmatch '…|�' -and
   $u8c -match '"name": "\[Feature\] Café · £ → é"' -and $u8v.Contains("SG-1 · $longDesc"))
-# supervise page: a flag over 25 words keeps every word (summary + full text); every flag row has a kind, who and age (owner
-# 2026-11-19): ATTENTION <task>: its task is the who, no kind: the first word, no who: coordinator, age since first seen (flagSeen)
-$lfOut = Invoke-PsTest longflag @'
-$null = . $args[0] 6>$null
-$dd = @{ flags = @([pscustomobject]@{ level = 'WATCH'; what = 'w1'; action = 'a1' }, [pscustomobject]@{ level = 'ACT'; what = 'DECISION <b>x</b>'; who = 'devy'; action = 'answer it' }) }
-$longWhat = 'state file D:\x\qa-runs\r1\run.json: drift: key(s) notes not in the schema (qa-runs:run: dir=*/run.json v0: title runDir items kitDir tracker target mandate left lanes tester envLines localEnv envFixCycles): add them to STATE.md or fix the writer'
-$lfFlags = @($dd.flags[0], $dd.flags[1], [pscustomobject]@{ level = 'WATCH'; what = $longWhat; action = ('step ' * 30).Trim() }, [pscustomobject]@{ level = 'ACT'; what = 'ATTENTION t584a: CI task not closed: job failed'; action = 'fix CI' }, [pscustomobject]@{ level = 'WATCH'; what = 'guard blocked 6 commands in the last hour'; action = 'x'; kind = 'GUARD'; who = (Get-KitDenyWho ([pscustomobject]@{ session = '5bdd82c4-35e0' }) @([pscustomobject]@{ name = 'A3 (checky)'; tx = 'C:/p/5bdd82c4-35e0.jsonl' })) })
-$now = Get-Date; $st = @{ flagSeen = @{ (Get-KitFlagKey 'w1') = @{ first = $now.AddMinutes(-30).ToString('o'); last = $now.AddMinutes(-15).ToString('o') }; gone = @{ first = $now.AddHours(-5).ToString('o'); last = $now.AddHours(-3).ToString('o') } } }
-Set-KitFlagAge $lfFlags $st $now
-$hl = Format-KitSuperviseHtml ([pscustomobject]@{ at = $now.ToString('o'); flags = $lfFlags })
-$rows = @([regex]::Matches($hl, "(?s)<tr class='f fr [A-Z]+'>.*?</tr>").Value)
-"longflag:$(-not @($lfFlags | Where-Object { $fc = Get-KitFlagCells $_; $fw = [Net.WebUtility]::HtmlEncode($fc.problem); $fa = [Net.WebUtility]::HtmlEncode($fc.action); -not @($rows | Where-Object { $_.Contains($fw) -and $_.Contains($fa) }).Count }).Count -and $rows.Count -eq 5 -and $hl -match "<details class=lx><summary>state file run\.json: drift: key\(s\) notes not in the schema \(…\): add them" -and $hl -match 'class=lf>step step' -and $hl -match 'function ms\(\)\{')"
-"blank:$(@($rows | Where-Object { $_ -match '<td><span class=m>—</span></td>' }).Count) w1:$(@($rows -match '>W1<.*>coordinator<.*30 min').Count) att:$(@($rows -match '>ATTENTION<.*>t584a<.*>CI task not closed: job failed<').Count) guard:$(@($rows -match '>GUARD<.*>A3<').Count) seen:$(@($st.flagSeen.Keys) -join ',' -match 'gone') disk:$((Get-KitFlagCells ([pscustomobject]@{ level = 'WATCH'; what = 'DISK C: 5 GB free' })).who)."
-'@ @($O)
-Expect "supervise page: every flag's problem and Next verbatim in its row, a long one as summary + full text; no row has an empty kind, who or age ($lfOut)" ("$lfOut" -match 'longflag:True' -and "$lfOut" -match 'blank:0 w1:1 att:1 guard:1 seen:False disk:\.')
-# build gate from its history: a build that started and ended between two sweeps counts; one row per kind (a local env's build = env deploy)
-$gtOut = Invoke-PsTest 'gatestats' @'
-$null = . $args[0] 6>$null; $t = (Get-Date).Date.AddHours(1); $b = { param($ev, $m, $o, $k, $x) Write-KitLog builds $ev ([ordered]@{ at = $t.AddMinutes($m).ToString('o'); owner = $o; kind = $k; project = 'api' } + $x) }
-& $b start 0 a maven-test @{ needGB = 3 }; & $b end 2 a maven-test @{ sec = 120; waitSec = 60 }; & $b end 5 localenv-x maven @{ sec = 30; waitSec = 0 }; & $b end 50 b docker @{ sec = 3600; waitSec = 0 }   # 00:50-01:50: 10 + 50 min over two hours
-$g = Get-KitGateStats $t.AddHours(1) @([pscustomobject]@{ name = 'browser rm·web'; gb = 1.25 }, [pscustomobject]@{ name = 'browser hm'; gb = 0.5 }, [pscustomobject]@{ name = 'phone p1'; gb = 2 }); $m = @($g.rows | Where-Object name -eq 'maven test')[0]
-$h = Format-KitSuperviseHtml ([pscustomobject]@{ at = $t.AddHours(1).ToString('o'); mem = @{ AvailGB = 20 }; stats = [pscustomobject]@{ keepFree = 10; gate = $g; now = @{ seats = 1; seatsMax = 4 } } })
-"$($g.running) $(@($g.rows.name -match '^(env deploy|maven)' | Sort-Object) -join ',') $($m.done)/$($m.waitMax)/$($m.peakGB)/$([array]::IndexOf(@($m.hours | ForEach-Object { $_[1] -gt 0 }), $true))/$(@(@($g.rows | Where-Object name -eq 'docker')[0].hours[21..22] | ForEach-Object { $_[1] }) -join ',') $($h -match "<b>$($g.today)</b><span>builds today</span>" -and $h -match "<div class='gk mb'><span class=gn[^>]*>maven test(?:<span class=och>(?:<span class=chip[^<]*</span>)+</span>)?</span><span data-mv=b class='gs hm'[^>]*>(<i[^>]*>[^<]*</i>){24}</span>(<span class='gc[^']*' data-mv=b>[^<]*</span>){5}</div>" -and $h -match "title='01:00 &#183; maven test &#183; 1 builds &#183; 2 build-min &#183; max wait 1 min'" -and $h -match "<i class=nw style='--a:0%' title='02:00 \(now\)") $($h -match '<b>2</b><span>test browsers &#183; 1.8 GB</span>')"
-'@ @($O)   # other areas' gated checks of this test kit add rows of their own
-Expect "gate card: history counts a build between sweeps, a row per kind, its busy minutes in the hours it spans; browsers in the lease row ($gtOut)" ("$gtOut" -eq '0 env deploy,maven test 1/1/3/22/10,50 True True')
 # crafty.ps1 tracker bug (lib.ps1 Add-KitAskBug)
 $D = Join-Path $k 'skills/crafty/crafty.ps1'; $env:KIT_TRACKER_TYPE = 'none'; $bk = Kd
 $ak = (pwsh @np $D tracker create -Key qa-fx-tracker-110 -List L1 -Name 'Ask help routing' -Description 'a' -NewTask fixture | ConvertFrom-Json).id
@@ -144,18 +120,10 @@ Expect "tracker create / bug: free text only under a qa- / watch- key; a made-up
 '{"kind":"Feature","title":"one item ask","list":"L1","newTask":"x","problem":"one change","goal":"the change ships","acceptance":["the change works"],"links":["https://git.example/r/-/merge_requests/6"],"items":[{"code":"A1","desc":"the change"}]}' | Set-Content "$bk/one.json"; $oneP = (pwsh @np $D tracker create -Spec "$bk/one.json" | ConvertFrom-Json).id
 "{`"kind`":`"Feature`",`"title`":`"the one change`",`"list`":`"L1`",`"newTask`":`"x`",`"parent`":`"$oneP`",`"problem`":`"one change`",`"goal`":`"the change ships`",`"acceptance`":[`"the change works`"],`"links`":[`"https://git.example/r/-/merge_requests/7`"],`"items`":[{`"code`":`"A1`",`"desc`":`"the change`"}]}" | Set-Content "$bk/one-sub.json"; $oneRe = pwsh @np $D tracker create -Spec "$bk/one-sub.json" | ConvertFrom-Json; $oneF = pwsh @np $D tracker create -Spec "$bk/one-sub.json" -Force | ConvertFrom-Json
 Expect "tracker create: a bug under a bug and a one-item parent reuse the parent; -Force creates the subtask ($($sbRe.action) $($oneRe.action) $($oneF.id))" ($sbRe.action -eq 'reused' -and $sbRe.id -eq $fbSp -and $sbRe.why -match 'a bug under a bug' -and $oneP -and $oneRe.action -eq 'reused' -and $oneRe.id -eq $oneP -and $oneF.id -and $oneF.id -ne $oneP)
-$kyDocs = @(Select-String -Path @(git -C $src ls-files -- 'skills/*.md' 'agents/*.md' 'workflows/*.js' | ForEach-Object { Join-Path $src $_ }) -Pattern 'tracker (create|bug)\b[^`]*?-Key (\S+)' -AllMatches | ForEach-Object { $_.Matches } | Where-Object { $_.Groups[2].Value -notmatch '^(qa|watch)-' } | ForEach-Object { $_.Value })
-Expect "kit docs: every tracker create / bug -Key they teach starts qa- or watch- ($($kyDocs -join ' ; '))" (-not $kyDocs.Count)
-# tidy-20261124-01: a bare kitbag.py path was not found
-$kbBare = @([regex]::Matches((Get-Content (Join-Path $src 'skills/crafty/templates.md') -Raw), '(?<![\w/])kitbag\.py prose') | ForEach-Object Value)
-Expect "templates.md: kitbag.py prose is named by its path skills/bossy/kitbag.py ($($kbBare.Count) bare)" (-not $kbBare.Count -and (Test-Path (Join-Path $src 'skills/bossy/kitbag.py')))
-# (cap move) tracker comment -Spec: a file or inline JSON, rendered; no text never reaches a CLI (it opened an editor)
-'{"status":"closed","why":"W0 done: lanes use staging sql_mode.","link":"https://github.com/o/r/commit/fd14532"}' | Set-Content "$bk/cs.json"
-$sf = pwsh @np $D tracker comment $ak -Kind comment-status -Spec "$bk/cs.json" 2>&1 | Out-String; $sfc = $LASTEXITCODE
-$si = pwsh @np $D tracker comment $ak -Kind comment-status -Spec '{"status":"in test","why":"deployed.","link":"https://h/x/-/merge_requests/3"}' 2>&1 | Out-String; $sic = $LASTEXITCODE
-$sm = pwsh @np $D tracker comment $ak -Kind comment-status -Spec "$bk/none.json" 2>&1 | Out-String; $smc = $LASTEXITCODE
-$se = pwsh @np $D tracker comment $ak -Kind comment-status 2>&1 | Out-String; $sec = $LASTEXITCODE; $st = @((pwsh @np $D tracker comments $ak | ConvertFrom-Json).text)
-Expect "tracker comment -Spec (file, inline JSON) renders '<status> — <why> · <link>'; a missing file names inline JSON; no text refused ($sfc $sic $smc $sec $sf)" ($sfc -eq 0 -and $sic -eq 0 -and @($st -match '^closed — W0 done.* · https://github\.com/o/r/commit/fd14532').Count -eq 1 -and @($st -match '^in test — deployed\. · https://h/').Count -eq 1 -and $smc -eq 2 -and $sm -match 'file path or inline JSON' -and $sec -eq 2 -and $se -match 'no text')
+# no text never reaches a CLI (it opened an editor); finish takes a status role, never the old solution text (dec-remove)
+$se = pwsh @np $D tracker comment $ak -Kind comment-deploy 2>&1 | Out-String; $sec = $LASTEXITCODE
+$fo = & $py -X utf8 (Join-Path $k 'skills/crafty/devtools.py') finish $ak - sol.md review --ai - 2>&1 | Out-String; $foc = $LASTEXITCODE
+Expect "tracker comment with no text refused before any CLI; finish with an old solution argument refused, nothing written ($sec $foc)" ($sec -eq 2 -and $se -match 'no text' -and $foc -ne 0 -and $fo -match 'no solution argument')
 Remove-Item Env:KIT_TRACKER_TYPE
 # (cap move) an unknown workflow arg is refused, never dropped (a coordinator's notes reached no tester)
 $ua = foreach ($w in @(@('buildy', "{ brief: 'b', agents: [{ id: 'X1', items: 'A1' }], notes: 'n' }"), @('testy', "{ runDir: 'r', notes: 'n' }"), @('testy', "{ skipClose: 1, driveParent: 'd' }"), @('tidy', "{ notes: 'n' }"))) { Invoke-Js "ua-$($w[0])" "run($($w[1]), _n, _n, _n).catch(_err)" (Join-Path $src "workflows/$($w[0]).js") }

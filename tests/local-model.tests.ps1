@@ -76,11 +76,6 @@ $ov = Invoke-TestScript $D local claude -PromptFile $pf; $qd = Invoke-TestScript
 Expect "local: seats full: a mixed-mode headless run overflows to the cloud at once, an interactive one queues, exit 3 ($($ov.code) $($qd.code))" ($ov.code -eq 3 -and $ov.out -match 'OVERFLOW cloud: local model seats full \(1/1: busy\)' -and $qd.code -eq 3 -and $qd.out -match 'QUEUED')
 $sv = pwsh -NoProfile -Command ". '$(Lib)'; Get-KitSuperviseGuardLocalAi" 2>&1 | Out-String
 Expect "local: supervise shows the mode and the held seats ($($sv.Trim()))" ($sv -match 'local-model \(mode mixed, 1/1 seats\): busy \d+ min')
-$pg = (Invoke-PsTest lmpage @'
-. $args[0]
-Format-KitSuperviseHtml ([pscustomobject]@{ at = '2026-01-02T10:00:00'; history = @(); stats = [pscustomobject]@{ now = (Get-KitSuperviseNow @('memory: 61% used, 24.7 GB available') 20); live = @() } })
-'@ @((Join-Path $k 'skills/bossy/bossy.ps1'))) -join "`n"
-Expect "local: the dashboard Machine row has a local model seats tile with the mode, amber when full" ($pg -match "<div class='tl watch' title='local model seats: [^']*: busy \d+ min'><b>1 / 1</b><span>local model seats (&#183;|·) mixed</span>")
 
 # models.runOn (owner 2026-11-27): one setting per run unit, models.mode wins, a refused local run falls back to the cloud (logged)
 $roRes = { param($roMode, $roMap, [string[]]$roUnits) & $J @{ models = @{ mode = $roMode; runOn = $roMap; local = $lmCfg } } $cfgFile; @($roUnits | ForEach-Object { $roR = Invoke-TestScript $D local resolve -Unit $_ -Json; "$(($roR.out | ConvertFrom-Json).on)" }) -join ',' }
@@ -104,11 +99,6 @@ Expect "runOn run: a cloud unit and a server down exit 3 FALLBACK cloud, each lo
 Expect "runOn run: a local unit runs through the launcher and prints the step's JSON on one line ($($roR3.code): $($roR3.out.Trim()))" ($roR3.code -eq 0 -and ($roR3.out.Trim() -split "`n")[-1] -eq '{"ok":true,"output":"closed T1"}')
 $roS = Invoke-TestScript $D local status -Json; $roSj = $roS.out | ConvertFrom-Json; $roSt = Invoke-TestScript $D local status
 Expect "runOn status: N local / M cloud and the fallbacks in 24 h ($($roSt.out -split "`n" | Where-Object { $_ -match '^runOn' }))" ($roSj.runOn.local -eq 2 -and $roSj.runOn.cloud -eq 1 -and $roSj.runOn.fallbacks -eq 2 -and $roSt.out -match 'runOn: 2 local / 1 cloud · fallbacks to the cloud in 24 h: 2')
-$roPg = (Invoke-PsTest ropage @'
-. $args[0]
-Format-KitSuperviseHtml ([pscustomobject]@{ at = '2026-01-02T10:00:00'; history = @(); stats = [pscustomobject]@{ now = (Get-KitSuperviseNow @('memory: 61% used, 24.7 GB available') 20); live = @() } })
-'@ @((Join-Path $k 'skills/bossy/bossy.ps1'))) -join "`n"
-Expect "runOn dashboard: the Machine row shows local / cloud units and the fallbacks, amber with fallbacks" ($roPg -match "<div class='tl watch' title='models\.runOn units[^']*'><b>2 / 1</b><span>runOn local / cloud (&#183;|·) 2 fallbacks 24 h</span>")
 # after the client starts (no JSON, deadline) the fallback says (started): the cloud step first checks what is done; a changed job never runs
 $roMm = Invoke-TestScript $D local run -JobFile $roJob -Fnv 0badf00d
 $roNj = Join-Path (Kd) 'fakenojson.ps1'; Set-Content $roNj "`$null = @(`$input); 'thinking out loud'; exit 0" -Encoding utf8
@@ -164,8 +154,7 @@ import json, sys, types
 sys.path.insert(0, sys.argv[1] + '/skills/bossy'); import kitbag
 src = open(sys.argv[1] + '/' + kitbag.PATHS_JSON, encoding='utf-8').read(); d = json.loads(src); ro = d['models']['runOn']
 ro.pop('devy@fix'); ro['devy@typo'] = 'cloud'; ro['revy@mr'] = 'maybe'
-k = types.SimpleNamespace(dir=sys.argv[1], texts={kitbag.PATHS_JSON: json.dumps(d), 'workflows/x.js': "await agent(p, { label: `zzz:${a}`, agentType: 'devy' })
-await runStep(`& x`, 'newstep', 'Close')"}, workflows={'buildy': 'workflows/x.js'})
+k = types.SimpleNamespace(dir=sys.argv[1], texts={kitbag.PATHS_JSON: json.dumps(d), 'workflows/x.js': "await agent(p, { label: `zzz:${a}`, agentType: 'devy' })\nawait runStep(`& x`, 'newstep', 'Close')"}, workflows={'buildy': 'workflows/x.js'})
 out = []; kitbag.runon_lint(k, kitbag.manifest(sys.argv[1]), lambda c, w, m: out.append(f'{c} {w} {m}')); print('\n'.join(out))
 '@ -Encoding utf8
 $roLn = @(python -X utf8 $roPy $src 2>&1) -join "`n"

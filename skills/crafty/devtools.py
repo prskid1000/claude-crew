@@ -1,9 +1,8 @@
 """devtools.py: tracker / git-host / docs helpers for agents (crafty steps 6-7). Host and project come from the worktree's
 `origin` remote, the MR target from its crafty.ps1 wt record. Tracker reads and status changes: crafty.ps1 tracker.
 
- python -X utf8 devtools.py comment <taskId> --spec <c.json> [comment-solution|comment-status] (templates.md "Comment spec") [--prose-ok "<why>"]   kind: comment-status (default), comment-deploy, decision-request ...
- python -X utf8 devtools.py finish <taskId> <testing.md|url|-> <solution.md> [review] [--ai <ai.md|url>] [--prose-ok "<why>"] [--quality-ok "<why>"]   the docs given
-  (process.gates.finish builtin:testingDocs: process.docs) by key after the local loop PASS, the links block, the solution comment, status;
+ python -X utf8 devtools.py finish <taskId> <testing.md|url|-> [review] [--ai <ai.md|url>] [--prose-ok "<why>"] [--quality-ok "<why>"]   the docs given
+  (process.gates.finish builtin:testingDocs: process.docs) by key after the local loop PASS, the links block, status;
   `cases` for a doc (finish <task> cases ... --ai cases): rendered from the cases spec
  python -X utf8 devtools.py cases add|result|round|render|show <task> ...   the task's test cases (one spec, "render" section):
   goals file, AI doc and human doc rendered from it
@@ -12,8 +11,8 @@
   --check: only the gates, before the push; target: wt record, else repos[].targets of the changed paths (two lines: refused)
  python -X utf8 devtools.py spec write|link|gaps|show <task|subject> ...   the task's or a subject's spec doc (versioned; finish refuses S-ids no case cites); spec --help: the JSON fields
  python -X utf8 devtools.py render <kind> <spec.json> [<out file>]   an artefact rendered from its spec (kinds: mr-title mr-body commit
-  comment-solution comment-status final-report retro wave-brief; crafty.ps1 wt commit -Spec)
-  comment / finish / mr: a text over its prose limits is refused (exit 1); --prose-ok keeps a format the brief fixes
+  final-report retro wave-brief; crafty.ps1 wt commit -Spec)
+  mr: a text over its prose limits is refused (exit 1); --prose-ok keeps a format the brief fixes
  finish / mr / doc --key <task>:testing-*: the prior-work gate (crafty.ps1 prior -Task <id> first); --override "<why>" passes, logged
  python -X utf8 devtools.py followups <findings.json> <mr url> ...   non-blocking review findings -> each MR's "## Follow-ups"
  mr / merge [--scope "<glob>,.."] [--scope-ok <decision id>]: a diff outside the area (--scope, else the wt lease / new -Scope record)
@@ -30,8 +29,8 @@
  python -X utf8 devtools.py keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L49 config · L104 run · L192 tracker · L387 process · L609 git host · L682 scope · L789 MR · L1008 merge · L1341 docs ·
-  L1575 publish · L2143 render · L2752 spec · L3296 plugins · L3310 selftest · L4060 CLI
+Sections: L48 config · L103 run · L191 tracker · L377 process · L591 git host · L664 scope · L771 MR · L990 merge · L1323 docs ·
+  L1557 publish · L2125 render · L2712 spec · L3255 plugins · L3269 selftest · L4010 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -375,15 +374,6 @@ def set_status(tid, status):
     return _tracker('status', tid, status)
 
 
-def comment(tid, text, kind='comment-status'):
-    """A kit comment of this kind: the tracker edits (or replaces) the task's latest one of the same kind; no doc links."""
-    text = no_doc_links(text)
-    if not text.strip():   # only doc links: they live in the description
-        return ''
-    prose_gate(kind, text)
-    return _tracker('comment', tid, text, '-Kind', kind, '-ProseOk', f'devtools.py checked it ({kind})')
-
-
 # ---- process: gates + testing docs (lib.ps1 Test-KitProcessGate is the twin; README "Configuration" process)
 def docs():
     """process.docs (an empty list = none), else vocab.json docs -> [{key, label, mrLabel, linkRx, headerRx, required}]."""
@@ -463,14 +453,6 @@ def links_block(desc, *urls):
     return head + link_line_rx().sub('', desc or '').lstrip()   # a blank line: Markdown joins adjacent lines
 
 
-def no_doc_links(md):
-    """A comment without doc links: a '<doc label>: x' field at a line start or after ' · ' goes, up to the next ' · '."""
-    alts = '|'.join(x for x in (_label_alts(), r'Testing goals(?: \(AI\))?') if x)
-    md = re.sub(r'(?im)(?:^[ \t]*|[ \t]+·[ \t]*)(?:\*\*)?(?:' + alts + r')(?:\*\*)?[ \t]*:[^\n]*?(?=[ \t]+·[ \t]|$)', '', md or '')
-    md = re.sub(r'(?m)^[ \t]*·[ \t]*', '', md)
-    return re.sub(r'\n{3,}', '\n\n', '\n'.join(ln for ln in md.split('\n') if ln.strip() or not ln)).strip() + '\n' if md.strip() else ''
-
-
 def _doc_url(tid, kind, doc):
     """A file -> published by key <task>:<kind> (same doc every round); a URL -> remembered as that key's link."""
     if os.path.isfile(doc):
@@ -532,15 +514,16 @@ def note_quality_ok(ai):
         open(ai, 'a', encoding='utf-8').write(f'\n{ln}\n')
 
 
-def finish(tid, guide, solution_md, status='review', ai=None):
+STATUS_ROLES = ('open', 'inProgress', 'review', 'failedReview', 'promoted', 'inTest', 'failedTesting', 'closed')   # finish [status]: a role key
+
+
+def finish(tid, guide, status='review', ai=None):
     """The docs given (human, AI; process.gates.finish builtin:testingDocs: the required process.docs) published by key, the
-    description's links block, one solution comment, status (never backwards). guide '-' = none."""
+    description's links block, status (never backwards). guide '-' = none."""
     ai = ai or _pub_read(f'{tid}:testing-ai').get('url')
     guide = None if guide in (None, '', '-') else guide
-    solution_md = no_doc_links(solution_md)   # doc links live only in the description
-    if gate_how('finish') == 'builtin:testingDocs' and not ai and 'testing-ai' in need_docs():   # before the prose gate, as always
+    if gate_how('finish') == 'builtin:testingDocs' and not ai and 'testing-ai' in need_docs():
         raise SystemExit(f'finish {tid}: no AI testing doc (--ai <ai.md|url>, templates.md "Test cases"); process.docs requires it on every task. Nothing was written.')
-    prose_gate('comment-solution', solution_md)   # before doc, describe, status
     t, ts = task(tid), state_read(task_file(tid[len(TAG):] if TAG and tid.startswith(TAG) else tid)) or {}   # state keys carry no tag
     if why := view_failed(tid, t):   # was a silent skip of the links block
         raise SystemExit(f'finish {tid}: {why}; check tracker auth (crafty.ps1 tracker view {tid}; never log in headlessly), then finish again. Nothing was written.')
@@ -569,7 +552,6 @@ def finish(tid, guide, solution_md, status='review', ai=None):
         elif nd != od:
             _tracker('describe', o['id'], nd)
         print(f'[finish] {o["id"]}: {tid}\'s testing doc links (fixed by the same MRs)', file=sys.stderr)
-    comment(tid, solution_md, 'comment-solution')
     mst, read_ok = [], True
     if gate_how('mrBody') == 'builtin:testingDocs':
         try:   # after the tracker writes: a host error must not fail finish
@@ -584,7 +566,7 @@ def finish(tid, guide, solution_md, status='review', ai=None):
             print(f'[finish] {tid}: no MR tracked (bossy.ps1 track add -Task {tid} -Mrs <repo>!<n> before merge)', file=sys.stderr)
         if miss := [ref for ref, st, ok in mst if not ok and st == 'opened']:
             raise SystemExit(f'finish {tid}: open MR(s) {", ".join(miss)} have no tester guide line after the update (a doc not published, or the host refused it): add the testing doc'
-                             f' lines (devtools.py mr), then finish again. Docs and comment are written; the status was not moved.')
+                             f' lines (devtools.py mr), then finish again. The docs are written; the status was not moved.')
     cs = statuses()   # the same list lib.ps1 reads
     past = [str(n).lower() for k in ('promoted', 'inTest', 'closed') for n in cs.get(k) or []]
     if str(t.get('status', '')).strip().lower() in past:   # a fix round after the merge: links and comment only
@@ -2567,30 +2549,8 @@ def link_refs(text):
     return ''.join(p if p.startswith('`') else re.sub(rx, lambda m: mr_link(m.group(1)), p) for p in re.split(r'(`[^`]*`)', str(text or '')))
 
 
-def render_solution(s):
-    """templates.md "Comment spec" comment-solution: MRs (merge state) from the task's tracking, the local proof from the loop checkpoint."""
-    t = s.get('task') or ''
-    tr = ((read_tracking().get('tasks') or {}).get(t[len(TAG):] if TAG and t.startswith(TAG) else t) or {}) if t else {}
-    mrs = [link_refs(m) for m in s.get('mrs') or [f'{m} ({"MERGED" if tr.get("allMergedAt") else "OPEN"})' for m in tr.get('mrs') or []]]
-    proof = s.get('localProof') or (t and local_pass(t)[1]) or 'none'
-    return comment_template('comment-solution', '**Solution:** {solution}\n**MRs:** {mrs} · **Local proof:** {localProof}\n**After deploy:** {afterDeploy} · **Deferred:** {deferred}\n',
-                            {**s, 'solution': s.get('solution', ''), 'mrs': ' · '.join(mrs) or 'none', 'localProof': proof,
-                             'afterDeploy': s.get('afterDeploy') or 'nothing', 'deferred': s.get('deferred') or 'none'})
-
-
-def render_status(s):
-    """comment-status: `<status> — <why> · <link>`."""
-    return comment_template('comment-status', '{status} — {why}{linkPart}\n', {**s, 'why': link_refs(s.get('why')), 'linkPart': f' · {link_refs(s["link"])}' if s.get('link') else ''})
-
-
-def comment_template(kind, default, vals):
-    """tracker.commentTemplates.<kind> (else default) with each {field} filled from vals ('' when absent)."""
-    tpl = str(((CFG.get('tracker') or {}).get('commentTemplates') or {}).get(kind) or default)
-    return re.sub(r'\{(\w+)\}', lambda m: '' if vals.get(m.group(1)) is None else str(vals[m.group(1)]), tpl)
-
-
 SPEC_NEEDS = {'mr-body': ('type', 'change', 'summary'), 'mr-title': ('type', 'change'), 'commit': ('type', 'change'),
-              'comment-solution': ('solution',), 'comment-status': ('status', 'why'), 'final-report': ('role',), 'retro': ('date',),
+              'final-report': ('role',), 'retro': ('date',),
               'wave-brief': ('name', 'today', 'agents', 'mandate')}
 
 
@@ -3236,8 +3196,7 @@ def spec_cmd(a):
     return 0
 
 
-RENDERERS = {'mr-title': render_title, 'mr-body': render_mr_body, 'commit': render_commit, 'comment-solution': render_solution,
-             'comment-status': render_status, 'final-report': render_report, 'retro': render_retro, 'wave-brief': render_wave_brief}   # devtools.py render <kind> <spec.json>; comment / finish --spec
+RENDERERS = {'mr-title': render_title, 'mr-body': render_mr_body, 'commit': render_commit, 'final-report': render_report, 'retro': render_retro, 'wave-brief': render_wave_brief}   # devtools.py render <kind> <spec.json>; mr --spec
 
 
 def load_spec(src):
@@ -3262,7 +3221,7 @@ def spec_text(path, kind, task='', add=None):
     s = {**load_spec(path), **(add or {})}
     s = {'task': task, **s} if task else s
     if gaps := spec_gaps(s, kind):
-        raise SystemExit(f'{kind} spec refused: missing {", ".join(gaps)} (templates.md "Comment spec" / "MR spec")')
+        raise SystemExit(f'{kind} spec refused: missing {", ".join(gaps)} (templates.md "MR spec")')
     return RENDERERS[kind](s)
 
 
@@ -3615,9 +3574,6 @@ def _process_selftest(expect, legacy):
         c = task_of_branch('x/TCK9-y')
         expect(f'branch ids: jira from the vendor idPattern, azure branchRx, tracker.branchRx wins ({j}, {a}, {c})',
                j == ('SHOP-42', '', '/browse/') and a == ('1234', '77') and c == 'TCK9')
-        CFG['tracker'] = {'commentTemplates': {'comment-status': '[{status}] {why}\n'}}
-        expect('tracker.commentTemplates: a kind renders from its template; default unchanged',
-               render_status({'status': 'blocked', 'why': 'x'}) == '[blocked] x\n' and render_solution({'solution': 's'}).startswith('**Solution:** s\n'))
         CFG['tracker'] = {'bugBranchRx': 'hotfix/', 'kindPrefixes': {'bug': '[Defect]'}}
         b = bug_fix_rx()
         expect('bug fix: tracker.bugBranchRx + the bug kind prefix', bool(b.search('hotfix/x')) and not b.search('fix/x') and bool(b.search('[Defect] y')))
@@ -3889,27 +3845,26 @@ def _publish_selftest(expect, refused):
         calls, st = [], {'s': 'in progress', 'd': 'Testing doc: https://old\n\nThe ask.'}
         g['_tracker'] = lambda *a: calls.append(a) or (a[0] == 'describe' and st.update(d=a[2])) or ''
         g['task'] = lambda t: {'id': t, 'name': 'n', 'status': st['s'], 'description': st['d']}
-        refused('finish: no AI doc -> refused, nothing written', lambda: finish('T8', human, '**Solution** — x'), 'no AI testing doc')
-        refused('finish: a human check no AI row ran -> refused', lambda: finish('T9', w(os.path.join(tmp, 'h4.md'), hm2), '**Solution** — x', ai=a2p), 'T2 have no AI row')
-        refused('finish: the refusal names the AI row and the doc command per check', lambda: finish('T9', w(os.path.join(tmp, 'h4.md'), hm2), '**Solution** — x', ai=a2p),
+        refused('finish: no AI doc -> refused, nothing written', lambda: finish('T8', human), 'no AI testing doc')
+        refused('finish: a human check no AI row ran -> refused', lambda: finish('T9', w(os.path.join(tmp, 'h4.md'), hm2), ai=a2p), 'T2 have no AI row')
+        refused('finish: the refusal names the AI row and the doc command per check', lambda: finish('T9', w(os.path.join(tmp, 'h4.md'), hm2), ai=a2p),
                 'devtools.py cases add T9 with case(s) {"id": "A<n>", "type": "positive", "check": "T2", ...}, cases result once run, then devtools.py doc "<title>" cases --key T9:testing-ai')
         a5 = w(os.path.join(tmp, 'a5.md'), a2.replace('| A3 | edge | GET /list, no rows | 200, [] | | |', '| A3 | edge | GET /list, no rows | 200, [] | NOT_TESTED_LOCAL | |'))
         with contextlib.redirect_stderr(io.StringIO()):
             publish('T5:testing-ai', 'X', a5)
         refused('finish: the newest published AI round (the caller\'s) is judged: its NOT_TESTED_LOCAL row no human check carries -> refused',
-                lambda: finish('T5', human, '**Solution** — x', ai=a5), 'A3 are NOT_TESTED_LOCAL')
+                lambda: finish('T5', human, ai=a5), 'A3 are NOT_TESTED_LOCAL')
         expect('finish refused before any tracker write', not calls)
-        finish('T9', human, '**Solution** — x\n**MRs**: a · **Testing doc**: <link>', ai=a2p)
+        finish('T9', human, ai=a2p)
         expect('finish with the last loop round\'s AI doc adds no second round', open(ua, encoding='utf-8').read().count('## Round ') == 1)
-        refused('finish: a URL other than the doc the key has -> refused (pass the file)', lambda: finish('T9', human, '**Solution** — x', ai='https://other/doc'), 'already is')
-        d = next(a[2] for a in calls if a[0] == 'describe'); c = next(a for a in calls if a[0] == 'comment')
-        expect('finish: links block (human + AI) on top, solution comment of kind comment-solution without doc links, status review',
-               d.startswith(f'**Testing doc (human):** {u1}\n\n**Testing doc (AI):** {ua}\n') and 'https://old' not in d and c[3:5] == ('-Kind', 'comment-solution')
-               and u1 not in c[2] and 'Testing doc' not in c[2] and '**MRs**: a' in c[2] and calls[-1] == ('status', 'T9', 'review'))
-        all_c = [a[2] for a in calls if a[0] == 'comment']; calls.clear(); st['s'] = 'promoted'
-        finish('T9', human, '**Solution** — x\n**Testing doc**: <link>\n**Testing doc (AI)**: <ai>', ai=a2p)
-        all_c += [a[2] for a in calls if a[0] == 'comment']
-        expect('finish on a promoted task: docs and comment, status never moved back', not [a for a in calls if a[0] == 'status'] and [a for a in calls if a[0] == 'comment'])
+        refused('finish: a URL other than the doc the key has -> refused (pass the file)', lambda: finish('T9', human, ai='https://other/doc'), 'already is')
+        d = next(a[2] for a in calls if a[0] == 'describe')
+        expect('finish: links block (human + AI) on top, no comment, status review',
+               d.startswith(f'**Testing doc (human):** {u1}\n\n**Testing doc (AI):** {ua}\n') and 'https://old' not in d
+               and not [a for a in calls if a[0] == 'comment'] and calls[-1] == ('status', 'T9', 'review'))
+        calls.clear(); st['s'] = 'promoted'
+        finish('T9', human, ai=a2p)
+        expect('finish on a promoted task: docs, status never moved back', not [a for a in calls if a[0] == 'status'])
         g0, st['s'] = g['_tracker'], 'in progress'
         def _skip(*a):   # a parent with open subtasks: crafty.ps1 tracker status exits 1 with SKIPPED
             if a[0] == 'status':
@@ -3917,23 +3872,18 @@ def _publish_selftest(expect, refused):
             return g0(*a)
         g['_tracker'] = _skip
         with contextlib.redirect_stderr(io.StringIO()) as fe:
-            finish('T9', human, '**Solution** — x', ai=a2p)
+            finish('T9', human, ai=a2p)
         g['_tracker'] = g0
         expect('finish on a parent with open subtasks: status kept (it follows them), no failure', 'status kept: T9 not set to review' in fe.getvalue())
-        expect('no_doc_links: prose and other fields kept, a links-only text empty',
-               no_doc_links('Fixed the Testing goals: now 5 rows pass.\nDone') == 'Fixed the Testing goals: now 5 rows pass.\nDone\n'
-               and no_doc_links('**MRs**: a · **Testing doc**: https://d · **After deploy**: seed') == '**MRs**: a · **After deploy**: seed\n'
-               and no_doc_links('**Testing doc**: x · **After deploy**: y') == '**After deploy**: y\n' and no_doc_links('Testing doc (human): https://x') == '')
-        expect('finish twice: no comment holds a doc link; the description holds both links once, on top',
-               len(all_c) == 2 and not [x for x in all_c if 'Testing doc' in x or u1 in x or ua in x or '<link>' in x]
-               and st['d'].startswith(f'**Testing doc (human):** {u1}\n\n**Testing doc (AI):** {ua}\n') and st['d'].count(u1) == 1 and st['d'].count(ua) == 1)
+        expect('finish twice: the description holds both links once, on top',
+               st['d'].startswith(f'**Testing doc (human):** {u1}\n\n**Testing doc (AI):** {ua}\n') and st['d'].count(u1) == 1 and st['d'].count(ua) == 1)
         sv = {x: g[x] for x in ('read_tracking', 'task', 'refresh_mr_docs')}; calls.clear()
         g.update(read_tracking=lambda: {'tasks': {'T9': {'mrs': ['web!5', 'web!6']}, 'B1': {'mrs': ['web!5']}, 'B2': {'mrs': ['web!7']}, 'N1': {'mrs': ['web!6']}}},
                  task=lambda t: {'id': t, 'name': 'n' if t in ('T9', 'N1') else '[Bug] b', 'status': 'promoted', 'description': st['d'] if t == 'T9' else 'Saw x.'},
                  refresh_mr_docs=lambda t, host=None, states=None: [])
         task_index('T9', lambda x: x.update(cases={'tasks': 'T9, bug B3'}))
         try:
-            finish('T9', human, '**Solution** — x', ai=a2p)
+            finish('T9', human, ai=a2p)
         finally:
             g.update(sv); task_index('T9', lambda x: x.pop('cases', None))
         bd = {a[1]: a[2] for a in calls if a[0] == 'describe'}
@@ -3945,9 +3895,9 @@ def _publish_selftest(expect, refused):
         task_index('T9', lambda x: x.update(cases={'tasks': 'UP-T1'}))
         try:
             with contextlib.redirect_stderr(io.StringIO()) as fe:
-                finish('T9', human, '**Solution** — x', ai=a2p)
+                finish('T9', human, ai=a2p)
             calls.clear()
-            refused('finish: an unreadable task (401 twice) -> one line naming the auth check, nothing written', lambda: finish('T8', human, '**Solution** — x', ai=a2p), 'check tracker auth (crafty.ps1 tracker view T8')
+            refused('finish: an unreadable task (401 twice) -> one line naming the auth check, nothing written', lambda: finish('T8', human, ai=a2p), 'check tracker auth (crafty.ps1 tracker view T8')
         finally:
             g.update(sv); task_index('T9', lambda x: x.pop('cases', None))
         expect(f'finish: a cases "tasks" word that is no task (401) -> one retry, one skip line, finish goes on ({views})',
@@ -3961,7 +3911,7 @@ def _publish_selftest(expect, refused):
         rm0 = g['refresh_mr_docs']; calls.clear(); st['s'] = 'in progress'   # K33
         g['refresh_mr_docs'] = lambda t, host=None, states=None: states.extend([('web!5', 'opened', False), ('web!6', 'merged', True)]) or []
         with contextlib.redirect_stderr(io.StringIO()) as fe:
-            refused('finish: an open MR without its tester guide line -> refused', lambda: finish('T9', human, '**Solution** — x', ai=a2p), 'web!5 have no tester guide')
+            refused('finish: an open MR without its tester guide line -> refused', lambda: finish('T9', human, ai=a2p), 'web!5 have no tester guide')
         g['refresh_mr_docs'] = rm0
         expect('finish lists each MR with its tester guide state; refused before the status move',
                'MR web!5 (opened): tester guide MISSING' in fe.getvalue() and 'MR web!6 (merged): tester guide linked' in fe.getvalue() and not [a for a in calls if a[0] == 'status'])
@@ -4001,19 +3951,19 @@ def _publish_selftest(expect, refused):
         expect('report command: evidence goes to reports.evidenceCommand (native); unset: stays in the run folder, said once',
                e0 == {} and se.getvalue().count('no reports.evidenceCommand') == 1 and e1.get('folderLink') == 'https://f/E1')
         w(os.path.join(kp('agents'), 'd1', 'resume.json'), json.dumps({'steps': [{'step': 'loop', 'item': 'T6', 'evidence': 'round 1 PASS', 'at': '2026-10-29T10:00:00'}]}))
-        calls.clear(); finish('T6', human, '**Solution** — x', ai='https://x/ai-doc')
-        expect('finish: an unreadable AI doc (a URL) skips the case checks', any(a[0] == 'comment' for a in calls))
+        calls.clear(); finish('T6', human, ai='https://x/ai-doc')
+        expect('finish: an unreadable AI doc (a URL) skips the case checks', any(a[0] == 'status' for a in calls))
         task_index('T6', lambda x: x.update(spec={'title': 't'})); _pub_update('T6:testing-doc', url='https://x/h'); calls.clear()
         w(os.path.join(kp('agents'), 'd1', 'resume.json'), json.dumps({'steps': [{'step': 'loop', 'item': 'CU-T6', 'evidence': 'round 1 PASS', 'at': '2026-10-29T10:00:00'}]}))
         g['TAG'], tg = 'CU-', g['TAG']
         try:
-            finish('CU-T6', 'https://x/h', '**Solution** — x', ai='https://x/ai-doc')
+            finish('CU-T6', 'https://x/h', ai='https://x/ai-doc')
         finally:
             g['TAG'] = tg
         expect('finish on a spec-rendered task (tagged id too): links into its spec (tracker update), never describe', [a[0] for a in calls if a[0] in ('update', 'describe')] == ['update'])
         calls.clear(); g['PROSE_OK'], po = 'brief item list', g['PROSE_OK']; g['TAG'], tg = 'CU-', g['TAG']
         try:
-            finish('CU-T6', 'https://x/h', '**Solution** — x', ai='https://x/ai-doc')
+            finish('CU-T6', 'https://x/h', ai='https://x/ai-doc')
         finally:
             g['PROSE_OK'], g['TAG'] = po, tg
         expect('finish --prose-ok passes through to the spec update (proseOk)', [json.loads(a[3]).get('proseOk') for a in calls if a[0] == 'update'] == ['brief item list'])
@@ -4074,7 +4024,7 @@ def _cli():
     use = [ln for ln in __doc__.splitlines() if re.match(rf'\s+python -X utf8 devtools\.py {re.escape(cmd)}\b', ln)] if cmd else []
     if cmd == 'mr':   # the caps: guessed ones cost refusals (tidy-6)
         use += [f'  {lim}' for lim in (prose_limits('mr-title'), prose_limits('mr-body')) if lim]
-    ARITY = {'comment': 2, 'finish': 3, 'mr': 3, 'followups': 2, 'merge': 2, 'doc': 2, 'docgaps': 0, 'relayout': 1, 'evidence': 1, 'selftest': 0}
+    ARITY = {'finish': 2, 'mr': 3, 'followups': 2, 'merge': 2, 'doc': 2, 'docgaps': 0, 'relayout': 1, 'evidence': 1, 'selftest': 0}
     FLAGS, opt = {}, {}
     CHECK = cmd == 'mr' and '--check' in a   # the body gates before the push (retro 2026-11-22: 9 mr-body refusals after it)
     DRY = cmd == 'doc' and '--dry-run' in a   # pokey finalize -Check (tidy-6)
@@ -4085,7 +4035,7 @@ def _cli():
         elif len(a) > 1 and a[-1] == f:   # an empty variable left the flag bare: name it, not "unknown option"
             print(f'devtools.py {cmd}: {f} needs a value (an empty variable?)\n' + '\n'.join(ln for ln in __doc__.splitlines() if re.match(rf'\s+python -X utf8 devtools\.py {re.escape(cmd)}\b', ln)), file=sys.stderr)
             sys.exit(2)
-    ARITY['mr'], ARITY['comment'] = (1, 1) if opt.get('--spec') else (3, 2)
+    ARITY['mr'] = 1 if opt.get('--spec') else 3
     REPORT_TYPE = (opt.get('--type') or REPORT_TYPE).lower()
     PROSE_OK, QUALITY_OK = opt.get('--prose-ok') or '', opt.get('--quality-ok') or ''
     OVERRIDE = opt.get('--override') or ''
@@ -4106,15 +4056,9 @@ def _cli():
         if cmd in USAGE_EXAMPLES:   # retro 2026-11-17: 7x 'evidence: missing arguments'
             print(f'  e.g. {USAGE_EXAMPLES[cmd]}', file=sys.stderr)
         sys.exit(2)
-    if cmd == 'comment' and opt.get('--spec'):   # comment <task> --spec <json> [kind]: rendered
-        kd = a[2] if len(a) > 2 else 'comment-status'
-        if kd not in RENDERERS:
-            raise SystemExit(f'comment --spec: kind {kd} has no renderer ({", ".join(k for k in RENDERERS if k.startswith("comment-"))})')
-        print(comment(a[1], spec_text(opt['--spec'], kd, a[1]), kd))
-    elif cmd == 'comment':
-        print('WARN devtools.py comment: hand-written text; render it: comment <task> --spec <c.json> [kind] (templates.md "Comment spec")', file=sys.stderr)
-        print(comment(a[1], _text(a[2]), a[3] if len(a) > 3 else 'comment-status'))
-    elif cmd == 'finish':
+    if cmd == 'finish':
+        if len(a) > 4 or (len(a) > 3 and a[3] not in STATUS_ROLES):   # dec-remove (owner 2026-12-01): no solution text, a status role only
+            raise SystemExit(f'finish {a[1]}: no solution argument any more (the solution comment is removed): devtools.py finish {a[1]} <testing doc> [status] --ai <ai doc>. Nothing was written.')
         prior_gate(a[1], '', f'devtools.py finish {a[1]}')
         if 'cases' in (a[2], opt.get('--ai')) and (state_read(task_file(a[1])) or {}).get('cases'):   # retro tidy-3: refusals for a missing human check row
             filled = []
@@ -4123,8 +4067,7 @@ def _cli():
                 print(f'finish {a[1]}: human check(s) added for NOT_TESTED_LOCAL case(s) {", ".join(filled)}: UI steps from the case; edit with cases add --replace', file=sys.stderr)
         # 'cases': rendered from the cases spec, for a doc process.docs lists
         rc = lambda p, k, key: (cases_file(a[1], k) if key in {d['key'] for d in docs()} else None) if p == 'cases' else p
-        sol = spec_text(a[3], 'comment-solution', a[1]) if a[3].endswith('.json') else _body(a[3])   # a .json = the comment spec
-        finish(a[1], rc(a[2], 'human', 'testing-doc'), sol, *(a[4:5] or ['review']), ai=rc(opt.get('--ai'), 'ai', 'testing-ai'))
+        finish(a[1], rc(a[2], 'human', 'testing-doc'), *(a[3:4] or ['review']), ai=rc(opt.get('--ai'), 'ai', 'testing-ai'))
         print('done')
     elif cmd == 'mr' and opt.get('--spec'):   # title + body rendered (devtools.py "render"); a 2nd positional = target
         if len(a) > 3:

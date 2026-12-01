@@ -4,7 +4,7 @@
 ```powershell
 & $D wt sync -Dir <wt>; & $D check -Dir <wt>/<module>; python $P mr <wt> --spec mr.json --check; git -C <wt> push -u origin <branch>
 python $P mr <wt> --spec mr.json   # 6. MR (templates.md "MR spec"); after finish: again, both links
-python $P finish <task> cases solution.json review --ai cases   # human doc, links block, comment, status; lists each MR's tester guide (an open one without: refused)
+python $P finish <task> cases review --ai cases   # human doc, links block, status; lists each MR's tester guide (an open one without: refused)
 python $P precheck <task> --dir <wt>   # before review (report done, a fix round): 0 problems; its fix per line
 #   7. merge: `steps.buildy.merge: mr-only` (ROUTER): never; task stays review, a person merges. Else inside /buildy the workflow merges (never you); one small change:
 python $P merge <wt> <iid>   #    producers first; last line MERGED|SCHEDULED|WAIT|...
@@ -20,10 +20,10 @@ python $P merge <wt> <iid>   #    producers first; last line MERGED|SCHEDULED|WA
   A task over 2+ repos: open all its MRs in one go (never one repo's MR after another's merge; supervise MR-SPREAD watches it), then
   merge each as soon as it is green, producers first (`track add -MergeAfter` holds a consumer until its producer merges).
   MR state in any report or text: only from the host at write time (`crafty.ps1 host mr.get`, merge's last line), never the
-  brief or memory. Over its prose limit, `wt commit`, `tracker comment -Kind <comment-*>`, `devtools.py comment|finish|mr`
+  brief or memory. Over its prose limit, `wt commit`, `tracker comment -Kind <kind>`, `devtools.py mr`
   refuse: rewrite (`-ProseOk` / `--prose-ok "<why>"` only for a format the brief fixes).
-- **Tracker:** always `crafty.ps1 tracker` (any backend; `inProgress` -> `review` once MR, `process.docs` and
-  solution comment posted -> `promoted` by `track` when all merge -> `inTest` after deploy (coordinator)). Never set
+- **Tracker:** always `crafty.ps1 tracker` (any backend; `inProgress` -> `review` once MR and `process.docs`
+  are posted -> `promoted` by `track` when all merge -> `inTest` after deploy (coordinator)). Never set
   `inTest`, `closed`, a parent's (= least open child), a step back (new code round: `-Back`); `promoted` passes
   `process.gates.promote` (`builtin:testingDocs`: doc links atop the description).
 - **Publish once per key:** docs and evidence via `devtools.py doc|evidence --key <task|run>:<kind>` (same link, a dated
@@ -36,9 +36,9 @@ python $P merge <wt> <iid>   #    producers first; last line MERGED|SCHEDULED|WA
 ## In a /buildy wave (devy, from every goal PASS on)
 - Every goal PASS: `crafty.ps1 checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir <wt> -Evidence "round <n> PASS"` (the owner waives a rerun: `"PASS owner word: <words>"`;
   precheck and merge refuse a head changed since the PASS), push,
-  MRs (templates.md "MR spec"), then `devtools.py finish <task> cases solution.json review --ai cases` (docs from the cases
+  MRs (templates.md "MR spec"), then `devtools.py finish <task> cases review --ai cases` (docs from the cases
   spec), then `devtools.py mr` again with the doc links (edits it). A fix round (review, CI, failedTesting): a new AI doc round,
-  then the same commands update the same docs (cases result / round), comment and MR after its own PASS; never a new doc,
+  then the same commands update the same docs (cases result / round) and MR after its own PASS; never a new doc,
   never an earlier round removed.
 - FIX round (blocking review findings, CI; should-fix: the MR's Follow-ups, no round): a blocking review finding first sets
   the task `failedReview`, then `inProgress` (`tracker status`). Fix each, or contest a review finding in `disputes` (never a

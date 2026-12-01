@@ -41,7 +41,7 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - [ship] Wave branches of one task -> pass `--override` with the wave id to devtools finish and mr on each sibling branch (the prior-work gate refuses siblings until it counts the batch as one task). (3×) (2×)
 - [ship] Writing a shared task doc (one testing-ai key, many wave agents) -> read the current doc first, keep every other area's section and Rounds rows, write patches with the Edit tool or a file (heredoc python collapses backslash-n; areas lost rows). (4x)
 - [local] envy deploy REFUSED by a foreign layer not based on the published head -> board msg its holder; holder off the board: raise an ENV-FIX (deploying over it breaks the holder's test). (2x)
-- [ship] A doc change, final rebase or flaky tracker call -> re-run devtools.py finish and check the tracker status after it (it updates the two docs, the links block and the solution comment in place). (4x)
+- [ship] A doc change, final rebase or flaky tracker call -> re-run devtools.py finish and check the tracker status after it (it updates the two docs and the links block in place). (4x)
 - [ship] Before the push -> `devtools.py mr <wt> --spec mr.json --check` and fix the body (260 words, How tested bullets, one Not run line) (fixed in kit: crafty step 6 runs it; fixing after mr's refusal meant a second push; seen again = regression). (4x) (2×)
 - [ship] Writing an MR's state in a report -> re-query the host's mergeState before the summary (earlier output went stale: open vs merged was inferred wrong). (4×)
 - [code] A rule names only items that exist (statuses, keys) -> check every listed name against its source before commit (invented and stale entries shipped). (2x)

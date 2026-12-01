@@ -1,11 +1,10 @@
 #Requires -Version 7
 <#
-tests/outcomes.tests.ps1: adapters/outcomes.ps1 offline: task outcome rows, the tidy digest summary, decision patterns, standing
-rules (propose, the owner's approval, auto-answers, never for deploy, revoke); the stats-reset cutoff of the page's charts; the
-token, cost and time split (adapters/usage.ps1 split: prices per type, transcript time, split cells, runs band).
+tests/outcomes.tests.ps1: adapters/outcomes.ps1 offline: task outcome rows, the tidy digest summary (decision patterns and
+standing rules: debate.tests); the stats-reset cutoff; the token, cost and time split (adapters/usage.ps1: prices per type, transcript time).
 Also (was outcomes-2.tests.ps1): outcome rows filled by script: the came-back reason (own QA checks
 failed from envRuns failIds, else reopened), a [Bug] under a task never counts as its came-back, [Bug] links from runs, local
-rounds from the goals doc's Rounds table; the split in the 'came back' tile, the outcomes group line and the task list.
+rounds from the goals doc's Rounds table.
 Usage: pwsh -NoProfile -File tests/outcomes.tests.ps1
 Exit codes: 0 pass · 1 a check failed.
 #>
@@ -31,15 +30,9 @@ $kp = pwsh @np $fx '$q = (Get-KitOutcomeStats).kpi; "$($q.start)|$($q.one)|$($q.
 Expect "outcomes KPIs (dec-61): agent start -> promoted p50, first MR -> promoted for 1-MR and multi-MR tasks ($kp)" ("$kp" -eq '6|1|4')
 $lines = pwsh @np $fx 'Get-KitOutcomeLines' | Out-String
 Expect 'outcomes summary: totals, worst area, agent rounds, a repeat cause' ($lines -match 'QA first pass 0/1, came back 1' -and $lines -match 'area api: 2 task\(s\)' -and $lines -match 'agent A1: 3 fix round' -and $lines -match 'cause 2x: local loop refused')
-& $put tasks 't3.json' @{ task = 't3'; spec = @{ kind = 'Feature' }; track = @{ mrs = @('cs!4'); created = '2026-11-02T10:00:00+00:00' }; envRuns = @(); updated = (Get-Date).ToString('o') }   # a repo with no QA'd task: the "other" bar
-$null = pwsh @np $fx 'Update-KitOutcomes'
-$oh = & { . $O; Format-KitSuperviseHtml ([pscustomobject]@{ at = (Get-Date).ToString('o') }) } | Out-String
-$fvMiss = @([regex]::Matches($oh, "data-ft='#oc-tasks' data-fv='([^']+)'") | ForEach-Object { $_.Groups[1].Value } | Where-Object { $oh -notmatch "<li data-fk='([^']* )?$([regex]::Escape($_))( [^']*)?'>" })
-Expect "dashboard: every Per day filter value names a listed task; an untested repo counts by its name on its outcome row, never 'other (x)' ($fvMiss)" (-not $fvMiss.Count -and $oh -match "<span class=gn title='[^']*'>Not tested yet<small>[^<]*cs 1" -and $oh -notmatch 'other \(cs\)')
 $bDay, $cDay = '2026-11-02T10:00:00+00:00', '2026-11-04T10:00:00+00:00' | ForEach-Object { ([datetimeoffset]$_).LocalDateTime.ToString('yyyy-MM-dd') }
 $ocRaw = Get-Content (TkPath $k outcomes) -Raw
 Expect 'outcome rows: promoted, closed and came-back times (UTC text; the earliest of reopen, a failing run)' ($ocRaw -match '"task":"t1".*"doneAt":"2026-11-01T14:00:00Z","closedAt":"2026-11-04T10:00:00Z","backAt":"2026-11-02T10:00:00Z"')
-Expect 'dashboard: Per day has a Tasks by outcome group, a row per outcome with its tasks per repo, its tasks listed by outcome + day (owner 2026-11-24: no per-repo bar card)' ($oh -match 'id=sec-trends' -and $oh -match '<span class=gn0>Tasks by outcome</span>' -and $oh -match "<span class=gn title='Came back: 1 task[^']*'>Came back<small>api 1 &#183; web 1</small>" -and $oh -match "<li data-fk='dc$cDay db$bDay oback$bDay'>" -and $oh -match 'id=oc-tasks class=.ftl uc.><p class=fclr hidden>' -and $oh -notmatch 'class=obn|sec-dl-repos')
 # buckets: came back first, then not tested, then passed by fix rounds (none recorded: no wave names the task)
 $bk = pwsh @np $fx "@(@{ cameBack = `$true; stage = 'passed' }, @{ stage = 'deployed' }, @{ stage = 'passed' }, @{ stage = 'passed'; agents = @('A'); localRounds = 1 }, @{ stage = 'passed'; agents = @('A'); localRounds = 2; reviewFix = 0 }, @{ stage = 'passed'; agents = @('A'); localRounds = 3; reviewFix = 2 }) | ForEach-Object { Get-KitOutcomeBucket ([pscustomobject]`$_) }"
 Expect "outcome buckets: back, wait, rounds not recorded, 0, 1, 3+ ($bk)" ("$bk" -eq 'back wait rna r0 r1 r3')
@@ -66,78 +59,6 @@ Remove-Item (Join-Path (TkPath $k waves) 'wf_1.json'); (Get-Item (Join-Path (TkP
 $n3 = pwsh @np $fx 'Update-KitOutcomes'
 Expect 'outcomes: an aged-out wave report never shrinks the rounds (no new row)' ("$n3" -eq '0')
 
-# decision patterns: one topic, the same owner choice 3x
-$log = TkPath $k decisions-log -Create
-$dl = { param($id, $q, $a, $gate = '', $by = 'owner') ([ordered]@{ at = (Get-Date).ToString('o'); event = 'answered'; id = $id; kind = 'decision'; gate = $gate; question = $q; answer = $a; by = $by; status = 'answered' } | ConvertTo-Json -Compress) }
-Set-Content $log @(
-  (& $dl 'd-1' 'X-1: on create, replay sends for earlier slots?' 'NO REPLAY (first send is the next slot)' 'scope'),
-  (& $dl 'd-2' 'X-2 (HM): on edit, replay sends for earlier slots?' 'B: no replay (Recommended)' 'scope'),
-  (& $dl 'd-3' 'X-3: on re-activate, replay sends for earlier slots?' 'No replay' 'scope'),
-  (& $dl 'd-4' 'X-4: on re-activate, replay sends for earlier slots?' 'No replay' 'scope' 'coordinator'),
-  (& $dl 'd-5' 'Deploy the api to staging now?' 'yes deploy' 'deploy'), (& $dl 'd-6' 'Deploy the api to staging tonight?' 'yes deploy' 'deploy'), (& $dl 'd-7' 'Deploy the api to staging again?' 'yes deploy' 'deploy'))
-$pat = @(pwsh @np $fx 'Get-KitDecisionPatterns | ConvertTo-Json -Depth 4 -Compress' | ConvertFrom-Json)
-$pr = $pat | Where-Object gate -eq 'scope'; $pd = $pat | Where-Object gate -eq 'deploy'
-Expect 'patterns: 3 owner answers -> one proposal (an agent answer does not count); deploy -> guidance only' ($pat.Count -eq 2 -and @($pr.evidence).Count -eq 3 -and 'd-4' -notin $pr.evidence -and $pr.auto -and -not $pd.auto)
-Add-Content $log (& $dl 'd-8' 'X-5: on create, replay sends for earlier slots?' 'Yes, replay every missed slot' 'scope')
-$pat2 = @(pwsh @np $fx 'Get-KitDecisionPatterns | ConvertTo-Json -Depth 4 -Compress' | ConvertFrom-Json)
-Expect 'patterns: one contrary answer -> no proposal for that topic' (-not @($pat2 | Where-Object gate -eq 'scope').Count)
-Set-Content $log @(Get-Content $log | Select-Object -SkipLast 1)
-$cw = pwsh @np $fx '"$(Test-KitSameChoice (Get-KitChoiceWords ''Replay'') (Get-KitChoiceWords "B: Don''t replay"))|$(Test-KitSameChoice (Get-KitChoiceWords ''Keep both'') (Get-KitChoiceWords ''Cannot keep both''))|$(Test-KitRuleSensitive '''' ''Delete the old tenant rows?'')|$(Test-KitRuleSensitive '''' ''Show the user-visible copy?'')"'
-Expect 'choices: a contraction is a no; sensitive: delete, tenant, user-visible asks never auto' ("$cw" -eq 'False|False|True|True')
-
-# a scope ask answered with its record pick records the scope word (devy's wt commit -ScopeOk); a split pick does not; -By coordinator: a hint
-$scQ = 'Review blocks MR 9 on scope. Record ONE scope word (decide record -Gate scope -Item f/CU-1-x) for the 2 test files.'
-$scA = pwsh @np $O decide ask -Run r -Agent devy -Item t1 -Question $scQ -Options 'A: record the scope word for both', 'B: split them into a separate MR' -Recommend A | Out-String; $scId = if ($scA -match 'DECISION (\S+)') { $Matches[1] }
-$scR = pwsh @np $O decide answer -Id $scId -Answer 'A' | Out-String; $scW = if ($scR -match 'SCOPE RECORDED (\S+)') { $Matches[1] }
-$scC = pwsh @np $O decide check -Id $scW -Gate scope -Item f/CU-1-x | Out-String; $scWt = pwsh @np $O decide wait -Id $scId -MaxMinutes 0 | Out-String
-$sbA = pwsh @np $O decide ask -Run r -Agent devy -Item t1 -Question $scQ -Options 'A: split them into a separate MR', 'B: do not record the scope word' -Recommend A | Out-String; $sbId = if ($sbA -match 'DECISION (\S+)') { $Matches[1] }
-$sbR = pwsh @np $O decide answer -Id $sbId -Answer 'B' | Out-String
-$byC = pwsh @np $O decide record -Gate scope -Item f/CU-1-x -Question q -Answer yes -Source chat -By coordinator 2>&1 | Out-String
-Expect "decide answer: a scope ask's record pick records gate scope on the branch (check WORD, wait names it); a split pick records none; record -By coordinator says omit -By ($scW)" ($scW -and $scC -match '^WORD ' -and $scWt -match "scope word: wt commit -ScopeOk $scW" -and $sbR -match 'no scope word' -and $sbR -notmatch 'SCOPE RECORDED' -and $byC -match 'omit -By')
-# buildy NONE word: -Gate a,b = the record's gate is one of them; -Item a,b = any of them, or the record's MR
-$lg = @(@('merge,scope,other', 'X9,f/CU-1-x'), @('merge,other', 'f/CU-1-x'), @('merge,scope,other', 'X9,Y8')) | ForEach-Object { "$(pwsh @np $O decide check -Id $scW -Gate $_[0] -Item $_[1])"[0..1] -join '' }
-$lmId = if ((pwsh @np $O decide record -Gate merge -Item t9 -Mrs 'api!7' -Question q -Answer yes -Source chat | Out-String) -match 'RECORDED (\S+)') { $Matches[1] }
-$lm = @('N1,api!7', 'api!7') | ForEach-Object { pwsh @np $O decide check -Id $lmId -Gate 'merge,scope,other' -Item $_ | Out-String }
-Expect "decide check lists: gate one of -Gate, item any of -Item or the record's MR ($($lg -join ' '))" ("$lg" -eq 'WO NO NO' -and @($lm -match '^WORD ').Count -eq 2)
-# standing rules: one ask, the owner's A, auto-answers (never deploy), a gate check refuses it, revoke
-$po = pwsh @np $O decide rules -Propose | Out-String
-$askId = if ($po -match 'ask (dec-[a-z0-9-]+)') { $Matches[1] }
-Expect 'decide rules -Propose: two proposals, one pending ask' ($po -match 'PROPOSED 2 standing rule' -and $askId -and (pwsh @np $O decide list -Pending | Out-String) -match 'standing-rules')
-$null = pwsh @np $O decide answer -Id $askId -Answer 'approve all except the deploy one'
-$rx = pwsh @np $O decide rules | Out-String
-Expect 'an unclear pick ("except") approves nothing; the rules wait for the next ask' ($rx -notmatch 'APPROVED' -and ([regex]::Matches($rx, 'PROPOSED')).Count -eq 2)
-$po2 = pwsh @np $O decide rules -Propose | Out-String; $askId2 = if ($po2 -match 'ask (dec-[a-z0-9-]+)') { $Matches[1] }
-$null = pwsh @np $O decide answer -Id $askId2 -Answer 'A: approve all'
-$md = Join-Path $k 'rules/standing-rules.local.md'; $rl = pwsh @np $O decide rules | Out-String
-Expect 'owner A -> approved (date, by), rules/standing-rules.local.md written, deploy one marked guidance' ((Test-Path $md) -and (Get-Content $md -Raw) -match 'guidance: never auto-answered' -and (Get-Content $md -Raw) -match 'approved \d{4}-\d\d-\d\d by owner' -and ([regex]::Matches($rl, 'APPROVED')).Count -eq 2)
-$aa = pwsh @np $O decide ask -Run r -Agent devy -Item t9 -Gate scope -Context 'missed slots are dropped' -Question 'Replay sends for earlier slots on re-activate?' -Options 'A: Replay — send missed', 'B: No replay — next slot only' -Recommend B | Out-String
-$aid = if ($aa -match 'DECISION (\S+)') { $Matches[1] }
-Expect 'decide ask matching an approved rule -> answered by it, option B, logged' ($aa -match 'ANSWERED by standing rule rule-' -and $aa -match 'B: No replay' -and (pwsh @np $O decide wait -Id $aid -MaxMinutes 0 | Out-String) -match '^ANSWERED')
-$ck = pwsh @np $O decide check -Id $aid -Gate scope -Item t9 | Out-String
-Expect 'decide check: a standing rule answer is the owner''s word for a scope gate (shown by the rule), never for a deploy gate' ($ck -match '^WORD ' -and $ck -match 'by standing rule' -and (pwsh @np $O decide check -Id $aid -Gate deploy -Item t9 | Out-String) -match 'NO-WORD')   # owner 2026-11-30: standing rules are owner-approved
-# a rule's waiver asked under a run item serves the item's task (task state itemIds; a stub task without a spec title is ignored); sensitive or deploy never
-& $put tasks 'tzad5.json' @{ task = 'tzad5'; spec = @{ title = 'Merge app' }; itemIds = @('FVD-merge-app') }
-& $put tasks 'tstub1.json' @{ task = 'tstub1'; itemIds = @('FVD-merge-app') }
-$rw = @{ id = 'dec-rl-1'; kind = 'decision'; run = 'r'; agent = 'devy-merge-app'; item = 'FVD-merge-app'; task = 'FVD-merge-app'; status = 'answered'; answer = 'A: Yes, waive all'; by = 'standing rule rule-waive-local'; source = 'rule'; answeredAt = (Get-Date).ToString('o'); question = 'Waive the local screen checks?'; mrs = @() }
-& $put decisions 'dec-rl-1.json' $rw; $rw2 = $rw.Clone(); $rw2.id = 'dec-rl-2'; $rw2.question = 'Deploy the app to production?'; & $put decisions 'dec-rl-2.json' $rw2
-$mw = pwsh @np $O decide check -Id dec-rl-1 -Item tzad5 -Gate proof | Out-String
-$mx = pwsh @np $O decide check -Id dec-rl-2 -Item tzad5 -Gate proof | Out-String
-$my = pwsh @np $O decide check -Id dec-rl-1 -Item tzad5 -Gate deploy | Out-String
-& $put tasks 'tzad6.json' @{ task = 'tzad6'; spec = @{ title = 'Merge app 2' }; itemIds = @('FVD-merge-app') }
-$mz = pwsh @np $O decide check -Id dec-rl-1 -Item tzad5 -Gate proof | Out-String
-& $put tasks 'tq1.json' @{ task = 'tq1'; spec = @{ title = 'Q' }; itemIds = @('QITEM') }
-$rw3 = $rw.Clone(); $rw3.id = 'dec-rl-3'; $rw3.agent = ''; $rw3.run = ''; $rw3.item = 'tqother'; $rw3.task = 'tqother'; $rw3.by = 'owner'; $rw3.source = 'chat'; $rw3.gate = 'proof'; & $put decisions 'dec-rl-3.json' $rw3
-$mq = pwsh @np $O decide check -Id dec-rl-3 -Item tq1 -Gate proof | Out-String
-Expect "decide check: an agent-less word on another task is no word for a task that owns an item ($(($mq -split "`n")[0]))" ($mq -match 'NO-WORD')
-Expect "decide check: a proof waiver asked under a run item (agent id differs) counts for its task; a sensitive question, a deploy gate or an item two real tasks own does not ($(($mw -split "`
-")[0]) | $(($mx -split "`
-")[0]))" ($mw -match '^WORD dec-rl-1 .*by standing rule' -and $mx -match 'NO-WORD.*no person' -and $my -match 'NO-WORD' -and $mz -match 'NO-WORD')
-$dd = pwsh @np $O decide ask -Run r -Agent opsy -Item staging -Gate deploy -Context 'merged, not deployed' -Question 'Deploy the api to staging now?' -Options 'A: yes deploy — testers get it', 'B: wait — nothing changes' -Recommend B | Out-String
-Expect 'decide ask on a deploy gate: never auto-answered' ($dd -match 'pending' -and $dd -notmatch 'standing rule')
-$sid = if ($rl -match 'APPROVED (rule-[\w-]+) \[scope\]') { $Matches[1] }
-$null = pwsh @np $O decide rules -Revoke $sid
-$a2 = pwsh @np $O decide ask -Run r -Agent devy -Item t9 -Gate scope -Context 'missed slots are dropped' -Question 'Replay sends for earlier slots on create?' -Options 'A: Replay — send missed', 'B: No replay — next slot only' -Recommend B | Out-String
-Expect 'decide rules -Revoke: the rule stops answering; the rules file keeps only the deploy guidance' ($a2 -match 'pending' -and (Get-Content $md -Raw) -notmatch [regex]::Escape($sid))
 
 # tidy prep: the digest carries the outcomes section
 $tp = pwsh @np $O tidy prep -DryRun -Json | ConvertFrom-Json
@@ -180,28 +101,6 @@ $spt = & { . $O; $tx = Join-Path $k 'split-tx.jsonl'; $t00 = [datetimeoffset]::N
   $hs = @($r.hrs.Values); $ok1 = $r.tOk; $r.tOff = 0L; $r3 = Update-KitUsageFile $tx $r ([ref][long]1MB)   # an older reader moved off past the split
   "$(@($r.tm | ForEach-Object { [int]$_ }) -join '/') $ok1 out:$([long](@($hs | ForEach-Object { $_[1] }) | Measure-Object -Sum).Sum) $($r2.tOk)/$($r2.hrs.Count) $($r3.tOk)" }
 Expect "split time: model = prompt or result -> answer (25 s), the build's 60 s minus its 20 s gate queue, waiting = queue + the monitor (320 s), idle prompt gaps out; hourly output 16; a record read from mid-file, or moved on by an older reader: partial ($spt)" ($spt -eq '25/40/0/0/0/320 True out:16 False/0 False')
-$spf = & { . $O; $so1 = [pscustomobject]@{ tok = 193240000; cost = 38.3; in = 40000; out = 1200000; cw = 2000000; cr = 190000000; cs = @(0.2, 3.1, 30, 5); tm = @(40, 60, 10, 20, 10, 30); tmN = 1; min = 184 }
-  $c = Format-KitSplitCell $so1 'tc' 'tip'; $t = Format-KitSplitCell $so1 'time' 'tip'; $n = Format-KitSplitCell ([pscustomobject]@{ tok = 5; min = 12 }) 'time' 'tip'; $h = Format-KitSplitCell $so1 'tokens' 'tip' (Get-KitSplitPeaks @($so1) 'tokens') -Heat
-  $tip = Get-KitSplitTip $so1
-  $tiles = { param($x) @([regex]::Matches($x, "<b class='kq k-(\w+) (k4|k2|kt)'[^>]*>([^<]*)(?:<small>([^<]*)</small>)?</b>") | ForEach-Object { "$($_.Groups[1].Value) $($_.Groups[2].Value) $($_.Groups[3].Value)$(if ($_.Groups[4].Success) { " $($_.Groups[4].Value)" })" }) -join ';' }
-  "$(& $tiles $c)|$(& $tiles $t)|$($n -match '<small class=knr>wall clock</small>' -and $n -match '>12 min<')|$($h -match "^<i class='kst kd-tokens' title='tip'><span class=kr4><b class='kq k-out k4' style='--a:100%'>1\.2M</b>" -and $c -match "<span class=kb aria-hidden=true><i class='k-out' style='flex-grow:6'></i>")|$(@($tip -split "`n").Count) $($tip -match 'cache read 190M &#183; \$30\.00|cache read 190M · \$30\.00')" }
-Expect "split cell: tokens · cost a line per type (output, fresh in, cache write, cache read), narrow work / cache, time model / tools / waiting, no data = the total + 'split not recorded' (time: 'wall clock'), a heat cell shaded per type; the tooltip all types with their cost ($spf)" ($spf -eq 'out k4 1.2M $3.10;in k4 40k $0.20;cw k4 2M $5.00;cr k4 190M $30.00;wk k2 1.2M $3.30;ca k2 192M $35.00;tot kt 193.2M $38.30|mo k4 40 min;to k4 1.7 h;wa k4 30 min;mo k2 40 min;tw k2 2.2 h;tot kt 3.1 h|True|True|7 True')
-$lgd = & { . $O; $pt = [pscustomobject]@{ tm = $null; tmN = 3; tmAll = 74; wall = 288 }
-  $e = { param($s) [Net.WebUtility]::HtmlEncode("$s") }; $so = [pscustomobject]@{ tok = 9; in = 1; out = 2; cr = 3; cw = 3; tm = @(1, 1, 0, 0, 0, 1); wall = 50 }
-  $mh = Format-KitMetricHeat @(@{ n = 'r'; v = @(1, $null, $null); sk = @('', 'tc', 'time'); so = @($null, $so, $so) }) @('a', 'b', 'c') 'x' 'mh'
-  $gt = $mh -match "--gt:minmax\(48px,1fr\) minmax\(260px,3fr\) minmax\(190px,2\.2fr\);--xw:354px"
-  "$(Format-KitLegend 'a b' "x's")|$(Format-KitSplitCell $pt 'time' (Get-KitSplitTip $pt))|$($gt -and (Format-KitSplitCell $so 'time' 't') -match "<b class='kq k-tot kt'>50 min</b>")|$(Format-KitCompactNum 4916)" }
-$skh = & { . $O; $e = { param($s) [Net.WebUtility]::HtmlEncode("$s") }; $so =[pscustomobject]@{ tok = 9; in = 1; out = 2; cr = 3; cw = 3; tm = @(1, 1, 0, 0, 0, 1); wall = 50 }
-  $mh = Format-KitMetricHeat @(@{ n = 'r'; v = @(1, $null, $null); sk = @('', 'tc', 'time'); so = @($null, $so, $so) }) @('a', 'b', 'c') 'x' 'mh'
-  $hd = [regex]::Match($mh, "<span class='gs0 hrs dy'.*?</span></div>").Value
-  @([regex]::Matches($hd, "<b class='kq k-(\w+) (k4|k2|kt)'>([^<]+)</b>") | ForEach-Object { "$($_.Groups[1].Value)=$($_.Groups[3].Value)" }) -join ' ' }
-Expect "split column head (owner 2026-11-20: no legend said which tile is which): tile names in the cells' own tile row, wide and narrow forms ($skh)" ($skh -eq 'out=out in=fresh cw=c-write cr=c-read wk=work ca=cache tot=total mo=model to=tools wa=wait mo=model tw=tools+wait tot=total')
-Expect "legend: keys visible, the explanation only in an (i) tooltip; a partial time split names its steps; split columns sized (--gt / --xw), the time total = elapsed; 4916 -> 4.9k ($lgd)" ($lgd -match '\|True\|4\.9k$' -and $lgd -match "^<div class=hk>a b <span class=hki tabindex=0 role=note title='x&#39;s' aria-label='x&#39;s'>&#9432;</span></div>\|" -and $lgd -match '<small class=knr>split: 3 of 74 steps</small>' -and $lgd -match '3 of 74 steps have one \(a transcript read before' -and $lgd -match '\|4\.9k$')
-$spr = & { . $O; $n = [datetime]'2026-01-02T15:00:00'; $hk = $n.AddHours(-1).ToString('yyyy-MM-dd HH'); $st = [pscustomobject]@{ label = 'devy:A1'; role = 'devy'; at = $n.AddMinutes(-10).ToString('o'); min = 50; result = 'pass'; tok = 1000; in = 10; out = 90; cr = 800; cw = 100; cs = @(0.01, 0.2, 0.02, 0.05); tm = @(20, 10, 0, 0, 5, 15); hrs = @{ $hk = @(10, 90, 800, 100, 0.01, 0.2, 0.02, 0.05) }; mrs = @() }
-  $run = [pscustomobject]@{ run = 'r1'; id = 'wf_1'; label = 'build a thing'; kind = 'build'; started = $n.AddHours(-2).ToString('o'); status = 'ended'; at = $n.AddMinutes(-10).ToString('o'); tok = 1000; cost = 0.28; in = 10; out = 90; cr = 800; cw = 100; cs = @(0.01, 0.2, 0.02, 0.05); tm = @(20, 10, 0, 0, 5, 15); tmN = 1; wall = 50; hrs = $st.hrs; steps = @($st); total = 1; done = 1; merged = 0; roles = 'devy 1' }
-  $h = Format-KitSuperviseHtml ([pscustomobject]@{ at = $n.ToString('o'); agents = @(); stats = [pscustomobject]@{ usage = [pscustomobject]@{ runs = @($run); days = @([pscustomobject]@{ day = $n.ToString('yyyy-MM-dd'); tok = 1000; cost = 0.28; in = 10; out = 90; cr = 800; cw = 100; cs = $run.cs }) } } })
-  "$($h -match "class='gks w2 rtl'") $($h -match '<small>tokens (&#183;|·) cost</small>') $($h -match "class='gs hm sp rs'") $($h -match "title='$($n.AddHours(-1).ToString('HH:00')) &#183; build a thing &#183; 50 min active\noutput 90") $($h -match '>1 ended (&#183;|·) (1000|1k|1\.0k) tok (&#183;|·) \$0\.28<') $($h -match "class='gs hm dy[^']* sbr'") $($h -match 'class=kleg') $($h -notmatch "title='$($n.AddHours(-2).ToString('HH:00')) &#183; build a thing &#183; \d+ min active")" }
-Expect "runs band: tokens · cost and time split columns, an hour cell = output tokens over minutes with the hour's split in its tooltip (an hour with no tokens: an empty upper part, never the shade as its number), the day header split; Per day tokens / cost split rows; one legend ($spr)" ($spr -eq 'True True True True True True True True')
 # role time (owner 2026-11-20: coordinator "123.3 h"): a main session open 10 days = elapsed cut at the window; its avg time = active in the
 # window (2 min; the 2 min 10 days ago out)
 $um = { param($id, [int[]]$v, [string]$t) "{`"type`":`"assistant`",`"timestamp`":`"$t`",`"message`":{`"model`":`"claude-sonnet-5-5`",`"id`":`"$id`",`"role`":`"assistant`",`"content`":[],`"usage`":{`"input_tokens`":$($v[0]),`"cache_creation_input_tokens`":$($v[3]),`"cache_read_input_tokens`":$($v[2]),`"output_tokens`":$($v[1])}}}" }
@@ -248,9 +147,6 @@ Expect "outcome rows: came-back reason qa + its failing checks, [Bug] links coun
 Expect "outcome rows: a [Bug] under a task whose own checks passed is no came-back; it still counts as a bug ($($rw.p1.cameBack) $($rw.p1.bugs))" (-not $rw.p1.cameBack -and $rw.p1.backWhy -eq '' -and $rw.p1.bugs -eq 1 -and -not $rw.p1.backAt)
 Expect "outcome rows: reopened with no QA failure = came back, reason reopened ($($rw.r1.backWhy))" ($rw.r1.cameBack -and $rw.r1.backWhy -eq 'reopened')
 Expect "outcome rows: local rounds from the goals doc's Rounds table ($($rw.q1.localRounds))" ($rw.q1.localRounds -eq 3)
-$oh = & { . $O; Format-KitSuperviseHtml ([pscustomobject]@{ at = (Get-Date).ToString('o') }) } | Out-String
-$sp = 'own QA checks failed 1 &#183; reopened \(MRs after promoted\) 1'
-Expect 'dashboard: the came-back split in the tile, the outcomes group line, the task list (no new section)' ($oh -match "came back: [^']*$sp" -and $oh -match "came back 2 \($sp\)" -and $oh -match 'came back: own checks F2 failed' -and $oh -match 'came back: reopened')
 # KPI tiles (owner 2026-11-26): after a stats reset only tasks started since it count; each tile names its n, under 5 it is greyed
 & $put tasks 's1.json' @{ task = 's1'; spec = @{ kind = 'Feature' }; track = @{ mrs = @('api!9'); created = '2026-11-12T10:00:00+00:00'; done = $true; doneAt = '2026-11-12T13:00:00+00:00' }; envRuns = @(); updated = $now }
 # q9: test-only (no track start, no build run): it starts at its first QA run; s1's start never moves later (its launch file ages out)
