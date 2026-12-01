@@ -117,7 +117,11 @@ const MODELS = {}, setStr = (o, src) => { for (const [k, v] of Object.entries(sr
 const tierModels = () => { for (const [k, v] of Object.entries(MT)) MODELS[k] = v in TIERS ? TIERS[v] : v }
 setStr(TIERS, (A0.config || {}).tiers); tierModels()
 const jl = (k, s) => { try { return JSON.parse(new RegExp(`^${k} (\\{.*\\})`, 'm').exec(s)[1]) } catch { } }
-const recOk = (s) => /^RECORDED\b/m.test(s) && jl('CONFIG', s) && jl('BUDGET', s) && (/^SUM (\w+)/m.exec(s) || [])[1] === fnv((s.match(/^(BUDGET|CONFIG|TASKS|AREA TASK).*/gm) || []).join('\n'))
+// a step's echo without fences, indents, CRs
+const unwrap = (s) => String(s || '').replace(/\r/g, '').replace(/^[ \t]*```\w*[ \t]*$/gm, '').replace(/^[ \t>]+/gm, '')
+// counts summed per role/model (cap, estimate are sums): a short -Plan
+const packPlan = (p) => { const m = new Map(); for (const t of String(p || '').split(',')) { const x = /^\s*([^:]+):(\d+)\s*$/.exec(t); if (x) m.set(x[1], (m.get(x[1]) || 0) + Number(x[2])) } return [...m].map(([k, n]) => `${k}:${n}`).join(',') }
+const recOk = (s) => /\bRECORDED\b/.test(s) && jl('CONFIG', s) && jl('BUDGET', s) && (/^SUM (\w+)/m.exec(s) || [])[1] === fnv((s.match(/^(BUDGET|CONFIG|TASKS|AREA TASK).*/gm) || []).join('\n'))
 const pick = (stage) => (MODELS[stage] ? { model: MODELS[stage] } : {})
 const PM = (stage) => `@${stage}=${MODELS[stage] || ''}`
 // repos[].role (name / alias): merge order
@@ -137,25 +141,26 @@ function takeConfig(out) {
 // ---- record-args: the launch record
 function fnv(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 } return h.toString(16).padStart(8, '0') }
 const canon = (v, p = '', o = []) => (v && typeof v === 'object' ? Object.keys(v).forEach((k) => (p || k !== 'argsFile') && v[k] !== undefined && canon(v[k], `${p}.${k}`, o)) : o.push(`${p}\t${typeof v}:${typeof v === 'number' ? new BigUint64Array(new Float64Array([v + 0]).buffer)[0] : v}`), o)
-async function recordArgs(wf, run, a, phaseName, plan) {
- const json = JSON.stringify(a), w = !!a.argsFile, file = a.argsFile || `${rp('launches')}/args-${wf}-${run.replace(/[^\w.-]/g, '_')}.json`
+async function recordArgs(wf, run, a, phaseName, plan0) {
+ const plan = packPlan(plan0), json = JSON.stringify(a), w = !!a.argsFile, file = a.argsFile || `${rp('launches')}/args-${wf}-${run.replace(/[^\w.-]/g, '_')}.json`
  const mk = (vf) => `STEP: record this workflow's launch args (crash recovery):${PATHS}
 ${w ? '' : `1. Write the line between the markers to ${file} (Write tool), byte for byte: one line of JSON, no markers:
 <<<ARGS
 ${json}
 ARGS>>>
-`}${w ? 1 : 2}. Run in PowerShell: & ${ORCH} launch -Self -Script ${wf}.js -Run '${run}' -ArgsFile '${file}' ${w ? `-NoTasks -Canon ${fnv(canon(a).sort().join('\n'))} ` : `-Fnv ${fnv(json)} `}${vf}-Plan '${plan}'
-Return ok=true when it prints RECORDED, else ok=false; output = its output ${w ? '' : '(MISMATCH: write the file again once, re-run).'}`
+`}${w ? 1 : 2}. Run with the PowerShell tool, as one call: & ${ORCH} launch -Self -Script ${wf}.js -Run '${run}' -ArgsFile '${file}' ${w ? `-NoTasks -Canon ${fnv(canon(a).sort().join('\n'))} ` : `-Fnv ${fnv(json)} `}${vf}-Plan '${plan}'
+Return ok=true when it prints RECORDED, else ok=false; output = every line it printed, RECORDED through SUM, whole (long BUDGET / CONFIG JSON lines too: SUM checks them) ${w ? '' : '(MISMATCH: write the file again once, re-run).'}`
  for (const [label, vf] of [['record-args', ''], ['record-args-retry', ''], ['record-args-verify', '-Verify ']]) {
-  const r = await agent(mk(vf), { ...SO(label, phaseName, label !== 'record-args' || (!w && json.length > 6000) ? MODELS.stepRetry : MODELS.step), agentType: 'steppy' })
-  if (r && r.ok && recOk(r.output)) return r.output
+  const r = await agent(mk(vf), { ...SO(label, phaseName, label !== 'record-args' || (!w && json.length > 6000) ? MODELS.stepRetry : MODELS.step), agentType: 'steppy' }), out = unwrap(r && r.output)
+  if (r && r.ok && recOk(out)) return out
+  log(`${label}: echo unusable: ${out.slice(0, 160)}`)
  }
  throw new Error(`launch -Self output re-worded twice: not started${w ? ` (or ${file} differs)` : ''}`)
 }
 async function recordTasks(run, a, ph) {
  if (!a.argsFile) return ''
  for (const l of ['record-tasks', 'record-tasks-retry']) {
-  const r = await runStep(`& ${ORCH} launch -Tasks -Run '${run}' -ArgsFile '${a.argsFile}'`, l, ph, { ok: 'when it prints TASKS DONE', slow: true, whole: true }), o = (r || {}).output || ''
+  const r = await runStep(`& ${ORCH} launch -Tasks -Run '${run}' -ArgsFile '${a.argsFile}'`, l, ph, { ok: 'when it prints TASKS DONE', slow: true, whole: true }), o = unwrap((r || {}).output)
   if (r && r.ok && /^TASKS DONE/m.test(o) && (/^SUM (\w+)/m.exec(o) || [])[1] === fnv((o.match(/^(TASKS|AREA TASK).*/gm) || []).join('\n'))) return o
  }
  throw new Error('launch -Tasks re-worded twice')

@@ -231,6 +231,25 @@ run(args, agent, (m) => logs.push(m), () => {}, null).then(() => {
 '@
 $res = Invoke-Js tc-select $js2 $wf
 Expect-Each $res 'testy select: #' 'prepare', 'record', 'item-target' -Show 5
+# 2026-12-01 (testy-staging-8 never started): the -Job JSON inline outgrew the guard's 1,500-char command cap, a 29-item -Plan too,
+# and step agents wrap echoes in prose / fences / indents: job via a file, plan summed per role/model, RECORDED and RUN found anywhere
+$jsEcho = @'
+const B = 'BUDGET {"cap":1,"estimate":1,"stopAt":0.8}', C = 'CONFIG ' + _CFG.replace(/^CONFIG /, ''), wrapRec = '  Done, here it is:\n```\n  RECORDED testy.js testy-local (fnv 1)\n  ' + B + '\n  ' + C + '\n  SUM ' + _sum(B + '\n' + C) + '\n```'
+const items = [1, 2, 3].map((n) => _item(`E${n}`, 'api')), runJ = { runDir: 'C:/rt/work/qa-runs/testy-local', target: 'local-a', items }
+const { calls, agent } = _mock((p, o) => {
+ if (/^record-args/.test(o.label)) return _ok(wrapRec)
+ if (o.label === 'prepare') return _ok('The script printed:\n```\nRUN ' + JSON.stringify(runJ) + '\n```\nexit 0')
+ if (/^test:/.test(o.label)) return _res(o.label.slice(5, 7), [_ck('C1', 'PASS')])
+})
+run({ select: { statuses: ['inTest'] }, target: 'local', context: 'x'.repeat(1600), ..._kl }, agent, _n, _n, null).then(() => {
+ const p = calls.find((c) => c.label === 'prepare'), recs = calls.filter((c) => /^record-args/.test(c.label)), cmd = (p && p.prompt.split('\n').pop()) || ''
+ console.log(`job-file:${!!p && /pokey\.ps1 prepare -Job '[^']*job-testy-testy-local\.json'$/.test(cmd) && cmd.length < 400 && p.prompt.includes('<<<JOB\n{') && /"context":"x{1600}"/.test(p.prompt)}`)
+ console.log(`wrapped-echo:${recs.length === 2 && recs.every((r) => r.label === 'record-args') && calls.some((c) => c.label === 'test:E3')}`)
+ console.log(`plan-packed:${/-Plan 'checky\/@test=sonnet:3,checky\/@verify=opus:3,step\/@close=haiku:3,item:3,step\/@step=haiku:6,kitty\/@learn=haiku:1'/.test(recs[1].prompt)}`)
+}).catch(_err)
+'@
+$res = Invoke-Js tc-echo $jsEcho $wf
+Expect-Each $res 'testy start: #' 'job-file', 'wrapped-echo', 'plan-packed' -Show 5
 # testy runDir: args recorded first; next keeps only, lanes, instance
 $js7 = @'
 let first
