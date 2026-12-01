@@ -36,7 +36,10 @@ $areas = if ($Full) { $all } elseif ($Set -and -not $Area.Count) { @($all | Wher
 # rule-full-near (owner 2026-12-01: no full or near-full run by an agent): a wide run only with KIT_TESTS_WIDE=1; the cap: kitTests.maxAreas
 # (KIT_PARAM_ env, else the registry default; kitbag.py kit_param reads the same)
 $regF = Join-Path (Split-Path $PSScriptRoot) 'skills/bossy/params.registry.json'
-$maxAreas = [int]$(if ($env:KIT_PARAM_KITTESTS_MAXAREAS) { $env:KIT_PARAM_KITTESTS_MAXAREAS } elseif ((Test-Path -LiteralPath $regF) -and "$((Get-Content -LiteralPath $regF -Raw | ConvertFrom-Json).params.'kitTests.maxAreas')" -match 'default=(\d+)') { $Matches[1] } else { 10 })
+function Get-TestParam([string]$Key, $Fallback, $Learned) {   # KIT_PARAM_ env > learned value > registry default > fallback (no lib.ps1: 10 s to load)
+  $ev = [Environment]::GetEnvironmentVariable('KIT_PARAM_' + ($Key -replace '\W', '_').ToUpper()); if ($ev) { return [double]$ev }; if ($null -ne $Learned) { return [double]$Learned }
+  if ((Test-Path -LiteralPath $regF) -and "$((Get-Content -LiteralPath $regF -Raw | ConvertFrom-Json).params.$Key)" -match 'default=([\d.]+)') { return [double]$Matches[1] }; $Fallback }
+$maxAreas = [int](Get-TestParam 'kitTests.maxAreas' 10)
 if (($Full -or $Set -or $areas.Count -gt $maxAreas) -and $env:KIT_TESTS_WIDE -ne '1') {
   "kit-tests.ps1: refused (rule-full-near): -Full, -Set and -Area lists over $maxAreas areas run only in the idle runs (supervise -AutoFix, KIT_TESTS_WIDE=1). Run your change's pick: kit-tests.ps1 with no -Area (kitbag.py flow --impact-diff picks the areas)"; exit 2 }
 # no -Area: the areas kitbag.py flow --impact-diff picks (one rule with the pre-push gate; it writes the receipt the gate reads)
@@ -128,18 +131,33 @@ if ($watch.Count) {
     [Diagnostics.Process]::GetCurrentProcess().Kill()
   }).AddArgument($watch).AddArgument($PID).AddArgument($(if ($myMysql) { Join-Path $PSScriptRoot 'test-mysql.ps1' })).AddArgument($src).BeginInvoke()
 }
-# one run at a time machine-wide (owner 2026-12-01: 4 parallel runs, ~30 processes): an open file no one else may open in the shared test
-# home; a second run queues, a killed run frees it; a run inside an area never waits for its own outer run
+# N runs at a time machine-wide (owner 2026-12-01: 4 near-full runs ~30 processes; then one slot queued 5 kitties): slot files
+# run.lock.1..N (an open file no one else may open) in the shared test home; N = kitTests.parallel (learned: AIMD on RAM headroom, 1..4),
+# 1 while RAM use >= supervise.ramCleanupPct; a wide run (KIT_TESTS_WIDE) takes every slot, so it runs alone; a killed run frees its slots;
+# a run inside an area never waits for its own outer run
+function Get-TestRamUsedPct { try { if ($IsWindows) { $os = Get-CimInstance Win32_OperatingSystem -ErrorAction Stop; 100 - 100 * $os.FreePhysicalMemory / $os.TotalVisibleMemorySize }
+  elseif (Test-Path -LiteralPath '/proc/meminfo') { $mi = Get-Content -LiteralPath '/proc/meminfo' -Raw; if ($mi -match 'MemTotal:\s+(\d+)') { $mt = [double]$Matches[1] }; if ($mt -and $mi -match 'MemAvailable:\s+(\d+)') { 100 - 100 * [double]$Matches[1] / $mt } } } catch {} }
+$kitDir = Split-Path $PSScriptRoot
+$gMain = "$(git -C $kitDir rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim() -replace '[\\/]\.git$', ''
+$gRoot = if ($gMain -and (Test-Path (Join-Path $gMain 'skills/crafty/kit.example.json'))) { $gMain } else { $kitDir }
 $lockDir = if ($outerRun) { '' } elseif ($env:KIT_TESTS_LOCK_DIR) { $env:KIT_TESTS_LOCK_DIR } elseif ($myMysql) { Get-TestMySqlHome }
+$slotTop = 4; $runLocks = @(); $slotNo = 0; $ramCap = Get-TestParam 'supervise.ramCleanupPct' 85   # slotTop = kitTests.parallel's ceil
 if ($lockDir) {
-  $null = New-Item -ItemType Directory -Force $lockDir; $lockF = Join-Path $lockDir 'run.lock'; $lockAt = Get-Date; $runLock = $null; $lockTold = $false
-  while (-not $runLock) {   # poll-ok: bounded, 60 min; the K79 watch ends a waiter whose starter is gone
-    try { $runLock = [IO.File]::Open($lockF, 'OpenOrCreate', 'ReadWrite', 'None') } catch {
-      if (-not $lockTold) { $lockTold = $true; "kit-tests: queued behind another kit-tests run ($("$(Get-Content -LiteralPath "$lockF.holder" -ErrorAction SilentlyContinue)".Trim()))" }
-      if (((Get-Date) - $lockAt).TotalMinutes -gt 60) { 'kit-tests: the other run held the queue 60 min: stopped, rerun later'; exit 2 }
-      Start-Sleep -Seconds 2 } }
-  "pid $PID, $(Split-Path $PSScriptRoot), since $((Get-Date).ToString('HH:mm:ss'))" | Set-Content -LiteralPath "$lockF.holder"
-  "kit-tests: queue wait $([int]((Get-Date) - $lockAt).TotalSeconds) s"
+  $null = New-Item -ItemType Directory -Force $lockDir; $lockAt = Get-Date; $lockTold = $false; $wide = $env:KIT_TESTS_WIDE -eq '1'
+  $learned = if ($tmpMap) { try { (Get-Content -LiteralPath (Join-Path (Join-Path $gRoot $tmpMap.stateDir) $tmpMap.durable.'param-state') -Raw -ErrorAction Stop | ConvertFrom-Json).byKey.'kitTests.parallel'.'_'.value } catch { $null } }
+  $par = [int][Math]::Min($slotTop, [Math]::Max(1, [Math]::Floor((Get-TestParam 'kitTests.parallel' 3 $learned))))
+  $ramNow = Get-TestRamUsedPct; if ($null -ne $ramNow -and $ramNow -ge $ramCap) { $par = 1; "kit-tests: RAM $([int]$ramNow)% used (supervise.ramCleanupPct $ramCap): 1 slot" }
+  while ($true) {   # poll-ok: bounded, 60 min; the K79 watch ends a waiter whose starter is gone
+    if ($wide) {   # slots in order (two wide runs never deadlock); held ones stay held
+      foreach ($si in ($runLocks.Count + 1)..$slotTop) { try { $runLocks += [IO.File]::Open((Join-Path $lockDir "run.lock.$si"), 'OpenOrCreate', 'ReadWrite', 'None') } catch { break } }
+      if ($runLocks.Count -eq $slotTop) { break } }
+    else { foreach ($si in 1..$par) { try { $runLocks = @([IO.File]::Open((Join-Path $lockDir "run.lock.$si"), 'OpenOrCreate', 'ReadWrite', 'None')); $slotNo = $si; break } catch {} }
+      if ($slotNo) { break } }
+    if (-not $lockTold) { $lockTold = $true; "kit-tests: queued: $(if ($wide) { "a wide run waits for all $slotTop slots" } else { "all $par slots busy" }) ($(@(1..$slotTop | ForEach-Object { "$(Get-Content -LiteralPath (Join-Path $lockDir "run.lock.$_.holder") -ErrorAction SilentlyContinue)".Trim() } | Where-Object { $_ }) -join '; '))" }
+    if (((Get-Date) - $lockAt).TotalMinutes -gt 60) { 'kit-tests: other runs held the slots 60 min: stopped, rerun later'; exit 2 }
+    Start-Sleep -Seconds 2 }
+  foreach ($si in $(if ($wide) { 1..$slotTop } else { $slotNo })) { "pid $PID, $(Split-Path $PSScriptRoot), since $((Get-Date).ToString('HH:mm:ss'))" | Set-Content -LiteralPath (Join-Path $lockDir "run.lock.$si.holder") }
+  "kit-tests: $(if ($wide) { "all $slotTop slots (wide run, alone)" } else { "slot $slotNo of $par" }), queue wait $([int]((Get-Date) - $lockAt).TotalSeconds) s"
 }
 # area slots machine-wide (2 x cores, the shared test home): parallel runs share the CPU one run's timing bounds assume (K95)
 $slotDir = if ($env:KIT_TESTS_SLOT_DIR) { $env:KIT_TESTS_SLOT_DIR } elseif ($myMysql) { New-Item -ItemType Directory -Force (Join-Path (Get-TestMySqlHome) 'area-slots') }
@@ -158,6 +176,7 @@ $results = $areas | ForEach-Object -ThrottleLimit ([Math]::Min($areas.Count, 2 *
 } | Sort-Object { [array]::IndexOf($areas, $_.area) }   # area order, not finish order: output and TEST-DUP lists stay stable
 } finally {   # Ctrl-C or a crash too: this run lets the test mysqld go (it stops, data kept, when no other run holds it)
   if ($myMysql) { try { $myMysqlRun = Exit-TestMySqlHolder (Get-TestMySqlHome) $PID } catch { $myMysqlErr = $_.Exception.Message } }
+  foreach ($rl in $runLocks) { $rl.Dispose() }   # areas done: the next queued run starts during this run's checks
 }
 $fails = 0; $logLines = [Collections.Generic.List[string]]::new(); $areaState = [ordered]@{}
 foreach ($r in $results) {
@@ -192,13 +211,11 @@ $failed = @($cases | Where-Object fail); if ($failed.Count) { 'Failed checks:'; 
 "$fails failure(s) in $($areas.Count) area(s), $([int]((Get-Date) - $started).TotalSeconds) s"
 # a green full run of a clean tree: "<tree id> <date>" in the main clone's cache (a worktree's cache goes with it): the weekly full
 # run skips a stamped tree; health names the date of the kit's tree as its last green
-$kitDir = Split-Path $PSScriptRoot
-$gMain = "$(git -C $kitDir rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim() -replace '[\\/]\.git$', ''
-$gRoot = if ($gMain -and (Test-Path (Join-Path $gMain 'skills/crafty/kit.example.json'))) { $gMain } else { $kitDir }
 # the one gate runtime rule (kit-admin.ps1 Get-KitMainPath, kitbag.py kit_path(kit=main)): lib.ps1 Get-KitRuntime with the main clone
 # as the kit root; receipts, these records and the gate all use it
 $gLib = Join-Path $kitDir 'skills/crafty/lib.ps1'   # a bare tests/ copy (kitbag.tests) has none: its runtimeDir
-$gRt = if ($tmpMap -and (Test-Path -LiteralPath $gLib)) { & { . $gLib; $script:KitRoot = $gRoot; Get-KitRuntime } } elseif ($tmpMap) { Join-Path $gRoot $tmpMap.runtimeDir }
+$ramEnd = Get-TestRamUsedPct   # kitTests.parallel learns: a slot run that left RAM at the cleanup line = oom (halves), quiet runs +10%
+$gRt = if ($tmpMap -and (Test-Path -LiteralPath $gLib)) { & { . $gLib; $script:KitRoot = $gRoot; if ($slotNo) { $null = Add-KitParamObs 'kitTests.parallel' $slotNo '' $(if ($null -ne $ramEnd -and $ramEnd -ge $ramCap) { 'oom' } else { 'ok' }) }; Get-KitRuntime } } elseif ($tmpMap) { Join-Path $gRoot $tmpMap.runtimeDir }
 if ($wTree) {
   $af = Join-Path (Join-Path $gRt $tmpMap.runtime.logs) 'kit-tests-areas.jsonl'
   $rec = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); tree = $wTree; clean = $wClean; branch = "$(git -C $kitDir rev-parse --abbrev-ref HEAD 2>$null)".Trim(); areas = $areaState } | ConvertTo-Json -Compress

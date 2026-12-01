@@ -200,13 +200,21 @@ $env:KIT_TESTS_WIDE = '1'; $setE = & $areaOf (Invoke-TestScript "$cd/tests/kit-t
 Remove-Item Env:KIT_TESTS_WIDE, Env:KIT_PARAM_KITTESTS_MAXAREAS
 Expect "kit-tests rule-full-near: -Full, -Set, an -Area list over kitTests.maxAreas exit 2 without KIT_TESTS_WIDE; with it -Set essential = not listed extended, extended = listed, all = both ($($wide -join ' ') | $setE | $setX | $setA)" (($wide -join ' ') -eq '2r 2r 2r 0' -and "$setE|$setX|$setA" -eq 'a+b|tools|a+b+tools')
 Remove-Item "$cd/tests/tools.tests.ps1"
-# one kit-tests run at a time machine-wide: a second run queues behind the holder, prints its wait, then runs (KIT_TESTS_LOCK_DIR: a test lock)
+# kitTests.parallel slots machine-wide (owner 2026-12-01): a 2nd run takes slot 2 at once, a 4th of 3 queues, a wide run waits for all 4
+# (KIT_TESTS_LOCK_DIR: a test lock dir; a holder process keeps the named slots 4 s)
 $env:KIT_TESTS_LOCK_DIR = Join-Path (Kd) 'qlock'; New-Item -ItemType Directory -Force $env:KIT_TESTS_LOCK_DIR | Out-Null; $runnerWas = $env:KIT_TESTS_RUNNER; Remove-Item Env:KIT_TESTS_RUNNER -ErrorAction SilentlyContinue
-$qh = Start-Process $pwshExe -ArgumentList '-NoProfile', '-Command', "`$f = [IO.File]::Open('$env:KIT_TESTS_LOCK_DIR/run.lock', 'OpenOrCreate', 'ReadWrite', 'None'); 'pid holder' | Set-Content '$env:KIT_TESTS_LOCK_DIR/run.lock.holder'; Start-Sleep 4" @TkHide -PassThru
-for ($i = 0; $i -lt 100 -and -not (Test-Path "$env:KIT_TESTS_LOCK_DIR/run.lock.holder"); $i++) { Start-Sleep -Milliseconds 100 }
-$qlo = (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Area a).out; $env:KIT_TESTS_RUNNER = $runnerWas; Remove-Item Env:KIT_TESTS_LOCK_DIR; Stop-Process -Id $qh.Id -Force -ErrorAction SilentlyContinue
+$env:KIT_PARAM_KITTESTS_PARALLEL = '3'; $env:KIT_PARAM_SUPERVISE_RAMCLEANUPPCT = '101'; Remove-Item Env:KIT_TESTS_WIDE -ErrorAction SilentlyContinue   # this machine's RAM never forces 1 slot here
+$slotRun = { param([int[]]$Held, [switch]$Wide)
+  Remove-Item "$env:KIT_TESTS_LOCK_DIR/*.holder" -ErrorAction SilentlyContinue
+  $qh = Start-Process $pwshExe -ArgumentList '-NoProfile', '-Command', "`$f = foreach (`$s in $($Held -join ',')) { [IO.File]::Open('$env:KIT_TESTS_LOCK_DIR/run.lock.' + `$s, 'OpenOrCreate', 'ReadWrite', 'None'); 'pid holder' | Set-Content ('$env:KIT_TESTS_LOCK_DIR/run.lock.' + `$s + '.holder') }; Start-Sleep 4" @TkHide -PassThru
+  for ($i = 0; $i -lt 100 -and -not (Test-Path "$env:KIT_TESTS_LOCK_DIR/run.lock.$($Held[-1]).holder"); $i++) { Start-Sleep -Milliseconds 100 }
+  if ($Wide) { $env:KIT_TESTS_WIDE = '1' }; $o = (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Area a).out; Remove-Item Env:KIT_TESTS_WIDE -ErrorAction SilentlyContinue
+  Stop-Process -Id $qh.Id -Force -ErrorAction SilentlyContinue; $qh.WaitForExit(5000) | Out-Null; $o }
+$qTwo = & $slotRun 1; $qFour = & $slotRun 1, 2, 3; $qWide = & $slotRun 4 -Wide
+$env:KIT_TESTS_RUNNER = $runnerWas; Remove-Item Env:KIT_TESTS_LOCK_DIR, Env:KIT_PARAM_KITTESTS_PARALLEL, Env:KIT_PARAM_SUPERVISE_RAMCLEANUPPCT
 $env:KIT_TESTS_WIDE = $wideWas; $env:KIT_TESTS_FULL = $fullWas
-Expect "kit-tests: one run at a time machine-wide: a second run queues behind the holder, prints its wait, then runs ($([regex]::Match($qlo, 'queue wait \d+ s').Value))" ($qlo -match 'queued behind another kit-tests run \(pid holder\)' -and $qlo -match 'queue wait [1-9]\d* s' -and $qlo -match '(?m)^== a')
+$qShow = @($qTwo, $qFour, $qWide | ForEach-Object { [regex]::Match($_, 'kit-tests: (slot|all).*?queue wait \d+ s').Value }) -join ' | '
+Expect "kit-tests slots: 2 runs together (slot 2 of 3, no wait), a 4th queues for a free slot, a wide run waits for all 4, each prints its slot and wait ($qShow)" ($qTwo -match 'slot 2 of 3, queue wait 0 s' -and $qFour -match 'queued: all 3 slots busy \(pid holder' -and $qFour -match 'slot 1 of 3, queue wait [1-9]\d* s' -and $qWide -match 'queued: a wide run waits for all 4 slots' -and $qWide -match 'all 4 slots \(wide run, alone\), queue wait [1-9]\d* s' -and "$qTwo$qFour$qWide" -notmatch '(?m)^FAIL' -and $qWide -match '(?m)^== a')
 $extList = [regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $src 'tests/kit-tests.ps1')), '(?m)^\$extended = @\((.*?)\)').Groups[1].Value -split '[,\s'']+' | Where-Object { $_ }
 Expect "kit-tests: every name in the runner's extended list has a tests/<name>.tests.ps1 (stale: $(@($extList | Where-Object { -not (Test-Path (Join-Path $src "tests/$_.tests.ps1")) }) -join ', '))" (@($extList).Count -gt 20 -and -not @($extList | Where-Object { -not (Test-Path (Join-Path $src "tests/$_.tests.ps1")) }).Count)
 $qo = (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Area a).out
