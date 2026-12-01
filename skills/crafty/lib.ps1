@@ -13,7 +13,7 @@ if (-not $env:GIT_CONFIG_COUNT) { $env:GIT_CONFIG_COUNT = 1; $env:GIT_CONFIG_KEY
 $script:KitRoot = Split-Path (Split-Path $PSScriptRoot)
 $script:KitExample = Get-Content (Join-Path $PSScriptRoot 'kit.example.json') -Raw | ConvertFrom-Json; $script:KitPathMap = $script:KitExample._paths
 $script:KitVocab = try { Get-Content (Join-Path $PSScriptRoot 'vocab.json') -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }   # statuses, tracker vendors, docs (devtools.py reads it too)
-# an old numbered run id (<kind>-<nnnn>, <kind>-<YYYYMMDD>-<nn>): its record gives the title; a word id is its own
+# an old numbered run id: its record gives the title; a word id is its own
 $script:KitRunIdRx = '^[a-z]+(?:-[a-z]+)*-(?:\d{8}-\d{2,}|\d{4,})$'
 # pwsh 7 logs the full text of a script it finds suspicious (event 4104) on every load: kit scripts stay free of
 # lint-vocab.json "sbLog" words and of $o.$name members (kitbag lint SBLOG), so property access goes through these two
@@ -32,7 +32,7 @@ function Set-KitMember($InputObject, [string]$Name, $Value) {   # = $InputObject
 function Get-KitFnv([string]$s) { [uint64]$h = 2166136261; foreach ($c in $s.ToCharArray()) { $h = (($h -bxor [uint64][int]$c) * 16777619) % 4294967296 }; ([uint32]$h).ToString('x8') }
 function Get-KitHash([string]$Text, [ValidateSet('MD5', 'SHA1', 'SHA256')][string]$Algorithm = 'SHA256') { & (Join-Path $script:KitLibDir 'flagged.ps1') hash -Text $Text -Algorithm $Algorithm }   # upper hex of the UTF-8 bytes
 $script:KitLibDir = $PSScriptRoot
-# a relative CLAUDE_RUNTIME is kit-relative; one starting with the kit's folder name is workspace-relative (retro 1549)
+# a relative CLAUDE_RUNTIME is kit-relative; one starting with the kit's folder name: workspace-relative
 function Get-KitRuntime { $rt = if ($env:CLAUDE_RUNTIME) { if ([IO.Path]::IsPathRooted($env:CLAUDE_RUNTIME) -or -not $script:KitRoot) { $env:CLAUDE_RUNTIME } elseif (($env:CLAUDE_RUNTIME -split '[\\/]')[0] -eq (Split-Path $script:KitRoot -Leaf)) { Join-Path (Split-Path $script:KitRoot) $env:CLAUDE_RUNTIME } else { Join-Path $script:KitRoot $env:CLAUDE_RUNTIME } } elseif ($script:KitRoot -and $script:KitRoot -notin '/', '\') { Join-Path $script:KitRoot $script:KitPathMap.runtimeDir }; if (-not $rt -or $rt -in '/', '\') { throw "Get-KitRuntime: bad runtime '$rt'" }; $rt }
 function Get-KitPath([Parameter(Mandatory)][string]$Name, [switch]$Create) {
   $m = $script:KitPathMap
@@ -151,7 +151,7 @@ function Remove-KitGoneTask([string]$Id, $Err) {
 function Set-KitTaskFields([Parameter(Mandatory)][string]$Task, [Parameter(Mandatory)][hashtable]$Fields) {
   Update-KitTracking { param($t) if ($t.tasks[$Task]) { foreach ($k in $Fields.Keys) { $t.tasks[$Task][$k] = $Fields[$k] } } }
 }
-# deployed-env changes (K56; vocab.json envChangeCommands + guard.envChangeCommands): denied without an owner's decision
+# deployed-env changes (vocab.json envChangeCommands + guard.envChangeCommands): denied without the owner
 function Get-KitEnvChangeRx { $alts = @(@($script:KitVocab.envChangeCommands) + @(Get-KitSetting 'guard.envChangeCommands' @()) | Where-Object { $_ }); if (-not $alts.Count) { return '' }
   "(?m)(?:^|[;&|(\n{]|\`$\(|\b(?:sudo|env|time|exec|xargs|nohup|call|start)\s)\s*(?:[\w:]+=\S*\s+)*(?:[^\s;&|]*[\\/])?(?<verb>(?:$($alts -join '|')))" }
 # a task id in a branch or MR title: tracker.branchRx, else branchTag, else vocab.json branchRx / idPattern ('' = none)
@@ -184,7 +184,7 @@ $__cfg = $null
 $__cfgFile = Join-Path $__devkit 'kit.local.json'
 # reads .git: no git.exe start
 function Get-KitCommonDir([string]$Dir) { $dot = "$Dir/.git"; $c = if (Test-Path -LiteralPath $dot -PathType Container) { $dot } else { try { $gd = [IO.Path]::Combine($Dir, ([IO.File]::ReadAllText($dot) -replace '^gitdir:\s*').Trim())
-  [IO.Path]::Combine($gd, [IO.File]::ReadAllText("$gd/commondir").Trim()) } catch { "$(git -C $Dir rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim() } }; if ($c) { [IO.Path]::GetFullPath($c) } }
+  if ([IO.File]::Exists("$gd/commondir")) { [IO.Path]::Combine($gd, [IO.File]::ReadAllText("$gd/commondir").Trim()) } elseif ([IO.File]::Exists("$gd/HEAD")) { $gd } else { throw } } catch { "$(git -C $Dir rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim() } }; if ($c) { [IO.Path]::GetFullPath($c) } }
 if (-not (Test-Path $__cfgFile) -and ($__cd = Get-KitCommonDir $__kit) -and (Test-Path ($__alt = Join-Path (Split-Path $__cd) 'skills/crafty/kit.local.json'))) { $__cfgFile = $__alt }
 if (Test-Path $__cfgFile) { try { $__cfg = Get-Content $__cfgFile -Raw | ConvertFrom-Json } catch { Write-Warning "ignoring $__cfgFile (invalid JSON): $_" } }
 # the org layer (SETUP.md "Org layer"): <kit>/org, a private org repo bossy.ps1 setup clones; kit.org.json sits under kit.local.json

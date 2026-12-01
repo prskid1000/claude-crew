@@ -9,7 +9,7 @@ Inputs: kit.local.json pool.size (10), pool.names, repos[].poolSize. State: <run
 Dot-sourced by lib.ps1 (adapters/*.ps1); the Invoke-Wt* verbs run inside crafty.ps1 Invoke-Wt (its parameters and helpers).
 Also the sweep of worktrees and local branches (crafty.ps1 wt remove, sweep, cleanup; from crafty.ps1: its token cap).
 Exit codes: 0 ok · 1 problem (no slot within -WaitMinutes, a branch another agent holds, git failed) · 2 usage.
-Sections: L15 worktrees · L191 names · L284 slots · L381 lease · L501 release · L551 lanes · L700 sync · L805 pool · L848 sweep
+Sections: L15 worktrees · L192 names · L285 slots · L382 lease · L502 release · L552 lanes · L701 sync · L807 pool · L850 sweep
 #>
 #Requires -Version 7
 # ---- worktrees: helpers of crafty.ps1 wt (Invoke-Wt, sweep); Get-WtDirty runs inside Invoke-Wt (its Meta)
@@ -76,11 +76,12 @@ function Get-KitBranchVerdict([string]$Repo, [string]$Branch, [hashtable]$Ctx, [
     $Ctx.bases = @(@("$(git -C $Repo symbolic-ref --short refs/remotes/origin/HEAD 2>$null)".Trim(), $(if ($tg) { "origin/$tg" })) | Where-Object { $_ -and (git -C $Repo rev-parse -q --verify "refs/remotes/$_" 2>$null) } | Select-Object -Unique) }
   if ($Branch -match $Ctx.keep) { return & $v $false 'protected (default, target or deploy branch)' }
   if (-not $IgnoreCheckout -and $Ctx.out[$Branch]) { return & $v $false "checked out in $($Ctx.out[$Branch])" }
-  $tip = "$(git -C $Repo rev-parse -q --verify "refs/heads/$Branch" 2>$null)".Trim(); if (-not $tip) { return & $v $false 'no such branch' }
+  if ($null -eq $Ctx.refs) { $Ctx.refs = @{}; foreach ($l in @(git -C $Repo for-each-ref --format='%(refname)|%(objectname)|%(upstream:short)|%(upstream:track)' refs/heads 2>$null)) { $n, $rest = "$l" -split '\|', 2; $Ctx.refs[$n.Substring(11)] = $rest } }   # one git per repo, not 3 per branch
+  $tip, $up, $track = "$($Ctx.refs[$Branch])" -split '\|', 3; if (-not $tip) { return & $v $false 'no such branch' }
   $t = if ("$(git -C $Repo reflog show -1 --format=%gd --date=unix "refs/heads/$Branch" 2>$null)" -match '@\{(\d+)\}') { $Matches[1] } else { "$(git -C $Repo log -1 --format=%ct $tip 2>$null)".Trim() }   # last move, not commit time
   if ($t -and $IdleHours -gt 0 -and ($age = ([DateTimeOffset]::UtcNow - [DateTimeOffset]::FromUnixTimeSeconds([long]$t)).TotalHours) -lt $IdleHours) { return & $v $false "moved $([math]::Round($age * 60)) min ago" }
-  foreach ($b in $Ctx.bases) { git -C $Repo merge-base --is-ancestor $tip $b 2>$null; if ($LASTEXITCODE -eq 0) { return & $v $true "merged into $b" } }
-  $up, $track = "$(git -C $Repo for-each-ref --format='%(upstream:short)|%(upstream:track)' "refs/heads/$Branch" 2>$null)".Trim() -split '\|', 2
+  if ($null -eq $Ctx.merged) { $Ctx.merged = @{}; foreach ($b in $Ctx.bases) { $Ctx.merged[$b] = @(git -C $Repo for-each-ref --merged="refs/remotes/$b" --format='%(refname)' refs/heads 2>$null) } }   # one git per base
+  foreach ($b in $Ctx.bases) { if ("refs/heads/$Branch" -cin $Ctx.merged[$b]) { return & $v $true "merged into $b" } }
   $on = "$(git -C $Repo for-each-ref --contains $tip --count=1 --format='%(refname:short)' refs/remotes/origin 2>$null)".Trim()
   if (-not $on) {   # MR / PR refs keep pushed work after its branch is deleted
     if ($null -eq $Ctx.mrRefs) { $Ctx.mrRefs = @{}; $r = Invoke-KitExe git @('-C', $Repo, 'ls-remote', 'origin', 'refs/merge-requests/*/head', 'refs/pull/*/head') 30
@@ -735,12 +736,12 @@ function Update-KitPoolUsage([string]$Repo, [int]$Size, [int]$Default, $Slots, [
 function Sync-KitRepo([string]$Repo, [switch]$DryRun) {
   $rl = Split-Path $Repo -Leaf; $r = [ordered]@{ repo = $rl; at = (Get-KitStamp); ff = @(); diverged = @(); dirty = @(); pruned = @(); warmed = @(); maint = $false; err = '' }
   # a preview (wt pool) reuses a fetch under 10 min old: no 6-repo fetch per look
-  $fh = "$(git -C $Repo rev-parse --path-format=absolute --git-path FETCH_HEAD 2>$null)".Trim(); $fresh = $DryRun -and $fh -and (Test-Path -LiteralPath $fh) -and ((Get-Date) - (Get-Item -LiteralPath $fh).LastWriteTime).TotalMinutes -lt (Get-KitParam 'pool.fetchFreshMinutes')
+  $fh = if ($DryRun) { "$(git -C $Repo rev-parse --path-format=absolute --git-path FETCH_HEAD 2>$null)".Trim() }; $fresh = $DryRun -and $fh -and (Test-Path -LiteralPath $fh) -and ((Get-Date) - (Get-Item -LiteralPath $fh).LastWriteTime).TotalMinutes -lt (Get-KitParam 'pool.fetchFreshMinutes')
   $fo = @(if (-not $fresh) { git -C $Repo fetch -q --prune origin 2>&1 }); if (-not $fresh -and $LASTEXITCODE) { $r.err = "fetch failed: $(@($fo)[-1])"; return [pscustomobject]$r }
   $tgt = "$(Get-RepoConf (Get-KitCheckoutName $Repo) 'target' '')"; if (-not $tgt) { $tgt = "$(git -C $Repo symbolic-ref --short refs/remotes/origin/HEAD 2>$null)".Trim() -replace '^origin/' }
   $keepRx = Get-KitKeepBranchRx $Repo; $at = @{}; $busy = @{}   # busy: a leased slot or a rebase in progress (its branch is not in worktree list then)
   $leased = @(Get-KitSlots $Repo | Where-Object { Read-KitSlotLease $_.file } | ForEach-Object { "$($_.path)".Replace('\', '/').ToLower() })
-  foreach ($w in @(Get-KitWorktrees $Repo)) { $wb = $w.branch; $hn = "$(git -C $w.path rev-parse --git-path rebase-merge/head-name 2>$null)".Trim()
+  foreach ($w in @(Get-KitWorktrees $Repo)) { $wb = $w.branch; $hn = if (-not $wb) { "$(git -C $w.path rev-parse --git-path rebase-merge/head-name 2>$null)".Trim() }   # a rebase shows detached
     if (-not $wb -and $hn -and (Test-Path -LiteralPath $(if ([IO.Path]::IsPathRooted($hn)) { $hn } else { Join-Path $w.path $hn }))) { $wb = "$(Get-Content -LiteralPath $(if ([IO.Path]::IsPathRooted($hn)) { $hn } else { Join-Path $w.path $hn }) -TotalCount 1)".Trim() -replace '^refs/heads/'; $busy[$wb] = 'rebase in progress' }
     if ($wb) { $at[$wb] = $w.path; if ("$($w.path)".Replace('\', '/').ToLower() -in $leased) { $busy[$wb] = 'leased slot' } } }
   foreach ($ln in @(git -C $Repo for-each-ref --format='%(refname:short)|%(upstream:short)|%(upstream:track)' refs/heads 2>$null)) {
@@ -776,8 +777,9 @@ function Sync-KitRepo([string]$Repo, [switch]$DryRun) {
         if ($rm.code -and (Test-Path -LiteralPath $ds.path)) { Meta $ds.path 'slot' $ds.n } } finally { Remove-Item -LiteralPath $ds.file -Force -ErrorAction SilentlyContinue }
       $r.shrunk = @("$($ds.name)$(if ($rm.code) { ' (remove failed)' })"); if (-not $rm.code) { $null = Update-KitPoolUsage $Repo $size $warm @() -Shrunk }; break } }
   if ($size -gt 0 -and $tgt -and -not $DryRun) {
-    $pl = Join-Path (Get-KitPath wt-slots -Create) "$rl.pool"
+    $pl = Join-Path (Get-KitPath wt-slots -Create) "$rl.pool"; $tsha = "$(git -C $Repo rev-parse -q --verify "refs/remotes/origin/$tgt" 2>$null)".Trim()
     foreach ($s in @(Get-KitSlots $Repo)) {   # idle: at the target, no stale branch; the lock per slot (a lease never waits on a sweep)
+      if ($tsha -and "$(try { [IO.File]::ReadAllText((Join-Path $s.gitDir 'HEAD')) } catch { })".Trim() -eq $tsha) { continue }   # detached at the target already: no git
       Invoke-KitLocked $pl { if (-not (Read-KitSlotLease $s.file) -and -not "$(git -C $s.path branch --show-current 2>$null)".Trim() -and -not @(git -C $s.path status --porcelain --untracked-files=no 2>$null).Count) {
           git -C $s.path merge-base --is-ancestor HEAD "origin/$tgt" 2>$null; if ($LASTEXITCODE) { $r.dirty += "$($s.name) holds commits on no branch"; return }   # never strand commits
           git -C $s.path checkout -q --detach "origin/$tgt" 2>$null | Out-Null } }
@@ -851,7 +853,7 @@ function Get-KitRepoDirs {
   $seen = @{}
   $cand = @(@(Get-KitValue 'repos' @()) | ForEach-Object { "$($_.checkout)" }) + @(if ($KitConf.ReposRoot -and (Test-Path -LiteralPath $KitConf.ReposRoot) -and (Test-Path -LiteralPath $KitConf.ConfigFile)) { Get-ChildItem -LiteralPath $KitConf.ReposRoot -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName '.git') } | ForEach-Object FullName }) + @($KitConf.Kit)
   foreach ($d in @($cand | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) })) {
-    $gd = "$(git -C $d rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim().ToLower()
+    $gd = "$(Get-KitCommonDir (Resolve-Path -LiteralPath $d).Path)".Trim().ToLower()
     if ($gd -and -not $seen[$gd]) { $seen[$gd] = 1; (Resolve-Path -LiteralPath $d).Path.TrimEnd('\', '/') }
   }
 }
@@ -872,7 +874,7 @@ function Get-DepLinkDefaults {
 }
 # a worktree-root folder no repo lists (half-done remove): goes if all files are runtime, ignored or in a repo's objects
 function Get-KitLeftoverVerdict([string]$Dir, [string[]]$RepoDirs) {
-  $RepoDirs += @(git -C $KitConf.Kit rev-parse --path-format=absolute --git-common-dir 2>$null | Split-Path)
+  $RepoDirs += @(Get-KitCommonDir $KitConf.Kit | Split-Path)
   $leaf = Split-Path $Dir -Leaf; $repo = @($RepoDirs | Where-Object { $leaf -like "*-$(Split-Path $_ -Leaf)" -or $leaf -eq (Split-Path $_ -Leaf) } | Select-Object -First 1)[0]
   $files = @(Get-ChildItem -LiteralPath $Dir -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { -not $_.LinkType })   # links are never followed
   if ($files.Count -gt 500) { return [pscustomobject]@{ delete = $false; why = "$($files.Count) files: check by hand" } }
@@ -913,7 +915,7 @@ function Invoke-KitSweep([string[]]$Roots, [double]$IdleHours = 2, [switch]$DryR
   foreach ($w in @(foreach ($root in $Roots) { Get-ChildItem -LiteralPath $root -Directory -Force -ErrorAction SilentlyContinue })) {
     $d = $w.FullName; $key = $d.Replace('\', '/').ToLower()
     if (Test-KitSlotDir $d) { continue }   # pool slots stay (wt release frees them; supervise reaps their leases)
-    if (-not $reg[$key] -and "$(git -C $d rev-parse --path-format=absolute --show-toplevel 2>$null)".Trim().ToLower() -eq $key) { & $addRepo ("$(@(git -C $d worktree list --porcelain 2>$null)[0])" -replace '^worktree ') }
+    if (-not $reg[$key] -and (Test-Path -LiteralPath "$d/.git")) { & $addRepo ("$(@(git -C $d worktree list --porcelain 2>$null)[0])" -replace '^worktree ') }   # a submodule's common dir is no checkout
     $newest = (Get-ChildItem $d -File -Recurse -Depth 3 -Force -ErrorAction SilentlyContinue | Where-Object FullName -notmatch '[\\/](node_modules|\.git|target|build)[\\/]' | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime
     $idleH = ($now - $(if ($newest) { $newest } else { $w.LastWriteTime })).TotalHours; $old = $idleH -ge 24 * $wtDays   # no file (a skeleton): the folder's own time
     if ($who = & $heldBy $d) { & $keep $d "held by $who"; continue }
@@ -952,7 +954,7 @@ function Invoke-KitSweep([string[]]$Roots, [double]$IdleHours = 2, [switch]$DryR
     $leaf = Split-Path $rp -Leaf
     $pr = @(git -C $rp worktree prune -n -v 2>&1 | ForEach-Object { "$_" } | Where-Object { $_.Trim() })
     if ($pr.Count) { & $act 0 'worktree record of a missing folder pruned' "$($pr.Count) in $leaf"; if (-not $DryRun) { git -C $rp worktree prune 2>$null } }
-    $ctx[$rp].out = $null; $del = 0; $keptN = 0
+    $ctx[$rp].out = $null; $ctx[$rp].refs = $null; $ctx[$rp].merged = $null; $del = 0; $keptN = 0
     $brs = @(git -C $rp for-each-ref --format='%(refname:short)' refs/heads 2>$null)
     if (-not (Invoke-GitFetch -Dir $rp)) { $notes += "git fetch failed in $rp`: its branches not swept"; $brs = @() }
     foreach ($b in $brs) {

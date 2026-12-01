@@ -56,8 +56,10 @@ $e0 = $Error.Count; $t = Read-KitText (Join-Path $Dir 'no-such.json'); "missing:
 $cr = Join-Path $Dir 'cr'; $cw = Join-Path $Dir 'cw'; $null = git init -q $cr; $null = git -C $cr -c user.email=t@t -c user.name=t commit -q --allow-empty -m i; $null = git -C $cr worktree add -q $cw 2>&1
 $want = "$(git -C $cw rev-parse --path-format=absolute --git-common-dir)".Trim(); function git { throw 'git started' }
 "common:$((Get-KitCommonDir $cw).TrimEnd('\', '/') -eq [IO.Path]::GetFullPath($want).TrimEnd('\', '/') -and (Get-KitCommonDir $cr) -eq [IO.Path]::GetFullPath("$cr/.git"))"
+$sm = Join-Path $Dir 'sm'; $null = New-Item -ItemType Directory -Force $sm; Set-Content "$sm/.git" "gitdir: ../cr/.git"   # a submodule: gitdir, no commondir
+"submodule:$((Get-KitCommonDir $sm) -eq [IO.Path]::GetFullPath("$cr/.git"))"
 '@
-Expect-Each (Invoke-PsTest 'churn' $churnTest @((Lib), (Kd))) 'churn #: Write-KitAtomic skips same bytes (an old file: time only), a -Volatile-only change moves the file time, a change outside it writes; Read-KitText misses quietly; git probes skip optional locks; a worktree''s common git dir read from .git, no git start' 'same', 'nested', 'volatile', 'changed', 'missing', 'text', 'locks', 'common'
+Expect-Each (Invoke-PsTest 'churn' $churnTest @((Lib), (Kd))) 'churn #: Write-KitAtomic skips same bytes (an old file: time only), a -Volatile-only change moves the file time, a change outside it writes; Read-KitText misses quietly; git probes skip optional locks; a worktree''s common git dir read from .git, no git start' 'same', 'nested', 'volatile', 'changed', 'missing', 'text', 'locks', 'common', 'submodule'
 # K32: cases add on a shared task merges a second agent's goals / env per item; title / change stay first-wins; a repeat adds nothing
 $dtU = Join-Path $k 'skills/crafty/devtools.py'; $sw2 = Join-Path (Kd) 'shared'; New-Item -ItemType Directory -Force $sw2 | Out-Null
 Set-JsonFile "$sw2/a.json" @{ title = 'a'; change = 'ca'; env = 'rm'; plan = @{ unit = 'x' }; checks = @(@{ id = 'S1'; goal = 'g1' }) }
