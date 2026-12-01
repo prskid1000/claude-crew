@@ -57,6 +57,10 @@ ia, ib, ic, iz = flow.impact(di, 'tool.ps1', 2, I), flow.impact(di, 'Invoke-Go',
 lab = lambda rows: ','.join(sorted({x['label'] for x in rows}))
 print('impact=' + '|'.join([ia['matched'], str(len(ia['seeds'])), str({'driver.ps1', 't.tests.ps1'} <= {x['label'] for x in ia['upstream']}), lab(ia['downstream']), ','.join(ia['areas']), ','.join(b['code'] for b in ia['broken']),
     ','.join(c['kind'] for c in ia['cycles']), ib['matched'], lab(ib['upstream']), lab(ib['downstream']), lab(ic['upstream']), lab(ic['downstream']), str(len(iz['seeds'])), str(flow.print_impact(iz))]))
+# the pick's parts (rule-full-near): a JSON line -> its key path (an array of objects adds no key); a verb named as `$Script <verb>`, a python function as name(
+J = '{\n "a": {\n  "list": [\n   {\n    "name": 1,\n    "port": 2\n   }\n  ],\n  "x": 1\n },\n "orgTerms": [\n  "t"\n ]\n}'
+print('pickparts=' + str(flow.json_keys(J, [6, 9, 12]) == {'a.list.port', 'a.x', 'orgTerms'} and flow.part_hit(['crafty.ps1 check', 'cmd'], "$D = 'crafty.ps1'; & $D check -Dir x")
+      and not flow.part_hit(['crafty.ps1 check', 'cmd'], 'check the crafty.ps1 log') and flow.part_hit(['lint()', 'fn'], 'k.lint(1)') and not flow.part_hit(['lint()', 'fn'], 'kitbag.py lint')))
 import hashlib, json, os   # a cache from an older parser (same file text, old key) is dropped, never reused
 cp = os.path.join(sys.argv[2], f'kit-flow-cache-{os.getpid()}.json'); S = {'fp.py': T['fp.py']}
 with open(cp, 'w') as fh: json.dump({'v': flow.VER, 'files': {'fp.py': {'h': hashlib.sha1(S['fp.py'].encode()).hexdigest(), 'p': {'parts': [], 'refs': []}}}}, fh)
@@ -100,6 +104,7 @@ $checks += [ordered]@{
   'flow --impact (fixture): a file = its parts, upstream runners, downstream writes and readers, test areas run + named, the broken ref, its loop; a name; a state file; no match = exit 1' = $res -match 'impact=file\|4\|True\|driver\.ps1,run\.json,t\.tests\.ps1\|named,t\|UNRESOLVED\|scc\|name\|tool\.ps1,tool\.ps1 go\|run\.json\|Invoke-Go\|driver\.ps1,t\.tests\.ps1\|0\|1'
   'verbs from COMMANDS tables and multi-line switch ($__verb) cases resolve (a nested default does not end the scan); an unknown verb or a non-verb table does not' = $res -match 'verbs=a\.ps1 nope,tool\.py json(\s|$)'
   'a skill step moved from SKILL.md to a reference of the same skill resolves; an unknown one stays UNRESOLVED' = $res -match 'refsteps=sk step L9(\s|$)'
+  'the pick: a JSON line maps to its key path (arrays of objects add none); a verb is named as $Script <verb>, a python function as name(' = $res -match 'pickparts=True'
 }
 $fails = 0
 foreach ($c in $checks.GetEnumerator()) { if ($c.Value) { "PASS flow-map: $($c.Key)" } else { "FAIL flow-map: $($c.Key)"; $fails++ } }

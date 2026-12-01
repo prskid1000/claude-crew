@@ -1793,13 +1793,12 @@ def hunk_lines(kit, mb, path):
 
 def json_keys(text, lines):
     """The dotted key paths of a pretty-printed JSON text that hold the given lines (a key's line: that key; an array item: its key)."""
-    want, out, stack, depth = set(lines), set(), [], 0
+    want, out, stack, depth = set(lines), set(), [], 0   # stack: (depth, key); an array adds depth, never a key
     for i, line in enumerate(text.split('\n'), 1):
         m = re.match(r'\s*"([^"]+)"\s*:', line)
-        if m:
-            stack = stack[:max(0, depth - 1)] + [m.group(1)]
+        stack = [(d, k) for d, k in stack if d < depth] + ([(depth, m.group(1))] if m else [])
         if i in want and stack:
-            out.add('.'.join(stack[:depth if m else max(1, depth - 1)]))
+            out.add('.'.join(k for _, k in stack))
         bare = STR.sub('""', line)
         depth += bare.count('{') + bare.count('[') - bare.count('}') - bare.count(']')
     return out

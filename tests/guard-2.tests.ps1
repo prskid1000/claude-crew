@@ -85,6 +85,7 @@ Expect "guard large-writes: bulk generators, shared-DB scratch schemas, big impo
 $ftBad = @(foreach ($ftC in @(@('pwsh -NoProfile -File tests/kit-tests.ps1 -Full', 1, $true), @('pwsh -File tests/kit-tests.ps1 -Set essential', 1, $true), @('pwsh -File tests/kit-tests.ps1 -Area all', 1, $true),
     @('pwsh -File tests/kit-tests.ps1 -Area a,b,c,d,e,f,g,h,i,j,k', 1, $true), @('$env:KIT_TESTS_WIDE = 1; pwsh -File tests/kit-tests.ps1', 1, $true), @('& D:/k/skills/crafty/crafty.ps1 check -Dir api -Step test -AllTests', 1, $true),
     @('pwsh -File tests/kit-tests.ps1 -Area guard,guard-2', 1, $false), @('pwsh -File tests/kit-tests.ps1', 1, $false), @('& D:/k/skills/crafty/crafty.ps1 check -Dir api -Step test -Tests A -Touched', 1, $false),
+    @('git commit -m "fix: kit-tests.ps1 -Full refused"', 1, $false), @('git log -S KIT_TESTS_WIDE --oneline', 1, $false), @('Remove-Item Env:KIT_TESTS_FULL', 1, $false),
     @('pwsh -File tests/kit-tests.ps1 -Full', 0, $false))) {
   $ftJson = @{ tool_name = 'PowerShell'; cwd = $lwk; tool_input = @{ command = $ftC[0] } }; if ($ftC[1]) { $ftJson.agent_id = 'a1b2c3' }
   $ftOut = pwsh @np (Join-Path $lwk 'skills/crafty/crafty.ps1') guard -Json ($ftJson | ConvertTo-Json -Compress) | Out-String
