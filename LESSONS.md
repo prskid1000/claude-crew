@@ -3,7 +3,7 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 (adds the org layer's `org/LESSONS.md` and a personal LESSONS.local.md). Retired lines: `bossy.ps1 learn -History` (git + `.state`). Managed by `bossy.ps1 learn` (`-When -Do -Why`).
 
 ## bossy
-- a testy / buildy run is closed with launch -Done -> let its Learn phase finish first; -Done before it keeps only an auto friction signal, not the agents' lessons (3 runs in 2026-11-27 (testy-deploy3, buildy-site-theme, testy-overnight-silverline)
+- a testy / buildy run is closed with launch -Done -> let its Learn phase finish first; -Done before it keeps only an auto friction signal, not the agents' lessons (3 runs in 2026-11-27 (testy-deploy3, buildy-site-theme, testy-overnight-silverline) (2×)
 - a deploy plan or script whose final JSON you need -> run it in the foreground with a timeout, not as a background task (background run lost the JSON 3x; monitor waited on unsettled output, ENOENT on the task file)
 - supervise flags a SHELL ORPHAN whose owner agent still shows on the board -> check the board row and its last beat before taskkill /T; kill only when the agent is gone (taskkill /T on checky-R2 pid 32160 cut a live agent)
 - A consumer MR waits on producer MRs -> register EVERY producer with `bossy.ps1 track add -MergeAfter '<web>!<iid>><api>!<iid>'` before any merge, read the printed list back, confirm API MRs merged before QA, never merge a consumer by hand (a consumer merged first broke QA). (9×)
@@ -20,6 +20,8 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - Splitting work into agents -> group by AREA (screens / packages), not item count; overlaps and contracts in the brief; ~15 parallel devy; each area its own file prefix and number range; overlap checks list every path any commit touched (net diffs hid overlaps; the memory gate fits ~15). (2×)
 
 ## crafty
+- a handoff WIP commit (wt release) sits in the branch at MR time -> fold it into one wt commit (soft-reset to the base, recommit) before precheck (precheck refused the MR twice in hm-parity-orders)
+- a workflow prompt names you by area id (merge-api) while the board RUN-ID and the worktree lease say devy-<id> -> use the board RUN-ID for CLAUDE_AGENT and every -Agent (wt lease, release, commit, envy deploy) (wt commit and envy deploy refused 4x in hm-parity runs)
 - workflow prompt says a decision ANSWERED -> run decide check first; wait only if PENDING (5x: 8 min wait on a pending ask)
 - [code] wt lease -Scope paths hold {a,b} braces -> list each path without braces until Split-KitList / scope_of split only top-level commas (27 signals: wt commit refused in-area files)
 - a stacked branch base MR was squash-merged -> git rebase --onto origin/<target> <old-base> instead of wt sync (wt sync replays base commits and conflicts)
@@ -71,7 +73,7 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - calling pokey.ps1 in command position (pwsh -Command, stdin heredoc) -> always run pwsh -NoProfile -File <kit>/skills/pokey/pokey.ps1 <verb>  (guard blocked it in 4 tests and each retry cost a round)
 - pokey.ps1 prepare writes run.json title -> keep the title one short sentence (<=20 words) before finalize -Check; prose gate reads it, a tester cannot fix it (finalize -Check failed prose for every item in 5 signals)
 - calling kit scripts from pwsh in a tester run -> use pwsh -NoProfile -File <script> <args>, never -Command, stdin or a bare & script.ps1 (guard blocked -Command and stdin forms and flagged & script.ps1 as a desktop launch (2x)
-- a testy run ends via launch -Done -> finish the Learn phase (record signals) before launch -Done (run stopped before Learn 3x: steps and results lost) (2×)
+- a testy run ends via launch -Done -> finish the Learn phase (record signals) before launch -Done (run stopped before Learn 3x: steps and results lost) (3×)
 - calling a kit script (pokey.ps1 prepare, results patch) from Bash -> pwsh -NoProfile -File <script> <verb> with the JSON in single quotes, or a .ps1 in the run dir that calls it (the guard denies a script in command position, -Command or a heredoc: 13x on 2026-11-19) (3×)
 - results patch carries a row key firstAttempt -> use only keys in testy.js CHECKS_SCHEMA; fold the content into observed (9 refusals and re-runs of patch in one day)
 - finalize -Check -Results results-retry.json on a scoped retry -> check only rows in the retry file; expect docgaps to flag rows it does not cover and publish with the item results.json check instead (3 signals: false doc-check failures on unpublished rows)
@@ -110,6 +112,9 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - A restored snapshot leaves a lane "offline" in adb -> `phoney.ps1 avd reset -Lanes <name> -Level cold` (a warm reset keeps the offline state).
 
 ## kitty
+- a kit verb that takes over 2 min is a workflow STEP -> detach it (tidy prep -Detach: each call returns under guard.fgTimeoutMaxSec, rerun on WAIT) (tidy-10 and tidy-11 prep died in a capped call; its background shell ended with the agent)
+- running devtools.py selftest -> run it only inside the test kit (kit-tests), never from a kit worktree (it called the real tracker (401) before it was stopped)
+- kit-tests' default pick fails kitbag slots or pokey-visual ui-checks while the machine is loaded -> rerun only the failing areas alone before calling it a regression (2 false FAILs, both green alone)
 - editing the head of a one-line if/elseif chain -> read the whole line first; never leave a trailing # comment before elseif (comment hid the mr.list array branch)
 - editing a ps1 or test file with a scripted edit -> use Edit, or write the .py with the Write tool; never a Bash heredoc python; pwsh variables are case-insensitive (`$O` vs `$o`) (heredoc mangled regex backslashes; $o shadowed $O in a test)
 - renaming lanes, slots or other owner-visible names -> ask first (decide ask); keep the bird names (lane-<nn>/slot-<nn> switch without asking was rejected by the owner)
@@ -132,7 +137,6 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - a scripted replace has ONE pair -> write @(,@(a,b)) so PowerShell keeps the pair nested (single pair flattened, every 5 in a file was replaced)
 - changing a status-guard or transition table -> run every -Area that starts tasks open (pokey, qa-config), not only the touched one (QA fixtures broke after a transition-table change)
 - a shell command reads stdin (heredoc ending in cat > /dev/null) -> never run a stdin-reading command; use a timeout or bounded input (blocked 64 min, SHELL STALLED)
-- a full kit suite or pre-push -Full runs while other kittys run suites -> run tests/kit-tests.ps1 -Full yourself first, with a long timeout; never kill a shell by pid (subagents share one claude pid) (pre-push hit the 30 min cap, flaked under load, and one kitty killed another's push shell)
 - kit push runs the full pre-push suite -> use a timeout over 20 min or run it in background; rerun a flaky area (guard-warm, wt-pool) alone before judging (a 590 s timeout killed pre-push (exit 143) and left orphan tests; 3 load-only flakes)
 - Adding a trailing # comment with Edit to a PowerShell one-liner (hash literal, foreach body) -> Put the comment on its own line above the statement (The # swallowed the rest of the line, 4x broken scripts)
 - a kit test reads durable state (.state leases, acks, status cache) or a block moves into a new adapters/*.ps1 -> redirect .state in the harness, clear acks / caches it reads, add new files to harness New-TestKit and each area's list (torn leases, missing files failed tests) (2×)
@@ -140,7 +144,6 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - Working after a push in a merged clean worktree -> run every later command with absolute paths into it, never cd then a command that falls back to the live clone (cleanup swept the worktree: hard failure). (2×)
 - A test string holds a regex -> put it in a here-string or a variable (an unbalanced paren in a single-quoted string inside a double-quoted subexpression does not parse). (2x)
 - Scripted replace pairs in PowerShell -> wrap each concatenation in parentheses (the comma binds tighter than +: @('a', 'b' + 'c') has 3 items). (2×)
-- Profiling a live supervise -> use a scratch copy; back up supervise-state, lock, report and .runtime/work/deploys/plan-cache.json first, restore after (a live profile overwrote them). (1×)
 - Naming a scripted edit helper or a new kit function -> check the name with Get-Command / `git grep 'function <Name>'`, full verb-noun names only (an alias Rd = Remove-Item deleted README.md and lib.ps1; a second Format-KitCell replaced the first). (2x)
 - Writing a file that holds regex or Windows paths -> use the Write tool (Bash heredocs in this harness mangle backslashes). (2x)
 - Editing a CRLF kit file -> the Edit tool, never sed -i from Git Bash (it rewrites LF). (11×)
