@@ -41,7 +41,7 @@ Expect "bench build: an existing set is not rebuilt without -Force, exit 1 ($($b
 # a fake server (GET /v1/models: small-a) and fake clients: right for T1 / W1 / D1, ok flipped for T2, count dropped for T3,
 # T4 sleeps past the timeout, W2 writes a tool call as text; stderr: its args, User-Agent and PID
 $tl = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $tl.Start(); $port = $tl.LocalEndpoint.Port; $tl.Stop()
-$srv = Start-Job { param($p) $hl = [Net.HttpListener]::new(); $hl.Prefixes.Add("http://127.0.0.1:$p/"); $hl.Start(); $end = (Get-Date).AddMinutes(4)
+$srv = Start-Job { param($p) $hl = [Net.HttpListener]::new(); $hl.Prefixes.Add("http://127.0.0.1:$p/"); $hl.Start(); $end = (Get-Date).AddMinutes(20)
   while ((Get-Date) -lt $end) { $ct = $hl.GetContextAsync(); while (-not $ct.Wait(500)) { if ((Get-Date) -ge $end) { break } }; if (-not $ct.IsCompleted) { break }
     $by = [Text.Encoding]::UTF8.GetBytes('{"object":"list","data":[{"id":"small-a"}]}'); $rs = $ct.Result.Response; $rs.ContentType = 'application/json'; $rs.OutputStream.Write($by, 0, $by.Length); $rs.Close() } } -ArgumentList $port
 $pidFile = Join-Path (Kd) 'sleeper.pid'
@@ -62,7 +62,7 @@ $r = if ($in -match 'publish T1') { '{"ok": true, "output": "T1 report https://d
 @{ result = $r; num_turns = 1 } | ConvertTo-Json -Compress
 '@).Replace('PIDFILE', $pidFile) -Encoding utf8
 & $J @{ models = @{ local = @{ baseUrl = "http://127.0.0.1:$port"; defaultModel = 'small-a'; needGB = 0; commands = @{ claude = @($fake) } } } } $cfgFile
-for ($wi = 0; $wi -lt 60; $wi++) { try { $tc = [Net.Sockets.TcpClient]::new('127.0.0.1', $port); $tc.Dispose(); break } catch { Start-Sleep -Milliseconds 250 } }
+$wEnd = (Get-Date).AddSeconds(120); while ((Get-Date) -lt $wEnd) { try { $tc = [Net.Sockets.TcpClient]::new('127.0.0.1', $port); $tc.Dispose(); break } catch { Start-Sleep -Milliseconds 250 } }   # 120 s: a loaded machine starts the job late
 
 $md = Join-Path $k '.state/local-bench/t1/small-a'; $t4 = $byLabel['close:T4'].id; $w1 = $byLabel['nightly sweep'].id
 $r1 = Invoke-TestScript $D local bench run -Set t1 -Model small-a -TimeoutSec 25

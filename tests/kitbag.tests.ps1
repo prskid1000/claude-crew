@@ -219,11 +219,18 @@ Remove-Item "$cd/tests/tools.tests.ps1"
 $env:KIT_TESTS_LOCK_DIR = Join-Path (Kd) 'qlock'; New-Item -ItemType Directory -Force $env:KIT_TESTS_LOCK_DIR | Out-Null; $runnerWas = $env:KIT_TESTS_RUNNER; Remove-Item Env:KIT_TESTS_RUNNER -ErrorAction SilentlyContinue
 $env:KIT_PARAM_KITTESTS_PARALLEL = '3'; $env:KIT_PARAM_SUPERVISE_RAMCLEANUPPCT = '101'; Remove-Item Env:KIT_TESTS_WIDE -ErrorAction SilentlyContinue   # this machine's RAM never forces 1 slot here
 $slotRun = { param([int[]]$Held, [switch]$Wide)
-  Remove-Item "$env:KIT_TESTS_LOCK_DIR/*.holder" -ErrorAction SilentlyContinue
-  $qh = Start-Process $pwshExe -ArgumentList '-NoProfile', '-Command', "`$f = foreach (`$s in $($Held -join ',')) { [IO.File]::Open('$env:KIT_TESTS_LOCK_DIR/run.lock.' + `$s, 'OpenOrCreate', 'ReadWrite', 'None'); 'pid holder' | Set-Content ('$env:KIT_TESTS_LOCK_DIR/run.lock.' + `$s + '.holder') }; Start-Sleep 4" @TkHide -PassThru
-  for ($i = 0; $i -lt 100 -and -not (Test-Path "$env:KIT_TESTS_LOCK_DIR/run.lock.$($Held[-1]).holder"); $i++) { Start-Sleep -Milliseconds 100 }
-  if ($Wide) { $env:KIT_TESTS_WIDE = '1' }; $o = (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Area a).out; Remove-Item Env:KIT_TESTS_WIDE -ErrorAction SilentlyContinue
-  Stop-Process -Id $qh.Id -Force -ErrorAction SilentlyContinue; $qh.WaitForExit(5000) | Out-Null; $o }
+  # by condition, not a 4 s hold (a loaded machine started the runner after the hold ended: no queue, flaky): the holder keeps its
+  # slots until the release file; the runner runs async; release once it printed "queued" (+ 1.5 s) or ended; every wait <= 180 s
+  $qd = $env:KIT_TESTS_LOCK_DIR; Remove-Item "$qd/*.holder", "$qd/release", "$qd/slot-out*.txt" -ErrorAction SilentlyContinue
+  $qh = Start-Process $pwshExe -ArgumentList '-NoProfile', '-Command', "`$f = foreach (`$s in $($Held -join ',')) { [IO.File]::Open('$qd/run.lock.' + `$s, 'OpenOrCreate', 'ReadWrite', 'None'); 'pid holder' | Set-Content ('$qd/run.lock.' + `$s + '.holder') }; `$e = (Get-Date).AddSeconds(300); while (-not (Test-Path '$qd/release') -and (Get-Date) -lt `$e) { Start-Sleep -Milliseconds 100 }" @TkHide -PassThru
+  $qEnd = (Get-Date).AddSeconds(180); while (-not (Test-Path "$qd/run.lock.$($Held[-1]).holder") -and (Get-Date) -lt $qEnd) { Start-Sleep -Milliseconds 100 }
+  if ($Wide) { $env:KIT_TESTS_WIDE = '1' }
+  $qr = Start-Process $pwshExe -ArgumentList '-NoProfile', '-File', "$cd/tests/kit-tests.ps1", '-Area', 'a' -RedirectStandardOutput "$qd/slot-out.txt" -RedirectStandardError "$qd/slot-out-err.txt" @TkHide -PassThru
+  Remove-Item Env:KIT_TESTS_WIDE -ErrorAction SilentlyContinue
+  $qEnd = (Get-Date).AddSeconds(180); while (-not $qr.HasExited -and (Get-Date) -lt $qEnd -and "$(Get-Content "$qd/slot-out.txt" -Raw -ErrorAction SilentlyContinue)" -notmatch 'kit-tests: queued') { Start-Sleep -Milliseconds 200 }
+  if (-not $qr.HasExited) { Start-Sleep -Milliseconds 1500 }; New-Item -ItemType File -Force "$qd/release" | Out-Null
+  $qr.WaitForExit(180000) | Out-Null; $qh.WaitForExit(10000) | Out-Null; Stop-Process -Id $qh.Id, $qr.Id -Force -ErrorAction SilentlyContinue
+  "$(Get-Content "$qd/slot-out.txt" -Raw -ErrorAction SilentlyContinue)$(Get-Content "$qd/slot-out-err.txt" -Raw -ErrorAction SilentlyContinue)" }
 $qTwo = & $slotRun 1; $qFour = & $slotRun 1, 2, 3; $qWide = & $slotRun 4 -Wide
 $env:KIT_TESTS_RUNNER = $runnerWas; Remove-Item Env:KIT_TESTS_LOCK_DIR, Env:KIT_PARAM_KITTESTS_PARALLEL, Env:KIT_PARAM_SUPERVISE_RAMCLEANUPPCT
 $env:KIT_TESTS_WIDE = $wideWas; $env:KIT_TESTS_FULL = $fullWas

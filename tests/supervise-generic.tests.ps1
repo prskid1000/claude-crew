@@ -218,8 +218,12 @@ Expect "waste guards: one supervise beat over 500 QA runs + 3000-row logs <= 200
 # (by design: usage.result.json and live-steps.json -Volatile move their time, a background job's .out / .err are its new run, the API ledger its late calls)
 $wsnap = { @(Get-ChildItem -LiteralPath $k -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match '[\\/](\.runtime|\.state)[\\/]' -and $_.FullName -notmatch '[\\/]background[\\/]|usage\.result\.json$|live-steps\.json$|supervise-api\.txt$' } |
   ForEach-Object { [pscustomobject]@{ f = $_.FullName.Substring($k.Length); t = $_.LastWriteTimeUtc.Ticks; h = (Get-FileHash -LiteralPath $_.FullName -Algorithm MD5).Hash } }) }
+# a run's background children (budget -Usage) end first: under load one finished after the snapshot and touched a 5 min old
+# usage.cold.json (Write-KitAtomic's freshness touch), flaky; wait for that condition, up to 180 s
+$wbg = { $wEnd = (Get-Date).AddSeconds(180); foreach ($bj in @(Get-ChildItem (TkPath $k background) -Filter '*.json' -ErrorAction SilentlyContinue)) { $bjr = try { Get-Content $bj.FullName -Raw | ConvertFrom-Json } catch { $null }
+    while ($bjr.pid -and (Get-Date) -lt $wEnd -and (Get-Process -Id $bjr.pid -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 200 } } }
 $wsame = foreach ($wrun in { $null = & $pwshExe -NoProfile -File $O supervise -Json 2>$null }, { $null = & $pwshExe -NoProfile -File $O learn -Stats 2>$null }, { $null = & $py -X utf8 (Join-Path $k 'skills/bossy/kitbag.py') release 2>$null }) {
-  & $wrun; Start-Sleep -Milliseconds 1100; $wa = @{}; foreach ($x in & $wsnap) { $wa[$x.f] = $x }; & $wrun
+  & $wbg; & $wrun; & $wbg; Start-Sleep -Milliseconds 1100; $wa = @{}; foreach ($x in & $wsnap) { $wa[$x.f] = $x }; & $wrun; & $wbg
   foreach ($y in & $wsnap) { $x = $wa[$y.f]; if ($x -and $x.t -ne $y.t -and $x.h -eq $y.h) { $y.f } } }
 Expect "waste guards: a second supervise / learn -Stats / release on the same input rewrites no file with the same bytes ($($wsame -join ', '))" (-not @($wsame).Count)
 # QA parents index (owner decision 2026-11-18): a [Bug] under the parent of a 20-day-old run (no run.json in the 7-day scan) still
@@ -238,7 +242,8 @@ $a2 = & $act $args[0]
 Expect-Each (Invoke-PsTest 'qaparents' $qpt @($O)) 'QA parents index: #' @('old', 'cached') -Show 8
 # builds per agent (owner 2026-11-18 "why were so many builds needed?"): today's count, build-min, failed per owner in a table
 # card, QA seat leases aside; over gate.buildsPerHour in the last hour -> one WATCH BUILDS per owner
-$bpo = & { . $O; $n = Get-Date; $dd = Join-Path (Get-KitPath audit -Create) $n.ToString('yyyy-MM-dd'); New-Item -ItemType Directory -Force $dd | Out-Null
+# a fixed clock (today 12:00): run 00:00-00:31 the 30 min of builds crossed midnight and "today" lost some (flaky)
+$bpo = & { . $O; $n = (Get-Date).Date.AddHours(12); $dd = Join-Path (Get-KitPath audit -Create) $n.ToString('yyyy-MM-dd'); New-Item -ItemType Directory -Force $dd | Out-Null
   $bl = @(1..10 | ForEach-Object { @{ at = $n.AddMinutes(-3 * $_).ToString('o'); event = 'end'; kind = 'maven-test'; owner = 'w1'; project = 'svc-x/api'; sec = 120; waitSec = 0; code = [int]($_ -le 2) } }) +
     @(@{ at = $n.AddMinutes(-4).ToString('o'); event = 'end'; kind = 'maven'; owner = 'w2'; project = 'svc-x/api'; sec = 60; waitSec = 0; code = 0 }) +
     @(1..12 | ForEach-Object { @{ at = $n.AddMinutes(-2 * $_).ToString('o'); event = 'end'; kind = 'other'; owner = 'test:T1'; project = 'kit/work/qa-seats'; sec = 0; waitSec = 0; code = 0 } })

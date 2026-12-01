@@ -10,6 +10,7 @@ $k = New-TestKit lm; $D = Join-Path $k 'skills/crafty/crafty.ps1'; $cfgFile = Jo
 $env:LM_TEST_TOKEN = 'tok-' + [guid]::NewGuid().ToString('N')   # a value the output must never show
 $lmCfg = @{ baseUrl = 'http://127.0.0.1:9/'; token = 'env:LM_TEST_TOKEN'; defaultModel = 'small-a'; forbiddenModels = @('big-*-mtp'); env = @{ BASH_MAX_TIMEOUT_MS = $null; EXTRA_FLAG = '1' } }
 & $J @{ models = @{ local = $lmCfg } } $cfgFile
+$env:CLAUDE_GATE_KEEP_FREE_GB = '0'   # parallel runs left < floor + need free: REFUSED: RAM hid the checks after it (flaky); the RAM cases set their own floor
 
 $pc = Invoke-TestScript $D local claude -Print -Json
 $pj = try { $pc.out | ConvertFrom-Json } catch { $null }
@@ -27,19 +28,21 @@ $fb = @(@{ a = @('-Model', 'small-a', '--', '--model', 'big-1-mtp') }, @{ a = @(
 Expect "local: no way past the forbidden list: -Model before --, --fallback-model, an inherited ANTHROPIC_*_MODEL ($($fb -join ' '))" (($fb -join ' ') -eq '1:big-1-mtp 1:big-2-mtp 1:big-4-mtp')
 $litCfg = $lmCfg.Clone(); $litCfg.token = 'literal-' + $env:LM_TEST_TOKEN; & $J @{ models = @{ local = $litCfg } } $cfgFile; $lt = Invoke-TestScript $D local status; $lp = Invoke-TestScript $D local claude -Print; & $J @{ models = @{ local = $lmCfg } } $cfgFile
 Expect "local: a token value put in models.local.token is never printed (status, -Print)" ($lt.out -notmatch [regex]::Escape($env:LM_TEST_TOKEN) -and $lp.out -notmatch [regex]::Escape($env:LM_TEST_TOKEN) -and $lt.out -match 'a value, ignored')
-$env:CLAUDE_GATE_KEEP_FREE_GB = '99999'; $rm = Invoke-TestScript $D local claude; Remove-Item Env:CLAUDE_GATE_KEEP_FREE_GB
+$env:CLAUDE_GATE_KEEP_FREE_GB = '99999'; $rm = Invoke-TestScript $D local claude; $env:CLAUDE_GATE_KEEP_FREE_GB = '0'
 Expect "local: RAM short of need + floor refused before any start, exit 1 ($($rm.code))" ($rm.code -eq 1 -and $rm.out -match 'REFUSED: RAM .* 99999 GB floor')
 $dn = Invoke-TestScript $D local claude
 Expect "local: no server at the base URL refused, exit 1 ($($dn.code))" ($dn.code -eq 1 -and $dn.out -match 'REFUSED: no local model server at http://127\.0\.0\.1:9')
 
 # a fake server: GET /v1/models lists small-a and a forbidden id; a fake client prints its env and exits 3 (the verb: 13)
 $tl = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $tl.Start(); $port = $tl.LocalEndpoint.Port; $tl.Stop()
-$srv = Start-Job { param($p) $hl = [Net.HttpListener]::new(); $hl.Prefixes.Add("http://127.0.0.1:$p/"); $hl.Start(); $end = (Get-Date).AddMinutes(3)
+$srv = Start-Job { param($p) $hl = [Net.HttpListener]::new(); $hl.Prefixes.Add("http://127.0.0.1:$p/"); $hl.Start(); $end = (Get-Date).AddMinutes(20)
   while ((Get-Date) -lt $end) { $ct = $hl.GetContextAsync(); while (-not $ct.Wait(500)) { if ((Get-Date) -ge $end) { break } }; if (-not $ct.IsCompleted) { break }
     $by = [Text.Encoding]::UTF8.GetBytes('{"object":"list","data":[{"id":"small-a"},{"id":"big-27b-mtp"}]}'); $rs = $ct.Result.Response; $rs.ContentType = 'application/json'; $rs.OutputStream.Write($by, 0, $by.Length); $rs.Close() } } -ArgumentList $port
 $fake = Join-Path (Kd) 'fakeclaude.ps1'; Set-Content $fake "`"BASE=`$env:ANTHROPIC_BASE_URL MODEL=`$env:ANTHROPIC_MODEL ARGS=`$(`$args -join ' ') IN=`$(@(`$input) -join '')`"; exit 3" -Encoding utf8
 $lmCfg.baseUrl = "http://127.0.0.1:$port"; $lmCfg.commands = @{ claude = @($fake) }; & $J @{ models = @{ local = $lmCfg } } $cfgFile
-for ($wi = 0; $wi -lt 60; $wi++) { try { $tc = [Net.Sockets.TcpClient]::new('127.0.0.1', $port); $tc.Dispose(); break } catch { Start-Sleep -Milliseconds 250 } }   # the job's listener is up
+# the job's listener is up (a 3 min server outlived by a loaded run: "no local model server", flaky; now 20 min, stopped at the end)
+$lmUp = { param($p) $wEnd = (Get-Date).AddSeconds(120); while ((Get-Date) -lt $wEnd) { try { $tc = [Net.Sockets.TcpClient]::new('127.0.0.1', $p); $tc.Dispose(); return $true } catch { Start-Sleep -Milliseconds 250 } }; $false }
+if (-not (& $lmUp $port)) { "SKIP local: the fake model server on 127.0.0.1:$port did not listen within 120 s: server, seat and runOn cases not run"; Stop-Job $srv -ErrorAction SilentlyContinue; Remove-Item Env:LM_TEST_TOKEN, Env:CLAUDE_GATE_KEEP_FREE_GB; Remove-TestKit $k; Complete-Tests }
 $st = Invoke-TestScript $D local status
 Expect "local: status names the served and the forbidden ids ($($st.out.Trim() -replace '\s+', ' '))" ($st.code -eq 0 -and $st.out -match 'up, serves small-a, big-27b-mtp \(forbidden: big-27b-mtp\)' -and $st.out -match 'seats: 0/2' -and $st.out -notmatch [regex]::Escape($env:LM_TEST_TOKEN))
 $ns = Invoke-TestScript $D local claude -Model other-1
@@ -56,15 +59,15 @@ $rst = pwsh -NoProfile -Command "`$null = & '$D' local claude -PromptFile '$pf' 
 Expect "local: run in the caller's own pwsh (& crafty.ps1), the client's env is gone after it ($rst)" ("$rst" -eq 'rc=13 base=[] tool=[]')
 # a model already in memory needs no new RAM (GET /v1/models/active); another model, or a server without that route, still does; a schema run keeps StructuredOutput in the crew agent's tools
 $tl2 = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $tl2.Start(); $port2 = $tl2.LocalEndpoint.Port; $tl2.Stop()
-$actF = Join-Path (Kd) 'active.json'; $srv2 = Start-Job { param($p, $af) $hl = [Net.HttpListener]::new(); $hl.Prefixes.Add("http://127.0.0.1:$p/"); $hl.Start(); $end = (Get-Date).AddMinutes(3)
+$actF = Join-Path (Kd) 'active.json'; $srv2 = Start-Job { param($p, $af) $hl = [Net.HttpListener]::new(); $hl.Prefixes.Add("http://127.0.0.1:$p/"); $hl.Start(); $end = (Get-Date).AddMinutes(20)
   while ((Get-Date) -lt $end) { $ct = $hl.GetContextAsync(); while (-not $ct.Wait(500)) { if ((Get-Date) -ge $end) { break } }; if (-not $ct.IsCompleted) { break }
     $js = if ($ct.Result.Request.Url.AbsolutePath -eq '/v1/models/active') { if (Test-Path $af) { Get-Content $af -Raw } else { '' } } else { '{"object":"list","data":[{"id":"small-a"},{"id":"small-b"}]}' }
     $rs = $ct.Result.Response; if (-not $js) { $rs.StatusCode = 404; $js = '{}' }; $by = [Text.Encoding]::UTF8.GetBytes($js); $rs.ContentType = 'application/json'; $rs.OutputStream.Write($by, 0, $by.Length); $rs.Close() } } -ArgumentList $port2, $actF
-for ($wi = 0; $wi -lt 60; $wi++) { try { $tc = [Net.Sockets.TcpClient]::new('127.0.0.1', $port2); $tc.Dispose(); break } catch { Start-Sleep -Milliseconds 250 } }
+if (-not (& $lmUp $port2)) { "SKIP local: the second fake model server on 127.0.0.1:$port2 did not listen within 120 s: resident-model cases not run" }
 $lmCfg.baseUrl = "http://127.0.0.1:$port2"; & $J @{ models = @{ local = $lmCfg } } $cfgFile; $env:CLAUDE_GATE_KEEP_FREE_GB = '99999'
 Set-Content $actF '{"alive":true,"active_model":"small-a"}'; $rr = Invoke-TestScript $D local claude -Model small-a -PromptFile $pf; $ro = Invoke-TestScript $D local claude -Model small-b -PromptFile $pf; $rs2 = Invoke-TestScript $D local status
 Set-Content $actF '{"alive":true,"active_model":"big-x-mtp"}'; $rf = Invoke-TestScript $D local claude; Set-Content $actF '{"alive":false,"active_model":"small-a"}'; $rl = Invoke-TestScript $D local claude -PromptFile $pf; Remove-Item $actF; $r4 = Invoke-TestScript $D local claude -PromptFile $pf
-Remove-Item Env:CLAUDE_GATE_KEEP_FREE_GB; $lmCfg.baseUrl = "http://127.0.0.1:$port"; & $J @{ models = @{ local = $lmCfg } } $cfgFile
+$env:CLAUDE_GATE_KEEP_FREE_GB = '0'; $lmCfg.baseUrl = "http://127.0.0.1:$port"; & $J @{ models = @{ local = $lmCfg } } $cfgFile
 Expect "local: RAM short but the requested model is resident: the client starts (exit 13), another model is still refused, status says resident ($($rr.code) $($ro.code))" ($rr.code -eq 13 -and $rr.out -match 'MODEL=small-a' -and $ro.code -eq 1 -and $ro.out -match 'REFUSED: RAM' -and $rs2.out -match 'a model is resident')
 Expect "local: a forbidden resident model, a model not alive and a server without the route do not skip the RAM need ($($rf.code) $($rl.code) $($r4.code))" (@($rf, $rl, $r4 | Where-Object { $_.code -eq 1 -and $_.out -match 'REFUSED: RAM' }).Count -eq 3)
 $scf = Join-Path (Kd) 'schema.json'; Set-Content $scf '{"type":"object"}' -Encoding utf8; $ra = Invoke-TestScript $D local claude -PromptFile $pf -SchemaFile $scf -AgentType steppy
@@ -160,5 +163,5 @@ out = []; kitbag.runon_lint(k, kitbag.manifest(sys.argv[1]), lambda c, w, m: out
 $roLn = @(python -X utf8 $roPy $src 2>&1) -join "`n"
 Expect "lint RUNON: an unknown unit, a missing one, a bad value, a step label no unit declares, also a runStep label ($($roLn -replace '\s+', ' '))" ($roLn -match 'RUNON .*"devy@typo" is no run unit' -and $roLn -match 'misses unit "devy@fix"' -and $roLn -match '"revy@mr" = "maybe"' -and $roLn -match 'workflows/x\.js:1.*step unit devy:zzz' -and $roLn -match 'workflows/x\.js:2.*step unit steppy:newstep')
 Stop-Job $srv -ErrorAction SilentlyContinue; Remove-Job $srv -Force -ErrorAction SilentlyContinue
-Remove-Item Env:LM_TEST_TOKEN; Remove-TestKit $k
+Remove-Item Env:LM_TEST_TOKEN, Env:CLAUDE_GATE_KEEP_FREE_GB; Remove-TestKit $k
 Complete-Tests

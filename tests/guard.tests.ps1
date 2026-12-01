@@ -233,6 +233,7 @@ $ms = 'Git Bash'
 if ($IsWindows) { $cases += @(@('B', 'node a.mjs /d/x/o.png; ./skills/crafty/devtools.py m', 'rw', 'node a.mjs D:/x/o.png; python -X utf8 ./skills/crafty/devtools.py m'),
   @('B', 'node a.mjs /api/x; node b.mjs /api/y', 'rw', 'MSYS_NO_PATHCONV=1 node a.mjs /api/x; MSYS_NO_PATHCONV=1 node b.mjs /api/y'),
   @('B', 'echo "node a.mjs /api/x"; node a.mjs /api/x', 'rw', 'echo "node a.mjs /api/x"; MSYS_NO_PATHCONV=1 node a.mjs /api/x'),
+  @('B', "git grep -nE 'Mapping\(`"/orders/{id}/x' src; git log --grep=/api/y; git log origin/main -- a/b", 'rw', "MSYS_NO_PATHCONV=1 git grep -nE 'Mapping\(`"/orders/{id}/x' src; MSYS_NO_PATHCONV=1 git log --grep=/api/y; git log origin/main -- a/b"),
   @('B', 'git commit -m "note: was /d/x/a.png"; node a.mjs /d/x/a.png', $true, $ms)) }
 else { $cases += , @(@('B', 'python3 x.py /Users/someone/a.txt /tmp/b.txt; node a.mjs /d/x/o.png', $false, $ms)) }
 $cr = Join-Path (Get-KitPath agents -Create) 'guard-selftest/crlf'; New-Item -ItemType Directory -Force "$cr/skills/crafty" | Out-Null; git init -q $cr   # tracked CRLF, tracked LF, untracked CRLF

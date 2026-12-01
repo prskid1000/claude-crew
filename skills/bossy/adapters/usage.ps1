@@ -3,8 +3,8 @@ usage.ps1 (core): tokens, cost and time per run, step, role and model for the su
 budget -Usage; budget handoffs and their successors; dot-sourced by bossy.ps1 (skills/bossy/adapters/).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L10 usage · L405 context · L735 waste (owner 2026-11-23 · L805 split · L879 budget · L951 handoffs · L993 limits ·
-  L1012 workflow config · L1056 dead runs
+Sections: L10 usage · L405 context · L735 waste (owner 2026-11-23 · L805 split · L879 budget · L951 handoffs · L1000 limits ·
+  L1019 workflow config · L1063 dead runs
 #>
 #Requires -Version 7
 # ---- usage: tokens, cost, time per run, step, role, model (Statistics "Usage"); transcripts parsed incrementally, cached
@@ -976,6 +976,13 @@ function Get-KitHandoffDone($Ho, $Rows, $Tr, [string]$Except = '') {
   $nx = @($Rows | Where-Object { $_.session -ne $Ho.session -and $_.session -ne $Except -and $Ho.subject -and $_.type -eq $Ho.type -and "$($_.subject)" -eq "$($Ho.subject)" -and $_.joined -and [datetime]$_.joined -gt [datetime]$Ho.beat -and [datetime]$_.joined -lt ([datetime]$Ho.beat).AddHours(6) } | Sort-Object joined)
   if ($nx.Count) { return "$($nx[0].agent) continued" }
   $wts = @(@($Ho.worktrees) | Where-Object { $_ })
+  # a lineage heir that finished (supervise kept kitty-launches open after kitty-git-starts, run kitty-git-2, pushed it all): a later agent
+  # of its type, joined within 6 h, with run or name = this one's + -<n>, a shared worktree or the same items, left without a handoff of its own
+  $hoIts = @($its | Sort-Object) -join ','
+  $lin = @($Rows | Where-Object { $_.session -ne $Ho.session -and $_.session -ne $Except -and $_.type -eq $Ho.type -and $_.status -eq 'left' -and -not $_.handoffBrief -and $_.joined -and [datetime]$_.joined -gt [datetime]$Ho.beat -and [datetime]$_.joined -lt ([datetime]$Ho.beat).AddHours(6) -and (
+        ($Ho.run -and "$($_.run)" -match "^$([regex]::Escape($Ho.run))-\d+$") -or "$($_.agent)" -match "^$([regex]::Escape($Ho.agent))-\d+$" -or @(@($_.worktrees) | Where-Object { $_ -and $_ -in $wts }).Count -or
+        ($hoIts -and (@("$($_.items)" -split '[,\s]+' | Where-Object { $_ } | Sort-Object) -join ',') -eq $hoIts)) } | Sort-Object joined)
+  if ($lin.Count) { return "$($lin[0].agent) ($($lin[0].run)) reported" }
   if ($Ho.type -eq 'kitty' -and $Ho.run -and $wts.Count -and -not @($wts | Where-Object { Test-Path -LiteralPath $_ }).Count -and -not "$(git -C $KitConf.Kit branch --list --no-merged origin/main "kit/$($Ho.run)" 2>$null)".Trim()) { return "kit/$($Ho.run) landed" }
   ''
 }
