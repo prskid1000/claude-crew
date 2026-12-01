@@ -197,6 +197,7 @@ import json; p = k.dir + '/' + kb.PARAMS_JSON; r = json.load(open(p, encoding='u
 print('zero:' + str(len(kb.literal_warns(k, True))))
 r['params'].update({'x.waitSec': 'config default=5 unit=s', 'y.port': 'config tier=behaviour default=1', 'z.n': 'quantile tier=counter default=3'}); json.dump(r, open(p, 'w', encoding='utf-8'))
 out = []; kb.params_lint(k, lambda c, w, m: out.append(c + ' ' + m.split(':')[0])); print('norule:' + '|'.join(sorted(o for o in out if 'NORULE' in o)) + ':' + str(len(kb.nosrc_warns(k))))
+[r['params'].pop(x) for x in ('x.waitSec', 'y.port', 'z.n')]; json.dump(r, open(p, 'w', encoding='utf-8'))   # later checks see the kit's own keys
 open(kb.kit_path('param-state', True), 'w').write('{"byKey": {"supervise.stuckMinutes": {"_": {"value": 7}}}, "pins": {"idle.graceMinutes|": {"value": 9}}}')
 kb.run([sys.executable, '-c', 'pass'], param='audit.authTimeoutSec'); kb.run([sys.executable, '-c', 'exit(3)'], param='audit.probeTimeoutSec')
 print('pyobs:' + ','.join(sorted(json.loads(x).get('key') for x in open(kb.log_file('params'), encoding='utf-8') if 'audit.' in x)))
@@ -207,6 +208,7 @@ $plf = Join-Path (Kd) 'pl.py'; Set-Content $plf $pl; $lr = @(& $py -X utf8 $plf 
 Expect "lint: an unregistered key, a literal other than the registry default ($(@($lr -match '^lint:') -join ' '))" ($lr -contains 'lint:PARAM-DEFAULT a.ps1:1|PARAM-UNREG a.ps1:1')
 Expect "lint: tunable literals WARN over the baseline; --ratchet records them; a new one warns again ($(@($lr -match '^(warn|ratchet|again):') -join ' '))" ($lr -contains 'warn:a.ps1 1 tunable literal(s)|b.py 2 tunable literal(s)|c.mjs 1 tunable literal(s)' -and $lr -contains 'ratchet:0' -and $lr -contains 'again:b.py' -and $lr -contains 'zero:3')
 $nr = node --input-type=module -e "import { kitParam } from '$("$k/skills/crafty/kit-config.mjs" -replace '\\', '/' -replace '^([A-Za-z]):', 'file:///$1:')'; console.log([kitParam('$($k -replace '\\', '/')', 'supervise.stuckMinutes'), kitParam('$($k -replace '\\', '/')', 'idle.graceMinutes')].join(','))" 2>&1
+Remove-Item "$k/.state/params.json" -ErrorAction SilentlyContinue   # later checks start without these values
 Expect "lint PARAM-NORULE: a numeric config key without tier=behaviour, a learned one without src; learned values and pins reach python and node readers ($(@($lr -match '^(norule|read):')) node $nr)" ($lr -contains 'norule:PARAM-NORULE x.waitSec|PARAM-NORULE z.n:1' -and $lr -contains 'read:7.0,9.0,20.0' -and $lr -contains 'pyobs:audit.authTimeoutSec' -and "$nr" -eq '7,9')
 $qr = Join-Path (Kd) 'qg'; foreach ($x in 'A1', 'B1') { $null = New-Item -ItemType Directory -Force "$qr/r1/$x", "$qr/r0"; '{}' | Set-Content "$qr/r1/$x/results.json" }; 'r' | Set-Content "$qr/r1/A1/report.md"
 $qg = pwsh -NoProfile -Command ". '$O'; Get-KitQaRunGap '$qr/r1'; Get-KitQaRunGap '$qr/r0'"

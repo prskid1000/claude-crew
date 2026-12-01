@@ -97,6 +97,7 @@ if ($IsWindows) {
 # learned params: shadowDays 3, heartbeat pinned; KIT_NOW = fake clock
 $pk = Join-Path (Kd) 'pk/.claude/skills/crafty'; New-Item -ItemType Directory -Force $pk, "$pk/../bossy", "$pk/adapters" | Out-Null; Copy-Item (Lib), "$k/skills/crafty/kit.example.json" $pk; Copy-Item "$k/skills/bossy/params.registry.json" "$pk/../bossy"
 Copy-Item "$k/skills/crafty/adapters/process-gates.ps1" "$pk/adapters"   # Read-KitLog's Get-KitLogLines
+New-Item -ItemType Directory -Force "$pk/../bossy/adapters" | Out-Null; Copy-Item "$k/skills/bossy/adapters/outcomes.ps1" "$pk/../bossy/adapters"   # the param verbs
 & $J @{ params = @{ shadowDays = 3 }; supervise = @{ heartbeatMinutes = 12 } } "$pk/kit.local.json"
 $pr = Invoke-PsTest params @'
 . $args[0]; . (Join-Path (Split-Path (Split-Path $args[0])) 'bossy/adapters/outcomes.ps1'); $t = [datetime]'2026-01-01T08:00'; $fl = @()   # + the param verbs
