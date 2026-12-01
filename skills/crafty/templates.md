@@ -5,8 +5,7 @@ Copy a section, fill the `<...>` parts; which step fills which: the using skill'
 ## Writing standards (every artefact the kit reads or writes)
 Rules: AGENTS.md "Writing"; every limit is a ceiling. `skills/bossy/kitbag.py prose --kind <kind> <file>` measures a text (exit 1 =
 findings); the generators (`devtools.py mr/comment/finish`, `crafty.ps1 wt commit`, `bossy.ps1 bugbrief/decide`,
-`pokey.ps1 finalize`) run it, print findings, never truncate; fix by rewriting (fitted, nothing cut: `mr` joins bullets over
-a cap into the last, `finalize -FixNames` moves a long note's full text to an evidence file). Listed `##` sections: always,
+`pokey.ps1 finalize`) run it, print findings, never truncate; fix by rewriting. Listed `##` sections: always,
 in order, never empty or bare "none": `n/a — <why>` (prose; `devtools.py doc` / `finish` refuse a doc without).
 Limits: `Nw` words · `Nl` lines · `Nch` line width · `Nsw` words per sentence · `Nb` bullets · `each:` per `##` section ·
 `<Section>:` that section (`_` for a space) · `prose:` without table rows (cells: their own kind) and image lines. Required facts: `link` URL / MR / PR ref · `id` task or check id · `path` file or `file:line` ·
@@ -61,6 +60,12 @@ Layout: the renderer (`**Specs:**` links each task's spec); `name` titles it, `r
 Split (owner 2026-11-25): areas only for disjoint files that run in parallel, else one item and one MR per repo per task; render
 refuses two areas sharing a glob (unless `overlaps` names it) and a same-repo `dependsOn` chain on one task.
 
+## buildy.js args
+`.args.json`: the spec's fields + `brief` (required), `agents[].kind|branch|debate: { item, question, options, owner }`,
+`debateModels`, `resume` + `config` (`bossy.ps1 recover`), `complex`, `phases`, `learn` (+ `'auto'`), `batch` (areas per run), `runtimeDir`, `run`, `argsFile`,
+`steps: { '<setting key>': <value> }` (class b: + `stepsDecision`; class c: refused).
+Returns: outcome, `{ resumedDone }` / `{ refused, batch | taskGaps, next }` / `{ spikeOpen, next }`.
+
 ## Spec
 Rendered, never hand-written: `devtools.py spec write <task|subject> <spec.json>` (`spec --help`; sections per kind:
 `spec template <kind>`); one per task (its Spec line) or a subject spec tasks link (`spec link`). S-ids (`S<n>`, never
@@ -72,9 +77,8 @@ tasks; a draft spec refuses the wave brief.
 `bossy.ps1 bugbrief -Task <id>` writes it (failed checks, evidence, repos), added to the wave brief:
 ```markdown
 1. Read the bug: crafty.ps1 tracker view <id> + comments (the QA comment lists failed and untested checks).
-2. Investigate before any edit (crafty step 2): reproduce LOCALLY (envy SKILL.md "Debug locally": the checks' steps, logs, DB
-   state, debugger -> `repro` case; not reproducible locally -> say why, reproduce on the test env); read the logic, its history
-   and tests (disabled too), trace callers, screens and the tester's path -> the impact map.
+2. Investigate before any edit (crafty step 2): reproduce LOCALLY (envy "Debug locally" -> `repro` case; not reproducible
+   locally -> say why, reproduce on the test env) -> the impact map.
 3. Classify each check: real bug (root cause + regression test red before, green after) · stale deploy (name the missing commit)
    · expected (cite the decision) · config/data (what to set where).
 4. Fix, then re-run the same reproduction as the first local check; then the full testing goals.
@@ -84,9 +88,8 @@ tasks; a draft spec refuses the wave brief.
 ## Resume brief
 Rendered, never hand-written: `bossy.ps1 recover` (crash) or, at a budget HANDOFF, `crafty.ps1 checkpoint -Agent <id> -Run <run>
 -Step <last done> -Next <step> -Notes '<one line>' -Brief <the path HANDOFF names>` (Done table with evidence and worktree @ head,
-Open: worktrees, leases, pending decisions, Notes). The next agent joins with the same id + `-Resume` (TAKEOVER), leases
-each branch again (`crafty.ps1 wt lease -Branch <b>`: the slot that has it) + `wt status`, reads the task and its MRs;
-files changing under it: stop, report.
+Open: worktrees, leases, pending decisions, Notes). The next agent joins with the same id + `-Resume` (TAKEOVER), then
+`wt lease -Branch <b>` + `wt status`, reads the task and its MRs; files changing under it: stop, report.
 `<run>.resume.md`: per area, done (skip) / missing (run) steps, MRs, tracker, doc.
 
 ## Test cases (goals file, AI doc, human doc)
@@ -111,8 +114,8 @@ One spec renders the MR title (`mrTitleFormat`), body (Summary, Changes, How tes
 (`commitFormat` subject + change bullets + trailers): `devtools.py mr <wt> --spec mr.json`, `crafty.ps1 wt commit -Dir <wt>
 -Spec mr.json`; `devtools.py render mr-title|mr-body|commit mr.json` reads it first. Local env row: the loop checkpoint
 (`checkpoint -Step loop -Evidence`) unless `localEnv`; testing doc lines: `devtools.py finish` (`builtin:testingDocs`: merge refuses without).
-Limits (`devtools.py mr` refuses more): body 260 words, **max 3 bullets per section** (`changes` 3; `risks` 1, +
-`limits` + `afterDeploy`; Links 9), Summary 40 words; title 90 chars; commit subject 72 chars, lines 100 chars.
+Limits (`devtools.py mr` refuses more): rows mr-title, mr-body, commit above; **max 3 bullets per section** (`risks` 1 +
+`limits` + `afterDeploy`).
 ```json
 { "task": "<id>", "type": "feat|fix|refactor", "scope": "", "change": "<subject>", "code": "<item code>", "repo": "", "summary": "<one-line goal and outcome>",
   "changes": [{ "text": "<behaviour change, user terms>", "technical": "<files / endpoints / migrations>" }],
@@ -122,8 +125,8 @@ Limits (`devtools.py mr` refuses more): body 260 words, **max 3 bullets per sect
 ```
 
 ## Comment refs
-MR and task refs in a comment or MR body: full URLs (MR: `[repo!n](<url>)`, host `mr.url`). Kit comments, one per kind, edited: QA
-result (MR URLs: Items); doc links: crafty "Tracker".
+MR and task refs in a comment or MR body: full URLs (MR: `[repo!n](<url>)`, host `mr.url`). Kit comments: one per kind,
+edited (QA result: MR URLs in Items; doc links: crafty "Tracker").
 
 ## Decision request
 `bossy.ps1 decide ask` writes it to the contracts file; structured options feed the question tools (bossy E4).
