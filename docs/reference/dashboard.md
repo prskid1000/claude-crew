@@ -77,8 +77,13 @@ hidden; tone-coloured text is mixed toward the foreground (WCAG AA in both theme
 - kit internals (folded): Tuning: Settings = a tile map of key groups (width = keys, sage = changed this week, a source strip; a
   tap opens the group as a full row: a tile per key, colour = learned / shadow / local / default, the value inside, changed in 7
   days outlined), keys changed in 7 days as a key + scope x day heatmap (latest change first; a cell = old→new, up slate, down
-  plum, →default = a reset; the value now on the right; full key and reason in the tooltip), the rows as TSV on a tap; no
-  settings server (owner 2026-12-01): `kitbag.py settings set|reset` writes a key to its layer (`kitbag_settings.py` header). No parity panel (owner 2026-11-24): parity stays internal (`kitbag.py
+  plum, →default = a reset; the value now on the right; full key and reason in the tooltip), the rows as TSV on a tap.
+  Settings edit in place (owner 2026-12-01, no server): every catalog key (`kitbag.py settings dash`), facet chips (layer,
+  audience, kind, class, state); a value cell opens a control row (toggle, segmented, dropdown, number + unit, duration, chips,
+  text, JSON; Save, Cancel, Reset to default, save-to layer); locks, class c and secrets stay read-only with the reason; a
+  learned key shows its rule, source, window, clamp and "learning: collecting". Save signs a file with the page's token (24 h)
+  into `.runtime/settings-inbox` (File System Access, asked once) or downloads it; `supervise -AutoFix` applies it (inbox, then
+  `supervise.downloadsDir`), the row says pending, applied or refused: why (`kitbag_settings.py` header). No parity panel (owner 2026-11-24): parity stays internal (`kitbag.py
   parity`).
 
 

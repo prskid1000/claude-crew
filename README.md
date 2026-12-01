@@ -85,7 +85,7 @@ Their skills: `bossy` (coordinate), `crafty` (build), `envy` (local env), `phone
 | Stop safely before a power off | `bossy.ps1 pause -All`, then `bossy.ps1 pause -Status` |
 | Go on after a pause or a crash | `bossy.ps1 resume -All` |
 | Check this machine's setup | `bossy.ps1 setup -Check` |
-| Change settings | `kitbag.py settings set <key> <value>` |
+| Change settings | the dashboard's Settings section (click a value), or `kitbag.py settings set <key> <value>` |
 | Clean up old files and branches | `bossy.ps1 cleanup -DryRun`, then without `-DryRun` |
 | See the whole kit as a map | `kitbag.py flow --html [out.html]` (default `.runtime/cache/kit-flow.html`) |
 
@@ -102,8 +102,10 @@ Settings come in layers; a later layer wins:
 Which layer won: `kitbag.py settings explain <key>`; for rules: `kitbag.py rules`.
 Org layer setup: [SETUP.md](SETUP.md#org-layer).
 
-**Change a key:** `kitbag.py settings set <key> <value> [--layer personal|machine|org]` checks the value and writes it to its
-layer (`reset` removes it); no settings server. The dashboard's Settings section lists every key. Every key and its default:
+**Change a key:** in the dashboard's Settings section, click a value: a control for its type opens; Save writes a signed
+edits file to `<kit>/.runtime/settings-inbox` (Edge / Chrome ask for that folder once; other browsers download it) and the
+next `supervise -AutoFix` sweep applies it to the key's layer. Chips filter by layer, audience, kind, class and state. From a
+shell: `kitbag.py settings set <key> <value> [--layer personal|machine|org]`. Every key and its default:
 [configuration](docs/reference/configuration.md).
 
 ## Safety in short

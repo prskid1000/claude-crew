@@ -6,7 +6,9 @@ settings one", facets and a control per type).
   python -X utf8 skills/bossy/kitbag.py settings explain <key> [--kind k] [--repo r] [--json]   # each layer's value and the winner (any config key)
   python -X utf8 skills/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--layer personal|machine|org] [--decision <id>] [--why "<text>"]
   python -X utf8 skills/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--layer personal|machine|org] [--why "<text>"]
-  python -X utf8 skills/bossy/kitbag.py settings open           # no server (owner 2026-12-01): prints where to view and change keys
+  python -X utf8 skills/bossy/kitbag.py settings dash --json     # the dashboard's Settings data: rows, facets, controls, the page's edit token, edit statuses
+  python -X utf8 skills/bossy/kitbag.py settings edits [--apply]  # signed edits files waiting (inbox, then Downloads); --apply: each through set (supervise -AutoFix)
+  python -X utf8 skills/bossy/kitbag.py settings open           # no server (owner 2026-12-01): prints where to edit
 
 Keys: every entry of steps.registry.json, params.registry.json and kit.example.json (steps.registry.json _facets: maps, ordered,
 skip). Facets: audience and kind (_facets rules, lint STEP-META), layer (each layer setting it; the winner), class, state (changed,
@@ -18,10 +20,15 @@ secret; a class b key off needs --decision <id> (the owner's own dashboard edit 
 org (org/kit.org.json, committed and pushed to the org repo's origin on gitHost, never a kit remote; person-keyed keys refused).
 Each write: a lock, a .bak copy (bak_name; org: git is the backup), the key set in place (order, _readme, indent kept), an atomic
 replace, one params-changes line (at, key, ctx, from, to, why, who, via). Learned tunables also: bossy.ps1 param pin|unpin|reset.
+Dashboard edits (owner 2026-12-01, no server): each page build embeds tok = HMAC(.state machine key, build|exp), 24 h; a Save writes
+kit-settings-edits-<id>.json {id, build, exp, tok, body, sig = HMAC(tok, id|body)} to <runtime>/settings-inbox (File System Access) or
+the Downloads folder (supervise.downloadsDir; no API); edits --apply checks token, signature, expiry and replay, applies each edit as
+the owner's click (via ui), deletes the file and keeps a status per key (.state edits.json, with the key); a bad file moves to
+settings-inbox/rejected with a WATCH.
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L28 catalog · L221 rows · L345 check · L390 write
+Sections: L35 catalog · L228 rows · L352 check · L397 write · L508 edits
 """
-import datetime, json, os, re, sys
+import datetime, json, os, re, sys, time
 import os.path as osp
 from fnmatch import fnmatchcase
 
@@ -498,6 +505,161 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
     return 0, msg + (f'; {shadow} ({osp.basename(layer_file(shadow))}) still sets it and wins' if shadow and not (kind or repo) else '') + (f'; {note}' if note else ''), old
 
 
+# ---- edits: the dashboard edits (owner 2026-12-01, no server); the page embeds an HMAC token; a save writes a signed edits file to the inbox
+EDIT_GLOB = re.compile(r'^kit-settings-edits-[\w.-]+\.json$')
+
+
+def _edit_secret():
+    """The per-machine signing key (.state, never in a page); made on first use."""
+    st = _edits_state()
+    s = str(st.get('key') or '')
+    if len(s) < 64:
+        import secrets
+        s = secrets.token_hex(32)
+        _save_edits_state(st.get('keys') or {}, list(st.get('ids') or []), s)
+    return s
+
+
+def _hmac(key, msg):
+    import hashlib, hmac
+    return hmac.new(key.encode('utf-8'), msg.encode('utf-8'), hashlib.sha256).hexdigest()
+
+
+def edit_token(build, exp):
+    """The page's token: HMAC(machine key, build|exp); a file carries build, exp, tok and sig = HMAC(tok, body)."""
+    return _hmac(_edit_secret(), f'{build}|{exp}')
+
+
+def edit_dirs():
+    """Where saves land: the inbox (File System Access), then the Downloads fallback (supervise.downloadsDir, else ~/Downloads)."""
+    dl = str((resolve_config(config_layers(KIT_DIR)).get('supervise') or {}).get('downloadsDir') or '') or osp.join(osp.expanduser('~'), 'Downloads')
+    return [kit_path('settings-inbox', create=True), dl]
+
+
+def _edits_state():
+    p = kit_path('settings-edits')
+    return (load_json(p)[0] or {}) if osp.isfile(p) else {}
+
+
+def check_edit_file(doc, now=None, seen=()):
+    """'' when a parsed edits file is signed by this machine (sig covers id and body), unexpired and new, else why not."""
+    import hmac
+    now = now or time.time()
+    if not isinstance(doc, dict) or not all(isinstance(doc.get(k), str) for k in ('id', 'build', 'tok', 'body', 'sig')) \
+            or not isinstance(doc.get('exp'), int) or isinstance(doc.get('exp'), bool):
+        return 'not a settings edits file (id, build, exp, tok, body, sig)'
+    if not hmac.compare_digest(doc['tok'], edit_token(doc['build'], doc['exp'])):
+        return 'unsigned: its token is not this machine\'s'
+    if not hmac.compare_digest(doc['sig'], _hmac(doc['tok'], f'{doc["id"]}|{doc["body"]}')):
+        return 'tampered: its id or body does not match its signature'
+    if doc['exp'] < now:
+        return 'stale: its page token expired'
+    if doc['id'] in seen:
+        return 'replayed: this file id was applied already'
+    return ''
+
+
+def _edit_bad(e):
+    """'' when one edit has the shape set_setting takes: a key, a value (none for a reset), a plain kind / repo name."""
+    if not isinstance(e, dict) or not isinstance(e.get('key'), str) or not isinstance(e.get('reset', False), bool):
+        return 'not {key, value | reset: true}'
+    if not e.get('reset') and e.get('value') is None:
+        return f'{e["key"]}: no value (a reset says reset: true)'
+    for f in ('kind', 'repo', 'layer'):
+        if e.get(f) is not None and not (isinstance(e[f], str) and re.match(r'^[\w-]*$', e[f])):
+            return f'{e["key"]}: {f} {json.dumps(e[f])[:40]} is not a plain name'
+    return ''
+
+
+def _save_edits_state(keys, seen, key=None):
+    key, p = key or _edit_secret(), kit_path('settings-edits', create=True)
+    with locked(p):
+        with open(p + '.tmp', 'w', encoding='utf-8') as fh:
+            json.dump({'key': key, 'keys': keys, 'ids': seen[-200:]}, fh, ensure_ascii=False)
+        os.replace(p + '.tmp', p)
+
+
+def apply_edits(dirs=None, now=None):
+    """Each signed edits file: every edit through set_setting (via ui = the owner's click), the file deleted, a status per key
+    (saved after each file); a bad file moved aside, its keys marked refused. -> [(level, line)] for the sweep."""
+    import shutil
+    st = _edits_state()
+    keys, seen, out = st.get('keys') or {}, list(st.get('ids') or []), []
+    for d in dirs or edit_dirs():
+        for name in sorted(os.listdir(d)) if osp.isdir(d) else []:
+            f = osp.join(d, name)
+            if not EDIT_GLOB.match(name) or not osp.isfile(f):
+                continue
+            try:
+                doc = json.load(open(f, encoding='utf-8-sig'))
+            except (OSError, ValueError):
+                doc = None
+            bad, edits = check_edit_file(doc, now, seen), []
+            try:
+                edits = json.loads(doc['body']) if isinstance(doc, dict) and isinstance(doc.get('body'), str) else []
+            except ValueError:
+                bad = bad or 'body: not JSON'
+            if not isinstance(edits, list):
+                edits, bad = [], bad or 'body: not a list of edits'
+            bad = bad or next((b for b in map(_edit_bad, edits) if b), '')
+            if bad:
+                rej = osp.join(kit_path('settings-inbox', create=True), 'rejected')
+                os.makedirs(rej, exist_ok=True)
+                aside = osp.join(rej, f'{kit_stamp("file")}-{name}')
+                try:
+                    shutil.move(f, aside)   # Downloads may sit on another drive
+                except OSError:
+                    aside = f
+                for e in edits if not bad.startswith(('not a settings', 'unsigned', 'tampered', 'replayed')) else []:   # only a signed file's keys
+                    if isinstance(e, dict) and isinstance(e.get('key'), str):
+                        keys[e['key']] = {'status': 'refused', 'at': kit_stamp(), 'why': f'file ignored: {bad}', 'id': str((doc or {}).get('id', ''))}
+                out.append(('WATCH', f'settings edits file {name} ignored ({bad}); moved to {aside}'))
+                _save_edits_state(keys, seen)
+                continue
+            seen.append(doc['id'])
+            for e in edits:
+                try:
+                    rc, msg, _ = set_setting(e['key'], e.get('value'), e.get('kind') or None, e.get('repo') or None, e.get('layer') or None, '',
+                                             str(e.get('why') or 'dashboard edit'), 'ui', e.get('reset') is True)
+                except Exception as x:   # one broken layer file never blocks the rest
+                    rc, msg = 1, f'{e["key"]}: {type(x).__name__}: {x}'[:300]
+                keys[e['key']] = {'status': 'applied' if rc == 0 else 'refused', 'at': kit_stamp(), 'why': '' if rc == 0 else msg, 'id': doc['id']}
+                out.append(('INFO' if rc == 0 else 'WATCH', f'settings edit {"applied" if rc == 0 else "refused"}: {msg}'))
+            try:
+                os.remove(f)
+            except OSError as x:
+                out.append(('WATCH', f'settings edits file {name} applied but not deleted ({x}): delete it by hand (its id is spent)'))
+            _save_edits_state(keys, seen)
+    return out
+
+
+def dash_payload(now=None):
+    """The dashboard's Settings data: compact rows (facets, control, layer, lock reason, param rule), the page token, edit statuses."""
+    import secrets
+    now = int(now or time.time())
+    build, exp = f'{kit_stamp("file")}-{secrets.token_hex(3)}', now + 86400   # no ISO stamp: PowerShell would re-format a date
+    pr = (load_json(osp.join(KIT_DIR, PARAMS_JSON))[0] or {}).get('params') or {}
+    rs = []
+    for r in rows(dead_check=False):
+        sp = pr.get(r['key'])
+        rs.append({'k': r['key'], 'v': r['value'], 'd': r['default'], **{k: v for k, v in (
+            ('ly', r['layer']), ('lys', r['layers']), ('c', r['class']), ('a', r['audience']), ('kd', r['kind']), ('s', r['state']), ('ct', r['control']),
+            ('b', r['base']), ('m', r['modes']), ('mn', r['min']), ('mx', r['max']), ('u', r['unit']), ('lk', r['locked']), ('t', r['target']),
+            ('doc', (r['doc'] or '')[:200]), ('rule', _rule(sp)), ('lt', (r['last'] or {}).get('at'))) if v not in (None, '', [])}})
+    return {'build': build, 'exp': exp, 'tok': edit_token(build, exp), 'inbox': kit_path('settings-inbox', create=True), 'org': org_ready(),
+            'edits': _edits_state().get('keys') or {}, 'rows': rs}
+
+
+def _rule(spec):
+    """A learned param's rule, source, window and clamp (owner rule-data-driven); '' for a fixed one."""
+    if not isinstance(spec, str) or spec.startswith('config'):
+        return ''
+    sp = param_spec(spec)
+    args = ' '.join(f'{k}={v}' for k, v in sp.items() if k not in ('how', 'default', 'unit', 'floor', 'ceil', 'window', 'sample', 'class'))
+    win = sp.get('window') or (f'last {sp["sample"]} samples' if sp.get('sample') else 'all samples')
+    return f'rule {sp.get("how")} {args}'.strip() + f' · source live observations{" (" + sp["class"] + ")" if sp.get("class") else ""} · window {win} · clamp {sp.get("floor", "-")}..{sp.get("ceil", "-")}'
+
+
 # ---- explain
 def explain_text(key, kind=None, repos=()):
     if ((catalog().get(key) or {}).get('entry') or {}).get('secret') or SECRET.search(key):
@@ -524,7 +686,7 @@ def cmd_settings(argv):
     opt = lambda n, d=None: rest[rest.index(n) + 1] if n in rest and rest.index(n) + 1 < len(rest) else d
     many = lambda n: [rest[i + 1] for i, x in enumerate(rest) if x == n and i + 1 < len(rest)]
     repos = many('--repo')
-    pos = [x for i, x in enumerate(rest) if not x.startswith('--') and (i == 0 or not rest[i - 1].startswith('--') or rest[i - 1] in ('--changed', '--json'))]
+    pos = [x for i, x in enumerate(rest) if not x.startswith('--') and (i == 0 or not rest[i - 1].startswith('--') or rest[i - 1] in ('--changed', '--json', '--apply'))]
     if verb == 'list':
         want = {'q': many('--q')}
         for w in many('--where'):
@@ -565,12 +727,26 @@ def cmd_settings(argv):
                                  opt('--decision', ''), opt('--why', ''), 'cli', verb == 'reset')   # ui = the panel's own click only
         print(msg, file=sys.stderr if rc else sys.stdout)
         return rc
+    if verb == 'edits':
+        if '--apply' in rest:
+            for lv, line in apply_edits():
+                print(f'{lv} {line}')
+            return 0
+        for d in edit_dirs():
+            for n in sorted(os.listdir(d)) if osp.isdir(d) else []:
+                if EDIT_GLOB.match(n):
+                    print(osp.join(d, n))
+        return 0
+    if verb == 'dash':
+        print(json.dumps(dash_payload(), ensure_ascii=False, default=str))
+        return 0
     if verb == 'open':
-        print('settings: no server; view keys in the dashboard\'s Settings section (supervise-report.html); change one: kitbag.py settings set <key> <value>')
+        print('settings: no server; edit in the dashboard\'s Settings section (supervise-report.html: click a value, Save; the next '
+              'supervise -AutoFix sweep applies it), or kitbag.py settings set <key> <value>')
         return 0
     print(__doc__.split('\n\n')[1], file=sys.stderr)
     return 2
 
 
 COMMANDS = {'settings': cmd_settings}
-ARGS = {'settings': ({'--changed', '--json'}, {'--group', '--kind', '--repo', '--layer', '--decision', '--why', '--where', '--q'}, False)}
+ARGS = {'settings': ({'--changed', '--json', '--apply'},{'--group', '--kind', '--repo', '--layer', '--decision', '--why', '--where', '--q'}, False)}
