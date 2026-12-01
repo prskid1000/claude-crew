@@ -143,10 +143,10 @@ $pu = & { . (Join-Path $k 'skills/crafty/lib.ps1'); function Get-KitCheckoutName
   $seed = { param($since) Write-KitState $f ([ordered]@{ repos = [ordered]@{ app = [ordered]@{ samples = $smp; used = $usd; shrunk = ''; peaks = [ordered]@{ '2025-11-01' = 5; '2026-01-15' = 1 }; peaksSince = $since } } }) }
   & $seed '2025-11-01'; $sl = @(1..6 | ForEach-Object { [pscustomobject]@{ n = $_; file = (Join-Path (Kd) "none-$_.json") } })
   $r1 = Update-KitPoolUsage 'x' 10 2 $sl $now; $pk = @((Read-KitState $f).repos.app.peaks.Keys) -join ','
-  $null = Update-KitPoolUsage 'x' 10 2 @() $now.AddHours(1) -Shrunk; $r2 = Update-KitPoolUsage 'x' 10 2 $sl $now.AddHours(2); $r3 = Update-KitPoolUsage 'x' 2 2 $sl $now.AddDays(2)
+  $null = Update-KitPoolUsage 'x' 10 2 @() $now.AddHours(1) -Shrunk; $r2 = Update-KitPoolUsage 'x' 10 2 $sl $now.AddHours(2); $r3 = Update-KitPoolUsage 'x' 2 2 $sl $now.AddDays(2); $sc = @((Read-KitState $f).repos.app.samples).Count
   & $seed $now.AddDays(-20).ToString('yyyy-MM-dd'); $r4 = Update-KitPoolUsage 'x' 10 2 $sl $now
   & $seed '2025-11-01'; $env:KIT_PARAM_POOL_SHRINKWINDOWMONTHS = '0'; try { $r5 = Update-KitPoolUsage 'x' 10 2 $sl $now } finally { Remove-Item Env:KIT_PARAM_POOL_SHRINKWINDOWMONTHS }
-  "$($r1.target)|$($r1.drop -join ',')|$pk|$($r2.drop -join ',')|$($r3.target)|$(@((Read-KitState $f).repos.app.samples).Count)|$($r4.drop -join ',')|$($r5.drop -join ',')" }
+  "$($r1.target)|$($r1.drop -join ',')|$pk|$($r2.drop -join ',')|$($r3.target)|$sc|$($r4.drop -join ',')|$($r5.drop -join ',')" }
 Expect "pool: learned warm = p90 + 1 (capped by the pool size); shrink only past peak + warm over 2 months of daily peaks (older peaks pruned), slots unleased the whole window, newest first; none a day after a removal, with under 2 months of data or months 0 ($pu)" ($pu -eq '3|6,5,4,3|2026-01-15,2026-02-10||2|33||')
 # K55: one lane name in shown text (ids kept in paths, logs, branch names and -Json); -Env takes the shown name; ui-check LANE-ID
 $lnt = & { . (Join-Path $k 'skills/crafty/lib.ps1'); $__cfg = [pscustomobject]@{ localEnv = [pscustomobject]@{ envs = [pscustomobject]@{ shop = [pscustomobject]@{ lanes = [pscustomobject]@{ max = 3 } } } } }

@@ -155,7 +155,8 @@ function Get-KitSetting($Key, $Default) { if ($Key -eq 'writes.drives') { [pscus
 $drw = @(Get-KitDiskDayRows ($v | ConvertTo-Json -Depth 8 | ConvertFrom-Json) @() @() | Where-Object { "$($_.n)" -match ' written GB$' })
 "drives:$(($drw.n -join ',') -eq 'C: written GB,M2 written GB' -and (@($drw[0].v)[-2..-1] -join ',') -eq '1.5,2.5' -and $null -eq @($drw[1].v)[-2] -and @($drw[1].v)[-1] -eq 4 -and $drw[0].t -eq '4')"
 # the daily kit write budget: today's kit-owned GB (2.8) at or over writes.kitBudgetGBPerDay -> one ACT with the top writers; under it or 0 -> none
-$bgt = foreach ($bv in '2', '3', '0') { $env:KIT_PARAM_WRITES_KITBUDGETGBPERDAY = $bv; $bf = @(Get-KitWriteBudgetFlag $v); "$($bf.Count):$($bf.level):$($bf.what -match 'WRITE BUDGET: the kit wrote 2\.8 GB today \(budget writes\.kitBudgetGBPerDay 2 GB.*top: .*build x \(kitty\)')" }; Remove-Item Env:KIT_PARAM_WRITES_KITBUDGETGBPERDAY
+$bgRx = 'WRITE BUDGET: the kit wrote 2\.8 GB today \(budget writes\.kitBudgetGBPerDay 2 GB.*top: .*build x \(kitty\)'
+$bgt = foreach ($bv in '2', '3', '0') { $env:KIT_PARAM_WRITES_KITBUDGETGBPERDAY = $bv; $bf = @(Get-KitWriteBudgetFlag $v); "$($bf.Count):$($bf.level):$($bf.what -match $bgRx)" }; Remove-Item Env:KIT_PARAM_WRITES_KITBUDGETGBPERDAY
 "budget:$(($bgt -join ' ') -eq '1:ACT:True 0::False 0::False')"
 '@
 Expect-Each (Invoke-PsTest 'writes' $wrt @($supBossy, (Kd))) 'disk writes per owner: #' @('first', 'soft', 'hard', 'fold', 'unseen', 'over', 'scaled', 'nodisk', 'mixed', 'notkit', 'tracer', 'folders', 'redo', 'owners', 'twomysqld', 'laneini', 'bound', 'labels', 'buckets', 'history', 'view', 'label', 'card', 'drives', 'budget') -Show 8
