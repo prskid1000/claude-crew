@@ -29,9 +29,9 @@ Claude Code reads this file through `CLAUDE.md` (`@AGENTS.md`); edit only here.
   git host, ...: native, or a documented fallback with the same outcome); not done until `kitbag.py parity` passes.
 
 ## Base tools first (hard rule, owner 2026-12-01)
-Bash / PowerShell only run programs (builds, tests, kit scripts, git, CLIs), one short step per call: <= 5 commands, <= 1,500
-chars (kit script calls: commands only); code over 8 lines: Write a file, run it. Guard rule `base-tools` denies the shell
-way (`guard.baseTools`, params `guard.*`). A tool not in your list: ToolSearch `select:<name>`; (proxy): a local model proxy's tool.
+Bash / PowerShell only run programs (builds, tests, kit scripts, git, CLIs): <= 5 commands, <= 1,500 chars per call (kit
+scripts: no char cap); code over 8 lines: Write a file, run it. Guard rule `base-tools` denies the rest (`guard.baseTools`,
+`guard.*`). A tool not in your list: ToolSearch `select:<name>`; (proxy): a local model proxy's tool.
 
 | Job | Tool (proxy) | Never |
 |---|---|---|
@@ -40,7 +40,7 @@ way (`guard.baseTools`, params `guard.*`). A tool not in your list: ToolSearch `
 | change a file (.ipynb: NotebookEdit) | Edit | sed -i, perl -pi, -replace + Set-Content |
 | find files | Glob | find -name, ls -R, Get-ChildItem -Recurse |
 | search content (symbols: LSP) | Grep (its own symbol tools) | grep, rg, findstr, Select-String |
-| read a web page | WebFetch | curl / wget / Invoke-WebRequest GET (not auth APIs) |
+| read a web page | WebFetch | curl / wget GET (not auth APIs) |
 | search the web | WebSearch (its own search) | curl to a search engine |
 | SQL reads | the SQL MCP tool | mysql -e SELECT |
 | wait, poll (long: run_in_background) | Monitor | sleep > 30 s, poll loops, tail -f, timeout > 120 s |
