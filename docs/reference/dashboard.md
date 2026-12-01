@@ -77,9 +77,8 @@ hidden; tone-coloured text is mixed toward the foreground (WCAG AA in both theme
 - kit internals (folded): Tuning: Settings = a tile map of key groups (width = keys, sage = changed this week, a source strip; a
   tap opens the group as a full row: a tile per key, colour = learned / shadow / local / default, the value inside, changed in 7
   days outlined), keys changed in 7 days as a key + scope x day heatmap (latest change first; a cell = old→new, up slate, down
-  plum, →default = a reset; the value now on the right; full key and reason in the tooltip), the rows as TSV on a tap; "Edit
-  settings" opens the Settings panel (`kitbag.py settings open`: every key, multi-select facets, a control per type, saves to
-  personal / machine / org; `kitbag_settings.py` header). No parity panel (owner 2026-11-24): parity stays internal (`kitbag.py
+  plum, →default = a reset; the value now on the right; full key and reason in the tooltip), the rows as TSV on a tap; no
+  settings server (owner 2026-12-01): `kitbag.py settings set|reset` writes a key to its layer (`kitbag_settings.py` header). No parity panel (owner 2026-11-24): parity stays internal (`kitbag.py
   parity`).
 
 

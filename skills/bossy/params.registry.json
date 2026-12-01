@@ -286,8 +286,7 @@
   "localEnv.statusCacheMinutes": "config default=10 unit=min",
   "localEnv.dataBaselineHours": "config default=24 unit=h",
   "kitTests.retryHours": "config default=24 unit=h",
-  "phone.uiDumpRetryMs": "config default=1500 unit=ms",
-  "settings.idleMinutes": "config default=30 unit=min"
+  "phone.uiDumpRetryMs": "config default=1500 unit=ms"
  },
  "_literals": {"skills/bossy/adapters/storage.ps1": 3, "skills/bossy/bossy.ps1": 30, "skills/bossy/kitbag.py": 4, "skills/crafty/crafty.ps1": 7, "skills/crafty/devtools.py": 5, "skills/crafty/lib.ps1": 29, "skills/pokey/browser.mjs": 9, "skills/pokey/pokey.ps1": 3, "workflows/testy.js": 1}
 }
