@@ -583,8 +583,9 @@ def check_defs(kit=None, update=False):
     return probs
 
 
-def send(dest, path, ref, kind):
-    """A destination adapter: formats.destinations.<name> = a command ({file} {id} {kind} {kit}); file / stdout built in."""
+def send(dest, path, ref, kind, code_ok=''):
+    """A destination adapter: formats.destinations.<name> = a command ({file} {id} {kind} {kit}); file / stdout built in; code_ok: the
+    owner's --code-ok, passed on to the kit's own writers (-CodeOk / --code-ok)."""
     if dest in ('file', 'stdout', 'chat'):
         if dest != 'file':
             print(open(path, encoding='utf-8').read())
@@ -593,6 +594,8 @@ def send(dest, path, ref, kind):
     if not tpl:
         raise SystemExit(f'doc: destination {dest!r}: set formats.destinations.{dest} (a command with {{file}} {{id}} {{kind}})')
     argv = [fill(x, {'file': path, 'id': ref, 'kind': kind, 'kit': KIT_DIR}) for x in tpl]
+    if code_ok and dest in DESTINATIONS:
+        argv += ['-CodeOk' if dest == 'tracker-comment' else '--code-ok', code_ok]
     return subprocess.run(argv, timeout=300).returncode
 
 
@@ -710,7 +713,7 @@ def cmd_doc(argv):
         with open(out, 'w', encoding='utf-8', newline='\n') as fh:
             fh.write(text)
     if _opt(rest, '--to') and not (_opt(rest, '--to') in ('chat', 'stdout') and not out):   # chat: the text printed for the reply
-        return send(_opt(rest, '--to'), out or '', _opt(rest, '--id', ''), kind)
+        return send(_opt(rest, '--to'), out or '', _opt(rest, '--id', ''), kind, _opt(rest, '--code-ok') or '')
     if not out:
         print(text)
     return 0

@@ -128,7 +128,7 @@
   "docs.mr.code": { "class": "a", "default": "ref", "modes": ["none", "ref", "block"], "reads": ["skills/bossy/kitbag.py"], "group": "Docs / code", "doc": "target: other MR texts" },
   "docs.chat.code": { "class": "a", "default": "ref", "modes": ["none", "ref", "block"], "reads": ["skills/bossy/kitbag.py"], "group": "Docs / code", "doc": "target: owner chat" },
   "docs.dashboard.code": { "class": "a", "default": "ref", "modes": ["none", "ref", "block"], "reads": ["skills/bossy/kitbag.py"], "group": "Docs / code", "doc": "target: dashboard sections" },
-  "docs.gdoc.code": { "class": "a", "default": "none", "modes": ["none", "ref", "block"], "reads": ["skills/bossy/kitbag.py"], "group": "Docs / code", "doc": "target: other Google Docs" },
+  "docs.gdoc.code": { "class": "a", "default": "ref", "modes": ["none", "ref", "block"], "reads": ["skills/bossy/kitbag.py"], "group": "Docs / code", "doc": "target: other Google Docs" },
   "docs.file.code": { "class": "a", "default": "block", "modes": ["none", "ref", "block"], "reads": ["skills/bossy/kitbag.py"], "group": "Docs / code", "doc": "target: a local file" },
   "docs.diagram": { "class": "a", "default": "image", "modes": ["image", "source"], "reads": ["skills/bossy/kitbag.py"], "group": "Docs / code", "doc": "image: Mermaid / dot rendered (doc diagram) and linked; raw only in a GitLab / GitHub MR" },
   "docs.codeSink": { "class": "a", "default": "attach", "modes": ["none", "attach", "drive"], "reads": ["skills/crafty/adapters/task-items.ps1"], "group": "Docs / code", "doc": "tracker attach: attach = attachment, else Drive; drive = Drive only; none = refused" }
