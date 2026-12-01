@@ -358,10 +358,11 @@ def config_rules(kit, c):
                 out('ASK', 'CONFIG-NEED', f'{dw}.region', 'awsStack deploys need the region')
             s = d.get('ssh')
             if isinstance(s, dict):
+                sk = s.get('key') or get(c, 'deploy.ssh.key')   # ssh.key, else deploy.ssh.key (personal layer)
                 for k in ('host', 'key', 'repoDir', 'appDir'):
-                    if not s.get(k):
-                        out('ASK', 'CONFIG-NEED', f'{dw}.ssh.{k}', 'missing')
-                if s.get('key') and not osp.isfile(osp.expanduser(str(s['key']))):
+                    if not (sk if k == 'key' else s.get(k)):
+                        out('ASK', 'CONFIG-NEED', f'{dw}.ssh.{k}', 'missing (key: ssh.key or deploy.ssh.key in kit.personal.local.json)' if k == 'key' else 'missing')
+                if sk and not osp.isfile(osp.expanduser(str(sk))):
                     out('ACT', 'CONFIG-VALUE', f'{dw}.ssh.key', 'key file not found on this machine')
     le = c.get('localEnv') or {}
     ports = {}
