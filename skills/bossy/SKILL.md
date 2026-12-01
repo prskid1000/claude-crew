@@ -45,7 +45,8 @@ Only these dev paths need you (the workflow handles the rest: `workflows/buildy.
 |---|---|
 | still FAIL after the stronger local round (MRs open, item held) | a follow-up wave, or ask the owner |
 | ENV-FIX or needs decision (that item stops, the others continue) | E4 |
-| held repo (`holdMerge`): MR reviewed, green | the owner's yes (`decide record`), then `devtools.py merge` || dispute / debate (`buildy.js`; `rechy` kind debate) | E4; the owner asks one: `rechy` kind debate (`debate start -Owner`), then `debate ask` |
+| held repo (`holdMerge`): MR reviewed, green | the owner's yes (`decide record`), then `devtools.py merge` |
+| dispute / debate (`buildy.js`; `rechy` kind debate) | E4; the owner asks one: `rechy` kind debate (`debate start -Owner`), then `debate ask` |
 | stopped / restarted (launch record without completion) | E3 |
 
 **Test-only flow** (/testy) and T1-T4: `<kit>/skills/pokey/lead.md` "Coordinator".

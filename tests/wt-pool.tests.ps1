@@ -320,12 +320,19 @@ Expect "pool.total: at the total a lease evicts another repo's free clean slot (
 # revy pass 2 (F2): two repos' leases racing for the last slot of the total (the test holds total.pool so both queue on it): one new slot
 foreach ($tccR in 'pc', 'pd') { git init -q --bare -b main "$ptB/$tccR.git"; git init -q -b main "$ptB/$tccR"; 'a' | Set-Content "$ptB/$tccR/a.txt"; Save-GitRepo "$ptB/$tccR" base; git -C "$ptB/$tccR" remote add origin "$ptB/$tccR.git"; git -C "$ptB/$tccR" push -q origin main 2>$null }
 & $J @{ repos = @(@{ name = 'pc'; checkout = "$ptB/pc"; target = 'main'; poolSize = 2 }, @{ name = 'pd'; checkout = "$ptB/pd"; target = 'main'; poolSize = 2 }); tracker = @{ type = 'none' }; pool = @{ total = 1 } } "$k/skills/crafty/kit.local.json"
-$tccHold = Start-Process $pwshExe "-NoProfile -Command . '$ptD'; Invoke-KitLocked (Join-Path (Get-KitPath wt-slots -Create) 'total.pool') { Start-Sleep 12 }" -PassThru -NoNewWindow
-Start-Sleep 2
+$tccHold = Start-Process $pwshExe "-NoProfile -Command . '$ptD'; Invoke-KitLocked (Join-Path (Get-KitPath wt-slots -Create) 'total.pool') { 'held' | Set-Content '$ptB/held.flag'; Start-Sleep 12 }" -PassThru -NoNewWindow
+$tccW = 0; while (-not (Test-Path "$ptB/held.flag") -and $tccW++ -lt 150) { Start-Sleep -Milliseconds 200 }   # the holder has the lock
 $tccP = foreach ($tccR in 'pc', 'pd') { Start-Process $pwshExe "-NoProfile -File `"$ptD`" wt lease -Repo $tccR -Branch f/$tccR -Agent dev$tccR -WaitMinutes 0" -PassThru -NoNewWindow -RedirectStandardOutput "$ptB/$tccR.out" -RedirectStandardError "$ptB/$tccR.err" }
 $null = $tccHold.WaitForExit(30000); foreach ($tccX in $tccP) { $null = $tccX.WaitForExit(120000) }
 $tccOut = @('pc', 'pd' | ForEach-Object { (Get-Content "$ptB/$_.out", "$ptB/$_.err" -Raw -ErrorAction SilentlyContinue) -join ' ' })
 $tccSlots = @(git -C "$ptB/pc" worktree list).Count + @(git -C "$ptB/pd" worktree list).Count - 2
 Expect "pool.total 1: two repos' concurrent leases make exactly one new slot ($($tccOut -replace '\s+', ' ' -join ' | '))" (@($tccOut | Where-Object { $_ -match 'new slot' }).Count -eq 1 -and $tccSlots -eq 1)
+# revy 2026-12-01: a free slot holding uncommitted work is never evicted, even idle past evictIdleMinutes
+$tdR = if (@(git -C "$ptB/pc" worktree list).Count -gt 1) { 'pc' } else { 'pd' }; $tdO = if ($tdR -eq 'pc') { 'pd' } else { 'pc' }
+$tdSlot = (@(git -C "$ptB/$tdR" worktree list --porcelain) -match '^worktree ' | Select-Object -Skip 1 -First 1) -replace '^worktree ', ''
+$null = pwsh @np $ptD wt release -Agent "dev$tdR" 2>&1; 'wip' | Set-Content "$tdSlot/wip.txt"
+& $J @{ repos = @(@{ name = 'pc'; checkout = "$ptB/pc"; target = 'main'; poolSize = 2 }, @{ name = 'pd'; checkout = "$ptB/pd"; target = 'main'; poolSize = 2 }); tracker = @{ type = 'none' }; pool = @{ total = 1; evictIdleMinutes = 0 } } "$k/skills/crafty/kit.local.json"
+$tdOut = & $ptL $tdO "dev${tdO}2" "f/${tdO}2"
+Expect "pool.total: a free slot with uncommitted work is never evicted, the wait names the cap ($tdOut)" ($tdOut -match 'pool\.total 1 reached' -and (Test-Path "$tdSlot/wip.txt"))
 Remove-TestKit $k
 Complete-Tests
