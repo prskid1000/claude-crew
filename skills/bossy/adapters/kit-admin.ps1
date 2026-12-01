@@ -486,7 +486,7 @@ function Invoke-PreCommit {
     & $py -X utf8 $KitCmd.kitbag tools --write 2>$null | Out-Null
     foreach ($f in @(git -C $root diff --name-only -- 'agents/*' | Where-Object { $_ -notin $dirty })) { git -C $root add -- $f; Write-Host "pre-commit: $f regenerated from the manifest and staged" }
   }
-  $stb = [ordered]@{}; foreach ($l in @(git -C $root -c core.quotepath=off diff --cached --raw --no-renames --no-abbrev)) { if ($l -match '^:\S+ \S+ \S+ (\w+) \w+\t(.+)$') { $stb[$Matches[2]] = $(if ($Matches[1] -match '^0+$') { '' } else { $Matches[1] }) } }
+  $stb = [ordered]@{}; foreach ($l in @(git -C $root -c core.quotepath=off diff --cached --raw --no-renames --no-abbrev)) { if ($l -match '^:\S+ \S+ \S+ (\w+) \w+\t(.+)$') { $stPath = $Matches[2]; $stBlob = $Matches[1]; $stb[$stPath] = $(if ($stBlob -match '^0+$') { '' } else { $stBlob }) } }   # a deletion's inner -match reset $Matches
   $ig = @(Test-KitImpactGate commit $stb)
   if ($ig.Count) { Write-Host 'pre-commit: BLOCKED - impact gate:' -ForegroundColor Red; $ig | ForEach-Object { Write-Host "  $_" }; exit 1 }
   $out = Join-Path (Get-KitTemp) "kit-precommit-$PID.json"
