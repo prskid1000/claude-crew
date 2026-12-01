@@ -8,8 +8,8 @@ Usage: & <kit>/skills/bossy/bossy.ps1 tidy prep · decide rules [-Propose] [-App
 Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/board/*.json, .state/decisions.jsonl. Outputs: outcomes.jsonl,
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
-Sections: L15 outcomes · L127 summary · L297 patterns · L334 rules · L466 retro due · L477 tidy · L598 collisions ·
-  L616 decisions · L666 run end · L716 decision loops · L864 params
+Sections: L15 outcomes · L127 summary · L297 patterns · L334 rules · L466 retro due · L477 tidy · L600 collisions ·
+  L618 decisions · L668 run end · L718 decision loops · L866 params
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -485,18 +485,20 @@ if ($Action -eq 'done') {   # signals up to the prep time count as reviewed
 }
 if ($Action -ne 'prep') { 'usage: tidy prep [-DryRun] [-Json] [-Detach -Run <run>] | tidy done -At <time> [-DryRun]'; exit 2 }
 if ($PrepRun -and $PrepRun -notmatch '^[\w.-]+$') { 'usage: tidy prep -Detach -Run <run> (letters, digits, . _ -)'; exit 2 }
-$pf = if ($PrepRun) { Join-Path (Get-KitPath retros -Create) "prep-$PrepRun" }   # <run>.json: the result line; .lock: the detached prep's pid
+$pf = if ($PrepRun) { Join-Path (Get-KitPath retros -Create) "prep-$PrepRun" }   # <run>.json: the result line
 if ($Detach) {   # a workflow step: prep takes 2-4 min, one call is capped (guard.fgTimeoutMaxSec) and an agent's background shell dies with it (tidy-10, tidy-11)
   if (-not $PrepRun) { 'usage: tidy prep -Detach -Run <run>'; exit 2 }
-  $live = { $lo = try { Read-KitText "$pf.lock" | ConvertFrom-Json } catch { $null }; [bool]($lo -and $lo.pid -and (Test-KitPid $lo.pid $lo.start)) }
-  if (-not (Test-Path -LiteralPath "$pf.json") -and -not (& $live)) {
+  $lk = Join-Path (Get-KitPath retros) 'prep.lock'   # one prep at a time, any run (a retry takes a new run name)
+  $holder = { $lo = try { Read-KitText $lk | ConvertFrom-Json } catch { $null }; if ($lo -and $lo.pid -and (Test-KitPid $lo.pid $lo.start)) { $lo } }
+  if (-not (Test-Path -LiteralPath "$pf.json") -and -not (& $holder)) {
     $pa = @('-NoProfile', '-NonInteractive', '-File', "`"$($KitCmd.orch)`"", 'tidy', 'prep', '-Json', '-Run', $PrepRun) + @(if ($DryRun) { '-DryRun' })
     $pp = if ($KitIsWindows) { Start-Process pwsh -ArgumentList $pa -WindowStyle Hidden -PassThru } else { Start-Process pwsh -ArgumentList $pa -PassThru }
-    Write-KitAtomic "$pf.lock" (@{ pid = $pp.Id; start = (Get-KitPidStart $pp.Id) } | ConvertTo-Json -Compress) }
+    Write-KitAtomic $lk (@{ pid = $pp.Id; start = (Get-KitPidStart $pp.Id); run = $PrepRun } | ConvertTo-Json -Compress) }
   $until = (Get-Date).AddSeconds([double](Get-KitParam 'guard.fgTimeoutMaxSec') - 30)   # returns under the cap: the step reruns it
-  while (-not (Test-Path -LiteralPath "$pf.json") -and (& $live) -and (Get-Date) -lt $until) { Wait-KitPoll 2 }   # poll-ok: a local file, bounded under the cap
+  while (-not (Test-Path -LiteralPath "$pf.json") -and (& $holder) -and (Get-Date) -lt $until) { Wait-KitPoll 2 }   # poll-ok: a local file, bounded under the cap
   if (Test-Path -LiteralPath "$pf.json") { (Read-KitText "$pf.json").Trim(); return }
-  if (& $live) { "WAIT tidy prep $PrepRun still running: run the same command again"; return }
+  $lh = & $holder; $lr = try { (Read-KitText $lk | ConvertFrom-Json).run } catch { '' }
+  if ($lh -or ($lr -and "$lr" -ne $PrepRun)) { "WAIT tidy prep $(if ($lh) { $lh.run } else { $PrepRun }) running: run the same command again"; return }   # another run's prep ended: the next call starts this one
   Stop-KitVerb "tidy prep $PrepRun ended without a result: run bossy.ps1 tidy prep by hand (its error: bossy.ps1 audit -Since 1h)" 1
 }
 $t0 = Get-Date; $since = Get-KitRetroSince; $winDays = [double](Get-KitParam 'tidy.windowDays'); $from = if ($since -gt $t0.AddDays(-$winDays)) { $since } else { $t0.AddDays(-$winDays) }
