@@ -131,7 +131,12 @@ $cP = pwsh @np $D tracker comment $ak $cBody -Kind comment-deploy -ProseOk 'brie
 $cO = pwsh @np $D tracker comment $ak $cBody -Kind comment-deploy -CodeOk 'owner: paste it in' 2>&1 | Out-String; $cOc = $LASTEXITCODE
 $cA = pwsh @np $D tracker attach $ak "$bk/fix.sql" -Text 'The fix:' 2>&1 | Out-String; $cAc = $LASTEXITCODE; $cAu = pwsh @np $D tracker attach $ak 2>&1 | Out-String
 $cKl = "$k/skills/crafty/kit.local.json"; $cKo = if (Test-Path $cKl) { Get-Content -Raw $cKl }; Set-JsonFile $cKl @{ docs = @{ codeSink = 'drive' } }
-$cDr = pwsh @np $D tracker attach $ak "$bk/fix.sql" 2>&1 | Out-String; if ($cKo) { Set-Content $cKl $cKo -NoNewline } else { Remove-Item $cKl }
+$cDr = pwsh @np $D tracker attach $ak "$bk/fix.sql" 2>&1 | Out-String
+# -DryRun smokes the Drive fallback: share + store resolved, nothing uploaded or commented (no gws call)
+Set-JsonFile $cKl @{ docs = @{ codeSink = 'attach' }; reports = @{ type = 'gdocs'; share = 'domain:ex.com' } }; $env:KIT_TRACKER_DRYRUN = '1'
+$cDy = pwsh @np $D tracker attach $ak "$bk/fix.sql" 2>&1 | Out-String; $cDyc = $LASTEXITCODE; Remove-Item Env:KIT_TRACKER_DRYRUN
+Expect "tracker attach dry run: the Drive fallback resolves (gdocs store), nothing uploaded or commented ($cDyc $($cDy.Trim()))" ($cDyc -eq 0 -and $cDy -match "dry run: would attach fix\.sql to $ak via Drive \(dry-run:.*fix\.sql\).*nothing uploaded")
+if ($cKo) { Set-Content $cKl $cKo -NoNewline } else { Remove-Item $cKl }
 Expect "tracker attach, docs.codeSink drive: never shared beyond the org domain (reports.share unset -> refused, an ASK line)" (($cDr -replace '\s+', ' ') -match 'not on Drive: reports\.share is .anyone \(default\).*ASK set reports\.share domain:')
 $cLog = @(& { . (Lib); Read-KitLog calls } | Where-Object { $_.event -eq 'code-override' }).Count
 Expect "tracker comment: a code block refused (none, also with -ProseOk), -CodeOk posts it once and logs it; tracker attach <task> <file> attaches + notes it ($cRc $cPc $cOc $cAc $cLog)" ($cRc -eq 1 -and $cR -match 'code none \(comment-deploy/tracker\): a fenced code block' -and $cR -match 'tracker attach' -and $cPc -eq 1 -and $cOc -eq 0 -and $cLog -ge 1 -and $cAc -eq 0 -and $cA -match 'attached fix\.sql' -and $cAu -match 'usage: tracker attach')

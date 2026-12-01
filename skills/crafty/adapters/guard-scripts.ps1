@@ -189,11 +189,11 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
       # converted (measured 2026-12-02): a leading /x, /x after the first =, /x after a " anywhere (git grep 'Mapping\("/a'); never an arg with a space
       if ($script:GuardWin -and $isBash -and $raw -notmatch 'MSYS_NO_PATHCONV=1|MSYS2_ARG_CONV_EXCL' -and $leaf -match '^(node|python[\d.]*|py|pwsh|powershell|java|javac|mvnw?|mvnd|gradlew?|npx|npm|yarn|pnpm|adb|dotnet|glab|gh|aws|docker|kubectl|curl|ffmpeg|git)$' -and $raw -notmatch 'pokey\.ps1') {   # pokey.ps1 api turns C:/Program Files/Git/x back into /x
         $argsAfter = @($words | Select-Object -Skip ($wi + 1)); $msAt = '(^|^[^=]*=|")/'
-        $bad = @($argsAfter | Where-Object { $_ -match "$msAt(?![/\s]|(tmp|dev|proc|usr|bin|etc|[A-Za-z])(/|$))[\w.@~+-]" -and $_ -notmatch '\s|\*' })
+        $bad = @($argsAfter | Where-Object { $_ -match "$msAt(?![/\s]|(tmp|dev|proc|usr|bin|etc|mingw64|cmd|[A-Za-z])(/|$))[\w.@~+-]" -and $_ -notmatch '\s|\*' })
         if ($bad) {
-          $mount = @($argsAfter | Where-Object { $_ -match "$msAt(tmp|dev|proc|usr|bin|etc)(/|$)" -and $_ -notmatch '\s' }).Count
-          if ($sAt -ge 0 -and -not $mount) { $msIns.Add($sAt); if (-not $msWhy) { $msWhy = "Git Bash would turn $($bad[0]) for $leaf into C:/Program Files/Git$($bad[0] -replace '^--?[\w-]+=', ''): MSYS_NO_PATHCONV=1 keeps it (rule msys-path)" }; continue }
-          return "kit guard: Git Bash rewrites the argument $($bad[0]) for $leaf (a Windows program) into C:/Program Files/Git$($bad[0] -replace '^--?[\w-]+=', '') (MSYS path conversion). Prefix the command with MSYS_NO_PATHCONV=1 (or export MSYS_NO_PATHCONV=1 first), or run it from the PowerShell tool (rule msys-path)." }
+          $mount = @($argsAfter | Where-Object { $_ -match "$msAt(tmp|dev|proc|usr|bin|etc|mingw64|cmd)(/|$)" -and $_ -notmatch '\s' }).Count; $msPart = $bad[0] -replace '^(?:[^=]*=|.*")(?=/)', ''
+          if ($sAt -ge 0 -and -not $mount) { $msIns.Add($sAt); if (-not $msWhy) { $msWhy = "Git Bash would turn $($bad[0]) for $leaf into C:/Program Files/Git$($msPart): MSYS_NO_PATHCONV=1 keeps it (rule msys-path)" }; continue }
+          return "kit guard: Git Bash rewrites the argument $($bad[0]) for $leaf (a Windows program) into C:/Program Files/Git$($msPart) (MSYS path conversion). Prefix the command with MSYS_NO_PATHCONV=1 (or export MSYS_NO_PATHCONV=1 first), or run it from the PowerShell tool (rule msys-path)." }
       }
     }
     # killed waits, Git Bash /tmp (faults: decide wait under timeout, /tmp read by a Windows python)

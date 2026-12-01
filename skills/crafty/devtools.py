@@ -25,12 +25,12 @@
   --run <cells.json> [--run-id <id>] (pokey finalize): each human doc row's Result / Evidence from its checks (newest run decides)
  python -X utf8 devtools.py docgaps --key <task>:testing-doc --run <cells.json> [--run-id <id>]   human doc rows no run covers
  python -X utf8 devtools.py relayout <key|doc url> ...   republish a --key doc with the current layout
- python -X utf8 devtools.py evidence "<name>" [--parent <id>] [--folder <id>] [--files-from <list>] [--key <k>] <file> ...   host evidence files -> JSON
+ python -X utf8 devtools.py evidence "<name>" [--parent <id>] [--folder <id>] [--files-from <list>] [--key <k>] [--dry-run] <file> ...   host evidence files -> JSON (--dry-run: no upload)
  python -X utf8 devtools.py keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L48 config · L104 run · L192 tracker · L382 process · L611 git host · L684 scope · L791 MR · L1010 merge · L1343 docs ·
-  L1577 publish · L2151 render · L2758 spec · L3304 plugins · L3318 selftest · L4059 CLI
+  L1584 publish · L2158 render · L2765 spec · L3311 plugins · L3325 selftest · L4066 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -1555,9 +1555,10 @@ def redact_files(files):
             print(f'[evidence] {os.path.basename(f)}: secrets redacted before upload', file=sys.stderr)
 
 
-def make_evidence(name, files, folder=None, parent=None, key=None):
+def make_evidence(name, files, folder=None, parent=None, key=None, dry=False):
     """Host evidence files -> {folderId, folderLink, label, files}; {} = they stay in the run folder; key: reuse its folder.
-    Store (docs/reference/adapters.md): reports.evidence report (default: the report host) | local | command (reports.evidenceCommand)."""
+    Store (docs/reference/adapters.md): reports.evidence report (default: the report host) | local | command (reports.evidenceCommand).
+    dry: the store resolved and the files checked, nothing redacted or uploaded; links are dry-run:<path>."""
     st = str(RCFG.get('evidence') or 'report').lower()
     ad = ADAPTERS['report'].get(REPORT_TYPE)
     if ad is None and st == 'report':   # evidence stays in the run folder; say why once
@@ -1565,6 +1566,12 @@ def make_evidence(name, files, folder=None, parent=None, key=None):
     fn = {'local': None, 'command': _evidence_command}.get(st, (ad or {}).get('evidence'))
     if not fn:
         return {}
+    if dry:
+        miss = [f for f in files if not os.path.isfile(f)]
+        if miss:
+            raise SystemExit(f'devtools.py evidence --dry-run: no such file {miss[0]}')
+        return {'dryRun': True, 'store': st, 'type': REPORT_TYPE, 'label': name, 'folderId': folder or (_pub_read(key) if key else {}).get('folderId'),
+                'files': {os.path.basename(f): {'link': f'dry-run:{f}'} for f in files}}
     redact_files(files)
     rec = _pub_read(key) if key else {}
     out = fn({'name': name, 'files': files, 'folder': folder or rec.get('folderId'), 'parent': parent})
@@ -4076,7 +4083,7 @@ def _cli():
     ARITY = {'finish': 2, 'mr': 3, 'followups': 2, 'merge': 2, 'doc': 2, 'docgaps': 0, 'relayout': 1, 'evidence': 1, 'selftest': 0}
     FLAGS, opt = {}, {}
     CHECK = cmd == 'mr' and '--check' in a   # the body gates before the push (retro 2026-11-22: 9 mr-body refusals after it)
-    DRY = cmd == 'doc' and '--dry-run' in a   # pokey finalize -Check (tidy-6)
+    DRY = cmd in ('doc', 'evidence') and '--dry-run' in a   # pokey finalize -Check (tidy-6); evidence: tracker attach -DryRun smokes the Drive path
     a = [x for x in a if not (CHECK and x == '--check') and not (DRY and x == '--dry-run')]
     for f in ('--type', '--parent', '--folder', '--files-from', '--key', '--mode', '--label', '--run', '--run-id', '--override', '--code-ok') if cmd in ('doc', 'evidence', 'docgaps') else ('--prose-ok', '--code-ok', '--ai', '--override', '--spec') + (('--scope', '--scope-ok') if cmd == 'mr' else ('--quality-ok',) if cmd == 'finish' else ()) if cmd in ('comment', 'finish', 'mr') else ('--override', '--scope', '--scope-ok', '--no-docs', '--head') if cmd == 'merge' else ():
         if f in a[1:-1]:
@@ -4178,7 +4185,7 @@ def _cli():
             print(relayout(ref))
     elif cmd == 'evidence':
         ff = open(opt['--files-from'], encoding='utf-8-sig').read().splitlines() if opt.get('--files-from') else []   # one path per line: no command-line limit
-        print(json.dumps(make_evidence(a[1], a[2:] + [x for x in ff if x.strip()], opt.get('--folder') or None, opt.get('--parent') or None, opt.get('--key'))))
+        print(json.dumps(make_evidence(a[1], a[2:] + [x for x in ff if x.strip()], opt.get('--folder') or None, opt.get('--parent') or None, opt.get('--key'), dry=DRY)))
 
 
 if __name__ == '__main__':

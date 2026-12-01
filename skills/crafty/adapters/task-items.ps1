@@ -721,15 +721,17 @@ function Assert-KitCode([string]$Kind, [string]$Text, [string]$Target = 'tracker
 }
 # tracker attach <task> <file> [-Text <line>]: docs.codeSink attach (a tracker attachment; Drive when that fails, e.g. storage full) |
 # drive | none; Drive shares only per reports.share domain:<d> (code is never anyone-with-link); the comment links it
+# -DryRun (tracker -DryRun / KIT_TRACKER_DRYRUN=1): the Drive fallback smoked: settings and store resolved, no attachment, upload or comment
 function Send-KitCodeFile([string]$Id, [string]$File, [string]$Text) {
   if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { throw "tracker attach: no such file $File" }
-  $sink = "$(Get-KitStep 'docs.codeSink')"; $leaf = Split-Path $File -Leaf
+  $sink = "$(Get-KitStep 'docs.codeSink')"; $leaf = Split-Path $File -Leaf; $atDry = [bool]$script:__trDry
   if ($sink -eq 'none') { throw "tracker attach refused: docs.codeSink none: keep $leaf in the repo and link it" }
-  if ($sink -eq 'attach' -and (__TrCan attach)) { try { return Add-TrackerAttachment $Id $File $Text } catch { Write-Warning "tracker attach: $leaf not attached ($(__TrShort "$_")): Drive next (docs.codeSink)" } }
+  if ($sink -eq 'attach' -and (__TrCan attach) -and -not $atDry) { try { return Add-TrackerAttachment $Id $File $Text } catch { Write-Warning "tracker attach: $leaf not attached ($(__TrShort "$_")): Drive next (docs.codeSink)" } }
   $sh = "$(Get-KitSetting 'reports.share' '')"; if ($sh -notlike 'domain:?*') { throw "tracker attach: $leaf not on Drive: reports.share is '$(if ($sh) { $sh } else { 'anyone (default)' })'; code is shared only to the org domain: ASK set reports.share domain:<org domain>" }
-  $dv = & (Get-Python) -X utf8 (Join-Path $script:KitLibDir 'devtools.py') evidence "code $Id" (Resolve-Path -LiteralPath $File).Path --type gdocs --key "$($Id):code" 2>&1
+  $dv = & (Get-Python) -X utf8 (Join-Path $script:KitLibDir 'devtools.py') evidence "code $Id" (Resolve-Path -LiteralPath $File).Path --type gdocs --key "$($Id):code" $(if ($atDry) { '--dry-run' }) 2>&1
   $url = try { "$(Get-KitMember (Get-KitMember ("$($dv | Select-Object -Last 1)" | ConvertFrom-Json).files $leaf) 'link')" } catch { '' }
   if (-not $url) { throw "tracker attach: $leaf not on Drive either: $(__TrShort "$dv")" }
+  if ($atDry) { return "dry run: would attach $leaf to $Id via Drive ($url), then comment its link; nothing uploaded" }
   $null = Add-TrackerComment $Id "$(if ($Text) { "$Text " })[$leaf]($url)" 'comment-code'; "attached $leaf to $Id via Drive: $url"
 }
 # tracker images <task>: the description's inline images -> evidence/<task>/<task>-img-<n>.<ext> (vidy, checky, devy read them); the
