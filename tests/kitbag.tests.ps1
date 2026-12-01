@@ -79,8 +79,10 @@ subprocess.run(['git', 'init', '-q', str(rep)]); subprocess.run(['git', '-C', st
 subprocess.run(['git', '-C', str(rep), 'worktree', 'add', '-q', str(lw)], capture_output=True)
 calls = []; real_run = kt.run; kt.run = lambda *a, **kw: (calls.append(a), real_run(*a, **kw))[1]
 mc = [kt.main_clone(str(lw)) for _ in range(3)] + [kt.main_clone(str(rep))]
+ok_files = not calls
+sub = rep / 'sub'; sub.mkdir(); mc += [kt.main_clone(str(sub)), kt.main_clone(str(sub))]   # a subfolder: git once, then cached
 kt.run = real_run
-ok_main = ok_main and {os.path.normcase(x) for x in mc} == {os.path.normcase(str(rep))} and not calls
+ok_main = ok_main and {os.path.normcase(x) for x in mc} == {os.path.normcase(str(rep))} and ok_files and len(calls) == 1
 # lint measures PROSE against the linted kit's templates.md (k.dir), not the script's kit
 src = open(sys.argv[1], encoding='utf-8').read()
 ok_prose = 'writing_standards(k.dir)' in src and 'writing_standards(KIT)' not in src

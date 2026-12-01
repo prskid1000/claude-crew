@@ -25,9 +25,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L43 paths · L140 state · L188 the one name normaliser (owner 2026-11-25) · L367 kitlog · L496 load · L1059 lint ·
-  L1487 lint command · L1801 audit · L1949 registry · L2010 runOn · L2069 tools · L2157 parity · L2798 arch lint · L3119 prose ·
-  L3375 sections · L3507 budget · L3528 migrate · L3737 plugins · L3901 state lint · L4089 main
+Sections: L43 paths · L140 state · L188 the one name normaliser (owner 2026-11-25) · L367 kitlog · L496 load · L1060 lint ·
+  L1488 lint command · L1802 audit · L1950 registry · L2011 runOn · L2070 tools · L2158 parity · L2799 arch lint · L3120 prose ·
+  L3376 sections · L3508 budget · L3529 migrate · L3738 plugins · L3902 state lint · L4090 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -736,7 +736,8 @@ _MAIN_CLONE = {}
 
 def main_clone(d):
     """Main worktree of the repo holding d (d itself if not a linked worktree or git fails); a top folder reads .git, once per process."""
-    key = osp.normcase(osp.abspath(d))
+    d = osp.abspath(d)
+    key = osp.normcase(d)
     if key in _MAIN_CLONE:
         return _MAIN_CLONE[key]
     dot, common = osp.join(d, '.git'), None
