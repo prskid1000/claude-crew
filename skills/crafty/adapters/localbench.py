@@ -34,7 +34,7 @@ derived from the answer the cloud run returned (cloud.json). Nothing runs tools:
 writes a tool call as text scores tool-call-text. Store: <state>/local-bench/<set>/tasks/<id>/ (set) and
 <state>/local-bench/<set>/<model>/ (runs/<id>.json, results.json, score.json); re-running ids overwrites only those ids.
 Transcripts: Claude Code subagent transcripts (the transcript adapter's root, */subagents/**). Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage.
-Sections: L53 store · L105 runon · L242 reply parsing · L287 outcome · L439 build · L590 contract · L672 curate · L879 run
+Sections: L53 store · L105 runon · L242 reply parsing · L287 outcome · L439 build · L590 contract · L672 curate · L882 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, time
 import os.path as osp
@@ -826,7 +826,10 @@ def cmd_curate(a):
         cs = sorted(k['calls'] for k in kp) or [0]
         cuts = (cs[len(cs) // 3], cs[2 * len(cs) // 3])
         took = 0
-        for k in spread(kp, q[(u, t)]):
+        pick = spread(kp, q[(u, t)])
+        for k in pick + [k for k in kp if k not in pick]:   # a transcript two kept sets share: the next one
+            if took >= q[(u, t)]:
+                break
             if k['js'] in seen:
                 continue
             seen.add(k['js'])
