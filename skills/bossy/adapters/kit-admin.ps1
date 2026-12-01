@@ -7,8 +7,8 @@ kit-admin.ps1: kitty's tools in bossy.ps1, dot-sourced by bossy.ps1 (adapters/):
   setup: clones / pulls the org layer, writes rules/org, links org skills into skills/ (Get-KitSetupLinesOrg; README "Org layer")
   setup [-BrowserPolicy [-Undo] [-Clean]]: browsers.chromePolicies -> HKCU policies; model folders left in test profiles (Get-KitSetupLinesBrowser)
 Learn record, -Read and -Show stay in core.
-Sections: L15 learn · L172 health · L181 org layer · L256 browser policy · L300 impact gate · L341 prepush · L413 weekly tests ·
-  L454 state lint · L463 precommit
+Sections: L15 learn · L172 health · L181 org layer · L258 browser policy · L302 impact gate · L343 prepush · L415 weekly tests ·
+  L456 state lint · L465 precommit
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / -Bump or -Fixed matched not exactly one lesson · 2 usage.
 #>
 #Requires -Version 7
@@ -214,13 +214,15 @@ function Update-KitOrgRules([switch]$IfStale) {
 function Get-KitOrgSkillNames { @(Get-ChildItem -LiteralPath (Join-Path $KitConf.OrgDir 'skills') -Directory -ErrorAction SilentlyContinue | Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md') } | ForEach-Object Name | Sort-Object) }
 function Update-KitOrgSkills {
   $sk = Join-Path $KitConf.Kit 'skills'; $org = [IO.Path]::GetFullPath((Join-Path $KitConf.OrgDir 'skills')).TrimEnd('\', '/')
-  foreach ($it in @(Get-ChildItem -LiteralPath $sk -Directory -ErrorAction SilentlyContinue | Where-Object LinkType)) {   # a link left by a skill the org dropped
-    $tg = "$(@($it.Target)[0])"; if ($tg -and $tg.StartsWith($org, [StringComparison]::OrdinalIgnoreCase) -and -not (Test-Path -LiteralPath $tg)) { [IO.Directory]::Delete($it.FullName, $false); "skill $($it.Name): link removed (gone from the org layer)" }
+  $mk = if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }
+  foreach ($it in @(Get-ChildItem -LiteralPath $sk -Force -ErrorAction SilentlyContinue | Where-Object LinkType)) {   # a link left by a skill the org dropped (a broken symlink is no directory: no -Directory)
+    $tg = "$(@($it.Target)[0])"; if ($tg -and $tg.StartsWith($org, [StringComparison]::OrdinalIgnoreCase) -and -not (Test-Path -LiteralPath $tg)) { $it.Delete(); "skill $($it.Name): link removed (gone from the org layer)" }
   }
   foreach ($n in (Get-KitOrgSkillNames)) {
     $lnk = Join-Path $sk $n; $tg = Join-Path $org $n; $it = Get-Item -LiteralPath $lnk -Force -ErrorAction SilentlyContinue
-    if (-not $it) { $null = New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path $lnk -Target $tg; "skill ${n}: linked from the org layer" }
+    if (-not $it) { $null = New-Item -ItemType $mk -Path $lnk -Target $tg; "skill ${n}: linked from the org layer" }
     elseif (-not $it.LinkType) { "skill ${n}: skills/$n is a folder, used instead of the org layer's (delete it to use the shared one)" }
+    elseif ("$(@($it.Target)[0])" -match '[\\/]org[\\/]skills[\\/][^\\/]+[\\/]?$' -and [IO.Path]::GetFullPath("$(@($it.Target)[0])").TrimEnd('\', '/') -ne $tg) { $it.Delete(); $null = New-Item -ItemType $mk -Path $lnk -Target $tg; "skill ${n}: relinked to this org layer" }   # an old org clone's link
   }
 }
 # health: one line when the org layer needs a hand (no network: behind = since the last fetch, health -Fetch fetches it)

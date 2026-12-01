@@ -211,7 +211,7 @@ Expect "org layer: orgTerms of every layer together (lint, pre-push) ($($olPy[3]
 Expect "rules --write: rules/org keeps the front matter, drops the org block a personal rule id replaces, keeps the rest ($($olPy[2]))" ($olPy[2] -eq 'True')
 # org skills (owner 2026-12-01): setup links org/skills/<n> into skills/<n> (Skill tool, kit lint see it); a folder there wins; a link
 # whose org skill is gone is removed, never its content; kitbag counts org skills as local-only router targets
-$osOrg = Join-Path (Kd) 'org-skills'; foreach ($n in 'demo', 'own', 'gone') { New-Item -ItemType Directory -Force "$osOrg/skills/$n" | Out-Null; "---`nname: $n`n---" | Set-Content "$osOrg/skills/$n/SKILL.md" }
+$osOrg = Join-Path (Kd) 'os-a/org'; foreach ($n in 'demo', 'own', 'gone') { New-Item -ItemType Directory -Force "$osOrg/skills/$n" | Out-Null; "---`nname: $n`n---" | Set-Content "$osOrg/skills/$n/SKILL.md" }
 New-Item -ItemType Directory -Force "$k/skills/own" | Out-Null; 'mine' | Set-Content "$k/skills/own/SKILL.md"
 $osF = Join-Path (Kd) 'org-skills.ps1'
 ". '$(Lib)'; . '$src/skills/bossy/adapters/kit-admin.ps1'" + @'
@@ -221,6 +221,10 @@ $osF = Join-Path (Kd) 'org-skills.ps1'
 $env:KIT_ORG_DIR = $osOrg
 $os1 = "$(pwsh @np $osF 2>&1)"; $os2 = "$(pwsh @np $osF 2>&1)"
 Remove-Item -LiteralPath "$osOrg/skills/gone" -Recurse -Force; $os3 = "$(pwsh @np $osF 2>&1)"
+$osOrg2 = Join-Path (Kd) 'os-b/org'; New-Item -ItemType Directory -Force "$osOrg2/skills/demo" | Out-Null; "---`nname: demo`n---`nsecond" | Set-Content "$osOrg2/skills/demo/SKILL.md"
+$env:KIT_ORG_DIR = $osOrg2; $os4 = "$(pwsh @np $osF 2>&1)"; $osRe = "$(Get-Content -LiteralPath "$k/skills/demo/SKILL.md" -Raw)"; $env:KIT_ORG_DIR = $osOrg
+Expect "org skills: a link into another org clone is relinked to this one ($os4)" ($os4 -match 'skill demo: relinked' -and $osRe -match 'second')
+$os5 = "$(pwsh @np $osF 2>&1)"
 $osPy = "$(python -X utf8 -c "import sys; sys.path.insert(0, r'$src/skills/bossy'); import kitbag as kb; k = kb.load(r'$k'); print(','.join(k.org_skills), 'skills/demo' in k.local_only)" 2>&1)"
 Remove-Item Env:KIT_ORG_DIR
 $osDemo = "$(Get-Content -LiteralPath "$k/skills/demo/SKILL.md" -Raw -ErrorAction SilentlyContinue)"; $osOwn = "$(Get-Content -LiteralPath "$k/skills/own/SKILL.md" -Raw)"
