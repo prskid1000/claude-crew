@@ -147,7 +147,7 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - Profiling a live supervise -> use a scratch copy; back up supervise-state, lock, report and .runtime/work/deploys/plan-cache.json first, restore after (a live profile overwrote them). (1×)
 - Naming a scripted edit helper or a new kit function -> check the name with Get-Command / `git grep 'function <Name>'`, full verb-noun names only (an alias Rd = Remove-Item deleted README.md and lib.ps1; a second Format-KitCell replaced the first). (2x)
 - Writing a file that holds regex or Windows paths -> use the Write tool (Bash heredocs in this harness mangle backslashes). (2x)
-- Editing a CRLF kit file -> the Edit tool or pwsh ReadAllText / Replace / WriteAllText, never sed -i from Git Bash (it rewrites LF). (11×)
+- Editing a CRLF kit file -> the Edit tool, never sed -i from Git Bash (it rewrites LF). (11×)
 - Naming a test variable -> never reuse a name of the area file or the harness in any case (q vs Q, $sRc vs $src) (pwsh names are case-insensitive). (3×)
 - Adding agents/<x>.md -> update the router row, reach mentions and manifest in the same commit (pre-commit lint ROUTER-UNROUTED, REACH-MENTION, MANIFEST blocks a lone file). (3x)
 - A local-env test that creates and drops tenants fails once in a parallel kit-tests run -> rerun that area alone before calling it a regression (areas share the machine). (2x)

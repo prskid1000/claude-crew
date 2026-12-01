@@ -9,8 +9,8 @@
 # guard.bashMaxChars, \\ the tool halves, $'\r' inside $(...)). Test-KitScriptEdit (crafty.ps1 guard, file edits): the .ps1 case check.
 # Retired 2026-11-27 (0 hits in 30 d, the tool says it): a PowerShell tool command that does not parse, a missing mvnw / gradlew,
 # .state/tracking.json, illegal Java escapes. Each deny names the fix and its class (script-fault <class>). Rule file-dumps: a
-# whole-file cat / type / Get-Content over the Read caps.
-# Sections: L14 helpers · L96 edits · L108 commands · L171 reads
+# whole-file cat / type / Get-Content over the Read caps. Rule base-tools: a shell command doing a base tool's job (Read, Write, Edit, Glob, ...).
+# Sections: L14 helpers · L96 edits · L109 commands · L172 reads · L192 base tools
 # ---- helpers: bash words, the python shim, Git Bash, parsers
 function Get-KitBashWord([string]$Text, [int]$At) {   # the bash word at $At, quotes removed ($vars kept): @(value, next index); $null = an open quote
   $sb = [Text.StringBuilder]::new(); $i = $At
@@ -95,6 +95,7 @@ function Find-KitPsCaseClash([string]$Text) {   # one variable assigned under tw
 }
 # ---- edits: Write / Edit / MultiEdit content of a work/agents .ps1 (case clash); only new problems count
 function Test-KitScriptEdit([string]$Path, $ToolInput) {
+  if ("$($ToolInput.file_path)" -match '\.ipynb$' -and (Get-KitBaseMode 'notebook') -eq 'on') { return "kit guard: Write / Edit of a notebook breaks its JSON cells: use $(Get-KitBaseTool 'NotebookEdit'), e.g. NotebookEdit notebook_path <file> cell_id <id> new_source <code> (base-tool notebook; AGENTS.md `"Base tools first`")" }
   if (-not $Path -or $Path -notmatch '\.ps1$' -or ($Path -replace '\\', '/') -notmatch '/work/agents/') { return }
   $old = if (Test-Path -LiteralPath $Path -PathType Leaf) { [IO.File]::ReadAllText($Path) } else { '' }
   $new = if ($null -ne $ToolInput.content) { [string]$ToolInput.content } else { $old }
@@ -185,6 +186,145 @@ Register-KitAdapter 'guard' 'file-dumps' @{ check = { param($a)
         $isKit = ($full -replace '\\', '/').StartsWith("$kit/", [StringComparison]::OrdinalIgnoreCase) -and $full -match '\.(md|json|jsonl|log|txt|ya?ml|csv)$'
         $cap = if ($isKit) { $kitCap } else { $anyCap }; $n = 0; $sr = $null   # stops at cap + 1; an undisposed ReadLines kept the file locked in guard_server
         try { $sr = [IO.StreamReader]::new($full); while ($null -ne $sr.ReadLine() -and ++$n -le $cap) { } } catch { continue } finally { if ($sr) { $sr.Dispose() } }
-        if ($cap -and $n -gt $cap) { return "kit guard: $f is over $cap lines: a whole-file cat / type / Get-Content puts all of it in your context (cap $cap lines: guard.$(if ($isKit) { 'kitReadLines (kit docs, run files)' } else { 'readMaxLines' })). Read tool: the top 40 lines (its map; a .md: Grep '^#'), then the range you need (offset / limit); a run's lead notes: pokey.ps1 lead-notes show -RunDir <run> [-Code <code>] [-Last 5]; or pipe to head / grep." }
+        if ($cap -and $n -gt $cap) { return "kit guard: $f is over $cap lines: a whole-file cat / type / Get-Content puts all of it in your context (cap $cap lines: guard.$(if ($isKit) { 'kitReadLines (kit docs, run files)' } else { 'readMaxLines' })). Read tool: the top 40 lines (its map; a .md: Grep '^#'), then the range you need (offset / limit); a run's lead notes: pokey.ps1 lead-notes show -RunDir <run> [-Code <code>] [-Last 5]." }
       }
     } } }
+# ---- base tools: a shell command doing a base tool's job is denied with that tool (owner 2026-12-01, AGENTS.md "Base tools first";
+# 519 commands over 6,500 chars in one session). guard.baseTools.<class>: on (default; lsp: warn) | warn | off; KIT_GUARD_BASETOOLS:
+# every class (tests). Thresholds: guard.* params. A kit script is run (exempt); background shells skip the wait classes.
+$script:KitBaseDeferred = 'WebFetch', 'WebSearch', 'NotebookEdit', 'LSP', 'Monitor', 'TaskStop'
+function Get-KitBaseMode([string]$Class) {
+  if ($env:KIT_GUARD_BASETOOLS) { return "$env:KIT_GUARD_BASETOOLS" }
+  $m = "$(Get-KitSetting "guard.baseTools.$Class" '')"; if ($m -in 'on', 'warn', 'off') { $m } elseif ($Class -eq 'lsp') { 'warn' } else { 'on' }
+}
+function Get-KitBaseTool([string]$Tool) {   # the tool's name here: a local model proxy (ANTHROPIC_BASE_URL on loopback) may serve its own (guard.baseTools.local.<Tool>)
+  if ("$env:ANTHROPIC_BASE_URL" -match '^https?://(localhost|127\.[\d.]+|\[::1\])(:|/|$)' -and ($own = "$(Get-KitSetting "guard.baseTools.local.$Tool" '')")) { return $own }
+  if ($Tool -eq 'SQL') { return 'the read-only SQL MCP tool (ToolSearch query "sql")' }
+  if ($Tool -in $script:KitBaseDeferred) { "$Tool (not in your tools: ToolSearch select:$Tool)" } else { $Tool }
+}
+function Split-KitShellStatements([string]$Text, [string]$Tool) {   # statements (; && || & newline), each an array of its pipeline's commands (|)
+  $out = [Collections.Generic.List[object]]::new(); $cmds = [Collections.Generic.List[string]]::new(); $sb = [Text.StringBuilder]::new(); $q = ''; $bash = $Tool -eq 'Bash'; $piped = $false
+  $endCmd = { $t = $sb.ToString().Trim(); [void]$sb.Clear(); if ($t) { $cmds.Add($t) } }
+  $endSt = { & $endCmd; if ($cmds.Count) { $out.Add($cmds.ToArray()) }; $cmds.Clear() }
+  for ($i = 0; $i -lt $Text.Length; $i++) {
+    $ch = $Text[$i]; $nx = if ($i + 1 -lt $Text.Length) { $Text[$i + 1] } else { [char]0 }
+    if ($q) { if ($q -eq '"' -and (($bash -and $ch -eq '\') -or (-not $bash -and $ch -eq '`'))) { [void]$sb.Append($ch).Append($nx); $i++; continue }; if ($ch -eq $q) { $q = '' }; [void]$sb.Append($ch); continue }
+    if ($ch -eq "'" -or $ch -eq '"') { $q = $ch; [void]$sb.Append($ch); continue }
+    if (($bash -and $ch -eq '\') -or (-not $bash -and $ch -eq '`')) { if ($nx -ne "`n" -and $nx -ne "`r") { [void]$sb.Append($ch).Append($nx) }; $i++; continue }   # an escape, or a line continuation
+    if ($ch -eq '#' -and ($sb.Length -eq 0 -or [char]::IsWhiteSpace($sb[$sb.Length - 1]))) { while ($i + 1 -lt $Text.Length -and $Text[$i + 1] -ne "`n") { $i++ }; continue }
+    $last = if ($sb.Length) { $sb[$sb.Length - 1] } else { [char]0 }
+    if ($ch -eq '|') { if ($nx -eq '|') { & $endSt; $i++; $piped = $false; continue }; if ($last -eq '>') { [void]$sb.Append($ch); continue }; & $endCmd; if ($nx -eq '&') { $i++ }; $piped = $true; continue }
+    if ($ch -eq '&') {
+      if ($nx -eq '&') { & $endSt; $i++; $piped = $false; continue }
+      if ($nx -eq '>' -or $last -eq '>' -or $last -eq '<' -or (-not $bash -and -not $sb.ToString().Trim())) { [void]$sb.Append($ch); continue }   # 2>&1, &>, PowerShell's call operator
+      & $endSt; $piped = $false; continue }
+    if ($ch -eq "`r") { continue }
+    if ($ch -eq ';' -or $ch -eq "`n") { if ($ch -eq "`n" -and $piped -and -not $sb.ToString().Trim()) { continue }; & $endSt; $piped = $false; continue }
+    [void]$sb.Append($ch); if (-not [char]::IsWhiteSpace($ch)) { $piped = $false }
+  }
+  & $endSt; , $out.ToArray()
+}
+Register-KitAdapter 'guard' 'base-tools' @{ check = { param($a)
+    $hook = $a.hook; $tool = "$($hook.tool_name)"; if ($tool -notin 'Bash', 'PowerShell') { return }
+    $raw = "$($a.raw)"; $ti = $hook.tool_input; $bg = $ti.run_in_background -eq $true; $bash = $tool -eq 'Bash'
+    $notes = [Collections.Generic.List[string]]::new(); $hit = @{ deny = $null }
+    $say = { param($class, $what, $use, $eg) if ($hit.deny) { return }; $mode = Get-KitBaseMode $class; if ($mode -eq 'off') { return }
+      $msg = "kit guard: $what`: use $use, e.g. $eg (base-tool $class; AGENTS.md `"Base tools first`")"; if ($mode -eq 'warn') { $notes.Add($msg) } else { $hit.deny = $msg } }
+    $fix = "Write it to $($KitCmd.dev) dir -Agent <id> -Name <file>, then run it"
+    $kitRx = '(^|[\\/])(skills|workflows|tests)[\\/]([\w.-]+[\\/])*[\w.-]+\.(ps1|py|mjs)$'
+    $limit = '^(head|tail|more|less|cat|nl|select-object|select|out-host|out-string|format-table|ft|format-list|fl)$'
+    $codeExt = '\.(java|kt|kts|scala|ts|tsx|js|jsx|mjs|py|cs|go|rs|php|rb|swift|dart|vue)$'
+    $wMaxL = [int](Get-KitParam 'guard.writeMaxLines'); $wMaxC = [int](Get-KitParam 'guard.writeMaxChars'); $codeMax = [int](Get-KitParam 'guard.inlineMaxLines')
+    $size = { param([string]$t) $lineN = $t.Split("`n").Count; @($lineN, $t.Length) }
+    # heredocs (Bash) and here-strings (PowerShell): a body written to a file is Write's, a body fed to an interpreter is a file to run
+    $interp = '(^|[\s;&|(])(python[\d.]*|py|node|deno|bun|pwsh|powershell|bash|sh|zsh|perl|ruby|php)(\.exe)?(\s|$)'
+    $writeRx = '(?<![\d&<>-])>>?\s*(?!&|/dev/null|\$null|nul\b)[^\s|&;]|\btee\b|\b(Set-Content|Add-Content|Out-File)\b|::(Write|Append)All'
+    foreach ($hd in [regex]::Matches($raw, '(?ms)^([^\n]*?)<<-?\s*([''"]?)(\w+)\2([^\n]*)\n(.*?)^\s*\3\s*$')) {
+      $open = $hd.Groups[1].Value + ' ' + $hd.Groups[4].Value; $n = & $size $hd.Groups[5].Value
+      if ($open -match $writeRx) { if ($n[0] -gt $wMaxL -or $n[1] -gt $wMaxC) { & $say 'write' "a heredoc writes $($n[0]) lines / $($n[1]) chars (cap $wMaxL / $($wMaxC): guard.writeMaxLines, guard.writeMaxChars)" 'Write' 'Write file_path <file> content <the text>' } }
+      elseif ($open -match $interp -and $n[0] -gt $codeMax) { & $say 'inline' "a $($n[0])-line program on stdin (cap $($codeMax): guard.inlineMaxLines)" 'Write, then run the file' "Write <crafty.ps1 dir file>.py, then python -X utf8 <file>" }
+    }
+    foreach ($hs in [regex]::Matches($raw, '(?s)@([''"])\r?\n(.*?)\r?\n\1@')) {
+      $n = & $size $hs.Groups[2].Value
+      if ($raw -match $writeRx) { if ($n[0] -gt $wMaxL -or $n[1] -gt $wMaxC) { & $say 'write' "a here-string writes $($n[0]) lines / $($n[1]) chars (cap $wMaxL / $wMaxC)" 'Write' 'Write file_path <file> content <the text>' } }
+      elseif ($n[0] -gt $codeMax) { & $say 'inline' "a $($n[0])-line here-string program (cap $($codeMax): guard.inlineMaxLines)" 'Write, then run the file' 'Write <file>.ps1, then pwsh -NoProfile -File <file>' }
+    }
+    $body = [regex]::Replace([regex]::Replace($raw, '(?ms)<<-?\s*([''"]?)(\w+)\1([^\n]*)\n.*?^\s*\2\s*$', '<<doc$3'), '(?s)@([''"])\r?\n.*?\r?\n\1@', '""')
+    if (-not $bg -and [regex]::Replace($body, '"(?:\\.|[^"\\])*"|''[^'']*''', '""') -match '(?is)\b(while|until)\b.*\b(sleep|Start-Sleep)\b') { & $say 'monitor' 'a poll loop (while / until + sleep) in the foreground' (Get-KitBaseTool 'Monitor') 'Monitor command "until <check>; do sleep 5; done" timeout_ms 270000' }
+    $sts = @(Split-KitShellStatements $body $tool); $segN = 0; $anyKit = $false
+    foreach ($st in $sts) {
+      $pipe = @($(foreach ($c in $st) { $c -replace '^((do|then|else|elif|\{|\(|!)\s+)+', '' }) | Where-Object { $_ -and $_ -notmatch '^(do|done|then|fi|else|elif|esac|\{|\}|\(|\))$' })
+      $segN += $pipe.Count; if (-not $pipe.Count) { continue }
+      $parsed = @(foreach ($c in $pipe) {
+          $w = @(Get-KitBashWords $c); $wi = 0
+          while ($wi -lt $w.Count -and $w[$wi] -match '^\w+=|^(env|command|exec|nohup|time|sudo|&|\.|xargs)$') { $wi++ }
+          $to = 0; if ($wi + 1 -lt $w.Count -and $w[$wi] -eq 'timeout' -and $w[$wi + 1] -notmatch '^/[tT]$') { $wi++; while ($wi -lt $w.Count -and $w[$wi] -match '^-') { if ($w[$wi] -match '^-(k|s)$') { $wi++ }; $wi++ }; if ($wi -lt $w.Count -and $w[$wi] -match '^(\d+(\.\d+)?)([smhd]?)$') { $to = [double]$Matches[1] * @{ '' = 1; s = 1; m = 60; h = 3600; d = 86400 }[$Matches[3]]; $wi++ } }   # GNU timeout wraps a command; Windows timeout /t waits
+          $leaf = if ($wi -lt $w.Count) { ($w[$wi] -replace '^.*[\\/]', '').ToLower() -replace '\.(exe|cmd|bat)$', '' } else { '' }
+          $kitRun = @($w | Select-Object -Skip $wi -First 4 | Where-Object { $_ -match $kitRx }).Count -gt 0
+          if ($kitRun) { $anyKit = $true }
+          [pscustomobject]@{ text = $c; words = $w; at = $wi; leaf = $leaf; args = @($w | Select-Object -Skip ($wi + 1)); timeout = $to; kit = $kitRun } })
+      $head = $parsed[0]; $fed = @($parsed | Select-Object -Skip 1 | Where-Object { $_.leaf -notmatch $limit }).Count -gt 0   # piped into a program: its input
+      $toFile = $pipe[-1] -match '(?<![\d&<>-])>>?\s*(?!&|/dev/null|\$null|nul\b)[^\s|&;]'
+      $stText = $pipe -join ' | '; $stData = [regex]::Replace($stText, '"(?:\\.|[^"\\])*"|''[^'']*''', '""')
+      foreach ($p in $parsed) {
+        if ($p.kit) { continue }
+        $lf = $p.leaf; $av = @($p.args); $files = @($av | Where-Object { $_ -notmatch '^[-+]' -and $_ -notmatch '^\d+$' })
+        # wait: a long sleep, a timeout wrapper, a poll loop, a followed log
+        if (-not $bg) {
+          $sec = if ($lf -eq 'sleep' -and $av -and $av[0] -match '^(\d+(\.\d+)?)([smhd]?)$') { [double]$Matches[1] * @{ '' = 1; s = 1; m = 60; h = 3600; d = 86400 }[$Matches[3]] }
+                 elseif ($lf -match '^(start-sleep)$') { $ms = $p.text -match '-m(illi\w*)?\s+(\d+)'; if ($ms) { [double]$Matches[2] / 1000 } elseif ($p.text -match '(?:-s\w*\s+)?(\d+(\.\d+)?)\s*$') { [double]$Matches[1] } }
+                 elseif ($lf -eq 'timeout' -and $p.text -match '/t\s+(\d+)') { [double]$Matches[1] }
+          if ($sec -gt [int](Get-KitParam 'guard.sleepMaxSec')) { & $say 'monitor' "a $sec s sleep in the foreground (cap $(Get-KitParam 'guard.sleepMaxSec') s: guard.sleepMaxSec)" (Get-KitBaseTool 'Monitor') 'run_in_background, then Monitor with an until-loop and timeout_ms' }
+          if ($p.timeout -gt [int](Get-KitParam 'guard.fgTimeoutMaxSec')) { & $say 'monitor' "timeout $($p.timeout) s in the foreground (cap $(Get-KitParam 'guard.fgTimeoutMaxSec') s: guard.fgTimeoutMaxSec)" (Get-KitBaseTool 'Monitor') 'run_in_background, then Monitor (timeout_ms <= 270000, re-armed)' }
+          if (($lf -eq 'tail' -and @($av | Where-Object { $_ -cmatch '^-[a-zA-Z]*[fF]|^--follow' }).Count) -or ($lf -match '^(get-content|gc|cat|type)$' -and $p.text -match '\s-Wait\b')) { & $say 'monitor' 'a followed log in the foreground never ends' (Get-KitBaseTool 'Monitor') 'Monitor with tail -f <log> | grep --line-buffered <pattern>' }
+        }
+        if ($lf -match '^(kill|pkill|killall|taskkill|stop-process|spps)$' -and -not @($av | Where-Object { $_ -match '^-(0|l|L)$' }).Count) { & $say 'kill' "$lf stops a process from the shell" (Get-KitBaseTool 'TaskStop') 'TaskStop task_id <your background shell id>; a kit service: its kit verb (envy.ps1 down)' }   # arch-ok: matches agents' commands, runs none
+        if (($lf -eq 'claude' -and @($av | Where-Object { $_ -match '^(-p|--print)$' }).Count) -or ($lf -eq 'codex' -and @($av | Where-Object { $_ -notmatch '^-' })[0] -in 'exec', 'e') -or ($lf -match '^(gemini|cursor-agent)$' -and @($av | Where-Object { $_ -match '^(-p|--prompt)$' }).Count) -or ($lf -eq 'opencode' -and @($av)[0] -eq 'run') -or ($lf -eq 'aider' -and @($av | Where-Object { $_ -match '^(-m|--message)' }).Count)) {
+          & $say 'agent' "$lf runs another agent from the shell (no board, budget or report)" 'Agent' 'Agent subagent_type <crew type> prompt <brief>' }
+        if ($lf -match '^(mysql|mariadb|mysqlsh)$') {
+          $sq = for ($j = 0; $j -lt $av.Count; $j++) { if ($av[$j] -match '^(-e|--execute|--sql)$' -and $j + 1 -lt $av.Count) { $av[$j + 1] } elseif ($av[$j] -match '^(-e|--execute=|--sql=)(.+)$') { $Matches[2] } }
+          if (@($sq | Where-Object { $_ -match '^\s*\(?\s*(select|show|describe|desc|explain|with)\b' }).Count) { & $say 'sql' "a $lf CLI read" (Get-KitBaseTool 'SQL') 'run_sql with project, env and the query (LIMIT <= guard.sqlMaxRows)' } }
+        if ($lf -match '^(curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm|http|https|lynx|w3m)$') {
+          $url = @($av | Where-Object { $_ -match '^https?://' })[0]; $hostName = if ($url -match '^https?://([^/:?#]+)') { $Matches[1].ToLower() } else { '' }
+          if ($url -match '^https?://([\w-]+\.)*(google|bing|duckduckgo|yahoo|yandex|baidu|startpage|brave|ecosia|qwant)\.[\w.]+/(search|html|\?|s\?|web)' -or $hostName -match '^(html\.|lite\.)?duckduckgo\.com$|^search\.') {
+            & $say 'websearch' 'a search engine fetched with the shell' (Get-KitBaseTool 'WebSearch') 'WebSearch query <words>' }
+          elseif ($url -and $hostName -notmatch '^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1)|\.(local|internal|lan)$' -and $url -notmatch '/api(/|\?|$)|/v\d+(/|$)|\.json(\?|$)|/graphql|/rest/|/oauth|/token' -and -not $fed -and -not $toFile -and
+            -not @($av | Where-Object { $_ -cmatch '^(-H|--header|-u|--user|-X|--request|-d|--data.*|-F|--form|--json|-o|-O|--output|--remote-name.*|-I|--head|-w|--write-out|-b|--cookie|--oauth2-bearer|-T|--upload-file|--post-data|--post-file|-Headers|-Method|-Body|-OutFile|-Credential|-Authentication|-Token|-WebSession|-InFile|-Form)(=.*)?$' }).Count) {
+            & $say 'webfetch' "$lf GETs a web page" (Get-KitBaseTool 'WebFetch') "WebFetch url $url prompt <what you need>" } }
+        # files: in-place edits, writes, reads, finds, searches
+        $nb = @($files | Where-Object { $_ -match '\.ipynb$' }).Count -gt 0
+        if (($lf -eq 'sed' -and @($av | Where-Object { $_ -cmatch '^(-[a-zA-Z]*i|--in-place)' }).Count) -or ($lf -match '^(perl|ruby)$' -and @($av | Where-Object { $_ -cmatch '^-[a-zA-Z]*i' }).Count) -or ($lf -match '^g?awk$' -and $p.text -match '-i\s+inplace\b') -or ($lf -match '^(set-content|sc|out-file)$' -and $stData -match '\b(Get-Content|gc|ReadAllText)\b')) {
+          if ($nb) { & $say 'notebook' "$lf edits a notebook in place" (Get-KitBaseTool 'NotebookEdit') 'NotebookEdit notebook_path <file> cell_id <id> new_source <code>' } else { & $say 'edit' "$lf edits a file in place" 'Edit' 'Edit file_path <file> old_string <exact text> new_string <new text>' } }
+        if ($stData -match '::WriteAll\w*\(' -and $stData -match '::ReadAll\w*\(') { & $say 'edit' 'ReadAllText + WriteAllText edits a file in place' 'Edit' 'Edit file_path <file> old_string <exact text> new_string <new text>' }
+        if ($lf -match '^(echo|printf|write-output|set-content|sc|add-content|ac|out-file|tee)$' -and $stData -match $writeRx) {
+          $lit = (@([regex]::Matches($stText, '"(?:\\.|[^"\\])*"|''[^'']*''') | ForEach-Object Value) -join "`n") -replace '\\n', "`n"; $n = & $size $lit
+          if ($lit -and ($n[0] -gt $wMaxL -or $n[1] -gt $wMaxC)) { & $say 'write' "$lf writes $($n[0]) lines / $($n[1]) chars (cap $wMaxL / $wMaxC)" 'Write' 'Write file_path <file> content <the text>' } }
+        $codeArg = for ($j = 0; $j -lt $av.Count; $j++) { if ($lf -match '^(python[\d.]*|py|node|deno|bun|perl|ruby|php|bash|sh|zsh|pwsh|powershell)$' -and $av[$j] -cmatch '^(-c|-e|--eval|-p|--print|-Command|-command|-r)$' -and $j + 1 -lt $av.Count) { $av[$j + 1]; break } }
+        if ($codeArg -and ($n = & $size $codeArg)[0] -gt $codeMax) { & $say 'inline' "$lf runs $($n[0]) lines of inline code (cap $($codeMax): guard.inlineMaxLines)" 'Write, then run the file' "Write <crafty.ps1 dir file>, then $lf <file>" }
+        if (-not [object]::ReferenceEquals($p, $head)) { continue }   # only a pipeline's own first command reads, finds or searches for you
+        $lspHit = $lf -match '^(grep|egrep|rg|ag|ack|select-string|sls)$' -and ($p.text -match '--include=\S*\.(java|kt|ts|tsx|js|py|cs|go)|\s(-t|--type)[ =]?(java|kotlin|ts|js|py|cs|go)\b' -or @($files | Where-Object { $_ -match $codeExt }).Count) -and @($av | Where-Object { $_ -notmatch '^-' })[0] -match '^(\\b)?((class|interface|enum|def|function|func|fun|struct)\s+)?[A-Za-z_]\w{2,}(\\b|\\?\()?$'
+        $lspUse = "$(Get-KitBaseTool 'LSP') goToDefinition / findReferences"; $lspEg = 'LSP operation goToDefinition filePath <file> line <n> character <n>'
+        if ($toFile -or $fed) { if ($lspHit) { & $say 'lsp' "$lf searches code for a symbol" $lspUse $lspEg }; continue }
+        $media = @($files | Where-Object { $_ -match '\.(png|jpe?g|gif|webp|bmp|pdf)$' }).Count -gt 0
+        if ($files -and ($lf -match '^(cat|head|tail|less|more|nl|get-content|gc)$' -or (-not $bash -and $lf -eq 'type') -or ($lf -eq 'sed' -and @($av | Where-Object { $_ -cmatch '^-[a-zA-Z]*n' }).Count -and -not @($av | Where-Object { $_ -cmatch '^(-[a-zA-Z]*i|--in-place)' }).Count) -or ($media -and $lf -match '^(xxd|od|hexdump|base64|strings|pdftotext|pdfinfo|exiftool|identify)$'))) {
+          & $say 'read' "$lf reads a file$(if ($media) { ' (image / PDF)' })" 'Read' $(if ($media) { "Read file_path $($files[0])$(if ($files[0] -match '\.pdf$') { ' pages 1-5' })" } else { "Read file_path $($files[0]) offset 1 limit 40" }) }
+        $quiet = @($av | Where-Object { $_ -cmatch '^(-[a-zA-Z]*q|--quiet)$' }).Count -gt 0   # a condition (if grep -q ...): the shell needs its exit code
+        $searches = $lf -match '^(rg|ag|ack)$' -or ($lf -match '^(grep|egrep|fgrep|findstr|select-string|sls)$' -and ($files.Count -ge 2 -or @($av | Where-Object { $_ -cmatch '^-[a-zA-Z]*[rR]|^--recursive$|^-Path$|^/[sS]$' }).Count))
+        if (($searches -and -not $quiet) -or ($lf -match '^(find|get-childitem|gci|dir|ls)$' -and $stData -match '-exec(dir)?\s+(e|f)?grep\b|\|\s*(xargs\s+(-\S+\s+)*)?(e|f)?grep\b|\|\s*(Select-String|sls)\b')) {
+          & $say 'grep' "$lf searches file contents$(if ($lspHit) { " (a symbol: $lspUse)" })" 'Grep' 'Grep pattern <regex> path <dir> glob "*.java" output_mode content'; continue }
+        if ($lspHit) { & $say 'lsp' "$lf searches code for a symbol" $lspUse $lspEg }
+        if (($lf -eq 'find' -and @($av | Where-Object { $_ -match '^-(i?name|i?path|i?regex|iwholename|wholename)$' }).Count -and -not @($av | Where-Object { $_ -match '^-(exec|execdir|ok|delete)$' }).Count) -or $lf -match '^(fd|fdfind|locate)$' -or
+            ($lf -eq 'ls' -and $bash -and @($av | Where-Object { $_ -match '[*?]' -or $_ -cmatch '^-[a-zA-Z]*R|^--recursive' }).Count) -or ($lf -eq 'dir' -and $p.text -match '\s/s\b') -or
+            ($lf -match '^(get-childitem|gci|ls|dir)$' -and -not $bash -and $p.text -match '\s-(Recurse|r|Filter|Include)\b|[*?]')) {
+          & $say 'glob' "$lf finds files" 'Glob' 'Glob pattern "**/*.md" path <dir>' }
+      }
+    }
+    # how long and how chained: one short call per step (owner 2026-12-01: 38 of 53 commands over 7,000 chars failed)
+    $tMax = [int](Get-KitParam 'guard.fgTimeoutMaxSec')
+    if (-not $bg -and $null -ne $ti.timeout -and [double]$ti.timeout -gt $tMax * 1000 -and -not $anyKit) { & $say 'timeout' "a $([math]::Round([double]$ti.timeout / 1000)) s foreground timeout (cap $tMax s: guard.fgTimeoutMaxSec)" "run_in_background + $(Get-KitBaseTool 'Monitor')" 'run_in_background true, then Monitor until-loop timeout_ms 270000' }
+    $segMax = [int](Get-KitParam 'guard.chainMaxSegments'); $cMax = [int](Get-KitParam 'guard.cmdMaxChars')
+    if ($segMax -and $segN -gt $segMax) { & $say 'chain' "$segN commands in one call (cap $($segMax): guard.chainMaxSegments)" 'separate tool calls (repeated logic: Write a script file, run it)' 'one call per step' }
+    if ($cMax -and $raw.Length -gt $cMax -and -not $anyKit) { & $say 'chain' "a $($raw.Length)-char command (cap $($cMax): guard.cmdMaxChars)" 'separate tool calls, file content via Write' $fix }
+    if ($hit.deny) { return $hit.deny }
+    if ($notes.Count) { return @{ note = ($notes -join "`n") } }
+  } }

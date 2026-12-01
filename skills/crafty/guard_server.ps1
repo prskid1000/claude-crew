@@ -39,7 +39,7 @@ while ($true) {
     if ($stale -or -not $line) { $wr.WriteLine('{"reload":true}'); if ($stale) { exit 0 }; continue }
     $req = $line | ConvertFrom-Json -AsHashtable; $vars = @($req.env.Keys)
     # the caller's environment for this call only (agent id, session, KIT_* switches): set, run, put back (one process env)
-    $drop = @($env0.Keys | Where-Object { $_ -match '^(CLAUDE|KIT)_' -and $_ -notin $vars }); foreach ($n in $drop) { Remove-Item "env:$n" -ErrorAction SilentlyContinue }; foreach ($n in $vars) { Set-Item "env:$n" $req.env[$n] }
+    $drop = @($env0.Keys | Where-Object { $_ -match '^(CLAUDE|KIT)_|^ANTHROPIC_BASE_URL$' -and $_ -notin $vars }); foreach ($n in $drop) { Remove-Item "env:$n" -ErrorAction SilentlyContinue }; foreach ($n in $vars) { Set-Item "env:$n" $req.env[$n] }
     $code = 0; $ps = [powershell]::Create(); $ps.Runspace = $rs; $rs.SessionStateProxy.SetVariable('LASTEXITCODE', 0)
     $cwd = try { "$(($req.input | ConvertFrom-Json).cwd)" } catch { '' }; if ($cwd -and (Test-Path -LiteralPath $cwd -PathType Container)) { [Environment]::CurrentDirectory = $cwd } else { $cwd = '' }   # the hook's cwd: child git calls and relative paths as in the plain path
     $out = try { (@($ps.AddScript('param($j, $d) if ($d) { Set-Location -LiteralPath $d }; $ErrorActionPreference = ''Stop''; Invoke-Guard -Json $j').AddArgument([string]$req.input).AddArgument($cwd).Invoke()) | ForEach-Object { "$_" }) -join "`n"; $code = [int]$rs.SessionStateProxy.GetVariable('LASTEXITCODE') } catch { $code = -1; '' } finally { $ps.Dispose() }
