@@ -12,7 +12,7 @@
  python -X utf8 devtools.py spec write|link|gaps|show <task|subject> ...   the task's or a subject's spec doc (versioned; finish refuses S-ids no case cites); spec --help: the JSON fields
  python -X utf8 devtools.py render <kind> <spec.json> [<out file>]   an artefact rendered from its spec (kinds: mr-title mr-body commit
   final-report retro wave-brief; crafty.ps1 wt commit -Spec)
-  mr: a text over its prose limits is refused (exit 1); --prose-ok keeps a format the brief fixes
+  mr: a text over its prose limits is refused (exit 1); --prose-ok keeps a format the brief fixes; code over docs.<kind>.code: --code-ok "<owner's words>"
  finish / mr / doc --key <task>:testing-*: the prior-work gate (crafty.ps1 prior -Task <id> first); --override "<why>" passes, logged
  python -X utf8 devtools.py followups <findings.json> <mr url> ...   non-blocking review findings -> each MR's "## Follow-ups"
  mr / merge [--scope "<glob>,.."] [--scope-ok <decision id>]: a diff outside the area (--scope, else the wt lease / new -Scope record)
@@ -29,8 +29,8 @@
  python -X utf8 devtools.py keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L48 config · L104 run · L192 tracker · L378 process · L607 git host · L680 scope · L787 MR · L1006 merge · L1339 docs ·
-  L1573 publish · L2141 render · L2748 spec · L3294 plugins · L3308 selftest · L4049 CLI
+Sections: L48 config · L104 run · L192 tracker · L382 process · L611 git host · L684 scope · L791 MR · L1010 merge · L1343 docs ·
+  L1577 publish · L2151 render · L2758 spec · L3304 plugins · L3318 selftest · L4059 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -259,7 +259,7 @@ def prose(kind, text, tool=None):
     return found
 
 
-PROSE_OK = OVERRIDE = NO_DOCS = SCOPE = SCOPE_OK = QUALITY_OK = ''   # CLI flags (the docstring)
+PROSE_OK = CODE_OK = OVERRIDE = NO_DOCS = SCOPE = SCOPE_OK = QUALITY_OK = ''   # CLI flags (the docstring)
 def vendor():
     """The tracker vendor's built-in vocabulary (vocab.json trackers.<tracker.type>)."""
     return (VOCAB.get('trackers') or {}).get(TRACKER_TYPE) or {}
@@ -353,9 +353,13 @@ def doc_section_gaps(kind, body):
 
 
 def prose_gate(kind, text):
-    """prose() before a write: over a limit -> exit 1 before anything is written, unless --prose-ok."""
+    """prose() before a write: over a limit -> exit 1 before anything is written, unless --prose-ok; code (docs.<kind>.code)
+    only with --code-ok (the owner's explicit "paste it in", logged)."""
     found = prose(kind, text)
-    if found and not PROSE_OK:
+    if CODE_OK and any(f.startswith('code ') for f in found):
+        kitlog('calls', 'code-override', {'kind': kind, 'why': CODE_OK})
+    found = [f for f in found if not (CODE_OK and f.startswith('code ')) and not (PROSE_OK and not f.startswith('code '))]
+    if found:
         lim = prose_limits(kind)   # the rendered text, not the agent's file, is what failed
         print(f'[prose] {kind} as checked ({len(text.split())} words, {len(text)} chars):\n{text[:4000]}', file=sys.stderr)
         secs = re.split(r'(?m)^## +', text)[1:]   # per field next to the limits
@@ -365,7 +369,7 @@ def prose_gate(kind, text):
             print(f'[prose] {kind} per section ({lim or "limits: templates.md"}): '
                   + ' · '.join(f'{s.split(chr(10), 1)[0].strip()} {cnt(s.split(chr(10), 1)[1] if chr(10) in s else "")}' for s in secs), file=sys.stderr)
         raise SystemExit(f'[prose] {kind} refused: {" | ".join(found[:3])}{f" (+{len(found) - 3} above)" if len(found) > 3 else ""}; limits: {lim or "templates.md Writing standards"}; rewrite (same facts),'   # the last line is all a caller sees
-                         ' or pass --prose-ok "<why>" for a format the brief fixes. Nothing was written.')
+                         ' or pass --prose-ok "<why>" for a format the brief fixes' + ('; code: link the repo file or attach it, --code-ok "<owner\'s words>" only on their explicit ask' if any(f.startswith('code ') for f in found) else '') + '. Nothing was written.')
     return found
 
 
@@ -1963,6 +1967,12 @@ def publish(key, title, path, parent=None, mode=None, label='', run=None, run_id
         _check_doc(kind, scope, path, body, [r['body'] for r in _pub_read(key).get('rounds') or []])
     if path.lower().endswith('.md') and not PROSE_OK and (gaps := doc_section_gaps('qa-report' if run is not None else kind, body)):
         raise SystemExit(f'{path}: {kind} sections (templates.md "Writing standards"): {"; ".join(gaps)}. Nothing was published.')
+    with contextlib.suppress(ImportError):   # docs.<kind>.code: a human doc carries no code (owner 2026-12-01)
+        from kitbag import code_findings
+        if path.lower().endswith('.md') and (cf := code_findings('qa-report' if run is not None else kind, body, 'gdoc')):
+            if not CODE_OK:
+                raise SystemExit(f'{path}: {"; ".join(cf)}. Nothing was published.')
+            kitlog('calls', 'code-override', {'kind': kind, 'key': key, 'why': CODE_OK})
     bare = bare_evidence([(i, (c or {}).get('result'), (c or {}).get('evidence')) for i, c in (run or {}).items()])
     if bare:
         print(f'[publish] {key}: run row(s) {", ".join(bare)} have a Result but no Evidence link or inline image', file=sys.stderr)
@@ -4048,7 +4058,7 @@ def _report_selftest(expect):
 
 # ---- CLI: argument checks, verb dispatch
 def _cli():
-    global REPORT_TYPE, PROSE_OK, OVERRIDE, SCOPE, SCOPE_OK, NO_DOCS, QUALITY_OK
+    global REPORT_TYPE, PROSE_OK, CODE_OK, OVERRIDE, SCOPE, SCOPE_OK, NO_DOCS, QUALITY_OK
     a = sys.argv[1:]
     cmd = a[0] if a else ''
     if cmd in VERBS:   # a plugin verb parses its own arguments
@@ -4068,7 +4078,7 @@ def _cli():
     CHECK = cmd == 'mr' and '--check' in a   # the body gates before the push (retro 2026-11-22: 9 mr-body refusals after it)
     DRY = cmd == 'doc' and '--dry-run' in a   # pokey finalize -Check (tidy-6)
     a = [x for x in a if not (CHECK and x == '--check') and not (DRY and x == '--dry-run')]
-    for f in ('--type', '--parent', '--folder', '--files-from', '--key', '--mode', '--label', '--run', '--run-id', '--override') if cmd in ('doc', 'evidence', 'docgaps') else ('--prose-ok', '--ai', '--override', '--spec') + (('--scope', '--scope-ok') if cmd == 'mr' else ('--quality-ok',) if cmd == 'finish' else ()) if cmd in ('comment', 'finish', 'mr') else ('--override', '--scope', '--scope-ok', '--no-docs', '--head') if cmd == 'merge' else ():
+    for f in ('--type', '--parent', '--folder', '--files-from', '--key', '--mode', '--label', '--run', '--run-id', '--override', '--code-ok') if cmd in ('doc', 'evidence', 'docgaps') else ('--prose-ok', '--code-ok', '--ai', '--override', '--spec') + (('--scope', '--scope-ok') if cmd == 'mr' else ('--quality-ok',) if cmd == 'finish' else ()) if cmd in ('comment', 'finish', 'mr') else ('--override', '--scope', '--scope-ok', '--no-docs', '--head') if cmd == 'merge' else ():
         if f in a[1:-1]:
             i = a.index(f, 1); opt[f] = a[i + 1]; del a[i:i + 2]
         elif len(a) > 1 and a[-1] == f:   # an empty variable left the flag bare: name it, not "unknown option"
@@ -4076,7 +4086,7 @@ def _cli():
             sys.exit(2)
     ARITY['mr'] = 1 if opt.get('--spec') else 3
     REPORT_TYPE = (opt.get('--type') or REPORT_TYPE).lower()
-    PROSE_OK, QUALITY_OK = opt.get('--prose-ok') or '', opt.get('--quality-ok') or ''
+    PROSE_OK, CODE_OK, QUALITY_OK = opt.get('--prose-ok') or '', opt.get('--code-ok') or '', opt.get('--quality-ok') or ''
     OVERRIDE = opt.get('--override') or ''
     SCOPE, SCOPE_OK, NO_DOCS = opt.get('--scope') or '', opt.get('--scope-ok') or '', opt.get('--no-docs') or ''
     if PROSE_OK:

@@ -33,7 +33,8 @@ Non-negotiables:
   shape.
 
 **Steps:**
-1. Read the context you were given (task text, testing doc, the question, env / app type): it says what to look for.
+1. Read the context you were given (task text, testing doc, the question, env / app type): it says what to look for. Images
+   inline in a task description: `crafty.ps1 tracker images <task>` saves them to its evidence folder (a refused one says why).
 2. `pokey.ps1 evidence index <link> -Agent <id>`; the header says `screen text: <n> frames (vidy ...)` and no unread keyframes
    -> already read: go to 5.
 3. `pokey.ps1 evidence frames <key>`: unread keyframes in batches, segments, the cap. More than one segment -> spawn one

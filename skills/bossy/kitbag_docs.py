@@ -4,7 +4,8 @@ the engine renders it (owner 2026-12-01: generic formats, continuous detail, ski
   python -X utf8 skills/bossy/kitbag.py doc schema <kind> [--detail <0-100> | --level <preset>] [--data <json>] [--render]   # the fields an agent fills (input), else those detail and the data need
   python -X utf8 skills/bossy/kitbag.py doc fill <kind> [--json <file>] [--set key=value ...] [--out <data.json>] [--render]   # validate (one error per field), write the data
   python -X utf8 skills/bossy/kitbag.py doc render <kind> --data <json> [--as markdown|html] [--detail n | --level p] [--skip b,..] [--add b,..]
-      [--into <existing file> [--origin kit|person]] [--out <file>] [--to <destination> --id <ref>]
+      [--into <existing file> [--origin kit|person]] [--out <file>] [--to <destination> --id <ref>] [--code-ok "<owner's words>"]   # refused: code over docs.<kind>.code
+  python -X utf8 skills/bossy/kitbag.py doc diagram <src.mmd | src.dot> [--out <png>]   # docs.diagram image: the source rendered (docs.diagramCommands), then attach + link
   python -X utf8 skills/bossy/kitbag.py doc read <kind> <file> [--fields a,b]   # the data a rendered doc carries (its kit:data marker) as JSON
   python -X utf8 skills/bossy/kitbag.py doc check [--update]   # every definition valid; every fixture renders to its goldens (formats/tests/<kind>.json)
   python -X utf8 skills/bossy/kitbag.py doc batch --data <json [{kind, data, detail}]>   # code callers (lib.ps1 Format-KitDoc): a JSON list of texts
@@ -23,9 +24,9 @@ a data shape (docs.shapes: small compact, medium detailed, large full), plus the
 a gate block always shows (empty: its why). Existing text (--into): origin kit = replaced; origin person = untouched, the kit's
 region (<!-- kit:<kind> --> ... <!-- /kit:<kind> -->) updated in place or appended (formats.origin.body: append-blocks | comment-only | off).
 Exit codes: 0 ok · 1 invalid data / definition, a golden differs · 2 usage error.
-Sections: L31 model · L98 conditions · L163 detail · L216 render · L324 existing · L368 tests · L437 commands
+Sections: L32 model · L99 conditions · L164 detail · L217 render · L325 existing · L369 tests · L438 commands
 """
-import json, math, os, re, subprocess, sys
+import json, math, os, re, shutil, subprocess, sys
 import os.path as osp
 
 # ---- model: definitions, overrides, data
@@ -568,6 +569,7 @@ def check_defs(kit=None, update=False):
                             probs.append(f'{kind} {key}: differs from its golden (doc check --update after a deliberate change)')
                     if re.search(r'(?m)^#{1,6} [^\n]*\n*(?=#{1,6} |\Z)', got) and not fx.get('allowBareHeadings'):
                         probs.append(f'{kind} {key}: an empty heading rendered')
+                    probs += [f'{kind} {key}: DOC-CODE {e}' for e in (code_check(kind, d, got) if as_ == 'markdown' else [])]
             prev = None
             for pt in sorted(fx.get('points') or [10, 50, 90]):   # more detail never removes a block
                 ids = {b.get('id') for b in d.get('blocks') or [] if shown(b, data, pt)[0]}
@@ -583,8 +585,8 @@ def check_defs(kit=None, update=False):
 
 def send(dest, path, ref, kind):
     """A destination adapter: formats.destinations.<name> = a command ({file} {id} {kind} {kit}); file / stdout built in."""
-    if dest in ('file', 'stdout'):
-        if dest == 'stdout':
+    if dest in ('file', 'stdout', 'chat'):
+        if dest != 'file':
             print(open(path, encoding='utf-8').read())
         return 0
     tpl = (step_conf('formats.destinations') or {}).get(dest) or DESTINATIONS.get(dest)
@@ -592,6 +594,35 @@ def send(dest, path, ref, kind):
         raise SystemExit(f'doc: destination {dest!r}: set formats.destinations.{dest} (a command with {{file}} {{id}} {{kind}})')
     argv = [fill(x, {'file': path, 'id': ref, 'kind': kind, 'kit': KIT_DIR}) for x in tpl]
     return subprocess.run(argv, timeout=300).returncode
+
+
+DEST_TARGET = {'tracker-comment': 'tracker', 'stdout': 'file'}   # a destination -> its docs.<target>.code (others: the same name)
+
+
+def code_check(kind, d, text, dest=None):
+    """docs.<kind>.code at render: --to's target, else each of the kind's destinations (the strictest refuses)."""
+    tg = [dest] if dest else d.get('destinations') or [None]
+    return next((f for t in tg if (f := code_findings(kind, text, DEST_TARGET.get(t, t)))), [])
+
+
+DIAGRAM_CMDS = {'mermaid': ['mmdc', '-i', '{{in}}', '-o', '{{out}}'], 'dot': ['dot', '-Tpng', '{{in}}', '-o', '{{out}}']}   # docs.diagramCommands.<lang>
+
+
+def diagram(src, out=None):
+    """A Mermaid (.mmd) or dot (.dot / .gv) source -> a PNG next to it (docs.diagram image); exit 1 + why when no renderer runs."""
+    lang = 'dot' if src.endswith(('.dot', '.gv')) else 'mermaid'
+    out = out or osp.splitext(src)[0] + '.png'
+    cmd = [fill(x, {'in': src, 'out': out}) for x in (step_conf(f'docs.diagramCommands.{lang}') or DIAGRAM_CMDS[lang])]
+    if not shutil.which(cmd[0]):
+        print(f'doc diagram: no {lang} renderer ({cmd[0]} not on PATH): install it or set docs.diagramCommands.{lang} (a command with {{{{in}}}} {{{{out}}}}); '
+              'nothing rendered, the source stays out of tracker and doc text', file=sys.stderr)
+        return 1
+    r = subprocess.run([shutil.which(cmd[0]), *cmd[1:]], capture_output=True, text=True, timeout=120)
+    if r.returncode or not osp.isfile(out):
+        print(f'doc diagram: {cmd[0]} exit {r.returncode}: {(r.stderr or r.stdout).strip()[:300]}', file=sys.stderr)
+        return 1
+    print(out)
+    return 0
 
 
 DESTINATIONS = {   # built-in adapters: the kit's own writers
@@ -611,6 +642,8 @@ def cmd_doc(argv):
         print(json.dumps(test_plan(json.load(open(_opt(rest, '--data'), encoding='utf-8')) if _opt(rest, '--data') else {}, _opt(rest, '--strategy'),
                                    float(det) if det is not None else None), indent=1, ensure_ascii=False))
         return 0
+    if verb == 'diagram':
+        return diagram(rest[0], _opt(rest, '--out')) if rest else 2
     if verb == 'batch':   # code callers (pwsh): [{kind, data, detail}] -> JSON texts, one process; data computed by code, not validated
         jobs = json.load(open(_opt(rest, '--data'), encoding='utf-8-sig'))
         print(json.dumps([render(j['kind'], j.get('data') or {}, j.get('as') or 'markdown', j.get('detail'), j.get('level')) for j in (jobs if isinstance(jobs, list) else [jobs])]))
@@ -661,6 +694,11 @@ def cmd_doc(argv):
         (open(out, 'w', encoding='utf-8').write(txt + '\n') if out else print(txt))
         return 0
     text = render(kind, data, _opt(rest, '--as', 'markdown'), dt, None, (_opt(rest, '--skip') or '').split(','), (_opt(rest, '--add') or '').split(','), d)
+    if (cf := code_check(kind, d, text, _opt(rest, '--to'))) and not _opt(rest, '--code-ok'):
+        print('\n'.join(f'doc {kind}: {e}' for e in cf), file=sys.stderr)
+        return 1
+    if _opt(rest, '--code-ok'):   # the owner's "paste it in": this one render, logged
+        kitlog('calls', 'code-override', {'kind': kind, 'why': _opt(rest, '--code-ok')})
     if _opt(rest, '--into'):
         old = open(_opt(rest, '--into'), encoding='utf-8').read()
         text = merge_existing(kind, old, text, _opt(rest, '--origin') or origin_of(old), ((d.get('origin') or {}).get('body')))
@@ -671,7 +709,7 @@ def cmd_doc(argv):
     if out:
         with open(out, 'w', encoding='utf-8', newline='\n') as fh:
             fh.write(text)
-    if _opt(rest, '--to'):
+    if _opt(rest, '--to') and not (_opt(rest, '--to') in ('chat', 'stdout') and not out):   # chat: the text printed for the reply
         return send(_opt(rest, '--to'), out or '', _opt(rest, '--id', ''), kind)
     if not out:
         print(text)
@@ -685,4 +723,4 @@ def lint_hook(k, problems, flags):
 
 
 COMMANDS = {'doc': cmd_doc}
-ARGS = {'doc': ({'--update', '--json', '--render'}, {'--strategy', '--detail', '--level', '--data', '--json', '--set', '--out', '--as', '--skip', '--add', '--into', '--origin', '--fields', '--to', '--id'}, False)}
+ARGS = {'doc': ({'--update', '--json', '--render'}, {'--strategy', '--detail', '--level', '--data', '--json', '--set', '--out', '--as', '--skip', '--add', '--into', '--origin', '--fields', '--to', '--id', '--code-ok'}, False)}

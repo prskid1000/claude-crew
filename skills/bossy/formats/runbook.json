@@ -1,6 +1,6 @@
 {
  "kind": "runbook",
- "doc": "An ops procedure (deploy, restore, rollback; doc-formats 45, templates.md runbook): opsy's runbook doc, the org's deploy steps. Writer: whoever writes an ops procedure (templates.md runbook row): doc fill runbook, doc render --out <f>, then devtools.py doc --key <env>:runbook-<name>.",
+ "doc": "An ops procedure (deploy, restore, rollback; doc-formats 45, templates.md runbook): opsy's runbook doc, the org's deploy steps. Writer: opsy step 7 (agents/opsy.md), any agent writing an ops procedure: doc fill runbook, doc render --out <f>, then devtools.py doc --key <env>:runbook-<name>.",
  "title": "{{title}}",
  "fields": {
   "title": { "type": "string", "required": true, "max": 12 }, "purpose": { "type": "text", "required": true, "max": { "min": 25, "max": 80 } },

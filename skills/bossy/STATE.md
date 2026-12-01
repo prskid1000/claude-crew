@@ -118,9 +118,9 @@ matching place decides). `kitbag.py lint` [ARTEFACT]: a kind without a row fails
 | `decision-request` | `bossy.ps1 decide` | — | — |
 | `kit-report` | `bossy.ps1 supervise`; free: kit audit | — | — |
 | `retro` | `devtools.py render retro` | — | — |
-| `runbook` | free: opsy (`devtools.py doc` checks it) | — | — |
+| `runbook` | opsy step 7 (`doc fill runbook`; `devtools.py doc` checks it) | — | — |
 | `final-report` | `devtools.py render final-report` (role JSON) | — | — |
-| `owner-message` | free: the coordinator (chat, never a file) | — | — |
+| `owner-message` | free: the coordinator (`doc render owner-message`) | — | — |
 | `spec` | free: the agent (renderer input: task, cases, MR spec) | `work/agents/*/*.json` | `any` |
 | `resume` | `crafty.ps1 checkpoint` | `work/agents/*/resume*.md` | `any` |
 | `kitty-todo` | `kitbag.py state todo` | `work/agents/kitty/*.md` | `todo ^# ` |

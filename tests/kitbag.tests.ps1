@@ -281,6 +281,10 @@ for c in v['validate']:
     if (got := m.validate(d, c['data'], c['detail'])) != c['want']: bad.append(f'validate {got}')
 for c in v['schema']:
     if (got := sorted(f['field'] for f in m.schema(d, c['detail'], c['data']))) != c['want']: bad.append(f'schema {c["detail"]} {got}')
+for kind, tgt, text, want in v['code']:   # docs.<kind>.code per family: tracker / human doc none, MR / chat ref, briefs / files block
+    got = ' | '.join(kb.code_findings(kind, text, tgt))
+    if (want not in got) if want else got: bad.append(f'code {kind}/{tgt}: {got!r}')
+if not m.code_check('owner-message', {'destinations': ['chat']}, 'x\n```\ny\n```') or m.code_check('x', {'destinations': ['file']}, '```\ny\n```'): bad.append('code_check')
 txt = m.render('t', {'name': 'x'}, 'markdown', 50, d={**d, 'dataMarker': True})
 if m.read_doc(txt) != {'name': 'x'}: bad.append('read_doc')
 for c in v['testplan']:

@@ -2,9 +2,9 @@
 # Usage: dot-sourced by lib.ps1 from adapters/. Exit codes: none here (tracker writes throw).
 # task Items checklists: write one (adapter verb checklist, else a description section), item holds (counts match the task
 # state), spec items, the parent's line per subtask; item text: lib.ps1 Format-KitItemText; rollup: bossy adapters/task-rollup.ps1;
-# tracker move / group (K54)
+# tracker move / group (K54); tracker attach (docs.codeSink) and images
 # Sections: L8 items · L98 move · L142 status roles · L318 task text · L356 naming · L360 meta (dec-60, owner 2026-11-25) ·
-#   L530 track lines · L535 task ids · L562 tags · L666 order
+#   L530 track lines · L535 task ids · L562 tags · L666 order · L710 files
 # ---- items: checklists, holds, the parent's Items
 $script:KitItemsSigV = 'prune1'   # in every Items signature: a new value rewrites each list once (prunes lines older writers left)
 # a named checklist on a task ({ text; done }; items keyed by the text before the first ' · '; done = false unticks): adapter verb
@@ -706,4 +706,45 @@ function Get-KitTaskOrder([string]$Parent) {
 function Format-KitTaskOrder($Order) {
   @(Format-KitMdTable 'Wave', 'Tasks (parallel)', 'Waits on' @(foreach ($g in @($Order.tasks | Group-Object wave | Sort-Object { [int]$_.Name })) {
         , @($(if ([int]$g.Name) { $g.Name } else { 'cycle' }), (@($g.Group | ForEach-Object { "$($_.id) $($_.name)".Trim() }) -join '; '), (@($g.Group.waitsOn | Select-Object -Unique) -join ', ')) })) + @($Order.flags)
+}
+# ---- files: code a task's text links (tracker attach), images its description holds (tracker images)
+# docs.<kind>.code on a tracker text (lib.ps1 Add-TrackerComment and kit comments; owner 2026-12-01: code lives in the repo or a
+# linked file); $script:KitCodeOk = the owner's explicit "paste it in": passes one post, logged; a passed text is not checked twice
+$script:KitCodeOk = ''; $script:KitCodePassed = @{}
+function Assert-KitCode([string]$Kind, [string]$Text, [string]$Target = 'tracker', [string]$Ref = '') {
+  if (-not "$Text".Trim()) { return }
+  $ck = "$Kind|$Target|$("$Text".GetHashCode())|$("$Text".Length)"; if ($script:KitCodePassed[$ck]) { return }
+  if ($script:KitCodeOk) { Write-KitLog calls code-override @{ kind = $Kind; target = $Target; ref = $Ref; why = $script:KitCodeOk }; $script:KitCodeOk = ''; $script:KitCodePassed[$ck] = $true; return }
+  $cf = @(Test-KitProse -Kind $(if ($Kind) { $Kind } else { 'comment' }) -Text $Text -Target $Target -CodeOnly 3>$null)
+  if ($cf.Count) { throw "$Target text refused: $($cf -join '; ') (an owner's explicit ""paste it in"": -CodeOk '<their words>', logged)" }
+  $script:KitCodePassed[$ck] = $true
+}
+# tracker attach <task> <file> [-Text <line>]: docs.codeSink attach (a tracker attachment; Drive when that fails, e.g. storage full) |
+# drive | none; Drive shares only per reports.share domain:<d> (code is never anyone-with-link); the comment links it
+function Send-KitCodeFile([string]$Id, [string]$File, [string]$Text) {
+  if (-not (Test-Path -LiteralPath $File -PathType Leaf)) { throw "tracker attach: no such file $File" }
+  $sink = "$(Get-KitStep 'docs.codeSink')"; $leaf = Split-Path $File -Leaf
+  if ($sink -eq 'none') { throw "tracker attach refused: docs.codeSink none: keep $leaf in the repo and link it" }
+  if ($sink -eq 'attach' -and (__TrCan attach)) { try { return Add-TrackerAttachment $Id $File $Text } catch { Write-Warning "tracker attach: $leaf not attached ($(__TrShort "$_")): Drive next (docs.codeSink)" } }
+  $sh = "$(Get-KitSetting 'reports.share' '')"; if ($sh -notlike 'domain:?*') { throw "tracker attach: $leaf not on Drive: reports.share is '$(if ($sh) { $sh } else { 'anyone (default)' })'; code is shared only to the org domain: ASK set reports.share domain:<org domain>" }
+  $dv = & (Get-Python) -X utf8 (Join-Path $script:KitLibDir 'devtools.py') evidence "code $Id" (Resolve-Path -LiteralPath $File).Path --type gdocs --key "$($Id):code" 2>&1
+  $url = try { "$(Get-KitMember (Get-KitMember ("$($dv | Select-Object -Last 1)" | ConvertFrom-Json).files $leaf) 'link')" } catch { '' }
+  if (-not $url) { throw "tracker attach: $leaf not on Drive either: $(__TrShort "$dv")" }
+  $null = Add-TrackerComment $Id "$(if ($Text) { "$Text " })[$leaf]($url)" 'comment-code'; "attached $leaf to $Id via Drive: $url"
+}
+# tracker images <task>: the description's inline images -> evidence/<task>/<task>-img-<n>.<ext> (vidy, checky, devy read them); the
+# adapter's image verb fetches with its own auth (cap image), else a plain GET; a sign-in page or HTML instead of an image = no file, its why
+function Save-TrackerImages([string]$Id) {
+  $t = Get-TrackerTask $Id; if (-not $t.name) { throw "tracker images: task $Id not found (UNKNOWN)" }
+  $urls = @([regex]::Matches("$($t.description)", '!\[[^\]]*\]\((https?://[^)\s]+)|<img[^>]+src="(https?://[^"]+)"') | ForEach-Object { "$($_.Groups[1].Value)$($_.Groups[2].Value)" } | Select-Object -Unique)
+  $dir = Join-Path (Get-KitPath evidence) (ConvertTo-KitSlug $Id); $null = New-Item -ItemType Directory -Force $dir; $n = 0
+  foreach ($u in $urls) {
+    $f = Join-Path $dir "$(ConvertTo-KitSlug $Id)-img-$((++$n))$(if ($u -match '\.(png|jpe?g|gif|webp)(?:\?|$)') { ".$($Matches[1])" } else { '.png' })"
+    $r = if (__TrCan image) { __TrA 'image' @{ id = $Id; url = $u; file = $f } } else { try { $w = Invoke-WebRequest -Uri $u -OutFile $f -PassThru -MaximumRedirection 0 -SkipHttpErrorCheck -TimeoutSec 60 -ErrorAction Stop; @{ code = [int]$w.StatusCode; type = "$($w.Headers['Content-Type'])" } } catch { @{ why = "GET failed: $($_.Exception.Message)" } } }
+    $hd = if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllBytes($f) | Select-Object -First 12 } else { @() }
+    $img = $hd.Count -ge 4 -and (($hd[0] -eq 0x89 -and $hd[1] -eq 0x50) -or ($hd[0] -eq 0xFF -and $hd[1] -eq 0xD8) -or ($hd[0] -eq 0x47 -and $hd[1] -eq 0x49) -or ($hd.Count -ge 12 -and $hd[8] -eq 0x57 -and $hd[9] -eq 0x45))
+    if (-not $img) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
+    $why = if ($img) { '' } elseif ($r.why) { $r.why } elseif ([int]$r.code -ge 300 -and [int]$r.code -lt 400 -or "$($r.type)" -match 'html') { "the host answered a sign-in page (HTTP $($r.code), $($r.type)): it does not accept the tracker's API token for $(([uri]$u).Host); open the task in a browser logged in, or attach the image as a file" } else { "no image (HTTP $($r.code), $($r.type))" }
+    [pscustomobject]@{ url = $u; file = $(if ($img) { $f } else { '' }); why = $why }
+  }
 }

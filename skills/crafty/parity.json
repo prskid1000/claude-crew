@@ -6,10 +6,11 @@
       "config": "tracker.type",
       "file": "skills/crafty/adapters/tracker-local.ps1",
       "verbs": "view url status comment comments create describe rename list owner",
-      "caps": "checklist commentEdit commentDelete statuses move attach dependencies labels tagPrune",
+      "caps": "checklist commentEdit commentDelete statuses move attach dependencies labels tagPrune image",
       "names": "command none",
       "vendors": "clickup github gitlab jira jira-server linear youtrack azure",
       "fallback": {
+        "image": "tracker images: a plain GET of each inline image (public hosts); one the host refuses is listed with its why, never a sign-in page saved",
         "checklist": "an Items block in the description (<!-- kit:<name> -->): a markdown task list, the tool's own checklist form where it has no checklist API (Linear, YouTrack: a checklist lives in the description)",
         "dependencies": "a **Waits on:** line in the description",
         "tagPrune": "by hand: tracker tags prune says UNSUPPORTED; a person deletes the labels no task carries in the tool's label settings (Jira labels have no catalogue: an unused one is gone on its own)"

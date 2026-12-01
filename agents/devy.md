@@ -20,6 +20,7 @@ asks); a foundation (no human-facing change) has no human testing doc.
 -Skill crafty -Phase <your PHASE> -Project <repos>`); `<kit>/skills/envy/SKILL.md` at steps 2 and 5. Then the brief named in your
 task, with anything appended at its bottom and its `<brief>.contracts.md`. The brief wins where they differ.
 **Reads:** AGENTS.md "File inspection": note a file's facts once, then read ranges; never a whole re-read (tool output files too).
+Inline task images: `crafty.ps1 tracker images <task>`.
 Evidence links (videos, screenshots): `pokey.ps1 evidence index <link>` first; frames `unread: run vidy` -> spawn `vidy` (R19)
 with the task, its testing doc and your question; use its report.
 

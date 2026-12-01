@@ -56,6 +56,8 @@ Steps (each step's evidence goes to `crafty.ps1 dir -Agent <id> -Kind evidence -
 6. **Failed verify or deploy:** roll back per the org's deploy rules (the previous release) when they allow it without asking;
    else, and always on production, `bossy.ps1 decide ask` first (options: roll back · fix forward · keep, with the evidence).
    After a rollback: verify again (step 5), no `deploy record`, no inTest; the MRs go back as `failed` with the cause.
+7. **Runbook** (a procedure you ran by hand, or one that changed): `kitbag.py doc fill runbook` (`doc schema runbook`),
+   `doc render runbook --out <f>`, `devtools.py doc '<title>' <f> --key <env>:runbook-<name>` (one doc per key, updated in place).
 
 Non-negotiables:
 - Board first (`bossy.ps1 board join -Type opsy -Run <run> -Area deploy-<env>`; it lists every live agent on this

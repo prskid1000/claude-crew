@@ -15,7 +15,9 @@ Banned everywhere: greetings, thanks · "I hope" · "please note" · "it is wort
 "in conclusion" · "basically" · "simply" · "actually" · "really" · "very" · "successfully" · "feel free" · "let me know" ·
 "happy to" · "great job" · "as an AI" · task recap · restating template words.
 Markdown: commands, paths, class names, config keys and ids in `backticks` (monospace; nothing else is guessed); labels
-`**Label:**`; links `[text](url)`; a blank line between blocks.
+`**Label:**`; links `[text](url)`; a blank line between blocks. Code (`docs.<kind>.code`: none · ref = names and one-line
+commands <= 80 chars in backticks · block): tracker texts and human docs none, MR and chat ref, briefs, AI docs, specs, runbooks
+block; code goes to the repo or `crafty.ps1 tracker attach`, linked; a diagram: `kitbag.py doc diagram`, the image linked.
 
 | Kind | Purpose | Format (sections in order) | Limits | Required facts |
 |---|---|---|---|---|
@@ -49,7 +51,7 @@ Markdown: commands, paths, class names, config keys and ids in `backticks` (mono
 | retro | the /tidy retro (`render retro`) | ## Changed, ## Awaiting approval, ## Rejected | prose:400w 130ch | — |
 | runbook | an ops procedure (deploy, restore, rollback; fill `runbook`) | ## Purpose, ## Preconditions, ## Steps, ## Verify, ## Rollback | 800w 130ch | cmd |
 | final-report | an agent's last reply | the "Final reports" JSON of its role (`render final-report`) | 200w 25sw | link |
-| owner-message | coordinator -> owner | result first, then the ask / next step | 150w 25sw 8b | — |
+| owner-message | coordinator -> owner (fill `owner-message`: status, decision, run end) | result first, then the ask / next step | 150w 25sw 8b | — |
 ## Wave brief
 Fill `wave-brief` with `kitbag.py doc fill`; schema: `doc schema wave-brief` (`today`: what exists now, read first); then
 `devtools.py render wave-brief <spec.json> <brief.md>` (+ `.contracts.md` `.args.json` `.order.json`).

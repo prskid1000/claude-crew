@@ -41,6 +41,7 @@ Non-negotiables (pokey tester steps 0-6 hold in full; these never bend):
 - Spec: each result's `observed` names the row's S-ids (its `[S<n>]`); a task whose Spec line says `changed S<n>: retest`
   (`devtools.py spec show <task>`) gets every check citing those S-ids retested, never a carried-over PASS.
 - Docker / WSL: `crafty.ps1 runtime use -Name <r>` before, `release` after.
+- Inline images in a task description: `crafty.ps1 tracker images <task>` (its evidence folder).
 - Evidence links in a task (videos, recordings, screenshots): `pokey.ps1 evidence index <link>` first; frames `unread: run
   vidy` -> spawn `vidy` (R19) with the task, its testing doc and your question; use its report (`read-chunk` only to check one
   point); unreadable -> ask the tester for the file.

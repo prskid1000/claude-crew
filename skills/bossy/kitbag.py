@@ -6,7 +6,7 @@
   python -X utf8 kitbag.py tools [--days 14] [--json] | --write | --deploy   # crew allowlists vs tool use (exit 1: a used tool not allowed); Character blocks + tools lines (kitbag_admin.py)
   python -X utf8 kitbag.py audit stamp | scan [--kit <dir>] [--json <file>]   # stamp resets the audit nudge; scan: kitbag_admin.py
   python -X utf8 kitbag.py cost  [<kit>] [--steps] [--json]   # start tokens per agent, workflow prompts (kitbag_admin.py)
-  python -X utf8 kitbag.py prose --kind <kind> <file | -> [--json] · prose --kinds   # vs templates.md "Writing standards"
+  python -X utf8 kitbag.py prose --kind <kind> <file | -> [--json] [--target <t>] [--code-only] · prose --kinds   # vs templates.md "Writing standards" + docs.<kind>.code
   python -X utf8 kitbag.py release [--tag] [--publish]   # next SemVer + notes from Conventional Commits (kitbag_admin.py)
   python -X utf8 kitbag.py faults [next] [--n 3] [--days 7] [--json]   # agents' failed commands -> recurring script-fault items (kitbag_admin.py)
   python -X utf8 kitbag.py sections [--fix] [<file> ...]   # section maps vs `---- <name>:` markers (lint SECTION-*)
@@ -26,8 +26,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L43 paths · L140 state · L188 the one name normaliser (owner 2026-11-25) · L367 kitlog · L496 load · L1065 lint ·
-  L1493 lint command · L1807 audit · L1960 registry · L2021 runOn · L2080 tools · L2168 parity · L2861 arch lint · L3182 prose ·
-  L3438 sections · L3570 budget · L3591 migrate · L3800 plugins · L3964 state lint · L4152 main
+  L1493 lint command · L1807 audit · L1960 registry · L2021 runOn · L2080 tools · L2168 parity · L2862 arch lint · L3183 prose ·
+  L3292 code · L3483 sections · L3615 budget · L3636 migrate · L3845 plugins · L4009 state lint · L4197 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -2732,7 +2732,8 @@ def steps_lint(k, bad):
             if f not in k.texts:
                 bad('STEP-UNREAD', STEPS_JSON, f'{key}: reads names {f}, not a tracked file')
         fam = re.compile(re.escape(key.rsplit('.', 1)[0]) + r'\.[{$]')   # a family read by a built key: steps.policy.{gate}
-        if not any(key in (k.texts.get(f) or '') or fam.search(k.texts.get(f) or '') or (e.get('alias') and e['alias'] in (k.texts.get(f) or '')) for f in e.get('reads') or []):
+        gen = re.sub(r'^(\w+)\.[\w-]+\.(\w+)$', r'\1.<kind>.\2', key)   # docs.<kind>.code: one generic read per kind
+        if not any(key in (k.texts.get(f) or '') or fam.search(k.texts.get(f) or '') or (gen != key and gen in (k.texts.get(f) or '')) or (e.get('alias') and e['alias'] in (k.texts.get(f) or '')) for f in e.get('reads') or []):
             bad('STEP-UNREAD', STEPS_JSON, f'{key}: no file in its reads names it: wire it or drop the entry')
     for f in k.files:
         t = (k.texts.get(f) or '') if f.endswith(('.ps1', '.py', '.mjs', '.js')) and not f.startswith('tests/') else ''
@@ -3286,6 +3287,45 @@ def prose_check(kind, text, spec, banned):
         mm = LOCAL_PATH_RX.search(re.sub(r'https?://\S+', ' ', flat))
         if mm:
             out.append(f'local path "{mm.group(0).strip()}": link the doc / MR URL instead, or leave it out')
+    return out + code_findings(kind, text)
+
+# ---- code: docs.<kind>.code none | ref | block (owner 2026-12-01: code lives in the repo or a linked file, never in tracker or MR text)
+CODE_LINE = re.compile(r'^\s*(?:(?:SELECT\s.+\sFROM|INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TABLE|INDEX|VIEW|FUNCTION|PROCEDURE|TRIGGER)|DROP\s+(?:TABLE|INDEX|VIEW)|TRUNCATE\s+TABLE)\b'
+                       r'|.*[=(){}\[\]].*;\s*$|[{}\])]+[;,)]*\s*$|(?:def|class|function|import|return|if|for|while|const|let|var|public|private)\b.*(?:[({;=]|\)\s*:)\s*$'
+                       r'|(?:\t| {4,})(?![-*+]\s|\d+[.)]\s).*[=;(){}<>])')
+CODE_MAX = {'none': 1, 'ref': 3}   # code-looking lines that refuse a text (3+ under ref; owner 2026-12-01)
+
+
+def code_of(kind, target=None):
+    """A text's code value: docs.<kind>.code, else docs.<target>.code (tracker, mr, chat, dashboard, gdoc, file), else block."""
+    reg = steps_registry()
+    for k in (kind, target):
+        if k and f'docs.{k}.code' in reg:
+            return step(f'docs.{k}.code')
+    return 'block'
+
+
+def code_findings(kind, text, target=None):
+    """'code <value> ...' findings: a fenced block (none, ref), code-looking lines (SQL, `;` ends, braces, deep indents: none 1+, ref 3+),
+    an inline span over 80 chars (ref) or holding code (none). An owner's 'paste it' passes one post (callers: -CodeOk / --code-ok)."""
+    val = code_of(kind, target)
+    if val not in CODE_MAX:
+        return []
+    t = re.sub(r'<!--.*?-->', '', str(text or '').replace('\r\n', '\n'), flags=re.S)
+    where, hint = f'{kind}{"/" + target if target else ""}', 'attach it (crafty.ps1 tracker attach <task> <file>) and link'
+    dg = re.compile(r'(?ms)^\s*(```|~~~)\s*(?:mermaid|dot|graphviz)\b.*?^\s*\1[^\n]*$')   # docs.diagram: raw only where the target renders it
+    raw = step('docs.diagram') == 'source' or ((target == 'mr' or kind.startswith('mr-')) and local_config(KIT_DIR, 'kit.local.json').get('gitHostType') in ('gitlab', 'github'))
+    out = [] if raw or not dg.search(t) else [f'code {val} ({where}): a diagram source: render it (kitbag.py doc diagram <file>), attach the image and link it']
+    t = dg.sub('', t)
+    out += [f'code {val} ({where}): a fenced code block: {hint}'] if re.search(r'(?m)^\s*(```|~~~)', t) else []
+    lines = [l for l in re.sub(r'(?ms)^\s*(```|~~~).*?^\s*\1[^\n]*$', '', t).split('\n') if not l.lstrip().startswith('|')]
+    n = sum(1 for l in lines if CODE_LINE.match(re.sub(r'`[^`]*`', lambda m: m.group(0) if val == 'none' else 'x', l)))
+    if n >= CODE_MAX[val]:
+        out.append(f'code {val} ({where}): {n} code-looking line(s) (SQL, `;` ends, braces, deep indents): {hint}')
+    for sp in re.findall(r'`([^`\n]+)`', '\n'.join(lines)):
+        if len(sp) > 80 or (val == 'none' and CODE_LINE.match(sp)):
+            out.append(f'code {val} ({where}): inline `{sp[:40]}`: {f"{len(sp)} chars (names, one-line commands <= 80)" if len(sp) > 80 else "a statement, not a name"}: {hint}')
+            break
     return out
 
 def prose_fit(kind, text, kit=None):
@@ -3406,15 +3446,20 @@ def notes_fit(path, evdir, code):
     return out
 
 def cmd_prose(a):
-    """kitbag.py prose --kind <kind> <file | -> [--json] | --kinds; result-note <results.json> --fit <evidence dir> --code <CODE>: notes_fit first"""
+    """kitbag.py prose --kind <kind> <file | -> [--json] [--target <t>] [--code-only] | --kinds; result-note <results.json> --fit <evidence dir> --code <CODE>: notes_fit first.
+    --target (tracker, mr, ...): the code rule of an unlisted kind; --code-only: docs.<kind>.code findings alone (lib.ps1 Assert-KitCode)."""
     kinds, banned = writing_standards(KIT_DIR)
-    flags, files = parse_opts(a, {'--kind', '--fit', '--code'})
+    flags, files = parse_opts(a, {'--kind', '--fit', '--code', '--target'})
     if '--kinds' in flags:
         for name, spec in kinds.items():
             print(f'{name:17} {spec["limits"]:32} {spec["purpose"]}')
         return 0
     kind = flags.get('--kind', '')
     kind = kind if kind in kinds else next((k for k in kinds if '<' in k and re.fullmatch('.+'.join(map(re.escape, re.split(r'<[^>]+>', k))), kind)), kind)   # watch-<env>: watch-staging
+    if files and ('--code-only' in flags or (kind not in kinds and flags.get('--target'))):
+        found = code_findings(kind, sys.stdin.read() if files[0] == '-' else read(files[0]), flags.get('--target'))
+        print(json.dumps({'kind': kind, 'file': files[0], 'findings': found}) if '--json' in flags else '\n'.join(f'PROSE {kind} {files[0]}: {f}' for f in found))
+        return 1 if found else 0
     if kind not in kinds or not files:
         print(f'kitbag prose: --kind <{"|".join(kinds)}> <file | -> [--json]', file=sys.stderr)
         return 2
@@ -4152,7 +4197,7 @@ def collections_counter(items):
 # ---- main: argument checks, command dispatch
 # per command: switches, value flags, kit dir positional? (`lint --help` once became a kit dir)
 ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse'}, {'--org-terms', '--json'}, True),
-  'flow': (set(), set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds'}, {'--kind', '--fit', '--code'}, False),
+  'flow': (set(), set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds', '--code-only'}, {'--kind', '--fit', '--code', '--target'}, False),
   'budget': (set(), set(), False), 'migrate': (set(), set(), False), 'sections': ({'--fix'}, set(), False),
   'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click'}, False), 'parity': ({'--json'}, {'--n'}, False)}
 NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults', 'settings', 'doc', 'rules')   # positionals: files, verbs or names, never a kit dir
