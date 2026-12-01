@@ -1,0 +1,78 @@
+{
+ "points": [
+  10,
+  50,
+  90
+ ],
+ "data": {
+  "minimal": {
+   "fyi": false,
+   "agent": "devy-1",
+   "options": [
+    {
+     "tradeoff": "cheap",
+     "label": "one",
+     "key": "A"
+    },
+    {
+     "tradeoff": "—",
+     "label": "two",
+     "key": "B"
+    }
+   ],
+   "task": "",
+   "recommend": "",
+   "id": "dec-a",
+   "item": "A1",
+   "mrs": [],
+   "question": "Which?"
+  },
+  "full": {
+   "fyi": true,
+   "agent": "devy-2",
+   "options": [
+    {
+     "tradeoff": "back\\slash",
+     "label": "New line",
+     "key": "B (recommended)"
+    },
+    {
+     "tradeoff": "—",
+     "label": "Keep \\| as is",
+     "key": "A"
+    }
+   ],
+   "task": "T9",
+   "recommend": "B, safer",
+   "id": "dec-b",
+   "item": "B2",
+   "mrs": [
+    "api!4",
+    "web!9"
+   ],
+   "question": "Today: x | y\nnext"
+  },
+  "blocking": {
+   "fyi": false,
+   "agent": "a",
+   "options": [],
+   "task": "",
+   "recommend": "A",
+   "id": "dec-c",
+   "item": "i",
+   "mrs": [],
+   "question": "q"
+  }
+ },
+ "golden": {
+  "minimal@10:markdown": "## DECISION NEEDED dec-a (devy-1, item A1)\n**Question:** Which?\n**Blocking:** yes: item A1 waits\n\n| Option | Choice | Trade-off |\n|---|---|---|\n| A | one | cheap |\n| B | two | — |\n\n**Recommended:** none\n**Answer:** pending (the coordinator appends it below)",
+  "minimal@50:markdown": "## DECISION NEEDED dec-a (devy-1, item A1)\n**Question:** Which?\n**Blocking:** yes: item A1 waits\n\n| Option | Choice | Trade-off |\n|---|---|---|\n| A | one | cheap |\n| B | two | — |\n\n**Recommended:** none\n**Answer:** pending (the coordinator appends it below)",
+  "minimal@90:markdown": "## DECISION NEEDED dec-a (devy-1, item A1)\n**Question:** Which?\n**Blocking:** yes: item A1 waits\n\n| Option | Choice | Trade-off |\n|---|---|---|\n| A | one | cheap |\n| B | two | — |\n\n**Recommended:** none\n**Answer:** pending (the coordinator appends it below)",
+  "full@10:markdown": "## DECISION NEEDED dec-b (devy-2, item B2) [Task: T9] [MRs: api!4, web!9]\n**Question:** Today: x | y\nnext\n**Blocking:** no (FYI): the item goes on\n\n| Option | Choice | Trade-off |\n|---|---|---|\n| B (recommended) | New line | back\\slash |\n| A | Keep \\| as is | — |\n\n**Recommended:** B, safer\n**Answer:** pending (the coordinator appends it below)",
+  "full@50:markdown": "## DECISION NEEDED dec-b (devy-2, item B2) [Task: T9] [MRs: api!4, web!9]\n**Question:** Today: x | y\nnext\n**Blocking:** no (FYI): the item goes on\n\n| Option | Choice | Trade-off |\n|---|---|---|\n| B (recommended) | New line | back\\slash |\n| A | Keep \\| as is | — |\n\n**Recommended:** B, safer\n**Answer:** pending (the coordinator appends it below)",
+  "full@90:markdown": "## DECISION NEEDED dec-b (devy-2, item B2) [Task: T9] [MRs: api!4, web!9]\n**Question:** Today: x | y\nnext\n**Blocking:** no (FYI): the item goes on\n\n| Option | Choice | Trade-off |\n|---|---|---|\n| B (recommended) | New line | back\\slash |\n| A | Keep \\| as is | — |\n\n**Recommended:** B, safer\n**Answer:** pending (the coordinator appends it below)",
+  "blocking@10:markdown": "## DECISION NEEDED dec-c (a, item i)\n**Question:** q\n**Blocking:** yes: item i waits\n\n| Option | Choice | Trade-off |\n|---|---|---|\n\n**Recommended:** A\n**Answer:** pending (the coordinator appends it below)",
+  "blocking@50:markdown": "## DECISION NEEDED dec-c (a, item i)\n**Question:** q\n**Blocking:** yes: item i waits\n\n| Option | Choice | Trade-off |\n|---|---|---|\n\n**Recommended:** A\n**Answer:** pending (the coordinator appends it below)",
+  "blocking@90:markdown": "## DECISION NEEDED dec-c (a, item i)\n**Question:** q\n**Blocking:** yes: item i waits\n\n| Option | Choice | Trade-off |\n|---|---|---|\n\n**Recommended:** A\n**Answer:** pending (the coordinator appends it below)"
+ }
+}
