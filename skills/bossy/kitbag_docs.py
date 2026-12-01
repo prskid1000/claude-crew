@@ -18,12 +18,12 @@ when / needs (relevance), minDetail, words {min, max, curve linear|sqrt|step}, c
 gate, off; each: blocks per source item, join, sep}], labels, detail {offset, min, max}, join, trim, end, markers, dataMarker,
 destinations, origin {title, body}, input {fields, via} (what an agent fills, then the command that reads it: doc schema / fill use it; --render: the render data). Overrides: kit.local.json formats.<kind> (blocks by id) and skills/bossy/formats.local/<kind>.json.
 Conditions: `f` (non-empty) · `!f` · `f == v` · `f != v` · `count(f) > n` (> >= < <= ==) · `&&` · `||`. Placeholders: {{f}},
-{{f|default}}, {{label:k}}, {{count:f}}, {{join:f:sep}}, {{if:<condition>:<text; $ = the field>}}. Detail: --detail, else --level (docs.presets), else the data's complexity (docs.weights),
+{{f|default}}, {{label:k}}, {{count:f}}, {{join:f:sep}}, {{if:<condition>:<text; $ = the field, $$ = $>}}. Detail: --detail, else --level (docs.presets), else the data's complexity (docs.weights),
 a data shape (docs.shapes: small compact, medium detailed, large full), plus the kind's offset, clamped to its min / max. A block shows when detail >= minDetail, its needs hold and its data is not empty;
 a gate block always shows (empty: its why). Existing text (--into): origin kit = replaced; origin person = untouched, the kit's
 region (<!-- kit:<kind> --> ... <!-- /kit:<kind> -->) updated in place or appended (formats.origin.body: append-blocks | comment-only | off).
 Exit codes: 0 ok · 1 invalid data / definition, a golden differs · 2 usage error.
-Sections: L31 model · L98 conditions · L162 detail · L215 render · L323 existing · L367 tests · L436 commands
+Sections: L31 model · L98 conditions · L163 detail · L216 render · L324 existing · L368 tests · L437 commands
 """
 import json, math, os, re, subprocess, sys
 import os.path as osp
@@ -132,7 +132,8 @@ def fill(text, data, labels=None):
         if m.group(1).startswith('if:'):   # an optional fragment: ' (pick $)' only when pick is set
             c, _, txt = m.group(1)[3:].partition(':')
             v = get(data, c.strip()) if re.fullmatch(r'\s*[\w.]+\s*', c) else ''
-            return txt.replace('$', '' if empty(v) else str(v)) if cond(c, data) else ''
+            sv = '' if empty(v) else ', '.join(map(str, v)) if isinstance(v, list) else str(v).lower() if isinstance(v, bool) else str(v)
+            return re.sub(r'\$(\$)?', lambda q: '$' if q.group(1) else sv, txt.rstrip()) if cond(c, data) else ''   # $$: a literal $
         key, _, dflt = m.group(1).partition('|')
         if key.startswith('label:'):
             return str((labels or {}).get(key[6:], key[6:]))
@@ -437,7 +438,8 @@ def test_plan(data, strategy=None, detail=None):
 def schema(d, detail=100.0, data=None):
     """Only the fields the shown blocks need at this detail (and the data's relevance): name, type, cap, required."""
     data = data or {}
-    need = set(re.findall(r'\{\{\s*(?:count:|if:!?)?([\w]+)', str(d.get('title') or '')))
+    iref = lambda s: {x for c in re.findall(r'\{\{\s*if:([^:{}]*):', s) for x in re.findall(r'(?:count\()?([A-Za-z_][\w]*)', c)} - {'count'}   # every name of an {{if:}} condition
+    need = set(re.findall(r'\{\{\s*(?:count:|if:!?)?([\w]+)', str(d.get('title') or ''))) | iref(str(d.get('title') or ''))
     for b in d.get('blocks') or []:
         if detail < float(b.get('minDetail', 0)) and not b.get('gate'):
             continue
@@ -446,7 +448,7 @@ def schema(d, detail=100.0, data=None):
                 continue
         except ValueError:
             pass
-        refs = {str(b.get('source') or '').split('.')[0]} | set(re.findall(r'\{\{\s*(?:count:|if:!?)?([\w]+)', json.dumps(b))) \
+        refs = {str(b.get('source') or '').split('.')[0]} | set(re.findall(r'\{\{\s*(?:count:|if:!?)?([\w]+)', json.dumps(b))) | iref(json.dumps(b)) \
             | set(re.findall(r'(?:count\()?([A-Za-z_][\w]*)', str(b.get('needs') or b.get('when') or ''))) - {'count'} \
             | ({str(c.get('source') or '').split('.')[0] for c in b.get('columns') or []} if not b.get('source') else set())
         need |= {r for r in refs if r}

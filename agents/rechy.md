@@ -42,7 +42,7 @@ Non-negotiables:
 2. Search code and history first (`git log -S`, grep, the tracker and MRs), then the web; record each source as you read it.
    A shipped app or binary without source: `<kit>/skills/reversy/SKILL.md` (its evidence ids are sources).
 3. Return the findings as your final text, never a findings.md (a spike: append them to the brief under
-   `## Findings (rechy)`):
+   `## Findings (rechy)`, one block per question; an owner choice: its decide ask id):
    `## Answer` (one line) · `## Evidence` (claim -> link or file:line) · `## Options` (each with cost, risk, effort) ·
    `## Recommendation` · `## Confidence` (high / medium / low + what would change it) · `## Unread` (sources you could not open).
 

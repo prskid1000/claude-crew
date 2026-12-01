@@ -64,20 +64,22 @@ Expect "wave-brief split: shared glob and same-repo sequence refused (nothing wr
 # buildy: CI starts with the review (not after it); a CI failure and a review finding go to ONE fix round;
 # steps.pipeline.ci before-review: the CI fix round first, the review after it (ci findings: crafty.ps1 pipes -Findings)
 $jsRc = @'
-const sim = async (steps) => { const calls = []; let reviewDone = false, ciAtReview = null
+const sim = async (steps, failFix) => { const calls = []; let reviewDone = false, ciAtReview = null
  const agent = async (p, o) => { calls.push({ label: o.label, prompt: p })
   if (/^review:/.test(o.label)) { await new Promise((r) => setTimeout(r, 30)); reviewDone = true; return { findings: calls.filter((c) => c.label === 'review:X1').length > 1 ? [] : [{ mr: '1', file: 'a.ts', line: 3, severity: 'blocking', problem: 'null check', fix: 'add it' }] } }
   if (/^ci:/.test(o.label)) { if (ciAtReview === null) ciAtReview = !reviewDone; return { done: true, findings: calls.filter((c) => /^ci:/.test(c.label)).length > 1 ? [] : [{ mr: '1', file: 'CI job test', severity: 'blocking', problem: 'The MR pipeline failed in job test:\nboom', fix: 'f' }] } }
-  return /^(build|fix|ship):/.test(o.label) ? _rep({ status: 'PASS', failing: [] }, /^sh/.test(o.label) ? _merged(1) : {}) : /^record-args/.test(o.label) ? { ok: true, output: `RECORDED\nCONFIG {"roles":{},"local":{},"steps":${JSON.stringify(steps)}}` } : _ok('[]') }
+  return /^(build|fix|ship):/.test(o.label) ? _rep(failFix && /^fix:/.test(o.label) ? { status: 'FAIL', failing: ['g1'] } : { status: 'PASS', failing: [] },/^sh/.test(o.label) ? _merged(1) : {}) : /^record-args/.test(o.label) ? { ok: true, output: `RECORDED\nCONFIG {"roles":{},"local":{},"steps":${JSON.stringify(steps)}}` } : _ok('[]') }
  await run({ brief: 'C:/b/w.md', agents: [{ id: 'X1', items: 'A1', area: 'a' }], mandate: ['m'], ..._kl }, agent, _n, _n, pipeline)
  return { L: calls.map((c) => c.label), fx: calls.filter((c) => c.label === 'fix:X1'), ciAtReview, ci: calls.filter((c) => /^ci:/.test(c.label)) } }
 const w = await sim({}), b = await sim({ _: { 'steps.pipeline.ci': 'before-review' } }), at = (s, l) => s.L.indexOf(l)
+const h = await sim({ _: { 'steps.pipeline.ci': 'before-review', 'steps.buildy.local.strong': 'off' } }, true), z = await sim({ _: { 'steps.pipeline.ci': 'before-review', 'steps.buildy.fix.rounds': 0 } })
 console.log(`ci-with-review:${w.ciAtReview === true && /pipes -Mrs \S+ -MaxMinutes 8 -Findings/.test(w.ci[0].prompt)}`)
 console.log(`one-fix-round:${w.fx.length === 1 && /null check/.test(w.fx[0].prompt) && /CI job test/.test(w.fx[0].prompt)}`)
 console.log(`shipped:${w.L.includes('ship:X1') && b.L.includes('ship:X1')}`)
 console.log(`before-review:${at(b, 'ci:X1') < at(b, 'fix:X1') && at(b, 'fix:X1') < at(b, 'review:X1') && /CI job test/.test(b.fx[0].prompt) && !/null check/.test(b.fx[0].prompt) && /null check/.test(b.fx[1].prompt)}`)
+console.log(`ci-fix-held:${h.fx.length === 1 && !h.L.includes('review:X1') && !h.L.includes('ship:X1') && !z.L.some((l) => /^fix:/.test(l) && at(z, l) < at(z, 'review:X1'))}`)
 '@
-Expect-Each (Invoke-Js tc-review-ci $jsRc (Join-Path $src 'workflows/buildy.js')) 'buildy: #' 'ci-with-review', 'one-fix-round', 'shipped', 'before-review' -Show 6
+Expect-Each (Invoke-Js tc-review-ci $jsRc (Join-Path $src 'workflows/buildy.js')) 'buildy: #' 'ci-with-review', 'one-fix-round', 'shipped', 'before-review', 'ci-fix-held' -Show 6
 $lfd = TkPath $k launches -Create
 # track HOLD on a dead workflow (owner 2026-11-26): merged MRs, a fix step open in the wave journal; its run marked done (launch -Done
 # on a self record: no runId, its wfDir names the run) or its folder quiet 3x supervise.stuckMinutes -> no hold; a live run's step holds

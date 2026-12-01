@@ -5,7 +5,9 @@
   ["count(l) > 1", { "l": [1, 2] }, true], ["count(l) >= 3", { "l": [1, 2] }, false], ["a && !b", { "a": 1 }, true], ["b || c", { "c": [1] }, true], ["", {}, true]
  ],
  "fill": [
-  ["{{a}}-{{b|none}}", { "a": "x" }, "x-none"], ["{{count:l}} rows", { "l": [1, 2, 3] }, "3 rows"], ["{{l}}", { "l": ["a", "b"] }, "a, b"], ["{{label:ok}}", {}, "Fine"], ["{{join:l: · }}", { "l": ["a", "b"] }, "a · b"]
+  ["{{a}}-{{b|none}}", { "a": "x" }, "x-none"], ["{{count:l}} rows", { "l": [1, 2, 3] }, "3 rows"], ["{{l}}", { "l": ["a", "b"] }, "a, b"], ["{{label:ok}}", {}, "Fine"], ["{{join:l: · }}", { "l": ["a", "b"] }, "a · b"],
+  ["x{{if:p: (pick $)}}{{if:!auto: (guidance)}}", { "p": "A" }, "x (pick A) (guidance)"], ["{{if:p:costs $$5 }}|{{if:q:no}}", { "p": 1 }, "costs $5|"],
+  ["{{if:l:[$]}}{{if:b: $}}{{if:s == a && l:!}}", { "l": ["x", "y"], "b": true, "s": "a" }, "[x, y] true!"]
  ],
  "def": {
   "kind": "t", "title": "T {{name}}", "labels": { "ok": "Fine" },

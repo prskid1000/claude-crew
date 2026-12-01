@@ -1005,7 +1005,7 @@ function Add-KitResumeConfig([string]$Aj, [string]$Leaf) {
 # CONFIG steps: the workflow's settings resolved at launch (steps.<wf>.*, ask.*, testing.*): _ = the base, by.<agent id> = an area's
 # differing values (agents[].kind, repos named in its paths / branch), refused = run overrides refused (STEPS REFUSED: not started)
 function Get-KitWorkflowSteps($RunArgs, [string]$Leaf) {
-  $wf = ($Leaf -replace '\.js$', ''); $keys = @((Get-KitProps $script:KitStepReg).Name | Where-Object { $_ -like "steps.$wf.*" -or $_ -like 'ask.*' -or $_ -like 'testing.*' })
+  $wf = ($Leaf -replace '\.js$', ''); $keys = @(Get-KitProps $script:KitStepReg | Where-Object { $_.Name -like "steps.$wf.*" -or $_.Name -like 'ask.*' -or $_.Name -like 'testing.*' -or ($Leaf -and @($_.Value.reads) -contains "workflows/$Leaf") } | ForEach-Object Name)   # + keys the registry says this workflow reads (steps.pipeline.ci)
   $run = @{ steps = (Get-KitMember $RunArgs steps); stepsDecision = (Get-KitMember $RunArgs stepsDecision) }; $base = [ordered]@{}; $by = [ordered]@{}; $ref = @()
   foreach ($k in $keys) { $i = Get-KitStep $k -Run $run -Info; $base[$k] = $i.value; if ($i.refused) { $ref += "$k ($(if ($i.class -eq 'c') { 'class c: fixed' } elseif ($i.source -like '*locked*') { $i.source } else { "class $($i.class): needs args.stepsDecision" }))" } }
   $rn = @(@(Get-KitSetting 'repos' @()) | ForEach-Object { @($_.name) + @($_.aliases) } | Where-Object { $_ } | ForEach-Object { "$_".ToLower() })
