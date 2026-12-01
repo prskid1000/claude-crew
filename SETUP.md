@@ -11,7 +11,8 @@ layers in order and asks the owner only for the manual steps (logins, UAC clicks
    and listed, secrets blanked, login stub with names only), then `setup -Check`.
 4. Do what stays: log in (`glab auth login` ...), fill `skills/pokey/targets.local.json`, `npm ci --prefix skills/pokey`, clone the repos, UAC
    click for the container engine, `setup -Services -Apply`, tenant restore (~1 GB per lane, once), the heartbeat cron.
-5. `setup -Check` again until MISSING is 0; `pwsh -File tests/kit-tests.ps1 -Set essential`.
+5. `setup -Check` again until MISSING is 0; the first idle `bossy.ps1 supervise -AutoFix` runs the essential kit tests (log
+   `kit-tests-full.txt`).
 
 ## Layers (checks)
 | Layer | Id | What | Why / fix |

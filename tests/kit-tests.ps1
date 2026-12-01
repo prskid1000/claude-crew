@@ -3,8 +3,11 @@
 kit-tests.ps1: offline kit tests (throw-away kit copies, local git repos, mocked CLIs, no real services).
 Runs tests/<area>.tests.ps1 files in parallel, one pwsh each; each area file also runs on its own.
 Usage: pwsh -NoProfile -File <kit>/tests/kit-tests.ps1 [-Area all|<any tests/<area>.tests.ps1>[,...]] [-Set essential|extended|all] [-Full] [-Slow] [-Detail] [-Detached]
- (none): the areas a change since the merge-base with origin/main reaches (Get-ChangedArea), essential ones plus the extended ones that name a changed file; -Full, -Area all, -Set all (KIT_TESTS_FULL=1): every area (the 7-day idle run).
- -Set essential: the essential areas (every area not listed in $extended below); -Set extended: the rest. Owner 2026-11-30: half the tests per change; owner 2026-12-01: essential = safety (guard, deploy / data / merge / inTest gates, decide and standing rules, pause, secrets, paths) and the core flows; unused adapters, analytics, the dashboard, the local bench / model, media and rare edges are extended; no layout or visual tests (kitbag.py ui-check by hand).
+ (none): the areas kitbag.py flow --impact-diff picks for the change since origin/main (its pick_areas: the areas naming each file, a hub's
+ changed functions; the pre-push gate requires the same), with its why and WARN lines; -Full, -Area all, -Set all (KIT_TESTS_FULL=1): every area.
+ -Set essential: the essential areas (every area not listed in $extended below); -Set extended: the rest. Owner 2026-12-01: essential = safety (guard, deploy / data / merge / inTest gates, decide and standing rules, pause, secrets, paths) and the core flows; unused adapters, analytics, the dashboard, the local bench / model, media and rare edges are extended; no layout or visual tests (kitbag.py ui-check by hand).
+ rule-full-near (owner 2026-12-01): -Full, -Set and an -Area list over kitTests.maxAreas run only with KIT_TESTS_WIDE=1 (the idle runs of
+ adapters/kit-admin.ps1, or a person); else exit 2. One run at a time machine-wide: a second run waits (its queue wait printed).
  -Slow: also the checks that need real tools and take seconds each (KIT_TESTS_SLOW=1, e.g. a real headless Chrome).
  -Detail: every area's full output here too (else a green area is one line; all of it in <runtime>/logs/kit-tests-last.txt).
  K79: a run ends with what started it (a process of its parent chain gone: the run, its areas and their children stop) and,
@@ -12,37 +15,15 @@ Usage: pwsh -NoProfile -File <kit>/tests/kit-tests.ps1 [-Area all|<any tests/<ar
 Outputs: the picked areas and why, per area its time and pass count (a failed or crashed area: its whole output), TEST-DUP lines (one case name in two places), TEST-WRITE lines (a test changed a shared snapshot file), TEST-ROOT lines (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice: tests/test-mysql.ps1), a recap of the failed checks, then a total.
  A green full run of a clean tree stamps its tree and date in the main clone's cache (kit-tests-green.txt); every run logs each area's
  pass / fail for the working files' tree (logs/kit-tests-areas.jsonl: the pre-push impact gate reads it). No git hook runs it: the agent runs the touched areas before it
- commits and pushes; -Full runs from supervise -AutoFix while idle, every kitTests.fullEveryDays, a stamped tree skipped (adapters/kit-admin.ps1). One setup per area: a new case
+ commits and pushes; -Full runs from supervise -AutoFix while idle, every kitTests.fullEveryDays, else -Set essential once per changed tree, a stamped tree skipped (adapters/kit-admin.ps1). One setup per area: a new case
  joins the area that builds its setup, as a table row.
-Exit codes: 0 pass · 1 a check failed or a TEST-DUP · 2 usage error.
+Exit codes: 0 pass · 1 a check failed or a TEST-DUP · 2 usage error, a wide run refused, no pick.
 #>
 param([string[]]$Area = @(), [ValidateSet('', 'essential', 'extended', 'all')][string]$Set = '', [switch]$Slow, [switch]$Full, [switch]$Detail, [switch]$Detached)
 $ErrorActionPreference = 'Stop'
 if ($Slow) { $env:KIT_TESTS_SLOW = '1' }   # the area processes inherit it
 Set-Location -LiteralPath (Split-Path $PSScriptRoot)   # areas run in the kit under test: a cwd in another clone (the live kit) failed local-env-3, runtimes
-# the areas a change reaches: a test file -> its area; the runner, the harness, a crafty adapter or another non-.md file the harness
-# copies into every kit -> all; else the areas naming the file (+ its skill's script for an adapter, kitbag.py for kitbag_*; a
-# generated .<dir>/ file: the areas naming .<dir>/); a non-.md file no area names -> all. -Full (pre-push to main) closes the rest.
 $extended = @('android-swarm', 'api-auth', 'bossy-generic', 'context', 'crafty-check-slow', 'crafty-slow', 'db-engine-presets', 'db-engine-presets-2', 'db-generic', 'devtools', 'disk-writes', 'flow-map', 'github', 'host-generic', 'host-rest', 'kit-admin', 'kitbag', 'layout', 'lint-arch', 'liquibase', 'local-bench', 'local-env', 'local-env-2', 'local-env-3', 'local-env-4', 'local-env-5', 'local-env-6', 'local-model', 'media-evidence', 'mysql-base-move', 'naming', 'os-timer', 'outcomes', 'params', 'pokey-visual', 'qa-config', 'render', 'reversy', 'runtimes', 'scaffold', 'specs', 'supervise-flags', 'supervise-generic', 'task-clock', 'task-rollup', 'testplan', 'tools', 'tracker-adapters', 'tracker-adapters-2')   # not on each change (the essential set is every other area)
-function Get-ChangedArea([string]$KitDir, [string[]]$Known) {
-  $core = @($Known | Where-Object { $_ -notin $extended })
-  $base = "$(git -C $KitDir merge-base HEAD origin/main 2>$null)".Trim()
-  if (-not $base) { return [pscustomobject]@{ areas = $core; why = 'no merge-base with origin/main: essential' } }
-  $changed = @(@(git -c core.quotepath=off -C $KitDir diff --name-only $base 2>$null) + @(git -c core.quotepath=off -C $KitDir ls-files --others --exclude-standard 2>$null) | Where-Object { $_ } | Select-Object -Unique)
-  $harness = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'harness.ps1')); $texts = @{}; foreach ($a in $Known) { $texts[$a] = [IO.File]::ReadAllText((Join-Path $PSScriptRoot "$a.tests.ps1")) }
-  $pick = [Collections.Generic.List[string]]::new(); $whyAll = ''
-  $names = { param($n) $rn = [regex]::Escape($n); @($Known | Where-Object { $texts[$_] -match "(?<![\w.-])$rn(?![\w-])" }) }
-  foreach ($f in $changed) {
-    # lib.ps1 loads every crafty adapter into every script; another skill's adapter loads with its skill's script only
-    $own = if ($f -match '^skills/(\w+)/adapters/' -and $Matches[1] -ne 'crafty') { "$($Matches[1]).ps1" } elseif ($f -match '^skills/bossy/(kitbag_\w+\.py|lint-vocab\.json)$') { 'kitbag.py' }
-    if ($f -match '^tests/(harness|kit-tests|hostverb-shim|test-mysql)\.ps1$|^skills/crafty/adapters/' -or (-not $own -and $f -notmatch '\.md$' -and $harness.Contains("'$f'"))) { if (-not $whyAll) { $whyAll = $f }; continue }
-    if ($f -match '^tests/(.+)\.tests\.ps1$') { if ($Matches[1] -in $Known) { $pick.Add($Matches[1]) }; continue }
-    $hit = @(& $names (Split-Path $f -Leaf)); if ($own) { $hit += & $names $own }
-    if ($hit.Count) { $pick.AddRange([string[]]$hit) } elseif ($f -notmatch '\.md$' -and -not $whyAll) { $whyAll = "$f (no area names it)" }
-  }
-  if ($whyAll) { return [pscustomobject]@{ areas = @($Known | Where-Object { $_ -in $core -or $_ -in $pick }); why = "$whyAll changed: essential + the extended areas naming a changed file" } }
-  [pscustomobject]@{ areas = @($Known | Where-Object { $_ -in $pick }); why = "$($changed.Count) changed file(s) since origin/main" }
-}
 # the real python first on PATH: a shim (pyenv-win python.bat runs chcp) flips the console code page all areas share, and a
 # pwsh started meanwhile prints mojibake
 $pyReal = foreach ($p in 'python', 'python3') { if (Get-Command $p -ErrorAction SilentlyContinue) { & $p -c 'import sys; print(sys.executable)' 2>$null | Select-Object -Last 1; break } }
@@ -52,9 +33,22 @@ $files = @(Get-ChildItem $PSScriptRoot -Filter '*.tests.ps1' | Sort-Object Name 
 $all = @($files | ForEach-Object { $_ -replace '\.tests\.ps1$' })
 $Full = $Full -or $Area -contains 'all' -or $Set -eq 'all' -or ([bool]$env:KIT_TESTS_FULL -and -not $Area.Count -and -not $Set)
 $areas = if ($Full) { $all } elseif ($Set -and -not $Area.Count) { @($all | Where-Object { ($_ -in $extended) -eq ($Set -eq 'extended') }) } elseif ($Area.Count) { @($Area | ForEach-Object { $_ -split ',' } | Where-Object { $_ }) }
+# rule-full-near (owner 2026-12-01: no full or near-full run by an agent): a wide run only with KIT_TESTS_WIDE=1; the cap: kitTests.maxAreas
+# (KIT_PARAM_ env, else the registry default; kitbag.py kit_param reads the same)
+$regF = Join-Path (Split-Path $PSScriptRoot) 'skills/bossy/params.registry.json'
+$maxAreas = [int]$(if ($env:KIT_PARAM_KITTESTS_MAXAREAS) { $env:KIT_PARAM_KITTESTS_MAXAREAS } elseif ((Test-Path -LiteralPath $regF) -and "$((Get-Content -LiteralPath $regF -Raw | ConvertFrom-Json).params.'kitTests.maxAreas')" -match 'default=(\d+)') { $Matches[1] } else { 10 })
+if (($Full -or $Set -or $areas.Count -gt $maxAreas) -and $env:KIT_TESTS_WIDE -ne '1') {
+  "kit-tests.ps1: refused (rule-full-near): -Full, -Set and -Area lists over $maxAreas areas run only in the idle runs (supervise -AutoFix, KIT_TESTS_WIDE=1). Run your change's pick: kit-tests.ps1 with no -Area (kitbag.py flow --impact-diff picks the areas)"; exit 2 }
+# no -Area: the areas kitbag.py flow --impact-diff picks (one rule with the pre-push gate; it writes the receipt the gate reads)
 if (-not $Full -and -not $Area.Count -and -not $Set) {
-  $ch = Get-ChangedArea (Split-Path $PSScriptRoot) $all; $areas = @($ch.areas)
-  "areas: $($ch.why) -> $($areas.Count) of $($all.Count)$(if ($areas.Count -lt $all.Count) { ' (-Full runs all)' })"
+  $kb = Join-Path (Split-Path $PSScriptRoot) 'skills/bossy/kitbag.py'
+  if (-not (Test-Path -LiteralPath $kb)) { 'kit-tests.ps1: no skills/bossy/kitbag.py to pick the areas: name them (-Area)'; exit 2 }
+  $pkOut = @(& python -X utf8 $kb flow (Split-Path $PSScriptRoot) --impact-diff --json 2>$null); $pkCode = $LASTEXITCODE
+  $pk = try { $pkOut[-1] | ConvertFrom-Json } catch { $null }
+  if ($pkCode -or -not $pk) { $pkTxt = "$($pkOut -join ' ')"; "kit-tests.ps1: kitbag.py flow --impact-diff failed (exit $pkCode): $($pkTxt.Substring(0, [Math]::Min(200, $pkTxt.Length)))"; exit 2 }
+  foreach ($pw in @($pk.why)) { "  $pw" }
+  $areas = @($all | Where-Object { $_ -in @($pk.areas) })
+  "areas: kitbag.py flow --impact-diff picked $($areas.Count) of $($all.Count) for $($pk.changed) changed file(s) since $($pk.base)$(if ($areas.Count) { ": $($areas -join ',')" })"
   if (-not $areas.Count) { 'no area tests what changed: nothing to run'; exit 0 } }
 if ($Set -and $Area.Count) { Write-Error 'kit-tests.ps1: -Set and -Area are exclusive' -ErrorAction Continue; exit 2 }
 $unknown = @($areas | Where-Object { $_ -notin $all })
@@ -82,6 +76,7 @@ $started = Get-Date
 # TEST-ROOT: what each drive root holds now ("$empty/x" = "/x" wrote origin.git, repo, one.txt at D:\, 2026-11-22)
 $driveRoots = @((Get-Location).Path, $tmpRoot | ForEach-Object { [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($_)) } | Select-Object -Unique)   # the cwd's and the tests' temp drive: where "/x" lands
 $rootsBefore = @{}; foreach ($dr in $driveRoots) { $rootsBefore[$dr] = @(Get-ChildItem -LiteralPath $dr -Force -Name -ErrorAction SilentlyContinue) }
+$outerRun = "$env:KIT_TESTS_RUNNER" -match '^\d+$' -and (Get-Process -Id ([int]$env:KIT_TESTS_RUNNER) -ErrorAction SilentlyContinue)   # a run inside an area (its own copy)
 $env:KIT_TESTS_RUNNER = $PID   # the one test mysqld's holder for every area of this run (test-mysql.ps1)
 $src = Split-Path $PSScriptRoot; $myMysqlRun = [pscustomobject]@{ starts = 0; strays = @() }; $myMysqlErr = ''
 $myMysql = (Test-Path (Join-Path $PSScriptRoot 'test-mysql.ps1')) -and (Test-Path (Join-Path $src 'skills/crafty/kit.example.json'))   # a bare tests/ copy (kitbag.tests): none
@@ -132,6 +127,19 @@ if ($watch.Count) {
     if ($MysqlFile) { try { . $MysqlFile; $src = $Kit; $null = Exit-TestMySqlHolder (Get-TestMySqlHome) $Me } catch {} }   # areas gone: the lock is free
     [Diagnostics.Process]::GetCurrentProcess().Kill()
   }).AddArgument($watch).AddArgument($PID).AddArgument($(if ($myMysql) { Join-Path $PSScriptRoot 'test-mysql.ps1' })).AddArgument($src).BeginInvoke()
+}
+# one run at a time machine-wide (owner 2026-12-01: 4 parallel runs, ~30 processes): an open file no one else may open in the shared test
+# home; a second run queues, a killed run frees it; a run inside an area never waits for its own outer run
+$lockDir = if ($outerRun) { '' } elseif ($env:KIT_TESTS_LOCK_DIR) { $env:KIT_TESTS_LOCK_DIR } elseif ($myMysql) { Get-TestMySqlHome }
+if ($lockDir) {
+  $null = New-Item -ItemType Directory -Force $lockDir; $lockF = Join-Path $lockDir 'run.lock'; $lockAt = Get-Date; $runLock = $null; $lockTold = $false
+  while (-not $runLock) {   # poll-ok: bounded, 60 min; the K79 watch ends a waiter whose starter is gone
+    try { $runLock = [IO.File]::Open($lockF, 'OpenOrCreate', 'ReadWrite', 'None') } catch {
+      if (-not $lockTold) { $lockTold = $true; "kit-tests: queued behind another kit-tests run ($("$(Get-Content -LiteralPath "$lockF.holder" -ErrorAction SilentlyContinue)".Trim()))" }
+      if (((Get-Date) - $lockAt).TotalMinutes -gt 60) { 'kit-tests: the other run held the queue 60 min: stopped, rerun later'; exit 2 }
+      Start-Sleep -Seconds 2 } }
+  "pid $PID, $(Split-Path $PSScriptRoot), since $((Get-Date).ToString('HH:mm:ss'))" | Set-Content -LiteralPath "$lockF.holder"
+  "kit-tests: queue wait $([int]((Get-Date) - $lockAt).TotalSeconds) s"
 }
 # area slots machine-wide (2 x cores, the shared test home): parallel runs share the CPU one run's timing bounds assume (K95)
 $slotDir = if ($env:KIT_TESTS_SLOT_DIR) { $env:KIT_TESTS_SLOT_DIR } elseif ($myMysql) { New-Item -ItemType Directory -Force (Join-Path (Get-TestMySqlHome) 'area-slots') }
@@ -189,7 +197,8 @@ $gMain = "$(git -C $kitDir rev-parse --path-format=absolute --git-common-dir 2>$
 $gRoot = if ($gMain -and (Test-Path (Join-Path $gMain 'skills/crafty/kit.example.json'))) { $gMain } else { $kitDir }
 # the one gate runtime rule (kit-admin.ps1 Get-KitMainPath, kitbag.py kit_path(kit=main)): lib.ps1 Get-KitRuntime with the main clone
 # as the kit root; receipts, these records and the gate all use it
-$gRt = if ($tmpMap) { & { . (Join-Path $kitDir 'skills/crafty/lib.ps1'); $script:KitRoot = $gRoot; Get-KitRuntime } }
+$gLib = Join-Path $kitDir 'skills/crafty/lib.ps1'   # a bare tests/ copy (kitbag.tests) has none: its runtimeDir
+$gRt = if ($tmpMap -and (Test-Path -LiteralPath $gLib)) { & { . $gLib; $script:KitRoot = $gRoot; Get-KitRuntime } } elseif ($tmpMap) { Join-Path $gRoot $tmpMap.runtimeDir }
 if ($wTree) {
   $af = Join-Path (Join-Path $gRt $tmpMap.runtime.logs) 'kit-tests-areas.jsonl'
   $rec = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); tree = $wTree; clean = $wClean; branch = "$(git -C $kitDir rev-parse --abbrev-ref HEAD 2>$null)".Trim(); areas = $areaState } | ConvertTo-Json -Compress

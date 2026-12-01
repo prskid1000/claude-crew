@@ -2,8 +2,9 @@
 # Usage: dot-sourced by lib.ps1 from adapters/. Exit codes: none here (its verbs exit through lib.ps1).
 # guard rules (crafty.ps1 guard): deployed-env (K56): no hand change of a deployed env's config or runtime without an owner's decision;
 # large-writes: no synthetic bulk data into a DB, scratch schema on a shared DB, big import, full dump or copied dependency / data tree;
-# secrets: no command reads the secret store (targets.local.json). Retired 2026-11-27 (0 hits in 30 d): lane branch pushes, hand-started dev servers.
-# Sections: L7 deployed-env · L24 large-writes · L55 secrets
+# secrets: no command reads the secret store (targets.local.json); full-tests: no wide kit-tests run or whole product suite by an agent.
+# Retired 2026-11-27 (0 hits in 30 d): lane branch pushes, hand-started dev servers.
+# Sections: L8 deployed-env · L25 large-writes · L56 secrets · L82 full-tests
 # ---- deployed-env: hand changes of a deployed env (K56)
 Register-KitAdapter 'guard' 'deployed-env' @{ check = { param($a)
   # a deployed env's config or runtime changed by hand restarts it under everyone (K56, 2026-11-17: a tester's env-option toggle restarted a
@@ -78,3 +79,14 @@ Register-KitAdapter 'guard' 'secrets' @{ check = { param($a)
   $secHit = @($secCmd -split '[;&|\r\n]+' | Where-Object { $secLeaf -ne '(?i)()' -and $_ -match $secLeaf -and ($_ -match $secRead -or ($_ -match '(?i)\b(grep|egrep|rg|findstr|Select-String|sls)\b' -and $_ -match ('(?i)[\/]' + $secLeaf.Substring(4)))) })
   if ($secHit.Count) {
     "kit guard: $(@(Get-KitSecretPaths) -join ', ') holds test logins and secrets (secrets.store): never read or print it." + ' Instead: names + tenants: pokey.ps1 user list -Target <t> · a call: pokey.ps1 api -Target <t> -As <login> -Method GET -Path ''/...'' · a browser: session({ target, as }) · an app: pokey.ps1 ui login -Target <t> -As <login> · none fits: pokey.ps1 user create -Target <t> -Name <login> -Role <role> · keys: kitbag.py audit config' } } }
+# ---- full-tests: rule-full-near (owner 2026-12-01 "dont allow full test run": 4 agents' near-full kit runs, ~30 processes): an agent runs
+# the areas its change picks and named product tests; the wide runs are supervise -AutoFix's idle runs (KIT_TESTS_WIDE) or a person's
+Register-KitAdapter 'guard' 'full-tests' @{ check = { param($a)
+  if (-not "$($a.hook.agent_id)") { return }   # the main session: a person's word runs there
+  $ftCmd = StripDocs "$($a.raw)"
+  $ftAreas = if ($ftCmd -match '(?i)\s-Area[:\s]+["'']?([\w-]+(?:\s*,\s*[\w-]+)*)') { @($Matches[1] -split '\s*,\s*' | Where-Object { $_ }) } else { @() }
+  $ftWhy = if ($ftCmd -match '(?i)\bKIT_TESTS_(WIDE|FULL)\b|\bKIT_E2E_ALL\b') { "it sets $($Matches[0]) (the idle runs' marker)" }
+    elseif ($ftCmd -match 'kit-tests\.ps1' -and $ftCmd -match '(?i)\s-(Full|Set)\b') { "kit-tests.ps1 -$($Matches[1]) runs most of the suite" }
+    elseif ($ftCmd -match 'kit-tests\.ps1' -and ($ftAreas -contains 'all' -or $ftAreas.Count -gt [int](Get-KitParam 'kitTests.maxAreas'))) { "kit-tests.ps1 -Area with $(if ($ftAreas -contains 'all') { 'all' } else { "$($ftAreas.Count) areas (over kitTests.maxAreas)" })" }
+    elseif ($ftCmd -match 'crafty\.ps1["'']?\s+check\b' -and $ftCmd -match '(?i)\s-AllTests\b') { 'crafty.ps1 check -AllTests runs the whole product suite' }
+  if ($ftWhy) { "kit guard (rule-full-near): $ftWhy; agents never run a full or near-full suite. Kit: pwsh -NoProfile -File tests/kit-tests.ps1 (no -Area: the areas kitbag.py flow --impact-diff picks for your change); product: crafty.ps1 check -Dir <module> -Step test -Tests <names> -Touched (e2e: -Step e2e, the diff's specs). The wide runs are supervise -AutoFix's idle runs or a person's." } } }

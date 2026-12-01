@@ -61,6 +61,7 @@ git -C $kc reset -q --hard $base
 # prepush (owner 2026-11-19: tests are the agent's, before it commits and pushes): a push to main never runs the kit tests
 $env:FAKE_RAN = Join-Path $root 'ran.txt'; Set-Content (Join-Path $kc 'tests/kit-tests.ps1') @'
 "$args" | Add-Content $env:FAKE_RAN; if ($env:FAKE_HANG) { '  a done (1 s)'; Start-Sleep 60 }
+if ($env:FAKE_GREEN -and $env:KIT_TESTS_WIDE -eq '1') { '0 failure(s) in 1 area(s), 1 s'; exit 0 }
 'Failed checks:'; '  [x] y'; '1 failure(s) in 1 area(s), 1 s'; exit 1
 '@
 git -C $kc commit -qam 'test: fake runner'; $hd = git -C $kc rev-parse HEAD; $snap = $env:KIT_TESTS_SNAPSHOT; Remove-Item Env:KIT_TESTS_SNAPSHOT
@@ -101,7 +102,7 @@ $zzRel = 'skills/bossy/zz-' + 'untested.ps1'; '# x' | Set-Content (Join-Path $kc
 $null = & $py -X utf8 $KT flow $kc --impact-diff --base origin/main 2>&1; git -C $kc add -A; $ig8 = pwsh @np $Ob precommit 2>&1 | Out-String
 $idr2 = @((Get-Content $igRf -Raw | ConvertFrom-Json -AsHashtable).receipts)[-1]; $rmA = @($idr2.fileAreas['README.md'] | Where-Object { $_ })
 $rmBad = @($rmA | Where-Object { -not (Select-String -LiteralPath (Join-Path $src "tests/$_.tests.ps1") -SimpleMatch 'README.md' -Quiet -ErrorAction SilentlyContinue) })
-Expect "kit-admin: impact gate: a doc's receipt areas are only those naming it ($($rmA -join ',')), a code file no area names is refused ($(@($ig8 -split "`n" -match 'IMPACT|FAILED') -join ' / '))" ($ig8 -match "no test area names 1 code file\(s\) \($([regex]::Escape($zzRel))\)" -and $idr2.fileAreas.ContainsKey('README.md') -and -not $rmBad.Count)
+Expect "kit-admin: impact gate: a doc's receipt areas are only those naming it ($($rmA -join ',')), a code file no area names is refused ($(@($ig8 -split "`n" -match 'IMPACT|FAILED') -join ' / '))" ($ig8 -match "no test area picked for 1 code file\(s\) \($([regex]::Escape($zzRel))\)" -and $idr2.fileAreas.ContainsKey('README.md') -and -not $rmBad.Count)
 # one gate path rule: a relative CLAUDE_RUNTIME resolves the same in the gate (Get-KitMainPath) and the receipts (kitbag.py kit_path)
 $rtOld = (Get-Item Env:CLAUDE_RUNTIME -ErrorAction SilentlyContinue).Value; Set-Item Env:CLAUDE_RUNTIME 'rtx'
 $rtPs = pwsh -NoProfile -Command ". '$Ob' 6>`$null; Get-KitMainPath logs" 2>&1 | Select-Object -Last 1
@@ -109,6 +110,20 @@ $rtPy = & $py -X utf8 -c "import sys; sys.path.insert(0, sys.argv[1]); import ki
 if ($rtOld) { Set-Item Env:CLAUDE_RUNTIME $rtOld } else { Remove-Item Env:CLAUDE_RUNTIME }
 Expect "kit-admin: gate and receipts share one runtime rule under CLAUDE_RUNTIME ($rtPs | $rtPy)" ("$rtPs".Trim() -and [IO.Path]::GetFullPath("$rtPs".Trim()).TrimEnd('\', '/') -eq [IO.Path]::GetFullPath("$rtPy".Trim()).TrimEnd('\', '/') -and "$rtPs" -match 'rtx')
 git -C $kc reset -q --hard; git -C $kc clean -qfd -- notes-new.txt; git -C $kc checkout -q main; git -C $kc branch -qD kit/gate
+# the pick (owner 2026-12-01, rule-full-near): a hub's changed function -> the areas naming its parts, not every area naming the hub; a test
+# file -> its area; a doc many areas name -> none; a kit.example.json key -> the areas naming it; the push gate asks exactly that pick
+git -C $kc checkout -q -b kit/pick; $pkCr = Join-Path $kc 'skills/crafty/crafty.ps1'; $pkT = [IO.File]::ReadAllText($pkCr); $pkNl = if ($pkT.Contains("`r`n")) { "`r`n" } else { "`n" }
+[IO.File]::WriteAllText($pkCr, ([regex]'(?m)^(function Invoke-Guard\b[^\r\n]*\r?\n)').Replace($pkT, "`$1  # pick probe$pkNl", 1))
+$pkX = Join-Path $kc 'skills/crafty/kit.example.json'; [IO.File]::WriteAllText($pkX, ([IO.File]::ReadAllText($pkX) -replace '"worktreeRoots":', '"worktreeRoots" :'))
+Add-Content (Join-Path $kc 'tests/naming.tests.ps1') '# probe'
+$pkJ = & $py -X utf8 $KT flow $kc --impact-diff --json 2>$null | Select-Object -Last 1 | ConvertFrom-Json
+git -C $kc add -A; git -C $kc commit -qm 'test: pick'; $pkH = "$(git -C $kc rev-parse HEAD)".Trim(); $pkB = "$(git -C $kc rev-parse main)".Trim()
+$pkP = "refs/heads/kit/pick $pkH refs/heads/main $pkB" | pwsh @np $Ob prepush 2>&1 | Out-String
+$pkFa = @((Get-Content (Join-Path (TkPath $kc work) 'impact/kit-pick.json') -Raw | ConvertFrom-Json -AsHashtable).receipts)[-1].fileAreas
+$pkGate = if ($pkP -match 'for area\(s\) (.+?): pwsh') { (@($Matches[1] -split ',\s*') | Sort-Object) -join ',' }; $pkHub = @($pkFa['skills/crafty/crafty.ps1'])
+$pkNm = @($pkFa['tests/naming.tests.ps1']); $pkKx = @($pkFa['skills/crafty/kit.example.json'])
+Expect "kit-admin: flow --impact-diff picks a hub's changed function's areas, a test file's area, a kit.example.json key's areas; the push gate asks that pick (hub $($pkHub -join ',') · test $($pkNm -join ',') · key $($pkKx -join ',') · gate same $($pkGate -eq ((@($pkJ.areas) | Sort-Object) -join ',')))" ($pkHub -contains 'guard' -and $pkHub.Count -le 20 -and @($pkJ.why -match '^skills/crafty/crafty\.ps1: hub \(\d+ areas').Count -and $pkNm -contains 'naming' -and $pkNm.Count -le 10 -and $pkKx.Count -and $pkKx.Count -le 10 -and $pkGate -eq ((@($pkJ.areas) | Sort-Object) -join ','))
+git -C $kc checkout -q main; git -C $kc branch -qD kit/pick
 # weekly (kitTests.fullEveryDays): idle + no green full run within the days -> one detached full run; read once; one try a day;
 # a green run within the week -> none; a week old -> due again (catch-up), unless the tree is green-stamped (unchanged kit); health names the last green and the last run
 $nf = Join-Path $root 'weekly.ps1'; Set-Content $nf @'
@@ -119,7 +134,8 @@ try { (Get-Process -Id $st.pid -ErrorAction Stop).PriorityClass = 'Normal' } cat
 $null = Wait-Process -Id $st.pid -Timeout 240 -ErrorAction SilentlyContinue; $o2 =@(Invoke-KitWeeklyTests $true); $o3 = @(Invoke-KitWeeklyTests $true)
 "busy:$(-not $o1.Count -and -not $s0 -and $st.pid)"
 "read:$($o2.Count -eq 1 -and $o2[0] -match '^kit tests \(full\): 1 failure\(s\) in 1 area\(s\), 1 s, 1 failed check' -and -not $o3.Count -and (Get-Content $sf -Raw | ConvertFrom-Json).pid -eq $st.pid -and (Get-Content $env:FAKE_RAN) -eq '-Full -Detached')"; "read detail: o2 $($o2 -join ' | ') · o3 $($o3 -join ' | ') · pid $($st.pid) alive $([bool](Get-Process -Id $st.pid -ErrorAction SilentlyContinue)) · ran $(Get-Content $env:FAKE_RAN -ErrorAction SilentlyContinue)"
-$wk = { param($green, $at) @{ at = $at.ToString('o'); start = $at.ToString('o'); greenAt = $green.ToString('o'); pid = 999999; read = $true } | ConvertTo-Json -Compress | Set-Content $sf; Remove-Item $env:FAKE_RAN -ErrorAction SilentlyContinue }
+$wkTree = "$(git -C $KitConf.Kit rev-parse 'HEAD^{tree}')".Trim()   # its essential run green: only the full run is due or not
+$wk = { param($green, $at, $essTree = $wkTree) @{ at = $at.ToString('o'); start = $at.ToString('o'); greenAt = $green.ToString('o'); pid = 999999; read = $true; essTree = $essTree } | ConvertTo-Json -Compress | Set-Content $sf; Remove-Item $env:FAKE_RAN -ErrorAction SilentlyContinue }
 $began = { (Get-Content $sf -Raw | ConvertFrom-Json).pid -ne 999999 }   # a started run stamps its pid (the detached runner writes FAKE_RAN later)
 & $wk (Get-Date).AddDays(-2) (Get-Date).AddDays(-2); $null = Invoke-KitWeeklyTests $true; $w1 = & $began
 & $wk (Get-Date).AddDays(-8) (Get-Date).AddDays(-8); $null = Invoke-KitWeeklyTests $true; $w2 = & $began; $hl = Get-KitHealthLinesFullTests
@@ -133,13 +149,20 @@ git -C $KitConf.Kit rev-parse 'HEAD^{tree}' | Set-Content (Join-Path (Get-KitPat
 "deadbeef $((Get-Date).AddDays(-1).ToString('o'))" | Set-Content (Join-Path (Get-KitPath cache) 'kit-tests-green.txt'); @{ at = (Get-Date).AddDays(-2).ToString('o'); start = (Get-Date).AddDays(-2).ToString('o'); greenAt = ''; pid = 999999; read = $true } | ConvertTo-Json -Compress | Set-Content $sf
 $ho = Get-KitHealthLinesFullTests; "other:$($ho -match "last green $((Get-Date).AddDays(-1).ToString('yyyy-MM-dd'))")"; "other detail: $ho"
 "week:$(-not $w1 -and $w2 -and -not $w3 -and $hl -match '^Kit tests \(full, every 7 days while idle\): last green \d{4}-\d\d-\d\d, last run \d{4}-\d\d-\d\d')"; "week detail: $w1 $w2 $hl"
+# essential (owner 2026-12-01): full not due, the tree not the last essential-green one -> one -Set essential run (KIT_TESTS_WIDE); green: its tree kept, no rerun
+Remove-Item (Join-Path (Get-KitPath cache) 'kit-tests-green.txt') -ErrorAction SilentlyContinue
+& $wk (Get-Date).AddDays(-2) (Get-Date).AddDays(-2); $null = Invoke-KitWeeklyTests $true; $e1 = & $began
+& $wk (Get-Date).AddDays(-2) (Get-Date).AddDays(-2) 'deadbeef'; $env:FAKE_GREEN = '1'; $null = Invoke-KitWeeklyTests $true; $e2 = & $began; $ep = Get-Content $sf -Raw | ConvertFrom-Json
+try { (Get-Process -Id $ep.pid -ErrorAction Stop).PriorityClass = 'Normal' } catch { }; $null = Wait-Process -Id $ep.pid -Timeout 120 -ErrorAction SilentlyContinue
+$e3 = @(Invoke-KitWeeklyTests $true); $es = Get-Content $sf -Raw | ConvertFrom-Json; Remove-Item Env:FAKE_GREEN
+"ess:$(-not $e1 -and $e2 -and $ep.set -eq 'essential' -and "$(Get-Content $env:FAKE_RAN)" -eq '-Set essential -Detached' -and -not $e3.Count -and $es.essTree -eq $wkTree -and $es.pid -eq $ep.pid)"; "ess detail: $e1 $e2 $($ep.set) ran $(Get-Content $env:FAKE_RAN -ErrorAction SilentlyContinue) e3 $($e3 -join ' ') essTree $($es.essTree) pid $($es.pid)/$($ep.pid)"
 # no total: started before the last boot = cut by a machine restart (no ACT, due again); started after it = a crash (ACT)
 $lfn = (Get-KitFullTestsState).log; $cutAt = { param($t) @{ at = $t.ToString('o'); start = $t.ToString('o'); pid = 999999; read = $false } | ConvertTo-Json -Compress | Set-Content $sf; '  x done (1 s)' | Set-Content $lfn }
 & $cutAt (Get-KitBootTime).AddMinutes(-5); $o4 = @(Invoke-KitWeeklyTests $false); $s4 = Get-Content $sf -Raw | ConvertFrom-Json
 & $cutAt (Get-Date).AddMinutes(-5); $o5 = @(Invoke-KitWeeklyTests $false)
 "cut:$(-not $o4.Count -and $s4.read -and $s4.cut -eq 'machine restart' -and ((Get-Date) - [datetime]$s4.at).TotalHours -ge 24 -and $o5.Count -eq 1 -and $o5[0] -match 'no total \(crashed\)')"; "cut detail: $($o4 -join ' ') | $($o5 -join ' ')"
 '@; $ng = @(pwsh @np $nf (Join-Path $kc 'skills/crafty/lib.ps1') (Join-Path $kc 'skills/bossy/adapters/kit-admin.ps1') 2>&1)
-Expect-Each $ng 'kit-admin: weekly full kit tests: #' 'busy', 'read', 'week', 'manual', 'other', 'cut' -Show 8
+Expect-Each $ng 'kit-admin: weekly full kit tests: #' 'busy', 'read', 'week', 'manual', 'other', 'cut', 'ess' -Show 10
 $env:KIT_TESTS_SNAPSHOT = $snap; git -C $kc reset -q --hard $base
 # release: the next SemVer from Conventional Commits
 $rel = & $py -X utf8 $KT release 2>&1 | Out-String
@@ -290,8 +313,8 @@ $hk = @(Invoke-KitHooks Get-KitSetupLines); $null = Set-KitBrowserPolicy -Undo; 
 # the MR spec repeats the mr-body / mr-title / commit limits next to its template (devtools.py mr refused MR prose 4x); a table edit keeps them equal
 $tplMd = Get-Content (Join-Path (Split-Path $PSScriptRoot) 'skills/crafty/templates.md') -Raw
 $tplLim = "$(@('mr-body', 'mr-title', 'commit') | ForEach-Object { if ($tplMd -match "(?m)^\| $_ \|[^|]*\|[^|]*\| ([^|]+) \|") { $Matches[1].Trim() } })"
-$tplSpec = if ($tplMd -match '(?s)## MR spec.*?\nLimits (.*?)\n```') { $Matches[1] -replace '\s+', ' ' } else { '' }
-Expect "templates: MR spec limits = the table ($tplLim)" ($tplLim -eq '260w each:3b Links:9b Summary:40w 1l 90ch first:72ch 12l 100ch' -and $tplSpec -match 'body 260 words, \*\*max 3 bullets per section\*\* \(.*Links 9\), Summary 40 words; title 90 chars; commit subject 72 chars, lines 100 chars')
+$tplSpec = if ($tplMd -match '(?s)## MR spec.*?refuses over the caps(.*?)\)\.') { $Matches[1] -replace '\s+', ' ' } else { '' }   # the section names the schema's caps since the doc-schema move
+Expect "templates: MR spec limits = the table ($tplLim)" ($tplLim -eq '260w each:3b Links:9b Summary:40w 1l 90ch first:72ch 12l 100ch' -and $tplSpec -match 'title 90 chars, commit subject 72, lines 100, body 260 words, Links 9')
 # a direct area run with a finished suite's KIT_TESTS_SNAPSHOT left set: refused, a fresh snapshot (retro 1709: stale copies tested)
 $stSnap = Join-Path (Kd) 'stale-snap'; $null = New-Item -ItemType Directory -Force $stSnap
 $stOut = pwsh -NoProfile -Command "`$env:KIT_TESTS_SNAPSHOT = '$stSnap'; . '$(Join-Path $src 'tests/harness.ps1')' 3>&1; 'SNAP=' + `$env:KIT_TESTS_SNAPSHOT; 'OWN=' + (Get-Content (Join-Path `$env:KIT_TESTS_SNAPSHOT '.owner')) + '/' + `$PID" 2>&1 | Out-String

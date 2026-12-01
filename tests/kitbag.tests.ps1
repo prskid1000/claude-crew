@@ -182,20 +182,31 @@ if ($IsWindows) {
     "${wdHow}:$(if ($wdA -le 0) { 'no area' } else { $wdGone })" }
   Expect "kit-tests K79: the run and its area end when its starter is killed, the area ends when the run is killed; -Detached outlives its starter ($($wdR -join ' '))" (($wdR -join ' ') -eq 'starter:True run:True detached:False')
 }
-# kit-tests default: only the areas a change since origin/main reaches
-$cd = Join-Path (Kd) 'chg'; New-Item -ItemType Directory -Force "$cd/tests" | Out-Null; Copy-Item (Join-Path $src 'tests/kit-tests.ps1'), (Join-Path $src 'tests/harness.ps1') "$cd/tests"
+# kit-tests default: the areas kitbag.py flow --impact-diff picks (a stub here prints its JSON), its why and WARN lines; a failed pick: exit 2
+$cd = Join-Path (Kd) 'chg'; New-Item -ItemType Directory -Force "$cd/tests", "$cd/skills/bossy" | Out-Null; Copy-Item (Join-Path $src 'tests/kit-tests.ps1'), (Join-Path $src 'tests/harness.ps1') "$cd/tests"
 New-Item -ItemType Directory -Force "$cd/skills/crafty" | Out-Null; Copy-Item (Join-Path $src 'skills/crafty/kit.example.json') "$cd/skills/crafty"; '.runtime/' | Set-Content "$cd/.gitignore"
-"'PASS a uses skills/x/foo.ps1'" | Set-Content "$cd/tests/a.tests.ps1"; "'PASS b runs pokey.ps1'" | Set-Content "$cd/tests/b.tests.ps1"; Save-GitRepo $cd init; git -C $cd update-ref refs/remotes/origin/main HEAD
-$chg = foreach ($f in 'skills/x/notes.md', 'skills/x/foo.ps1', 'skills/pokey/adapters/zz.ps1', 'skills/z/q.ps1', 'skills/crafty/lib.ps1', 'tests/b.tests.ps1') {
-  $fp = Join-Path $cd $f; $had = Test-Path $fp; $null = New-Item -ItemType Directory -Force (Split-Path $fp); Add-Content $fp ''; $o = (Invoke-TestScript "$cd/tests/kit-tests.ps1").out
-  if ($had) { git -C $cd checkout -q -- $f } else { Remove-Item $fp }; if ($o -match 'nothing to run') { 'none' } else { @([regex]::Matches($o, '(?m)^== (\w+)') | ForEach-Object { $_.Groups[1].Value }) -join '+' } }
-Expect "kit-tests default: changed areas (.md none, a named file its areas, an adapter its script's areas, an unnamed file or a harness file all, a test file its area) ($($chg -join ' | '))" (($chg -join '|') -eq 'none|a|b|a+b|a+b|b')
-# essential / extended (owner 2026-11-30): tools is listed extended; a, b are essential
-"'PASS g'" | Set-Content "$cd/tests/tools.tests.ps1"; $areaOf = { param($o) (@([regex]::Matches($o, '(?m)^== (\w+)') | ForEach-Object { $_.Groups[1].Value }) -join '+') }
-$setE = & $areaOf (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Set essential).out; $setX = & $areaOf (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Set extended).out; $setA = & $areaOf (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Set all).out
-Add-Content "$cd/skills/crafty/lib.ps1" ''; $setD = & $areaOf (Invoke-TestScript "$cd/tests/kit-tests.ps1").out; git -C $cd checkout -q -- skills/crafty/lib.ps1
-Expect "kit-tests -Set: essential = the areas not listed extended, extended = the listed ones, all = both; a harness-copied file plus a changed extended test file runs essential + that area ($setE | $setX | $setA | $setD)" ("$setE|$setX|$setA|$setD" -eq 'a+b|tools|a+b+tools|a+b+tools')
+"'PASS a uses skills/x/foo.ps1'" | Set-Content "$cd/tests/a.tests.ps1"; "'PASS b runs pokey.ps1'" | Set-Content "$cd/tests/b.tests.ps1"
+"import os, sys; print(os.environ.get('FAKE_PICK', '')); sys.exit(int(os.environ.get('FAKE_PICK_RC', '0')))" | Set-Content "$cd/skills/bossy/kitbag.py"; Save-GitRepo $cd init; git -C $cd update-ref refs/remotes/origin/main HEAD
+$areaOf = { param($o) (@([regex]::Matches($o, '(?m)^== (\w+)') | ForEach-Object { $_.Groups[1].Value }) -join '+') }
+$wideWas = $env:KIT_TESTS_WIDE; $fullWas = $env:KIT_TESTS_FULL; Remove-Item Env:KIT_TESTS_WIDE, Env:KIT_TESTS_FULL -ErrorAction SilentlyContinue   # an idle wide run's own marker
+$env:FAKE_PICK = '{"base":"origin/main","changed":2,"areas":["b"],"why":["skills/z/hub.ps1: hub (40 areas name it): 1 area(s) name its changed parts Get-Z -> b","WARN skills/z/q.ps1: no area names it: add a case to the area that owns it"]}'
+$pk1 = Invoke-TestScript "$cd/tests/kit-tests.ps1"; $env:FAKE_PICK = '{"base":"origin/main","changed":1,"areas":[],"why":[]}'; $pk2 = Invoke-TestScript "$cd/tests/kit-tests.ps1"
+$env:FAKE_PICK_RC = '1'; $pk3 = Invoke-TestScript "$cd/tests/kit-tests.ps1"; Remove-Item Env:FAKE_PICK, Env:FAKE_PICK_RC
+Expect "kit-tests default: only the areas flow --impact-diff picks, its why and WARN lines; none picked: nothing to run; a failed pick: exit 2 ($(& $areaOf $pk1.out) | $($pk2.code) | $($pk3.code))" ((& $areaOf $pk1.out) -eq 'b' -and $pk1.out -match '(?m)^  WARN skills/z/q\.ps1: no area names it' -and $pk1.out -match 'picked 1 of 2 for 2 changed file' -and $pk2.out -match 'nothing to run' -and $pk2.code -eq 0 -and $pk3.code -eq 2 -and $pk3.out -match 'flow --impact-diff failed')
+# rule-full-near (owner 2026-12-01): -Full, -Set, an -Area list over kitTests.maxAreas refused without KIT_TESTS_WIDE; with it, -Set: tools is listed extended, a, b essential
+"'PASS g'" | Set-Content "$cd/tests/tools.tests.ps1"; $env:KIT_PARAM_KITTESTS_MAXAREAS = '1'
+$wide = foreach ($wr in @((Invoke-TestScript "$cd/tests/kit-tests.ps1" -Full), (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Set essential), (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Area 'a,b'), (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Area a))) { "$($wr.code)$(if ($wr.out -match 'refused \(rule-full-near\)') { 'r' })" }
+$env:KIT_TESTS_WIDE = '1'; $setE = & $areaOf (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Set essential).out; $setX = & $areaOf (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Set extended).out; $setA = & $areaOf (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Set all).out
+Remove-Item Env:KIT_TESTS_WIDE, Env:KIT_PARAM_KITTESTS_MAXAREAS
+Expect "kit-tests rule-full-near: -Full, -Set, an -Area list over kitTests.maxAreas exit 2 without KIT_TESTS_WIDE; with it -Set essential = not listed extended, extended = listed, all = both ($($wide -join ' ') | $setE | $setX | $setA)" (($wide -join ' ') -eq '2r 2r 2r 0' -and "$setE|$setX|$setA" -eq 'a+b|tools|a+b+tools')
 Remove-Item "$cd/tests/tools.tests.ps1"
+# one kit-tests run at a time machine-wide: a second run queues behind the holder, prints its wait, then runs (KIT_TESTS_LOCK_DIR: a test lock)
+$env:KIT_TESTS_LOCK_DIR = Join-Path (Kd) 'qlock'; New-Item -ItemType Directory -Force $env:KIT_TESTS_LOCK_DIR | Out-Null; $runnerWas = $env:KIT_TESTS_RUNNER; Remove-Item Env:KIT_TESTS_RUNNER -ErrorAction SilentlyContinue
+$qh = Start-Process $pwshExe -ArgumentList '-NoProfile', '-Command', "`$f = [IO.File]::Open('$env:KIT_TESTS_LOCK_DIR/run.lock', 'OpenOrCreate', 'ReadWrite', 'None'); 'pid holder' | Set-Content '$env:KIT_TESTS_LOCK_DIR/run.lock.holder'; Start-Sleep 4" @TkHide -PassThru
+for ($i = 0; $i -lt 100 -and -not (Test-Path "$env:KIT_TESTS_LOCK_DIR/run.lock.holder"); $i++) { Start-Sleep -Milliseconds 100 }
+$qlo = (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Area a).out; $env:KIT_TESTS_RUNNER = $runnerWas; Remove-Item Env:KIT_TESTS_LOCK_DIR; Stop-Process -Id $qh.Id -Force -ErrorAction SilentlyContinue
+$env:KIT_TESTS_WIDE = $wideWas; $env:KIT_TESTS_FULL = $fullWas
+Expect "kit-tests: one run at a time machine-wide: a second run queues behind the holder, prints its wait, then runs ($([regex]::Match($qlo, 'queue wait \d+ s').Value))" ($qlo -match 'queued behind another kit-tests run \(pid holder\)' -and $qlo -match 'queue wait [1-9]\d* s' -and $qlo -match '(?m)^== a')
 $extList = [regex]::Match((Get-Content -Raw -LiteralPath (Join-Path $src 'tests/kit-tests.ps1')), '(?m)^\$extended = @\((.*?)\)').Groups[1].Value -split '[,\s'']+' | Where-Object { $_ }
 Expect "kit-tests: every name in the runner's extended list has a tests/<name>.tests.ps1 (stale: $(@($extList | Where-Object { -not (Test-Path (Join-Path $src "tests/$_.tests.ps1")) }) -join ', '))" (@($extList).Count -gt 20 -and -not @($extList | Where-Object { -not (Test-Path (Join-Path $src "tests/$_.tests.ps1")) }).Count)
 $qo = (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Area a).out

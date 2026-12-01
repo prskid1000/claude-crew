@@ -238,7 +238,7 @@ function Get-KitSetupItems([int[]]$Layer, [switch]$Quick) {
     $up = try { $null = Invoke-WebRequest -Uri "$url" -TimeoutSec (Get-KitParam 'setup.httpProbeSec') -SkipHttpErrorCheck; $true } catch { $false }; & $add 7 'L7.service' $(if ($up) { 'PASS' } else { 'WARN' }) "$($u[1]) answers ($($u[0]))" 'start it (optional; off on small machines, SETUP.md "Presets")'
   }
   # L8 verify: run by hand
-  & $add 8 'L8.tests' 'MANUAL' 'kit tests, lint, parity' 'pwsh -File tests/kit-tests.ps1 -Set essential; python -X utf8 skills/bossy/kitbag.py lint; python -X utf8 skills/bossy/kitbag.py parity'
+  & $add 8 'L8.tests' 'MANUAL' 'kit tests, lint, parity' 'bossy.ps1 supervise -AutoFix while idle (runs the essential kit tests once); python -X utf8 skills/bossy/kitbag.py lint; python -X utf8 skills/bossy/kitbag.py parity'
   & $add 8 'L8.heartbeat' 'MANUAL' 'heartbeat: one recurring durable session cron (bossy E1)' 'bossy.ps1 health prints the CronCreate call'
   $items.ToArray()
 }
