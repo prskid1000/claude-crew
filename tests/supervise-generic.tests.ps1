@@ -298,10 +298,13 @@ $wc = ($sr -split '## Agents \(whole cells\)')[1]; Expect '-Brief: tables, stder
 $wasteOut = & { . $O; Format-KitWastedTrips @(@{ agent = 'devy-a'; at = '2026-12-01T10:00:00' }, @{ agent = 'devy-a'; at = '2026-12-01T10:02:00' }, @{ agent = 'devy-a'; at = '2026-12-01T10:30:00' }, @{ agent = 'checky-b'; at = '2026-12-01T10:01:00' }) @() }
 Expect "wasted round trips: per agent, most first, retries denied again ($wasteOut)" ($wasteOut -eq 'devy-a 3 (1 denied again), checky-b 1')
 # owner 2026-12-01: process starts per hour (a git.exe start writes the registry): another process's start counts, the sweep's own child not
-if ($IsWindows) { $procOut = & { . $O; Start-KitSupervisePrefetchProcStarts -Names 'PING'; Start-Sleep -Milliseconds 300; $null = & ping.exe -n 2 127.0.0.1
-  $su = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }; $null = Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{ CommandLine = 'ping.exe -n 3 127.0.0.1'; ProcessStartupInformation = $su }
-  Start-Sleep 5; "$([int]$script:KitProcStarts.box.n.PING)|$((Get-KitSuperviseFlagsProcStarts).what)" }
-Expect "process starts: a foreign start counted per hour, the sweep's own child left out ($procOut)" ("$procOut" -match '^1\|PROCESS STARTS: per hour PING [1-9][\d,]* \(sampled \d+ s') }
+if ($IsWindows) { $mk = Join-Path $k "kitmark$PID.exe"; Copy-Item (Get-Command ping.exe).Source $mk   # a unique name: no other process adds to its count
+  $procOut = & { . $O; Start-KitSupervisePrefetchProcStarts -Names "kitmark$PID"; $t0 = [Diagnostics.Stopwatch]::StartNew(); while ($script:KitProcStarts.box.sec -le 0 -and $t0.Elapsed.TotalSeconds -lt 20) { Start-Sleep -Milliseconds 50 }
+    $null = & $mk -n 2 127.0.0.1
+    $su = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }; $null = Invoke-CimMethod Win32_Process -MethodName Create -Arguments @{ CommandLine = "`"$mk`" -n 3 127.0.0.1"; ProcessStartupInformation = $su }
+    while ($script:KitProcStarts.box.sec -lt 5.5 -and $t0.Elapsed.TotalSeconds -lt 30) { Start-Sleep -Milliseconds 100 }; "$([int]$script:KitProcStarts.box.n["kitmark$PID"])|$((Get-KitSuperviseFlagsProcStarts).what)" }
+  $procRx = "^1\|PROCESS STARTS: per hour kitmark$PID [1-9][\d,]* \(sampled \d+ s"
+  Expect "process starts: a foreign start counted per hour, the sweep's own child left out ($procOut)" ("$procOut" -match $procRx) }
 $sd = Join-Path $qs 'seats'; New-Item -ItemType Directory -Force $sd | Out-Null
 '{"agent":"test:Q1","kind":"web","need":2,"since":"2026-10-16T10:00:00"}' | Set-Content "$sd/q1.json"
 # the env's leases come from envy.ps1 status -Json (a stub here): never its state files

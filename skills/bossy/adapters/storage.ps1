@@ -285,19 +285,20 @@ function Stop-KitSuspendedOrphans([switch]$DryRun) {
   foreach ($o in @(Get-KitSuspendedOrphans)) { if (-not $DryRun) { Stop-SysProcess $o.id }; "$(if ($DryRun) { 'would stop' } else { 'stopped' }) suspended orphan pid $($o.id) ($($o.cmd))" }
 }
 # ---- starts: process starts per hour of the kit's tools (supervise INFO line, dashboard notes; Windows writes the registry per start)
-# a thread polls the process table every 40 ms while the sweep runs (no admin, no child process; a shorter start is missed); the
-# sweep's own descendants are left out
-function Start-KitSupervisePrefetchProcStarts([string[]]$Names = @('git', 'pwsh', 'python', 'node')) {
+# a thread polls the process table every 50 ms for the sweep's first 10 s (about half a core meanwhile; no admin, no child process;
+# a shorter start is missed); the sweep's own descendants are left out
+function Start-KitSupervisePrefetchProcStarts([string[]]$Names = @('git', 'pwsh', 'python', 'node'), [double]$Seconds = 10) {
+  if (-not $IsWindows) { return }   # the registry write per start (BAM) is Windows only
   $box = [hashtable]::Synchronized(@{ stop = $false; sec = 0.0; n = @{} }); $ps = [powershell]::Create()
-  $null = $ps.AddScript({ param($Names, $Self, $Box)
-      $seen = [Collections.Generic.HashSet[int]]::new(); foreach ($p in [Diagnostics.Process]::GetProcesses()) { [void]$seen.Add($p.Id) }
-      $own = [Collections.Generic.HashSet[int]]::new(); [void]$own.Add($Self); $sw = [Diagnostics.Stopwatch]::StartNew()
-      while (-not $Box.stop -and $sw.Elapsed.TotalMinutes -lt 10) {
-        foreach ($p in [Diagnostics.Process]::GetProcesses()) {
-          if (-not $seen.Add($p.Id)) { continue }
-          $pp = try { $p.Parent.Id } catch { 0 }; if ($pp -and $own.Contains([int]$pp)) { [void]$own.Add($p.Id); continue }
-          if ($p.ProcessName -in $Names) { $Box.n[$p.ProcessName] = 1 + [int]$Box.n[$p.ProcessName] } }
-        $Box.sec = $sw.Elapsed.TotalSeconds; Start-Sleep -Milliseconds 40 } }).AddArgument($Names).AddArgument($PID).AddArgument($box)
+  $null = $ps.AddScript({ param($Names, $Self, $Box, $Seconds)
+      $seen = [Collections.Generic.HashSet[int]]::new(); foreach ($p in [Diagnostics.Process]::GetProcesses()) { [void]$seen.Add($p.Id); $p.Dispose() }
+      $own = [Collections.Generic.HashSet[int]]::new(); [void]$own.Add($Self); $sw = [Diagnostics.Stopwatch]::StartNew(); $tree = @($Names) + 'cmd'
+      while (-not $Box.stop -and $sw.Elapsed.TotalSeconds -lt $Seconds) {
+        foreach ($p in [Diagnostics.Process]::GetProcesses()) { try {
+            if (-not $seen.Add($p.Id) -or ($n = $p.ProcessName) -notin $tree) { continue }
+            $pp = try { $p.Parent.Id } catch { 0 }; if ($pp -and $own.Contains([int]$pp)) { [void]$own.Add($p.Id); continue }
+            if ($n -in $Names) { $Box.n[$n] = 1 + [int]$Box.n[$n] } } finally { $p.Dispose() } }
+        $Box.sec = $sw.Elapsed.TotalSeconds; Start-Sleep -Milliseconds 50 } }).AddArgument($Names).AddArgument($PID).AddArgument($box).AddArgument($Seconds)
   $script:KitProcStarts = @{ ps = $ps; box = $box; names = $Names; h = $ps.BeginInvoke() }
 }
 function Get-KitSuperviseFlagsProcStarts([switch]$AutoFix) {
