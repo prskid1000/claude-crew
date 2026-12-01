@@ -25,9 +25,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L43 paths · L140 state · L188 the one name normaliser (owner 2026-11-25) · L367 kitlog · L496 load · L1038 lint ·
-  L1466 lint command · L1780 audit · L1928 registry · L1989 runOn · L2048 tools · L2136 parity · L2777 arch lint · L3098 prose ·
-  L3354 sections · L3486 budget · L3507 migrate · L3716 plugins · L3879 state lint · L4067 main
+Sections: L43 paths · L140 state · L188 the one name normaliser (owner 2026-11-25) · L367 kitlog · L496 load · L1059 lint ·
+  L1487 lint command · L1801 audit · L1949 registry · L2010 runOn · L2069 tools · L2157 parity · L2798 arch lint · L3119 prose ·
+  L3375 sections · L3507 budget · L3528 migrate · L3737 plugins · L3901 state lint · L4089 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -732,10 +732,31 @@ class Kit:
     org_rows: str
     index: Dict[str, list]
 
+_MAIN_CLONE = {}
+
 def main_clone(d):
-    """Main worktree of the repo holding d (d itself if not a linked worktree or git fails)."""
-    rc, common, _ = git(d, 'rev-parse', '--path-format=absolute', '--git-common-dir', timeout=20)
-    return osp.dirname(osp.normpath(common)) if rc == 0 and common else d
+    """Main worktree of the repo holding d (d itself if not a linked worktree or git fails); a top folder reads .git, once per process."""
+    key = osp.normcase(osp.abspath(d))
+    if key in _MAIN_CLONE:
+        return _MAIN_CLONE[key]
+    dot, common = osp.join(d, '.git'), None
+    if osp.isdir(dot):
+        common = dot
+    elif osp.isfile(dot):   # a linked worktree: gitdir: <main>/.git/worktrees/<name>, its commondir file points back (each config lookup ran git rev-parse: 800 git.exe per lint)
+        try:
+            with open(dot, encoding='utf-8') as f:
+                gd = f.read().strip().split('gitdir:', 1)[-1].strip()
+            gd = gd if osp.isabs(gd) else osp.join(d, gd)
+            with open(osp.join(gd, 'commondir'), encoding='utf-8') as f:
+                cd = f.read().strip()
+            common = cd if osp.isabs(cd) else osp.join(gd, cd)
+        except OSError:
+            common = None
+    if common is None:
+        rc, out, _ = git(d, 'rev-parse', '--path-format=absolute', '--git-common-dir', timeout=20)
+        common = out if rc == 0 and out else None
+    _MAIN_CLONE[key] = osp.dirname(osp.normpath(common)) if common else d
+    return _MAIN_CLONE[key]
 
 def stray_live(d, minutes=60, cap=2000):
     """True when a file under d changed in the last `minutes` (a bounded walk: at most `cap` files)."""
@@ -3734,7 +3755,8 @@ def config_values(cfg, dotted):
 def local_config_path(kit, fname):
     """A local config file (kit.local.json, targets.local.json, swarm.config.json) in skills/*/: this kit's, else the main
     clone's (a worktree has no git-ignored files); None when there is none."""
-    for base in (kit, main_clone(kit)):
+    for base in (kit, None):
+        base = base or main_clone(kit)   # only when kit has none
         for d in sorted(os.listdir(osp.join(base, 'skills'))) if osp.isdir(osp.join(base, 'skills')) else []:
             if osp.isfile(osp.join(base, 'skills', d, fname)):
                 return osp.join(base, 'skills', d, fname)

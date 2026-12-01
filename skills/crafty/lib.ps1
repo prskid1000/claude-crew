@@ -1,8 +1,8 @@
 <#
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
-Sections: L12 paths · L98 state · L179 config · L314 OS · L523 leases · L967 status · L1163 tracker · L1486 prior ·
-  L1505 ask bugs · L1712 git-host · L1917 kitlog · L2029 params · L2340 entry-scripts
+Sections: L12 paths · L98 state · L179 config · L310 OS · L519 leases · L963 status · L1159 tracker · L1482 prior ·
+  L1501 ask bugs · L1708 git-host · L1913 kitlog · L2025 params · L2336 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -72,7 +72,7 @@ function Write-KitAtomic([Parameter(Mandatory)][string]$Path, [string]$Text, [st
   for ($i = 0; ; $i++) {
     try { [IO.File]::Move($t, $p, $true); return }
     catch {
-      # Win32 87 never clears on a retry (board join failed twice): copy over, not atomic
+      # Win32 87 never clears on a retry: copy over, not atomic
       if (Test-KitMoveUnsupported $_.Exception) { try { [IO.File]::Copy($t, $p, $true) } finally { [IO.File]::Delete($t) }; return }
       if ($i -ge 40) { [IO.File]::Delete($t); throw }; Start-Sleep -Milliseconds 50
     }
@@ -182,18 +182,14 @@ $__kit = Split-Path (Split-Path $__devkit)
 $__ws = Split-Path $__kit
 $__cfg = $null
 $__cfgFile = Join-Path $__devkit 'kit.local.json'
-if (-not (Test-Path $__cfgFile)) {
-  $__cd = "$(git -C $__devkit rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim()
-  if ($__cd) { $__alt = Join-Path (Split-Path $__cd) 'skills/crafty/kit.local.json'; if (Test-Path $__alt) { $__cfgFile = $__alt } }
-}
+# common git dir from .git (a worktree: gitdir + commondir), else git
+function Get-KitCommonDir([string]$Dir) { $dot = "$Dir/.git"; $c = if (Test-Path -LiteralPath $dot -PathType Container) { $dot } else { try { $gd = [IO.Path]::Combine($Dir, ([IO.File]::ReadAllText($dot) -replace '^gitdir:\s*').Trim())
+  [IO.Path]::Combine($gd, [IO.File]::ReadAllText("$gd/commondir").Trim()) } catch { "$(git -C $Dir rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim() } }; if ($c) { [IO.Path]::GetFullPath($c) } }
+if (-not (Test-Path $__cfgFile) -and ($__cd = Get-KitCommonDir $__kit) -and (Test-Path ($__alt = Join-Path (Split-Path $__cd) 'skills/crafty/kit.local.json'))) { $__cfgFile = $__alt }
 if (Test-Path $__cfgFile) { try { $__cfg = Get-Content $__cfgFile -Raw | ConvertFrom-Json } catch { Write-Warning "ignoring $__cfgFile (invalid JSON): $_" } }
 # the org layer (README "Org layer"): <kit>/org, a private org repo bossy.ps1 setup clones; kit.org.json sits under kit.local.json
-function Get-KitOrgDir([string]$Kit = $__kit) {
-  if ($env:KIT_ORG_DIR) { return $env:KIT_ORG_DIR }
-  $own = Join-Path $Kit 'org'; if ((Test-Path -LiteralPath $own) -or -not (Test-Path -LiteralPath (Join-Path $Kit '.git') -PathType Leaf)) { return $own }
-  $cd = "$(git -C $Kit rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim()   # a kit worktree: the main clone's (only then: lib.ps1 loads on every guard call)
-  if ($cd) { Join-Path (Split-Path $cd) 'org' } else { $own }
-}
+function Get-KitOrgDir([string]$Kit = $__kit) { if ($env:KIT_ORG_DIR) { return $env:KIT_ORG_DIR }
+  $own = Join-Path $Kit 'org'; if ((Test-Path -LiteralPath $own) -or -not (Test-Path -LiteralPath "$Kit/.git" -PathType Leaf) -or -not ($cd = Get-KitCommonDir $Kit)) { $own } else { Join-Path (Split-Path $cd) 'org' } }   # a kit worktree: the main clone's
 # objects merge per key, lists of named objects per name, anything else: $Over wins
 function Merge-KitConfig($Base, $Over) {
   if ($null -eq $Base) { return , $Over }; if ($null -eq $Over) { return , $Base }
@@ -301,7 +297,7 @@ function Get-KitMemo([hashtable]$Cache, [string]$Key, [int]$TtlSec, [scriptblock
 }
 if (-not $global:KitFetched) { $global:KitFetched = @{} }
 function Invoke-GitFetch([string]$Dir, [Alias('TimeoutSeconds')][int]$TimeoutSec = 60, [string[]]$Refs = @()) {
-  $common = "$(git -C $Dir rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim(); if (-not $common) { return $false }
+  if (-not ($common = Get-KitCommonDir $Dir)) { return $false }
   $key = "$common|$($Refs -join ',')"
   [bool](Get-KitMemo $global:KitFetched $key 600 {
     $a = @('-C', $Dir, 'fetch', '-q', '--prune', 'origin') + @($Refs | Where-Object { $_ })
@@ -1691,7 +1687,7 @@ function ConvertTo-KitDecisionData($Rows, [string]$Link, [string]$Task) {
     foreach ($o in $ans) { if ($tk["$($o.id)"] -lt $tk["$($r.id)"] -and ("$($o.id)" -in $ids -or (ConvertTo-KitLetters $o.question) -eq (ConvertTo-KitLetters $r.question))) { $sup["$($o.id)"] = $r.id } }
   }
   $dup = @($Rows | Group-Object { ("$($_.id)" -split '-')[-1] } | Where-Object Count -gt 1 | ForEach-Object Name)
-  $sid = { param($i) if ("$i" -match '^(?:dec|envfix)-(.+)$') { return $Matches[1] }; $p = "$i" -split '-'; if ($p[-1] -in $dup) { $p[-2..-1] -join '-' } else { $p[-1] } }   # the checklist keys items by it (dec-12: 12, dec-close-parent: close-parent; old d-<stamp>: its tail)
+  $sid = { param($i) if ("$i" -match '^(?:dec|envfix)-(.+)$') { return $Matches[1] }; $p = "$i" -split '-'; if ($p[-1] -in $dup) { $p[-2..-1] -join '-' } else { $p[-1] } }   # checklist key (dec-12: 12, dec-close-parent: close-parent; d-<stamp>: its tail)
   $day = { param($r) try { ([datetimeoffset]"$($r.at)").ToString('MM-dd') } catch { '' } }
   $q = { param($r) $t = ("$($r.question)" -replace "\s*\($([regex]::Escape($Task))\)", '').Trim(); if ($t -match '^(.{4,}?\?)(\s|$)') { $t = $Matches[1] }; $t }
   $a = { param($r) ("$($r.answer)" -replace '\s*\([\w ]+,? \d{4}-\d\d-\d\d(?: \d\d:\d\d)?\)', '' -replace '\([\w ]+,? \d{4}-\d\d-\d\d(?: \d\d:\d\d)?;\s*', '(').Trim() }   # "(owner, <date>)": the item says both
@@ -2014,7 +2010,7 @@ function Invoke-KitVerb([string]$Fn, [object[]]$Tokens) {
       if ($inline -eq '') { $inline = $null; if ($pm.SwitchParameter -and $i -lt $Tokens.Count -and ($Tokens[$i] -is [bool] -or "$($Tokens[$i])" -match '^(true|false)$')) { $inline = "$($Tokens[$i])"; $i++ } }
       if ($pm.SwitchParameter) { $named[$p[0]] = if ($null -ne $inline) { $inline -notmatch '^(\$?false|0)$' } else { $true }; continue }
       $vals = [Collections.Generic.List[object]]::new(); if ($null -ne $inline) { $vals.Add($inline) }
-      # a dash-leading value with a digit or inner dash naming no parameter (-Run '-hm-1121') is a value; a typo (-Agnet) still fails
+      # -Run '-hm-1121' (a digit or inner dash, no such parameter) is a value; a typo (-Agnet) fails
       if ($null -eq $inline -and $i -lt $Tokens.Count -and "$($Tokens[$i])" -match '^-([A-Za-z][\w-]*[\d-][\w-]*)$' -and -not @($own | Where-Object { $_ -like "$($Matches[1])*" -or @($meta[$_].Aliases) -contains $Matches[1] }).Count) { $vals.Add($Tokens[$i]); $i++ }
       while ($i -lt $Tokens.Count -and "$($Tokens[$i])" -ne '--' -and "$($Tokens[$i])" -notmatch '^-[A-Za-z][\w-]*(:.*)?$') { $vals.Add($Tokens[$i]); $i++ }
       $named[$p[0]] = if ($pm.ParameterType.IsArray) { @($vals) } elseif ($vals.Count -gt 1) { @($vals) -join ' ' } elseif ($vals.Count) { $vals[0] } else { '' }
@@ -2165,7 +2161,7 @@ function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxVa
     $st = Read-KitParams -Strict; foreach ($n in 'byKey', 'pins', 'approved', 'queue') { if ($st[$n] -isnot [Collections.IDictionary]) { $st[$n] = @{} } }
     if ($Due -and $st.lastPass -and ($now - [datetime]$st.lastPass).TotalMinutes -lt 15) { return }
     $since = if ($st.cursor) { [datetime]$st.cursor } else { $now.AddDays(-30) }
-    # a pass reads -MaxRows rows from the cursor, none older than 24 h; the first 150 always count (a lagging cursor broke the 3 s deadline)
+    # a pass: -MaxRows rows, none older than 24 h; the first 150 always count (a lagging cursor broke the 3 s deadline)
     if ($st.cursor) { $floor = $now.AddHours(-24); if ($since -lt $floor) { $since = $floor } }
     $su = $since.ToUniversalTime()   # a row's time is UTC, the cursor local: compare as UTC
     $nRow = 0
@@ -2210,7 +2206,7 @@ function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxVa
         if (-not (($q -and (-not $e.evalAt -or ($now - [datetime]$e.evalAt).TotalMinutes -ge $mn)) -or -not $c.due -or $now -ge [datetime]$c.due)) { continue }   # debounced to its cadence
         $whys = @(if ($q) { $q.why } else { 'cadence' }); $st.queue.Remove("$key|$ctx"); $e.evalAt = (Get-KitStamp stored $now); Update-KitParamWindow $e $now $null
         $lo = if ($sp.floor) { [double]$sp.floor } else { $d / 4 }; $hi = if ($sp.ceil) { [double]$sp.ceil } else { 4 * $d }
-        # rollback: 2x the failure rate after a change (2+ failures) -> old value, frozen 7 d
+        # rollback: 2x the failure rate after a change (2+ fails) -> old value, 7 d frozen
         $fails = { param($xs) @($xs | Where-Object { $_[2] -in 'timeout', 'oom', 'short' }).Count }
         if ($e.changed -and $null -ne $e.value) { $af = @($e.obs | Where-Object { [datetime]$_[0] -gt [datetime]$e.changed }); $bf = @($e.obs | Where-Object { [datetime]$_[0] -le [datetime]$e.changed })
           $ra = if ($af.Count) { (& $fails $af) / $af.Count } else { 0 }; $rb = if ($bf.Count) { (& $fails $bf) / $bf.Count } else { 0 }
@@ -2232,7 +2228,7 @@ function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxVa
           }
         }
         $e.byLoad = @{}; foreach ($g in @($e.obs | Where-Object { $_.Count -gt 4 -and $_[4] -and $_[2] -eq 'ok' } | Group-Object { $_[4] })) { $e.byLoad[$g.Name] = @{ n = $g.Count; p90 = [math]::Round((Get-KitQuantile ([double[]]@($g.Group | ForEach-Object { [double]$_[1] })) 0.9), 3) } }   # per load bucket: shown, not applied
-        # cadence: an urgent trigger -> the minimum (15); 3 stable passes -> x2 (max 1 d)
+        # cadence: urgent -> the minimum (15); 3 stable passes -> x2 (max 1 d)
         if (@($whys | Where-Object { $_ -in @($script:KitUrgent) + 'drift' }).Count) { $c.min = 15; $c.stable = 0 }
         elseif ($moved) { $c.stable = 0 } elseif ([int]$c.stable -ge 2) { $c.min = [math]::Min(1440.0, 2 * [double]$c.min); $c.stable = 0 } else { $c.stable = [int]$c.stable + 1 }
         $c.lastTrig = "$($whys -join ',') $((Get-KitStamp stored $now))"; $c.due = (Get-KitStamp stored $now.AddMinutes([double]$c.min)); $e.cad = $c
