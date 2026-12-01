@@ -1773,7 +1773,7 @@ def part_hit(nd, text):
         return bool(re.search(r'(?<![\w.-])' + re.escape(s) + r'(?![\w-])', text, re.I) and
                     re.search(r'(?:\$\w+|' + re.escape(s) + r"""['"]?\)?)\s+""" + re.escape(v) + r'(?![\w-])', text, re.I))
     if lab.endswith('()'):
-        return bool(re.search(r'(?<![\w.-])' + re.escape(lab[:-2]) + r'\(', text))
+        return bool(re.search(r'(?<![\w-])' + re.escape(lab[:-2]) + r'\(', text))   # t.sec_check( in a test's python
     return bool(re.search(r'(?<![\w.-])' + re.escape(lab) + r'(?![\w-])', text, re.I))
 
 def named_areas(texts, path):
