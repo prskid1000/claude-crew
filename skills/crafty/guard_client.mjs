@@ -156,7 +156,7 @@ function imageRule(f, who) {
 const SECRET_WAYS = "Instead: names + tenants: pokey.ps1 user list -Target <t> · a call: pokey.ps1 api -Target <t> -As <login> -Method GET -Path '/...' · a browser: session({ target, as }) · an app: pokey.ps1 ui login -Target <t> -As <login> · none fits: pokey.ps1 user create -Target <t> -Name <login> -Role <role> · keys: kitbag.py audit config"
 function readRule(ti, who = '') {
   const f = `${ti.file_path || ''}`
-  // the test logins: Claude Code's settings.json deny covers its Read; this one covers every CLI's own file view (README "Install")
+  // the test logins: Claude Code's settings.json deny covers its Read; this one covers every CLI's own file view (README "Quick start")
   if (/(^|[\\/])skills[\\/]pokey[\\/]targets\.local\.json$/i.test(f)) deny(`kit guard: ${f} holds test logins and secrets (secrets.store): never read or print it. ${SECRET_WAYS}`)
   if (f && /\.(png|jpe?g|webp)$/i.test(f) && ti.limit == null) imageRule(f, who)
   if (!f || ti.pages || /\.(png|jpe?g|gif|webp|bmp|ico|svg|pdf|ipynb)$/i.test(f)) return

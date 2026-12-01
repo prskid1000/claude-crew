@@ -19,7 +19,7 @@ layers in order and asks the owner only for the manual steps (logins, UAC clicks
 |---|---|---|---|
 | 0 local files | L0.config | `skills/crafty/kit.local.json` | all org config; `restore-local -In <backup>` or `setup -WriteLocal` |
 | | L0.localfile | `localFiles` (`skills/pokey/targets.local.json`) | test logins, per person, never copied |
-| | L0.org | the org layer `org/` (README "Org layer") | org settings, rules, role rules, lessons |
+| | L0.org | the org layer `org/` (SETUP.md "Org layer") | org settings, rules, role rules, lessons |
 | | L0.rules | `rules/org/`, `rules/*.local.md` | org rules (from the org layer), personal and standing rules |
 | | L0.localOnly | every `localOnly` path | org-only skills and rules |
 | | L0.state | `.state/learning.jsonl` | lessons, decisions, outcomes, params; empty on a new machine |
@@ -50,7 +50,7 @@ key stays a plain config key; override one by hand, the next `-Size` shows the d
 | `localEnv.envs.*.lanes.max` | 1 | 2 (RAM cap) | 2 | 3 | lane = its `services[].ramGB` (measured per service) |
 | phone lanes (`swarm.config.json`) | 0 (1 only with no lane up) | 1 | 2 | 3 | `devices.phoneGB` 4.5 per emulator, `phoneShare` 0.25 |
 | `qa.lanes.web / api .parallel` | 1 / 2 | 2 / 3 | 3 / 4 | 5 / 5 | `qa.seatGB` web 1.5, api 0.4 |
-| `gate.keepFreeGB` | 6 | 7 | 8 | 10 | README: 15% of RAM, min 6; builds queue instead of swapping |
+| `gate.keepFreeGB` | 6 | 7 | 8 | 10 | configuration.md: 15% of RAM, min 6; builds queue instead of swapping |
 | `models.mode`, `models.runOn.*` | cloud | cloud | cloud | unchanged | a local model needs `models.local.needGB` free beside lanes |
 | `models.tiers.claude` | haiku / sonnet / opus | same | same | same | cheapest safe tier per phase |
 | `cleanup.maxBrowserProfiles`, `idle.graceMinutes` | 2, 5 | 3, 8 | 4, 10 | 4, 10 | small disks and RAM free resources sooner |

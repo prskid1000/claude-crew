@@ -1,6 +1,6 @@
 #Requires -Version 7
 # Usage: dot-sourced by lib.ps1 from adapters/. Exit codes: none here (a missing secret throws).
-# secret-store (README "Adapters"): test logins and keys by name `<scope>/<target>/<user>/<field>`; a value stays in memory:
+# secret-store (docs/reference/adapters.md): test logins and keys by name `<scope>/<target>/<user>/<field>`; a value stays in memory:
 # never printed, logged or written to a run dir. secrets.store: file (default: skills/pokey/targets.local.json, name
 # targets/<t>/<user>/login|password), env (KIT_SECRET_<NAME>; read-only), keychain (the OS store), command
 # (secrets.command.<verb> CLI lines: a vault, password manager or cloud secret manager). caps: write, list, rotate.

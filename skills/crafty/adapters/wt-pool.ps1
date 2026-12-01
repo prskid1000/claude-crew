@@ -215,7 +215,7 @@ function Get-KitPoolLabel([string]$Kind, [string]$Name) {
   }
   $Name
 }
-# a lane's names (README "Worktrees and lanes"): env shop2 -> lane/shop-kestrel, worktree lane-shop-kestrel-<repo>; laneIds "nn": lane-02 ->
+# a lane's names (docs/reference/worktrees.md): env shop2 -> lane/shop-kestrel, worktree lane-shop-kestrel-<repo>; laneIds "nn": lane-02 ->
 # lane/02, lane-02-<repo>; an older scheme's worktree (localenv-<env>-<repo>; nn: lane-<env>-<bird>-<repo>) serves until envy
 # Ensure-Worktree moves it (-Old: that path, -New: the new one)
 function Get-KitLaneSlug([string]$Lane) { if (Get-KitLaneRow $Lane) { return $Lane.Substring(5) }; ((Get-KitPoolLabel 'env' $Lane) -replace '[·\s]+', '-').ToLower() }

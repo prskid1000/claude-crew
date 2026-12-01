@@ -75,7 +75,7 @@ function SshState($s, $sha) {
   }
   $memo[$k] = $res; if (-not $memo.ContainsKey($hk)) { $memo[$hk] = $res }; $res
 }
-# ---- kinds: the deploy-kind registry (README "Adapters"): Register-KitAdapter 'deploy-kind' <name> @{ <verb> = { param($a) } }, $a.d = the
+# ---- kinds: the deploy-kind registry (docs/reference/adapters.md): Register-KitAdapter 'deploy-kind' <name> @{ <verb> = { param($a) } }, $a.d = the
 # deploys[] row. Verbs: isDeployed (a row; runs inside Invoke-Deployed: its $sha, $s8, $mr, $p, $r, Row, OnRef, LocalAncestor, Hv),
 # lastDeploy (@{ at; source } | $null; $a.repo, $a.name), isRunning ($true | $false | $null), restart (deploys.ps1 deploy restart), plan (a hint line),
 # deploy (bossy.ps1 deploy run: $a.repo = the repos[] row, env, mrs, decision -> @{ id; url; note }; a kind without it: run by a person).
@@ -412,7 +412,7 @@ $out = [Collections.Generic.List[object]]::new(); $until = (Get-Date).AddSeconds
     # the row's deploy kind answers (registry above); a kind without isDeployed, or none, = UNKNOWN
     $kd = Get-KitDeployKind $d
     $kRow = try { Invoke-KitDeployKind $d 'isDeployed' } catch { Row $d 'UNKNOWN' "deploy kind ${kd}: $($_.Exception.Message)" }
-    if (-not $kRow) { $kRow = Row $d 'UNKNOWN' $(if ($kd) { "deploy kind $kd has no isDeployed check (README ""Adapters"" deploy-kind)" } else { 'no deploy kind: set deploys[].kind or branch + job, ssh, probe, tag, awsStack, manual, command' }) }
+    if (-not $kRow) { $kRow = Row $d 'UNKNOWN' $(if ($kd) { "deploy kind $kd has no isDeployed check (docs/reference/adapters.md deploy-kind)" } else { 'no deploy kind: set deploys[].kind or branch + job, ssh, probe, tag, awsStack, manual, command' }) }
     # NOT-DEPLOYED only while the merge is not on the branch: on it, a deploy job or host install finishes with the head unchanged
     if (@($kRow).Count -eq 1 -and ($kRow.state -eq 'DEPLOYED' -or ($kRow.state -eq 'NOT-DEPLOYED' -and "$($kRow.detail)" -like 'not on * yet'))) { $rcache[$ck] = @{ at = (Get-KitStamp); head = $hd; row = $kRow }; $rdirty.on = $true }
     $kRow

@@ -1,7 +1,8 @@
 #Requires -Version 7
 # Usage: pwsh -NoProfile -File tests/adapters.tests.ps1 (tests/kit-tests.ps1 runs it). Exit codes: 0 pass · 1 a check failed.
-# tests/adapters.tests.ps1: adapter contracts (README "Adapters"): capabilities (Test-KitCap, UNSUPPORTED, fallbacks), the
-# secret store, evidence store, partition models, data-store caps, deploy strategies, login profiles. Next to <kit>/tests/harness.ps1.
+# tests/adapters.tests.ps1: adapter contracts (docs/reference/adapters.md): capabilities (Test-KitCap, UNSUPPORTED, fallbacks), the
+# secret store, evidence store, partition models, data-store caps, deploy strategies, login profiles, the built-in local tracker
+# (tracker-local.ps1). Next to <kit>/tests/harness.ps1.
 . (Join-Path $PSScriptRoot 'harness.ps1')
 $TestKitFiles = @('skills/crafty/adapters/tracker-clickup.ps1', 'skills/crafty/adapters/tracker-jira.ps1', 'skills/crafty/adapters/tracker-azure.ps1', 'skills/crafty/adapters/tracker-linear.ps1',
   'skills/crafty/adapters/tracker-youtrack.ps1', 'skills/crafty/adapters/github.ps1', 'skills/crafty/adapters/gitlab.ps1', 'skills/crafty/adapters/gitea.ps1', 'skills/crafty/adapters/bitbucket.ps1',
@@ -29,7 +30,7 @@ Expect-Each $capR 'caps: #' @('declOff', 'verb', 'noVerb', 'unsupported', 'cfgOf
 Set-JsonFile (Join-Path $k 'skills/crafty/kit.local.json') @{ naming = @{ products = @{ SHOP = 'Shop' }; areas = @{ CAT = 'Catalogue' } }; steps = @{ tags = @{ kind = 'on'; area = 'on'; product = 'on'; repo = 'on'; flow = 'on' } } }   # tags default off (owner 2026-12-01): the on path
 $tagR = & { . (Join-Path $k 'skills/crafty/lib.ps1')
   foreach ($af in 'tracker-clickup', 'tracker-jira', 'tracker-azure', 'tracker-linear', 'tracker-youtrack', 'github', 'gitlab', 'gitea', 'bitbucket', 'azure-devops') { . (Join-Path $k "skills/crafty/adapters/$af.ps1") }
-  $o = [ordered]@{}; $natT = 'azure clickup github gitlab jira jira-server linear none youtrack'; $natH = 'azure gitea github gitlab'   # README "Adapters": native; the rest fall back
+  $o = [ordered]@{}; $natT = 'azure clickup github gitlab jira jira-server linear none youtrack'; $natH = 'azure gitea github gitlab'   # docs/reference/adapters.md: native; the rest fall back
   $tn = @($KitAdapters.tracker.Keys | Where-Object { $_ -ne 'fk' } | Sort-Object); $o.trackers = $tn.Count -ge 10
   $o.trackerNative = (@($tn | Where-Object { Test-KitCap tracker $_ labels }) -join ' ') -eq $natT
   $o.trackerRemove = -not @($natT -split ' ' | Where-Object { $_ -ne 'jira-server' -and "$($KitAdapters.tracker[$_].labels)" -notmatch 'remove' }).Count

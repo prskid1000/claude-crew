@@ -16,7 +16,7 @@ settings.local.json
 skills/phoney/swarm.config.json
 skills/phoney/swarm.json
 rules/*.local.md
-# the org layer: a private org repo cloned here (bossy.ps1 setup; README "Org layer") and the rules generated from it
+# the org layer: a private org repo cloned here (bossy.ps1 setup; SETUP.md "Org layer") and the rules generated from it
 /org/
 /rules/org/
 

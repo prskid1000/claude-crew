@@ -18,7 +18,7 @@ In: kit.local.json localEnv (envs inherit localEnv.defaults, then envs.<env>.ext
 Out: text; status -Json, envs -Json.
 Exit codes: 0 ok · 1 refused / rejected / rolled back / failed / services not up / seed not green / db presets missing · 2 usage
   (unknown env, no localEnv) · 3 still running (wait -Id; use / task got no lease within -Wait).
-DB parts (README "Adapters"): db.engine = adapters/db-engines.ps1 (kind db-engine); marks, slices, restore, the cascade guard
+DB parts (docs/reference/adapters.md): db.engine = adapters/db-engines.ps1 (kind db-engine); marks, slices, restore, the cascade guard
   (db.cascadeGuard) = adapters/db-presets.ps1; tenants.model = adapters/tenant-models.ps1 + tenant-schema.ps1 (kind tenant-model);
   db.migrations.tool / migrations.tool = crafty/adapters/<tool>.ps1 (kind migration); db.rollback = any tool command, or the tool's
   name for its tag / rollback (only with db.restoreVia tool-then-kit or restore -UseToolRollback).
@@ -267,7 +267,7 @@ function Update-State([string]$e, [scriptblock]$Change) {
     if ($__json -ceq $__was -and (Test-Path $f)) { return }   # nothing changed: no write (the loop calls this every tick)
     $__json | Set-Content "$f.tmp" -Encoding utf8
     for ($i = 0; ; $i++) { try { [IO.File]::Move("$f.tmp", $f, $true); break } catch [IO.IOException], [UnauthorizedAccessException] { if ($i -ge 100) { throw }; [Threading.Thread]::Sleep(50) } }   # an open reader (Windows: access denied) blocks the rename; a real wait
-    try { foreach ($k in 'leases', 'holds') {   # leases.jsonl: every lease / hold that came or went (README "Leases"); never fails a write
+    try { foreach ($k in 'leases', 'holds') {   # leases.jsonl: every lease / hold that came or went (docs/reference/leases.md); never fails a write
       foreach ($n in @($__state[$k].Keys | Where-Object { -not $__had.ContainsKey("$k|$_") })) { $l = [hashtable]::new($__state[$k][$n]); if (-not $l.agent) { $l.agent = $n }; Write-KitLeaseLog acquire env $e $l }
       foreach ($hk in @($__had.Keys | Where-Object { $_ -like "$k|*" -and -not $__state[$k].ContainsKey($_.Substring($k.Length + 1)) })) { $l = [hashtable]::new($__had[$hk]); if (-not $l.agent) { $l.agent = $hk.Substring($k.Length + 1) }; Write-KitLeaseLog release env $e $l $script:EnvLeaseWhy[$hk] }
     } } catch {}
@@ -2018,7 +2018,7 @@ if ($Action -eq 'help') { foreach ($hl in @(Get-Content $PSCommandPath | Select-
 if ($Action -eq 'marks') { if ($Name) { throw "marks lists the marks; to make one: mark -Name $Name" }; $Action = 'mark' }   # the list form agents guess
 $Repo = @(Split-KitList $Repo); $Services = @(Split-KitList $Services); $Schemas = @(Split-KitList $Schemas)
 if ($Service -and -not $Services) { $Services = @($Service) }
-if (-not (EnvNames).Count -and $Action -ne 'envs') { throw 'No local environments configured: add "localEnv": { "envs": { "<env>": { "services": [...] } } } to kit.local.json (see README "Configuration", localEnv).' }
+if (-not (EnvNames).Count -and $Action -ne 'envs') { throw 'No local environments configured: add "localEnv": { "envs": { "<env>": { "services": [...] } } } to kit.local.json (see docs/reference/configuration.md, localEnv).' }
 if ($EnvName) { $EnvName = ConvertFrom-KitLaneLabel $EnvName }   # -Env takes the id or the shown name (shop·Kestrel, shop-kestrel)
 $clash = @(Test-PortClash)
 if ($clash.Count) { $m = "localEnv port clash (envs run side by side; give each service its own port): $($clash -join '; ')"; if ($Action -in 'envs', 'status', 'doctor', 'logs', 'events', 'release', '_exec') { Write-Warning $m } else { throw $m } }

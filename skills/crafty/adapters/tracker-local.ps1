@@ -3,7 +3,7 @@
 # tracker-local: the built-in trackers command (tracker.commands CLI lines) and none (a local store); always loaded.
 # Sections: L5 tracker
 # ---- tracker: command and none
-# a tracker capability of the configured type (README "Adapters" caps); callers take the fallback when it is off
+# a tracker capability of the configured type (docs/reference/adapters.md caps); callers take the fallback when it is off
 function __TrCan([string]$Cap) { Test-KitCap 'tracker' $__trType $Cap }
 # adapter:tracker/command: tracker.commands.<verb> = a CLI line, {placeholders} = $a keys; prints the kit's JSON
 Register-KitAdapter 'tracker' 'command' @{ 'caps' = { $c = Get-KitSetting 'tracker.commands' $null; $h = @{}

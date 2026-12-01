@@ -18,7 +18,7 @@ description: "Load when: you are the main session routed here: launching or supe
 | `params.registry.json`, `steps.registry.json` | a tunable (`param show`) or a step / policy switch is added or changed |
 | `adapters/*.ps1` | dot-sourced by bossy.ps1 |
 | `<kit>/.githooks/pre-commit`, `<kit>/.githooks/pre-push`, `<kit>/.githooks/post-merge`, `<kit>/.githooks/post-rewrite` | K3: run by git (`bossy.ps1 setup` sets core.hooksPath) |
-| `kitbag.py` (+ its `kitbag_*.py`, `lint-vocab.json`), `formats/*.json`, `formats/tests/*.json`, `<kit>/README.md`, `<kit>/tests/kit-tests.ps1` | K1-K3 (`kitty`); E14: README "Rule examples" |
+| `kitbag.py` (+ its `kitbag_*.py`, `lint-vocab.json`), `formats/*.json`, `formats/tests/*.json`, `<kit>/README.md`, `<kit>/tests/kit-tests.ps1` | K1-K3 (`kitty`) |
 | `kit-admin.md`, `<kit>/SETUP.md` | K1-K3: `kitty` step 0, `revy` kind kit; SETUP.md: `kitty` setup |
 | `deploys.md` | E5: `opsy` deploy steps |
 
@@ -84,7 +84,7 @@ Only these dev paths need you (the workflow handles the rest: `workflows/buildy.
 | E11 | HEAL: guard block wrong, script crash, workaround, kit friction | spawn `kitty` (kind fix; K1-K3) |
 | E12 | LEARN: something cost time, failed or surprised you | `bossy.ps1 learn -Skill <s> -Kind <kind> -Text "<what + fix>"`; 2x -> lesson (`-When -Do -Why`); 3x -> script check / default |
 | E13 | SessionStart kit line (git state, gates, lint, stopped runs, retro/audit due) | stopped runs -> E3 + E1; uncommitted -> commit + push; behind -> `git pull --rebase` when idle; audit due -> spawn ONE `kitty` (kind audit); pulls live clone when idle, relays ASK list |
-| E14 | A new repo or stack joins | `crafty.ps1 stack -Dir <module>`; wrong commands -> `.claude-stack.json`; conventions -> the org layer (README "Rule examples") |
+| E14 | A new repo or stack joins | `crafty.ps1 stack -Dir <module>`; wrong commands -> `.claude-stack.json`; conventions -> the org layer (docs/reference/extending.md "Rule examples") |
 | E15 | opsy reported `watch` (a deploy recorded), the nightly timer, or a watchy `ROLLBACK?` board msg | `watch`: one-shot timers (`watch.windows`), each spawning `watchy` kind window; nightly: one `watchy` kind sweep (model haiku); `ROLLBACK?` -> `decide ask` (roll back / fix forward / keep); the owner's answer -> `opsy` kind rollback |
 
 ## Change the kit (HEAL and extending)

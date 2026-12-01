@@ -1,11 +1,11 @@
 # Changing the kit
-Read by `kitty` at step 0 and by `revy` (kind kit). README "Extending" points here; `[CODE]` = the lint code that enforces a rule.
+Read by `kitty` at step 0 and by `revy` (kind kit). docs/reference/extending.md points here; `[CODE]` = the lint code that enforces a rule.
 
 ## Parts
 Parts are added, renamed or removed with the scaffold (`kitbag.py new | rename | remove <kind> <name>`, `new adr <title>`:
 template, manifest, Router / Events rows, test stub; lint TODO-STUB refuses unfilled ones); then `tools --write`, lint 0, tests. A vendor
 adapter sits in its skill's `adapters/` and runs only when config selects it.
-- **Registry** [MANIFEST, OLD-NAME]: `_manifest` holds every agent, skill, workflow, Router / Events row and cap; README tables,
+- **Registry** [MANIFEST, OLD-NAME]: `_manifest` holds every agent, skill, workflow, Router / Events row and cap; doc tables,
   Character blocks and tools lines are generated from it; `renamed` lists old names (no aliases). New step
   label / kind [RUNON]: `workflows.<w>.units`.
 - **Parity** [PARITY]: `skills/crafty/parity.json`; new verb: `verbs` / `fallback`, a sibling lacking it: `gaps`.
@@ -14,7 +14,7 @@ adapter sits in its skill's `adapters/` and runs only when config selects it.
 - **Formats** [SCHEMA, AGENT-TYPE]: SKILL.md and subagent front matter + the Character shape, JSON-Schema checked; every workflow
   `agent()` names a crew agentType. **Versions**: SemVer tags from Conventional Commits (`kitbag.py release`; no CHANGELOG).
   **Decisions**: ADR lines in LESSONS.md "Decisions". Every addition: front matter, manifest entry, reachability edge, test, flow
-  node, README row; lint refuses a half-added part.
+  node, docs row; lint refuses a half-added part.
 
 ## Hard rules
 - **Doc and plumbing file caps** (`_manifest.caps`) [FILE-CAP, PLUMBING-CAP]: docs = tracked `.md` files; plumbing
@@ -28,13 +28,13 @@ adapter sits in its skill's `adapters/` and runs only when config selects it.
 - **Reached from the root** [REACH-NONE, REACH-MENTION]: CLAUDE.md -> ROUTER.md -> skill / workflow / agent -> its Files
   row; mentions do not count; every edge has its reason.
 - **Generic** [ORG-TERM, RETIRED-WORD]: no org, product, tenant, host, id, person, local path or assumed stack; org values, rules, roles,
-  lessons -> the org layer (README "Org layer") [LESSONS-ORG]; a person's -> `*.local.*`.
+  lessons -> the org layer (SETUP.md "Org layer") [LESSONS-ORG]; a person's -> `*.local.*`.
 - **Neutral** [ARCH-*, `lint-vocab.json`]: defaults off / none; vendor calls in `adapters/`; Windows calls checked.
   A changed default = a `kitbag.py migrate` LEGACY_DEFAULTS row.
 
 ## Shapes
 - **Script** [SCRIPT-HEADER, PS-VERSION, RUNTIME-RAW, RUNTIME-MAP, DESKTOP-OPEN, SECTION-MAP, SECTION-UNMAPPED]: one entry file per area with
-  verbs, each function in a `---- <name>:` section (README "Extending"); header with usage, `Sections:` and `Exit codes:` (0 ok · 1 problem · 2 usage); shared params `-Env -Run -Item -Repo -Dir -Agent -Mr -Text -DryRun -Json -Quiet`; a
+  verbs, each function in a `---- <name>:` section; header with usage, `Sections:` and `Exit codes:` (0 ok · 1 problem · 2 usage); shared params `-Env -Run -Item -Repo -Dir -Agent -Mr -Text -DryRun -Json -Quiet`; a
   failed call is UNKNOWN; paths via `Get-KitPath` / `kit_path` / `kitPath` / `rp()`; bounded network calls; no desktop opens
   without `--open` / `-Open`.
 - **Skill** [SKILL-DESC, SKILL-BLOCK, FILES-*]: `description: "Load when: ... Not when: ... -> <sibling>."`; blocks Load when,
@@ -42,9 +42,9 @@ adapter sits in its skill's `adapters/` and runs only when config selects it.
 - **Agent** [AGENT-SPAWN, AGENT-SKILL, TOOLS-SCOPE]: description with "Spawned by", "Precondition", "Not for"; `tools`: the
   `_manifest` allowlist; body: Character, Kind, Load first, non-negotiables (+ Budget), `STEP:` rule, report, self-improvement.
 - **Workflow** [WF-WHEN, WF-CLOCK, WF-CRLF]: `whenToUse` = its router row; every arg in the header; no clock calls; LF; plan +
-  budget gate (README "Configuration" `budget`); ends with Learn + cleanup; check with `node --check` and `cost --steps`.
-- **Rule**: always-loaded only for short hard rules; else `paths:` front matter (README "Rule examples"). **Text** [PROSE]: a row
-  in templates.md "Writing standards" per artefact type. **Config key** [CONFIG-UNDOC]: optional, a README "Configuration" row, a
+  budget gate (config `budget`); ends with Learn + cleanup; check with `node --check` and `cost --steps`.
+- **Rule**: always-loaded only for short hard rules; else `paths:` front matter (docs/reference/extending.md "Rule examples"). **Text** [PROSE]: a row
+  in templates.md "Writing standards" per artefact type. **Config key** [CONFIG-UNDOC]: optional, a docs/reference/configuration.md row, a
   `kit.example.json` sample. **Hook**: `pwsh` exec form, SessionStart < 2 s, slow work async.
 
 ## Before every push
@@ -55,7 +55,7 @@ Impact gate (`kit/*`): each committed file in a `flow --impact[-diff]` receipt; 
 ## kitty steps 1-3 (`$A` = `python -X utf8 <wt>/skills/bossy/kitbag.py audit`)
 1. **Setup:** `setup -Check` first (SETUP.md; a new check: an id in setup-check.ps1 and SETUP.md). `$A setup` (clone, git hooks, `localOnly` excludes, runtime + state folders, clean fast hooks, CLIs and
    auth: check only). `$A setup --fix` runs `bossy.ps1 setup` (idempotent).
-2. **Missing config:** `$A config` (local files vs `kit.example.json`, the README "Configuration" table and the keys scripts
+2. **Missing config:** `$A config` (local files vs `kit.example.json`, the documented keys and the keys scripts
    read). `--fill` writes only documented defaults (backup next to the file). Org values (hosts, ids, credentials, `orgTerms`)
    = ASK lines `<file> <key>: why`; never guess them, never print or copy a value from a `*.local.*` file.
 3. **Recover:** `$A recover` (uncommitted changes, behind/ahead, kit worktrees, merged kit branches, tracked local files, launch
@@ -66,7 +66,7 @@ Impact gate (`kit/*`): each committed file in a `flow --impact[-diff]` receipt; 
 5. **Generic & agnostic:** `kitbag.py lint --org-terms <kit>/skills/crafty/kit.local.json` = 0 ORG-TERM; no hard-coded
    product, tenant, status, list id, host, path, stack, DB; each such value -> config key with default, org value in report
    additions. Any stack, local env shape, deploy mechanism and tracker must work through config.
-6. **Consistency:** Files indexes vs disk; README "Configuration" vs script keys; manifest vs agents, skills, workflows,
+6. **Consistency:** Files indexes vs disk; documented config keys vs script keys; manifest vs agents, skills, workflows,
    Router and Events; DESKTOP-OPEN, reach from root, budgets (`kitbag.py
    budget`), script headers, parity (`kitbag.py parity`).
    Writing: lint PROSE for kit files; `kitbag.py prose --kind <kind> <file>` on sample artefacts (MR bodies,

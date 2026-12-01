@@ -1,4 +1,4 @@
-// kit-config.mjs: the kit's settings layers for node scripts, as lib.ps1 Resolve-KitConfig and kitbag.py config_layers (README "Org layer"):
+// kit-config.mjs: the kit's settings layers for node scripts, as lib.ps1 Resolve-KitConfig and kitbag.py config_layers (SETUP.md "Org layer"):
 // Usage: import { kitConfig, kitPin } from '<kit>/skills/crafty/kit-config.mjs'
 // kitConfig(kit) = org (<kit>/org/kit.org.json, person-keyed settings dropped) < personal (kit.personal.local.json) < machine (kit.local.json);
 // an org "_locks" {key: reason} key keeps the org value. kitPin(kit, key): a number pin through the same layers, else undefined.

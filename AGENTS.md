@@ -1,7 +1,7 @@
 # Workspace instructions (template — edit for your org)
 
 A multi-agent dev + QA kit for any stack, repo shape, migration tool, local/test env, deploy mechanism and tracker, all
-configured in settings layers (README "Org layer"). Org specifics live only in the private org layer (`org/`) and `*.local.*` files. **Never put
+configured in settings layers (SETUP.md "Org layer"). Org specifics live only in the private org layer (`org/`) and `*.local.*` files. **Never put
 passwords, tokens or API keys here**: test logins live only in `skills/pokey/targets.local.json` (git-ignored).
 
 Claude Code reads this file through `CLAUDE.md` (`@AGENTS.md`); edit only here.
@@ -59,7 +59,7 @@ script only when it is reused, multi-step logic, or over 8 lines. Guard rule `ba
   test env. `tracker status <id> inTest` (any alias) is refused unless `deploy intest` / opsy set it after a recorded deploy.
 - **Test-only** (deployed tasks on a test env, on request): agent QA per human testing doc -> all pass: closed · own check failed
   or untested (undeployed): failedTesting · untested, no dev fix: owner decides · a new defect: one [Bug] under the original ask.
-- **Budget** (README "Configuration"): agent hands off (resume brief, fresh agent) at 80% of tool compaction point or its role's `budget.agentCap` (devy 200k), or at a `CONTEXT-CHECK` by its own call; run over cap is refused with split, at 80% nothing new starts (rest returns as `next`).
+- **Budget** (docs/reference/budget.md): agent hands off (resume brief, fresh agent) at 80% of tool compaction point or its role's `budget.agentCap` (devy 200k), or at a `CONTEXT-CHECK` by its own call; run over cap is refused with split, at 80% nothing new starts (rest returns as `next`).
 - **Decision pauses**: user-visible behaviour change not asked for, or multiple valid paths -> ask (`bossy.ps1 decide ask`), item waits, rest continue; internal logic with identical output needs no ask.
 
 ## Crew and routing
@@ -95,7 +95,7 @@ it first); a spawned agent skips it.
   (`guard.warmSeconds`): Monitor `timeout_ms` <= 270000, re-armed; kit waits (`decide wait`, `envy.ps1 wait`, `use`, `deploy`) return within it: rerun them.
 - Phones only through `skills/phoney/phoney.ps1 acquire`. Every kit resource (env service,
   browser tab, phone, build) has a holder: lease only what your item declares, release when done; no live holder for
-  `idle.graceMinutes` -> released (README "Leases").
+  `idle.graceMinutes` -> released (docs/reference/leases.md).
 - **No large writes** (owner): never bulk synthetic data, shared-DB scratch schemas, full dumps or copied dependency / data
   trees; performance: EXPLAIN, indexes, the read-only replica; added data under `data.maxRows` / `data.maxMB`, then dropped.
   A test suite's tenant reset (app restore, ~1 GB) runs once per lease; re-runs name their specs.
@@ -120,7 +120,7 @@ it first); a spawned agent skips it.
 | org fact | the org layer (its `ROLES.md`, `rules/`); personal: `ROLES.local.md`, `rules/*.local.md` |
 | config | org `kit.org.json` < personal `kit.personal.local.json` < machine `kit.local.json` |
 
-- **Layers** (owner 2026-12-01, README "Org layer"): settings and rules by id: kit < org < personal; an org `_locks` key stays;
+- **Layers** (owner 2026-12-01, SETUP.md "Org layer"): settings and rules by id: kit < org < personal; an org `_locks` key stays;
   `kitbag.py settings explain <key>` / `kitbag.py rules` show the winner.
 
 ## CLIs
@@ -128,7 +128,7 @@ Check auth before using a CLI (never log in headlessly). Windows: resolve shims 
 
 | CLI | Purpose | Auth check |
 |-----|---------|------------|
-| `glab` / `gh` | git host: MRs/PRs, pipelines (kit scripts: `lib.ps1` Invoke-HostVerb, README "Adapters") | `glab auth status` / `gh auth status` |
-| tracker | tasks, comments, statuses: only through `skills/crafty/crafty.ps1 tracker` (`tracker.type`: README "Adapters") | `crafty.ps1 tracker view <id>` |
+| `glab` / `gh` | git host: MRs/PRs, pipelines (kit scripts: `lib.ps1` Invoke-HostVerb, docs/reference/adapters.md) | `glab auth status` / `gh auth status` |
+| tracker | tasks, comments, statuses: only through `skills/crafty/crafty.ps1 tracker` (`tracker.type`: docs/reference/adapters.md) | `crafty.ps1 tracker view <id>` |
 
-Org specifics (settings, rules, Org router rows, more CLIs): README "Install".
+Org specifics (settings, rules, Org router rows, more CLIs): SETUP.md "Org layer".

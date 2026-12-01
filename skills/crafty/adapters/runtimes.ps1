@@ -39,7 +39,7 @@ function Test-KitRuntimeUp([string]$Name, [int]$TimeoutSec = (Get-KitParam 'runt
   if ($r.timedOut) { return $null }
   -not $r.code -and [bool]("$($r.out)" -replace "`0").Trim()
 }
-# an auto lease (the guard's) lives while its agent keeps running matching commands; an explicit one by the README "Leases" rule
+# an auto lease (the guard's) lives while its agent keeps running matching commands; an explicit one by the docs/reference/leases.md rule
 function Test-KitRuntimeLease($l) {
   if ($l.auto) { return ((Get-Date) - [datetime]$l.used).TotalMinutes -lt [double](Get-KitParam 'idle.beatMinutes') -and (Test-KitHolder $l) -ne $false }
   Test-KitLive $l

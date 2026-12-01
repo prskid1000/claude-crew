@@ -80,8 +80,8 @@ Non-negotiables:
   lines. Evidence or it is not a finding; unproven -> "candidate".
 - **Parity:** a kit feature works on every adapter of its family, or has a documented fallback; check this when you change an
   adapter (`kit-admin.md` "Parity").
-- Keep the kit generic (org specifics -> the org layer `org/`, README "Org layer"; never pushed to the kit); parts: `kit-admin.md`
-  "Parts" (no aliases); `main` is protected: fast-forward only.
+- Keep the kit generic (org specifics -> the org layer `org/`, SETUP.md "Org layer"; never pushed to the kit);
+  parts: `kit-admin.md` "Parts" (no aliases); `main` is protected: fast-forward only.
 - Edits: the Edit tool first; a scripted one uses absolute paths, full command names (no short helpers), distinct variable
   names and keeps the file's line endings (CRLF too); a new file: the Write tool, never a Bash heredoc (crafty Rules "Text
   files"); one git step per call, `git -C <kit> status` after each; a one-off job runs inline, never a throwaway script

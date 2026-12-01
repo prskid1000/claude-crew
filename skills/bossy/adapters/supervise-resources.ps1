@@ -254,7 +254,7 @@ function Get-KitSuperviseGuardResources([switch]$AutoFix) {
     $dp = @($ir.agents | Where-Object { $_ -match '^pid-(\d+)$' -and -not (Test-KitPid $Matches[1] $null) })
     if ($AutoFix -and $ir.key -like 'tab|*' -and $dp.Count -and $dp.Count -eq @($ir.agents).Count -and $q -ge [double](Get-KitParam 'idle.graceMinutes') -and (Within 'tab holds')) {
       & $flag 'INFO' "auto-fixed: released $($ir.resource) of $($ir.holder) (holder process ended): $(@(Invoke-KitReleaseAgent $dp 'reclaim: holder process ended') -join '; ')" 'Nothing to do.'; $idNew.Remove($ir.resource); continue }
-    if ($q -ge $quietMin) { & $flag 'WATCH' "$($ir.resource) held by $($ir.holder): no live holder for $q min" "bossy.ps1 release -Agent $(@("$($ir.holder)" -split ', ')[0]) frees it (README Leases)" } }
+    if ($q -ge $quietMin) { & $flag 'WATCH' "$($ir.resource) held by $($ir.holder): no live holder for $q min" "bossy.ps1 release -Agent $(@("$($ir.holder)" -split ', ')[0]) frees it (docs/reference/leases.md)" } }
   Write-KitAtomic $idf ($idNew | ConvertTo-Json -Compress)
   $need = [double](@(@($queue | ForEach-Object { [double]$_.need }) + 0) | Measure-Object -Maximum).Maximum
   if ($need) { [pscustomobject]@{ ramNeed = $need } }   # bossy.ps1 names the biggest rows of every adapter
@@ -701,7 +701,7 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages) {
   $table = { param([string[]]$cols, $rows) $rs = @($rows); if (-not $rs.Count) { return '<p class=empty>None</p>' }
     $lo = @($cols | ForEach-Object { "$_".StartsWith('~') }); $cn = @($cols | ForEach-Object { "$_".TrimStart('~') })
     "<div class=tw><table><tr>$(@(for ($ci = 0; $ci -lt $cn.Count; $ci++) { "<th$(if ($lo[$ci]) { ' class=lo' })>$(& $e $cn[$ci])</th>" }) -join '')</tr>$(@(for ($ri = 0; $ri -lt $rs.Count; $ri++) { $r = $rs[$ri]; "<tr class=$(if ($ri -ge 10) { "'f more'" } else { 'f' })>$(@(for ($ci = 0; $ci -lt @($r).Count; $ci++) { $cv = @($r)[$ci]; $dk = "data-k='$(& $e $cn[$ci])'$(if ($lo[$ci]) { ' class=lo' })"; if ($cv -is [hashtable]) { "<td $dk>$($cv.h)</td>" } else { "<td $dk>$((& $e $cv) -replace '([|/\\])', '$1<wbr>')</td>" } }) -join '')</tr>" }) -join '')</table>$(if ($rs.Count -gt 10) { "<button type=button class=sa data-n=$($rs.Count)>Show all ($($rs.Count))</button>" })</div>" }   # <wbr>: keys and paths break at | / \, never mid-word
-  # short-item lists (cards, tiles, bars): one auto-fill grid, min width per item, at most $max across (README "Using it");
+  # short-item lists (cards, tiles, bars): one auto-fill grid, min width per item, at most $max across (docs/reference/dashboard.md);
   # masonry (data-mas) except the machine row, whose tiles stretch to one height
   $grid = { param([string]$cls, [string]$min, [object[]]$items, [int]$max = 0, [string]$tag = 'div') "<$tag class='cg $cls' style='--cmin:$min$(if ($max) { ";--cmax:$max" })'$(if ($cls -notmatch '\bmach\b') { " data-mas$(if ($cls -match '\b(stats|res)\b') { ' data-fill' })" })>$(@($items | Where-Object { $_ }) -join '')</$tag>" }
   # task and MR links: lib.ps1 Get-KitTaskLink, Get-KitMrLink (no URL = plain text)
@@ -1139,7 +1139,7 @@ function Get-KitLocalEnvStatus {
   @(try { "$($r.out)" | ConvertFrom-Json } catch { @() })
 }
 
-# recover: env and phone leases with no live holder (README "Leases")
+# recover: env and phone leases with no live holder (docs/reference/leases.md)
 function Get-KitRecoverLinesResources {
   foreach ($ev in @(Get-KitLocalEnvStatus)) {
     foreach ($l in @(@($ev.leases) + @($ev.holds) | Where-Object { $_ -and $null -ne $_.graceLeft })) { $a = if ($l.agent) { $l.agent } else { $l.who }; "== LEASE $($ev.env) $a [$(@($l.services) -join ',')]: no live holder, ends in $($l.graceLeft) min (now: envy.ps1 release|unhold -Env $($ev.env) -Agent $a)" }

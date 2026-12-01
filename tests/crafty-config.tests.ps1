@@ -1,6 +1,6 @@
 #Requires -Version 7
 <#
-crafty-config.tests.ps1: crafty.ps1 stack / check config, the settings layers (org, personal, machine; README "Org layer"), org skill links, lib.ps1 file writes and reads (Write-KitAtomic, Read-KitText): -Touched, .claude-stack.json, switches (stack.presets, tests.fallbackRunner, protectedBranchesBase, kitBranch, items label, bug prefix, linkDefaults, guard.heavyPatterns / e2ePatterns); guard stray writes (drive root, outside every root, guard.writeRoots).
+crafty-config.tests.ps1: crafty.ps1 stack / check config, the settings layers (org, personal, machine; SETUP.md "Org layer"), org skill links, lib.ps1 file writes and reads (Write-KitAtomic, Read-KitText): -Touched, .claude-stack.json, switches (stack.presets, tests.fallbackRunner, protectedBranchesBase, kitBranch, items label, bug prefix, linkDefaults, guard.heavyPatterns / e2ePatterns); guard stray writes (drive root, outside every root, guard.writeRoots).
 Usage: pwsh -NoProfile -File <kit>/tests/crafty-config.tests.ps1 (or tests/kit-tests.ps1 -Area crafty-config).
 Exit codes: 0 pass · 1 a check failed.
 #>
@@ -175,7 +175,7 @@ $mlRes = pwsh -NoProfile -Command ". '$(Lib)'; `$r = foreach (`$p in @('hm/web/a
 $mlPy = "$(python -X utf8 -c "import sys; sys.path.insert(0, r'$k/skills/crafty'); import devtools as m; r = {'name': 'w', 'target': 'rm/new', 'targets': [{'branch': 'main', 'paths': ['hm/web/**']}]}; print(m.resolve_target(r, ['hm/web/a.ts']), m.resolve_target(r, ['x']))" 2>&1)"
 if ($mlWas) { Set-Content $mlCf $mlWas -NoNewline } else { Remove-Item $mlCf }
 Expect "repos[].targets: the touched paths (a space is part of one) pick the main line, a change on two is refused, python agrees ($($mlRes.Trim() -replace '\s+', ' ') | $mlPy)" ($mlRes -match 'main rm/new rm/new main rm/new main\s' -and $mlRes -match 'REFUSED main lines: .*main and rm/new' -and $mlRes -match 'rm/new,main\s+False\s+True' -and $mlPy -eq 'main rm/new')
-# org layer (owner 2026-12-01, README "Org layer"): kit < org < personal < machine; an org _locks key keeps the org value;
+# org layer (owner 2026-12-01, SETUP.md "Org layer"): kit < org < personal < machine; an org _locks key keeps the org value;
 # person keys never from the org; settings explain names each layer; a personal rule id replaces the org's; pwsh, python, node agree
 $olOrg = Join-Path (Kd) 'org-layer'; New-Item -ItemType Directory -Force "$olOrg/rules" | Out-Null
 Set-JsonFile "$olOrg/kit.org.json" @{ deploy = @{ trigger = 'ask'; hold = @('o-env'); ssh = @{ key = 'org-k' } }; naming = @{ digits = 4 }; tracker = @{ owner = 'org-person' }; qa = @{ outOfScope = @('chat') }; _locks = @{ 'qa.outOfScope' = 'org decision'; 'tracker.owner' = 'a person key: never locked' }; orgTerms = @('acme') }

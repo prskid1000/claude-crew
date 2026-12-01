@@ -168,7 +168,7 @@ function Locked([scriptblock]$b) {
   try { & $b } finally { if ($got) { $mutex.ReleaseMutex() } }
 }
 function Safe($s) { $s -replace '[^\w.-]', '_' }
-# README "Leases"; no holder fields: 6 h
+# docs/reference/leases.md; no holder fields: 6 h
 function LeaseLive($o, [string]$file) {
   if ($null -eq $o.PSObject.Members['holderPid']) { return ((Get-Date) - [datetime]$o.since).TotalHours -lt 6 }
   $v = [pscustomobject]@{ agent = "$($o.lease)"; holderPid = $o.holderPid; holderStart = $o.holderStart; seen = $o.seen }
@@ -584,7 +584,7 @@ function Get-PokeyTargets {
 # the recipe whose targets regex matches the target
 function Get-UserRecipe([string]$Target) {
   foreach ($p in (Get-KitProps (Get-KitSetting 'qa.userRecipes' $null))) { if ($p.Value.targets -and $Target -match [string]$p.Value.targets) { $h = $p.Value | ConvertTo-Json -Depth 30 | ConvertFrom-Json -AsHashtable; $h.name = $p.Name; return $h } }
-  throw "no kit.local.json qa.userRecipes entry matches target '$Target' (each: targets regex, find, create, deactivate, roles, app; README Configuration)"
+  throw "no kit.local.json qa.userRecipes entry matches target '$Target' (each: targets regex, find, create, deactivate, roles, app; docs/reference/configuration.md)"
 }
 # roles.<r>.find / create / deactivate replace the recipe's (a driver's vehicle step); the role's other keys are template values
 $script:UserStepKeys = 'find', 'create', 'deactivate', 'kinds'
@@ -724,7 +724,7 @@ if ($state -like '*LOGIN-FAIL') { exit 1 }
 }
 # ---- login surfaces (parity.json login): api and app read a target user the same way (Get-KitLoginPair); web: browser.mjs
 # a target user -> @{ u = login, password; pf = its profile }: profiles.<As> (login, secret = a secrets.store name) over users.<As>
-# (secret:<name> refs resolved through the store); README "Adapters" login profiles
+# (secret:<name> refs resolved through the store); docs/reference/adapters.md login profiles
 function Get-KitLoginPair($T, [string]$As) {
   $pf = Get-KitMember $T.profiles $As
   if ($pf) { return @{ u = @($(if ($pf.login) { "$($pf.login)" } else { $As }), $(if ($pf.secret) { Get-KitSecret "$($pf.secret)" })); pf = $pf } }

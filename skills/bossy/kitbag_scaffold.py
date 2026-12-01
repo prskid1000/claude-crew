@@ -221,7 +221,7 @@ return r || {{ ok: false, summary: 'the agent returned nothing' }}
             sec = section(t, 'Configuration') or ''
             last = [l for l in sec.split('\n') if l.startswith('| `')][-1]
             return t.replace(last, last + f'\n| `{name}` | {TODO} | {TODO}: what it changes (today\'s behaviour is the default) |', 1)
-        _sub_file(kit, 'README.md', fn)
+        _sub_file(kit, CONF_DOC, fn)
         _test_stub(kit, f'config key {name}')
     elif kind == 'adapter':   # new adapter <kind> <name>: every verb stubbed, before adapter-end:<kind>
         ak, name, man = name, (a[2] if len(a) > 2 else ''), manifest(kit).get('adapters') or {}
@@ -437,7 +437,7 @@ def cmd_remove(a):
         cur.pop(name.split('.')[-1])
         with open(p, 'w', encoding='utf-8', newline='\n') as fh:
             fh.write(json.dumps(d, indent=2, ensure_ascii=False) + '\n')
-        _sub_file(kit, 'README.md', lambda t: re.sub(r'^\| `' + re.escape(name) + r'` \|.*\n', '', t, count=1, flags=re.M))
+        _sub_file(kit, CONF_DOC, lambda t: re.sub(r'^\| `' + re.escape(name) + r'` \|.*\n', '', t, count=1, flags=re.M))
     else:
         print(cmd_remove.__doc__, file=sys.stderr)
         return 2

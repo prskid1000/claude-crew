@@ -1,0 +1,103 @@
+# Heartbeat and dashboard
+Reference behind the [README](../../README.md).
+
+## Heartbeat and its output
+- Ask the main session; the Router launches the rest. The heartbeat (`bossy.ps1 supervise -AutoFix -Brief`: a recurring durable
+  session cron, plus the opt-in OS timer `bossy.ps1 heartbeat install|uninstall|status` that ticks every
+  `supervise.osTimerTickMinutes` (5) and runs it once the last sweep is a beat old (a session skips one under half a beat),
+  `adapters/os-timer.ps1`) writes the dashboard (below; alone: `bossy.ps1 status [-Watch]`). Its stdout (`supervise.output`):
+  `html` (default) = the page link, one line per ACT / WATCH and auto-fix, a count line; `chat` = the tables; `both`.
+  `supervise.publish` (unset = off): a pwsh command run detached after each write, `$env:KIT_SUPERVISE_HTML` = the page,
+  `$env:KIT_SUPERVISE_RUNS` = its run pages folder (linked as `supervise-runs/`: upload both; the bytes never pass through the
+  model). After a restart: `bossy.ps1 resume -All`. Every script prints its usage without arguments.
+
+## Live supervisor dashboard
+<p align="center"><img src="../../assets/dashboard-dark.png" alt="supervisor dashboard, dark theme, sample data" width="900"></p>
+
+Each sweep, the script (no model tokens) rewrites `<runtime>/logs/supervise-report.html` and its `.json` (compact data):
+- header, one row from 1100 px: staleness (amber past 2x NEXT, red past 4x), next sweep, jump links, ACT / WATCH counts, filter
+  (`/`), auto-refresh 60 s and light / dark icon buttons;
+
+## Sections, tables and filter
+Each number appears once, in the order the owner acts on (owner 2026-11-13). Every section and sub-section is a `<details>`
+whose summary reads `<title> (<count>)` (count 0: the summary line only); open by default flags, runs, machine and resources,
+trends; shells with none and kit internals folded; the page keeps each one the owner toggles (localStorage `kc-open`). Tables
+show 10 rows, then "Show all (N)" (kept); the filter (`/`) searches every section, opens the matches, says "No match"; times
+read `HH:mm · <age>` in local time (zone in the footer); on a phone a row is a card of two fields a line, low-value columns
+hidden; tone-coloured text is mixed toward the foreground (WCAG AA in both themes):
+
+## Heatmaps and flags
+- every heatmap: one renderer, a number in each cell, now / today outlined; hours (24 clock hours) or days (`Format-KitDayHeat`:
+  rows = series, columns = days, a total); rows from config + data only; rows with no data in the window fold ("N idle rows");
+  each widget names its metric (`data-mk`, once per page); kit pages open in an in-page drawer, web links in a new tab;
+- flags (owner 2026-11-19): one table, ACT first (level, kind, who, problem, next step, age), a repeat one row with its count,
+  auto-fixes and notes one folded row, the 24 h flags heatmap behind a header toggle; promotion holds folded under it;
+- task clock (Delivery rows): agent-live min vs `budget.taskMinutes`, phase;
+
+## Split cells and palette
+- split cells (owner 2026-11-20): every token count and $ is a row of small muted tiles, one per type (output, fresh in, cache
+  write, cache read; a $ each at the model's per-type price) + the total, every duration model / tools / waiting + elapsed
+  (transcript gaps; a tool's kind from its command; the gate's printed queue time = waiting); the cell's width picks the form
+  (container query): wide all tiles, medium work / cache + total, narrow the total over a 4-part bar; the tooltip holds every
+  value; a heatmap's split column names its tiles in the column head; a transcript first read before the split: "split not
+  recorded", a duration "wall clock" (a run: "split: N of M steps"); time counts inside the 7-day window only;
+- palette: muted sage / slate / stone / clay tokens, each fill capped (`--kcap`) so text keeps 4.5:1 in both themes; every
+  legend one short line of swatches and 1-2 word keys, the explanation in an (i) tooltip;
+
+## Runs
+- runs: one runs x hour heatmap (a cell = minutes active under that hour's output tokens), live runs on top over the last 24 h,
+  ended ones by day (today open on the same 24 h axis, older days folded), in each day a fold per kind (build, test, kit,
+  deploy, agents: its sums; the newest open); a run row: short title (run name + task codes; the mandate in its tooltip), kind,
+  its steps page, tokens · cost, time (agent minutes added up; elapsed = to its last step's write in the tooltip); agents (steps
+  by agent code, live board rows with state and age) under it on a tap; board agents outside a workflow run grouped by their run
+  (in one only by proof: its run name or transcript folder), with no run a row each (agents kind);
+
+## Machine and resources
+- machine and resources: tiles in one row (RAM used, builds running / queued / today, longest gate wait, QA seats, phone lanes,
+  agents live, lane services up, CPU, disk written today, emulators, test browsers) and one RAM bar (used / promised to builds /
+  free above the floor / floor); Resources · 24 h: one heatmap, metric switch CPU · RAM | Writes GB | Waits min | Builds min,
+  rows in folding groups (count + the worst state): the machine (whole machine, a row per internal drive with free GB, % used,
+  fill rate and full-in under 72 h, kit-owned, other processes), env services, builds, worktree slots, phones, browser tabs,
+  shells, shared; a row: holder + branch / task; the builds group: a row per gate kind, its owners today as chips, today /
+  build-min / failed (red chip) / wait avg / peak; then the top other processes (10%+) folded; shells: their own section;
+
+## Trends and context
+- trends (7 calendar days ending today; usage: `bossy.ps1 budget -Usage` reads the transcripts incrementally, `_paths`
+  `usage-cache` + `.cold.json`; `budget.prices` per model; delivery: `.state/outcomes.jsonl`): one tile strip (QA first pass %,
+  came back %, median fix rounds, p50 hours to promoted (from agent start, first MR; 1 vs 2+ MRs), output tokens per merged MR,
+  review + fix share, a tile per step outcome: a tap shows the runs with it); ONE day heatmap, folding row groups: Delivery (MRs
+  per repo, tasks closed, came back, runs started: a cell filters the tasks or runs), Work in flight (today), Outcomes and test
+  checks, Usage, Kit health, Disk, Repos (a row per repo: branches / worktrees, kept, dirty amber, diverged red); ONE "Per role"
+  heatmap, column groups: Spend (steps, tokens · est. cost, share, avg / p90 active time), Model mix, Context, Waste (fixable /
+  open / fixed);
+- context: a run row's peak cell (bar by source, waste in the tooltip); Trends "Context mix", "Peak context"; Per role Context;
+  flags: "Context plan";
+
+## Kit internals
+- kit internals (folded): Tuning: Settings = a tile map of key groups (width = keys, sage = changed this week, a source strip; a
+  tap opens the group as a full row: a tile per key, colour = learned / shadow / local / default, the value inside, changed in 7
+  days outlined), keys changed in 7 days as a key + scope x day heatmap (latest change first; a cell = old→new, up slate, down
+  plum, →default = a reset; the value now on the right; full key and reason in the tooltip), the rows as TSV on a tap; "Edit
+  settings" opens the Settings panel (`kitbag.py settings open`: every key, multi-select facets, a control per type, saves to
+  personal / machine / org; `kitbag_settings.py` header). No parity panel (owner 2026-11-24): parity stays internal (`kitbag.py
+  parity`).
+
+
+## Layout rule and ui-check
+One self-contained file: inline CSS, JS and SVG, no request leaves it; every data value is HTML-escaped. Layout rule: every list
+of short items (tiles, cards, bars, key-value pairs) goes through one grid helper (`$grid`, CSS `.cg`: a wrapping row, a min
+width per item, optional max across, top-aligned, the last row's items grow; card grids pack as masonry: each card in page order
+into the shortest column; a tile grid (`data-fill`) takes the column count, of up to 3, with the least empty area, and each
+column's last tile stretches to the tallest, its last graph growing (capped at 170 px; under 2 points: "no trend yet")), never
+one full-width row per item; repeated words (running, queued, today, wait, RAM) are one icon set (`Format-KitIcon`, a title and
+aria-label each); a flag text over 25 words shows a one-line summary that opens to the full text; tables only for many-column
+rows; 8-12 px gaps, every card as tall as its content.
+
+## ui-check
+Content never truncates; it wraps (every kit page: `kitbag.py ui-check <page>` fails on clipped text at 1920, 1366, 900 and 390
+px (390: touch emulation, taps), on a `data-fit` card with 24+ px blank below its content, on a card row 24+ px short of its box
+at 1280+ px (an empty column), on a canvas page's `window.uiBoxes()` node or label off-screen or overlapping, and on each issue
+a page's own `window.uiChecks()` returns: the dashboard checks a one-row header at desktop width, a text label on every bar and
+sparkline, and no card under a column with 48+ px free above it). It checks a page at rest, never after a fixed sleep: fonts
+loaded, finite animations done, each toggle event run and the page's own `window.uiBusy()` false (the kit map: a pending
+resize).

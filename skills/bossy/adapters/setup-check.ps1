@@ -161,7 +161,7 @@ function Get-KitSetupItems([int[]]$Layer, [switch]$Quick) {
   $ex = try { Read-KitText (Join-Path $kit 'skills/crafty/kit.example.json') | ConvertFrom-Json } catch { $null }
   foreach ($lf in @(Get-KitProps $ex.localFiles | Where-Object { $_.Name -notlike '_*' })) { & $add 0 'L0.localfile' $(if (Test-Path -LiteralPath (Join-Path $kit $lf.Name)) { 'PASS' } else { 'MISSING' }) $lf.Name "bossy.ps1 $rest; logins are per person, never copied" }
   $ol = if (Get-Command Get-KitOrgLayer -ErrorAction SilentlyContinue) { Get-KitOrgLayer } else { [pscustomobject]@{ state = 'none'; repo = '' } }   # adapters/kit-admin.ps1
-  & $add 0 'L0.org' $(if ($ol.state -eq 'ok') { 'PASS' } elseif ($ol.state -eq 'none') { 'WARN' } else { 'MISSING' }) "org layer ($($ol.state)$(if ($ol.repo) { ": $($ol.repo)" }))" 'bossy.ps1 setup (clones / pulls it; README "Org layer")'
+  & $add 0 'L0.org' $(if ($ol.state -eq 'ok') { 'PASS' } elseif ($ol.state -eq 'none') { 'WARN' } else { 'MISSING' }) "org layer ($($ol.state)$(if ($ol.repo) { ": $($ol.repo)" }))" 'bossy.ps1 setup (clones / pulls it; SETUP.md "Org layer")'
   & $add 0 'L0.rules' $(if (@(Get-ChildItem (Join-Path $kit 'rules') -Filter '*.local.md' -ErrorAction SilentlyContinue).Count -or (Test-Path -LiteralPath (Join-Path $kit 'rules/org'))) { 'PASS' } else { 'WARN' }) 'rules/org (org layer) or rules/*.local.md (personal, standing rules)' "bossy.ps1 setup, or $rest"
   $lo = @($cfg.localOnly | Where-Object { $_ -and -not (Test-Path -LiteralPath (Join-Path $kit $_)) })
   & $add 0 'L0.localOnly' $(if ($lo) { 'WARN' } else { 'PASS' }) "localOnly paths$(if ($lo) { ' missing: ' + ($lo -join ', ') })" "bossy.ps1 $rest"

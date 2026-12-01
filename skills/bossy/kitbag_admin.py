@@ -63,7 +63,7 @@ def get(d, dotted):
 # ---- setup: audit setup, the install checks
 def cmd_setup(kit, fix):
     if not osp.isdir(osp.join(kit, '.git')) and not osp.isfile(osp.join(kit, '.git')):
-        out('ACT', 'SETUP-CLONE', kit, 'not a git clone of the kit repo', 'README "Install": git clone <kit repo> <workspace>/.claude')
+        out('ACT', 'SETUP-CLONE', kit, 'not a git clone of the kit repo', 'README "Quick start": git clone <kit repo> <workspace>/.claude')
         return
     setup_ps = osp.join(kit, 'skills', 'bossy', 'bossy.ps1')
     need_setup = []
@@ -214,7 +214,7 @@ def cmd_config(kit, fill, ack=False):
             top = p.split('.')[0]
             if get(ex, p) is None and p not in documented and p not in regs and f'`{p}' not in doc and not any(p.startswith(m + '.') for m in USER_MAPS) \
               and top not in ('default', 'browser', 'keepFreeGB') and not under_documented(p, documented):
-                out('WARN', 'CONFIG-UNKNOWN', f'{loc_rel} {p}', 'key not in the example nor README "Configuration": a typo, or an undocumented key a script reads?')
+                out('WARN', 'CONFIG-UNKNOWN', f'{loc_rel} {p}', 'key not in the example nor docs/reference/configuration.md: a typo, or an undocumented key a script reads?')
         # deploy.triggers: a key = an env, its group (<key>-*) or a repo; one matching nothing never gives the standing word
         rps = [r for r in loc.get('repos') or [] if isinstance(r, dict)]
         envs = {str(d.get('target')) for r in rps for d in r.get('deploys') or [] if isinstance(d, dict) and d.get('target')}
@@ -240,7 +240,7 @@ def cmd_config(kit, fill, ack=False):
     for key, where in sorted(reads.items()):
         top = key.split('.')[0]
         if top not in documented and f'`{top}' not in doc:
-            out('ACT', 'CONFIG-UNDOC', where, f'script reads kit.local.json "{key}", not documented in README "Configuration" (nor kit.example.json)')
+            out('ACT', 'CONFIG-UNDOC', where, f'script reads kit.local.json "{key}", not documented in docs/reference/configuration.md (nor kit.example.json)')
 
 # capabilities: optional features (off in the generic kit) as this config resolves them; a capability the baseline had on and
 # the config now resolves off = ACT CAPS-LOST (a kit change switched a feature off here). Baseline: <state>/caps-baseline.json
@@ -260,7 +260,7 @@ def caps_of(c):
             'migrations': v(sorted({str(t) for t in [get(c, 'migrations.tool')] + [get(r, 'migrations.tool') for r in c.get('repos') or [] if isinstance(r, dict)] if t}) or None, 'none'), 'phones': v(get(c, 'devices.type'), 'none'),
             'qaLanes': v(sorted((get(c, 'qa.lanes') or {}).keys())), 'e2e': 'on' if get(c, 'tests.e2e') else 'off',
             'fallbackRunner': v(get(c, 'tests.fallbackRunner'), 'none'), 'mavenOffline': v(get(c, 'build.mavenOffline'), 'False'),
-            # adapter contracts (README "Adapters"): a tracker cap switched off in tracker.caps, the stores, the QA result rule
+            # adapter contracts (docs/reference/adapters.md): a tracker cap switched off in tracker.caps, the stores, the QA result rule
             'trackerCaps': v(sorted(k for k in TRACKER_CAPS if get(c, f'tracker.caps.{k}') is not False)), 'secretStore': v(get(c, 'secrets.store'), 'file'),
             'evidenceStore': v(get(c, 'reports.evidence') if get(c, 'reports.evidence') not in (None, '', 'report') else {'gdocs': 'drive'}.get(get(c, 'reports.type'), 'local')), 'newDefect': v(get(c, 'process.qaResult.newDefect'), 'collector'),
             # repos whose merge needs the local loop (repos[].localTest required, the default); the testing docs (process.docs, unset: vocab pair)
@@ -712,7 +712,7 @@ def cmd_cost(a):
 # ---- scan: consistency and script pitfall candidates for agents/kitty.md step 4 (the agent proves each; moved from kitbag.py)
 LIBS = ('lib.ps1',)   # dot-sourced: an exit there ends the caller
 def config_doc_keys(kit):
-    doc = section(read(osp.join(kit, 'README.md')), 'Configuration') or ''
+    doc = section(read(osp.join(kit, CONF_DOC)), 'Configuration') or ''
     keys = set(re.findall(r'`([A-Za-z][\w]*(?:\.[\w]+)*)', doc))
     for row in doc.split('\n'):   # sub-keys named in a row's Meaning cell -> tracker.statuses
         cells = row.split('|')
@@ -772,15 +772,15 @@ def cmd_scan(kit):
     ex, _ = load_json(osp.join(kit, PATHS_JSON))
     for p in key_paths(ex or {}):
         if '.' in p and not any(p.startswith(m + '.') for m in USER_MAPS) and p not in documented and f'`{p}' not in doc and not under_documented(p, documented):
-            out('ACT', 'CONFIG-UNDOC', f'kit.example.json {p}', 'not documented in README "Configuration"')
+            out('ACT', 'CONFIG-UNDOC', f'kit.example.json {p}', 'not documented in docs/reference/configuration.md')
     code = '\n'.join(t for f, t in texts.items() if f.endswith(('.ps1', '.py', '.mjs', '.js')))
     for key in sorted(set(re.findall(r'^\| `([A-Za-z][\w.]*)`', doc.split('### Tracker')[0], re.M))):
         if not re.search(r'[\'".]' + re.escape(key.split('.')[-1]) + r'\b', code):
-            out('WARN', 'CONFIG-UNUSED', f'README Configuration {key}', 'documented, but no script seems to read it (dead key, or read under another name?)')
+            out('WARN', 'CONFIG-UNUSED', f'docs/reference/configuration.md {key}', 'documented, but no script seems to read it (dead key, or read under another name?)')
     for key, where in sorted(script_config_keys(kit, files).items()):
         top = key.split('.')[0]
         if top not in documented and f'`{top}' not in doc:
-            out('ACT', 'CONFIG-UNDOC', where, f'script reads kit.local.json "{key}", not documented in README "Configuration"')
+            out('ACT', 'CONFIG-UNDOC', where, f'script reads kit.local.json "{key}", not documented in docs/reference/configuration.md')
         elif ex is not None and top not in ex:
             out('WARN', 'CONFIG-EXAMPLE', where, f'"{top}" is documented but missing from kit.example.json')
     for f, t in texts.items():
@@ -1333,7 +1333,7 @@ def cmd_tools(a):
         print(line)
     return 1 if any(x['denied'] for x in rows) else 0
 
-# ---- org layer: settings explain, the effective rule set (README "Org layer"; settings: kitbag.py config_layers)
+# ---- org layer: settings explain, the effective rule set (SETUP.md "Org layer"; settings: kitbag.py config_layers)
 RULE_ID = re.compile(r'\{#([\w.-]+)\}')
 ROW_ID = re.compile(r'^\|\s*([A-Z]{1,3}\d+[a-z]?)\s*\|')   # a router table row: its first cell
 

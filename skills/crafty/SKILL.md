@@ -22,7 +22,7 @@ description: "Load when: you write, fix, test or ship code in a repo of this wor
 | `adapters/*` | loaded by `lib.ps1` / `devtools.py`; a vendor one (tracker, git host, ci, report) only when config selects it |
 | `spec.mjs` | step 4: `check -Step test` runs it for a web project with no unit-test target |
 | `module-audit.md` | `revy` kind module (`devtools.py findings`) |
-| `kit.example.json` | setup (`bossy.ps1 setup -WriteLocal`; keys: README "Configuration"); `_paths`: every state path |
+| `kit.example.json` | setup (`bossy.ps1 setup -WriteLocal`; keys: docs/reference/configuration.md); `_paths`: every state path |
 | `parity.json` | a new adapter verb (AGENTS.md "Parity"; `kitbag.py parity`) |
 | `vocab.json` | built-in defaults (statuses, tracker vendor ids and links, testing docs); config overrides them |
 

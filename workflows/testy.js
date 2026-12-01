@@ -619,7 +619,7 @@ async function pool(list, size, offset, deviceOf) {
 }
 
 // ---- budget: batch, plan cap, stop line
-// BUDGET (README "Configuration"): over the plan's cap -> refused + split; at stopAt no new item, rest -> next
+// BUDGET (docs/reference/configuration.md): over the plan's cap -> refused + split; at stopAt no new item, rest -> next
 const BATCH = R.batch > 0 && R.items.length > R.batch ? R.batch : 0
 const LATER = BATCH ? R.items.slice(BATCH).map((it) => it.code) : [], STOPPED = []
 if (BATCH) R = { ...R, items: R.items.slice(0, BATCH) }

@@ -1973,7 +1973,7 @@ if (Test-Path (Join-Path $kit '.git')) {
   if ($bad) { $parts += "origin main protection: $($bad -join ', ') (run: bossy.ps1 setup)" }
   if ($parts) { $msgs += "kit: " + ($parts -join '; ') }
 } else {
-  $msgs += "kit: $kit is not a git clone of the kit repo (install: README Install)"
+  $msgs += "kit: $kit is not a git clone of the kit repo (install: README Quick start)"
 }
 # workflows die with their session
 $hook = $null
@@ -2075,7 +2075,7 @@ if ($Allow) { $a = Set-KitAllowList; if ($a) { Say $a }; exit 0 }
 if (-not $Exclude) { Invoke-KitHooks Get-KitSetupLines @{ Undo = $Undo; Clean = $Clean } | ForEach-Object { Say $_ }; if ($BrowserPolicy) { exit 0 } }
 if ($Exclude) { $r = Update-Exclude; if ($r) { Say $r }; $m = Set-Memory; if ($m) { Say $m }; exit 0 }
 
-if (-not (Test-Path (Join-Path $kit '.git'))) { Write-Warning "$kit is not a git clone: install per README ""Install""" }
+if (-not (Test-Path (Join-Path $kit '.git'))) { Write-Warning "$kit is not a git clone: install per README ""Quick start""" }
 else {
   if ((git -C $kit config core.hooksPath) -ne '.githooks') { git -C $kit config core.hooksPath .githooks; Say 'git: core.hooksPath = .githooks (pre-commit, pre-push, post-merge, post-rewrite on)' }
   Set-KitOriginProtection | Where-Object { $_ -notmatch ' ok$' } | ForEach-Object { Say $_ }
