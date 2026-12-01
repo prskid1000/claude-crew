@@ -81,7 +81,7 @@ function Invoke-KitVideoStt([string]$Key, [double]$WaitMinutes, [string]$Agent, 
     $g | Where-Object { "$_" -match '^\[gate\] MESSAGE' } | ForEach-Object { Write-Host "$_" }   # read once: the gate marked it read
     $g | Where-Object { "$_" -match '^\[gate\] (waiting|could not)' } | Select-Object -Last 1 | ForEach-Object { Write-Host "media transcribe: $_" }
     if ($code -eq 3) { return @{ degraded = $true; reason = "waiting for RAM: the memory gate did not start it within $WaitMinutes min" } }
-    $j = try { Get-Content (Join-Path $ix 'transcribe.json') -Raw | ConvertFrom-Json } catch { $null }
+    $j = try { Get-Content -ErrorAction Stop (Join-Path $ix 'transcribe.json') -Raw | ConvertFrom-Json } catch { $null }
     if ($code -or -not $j) { return @{ degraded = $true; reason = "stage failed (exit $code): $(@($g | Where-Object { "$_" -notmatch '^\[gate\]' } | Select-Object -Last 1))" } }
     @{ sec = $j.stageSec; degraded = [bool]$j.degraded; reason = "$($j.reason)" }
   } finally { Remove-KitLocalAi 'local-stt' }

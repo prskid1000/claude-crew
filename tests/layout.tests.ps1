@@ -17,10 +17,10 @@ $strayFound = python -X utf8 -c "import sys, os; sys.path.insert(0, sys.argv[1])
 $slF = New-Item -ItemType File -Force (Join-Path $strayWs "repo/$rtName/x.json"); $slNow = python -X utf8 -c "import sys; sys.path.insert(0, sys.argv[1]); import kitbag; print(kitbag.stray_live(sys.argv[2]))" (Join-Path $k 'skills/bossy') (Split-Path $slF)
 $slF.LastWriteTime = (Get-Date).AddHours(-3); $slOld = python -X utf8 -c "import sys; sys.path.insert(0, sys.argv[1]); import kitbag; print(kitbag.stray_live(sys.argv[2]))" (Join-Path $k 'skills/bossy') (Split-Path $slF)
 # an idle one a process sits in (its cwd: a removed worktree's runtime, 2026-11-27) is live: a WARN, never a blocked commit
-$slHp = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -WorkingDirectory (Split-Path $slF) -PassThru -WindowStyle Hidden; Start-Sleep -Milliseconds 800
+$slHp = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 60' -WorkingDirectory (Split-Path $slF) -PassThru @TkHide; Start-Sleep -Milliseconds 800
 $slHeld = python -X utf8 -c "import sys; sys.path.insert(0, sys.argv[1]); import kitbag; print(kitbag.stray_live(sys.argv[2]))" (Join-Path $k 'skills/bossy') (Split-Path $slF); Stop-Process -Id $slHp.Id -ErrorAction SilentlyContinue; $null = $slHp.WaitForExit(5000)
 # a junction into the kit runtime is never live (its fresh files are the kit's own writes: a stuck WARN)
-$slJ = Join-Path $strayWs "jl/$rtName"; New-Item -ItemType Directory -Force (Split-Path $slJ) | Out-Null; New-Item -ItemType Junction -Path $slJ -Value (Join-Path $strayWs "repo/$rtName") | Out-Null
+$slJ = Join-Path $strayWs "jl/$rtName"; New-Item -ItemType Directory -Force (Split-Path $slJ) | Out-Null; New-Item -ItemType $(if ($IsWindows) { 'Junction' } else { 'SymbolicLink' }) -Path $slJ -Value (Join-Path $strayWs "repo/$rtName") | Out-Null
 (Get-Item $slF.FullName).LastWriteTime = Get-Date; $slLink = python -X utf8 -c "import sys; sys.path.insert(0, sys.argv[1]); import kitbag; print(kitbag.stray_live(sys.argv[2]), kitbag.stray_link(sys.argv[2]))" (Join-Path $k 'skills/bossy') $slJ
 (Get-Item $slJ).Delete()
 foreach ($sd in $rtName, 'repo', 'wt', 'a', 'jl') { Remove-Item -Recurse -Force (Join-Path $strayWs $sd) }

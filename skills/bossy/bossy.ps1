@@ -6,7 +6,7 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   launch -RunId -Script -ArgsJson | -Self -Script -Run -ArgsFile -Fnv [-Plan] [-NoTasks] [-Verify] | -Tasks -Run -ArgsFile | -Check -ArgsFile (buildy item tasks) | -Done -RunId|-Run | -List [-Brief]
   recover [-RunId <id> | -Run <runs>] [-Hours 24] [-MaxSeconds 150] [-Everyone]   stopped runs: state, resume brief, exact resume call
   pause -Run <run> | -All [-Reason] [-Wait <min>] [-Everyone] | -Status · resume -Run <run> | -All [-Wait <min>] [-Hours 24] [-MaxSeconds 150] [-Everyone]
-    stop at checkpoints; paused / crashed runs back; another live coordinator's runs only with -Everyone
+    stop at checkpoints; paused / crashed runs back; another live coordinator's runs only with -Everyone; a stopped workflow: board leave -Run <run> -Status stopped
   program set|get|list -Program <name> [-Key <k>] [-Value <v>]   the coordinator's program state in .state
   param show|history|learn|pin|unpin|freeze|reset|approve [<key>] [<value>] [-Context] [-Json]   learned parameters
   plan -Workflow testy (-RunDir | -Tasks <ids>) [-Target] [-Out] | -Record -RunDir   test minutes, pool, order; -Record: actual vs predicted
@@ -35,9 +35,9 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   backup-local -Out <file> | restore-local -In <file>   local files + .state in one encrypted zip (usage: adapters/setup-check.ps1 header)
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
-Sections: L43 init · L54 board · L263 budget · L293 launch · L537 recover · L626 pause · L637 resume · L704 program · L732 param ·
-  L738 track · L1130 supervise · L1479 report · L1559 audit · L1619 storage · L1622 bugbrief · L1624 cleanup · L1711 learn ·
-  L1740 decide · L1917 health · L1984 setup
+Sections: L43 init · L54 board · L270 budget · L300 launch · L544 recover · L633 pause · L644 resume · L711 program · L739 param ·
+  L745 track · L1137 supervise · L1487 report · L1567 audit · L1627 storage · L1630 bugbrief · L1632 cleanup · L1719 learn ·
+  L1748 decide · L1925 health · L1992 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -201,7 +201,7 @@ switch ($Action) {
     if (-not $ho) { $ho = Get-KitStepAgeHandoff $me $Session }; $ho   # past budget.stepHours: a fresh agent from the checkpoint
     try { $null = Invoke-KitStorageTick } catch {}
     foreach ($m in @(Read-KitInboxNew $me.agent)) { "MESSAGE (follow it; a rule holds for the rest of your run): $m" }
-    $pz = Get-KitActivePause $me.run; if ($pz) { "PAUSE ($($pz.reason)): $(Get-KitPauseSteps $Session)" }
+    $pz = Get-KitActivePause $me.run; if ($pz) { Get-KitPauseLine $pz.reason $Session }
     $w = @(Warnings $me @(Active)); if ($w) { 'WARNINGS:'; $w | ForEach-Object { "  $_" }; if ($w -notlike 'STALE:*') { exit 1 } }
   }
   { $_ -in 'show', 'list' } { $act = @(Active | Where-Object { -not $Run -or $_.run -eq $Run }); Print $act; @($act | ForEach-Object { Warnings $_ $act }) | Sort-Object -Unique | ForEach-Object { "  ! $_" }
@@ -216,6 +216,13 @@ switch ($Action) {
     'ok: no other active agent claims this worktree'; exit 0
   }
   'leave' {
+    if ($Status -eq 'stopped') {   # the coordinator stopped a workflow: its agents' rows close (a live session kept them working); leases and checkpoints stay for resume
+      if (-not $Run -or $Session -or $Agent) { 'usage: board leave -Run <run> -Status stopped (every open row of a workflow you stopped)'; exit 2 }
+      if (-not (Get-KitActivePause $Run) -and -not $Force) { "refused: no pause covers run $Run (its agents may still work); pause it first, or -Force for a workflow you stopped"; exit 1 }
+      $gone = @(All | Where-Object { $_.status -ne 'left' -and $_.run -eq $Run -and "$($_.type)" -ne 'coordinator' })
+      foreach ($e in $gone) { Update-BoardEntry $e.file { param($x) $x.status = 'left'; $x | Add-Member -Force NoteProperty stopped (Get-KitStamp); $x | Add-Member -Force NoteProperty closedBy 'workflow stopped'; $x } }
+      "left (workflow stopped): $($gone.Count) row(s) of run $Run$(if ($gone.Count) { ": $(@($gone.agent) -join ', ')" }); resume starts them at their last checkpoint"; exit 0
+    }
     $mine = @(if (-not $Session -and $Agent) { All | Where-Object { $_.agent -eq $Agent -and $_.status -ne 'left' -and (-not $Run -or $_.run -eq $Run) } })
     if ($mine.Count -and -not $Force) { $Session = @($mine | Sort-Object { (Test-KitHolder $_) -ne $false }, { "$($_.beat)" } -Descending)[0].session }   # token lost: the agent's newest live row
     elseif ($Force -and -not $Session) { $Session = @($mine | Where-Object { (Test-KitHolder $_) -eq $false -or $_.session -notin (Active).session })[0].session }   # else a gone / quiet one
@@ -235,8 +242,8 @@ switch ($Action) {
     if ($paused) {
       # poll-ok: local pause record, bounded by -Wait minutes
       $until = (Get-Date).AddMinutes($Wait); while (($pz = Get-KitActivePause $script:leftEntry.run) -and (Get-Date) -lt $until) { Wait-KitPoll 10 }
-      if ($pz) { "PAUSED ($Session): stay stopped, return no result; the coordinator stops this run or resumes it. Run this same leave again now"; exit 0 }
-      "RESUMED: board join -Agent $($script:leftEntry.agent) -Run '$($script:leftEntry.run)' -Resume, then go on at your checkpoint's next step"; exit 0
+      if ($pz) { "KIT STOP from the coordinator ($Session): stay stopped, return no result; the coordinator stops this run or resumes it. Run this same leave again now"; exit 0 }
+      "KIT RESUME from the coordinator: board join -Agent $($script:leftEntry.agent) -Run '$($script:leftEntry.run)' -Resume, then go on at your checkpoint's next step"; exit 0
     }
     "left ($Session)$(if ($Handoff) { ": handoff brief $Handoff (a fresh agent continues: board join prints CONTINUE)" })"; $global:LASTEXITCODE = 0   # a release's git call left its code (no exit: dot-sourced callers)
   }
@@ -402,7 +409,7 @@ function Get-KitItemTasks([string]$Text) { @("$Text" -split '[\s,;()]+' | ForEac
 function Get-KitResumeKeys($S) { @(@($S.runId, $S.run) | Where-Object { $_ } | ForEach-Object { "$(ConvertTo-KitSlug $_).resume.md" }) }
 function Get-KitParentKey($A) { $l = "$($A.brief)" -split '[\\/]' | Select-Object -Last 1; if ($l -match '\.resume\.md$') { $l.ToLower() } }
 $script:KitArgs = @{}
-function Get-KitRunArgs($S) { if ($S.selfFile) { if (-not $script:KitArgs.ContainsKey($S.selfFile)) { $script:KitArgs[$S.selfFile] = try { (Get-Content -LiteralPath $S.selfFile -Raw | ConvertFrom-Json).args } catch { $null } }; $script:KitArgs[$S.selfFile] } elseif ($S.record) { $S.record.args } }
+function Get-KitRunArgs($S) { if ($S.selfFile) { if (-not $script:KitArgs.ContainsKey($S.selfFile)) { $script:KitArgs[$S.selfFile] = try { (Get-Content -ErrorAction Stop -LiteralPath $S.selfFile -Raw | ConvertFrom-Json).args } catch { $null } }; $script:KitArgs[$S.selfFile] } elseif ($S.record) { $S.record.args } }
 # () notes dropped: 'a, b (fix round 2)' repeats 'a, b'
 function Get-KitAgentKeys($A) { @(foreach ($g in @($A.agents | Where-Object { $_ })) { foreach ($i in "$($g.items)" -split ',(?![^()]*\))') { $i = (($i -replace '\([^()]*\)', '') -replace '\s+', ' ').Trim().ToLower(); if ($i) { "$("$($g.id)".ToLower())|$i" } } }) | Select-Object -Unique }
 # a relaunch's ancestors
@@ -467,7 +474,7 @@ function Get-StoppedRunsOf($records, $selfs, [datetime]$since, [bool]$All) {
 $script:KitRunIds = @{}
 function Resolve-KitRunId($S, $WfDirs, [switch]$FnvOnly) {   # -FnvOnly: run name in 2+ transcripts = unknown
   $k = "$($S.selfFile)|$FnvOnly"; if ($script:KitRunIds.ContainsKey($k)) { return $script:KitRunIds[$k] }
-  $sj = if ($S.selfFile) { try { Get-Content -LiteralPath $S.selfFile -Raw | ConvertFrom-Json } catch { $null } }; $fnv = "$($sj.fnv)"
+  $sj = if ($S.selfFile) { try { Get-Content -ErrorAction Stop -LiteralPath $S.selfFile -Raw | ConvertFrom-Json } catch { $null } }; $fnv = "$($sj.fnv)"
   $base = [regex]::Escape("launch -Self -Script $($S.leaf) -Run '$($S.run)' "); $id = $null
   # budget -Run stored its folder: read one folder, not 41 (2.7 s per run)
   $own = @($WfDirs | Where-Object { $fnv -and $sj.wfDir -and $_.FullName -eq "$($sj.wfDir)".TrimEnd('\', '/') })
@@ -1170,7 +1177,7 @@ $apiLedger = Start-KitApiBeat   # its children's calls count too; a beat's share
 $env:KIT_NET_TIMEOUT_SEC = [string][math]::Min(20.0, (Get-KitNetTimeout)); $env:KIT_NET_TRIES = '2'
 function Left { [math]::Max(5, [int]($deadline - (Get-Date)).TotalSeconds) }
 $stateFile = Get-KitPath supervise-state -Create
-$state = try { Get-Content $stateFile -Raw | ConvertFrom-Json -AsHashtable } catch { $null }; if (-not $state) { $state = @{} }
+$state = try { Get-Content -ErrorAction Stop $stateFile -Raw | ConvertFrom-Json -AsHashtable } catch { $null }; if (-not $state) { $state = @{} }
 $kitSweep = New-KitSweep $deadline $state; function Within($name) { $lastWithin.n = $name; Test-KitSweep $kitSweep $name }   # learned cost, starved first; a cut-short section still names its ACT
 function Phase($name) { Start-KitSweepPhase $kitSweep $name }   # ungated work, timed apart
 Phase 'prefetch'; $null = @(Invoke-KitHooks Start-KitSupervisePrefetch)   # slow children start now, their sections read them
@@ -1285,9 +1292,10 @@ foreach ($s in $stale | Where-Object { $_.agent -notin $liveNames -and $_.agent 
   if ($s.agent -in $calls) { continue }   # kit calls, no beat: alive (a silent one: a STUCK row)
   if ($AutoFix -and (& $quiet $s).TotalHours -ge 2) { & $markLeft $s; Flag 'INFO' "auto-fixed: board entry $($s.agent) ($($s.run)) silent $([int]($now - [datetime]$s.beat).TotalMinutes) min -> marked left" 'Nothing to do.'; continue }
 }
+if ($AutoFix) { foreach ($x in @(Close-KitStalePauses)) { Flag 'INFO' "auto-fixed: $x" 'Nothing to do.' } }
 foreach ($x in @(Get-KitPauseFlags @(Read-KitJsonFiles (Get-KitPath pauses)) $active $runTotal)) { Flag $x.level $x.what $x.action }
 # local, so before network sections; STUCK = a flag
-Phase 'status rows'; $rows = @(Get-KitStatusRows $now $runScope); foreach ($x in @(@(Get-KitStuckFlags $rows $now $idleMin) + @(Get-KitQaQuestionFlags $now))) { [void]$flags.Add($x) }
+Phase 'status rows'; $rows = @(Get-KitStatusRows $now $runScope); foreach ($x in @(@(Get-KitStuckFlags $rows $now $idleMin) + @(Get-KitQaQuestionFlags $now) + @(Get-KitQaLeftOutFlags $now))) { [void]$flags.Add($x) }
 # a subagent that returned but never left: left, never STUCK
 foreach ($r in @($rows | Where-Object { $AutoFix -and $_.session -and $_.done -eq 'turn complete' -and "$($_.tx)" -match '[\\/]subagents[\\/]' -and $_.last -and ($now - [datetime]$_.last).TotalMinutes -ge $bm })) {
   foreach ($e in @($entries | Where-Object { $_.session -eq $r.session -and $_.status -ne 'left' })) { & $markLeft $e 'finished'; Flag 'INFO' "auto-fixed: board entry $($e.agent) ($($e.run)) left: its agent returned" 'Nothing to do.' }
@@ -1447,7 +1455,7 @@ $an = Get-KitAnomalies $cur $state.anom; foreach ($x in $an.flags) { Flag $x.lev
 foreach ($x in @(Get-KitApiBeatFlag $apiLedger)) { Flag $x.level $x.what $x.action }; Remove-Item Env:KIT_API_LEDGER -ErrorAction SilentlyContinue
 $late = @($kitSweep.skipped | Where-Object { -not $kitSweep.ran.ContainsKey($_) -and (-not $kitSweep.every[$_] -or -not $kitSweep.last[$_] -or ($now - [datetime]$kitSweep.last[$_]).TotalMinutes -ge 2 * $kitSweep.every[$_]) })   # one round late: no news
 if ($late.Count + $kitSweep.timedOut.Count) { Flag 'WATCH' "sweep hit its $budgetSeconds s budget: skipped $(@($late) + @($kitSweep.timedOut | ForEach-Object { "$_ (timed out)" }) -join ', '); slowest: $(@($kitSweep.ran.GetEnumerator() | Sort-Object { -$_.Value } | Select-Object -First 3 | ForEach-Object { '{0} {1:0} s' -f $_.Key, $_.Value }) -join ', ')" 'Partial result: the skipped sections go first next round; a repeat: speed up the slowest (calls log "sweep" lines).' }   # before the acks (-Ack)
-$s1 = try { Get-Content $stateFile -Raw | ConvertFrom-Json -AsHashtable } catch { $null }; $state.acks = @{}; $a0 = $s1.acks   # re-read: an -Ack during this sweep
+$s1 = try { Get-Content -ErrorAction Stop $stateFile -Raw | ConvertFrom-Json -AsHashtable } catch { $null }; $state.acks = @{}; $a0 = $s1.acks   # re-read: an -Ack during this sweep
 $state.known = @{}; foreach ($r in @(if ($s1.known) { $s1.known.Keys })) { if (($now - [datetime]$s1.known[$r]).TotalDays -lt $(if ("$r".StartsWith('noise:')) { 30 } else { 2 })) { $state.known[$r] = $s1.known[$r] } }   # -Ack refs: MRs 2 d, noise 30 d
 foreach ($k in @(if ($a0) { $a0.Keys })) { if (($now - [datetime]$a0[$k].at).TotalHours -lt 24) { $state.acks[$k] = $a0[$k] } }
 Set-KitFlagAge $flags $state $now   # the page and -Brief Age column
@@ -1746,7 +1754,7 @@ function Invoke-Decide {
     [string]$Task, [Alias('Mr')][string[]]$Mrs = @(), [string]$Commit, [string]$ParentId, [string]$Rationale,
     [string]$Gate = '',   # record: one of $kitGates; check -Id: a non-gate word is ignored
     [ValidateSet('', 'askuser', 'chat')][string]$Source = '', [int]$MaxHours = 12, [switch]$Use,
-    [string[]]$Supersedes = @(), [string]$Link, [switch]$NoPublish, [switch]$Propose, [string]$Approve, [string]$Revoke, [string]$Context, [string]$Diagnostic, [string]$Rule, [string]$PickRx)
+    [string[]]$Supersedes = @(), [string]$Link, [switch]$NoPublish, [switch]$Propose, [string]$Approve, [string]$Revoke, [string]$Context, [string]$Diagnostic, [string]$Rule, [string]$PickRx, [string]$Text)
   $dir = Get-KitPath decisions -Create; $kitGates = @('deploy', 'merge', 'premerge', 'close', 'rollback', 'secret', 'data', 'scope', 'proof', 'other')
   # a gate word is a person's: an agent or the coordinator as -By is none
   $crewNames = @('coordinator') + @(Get-ChildItem (Join-Path $KitConf.Kit 'agents') -Filter '*.md' -ErrorAction SilentlyContinue | ForEach-Object BaseName)
@@ -1827,7 +1835,7 @@ function Invoke-Decide {
       if ($o.item -eq 'standing-rules' -and $By -notmatch $crewRx -and (Get-Command Set-KitStandingRuleAnswer -ErrorAction SilentlyContinue)) { Set-KitStandingRuleAnswer $Id $Answer $By }   # approved -> rules/standing-rules.local.md
       if ($o.kind -ne 'envfix') { & $pub "$($o.task)" $false }   # a known task only: -Item A2 / staging / 3 is no tracker task
     }
-    'rules' { Invoke-KitStandingRules -Propose:$Propose -Approve $Approve -Revoke $Revoke -By $By -Json:$Json -Rule $Rule -Pick $PickRx }
+    'rules' { Invoke-KitStandingRules -Propose:$Propose -Approve $Approve -Revoke $Revoke -By $By -Json:$Json -Rule $Rule -Pick $PickRx -Text $Text }
     'publish' {
       $pt = NormTask $Task; if (-not $pt) { 'usage: decide publish -Task <id> [-Link <plan / brief url>]   (the Decisions checklist of the task, items updated in place)'; exit 2 }
       $pr = Publish-KitDecisions $pt $Link; $pr; if ($pr -match '^(SKIP|NONE) ') { exit 1 }
@@ -1961,7 +1969,7 @@ if (-not $hook -or $hook.source -ne 'compact') {
   # crash or power loss: a gone process -> crashed
   $crashed = @(Set-KitBoardCrashed); $closed = @(Invoke-KitHooks Close-KitFinishedRuns)   # finished, never closed: off the list
   if ($closed.Count) { $msgs += "closed $($closed.Count) finished run record(s) nobody closed" }
-  foreach ($s in @(Get-StoppedRuns -Hours 24 | Where-Object { -not $_.paused })) { foreach ($x in @($s.file, $s.selfFile) | Where-Object { $_ }) { try { Invoke-KitLocked $x { $j = Get-Content -LiteralPath $x -Raw | ConvertFrom-Json; if (-not $j.crashed) { $j | Add-Member -Force NoteProperty crashed (Get-KitStamp); Write-KitAtomic $x ($j | ConvertTo-Json -Depth 30) } } } catch {} } }
+  foreach ($s in @(Get-StoppedRuns -Hours 24 | Where-Object { -not $_.paused })) { foreach ($x in @($s.file, $s.selfFile) | Where-Object { $_ }) { try { Invoke-KitLocked $x { $j = Get-Content -ErrorAction Stop -LiteralPath $x -Raw | ConvertFrom-Json; if (-not $j.crashed) { $j | Add-Member -Force NoteProperty crashed (Get-KitStamp); Write-KitAtomic $x ($j | ConvertTo-Json -Depth 30) } } } catch {} } }
   $stopped = @(& $KitCmd.orch launch -List -Brief -Hours 24 2>$null)   # resume -All's window
   if ($stopped.Count) { $msgs += "paused/crashed runs: $($stopped.Count) ($($stopped -join '; '))$(if ($crashed.Count) { "; $($crashed.Count) board agent(s) marked crashed" }). Do: & '$($KitCmd.orch)' resume -All (bossy E3); finished ones: bossy.ps1 launch -Done -RunId <id>." }
 }

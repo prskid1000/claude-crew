@@ -83,7 +83,7 @@ New-Item -ItemType File -Force $dev | Out-Null
 $a = Invoke-KitVerb Invoke-Phone @('acquire', '-Agent', 'A', '-NoInstall') | Select-Object -Last 1 | ConvertFrom-Json
 $b = Invoke-KitVerb Invoke-Phone @('acquire', '-Agent', 'B', '-NoInstall') | Select-Object -Last 1 | ConvertFrom-Json
 New-Item -ItemType File "$tmp/full" | Out-Null
-$cp = Start-Process pwsh -ArgumentList '-NoProfile', '-File', $PSCommandPath, $args[0], $tmp, 'C' -PassThru -WindowStyle Hidden -RedirectStandardOutput "$tmp/c.out"
+$cp = Start-Process pwsh -ArgumentList '-NoProfile', '-File', $PSCommandPath, $args[0], $tmp, 'C' -PassThru @TkHide -RedirectStandardOutput "$tmp/c.out"
 for ($i = 0; $i -lt 60 -and -not (Test-Path (Join-Path (Get-KitPath phones) 'L3.json')); $i++) { Start-Sleep -Milliseconds 500 }
 $null = Invoke-KitVerb Invoke-Phone @('release', '-Agent', 'A'); $null = $cp.WaitForExit(120000)
 $cj = @(Get-Content "$tmp/c.out" | Where-Object { $_ -match '^\{' })[-1] | ConvertFrom-Json
@@ -182,7 +182,7 @@ Remove-TestKit $k
 # gpu.exclusive: another kind holding the GPU -> up boots no emulator ("waiting for GPU", the acquire queue retries)
 $k = New-TestKit swarm-gpu; Copy-Item (Join-Path $src 'skills/phoney') (Join-Path $k 'skills') -Recurse -Force   # New-TestKit copies no phoney files
 & $J @{ gpu = @{ exclusive = @{ emulator = @{}; 'gpu-job' = @{} } } } (Join-Path $k 'skills/crafty/kit.local.json')
-$vis = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 120' -PassThru -WindowStyle Hidden
+$vis = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 120' -PassThru @TkHide
 $gt = Join-Path (Kd) 'gpu-up'; New-Item -ItemType Directory -Force $gt | Out-Null
 $gu = Invoke-PsTest 'swarm-gpu' @"
 . '$(Join-Path $k 'skills/phoney/phoney.ps1')'
@@ -236,7 +236,7 @@ $vr = Invoke-PsTest 'swarm-vram' ($vSetup + @'
 
 $pr = { param($free) (@{ usedMB = 10000; freeMB = $free; procs = @(@{ pid = 4242; name = 'gpu-app'; mb = 9000 }) } | ConvertTo-Json -Depth 4) | Set-Content $env:KIT_GPU_PROBE }
 & $pr 1500
-$child = Start-Process pwsh -ArgumentList '-NoProfile', '-File', '__VT__/wait.ps1' -PassThru -WindowStyle Hidden
+$TkHide = if ($IsWindows) { @{ WindowStyle = 'Hidden' } } else { @{} }; $child = Start-Process pwsh -ArgumentList '-NoProfile', '-File', '__VT__/wait.ps1' -PassThru @TkHide
 $sup = ''; for ($i = 0; $i -lt 60 -and $sup -notmatch 'waiting for GPU: emulator V1'; $i++) { Start-Sleep -Milliseconds 200; $sup = "$(Get-KitSuperviseGuardGpu)" }
 $supOk = $sup -match 'waiting for GPU: emulator V1 \(held by gpu needs 2048 MB free GPU memory, 1500 MB free'; "supervise:$supOk"
 $child.WaitForExit(30000) | Out-Null; $wt = Get-Content '__VT__/wait.txt' -Raw

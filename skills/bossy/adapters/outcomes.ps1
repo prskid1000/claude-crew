@@ -4,12 +4,12 @@ outcomes.ps1: result signals for the learning loop (dot-sourced by bossy.ps1 fro
 (.state/outcomes.jsonl, one row per state change), their summary (tidy prep digest, dashboard Kit internals), owner decision
 patterns -> standing rule proposals; approved rules answer matching decide asks (never deploy, data, prod or customer-visible);
 the retro-due rule, open collisions and the tidy verb (from bossy.ps1: its token cap).
-Usage: & <kit>/skills/bossy/bossy.ps1 tidy prep · decide rules [-Propose] [-Approve <ids|all>] [-Revoke <id>] [-Json]
+Usage: & <kit>/skills/bossy/bossy.ps1 tidy prep · decide rules [-Propose] [-Approve <ids|all>] [-Revoke <id>] [-Text '<owner words>' -By <person>] [-Json]
 Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/board/*.json, .state/decisions.jsonl. Outputs: outcomes.jsonl,
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
-Sections: L15 outcomes · L126 summary · L296 patterns · L333 rules · L452 retro due · L463 tidy · L566 collisions ·
-  L584 decisions · L634 run end · L684 decision loops
+Sections: L15 outcomes · L126 summary · L296 patterns · L333 rules · L460 retro due · L471 tidy · L574 collisions ·
+  L592 decisions · L642 run end · L692 decision loops
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -338,7 +338,7 @@ function Save-KitStandingRules($Rules) {
   if (-not $ok.Count) { Remove-Item -LiteralPath $md -ErrorAction SilentlyContinue; return }
   $null = New-Item -ItemType Directory -Force (Split-Path $md)
   $lines = @('# Standing rules (owner-approved; written by bossy.ps1 decide rules, never by hand)', 'A question that matches one is answered by it: say "standing rule <id>". `decide ask` answers matching asks itself, except deploy, data, prod and customer-visible ones (marked guidance). Revoke: `bossy.ps1 decide rules -Revoke <id>`.', '') +
-    @($ok | ForEach-Object { "- $($_.id): asked `"$($_.question)`" -> `"$($_.answer)`"$(if (-not $_.auto) { ' (guidance: never auto-answered)' })$(if ($_.pick) { " (pick $($_.pick))" }) (evidence $(@($_.evidence) -join ', '); approved $("$($_.approvedAt)".Substring(0, [math]::Min(10, "$($_.approvedAt)".Length))) by $($_.approvedBy))" })
+    @($ok | ForEach-Object { if ($_.text) { "- $($_.id): `"$($_.text)`" (owner words; approved $("$($_.approvedAt)".Substring(0, [math]::Min(10, "$($_.approvedAt)".Length))) by $($_.approvedBy))"; return }; "- $($_.id): asked `"$($_.question)`" -> `"$($_.answer)`"$(if (-not $_.auto) { ' (guidance: never auto-answered)' })$(if ($_.pick) { " (pick $($_.pick))" }) (evidence $(@($_.evidence) -join ', '); approved $("$($_.approvedAt)".Substring(0, [math]::Min(10, "$($_.approvedAt)".Length))) by $($_.approvedBy))" })
   [IO.File]::WriteAllText($md, (($lines -join "`n") + "`n"))
 }
 function Find-KitStandingRule($Rules, [string]$Gate, $Words, [double]$Min = (Get-KitParam 'decide.ruleMatch')) {
@@ -403,8 +403,16 @@ function Get-KitStandingRuleAnswer($Ask, [string]$RuleId = '', [string]$Context 
   $file = Get-KitPath standing-rules; Invoke-KitLocked $file { $rules = @(Read-KitStandingRules); foreach ($x in @($rules | Where-Object id -eq $r.id)) { $x.used = [int]$x.used + 1 }; Save-KitStandingRules $rules }
   "$($fit[0].o.key): $($fit[0].o.label) (standing rule $($r.id))", $r.id
 }
-function Invoke-KitStandingRules([switch]$Propose, [string]$Approve, [string]$Revoke, [string]$By = 'owner', [switch]$Json, [string]$Rule, [string]$Pick) {
+function Invoke-KitStandingRules([switch]$Propose, [string]$Approve, [string]$Revoke, [string]$By = 'owner', [switch]$Json, [string]$Rule, [string]$Pick, [string]$Text) {
   $file = Get-KitPath standing-rules -Create
+  $show = { param($r) if ($r.text) { "`"$($r.text)`" (owner words)" } else { "asked `"$($r.question)`" -> `"$($r.answer)`"" } }
+  if ($Text) {   # owner 2026-11-30: a free-text rule (owner words, no question / answer pair): approved, guidance only (never auto-answers)
+    if ($By -match '^(coordinator|devy|checky|revy|kitty|briefy|rechy|datay|opsy|watchy|vidy|steppy)') { "REFUSED: a standing rule is the owner's words: use -By owner (the coordinator relays them)"; exit 1 }
+    $tr = Invoke-KitLocked $file { $rules = [Collections.Generic.List[object]]@(Read-KitStandingRules)
+      $r = [pscustomobject][ordered]@{ id = (New-KitName rule $Text -Cap 20); status = 'approved'; gate = ''; question = ''; answer = ''; text = $Text; evidence = @(); words = @(); auto = $false; approvedAt = (Get-KitStamp); approvedBy = $By }
+      $rules.Add($r); Save-KitStandingRules @($rules); $r }
+    "APPROVED $($tr.id): $(& $show $tr) (revoke: decide rules -Revoke $($tr.id))"; return
+  }
   if ($Rule -and $Pick) {   # the regex an option label must match for this rule's choice (when its answer words cannot tell)
     if ($By -match '^(coordinator|devy|checky|revy|kitty|briefy|rechy|datay|opsy|watchy|vidy|steppy)') { "REFUSED: a pick is the owner's (or the coordinator relaying one): use -By owner"; exit 1 }
     try { $null = [regex]::new($Pick) } catch { "$Pick is no regex"; exit 2 }
@@ -419,7 +427,7 @@ function Invoke-KitStandingRules([switch]$Propose, [string]$Approve, [string]$Re
       if ($hit.Count) { Save-KitStandingRules $rules }; $hit
     }
     if (-not @($out).Count) { "no standing rule $($ids -join ', ')"; exit 1 }
-    @($out | ForEach-Object { "$($_.status.ToUpper()) $($_.id): asked `"$($_.question)`" -> `"$($_.answer)`"" }); return
+    @($out | ForEach-Object { "$($_.status.ToUpper()) $($_.id): $(& $show $_)" }); return
   }
   if ($Propose) {
     $new = Invoke-KitLocked $file {
@@ -447,7 +455,7 @@ function Invoke-KitStandingRules([switch]$Propose, [string]$Approve, [string]$Re
   }
   $all = @(Read-KitStandingRules); if ($Json) { ConvertTo-Json @($all) -Depth 5; return }
   if (-not $all.Count) { 'no standing rules (decide rules -Propose finds patterns)'; return }
-  $all | ForEach-Object { "$($_.status.ToUpper()) $($_.id)$(if ($_.gate) { " [$($_.gate)]" }): asked `"$($_.question)`" -> `"$($_.answer)`"$(if (-not $_.auto) { ' (guidance)' }) | evidence $(@($_.evidence) -join ', ')$(if ($_.used) { " | used $($_.used)x" })" }
+  $all | ForEach-Object { "$($_.status.ToUpper()) $($_.id)$(if ($_.gate) { " [$($_.gate)]" }): $(& $show $_)$(if (-not $_.auto) { ' (guidance)' }) | evidence $(@($_.evidence) -join ', ')$(if ($_.used) { " | used $($_.used)x" })" }
 }
 # ---- retro due: one rule for health, supervise and report
 function Get-KitRetroSince { $m = Get-KitPath last-retro; if (Test-Path $m) { [datetime](Get-Content $m -Raw).Trim() } else { [datetime]::MinValue } }
@@ -557,7 +565,7 @@ function Get-OrphanQaItems([int]$Hours = 48) {
       $c = [string]$it.code; $id = Join-Path $d.FullName $c
       if (-not $c -or -not (Test-Path (Join-Path $id 'results.json')) -or (Test-Path (Join-Path $id 'finalize.json')) -or (Test-Path (Join-Path $id 'held.json'))) { continue }
       $codes += $c
-      $res = try { Get-Content (Join-Path $id 'results.json') -Raw | ConvertFrom-Json } catch { $null }
+      $res = try { Get-Content -ErrorAction Stop (Join-Path $id 'results.json') -Raw | ConvertFrom-Json } catch { $null }
       if (@($res.checks | Where-Object { $_.result -eq 'FAIL' -and -not $_.verify }).Count) { $fails += $c }
     }
     if ($codes.Count) { [pscustomobject]@{ run = $d.Name; dir = $d.FullName; codes = $codes; fails = $fails } }
@@ -637,7 +645,7 @@ function Get-KitAgentBranches([string]$Agent, [string]$Run = '') {
 # is in the run folder: a later beat = a one-off agent under the same name; no run folder: a row inside its beat window), every
 # row of a name another live launch uses (a relaunch into the same run folder), the coordinator
 function Close-KitRunRows([string[]]$Files, [switch]$Rows, [string]$By = 'launch -Done') {
-  $recs = @($Files | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | ForEach-Object { $lf = $_; try { Get-Content -LiteralPath $lf -Raw | ConvertFrom-Json | Add-Member -Force NoteProperty file $lf -PassThru } catch {} })
+  $recs = @($Files | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | ForEach-Object { $lf = $_; try { Get-Content -ErrorAction Stop -LiteralPath $lf -Raw | ConvertFrom-Json | Add-Member -Force NoteProperty file $lf -PassThru } catch {} })
   $namesOf = { param($r) @(@("$($r.run)", "$(Get-LaunchRunName $r.args)") + @(@($r.runDir, $r.args.runDir) | Where-Object { $_ } | ForEach-Object { Split-Path "$_".TrimEnd('\', '/') -Leaf }) | Where-Object { $_ } | Select-Object -Unique) }
   $names = @($recs | ForEach-Object { & $namesOf $_ } | Select-Object -Unique); if (-not $names.Count) { return }
   $wfs = @(Get-KitWorkflowDirs); $dirOf = { param($r) if ($r.wfDir) { "$($r.wfDir)" } elseif ($r.runId) { "$(@($wfs | Where-Object Name -eq $r.runId)[0].FullName)" } }
@@ -664,7 +672,7 @@ function Get-KitLeaveMiss([string]$Session, [string]$Agent, [string]$Run, [bool]
   $own = @($Rows | Where-Object { $Agent -and -not $Session -and $_.agent -eq $Agent -and (-not $Run -or $_.run -eq $Run) } | Sort-Object { "$($_.beat)" })
   $open = @($own | Where-Object status -ne 'left')
   if ($open.Count) { return [pscustomobject]@{ code = 1; text = "board leave -Force: $Agent ($($open[-1].session)) beat $([int]((Get-Date) - [datetime]$open[-1].beat).TotalMinutes) min ago in a live session: kept (-Force leaves a row quiet for $StaleMin min or whose session process is gone; a stopped run: bossy.ps1 launch -Done -RunId <id> leaves its rows)" } }
-  if ($own.Count) { $r = $own[-1]; $why = @('crashed', 'finished', 'takenOverAt', 'paused' | Where-Object { Get-KitMember $r $_ })[0]
+  if ($own.Count) { $r = $own[-1]; $why = @('crashed', 'finished', 'takenOverAt', 'paused', 'stopped' | Where-Object { Get-KitMember $r $_ })[0]
     return [pscustomobject]@{ code = 0; text = "board leave: $Agent already left ($($r.session)$(if ($why) { ", $($why -replace 'At$')" })$(if ($r.closedBy) { " by $($r.closedBy)" }), last beat $(([datetime]$r.beat).ToString('HH:mm'))): nothing to do" } }
   [pscustomobject]@{ code = 1; text = "board leave: unknown session '$Session' (nothing left; token lost: -Agent [-Run]; a gone row: -Force)" }
 }
@@ -712,7 +720,7 @@ function Get-KitDecisionLoops($Events, $Dir) {
 # every item task: its Items list written as the Items checklist (task-rollup.ps1; a [Bug]: own shape); a subtask the whole template,
 # a parent the delivery section (rolled up from the brief's item table). One "TASKS REFUSED" line per gap; -Check (-File) writes nothing
 function Test-KitLaunchTasks($A, [string]$File, [string]$RunName = '') {
-  if ($File) { $A = try { Get-Content -LiteralPath $File -Raw | ConvertFrom-Json -AsHashtable } catch { 'usage: launch -Check -ArgsFile <buildy args .json>'; exit 2 } }
+  if ($File) { $A = try { Get-Content -ErrorAction Stop -LiteralPath $File -Raw | ConvertFrom-Json -AsHashtable } catch { 'usage: launch -Check -ArgsFile <buildy args .json>'; exit 2 } }
   $ids = @(@($A.agents) | ForEach-Object { @("$($_.task)") + @(Get-KitItemTasks "$($_.items)") } | ForEach-Object { NormTask $_ } | Where-Object { $_ } | Select-Object -Unique -First 20)
   $bd = if ($A.brief) { Split-Path ([string]$A.brief) }; $gc = { param($n) Get-Command $n -ErrorAction SilentlyContinue }   # adapters/task-rollup.ps1
   $roll = & $gc Invoke-TaskRollup; $itemsFn = & $gc Update-KitTaskItems; $triFn = & $gc Read-KitTriage; $par = @{}; $read = 0
@@ -763,7 +771,7 @@ function New-KitAreaTasks($A, [string]$RunName, [string]$RecFile) {
         items = @($its | ForEach-Object { $iid = $_; $ti = "$(@($rows | Where-Object { "$($_.id)" -eq $iid } | ForEach-Object title)[0])"; [ordered]@{ code = $iid; desc = $(if ($ti) { $ti } else { $area }) } })
         acceptance = @("Items $($its -join ', ') meet the parent task's acceptance, tested on the local env."); links = @($url); proseOk = 'rendered from the brief' }
       $sf2 = Join-Path (Get-KitTemp) "area-task-$($g.id)-$PID.json"; [IO.File]::WriteAllText($sf2, ($spec | ConvertTo-Json -Depth 6))
-      foreach ($try in 1, 2) { $o = (pwsh -NoProfile -NonInteractive -File $KitCmd.dev tracker create -Spec $sf2 2>&1 | Out-String); $j = try { $o.Substring($o.IndexOf('{')) | ConvertFrom-Json } catch { $null }; if ($j.id -or $o -notmatch 'HTTP 4\d\d' -or $o -match 'checklist') { break } }   # one retry on a 4xx before the task exists; never after a timeout or a checklist failure (the task landed)
+      foreach ($try in 1, 2) { $o = (pwsh -NoProfile -NonInteractive -File $KitCmd.dev tracker create -Spec $sf2 -Force 2>&1 | Out-String); $j = try { $o.Substring($o.IndexOf('{')) | ConvertFrom-Json } catch { $null }; if ($j.id -or $o -notmatch 'HTTP 4\d\d' -or $o -match 'checklist') { break } }   # -Force: 2+ areas are the split (a one-item parent was reused for every area); one retry on a 4xx before the task exists; never after a timeout or a checklist failure (the task landed)
       Remove-Item -LiteralPath $sf2 -ErrorAction SilentlyContinue
       if (-not $j.id) { "AREA TASK $($g.id) FAILED: $("$o" -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)"; continue }
       $map["$($g.id)"] = "$($j.id)"; "AREA TASK $($g.id) $($j.id) $($j.url)"

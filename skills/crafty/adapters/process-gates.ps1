@@ -88,7 +88,7 @@ function Get-KitQaRunGap([string]$RunDir) {
 # supervise from recent runs), read per beat instead of every run.json: { <parent>: { at: last run, seen: last tracker view } }
 function Update-KitQaParents([scriptblock]$Change) {
   $qf = Join-Path (Get-KitPath cache -Create) 'qa-parents.json'
-  Invoke-KitLocked $qf { $q = try { Get-Content -LiteralPath $qf -Raw | ConvertFrom-Json -AsHashtable } catch { $null }; if (-not $q) { $q = @{} }
+  Invoke-KitLocked $qf { $q = try { Get-Content -ErrorAction Stop -LiteralPath $qf -Raw | ConvertFrom-Json -AsHashtable } catch { $null }; if (-not $q) { $q = @{} }
     & $Change $q
     $qKeep = [double](Get-KitParam 'qa.parentsKeepDays'); foreach ($qk in @($q.Keys)) { if (([datetime]::Now - [datetime]$q[$qk].at).TotalDays -gt $qKeep) { $q.Remove($qk) } }   # older runs: out of the window
     Write-KitAtomic $qf ($q | ConvertTo-Json -Depth 4 -Compress); $q }

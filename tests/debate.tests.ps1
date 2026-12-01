@@ -277,6 +277,11 @@ Expect 'rule match: no gate, context in -Context or in the question -> rule-waiv
 $ro = @('-Run', 'r', '-Agent', 'a', '-Item', 'w3', '-Context', 'App T1-T6 never run on a phone', '-Question', 'Review-only finish: waive the local lane/screen proof and merge on CI + review, a person checks the screens on staging?', '-Options', 'A: Yes, waive - phone lane not free', 'B: No, wait for a phone lane', '-Recommend', 'A')
 $r0 = pwsh @np $O decide ask @ro 2>&1 | Out-String
 $null = pwsh @np $O decide rules -Rule rule-review-only -PickRx '(?i)^(yes|waive)'
+# owner 2026-11-30: a free-text rule (owner words, no question / answer): same file, same revoke; a crew -By is refused
+$ftMdFile = Join-Path $k 'rules/standing-rules.local.md'; $ft = pwsh @np $O decide rules -Text 'Track a one-item task on the task itself, no subtask' | Out-String; $ftId = if ($ft -match 'APPROVED (rule-[\w-]+)') { $Matches[1] }
+$ftMd = Get-Content $ftMdFile -Raw; $ftCrew = pwsh @np $O decide rules -Text 'x y z' -By devy | Out-String
+$null = pwsh @np $O decide rules -Revoke $ftId
+Expect "decide rules -Text: stored approved in the rules file, crew -By refused, revoked by id ($ftId)" ($ftId -and $ftMd -match "- $ftId`: `"Track a one-item task on the task itself, no subtask`" \(owner words" -and $ftCrew -match 'REFUSED' -and "$(Get-Content $ftMdFile -Raw)" -notmatch [regex]::Escape($ftId))
 $r1 = pwsh @np $O decide ask @ro | Out-String
 Expect 'rule match: answer words share nothing with the labels -> asks and names -PickRx; with it the label head ("Yes, waive") fits' ($r0 -match 'pending' -and $r0 -match '-PickRx' -and $r1 -match 'ANSWERED by standing rule rule-review-only')
 $h = @('-Run', 'r', '-Agent', 'a', '-Context', 'a restore MR with no lane', '-Options', 'A: Yes, waive all - merge on review and CI', 'B: No - wait for a local run', '-Recommend', 'A')

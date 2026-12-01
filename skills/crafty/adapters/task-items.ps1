@@ -3,8 +3,8 @@
 # task Items checklists: write one (adapter verb checklist, else a description section), item holds (counts match the task
 # state), spec items, the parent's line per subtask; item text: lib.ps1 Format-KitItemText; rollup: bossy adapters/task-rollup.ps1;
 # tracker move / group (K54)
-# Sections: L8 items · L98 move · L142 status roles · L316 task text · L354 naming · L358 meta (dec-60, owner 2026-11-25) ·
-#   L525 track lines · L530 task ids · L557 tags · L661 order
+# Sections: L8 items · L98 move · L142 status roles · L318 task text · L356 naming · L360 meta (dec-60, owner 2026-11-25) ·
+#   L527 track lines · L532 task ids · L559 tags · L663 order
 # ---- items: checklists, holds, the parent's Items
 $script:KitItemsSigV = 'prune1'   # in every Items signature: a new value rewrites each list once (prunes lines older writers left)
 # a named checklist on a task ({ text; done }; items keyed by the text before the first ' · '; done = false unticks): adapter verb
@@ -276,7 +276,9 @@ function Complete-KitStatusWrite([string]$Id, [string]$Status, $R, $Was, [string
   if ("$R" -match '^QUEUED' -or $__trDry) { return }; $script:KitStatusSet[$Id] = $Status
   $ag = Get-KitStatusWriter; try { $tf = Get-KitTaskFile $Id   # the tracker write stands: an index failure never fails it
     if ($Status -in 'promoted', 'inTest', 'closed' -and (Read-KitState $tf).statusOwner) { Update-KitTaskIndex $Id { param($x) $x.Remove('statusOwner') } }
-    elseif ($ag -and $Status -in 'inProgress', 'review' -and ($Back -or -not (Read-KitState $tf).statusOwner)) { Update-KitTaskIndex $Id { param($x) $x.statusOwner = $ag } } } catch { Write-Warning "tracker: round owner of $Id not kept: $_" }
+    elseif ($ag -and $Status -in 'inProgress', 'review' -and ($Back -or -not (Read-KitState $tf).statusOwner)) { Update-KitTaskIndex $Id { param($x) $x.statusOwner = $ag } }
+    if ($Status -eq 'inTest') { Update-KitTaskIndex $Id { param($x) $x.inTestAt = (Get-KitStamp) } } elseif ((Read-KitState $tf).inTestAt) { Update-KitTaskIndex $Id { param($x) $x.Remove('inTestAt') } } }   # supervise IN TEST UNTESTED
+  catch { Write-Warning "tracker: round owner of $Id not kept: $_" }
   if ($Was.parent) { $null = Sync-TrackerParent $Id (Resolve-TrackerStatus $Status) -ParentId "$($Was.parent)" -Reopen:(Test-TrackerStatus "$($Was.status)" 'closed') }
 }
 # the status a parent should have: the least advanced of its open subtasks, back too (a child's new fix round);

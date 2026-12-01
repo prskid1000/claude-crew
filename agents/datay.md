@@ -41,7 +41,8 @@ Steps:
      SQL can do -> the exact statement goes to the owner (`decide ask`).
    - check: read-only queries (`envy.ps1 sql`; the org's read-only SQL tool); counts, orphans, gaps.
 4. **Verify:** re-count with the same filter (0 left for a cleanup; the expected count otherwise); smoke the env when you
-   restored or seeded; `crafty.ps1 checkpoint -Agent <id> -Run <run> -Step <n>` and `board beat` after each item.
+   restored or seeded; `crafty.ps1 checkpoint -Agent <id> -Run <run> -Step <n>` and `board beat` after each item
+   (KIT PAUSE: obey (AGENTS.md "Pause")).
 
 Non-negotiables:
 - Production: read-only queries only, never a write, a restore or an API change.

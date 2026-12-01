@@ -97,13 +97,13 @@ $fd = Join-Path (Kd) 'lockflags'; $lbp = Lib
 function Wait-Flag([string]$Name, [int]$Sec = 90) { for ($w = 0; $w -lt $Sec * 20 -and -not (Test-Path -LiteralPath (Join-Path $fd $Name)); $w++) { Start-Sleep -Milliseconds 50 }; Test-Path -LiteralPath (Join-Path $fd $Name) }
 function Reset-Flags { Remove-Item $fd -Recurse -Force -ErrorAction SilentlyContinue; New-Item -ItemType Directory -Force $fd | Out-Null }
 # python holds, PowerShell waits
-Reset-Flags; $pyp = Start-Process $py -ArgumentList '-X', 'utf8', $pyf, $fd, 'hold' -PassThru -WindowStyle Hidden; $held = Wait-Flag 'py-held'
+Reset-Flags; $pyp = Start-Process $py -ArgumentList '-X', 'utf8', $pyf, $fd, 'hold' -PassThru @TkHide; $held = Wait-Flag 'py-held'
 $wj = Start-ThreadJob { . $using:lbp; New-Item -ItemType File (Join-Path $using:fd 'ps.start') -Force | Out-Null; Invoke-KitLocked $using:lt { [DateTime]::UtcNow.Ticks } }
 $null = Wait-Flag 'ps.start'; Start-Sleep -Milliseconds 1000; $psBlocked = $wj.State -eq 'Running'
 $tRel = [DateTime]::UtcNow.Ticks; New-Item -ItemType File (Join-Path $fd 'release') | Out-Null; $null = $wj | Wait-Job -Timeout 90; $psGot = [long](Receive-Job $wj); $null = $pyp.WaitForExit(30000)
 # PowerShell holds, python waits
 Reset-Flags; $tj = Start-ThreadJob { . $using:lbp; Invoke-KitLocked $using:lt { New-Item -ItemType File (Join-Path $using:fd 'ps-held') -Force | Out-Null; for ($w = 0; $w -lt 2400 -and -not (Test-Path (Join-Path $using:fd 'release')); $w++) { Start-Sleep -Milliseconds 50 } } }
-$held2 = Wait-Flag 'ps-held'; $pyw = Start-Process $py -ArgumentList '-X', 'utf8', $pyf, $fd, 'wait' -PassThru -WindowStyle Hidden
+$held2 = Wait-Flag 'ps-held'; $pyw = Start-Process $py -ArgumentList '-X', 'utf8', $pyf, $fd, 'wait' -PassThru @TkHide
 $null = Wait-Flag 'py-wait.start'; Start-Sleep -Milliseconds 1000; $pyBlocked = -not $pyw.HasExited -and -not (Test-Path (Join-Path $fd 'py-got'))
 $tRel2 = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() / 1000; New-Item -ItemType File (Join-Path $fd 'release') | Out-Null; $null = $pyw.WaitForExit(90000); $null = $tj | Wait-Job -Timeout 90
 $pyGot = if (Test-Path (Join-Path $fd 'py-got')) { [double](Get-Content (Join-Path $fd 'py-got') -Raw) } else { 0 }

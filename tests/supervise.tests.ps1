@@ -149,7 +149,7 @@ Remove-TestKit $k
 $k = New-TestKit sres
 $O = Join-Path $k 'skills/bossy/bossy.ps1'
 # a gone session's QA seat + claims freed in ONE line; board show lists seats and env leases
-$dp = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'exit' -PassThru -WindowStyle Hidden; $dp.WaitForExit()
+$dp = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'exit' -PassThru @TkHide; $dp.WaitForExit()
 $qs = TkPath $k qa-seats -Create; foreach ($x in 'seats/s1', 'claims/r1__A1', 'claims/r1__A2') { Set-JsonFile (Join-Path $qs "$x.json") @{ agent = 'test:Q9'; holderPid = $dp.Id } }
 $za = "$k/skills/bossy/adapters/z.ps1"; 'function Get-KitSuperviseGuardZ { @{ info = ''zi'' }; @{ level = ''WATCH''; what = ''w '' * 50 } }' > $za
 $sb = Px $O supervise -AutoFix -Brief -Takeover -Session me 2>&1 | Out-String; Remove-Item $za

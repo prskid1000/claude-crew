@@ -8,7 +8,7 @@ python $P finish <task> cases solution.json review --ai cases   # human doc, lin
 python $P precheck <task> --dir <wt>   # before review (report done, a fix round): 0 problems; its fix per line
 #   7. merge: holdMerge true (MR only, ROUTER): never; task stays review, a person merges. Else inside /buildy the workflow merges (never you); one small change:
 python $P merge <wt> <iid>   #    producers first; last line MERGED|SCHEDULED|WAIT|...
-& $O track add -Task <task> -Mrs <repo>!<iid>,...   #    promoted once all merge (automatic); no task: & $D tracker create -Spec <json> ("task spec"; 2+ related: parent first, or tracker group)
+& $O track add -Task <task> -Mrs <repo>!<iid>,...   #    promoted once all merge (automatic); no task: & $D tracker create -Spec <json> ("task spec"; 2+ related: parent first, or tracker group; a fix of a bug task, one item or one area: on that task, no subtask)
 & $O deploy request -Mrs <repo>!<iid>,... -Run <run>   # 8. deploy batch, silently (never deploy, never ask)
 & $O board leave -Session <token> -Status done   # 9. final report (templates.md "Final reports")
 ```

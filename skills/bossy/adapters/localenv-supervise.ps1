@@ -107,7 +107,7 @@ function Get-KitSpikeFlag($L, $Envs, [switch]$AutoFix, [string[]]$Known = @()) {
   if ($L.cls -eq 'error') { return [pscustomobject](@{ level = 'WATCH'; what = "ERROR SPIKE: $n new error line(s) in $($L.path)"; action = "first: $($L.first)" } + $cells) }
   if ($L.cls -eq 'startup' -and $L.dep -and $ev) {
     $up = $false; $tc = [Net.Sockets.TcpClient]::new(); try { $h, $p = $L.dep -split ':'; $up = $tc.ConnectAsync($h, [int]$p).Wait(1000) -and $tc.Connected } catch {} finally { $tc.Dispose() }
-    $rf = Join-Path (Get-KitPath cache -Create) 'localenv-retries.json'; $tried = try { Get-Content $rf -Raw | ConvertFrom-Json -AsHashtable } catch { @{} }; if (-not $tried) { $tried = @{} }
+    $rf = Join-Path (Get-KitPath cache -Create) 'localenv-retries.json'; $tried = try { Get-Content -ErrorAction Stop $rf -Raw | ConvertFrom-Json -AsHashtable } catch { @{} }; if (-not $tried) { $tried = @{} }
     $key = $L.path; foreach ($k0 in @($tried.Keys)) { if (((Get-Date) - [datetime]$tried[$k0]).TotalMinutes -ge (Get-KitParam 'localEnv.retryEveryMinutes')) { $tried.Remove($k0) } }   # once per log per window
     if ($up -and $AutoFix -and -not $tried[$key]) {
       $tried[$key] = (Get-KitStamp); $tried | ConvertTo-Json | Set-Content $rf
@@ -191,7 +191,7 @@ function Get-KitSuperviseFlagsLocalEnv([switch]$AutoFix) {
   $se = if ($early) { $script:KitEnvStatusErr } else { Get-KitEnvStatusErr $le }; $script:KitEnvStatus = $null; $script:KitEnvStatusErr = $null; $er = Get-KitEnvRows $envs $now
   if ($se) { [pscustomobject]@{ level = 'WATCH'; what = "LOCAL ENV STATUS unread this sweep: $se (down services cannot flag)"; action = "& $($KitCmd.local) status; slow or failing: kitty kind env" } }
   if (-not $early) { $er.rows }; $er.flags; foreach ($o in $er.owner) { [pscustomobject]@{ info = $o } }
-  $cf = Join-Path (Get-KitPath cache -Create) 'localenv-supervise.json'; $last = try { Get-Content $cf -Raw | ConvertFrom-Json -AsHashtable } catch { $null }; if (-not $last) { $last = @{} }; $seenEnv = @{}
+  $cf = Join-Path (Get-KitPath cache -Create) 'localenv-supervise.json'; $last = try { Get-Content -ErrorAction Stop $cf -Raw | ConvertFrom-Json -AsHashtable } catch { $null }; if (-not $last) { $last = @{} }; $seenEnv = @{}
   $waitMin = [double](Get-KitParam 'localEnv.trainWaitFlagMinutes'); $stuckMin = [double](Get-KitParam 'supervise.stuckMinutes')
   foreach ($ev in $envs) {   # all from status -Json: never the env's state files
     foreach ($s in @($ev.services | Where-Object { $null -ne $_.waitMin -and [int]$_.waitMin -ge $stuckMin })) {   # a start waiting for room past the stuck time
@@ -244,7 +244,7 @@ function Get-KitSuperviseFlagsLocalEnv([switch]$AutoFix) {
   $seenEnv | ConvertTo-Json -Depth 4 | Set-Content $cf
   foreach ($ev in $envs) { foreach ($s in @($ev.services | Where-Object state -eq 'up (adopted)')) { & $watch "UNKNOWN: $($ev.env) $($s.service) port $($s.port) is served by a process the kit did not start" "stop it or change the port (envy.ps1 status -Env $($ev.env))" } }
   $sizesFile = Join-Path (Get-KitPath cache -Create) 'localenv-log-sizes.json'
-  $sizes = try { Get-Content $sizesFile -Raw | ConvertFrom-Json -AsHashtable } catch { $null }; if (-not $sizes) { $sizes = @{} }
+  $sizes = try { Get-Content -ErrorAction Stop $sizesFile -Raw | ConvertFrom-Json -AsHashtable } catch { $null }; if (-not $sizes) { $sizes = @{} }
   $logs = @(Get-ChildItem (Get-KitPath localenv-logs) -Filter '*.log' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $now.AddHours(-(Get-KitParam 'localEnv.logWindowHours')) -and $_.BaseName -notmatch '-build$|^loop' } | ForEach-Object FullName)
   $seen = @{}
   $known = @(if ($state.known) { $state.known.Keys | Where-Object { "$_".StartsWith('noise:') } })   # supervise's state: -Ack on a spike

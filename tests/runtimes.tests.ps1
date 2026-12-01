@@ -137,6 +137,15 @@ $qaq = & { . $O; $n = Get-Date; $rd = New-Item -ItemType Directory -Force (Join-
   Set-Content (Join-Path $rd 'lead-notes.md') @('# Lead notes', '## Answers (newest last)', "- $(& $hm 30) T1: which tenant for step 3?", "- $(& $hm 25) T2: is the flag on?", "- $(& $hm 20) T2: yes, on", "- $(& $hm 3) T3: a fresh one?", "- $(& $hm 40) T4: done, PASS") -Encoding utf8
   $f = @(Get-KitQaQuestionFlags $n); "$($f.Count) $(@($f.what) -join '|') $($f[0].action -match 'lead-notes add -RunDir .*qq-run -Code T1')" }
 Expect "QA QUESTION: an unanswered tester question older than 10 min is a WATCH with the answer command; answered, fresh or no-question lines are not ($qaq)" ($qaq -eq '1 QA QUESTION · qq-run T1: which tenant for step 3? True')
+# owner 2026-11-30: LEFT-OUT with a fix route stays a WATCH until a newer run covers the task; in test past qa.untestedHours, no run since: a WATCH
+$qlo = & { . $O; $n = Get-Date; $qr = Get-KitPath qa-runs -Create; $st = { param($h) $n.AddHours(-$h).ToString('o') }
+  foreach ($r in @(@('lo-a', 12, @(@{ id = 'LT5'; reason = 'no MRs (tracking or task links)'; fix = 'devy (track): link its MRs' }, @{ id = 'LT6'; reason = 'no MRs'; fix = 'devy (track)' }, @{ id = 'LT4'; reason = 'not live on stg'; fix = '' }), @()),
+      @('lo-b', 2, @(), @(@{ code = 'T1'; subtasks = @(@{ id = 'LT6' }, @{ id = 'LT8' }) })))) {
+    $rd = New-Item -ItemType Directory -Force (Join-Path $qr $r[0]); @{ runDir = $rd.FullName; started = (& $st $r[1]); left = $r[2]; items = $r[3] } | ConvertTo-Json -Depth 6 | Set-Content (Join-Path $rd 'run.json') }
+  foreach ($t in @(@('LT7', 10), @('LT8', 10), @('LT9', 1))) { $tAt = & $st $t[1]; Update-KitTaskIndex $t[0] { param($x) $x.inTestAt = $tAt } }
+  if ($null -eq $script:KitStatusSet) { $script:KitStatusSet = @{} }; Complete-KitStatusWrite 'LS1' 'inTest' 'ok' @{} ''; $isA = [bool](Read-KitState (Get-KitTaskFile 'LS1')).inTestAt; Complete-KitStatusWrite 'LS1' 'closed' 'ok' @{} ''
+  "$(@(Get-KitQaLeftOutFlags $n | ForEach-Object { "$($_.kind) $($_.who)" }) -join '|')|set:$isA,cleared:$(-not (Read-KitState (Get-KitTaskFile 'LS1')).inTestAt)" }
+Expect "LEFT-OUT / IN TEST UNTESTED: a fixable left-out task until a newer run covers it; in test 10 h with no run since; none for a covered, fresh or no-fix one ($qlo)" ($qlo -eq 'LEFT-OUT LT5 (lo-a)|IN TEST UNTESTED LT7|set:True,cleared:True')
 $dsk = & { . $O; $pv0 = [pscustomobject]@{ disks = @(@{ drive = 'C'; at = (Get-Date).AddHours(-3).ToString('o'); free = 1 }, @{ drive = 'D'; at = (Get-Date).AddMinutes(-5).ToString('o'); free = 2 }, @{ drive = 'E'; free = 3 }) }
   @((Get-KitSuperviseSeries @() $pv0).disks | ForEach-Object { $_.drive }) -join ',' }
 Expect "disks: no disk line this sweep keeps only rows under 2 heartbeats old, never an old copy as today's ($dsk)" ($dsk -eq 'D')

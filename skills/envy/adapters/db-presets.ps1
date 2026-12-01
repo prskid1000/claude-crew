@@ -4,8 +4,8 @@
 # exec / jdbc / passwordEnv an env leaves unset; an engine with supportsMarks (mysql / mariadb) gives marks (binlog positions),
 # flashback restores and the cascade guard (db_flashback.py; db.cascadeGuard true); other engines: marks unsupported.
 # Placeholders: {H} {P} {U} {N} {URI} = db.host (127.0.0.1), db.port (the engine's), db.user, db.name, db.uri
-# Sections: L19 engine dispatch · L34 marks · L82 snapshot marks (sqlserver, sqlite, oracle, elasticsearch, opensearch ·
-#   L119 temp · L164 pool
+# Sections: L19 engine dispatch · L51 marks · L99 snapshot marks (sqlserver, sqlite, oracle, elasticsearch, opensearch ·
+#   L136 temp · L181 pool
 $script:DbPresets = @{}   # engine -> { port, query, exec, jdbc, passwordEnv, marks } (envy.ps1 checks it is loaded)
 foreach ($__en in @($KitAdapters['db-engine'].Keys)) { $__a = $KitAdapters['db-engine'][$__en]; $script:DbPresets[$__en] = @{ port = $__a.defaultPort; query = $__a.query; exec = $__a.exec; jdbc = $__a.jdbc; passwordEnv = $__a.passwordEnv; marks = [bool]$__a.supportsMarks } }
 foreach ($n in $(if ($script:LE.envs) { @((Get-KitProps $script:LE.envs).Name) })) {
@@ -25,6 +25,23 @@ function Invoke-DbEngine([string]$e, [string]$Verb, [hashtable]$a = @{}) {
   $a.e = $e; & $ad[$Verb] $a $Verb
 }
 function Invoke-DbSql([string]$e, [string]$sql, [int]$Sec = 120) { Invoke-DbEngine $e 'sql' @{ sql = $sql; sec = $Sec } }
+# envy.ps1 sql -Fix (ENV-FIX): one DML statement with WHERE by the coordinator, kitty or datay, on a lane DB this machine runs
+# (loopback host, the port of the env's own service, no other env on it), after a mark
+function Invoke-DbSqlFix([string]$e, [string]$q, [string]$who) {
+  $c = Get-EnvCfg $e; $db = $c.db; $port = "$($db.port)"; $shared = @(EnvNames | Where-Object { $_ -ne $e -and "$((Get-EnvCfg $_).db.port)" -eq $port })
+  $why = if ($who -ne 'main' -and $who -notmatch '^(kitty|datay)\b') { "agent $who (coordinator, kitty or datay only)" }
+  elseif ($q -notmatch '(?is)^\s*(delete|update|insert|replace)\b' -or $q.Trim().TrimEnd(';') -match ';' -or $q -match '(?i)\b(drop|alter|create|truncate|grant|revoke|rename|outfile|dumpfile)\b') { 'one INSERT / UPDATE / DELETE / REPLACE statement, no DDL' }
+  elseif ($q -match '(?i)^\s*(delete|update)\b' -and $q -notmatch '(?i)\bwhere\b') { 'an UPDATE / DELETE needs a WHERE' }
+  elseif (-not $c.lane) { "[$e] is no local lane env" }
+  elseif ($db.host -and "$($db.host)" -notin '127.0.0.1', 'localhost', '::1') { "[$e] db.host $($db.host) is remote" }
+  elseif (-not $port -or $port -notin @(EnvServices $e | ForEach-Object { "$($_.port)" })) { "[$e] db.port $port is no port of its own services (a shared or base server)" }
+  elseif ($shared.Count) { "[$e] db.port $port is shared with $($shared -join ', ')" }
+  elseif (($out = @([regex]::Matches($q, '(?i)\b(?:from|update|into|join)\s+`?(\w+)`?\.') | ForEach-Object { $_.Groups[1].Value } | Where-Object { $_ -notin @(Get-DataScopes $e) })).Count) { "schema $($out -join ', ') is outside the mark's scopes ($(@(Get-DataScopes $e) -join ', ')): a restore could not undo it" }
+  if ($why) { throw "sql -Fix refused: $why" }
+  $mk = New-Mark $e 'before-sql-fix' 'owner'; if (-not $mk) { throw "sql -Fix refused: [$e] no DB mark possible (an engine with marks): nothing to restore from" }
+  $n = @(Invoke-DbSql $e "$($q.Trim().TrimEnd(';')); SELECT ROW_COUNT()" 600)[-1][0]; Event $e 'sql-fix' @{ by = $who; mark = $mk; rows = "$n"; sql = (Protect-KitText $q) }
+  "[$e] sql -Fix: $n row(s); mark ${mk}: envy.ps1 restore -Env $e -Mark $mk undoes it"
+}
 # envy.ps1 Invoke-Hook query with no db.query line (oracle: no one-line client): the engine's sql verb -> $null | the error; rows in HookOut
 function Invoke-DbQueryVerb([string]$e, [string]$Sql) {
   try { $script:HookOut = @(Invoke-DbSql $e $Sql (HookTimeout $e 'query') | ForEach-Object { @($_) -join "`t" }); $null } catch { $script:HookOut = @("$_"); "db.query (engine sql) failed: $("$_".Split("`n")[0])" }
