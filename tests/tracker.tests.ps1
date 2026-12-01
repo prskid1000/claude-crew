@@ -140,10 +140,10 @@ $imT = Invoke-PsTest images @'
 . $args[0]; Register-KitAdapter 'tracker' 'fakeimg' @{ caps = @{ image = $true }; 'view' = { param($a) __TrTask $a.id 'T' 'open' 'u' $null @() '' @() 'see ![a](https://t1.p.example/a.png) and ![b](https://t1.p.example/b)' }
   'image' = { param($a) if ($a.url -match 'a\.png') { [IO.File]::WriteAllBytes($a.file, [byte[]](0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10)); @{ code = 200; type = 'image/png' } } else { 'login' | Set-Content $a.file; @{ code = 302; type = 'text/html' } } } }
 Initialize-KitTracker -Type fakeimg; $r = @(Save-TrackerImages 'IMG1'); "n:$($r.Count)|ok:$($r[0].file -match 'IMG1-img-1\.png$' -and (Test-Path $r[0].file))|no:$(-not $r[1].file -and $r[1].why -match 'sign-in page' -and -not (Test-Path ($r[0].file -replace '1\.png$', '2.png')))"
-. (Join-Path $script:KitLibDir 'adapters/tracker-clickup.ps1'); function __TrClickupToken { 'pk_x' }; $global:imH = @()
+. $args[1]; function __TrClickupToken { 'pk_x' }; $global:imH = @()
 function Invoke-WebRequest { [CmdletBinding()] param($Uri, $Headers, $OutFile, [switch]$PassThru, $MaximumRedirection, [switch]$SkipHttpErrorCheck, $TimeoutSec) $global:imH += "$(([uri]$Uri).Host)=$([bool]$Headers.Authorization)"; [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'image/png' } } }
 foreach ($u in 'https://t1.p.clickup-attachments.com/a.png', 'https://other.example/b.png') { $null = Invoke-KitAdapter tracker clickup image @{ url = $u; file = 'x' } }; "tok:$($global:imH -join ',')"
-'@ @(Lib)
+'@ @((Lib), (Join-Path $src 'skills/crafty/adapters/tracker-clickup.ps1'))
 Expect "tracker images: a saved image in the task's evidence folder, a sign-in page refused with its why; the ClickUp token goes to ClickUp hosts only ($imT)" ("$imT" -match 'n:2\|ok:True\|no:True' -and "$imT" -match 'tok:t1\.p\.clickup-attachments\.com=True,other\.example=False')
 Remove-Item Env:KIT_TRACKER_TYPE
 # (cap move) an unknown workflow arg is refused, never dropped (a coordinator's notes reached no tester)
