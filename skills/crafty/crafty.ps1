@@ -19,8 +19,8 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  local claude|desktop|code|status [-Model] [-Print]  a client on the local model server
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
-Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1109 guard · L1848 dir · L1858 checkpoint ·
-  L1899 prior · L1938 tracker · L1960 task spec · L2163 scope · L2211 host
+Sections: L26 init · L33 wt · L295 stack · L394 gate · L711 check · L1040 pipes · L1110 guard · L1849 dir · L1859 checkpoint ·
+  L1900 prior · L1939 tracker · L1961 task spec · L2164 scope · L2212 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -464,6 +464,7 @@ $waitLearned = $WaitMinutes -lt 0; if ($waitLearned) { $WaitMinutes = Get-KitPar
 $keepFromConfig = $KeepFreeGB -lt 0   # re-read each round for queued builds
 if ($keepFromConfig) { $KeepFreeGB = Get-KitKeepFreeGB }
 $env:DOTNET_CLI_TELEMETRY_OPTOUT = '1'
+if (-not $env:CYPRESS_coverage -and $Cmd -match '\bcypress\b' -and $Cmd -notmatch 'nyc|check-coverage|coverage:') { $env:CYPRESS_coverage = 'false' }   # owner 2026-12-01: agents' Cypress runs write no coverage/ (6.6 GB/week); CI keeps it; --env coverage=true wins
 
 # cmd.exe has no ';'
 function ConvertTo-CmdSeparators([string]$c) {

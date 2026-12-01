@@ -241,6 +241,24 @@ Expect "lanes -Migrate: idle lane moved at once, the busy one kept then moved wh
   @($mgo[0] -match '^kept \[shop2\] mg: in use \(1 hold\(s\)\)').Count -eq 1 -and @($mgo[1] -match '^moved \[shop2\] mg: .*on lane/shop-kestrel$').Count -eq 1 -and $mt.Count -eq 1 -and $mt[0] -match '^backup/localenv-old-sb-[0-9a-f]{8}$' -and "$(git -C $mc log -1 --format=%s $mt[0])".Trim() -eq 'z' -and
   'lane/shop-falcon' -in $mb -and 'lane/shop-kestrel' -in $mb -and 'wv-backup-y' -in $mb -and -not @($mb | Where-Object { $_ -in 'gone1', 'backup/x', 'localenv/shop', 'localenv/shop2', 'localenv/old-sb' }).Count -and @($mgo[0] -match '^kept mg wv-backup-y: backup, 1 commit\(s\) on no remote$').Count -eq 1)
 Remove-TestKit $mgKit
+# owner 2026-12-01 (disk wear F): services[].sharedFiles: git never writes the file in a lane worktree; every lane hard-links one read-only copy per blob
+$shKit = New-LocalEnvKit leshared
+$shf = & { . (Join-Path $shKit 'skills/envy/envy.ps1'); $sg = Join-Path (Kd) "shf-$PID"; $sgs = "$sg/src"; New-Item -ItemType Directory -Force "$sgs/app/data" | Out-Null; git -C $sgs init -q
+  'v1' | Set-Content "$sgs/app/data/big.bin"; git -C $sgs add -A; git -C $sgs -c user.name=t -c user.email=t@t commit -q -m c1; 'v2' | Set-Content "$sgs/app/data/big.bin"; git -C $sgs -c user.name=t -c user.email=t@t commit -q -am c2
+  foreach ($ln in 'l1', 'l2') { git -C $sgs worktree add -q --detach "$sg/$ln" HEAD~1 2>$null }
+  $shSvc = [pscustomobject]@{ name = 'app'; repo = 'w'; sharedFiles = @('data/big.bin') }; function RepoOf { 'w' }; function EnvServices { @($shSvc) }; function SvcDir([string]$e, $s) { Join-Path $script:shWt 'app' }
+  $shOut = foreach ($ln in 'l1', 'l2') { $script:shWt = "$sg/$ln"; $shR = [pscustomobject]@{ name = 'w'; wt = "$sg/$ln" }
+    Set-LaneSparse shop $shR 6>$null; $gone = -not (Test-Path "$sg/$ln/app/data/big.bin"); git -C "$sg/$ln" reset -q --hard (git -C $sgs rev-parse HEAD); $noWrite = -not (Test-Path "$sg/$ln/app/data/big.bin")
+    Sync-LaneShared shop $shR; $f = Get-Item "$sg/$ln/app/data/big.bin"
+    "$gone$noWrite$("$(Get-Content $f)".Trim())$($f.Attributes -match 'ReadOnly')$(-not @(git -C "$sg/$ln" status --porcelain).Count)$($f.LinkType)" }
+  $shCopies = @(Get-ChildItem (Join-Path (Get-KitPath localenv) 'shared') -Directory).Count
+  'v3' | Set-Content "$sgs/app/data/big.bin"; git -C $sgs -c user.name=t -c user.email=t@t commit -q -am c3; $script:shWt = "$sg/l1"; git -C "$sg/l1" reset -q --hard (git -C $sgs rev-parse HEAD)
+  Sync-LaneShared shop ([pscustomobject]@{ name = 'w'; wt = "$sg/l1" }); $l2f = Get-Item "$sg/l2/app/data/big.bin"
+  $shCopies = "$shCopies/$("$(Get-Content "$sg/l1/app/data/big.bin")".Trim())/$("$(Get-Content $l2f)".Trim())/$([IO.File]::GetAttributes($l2f.FullName) -match 'ReadOnly')"
+  $shSvc.sharedFiles = $null; Set-LaneSparse shop ([pscustomobject]@{ name = 'w'; wt = "$sg/l1" }) 6>$null; $back = "$(Get-Content "$sg/l1/app/data/big.bin")".Trim()
+  "$($shOut -join ',')|$shCopies|$back|$("$(git -C $sgs config --get core.sparseCheckout)".Trim())|$("$(Get-Content "$sgs/app/data/big.bin")".Trim())" }
+Expect "lanes: sharedFiles out of the checkout (reset writes none), one read-only hard-linked copy per blob in each lane; a new blob relinks one lane, the other stays read-only; off -> checked out again; the main checkout untouched ($shf)" ($shf -eq 'TrueTruev2TrueTrueHardLink,TrueTruev2TrueTrueHardLink|1/v3/v2/True|v3||v3')
+Remove-TestKit $shKit
 # K2X: the migrate and check-build scratch (cb/env, cb/src, y.txt) stays under the test home, never at a drive root
 $leNew = @(foreach ($dr in $script:rootsAt.Keys) { Get-ChildItem -LiteralPath $dr -Force -Name -ErrorAction SilentlyContinue | Where-Object { $_ -notin $script:rootsAt[$dr] -and $_ -in 'y.txt', 'env', 'src' } })
 Expect "local-env-4 scratch under the test home: no new drive-root entry ($($leNew -join ', '))" (-not $leNew.Count -and $cbg -and $mc -and $cbg.StartsWith([IO.Path]::GetTempPath().TrimEnd('\', '/')))

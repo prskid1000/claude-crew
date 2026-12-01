@@ -1,9 +1,9 @@
 #Requires -Version 7
 # Usage: dot-sourced by envy.ps1 from adapters/. Exit codes: none (Get-Doctor: the doctor verb, its rows; lane worktrees: Ensure-Worktree, Sync-DepLinks, Stop-TreeHolders, Restart-TreeStopped, Resolve-SvcDir, Get-LaneWorktreeRows).
-# lane-standard.ps1: Test-PortClash (one port, one owner) and the lane service standard (and, with localEnv.laneIds "bird" / "nn", no older lane ids in the config) (reference.md "Lane service standard"), checked per env by doctor: every service
+# lane-standard.ps1: Test-PortClash (one port, one owner) and the lane service standard (and, with localEnv.laneIds "bird" / "nn", no older lane ids in the config) (reference.md "Lane service standard"), checked per env by doctor; lane worktrees (deps links, sharedFiles): every service
 # (mysql, search, api, web, any new one) runs per lane and per product, keeps its data and logs under the kit, off the system drive, starts at a lease and stops
 # when idle. Rows: level `localEnv.laneStandard` (default WARN; FAIL stops a deploy), one per breach.
-# Sections: L7 lane standard · L56 lane worktrees · L159 doctor · L227 baseline
+# Sections: L7 lane standard · L56 lane worktrees · L211 doctor · L279 baseline
 # ---- lane standard: doctor rows, port clashes, env aliases
 function Get-LanePathArgs([string]$Text) {
   @([regex]::Matches($Text, '(?i)(path\.data|path\.logs|datadir|data[-_]dir|log[-_]dir|log-error|defaults-file)[= ]\s*"?([^\s"]+)') | ForEach-Object { [pscustomobject]@{ key = $_.Groups[1].Value.ToLower(); path = $_.Groups[2].Value.Replace('\', '/').TrimEnd('/') } })
@@ -145,6 +145,58 @@ function Sync-DepLinks([string]$e, $r) {
     Remove-DirLink $l.FullName; New-DirLink $l.FullName $want
     Write-Host "[$e] $($r.name): $rel now links $want"
   }
+}
+# services[].sharedFiles (owner 2026-12-01, disk wear F): tracked files a lane only reads (a large data file), service-dir
+# relative: git never writes them in a lane worktree (sparse-checkout), each lane hard-links one read-only copy per blob;
+# a file a lane writes stays out of the list (its own checkout)
+function Get-LaneSharedFiles([string]$e, $r) {
+  @(foreach ($s in EnvServices $e | Where-Object { $_.sharedFiles -and $_.repo -and (RepoOf $e $_) -eq $r.name }) {
+    foreach ($f in @($s.sharedFiles)) { $rp = [IO.Path]::GetRelativePath($r.wt, (Join-Path (SvcDir $e $s) $f)).Replace('\', '/')
+      if ($rp -match '^\.\.(/|$)' -or $rp -match '[*?\[\]!#]') { Write-Warning "[$e] $($s.name): sharedFiles '$f' skipped (outside the worktree or a pattern character)"; continue }; $rp } }) | Select-Object -Unique
+}
+function Remove-LaneFile([string]$lf) {   # a linked copy shares read-only with every lane: Sync-LaneShared sets it back
+  if (Test-Path -LiteralPath $lf) { (Get-Item -LiteralPath $lf).Attributes = 'Normal'; Remove-Item -LiteralPath $lf -Force -ErrorAction Stop }
+}
+function Set-LaneSparse([string]$e, $r) {   # before a sync's reset: the listed paths leave the checkout (a delete, no write)
+  $want = @(Get-LaneSharedFiles $e $r); $d = $r.wt
+  $on = "$(git -C $d config --worktree --get core.sparseCheckout 2>$null)".Trim() -eq 'true'
+  if (-not $want.Count) { if ($on) {
+      try { foreach ($sk in @(git -C $d ls-files -t | Where-Object { $_ -like 'S *' })) { Remove-LaneFile (Join-Path $d $sk.Substring(2)) } }   # linked copies: git checks them out again
+      catch { Write-Warning "[$e] $($r.name): shared files off next sync (a file is in use: $_)"; return }
+      G $d sparse-checkout disable | Out-Null; Write-Host "[$e] $($r.name): shared files off: full checkout" }; return }
+  $pat = @('/*') + @($want | ForEach-Object { "!/$_" }); $pf = "$(git -C $d rev-parse --git-path info/sparse-checkout)".Trim(); if ($pf -notmatch '^([A-Za-z]:)?[\\/]') { $pf = Join-Path $d $pf }
+  if ($on -and (Test-Path $pf) -and ((@(Get-Content $pf | Where-Object { $_ }) -join "`n") -eq ($pat -join "`n"))) { return }
+  try { foreach ($w in $want) { Remove-LaneFile (Join-Path $d $w) } }   # git keeps a file outside the patterns
+  catch { Write-Warning "[$e] $($r.name): shared files from the next sync (a file is in use: $_)"; return }
+  G $d sparse-checkout set --no-cone @pat | Out-Null; G $d config --worktree sparse.expectFilesOutsideOfPatterns true | Out-Null
+  Write-Host "[$e] $($r.name): shared read-only copies for $($want -join ', ')"
+}
+function Sync-LaneShared([string]$e, $r) {   # after a sync: each listed file hard-linked from <localenv>/shared/<blob>/ (one write per new blob)
+  $d = $r.wt; $root = Join-Path (Get-KitPath localenv) 'shared'
+  foreach ($w in @(Get-LaneSharedFiles $e $r)) {
+    $oid = "$(git -C $d rev-parse "HEAD:$w" 2>$null)".Trim(); if (-not $oid) { continue }   # not in this commit
+    $lf = Join-Path $d $w
+    if ("$(git -C $d cat-file -t $oid 2>$null)".Trim() -ne 'blob') { Write-Warning "[$e] $($r.name): sharedFiles $w is not a file: skipped"; continue }
+    $sd = Join-Path $root $oid; $src = Join-Path $sd (Split-Path $w -Leaf)
+    try {
+      if (-not (Test-Path -LiteralPath $src)) {
+        New-Item -ItemType Directory -Force $sd | Out-Null; $tmp = "$src.$PID.tmp"
+        $p = Start-Process git -ArgumentList '-C', "`"$d`"", 'cat-file', '--filters', "`"HEAD:$w`"" -RedirectStandardOutput $tmp -NoNewWindow -Wait -PassThru   # binary-safe (a pipe re-encodes); LFS smudge applies
+        if ($p.ExitCode) { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue; throw "blob $oid not read (git exit $($p.ExitCode))" }
+        try { Move-Item -LiteralPath $tmp $src -ErrorAction Stop } catch { Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue; if (-not (Test-Path -LiteralPath $src)) { throw } }   # another lane wrote it first
+      }
+      (Get-Item -LiteralPath $sd).LastWriteTime = Get-Date   # in use: kept by the prune below
+      $cur = Get-Item -LiteralPath $lf -ErrorAction SilentlyContinue; $sf = Get-Item -LiteralPath $src
+      if ($cur -and $cur.Length -eq $sf.Length -and $cur.LastWriteTimeUtc -eq $sf.LastWriteTimeUtc) { continue }   # already this copy
+      Remove-LaneFile $lf; New-Item -ItemType Directory -Force (Split-Path $lf) | Out-Null
+      try { New-Item -ItemType HardLink -Path $lf -Target $src | Out-Null } catch { Copy-Item -LiteralPath $src $lf; Write-Warning "[$e] $($r.name): $w copied (no hard link: $_)" }
+    } catch {   # this lane gets its own checkout of the file; the sync goes on
+      Write-Warning "[$e] $($r.name): $w not shared ($_): checked out instead"
+      try { if (-not (Test-Path -LiteralPath $lf)) { G $d checkout --ignore-skip-worktree-bits HEAD -- $w | Out-Null; G $d update-index --skip-worktree -- $w | Out-Null } } catch { Write-Warning "[$e] $($r.name): $w missing: $_" }
+    }
+  }
+  Get-ChildItem $root -Directory -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-7) } | ForEach-Object { Get-ChildItem $_.FullName -File | ForEach-Object { $_.Attributes = 'Normal' }; Remove-Item -LiteralPath $_.FullName -Recurse -Force -ErrorAction SilentlyContinue }   # a lane still linked keeps its data
+  Get-ChildItem $root -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -notlike '*.tmp' -and -not ([IO.File]::GetAttributes($_.FullName) -band [IO.FileAttributes]::ReadOnly) } | ForEach-Object { [IO.File]::SetAttributes($_.FullName, 'ReadOnly') }   # every link read-only again (a listing shows a name's stale attributes: ask the file)
 }
 # a service's start: its config error, else its dir (the lane worktree made when missing)
 # a service config that cannot start (a target with no repo ran from a cwd-relative dir: "folder ... does not exist", restarted 3x / 30 min)

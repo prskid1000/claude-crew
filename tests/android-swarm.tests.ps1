@@ -43,6 +43,11 @@ $null = Invoke-KitVerb Invoke-Build @('-NoUpdate', '-Local'); $side = -not (Test
 git -C "$tmp/a" checkout -q -b localenv/r1; $null = Invoke-KitVerb Invoke-Build @('-NoUpdate', '-Local')
 "local:$($side -and (Test-Path "$tmp/app-local.apk") -and (Get-Content "$tmp/app-local.apk" -Raw) -match 'fbl' -and $noLb -match 'localBuildCmd')"
 "kinds:$($ini -match 'arch=arm64\s[\s\S]*a35\\g\\arm64-v8a' -and $ini -match 'PlayStore.enabled=false' -and $ini -match 'hw.audioInput=yes' -and $ini -match 'hw\.ramSize=2048\r?\n' -and $ini -notmatch 'ramSize=4096' -and $ini -match 'hw\.custom=x') $((Get-Content "$tmp/app.apk" -Raw) -match 'fb gradlew')"
+# owner 2026-12-01 (disk wear B): react-native buildArgs without -PreactNativeArchitectures -> the lanes' ABIs (A1's config.ini abi.type)
+$script:SwarmCfg.app = [pscustomobject]@{ kind = 'react-native'; buildTask = 'assembleRelease'; appDir = "$tmp/a"; apkGlob = 'app/build/outputs/apk/release/*.apk'; buildArgs = '-Dw=1'; javaHome = "$tmp/nojdk" }
+New-Item -ItemType Directory -Force "$tmp/a/android" | Out-Null; Set-Content "$tmp/a/android/gradlew.bat" '@exit /b 0'; Set-Content "$tmp/a/android/gradlew" 'exit 0'
+$jh0 = $env:JAVA_HOME; $ne0 = $env:NODE_ENV; try { $null = Invoke-Build -NoUpdate *>&1 } catch { }; $env:JAVA_HOME = $jh0; $env:NODE_ENV = $ne0
+"abis:$("$(Get-Content "$tmp/a/android/o/x.apk" -Raw -ErrorAction SilentlyContinue)" -match 'assembleRelease -Dw=1 -PreactNativeArchitectures=arm64-v8a ')"
 # K70 (K7 fixes): install uninstalls (wipes app data) only on a signature / version clash; acquire -Lane stays on that lane
 $a2 = "$tmp/adb2.cmd"; Set-Content $a2 "@echo off`r`nif `"%1`"==`"devices`" (echo List of devices attached& echo emulator-5560	device& echo emulator-5562	device& exit /b 0)`r`nif `"%3`"==`"uninstall`" (echo %2>> `"$tmp\un.txt`"& exit /b 0)`r`nif `"%4`"==`"-r`" (type `"$tmp\mode.txt`"& exit /b 0)`r`necho Success" -Encoding ascii
 $script:SwarmCfg = [pscustomobject]@{ lanes = @([pscustomobject]@{ name = 'L1'; port = 5560 }, [pscustomobject]@{ name = 'L2'; port = 5562 }); adb = $a2; app = [pscustomobject]@{ package = 'x'; localReverse = @(); permissions = @() }; apkDir = $tmp; out = $tmp }
@@ -50,13 +55,19 @@ Set-Content "$tmp/i.apk" 'x'; $ins = foreach ($m in 'Failure [INSTALL_FAILED_INS
 foreach ($n in 'L1', 'L2') { @{ agent = 'A'; lane = $n; serial = "emulator-556$(if ($n -eq 'L2') { 2 } else { 0 })"; since = (Get-Date).ToString('s') } | ConvertTo-Json | Set-Content "$P/$n.json" }
 $jl = Invoke-KitVerb Invoke-Phone @('acquire', '-Agent', 'A', '-Lane', 'L2') | Select-Object -Last 1 | ConvertFrom-Json
 "clash:$($ins -join ',') $($jl.lane)"
+# owner 2026-12-01 (disk wear B): a phone ABI missing from the lane-ABI APK -> one all-ABI build of the shared APK, then install again
+Set-Content "$tmp/mode.txt" 'Failure [INSTALL_FAILED_NO_MATCHING_ABIS: Failed to extract native libraries, res=-113]'; $sw0 = $KitCmd.swarm
+Set-Content "$tmp/fb.ps1" ('Set-Content "' + $tmp + '/fb.txt" ($args -join " "); Set-Content "' + $tmp + '/mode.txt" Success'); $KitCmd.swarm = "$tmp/fb.ps1"
+$script:SwarmCfg | Add-Member -Force appFile "$tmp/i.apk"; $script:SwarmCfg.app | Add-Member -Force kind 'react-native'; $script:SwarmCfg.app | Add-Member -Force buildArgs '-PreactNativeArchitectures=x86_64 -Dw=1'
+$abiOk = try { $null = Invoke-Install -Serials 'e1' 3>$null; 1 } catch { "$_" }; $KitCmd.swarm = $sw0; $fbA = "$(Get-Content "$tmp/fb.txt" -Raw -ErrorAction SilentlyContinue)"
+"abifb:$($abiOk -eq 1 -and $fbA -match '\bbuild\b' -and $fbA -match '-Dw=1' -and $fbA -match 'NoUpdate' -and $fbA -notmatch 'x86_64')"
 '@
 # phoney from a test kit: its own .state (from the source kit, the lease log of a live kit got lanes L1 / L2 held by A, B, C)
 $swk = New-TestKit swarm-state; foreach ($f in 'skills/phoney/phoney.ps1', 'skills/phoney/adapters/app-kinds.ps1', 'skills/phoney/adapters/arrange.ps1') { $d = New-Item -ItemType Directory -Force (Join-Path $swk (Split-Path $f)); Copy-Item (Join-Path $src $f) $d }
 $swp = Join-Path $swk 'skills/phoney/phoney.ps1'; $srcLeases = Join-Path $src '.state/leases.jsonl'
 $sf = "$([IO.Path]::GetTempPath())swarm-test-$PID"; Set-Content "$sf.ps1" $swt
 $res = @(Px "$sf.ps1" $swp $sf 2>&1)
-foreach ($x in 'reclaim:True', 'reverse:True', 'release:True', 'colon:True', 'kinds:True True', 'local:True', 'clash:00,11,12,13 L2') { Expect "swarm: $x" ($res -contains $x) }
+foreach ($x in 'reclaim:True', 'reverse:True', 'release:True', 'colon:True', 'kinds:True True', 'local:True', 'clash:00,11,12,13 L2', 'abis:True', 'abifb:True') { Expect "swarm: $x" ($res -contains $x) }
 Remove-Item "$sf.ps1", $sf -Recurse -Force -ErrorAction SilentlyContinue
 # lease files: reads and writes under the file lock (an open reader made the rename fail)
 $ss = & { $rt = Join-Path ([IO.Path]::GetTempPath()) "swl-$PID"; Set-Item Env:CLAUDE_RUNTIME $rt; . (Join-Path $src 'skills/phoney/phoney.ps1')
@@ -217,6 +228,7 @@ Set-Item Env:CLAUDE_RUNTIME '$(Join-Path (Kd) 'sd-rt')'; . '$(Join-Path $k 'skil
 "@
 $noIex = @('phoney.ps1', 'swarm-ios.ps1' | Where-Object { (Get-Content (Join-Path $src "skills/phoney/$_") -Raw) -match 'Invoke-Expression' })
 Expect "phoney defaults: kind native (assembleDebug), devices.avd under swarm avd, neutral tag; argv installs, no Invoke-Expression ($sd $noIex)" ("$sd" -match 'defaults:native assembleDebug d9 a99 google_apis' -and "$sd" -match 'argv:yarn\|install\|--frozen-lockfile' -and -not $noIex.Count)
+Expect 'swarm-ios: the ios preset builds the Simulators'' (host) arch only (ONLY_ACTIVE_ARCH=YES; disk wear B parity)' ((Get-Content (Join-Path $src 'skills/phoney/swarm-ios.ps1') -Raw) -match "ios = 'xcodebuild [^|']*ONLY_ACTIVE_ARCH=YES build\|")
 Remove-TestKit $k
 
 # gpu.exclusive.emulator.minFreeMB (2048): 1500 MB free -> waits (supervise shows it), then refuses naming the GPU users; 3000 boots; no nvidia-smi skips

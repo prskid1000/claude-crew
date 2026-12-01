@@ -29,24 +29,22 @@ For kitty / the coordinator (`localEnv`, owner verbs); any agent puzzled by a NO
 - `envs.<env>.lanes` { max, portStep 100 }: env copies, each its own state, controller, train, dirs.
 - Lane 1 = `<env>`, lane k = `<env><k>` (laneIds: "Names"), all derived alike: ports of services the env runs + (k-1) x portStep; in every string
   `{lane}` ('' / k), `{port:<svc>}` and `:<old port>` follow.
-- `envs.<lane id>` (or an older id) keys override that lane (its own DB service: `db.port` follows its port); env file `<env>.env`, then
-  `<env><k>.env`.
+- `envs.<lane id>` (or an older id) overrides that lane (own DB service: `db.port` follows); env files `<env>.env`, `<env><k>.env`.
 - `-Env <env>` (deploy, use, task) = the agent's lane, else the least busy warm lane (services up or a train; shared when
   busy; a deploy skips one others lease for a free one with room); a cold one opens when warm queue wait reaches
   `localEnv.lanes.openAfterMinutes` (learned) and free RAM minus the keep-free floor holds its services; `-Env <lane id>` /
   `-Lane <k>` opens or pins one; owner verbs: the named lane. An extra lane's services stop unheld past `idle.graceMinutes` (>= 3 start times). `status`: `lanes open
   N of M (why)`. Same layers: no target move (`refresh`).
 - API calls: `pokey.ps1 api -Target <target>-<bird>` (`-falcon` = lane 1). Seed: `{bird}` in the env's seed file (`-Target local-shop-{bird}`).
-- `envy.ps1 sql`: `SHOW COLUMNS FROM <table>` first (an `Unknown column` was guessed).
+- `envy.ps1 sql`: `SHOW COLUMNS FROM <table>` first (no guessed columns).
 - `services[].init` { cmd, creates, timeoutSec, donor }: runs before a start while `creates` is missing (a lane's own data
   copy); `donor` (a lane id) must be a clean baseline (db.md).
-- A lane's own DB service (port = `db.port`) down: marks wait for its start; db checks, pool, mark expiry and the temp watchdog rest.
-  A train starts it for its DB steps and keeps it up.
+- A lane's own DB (`db.port`) down: marks wait for it; db checks, pool, mark expiry, temp watchdog rest; a train starts it for DB steps, keeps it up.
 - A new release staged for a service in start backoff resets it, like `restart`.
+- `services[].sharedFiles` (read-only paths): one hard-linked copy per blob, never checked out in lanes.
 - `services[].shareBuild` true (a build reading no per-lane value): another lane's copy of the same inputs + config, no build.
-- `services[].shareCheckBuild` (unset: on for a Maven `package` build without `prepare` or build `env`; true / false): a
-  `crafty.ps1 check -Step build` jar of the same clean tree, service folder and -P / -D flags is staged, no build (a
-  Spring Boot check skips the repackage: never).
+- `services[].shareCheckBuild` (true / false; unset: on for Maven `package` without `prepare` or build `env`): a `crafty.ps1
+  check -Step build` jar of the same clean tree, folder and -P / -D flags is staged, no build (never Spring Boot: no repackage).
 
 ## Lane service standard
 Every local-env service follows it; `doctor` checks (`adapters/lane-standard.ps1`, rows WARN;
