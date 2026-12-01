@@ -18,7 +18,7 @@ An item ticks only when done: its MRs merged, no open fix-round MR naming it, no
 an area not delivered); else unticked with ' · <reason>'; checklists are pruned of stale kit lines and repeats.
 Every subtask closed: the rollup closes the parent, one comment links the subtasks; a reopened parent rolls up again.
 No read while nothing local changed and track.rollupMinutes (30) has not passed: an unchanged run makes 0 calls.
-Sections: L26 triage · L75 render · L147 rollup · L260 items · L314 mrlinks · L339 close
+Sections: L26 triage · L75 render · L147 rollup · L260 items · L314 mrlinks · L341 close
 Exit codes: 0 ok · 1 no item table in -From · 2 usage.
 #>
 #Requires -Version 7
@@ -318,7 +318,9 @@ function Format-KitTaskMrLine($Refs) {
 function Update-KitTaskMrLinks([string]$Task, [switch]$DryRun) {
   $refs = @(Get-KitTrackRefs (Read-KitTracking).tasks[$Task].mrs); if (-not $refs.Count) { return '' }
   Clear-TrackerMemo $Task; $t = Get-TrackerTask $Task; if (-not $t.name) { return "MRLINKS ${Task}: tracker read failed, nothing written" }
-  $d = "$($t.description)" -replace "`r`n", "`n"; $nd = Set-KitDescSection $d 'mrs' (Format-KitTaskMrLine $refs); if ($nd -eq $d) { return '' }
+  $d = "$($t.description)" -replace "`r`n", "`n"; $ln = Format-KitTaskMrLine $refs
+  if ($d -match '<!-- kit:mrs -->' -and $d.Contains("`n$ln`n")) { return '' }   # already there (a tracker re-renders the rest, e.g. ClickUp escapes the marker: \<!--)
+  $nd = Set-KitDescSection $d 'mrs' $ln; if ($nd -eq $d) { return '' }
   if ($DryRun) { return "MRLINKS ${Task}: would link $($refs -join ', ')" }
   try { $null = Set-TrackerDescription $Task $nd -Resolved; "MRLINKS ${Task}: $($refs -join ', ')" } catch { "MRLINKS ${Task}: FAILED $("$_".Split("`n")[0])" }
 }
