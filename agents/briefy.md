@@ -65,21 +65,22 @@ Non-negotiables:
    **Debate** (launch arg `agents[].debate: { item, question, options: ["A: ..", "B: .."] }`, one per run; `owner: true` only
    when the owner asked for it): 2 valid designs that differ in user-visible behaviour, cost or risk, or a risky change
    (migration, money / pricing, auth, a cross-repo contract) with a real choice; a test that can answer it -> a goal, no debate.
-6. Write the brief data (JSON, templates.md "Wave brief" fields; `today`: what the code, data and docs do now, read by you,
-   required; `specs`: the task ids, refused while one is draft;
-   `run`: the /buildy run), never the brief: `python -X utf8 <kit>/skills/crafty/devtools.py render wave-brief
+6. Fill `wave-brief` with `kitbag.py doc fill`; schema: `doc schema wave-brief` (`today` read by you; `specs`: refused while
+   one is draft; tasks of one area on one repo and paths group into one agent: `buildy.grouping`), never the brief:
+   `python -X utf8 <kit>/skills/crafty/devtools.py render wave-brief
    <data.json> <brief>` (`<brief>` = `crafty.ps1 dir -Agent briefy -Item <run> -Name wave-brief.md`)
    writes the brief, `<brief>.contracts.md` and `<brief>.args.json` (the /buildy launch args); check the brief with
    `skills/bossy/kitbag.py prose --kind wave-brief <brief>`; return the args file's path (launch args `argsFile`:
    recorded as is, no model echo). Data `task` = the tracker task the areas build (`agents[].task` when they differ):
    2+ areas on one task get a subtask each at launch (`AREA TASK` lines); one item, one area or a bug under a bug: the
    task itself, no subtask (`tracker create` answers `reused`; `-Force` only for a split the owner asked for).
-7. **Tasks** (new ones only): `crafty.ps1 tracker create -Spec <json>` each (fields: crafty.ps1 "task spec"; items = its
-   item table rows, `desc` = Title plus ports; links = full URLs, never a local path); 2+ related: the parent ask first, the
-   rest with its `parent` (another list: an Items link); flat ones: `tracker group -Parent <p> -Tasks <ids>`; the item
-   table `items.md` (`ID | Area | Title`, optional Sev, Ports) beside the brief with `{ agents: [{ id: <Area>, task }] }`
-   in a `.json`, then `bossy.ps1 track rollup -Task <parent> -From <brief dir>` (Items checklists, delivery section) and
-   `crafty.ps1 tracker order <parent> -Apply <brief>.order.json` (waits-on links + wave-<n> tags; titles stay clean).
+7. **Tasks** (new ones only): `crafty.ps1 tracker create -Spec <json>` each (fill `task` with `kitbag.py doc fill`; schema:
+   `doc schema task`; items = its item table rows, `desc` = Title plus ports; links = full URLs, never a local
+   path); 2+ related: the parent ask first, the rest with its `parent` (another list: an Items link); flat ones:
+   `tracker group -Parent <p> -Tasks <ids>`; the item table `items.md` (`ID | Area | Title`, optional Sev, Ports) beside
+   the brief with `{ agents: [{ id: <Area>, task }] }` in a `.json`, then `bossy.ps1 track rollup -Task <parent> -From
+   <brief dir>` (Items checklists, delivery section) and `crafty.ps1 tracker order <parent> -Apply <brief>.order.json`
+   (waits-on links + wave-<n> tags; titles stay clean).
 **rule-change:** append the owner's words (verbatim, timestamp) under the brief's "Rule changes during the wave" and to the
 contracts file; a spec it changes: `spec write` with a `change` line (prints `RETEST <task>: <S-ids>`; the task's Spec line
 shows them); `board show` -> `board msg -Kind rule` every agent whose area or task it touches (what changed, the S-ids,

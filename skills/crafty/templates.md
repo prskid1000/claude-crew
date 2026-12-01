@@ -51,13 +51,12 @@ Markdown: commands, paths, class names, config keys and ids in `backticks` (mono
 | final-report | an agent's last reply | the "Final reports" JSON of its role (`render final-report`) | 200w 25sw | link |
 | owner-message | coordinator -> owner | result first, then the ask / next step | 150w 25sw 8b | — |
 ## Wave brief
-Rendered (`devtools.py render wave-brief <spec.json> <brief.md>` + `.contracts.md` `.args.json` `.order.json`). Spec: `{ name, date?,
-today (what exists now, read first; refused without), items, decisions, localEnv, testEnv, kitDir, repos: [{ repo, checkout, target, linkFrom, migrations }], agents: [{ id (ask-prompts), items, area, paths (globs),
-repos, migrationRange, services, complex, note?, dependsOn?, migrations?, model?, effort?, debate?, task? }], task?, overlaps, branch, tracker,
-contracts: [{ name, type, producer, consumers, order, compatible }], openQuestions: [{ question, blocks, answers }], mandate, mode,
-holdMerge?, wave? }`.
+Fill `wave-brief` with `kitbag.py doc fill`; schema: `doc schema wave-brief` (`today`: what exists now, read first); then
+`devtools.py render wave-brief <spec.json> <brief.md>` (+ `.contracts.md` `.args.json` `.order.json`).
 Split (owner 2026-11-25): areas only for disjoint files that run in parallel, else one item and one MR per repo per task; render
-refuses two areas sharing a glob (unless `overlaps` names it) and a same-repo `dependsOn` chain on one task.
+refuses two areas sharing a glob (unless `overlaps` names it) and a same-repo `dependsOn` chain on one task. Grouping (owner
+2026-12-01, `buildy.grouping: area`): areas of several tasks on the same repo and paths become one agent, one MR per repo for
+all of them (`tasks`); `shipAlone: true` or `grouping: task` keeps them apart.
 
 ## buildy.js args
 `.args.json` (render writes it; unknown keys refused): `brief` (required), `agents[]` (the spec's, no repos / migrationRange /
@@ -94,53 +93,29 @@ Open: worktrees, leases, pending decisions, Notes). The next agent joins with th
 `<run>.resume.md`: per area, done (skip) / missing (run) steps, MRs, tracker, doc.
 
 ## Test cases (goals file, AI doc, human doc)
-devy writes ONE spec per task (crafty step 4), never the three docs: `devtools.py cases add <task> <spec.json>` (merged by id),
-each loop round `cases result <task> <id> PASS|FAIL|NOT_TESTED_LOCAL <file>=<evidence link> ...` (the link reads as its type: json, screenshot, log) + `cases round <task> --fix <sha>
+devy writes ONE spec per task (crafty step 4), never the three docs: fill `cases-goals` with `kitbag.py doc fill`; schema:
+`doc schema cases-goals`; then `devtools.py cases add <task> <spec.json>` (merged by id), each loop round `cases result <task> <id>
+PASS|FAIL|NOT_TESTED_LOCAL <file>=<evidence link> ...` (the link reads as its type: json, screenshot, log) + `cases round <task> --fix <sha>
 --bugs "<what>"`; `cases render <task> goals|ai|human` prints the file (goals: local, never published). Publish: `devtools.py doc
 "<title>" cases --key <task>:testing-ai --label "round <n>"` each round; after the loop PASS `devtools.py finish <task> cases
 review --ai cases`.
-```json
-{ "title": "", "change": "<one line, user terms>", "repos": ["<refs>"], "env": "<env> r<n>", "services": "<leased>", "setup": "<data via the API, prefixed; cleanup>",
-  "data": "", "repro": "<bugs: steps, logs, DB state>", "plan": { "unit": "", "regression": "", "api": "", "ui": "", "run": "" }, "matrix": "<qa.matrix line>",
-  "impact": { "logic": "<what changes, why it is so: log / blame, tests>", "callers": ["<symbol> <- <consumers>"], "renders": [{ "item": "<screen / record type / state>", "result": "<case PASS | excluded: why>" }], "path": "<UI -> API -> DB / AI -> UI>" },
-  "checks": [{ "id": "T1", "channel": "ui|api|job|ai", "mobile": false, "area": "<screen>", "steps": "1. <click / type> 2. ...", "expected": "<exact text on screen>", "noUi": "<job: where its effect shows>", "guard": "<ai: unit test>", "preverify": "<staging link>", "waiver": "<decision id>" }],
-  "qualities": [{ "id": "Q1", "goal": "<'prominent', '< 10 s'>", "how": "<contrast(), 5 timings>", "rule": "<p95 <= 10 s>" }], "unchanged": [{ "id": "U1", "goal": "" }],
-  "cases": [{ "id": "A1", "type": "positive|negative|edge|regression|repro", "check": "T1", "steps": "<API call + payload / screen, selector>", "expected": "", "result": "", "evidence": ["<link>"], "viewport": "", "hit": "" }],
-  "switches": [{ "setting": "", "where": "", "value": "" }], "outOfScope": [{ "item": "", "why": "" }], "tasks": "", "environment": "", "logins": "<keys>", "testData": "", "whatChanged": "" }
-```
 Rules (what the gates judge): `testing.md` "Impact map", "Proof", "Test cases".
 
 ## MR spec (title, body, commit)
-One spec renders the MR title (`mrTitleFormat`), body (Summary, Changes, How tested table, Risks, Links) and the commit
-(`commitFormat` subject + change bullets + trailers): `devtools.py mr <wt> --spec mr.json`, `crafty.ps1 wt commit -Dir <wt>
--Spec mr.json`; `devtools.py render mr-title|mr-body|commit mr.json` reads it first. Local env row: the loop checkpoint
-(`checkpoint -Step loop -Evidence`) unless `localEnv`; testing doc lines: `devtools.py finish` (`builtin:testingDocs`: merge refuses without).
-Limits (`devtools.py mr` refuses more): body 260 words, **max 3 bullets per section** (`changes` 3; `risks` 1, +
-`limits` + `afterDeploy`; Links 9), Summary 40 words; title 90 chars; commit subject 72 chars, lines 100 chars.
-```json
-{ "task": "<id>", "type": "feat|fix|refactor", "scope": "", "change": "<subject>", "code": "<item code>", "repo": "", "summary": "<one-line goal and outcome>",
-  "changes": [{ "text": "<behaviour change, user terms>", "technical": "<files / endpoints / migrations>" }],
-  "checksRun": [{ "name": "check quick | tests <names> | migrations", "result": "PASS" }], "notRun": "<what, why>", "ui": "<spec or screenshot link>",
-  "pureLogic": "<spec file>", "regression": "<test> red before, green after; untested changed methods", "risks": [{ "text": "<deferred item — reason>" }],
-  "limits": "", "afterDeploy": "<settings / data>", "siblings": ["<refs, producers first>"], "trailers": ["<org / harness trailer lines>"] }
-```
+Fill `mr-body` with `kitbag.py doc fill`; schema: `doc schema mr-body`: one spec renders the MR title (`mrTitleFormat`), body
+(Summary, Changes, How tested table, Risks, Links) and the commit (`commitFormat` subject + change bullets + trailers):
+`devtools.py mr <wt> --spec mr.json`, `crafty.ps1 wt commit -Dir <wt> -Spec mr.json`; `devtools.py render mr-title|mr-body|commit
+mr.json` reads it first. Local env row: the loop checkpoint (`checkpoint -Step loop -Evidence`) unless `localEnv`; testing doc
+lines: `devtools.py finish` (`builtin:testingDocs`: merge refuses without). `devtools.py mr` refuses over the caps (the schema's;
+title 90 chars, commit subject 72, lines 100, body 260 words, Links 9).
 
 ## Comment refs
 MR and task refs in a comment or MR body: full URLs (MR: `[repo!n](<url>)`, host `mr.url`). Kit comments: one per kind,
 edited (QA result: MR URLs in Items; doc links: crafty "Tracker").
 
 ## Decision request
-`bossy.ps1 decide ask` writes it to the contracts file; structured options feed the question tools (bossy E4).
-```markdown
-## DECISION NEEDED <id> (<agent>, item <item>)
-**Question:** <which behaviour / design / data handling / migration strategy / UX>
-**Blocking:** yes: item <item> waits (`-Fyi`: no)
-| Option | Choice | Trade-off |
-|---|---|---|
-| A (recommended) | <label> | <trade-off> |
-**Recommended:** <A, one line why>
-**Answer:** pending
-```
+`bossy.ps1 decide ask` writes it to the contracts file (`formats/decision-request.json`: DECISION NEEDED head, Question,
+Blocking, Option / Choice / Trade-off table, Recommended, Answer); structured options feed the question tools (bossy E4).
 
 ## Final reports (one JSON shape per crew member, <= 200 words)
 The last reply is at most 10 lines, then one fenced `json` block, `role` first; the coordinator reads it with `devtools.py render final-report <file>`.

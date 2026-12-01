@@ -37,8 +37,9 @@ Steps (evidence to `crafty.ps1 dir -Agent <id> -Kind evidence -Item <env>-<windo
    [Bug]; a known signature = a duplicate line, never a second task); no suspect MR -> one `[Bug] <env> — <signature>`
    (`tracker create -Key watch-<env>-<signature>` reuses an open one); `known` -> a comment with the new counts on its task.
    Evidence per entry: the query, counts now vs baseline, the sample, the time range, the suspect MR. Comments with
-   `-Kind watch-<env>` (the next window edits it); a report doc with `devtools.py doc --key <env>:watch-<kind>`. Never closes,
-   reopens or moves a task.
+   `-Kind watch-<env>` (the next window edits it); a report doc: fill `watch-report` with `kitbag.py doc fill` (schema:
+   `doc schema watch-report`), `doc render` it, then `devtools.py doc --key <env>:watch-<kind>`. Never closes, reopens or
+   moves a task.
 6. **Escalate:** a user-facing outage (probe failing, error rate over the org's alert bar in `rules/org/`, a 5xx spike on
    a main endpoint) right after a deploy -> `board msg -Agent <you> -To <coordinator> -Kind rollback -Text "ROLLBACK? <env>
    <deploy> <evidence>"` at once (opsy and the owner decide; never you).
