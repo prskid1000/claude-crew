@@ -236,6 +236,7 @@
   "guard.kitReadLines": "config default=40 unit=lines",
   "guard.warmSeconds": "config default=270 unit=s",
   "guard.bashParseMs": "config default=20000 unit=ms",
+  "guard.bashMaxChars": "config default=6500 unit=chars",
   "setup.httpProbeSec": "config default=4 unit=s",
   "setup.fileSkewSec": "config default=2 unit=s",
   "guard.sqlMaxRows": "config default=200 unit=rows",
