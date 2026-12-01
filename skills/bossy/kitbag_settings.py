@@ -19,7 +19,7 @@ org (org/kit.org.json, committed and pushed to the org repo's origin on gitHost,
 Each write: a lock, a .bak copy (bak_name; org: git is the backup), the key set in place (order, _readme, indent kept), an atomic
 replace, one params-changes line (at, key, ctx, from, to, why, who, via). Learned tunables also: bossy.ps1 param pin|unpin|reset.
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L27 catalog · L212 rows · L332 check · L377 write
+Sections: L28 catalog · L221 rows · L345 check · L390 write
 """
 import datetime, json, os, re, sys
 import os.path as osp

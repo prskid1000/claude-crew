@@ -2,7 +2,7 @@
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
 Sections: L12 paths · L98 state · L179 config · L310 OS · L519 leases · L963 status · L1159 tracker · L1482 prior ·
-  L1501 ask bugs · L1708 git-host · L1913 kitlog · L2025 params · L2336 entry-scripts
+  L1501 ask bugs · L1708 git-host · L1913 kitlog · L2025 params · L2319 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
