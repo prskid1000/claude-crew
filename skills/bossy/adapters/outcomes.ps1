@@ -9,7 +9,7 @@ Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
 Sections: L15 outcomes · L126 summary · L296 patterns · L333 rules · L465 retro due · L476 tidy · L580 collisions ·
-  L598 decisions · L648 run end · L698 decision loops · L815 params
+  L598 decisions · L648 run end · L698 decision loops · L846 params
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
