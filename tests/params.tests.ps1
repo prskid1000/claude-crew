@@ -264,6 +264,15 @@ $gpR = & { . $O; $__cfg = '{"process":{"gates":{"promote":"builtin:nosuch"}},"st
 Expect "steps.policy.<gate>: warn passes with WARN, off skips, block refuses: PowerShell and Python ($gpR / $($stepPy -match '^gate:'))" ($gpR -eq 'gate:True|True|off|False' -and $stepPy -contains 'gate:True|True|off|False')
 $trR = & { . $O; $__cfg = '{"steps":{"tracker":{"review":"off","inTest":"off"}}}' | ConvertFrom-Json; "$(Test-TrackerStatusOff review)|$(Test-TrackerStatusOff inTest)|$(Test-TrackerStatusOff closed)" }
 Expect "steps.tracker.<role> off skips the status write; inTest is class c ($trR)" ($trR -eq 'True|False|False')
+# settings writer (kitbag_settings.py): set in place (other keys and order kept), a backup, one params-changes line; refusals; byKind; reset
+$swKb = Join-Path $k 'skills/bossy/kitbag.py'; $swCf = Join-Path $k 'skills/crafty/kit.local.json'; $swKeys0 = @((Get-Content $swCf -Raw | ConvertFrom-Json).PSObject.Properties.Name)
+$swA = & $py -X utf8 $swKb settings set steps.buildy.debate off --why t 2>&1; $swB = & $py -X utf8 $swKb settings set steps.buildy.review advisory 2>&1; $swBc = $LASTEXITCODE
+$swC = & $py -X utf8 $swKb settings set steps.buildy.review advisory --via ui 2>&1; $swD = & $py -X utf8 $swKb settings set steps.buildy.fix.rounds 9 2>&1; $swDc = $LASTEXITCODE
+$swE = & $py -X utf8 $swKb settings set steps.buildy.local.rounds 0 --kind doc 2>&1; $swJ = Get-Content $swCf -Raw | ConvertFrom-Json
+$swF = & $py -X utf8 $swKb settings reset steps.buildy.debate 2>&1; $swJ2 = Get-Content $swCf -Raw | ConvertFrom-Json; $swLog = & { . $O; @(Get-Content (Get-KitPath params-changes) -ErrorAction SilentlyContinue | Where-Object { $_ -match 'steps.buildy' }) }
+Expect "settings set / reset: written in place, keys kept, backup, log; class b advisory needs a word (ui = owner), a bad value refused ($swA | $swB | $swD | $swF)" (
+  $swJ.steps.buildy.debate -eq 'off' -and $swJ.steps.buildy.review -eq 'advisory' -and $swBc -eq 0 -and $swDc -eq 1 -and $swJ.steps.byKind.doc.'steps.buildy.local.rounds' -eq 0 -and
+  $null -eq $swJ2.steps.buildy.debate -and (@($swKeys0 | Where-Object { $_ -notin @($swJ2.PSObject.Properties.Name) }).Count -eq 0) -and @(Get-ChildItem "$swCf.bak-*").Count -ge 1 -and $swLog.Count -ge 3)
 Expect "steps: PowerShell and Python resolvers pass every vector (failed: $($stepPs -join ', ') / $($stepPy -match '^vec:'))" (-not $stepPs.Count -and $stepPy -contains 'vec:')
 Expect "steps lint: an unregistered read, a registered key no reader names ($($stepPy -match '^lint:'))" ($stepPy -contains 'lint:STEP-UNREAD skills/bossy/steps.registry.json|STEP-UNREG a.ps1:1')
 # journal (moved from bossy.tests for its cap)

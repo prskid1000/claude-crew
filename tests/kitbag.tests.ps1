@@ -223,6 +223,40 @@ Remove-Item Env:KIT_TRACKER_TYPE
 $kbLines = [IO.File]::ReadAllLines($PSCommandPath); $kbRm = [array]::FindLastIndex($kbLines, [Predicate[string]] { param($l) $l -match '^Remove-TestKit \$k' })
 $kbLate = @($kbLines[($kbRm + 1)..($kbLines.Count - 1)] | Where-Object { $_ -match '\(Kd\)|\$k\b' -and $_ -notmatch '^\s*#|kbLines' })
 Expect "kitbag area: nothing uses Kd or `$k after Remove-TestKit ($($kbLate.Count))" ($kbRm -gt 0 -and -not $kbLate.Count)
+# document engine (kitbag_docs.py): tests/docs-vectors.json (conditions, placeholders, block types md / html, detail, relevance, merge, validation,
+# schema, test strategies); doc check: every formats/<kind>.json fixture renders to its goldens, no empty heading, more detail never drops a block
+$docRunPy = @'
+import json, sys
+sys.path.insert(0, sys.argv[1] + '/skills/bossy'); import kitbag as kb
+m, v, bad = kb.plugin('docs'), json.load(open(sys.argv[2], encoding='utf-8')), []
+for e, data, want in v['cond']:
+    if m.cond(e, data) != want: bad.append(f'cond {e}')
+for t, data, want in v['fill']:
+    if m.fill(t, data, {'ok': 'Fine'}) != want: bad.append(f'fill {t}')
+d = v['def']
+for c in v['render']:
+    got = m.render('t', c['data'], c['as'], c['detail'], d=d)
+    if got != c['want']: bad.append(f'render {c["name"]}: {got!r}')
+for c in v['merge']:
+    if m.merge_existing('t', c['existing'], c['rendered'], c['origin'], c.get('mode')) != c['want']: bad.append(f'merge {c["name"]}')
+for old, new, org, mode, want in v['title']:
+    if m.merge_title(old, new, org, mode) != want: bad.append(f'title {mode}')
+for c in v['validate']:
+    if (got := m.validate(d, c['data'], c['detail'])) != c['want']: bad.append(f'validate {got}')
+for c in v['schema']:
+    if (got := sorted(f['field'] for f in m.schema(d, c['detail'], c['data']))) != c['want']: bad.append(f'schema {c["detail"]} {got}')
+txt = m.render('t', {'name': 'x'}, 'markdown', 50, d={**d, 'dataMarker': True})
+if m.read_doc(txt) != {'name': 'x'}: bad.append('read_doc')
+for c in v['testplan']:
+    pl = m.test_plan(c['data'], c['strategy'], c['detail'])
+    if [x['type'] for x in pl['checks']] != c['types'] or [x['target'] for x in pl['checks']] != c['targets'] or len(pl['skipped']) != c['skipped'] or not all(pl['coverage'].values()) and c['strategy'] != 'regression':
+        bad.append(f'testplan {c["name"]}: {pl}')
+print('docs:' + ' / '.join(bad))
+print('check:' + ' / '.join(m.check_defs(sys.argv[1])))
+'@
+$docRunFile = Join-Path (Kd) 'docvec.py'; Set-Content $docRunFile $docRunPy; $docRun = @(& $py -X utf8 $docRunFile $src (Join-Path $PSScriptRoot 'docs-vectors.json') 2>&1 | ForEach-Object { "$_" })
+Expect "doc engine: every vector ($($docRun -match '^docs:'))" ($docRun -contains 'docs:')
+Expect "doc check: definitions, fixtures, goldens ($($docRun -match '^check:'))" ($docRun -contains 'check:')
 Remove-TestKit $k
 $hk = -join @('.githooks/pre-commit', '.githooks/post-merge' | ForEach-Object { [IO.File]::ReadAllText((Join-Path $src $_)) }) + [IO.File]::ReadAllText((Join-Path $src 'skills/bossy/adapters/kit-admin.ps1')) + [IO.File]::ReadAllText((Join-Path $src 'settings.json'))
 Expect 'hooks and health no longer build the kit map or README graph (flow --html is on demand)' ($hk -notmatch 'kitbag(\.py)?"? flow|flow --readme|"-Flow"' -and -not (Test-Path (Join-Path $src '.github/workflows/pages.yml')))

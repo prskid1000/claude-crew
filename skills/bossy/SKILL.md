@@ -18,7 +18,7 @@ description: "Load when: you are the main session routed here: launching or supe
 | `params.registry.json`, `steps.registry.json` | a tunable (`param show`) or a step / policy switch is added or changed |
 | `adapters/*.ps1` | dot-sourced by bossy.ps1 |
 | `<kit>/.githooks/pre-commit`, `<kit>/.githooks/pre-push`, `<kit>/.githooks/post-merge`, `<kit>/.githooks/post-rewrite` | K3: run by git (`bossy.ps1 setup` sets core.hooksPath) |
-| `kitbag.py` (+ the `kitbag_*.py` it loads, `lint-vocab.json` its ARCH-* words), `<kit>/README.md`, `<kit>/tests/kit-tests.ps1` | K1-K3 (the `kitty` agent runs them); E14: README "Rule examples" |
+| `kitbag.py` (+ its `kitbag_*.py`, `lint-vocab.json`), `formats/*.json`, `formats/tests/*.json`, `<kit>/README.md`, `<kit>/tests/kit-tests.ps1` | K1-K3 (`kitty`); E14: README "Rule examples" |
 | `kit-admin.md`, `<kit>/SETUP.md` | K1-K3: `kitty` step 0, `revy` kind kit; SETUP.md: `kitty` setup |
 | `deploys.md` | E5: `opsy` deploy steps |
 

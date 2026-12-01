@@ -30,7 +30,7 @@
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L48 config · L103 run · L191 tracker · L377 process · L597 git host · L670 scope · L777 MR · L996 merge · L1329 docs ·
-  L1563 publish · L2131 render · L2718 spec · L3261 plugins · L3275 selftest · L4016 CLI
+  L1563 publish · L2131 render · L2712 spec · L3255 plugins · L3269 selftest · L4010 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -42,7 +42,7 @@ KIT = os.path.dirname(os.path.abspath(__file__))  # crafty skill folder
 KIT_DIR = os.path.dirname(os.path.dirname(KIT))   # the kit (.claude)
 os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # git probes never rewrite a repo's index (lib.ps1, kitbag.py too)
 sys.path.insert(0, os.path.join(KIT_DIR, 'skills', 'bossy'))
-from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, step   # shared
+from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, step, plugin   # shared
 
 
 # ---- config: kit.local.json (a kit worktree reads the main clone's), report adapters, plugin verbs
@@ -2585,13 +2585,7 @@ def render_report(s):
 
 
 def render_retro(s):
-    """The /tidy retro report (kit-report) from the judge's lists: Changed, Awaiting approval, Rejected tables."""
-    a, p, r = s.get('applied') or [], s.get('proposed') or [], s.get('rejected') or []
-    sec = lambda h, cols, keys, rows: [f'## {h}', _table(cols, [[x.get(k, '') for k in keys] for x in rows]) if rows else f'n/a — nothing {h.lower()}']
-    return '\n\n'.join([f'# Retro {s.get("date", "")}', f'**Result:** {len(a)} applied · {len(p)} awaiting approval · {len(r)} rejected']
-                         + sec('Changed', ['Change', 'File', 'Digest count'], ('change', 'file', 'count'), a)
-                         + sec('Awaiting approval', ['Proposal', 'Exact edit'], ('proposal', 'edit'), p)
-                         + sec('Rejected', ['Signal', 'Why'], ('signal', 'why'), r) + ([f'**Lint:** {s["lint"]}'] if s.get('lint') else [])) + '\n'
+    return plugin('docs').render('retro', s)   # skills/bossy/formats/retro.json
 
 
 def _oq(q):
