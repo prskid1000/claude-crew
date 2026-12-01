@@ -144,6 +144,16 @@ Set-Content -LiteralPath "$wd/brief3b.md" -Value ($w3Body -replace '(?m)^\*\*Tod
 Set-Content -LiteralPath "$wd/brief3c.md" -Value ($w3Body -replace '(?m)^\*\*Today:\*\*[^\r\n]*', '**Today:**') -Encoding utf8
 Expect "wave-brief: no today refused, nothing written; prose wave-brief needs the Today: line ($($w3.out))" ($w3.code -ne 0 -and $w3.out -match 'missing today' -and $w3Gone -and $w3Ok.code -eq 0 -and
   $w3Body -match '(?m)^\*\*Today:\*\* totals add VAT twice' -and (Test-Prose 'wave-brief' "$wd/brief3.md") -and -not (Test-Prose 'wave-brief' "$wd/brief3b.md") -and -not (Test-Prose 'wave-brief' "$wd/brief3c.md"))
+# buildy.grouping area (owner 2026-12-01): 3 tasks in one area -> 1 agent, 1 MR per repo; ship-alone and another path stay apart
+Set-JsonFile "$wd/wbg.json" @{ name = 'grouped'; today = 'orders and carts share OrderList.ts'; mandate = @('three tasks'); agents = @(
+    @{ id = 'orders-sort'; items = 'A1'; area = 'Orders'; repos = 'web'; paths = @('src/orders/**'); task = 'T1' }, @{ id = 'orders-filter'; items = 'B1'; area = 'Orders'; repos = 'web'; paths = @('src/orders/list/**'); task = 'T2' },
+    @{ id = 'orders-page'; items = 'C1'; area = 'Orders'; repos = 'web'; paths = @('src/orders/**'); task = 'T3'; dependsOn = @('orders-sort') }, @{ id = 'carts-total'; items = 'D1'; area = 'Carts'; repos = 'web'; paths = @('src/carts/**'); task = 'T4' },
+    @{ id = 'orders-solo'; items = 'E1'; area = 'Orders'; repos = 'web'; paths = @('src/orders/**'); task = 'T5'; shipAlone = $true; dependsOn = @('orders-page') }) }
+$wg = Dt render wave-brief "$wd/wbg.json" "$wd/wbg.md"; $ga = Get-Content -Raw "$wd/wbg.args.json" | ConvertFrom-Json -AsHashtable
+Expect "wave-brief grouping area: 3 tasks of one area = 1 agent (one MR per repo, tasks T1-T3, items joined, its own dependsOn dropped); another path and ship-alone stay ($($wg.code))" ($wg.code -eq 0 -and
+  @($ga.agents).Count -eq 3 -and "$(@($ga.agents[0].tasks) -join ',')" -eq 'T1,T2,T3' -and $ga.agents[0].items -eq 'A1, B1, C1' -and -not $ga.agents[0].dependsOn -and $ga.agents[2].shipAlone -eq $true)
+Set-JsonFile "$wd/wbt.json" ((Get-Content -Raw "$wd/wbg.json" | ConvertFrom-Json -AsHashtable) + @{ grouping = 'task' }); $wt2 = Dt render wave-brief "$wd/wbt.json" "$wd/wbt.md"
+Expect "wave-brief grouping task: each task keeps its area (refused: they share src/orders; $($wt2.code))" ($wt2.code -ne 0 -and $wt2.out -match 'share')
 
 # ---- interview questions in plain words (decide ask): today + why, each option's effect, a default; the bare ask kept for rules
 $O = Join-Path $k 'skills/bossy/bossy.ps1'

@@ -36,5 +36,30 @@
   { "id": "findings", "type": "text", "title": "Findings (rechy)", "gate": true, "text": "n/a — no spike yet (the Spike phase appends here)" },
   { "id": "changes", "type": "text", "title": "Rule changes during the wave (newest last)", "gate": true, "text": "n/a — none yet (appended during the wave)" }
  ],
- "destinations": ["file"]
+ "destinations": ["file"],
+ "input": { "via": "devtools.py render wave-brief {file} <brief.md> (+ .contracts.md .args.json .order.json)",
+  "fields": {
+   "name": {"type": "string", "required": true},
+   "run": {"type": "string"},
+   "date": {"type": "string"},
+   "today": { "doc": "what the code, data and docs do now (read first; refused without)", "type": "text", "required": true},
+   "items": {"type": "any"},
+   "decisions": {"type": "any"},
+   "localEnv": {"type": "string"},
+   "testEnv": {"type": "string"},
+   "kitDir": {"type": "string"},
+   "task": {"type": "string"},
+   "overlaps": {"type": "any"},
+   "branch": {"type": "string"},
+   "tracker": {"type": "string"},
+   "repos": {"type": "list", "of": {"repo": {"type": "string", "required": true}, "checkout": {"type": "string"}, "target": {"type": "string"}, "linkFrom": {"type": "string"}, "migrations": {"type": "string"}}},
+   "agents": { "doc": "id <feature>-<topic>; paths: globs", "type": "list", "required": true, "of": {"id": {"type": "string", "required": true}, "items": {"type": "string", "required": true}, "area": {"type": "string"}, "paths": {"type": "list"}, "repos": {"type": "list"}, "migrationRange": {"type": "string"}, "services": {"type": "string"}, "complex": {"type": "bool"}, "note": {"type": "text"}, "dependsOn": {"type": "list"}, "migrations": {"type": "bool"}, "model": {"type": "string"}, "effort": {"type": "string"}, "debate": {"type": "object"}, "task": {"type": "string"}}},
+   "contracts": {"type": "list", "of": {"name": {"type": "string"}, "type": {"type": "string"}, "producer": {"type": "string"}, "consumers": {"type": "list"}, "order": {"type": "string"}, "compatible": {"type": "bool"}}},
+   "openQuestions": {"type": "list", "of": {"question": {"type": "text"}, "blocks": {"type": "string"}, "answers": {"type": "list"}}},
+   "mandate": {"type": "any"},
+   "mode": {"type": "string"},
+   "holdMerge": {"type": "bool"},
+   "wave": {"type": "string"},
+   "grouping": {"type": "enum", "enum": ["area", "task"], "doc": "buildy.grouping for this brief; agents[].shipAlone: true keeps one area apart"}
+  } }
 }

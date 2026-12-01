@@ -3,7 +3,7 @@
 
 ```powershell
 & $D wt sync -Dir <wt>; & $D check -Dir <wt>/<module>; python $P mr <wt> --spec mr.json --check; git -C <wt> push -u origin <branch>
-python $P mr <wt> --spec mr.json   # 6. MR (templates.md "MR spec"); after finish: again, both links
+python $P mr <wt> --spec mr.json   # 6. MR (doc schema mr-body); after finish: again
 python $P finish <task> cases review --ai cases   # human doc, links block, status; lists each MR's tester guide (an open one without: refused)
 python $P precheck <task> --dir <wt>   # before review (report done, a fix round): 0 problems; its fix per line
 #   7. merge: `steps.buildy.merge: mr-only` (ROUTER): never; task stays review, a person merges. Else inside /buildy the workflow merges (never you); one small change:
@@ -59,3 +59,4 @@ python $P merge <wt> <iid>   #    producers first; last line MERGED|SCHEDULED|WA
 - Merge results: the LAST line of `devtools.py merge` (MERGED / SCHEDULED / WAIT / CONFLICT / PIPELINE_FAILED / NOT_MERGED)
   is that MR's mergeState; merged=true ONLY for MERGED. WAIT: rerun about 2 minutes later (at most 3), except "waiting
   for producer <ref>": report WAIT. Others: say why.
+- `GROUPED TASKS`: one MR per repo; finish each.

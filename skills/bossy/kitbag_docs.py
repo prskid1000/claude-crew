@@ -1,8 +1,8 @@
 """kitbag_docs.py (plugin): the document engine. One definition per kind (skills/bossy/formats/<kind>.json); agents fill data,
 the engine renders it (owner 2026-12-01: generic formats, continuous detail, skipped sections, append-only on a person's text).
 
-  python -X utf8 skills/bossy/kitbag.py doc schema <kind> [--detail <0-100> | --level <preset>] [--data <json>]   # the fields that detail and the data need
-  python -X utf8 skills/bossy/kitbag.py doc fill <kind> [--json <file>] [--set key=value ...] [--out <data.json>]   # validate (one error per field), write the data
+  python -X utf8 skills/bossy/kitbag.py doc schema <kind> [--detail <0-100> | --level <preset>] [--data <json>] [--render]   # the fields an agent fills (input), else those detail and the data need
+  python -X utf8 skills/bossy/kitbag.py doc fill <kind> [--json <file>] [--set key=value ...] [--out <data.json>] [--render]   # validate (one error per field), write the data
   python -X utf8 skills/bossy/kitbag.py doc render <kind> --data <json> [--as markdown|html] [--detail n | --level p] [--skip b,..] [--add b,..]
       [--into <existing file> [--origin kit|person]] [--out <file>] [--to <destination> --id <ref>]
   python -X utf8 skills/bossy/kitbag.py doc read <kind> <file> [--fields a,b]   # the data a rendered doc carries (its kit:data marker) as JSON
@@ -16,14 +16,14 @@ required, of: {fields of a list item}}}, blocks [{id, type heading|text|table|li
 head (a literal head line), headGap, glue (the separator before it, in an each too), raw (columnsFrom cells as given), source, text, item, bullet, columns [{label, source | text}],
 when / needs (relevance), minDetail, words {min, max, curve linear|sqrt|step}, collapseBelow + collapse, empty hide | 'why: <text>',
 gate, off; each: blocks per source item, join, sep}], labels, detail {offset, min, max}, join, trim, end, markers, dataMarker,
-destinations, origin {title, body}. Overrides: kit.local.json formats.<kind> (blocks by id) and skills/bossy/formats.local/<kind>.json.
+destinations, origin {title, body}, input {fields, via} (what an agent fills, then the command that reads it: doc schema / fill use it; --render: the render data). Overrides: kit.local.json formats.<kind> (blocks by id) and skills/bossy/formats.local/<kind>.json.
 Conditions: `f` (non-empty) · `!f` · `f == v` · `f != v` · `count(f) > n` (> >= < <= ==) · `&&` · `||`. Placeholders: {{f}},
 {{f|default}}, {{label:k}}, {{count:f}}. Detail: --detail, else --level (docs.presets), else the data's complexity (docs.weights),
-plus the kind's offset, clamped to its min / max. A block shows when detail >= minDetail, its needs hold and its data is not empty;
+a data shape (docs.shapes: small compact, medium detailed, large full), plus the kind's offset, clamped to its min / max. A block shows when detail >= minDetail, its needs hold and its data is not empty;
 a gate block always shows (empty: its why). Existing text (--into): origin kit = replaced; origin person = untouched, the kit's
 region (<!-- kit:<kind> --> ... <!-- /kit:<kind> -->) updated in place or appended (formats.origin.body: append-blocks | comment-only | off).
 Exit codes: 0 ok · 1 invalid data / definition, a golden differs · 2 usage error.
-Sections: L31 model · L97 conditions · L157 detail · L208 render · L314 existing · L358 tests · L427 commands
+Sections: L31 model · L98 conditions · L158 detail · L211 render · L317 existing · L361 tests · L430 commands
 """
 import json, math, os, re, subprocess, sys
 import os.path as osp
@@ -31,6 +31,7 @@ import os.path as osp
 # ---- model: definitions, overrides, data
 FORMATS_DIR = 'skills/bossy/formats'
 PRESETS = {'compact': 15, 'detailed': 50, 'full': 85}   # docs.presets: a preset = its centre on the dial
+SHAPES = {'small': 'compact', 'medium': 'detailed', 'large': 'full'}   # docs.shapes: a task shape -> its preset (tracker -Shape, task spec shape)
 WEIGHTS = {'items': 6, 'areas': 15, 'repos': 15, 'files': 1, 'migrations': 25, 'risks': 20, 'decisions': 5, 'bump': 1}   # docs.weights
 BLOCK_TYPES = ('heading', 'text', 'table', 'list', 'checklist', 'kv', 'code', 'link', 'marker', 'each')
 FIELD_TYPES = ('string', 'text', 'number', 'scalar', 'bool', 'enum', 'list', 'object', 'any')
@@ -170,6 +171,8 @@ def step_conf(path):
 def detail_of(d, data, detail=None, level=None):
     """--detail, else the --level preset's centre, else the data's complexity; + the kind's offset, within its min / max."""
     presets = {**PRESETS, **(step_conf('docs.presets') or {})}
+    if detail is None and not level and (sh := str((data or {}).get('shape') or '')):
+        level = {**SHAPES, **(step_conf('docs.shapes') or {})}.get(sh)
     if detail is None and level:
         if level not in presets:
             raise SystemExit(f'--level {level}: one of {", ".join(presets)} (docs.presets)')
@@ -442,13 +445,14 @@ def schema(d, detail=100.0, data=None):
             | ({str(c.get('source') or '').split('.')[0] for c in b.get('columns') or []} if not b.get('source') else set())
         need |= {r for r in refs if r}
     f = d.get('fields') or {}
+    need = set(f) if d.get('open') else need   # an input: every field
     out = []
     for name, s in f.items():
         if name not in need and not s.get('required'):
             continue
         cap = scaled(s.get('max'), detail) if s.get('max') is not None else None
         out.append({'field': name, 'type': s.get('type', 'string'), **({'enum': s['enum']} if s.get('enum') else {}), **({'max': cap} if cap else {}),
-                    **({'required': True} if s.get('required') else {}), **({'of': list((s.get('of') or {}).keys())} if s.get('of') else {})})
+                    **({'required': True} if s.get('required') else {}), **({'of': list((s.get('of') or {}).keys())} if s.get('of') else {}), **({'doc': s['doc']} if s.get('doc') else {})})
     return out
 
 
@@ -490,7 +494,7 @@ def validate(d, data, detail=100.0):
     for name, s in (d.get('fields') or {}).items():
         chk(name, s, data.get(name), name)
     for k in data:
-        if k not in (d.get('fields') or {}) and k not in ('bump',):
+        if k not in (d.get('fields') or {}) and k not in ('bump',) and not d.get('open'):   # an input: its command may read more
             errs.append(f'{k}: not a field of {d.get("kind")} (doc schema {d.get("kind")})')
     return errs
 
@@ -532,9 +536,11 @@ def check_defs(kit=None, update=False):
                 cond(b.get('needs') or b.get('when'), {})
             except ValueError as e:
                 probs.append(f'{kind}.{b.get("id")}: {e}')
-        for name, s in (d.get('fields') or {}).items():
-            if s.get('type', 'string') not in FIELD_TYPES:
-                probs.append(f'{kind}.fields.{name}: type {s.get("type")!r}')
+        for where, fs in (('fields', d.get('fields')), ('input', (d.get('input') or {}).get('fields'))):
+            for name, s in (fs or {}).items():
+                for n2, s2 in [(name, s), *((f'{name}.{k}', v) for k, v in (s.get('of') or {}).items())]:
+                    if s2.get('type', 'string') not in FIELD_TYPES:
+                        probs.append(f'{kind}.{where}.{n2}: type {s2.get("type")!r}')
         fx_path = osp.join(kit or KIT_DIR, FORMATS_DIR, 'tests', f'{kind}.json')
         fx = load_json(fx_path)[0] if osp.isfile(fx_path) else None
         if not isinstance(fx, dict):
@@ -609,6 +615,8 @@ def cmd_doc(argv):
     if not d:
         print(f'doc: no definition {FORMATS_DIR}/{kind}.json (kinds: {", ".join(doc_kinds())})', file=sys.stderr)
         return 2
+    if verb in ('schema', 'fill') and d.get('input') and '--render' not in rest:   # the agent's form, not the render data
+        d = {'kind': kind, 'fields': d['input'].get('fields') or {}, 'open': True, 'via': d['input'].get('via', '')}
     det, lev = _detail_args(rest)
     load = lambda p: json.load(open(p, encoding='utf-8')) if p else {}
     if verb == 'schema':
@@ -618,10 +626,11 @@ def cmd_doc(argv):
         if '--json' in rest:
             print(json.dumps({'kind': kind, 'detail': dt, 'fields': sc}))
             return 0
-        print(f'{kind} at detail {dt:g}: fill with doc fill {kind} --set <field>=<value> (lists, objects: JSON)')   # one line per field: cheap for any model
+        print((f'{kind}: doc fill {kind} --json <f> --out <f>, then {d["via"]}' if d.get('open') else f'{kind} at detail {dt:g}: doc fill {kind} --set <field>=<value> (lists, objects: JSON)')
+              + '; * required, <=N words (a list: items), type string unless named')   # one short line per field: cheap for any model
         for f in sc:
-            print(' '.join([f['field'], f['type']] + ([f'max={f["max"]}'] if f.get('max') else []) + ([f'enum={"|".join(map(str, f["enum"]))}'] if f.get('enum') else [])
-                           + (['required'] if f.get('required') else []) + ([f'of={",".join(f["of"])}'] if f.get('of') else [])))
+            print(' '.join([f['field'] + ('*' if f.get('required') else '')] + ['|'.join(map(str, f['enum'])) if f.get('enum') else '' if f['type'] == 'string' else f['type']]
+                           + ([f'<={f["max"]}'] if f.get('max') else []) + ([f'{{{",".join(f["of"])}}}'] if f.get('of') else []) + ([f'# {f["doc"]}'] if f.get('doc') else [])).replace('  ', ' ').strip())
         return 0
     if verb == 'read':
         if len(rest) < 2:
@@ -668,4 +677,4 @@ def lint_hook(k, problems, flags):
 
 
 COMMANDS = {'doc': cmd_doc}
-ARGS = {'doc': ({'--update', '--json'}, {'--strategy', '--detail', '--level', '--data', '--json', '--set', '--out', '--as', '--skip', '--add', '--into', '--origin', '--fields', '--to', '--id'}, False)}
+ARGS = {'doc': ({'--update', '--json', '--render'}, {'--strategy', '--detail', '--level', '--data', '--json', '--set', '--out', '--as', '--skip', '--add', '--into', '--origin', '--fields', '--to', '--id'}, False)}

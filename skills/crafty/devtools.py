@@ -30,7 +30,7 @@
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L48 config · L104 run · L192 tracker · L378 process · L598 git host · L671 scope · L778 MR · L997 merge · L1330 docs ·
-  L1564 publish · L2132 render · L2727 spec · L3273 plugins · L3287 selftest · L4028 CLI
+  L1564 publish · L2132 render · L2733 spec · L3279 plugins · L3293 selftest · L4034 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -2612,6 +2612,7 @@ def _oq(q):
 def wave_ids(s):
     """Area ids say what the area covers (owner 2026-11-24): <feature>-<topic> (ask-prompts: AREA code + area text words; a tie
     -2), dependsOn and contract producers / consumers with them; a typed word id stays; numbered area-<AREA>[-n]: refused at render."""
+    s = grouped(s)
     if not naming_on():
         return s
     n, used, new = naming(), {a['id'] for a in s['agents']}, {}
@@ -2633,6 +2634,11 @@ def wave_ids(s):
     sub = lambda v: [sub(x) for x in v] if isinstance(v, list) else re.sub(r'[^,;\s]+', lambda m: new.get(m[0], m[0]), str(v)) if v else v
     return {**s, 'contracts': [{**c, 'producer': sub(c.get('producer')), 'consumers': sub(c.get('consumers'))} for c in s.get('contracts') or []], 'agents': [{**a, 'id': new.get(a['id'], a['id']), **({'dependsOn': [new.get(p, p) for p in a['dependsOn']]} if a.get('dependsOn') else {})}
                             for a in s['agents']]}
+
+
+def grouped(s):
+    """buildy.grouping (area: tasks of one area on the same repo and paths -> one agent, one MR per repo; the spec's grouping wins): precheck.py group_areas."""
+    return globals().get('group_areas', lambda x, m: x)(s, s.get('grouping') or step('buildy.grouping', CFG) or 'area')
 
 
 def run_label(s):
@@ -2708,7 +2714,7 @@ def wave_files(s, brief_path):
     """{path: text} beside the brief: <name>.contracts.md and <name>.args.json (/buildy launch args); same spec, no retyping."""
     stem, s = os.path.splitext(brief_path)[0], wave_ids(s)
     con = plugin('docs').render('contracts', contracts_data(s))
-    keep = ('id', 'items', 'area', 'paths', 'note', 'kind', 'complex', 'model', 'effort', 'dependsOn', 'migrations', 'branch', 'branches', 'debate', 'task')   # buildy's agent keys
+    keep = ('id', 'items', 'area', 'paths', 'note', 'kind', 'complex', 'model', 'effort', 'dependsOn', 'migrations', 'branch', 'branches', 'debate', 'task', 'tasks', 'shipAlone')   # buildy's agent keys
     if not s.get('run') and naming_on() and (n := naming()):   # buildy-<brief name words> (owner 2026-11-24), once per brief (a re-render keeps its args' run)
         old = ''
         with contextlib.suppress(OSError, ValueError, AttributeError), open(f'{stem}.args.json', encoding='utf-8') as fh:
@@ -3255,7 +3261,7 @@ def render_cmd(a):
     if a[0] == 'wave-brief' and (draft := [t for t in load_spec(a[1]).get('specs') or [] if not spec_rec(t).get('ready')]):   # Spec before build
         why = lambda t: f'retired: {r["retired"].get("reason")}' if (r := spec_rec(t)).get('retired') else 'not ready (devtools.py spec questions <task>)'
         raise SystemExit(f'wave-brief refused: spec of {"; ".join(f"{t} {why(t)}" for t in draft)}. Nothing was written.')
-    if a[0] == 'wave-brief' and (gaps := globals().get('area_gaps', lambda s: [])(load_spec(a[1]))):   # adapters/precheck.py: area ids, the split
+    if a[0] == 'wave-brief' and (gaps := globals().get('area_gaps', lambda s: [])(grouped(load_spec(a[1])))):   # adapters/precheck.py: area ids, the split
         raise SystemExit('wave-brief refused:\n' + '\n'.join(f'- {g}' for g in gaps) + '\nNothing was written.')
     txt = spec_text(a[1], a[0], add=con).rstrip('\n') + '\n'
     if len(a) > 2:   # an out file: written, its path printed

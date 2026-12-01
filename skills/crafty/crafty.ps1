@@ -1945,7 +1945,7 @@ function Use-KitLock([string]$Name, [string]$Holder, [string]$Dir = '', [double]
   }
 }
 # ---- task spec: agents pass facts (JSON), never task markdown; tracker create|update <id>|render -Spec <json> renders the
-# description (doc lines, tracker.taskTemplate sections), items `<code> · <desc> · <MR URLs>`, Decisions, parent items, any tracker. Spec: { kind: Feature|Bug|Chore, title, code (item code on the parent), parent, list,
+# description (doc lines, tracker.taskTemplate sections), items `<code> · <desc> · <MR URLs>`, Decisions, parent items, any tracker. Spec (doc schema task): { kind: Feature|Bug|Chore, shape, title, code (item code on the parent), parent, list,
 # assignee, priority, newTask, problem, goal, items: [{ code, desc, mrs: [full MR URLs], done }], acceptance: [..], links: [url |
 # { text, url }], docs: { <process.docs key>: url }, decisions: [{ id, question, answer, by, at }], subtasks: [{ code, desc }], waitsOn: [task ids], wave: '<n>' (task-items.ps1 order), proseOk }.
 # what a spec lacks (bug: name + problem), a link or MR no full URL
@@ -1974,7 +1974,7 @@ function ConvertTo-KitTaskData($Spec) {
     problem = "$($Spec.problem)".Trim(); goal = $(if ($Spec.goal) { "$($Spec.goal)".Trim() } else { '' })
     items = @(@($Spec.items) + @($Spec.subtasks) | Where-Object { $_.code } | ForEach-Object { Format-KitItemText "$($_.code)" "$($_.desc)" @() })
     acceptance = @($Spec.acceptance | Where-Object { $_ } | ForEach-Object { "$_" })
-    links = @($Spec.links | Where-Object { $_ } | ForEach-Object { if ($_ -is [Collections.IDictionary]) { "[$(if ($_.text) { $_.text } else { $_.url })]($($_.url))" } else { "$_" } }) }
+    links = @($Spec.links | Where-Object { $_ } | ForEach-Object { if ($_ -is [Collections.IDictionary]) { "[$(if ($_.text) { $_.text } else { $_.url })]($($_.url))" } else { "$_" } }); shape = "$($Spec.shape)" }   # shape: the docs preset (docs.shapes)
 }
 function Format-KitTaskText($Spec) { Format-KitDoc task (ConvertTo-KitTaskData $Spec) }
 # the rendered task: name, description, checklists (Items: items with MR URLs; Decisions: templates.md decisions)
@@ -2055,8 +2055,8 @@ function Invoke-Tracker {
   for ($__i = 0; $__i -lt $__trA.Count; $__i++) {
     $__a = [string]$__trA[$__i]
     if ($__a -match '^-(DryRun|Json|NoParent|ReplaceItems|Force|Unused)$') { $__trOpt[$Matches[1]] = $true }
-    elseif ($__a -match '^-(Type|List|Name|Description|Parent|Assignee|Priority|Text|File|Kind|ProseOk|Key|NewTask|Related|Task|Tasks|Add|Signature|Spec|Back|Deployed|Area|Product|Apply)$' -and $__i + 1 -lt $__trA.Count) { $__trOpt[$Matches[1]] = [string]$__trA[++$__i] }
-    elseif ($__a -match '^-[A-Za-z]+$') { "tracker: unknown option $__a (options: -Spec -Area -Product -Key -Text -File -Name -Description -List -Parent -Assignee -Priority -Type -Kind -ProseOk -NewTask -Related -Task -Tasks -Add -Signature -Back -Deployed -Apply -NoParent -ReplaceItems -Force -Unused -DryRun -Json)"; exit 2 }
+    elseif ($__a -match '^-(Type|List|Name|Description|Parent|Assignee|Priority|Text|File|Kind|ProseOk|Key|NewTask|Related|Task|Tasks|Add|Signature|Spec|Back|Deployed|Area|Product|Shape|Apply)$' -and $__i + 1 -lt $__trA.Count) { $__trOpt[$Matches[1]] = [string]$__trA[++$__i] }
+    elseif ($__a -match '^-[A-Za-z]+$') { "tracker: unknown option $__a (options: -Spec -Area -Product -Shape small|medium|large -Key -Text -File -Name -Description -List -Parent -Assignee -Priority -Type -Kind -ProseOk -NewTask -Related -Task -Tasks -Add -Signature -Back -Deployed -Apply -NoParent -ReplaceItems -Force -Unused -DryRun -Json)"; exit 2 }
     else { [void]$__trPos.Add($__a) }
   }
   $__sp = if ($__trOpt.Spec) {   # `skills/crafty/crafty.ps1` "task spec": a file or inline JSON
@@ -2097,7 +2097,7 @@ function Invoke-Tracker {
     'render' { if (-not $__sp) { 'usage: tracker render -Spec <json>'; exit 2 }; __TrOut (Publish-KitTaskSpec $__sp -DryRun) }
     'update' { if (-not ($__id -and $__sp)) { 'usage: tracker update <id> -Spec <json> [-ReplaceItems [-Force]] (merged by key into the stored spec; -ReplaceItems: its items are the whole list)'; exit 2 }; __TrOut (Publish-KitTaskSpec $__sp -Task $__id -ReplaceItems:([bool]$__trOpt.ReplaceItems) -Force:([bool]$__trOpt.Force)) }
     'create' {   # -Spec: rendered ("task spec"); free text only for a keyed QA / watch defect
-      if ($__sp) { foreach ($__f in @(@('List', 'list'), @('Parent', 'parent'), @('Area', 'area'), @('Product', 'product'))) { if ($__trOpt[$__f[0]] -and -not $__sp[$__f[1]]) { $__sp[$__f[1]] = "$($__trOpt[$__f[0]])" } }   # command-line values fill the spec
+      if ($__sp) { foreach ($__f in @(@('List', 'list'), @('Parent', 'parent'), @('Area', 'area'), @('Product', 'product'), @('Shape', 'shape'))) { if ($__trOpt[$__f[0]] -and -not $__sp[$__f[1]]) { $__sp[$__f[1]] = "$($__trOpt[$__f[0]])" } }   # command-line values fill the spec
         __TrOut (Publish-KitTaskSpec $__sp -DryRun:([bool]$__trOpt.DryRun) -Force:([bool]$__trOpt.Force)); return }
       $__specHint = 'tracker create -Spec <json> (crafty.ps1 "task spec": kind, title, problem, goal, items, acceptance, links)'
       if ("$($__trOpt.Key)" -notmatch '^(qa|watch)-') { "tracker create refused: every task the kit creates is rendered from a spec: $__specHint; free text only for a keyed QA / watch defect (-Key qa-<run> or watch-<env>-<signature>$(if ($__trOpt.Key) { "; '$($__trOpt.Key)' is neither" }))"; exit 1 }   # owner, 2026-11-15: a free-text [Bug] for merged MRs; 2026-11-16: a made-up key skipped the spec

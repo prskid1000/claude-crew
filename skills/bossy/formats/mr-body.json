@@ -23,5 +23,28 @@
   { "id": "spec", "type": "text", "glue": "", "source": "specIds", "text": " · **Spec S-ids:** {{specIds}}" },
   { "id": "ver", "type": "text", "glue": "", "needs": "specIds && ver", "text": " (v{{ver}})" }
  ],
- "destinations": ["mr-body"]
+ "destinations": ["mr-body"],
+ "input": { "via": "devtools.py mr <wt> --spec {file} (title + body) · crafty.ps1 wt commit -Dir <wt> -Spec {file} (commit)",
+  "fields": {
+   "task": {"type": "string", "required": true},
+   "type": {"type": "enum", "enum": ["feat", "fix", "refactor", "perf", "test", "docs", "build", "ci", "chore", "revert", "style"], "required": true},
+   "scope": {"type": "string"},
+   "change": { "doc": "the subject", "type": "string", "required": true, "max": 14},
+   "code": {"type": "string"},
+   "repo": {"type": "string"},
+   "summary": { "doc": "one-line goal and outcome", "type": "text", "required": true, "max": 40},
+   "changes": { "doc": "text: behaviour, user terms; technical: files / endpoints / migrations", "type": "list", "max": 3, "required": true, "of": {"text": {"type": "text", "required": true}, "technical": {"type": "text"}}},
+   "checksRun": { "doc": "name: check quick | tests <names> | migrations", "type": "list", "of": {"name": {"type": "string", "required": true}, "result": {"type": "string"}}},
+   "notRun": {"type": "text"},
+   "ui": {"type": "string"},
+   "pureLogic": {"type": "string"},
+   "regression": { "doc": "<test> red before, green after; untested changed methods", "type": "text"},
+   "risks": { "doc": "text: deferred item — reason", "type": "list", "max": 1, "of": {"text": {"type": "text"}}},
+   "limits": {"type": "text"},
+   "afterDeploy": {"type": "text"},
+   "siblings": {"type": "list"},
+   "specIds": {"type": "any"},
+   "trailers": {"type": "list"},
+   "localEnv": {"type": "string"}
+  } }
 }

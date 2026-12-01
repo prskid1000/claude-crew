@@ -546,7 +546,8 @@ def area_gaps(s):
     out = []
     for i, x in enumerate(ags):
         for y in ags[i + 1:]:
-            if near(x, y) and (sh := sorted({g for g in x.get('paths') or [] for h in y.get('paths') or [] if hit(g, h) and g not in ov and h not in ov})):
+            seq = x.get('id') in (y.get('dependsOn') or []) or y.get('id') in (x.get('dependsOn') or [])   # one waits on the other: never parallel (a ship-alone task)
+            if near(x, y) and not seq and (sh := sorted({g for g in x.get('paths') or [] for h in y.get('paths') or [] if hit(g, h) and g not in ov and h not in ov})):
                 out.append(f'areas {x.get("id")} and {y.get("id")} share {", ".join(sh)}: one area (one item, one MR per repo per task), or the one-line hook\'s glob in overlaps')
             for p, c in ((x, y), (y, x)):
                 if p.get('id') in (c.get('dependsOn') or []) and (c.get('task') or s.get('task')) == (p.get('task') or s.get('task')) and repos(p) & repos(c):
@@ -554,9 +555,51 @@ def area_gaps(s):
     return out
 
 
+def group_areas(s, mode='area'):
+    """buildy.grouping area (owner 2026-12-01: "multiple tasks of the same area in a single MR, saving compute, testing and pipelines"):
+    areas of different tasks sharing a repo and a path glob -> one agent, one MR per repo, linked to every task (tasks); task: each
+    its own area; shipAlone: true keeps an area out. The first area's id stays; dependsOn and contracts follow the merge."""
+    from fnmatch import fnmatch
+    ags = [dict(a) for a in s.get('agents') or []]
+    if mode != 'area' or len(ags) < 2:
+        return s
+    repos = lambda x: {r.strip().lower() for r in re.split(r'[,;\s]+', ' '.join(x['repos']) if isinstance(x.get('repos'), list) else str(x.get('repos') or '')) if r.strip()}
+    stem = lambda g: re.split(r'[*?\[]', g.replace('\\', '/'), 1)[0]
+    hit = lambda g, h: g == h or fnmatch(h, g) or fnmatch(g, h) or bool(stem(g) and stem(h) and (stem(g).startswith(stem(h)) or stem(h).startswith(stem(g))))
+    task = lambda x: x.get('task') or s.get('task') or ''
+    same = lambda x, y: repos(x) == repos(y) and bool(repos(x)) and any(hit(g, h) for g in x.get('paths') or [] for h in y.get('paths') or [])
+    into, out = {}, []
+    for a in ags:
+        host = next((o for o in out if not a.get('shipAlone') and not o.get('shipAlone') and task(a) not in o['tasks'] and same(o, a)), None)
+        if not host:
+            out.append({**a, 'tasks': [task(a)] if task(a) else []})
+            continue
+        into[a['id']] = host['id']
+        host['tasks'] += [task(a)]
+        host['items'] = ', '.join(x for x in (str(host.get('items') or ''), str(a.get('items') or '')) if x)
+        host['paths'] = list(dict.fromkeys([*(host.get('paths') or []), *(a.get('paths') or [])]))
+        host['dependsOn'] = list(dict.fromkeys([*(host.get('dependsOn') or []), *(a.get('dependsOn') or [])]))
+        for k in ('complex', 'migrations'):
+            host[k] = bool(host.get(k) or a.get(k)) or None
+        if a.get('note'):
+            host['note'] = ' '.join(x for x in (host.get('note'), a['note']) if x)
+    if not into:
+        return s
+    sub = lambda v: [sub(x) for x in v] if isinstance(v, list) else re.sub(r'[^,;\s]+', lambda m: into.get(m[0], m[0]), str(v)) if v else v
+    for o in out:
+        o['dependsOn'] = [d for d in dict.fromkeys(into.get(d, d) for d in o.get('dependsOn') or []) if d != o['id']] or None
+        if len(o['tasks']) < 2:
+            o.pop('tasks')
+        else:   # devy's prompt carries the note: ship.md "In a /buildy wave", grouped tasks
+            o['note'] = ' '.join(x for x in (o.get('note'), f'GROUPED TASKS {", ".join(o["tasks"])}: one MR per repo for all (ship.md "In a /buildy wave").') if x)
+    return {**s, 'agents': [{k: v for k, v in o.items() if v is not None} for o in out],
+            'contracts': [{**c, 'producer': sub(c.get('producer')), 'consumers': sub(c.get('consumers'))} for c in s.get('contracts') or []]}
+
+
 def register(dt):
     global DT
     DT = dt
     dt.VERBS['precheck'] = precheck_cmd
     dt.area_gaps = area_gaps
+    dt.group_areas = group_areas
     dt.merge_loop_gap = merge_loop_gap
