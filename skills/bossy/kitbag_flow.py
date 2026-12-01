@@ -9,7 +9,7 @@
 
 kitbag.py loads it and shares its own names (read, load, graph, lint, kit_path).
 Sections: L22 rules · L93 parts · L178 control · L351 parse · L653 link · L894 cycles · L970 pack · L1107 page · L1578 command ·
-  L1579 impact · L1675 receipt
+  L1579 impact · L1676 receipt
 Exit codes: 0 ok · 2 usage error.
 """
 import hashlib, json, os, re, subprocess, sys, time
@@ -1664,7 +1664,8 @@ def cmd_impact(kit, flags):
     if not flags.get('--depth') and impact_seeds(data, flags['--impact'])[1] == 'file':
         depth = 1   # a whole file at depth 2 reaches most of the suite (buildy.js: 60 of 71 areas)
     r = impact(data, flags['--impact'], max(1, depth), {f: k.texts.get(f, '') for f in k.files})
-    note = write_receipt(kit, r['query'], {f: r['areas'] for f in r['files']}, r['downstream']) if r['seeds'] else ''
+    # a part (function, verb) covers no whole file: only a file query or --impact-diff writes a receipt
+    note = write_receipt(kit, r['query'], {f: r['areas'] for f in r['files']}, r['downstream']) if r['matched'] == 'file' else 'receipt: none (a part, not a file: --impact <file> or --impact-diff)'
     if '--json' in flags:
         print(json.dumps(dict(r, receipt=note), indent=1))
         return 0 if r['seeds'] else 1
@@ -1707,7 +1708,7 @@ def cmd_impact_diff(kit, flags):
     if rc:
         print(f'flow --impact-diff: no merge-base with {base}: {err[:200]}', file=sys.stderr)
         return 2
-    changed = sorted(set(git(kit, '-c', 'core.quotepath=off', 'diff', '--name-only', mb)[1].split('\n') +
+    changed = sorted(set(git(kit, '-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', mb)[1].split('\n') +
                          git(kit, '-c', 'core.quotepath=off', 'ls-files', '--others', '--exclude-standard')[1].split('\n')) - {''})
     if not changed:
         print(f'impact-diff: nothing changed since {base}')
@@ -1730,6 +1731,8 @@ def named_areas(texts, path):
     m = re.match(r'tests/(.+)\.tests\.ps1$', path)
     rx = re.compile(r'(?<![\w.-])' + re.escape(osp.basename(path)) + r'(?![\w-])')
     return sorted({m.group(1)} if m else set()) + sorted({a.group(1) for f, t in texts.items() if (a := re.match(r'tests/(.+)\.tests\.ps1$', f)) and f != path and rx.search(t)})
+
+
 def live_root(kit):
     """The live clone (main worktree): a worktree's lint refreshes the page the owner opens."""
     main = main_clone(kit)

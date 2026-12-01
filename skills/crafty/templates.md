@@ -43,7 +43,7 @@ Markdown: commands, paths, class names, config keys and ids in `backticks` (mono
 | task-description | tracker task text (`tracker create -Spec`; Items, doc links, the kit table uncounted) | Problem, Goal, Items, Acceptance, Links | 200w each:6b | link |
 | qa-result | QA result comment (`pokey.ps1 finalize`) | one line: icon, env, date, pass of n, fails, untested, [Bug], evidence | 1l 120w | — |
 | watch-<env> | watchy's comment on a known signature | counts vs baseline, window, sample, query | 8l 120w | evidence |
-| milestone | parent task milestone (`track rollup`) | `All <n> subtasks merged / deployed / closed` | 1l 30w | — |
+| milestone | parent task milestone (`track rollup`) | `All <n> subtasks merged | deployed to <env> | closed`, the detail's place | 1l 30w | — |
 | decisions | a task's Decisions checklist | `decide publish`: `<id> · <question> → <answer> · <by> <MM-dd>`, open unresolved | 80l 600ch | — |
 | decision-request | a decision the owner makes | the "Decision request" template | 120w 4b | options recommended |
 | kit-report | supervise report, retro, lead notes, resume brief | `# <title>`, a `**Result:**` line, `##` sections, tables for like items | prose:400w 130ch | — |

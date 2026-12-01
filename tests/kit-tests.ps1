@@ -72,6 +72,7 @@ foreach ($old in @(Get-ChildItem -LiteralPath $tmpRoot -Directory -Filter 'kit-t
 # result for it goes to the main clone's logs at the end
 $gIdx = "$(git -C (Split-Path $PSScriptRoot) rev-parse --path-format=absolute --git-path index 2>$null)".Trim(); $wTree = ''
 if ($tmpMap -and $gIdx -and (Test-Path -LiteralPath $gIdx)) {
+  $wClean = -not (git -C (Split-Path $PSScriptRoot) status --porcelain 2>$null)   # the gate counts only a clean run for another tree
   $tIdx = "$gIdx.kit-tests-$PID"; Copy-Item -LiteralPath $gIdx $tIdx; $env:GIT_INDEX_FILE = $tIdx
   try { $null = git -C (Split-Path $PSScriptRoot) add -A 2>$null; $wTree = "$(git -C (Split-Path $PSScriptRoot) write-tree 2>$null)".Trim() } finally { Remove-Item Env:GIT_INDEX_FILE; Remove-Item -LiteralPath $tIdx -ErrorAction SilentlyContinue } }
 $env:KIT_TESTS_SNAPSHOT = Join-Path $tmpRoot "kit-tests-src-$PID"; $null = New-Item -ItemType Directory -Force $env:KIT_TESTS_SNAPSHOT; Set-Content -LiteralPath (Join-Path $env:KIT_TESTS_SNAPSHOT '.owner') $PID   # harness: a snapshot whose owner is gone is stale
@@ -188,7 +189,8 @@ $gMain = "$(git -C $kitDir rev-parse --path-format=absolute --git-common-dir 2>$
 $gRoot = if ($gMain -and (Test-Path (Join-Path $gMain 'skills/crafty/kit.example.json'))) { $gMain } else { $kitDir }
 if ($wTree) {
   $af = Join-Path (Join-Path (Join-Path $gRoot $tmpMap.runtimeDir) $tmpMap.runtime.logs) 'kit-tests-areas.jsonl'
-  $null = New-Item -ItemType Directory -Force (Split-Path $af); Add-Content -LiteralPath $af ([ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); tree = $wTree; branch = "$(git -C $kitDir rev-parse --abbrev-ref HEAD 2>$null)".Trim(); areas = $areaState } | ConvertTo-Json -Compress)
+  $rec = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); tree = $wTree; clean = $wClean; branch = "$(git -C $kitDir rev-parse --abbrev-ref HEAD 2>$null)".Trim(); areas = $areaState } | ConvertTo-Json -Compress
+  $null = New-Item -ItemType Directory -Force (Split-Path $af); @(@(Get-Content -LiteralPath $af -ErrorAction SilentlyContinue) + $rec | Select-Object -Last 500) | Set-Content -LiteralPath $af
 }
 if ($Full -and -not $fails -and $tmpMap -and -not (git -C $kitDir status --porcelain 2>$null)) {
   $tree = "$(git -C $kitDir rev-parse 'HEAD^{tree}' 2>$null)".Trim(); $gf = Join-Path (Join-Path (Join-Path $gRoot $tmpMap.runtimeDir) $tmpMap.runtime.cache) 'kit-tests-green.txt'
