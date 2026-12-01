@@ -257,10 +257,14 @@ Update-KitTaskIndex $t { param($x) $x.track = @{ task = $t } }; Update-KitTaskIn
 "read:$((Get-TrackerTask $t).description -replace "`n", '\n')"; "dry:$(@(Invoke-KitTaskMarkers) -join '|')"; "same:$((__TrA 'view' @{ id = $t }).description -ceq $raw)"
 "app:$(@(Invoke-KitTaskMarkers -Apply) -join '|')"; "stored:$((__TrA 'view' @{ id = $t }).description -replace "`n", '\n')"
 "plain:$((Get-TrackerTask $t).description -replace "`n", '\n')"; "again:$(@(Invoke-KitTaskMarkers -Task $t) -join '|')"
+$tb = "Top`n`n\<!-- kit:meta -->`n`n| Kit | Value |`n| ---| --- |`n| Code | a\_b |`n`n\<!-- /kit:meta -->`n`nOwner text last."   # a kit table mid-text, an escaped value
+$m = (__TrA 'create' @{ name = 'Meta'; description = $tb }).id; $null = Invoke-KitTaskMarkers -Task $m -Apply; $z = [char]0x200B
+"table:$((__TrA 'view' @{ id = $m }).description -ceq "Top`n`n[$z](https://kit.invalid/m/kit%3Ameta)`n`n| Kit | Value |`n| ---| --- |`n| Code | a\_b |`n`n[$z](https://kit.invalid/m/%2Fkit%3Ameta)`n`nOwner text last.")"
 '@ @((Join-Path $k 'skills/crafty/crafty.ps1'), $ad)
 $mm = { param($key) "$(@($mk | Where-Object { "$_" -like "${key}:*" })[0])".Substring($key.Length + 1) }; $mt, $mp = (& $mm 'ids') -split '\|'
 $mPlain = '^\*\*Spec:\*\* open\\n\\n<!-- kit:mrs -->\\n\*\*MRs:\*\* a!1\\n<!-- /kit:mrs -->\\n\\nA person''s \\<!-- note --> words\.$'
 Expect "track markers: reads give plain markers; dry run lists the escaped task only, writes nothing ($(& $mm 'dry'))" ((& $mm 'read') -match $mPlain -and (& $mm 'dry') -match "MARKERS ${mt}: would rewrite 2 marker" -and (& $mm 'dry') -notmatch "MARKERS ${mp}:" -and (& $mm 'same') -eq 'True')
 Expect "track markers -Apply: marker lines -> zero-width links, a person's comment and text kept, reads plain, a rerun finds nothing ($(& $mm 'stored'))" ((& $mm 'app') -match "MARKERS ${mt}: rewritten" -and (& $mm 'stored') -cmatch '^\*\*Spec:\*\* open\\n\\n\[\u200B\]\(https://kit\.invalid/m/kit%3Amrs\)\\n\*\*MRs:\*\* a!1\\n\[\u200B\]\(https://kit\.invalid/m/%2Fkit%3Amrs\)\\n\\nA person''s \\<!-- note --> words\.$' -and (& $mm 'plain') -match $mPlain -and (& $mm 'again') -match '^track markers: 0 task\(s\) to rewrite .* of 1$')
+Expect "track markers -Apply: a kit table mid-text keeps its place, rows and escapes; only its marker lines change ($(& $mm 'table'))" ((& $mm 'table') -eq 'True')
 Remove-TestKit $k
 Complete-Tests

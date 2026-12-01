@@ -342,9 +342,9 @@ function Invoke-KitTaskMrLinks([string]$Task, [string]$Since = '7d', [switch]$Ap
 function Update-KitTaskMarkers([string]$Task, [switch]$DryRun) {
   Clear-TrackerMemo $Task; $t = Get-TrackerTask $Task; if (-not $t.name) { return "MARKERS ${Task}: tracker read failed, nothing written" }
   $raw = if ($null -ne $t.descriptionRaw) { "$($t.descriptionRaw)" } else { "$($t.description)" }
-  if ((ConvertTo-KitTrackerMarkers "$($t.description)") -ceq $raw) { return '' }
-  if ($DryRun) { return "MARKERS ${Task}: would rewrite $(@([regex]::Matches($raw, '<!-- /?kit:')).Count) marker(s)" }
-  try { $null = Set-TrackerDescription $Task "$($t.description)" -Resolved; "MARKERS ${Task}: rewritten" } catch { "MARKERS ${Task}: FAILED $("$_".Split("`n")[0])" }
+  $old = @([regex]::Matches($raw, '<!-- /?kit:')).Count; if (-not $old -or -not (Test-KitCap 'tracker' $__trType 'linkMarkers')) { return '' }
+  if ($DryRun) { return "MARKERS ${Task}: would rewrite $old marker(s)" }
+  try { Clear-TrackerMemo $Task; $null = __TrA 'describe' @{ id = $Task; text = (ConvertTo-KitTrackerMarkers $raw) }; "MARKERS ${Task}: rewritten" } catch { "MARKERS ${Task}: FAILED $("$_".Split("`n")[0])" }   # the stored text, markers swapped: no kit-table re-render
 }
 # every task the kit tracks (-Task: one); -Apply writes, else a dry-run list
 function Invoke-KitTaskMarkers([string]$Task, [switch]$Apply) {
