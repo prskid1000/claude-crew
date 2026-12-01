@@ -737,7 +737,7 @@ def quotas(n, strata):
     the rest to the stratum with the most recorded runs per task it has."""
     q = {s: 0 for s in strata}
     nu = len({s[0] for s in strata})
-    floor = 3 if 3 * nu <= 1.25 * n else max(1, min(3, n // max(1, nu)))   # 3 per unit (owner) unless that is far past N
+    floor = 3 if n >= nu else 1   # owner: 3+ per unit wins over N (the set grows); N under the unit count: 1 each
     for u in sorted({s[0] for s in strata}):
         mine = sorted((s for s in strata if s[0] == u), key=lambda s: -strata[s]['runs'])
         for _ in range(floor):
