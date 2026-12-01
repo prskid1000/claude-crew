@@ -36,5 +36,6 @@ the **Target**. A mixed request is split and each part routed on its own.
   behaviour the task does not state, or several valid ones) -> `bossy.ps1 decide ask` first; no `devy` until the owner answers.
 - **MR only** (owner 2026-11-30; `holdMerge: true`): every agent (devy, the coordinator, anyone) raises MRs and never merges
   one, in any repo, into any branch; a person reviews and merges. After the MR: task at `review`, MR link commented;
-  `bossy.ps1 track run` sets `promoted` once a person merged it. Guard gap: REST merges by other HTTP clients than glab / gh / curl.
+  `bossy.ps1 track run` sets `promoted` once a person merged it. Guard gap: REST merges by HTTP clients other than
+  glab / gh / curl.
 - `steppy`: spawned only by /buildy, /testy and /tidy for one `STEP:` prompt (a kit command, a launch record); never routed.

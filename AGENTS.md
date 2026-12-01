@@ -31,9 +31,9 @@ Claude Code reads this file through `CLAUDE.md` (`@AGENTS.md`); edit only here.
 ## The two flows
 - **Dev** (every code change): spec (`briefy`, ROUTER "Spec first") -> code -> testing-goals doc ->
   reproduce / debug + test on the local env (loop) -> human testing doc, MR, review (MR only, never merged by an agent):
-  task at `review` with the MR link -> a person merges (ROUTER "MR only"); `track` sets promoted -> merged work waits: nobody asks or proposes
-  a deploy; a person says `deploy <env>` and `opsy` deploys at once (`deploy.trigger`) -> in test -> testers close it,
-  or it fails testing and comes back. Bugs are reproduced locally before they are fixed.
+  task at `review` with the MR link -> a person merges (ROUTER "MR only"); `track` sets promoted -> merged work waits:
+  nobody asks or proposes a deploy; a person says `deploy <env>` and `opsy` deploys at once (`deploy.trigger`) -> in test
+  -> testers close it, or it fails testing and comes back. Bugs are reproduced locally before they are fixed.
 - **Tracker status keys** (never a raw board name like "for test"): `promoted` = merged, waiting for a deploy; `inTest` = deployed
   on a test env. `tracker status <id> inTest` (any alias) is refused unless `deploy intest` / opsy set it after a recorded deploy.
 - **Test-only** (deployed tasks on a test env, on request): agent QA per human testing doc -> all pass: closed · own check failed
@@ -60,7 +60,7 @@ it first); a spawned agent skips it.
 - **Deploys start only from a person's word**, never from an agent: with `deploy.trigger: owner` (default) nobody asks or
   proposes; the person says `deploy <env>`, then `opsy` runs it end to end. **MR only** (owner 2026-11-30, `holdMerge: true`):
   agents raise MRs and never merge one, in any repo, into any branch; a person reviews and merges (guard gap: REST merges by
-  other HTTP clients than glab / gh / curl).
+  HTTP clients other than glab / gh / curl).
 
 ## Multi-agent work, builds and testing (every repo of the workspace)
 `<kit>` = the workspace's `.claude` folder; on every route:
