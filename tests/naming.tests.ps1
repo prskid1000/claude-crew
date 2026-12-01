@@ -51,6 +51,15 @@ $dupOk = Kb naming check title 'Public catalogue (was G3)'
 $mkd = Kb naming make doc key=SHOP-CAT-004 'kind=Testing goals' ver=2 'title=Testing goals for Shop page'; $mkb = Kb naming make branch type=feat key=SHOP-CAT-004 'slug=Shop catalogue blocks' tag=CU-14ab9
 Expect "DUP-WORDS: 7 repeating names refused (missed: $($dupMiss -join ' | ')); make strips them ($($mkd.out) | $($mkb.out))" ($dupMiss.Count -eq 0 -and $dupOk.code -eq 0 -and (Kb naming check title 'SHOP-CAT-001 Public').out -match 'KEY-IN-TITLE' -and
   $mkd.out -eq 'SHOP-CAT-004 Testing goals v2 — page' -and $mkb.out -eq 'feat/SHOP-CAT-004-cu-14ab9-blocks')
+# ---- org formats (owner 2026-12-01): naming.branchFormat / branchTypes and titleKind prefix; unset keeps the kit standard above
+Set-JsonFile $lc @{ naming = @{ products = @{ SHOP = 'Shop' }; areas = @{ CAT = 'Catalogue'; PAY = 'Payments' }; branchFormat = '{type}/{task}-{slug}'; branchTypes = @{ feat = 'f'; fix = 'b' }; titleKind = 'prefix' } }
+$ofb = Kb naming make branch type=fix 'slug=Sort the list' tag=CU-14ab9; $ofn = Kb naming make branch type=feat 'slug=Sort it'; $oft = Kb naming make title key=SHOP-CAT-004 type=fix 'outcome=[Bug] Catalogue: sort breaks'
+$ofc = @('b/CU-14ab9-sort-the-list', 'shop/f/CU-9-x', 'Public page', '[Bug] Sort breaks' | ForEach-Object { (Kb naming check $(if ($_ -match '/') { 'branch' } else { 'title' }) $_).code })
+$ofx = @('feat/SHOP-CAT-004-x', '[Defect] Sort' | ForEach-Object { (Kb naming check $(if ($_ -match '/') { 'branch' } else { 'title' }) $_).code })
+Set-JsonFile $lc @{ naming = @{ products = @{ SHOP = 'Shop' }; areas = @{ CAT = 'Catalogue'; PAY = 'Payments' }; branchFormat = '{type}/{id}' } }; $ofbad = Kb naming make branch type=feat slug=x
+Expect "org formats: f|b/<task>-<slug>, no empty-part hyphen, [Kind] titles pass check; old forms fail; a bad placeholder named ($($ofb.out) | $($ofn.out) | $($oft.out) | $($ofc -join ',') | $($ofx -join ','))" ($ofb.out -eq 'b/CU-14ab9-sort-the-list' -and $ofn.out -eq 'f/sort-it' -and
+  $oft.out -eq '[Bug] Sort breaks' -and ($ofc -join ',') -eq '0,0,0,0' -and ($ofx -join ',') -eq '1,1' -and $ofbad.code -ne 0 -and $ofbad.out -match 'branchFormat.*placeholders')
+Set-JsonFile $lc @{ naming = @{ products = @{ SHOP = 'Shop' }; areas = @{ CAT = 'Catalogue'; PAY = 'Payments' } } }
 
 # ---- rename: a dry-run table, old code -> new key; plan registries for codes not yet in kit.local.json
 Set-JsonFile "$wd/plan.json" @{ product = 'SHOP'; areas = @{ ORD = 'Orders' }; items = @(

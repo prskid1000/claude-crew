@@ -38,7 +38,7 @@ Markdown: commands, paths, class names, config keys and ids in `backticks` (mono
 | mr-body | MR / PR description | ## Summary, ## Changes, ## How tested, ## Risks, ## Links | 260w each:3b Links:9b Summary:40w | link |
 | commit | commit message ("MR spec") | `commitFormat` subject; blank line; body bullets | first:72ch 12l 100ch | conv |
 | merge-commit | a merge commit (deploy merge, target into a branch) | subject naming both branches; blank line; why | 12l 100ch | — |
-| task-name | tracker task name (`tracker create`: `naming make title`) | `<outcome>`, plain words (dec-60: Code, Area, Product in the description's kit table); kind, broad area, product: one tag each (`naming tags`); DUP-WORDS | 1l 100ch | — |
+| task-name | tracker task name (`tracker create`: `naming make title`) | `<outcome>`, plain words (dec-60: Code, Area, Product in the description's kit table; `naming.titleKind: prefix`: `[Kind] <outcome>`); kind, broad area, product: one tag each (`naming tags`); DUP-WORDS | 1l 100ch | — |
 | task-description | tracker task text (`tracker create -Spec`; Items, doc links, the kit table uncounted) | Problem, Goal, Items, Acceptance, Links | 200w each:6b | link |
 | qa-result | QA result comment (`pokey.ps1 finalize`) | one line: icon, env, date, pass of n, fails, untested, [Bug], evidence | 1l 120w | — |
 | watch-<env> | watchy's comment on a known signature (fill `watch-comment`) | counts vs baseline, window, sample, query | 8l 120w | evidence |
