@@ -18,6 +18,7 @@ $null = SshState @{ sudo = $false } 'x'; $x = [Text.Encoding]::UTF8.GetString([C
 function ssh { $script:n++; "HEAD=$($b.Substring(0, 7)) 2026-01-02"; 'ANC=yes'; 'RC=0'; 'FILES=1' }; $s3 = SshState @{ host = 'h2' } $a; $s4 = SshState @{ host = 'h2' } $b
 function ssh { $script:m++ }; $null = SshState @{ host = 'h3' } $a; $null = SshState @{ host = 'h3' } $b   # no answer: asked once
 "host:$($n -eq 1 -and $s3.anc -and $s4.anc -and $m -eq 1)"
+function ssh { $script:ia = $args }; $null = SshState @{ host = 'h4' } $a; "keyfb:$($ia[1] -eq "$HOME/kp.pem" -and (Get-KitSshKey @{ key = 'own.pem' }) -eq 'own.pem')"
 if ($KitIsWindows) { Remove-Item function:ssh; $sd = Join-Path $args[5] 'sshbin'; $null = New-Item -ItemType Directory -Force $sd; '@ping -n 20 127.0.0.1 >nul' | Set-Content "$sd/ssh.cmd"; $env:PATH = "$sd;$env:PATH"
   $t0 = Get-Date; $o = Invoke-BoundedSsh @('h') 1; "bound:$(-not $o.Count -and ((Get-Date) - $t0).TotalSeconds -lt [Math]::Min(7, 5 * [Math]::Min(3, [Math]::Max(1, [double]"0$env:KIT_TESTS_SLACK"))))" } else { 'bound:True' }
 . $env:KIT_TEST_SHIM; function Invoke-HostApi($p) { $global:hc++; switch -Wildcard ($p) { '*requests/5' { @{ iid = 5; state = 'merged'; sha = 'F'; merged_at = '2026-01-02' } } '*merge_base*' { @{ id = 'F' } } '*ref=staging*' { , @(@{ id = 1; created_at = '2026-01-03'; sha = 'F' }) } '*jobs*' { , @(@{ name = 'deploy-eu'; status = 'success' }) } } }
@@ -30,7 +31,7 @@ $env:JOB_ST = 'success'; $env:KIT_API_BEAT = 'bt4'; $j2 = Invoke-Deployed -Mrs '
 "job:$($j1.state -eq 'NOT-DEPLOYED' -and $j1.detail -match 'no successful' -and $j2.state -eq 'DEPLOYED') $($j1.state)/$($j2.state)"; Set-Item function:Invoke-HostApi $hostApi0
 Invoke-Deployed -Mrs 'web!5' -Detail
 '@
-'{"repos":[{"name":"web","deploys":[{"target":"stg","branch":"staging","job":"deploy-*"},{"target":"phones","laneApk":true}]},{"name":"docs"}]}' | Set-Content $kl
+'{"repos":[{"name":"web","deploys":[{"target":"stg","branch":"staging","job":"deploy-*"},{"target":"phones","laneApk":true}]},{"name":"docs"}],"deploy":{"ssh":{"key":"~/kp.pem"}}}' | Set-Content $kl
 $res = @(Px "$(Kd)/dp.ps1" $Q $gr $s1 $s2 "http://127.0.0.1:$P/v" (Kd) 2>&1); $api.proc.Kill($true)
 $dl = @(Px $Q deployed -Mrs 'nope,zz!1' -Lines 2>&1); $dlc = $LASTEXITCODE
 $dt = @(Px $Q deployed -Mrs 'nope,zz!1' -Json -TimeoutSec 0 2>&1 | Out-String | ConvertFrom-Json)
@@ -49,6 +50,7 @@ $dj = @($dl | ForEach-Object { try { "$_" | ConvertFrom-Json } catch {} })
 Expect "deployed -Lines: one JSON row per line, exit 1 when not all deployed; K106: a repo not in kit.local.json = N/A, a bad ref BAD-REF ($dlc $(@($dj.state) -join ','))" ($dlc -eq 1 -and $dl.Count -eq 2 -and $dj[0].state -eq 'BAD-REF' -and $dj[1].state -eq 'N/A' -and $dj[1].mr -eq 'zz!1')
 foreach ($x in 'cmd', 'url', 'tag', 'ssh', 'logs', 'rx') { Expect "deployed: $x probe" (@($res) -contains "${x}:True") }
 Expect "deployed ssh: one ssh per host, a later MR's ancestry read locally; a hung ssh ends at deploy.sshTimeoutSeconds ($($res -match '^(host|bound):'))" (@($res) -contains 'host:True' -and @($res) -contains 'bound:True')
+Expect "deployed ssh: no ssh.key -> deploy.ssh.key (personal layer, ~ expanded); a row's own key wins ($($res -match '^keyfb:'))" (@($res) -contains 'keyfb:True')
 Expect 'deployed: a wildcard job matches a matrix job' ("$res" -match 'DEPLOYED\s+web!5')
 Expect "deployed in a supervise beat (D13): a DEPLOYED row and its merged MR kept across beats, the next beat asks the host nothing ($(@($res) -match '^memo|rror' | Select-Object -First 3))" (@($res) -match '^memo:True ').Count
 Expect "deployed in a supervise beat: an MR on the branch whose deploy job was still running is asked again next beat, head unchanged ($(@($res) -match '^job'))" (@($res) -match '^job:True ').Count

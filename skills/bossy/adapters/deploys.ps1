@@ -826,7 +826,7 @@ function Invoke-DeployRestartSsh([string]$t, $d, [string]$Service, [int]$WaitMin
     if (-not $svcs.Count) { "deploy restart: no -Service and no deploys[].ssh.service for $t"; exit 2 }
     if (-not (Get-KitSshServiceCmd $s 'restart' 'x')) { "REFUSED deploy restart ${t}: deploys[].ssh has no manager (systemd | docker | pm2) or restartCmd: set one; nothing restarted"; exit 2 }
     if (-not $s.busy -and -not $Ungated) { "REFUSED deploy restart ${t}: no deploys[].ssh.busy (a shell command that prints live work on the host, e.g. running agent turns): set it, or -Ungated when nothing on $($s.host) can be cut; nothing restarted"; exit 2 }
-    $end = (Get-Date).AddMinutes($WaitMinutes); $done = @(); $busySaid = $null; $sec = [int](Get-KitParam 'deploy.sshTimeoutSeconds'); $key = [string]$s.key -replace '^~', $HOME
+    $end = (Get-Date).AddMinutes($WaitMinutes); $done = @(); $busySaid = $null; $sec = [int](Get-KitParam 'deploy.sshTimeoutSeconds'); $key = Get-KitSshKey $s
     while ($true) {
       $left = @($svcs | Where-Object { $_ -notin $done })
       $sh = @(

@@ -2,7 +2,7 @@
 # Usage: dot-sourced by pokey.ps1 from adapters/. Exit codes: none here (its verbs exit through pokey.ps1).
 # deploys: pokey.ps1 deployed and the deploy-kind registry (ci-job, branch-mr, ssh, awsStack, probe, tag, manual, command, laneApk).
 # Test-DeployedExtra runs inside Invoke-Deployed and uses its $sha, $s8, $mr, $p, $r, $memo, Row, Hv, OnRef, LocalAncestor.
-# Sections: L6 shell · L15 probe · L78 kinds · L284 deployed
+# Sections: L6 shell · L15 probe · L78 kinds · L286 deployed
 # ---- shell: one shell line per OS
 function Invoke-Sh([string]$c) { if ($KitIsWindows) { cmd.exe /d /c $c 2>$null } else { /bin/sh -c $c 2>$null } }
 # a deploy's paths (globs): deploys[].paths, else its ssh.subdir (a monorepo host installs only that folder); none = every MR
@@ -64,7 +64,7 @@ function SshState($s, $sha) {
     '}'
   ) -join "`n"
   $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($sh))
-  $key = [string]$s.key -replace '^~', $HOME
+  $key = Get-KitSshKey $s
   $sec = [int](Get-KitParam 'deploy.sshTimeoutSeconds')
   $lines = Invoke-BoundedSsh @('-i', $key, '-o', 'BatchMode=yes', '-o', "ConnectTimeout=$([math]::Min(15, $sec))", '-o', 'StrictHostKeyChecking=accept-new', $s.host, "echo $b64 | base64 -d | bash") $sec
   $res = if (-not ($lines -match '^RC=')) { $null } else {
@@ -104,6 +104,8 @@ function Get-KitSshServiceCmd($s, [string]$Verb, [string]$Svc) {
 }
 # ssh.sudo, else deploy.ssh.sudo (default false)
 function Test-KitSshSudo($s) { if ($null -ne $s.sudo) { $s.sudo -eq $true } else { (Get-KitSetting 'deploy.ssh.sudo' $false) -eq $true } }
+# ssh.key, else deploy.ssh.key (a personal path: kit.personal.local.json, never the org layer); ~ = $HOME
+function Get-KitSshKey($s) { [string]$(if ($s.key) { $s.key } else { Get-KitSetting 'deploy.ssh.key' '' }) -replace '^~', $HOME }
 # deploys[].command: { isDeployed, lastDeploy, isRunning, restart } command lines ({sha} {target} {branch} {repo} {mr} {service}); isDeployed
 # prints DEPLOYED / NOT-DEPLOYED (yes / no) or the live commit; lastDeploy an ISO time; isRunning yes / no
 function __DkCmd($d, [string]$Verb, [hashtable]$A) { Invoke-KitCommand 'deploy-kind' $d.command $Verb (@{ target = "$($d.target)"; branch = "$($d.branch)" } + $A) }
@@ -164,19 +166,19 @@ Register-KitAdapter 'deploy-kind' 'branch-mr' @{
 # adapter:deploy-kind/ssh
 # deploy: deploys[].ssh.deployCmd ({sha} {branch}) runs on the host; none = UNSUPPORTED (a person deploys)
 Register-KitAdapter 'deploy-kind' 'ssh' @{ isDeployed = { param($a) Test-DeployedExtra $a.d }; restart = { param($a) Invoke-DeployRestartSsh $a.d.target $a.d $a.service }
-  deploy = { param($a) $s = $a.d.ssh; if (-not $s.deployCmd) { return @{ note = 'no deploys[].ssh.deployCmd: a person deploys' } }; $c = "$($s.deployCmd)".Replace('{sha}', (__DkHead $a.repo $a.d)).Replace('{branch}', "$($a.d.branch)"); $key = [string]$s.key -replace '^~', $HOME
+  deploy = { param($a) $s = $a.d.ssh; if (-not $s.deployCmd) { return @{ note = 'no deploys[].ssh.deployCmd: a person deploys' } }; $c = "$($s.deployCmd)".Replace('{sha}', (__DkHead $a.repo $a.d)).Replace('{branch}', "$($a.d.branch)"); $key = Get-KitSshKey $s
     $lk = Sq (__DkSshLock $a.d); $c = "echo `$`$ > $lk; trap `"rm -f $lk`" EXIT`n$c"   # the deploy lock isRunning reads: this host shell's pid while it runs
     $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($c)); $o = @(Invoke-BoundedSsh @(@(if ($key) { '-i', $key }) + @('-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', $s.host, "echo $b64 | base64 -d | bash && echo KIT_DEPLOY_OK")) 900)
     # the marker proves the command ran and exited 0 (the bounded ssh drops exit codes, a timeout returns nothing)
     if ($o -notcontains 'KIT_DEPLOY_OK') { return @{ note = "ssh deploy failed or timed out: $(($o | Select-Object -Last 3) -join ' / ')" } }
     @{ id = "ssh $($s.host)"; note = ($o | Where-Object { $_ -ne 'KIT_DEPLOY_OK' } | Select-Object -Last 3) -join ' / ' } }
   # last deploy = the host's own record: ssh.shaFile's write time (a CI deploy writes it), else when the host checkout's HEAD last moved (reflog)
-  lastDeploy = { param($a) $s = $a.d.ssh; $key = [string]$s.key -replace '^~', $HOME; $su = if (Test-KitSshSudo $s) { 'sudo -n ' } else { '' }
+  lastDeploy = { param($a) $s = $a.d.ssh; $key = Get-KitSshKey $s; $su = if (Test-KitSshSudo $s) { 'sudo -n ' } else { '' }
     $c = "$(if ($s.shaFile) { "${su}stat -c %Y $(Sq $s.shaFile) 2>/dev/null || " })git -C $(Sq ([string]$s.repoDir).TrimEnd('/')) log -g -1 --date=unix --format=%gd HEAD 2>/dev/null"
     $o = "$(@(Invoke-BoundedSsh @(@(if ($key) { '-i', $key }) + @('-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', $s.host, $c)) ([int](Get-KitParam 'deploy.sshTimeoutSeconds'))) -join ' ')"
     $n = [regex]::Match($o, '\b\d{9,11}\b').Value; if ($n) { @{ at = [DateTimeOffset]::FromUnixTimeSeconds([long]$n).LocalDateTime; source = "ssh $($s.host) $(if ($o -match 'HEAD@') { 'HEAD moved' } else { $s.shaFile })" } } }
   # in flight = the host's deploy lock names a live pid (the kit's ssh deploy writes it; a CI deploy on the host may too); no answer = unknown
-  isRunning = { param($a) $s = $a.d.ssh; $key = [string]$s.key -replace '^~', $HOME; $lk = Sq (__DkSshLock $a.d)
+  isRunning = { param($a) $s = $a.d.ssh; $key = Get-KitSshKey $s; $lk = Sq (__DkSshLock $a.d)
     $c = 'p=$(cat ' + $lk + ' 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo KIT_RUN=yes; else echo KIT_RUN=no; fi'
     $o = "$(@(Invoke-BoundedSsh @(@(if ($key) { '-i', $key }) + @('-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', $s.host, $c)) ([int](Get-KitParam 'deploy.sshTimeoutSeconds'))) -join ' ')"
     if ($o -match 'KIT_RUN=yes') { $true } elseif ($o -match 'KIT_RUN=no') { $false } }
@@ -245,7 +247,7 @@ Register-KitAdapter 'deploy-kind' 'laneApk' @{ isDeployed = { param($a) Test-Lan
 function Test-DeployedExtra($d) {
   if ($d.ssh) {   # host HEAD holds the merge AND files match
     $s = $d.ssh; $st = SshState $s $sha
-    if (-not $st) { return Row $d 'UNKNOWN' "no answer from $($s.host) over ssh within $(Get-KitParam 'deploy.sshTimeoutSeconds') s (key $($s.key); the host needs bash, git, base64)" }
+    if (-not $st) { return Row $d 'UNKNOWN' "no answer from $($s.host) over ssh within $(Get-KitParam 'deploy.sshTimeoutSeconds') s (key $(Get-KitSshKey $s); the host needs bash, git, base64)" }
     $where = "host HEAD $($st.head)$(if ($st.svc) { ", service up since $($st.svc)" })"
     if ($s.shaFile) {   # a CI deploy writes the commit it installed: live = the merge is its ancestor; the deploy branch head should equal it
       $ds = "$(("$($st.dsha)".Trim() -split '\s+')[0])".ToLower(); if ($ds -notmatch '^[0-9a-f]{7,40}$') { return Row $d 'UNKNOWN' "no commit in $($s.shaFile) on $($s.host) ($where)" }
