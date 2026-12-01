@@ -1,8 +1,8 @@
 <#
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
-Sections: L12 paths · L98 state · L179 config · L310 OS · L519 leases · L964 status · L1160 tracker · L1482 prior ·
-  L1501 ask bugs · L1708 git-host · L1913 kitlog · L2025 params · L2319 entry-scripts
+Sections: L12 paths · L98 state · L179 config · L310 OS · L519 leases · L964 status · L1160 tracker · L1497 prior ·
+  L1516 ask bugs · L1723 git-host · L1928 kitlog · L2040 params · L2334 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -1289,7 +1289,10 @@ function Get-TrackerTask([string]$Id) {
   if ($null -ne $res) { $res } else { __Get-TrackerTask $Id }
 }
 function Clear-TrackerMemo([string]$Id) { $global:KitTrackerMemo.Remove("$($__trType)|$Id") }
-function __Get-TrackerTask([string]$Id) { $v = __TrA 'view' @{ id = $Id }; if ($v.id) { Save-TrackerKey $v; $v } else { __TrStub $Id } }
+function __Get-TrackerTask([string]$Id) { $v = __TrA 'view' @{ id = $Id }; if ($v.id) { Save-TrackerKey $v; Set-KitPlainMarkers $v; $v } else { __TrStub $Id } }
+# the kit reads its markers in one form (<!-- kit:x -->); descriptionRaw: the stored text when it differed (track markers)
+function Set-KitPlainMarkers($V) { if ($null -eq $V.description) { return }; $raw = "$($V.description)"; $pl = ConvertFrom-KitTrackerMarkers $raw
+  if ($pl -cne $raw) { $V.description = $pl; $V | Add-Member -NotePropertyName descriptionRaw -NotePropertyValue $raw -Force } }
 
 function Add-KitOutbox([string]$Op, [string]$Id, [string]$Arg, [string]$Why) {
   $f = Get-KitPath outbox -Create
@@ -1409,7 +1412,7 @@ function New-TrackerTask([string]$List, [string]$Name, [string]$Description, [st
   if (-not $Assignee) { $Assignee = Get-TrackerOwner }   # assignee: the kit runner unless '-' (nobody)
   if ("$($script:KitNameMeta.key)" -like '*-000') { $Name = Resolve-KitTaskName $Name $Parent $Area }   # naming: the key only after every check passed
   $ds = __TrText $Description; if ($script:KitNameMeta) { $mt = Get-KitShapeMeta @{ parent = $(if ($sub) { $Parent }) } "$($script:KitNameMeta.key)"; $mt.run = "$(if ($script:KitWho.run) { $script:KitWho.run } else { $env:KIT_RUN })"; $ds = Set-KitTaskMeta $ds $mt }   # dec-60: plain title, ids in the kit table
-  $nt = __TrA 'create' @{ list = $List; name = $Name; description = $ds; parent = $(if ($Parent -and $Parent -ne '-') { $Parent }); assignee = $(if ($Assignee -and $Assignee -ne '-') { $Assignee }); priority = (ConvertTo-KitPriority $Priority) }
+  $nt = __TrA 'create' @{ list = $List; name = $Name; description = (ConvertTo-KitTrackerMarkers $ds); parent = $(if ($Parent -and $Parent -ne '-') { $Parent }); assignee = $(if ($Assignee -and $Assignee -ne '-') { $Assignee }); priority = (ConvertTo-KitPriority $Priority) }
   Set-KitNewTaskTags "$($nt.id)" $(if ($sub -and $Parent -and $Parent -ne '-') { $Parent }); if ($sub -and $nt.id) { $null = Sync-TrackerParent "$($nt.id)" (Resolve-TrackerStatus 'open') -ParentId $Parent -NewChild; if (-not $__trDry -and $script:KitNameMeta) { try { Update-KitParentMeta $Parent } catch { Write-Warning "tracker: kit table of $Parent not updated: $_" } } }   # parent follows
   $nt
 }
@@ -1429,7 +1432,19 @@ function Set-TrackerDescription([string]$Id, [string]$Text, [switch]$Resolved) {
       $bf = Join-Path $bd "$(New-KitName desc '' $bd).md"; [IO.File]::WriteAllText($bf, $od, [Text.UTF8Encoding]::new($false))   # desc, a tie desc-2 (the folder names the task)
       @(Get-ChildItem -LiteralPath $bd -Filter '*.md' | Sort-Object LastWriteTime -Descending | Select-Object -Skip 10) | Remove-Item -ErrorAction SilentlyContinue
       $script:KitDescBackup = $bf } }
-  Clear-TrackerMemo $Id; __TrA 'describe' @{ id = $Id; text = $nd }
+  Clear-TrackerMemo $Id; __TrA 'describe' @{ id = $Id; text = (ConvertTo-KitTrackerMarkers $nd) }
+}
+# kit section markers: <!-- kit:<x> --> inside the kit; a tracker that shows HTML comments as text (caps linkMarkers; ClickUp
+# escapes them to \<!--) stores each as a zero-width link [U+200B](https://kit.invalid/m/<marker>), hidden on screen; reads take every form
+$script:KitMarkLinkRx = '\[\u200B\]\(https?://kit\.invalid/m/([^)\s]+)\)'
+function ConvertFrom-KitTrackerMarkers([string]$Text) {
+  if (-not $Text) { return $Text }
+  $t = [regex]::Replace($Text, $script:KitMarkLinkRx, { param($m) "<!-- $([uri]::UnescapeDataString($m.Groups[1].Value)) -->" })
+  $t -replace '\\*<!-- (/?kit:[^\r\n]*?) -->', '<!-- $1 -->'
+}
+function ConvertTo-KitTrackerMarkers([string]$Text) {
+  if (-not $Text -or -not (Test-KitCap 'tracker' $__trType 'linkMarkers')) { return $Text }
+  [regex]::Replace((ConvertFrom-KitTrackerMarkers $Text), '<!-- (/?kit:[^\r\n]*?) -->', { param($m) "[$([char]0x200B)](https://kit.invalid/m/$([uri]::EscapeDataString($m.Groups[1].Value)))" })
 }
 # only the <!-- kit:<name> --> block is replaced; new: after $After, else under the doc links
 function Set-KitDescSection([string]$Desc, [string]$Name, [string]$Body, [string]$After) {

@@ -37,8 +37,8 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
 Sections: L44 init · L55 board · L271 budget · L301 launch · L546 recover · L635 pause · L646 resume · L713 program · L741 param ·
-  L747 track · L1141 supervise · L1492 report · L1572 audit · L1632 storage · L1635 bugbrief · L1637 cleanup · L1724 learn ·
-  L1753 decide · L1930 health · L2007 setup
+  L747 track · L1142 supervise · L1493 report · L1573 audit · L1633 storage · L1636 bugbrief · L1638 cleanup · L1725 learn ·
+  L1754 decide · L1931 health · L2008 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -773,7 +773,7 @@ function NormRef($r) {
 }
 function ConvertTo-MrRef([string]$m) { if ($u = ConvertFrom-MrUrl $m) { "$(($u.repo -split '/')[-1])!$($u.n)" } else { $m.Trim() -replace '^[\w./-]+/(?=[\w.-]+!\d+$)' } }   # group/repo!n too
 function Invoke-Track {
-param([Parameter(Position = 0)][ValidateSet('add', 'run', 'show', 'status', 'rebuild', 'ignore', 'remove', 'rollup', 'forget-item', 'route', 'links')][string]$Action = 'show', [string]$Since, [string]$Reason, [string]$From, [string]$To, [Alias('Items')][string[]]$Item = @(), [switch]$Rebuild, [switch]$Force, [string]$Task, [Alias('Mr')][string[]]$Mrs = @(), [string]$OnMerged = 'promoted', [switch]$Quiet, [switch]$Discover, [string[]]$MergeAfter = @(), [string]$Wave, [switch]$Detail, [string]$HoldPromotion, [switch]$Status, [switch]$All, [switch]$Apply, [string]$Area)
+param([Parameter(Position = 0)][ValidateSet('add', 'run', 'show', 'status', 'rebuild', 'ignore', 'remove', 'rollup', 'forget-item', 'route', 'links', 'markers')][string]$Action = 'show', [string]$Since, [string]$Reason, [string]$From, [string]$To, [Alias('Items')][string[]]$Item = @(), [switch]$Rebuild, [switch]$Force, [string]$Task, [Alias('Mr')][string[]]$Mrs = @(), [string]$OnMerged = 'promoted', [switch]$Quiet, [switch]$Discover, [string[]]$MergeAfter = @(), [string]$Wave, [switch]$Detail, [string]$HoldPromotion, [switch]$Status, [switch]$All, [switch]$Apply, [string]$Area)
 $ErrorActionPreference = 'SilentlyContinue'
 if ($Rebuild) { $Action = 'rebuild' }
 if ($Action -eq 'status') { $Action = 'show' }   # agents typed status 3x (retro tidy-6)
@@ -828,7 +828,7 @@ function ProducerOpen($proj, $iid) {
 }
 $script:doneFields = 'doneAt', 'liveOn', 'liveCheckedAt', 'qaCovered'
 function Save($o, [switch]$Run) {
-  # keep concurrent writes; -Run: track add owns holdPromotion / onMerged / wave / planReleased, add / remove own removed
+  # keep concurrent writes; -Run: track add owns holdPromotion / onMerged / wave / planReleased, add / remove: removed
   Update-KitTracking {
     param($all)
     $cur = $all.tasks[$o.task]
@@ -1105,8 +1105,8 @@ switch ($Action) {
     $rtO = Load $rtFrom; if (-not $rtO) { $rtO = @{ task = $rtFrom; mrs = @(); onMerged = @('promoted'); done = $false; created = (Get-KitStamp) } }
     if ($rtO.done) { $rtO.routes = @(); $rtO.routedMrs = @() }   # a finished route (promoted, then failed again) never counts for this one
     $rtAt = (Get-KitStamp); $rtR = [ordered]@{ to = $rtTo; kind = $rtKind; items = @(Split-KitList $Item); at = $rtAt }
-    if ($rtKind -eq 'run') { & $KitCmd.orch report -Run $rtTo *> $null }   # the wave file lists MRs merged since its last report
-    # merged before the route: not this defect's fix (named in -Mrs: it is); an unread state could hide one
+    if ($rtKind -eq 'run') { & $KitCmd.orch report -Run $rtTo *> $null }   # wave file: MRs merged since its last report
+    # merged before the route: not this fix (unless in -Mrs); an unread state could hide one
     $rtSt = @{}; foreach ($rtRef in @(RouteRefs $rtR | Where-Object { $_ -notin $rtGiven })) { $rtSt[$rtRef] = MrState $rtRef }
     $rtUnk = @($rtSt.Keys | Where-Object { $rtSt[$_] -in 'unknown', 'bad-ref' -or "$($rtSt[$_])" -like 'bad-ref*' }); if ($rtUnk.Count) { Fail "route: MR state of $($rtUnk -join ', ') not read (host auth / gitHostGroup): nothing routed" }
     $rtR.base = @($rtSt.Keys | Where-Object { $rtSt[$_] -eq 'merged' })
@@ -1121,6 +1121,7 @@ switch ($Action) {
   'rollup' { Invoke-TaskRollup -Task $Task -From $From -Quiet:$Quiet -Status:$Status -All:$All -Apply:$Apply }
   'forget-item' { Invoke-KitForgetItems -Task $Task -Item $Item }
   'links' { Invoke-KitTaskMrLinks (NormTask $Task) $Since -Apply:$Apply }
+  'markers' { Invoke-KitTaskMarkers (NormTask $Task) -Apply:$Apply }
 }
 }
 
@@ -1416,7 +1417,7 @@ if (Within 'failedTesting tasks') {
     if ("$l" -match '^(\S+) (\S+) (.+)$' -and $Matches[1] -in $ids -and (-not ($c = $state.ftStatus[$Matches[1]]) -or [datetimeoffset]$Matches[2] -gt [datetimeoffset]$c.at)) { $state.ftStatus[$Matches[1]] = @{ at = $Matches[2]; st = $Matches[3] } }
   }
   $back = @(Select-KitFailedLive $ids $trk $state.ftStatus | ForEach-Object { "$_ ($($ft[$_]))" })
-  # $ids = no fix MR linked since the run (track add -Mrs / route reopen): an -Ack needs a decision id or MR, hides 2 h
+  # $ids = no fix MR linked since the run (track add -Mrs / route): an -Ack needs a decision id or MR, hides 2 h
   if ($back.Count) { Flag 'ACT' "$($back.Count) task(s) failed testing, back to the dev flow, no fix MR linked: $($back -join '; ')" "Fixed in another task's or run's wave: & $($KitCmd.orch) track route -From <id> -To <task | run> [-Items <check ids>] [-Mrs <its fix MRs>], or & $($KitCmd.orch) track add -Task <id> -Mrs <fix MRs>; not fixed yet: ONE /buildy mode 'bugfix' for all: & $($KitCmd.orch) bugbrief -Task <id> -Agent B-<code> -Repos <repos> -Mandate '<owner words>' per task (reproduce locally first), then launch." @{ kind = 'FAILED TESTING'; who = @($back | ForEach-Object { ($_ -split ' ')[0] }) -join ', '; problem = "no fix MR linked: $($back -join '; ')"; ackNeeds = 'ref' } }
 }
 foreach ($w in @(Get-KitScopeWatch)) { Flag 'WATCH' $w.what $w.action }   # live status names of no role
@@ -1886,7 +1887,7 @@ function Invoke-Decide {
     }
     'check' {
       if (-not ($Id -or ($Gate -and ($Item -or $Mrs)))) { 'usage: decide check (-Id <id> [-Item <env|task|mr>,..] [-Gate <g>,..] | -Gate <gate> (-Item <env|task> | -Mrs <refs>)) [-Commit] [-MaxHours 12] [-Use -Agent <id>]   (with -Id a non-gate -Gate such as ask is ignored)'; exit 2 }
-      # -Item a,b: any of them (also a record's MR); -Id with -Gate a,b: the record's gate is one of them (buildy NONE word); -Id alone (no kit gate): the record's own item / task scopes it
+      # -Item a,b: any (or a record's MR); -Id -Gate a,b: the record's gate is one (buildy NONE word); -Id alone: its own item / task scopes it
       $wantMrs = @(Split-KitList $Mrs | ForEach-Object { ConvertTo-MrRef $_ }); $items = @(Split-KitList $Item); $gates = @(Split-KitList $Gate)
       $wantTasks = @($items | ForEach-Object { NormTask $_ } | Where-Object { $_ })
       $imap = if ($items.Count) { @(Get-KitItemTaskMap) } else { @() }   # a run item <-> its task: one answer counts for both
