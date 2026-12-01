@@ -9,7 +9,7 @@
 
 kitbag.py loads it and shares its own names (read, load, graph, lint, kit_path).
 Sections: L22 rules · L93 parts · L178 control · L351 parse · L653 link · L894 cycles · L970 pack · L1107 page · L1578 command ·
-  L1579 impact · L1676 receipt
+  L1579 impact · L1687 receipt
 Exit codes: 0 ok · 2 usage error.
 """
 import hashlib, json, os, re, subprocess, sys, time
@@ -1617,8 +1617,11 @@ def impact(data, q, depth=2, texts=None):
     touched = ss | {r['node'] for r in up} | {r['node'] for r in down}
     tfiles = sorted({files[nodes[n][2]] for n in touched if TESTF.search(files[nodes[n][2]])})
     sfiles = sorted({files[nodes[n][2]] for n in seeds if not files[nodes[n][2]].startswith('(')})
-    for f, t in (texts or {}).items():   # an area that names a seed file tests it (kit-tests.ps1 Get-ChangedArea: the same rule)
-        if TESTF.search(f) and any(re.search(r'(?<![\w.-])' + re.escape(osp.basename(s)) + r'(?![\w-])', t) for s in sfiles if s != f):
+    # an area that names the file (a file query) or the part (a name query) tests it; a part's file named everywhere is no evidence
+    code = area_texts(texts or {})
+    for f, t in (texts or {}).items():
+        t = code.get(m.group(1), t) if (m := AREA_RX.match(f)) else t
+        if TESTF.search(f) and (any(file_rx(s, files).search(t) for s in sfiles if s != f) if how == 'file' else any(part_hit(nodes[n], t) for n in seeds)):
             tfiles = sorted(set(tfiles) | {f})
     areas = sorted({m.group(1) for m in (re.match(r'tests/(.+)\.tests\.ps1$', f) for f in tfiles) if m})
     broken = [it for it in data['issues'] + data.get('deliberate', []) if it.get('node') in touched or q.lower() in str(it.get('text', '')).lower()]
@@ -1642,6 +1645,8 @@ def print_impact(r, cap=40):
         if len(rows) > cap:
             print(f'  + {len(rows) - cap} more (--json lists all)')
     print(f"tests: {len(r['tests'])} file(s){': pwsh -NoProfile -File tests/kit-tests.ps1 -Area ' + ','.join(r['areas']) if r['areas'] else ''}")
+    for w in r.get('why', []):
+        print(f'  {w}')
     for x in [t for t in r['tests'] if not re.match(r'tests/.+\.tests\.ps1$', t)][:8]:
         print(f'  {x}')
     for title, rows, fmt in (('broken chains', r['broken'], lambda x: f"{x['code']} {x['text']}"),
@@ -1660,12 +1665,18 @@ def cmd_impact(kit, flags):
         print('flow --impact: --depth takes a number', file=sys.stderr)
         return 2
     k = load(kit)
-    data = page_data(k, [])
+    data, texts = page_data(k, []), {f: k.texts.get(f, '') for f in k.files}
     if not flags.get('--depth') and impact_seeds(data, flags['--impact'])[1] == 'file':
         depth = 1   # a whole file at depth 2 reaches most of the suite (buildy.js: 60 of 71 areas)
-    r = impact(data, flags['--impact'], max(1, depth), {f: k.texts.get(f, '') for f in k.files})
-    # a part (function, verb) covers no whole file: only a file query or --impact-diff writes a receipt
-    note = write_receipt(kit, r['query'], {f: file_areas(f, r['areas'], k.texts) for f in r['files']}, r['downstream']) if r['matched'] == 'file' else 'receipt: none (a part, not a file: --impact <file> or --impact-diff)'
+    r = impact(data, flags['--impact'], max(1, depth), texts)
+    # a part (function, verb) covers no whole file: only a file query or --impact-diff writes a receipt; a file's areas: pick_areas
+    note = 'receipt: none (a part, not a file: --impact <file> or --impact-diff)'
+    if r['matched'] == 'file':
+        mb, picks = merge_base(kit), {}
+        for f in r['files']:
+            picks[f] = pick_areas(kit, data, texts, f, mb)
+        r['areas'], r['why'] = sorted({a for p in picks.values() for a in p[0]}), [w for p in picks.values() for w in p[1]]
+        note = write_receipt(kit, r['query'], {f: p[0] for f, p in picks.items()}, r['downstream'])
     if '--json' in flags:
         print(json.dumps(dict(r, receipt=note), indent=1))
         return 0 if r['seeds'] else 1
@@ -1702,7 +1713,8 @@ def write_receipt(kit, query, file_areas, downstream):
     return f"receipt: {p} ({len(files)} file(s), areas {','.join(areas) or 'none'})"
 
 def cmd_impact_diff(kit, flags):
-    """--impact-diff [--base <ref>]: every file changed since the merge-base (+ untracked), one receipt, one union of areas."""
+    """--impact-diff [--base <ref>] [--json]: every file changed since the merge-base (+ untracked), one receipt, its picked areas
+    (pick_areas; tests/kit-tests.ps1 with no -Area runs them)."""
     base = flags.get('--base') or 'origin/main'
     rc, mb, err = git(kit, 'merge-base', 'HEAD', base, timeout=20)
     if rc:
@@ -1711,34 +1723,156 @@ def cmd_impact_diff(kit, flags):
     changed = sorted(set(git(kit, '-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', mb)[1].split('\n') +
                          git(kit, '-c', 'core.quotepath=off', 'ls-files', '--others', '--exclude-standard')[1].split('\n')) - {''})
     if not changed:
-        print(f'impact-diff: nothing changed since {base}')
+        print(json.dumps({'base': base, 'changed': 0, 'areas': [], 'why': [], 'receipt': ''}) if '--json' in flags else f'impact-diff: nothing changed since {base}')
         return 0
     k = load(kit)
     data, texts = page_data(k, []), {f: k.texts.get(f, '') for f in k.files}
-    fa, down = {}, []
+    fa, why, down = {}, [], []
     for f in changed:
         r = impact(data, f, 1, texts)
-        fa[f] = file_areas(f, r['areas'], texts)
+        fa[f], w = pick_areas(kit, data, texts, f, mb, r)
+        why += w
         down += r['downstream']
     areas = sorted({a for x in fa.values() for a in x})
+    note = write_receipt(kit, f'diff {base}', fa, down)
+    if '--json' in flags:
+        print(json.dumps({'base': base, 'changed': len(changed), 'areas': areas, 'why': why, 'receipt': note}))
+        return 0
     print(f"impact-diff: {len(changed)} file(s) since {base}; downstream {len(down)}; tests: "
           + (f"pwsh -NoProfile -File tests/kit-tests.ps1 -Area {','.join(areas)}" if areas else 'no area'))
-    print(write_receipt(kit, f'diff {base}', fa, down))
+    for w in why:
+        print(f'  {w}')
+    print(note)
     return 0
 
 def is_doc(path):
     """A doc-only file (.md, kit.example.json): read by many parts, run by none."""
     return path.endswith('.md') or osp.basename(path) == 'kit.example.json'
 
-def file_areas(path, graph_areas, texts):
-    """A receipt's areas for one file: a doc only the areas that name it (its graph reaches most of the suite), code its graph + named ones."""
-    return named_areas(texts, path) if is_doc(path) else sorted(set(graph_areas) | set(named_areas(texts, path)))
+AREA_RX = re.compile(r'tests/(.+)\.tests\.ps1$')
+_AREA_TEXTS = {}
+
+def area_texts(texts):
+    """{area: its test file's code}: the header comment dropped (every header's Usage line names tests/kit-tests.ps1, no use of it)."""
+    if _AREA_TEXTS.get('of') is not texts:   # one cache per texts dict (held, so its id is never reused)
+        _AREA_TEXTS.update({'of': texts, 'code': {a.group(1): re.sub(r'\A(?:#Requires[^\n]*\n)?\s*<#.*?#>', '', t, count=1, flags=re.S)
+                                                  for f, t in texts.items() if (a := AREA_RX.match(f))}})
+    return _AREA_TEXTS['code']
+
+def file_rx(path, files):
+    """How a test names a file: its basename, or dir/basename when another kit file shares the basename (SKILL.md, reference.md)."""
+    b = osp.basename(path)
+    tail = '/'.join(path.split('/')[-2:]) if sum(1 for f in files if osp.basename(f) == b) > 1 else b
+    return re.compile(r'(?<![\w.-])' + re.escape(tail) + r'(?![\w-])')
+
+def part_hit(nd, text):
+    """A test names a part: a verb as `<script> <verb>` / `$Script <verb>` with the script named, a python function as name(, else its label."""
+    lab = str(nd[0])
+    if nd[1] == 'cmd' and ' ' in lab:
+        s, v = lab.split(' ', 1)
+        return bool(re.search(r'(?<![\w.-])' + re.escape(s) + r'(?![\w-])', text, re.I) and
+                    re.search(r'(?:\$\w+|' + re.escape(s) + r"""['"]?\)?)\s+""" + re.escape(v) + r'(?![\w-])', text, re.I))
+    if lab.endswith('()'):
+        return bool(re.search(r'(?<![\w.-])' + re.escape(lab[:-2]) + r'\(', text))
+    return bool(re.search(r'(?<![\w.-])' + re.escape(lab) + r'(?![\w-])', text, re.I))
 
 def named_areas(texts, path):
-    """The test areas whose file names path's basename or is it (kit-tests.ps1 Get-ChangedArea: the same rule)."""
-    m = re.match(r'tests/(.+)\.tests\.ps1$', path)
-    rx = re.compile(r'(?<![\w.-])' + re.escape(osp.basename(path)) + r'(?![\w-])')
-    return sorted({m.group(1)} if m else set()) + sorted({a.group(1) for f, t in texts.items() if (a := re.match(r'tests/(.+)\.tests\.ps1$', f)) and f != path and rx.search(t)})
+    """The test areas whose file names path (file_rx) or is it."""
+    m = AREA_RX.match(path)
+    rx = file_rx(path, list(texts))
+    return sorted({m.group(1)} if m else set()) + sorted({a for a, t in area_texts(texts).items() if f'tests/{a}.tests.ps1' != path and rx.search(t)})
+
+def merge_base(kit, base='origin/main'):
+    rc, mb, _ = git(kit, 'merge-base', 'HEAD', base, timeout=20)
+    return '' if rc else mb.strip()
+
+def hunk_lines(kit, mb, path):
+    """The new-side lines git diff -U0 changes in path since mb (a pure deletion: the line after it)."""
+    out = git(kit, '-c', 'core.quotepath=off', 'diff', '-U0', '--no-renames', mb, '--', path)[1] if mb else ''
+    return [ln for m in re.finditer(r'^@@ -\S+ \+(\d+)(?:,(\d+))? @@', out, re.M) for ln in range(int(m.group(1)), int(m.group(1)) + max(1, int(m.group(2) or 1)))]
+
+def json_keys(text, lines):
+    """The dotted key paths of a pretty-printed JSON text that hold the given lines (a key's line: that key; an array item: its key)."""
+    want, out, stack, depth = set(lines), set(), [], 0
+    for i, line in enumerate(text.split('\n'), 1):
+        m = re.match(r'\s*"([^"]+)"\s*:', line)
+        if m:
+            stack = stack[:max(0, depth - 1)] + [m.group(1)]
+        if i in want and stack:
+            out.add('.'.join(stack[:depth if m else max(1, depth - 1)]))
+        bare = STR.sub('""', line)
+        depth += bare.count('{') + bare.count('[') - bare.count('}') - bare.count(']')
+    return out
+
+def key_areas(kit, texts, path, mb, cap):
+    """A config defaults file: per changed key path, the areas naming it (or its last two segments) plus the areas of the non-hub code
+    files reading it; a key every area uses: its cap smallest areas."""
+    text = texts.get(path) or read(osp.join(kit, path))
+    names, why = {}, []
+    for key in sorted(json_keys(text, hunk_lines(kit, mb, path))):
+        segs, hit = key.split('.'), set()
+        for n in range(len(segs), 0, -1):   # the key, else its nearest parent some test or reader names
+            p = segs[:n]
+            # a lone top-level name only when distinctive (worktreeRoots, not tests)
+            rxs = [re.compile(r'(?<![\w.-])' + re.escape(x) + r'(?![\w-])') for x in {'.'.join(p), '.'.join(p[-2:])} if '.' in x or re.search(r'[a-z][A-Z_]', x)]
+            hit = {(len(t), a) for a, t in area_texts(texts).items() if rxs and any(x.search(t) for x in rxs)}
+            for f, t in texts.items():
+                if rxs and not TESTF.search(f) and not is_doc(f) and f != path and any(x.search(t) for x in rxs) and len(na := named_areas(texts, f)) <= cap:
+                    hit |= {(len(texts.get(f'tests/{a}.tests.ps1', '')), a) for a in na}
+            if hit:
+                key = '.'.join(p)
+                break
+        if hit:
+            names[key + (f' (smallest {cap} of {len(hit)})' if len(hit) > cap else '')] = {a for _, a in sorted(hit)[:cap]}
+    picked = sorted({a for s in names.values() for a in s})
+    why.append(f"{path}: {len(names)} changed key(s): " + ('; '.join(f"{k} -> {','.join(sorted(s))}" for k, s in sorted(names.items())) or 'no area names them'))
+    return picked, why
+
+def pick_areas(kit, data, texts, path, mb, r=None):
+    """([area], [why line]) to run for one changed file: the areas naming it or its graph neighbours (impact depth 1); a hub (more than
+    kitTests.maxAreas of them) narrows to its changed functions: diff hunks -> the functions holding them -> the areas naming those, their
+    direct callers and the verbs they serve. A doc: only the areas naming it; kit.example.json: its changed keys (key_areas). A non-.md
+    file or hunk no area names: a WARN line (add a case to the area that owns it)."""
+    cap = int(kit_param('kitTests.maxAreas'))
+    if osp.basename(path) == 'kit.example.json':
+        return key_areas(kit, texts, path, mb, cap)
+    graph = [] if is_doc(path) else (r or impact(data, path, 1, texts))['areas']   # a doc's graph reaches most of the suite
+    whole = sorted(set(graph) | set(named_areas(texts, path)))
+    if len(whole) <= cap:
+        return whole, ([f'{path}: {len(whole)} area(s) name it'] if whole else [] if path.endswith('.md') else [f'WARN {path}: no area names it: add a case to the area that owns it'])
+    if path.endswith('.md'):
+        return [], [f'{path}: a doc {len(whole)} areas name (over kitTests.maxAreas {cap}): no area picked; lint checks it at commit']
+    nodes, files = data['nodes'], [f['id'] for f in data['files']]
+    fi = files.index(path) if path in files else -1
+    fns = [n for n, nd in enumerate(nodes) if nd[2] == fi and nd[1] == 'fn' and nd[6]]
+    if '_inn' not in data:
+        data['_inn'] = defaultdict(set)
+        for e in data['edges']:
+            if e[2] != 'has':
+                data['_inn'][e[1]].add(e[0])
+    inn, parts, top, picked = data['_inn'], set(), [], set()
+    for ln in hunk_lines(kit, mb, path):
+        hold = [n for n in fns if nodes[n][3] <= ln <= nodes[n][6]]
+        if not hold:
+            top.append(ln)
+            continue
+        inner = min(hold, key=lambda n: nodes[n][6] - nodes[n][3])
+        parts |= set(hold) | {u for u in inn[inner] if nodes[u][1] in ('fn', 'cmd')}
+    parts |= {u for p in list(parts) for u in inn[p] if nodes[u][1] == 'cmd' and nodes[u][2] == fi}   # the verbs a changed handler serves
+    why, names = [], {}
+    for p in parts:
+        hit = sorted((len(t), a) for a, t in area_texts(texts).items() if part_hit(nodes[p], t))
+        if hit:   # a part every area uses (New-TestKit): its cap smallest areas, the idle essential run covers the rest
+            names[str(nodes[p][0]) + (f' (smallest {cap} of {len(hit)})' if len(hit) > cap else '')] = {a for _, a in hit[:cap]}
+    if top:   # lines outside a function (a script's main flow): the areas whose code names the file, its cap smallest
+        hit = sorted((len(area_texts(texts).get(a, '')), a) for a in named_areas(texts, path))
+        names[f"lines {','.join(map(str, sorted(set(top))[:6]))}" + (f' (smallest {cap} of {len(hit)})' if len(hit) > cap else '')] = {a for _, a in hit[:cap]}
+    picked = sorted({a for s in names.values() for a in s})
+    why.append(f"{path}: hub ({len(whole)} areas name it): {len(picked)} area(s) name its changed parts "
+               + ('; '.join(f"{n} -> {','.join(sorted(s))}" for n, s in sorted(names.items()) if s) or '(none)'))
+    if not picked:
+        why.append(f'WARN {path}: no area names its changed parts: a case in the area that owns it')
+    return picked, why
 
 
 def live_root(kit):

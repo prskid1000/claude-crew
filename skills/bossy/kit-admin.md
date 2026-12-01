@@ -48,9 +48,8 @@ adapter sits in its skill's `adapters/` and runs only when config selects it.
   `kit.example.json` sample. **Hook**: `pwsh` exec form, SessionStart < 2 s, slow work async.
 
 ## Before every push
-`agents/kitty.md` step 8 (lint, tests, org terms, cost); the full suite runs idle every
-`kitTests.fullEveryDays`. pre-commit regenerates staged `Sections:` maps and agents'
-Character / tools lines (a staged source), blocks on lint (`flow: <reason>`: deliberate); pre-push: org terms, local files.
+`agents/kitty.md` step 8; wide test runs: idle supervise -AutoFix only (full every `kitTests.fullEveryDays`, else
+essential per new tree). pre-commit regenerates staged `Sections:` maps and Character / tools lines, blocks on lint (`flow: <reason>`: deliberate); pre-push: org terms, local files.
 Impact gate (`kit/*`): each committed file in a `flow --impact[-diff]` receipt; push to main: its areas green on the tree.
 
 ## kitty steps 1-3 (`$A` = `python -X utf8 <wt>/skills/bossy/kitbag.py audit`)

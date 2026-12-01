@@ -7,8 +7,8 @@ kit-admin.ps1: kitty's tools in bossy.ps1, dot-sourced by bossy.ps1 (adapters/):
   setup: clones / pulls the org layer, writes rules/org, links org skills into skills/ (Get-KitSetupLinesOrg; README "Org layer")
   setup [-BrowserPolicy [-Undo] [-Clean]]: browsers.chromePolicies -> HKCU policies; model folders left in test profiles (Get-KitSetupLinesBrowser)
 Learn record, -Read and -Show stay in core.
-Sections: L15 learn · L172 health · L181 org layer · L258 browser policy · L302 impact gate · L344 prepush · L416 weekly tests ·
-  L457 state lint · L466 precommit
+Sections: L15 learn · L172 health · L181 org layer · L258 browser policy · L302 impact gate · L345 prepush · L417 weekly tests ·
+  L465 state lint · L474 precommit
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / -Bump or -Fixed matched not exactly one lesson · 2 usage.
 #>
 #Requires -Version 7
@@ -325,9 +325,10 @@ function Test-KitImpactGate([string]$Stage, $Blobs, [string]$Tree = '', [string]
   $rcpt = @(try { (Get-Content -LiteralPath $rf -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable).receipts } catch {})
   $need = [Collections.Generic.HashSet[string]]::new(); $hits = @(); $fArea = @{}   # file -> the areas its receipt maps it to
   $miss = @(foreach ($f in @($Blobs.Keys)) { $cov = @($rcpt | Where-Object { $_.files -and $_.files.ContainsKey($f) -and "$($_.files[$f])" -eq "$($Blobs[$f])" })
-    if (-not $cov.Count) { $f } else { $fArea[$f] = @(foreach ($c in $cov) { if ($c.fileAreas -and $c.fileAreas.ContainsKey($f)) { $c.fileAreas[$f] } else { $c.areas } }) | Where-Object { $_ }; foreach ($a in $fArea[$f]) { $null = $need.Add($a) } } })
+    # the newest receipt of the blob: the pick kit-tests.ps1 ran (an older wider one, e.g. a hub's every naming area, no longer counts)
+    if (-not $cov.Count) { $f } else { $c = $cov[-1]; $fArea[$f] = @($(if ($c.fileAreas -and $c.fileAreas.ContainsKey($f)) { $c.fileAreas[$f] } else { $c.areas }) | Where-Object { $_ }); foreach ($a in $fArea[$f]) { $null = $need.Add($a) } } })
   $bare = @($fArea.Keys | Where-Object { $Blobs[$_] -and -not @($fArea[$_] | Where-Object { $_ }).Count -and $_ -match '\.(ps1|psm1|py|js|mjs|cjs|sh)$|^\.githooks/' })   # code no area tests can't pass untested
-  if ($bare.Count) { $hits += "IMPACT      no test area names $($bare.Count) code file(s) ($(@($bare | Select-Object -First 6) -join ', ')): add a case to the area that should cover it (tests/<area>.tests.ps1 naming the file), then flow --impact-diff" }
+  if ($bare.Count) { $hits += "IMPACT      no test area picked for $($bare.Count) code file(s) ($(@($bare | Select-Object -First 6) -join ', ')): add a case naming the file or its changed function to the area that should cover it, then flow --impact-diff" }
   if ($miss.Count) { $hits += "IMPACT      no impact receipt (after the last edit, sections --fix and tools --write) for $($miss.Count) $Stage file(s) as they are now ($(@($miss | Select-Object -First 6) -join ', ')): python -X utf8 skills/bossy/kitbag.py flow --impact-diff" }
   if ($Stage -eq 'push' -and $need.Count) {
     $recs = @(Get-Content -LiteralPath (Join-Path (Get-KitMainPath logs) 'kit-tests-areas.jsonl') -ErrorAction SilentlyContinue | ForEach-Object { try { $_ | ConvertFrom-Json -AsHashtable } catch {} })
@@ -414,7 +415,8 @@ exit 0
 }
 
 # ---- weekly tests: the full kit suite while nothing runs (supervise -AutoFix), when the last green full run is kitTests.fullEveryDays
-# old (a missed week: the next idle beat); one try a day; its FAILs returned once; health names the last full run
+# old (a missed week: the next idle beat), else the essential set once per changed kit tree; one try a day; its FAILs returned once;
+# health names the last full run. The only wide runs (KIT_TESTS_WIDE=1; agents test their picked areas)
 # kit-tests-green.txt lines "<tree> [<date>]" (tests/kit-tests.ps1): the tree's stamp date ('-' = no date), '' = not stamped
 function Get-KitGreenTreeDate([string]$Tree) { $gl = @(Get-Content -LiteralPath (Join-Path (Get-KitPath cache) 'kit-tests-green.txt') -ErrorAction SilentlyContinue | Where-Object { ($_ -split ' ')[0] -eq $Tree })[-1]; if ($gl) { $gd = ($gl -split ' ', 2)[1]; if ($gd) { $gd } else { '-' } } else { '' } }
 # the last green full run: the weekly run's greenAt or the newest dated kit-tests-green.txt stamp of any tree (a worktree's green run
@@ -431,18 +433,24 @@ function Invoke-KitWeeklyTests([bool]$Idle) {
   if ($s -and -not $s.read -and -not (Test-KitPid $s.pid $s.start)) {   # finished since the last beat: read once
     $s | Add-Member -Force NoteProperty read $true
     $tail = @(Get-Content -LiteralPath $lf -ErrorAction SilentlyContinue | Select-String -Pattern '^(\d+) failure\(s\) in' | ForEach-Object Line)[-1]
-    if (-not $tail -and $s.start -and (Get-KitBootTime) -gt [datetime]$s.start) { $s.at = (Get-KitStamp stored ([datetime]$s.start).AddDays(-1)); $s | Add-Member -Force NoteProperty cut 'machine restart' }   # cut by a restart: due again at the next idle beat
-    elseif ($tail -match '^0 failure') { $s | Add-Member -Force NoteProperty greenAt $s.start }
-    else { "kit tests (full): $(if ($tail) { $tail } else { 'no total (crashed)' }), $(@(Get-Content -LiteralPath $lf -ErrorAction SilentlyContinue | Select-String -Pattern '^  \[').Count) failed check(s): $lf" }
+    $ess = $s.set -eq 'essential'
+    if (-not $tail -and $s.start -and (Get-KitBootTime) -gt [datetime]$s.start) { $s | Add-Member -Force NoteProperty $(if ($ess) { 'essAt' } else { 'at' }) (Get-KitStamp stored ([datetime]$s.start).AddDays(-1)); $s | Add-Member -Force NoteProperty cut 'machine restart' }   # cut by a restart: due again at the next idle beat
+    elseif ($tail -match '^0 failure') { if (-not $ess) { $s | Add-Member -Force NoteProperty greenAt $s.start }; $s | Add-Member -Force NoteProperty essTree "$($s.tree)" }
+    else { "kit tests ($(if ($ess) { 'essential' } else { 'full' })): $(if ($tail) { $tail } else { 'no total (crashed)' }), $(@(Get-Content -LiteralPath $lf -ErrorAction SilentlyContinue | Select-String -Pattern '^  \[').Count) failed check(s): $lf" }
     Write-KitAtomic $sf ($s | ConvertTo-Json -Compress)
   }
-  $days = [double](Get-KitParam 'kitTests.fullEveryDays'); if ($days -le 0 -or -not $Idle -or ($s -and (Test-KitPid $s.pid $s.start))) { return }
-  if ($s.greenAt -and ((Get-Date) - [datetime]$s.greenAt).TotalDays -lt $days) { return }   # the HEAD tree's stamp below; another tree's green run (health's last green) never skips this one   # green within the week
+  if (-not $Idle -or ($s -and (Test-KitPid $s.pid $s.start))) { return }
   $tree = "$(git -C $KitConf.Kit rev-parse 'HEAD^{tree}' 2>$null)".Trim()   # owner: an unchanged kit (its tree green-stamped by kit-tests.ps1) never reruns, whatever the age
   if ($tree -and (Get-KitGreenTreeDate $tree)) { return }
-  if ($s.at -and ((Get-Date) - [datetime]$s.at).TotalHours -lt (Get-KitParam 'kitTests.retryHours')) { return }   # one try a day until green
-  $exe = (Get-Command pwsh -CommandType Application | Select-Object -First 1).Source; $cmd = "`$env:KIT_PRIORITY = 'background'; & '$($kt.Replace("'", "''"))' -Full -Detached *> '$($lf.Replace("'", "''"))'"
-  $st = @{ at = (Get-KitStamp); read = $false; greenAt = "$($s.greenAt)" }
+  $retry = [double](Get-KitParam 'kitTests.retryHours'); $days = [double](Get-KitParam 'kitTests.fullEveryDays')
+  # full: no green full run within the days (another tree's green run, health's last green, never skips this one), one try a day until green
+  $set = if ($days -gt 0 -and -not ($s.greenAt -and ((Get-Date) - [datetime]$s.greenAt).TotalDays -lt $days) -and -not ($s.at -and ((Get-Date) - [datetime]$s.at).TotalHours -lt $retry)) { 'full' }
+    # essential (owner 2026-12-01: once per kit change, never by each agent): kit commits since the last essential-green tree; a failed tree once a day
+    elseif ($tree -and $tree -ne "$($s.essTree)" -and -not ($tree -eq "$($s.tree)" -and $s.essAt -and ((Get-Date) - [datetime]$s.essAt).TotalHours -lt $retry)) { 'essential' }
+  if (-not $set) { return }
+  $exe = (Get-Command pwsh -CommandType Application | Select-Object -First 1).Source
+  $cmd = "`$env:KIT_PRIORITY = 'background'; `$env:KIT_TESTS_WIDE = '1'; & '$($kt.Replace("'", "''"))' $(if ($set -eq 'full') { '-Full' } else { '-Set essential' }) -Detached *> '$($lf.Replace("'", "''"))'"   # KIT_TESTS_WIDE: only this run may go wide (kit-tests.ps1, rule-full-near)
+  $st = [ordered]@{ at = $(if ($set -eq 'full') { Get-KitStamp } else { "$($s.at)" }); read = $false; greenAt = "$($s.greenAt)"; set = $set; tree = $tree; essTree = "$($s.essTree)"; essAt = (Get-KitStamp) }   # a full run's try counts for essential too
   try { $p = if ($KitIsWindows) { Start-Process $exe -ArgumentList '-NoProfile', '-NonInteractive', '-Command', $cmd -WindowStyle Hidden -PassThru } else { Start-Process $exe -ArgumentList '-NoProfile', '-NonInteractive', '-Command', $cmd -PassThru }; $st.pid = $p.Id; $st.start = (Get-KitStamp stored $p.StartTime); try { $p.PriorityClass = 'BelowNormal' } catch {} }   # background: agents' starts and builds get the CPU first (children inherit it)
   catch { $st.read = $true; "kit tests (full): the run did not start ($($_.Exception.Message)); next try in 24 h" }   # stamped: no retry every beat
   Write-KitAtomic $sf ($st | ConvertTo-Json -Compress)
