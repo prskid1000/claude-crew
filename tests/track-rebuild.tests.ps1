@@ -241,8 +241,12 @@ $dOpen = @(Get-KitHandoffs 24 -Close).agent; $dMark = (Get-Content (Join-Path $b
 "done:$(($dOpen -contains 'HO1') -and -not @($dOpen | Where-Object { $_ -in 'HD1', 'HF1', 'HK1' }).Count -and $dMark -eq 'closed: items td-1 merged')"
 # 2026-12-02 (HANDOFF kitty-launches kept open after its heir pushed): a lineage heir that left (run <run>-<n>, name <agent>-<n>) closes it; run kn-4 -> kn-5: other work
 & $drow HL1 kitty kl '' 'sa' 40 $true; & $drow HX9 kitty kl-2 '' 'sb' 20 $false; & $drow HM1 kitty km '' 'sc' 40 $true; & $drow HM1-2 kitty kmz '' 'sd' 20 $false; & $drow HN1 kitty kn-4 '' 'se' 40 $true; & $drow HN9 kitty kn-5 '' 'sf' 20 $false
+# a shared pool slot (devy) is no lineage; the same items in another order are
+$pwt = { param($f, $w) $j = Get-Content $f -Raw | ConvertFrom-Json; $j | Add-Member -Force NoteProperty worktrees @($w); $j | ConvertTo-Json | Set-Content $f }
+& $drow HP1 devy pa 'tp-1' '' 40 $true; & $drow HP9 devy pb 'tp-9' '' 20 $false; & $pwt (Join-Path $bd 'HP1-s.json') 'D:/pool/java-1'; & $pwt (Join-Path $bd 'HP9-s.json') 'D:/pool/java-1'
+& $drow HQ1 devy qa 'tq-1,tq-2' '' 40 $true; & $drow HQ9 devy qb 'tq-2 tq-1' '' 20 $false
 $lOpen = @(Get-KitHandoffs 24 -Close).agent
-"lineage:$(($lOpen -contains 'HN1') -and -not @($lOpen | Where-Object { $_ -in 'HL1', 'HM1' }).Count -and (Get-Content (Join-Path $bd 'HL1-s.json') -Raw | ConvertFrom-Json).continuedBy -eq 'closed: HX9 (kl-2) reported')"
+"lineage:$(($lOpen -contains 'HN1') -and ($lOpen -contains 'HP1') -and -not @($lOpen | Where-Object { $_ -in 'HL1', 'HM1', 'HQ1' }).Count -and (Get-Content (Join-Path $bd 'HL1-s.json') -Raw | ConvertFrom-Json).continuedBy -eq 'closed: HX9 (kl-2) reported')"
 '@
 Expect-Each (Invoke-PsTest 'false-flags' $sfTest @($O, (Kd))) 'supervise false flags: # (heir: same-area new agent id continues a handoff; items: same items, re-worded area; done: merged items, a completed run, a subject heir close it; lineage: a finished heir <run>-<n> / <agent>-<n> closes it; wfho: a live workflow restarts its own handoff, an ended one or none -> the coordinator; collision: a later delivery clears it; ended: a finished workflow agent row is no STUCK)' @('heir', 'items', 'done', 'lineage', 'wfho', 'collision', 'ended', 'pausekind', 'pauseat') 4
 Expect 'supervise: retro due only with no open workflow (paused, or between agents, counts as open)' ((Get-Content (Join-Path $src 'skills/bossy/bossy.ps1') -Raw) -like "*if (-not `$done) { `$wfOpen++ }*Phase 'retro'; if (-not `$runTotal -and -not `$wfOpen -and -not `$pausedRuns.Count)*")

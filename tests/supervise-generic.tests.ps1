@@ -221,7 +221,7 @@ $wsnap = { @(Get-ChildItem -LiteralPath $k -Recurse -File -Force -ErrorAction Si
 # a run's background children (budget -Usage) end first: under load one finished after the snapshot and touched a 5 min old
 # usage.cold.json (Write-KitAtomic's freshness touch), flaky; wait for that condition, up to 180 s
 $wbg = { $wEnd = (Get-Date).AddSeconds(180); foreach ($bj in @(Get-ChildItem (TkPath $k background) -Filter '*.json' -ErrorAction SilentlyContinue)) { $bjr = try { Get-Content $bj.FullName -Raw | ConvertFrom-Json } catch { $null }
-    while ($bjr.pid -and (Get-Date) -lt $wEnd -and (Get-Process -Id $bjr.pid -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 200 } } }
+    while ($bjr.pid -and (Get-Date) -lt $wEnd -and ($bjp = Get-Process -Id $bjr.pid -ErrorAction SilentlyContinue) -and $bjp.StartTime -le $bj.LastWriteTime.AddSeconds(30)) { Start-Sleep -Milliseconds 200 } } }   # a reused pid started later: not that job
 $wsame = foreach ($wrun in { $null = & $pwshExe -NoProfile -File $O supervise -Json 2>$null }, { $null = & $pwshExe -NoProfile -File $O learn -Stats 2>$null }, { $null = & $py -X utf8 (Join-Path $k 'skills/bossy/kitbag.py') release 2>$null }) {
   & $wbg; & $wrun; & $wbg; Start-Sleep -Milliseconds 1100; $wa = @{}; foreach ($x in & $wsnap) { $wa[$x.f] = $x }; & $wrun; & $wbg
   foreach ($y in & $wsnap) { $x = $wa[$y.f]; if ($x -and $x.t -ne $y.t -and $x.h -eq $y.h) { $y.f } } }

@@ -42,7 +42,7 @@ $fake = Join-Path (Kd) 'fakeclaude.ps1'; Set-Content $fake "`"BASE=`$env:ANTHROP
 $lmCfg.baseUrl = "http://127.0.0.1:$port"; $lmCfg.commands = @{ claude = @($fake) }; & $J @{ models = @{ local = $lmCfg } } $cfgFile
 # the job's listener is up (a 3 min server outlived by a loaded run: "no local model server", flaky; now 20 min, stopped at the end)
 $lmUp = { param($p) $wEnd = (Get-Date).AddSeconds(120); while ((Get-Date) -lt $wEnd) { try { $tc = [Net.Sockets.TcpClient]::new('127.0.0.1', $p); $tc.Dispose(); return $true } catch { Start-Sleep -Milliseconds 250 } }; $false }
-if (-not (& $lmUp $port)) { "SKIP local: the fake model server on 127.0.0.1:$port did not listen within 120 s: server, seat and runOn cases not run"; Stop-Job $srv -ErrorAction SilentlyContinue; Remove-Item Env:LM_TEST_TOKEN, Env:CLAUDE_GATE_KEEP_FREE_GB; Remove-TestKit $k; Complete-Tests }
+Expect "local: the fake model server on 127.0.0.1:$port listens within 120 s" (& $lmUp $port)
 $st = Invoke-TestScript $D local status
 Expect "local: status names the served and the forbidden ids ($($st.out.Trim() -replace '\s+', ' '))" ($st.code -eq 0 -and $st.out -match 'up, serves small-a, big-27b-mtp \(forbidden: big-27b-mtp\)' -and $st.out -match 'seats: 0/2' -and $st.out -notmatch [regex]::Escape($env:LM_TEST_TOKEN))
 $ns = Invoke-TestScript $D local claude -Model other-1
@@ -63,7 +63,7 @@ $actF = Join-Path (Kd) 'active.json'; $srv2 = Start-Job { param($p, $af) $hl = [
   while ((Get-Date) -lt $end) { $ct = $hl.GetContextAsync(); while (-not $ct.Wait(500)) { if ((Get-Date) -ge $end) { break } }; if (-not $ct.IsCompleted) { break }
     $js = if ($ct.Result.Request.Url.AbsolutePath -eq '/v1/models/active') { if (Test-Path $af) { Get-Content $af -Raw } else { '' } } else { '{"object":"list","data":[{"id":"small-a"},{"id":"small-b"}]}' }
     $rs = $ct.Result.Response; if (-not $js) { $rs.StatusCode = 404; $js = '{}' }; $by = [Text.Encoding]::UTF8.GetBytes($js); $rs.ContentType = 'application/json'; $rs.OutputStream.Write($by, 0, $by.Length); $rs.Close() } } -ArgumentList $port2, $actF
-if (-not (& $lmUp $port2)) { "SKIP local: the second fake model server on 127.0.0.1:$port2 did not listen within 120 s: resident-model cases not run" }
+Expect "local: the second fake model server on 127.0.0.1:$port2 listens within 120 s" (& $lmUp $port2)
 $lmCfg.baseUrl = "http://127.0.0.1:$port2"; & $J @{ models = @{ local = $lmCfg } } $cfgFile; $env:CLAUDE_GATE_KEEP_FREE_GB = '99999'
 Set-Content $actF '{"alive":true,"active_model":"small-a"}'; $rr = Invoke-TestScript $D local claude -Model small-a -PromptFile $pf; $ro = Invoke-TestScript $D local claude -Model small-b -PromptFile $pf; $rs2 = Invoke-TestScript $D local status
 Set-Content $actF '{"alive":true,"active_model":"big-x-mtp"}'; $rf = Invoke-TestScript $D local claude; Set-Content $actF '{"alive":false,"active_model":"small-a"}'; $rl = Invoke-TestScript $D local claude -PromptFile $pf; Remove-Item $actF; $r4 = Invoke-TestScript $D local claude -PromptFile $pf

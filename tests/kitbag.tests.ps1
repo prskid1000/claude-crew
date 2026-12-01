@@ -229,7 +229,8 @@ $slotRun = { param([int[]]$Held, [switch]$Wide)
   Remove-Item Env:KIT_TESTS_WIDE -ErrorAction SilentlyContinue
   $qEnd = (Get-Date).AddSeconds(180); while (-not $qr.HasExited -and (Get-Date) -lt $qEnd -and "$(Get-Content "$qd/slot-out.txt" -Raw -ErrorAction SilentlyContinue)" -notmatch 'kit-tests: queued') { Start-Sleep -Milliseconds 200 }
   if (-not $qr.HasExited) { Start-Sleep -Milliseconds 1500 }; New-Item -ItemType File -Force "$qd/release" | Out-Null
-  $qr.WaitForExit(180000) | Out-Null; $qh.WaitForExit(10000) | Out-Null; Stop-Process -Id $qh.Id, $qr.Id -Force -ErrorAction SilentlyContinue
+  $qr.WaitForExit(180000) | Out-Null; $qh.WaitForExit(10000) | Out-Null
+  foreach ($qp in $qh.Id, $qr.Id) { if ($IsWindows) { $null = & taskkill /PID $qp /T /F 2>$null } else { Stop-Process -Id $qp -Force -ErrorAction SilentlyContinue } }   # its area children too
   "$(Get-Content "$qd/slot-out.txt" -Raw -ErrorAction SilentlyContinue)$(Get-Content "$qd/slot-out-err.txt" -Raw -ErrorAction SilentlyContinue)" }
 $qTwo = & $slotRun 1; $qFour = & $slotRun 1, 2, 3; $qWide = & $slotRun 4 -Wide
 $env:KIT_TESTS_RUNNER = $runnerWas; Remove-Item Env:KIT_TESTS_LOCK_DIR, Env:KIT_PARAM_KITTESTS_PARALLEL, Env:KIT_PARAM_SUPERVISE_RAMCLEANUPPCT
