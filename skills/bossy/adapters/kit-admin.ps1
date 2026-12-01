@@ -8,7 +8,7 @@ kit-admin.ps1: kitty's tools in bossy.ps1, dot-sourced by bossy.ps1 (adapters/):
   setup [-BrowserPolicy [-Undo] [-Clean]]: browsers.chromePolicies -> HKCU policies; model folders left in test profiles (Get-KitSetupLinesBrowser)
 Learn record, -Read and -Show stay in core.
 Sections: L15 learn · L172 health · L181 org layer · L258 browser policy · L302 impact gate · L345 prepush · L417 weekly tests ·
-  L465 state lint · L474 precommit
+  L467 state lint · L476 precommit
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / -Bump or -Fixed matched not exactly one lesson · 2 usage.
 #>
 #Requires -Version 7
@@ -434,7 +434,9 @@ function Invoke-KitWeeklyTests([bool]$Idle) {
     $s | Add-Member -Force NoteProperty read $true
     $tail = @(Get-Content -LiteralPath $lf -ErrorAction SilentlyContinue | Select-String -Pattern '^(\d+) failure\(s\) in' | ForEach-Object Line)[-1]
     $ess = $s.set -eq 'essential'
-    if (-not $tail -and $s.start -and (Get-KitBootTime) -gt [datetime]$s.start) { $s | Add-Member -Force NoteProperty $(if ($ess) { 'essAt' } else { 'at' }) (Get-KitStamp stored ([datetime]$s.start).AddDays(-1)); $s | Add-Member -Force NoteProperty cut 'machine restart' }   # cut by a restart: due again at the next idle beat
+    $queued = -not $tail -and (Select-String -LiteralPath $lf -Pattern '^kit-tests: QUEUED-SKIP' -Quiet -ErrorAction SilentlyContinue)   # kit-tests.ps1 exit 3: another run held the queue, nothing ran
+    if (-not $tail -and $s.start -and ($queued -or (Get-KitBootTime) -gt [datetime]$s.start)) { $s | Add-Member -Force NoteProperty $(if ($ess) { 'essAt' } else { 'at' }) (Get-KitStamp stored ([datetime]$s.start).AddDays(-1)); $s | Add-Member -Force NoteProperty cut $(if ($queued) { 'queued' } else { 'machine restart' })   # cut by a restart or a full queue: due again at the next idle beat
+      if ($queued) { "kit tests ($(if ($ess) { 'essential' } else { 'full' })): skipped, queued behind another kit-tests run; due again at the next idle beat" } }
     elseif ($tail -match '^0 failure') { if (-not $ess) { $s | Add-Member -Force NoteProperty greenAt $s.start }; $s | Add-Member -Force NoteProperty essTree "$($s.tree)" }
     else { "kit tests ($(if ($ess) { 'essential' } else { 'full' })): $(if ($tail) { $tail } else { 'no total (crashed)' }), $(@(Get-Content -LiteralPath $lf -ErrorAction SilentlyContinue | Select-String -Pattern '^  \[').Count) failed check(s): $lf" }
     Write-KitAtomic $sf ($s | ConvertTo-Json -Compress)

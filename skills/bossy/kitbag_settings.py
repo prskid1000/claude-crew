@@ -21,7 +21,7 @@ Each write: a lock, a .bak copy (bak_name; org: git is the backup), the key set 
 replace, one params-changes line (at, key, ctx, from, to, why, who, via). Learned tunables also: bossy.ps1 param pin|unpin|reset.
 Server: Host and Origin checked, a one-time path token -> an HttpOnly SameSite=Lax cookie, JSON-only POST, no CORS.
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L30 catalog · L212 rows · L332 check · L377 write · L488 serve · L640 page
+Sections: L30 catalog · L215 rows · L335 check · L380 write · L491 serve · L643 page
 """
 import datetime, json, os, re, subprocess, sys, time
 import os.path as osp
@@ -50,9 +50,12 @@ def _num(v):
 
 
 def _placeholder(v):
-    """An example value that only shows the shape (<...>, /path/to/...): no default."""
+    """An example value that only shows the shape (<...>, /path/to/..., a map keyed <target>): no default."""
     if isinstance(v, str):
         return bool(re.match(r'^<.*>$|^/path/to/', v))
+    if isinstance(v, dict):
+        ks = [k for k in v if not k.startswith('_')]
+        return bool(ks) and all(_placeholder(k) for k in ks)
     return isinstance(v, list) and bool(v) and all(_placeholder(x) for x in v)
 
 
@@ -107,7 +110,7 @@ def catalog(kit=None):
     def walk(o, path, readme):
         for k, v in o.items():
             key = f'{path}.{k}' if path else k
-            if k.startswith('_') or key in skip:
+            if k.startswith('_') or key in skip or (isinstance(v, dict) and v and all(x.startswith('_') for x in v)):   # docs only: defaults in a registry
                 continue
             rd = (v.get('_readme') if isinstance(v, dict) else None) or readme
             if isinstance(v, dict) and [x for x in v if not x.startswith('_')] and key not in maps:
@@ -202,7 +205,7 @@ def candidates(kit=None):
     dup = {}
     for key in set(params) | set(steps):
         srcs = [(n, d) for n, d in (('params', _num(param_spec(params[key]).get('default')) if key in params else None),
-                                     ('steps', steps.get(key, {}).get('default')), ('kit.example.json', cfg_at(ex, key))) if d is not None]
+                                     ('steps', steps.get(key, {}).get('default')), ('kit.example.json', None if _placeholder(cfg_at(ex, key)) else cfg_at(ex, key))) if d is not None]
         if len(srcs) > 1:
             dup[key] = srcs
     _CAND[kit] = (dead, dup)

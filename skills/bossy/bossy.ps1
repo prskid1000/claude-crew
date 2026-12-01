@@ -12,7 +12,7 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   plan -Workflow testy (-RunDir | -Tasks <ids>) [-Target] [-Out] | -Record -RunDir   test minutes, pool, order; -Record: actual vs predicted
   budget [-Model] [-Plan 'role/model:n,..'] [-Run <run>] [-Usage] [-Json]   agent budget, run cap + spend; -Usage: page usage
   usage -Context [-Agent <id> | -Run <run> | -Type <role>] [-Since 24h|7d] [-Json] [-Refresh]   context per agent: start, peak, sources, waste
-  track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] | run [-Detail] | show|status [-Task] | ignore -Mrs -Reason   task <-> MRs; promoted when all merged and every launched area delivered (add: at once; -HoldPromotion '' releases)
+  track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] [-Area <id> (its area subtask too; unset: the agent's board area)] | run [-Detail] | show|status [-Task] | ignore -Mrs -Reason   task <-> MRs; promoted when all merged and every launched area delivered (add: at once; -HoldPromotion '' releases)
     | rollup -Task <parent> [-From <brief dir>]   parent's delivery + triage sections, subtask Items checklists
     | rollup -Status (-Task <parent> | -All) [-Apply]   parent status = its least advanced open subtask (dry run unless -Apply)
     | forget-item -Task -Item <codes>   items removed from a task's checklist on purpose: never written back
@@ -36,8 +36,8 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
 Sections: L43 init · L54 board · L270 budget · L300 launch · L545 recover · L634 pause · L645 resume · L712 program · L740 param ·
-  L746 track · L1138 supervise · L1489 report · L1569 audit · L1629 storage · L1632 bugbrief · L1634 cleanup · L1721 learn ·
-  L1750 decide · L1927 health · L2004 setup
+  L746 track · L1140 supervise · L1491 report · L1571 audit · L1631 storage · L1634 bugbrief · L1636 cleanup · L1723 learn ·
+  L1752 decide · L1929 health · L2006 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -772,7 +772,7 @@ function NormRef($r) {
 }
 function ConvertTo-MrRef([string]$m) { if ($u = ConvertFrom-MrUrl $m) { "$(($u.repo -split '/')[-1])!$($u.n)" } else { $m.Trim() -replace '^[\w./-]+/(?=[\w.-]+!\d+$)' } }   # group/repo!n too
 function Invoke-Track {
-param([Parameter(Position = 0)][ValidateSet('add', 'run', 'show', 'status', 'rebuild', 'ignore', 'remove', 'rollup', 'forget-item', 'route')][string]$Action = 'show', [string]$Reason, [string]$From, [string]$To, [Alias('Items')][string[]]$Item = @(), [switch]$Rebuild, [switch]$Force, [string]$Task, [Alias('Mr')][string[]]$Mrs = @(), [string]$OnMerged = 'promoted', [switch]$Quiet, [switch]$Discover, [string[]]$MergeAfter = @(), [string]$Wave, [switch]$Detail, [string]$HoldPromotion, [switch]$Status, [switch]$All, [switch]$Apply)
+param([Parameter(Position = 0)][ValidateSet('add', 'run', 'show', 'status', 'rebuild', 'ignore', 'remove', 'rollup', 'forget-item', 'route')][string]$Action = 'show', [string]$Reason, [string]$From, [string]$To, [Alias('Items')][string[]]$Item = @(), [switch]$Rebuild, [switch]$Force, [string]$Task, [Alias('Mr')][string[]]$Mrs = @(), [string]$OnMerged = 'promoted', [switch]$Quiet, [switch]$Discover, [string[]]$MergeAfter = @(), [string]$Wave, [switch]$Detail, [string]$HoldPromotion, [switch]$Status, [switch]$All, [switch]$Apply, [string]$Area)
 $ErrorActionPreference = 'SilentlyContinue'
 if ($Rebuild) { $Action = 'rebuild' }
 if ($Action -eq 'status') { $Action = 'show' }   # agents typed status 3x (retro tidy-6)
@@ -926,6 +926,8 @@ switch ($Action) {
     Save $o; $s = Load $Task; Set-KitTaskMrItems $Task
     "tracking $Task : $(@($s.mrs) -join ', ')$(if (@($s.mergeAfter).Count) { ' | merge-after: ' + (@($s.mergeAfter) -join ', ') }) -> on all merged: $(@($s.onMerged) -join ' -> ')$(if ($s.holdPromotion) { " (promotion HELD: $($s.holdPromotion))" })$(if ($Discover -and -not @($s.mrs).Count) { ' (no MR found yet: every run looks again)' })"
     if (@($s.mrs).Count -and -not @($s.mrs | Where-Object { (MrState $_) -ne 'merged' }).Count) { Invoke-Track run -Task $Task -Detail:$Detail -Quiet:$Quiet }
+    # the item's area subtask (launch -Tasks: <parent> — <area>) gets the same MRs: its Items tick and it promotes with them (owner 2026-12-01)
+    if ($refs.Count -and ($sub = Get-KitAreaSubtask $Task $Area)) { $ax = @{ Task = $sub; Mrs = ($refs -join ','); OnMerged = $OnMerged; Quiet = $Quiet; Detail = $Detail }; if ($PSBoundParameters.ContainsKey('HoldPromotion')) { $ax.HoldPromotion = $HoldPromotion }; Invoke-Track add @ax }
   }
   'run' {
     $script:planRecs = $null   # launches + waves: read once per run
@@ -1444,7 +1446,7 @@ Phase 'retro'; if (-not $runTotal -and -not $wfOpen -and -not $pausedRuns.Count)
 }
 foreach ($e in $active | Where-Object { $_.budget -and $_.spend -ge $_.handoff }) { Flag 'WATCH' "$($e.agent) ($($e.run)) past its handoff point: $($e.spend) of $($e.budget) tokens" 'It hands off at its next beat; silent 20 min -> stop it, continue fresh (bossy.ps1 recover).' @{ kind = 'BUDGET'; who = "$($e.agent) ($($e.run))"; problem = "past its handoff point: $($e.spend) of $($e.budget) tokens" } }
 # a handoff a live workflow restarts itself (buildy / testy HANDOFFS loop) is never the coordinator's too
-foreach ($h in Get-KitHandoffs 24 | Where-Object { ($now - [datetime]$_.beat).TotalMinutes -ge 15 -and -not (Test-KitHandoffByWorkflow $_) }) { Flag 'ACT' "HANDOFF $($h.agent) ($($h.run)) $([int]($now - [datetime]$h.beat).TotalMinutes) min ago, no fresh agent yet" "Spawn a fresh $(if ($h.type) { $h.type } else { 'agent' }) (-Agent $($h.agent) -Run $($h.run) in its prompt): continue from $($h.handoffBrief)" @{ kind = 'HANDOFF'; who = "$($h.agent) ($($h.run))"; age = "$([int]($now - [datetime]$h.beat).TotalMinutes) min"; problem = 'handed off, no fresh agent yet' } }
+foreach ($h in Get-KitHandoffs 24 -Close | Where-Object { ($now - [datetime]$_.beat).TotalMinutes -ge 15 -and -not (Test-KitHandoffByWorkflow $_) }) { Flag 'ACT' "HANDOFF $($h.agent) ($($h.run)) $([int]($now - [datetime]$h.beat).TotalMinutes) min ago, no fresh agent yet" "Spawn a fresh $(if ($h.type) { $h.type } else { 'agent' }) (-Agent $($h.agent) -Run $($h.run) in its prompt): continue from $($h.handoffBrief)" @{ kind = 'HANDOFF'; who = "$($h.agent) ($($h.run))"; age = "$([int]($now - [datetime]$h.beat).TotalMinutes) min"; problem = 'handed off, no fresh agent yet' } }
 foreach ($sf in @(Get-ChildItem (Get-KitPath launches) -Filter 'self-*.json' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $now.AddHours(-12) } | Sort-Object LastWriteTime -Descending | Select-Object -First 3)) {
   $o = try { Get-Content $sf.FullName -Raw | ConvertFrom-Json } catch { $null }; if (-not $o.cap -or $o.completed -or -not (Within 'run budgets')) { continue }
   $bgo = @(Invoke-KitBackground "budget -Run $($o.run)" $KitCmd.orch @('budget', '-Run', $o.run, '-Json')); foreach ($x in @($bgo -match '^WATCH ')) { Flag 'WATCH' $x.Substring(6) "bossy.ps1 budget -Run $($o.run)" }   # the last sweep's result (it took 11 s inline, K20)

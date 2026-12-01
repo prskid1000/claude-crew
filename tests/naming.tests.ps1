@@ -10,6 +10,7 @@ $TestKitFiles = @('skills/bossy/kitbag_naming.py', 'skills/bossy/adapters/deploy
 $k = New-TestKit naming; $KB = Join-Path $k 'skills/bossy/kitbag.py'; $wd = Join-Path (Kd) 'w'; New-Item -ItemType Directory -Force $wd | Out-Null
 function Kb { $o = & $py -X utf8 $KB @args 2>&1 | Out-String; [pscustomobject]@{ out = $o.Trim(); code = $LASTEXITCODE } }
 $lc = Join-Path $k 'skills/crafty/kit.local.json'
+Set-JsonFile (Join-Path $k 'skills/crafty/kit.personal.local.json') @{ steps = @{ tags = @{ kind = 'on'; area = 'on'; product = 'on'; repo = 'on'; flow = 'on' } } }   # tags default off (owner 2026-12-01): these test the on path
 Set-JsonFile $lc @{ naming = @{ products = @{ SHOP = 'Shop' }; areas = @{ CAT = 'Catalogue'; PAY = 'Payments' } } }
 
 # ---- keys: sequential per PRODUCT-AREA, zero-padded; an unknown code refused
@@ -199,6 +200,9 @@ $ks = & $bj @('-Type', 'kitty', '-Run', 'kitty-fix-0007', '-Subject', 'rest', '-
 Set-JsonFile $lc @{ naming = @{ products = @{ SHOP = 'Shop' }; areas = @{ CAT = 'Catalogue' } } }; Set-JsonFile (TkPath $k tracking) @{ tasks = @{ 'tg-1' = @{ name = 'SHOP-CAT-021 Grid page' }; 'tg-2' = @{ name = 'SHOP-CAT-022 Grid sort' } } }
 Set-JsonFile (Join-Path (TkPath $k tasks -Create) 'tg-1.json') @{ task = 'tg-1'; tags = @('shop', 'wave-3') }; Set-JsonFile (Join-Path (TkPath $k tasks) 'tg-2.json') @{ task = 'tg-2'; tags = @('bug', 'catalogue', 'shop') }
 $tsc = @((Kb naming scan --json).out | ConvertFrom-Json | Where-Object { $_.kind -eq 'tags' -and $_.where -match ' tg-\d$' }); $tgf = pwsh -NoProfile -Command ". '$O'; (Get-KitTagGapFlag).action" | Out-String
+$tgPers = Join-Path $k 'skills/crafty/kit.personal.local.json'; $tgKeep = Get-Content $tgPers -Raw; Remove-Item $tgPers
+$tgOff = @((Kb naming scan --json).out | ConvertFrom-Json | Where-Object { $_.kind -eq 'tags' }).Count; $tgOffF = pwsh -NoProfile -Command ". '$O'; [bool](Get-KitTagGapFlag)" | Out-String; Set-Content $tgPers $tgKeep
+Expect "tags off by default (owner 2026-12-01): no tag gaps, no TAGS WATCH ($tgOff / $($tgOffF.Trim()))" ($tgOff -eq 0 -and $tgOffF.Trim() -eq 'False')
 Set-JsonFile $lc @{ naming = @{ products = @{ SHOP = 'Shop' }; areas = @{ CAT = 'Catalogue'; PAY = 'Payments' }; tags = @{ areaMap = @{ CAT = 'website'; PAY = 'website' } } } }
 $am = (Kb naming tags key=SHOP-CAT-004 kind=bug --have 'catalogue,shop,urgent').out | ConvertFrom-Json; $amG = Kb naming tags area=catalogue; $amL = (Kb naming tags key=SHOP-CAT-004 kind=bug level=sub --have 'shop').out | ConvertFrom-Json
 Expect "show; scan ($($tsc.why)); $($am.tags)" ($show2 -match 'run kitty-rest \(kitty-fix-0007\)' -and $ks.out -match 'NAME run' -and

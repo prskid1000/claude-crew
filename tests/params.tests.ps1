@@ -285,6 +285,7 @@ cs = [c(base='modes', modes=['on', 'off']), c(base='modes', modes=['a', 'b', 'c'
       c(base='boolean', default=True), c(base='list', default=[1, 2])]
 print('ctl:' + ','.join(st.control_of(x, fr, 'path') for x in cs))
 bad = st.facets_of(c(key='zz.unknown'), fr); print('facet:' + '|'.join(bad))
+cat = st.catalog(k); print('dup:' + '|'.join(map(str, (len(st.candidates(k)[1]), st._placeholder({'<t>': 2}), 'idle' in cat, cat['qa.seatGB']['default'], cat['idle.graceMinutes']['default']))))
 rs = [{'key': 'q1', 'doc': 'qa thing', 'value': 1, 'audience': 'qa', 'kind': 'step', 'class': 'a', 'layers': ['personal', 'byKind'], 'state': ['changed']},
       {'key': 'd1', 'doc': '', 'value': 2, 'audience': 'dev', 'kind': 'step', 'class': 'b', 'layers': ['default'], 'state': []}]
 w = [{'audience': ['qa', 'dev']}, {'audience': ['qa', 'dev'], 'class': ['b']}, {'layer': ['byKind']}, {'q': ['qa thing']}, {'state': ['week']}]
@@ -309,6 +310,7 @@ t.join(30); print('serve:' + ','.join(map(str, o)) + '|' + str(kb.cfg_at(st.raw_
 $spOut = @(& $py -X utf8 $spPy $k 2>&1 | ForEach-Object { "$_" })
 Expect "settings panel: every key has facets (STEP-META 0); a control per type; an unmatched key has no audience ($($spOut -match '^(meta|ctl|facet):' -join ' / '))" (
   $spOut -contains 'meta:0' -and $spOut -contains 'ctl:toggle,segmented,dropdown,slider,duration,port,number,map,order,chips,json,url,template,path,text,toggle,range' -and $spOut -contains 'facet:|policy')
+Expect "settings: one default per key (registry; the example shows a shape only), a docs-only example object is no key ($($spOut -match '^dup:'))" ($spOut -contains 'dup:0|True|False|None|10')
 Expect "settings panel: AND across facets, OR within; layer = any layer setting it; default layer personal, machine for a machine key or where it lives ($($spOut -match '^(match|layer|pers):' -join ' / '))" (
   $spOut -contains 'match:q1d1,d1,q1,q1,' -and $spOut -contains 'layer:personal|machine|machine' -and $spOut -contains 'pers:0|always')
 Expect "settings set refuses class c, a secret, a bad port, a wrong type, org without an org clone, a param outside floor..ceil; explain hides a secret; remotes compare across URL forms ($($spOut -match '^(refuse|hide):' -join ' / '))" ($spOut -contains 'refuse:1|1|1|1|1|1' -and $spOut -contains 'hide:False|True')

@@ -24,9 +24,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L42 paths · L139 state · L187 the one name normaliser (owner 2026-11-25) · L366 kitlog · L495 load · L1019 lint ·
-  L1447 lint command · L1761 audit · L1909 registry · L1970 runOn · L2029 tools · L2117 parity · L2757 arch lint · L3078 prose ·
-  L3334 sections · L3466 budget · L3486 migrate · L3695 plugins · L3854 state lint · L4042 main
+Sections: L42 paths · L139 state · L187 the one name normaliser (owner 2026-11-25) · L366 kitlog · L495 load · L1028 lint ·
+  L1456 lint command · L1770 audit · L1918 registry · L1979 runOn · L2038 tools · L2126 parity · L2766 arch lint · L3087 prose ·
+  L3343 sections · L3475 budget · L3496 migrate · L3705 plugins · L3864 state lint · L4052 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -516,12 +516,21 @@ def split_total(sizes):
     tests = sum(n for f, n in sizes.items() if f.startswith('tests/'))
     return sum(sizes.values()) - tests, tests
 
+STANDING_MD = 'rules/standing-rules.local.md'   # owner rule (2026-12-01): never cut; counted once (INFO), outside each role's start cap
+
 def start_local(k):
-    """(local-only skill descriptions, rules/*.local.md) tokens: this machine's files that load at session start too (in start_rows)."""
+    """(local-only skill descriptions, rules/*.local.md + the org layer's rules/org/*.md) tokens: this machine's files that load at
+    session start too (in start_rows); the standing rules apart: start_standing."""
     tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
     skills = sum(tok(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills if is_overlay(k, f'skills/{s}/SKILL.md'))
-    rules = sum(tok(read(osp.join(k.dir, r)) or '') for r in k.local_rules if 'paths' not in frontmatter(k.texts.get(r, '')))
+    od = osp.join(k.dir, 'rules', 'org')
+    org = [osp.join(od, f) for f in sorted(os.listdir(od)) if f.endswith('.md')] if osp.isdir(od) else []
+    rules = sum(tok(t) for t in [read(osp.join(k.dir, r)) or '' for r in k.local_rules if r != STANDING_MD] + [read(p) or '' for p in org] if 'paths' not in frontmatter(t))
     return skills, rules
+
+def start_standing(k):
+    """Tokens of the approved standing rules (decide rules writes them; every session loads them; never cut, counted once)."""
+    return (len((read(osp.join(k.dir, STANDING_MD)) or '').encode('utf-8')) + 3) // 4
 
 def start_rows(k):
     """[(role, always, own)]: tokens a role loads at start: always-loaded files (CLAUDE.md, AGENTS.md, rules, local rules too) + every
@@ -1212,7 +1221,7 @@ def lint(k, g=None, org_terms=None):
                 f'{START_CAP}): move detail behind a pointer (a doc its skill names at the step that needs it)')
         elif always + own > instr_cap(k.dir, 'start', START_CAP):
             print(f'WARN START-LOCAL agents/{role.split(":")[0]}.md: {role} starts at {always + own} tokens with local-only files (skill descriptions {loc_skills}, '
-                  f'rules/*.local.md {loc_rules}; cap {START_CAP}): trim the local rules or the role', file=sys.stderr)
+                  f'rules/*.local.md + rules/org {loc_rules}; cap {START_CAP}; standing rules apart): trim the local rules or the role', file=sys.stderr)
     for ghost in phase_sync(k):
         bad('START-BUDGET', 'workflows/buildy.js', f'{ghost}: kitbag.py PHASES names a phase PH no longer prompts ("PHASE <name> "): update PHASES')
     sizes = {f: size_tokens(k.dir, f) for f in counted}
@@ -3478,7 +3487,8 @@ def cmd_budget(a):
     for role, always, own in start_rows(k):
         print(f'{role:8} start {always + own:6} of {START_CAP} (always-loaded {always} + own {own}) · with every read {reads.get(role, 0)} of {instr_target(KIT_DIR)} (live max {instr_cap(KIT_DIR)})')
     loc_skills, loc_rules = start_local(k)
-    print(f'INFO always-loaded counts this machine\'s local-only files: skill descriptions {loc_skills} · rules/*.local.md {loc_rules} tokens')
+    print(f'INFO always-loaded counts this machine\'s local-only files: skill descriptions {loc_skills} · rules/*.local.md + rules/org {loc_rules} tokens')
+    print(f'INFO standing rules ({STANDING_MD}) {start_standing(k)} tokens: every session loads them; never cut (owner), counted once here, not per role')
     total, tests = split_total(sizes)
     print(f'INFO repo total {total} tokens · tests {tests} (no cap: agents load per role, then through pointers)')
     return 0
