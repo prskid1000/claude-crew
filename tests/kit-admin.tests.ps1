@@ -127,6 +127,12 @@ git -C $kc checkout -q main; git -C $kc branch -qD kit/pick
 # a pointer-only rewrite in a hub (a README pointer: 77 areas once): only the areas quoting a changed pointer
 [IO.File]::WriteAllText($pkCr, $pkT.Replace('README "Adapters"', 'docs/reference/adapters.md')); $ptJ = & $py -X utf8 $KT flow $kc --impact-diff --json 2>$null | Select-Object -Last 1 | ConvertFrom-Json; git -C $kc checkout -q -- skills/crafty/crafty.ps1
 Expect "kit-admin: flow --impact-diff on a pointer-only edit picks only the areas quoting the pointer ($(@($ptJ.areas) -join ',') | $(@($ptJ.why) -join ' '))" (@($ptJ.areas).Count -and -not @($ptJ.areas | Where-Object { $_ -notin 'adapters', 'sessions', 'kit-admin' }).Count -and @($ptJ.why -match '^skills/crafty/crafty\.ps1: pointer-only edit').Count)
+$ptPy = @'
+import sys; sys.path.insert(0, sys.argv[1]); import kitbag as K; P = K.plugin('flow').pointer_lines
+print([P(['f = h[n](a, b)'], ['f = h[n](a, c)']), P(['p = join(k, "README.md")'], ['p = join(k, "SETUP.md")']), bool(P(['# README "Adapters" caps'], ['# docs/reference/adapters.md caps'])), bool(P(['see [a](README.md#x)'], ['see [a](SETUP.md#y)']))])
+'@
+$ptM = "$(& $py -X utf8 -c $ptPy (Split-Path $KT) 2>&1)"
+Expect "kit-admin: pointer mask: an index-then-call or a doc path literal is code; a comment pointer and a markdown link are pointers ($ptM)" ($ptM -eq '[None, None, True, True]')
 # kitty-kit-5: no merge-base (no origin/main): the working-tree diff against HEAD, with a WARN; never exit 2
 Add-Content (Join-Path $kc 'tests/naming.tests.ps1') '# probe2'; $nbO = @(& $py -X utf8 $KT flow $kc --impact-diff --base no/such --json 2>&1); $nbC = $LASTEXITCODE; git -C $kc checkout -q -- tests/naming.tests.ps1
 $nbJ = try { $nbO[-1] | ConvertFrom-Json } catch { $null }

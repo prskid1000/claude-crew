@@ -891,7 +891,7 @@ function RouteRefs($rt) {
   @(@($rr) | ForEach-Object { NormRef $_ } | Where-Object { $_ } | Select-Object -Unique)
 }
 # MR links: Items checklist + links block (adapters/task-rollup.ps1), no MRs comment
-function Set-KitTaskMrItems($id) { if ($fn = Get-Command Update-KitTaskItems -ErrorAction Ignore) { try { $null = & $fn $id (Get-TrackerTask $id) -Force; Update-KitTaskMrLinks $id } catch { Write-Warning "Items of ${id} not updated: $_" } } }
+function Set-KitTaskMrItems($id) { if ($fn = Get-Command Update-KitTaskItems -ErrorAction Ignore) { try { $null = & $fn $id (Get-TrackerTask $id) -Force } catch { Write-Warning "Items of ${id} not updated: $_" }; Update-KitTaskMrLinks $id } }
 switch ($Action) {
   'rebuild' { Invoke-TrackRebuild }
   'add' {

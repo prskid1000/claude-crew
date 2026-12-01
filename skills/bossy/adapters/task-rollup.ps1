@@ -18,7 +18,7 @@ An item ticks only when done: its MRs merged, no open fix-round MR naming it, no
 an area not delivered); else unticked with ' · <reason>'; checklists are pruned of stale kit lines and repeats.
 Every subtask closed: the rollup closes the parent, one comment links the subtasks; a reopened parent rolls up again.
 No read while nothing local changed and track.rollupMinutes (30) has not passed: an unchanged run makes 0 calls.
-Sections: L26 triage · L75 render · L147 rollup · L260 items · L314 mrlinks · L338 close
+Sections: L26 triage · L75 render · L147 rollup · L260 items · L314 mrlinks · L339 close
 Exit codes: 0 ok · 1 no item table in -From · 2 usage.
 #>
 #Requires -Version 7
@@ -327,10 +327,11 @@ function Invoke-KitTaskMrLinks([string]$Task, [string]$Since = '7d', [switch]$Ap
   if ($Task) { return (Update-KitTaskMrLinks $Task) }   # one named task: written (track add, devtools.py merge / finish)
   if (-not $Since) { $Since = '7d' }; if ($Since -notmatch '^(?<n>\d+)(?<u>[hd])$') { 'usage: bossy.ps1 track links [-Task <id> | -Since <n>h|<n>d] [-Apply]'; exit 2 }
   $from = (Get-Date).AddHours([double]$Matches.n * $(if ($Matches.u -eq 'd') { -24 } else { -1 })); $n = 0
-  foreach ($o in @((Read-KitTracking).tasks.Values | Where-Object { @($_.mrs | Where-Object { $_ }).Count })) {
+  $all = (Read-KitTracking).tasks
+  foreach ($id in @($all.Keys | Where-Object { @($all[$_].mrs | Where-Object { $_ }).Count })) { $o = $all[$id]   # the key is the task id (an old record may lack .task)
     $at = @('created', 'reopenedAt', 'doneAt', 'mergedSeenAt' | ForEach-Object { try { [datetime]"$($o[$_])" } catch { } } | Where-Object { $_ } | Sort-Object -Descending)
     if (-not $at.Count -or $at[0] -lt $from) { continue }
-    $r = Update-KitTaskMrLinks "$($o.task)" -DryRun:(-not $Apply); if ($r) { $r; $n++ }
+    $r = Update-KitTaskMrLinks "$id" -DryRun:(-not $Apply); if ($r) { $r; $n++ }
   }
   "track links: $n task(s) $(if ($Apply) { 'linked' } else { 'to link (dry run; -Apply writes)' }) since $Since"
 }
