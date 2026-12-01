@@ -263,10 +263,10 @@ def render_block(b, data, detail, labels, html=False):
         labs = [fill(c.get('label', ''), data, labels) for c in cols]
         vals = [_row_vals(cols, r, data, labels) for r in rows]
         if b.get('columnsFrom'):   # labels from the data (a configured column set), rows as lists in that order
-            labs, vals = [str(x) for x in get(data, b['columnsFrom']) or []], [[_cell(x) for x in r] for r in rows]
+            labs, vals = [str(x) for x in get(data, b['columnsFrom']) or get({'labels': labels}, b['columnsFrom']) or []], [[_cell(x) for x in r] for r in rows]
         if html:
             return out + ['<table><tr>' + ''.join(f'<th>{_esc(x)}</th>' for x in labs) + '</tr>'] + ['<tr>' + ''.join(f'<td>{_esc(x)}</td>' for x in v) + '</tr>' for v in vals] + ['</table>']
-        return out + ['| ' + ' | '.join(labs) + ' |', '|' + '---|' * len(labs)] + ['| ' + ' | '.join(v) + ' |' for v in vals]
+        return out + [b.get('headerRow') or '| ' + ' | '.join(labs) + ' |', '|' + '---|' * len(labs)] + ['| ' + ' | '.join(v) + ' |' for v in vals]   # headerRow: a literal head row
     if t in ('list', 'checklist'):
         def it(r):   # item: a template, or [{when, text}]: the first whose when holds on the row
             rd = {**data, **(r if isinstance(r, dict) else {'value': r})}

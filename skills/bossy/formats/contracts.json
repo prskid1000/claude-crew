@@ -1,0 +1,14 @@
+{
+ "kind": "contracts",
+ "doc": "A wave's contracts file (<brief>.contracts.md): fields / endpoints that cross areas, producer before consumers; rule changes appended during the wave (decide ask). Writer: devtools.py render wave-brief (wave_files).",
+ "title": "Contracts: {{name}}",
+ "join": "\n",
+ "end": "\n",
+ "fields": { "name": { "type": "string", "required": true }, "contracts": { "type": "list" } },
+ "labels": { "contracts": ["Field / endpoint", "Type", "Producer", "Consumers", "Merge / deploy order", "Backward-compatible"] },
+ "blocks": [
+  { "id": "contracts", "type": "table", "always": true, "source": "contracts", "empty": "n/a — nothing crosses areas", "columnsFrom": "labels.contracts" },
+  { "id": "changes", "type": "text", "title": "Rule changes during the wave (newest last)", "gate": true, "text": "n/a — none yet (appended during the wave)" }
+ ],
+ "destinations": ["file"]
+}

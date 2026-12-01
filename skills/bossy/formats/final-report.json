@@ -1,0 +1,12 @@
+{
+ "kind": "final-report",
+ "doc": "A crew member's final report (role JSON, templates.md Final reports) as one line per key, the role's keys first (REPORT_KEYS). Writer: devtools.py render final-report.",
+ "join": "\n",
+ "end": "\n",
+ "fields": { "head": { "type": "string" }, "rows": { "type": "list", "of": { "key": { "type": "string" }, "value": { "type": "text" } } } },
+ "blocks": [
+  { "id": "head", "type": "text", "gate": true, "text": "{{head}}" },
+  { "id": "rows", "type": "list", "source": "rows", "bullet": "", "item": "**{{key}}:** {{value}}" }
+ ],
+ "destinations": ["file", "chat"]
+}

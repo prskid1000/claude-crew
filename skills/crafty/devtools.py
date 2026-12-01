@@ -30,7 +30,7 @@
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L48 config · L104 run · L192 tracker · L378 process · L598 git host · L671 scope · L778 MR · L997 merge · L1330 docs ·
-  L1564 publish · L2132 render · L2722 spec · L3265 plugins · L3279 selftest · L4020 CLI
+  L1564 publish · L2132 render · L2727 spec · L3273 plugins · L3287 selftest · L4028 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -2238,6 +2238,8 @@ def cases_data(c, kind, tid=''):
         return {'head': head, 'change': str(c.get('change', '')), 'repos': _cell(c.get('repos', '')), 'env': str(c.get('env', 'none')), 'services': _cell(c.get('services', 'none')),
                 'goals': [row(g, f'G{i} ({g["id"]})') for i, g in enumerate(c.get('checks') or [], 1)] + [row(g, g['id']) for k in ('qualities', 'unchanged') for g in c.get(k) or []],
                 'plan': [f'{k}: {_cell(v)}' for k, v in (c.get('plan') or {}).items() if v], 'data': c.get('data') or '', 'repro': c.get('repro') or '',
+                **({'strategy': plugin('docs').test_plan(tp, tp.get('strategy'))} if isinstance(tp := c.get('testPlan'), dict) else {}),   # 5b: the checks the strategy picks
+
                 'rounds': [{'round': r.get('round'), 'bugs': r.get('bugs') or 'none', 'fix': r.get('fix') or ''} for r in rnd]}
     if kind == 'ai':
         return {'head': head, 'setup': c.get('setup') or '', 'matrix': _cell(c['matrix']) if c.get('matrix') else '',
@@ -2501,7 +2503,7 @@ def commit_data(s):
     k = str(s.get('key') or '') or task_key(s.get('task'))   # naming: the MR title's form, <type>(<scope>): <change> [<KEY>]
     subj = naming().make('mr', {**s, 'summary': s.get('change'), 'key': k}) if k and not CFG.get('commitFormat') else fmt_line(CFG['commitFormat'], {**s, 'key': k}) if CFG.get('commitFormat') else ''
     body = [{x: c[x] for x in ('text', 'technical') if c.get(x)} for c in s.get('changes') or [] if c.get('text')]
-    return {**_line_vals(s, k), 'subject': subj, 'body': body + ([{'spec': ', '.join(map(str, _as_list(s['specIds'])))}] if _as_list(s.get('specIds')) else []),   # the S-ids this commit builds
+    return {**_line_vals(s, k), 'subject': subj, **({'legacy': True} if CFG.get('commitFormat') else {}), 'body': body + ([{'spec': ', '.join(map(str, _as_list(s['specIds'])))}] if _as_list(s.get('specIds')) else []),   # the S-ids this commit builds
             'trailers': [str(x) for x in s.get('trailers') or []]}
 
 
@@ -2586,12 +2588,16 @@ REPORT_KEYS = {'devy': ('mrs', 'localTest', 'doc', 'done', 'deferred', 'needsDec
 
 
 def render_report(s):
-    """A crew member's final report (role JSON) as one line per key: lists joined with ' · ', objects as 'key value' pairs."""
+    return plugin('docs').render('final-report', report_data(s))   # formats/final-report.json
+
+
+def report_data(s):
+    """A crew member's final report (role JSON): one row per key, lists joined with ' · ', objects as 'key value' pairs."""
     val = lambda v: ' · '.join(val(x) for x in v) if isinstance(v, list) else ' '.join(f'{k} {val(x)}' for k, x in v.items() if x not in (None, '', [])) \
         if isinstance(v, dict) else str(v)
     keys = REPORT_KEYS.get(s.get('role'), REPORT_KEYS['*'])
     keys = list(keys) + [k for k in s if k not in keys and k not in ('role', 'agent')]   # never drop a key: listed ones first
-    return '\n'.join([f'**{s.get("role", "agent")}** {s.get("agent", "")}'.rstrip()] + [f'**{k}:** {val(s[k])}' for k in keys if s.get(k) not in (None, '', [], {})]) + '\n'
+    return {'head': f'**{s.get("role", "agent")}** {s.get("agent", "")}'.rstrip(), 'rows': [{'key': k, 'value': val(s[k])} for k in keys if s.get(k) not in (None, '', [], {})]}
 
 
 def render_retro(s):
@@ -2667,42 +2673,41 @@ def order_tasks(s):
              'waitsOn': sorted({tk[d] for d in waits[a] if tk[d] and tk[d] != tk[a]})} for w, grp in waves for a in grp if tk[a] and tk[a] not in shared]}
 
 
-def render_wave_brief(s):
-    """templates.md "Wave brief" from briefy's spec; the contracts file and the /buildy args come from the same spec (wave_files)."""
+def wave_brief_data(s):
+    """formats/wave-brief.json data from briefy's spec (templates.md "Wave brief"); wraps keep the 130ch prose cap."""
     s = wave_ids(s)
     yn = lambda v: f'yes: {v}' if isinstance(v, str) and v else ('yes' if v else 'no')
     rows = lambda keys, xs: [[str(x.get(k) or '') for k in keys] for x in xs]
     wrap = lambda t: __import__('textwrap').wrap(t, 128, break_long_words=False, break_on_hyphens=False)   # the 130ch prose cap
-    qs = [f'{q.get("question", "")} · blocks {q.get("blocks") or "—"} · answers: {q.get("answers") or "owner"}' for q in map(_oq, s.get('openQuestions') or [])]
-    return '\n'.join([
-        f'# Wave brief: {s["name"]}, {s.get("date") or time.strftime("%Y-%m-%d")}',
-        f'**Read first:** `{s.get("kitDir") or "<kit>"}/skills/crafty/SKILL.md`; this brief wins where they differ.',
-        *wrap(f'**Today:** {s.get("today") or "—"}'),
-        f'**Items:** {s.get("items") or "—"} · **Decisions:** {s.get("decisions") or "none"}; final, don\'t re-ask (a NEW choice -> crafty D1).',
-        '**User-visible change** the items do not ask for -> `bossy.ps1 decide ask` first (crafty D1); that item waits.',   # retro tidy-3: shipped unasked
-        f'**Local env:** {s.get("localEnv") or "none"} · **Test env after deploy:** {s.get("testEnv") or "—"} (never production).',
-        '## Repos', _table(['Repo', 'Main checkout', 'Target', 'Link deps from', 'Migrations'], rows(('repo', 'checkout', 'target', 'linkFrom', 'migrations'), s.get('repos') or [])),
-        '## Agents', _table(['Agent', 'Items', 'Area (screens / packages / files)', 'Paths (enforced)', 'Repos', 'Migration range', 'Services (leased, nothing else)', 'Complex?'],
-                            [r[:3] + [', '.join(f'`{g}`' for g in a.get('paths') or []) or 'any'] + r[3:] + [yn(a.get('complex'))]
-                             for r, a in zip(rows(('id', 'items', 'area', 'repos', 'migrationRange', 'services'), s['agents']), s['agents'])]), '',
-        f'**Overlaps:** {s.get("overlaps") or "none"} · **Contracts:** `{s.get("contractsFile") or s["name"] + ".contracts.md"}` ({len(s.get("contracts") or [])} crossing)',
-        *([f'**Specs** (build against their S-ids; `devtools.py spec show <task>`): ' + ' · '.join(
-            f'{t} v{r.get("version")} {r.get("url")}' for t in s['specs'] if (r := spec_rec(t)).get('url') and not r.get('retired'))] if s.get('specs') else []),
-        f'**Branch:** `{s.get("branch") or "f/<tag><task>-<slug>"}`, pool slots leased as the agent id · **Tracker:** {s.get("tracker") or "—"}.',
-        *wrap(f'**MR limits** (`devtools.py mr` refuses over them; `devtools.py mr <worktree> --spec <mr.json> --check` first: the same gates, nothing opened): {prose_limits("mr-title") or "mr-title"}; '
-                                     f'{prose_limits("mr-body") or "mr-body"}'),   # where devy reads first
-        'Rule changes during the wave are appended below and to the contracts file: re-read both before every push.', '',
-        '## Order (waves: a row runs in parallel; `crafty.ps1 tracker order <parent> -Apply <brief>.order.json` links the tasks)', _table(['Wave', 'Areas (parallel)', 'Tasks', 'Waits on'], [[str(w), ', '.join(g), ', '.join(sorted({a.get('task') or s.get('task') or '—' for a in s['agents'] if a['id'] in g})), ', '.join(sorted({d for x in g for d in wo[x]})) or '—'] for wv in [wave_order(s)] for wo in [wv[1]] for w, g in wv[0]]),
-        '## openQuestions', *(qs or ['n/a — no open question']), '## Findings (rechy)', 'n/a — no spike yet (the Spike phase appends here)',
-        '## Rule changes during the wave (newest last)', 'n/a — none yet (appended during the wave)']) + '\n'
+    specs = ' · '.join(f'{t} v{r.get("version")} {r.get("url")}' for t in s['specs'] if (r := spec_rec(t)).get('url') and not r.get('retired')) if s.get('specs') else None
+    return {'name': s['name'], 'date': s.get('date') or time.strftime('%Y-%m-%d'), 'kitDir': s.get('kitDir') or '<kit>', 'today': wrap(f'**Today:** {s.get("today") or "—"}'),
+            'items': str(s.get('items') or '—'), 'decisions': str(s.get('decisions') or 'none'), 'localEnv': str(s.get('localEnv') or 'none'), 'testEnv': str(s.get('testEnv') or '—'),
+            'repos': rows(('repo', 'checkout', 'target', 'linkFrom', 'migrations'), s.get('repos') or []),
+            'agents': [r[:3] + [', '.join(f'`{g}`' for g in a.get('paths') or []) or 'any'] + r[3:] + [yn(a.get('complex'))]
+                       for r, a in zip(rows(('id', 'items', 'area', 'repos', 'migrationRange', 'services'), s['agents']), s['agents'])],
+            'overlaps': str(s.get('overlaps') or 'none'), 'contractsFile': s.get('contractsFile') or s['name'] + '.contracts.md', 'crossing': len(s.get('contracts') or []),
+            **({'specsOn': True, 'specs': specs} if specs is not None else {}), 'branch': s.get('branch') or 'f/<tag><task>-<slug>', 'tracker': str(s.get('tracker') or '—'),
+            'limits': wrap(f'**MR limits** (`devtools.py mr` refuses over them; `devtools.py mr <worktree> --spec <mr.json> --check` first: the same gates, nothing opened): {prose_limits("mr-title") or "mr-title"}; '
+                           f'{prose_limits("mr-body") or "mr-body"}'),   # where devy reads first
+            'order': [[str(w), ', '.join(g), ', '.join(sorted({a.get('task') or s.get('task') or '—' for a in s['agents'] if a['id'] in g})), ', '.join(sorted({d for x in g for d in wo[x]})) or '—']
+                      for wv in [wave_order(s)] for wo in [wv[1]] for w, g in wv[0]],
+            'questions': [f'{q.get("question", "")} · blocks {q.get("blocks") or "—"} · answers: {q.get("answers") or "owner"}' for q in map(_oq, s.get('openQuestions') or [])]}
+
+
+def render_wave_brief(s):
+    """The wave brief (formats/wave-brief.json); the contracts file and the /buildy args come from the same spec (wave_files)."""
+    return plugin('docs').render('wave-brief', wave_brief_data(s))
+
+
+def contracts_data(s):
+    """formats/contracts.json data: one row per contract crossing areas."""
+    return {'name': s['name'], 'contracts': [[str(c.get(k) or '') for k in ('name', 'type', 'producer', 'consumers', 'order')] + ['yes' if c.get('compatible') else 'no'] for c in s.get('contracts') or []]}
 
 
 def wave_files(s, brief_path):
     """{path: text} beside the brief: <name>.contracts.md and <name>.args.json (/buildy launch args); same spec, no retyping."""
     stem, s = os.path.splitext(brief_path)[0], wave_ids(s)
-    con = '\n'.join([f'# Contracts: {s["name"]}', _table(['Field / endpoint', 'Type', 'Producer', 'Consumers', 'Merge / deploy order', 'Backward-compatible'],
-                     [[str(c.get(k) or '') for k in ('name', 'type', 'producer', 'consumers', 'order')] + ['yes' if c.get('compatible') else 'no'] for c in s.get('contracts') or []])
-                     if s.get('contracts') else 'n/a — nothing crosses areas', '## Rule changes during the wave (newest last)', 'n/a — none yet (appended during the wave)']) + '\n'
+    con = plugin('docs').render('contracts', contracts_data(s))
     keep = ('id', 'items', 'area', 'paths', 'note', 'kind', 'complex', 'model', 'effort', 'dependsOn', 'migrations', 'branch', 'branches', 'debate', 'task')   # buildy's agent keys
     if not s.get('run') and naming_on() and (n := naming()):   # buildy-<brief name words> (owner 2026-11-24), once per brief (a re-render keeps its args' run)
         old = ''
@@ -2996,8 +3001,13 @@ def _spec_body(f, v, s, key):
 
 
 def render_spec(s, key, ver, log, tasks=()):
-    """The spec doc (templates.md "Spec"): the kind's sections, each always present (answered, 'n/a — <why>' or its purpose +
+    """The spec doc (formats/spec.json): the kind's sections, each always present (answered, 'n/a — <why>' or its purpose +
     open question), the change log with the S-ids each version touched."""
+    return plugin('docs').render('spec', spec_data(s, key, ver, log, tasks))
+
+
+def spec_data(s, key, ver, log, tasks=()):
+    """formats/spec.json data: the head rows, one {head, body} per section (bodies: _spec_body), the change log rows."""
     s = spec_migrate(s)
     qs, last, parts = spec_questions(s), (log or [{}])[-1], []
     for f, kinds, head, purpose, q in spec_sections(s.get('kind')):
@@ -3010,15 +3020,13 @@ def render_spec(s, key, ver, log, tasks=()):
             body = f'**Open** ({purpose}): {q}'
         else:
             body = _spec_body(f, v, s, key)
-        parts += [head if head.startswith('#') else f'## {head}', body]
+        parts.append({'head': head if head.startswith('#') else f'## {head}', 'body': body})
     known = {f for f, *_ in spec_sections(s.get('kind'))} | {'kind', 'title', 'edges'}
     if extra := {k: v for k, v in s.items() if k not in known and v not in (None, '', [], {})}:   # a v1 field this kind has no section for: shown, never lost
-        parts += ['## Carried from the earlier template', _spec_body('carried', extra, s, key)]
-    head = [f'# {key} Spec v{ver} — {s.get("title", "")}',
-            _table(['', ''], [['Kind', s.get('kind', '')], ['Status', f'draft · {len(qs)} open question(s)' if qs else 'ready'],
-                              ['Version', f'v{ver} · {last.get("date", "")} · {last.get("by", "")}'], ['Tasks', ', '.join(tasks) or 'none (standing subject spec)']])]
-    log_t = _table(['Version', 'Date', 'By', 'What changed', 'S-ids'], [[f'v{e["v"]}', e.get('date', ''), e.get('by', ''), e.get('what', ''), ', '.join(e.get('ids') or []) or '—'] for e in log])
-    return '\n\n'.join(head + parts + ['## Change log', log_t]) + '\n'
+        parts.append({'head': '## Carried from the earlier template', 'body': _spec_body('carried', extra, s, key)})
+    return {'key': key, 'ver': str(ver), 'title': str(s.get('title', '')), 'info': [['Kind', s.get('kind', '')], ['Status', f'draft · {len(qs)} open question(s)' if qs else 'ready'],
+            ['Version', f'v{ver} · {last.get("date", "")} · {last.get("by", "")}'], ['Tasks', ', '.join(tasks) or 'none (standing subject spec)']], 'sections': parts,
+            'log': [[f'v{e["v"]}', e.get('date', ''), e.get('by', ''), e.get('what', ''), ', '.join(e.get('ids') or []) or '—'] for e in log]}
 
 
 def spec_template(kinds=SPEC_KINDS):

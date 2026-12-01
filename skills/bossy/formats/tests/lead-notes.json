@@ -1,0 +1,56 @@
+{
+ "points": [
+  10,
+  50,
+  90
+ ],
+ "allowBareHeadings": true,
+ "data": {
+  "empty": {
+   "out": 0,
+   "offList": "0",
+   "name": "testy-1",
+   "lists": "1",
+   "items": [],
+   "left": [],
+   "target": "stage",
+   "of": 2,
+   "in": 0,
+   "statuses": "in test"
+  },
+  "full": {
+   "out": 1,
+   "offList": "1",
+   "name": "testy-2",
+   "lists": "2",
+   "items": [
+    {
+     "item": "T1 Orders \\| sort x",
+     "state": "envy.ps1 status -Env r3: every MR commit running?"
+    },
+    {
+     "item": "T2 B",
+     "state": "to check"
+    }
+   ],
+   "left": [
+    {
+     "reason": "not deployed \\| yet",
+     "task": "T9 Gone"
+    }
+   ],
+   "target": "stage",
+   "of": 3,
+   "in": 2,
+   "statuses": "in test / for test"
+  }
+ },
+ "golden": {
+  "empty@10:markdown": "# Lead notes: testy-1\n**Result:** 0 in, 0 left out of 2 in test task(s) on stage (lists 1, tracked off-list 0)\n\n## Prerequisites\n\n| Item | Flags / accounts / data ids | State |\n|---|---|---|\n\n## Left out\n\n| Task | Reason |\n|---|---|\n\n## Answers (newest last)\n\n",
+  "empty@50:markdown": "# Lead notes: testy-1\n**Result:** 0 in, 0 left out of 2 in test task(s) on stage (lists 1, tracked off-list 0)\n\n## Prerequisites\n\n| Item | Flags / accounts / data ids | State |\n|---|---|---|\n\n## Left out\n\n| Task | Reason |\n|---|---|\n\n## Answers (newest last)\n\n",
+  "empty@90:markdown": "# Lead notes: testy-1\n**Result:** 0 in, 0 left out of 2 in test task(s) on stage (lists 1, tracked off-list 0)\n\n## Prerequisites\n\n| Item | Flags / accounts / data ids | State |\n|---|---|---|\n\n## Left out\n\n| Task | Reason |\n|---|---|\n\n## Answers (newest last)\n\n",
+  "full@10:markdown": "# Lead notes: testy-2\n**Result:** 2 in, 1 left out of 3 in test / for test task(s) on stage (lists 2, tracked off-list 1)\n\n## Prerequisites\n\n| Item | Flags / accounts / data ids | State |\n|---|---|---|\n| T1 Orders \\| sort x | from the guide | envy.ps1 status -Env r3: every MR commit running? |\n| T2 B | from the guide | to check |\n\n## Left out\n\n| Task | Reason |\n|---|---|\n| T9 Gone | not deployed \\| yet |\n\n## Answers (newest last)\n\n",
+  "full@50:markdown": "# Lead notes: testy-2\n**Result:** 2 in, 1 left out of 3 in test / for test task(s) on stage (lists 2, tracked off-list 1)\n\n## Prerequisites\n\n| Item | Flags / accounts / data ids | State |\n|---|---|---|\n| T1 Orders \\| sort x | from the guide | envy.ps1 status -Env r3: every MR commit running? |\n| T2 B | from the guide | to check |\n\n## Left out\n\n| Task | Reason |\n|---|---|\n| T9 Gone | not deployed \\| yet |\n\n## Answers (newest last)\n\n",
+  "full@90:markdown": "# Lead notes: testy-2\n**Result:** 2 in, 1 left out of 3 in test / for test task(s) on stage (lists 2, tracked off-list 1)\n\n## Prerequisites\n\n| Item | Flags / accounts / data ids | State |\n|---|---|---|\n| T1 Orders \\| sort x | from the guide | envy.ps1 status -Env r3: every MR commit running? |\n| T2 B | from the guide | to check |\n\n## Left out\n\n| Task | Reason |\n|---|---|\n| T9 Gone | not deployed \\| yet |\n\n## Answers (newest last)\n\n"
+ }
+}

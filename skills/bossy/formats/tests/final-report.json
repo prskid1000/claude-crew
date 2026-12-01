@@ -1,0 +1,67 @@
+{
+ "points": [
+  10,
+  50,
+  90
+ ],
+ "data": {
+  "devy": {
+   "head": "**devy** X1",
+   "rows": [
+    {
+     "key": "mrs",
+     "value": "url https://g/5 state MERGED"
+    },
+    {
+     "key": "done",
+     "value": "A1 · A2"
+    },
+    {
+     "key": "extra",
+     "value": "a 1"
+    }
+   ]
+  },
+  "any": {
+   "head": "**agent**",
+   "rows": [
+    {
+     "key": "result",
+     "value": "ok | done"
+    },
+    {
+     "key": "next",
+     "value": "none"
+    }
+   ]
+  },
+  "kitty": {
+   "head": "**kitty**",
+   "rows": [
+    {
+     "key": "branch",
+     "value": "kit/x"
+    },
+    {
+     "key": "commits",
+     "value": "abc"
+    },
+    {
+     "key": "report",
+     "value": "r.md"
+    }
+   ]
+  }
+ },
+ "golden": {
+  "devy@10:markdown": "**devy** X1\n**mrs:** url https://g/5 state MERGED\n**done:** A1 · A2\n**extra:** a 1\n",
+  "devy@50:markdown": "**devy** X1\n**mrs:** url https://g/5 state MERGED\n**done:** A1 · A2\n**extra:** a 1\n",
+  "devy@90:markdown": "**devy** X1\n**mrs:** url https://g/5 state MERGED\n**done:** A1 · A2\n**extra:** a 1\n",
+  "any@10:markdown": "**agent**\n**result:** ok | done\n**next:** none\n",
+  "any@50:markdown": "**agent**\n**result:** ok | done\n**next:** none\n",
+  "any@90:markdown": "**agent**\n**result:** ok | done\n**next:** none\n",
+  "kitty@10:markdown": "**kitty**\n**branch:** kit/x\n**commits:** abc\n**report:** r.md\n",
+  "kitty@50:markdown": "**kitty**\n**branch:** kit/x\n**commits:** abc\n**report:** r.md\n",
+  "kitty@90:markdown": "**kitty**\n**branch:** kit/x\n**commits:** abc\n**report:** r.md\n"
+ }
+}

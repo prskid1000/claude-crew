@@ -3,7 +3,7 @@
 # process-gate: Test-KitProcessGate (devtools.py process_gate is the python twin). Kind process-gate: verbs = gate names
 # (promote merge finish bugFix mrBody); built-ins testingDocs (promote here; devtools.py: merge, finish, mrBody) and reproRow (bugFix, devtools.py).
 # process.gates.<gate>: unset = pass · builtin:<name> · a command line (payload JSON on stdin, exit 0 = pass, stdout = why).
-# Sections: L7 steps · L42 docs · L53 gate · L113 process docs · L179 waits · L203 api budget · L228 deploy words
+# Sections: L7 steps · L42 docs · L56 gate · L116 process docs · L182 waits · L206 api budget · L231 deploy words
 # ---- steps: step / policy switches (skills/bossy/steps.registry.json _readme; kitbag.py step_resolve: tests/steps-vectors.json)
 $script:KitStepReg = try { (Get-Content -LiteralPath (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'bossy/steps.registry.json') -Raw -ErrorAction Stop | ConvertFrom-Json).steps } catch { $null }
 function Get-KitDot($O, [string]$Path) { foreach ($p in $Path -split '\.') { if ($null -eq $O) { return $null }; $O = Get-KitMember $O $p }; if ("$O" -eq '' -and $O -isnot [array]) { $null } else { , $O } }
@@ -45,8 +45,11 @@ function Format-KitDoc([string]$Kind, $Data, [object[]]$Many) {
   $jobs = if ($Many) { @($Many) } else { @(@{ kind = $Kind; data = $Data }) }
   $jf = Join-Path (Get-KitTemp) "kit-doc-$PID-$([guid]::NewGuid().ToString('N').Substring(0, 8)).json"; [IO.File]::WriteAllText($jf, (ConvertTo-Json -InputObject $jobs -Depth 20 -Compress))
   $lec = $global:LASTEXITCODE
-  try { $o = & (Get-Python) -X utf8 $KitCmd.kitbag doc batch --data $jf 2>$null; $rc = $global:LASTEXITCODE } finally { Remove-Item -LiteralPath $jf -Force -ErrorAction SilentlyContinue; $global:LASTEXITCODE = $lec }
-  if ($rc -or -not $o) { throw "doc $(@($jobs.kind) -join ','): kitbag.py doc batch exit $rc" }
+  $ef = "$jf.err"
+  try { $o = & (Get-Python) -X utf8 $KitCmd.kitbag doc batch --data $jf 2>$ef; $rc = $global:LASTEXITCODE } catch { $rc = 127; "$_" | Set-Content -LiteralPath $ef }
+  finally { Remove-Item -LiteralPath $jf -Force -ErrorAction SilentlyContinue; $global:LASTEXITCODE = $lec }
+  $why = "$(Get-Content -LiteralPath $ef -Raw -ErrorAction SilentlyContinue)".Trim(); Remove-Item -LiteralPath $ef -Force -ErrorAction SilentlyContinue
+  if ($rc -or -not $o) { throw "doc $(@($jobs.kind) -join ','): kitbag.py doc batch exit ${rc}: $(@($why -split "`n")[-1])" }   # the python reason (no definition, a bad override)
   $txt = "$(@($o) -join '')" | ConvertFrom-Json -NoEnumerate
   if ($Many) { , [string[]]@($txt) } else { "$(@($txt)[0])" }
 }

@@ -6,7 +6,7 @@
  "fields": {
   "head": { "type": "string" }, "change": { "type": "text" }, "repos": { "type": "string" }, "env": { "type": "string" }, "services": { "type": "string" },
   "goals": { "type": "list", "of": { "id": { "type": "string" }, "goal": { "type": "text" }, "how": { "type": "text" }, "rule": { "type": "text" }, "result": { "type": "string" } } },
-  "plan": { "type": "list" }, "data": { "type": "text" }, "repro": { "type": "text" },
+  "plan": { "type": "list" }, "data": { "type": "text" }, "repro": { "type": "text" }, "strategy": { "type": "object" },
   "rounds": { "type": "list", "of": { "round": { "type": "scalar" }, "bugs": { "type": "text" }, "fix": { "type": "text" } } }
  },
  "blocks": [
@@ -15,6 +15,9 @@
   { "id": "goals-intro", "type": "text", "text": "Before merge (each human check; Q = a stated quality, measured):" },
   { "id": "goals", "type": "table", "source": "goals", "keepEmpty": true, "columns": [{ "label": "#", "source": "id" }, { "label": "Goal", "source": "goal" },
    { "label": "How checked", "source": "how" }, { "label": "Pass rule", "source": "rule" }, { "label": "Result", "source": "result" }] },
+  { "id": "strategy", "type": "table", "title": "Test strategy: {{strategy.strategy}}", "headGap": "\n", "source": "strategy.checks", "columns": [{ "label": "Check", "source": "id" },
+   { "label": "Type", "source": "type" }, { "label": "Covers", "source": "covers" }, { "label": "Target", "source": "target" }, { "label": "Why", "source": "why" }] },
+  { "id": "skipped", "type": "list", "source": "strategy.skipped", "head": "Not tested by rule:", "item": "{{what}}: {{why}}" },
   { "id": "plan", "type": "each", "title": "Test plan (automated)", "headGap": "\n", "always": true, "source": "plan", "empty": "n/a — no automated test planned",
    "blocks": [{ "id": "line", "type": "text", "text": "- {{value}}" }] },
   { "id": "data", "type": "text", "title": "Data needed", "headGap": "\n", "always": true, "source": "data", "empty": "n/a — no test data needed", "text": "{{data}}" },
