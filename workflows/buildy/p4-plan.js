@@ -1,0 +1,116 @@
+// ---- plan: the budget gate before any agent
+const OQ = MODE === 'resume' ? [] : ls(A.openQuestions).map(String).filter(Boolean)
+const PLAN = [...(OQ.length ? [`rechy/${PM('spike')}:1`] : []), ...A.agents.map((a) => `devy/${a.model || PM(isComplex(a) ? 'complex' : 'build')}:${PHASED ? `2,devy/${PM('docs')}:1` : 1},revy/${PM('review')}:1,${a.migrations ? `datay/${PM('review')}:1,` : ''}${a.debate ? `rechy/${PM('debate')}:5,revy/${PM('review')}:1,` : ''}step/${PM('ship')}:3,item:${String(a.items || '').split(',').filter(Boolean).length || 1}`),
+ `step/${PM('step')}:2,kitty/${PM('learn')}:1`].join(',')
+if (A.agents.every(allDone)) { log('RESUME: every area is done: nothing to run'); return { resumedDone: A.agents.map((a) => ({ agent: a.id, mrs: RES[a.id].mrs || [] })) } }
+const REC = (await recordArgs('buildy', RUN, A0, 'Build', PLAN)) + '\n' + (await recordTasks(RUN, A0, 'Build')), GAPS = REC.match(/^(TASKS|STEPS) REFUSED .*$/gm)
+Object.assign(BUD, jl('BUDGET', REC)); BUD.unit = BUD.estimate / A.agents.length
+takeConfig(REC)
+const AREA_TASK = Object.fromEntries([...REC.matchAll(/^AREA TASK (\S+) (?!FAILED)(\S+)/gm)].map((m) => [m[1], m[2]]))
+const nextCall = (agents, extra = {}) => ({ scriptPath: `${KIT}/workflows/buildy.js`, args: { ...A0, agents: own(agents), batch: undefined, config: undefined, ...extra } })
+if (GAPS) { log(`REFUSED:\n${GAPS.join('\n')}`); return { refused: true, taskGaps: GAPS, next: nextCall([], A0) } }
+if (BUD.cap && BUD.estimate > BUD.stopAt * BUD.cap) {
+ const batch = Math.max(1, Math.floor(A.agents.length * BUD.stopAt * BUD.cap / BUD.estimate)), one = A.agents.length === 1   // a batch of 1 changes nothing: no next
+ log(`REFUSED: ${one ? "one area's " : ''}estimate ${BUD.estimate} > ${BUD.stopAt * 100}% of the cap ${BUD.cap}: ${one ? 'split the brief or raise the cap' : `args.batch ${batch}`}`)
+ return { refused: true, estimate: BUD.estimate, cap: BUD.cap, ...(one ? { unsplittable: true } : { batch, next: nextCall([], { ...A0, batch }) }) }
+}
+log(`wave: ${A.agents.length} agents, mode ${MODE}, brief ${A.brief}`)
+
+// ---- spike: rechy answers openQuestions first
+if (OQ.length) {
+ phase('Spike')
+ const sp = await agent(`Kind spike: answer the open questions of the brief ${A.brief} before any devy starts, as your agent definition says.${PATHS}
+${OQ.map((q, i) => `${i + 1}. ${q}`).join('\n')}
+Return ok=true when all are answered (else ok=false: the open ones, decide ids), output = one line per question.`,
+  { label: 'spike', phase: 'Spike', schema: OK_SCHEMA, agentType: 'rechy', ...pick('spike') })
+ if (!(sp && sp.ok)) { const why = sp ? sp.output : 'rechy returned nothing'; log(`SPIKE OPEN: ${why} - no devy started`); return { spikeOpen: why, next: nextCall(A.agents, { openQuestions: undefined }) } }
+ log(`spike: ${OQ.length} open question(s) answered in the brief`)
+}
+
+// ---- local-loop: waits, report merges, the loop
+// merge: a later round reports its own work
+const uniq = (x) => [...new Set(x)], fails = (lt) => (lt.failing || []).join('; ')
+// C:\a\b and c:/a/b/ = one worktree
+const uniqPath = (x) => { const seen = new Set(); return x.filter((p) => { const k = String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase(); return k && !seen.has(k) && seen.add(k) }) }
+const byKey = (x, k) => [...new Map(x.map((d) => [d[k], d])).values()], byId = (x) => byKey(x, 'id')
+// slices fit the agent's tool timeout
+async function waitAnswer(id, label, tries) {
+ for (let t = 0; t < tries; t++) {
+  const w = await runStep(`& ${ORCH} decide wait -Id ${id} -MaxMinutes 9`, label, 'Decide', { ok: 'when it prints ANSWERED', slow: true })
+  if (w && w.ok) return w.output
+ }
+ return null
+}
+function mergeReports(x, r2, note) {
+ if (!r2) return x
+ const mrs = [...r2.mrs, ...x.mrs.filter((m) => !r2.mrs.some((n) => nu(n.url) === nu(m.url))).map((m) => ({ ...m, head: '' }))]
+ const both = (f) => [...(x[f] || []), ...(r2[f] || [])]
+ const o = { needsDecision: 'decisionId', debate: 'item', needsEnvFix: 'envFixId' }
+ for (const f in o) o[f] = byKey(both(f), o[f])
+ for (const f of ['done', 'needsLiveCheck', 'seed', 'foreignHooks']) o[f] = uniq(both(f))
+ return { ...x, ...r2, ...o, mrs, worktrees: uniqPath(both('worktrees')), deferred: byId(both('deferred')).filter((d) => !(r2.done || []).includes(d.id)),
+  testerGuide: r2.testerGuide && !/^none/i.test(r2.testerGuide) ? r2.testerGuide : x.testerGuide, summary: `${x.summary}\n\n${note}: ${r2.summary}` }
+}
+const settleOnThrow = async (a, fn) => { try { return await fn() } catch (e) { SETTLED[a.id].done(null); throw e } }
+const releaseAll = (ids, phaseName) => runStep(`& ${ORCH} release -Agent '${[].concat(ids).join(',')}' -Reason 'agent finished'`, `release:${[].concat(ids).join('-')}`, phaseName, { ok: 'when it exits 0' })
+ .then((r) => { if (!r || !r.ok) log(`WARNING release of ${ids} failed (${r ? r.output : 'no answer'}): supervise -AutoFix reclaims after the grace`) }).catch(() => null)
+const releasing = async (a, phaseName, fn) => { try { return await fn() } finally { await releaseAll(a.id, phaseName) } }
+const decisions = []
+const envFixes = []
+function normLocal(r) {
+ const lt = r && r.localTest
+ if (lt && lt.status === 'BLOCKED' && !['decision', 'remote'].includes(lt.blockedKind)) return { ...r, localTest: { ...lt, status: 'FAIL', failing: [...(lt.failing || []), `reported BLOCKED without blockedKind (${lt.blockedReason || lt.env || 'no reason'}): the local env is ours`] } }
+ return r
+}
+// NONE: each MR repo's CONFIG local fallback (unit: a passed unitRun)
+const unitRan = (u) => /crafty\.ps1\W+check\b/.test(String((u || {}).command)) && /\b(pass(ed)?|ok|green)\b/i.test(String((u || {}).result)) && !/\bfail/i.test(String((u || {}).result))
+const fallbackOk = (lt, r) => (lt.fallback !== 'unit' || unitRan(lt.unitRun)) && (((r && r.mrs) || []).length ? r.mrs.every((m) => [lt.fallback || 'ci', 'ci'].includes(repoNames(m).map((n) => CFG.local[n]).find(Boolean))) : !!Object.keys(CFG.local)[0])
+// BLOCKED, a FAIL beyond env gaps; with a: a code area's NONE, no decide id or fallback
+const noneGated = (lt, a, r) => !!a && !!lt && lt.status === 'NONE' && !['doc', 'spike', 'repro'].includes(a.kind) && !fallbackOk(lt, r)
+const holdsMerge = (lt, a, r) => !!lt && (lt.status === 'BLOCKED' || (lt.status === 'FAIL' && !lt.envGap) || (noneGated(lt, a, r) && !/^(?:dec-[a-z0-9]+(?:-[a-z0-9]+)*|d-\d{14}-[\w-]+)$/.test(lt.decisionId)))
+// NONE: a person's word on this area
+async function noneWordOk(a, r, id) {
+ const its = [a.id, a.task, AREA_TASK[a.id], a.branch, ...ls(a.branches), ...String(a.items).split(','), ...r.mrs.flatMap((x) => repoNames(x).map((n) => `${n}!${(/(\d+)\/?$/.exec(nu(x.url)) || [])[1]}`))]
+ const out = String(((await runStep(`& ${ORCH} decide check -Id ${id} -Gate 'merge,scope,other' -Item '${its.filter(Boolean).map((s) => String(s).trim()).join(',').replace(/['"`$\r\n]/g, '')}' -MaxHours 720`, `none-word:${a.id}`, 'Review', { ok: 'when it prints WORD' })) || {}).output || '').trim()
+ if (!/^WORD /.test(out)) say(a, `localTest NONE, decisionId ${id} refused (${out.slice(0, 200)})`)
+ return /^WORD /.test(out)
+}
+const mergeHeld = async (lt, a, r) => holdsMerge(lt, a, r) || (noneGated(lt, a, r) && !(await noneWordOk(a, r, lt.decisionId)))
+// a fix round's local loop; held: why the merge waits
+const fixLoop = async (a, b, r5, n) => { const rep = await releasing(a, 'Fix', () => localLoop(a, mergeReports(b, r5, n), 0, 'Fix')), l = ltOf(rep); return { rep, held: (await mergeHeld(l, a, rep)) && `local test ${l.status} after ${n.toLowerCase()}` } }
+const LEARN_NOW = LEARN === false ? '' : ` First record its notable events (failures, rounds, blockers, decisions) as signals: & ${ORCH} learn -Skill <skill> -Kind <kind> -Text "<what + fix>" -Ref ${RUN} -Source workflow.`
+const LOOPED = new Set(), loopFirst = (a, x) => (['doc', 'spike', 'repro'].includes(a.kind) || LOOPED.has(a.id) || ltOf(x).status === 'PASS' ? '' : 'LOOP FIRST: finish the open code, then the local test loop (step 5). ')
+const HANDOFFS = 8, spent = (a, x) => (say(a, 'handoffs used up'), halt(x))
+async function localLoop(a, r, retries, stage) {
+ for (let h = 0; r && r.handoff && !r.budgetStopped && h < HANDOFFS; h++) {
+  say(a, `HANDOFF at its budget (${r.handoff}): a fresh devy continues`)
+  const r2 = await agent(continuePrompt(a, r, `${loopFirst(a, r)}HANDOFF: read the previous devy's resume brief ${r.handoff} first, continue.${LEARN_NOW}`), dvo(a, 'handoff', stage))
+  r = mergeReports({ ...r, handoff: '' }, r2, 'Handoff')
+ }
+ if (r && r.handoff) return spent(a, r)
+ r = normLocal(r)
+ if (cnt(r.needsEnvFix)) return r
+ const go = async (s, why, l, note, more) => { say(a, s); const r2 = await agent(continuePrompt(a, r, why), { ...dvo(a, l, stage), ...more }); if (r2 && Array.isArray(r2.mrs)) r = normLocal(mergeReports(r, r2, note)) }
+ const failing = () => ltOf(r).status === 'FAIL' && holdsMerge(r.localTest)
+ if (retries && cnt(r.mrs) && (r.localTest || { status: 'NONE' }).status === 'NONE' && await mergeHeld({ status: 'NONE', ...r.localTest }, a, r)) {
+  if (!(await gate(stage))) return halt(r)
+  await go('reported done with no local loop - local round before review', 'You reported done without the local test loop (localTest NONE). Run it now on the local env: every goal, then report localTest.', 'local', 'Local loop round')
+ }
+ for (let i = 0; i < retries && failing(); i++) {
+  if (!(await gate(stage))) return halt(r)
+  await go(`local test FAILED (${fails(r.localTest)}) - local round ${i + 2}`, `Your local test loop still FAILS: ${fails(r.localTest)}. Debug locally (logs, DB state, debugger), fix, redeploy, re-run every goal.`, 'local', `Local round ${i + 2}`)
+ }
+ if (failing() && MT.retest !== '' && stepOf('steps.buildy.local.strong', a, 'on') !== 'off') {   // models.retest '' = off; inherit = the session model
+  if (!(await gate(stage))) return halt(r)
+  await go(`local test still FAILS - one stronger fix round on ${MODELS.retest || 'the session model'}`, `STRONGER FIX ROUND: earlier rounds could not make these goals pass: ${fails(r.localTest)}.
+From the evidence (logs, DB state, the reproduction): root cause, fix, redeploy, re-run every goal. An env problem is ours to fix
+(THE DEV FLOW step 3), never a reason to stop.`, 'local-strong', 'Stronger fix round', { model: MODELS.retest || undefined, effort: MODELS.retestEffort || 'high' })
+ }
+ if (failing() && stepOf('steps.buildy.local.onFail', a) === 'ask') {
+  const q = `FAIL: ${fails(r.localTest)}`, id = await debateOrAsk(a, { item: a.id, question: q, options: ['A: merge', 'B: hold'] }, stage, 1)
+  if (id) decisions.push({ agent: a.id, item: a.id, decisionId: id, question: q })
+ }
+ if (ltOf(r).status === 'PASS') LOOPED.add(a.id)
+ return r
+}
+

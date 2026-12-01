@@ -103,7 +103,8 @@ foreach ($t in @('dh31', 31), @('dh32', 32), @('dh33', 33), @('dh35', 35)) { Inv
 '@ @($O) | Out-String; Remove-Item Env:KIT_TRANSCRIPTS
 Expect "track run: a dead workflow's open fix step or blocking finding never holds promotion (run done: wf_dn1; quiet 90 min: wf_qt1, wf_qt2); a live one holds (wf_lv1) ($($dh.Trim() -replace '\s+', ' '))" ($dh -match 'finished:[^\r\n]*wf_dn1' -and $dh -notmatch 'finished:[^\r\n]*wf_lv1' -and $dh -notmatch 'HOLD dh3[125]' -and $dh -match 'DONE dh35' -and $dh -match 'HOLD dh33: MRs merged but fix:W1 \(wf_lv1\) still in review/fix')
 # owner 2026-11-26 (a dev-env change: a task for the MR, no testing docs, no QA, closed on merge): tags chore + dev-env, track add -OnMerged closed
-$dvTag = & $py -X utf8 (Join-Path $src 'skills/bossy/kitbag.py') naming tags --have feature,website kind=chore flow=dev-env 2>&1 | Out-String; $dvBad = & $py -X utf8 (Join-Path $src 'skills/bossy/kitbag.py') naming tags flow=staging 2>&1 | Out-String
+$dvCfg = Join-Path $k 'skills/crafty/kit.local.json'; '{ "steps": { "tags": { "kind": "on", "flow": "on" } } }' | Set-Content -LiteralPath $dvCfg   # tags default off: this kit's own config turns them on
+$dvTag = & $py -X utf8 (Join-Path $k 'skills/bossy/kitbag.py') naming tags --have feature,website kind=chore flow=dev-env 2>&1 | Out-String; $dvBad = & $py -X utf8 (Join-Path $k 'skills/bossy/kitbag.py') naming tags flow=staging 2>&1 | Out-String; Remove-Item -LiteralPath $dvCfg
 Expect "naming tags kind=chore flow=dev-env: chore replaces feature, dev-env added, another's tag kept; an unknown flow value refused ($($dvTag.Trim()))" ((($dvTag | ConvertFrom-Json).tags -join ',') -eq 'chore,website,dev-env' -and $dvBad -match "flow tag 'staging': not in the vocabulary")
 $dvOut = Invoke-PsTest 'dev-env-close' @'
 $env:KIT_TRACKER_TYPE = 'none'; . $args[0]

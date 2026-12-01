@@ -1,0 +1,104 @@
+// ---- build-prompt: devy, revy, fix and CI prompts
+const isComplex = (a) => a.complex === true || ls(A.complex).includes(a.id)
+const modelOf = (a) => ({ ...(a.model ? { model: a.model } : pick(isComplex(a) ? 'complex' : 'build')), ...(a.effort ? { effort: a.effort } : {}) })
+const dvo = (a, l, phase) => ({ label: `${l}:${a.id}`, phase, schema: REPORT, agentType: 'devy', ...modelOf(a) })
+
+function depNote(a) {
+ const ps = DEPS[a.id], cs = consumersOf(a.id)
+ return (ps.length ? `MERGE ORDER: you consume ${ps.join(', ')} (merged first): name their MRs in your MR description.\n` : '') +
+  (cs.length ? `MERGE ORDER: ${cs.join(', ')} consume your work: open your MRs early, say which MR carries the contract.\n` : '')
+}
+const globs = (a) => ls(a.paths).join(',')
+const isFnd = (a) => /^(foundation|dev-env)$/.test((a || {}).kind), DV = (x) => (A.agents.find((g) => g.id === x.id) || x).kind === 'dev-env'
+const areaNote = (a) => (globs(a) ? `AREA PATHS: wt lease -Scope '${globs(a)}'.\n` : '') + (AREA_TASK[a.id] ? `TRACKER TASK: ${AREA_TASK[a.id]} (subtask of ${a.task || A.task}) = <task> in every tracker step; never the parent's status.\n` : '')
+const SW = `${K}/ship.md "In a /buildy wave"`
+const FLOW = `THE DEV FLOW = crafty SKILL.md steps 0-9 and your agent rules with your agent definition's "In a /buildy wave" commands: run ${RUN}, mode ${MODE}, <O> = ${ORCH}. Do NOT merge (the workflow does): merged=false, mergeState OPEN.`
+// args.phases: a devy goes on under 80% budget
+const GO = ' Under 80% of your budget (beat) go on yourself; at 80%: checkpoint, HANDOFF.'
+const PH = {
+ code: `\nPHASE code (1 of 3): crafty steps 0-4 (code, cases spec, unit tests, commit, push), checkpoint -Step commit; then step 5, its PASS: ${K}/ship.md steps 6-9.${GO}`,
+ local: `PHASE local (2 of 3): crafty step 5 on your pushed branch (a fix: steps 3-4 again), checkpoint -Step loop; its PASS: ${K}/ship.md steps 6-9.${GO}`,
+ ship: `PHASE ship (3 of 3): ${K}/ship.md steps 6-9 only; code changes only when a check fails. Report.`,
+ held: ' The local loop is held (FAIL, BLOCKED or not run): Draft MRs only; no finish, tracker step or deploy request.' }
+
+const BOARD = (a) => `Board: & ${ORCH} board join -Type devy -Run ${RUN} -Area ${a.id} -Items '${a.items}'`
+function buildPrompt(a) {
+ const dn = a.debate && MODE !== 'resume' ? `ITEM ${a.debate.item} WAITS for the owner (${a.debate.question}; the workflow debates and asks): build the rest, never report it.\n` : '', rs = RES[a.id] || {}
+ return `${WHY}${dn}
+You are devy ${a.id} in a parallel wave (${MODE}; kind: ${a.kind || (MODE === 'bugfix' ? 'fix' : 'feature')}).${ENV(a.id)}
+Follow ${K}/SKILL.md (tools ${DEV}, ${DT}) and the brief ${A.brief} (it wins): its head, Repos, your Agents row, Contracts, rule changes only.
+${MODE === 'resume' ? `RESUMING: done steps at recovery: ${ls(rs.skip).join(', ') || 'none'}${cnt(rs.mrs) ? `; open MRs ${urls(rs.mrs, ' ')}` : ''}${cnt(rs.worktrees) ? `; worktrees ${rs.worktrees.join(' ')} (continue there)` : ''}; the rest: templates.md "Resume brief".\n` : ''}YOU ARE ${a.id}. Items: ${a.items}. Area: ${a.area}.
+${BOARD(a)} -Contracts <brief>.contracts.md if any; DUPLICATE -> stop.
+Worktrees: pool slots leased as ${a.id} (crafty Rules "Worktrees").
+${a.note || ''}
+${depNote(a)}${areaNote(a)}${FLOW}${HOLD_NOTE}`
+}
+function synth(a) {
+ const s = RES[a.id], stage = allDone(a) ? 'done' : skips(a, 'merge') ? 'merged' : 'open'
+ return { mrs: (s.mrs || []).map((m) => ({ ...m, merged: !!m.merged, mergeState: m.merged ? 'MERGED' : 'OPEN' })), worktrees: uniqPath(s.worktrees || []), done: String(a.items || '').split(',').map((x) => x.trim()).filter(Boolean),
+  deferred: [], needsDecision: [], needsEnvFix: [], localTest: { status: 'PASS', env: `before the stop (resume: ${stage})`, rounds: 0, failing: [], goalsDoc: '' }, needsLiveCheck: [], seed: [], foreignHooks: [],
+  summary: `resumed: skipped ${ls(s.skip).join(', ')}`, testerGuide: s.doc || '', resumed: stage }
+}
+function postMergePrompt(a, r) {
+ return continuePrompt(a, r, `RESUME, ONLY THE HUMAN TESTING DOC: every MR below is MERGED (host-verified at recovery); build, review, CI and merge are done: never redo them, open no branch or MR.
+${r.mrs.map((m) => `- ${m.url}`).join('\n')}
+Complete the cases spec (devtools.py cases add / result), run devtools.py finish <task> cases review --ai cases (updates the task's docs, never new ones). Report these MRs merged=true, testerGuide = the human doc link.`)
+}
+function continuePrompt(a, r, why) {
+ return `${WHY}
+You are devy ${a.id} again (items ${a.items}, area ${a.area}).${ENV(a.id)}
+${BOARD(a)}
+Follow ${K}/SKILL.md and ${A.brief}. Lease again (& ${DEV} wt lease -Repo <repo> -Branch <branch> -Agent ${a.id}; last in ${(r.worktrees || []).join(', ') || 'see the board'}). Testing-goals doc: ${ltOf(r).goalsDoc || '(yours)'}.
+${why}
+Before any edit: crafty step 2 (investigate, impact map).
+${areaNote(a)}${FLOW}${HOLD_NOTE}
+Return the full report.`
+}
+function reviewPrompt(a, r) {
+ return `Kind mr: review devy ${a.id}'s MRs (items ${a.items}, area ${a.area}; brief ${A.brief}; run ${RUN}) per your agent definition.${ENV(`review-${a.id}`)}
+${r.mrs.map((m) => `- ${m.url} (${m.repo}${m.merged ? ', merged' : ''})`).join('\n')}
+Testing-goals doc: ${ltOf(r).goalsDoc || '(none reported)'}; local test: ${ltOf(r).status || '?'} on ${ltOf(r).env || '?'}.
+Rules: ${K}/SKILL.md Rules, your steps 3 and 5 (precheck runs the mechanical rules: review logic). Only real problems; "blocking" = fix before it ships; scope: brief + these MRs.`
+}
+function migrationPrompt(a, r) {
+ return `Kind migration: review the migrations in devy ${a.id}'s MRs (brief ${A.brief}; run ${RUN}) per your agent definition; findings only.${ENV(`migration-review-${a.id}`)}
+${r.mrs.map((m) => `- ${m.url} (${m.repo})`).join('\n')}
+blocking = data loss, no rollback, rows touched outside the change's filter.`
+}
+const reviews = (a, r, more = '', none = null) => Promise.all([agent(reviewPrompt(a, r) + more, { label: `review:${a.id}`, phase: 'Review', schema: REVIEW_SCHEMA, agentType: 'revy', ...pick('review') }),
+ a.migrations ? agent(migrationPrompt(a, r) + more, { label: `migration-review:${a.id}`, phase: 'Review', schema: REVIEW_SCHEMA, agentType: 'datay', ...pick('review') }) : none])
+const fkey = (f) => `${f.file}${f.line ? ':' + f.line : ''}`
+const cl = (s, n) => String(s || '').replace(/["'`$\r\n]+/g, ' ').replace(/,/g, ';').slice(0, n)
+const ANSWERS = obj({ answers: arr(obj({ finding: S, verdict: { enum: ['withdrawn', 'upheld'] }, evidence: S, why: S }, ['finding', 'verdict', 'evidence'])) })
+const DEB = { used: 0 }, DM = ls(A.debateModels)
+const debated = (o, item, id, question) => id ? { ...o, needsDecision: [...(o.needsDecision || []), { item, decisionId: id, question }] } : { ...o, deferred: [...(o.deferred || []), { id: item, reason: 'debate and ask failed: the coordinator decides' }] }
+const defer = (o, l) => ({ ...o, deferred: byId([...(o.deferred || []), ...l]) })
+function fixPrompt(a, r, findings) {
+ return continuePrompt(a, r, `Review or CI found these blocking problems in your MRs: fix each, or CONTEST one you can
+disprove in disputes[] (evidence: file:line, a test, a measurement; revy answers once, then the owner); never skip one silently:
+${findings.map((f) => `- ${f.mr} ${fkey(f)}: ${f.problem} -> ${f.fix}`).join('\n')}
+Then ${SW} FIX round; devtools.py precheck <task> --dir <wt> = 0 problems before you report.`)
+}
+function ciPrompt(r, a) {
+ return `STEP: run exactly this PowerShell command (tool timeout 600000) and return its JSON output (fields done, findings) as printed. Nothing else.${PATHS}
+$env:CLAUDE_AGENT='ci-${a.id}'; & ${DEV} pipes -Mrs ${urls(r.mrs.filter((m) => !m.merged), ',')} -MaxMinutes 8 -Findings
+Repeat while "done": false (3 runs at most); return the last JSON.`
+}
+// ---- ship-prompt: merge order and holds
+const isHeld = (m) => HOLD.includes('*') || HOLD.includes(m.repo) || HOLD.some((h) => (m.url || '').includes(`/${h}/`))
+const repoNames = (m) => [m.repo, String(m.url || '').replace(/[?#].*$/, '').replace(/\/(-\/)?(merge_requests|pulls?|pull-requests|pullrequest)\/.*$/i, '').split('/').pop()].map((s) => String(s || '').toLowerCase()).filter(Boolean)
+const roleOf = (m) => repoNames(m).map((n) => CFG.roles[n]).find(Boolean) || ''
+const isConsumer = (m) => roleOf(m) === 'consumer'
+const isProducer = (m) => roleOf(m) === 'producer'
+let LINE = Promise.resolve()
+const isSerial = (m) => repoNames(m).some((n) => CFG.serial.includes(n))
+const toShip = (r) => { const open = uniqMr(r.mrs).filter((m) => !m.merged && !isHeld(m)); return [...open.filter(isProducer), ...open.filter((m) => !isProducer(m) && !isConsumer(m)), ...open.filter(isConsumer)] }
+function shipPrompt(a, r) {
+ return `STEP: schedule merge-when-green for devy ${a.id}'s reviewed MRs. Change no code (only append-only conflict resolution).${ENV(`ship-${a.id}`)}
+Authorized for this run (${SW} SHIP step, Merge results, conflicts). Merge in THIS order (producers first, consumers last):
+${toShip(r).map((m, i) => `${i + 1}. ${m.url} (${m.repo}, ${roleOf(m) || 'independent'}${((EARLY[a.id] || {}).pin || []).includes(nu(m.url) + m.head) ? `; merge --head ${m.head}` : ''})`).join('\n')}
+Per MR: & ${DEV} wt lease -Repo <its repo> -Branch <its source branch> -Agent ${a.id} (its "worktree:" line = <wt>; last: ${r.worktrees.join(', ')}), then python ${DT} merge <wt> <iid>${globs(a) && ` --scope '${globs(a)}'`}${isFnd(a) ? ` --no-docs '${a.kind} ${a.id}'` : ''}; at the end & ${DEV} wt release -Agent ${a.id}. The merge order is registered (bossy.ps1 track):
+a consumer whose producer is not merged prints WAIT "waiting for producer": report WAIT, never merge it another way.
+Return the report with the same MRs and testerGuide "${r.testerGuide || 'none reported'}".${HOLD_NOTE}`
+}
+

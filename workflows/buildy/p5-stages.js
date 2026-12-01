@@ -1,0 +1,164 @@
+// ---- stages: build -> review -> fix per area
+const results = await pipeline(
+ A.agents,
+ // Build
+ (a) => settleOnThrow(a, async () => {
+  if (skips(a, 'build')) {
+   const r0 = synth(a)
+   say(a, `resumed, skipped: ${[].concat(RES[a.id].skip).join(', ')}`)
+   if (r0.resumed !== 'merged' || skips(a, 'testing-doc') || DV(a)) return r0
+   const r2 = await agent(postMergePrompt(a, r0), dvo(a, 'postmerge', 'Build'))
+   return { ...mergeReports(r0, r2, 'Post-merge'), mrs: r0.mrs, localTest: r0.localTest, resumed: 'merged' }
+  }
+  const open = await producersOpen(a)
+  if (open.length) { const why = `producer(s) ${open.join(', ')} not MERGED: not started (outcome.afterMerge)`; say(a, why); return { id: a.id, error: why, blocked: why, waitFor: open } }
+  return releasing(a, 'Build', async () => {
+  const dbt = a.debate && MODE !== 'resume' ? debateOrAsk(a, { ...a.debate, trigger: 'brief' }, 'Build') : null
+  const ph = PHASED && !['spike', 'repro'].includes(a.kind)
+  let r = await agent(buildPrompt(a) + (ph ? PH.code : ''), dvo(a, 'build', 'Build'))
+  if (!r) return { id: a.id, error: 'agent returned nothing (twice)' }
+  // a HANDOFF keeps its phase; no report: earlier stands
+  const asRep = (x) => (x && Array.isArray(x.mrs) ? x : null)
+  const goOnIn = async (x, text) => { for (let h = 0; ph && x.handoff && h < HANDOFFS; h++) x = mergeReports({ ...x, handoff: '' }, asRep(await agent(continuePrompt(a, x, `${text === PH.code ? '' : loopFirst(a, x)}HANDOFF: read your resume brief ${x.handoff} first, continue.${LEARN_NOW} ${text}`), dvo(a, 'handoff', 'Build'))), 'Handoff'); return ph && x.handoff ? spent(a, x) : x }
+  const phase = async (x, text, l, more) => ((await gate('Build')) ? goOnIn(mergeReports(x, asRep(await agent(continuePrompt(a, x, text), { ...dvo(a, l, 'Build'), ...more })), `Phase ${l}`), text) : halt(x))
+  const phaseNext = (x) => ph && !x.budgetStopped && !cnt(x.mrs) && !cnt(x.needsDecision) && !cnt(x.needsEnvFix)
+  r = await goOnIn(r, PH.code)
+  if (phaseNext(r) && ['NONE', undefined].includes(ltOf(r).status)) r = await phase(r, PH.local, 'loop', {})
+  let o = await localLoop(a, r, stepOf('steps.buildy.local.rounds', a, 1), 'Build')
+  if (phaseNext(o)) o = { ...(await phase(o, PH.ship + (holdsMerge(o.localTest, a) ? PH.held : ''), 'docs', pick('docs'))), localTest: o.localTest }
+  return dbt ? debated(o, a.debate.item, await dbt, a.debate.question) : o
+  })
+ }),
+ // Decide
+ (r, a) => settleOnThrow(a, async () => {
+  if (!r || r.error || r.budgetStopped || !(cnt(r.needsDecision) || cnt(r.needsEnvFix) || cnt(r.debate))) return r
+  return releasing(a, 'Decide', async () => {
+  let cur = r, envCycles = 0
+  // local PASS: MRs no item waits on
+  const wt = [...ls(r.needsDecision), ...ls(r.needsEnvFix), ...ls(r.debate)].map((d) => d.item), fr = r.mrs.filter((m) => m.head && cnt(m.items) && !m.items.some((i) => wt.includes(i)))
+  if (fr.length && !a.migrations && ltOf(r).status === 'PASS') EARLY[a.id] = { h: fr.map((m) => nu(m.url) + m.head), p: reviews(a, { ...r, mrs: fr }).then(([v]) => v, () => null) }
+  const goOn = async (c, why, l, note) => localLoop(a, mergeReports(c, await agent(continuePrompt(a, c, why), dvo(a, l, 'Decide')), note), stepOf('steps.buildy.local.rounds', a, 1), 'Decide')
+  const asked = new Set()
+  for (let round = 0; round < 8; round++) {
+   for (const q of cur.debate || []) {
+    cur = debated(cur, q.item, await debateOrAsk(a, { ...q, trigger: 'low confidence' }, 'Decide'), q.question)
+   }
+   cur = { ...cur, debate: [] }
+   const fixes = cur.needsEnvFix || []
+   const decs = (cur.needsDecision || []).filter((d) => !asked.has(d.decisionId))
+   if (!fixes.length && !decs.length) break
+   if (fixes.length) {
+    if (envCycles++ >= ENV_FIX_CYCLES) {
+     cur = defer({ ...cur, needsEnvFix: [] }, fixes.map((f) => ({ id: f.item, reason: `ENV-FIX ${f.envFixId} unresolved after ${ENV_FIX_CYCLES} cycle(s): the coordinator decides` })))
+     say(a, `ENV-FIX unresolved after ${ENV_FIX_CYCLES} cycle(s) for ${fixes.map((f) => f.item).join(', ')} - deferred`)
+     continue
+    }
+    const done = []
+    for (const f of fixes) {
+     envFixes.push({ agent: a.id, ...f })
+     say(a, `item ${f.item} waits for ENV-FIX ${f.envFixId} (coordinator: bossy.ps1 decide answer)`)
+     done.push({ ...f, ans: await waitAnswer(f.envFixId, `envfix:${a.id}`, WAIT_SLICES) })
+    }
+    const answered = done.filter((f) => f.ans && !/:\s*cannot\b/i.test(f.ans))
+    const failed = done.filter((f) => !answered.includes(f))
+    if (failed.length) cur = defer(cur, failed.map((f) => ({ id: f.item, reason: `ENV-FIX ${f.envFixId}: ${f.ans || 'no fix within the wait'} (the coordinator decides)` })))
+    cur = { ...cur, needsEnvFix: [] }
+    if (!answered.length) continue
+    if (!(await gate('Decide'))) { cur = halt(cur); break }
+    cur = await goOn(cur, `The coordinator fixed the local env:\n${answered.map((f) => `- item ${f.item} (${f.envFixId}): ${f.ans}`).join('\n')}\nContinue those items (local test loop, MR, testing doc).`, 'envfix-resume', 'After ENV-FIX')
+    continue
+   }
+   for (const d of decs) {
+    asked.add(d.decisionId)
+    decisions.push({ agent: a.id, ...d })
+    say(a, `item ${d.item} waits for decision ${d.decisionId} (coordinator: bossy.ps1 decide answer)`)
+    const ans = await waitAnswer(d.decisionId, `decide:${a.id}`, WAIT_SLICES)
+    if (!ans) { cur = defer(cur, [{ id: d.item, reason: `needs decision ${d.decisionId} (no answer within the wait)` }]); continue }
+    if (!(await gate('Decide'))) { cur = halt(cur); break }
+    cur = await goOn(cur, `The owner answered decision ${d.decisionId} for item ${d.item}: ${ans}\nFinish item ${d.item} accordingly (testing goals, local test loop, MR, testing doc).`, 'resume', `Decision ${d.decisionId}`)
+   }
+   if (cur.budgetStopped) break
+  }
+  return { ...cur, needsDecision: [], needsEnvFix: [] }
+  })
+ }),
+ // Review + CI, fix, ship
+ (r, a) => settleOnThrow(a, async () => {
+  if (!r || r.error) return r && r.error ? r : { id: a.id, error: 'agent returned nothing' }
+  let c0 = []; const cf = (o) => ({ id: a.id, report: r, findings: c0, ...o })
+  if (r.budgetStopped) return cf({ budgetStopped: true })
+  if (['done', 'merged'].includes(r.resumed)) return cf({ resumed: r.resumed })
+  const lt = r.localTest || { status: 'NONE' }
+  if (!holdsMerge(lt) && lt.status === 'FAIL') say(a, `local FAIL only env gaps (${fails(lt)}): merged on a green pipeline`)
+  if (await mergeHeld(lt, r.mrs.length && a, r)) {
+   const why = lt.status === 'BLOCKED' ? `${lt.blockedKind}: ${lt.blockedReason || ''}` : lt.status === 'NONE' ? 'no local loop: run it, or an owner word (localTest.decisionId)' : fails(lt) || lt.env
+   say(a, `local test ${lt.status} - not reviewed, not merged (${why})${['FAIL', 'NONE'].includes(lt.status) || lt.blockedKind === 'remote' ? ': the coordinator decides' : ''}`)
+   return cf({ blocked: `local test ${lt.status}${lt.status === 'FAIL' ? ' after the stronger fix round' : ''}: ${why}` })
+  }
+  if (!r.mrs.length) return cf()
+  // steps.pipeline.ci before-review: a CI fix round + local loop first, revy reviews green code
+  if (stepOf('steps.pipeline.ci', a) === 'before-review' && stepOf('steps.buildy.fix.rounds', a, 2) && (c0 = await ciGate(a, r)).length) {
+   if (!(await gate('Fix'))) return halt(cf())
+   say(a, `${c0.length} failed pipeline(s) before review -> fix round`); const rc = await agent(fixPrompt(a, r, c0), dvo(a, 'fix', 'Fix'))
+   if (!rc) return cf({ stopped: true })
+   const f = await fixLoop(a, r, rc, 'Pipeline fix round'); r = f.rep; if (f.held) return cf({ blocked: f.held })
+  }
+  // review and CI together (owner 2026-11-25): one fix round takes both
+  const E = EARLY[a.id], ev = E && (await E.p), same = ev ? r.mrs.filter((m) => E.h.includes(nu(m.url) + m.head)) : [], rest = { ...r, mrs: r.mrs.filter((m) => !same.includes(m)) }
+  if (ev) E.pin = E.h
+  if (same.length) say(a, `${urls(same)}: reviewed in the owner wait`)
+  const [[rv0, mv], ciFails] = await Promise.all([rest.mrs.length ? reviews(a, rest) : [{}], ciGate(a, r)])
+  const rv = rv0 && { findings: [...ls(rv0.findings), ...ls(ev && ev.findings).filter((f) => !rest.mrs.some((m) => has(f, m.url)))] }
+  if (!rv || (a.migrations && !mv)) return cf({ findings: [BLOCK(r.mrs, `The ${rv ? 'migration review (datay)' : 'review agent'} returned nothing: unreviewed, not merged.`, rv ? 'Re-run datay kind migration, then merge.' : REREVIEW)], reviewFailed: true })
+  const adv = stepOf('steps.buildy.review', a, 'blocking') === 'advisory', FR = stepOf('steps.buildy.fix.rounds', a, 2)   // advisory: revy's blocking -> Follow-ups (datay's stay)
+  const findings = [...rv.findings.map((f) => (adv && mustFix(f) ? { ...f, severity: 'should-fix' } : f)), ...ls(mv && mv.findings)]
+  const blocking = [...findings.filter(mustFix), ...ciFails], sf = findings.filter((f) => f.severity === 'should-fix')
+  let x = cf({ findings, followUps: sf.map((f) => ({ ...f, written: false })) })
+  if (blocking.length && !FR) { const d = await askBlocking(a, r, blocking, new Map()); return { ...x, fixed: false, findings: [...findings.filter((f) => !mustFix(f)), ...blocking], ...(d && { decisionAsked: d }), ...(sf.length && { followUps: await followUps(a, r, sf) }) } }
+  if (blocking.length) {
+   if (!(await gate('Fix'))) return halt(x)
+   say(a, `${blocking.length} blocking finding(s) / failed pipeline(s) -> fix round`)
+   const r2 = await agent(fixPrompt(a, r, blocking), dvo(a, 'fix', 'Fix'))
+   x = { ...x, findings: [...findings.filter((f) => !mustFix(f)), ...blocking], fixed: !!r2 }
+   if (!r2) return { ...x, stopped: true }
+
+   const loop2 = async (b, r5, n) => { const f = await fixLoop(a, b, r5, n); x = { ...x, report: f.rep }; return f.held }
+   let lh = await loop2(r, r2, 'Fix round'); if (lh) return { ...x, fixed: false, blocked: lh }
+   // re-review: blocking holds (a round, then a decision)
+   const gone = [], decided = new Map()   // finding key -> 'A' | 'B' | a pending decision id
+   const settle = async (rep, l) => { const k = await settleDisputes(a, rep, l, decided); gone.push(...l.filter((f) => !k.includes(f))); x = { ...x, findings: x.findings.filter((f) => !gone.includes(f)) }; return k }
+   let open = await settle(r2, findings.filter(mustFix)), soft = [...sf]
+   const held = async (y, more = []) => ({ ...x, ...y, fixed: false, findings: [...x.findings, ...open], ...((soft.length || more.length) && { followUps: await followUps(a, x.report, [...soft, ...more]) }) })
+   for (let round = 1; open.length; round++) {
+    const rr = `\nRE-REVIEW after fix round ${round}: check that these findings are resolved and that the fix added no new problem:\n${open.map((f) => `- ${fkey(f)}: ${f.problem}`).join('\n')}${gone.length ? `\nSettled in a dispute, never raise again: ${gone.map(fkey).join(', ')}` : ''}`
+    const [rv2, mv2] = await reviews(a, x.report, rr, {})
+    const again = [rv2, mv2].flatMap((v) => v ? (v.findings || []) : [BLOCK(x.report.mrs, 'The re-review agent returned nothing: the fix round is unreviewed, not merged.', REREVIEW)])
+    soft.push(...again.filter((f) => f.severity !== 'blocking')); open = again.filter((f) => f.severity === 'blocking')
+    if (!open.length) break
+    if (round >= FR || !rv2 || !mv2) { const d = await askBlocking(a, x.report, open, decided); return held(d ? { decisionAsked: d } : {}, d ? open : []) }
+    if (!(await gate('Fix'))) return held({ budgetStopped: true })
+    say(a, `re-review: ${open.length} blocking finding(s) -> one last fix round`)
+    const ownB = [...decided].filter(([, v]) => v === 'B').map(([k]) => k)
+    const r4 = await agent(fixPrompt(a, x.report, open) + (ownB.length ? `\nThe owner decided these stay: fix them, no dispute: ${ownB.join(', ')}` : ''), dvo(a, 'fix', 'Fix'))
+    if (!r4) return held({ stopped: true })
+    open = await settle(r4, open)
+    if ((lh = await loop2(x.report, r4, 'Fix round 2'))) return held({ blocked: lh })
+   }
+   if (soft.length) x = { ...x, followUps: await followUps(a, x.report, soft) }
+   const failures = await ciGate(a, x.report)
+   if (failures.length) { say(a, `pipelines still failing after the fix round - left open`); return { ...x, fixed: false, findings: [...x.findings, ...failures] } }
+  } else if (sf.length) x = { ...x, followUps: await followUps(a, r, sf) }
+  return ship(a, x)
+ }).then((y) => { SETTLED[a.id].done(y); return y }),
+ // Track
+ async (x, a) => {
+  if (!x || x.error || !x.report || !x.report.mrs.length || (x.resumed && skips(a, 'tracker'))) return x
+  const deferred = (x.report.deferred || []).filter((d) => !d.ownerDecided && d.kind !== 'people')
+  const why = x.blocked || (x.budgetStopped ? 'run budget reached: continues in the next run' : '') || (deferred.length ? `deferred items: ${deferred.map((d) => d.id).join(', ')}` : x.stopped ? 'agent stopped' : '')
+  if (why) say(a, `tracker task registered with its promotion HELD (${why}): release with bossy.ps1 track add -Task <id> -HoldPromotion ''`)
+  const tr = await runStep((a.tasks ? a.tasks.map((t) => `-Task ${t}`) : ['-Discover']).map((t) => `& ${ORCH} track add ${t} -Mrs '${urls(x.report.mrs, ',')}'${why ? ` -HoldPromotion '${why.replace(/'/g, '').slice(0, 200)}'` : AREA_TASK[a.id] ? ` -HoldPromotion ''` : ''}${DV(a) ? ' -OnMerged closed' : ''}${AREA_TASK[a.id] ? ` -Area ${a.id}` : ''}`).join('; '), `track:${a.id}`, 'Fix', { ok: 'when it exits 0', whole: true })
+  if (!tr || !tr.ok) say(a, `WARNING tracker task not registered (${tr ? tr.output : 'agent returned nothing'})`)
+  return why ? { ...x, trackHeld: why } : x
+ },
+)
+

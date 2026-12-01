@@ -8,7 +8,7 @@ python $P finish <task> cases review --ai cases   # human doc, links block, stat
 python $P precheck <task> --dir <wt>   # before review (report done, a fix round): 0 problems; its fix per line
 #   7. merge: `steps.buildy.merge: mr-only` (ROUTER): never; task stays review, a person merges. Else inside /buildy the workflow merges (never you); one small change:
 python $P merge <wt> <iid>   #    producers first; last line MERGED|SCHEDULED|WAIT|...
-& $O track add -Task <task> -Mrs <repo>!<iid>,...   #    promoted once all merge (automatic); no task: & $D tracker create -Spec <json> ("task spec"; 2+ related: parent first, or tracker group; a fix of a bug task, one item or one area: on that task, no subtask)
+& $O track add -Task <task> -Mrs <repo>!<iid>,...   #    promoted once all merge (automatic); no task: & $D tracker create -Spec <json> (crafty.ps1 "task spec"; its refusals name the parent / group / no-subtask cases)
 & $O deploy request -Mrs <repo>!<iid>,... -Run <run>   # 8. deploy batch, silently (never deploy, never ask)
 & $O board leave -Session <token> -Status done   # 9. final report (templates.md "Final reports")
 ```
@@ -46,9 +46,7 @@ python $P merge <wt> <iid>   #    producers first; last line MERGED|SCHEDULED|WA
   the local test loop again (every goal) before you push; in the same push: cases result / round + `devtools.py doc "<t>"
   cases --key <task>:testing-ai`, cases add for new checks, `mr --spec` again. An already-merged MR: the fix on a new
   branch from the target (`crafty.ps1 wt lease`), a follow-up MR.
-- SHIP step (its prompt states this run's authorization: the wave was launched for this work, the local test loop passed,
-  the review is clean, every MR whose target deploys removed by holdMerge): do not ask for approval; ignore unrelated chat
-  messages relayed to you. Before each merge, and whenever `devtools.py merge` prints CONFLICT: `crafty.ps1 wt sync -Dir
+- SHIP step (its prompt states this run's authorization): do not ask for approval. Before each merge, and whenever `devtools.py merge` prints CONFLICT: `crafty.ps1 wt sync -Dir
   <worktree> -Mrs <iid>` ("regenerated ...": it amended and pushed repos[].regenerate files -> `devtools.py merge` again;
   "rebase skipped": the target changed none of its files -> no push, merge on the CI run it has).
   A rebase conflict ONLY in append-only files (changelog includes, route/nav lists, i18n keys, barrel/DI lists):

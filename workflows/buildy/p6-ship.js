@@ -1,0 +1,175 @@
+// ---- ship: CI gate, merge, outcome
+async function ciGate(a, r) {
+ if (!r.mrs.some((m) => !m.merged)) return []
+ const ci = await agent(ciPrompt(r, a), { label: `ci:${a.id}`, phase: 'Review', schema: CI_SCHEMA, agentType: 'steppy', model: MODELS.ci || MODELS.step, effort: 'low' })
+ if (!ci) say(a, `WARNING CI gate: no answer; merge-when-green still waits for the pipelines`)
+ return ls(ci && ci.findings)   // crafty.ps1 pipes -Findings: failed pipelines as blocking findings
+}
+// soft findings -> MR Follow-ups
+async function followUps(a, r, soft) {
+ const file = `${rp('agents')}/${a.id}/followups.json`, mrs = r.mrs.filter((m) => !m.merged)
+ if (!mrs.length) return []
+ if (stepOf('steps.buildy.followUps', a, 'on') === 'off') return soft.map((f) => ({ ...f, written: false }))   // listed in outcome.followUps only
+ for (const m of mrs) say(a, `${m.url}: ${soft.filter((f) => has(f, m.url) || !mrs.some((o) => has(f, o.url))).map((f) => `${f.severity} ${fkey(f)}`).join(', ') || 'no'} finding(s) -> Follow-ups`)
+ const st = await agent(`STEP: put review follow-ups into the MR descriptions. Do exactly this, nothing else:${PATHS}
+1. Write the line between the markers to ${file} with the Write tool, byte for byte (one line of JSON; no markers); read it back: it parses:
+<<<JSON
+${JSON.stringify(soft)}
+JSON>>>
+2. Run in PowerShell: python -X utf8 ${DT} followups ${file} ${urls(mrs, ' ')}
+Return ok=true when it exits 0, output = its full output.`, { ...SO(`followups:${a.id}`, 'Fix'), agentType: 'devy' })
+ if (!st || !st.ok) { say(a, `WARNING Follow-ups not written (${st ? st.output : 'the step returned nothing'}): add them by hand`); return soft.map((f) => ({ ...f, written: false })) }
+ return soft
+}
+// blocking after 2 rounds: owner decision
+async function askBlocking(a, r, open, decided) {
+ const pend = open.map((f) => decided.get(fkey(f))).filter((v) => v && !['A', 'B'].includes(v))
+ if (pend.length === open.length) { say(a, `still blocking; the owner's answer to ${pend[0]} is pending - not merged`); return pend[0] }
+ const mrs = urls(r.mrs, ' '), q = cl(open.map((f) => `${fkey(f)}: ${f.problem}`).join(' / '), 400), k = stepOf('steps.buildy.fix.rounds', a, 2), n = `${k} fix round${k === 1 ? '' : 's'}`
+ const dv = cl(open.map((f) => ((r.disputes || []).find((d) => d.finding === fkey(f)) || {}).evidence).filter(Boolean).join('; ') || (r.summary || '').split('\n').pop(), 200)
+ const id = await debateOrAsk(a, { item: mrs, question: `Still blocking after ${n}: ${q}`, trigger: 'rejected twice', recommend: 'B',
+  options: [`A: merge by hand, the finding goes to Follow-ups (devy: ${dv})`, `B: hold, fix it by hand (revy: ${cl(open[0].fix, 150)})`] }, 'Fix')
+ say(a, `re-review still blocking after ${n} (${open.length}): ${id ? `decision ${id} asked` : 'WARNING decide ask failed'} - not merged`)
+ if (id) decisions.push({ agent: a.id, item: mrs, decisionId: id, question: `still blocking: ${q}` })
+ return id
+}
+// ---- debate: one revy answer per dispute; still split -> a debate or an A/B ask
+async function settleDisputes(a, rep, open, decided) {
+ const of = (d) => open.find((f) => fkey(f) === d.finding), ds = ((rep && rep.disputes) || []).filter((d) => d && d.evidence && of(d) && !decided.has(d.finding))
+ if (!ds.length) return open
+ const said = new Map()   // finding key -> the owner's free-text answer
+ say(a, `devy contests ${ds.length} finding(s) -> one revy answer`)
+ const v = await agent(`Kind dispute: devy ${a.id} contests your findings on ${urls(rep.mrs)}; answer as your agent definition says.${PATHS}
+${ds.map((d) => `- ${d.finding}: ${of(d).problem} | devy: ${d.evidence}`).join('\n')}`, { label: `dispute:${a.id}`, phase: 'Review', schema: ANSWERS, agentType: 'revy', ...pick('review') })
+ for (const d of ds) {
+  const ans = ((v && v.answers) || []).find((x) => x.finding === d.finding) || {}, q = `Dispute on ${d.finding}: ${cl(of(d).problem, 200)} (revy: ${cl(ans.why, 150)})`
+  if (ans.verdict === 'withdrawn') { decided.set(d.finding, 'A'); continue }
+  const id = await debateOrAsk(a, { item: d.finding, question: q, trigger: 'dispute', recommend: 'B', options: [`A: devy - no fix: ${d.evidence}`, `B: revy - fix it: ${ans.evidence || of(d).fix}`] }, 'Review')
+  if (id) { decisions.push({ agent: a.id, item: d.finding, decisionId: id, question: q }); decided.set(d.finding, id) }
+ }
+ await Promise.all([...decided].filter(([k, v]) => ds.some((d) => d.finding === k) && !['A', 'B'].includes(v)).map(async ([k, id]) => {
+  const w = (await waitAnswer(id, `dispute-wait:${a.id}`, WAIT_SLICES)) || '', ch = (/ANSWERED \S+:\s*(A|devy)\b/i.test(w) && 'A') || (/ANSWERED \S+:\s*(B|revy)\b/i.test(w) && 'B')
+  if (ch) decided.set(k, ch)
+  else if (/ANSWERED \S+:\s*\S/i.test(w)) { decided.set(k, 'B'); said.set(k, w.replace(/^[\s\S]*?ANSWERED \S+:\s*/i, '').trim()) }
+ }))
+ return open.filter((f) => decided.get(fkey(f)) !== 'A').map((f) => (said.has(fkey(f)) ? { ...f, fix: `${f.fix || ''} (owner: ${cl(said.get(fkey(f)), 300)})` } : f))
+}
+// one debate per run, else an A/B ask
+async function debateOrAsk(a, d, ph, plain) {
+ const arg = `-Item '${cl(d.item, 200)}' -Question "${cl(d.question, 400)}" -Options ${[].concat(d.options).slice(0, 2).map((o) => `"${cl(o, 300)}"`).join(',')}`
+ const did = (s) => (((s && s.output) || '').match(/DECISION (\S+)/) || [])[1] || '', DOK = { ok: 'when it prints DECISION <id>' }
+ const dm = stepOf('steps.buildy.debate', a, 'once')
+ if (!plain && (d.owner || dm === 'always' || (dm === 'once' && !DEB.used++)) && await gate(ph)) {
+  const mod = await agent(`Kind debate: & ${ORCH} debate start -Run ${RUN} -Agent ${a.id} ${arg} -Why '${d.trigger}'${d.owner ? ' -Owner' : ''}, then moderate the file it prints
+as your agent definition says (advocate models: ${DM.join(', ') || MODELS.debate}); output = that file.${PATHS}`, { label: `debate:${a.id}`, phase: ph, schema: OK_SCHEMA, agentType: 'rechy', ...pick('debate') })
+  const id = did(mod && mod.ok && await runStep(`& ${ORCH} debate ask -File '${mod.output}'`, `debate-ask:${a.id}`, ph, DOK))
+  say(a, `debate (${d.trigger}) on ${d.item}: ${id ? `decision ${id}` : 'failed, plain ask'}`)
+  if (id) return id
+ }
+ return did(await runStep(`& ${ORCH} decide ask -Run ${RUN} -Agent ${a.id} -Context "${cl(d.why || `${d.trigger || 'a review'} left 2 valid paths`, 200)}" ${arg}${d.recommend ? ` -Recommend ${d.recommend}` : ''}`, `decide:${a.id}`, ph, DOK))
+}
+// producers open: consumers wait
+async function waitMerged(wait, label, tries = WAIT_SLICES) {
+ for (let t = 0; t < tries && wait.length; t++) {
+  const w = await runStep(`& ${DEV} pipes -Mrs ${urls(wait, ',')} -MaxMinutes 9 -UntilMerged`, label, 'Fix', { ok: 'when it prints JSON', slow: true, whole: true })
+  let st
+  try { st = JSON.parse((w && w.output) || '').mrs || [] } catch (e) { break }
+  for (const s of st) if (s.status === 'merged') MERGED_SEEN.add(nu(s.mr))
+  wait = wait.filter((m) => !MERGED_SEEN.has(nu(m.url)))
+  if (st.some((s) => ['failed', 'canceled', 'closed', 'bad-url'].includes(s.status))) break
+ }
+}
+async function producersOpen(a) {
+ if (!DEPS[a.id].length) return []
+ const prods = await Promise.all(DEPS[a.id].map((id) => SETTLED[id].p))
+ const unmerged = (i) => !prods[i] || !prods[i].report || !prods[i].report.mrs.length ? [{ url: '' }] : prods[i].report.mrs.filter((m) => !m.merged && !MERGED_SEEN.has(nu(m.url)))
+ const wait = DEPS[a.id].flatMap((id, i) => unmerged(i))
+ if (wait.every((m) => m.url && ['SCHEDULED', 'WAIT'].includes(m.mergeState) && !isHeld(m))) await waitMerged(wait, `producer-wait:${a.id}`)
+ return DEPS[a.id].filter((id, i) => unmerged(i).length)
+}
+async function ship(a, x) {
+ const held = x.report.mrs.filter((m) => !m.merged && isHeld(m))
+ if (held.length) say(a, `${held.length} MR(s) held for approval (holdMerge): ${urls(held)}`)
+ if (!toShip(x.report).length) return x
+ const late = await producersOpen(a)
+ if (late.length) return { ...x, shipFindings: [BLOCK(x.report.mrs, `Producer(s) ${late.join(', ')} not merged: nor these (merge order).`, 'Merge the producer, then these.')], mergeOrderHeld: true }
+ const open = toShip(x.report), cons = open.filter(isConsumer)
+ const pairs = cons.flatMap((c) => open.filter(isProducer).map((p) => `${c.url}>${p.url}`))
+ if (pairs.length) {
+  const reg = await runStep(`& ${ORCH} track add -Task <task id: the MR title after the tracker tag, else the branch> -Mrs '${(cons[0] || open[0]).url}' -MergeAfter '${pairs.join(',')}'`,
+   `order:${a.id}`, 'Fix', { ok: 'when its last line lists "merge-after:"' })
+  if (!reg || !reg.ok || !/merge-after:/.test(reg.output)) return { ...x, mergeOrderHeld: true, shipFindings: [BLOCK(open, `Merge order not registered (${reg ? reg.output : 'the step returned nothing'}): nothing merged.`, `bossy.ps1 track add -Task <id> -MergeAfter '${pairs.join(',')}', then devtools.py merge`)] }
+ }
+ const go = async () => { const s = await agent(shipPrompt(a, x.report), { label: `ship:${a.id}`, phase: 'Fix', schema: REPORT, agentType: 'devy', ...pick('ship'), effort: 'low' })
+  if (s) await waitMerged(s.mrs.filter((m) => m.mergeState === 'SCHEDULED' && isSerial(m)), `merge-wait:${a.id}`, 7)
+  return s }
+ const r3 = await (open.some(isSerial) ? (LINE = LINE.then(go, go)) : go())
+ if (!r3) { say(a, `WARNING ship agent returned nothing - MRs not scheduled`); return x }
+ const state = new Map(r3.mrs.map((m) => [nu(m.url), m.mergeState || (m.merged ? 'MERGED' : 'OPEN')]))
+ const mrs = uniqMr(x.report.mrs).map((m) => { const s = m.merged ? 'MERGED' : (state.get(nu(m.url)) || m.mergeState || 'OPEN'); return { ...m, mergeState: s, merged: s === 'MERGED' } })
+ const conflicts = mrs.filter((m) => m.mergeState === 'CONFLICT').map((m) => BLOCK([m], `Merge conflict outside append-only files: ${r3.summary}`.slice(0, 1500), 'wt sync, resolve by hand, re-check, push --force-with-lease, devtools.py merge again.'))
+ const NEXT = { 'WAIT': 'devtools.py merge again later (or bossy.ps1 track run once the producer merged)',
+  'PIPELINE_FAILED': 'reproduce the failing job through the gate (crafty.ps1 check), fix, push, merge again (a /buildy fix round)',
+  'NOT_MERGED': 'read the MR state (approvals, draft, permissions), then devtools.py merge again or by hand', 'OPEN': 'devtools.py merge again' }
+ for (const m of mrs.filter((m) => !isHeld(m) && m.mergeState in NEXT)) {
+  conflicts.push({ mr: m.url, file: '-', severity: 'blocking', problem: `Not merged (${m.mergeState}): ${r3.summary}`.slice(0, 1500), fix: NEXT[m.mergeState] })
+ }
+ return { ...x, shipFindings: conflicts, report: { ...x.report, mrs, summary: `MR state (authoritative): ${mrs.map((m) => `${m.url} ${m.mergeState}`).join(', ')}\n\n${x.report.summary}` } }
+}
+
+const out = results.filter(Boolean), fromReports = (k) => out.flatMap((x) => (x.report ? x.report[k] : []))
+for (const x of out) {
+ if (x.error) { if (x.waitFor) say(x, `BLOCKED by unmerged producer(s) ${x.waitFor.join(', ')}: not started (outcome.afterMerge.next)`); else if (!x.blocked) say(x, `ERROR ${x.error}`); continue }
+ const r = x.report
+ say(x, `${r.mrs.filter((m) => m.merged).length}/${r.mrs.length} MRs merged, scheduled ${r.mrs.filter((m) => m.mergeState === 'SCHEDULED').length}, local ${ltOf(r).status || '?'}, done ${r.done.length}, deferred ${r.deferred.length}${x.blocked ? `, BLOCKED (${x.blocked})` : ''}`)
+}
+await measure('Fix')
+await releaseAll(A.agents.map((a) => a.id), 'Fix')
+const outcome = {
+ agents: out,
+ deferred: out.flatMap((x) => (x.report ? x.report.deferred.map((d) => ({ agent: x.id, ...d })) : [])),
+ blocked: out.filter((x) => x.blocked).map((x) => ({ agent: x.id, why: x.blocked, ...(x.waitFor ? { blockedBy: x.waitFor } : {}) })),
+ decisions,
+ envFixes,
+ needsLiveCheck: fromReports('needsLiveCheck'),
+ seed: fromReports('seed'),
+ openFindings: out.flatMap((x) => [...(x.fixed ? [] : (x.findings || []).filter(mustFix)), ...(x.shipFindings || [])]),
+ followUps: out.flatMap((x) => (x.followUps || []).map((f) => ({ agent: x.id, ...f }))),
+ testerGuides: out.filter((x) => x.report).map((x) => ({ agent: x.id, ...(isFnd(A.agents.find((g) => g.id === x.id)) ? { guide: 'exempt', docsExempt: true } : { guide: x.report.testerGuide || 'MISSING' }) })),
+ budget: { cap: BUD.cap, estimate: BUD.estimate, spent: BUD.spent, stopped: BUD.stop, handoffs: out.filter((x) => /Handoff:/.test((x.report || {}).summary || '')).map((x) => x.id) },
+}
+const orig = (id) => A0.agents.find((g) => g.id === id)
+const leftover = [...out.filter((x) => x.budgetStopped).map((x) => orig(x.id)).filter(Boolean), ...(BATCH ? A0.agents.slice(BATCH) : [])]
+const resMap = Object.fromEntries(out.filter((x) => x.budgetStopped).map((x) => { const r = x.report || {}; return [x.id, { ...(RES[x.id] || {}), state: 'budget stop', skip: [...new Set([].concat((RES[x.id] || {}).skip || [], cnt(r.mrs) && ltOf(r).status === 'PASS' ? ['build'] : []))], mrs: r.mrs || [], doc: r.testerGuide || '', worktrees: r.worktrees || [] }] }))
+if (leftover.length) { outcome.next = nextCall(leftover, Object.keys(resMap).length ? { mode: 'resume', resume: resMap } : {}); log(`NEXT: ${leftover.length} area(s) continue in a new run: ${leftover.map((g) => g.id).join(', ')} (outcome.next)`) }
+const held = out.filter((x) => x.waitFor)
+if (held.length) outcome.afterMerge = { waitFor: uniq(held.flatMap((x) => x.waitFor)), next: nextCall(held.map((x) => orig(x.id))) }
+for (const g of outcome.testerGuides) if (g.docsExempt) log(`${g.agent}: ${g.guide}`); else if (CFG.humanDoc !== false && (!g.guide || g.guide === 'MISSING' || /^none/i.test(g.guide))) log(`${g.agent}: no human testing doc (${g.guide}): the coordinator gets one before testers start`)
+
+// ---- deploy: merged work joins the deploy batch (bossy E5)
+phase('Deploy')
+const shipped = stepOf('steps.buildy.deployBatch', null, 'on') === 'off' ? (log('deploy batch: off (steps.buildy.deployBatch): a person names the MRs in deploy <env>'), []) : out.flatMap((x) => (x.report && x.resumed !== 'done' && !DV(x) ? x.report.mrs.filter((m) => m.merged || m.mergeState === 'SCHEDULED').map((m) => m.url) : []))
+const dp = shipped.length ? await runStep(`# record the merged MRs as pending only: this step deploys nothing and asks nobody
+if (Test-Path '${KIT}/skills/bossy/adapters/deploys.ps1') { & ${ORCH} deploy request -Mrs ${shipped.join(',')} -Run ${RUN} -Note "buildy ${RUN}" -Json -Quiet } else { 'NO-DEPLOYS' }`,
+ 'deploy-batch', 'Deploy', { whole: true }) : null
+if (dp && /NO-DEPLOYS/.test(dp.output || '')) log('deploy batch skipped: no deploys adapter in this kit (merged work waits for a person)')
+else if (shipped.length) {
+ try { outcome.deployBatch = JSON.parse((dp && dp.output) || '[]') } catch (e) { outcome.deployBatch = { raw: dp ? dp.output : 'deploy-batch agent returned nothing' } }
+ const ask = Array.isArray(outcome.deployBatch) && outcome.deployBatch.some((p) => p && p.trigger === 'ask')
+ log(ask ? `DEPLOY ASK: ${shipped.length} MR(s) merged; the coordinator asks the owner once per env (bossy.ps1 deploy plan)`
+  : `DEPLOY BATCH: ${shipped.length} MR(s) merged; they wait for a person's "deploy <env>" (nobody asks)`)
+}
+
+// ---- learn: signals for /tidy
+phase('Learn')
+const retroDue = (o) => { log('RETRO DUE: run /tidy once no other workflow of this session runs'); return { ...o, retroDue: true } }
+const eventful = out.some((x) => x.error || x.blocked || x.fixed !== undefined || cnt(x.findings) || (x.report && x.report.deferred.length)) || outcome.openFindings.length > 0 || decisions.length > 0 || envFixes.length > 0
+if (LEARN === false || (LEARN === 'auto' && !eventful)) {
+ await runStep(`& ${ORCH} cleanup -Quiet -WorktreeIdleHours 0`, 'cleanup', 'Learn')
+ return retroDue(outcome)
+}
+const learned = await agent(`Kind retro (learn step): this /buildy run's signals (skills crafty | envy | other), as your agent definition says; cleanup: & ${ORCH} cleanup -WorktreeIdleHours 0 (say what it freed).${PATHS}
+Outcome (JSON):
+${JSON.stringify(outcome).slice(0, 60000)}`, { label: 'learn', phase: 'Learn', schema: LEARN_SCHEMA, agentType: 'kitty', ...pick('learn'), effort: 'low' })
+if (learned) log(`learn: ${learned.signals} signal(s)`)
+return retroDue(outcome)

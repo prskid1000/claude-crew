@@ -475,7 +475,7 @@ def parse_code(p, f, text):
         p.part(did, m.group(1) + ' ?', 'decision', text.count('\n', 0, m.start()) + 1, m.group(0))
         p.ref('enum', did, re.findall(r"'([^']+)'", m.group(2)))
     # workflows: phases, slash entry, agent() calls + loops, exit
-    if f.startswith('workflows/'):
+    if f.startswith('workflows/') and not BUNDLE_SRC.match(f):   # a source module: its bundle holds the phases
         name = base.rsplit('.', 1)[0]
         wd = re.search(r"whenToUse:\s*'((?:[^'\\]|\\.)*)'", text)
         slash = p.part(f'{f}#/{name}', '/' + name, 'slash', 1, wd.group(1) if wd else '')
@@ -691,7 +691,7 @@ def model(k, problems, cache_path=None, write=True):
 
 def fkind(f):
     b = osp.basename(f)
-    return ('skill' if b == 'SKILL.md' else 'agent' if f.startswith('agents/') else 'workflow' if f.startswith('workflows/') else
+    return ('skill' if b == 'SKILL.md' else 'agent' if f.startswith('agents/') else 'workflow' if f.startswith('workflows/') and not BUNDLE_SRC.match(f) else
       'script' if f.endswith(CODE) or f.startswith('.githooks/') else 'doc')
 
 def link(k, parsed, problems):
@@ -1837,6 +1837,8 @@ def pick_areas(kit, data, texts, path, mb, r=None):
     direct callers and the verbs they serve. A doc: only the areas naming it; kit.example.json: its changed keys (key_areas). A non-.md
     file or hunk no area names: a WARN line (add a case to the area that owns it)."""
     cap = int(kit_param('kitTests.maxAreas'))
+    if (m := BUNDLE_SRC.match(path)):   # a workflow source: the areas of its bundle (rebuilt in the same change: lint BUNDLE-STALE)
+        return pick_areas(kit, data, texts, f'workflows/{m.group(1)}.js', mb)
     if osp.basename(path) == 'kit.example.json':
         return key_areas(kit, texts, path, mb, cap)
     graph = [] if is_doc(path) else (r or impact(data, path, 1, texts))['areas']   # a doc's graph reaches most of the suite

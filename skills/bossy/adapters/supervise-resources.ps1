@@ -8,9 +8,9 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L16 builds · L60 supervise · L391 shells · L577 page · L1082 release · L1128 lines · L1155 cleanup · L1222 launch ·
-  L1274 pause · L1419 heartbeat · L1435 sessions · L1494 ci tasks ·
-  L1559 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L16 builds · L60 supervise · L391 shells · L577 page · L1083 release · L1129 lines · L1156 cleanup · L1223 launch ·
+  L1275 pause · L1420 heartbeat · L1436 sessions · L1495 ci tasks ·
+  L1560 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -627,6 +627,7 @@ function Get-KitSuperviseSettings($Params = @()) {
     $out["$($p.key)"] = [pscustomobject]@{ value = $p.value; source = $(if ("$($p.source)" -match 'learned') { 'learned' } elseif ("$($p.source)" -match '^default') { 'default' } else { ("$($p.source)" -split ' ')[0] }) } }
   $set = Get-KitSetting 'supervise' $null
   if ($set -is [psobject]) { foreach ($p in (Get-KitProps $set)) { $k = "supervise.$($p.Name)"; $was = $out[$k]
+      if (-not $was) { $rd = (Get-KitParamSpec $k).default; if ($null -ne $rd) { $was = [pscustomobject]@{ value = $rd } } }   # no sample: the params registry default
       $out[$k] = [pscustomobject]@{ value = $(if ($p.Name -eq 'publish') { '(set)' } else { & $js $p.Value }); source = 'local'; default = $(if ($was -and "$($was.value)" -ne "$(& $js $p.Value)") { $was.value }) } } }
   [pscustomobject]$out
 }
