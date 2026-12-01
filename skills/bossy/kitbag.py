@@ -27,7 +27,7 @@ a non-kit dir).
 
 Sections: L43 paths · L140 state · L188 the one name normaliser (owner 2026-11-25) · L367 kitlog · L496 load · L1065 lint ·
   L1493 lint command · L1807 audit · L1960 registry · L2021 runOn · L2080 tools · L2168 parity · L2862 arch lint · L3183 prose ·
-  L3292 code · L3483 sections · L3615 budget · L3636 migrate · L3845 plugins · L4009 state lint · L4197 main
+  L3292 code · L3484 sections · L3616 budget · L3637 migrate · L3846 plugins · L4010 state lint · L4198 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -3292,14 +3292,14 @@ def prose_check(kind, text, spec, banned):
 # ---- code: docs.<kind>.code none | ref | block (owner 2026-12-01: code lives in the repo or a linked file, never in tracker or MR text)
 CODE_LINE = re.compile(r'^\s*(?:(?:SELECT\s.+\sFROM|INSERT\s+INTO|UPDATE\s+\S+\s+SET|DELETE\s+FROM|ALTER\s+TABLE|CREATE\s+(?:OR\s+REPLACE\s+)?(?:TABLE|INDEX|VIEW|FUNCTION|PROCEDURE|TRIGGER)|DROP\s+(?:TABLE|INDEX|VIEW)|TRUNCATE\s+TABLE)\b'
                        r'|.*[=(){}\[\]].*;\s*$|[{}\])]+[;,)]*\s*$|(?:def|class|function|import|return|if|for|while|const|let|var|public|private)\b.*(?:[({;=]|\)\s*:)\s*$'
-                       r'|(?:\t| {4,})(?![-*+]\s|\d+[.)]\s).*[=;(){}<>])')
+                       r'|(?:\t| {4,})(?![ \t]*(?:[-*+]|\d+[.)])\s).*[=;(){}<>])')
 CODE_MAX = {'none': 1, 'ref': 3}   # code-looking lines that refuse a text (3+ under ref; owner 2026-12-01)
 
 
 def code_of(kind, target=None):
     """A text's code value: docs.<kind>.code, else docs.<target>.code (tracker, mr, chat, dashboard, gdoc, file), else block."""
     reg = steps_registry()
-    for k in (kind, target):
+    for k in (kind, str(kind or '').split('-')[0], target):   # runbook-<name> -> runbook
         if k and f'docs.{k}.code' in reg:
             return step(f'docs.{k}.code')
     return 'block'
@@ -3314,11 +3314,12 @@ def code_findings(kind, text, target=None):
     t = re.sub(r'<!--.*?-->', '', str(text or '').replace('\r\n', '\n'), flags=re.S)
     where, hint = f'{kind}{"/" + target if target else ""}', 'attach it (crafty.ps1 tracker attach <task> <file>) and link'
     dg = re.compile(r'(?ms)^\s*(```|~~~)\s*(?:mermaid|dot|graphviz)\b.*?^\s*\1[^\n]*$')   # docs.diagram: raw only where the target renders it
-    raw = step('docs.diagram') == 'source' or ((target == 'mr' or kind.startswith('mr-')) and local_config(KIT_DIR, 'kit.local.json').get('gitHostType') in ('gitlab', 'github'))
+    raw = step('docs.diagram') == 'source' or ((target == 'mr' or kind.startswith('mr-')) and re.search(r'gitlab|github', ' '.join(str(local_config(KIT_DIR, 'kit.local.json').get(x) or '') for x in ('gitHostType', 'gitHost'))) is not None)
     out = [] if raw or not dg.search(t) else [f'code {val} ({where}): a diagram source: render it (kitbag.py doc diagram <file>), attach the image and link it']
     t = dg.sub('', t)
     out += [f'code {val} ({where}): a fenced code block: {hint}'] if re.search(r'(?m)^\s*(```|~~~)', t) else []
-    lines = [l for l in re.sub(r'(?ms)^\s*(```|~~~).*?^\s*\1[^\n]*$', '', t).split('\n') if not l.lstrip().startswith('|')]
+    rows = re.sub(r'(?ms)^\s*(```|~~~).*?^\s*\1[^\n]*$', '', t).split('\n')   # table cells: one line each
+    lines = [l for l in rows if not l.lstrip().startswith('|')] + [c.strip() for l in rows if l.lstrip().startswith('|') for c in l.strip().strip('|').split('|')]
     n = sum(1 for l in lines if CODE_LINE.match(re.sub(r'`[^`]*`', lambda m: m.group(0) if val == 'none' else 'x', l)))
     if n >= CODE_MAX[val]:
         out.append(f'code {val} ({where}): {n} code-looking line(s) (SQL, `;` ends, braces, deep indents): {hint}')

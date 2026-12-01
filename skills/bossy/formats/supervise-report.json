@@ -40,7 +40,7 @@
   { "id": "shellsFull", "type": "table", "title": "Shells (whole commands)", "headGap": "\n", "needs": "full", "source": "shellsFull", "keepEmpty": true,
    "columns": [{ "label": "PID", "text": "{{pid}}" }, { "label": "Owner", "text": "{{owner}}" }, { "label": "Age min", "text": "{{age}}" }, { "label": "State", "text": "{{state}}" }, { "label": "Quiet min", "text": "{{quiet}}" }, { "label": "Dir", "text": "{{dir}}" }, { "label": "Command", "text": "{{cmd}}" }, { "label": "Last line", "text": "{{last}}" }, { "label": "Next", "text": "{{next}}" }] },
   { "id": "sweepHead", "type": "heading", "needs": "full", "title": "Sweep" },
-  { "id": "sweep", "type": "list", "needs": "full", "source": "sweep", "item": "{{value}}" }
+  { "id": "sweep", "type": "table", "needs": "full", "source": "sweep", "columns": [{ "label": "Sweep output", "text": "{{value}}" }] }
  ],
  "destinations": ["file", "chat"]
 }

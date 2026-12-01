@@ -81,7 +81,10 @@
   ["wave-brief", null, "```sql\nSELECT 1 FROM t;\n```", ""],
   ["runbook", null, "## Steps\n```\npwsh restore.ps1\n```", ""],
   ["skill", null, "```\ncode\n```", ""],
-  ["x-report", "file", "```\nx\n```", ""]
+  ["x-report", "file", "```\nx\n```", ""],
+  ["comment-x", "tracker", "- a\n      - b (c)\n\t\t- d (e)\n    12. Open (x)", ""],
+  ["testing-doc", null, "| # | Steps |\n|---|---|\n| 1 | `UPDATE orders SET status = 2 WHERE id = 5;` |", "a statement, not a name"],
+  ["runbook-restore", "gdoc", "## Steps\n```\npwsh restore.ps1\n```", ""]
  ],
  "testplan": [
   { "name": "bug: repro + the neighbour that failed before, the rest skipped", "strategy": "regression", "detail": 0,

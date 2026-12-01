@@ -132,7 +132,7 @@ $cO = pwsh @np $D tracker comment $ak $cBody -Kind comment-deploy -CodeOk 'owner
 $cA = pwsh @np $D tracker attach $ak "$bk/fix.sql" -Text 'The fix:' 2>&1 | Out-String; $cAc = $LASTEXITCODE; $cAu = pwsh @np $D tracker attach $ak 2>&1 | Out-String
 $cKl = "$k/skills/crafty/kit.local.json"; $cKo = if (Test-Path $cKl) { Get-Content -Raw $cKl }; Set-JsonFile $cKl @{ docs = @{ codeSink = 'drive' } }
 $cDr = pwsh @np $D tracker attach $ak "$bk/fix.sql" 2>&1 | Out-String; if ($cKo) { Set-Content $cKl $cKo -NoNewline } else { Remove-Item $cKl }
-Expect "tracker attach, docs.codeSink drive: never shared beyond the org domain (reports.share unset -> refused, an ASK line)" ($cDr -match 'not on Drive: reports\.share is .anyone \(default\).*ASK set reports\.share domain:')
+Expect "tracker attach, docs.codeSink drive: never shared beyond the org domain (reports.share unset -> refused, an ASK line)" (($cDr -replace '\s+', ' ') -match 'not on Drive: reports\.share is .anyone \(default\).*ASK set reports\.share domain:')
 $cLog = @(& { . (Lib); Read-KitLog calls } | Where-Object { $_.event -eq 'code-override' }).Count
 Expect "tracker comment: a code block refused (none, also with -ProseOk), -CodeOk posts it once and logs it; tracker attach <task> <file> attaches + notes it ($cRc $cPc $cOc $cAc $cLog)" ($cRc -eq 1 -and $cR -match 'code none \(comment-deploy/tracker\): a fenced code block' -and $cR -match 'tracker attach' -and $cPc -eq 1 -and $cOc -eq 0 -and $cLog -ge 1 -and $cAc -eq 0 -and $cA -match 'attached fix\.sql' -and $cAu -match 'usage: tracker attach')
 # tracker images: inline description images -> evidence/<task>/ through the adapter's image verb; a sign-in page is no file, its why named
@@ -140,8 +140,11 @@ $imT = Invoke-PsTest images @'
 . $args[0]; Register-KitAdapter 'tracker' 'fakeimg' @{ caps = @{ image = $true }; 'view' = { param($a) __TrTask $a.id 'T' 'open' 'u' $null @() '' @() 'see ![a](https://t1.p.example/a.png) and ![b](https://t1.p.example/b)' }
   'image' = { param($a) if ($a.url -match 'a\.png') { [IO.File]::WriteAllBytes($a.file, [byte[]](0x89, 0x50, 0x4E, 0x47, 13, 10, 26, 10)); @{ code = 200; type = 'image/png' } } else { 'login' | Set-Content $a.file; @{ code = 302; type = 'text/html' } } } }
 Initialize-KitTracker -Type fakeimg; $r = @(Save-TrackerImages 'IMG1'); "n:$($r.Count)|ok:$($r[0].file -match 'IMG1-img-1\.png$' -and (Test-Path $r[0].file))|no:$(-not $r[1].file -and $r[1].why -match 'sign-in page' -and -not (Test-Path ($r[0].file -replace '1\.png$', '2.png')))"
+. (Join-Path $script:KitLibDir 'adapters/tracker-clickup.ps1'); function __TrClickupToken { 'pk_x' }; $global:imH = @()
+function Invoke-WebRequest { [CmdletBinding()] param($Uri, $Headers, $OutFile, [switch]$PassThru, $MaximumRedirection, [switch]$SkipHttpErrorCheck, $TimeoutSec) $global:imH += "$(([uri]$Uri).Host)=$([bool]$Headers.Authorization)"; [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'image/png' } } }
+foreach ($u in 'https://t1.p.clickup-attachments.com/a.png', 'https://other.example/b.png') { $null = Invoke-KitAdapter tracker clickup image @{ url = $u; file = 'x' } }; "tok:$($global:imH -join ',')"
 '@ @(Lib)
-Expect "tracker images: a saved image in the task's evidence folder, a sign-in page refused with its why ($imT)" ("$imT" -match 'n:2\|ok:True\|no:True')
+Expect "tracker images: a saved image in the task's evidence folder, a sign-in page refused with its why; the ClickUp token goes to ClickUp hosts only ($imT)" ("$imT" -match 'n:2\|ok:True\|no:True' -and "$imT" -match 'tok:t1\.p\.clickup-attachments\.com=True,other\.example=False')
 Remove-Item Env:KIT_TRACKER_TYPE
 # (cap move) an unknown workflow arg is refused, never dropped (a coordinator's notes reached no tester)
 $ua = foreach ($w in @(@('buildy', "{ brief: 'b', agents: [{ id: 'X1', items: 'A1' }], notes: 'n' }"), @('testy', "{ runDir: 'r', notes: 'n' }"), @('testy', "{ skipClose: 1, driveParent: 'd' }"), @('tidy', "{ notes: 'n' }"))) { Invoke-Js "ua-$($w[0])" "run($($w[1]), _n, _n, _n).catch(_err)" (Join-Path $src "workflows/$($w[0]).js") }

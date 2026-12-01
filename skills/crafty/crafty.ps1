@@ -20,7 +20,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
 Sections: L26 init · L33 wt · L295 stack · L394 gate · L711 check · L1041 pipes · L1111 guard · L1850 dir · L1860 checkpoint ·
-  L1901 prior · L1940 tracker · L1962 task spec · L2169 scope · L2217 host
+  L1901 prior · L1940 tracker · L1962 task spec · L2171 scope · L2219 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -2018,13 +2018,13 @@ function Publish-KitTaskSpec($Spec, [string]$Task, [switch]$DryRun, [switch]$Rep
   Set-KitSpecKey $sp $Task   # a new task: <P>-<A>-000 until it passes the gates
   $gap = @(Test-KitTaskSpec $sp); if ($gap.Count) { throw "tracker spec refused: missing or wrong: $($gap -join '; ') (crafty.ps1 ""task spec"")" }
   $r = ConvertTo-KitTaskRender $sp $Task
-  $dt = "`n`n$(@($r.decisions.text) -join "`n")"; $pf = @(if (-not $Spec.proseOk) { Test-KitProse -Kind task-description -Text "$($r.name)`n`n$($r.description)$dt" })
+  $dt = "`n`n$(@($r.decisions.text) -join "`n")"; $pf = @(if (-not $Spec.proseOk) { Test-KitProse -Kind task-description -Text "$($r.name)`n`n$($r.description)$dt" | Where-Object { $_ -notmatch '^code ' } })   # code: Assert-KitCode below
   if (@($pf | Where-Object { $_ -match '^\(all\): \d+ words' }).Count) {   # Items come from the brief, doc links from finish (204 > 200, retro 2026-11-25): the word cap counts the rest
     $pq = $sp | ConvertTo-Json -Depth 20 | ConvertFrom-Json -AsHashtable; $pq.items = @(); $pq.subtasks = @(); $pq.docs = @{}
     $pf = @(@($pf | Where-Object { $_ -notmatch '^\(all\): \d+ words' }) + @(Test-KitProse -Kind task-description -Text "$($r.name)`n`n$(Format-KitTaskText $pq)$dt" | Where-Object { $_ -match '^\(all\): \d+ words' }))
   }
   if ($pf.Count) { throw "tracker spec refused: $($pf.Count) prose finding(s): $($pf -join '; ')" }
-  if ($Spec.proseOk) { Assert-KitCode task-description "$($r.name)`n`n$($r.description)" tracker $Task }   # -ProseOk never lets code in (docs.<kind>.code)
+  Assert-KitCode task-description "$($r.name)`n`n$($r.description)" tracker $Task   # -ProseOk never lets code in; -CodeOk: once, logged
   $r.name = Get-KitKeptName $Task $Spec $r.name "$($sp.key)"
   if ($DryRun) { return $r }
   if ($Task) {   # kept from the live text: doc links the spec lacks, rollup sections
@@ -2119,6 +2119,7 @@ function Invoke-Tracker {
       $__specHint = 'tracker create -Spec <json> (crafty.ps1 "task spec": kind, title, problem, goal, items, acceptance, links)'
       if ("$($__trOpt.Key)" -notmatch '^(qa|watch)-') { "tracker create refused: every task the kit creates is rendered from a spec: $__specHint; free text only for a keyed QA / watch defect (-Key qa-<run> or watch-<env>-<signature>$(if ($__trOpt.Key) { "; '$($__trOpt.Key)' is neither" }))"; exit 1 }   # owner, 2026-11-15: a free-text [Bug] for merged MRs; 2026-11-16: a made-up key skipped the spec
       if ("$($__trOpt.Name)".Trim() -and -not (Test-KitKindName $__trOpt.Name)) { $__trOpt.Name = Format-KitBugName $__trOpt.Name }   # a keyed defect: the kit adds the configured bug prefix
+      try { Assert-KitCode task-description "$($__trOpt.Name)`n`n$($__trOpt.Description)" tracker } catch { "tracker create refused: $_"; exit 1 }
       if ((($__trOpt.Parent -and $__trOpt.Parent -ne '-') -or (Test-KitKindName $__trOpt.Name)) -and @(Get-KitTaskTextGaps $__trOpt.Name 'x').Count) { "tracker create refused: a kit task's text (a subtask or a [Kind] name) is rendered from a spec: $__specHint; free text only for a keyed [Bug]"; exit 1 }
       $kf = if ($__trOpt.Key) { Join-Path (Get-KitPath published -Create) "$($__trOpt.Key -replace '[^\w.-]+', '_')_task.json" }
       $old = if ($kf -and (Test-Path -LiteralPath $kf)) { Get-Content -LiteralPath $kf -Raw | ConvertFrom-Json }
@@ -2135,6 +2136,7 @@ function Invoke-Tracker {
     'bug' {   # ONE open QA collector [Bug] per ask (lib.ps1 Add-KitAskBug)
       if (-not ($__trOpt.Key -and $__trOpt.Name -and $__trOpt.Text)) { "usage: tracker bug -Parent <ask> -Key <qa-<run> | watch-<env>-<signature>> -Name '<title: the kit adds tracker.kindPrefixes.bug>' -File <md> [-Signature 'a|b'] [-List] [-Assignee] [-Priority]"; exit 2 }
       if ($__trOpt.Key -notmatch '^(qa|watch)-') { "tracker bug refused: -Key '$($__trOpt.Key)' is no QA / watch defect key (qa-<run>, watch-<env>-<signature>); any other task: tracker create -Spec <json> (crafty.ps1 ""task spec"")"; exit 1 }
+      try { Assert-KitCode task-description $__trOpt.Text tracker $__trOpt.Parent } catch { "tracker bug refused: $_"; exit 1 }
       __TrOut (Add-KitAskBug -Ask $__trOpt.Parent -Key $__trOpt.Key -Name $__trOpt.Name -List $__trOpt.List -Assignee $__trOpt.Assignee -Priority $(if ($__trOpt.Priority) { $__trOpt.Priority } else { '2' }) -Defects @([pscustomobject]@{ label = $__trOpt.Key; sig = @("$($__trOpt.Signature)" -split '\|' | ForEach-Object { $_.Trim() } | Where-Object { $_ }); md = $__trOpt.Text; group = '' }))
     }
     'scope' { $__s = if ($__trOpt.Task) { $__trOpt.Task } else { $__id }; if (-not ($__s -and $__trOpt.Add)) { "usage: tracker scope -Task <id> -Add '<item>'"; exit 2 }; Add-TrackerScope $__s $__trOpt.Add }
