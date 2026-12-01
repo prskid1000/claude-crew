@@ -242,6 +242,21 @@ try { $cd = pwsh @np $O cleanup -DryRun -WorktreeRoot (Join-Path (Kd) 'no') 2>&1
 Expect 'cleanup: a log over 5000 lines rotates while a writer holds it; 5000 lines stay' ($cd -match 'rotated.*k6\.log' -and $cd -notmatch 'k4')
 # track's cleanup after a merge: the learned idle hours (2 h), never 0 (a fresh worktree has no commit = merged: it went)
 Expect "track cleanup: -WorktreeIdleHours = cleanup.worktreeIdleHours (default 2 h), never 0" ((Get-Content (Join-Path $src 'skills/bossy/params.registry.json') -Raw) -match '"cleanup\.worktreeIdleHours": "config default=2 unit=h"' -and (Get-Content (Join-Path $src 'skills/bossy/bossy.ps1') -Raw) -match "'-WorktreeIdleHours', ""\`$\(Get-KitParam cleanup\.worktreeIdleHours\)""")
+# steps: the PowerShell and Python resolvers pass the same vectors; lint STEP-UNREG, STEP-UNREAD
+$stepVecFile = Join-Path $PSScriptRoot 'steps-vectors.json'
+$stepPs = & { . $O; $sv0 = Get-Content $stepVecFile -Raw | ConvertFrom-Json
+  @(foreach ($c in $sv0.cases) { $r = Resolve-KitStep $c.key $sv0.registry $c.config $c.ctx; if (@($c.want.PSObject.Properties | Where-Object { "$($r.($_.Name))" -cne "$($_.Value)" }).Count) { $c.name } }) }
+$stepPyCode = @'
+import json, sys; sys.path.insert(0, sys.argv[1] + '/skills/bossy'); import kitbag as kb
+v = json.load(open(sys.argv[2], encoding='utf-8'))
+print('vec:' + '|'.join(c['name'] for c in v['cases'] if {x: kb.step_resolve(c['key'], v['registry'], c['config'], c['ctx'])[x] for x in c['want']} != c['want']))
+class K: pass
+k = K(); k.dir = sys.argv[1]; k.files = ['a.ps1']; k.texts = {'a.ps1': "Get-KitStep 'steps.no.such'", 'skills/crafty/adapters/process-gates.ps1': ''}
+out = []; kb.steps_lint(k, lambda c, w, m: out.append(c + ' ' + w)); print('lint:' + '|'.join(sorted(set(out))))
+'@
+$stepPyFile = Join-Path (Kd) 'steps.py'; Set-Content $stepPyFile $stepPyCode; $stepPy = @(& $py -X utf8 $stepPyFile $k $stepVecFile 2>&1 | ForEach-Object { "$_" })
+Expect "steps: PowerShell and Python resolvers pass every vector (failed: $($stepPs -join ', ') / $($stepPy -match '^vec:'))" (-not $stepPs.Count -and $stepPy -contains 'vec:')
+Expect "steps lint: an unregistered read, a registered key no reader names ($($stepPy -match '^lint:'))" ($stepPy -contains 'lint:STEP-UNREAD skills/bossy/steps.registry.json|STEP-UNREG a.ps1:1')
 # journal (moved from bossy.tests for its cap)
 $jr = & { . $O; $s = @(@{ agentId = 'a1'; label = 'build:X1' }, @{ agentId = 'a2'; label = 'build:X1' }, @{ agentId = 'a3'; label = 'review:X1' }, @{ agentId = 'a4'; label = 'test:Q1@2' }, @{ agentId = 'a5'; label = 'test:Q1' }, @{ agentId = 'a6'; label = 'test:Q1' }); (@(Get-JournalRunning $s @('a3')) | ForEach-Object agentId) -join ',' }
 Expect 'journal: running = no result, not superseded by a later finished start or a restart of the label' ($jr -eq 'a4,a6')
