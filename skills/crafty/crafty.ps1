@@ -19,8 +19,8 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  local claude|desktop|code|status [-Model] [-Print]  a client on the local model server
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
-Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1831 dir · L1841 checkpoint ·
-  L1882 prior · L1921 tracker · L1943 task spec · L2146 scope · L2194 host
+Sections: L26 init · L33 wt · L295 stack · L394 gate · L710 check · L1039 pipes · L1104 guard · L1835 dir · L1845 checkpoint ·
+  L1886 prior · L1925 tracker · L1947 task spec · L2150 scope · L2198 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -1743,7 +1743,11 @@ if ($cmd -match '\bgit\b[^|;&]*\b(push|branch|update-ref)\b') {
     $gitDir = DrivePath $gitDir; if (-not [IO.Path]::IsPathRooted($gitDir)) { $gitDir = Join-Path $here $gitDir }
     $inKit = $kitGit -and (GitCommon $gitDir) -eq $kitGit
     if (-not $inKit -and $KitConf.OrgDir -and (Test-Path -LiteralPath (Join-Path $KitConf.OrgDir '.git'))) { $inKit = (GitCommon $gitDir) -eq (GitCommon $KitConf.OrgDir) }   # the org layer repo: kit rules (main fast-forward only)
-    if (-not $inKit -and $kitGit) { $ogTop = "$(git -C $gitDir rev-parse --show-toplevel 2>$null)".Trim(); if ($ogTop -and (Split-Path $ogTop -Leaf) -eq 'org') { $ogUp = [IO.Path]::GetFullPath((Split-Path $ogTop)); $ogUpTop = "$(git -C $ogUp rev-parse --show-toplevel 2>$null)".Trim(); $inKit = $ogUpTop -and [IO.Path]::GetFullPath($ogUpTop) -eq $ogUp -and (GitCommon $ogUp) -eq $kitGit } }   # the org repo cloned in a kit worktree (kitty)
+    if (-not $inKit -and $kitGit) { $ogTop = "$(git -C $gitDir rev-parse --show-toplevel 2>$null)".Trim(); if ($ogTop -and (Split-Path $ogTop -Leaf) -eq 'org') { $ogUp = [IO.Path]::GetFullPath((Split-Path $ogTop)); $ogUpTop = "$(git -C $ogUp rev-parse --show-toplevel 2>$null)".Trim(); $inKit = $ogUpTop -and [IO.Path]::GetFullPath($ogUpTop) -eq $ogUp -and (GitCommon $ogUp) -eq $kitGit
+      if ($inKit) {   # and its origin is the org layer: org.repo, else a kit remote's <url>-org (kit-admin.ps1 Resolve-KitOrgRepo)
+        $ogNorm = { param($u) "$u".Trim() -replace '//[^/@\s]+@', '//' -replace '(\.git)?/?$', '' }
+        $ogWant = @(@([string]$kc.org.repo) + @(git -C $ogUp remote 2>$null | ForEach-Object { "$(git -C $ogUp remote get-url $_ 2>$null)".Trim() -replace '(\.git)?/?$', '-org' }) | Where-Object { $_ } | ForEach-Object { & $ogNorm $_ })
+        $inKit = (& $ogNorm "$(git -C $ogTop remote get-url origin 2>$null)") -in $ogWant } } }   # the org repo cloned in a kit worktree (kitty)
     $gTk = @(-split $gv); $mainHit = @($gTk | ForEach-Object { if ($_ -match $kitMain) { $Matches[1] } })[0]
     $pushWhy = $null
     if ($verb -ne 'push') { if ($inKit -and (($verb -eq 'branch' -and $mainHit -and $gv -match '\s(-[a-zA-Z]*[dDfMm][a-zA-Z]*|--delete|--force|--move)(?=\s|$)') -or ($verb -eq 'update-ref' -and $mainHit))) { $pushWhy = "${mainHit}: a protected kit branch: fast-forward pushes only (rebase on origin first); never force-push, delete or move it" } }

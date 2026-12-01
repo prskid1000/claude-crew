@@ -2047,7 +2047,7 @@ function Update-Exclude {
   $paths = @()
   $kl = $KitConf.ConfigFile
   if (Test-Path $kl) { try { $paths = @((Get-Content $kl -Raw | ConvertFrom-Json).localOnly | Where-Object { $_ } | ForEach-Object { ($_ -replace '\\', '/').Trim('/') }) } catch { return "kit.local.json is not valid JSON: $_" } }
-  $paths = @(@($paths) + @(Get-ChildItem -LiteralPath (Join-Path $KitConf.OrgDir 'skills') -Directory -ErrorAction SilentlyContinue | ForEach-Object { "skills/$($_.Name)" }) | Select-Object -Unique)   # org skill links (kit-admin.ps1 Update-KitOrgSkills)
+  $paths = @(@($paths) + @(Get-ChildItem -LiteralPath (Join-Path $KitConf.OrgDir 'skills') -Directory -ErrorAction SilentlyContinue | Where-Object { (Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md')) -and -not @(git -C $kit ls-files -- "skills/$($_.Name)").Count } | ForEach-Object { "skills/$($_.Name)" }) | Select-Object -Unique)   # org skill links (kit-admin.ps1 Update-KitOrgSkills); a kit-tracked skill of that name stays tracked
   $begin = '# >>> kit localOnly (managed by skills/bossy/bossy.ps1 setup; edit kit.local.json "localOnly" instead)'
   $end = '# <<< kit localOnly'
   $old = if (Test-Path $ex) { Get-Content $ex -Raw } else { '' }

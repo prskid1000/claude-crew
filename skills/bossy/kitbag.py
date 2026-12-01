@@ -24,9 +24,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L42 paths · L139 state · L187 the one name normaliser (owner 2026-11-25) · L366 kitlog · L495 load · L1011 lint ·
-  L1435 lint command · L1749 audit · L1897 registry · L1958 runOn · L2017 tools · L2105 parity · L2745 arch lint · L3066 prose ·
-  L3322 sections · L3454 budget · L3472 migrate · L3681 plugins · L3840 state lint · L4028 main
+Sections: L42 paths · L139 state · L187 the one name normaliser (owner 2026-11-25) · L366 kitlog · L495 load · L1012 lint ·
+  L1436 lint command · L1750 audit · L1898 registry · L1959 runOn · L2018 tools · L2106 parity · L2746 arch lint · L3067 prose ·
+  L3323 sections · L3455 budget · L3473 migrate · L3682 plugins · L3841 state lint · L4029 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -812,7 +812,8 @@ def load(kit):
         k.local_only = []
     osk = osp.join(org_dir(k.dir), 'skills')   # org skills: linked into skills/ by setup (kit-admin.ps1 Update-KitOrgSkills), never published
     k.org_skills = sorted(n for n in (os.listdir(osk) if osp.isdir(osk) else []) if osp.isfile(osp.join(osk, n, 'SKILL.md')))
-    k.local_only += [f'skills/{n}' for n in k.org_skills if f'skills/{n}' not in k.local_only]
+    tracked = git(k.dir, 'ls-files', '--', *[f'skills/{n}' for n in k.org_skills], timeout=20)[1].splitlines() if k.org_skills else []
+    k.local_only += [f'skills/{n}' for n in k.org_skills if f'skills/{n}' not in k.local_only and not any(t.startswith(f'skills/{n}/') for t in tracked)]   # a kit-tracked skill of that name stays public
     # published files + local overlay (local skills, project profiles); not configs, state, shims, other git-excluded strays
     gi = git_ignored(k.dir, k.all)
     k.files = sorted(f for f in k.all if f in k.local_rules or not (ignored(f) or (f in gi and not is_overlay(k, f))))
