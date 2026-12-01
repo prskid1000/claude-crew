@@ -2032,8 +2032,11 @@ function Get-KitParamSpec([string]$Key) {
   $o = @{ how = 'quantile'; q = 0.95; k = 1.5; up = 0.25; down = 0.1; min = 5; safe = 'up'; gate = ''; class = ''; sample = 1; spec = "$r" }
   if ($r -is [string]) { $w = @($r -split '\s+'); $o.how = $w[0]; foreach ($x in $w | Select-Object -Skip 1) { $kv = $x -split '=', 2; $o[$kv[0]] = if ($kv[1] -match '^[\d.]+$') { [double]$kv[1] } else { $kv[1] } } }
   else { foreach ($p in (Get-KitProps $r)) { $o[$p.Name] = $p.Value }; if ($r.kind -and $r.kind -ne 'learn') { $o.how = 'config' }; $o.spec = $r | ConvertTo-Json -Compress }
-  $o.down = [math]::Min(0.1, $o.down); $o   # a risky step (toward failures): at most 10%
+  $o.down = [math]::Min(0.1, $o.down)   # a risky step (toward failures): at most 10%
+  if (-not $o.win) { $o.win = switch ("$($o.tier)") { 'structural' { 60 } 'timing' { 14 } 'counter' { 7 } default { 90 } } }; $o   # the observation window (days)
 }
+# learned range: floor..ceil, else default/4..x4; an owner cap= is a hard maximum
+function Get-KitParamClamp($Spec, [double]$D) { $hi = if ($Spec.ceil) { [double]$Spec.ceil } else { 4 * $D }; if ($Spec.cap) { $hi = [math]::Min($hi, [double]$Spec.cap) }; @($(if ($Spec.floor) { [double]$Spec.floor } else { $D / 4 }), $hi) }
 function Get-KitParamKeys([switch]$Learned) { @(if ($script:KitParamReg) { (Get-KitProps $script:KitParamReg).Name | Where-Object { -not $Learned -or (Get-KitParamSpec $_).how -ne 'config' } }) }
 function Read-KitParams([switch]$Strict) {   # -Strict (writers): a broken file throws, never overwritten
   $f = Get-KitPath param-state; if ($Strict -and -not (Test-Path -LiteralPath $f)) { return @{} }
@@ -2068,6 +2071,13 @@ function Add-KitParamObs([string]$Key, [double]$Value, [string]$Context = '', [s
   if ($null -ne $ld.availGB) { $o.load = [ordered]@{ availGB = $ld.availGB; cpu = $ld.cpu; agents = $ld.agents } }
   $wk = (Get-KitParamState).wakeAt; if ($wk -and ($now - [datetime]$wk).TotalMinutes -lt 60) { $o.wake = [int]($now - [datetime]$wk).TotalMinutes }
   Write-KitLog params obs $o
+}
+# src=elapsed: a guarded call's duration (a stopwatch) in the param's unit; at 90% of the value: a timeout (censored);
+# -Failed under that: a fast failure says nothing about the timeout, not logged
+function Add-KitParamElapsed([string]$Key, [Diagnostics.Stopwatch]$Sw, [switch]$Failed, [string]$Context = '') {
+  $u = @{ ms = 1000; s = 1; min = 1 / 60; h = 1 / 3600 }[[string](Get-KitParamSpec $Key).unit]; if (-not $u) { return }
+  $v = $Sw.Elapsed.TotalSeconds * $u; $to = $v -ge 0.9 * [double](Get-KitParam $Key $null $Context); if ($Failed -and -not $to) { return }
+  Add-KitParamObs $Key $v $Context $(if ($to) { 'timeout' } else { 'ok' })
 }
 # an outside trigger for the next learn pass: wake, reboot, deploy (key * = every key)
 function Add-KitParamTrigger([string]$Why, [string]$Key = '*', [string]$Context = '') { Write-KitLog params trig ([ordered]@{ at = (Get-KitStamp stored (Get-KitNow)); key = $Key; ctx = $Context; why = $Why }) }
@@ -2143,7 +2153,7 @@ function Get-KitParamRec($Spec, [object[]]$Obs, [double]$Cur, [datetime]$Now, $S
   @{ v = $x; n = $v.Count; conf = [math]::Round($conf, 2); p50 = $med; p90 = (Get-KitQuantile $v 0.9); max = ($v | Measure-Object -Maximum).Maximum; why = $why; drift = $drift; hang = $hang }
 }
 # append-only params-changes.jsonl: learned, pinned, approved, reset; host + load bucket
-function Write-KitParamChange([string]$Key, [string]$Ctx, $From, $To, [string]$Why) { Write-KitLog params-changes change ([ordered]@{ at = (Get-KitStamp stored (Get-KitNow)); key = $Key; ctx = $Ctx; from = $From; to = $To; why = $Why; host = [Environment]::MachineName; lb = (Get-KitLoadTags).lb }) }
+function Write-KitParamChange([string]$Key, [string]$Ctx, $From, $To, [string]$Why, $Data) { $o = [ordered]@{ at = (Get-KitStamp stored (Get-KitNow)); key = $Key; ctx = $Ctx; from = $From; to = $To; why = $Why; host = [Environment]::MachineName; lb = (Get-KitLoadTags).lb }; if ($Data) { $o.data = $Data }; Write-KitLog params-changes change $o }
 # heartbeat "Settings": changes since a time
 function Get-KitParamChanges([datetime]$Since) { @(Read-KitLog params-changes $Since | ForEach-Object { "SETTINGS: $($_.key) [$($_.ctx)] $(if ($null -ne $_.from) { $_.from } else { 'default' }) -> $(if ($null -ne $_.to) { $_.to } else { 'default' }) ($($_.why))" }) }
 # the one writer (supervise -AutoFix, tidy prep): one change a day per key; steps, range, shadow, approve: kit.example.json params._readme
@@ -2189,7 +2199,7 @@ function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxVa
         $cur = if ($null -ne $e.value) { [double]$e.value } else { [double]$e.d }; $dn = $sp.safe -eq 'down'; $f = if ($sp.how -eq 'aimd') { 2 } else { 1.5 }
         $need = switch ($o.r) { 'oom' { 1.2 * [double]$o.v } 'short' { if ($sp.how -ne 'aimd') { $sp.k * [double]$o.v } } default { $null } }
         $t = if ($dn) { [math]::Min($cur / $f, $(if ($null -ne $need) { $need } else { $cur })) } else { [math]::Max($cur * $f, [double]$need) }
-        $t = [math]::Round([math]::Min($(if ($sp.ceil) { [double]$sp.ceil } else { 4 * [double]$e.d }), [math]::Max($(if ($sp.floor) { [double]$sp.floor } else { [double]$e.d / 4 }), $t)), 2)
+        $cl = Get-KitParamClamp $sp ([double]$e.d); $t = [math]::Round([math]::Min($cl[1], [math]::Max($cl[0], $t)), 2)
         $e.hold = (Get-KitStamp stored ([datetime]$st.cursor).AddDays(7)); $e.live = $true; $e.fresh = 0
         if ($t -ne $cur) { $e.rec = $t; $e.changed = $st.cursor; $e.dir = $(if ($dn) { 'down' } else { 'up' }); $e.why = "failure: $($o.r) at $($o.v)" }
       }
@@ -2205,8 +2215,10 @@ function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxVa
         $mn = if (@($q.why | Where-Object { $_ -in $script:KitUrgent }).Count) { 15 } else { [double]$c.min }   # an urgent trigger waits 15 min at most
         if (-not (($q -and (-not $e.evalAt -or ($now - [datetime]$e.evalAt).TotalMinutes -ge $mn)) -or -not $c.due -or $now -ge [datetime]$c.due)) { continue }   # debounced to its cadence
         $whys = @(if ($q) { $q.why } else { 'cadence' }); $st.queue.Remove("$key|$ctx"); $e.evalAt = (Get-KitStamp stored $now); Update-KitParamWindow $e $now $null
-        $lo = if ($sp.floor) { [double]$sp.floor } else { $d / 4 }; $hi = if ($sp.ceil) { [double]$sp.ceil } else { 4 * $d }
-        # rollback: 2x fail rate after a change (2+ fails) -> old value, 7 d frozen
+        $lo, $hi = Get-KitParamClamp $sp $d
+        # its own window: observations older than win days do not count
+        $win = @(@(Get-KitParamHistory $e) + @($e.obs) | Where-Object { ($now - [datetime]$_[0]).TotalDays -le $sp.win }); $span = if ($win.Count) { [math]::Round(($now - @($win | ForEach-Object { [datetime]$_[0] } | Sort-Object)[0]).TotalDays, 1) } else { 0 }
+        # rollback: 2x the failure rate after a change (2+ failures) -> old value, frozen 7 d
         $fails = { param($xs) @($xs | Where-Object { $_[2] -in 'timeout', 'oom', 'short' }).Count }
         if ($e.changed -and $null -ne $e.value) { $af = @($e.obs | Where-Object { [datetime]$_[0] -gt [datetime]$e.changed }); $bf = @($e.obs | Where-Object { [datetime]$_[0] -le [datetime]$e.changed })
           $ra = if ($af.Count) { (& $fails $af) / $af.Count } else { 0 }; $rb = if ($bf.Count) { (& $fails $bf) / $bf.Count } else { 0 }
@@ -2215,14 +2227,16 @@ function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxVa
             $e.rec = $old; $e.why = "rollback: failures $([int](100 * $ra))% after the change vs $([int](100 * $rb))% before"; $e.frozen = (Get-KitStamp stored $now.AddDays(7)); $whys += 'rollback'
             $c.min = [math]::Min(1440.0, 4 * [double]$(if ($c.min) { $c.min } else { 60 }))
             & $flag 'WATCH' "param $key [$ctx] rolled back to $(if ($null -ne $old) { $old } else { "default $d" }) ($($e.why)); frozen 7 d" 'Nothing to do unless it repeats (bossy.ps1 param history).' } }
-        $cur = if ($null -ne $e.rec) { [double]$e.rec } else { $d }; $r = if ($e.frozen -and [datetime]$e.frozen -gt $now) { $null } else { Get-KitParamRec $sp @(@(Get-KitParamHistory $e) + @($e.obs)) $cur $now $e.changed }
+        $cur = if ($null -ne $e.rec) { [double]$e.rec } else { $d }; $r = if ($e.frozen -and [datetime]$e.frozen -gt $now) { $null } else { Get-KitParamRec $sp $win $cur $now $e.changed }
         $moved = $false
         if ($r) {
           foreach ($n in 'n', 'conf', 'p50', 'p90', 'max') { $e[$n] = $(if ($r[$n] -is [double]) { [math]::Round($r[$n], 3) } else { $r[$n] }) }
           if ($r.drift) { $whys += 'drift' }
           $t = [math]::Min($hi, [math]::Max($lo, $r.v)); $e.clamp = $t -ne $r.v
           $up = $t -gt $cur; $risky = $up -eq ($sp.safe -eq 'down'); $f = if ($risky) { $sp.down } else { $sp.up }
-          if ((-not $e.changed -or ($now - [datetime]$e.changed).TotalHours -ge 24) -and -not ($risky -and ([int]$e.fresh -lt 5 -or ($e.hold -and [datetime]$e.hold -gt $now)))) {
+          # a structural value (sizes, lanes, seats) shrinks only on a full window of data
+          $young = -not $up -and $t -lt $cur -and $sp.tier -eq 'structural' -and $span -lt $sp.win; if ($young) { $e.why = "structural: $span d of data < its $($sp.win) d window: no shrink" }
+          if (-not $young -and (-not $e.changed -or ($now - [datetime]$e.changed).TotalHours -ge 24) -and -not ($risky -and ([int]$e.fresh -lt 5 -or ($e.hold -and [datetime]$e.hold -gt $now)))) {
             $t = [math]::Round($(if ($up) { [math]::Min($cur * (1 + $f), $t) } else { [math]::Max($cur * (1 - $f), $t) }), 2)
             if ($t -ne $cur -and [math]::Abs($t - $cur) -ge 0.99 * $cur * [math]::Min(0.1, $f)) { $e.rec = $t; $e.changed = (Get-KitStamp stored $now); $e.why = $r.why; $e.dir = $(if ($up) { 'up' } else { 'down' }); $e.fresh = 0; $moved = $true }   # 10% hysteresis
           }
@@ -2238,9 +2252,11 @@ function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxVa
           if (-not $e.ask) { $e.ask = (Get-KitStamp stored $now); & $flag 'WATCH' "param $key [$ctx] learned $val, past 2x its default ${d}: held at $(2 * $d)" "Owner decision (bossy.ps1 decide ask); yes -> bossy.ps1 param approve $key$(if ($ctx -ne '_') { " -Context '$ctx'" })" }
           $val = 2 * $d
         }
+        if ($null -ne $val) { $val = [math]::Min($hi, [math]::Max($lo, $val)) }   # an owner cap holds at once
         if ("$val" -ne "$($e.value)") {
-          $st.history = @(@($st.history | Where-Object { $_ }) + @{ at = (Get-KitStamp stored $now); key = $key; ctx = $ctx; from = $e.value; to = $val; why = "$($e.why)" } | Select-Object -Last 200)
-          Write-KitParamChange $key $ctx $e.value $val "$($e.why)"; $e.value = $val
+          $data = [ordered]@{ src = "$($sp.src)"; tier = "$($sp.tier)"; win = $sp.win; span = $span; n = $e.n; p50 = $e.p50; p90 = $e.p90; max = $e.max; clamp = @($lo, $hi) }   # the data the change used
+          $st.history = @(@($st.history | Where-Object { $_ }) + @{ at = (Get-KitStamp stored $now); key = $key; ctx = $ctx; from = $e.value; to = $val; why = "$($e.why)"; data = $data } | Select-Object -Last 200)
+          Write-KitParamChange $key $ctx $e.value $val "$($e.why)" $data; $e.value = $val
         }
       }
     }
@@ -2266,43 +2282,6 @@ function Add-KitActObs($State, [string[]]$Acts, [datetime]$Now, [hashtable]$Sec 
   foreach ($k in $State.acts) { $s = if ($Sec[$k]) { $Sec[$k] } else { $ps[$k] }; if ($s) { $State.actSec[$k] = $s } }; $fresh
 }
 function Remove-KitLearnedKeys($Cfg) { foreach ($pk in @(Get-KitParamKeys -Learned)) { $o = $Cfg; $pp = $pk -split '\.'; foreach ($x in $pp[0..($pp.Count - 2)]) { $o = (Get-KitMember $o $x) }; if ($o) { $o.PSObject.Members.Remove($pp[-1]) } } }
-# bossy.ps1 param verbs (audited in history and params-changes.jsonl)
-function Invoke-KitParamVerb([string]$Action, [string]$Key, [string]$Value, [string]$Context, [switch]$Json) {
-  $st = Read-KitParams; $reg = @(Get-KitParamKeys)
-  if ($Action -eq 'history') { $h = @($st.history | Where-Object { -not $Key -or $_.key -eq $Key } | Select-Object -Last 30); if ($Json) { return ConvertTo-Json @($h) -Depth 4 -Compress }; return @($h | ForEach-Object { "$(([datetime]$_.at).ToString('yyyy-MM-dd HH:mm')) $($_.key) [$($_.ctx)] $(if ($null -ne $_.from) { $_.from } else { 'default' }) -> $(if ($null -ne $_.to) { $_.to } else { 'default' }): $($_.why)" }) }
-  if ($Action -eq 'show') {
-    $hm = { param($t) if ($t) { ([datetime]$t).ToString('MM-dd HH:mm') } }
-    $rows = foreach ($k in @($reg | Where-Object { -not $Key -or $_ -eq $Key })) { $sp = Get-KitParamSpec $k
-      $cs = @(if ((Get-KitMember $st.byKey $k)) { (Get-KitMember $st.byKey $k).Keys | Where-Object { -not $Context -or $_ -eq $Context } }); if (-not $cs.Count) { $rv = Resolve-KitParam $k $sp.default $Context $st; [pscustomobject]@{ key = $k; ctx = '_'; how = $sp.spec; default = $sp.default; effective = $rv[0]; source = $rv[1]; n = 0; state = $(if ($sp.how -eq 'config') { 'config' } elseif ($rv[1] -like 'pin*') { 'pinned' } else { 'default' }) }; continue }
-      foreach ($c in $cs) { $e = (Get-KitMember $st.byKey $k)[$c]; $rv = Resolve-KitParam $k $e.d $(if ($c -ne '_') { $c }) $st; $q = (Get-KitMember $st.queue "$k|$c")
-        [pscustomobject]@{ key = $k; ctx = $c; how = $sp.spec; default = $e.d; learned = $e.rec; effective = $rv[0]; source = $rv[1]; n = [int]$e.n; conf = $e.conf; p50 = $e.p50; p90 = $e.p90; max = $e.max; clamp = [bool]$e.clamp; changed = $e.changed; dir = $e.dir; why = $e.why; frozen = $e.frozen; nextRisky = @(@($(if ($e.changed) { ([datetime]$e.changed).AddDays(1) }), $(if ($e.hold) { [datetime]$e.hold }), (Get-KitNow)) | Sort-Object)[-1].ToString('o'); obsNeeded = [math]::Max(0, 5 - [int]$e.fresh); shadowLeft = [math]::Max(0, [math]::Ceiling([double](Get-KitSetting 'params.shadowDays' 14) - ((Get-KitNow) - [datetime]$e.since).TotalDays))
-          cadence = $e.cad.min; due = $e.cad.due; trigger = $(if ($q) { "queued: $(@($q.why) -join ',')" } else { "$($e.cad.lastTrig)" -replace ' \S+$' }); byLoad = $e.byLoad; loadP90 = @(@($e.byLoad.Keys) | Sort-Object | ForEach-Object { "$_ $($e.byLoad[$_].p90)" }) -join ', '
-          state = $(if ($rv[1] -like 'pin*' -or $rv[1] -eq 'env') { 'pinned' } elseif ($e.frozen -and [datetime]$e.frozen -gt (Get-KitNow)) { 'frozen' } elseif ($rv[1] -eq 'learned') { 'live' } elseif ($null -ne $e.rec) { 'shadow' } else { 'default' }) } } }
-    if ($Json) { return ConvertTo-Json @($rows) -Depth 4 -Compress }
-    $when = if (-not $Key) { @('What learns when (a pass every 15 min; a key is evaluated when due):', '| Trigger | Effect |', '|---|---|', '| fail: timeout, OOM, short | one step to the safe side now; evaluated within 15 min |',
-        '| new context or rule, drift, load bucket change, wake, reboot, deploy | evaluated within 15 min; its cadence back to 15 min |', '| an hour of new data, 5 new observations, its cadence due | evaluated (cadence 15 min, x2 per 3 stable passes, max 1 d) |', '| how config | never learned: its default or a kit.local.json pin |', '') }
-    return @($when) + @($rows | ForEach-Object { if (-not $_.n -and $null -eq $_.learned) { "$($_.key): $($_.effective) ($($_.source); $($_.state)$(if ($_.how -notmatch '^config') { ", no observations yet: $($_.how)" }))" } else { "$($_.key) [$($_.ctx)]: $($_.effective) ($($_.source)); $($_.state); default $($_.default), learned $(if ($null -ne $_.learned) { $_.learned } else { '-' })$(if ($_.shadowLeft) { ", shadow $($_.shadowLeft) d left" })$(if ($_.n) { "; n $($_.n) conf $($_.conf) p50 $($_.p50) p90 $($_.p90) max $($_.max)" })$(if ($_.clamp) { ' (clamped)' })$(if ($_.frozen) { "; frozen to $(([datetime]$_.frozen).ToString('MM-dd'))" })$(if ($_.changed) { "; last change $(& $hm $_.changed) $($_.dir): $($_.why)" })$(if ($null -ne $_.nextRisky) { "; next risky step from $(& $hm $_.nextRisky)$(if ($_.obsNeeded) { " + $($_.obsNeeded) obs" })" }); cadence $($_.cadence) min, due $(& $hm $_.due), trigger $($_.trigger)$(if ($_.loadP90) { "; p90 by load: $($_.loadP90)" })" } })
-  }
-  if ($Key -notin $reg) { return "ERROR unknown param '$Key' (skills/bossy/params.registry.json: $($reg -join ', '))" }
-  if ($Action -eq 'pin' -and $Value -notmatch '^-?[\d.]+$') { return 'ERROR param pin <key> <number> [-Context <ctx>]' }
-  $file = Get-KitPath param-state -Create; $ck = "$Key|$Context"; $cx = if ($Context) { $Context } else { '_' }
-  Invoke-KitLocked $file {
-    $s = Read-KitParams -Strict; foreach ($n in 'byKey', 'pins', 'approved') { if (-not $s[$n]) { $s[$n] = @{} } }
-    $es = @(@(if ($s.byKey[$Key]) { if ($Context) { $s.byKey[$Key][$cx] } else { $s.byKey[$Key].Values } }) | Where-Object { $_ })   # no -Context: every context of the key
-    switch ($Action) {
-      'pin' { $s.pins[$ck] = @{ value = [double]$Value; at = (Get-KitStamp stored (Get-KitNow)) } }
-      'unpin' { $s.pins.Remove($ck) }
-      'approve' { $s.approved[$ck] = (Get-KitStamp stored (Get-KitNow)); foreach ($e in $es) { $e.ask = $null } }
-      'freeze' { foreach ($e in $es) { $e.frozen = (Get-KitStamp stored (Get-KitNow).AddYears(10)) } }
-      'reset' { if ($s.byKey[$Key]) { if ($Context) { $s.byKey[$Key].Remove($cx) } else { $s.byKey.Remove($Key) } } }
-    }
-    foreach ($e in $es) { $e.evalAt = $null; if ($e.cad -is [Collections.IDictionary]) { $e.cad.due = $null } }   # an owner's verb: evaluated at the next pass
-    $why = "$Action by $((Get-KitWho).agent)"; $to = $(if ($Action -eq 'pin') { [double]$Value })
-    $s.history = @(@($s.history | Where-Object { $_ }) + @{ at = (Get-KitStamp stored (Get-KitNow)); key = $Key; ctx = $cx; from = $null; to = $to; why = $why } | Select-Object -Last 200)
-    Write-KitAtomic $file ($s | ConvertTo-Json -Depth 8 -Compress); Write-KitParamChange $Key $cx $null $to $why
-  }
-  "param $Key$(if ($Context) { " [$Context]" }): $Action$(if ($Action -eq 'pin') { " $Value" }) done"
-}
 # lines older than logs.keepDays (2 x the longest retro gap, >= 30 d) roll into logs-summary.jsonl per stream and month; retired
 # lessons stay raw (tidy compares against them); one shared handle keeps lines appended meanwhile
 $script:KitLogTrim = @{ 'signals' = @('skill', 'kind', 'text'); 'decisions-log' = @('event', 'agent', 'question'); 'deploy-log' = @('event', 'target', 'note'); 'scope-log' = @('event', 'mr') }

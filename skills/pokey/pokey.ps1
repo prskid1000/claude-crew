@@ -22,7 +22,7 @@ Exit codes: 0 ok · 1 problem (evidence check, not deployed, publish refused, ap
 Adapters (adapters/): ui-android (ui, deploys[] laneApk), annotate, deployed-checks (deployed), api-auth, report-html (the styled
   HTML report), ui-ios, media evidence (evidence).
 Sections: L32 lanes · L46 report · L148 seat · L297 api · L572 users · L725 login surfaces (parity.json login) · L758 finalize ·
-  L1299 results · L1334 retest · L1391 prepare
+  L1301 results · L1336 retest · L1393 prepare
 #>
 #Requires -Version 7
 $__verb = if ($args.Count) { [string]$args[0] } else { '' }
@@ -1106,7 +1106,8 @@ function Add-NewDefects($st, [object[]]$defects) {
   if ($ndMode -eq 'per-defect') { return Add-NewDefectEach $st $defects $ask }
   $h = (Get-KitHash ($RunDir.ToLower()) SHA256).Substring(0, 16)
   $mx = [Threading.Mutex]::new($false, "Global\kit-bugs-$h")
-  $own = $true; try { $own = $mx.WaitOne(1000 * [int](Get-KitParam 'qa.bugsLockSec')) } catch [Threading.AbandonedMutexException] { $own = $true }   # abandoned = ours now
+  $own = $true; $swl = [Diagnostics.Stopwatch]::StartNew(); try { $own = $mx.WaitOne(1000 * [int](Get-KitParam 'qa.bugsLockSec')) } catch [Threading.AbandonedMutexException] { $own = $true }   # abandoned = ours now
+  Add-KitParamElapsed 'qa.bugsLockSec' $swl -Failed:(-not $own)
   if (-not $own) { $mx.Dispose(); throw "bugs.json of $RunDir is locked by another finalize for $(Get-KitParam 'qa.bugsLockSec') s (qa.bugsLockSec): re-run finalize -Code $Code" }
   try {
     $f = "$RunDir/bugs.json"
@@ -1220,7 +1221,8 @@ function Resolve-Outcome($rec, $st, [int]$pend) {
 # one tracker step per run (siblings deadlocked)
 $fh = (Get-KitHash ($RunDir.ToLower()) SHA256).Substring(0, 16)
 $fmx = [Threading.Mutex]::new($false, "Global\kit-finalize-$fh")
-$fOwn = $true; try { $fOwn = $fmx.WaitOne(1000 * [int](Get-KitParam 'qa.finalizeLockSec')) } catch [Threading.AbandonedMutexException] { $fOwn = $true }
+$fOwn = $true; $swf = [Diagnostics.Stopwatch]::StartNew(); try { $fOwn = $fmx.WaitOne(1000 * [int](Get-KitParam 'qa.finalizeLockSec')) } catch [Threading.AbandonedMutexException] { $fOwn = $true }
+Add-KitParamElapsed 'qa.finalizeLockSec' $swf -Failed:(-not $fOwn)
 if (-not $fOwn) { $fmx.Dispose(); throw "another finalize of $RunDir held the tracker step for $(Get-KitParam 'qa.finalizeLockSec') s (qa.finalizeLockSec): re-run finalize -Code $Code" }
 function Save-Fin { Write-KitAtomic $fin ($out | ConvertTo-Json -Depth 6) }
 try {

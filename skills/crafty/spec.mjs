@@ -10,13 +10,13 @@
 // project's jsdom (no layout: sizes 0); no jsdom -> NOT RUN.
 // <spec>: paths (relative to --dir, default cwd; space/comma-separated) or a path part ("price-calc"); none = all (slow).
 // Exit codes: 0 all passed · 1 a failure / bundle error / NOT RUN spec · 2 no esbuild, no spec found or usage error.
-// Sections: L22 kit paths · L28 spec shim · L164 registry · L232 runner · L279 angular · L336 jsdom · L378 main
+// Sections: L22 kit paths · L28 spec shim · L164 registry · L226 runner · L273 angular · L330 jsdom · L372 main
 import Module, { createRequire } from 'node:module'
 import { existsSync, readFileSync, readdirSync, statSync, mkdirSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve, relative } from 'node:path'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { kitPin } from './kit-config.mjs'
+import { kitParam } from './kit-config.mjs'
 import { inspect } from 'node:util'
 
 // ---- kit paths: bundles go to <runtime>/cache (kit.example.json _paths; runtime = $CLAUDE_RUNTIME, else <kit>/.runtime)
@@ -182,13 +182,7 @@ export function install(g = globalThis) {
  })
 }
 
-// a config key as lib.ps1 Get-KitParam: KIT_PARAM_<KEY>, a kit.local.json pin, else the registry default
-function kitParam(key) {
- const env = +process.env['KIT_PARAM_' + key.replace(/\W/g, '_').toUpperCase()], json = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return {} } }
- const pin = kitPin(KIT, key)   // org < personal < machine (kit-config.mjs)
- return env || (typeof pin === 'number' ? pin : +(/default=([\d.]+)/.exec(json(join(KIT, 'skills', 'bossy', 'params.registry.json')).params?.[key] || '') || [])[1] || 0)
-}
-const SPEC_TIMEOUT_MS = kitParam('tests.specTimeoutMs') || 5000   // jasmine's default when the registry is unread
+const SPEC_TIMEOUT_MS = kitParam(KIT, 'tests.specTimeoutMs') || 5000   // jasmine's default when the registry is unread
 async function call(fn, timeout = SPEC_TIMEOUT_MS) {
  let timer
  const body = fn.length > 0

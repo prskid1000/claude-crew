@@ -5,7 +5,7 @@
 // guard event crash; no answer before the hook timeout = blocked (retry the call; a warm server answers), logged as event timeout. KIT_GUARD_TIMEOUT_MS: tests only.
 // Not caught here: node missing or this file broken (the hook exits 1 / 127: pre-commit runs node --check on it).
 // KIT_GUARD_WARM=0: always the plain pwsh path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
-// Sections: L26 crash · L58 plain · L98 warm · L123 context · L199 idle
+// Sections: L26 crash · L58 plain · L98 warm · L117 context · L190 idle
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs'
@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import net from 'node:net'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { kitPin } from './kit-config.mjs'
+import { kitParam } from './kit-config.mjs'
 
 const t0 = Date.now(), here = dirname(fileURLToPath(import.meta.url)), kit = resolve(here, '..', '..')
 const name = 'kit-guard-' + createHash('sha1').update(kit.toLowerCase()).digest('hex').slice(0, 12).toUpperCase()
@@ -96,16 +96,10 @@ function plain(start) {
 }
 
 // ---- warm: ask the guard_server.ps1 pipe; busy, absent or odd -> the plain path
-// a config key as lib.ps1 Get-KitParam: KIT_PARAM_<KEY>, a kit.local.json pin, else the registry default (no browser.mjs import: hot path)
-function kitParam(key) {
-  const env = +process.env['KIT_PARAM_' + key.replace(/\W/g, '_').toUpperCase()], json = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return {} } }
-  const pin = kitPin(kit, key)   // org < personal < machine (kit-config.mjs)
-  return env || (typeof pin === 'number' ? pin : +(/default=([\d.]+)/.exec(json(join(kit, 'skills', 'bossy', 'params.registry.json')).params?.[key] || '') || [])[1] || 0)
-}
 function ask(tries) {
   let buf = '', done = false
   const c = net.connect(pipe)
-  const fail = (noServer) => { if (done) return; done = true; c.destroy(); if (tries > 0) setTimeout(() => ask(tries - 1), kitParam('guard.clientRetryMs')); else plain(noServer) }   // busy or between two calls: retry
+  const fail = (noServer) => { if (done) return; done = true; c.destroy(); if (tries > 0) setTimeout(() => ask(tries - 1), param('guard.clientRetryMs')); else plain(noServer) }   // busy or between two calls: retry
   c.setTimeout(5000, () => { if (!done) { done = true; c.destroy(); plain(false) } })   // a slow server: this call the plain way (hook timeout 10 s)
   c.on('error', (e) => fail(e.code === 'ENOENT'))   // still no server after the retries: start one
   c.on('connect', () => c.write(JSON.stringify({ env, input }) + '\n'))
@@ -123,10 +117,7 @@ function ask(tries) {
 // ---- context: Read and SQL calls answered here, never by pwsh (owner 2026-11-22: big whole-file Reads and wide SQL results filled
 // agents' context): a Read (whole file or one offset / limit range) of a text file over guard.readMaxLines lines or guard.readMaxKB; a SELECT * over 10 rows or a row
 // SELECT without LIMIT <= guard.sqlMaxRows (aggregates, SHOW, DESCRIBE, EXPLAIN pass). Pins: kit.local.json guard.<key>. Denies go to guard.jsonl.
-function param(key) {
-  const v = kitPin(kit, key); if (v !== undefined) return v
-  try { return Number(/default=([\d.]+)/.exec(JSON.parse(readFileSync(join(kit, 'skills', 'bossy', 'params.registry.json'), 'utf8')).params[key])[1]) } catch { return 0 }
-}
+function param(key) { return kitParam(kit, key) }   // learned values too (kit-config.mjs)
 // a deny here is logged like crafty.ps1 guard's (bossy.ps1 audit, supervise WATCH); test runs (no session_id) are not
 let hookIn = null
 function deny(why) {

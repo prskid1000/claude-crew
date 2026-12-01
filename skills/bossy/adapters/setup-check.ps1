@@ -7,7 +7,7 @@ Layers, presets, services, new teammate: SETUP.md.
 Inputs: kit.local.json (repos, localEnv, runtimes, devices, media, models, gate, pool, localOnly, setup {presets, checks, mcp, ownerOnly}), built-in presets below
 Outputs: text (-Json: rows). Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L13 machine+presets · L140 check · L262 services · L386 template · L449 backup
+Sections: L13 machine+presets · L140 check · L263 services · L387 template · L450 backup
 #>
 #Requires -Version 7
 # ---- machine+presets: RAM, cores, GPU, disk -> a preset class; recommended counts (SETUP.md "Presets")
@@ -235,7 +235,8 @@ function Get-KitSetupItems([int[]]$Layer, [switch]$Quick) {
   # L7 optional services
   foreach ($u in @(@('media.stt.baseUrl', 'speech-to-text server'), @('models.local.baseUrl', 'local model server'))) {
     $url = Get-KitCfgNum $cfg $u[0] ''; if (-not $url -or $Quick -or ($Layer -and 7 -notin $Layer)) { continue }
-    $up = try { $null = Invoke-WebRequest -Uri "$url" -TimeoutSec (Get-KitParam 'setup.httpProbeSec') -SkipHttpErrorCheck; $true } catch { $false }; & $add 7 'L7.service' $(if ($up) { 'PASS' } else { 'WARN' }) "$($u[1]) answers ($($u[0]))" 'start it (optional; off on small machines, SETUP.md "Presets")'
+    $swp = [Diagnostics.Stopwatch]::StartNew(); $up = try { $null = Invoke-WebRequest -Uri "$url" -TimeoutSec (Get-KitParam 'setup.httpProbeSec') -SkipHttpErrorCheck; $true } catch { $false }; Add-KitParamElapsed 'setup.httpProbeSec' $swp -Failed:(-not $up)
+& $add 7 'L7.service' $(if ($up) { 'PASS' } else { 'WARN' }) "$($u[1]) answers ($($u[0]))" 'start it (optional; off on small machines, SETUP.md "Presets")'
   }
   # L8 verify: run by hand
   & $add 8 'L8.tests' 'MANUAL' 'kit tests, lint, parity' 'bossy.ps1 supervise -AutoFix while idle (runs the essential kit tests once); python -X utf8 skills/bossy/kitbag.py lint; python -X utf8 skills/bossy/kitbag.py parity'

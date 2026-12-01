@@ -27,7 +27,7 @@ token (env:<VAR> | secret:<name>; never printed), defaultModel, forbiddenModels,
 default), overflow, maxConcurrent, needGB, probeSec, queueMinutes }
 (docs/reference/configuration.md). Lease state: video.ps1 Get-KitLocalAiState local-model. Outputs: text, JSON with -Json.
 Exit codes: 0 ok · 1 refused (forbidden model, RAM, server down, model not served, client missing) · 2 usage · 3 no seat, run: fall back to the cloud · 4 run: MISMATCH (job file differs from -Fnv) · else the client's (its 1-3 as 11-13).
-Sections: L33 config · L145 checks · L175 verb
+Sections: L33 config · L145 checks · L176 verb
 #>
 #Requires -Version 7
 # ---- config: models.mode, models.local, the token, each client's env and arguments
@@ -156,8 +156,9 @@ function Test-KitLocalModelRam($Cfg, [string]$Token = '', [string]$Model = '') {
 }
 function Get-KitLocalModelServed($Cfg, [string]$Token) {
   $hd = @{}; if ($Token) { $hd.Authorization = "Bearer $Token"; $hd['x-api-key'] = $Token }
-  try { $rs = Invoke-RestMethod -Uri "$($Cfg.baseUrl)/v1/models" -Headers $hd -TimeoutSec ([int](Get-KitParam 'models.local.probeSec')) -ErrorAction Stop; [pscustomobject]@{ up = $true; ids = @($rs.data | ForEach-Object { "$($_.id)" } | Where-Object { $_ }); error = '' } }
-  catch { [pscustomobject]@{ up = $false; ids = @(); error = "$($_.Exception.Message)" -replace '\s+', ' ' } }
+  $swm = [Diagnostics.Stopwatch]::StartNew()
+  try { $rs = Invoke-RestMethod -Uri "$($Cfg.baseUrl)/v1/models" -Headers $hd -TimeoutSec ([int](Get-KitParam 'models.local.probeSec')) -ErrorAction Stop; Add-KitParamElapsed 'models.local.probeSec' $swm; [pscustomobject]@{ up = $true; ids = @($rs.data | ForEach-Object { "$($_.id)" } | Where-Object { $_ }); error = '' } }
+  catch { Add-KitParamElapsed 'models.local.probeSec' $swm -Failed; [pscustomobject]@{ up = $false; ids = @(); error = "$($_.Exception.Message)" -replace '\s+', ' ' } }
 }
 function Test-KitLocalModelForbidden($Cfg, [string]$Id) { [bool]@($Cfg.forbidden | Where-Object { $Id -like $_ }).Count }
 # supervise and the dashboard Machine row: $null while the mode is cloud and nothing holds a seat

@@ -1549,7 +1549,7 @@ def cmd_lint(a):
     if '--json' in flags:
         with open(flags['--json'], 'w', encoding='utf-8') as fh:
             json.dump([{'code': c, 'where': w, 'problem': m} for c, w, m in problems], fh, indent=1)
-    warns = [] if '--summary' in flags else literal_warns(k, '--ratchet' in flags) + \
+    warns = [] if '--summary' in flags else literal_warns(k, '--ratchet' in flags) + nosrc_warns(k) + \
         [p for p in arch_lint(k) if p[0] not in ARCH_COUNTED | {'ARCH-VOCAB'}] + [p for h in WARN_HOOKS for p in h(k)]   # not counted (WARN; an error later)
     if '--summary' in flags:
         if problems:
@@ -1777,7 +1777,7 @@ def cmd_ui_check(a):
     os.makedirs(shots, exist_ok=True)
     stem = re.sub(r'\.html?$', '', osp.basename(rest[0]), flags=re.I)
     code, out, err = run(['node', '--input-type=module', '-e', PAGE_JS, Path(pokey, 'browser.mjs').as_uri(), osp.abspath(rest[0]), widths,
-                          json.dumps(states), shots, stem], cwd=pokey, timeout=kit_param('uiCheck.timeoutSec'))
+                          json.dumps(states), shots, stem], cwd=pokey, timeout=kit_param('uiCheck.timeoutSec'), param='uiCheck.timeoutSec')
     try:
         res = json.loads(out.splitlines()[-1])
     except (ValueError, IndexError):
@@ -1824,18 +1824,23 @@ def stdout_is_file():
         return False
 
 
-def run(cmd, cwd=None, timeout=60, stdin=''):
-    """(exit code, stdout, stderr); 124 = timeout, 127 = not runnable."""
+def run(cmd, cwd=None, timeout=60, stdin='', param=''):
+    """(exit code, stdout, stderr); 124 = timeout, 127 = not runnable. param=<key>: its duration is that param's observation (src=elapsed)."""
+    t0 = time.monotonic()
     try:
         p = subprocess.run(cmd, cwd=cwd, input=stdin, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout)
+        if param and p.returncode == 0:   # a fast failure says nothing about the timeout
+            param_obs(param, time.monotonic() - t0, unit='s')
         return p.returncode, (p.stdout or '').strip(), (p.stderr or '').strip()
     except subprocess.TimeoutExpired:
+        if param:
+            param_obs(param, time.monotonic() - t0, result='timeout', unit='s')
         return 124, '', f'timed out after {timeout} s'
     except OSError as e:
         return 127, '', str(e)
 
-def git(kit, *a, timeout=60):
-    return run(['git', '-C', kit, *a], timeout=timeout)
+def git(kit, *a, timeout=60, param=''):
+    return run(['git', '-C', kit, *a], timeout=timeout, param=param)
 
 def load_json(path):
     """(data, error): data None when the file is missing or invalid."""
@@ -2583,7 +2588,10 @@ def registry_lint(k, bad):
 # js regex, TODO-PARAM) ratchet down from _literals
 PARAMS_JSON = 'skills/bossy/params.registry.json'
 PARAM_HOWS = {'quantile', 'peak', 'ewma', 'aimd', 'config'}
-PARAM_SITE = re.compile(r"(Get-KitParam|&\s*\$gp|kitParam\(|kit_param\(|Add-KitParamObs)\s*'([\w.]+)'(?:,?\s+(-?\d+(?:\.\d+)?)\b(?![.\w]))?")
+PARAM_WINDOWS = {'structural': 60, 'timing': 14, 'counter': 7}   # observation window, days (lib.ps1 Get-KitParamSpec: the same)
+PARAM_TIERS = set(PARAM_WINDOWS) | {'behaviour'}   # behaviour: owner-set, never learned
+PARAM_SRCS = {'elapsed', 'gap', 'age', 'peak', 'count', 'share', 'spend'}
+PARAM_SITE = re.compile(r"(Get-KitParam|&\s*\$gp|kitParam\(|kit_param\(|param_obs\(|Add-KitParamObs|Add-KitParamElapsed)\s*'([\w.]+)'(?:,?\s+(-?\d+(?:\.\d+)?)\b(?![.\w]))?")
 PS_LITERALS = r'''$ErrorActionPreference = 'SilentlyContinue'; $L = 'System.Management.Automation.Language'
 $num = { param($a) $v = $null; if ($a -is "$L.ConstantExpressionAst" -and $a.Value -is [ValueType] -and $a.Value -isnot [bool]) { $v = [double]$a.Value } elseif ($a -is "$L.UnaryExpressionAst" -and $a.Child -is "$L.ConstantExpressionAst" -and $a.Child.Value -is [ValueType]) { $v = [double]$a.Child.Value }; $null -ne $v -and [math]::Abs($v) -gt 1 }
 $pred = { param($n)
@@ -2606,10 +2614,31 @@ def param_spec(s):
     return dict([('how', w[0] if w else '')] + [tuple((x.split('=', 1) + [''])[:2]) for x in w[1:]])
 
 def kit_param(key):
-    """A config param: KIT_PARAM_<KEY>, a kit.local.json pin at <key>, else the registry default (no param-state pins or learning)."""
-    pin = os.environ.get('KIT_PARAM_' + re.sub(r'\W', '_', key).upper()) or next((v for v in config_values(local_config(KIT_DIR, 'kit.local.json'), key)
-                                                                                    if isinstance(v, (int, float, str)) and v != ''), None)
+    """A param as lib.ps1 Get-KitParam (no context): KIT_PARAM_<KEY>, a settings-layer pin, a param pin, learned (params.learning on), else the registry default."""
+    cfg = local_config(KIT_DIR, 'kit.local.json')
+    pin = os.environ.get('KIT_PARAM_' + re.sub(r'\W', '_', key).upper()) or next((v for v in config_values(cfg, key) if isinstance(v, (int, float, str)) and v != ''), None)
+    if pin is None:
+        st = load_json(kit_path('param-state'))[0] or {}
+        pin = ((st.get('pins') or {}).get(key + '|') or {}).get('value')
+        if pin is None and next(iter(config_values(cfg, 'params.learning')), 'on') != 'off':
+            pin = (((st.get('byKey') or {}).get(key) or {}).get('_') or {}).get('value')
     return float(pin if pin is not None else param_spec(((load_json(osp.join(KIT_DIR, PARAMS_JSON))[0] or {}).get('params') or {}).get(key, ''))['default'])
+
+PARAM_UNITS = {'ms': 1000, 's': 1, 'min': 1 / 60, 'h': 1 / 3600}   # per second
+
+
+def param_obs(key, value, ctx='', result='ok', unit=''):
+    """lib.ps1 Add-KitParamObs for python sites: one params obs line (learned keys only; params.learning off: none); unit='s': value in
+    seconds, stored in the key's unit; never raises."""
+    try:
+        sp = param_spec(((load_json(osp.join(KIT_DIR, PARAMS_JSON))[0] or {}).get('params') or {}).get(key, 'config'))
+        if unit:
+            value = float(value) * PARAM_UNITS[sp.get('unit', 's')]
+        if sp['how'] != 'config' and next(iter(config_values(local_config(KIT_DIR, 'kit.local.json'), 'params.learning')), 'on') != 'off':
+            kitlog('params', 'obs', {'key': key, 'ctx': ctx, 'v': round(float(value), 3), 'r': result, 'd': float(sp.get('default') or 0), 'w': 1})
+    except Exception:
+        pass
+
 
 def _dot(o, path):
     for p in path.split('.'):
@@ -2722,8 +2751,8 @@ def steps_lint(k, bad):
 
 
 def params_lint(k, bad):
-    """PARAM-REG (registry shape), PARAM-UNREG (a key read or observed in code but not registered), PARAM-DEFAULT (a site literal
-    other than the registry default)."""
+    """PARAM-REG (registry shape), PARAM-NORULE (a numeric param without a learn rule, tier or src; behaviour ones excepted),
+    PARAM-UNREG (a key read or observed in code but not registered), PARAM-DEFAULT (a site literal other than the registry default)."""
     reg, err = load_json(osp.join(k.dir, PARAMS_JSON))
     if err:
         bad('PARAM-REG', PARAMS_JSON, err)
@@ -2735,13 +2764,20 @@ def params_lint(k, bad):
             bad('PARAM-REG', PARAMS_JSON, f'{key}: how "{sp["how"]}" (one of {", ".join(sorted(PARAM_HOWS))})')
         elif sp['how'] == 'config' and not re.match(r'-?\d+(\.\d+)?$', str(sp.get('default', ''))):
             bad('PARAM-REG', PARAMS_JSON, f'{key}: a config key needs a number default=')
+        elif sp.get('tier') not in PARAM_TIERS or (sp['how'] == 'config') != (sp['tier'] == 'behaviour'):
+            bad('PARAM-NORULE', PARAMS_JSON, f'{key}: a numeric param learns (quantile|peak|ewma|aimd tier=structural|timing|counter src=...); '
+                                             f'only an owner-set behaviour one stays "config tier=behaviour" (rule-data-driven)')
+        elif sp['how'] != 'config' and sp.get('src') not in PARAM_SRCS:
+            bad('PARAM-NORULE', PARAMS_JSON, f'{key}: src= one of {", ".join(sorted(PARAM_SRCS))} (what its observations measure)')
+        elif sp.get('cap') and sp.get('default') and float(sp['cap']) < float(sp['default']):
+            bad('PARAM-REG', PARAMS_JSON, f'{key}: cap={sp["cap"]} under its default={sp["default"]}')
     for f in k.files:
         t = (k.texts.get(f) or '') if f.endswith(('.ps1', '.py', '.mjs', '.js')) and not f.startswith('tests/') else ''
         for m in PARAM_SITE.finditer(t):
             key, lit, where = m.group(2), m.group(3), f'{f}:{t.count(chr(10), 0, m.start()) + 1}'
             if key not in params:
                 bad('PARAM-UNREG', where, f'{key} is read here but not in {PARAMS_JSON}: register it (how, default, unit)')
-            elif lit is not None and m.group(1) != 'Add-KitParamObs' and 'default' in param_spec(params[key]) and float(lit) != float(param_spec(params[key])['default']):
+            elif lit is not None and not m.group(1).startswith(('Add-KitParam', 'param_obs')) and 'default' in param_spec(params[key]) and float(lit) != float(param_spec(params[key])['default']):
                 bad('PARAM-DEFAULT', where, f'{key}: {lit} here, default={param_spec(params[key])["default"]} in the registry: drop the literal')
 
 def literal_sites(k):
@@ -2780,6 +2816,27 @@ def literal_sites(k):
             pass
     return {f: sorted(v) for f, v in hits.items() if v}
 
+OBS_SITE = re.compile(r'''(?:Add-KitParam(?:Obs|Elapsed)\s+|param_obs\(f?|\bparam=)["']([\w.]+?)(\$|\{|["'])''')
+
+
+def param_unmeasured(k=None, texts=None):
+    """Learned registry keys no code observes (Add-KitParamObs '<key>' / param_obs('<key>'), or a built family "<prefix>.$x"): collecting."""
+    keys, fams = set(), set()
+    for f, t in (texts if texts is not None else k.texts).items():
+        if f.endswith(('.ps1', '.py')) and not f.startswith('tests/'):
+            for m in OBS_SITE.finditer(t or ''):
+                (fams if m.group(2) in '${' else keys).add(m.group(1))
+    params = (load_json(osp.join(k.dir if k else KIT_DIR, PARAMS_JSON))[0] or {}).get('params') or {}
+    return sorted(x for x, s in params.items() if param_spec(s)['how'] != 'config' and x not in keys and not any(x.startswith(p) for p in fams))
+
+
+def nosrc_warns(k):
+    """WARN PARAM-NOSRC: one line naming the learned params no code observes yet (learning: collecting)."""
+    todo = param_unmeasured(k)
+    return [('PARAM-NOSRC', PARAMS_JSON, f'{len(todo)} learned param(s) with no Add-KitParamObs site (learning: collecting): {", ".join(todo[:6])}'
+             f'{" ..." if len(todo) > 6 else ""} -> log its src= measurement where the value is used')] if todo else []
+
+
 def literal_warns(k, ratchet=False):
     """WARN PARAM-LITERAL lines: files over their _literals baseline (none: 0); --ratchet writes the lower counts (no _literals key
     yet: records all; {} = zero everywhere, so a file down to 0 literals stays held)."""
@@ -2798,7 +2855,7 @@ def literal_warns(k, ratchet=False):
             print(f'kitbag lint --ratchet: {PARAMS_JSON} _literals updated ({sum(new.values())} literal(s) in {len(new)} file(s))')
         base = new
     base = base or {}
-    return [('PARAM-LITERAL', f, f'{len(v)} tunable literal(s), baseline {base.get(f, 0)}: lines {", ".join(map(str, v[:8]))}{" ..." if len(v) > 8 else ""} '
+    return [('PARAM-LITERAL', f,f'{len(v)} tunable literal(s), baseline {base.get(f, 0)}: lines {", ".join(map(str, v[:8]))}{" ..." if len(v) > 8 else ""} '
              f'-> a {PARAMS_JSON} key + Get-KitParam') for f, v in sorted(sites.items()) if len(v) > base.get(f, 0)]
 
 # ---- arch lint: ARCH-* (core stays neutral: defaults, enums, vendor calls, platform calls, lessons, dead keys); vocab in VOCAB_JSON
