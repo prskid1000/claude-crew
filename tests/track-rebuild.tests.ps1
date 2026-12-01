@@ -71,11 +71,12 @@ $aj = (@{ brief = (Join-Path $ab 'wave-brief.md').Replace('\', '/'); task = 'PAR
 $af = Join-Path (Kd) 'args-area.json'; [IO.File]::WriteAllText($af, $aj)
 $atOut = Invoke-PsTest areatasks @'
 $env:KIT_TRACKER_TYPE = 'none'; . $args[0] 6>$null; $realGet = ${function:Get-TrackerTask}   # tracker none URLs are file paths: the parent gets a web one
-${function:Get-TrackerTask} = { param($Id) $v = & $realGet $Id; if ($v) { $v.url = "https://t.test/$Id" }; $v }.GetNewClosure()
+$noneDir = $args[2]   # tracker none lists no subtasks: the fake adds its children, as a real tracker does
+${function:Get-TrackerTask} = { param($Id) $v = & $realGet $Id; if ($v) { $v.url = "https://t.test/$Id"; if (-not @($v.subtasks | Where-Object { $_ }).Count) { $v.subtasks = @(Get-ChildItem $noneDir -Filter 'LOCAL-*.json' | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json } | Where-Object { $_.parent -eq $Id } | ForEach-Object { [pscustomobject]@{ id = $_.id; name = $_.name; status = $_.status } }) } }; $v }.GetNewClosure()
 $a = Get-Content -Raw $args[1] | ConvertFrom-Json -AsHashtable; $a1 = Get-Content -Raw $args[1] | ConvertFrom-Json -AsHashtable; $a1.agents = @($a1.agents[0]); @(New-KitAreaTasks $a1 'area-s' '') | ForEach-Object { "single:$_" }; @(New-KitAreaTasks $a 'area-r' '') | ForEach-Object { "one:$_" }; @(New-KitAreaTasks $a 'area-r' '') | ForEach-Object { "two:$_" }
 Update-KitTaskIndex 'PAR1' { param($x) $x.Remove('areaTasks') }; @(New-KitAreaTasks $a 'area-r2' '') | ForEach-Object { "three:$_" }   # index lost: the stored task files
 Update-KitTaskIndex 'PAR1' { param($x) $x.Remove('areaTasks') }; Get-ChildItem (Get-KitPath tasks) -Filter 'LOCAL-*.json' | Remove-Item; @(New-KitAreaTasks $a 'area-r3' '') | ForEach-Object { "four:$_" }   # and those: the tracker's subtasks
-'@ @((Join-Path $k 'skills/bossy/bossy.ps1'), $af)
+'@ @((Join-Path $k 'skills/bossy/bossy.ps1'), $af, $tst)
 $at1 = @($atOut | Where-Object { "$_" -like 'one:*' } | ForEach-Object { "$_".Substring(4) }); $at2 = @($atOut | Where-Object { "$_" -like 'two:*' } | ForEach-Object { "$_".Substring(4) })
 $subsA = @(Get-ChildItem $tst -Filter 'LOCAL-*.json' | ForEach-Object { Read-Json $_.FullName } | Where-Object { $_.parent -eq 'PAR1' })
 $apiSub = @($subsA | Where-Object { $_.name -like '*API1*' })[0]
@@ -203,9 +204,11 @@ $open = @(Get-KitHandoffs 24).agent -contains 'HA1'; & $row HA2 devy DOM 5 $fals
 $irow = { param($ag, $ar, $ago, $ho) $r = @{ agent = $ag; type = 'devy'; session = "$ag-s"; run = 'wv'; area = $ar; items = 'FUA-groups'; status = $(if ($ho) { 'left' } else { 'working' }); joined = (Get-Date).AddMinutes(-$ago).ToString('o'); beat = (Get-Date).AddMinutes(-$ago).ToString('o') }; if ($ho) { $r.handoffBrief = 'C:/b/i.md' }; $r | ConvertTo-Json | Set-Content (Join-Path $bd "$ag-s.json") }
 & $irow HI1 'ord-groups' 30 $true; $iOpen = @(Get-KitHandoffs 24).agent -contains 'HI1'; & $irow HI2 'Order Group window' 5 $false
 "items:$($iOpen -and @(Get-KitHandoffs 24).agent -notcontains 'HI1')"
-$hw = New-Item -ItemType Directory -Force (Join-Path $env:KIT_TRANSCRIPTS 's2/subagents/workflows/wf_h1'); $htf = Join-Path $hw 'agent-h1.jsonl'; '{}' | Set-Content $htf; $wfLive = Test-KitHandoffByWorkflow ([pscustomobject]@{ transcript = $htf })
+$hw = New-Item -ItemType Directory -Force (Join-Path $env:KIT_TRANSCRIPTS 's2/subagents/workflows/wf_h1'); $htf = Join-Path $hw 'agent-h1.jsonl'; '{}' | Set-Content $htf; $hoW = { param($rn, $ago) [pscustomobject]@{ transcript = $htf; run = $rn; beat = (Get-Date).AddMinutes(-$ago).ToString('o') } }
+@{ run = 'wvh' } | ConvertTo-Json | Set-Content (Join-Path (Get-KitPath launches -Create) 'self-buildy-wvh-x.json'); @{ run = 'wvt' } | ConvertTo-Json | Set-Content (Join-Path (Get-KitPath launches) 'self-tidy-wvt-x.json')
+$wfLive = Test-KitHandoffByWorkflow (& $hoW 'wvh' 1); $wfTidy = Test-KitHandoffByWorkflow (& $hoW 'wvt' 1); $wfOld = Test-KitHandoffByWorkflow (& $hoW 'wvh' 999)
 New-Item -ItemType Directory -Force (Join-Path $env:KIT_TRANSCRIPTS 's2/workflows') | Out-Null; '{"status":"completed"}' | Set-Content (Join-Path $env:KIT_TRANSCRIPTS 's2/workflows/wf_h1.json')
-"wfho:$($wfLive -and -not (Test-KitHandoffByWorkflow ([pscustomobject]@{ transcript = $htf })) -and -not (Test-KitHandoffByWorkflow ([pscustomobject]@{ transcript = 'C:/x/subagents/agent-z.jsonl' })))"
+"wfho:$($wfLive -and -not $wfTidy -and -not $wfOld -and -not (Test-KitHandoffByWorkflow (& $hoW 'wvh' 1)) -and -not (Test-KitHandoffByWorkflow ([pscustomobject]@{ transcript = 'C:/x/subagents/agent-z.jsonl'; run = 'wvh'; beat = (Get-Date).ToString('o') })))"
 $c = @(@{ label = 'build:area-ASK-3'; created = (Get-Date).AddHours(-2) }, @{ label = 'build:CAT'; created = (Get-Date).AddHours(-2) }) | ForEach-Object { [pscustomobject]$_ }
 "collision:$((@(Select-KitOpenCollisions $c @{ 'ASK-3' = (Get-Date).AddHours(-1); CAT = (Get-Date).AddHours(-3) }).label -join ',') -eq 'build:CAT')"
 $wd = New-Item -ItemType Directory -Force (Join-Path $env:KIT_TRANSCRIPTS 's1/subagents/workflows/wf_e1'); '{"type":"started","agentId":"a1","label":"review:DOM"}' | Set-Content (Join-Path $wd 'journal.jsonl')

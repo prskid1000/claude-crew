@@ -798,7 +798,8 @@ function Find-KitAreaTask($Pt, [string]$Id, [string]$Title, [switch]$Fresh) {
   foreach ($f in $tf) { if (& $live $f.BaseName) { return $f.BaseName } }
   $mark = "— $Id "; foreach ($p in $par) { if ($Fresh) { Clear-TrackerMemo $p }
     $subs = @((Get-TrackerTask $p).subtasks | Where-Object { $_.id -and "$($_.id)" -ne "$($Pt.id)" })
-    $hit = @($subs | Where-Object { (Get-KitNameKind "$($_.name)").rest -eq $Title }) + @($subs | Where-Object { $p -eq "$($Pt.id)" -and "$($_.name) ".Contains($mark) -and "$((Get-TrackerTask $_.id).description)" -match "Area $([regex]::Escape($Id)) of" })
+    $pu = if ($Pt.url) { "$($Pt.url)" } else { Get-TrackerUrl "$($Pt.id)" }   # off $Pt itself: its marker names $Pt (two tasks under one epic)
+    $hit = @($subs | Where-Object { (Get-KitNameKind "$($_.name)").rest -eq $Title -and ($p -eq "$($Pt.id)" -or "$((Get-TrackerTask $_.id).description)".Contains("Area $Id of $pu")) }) + @($subs | Where-Object { $p -eq "$($Pt.id)" -and "$($_.name) ".Contains($mark) -and "$((Get-TrackerTask $_.id).description)" -match "Area $([regex]::Escape($Id)) of" })
     $open = @($hit | Where-Object { -not (Test-TrackerStatus "$($_.status)" 'closed') }); $one = @(@($open) + @($hit) | Where-Object { $_ })[0]
     if ($one) { return "$($one.id)" } }
 }

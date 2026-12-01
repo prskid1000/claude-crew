@@ -32,7 +32,8 @@ $sfCases = @(
   @('B', 'pwsh -NoProfile -Command "`$a = 1; `$a"', '', 'ps-parse', '0'),
   @('B', 'P=x; pwsh -NoProfile -Command "\$env:A=''x''; $P go"', '', '', '0'),
   # faults 2026-12-01: a double-quoted payload after Bash fills its $names, pwsh -File of an agent .ps1, a heredoc-written .ps1
-  @('B', 'pwsh -NoProfile -Command "if ($x -eq 1) { 1 }"', '', 'ps-parse', '0'),
+  @('B', 'pwsh -NoProfile -Command "foreach ($i in 1..2) { $i }"', '', 'ps-parse', '0'),
+  @('B', "cat >> $sfFw/h2.ps1 <<'EOF'`n}`nEOF", '', '', '0'),
   @('B', "pwsh -NoProfile -File $sfFw/broken.ps1", '', 'ps-parse', '0'),
   @('B', "pwsh -NoProfile -File $sfFw/ok-run.ps1", '', '', '0'),
   @('B', "cat > $sfFw/h.ps1 <<'EOF'`nif (`nEOF`npwsh -NoProfile -File $sfFw/h.ps1", '', 'ps-parse', '0'),
@@ -162,9 +163,9 @@ $fcOut = "$(& $py -X utf8 $fcPy 2>&1)".Trim()
 Expect "faults: AttributeError .get on a str = data-shape, other attributes = py-exception, a learn -Read output is no fault ($fcOut)" ($fcOut -eq 'data-shape py-exception False True False True')
 # faults next 2026-12-01: each of the 10 open classes has a prevention (guard, lesson or accepted)
 $fcPy2 = Join-Path (Kd) 'fault-class-2.py'
-Set-Content $fcPy2 @((Get-Content $fcPy | Select-Object -First 5) + "for c, t in [('python x.py', 'AssertionError'), ('node pl.mjs setup', 'Error: no staff header captured'), ('python - <<EOF', 'commit refused: 1 prose finding(s): rewrite'), ('python t.py', 're.PatternError: unterminated character set at position 4'), ('python r.py', 'json.decoder.JSONDecodeError: Extra data: line 1'), ('pwsh -File a.ps1', 'Get-Content: Cannot find path'), ('pwsh -File a.ps1', 'ParserError: a.ps1:2')]: k = a.fault_class(c, t); print(k[0] + ('+' if k[1] else '-'), end=' ')") -Encoding utf8
+Set-Content $fcPy2 @((Get-Content $fcPy | Select-Object -First 5) + "for c, t in [('python x.py', 'AssertionError'), ('cd D:/k/rt/work/agents/x; node pl.mjs setup', 'Error: no staff header captured'), ('node frob.mjs', 'Error: frobnicate failed'), ('python - <<EOF', 'commit refused: 1 prose finding(s): rewrite'), ('python t.py', 're.PatternError: unterminated character set at position 4'), ('python r.py', 'json.decoder.JSONDecodeError: Extra data: line 1'), ('pwsh -File a.ps1', 'Get-Content: Cannot find path'), ('pwsh -File a.ps1', 'ParserError: a.ps1:2')]: k = a.fault_class(c, t); print(k[0] + ('+' if k[1] else '-'), end=' ')") -Encoding utf8
 $fcOut2 = "$(& $py -X utf8 $fcPy2 2>&1)".Trim()
-Expect "faults: the 2026-12-01 classes each carry a prevention ($fcOut2)" ($fcOut2 -eq 'own-assert+ own-script-check+ prose-refused+ py-shell-source+ json-input+ path-missing+ ps-parse+')
+Expect "faults: the 2026-12-01 classes each carry a prevention ($fcOut2)" ($fcOut2 -eq 'own-assert+ own-script-check+ exit- prose-refused+ py-shell-source+ json-input+ path-missing+ ps-parse+')
 # records scanned before a class shipped are relabelled from their first error line: a prevented class, never due on its day
 $rl = foreach ($n in 1..3) { @{ at = $at; harness = 'claude'; agent = "rl$n"; tool = 'Bash'; rc = 2; cls = 'kit-usage'; sig = 'kit-usage usage: board msg'; line = "usage: board msg -Agent <me> -To <id>"; cmd = 'pwsh -File bossy.ps1 board msg -To x -Text y'; prevent = '' } | ConvertTo-Json -Compress }
 Add-Content (Join-Path $k ".state/audit/$day/faults.jsonl") $rl -Encoding utf8

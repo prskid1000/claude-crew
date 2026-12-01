@@ -537,7 +537,7 @@ function Invoke-WtRelease {   # -Agent: every slot it holds (-Repo: of one repo)
   if (-not $held.Count) { "$(if ($Dir) { "${Dir}: no lease" } else { "no slot held by $Agent" })"; return }
   $me = if ($Session) { $Session } else { Resolve-KitLeaseSession '' 'release' }   # the caller only: a name match proves nothing here
   $kept = [Collections.Generic.List[string]]::new()
-  $held = @(foreach ($h in $held) { $hr = Get-KitLiveLeaseRow $h.o; if ($hr -and "$($hr.session)" -ne $me -and -not $Force) { $kept.Add("KEPT $($h.o.slot): leased by live session $($hr.session) ($($hr.agent)); its leave releases it (board msg $($hr.agent); -Session <yours> when it is yours)"); continue }; $h })
+  $held = @(foreach ($h in $held) { $hr = Get-KitLiveLeaseRow $h.o; if ($hr -and $me -and "$($hr.session)" -ne $me -and -not $Force) { $kept.Add("KEPT $($h.o.slot): leased by live session $($hr.session) ($($hr.agent)); its leave releases it (board msg $($hr.agent); -Session <yours> when it is yours)"); continue }; $h })
   $kept; if (-not $held.Count) { return }
   $why = if ($Reason) { $Reason } else { 'released' }
   foreach ($h in $held) {
