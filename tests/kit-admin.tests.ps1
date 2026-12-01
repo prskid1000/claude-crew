@@ -74,13 +74,19 @@ $igPush = { "refs/heads/kit/gate $igH refs/heads/main $igBase" | pwsh @np $Ob pr
 $ip1 = & $igPush; $ip1c = $LASTEXITCODE; $igLog = Join-Path (TkPath $kc logs -Create) 'kit-tests-areas.jsonl'
 # a pass of the base tree (its kit-admin.md differs: mapped to kit-admin) never counts; one differing only in an unmapped file does
 $env:GIT_INDEX_FILE = Join-Path $root 'ig.index'; git -C $kc read-tree $igH; $igX = 'x' | git -C $kc hash-object -w --stdin; git -C $kc update-index --add --cacheinfo "100644,$igX,other.txt"; $igO = "$(git -C $kc write-tree)".Trim(); Remove-Item Env:GIT_INDEX_FILE
-Add-Content $igLog (@{ tree = "$(git -C $kc rev-parse "$igBase^{tree}")".Trim(); areas = @{ 'kit-admin' = 'pass' } } | ConvertTo-Json -Compress); $ip5 = & $igPush; $ip5c = $LASTEXITCODE
-Add-Content $igLog (@{ tree = $igO; areas = @{ 'kit-admin' = 'pass' } } | ConvertTo-Json -Compress); $ip2 = & $igPush; $ip2c = $LASTEXITCODE
+Add-Content $igLog (@{ tree = "$(git -C $kc rev-parse "$igBase^{tree}")".Trim(); clean = $true; areas = @{ 'kit-admin' = 'pass' } } | ConvertTo-Json -Compress); $ip5 = & $igPush; $ip5c = $LASTEXITCODE
+Add-Content $igLog (@{ tree = $igO; clean = $true; areas = @{ 'kit-admin' = 'pass' } } | ConvertTo-Json -Compress); $ip2 = & $igPush; $ip2c = $LASTEXITCODE
 Remove-Item $igLog; $env:KIT_IMPACT_OK = 'dec-none'; $ip3 = & $igPush; $ip3c = $LASTEXITCODE
-'{}' | Set-Content (Join-Path (TkPath $kc decisions -Create) 'dec-gate.json'); $env:KIT_IMPACT_OK = 'dec-gate'; $ip4 = & $igPush; $ip4c = $LASTEXITCODE; Remove-Item Env:KIT_IMPACT_OK
+Set-JsonFile (Join-Path (TkPath $kc decisions -Create) 'dec-pend.json') @{ status = 'pending'; by = '' }; $env:KIT_IMPACT_OK = 'dec-pend'; $ip6 = & $igPush; $ip6c = $LASTEXITCODE
+Set-JsonFile (Join-Path (TkPath $kc decisions) 'dec-gate.json') @{ status = 'answered'; by = 'owner' }; $env:KIT_IMPACT_OK = 'dec-gate'; $ip4 = & $igPush; $ip4c = $LASTEXITCODE; Remove-Item Env:KIT_IMPACT_OK
 $igG = @(Get-ChildItem (TkPath $kc audit) -Recurse -Filter guard.jsonl -ErrorAction SilentlyContinue | Get-Content) -match 'kit-impact-ok.+dec-gate'
-Expect "kit-admin: impact gate push: an area with no green run of the tree (or of one differing in its files) refused, a pass of a tree differing elsewhere lets it go; KIT_IMPACT_OK needs a decision, logged ($ip1c $ip5c $ip2c $ip3c $ip4c)" ($ip1c -eq 1 -and $ip5c -eq 1 -and $ip1 -match 'no green kit-tests run of this tree for area\(s\) kit-admin' -and $ip2c -eq 0 -and $ip3c -eq 1 -and $ip3 -match 'KIT_IMPACT_OK=dec-none names no decision' -and $ip4c -eq 0 -and $igG.Count -eq 1)
-git -C $kc checkout -q main; git -C $kc branch -qD kit/gate
+Expect "kit-admin: impact gate push: an area with no green run of the tree (or of one differing in its files) refused, a pass of a tree differing elsewhere lets it go; KIT_IMPACT_OK needs an answered owner decision, logged ($ip1c $ip5c $ip2c $ip3c $ip6c $ip4c)" ($ip1c -eq 1 -and $ip5c -eq 1 -and $ip6c -eq 1 -and $ip1 -match 'no green kit-tests run of this tree for area\(s\) kit-admin' -and $ip2c -eq 0 -and $ip3c -eq 1 -and $ip3 -match 'KIT_IMPACT_OK=dec-none names no decision' -and $ip4c -eq 0 -and $igG.Count -eq 1)
+# --impact-diff: a rename (both paths), a deletion (blob ''), an untracked file; the staged result passes the commit gate
+git -C $kc mv LICENSE LICENSE.txt; git -C $kc rm -q .gitattributes; 'n' | Set-Content (Join-Path $kc 'notes-new.txt')
+$idf = & $py -X utf8 $KT flow $kc --impact-diff --base origin/main 2>&1 | Out-String; git -C $kc add -A; $ig3 = pwsh @np $Ob precommit 2>&1 | Out-String
+$idr = @((Get-Content $igRf -Raw | ConvertFrom-Json -AsHashtable).receipts)[-1]
+Expect "kit-admin: flow --impact-diff receipts a rename's both paths, a deletion, an untracked file; the commit gate passes ($(($idf -split "`n" -match '^impact-diff') -join ''))" ($idr.files.ContainsKey('LICENSE') -and $idr.files['LICENSE'] -eq '' -and $idr.files['LICENSE.txt'] -and $idr.files['.gitattributes'] -eq '' -and $idr.files['notes-new.txt'] -and $idr.fileAreas.ContainsKey('notes-new.txt') -and $ig3 -notmatch 'impact gate')
+git -C $kc reset -q --hard; git -C $kc clean -qfd -- notes-new.txt; git -C $kc checkout -q main; git -C $kc branch -qD kit/gate
 # weekly (kitTests.fullEveryDays): idle + no green full run within the days -> one detached full run; read once; one try a day;
 # a green run within the week -> none; a week old -> due again (catch-up), unless the tree is green-stamped (unchanged kit); health names the last green and the last run
 $nf = Join-Path $root 'weekly.ps1'; Set-Content $nf @'

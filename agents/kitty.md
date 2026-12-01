@@ -54,8 +54,8 @@ Steps (audit runs all; build / fix / docs: 0, 4-6 on what you change, 8-9; setup
    lesson ("(fixed in kit)") seen again = a regression finding. Each pattern -> the smallest durable change.
 8. **Fix in `<wt>`:** every finding with a safe fix, each with a test; a change an open kit branch also makes (diff it first)
    or an owner decision -> proposed with the exact edit. Once all code is written (`testing.cadence: end`), in `<wt>`:
-   lint 0 (0 counted flow issues), `tools
-   --write`, parse touched .ps1, `py_compile` .py, `node --check` .mjs / workflows, `kit-tests.ps1 -Area <touched>`,
+   lint 0 (0 counted flow issues), `tools --write`, parse touched .ps1, `py_compile` .py, `node --check` .mjs / workflows,
+   after the last edit `flow --impact-diff` (the receipt the git hooks check) and `kit-tests.ps1 -Area <its areas>`,
    `cost --steps` after a workflow change; a page generator changed (dashboard, reports, flow graph): `kitbag.py ui-check <page>`
    0 clipped, then read its shots (overlap, gaps, contrast; graphs before vs after: never a graph traded for text, every bar
    and sparkline labelled); spawn one `revy` (kind kit) on the branch and sha before pushing (no diff file: it reads per file).
