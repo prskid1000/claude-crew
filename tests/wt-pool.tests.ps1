@@ -43,15 +43,20 @@ Expect "release: uncommitted work -> WIP commit; detached at the same commit; th
   "$(git -C $app show --name-only --format= feat/one)".Trim() -eq 'two.txt' -and (Get-Content "$s1/one.txt") -eq 'one')   # pool.wipRestore: one.txt restored, not committed; untracked cypress/reports output left out
 
 # fix round: another agent re-leases by branch: the warm slot that had it
+$ixf = Join-Path (Get-TestGitDir $falcon) 'index'; $ix0 = (Get-Item $ixf).LastWriteTimeUtc.Ticks
 $o5 = & $lease devA2 feat/one
-Expect "fix round: re-lease by branch takes the slot that last had it, the local branch as is, the WIP commit there" ((& $slotOf $o5) -eq $falcon -and $o5 -match 'local branch, as is' -and (git -C $falcon log -1 --format=%s) -match '^wip: ')
+Expect "fix round: re-lease by branch takes the slot that last had it, the local branch as is, the WIP commit there; the slot sat on that commit: HEAD re-pointed, the index not rewritten ($(git -C $falcon reflog -1 --format=%gs))" ((& $slotOf $o5) -eq $falcon -and $o5 -match 'local branch, as is' -and (git -C $falcon log -1 --format=%s) -match '^wip: ' -and
+  (git -C $falcon branch --show-current) -eq 'feat/one' -and (Get-Item $ixf).LastWriteTimeUtc.Ticks -eq $ix0 -and "$(git -C $falcon reflog -1 --format=%gs)" -match '^checkout: moving from [0-9a-f]{40} to feat/one$' -and -not "$(git -C $falcon status --porcelain --untracked-files=no)")
 git -C $falcon push -q origin feat/one 2>$null
 $mg = "$base/merger"; git clone -q $orig $mg 2>$null; git -C $mg merge -q --no-ff -m 'merge feat/one' origin/feat/one 2>$null; 'b' | Set-Content "$mg/f1.txt"; 'c' | Set-Content "$mg/f2.txt"; git -C $mg commit -q -am 'feat: main moves'; git -C $mg push -q origin main 2>$null; git -C $app fetch -q origin 2>$null
 $r2 = pwsh @np $D wt release -Agent devA2 2>&1 | Out-String
 Expect "release after the host merge: slot back, the merged local branch deleted ($($r2 -replace '\s+', ' '))" ($r2 -match 'branch feat/one deleted \(merged' -and -not (git -C $app branch --list feat/one))
 
 # next task reuses the slot: only the diff is written, no new slot, no area record left
+& $J @{ repos = @(@{ name = 'app'; checkout = $app; target = 'main'; poolSize = 2; indexFormat = 'v4+split' }); tracker = @{ type = 'none' }; pool = @{ wipRestore = @('one.txt') } } "$k/skills/crafty/kit.local.json"
 'x' | Set-Content "$base/scope.txt"; $o6 = & $lease devD feat/four
+$ixV = [int][IO.File]::ReadAllBytes($ixf)[7]; git -C $falcon reset -q 2>$null; $ixV2 = [int][IO.File]::ReadAllBytes($ixf)[7]; $ixApp = [int][IO.File]::ReadAllBytes("$app/.git/index")[7]
+Expect "repos[].indexFormat v4+split: the slot's index is version 4 and split from its lease on, a later index write keeps both, the main checkout stays as it was ($ixV/$ixV2/$ixApp)" ($ixV -eq 4 -and $ixV2 -eq 4 -and $ixApp -ne 4 -and @(Get-ChildItem (Split-Path $ixf) -Filter 'sharedindex.*').Count -ge 1 -and "$(Get-Content (Join-Path (Split-Path $ixf) 'claude-index'))" -eq 'v4+split' -and -not "$(git -C $falcon status --porcelain --untracked-files=no)")
 $scf = Join-Path "$(git -C $falcon rev-parse --path-format=absolute --git-dir)" 'claude-scope'
 Expect "next task reuses the slot clean: no new slot, files changed by the switch < a fresh checkout, no scope record ($(($o6 -split "`n" | Select-String 'files:') -replace '\s+', ' '))" ((& $slotOf $o6) -eq $falcon -and $o6 -notmatch 'new slot' -and $o6 -match 'files:\s+2 changed by the switch, not 3[0-9] written' -and -not (Test-Path $scf) -and @(Get-ChildItem "$base/wt" -Directory).Count -eq 2)
 
@@ -123,6 +128,10 @@ $gPs = "$(& $pwshExe -NoProfile -Command ". '$src/skills/crafty/lib.ps1'; . '$sr
 $gPy = "$(& $py -X utf8 -c "import sys, subprocess; sys.path.insert(0, r'$src/skills/bossy'); import kitbag, os; print(os.environ['GIT_CONFIG_COUNT'], subprocess.run(['git', 'config', 'maintenance.auto'], capture_output=True, text=True).stdout.strip())")".Trim()
 foreach ($n in $gx.Keys) { [Environment]::SetEnvironmentVariable($n, $gx0[$n]) }
 Expect "git writes: preview fetch reused under 10 min, refreshed after; sync gc only unleased ($($syj.maint)/$($syj2.maint)); lib.ps1 '$gPs', kitbag '$gPy' set maintenance.auto=false once" ($fh1 -eq $fh0 -and $fh2 -gt (Get-Date).AddMinutes(-5) -and $syj.maint -eq $true -and $syj2.maint -eq $false -and $gPs -eq '1 false' -and $gPy -eq '1 false')
+# item 3: a dead run's maintenance.lock (> 12 h) blocked every gc: removed at a sync, a fresh one stays; the repo's own config stops gc under agents' raw git
+$mlk = "$sr/.git/objects/maintenance.lock"; $null = New-Item -Force $mlk; $null = pwsh @np $D wt pool -Repo syn -Sync 2>&1; $mlFresh = Test-Path $mlk
+(Get-Item $mlk).LastWriteTime = (Get-Date).AddHours(-13); $null = pwsh @np $D wt pool -Repo syn -Sync 2>&1; $syj3 = Get-Content (Join-Path (TkPath $k wt-slots) 'sync/syn.json') -Raw | ConvertFrom-Json
+Expect "git gc: a maintenance.lock older than 12 h is removed at a sync ($($syj3.maintLock)), a fresh one kept; repo config maintenance.auto=false" ($mlFresh -and -not (Test-Path $mlk) -and $syj3.maintLock -eq 'stale lock removed' -and "$(git -C $sr config --local maintenance.auto)" -eq 'false')
 # K38 verdicts: a squash-merged branch with no upstream (the MR merged a rebased copy) goes; a dead lane goes when only its test merges
 # are local, stays with its own commit; a merged worktree whose only leftovers are edited tracked files: patch saved, then removed
 $vb = "$base/vb"; git clone -q $orig $vb 2>$null; $mk = { param($b, $msg) git -C $vb checkout -q -b $b origin/main; "$b" | Set-Content "$vb/$($b -replace '/', '_').txt"; Save-GitRepo $vb $msg; "$(git -C $vb rev-parse HEAD)".Trim() }
