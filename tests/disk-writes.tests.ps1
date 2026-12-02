@@ -44,5 +44,49 @@ $want = 'first:[] same:[skip] test-edit:[skip] force:[] own-pl:[] after-pl:[] cl
   'main-package-e2e:[] profile:[] other-profile:[] non-maven-step:[] edit-during-run:[] edit-while-skipped:[skip>]True mark-same:[skip] hand-compile:[] no-classes:[] ' +
   'step:[.\mvnw.cmd -Dmaven.main.skip=true -o -q test -Dtest=ATest] slot:[test|h18,test|zz]'
 Expect "check main skip: on when only tests changed since a recorded compile; off (key dropped) on a main edit, a new file, a main package named e2e, another profile, a failed compile then a revert, an edit during the run, a hand-run compile, no classes, -Force, an own -pl, clean; a skipped step keeps its stamp slot ($ms)" ("$ms" -eq $want)
+# java incremental (owner 2026-12-02, decided 2026-11-18, tried on one lane 2026-11-27, never rolled out): with repos[].javaIncremental a
+# main edit compiles the changed sources + dependants (tests naming them too), never the module; -Force and every fullEvery-th: clean
+$jxr = Join-Path (Kd) 'ji-repo'; New-Item -ItemType Directory -Force "$jxr/src/main/java", "$jxr/src/test/java" | Out-Null
+'<project><artifactId>invented-ji</artifactId></project>' | Set-Content "$jxr/pom.xml"; 'class A {}' | Set-Content "$jxr/src/main/java/A.java"; 'class B {}' | Set-Content "$jxr/src/main/java/B.java"; 'class C {}' | Set-Content "$jxr/src/main/java/C.java"
+'class ATest { A a; }' | Set-Content "$jxr/src/test/java/ATest.java"; 'class BTest {}' | Set-Content "$jxr/src/test/java/BTest.java"; 'target/' | Set-Content "$jxr/.gitignore"; Save-GitRepo $jxr 'first'
+$jxr2 = Join-Path (Kd) 'ji-reactor'; New-Item -ItemType Directory -Force "$jxr2/app/src/main/java", "$jxr2/lib/src/main/java" | Out-Null; $jxp = '<project><groupId>g</groupId><version>1</version><artifactId>'
+"${jxp}root</artifactId><modules><module>lib</module><module>app</module></modules></project>" | Set-Content "$jxr2/pom.xml"; "${jxp}lib</artifactId></project>" | Set-Content "$jxr2/lib/pom.xml"
+"${jxp}app</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>lib</artifactId></dependency></dependencies></project>" | Set-Content "$jxr2/app/pom.xml"
+'class A {}' | Set-Content "$jxr2/app/src/main/java/A.java"; 'class B {}' | Set-Content "$jxr2/app/src/main/java/B.java"; 'class L {}' | Set-Content "$jxr2/lib/src/main/java/L.java"; 'target/' | Set-Content "$jxr2/.gitignore"; Save-GitRepo $jxr2 'first'
+$jxo = Invoke-PsTest 'java-inc' @'
+param($lib, $repo, $repo2)
+. $lib *>$null
+function Get-KitJavaIncConf { $global:jxConf }
+function Hash12($x) { "h$("$x".Length)" }
+$global:jxConf = [pscustomobject]@{ fullEvery = 3 }; $st = @{ dir = $repo }; $Show = $false; $Force = $false; $cmd0 = 'mvn -o -q test -Dtest=ATest'; $log = Join-Path $repo 'target/run.log'
+$out = [Collections.Generic.List[string]]::new(); $cl = Join-Path $repo 'target/classes'; $tc = Join-Path $repo 'target/test-classes'; $null = New-Item -ItemType Directory -Force $cl, $tc
+$fill = { 'c' | Set-Content "$cl/A.class"; 'c' | Set-Content "$cl/B.class"; 'c' | Set-Content "$cl/C.class"; 'xx A yy' | Set-Content "$tc/ATest.class"; if (Test-Path "$repo/src/test/java/BTest.java") { 'c' | Set-Content "$tc/BTest.class" } }
+$have = { @(Get-ChildItem $cl, $tc -Filter *.class | ForEach-Object BaseName | Sort-Object) -join '' }
+$old = { Get-ChildItem "$repo/src" -Recurse -File | ForEach-Object { $_.LastWriteTimeUtc = [datetime]::UtcNow.AddHours(-1) } }
+$new = { @(Get-ChildItem "$repo/src" -Recurse -File | Where-Object { $_.LastWriteTimeUtc -gt [datetime]::UtcNow.AddMinutes(-5) } | ForEach-Object BaseName | Sort-Object) -join '' }
+$rec = { (Get-Content "$repo/target/kit-javainc.json" -Raw | ConvertFrom-Json) }
+$step = { $got = @(Add-KitReactorTestFlags $cmd0 6>&1 | ForEach-Object { "$_" }); $script:jxCmd = $got[-1]; $script:jxSaid = $got -join ' '; $md = if ("$($got -join ' ')" -match 'java (\w+):') { $Matches[1] } elseif ($got[-1] -match 'main\.skip') { 'skip' } else { 'none' }
+  "$md$(if ($got[-1] -match 'useIncrementalCompilation=false') { '+flag' })" }
+$out.Add("first:$(& $step):[$(& $have)]"); & $fill; Save-KitMainKey 0; $out.Add("n$((& $rec).n)")
+$out.Add("same:$(& $step)"); Save-KitMainKey 0
+'class A { int x; }' | Set-Content "$repo/src/main/java/A.java"; & $old; $out.Add("edit-A:$(& $step):[$(& $have)]:[$(& $new)]"); $cmd = $script:jxCmd; $out.Add("slot:$(Get-KitMainSlot 'test|zz')"); & $fill; Save-KitMainKey 0; $out.Add("n$((& $rec).n):$((& $rec).dirty -join ',')")
+'class B { int y; }' | Set-Content "$repo/src/main/java/B.java"; $out.Add("edit-B:$(& $step)"); 'COMPILATION ERROR : x' | Set-Content $log; $said = "$(Save-KitMainKey 1 $log 6>&1)"; $out.Add("failed:n$((& $rec).n):$($said -match 'rerun with -Force')")
+$out.Add("again:$(& $step)"); & $fill; Save-KitMainKey 0; $out.Add("n$((& $rec).n)")
+'class A { int z; }' | Set-Content "$repo/src/main/java/A.java"; $out.Add("third:$(& $step):[$(& $have)]"); & $fill; Save-KitMainKey 0; $out.Add("n$((& $rec).n)")
+Remove-Item "$repo/src/test/java/BTest.java"; 'class A { int w; }' | Set-Content "$repo/src/main/java/A.java"; $out.Add("test-gone:$(& $step):[$(& $have)]"); & $fill; Save-KitMainKey 0
+'class A { int v; }' | Set-Content "$repo/src/main/java/A.java"; $Force = $true; $out.Add("force:$(& $step):[$(& $have)]"); $Force = $false; & $fill; Save-KitMainKey 0
+$global:jxConf = $null; 'class A { int u; }' | Set-Content "$repo/src/main/java/A.java"; $out.Add("off:$(& $step)")
+# an in-repo module newer than its local-repo jar (every pool slot: file times are switch times): one reactor, the same plan
+$global:jxConf = $true; $env:MAVEN_REPO_LOCAL = Join-Path $repo2 'no-repo'; $st = @{ dir = Join-Path $repo2 'app' }; $rcl = New-Item -ItemType Directory -Force "$repo2/app/target/classes"
+$rs = { "$(& $step):$($script:jxCmd -match '-pl :app -am')" }
+$out.Add("reactor:$(& $rs)"); 'c' | Set-Content "$rcl/A.class"; 'c' | Set-Content "$rcl/B.class"; Save-KitMainKey 0; $out.Add("saved:$(Test-Path "$repo2/app/target/kit-javainc.json")")
+'class A { int x; }' | Set-Content "$repo2/app/src/main/java/A.java"; $out.Add("edit:$(& $rs)"); 'c' | Set-Content "$rcl/A.class"; Save-KitMainKey 0
+$out.Add("dirty-same:$(& $rs):$($script:jxSaid -match 'no main source changed')"); Save-KitMainKey 0
+'class L { int x; }' | Set-Content "$repo2/lib/src/main/java/L.java"; $out.Add("dep-edit:$(& $rs)")
+$out -join ' '
+'@ @((Lib), $jxr, $jxr2)
+$jxw = 'first:full:[] n0 same:skip edit-A:incremental+flag:[ATestBBTestC]:[AATest] slot:test|h27 n1:src/main/java/A.java edit-B:incremental+flag failed:n1:True again:incremental+flag n2 ' +
+  'third:full:[] n0 test-gone:incremental+flag:[ATestBC] force:full:[] off:none reactor:full:True saved:True edit:incremental+flag:True dirty-same:incremental+flag:True:True dep-edit:full:True'
+Expect "check java incremental: full without a baseline; a main edit -> the flag, its class gone, the test naming it touched, the stamp slot of the plain command; a failed compile keeps the baseline and names -Force; every 3rd compile and -Force: a clean full one; a deleted test's class goes; off -> the plain command; a stale in-repo module: one reactor with the same plan, an uncommitted edit compiled once is no change the next step, its own edit -> full ($jxo)" ("$jxo" -eq $jxw)
 Remove-TestKit $k
 Complete-Tests

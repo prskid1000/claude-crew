@@ -1,7 +1,7 @@
 #Requires -Version 7
 # Usage: dot-sourced by envy.ps1 from adapters/ (name order). Exit codes: none here (envy.ps1 verbs exit).
-# Sections: L5 shared builds · L145 java incremental · L313 lane pick · L363 start room · L407 thin artifacts ·
-#   L449 lane priority · L509 static server
+# Sections: L5 shared builds · L145 java incremental · L210 lane pick · L260 start room · L304 thin artifacts ·
+#   L346 lane priority · L406 static server
 # ---- shared builds: a lane stages a recorded copy of the same code + build config (reuseBuilds: own lane; shareBuild: any) or a
 # crafty.ps1 check build of the same tree (shareCheckBuild); Build-Repo and Stage-Artifacts call these; Write-Reactor: the {reactor} build flags.
 $script:BuildKeys = @{}; $script:SharedStage = @{}; $script:CheckBuild = @{}
@@ -142,118 +142,25 @@ function Get-LayerReactorFlags([string]$e, $s, [string]$cmd) {
   }
   ''
 }
-# ---- java incremental: services[].javaIncremental (true | { fullEvery, fullWhen, alwaysWith, maxFiles, mergeIndex }; reference.md): a
-# Maven build compiles only the sources changed since its last good build plus their dependants (useIncrementalCompilation=false);
-# Build-Repo runs Get-JavaIncPlan, then Step-JavaInc after each run (next: the full fallback or the verify build); Get-BuildWrites
-function Get-JavaIncOpts($s) {
-  $o = if ($s.javaIncremental -is [bool]) { $null } else { $s.javaIncremental }
-  @{ fullEvery = [int]$(if ($o.fullEvery) { $o.fullEvery } else { 10 }); maxFiles = [int]$(if ($o.maxFiles) { $o.maxFiles } else { 2000 }); fullWhen = [string]$o.fullWhen
-    alwaysWith = [string]$(if ($null -ne $o.alwaysWith) { $o.alwaysWith } else { '@Mapper([^A-Za-z0-9_]|$)' })   # git grep -E; generated from types they never name (nested mappings)
-    mergeIndex = [string]$(if ($null -ne $o.mergeIndex) { $o.mergeIndex } else { 'entity/index' }) }   # an aggregating processor's index (JPA entities, enum values)
+# ---- java incremental: services[].javaIncremental, else its repo's repos[].javaIncremental (true | { fullEvery, fullWhen, alwaysWith,
+# maxFiles, mergeIndex }; reference.md): a Maven build compiles only the sources changed since its last good build plus their dependants
+# (crafty adapters/container-tests.ps1 Get-KitJavaIncPlan); Build-Repo runs Get-JavaIncPlan, then Step-JavaInc after each run (next: the
+# full fallback or the verify build); Get-BuildWrites. A clean full build: a person's envy.ps1 refresh -Env <env>
+function Get-JavaIncConf([string]$e, $s) { if ($null -ne $s.javaIncremental) { $s.javaIncremental } else { (EnvRepos $e)[(RepoOf $e $s)].cfg.javaIncremental } }
+# doctor (owner 2026-12-02: incremental Java builds were decided, tried on one lane, never rolled out): a Maven service with it off
+# whose builds of the last 7 d rewrote the module (3+ builds of 2000+ files) -> the WARN text; $rows: its build events (else the log)
+function Get-JavaIncOffWarn([string]$e, $s, [object[]]$rows) {
+  if ("$($s.build)" -notmatch '\b(mvn|mvnw|mvnd)\b' -or (Get-JavaIncConf $e $s)) { return }
+  if ($null -eq $rows) { $rows = @(Read-KitLog env (Get-Date).AddDays(-7)) }
+  $fb = @($rows | Where-Object { $_.env -eq $e -and $_.event -eq 'build' -and $_.service -eq $s.name -and [int]$_.files -ge 2000 })   # TODO-PARAM (fixed default)
+  if ($fb.Count -ge 3) { "$($s.name): $($fb.Count) builds in 7 d rewrote $([int]($fb | Measure-Object files -Average).Average) files each (the whole module recompiled): set repos[].javaIncremental (reference.md)" }
 }
-# @{ mode incremental | verify | full; cmd; base; why; head; n; touched } or $null (off, not Maven); full: no baseline, a pom,
-# a deleted or other-module source, too many files, or a compile set matching fullWhen
+# the plan of Get-KitJavaIncPlan, or $null (off, not Maven); $script:JavaIncFull (a person's refresh): a clean full build
 function Get-JavaIncPlan([string]$e, $s, [string]$dir, [string]$cmd) {
-  if (-not $s.javaIncremental -or $cmd -notmatch '\b(mvn|mvnw|mvnd)\b' -or -not (Test-Path -LiteralPath (Join-Path $dir 'pom.xml'))) { return $null }
-  $o = Get-JavaIncOpts $s; $wt = (EnvRepos $e)[(RepoOf $e $s)].wt; $rec = Get-KitMember (Read-State $e).javaInc $s.name
-  $rel = [IO.Path]::GetRelativePath($wt, $dir).Replace('\', '/'); $src = if ($rel -eq '.') { 'src/main/java' } else { "$rel/src/main/java" }
-  $p = @{ base = $cmd; cmd = $cmd; mode = 'full'; why = ''; head = "$(git -C $wt rev-parse HEAD 2>$null)".Trim(); n = [int]$rec.n; phase = 1; dir = $dir; wt = $wt; src = $src; touched = 0 }
-  $full = { param($why) $p.mode = 'full'; $p.cmd = $cmd; $p.why = $why; Reset-JavaIncStatus $dir; $p }
-  $cls = Join-Path $dir 'target/classes'
-  if (Test-Path -LiteralPath (Join-Path $dir 'target/javainc-full.pending')) { return (& $full 'last full run unfinished') }   # killed or failed after its clean
-  if (-not $rec.sha -or -not (Test-Path -LiteralPath $cls) -or -not @([IO.Directory]::EnumerateFiles($cls, '*.class', [IO.SearchOption]::AllDirectories) | Select-Object -First 1).Count) { return (& $full 'no baseline build') }   # a cleaned full run that never finished: none
-  $null = git -C $wt cat-file -e "$($rec.sha)^{commit}" 2>$null; if ($LASTEXITCODE) { return (& $full 'baseline commit gone') }
-  if ($rec.deps -and $rec.deps -ne (Get-JavaDepsPrint $e $s $wt)) { return (& $full 'a dependency jar changed') }   # stale mode skips Maven's own dependency check
-  $java = @(); $gone = @()
-  foreach ($row in @(git -C $wt -c core.quotepath=off diff --name-status --no-renames $rec.sha 2>$null | Where-Object { $_ })) {
-    $how, $f = $row -split "`t", 2
-    if ($f -match '(^|/)src/test/') { continue }
-    if ($f -match '(^|/)(pom\.xml|lombok\.config|\.mvn/.+|src/main/(?!resources/|java/).+)$') { return (& $full "build input changed: $f") }   # .proto and other generated-source inputs
-    if ($f -notmatch '\.java$') { continue }
-    if (-not $f.StartsWith("$src/")) { return (& $full "source outside the module: $f") }
-    if ($how -eq 'D') { $gone += $f } else { $java += $f }
-  }
-  foreach ($f in @($rec.dirty | Where-Object { $_ -and $_ -notin $java })) { if (Test-Path -LiteralPath (Join-Path $wt $f)) { $java += $f } else { $gone += $f } }   # last build's uncommitted edits (maybe reverted)
-  if ($gone.Count) { Remove-JavaClasses $wt $dir $src $gone -Generated; return (& $full "$($gone.Count) deleted source(s)") }
-  $p.mode = if ($p.n + 1 -ge $o.fullEvery) { 'verify' } else { 'incremental' }
-  $p.cmd = Add-ToolFlags $cmd '-Dmaven.compiler.useIncrementalCompilation=false'
-  if (-not $java.Count) { $p.why = 'no main source changed'; return $p }
-  $set = @(Get-JavaDependants $wt $src $java $o.alwaysWith $cls)
-  if ($set.Count -gt $o.maxFiles) { return (& $full "$($set.Count) sources to compile (maxFiles $($o.maxFiles))") }
-  $hit = @(if ($o.fullWhen) { $set | Where-Object { [regex]::IsMatch([IO.File]::ReadAllText((Join-Path $wt $_)), $o.fullWhen) } | Select-Object -First 1 })
-  if ($hit.Count) { return (& $full "fullWhen matches $($hit[0])") }
-  Remove-JavaClasses $wt $dir $src $java
-  if ($o.mergeIndex) { $p.idx = Join-Path $dir "target/generated-sources/annotations/$($o.mergeIndex)"; $p.snap = Get-JavaIndexSnap $p.idx; $p.fqns = @($set | ForEach-Object { $_.Substring($src.Length + 1) -replace '\.java$' -replace '/', '.' }) }
-  $now = [datetime]::UtcNow; foreach ($f in $set) { [IO.File]::SetLastWriteTimeUtc((Join-Path $wt $f), $now) }   # stale = newer than its class
-  $p.touched = $set.Count; $p.why = "$($java.Count) changed, $($set.Count) compiled"; $p
-}
-# file name -> @{ text; t } of an index folder
-function Get-JavaIndexSnap([string]$root) {
-  $h = @{}; if (Test-Path -LiteralPath $root) { foreach ($fi in [IO.DirectoryInfo]::new($root).EnumerateFiles()) { $h[$fi.Name] = @{ text = [IO.File]::ReadAllText($fi.FullName); t = $fi.LastWriteTimeUtc } } }
-  $h
-}
-# the processor wrote only what this compile saw: a '.<value>' file (types holding that enum value) = what it wrote + the old types
-# it did not see (a seen type's old entry it did not write: that value is gone); an entity file (one class) not rewritten whose class
-# was compiled: that entity name is gone. Exact for the Hibernate processor's entity index (verify builds compare it)
-function Merge-JavaIndex($p) {
-  if (-not $p.idx -or -not (Test-Path -LiteralPath $p.idx)) { return }
-  $now = Get-JavaIndexSnap $p.idx; $tok = { param($t) @("$t" -split '\s+' | Where-Object { $_ }) }
-  $wrote = @($now.Keys | Where-Object { -not $p.snap[$_] -or $p.snap[$_].t -ne $now[$_].t })
-  $seen = [Collections.Generic.HashSet[string]]::new([string[]]@($wrote | Where-Object { $_.StartsWith('.') } | ForEach-Object { & $tok $now[$_].text }))
-  foreach ($name in @($p.snap.Keys)) {
-    $f = Join-Path $p.idx $name; $old = $p.snap[$name].text
-    if ($name.StartsWith('.')) {
-      $keep = @(@(& $tok $old | Where-Object { -not $seen.Contains($_) }) + @(if ($name -in $wrote) { & $tok $now[$name].text }) | Select-Object -Unique)
-      $txt = (@([Linq.Enumerable]::OrderBy([string[]]$keep, [Func[string, string]] { $args[0] }, [StringComparer]::Ordinal)) | ForEach-Object { "$_ " }) -join ''
-      if (-not $keep.Count) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue } elseif ($txt -ne "$($now[$name].text)") { [IO.File]::WriteAllText($f, $txt) }
-    } elseif ($name -notin $wrote -and "$old".Trim() -in $p.fqns) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }
-  }
-}
-# worktree paths of the changed sources + every source naming one of them, a subclass of one (transitively) or its metamodel
-# (<Name>_) + every source whose last classes reference one (a chained call or var names its owner only in bytecode) + alwaysWith
-function Get-JavaDependants([string]$wt, [string]$src, [string[]]$changed, [string]$always, [string]$cls) {
-  $leaf = { param($f) [IO.Path]::GetFileNameWithoutExtension($f) }
-  $names = [Collections.Generic.HashSet[string]]::new([string[]]@($changed | ForEach-Object { & $leaf $_ })); $hier = @($changed)
-  $pf = Join-Path (Get-KitPath localenv -Create) "javainc-$PID.txt"; $w = '[^A-Za-z0-9_$]'
-  $grep = { param([string[]]$pat, [string[]]$how) [IO.File]::WriteAllText($pf, (($pat -join "`n") + "`n")); @(git -C $wt -c core.quotepath=off grep -l @how -f $pf -- $src 2>$null | Where-Object { $_ }) }
-  try {
-    $todo = @($names)
-    for ($i = 0; $todo.Count -and $i -lt 10; $i++) {
-      $tx = "(extends|implements)[^{]*$w($(@($todo | ForEach-Object { [regex]::Escape($_) }) -join '|'))($w|$)"   # whole text: extends and the type on separate lines
-      $sub = @(& $grep @($todo) @('-w', '-F') | Where-Object { [regex]::IsMatch([IO.File]::ReadAllText((Join-Path $wt $_)), $tx) -and $names.Add((& $leaf $_)) })
-      $hier += $sub; $todo = @($sub | ForEach-Object { & $leaf $_ })
-    }
-    $out = @($changed) + @(& $grep @(@($names) + @($names | ForEach-Object { "$($_)_" })) @('-w', '-F'))
-    if ($cls -and (Test-Path -LiteralPath $cls)) {
-      $int = @($hier | ForEach-Object { [regex]::Escape(($_.Substring($src.Length + 1) -replace '\.java$')) })
-      $rx = [regex]::new("($($int -join '|'))_?(?![A-Za-z0-9_])")
-      foreach ($fi in [IO.DirectoryInfo]::new($cls).EnumerateFiles('*.class', [IO.SearchOption]::AllDirectories)) {
-        if ($rx.IsMatch([Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($fi.FullName)))) {
-          $sf = "$src/" + ([IO.Path]::GetRelativePath($cls, $fi.FullName).Replace('\', '/') -replace '(\$.*)?\.class$') + '.java'
-          if (Test-Path -LiteralPath (Join-Path $wt $sf)) { $out += $sf }   # processor output (XImpl, X_) has no source: its source regenerates it
-        }
-      }
-    }
-    if ($always) { [IO.File]::WriteAllText($pf, "$always`n"); $out += @(& $grep @($always) @('-E')) }
-    @($out | Select-Object -Unique)
-  } finally { Remove-Item -LiteralPath $pf -Force -ErrorAction SilentlyContinue }
-}
-# the classes of these sources (X.class, X$*.class); -Generated: a deleted source's processor output too (X_, XImpl)
-function Remove-JavaClasses([string]$wt, [string]$dir, [string]$src, [string[]]$files, [switch]$Generated) {
-  foreach ($f in $files) {
-    $pkg = Split-Path ($f.Substring($src.Length + 1)); $x = [IO.Path]::GetFileNameWithoutExtension($f)
-    $pats = @("$x.class", "$x`$*.class") + @(if ($Generated) { "$($x)_.class", "$($x)_`$*.class", "$($x)Impl.class", "$($x)_.java", "$($x)Impl.java" })
-    foreach ($root in (Join-Path $dir "target/classes/$pkg"), (Join-Path $dir "target/generated-sources/annotations/$pkg")) {
-      if (Test-Path -LiteralPath $root) { foreach ($pt in $pats) { Get-ChildItem -LiteralPath $root -Filter $pt -File -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue } }
-    }
-  }
-}
-# a full run = a clean compile: no recorded inputs (maven-compiler recompiles the module), no class or processor file left over
-# (Maven deletes old outputs only from the createdFiles.lst this removes: a removed inner class would ship)
-function Reset-JavaIncStatus([string]$dir) {
-  if (Test-Path -LiteralPath (Join-Path $dir 'target')) { [IO.File]::WriteAllText((Join-Path $dir 'target/javainc-full.pending'), '') }   # a good build removes it
-  Remove-Item -LiteralPath (Join-Path $dir 'target/maven-status/maven-compiler-plugin/compile'), (Join-Path $dir 'target/generated-sources/annotations') -Recurse -Force -ErrorAction SilentlyContinue
-  $c = Join-Path $dir 'target/classes'; if (Test-Path -LiteralPath $c) { foreach ($f in [IO.Directory]::EnumerateFiles($c, '*.class', [IO.SearchOption]::AllDirectories)) { [IO.File]::Delete($f) } }
+  $jc = Get-JavaIncConf $e $s
+  if (-not $jc -or $cmd -notmatch '\b(mvn|mvnw|mvnd)\b' -or -not (Test-Path -LiteralPath (Join-Path $dir 'pom.xml'))) { return $null }
+  $wt = (EnvRepos $e)[(RepoOf $e $s)].wt; $rec = if (-not $script:JavaIncFull) { Get-KitMember (Read-State $e).javaInc $s.name }
+  Get-KitJavaIncPlan $wt $dir $cmd (Get-JavaIncOpts ([pscustomobject]@{ javaIncremental = $jc })) $rec $(if ($rec.deps) { Get-JavaDepsPrint $e $s $wt })
 }
 # the jars outside the worktree a build's classpathFile lists (saved after a good build): path, size and time per jar, hashed
 function Get-JavaDepsPrint([string]$e, $s, [string]$wt, [switch]$Save) {
@@ -290,16 +197,6 @@ function Step-JavaInc([string]$e, $s, $p, [int]$bc, [string]$log) {
     Update-State $e { param($x) if ($x.javaInc -isnot [hashtable]) { $x.javaInc = @{} }; $x.javaInc[$jiSvc] = $jiRec }
   }
   $null
-}
-# relative path -> MD5 of every class file and every processor resource (not .java: they carry dates)
-function Get-JavaIncSums([string]$dir) {
-  $h = @{}
-  foreach ($r in 'target/classes', 'target/generated-sources/annotations') {
-    $root = Join-Path $dir $r; if (-not (Test-Path -LiteralPath $root)) { continue }
-    $fs = @([IO.DirectoryInfo]::new($root).EnumerateFiles('*', [IO.SearchOption]::AllDirectories) | Where-Object { -not ($r -eq 'target/classes' -and $_.Extension -ne '.class' -or $_.Extension -eq '.java') })
-    if ($fs.Count) { foreach ($x in Get-FileHash -LiteralPath $fs.FullName -Algorithm MD5) { $h["$r/$([IO.Path]::GetRelativePath($root, $x.Path))"] = $x.Hash } }
-  }
-  $h
 }
 # files and MB a build wrote under <dir>/target (a Maven build's churn; build event fields files, mb)
 function Get-BuildWrites([string]$dir, [datetime]$since) {

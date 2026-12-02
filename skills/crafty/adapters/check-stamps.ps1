@@ -1,6 +1,6 @@
 #Requires -Version 7
 # Usage: dot-sourced by lib.ps1 from adapters/. Exit codes: none here (crafty.ps1 check exits).
-# Sections: L4 check builds · L14 check stamps · L56 main skip · L97 ci runs · L105 run digest
+# Sections: L4 check builds · L14 check stamps · L56 main skip · L101 java incremental · L145 ci runs · L153 run digest
 # ---- check builds: a clean tree's build, keyed by its tree: envy deploys of the same code stage its artifact (envy Find-CheckBuild)
 function Save-CheckBuild([string]$Dir, [string]$Cmd, [datetime]$Start) {
   Save-KitMainKey
@@ -81,18 +81,66 @@ function Get-KitMainSkip([string]$Dir, [string]$Cmd, [switch]$Force) {
 # after the step: a run that compiled main (exit 0, or its tests ran) records key + mark; main sources edited during it: no record;
 # edited while a skipped step ran (the gate queue): its result is of the old classes, said so, the key dropped
 function Save-KitMainKey([int]$Rc = 0, [string]$Log = '') {
-  $m = $script:KitMainSkip; $script:KitMainSkip = $null; if (-not $m) { return }
-  $now = "$(Get-CheckSourceKey $m.dir $script:KitMainTestRx)"; $same = $now -and $m.key.StartsWith($now)
+  $m = $script:KitMainSkip; $script:KitMainSkip = $null; $ji = $script:KitJavaInc; $script:KitJavaInc = $null; if (-not $m -and -not $ji) { return }
+  $compiled = -not $Rc -or ($Log -and (Select-String -LiteralPath $Log -Pattern 'Tests run: \d' -Quiet -ErrorAction SilentlyContinue))
+  $now = "$(Get-CheckSourceKey $(if ($m) { $m.dir } else { $ji.dir }) $script:KitMainTestRx)"
+  if ($ji) { Save-KitJavaInc $ji $Rc $Log ([bool]($compiled -and $now -and $now -eq $ji.srcKey)) }
+  if (-not $m) { return }
+  $same = $now -and $m.key.StartsWith($now)
   if ($m.skipped) { if (-not $same) { Remove-Item -LiteralPath $m.file -Force -ErrorAction SilentlyContinue; Write-Host '[check] main sources changed while this step ran without a main compile: its result is of the old classes; rerun' }; return }
-  if ($Rc -and -not ($Log -and (Select-String -LiteralPath $Log -Pattern 'Tests run: \d' -Quiet -ErrorAction SilentlyContinue))) { return }
+  if (-not $compiled) { return }
   if (-not $same -or -not (Test-Path -LiteralPath (Join-Path $m.dir 'target/classes') -PathType Container)) { return }
   Set-Content -LiteralPath $m.file @($m.key, (Get-KitMainMark $m.dir)) -Encoding ascii
 }
-# a skipped step keeps the stamp slot of its command without the flag (crafty.ps1 hashes the command it runs: Invoke-Check's $cmd),
-# so an unchanged rerun is still refused / skipped by its last result
+# a skipped or incremental step keeps the stamp slot of its command without the kit's flags (crafty.ps1 hashes the command it runs:
+# Invoke-Check's $cmd), so an unchanged rerun is still refused / skipped by its last result
 function Get-KitMainSlot([string]$Slot) {
-  $c = "$(Get-Variable cmd -ValueOnly -ErrorAction SilentlyContinue)"; $fl = ' -Dmaven.main.skip=true'
-  if ($Slot -and $c.Contains($fl) -and (Get-Command Hash12 -ErrorAction SilentlyContinue)) { "$(($Slot -split '\|')[0])|$(Hash12 $c.Replace($fl, ''))" } else { $Slot }
+  $c = "$(Get-Variable cmd -ValueOnly -ErrorAction SilentlyContinue)"; $plain = $c.Replace(' -Dmaven.main.skip=true', '').Replace(" $script:KitJavaIncFlag", '')
+  if ($Slot -and $plain -ne $c -and (Get-Command Hash12 -ErrorAction SilentlyContinue)) { "$(($Slot -split '\|')[0])|$(Hash12 $plain)" } else { $Slot }
+}
+# ---- java incremental: repos[].javaIncremental (true | { fullEvery, maxFiles, fullWhen, alwaysWith, mergeIndex }): a Maven step whose main
+# sources changed compiles them and their dependants only (container-tests.ps1 Get-KitJavaIncPlan; 2026-12-02: a one-file edit recompiled
+# the module, 14.6k files and 90 MB per step, half of the drive's file changes). <module>/target/kit-javainc.json = its last good
+# compile (a clean drops it). A clean full compile: no baseline, a build input, every fullEvery-th compile, -Force (the way out of a
+# stale class). Never with an own -pl / -f / clean or no compiling phase; with stale reactor modules too (one reactor, same flag)
+$script:KitJavaIncFlag = '-Dmaven.compiler.useIncrementalCompilation=false'
+function Get-KitJavaIncConf([string]$Dir) { $top = "$(git -C $Dir rev-parse --show-toplevel 2>$null)".Trim(); if ($top) { Get-RepoConf (Get-KitCheckoutName $top) 'javaIncremental' $null } }
+# the local-repo jars of the reactor modules $Dir depends on (stale mode skips Maven's own dependency check): one hash, '' = none
+function Get-KitJavaIncDeps([string]$Dir) {
+  $rp = Get-KitReactorPoms $Dir; $mine = Get-KitPomInfo (Join-Path $Dir 'pom.xml'); if (-not $rp.root -or -not $mine) { return '' }
+  $repo = if ($env:MAVEN_REPO_LOCAL) { $env:MAVEN_REPO_LOCAL } else { Join-Path $HOME '.m2/repository' }
+  $rows = @(foreach ($n in @((Get-KitReactorNeeds $mine $rp.all).Values | Sort-Object key)) { if (-not $n.v -or $n.v -match '\$') { continue }
+      $fi = [IO.FileInfo]::new((Join-Path $repo "$($n.g -replace '\.', '/')/$($n.a)/$($n.v)/$($n.a)-$($n.v).jar")); "$($n.a)|$(if ($fi.Exists) { "$($fi.Length)|$($fi.LastWriteTimeUtc.Ticks)" })" })
+  if ($rows.Count) { Get-KitHash ($rows -join "`n") MD5 } else { '' }
+}
+# the step's command: + the flag on an incremental compile (its classes removed, its sources touched), unchanged on a full one
+function Get-KitJavaIncCheck([string]$Dir, [string]$Cmd, [switch]$Force) {
+  $script:KitJavaInc = $null
+  if ($Cmd -notmatch '(^|\s)(compile|test-compile|test|package|integration-test|verify|install|deploy)(\s|$)' -or $Cmd -match '(^|\s)(-pl|--projects|-f|--file|clean)(\s|=|$)|maven\.(main\.skip|compiler\.useIncremental)') { return $Cmd }
+  $jc = Get-KitJavaIncConf $Dir; if (-not $jc) { return $Cmd }
+  $top = "$(git -C $Dir rev-parse --show-toplevel 2>$null)".Trim(); $file = Join-Path $Dir 'target/kit-javainc.json'
+  $rec = if (-not $Force) { try { Read-KitText $file | ConvertFrom-Json -AsHashtable } catch { $null } }
+  $o = Get-JavaIncOpts ([pscustomobject]@{ javaIncremental = $jc }); $deps = Get-KitJavaIncDeps $Dir
+  $p = Get-KitJavaIncPlan $top $Dir $Cmd $o $rec $deps -WithTests
+  if ($p.mode -eq 'verify') { Reset-JavaIncStatus $Dir -Tests; $p.mode = 'full'; $p.cmd = $Cmd; $p.why = "compile $($o.fullEvery) since the last full one" }   # no second build to compare in a step: a full one
+  $p.file = $file; $p.deps = $deps; $p.srcKey = if ($script:KitMainSkip) { ($script:KitMainSkip.key -split ' ')[0] } else { "$(Get-CheckSourceKey $Dir $script:KitMainTestRx)" }; $script:KitJavaInc = $p
+  Write-Host "[check] java $($p.mode): $(if ($Force -and $p.mode -eq 'full') { '-Force' } else { $p.why })$(if ($p.mode -eq 'full') { ' (a clean compile of the module)' } else { '; a stale class shows (NoSuchMethodError, NoClassDefFoundError, an error outside your change): -Force compiles clean' })"
+  $p.cmd
+}
+# after the step: a good compile ($Good: exit 0 or its tests ran, sources unchanged meanwhile) is the next baseline; a failed one says
+# the way out
+function Save-KitJavaInc($p, [int]$Rc, [string]$Log, [bool]$Good) {
+  $stale = '(NoSuchMethodError|NoSuchFieldError|NoClassDefFoundError|IncompatibleClassChangeError|AbstractMethodError)'
+  if ($Rc -and $p.mode -ne 'full' -and $Log -and ($hit = Select-String -LiteralPath $Log -Pattern "COMPILATION ERROR|$stale" -List -ErrorAction SilentlyContinue)) {
+    Write-Host "[check] after an incremental compile: $("$($hit.Matches[0].Value)"): when the error is not in your change, a stale class: rerun with -Force (a clean full compile)" }
+  if (-not $Good) { return }
+  if ($p.mode -ne 'full') { Merge-JavaIndex $p }
+  Remove-Item -LiteralPath (Join-Path $p.dir 'target/javainc-full.pending') -Force -ErrorAction SilentlyContinue
+  $roots = @($p.src, $p.tsrc | Where-Object { $_ })
+  $dirty = @(@(git -C $p.wt -c core.quotepath=off diff --name-only HEAD -- @roots 2>$null) + @(git -C $p.wt -c core.quotepath=off ls-files --others --exclude-standard -- @roots 2>$null) | Where-Object { $_ -match '\.java$' } | Select-Object -Unique)
+  $sums = @{}; $live = @($dirty | Where-Object { $_.StartsWith("$($p.src)/") -and (Test-Path -LiteralPath (Join-Path $p.wt $_)) })   # what this compile saw: unchanged next time
+  if ($live.Count) { $hs = @(git -C $p.wt hash-object --no-filters -- @($live) 2>$null); if ($hs.Count -eq $live.Count) { for ($i = 0; $i -lt $live.Count; $i++) { $sums[$live[$i]] = "$($hs[$i])" } } }
+  Write-KitAtomic $p.file (@{ sha = $p.head; n = $(if ($p.mode -eq 'incremental') { $p.n + 1 } else { 0 }); at = (Get-KitStamp); dirty = $dirty; sums = $sums; deps = $p.deps } | ConvertTo-Json)
 }
 # ---- ci runs: tests.ciRuns = "<repo>/<module>" globs whose MR pipeline runs the full build + suite (check skips them locally)
 function Exit-KitCiRuns {   # in crafty.ps1 check: its $Step, $Tests, $AllTests, $Force, $Show, $st, Get-CheckRepo, ConvertTo-GlobRx

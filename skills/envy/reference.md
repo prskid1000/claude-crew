@@ -109,8 +109,8 @@ Every local-env service follows it; `doctor` checks (`adapters/lane-standard.ps1
   ERROR SPIKE classes; `dependency`: the start retry in "Train and leases"). `expectedErrors`
   (`localEnv.` or `envs.<env>.`; a lane uses its env's): never-flag line regexes (a job calling an unreachable
   system). `defaultService`: what `logs` shows without `-Service` (else the only one).
-- `mvnd` on PATH replaces mvn / mvnw in gated builds; `services[].javaIncremental` (off; true | {fullEvery 10, maxFiles 2000,
-  alwaysWith, mergeIndex, fullWhen}): changed sources + dependants (failed, each fullEvery-th: + a clean full).
+- `mvnd` on PATH replaces mvn / mvnw in gated builds; `repos[].javaIncremental` (off; `services[]`: one service): lane /
+  check builds compile changed sources + dependants; clean full: `check -Force`, a person's `refresh` (configuration.md)
 
 ## Cleanup
 - `cleanup [-Quick] [-DryRun]` (owner / coordinator): env worktrees (uncommitted ones kept), logs, run files and
