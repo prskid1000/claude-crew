@@ -9,7 +9,7 @@ Inputs: kit.local.json pool.size (10), pool.names, repos[].poolSize. State: <run
 Dot-sourced by lib.ps1 (adapters/*.ps1); the Invoke-Wt* verbs run inside crafty.ps1 Invoke-Wt (its parameters and helpers).
 Also the sweep of worktrees and local branches (crafty.ps1 wt remove, sweep, cleanup; from crafty.ps1: its token cap).
 Exit codes: 0 ok · 1 problem (no slot within -WaitMinutes, a branch another agent holds, git failed) · 2 usage.
-Sections: L15 worktrees · L192 names · L285 slots · L382 lease · L507 release · L557 lanes · L719 sync · L826 pool · L869 sweep
+Sections: L15 worktrees · L192 names · L285 slots · L382 lease · L511 release · L561 lanes · L736 sync · L852 pool · L895 sweep
 #>
 #Requires -Version 7
 # ---- worktrees: helpers of crafty.ps1 wt (Invoke-Wt, sweep); Get-WtDirty runs inside Invoke-Wt (its Meta)
@@ -480,11 +480,15 @@ function Invoke-WtLease {   # a free slot of the repo's pool on -Branch (fair qu
     } else { $cur = "$(git -C $p branch --show-current 2>$null)".Trim(); $h0 = "$(git -C $p rev-parse HEAD 2>$null)".Trim() }
     if ($cur -ne $Branch) {
       if ($cur) { git -C $p switch -q --detach 2>$null | Out-Null }   # an unleased slot left on a branch
-      $sw = if ($localBranch) { git -C $p switch -q $Branch 2>&1 } elseif ($remoteBranch) { G -C $Repo fetch -q origin $Branch | Out-Null; git -C $p switch -q -c $Branch --track "origin/$Branch" 2>&1 } else { git -C $p switch -q --no-track -c $Branch "origin/$Target" 2>&1 }
+      # item 3 (2026-12-02): the slot already sits on the branch's commit and no worktree has the branch (80 of 136 leases a day):
+      # HEAD is re-pointed, same result as the switch without its index rewrite (1.7-3.2 MB each) or a post-checkout hook
+      $at = if ($localBranch -and $h0) { "$(git -C $p for-each-ref --format='%(objectname) %(worktreepath)' "refs/heads/$Branch" 2>$null)".Trim() }
+      $sw = if ($at -and $at -eq $h0) { git -C $p symbolic-ref -m "checkout: moving from $h0 to $Branch" HEAD "refs/heads/$Branch" 2>&1 }
+      elseif ($localBranch) { git -C $p switch -q $Branch 2>&1 } elseif ($remoteBranch) { G -C $Repo fetch -q origin $Branch | Out-Null; git -C $p switch -q -c $Branch --track "origin/$Branch" 2>&1 } else { git -C $p switch -q --no-track -c $Branch "origin/$Target" 2>&1 }
       if ($LASTEXITCODE) { $said = (@($sw) | ForEach-Object { "$_" }) -join ' '; $inRx = "already (?:checked out|used by worktree) at '(?<w>[^']+)'"
         throw "wt lease: git switch $Branch failed in $($got.name): $said$(if ($said -match $inRx) { " -> it is checked out in $($Matches.w) (an older worktree): work there, or wt remove it first" })" }
     }
-    Meta $p 'target' $Target
+    Meta $p 'target' $Target; Set-KitIndexFormat $p "$(Get-RepoConf (Get-KitCheckoutName $Repo) 'indexFormat' '')"
     $scf = Join-Path (GitDir $p) 'claude-scope'
     if ($Scope) { Meta $p 'scope' (@(Split-KitList $Scope -Sep ',(?![^{}]*\})') -join "`n") } elseif (Test-Path -LiteralPath $scf) { Remove-Item -LiteralPath $scf -Force }   # brief agents[].paths; a comma inside {a,b} is no separator (one brace level, as the glob matchers)
     $depOut = @(Set-WtDeps $p $Repo $Target $LinkFrom)
@@ -621,11 +625,24 @@ function Invoke-LaneMigrate([switch]$LanesOnly, [switch]$DryRun) {
       if ($DryRun) { "plan $rl ${b}: delete ($kind, every commit on origin)"; continue }
       $o = @(git -C $co branch -D $b 2>&1); if ($LASTEXITCODE) { "kept $rl ${b}: $(@($o)[-1])" } else { "deleted $rl $b ($kind, every commit on origin)" } } }
 }
+# repos[].indexFormat (item 3, 2026-12-02; measured on 19,647 / 20,000 entries): 'v4' = index version 4 (3.24 -> 1.83 MB per index write),
+# 'split' = split index (a HEAD move writes its changed entries: 45 KB, not 2.8 MB), 'v4+split' both; '' = git's default. Per kit
+# worktree (slot at its lease, lane at its sync), once (gitdir claude-index): git keeps both on its later writes; the main checkout is
+# never changed. Only for a repo whose index no JGit / libgit2 tool reads (JGit < 6.3 fails on either: a Maven git-commit-id build)
+function Set-KitIndexFormat([string]$Dir, [string]$Format) {
+  $gd = "$(git -C $Dir rev-parse --path-format=absolute --git-dir 2>$null)".Trim(); if (-not $gd) { return }   # envy.ps1 calls it too: no crafty.ps1 helper
+  $mf = Join-Path $gd 'claude-index'; $have = if (Test-Path -LiteralPath $mf) { "$(Get-Content -LiteralPath $mf -Raw)".Trim() } else { '' }
+  if ($have -eq $Format) { return }
+  $ia = @(if ($Format -match 'v4') { '--index-version=4' } elseif ($have -match 'v4') { '--index-version=2' }; if ($Format -match 'split') { '--split-index' } elseif ($have -match 'split') { '--no-split-index' })
+  foreach ($one in $ia) { git -C $Dir update-index ($one -split '=') 2>$null | Out-Null; if ($LASTEXITCODE) { return } }   # one call each: a version change with --split-index writes no shared index
+  if ($Format) { Write-KitAtomic $mf "$Format`n" } else { Remove-Item -LiteralPath $mf -Force -ErrorAction SilentlyContinue }
+}
 # a lane's sync key = what Sync-Repo builds from: origin/<target> sha + each open layer's recorded sha (the commit it merges; none
-# recorded: its origin branch tip) + a hash of the repo's prepare commands ($Prepare); reads only
+# recorded: its branch tip, local then origin as Resolve-Ref) + a hash of the repo's prepare commands ($Prepare); reads only
 function Get-KitLaneSyncKey([string]$Dir, [string]$Target, $Layers, [string]$Prepare = '') {
   $ts = "$(git -C $Dir rev-parse -q --verify "refs/remotes/origin/$Target" 2>$null)".Trim(); if (-not $ts) { return '' }
-  (@($ts) + @($Layers | ForEach-Object { "$($_.branch)=$(if ($_.sha) { $_.sha } else { "$(git -C $Dir rev-parse -q --verify "refs/remotes/origin/$($_.branch)" 2>$null)".Trim() })" }) + @(if ($Prepare) { "prepare=$((Get-KitHash $Prepare MD5).Substring(0, 12))" })) -join ';'
+  $tip = { param($b) foreach ($rf in "refs/heads/$b", "refs/remotes/origin/$b") { $x = "$(git -C $Dir rev-parse -q --verify "$rf^{commit}" 2>$null)".Trim(); if ($x) { return $x } } }
+  (@($ts) + @($Layers | ForEach-Object { "$($_.branch)=$(if ($_.sha) { $_.sha } else { & $tip $_.branch })" }) + @(if ($Prepare) { "prepare=$((Get-KitHash $Prepare MD5).Substring(0, 12))" })) -join ';'
 }
 # lanes -Sync [-DryRun] (wt pool -Sync, owner 2026-11-17: lane branches always in sync): every idle lane x repo rebuilt as Sync-Repo
 # does at a build: origin/<target> + the layers still open in its state (re-merged; merged ones dropped) + the prepare commit; a
@@ -643,7 +660,7 @@ function Invoke-LaneResync([switch]$DryRun) {
       try { $st = Read-State $e; $busy = Get-LaneBusy $e $st; $was = $st | ConvertTo-Json -Depth 10
         foreach ($r in @((EnvRepos $e).Values)) { $d = $r.wt; $rl = $r.name; if (-not (Test-Path "$d/.git")) { continue }
           $br = "$(git -C $d branch --show-current 2>$null)".Trim(); if ($br -like 'lane/*') { git -C $d config --unset "branch.$br.merge" 2>$null; git -C $d config --unset "branch.$br.remote" 2>$null }
-          $rs = $st.release.repos[$rl]; $old = "$(git -C $d rev-parse HEAD 2>$null)".Trim()
+          $rs = $st.release.repos[$rl]; $old = "$(git -C $d rev-parse HEAD 2>$null)".Trim(); if (-not $busy -and -not $DryRun) { Set-KitIndexFormat $d "$($r.cfg.indexFormat)" }
           $mk = { param($l) "$rl|$($l.branch)|$($l.sha)" }   # the sha too: a layer re-pushed since the read is judged again by Sync-Repo
           $ly = @($rs.layers | Where-Object { $_ -and -not $mergedWhy[(& $mk $_)] }); $pre = @($rs.layers | Where-Object { $_ -and $mergedWhy[(& $mk $_)] } | ForEach-Object { "$($_.branch) ($($mergedWhy[(& $mk $_)]))" })   # merged: dropped, never re-merged
           $row = [ordered]@{ lane = $e; repo = $rl; head = $old; base = ''; behind = 0; merges = $ly.Count; at = (Get-KitStamp); kept = '' }
@@ -659,7 +676,7 @@ function Invoke-LaneResync([switch]$DryRun) {
             $bad = @($res.dropped | Where-Object { "$($_.why)" -like 'conflicts*' -or "$($_.why)" -like '*gone*' })
             if ($res.err -or $bad.Count) { git -C $d reset -q --hard $old 2>$null | Out-Null; if ($rs) { $rs.layers = @($(if ($snap) { $snap | ConvertFrom-Json -AsHashtable })) }; $row.kept = 'conflict'
               "kept [$e] ${rl}: $(if ($res.err) { $res.err } else { "layer $(@($bad.layer.branch) -join ', ') $(@($bad.why)[0])" }) (left as it was)"
-              if ($rs) { $rs.syncKey = $sk; $rs.syncHead = $old; $rs.syncKept = 'conflict' } }   # retried only when the base or a layer moves
+              if ($rs -and -not $res.err) { $rs.syncKey = $sk; $rs.syncHead = $old; $rs.syncKept = 'conflict' } }   # a conflict: retried only when the base or a layer moves; an error (a git lock): next sweep
             else { if ($rs) { $rs.layers = @($res.kept); $rs.targetSha = $res.targetSha; $rs.syncHead = "$(git -C $d rev-parse HEAD 2>$null)".Trim(); $rs.syncKept = ''
                 $rs.syncKey = if ($res.prepareFailed) { '' } else { Get-KitLaneSyncKey $d $r.target @($res.kept) $pc } }   # the shas Sync-Repo merged; a failed prepare: no key, the next sweep runs it again
               $row.base = "$($res.targetSha)"; $row.merges = @($res.kept).Count; $gone = @($pre) + @($res.dropped | ForEach-Object { "$($_.layer.branch) ($($_.why))" })
@@ -816,7 +833,16 @@ function Sync-KitRepo([string]$Repo, [switch]$DryRun) {
     }
   }
   # the gc kit git skips (lib.ps1 maintenance.auto): at most once a sync, only with no slot of this repo leased; git's own thresholds
-  if (-not $DryRun -and -not $leased.Count) { git -C $Repo maintenance run --auto --quiet --detach 2>$null | Out-Null; $r.maint = $LASTEXITCODE -eq 0 }
+  # item 3 (2026-12-02): an agent's own git commit / fetch ran gc --auto mid-work: maintenance.auto=false in the repo's config, gc only
+  # here. A maintenance.lock a dead run left (> 12 h, git's own stale age for gc.pid) made every later run skip in silence (5 weeks:
+  # 71,677 loose objects, 69 packs): removed. Windows git cannot detach: its own process, so a sweep's end never kills a repack
+  if (-not $DryRun) {
+    if ("$(git -C $Repo config --local --get maintenance.auto 2>$null)".Trim() -ne 'false') { git -C $Repo config --local maintenance.auto false 2>$null | Out-Null }
+    $ml = Join-Path "$(git -C $Repo rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim() 'objects/maintenance.lock'
+    if ((Test-Path -LiteralPath $ml) -and (Get-Item -LiteralPath $ml -Force).LastWriteTimeUtc -lt [datetime]::UtcNow.AddHours(-12)) { Remove-Item -LiteralPath $ml -Force -ErrorAction SilentlyContinue; $r.maintLock = 'stale lock removed' }
+    if (-not $leased.Count) {
+      if ($KitIsWindows) { $r.maint = [bool](Start-Process git -ArgumentList @('-C', "`"$Repo`"", 'maintenance', 'run', '--auto', '--quiet') -WindowStyle Hidden -PassThru -ErrorAction SilentlyContinue) }
+      else { git -C $Repo maintenance run --auto --quiet --detach 2>$null | Out-Null; $r.maint = $LASTEXITCODE -eq 0 } } }
   $sf = Join-Path (New-Item -ItemType Directory -Force (Join-Path (Get-KitPath wt-slots -Create) 'sync')).FullName "$rl.json"
   if (-not $DryRun) { Write-KitAtomic $sf ([pscustomobject]$r | ConvertTo-Json -Depth 4) }
   [pscustomobject]$r

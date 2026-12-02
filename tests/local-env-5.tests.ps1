@@ -223,9 +223,15 @@ $syo =& { . $syL help 6>$null *> $null; $null = Assert-TestPath $sc; $null = Ass
   $o8 = @(Invoke-LocalEnv lanes -Sync 6>$null 3>$null) + @(Invoke-LocalEnv lanes -Sync 6>$null 3>$null); "[x]`n ok = 1" | Set-Content $pOk
   $o9 = @(Invoke-LocalEnv lanes -Sync 6>$null) + @(Invoke-LocalEnv lanes -Sync 6>$null)
   $prOk = @($o8 -match '^synced ').Count -eq 2 -and @($o9 -match '^synced ').Count -eq 1 -and @($o9 -match '^same ').Count -eq 1 -and (Get-KitLaneSyncKey $lw main @() 'a') -ne (Get-KitLaneSyncKey $lw main @() 'b')
+  # revy-3: a layer with no recorded sha is keyed on its local branch tip (Resolve-Ref's order); an error (no conflict) stores no key
+  $kn1 = Get-KitLaneSyncKey $lw main @(@{ branch = 'feat-two' }); git -C $sc checkout -q feat-two; 't3' | Set-Content "$sc/t.txt"; Save-GitRepo $sc 'two unpushed'; git -C $sc checkout -q main
+  $kn2 = Get-KitLaneSyncKey $lw main @(@{ branch = 'feat-two' }); 'q' | Set-Content "$sc/q.txt"; Save-GitRepo $sc base3; git -C $sc push -q origin main 2>$null
+  function Sync-Repo { throw 'locked' }
+  $oE = @(Invoke-LocalEnv lanes -Sync 6>$null) + @(Invoke-LocalEnv lanes -Sync 6>$null)
+  $prOk = $prOk -and $kn1 -ne $kn2 -and $kn2 -like "*;feat-two=$("$(git -C $sc rev-parse feat-two)".Trim())" -and @($oE -match '^kept \[shop\] sc: locked').Count -eq 2
   $rx1 = '^synced \[shop\] sc: .*1 layer\(s\) re-merged; dropped feat-merged \(merged into main'; $rx2 = '^kept \[shop\] sc: layer feat-conf conflicts'
   "$($ok -and $ljOut -and $sqOk)|$(@($st1.release.repos.sc.layers.branch) -join ',')|$(@($lj)[0].behind)/$(@($lj)[0].merges)|$(@($o1 -match $rx1).Count)|$(@($o2 -match $rx2).Count)|$($h2 -eq $h1)|$same|$shaOk|$prOk" }
-Expect "lanes -Sync: idle lane rebuilt on origin/main + its open layer, the merged one dropped, no upstream, behind 0; a conflicting layer leaves the lane as it was, and is not retried (no git write) until its base or layer moves; a new recorded layer sha syncs again; a failed prepare is retried each sweep until it passes ($syo)" ($syo -eq 'True|feat-open|0/1|1|1|True|True|True|True')
+Expect "lanes -Sync: idle lane rebuilt on origin/main + its open layer, the merged one dropped, no upstream, behind 0; a conflicting layer leaves the lane as it was, and is not retried (no git write) until its base or layer moves; a new recorded layer sha syncs again; a failed prepare or a sync error is retried each sweep until it passes ($syo)" ($syo -eq 'True|feat-open|0/1|1|1|True|True|True|True')
 Remove-TestKit $syKit
 # K2X: the sync scratch (a.txt, m-z.txt) stays under the test home, never at a drive root
 $leNew = @(foreach ($dr in $script:rootsAt.Keys) { Get-ChildItem -LiteralPath $dr -Force -Name -ErrorAction SilentlyContinue | Where-Object { $_ -notin $script:rootsAt[$dr] -and $_ -in 'a.txt', 'm.txt', 'n.txt', 'o.txt', 'r.txt', 'x.txt', 'z.txt' } })

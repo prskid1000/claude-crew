@@ -14,7 +14,7 @@ check (a POST body is the page's signed edits doc: kitbag_settings.py check_edit
 dashboard.md "Local server"; /api/live: the Live section's rows from the state files, no sweep; /api/sweep: Refresh now). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port,
 started, key} (key: stop only; the port is reused on restart).
 Exit codes: 0 ok · 1 down or refused · 2 usage error.
-Sections: L22 core · L98 routes · L239 lifecycle
+Sections: L22 core · L98 routes · L240 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -178,11 +178,12 @@ def live_data(now=None):
     cut = 60 * float(kit_param('idle.graceMinutes') or 30)
     ag = [{k: d.get(k) for k in ('agent', 'type', 'run', 'area', 'status', 'spend', 'budget')} | {'beatAge': _age_s(d.get('beat'), now)}
           for _, d in _jsons('board') if d.get('status') != 'left' and (_age_s(d.get('beat'), now) or 0) < 24 * 3600]
-    # live only: a workflow launch record (has a script; args-* and wf_* stubs are none), not completed, touched in the last 24 h; one row per run
+    # live only: a workflow launch record (has a script; args-* and script-less stubs are none), not completed, touched in the last 24 h
+    # (no readable time = not live); one row per run
     runs = list({r['run']: r for r in sorted((
-        {'run': d.get('run') or n, 'script': osp.basename(str(d.get('script'))), 'age': _age_s(d.get('at'), now), 'spent': d.get('spent'), 'cap': d.get('cap')}
+        {'run': d.get('run') or d.get('runId') or n, 'script': osp.basename(str(d.get('script'))), 'age': _age_s(d.get('at'), now), 'spent': d.get('spent'), 'cap': d.get('cap')}
         for n, d in _jsons('launches') if d.get('script') and not n.startswith('args-') and not d.get('completed')
-        and (_age_s(d.get('updated') or d.get('at'), now) or 0) < 24 * 3600), key=lambda r: -(r['age'] or 0))}.values())
+        and _age_s(d.get('updated') or d.get('at'), now) in range(24 * 3600)), key=lambda r: -(r['age'] or 0))}.values())
     decs = [{'id': d.get('id') or n, 'gate': d.get('gate'), 'item': d.get('item'), 'agent': d.get('agent'), 'question': str(d.get('question') or '')[:200],
              'age': _age_s(d.get('at'), now)} for n, d in _jsons('decisions') if d.get('status') not in ('answered', 'withdrawn', 'superseded', 'closed')]
     seats = [{'seat': d.get('lease') or d.get('agent') or n, 'kind': d.get('kind'), 'age': _age_s(d.get('since'), now)} for n, d in _jsons('qa-seats', 'seats')]
