@@ -3,8 +3,8 @@ usage.ps1 (core): tokens, cost and time per run, step, role and model for the su
 budget -Usage; budget handoffs and their successors; dot-sourced by bossy.ps1 (skills/bossy/adapters/).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L10 usage · L408 context · L748 waste (owner 2026-11-23 · L818 split · L892 budget · L964 handoffs · L1014 limits ·
-  L1033 workflow config · L1077 dead runs
+Sections: L10 usage · L408 context · L752 waste (owner 2026-11-23 · L822 split · L896 budget · L968 handoffs · L1018 limits ·
+  L1037 workflow config · L1081 dead runs
 #>
 #Requires -Version 7
 # ---- usage: tokens, cost, time per run, step, role, model (Statistics "Usage"); transcripts parsed incrementally, cached
@@ -438,8 +438,11 @@ function Get-KitContextCmdCat([string]$C) {
   if ($c1 -match '^(cat|head|tail|sed\s+-n|grep|rg|wc|nl|less|Get-Content|Select-String|git\s+(grep|show|blame))\b' -and $c1 -notmatch '&&|;|\|\|') { return (Get-KitContextPathCat $c1 2) }
   if ($c1 -match '^(git|glab|gh)\s' -and $c1 -notmatch '&&|;|\|') { return 5 }   # git commit -m "fix tsc errors" is no build
   # build = a chain step that runs the tool, not a read or git step naming it (git diff -- tests/kit-tests.ps1, sed -n cypress/x.cy.ts)
-  $run = @($C -split '&&|\|\||;|\r?\n' | Where-Object { ($_ -replace '^\s*["''(]*\s*', '' -replace '^(do|then|else)\s+', '' -replace '^((\w+=\S*|export\s+\S+)\s+)+', '') -notmatch '^(cd|cat|head|tail|sed|awk|grep|rg|wc|nl|less|ls|echo|printf|find|git|glab|gh|Get-Content|Select-String)\b|^$' }) -join ' ; '
-  if ($run -match 'crafty\.ps1\S*\s+check\b|kit-tests\.ps1|\b(mvnw?|gradlew?|cypress|pytest|jest|vitest|tsc|py_compile)\b|\b(yarn|npm|pnpm)\s+(run\s+)?(test|build|lint|e2e)|\bdotnet\s+(test|build)|\bng\s+(build|test|lint)\b|node\s+--check|kitbag\.py\S*\s+(lint|ui-check|port)\b') { return 4 }
+  # a tool name counts only as the step's command (2026-12-02: F=cypress/x.cy.ts, f=$(git diff | grep -v cypress) and a git show chain
+  # were "build logs"): after its wrapper (pwsh -Command, timeout, cmd /c, npx, yarn, python -m) and a path, never as an operand
+  $segs = @($C -split '&&|\|\||;|\r?\n' | ForEach-Object { $_ -replace '^\s*["''(]*\s*', '' -replace '^(do|then|else)\s+', '' -replace '^((\w+=\S*|export\s+\S+)\s+)+', '' } | Where-Object { $_ -notmatch '^(cd|cat|head|tail|sed|awk|grep|rg|wc|nl|less|ls|echo|printf|find|git|glab|gh|Get-Content|Select-String)\b|^$|^\w+=\S*\s*$' })
+  $run = $segs -join ' ; '; $tool = '^(?:(?:pwsh|powershell)\S*(?:\s+-\w+)*\s+-c\w*\s+["'']?(?:&\s+)?|timeout\s+\S+\s+|cmd\s+/c\s+|time\s+)*(?:(?:npx|yarn|pnpm|npm\s+exec|python\S*(?:\s+-X\s+\S+)?\s+-m)\s+)?["'']?(?:\S*[\\/])?(?:mvnw?|mvnd|gradlew?|cypress|pytest|jest|vitest|tsc|py_compile)(?:\.cmd|\.bat)?["'']?(?:\s|$)'
+  if ($run -match 'crafty\.ps1\S*\s+check\b|kit-tests\.ps1|\b(yarn|npm|pnpm)\s+(run\s+)?(test|build|lint|e2e)|\bdotnet\s+(test|build)|\bng\s+(build|test|lint)\b|kitbag\.py\S*\s+(lint|ui-check|port)\b' -or @($segs -match $tool).Count) { return 4 }   # node --check prints nothing on a pass: no log
   if ($C -match 'learn\s+-Read|\b(SKILL|LESSONS|kit-admin|templates|AGENTS|CLAUDE)\.md') { return 0 }
   if ($C -match 'resume-[\w.-]+\.md|[\\/]briefs?[\\/]|contracts?[\w-]*\.(md|json)|lead-notes') { return 1 }
   if ($C -match '\bgws\b|devtools\.py\S*\s+doc\b') { return 6 }
@@ -686,7 +689,7 @@ function Get-KitContextFlags($Steps, [datetime]$Now, [switch]$Observe) {
     $ic = Get-KitInstrCap $b; $kl = [long]$c.kl + $ic.start   # kit docs held + the kit start
     if ($kl -gt $ic.cap) { $fl.Add([pscustomobject]@{ level = 'ACT'; what = "context: $nm holds kit instructions over the cap"; action = "$(& $f $kl) of cap $(& $f $ic.cap): its next board beat prints HANDOFF itself (checkpoint, fresh agent with its phase's instructions); no beat within 2 heartbeats: board msg it to hand off now" }) }
     elseif ($kl -gt $ic.watch) { $wl.Add(@(2, "context: $nm kit instructions near the cap", "$(& $f $kl) of cap $(& $f $ic.cap): reads whole skills or references; tell it to read only the section its step names")) }
-    if ([int]@($c.rr)[0] -ge $rrW) { $wl.Add(@(2, "context: $nm re-reads $([IO.Path]::GetFileName("$(@($c.rr)[1])"))", "$(@($c.rr)[0])x, $(& $f $w[1]) tokens re-read: tell it to note what it needs from that file once, or read a range (offset / limit)")) }
+    if ([int]@($c.rr)[0] -ge $rrW -and [double]$w[1] -ge $big) { $wl.Add(@(2, "context: $nm re-reads $([IO.Path]::GetFileName("$(@($c.rr)[1])"))", "$(@($c.rr)[0])x, $(& $f $w[1]) tokens re-read: tell it to note what it needs from that file once, or read a range (offset / limit)")) }
     $t0 = "$(@($c.top)[0])" -split '\|', 3; if ([double]$t0[0] -gt $big) { $wl.Add(@(1, "context: $nm took an oversized result ($($t0[2]))", "$(& $f $t0[0]) tokens in one result: narrow that call (a range, a filter, the failure lines only)")) }
     if ([long]$w[4]) { $wl.Add(@(1, "context: $nm pasted full build / test logs", "$($w[4]) log(s), $(& $f $w[5]) tokens: read only the failing tests and errors (crafty.ps1 check prints them; the full log stays in its file)")) }
     $nr = & $norm "$($s.role)"; if ($nr -and [double]$c.s0 -gt $fac * $nr) { $wl.Add(@(0, "context: $nm start load over its type's norm", "started at $(& $f $c.s0) vs the $($s.role) norm $(& $f $nr): bossy.ps1 usage -Context -Type $($s.role), see what its start loads")) }
@@ -708,7 +711,8 @@ function Get-KitContextFlags($Steps, [datetime]$Now, [switch]$Observe) {
     $top = @($hs | Select-Object -First 5 | ForEach-Object { "$(("$_" -split '\|', 2)[1]) $($grpBy[$_].Count)" }) -join ', '; if ($hs.Count -gt 5) { $top += ", +$($hs.Count - 5) more" }
     $fl.Add([pscustomobject]@{ level = 'ACT'; what = "context: $($script:KitCtxCats[[int]$cg.Name][1]) results over $([long]$big) tokens in $($who2.Count) agents"; action = "Spawn kitty (kind fix): $($fix[[int]$cg.Name]) (top: $top; roles $(@($who2.Values | Sort-Object -Unique) -join ', '); bossy.ps1 usage -Context)" }) }   # roles in the action: a new role keeps the key
   $lg = @($ss | Where-Object { [long]@($_.cx.w)[4] -and (& $post $_ buildlog) }); if ($lg.Count -ge $nAct) { $fl.Add([pscustomobject]@{ level = 'ACT'; what = "context: full build / test logs pasted by $($lg.Count) agents"; action = "Spawn kitty (kind fix): $($fix[4]) (roles $(@($lg.role | Sort-Object -Unique) -join ', '))" }) }
-  $rr = @($ss | Where-Object { [int]@($_.cx.rr)[0] -ge $rrW -and (& $post $_ reread) }); if ($rr.Count -ge $nAct) { $fl.Add([pscustomobject]@{ level = 'ACT'; what = "context: $($rr.Count) agents re-read one file $rrW+ times"; action = "Spawn kitty (kind fix): a step-0 rule in those skills: note a file's facts once, read ranges after (roles $(@($rr.role | Sort-Object -Unique) -join ', '))" }) }
+  # re-reads count from usage.context.bigResultTokens re-read (2026-12-02: 160 of 174 flagged agents had re-read < 8k tokens, 88 < 1k: a log tail)
+  $rr = @($ss | Where-Object { [int]@($_.cx.rr)[0] -ge $rrW -and [double]@($_.cx.w)[1] -ge $big -and (& $post $_ reread) }); if ($rr.Count -ge $nAct) { $fl.Add([pscustomobject]@{ level = 'ACT'; what = "context: $($rr.Count) agents re-read one file $rrW+ times"; action = "Spawn kitty (kind fix): a step-0 rule in those skills: note a file's facts once, read ranges after (roles $(@($rr.role | Sort-Object -Unique) -join ', '))" }) }
   foreach ($g in @($ss | Where-Object { -not (& $isLive $_) -and (& $post $_ startload) } | Group-Object { "$($_.role)" })) { $nr = & $norm $g.Name; if (-not $nr) { continue }; $hi = @($g.Group | Where-Object { [double]$_.cx.s0 -gt $fac * $nr })
     if ($hi.Count -ge $nAct) { $fl.Add([pscustomobject]@{ level = 'ACT'; what = "context: $($g.Name) start load over $fac x its norm in $($hi.Count) agents"; action = "Spawn kitty (kind fix): cut $($g.Name)'s start load (avg $(& $f ((@($hi | ForEach-Object { [double]$_.cx.s0 }) | Measure-Object -Average).Average)) vs norm $(& $f $nr); kitbag.py cost, its agent file and skill)" }) } }
   if ($Observe) { Add-KitContextNormObs @($ss | Where-Object { -not (& $isLive $_) })

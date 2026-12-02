@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23 helpers · L64 setup · L174 config · L407 recover · L552 release · L603 cost · L713 scan · L844 faults ·
-  L1082 popups · L1203 characters · L1238 tools · L1380 org layer
+  L1083 popups · L1204 characters · L1239 tools · L1381 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -854,6 +854,7 @@ FAULT_CLASSES = [
     ('wrapper-path', r"(mvnw|gradlew)(\.cmd|\.bat)?['\"]?:? (No such file|not found|is not recognized|command not found)|there is no POM in this directory", None, 'accepted: guard rule retired 2026-11-27 (0 hits in 30 d): the shell says the wrapper is not found; run it from the module root or crafty.ps1 check -Dir', ''),
     ('sh-quote', r'unexpected EOF while looking for matching|syntax error near unexpected token|syntax error: unexpected end of file', None, FAULT_GUARD + 'bash -n before every Bash call; what breaks after bash -n passed: a command over guard.bashMaxChars, $\'\\r\' inside $(...)', '2026-12-01'),
     ('ps-parse', r'ParserError|Unexpected token|Missing closing|string is missing the terminator|Missing expression', None, FAULT_GUARD + 'bash pwsh -Command payloads parsed first, a double-quoted one after Bash fills its $names; backticks in one; pwsh -File <work/agents .ps1> and a heredoc-written .ps1 parsed before they run (a PowerShell tool call reports its own parse error)', '2026-12-01'),
+    ('ps-quote', r'.', r"\bpwsh\b[^\n]*-Command\s+'[^']*[^']''[^']", FAULT_GUARD + "'' inside a single-quoted Bash word (PowerShell's escaped quote) vanishes in Bash: denied, the message names '\\'' or a .ps1", '2026-12-02'),
     ('state-moved', r'[\\/]\.state[\\/]+tracking\.json', None, 'accepted: guard rule retired 2026-11-27 (0 hits in 30 d): the one-off tracking.json move is done; tasks/<id>.json, bossy.ps1 track show', ''),
     ('posix-path', r"No such file or directory: '/(tmp|[A-Za-z])/", None, FAULT_GUARD + 'a /tmp path inside python or node code (a /c/... from a $(...) expansion: not seen)', '2026-11-25'),   # arch-ok: matches agents' /tmp, writes none
     ('py-shell-source', r'SyntaxError: (unterminated string literal|unexpected character after line continuation)|re\.(PatternError|error): (unterminated character set|bad escape)', None, FAULT_GUARD + 'python -c inside pwsh -Command, sed -i with escaped backslashes on a .py, \\\\ the Bash tool halves (heredoc, \'...\', unquoted)', '2026-12-01'),
