@@ -1,6 +1,6 @@
 #Requires -Version 7
 # Usage: dot-sourced by lib.ps1 from adapters/. Exit codes: none here (crafty.ps1 check exits).
-# Sections: L4 check builds · L14 check stamps · L56 main skip · L101 java incremental · L145 ci runs · L153 run digest
+# Sections: L4 check builds · L14 check stamps · L56 main skip · L101 java incremental · L148 ci runs · L156 run digest
 # ---- check builds: a clean tree's build, keyed by its tree: envy deploys of the same code stage its artifact (envy Find-CheckBuild)
 function Save-CheckBuild([string]$Dir, [string]$Cmd, [datetime]$Start) {
   Save-KitMainKey
@@ -36,7 +36,7 @@ function Test-CheckStamp([string]$Dir, [string]$Slot, [switch]$Force) {
   if ($null -eq $script:CheckSrcKey) { $script:CheckSrcKey = "$(Get-CheckSourceKey $Dir)" }
   $was = if ($script:CheckSrcKey -and -not $Force) { (Read-CheckStamps $Dir)[$Slot] }
   if (-not $was -or "$($was.key)" -ne $script:CheckSrcKey) { return -1 }
-  $script:KitMainSkip = $null   # the step does not run: nothing of it to record (a later step's save would record its key)
+  $script:KitMainSkip = $script:KitJavaInc = $null   # the step does not run: nothing of it to record (a later step's save would record its key)
   $s = ($Slot -split '\|')[0]; $hm = ([datetime]$was.at).ToString('HH:mm')
   if (-not [int]$was.rc) { Write-Host "[check] $s ok: passed on these sources at $hm, not rerun (-Force reruns)"; return 0 }
   foreach ($l in @($was.sum)) { Write-Host $l }
@@ -84,7 +84,7 @@ function Save-KitMainKey([int]$Rc = 0, [string]$Log = '') {
   $m = $script:KitMainSkip; $script:KitMainSkip = $null; $ji = $script:KitJavaInc; $script:KitJavaInc = $null; if (-not $m -and -not $ji) { return }
   $compiled = -not $Rc -or ($Log -and (Select-String -LiteralPath $Log -Pattern 'Tests run: \d' -Quiet -ErrorAction SilentlyContinue))
   $now = "$(Get-CheckSourceKey $(if ($m) { $m.dir } else { $ji.dir }) $script:KitMainTestRx)"
-  if ($ji) { Save-KitJavaInc $ji $Rc $Log ([bool]($compiled -and $now -and $now -eq $ji.srcKey)) }
+  if ($ji) { Save-KitJavaInc $ji $Rc $Log ([bool]($(if ($ji.reactor) { -not $Rc } else { $compiled }) -and $now -and $now -eq $ji.srcKey)) }   # a reactor's 'Tests run' may be a dependency's suite
   if (-not $m) { return }
   $same = $now -and $m.key.StartsWith($now)
   if ($m.skipped) { if (-not $same) { Remove-Item -LiteralPath $m.file -Force -ErrorAction SilentlyContinue; Write-Host '[check] main sources changed while this step ran without a main compile: its result is of the old classes; rerun' }; return }
@@ -118,6 +118,9 @@ function Get-KitJavaIncCheck([string]$Dir, [string]$Cmd, [switch]$Force) {
   $script:KitJavaInc = $null
   if ($Cmd -notmatch '(^|\s)(compile|test-compile|test|package|integration-test|verify|install|deploy)(\s|$)' -or $Cmd -match '(^|\s)(-pl|--projects|-f|--file|clean)(\s|=|$)|maven\.(main\.skip|compiler\.useIncremental)') { return $Cmd }
   $jc = Get-KitJavaIncConf $Dir; if (-not $jc) { return $Cmd }
+  # a stamp of this step on these sources: the step is skipped or refused (Test-CheckStamp), so no class is removed for a compile that never runs
+  $sn = "$(Get-Variable s -ValueOnly -ErrorAction SilentlyContinue)"; $sk = if (-not $Force -and $sn) { "$(Get-CheckSourceKey $Dir)" }
+  if ($sk) { $sts = Read-CheckStamps $Dir; if (@(@($sts.Keys) | Where-Object { $_ -like "$sn|*" -and "$($sts[$_].key)" -eq $sk }).Count) { return $Cmd } }
   $top = "$(git -C $Dir rev-parse --show-toplevel 2>$null)".Trim(); $file = Join-Path $Dir 'target/kit-javainc.json'
   $rec = if (-not $Force) { try { Read-KitText $file | ConvertFrom-Json -AsHashtable } catch { $null } }
   $o = Get-JavaIncOpts ([pscustomobject]@{ javaIncremental = $jc }); $deps = Get-KitJavaIncDeps $Dir
@@ -136,9 +139,9 @@ function Save-KitJavaInc($p, [int]$Rc, [string]$Log, [bool]$Good) {
   if (-not $Good) { return }
   if ($p.mode -ne 'full') { Merge-JavaIndex $p }
   Remove-Item -LiteralPath (Join-Path $p.dir 'target/javainc-full.pending') -Force -ErrorAction SilentlyContinue
-  $roots = @($p.src, $p.tsrc | Where-Object { $_ })
+  $roots = @((Get-JavaIncScope $p.wt $p.dir) ?? '.')   # the module and the reactor modules it depends on: one of their sources reverted or untracked is a change git diff cannot show
   $dirty = @(@(git -C $p.wt -c core.quotepath=off diff --name-only HEAD -- @roots 2>$null) + @(git -C $p.wt -c core.quotepath=off ls-files --others --exclude-standard -- @roots 2>$null) | Where-Object { $_ -match '\.java$' } | Select-Object -Unique)
-  $sums = @{}; $live = @($dirty | Where-Object { $_.StartsWith("$($p.src)/") -and (Test-Path -LiteralPath (Join-Path $p.wt $_)) })   # what this compile saw: unchanged next time
+  $sums = @{}; $live = @($dirty | Where-Object { Test-Path -LiteralPath (Join-Path $p.wt $_) })   # what this compile saw: unchanged next time
   if ($live.Count) { $hs = @(git -C $p.wt hash-object --no-filters -- @($live) 2>$null); if ($hs.Count -eq $live.Count) { for ($i = 0; $i -lt $live.Count; $i++) { $sums[$live[$i]] = "$($hs[$i])" } } }
   Write-KitAtomic $p.file (@{ sha = $p.head; n = $(if ($p.mode -eq 'incremental') { $p.n + 1 } else { 0 }); at = (Get-KitStamp); dirty = $dirty; sums = $sums; deps = $p.deps } | ConvertTo-Json)
 }
