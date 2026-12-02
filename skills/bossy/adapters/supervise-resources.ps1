@@ -8,9 +8,8 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L16 builds · L60 supervise · L391 shells · L577 page · L1074 release · L1120 lines · L1147 cleanup · L1214 launch ·
-  L1266 pause · L1411 heartbeat · L1427 sessions · L1486 ci tasks ·
-  L1551 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L15 builds · L59 supervise · L392 shells · L578 page · L1075 release · L1121 lines · L1148 cleanup · L1216 launch ·
+  L1268 pause · L1413 heartbeat · L1429 sessions · L1488 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -151,7 +150,9 @@ function Get-KitSuperviseGuardResources([switch]$AutoFix) {
   elseif ($queue.Count -ge 6) { & $flag 'WATCH' "gate: $($queue.Count) builds queued" 'Do not launch more build-heavy agents until the queue drains.' }
   $hist = try { Get-Content -ErrorAction Stop (Join-Path $ledger 'history.json') -Raw | ConvertFrom-Json -AsHashtable } catch { @{} }
   $bLog = @(Read-KitLog builds $now.AddHours(-(Get-KitParam 'supervise.windowHours'))); $bph = [int](Get-KitParam 'gate.buildsPerHour')
-  foreach ($bo in @(Get-KitBuildsByOwner @($bLog | Where-Object { $_.event -eq 'end' -and $_.at -and [datetime]$_.at -ge $now.AddHours(-1) }) | Where-Object { $bph -gt 0 -and $_.n -gt $bph })) {
+  $bOwn = @(Get-KitBuildsByOwner @($bLog | Where-Object { $_.event -eq 'end' -and $_.at -and [datetime]$_.at -ge $now.AddHours(-1) }))
+  foreach ($bo in $bOwn) { Add-KitParamObs 'gate.buildsPerHour' $bo.n }   # every builder's last hour, under the cap too
+  foreach ($bo in @($bOwn | Where-Object { $bph -gt 0 -and $_.n -gt $bph })) {
     $sent = if ($AutoFix) { try { Send-KitBuildsRule $bo.name $bo.n $bph $now } catch { } }
     [pscustomobject]@{ level = 'WATCH'; what = "builds: $($bo.name) ran $($bo.n) gated builds ($($bo.min) build-min, $($bo.failed) failed) in the last hour, over gate.buildsPerHour $bph"; kind = 'BUILDS'; who = $bo.name
       problem = "$($bo.name): $($bo.n) builds in an hour"; next = $(if ($sent) { "Rule $sent to its inbox (its next gated build and beat print it); still over next hour: stop and brief it" } else { 'Tell that agent: one rebuild per batch of fixes, named tests only, a flaky test rerun alone' })
@@ -1198,7 +1199,8 @@ function Invoke-KitCleanupAgentDirs {
   $sizeOf = { param($p) [long](@(Get-ChildItem -LiteralPath $p -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum) }
   foreach ($ad in @(Get-ChildItem -LiteralPath (Get-KitPath agents) -Directory -Force -ErrorAction SilentlyContinue)) {
     $parts = @(Get-ChildItem -LiteralPath $ad.FullName -Force -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ item = $_; size = $(if ($_.PSIsContainer) { & $sizeOf $_.FullName } else { $_.Length }) } })
-    $total = [long](@($parts | Measure-Object size -Sum).Sum); if ($total -le $capB) { continue }
+    $total = [long](@($parts | Measure-Object size -Sum).Sum); if (-not $DryRun) { Add-KitParamObs 'cleanup.agentDirMaxMB' ($total / 1MB) }   # every folder, before pruning
+    if ($total -le $capB) { continue }
     foreach ($pt in @($parts | Sort-Object { $_.item.LastWriteTime })) { if ($total -le $capB) { break }; if (Old $pt.item 24) { Gone $pt.item.FullName "agent folder over $([int]($capB / 1MB)) MB"; $total -= $pt.size } }
     if (-not $DryRun -and $total -gt $capB) { [void]$actions.Add([pscustomobject]@{ mb = 0; why = "OVER CAP agent folder $([int]($total / 1MB)) MB > $([int]($capB / 1MB)) MB, all of it written in the last 24 h"; path = $ad.FullName }) }
   }
@@ -1483,71 +1485,6 @@ function Get-KitInstrHandoff($Me, [string]$Session, [string]$Transcript, [string
   elseif ($ki -gt $ic.watch) { "WATCH: kit instructions in context $ki of cap $($ic.cap): read only the section a step names, never a whole skill or reference again" }
 }
 
-# ---- ci tasks: test-only tasks a CI job raised, closed by bossy.ps1 track run once that job passes again
-# a test-only task raised by a CI job (tracker.ciTaskPattern on its name): its description names the job URL, its pipeline and the
-# Branch it failed on; that job passing again on that branch with the task's MRs in = its test (no testing docs, no person)
-function Get-KitCiTask([string]$Task) {
-  $rx = [string](Get-KitSetting 'tracker.ciTaskPattern' '')   # none = off (no task is CI-raised)
-  if (-not $rx) { return $null }
-  $tt = try { Get-TrackerTask $Task } catch { $null }
-  if ("$($tt.name)" -notmatch $rx) { return $null }
-  $d = "$($tt.description)" -replace '\\(?=[_*])', ''
-  $ju = Invoke-HostVerb 'ci.parseUrl' @{ text = $d }   # the CI adapter reads its own job / run URLs; a CI without it: no job (bad)
-  $bm = [regex]::Match($d, '(?im)^\W*Branch\W*:\W*(?<b>[\w./-]+)')
-  $jn = if (-not "$($ju.job)") { @([regex]::Matches($d, '(?i)\bjob\s+[`''"](?<j>[\w.:-]{3,})[`''"]') | ForEach-Object { $_.Groups['j'].Value })[-1] }   # a pipeline link + a job name ("job `unit-test`"), no job URL
-  [pscustomobject]@{ url = "$($ju.url)"; job = "$($ju.job)"; jobName = "$jn"; run = "$($ju.run)"; branch = $bm.Groups['b'].Value }
-}
-# pass = a newer run of the same job on the branch whose commit holds every merged MR of the job's repo; wait = none yet / still running
-function Test-KitCiTaskJob($Ci, [string[]]$Mrs) {
-  if (-not (($Ci.job -or $Ci.jobName) -and $Ci.run -and $Ci.branch)) { return @{ state = 'bad'; why = 'its description names no Job (URL or name), Pipeline or Branch' } }
-  $refs = @($Mrs | Where-Object { "$_" -match '^[^!]+!\d+$' } | ForEach-Object { $r, $n = "$_" -split '!'; [pscustomobject]@{ repo = (ProjPath $r); n = $n } } | Where-Object repo)
-  $repo = @($refs | Where-Object { $Ci.url -like "*/$($_.repo)/*" } | ForEach-Object repo)[0]; if (-not $repo) { $repo = @($refs.repo)[0] }
-  if (-not $repo) { return @{ state = 'bad'; why = 'no MR ref to find its repo' } }
-  $name = if ($Ci.jobName) { "$($Ci.jobName)" } else { "$(@(Invoke-HostVerb 'ci.jobs' @{ repo = $repo; id = $Ci.run }) | Where-Object { "$($_.id)" -eq $Ci.job } | ForEach-Object name | Select-Object -First 1)" }
-  if (-not $name) { return @{ state = 'bad'; why = "job $($Ci.job) not found in run $($Ci.run) of $repo" } }
-  $shas = @(foreach ($x in @($refs | Where-Object repo -eq $repo)) { $m = Invoke-HostVerb 'mr.get' @{ repo = $repo; n = $x.n }; @($m.merge_commit_sha, $m.squash_commit_sha, $m.sha | Where-Object { $_ })[0] })
-  if (@($shas | Where-Object { -not $_ }).Count -or $shas.Count -ne @($refs | Where-Object repo -eq $repo).Count) { return @{ state = 'bad'; why = "an MR of $repo unreadable (no merge commit)" } }
-  $runs = @(Invoke-HostVerb 'ci.runs' @{ repo = $repo; ref = $Ci.branch } | Where-Object { $_ }); $t0 = @($runs | Where-Object { "$($_.id)" -eq "$($Ci.run)" })[0]
-  $num = "$($Ci.run)" -match '^\d+$' -and -not @($runs | Where-Object { "$($_.id)" -notmatch '^\d+$' }).Count   # else uuids, <branch>#<n>: by created_at after the task's run (unlisted: all newer)
-  foreach ($run in @(if ($num) { $runs | Where-Object { [long]$_.id -gt [long]$Ci.run } | Sort-Object { [long]$_.id } -Descending } else { $runs | Where-Object { "$($_.id)" -ne "$($Ci.run)" -and (-not $t0.created_at -or [datetimeoffset]"$($_.created_at)" -gt [datetimeoffset]$t0.created_at) } | Sort-Object { "$($_.created_at)" } -Descending })) {
-    if (@($shas | Where-Object { "$((Invoke-HostVerb 'repo.base' @{ repo = $repo; a = $_; b = $run.sha }).id)" -ne $_ }).Count) { continue }   # the fix not in this commit yet
-    $jb = @(Invoke-HostVerb 'ci.jobs' @{ repo = $repo; id = $run.id }) | Where-Object name -eq $name | Select-Object -First 1; if (-not $jb -or (__CiWord "$($jb.status)") -in 'skipped', 'manual') { continue }   # not run there: an older run decides
-    $url = if ($jb.web_url) { "$($jb.web_url)" } elseif ($jb.url) { "$($jb.url)" } else { "$($Ci.url)" }
-    switch (__CiWord "$($jb.status)") { 'success' { return @{ state = 'pass'; name = $name; url = $url } } { $_ -in 'failed', 'canceled' } { return @{ state = 'fail'; why = "CI job $name $($jb.status) again on $($Ci.branch) with the fix in: $url" } } default { return @{ state = 'wait'; why = "CI job $name $($jb.status) on $($Ci.branch): $url" } } }
-  }
-  @{ state = 'wait'; why = "no run of CI job $name on $($Ci.branch) with $(@($Mrs) -join ', ') in yet" }
-}
-# its job passed: closed + ONE QA comment (qa-result, edited in place) linking the passing job; state closed | wait | the reason
-function Close-KitCiTask([string]$Task, $Ci, [string[]]$Mrs) {
-  $cj = Test-KitCiTaskJob $Ci $Mrs; if ($cj.state -ne 'pass') { return @{ state = $cj.state; why = "CI task not closed: $($cj.why)" } }
-  try { if ("$(Set-TrackerStatus $Task 'closed')" -like 'SKIPPED*') { return @{ state = 'wait'; why = 'CI task not closed: it follows its open subtasks' } } } catch { return @{ state = 'error'; why = "could not set status 'closed' (retried next run): $_" } }
-  try { $null = Set-TrackerKitComment $Task 'qa-result' (Format-KitDoc status-comment @{ event = 'ci-pass'; job = "$($cj.name)"; branch = "$($Ci.branch)"; mrs = @($Mrs | ForEach-Object { "$(Format-KitMrLink $_)" }); url = "$($cj.url)" }) } catch { Write-Warning "QA comment of $Task not written: $_" }   # formats/status-comment.json
-  @{ state = 'closed'; why = "all $(@($Mrs).Count) MRs merged, CI job $($cj.name) passed on $($Ci.branch) -> closed" }
-}
-# track: launched areas (track.planHours) no wave lists done. -Merged: an area whose agent left for good = delivered; never joined, run ended -> planStale
-function Get-KitPlannedAreas([string]$TaskId, $Since, [switch]$Merged) {
-  $TaskId = NormTask $TaskId; $script:planStale = @{}
-  $areaGone = { param($pr, $id) if (-not $Merged) { return $false }
-    $rows = @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { $_.run -eq $pr.run -and $_.agent -eq $id })
-    $live = @($rows | Where-Object { $_.status -notin 'left', 'crashed' -and (Test-KitHolder $_) -ne $false })
-    if (-not $live.Count -and @($rows | Where-Object { $_.status -eq 'left' -and -not ($_.handoffBrief -or $_.crashed -or $_.paused -or $_.takenOverBy) }).Count) { return $true }
-    if (-not $live.Count -and $pr.completed) { $script:planStale[$id] = "$($pr.run)" }; $false }
-  if ($null -eq $script:planRecs) {
-    $script:planRecs = @(Read-KitJsonFiles (Get-KitPath launches) 'self-*.json' | Where-Object { $_.at -and ((Get-Date) - [datetime]$_.at).TotalHours -lt [double](Get-KitParam 'track.planHours') })
-    $script:planDone = @{}; $planFrom = @($script:planRecs | ForEach-Object { [datetime]$_.at } | Sort-Object)[0]   # waves written since the oldest launch
-    foreach ($wf in @(if ($planFrom) { Get-ChildItem (Get-KitPath waves) -Filter '*.json' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -ge $planFrom } })) {
-      $wr = try { Get-Content -LiteralPath $wf.FullName -Raw | ConvertFrom-Json } catch { $null }
-      foreach ($wa in @(if ($wr.agents) { (Get-KitProps $wr.agents) })) { if (@($wa.Value.done | Where-Object { $_ }).Count) { foreach ($wm in @($wa.Value.mrs)) { $script:planDone["$($wa.Name)|$(NormRef "$($wm.url)")"] = 1 } }; foreach ($dk in @((@($wa.Value.done) -join ' ') -split '[,\s]+' | Where-Object { $_ })) { $script:planDone["$($wa.Name)|$(NormTask $dk)"] = 1 } }
-    }
-  }
-  @(foreach ($pr in $script:planRecs) {
-      if ($Since -and [datetime]$pr.at -le [datetime]$Since) { continue }
-      foreach ($pa in @($pr.args.agents | Where-Object { $_.id -and $_.items })) {
-        $paT = NormTask "$(Get-KitMember $pr.areaTasks "$($pa.id)")"   # an area subtask (New-KitAreaTasks): its area counts as planned
-        if ($paT -and $paT -eq $TaskId) { if (-not @((Read-KitTracking).tasks[$TaskId].mrs | Where-Object { $script:planDone["$($pa.id)|$(NormRef $_)"] }).Count -and -not (& $areaGone $pr "$($pa.id)")) { "$($pa.id)" }; continue }   # delivered: a wave lists this area done with one of its MRs (area ids repeat across runs)
-        if (@("$($pa.items)" -split '[,\s]+' | ForEach-Object { NormTask $_ }) -contains $TaskId -and -not $script:planDone["$($pa.id)|$TaskId"] -and -not (& $areaGone $pr "$($pa.id)")) { "$($pa.id)" }
-      } }) | Select-Object -Unique
-}
 # ---- the kit origin's default branch (kitBranch, else origin/HEAD): no force push or delete, direct push on (branch.protect; never product repos)
 function Set-KitOriginProtection {
   $kit = $KitConf.Kit; $gl, $gh = $env:GITLAB_HOST, $env:GH_HOST

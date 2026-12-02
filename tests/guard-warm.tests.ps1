@@ -58,6 +58,11 @@ $dnsF = Join-Path (Kd) 'dense.py'; Set-Content $dnsF (1..500 | ForEach-Object { 
 $dnsRx = '^deny\|.*/ ~\d+ tokens \(cap .* 8000 tokens.*'; $dnsFit = '^deny\|.*Read offset 1 with limit 4\d\d or less.*'
 $dns = foreach ($c in @(@('dense', @{ file_path = $dnsF; offset = 1; limit = 500 }), @('densewhole', @{ file_path = $dnsF }), @('denseok', @{ file_path = $dnsF; offset = 1; limit = 300 }))) { "$($c[0]):$(@(& $viaClient (@{ tool_name = 'Read'; cwd = $k; tool_input = $c[1] } | ConvertTo-Json -Compress)) -join '' -replace $dnsFit, 'denyfit' -replace $dnsRx, 'deny' -replace '^$', 'ok')" }
 Expect "guard context: a dense range over the token cap denied with the limit that fits, the whole file denied, a shorter range passes ($($dns -join ' '))" (($dns -join ' ') -eq 'dense:denyfit densewhole:deny denseok:ok')
+# a range of a file over 16 MB was never sized (534d0a9b): read in chunks up to the range's end, capped the same way
+$hugeF = Join-Path (Kd) 'huge.log'; [IO.File]::WriteAllText($hugeF, ("x" * 60 + "`n") * 290000)
+$hug = foreach ($c in @(@('head', 1, 500), @('tail', 289000, 500), @('small', 289000, 40))) { "$($c[0]):$(@(& $viaClient (@{ tool_name = 'Read'; cwd = $k; tool_input = @{ file_path = $hugeF; offset = $c[1]; limit = $c[2] } } | ConvertTo-Json -Compress)) -join '' -replace $dnsFit, 'denyfit' -replace '^deny\|.*', 'deny' -replace '^$', 'ok')" }
+Remove-Item $hugeF -ErrorAction SilentlyContinue
+Expect "guard context: a >16 MB file's range over the token cap denied (head and tail), a short range passes ($($hug -join ' '))" (($hug -join ' ') -match '^head:deny\S* tail:deny\S* small:ok$')
 Remove-Item $dnsF
 # audit pick: client denies (Read size, SQL, screenshots, waits) are logged like the pwsh guard's, only with a session (a test run has none)
 $cgl = { @(Get-ChildItem (Join-Path $k '.state') -Recurse -Filter guard.jsonl -ErrorAction SilentlyContinue | Get-Content | Where-Object { $_ -match '"script":"guard_client\.mjs"' -and $_ -match '"event":"deny"' }) }

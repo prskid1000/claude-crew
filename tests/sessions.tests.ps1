@@ -76,6 +76,9 @@ function Set-TrackerKitComment { }; function Get-TrackerComments { }; function A
 $null = Invoke-Track add -Task tpl1 -Mrs 'g/web!3'; $h1 = Invoke-Track run -Detail | Out-String; $s1 = @($global:sets)
 $null = Invoke-Track add -Task tpl1 -HoldPromotion ''; $null = Invoke-Track run -Detail
 "plan:$($h1 -match 'HOLD tpl1: MRs merged, planned area\(s\) P2 not delivered' -and -not ($s1 -match 'tpl1=') -and $global:sets -contains 'tpl1=promoted')"
+$pdBefore = @(Get-KitPlannedAreas tpl1 $null -Merged) -contains 'P2'   # devy joins as devy-<area>: its left row = the area delivered
+@{ run = 'pl'; agent = 'devy-P2'; status = 'left' } | ConvertTo-Json | Set-Content (Join-Path (Get-KitPath board -Create) 'devy-p2.json')
+"devyleft:$($pdBefore -and -not (@(Get-KitPlannedAreas tpl1 $null -Merged) -contains 'P2'))"
 $global:mrReads = 0; foreach ($n in 1, 2) { $null = Test-KitStepEvidence @{ evidence = 'g/web!4' } }; "mrread:$($global:mrReads -eq 1)"
 $pf = Join-Path (Get-KitPath pauses -Create) 'pause-fin.json'; @{ at = (Get-Date).ToString('o'); run = '*'; state = 'pausing'; agents = @(); runs = @(); released = @() } | ConvertTo-Json | Set-Content $pf
 function Invoke-KitPauseLateResume { $j = Get-Content $Pf -Raw | ConvertFrom-Json; $j.released = @('late'); $j | ConvertTo-Json | Set-Content $Pf }   # a resume -Run late meanwhile
@@ -84,7 +87,7 @@ $null = Complete-KitPause $pf 0; $fin = Get-Content $pf -Raw | ConvertFrom-Json;
   $planRes = Invoke-PsTest 'plan-test' $planTest @($O)
   $null = Px $O supervise -Brief -Takeover 2>$null; $usageJob = Join-Path (TkPath $k background) 'bossy.ps1-budget-usage.json'
   Expect 'supervise: every sweep starts the usage refresh as a detached job, outside the section budget' (Test-Path -LiteralPath $usageJob)
-  Expect-Each $planRes 'sessions: # (plan: launched areas no wave delivered hold promotion, HoldPromotion '''' releases; mrread: one MR read per resume; fin: the pause finisher keeps a released run)' @('plan', 'mrread', 'fin') 8
+  Expect-Each $planRes 'sessions: # (plan: launched areas no wave delivered hold promotion, HoldPromotion '''' releases; devyleft: a left devy-<area> row delivers its area; mrread: one MR read per resume; fin: the pause finisher keeps a released run)' @('plan', 'devyleft', 'mrread', 'fin') 8
 } finally { $fp.Kill(); $mp.Kill(); Remove-Item Env:KIT_HOLDER_PID }
 # heartbeat reply (owner 2026-11-12): 1-4 action lines, never the supervise stdout (SKILL.md E1 points to HEARTBEAT_PROMPT=)
 $beatRx = 'Get-KitBeatPrompt \{ "Run & .+? supervise -AutoFix -Brief\. (.+?)" \}'
