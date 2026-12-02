@@ -616,7 +616,7 @@ function Sync-Repo([string]$e, $r, [object[]]$layers, [switch]$NoFetch, [string]
   if (-not $NoFetch) { G $d fetch -q origin $r.target | Out-Null }
   $tref = if ($Base) { $Base } else { "origin/$($r.target)" }; G $d reset -q --hard $tref | Out-Null
   $base = "$(git -C $d rev-parse HEAD)".Trim()
-  $kept = @(); $dropped = @(); $nh = NoHooksDir
+  $kept = @(); $dropped = @(); $pf = @(); $nh = NoHooksDir
   foreach ($l in $layers) {
     $sha = if ($l.sha -and $(git -C $d cat-file -e "$($l.sha)^{commit}" 2>$null; $LASTEXITCODE -eq 0)) { $l.sha } else { Resolve-Ref $d $l.branch }
     if (-not $sha) { $dropped += @{ layer = $l; why = 'branch and commit gone' }; continue }
@@ -636,10 +636,10 @@ function Sync-Repo([string]$e, $r, [object[]]$layers, [switch]$NoFetch, [string]
   foreach ($s in EnvServices $e | Where-Object { $_.prepare -and $_.repo -and (RepoOf $e $_) -eq $r.name }) {
     $sd = SvcDir $e $s; $cd = if ($KitIsWindows) { "cd /d `"$sd`"" } else { "cd `"$sd`"" }
     $swp = [Diagnostics.Stopwatch]::StartNew(); $code = Invoke-Shell "$cd && $(Expand-Placeholders ([string]$s.prepare) $e $s $sd '')" (LogFile $e "$($s.name)-build") (EnvVars $e $s) ([int](Get-KitParam 'localEnv.prepareTimeoutSec')); Add-KitParamElapsed 'localEnv.prepareTimeoutSec' $swp -Failed:([bool]$code)
-    if ($code) { Write-Warning "[$e] $($s.name) prepare failed ($(Get-ShellWhy $code)): $((@($script:ShellOut) | Select-Object -Last 2) -join ' | ')"; continue }
+    if ($code) { $pf += "$($s.name)"; Write-Warning "[$e] $($s.name) prepare failed ($(Get-ShellWhy $code)): $((@($script:ShellOut) | Select-Object -Last 2) -join ' | ')"; continue }
     if (@(git -C $d status --porcelain --untracked-files=no).Count) { G $d -c "core.hooksPath=$nh" -c user.name=localenv -c user.email=localenv@localhost commit -q -a -m "localenv prepare $($s.name) (local only)" | Out-Null }
   }
-  @{ kept = $kept; dropped = $dropped; targetSha = $base }
+  @{ kept = $kept; dropped = $dropped; targetSha = $base; prepareFailed = $pf }   # prepareFailed: lanes -Sync stores no sync key, so it runs again
 }
 # ---- shared builds: a recorded copy of the same code + build config is staged, no build (reuseBuilds: own lane; shareBuild: any)
 function Build-Repo([string]$e, [string]$rn) {
