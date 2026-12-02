@@ -52,5 +52,7 @@ while ($true) {
     foreach ($n in @($vars) + $drop) { if ($env0.ContainsKey($n)) { Set-Item "env:$n" $env0[$n] } else { Remove-Item "env:$n" -ErrorAction SilentlyContinue } }
     $wr.WriteLine($(if ($code -lt 0) { '{"reload":true}' } else { @{ code = $code; out = $out } | ConvertTo-Json -Compress }))
     if ($code -lt 0) { exit 0 }
-  } catch { exit 0 } finally { $srv.Dispose(); $srv = $nxt; $nxt = $null }
+  } catch {   # a queued caller that gave up (its plain path answered): a broken pipe, serve the next one
+    if ($_.Exception -is [IO.IOException] -or $_.Exception.InnerException -is [IO.IOException]) { continue }; exit 0
+  } finally { $srv.Dispose(); $srv = $nxt; $nxt = $null }
 }
