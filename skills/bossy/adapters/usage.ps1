@@ -1000,17 +1000,18 @@ function Resolve-KitPlanModel([string]$Model, [string]$Tool) { if ($Model -and $
 # supervise: one line while the override is live (the coordinator passes the model on every hand spawn: agent files are not dated)
 function Get-KitSuperviseFlagsModelOverride([switch]$AutoFix) {
   if ($ov = Get-KitModelOverride) { [pscustomobject]@{ level = 'INFO'; what = "model override $($ov.model) until $($ov.until.ToString('yyyy-MM-dd HH:mm zzz'))"; kind = 'MODEL OVERRIDE'
-      action = "Pass model: '$($ov.model)' on every Agent spawn and in tidy args.model; buildy / testy args, as the LAST key: config: { tiers: { fast: '$($ov.model)', balanced: '$($ov.model)', strong: '$($ov.model)' } } (their first step runs before the CONFIG line; the rest and resumes take it from that line); models.tiers stays as it is: after until it applies again (kit.local.json models.override)" } }
+      action = "Pass model: '$($ov.model)' on every Agent spawn and in tidy args.model; buildy / testy args: bossy.ps1 launch -Check -ArgsFile <args file> [-Script testy.js] writes it, as the LAST key: config: { tiers: { fast: '$($ov.model)', balanced: '$($ov.model)', strong: '$($ov.model)' } } (their first step runs before the CONFIG line; the rest and resumes take it from that line); models.tiers stays as it is: after until it applies again (kit.local.json models.override)" } }
 }
 function Get-KitBudget([string]$Tool = '', [string]$Model = '', [int]$Window = 0, [string]$Role = '') {
   $ex = (Get-Content (Join-Path $KitConf.Kit 'skills/crafty/kit.example.json') -Raw | ConvertFrom-Json).budget
   $row = { param($n) $o = Get-KitSetting "budget.defaults.$n" $null; if ($o) { $o } else { (Get-KitMember $ex.defaults $n) } }
   if (-not $Tool) { $Tool = Get-KitTool $Model }
-  $n = 'unknown'; $tok = 0; $src = ''
+  $n = 'unknown'; $tok = 0; $src = ''; $mis = ''
   if ($Tool -eq 'claude') {
     if (-not $Model) { $Model = "$env:ANTHROPIC_MODEL" }
     # budget.models [{match, row}]: first match picks the row (kit.local.json list wins over the example's)
-    $m = $Model.ToLower(); $mr = @(@(Get-KitSetting 'budget.models' $ex.models) | Where-Object { $_.match -and $m -match $_.match })[0]
+    $cm = @(@(Get-KitSetting 'budget.models' @()) | Where-Object { "$($_.row)" -notlike 'local*' }); if (-not $cm.Count) { $cm = @($ex.models) }   # local* rows: the local branch
+    $m = $Model.ToLower(); $mr = @($cm | Where-Object { $_.match -and $m -match $_.match })[0]
     $big = $mr.row -eq 'claude-1m'
     if ($mr -or $m -match 'claude|opus|sonnet|haiku') {
       if ($env:CLAUDE_CODE_DISABLE_1M_CONTEXT -eq '1') { $big = $false }
@@ -1018,8 +1019,14 @@ function Get-KitBudget([string]$Tool = '', [string]$Model = '', [int]$Window = 0
       if ($v = $env:CLAUDE_CODE_AUTO_COMPACT_WINDOW) { $tok = [int]$v; $src = 'env CLAUDE_CODE_AUTO_COMPACT_WINDOW' }
       if ($v = $env:CLAUDE_AUTOCOMPACT_PCT_OVERRIDE) { $tok = [math]::Min($tok, [int]($(if ($big) { 1e6 } else { 2e5 }) * [double]$v / 100)); $src = 'env CLAUDE_AUTOCOMPACT_PCT_OVERRIDE' }
     }
-  } elseif ($Tool -eq 'local') { $n = 'local'; $tok = [int](& $row $n).tokens   # the server's context: llama.cpp LLAMA_ARG_CTX_SIZE (-c), Ollama OLLAMA_CONTEXT_LENGTH
-    if ($Window) { $tok = $Window; $src = 'window given' } elseif ($v = $env:LLAMA_ARG_CTX_SIZE) { $tok = [int]$v; $src = 'llama n_ctx (LLAMA_ARG_CTX_SIZE)' } elseif ($v = $env:OLLAMA_CONTEXT_LENGTH) { $tok = [int]$v; $src = 'ollama OLLAMA_CONTEXT_LENGTH' } }
+  } elseif ($Tool -eq 'local') { $n = 'local'   # per model (owner 2026-12-02): budget.models [{match, row: local-<x>}] names the row holding its real context; none: `local`
+    $lm = ($Model -replace '^local/').ToLower(); if (-not $lm) { $lm = "$env:ANTHROPIC_MODEL".ToLower() }
+    $lr = if ($lm) { @(@(Get-KitSetting 'budget.models' @()) + @($ex.models) | Where-Object { "$($_.row)" -like 'local*' -and $_.match -and $lm -match $_.match -and (& $row "$($_.row)") })[0] }
+    if ($lr) { $n = "$($lr.row)" }; $tok = [int](& $row $n).tokens
+    # first: -Window, the served context (crafty.ps1 local: KIT_LOCAL_CTX), the model's row, the server's env (llama.cpp -c, Ollama), `local`
+    if ($Window) { $tok = $Window; $src = 'window given' } elseif ([int]$env:KIT_LOCAL_CTX -gt 0) { if ($lr -and $tok -ne [int]$env:KIT_LOCAL_CTX) { $mis = "CONTEXT MISMATCH: $lm serves $([int]$env:KIT_LOCAL_CTX) tokens, budget.defaults.$n.tokens says $tok -> set it to the served context (handoff follows the served one)" }
+      $tok = [int]$env:KIT_LOCAL_CTX; $src = 'served context (KIT_LOCAL_CTX)' }
+    elseif ($lr) { } elseif ($v = $env:LLAMA_ARG_CTX_SIZE) { $tok = [int]$v; $src = 'llama n_ctx (LLAMA_ARG_CTX_SIZE)' } elseif ($v = $env:OLLAMA_CONTEXT_LENGTH) { $tok = [int]$v; $src = 'ollama OLLAMA_CONTEXT_LENGTH' } }
   if (-not $tok) { $n = 'unknown'; $tok = [int](& $row $n).tokens }
   if (-not $src) { $src = (& $row $n).source }
   # handoff = whichever comes first (owner 2026-11-23): handoffAt x the tool's own cap, or the kit's budget for the role (budget.agentCap.<role>,
@@ -1030,7 +1037,7 @@ function Get-KitBudget([string]$Tool = '', [string]$Model = '', [int]$Window = 0
   $kc = if ($null -ne $rv) { [int]$rv } else { [int](Get-KitSetting 'budget.agentCap.default' $ex.agentCap.default) }
   if ($kc -gt 0 -and $kc -lt $ho) { $ho = $kc; $by = "kit budget $(if ($null -ne $rv) { $Role } else { 'default' })" }
   $ic = Get-KitInstrCap $dw
-  [pscustomobject]@{ tool = $Tool; model = $Model; row = $n; budget = $tok; handoff = $ho; capBy = $by; handoffAt = $h; design = $dw; instrCap = $ic.cap; instrWatch = $ic.watch; runStopAt = [double](Get-KitSetting 'budget.runStopAt' $ex.runStopAt); source = $src }
+  [pscustomobject]@{ tool = $Tool; model = $Model; row = $n; budget = $tok; handoff = $ho; capBy = $by; handoffAt = $h; design = $dw; instrCap = $ic.cap; instrWatch = $ic.watch; runStopAt = [double](Get-KitSetting 'budget.runStopAt' $ex.runStopAt); source = $src; mismatch = "$mis" }
 }
 # ---- handoffs: a budget handoff and its successor (board join CONTINUE, supervise HANDOFF)
 # open = no successor: none marked, no later row of that agent (not $Except) in its run, or any run for a one-per-machine agent
@@ -1114,6 +1121,19 @@ function Add-KitResumeConfig([string]$Aj, [string]$Leaf) {
   if ($i -gt 0) { try { $null = $t.Substring($i + 10, $t.Length - $i - 11) | ConvertFrom-Json -ErrorAction Stop; $t = $t.Substring(0, $i) + '}' } catch { } }
   $wc = Get-KitWorkflowConfig
   "$($t.Substring(0, $t.Length - 1)),""config"":$(ConvertTo-Json ([ordered]@{ tiers = $wc.tiers; models = $wc.models }) -Depth 5 -Compress)}"
+}
+# launch -Check (settings audit S2): a live models.override goes into the args file as its LAST key, so the first step (it runs
+# before the CONFIG line) is on the override too; no override, or args whose config.tiers name it already: untouched
+function Add-KitLaunchOverride([string]$File, [string]$Leaf = '') {
+  $ov = if ((Get-KitTool) -eq 'claude') { Get-KitModelOverride }; if (-not $ov -or -not $File -or -not (Test-Path -LiteralPath $File)) { return }
+  $raw = ([IO.File]::ReadAllText((Resolve-Path -LiteralPath $File).Path)).TrimStart([char]0xFEFF).TrimEnd("`r", "`n")
+  $la = try { $raw | ConvertFrom-Json -AsHashtable -ErrorAction Stop } catch { return }; if ($la -isnot [Collections.IDictionary]) { return }
+  if (-not $Leaf) { $Leaf = if ($la.Contains('items') -and -not $la.Contains('agents')) { 'testy.js' } else { 'buildy.js' } }
+  $ct = if ($la['config'] -is [Collections.IDictionary]) { $la['config']['tiers'] }
+  if (-not @('fast', 'balanced', 'strong' | Where-Object { "$(if ($ct -is [Collections.IDictionary]) { $ct[$_] })" -ne $ov.model }).Count) { return }
+  $new = Add-KitResumeConfig $raw $Leaf; if ($new -eq $raw) { return }
+  Write-KitAtomic $File $new
+  "MODEL OVERRIDE $($ov.model): config (tiers, models) written as the last key of $File (fnv $(Get-KitFnv $new)): launch with the file's args"
 }
 # CONFIG steps: the workflow's settings resolved at launch (steps.<wf>.*, ask.*, testing.*): _ = the base, by.<agent id> = an area's
 # differing values (agents[].kind, repos named in its paths / branch), refused = run overrides refused (STEPS REFUSED: not started)

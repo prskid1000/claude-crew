@@ -45,7 +45,7 @@ Expect "context: a shell / Read skill read = kit instructions ($($r[1]))" ($r[1]
 $bu = Invoke-PsTest ctx-budget @'
 $null = . $args[0] 6>$null; $o = { param($b) "$($b.handoff)|$($b.design)|$($b.instrCap)|$($b.capBy)" }
 & $o (Get-KitBudget -Tool local -Window 1000000 -Role devy); & $o (Get-KitBudget -Tool local -Window 200000); & $o (Get-KitBudget -Tool local -Window 32000)
-$__cfg = [pscustomobject]@{ budget = [pscustomobject]@{ agentCap = [pscustomobject]@{ devy = 400000 } } }; & $o (Get-KitBudget -Tool local -Window 1000000 -Role devy); & $o (Get-KitBudget -Tool local -Window 1000000 -Role checky)
+$__cfg = [pscustomobject]@{ budget = [pscustomobject]@{ agentCap = [pscustomobject]@{ devy = 300000 } } }; & $o (Get-KitBudget -Tool local -Window 1000000 -Role devy); & $o (Get-KitBudget -Tool local -Window 1000000 -Role checky)
 $__cfg = $null; $env:OLLAMA_CONTEXT_LENGTH = '65536'; & $o (Get-KitBudget -Tool local)
 $x = [IO.Path]::Combine($args[1], 'big.jsonl'); [IO.File]::WriteAllText($x, '{"type":"user","message":{"content":"' + ('w' * 40000) + '"}}' + "`n"); "est $((Get-KitSpend $x).spend) $((Get-KitSpend $x).estimated)"
 # the beat: a 15k start (harness + kit) at a 32k window is no handoff (kit start 12k counted, cap floor 15k); a 5k kit doc read on top is
@@ -58,8 +58,8 @@ $__cfg = $null; $env:OLLAMA_CONTEXT_LENGTH = ''; $env:LLAMA_ARG_CTX_SIZE = '1638
 '@ @($O, (Kd))
 Expect "board beat: a 15k start at a 32k window is no handoff (harness not counted); a 5k kit doc read on top -> HANDOFF over the 15k cap; at 200k (cap 50k) nothing; parse cached ($($bu[7..9] -join ' / '))" ($bu[7] -eq 'ki ' -and $bu[8] -match '^ki1 HANDOFF: kit instructions in context 1[67]\d{3} > cap 15000' -and $bu[9] -eq 'ki2 |True')
 Expect "budget: a role's 0 turns off a 300k default (800k), another role gets the default (kit budget default); llama.cpp n_ctx read ($($bu[10..12] -join ' / '))" ($bu[10] -like '800000|*' -and $bu[11] -eq '300000|200000|50000|kit budget default' -and $bu[12] -like '13107|16384|15000|local 0.8 x (llama n_ctx*')
-Expect "budget: 1M devy -> 200k (agentCap.devy), 200k -> 160k, 32k local -> 25.6k, design 32k, instruction cap floor 15k ($($bu[0..2] -join ' / '))" ($bu[0] -eq '200000|200000|50000|kit budget devy' -and $bu[1] -like '160000|200000|50000|*' -and $bu[2] -like '25600|32000|15000|*')
-Expect "budget: kit role cap 400k wins over 800k (shown: kit budget devy), another role keeps 800k; Ollama's context length read ($($bu[3..5] -join ' / '))" ($bu[3] -eq '400000|200000|50000|kit budget devy' -and $bu[4] -like '800000|*' -and $bu[5] -like '52429|65536|24576|local 0.8 x (ollama OLLAMA_CONTEXT_LENGTH)')
+Expect "budget: 1M devy -> 400k (agentCap.default, every role), 200k -> 160k, 32k local -> 25.6k, design 32k, instruction cap floor 15k ($($bu[0..2] -join ' / '))" ($bu[0] -eq '400000|200000|50000|kit budget default' -and $bu[1] -like '160000|200000|50000|*' -and $bu[2] -like '25600|32000|15000|*')
+Expect "budget: a role cap 300k wins over 800k (shown: kit budget devy), another role gets the 400k default; Ollama's context length read ($($bu[3..5] -join ' / '))" ($bu[3] -eq '300000|200000|50000|kit budget devy' -and $bu[4] -eq '400000|200000|50000|kit budget default' -and $bu[5] -like '52429|65536|24576|local 0.8 x (ollama OLLAMA_CONTEXT_LENGTH)')
 Expect "spend: a transcript without usage fields (a local model) is estimated from its text, bytes / 4 ($($bu[6]))" ($bu[6] -match '^est 100\d\d True$')
 
 # Get-KitUsage walks the transcripts (tests: KIT_TRANSCRIPTS), steps carry the summary; the day rows the mix; usage -Context text + JSON

@@ -4,6 +4,7 @@ settings one", facets and a control per type).
   python -X utf8 skills/bossy/kitbag.py settings list [--where <facet>=<v>,<v>]... [--q "<words>"] [--group <g>] [--changed] [--kind <k>] [--repo <r>] [--json]
   python -X utf8 skills/bossy/kitbag.py settings facets [--json]   # counts per facet; dead (unread params) and duplicate (two registries) candidates
   python -X utf8 skills/bossy/kitbag.py settings explain <key> [--kind k] [--repo r] [--json]   # each layer's value and the winner (any config key)
+  python -X utf8 skills/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
   python -X utf8 skills/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--layer personal|machine|org] [--decision <id>] [--why "<text>"]
   python -X utf8 skills/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--layer personal|machine|org] [--why "<text>"]
   python -X utf8 skills/bossy/kitbag.py settings dash --json     # the dashboard's Settings data: rows, facets, controls, the page's edit token, edit statuses
@@ -27,7 +28,7 @@ Access) or the Downloads folder (supervise.downloadsDir; no API), the fallback; 
 the owner's click (via ui), deletes the file and keeps a status per key (.state edits.json, with the key); a bad file moves to
 settings-inbox/rejected with a WATCH.
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L36 catalog · L325 rows · L463 check · L523 write · L661 edits
+Sections: L37 catalog · L335 audit · L428 rows · L566 check · L626 write · L764 edits
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -295,6 +296,15 @@ def meta_problems(kit):
 def lint_hook(k, problems, flags):
     for p in meta_problems(k.dir):
         problems.append(('STEP-META', STEPS_JSON, p))
+    found, und = settings_check(k.dir)
+    base = facet_rules(k.dir).get('undeclared')
+    if '--ratchet' in flags and base is not None and len(und) < int(base):   # the count may only fall
+        p = osp.join(k.dir, STEPS_JSON)
+        t = re.sub(r'("undeclared":\s*)\d+', lambda m: m.group(1) + str(len(und)), read(p), count=1)
+        with open(p, 'w', encoding='utf-8', newline='') as fh:
+            fh.write(t)
+        print(f'kitbag lint --ratchet: {STEPS_JSON} _facets.undeclared {base} -> {len(und)}')
+    problems.extend(found)
 
 
 _CAND = {}
@@ -320,6 +330,99 @@ def candidates(kit=None):
             dup[key] = srcs
     _CAND[kit] = (dead, dup)
     return _CAND[kit]
+
+
+# ---- audit: settings check (settings audit 2026-12-02): layer files vs known keys, code reads vs known keys, the one layer reader
+LAYER_READERS = ('skills/crafty/lib.ps1', 'skills/crafty/kit-config.mjs', 'skills/bossy/kitbag.py')   # the three resolvers, one per language
+LAYER_OPEN = re.compile(r'''Join-Path[^\n]*?kit\.local\.json['"]|(?:osp\.join\(|os\.path\.join\(|\bjoin\()[^\n)]*kit\.local\.json''')   # the file's path built in code
+KEY_READS = (re.compile(r'''Get-Kit(?:Setting|Param|Value)\s+['"]([A-Za-z]\w*(?:\.\w+)+)['"]'''), re.compile(r'''\b(?:kit_param|kitParam|kitPin)\(\s*(?:\w+,\s*)?['"]([A-Za-z]\w*(?:\.\w+)+)['"]'''),
+             re.compile(r'''\b(?:cfg_at|at)\(\s*[\w.()]+,\s*['"]([A-Za-z]\w*(?:\.\w+)+)['"]'''))
+
+
+def known_keys(kit=None):
+    """(catalog, names): names = catalog keys, kit.example.json sample paths and the `_doc` row names (a parent or a child of one is known too)."""
+    kit = kit or KIT_DIR
+    cat, ex = catalog(kit), load_json(osp.join(kit, EXAMPLE_JSON))[0] or {}
+    names = set(cat) | {p for p in key_paths({k: v for k, v in ex.items() if not k.startswith('_')}) if '._' not in p}
+    names |= {n.strip('` ') for row in (ex.get('_doc') or {}) for n in re.split(r',\s*', row) if n.strip('` ') and not n.startswith('_')}
+    return cat, names
+
+
+def is_known(key, names):
+    """A known key, a section holding known keys, an entry under a known key (a map, a documented section) or a USER_MAPS section."""
+    if key in names or any(n.startswith(key + '.') for n in names) or any(key == m or key.startswith(m + '.') for m in USER_MAPS):
+        return True
+    return any(key.startswith(n + '.') and not any(m.startswith(n + '.') for m in names) for n in names)   # under a leaf (a map, a documented key), not a section
+
+
+def unknown_key(key, kit=None, names=None, code=None):
+    """None for a real setting, else its nearest known key ('' = none): not known, and its last word in no tracked code (a read through a section object)."""
+    kit = kit or KIT_DIR
+    names = names if names is not None else known_keys(kit)[1]
+    if is_known(key, names):
+        return None
+    code = code if code is not None else '\n'.join(read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.ps1', '.py', '.mjs', '.js')) and not f.startswith('tests/'))
+    return None if re.search(r'''['".]''' + re.escape(key.rsplit('.', 1)[-1]) + r'\b', code) else nearest_key(key, names)
+
+
+def _dist(a, b, cap=2):
+    """Edit distance, cut off above cap."""
+    if abs(len(a) - len(b)) > cap:
+        return cap + 1
+    row = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        prev, row[0] = row[0], i
+        for j, cb in enumerate(b, 1):
+            prev, row[j] = row[j], min(row[j] + 1, row[j - 1] + 1, prev + (ca != cb))
+    return row[-1]
+
+
+def nearest_key(key, names):
+    """The known key within 2 edits of `key` (same depth), else ''."""
+    best = min(((_dist(key, n), n) for n in names if n.count('.') == key.count('.')), default=(9, ''))
+    return best[1] if best[0] <= 2 else ''
+
+
+def code_reads(kit, files=None):
+    """{dotted key: first file:line} of every literal settings read in tracked code (tests read made-up keys)."""
+    out = {}
+    for f in files if files is not None else tracked(kit):
+        if not f.endswith(('.ps1', '.py', '.mjs', '.js')) or f.startswith('tests/'):
+            continue
+        for ln, line in enumerate(read(osp.join(kit, f)).split('\n'), 1):
+            for rx in KEY_READS:
+                for key in rx.findall(line):
+                    out.setdefault(key, f'{f}:{ln}')
+    return out
+
+
+def settings_check(kit=None, files=None):
+    """[(code, where, what)]: SET-LAYER a file besides the three resolvers opens kit.local.json to read settings (org / personal values
+    are lost there; a writer or a path print says `layer-ok: <why>` on the line); SET-MISSPELT a layer file's key within 2 edits of a
+    known one; SET-UNDECLARED code reads a key no catalog, sample or `_doc` row names (counted against _facets.undeclared)."""
+    kit = kit or KIT_DIR
+    cat, names = known_keys(kit)
+    out = []
+    for f in files if files is not None else tracked(kit):
+        if f in LAYER_READERS or f.startswith('tests/') or not f.endswith(('.ps1', '.py', '.mjs', '.js')):
+            continue
+        for ln, line in enumerate(read(osp.join(kit, f)).split('\n'), 1):
+            if LAYER_OPEN.search(line) and 'layer-ok:' not in line:
+                out.append(('SET-LAYER', f'{f}:{ln}', 'reads kit.local.json itself: org and personal layer values are ignored here -> the merged config '
+                            '(lib.ps1 Get-KitSetting, kit-config.mjs kitConfig, kitbag.py resolve_config(config_layers(kit))); a writer: `layer-ok: <why>` on the line'))
+    code = '\n'.join(read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.ps1', '.py', '.mjs', '.js')) and not f.startswith('tests/'))
+    for layer, vals in config_layers(kit):
+        for p in key_paths({k: v for k, v in vals.items() if not k.startswith('_')}):
+            near = None if '._' in p else unknown_key(p, kit, names, code)
+            if near:
+                out.append(('SET-MISSPELT', f'{layer} layer {p}', f'not a setting, nearest: {near} -> rename it (kitbag.py settings explain {near})'))
+    user = lambda k: any(k == m or k.startswith(m + '.') for m in USER_MAPS)   # strict: a catalog key, its section, a map entry
+    und = {k: w for k, w in code_reads(kit, files).items() if not (k in cat or user(k) or map_entry(k, cat) or any(c.startswith(k + '.') for c in cat))}
+    base = facet_rules(kit).get('undeclared')
+    if base is not None and len(und) > int(base):
+        out.append(('SET-UNDECLARED', min(und.values()), f'{len(und)} setting(s) read by code outside the catalog (no registry row, no kit.example.json sample; '
+                    f'baseline {base}): {", ".join(sorted(und)[:8])}{" ..." if len(und) > 8 else ""} -> a sample or a registry row (kitbag.py settings check lists all)'))
+    return out, und
 
 
 # ---- rows: each key's value through the layers, its facets, state, control and save layer (dashboard + settings list)
@@ -940,7 +1043,20 @@ def cmd_settings(argv):
         print(f'dead candidates ({len(dead)}; no tracked code names them; list, never delete): ' + (', '.join(sorted(dead)) or 'none'))
         print(f'duplicate candidates ({len(dup)}; a default in two registries): ' + (', '.join(f'{k} ({", ".join(f"{n} {json.dumps(d)}" for n, d in v)})' for k, v in sorted(dup.items())) or 'none'))
         return 0
+    if verb == 'check':
+        found, und = settings_check()
+        if '--json' in rest:
+            print(json.dumps({'problems': [{'code': c, 'where': w, 'problem': m} for c, w, m in found], 'undeclared': und, 'baseline': facet_rules().get('undeclared')}, indent=1))
+        else:
+            for c, w, m in found:
+                print(f'{c} {w}: {m}')
+            print(f'settings check: {len(found)} problem(s); {len(und)} key(s) read outside the catalog (baseline {facet_rules().get("undeclared")}): ' + ', '.join(f'{k} ({w})' for k, w in sorted(und.items())))
+        return 1 if found else 0
     if verb == 'explain' and pos:
+        near = unknown_key(pos[0]) if all(cfg_at(v, pos[0]) is None for _, v in config_layers(KIT_DIR)) else None
+        if near is not None:
+            print(f'{pos[0]}: not a setting, nearest: {near or "none"}', file=sys.stderr)
+            return 2
         if '--json' in rest and pos[0] not in steps_registry():
             print(json.dumps(settings_explain(pos[0], KIT_DIR), indent=1))
             return 0

@@ -29,8 +29,8 @@
  python -X utf8 devtools.py keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L48 config · L104 run · L192 tracker · L382 process · L611 git host · L684 scope · L791 MR · L1019 merge · L1354 docs ·
-  L1595 publish · L2169 render · L2824 spec · L3373 plugins · L3387 selftest · L4133 CLI
+Sections: L48 config · L87 run · L175 tracker · L365 process · L594 git host · L667 scope · L774 MR · L1002 merge · L1337 docs ·
+  L1578 publish · L2152 render · L2807 spec · L3356 plugins · L3370 selftest · L4116 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 CLIs: shutil.which.
@@ -45,25 +45,8 @@ sys.path.insert(0, os.path.join(KIT_DIR, 'skills', 'bossy'))
 from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, step, plugin, resolve_config, config_layers, run as kit_run, param_obs   # shared
 
 
-# ---- config: kit.local.json (a kit worktree reads the main clone's), report adapters, plugin verbs
-def _cfg_file():
-    own = os.path.join(KIT, 'kit.local.json')
-    if os.path.exists(own):
-        return own
-    try:   # linked kit worktree: the main clone's
-        cd = subprocess.run(['git', '-C', KIT, 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True,
-             text=True, encoding='utf-8', timeout=10).stdout.strip()
-        alt = os.path.join(os.path.dirname(cd), 'skills', 'crafty', 'kit.local.json') if cd else ''
-        return alt if alt and os.path.exists(alt) else own
-    except Exception:
-        return own
-
-
-try:
-    CFG = json.load(open(_cfg_file(), encoding='utf-8'))
-except Exception:
-    CFG = {}
-CFG = resolve_config([x if x[0] != 'machine' else ('machine', CFG) for x in config_layers(KIT_DIR)])   # org < personal < this (SETUP.md "Org layer")
+# ---- config: the settings layers (a kit worktree reads the main clone's), report adapters, plugin verbs
+CFG = resolve_config(config_layers(KIT_DIR))   # org < personal < machine (SETUP.md "Org layer")
 try:   # vocab.json: the built-in vocabulary lib.ps1 reads too (statuses, tracker vendors, testing docs)
     VOCAB = json.load(open(os.path.join(KIT, 'vocab.json'), encoding='utf-8'))
 except Exception:

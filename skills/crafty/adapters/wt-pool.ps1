@@ -9,7 +9,7 @@ Inputs: kit.local.json pool.size (10), pool.names, repos[].poolSize. State: <run
 Dot-sourced by lib.ps1 (adapters/*.ps1); the Invoke-Wt* verbs run inside crafty.ps1 Invoke-Wt (its parameters and helpers).
 Also the sweep of worktrees and local branches (crafty.ps1 wt remove, sweep, cleanup; from crafty.ps1: its token cap).
 Exit codes: 0 ok · 1 problem (no slot within -WaitMinutes, a branch another agent holds, git failed) · 2 usage.
-Sections: L15 worktrees · L222 names · L315 slots · L412 lease · L544 release · L594 lanes · L770 sync · L886 pool · L929 sweep
+Sections: L15 worktrees · L222 names · L315 slots · L412 lease · L555 release · L605 lanes · L781 sync · L897 pool · L940 sweep
 #>
 #Requires -Version 7
 # ---- worktrees: helpers of crafty.ps1 wt (Invoke-Wt, sweep); Get-WtDirty runs inside Invoke-Wt (its Meta)
@@ -410,6 +410,17 @@ function Get-KitSlotForeign([string]$Dir, [string]$Agent) {
 function Assert-KitSlotOwn([string]$Dir, [string]$Agent, [string]$Verb) { if ($sfWhy = Get-KitSlotForeign $Dir $Agent) { [Console]::Error.WriteLine("$Verb refused: $sfWhy"); exit 1 } }
 function Test-KitSlotDir([string]$Dir) { $gf = Join-Path $Dir '.git'; if (-not (Test-Path -LiteralPath $gf -PathType Leaf)) { return $false }; $gd = ("$(Get-Content -LiteralPath $gf -TotalCount 1)" -replace '^gitdir:\s*').Trim(); [bool]($gd -and (Test-Path -LiteralPath (Join-Path $gd 'claude-slot'))) }
 # ---- lease: wt lease
+# a task its run's launch brief names (the owner asked for it: launch records' areaTasks, 14 days) whose fresh prior check found only
+# like-titled tasks: the -Override reason (logged), else '' (2026-12-02: title scores 0.67 and 1.0 alone refused a lease for different
+# asks, one merged, one another person's); a branch, MR or commit of other work still stops
+function Get-KitPriorNamedOverride([string]$Task) {
+  $np = if ($Task) { (Read-KitState (Get-KitTaskFile $Task)).prior }; $nf = @($np.found | Where-Object { $_ -and $_.kind -notin '', 'doc', 'qa' })
+  if (-not $nf.Count -or @($nf | Where-Object { $_.kind -ne 'task' }).Count -or -not $np.at -or ((Get-Date) - [datetime]$np.at).TotalHours -ge [double](Get-KitParam 'prior.validHours')) { return '' }
+  foreach ($nl in @(Get-ChildItem -LiteralPath (Get-KitPath launches) -Filter '*.json' -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddDays(-14) })) {
+    $na = try { (Get-Content -LiteralPath $nl.FullName -Raw | ConvertFrom-Json).areaTasks } catch { $null }
+    if ($na -and @((Get-KitProps $na).Value | ForEach-Object { "$_" }) -contains $Task) { return "launch-named ${Task}: only like-titled tasks ($(@($nf | ForEach-Object { "$($_.ref)" }) -join ', '))" } }
+  ''
+}
 function Invoke-WtLease {   # a free slot of the repo's pool on -Branch (fair queue when all are leased); created lazily up to the pool size
   # defaults (retro 2205, 11 usage errors): -Agent = the -Session board row or KIT_AGENT; -Repo / -Branch = the linked worktree at -Dir or cwd
   if (-not $Agent) { $Agent = "$($script:KitWho.agent)" }
@@ -436,7 +447,7 @@ function Invoke-WtLease {   # a free slot of the repo's pool on -Branch (fair qu
   git -C $Repo show-ref --verify --quiet "refs/heads/$Branch"; $localBranch = -not $LASTEXITCODE
   if (-not $localBranch -and -not $remoteBranch) {   # a new branch: wt new's prior-work gate
     $tk = if ($Task) { $Task } elseif (($rx = Get-KitTaskTagRx) -and $Branch -match $rx) { $Matches.id }
-    Assert-KitPrior $tk $Repo "wt lease $Branch" $Override $Branch
+    Assert-KitPrior $tk $Repo "wt lease $Branch" $(if ($Override) { $Override } else { Get-KitPriorNamedOverride $tk }) $Branch
     if ($tk) { Update-KitTaskIndex $tk { param($x) if ($x.prior) { $x.prior.claimed = @(@($x.prior.claimed) + $Branch | Where-Object { $_ } | Select-Object -Unique) } } }
   }
   $sdir = Get-KitPath wt-slots -Create; $wdir = Join-Path $sdir 'wait'; New-Item -ItemType Directory -Force $wdir | Out-Null

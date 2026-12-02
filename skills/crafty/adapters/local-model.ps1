@@ -27,7 +27,7 @@ token (env:<VAR> | secret:<name>; never printed), defaultModel, forbiddenModels,
 default), overflow, maxConcurrent, needGB, probeSec, queueMinutes }
 (docs/reference/configuration.md). Lease state: video.ps1 Get-KitLocalAiState local-model. Outputs: text, JSON with -Json.
 Exit codes: 0 ok · 1 refused (forbidden model, RAM, server down, model not served, client missing) · 2 usage · 3 no seat, run: fall back to the cloud · 4 run: MISMATCH (job file differs from -Fnv) · else the client's (its 1-3 as 11-13).
-Sections: L33 config · L145 checks · L177 verb
+Sections: L33 config · L145 checks · L190 verb
 #>
 #Requires -Version 7
 # ---- config: models.mode, models.local, the token, each client's env and arguments
@@ -161,6 +161,19 @@ function Get-KitLocalModelServed($Cfg, [string]$Token) {
   catch { [pscustomobject]@{ up = $false; ids = @(); error = "$($_.Exception.Message)" -replace '\s+', ' ' } }
   Add-KitParamElapsed 'models.local.probeSec' $swm -Failed:(-not $served.up); $served
 }
+# a model's served context in tokens (0: the server does not say): /v1/models/active while that model is loaded, its /v1/models
+# item (or the item's meta), llama.cpp /props; the start hands it to the session as KIT_LOCAL_CTX (usage.ps1 Get-KitBudget)
+function Get-KitLocalModelCtx($Cfg, [string]$Token, [string]$Model) {
+  $hd = @{}; if ($Token) { $hd.Authorization = "Bearer $Token"; $hd['x-api-key'] = $Token }
+  $pick = { param($po) foreach ($pf in 'ctx_size', 'n_ctx', 'context_length') { $pv = Get-KitMember $po $pf; if ("$pv" -match '^\d+$' -and [int]$pv -gt 0) { return [int]$pv } }; 0 }
+  foreach ($pp in '/v1/models/active', '/v1/models', '/props') {
+    $pr = try { Invoke-RestMethod -Uri "$($Cfg.baseUrl)$pp" -Headers $hd -TimeoutSec ([int](Get-KitParam 'models.local.probeSec')) -ErrorAction Stop } catch { continue }
+    $pc = if ($pp -like '*active') { if (-not $Model -or "$($pr.active_model)" -eq $Model) { & $pick $pr } }
+      elseif ($pp -eq '/props') { & $pick $pr.default_generation_settings }
+      else { $pi = @(@($pr.data) | Where-Object { $_ -and "$($_.id)" -eq $Model })[0]; if ($pi) { $pm = & $pick $pi; if ($pm) { $pm } else { & $pick $pi.meta } } }
+    if ($pc) { return [int]$pc } }
+  0
+}
 function Test-KitLocalModelForbidden($Cfg, [string]$Id) { [bool]@($Cfg.forbidden | Where-Object { $Id -like $_ }).Count }
 # supervise and the dashboard Machine row: $null while the mode is cloud and nothing holds a seat
 function Get-KitLocalModelSeats {
@@ -270,6 +283,7 @@ if ($mdl -and $mdl -notin $sv.ids) { Stop-KitVerb "REFUSED: model $mdl is not se
 if (-not $mdl -and @($sv.ids).Count -ne $okIds.Count) {   # no id named: a one-model server would answer with the forbidden one
   if ($cfg.defaultModel -and $cfg.defaultModel -in $okIds) { $mdl = $cfg.defaultModel; $envMap.ANTHROPIC_MODEL = $mdl }
   else { Stop-KitVerb "REFUSED: $($cfg.baseUrl) serves a forbidden model ($((@($sv.ids) | Where-Object { $_ -notin $okIds }) -join ', ')): pass -Model <an allowed id> or set models.local.defaultModel" 1 } }
+if (($sctx = Get-KitLocalModelCtx $cfg $tok $mdl)) { $envMap.KIT_LOCAL_CTX = "$sctx" }   # budgets follow the served context; board join flags a declared row that differs
 $over = $headless -and (Get-KitModelMode) -eq 'mixed' -and $cfg.overflow -eq 'cloud'
 $wait = if ($WaitMinutes -ge 0) { $WaitMinutes } elseif ($over) { 0 } else { [double](Get-KitParam 'models.local.queueMinutes') }
 $swq = [Diagnostics.Stopwatch]::StartNew(); $seat = Use-KitLocalAi 'local-model' -Agent $Agent -Session $Session -WaitMinutes $wait -Max $cfg.maxConcurrent

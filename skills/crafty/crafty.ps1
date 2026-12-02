@@ -112,7 +112,7 @@ switch ($Action) {
       throw "$path exists (branch $(git -C $path branch --show-current 2>$null), last commit $(git -C $path log -1 --format=%cr 2>$null), holder: $(if ($bh) { $bh -join ', ' } else { 'none on the board' })): resume there (wt status -Dir $path), pick another -Name, or with no holder: wt remove -Dir $path"
     }
     $tk = if ($Task) { $Task } elseif (($rx = Get-KitTaskTagRx) -and $Branch -match $rx) { $Matches.id }   # check before create (crafty.ps1 prior)
-    try { Assert-KitPrior $tk $Repo "wt new $Branch" $Override $Branch } catch {
+    try { Assert-KitPrior $tk $Repo "wt new $Branch" $(if ($Override) { $Override } else { Get-KitPriorNamedOverride $tk }) $Branch } catch {
       $priorWhy = "$($_.Exception.Message)"; $wtCmd = "crafty.ps1 wt new -Repo '$Repo' -Target $Target -Name $Name$(if ($Task) { " -Task $Task" })"
       $reuseBr = @(if ($priorWhy -match 'already exists') { (Read-KitState (Get-KitTaskFile $tk)).prior.found | Where-Object { $_.kind -eq 'branch' -and ($_.repo -split '[\\/]')[-1] -eq ($Repo -split '[\\/]')[-1] } | ForEach-Object { "$($_.ref)" -replace '^origin/' } | Select-Object -Unique })
       throw (@($priorWhy) + @($reuseBr | ForEach-Object { "  reuse: $wtCmd -Branch $_" }) + @(if ($priorWhy -match 'already exists') { "  new work on purpose: $wtCmd -Branch $Branch -Override '<why>'" }) -join "`n")
@@ -1128,7 +1128,7 @@ try { $in = $stdin | ConvertFrom-Json -ErrorAction Stop } catch {
 $cmd = if ($in.tool_input.command) { [string]$in.tool_input.command } else { '' }; $cmdIn = $cmd   # as sent: rewrites start from it
 $K = $PSScriptRoot
 $script:GuardWin = if ($env:KIT_GUARD_OS) { $env:KIT_GUARD_OS -eq 'windows' } else { $KitIsWindows }   # Git Bash / cmd.exe rules; KIT_GUARD_OS: tests
-try { $kc = Read-KitText (Join-Path $K 'kit.local.json') | ConvertFrom-Json } catch {}
+$kc = $__cfg   # the merged layers (lib.ps1): org and personal guard / repos values count
 $protectedRx = Get-KitProtectedBranches -Rx -Any '\S+'
 
 function Deny($why) {

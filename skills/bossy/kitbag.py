@@ -28,7 +28,7 @@ a non-kit dir).
 
 Sections: L44 coverage · L62 paths · L159 state · L207 the one name normaliser (owner 2026-11-25) · L386 kitlog · L515 load ·
   L1086 lint · L1513 lint command · L1828 audit · L1981 registry · L2042 runOn · L2101 tools · L2189 parity · L2902 arch lint ·
-  L3229 prose · L3338 code · L3531 sections · L3663 budget · L3684 migrate · L3893 plugins · L4062 state lint · L4250 main
+  L3229 prose · L3336 code · L3528 sections · L3660 budget · L3681 migrate · L3894 plugins · L4063 state lint · L4251 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -629,7 +629,7 @@ def read_rows(k, sizes):
     return rows
 # token budgets (UTF-8 bytes / 4), docs/reference/extending.md; skill = its always-part (budget.instructions.skillAlways): the rest in references
 BUDGETS = {'always': 3500, 'skill': 3000, 'agent': 2400, 'rule': 900, 'template': 2600, 'templates': 4000, 'doc': 7000, 'lessons': 30000,
-  'workflow': 17000, 'ps1': 58000, 'py': 77000, 'mjs': 8000, 'json': 7000, 'config': 11000, 'tests': 16000, 'desc': 22500}   # desc: settings.desc.json measured 20.3k + 10% (2026-12-02); tests 9000 -> 16000: split areas merged back (owner 2026-11-27); config +5% (retro 1549: 3-6 lint rounds per new key), +100 models.mode / models.local (2026-11-27), +925 models.runOn: every run unit listed; workflow +500: settings read at launch (owner 2026-12-01 configurable steps)
+  'workflow': 17000, 'ps1': 58000, 'py': 77000, 'mjs': 8000, 'json': 7000, 'config': 11100, 'tests': 16000, 'desc': 22500}   # desc: settings.desc.json measured 20.3k + 10% (2026-12-02); tests 9000 -> 16000: split areas merged back (owner 2026-11-27); config +5% (retro 1549: 3-6 lint rounds per new key), +100 models.mode / models.local (2026-11-27), +100 models.override + local-<x> budget rows (2026-12-02), +925 models.runOn: every run unit listed; workflow +500: settings read at launch (owner 2026-12-01 configurable steps)
 
 BUNDLE_SRC = re.compile(r'workflows/([\w-]+)/p\d+-[^/]+\.js$')   # a workflow's source module; kitbag.py bundle joins them into workflows/<name>.js
 
@@ -3305,8 +3305,7 @@ def prose_check(kind, text, spec, banned):
             elif u == 'ch':
                 for i, l in enumerate(ls, 1):
                     if len(l) > n and not l.lstrip().startswith('|') and not re.search(r'https?://', l) and not re.fullmatch(r'\s*(?:\*\*[^*]+\*\*\s*)?`[^`]+`\s*', l):   # a lone command cannot wrap
-                        out.append(f'{name}: line {i} is {len(l)} chars (max {n}): {l[:60]}...')
-                        break
+                        out.append(f'{name}: line {i} is {len(l)} chars (max {n}): {l[:60]}...')   # every one: a fix per run cost 9 runs (2026-12-02)
             elif u == 'sw':
                 prose = re.sub(r'(?m)^\s*\|.*$', '', txt)
                 cells = [re.sub(r'!?\[[^\]]*\]\([^)]*\)|\bfile:|`[^`]*`|<br>', ' ', c) for l in txt.split('\n') if l.lstrip().startswith('|')
@@ -3314,7 +3313,6 @@ def prose_check(kind, text, spec, banned):
                 for s in re.split(r'(?<=[.!?])\s+|\n', prose) + [x for c in cells for x in re.split(r'(?<=[.!?])\s+', c)]:
                     if words(s) > n:
                         out.append(f'{name}: a sentence of {words(s)} words (max {n}): {s.strip()[:60]}...')
-                        break
     out += section_gaps(spec, secs)
     for r in spec['required']:
         rx = commit_rx() if r == 'conv' else (locale_terms().get(r) or REQ_RX.get(r))
@@ -3373,7 +3371,6 @@ def code_findings(kind, text, target=None):
         codey = CODE_LINE.match(sp) or re.search(r'[;{}=$]|^\s*(?:&|pwsh|python|node|git|npm|npx|curl|java|mvn|gradle|docker)\b', sp)   # a quoted sentence is no code
         if (len(sp) > 80 and codey) or (val == 'none' and CODE_LINE.match(sp)):
             out.append(f'code {val} ({where}): inline `{sp[:40]}`: {f"{len(sp)} chars (names, one-line commands <= 80)" if len(sp) > 80 else "a statement, not a name"}: {hint}')
-            break
     return out
 
 def prose_fit(kind, text, kit=None):
@@ -3814,7 +3811,7 @@ def cmd_migrate(a):
 # Changed defaults: a kit.local.json older than a version gets, once, the value that reproduced the old default for each key it
 # does not set; a new one (setup -WriteLocal: kit.example.json) starts at CONFIG_VERSION. Only kit-shaped rows ship here; an org's
 # own old values (hosts, branch names, stack, tracker patterns) go in the git-ignored LEGACY_LOCAL next to kit.local.json.
-CONFIG_VERSION = 4
+CONFIG_VERSION = 5
 # legacy-defaults:start
 LEGACY_DEFAULTS = {   # version -> {dotted key -> the default before it} (docs/reference/configuration.md has today's)
     2: {
@@ -3833,6 +3830,10 @@ LEGACY_DEFAULTS = {   # version -> {dotted key -> the default before it} (docs/r
     4: {
         'budget.agentCap.devy': 0,
     },
+    5: {   # owner 2026-12-02: cloud handoff 400k for every role
+        'budget.agentCap.default': 0,
+        'budget.agentCap.devy': 200000,
+    },
 }
 # legacy-defaults:end
 LEGACY_LOCAL = 'migrate.legacy.local.json'   # {"<version>": {"<dotted key>": value}}: merged over LEGACY_DEFAULTS
@@ -3845,8 +3846,8 @@ def legacy_rows(path, since):
         return f'{LEGACY_LOCAL} unreadable', []
     for ver in sorted({int(v) for v in list(LEGACY_DEFAULTS) + [x for x in extra if str(x).isdigit()]}):
         if since < ver <= CONFIG_VERSION:
-            rows.update(LEGACY_DEFAULTS.get(ver) or {})
-            rows.update(extra.get(str(ver)) if isinstance(extra.get(str(ver)), dict) else {})
+            for k, v in {**(LEGACY_DEFAULTS.get(ver) or {}), **(extra.get(str(ver)) if isinstance(extra.get(str(ver)), dict) else {})}.items():
+                rows.setdefault(k, v)   # a key two versions changed: the oldest default is the file's
     return None, list(rows.items())
 
 def migrate_config(path):

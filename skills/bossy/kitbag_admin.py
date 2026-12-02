@@ -496,7 +496,7 @@ def cmd_recover(kit, fix):
             out('WARN', 'RECOVER-HALF', br, f'local kit branch with {n} commit(s) not on origin/main and no worktree', 'merge it, or list it for the lead (never delete unmerged work)')
     # tracked files that must stay local
     rc, ig, _ = git(kit, 'ls-files', '-ci', '--exclude-standard')
-    cfg, _ = load_json(osp.join(kit, 'skills/crafty/kit.local.json'))
+    cfg = local_config(kit, 'kit.local.json')
     lo = [p.replace('\\', '/').strip('/') for p in ((cfg or {}).get('localOnly') or [])]
     bad = sorted(set([f for f in ig.splitlines() if f] + [f for f in tracked(kit) if '.local.' in osp.basename(f) or any(f == p or f.startswith(p + '/') for p in lo)]))
     for f in bad:
@@ -751,7 +751,7 @@ def script_config_keys(kit, files):
         if not f.endswith(('.ps1', '.py')) or f.endswith('kitbag.py') or f.startswith('tests/'):   # tests read made-up keys
             continue
         text = read(osp.join(kit, f))
-        use = pats if re.search(r"""Join-Path[^\n]*kit\.local\.json['"]""", text) else pats[:3]   # $cfg.<key> only where kit.local.json is loaded
+        use = pats if re.search(r"""Join-Path[^\n]*kit\.local\.json['"]""", text) else pats[:3]   # $cfg.<key> only where kit.local.json is loaded (layer-ok: a pattern)
         # CFG / $cfg bound to one section (CFG = ....get('media'), $cfg = Get-KitSetting 'tests.e2e'): its reads are that section's sub-keys
         py_root = re.search(r"""^CFG\s*=.*\.get\(\s*['"](\w+)['"]\s*\)""", text, re.M)
         ps_root = re.search(r"\$cfg\s*=\s*Get-Kit(?:Setting|Value)\s+'([\w.]+)'", text)

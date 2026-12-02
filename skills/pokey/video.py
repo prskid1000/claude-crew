@@ -60,20 +60,11 @@ def load_json(p, d=None):
     except (OSError, ValueError):
         return d
 
-def local_config_file():
-    f = osp.join(KIT, 'skills', 'crafty', 'kit.local.json')
-    if osp.isfile(f):
-        return f
-    try:   # a kit worktree reads the main clone's local config (as lib.ps1)
-        cd = subprocess.run(['git', '-C', KIT, 'rev-parse', '--path-format=absolute', '--git-common-dir'], capture_output=True, text=True, timeout=10).stdout.strip()
-        alt = osp.join(osp.dirname(cd), 'skills', 'crafty', 'kit.local.json') if cd else ''
-        return alt if alt and osp.isfile(alt) else f
-    except (OSError, subprocess.SubprocessError):
-        return f
-
-CFG = merge(DEFAULTS, (load_json(local_config_file(), {}) or {}).get('media') or {})
-if os.environ.get('KIT_MEDIA_CONFIG'):   # a JSON file with a media object on top (tests, a one-off run)
-    CFG = merge(CFG, load_json(os.environ['KIT_MEDIA_CONFIG'], {}) or {})
+def kit_config(kit=None):
+    """The merged settings, org < personal < machine (kitbag.py config_layers; a worktree reads the main clone's files)."""
+    sys.path.insert(0, osp.join(KIT, 'skills', 'bossy'))
+    from kitbag import config_layers, resolve_config
+    return resolve_config(config_layers(kit or KIT))
 
 def model_override(models, now=None):
     """models.override {model, until} while live (usage.ps1 Get-KitModelOverride; KIT_NOW: the tests' clock), else ''."""
@@ -87,8 +78,17 @@ def model_override(models, now=None):
         return ''
     return str(ov.get('model') or '').strip() if at < end else ''
 
-if model_override((load_json(local_config_file(), {}) or {}).get('models')):   # segment vidys follow the owner's dated override
-    CFG['vidy']['model'] = model_override((load_json(local_config_file(), {}) or {}).get('models'))
+def media_config(kit=None):
+    """`media` of every layer over DEFAULTS; KIT_MEDIA_CONFIG (a JSON file: tests, a one-off run) on top; a live models.override names vidy's model."""
+    conf = kit_config(kit)
+    cfg = merge(DEFAULTS, conf.get('media') or {})
+    if os.environ.get('KIT_MEDIA_CONFIG'):
+        cfg = merge(cfg, load_json(os.environ['KIT_MEDIA_CONFIG'], {}) or {})
+    if model_override(conf.get('models')):   # segment vidys follow the owner's dated override
+        cfg['vidy'] = dict(cfg['vidy'], model=model_override(conf.get('models')))
+    return cfg
+
+CFG = media_config()
 
 def cache_root():
     sys.path.insert(0, osp.join(KIT, 'skills', 'bossy'))

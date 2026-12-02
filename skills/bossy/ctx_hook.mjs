@@ -7,7 +7,7 @@
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync, openSync, readSync, fstatSync, closeSync, statSync, unlinkSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { kitParam } from '../crafty/kit-config.mjs'
+import { kitConfig, kitParam } from '../crafty/kit-config.mjs'
 
 // ---- context: helpers, a transcript and its last call's context
 const here = dirname(fileURLToPath(import.meta.url)), kit = resolve(here, '..', '..')
@@ -82,14 +82,14 @@ const out = []
 const emit = () => { if (out.length) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: out.join('\n') } })); process.exit(0) }
 try {
   const j = JSON.parse(readFileSync(0, 'utf8')), tf = transcriptOf(j); if (!tf || !existsSync(tf)) process.exit(0)
-  const ex = json(join(kit, 'skills/crafty/kit.example.json')) || {}, loc = json(join(kit, 'skills/crafty/kit.local.json')) || {}
+  const ex = json(join(kit, 'skills/crafty/kit.example.json')) || {}
   const rtv = process.env.CLAUDE_RUNTIME || ex._paths.runtimeDir   // lib.ps1 Get-KitRuntime: kit-relative; '<kit name>/..' workspace-relative
   const rt = resolve(rtv.split(/[\\/]/)[0] === basename(kit) ? dirname(kit) : kit, rtv)
   try { const board = join(rt, ex._paths.runtime.board), row = rowOf(tf, board)
     if (row) { out.push(...inboxLines(row, board)); const pl = pauseLine(row, join(kit, ex._paths.stateDir, ex._paths.durable.pauses)); if (pl) out.push(pl) } } catch { }
   const ctx = contextOf(tf); if (!ctx) emit()
   const param = (k) => kitParam(kit, k)
-  const win = Number(at(loc, 'budget.window') || at(ex, 'budget.window') || 0), first = Math.round(param('budget.reviewAt') * win), every = param('budget.reviewEvery')
+  const win = Number(at(kitConfig(kit), 'budget.window') || at(ex, 'budget.window') || 0), first = Math.round(param('budget.reviewAt') * win), every = param('budget.reviewEvery')
   if (first <= 0 || every <= 0 || ctx < first) emit()
   const th = first + every * Math.floor((ctx - first) / every), key = basename(tf).replace(/\.jsonl?$/i, '')
   const cache = join(rt, ex._paths.runtime.cache, 'ctx-checks'), cf = join(cache, `${key.replace(/[^\w.-]/g, '_')}.json`)

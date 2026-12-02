@@ -27,13 +27,13 @@ Expect 'findings validate: id, unverified Critical and a missing in-scope field 
 $out = & $py -X utf8 $DT findings summary $f --sources 'code' 2>&1 | Out-String
 $md = Join-Path (Kd) 'notif-summary.md'
 Expect 'findings summary: <module>-summary.md with the Critical / High table' ($LASTEXITCODE -eq 0 -and (Test-Path $md) -and (Get-Content $md -Raw) -match '## Critical / High')
-# ---- report-gdocs
+# ---- report-gdocs (report_gdocs.py: _share retries a 5xx)
 New-Item -ItemType Directory -Force (Join-Path $k 'skills/crafty/adapters') | Out-Null
 Copy-Item @(foreach ($rn in 'gdocs', 'confluence', 'notion', 'pdf') { Join-Path (Split-Path $PSScriptRoot) "skills/crafty/adapters/report_$rn.py" }) (Join-Path $k 'skills/crafty/adapters')
 New-Item -ItemType Directory -Force (Join-Path $k 'skills/pokey/adapters') | Out-Null
 Copy-Item (Join-Path (Split-Path $PSScriptRoot) 'skills/pokey/adapters/report-html.ps1') (Join-Path $k 'skills/pokey/adapters') -Force
 $out = & $py -X utf8 (Join-Path $k 'skills/crafty/devtools.py') selftest 2>&1 | Out-String
-Expect 'devtools selftest with the gdocs adapter: share modes, unshared refused, an earlier link updated in place (a timeout retried once), env runs filling the human doc rows (a later NOT TESTED keeps a PASS), Drive evidence' ($LASTEXITCODE -eq 0 -and @([regex]::Matches($out, '(?m)^PASS gdocs')).Count -eq 7)
+Expect 'devtools selftest with the gdocs adapter: share modes, unshared refused, an earlier link updated in place (a timeout retried once), a 500 share retried, env runs filling the human doc rows (a later NOT TESTED keeps a PASS), Drive evidence' ($LASTEXITCODE -eq 0 -and @([regex]::Matches($out, '(?m)^PASS gdocs')).Count -eq 8)
 Expect 'devtools selftest, confluence and command evidence (recorded replies, no account): page + multipart attachments, reused page; command store via reports.evidenceCommand' (
   $out -match '(?m)^PASS confluence evidence: ' -and $out -match '(?m)^PASS report command: evidence ' -and $out -notmatch '(?m)^FAIL')
 Expect 'devtools selftest, native evidence and tags (parity): notion File Upload API (recorded replies, no account), kept evidence for markdown / html / pdf, command {tags}; native tags: markdown front matter, html meta, pdf /Keywords, notion database Tags; notion 429 retried once' (

@@ -132,7 +132,7 @@ Expect "budget: a row per devy phase (code, local, ship); START-BUDGET per phase
 $kxj = Join-Path $kc 'skills/crafty/kit.example.json'; $kxKeep = [IO.File]::ReadAllText($kxj)
 foreach ($kxPad in 0, 46000) { if ($kxPad) { [IO.File]::WriteAllText($kxj, ('{"_pad": "' + ('#' * [math]::Max(0, $kxPad - [Text.Encoding]::UTF8.GetByteCount($kxKeep) - 12)) + '", ' + $kxKeep.Substring($kxKeep.IndexOf('{') + 1))) }; Set-Variable "kxl$kxPad" (& $py -X utf8 $KT2 lint --no-flow 2>&1 | Out-String) }
 [IO.File]::WriteAllText($kxj, $kxKeep)
-Expect 'budget: kit.example.json has its own config cap (11000), not the json one (7000): the file as shipped passes, padded past 11000 flags' ($kxl0 -notmatch 'kit\.example\.json: \d+ tokens \(cap' -and $kxl46000 -match 'kit\.example\.json: \d+ tokens \(cap 11000\)')
+Expect 'budget: kit.example.json has its own config cap (11100), not the json one (7000): the file as shipped passes, padded past 11100 flags' ($kxl0 -notmatch 'kit\.example\.json: \d+ tokens \(cap' -and $kxl46000 -match 'kit\.example\.json: \d+ tokens \(cap 11100\)')
 # migrate: the retired install blocks leave .git/info/exclude; a listed file git no longer tracks goes, tracked and localOnly ones
 # stay; the use stamps and the config key named after the marker go; a second run prints nothing (words built: no retired word here)
 $mgw = 'go' + 'ody'; $mgKey = 'go' + 'odies'; $mgx = git -C $kc rev-parse --path-format=absolute --git-path info/exclude
@@ -153,14 +153,15 @@ $mgf = Join-Path $kc 'skills/crafty/kit.local.json'; $mgn = Join-Path (Split-Pat
 $mg4 = & $py -X utf8 $KT2 migrate 2>&1 | Out-String; $mc4 = Get-Content $mgf -Raw | ConvertFrom-Json; $mg5 = & $py -X utf8 $KT2 migrate 2>&1 | Out-String
 & $J @{ localOnly = @('notes') } $mgf; $null = & $py -X utf8 $KT2 migrate 2>&1; $mc6 = Get-Content $mgf -Raw | ConvertFrom-Json
 & $J @{ configVersion = 2; localOnly = @('notes') } $mgf; $null = & $py -X utf8 $KT2 migrate 2>&1; $mc7 = Get-Content $mgf -Raw | ConvertFrom-Json
-& $J @{ configVersion = 4; localOnly = @('notes') } $mgf; $mg8 = & $py -X utf8 $KT2 migrate 2>&1 | Out-String
+& $J @{ configVersion = 4; localOnly = @('notes') } $mgf; $null = & $py -X utf8 $KT2 migrate 2>&1; $mcA = Get-Content $mgf -Raw | ConvertFrom-Json   # v5 (2026-12-02): cloud handoff 400k
+& $J @{ configVersion = 5; localOnly = @('notes') } $mgf; $mg8 = & $py -X utf8 $KT2 migrate 2>&1 | Out-String
 # an org's own old values: the git-ignored migrate.legacy.local.json beside kit.local.json, merged per version
 & $J @{ localOnly = @('notes') } $mgf; & $J @{ '2' = @{ 'qa.newDefectIdRx' = '^Z\d' } } (Join-Path (Split-Path $mgf) 'migrate.legacy.local.json'); $null = & $py -X utf8 $KT2 migrate 2>&1; $mc9 = Get-Content $mgf -Raw | ConvertFrom-Json
 Remove-Item (Join-Path (Split-Path $mgf) 'migrate.legacy.local.json')
 $mgOrg = @('gitHost', 'gitHostType', 'protectedBranchesBase', 'tracker', 'qa', 'devices', 'storage', 'migrations', 'masking', 'localEnv', 'reports', 'cleanup') | Where-Object { $mc6.PSObject.Properties[$_] }
-Expect "kitbag migrate: an old config gets only kit-shaped old defaults per version (own values kept), once; an empty one nothing org-shaped ($($mgOrg -join ','))" ($mc4.configVersion -eq 4 -and
+Expect "kitbag migrate: an old config gets only kit-shaped old defaults per version (own values kept), once; an empty one nothing org-shaped ($($mgOrg -join ','))" ($mc4.configVersion -eq 5 -and $mcA.budget.agentCap.devy -eq 200000 -and $mcA.budget.agentCap.default -eq 0 -and
   $mc4.process.gates.merge -eq 'builtin:testingDocs' -and $mc4.deploy.productionPattern -eq '(?i)live' -and $mc4.deploy.ssh.manager -eq 'systemd' -and -not $mc4.localEnv.defaults.tenants.model -and $mc4.localEnv.defaults.tenants.schema -eq 'adm' -and "$($mc4.localEnv.defaults.tenants.idColumns)" -eq 'org' -and -not $mc4.gitHostType -and
-  $mg4 -match '"process\.gates" set to the pre-4 default' -and $mc7.budget.agentCap.devy -eq 0 -and -not $mg5.Trim() -and -not $mgOrg -and $mc6.tests.fallbackRunner -eq 'spec' -and
+  $mg4 -match '"process\.gates" set to the pre-5 default' -and $mc7.budget.agentCap.devy -eq 0 -and -not $mg5.Trim() -and -not $mgOrg -and $mc6.tests.fallbackRunner -eq 'spec' -and
   -not $mc7.process -and $mc7.tests.fallbackRunner -eq 'spec' -and $mc7.build.mavenOffline -eq $true -and -not $mg8.Trim() -and $mc9.qa.newDefectIdRx -eq '^Z\d' -and -not $mc9.qa.lanes)
 Remove-Item (Split-Path $kc) -Recurse -Force -ErrorAction SilentlyContinue
 # section maps: lint SECTION-MAP / SECTION-UNMAPPED, audit SECTION-BIG, sections --fix

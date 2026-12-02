@@ -7,6 +7,7 @@ Usage: pwsh -NoProfile -File tests/tracker-adapters-2.tests.ps1 [-Kit <kit>] (te
 param([string]$Kit = (Split-Path $PSScriptRoot))
 Set-Item Env:CLAUDE_RUNTIME ($trRt = Join-Path ([IO.Path]::GetTempPath()) "kit-tr2-rt-$PID")   # own cache
 . (Join-Path $Kit 'skills/crafty/lib.ps1')
+$script:KitPathMap.stateDir = "$($script:KitPathMap.runtimeDir)/tmp/kit-tr2-state-$PID"; $trState = Join-Path $script:KitRoot $script:KitPathMap.stateDir   # never the kit's own .state
 foreach ($a in 'tracker-linear', 'tracker-youtrack', 'tracker-azure') { . (Join-Path $Kit "skills/crafty/adapters/$a.ps1") }
 $global:log = [Collections.Generic.List[string]]::new(); $global:failed = 0
 $__cfg = '{"tracker":{"org":"acme","project":"Shop"}}' | ConvertFrom-Json
@@ -145,5 +146,5 @@ $pRes = ($pd | ForEach-Object { "$($_.tag)=$($_.result)" }) -join ','; $aRes = (
 $pass = $pRes -match '^old one=would delete,used=skipped \(in use\),flaky=skipped \(count failed' -and $dDel -eq 0 -and $aRes -eq 'old one=deleted,missing=not in space' -and @($global:http -match 'tags%5B%5D=old%20one&').Count -ge 2 -and
   @($global:http -match '^DELETE').Count -eq 1 -and @($global:http -match '^DELETE https://api.clickup.com/api/v2/space/S1/tag/old%20one ').Count -eq 1 -and @($global:http -match 'include_closed=true&subtasks=true&archived=true').Count -ge 2; if (-not $pass) { $global:failed++ }
 "$(if ($pass) { 'PASS' } else { 'FAIL' }) tracker clickup tags prune: dry run deletes nothing; a tag on any task (archived too) or a failed count is skipped; -Name prunes only those ($pRes | $aRes)"
-Remove-Item $trRt -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item $trRt, $trState -Recurse -Force -ErrorAction SilentlyContinue
 exit [int]($global:failed -gt 0)

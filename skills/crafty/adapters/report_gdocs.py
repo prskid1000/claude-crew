@@ -2,8 +2,8 @@
 """Report adapter gdocs: reports.type gdocs = a Google Doc through the gws CLI (Markdown converted to HTML first), shared per
 reports.share (anyone (default) | domain:<domain> | none); evidence = a Drive folder (reports.driveParent / driveParent), one
 image src per file. Loaded by devtools.py from skills/crafty/adapters/."""
-import json, os, re, sys
-# Sections: L11 drive · L50 publish · L85 selftest
+import json, os, re, sys, time
+# Sections: L11 drive · L60 publish · L95 selftest
 
 dt = None   # devtools.py, set by register
 
@@ -17,12 +17,22 @@ def gws(*args, params=None, body=None, upload=None, sec=None):
     return dt._json(dt._run(cmd + ['--upload', os.path.basename(upload)] if upload else cmd, cwd=upload and os.path.dirname(os.path.abspath(upload)), **({'sec': sec} if sec else {})))
 
 
+SHARE_WAITS = (0, 2, 6)   # seconds before each share try: a Google 5xx / rate limit passes on a retry (2026-12-02: a 500 left a folder unshared)
+
+
 def _share(fid, what, warn=False):
     s = str(dt.RCFG.get('share') or 'anyone')   # anyone | domain:<domain> | none
-    p = s != 'none' and gws('drive', 'permissions', 'create', params={'fileId': fid, 'supportsAllDrives': True},
-                body={'type': 'domain', 'role': 'reader', 'domain': s[7:]} if s[:7] == 'domain:' else {'type': 'anyone', 'role': 'reader'})
-    if p is not False and not (isinstance(p, dict) and p.get('id')):
-        m = f'{what} was uploaded but not shared ({s}): {str(p)[:300]} - share it by hand or fix gws auth'
+    if s == 'none':
+        return
+    par, body = {'fileId': fid, 'supportsAllDrives': True}, {'type': 'domain', 'role': 'reader', 'domain': s[7:]} if s[:7] == 'domain:' else {'type': 'anyone', 'role': 'reader'}
+    for wait in SHARE_WAITS:
+        time.sleep(wait)
+        p = gws('drive', 'permissions', 'create', params=par, body=body)
+        if (isinstance(p, dict) and p.get('id')) or not re.search(r'(?i)\b(5\d\d|429)\b|backendError|internal|rateLimit|timed? ?out', str(p)):
+            break
+    if not (isinstance(p, dict) and p.get('id')):
+        m = (f"{what} was uploaded but not shared ({s}): {str(p)[:300]} - share again: gws drive permissions create --params '{json.dumps(par)}' "
+             f"--json '{json.dumps(body)}' (or by hand; a 401 / 403: fix gws auth)")
         if not warn:
             raise SystemExit(m)
         print('warning: ' + m, file=sys.stderr)
@@ -108,7 +118,13 @@ def selftest(expect, tmp, md):
         try:
             dt.make_doc('t', md); expect('gdocs: an unshared doc is refused', False)
         except SystemExit as e:
-            expect('gdocs: an unshared doc is refused', 'not shared' in str(e))
+            expect('gdocs: an unshared doc is refused, one try (no retry on a permission error), the re-share command printed',
+                   'not shared' in str(e) and 'share again: gws drive permissions create --params' in str(e) and len([a for a, k in calls if 'permissions' in a]) == 1)
+        global SHARE_WAITS
+        keep, SHARE_WAITS, tries = SHARE_WAITS, (0, 0, 0), []   # a Google 500 twice, then ok: shared on the third try
+        use({}, lambda a: FILE if 'files' in a else (tries.append(1) or ({'error': {'code': 500, 'message': 'Internal Error'}} if len(tries) < 3 else {'id': 'anyoneWithLink'})))
+        u5 = dt.make_doc('t', md); SHARE_WAITS = keep
+        expect('gdocs: a share that fails with a 500 is retried with backoff until it passes', len(tries) == 3 and u5.startswith('https://docs.google.com/'))
         tmd = os.path.join(tmp, 'tbl.md')
         with open(tmd, 'w', encoding='utf-8') as fh:
             fh.write('# T\n| # | Steps | Expected |\n|---|---|---|\n| T1 | open | shown |\n')
