@@ -8,8 +8,8 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L15 builds · L59 supervise · L392 shells · L578 page · L1075 release · L1121 lines · L1148 cleanup · L1216 launch ·
-  L1268 pause · L1413 heartbeat · L1429 sessions · L1488 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L15 builds · L59 supervise · L394 shells · L580 page · L1077 release · L1123 lines · L1150 cleanup · L1219 launch ·
+  L1271 pause · L1416 heartbeat · L1432 sessions · L1491 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -151,7 +151,9 @@ function Get-KitSuperviseGuardResources([switch]$AutoFix) {
   $hist = try { Get-Content -ErrorAction Stop (Join-Path $ledger 'history.json') -Raw | ConvertFrom-Json -AsHashtable } catch { @{} }
   $bLog = @(Read-KitLog builds $now.AddHours(-(Get-KitParam 'supervise.windowHours'))); $bph = [int](Get-KitParam 'gate.buildsPerHour')
   $bOwn = @(Get-KitBuildsByOwner @($bLog | Where-Object { $_.event -eq 'end' -and $_.at -and [datetime]$_.at -ge $now.AddHours(-1) }))
-  foreach ($bo in $bOwn) { Add-KitParamObs 'gate.buildsPerHour' $bo.n }   # every builder's last hour, under the cap too
+  $hEnd = $now.Date.AddHours($now.Hour); $hKey = $hEnd.ToString('yyyyMMddHH')   # one sample per builder per finished clock hour, whatever the sweep count; under the cap too
+  if ($state -isnot [hashtable] -or $state.buildsObsHour -ne $hKey) { if ($state -is [hashtable]) { $state.buildsObsHour = $hKey }
+    foreach ($bo in @(Get-KitBuildsByOwner @($bLog | Where-Object { $_.event -eq 'end' -and $_.at -and [datetime]$_.at -ge $hEnd.AddHours(-1) -and [datetime]$_.at -lt $hEnd }))) { Add-KitParamObs 'gate.buildsPerHour' $bo.n } }
   foreach ($bo in @($bOwn | Where-Object { $bph -gt 0 -and $_.n -gt $bph })) {
     $sent = if ($AutoFix) { try { Send-KitBuildsRule $bo.name $bo.n $bph $now } catch { } }
     [pscustomobject]@{ level = 'WATCH'; what = "builds: $($bo.name) ran $($bo.n) gated builds ($($bo.min) build-min, $($bo.failed) failed) in the last hour, over gate.buildsPerHour $bph"; kind = 'BUILDS'; who = $bo.name
@@ -1196,14 +1198,15 @@ function Invoke-KitCleanupLocks {
 # until it fits; still over (all of it fresh) = a line in the cleanup report, so growth never stays silent
 function Invoke-KitCleanupAgentDirs {
   $capB = [double](Get-KitParam 'cleanup.agentDirMaxMB') * 1MB
-  $sizeOf = { param($p) [long](@(Get-ChildItem -LiteralPath $p -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum) }
+  $sizeOf = { param($p) [long](@(Get-ChildItem -LiteralPath $p -Recurse -File -Force -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum) }; [long]$peakB = 0
   foreach ($ad in @(Get-ChildItem -LiteralPath (Get-KitPath agents) -Directory -Force -ErrorAction SilentlyContinue)) {
     $parts = @(Get-ChildItem -LiteralPath $ad.FullName -Force -ErrorAction SilentlyContinue | ForEach-Object { [pscustomobject]@{ item = $_; size = $(if ($_.PSIsContainer) { & $sizeOf $_.FullName } else { $_.Length }) } })
-    $total = [long](@($parts | Measure-Object size -Sum).Sum); if (-not $DryRun) { Add-KitParamObs 'cleanup.agentDirMaxMB' ($total / 1MB) }   # every folder, before pruning
+    $total = [long](@($parts | Measure-Object size -Sum).Sum); $peakB = [math]::Max($peakB, $total)   # the run's largest folder, before pruning
     if ($total -le $capB) { continue }
     foreach ($pt in @($parts | Sort-Object { $_.item.LastWriteTime })) { if ($total -le $capB) { break }; if (Old $pt.item 24) { Gone $pt.item.FullName "agent folder over $([int]($capB / 1MB)) MB"; $total -= $pt.size } }
     if (-not $DryRun -and $total -gt $capB) { [void]$actions.Add([pscustomobject]@{ mb = 0; why = "OVER CAP agent folder $([int]($total / 1MB)) MB > $([int]($capB / 1MB)) MB, all of it written in the last 24 h"; path = $ad.FullName }) }
   }
+  if (-not $DryRun -and $peakB) { Add-KitParamObs 'cleanup.agentDirMaxMB' ($peakB / 1MB) }   # one sample a run: tiny folders never drown the peak
 }
 # task files named by a CLI flag (.state/tasks/--help.json: a verb's flag taken as the task id; lib.ps1 now refuses such ids)
 function Invoke-KitCleanupTaskFiles {

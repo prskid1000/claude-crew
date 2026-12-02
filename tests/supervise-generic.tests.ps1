@@ -172,7 +172,7 @@ Invoke-KitCleanupAgentDirs
 "cap:$(-not (Test-Path "$ab/old1.bin") -and -not (Test-Path "$ab/old2.bin") -and (Test-Path "$ab/new1.bin") -and (Test-Path "$af/a.bin") -and (Test-Path "$af/b.bin"))"
 "overcap:$(@($actions | Where-Object { $_.why -match '^OVER CAP' -and $_.path -eq $af }).Count -eq 1 -and @($actions | Where-Object { $_.why -match '^OVER CAP' }).Count -eq 1)"
 $aObs = @(Read-KitLog params (Get-Date).AddHours(-1) | Where-Object { $_.key -eq 'cleanup.agentDirMaxMB' } | ForEach-Object { [math]::Round([double]$_.v, 1) })
-"agentobs:$($aObs -contains 2.1 -and $aObs -contains 1.4)"   # every folder's size before pruning (big 2.05 MB, fresh 1.37 MB)
+"agentobs:$(($aObs -join ',') -eq '2.1')"   # one sample a run: the largest folder before pruning (big 2.05 MB; fresh 1.37 MB not logged)
 '@
 Expect-Each (Invoke-PsTest 'waste' $wst @($O)) 'waste audit: #' @('qafiles', 'backoff', 'wake', 'loglines', 'cap', 'overcap', 'agentobs') -Show 8
 # waste guards: per-beat API budget (WATCH names the caller), idle holders (any leased kind quiet 3x idle.graceMinutes = WATCH)
@@ -251,9 +251,10 @@ $bpo = & { . $O; $n = (Get-Date).Date.AddHours(12); $dd = Join-Path (Get-KitPath
     @(1..12 | ForEach-Object { @{ at = $n.AddMinutes(-2 * $_).ToString('o'); event = 'end'; kind = 'other'; owner = 'test:T1'; project = 'kit/work/qa-seats'; sec = 0; waitSec = 0; code = 0 } })
   $bl | ForEach-Object { $_ | ConvertTo-Json -Compress } | Set-Content (Join-Path $dd 'builds.jsonl')
   $g = Get-KitGateStats $n @(); $h = Format-KitSuperviseHtml ([pscustomobject]@{ at = $n.ToString('o'); mem = @{ TotalGB = 16; AvailGB = 8 }; stats = [pscustomobject]@{ gate = $g; keepFree = 2 } })
-  $now = $n; $script:mem = @{ AvailGB = 8; TotalGB = 16 }; $fl = @(Get-KitSuperviseGuardResources | Where-Object { $_.kind -eq 'BUILDS' -and "$($_.what)" -match 'gated builds' })
+  $now = $n; $script:mem = @{ AvailGB = 8; TotalGB = 16 }; $state = @{}; $fl = @(Get-KitSuperviseGuardResources | Where-Object { $_.kind -eq 'BUILDS' -and "$($_.what)" -match 'gated builds' })
+  $null = Get-KitSuperviseGuardResources   # a second sweep in the same hour: no second sample
   "$(@($g.owners | ForEach-Object { "$($_.name)=$($_.n)/$($_.min)/$($_.failed)" }) -join ',')|$($h -match ">w1</span></span></span><span[^>]+>(<i[^>]*>[^<]*</i>)+</span><span class='gc' data-mv=b>10</span><span class='gc' data-mv=b>20</span><span class=gc data-mv=b><span class='chip s-stuck'>2<")|$($fl.Count)|$($fl[0].who)|$(@(Read-KitLog params (Get-Date).AddHours(-1) | Where-Object { $_.key -eq 'gate.buildsPerHour' } | ForEach-Object { [int]$_.v } | Sort-Object) -join ',')" }
-Expect "kind row: owner, today / min / failed; no QA seats; over gate.buildsPerHour (8) -> one WATCH; every builder's hour observed, under the cap too ($bpo)" ($bpo -eq 'w1=10/20/2,w2=1/1/0|True|1|w1|1,10')
+Expect "kind row: owner, today / min / failed; no QA seats; over gate.buildsPerHour (8) -> one WATCH; every builder's finished hour observed once, under the cap too ($bpo)" ($bpo -eq 'w1=10/20/2,w2=1/1/0|True|1|w1|1,10')
 # flags table (D4/D7, owner 2026-11-19): ACT first, a repeat (same level, kind, problem) one row with its count and both owners; auto-fixes and notes one folded row
 $ftb = & { . $O; $h = Format-KitSuperviseHtml ([pscustomobject]@{ at = '2026-01-02T10:00:00'; flags = @(@{ level = 'WATCH'; kind = 'SHELL'; who = 'a1'; problem = 'pid 4 quiet 30 min'; action = 'end it' }, @{ level = 'WATCH'; kind = 'SHELL'; who = 'a2'; problem = 'pid 9 quiet 31 min' }, @{ level = 'ACT'; what = 'DISK D: low' }, @{ level = 'INFO'; what = 'auto-fixed: killed shell 7' }) })
   "$($h.IndexOf("<tr class='f fr ACT'>") -lt $h.IndexOf("<tr class='f fr WATCH'>")) $(([regex]::Matches($h, "<tr class='f fr WATCH'>")).Count) $($h -match "title='seen 2 times this sweep'>x2</span></td><td>SHELL</td><td>a1, a2</td>") $($h -match 'data-tg=fx-rows aria-expanded=false>1 auto-fixed this sweep</button></td></tr></tbody><tbody id=fx-rows hidden>')" }

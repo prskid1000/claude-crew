@@ -2,10 +2,10 @@
 // (~0.1 s, no pwsh start); no server, busy, a reload or any error -> this call runs crafty.ps1 guard as before (same answer),
 // and a server is started for the next call. Usage: node <kit>/skills/crafty/guard_client.mjs < hook input. Exit codes: the guard's
 // (0 its answer · 2 blocked); a guard crash (any other exit, non-JSON stdout, no pwsh, node error) = 2, fail-closed (K67), logged as
-// guard event crash; no answer before the hook timeout = blocked (retry the call; a warm server answers), logged as event timeout. KIT_GUARD_TIMEOUT_MS: tests only.
+// guard event crash; no answer before the hook timeout = blocked (retry the call; a warm server answers), logged as event timeout. KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only.
 // Not caught here: node missing or this file broken (the hook exits 1 / 127: pre-commit runs node --check on it).
 // KIT_GUARD_WARM=0: always the plain pwsh path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
-// Sections: L26 crash · L58 plain · L98 warm · L117 context · L196 idle
+// Sections: L26 crash · L58 plain · L98 warm · L117 context · L197 idle
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, unlinkSync } from 'node:fs'
@@ -160,7 +160,8 @@ function readRule(ti, who = '') {
   try { const st = statSync(f); if (!st.isFile()) return
     if (!ranged) { bytes = st.size; kb = Math.round(st.size / 1024); if (!(maxKB && kb > maxKB)) for (const b of readFileSync(f)) if (b === 10) lines++ }   // size first: a huge log is never read here
     else { let n = 1, by = 0, lb = 0, seen = 0, done = false; const fd = openSync(f, 'r'), buf = Buffer.alloc(1 << 20)   // 1 MB chunks: any file size, read only up to the range's end
-      try { for (let got; !done && seen < 64 * 1024 * 1024 && (got = readSync(fd, buf, 0, buf.length, null)) > 0; seen += got) for (let i = 0; i < got; i++) { const b = buf[i]
+      const scanMax = (Number(process.env.KIT_GUARD_SCAN_MB) || 64) * 1024 * 1024   // KIT_GUARD_SCAN_MB: tests only
+      try { for (let got; !done && seen < scanMax && (got = readSync(fd, buf, 0, buf.length, null)) > 0; seen += got) for (let i = 0; i < got; i++) { const b = buf[i]
         if (n >= from) { lb++; if (b === 10) { lines++; by += Math.min(lb, 2000); lb = 0 } } if (b === 10 && ++n >= upto) { done = true; break } } } finally { closeSync(fd) }
       // a range (offset 1, limit 700 passed the cap): its own lines and bytes (the tool cuts a line at 2000); past 64 MB scanned: sized by the mean line seen
       if (!done && seen < st.size) { lines = upto - from; by = Math.round(lines * Math.min(seen / n, 2000)); lb = 0 }   // a >16 MB file's range was never sized (534d0a9b)
