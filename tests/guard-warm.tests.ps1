@@ -55,9 +55,9 @@ $cx = foreach ($c in @(@('big', 'Read', @{ file_path = $big }), @('wide', 'Read'
 Expect "guard context: big / wide whole-file Reads, a 700-line range and wide or unbounded SQL denied, ranges, small files, LIMIT, SELECT * LIMIT <= 10, wrapped aggregates pass ($($cx -join ' '))" (($cx -join ' ') -eq 'big:deny wide:deny range:ok bigrange:deny tail:ok widerange:ok zero:deny strtail:ok crlf:deny small:ok star:ok star50:deny agg:ok subq:deny cast:deny nolim:deny over:deny lim:ok count:ok grp:deny show:ok exists:ok cte:ok tick:ok inner:deny pdf:ok')
 # supervise ACT 2026-12-02: a range under 600 lines and 32 KB of dense code still sized over usage.context.bigResultTokens (8000) is denied too
 $dnsF = Join-Path (Kd) 'dense.py'; Set-Content $dnsF (1..500 | ForEach-Object { "x$_ = '$('y' * 50)'" })
-$dnsRx = '^deny\|.*/ ~\d+ tokens \(cap .* 8000 tokens.*'
-$dns = foreach ($c in @(@('dense', @{ file_path = $dnsF; offset = 1; limit = 500 }), @('denseok', @{ file_path = $dnsF; offset = 1; limit = 300 }))) { "$($c[0]):$(@(& $viaClient (@{ tool_name = 'Read'; cwd = $k; tool_input = $c[1] } | ConvertTo-Json -Compress)) -join '' -replace $dnsRx, 'deny' -replace '^$', 'ok')" }
-Expect "guard context: a dense range over the token cap denied (its ~tokens and the cap named), a shorter range passes ($($dns -join ' '))" (($dns -join ' ') -eq 'dense:deny denseok:ok')
+$dnsRx = '^deny\|.*/ ~\d+ tokens \(cap .* 8000 tokens.*'; $dnsFit = '^deny\|.*Read offset 1 with limit 4\d\d or less.*'
+$dns = foreach ($c in @(@('dense', @{ file_path = $dnsF; offset = 1; limit = 500 }), @('densewhole', @{ file_path = $dnsF }), @('denseok', @{ file_path = $dnsF; offset = 1; limit = 300 }))) { "$($c[0]):$(@(& $viaClient (@{ tool_name = 'Read'; cwd = $k; tool_input = $c[1] } | ConvertTo-Json -Compress)) -join '' -replace $dnsFit, 'denyfit' -replace $dnsRx, 'deny' -replace '^$', 'ok')" }
+Expect "guard context: a dense range over the token cap denied with the limit that fits, the whole file denied, a shorter range passes ($($dns -join ' '))" (($dns -join ' ') -eq 'dense:denyfit densewhole:deny denseok:ok')
 Remove-Item $dnsF
 # audit pick: client denies (Read size, SQL, screenshots, waits) are logged like the pwsh guard's, only with a session (a test run has none)
 $cgl = { @(Get-ChildItem (Join-Path $k '.state') -Recurse -Filter guard.jsonl -ErrorAction SilentlyContinue | Get-Content | Where-Object { $_ -match '"script":"guard_client\.mjs"' -and $_ -match '"event":"deny"' }) }
