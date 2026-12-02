@@ -141,9 +141,13 @@ $sum = @(@(Invoke-Deploy request -Mrs 'api!2' -Run w9 -Json) -join "`n" | Conver
 $rp = @(Get-KitValue 'repos' @()); $two = @([pscustomobject]@{ name = 'api'; checkout = $rp[0].checkout; deploys = @($rp[0].deploys[0], [pscustomobject]@{ target = 'stage'; ssh = @{ host = 'h' } }) })
 $gone = @([pscustomobject]@{ name = 'api'; checkout = 'Z:/no-such-checkout'; deploys = $rp[0].deploys })
 "degrade:$((Get-DeployedByAncestry @('api!1') $two @('stage')).Count -eq 0 -and (Get-DeployedByAncestry @('api!1') $gone @('stage')).Count -eq 0 -and (Get-DeployedByAncestry @('api!1') $rp @('stage') 14 (Get-Date).AddSeconds(-1)).Count -eq 0)"
+# no -Until: a third of deploy.planTimeoutSec (deploy.ancestryBudgetSec was read only there, never learned: removed)
+$ancUntil = @((Get-Command Get-DeployedByAncestry).ScriptBlock.Ast.Parameters) | Where-Object { $_.Name.VariablePath.UserPath -eq 'Until' }
+$ancRx = 'deploy\.planTimeoutSec.{0,4}/ 3'; $ancOk = "$($ancUntil.DefaultValue)" -match $ancRx -and $null -eq (Get-KitParamSpec 'deploy.ancestryBudgetSec')
+"until:$ancOk"
 '@
 $res = Invoke-PsTest 'deploy-ancestry' $ua @($O, $fa, $c1, $c2, (Join-Path (Kd) 'asked.txt'))
-Expect-Each $res 'deploy plan: an MR in the last green deploy job is not probed; the request is recorded before the probe; another deploy to the same env, no checkout or a passed deadline -> probed (#)' @('skip', 'batch', 'first', 'degrade')
+Expect-Each $res 'deploy plan: an MR in the last green deploy job is not probed; the request is recorded before the probe; another deploy to the same env, no checkout or a passed deadline -> probed; the default deadline from deploy.planTimeoutSec (#)' @('skip', 'batch', 'first', 'degrade', 'until') -Show 8
 $pt = @'
 $env:KIT_TRACKER_TYPE = 'none'
 . $args[0]

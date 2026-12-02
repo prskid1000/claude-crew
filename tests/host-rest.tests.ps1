@@ -105,7 +105,7 @@ $rows = @(
    ($x -join ' ; ') -eq 'build|502|script|failure|https://git.example/o/gtrepo/actions/runs/7 ; lint|501|canceled|cancelled|https://git.example/o/gtrepo/actions/runs/7 ; ||||' })
  ,@('gt-labels', { $r = Invoke-HostVerb 'mr.labels' ($gt + @{ n = '3'; labels = @('api', 'bug', 'new') }); $po = @($script:http | Where-Object m -eq 'POST')
    ($r.labels -join ',') -eq 'api,bug,new' -and $po.Count -eq 2 -and $po[0].b.name -eq 'new' -and $po[1].u -match '/issues/3/labels$' -and ($po[1].b.labels -join ',') -eq 'api,bug,new' })
- ,@('ci-task-order', { $fa = [Management.Automation.Language.Parser]::ParseFile((Join-Path $Kit 'skills/bossy/adapters/supervise-resources.ps1'), [ref]$null, [ref]$null).FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq 'Test-KitCiTaskJob' }, $true)[0]
+ ,@('ci-task-order', { $fa = [Management.Automation.Language.Parser]::ParseFile((Join-Path $Kit 'skills/bossy/adapters/outcomes.ps1'), [ref]$null, [ref]$null).FindAll({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq 'Test-KitCiTaskJob' }, $true)[0]
    & { . ([scriptblock]::Create($fa.Extent.Text)); function ProjPath($r) { "g/$r" }
      function Invoke-HostVerb([string]$Verb, [hashtable]$A = @{}) { switch ($Verb) { 'mr.get' { [pscustomobject]@{ merge_commit_sha = 'm1' } } 'repo.base' { [pscustomobject]@{ id = 'm1' } }
        'ci.runs' { @([pscustomobject]@{ id = 'main#5'; sha = 's5'; created_at = '2026-11-20T10:00:00Z' }, [pscustomobject]@{ id = 'main#4'; sha = 's4'; created_at = '2026-11-20T09:00:00Z' }) }

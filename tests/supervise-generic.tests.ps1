@@ -171,8 +171,10 @@ foreach ($p in "$ab/old1.bin", "$ab/old2.bin", "$ab/new1.bin", "$af/a.bin", "$af
 Invoke-KitCleanupAgentDirs
 "cap:$(-not (Test-Path "$ab/old1.bin") -and -not (Test-Path "$ab/old2.bin") -and (Test-Path "$ab/new1.bin") -and (Test-Path "$af/a.bin") -and (Test-Path "$af/b.bin"))"
 "overcap:$(@($actions | Where-Object { $_.why -match '^OVER CAP' -and $_.path -eq $af }).Count -eq 1 -and @($actions | Where-Object { $_.why -match '^OVER CAP' }).Count -eq 1)"
+$aObs = @(Read-KitLog params (Get-Date).AddHours(-1) | Where-Object { $_.key -eq 'cleanup.agentDirMaxMB' } | ForEach-Object { [math]::Round([double]$_.v, 1) })
+"agentobs:$($aObs -contains 2.1 -and $aObs -contains 1.4)"   # every folder's size before pruning (big 2.05 MB, fresh 1.37 MB)
 '@
-Expect-Each (Invoke-PsTest 'waste' $wst @($O)) 'waste audit: #' @('qafiles', 'backoff', 'wake', 'loglines', 'cap', 'overcap') -Show 8
+Expect-Each (Invoke-PsTest 'waste' $wst @($O)) 'waste audit: #' @('qafiles', 'backoff', 'wake', 'loglines', 'cap', 'overcap', 'agentobs') -Show 8
 # waste guards: per-beat API budget (WATCH names the caller), idle holders (any leased kind quiet 3x idle.graceMinutes = WATCH)
 $wg = @'
 $null = . $args[0] 6>$null; $KitAdapters['git-host']['fakeh'] = @{ '*' = { param($a, $v) 1 } }
@@ -250,8 +252,8 @@ $bpo = & { . $O; $n = (Get-Date).Date.AddHours(12); $dd = Join-Path (Get-KitPath
   $bl | ForEach-Object { $_ | ConvertTo-Json -Compress } | Set-Content (Join-Path $dd 'builds.jsonl')
   $g = Get-KitGateStats $n @(); $h = Format-KitSuperviseHtml ([pscustomobject]@{ at = $n.ToString('o'); mem = @{ TotalGB = 16; AvailGB = 8 }; stats = [pscustomobject]@{ gate = $g; keepFree = 2 } })
   $now = $n; $script:mem = @{ AvailGB = 8; TotalGB = 16 }; $fl = @(Get-KitSuperviseGuardResources | Where-Object { $_.kind -eq 'BUILDS' -and "$($_.what)" -match 'gated builds' })
-  "$(@($g.owners | ForEach-Object { "$($_.name)=$($_.n)/$($_.min)/$($_.failed)" }) -join ',')|$($h -match ">w1</span></span></span><span[^>]+>(<i[^>]*>[^<]*</i>)+</span><span class='gc' data-mv=b>10</span><span class='gc' data-mv=b>20</span><span class=gc data-mv=b><span class='chip s-stuck'>2<")|$($fl.Count)|$($fl[0].who)" }
-Expect "kind row: owner, today / min / failed; no QA seats; over gate.buildsPerHour (8) -> one WATCH ($bpo)" ($bpo -eq 'w1=10/20/2,w2=1/1/0|True|1|w1')
+  "$(@($g.owners | ForEach-Object { "$($_.name)=$($_.n)/$($_.min)/$($_.failed)" }) -join ',')|$($h -match ">w1</span></span></span><span[^>]+>(<i[^>]*>[^<]*</i>)+</span><span class='gc' data-mv=b>10</span><span class='gc' data-mv=b>20</span><span class=gc data-mv=b><span class='chip s-stuck'>2<")|$($fl.Count)|$($fl[0].who)|$(@(Read-KitLog params (Get-Date).AddHours(-1) | Where-Object { $_.key -eq 'gate.buildsPerHour' } | ForEach-Object { [int]$_.v } | Sort-Object) -join ',')" }
+Expect "kind row: owner, today / min / failed; no QA seats; over gate.buildsPerHour (8) -> one WATCH; every builder's hour observed, under the cap too ($bpo)" ($bpo -eq 'w1=10/20/2,w2=1/1/0|True|1|w1|1,10')
 # flags table (D4/D7, owner 2026-11-19): ACT first, a repeat (same level, kind, problem) one row with its count and both owners; auto-fixes and notes one folded row
 $ftb = & { . $O; $h = Format-KitSuperviseHtml ([pscustomobject]@{ at = '2026-01-02T10:00:00'; flags = @(@{ level = 'WATCH'; kind = 'SHELL'; who = 'a1'; problem = 'pid 4 quiet 30 min'; action = 'end it' }, @{ level = 'WATCH'; kind = 'SHELL'; who = 'a2'; problem = 'pid 9 quiet 31 min' }, @{ level = 'ACT'; what = 'DISK D: low' }, @{ level = 'INFO'; what = 'auto-fixed: killed shell 7' }) })
   "$($h.IndexOf("<tr class='f fr ACT'>") -lt $h.IndexOf("<tr class='f fr WATCH'>")) $(([regex]::Matches($h, "<tr class='f fr WATCH'>")).Count) $($h -match "title='seen 2 times this sweep'>x2</span></td><td>SHELL</td><td>a1, a2</td>") $($h -match 'data-tg=fx-rows aria-expanded=false>1 auto-fixed this sweep</button></td></tr></tbody><tbody id=fx-rows hidden>')" }
@@ -323,7 +325,7 @@ $tp = pwsh @np $O tidy prep -DryRun -Json | ConvertFrom-Json; $tg = Get-Content 
 Expect 'tidy prep: group, lesson, retired; done stamps' (-not $tp.stamped -and $tg -match '(?s)2x kitty \[idea,win\].*-> lesson.*<- retired' -and (Get-Content (TkPath $k last-retro)) -match "T$(([datetime]'2026-01-02T03:04').ToUniversalTime().ToString('HH:mm')):00\.000Z")   # stored: UTC
 $jr = Invoke-Js wf-rel @'
 const c = _mock(_pass); await run({ brief: 'C:/b/w.md', ..._kl, agents: [{ id: 'X1' }] }, c.agent, _n, _n, pipeline); const L = c.calls.map((x) => x.label)
-console.log(`release:${L.indexOf('release:X1') > L.indexOf('build:X1') && L.filter((l) => l === 'release:X1').length === 2 && /release -Agent 'X1' -Reason 'agent finished'/.test(c.calls.find((x) => x.label === 'release:X1').prompt)}`)
+console.log(`release:${L.indexOf('release:X1') > L.indexOf('build:X1') && L.filter((l) => l === 'release:X1').length === 2 && /release -Agent 'devy-X1' -Reason 'agent finished'/.test(c.calls.find((x) => x.label === 'release:X1').prompt)}`)
 '@ (Join-Path $src 'workflows/buildy.js')
 # owner's untracked MRs merged in 24 h = one WATCH; host list cached a beat, tracking re-read
 $um = @'

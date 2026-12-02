@@ -9,7 +9,7 @@ deploys.ps1: the deploy batch of bossy E5, dot-sourced by bossy.ps1 (skills/boss
   bossy.ps1 deploy watch -Env <target>[,..] [-Started <name>=<sha>,..] [-Finished <name>=success|failed,..] [-WaitMinutes <deploy.pipelineWaitMinutes>] [-Json]   one bounded poll loop over the schedule's started pipelines: START (a gate opened) · DONE (verify it) · FAILED (its dependents held) · WAIT; logs actual vs predicted
   bossy.ps1 deploy restart -Env <target>[,..] [-Service <a,b>] [-WaitMinutes 20] [-RecheckSeconds 120] [-Ungated] [-Agent <ids> (laneApk: phones free or leased by them only)]   an ssh deploy's services; ssh.busy re-checked on the host right before each restart: busy past -WaitMinutes = REFUSED (exit 3)
 supervise -AutoFix calls Get-KitSuperviseFlagsDeploys: a done task live on a test env -> inTest (one background run); the plan cached 1 h (DEPLOY ASK; an env's newest deploy word no / wait: one muted held / waiting line).
-Sections: L17 helpers · L108 intest · L314 deploy · L532 schedule · L774 restart · L858 supervise
+Sections: L17 helpers · L109 intest · L315 deploy · L533 schedule · L775 restart · L859 supervise
 Exit codes: 0 ok · 1 failed / unknown (restart) · 2 usage · 3 restart refused: the host stayed busy.
 #>
 #Requires -Version 7
@@ -68,7 +68,8 @@ function Get-MrDeployTargets([string]$Mr, $Repos, $Fx, $Until, [switch]$NoPaths)
 }
 # MRs in a CI deploy's last green job (its commit holds the merge): mr|target -> detail; per repo one MR list and one git
 # rev-list per deploy instead of one pokey.ps1 deployed probe per MR (229 MRs ran past 600 s); past $Until the rest is probed
-function Get-DeployedByAncestry([Alias('Mr')][string[]]$Mrs, $Repos, [string[]]$Targets, [int]$Days = 14, [datetime]$Until = (Get-Date).AddSeconds((Get-KitParam 'deploy.ancestryBudgetSec'))) {
+# (deploy plan passes a third of its own time budget; no -Until: a third of deploy.planTimeoutSec)
+function Get-DeployedByAncestry([Alias('Mr')][string[]]$Mrs, $Repos, [string[]]$Targets, [int]$Days = 14, [datetime]$Until = (Get-Date).AddSeconds((Get-KitParam 'deploy.planTimeoutSec') / 3)) {
   $hit = @{}; $env:GIT_TERMINAL_PROMPT = '0'
   foreach ($rp in $Repos) {
     if ((Get-Date) -gt $Until) { break }

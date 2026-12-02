@@ -53,7 +53,6 @@
   "tracker.statusCacheHours": "ewma k=1 tier=timing src=gap default=24 unit=h",
   "deploy.sshTimeoutSeconds": "quantile q=.95 k=1.5 tier=timing src=elapsed default=30 unit=s",
   "deploy.minIntervalHours": "config tier=behaviour default=4 unit=h",
-  "deploy.ancestryBudgetSec": "quantile q=.95 k=1.5 tier=timing src=elapsed default=200 unit=s",
   "deploy.planPollMs": "ewma k=1 tier=timing src=gap default=200 unit=ms",
   "deploy.planCacheMinutes": "ewma k=1 tier=timing src=gap default=60 unit=min",
   "deploy.wordsDays": "config tier=behaviour default=30 unit=d",

@@ -5,10 +5,10 @@
 // guard event crash; no answer before the hook timeout = blocked (retry the call; a warm server answers), logged as event timeout. KIT_GUARD_TIMEOUT_MS: tests only.
 // Not caught here: node missing or this file broken (the hook exits 1 / 127: pre-commit runs node --check on it).
 // KIT_GUARD_WARM=0: always the plain pwsh path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
-// Sections: L26 crash · L58 plain · L98 warm · L117 context · L193 idle
+// Sections: L26 crash · L58 plain · L98 warm · L117 context · L196 idle
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs'
+import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, unlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import net from 'node:net'
 import { dirname, join, resolve, sep } from 'node:path'
@@ -159,9 +159,12 @@ function readRule(ti, who = '') {
     if (cap && n > cap) deny(`kit guard: ${f} is a kit script (${n} lines): run it, never read it whole: its top 40 lines (Read limit 40) hold the usage, the verbs and the Sections: map; then only the section you need (offset / limit)`) }
   try { const st = statSync(f); if (!st.isFile()) return
     if (!ranged) { bytes = st.size; kb = Math.round(st.size / 1024); if (!(maxKB && kb > maxKB)) for (const b of readFileSync(f)) if (b === 10) lines++ }   // size first: a huge log is never read here
-    else if (st.size <= 16 * 1024 * 1024) { let n = 1, by = 0, lb = 0; for (const b of readFileSync(f)) { if (n >= from) { lb++; if (b === 10) { lines++; by += Math.min(lb, 2000); lb = 0 } } if (b === 10 && ++n >= upto) break }
-      bytes = by + Math.min(lb, 2000); kb = Math.round(bytes / 1024) }   // a range (offset 1, limit 700 passed the cap): its own lines and bytes (the tool cuts a line at 2000)
-    else lines = upto - from } catch { return }
+    else { let n = 1, by = 0, lb = 0, seen = 0, done = false; const fd = openSync(f, 'r'), buf = Buffer.alloc(1 << 20)   // 1 MB chunks: any file size, read only up to the range's end
+      try { for (let got; !done && seen < 64 * 1024 * 1024 && (got = readSync(fd, buf, 0, buf.length, null)) > 0; seen += got) for (let i = 0; i < got; i++) { const b = buf[i]
+        if (n >= from) { lb++; if (b === 10) { lines++; by += Math.min(lb, 2000); lb = 0 } } if (b === 10 && ++n >= upto) { done = true; break } } } finally { closeSync(fd) }
+      // a range (offset 1, limit 700 passed the cap): its own lines and bytes (the tool cuts a line at 2000); past 64 MB scanned: sized by the mean line seen
+      if (!done && seen < st.size) { lines = upto - from; by = Math.round(lines * Math.min(seen / n, 2000)); lb = 0 }   // a >16 MB file's range was never sized (534d0a9b)
+      bytes = by + Math.min(lb, 2000); kb = Math.round(bytes / 1024) } } catch { return }
   // the result's tokens as usage.ps1 sizes them (text + a line-number prefix per line, / 4): 32 KB of dense code passed the KB cap at 8k+ tokens (supervise ACT 2026-12-02)
   const tok = Math.round((bytes + 8 * lines) / 4), fit = ranged && lines && bytes ? Math.min(maxL || 1e9, Math.floor(Math.min(maxT ? maxT * 4 : 1e12, maxKB ? maxKB * 1024 : 1e12) / (bytes / lines + 8))) : 0   // a range: the limit that fits
   if ((maxL && lines > maxL) || (maxKB && kb > maxKB) || (maxT && tok > maxT)) deny(`kit guard: ${f}${ranged ? ` lines ${from}-${from + lines - 1}` : ''} is ${lines ? `${lines} lines / ` : ''}${kb} KB / ~${tok} tokens (cap ${maxL} lines / ${maxKB} KB / ${maxT} tokens: usage.context.bigResultTokens, AGENTS.md "File inspection"): ${fit ? `Read offset ${from} with limit ${fit} or less` : `read its section map (top 40 lines; a .md: Grep '^#' for its headings) then the range you need (offset / limit)`}; note what you need from it once (your crafty.ps1 dir notes)`)
