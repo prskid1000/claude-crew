@@ -221,6 +221,9 @@ $skZb = @((Get-Content (Join-Path (TkPath $k decisions) "$skZ.json") -Raw | Conv
 $skB = & $ci feat/PAY-9-fields-set; $skM = & $cm 'api!41'; $skNo = "$(& $ci feat/OTHER-1-x)$(& $cm 'web!7')$(& $ci feat/ZED-1-other)"
 Expect "scope word of an item: found by its area's branch and that branch's MR; a denied ask, another branch, the task's other MR, a left agent's worktree: none ($("$skB".Trim()))" (
   $skD -match 'no scope word' -and $skZb -eq 0 -and $skDeny -notmatch '(?m)^WORD ' -and $skR -match 'RECORDED' -and $skB -match '^WORD ' -and $skB -notmatch 'pin:' -and $skM -match '^WORD ' -and $skNo -notmatch '(?m)^WORD ')
+$slR = pwsh @np $O decide record -Run rd -Gate scope -Item 'scope-java!9406,web!6974' -Question 'out of area?' -Answer 'A: allow' -Source chat | Out-String
+$slI = & $ci 'java!9406'; $slM = & $cm 'web!6974'; $slN = "$(& $ci 'java!9407')$(& $cm 'web!6975')"
+Expect "scope word of a list item ('scope-a!1,b!2', dec-scope-11): each entry found by -Item or -Mrs, another MR none ($("$slI".Trim()))" ($slR -match 'RECORDED' -and $slI -match '^WORD ' -and $slM -match '^WORD ' -and $slN -notmatch '(?m)^WORD ')
 # owner 2026-11-26 (board leave -Agent <id> -Force on a row supervise had left said "unknown session ''"): an agent whose rows all
 # left = "already left", exit 0; -Force on a row that beats in a live session: kept, with why; -Session with -Force keeps the session
 $bdir = TkPath $k board -Create; Get-ChildItem $bdir -Filter 'devy-*.json' | Remove-Item; $sesOf = { param($o) ("$o" -csplit 'SESSION ')[-1].Split(' ')[0] }
@@ -230,6 +233,11 @@ $fzOut = "$(pwsh @np $O board leave -Agent FZ -Force | Out-String)$LASTEXITCODE"
 $fy = & $sesOf (pwsh @np $O board join -Agent FY -Run rfz | Out-String); $fyOut = pwsh @np $O board leave -Session $fy -Force | Out-String
 Expect "board leave -Force: a beating row of a live session is kept (exit 1, why); a row already left (crashed) = already left, exit 0; -Session -Force leaves it ($($fzOut.Trim()) | $($fyOut.Trim()))" (
   $fzKept -match "board leave -Force: FZ \($([regex]::Escape($fz))\) beat 0 min ago in a live session: kept .*launch -Done" -and $fzKept.Trim().EndsWith('1') -and $fzOut -match "board leave: FZ already left \($([regex]::Escape($fz)), crashed, last beat \d\d:\d\d\): nothing to do" -and $fzOut.Trim().EndsWith('0') -and $fyOut -match "left \($([regex]::Escape($fy))\)")
+# 2026-12-02: a devy left (handoff) while its gated check ran: refused until it ends; -Force leaves; a paused leave passes
+$fc = & $sesOf (pwsh @np $O board join -Agent FC -Run rfc | Out-String); $fcG = TkPath $k build-gate -Create
+& $J @{ pid = $PID; start = (Get-Process -Id $PID).StartTime.ToUniversalTime().ToString('o'); owner = 'FC'; kind = 'test'; dir = 'D:/w/x' } (Join-Path $fcG "$PID.json")
+$fcNo = "$(pwsh @np $O board leave -Session $fc -Handoff brief.md | Out-String)$LASTEXITCODE"; $fcF = pwsh @np $O board leave -Session $fc -Force | Out-String; Remove-Item (Join-Path $fcG "$PID.json")
+Expect "board leave while the agent's check runs: refused (exit 1, names it); -Force leaves ($($fcNo.Trim()))" ($fcNo -match 'refused: your check still runs \(test pid \d+ in D:/w/x\)' -and $fcNo.Trim().EndsWith('1') -and $fcF -match "left \($([regex]::Escape($fc))\)")
 # an area whose last report repeats a decision id (buildy.js asked it once, drops the repeat): one ACT with the id and question;
 # also when a dead step was redone and when the area then ships its other MRs; not while a step of the area runs, not when the last
 # report has no repeat or the decision was answered since; gone once a later run ships the area, and 24 h after the run's last write
@@ -260,13 +268,15 @@ $o2Dn = New-O2Journal wf_dn1 @((& $o2St d1 'test:T1')); (Get-Item (Join-Path $o2
 & $J @{ runId = 'wf_dn9'; script = 'C:/kit/workflows/testy.js'; args = @{ run = 'rdn-shared' }; at = (& $o2Ago 20); holderPid = $PID; holderStart = $hsO2 } (Join-Path $ldir 'wf_dn9.json')
 $o2Row = { param($ag, $run, $joinedMin, $type = 'checky', $beatMin = 1) & $J @{ session = "s-$ag"; agent = $ag; run = $run; type = $type; status = 'working'; beat = (& $o2Ago $beatMin); joined = (& $o2Ago $joinedMin); holderPid = $PID; holderStart = $hsO2 } (Join-Path $bdir "s-$ag.json") }
 & $o2Row DN1 rdn-2 60 checky 45; & $o2Row DN2 rdn-shared 60 checky 45; & $o2Row DN3 rdn-other 60 checky 45; & $o2Row DN4 rdn-2 60 coordinator 45; & $o2Row DN5 rdn-2 5; & $o2Row DN6 rdn-2 60
+# DN7: quiet beat but its transcript is being written (a long check): still working, kept (site-fixes-63ym)
+& $o2Row DN7 rdn-2 60 devy 45; $o2Tx = Join-Path (Kd) 'dn7.jsonl'; Set-Content $o2Tx '{}'; $o2r7 = Read-Json (Join-Path $bdir 's-DN7.json'); $o2r7 | Add-Member -Force NoteProperty transcript $o2Tx; & $J $o2r7 (Join-Path $bdir 's-DN7.json')
 & $o2Row RF1 rfin 60 checky 45; & $o2Row RF2 rfin 60; & $J @{ script = 'C:/kit/workflows/testy.js'; run = 'rfin'; at = (& $o2Ago 90); completed = (& $o2Ago 3) } (Join-Path $ldir 'self-testy-rfin-0a0a0a0a.json')
 & $J @{ leases = @(@{ holder = 'DN1'; kind = 'vision'; pid = $PID; pidStart = $hsO2 }, @{ holder = 'DN5'; kind = 'vision'; pid = $PID; pidStart = $hsO2 }, @{ holder = 'DN6'; kind = 'vision'; pid = $PID; pidStart = $hsO2 }, @{ holder = 'RF1'; kind = 'vision'; pid = $PID; pidStart = $hsO2 }) } (Join-Path (TkPath $k runtimes -Create) 'gpu.json')
 $dnOut = pwsh @np $O launch -Done -RunId wf_dn1 *>&1 | Out-String; $rfOut = pwsh -NoProfile -Command ". '$O'; Invoke-KitHooks Close-KitFinishedRuns" | Out-String; $rf1 = Read-Json (Join-Path $bdir 's-RF1.json')
-$dnSt = @('DN1', 'DN2', 'DN3', 'DN4', 'DN5', 'DN6', 'RF1', 'RF2' | ForEach-Object { "$_=$((Read-Json (Join-Path $bdir "s-$_.json")).status)" }) -join ' '; $dn1 = Read-Json (Join-Path $bdir 's-DN1.json')
+$dnSt = @('DN1', 'DN2', 'DN3', 'DN4', 'DN5', 'DN6', 'DN7', 'RF1', 'RF2' | ForEach-Object { "$_=$((Read-Json (Join-Path $bdir "s-$_.json")).status)" }) -join ' '; $dn1 = Read-Json (Join-Path $bdir 's-DN1.json')
 $dnGpu = @((Read-Json (Join-Path (TkPath $k runtimes) 'gpu.json')).leases | ForEach-Object holder) -join ','
-Expect "launch -Done: the run's quiet row left (closedBy), its lease released; a later row, a row that still beats, a live launch's name, another run and the coordinator kept; a journal-closed run: its quiet row left, lease kept, no output ($dnSt | gpu $dnGpu | $(@($dnOut -split "`n" | Where-Object { $_ -match 'board:' }) -join ''))" (
-  $dnSt -eq 'DN1=left DN2=working DN3=working DN4=working DN5=working DN6=working RF1=left RF2=working' -and $dn1.closedBy -eq 'launch -Done' -and $dn1.finished -and $dnGpu -eq 'DN5,DN6,RF1' -and $rf1.closedBy -eq 'run finished' -and -not "$rfOut".Trim() -and $dnOut -match '\[launch\] board: 1 row\(s\) of the closed run left \(DN1 \[rdn-2\]\)' -and (Read-Json (Join-Path $ldir 'wf_dn1.json')).completed)
+Expect "launch -Done: the run's quiet row left (closedBy), its lease released; a later row, a row that still beats or writes its transcript, a live launch's name, another run and the coordinator kept; a journal-closed run: its quiet row left, lease kept, no output ($dnSt | gpu $dnGpu | $(@($dnOut -split "`n" | Where-Object { $_ -match 'board:' }) -join ''))" (
+  $dnSt -eq 'DN1=left DN2=working DN3=working DN4=working DN5=working DN6=working DN7=working RF1=left RF2=working' -and $dn1.closedBy -eq 'launch -Done' -and $dn1.finished -and $dnGpu -eq 'DN5,DN6,RF1' -and $rf1.closedBy -eq 'run finished' -and -not "$rfOut".Trim() -and $dnOut -match '\[launch\] board: 1 row\(s\) of the closed run left \(DN1 \[rdn-2\]\)' -and (Read-Json (Join-Path $ldir 'wf_dn1.json')).completed)
 # launch -Self SUM covers the task lines: buildy.js recOk takes the real output, refuses it without its TASKS line or with one re-worded
 $sumArgs = Join-Path (Kd) 'sum-args.json'; [IO.File]::WriteAllText($sumArgs, '{"brief":"C:/b/sum.md","agents":[{"id":"s1","items":"S1","task":"zz9sum1"}]}')
 $sumOut = (pwsh @np $O launch -Self -Script buildy.js -Run sum-run -ArgsFile $sumArgs -Plan 'devy/sonnet:1' | Out-String) -replace "`r", ''

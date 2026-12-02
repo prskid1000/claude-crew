@@ -14,8 +14,8 @@ export const meta = {
 // Sections: L16 args · L78 record-args · L99 prepare · L131 config · L159 prompts · L248 local · L276 app · L306 test-prompt ·
 //   L358 verify · L420 run-item · L599 pool · L621 budget · L672 run · L729 learn
 // ---- args: the run's input
-// args (select form, short form { runDir, kitDir, only?, batch?, maxMinutes?, config? }, full run.json): skills/pokey/lead.md "testy.js args"
-// kit paths by name: the same names and values as skills/crafty/kit.example.json _paths (kit-lint RUNTIME-MAP keeps them equal)
+// args: skills/pokey/lead.md "testy.js args"
+// kit paths by name = skills/crafty/kit.example.json _paths (lint RUNTIME-MAP)
 const KP = {"runtime": {"launches": "work/launches/", "qa-runs": "work/qa-runs/"}, "durable": {"tasks": "tasks/"}}
 const say = (it, s) => log(`${it.code}: ${s}`)
 const _S = { type: 'string' }, _B = { type: 'boolean' }, _I = { type: 'integer' }, _SA = { type: 'array', items: _S }, dsc = (d, t = _S) => ({ ...t, description: d }), FINAL_SCHEMA = { type: 'object', properties: { ok: _B, output: _S }, required: ['ok', 'output'] }
@@ -520,12 +520,12 @@ async function runItem(it, idx, L) {
   const id = (/\b(envfix-[a-z0-9]+(?:-[a-z0-9]+)*|e-\d{14}-[\w-]+)/.exec((asked && asked.output) || '') || [])[1]
   if (!id) { envFix = { cycles: cyc, state: 'not raised', output: asked ? asked.output : 'agent returned nothing' }; break }
   say(it, `ENV-FIX ${id} (cycle ${cyc}/${ENV_FIX_CYCLES}) -> the coordinator: ${open.map((c) => c.id).join(', ')}`)
-  let ans = null
-  for (let t = 0; t < ENV_FIX_TRIES && !ans; t++) {
-   const w = await runStep(`& ${ORCH} decide wait -Id ${id} -MaxMinutes 9`, `envfix-wait:${it.code}`, 'Verify', { ok: 'when it prints ANSWERED', slow: true })
-   if (w && w.ok) ans = w.output
+  let ans = null, w = { output: 'PENDING ' }
+  for (let t = 0; t < ENV_FIX_TRIES && !ans && /PENDING /.test(w.output); t++) {
+   w = (await runStep(`& ${ORCH} decide wait -Id ${id} -MaxMinutes 9`, `envfix-wait:${it.code}`, 'Verify', { ok: 'when it prints ANSWERED', slow: true })) || { output: '-' }
+   if (w.ok) ans = w.output
   }
-  envFix = { id, cycles: cyc, state: !ans ? 'no answer' : /:\s*cannot\b/i.test(ans) ? 'coordinator cannot' : 'fixed', answer: ans || '' }
+  envFix = { id, cycles: cyc, state: !ans ? (/PENDING /.test(w.output) ? 'no answer' : `wait failed: ${String(w.output).slice(-99)}`) : /:\s*cannot\b/i.test(ans) ? 'coordinator cannot' : 'fixed', answer: ans || '' }
   if (envFix.state !== 'fixed') break
   const r3 = await agent(testPrompt({ ...it, only: [...new Set(open.map((c) => c.guideId || c.id))], scoped: true }, L) +
    `\nENV FIX DONE: the coordinator fixed the local env for these checks (${id}): ${ans}\nExecute each check now; NOT_TESTED again only with cause and env_fix.`,

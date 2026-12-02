@@ -114,9 +114,9 @@ Expect "tracker ids: a kit key -> the native id a read recorded; unknown key ref
 $csr = Join-Path (Kd) 'cs-repo'; New-Item -ItemType Directory -Force $csr | Out-Null; 'i' | Set-Content "$csr/i.txt"; Save-GitRepo $csr i
 & $J @{ repos = @(@{ name = 'cs-repo'; commitStyle = '^web/ui: .{8,}' }) } $dkl; 'cs' | Set-Content "$csr/cs.txt"
 $csNo = pwsh @np $D wt commit -Dir $csr -Message 'fix: no repo prefix here' -ProseOk x 2>&1 | Out-String; $csNoc = $LASTEXITCODE
-$null = pwsh @np $D wt commit -Dir $csr -Message 'web/ui: with the repo prefix' 2>&1; $csOk = $LASTEXITCODE; $csLog = "$(git -C $csr log -1 --format=%s)"
+$csOkOut = pwsh @np $D wt commit -Dir $csr -Message 'web/ui: with the repo prefix' 2>&1 | Out-String; $csOk = $LASTEXITCODE; $csLog = "$(git -C $csr log -1 --format=%s)"
 & $J @{ repos = @(@{ name = 'cs-repo'; commitStyle = '([' }) } $dkl; 'c2' | Set-Content "$csr/c2.txt"; $csBad = pwsh @np $D wt commit -Dir $csr -Message 'web/ui: a bad regex now' 2>&1 | Out-String; $csBadc = $LASTEXITCODE; Remove-Item $dkl
-Expect "wt commit: repos[].commitStyle refuses a miss even with -ProseOk, a match commits, a bad regex is named ($csNoc $csOk $csBadc)" ($csNoc -eq 1 -and $csNo -match 'misses repos\[\]\.commitStyle' -and $csOk -eq 0 -and $csLog -eq 'web/ui: with the repo prefix' -and $csBadc -eq 1 -and $csBad -match 'is no valid regex')
+Expect "wt commit: repos[].commitStyle refuses a miss even with -ProseOk, a match commits without a conv warning, a bad regex is named ($csNoc $csOk $csBadc)" ($csNoc -eq 1 -and $csNo -match 'misses repos\[\]\.commitStyle' -and $csOk -eq 0 -and $csOkOut -notmatch 'missing: conv' -and $csLog -eq 'web/ui: with the repo prefix' -and $csBadc -eq 1 -and $csBad -match 'is no valid regex')
 # repos[].commitMarker (owner 2026-11-26: CI failed 22 of 51 MR heads the repo's commit hook had not marked): wt commit says so at once, before any push
 & $J @{ repos = @(@{ name = 'cs-repo'; commitMarker = '☑ hooks' }) } $dkl; 'm1' | Set-Content "$csr/m1.txt"
 $cmNoRaw = pwsh @np $D wt commit -Dir $csr -Message 'fix: no hook ran for this one' 2>&1; $cmNoc = $LASTEXITCODE; $cmNo = ($cmNoRaw | ForEach-Object { "$_" }) -join "`n"   # stderr as text: pwsh 7.4 wraps an ErrorRecord at the console width

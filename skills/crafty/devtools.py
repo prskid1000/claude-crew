@@ -30,7 +30,7 @@
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L48 config · L104 run · L192 tracker · L382 process · L611 git host · L684 scope · L791 MR · L1010 merge · L1345 docs ·
-  L1586 publish · L2160 render · L2778 spec · L3327 plugins · L3341 selftest · L4090 CLI
+  L1586 publish · L2160 render · L2780 spec · L3329 plugins · L3343 selftest · L4095 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -2765,7 +2765,9 @@ def wave_files(s, brief_path):
         with contextlib.suppress(OSError, ValueError, AttributeError), open(f'{stem}.args.json', encoding='utf-8') as fh:
             old = json.load(fh).get('run') or ''
         s = {**s, 'run': old or n.next_name('buildy', s.get('name') or '')}
-    args = {'brief': brief_path.replace('\\', '/'), 'agents': [{k: a[k] for k in keep if a.get(k) not in (None, '', [], False)} for a in s['agents']],
+    # an area's migrationRange is its `migrations` (buildy's datay review keys on it; site-kyc-64yy: dropped, briefy re-added it by hand)
+    ags = [{**a, 'migrations': a.get('migrations') or a.get('migrationRange')} for a in s['agents']]
+    args = {'brief': brief_path.replace('\\', '/'), 'agents': [{k: a[k] for k in keep if a.get(k) not in (None, '', [], False)} for a in ags],
             'mode': wave_mode(s.get('mode')), 'mandate': s['mandate'], **({'task': s['task']} if s.get('task') else {}),
             **({'run': s['run']} if s.get('run') else {}),   # buildy reads `run`, never `name` (its args check refuses unknown keys)
             **({'label': lb} if (lb := s.get('label') or run_label(s)) else {}),   # N3 '<KEY> <short title>': board show, dashboard
@@ -3390,6 +3392,9 @@ def selftest():
     wb = {'name': 'w', 'today': 'specs live in specs/', 'mandate': ['m'], 'agents': [{'id': 'W2c', 'items': 'A1', 'area': 'specs', 'paths': spec_only}]}
     expect('wave brief: an area\'s paths are in the brief and the /buildy args', 'svc/api/cypress/**' in render_wave_brief(wb)
            and json.loads(wave_files(wb, 'b.md')['b.args.json'])['agents'][0]['paths'] == spec_only)
+    wm = {**wb, 'agents': [{**wb['agents'][0], 'migrationRange': '20261203640000-099'}]}
+    expect('wave brief: an area\'s migrationRange reaches the /buildy args as migrations (datay review)',
+           json.loads(wave_files(wm, 'b.md')['b.args.json'])['agents'][0].get('migrations') == '20261203640000-099' and 'migrationRange' not in json.loads(wave_files(wm, 'b.md')['b.args.json'])['agents'][0])
     bad_mode = ''
     try:
         wave_mode('hotfix')

@@ -7,8 +7,8 @@ page drawer render inside Format-KitSuperviseHtml; the page's icons and sentence
 every title / data-tip (Get-KitPopoverJs, Get-KitPopoverCss; the page and its run pages); the PARITY next batch flag.
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L14 gate · L66 waits · L92 qa · L109 cpu · L145 writes (owner 2026-11-18 · L439 cards · L768 flags · L1004 bands ·
-  L1177 shells · L1248 reset · L1302 parity · L1314 faults
+Sections: L14 gate · L66 waits · L92 qa · L109 cpu · L145 writes (owner 2026-11-18 · L450 cards · L779 flags · L1015 bands ·
+  L1188 shells · L1259 reset · L1313 parity · L1325 faults
 #>
 #Requires -Version 7
 # ---- gate: the build gate per kind, 24 h
@@ -165,7 +165,7 @@ function Get-KitDiskWritten {
 # writes.tracerCsv: the older key for csv
 function Get-KitWriteTracerConf {
   $c = Get-KitSetting 'writes.tracer' $null; $v = { param($k, $d) $x = if ($c) { "$(Get-KitMember $c $k)" }; if ($x) { $x } else { $d } }
-  @{ csv = (& $v 'csv' ([string](Get-KitSetting 'writes.tracerCsv' ''))); time = (& $v 'time' 'Time'); kind = (& $v 'kind' 'Kind'); process = (& $v 'process' 'Process'); folder = (& $v 'folder' 'Folder'); mb = (& $v 'mb' 'WriteMB'); disk = (& $v 'disk' 'disk') }
+  @{ csv = (& $v 'csv' ([string](Get-KitSetting 'writes.tracerCsv' ''))); time = (& $v 'time' 'Time'); kind = (& $v 'kind' 'Kind'); process = (& $v 'process' 'Process'); folder = (& $v 'folder' 'Folder'); file = (& $v 'file' 'TopFile'); mb = (& $v 'mb' 'WriteMB'); disk = (& $v 'disk' 'disk') }
 }
 # the tracer's physical disk writes in ($Since, $Now] -> @{ oldest; newest; rows = @(@{ t; p = process; f = folder; mb }) }; columns by header name
 # (any order, case-insensitive); no kind column = every row is disk, another kind value is skipped; $null = no tracer: unset, missing,
@@ -178,7 +178,7 @@ function Read-KitWriteTracer($Conf, [datetime]$Now, [datetime]$Since = $Now.AddH
   $crx = [regex]::new('(?:^|,)(?:"((?:[^"]|"")*)"|([^,]*))', 'Compiled')
   $cell = { param([string]$l) $o = [Collections.Generic.List[string]]::new(); foreach ($m in $crx.Matches($l)) { $o.Add($(if ($m.Groups[1].Success) { $m.Groups[1].Value.Replace('""', '"') } else { $m.Groups[2].Value })) }; , $o.ToArray() }
   $hd = @((& $cell $ln[0]).ForEach({ "$_".Trim() })); $ix = @{}
-  foreach ($k in 'time', 'kind', 'process', 'folder', 'mb') { $ix[$k] = -1; for ($i = 0; $i -lt $hd.Count; $i++) { if ($hd[$i] -ieq $Conf[$k]) { $ix[$k] = $i; break } } }
+  foreach ($k in 'time', 'kind', 'process', 'folder', 'file', 'mb') { $ix[$k] = -1; for ($i = 0; $i -lt $hd.Count; $i++) { if ($hd[$i] -ieq $Conf[$k]) { $ix[$k] = $i; break } } }
   if ($ix.time -lt 0 -or $ix.process -lt 0 -or $ix.mb -lt 0) { return $null }
   $ic = [cultureinfo]::InvariantCulture; $newest = [datetime]::MinValue; $oldest = [datetime]::MaxValue; $rows = [Collections.Generic.List[object]]::new()
   # appended in time order: parsed from the end in chunks until one starts at or before $Since (a beat parses ~1 chunk, not the file)
@@ -189,7 +189,7 @@ function Read-KitWriteTracer($Conf, [datetime]$Now, [datetime]$Since = $Now.AddH
       if ($t -gt $newest) { $newest = $t }; if ($t -lt $oldest) { $oldest = $t }; $lo = [math]::Min($lo, $t.Ticks)
       if ($t -le $Since -or $t -gt $Now -or ($ix.kind -ge 0 -and "$($v[$ix.kind])" -ine $Conf.disk)) { continue }
       $mb = 0.0; if (-not [double]::TryParse("$($v[$ix.mb])", [Globalization.NumberStyles]::Float, $ic, [ref]$mb)) { continue }   # a half-written last line
-      $rows.Add(@{ t = $t; p = ("$($v[$ix.process])" -replace '(?i)\.exe$'); f = $(if ($ix.folder -ge 0) { "$($v[$ix.folder])" -replace '[\\/]+\.\.\.$' -replace '/', '\' } else { '' }); mb = $mb }) }
+      $rows.Add(@{ t = $t; p = ("$($v[$ix.process])" -replace '(?i)\.exe$'); f = $(if ($ix.folder -ge 0) { "$($v[$ix.folder])" -replace '[\\/]+\.\.\.$' -replace '/', '\' } else { '' }); x = $(if ($ix.file -ge 0 -and $ix.file -lt $v.Count) { "$($v[$ix.file])" } else { '' }); mb = $mb }) }
     if ($lo -le $Since.Ticks) { break } }
   if ($newest -lt $Now.AddMinutes(-(Get-KitParam 'writes.tracerFreshMinutes'))) { return $null }
   @{ oldest = $oldest; newest = $newest; rows = $rows }
@@ -233,16 +233,26 @@ function Test-KitWriteFolderIn([string]$Folder, [string[]]$Dirs) {
 }
 # a sample's rows ($Rows: @{ n; g = est. GB; c; k; f }) -> @{ label = disk GB } from the tracer rows in ($S1, $E1]: a write under a kit row's
 # folders goes to that row whatever the process (System flushes cached writes); any other write to the rows of its process (split by
-# their est. share); System's other writes and processes no row names: none (the machine total keeps them)
+# their est. share); System's other writes and processes no row names: a Get-KitWriteClass row
 # a DB server row (--datadir / --defaults-file) gets only the writes under its data folder: all mysqld writes split by share put a
 # lane's and the machine's MySQL into kit-tests (5.55 GB vs 1.70 GB traced there, 2026-11-19)
-function Get-KitTracerShare($Tracer, [datetime]$S1, [datetime]$E1, $Rows) {
+# a write no row takes (owner 2026-12-02: "others" was 78 of 81.5 GB): a class row by folder (NTFS metadata, pagefile, restore points,
+# VM disks, kit files = under $KitDirs: kit-owned, its writer gone), else "<process> · tracer"; $Into.new[label] = 1 when kit-owned
+function Get-KitWriteClass($W, [string[]]$KitDirs) {
+  $f = "$($W.f)"; if ($f -match '^[A-Za-z]:\\\$(Mft|MftMirr|LogFile|BitMap|Secure|Extend|UsnJrnl)') { return @('NTFS metadata', 0) }
+  if ($f -match '(?i)\\(pagefile|swapfile|hiberfil)\.sys$') { return @('pagefile', 0) }
+  if ($f -match '(?i)\\System Volume Information(\\|$)') { return @('restore points', 0) }
+  if ($f -and @($KitDirs | Where-Object { $_ }).Count -and (Test-KitWriteFolderIn $f @($KitDirs | ForEach-Object { "$_" -replace '/', '\' }))) { return @('kit files', 1) }
+  if ("$($W.x)" -match '(?i)\.(vhdx?|qcow2|vmdk)$' -or $f -match '(?i)\.avd$') { return @('VM disks', 0) }
+  @("$($W.p) · tracer", 0)
+}
+function Get-KitTracerShare($Tracer, [datetime]$S1, [datetime]$E1, $Rows, [string[]]$KitDirs = @()) {
   $dbRx = '--(?:datadir|defaults-file)[= ]'
-  $out = @{}; foreach ($r in $Rows) { $out["$($r.n)"] = 0.0 }; $kd = @($Rows | Where-Object { ([int]$_.k -or "$($_.c)" -match $dbRx) -and @($_.f).Count })
+  $out = @{ '@new' = @{} }; foreach ($r in $Rows) { $out["$($r.n)"] = 0.0 }; $kd = @($Rows | Where-Object { ([int]$_.k -or "$($_.c)" -match $dbRx) -and @($_.f).Count })
   $byExe = @{}; foreach ($r in @($Rows | Where-Object { "$($_.c)" -notmatch $dbRx })) { $x = (Get-KitWriteExe '' "$($r.c)").ToLower(); if (-not $byExe.ContainsKey($x)) { $byExe[$x] = [Collections.Generic.List[object]]::new() }; $byExe[$x].Add($r) }
   foreach ($w in @($Tracer.rows | Where-Object { $_.t -gt $S1 -and $_.t -le $E1 })) { $gb = [double]$w.mb / 1024
     $hit = if ($w.f) { @($kd | Where-Object { Test-KitWriteFolderIn $w.f @($_.f) })[0] }; if ($hit) { $out["$($hit.n)"] += $gb; continue }
-    $rs = $byExe["$($w.p)".ToLower()]; if ("$($w.p)" -match '^(System|Idle|Registry)$' -or -not $rs) { continue }
+    $rs = $byExe["$($w.p)".ToLower()]; if ("$($w.p)" -match '^(System|Idle|Registry)$' -or -not $rs) { $cl = Get-KitWriteClass $w $KitDirs; $out[$cl[0]] = [double]$out[$cl[0]] + $gb; $out['@new'][$cl[0]] = $cl[1]; continue }
     $tot = [double](@($rs | ForEach-Object { [double]$_.g }) + 0 | Measure-Object -Sum).Sum
     foreach ($r in $rs) { $out["$($r.n)"] += $gb * $(if ($tot -gt 0) { [double]$r.g / $tot } else { 1.0 / $rs.Count }) } }
   $out
@@ -290,9 +300,10 @@ function Update-KitWriteStats($Prior, [datetime]$Now, $Procs, $Owners = @(), $Di
   if ($Tracer) { $samples = @(foreach ($s in $samples) { $e1 = [datetime]$s.at; $s1 = $e1.AddSeconds(-[math]::Max(1.0, [double]$s.s))
         if ($s.t -or $s.x -or $e1 -gt $Tracer.newest.AddMinutes((Get-KitParam 'writes.tracerFreshMinutes'))) { $s; continue }
         if ($s1 -lt $Tracer.oldest) { if ($s -is [Collections.IDictionary]) { $s.x = 1 } else { $s | Add-Member -Force -NotePropertyName x -NotePropertyValue 1 }; $s; continue }   # before the tracer's first row: est. for good (x), never read for again
-        $ws = @(Get-KitWriteRows $s); $sh = Get-KitTracerShare $Tracer $s1 $e1 $ws
+        $ws = @(Get-KitWriteRows $s); $sh = Get-KitTracerShare $Tracer $s1 $e1 $ws $KitDirs; $wn = @{}; foreach ($r in $ws) { $wn["$($r.n)"] = 1 }
         $s2 = [ordered]@{}; foreach ($p in @(Get-KitWritePairs $s)) { if ($p.Name -ne 'w') { $s2[$p.Name] = $p.Value } }; $s2.t = 1
-        $s2.w = @($ws | Where-Object { $sh["$($_.n)"] -ge 0.001 } | ForEach-Object { $o1 = [ordered]@{ n = $_.n; a = $_.a; g = [math]::Round($sh["$($_.n)"], 3); c = $_.c; k = $_.k }; if (@($_.f).Count) { $o1.f = @($_.f) }; $o1 })
+        $s2.w = @(@($ws | Where-Object { $sh["$($_.n)"] -ge 0.001 } | ForEach-Object { $o1 = [ordered]@{ n = $_.n; a = $_.a; g = [math]::Round($sh["$($_.n)"], 3); c = $_.c; k = $_.k }; if (@($_.f).Count) { $o1.f = @($_.f) }; $o1 }) +
+          @($sh['@new'].Keys | Where-Object { -not $wn.ContainsKey($_) -and $sh[$_] -ge 0.001 } | Sort-Object | ForEach-Object { [ordered]@{ n = $_; a = 'tracer'; g = [math]::Round($sh[$_], 3); c = ''; k = [int]$sh['@new'][$_] } }))   # a = tracer: a folder class, never a flag
         if ("$($s.at)" -ne (Get-KitStamp stored $Now)) { $redo.Add($s2) }; $s2 }) }
   $hr = @{}; $last = @{}; $hd = 0.0; $he = $false; $est = @{}; $kk = @{}
   # only disk-scaled or tracer samples count (one from before the disk counter, a reboot or a lost prior is raw I/O); the card keeps them all;
@@ -309,7 +320,7 @@ function Update-KitWriteStats($Prior, [datetime]$Now, $Procs, $Owners = @(), $Di
   # a burst that is over (no write in the last 2 samples: exited or stopped) leaves the flags, the card keeps its hour; not kit-owned:
   # only the tracer's own disk MB flags it (never ACT), an estimate never (2026-11-19: Edge est. 1.12 GB, ~0 MB on disk)
   $nowS = @($samples | Where-Object { "$($_.at)" -eq (Get-KitStamp stored $Now) })[0]; $cur = @($samples | Select-Object -Last 2 | ForEach-Object { Get-KitWriteRows $_ } | ForEach-Object { "$($_.n)" })
-  $flags = @(foreach ($h in @($hour | Where-Object { $he -and $_.gb -ge $soft -and (-not $nowS -or $_.label -in $cur) -and ($_.k -or -not $_.est) })) { $lv = if ($h.k -and $h.gb -ge $hard) { 'ACT' } else { 'WATCH' }; $who = "$($h.label)$(if ($h.tag) { " ($($h.tag))" })"
+  $flags = @(foreach ($h in @($hour | Where-Object { $he -and $_.gb -ge $soft -and (-not $nowS -or $_.label -in $cur) -and ($_.k -or -not $_.est) -and $_.tag -ne 'tracer' })) { $lv = if ($h.k -and $h.gb -ge $hard) { 'ACT' } else { 'WATCH' }; $who = "$($h.label)$(if ($h.tag) { " ($($h.tag))" })"
       [pscustomobject]@{ level = $lv; kind = 'WRITES'; who = $who; what = "WRITES ${who}: $(if ($h.est) { 'est. ' })$($h.gb) GB to disk in the last hour (all disks $([math]::Round($hd, 2)) GB; soft $soft / hard $hard GB$(if (-not $h.k) { '; not kit-owned' })); top: $(Get-KitWriteLabel '' $h.cmd)" -replace "; top: $([regex]::Escape($h.label))$"
         action = "$(if ($lv -eq 'ACT') { 'Check whether it is a one-off (a burst already over, a false positive) before acting; still writing: stop it, then ' })tell its owner: no bulk data, dumps, tree copies, reinstalls or big captures (AGENTS.md); links / moves, small fixtures, read-only checks." } })
   [ordered]@{ at = (Get-KitStamp stored $Now); acc = $acc; samples = $samples; hour = $hour; flags = $flags; redo = @($redo) }
@@ -1296,7 +1307,7 @@ function Select-KitUsageSince($U, [datetime]$StatsFrom) {
   if ($null -ne $U.mrList) { $uo.mrList = @($U.mrList | Where-Object { $_ -and "$($_.day)" -ge $cutDay }) }
   if ("$($U.merged.source)" -eq 'host') { $uo.merged = [pscustomobject]@{ source = 'host'; user = $U.merged.user; n = @($uo.mrList).Count } }
   $wfSteps = @($uo.runs | ForEach-Object { @($_.steps) } | Where-Object { $_ }); $endSteps = @($wfSteps | Where-Object result -in 'pass', 'empty', 'fail', 'stopped')
-  if ($null -ne $U.rates) { $uo.rates = [pscustomobject]@{ n = $endSteps.Count; empty = @($endSteps | Where-Object result -eq 'empty').Count; fail = @($endSteps | Where-Object result -eq 'fail').Count; stopped = @($endSteps | Where-Object result -eq 'stopped').Count; stuck = @($wfSteps | Where-Object result -eq 'stuck').Count; running = @($wfSteps | Where-Object result -eq 'running').Count } }
+  if ($null -ne $U.rates) { $uo.rates = [pscustomobject]@{ n = $endSteps.Count; empty = @($endSteps | Where-Object result -eq 'empty').Count; fail = @($endSteps | Where-Object result -eq 'fail').Count; stopped = @($endSteps | Where-Object result -eq 'stopped').Count; stuck = @($wfSteps | Where-Object result -eq 'stuck').Count; running = @($wfSteps | Where-Object result -eq 'running').Count; wait = @($wfSteps | Where-Object result -eq 'wait').Count } }
   $uo
 }
 # ---- parity: the catch-up ACT (owner 2026-11-24; off unless steps.flags.parity on, owner 2026-12-01): kitbag.py parity next has cells and no parity kitty (run or subject parity) is live = an ACT,

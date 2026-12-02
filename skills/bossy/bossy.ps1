@@ -26,6 +26,7 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   shells [-Json]   agents' background shells: owner, state, CPU / IO / output progress, last output line; recently ended ones (read-only)
   stats [-Reset] | reset [-DryRun]   chart-only files (-Reset: to forgotten/stats-reset-<n>/); reset DELETES outcomes, clock, check history
   storage [-Drive] [-Since 24h|7d] [-Folders] [-Scan]   free space per drive, folder sizes, rescues (.state/storage)
+  serve [start|status|stop]   the dashboard's local server (kitbag_serve.py): its URL, started when down
   tidy prep [-DryRun] [-Json] | done -At <time>   /tidy: digest + upkeep without an LLM, then the retro stamp
   report -Run <id> [-Detail] [-Stopped] · bugbrief -Task [-Agent B-<task>] [-Repos <from its MRs>] [-Mandate] [-Only <ids>] [-Skip <id>=<why>; ...] [-Complex] · cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-Detail]
   audit [-Run <run | wf id>] [-Agent] [-Task] [-Since 2h|3d|<time>] [-Last N] [-All] [-Json]   one timeline: kitlog + journal + board
@@ -36,9 +37,9 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   backup-local -Out <file> | restore-local -In <file>   local files + .state in one encrypted zip (usage: adapters/setup-check.ps1 header)
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
-Sections: L44 init · L55 board · L271 budget · L301 launch · L546 recover · L635 pause · L646 resume · L713 program · L741 param ·
-  L747 track · L1142 supervise · L1493 report · L1573 audit · L1633 storage · L1636 bugbrief · L1638 cleanup · L1725 learn ·
-  L1754 decide · L1931 health · L2008 setup
+Sections: L45 init · L56 board · L273 budget · L303 launch · L548 recover · L637 pause · L648 resume · L715 program · L743 param ·
+  L749 track · L1144 supervise · L1495 report · L1575 audit · L1635 storage · L1639 bugbrief · L1641 cleanup · L1728 learn ·
+  L1757 decide · L1923 health · L2000 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -231,6 +232,7 @@ switch ($Action) {
     $f = Join-Path $dir "$Session.json"
     if (-not $Session -or -not (Test-Path $f)) { $lm = Get-KitLeaveMiss $Session $Agent $Run $Force @(All) $staleMin; $lm.text; exit $lm.code }   # adapters/outcomes.ps1
     $paused = $Status -eq 'paused'
+    if (-not $Force -and -not $paused -and ($ck = Get-KitLeaveCheck $f)) { $ck; exit 1 }   # adapters/outcomes.ps1
     Update-BoardEntry $f { param($x) $x.status = 'left'; $x.beat = (Get-KitStamp); if ($Handoff) { $x | Add-Member -Force NoteProperty handoffBrief $Handoff }; if ($paused) { $x | Add-Member -Force NoteProperty paused $x.beat }; $script:leftEntry = $x; $x }
     $cf = Get-KitCheckpointFile $script:leftEntry.agent "$($script:leftEntry.run)"
     if (-not $paused) { Add-KitSpendObs $script:leftEntry $(if ($Handoff) { 'short' } else { 'ok' }) }   # a handoff: the estimate was too low
@@ -1632,6 +1634,7 @@ foreach ($e in $out) { '{0:MM-dd HH:mm:ss} {1,-10} {2} -> {3}{4}' -f $e.at, $e.a
 
 # ---- storage: free space per drive, folder scans, rescue (adapters/storage.ps1)
 function Invoke-Storage { param([string]$Drive, [string]$Since = '24h', [switch]$Folders, [switch]$Scan) Show-KitStorage @PSBoundParameters }
+function Invoke-Serve { param([Parameter(Position = 0)][ValidateSet('start', 'status', 'stop')][string]$Action = 'start') & (Get-Python) -X utf8 $KitCmd.kitbag serve $Action; exit $LASTEXITCODE }
 
 # ---- bugbrief: bug-fix brief + /buildy args (adapters/bugbrief.ps1)
 
@@ -1854,22 +1857,7 @@ function Invoke-Decide {
         Wait-KitPoll 3   # one small file read: back within 3 s of the answer (30 s before)
       }
     }
-    'watch' {
-      # the coordinator's push (Monitor, <= 30 min, re-armed): a line per new blocking ask / ENV-FIX at once; on start the
-      # last 30 min's (a re-arm gap); other harnesses: the sweep's ACT
-      $until = (Get-Date).AddMinutes([math]::Min($MaxMinutes, 29)); $seen = @{}; $from = (Get-Date).AddMinutes(-30)
-      while ($true) {
-        foreach ($f in @(Get-ChildItem $dir -Filter '*.json' -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $from -and -not $seen[$_.Name] })) {
-          $d = try { [IO.File]::ReadAllText($f.FullName) | ConvertFrom-Json } catch { $null }
-          if (-not $d) { continue }; $seen[$f.Name] = 1   # a half-written file: next round
-          if ($d.status -ne 'pending' -or ($d.kind -ne 'envfix' -and $d.blocking -eq $false)) { continue }
-          if ($d.kind -eq 'envfix') { "ACT ENV-FIX $($d.id) ($($d.run)/$($d.agent), item $($d.item)): $($d.question) -> fix it, then decide answer -Id $($d.id) -By coordinator -Answer 'done: <what>'" }
-          else { "ACT DECISION $($d.id) ($($d.run)/$($d.agent), item $($d.item)): $($d.question) -> ONE AskUserQuestion from decide list -Ask -Json, then decide answer per pick" }
-        }
-        if ((Get-Date) -ge $until) { return }
-        Wait-KitPoll 5   # poll-ok: one local folder listing
-      }
-    }
+    'watch' { Watch-KitDecisions $dir $MaxMinutes }   # adapters/process-gates.ps1
     'record' {
       if (-not ($Gate -in $kitGates -and $Item -and $Question -and $Answer -and $Source)) { "usage: decide record -Gate $($kitGates -join '|') -Item <env|task|MR> -Question <q> -Answer <pick, verbatim> -Source askuser|chat [-By <person>] [-Mrs | -Commit] [-Task] [-Supersedes <ids>] [-NoPublish]"; exit 2 }
       if ($By -match $crewRx -or ($Agent -and $Agent -ne 'coordinator')) { "refused: -By names the person who gave the word, never an agent or the coordinator ($By): omit -By (default owner) or name the person; the coordinator runs it without -Agent"; exit 2 }
@@ -1889,16 +1877,19 @@ function Invoke-Decide {
       if (-not ($Id -or ($Gate -and ($Item -or $Mrs)))) { 'usage: decide check (-Id <id> [-Item <env|task|mr>,..] [-Gate <g>,..] | -Gate <gate> (-Item <env|task> | -Mrs <refs>)) [-Commit] [-MaxHours 12] [-Use -Agent <id>]   (with -Id a non-gate -Gate such as ask is ignored)'; exit 2 }
       # -Item a,b: any (or a record's MR); -Id -Gate a,b: the record's gate is one (buildy NONE word); -Id alone: its own item / task scopes it
       $wantMrs = @(Split-KitList $Mrs | ForEach-Object { ConvertTo-MrRef $_ }); $items = @(Split-KitList $Item); $gates = @(Split-KitList $Gate)
-      $wantTasks = @($items | ForEach-Object { NormTask $_ } | Where-Object { $_ })
+      $wantTasks = @($items | ForEach-Object { NormTask $_ } | Where-Object { $_ }); $itemRefs = @($items | Where-Object { $_ -match '!\d+$' } | ForEach-Object { ConvertTo-MrRef $_ })
       $imap = if ($items.Count) { @(Get-KitItemTaskMap) } else { @() }   # a run item <-> its task: one answer counts for both
       $since = (Get-Date).AddHours(-$MaxHours); $why = @()
-      $found = @(Get-ChildItem $dir -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json } |
-        Where-Object { $_.status -eq 'answered' -and $_.kind -ne 'envfix' } |
+      $answered = @(Get-ChildItem $dir -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json } |
+        Where-Object { $_.status -eq 'answered' -and $_.kind -ne 'envfix' })
+      $found = @($answered |
         Where-Object {
           # every key given matches: a staging yes never serves production
-          $rec = $_; $recTasks = @($imap | Where-Object { ($_.run -in @($rec.run, '*')) -and (($_.agent -and $_.agent -eq $rec.agent) -or $rec.item -in $_.items) } | ForEach-Object { $_.tasks }); $itemOk = -not $items.Count -or $rec.item -in $items -or ($rec.task -and $rec.task -in $wantTasks) -or @($recTasks | Where-Object { $_ -in $wantTasks }).Count -or ($rec.task -and $rec.task -in @($imap | Where-Object { ($_.run -in @($rec.run, '*')) -and ($_.agent -in $items -or @($_.items | Where-Object { $_ -in $items }).Count) } | ForEach-Object { $_.tasks })) -or @(@($rec.mrs) + @($rec.branches) | Where-Object { $_ -and $_ -in $items }).Count -or
+          $rec = $_; $rl = Get-KitRecList $rec; $recRefs = $rl.refs; $listOk = (@($items | Where-Object { $_ -in $rl.list }).Count + @($itemRefs | Where-Object { $_ -in $recRefs }).Count) -gt 0   # a list item's entries
+          $recTasks = @($imap | Where-Object { ($_.run -in @($rec.run, '*')) -and (($_.agent -and $_.agent -eq $rec.agent) -or $rec.item -in $_.items) } | ForEach-Object { $_.tasks }); $itemOk = -not $items.Count -or $rec.item -in $items -or $listOk -or ($rec.task -and $rec.task -in $wantTasks) -or @($recTasks | Where-Object { $_ -in $wantTasks }).Count -or ($rec.task -and $rec.task -in @($imap | Where-Object { ($_.run -in @($rec.run, '*')) -and ($_.agent -in $items -or @($_.items | Where-Object { $_ -in $items }).Count) } | ForEach-Object { $_.tasks })) -or @(@($rec.mrs) + @($rec.branches) | Where-Object { $_ -and $_ -in $items }).Count -or
             ($rec.gate -eq 'scope' -and @($items | Where-Object { $bt = $_ -split '[/_.-]'; @("$($rec.task)", "$($rec.item)" | Where-Object { $_.Length -ge 6 -and $_ -in $bt }).Count }).Count)   # an item's scope word serves its branch
-          $mrOk = -not $wantMrs.Count -or -not @($wantMrs | Where-Object { $_ -notin @($rec.mrs) }).Count
+          # an env word (no MRs) serves any MR for that env; its pin still applies
+          $mrOk = -not $wantMrs.Count -or -not @($wantMrs | Where-Object { $_ -notin @(@($rec.mrs) + $recRefs) }).Count -or ($rec.gate -eq 'deploy' -and -not @($rec.mrs).Count -and $rec.item -and $rec.item -in $items)
           $kitAsk = @($gates | Where-Object { $_ -in $kitGates }).Count   # the split list, never the raw -Gate string ('deploy,')
           $gateOk = if ($Id) { $rec.id -eq $Id -and ($rec.gate -or $Item -or $wantMrs.Count -or (($rec.item -or $rec.task) -and -not $kitAsk)) -and $(if ($gates.Count -gt 1) { $rec.gate -in $gates } else { -not $rec.gate -or -not $kitAsk -or $rec.gate -eq $gates[0] }) } else { $rec.gate -in $gates }
           $gateOk -and $itemOk -and $mrOk })
@@ -1911,11 +1902,12 @@ function Invoke-Decide {
         if ($Use) {   # under the record's lock: two agents never both use one word
           $df = Join-Path $dir "$($d.id).json"; $usedBy = if ($Agent) { $Agent } else { 'unknown' }
           $won = Invoke-KitLocked $df { $cur = Get-Content $df -Raw | ConvertFrom-Json; if ($cur.usedAt) { $cur } else { $cur | Add-Member -Force usedAt (Get-KitStamp); $cur | Add-Member -Force usedBy $usedBy; Write-KitState $df $cur 2; $null } }
-          if ($won) { $why += "$($d.id) already used by $($won.usedBy) at $($won.usedAt)"; continue }
-          Write-KitLog decisions-log used ([ordered]@{ id = $d.id; gate = $d.gate; usedBy = $usedBy })
+          if ($won -and "$($won.usedBy)" -ne $usedBy) { $why += "$($d.id) already used by $($won.usedBy) at $($won.usedAt)"; continue }
+          if (-not $won) { Write-KitLog decisions-log used ([ordered]@{ id = $d.id; gate = $d.gate; usedBy = $usedBy }) }   # its own word again: no new use
         }
         "WORD $($d.id) ($(if ($d.gate) { $d.gate } else { 'ask' }) $($d.item)$(if (@($d.mrs).Count) { ' ' + (@($d.mrs) -join ',') })): `"$($d.answer)`" by $($d.by)$(if ($d.source) { " via $($d.source)" }) at $($d.answeredAt)$(if ($d.gate -ne 'scope') { Format-KitWordPin $d }) | question: $($d.question)"; exit 0
       }
+      if ($gates -contains 'deploy' -and $wantMrs.Count -and -not $items.Count) { $why += @(Get-KitEnvWordHint $answered $since) }
       # deploy.triggers {<env | repo>: auto}: the owner's standing word (every env named and MR repo is auto)
       $tgs = if (-not $Id -and $gates -contains 'deploy') { Get-KitSetting 'deploy.triggers' $null }
       # a key covers its env group (<key>-*) and the repos whose repos[].deploys target such an env
@@ -2122,6 +2114,7 @@ if ($MyInvocation.InvocationName -ne '.') {  # dot-sourced (tests): functions on
     'shells' { Invoke-KitVerb Invoke-Shells $__rest }
     'stats' { Invoke-KitVerb Invoke-Stats $__rest }
     'storage' { Invoke-KitVerb Invoke-Storage $__rest }
+    'serve' { Invoke-KitVerb Invoke-Serve $__rest }
     'report' { Invoke-KitVerb Invoke-Report $__rest }
     'audit' { Invoke-KitVerb Invoke-Audit $__rest }
     'bugbrief' { Invoke-KitVerb Invoke-BugBrief $__rest }

@@ -10,7 +10,7 @@ Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
 Sections: L16 outcomes · L128 summary · L298 patterns · L335 rules · L475 retro due · L486 tidy · L609 collisions ·
-  L627 decisions · L677 run end · L727 decision loops · L876 params · L914 ci tasks
+  L627 decisions · L677 run end · L736 decision loops · L885 params · L923 ci tasks
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -689,7 +689,9 @@ function Close-KitRunRows([string[]]$Files, [switch]$Rows, [string]$By = 'launch
   $end = if ($ends.Count) { ($ends | Measure-Object -Maximum).Maximum.AddMinutes(2) }
   $all = @(Read-KitJsonFiles (Get-KitPath board))
   $cut = if ($end) { $end } else { (Get-Date).AddMinutes(-[double](Get-KitParam 'idle.beatMinutes')) }; $past = { param($t) -not $t -or [datetime]$t -le $cut }
-  $gone = @($all | Where-Object { $_.status -ne 'left' -and "$($_.run)" -in $names -and "$($_.run)" -notin $busy -and "$($_.type)" -ne 'coordinator' -and (& $past $_.beat) -and (-not $end -or (& $past $_.joined)) })
+  # an agent still writing its transcript works (a long check beats nothing): kept (site-fixes-63ym: a one-off devy lost its slot mid-run)
+  $fresh = (Get-Date).AddMinutes(-[double](Get-KitParam 'idle.beatMinutes')); $working = { param($r) "$($r.transcript)" -and (Test-Path -LiteralPath "$($r.transcript)") -and (Get-Item -LiteralPath "$($r.transcript)").LastWriteTime -gt $fresh }
+  $gone = @($all | Where-Object { $_.status -ne 'left' -and "$($_.run)" -in $names -and "$($_.run)" -notin $busy -and "$($_.type)" -ne 'coordinator' -and (& $past $_.beat) -and (-not $end -or (& $past $_.joined)) -and -not (& $working $_) })
   if (-not $gone.Count) { return }
   foreach ($e in $gone) { Update-BoardEntry $e.file { param($x) $x.status = 'left'; $x | Add-Member -Force NoteProperty finished (Get-KitStamp); $x | Add-Member -Force NoteProperty closedBy $By; $x } }
   "board: $($gone.Count) row(s) of the closed run left ($(@($gone | ForEach-Object { "$($_.agent) [$($_.run)]" }) -join ', '))"
@@ -710,6 +712,13 @@ function Get-KitLeaveMiss([string]$Session, [string]$Agent, [string]$Run, [bool]
   if ($own.Count) { $r = $own[-1]; $why = @('crashed', 'finished', 'takenOverAt', 'paused', 'stopped' | Where-Object { Get-KitMember $r $_ })[0]
     return [pscustomobject]@{ code = 0; text = "board leave: $Agent already left ($($r.session)$(if ($why) { ", $($why -replace 'At$')" })$(if ($r.closedBy) { " by $($r.closedBy)" }), last beat $(([datetime]$r.beat).ToString('HH:mm'))): nothing to do" } }
   [pscustomobject]@{ code = 1; text = "board leave: unknown session '$Session' (nothing left; token lost: -Agent [-Run]; a gone row: -Force)" }
+}
+# board leave while the row's agent has a gated check running: the refusal text, else nothing (2026-12-02: a devy left mid-check
+# twice: its Monitor and the result went with it)
+function Get-KitLeaveCheck([string]$RowFile) {
+  $lr = try { Get-Content $RowFile -Raw | ConvertFrom-Json } catch { $null }; $gl = Get-KitGateLedger
+  $ck = @(foreach ($gf in @(Get-ChildItem $gl, (Join-Path $gl 'queue') -Filter '*.json' -File -ErrorAction SilentlyContinue)) { $g = try { Get-Content $gf.FullName -Raw | ConvertFrom-Json } catch { $null }; if ($g.pid -and $lr.agent -and "$($g.owner)" -eq "$($lr.agent)" -and (Test-KitPid $g.pid $g.start)) { $g } })
+  if ($ck.Count) { "refused: your check still runs ($(@($ck | ForEach-Object { "$($_.kind) pid $($_.pid)$(if ($_.dir) { " in $($_.dir)" })" }) -join '; ')): leaving now loses its Monitor and its result. Wait for it (keep the Monitor), then leave or hand off; -Force leaves anyway" }
 }
 # launch -Done, its last steps: stop-learn, the records completed, the run's rows closed
 function Complete-KitLaunchDone($Hit, [string[]]$Files) {

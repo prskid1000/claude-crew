@@ -148,5 +148,23 @@ Expect "shells: gone owner (finished, off board, idle): killed in sweep 1, poll 
 $bz = "$($sh -match '^busy:')"
 Expect "shells: an owner live on the board by name or a busy child tree is never ORPHAN or killed; a live owner of a STALLED shell gets a board msg, no taskkill ($bz)" ($bz -match '^busy:R2=running,checky=running\|#R2=STALLED,checky=running\|SHELL STALLED pid \d+ of R2 .+ -> board msg R2 to end it \(live agent or busy tree: no taskkill\)\|True$' -and $bz -notmatch 'killed|ORPHAN')
 Remove-TestKit $k; $k = $kMain
+# the dashboard's local server (kitbag_serve.py, dec-dashboard-2/-3): loopback, Host and Origin checks, the dashboard and its files (no '..'), a
+# signed POST applied at once (an unsigned / replayed one 403), stop needs the state key, non-JSON 415, an idle stop
+$svPy = Join-Path (Kd) 'sv.py'; Set-Content $svPy @'
+import http.client, json, os, sys, threading; sys.path.insert(0, sys.argv[1] + '/skills/bossy'); import kitbag as kb
+sv, st = kb.plugin('serve'), kb.plugin('settings')
+rd = sv.report_dir(); os.makedirs(rd, exist_ok=True); open(os.path.join(rd, 'supervise-report.html'), 'w').write('<p>dash'); open(os.path.join(rd, '..', 'secret.html'), 'w').write('x')
+d = st.dash_payload(); srv = sv.make_server(0, 0.02); t = threading.Thread(target=sv.serve, args=(srv, False)); t.start(); P = srv.server_port
+def go(m, p, body=None, h=None):
+    c = http.client.HTTPConnection('127.0.0.1', P, timeout=5); c.request(m, p, body=body, headers={'Host': f'127.0.0.1:{P}', **(h or {})}); r = c.getresponse(); return r.status, r.read().decode()
+body = json.dumps([{'key': 'steps.buildy.fix.rounds', 'value': 3, 'layer': 'personal'}]); J = {'Content-Type': 'application/json'}
+doc = {'id': 'sv1', 'build': d['build'], 'exp': d['exp'], 'tok': d['tok'], 'body': body, 'sig': st._hmac(d['tok'], 'sv1|' + body)}
+a = [go('GET', '/')[0], go('GET', '/', h={'Host': 'evil.test'})[0], go('GET', '/', h={'Origin': 'http://evil.test'})[0], go('GET', '/../secret.html')[0], go('GET', '/x.exe')[0]]
+p1 = go('POST', '/api/settings', json.dumps(doc), J); p2 = go('POST', '/api/settings', json.dumps(doc), J); p3 = go('POST', '/api/settings', json.dumps({**doc, 'id': 'sv2', 'tok': 'f' * 64}), J)
+print('sv:' + '|'.join(map(str, a + [p1[0], json.loads(p1[1])['results'][0]['status'], kb.cfg_at(st.raw_layer('personal'), 'steps.buildy.fix.rounds'), p2[0], p3[0], go('POST', '/stop')[0], go('POST', '/api/settings', 'x', {'Origin': f'http://127.0.0.1:{P}'})[0]])))
+t.join(20); print('idle:' + str(not t.is_alive()) + '|' + str(sv.access_problem('10.0.0.2', f'127.0.0.1:{P}', None, P) != ''))
+'@
+$svOut = @(& $py -X utf8 $svPy $k 2>&1 | ForEach-Object { "$_" })
+Expect "dashboard server: GET / 200; foreign Host, foreign Origin, '..', unknown type refused; a signed POST applied at once, its replay and an unsigned one 403; /stop without the key 403; non-JSON 415; idle stop; a remote peer refused ($($svOut -join ' / '))" ($svOut -contains 'sv:200|403|403|404|404|200|applied|3|403|403|403|415' -and $svOut -contains 'idle:True|True')
 Remove-TestKit $k
 Complete-Tests

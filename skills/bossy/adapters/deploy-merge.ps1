@@ -4,12 +4,12 @@
 # Merges the main line into a deploy branch through a deploy MR (-Mr: deploy/<env> pushed, reused per env; MR per deploy.mergeMethod, merged on
 # green), or tags it (deploys[].tag, {n} = the deployed head's sha7; -Push pushes the tag). A deploy branch itself is never pushed to. Owner
 # 2026-11-24: no date or counter in a ref (the time is in the tag message and the commit); old deploy/<env>-<n> branches still resume.
-# Sections: L8 merge · L130 mr
+# Sections: L8 merge · L139 mr · L179 resume
 # ---- merge: tag or trunk, the merge in a worktree
 function Invoke-DeployMerge {
 param(
   [Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$To, [string]$From, [string]$Commit, [string]$Branch,
-  [string]$Check, [switch]$Push, [switch]$Mr, [string[]]$Mrs = @(), [string]$Decision, [int]$WaitMinutes = 8, [int]$History = 300
+  [string]$Check, [switch]$Push, [switch]$Mr, [string[]]$Mrs = @(), [string]$Decision, [int]$WaitMinutes = 8, [int]$History = 300, [string]$Agent
 )
 $ErrorActionPreference = 'Stop'
 $rp = (Resolve-Path $Repo).Path.TrimEnd('\', '/')
@@ -51,6 +51,11 @@ if ($wp.commit) {
 $wo = @(@(Split-KitList $Mrs) | Where-Object { $wp -and -not (Test-KitDeployPinCovers $wp "$_") })
 if ($wp.pinned -and -not $wp.commit -and (-not $pin -or -not @(Split-KitList $Mrs).Count)) { "deploy merge: word $Decision is pinned to MRs ($(@($wp.mrs) -join ', ')): pass -Mrs and -Commit (the newest commit they need); nothing merged"; exit 2 }
 if ($wo.Count) { "deploy merge: word $Decision does not cover $($wo -join ', ') (its pin: $(@(@($wp.mrs) + @($wp.not | ForEach-Object { "not $_" })) -join ', ')); nothing merged"; exit 2 }
+# the word is used here, at the first merge, never at opsy's pre-check (dec-staging-3 was spent on a conflict before any deploy); -Agent:
+# its re-runs and later targets pass (its own word); without it the word is checked, not used
+if ($Decision) { $wEnv = if ($dep.target) { "$($dep.target)" } else { $To }
+  $wd = "$(& pwsh -NoProfile -File $KitCmd.orch decide check -Id $Decision -Gate deploy -Item $wEnv $(if ($Agent) { '-Use', '-Agent', $Agent }) 2>&1)"
+  if ($wd -notmatch '^WORD ') { "REFUSED deploy merge -To ${wEnv}: no person's deploy word to use ($wd); nothing merged"; exit 1 } }
 if ($dep.tag) {
   git -C $Repo fetch -q origin $From
   if ($LASTEXITCODE) { "fetch origin $From FAILED (exit ${LASTEXITCODE}: offline or wrong -From): no tag"; exit 1 }   # a stale origin/<From> would ship old code
@@ -95,6 +100,9 @@ if ($open) {
 $name = 'deploymerge-' + ($To -replace '[^\w]+', '-')
 # one deploy branch per env, reused (an open deploy MR on it resumed above); its old head is replaced, whatever the merge method
 $br = "$bp$envSlug"; $oldHead = ("$(git -C $Repo ls-remote --heads origin "refs/heads/$br" 2>$null)".Trim() -split "\s+")[0]
+$wt = Get-KitDeployResolved $Repo $br $src $To
+if ($wt -like 'REFUSED*') { $wt; exit 1 }
+if ($wt) { "worktree: $wt (resumed: its committed conflict resolution of $From)"; $ahead = "$(git -C $wt rev-list --count "origin/$To..$src")".Trim() } else {
 git -C $Repo branch -D $br 2>$null | Out-Null   # a stale local copy: wt new starts from origin
 $out = & $KitCmd.dev wt new -Repo $Repo -Branch $br -Target $To -Name $name -Override 'deploy merge: a dedicated worktree'
 $wt = ($out | Where-Object { $_ -match '^worktree:\s+(.+)$' } | ForEach-Object { $Matches[1].Trim() }) | Select-Object -First 1
@@ -119,13 +127,14 @@ foreach ($f in $conf) {
   if ($known) { git -C $wt checkout --theirs -- $f; git -C $wt add -- $f; "auto: $f (deploy copy = an older $From version -> took $From)" }
   else { $left += $f }
 }
-if ($left.Count) { "UNRESOLVED (deploy branch has its own changes): "; $left | ForEach-Object { "  $_" }; "Resolve in $wt, git add, crafty.ps1 wt commit -Dir $wt -NoStage, git -C $wt push origin HEAD:refs/heads/$br, then open the deploy MR $br -> $To (squash off) and merge it on green; never push to $To."; exit 2 }
+if ($left.Count) { "UNRESOLVED (deploy branch has its own changes): "; $left | ForEach-Object { "  $_" }; "Resolve in $wt (a devy or a person: git add, crafty.ps1 wt commit -Dir $wt -NoStage; no push), then hand it back: the same deploy merge command again resumes this worktree, pushes $br and opens the deploy MR; never push to $To."; exit 2 }
 # formats/merge-commit.json; the legacy deploys[].commitTemplate (deploy.commitTemplate: {from} {to} {env}) wins when set
 $ct = [string]$(if ($dep.commitTemplate) { $dep.commitTemplate } else { Get-KitSetting 'deploy.commitTemplate' '' })
 $msg = if ($ct) { $ct.Replace('{from}', $From).Replace('{to}', $To).Replace('{env}', $envName) + $(if ($conf.Count) { "`n`nAdd/add conflicts (old squash merge): $To held older $From versions; took $From's." }) }
 else { Format-KitDoc merge-commit @{ from = $From; to = $To; env = "$envName"; conflicts = [bool]$conf.Count } }
 & $KitCmd.dev wt commit -Dir $wt -NoStage -Message $msg
 if ($LASTEXITCODE) { "commit FAILED (hooks?) in $wt"; exit 1 }
+}
 if ($Check) { & $KitCmd.dev check -Dir (Join-Path $wt $Check); if ($LASTEXITCODE) { "compile FAILED - not pushing"; exit 1 } }
 # ---- mr: deploy/<env> pushed, the deploy MR opened (deploy.mergeMethod), merged on green
 if (-not $Mr) { "ready (nothing pushed): review $wt; the deploy MR: crafty.ps1 wt remove -Dir $wt, then the same command with -Mr"; exit 0 }
@@ -166,4 +175,18 @@ $msha = "$(@($done.merge_commit_sha, $done.squash_commit_sha) | Where-Object { $
 $sched = @(Get-ChildItem -LiteralPath (Get-KitPath deploys -Create) -Filter 'schedule-*.json' -ErrorAction SilentlyContinue | ForEach-Object { try { Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json } catch { } } | Where-Object { @($_.items | Where-Object { $_.repo -eq $rc.name -and $_.branch -eq $To -and $_.status -eq 'pending' }).Count })[0]
 if (-not $noCi -and $sched) { $sn = @($sched.items | Where-Object { $_.repo -eq $rc.name -and $_.branch -eq $To })[0].name; "Next: & $($KitCmd.orch) deploy watch -Env $(@($sched.envs) -join ',') -Started $sn=$(if ($msha) { $msha.Substring(0, [math]::Min(8, $msha.Length)) } else { '<merge sha>' }) (one loop for the schedule's pipelines; run it in the background)" }
 elseif (-not $noCi) { "Next: & $($KitCmd.dev) pipes -Repo $($rc.name) -Branch $To$(if ($msha) { " -Sha $($msha.Substring(0, [math]::Min(8, $msha.Length)))" }) (polls the host up to deploy.pipelineWaitMinutes; JSON done + status; run it in the background)" }
+}
+# ---- resume: an UNRESOLVED merge's worktree, resolved and committed by a devy or a person, handed back (2026-12-02: no path existed)
+# -> its path when it holds origin/<To> and $Src, clean; a REFUSED line when its own commits would be lost; '' when it has none
+function Get-KitDeployResolved([string]$Repo, [string]$Br, [string]$Src, [string]$To) {
+  $wl = @(git -C $Repo worktree list --porcelain 2>$null); $p = ''; $cur = ''
+  foreach ($l in $wl) { if ($l -match '^worktree (.+)$') { $cur = $Matches[1] } elseif ($l -eq "branch refs/heads/$Br") { $p = $cur; break } }
+  if (-not $p -or -not (Test-Path -LiteralPath $p)) { return '' }
+  git -C $p fetch -q origin $To 2>$null
+  $own = "$(git -C $p rev-list --count "origin/$To..HEAD" 2>$null)".Trim(); if ($own -eq '0' -or $own -notmatch '^\d+$') { return '' }   # nothing of its own: a fresh start loses nothing
+  if (@(git -C $p status --porcelain 2>$null).Count) { return "REFUSED deploy merge: $p ($Br) has uncommitted changes: commit the resolution (crafty.ps1 wt commit -Dir $p -NoStage) or remove the worktree; nothing merged" }
+  git -C $p merge-base --is-ancestor "origin/$To" HEAD 2>$null; $hasTo = -not $LASTEXITCODE
+  git -C $p merge-base --is-ancestor $Src HEAD 2>$null; $hasSrc = -not $LASTEXITCODE
+  if (-not $hasTo -or -not $hasSrc) { return "REFUSED deploy merge: $p ($Br) holds $own resolved commit(s) without $(if (-not $hasTo) { "origin/$To (it moved: merge it in there)" } else { "$Src (the source moved: re-run with -Commit <the source commit it merged>)" }), or remove the worktree to start over; nothing merged" }
+  $p
 }

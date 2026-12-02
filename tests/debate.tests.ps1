@@ -64,12 +64,12 @@ let rv = 0
 const m = _mock((p, o) => {
  if (/^debate:/.test(o.label)) return V === 'p' ? { ok: false, output: 'cannot spawn' } : { ok: true, output: 'C:/d/x.json' }
  if (/^debate-ask:/.test(o.label)) return { ok: true, output: 'DECISION d7 pending' }
- if (/^decide:/.test(o.label)) return /decide wait/.test(p) ? { ok: true, output: 'ANSWERED d7: A' } : { ok: true, output: 'DECISION d8 pending' }
+ if (/^decide:/.test(o.label)) return /decide wait/.test(p) ? (V === 'w' ? { ok: false, output: 'PreToolUse:Bash hook error: kit guard: denied' } : { ok: true, output: 'ANSWERED d7: A' }) : { ok: true, output: 'DECISION d8 pending' }
  if (/^dispute-wait:/.test(o.label)) return { ok: true, output: V === 'p' ? 'PENDING d8' : 'ANSWERED d8: B' }
  if (/^review:/.test(o.label)) return { findings: V === 'd' || (V === 'q' && rv++) ? [] : V === 'p' ? [F('a.ts', 3)] : [F('a.ts', 3), F('c.ts', 7)] }
  if (/^fix:/.test(o.label)) return _rep(lt(), { disputes: [{ finding: 'a.ts:3', evidence: 't9 covers null' }, { finding: 'c.ts:7', evidence: 'dead code' }] })
  if (/^dispute:/.test(o.label)) return { answers: [{ finding: 'a.ts:3', verdict: 'upheld', evidence: 'b.ts:4 passes null', why: 'fix it' }, { finding: 'c.ts:7', verdict: 'withdrawn', evidence: 'ok' }] }
- if (/^build:/.test(o.label)) return V === 'd' ? _rep(lt('FAIL'), { debate: [{ item: 'A2', question: 'q?', options: ['A: x', 'B: y'] }] }) : _rep(lt())
+ if (/^build:/.test(o.label)) return V === 'w' ? _rep(lt(), { needsDecision: [{ item: 'A2', decisionId: 'd9', question: 'q?' }] }) : V === 'd' ? _rep(lt('FAIL'), { debate: [{ item: 'A2', question: 'q?', options: ['A: x', 'B: y'] }] }) : _rep(lt())
  if (/^(local|resume|ship):/.test(o.label)) return _rep(lt(), /^ship/.test(o.label) ? _merged(1) : { debate: [] })
 }, '[]')
 run({ brief: 'C:/b/w.md', agents: [{ id: 'X1', items: 'A1, A2', area: 'a', ...(V === 'q' && { debate: { item: 'A2', question: 'cache?', options: ['A: x', 'B: y'] } }) }], mandate: ['m'], ..._kl }, m.agent, _n, _n, pipeline).then((o) => {
@@ -80,11 +80,12 @@ run({ brief: 'C:/b/w.md', agents: [{ id: 'X1', items: 'A1, A2', area: 'a', ...(V
  const last = (asks[asks.length - 1] || { prompt: '' }).prompt
  if (V === 'k') console.log(`sides:${/Still blocking after 2 fix rounds[\s\S]*devy: t9 covers null[\s\S]*revy: f a\.ts/.test(last) && c('dispute:X1').length === 1 && /owner decided these stay: fix them, no dispute: a\.ts:3/.test((fx[1] || {}).prompt)}`)
  if (V === 'p') console.log(`pending:${asks.length === 1 && /"A: devy - no fix/.test(d.prompt) && c('debate:X1').length === 1 && o.agents[0].decisionAsked === 'd8'}`)
+ if (V === 'w') console.log(`waitfail:${c('decide:X1').filter((x) => /decide wait/.test(x.prompt)).length === 1 && /needs decision d9 \(wait failed: PreToolUse/.test(JSON.stringify(o))}`)
  if (V === 'd') console.log(`low:${/-Why 'low confidence'/.test((c('debate:X1')[0] || {}).prompt) && c('local:X1').length === 1 && /d7/.test((c('resume:X1')[0] || {}).prompt)}`)
 }).catch(_err)
 '@
-$jr = foreach ($v in 'q', 'k', 'p', 'd') { Invoke-Js "dw-$v" ($jsq -replace '__V__', $v) $wfd }
-Expect-Each $jr 'buildy dispute/debate: # (brief: beside the build, its answer resumes devy; split: A/B ask both sides; settled: never re-raised; sides: askBlocking both sides, owner B in the last fix round; pending: a failed moderator = plain ask, a pending answer reused; low: devy''s debate survives a local round)' 'brief', 'split', 'settled', 'sides', 'pending', 'low' -Show 8
+$jr = foreach ($v in 'q', 'k', 'p', 'd', 'w') { Invoke-Js "dw-$v" ($jsq -replace '__V__', $v) $wfd }
+Expect-Each $jr 'buildy dispute/debate: # (brief: beside the build, its answer resumes devy; split: A/B ask both sides; settled: never re-raised; sides: askBlocking both sides, owner B in the last fix round; pending: a failed moderator = plain ask, a pending answer reused; low: devy''s debate survives a local round; waitfail: a failed decide wait (not PENDING) slices once, the defer says why)' 'brief', 'split', 'settled', 'sides', 'pending', 'low', 'waitfail' -Show 8
 $bd = TkPath $k board; $bqw = Join-Path (Kd) 'bqw'
 # two kittys spawned in one minute with one id (kit-build-1710 twice, 2026-11-19): no claims -> two rows, never a shared session
 $pj = @(1, 2 | ForEach-Object -Parallel { pwsh -NoProfile -NonInteractive -File $using:O board join -Type kitty -Agent kitty-kb -Run kb | Out-String } -ThrottleLimit 2)

@@ -87,7 +87,7 @@ Set-Content $tn @('"MB","When","Proc","Type"', "`"64`",`"$ts`",`"java.exe`",`"di
 $tk = Join-Path $args[1] 'tracer-nokind.csv'; Set-Content $tk @('Time,Process,WriteMB', "$ts,node,32")
 $tm = Join-Path $args[1] 'tracer-nomb.csv'; Set-Content $tm @('Time,Process,Bytes', "$ts,node,32")
 $trN = Read-KitWriteTracer @{ csv = $tn; time = 'When'; kind = 'Type'; process = 'Proc'; folder = 'Folder'; mb = 'MB'; disk = 'disk' } $t1; $trK = Read-KitWriteTracer $tk $t1
-"tracer:$(@($o4.hour)[0].gb -eq 0.32 -and -not @($o4.flags).Count -and -not @($o4.hour)[0].est -and $o4.samples[-1].t -eq 1 -and -not @($o5.hour).Count -and -not @($o5.flags).Count -and
+"tracer:$(@($o4.hour)[0].gb -eq 0.32 -and -not @($o4.flags).Count -and -not @($o4.hour)[0].est -and $o4.samples[-1].t -eq 1 -and "$(@($o5.hour).label)" -eq 'chrome · tracer' -and @($o5.hour)[0].tag -eq 'tracer' -and -not @($o5.flags).Count -and
   @($o6.flags).Count -eq 1 -and $o6.flags[0].level -eq 'WATCH' -and $o6.flags[0].what -match '^WRITES Edge \(CDP 9222\): 1\.5 GB to disk .*not kit-owned' -and
   $kh['build x'] -eq 0.01 -and -not $kh.ContainsKey('mysqld · x') -and -not $kh.ContainsKey('devy-a') -and (& $tsum $tr 'msedge') -eq 328 -and (& $tsum $tr 'Slack') -eq 10.24 -and -not @($tr.rows | Where-Object p -eq 'chrome').Count -and
   $null -eq $trOld -and $null -eq (Read-KitWriteTracer '' $t1) -and $null -eq (Read-KitWriteTracer $th $t1) -and (& $tsum $trN 'java') -eq 64 -and @($trN.rows).Count -eq 1 -and $trN.rows[0].f -eq '' -and
@@ -97,7 +97,7 @@ $ko = @(@{ pid = 90; label = 'browser stg·a'; tag = 'test:T1' }); $kc = 'chrome
 $pb = { param($wb) @((& $mk 2 0 'services.exe' '' 0 $old), (& $mk 90 2 'chrome.exe' $kc $wb $old)) }; $p0 = Update-KitWriteStats $null $t0 (& $pb 1GB) $ko 0
 $p1 = Update-KitWriteStats ($p0 | ConvertTo-Json -Depth 6 | ConvertFrom-Json) $t1 (& $pb 4GB) $ko 3GB (& $tro @(@('System', 'D:\k\chrome-profiles\stg__a\Default\...', 61.44), @('chrome', 'D:\k\chrome-profiles\stg__a', 24.58), @('System', 'D:\other', 5120)))
 $p2 = Update-KitWriteStats ($p0 | ConvertTo-Json -Depth 6 | ConvertFrom-Json) $t1 (& $pb 4GB) $ko 3GB
-"folders:$(@($p1.hour)[0].gb -eq 0.08 -and -not @($p1.flags).Count -and @($p2.hour)[0].gb -eq 3 -and @($p2.flags | Where-Object level -eq 'ACT').Count -eq 1)"
+"folders:$(@($p1.hour | Where-Object label -eq 'browser stg·a')[0].gb -eq 0.08 -and @($p1.hour | Where-Object label -eq 'System · tracer')[0].gb -eq 3 -and -not @($p1.flags).Count -and @($p2.hour)[0].gb -eq 3 -and @($p2.flags | Where-Object level -eq 'ACT').Count -eq 1)"
 # re-render: est. samples of the day re-attributed once a tracer covers them (t = 1), their closed hours written again in the history file
 $rp = $p0 | ConvertTo-Json -Depth 6 | ConvertFrom-Json; $rq = Update-KitWriteStats $rp $t1 (& $pb 4GB) $ko 3GB; $rr = Update-KitWriteStats ($rq | ConvertTo-Json -Depth 6 | ConvertFrom-Json) $t1.AddMinutes(10) (& $pb 4.1GB) $ko 3.1GB (& $tro @(, @('System', 'D:\k\chrome-profiles\stg__a', 102.4)))
 $rf = Join-Path $args[1] 'redo.jsonl'; Set-Content $rf (([ordered]@{ at = ([datetimeoffset]$t0.Date.AddHours($t0.Hour)).ToString('o'); m = 3; k = 3; o = @{ 'browser stg·a' = 3 } }) | ConvertTo-Json -Compress)
@@ -119,13 +119,19 @@ $m2 = { param($wb) @((& $mk 2 0 'services.exe' '' 0 $old), (& $mk 81 2 'mysqld.e
 $q0 = Update-KitWriteStats $null $t0 (& $m2 1GB) @() 0 $null @('D:/kit')
 $q1 = Update-KitWriteStats ($q0 | ConvertTo-Json -Depth 6 | ConvertFrom-Json) $t1 (& $m2 3GB) @() 4GB (& $tro @(@('mysqld', 'D:\kit\.state\kit-tests\mysql\db1', 102.4), @('mysqld', 'D:\kit\.state\localenv\lanes\mysql-a\data', 51.2), @('mysqld', 'C:\ProgramData\MySQL\Data', 1024))) @('D:/kit')
 $qh = @{}; foreach ($h in $q1.hour) { $qh[$h.label] = $h.gb }
-"twomysqld:$($qh['mysqld · kit-tests'] -eq 0.1 -and $qh['mysqld'] -eq 0.05 -and @($q1.hour).Count -eq 2 -and -not @(Get-KitWriteDirs 'mysqld --defaults-file=C:\my.ini').Count -and -not @(Get-KitWriteDirs 'mysqld --datadir=data').Count)"
+"twomysqld:$($qh['mysqld · kit-tests'] -eq 0.1 -and $qh['mysqld'] -eq 0.05 -and $qh['mysqld · tracer'] -eq 1 -and @($q1.hour).Count -eq 3 -and -not @(Get-KitWriteDirs 'mysqld --defaults-file=C:\my.ini').Count -and -not @(Get-KitWriteDirs 'mysqld --datadir=data').Count)"
 # lane inis side by side, each naming its datadir: a write under lane b goes to b only (2026-11-20: shop-kestrel showed shop-falcon's 2.27 GB)
 $liD = (Join-Path $args[1] 'lanes') -replace '/', '\'; $null = New-Item -ItemType Directory -Force $liD
 foreach ($liN in 'a', 'b') { Set-Content (Join-Path $liD "mysql-$liN.ini") @('[mysqld]', 'port=3305', "datadir=$(($liD -replace '\\', '/'))/mysql-$liN") }
 $liRows = @(foreach ($liN in 'a', 'b') { $liC = "mysqld --defaults-file=$liD\mysql-$liN.ini"; @{ n = $liN; g = 1.0; c = $liC; k = 1; f = @(Get-KitWriteDirs $liC) } })
 $liSh = Get-KitTracerShare (& $tro @(, @('mysqld', "$liD\mysql-b\db1", 102.4))) $t0 $t1.AddMinutes(1) $liRows
 "laneini:$($liRows[0].f[0] -eq "$liD\mysql-a" -and $liSh['a'] -eq 0 -and [math]::Abs($liSh['b'] - 0.1) -lt 0.001)"
+# owner 2026-12-02 ("others" 78 of 81.5 GB): a write no row takes goes to a class row by folder; under a kit dir = kit files, kit-owned
+$cw = { param($p, $f, $x = '') Get-KitWriteClass @{ p = $p; f = $f; x = $x } @('D:/kit') }
+$cls = @((& $cw System 'D:\$Mft'), (& $cw git 'C:\$LogFile'), (& $cw System 'C:\pagefile.sys'), (& $cw System 'C:\System Volume Information'), (& $cw System 'D:\kit\cache\node-spec\ab'),
+  (& $cw System 'C:\U\Docker\wsl\disk' 'docker_data.vhdx'), (& $cw System 'D:\Android\avd\F.avd' 'userdata-qemu.img.qcow2'), (& $cw git 'D:\kit2\x')) | ForEach-Object { "$($_[0])/$($_[1])" }
+$csh = Get-KitTracerShare (& $tro @(@('System', 'D:\kit\work\x', 512), @('git', 'D:\$LogFile', 1024))) $t0 $t1.AddMinutes(1) @() @('D:/kit')
+"classes:$(($cls -join '|') -ceq 'NTFS metadata/0|NTFS metadata/0|pagefile/0|restore points/0|kit files/1|VM disks/0|VM disks/0|git · tracer/0' -and $csh['kit files'] -eq 0.5 -and $csh['@new']['kit files'] -eq 1 -and $csh['NTFS metadata'] -eq 1)"
 "bound:$(-not (Test-KitWriteFolderIn 'D:\a\app2\x' @('D:\a\app')) -and (Test-KitWriteFolderIn 'D:\a\app\x' @('D:\a\app')) -and (Test-KitWriteFolderIn 'D:\a\app' @('D:\a\app\')) -and (Test-KitWriteFolderIn 'D:\k\p\q' @('D:\k\p\q\r')))"
 $lb = @((Get-KitWriteLabel 'msedge.exe' 'msedge.exe --headless --remote-debugging-port=9222'), (Get-KitWriteLabel 'mysqld.exe' '"C:\m\mysqld.exe" --no-defaults --datadir=D:\s\kit-tests\my'),
   (Get-KitWriteLabel 'node.exe' 'node "C:\n\npx-cli.js" -y vite build'), (Get-KitWriteLabel 'java.exe' 'java -jar D:\t\api-1.0.jar'), (Get-KitWriteLabel 'Slack.exe' 'Slack.exe --x'), (Get-KitWriteLabel 'python.exe' 'python -m http.server 8000'), (Get-KitWriteLabel 'java.exe' 'java -cp x org.acme.Main'))
@@ -160,7 +166,7 @@ $bgRx = 'WRITE BUDGET: the kit wrote 2\.8 GB today \(budget writes\.kitBudgetGBP
 $bgt = foreach ($bv in '2', '3', '0') { $env:KIT_PARAM_WRITES_KITBUDGETGBPERDAY = $bv; $bf = @(Get-KitWriteBudgetFlag $v); "$($bf.Count):$($bf.level):$($bf.what -match $bgRx)" }; Remove-Item Env:KIT_PARAM_WRITES_KITBUDGETGBPERDAY
 "budget:$(($bgt -join ' ') -eq '1:ACT:True 0::False 0::False')"
 '@
-Expect-Each (Invoke-PsTest 'writes' $wrt @($supBossy, (Kd))) 'disk writes per owner: #' @('first', 'soft', 'hard', 'fold', 'unseen', 'over', 'scaled', 'softobs', 'nodisk', 'mixed', 'notkit', 'tracer', 'folders', 'redo', 'owners', 'twomysqld', 'laneini', 'bound', 'labels', 'buckets', 'history', 'view', 'label', 'card', 'drives', 'budget') -Show 8
+Expect-Each (Invoke-PsTest 'writes' $wrt @($supBossy, (Kd))) 'disk writes per owner: #' @('first', 'soft', 'hard', 'fold', 'unseen', 'over', 'scaled', 'softobs', 'nodisk', 'mixed', 'notkit', 'tracer', 'folders', 'redo', 'owners', 'twomysqld', 'laneini', 'classes', 'bound', 'labels', 'buckets', 'history', 'view', 'label', 'card', 'drives', 'budget') -Show 8
 # the hour counts each second once: a 2 h window by its part in the hour, two sweeps' overlapping tracer windows once, never above all
 # disks; kit-owned when any sample saw it so; a process below the tree's root naming a kit folder makes the tree the kit's
 $ovl = Invoke-PsTest 'overlap' @'

@@ -21,8 +21,8 @@ Exit codes: 0 ok · 1 problem (evidence check, not deployed, publish refused, ap
   api NO-USER · 3 seat ALREADY (item taken) · 4 seat still waiting (run it again).
 Adapters (adapters/): ui-android (ui, deploys[] laneApk), annotate, deployed-checks (deployed), api-auth, report-html (the styled
   HTML report), ui-ios, media evidence (evidence).
-Sections: L32 lanes · L46 report · L148 seat · L297 api · L576 users · L729 login surfaces (parity.json login) · L762 finalize ·
-  L1305 results · L1340 retest · L1397 prepare
+Sections: L32 lanes · L46 report · L148 seat · L303 api · L582 users · L735 login surfaces (parity.json login) · L768 finalize ·
+  L1311 results · L1346 retest · L1403 prepare
 #>
 #Requires -Version 7
 $__verb = if ($args.Count) { [string]$args[0] } else { '' }
@@ -171,6 +171,12 @@ function Safe($s) { $s -replace '[^\w.-]', '_' }
 # docs/reference/leases.md; no holder fields: 6 h
 function LeaseLive($o, [string]$file) {
   if ($null -eq $o.PSObject.Members['holderPid']) { return ((Get-Date) - [datetime]$o.since).TotalHours -lt 6 }
+  # a seat of a run nothing runs any more (no open launch, no open board row), past the grace: dead, whatever its holder (2026-12-02:
+  # two testy-staging-10 seats outlived their run under the coordinator's live process)
+  $run = ("$($o.agent)" -split '@', 2)[1]
+  if ($run -and ((Get-Date) - [datetime]$o.since).TotalMinutes -gt [double](Get-KitParam 'idle.graceMinutes') -and
+    -not @(Read-KitJsonFiles (Get-KitPath launches) | Where-Object { -not $_.completed -and $run -in @("$($_.run)", "$($_.args.run)", @("$($_.args.runDir)".TrimEnd('\', '/') -split '[\\/]')[-1]) }).Count -and
+    -not @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { $_.run -eq $run -and $_.status -ne 'left' }).Count) { return $false }
   $v = [pscustomobject]@{ agent = "$($o.lease)"; holderPid = $o.holderPid; holderStart = $o.holderStart; seen = $o.seen }
   $live = Update-KitLease $v; $o | Add-Member -Force seen $v.seen; Write-KitAtomic $file ($o | ConvertTo-Json); $live
 }

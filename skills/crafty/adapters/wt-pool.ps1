@@ -9,7 +9,7 @@ Inputs: kit.local.json pool.size (10), pool.names, repos[].poolSize. State: <run
 Dot-sourced by lib.ps1 (adapters/*.ps1); the Invoke-Wt* verbs run inside crafty.ps1 Invoke-Wt (its parameters and helpers).
 Also the sweep of worktrees and local branches (crafty.ps1 wt remove, sweep, cleanup; from crafty.ps1: its token cap).
 Exit codes: 0 ok · 1 problem (no slot within -WaitMinutes, a branch another agent holds, git failed) · 2 usage.
-Sections: L15 worktrees · L192 names · L285 slots · L382 lease · L502 release · L552 lanes · L701 sync · L808 pool · L851 sweep
+Sections: L15 worktrees · L192 names · L285 slots · L382 lease · L507 release · L557 lanes · L706 sync · L813 pool · L856 sweep
 #>
 #Requires -Version 7
 # ---- worktrees: helpers of crafty.ps1 wt (Invoke-Wt, sweep); Get-WtDirty runs inside Invoke-Wt (its Meta)
@@ -425,7 +425,12 @@ function Invoke-WtLease {   # a free slot of the repo's pool on -Branch (fair qu
         $reserved = @(foreach ($n in 1..$size) { if (-not $byN[$n]) { $rf = Get-KitSlotFile (Get-KitSlotLeaf $n $rl); $ro = Read-KitSlotLease $rf
               if ($ro.creating -and (Test-KitLive $ro)) { $n } elseif ($ro) { Remove-Item -LiteralPath $rf -Force -ErrorAction SilentlyContinue } } })   # a slot being created
         $mine = @($slots | Where-Object { $o = $ls[$_.n]; $o -and -not $o.parked -and $o.agent -eq $Agent -and $o.branch -eq $Branch })[0]
-        if ($mine) { $mo = $ls[$mine.n]; if ($Session -and "$($mo.session)" -ne $Session -and -not (Get-KitLiveLeaseRow $mo)) { Set-KitProp $mo session $Session; Write-KitAtomic $mine.file ($mo | ConvertTo-Json -Depth 5) }; return $mine }   # already ours (a successor takes the session)
+        # already ours: a successor (new session or process, the old one gone) takes the session and the holder (2026-12-02: the old one showed)
+        if ($mine) { $mo = $ls[$mine.n]; $nh = Get-KitHolder
+          if ((($Session -and "$($mo.session)" -ne $Session) -or ($nh.holderPid -and "$($mo.holderPid)" -ne "$($nh.holderPid)")) -and -not (Get-KitLiveLeaseRow $mo) -and -not ($mo.holderPid -and (Test-KitPid $mo.holderPid $mo.holderStart))) {
+            if ($Session) { Set-KitProp $mo session $Session }; foreach ($hk in $nh.Keys) { Set-KitProp $mo $hk $nh[$hk] }; foreach ($hk in 'pid', 'pidStart', 'graceLeft', 'graceMin', 'released') { Set-KitProp $mo $hk $null }
+            Set-KitProp $mo at (Get-KitStamp); Write-KitAtomic $mine.file ($mo | ConvertTo-Json -Depth 5); Write-KitLeaseLog acquire slot "$($mo.slot)" $mo }
+          return $mine }
         $pick = @($slots | Where-Object { $_.branch -eq $Branch })[0]   # a resume, handoff or fix round: the slot that has the branch
         if ($pick -and ($o = $ls[$pick.n]) -and -not $o.parked -and (Update-KitLease $o)) { if ("$($o.agent)" -eq $Agent) { return $pick }   # moved to us just now (Move-KitSlotLease)
           throw "wt lease: $Branch is checked out in $($pick.name) ($($pick.path)), leased by $($o.agent): two agents never share a slot; board msg $($o.agent) or wait for its release" }

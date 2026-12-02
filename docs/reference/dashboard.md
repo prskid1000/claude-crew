@@ -78,21 +78,34 @@ hidden; tone-coloured text is mixed toward the foreground (WCAG AA in both theme
   tap opens the group as a full row: a tile per key, colour = learned / shadow / local / default, the value inside, changed in 7
   days outlined), keys changed in 7 days as a key + scope x day heatmap (latest change first; a cell = old→new, up slate, down
   plum, →default = a reset; the value now on the right; full key and reason in the tooltip), the rows as TSV on a tap.
-  Settings edit in place (owner 2026-12-01, no server): every catalog key (`kitbag.py settings dash`), facet chips (layer,
+  Settings edit in place (owner 2026-12-01; served 2026-12-02): every catalog key (`kitbag.py settings dash`), facet chips (layer,
   audience, kind, class, state); a value cell opens a control row (toggle, segmented, dropdown, number + unit, duration, chips,
   text, JSON; Save, Cancel, Reset to default, save-to layer); locks, class c and secrets stay read-only with the reason; a
   learned key shows its rule, source, window, clamp and "learning: collecting". Every row names its key; "What it does" (from the code that
   reads it: what it controls, what raising or lowering it or each mode does, its unit; `skills/bossy/settings.desc.json`) and "How
   it's learned" (the params.registry.json spec in words: method, source, window, range, steps, gate; else "Fixed" and its layer;
   `kitbag_settings.py` learn_text), both checked by lint STEP-META; a map is a header row (its entry count) plus one row per entry (its own line,
-  `<map>.*`), edited like a scalar as `<key>.<entry>` (owner 2026-12-02); a new entry: `kitbag.py settings set <map>.<name> <value>`. Save signs a file with the page's token (24 h)
-  into `.runtime/settings-inbox` (File System Access, asked once) or downloads it; `supervise -AutoFix` applies it (inbox, then
-  `supervise.downloadsDir`), the row says pending, applied or refused: why (`kitbag_settings.py` header). No parity panel (owner 2026-11-24): parity stays internal (`kitbag.py
+  `<map>.*`), edited like a scalar as `<key>.<entry>` (owner 2026-12-02); a new entry: `kitbag.py settings set <map>.<name> <value>`. Save signs the edits with the page's token (24 h): on the page the
+  local server serves it POSTs them and they apply at once (the row says applied → value, or refused: why); opened as a file it
+  writes them into `.runtime/settings-inbox` (File System Access, asked once) or downloads them and `supervise -AutoFix` applies
+  them (inbox, then `supervise.downloadsDir`; the row says pending). The note under the chips links the server when it is up,
+  else names `bossy.ps1 serve` (`kitbag_settings.py` header). No parity panel (owner 2026-11-24): parity stays internal (`kitbag.py
   parity`).
 
+## Local server
+`skills/bossy/kitbag_serve.py` (dec-dashboard-2/-3): Python stdlib, 127.0.0.1 only, one per machine. `bossy.ps1 serve` starts it
+(up: prints its URL), `serve status | stop`; every `supervise -AutoFix` sweep starts it when down (`kitbag.py serve ensure`); it
+stops itself after `supervise.serveIdleMinutes` with no request (0 = `supervise.heartbeatMinutes`). Each request passes the
+access check (peer 127.0.0.1, Host `127.0.0.1:<port>` or `localhost:<port>`, an Origin must be that origin); a POST that changes
+something carries the page's signed edits doc (`kitbag_settings.py` check_edit_file: token, signature, expiry, replay). Routes:
+`GET /` the dashboard, `GET /<file>` a page or image under the report folder, `GET /health`, `POST /api/settings`, `POST /stop`
+(the state key). State: `<runtime>/cache/dash-server.json`; no request log.
+- **Add a route:** in `kitbag_serve.py` (or a plugin that imports it through `plugin('serve')`), `@route('GET'|'POST', '/api/<name>')`
+  on `def h(req, path, body)` returning `(code, content type, bytes | str | dict)` (a dict is sent as JSON); a POST that changes
+  state checks a signed doc as `_settings` does; a test in `tests/supervise-flags.tests.ps1` "dashboard server".
 
 ## Layout rule and ui-check
-One self-contained file: inline CSS, JS and SVG, no request leaves it; every data value is HTML-escaped. Layout rule: every list
+One self-contained file: inline CSS, JS and SVG, no request leaves the machine (only the local server's /health and /api/settings); every data value is HTML-escaped. Layout rule: every list
 of short items (tiles, cards, bars, key-value pairs) goes through one grid helper (`$grid`, CSS `.cg`: a wrapping row, a min
 width per item, optional max across, top-aligned, the last row's items grow; card grids pack as masonry: each card in page order
 into the shortest column; a tile grid (`data-fill`) takes the column count, of up to 3, with the least empty area, and each

@@ -256,6 +256,32 @@ function Get-KitDeployWordPin($D) {
   $pd = [bool]($sha -or $in.Count -or $out.Count)
   [pscustomobject]@{ commit = $sha; mrs = @($in | Select-Object -Unique); not = @($out | Select-Object -Unique); pinned = $pd; full = (-not $pd -and $ans -match '(?i)^\W*(yes\W+)?(deploy\s+\S+\s+)?full\W*$|\bfull\s+deploy' -and $ans -notmatch '(?i)\b(not|no|never|don''?t|without|skip|except)\b(\W+\w+){0,3}?\W+full\b') }
 }
+# decide watch: the coordinator's push (Monitor, <= 30 min, re-armed): a line per new blocking ask / ENV-FIX at once; on start the
+# last 30 min's (a re-arm gap); other harnesses: the sweep's ACT
+function Watch-KitDecisions([string]$Dir, [double]$MaxMinutes) {
+  $until = (Get-Date).AddMinutes([math]::Min($MaxMinutes, 29)); $seen = @{}; $from = (Get-Date).AddMinutes(-30)
+  while ($true) {
+    foreach ($f in @(Get-ChildItem $Dir -Filter '*.json' -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $from -and -not $seen[$_.Name] })) {
+      $d = try { [IO.File]::ReadAllText($f.FullName) | ConvertFrom-Json } catch { $null }
+      if (-not $d) { continue }; $seen[$f.Name] = 1   # a half-written file: next round
+      if ($d.status -ne 'pending' -or ($d.kind -ne 'envfix' -and $d.blocking -eq $false)) { continue }
+      if ($d.kind -eq 'envfix') { "ACT ENV-FIX $($d.id) ($($d.run)/$($d.agent), item $($d.item)): $($d.question) -> fix it, then decide answer -Id $($d.id) -By coordinator -Answer 'done: <what>'" }
+      else { "ACT DECISION $($d.id) ($($d.run)/$($d.agent), item $($d.item)): $($d.question) -> ONE AskUserQuestion from decide list -Ask -Json, then decide answer per pick" }
+    }
+    if ((Get-Date) -ge $until) { return }
+    Wait-KitPoll 5   # poll-ok: one local folder listing
+  }
+}
+# decide check: an ask's list item ('scope-java!1,web!2', dec-scope-11): its entries, the '<gate>-' prefix off (.list), and their MR refs (.refs)
+function Get-KitRecList($D) {
+  $l = @(("$($D.item)" -replace "^$([regex]::Escape("$($D.gate)"))-", '') -split ',' | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+  [pscustomobject]@{ list = $l; refs = @($l | Where-Object { $_ -match '!\d+$' } | ForEach-Object { ConvertTo-MrRef $_ }) }
+}
+# decide check -Gate deploy -Mrs without -Item: an env word (no MRs) serves only with -Item <env>: the NO-WORD hint, else nothing
+function Get-KitEnvWordHint($Answered, [datetime]$Since) {
+  $ew = @($Answered | Where-Object { $_.gate -eq 'deploy' -and -not @($_.mrs).Count -and $_.item -and [datetime]$_.answeredAt -ge $Since })
+  if ($ew.Count) { "env word $(@($ew | ForEach-Object { "$($_.id) (deploy $($_.item))" }) -join ', '): add -Item <env>" }
+}
 # decide check: why a found word does not serve (used, or asked MRs / commit outside its pin), else $null; -Commit = the pin (7+
 # prefix); an older commit: deploy merge -Commit checks ancestry
 function Get-KitWordBlock($D, [string[]]$WantMrs, [string]$Commit, [datetime]$Since, [string]$Agent) {
