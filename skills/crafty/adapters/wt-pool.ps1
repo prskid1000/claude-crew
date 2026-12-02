@@ -9,7 +9,7 @@ Inputs: kit.local.json pool.size (10), pool.names, repos[].poolSize. State: <run
 Dot-sourced by lib.ps1 (adapters/*.ps1); the Invoke-Wt* verbs run inside crafty.ps1 Invoke-Wt (its parameters and helpers).
 Also the sweep of worktrees and local branches (crafty.ps1 wt remove, sweep, cleanup; from crafty.ps1: its token cap).
 Exit codes: 0 ok · 1 problem (no slot within -WaitMinutes, a branch another agent holds, git failed) · 2 usage.
-Sections: L15 worktrees · L192 names · L285 slots · L382 lease · L511 release · L561 lanes · L736 sync · L852 pool · L895 sweep
+Sections: L15 worktrees · L192 names · L285 slots · L382 lease · L514 release · L564 lanes · L740 sync · L856 pool · L899 sweep
 #>
 #Requires -Version 7
 # ---- worktrees: helpers of crafty.ps1 wt (Invoke-Wt, sweep); Get-WtDirty runs inside Invoke-Wt (its Meta)
@@ -482,7 +482,10 @@ function Invoke-WtLease {   # a free slot of the repo's pool on -Branch (fair qu
       if ($cur) { git -C $p switch -q --detach 2>$null | Out-Null }   # an unleased slot left on a branch
       # item 3 (2026-12-02): the slot already sits on the branch's commit and no worktree has the branch (80 of 136 leases a day):
       # HEAD is re-pointed, same result as the switch without its index rewrite (1.7-3.2 MB each) or a post-checkout hook
-      $at = if ($localBranch -and $h0) { "$(git -C $p for-each-ref --format='%(objectname) %(worktreepath)' "refs/heads/$Branch" 2>$null)".Trim() }
+      # (a merge / rebase / bisect under way here, or a rebase of the branch in any worktree: git switch decides, it refuses those)
+      $at = if ($localBranch -and $h0) { $sg = GitDir $p; $cg = "$(git -C $p rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim()
+        $op = @('MERGE_HEAD', 'rebase-merge', 'rebase-apply', 'BISECT_LOG' | Where-Object { Test-Path -LiteralPath (Join-Path $sg $_) }).Count -or @(Get-Item -Path "$cg/rebase-*/head-name", "$cg/worktrees/*/rebase-*/head-name" -ErrorAction SilentlyContinue | Where-Object { "$(Get-Content -LiteralPath $_.FullName -Raw)".Trim() -eq "refs/heads/$Branch" }).Count
+        if (-not $op) { "$(git -C $p for-each-ref --format='%(objectname) %(worktreepath)' "refs/heads/$Branch" 2>$null)".Trim() } }
       $sw = if ($at -and $at -eq $h0) { git -C $p symbolic-ref -m "checkout: moving from $h0 to $Branch" HEAD "refs/heads/$Branch" 2>&1 }
       elseif ($localBranch) { git -C $p switch -q $Branch 2>&1 } elseif ($remoteBranch) { G -C $Repo fetch -q origin $Branch | Out-Null; git -C $p switch -q -c $Branch --track "origin/$Branch" 2>&1 } else { git -C $p switch -q --no-track -c $Branch "origin/$Target" 2>&1 }
       if ($LASTEXITCODE) { $said = (@($sw) | ForEach-Object { "$_" }) -join ' '; $inRx = "already (?:checked out|used by worktree) at '(?<w>[^']+)'"
@@ -634,7 +637,8 @@ function Set-KitIndexFormat([string]$Dir, [string]$Format) {
   $mf = Join-Path $gd 'claude-index'; $have = if (Test-Path -LiteralPath $mf) { "$(Get-Content -LiteralPath $mf -Raw)".Trim() } else { '' }
   if ($have -eq $Format) { return }
   $ia = @(if ($Format -match 'v4') { '--index-version=4' } elseif ($have -match 'v4') { '--index-version=2' }; if ($Format -match 'split') { '--split-index' } elseif ($have -match 'split') { '--no-split-index' })
-  foreach ($one in $ia) { git -C $Dir update-index ($one -split '=') 2>$null | Out-Null; if ($LASTEXITCODE) { return } }   # one call each: a version change with --split-index writes no shared index
+  foreach ($one in $ia) { git -C $Dir update-index ($one -split '=') 2>$null | Out-Null   # one call each: a version change with --split-index writes no shared index
+    if ($LASTEXITCODE) { if ($one -eq '--split-index' -and $Format -match 'v4') { Write-KitAtomic $mf "v4`n" }; return } }   # the part applied is recorded: a later revert undoes it
   if ($Format) { Write-KitAtomic $mf "$Format`n" } else { Remove-Item -LiteralPath $mf -Force -ErrorAction SilentlyContinue }
 }
 # a lane's sync key = what Sync-Repo builds from: origin/<target> sha + each open layer's recorded sha (the commit it merges; none
@@ -841,7 +845,7 @@ function Sync-KitRepo([string]$Repo, [switch]$DryRun) {
     $ml = Join-Path "$(git -C $Repo rev-parse --path-format=absolute --git-common-dir 2>$null)".Trim() 'objects/maintenance.lock'
     if ((Test-Path -LiteralPath $ml) -and (Get-Item -LiteralPath $ml -Force).LastWriteTimeUtc -lt [datetime]::UtcNow.AddHours(-12)) { Remove-Item -LiteralPath $ml -Force -ErrorAction SilentlyContinue; $r.maintLock = 'stale lock removed' }
     if (-not $leased.Count) {
-      if ($KitIsWindows) { $r.maint = [bool](Start-Process git -ArgumentList @('-C', "`"$Repo`"", 'maintenance', 'run', '--auto', '--quiet') -WindowStyle Hidden -PassThru -ErrorAction SilentlyContinue) }
+      if ($KitIsWindows) { $r.maint = [bool](Start-Process git -ArgumentList @('-C', "`"$("$Repo".TrimEnd('\'))`"", 'maintenance', 'run', '--auto', '--quiet') -WindowStyle Hidden -PassThru -ErrorAction SilentlyContinue) }
       else { git -C $Repo maintenance run --auto --quiet --detach 2>$null | Out-Null; $r.maint = $LASTEXITCODE -eq 0 } } }
   $sf = Join-Path (New-Item -ItemType Directory -Force (Join-Path (Get-KitPath wt-slots -Create) 'sync')).FullName "$rl.json"
   if (-not $DryRun) { Write-KitAtomic $sf ([pscustomobject]$r | ConvertTo-Json -Depth 4) }
