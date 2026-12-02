@@ -25,9 +25,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L43 paths · L140 state · L188 the one name normaliser (owner 2026-11-25) · L367 kitlog · L496 load · L1065 lint ·
-  L1493 lint command · L1807 audit · L1960 registry · L2021 runOn · L2080 tools · L2168 parity · L2872 arch lint · L3193 prose ·
-  L3302 code · L3495 sections · L3627 budget · L3648 migrate · L3857 plugins · L4021 state lint · L4209 main
+Sections: L43 paths · L140 state · L188 the one name normaliser (owner 2026-11-25) · L367 kitlog · L496 load · L1067 lint ·
+  L1495 lint command · L1809 audit · L1962 registry · L2023 runOn · L2082 tools · L2170 parity · L2874 arch lint · L3195 prose ·
+  L3304 code · L3497 sections · L3629 budget · L3650 migrate · L3859 plugins · L4023 state lint · L4211 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -644,6 +644,8 @@ def budget_type(f, files=None):
         return 'workflow'
     if f == PATHS_JSON:   # every config key's sample + doc, read on demand (never at start)
         return 'config'
+    if f == 'skills/bossy/settings.desc.json':   # dashboard data (a line per setting), read by kitbag_settings.py only: no agent loads it
+        return None
     if f.endswith('.md'):
         return 'template'
     ext = osp.splitext(f)[1][1:]
