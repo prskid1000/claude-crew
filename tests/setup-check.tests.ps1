@@ -38,6 +38,8 @@ Expect 'setup -Size without -Apply writes nothing' ((Get-Content $cf -Raw) -eq $
 $ap = Invoke-TestScript $O setup -Size -Apply -Machine '{"ramGB":16}'; $after = Get-Content $cf -Raw | ConvertFrom-Json
 Expect "setup -Size -Apply: pool 3, lanes 1, runOn local -> cloud, keys it does not own kept, a backup next to the file ($($ap.code))" ($after.pool.size -eq 3 -and $after.localEnv.envs.rm.lanes.max -eq 1 -and $after.models.runOn.devy -eq 'cloud' -and $after.reposRoot -eq 'C:/old/src' -and (Test-Path "$cf.bak"))
 Expect 'setup -Size: qa.lanes.api is not invented (existing-only keys)' (-not ($after.qa.lanes.PSObject.Properties.Name -contains 'api'))
+$ap2 = Invoke-TestScript $O setup -Size -Apply -Machine '{"ramGB":16}'
+Expect "setup -Size -Apply again: 'unchanged', never 'written' (2026-12-02)" ($ap2.out -match 'unchanged: ' -and $ap2.out -notmatch 'written: ')
 Set-JsonFile $cf $cfg 8
 $live = Invoke-PsTest livesize @'
 $null = . $args[0] 6>$null; $cfg = Get-Content $KitConf.ConfigFile -Raw | ConvertFrom-Json

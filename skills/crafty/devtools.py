@@ -30,7 +30,7 @@
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L48 config · L104 run · L192 tracker · L382 process · L611 git host · L684 scope · L791 MR · L1010 merge · L1345 docs ·
-  L1586 publish · L2160 render · L2767 spec · L3313 plugins · L3327 selftest · L4068 CLI
+  L1586 publish · L2160 render · L2778 spec · L3327 plugins · L3341 selftest · L4090 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -2744,6 +2744,17 @@ def contracts_data(s):
     return {'name': s['name'], 'contracts': [[str(c.get(k) or '') for k in ('name', 'type', 'producer', 'consumers', 'order')] + ['yes' if c.get('compatible') else 'no'] for c in s.get('contracts') or []]}
 
 
+WAVE_MODES = {'fix': 'bugfix', 'bug': 'bugfix', 'bugs': 'bugfix', 'build': 'feature', 'feat': 'feature', 'new': 'feature'}
+
+
+def wave_mode(m):
+    """buildy.js takes only feature | bugfix | resume (2026-12-02: a brief's mode 'fix' failed the launch): synonyms mapped, the rest refused."""
+    m = WAVE_MODES.get(str(m or 'feature').strip().lower(), str(m or 'feature').strip().lower())
+    if m not in ('feature', 'bugfix', 'resume'):
+        raise ValueError(f"mode '{m}' is not a /buildy mode: feature, bugfix or resume")
+    return m
+
+
 def wave_files(s, brief_path):
     """{path: text} beside the brief: <name>.contracts.md and <name>.args.json (/buildy launch args); same spec, no retyping."""
     stem, s = os.path.splitext(brief_path)[0], wave_ids(s)
@@ -2755,7 +2766,7 @@ def wave_files(s, brief_path):
             old = json.load(fh).get('run') or ''
         s = {**s, 'run': old or n.next_name('buildy', s.get('name') or '')}
     args = {'brief': brief_path.replace('\\', '/'), 'agents': [{k: a[k] for k in keep if a.get(k) not in (None, '', [], False)} for a in s['agents']],
-            'mode': s.get('mode') or 'feature', 'mandate': s['mandate'], **({'task': s['task']} if s.get('task') else {}),
+            'mode': wave_mode(s.get('mode')), 'mandate': s['mandate'], **({'task': s['task']} if s.get('task') else {}),
             **({'run': s['run']} if s.get('run') else {}),   # buildy reads `run`, never `name` (its args check refuses unknown keys)
             **({'label': lb} if (lb := s.get('label') or run_label(s)) else {}),   # N3 '<KEY> <short title>': board show, dashboard
             'openQuestions': [q['question'] for q in map(_oq, s.get('openQuestions') or []) if q['question'] and (q.get('answers') or '') == 'rechy'],
@@ -3299,7 +3310,10 @@ def render_cmd(a):
         raise SystemExit('wave-brief refused:\n' + '\n'.join(f'- {g}' for g in gaps) + '\nNothing was written.')
     txt = spec_text(a[1], a[0], add=con).rstrip('\n') + '\n'
     if len(a) > 2:   # an out file: written, its path printed
-        extra = wave_files(load_spec(a[1]), a[2]) if a[0] == 'wave-brief' else {}
+        try:
+            extra = wave_files(load_spec(a[1]), a[2]) if a[0] == 'wave-brief' else {}
+        except ValueError as e:   # wave_mode: a mode buildy.js refuses
+            raise SystemExit(f'wave-brief refused: {e}. Nothing was written.') from None
         for path, body in {a[2]: txt, **extra}.items():
             with open(path, 'w', encoding='utf-8', newline='\n') as fh:
                 fh.write(body)
@@ -3376,6 +3390,14 @@ def selftest():
     wb = {'name': 'w', 'today': 'specs live in specs/', 'mandate': ['m'], 'agents': [{'id': 'W2c', 'items': 'A1', 'area': 'specs', 'paths': spec_only}]}
     expect('wave brief: an area\'s paths are in the brief and the /buildy args', 'svc/api/cypress/**' in render_wave_brief(wb)
            and json.loads(wave_files(wb, 'b.md')['b.args.json'])['agents'][0]['paths'] == spec_only)
+    bad_mode = ''
+    try:
+        wave_mode('hotfix')
+    except ValueError as x:
+        bad_mode = str(x)
+    expect('wave brief: mode fix -> bugfix, build -> feature, none -> feature, an unknown one refused (buildy.js takes 3; 2026-12-02)',
+           json.loads(wave_files({**wb, 'mode': 'fix'}, 'b.md')['b.args.json'])['mode'] == 'bugfix' and wave_mode('build') == 'feature'
+           and wave_mode(None) == 'feature' and 'not a /buildy mode' in bad_mode)
     expect('wave brief: the MR title and body limits from "Writing standards" (retro 2026-11-22)', ' '.join(f'; {prose_limits("mr-body") or "mr-body"}'.split()) in ' '.join(render_wave_brief(wb).split())
            and (not os.path.exists(os.path.join(KIT_DIR, 'skills/crafty/templates.md')) or ' limits ' in prose_limits('mr-body')))   # a test kit may lack templates.md
     td = tempfile.mkdtemp(); wsp, wbp = os.path.join(td, 'w.json'), os.path.join(td, 'wave-x.md')

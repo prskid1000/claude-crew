@@ -1,8 +1,8 @@
 <#
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
-Sections: L12 paths · L98 state · L179 config · L310 OS · L519 leases · L964 status · L1160 tracker · L1497 prior ·
-  L1516 ask bugs · L1723 git-host · L1928 kitlog · L2040 params · L2345 entry-scripts
+Sections: L12 paths · L98 state · L179 config · L310 OS · L519 leases · L971 status · L1167 tracker · L1504 prior ·
+  L1523 ask bugs · L1730 git-host · L1935 kitlog · L2047 params · L2352 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -956,6 +956,13 @@ function Invoke-KitHttp([string]$Method, [string]$Uri, $Body, [hashtable]$Header
     $global:KitHttpCode = 0; try { return Invoke-RestMethod @p } catch { $h = $_.Exception.Response.Headers
       if ([int]$_.Exception.Response.StatusCode -eq 429 -and $rl -lt 6) { Wait-KitPoll (Get-KitRateWait "http 429$(if ($h.RetryAfter.Delta) { " retry-after $([int]$h.RetryAfter.Delta.TotalSeconds)" })$(try { " x-ratelimit-reset $(@($h.GetValues('X-RateLimit-Reset'))[0])" } catch { '' })" (2 * [math]::Pow(3, $rl))); continue }
       $global:KitHostFailed = $true; $global:KitHttpCode = [int]$_.Exception.Response.StatusCode; $global:KitHostError = "http $Method $($Uri -replace '\?.*'):$($_.Exception.Message) $($_.ErrorDetails.Message)".Trim(); Write-Warning "http $Method $($Uri -replace '\?.*') failed: $($_.Exception.Message)"; return $null } }
+}
+# testTraffic (owner 2026-12-02; kit-config.mjs testMark): kit requests to an env name <run>/<agent>: @{ headers; ua }; $null = off
+function Get-KitTestMark {
+  if ((Get-KitSetting 'testTraffic.mark' $true) -eq $false) { return $null }
+  $id = (@($env:KIT_RUN, $(if ($env:CLAUDE_AGENT) { $env:CLAUDE_AGENT } else { $env:KIT_AGENT })) | Where-Object { $_ }) -join '/'; if (-not $id) { $id = 'main' }
+  $id = $id -replace '[^\w./-]', '-'; $hn = "$(Get-KitSetting 'testTraffic.header' 'X-Kit-Test')"; if ($hn -notmatch '^[A-Za-z0-9-]+$') { $hn = 'X-Kit-Test' }
+  @{ id = $id; headers = @{ $hn = $id }; ua = "Mozilla/5.0 PowerShell/$($PSVersionTable.PSVersion) $(Get-KitSetting 'testTraffic.userAgent' 'kit-test') ($id)" }
 }
 function Get-KitAuth([string]$Env, [string]$Kind = 'bearer') {
   $t = [Environment]::GetEnvironmentVariable($Env); if (-not $t) { return @{} }

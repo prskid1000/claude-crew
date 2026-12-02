@@ -263,6 +263,47 @@ function Get-KitBaseTool([string]$Tool) {   # the tool's name here: a local mode
   if ($Tool -eq 'SQL') { return 'the read-only SQL MCP tool (ToolSearch query "sql")' }
   if ($Tool -in $script:KitBaseDeferred) { "$Tool (not in your tools: ToolSearch select:$Tool)" } else { $Tool }
 }
+# the exact base-tool call for a denied command: its own pattern, paths and limits (retro tidy-13: 38 repeats of one deny with a generic example)
+function Format-KitBaseCall([string]$Class, $P, [string]$Cwd, [int]$Head) {
+  $av = @($P.args); $hl = if ($Head) { " head_limit $Head" } else { '' }
+  $full = { param($f) $f = "$f".Trim('''"') -replace '^/([A-Za-z])(?=/|$)', '$1:'; try { [IO.Path]::GetFullPath($(if ([IO.Path]::IsPathRooted($f)) { $f } else { Join-Path $Cwd $f })) -replace '\\', '/' } catch { $f } }
+  if ($Class -eq 'grep') {
+    $pat = $null; $paths = [Collections.Generic.List[string]]::new(); $mode = 'content'; $flags = ''; $ext = $P.leaf -notin 'grep', 'findstr'
+    $ss = $P.leaf -in 'select-string', 'sls'; $ci = $ss; $lit = $false
+    for ($i = 0; $i -lt $av.Count; $i++) { $x = $av[$i]
+      if (($x -cmatch '^(-e|--regexp)$' -or ($ss -and $x -match '^-Pattern$')) -and $i + 1 -lt $av.Count) { $pat = $av[++$i]; continue }
+      if ($ss -and $x -match '^-(Path|LiteralPath)$' -and $i + 1 -lt $av.Count) { foreach ($sp in "$($av[++$i])" -split ',') { if ($sp.Trim()) { $paths.Add($sp.Trim()) } }; continue }
+      if ($ss) { if ($x -match '^-List$') { $mode = 'files_with_matches' } elseif ($x -match '^-CaseSensitive$') { $ci = $false } elseif ($x -match '^-SimpleMatch$') { $lit = $true } elseif ($x -notmatch '^-') { if ($null -eq $pat) { $pat = $x } else { $paths.Add($x) } }; continue }
+      if ($x -cmatch '^-([ABC])(\d*)$') { $n = if ($Matches[2]) { $Matches[2] } elseif ($i + 1 -lt $av.Count) { $av[++$i] }; $flags += " -$($Matches[1]) $n"; continue }
+      if ($x -match '^--(include|glob)=(.+)$') { $flags += " glob `"$($Matches[2].Trim('''"'))`""; continue }
+      if ($x -cmatch '^-g$|^--(include|glob)$' -and $i + 1 -lt $av.Count) { $flags += " glob `"$($av[++$i].Trim('''"'))`""; continue }
+      if ($x -cmatch '^(-[mtTf]|--(max-count|type|type-not|exclude|exclude-dir|file))$') { $i++; continue }   # flags with a value: skip it
+      if ($x -match '^-') { if ($x -cmatch '^-[a-zA-Z]*i' -or $x -eq '--ignore-case') { $flags += ' -i true' }; if ($x -cmatch '^-[a-zA-Z]*l') { $mode = 'files_with_matches' } elseif ($x -cmatch '^-[a-zA-Z]*c') { $mode = 'count' }; if ($x -cmatch '^-[a-zA-Z]*[EP]') { $ext = $true }; continue }
+      if ($null -eq $pat) { $pat = $x } else { $paths.Add($x) } }
+    if ($ss) { if ($ci) { $flags += ' -i true' }; $ext = $true; if ($lit) { $pat = [regex]::Escape("$pat") } }
+    # grep's basic regex: \| \( \) are the operators, bare ( ) + ? { } are literal; Grep (ripgrep) reads them the other way round
+    if (-not $ext) { $pat = [regex]::Replace("$pat", '\\([|(){}+?])|([(){}+?])', { param($m) if ($m.Groups[1].Success) { $m.Groups[1].Value } else { '\' + $m.Groups[2].Value } }) }
+    $where = if ($paths.Count) { & $full $paths[0] } else { $Cwd -replace '\\', '/' }
+    return "Grep pattern `"$pat`" path `"$where`" output_mode $mode$(if ($mode -eq 'content') { ' -n true' })$flags$hl$(if ($paths.Count -gt 1) { " (+$($paths.Count - 1) more path(s): one call each, or their folder)" })" }
+  if ($Class -eq 'glob') {
+    $name = $null; $dir = $null; $deep = $P.leaf -in 'find', 'fd', 'fdfind', 'locate' -or $P.text -match '\s(-Recurse|-r|-R|--recursive|/s)\b'
+    for ($i = 0; $i -lt $av.Count; $i++) { $x = $av[$i]
+      if ($x -match '^-(i?name|i?path|Filter|Include)$' -and $i + 1 -lt $av.Count) { $name = $av[++$i].Trim('''"'); continue }
+      if ($x -match '^-(Path|LiteralPath)$' -and $i + 1 -lt $av.Count) { $dir = $av[++$i]; continue }
+      if ($x -match '^[-/]') { continue }
+      if ($x -match '[*?]') { $name = $x.Trim('''"') } elseif (-not $dir) { $dir = $x } }
+    if ($name -match '^(.*)[\\/]([^\\/]*)$') { $dir = if ($dir) { "$dir/$($Matches[1])" } else { $Matches[1] }; $name = $Matches[2] }
+    if (-not $name) { $name = '*' }
+    return "Glob pattern `"$(if ($deep) { '**/' })$name`" path `"$(if ($dir) { & $full $dir } else { $Cwd -replace '\\', '/' })`"" }
+  if ($Class -eq 'read') {
+    $f = @($av | Where-Object { $_ -notmatch '^[-+]' -and $_ -notmatch '^\d+$' -and $_ -notmatch '^\d+,\d+p$' })[0]; $off = 1; $lim = 40
+    # the end of a file: Read takes an offset, so the call names the file and the count (its line count - N + 1)
+    if ($P.leaf -eq 'tail' -or $P.text -match '\s-Tail\s+\d') { $tn = if ($P.text -match '(?:\s-n\s*|\s-|-Tail\s+)(\d+)\b') { [int]$Matches[1] } else { 10 }; return "Read file_path `"$(& $full $f)`" offset <its line count - $($tn - 1)> limit $tn (the last $tn lines; a growing log: offset = the last line you saw + 1)" }
+    if ($P.leaf -in 'head', 'get-content', 'gc' -and $P.text -match '(?:\s-n\s*|\s-|-TotalCount\s+|-Head\s+|-First\s+)(\d+)\b') { $lim = [int]$Matches[1] }
+    elseif ($P.leaf -eq 'sed' -and $P.text -match '(\d+),(\d+)p') { $off = [int]$Matches[1]; $lim = [int]$Matches[2] - $off + 1 }
+    elseif ($Head) { $lim = $Head }
+    return "Read file_path `"$(& $full $f)`" offset $off limit $lim" }
+}
 function Split-KitShellStatements([string]$Text, [string]$Tool) {   # statements (; && || & newline), each an array of its pipeline's commands (|)
   $out = [Collections.Generic.List[object]]::new(); $cmds = [Collections.Generic.List[string]]::new(); $sb = [Text.StringBuilder]::new(); $q = ''; $bash = $Tool -eq 'Bash'; $piped = $false
   $endCmd = { $t = $sb.ToString().Trim(); [void]$sb.Clear(); if ($t) { $cmds.Add($t) } }
@@ -349,6 +390,7 @@ Register-KitAdapter 'guard' 'base-tools' @{ check = { param($a)
       $head = $parsed[0]; $fed =@($parsed | Select-Object -Skip 1 | Where-Object { $_.leaf -notmatch $limit }).Count -gt 0   # piped into a program: its input
       $toFile = $pipe[-1] -match '(?<![\d&<>-])>>?\s*(?!&|/dev/null|\$null|nul\b)[^\s|&;]'
       $stText = $pipe -join ' | '; $stData = [regex]::Replace($stText, '"(?:\\.|[^"\\])*"|''[^'']*''', '""')
+      $headN = if ($stText -match '\|\s*(?:head\s+(?:-n\s*)?-?|Select-Object\s+-First\s+)(\d+)') { [int]$Matches[1] } else { 0 }
       foreach ($p in $parsed) {
         if ($p.kit) { continue }
         $lf = $p.leaf; $av = @($p.args); $files = @($av | Where-Object { $_ -notmatch '^[-+]' -and $_ -notmatch '^\d+$' })
@@ -392,21 +434,21 @@ Register-KitAdapter 'guard' 'base-tools' @{ check = { param($a)
         if ($toFile -or $fed) { if ($lspHit) { & $say 'lsp' "$lf searches code for a symbol" $lspUse $lspEg }; continue }
         $media = @($files | Where-Object { $_ -match '\.(png|jpe?g|gif|webp|bmp|pdf)$' }).Count -gt 0
         if ($files -and ($lf -match '^(cat|head|tail|less|more|nl|get-content|gc)$' -or (-not $bash -and $lf -eq 'type') -or ($lf -eq 'sed' -and @($av | Where-Object { $_ -cmatch '^-[a-zA-Z]*n' }).Count -and -not @($av | Where-Object { $_ -cmatch '^(-[a-zA-Z]*i|--in-place)' }).Count) -or ($media -and $lf -match '^(xxd|od|hexdump|base64|strings|pdftotext|pdfinfo|exiftool|identify)$'))) {
-          & $say 'read' "$lf reads a file$(if ($media) { ' (image / PDF)' })" 'Read' $(if ($media) { "Read file_path $($files[0])$(if ($files[0] -match '\.pdf$') { ' pages 1-5' })" } else { "Read file_path $($files[0]) offset 1 limit 40" }) }
+          & $say 'read' "$lf reads a file$(if ($media) { ' (image / PDF)' })" 'Read' $(if ($media) { "Read file_path $($files[0])$(if ($files[0] -match '\.pdf$') { ' pages 1-5' })" } else { Format-KitBaseCall 'read' $p $cwdB $headN }) }
         $quiet = @($av | Where-Object { $_ -cmatch '^(-[a-zA-Z]*q|--quiet)$' }).Count -gt 0   # a condition (if grep -q ...): the shell needs its exit code
         $searches = $lf -match '^(rg|ag|ack)$' -or ($lf -match '^(grep|egrep|fgrep|findstr|select-string|sls)$' -and ($files.Count -ge 2 -or @($av | Where-Object { $_ -cmatch '^-[a-zA-Z]*[rR]|^--recursive$|^-Path$|^/[sS]$' }).Count))
         if ($searches -and -not $quiet) {
-          & $say 'grep' "$lf searches file contents$(if ($lspHit) { " (a symbol: $lspUse)" })" 'Grep' 'Grep pattern <regex> path <dir> glob "*.java" output_mode content'; continue }
+          & $say 'grep' "$lf searches file contents$(if ($lspHit) { " (a symbol: $lspUse)" })" 'Grep' (Format-KitBaseCall 'grep' $p $cwdB $headN); continue }
         if ($lspHit) { & $say 'lsp' "$lf searches code for a symbol" $lspUse $lspEg }
         if (($lf -eq 'find' -and @($av | Where-Object { $_ -match '^-(i?name|i?path|i?regex|iwholename|wholename)$' }).Count -and -not @($av | Where-Object { $_ -match '^-(exec|execdir|ok|delete)$' }).Count) -or $lf -match '^(fd|fdfind|locate)$' -or
             ($lf -eq 'ls' -and $bash -and @($av | Where-Object { $_ -match '[*?]' -or $_ -cmatch '^-[a-zA-Z]*R|^--recursive' }).Count) -or ($lf -eq 'dir' -and $p.text -match '\s/s\b') -or
             ($lf -match '^(get-childitem|gci|ls|dir)$' -and -not $bash -and $p.text -match '\s-(Recurse|r|Filter|Include)\b|[*?]')) {
-          & $say 'glob' "$lf finds files" 'Glob' 'Glob pattern "**/*.md" path <dir>' }
+          & $say 'glob' "$lf finds files" 'Glob' (Format-KitBaseCall 'glob' $p $cwdB 0) }
       }
     }
     # how long and how chained: one short call per step (owner 2026-12-01: 38 of 53 commands over 7,000 chars failed)
     $tMax = [int](Get-KitParam 'guard.fgTimeoutMaxSec')
-    if (-not $bg -and $null -ne $ti.timeout -and [double]$ti.timeout -gt $tMax * 1000 -and -not $anyKit) { & $say 'timeout' "a $([math]::Round([double]$ti.timeout / 1000)) s foreground timeout (cap $tMax s: guard.fgTimeoutMaxSec)" "run_in_background + $(Get-KitBaseTool 'Monitor')" 'run_in_background true, then Monitor until-loop timeout_ms 270000' }
+    if (-not $bg -and $null -ne $ti.timeout -and [double]$ti.timeout -gt $tMax * 1000 -and -not $anyKit) { & $say 'timeout' "a $([math]::Round([double]$ti.timeout / 1000)) s foreground timeout (cap $tMax s: guard.fgTimeoutMaxSec)" "run_in_background + $(Get-KitBaseTool 'Monitor')" "the same $tool call with run_in_background true and no timeout, then wait for its exit notice (or Monitor timeout_ms 270000, re-armed); a kit wait (decide wait, envy.ps1 wait) returns within 270 s: rerun it with no timeout" }
     $segMax = [int](Get-KitParam 'guard.chainMaxSegments'); $cMax = [int](Get-KitParam 'guard.cmdMaxChars')
     if ($segMax -and $segN -gt $segMax) { & $say 'chain' "$segN commands that change something in one call (cap $($segMax): guard.chainMaxSegments; ls, cd, echo, git log / status / show / diff, grep / sort / uniq / wc / cut on output are free)" 'separate tool calls' 'one call per step' }
     if ($cMax -and $raw.Length -gt $cMax -and -not $anyKit) { & $say 'chain' "a $($raw.Length)-char command (cap $($cMax): guard.cmdMaxChars)" 'separate tool calls, file content via Write' 'one call per step; code over 8 lines: Write a file, run it' }

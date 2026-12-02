@@ -7,7 +7,7 @@
 # Verbs: list @{ e } -> { name, registry, keep, mb } · drop @{ e; names; dryRun } -> lines · import @{ e; from; tenant; as; mask;
 #   dryRun; refresh } -> lines · orphans @{ e; dryRun; noMark } -> lines (tenants.links) · footprint @{ e; name } -> { steps, schema, mb } · scopes @{ e } -> extra data scopes (optional).
 # A model without a verb refuses it ("tenant-model <m>: verb <v> not implemented"). A local adapter adds a model the same way.
-# Sections: L11 models · L61 envy.ps1 tenant
+# Sections: L11 models · L84 envy.ps1 tenant
 # ---- models: the model lookup and each tenant-model registration
 function Get-TenantModel([string]$e) { $m = "$((Get-EnvCfg $e).tenants.model)".ToLower(); if ($m) { $m } else { 'none' } }
 function Invoke-TenantModel([string]$e, [string]$Verb, [hashtable]$a = @{}) {
@@ -45,7 +45,27 @@ Register-KitAdapter tenant-model column @{
       if ($a.dryRun) { "[$e] tenant ${n}: would delete $(@($todo | ForEach-Object { "$($_.rows) row(s) from $($_.table)" }) -join ', ')"; continue }
       for ($pass = 0; $todo.Count -and $pass -lt 5; $pass++) { $todo = @($todo | Where-Object { $s = $_; try { $null = Invoke-DbSql $e "DELETE FROM $($s.table) WHERE $($s.where)" 600; $false } catch { $true } }) }
       if ($todo.Count) { "[$e] tenant ${n}: rows left in $(@($todo.table) -join ', ') (foreign keys from tables without $($t.column.column)): delete them, then drop again" } else { "[$e] tenant ${n}: rows deleted from $(@($fp.steps | Where-Object { $_.rows }).Count) table(s)" } } }
+  # orphans: rows whose tenant value no registry row names (a tenant dropped by hand left them)
+  # restore.after (noMark: envy.ps1 restore) only lists them: deletes across every tenant-column table wait for a person's run
+  orphans = { param($a) $c = (Get-EnvCfg $a.e).tenants.column; if (-not $c.table -or -not $c.column -or "$($c.column)$($c.table)" -notmatch '^[\w.]+$') { throw "[$($a.e)] tenants.model column needs tenants.column { table, column } (plain names)" }
+    $reg = ("$($c.table)" -split '\.')[-1]
+    Clear-TenantKeyOrphans $a.e @(Get-TenantColumnTables $a.e | Where-Object { ($_ -split '\.')[-1] -ne $reg } | ForEach-Object { @{ table = $_; column = "$($c.column)" } }) "SELECT DISTINCT $($c.column) FROM $($c.table)" -DryRun:([bool]($a.dryRun -or $a.noMark)) }
   scopes = { param($a) @() } }
+# rows in $Steps ({ table, column }) whose tenant value is no live tenant ($LiveSql: a query, or the names); a mark first unless -NoMark
+function Clear-TenantKeyOrphans([string]$e, $Steps, $Live, [switch]$DryRun, [switch]$NoMark) {
+  $in = if ($Live -is [string]) { $Live } else { @($Live | ForEach-Object { SqlQ "$_" }) -join ', ' }
+  # no live tenant at all = a broken registry or config, never "every row is an orphan"
+  if (-not $in -or ($Live -is [string] -and -not [long]@(Invoke-DbSql $e "SELECT COUNT(*) FROM ($Live) live_t")[0][0])) { "[$e] tenant orphans: refused: no live tenant found (check the registry / tenants config)"; return }
+  $plan = @(foreach ($s in @($Steps)) { if ("$($s.table)$($s.column)" -notmatch '^[\w.$]+$') { continue }
+      $w = "$($s.column) IS NOT NULL AND $($s.column) NOT IN ($(if ($in) { $in } else { 'NULL' }))"
+      $n = [long]@(Invoke-DbSql $e "SELECT COUNT(*) FROM $($s.table) WHERE $w")[0][0]; if ($n) { @{ table = $s.table; rows = $n; where = $w } } })
+  if (-not $plan.Count) { "[$e] tenant orphans: none"; return }
+  foreach ($p in $plan) { "[$e] tenant orphans: $($p.table) $($p.rows) row(s) of no live tenant$(if ($DryRun) { ' (dry run)' })" }
+  if ($DryRun) { return }
+  if (-not $NoMark) { $mk = New-Mark $e "before-tenant-orphans" 'owner'; if ($mk) { "[$e] mark ${mk}: envy.ps1 restore -Env $e -Mark $mk brings them back" } }
+  foreach ($p in $plan) { $null = Invoke-DbSql $e "DELETE FROM $($p.table) WHERE $($p.where)" 600; Event $e 'tenant-orphans' @{ table = $p.table; rows = $p.rows } }
+  "[$e] tenant orphans deleted: $(@($plan | Measure-Object rows -Sum).Sum) row(s)"
+}
 # the tables holding tenants.column.column: tenants.column.tables, else information_schema.COLUMNS of the env's own scopes (mysql /
 # mariadb: its schemas, never another database on the server; postgres / sqlserver list the connected database only)
 function Get-TenantColumnTables([string]$e) {
@@ -56,6 +76,9 @@ function Get-TenantColumnTables([string]$e) {
 Register-KitAdapter tenant-model instance @{
   list = { param($a) $t = (Get-EnvCfg $a.e).tenants
     @(@($t.instances) | Where-Object { $_.name } | ForEach-Object { [pscustomobject]@{ name = "$($_.name)"; registry = $true; keep = $(if ("$($_.name)" -in @($t.keep)) { 'tenants.keep' }); mb = 0 } }) }
+  # orphans: tenants.links rows of this env's db ({ table, tenant }) naming no tenants.instances entry
+  orphans = { param($a) $t = (Get-EnvCfg $a.e).tenants
+    Clear-TenantKeyOrphans $a.e @(@($t.links) | Where-Object { $_.table -and $_.tenant } | ForEach-Object { @{ table = "$($_.table)"; column = "$($_.tenant)" } }) @(@($t.instances) | Where-Object { $_.name } | ForEach-Object { "$($_.name)" }) -DryRun:([bool]$a.dryRun) -NoMark:([bool]$a.noMark) }
   scopes = { param($a) @() } }
 
 # ---- envy.ps1 tenant: list = keep / drop with sizes; drop -Name a,b [-DryRun]; import -From -Tenant [-As] -Mask [-DryRun] [-Refresh]

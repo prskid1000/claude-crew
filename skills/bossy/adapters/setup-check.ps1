@@ -7,7 +7,7 @@ Layers, presets, services, new teammate: SETUP.md.
 Inputs: kit.local.json (repos, localEnv, runtimes, devices, media, models, gate, pool, localOnly, setup {presets, checks, mcp, ownerOnly}), built-in presets below
 Outputs: text (-Json: rows). Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L13 machine+presets · L140 check · L265 services · L389 template · L452 backup
+Sections: L13 machine+presets · L142 check · L267 services · L391 template · L454 backup
 #>
 #Requires -Version 7
 # ---- machine+presets: RAM, cores, GPU, disk -> a preset class; recommended counts (SETUP.md "Presets")
@@ -133,8 +133,10 @@ function Invoke-KitSetupSize([switch]$Apply, [string]$Preset, [string]$Machine, 
   $live = Get-KitSetupLive; $out = @(Set-KitSizePlan $cfg $plan $live); $out
   if ($out -match '^set ') { Write-KitCfgFile $file $cfg }
   $row = $plan.rows | Where-Object { $_.key -like 'swarm.config.json*' }; $sw = Join-Path $KitConf.Kit 'skills/phoney/swarm.config.json'
-  if ($row -and $row.current -gt $row.rec -and -not $live -and (Test-Path -LiteralPath $sw)) { $s = Read-KitText $sw | ConvertFrom-Json; $s.lanes = @($s.lanes | Select-Object -First ([int]$row.rec)); Write-KitCfgFile $sw $s; "set    swarm.config.json lanes = $($row.rec)" }
-  "written: $file"
+  if ($row -and $row.current -gt $row.rec -and (Test-Path -LiteralPath $sw)) {
+    if ($live) { "skip   swarm.config.json lanes $($row.current) -> $($row.rec): runs are live (lower it once none runs)" }   # 2026-12-02: a silent skip
+    else { $s = Read-KitText $sw | ConvertFrom-Json; $s.lanes = @($s.lanes | Select-Object -First ([int]$row.rec)); Write-KitCfgFile $sw $s; "set    swarm.config.json lanes = $($row.rec)" } }
+  if ($out -match '^set ') { "written: $file" } else { "unchanged: $file" }
 }
 
 # ---- check: layers 0-8 (SETUP.md); MISSING counts in the exit code, WARN (optional / manual to do) and MANUAL do not

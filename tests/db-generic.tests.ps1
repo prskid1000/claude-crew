@@ -57,6 +57,19 @@ try {
   Expect "column model lists the column's values (keep marked); one-DB scopes = db.name ($cl | $sc)" ($cl -eq 'a*,b' -and $sc -eq 'shop')
   $il = & { . $L; function Get-EnvCfg { @{ tenants = @{ model = 'instance'; instances = @(@{ name = 'eu' }, @{ name = 'us' }); keep = @('us') } } }; @(Invoke-TenantModel c 'list' | ForEach-Object { "$($_.name)$(if ($_.keep) { '*' })" }) -join ',' }
   Expect "instance model lists tenants.instances names, keep marked ($il)" ($il -eq 'eu,us*')
+  # orphans native on column and instance (retro tidy-13 parity): rows of no live tenant, dry run lists, a run deletes after a mark
+  $orC = & { . $L; $global:orSql = @(); function Get-TenantColumnTables { 'shop.orders'; 'shop.lines' }; function New-Mark { 'm1' }; function Event { }
+    $global:orLive = 2; function Invoke-DbSql { param($e, $sql) $global:orSql += $sql; if ($sql -match '^SELECT COUNT') { , @($(if ($sql -match 'live_t') { $global:orLive } elseif ($sql -match 'lines') { 3 } else { 0 })) } }
+    $d = @(Invoke-TenantModel c 'orphans' @{ dryRun = $true }) -join ' '; $r = @(Invoke-TenantModel c 'orphans' @{}) -join ' '
+    $ra = @(Invoke-TenantModel c 'orphans' @{ noMark = $true }) -join ' '   # restore.after: listed, never deleted
+    $global:orLive = 0; $n0 = @(Invoke-TenantModel c 'orphans' @{}) -join ' '
+    "$d | $r | $(@($global:orSql | Where-Object { $_ -match '^DELETE' }) -join ';') | ra:$($ra -match '\(dry run\)') | $n0" }
+  Expect "column model orphans: lines rows of a tenant no orders row names; dry run, then a mark and the delete ($orC)" ($orC -match 'shop\.lines 3 row\(s\) of no live tenant \(dry run\) \|' -and $orC -match 'mark m1.*deleted: 3' -and $orC -match 'DELETE FROM shop\.lines WHERE org IS NOT NULL AND org NOT IN \(SELECT DISTINCT org FROM orders\) \|')
+  Expect "column model orphans: restore.after only lists; an empty registry refuses, never deletes every row ($orC)" ($orC -match 'ra:True' -and $orC -match 'refused: no live tenant found' -and ([regex]::Matches($orC, 'DELETE FROM').Count -eq 1))
+  $orI = & { . $L; $global:orSql = @(); function Get-EnvCfg { @{ tenants = @{ model = 'instance'; instances = @(@{ name = 'eu' }, @{ name = 'us' }); links = @(@{ table = 'adm.users'; tenant = 'region' }) } } }
+    function Invoke-DbSql { param($e, $sql) $global:orSql += $sql; if ($sql -match '^SELECT COUNT') { , @(2) } }
+    "$(@(Invoke-TenantModel c 'orphans' @{ dryRun = $true }) -join ' ') | $($global:orSql -join ';')" }
+  Expect "instance model orphans: links rows naming no tenants.instances entry ($orI)" ($orI -match 'adm\.users 2 row\(s\) of no live tenant \(dry run\)' -and $orI -match "region NOT IN \('eu', 'us'\)")
   # schema / database models' scopes (parity next): no db.schemas / schemasQuery -> db.name + the registry schema + existing tenant schemas;
   # configured scopes win unchanged; no registry = db.name only, with a warning
   $ssc = & { . $L; $global:sdb = @{ name = 'app' }; function Get-EnvCfg { @{ tenants = @{ model = 'schema' }; db = $global:sdb } }; function Get-TenantRows { [pscustomobject]@{ name = 't1' }; [pscustomobject]@{ name = 'gone' } }

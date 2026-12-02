@@ -1,7 +1,7 @@
 // browser.mjs: headless browser library for any web app (usage below). Exit codes: none.
 // targets.local.json: web, webLogin, users, browser: one Chrome per target+tenant+user, a tab each.
 // Logins: one locked session file; never log out.
-// webLogin.type form (path, fields, submit; {user} {pass} {tenant}, {tenant} also in web); adapters/: sso-steps, script,
+// webLogin.type form (path, fields, submit; {user} {pass} {tenant}); adapters/: sso-steps, script,
 // storageState, totp; browser.engine chromium|firefox|webkit.
 //   import { session, go, clickText, shot, ... } from 'file:///<kit>/skills/pokey/browser.mjs'
 //   s = await session({ target, tenant, as, path: '/x' }); waitFor(s.page, 'Saved'); shot(s.page, f); sheet(s, [f, g], out); saveNet(s, f): s.net.failed; s.done(); waits <= 20 s, no sleeps
@@ -12,7 +12,7 @@ import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renam
 import { basename, delimiter, dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { homedir } from 'node:os'
-import { kitConfig as layered, mainKit, paramHot } from '../crafty/kit-config.mjs'
+import { kitConfig as layered, mainKit, paramHot, markPage } from '../crafty/kit-config.mjs'
 
 // ---- config: targets.local.json, kit paths, the browser binary
 const __HERE = dirname(fileURLToPath(import.meta.url))
@@ -181,7 +181,7 @@ export function kitParam(key, def, ctx = '') {
   return v ?? def
 }
 const GRACE_MS = 60000 * kitParam('idle.graceMinutes', 10)
-// close tabs idle past idle.graceMinutes (under the tabs lock); unregistered: from first sight
+// close tabs idle past idle.graceMinutes (tabs lock); unregistered: from first sight
 async function sweep(browser, key, agent = '') {   // agent: its tabs go now (bossy.ps1 release)
   const f = tabsFile(key), reg = readJson(f, {}), keep = { _key: key }, now = Date.now()   // _key: file names lose '__' vs '|'
   let live = 0, closed = 0
@@ -198,7 +198,7 @@ async function sweep(browser, key, agent = '') {   // agent: its tabs go now (bo
   saveJson(f, keep)
   return { live, closed }
 }
-// a free tab slot: count + open + register under one lock; waits <= waitMs, then fails
+// a free tab slot: count + open + register under one lock; waits <= waitMs
 export async function openTab(browser, key, { agent = process.env.CLAUDE_AGENT || `pid-${process.pid}`, waitMs = TAB_WAIT_MS, ctx = browser } = {}) {
   const end = Date.now() + waitMs
   for (;;) {
@@ -209,7 +209,7 @@ export async function openTab(browser, key, { agent = process.env.CLAUDE_AGENT |
       saveJson(f, reg)
       return p
     })
-    if (page) return page
+    if (page) { await markPage(page, kitConfig()); return page }
     if (Date.now() > end) throw new Error(`session: all ${MAX_TABS} tabs of ${key} stayed busy for ${Math.round(waitMs / 1000)} s (holders: ${tabsFile(key)}); free one with s.done() or retry later`)
     await sleep(1000)
   }

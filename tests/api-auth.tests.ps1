@@ -23,6 +23,13 @@ Expect "api auth kinds ($ok)" (@($ok).Count -eq 4 -and (Get-Content "$(Kd)/A1-C1
 $null = Px $Q api -Method POST -Target tq -Path '/q' -Body 'login=u&newPwd=Sec-77&apiToken=T-55' -ContentType 'application/x-www-form-urlencoded' -Save 'A1-C1_02_tq' -OutDir (Kd) 2>&1
 $frm = Get-Content "$(Kd)/A1-C1_02_tq.json" -Raw
 Expect "api -Save: a form body's secret fields are redacted ($frm)" ($frm -match 'newPwd=\[redacted\]&apiToken=\[redacted\]' -and $frm -notmatch 'Sec-77|T-55' -and $frm -match 'login=u')
+# owner 2026-12-02 (a monitoring alert fired on agent traffic): every call names its sender <run>/<agent> in the User-Agent and
+# testTraffic.header; testTraffic.mark false = plain requests
+$mkWas = $env:KIT_RUN, $env:CLAUDE_AGENT; $env:KIT_RUN = 'R9'; $env:CLAUDE_AGENT = 'ag9'
+$mk1 = Px $Q api -Target tq -Path '/mark' 2>&1 | Out-String
+$mkL = Join-Path $k 'skills/crafty/kit.local.json'; '{"testTraffic":{"mark":false}}' | Set-Content $mkL; $mk2 = Px $Q api -Target tq -Path '/mark' 2>&1 | Out-String; Remove-Item $mkL
+$env:KIT_RUN, $env:CLAUDE_AGENT = $mkWas
+Expect "api test mark: User-Agent '... kit-test (R9/ag9)' + X-Kit-Test: R9/ag9; mark off sends neither ($(($mk1 + $mk2) -replace '\s+', ' '))" ($mk1 -match 'HTTP 200' -and $mk2 -match 'HTTP 401' -and $mk2 -notmatch 'R9/ag9"')
 # token field: no vendor fallback; auth.tokenField, auth.preset or kit api.tokenFields
 $tn1 = Px $Q api -Target tn -Path '/l' 2>&1 | Out-String; $tp1 = Px $Q api -Target tp -Path '/l' 2>&1 | Out-String
 $kl = Join-Path $k 'skills/crafty/kit.local.json'; '{"api":{"tokenFields":["id_token","access_token"]}}' | Set-Content $kl

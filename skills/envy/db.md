@@ -1,7 +1,6 @@
 # Local env DB (envy SKILL.md "Model" detail)
-Read by datay, the coordinator (`mark`, `restore`, `seed`, `tenant`, `teardown`, `dbtemp`), kitty wiring `db`, devy with a
-migration layer. `db.engine` = an `adapters/db-engines.ps1` adapter (kind db-engine; a verb it lacks refuses); the cascade
-guard and the schema tenant model need mysql / mariadb (`supportsMarks`); never a whole dump. Snapshot marks (sqlserver,
+Read by datay, the coordinator (`mark`, `restore`, `seed`, `tenant`, `teardown`, `dbtemp`), kitty (`db`), devy (migrations). `db.engine` = an `adapters/db-engines.ps1` adapter (kind db-engine; a missing verb refuses); the cascade
+guard and schema tenants need mysql / mariadb (`supportsMarks`); never a whole dump. Snapshot marks (sqlserver,
 sqlite, oracle, search engines) revert the scopes whole.
 - Scopes (`Get-DataScopes`): `db.schemas` + `db.schemasQuery`, else `db.name`; a mark records them, a restore uses the mark's.
 
@@ -71,13 +70,13 @@ sqlite, oracle, search engines) revert the scopes whole.
 - `SET GLOBAL` only: keep the configured size (my.cnf / `SET PERSIST`) the idle one.
 
 ## Tenants (owner upkeep)
-- `tenants.model`: none (default: tenant verbs refuse) | schema (a schema per tenant + a registry) | database (same,
+- `tenants.model`: none (default; verbs refuse) | schema (a schema per tenant + a registry) | database (same,
   databases as schemas) | column (one scope; `tenants.column` { table, column }) | instance (`tenants.instances` [{ name, db
-  }]): list only. Non-SQL engines (redis, search): `sizes` only.
+  }]: list, orphans). Non-SQL engines (redis, search): `sizes` only.
 - `tenant list | drop -Name <t,..> [-DryRun]` (schema model: `tenants.registry` or flat `tenants` { schema, table, key, name
   (required, no defaults), tables, idColumns, nameColumns, users { table, key, tenantTable, tenantKey }, keep, keepFrom, verify }).
-- `tenant orphans [-DryRun]` (and at `restore.after`): `links` [{ table, tenant, column, target `<table>.<column>` }] rows
-  pointing at no row of their tenant's schema (a tenant reset) go, after a mark.
+- `tenant orphans [-DryRun]` (also `restore.after`) drops, after a mark: `links` [{ table, tenant, column, target
+  `<table>.<column>` }] rows of no target; column: rows no registry row names; instance: `links` of no instance.
 - Kept = `keep` or a name in `keepFrom` (default none; files, { file, keys }, `builtin:kit-config` / `builtin:targets` /
   `builtin:seed`); no keep source refuses. Drop takes a mark first.
 - Drop: refused while a lease, hold or train is on; per tenant one transaction (the registry row, its FK children, `tables`

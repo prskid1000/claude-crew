@@ -147,9 +147,12 @@ $imT = Invoke-PsTest images @'
 Initialize-KitTracker -Type fakeimg; $r = @(Save-TrackerImages 'IMG1'); "n:$($r.Count)|ok:$($r[0].file -match 'IMG1-img-1\.png$' -and (Test-Path $r[0].file))|no:$(-not $r[1].file -and $r[1].why -match 'sign-in page' -and -not (Test-Path ($r[0].file -replace '1\.png$', '2.png')))"
 . $args[1]; function __TrClickupToken { 'pk_x' }; $global:imH = @()
 function Invoke-WebRequest { [CmdletBinding()] param($Uri, $Headers, $OutFile, [switch]$PassThru, $MaximumRedirection, [switch]$SkipHttpErrorCheck, $TimeoutSec) $global:imH += "$(([uri]$Uri).Host)=$([bool]$Headers.Authorization)"; [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'image/png' } } }
-foreach ($u in 'https://t1.p.clickup-attachments.com/a.png', 'https://other.example/b.png') { $null = Invoke-KitAdapter tracker clickup image @{ url = $u; file = 'x' } }; "tok:$($global:imH -join ',')"
-'@ @((Lib), (Join-Path $src 'skills/crafty/adapters/tracker-clickup.ps1'))
-Expect "tracker images: a saved image in the task's evidence folder, a sign-in page refused with its why; the ClickUp token goes to ClickUp hosts only ($imT)" ("$imT" -match 'n:2\|ok:True\|no:True' -and "$imT" -match 'tok:t1\.p\.clickup-attachments\.com=True,other\.example=False')
+foreach ($u in 'https://t1.p.clickup-attachments.com/a.png', 'https://other.example/b.png', 'http://t2.p.clickup-attachments.com/a.png') { $null = Invoke-KitAdapter tracker clickup image @{ url = $u; file = 'x' } }; "tok:$($global:imH -join ',')"
+# azure (retro tidy-13 parity: image fallback -> native): wit/attachments with the PAT, only to Azure DevOps hosts
+. $args[2]; $env:AZURE_DEVOPS_EXT_PAT = 'pat'; $global:imH = @()
+foreach ($u in 'https://dev.azure.com/o/p/_apis/wit/attachments/g1?fileName=a.png', 'https://other.example/b.png', 'http://dev.azure.com/o/p/x.png') { $null = Invoke-KitAdapter tracker azure image @{ url = $u; file = 'x' } }; "az:$($global:imH -join ',')"
+'@ @((Lib), (Join-Path $src 'skills/crafty/adapters/tracker-clickup.ps1'), (Join-Path $src 'skills/crafty/adapters/tracker-azure.ps1'))
+Expect "tracker images: a saved image in the task's evidence folder, a sign-in page refused with its why; the ClickUp token goes to ClickUp hosts only, the Azure PAT to Azure DevOps hosts only, never over http ($imT)" ("$imT" -match 'n:2\|ok:True\|no:True' -and "$imT" -match 'tok:t1\.p\.clickup-attachments\.com=True,other\.example=False,t2\.p\.clickup-attachments\.com=False' -and "$imT" -match 'az:dev\.azure\.com=True,other\.example=False,dev\.azure\.com=False')
 Remove-Item Env:KIT_TRACKER_TYPE
 # (cap move) an unknown workflow arg is refused, never dropped (a coordinator's notes reached no tester)
 $ua = foreach ($w in @(@('buildy', "{ brief: 'b', agents: [{ id: 'X1', items: 'A1' }], notes: 'n' }"), @('testy', "{ runDir: 'r', notes: 'n' }"), @('testy', "{ skipClose: 1, driveParent: 'd' }"), @('tidy', "{ notes: 'n' }"))) { Invoke-Js "ua-$($w[0])" "run($($w[1]), _n, _n, _n).catch(_err)" (Join-Path $src "workflows/$($w[0]).js") }

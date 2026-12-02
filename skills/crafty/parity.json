@@ -144,13 +144,12 @@
       "names": "",
       "vendors": "none schema database column instance",
       "gaps": {
-        "none/list,drop,import,footprint": "no tenants (tenants.model none): each tenant verb refuses, naming the models to set; every other verb works on the db scope"
+        "none/list,drop,import,footprint,orphans": "no tenants (tenants.model none): each tenant verb refuses, naming the models to set; every other verb works on the db scope"
       },
       "fallback": {
         "import": "the env's seed (envy.ps1 seed: the tenant's rows as seed items) or the app's own tenant import (column: rows share tables with every tenant; instance: the tenant's server is an env of its own)",
         "drop": "instance: the tenant's server is an env of its own (envy.ps1 teardown / down there)",
-        "footprint": "instance: the tenant's server is an env of its own (envy.ps1 sql -Query schemaSizes there)",
-        "orphans": "schema / database only (admin rows pointing into a tenant schema); other models: envy.ps1 sql -Fix on a lane DB"
+        "footprint": "instance: the tenant's server is an env of its own (envy.ps1 sql -Query schemaSizes there)"
       },
       "accepted": {
         "instance/drop,import,footprint": "each tenant is an env of its own: envy.ps1 on that env (teardown, seed, sql schemaSizes) is the native path",

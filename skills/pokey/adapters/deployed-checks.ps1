@@ -2,7 +2,7 @@
 # Usage: dot-sourced by pokey.ps1 from adapters/. Exit codes: none here (its verbs exit through pokey.ps1).
 # deploys: pokey.ps1 deployed and the deploy-kind registry (ci-job, branch-mr, ssh, awsStack, probe, tag, manual, command, laneApk).
 # Test-DeployedExtra runs inside Invoke-Deployed and uses its $sha, $s8, $mr, $p, $r, $memo, Row, Hv, OnRef, LocalAncestor.
-# Sections: L6 shell · L15 probe · L79 kinds · L288 deployed
+# Sections: L6 shell · L15 probe · L81 kinds · L290 deployed
 # ---- shell: one shell line per OS
 function Invoke-Sh([string]$c) { if ($KitIsWindows) { cmd.exe /d /c $c 2>$null } else { /bin/sh -c $c 2>$null } }
 # a deploy's paths (globs): deploys[].paths, else its ssh.subdir (a monorepo host installs only that folder); none = every MR
@@ -16,7 +16,9 @@ function Test-DeployTouched($d, [string[]]$Files) {
 # probeField: JSON path in the answer
 function Probe($d, $r) {
   if ($d.tag) { git -C $r.checkout fetch -q --tags 2>$null; return @(git -C $r.checkout tag --sort=-creatordate 2>$null | Where-Object { $_ -match $d.tag })[0] }
-  $o = if ($d.probe -match '^https?://') { try { (Invoke-WebRequest $d.probe -ConnectionTimeoutSeconds 30).Content } catch { '' } } else { (Invoke-Sh $d.probe) -join "`n" }
+  # a version probe is env traffic too: it names its sender (lib.ps1 Get-KitTestMark)
+  $pm = Get-KitTestMark; $pa = if ($pm) { @{ UserAgent = $pm.ua; Headers = $pm.headers } } else { @{} }
+  $o = if ($d.probe -match '^https?://') { try { (Invoke-WebRequest $d.probe @pa -ConnectionTimeoutSeconds 30).Content } catch { '' } } else { (Invoke-Sh $d.probe) -join "`n" }
   if ($d.probeField) { try { $j = $o | ConvertFrom-Json; foreach ($k in $d.probeField.Split('.')) { $j = (Get-KitMember $j $k) }; $o = "$j" } catch { $o = '' } }
   if ($d.probeRegex) { $m = [regex]::Match("$o", [string]$d.probeRegex); return $(if ($m.Success) { $m.Groups[1].Value } else { '' }) }
   [regex]::Match("$o", '\b[0-9a-f]{7,40}\b').Value

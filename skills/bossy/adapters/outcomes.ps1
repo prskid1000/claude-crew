@@ -10,7 +10,7 @@ Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
 Sections: L16 outcomes · L128 summary · L298 patterns · L335 rules · L475 retro due · L486 tidy · L609 collisions ·
-  L627 decisions · L677 run end · L727 decision loops · L875 params · L913 ci tasks
+  L627 decisions · L677 run end · L727 decision loops · L876 params · L914 ci tasks
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -756,6 +756,7 @@ function Get-KitDecisionLoops($Events, $Dir) {
 # a parent the delivery section (rolled up from the brief's item table). One "TASKS REFUSED" line per gap; -Check (-File) writes nothing
 function Test-KitLaunchTasks($A, [string]$File, [string]$RunName = '') {
   if ($File) { $A = try { Get-Content -ErrorAction Stop -LiteralPath $File -Raw | ConvertFrom-Json -AsHashtable } catch { 'usage: launch -Check -ArgsFile <buildy args .json>'; exit 2 } }
+  $modeBad = @(if ($A.mode -and "$($A.mode)" -cnotin 'feature', 'bugfix', 'resume') { "TASKS REFUSED args: mode '$($A.mode)': buildy.js takes feature, bugfix or resume (re-render: devtools.py render wave-brief)" })   # 2026-12-02: 'fix' failed the launch
   $ids = @(@($A.agents) | ForEach-Object { @("$($_.task)") + @(Get-KitItemTasks "$($_.items)") } | ForEach-Object { NormTask $_ } | Where-Object { $_ } | Select-Object -Unique -First 20)
   $bd = if ($A.brief) { Split-Path ([string]$A.brief) }; $gc = { param($n) Get-Command $n -ErrorAction SilentlyContinue }   # adapters/task-rollup.ps1
   $roll = & $gc Invoke-TaskRollup; $itemsFn = & $gc Update-KitTaskItems; $triFn = & $gc Read-KitTriage; $par = @{}; $read = 0
@@ -773,7 +774,7 @@ function Test-KitLaunchTasks($A, [string]$File, [string]$RunName = '') {
     })
   if ($ids.Count -and -not $read) { $out += "TASKS UNKNOWN: none of $($ids.Count) item task(s) read from the tracker: not checked" }
   $claims = Get-KitTaskClaims $(if ($RunName) { $RunName } else { Get-LaunchRunName $A })   # any session's live run: one run per task
-  $out = @($ids | Where-Object { $claims[$_] } | ForEach-Object { "TASKS REFUSED ${_}: $($claims[$_]) works on it now: add the work to that run (bossy E8), never launch it twice" }) + $out
+  $out = @($ids | Where-Object { $claims[$_] } | ForEach-Object { "TASKS REFUSED ${_}: $($claims[$_]) works on it now: add the work to that run (bossy E8), never launch it twice" }) + $out + $modeBad
   $out; if (-not $File) { return }
   if (@($out -match '^TASKS REFUSED').Count) { exit 1 }; "TASKS ok: $(@($A.agents).Count) area(s)"; exit 0
 }
