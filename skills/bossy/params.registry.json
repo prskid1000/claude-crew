@@ -44,6 +44,7 @@
   "gate.kindGB.go": "peak k=1.15 tier=structural src=peak default=2 unit=GB",
   "gate.kindGB.other": "peak k=1.15 tier=structural src=peak default=2 unit=GB",
   "supervise.heartbeatMinutes": "aimd min=5 safe=down tier=timing src=gap default=15 unit=min",
+  "supervise.serveIdleMinutes": "quantile q=.95 k=1.5 tier=timing src=gap default=0 unit=min",
   "budget.estimate": "ewma k=1 min=10 gate=accuracy tier=timing src=spend unit=tokens",
   "logs.keepDays": "peak k=2 tier=timing src=age default=90 floor=30 ceil=365 unit=d",
   "deploy.planTimeoutSec": "quantile q=.95 k=1.5 tier=timing src=elapsed default=600 unit=s",

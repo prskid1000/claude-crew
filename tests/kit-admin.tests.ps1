@@ -241,9 +241,9 @@ Expect "audit config: section-bound CFG / `$cfg reads are sub-keys ($ckOut)" ("$
 # forget on cap (kitbag_forget.py): scoring, archive / restore, retention, purge, the feature gate, the cap hooks
 $fgD = Join-Path $kc 'fg'; $null = New-Item -ItemType Directory -Force $fgD; $fgRun = { & $py -X utf8 $KT forget @args 2>&1 | Out-String }
 $fgL = Join-Path $fgD 'LESSONS-fg.md'
-[IO.File]::WriteAllText($fgL, "## alpha`n- a hot case -> keep it (seen) (3×)`n- a cold case -> drop it (once)`n- (fixed in kit) an old case -> gone (fixed)`n- an owner case -> keep (owner, 2026-01-01)`n## Decisions`n- an ADR line`n")
-$fo = & $fgRun --target $fgL --section alpha --to 2 --apply; $fgT = [IO.File]::ReadAllText($fgL)
-Expect "forget: lessons over cap lose the fixed-in-kit line, then the lowest hits; owner lines and Decisions stay ($($fo.Trim()))" ($fgT -notmatch 'an old case|a cold case' -and $fgT -match 'a hot case' -and $fgT -match 'an owner case' -and $fgT -match 'an ADR line' -and $fo -match 'FORGOT .*2 item')
+[IO.File]::WriteAllText($fgL, "## alpha`n- a hot case -> keep it (seen) (3×)`n- a warm case -> keep it (5x: seen in five runs)`n- a cold case -> drop it (once)`n- (fixed in kit) an old case -> gone (fixed)`n- an owner case -> keep (owner, 2026-01-01)`n## Decisions`n- an ADR line`n")
+$fo = & $fgRun --target $fgL --section alpha --to 3 --apply; $fgT = [IO.File]::ReadAllText($fgL)
+Expect "forget: lessons over cap lose the fixed-in-kit line, then the lowest hits ('(5x: why)' counts 5); owner lines and Decisions stay ($($fo.Trim()))" ($fgT -notmatch 'an old case|a cold case' -and $fgT -match 'a hot case' -and $fgT -match 'a warm case' -and $fgT -match 'an owner case' -and $fgT -match 'an ADR line' -and $fo -match 'FORGOT .*2 item')
 $fgId = [regex]::Match($fo, 'lessons-[a-z0-9]+(?:-[a-z0-9]+)*').Value; $ro = & $fgRun --restore $fgId
 $fgRet = Get-Content (Join-Path (TkPath $kc forgotten) 'retention.json') -Raw | ConvertFrom-Json
 Expect "forget --restore puts the line back after its anchor and doubles the kind's retention 7 -> 14 d ($($ro.Trim()))" ($ro -match "restored $fgId" -and [IO.File]::ReadAllText($fgL) -match '(cold|old) case' -and $fgRet.kinds.lessons.days -eq 14)

@@ -4,7 +4,7 @@
 # new tasks; tracker.statuses = the list's status names; tracker.workspace = the workspace id for a list move, else the CLI's
 # config). Dot-sourced by lib.ps1 before the tracker type is resolved. HTTP 429 (100 calls / min): lib.ps1 Invoke-KitRetry (CLI)
 # and Invoke-KitHttp (REST) wait it out per Retry-After / X-RateLimit-Reset, writes too: the same for every tracker adapter.
-# Sections: L8 helpers · L27 tracker
+# Sections: L8 helpers · L35 tracker
 # ---- helpers: member ids, the stored token
 function __TrClickupMemberId([string]$Who) {
   if (-not $Who) { return $null }
@@ -23,6 +23,14 @@ function __TrClickupToken {
 function __TrClickupWorkspace([string]$Verb) {
   $ws = Get-KitSetting 'tracker.workspace' ''; if (-not $ws) { $cf = Join-Path $HOME '.config/clickup/config.yml'; if (Test-Path -LiteralPath $cf) { $ws = @((Get-Content -LiteralPath $cf) -match '^workspace:' -replace '^workspace:\s*', '' -replace '["'']')[0] } }
   if (-not $ws) { throw "tracker (clickup) ${Verb}: no workspace id (tracker.workspace in kit.local.json)" }; $ws
+}
+# a description over 8000 chars goes by REST (markdown_content): on the CLI's command line a parent rollup with many subtasks failed
+# "filename or extension too long" (Windows: 32767 chars per command line, 2026-12-02)
+function __TrClickupDescribe([string]$Id, [string]$Text) {
+  if ($Text.Length -le 8000) { return __TrCli 'clickup' @('task', 'edit', $Id, '--markdown-description', $Text) }
+  if ($__trDry) { Write-Host "DRYRUN: PUT https://api.clickup.com/api/v2/task/$Id markdown_content ($($Text.Length) chars)"; return }
+  $o = @(Invoke-KitHttp 'PUT' "https://api.clickup.com/api/v2/task/$Id" @{ markdown_content = $Text } @{ Authorization = (__TrClickupToken) } 3>&1)
+  $w = @($o | Where-Object { $_ -is [Management.Automation.WarningRecord] }); if ($w) { throw "tracker (clickup) describe ${Id}: $($w[0].Message)" }; "described $Id"
 }
 # ---- tracker: the adapter verbs
 # comments: the CLI posts plain text (Markdown shows as typed) -> lib.ps1 ConvertTo-KitPlainText; descriptions render Markdown
@@ -89,7 +97,8 @@ Register-KitAdapter 'tracker' 'clickup' @{
     if ($plid -and $lid -and $plid -ne $lid) { [Console]::Error.WriteLine("WARNING: tracker: parent $($a.parent) is in list $plid, not ${lid}: the subtask goes to list $plid") }
     if ($plid) { $lid = $plid }
     if (-not $lid -and -not $__trDry) { throw 'tracker (clickup) create: no list (-List, tracker.list) and no parent to take it from' }
-    $c = @('task', 'create', '--list-id', $lid, '--name', $a.name, '--markdown-description', $a.description, '--json'); $as = $a.assignee
+    $long = "$($a.description)".Length -gt 8000   # a long one is written after the create (__TrClickupDescribe)
+    $c = @('task', 'create', '--list-id', $lid, '--name', $a.name) + @(if (-not $long) { '--markdown-description', $a.description }) + '--json'; $as = $a.assignee
     if ($a.priority) { $c += @('--priority', $a.priority) }
     if ($as -and $as -notmatch '^\d+$') {
       $as = try { __TrClickupMemberId $as } catch { Write-Warning "tracker: member lookup failed ($($_.Exception.Message))"; $null }
@@ -99,9 +108,10 @@ Register-KitAdapter 'tracker' 'clickup' @{
     if ($__trDry) { $null = __TrCli 'clickup' ($c + @(if ($a.parent) { '--parent', $a.parent })); return [pscustomobject]@{ id = '<new>'; url = ''; assigned = [bool]$as } }
     $t = if ($a.parent) { try { __TrJson (__TrCli 'clickup' ($c + @('--parent', $a.parent))) } catch { throw "tracker (clickup) create: subtask of $($a.parent) failed, nothing created: $($_.Exception.Message)" } } else { __TrJson (__TrCli 'clickup' $c) }   # never a silent top-level task
     if (-not $t.id) { return }
+    if ($long) { $null = __TrClickupDescribe $t.id "$($a.description)" }
     [pscustomobject]@{ id = $t.id; url = $(if ($t.url) { $t.url } else { Get-TrackerUrl $t.id }); assigned = [bool]$as }
   }
-  'describe' = { param($a) __TrCli 'clickup' @('task', 'edit', $a.id, '--markdown-description', $a.text) }
+  'describe' = { param($a) __TrClickupDescribe $a.id "$($a.text)" }
   'rename' = { param($a) __TrCli 'clickup' @('task', 'edit', $a.id, '--name', $a.name) }
   # move (K54; the CLI has neither): -List = REST v3 home-list move (workspace: tracker.workspace, else the CLI's config), -Parent =
   # REST v2 PUT {parent}; a subtask lives in its parent's list (another list without -List: refused, link it in the parent's Items);

@@ -93,7 +93,7 @@ it first); a spawned agent skips it.
   `node_modules` / `.venv`. The guard hook blocks `git stash`, `--no-verify` and ungated builds. Rebase (`wt sync`) before
   editing, pushing and merging; merge only on a green pipeline, producers before consumers.
 - **Waits** (the prompt cache lives 5 min; a longer idle re-writes your whole context): one call idles <= 270 s
-  (`guard.warmSeconds`): Monitor `timeout_ms` <= 270000, re-armed; kit waits (`decide wait`, `envy.ps1 wait`, `use`, `deploy`) return within it: rerun them.
+  (`guard.warmSeconds`): Monitor `timeout_ms` <= 270000 returns at once: end your turn for its notice, re-arm only on the expiry notice; kit waits (`decide wait`, `envy.ps1 wait`, `use`, `deploy`) return within it: rerun them.
 - Phones only through `skills/phoney/phoney.ps1 acquire`. Every kit resource (env service,
   browser tab, phone, build) has a holder: lease only what your item declares, release when done; no live holder for
   `idle.graceMinutes` -> released (docs/reference/leases.md).

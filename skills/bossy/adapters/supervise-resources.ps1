@@ -8,8 +8,8 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L15 builds · L59 supervise · L394 shells · L580 page · L1076 release · L1122 lines · L1149 cleanup · L1218 launch ·
-  L1270 pause · L1415 heartbeat · L1431 sessions · L1490 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L15 builds · L59 supervise · L394 shells · L580 page · L1076 release · L1124 lines · L1151 cleanup · L1220 launch ·
+  L1272 pause · L1417 heartbeat · L1433 sessions · L1492 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -1031,7 +1031,7 @@ function Get-KitSupervisePageCss {
   '.ru>.rh{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding:4px 10px;min-height:32px;background:var(--sf2);border-radius:8px;font-size:12.5px}.ru>.rh .bar{margin:0;background:var(--sf)}.rk{font-size:12px;color:var(--sage2);margin-left:auto}' +
   '.rfl{list-style:none;margin:6px 0 0;padding:0}.rfl>li{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding:3px 6px;border-bottom:1px solid var(--ln);font-size:12.5px}.rfl .tm{color:var(--mt);font-variant-numeric:tabular-nums}.rpg h1{font-size:18px;margin:4px 0 8px}' +
   '.ocb{font:inherit;color:inherit;background:none;border:1px solid transparent;border-radius:6px;padding:1px 5px;cursor:pointer}.ocb b{margin-left:4px}.ocb[aria-pressed=true]{border-color:var(--sage);background:var(--sf2)}' +
-  ((@('pass', 'empty', 'fail', 'stopped', 'running', 'stuck') | ForEach-Object { "[data-ocf=$_] #sec-runs [data-oc]:not([data-oc~=$_])" }) -join ',') + '{display:none}' +
+  ((@('pass', 'empty', 'fail', 'stopped', 'running', 'stuck', 'wait') | ForEach-Object { "[data-ocf=$_] #sec-runs [data-oc]:not([data-oc~=$_])" }) -join ',') + '{display:none}' +
   # usage cards: the chart beside outcome bar + model table, the role table full width; none stretches
   '.ug{display:grid;gap:8px;margin-top:8px;align-items:start;grid-template-columns:minmax(0,1fr)}.uc{padding:6px 10px;min-width:0}.ru>summary .bar{background:var(--sf)}' +
   '@media(min-width:1100px){.ug{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}.ur{grid-column:1/-1}}' +   # no empty column: Per role spans the row or fills the third
@@ -1103,6 +1103,8 @@ function Invoke-KitReleaseAgent([string[]]$Agent, [string]$Reason = 'agent finis
         if (@($ev.repos | ForEach-Object { @($_.layers) } | Where-Object { $_ -and $_.agent -eq $a }).Count) { "$a env: $(& $sub $KitCmd.local 'drop', '-Env', $ev.env, '-Agent', $a, '-Note', $Reason)"; $n++ }   # paused / handed off: envy keeps them
       }
       $g0 = @((Get-KitGpuState).leases | Where-Object holder -eq $a).Count; if ($g0) { Remove-KitGpu -Holder $a; "$a gpu: $g0 lease(s) released"; $n++ }
+      # a QA seat ('test:T1@<run>'; 2026-12-02: two outlived their run under the coordinator's live process): pokey releases it
+      if (@(Read-KitJsonFiles (Join-Path (Get-KitPath qa-seats) 'seats') | Where-Object agent -eq $a).Count) { "$a seat: $(& $sub $KitCmd.qa 'seat', 'release', '-Agent', $a)"; $n++ }
       foreach ($x in @(Stop-KitAgentBuilds $a $Reason)) { $x; $n++ }
       if (@($tabs | Where-Object agent -eq $a).Count -and (Test-Path (Join-Path $KitConf.Kit 'skills/pokey/node_modules/puppeteer-core'))) {
         $r = Invoke-KitExe 'node' @('--input-type=module', '-e', "const m = await import('$([Uri]::new((Join-Path $KitConf.Kit 'skills/pokey/browser.mjs')).AbsoluteUri)'); console.log(await m.sweepAll('$($a -replace "'", '')'))") 120

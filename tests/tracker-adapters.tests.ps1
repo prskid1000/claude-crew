@@ -181,6 +181,11 @@ $pass = $out -match 'comment add 12 "body text'; if (-not $pass) { $global:faile
 $out = Add-TrackerComment 12 '**Solution:** fixed `a.b` · [MR !7](https://h/7) · https://h/8 · [https://h/9](https://h/9)' 6>&1 | Out-String
 $pass = $out -match [regex]::Escape('Solution: fixed a.b · MR !7 (https://h/7) · https://h/8 · https://h/9') -and $out -notmatch '\*\*|`|\]\('; if (-not $pass) { $global:failed++ }
 "$(if ($pass) { 'PASS' } else { 'FAIL' }) tracker clickup: a comment goes as plain text (bold and code marks dropped, [text](url) -> text (url)) ($($out.Trim()))"
+# 2026-12-02: a parent rollup body on the command line failed "filename or extension too long": a long one goes by REST markdown_content
+$dLong = __TrA 'describe' @{ id = 'C1'; text = ('x' * 9000) } 6>&1 | Out-String; $dShort = __TrA 'describe' @{ id = 'C1'; text = 'short' } 6>&1 | Out-String
+$cLong = __TrA 'create' @{ list = 'L9'; name = 'big'; description = ('y' * 9000) } 6>&1 | Out-String
+$pass = $dLong -match 'DRYRUN: PUT https://api\.clickup\.com/api/v2/task/C1 markdown_content \(9000 chars\)' -and $dLong -notmatch 'x{100}' -and $dShort -match 'task edit C1 --markdown-description' -and $cLong -notmatch 'y{100}'; if (-not $pass) { $global:failed++ }
+"$(if ($pass) { 'PASS' } else { 'FAIL' }) tracker clickup: a description over 8000 chars goes by REST (describe), never on the CLI line (create too) ($($dShort.Trim()))"
 Initialize-KitTracker -Type clickup; $global:log.Clear()
 $global:fx.Insert(0, 'task view C1 --jq .checklists','[{"id":"K1","name":"Items","items":[{"id":"i1","name":"A1 · High · old","resolved":false},{"id":"i9","name":"a person''s","resolved":false}]}]')
 $global:fx['task checklist item (add|edit|resolve) K1'] = 'ok'

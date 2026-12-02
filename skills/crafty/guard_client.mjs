@@ -216,8 +216,10 @@ const SQL_STAR_ROWS = 10
 // misses, 224M tokens in 4 days); a Monitor expiry or a short sleep wakes the agent inside it
 function warmRule(tn, ti, sub) {   // subagents only: the main session writes its cache with a 1 h life
   const w = param('guard.warmSeconds'); if (!w || !sub) return
-  const how = `wait in slices of <= ${w} s (guard.warmSeconds): a Monitor with timeout_ms <= ${w * 1000}, re-armed on expiry; a long command: run_in_background, then that Monitor; kit waits (decide wait, envy wait) return within it, rerun them`
+  const how = `wait in slices of <= ${w} s (guard.warmSeconds): a Monitor with timeout_ms <= ${w * 1000} (it returns at once: end your turn for its notice, re-arm only on the expiry notice); a long command: run_in_background, then that Monitor; kit waits (decide wait, envy wait) return within it, rerun them`
   if (tn === 'Monitor' && Number(ti.timeout_ms ?? 300000) > w * 1000) deny(`kit guard: a Monitor over ${w} s lets your prompt cache expire (5 min) while you idle: the next call re-writes your whole context. ${how}`)
+  // site-fixes-63ym: "sleep 260; echo tick" Monitors re-armed every 2 s, each read as 4 min passed
+  if (tn === 'Monitor' && /^\s*sleep\s+\d+\s*(;\s*echo\b[^;|&]*)?$/.test(String(ti.command || ''))) deny(`kit guard: a sleep-only Monitor is no wait (Monitor returns at once). ${how}`)
   if ((tn === 'Bash' || tn === 'PowerShell') && ti.run_in_background !== true) {
     const code = `${ti.command || ''}`.replace(/<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?^\s*\2\s*$/gm, '').replace(/"(?:\\.|[^"\\])*"|'[^']*'/g, '""')   // heredocs and quoted text are data
     const s = Math.max(0, ...[...code.matchAll(/(?:^|[\s;&|(])(?:sleep\s+(\d+(?:\.\d+)?)([smh]?)(?![\w.])|Start-Sleep\s+(?:-s\w*\s+)?(\d+)\b|Start-Sleep\s+-m\w*\s+(\d+))/gi)]

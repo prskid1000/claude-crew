@@ -27,6 +27,8 @@ New-Item -ItemType Directory -Force (Join-Path $proj 'src') | Out-Null
 "describe('a', () => it('b', () => expect(1).toBe(1)))" | Set-Content (Join-Path $proj 'src/a.spec.ts')
 $out = node $spec --dir $proj a.spec 2>&1 | Out-String
 Expect 'spec.mjs: no esbuild -> exit 2 with the reason' ($LASTEXITCODE -eq 2 -and $out -match 'no esbuild')
+$spSrc = Get-Content -Raw $spec   # bundles run from memory (2.5 GB a day written, tracer 2026-12-02)
+Expect 'spec.mjs: a bundle is compiled in memory, never written' ($spSrc.Contains('m._compile(code, out)') -and $spSrc -notmatch 'writeFileSync|mkdirSync' -and -not (Test-Path (Join-Path (TkPath $k cache) 'node-spec')))
 # tests.specTimeoutMs: a kit.local.json pin wins over the registry default (5000), KIT_PARAM_ over both
 $spK = Join-Path (Kd) 'spk'; New-Item -ItemType Directory -Force "$spK/skills/crafty", "$spK/skills/bossy" | Out-Null; & $J @{ params = @{ 'tests.specTimeoutMs' = 'config default=5000 unit=ms' } } "$spK/skills/bossy/params.registry.json"
 $spJ = Join-Path (Kd) 'spk.mjs'; [IO.File]::WriteAllText($spJ, @'

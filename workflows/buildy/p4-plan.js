@@ -33,12 +33,16 @@ const uniq = (x) => [...new Set(x)], fails = (lt) => (lt.failing || []).join('; 
 // C:\a\b and c:/a/b/ = one worktree
 const uniqPath = (x) => { const seen = new Set(); return x.filter((p) => { const k = String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase(); return k && !seen.has(k) && seen.add(k) }) }
 const byKey = (x, k) => [...new Map(x.map((d) => [d[k], d])).values()], byId = (x) => byKey(x, 'id')
-// slices fit the agent's tool timeout
+// slices fit the agent's tool timeout; only PENDING slices again (fix-staging-8: a denied call failed in 6 s, slice after slice)
+const WAIT_STOP = new Map()
 async function waitAnswer(id, label, tries) {
  for (let t = 0; t < tries; t++) {
   const w = await runStep(`& ${ORCH} decide wait -Id ${id} -MaxMinutes 9`, label, 'Decide', { ok: 'when it prints ANSWERED', slow: true })
   if (w && w.ok) return w.output
+  const o = String((w && w.output) || '').trim()
+  if (!/(^|\n)PENDING \S+/.test(o)) { WAIT_STOP.set(id, /(^|\n)no decision \S+/.test(o) ? 'no decision record' : `wait failed: ${o.split('\n').pop().slice(0, 120) || 'no output'}`); return null }
  }
+ WAIT_STOP.set(id, 'no answer within the wait')
  return null
 }
 function mergeReports(x, r2, note) {

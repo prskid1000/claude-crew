@@ -336,7 +336,7 @@ Expect "settings: one default per key (registry; the example shows a shape only)
 Expect "settings catalog: AND across facets, OR within; layer = any layer setting it; default layer personal, machine for a machine key or where it lives ($($spOut -match '^(match|layer|pers):' -join ' / '))" (
   $spOut -contains 'match:q1d1,d1,q1,q1,' -and $spOut -contains 'layer:personal|machine|machine' -and $spOut -contains 'pers:0|always')
 Expect "settings set refuses class c, a secret, a bad port, a wrong type, org without an org clone, a param outside floor..ceil; explain hides a secret; remotes compare across URL forms ($($spOut -match '^(refuse|hide):' -join ' / '))" ($spOut -contains 'refuse:1|1|1|1|1|1' -and $spOut -contains 'hide:False|True')
-Expect "settings open: no server (owner 2026-12-01): one line pointing to the dashboard, exit 0 ($($spOut -match '^open:'))" ($spOut -contains 'open:0|False')
+Expect "settings open: one line pointing to the dashboard (the server's URL when up, else how to start it), exit 0 ($($spOut -match '^open:'))" ($spOut -contains 'open:0|False')
 Expect "steps: PowerShell and Python resolvers pass every vector (failed: $($stepPs -join ', ') / $($stepPy -match '^vec:'))" (-not $stepPs.Count -and $stepPy -contains 'vec:')
 Expect "steps lint: an unregistered read, a registered key no reader names ($($stepPy -match '^lint:'))" ($stepPy -contains 'lint:STEP-UNREAD skills/bossy/steps.registry.json|STEP-UNREG a.ps1:1')
 # settings edits (owner 2026-12-01, no server): the page token, a signed edits file written by the page's own JS (File System Access inbox

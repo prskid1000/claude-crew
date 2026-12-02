@@ -280,6 +280,25 @@ $as = 'full deployment', 'deploy st full', 'yes, full', 'not full', 'full !6', '
 '@
 $fwOut = "$(Invoke-PsTest 'full-word' $fullWord @($k))"
 Expect "deploy word full: mode full only for an unpinned, un-negated 'full' (WORD line '| mode: full') ($fwOut)" ($fwOut -eq '11100000000| | mode: full')
+# 2026-12-02: a word is used as the first deploy merge starts, never at the pre-check (dec-staging-3 spent on a conflict); an env word
+# with no MRs serves -Mrs for its env (NO-WORD before), and without -Item says to add it
+$klW = Get-Content $kl -Raw; @{ repos = @(@{ checkout = "$r/repo"; target = 'main'; deploys = @(@{ target = 'live'; tag = 'rel-{n}' }) }) } | ConvertTo-Json -Depth 5 | Set-Content $kl
+$wRec = { (pwsh @np $O decide record -Gate deploy -Item live -Question q -Answer yes -Source chat | Out-String) -replace '(?s).*RECORDED (\S+) .*', '$1' }
+$wl1 = & $wRec; $wc0 = pwsh @np $O decide check -Gate deploy -Item live -Id $wl1 2>&1 | Out-String
+$wm = pwsh @np $O deploy merge -Repo "$r/repo" -To live -Decision $wl1 -Agent opsy-t 2>&1 | Out-String; $wc1 = pwsh @np $O decide check -Gate deploy -Item live -Id $wl1 -Use -Agent opsy-u 2>&1 | Out-String
+$wl2 = & $wRec; $wMr = pwsh @np $O decide check -Gate deploy -Item live -Mrs 'repo!3' 2>&1 | Out-String; $wNo = pwsh @np $O decide check -Gate deploy -Mrs 'repo!3' 2>&1 | Out-String; Set-Content $kl $klW -NoNewline
+Expect "deploy word: a check leaves it unused, deploy merge -Agent uses it, another agent then gets none; an env word serves -Mrs with -Item, without it NO-WORD names -Item ($($wNo.Trim()) | $($wc1.Trim()) | $($wMr.Trim()) | $($wc0.Trim()) | $($wm.Trim()))" (
+  $wc0 -match "WORD $wl1" -and $wm -match 'tagged rel-' -and $wc1 -match "already used by opsy-t" -and $wMr -match "WORD $wl2" -and $wNo -match "NO-WORD.*env word $wl2 \(deploy live\)[^:]*: add -Item <env>")
+# a conflict a devy resolved and committed in the deploy worktree is resumed, never reset; dirty, moved source: refused; none: ''
+$rv = Join-Path $r 'resume'; git init -q --bare "$rv/o.git"; git clone -q "$rv/o.git" "$rv/c" 2>$null; 'x1' | Set-Content "$rv/c/f.txt"; git -C "$rv/c" add -A; git -C "$rv/c" commit -q -m i; git -C "$rv/c" branch -M main
+git -C "$rv/c" push -q origin main main:staging 2>$null; 'x2' | Set-Content "$rv/c/f.txt"; git -C "$rv/c" commit -q -am m2; git -C "$rv/c" push -q origin main 2>$null
+git -C "$rv/c" worktree add -q -b deploy/s "$rv/w" origin/staging 2>$null; git -C "$rv/w" merge -q --no-ff -m res origin/main 2>$null
+$rsv = { param($s) & { . (Join-Path $k 'skills/bossy/adapters/deploy-merge.ps1'); Get-KitDeployResolved "$rv/c" 'deploy/s' $s 'staging' } }
+$rs1 = & $rsv 'origin/main'; 'dirty' | Set-Content "$rv/w/g.txt"; $rs2 = & $rsv 'origin/main'; Remove-Item "$rv/w/g.txt"
+'x3' | Set-Content "$rv/c/f.txt"; git -C "$rv/c" commit -q -am m3; git -C "$rv/c" push -q origin main 2>$null; git -C "$rv/w" fetch -q origin 2>$null; $rs3 = & $rsv 'origin/main'; $rs4 = & $rsv 'origin/nope'
+git -C "$rv/w" reset -q --hard origin/staging; $rs5 = & $rsv 'origin/main'
+Expect "deploy merge resume: a resolved worktree is resumed; dirty / source moved: REFUSED; nothing of its own: none ($rs1 | $rs2 | $rs3 | $rs5)" (
+  "$rs1" -match 'resume[\\/]w$' -and "$rs2" -match '^REFUSED.*uncommitted' -and "$rs3" -match '^REFUSED.*the source moved' -and "$rs4" -match '^REFUSED' -and "$rs5" -eq '')
 Remove-Item Env:CLAUDE_WT_ROOT
 Remove-TestKit $k
 Complete-Tests

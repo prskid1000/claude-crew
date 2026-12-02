@@ -59,6 +59,11 @@ Expect "next task reuses the slot clean: no new slot, files changed by the switc
 $rm = pwsh @np $D wt remove -Dir $falcon 2>&1 | Out-String; $sw = pwsh @np $D wt sweep -DryRun -IdleHours 0 2>&1 | Out-String; $pl = pwsh @np $D wt pool 2>&1 | Out-String
 Expect "remove refuses a slot, sweep skips slots, pool lists them ($(($pl -split "`n")[0].Trim()))" (($rm -replace '\s*\|\s*|\s+', ' ') -match 'is a pool slot: never deleted' -and $sw -notmatch 'falcon-app|kestrel-app' -and $pl -match 'pool app: 2/2 slots, 0 free' -and $pl -match 'app·Falcon\s+leased\s+feat/four\s+devD')
 
+# 2026-12-02: a fresh agent of the same id re-leasing its slot (the old process gone) takes the holder; the old one was shown
+$ff = "$(TkPath $k 'wt-slots')/falcon-app.json"; $fl = Get-Content $ff -Raw | ConvertFrom-Json; $fl | Add-Member -Force holderPid 999999; $fl | Add-Member -Force holderStart '2020-01-01T00:00:00Z'; $fl | ConvertTo-Json | Set-Content $ff
+$o6b = & $lease devD feat/four; $fl2 = Get-Content $ff -Raw | ConvertFrom-Json
+Expect "re-lease by a successor of the same agent: same slot, the lease takes the new holder ($($fl2.holderPid))" ((& $slotOf $o6b) -eq $falcon -and "$($fl2.holderPid)" -ne '999999' -and $fl2.agent -eq 'devD')
+
 # reaper: a holder gone past the grace -> another agent's lease reclaims the clean slot
 $kf = TkPath $k 'wt-slots'; $kl = Get-Content "$kf/kestrel-app.json" -Raw | ConvertFrom-Json
 $kl.agent = 'ghost'; $kl | Add-Member -Force holderPid 999999; $kl | Add-Member -Force seen (Get-Date).AddMinutes(-30).ToString('o'); $kl | Add-Member -Force graceMin 10

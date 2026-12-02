@@ -897,7 +897,7 @@ function Get-Python {
 }
 
 # -WarnSkip: an unrun check warns; -Target / -CodeOnly: docs.<kind>.code (task-items.ps1 Assert-KitCode)
-function Test-KitProse([string]$Kind, [string]$Text, [string]$Path, [switch]$WarnSkip, [string]$Target, [switch]$CodeOnly) {
+function Test-KitProse([string]$Kind, [string]$Text, [string]$Path, [switch]$WarnSkip, [string]$Target, [switch]$CodeOnly, [string]$Drop) {
   $skip = { param($why) if ($WarnSkip) { Write-Warning "[prose] $Kind`: not checked: $why (kitbag.py prose --kind $Kind)" }; @() }
   $kt = $KitCmd.kitbag; if (-not $kt -or -not (Test-Path $kt)) { return (& $skip "kitbag.py not found ($kt)") }
   $pyExe = try { Get-Python } catch { $null }; if (-not $pyExe) { return (& $skip 'python not found') }
@@ -907,7 +907,7 @@ function Test-KitProse([string]$Kind, [string]$Text, [string]$Path, [switch]$War
   $cx = @(if ($Target) { '--target', $Target }; if ($CodeOnly) { '--code-only' })
   try { $r = & $pyExe -X utf8 $kt prose --kind $Kind $Path --json @cx 2>$null | ConvertFrom-Json; $prc = $global:LASTEXITCODE } catch { $r = $null; $prc = "$_" } finally { if ($tmp) { Remove-Item $tmp -Force -ErrorAction SilentlyContinue }; $global:LASTEXITCODE = $lec }
   if (-not $r) { return (& $skip "kitbag.py prose gave no JSON (exit $prc)") }
-  $found = @($r.findings | Where-Object { $_ })
+  $found = @($r.findings | Where-Object { $_ -and -not ($Drop -and $_ -match $Drop) })   # -Drop: a rule another check owns
   foreach ($f in $found) { Write-Warning "[prose] $Kind`: $f (templates.md ""Writing standards"": rewrite, nothing was cut)" }
   $found
 }

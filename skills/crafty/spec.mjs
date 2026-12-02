@@ -12,14 +12,14 @@
 // Exit codes: 0 all passed · 1 a failure / bundle error / NOT RUN spec · 2 no esbuild, no spec found or usage error.
 // Sections: L22 kit paths · L28 spec shim · L164 registry · L226 runner · L273 angular · L330 jsdom · L372 main
 import Module, { createRequire } from 'node:module'
-import { existsSync, readFileSync, readdirSync, statSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve, relative } from 'node:path'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { kitParam } from './kit-config.mjs'
 import { inspect } from 'node:util'
 
-// ---- kit paths: bundles go to <runtime>/cache (kit.example.json _paths; runtime = $CLAUDE_RUNTIME, else <kit>/.runtime)
+// ---- kit paths: bundles are named under <runtime>/cache, never written (kit.example.json _paths; runtime = $CLAUDE_RUNTIME, else <kit>/.runtime)
 const KIT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const MAP = JSON.parse(readFileSync(join(KIT, 'skills', 'crafty', 'kit.example.json'), 'utf8'))._paths
 const RTV = process.env.CLAUDE_RUNTIME || MAP.runtimeDir   // relative: from the kit; '<kit name>/..': from the workspace (lib.ps1 Get-KitRuntime)
@@ -322,8 +322,8 @@ const ngStub = {
  },
 }
 
+// bundles stay in memory under a virtual path here (__dirname, stack traces): written ones were 2.5 GB a day plus NTFS churn (tracer 2026-12-02)
 const outRoot = join(cacheDir, 'node-spec', createHash('md5').update(dir.toLowerCase()).digest('hex').slice(0, 12))
-mkdirSync(outRoot, { recursive: true })
 say(`no unit-test target: running ${uniq.length} spec file(s) under node (esbuild ${esbuild.version}${tsconfig ? ', ' + relative(dir, tsconfig) : ''}${realAngular ? '' : ', @angular/core stubbed'})`)
 install()
 const req = createRequire(join(dir, 'package.json'))
@@ -386,16 +386,14 @@ for (const spec of uniq) {
   continue
  }
  const out = join(outRoot, rel.replace(/[\\/:]/g, '__') + '.cjs')
+ let code
  try {
   const built = await esbuild.build({
    entryPoints: [spec], outfile: out, bundle: true, platform: 'node', format: 'cjs', target: `node${process.versions.node.split('.')[0]}`,
    sourcemap: 'inline', logLevel: 'silent', absWorkingDir: dir, ...(tsconfig ? { tsconfig } : {}),
    plugins: realAngular ? [] : [ngStub], write: false,
   })
-  // the bundle (MBs, inline source map) is written only when its bytes changed: re-runs of the same spec rewrote it each time
-  const bytes = Buffer.from(built.outputFiles[0].contents)
-  let same = false; try { same = readFileSync(out).equals(bytes) } catch {}
-  if (!same) writeFileSync(out, bytes)
+  code = built.outputFiles[0].text
  } catch (e) {
   total.errors++
   say(`BUNDLE ERROR ${rel}`)
@@ -415,7 +413,7 @@ for (const spec of uniq) {
   say(`DOM spec under jsdom (no layout: sizes are 0): ${rel}`)
  }
  try {
-  try { delete req.cache[out]; req(out) }
+  try { const m = new Module(out, null); m.filename = out; m.paths = Module._nodeModulePaths(outRoot); m._compile(code, out) }
   catch (e) {
    total.errors++; console.log(`  LOAD ERROR ${String(e?.stack ?? e).split('\n').slice(0, 6).join('\n    ')}`)
    if (realAngular && /JIT compiler|Angular Linker/.test(String(e?.message ?? e))) say('hint: the real @angular/core needs the Angular linker for this import chain (a partially compiled library): move the logic into a pure helper in a light module, spec that, and give the component wiring a live check')
@@ -425,7 +423,7 @@ for (const spec of uniq) {
   total.passed += r.passed; total.failed += r.failed; total.skipped += r.skipped
  } finally { if (domOff) domOff() }
 }
-say(`${total.passed} passed, ${total.failed} failed, ${total.skipped} skipped, ${total.errors} bundle/load errors, ${total.notRun} not run (${uniq.length} file(s); bundles: ${outRoot})`)
+say(`${total.passed} passed, ${total.failed} failed, ${total.skipped} skipped, ${total.errors} bundle/load errors, ${total.notRun} not run (${uniq.length} file(s); bundles in memory)`)
 const bad = total.failed + total.errors + total.notRun
 if (!bad && !total.passed) say('no test ran (every test skipped or empty specs)')
 process.exit(bad || !total.passed ? 1 : 0)

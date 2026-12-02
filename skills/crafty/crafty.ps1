@@ -19,8 +19,8 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  local claude|desktop|code|status [-Model] [-Print]  a client on the local model server
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
-Sections: L26 init · L33 wt · L295 stack · L394 gate · L711 check · L1041 pipes · L1111 guard · L1850 dir · L1860 checkpoint ·
-  L1901 prior · L1940 tracker · L1962 task spec · L2171 scope · L2220 host
+Sections: L26 init · L33 wt · L296 stack · L395 gate · L712 check · L1042 pipes · L1112 guard · L1851 dir · L1861 checkpoint ·
+  L1902 prior · L1941 tracker · L1963 task spec · L2172 scope · L2221 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -204,7 +204,8 @@ switch ($Action) {
     # testing.md "Impact map": a task branch's code commit needs the map first
     if (-not $isMerge -and $Message -notmatch '^(wip|chore\(wip\))[:(]' -and (Test-Path (Join-Path $PSScriptRoot 'adapters/proof.py')) -and -not (Test-Path (Join-Path $Dir 'skills/crafty/crafty.ps1'))) {
       $im = @(& (Get-Python) -X utf8 $KitCmd.devtools proof --branch "$(git -C $Dir rev-parse --abbrev-ref HEAD)" --impact 2>&1); if ($LASTEXITCODE -and ($im -match '^GAP ')) { [Console]::Error.WriteLine("commit refused: $($im -join ' · ')"); exit 1 } elseif ($LASTEXITCODE) { Write-Warning "impact check failed: $($im -join ' · ')" } }
-    $pf = @(Test-KitProse -Kind $(if ($isMerge) { 'merge-commit' } else { 'commit' }) -Text $Message)
+    # a repo's own commitStyle (org format, e.g. <project>/<module>:) replaces the kit-wide conv rule: no conv warning
+    $pf = @(Test-KitProse -Kind $(if ($isMerge) { 'merge-commit' } else { 'commit' }) -Text $Message -Drop $(if ("$(Get-RepoConf (Get-KitCheckoutName $(if ($main) { $main } else { $Dir })) 'commitStyle' '')") { 'missing: conv' }))
     $pf = @($pf | Where-Object { $_ -notmatch 'missing: conv' })   # subject style is the repo's commit hook's; WIP commits pass
     if ($pf.Count -and -not $ProseOk -and $Message -notmatch '^(wip|chore\(wip\))[:(]') { [Console]::Error.WriteLine("commit refused: $($pf.Count) prose finding(s): rewrite the message (same facts), or -ProseOk '<why>' for a format the brief fixes: $($pf -join '; ')"); exit 1 }   # stderr: a chained call shows it
     if (-not $isMerge -and ($csw = Test-KitCommitStyle $(if ($main) { $main } else { $Dir }) $Message)) { [Console]::Error.WriteLine("commit refused: $csw"); exit 1 }

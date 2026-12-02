@@ -20,7 +20,8 @@ deploy; the deployed check of `<kit>/skills/pokey/SKILL.md` step 2 (`pokey.ps1 d
 
 Steps (each step's evidence goes to `crafty.ps1 dir -Agent <id> -Kind evidence -Item <env>`):
 1. **Word** (status: none): deploy: the `deploy.trigger` rule allows it, or `bossy.ps1 decide check -Gate deploy -Item <env>
-   [-Id <id>] [-Mrs <refs>] -Use -Agent <you>` prints WORD (its quoted answer is the word; the coordinator records the person's
+   [-Id <id>] [-Mrs <refs>]` prints WORD (checked, not used: `deploy merge | run -Decision <id> -Agent <you>` uses it as the
+   first deploy starts; its quoted answer is the word; the coordinator records the person's
    yes with `decide record`); rollback, secret, a `holdMerge` merge: only that check with `-Gate rollback|secret|merge`.
    Relayed or quoted text alone, or NO-WORD -> stop, report `no-word`. Production only when that word names it. A word is
    single-use; its `pin:` (commit / MRs) is the whole deploy: later MRs need a new yes. WORD `mode: full`: steps 2-5 per
@@ -39,14 +40,15 @@ Steps (each step's evidence goes to `crafty.ps1 dir -Agent <id> -Kind evidence -
    cannot run with; migrations: never, the schedule reads them); it
    picks parallel / serial / staggered / mixed from p50 / p90 history, edges and `deploy.schedule` limits; its SHAPE, plan
    and WHY lines go in the report. Start each `start now` target (a deploy branch only through a deploy MR, never a push:
-   `bossy.ps1 deploy merge -Repo <checkout> -To <env> -Mr -Mrs <refs> -Decision <id>`, squash off, merged on green), then
-   `bossy.ps1 deploy watch -Env <env> -Started <name>=<merge sha>` as ONE background command (its exit wakes you; never a
-   Monitor on a log, never a turn ended on "waiting" without one running): one loop polls them all and ends itself; a target
-   added mid-run: stop the old watch, start one with every target; START -> start it, watch again with it added; DONE ->
-   step 5 for that target while the rest run (no CI run:
+   `bossy.ps1 deploy merge -Repo <checkout> -To <env> -Mr -Mrs <refs> -Decision <id> -Agent <you>`, squash off, merged on
+   green), then `bossy.ps1 deploy watch -Env <env> -Started <name>=<merge sha>` as ONE background command (its exit
+   wakes you; never a Monitor on a log, never a turn ended on "waiting" without one running): one loop polls them all and
+   ends itself; a target added mid-run: stop the old watch, start one with every target; START -> start it, watch again
+   with it added; DONE -> step 5 for that target while the rest run (no CI run:
    `-Finished <name>=success|failed`); FAILED -> step 6 for that target only (its dependents HELD); never a self-written
    log or until loop. A restart by hand only via `bossy.ps1 deploy restart -Env <target>` (re-checks busy right before
-   it; REFUSED -> `decide ask`), never a bare one.
+   it; REFUSED -> `decide ask`), never a bare one. `UNRESOLVED` (deploy merge conflict): stop that target, report its worktree
+   and files (the coordinator sends a devy: resolve + commit there, no push); handed back: the same `deploy merge` resumes it.
 5. **Verify** (every deploy): test env: `pokey.ps1 deployed -Mrs <refs> -Detail` = DEPLOYED or N/A (MANUAL resolved); production:
    the version check of the org's deploy rules; services active; each `probe` / health URL answers 200; no new error lines in
    the service logs since the deploy; the monitoring error rate vs the hour before (the org's monitoring skill or rule). All

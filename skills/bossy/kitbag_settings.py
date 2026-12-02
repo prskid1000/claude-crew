@@ -8,7 +8,7 @@ settings one", facets and a control per type).
   python -X utf8 skills/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--layer personal|machine|org] [--why "<text>"]
   python -X utf8 skills/bossy/kitbag.py settings dash --json     # the dashboard's Settings data: rows, facets, controls, the page's edit token, edit statuses
   python -X utf8 skills/bossy/kitbag.py settings edits [--apply]  # signed edits files waiting (inbox, then Downloads); --apply: each through set (supervise -AutoFix)
-  python -X utf8 skills/bossy/kitbag.py settings open           # no server (owner 2026-12-01): prints where to edit
+  python -X utf8 skills/bossy/kitbag.py settings open           # prints where to edit (the local server's URL when it is up)
 
 Keys: every entry of steps.registry.json, params.registry.json and kit.example.json (steps.registry.json _facets: maps, ordered,
 skip). Facets: audience and kind (_facets rules, lint STEP-META), layer (each layer setting it; the winner), class, state (changed,
@@ -20,13 +20,14 @@ secret; a class b key off needs --decision <id> (the owner's own dashboard edit 
 org (org/kit.org.json, committed and pushed to the org repo's origin on gitHost, never a kit remote; person-keyed keys refused).
 Each write: a lock, a .bak copy (bak_name; org: git is the backup), the key set in place (order, _readme, indent kept), an atomic
 replace, one params-changes line (at, key, ctx, from, to, why, who, via). Learned tunables also: bossy.ps1 param pin|unpin|reset.
-Dashboard edits (owner 2026-12-01, no server): each page build embeds tok = HMAC(.state machine key, build|exp), 24 h; a Save writes
-kit-settings-edits-<id>.json {id, build, exp, tok, body, sig = HMAC(tok, id|body)} to <runtime>/settings-inbox (File System Access) or
-the Downloads folder (supervise.downloadsDir; no API); edits --apply checks token, signature, expiry and replay, applies each edit as
+Dashboard edits (owner 2026-12-01; server 2026-12-02, dec-dashboard-2/-3): each page build embeds tok = HMAC(.state machine key,
+build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|body)}: served by kitbag_serve.py it POSTs it and
+apply_post applies it at once; opened as a file it writes kit-settings-edits-<id>.json to <runtime>/settings-inbox (File System
+Access) or the Downloads folder (supervise.downloadsDir; no API), the fallback; edits --apply checks token, signature, expiry and replay, applies each edit as
 the owner's click (via ui), deletes the file and keeps a status per key (.state edits.json, with the key); a bad file moves to
 settings-inbox/rejected with a WATCH.
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L35 catalog · L312 rows · L436 check · L496 write · L626 edits
+Sections: L36 catalog · L313 rows · L437 check · L497 write · L627 edits
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -623,7 +624,7 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
     return 0, msg + (f'; {shadow} ({osp.basename(layer_file(shadow))}) still sets it and wins' if shadow and not (kind or repo) else '') + (f'; {note}' if note else ''), old
 
 
-# ---- edits: the dashboard edits (owner 2026-12-01, no server); the page embeds an HMAC token; a save writes a signed edits file to the inbox
+# ---- edits: the dashboard edits; the page embeds an HMAC token; a save POSTs a signed doc to the local server, else writes it to the inbox
 EDIT_GLOB = re.compile(r'^kit-settings-edits-[\w.-]+\.json$')
 
 
@@ -697,6 +698,46 @@ def _save_edits_state(keys, seen, key=None):
         os.replace(p + '.tmp', p)
 
 
+def check_edits_doc(doc, now=None, seen=()):
+    """(why not, edits) for one signed edits doc (a file or the server's POST body): '' and its edit list when it may apply."""
+    bad, edits = check_edit_file(doc, now, seen), []
+    try:
+        edits = json.loads(doc['body']) if isinstance(doc, dict) and isinstance(doc.get('body'), str) else []
+    except ValueError:
+        bad = bad or 'body: not JSON'
+    if not isinstance(edits, list):
+        edits, bad = [], bad or 'body: not a list of edits'
+    return bad or next((b for b in map(_edit_bad, edits) if b), ''), edits
+
+
+def apply_doc_edits(doc, edits, keys, seen):
+    """Every edit of a checked doc through set_setting (via ui = the owner's click), a status per key; the id spent.
+    -> [(level, line)]; keys and seen are updated (the caller saves them)."""
+    seen.append(doc['id'])
+    out = []
+    for e in edits:
+        try:
+            rc, msg, _ = set_setting(e['key'], e.get('value'), e.get('kind') or None, e.get('repo') or None, e.get('layer') or None, '',
+                                     str(e.get('why') or 'dashboard edit'), 'ui', e.get('reset') is True)
+        except Exception as x:   # one broken layer file never blocks the rest
+            rc, msg = 1, f'{e["key"]}: {type(x).__name__}: {x}'[:300]
+        keys[e['key']] = {'status': 'applied' if rc == 0 else 'refused', 'at': kit_stamp(), 'why': '' if rc == 0 else msg, 'id': doc['id']}
+        out.append(('INFO' if rc == 0 else 'WATCH', f'settings edit {"applied" if rc == 0 else "refused"}: {msg}'))
+    return out
+
+
+def apply_post(doc, now=None):
+    """The server's POST /api/settings: one signed doc applied at once (the same checks and path as a file). -> (http code, reply)."""
+    st = _edits_state()
+    keys, seen = st.get('keys') or {}, list(st.get('ids') or [])
+    bad, edits = check_edits_doc(doc, now, seen)
+    if bad:
+        return 403 if bad.startswith(('unsigned', 'tampered', 'stale', 'replayed')) else 400, {'error': bad}
+    lines = apply_doc_edits(doc, edits, keys, seen)
+    _save_edits_state(keys, seen)
+    return 200, {'results': [{'key': e['key'], **keys[e['key']]} for e in edits], 'lines': [f'{lv} {ln}' for lv, ln in lines]}
+
+
 def apply_edits(dirs=None, now=None):
     """Each signed edits file: every edit through set_setting (via ui = the owner's click), the file deleted, a status per key
     (saved after each file); a bad file moved aside, its keys marked refused. -> [(level, line)] for the sweep."""
@@ -712,14 +753,7 @@ def apply_edits(dirs=None, now=None):
                 doc = json.load(open(f, encoding='utf-8-sig'))
             except (OSError, ValueError):
                 doc = None
-            bad, edits = check_edit_file(doc, now, seen), []
-            try:
-                edits = json.loads(doc['body']) if isinstance(doc, dict) and isinstance(doc.get('body'), str) else []
-            except ValueError:
-                bad = bad or 'body: not JSON'
-            if not isinstance(edits, list):
-                edits, bad = [], bad or 'body: not a list of edits'
-            bad = bad or next((b for b in map(_edit_bad, edits) if b), '')
+            bad, edits = check_edits_doc(doc, now, seen)
             if bad:
                 rej = osp.join(kit_path('settings-inbox', create=True), 'rejected')
                 os.makedirs(rej, exist_ok=True)
@@ -734,15 +768,7 @@ def apply_edits(dirs=None, now=None):
                 out.append(('WATCH', f'settings edits file {name} ignored ({bad}); moved to {aside}'))
                 _save_edits_state(keys, seen)
                 continue
-            seen.append(doc['id'])
-            for e in edits:
-                try:
-                    rc, msg, _ = set_setting(e['key'], e.get('value'), e.get('kind') or None, e.get('repo') or None, e.get('layer') or None, '',
-                                             str(e.get('why') or 'dashboard edit'), 'ui', e.get('reset') is True)
-                except Exception as x:   # one broken layer file never blocks the rest
-                    rc, msg = 1, f'{e["key"]}: {type(x).__name__}: {x}'[:300]
-                keys[e['key']] = {'status': 'applied' if rc == 0 else 'refused', 'at': kit_stamp(), 'why': '' if rc == 0 else msg, 'id': doc['id']}
-                out.append(('INFO' if rc == 0 else 'WATCH', f'settings edit {"applied" if rc == 0 else "refused"}: {msg}'))
+            out += apply_doc_edits(doc, edits, keys, seen)
             try:
                 os.remove(f)
             except OSError as x:
@@ -771,7 +797,7 @@ def dash_payload(now=None):
             row['n'] = len(ents)
             rs += ents
     return {'build': build, 'exp': exp, 'tok': edit_token(build, exp), 'inbox': kit_path('settings-inbox', create=True), 'org': org_ready(),
-            'edits': _edits_state().get('keys') or {}, 'rows': rs}
+            'srv': plugin('serve').server_url(), 'edits': _edits_state().get('keys') or {}, 'rows': rs}
 
 
 def map_rows(row, ly, last=None, desc_entry=''):
@@ -902,8 +928,10 @@ def cmd_settings(argv):
         print(json.dumps(dash_payload(), ensure_ascii=False, default=str))
         return 0
     if verb == 'open':
-        print('settings: no server; edit in the dashboard\'s Settings section (supervise-report.html: click a value, Save; the next '
-              'supervise -AutoFix sweep applies it), or kitbag.py settings set <key> <value>')
+        url = plugin('serve').server_url()
+        print(f'settings: edit in the dashboard\'s Settings section at {url} (click a value, Save: applied at once)' if url else
+              'settings: the local server is down: bossy.ps1 serve starts it and prints its URL (Save applies at once there); the page '
+              'opened as a file saves a signed edits file the next supervise -AutoFix sweep applies; or kitbag.py settings set <key> <value>')
         return 0
     print(__doc__.split('\n\n')[1], file=sys.stderr)
     return 2

@@ -22,7 +22,7 @@ MIN_DAYS, MAX_DAYS, UNUSED_DAYS, LESSON_CAP, MEMORY_CAP = 7, 90, 60, 40, 200   #
 PROTECT = re.compile(r'(?i)\b(?:rules?|non-negotiables?|decisions?|safety|guards?|secrets?|security|never|writing|load when|not when|hands off to|files)\b')
 OWNER = re.compile(r'(?i)\(owner\b|\bowner,? \d{4}-\d\d-\d\d|\bowner decid')
 GEN = re.compile(r'(?i)^\s*(?:<!--|generated (?:by|with)\b|co-authored-by:|\W{0,3}\s*generated with\b)')
-HIT = re.compile(r'\((\d+)\s*[x×]\)\s*\.?\s*$')
+HIT = re.compile(r'\((\d+)\s*[x×](?:\)|[:;,])')   # "(5×)" and "(5x: what happened)"; the last one counts
 FENCE = '~~~~~~ forget'
 CODE_EXT = ('.py', '.ps1', '.psm1', '.js', '.mjs')
 
@@ -98,8 +98,8 @@ def _lessons(L, times, flags):
         elif l.startswith('### '):
             proj = True   # "### Project:" lessons go after the generic ones (the old -Trim order)
         elif cur and l.startswith('- ') and flags.get('--section') in (None, cur):
-            m = HIT.search(l)
-            hits = 0 if l.startswith('- (fixed in kit)') else int(m.group(1)) if m else 1
+            m = HIT.findall(l)
+            hits = 0 if l.startswith('- (fixed in kit)') else int(m[-1]) if m else 1
             out.append(dict(start=i, end=i + 1, label=l[2:70], cls='content', group=cur, auto=True, key=(proj, hits, times[i]),
                             protected=cur in ('Decisions', 'History') or bool(OWNER.search(l)), why=f'{hits} hit(s)'))
     return out
