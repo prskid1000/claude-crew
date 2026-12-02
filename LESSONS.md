@@ -20,6 +20,7 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - Splitting work into agents -> group by AREA (screens / packages), not item count; overlaps and contracts in the brief; ~15 parallel devy; each area its own file prefix and number range; overlap checks list every path any commit touched (net diffs hid overlaps; the memory gate fits ~15). (2×)
 
 ## crafty
+- a build task nears its agent budget (ocr-java handed off twice) -> split the item at planning; checkpoint before 70% and hand off with a resume brief (two budget handoffs on one item cost a fresh agent's reload each)
 - a handoff WIP commit (wt release) sits in the branch at MR time -> fold it into one wt commit (soft-reset to the base, recommit) before precheck (precheck refused the MR twice in hm-parity-orders)
 - a workflow prompt names you by area id (merge-api) while the board RUN-ID and the worktree lease say devy-<id> -> use the board RUN-ID for CLAUDE_AGENT and every -Agent (wt lease, release, commit, envy deploy) (wt commit and envy deploy refused 4x in hm-parity runs)
 - workflow prompt says a decision ANSWERED -> run decide check first; wait only if PENDING (5x: 8 min wait on a pending ask)
@@ -131,13 +132,12 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - A kit test needs a port or matches a CLI flag -> use a free port from TcpListener 0 and -cmatch (fixed port 3307 and case-insensitive match broke the test)
 - a small fix touches files near their token cap (buildy.js, crafty SKILL.md, a test file) -> measure headroom per file first (kitbag.py budget), then forget or move a block before editing (measuring after the edit cost most of a small fix, twice)
 - A test fixture is made with tracker create -Key -> Use a non-keyed create or expect the [Bug] prefix and no Items check (Keyed creates became a [Bug] and silently skipped the Items check)
-- Edit removes a block spanning line ends in a CRLF file -> Include the whole lines with their CRLF in old_string, then check the file parses (A newline-only old_string joined two lines and caused a parse error) (4×)
+- Edit removes a block spanning line ends in a CRLF file -> Include the whole lines with their CRLF in old_string, then check the file parses (A newline-only old_string joined two lines and caused a parse error) (5×)
 - ui-check --click uses a child selector (a>b) from Git Bash -> quote the selector, run from the PowerShell tool, do not pipe stdout (unquoted > redirected stdout, left a stray file named summary, later calls refused (3x)
 - writing test data or fixtures -> use invented paths and ids, never copy a real repo path or cloud resource id from live state (pre-push ORG-TERM block)
 - a scripted replace has ONE pair -> write @(,@(a,b)) so PowerShell keeps the pair nested (single pair flattened, every 5 in a file was replaced)
 - changing a status-guard or transition table -> run every -Area that starts tasks open (pokey, qa-config), not only the touched one (QA fixtures broke after a transition-table change)
 - a shell command reads stdin (heredoc ending in cat > /dev/null) -> never run a stdin-reading command; use a timeout or bounded input (blocked 64 min, SHELL STALLED)
-- kit push runs the full pre-push suite -> use a timeout over 20 min or run it in background; rerun a flaky area (guard-warm, wt-pool) alone before judging (a 590 s timeout killed pre-push (exit 143) and left orphan tests; 3 load-only flakes)
 - Adding a trailing # comment with Edit to a PowerShell one-liner (hash literal, foreach body) -> Put the comment on its own line above the statement (The # swallowed the rest of the line, 4x broken scripts)
 - a kit test reads durable state (.state leases, acks, status cache) or a block moves into a new adapters/*.ps1 -> redirect .state in the harness, clear acks / caches it reads, add new files to harness New-TestKit and each area's list (torn leases, missing files failed tests) (2×)
 - counting a property that may be null in PowerShell -> use @($x.prop | Where-Object { $_ }).Count or test $null first; @($null).Count is 1 (deploy plan printed OUT-OF-AREA for every MR, supervise info on an empty cache, a route hold skipped) (3×)
@@ -186,3 +186,6 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - Checking an adapter against a vendor API -> read the vendor reference (an llms.txt index lists .md pages) and diff request and response shapes field by field (adapters drifted from the vendor). (1x)
 ## reversy
 - running Ghidra headless -> keep the project path free of dot folders (.claude, .runtime) (Ghidra refuses a path element starting with a dot)
+## buildy
+- a fix touches files outside the area paths -> decide scope at planning and fill MR Sibling MRs / UI lines from the testing doc (ord-groups and site-contact precheck SCOPE blocked MRs until the owner answered)
+- running crafty check or devtools precheck -> run unpiped in background with Monitor, read the output file; never pipe to tail and never a foreground timeout over 120 s (signup-api lost 25+ min to empty piped output; 7 guard denies on 600 s timeouts)
