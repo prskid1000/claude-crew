@@ -5,6 +5,7 @@ scan, token cost and releases.
   python -X utf8 skills/bossy/kitbag.py cost [<kit>] [--steps] [--json]   # start tokens per agent type, workflow prompts
   python -X utf8 skills/bossy/kitbag.py release [--tag] [--publish]        # next SemVer + notes from Conventional Commits
   python -X utf8 skills/bossy/kitbag.py faults [next] [--n 3] [--days 7] [--json]   # agents' failed commands -> recurring script-fault items
+  python -X utf8 skills/bossy/kitbag.py shape <file|-> [--depth 3]   # a JSON file's type tree before code indexes it (data-shape faults)
   python -X utf8 skills/bossy/kitbag.py rules [--json] | --write   # the effective rule set (kit < org < personal by rule id); --write: rules/org
   python -X utf8 skills/bossy/kitbag.py popups [--minutes 30]   # Windows: the program behind each console window that pops up
   python -X utf8 skills/bossy/kitbag.py tools [--days 14] [--json] | --write | --deploy   # crew allowlists vs tool use; --write: Character
@@ -12,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L22 helpers · L63 setup · L173 config · L406 recover · L551 release · L602 cost · L712 scan · L843 faults ·
-  L1034 popups · L1155 characters · L1190 tools · L1332 org layer
+Sections: L23 helpers · L64 setup · L174 config · L407 recover · L552 release · L603 cost · L713 scan · L844 faults ·
+  L1085 popups · L1206 characters · L1241 tools · L1383 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -859,7 +860,7 @@ FAULT_CLASSES = [
     ('decide-wait-timeout', r'^Terminated\b', r'\bdecide\s+wait\b', FAULT_GUARD + 'a shell timeout around decide wait; its default -MaxMinutes 4 stays inside the 5 min prompt cache', '2026-11-25'),
     ('shell-timeout', r'^Terminated\b', r'(^|[;&|(]\s*)timeout\s', 'accepted: the caller\'s own shell timeout ended its own script (the limit it chose; crafty SKILL.md: the tool timeout or run_in_background)', ''),
     ('replace-miss', r'^Exception:( miss)?\s*$', r'ReadAllText', 'accepted: the caller\'s scripted replace stopped on its own miss check, nothing written (the Edit tool reports a miss itself)', ''),
-    ('data-shape', r"^(KeyError: |TypeError: Cannot read properties of (undefined|null)|json\.decoder\.JSONDecodeError: Expecting value|AttributeError: '(str|list|NoneType|int|float|bool)' object has no attribute '(get|keys|items|values)')", None, 'doc: AGENTS.md "Multi-agent work": code reading JSON checks the exit code and prints its first 200 chars first; lesson crafty, pokey: check the type before .get', '2026-12-01'),
+    ('data-shape', r"^(KeyError: |TypeError: Cannot read properties of (undefined|null)|json\.decoder\.JSONDecodeError: Expecting value|AttributeError: '(str|list|NoneType|int|float|bool)' object has no attribute '(get|keys|items|values)')", None, 'helper: kitbag.py shape <file|-> prints the type tree before code indexes it (AGENTS.md "Multi-agent work"; lesson crafty, pokey: check the type before .get)', '2026-12-02'),
     ('board-msg-sender', r'^usage: board msg', FAULT_KIT, 'script: board msg takes the sender from -Session or KIT_AGENT / CLAUDE_AGENT; the SendMessage deny names -Agent', '2026-11-25'),
     ('prose-refused', r'refused: \d+ prose finding', None, 'accepted: a kit prose check refusing by design (wt commit, mr, tracker): its line names the fix (rewrite, same facts, or -ProseOk <why>)', ''),
     ('kit-usage', r'^usage:', FAULT_KIT, '', ''),
@@ -871,7 +872,7 @@ FAULT_CLASSES = [
     ('jdk-path', r'\b(javac|java|jshell|jar): command not found', None, FAULT_GUARD + 'a bare java / javac / jshell / jar in Git Bash runs as "$JAVA_HOME/bin/<tool>" (PATH can hold the JDK in Windows form)', '2026-12-01'),
     ('not-found', r'command not found|is not recognized as (the name of )?a|No module named', None, '', ''),
     ('probe', r'^(ls|cat|grep|head|tail|wc|find|stat|cd|du|file|diff|cmp|sed|rg):', None, 'accepted: a look at a path that is not there (no fix)', ''),
-    ('path-missing', r'No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError', None, 'lesson crafty: a script tests a path it reads first (Test-Path / os.path.isfile) and prints the missing one; kit files: crafty.ps1 dir names them', '2026-12-01'),
+    ('path-missing', r'No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError', None, FAULT_GUARD + 'cd / git -C to a missing absolute folder names the nearest parent\'s folders; lesson crafty: a script tests a path it reads first (Test-Path / os.path.isfile)', '2026-12-02'),
     ('py-exception', r'^Traceback|^[\w.]+(Error|Exception): ', None, '', ''),
 ]
 FAULT_KNOWN = re.compile('|'.join(c[1] for c in FAULT_CLASSES[2:6]))   # error text that marks a fault even under exit 0 (a pipe hides it)
@@ -965,6 +966,8 @@ def fault_scan(days=1):
                     o = json.loads(line)
                 except ValueError:
                     continue
+                if not o.get('timestamp'):   # api-request-blob lines replay earlier calls: once was a second hit stamped at scan time (a false leak)
+                    continue
                 for tool, cmd, rc, text, at in ([] if pend.get('skip') else _fault_calls(h, o, pend)):
                     first = fault_line(text)
                     if not first or FAULT_SKIP.search(text[:400]):
@@ -982,16 +985,22 @@ def fault_scan(days=1):
 
 def fault_items(days=7):
     """Signatures of the last `days` days: [{sig, cls, hits, agents, days, open, prevent, examples}], most hits first. Recurring =
-    scriptFaults.minHits hits from scriptFaults.minAgents agents or on 2+ days; open = recurring with no prevention, or a hit after it."""
+    scriptFaults.minHits hits from scriptFaults.minAgents agents or on 2+ days; open = recurring with no prevention, or a hit after it.
+    One agent's same command and error counts once, at its first time (a replayed transcript line or a retry is no new hit)."""
     groups, mh, ma = {}, kit_param('scriptFaults.minHits'), kit_param('scriptFaults.minAgents')
-    known = {c[0]: c[3] for c in FAULT_CLASSES}
+    known, recs, seen = {c[0]: c[3] for c in FAULT_CLASSES}, [], set()
     for i in range(days):
         f = log_file('faults', datetime.date.today() - datetime.timedelta(days=i))
         for line in open(f, encoding='utf-8') if osp.isfile(f) else []:
             try:
-                r = json.loads(line)
+                recs.append(json.loads(line))
             except ValueError:
                 continue
+    for r in sorted(recs, key=lambda x: str(x.get('at', ''))):
+        if (r.get('agent'), r.get('cmd'), r.get('line')) in seen:
+            r['dup'] = True
+        seen.add((r.get('agent'), r.get('cmd'), r.get('line')))
+    for r in sorted((x for x in recs if not x.get('dup')), key=lambda x: str(x.get('at', '')), reverse=True):
             if not known.get(r['cls']):   # a class shipped after the scan relabels older records (from their first error line)
                 c2 = fault_class(r.get('cmd', ''), r.get('line', ''))[0]
                 if known.get(c2):
@@ -1029,6 +1038,48 @@ def cmd_faults(a):
     for g in items[:40]:
         print(f"{'OPEN' if g['due'] else 'rec ' if g['recurring'] else '    '} {g['hits']:>4} {g['agents']:>3}a {g['days']}d  {g['sig']}{'  [' + g['prevent'] + ']' if g['prevent'] else ''}")
     print(f"faults: {len(items)} signature(s), {sum(g['recurring'] for g in items)} recurring, {sum(g['due'] for g in items)} open, {new} new call(s)")
+    return 0
+
+def json_shape(v, depth, pad=''):
+    """Lines of v's type tree: dict keys, list length + item types, a JSON string flagged; depth levels deep."""
+    if isinstance(v, dict):
+        out_l = [f'{pad}{{{len(v)} key(s)}}']
+        for k, x in list(v.items())[:30]:
+            sub = json_shape(x, depth - 1, pad + '  ') if depth > 0 else [f'{pad}  {type(x).__name__}']
+            out_l.append(f'{pad}  {k!r}: ' + sub[0].strip()); out_l += sub[1:]
+        return out_l + ([f'{pad}  ... {len(v) - 30} more'] if len(v) > 30 else [])
+    if isinstance(v, list):
+        kinds = sorted({type(x).__name__ for x in v})
+        head = f"{pad}[{len(v)}] of {' | '.join(kinds) or 'nothing'}"
+        return [head] + (json_shape(v[0], depth - 1, pad + '  ')[1:] if v and depth > 0 and isinstance(v[0], (dict, list)) else [])
+    if isinstance(v, str):
+        return [f"{pad}str {v[:40]!r}{' (JSON text: json.loads it first)' if v.lstrip()[:1] in ('{', '[') else ''}"]
+    return [f'{pad}{type(v).__name__} {v!r}'[:80]]
+
+def cmd_shape(a):
+    """shape <file|-> [--depth 3]: the type tree of a JSON file (several documents or JSON lines: each counted, the first shown)."""
+    flags, rest = parse_opts(a, ('--depth',))
+    src = rest[0] if rest else '-'
+    if src != '-' and not osp.isfile(src):
+        print(f'shape: no file {src}')
+        return 2
+    text = sys.stdin.read() if src == '-' else open(src, encoding='utf-8-sig', errors='replace').read()
+    docs, i, dec = [], 0, json.JSONDecoder()
+    while i < len(text) and len(docs) < 10000:
+        i += len(text[i:]) - len(text[i:].lstrip())
+        if i >= len(text):
+            break
+        try:
+            doc, i = dec.raw_decode(text, i)
+            docs.append(doc)
+        except ValueError as e:
+            print(f'shape: not JSON at char {i} ({e}); text: {text[i:i + 200]!r}')
+            return 1
+    if not docs:
+        print('shape: empty input')
+        return 1
+    print(f'{len(docs)} JSON document(s); the first:' if len(docs) > 1 else 'one JSON document:')
+    print('\n'.join(json_shape(docs[0], int(flags.get('--depth') or 3))))
     return 0
 
 # ---- popups: name the program behind a console window on the desktop (Windows Terminal's default-terminal handoff)
@@ -1416,7 +1467,7 @@ def cmd_rules(a):
 
 AUDIT_VERBS = {'scan': lambda kit, flags: cmd_scan(kit), 'setup': lambda kit, flags: cmd_setup(kit, '--fix' in flags), 'config': lambda kit, flags: cmd_config(kit, '--fill' in flags, '--ack-caps' in flags),
   'recover': lambda kit, flags: cmd_recover(kit, '--fix' in flags)}
-COMMANDS = {'cost': cmd_cost, 'release': cmd_release, 'faults': cmd_faults, 'popups': cmd_popups, 'tools': cmd_tools, 'rules': cmd_rules}
+COMMANDS = {'cost': cmd_cost, 'release': cmd_release, 'faults': cmd_faults, 'shape': cmd_shape, 'popups': cmd_popups, 'tools': cmd_tools, 'rules': cmd_rules}
 ARGS = {'audit': ({'--fix', '--fill', '--ack-caps'}, {'--kit', '--json'}, False), 'cost': ({'--steps', '--json'}, set(), True),
-  'release': ({'--tag', '--publish'}, set(), False), 'faults': ({'--json'}, {'--n', '--days'}, False), 'popups': (set(), {'--minutes', '--exe'}, False),
+  'release': ({'--tag', '--publish'}, set(), False), 'faults': ({'--json'}, {'--n', '--days'}, False), 'shape': (set(), {'--depth'}, False), 'popups': (set(), {'--minutes', '--exe'}, False),
   'tools': ({'--json', '--write', '--deploy'}, {'--filter', '--file', '--days'}, False), 'rules': ({'--json', '--write'}, set(), False)}

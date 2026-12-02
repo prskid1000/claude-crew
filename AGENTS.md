@@ -104,7 +104,7 @@ it first); a spawned agent skips it.
 - Python with `-X utf8`, from Bash or PowerShell (Windows: Bash runs the real python.exe, never the .bat shim; no .ps1
   wrapper); anything handed to a Windows program uses `D:/...`
   paths (or the `crafty.ps1 dir` output), never Git Bash `/d/...` (the guard rewrites them to `D:/...`). JSON read by code: check the
-  exit code, print 200 chars, use `.get`.
+  exit code, `skills/bossy/kitbag.py shape <file|->` first (keys, types), use `.get`.
 - Runtime output: `<kit>/.runtime/` (disposable); durable state: `<kit>/.state/`; both git-ignored, never
   elsewhere in the kit. Your own files (notes, bodies, logs, evidence) go only where `crafty.ps1 dir -Agent <id> [-Item <task>] [-Name <file>]` (or `-Kind evidence -Item <task>`) says, never in `/tmp`,
   `%TEMP%` itself, a main checkout, a drive root or outside the workspace (guard rule `write-place`; owner-asked places: `guard.writeRoots`).
