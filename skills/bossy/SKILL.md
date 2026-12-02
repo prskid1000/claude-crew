@@ -15,7 +15,7 @@ description: "Load when: you are the main session routed here: launching or supe
 | `<kit>/LESSONS.md` | step 0: `bossy.ps1 learn -Read -Skill bossy` |
 | `bossy.ps1`, `ctx_hook.mjs` | every event row; hooks: SessionStart `health`, SendMessage `guard-sendmessage`, PostToolUse (.mjs), git `prepush` / `precommit` (`.githooks`) |
 | `STATE.md` | a script's state file changes; an agent needs a task's doc / comment / MR / env-run links |
-| `params.registry.json`, `steps.registry.json` | a tunable (`param show`) or a step / policy switch is added or changed |
+| `params.registry.json`, `steps.registry.json`, `settings.desc.json` | a tunable (`param show`), step or its description changes |
 | `adapters/*.ps1` | dot-sourced by bossy.ps1 |
 | `<kit>/.githooks/pre-commit`, `<kit>/.githooks/pre-push`, `<kit>/.githooks/post-merge`, `<kit>/.githooks/post-rewrite` | K3: run by git (`bossy.ps1 setup` sets core.hooksPath) |
 | `kitbag.py` (+ its `kitbag_*.py`, `lint-vocab.json`), `formats/*.json`, `formats/tests/*.json`, `<kit>/README.md`, `<kit>/tests/kit-tests.ps1` | K1-K3 (`kitty`) |

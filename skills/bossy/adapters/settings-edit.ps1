@@ -103,19 +103,26 @@ function Get-KitSuperviseFlagsSettingsEdits([switch]$AutoFix) {
 }
 # ---- rows: the Settings section's data
 # the Settings section data (stats.setx = kitbag.py settings dash): rows by key, a row's facet tokens (data-f) and layer, the facet
-# chips (AND across facets, OR within), the edit note + JSON (rows a click can edit, the page token)
+# chips (AND across facets, OR within), the edit note + JSON (rows a click can edit, the page token; a map with entries: its entries)
 function Get-KitSettingsEditParts($Setx, [scriptblock]$e, $Prm = @()) {
-  $prmK = @{}; foreach ($p0 in $Prm) { if ("$($p0.ctx)" -in '', '_') { $prmK["$($p0.key)"] = 1 } }   # learned keys without a scope
   $sxR = [ordered]@{}; foreach ($sx0 in @($Setx.rows | Where-Object { $_ })) { $sxR["$($sx0.k)"] = $sx0 }
+  $prmK = @{}; foreach ($p0 in $Prm) { if ("$($p0.ctx)" -in '', '_' -and -not ([int]$sxR["$($p0.key)"].n -gt 0)) { $prmK["$($p0.key)"] = 1 } }   # learned keys without a scope (a map with entries: its header and entry rows instead)
   $sxF = { param($p) if ($p) { (@("a:$($p.a)", "kd:$($p.kd)", "c:$($p.c)") + @(@($p.lys) | Where-Object { $_ } | ForEach-Object { "ly:$_" }) + @(@($p.s) | Where-Object { $_ } | ForEach-Object { "s:$_" })) -join ' ' } }
   $sxLy = { param($p) if ($p -and "$($p.ly)" -in 'personal', 'machine', 'org') { "$($p.ly)" } }
   $sfN = [ordered]@{ ly = 'layer'; a = 'audience'; kd = 'kind'; c = 'class'; s = 'state' }; $sfC = @{}
   foreach ($sx1 in $sxR.Values) { foreach ($tk in @((& $sxF $sx1) -split ' ' | Where-Object { $_ -notmatch ':$' })) { $sfC[$tk] = 1 + [int]$sfC[$tk] } }
   $sfHtml = if ($sfC.Count) { "<div class=sfc role=group aria-label='Filter settings'>$(@($sfN.Keys | ForEach-Object { $fk = $_; $vs = @($sfC.Keys | Where-Object { $_.StartsWith("$($fk):") } | Sort-Object); if ($vs.Count) { "<span class=sfg><b>$($sfN[$fk])</b>$(@($vs | ForEach-Object { "<button type=button class=tgk data-sf='$(& $e $_)' aria-pressed=false translate=no>$(& $e $_.Substring($fk.Length + 1))<small>$($sfC[$_])</small></button>" }) -join '')</span>" } }) -join '')</div>" }
   $sxJ = if ($sxR.Count) { ([ordered]@{ build = "$($Setx.build)"; exp = $Setx.exp; tok = "$($Setx.tok)"; inbox = "$($Setx.inbox)"; org = "$($Setx.org)"; edits = $Setx.edits
-        rows = @($sxR.Values | Where-Object { -not $_.lk } | Select-Object k, v, d, ly, t, ct, b, m, mn, mx, u, rule) } | ConvertTo-Json -Depth 8 -Compress) -replace '<', '\u003c' }   # JSON escape: no tag can start inside the script
+        rows = @($sxR.Values | Where-Object { -not $_.lk -and -not $_.n } | Select-Object k, v, d, ly, t, ct, b, m, mn, mx, u, rule) } | ConvertTo-Json -Depth 8 -Compress) -replace '<', '\u003c' }   # JSON escape: no tag can start inside the script
   $sxNote = if ($sxJ) { "<p class=sxn>Click a value to edit it; Save writes a signed edits file to <code>$(& $e $Setx.inbox)</code> (the browser asks for that folder once) and the next sweep applies it to the key's layer.</p><script type=application/json id=setx>$sxJ</script>" }
   [pscustomobject]@{ rows = $sxR; f = $sxF; ly = $sxLy; prmK = $prmK; chips = $sfHtml; note = $sxNote; json = $sxJ }
+}
+# the Settings rows of keys no learned param row shows ($Skip: map entries a learned scope row edits); a map with entries = a header
+# row (its entry count, not editable), each entry its own row keyed <map>.<entry> (owner 2026-12-02)
+function Get-KitSettingsKeyRows($P, $Skip, [scriptblock]$tv, [scriptblock]$hm) {
+  foreach ($r in @($P.rows.Values | Where-Object { -not $P.prmK["$($_.k)"] -and -not $Skip["$($_.k)"] })) { $lyx = & $P.ly $r; $hd = [int]$r.n -gt 0
+    [pscustomobject]@{ key = $(if ($r.p) { "$($r.p)" } else { "$($r.k)" }); ctx = ''; ent = "$($r.e)"; ek = $(if ($r.p) { "$($r.k)" }); hd = $hd; val = $(if ($null -ne $r.n) { "$($r.n) entr$(if ($r.n -eq 1) { 'y' } else { 'ies' })" } else { & $tv $r.v }); dflt = $(if ($null -eq $r.n) { & $tv $r.d })
+      src = $(if ($hd) { '' } elseif ($lyx) { 'local config' } else { 'default' }); chg = & $hm $r.lt; chgAt = $(try { Get-KitStamp stored ([datetime]$r.lt) } catch { '' }); c7 = @($r.s) -contains 'week'; why = ''; f = & $P.f $r; ed = -not $r.lk -and -not $hd; lk = "$($r.lk)"; ly = $lyx; ds = "$($r.ds)"; ln = '' } }
 }
 # effective supervise.* settings: kit.example.json defaults, kit.local.json overrides (with the default), supervise.* params
 function Get-KitSuperviseSettings($Params = @()) {

@@ -384,6 +384,20 @@ Expect "settings dash: page token for this build, ~24 h, the inbox under .runtim
 Expect "settings edits apply: signed file -> personal layer, class c refused, org without a clone refused, tampered + unsigned moved aside with a WATCH, other files untouched ($($seA -join ' / '))" (
   $seA -contains 'pers:3' -and ($seA -match '^state:') -match 'steps.buildy.fix.rounds=applied' -and ($seA -match '^state:') -match 'steps.tracker.inTest=refused' -and ($seA -match '^state:') -match 'gitHost=refused' -and
   ($seA -match '^apply:') -match 'WATCH:settings edits file kit-settings-edits-tampered.json ignored \(tampered' -and ($seA -match '^apply:') -match 'unsigned' -and ($seA -match '^apply:') -match 'inf.json ignored \(not a settings edits file' -and $seA -contains 'left:other.json')
+# map rows + descriptions (owner 2026-12-02): a map = header (entry count) + a row per entry, set / reset as <key>.<entry>; lint STEP-META on descriptions
+$mpPy = Join-Path (Kd) 'mp.py'; Set-Content $mpPy @'
+import json, sys; sys.path.insert(0, sys.argv[1] + '/skills/bossy'); import kitbag as kb
+st = kb.plugin('settings'); rs = {r['k']: r for r in st.dash_payload()['rows']}; h, e = rs['budget.estimate'], rs.get('budget.estimate.rechy', {})
+print('rows:%s|%s|%s|%s|%s' % (h.get('n') == sum(1 for r in rs.values() if r.get('p') == 'budget.estimate'), e.get('ct'), e.get('v'), 'rechy' in e.get('ds', ''), bool(rs['budget.estimate'].get('ds'))))
+print('set:' + '|'.join(str(x[0]) for x in (st.set_setting('budget.estimate.rechy', 'x', layer='personal'), st.set_setting('budget.estimate.rechy', 61000, layer='personal'))) + '|%s' % kb.cfg_at(st.raw_layer('personal'), 'budget.estimate'))
+st.set_setting('budget.estimate.rechy', None, layer='personal', reset=True); print('reset:%s' % kb.cfg_at(st.raw_layer('personal'), 'budget.estimate'))
+c = dict(st.catalog()['gate.waitMinutes']); bad = st.desc_problems(dict(c, desc='Gate wait minutes (min)')) + st.desc_problems(dict(c, desc='How long a build waits in the memory gate queue (min)'))
+print('desc:%d|%s|%d' % (len(bad), ';'.join(b.split(': ', 1)[1][:20] for b in bad), len(st.meta_problems(sys.argv[1]))))
+'@
+$mp = @(& $py -X utf8 $mpPy $k 2>&1 | ForEach-Object { "$_" })
+Expect "settings map rows: header counts its entries, an entry row edits as a number with its own description; set refuses a wrong type, writes <key>.<entry>, reset removes it ($($mp -join ' / '))" (
+  $mp -contains 'rows:True|number|60000|True|True' -and $mp -contains "set:1|0|{'rechy': 61000}" -and $mp -contains 'reset:{}')
+Expect "settings descriptions: a line that restates the key and a number without a raise / lower effect fail; the kit's own set passes ($($mp -match '^desc:'))" ($mp -match '^desc:3\|' -and ($mp -match '^desc:') -match '\|0$')
 # journal (moved from bossy.tests for its cap)
 $jr = & { . $O; $s = @(@{ agentId = 'a1'; label = 'build:X1' }, @{ agentId = 'a2'; label = 'build:X1' }, @{ agentId = 'a3'; label = 'review:X1' }, @{ agentId = 'a4'; label = 'test:Q1@2' }, @{ agentId = 'a5'; label = 'test:Q1' }, @{ agentId = 'a6'; label = 'test:Q1' }); (@(Get-JournalRunning $s @('a3')) | ForEach-Object agentId) -join ',' }
 Expect 'journal: running = no result, not superseded by a later finished start or a restart of the label' ($jr -eq 'a4,a6')

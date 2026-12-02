@@ -26,7 +26,7 @@ the Downloads folder (supervise.downloadsDir; no API); edits --apply checks toke
 the owner's click (via ui), deletes the file and keeps a status per key (.state edits.json, with the key); a bad file moves to
 settings-inbox/rejected with a WATCH.
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L35 catalog · L228 rows · L352 check · L397 write · L508 edits
+Sections: L35 catalog · L271 rows · L395 check · L451 write · L563 edits
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -35,6 +35,7 @@ from fnmatch import fnmatchcase
 # ---- catalog: every key once (step > param > config), its type, facets and control; static (registries + kit.example.json)
 SECRET = re.compile(r'(?i)(?:^|\.)(?:token|\w*(?:password|secret|apikey|api_key)\w*)$')   # the last key word: a token count is no secret
 EXAMPLE_JSON = 'skills/crafty/kit.example.json'
+DESC_JSON = 'skills/bossy/settings.desc.json'   # the Description line where a registry has none (owner 2026-12-02)
 DURATION = {'ms': 0.001, 's': 1, 'min': 60, 'h': 3600, 'd': 86400}
 CONTROLS = {'boolean': {'toggle'}, 'modes': {'toggle', 'segmented', 'dropdown'}, 'number': {'slider', 'number', 'duration', 'port'},
             'list': {'chips', 'order', 'range', 'json'}, 'map': {'map', 'json'}, 'string': {'text', 'template', 'path', 'url'}, 'any': {'json'}}
@@ -87,10 +88,11 @@ def config_doc(key, docs, readme):
 
 
 def catalog(kit=None):
-    """{key: {key, origin step|param|config, base, default, example, modes, min, max, unit, doc, group, class, entry, learned}}."""
+    """{key: {key, origin step|param|config, base, default, example, modes, min, max, unit, doc, desc, group, class, entry, learned}}."""
     kit = kit or KIT_DIR
     reg = load_json(osp.join(kit, STEPS_JSON))[0] or {}
     fr = reg.get('_facets') or {}
+    pdesc = (load_json(osp.join(kit, DESC_JSON))[0] or {}).get('desc') or {}   # the plain line where a registry has none (a param's doc is its rule)
     out = {}
     for key, e in (reg.get('steps') or {}).items():
         out[key] = {'key': key, 'origin': 'step', 'base': 'modes' if e.get('modes') else e.get('type') or 'any', 'default': e.get('default'),
@@ -114,7 +116,7 @@ def catalog(kit=None):
         out[key] = {'key': key, 'origin': 'param', 'base': 'number', 'default': _num(sp.get('default')), 'modes': None, 'min': lo, 'max': hi, 'unit': unit,
                     'doc': (f'owner-set ({sp.get("tier", "fixed")})' if how == 'config' else f'learned: rule {how} {rule}'.rstrip() + f'; source {sp.get("src", "-")}; '
                             f'window {_num(sp.get("win")) or PARAM_WINDOWS.get(sp.get("tier"), 90)} d ({sp.get("tier", "-")}); clamp {clamp}; a value here pins it') + (f', {unit}' if unit else ''),
-                    'group': key.split('.')[0], 'class': 'a', 'entry': {}, 'learned': how != 'config', 'needs': [], 'reads': []}
+                    'group': key.split('.')[0], 'class': 'a', 'entry': {}, 'learned': how != 'config', 'needs': [], 'reads': [], 'desc': pdesc.get(key, '')}
     ex = load_json(osp.join(kit, EXAMPLE_JSON))[0] or {}
     docs, maps, skip = ex.get('_doc') or {}, set(fr.get('maps') or []), set(fr.get('skip') or [])
 
@@ -128,11 +130,28 @@ def catalog(kit=None):
                 walk(v, key, rd)
             elif key not in out or (isinstance(v, dict) and out[key]['origin'] == 'param'):   # a per-target map over a param (deploy.minIntervalHours)
                 v = {x: y for x, y in v.items() if not x.startswith('_')} if isinstance(v, dict) else v
+                doc = config_doc(key, docs, rd)
                 out[key] = {'key': key, 'origin': 'config', 'base': _base(v), 'default': None if _placeholder(v) else v, 'example': v if _placeholder(v) else None,
-                            'modes': None, 'min': None, 'max': None, 'unit': '', 'doc': config_doc(key, docs, rd), 'group': key.split('.')[0], 'class': 'a',
-                            'entry': {}, 'needs': [], 'reads': []}
+                            'modes': None, 'min': None, 'max': None, 'unit': '', 'doc': doc, 'group': key.split('.')[0], 'class': 'a',
+                            'entry': {}, 'needs': [], 'reads': [], 'desc': (out.get(key) or {}).get('desc') or doc or pdesc.get(key, '')}
     walk(ex, '', '')
+    for c in out.values():   # the desc file wins (written from the code that reads it); else a step's doc
+        c['desc'] = pdesc.get(c['key']) or c.get('desc') or c['entry'].get('desc') or c['doc']
+        if c['base'] == 'map':
+            c['desc_entry'] = pdesc.get(c['key'] + '.*', '')
     return out
+
+
+def map_entry(key, cat=None):
+    """(map key, entry) when key is one entry of a map-valued setting (budget.estimate.devy), else None."""
+    cat = cat if cat is not None else catalog()
+    if key in cat:
+        return None
+    for i in range(key.count('.'), 0, -1):
+        head, entry = key.rsplit('.', i)[0], key[len(key.rsplit('.', i)[0]) + 1:]
+        if (cat.get(head) or {}).get('base') == 'map':
+            return head, entry
+    return None
 
 
 def facets_of(c, fr):
@@ -171,6 +190,26 @@ def control_of(c, fr, kind='', value=None):
     return 'json'
 
 
+DESC_STOP = set('a an the of to in on for and or is it its by at as be from this that per one each when how what which'.split())
+
+
+def desc_problems(c):
+    """The Description column (owner 2026-12-02 "tell what each does"): a line that says more than its key name; a number says what
+    raising or lowering it does; a map says what one entry does ({entry} in its <map>.* line)."""
+    key, d = c['key'], str(c.get('desc') or '').strip()
+    where = f'{DESC_JSON} desc'
+    if not d:
+        return [f'{key}: no description: one line, what it does and its unit ({where})']
+    kw = {w.lower() for w in re.findall(r'[A-Z]?[a-z]+|\d+', key)}
+    own = [w for w in re.findall(r'[a-z]+', re.sub(r'\([^)]*\)\s*$', '', d.lower())) if w not in kw and w not in DESC_STOP]
+    out = [f'{key}: description "{d[:60]}" only restates the key: say what it controls ({where})'] if len(own) < 4 else []
+    if c['base'] == 'number' and not re.search(r'(?i)\b(higher|lower|more|fewer|less|longer|shorter|raise|larger|smaller)\b|\b0 (=|means|turns|is)', d):
+        out.append(f'{key}: a number\'s description says what raising or lowering it does ({where})')
+    if c['base'] == 'map' and '{entry}' not in str(c.get('desc_entry') or ''):
+        out.append(f'{key}: a map needs "{key}.*": what one entry does, with {{entry}} ({where})')
+    return out
+
+
 def meta_problems(kit):
     """STEP-META: every key has a known audience and kind; rules and views name known facets; an entry's control fits its type."""
     fr, out = facet_rules(kit), []
@@ -183,7 +222,9 @@ def meta_problems(kit):
     for name, v in (fr.get('views') or {}).items():
         if set(v) - set(FACETS) - {'q'}:
             out.append(f'_facets view "{name}": facets are {", ".join(FACETS)}, q')
-    for c in catalog(kit).values():
+    cat = catalog(kit)
+    for c in cat.values():
+        out += desc_problems(c)
         a, k = facets_of(c, fr)
         if a not in aud:
             out.append(f'{c["key"]}: no audience (an _facets rule or the entry\'s own audience)')
@@ -192,6 +233,8 @@ def meta_problems(kit):
         ctl = (c.get('entry') or {}).get('control')
         if ctl and ctl not in CONTROLS.get(c['base'], set()):
             out.append(f'{c["key"]}: control {ctl} does not fit its type {c["base"]} ({", ".join(sorted(CONTROLS.get(c["base"], [])))})')
+    out += [f'{DESC_JSON} desc.{x}: not a setting (or <map>.* of a map)' for x in (load_json(osp.join(kit, DESC_JSON))[0] or {}).get('desc') or {}
+            if x not in cat and not (x.endswith('.*') and (cat.get(x[:-2]) or {}).get('base') == 'map')]
     return out
 
 
@@ -318,7 +361,7 @@ def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
         out.append({'key': key, 'value': ('(set)' if value not in (None, '') else '') if secret else value, 'default': c['default'], 'example': c.get('example'),
                     'source': src, 'layer': layer, 'layers': _sets(key, ly, c['entry'].get('alias')) or ['default'], 'class': cls, 'group': c['group'],
                     'origin': c['origin'], 'base': c['base'], 'modes': c['modes'], 'min': c['min'], 'max': c['max'], 'unit': c['unit'],
-                    'audience': aud, 'kind': knd, 'state': state, 'control': ctl, 'doc': c['doc'], 'off': (c['entry'].get('off') or {}).get('say', ''),
+                    'audience': aud, 'kind': knd, 'state': state, 'control': ctl, 'doc': c['doc'], 'desc': c['desc'], 'desc_entry': c.get('desc_entry', ''), 'off': (c['entry'].get('off') or {}).get('say', ''),
                     'locked': lock or ('class c (fixed)' if cls == 'c' else 'a secret: never shown or written here' if secret else ''), 'secret': secret,
                     'target': layer if layer in ('personal', 'machine') else 'machine' if aud == 'machine' else 'personal',
                     'last': last.get(key), 'needs': c['needs'], 'reads': c['reads'], 'dup': dup.get(key)})
@@ -332,7 +375,7 @@ def match(row, want):
         if not vals:
             continue
         if fc == 'q':
-            hay = f'{row["key"]} {row.get("doc", "")} {json.dumps(row.get("value"))}'.lower()
+            hay = f'{row["key"]} {row.get("desc", "")} {row.get("doc", "")} {json.dumps(row.get("value"))}'.lower()
             if not all(w.lower() in hay for v in vals for w in v.split()):
                 return False
         elif not set(vals) & set(row['layers'] if fc == 'layer' else row['state'] if fc == 'state' else [str(row.get(fc))]):
@@ -352,7 +395,18 @@ def facet_counts(rs):
 # ---- check: is this write allowed (registry, type, range, layer)
 def check_value(key, value, decision='', via='cli', layer='machine'):
     """'' when the write is allowed, else why not (unknown, class c, org lock, secret, invalid, class b off without a word)."""
-    c = catalog().get(key)
+    cat = catalog()
+    c, me = cat.get(key), map_entry(key, cat)
+    if me:   # one entry of a map: the map's checks, then the entry's own type (its default's, else a sibling's)
+        bad = check_value(me[0], None, decision, via, layer)
+        if bad or value is None or SECRET.search(key):
+            return bad or (f'{key}: a secret: never written here' if SECRET.search(key) else '')
+        m, path = cat[me[0]]['default'] or cfg_at(resolve_config(config_layers(KIT_DIR)), me[0]) or {}, me[1].split('.')
+        up = _at(m, path[:-1])   # a nested entry: its own map
+        like = _at(m, path) if _at(m, path) is not None else next(iter(up.values()), None) if isinstance(up, dict) and up else None
+        if like is not None and _base(value) != _base(like):
+            return f'{key}: {json.dumps(value)[:60]} is a {_base(value)}, its entries take a {_base(like)}'
+        return f'{key}: {value} is below 0' if _base(value) == 'number' and isinstance(like, (int, float)) and like >= 0 and value < 0 else ''
     if not c:
         return f'{key}: not a setting (kitbag.py settings list; {STEPS_JSON}, {PARAMS_JSON}, {EXAMPLE_JSON})'
     e = c['entry']
@@ -469,7 +523,8 @@ def default_layer(key):
     for n in ('machine', 'personal'):
         if cfg_at(raw_layer(n), key) is not None:
             return n
-    c = catalog().get(key)
+    cat = catalog()
+    c = cat.get(key) or cat.get((map_entry(key, cat) or ('',))[0])   # a map entry: its map's audience
     return 'machine' if c and facets_of(c, facet_rules())[0] == 'machine' else 'personal'
 
 
@@ -639,15 +694,55 @@ def dash_payload(now=None):
     now = int(now or time.time())
     build, exp = f'{kit_stamp("file")}-{secrets.token_hex(3)}', now + 86400   # no ISO stamp: PowerShell would re-format a date
     pr = (load_json(osp.join(KIT_DIR, PARAMS_JSON))[0] or {}).get('params') or {}
+    ly, last = config_layers(KIT_DIR), last_changes()
     rs = []
     for r in rows(dead_check=False):
         sp = pr.get(r['key'])
-        rs.append({'k': r['key'], 'v': r['value'], 'd': r['default'], **{k: v for k, v in (
+        row = {'k': r['key'], 'v': r['value'], 'd': r['default'], **{k: v for k, v in (
             ('ly', r['layer']), ('lys', r['layers']), ('c', r['class']), ('a', r['audience']), ('kd', r['kind']), ('s', r['state']), ('ct', r['control']),
             ('b', r['base']), ('m', r['modes']), ('mn', r['min']), ('mx', r['max']), ('u', r['unit']), ('lk', r['locked']), ('t', r['target']),
-            ('doc', (r['doc'] or '')[:200]), ('rule', _rule(sp)), ('lt', (r['last'] or {}).get('at'))) if v not in (None, '', [])}})
+            ('doc', (r['doc'] or '')[:200]), ('ds', r['desc']), ('rule', _rule(sp)), ('lt', (r['last'] or {}).get('at'))) if v not in (None, '', [])}}
+        rs.append(row)
+        if r['base'] == 'map' and not r['secret']:   # owner 2026-12-02: a map = a header row (its entry count) + one editable row per entry
+            ents = map_rows(row, ly, last, r['desc_entry'])
+            row['n'] = len(ents)
+            rs += ents
     return {'build': build, 'exp': exp, 'tok': edit_token(build, exp), 'inbox': kit_path('settings-inbox', create=True), 'org': org_ready(),
             'edits': _edits_state().get('keys') or {}, 'rows': rs}
+
+
+def map_rows(row, ly, last=None, desc_entry=''):
+    """A map row's entries as rows: key <map>.<entry> (settings set writes it; a learned param reads it as that scope's pin), the
+    value through the layers, its default entry, the layer that sets it, a control for its type; the map's facets and lock."""
+    key = row['k']
+    last = last if last is not None else last_changes()
+    week, out = changed_since(7, last), []
+
+    def walk(path, d, v):   # a nested map (budget.defaults.<tool>.tokens): one row per leaf
+        d, v = d if isinstance(d, dict) else {}, v if isinstance(v, dict) else {}
+        for e in dict.fromkeys([x for x in list(d) + list(v) if not str(x).startswith('_')]):
+            val, de, p = v.get(e, d.get(e)), d.get(e), path + [str(e)]
+            if isinstance(val, dict) and val and '.' not in str(e):
+                walk(p, de, val)
+                continue
+            sets = [n for n, c in ly if _at(cfg_at(c, key), p) is not None]
+            b = _base(val if val is not None else de)
+            ct = {'number': 'number', 'boolean': 'toggle', 'string': 'text'}.get(b) or \
+                ('chips' if b == 'list' and not any(isinstance(x, (dict, list)) for x in val or []) else 'json')
+            lk = row.get('lk') or ('its name has a dot: edit the map in the layer file' if any('.' in x for x in p) else '')
+            k = f'{key}.{".".join(p)}'
+            st = [s for s in row.get('s') or [] if s not in ('changed', 'week')] + (['changed'] if sets else []) + (['week'] if k in week else [])
+            out.append({'k': k, 'p': key, 'e': ' · '.join(p), 'v': val, 'd': de, 'b': b, 'ct': ct, 'ly': sets[-1] if sets else 'default', 'lys': sets or ['default'],
+                        **{x: row[x] for x in ('c', 'a', 'kd', 't', 'ds', 'u') if x in row}, **{x: y for x, y in (('ds', desc_entry.replace('{entry}', ' · '.join(p))), ('s', st), ('lk', lk), ('lt', (last.get(k) or {}).get('at'))) if y}})
+    walk([], row.get('d'), row.get('v'))
+    return out
+
+
+def _at(o, path):
+    """The value at a path of names (a name may hold a dot), else None."""
+    for x in path:
+        o = o.get(x) if isinstance(o, dict) else None
+    return o
 
 
 def _rule(spec):
