@@ -21,15 +21,17 @@ const PH = {
  ship: `PHASE ship (3 of 3): ${K}/ship.md steps 6-9 only; code changes only when a check fails. Report.`,
  held: ' The local loop is held (FAIL, BLOCKED or not run): Draft MRs only; no finish, tracker step or deploy request.' }
 
-const BOARD = (a) => `Board: & ${ORCH} board join -Type devy -Run ${RUN} -Area ${a.id} -Items '${a.items}'`
+// the board RUN-ID holds leases, commits and env deploys: fixed at join (-Agent) so build, lease and ship agree; the bare area id was refused 4x (tidy-11)
+const RID = (a) => `devy-${a.id}`, RID_NOTE = ' (board join PARALLEL / REFUSED names another RUN-ID: then use that one wherever this prompt says devy-<area>)'
+const BOARD = (a) => `Board: & ${ORCH} board join -Type devy -Agent ${RID(a)} -Run ${RUN} -Area ${a.id} -Items '${a.items}'`
 function buildPrompt(a) {
  const dn = a.debate && MODE !== 'resume' ? `ITEM ${a.debate.item} WAITS for the owner (${a.debate.question}; the workflow debates and asks): build the rest, never report it.\n` : '', rs = RES[a.id] || {}
  return `${WHY}${dn}
-You are devy ${a.id} in a parallel wave (${MODE}; kind: ${a.kind || (MODE === 'bugfix' ? 'fix' : 'feature')}).${ENV(a.id)}
+You are devy ${a.id} in a parallel wave (${MODE}; kind: ${a.kind || (MODE === 'bugfix' ? 'fix' : 'feature')}).${ENV(RID(a))}${RID_NOTE}
 Follow ${K}/SKILL.md (tools ${DEV}, ${DT}) and the brief ${A.brief} (it wins): its head, Repos, your Agents row, Contracts, rule changes only.
 ${MODE === 'resume' ? `RESUMING: done steps at recovery: ${ls(rs.skip).join(', ') || 'none'}${cnt(rs.mrs) ? `; open MRs ${urls(rs.mrs, ' ')}` : ''}${cnt(rs.worktrees) ? `; worktrees ${rs.worktrees.join(' ')} (continue there)` : ''}; the rest: templates.md "Resume brief".\n` : ''}YOU ARE ${a.id}. Items: ${a.items}. Area: ${a.area}.
 ${BOARD(a)} -Contracts <brief>.contracts.md if any; DUPLICATE -> stop.
-Worktrees: pool slots leased as ${a.id} (crafty Rules "Worktrees").
+Worktrees: pool slots leased as ${RID(a)} (crafty Rules "Worktrees").
 ${a.note || ''}
 ${depNote(a)}${areaNote(a)}${FLOW}${HOLD_NOTE}`
 }
@@ -46,9 +48,9 @@ Complete the cases spec (devtools.py cases add / result), run devtools.py finish
 }
 function continuePrompt(a, r, why) {
  return `${WHY}
-You are devy ${a.id} again (items ${a.items}, area ${a.area}).${ENV(a.id)}
+You are devy ${a.id} again (items ${a.items}, area ${a.area}).${ENV(RID(a))}${RID_NOTE}
 ${BOARD(a)}
-Follow ${K}/SKILL.md and ${A.brief}. Lease again (& ${DEV} wt lease -Repo <repo> -Branch <branch> -Agent ${a.id}; last in ${(r.worktrees || []).join(', ') || 'see the board'}). Testing-goals doc: ${ltOf(r).goalsDoc || '(yours)'}.
+Follow ${K}/SKILL.md and ${A.brief}. Lease again (& ${DEV} wt lease -Repo <repo> -Branch <branch> -Agent ${RID(a)}; last in ${(r.worktrees || []).join(', ') || 'see the board'}). Testing-goals doc: ${ltOf(r).goalsDoc || '(yours)'}.
 ${why}
 Before any edit: crafty step 2 (investigate, impact map).
 ${areaNote(a)}${FLOW}${HOLD_NOTE}
@@ -97,7 +99,7 @@ function shipPrompt(a, r) {
  return `STEP: schedule merge-when-green for devy ${a.id}'s reviewed MRs. Change no code (only append-only conflict resolution).${ENV(`ship-${a.id}`)}
 Authorized for this run (${SW} SHIP step, Merge results, conflicts). Merge in THIS order (producers first, consumers last):
 ${toShip(r).map((m, i) => `${i + 1}. ${m.url} (${m.repo}, ${roleOf(m) || 'independent'}${((EARLY[a.id] || {}).pin || []).includes(nu(m.url) + m.head) ? `; merge --head ${m.head}` : ''})`).join('\n')}
-Per MR: & ${DEV} wt lease -Repo <its repo> -Branch <its source branch> -Agent ${a.id} (its "worktree:" line = <wt>; last: ${r.worktrees.join(', ')}), then python ${DT} merge <wt> <iid>${globs(a) && ` --scope '${globs(a)}'`}${isFnd(a) ? ` --no-docs '${a.kind} ${a.id}'` : ''}; at the end & ${DEV} wt release -Agent ${a.id}. The merge order is registered (bossy.ps1 track):
+Per MR: & ${DEV} wt lease -Repo <its repo> -Branch <its source branch> -Agent ${RID(a)} (its "worktree:" line = <wt>; last: ${r.worktrees.join(', ')}), then python ${DT} merge <wt> <iid>${globs(a) && ` --scope '${globs(a)}'`}${isFnd(a) ? ` --no-docs '${a.kind} ${a.id}'` : ''}; at the end & ${DEV} wt release -Agent ${RID(a)}. The merge order is registered (bossy.ps1 track):
 a consumer whose producer is not merged prints WAIT "waiting for producer": report WAIT, never merge it another way.
 Return the report with the same MRs and testerGuide "${r.testerGuide || 'none reported'}".${HOLD_NOTE}`
 }

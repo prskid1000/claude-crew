@@ -8,7 +8,7 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16 gaps · L194 wraps · L284 matrix scope · L382 preflight · L610 verb"""
+Sections: L16 gaps · L194 wraps · L285 matrix scope · L383 preflight · L611 verb"""
 import json, os, re, sys
 
 DT = None
@@ -253,6 +253,7 @@ def wrap_cases(orig):
                                                      if str(x.get('channel') or '').lower() not in CHANNELS] + (pf_spec_gaps(c) if pf_cfg() else [])):
             print(f'WARN cases {a[1]}: {"; ".join(g)} (wt commit, mr and finish refuse until fixed)', file=sys.stderr)
         return rc
+    run.__doc__ = orig.__doc__   # cases_cmd prints its own __doc__ as usage (tidy-11: 'None' 37x)
     return run
 
 

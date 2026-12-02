@@ -332,6 +332,9 @@ Expect "decide check lists: gate one of -Gate, item any of -Item or the record's
 $po = pwsh @np $O decide rules -Propose | Out-String
 $askId = if ($po -match 'ask (dec-[a-z0-9-]+)') { $Matches[1] }
 Expect 'decide rules -Propose: two proposals, one pending ask' ($po -match 'PROPOSED 2 standing rule' -and $askId -and (pwsh @np $O decide list -Pending | Out-String) -match 'standing-rules')
+# tidy-11: the ask text was 136 words (decision-request cap 120): quotes cut, rules past the cap listed by id
+$fra = & { . $O; Format-KitRulesAsk @(1..6 | ForEach-Object { [pscustomobject]@{ id = "rule-$_"; question = ('word ' * 30); answer = ('yes ' * 20); auto = $true; evidence = @('d1', 'd2', 'd3') } }) }
+Expect "decide rules ask: 6 long rules fit 70 words, every id named ($(@("$fra" -split '\s+').Count) words)" (@("$fra" -split '\s+').Count -le 70 -and "$fra" -match 'rule-1: "word' -and "$fra" -match 'rule-6' -and "$fra" -match '\(3x\)')
 $null = pwsh @np $O decide answer -Id $askId -Answer 'approve all except the deploy one'
 $rx = pwsh @np $O decide rules | Out-String
 Expect 'an unclear pick ("except") approves nothing; the rules wait for the next ask' ($rx -notmatch 'APPROVED' -and ([regex]::Matches($rx, 'PROPOSED')).Count -eq 2)

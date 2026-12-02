@@ -8,8 +8,8 @@ Usage: & <kit>/skills/bossy/bossy.ps1 tidy prep · decide rules [-Propose] [-App
 Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/board/*.json, .state/decisions.jsonl. Outputs: outcomes.jsonl,
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
-Sections: L15 outcomes · L127 summary · L297 patterns · L334 rules · L466 retro due · L477 tidy · L600 collisions ·
-  L618 decisions · L668 run end · L718 decision loops · L866 params
+Sections: L15 outcomes · L127 summary · L297 patterns · L334 rules · L474 retro due · L485 tidy · L608 collisions ·
+  L626 decisions · L676 run end · L726 decision loops · L874 params
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -409,6 +409,15 @@ function Get-KitStandingRuleAnswer($Ask, [string]$RuleId = '', [string]$Context 
   $file = Get-KitPath standing-rules; Invoke-KitLocked $file { $rules = @(Read-KitStandingRules); foreach ($x in @($rules | Where-Object id -eq $r.id)) { $x.used = [int]$x.used + 1 }; Save-KitStandingRules $rules }
   "$($fit[0].o.key): $($fit[0].o.label) (standing rule $($r.id))", $r.id
 }
+function Format-KitRulesAsk($Open, [int]$MaxWords = 70) {   # the ask's question under the decision-request cap (120 words with head and options; tidy-11: 136): cut quotes, then list the rest by id
+  $cut = { param($s, $n) $ws = @("$s" -split '\s+' | Where-Object { $_ }); if ($ws.Count -gt $n) { ($ws[0..($n - 1)] -join ' ') + '...' } else { $ws -join ' ' } }
+  $each = @($Open | ForEach-Object { $_.id + ': "' + (& $cut $_.question 10) + '" -> "' + (& $cut $_.answer 6) + '"' + $(if (-not $_.auto) { ' [guidance]' }) + " ($(@($_.evidence).Count)x)" })
+  for ($n = $each.Count; $n -ge 1; $n--) {
+    $rest = @($Open | Select-Object -Skip $n | ForEach-Object id)
+    $q = 'Standing rules from repeated answers (approve once; decide ask then answers matching questions, logged, revocable): ' + (@($each | Select-Object -First $n) -join ' · ') + $(if ($rest.Count) { " · also $($rest -join ', ') (decide rules)" })
+    if (@($q -split '\s+').Count -le $MaxWords) { break } }
+  $q
+}
 function Invoke-KitStandingRules([switch]$Propose, [string]$Approve, [string]$Revoke, [string]$By = 'owner', [switch]$Json, [string]$Rule, [string]$Pick, [string]$Text) {
   $file = Get-KitPath standing-rules -Create
   $show = { param($r) if ($r.text) { "`"$($r.text)`" (owner words)" } else { "asked `"$($r.question)`" -> `"$($r.answer)`"" } }
@@ -450,8 +459,7 @@ function Invoke-KitStandingRules([switch]$Propose, [string]$Approve, [string]$Re
     $new = @($new | Where-Object { $_ })
     $open = @(Read-KitStandingRules | Where-Object { $_.status -eq 'proposed' -and -not $_.askId })
     if ($open.Count -and -not @(Read-KitJsonFiles (Get-KitPath decisions) | Where-Object { $_.item -eq 'standing-rules' -and $_.status -eq 'pending' }).Count) {
-      $each = @($open | ForEach-Object { $_.id + ': asked "' + $_.question + '" -> "' + $_.answer + '"' + $(if (-not $_.auto) { ' [guidance only]' }) + ' (evidence ' + (@($_.evidence) -join ', ') + ')' })
-      $q = 'Standing rules from repeated answers (approve once; decide ask then answers matching questions, logged, revocable): ' + ($each -join ' · ')
+      $q = Format-KitRulesAsk $open
       $ask = @(Invoke-Decide ask -Run tidy -Agent coordinator -Item standing-rules -Context 'you answered these questions the same way 3+ times' -Question $q -Options 'A: approve all — each answers its future matches', 'B: approve none — keep asking', 'C: approve only the sr- ids I name — the rest stay asked' -Recommend A -NoPublish)
       $askId = if ("$($ask -join ' ')" -match 'DECISION (\S+)') { $Matches[1] }
       if ($askId) { Invoke-KitLocked $file { $rules = @(Read-KitStandingRules); foreach ($r in @($rules | Where-Object { $_.id -in @($open.id) })) { $r.askId = $askId }; Save-KitStandingRules $rules } }

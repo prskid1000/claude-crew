@@ -10,7 +10,7 @@
 # Retired 2026-11-27 (0 hits in 30 d, the tool says it): a PowerShell tool command that does not parse, a missing mvnw / gradlew,
 # .state/tracking.json, illegal Java escapes. Each deny names the fix and its class (script-fault <class>). Rule file-dumps: a
 # whole-file cat / type / Get-Content over the Read caps. Rule base-tools: a shell command doing a base tool's job (Read, Write, Edit, Glob, ...).
-# Sections: L14 helpers · L106 edits · L119 commands · L213 reads · L233 base tools
+# Sections: L14 helpers · L106 edits · L119 commands · L223 reads · L243 base tools
 # ---- helpers: bash words, the python shim, Git Bash, parsers
 function Get-KitBashWord([string]$Text, [int]$At) {   # the bash word at $At, quotes removed ($vars kept): @(value, next index); $null = an open quote
   $sb = [Text.StringBuilder]::new(); $i = $At
@@ -126,15 +126,24 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
     # python -c through a .bat shim: cmd.exe re-parses quotes, | & < > ^ % and cuts at a newline ('|| goto :error'); Bash: a bare python /
     # python3 runs as the real python.exe behind it (rewrite below; owner 2026-12-01: a one-off python -c runs inline, no script file)
     $pyRisky = { param($code) $code -match '[\r\n"]' -or ($code -notmatch '\s' -and $code -match '[&|<>^()%]') }   # cmd.exe ends at a newline, toggles on \", splits a space-free argument at & | < > ^
-    $pyReal = ''; $pyShimDeny = $null
+    $pyReal = ''; $pyShimDeny = $null; $psPyRw = $null
     if ($script:GuardWin -and ($shim = Get-KitPyShim)) {
       # a bare python / python3 / py only: an explicit python.exe path skips the shim
-      $codes = if ($tool -eq 'PowerShell') { @(@(CmdAsts $raw) | ForEach-Object { Get-KitPyCode @($_.CommandElements | ForEach-Object { if ($null -ne $_.Value) { "$($_.Value)" } else { "$($_.Extent.Text)" } }) }) }
+      $psWords = { param($cAst) @($cAst.CommandElements | ForEach-Object { if ($null -ne $_.Value) { "$($_.Value)" } else { "$($_.Extent.Text)" } }) }
+      $psCmds = if ($tool -eq 'PowerShell') { @(@(CmdAsts "$($a.rw)") | Where-Object { $_ }) } else { @() }
+      $codes = if ($tool -eq 'PowerShell') { @($psCmds | ForEach-Object { Get-KitPyCode (& $psWords $_) }) }
         else { @(foreach ($seg in $segs) { Get-KitPyCode @(Get-KitBashWords $seg) }) }
       if (@($codes | Where-Object { & $pyRisky $_ }).Count) { $pyReal = Get-KitPyReal
         $pyHow = if ($pyReal) { 'Run the real exe inline: "' + $pyReal + '" -X utf8 -c ''<code>'' (PowerShell: & first)' } else { 'Feed the code on stdin: python -X utf8 - <<''EOF'' (<= 8 lines)' }
         $pyShimDeny = "kit guard: python here is $shim (a .bat shim: cmd.exe re-reads python -c code, so quotes, | & < > ^ ( ) % and newlines break it: '|| goto :error'). $pyHow (script-fault py-shim-quote)."
-        if (-not ($isBash -and $pyReal)) { return $pyShimDeny } }
+        # PowerShell: each bare python / python3 command word -> & "<real exe>" (tidy-11: 231 denies); a python past the command word: denied
+        if ($tool -eq 'PowerShell' -and $pyReal) {
+          $psHit = @($psCmds | Where-Object { ($pyC = Get-KitPyCode (& $psWords $_)) -and (& $pyRisky $pyC) })
+          if (@($psHit | Where-Object { "$($_.CommandElements[0].Extent.Text)" -notmatch '^python3?$' }).Count) { return $pyShimDeny }
+          $psPyRw = "$($a.rw)"
+          foreach ($ph in @($psHit | Sort-Object { $_.CommandElements[0].Extent.StartOffset } -Descending)) { $e0 = $ph.CommandElements[0].Extent
+            $psPyRw = $psPyRw.Remove($e0.StartOffset, $e0.EndOffset - $e0.StartOffset).Insert($e0.StartOffset, $(if ($ph.InvocationOperator -eq [System.Management.Automation.Language.TokenKind]::Unknown) { "& `"$pyReal`"" } else { "`"$pyReal`"" })) } }
+        elseif (-not ($isBash -and $pyReal)) { return $pyShimDeny } }
     }
     if ($isBash -and $raw -match '[''"`(]|<<' -and ($be = Test-KitBashParse $raw)) { return "kit guard: Bash cannot parse this command (bash -n: $be): an unbalanced quote or heredoc marker. Fix the quoting and keep it one level deep (code in '...', a ' inside it as '\''); a program over 8 lines: Write a file and run it (script-fault sh-quote)." }
     # a heredoc that writes a .ps1 (often run next in the same call): its code must parse (faults 2026-11-26: ParserError <file>:2)
@@ -204,6 +213,7 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
       $sp = $m.Groups['p'].Value -replace '^/([A-Za-z])(?=/)', '$1:'; $sp = if ([IO.Path]::IsPathRooted($sp)) { $sp } else { Join-Path $cwd0 $sp }
       if ((Test-Path -LiteralPath $sp -PathType Leaf) -and ($cc = @(Find-KitPsCaseClash ([IO.File]::ReadAllText($sp))))) { return "kit guard: $($m.Groups['p'].Value): $($cc[0]) are ONE variable (PowerShell names are case-insensitive: the second overwrites the first): rename one to a full word, then run it (script-fault ps-case-clash)." }
     }
+    if ($psPyRw) { return @{ rewrite = $psPyRw; why = "python here is a .bat shim that breaks python -c code: `"$pyReal`" runs it (script-fault py-shim-quote)" } }
     if ($msIns.Count -or $jvEd.Count) { $msOut = "$($a.rw)"   # every edit, last first; at one place the jdk swap before the msys prefix
       $allEd = @(@($jvEd | ForEach-Object { [pscustomobject]@{ at = $_[0]; len = $_[1]; text = $_[2]; ord = 0 } }) + @($msIns | ForEach-Object { [pscustomobject]@{ at = $_; len = 0; text = 'MSYS_NO_PATHCONV=1 '; ord = 1 } }))
       foreach ($ed in @($allEd | Sort-Object @{ Expression = 'at'; Descending = $true }, @{ Expression = 'ord'; Descending = $false })) { $msOut = $msOut.Remove($ed.at, $ed.len).Insert($ed.at, $ed.text) }
@@ -316,6 +326,12 @@ Register-KitAdapter 'guard' 'base-tools' @{ check = { param($a)
           # a kit run: the script a program or interpreter starts is a kit file (never a kit file named as an argument: sed -i, cat); & $D: $D set to one
           $script0 = if ($leaf -match '^(pwsh|powershell|python[\d.]*|py|node)$') { @($w | Select-Object -Skip ($wi + 1) | Where-Object { $_ -notmatch '^-' -and $_ -notmatch ('^(utf8|By' + 'pass|RemoteSigned|Unrestricted)$') })[0] } elseif ($wi -lt $w.Count) { $w[$wi] }   # By + pass split: SBLOG
           if ("$script0" -match '^\$(\w+)$' -and $raw -match ('\$' + $Matches[1] + '\s*=\s*[''"]([^''"]*(skills|workflows)[\\/][^''"]*\.(ps1|py|mjs))[''"]')) { $script0 = $Matches[1] }
+          # pwsh -Command "& '<kit>/x.ps1' <plain args>": the script it calls, only when nothing else runs in it (tidy-11: 91 timeout denies)
+          if ($leaf -match '^(pwsh|powershell)$' -and "$script0" -match '^\s*&\s*([''"]?)([^''"\s;|&]+\.ps1)\1(\s+[^;|&`$()]*)?$') { $script0 = $Matches[2] }
+          # cd <dir> && pwsh -File <rel kit script>: resolved from <dir>; a subshell's cd stays in it, popd goes back
+          $cdArg = @($w | Select-Object -Skip ($wi + 1) | Where-Object { $_ -notmatch '^-' })[0]
+          if ($leaf -match '^(cd|pushd|set-location|sl|push-location)$' -and $cdArg -and "$($st[0])" -notmatch '^\s*\(') { try { $cwdB = [IO.Path]::GetFullPath([IO.Path]::Combine($cwdB, ($cdArg -replace '^/([A-Za-z])(?=/|$)', '$1:'))) } catch { } }
+          elseif ($leaf -match '^(popd|pop-location)$') { $cwdB = if ($hook.cwd) { "$($hook.cwd)" } else { (Get-Location).Path } }
           $kitRun = "$script0" -match $kitRx -and $(try { ([IO.Path]::GetFullPath([IO.Path]::Combine($cwdB, "$script0")) -replace '\\', '/').StartsWith($kr, [StringComparison]::OrdinalIgnoreCase) } catch { $false })
           if ($kitRun) { $anyKit = $true }
           [pscustomobject]@{ text = $c; words = $w; at = $wi; leaf = $leaf; args = @($w | Select-Object -Skip ($wi + 1)); timeout = $to; kit = $kitRun } })
