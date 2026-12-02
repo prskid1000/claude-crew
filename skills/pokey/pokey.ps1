@@ -1479,7 +1479,7 @@ foreach ($tid in @($jb.exclude | Where-Object { $_ })) { $cand.Remove("$tid") };
 # mine: the login user's tasks only. Default (own tasks only, tracker.mineOnly): on for a sweep nobody narrowed; named tasks, named
 # lists, assignee <person> or all widen it; an explicit mine true / false wins
 $mineOn = if ($jb.all) { $false } elseif ($jb.ContainsKey('mine') -and $null -ne $jb.mine) { [bool]$jb.mine } else { (Test-TrackerMineOnly) -and -not $ids.Count -and -not @($jb.lists | Where-Object { $_ }).Count }
-$owner = @(if ($jb.assignee) { "$($jb.assignee)"; try { __TrA 'owner' @{ name = "$($jb.assignee)" } } catch { } } elseif ($mineOn) { Get-TrackerMe }) | Where-Object { $_ }
+$owner = @(if ($jb.assignee) { Get-TrackerPerson "$($jb.assignee)" } elseif ($mineOn) { Get-TrackerMe }) | Where-Object { $_ }
 if (($mineOn -or $jb.assignee) -and -not $owner.Count) { throw "prepare: the tracker's login user is unknown (tracker.owner in kit.local.json), so 'mine' selects nothing: name tasks, or pass all" }
 $tgtRules = Get-KitSetting "qa.targets.$($jb.target)" $null
 $gSpec = Get-QaGuideDocSpec

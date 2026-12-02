@@ -15,9 +15,10 @@ $null = pwsh @np $O track add -Task t9 -Mrs 'api!1' 2>&1; $out2 = pwsh @np $O tr
 Expect 'track -Rebuild keeps existing tasks (no -Force)' ($out2 -match 'holds 1 task\(s\): nothing to rebuild')
 $trA = pwsh @np $O track remove -Task t9 2>&1 | Out-String; $trAc = $LASTEXITCODE; $trB = pwsh @np $O track remove -Task t9 -Mrs 'api!7' 2>&1 | Out-String; $trBc = $LASTEXITCODE
 Expect "track remove: no -Mrs = usage (exit 2); an MR not on the task is refused with its MRs (exit 1) ($trAc $trBc)" ($trAc -eq 2 -and $trA -match 'usage: bossy.ps1 track remove' -and $trBc -eq 1 -and $trB -match 'api!7 not on t9 \(its MRs: api!1\)')
+$trF = pwsh @np $O track remove -Task t9 -Mrs ' , ' -Reason typo -Force 2>&1 | Out-String; $trFc = $LASTEXITCODE
 $trC = pwsh @np $O track remove -Task t9 -Reason 'closed in the tracker' 2>&1 | Out-String; $trCc = $LASTEXITCODE; $trD = pwsh @np $O track remove -Task t9 -Reason 'closed in the tracker' -Force 2>&1 | Out-String
 $trE = pwsh @np $O track remove -Task t9 -Reason again 2>&1 | Out-String; $trEc = $LASTEXITCODE; $null = pwsh @np $O track add -Task t9 -Mrs 'api!1' 2>&1
-Expect "track remove -Reason, no -Mrs: an entry with MRs is kept without -Force (exit 2), -Force drops it, a second drop says not tracked (exit 1) ($trCc $trEc)" ($trCc -eq 2 -and $trC -match 't9 holds api!1' -and $trD -match 'removed t9 from tracking \(closed in the tracker\): with api!1' -and $trEc -eq 1 -and $trE -match 't9 is not tracked')
+Expect "track remove -Reason, no -Mrs: an entry with MRs is kept without -Force (exit 2) and on an empty -Mrs list with -Force, -Force drops it, a second drop says not tracked (exit 1) ($trCc $trEc)" ($trFc -eq 1 -and $trF -match 'no MR ref in -Mrs' -and $trCc -eq 2 -and $trC -match 't9 holds api!1' -and $trD -match 'removed t9 from tracking \(closed in the tracker\): with api!1' -and $trEc -eq 1 -and $trE -match 't9 is not tracked')
 # track remove in process: a wrong MR off and listed, discovery never re-adds it, add -Mrs re-attaches, an ignored closed MR blocks nothing
 $trm = Invoke-PsTest 'track-remove' @'
 $env:KIT_TRACKER_TYPE = 'none'; . $args[0]
@@ -280,6 +281,13 @@ $env:KIT_TRACKER_TYPE = $args[1]; . $args[0]
 '@ @((Join-Path $k 'skills/crafty/crafty.ps1'), $tt) }
 Expect "parent rollup id key: jira / linear ids kept whole (PROJ-12, ENG-7, CU-a1b2 untouched), clickup strips its CU- tag ($($idk -join ' | '))" (
   @($idk -ceq 'jira:PROJ-12,ENG-7,CU-a1b2,CU-9').Count -eq 1 -and @($idk -ceq 'linear:PROJ-12,ENG-7,CU-a1b2,CU-9').Count -eq 1 -and @($idk -ceq 'clickup:PROJ-12,ENG-7,a1b2,9').Count -eq 1)
+# own tasks (owner 2026-12-02): the login user's ids match what view / list return (linear: id and name); an unknown person never becomes the login user
+$own = Invoke-PsTest 'owner-linear' @'
+$env:KIT_TRACKER_TYPE = 'linear'; . $args[0]; . (Join-Path (Split-Path $args[0]) 'adapters/tracker-linear.ps1')
+function __TrLin { @{ viewer = @{ id = 'u-1'; name = 'Me Dev' } } }; function __TrLinUser { }
+$script:__trMe = $null; $script:__trDry = $false; "me:$(@(Get-TrackerMe) -join ',')|$(Test-TrackerAssigned @('Me Dev'))|$(Test-TrackerAssigned @('Other'))|$(@(Get-TrackerPerson 'No Body') -join ',')|$(@(Get-TrackerPerson 'me dev') -join ',')"
+'@ @((Join-Path $k 'skills/crafty/crafty.ps1'))
+Expect "own tasks, linear: owner = viewer id and name, an assignee name matches, an unknown person stays that name, the login user's own name = all its ids ($($own -join ' '))" (@($own -ceq 'me:u-1,Me Dev|True|False|No Body|u-1,Me Dev').Count -eq 1)
 # an org without promoted / inTest (tracker.statuses.<role> null): each write of them is kept with a SKIPPED that names the role
 # (deploys.ps1 intest reads 'has no inTest status' as kept, not MARKED), the parent follows the roles in use, reads match no off role
 $ko = New-TestKit rollupoff; Set-JsonFile (Join-Path $ko 'skills/crafty/kit.local.json') @{ tracker = @{ type = 'none'; statuses = @{ promoted = $null; inTest = $null } } }

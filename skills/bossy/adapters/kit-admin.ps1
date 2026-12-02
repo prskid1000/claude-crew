@@ -182,7 +182,7 @@ function Get-KitHealthLinesAudit {
 # per mirror its last known main against origin/main (no network: refs as last fetched or pushed)
 function Get-KitMirrorState([string]$Kit = $KitConf.Kit) {
   $o = "$(git -C $Kit rev-parse -q --verify refs/remotes/origin/main 2>$null)".Trim(); if (-not $o) { return }
-  foreach ($m in @(Get-KitSetting 'kitMirrors' @() | Where-Object { $_ -and "$_" -notmatch '^(<|origin$)' } | Select-Object -Unique)) {
+  foreach ($m in @(Get-KitSetting 'kitMirrors' @() | Where-Object { "$_" -match '^[A-Za-z0-9][\w.-]*$' -and $_ -ne 'origin' } | Select-Object -Unique)) {
     $r = "$(git -C $Kit rev-parse -q --verify "refs/remotes/$m/main" 2>$null)".Trim(); $lr = @(0, 0)
     if ($r -and $r -ne $o) { $lr = @("$(git -C $Kit rev-list --left-right --count "$r...$o" 2>$null)".Trim() -split '\s+' | ForEach-Object { [int]$_ }) }
     [pscustomobject]@{ remote = "$m"; state = $(if (-not $r) { 'unknown' } elseif ($r -eq $o) { 'ok' } elseif ($lr[0]) { 'diverged' } else { 'behind' }); behind = [int]$lr[1]; ahead = [int]$lr[0] }

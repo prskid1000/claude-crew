@@ -953,7 +953,7 @@ function Get-DepLinkDefaults {
 }
 # a worktree-root folder no repo lists (half-done remove): goes if all files are runtime, ignored or in a repo's objects
 function Get-KitLeftoverVerdict([string]$Dir, [string[]]$RepoDirs) {
-  $dk = "$Dir".Replace('\', '/').TrimEnd('/'); $ds = @(@(Get-KitDepStores) + @(Get-KitDepStoresUnnamed) | Where-Object { $_.path -eq $dk -and ($_.refs.Count -or $_.links.Count) })[0]   # a dependency store in use is no leftover
+  $dk = "$Dir".Replace('\', '/').TrimEnd('/'); $ds = @(Get-KitDepStores | Where-Object { $_.path -eq $dk })[0]; if ($ds -and -not $ds.refs.Count) { $ds = @(Get-KitDepStores -Links | Where-Object { $_.path -eq $dk -and $_.links.Count })[0] }   # a dependency store in use is no leftover
   if ($ds) { return [pscustomobject]@{ delete = $false; why = "a dependency store ($(Format-KitDepStore $ds))" } }
   $RepoDirs += @(Get-KitCommonDir $KitConf.Kit | Split-Path)
   $leaf = Split-Path $Dir -Leaf; $repo = @($RepoDirs | Where-Object { $leaf -like "*-$(Split-Path $_ -Leaf)" -or $leaf -eq (Split-Path $_ -Leaf) } | Select-Object -First 1)[0]

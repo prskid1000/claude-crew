@@ -277,7 +277,7 @@ function Complete-KitStatusWrite([string]$Id, [string]$Status, $R, $Was, [string
   $ag = Get-KitStatusWriter; try { $tf = Get-KitTaskFile $Id   # the tracker write stands: an index failure never fails it
     if ($Status -in 'promoted', 'inTest', 'closed' -and (Read-KitState $tf).statusOwner) { Update-KitTaskIndex $Id { param($x) $x.Remove('statusOwner') } }
     elseif ($ag -and $Status -in 'inProgress', 'review' -and ($Back -or -not (Read-KitState $tf).statusOwner)) { Update-KitTaskIndex $Id { param($x) $x.statusOwner = $ag } }
-    $nm = $Status -eq 'inTest' -and $Was -and (Test-TrackerMineOnly) -and -not (Test-TrackerAssigned $Was.assignees)   # own tasks only: another person's task raises no IN TEST UNTESTED
+    $nm = $Status -eq 'inTest' -and $Was -and (Test-TrackerMineOnly) -and @(Get-TrackerMe).Count -and -not (Test-TrackerAssigned $Was.assignees)   # own tasks only: another person's task raises no IN TEST UNTESTED
     if ($Status -eq 'inTest') { Update-KitTaskIndex $Id { param($x) $x.inTestAt = (Get-KitStamp); if ($nm) { $x.notMine = $true } else { $x.Remove('notMine') } } } elseif ((Read-KitState $tf).inTestAt) { Update-KitTaskIndex $Id { param($x) $x.Remove('inTestAt') } } }   # supervise IN TEST UNTESTED
   catch { Write-Warning "tracker: round owner of $Id not kept: $_" }
   if ($Was.parent) { $null = Sync-TrackerParent $Id (Resolve-TrackerStatus $Status) -ParentId "$($Was.parent)" -Reopen:(Test-TrackerStatus "$($Was.status)" 'closed') }

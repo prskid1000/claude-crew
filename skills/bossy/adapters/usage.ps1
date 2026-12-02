@@ -1018,7 +1018,7 @@ function Get-KitHandoffs([double]$Hours = 48, [string]$Except = '', [switch]$Clo
 function Get-KitHandoffDone($Ho, $Rows, $Tr, [string]$Except = '') {
   $its = @("$($Ho.items)" -split '[,\s]+' | Where-Object { $_ })
   # joined without -Items (a HANDOFF stayed 7 h on merged work, 2026-12-02): the tracked tasks its brief's heading names
-  if (-not $its.Count -and $Ho.handoffBrief) { $hd = "$(Get-Content -LiteralPath $Ho.handoffBrief -TotalCount 1 -ErrorAction SilentlyContinue)"; $its = @($Tr.tasks.Keys | Where-Object { $hd -match "(?<![A-Za-z0-9-])$([regex]::Escape($_))(?![A-Za-z0-9-])" }) }
+  if (-not $its.Count -and $Ho.handoffBrief) { $hd = "$(Get-Content -LiteralPath $Ho.handoffBrief -TotalCount 1 -ErrorAction SilentlyContinue)"; $its = @($Tr.tasks.Keys | Where-Object { $hd -match "$(if ("$_" -match '^\d+$') { '(?i)(?:tasks?\s+|#)' } else { '(?<![A-Za-z0-9-])' })$([regex]::Escape($_))(?![A-Za-z0-9-])" }) }
   if ($its.Count -and -not @($its | Where-Object { -not ($Tr.tasks[$_] -and ((Get-KitMember $Tr.tasks[$_] 'done') -or "$(Get-KitMember $Tr.tasks[$_] 'status')" -match '^(closed|promoted|inTest|merged)$')) }).Count) { return "items $($its -join ',') merged" }
   if ($Ho.run) {
     $lr = @(Get-ChildItem (Get-KitPath launches) -Filter 'self-*.json' -ErrorAction SilentlyContinue | ForEach-Object { try { Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json } catch { } } | Where-Object { $_ -and "$($_.run)" -eq "$($Ho.run)" })

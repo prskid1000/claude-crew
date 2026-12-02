@@ -89,5 +89,5 @@ Register-KitAdapter 'tracker' 'linear' @{
     Get-KitTagPruneRows (Get-KitSetting 'tracker.org' 'linear') @($all.name | Group-Object | ForEach-Object { $_.Group[0] }) @($a.names) { param($t) $n = 0
       foreach ($li in (& $ids $t)) { $il = (__TrLin 'query($id: String!) { issueLabel(id: $id) { issues(first: 1, includeArchived: true) { nodes { id } } } }' @{ id = $li }).issueLabel; if (-not $il) { return $null }; $n += @($il.issues.nodes | Where-Object { $_ }).Count }; $n } {
       param($t) foreach ($li in (& $ids $t)) { if (-not (__TrLin 'mutation($id: String!) { issueLabelDelete(id: $id) { success } }' @{ id = $li }).issueLabelDelete.success) { throw "issueLabelDelete $t refused" } } } }
-  'owner' = { param($a) $u = if ($a.name) { __TrLinUser $a.name }; if ($u) { $u } else { (__TrLin 'query { viewer { id } }').viewer.id } }
+  'owner' = { param($a) $u = if ($a.name) { __TrLinUser $a.name }; if ($u) { $u } else { $v = (__TrLin 'query { viewer { id name } }').viewer; $v.id; if ($a.all) { $v.name } } }
 }
