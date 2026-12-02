@@ -1,6 +1,6 @@
 #Requires -Version 7
 # Usage: dot-sourced by lib.ps1 from adapters/. Exit codes: none here (its verbs exit through lib.ps1).
-# Sections: L9 poms · L57 reactor · L84 engine · L132 java incremental
+# Sections: L9 poms · L57 reactor · L85 engine · L133 java incremental
 # runtimes: before JVM tests that use Testcontainers (a *Container* / *IT* test, or testcontainers in the build file with
 # -AllTests), crafty.ps1 check leases a configured runtimes.<docker|podman> (started when down), else asks `<engine> info`; none -> exit 4.
 # Dot-sourced from skills/crafty/adapters/; runs inside Invoke-Check and uses its $st, $Tests, $AllTests, $Show.
@@ -79,7 +79,8 @@ function Add-KitReactorTestFlags([string]$Cmd) {
   Write-Host "[check] reactor module(s) newer than their local-repo artefact: $staleRel`: built in one reactor with the tests, never installed$(if ($Cmd -notmatch '-D(it\.)?test=\S') { '; no test filter: their own suites run too' })"
   # the deps' own suites: no test matches a -Dtest / -Dit.test filter there; java incremental here too (a pool slot's file times are
   # its switch times: 2026-12-02 a slot's in-repo dep read as newer than its jar, so its steps took this path, without the main skip)
-  Add-ToolFlags (& $inc) "-f `"$f`" -pl :$($mine.a) -am -Dsurefire.failIfNoSpecifiedTests=false -Dit.failIfNoSpecifiedTests=false"
+  $ic = & $inc; if ($script:KitJavaInc) { $script:KitJavaInc.reactor = $true }   # its exit code alone says this module compiled
+  Add-ToolFlags $ic "-f `"$f`" -pl :$($mine.a) -am -Dsurefire.failIfNoSpecifiedTests=false -Dit.failIfNoSpecifiedTests=false"
 }
 # ---- engine: a container engine answers before Testcontainers tests (a configured runtime is leased)
 function Invoke-KitJvmTestPrep { Test-DockerForContainerTests }
@@ -237,36 +238,46 @@ function Get-KitJavaIncPlan([string]$wt, [string]$dir, [string]$cmd, $o, $rec, [
   if (-not $rec.sha -or -not (Test-Path -LiteralPath $cls) -or -not @([IO.Directory]::EnumerateFiles($cls, '*.class', [IO.SearchOption]::AllDirectories) | Select-Object -First 1).Count) { return (& $full 'no baseline build') }   # a cleaned full run that never finished: none
   $null = git -C $wt cat-file -e "$($rec.sha)^{commit}" 2>$null; if ($LASTEXITCODE) { return (& $full 'baseline commit gone') }
   if ($rec.deps -and $rec.deps -ne $deps) { return (& $full 'a dependency jar changed') }   # stale mode skips Maven's own dependency check
-  $java = @(); $gone = @(); $goneT = @(); $scope = Get-JavaIncScope $wt $dir
+  $java = @(); $javaT = @(); $far = @(); $gone = @(); $goneT = @(); $scope = Get-JavaIncScope $wt $dir
   # another product's module (2 of 4 full lane builds in the 2026-11-27 trial): not an input of this compile
   $feeds = { param($f) $fd = (Split-Path $f) -replace '\\', '/'; -not $scope -or $f -match '^\.mvn/' -or @($scope | Where-Object { $_ -eq '.' -or $f.StartsWith("$_/") -or -not $fd -or "$_/".StartsWith("$fd/") }).Count }
   foreach ($row in @(git -C $wt -c core.quotepath=off diff --name-status --no-renames $rec.sha 2>$null | Where-Object { $_ })) {
     $how, $f = $row -split "`t", 2
     if (-not (& $feeds $f)) { continue }
-    if ($f -match '(^|/)src/test/') { if ($WithTests -and $how -eq 'D' -and $f.StartsWith("$tsrc/") -and $f -match '\.java$') { $goneT += $f }; continue }
+    if ($f -match '(^|/)src/test/') { if ($WithTests -and $f.StartsWith("$tsrc/") -and $f -match '\.java$') { if ($how -eq 'D') { $goneT += $f } else { $javaT += $f } }; continue }
     if ($f -match '(^|/)(pom\.xml|lombok\.config|\.mvn/.+|src/main/(?!resources/|java/).+)$') { return (& $full "build input changed: $f") }   # .proto and other generated-source inputs
     if ($f -notmatch '\.java$') { continue }
-    if (-not $f.StartsWith("$src/")) { return (& $full "source outside the module: $f") }
+    if (-not $f.StartsWith("$src/")) { $far += $f; continue }
     if ($how -eq 'D') { $gone += $f } else { $java += $f }
   }
-  foreach ($f in @($rec.dirty | Where-Object { $_ -and $_ -notin $java })) {   # last build's uncommitted edits (maybe reverted)
-    $isT = $f.StartsWith("$tsrc/"); if (Test-Path -LiteralPath (Join-Path $wt $f)) { if (-not $isT) { $java += $f } } elseif ($isT) { $goneT += $f } else { $gone += $f } }
+  foreach ($f in @($rec.dirty | Where-Object { $_ -and $_ -notin $java -and $_ -notin $javaT -and $_ -notin $far })) {   # last build's uncommitted edits (maybe reverted)
+    $here = Test-Path -LiteralPath (Join-Path $wt $f)
+    if ($f.StartsWith("$src/")) { if ($here) { $java += $f } else { $gone += $f } }
+    elseif ($f.StartsWith("$tsrc/")) { if (-not $here) { $goneT += $f } elseif ($WithTests) { $javaT += $f } }
+    elseif ($f -notmatch '(^|/)src/test/') { $far += $f } }
+  # a check record (rec.sums) lists the scope's uncommitted sources: a new untracked one in a module this one depends on is a change too
+  if ($WithTests -and $null -ne $rec.sums) { $far += @(git -C $wt -c core.quotepath=off ls-files --others --exclude-standard -- @($scope ?? '.') 2>$null | Where-Object { $_ -match '\.java$' -and $_ -notmatch '(^|/)src/test/' -and -not $_.StartsWith("$src/") -and $_ -notin $far }) }
   # an uncommitted edit the last build compiled (rec.sums: its content hash) is not a change: else every step recompiles its dependants
-  $had = @(if ($rec.sums) { $java | Where-Object { $rec.sums[$_] } })
-  if ($had.Count) { $hs = @(git -C $wt hash-object --no-filters -- @($had) 2>$null); if ($hs.Count -eq $had.Count) { $same = @(for ($i = 0; $i -lt $had.Count; $i++) { if ($hs[$i] -eq $rec.sums[$had[$i]]) { $had[$i] } }); $java = @($java | Where-Object { $_ -notin $same }) } }
+  $had = @(if ($rec.sums) { @($java) + $javaT + $far | Where-Object { $rec.sums[$_] -and (Test-Path -LiteralPath (Join-Path $wt $_)) } })
+  if ($had.Count) { $hs = @(git -C $wt hash-object --no-filters -- @($had) 2>$null)
+    if ($hs.Count -eq $had.Count) { $same = @(for ($i = 0; $i -lt $had.Count; $i++) { if ($hs[$i] -eq $rec.sums[$had[$i]]) { $had[$i] } }); $java = @($java | Where-Object { $_ -notin $same }); $javaT = @($javaT | Where-Object { $_ -notin $same }); $far = @($far | Where-Object { $_ -notin $same }) } }
+  if ($far.Count) { return (& $full "source outside the module: $($far[0])") }   # the reactor compiles it in stale mode too: its users would stay old
   if ($goneT.Count) { Remove-JavaClasses $wt $dir $tsrc $goneT -Roots 'target/test-classes' }   # a deleted test would still run from its class
   if ($gone.Count) { Remove-JavaClasses $wt $dir $src $gone -Generated; return (& $full "$($gone.Count) deleted source(s)") }
   $p.mode = if ($p.n + 1 -ge $o.fullEvery) { 'verify' } else { 'incremental' }
   $p.cmd = Add-ToolFlags $cmd '-Dmaven.compiler.useIncrementalCompilation=false'
-  if (-not $java.Count) { $p.why = 'no main source changed'; return $p }
+  # a changed test source (a helper, a base class): stale mode compiles it alone, so the tests naming it compile again too
+  $tc = Join-Path $dir 'target/test-classes'; $tset = @(if ($javaT.Count) { Get-JavaDependants $wt $tsrc $javaT '' $tc | Where-Object { $_.StartsWith("$tsrc/") } })
+  $touch = { param($fs) $now = [datetime]::UtcNow; foreach ($f in @($fs | Select-Object -Unique)) { [IO.File]::SetLastWriteTimeUtc((Join-Path $wt $f), $now) }; $p.tests = @($tset | Select-Object -Unique).Count }   # stale = newer than its class
+  $says = { if ($p.tests) { ", $($p.tests) test source(s)" } }
+  if (-not $java.Count) { if ($javaT.Count) { Remove-JavaClasses $wt $dir $tsrc $javaT -Roots 'target/test-classes' }; & $touch $tset; $p.why = "no main source changed$(& $says)"; return $p }
   $io = @{}; $set = @(Get-JavaDependants $wt $src $java $o.alwaysWith $cls -Io $io)
   if ($set.Count -gt $o.maxFiles) { return (& $full "$($set.Count) sources to compile (maxFiles $($o.maxFiles))") }
   $hit = @(if ($o.fullWhen) { $set | Where-Object { [regex]::IsMatch([IO.File]::ReadAllText((Join-Path $wt $_)), $o.fullWhen) } | Select-Object -First 1 })
   if ($hit.Count) { return (& $full "fullWhen matches $($hit[0])") }
-  Remove-JavaClasses $wt $dir $src $java
+  Remove-JavaClasses $wt $dir $src $java; if ($javaT.Count) { Remove-JavaClasses $wt $dir $tsrc $javaT -Roots 'target/test-classes' }
   if ($o.mergeIndex) { $p.idx = Join-Path $dir "target/generated-sources/annotations/$($o.mergeIndex)"; $p.snap = Get-JavaIndexSnap $p.idx; $p.fqns = @($set | ForEach-Object { $_.Substring($src.Length + 1) -replace '\.java$' -replace '/', '.' }) }
   # a test class is compiled against the old main class: the tests naming a changed class or a subclass (text or bytecode) compile again
-  $tset = @(if ($WithTests -and (Test-Path -LiteralPath (Join-Path $wt $tsrc))) { Get-JavaDependants $wt $tsrc @($io.hier) '' (Join-Path $dir 'target/test-classes') -Base $src | Where-Object { $_.StartsWith("$tsrc/") } })
-  $now = [datetime]::UtcNow; foreach ($f in @($set) + $tset) { [IO.File]::SetLastWriteTimeUtc((Join-Path $wt $f), $now) }   # stale = newer than its class
-  $p.touched = $set.Count; $p.tests = $tset.Count; $p.why = "$($java.Count) changed, $($set.Count) compiled$(if ($tset.Count) { ", $($tset.Count) test source(s)" })"; $p
+  $tset += @(if ($WithTests -and (Test-Path -LiteralPath (Join-Path $wt $tsrc))) { Get-JavaDependants $wt $tsrc @($io.hier) '' $tc -Base $src | Where-Object { $_.StartsWith("$tsrc/") } })
+  & $touch (@($set) + $tset); $p.touched = $set.Count; $p.why = "$($java.Count) changed, $($set.Count) compiled$(& $says)"; $p
 }
