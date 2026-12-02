@@ -62,7 +62,7 @@ all of them (`tasks`); `shipAlone: true` or `grouping: task` keeps them apart.
 
 ## buildy.js args
 `.args.json` (render writes it; unknown keys refused): `brief` (required), `agents[]` (the spec's, no repos / services;
-migrationRange -> `migrations`; + kind, branch(es); debate: { item, question, options: [A, B], owner }), `mode`
+migrationRange -> `migrations`, startAfter -> `dependsOn` / `note`; + kind, branch(es); debate: { item, question, options: [A, B], owner }), `mode`
 (feature | bugfix | resume), `mandate`, `task`, `openQuestions`, `holdMerge`, `kitDir`, `label`, `debateModels`, `resume` +
 `config` (`bossy.ps1 recover`), `complex`, `phases`, `learn` (+ `'auto'`), `batch`, `runtimeDir`, `run`, `argsFile`, `steps`
 (class b: + `stepsDecision`; c: refused).
