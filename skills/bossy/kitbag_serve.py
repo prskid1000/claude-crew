@@ -11,10 +11,10 @@ Core: start / stop (the guard warm server's lifecycle: one per machine, started 
 itself after supervise.serveIdleMinutes with no request; 0 = supervise.heartbeatMinutes), the access check (peer 127.0.0.1, Host
 127.0.0.1:<port> or localhost:<port>, an Origin header must be that origin: no DNS rebinding, no other site's page), the token
 check (a POST body is the page's signed edits doc: kitbag_settings.py check_edit_file), routes in ROUTES (@route; docs/reference/
-dashboard.md "Server routes"). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port,
+dashboard.md "Local server"; /api/live: the Live section's rows from the state files, no sweep; /api/sweep: Refresh now). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port,
 started, key} (key: stop only; the port is reused on restart).
 Exit codes: 0 ok · 1 down or refused · 2 usage error.
-Sections: L22 core · L98 routes · L147 lifecycle
+Sections: L22 core · L98 routes · L236 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -134,6 +134,95 @@ def _settings(req, path, body):
     with _APPLY:
         code, out = plugin('settings').apply_post(doc)
     return code, 'application/json', out
+
+
+def _jsons(name, sub=''):
+    import glob
+    for f in glob.glob(osp.join(kit_path(name), sub, '*.json')):
+        try:
+            with open(f, encoding='utf-8-sig') as fh:
+                d = json.load(fh)
+            if isinstance(d, dict):
+                yield osp.basename(f)[:-5], d
+        except (OSError, ValueError):
+            continue
+
+
+def _age_s(stamp, now):
+    import datetime
+    try:
+        return max(0, int(now - datetime.datetime.fromisoformat(str(stamp).replace('Z', '+00:00')).timestamp()))
+    except (TypeError, ValueError):
+        return None
+
+
+_LIVE = {'at': 0.0, 'data': None}
+
+
+def _last_sweep():
+    """The last sweep's page data (supervise-report.json; {} when none)."""
+    try:
+        with open(osp.join(report_dir(), 'supervise-report.json'), encoding='utf-8-sig') as fh:
+            d = json.load(fh)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def live_data(now=None):
+    """The dashboard's live rows straight from the kit state files (no sweep): agents on the board, open runs, open decisions,
+    QA seats, deploy cursors; the last sweep's ACT / WATCH flags with their age. Cached dashboard.refreshSeconds."""
+    now, ttl = now or time.time(), float(kit_param('dashboard.refreshSeconds') or 30)
+    if _LIVE['data'] is not None and now - _LIVE['at'] < ttl:
+        return _LIVE['data']
+    cut = 60 * float(kit_param('idle.graceMinutes') or 30)
+    ag = [{k: d.get(k) for k in ('agent', 'type', 'run', 'area', 'status', 'spend', 'budget')} | {'beatAge': _age_s(d.get('beat'), now)}
+          for _, d in _jsons('board') if d.get('status') != 'left' and (_age_s(d.get('beat'), now) or 0) < 24 * 3600]
+    runs = [{'run': d.get('run') or n, 'script': osp.basename(str(d.get('script') or '')), 'age': _age_s(d.get('at'), now), 'spent': d.get('spent'),
+             'cap': d.get('cap')} for n, d in _jsons('launches') if not d.get('completed')]
+    decs = [{'id': d.get('id') or n, 'gate': d.get('gate'), 'item': d.get('item'), 'agent': d.get('agent'), 'question': str(d.get('question') or '')[:200],
+             'age': _age_s(d.get('at'), now)} for n, d in _jsons('decisions') if d.get('status') not in ('answered', 'withdrawn', 'superseded', 'closed')]
+    seats = [{'seat': d.get('lease') or d.get('agent') or n, 'kind': d.get('kind'), 'age': _age_s(d.get('since'), now)} for n, d in _jsons('qa-seats', 'seats')]
+    deps = [{'name': n, 'left': len(d.get('left') or []), 'done': len(d.get('done') or []), 'age': _age_s(d.get('startedAt'), now)}
+            for n, d in _jsons('deploys') if d.get('left')]
+    sw = _last_sweep()
+    flags = [{'level': f.get('level'), 'what': str(f.get('what') or '')[:300]} for f in (sw.get('flags') or []) if f.get('level') in ('ACT', 'WATCH')]
+    data = {'at': kit_stamp(), 'refresh': ttl, 'graceSec': cut, 'agents': ag, 'runs': runs, 'decisions': decs, 'seats': seats, 'deploys': deps,
+            'sweep': {'at': sw.get('at'), 'age': _age_s(sw.get('at'), now), 'flags': flags}}
+    _LIVE.update(at=now, data=data)
+    return data
+
+
+@route('GET', '/api/live')
+def _live(req, path, body):
+    return 200, 'application/json', live_data()
+
+
+_SWEEP = threading.Lock()
+
+
+@route('POST', '/api/sweep')
+def _sweep(req, path, body):
+    """Refresh now: one supervise sweep (single-flight; refused while one runs or the last one is < 1 min old), then the live rows."""
+    if 'application/json' not in req.headers.get('Content-Type', ''):   # a cross-site form cannot send it without a preflight
+        return 415, 'text/plain', 'application/json only'
+    last = _age_s(_last_sweep().get('at'), time.time())
+    if last is not None and last < 60:
+        return 409, 'application/json', {'error': f'a sweep ran {last} s ago: wait a minute'}
+    if not _SWEEP.acquire(blocking=False):
+        return 409, 'application/json', {'error': 'a sweep is running'}
+    try:
+        cmd = ['pwsh', '-NoProfile', '-NonInteractive', '-File', osp.join(KIT_DIR, 'skills', 'bossy', 'bossy.ps1'), 'supervise', '-Brief']
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=240, cwd=KIT_DIR,
+                               creationflags=0x08000000 if os.name == 'nt' else 0)   # CREATE_NO_WINDOW
+            code, tail = r.returncode, (r.stdout or '').strip().splitlines()[-3:]
+        except (OSError, subprocess.TimeoutExpired) as x:
+            code, tail = 1, [f'{type(x).__name__}: {x}'[:200]]
+        _LIVE['data'] = None
+        return (200 if code == 0 else 500), 'application/json', {'code': code, 'tail': tail, 'live': live_data()}
+    finally:
+        _SWEEP.release()
 
 
 @route('POST', '/stop')
@@ -308,4 +397,4 @@ def cmd_serve(argv):
 
 
 COMMANDS = {'serve': cmd_serve}
-ARGS = {'serve': (set(), set(), True)}
+ARGS = {'serve': (set(), set(), False)}

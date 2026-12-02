@@ -16,7 +16,7 @@ Reference behind the [README](../../README.md).
 
 Each sweep, the script (no model tokens) rewrites `<runtime>/logs/supervise-report.html` and its `.json` (compact data):
 - header, one row from 1100 px: staleness (amber past 2x NEXT, red past 4x), next sweep, jump links, ACT / WATCH counts, filter
-  (`/`), auto-refresh 60 s and light / dark icon buttons;
+  (`/`), auto-refresh 60 s (served: only for a newer sweep; Live polls in between, "Local server") and light / dark icon buttons;
 
 ## Sections, tables and filter
 Each number appears once, in the order the owner acts on (owner 2026-11-13). Every section and sub-section is a `<details>`
@@ -81,25 +81,28 @@ hidden; tone-coloured text is mixed toward the foreground (WCAG AA in both theme
   Settings edit in place (owner 2026-12-01; served 2026-12-02): every catalog key (`kitbag.py settings dash`), facet chips (layer,
   audience, kind, class, state); a value cell opens a control row (toggle, segmented, dropdown, number + unit, duration, chips,
   text, JSON; Save, Cancel, Reset to default, save-to layer); locks, class c and secrets stay read-only with the reason; a
-  learned key shows its rule, source, window, clamp and "learning: collecting". Every row names its key; "What it does" (from the code that
-  reads it: what it controls, what raising or lowering it or each mode does, its unit; `skills/bossy/settings.desc.json`) and "How
-  it's learned" (the params.registry.json spec in words: method, source, window, range, steps, gate; else "Fixed" and its layer;
-  `kitbag_settings.py` learn_text), both checked by lint STEP-META; a map is a header row (its entry count) plus one row per entry (its own line,
-  `<map>.*`), edited like a scalar as `<key>.<entry>` (owner 2026-12-02); a new entry: `kitbag.py settings set <map>.<name> <value>`. Save signs the edits with the page's token (24 h): on the page the
-  local server serves it POSTs them and they apply at once (the row says applied → value, or refused: why); opened as a file it
-  writes them into `.runtime/settings-inbox` (File System Access, asked once) or downloads them and `supervise -AutoFix` applies
-  them (inbox, then `supervise.downloadsDir`; the row says pending). The note under the chips links the server when it is up,
-  else names `bossy.ps1 serve` (`kitbag_settings.py` header). No parity panel (owner 2026-11-24): parity stays internal (`kitbag.py
-  parity`).
+  learned key shows its rule, source, window, clamp and "learning: collecting". Each row: its key, "What it does"
+  (`settings.desc.json`) and "How it's learned" (registry spec in words, else "Fixed"; lint STEP-META); a map = a header row plus
+  a row per entry, edited as `<key>.<entry>` (owner 2026-12-02). Save signs the edits (page token, 24 h): served, it POSTs and
+  they apply at once (applied → value, or refused: why); as a file, it writes `.runtime/settings-inbox` or downloads, and
+  `supervise -AutoFix` applies them (pending). The note links the server when up, else names `bossy.ps1 serve`. No parity
+  panel (owner 2026-11-24).
 
 ## Local server
 `skills/bossy/kitbag_serve.py` (dec-dashboard-2/-3): Python stdlib, 127.0.0.1 only, one per machine. `bossy.ps1 serve` starts it
 (up: prints its URL), `serve status | stop`; every `supervise -AutoFix` sweep starts it when down (`kitbag.py serve ensure`); it
-stops itself after `supervise.serveIdleMinutes` with no request (0 = `supervise.heartbeatMinutes`). Each request passes the
+stops itself after `supervise.serveIdleMinutes` with no request but `/health` (0 = `supervise.heartbeatMinutes`). Each request
+passes the
 access check (peer 127.0.0.1, Host `127.0.0.1:<port>` or `localhost:<port>`, an Origin must be that origin); a POST that changes
 something carries the page's signed edits doc (`kitbag_settings.py` check_edit_file: token, signature, expiry, replay). Routes:
-`GET /` the dashboard, `GET /<file>` a page or image under the report folder, `GET /health`, `POST /api/settings`, `POST /stop`
-(the state key). State: `<runtime>/cache/dash-server.json`; no request log.
+`GET /` the dashboard, `GET /<file>` a page or image under the report folder, `GET /health`, `GET /api/live`,
+`POST /api/settings`, `POST /api/sweep`, `POST /stop` (the state key). State: `<runtime>/cache/dash-server.json`; no request log.
+- **Live** (owner 2026-12-02): the served page's Live section polls `GET /api/live` every `dashboard.refreshSeconds` (default 30)
+  while the tab is visible and redraws in place: board agents, open runs, open decisions, QA seats, deploy cursors, read from the
+  state files (cached one interval, no sweep); flags come from the last sweep, with its age. Hidden tab: no polls, so the idle stop
+  runs. **Refresh now** = `POST /api/sweep` (JSON only): one `supervise -Brief` (single-flight; 409 while one runs or the last
+  sweep is < 1 min old). The sweep sections reload (folds and scroll kept) only when a newer sweep exists. Opened as a file: the
+  static last sweep plus "Live off: run bossy.ps1 serve".
 - **Add a route:** in `kitbag_serve.py` (or a plugin that imports it through `plugin('serve')`), `@route('GET'|'POST', '/api/<name>')`
   on `def h(req, path, body)` returning `(code, content type, bytes | str | dict)` (a dict is sent as JSON); a POST that changes
   state checks a signed doc as `_settings` does; a test in `tests/supervise-flags.tests.ps1` "dashboard server".

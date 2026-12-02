@@ -7,8 +7,8 @@ page drawer render inside Format-KitSuperviseHtml; the page's icons and sentence
 every title / data-tip (Get-KitPopoverJs, Get-KitPopoverCss; the page and its run pages); the PARITY next batch flag.
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L14 gate · L66 waits · L92 qa · L109 cpu · L145 writes (owner 2026-11-18 · L450 cards · L779 flags · L1015 bands ·
-  L1188 shells · L1259 reset · L1313 parity · L1325 faults
+Sections: L14 gate · L66 waits · L92 qa · L109 cpu · L145 writes (owner 2026-11-18 · L450 cards · L779 flags · L1036 bands ·
+  L1209 shells · L1280 reset · L1334 parity · L1346 faults
 #>
 #Requires -Version 7
 # ---- gate: the build gate per kind, 24 h
@@ -820,6 +820,27 @@ function Get-KitQaDayRows($qa) {
       @{ n = $kd[1]; mk = "qa-$kn-day"; cls = $kd[2]; d = @($ds | ForEach-Object { "$($_.day)" }); v = @($ds | ForEach-Object { [double](Get-KitMember $_ $kn) }); t = "$($sm[$kn])"
         title = "QA checks $($kd[1]) per day (results.json of the test runs); 7 d: sum"; tips = @($ds | ForEach-Object { "$([int](Get-KitMember $_ $kn)) $($kd[1])$(if (@($_.runs).Count) { " · runs: $(& $runsOf $_)" })" }) } })
 }
+# the Live section (owner 2026-12-02): served by kitbag_serve.py, polls /api/live every dashboard.refreshSeconds while the tab is
+# visible (hidden: no poll, so no server activity), redraws the section in place; Refresh now = POST /api/sweep; a newer sweep
+# sets kcNewSweep (the page's fold-keeping reload then picks it up); opened as a file: the static "Live off" line stays
+function Get-KitLiveJs { @'
+(function(){var d=document,lv=d.getElementById('lv');if(!lv||!/^https?:/.test(location.protocol))return;var st=lv.querySelector('.lvs'),bx=lv.querySelector('.lvb'),bt=d.getElementById('lvr'),rs=Math.max(5,+lv.dataset.rs||30)*1e3,tm,busy,pa=(d.getElementById('age')||{dataset:{}}).dataset.at;
+function E(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function ag(s){return s==null?'—':s<60?s+' s':s<3600?Math.round(s/60)+' min':s<172800?Math.round(s/3600)+' h':Math.round(s/86400)+' d'}
+var none;function tb(t,h,rows,f){rows=rows||[];if(!rows.length){none.push(t);return ''}return '<h3>'+E(t)+' <small>'+rows.length+'</small></h3><div class=sxb><table><tr>'+h.map(function(x){return '<th>'+E(x)+'</th>'}).join('')+'</tr>'+rows.map(function(r){return '<tr>'+f(r).map(function(x){return '<td>'+E(x)+'</td>'}).join('')+'</tr>'}).join('')+'</table></div>'}
+function draw(j){var sw=j.sweep||{},fl=sw.flags||[],na=fl.filter(function(f){return f.level=='ACT'}).length;none=[];
+ st.textContent='Live: kit state read at '+new Date(j.at).toLocaleTimeString()+' (every '+j.refresh+' s, no sweep) · last sweep '+ag(sw.age)+' ago: '+na+' ACT, '+(fl.length-na)+' WATCH (Flags below).';
+ window.kcNewSweep=!!(sw.at&&pa&&new Date(sw.at)-new Date(pa)>1e3);
+ var h=tb('Agents on the board',['Agent','Type','Run','Area','Status','Beat','Spend'],j.agents,function(r){return [r.agent,r.type,r.run,r.area,r.status,ag(r.beatAge)+' ago',r.spend]})+
+ tb('Open runs',['Run','Script','Started','Spent','Cap'],j.runs,function(r){return [r.run,r.script,ag(r.age)+' ago',r.spent,r.cap]})+tb('Open decisions',['Id','Gate','Item','By','Question','Asked'],j.decisions,function(r){return [r.id,r.gate,r.item,r.agent,r.question,ag(r.age)+' ago']})+
+ tb('QA seats',['Seat','Kind','Held'],j.seats,function(r){return [r.seat,r.kind,ag(r.age)]})+tb('Deploys in progress',['Deploy','Left','Done','Started'],j.deploys,function(r){return [r.name,r.left,r.done,ag(r.age)+' ago']});
+ bx.innerHTML=h+(none.length?'<p class=empty>None now: '+E(none.join(', '))+'.</p>':'')}
+function poll(){clearTimeout(tm);if(d.hidden)return;fetch('/api/live',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(draw,function(){st.textContent='Live: the local server stopped (run bossy.ps1 serve, then reload).'}).finally(function(){if(!d.hidden)tm=setTimeout(poll,rs)})}
+d.addEventListener('visibilitychange',function(){if(d.hidden)clearTimeout(tm);else poll()});
+if(bt){bt.hidden=false;bt.onclick=function(x){x.preventDefault();x.stopPropagation();if(busy)return;busy=1;bt.disabled=true;st.textContent='Refresh now: one sweep running…';
+ fetch('/api/sweep',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then(function(r){return r.json().catch(function(){return {}}).then(function(o){if(!r.ok)throw new Error(o.error||('server answered '+r.status));draw(o.live)})}).catch(function(e){st.textContent='Refresh now: '+e.message}).finally(function(){busy=0;bt.disabled=false})}}
+poll()})();
+'@ }
 # THE info popover of the page and its run pages (owner 2026-11-23); every title / data-tip renders through it
 # its colour swatches: the context categories (usage.ps1 KitCtxCats, the chart's --x-<key> colours)
 function Get-KitPopoverJs {

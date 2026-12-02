@@ -400,6 +400,7 @@
   "supervise.flagKeepHours": "How long a flag no longer shown keeps its first-seen time; higher = remembered longer, lower = forgotten sooner (h)",
   "supervise.heartbeatMinutes": "Base gap between heartbeat sweeps (new ACT: 5, idle: 30, busy: half); also the stale-data limit; higher = fewer sweeps, lower = more (min)",
   "supervise.serveIdleMinutes": "Minutes without a request before the dashboard's local server stops itself (0 = the heartbeat interval, which restarts it); higher = up longer, lower = stops sooner (min)",
+  "dashboard.refreshSeconds": "Seconds between the served dashboard's live-data polls (state files read by the local server, no sweep; paused while the tab is hidden); lower = fresher, higher = fewer reads (s)",
   "supervise.historySweeps": "Past sweeps kept in the flag history; higher = longer history, lower = shorter (sweeps)",
   "supervise.hostUserHours": "How long the git host login name is cached; higher = fewer host calls, lower = sees a login change sooner (h)",
   "supervise.hotCpuPct": "CPU use above which a resource heatmap cell can be marked hot; higher = fewer hot cells, lower = more (%)",

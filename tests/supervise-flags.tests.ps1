@@ -134,7 +134,9 @@ $sxH = Format-KitSuperviseHtml ([pscustomobject]@{ at = $t0.ToString('o'); stats
 function Invoke-KitExe { [pscustomobject]@{ code = 0; out = "INFO settings edit applied: a.b: 1 -> 2`nWATCH settings edits file x.json ignored (stale)`nnoise"; err = '' } }   # the sweep flag over a stubbed apply
 $sxFl = @(Get-KitSuperviseFlagsSettingsEdits -AutoFix); "sxfl:$($sxFl.Count)|$($sxFl[0].level)|$($sxFl[0].what -like 'auto-fixed: settings edit applied*')|$($sxFl[1].level)|$(@(Get-KitSuperviseFlagsSettingsEdits).Count)"
 "sx:$([regex]::Matches($sxH, "class='tv tve'").Count)|$([regex]::Matches($sxH, 'class=slk').Count)|$($sxH -match "data-sf='ly:personal'")|$($sxH -match "data-f='a:qa kd:limit c:a ly:personal s:changed'")|$($sxH -match 'id=setx>[^<]*</script>')|$($sxH -match 'function kcSetCore')|$((Get-KitStatsCss) -match 'td\.tve\{cursor:pointer')|$(($sxI0 = $sxH.IndexOf("data-sf='ly:default'")) -ge 0 -and $sxI0 -lt $sxH.IndexOf("data-sf='ly:personal'") -and $sxH -match 'class=sfr data-g=c><b class=sfl>' -and $sxH -match "title='class a: [^']+'>free<small>" -and $sxH -match 'data-sfx hidden')"
+$lvOk = $sxH -match 'id=lv data-rs=.\d+.' -and $sxH -match 'fetch\(./api/live.' -and $sxH -match 'id=lvr hidden' -and $sxH -match 'Live off: run bossy\.ps1 serve'; "lvp:$lvOk"
 '@ @((Join-Path $k 'skills/bossy/bossy.ps1'), (Kd))
+Expect "live section: a Live fold with the refresh setting, the poll JS, Refresh now hidden until served, the file:// line ($($sh -match '^lvp:'))" ($sh -contains 'lvp:True')
 Expect "settings edits flag: -AutoFix turns applied lines into auto-fixed INFO, a refused file into a WATCH; no -AutoFix: nothing ($($sh -match '^sxfl:'))" ($sh -contains 'sxfl:2|INFO|True|WATCH|0')
 Expect "settings section: catalog rows editable in place, a locked row read-only, facet chips (a row per facet, layers in order, class names, a clear chip), row facets, the JSON holds no tag, the edit JS ($($sh -match '^sx:'))" ($sh -contains 'sx:2|1|True|True|True|True|True|True')
 Expect "supervise -Brief: <= 25 lines, all ACT, 1 WATCH line a kind, 1 FIXED ($($sh -match '^brief25:'))" (@($sh -match '^brief25:True ').Count -eq 1)
@@ -163,9 +165,15 @@ a = [go('GET', '/')[0], go('GET', '/', h={'Host': 'evil.test'})[0], go('GET', '/
 p1 = go('POST', '/api/settings', json.dumps(doc), J); p2 = go('POST', '/api/settings', json.dumps(doc), J); p3 = go('POST', '/api/settings', json.dumps({**doc, 'id': 'sv2', 'tok': 'f' * 64}), J)
 print('sv:' + '|'.join(map(str, a + [p1[0], json.loads(p1[1])['results'][0]['status'], kb.cfg_at(st.raw_layer('personal'), 'steps.buildy.fix.rounds'), p2[0], p3[0], go('POST', '/stop')[0], go('POST', '/api/settings', 'x', {'Origin': f'http://127.0.0.1:{P}'})[0]])))
 s2 = sv.make_server(P, 0); print('x:' + str(s2.server_port != P) + '|' + str(go('POST', '/api/settings', None, {**J, 'Content-Length': '-1'})[0])); s2.server_close()
+W = lambda n, f, o: json.dump(o, open(os.path.join(kb.kit_path(n, create=True), f), 'w')); now = kb.kit_stamp()
+W('board', 'a1.json', {'agent': 'a1', 'status': 'working', 'beat': now}); W('board', 'a2.json', {'agent': 'a2', 'status': 'left', 'beat': now}); W('launches', 'l1.json', {'run': 'r1', 'at': now}); W('launches', 'l2.json', {'run': 'r2', 'completed': now})
+W('decisions', 'd1.json', {'id': 'd1', 'status': 'open', 'question': 'q'}); W('decisions', 'd2.json', {'id': 'd2', 'status': 'answered'}); open(os.path.join(rd, 'supervise-report.json'), 'w').write(json.dumps({'at': now, 'flags': [{'level': 'ACT', 'what': 'x'}, {'level': 'INFO', 'what': 'y'}]}))
+lv = json.loads(go('GET', '/api/live')[1]); nm = [x['agent'] for x in lv['agents']]; print('lv:' + '|'.join(map(str, ['a1' in nm and 'a2' not in nm, [x['run'] for x in lv['runs']], [x['id'] for x in lv['decisions']], len(lv['sweep']['flags']), lv['sweep']['age'] < 60, go('POST', '/api/sweep', '{}')[0], go('POST', '/api/sweep', '{}', J)[0]])))
+import subprocess; print('cli:' + str(subprocess.run([sys.executable, '-X', 'utf8', sys.argv[1] + '/skills/bossy/kitbag.py', 'serve', 'status'], capture_output=True).returncode))
 t.join(20); print('idle:' + str(not t.is_alive()) + '|' + str(sv.access_problem('10.0.0.2', f'127.0.0.1:{P}', None, P) != ''))
 '@
 $svOut = @(& $py -X utf8 $svPy $k 2>&1 | ForEach-Object { "$_" })
 Expect "dashboard server: GET / 200; foreign Host, foreign Origin, '..', unknown type refused; a signed POST applied at once, its replay and an unsigned one 403; /stop without the key 403; non-JSON 415; idle stop; a remote peer refused; a busy port fails over; a negative Content-Length 400 ($($svOut -join ' / '))" ($svOut -contains 'sv:200|403|403|404|404|200|applied|3|403|403|403|415' -and $svOut -contains 'idle:True|True' -and $svOut -contains 'x:True|400')
+Expect "dashboard live: /api/live reads board (left rows out), open runs, open decisions, the last sweep's ACT / WATCH with its age; Refresh now refuses non-JSON (415) and a sweep < 1 min old (409); kitbag.py serve status takes its verb, not a kit folder ($($svOut -match '^(lv|cli):'))" ($svOut -contains "lv:True|['r1']|['d1']|1|True|415|409" -and $svOut -contains 'cli:1')
 Remove-TestKit $k
 Complete-Tests

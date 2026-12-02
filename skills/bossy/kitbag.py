@@ -26,8 +26,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L43 paths · L140 state · L188 the one name normaliser (owner 2026-11-25) · L367 kitlog · L496 load · L1067 lint ·
-  L1495 lint command · L1809 audit · L1962 registry · L2023 runOn · L2082 tools · L2170 parity · L2874 arch lint · L3195 prose ·
-  L3304 code · L3497 sections · L3629 budget · L3650 migrate · L3859 plugins · L4023 state lint · L4211 main
+  L1495 lint command · L1810 audit · L1963 registry · L2024 runOn · L2083 tools · L2171 parity · L2875 arch lint · L3196 prose ·
+  L3305 code · L3498 sections · L3630 budget · L3651 migrate · L3860 plugins · L4024 state lint · L4212 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -1720,7 +1720,7 @@ if (!CHROME) throw new Error('no Chrome or Edge found (set CHROME_PATH)')
 const b = await puppeteer.launch({ executablePath: CHROME, headless: true, userDataDir: ud, args: [...QUIET_ARGS, '--disk-cache-size=1'] }), res = []
 // one tab for every state, its storage cleared before each load: a new context per state spawned a renderer each (48 for the kit
 // map) and under a full test run one never answered (ProtocolError: Network.enable timed out after 180 s)
-const page = (await b.pages())[0] || await b.newPage(), href = pathToFileURL(file).href
+const page = (await b.pages())[0] || await b.newPage(), href = /^http:\/\/127\.0\.0\.1:/.test(file) ? file : pathToFileURL(file).href
 try {
   for (const width of ws.split(',').map(Number)) for (const theme of ['light', 'dark']) for (const [si, clicks] of JSON.parse(st).entries()) {
     const clipped = [], touch = width < 600   // a phone width: touch emulation (pointer: coarse) and taps
@@ -1767,7 +1767,8 @@ def cmd_ui_check(a):
     pages: the drawer, data-dw; web URLs: target=_blank), 0 = pass + stamp."""
     flags, rest = parse_opts(a, {'--widths', '--click'})
     widths = str(flags.get('--widths') or '1920,1366,900,390')
-    if len(rest) != 1 or not osp.isfile(rest[0]) or not re.fullmatch(r'\d+(,\d+)*', widths):
+    url = bool(rest) and bool(re.match(r'http://127\.0\.0\.1:\d+/', rest[0]))   # the served dashboard (kitbag_serve.py)
+    if len(rest) != 1 or not (url or osp.isfile(rest[0])) or not re.fullmatch(r'\d+(,\d+)*', widths):
         print('usage: kitbag.py ui-check <page.html> [--widths 1920,1366,900,390] [--click "<selector>,<selector>;<selector>"]', file=sys.stderr)
         return 2
     if flags.get('--click') and stdout_is_file():   # an unquoted 'a > b' made the shell write stdout to a file named b (a stray 'summary')
@@ -1777,8 +1778,8 @@ def cmd_ui_check(a):
     states = [[]] + [[x.strip() for x in s.split(',') if x.strip()] for s in str(flags.get('--click') or '').split(';') if s.strip()]
     pokey, shots = osp.join(KIT_DIR, 'skills', 'pokey'), osp.join(kit_path('shots', create=True), 'ui-check')
     os.makedirs(shots, exist_ok=True)
-    stem = re.sub(r'\.html?$', '', osp.basename(rest[0]), flags=re.I)
-    code, out, err = run(['node', '--input-type=module', '-e', PAGE_JS, Path(pokey, 'browser.mjs').as_uri(), osp.abspath(rest[0]), widths,
+    stem = 'served' if url else re.sub(r'\.html?$', '', osp.basename(rest[0]), flags=re.I)
+    code, out, err = run(['node', '--input-type=module', '-e', PAGE_JS, Path(pokey, 'browser.mjs').as_uri(), rest[0] if url else osp.abspath(rest[0]), widths,
                           json.dumps(states), shots, stem], cwd=pokey, timeout=kit_param('uiCheck.timeoutSec'), param='uiCheck.timeoutSec')
     try:
         res = json.loads(out.splitlines()[-1])
@@ -1792,7 +1793,7 @@ def cmd_ui_check(a):
         for c in r['clipped']:
             print(f"  CLIP {c['el']}: {c['why']} ({c['text']})")
         bad += len(r['clipped'])
-    lane_bad = lane_ids_shown(rest[0])
+    lane_bad = [] if url else lane_ids_shown(rest[0])   # served: the same file, checked as a file
     for ln in lane_bad:
         print(f'  LANE-ID {ln}')
     if bad or lane_bad:
@@ -4214,7 +4215,7 @@ ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse'}, {
   'flow': (set(), set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds', '--code-only'}, {'--kind', '--fit', '--code', '--target'}, False),
   'budget': (set(), set(), False), 'migrate': (set(), set(), False), 'sections': ({'--fix'}, set(), False),
   'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click'}, False), 'parity': ({'--json'}, {'--n'}, False)}
-NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults', 'shape', 'settings', 'doc', 'rules')   # positionals: files, verbs or names, never a kit dir
+NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults', 'shape', 'settings', 'doc', 'rules', 'serve')   # positionals: files, verbs or names, never a kit dir
 COMMANDS = {'lint': cmd_lint, 'flow': cmd_flow, 'audit': audit_main, 'prose': cmd_prose, 'budget': cmd_budget, 'migrate': cmd_migrate, 'sections': cmd_sections, 'state': cmd_state, 'ui-check': cmd_ui_check, 'parity': cmd_parity}
 
 def parse_opts(a, valued=()):
