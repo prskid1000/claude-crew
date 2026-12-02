@@ -61,8 +61,11 @@ Expect "guard context: a dense range over the token cap denied with the limit th
 # a range of a file over 16 MB was never sized (534d0a9b): read in chunks up to the range's end, capped the same way
 $hugeF = Join-Path (Kd) 'huge.log'; [IO.File]::WriteAllText($hugeF, ("x" * 60 + "`n") * 290000)
 $hug = foreach ($c in @(@('head', 1, 500), @('tail', 289000, 500), @('small', 289000, 40))) { "$($c[0]):$(@(& $viaClient (@{ tool_name = 'Read'; cwd = $k; tool_input = @{ file_path = $hugeF; offset = $c[1]; limit = $c[2] } } | ConvertTo-Json -Compress)) -join '' -replace $dnsFit, 'denyfit' -replace '^deny\|.*', 'deny' -replace '^$', 'ok')" }
-Remove-Item $hugeF -ErrorAction SilentlyContinue
-Expect "guard context: a >16 MB file's range over the token cap denied (head and tail), a short range passes ($($hug -join ' '))" (($hug -join ' ') -match '^head:deny\S* tail:deny\S* small:ok$')
+# past the scan budget (64 MB; 1 here): the range is sized by the mean line seen (61 B x 500 lines ~ 8.6k tokens)
+$env:KIT_GUARD_SCAN_MB = '1'
+$hugE = foreach ($c in @(@('estbig', 289000, 500), @('estsmall', 289000, 40))) { "$($c[0]):$(@(& $viaClient (@{ tool_name = 'Read'; cwd = $k; tool_input = @{ file_path = $hugeF; offset = $c[1]; limit = $c[2] } } | ConvertTo-Json -Compress)) -join '' -replace '^deny\|.*', 'deny' -replace '^$', 'ok')" }
+Remove-Item Env:KIT_GUARD_SCAN_MB; Remove-Item $hugeF -ErrorAction SilentlyContinue
+Expect "guard context: a >16 MB file's range over the token cap denied (head and tail), a short range passes; past the scan budget sized by the mean line ($($hug -join ' ') $($hugE -join ' '))" (($hug -join ' ') -match '^head:deny\S* tail:deny\S* small:ok$' -and ($hugE -join ' ') -eq 'estbig:deny estsmall:ok')
 Remove-Item $dnsF
 # audit pick: client denies (Read size, SQL, screenshots, waits) are logged like the pwsh guard's, only with a session (a test run has none)
 $cgl = { @(Get-ChildItem (Join-Path $k '.state') -Recurse -Filter guard.jsonl -ErrorAction SilentlyContinue | Get-Content | Where-Object { $_ -match '"script":"guard_client\.mjs"' -and $_ -match '"event":"deny"' }) }
