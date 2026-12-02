@@ -15,7 +15,7 @@ description: "Load when: you write, fix, test or ship code in a repo of this wor
 | `testing.md` | steps 2, 4-5 (impact map, proof per channel, tests: what, how, where, when) |
 | `ship.md` | steps 6-9 (MR, docs, tracker, merge, deploy batch; rules Ship, Tracker, Publish) |
 | `crafty.ps1` | steps 1-5, CI wait (`pipes`), the PreToolUse hook (`guard`) |
-| `guard_client.mjs`, `guard_server.ps1` | the warm PreToolUse `guard` (`KIT_GUARD_WARM=0`: plain path; a crash blocks the call, `KIT_GUARD_BYPASS=1`: owner only); never by hand |
+| `guard_client.mjs`, `guard_server.ps1` | the warm PreToolUse `guard` (`KIT_GUARD_WARM=0`: plain path; a crash blocks the call, `KIT_GUARD_BYPASS=1` lets it through: owner only); never by hand |
 | `lib.ps1`, `kit-config.mjs` | dot-sourced by every kit script / imported by node ones; never by hand |
 | `flagged.ps1` | run by `lib.ps1` / `envy.ps1` for calls pwsh would log; never by hand |
 | `devtools.py` | steps 6-7, rebase conflicts (`keepboth`) |
@@ -83,7 +83,7 @@ $D = '<kit>/skills/crafty/crafty.ps1'; $O = '<kit>/skills/bossy/bossy.ps1'; $L =
   / WSL / VMs: `crafty.ps1 runtime use -Name <r>` first, `release` when done (the guard leases if you forget).
 - **Builds** (75-450 MB written each; WATCH past `gate.buildsPerHour`): the changed module and named tests only (`-Tests`,
   `-Touched`); no `-Step build` (the env builds its own); review fixes batched into one rebuild; a flaky test rerun alone;
-  docs and MR text need none (`-Force` reruns).
+  docs and MR text need none (check skips unchanged sources; `-Force` reruns).
 - **Tests:** `testing.md` (ship, shape, place, run; reviewers check them).
 - **Commits:** subject per `commitStyle` (default Conventional Commits) + any attribution trailer your harness or org
   asks for; `wt commit` only; never `--no-verify`, never type a hook's marker, never change shared git config or `git stash`.
