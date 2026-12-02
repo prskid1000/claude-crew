@@ -48,7 +48,7 @@ $sfCases = @(
   @('B', 'node api.mjs GET /api/roles/54', '', $(if ($IsWindows) { 'rw' } else { '' }), '0'),   # Windows: runs as MSYS_NO_PATHCONV=1 node ...; elsewhere no conversion, allowed as is
   @('B', 'MSYS_NO_PATHCONV=1 node api.mjs GET /api/roles/54; grep -rn /api/x src; node a.mjs /tmp/x', '', '', '0'),
   @('B', "git grep -nE 'domains|`"/domains`"' src", '', $(if ($IsWindows) { 'rw' } else { '' }), '0'),   # faults 2026-12-01: git (a Windows program) got "C:/Program Files/Git/domains"
-  @('B', 'git commit -m "fix /api/x"; git log origin/main; git log --format=%h/%s -1; git show HEAD:/abc; git -C D:/x log; git commit -F /tmp/m.txt; git config http.sslCAInfo /mingw64/etc/ssl/certs/ca-bundle.crt', '', '', '0'),
+  @('B', ('git commit -m "fix /api/x"; git log origin/main; git log --format=%h/%s -1; git show HEAD:/abc; git -C ' + $sfFw + ' log; git commit -F /tmp/m.txt; git config http.sslCAInfo /mingw64/etc/ssl/certs/ca-bundle.crt'), '', '', '0'),
   @('B', 'cd sub && ./mvnw -v', '', '', '0'),   # wrapper-path retired 2026-11-27 (0 hits in 30 d)
   @('B', 'cd api && ./mvnw -v', '', '', '0'),
   @('P', "& crafty.ps1 gate -Dir $sfHere -Cmd './mvnw -q test' -Log x.log", '', '', '0'),
@@ -84,6 +84,13 @@ $sfCases = @(
   @('B', "echo `"`$(cut -d`$'\t' -f1 f) `$(cut -d`$'\t' -f2 f)`"; cr=`$'\r'; echo `"`$(echo `"a`$cr`" | wc -c)`"", '', '', '0'),
   @('B', "cat > a.py <<EOF`nprint(`"a\\nb`")`nEOF", '', '', '0'),
   @('B', 'echo x\\y', '', $(if ($IsWindows) { 'py-shell-source' } else { '' }), '0'),
+  # faults 2026-12-02: cd / git -C to a guessed absolute folder; a probe or a command that makes it first: allowed
+  @('B', "cd $sfFw/no-such-repo && git status", '', 'path-missing', '0'),
+  @('B', "git -C $sfFw/no-such-repo/org remote -v", '', 'path-missing', '0'),
+  @('B', "cd $sfFw && git -C $sfFw log -1; cd sub-rel", '', '', '0'),
+  @('B', "cd $sfFw/no-such-repo 2>/dev/null && pwd || cd $sfFw", '', '', '0'),
+  @('B', "mkdir -p $sfFw/made && cd $sfFw/made", '', '', '0'),
+  @('B', 'cd /no-such-top/x && pwd', '', '', '0'),   # only a root holds it: a made-up path, left to the shell
   @('B', 'echo "a\\b" "C:\\Users\\"', '', '', '0')
 )
 $sfOut = Invoke-PsTest 'sf-guard' @'
@@ -178,6 +185,11 @@ foreach ($sec in 'zzz999secret', 'qqq777secret') {   # two more agents hit the s
   $fr = @{ type = 'user'; timestamp = $at; message = @{ content = @(@{ type = 'tool_result'; tool_use_id = "f$sec"; is_error = $true; content = "Exit code 1`nError: frobnicate failed token=$sec" }) } } | ConvertTo-Json -Compress -Depth 6
   Set-Content (Join-Path $cl "agent-b$($sec.Substring(0, 3)).jsonl") @($fu, $fr) -Encoding utf8
 }
+# faults 2026-12-02: an api-request-blob line (no timestamp) replays a call: never a hit; the same agent's retry: one hit
+$blobRows = foreach ($bi in 'c1', 'c2', 'c3') {
+  $bm = @{ content = @(@{ type = 'tool_use'; id = $bi; name = 'Bash'; input = @{ command = 'node blobby.mjs' } }, @{ type = 'tool_result'; tool_use_id = $bi; is_error = $true; content = "Exit code 1`nError: blobby failed" }) }
+  $(if ($bi -eq 'c3') { @{ type = 'api-request-blob'; message = $bm } } else { @{ type = 'user'; timestamp = $at; message = $bm } }) | ConvertTo-Json -Compress -Depth 6 }
+Set-Content (Join-Path $cl 'agent-c1.jsonl') $blobRows -Encoding utf8
 $env:KIT_TRANSCRIPTS = Join-Path $tx 'claude'
 $kb = Join-Path $k 'skills/bossy/kitbag.py'
 $f1 = & $py -X utf8 $kb faults --json --days 7 | Out-String | ConvertFrom-Json; $f2 = & $py -X utf8 $kb faults --json --days 7 | Out-String | ConvertFrom-Json
@@ -186,7 +198,12 @@ Remove-Item Env:KIT_TRANSCRIPTS
 $frob = @($f1.items | Where-Object { $_.sig -like 'exit Error: frobnicate failed*' })[0]; $shim = @($f1.items | Where-Object cls -eq 'py-shim-quote')[0]
 $logged = Get-Content (Join-Path $k ".state/audit/$day/faults.jsonl") -Raw
 Expect "faults: 3 agents, one due signature (no prevention), secrets masked (=, spaced), no read of quoted fault text ($($frob.hits) $($frob.agents) $($frob.harness -join ',') due=$($frob.due))" ($frob.hits -eq 3 -and $frob.agents -eq 3 -and $frob.due -and $logged -notmatch 'secret456|zzz999|qqq777|hunter2|notes\.md' -and $logged -match 'token=\[redacted\]' -and $logged -match 'Password \[redacted\]')
-Expect "faults: a guarded class (py-shim-quote) is due only after its since day; a second scan reads nothing new ($($shim.hits) due=$($shim.due) new=$($f2.new))" ($shim.hits -eq 3 -and $shim.due -eq ($day -gt '2026-11-27') -and $shim.prevent -match 'guard' -and $f1.new -eq 7 -and $f2.new -eq 0)
+Expect "faults: a guarded class (py-shim-quote) is due only after its since day; a second scan reads nothing new ($($shim.hits) due=$($shim.due) new=$($f2.new))" ($shim.hits -eq 3 -and $shim.due -eq ($day -gt '2026-11-27') -and $shim.prevent -match 'guard' -and $f1.new -eq 9 -and $f2.new -eq 0)
+$blobby = @($f1.items | Where-Object { $_.sig -like '*blobby failed*' })
+Expect "faults: a replayed blob line is no hit, a retry by the same agent counts once ($($blobby.hits -join ','))" ($blobby.Count -eq 1 -and $blobby[0].hits -eq 1)
+$shapeF = Join-Path (Kd) 'shape.json'; Set-Content $shapeF '{"checks": [{"id": "a"}], "body": "{\"x\": 1}"} {"next": 2}' -Encoding utf8
+$shapeOut = (& $py -X utf8 $kb shape $shapeF) -join '|'; $shapeMiss = & $py -X utf8 $kb shape (Join-Path (Kd) 'none.json'); $shapeRc = $LASTEXITCODE
+Expect "kitbag.py shape: documents counted, keys, list items, JSON text flagged; a missing file exit 2 ($shapeOut)" ($shapeOut -match '^2 JSON document' -and $shapeOut -match "'checks': \[1\] of dict\|\s+'id': str" -and $shapeOut -match "'body': str .*JSON text" -and $shapeRc -eq 2 -and "$shapeMiss" -match 'no file')
 Expect "faults next: the top item and the open count ($($nx.Trim() -replace '\s+', ' '))" ($nx -match 'frobnicate' -and $nx -match 'faults next: [1-9]\d* open')
 # a .get / .keys on a str or list (JSON of another shape) = data-shape (doc prevention); any other AttributeError stays py-exception
 $fcPy = Join-Path (Kd) 'fault-class.py'

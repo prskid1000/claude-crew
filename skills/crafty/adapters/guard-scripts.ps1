@@ -5,12 +5,12 @@
 # again and again: python -c through a .bat shim (Bash: rewritten to the real python.exe), a Bash command bash -n cannot parse, a PowerShell payload (pwsh -Command from Bash)
 # that does not parse, a Git Bash "/x" argument to a Windows program (rewritten with MSYS_NO_PATHCONV=1), a bare java / javac / jshell / jar (rewritten to "$JAVA_HOME/bin/<tool>"), a work/agents .ps1 whose
 # variables differ only by case; decide wait under a shell timeout, Git Bash /tmp to a Windows python or node, python -c inside
-# pwsh -Command, sed -i with backslashes on a .py; what the Bash tool and Git Bash break after bash -n passed (a command over
+# pwsh -Command, sed -i with backslashes on a .py, cd / git -C to a missing absolute folder; what the Bash tool and Git Bash break after bash -n passed (a command over
 # guard.bashMaxChars, \\ the tool halves, $'\r' inside $(...)). Test-KitScriptEdit (crafty.ps1 guard, file edits): the .ps1 case check.
 # Retired 2026-11-27 (0 hits in 30 d, the tool says it): a PowerShell tool command that does not parse, a missing mvnw / gradlew,
 # .state/tracking.json, illegal Java escapes. Each deny names the fix and its class (script-fault <class>). Rule file-dumps: a
 # whole-file cat / type / Get-Content over the Read caps. Rule base-tools: a shell command doing a base tool's job (Read, Write, Edit, Glob, ...).
-# Sections: L14 helpers · L106 edits · L119 commands · L223 reads · L243 base tools
+# Sections: L14 helpers · L106 edits · L119 commands · L233 reads · L253 base tools
 # ---- helpers: bash words, the python shim, Git Bash, parsers
 function Get-KitBashWord([string]$Text, [int]$At) {   # the bash word at $At, quotes removed ($vars kept): @(value, next index); $null = an open quote
   $sb = [Text.StringBuilder]::new(); $i = $At
@@ -193,6 +193,16 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
       }
       # sed -i with an escaped backslash on a .py: Bash and sed each eat one level of the escapes (SyntaxError at the next run)
       if ($leaf -eq 'sed' -and @($words | Where-Object { $_ -cmatch '^-[a-zA-Z]*i' }).Count -and @($words | Where-Object { $_ -match '\.py$' }).Count -and $seg -match '\\\\') { return "kit guard: sed -i with escaped backslashes on a .py file loses a level of escaping (SyntaxError: unexpected character after line continuation character): change it with the Edit tool (script-fault py-shell-source)." }
+      # cd / git -C to a guessed absolute folder (faults 2026-12-02: repo and org folders by name): the nearest real parent's folders instead;
+      # a probe (||, 2>/dev/null, test -d) or a command that makes the folder first: allowed
+      $pmAt = if ($leaf -eq 'cd') { $wi + 1 } elseif ($leaf -eq 'git' -and $words[$wi + 1] -ceq '-C') { $wi + 2 } else { -1 }
+      if ($isBash -and $pmAt -gt 0 -and $pmAt -lt $words.Count -and $raw -notmatch '\|\||2>\s*/dev/null|\b(test|\[)\s+-[de]\s|\b(mkdir|clone|worktree|wt\s+new|init)\b') {
+        $pmDir = $words[$pmAt] -replace '\\', '/'; if ($script:GuardWin) { $pmDir = $pmDir -replace '^/([A-Za-z])(?=/|$)', '$1:' }
+        if ($pmDir -match '^([A-Za-z]:)?/' -and $pmDir -notmatch '[$*?~`]' -and -not (Test-Path -LiteralPath $pmDir -PathType Container)) {
+          $pmUp = Split-Path $pmDir; while ($pmUp -and -not (Test-Path -LiteralPath $pmUp -PathType Container)) { $pmUp = Split-Path $pmUp }
+          if ($pmUp -and (Split-Path $pmUp)) {   # a guess inside a real folder (a drive or file-system root: a made-up path, left to the shell)
+            $pmHas = @(Get-ChildItem -LiteralPath $pmUp -Directory -Force -ErrorAction SilentlyContinue | Select-Object -First 15 | ForEach-Object Name) -join ', '
+            return "kit guard: $pmDir does not exist ($pmUp holds: $pmHas): $leaf to the real folder (repo folders: the repos setting, kitbag.py settings explain repos) (script-fault path-missing)." } } }
       # Git Bash turns a /x argument into C:/Program Files/Git/x for a Windows program (/d/x: the Git Bash path rule; /tmp, /dev: mounts):
       # the segment runs with MSYS_NO_PATHCONV=1 (rewrite), unless it also passes a mount path that needs the conversion
       # converted (measured 2026-12-02): a leading /x, /x after the first =, /x after a " anywhere (git grep 'Mapping\("/a'); never an arg with a space
