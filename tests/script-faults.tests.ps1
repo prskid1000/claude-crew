@@ -25,11 +25,13 @@ $sfCases = @(
   @('B', "`"C:/py/versions/3/python.exe`" -c `"import a`nb`"", '', '', 'C:/py/shims/python.bat'),
   @('B', "python -X utf8 -c `"import json`nprint(1)`"", '', '', '0'),
   @('P', "python -c `"import json`nprint(1)`"", '', 'py-shim-quote', 'C:/py/shims/python.bat'),
-  # owner 2026-12-01: the real python.exe known (6th field: KIT_PY_REAL): Bash runs python -c rewritten; a python past the command word, PowerShell: denied
+  # owner 2026-12-01: the real python.exe known (6th field: KIT_PY_REAL): Bash and PowerShell (tidy-11) run python -c rewritten; a python past the command word: denied
   @('B', "python -X utf8 -c `"import json`nprint(1)`"", '', 'rw', 'C:/py/shims/python.bat', 'C:/py/versions/3/python.exe'),
   @('B', "echo py; python -c 'print(`"y`")'", '', 'rw', 'C:/py/shims/python.bat', 'C:/py/versions/3/python.exe'),
   @('B', "xargs python -c `"import a`nb`"", '', 'py-shim-quote','C:/py/shims/python.bat', 'C:/py/versions/3/python.exe'),
-  @('P', "python -c `"import json`nprint(1)`"", '', 'py-shim-quote', 'C:/py/shims/python.bat', 'C:/py/versions/3/python.exe'),
+  @('P', "python -c `"import json`nprint(1)`"", '', 'rw', 'C:/py/shims/python.bat', 'C:/py/versions/3/python.exe'),
+  @('P', "git log -1; & python -X utf8 -c 'print(`"y`")'", '', 'rw', 'C:/py/shims/python.bat', 'C:/py/versions/3/python.exe'),
+  @('P', "Invoke-Thing python -c `"import a`nb`"", '', 'py-shim-quote', 'C:/py/shims/python.bat', 'C:/py/versions/3/python.exe'),
   @('B', 'echo "unclosed', '', 'sh-quote', '0'),
   @('B', "echo 'ok' && ls `"a b`" | head -2", '', '', '0'),
   @('P', 'Get-Item (', '', '', '0'),   # retired 2026-11-27: the PowerShell tool reports its own parse error
@@ -94,9 +96,13 @@ foreach ($c in $rows) {
   $got = if ($o -match '"updatedInput"') { 'rw' } elseif ($o -match '"permissionDecision":"deny"') { if ($o -match 'script-fault ([\w-]+)') { $Matches[1] } else { 'other: ' + ($o -replace '^.*Reason":"', '').Substring(0, 80) } } else { '' }
   "$(if ($got -eq $c[3]) { 'ok' } else { 'BAD' }) [$($c[0])] $($c[1] -replace '\s+', ' ') -> '$got' (want '$($c[3])')"
 }
+$env:KIT_PY_SHIM = 'C:/py/shims/python.bat'; $env:KIT_PY_REAL = 'C:/py/versions/3/python.exe'   # the PowerShell rewrite's text: & "<real exe>" in place of the bare python
+$j = @{ tool_name = 'PowerShell'; cwd = $here; tool_input = @{ command = "python -c `"a`nb`"" } } | ConvertTo-Json -Compress
+$psRwCmd = "$((((& $d guard -Json $j) -join '') | ConvertFrom-Json).hookSpecificOutput.updatedInput.command)"
+"$(if ($psRwCmd -like '& "C:/py/versions/3/python.exe" -c *') { 'ok' } else { 'BAD' }) [P] rewrite text -> $psRwCmd"
 '@ @($D, $sfHere, ($sfCases | ConvertTo-Json -Compress -Depth 3))
 $sfBad = @($sfOut | Where-Object { $_ -notmatch '^ok ' })
-Expect "guard script-faults: $($sfCases.Count) rows (shim quotes, bash -n, PowerShell payloads, MSYS paths rewritten, case clashes; retired rules allow) ($($sfBad -join ' | '))" ($sfOut.Count -eq $sfCases.Count -and -not $sfBad.Count)
+Expect "guard script-faults: $($sfCases.Count) rows (shim quotes, bash -n, PowerShell payloads, MSYS paths rewritten, case clashes; retired rules allow) ($($sfBad -join ' | '))" ($sfOut.Count -eq $sfCases.Count + 1 -and -not $sfBad.Count)
 # faults 2026-11-26 (javac: command not found): a bare JDK tool in Git Bash runs as "$JAVA_HOME/bin/<tool>"; a heredoc body, a path, no such binary: untouched
 $jdkHome = Join-Path (Kd) 'jdk'; New-Item -ItemType Directory -Force (Join-Path $jdkHome 'bin') | Out-Null; foreach ($jdkTool in 'java', 'javac') { Set-Content (Join-Path $jdkHome "bin/$jdkTool.exe") 'x' }
 $jdkOut = Invoke-PsTest 'sf-jdk' @'
@@ -264,6 +270,10 @@ $btCases = @(
   @('B', "sed -i 's/a/b/' skills/crafty/lib.ps1", 'edit', '{}'), @('B', 'cat skills/crafty/lib.ps1', 'read', '{}'),
   @('P', "`$m = @'`n$(& $btLines 10 'line')`n'@`ngit commit -m `$m", '', '{}'), @('B', "python tool.py <<'EOF'`n$(& $btLines 10 'row')`nEOF", '', '{}'),
   @('B', 'python tool.py --until 2026-12-01 && sleep 2', '', '{}'),
+  # tidy-11 (91 timeout denies): pwsh -Command "& '<kit>/x.ps1'" and cd <kit> && pwsh -File <relative kit script> are kit runs; a relative path elsewhere is not
+  @('B', "pwsh -NoProfile -Command `"& '$btK/skills/bossy/bossy.ps1' board show`"", '', '{"timeout": 600000}'), @('B', "cd $btK && pwsh -NoProfile -File skills/bossy/bossy.ps1 board show", '', '{"timeout": 600000}'),
+  @('B', "pwsh -NoProfile -Command `"& './skills/run.ps1'`"", 'timeout', '{"timeout": 600000}'), @('B', "pwsh -NoProfile -Command `"& '$btK/skills/bossy/bossy.ps1' board show; Start-Sleep 600`"", 'timeout', '{"timeout": 600000}'),
+  @('B', "(cd $btK) ; pwsh -NoProfile -File skills/bossy/bossy.ps1 board show", 'timeout', '{"timeout": 600000}'),
   @('P', "`$D = '$btK/skills/crafty/crafty.ps1'; `$O = '$btK/skills/bossy/bossy.ps1'; `$L = 'x'; `$P = 'y'; & `$O learn -Read -Skill devy; & `$D prior -Item t1", '', '{"timeout": 600000}'),
   @('B', "find . -name '*.java' | xargs grep -l OrderService", 'grep', '{}'), @('P', 'Get-ChildItem -Recurse -Filter *.java | Select-String OrderService', 'grep', '{}'),
   @('P', '$t = Get-Content notes.md -Raw', 'read', '{}'), @('P', 'Get-Content x.json | ConvertFrom-Json | ConvertTo-Json | Set-Content y.json', '', '{}'),

@@ -42,8 +42,10 @@ console.log(`none-held:${!L.includes('review:N1') && !L.includes('ship:N1') && o
 console.log(`none-doc:${L.includes('ship:N2')}`)
 console.log(`none-local:${L.filter((l) => l === 'local:N1').length === 1 && !L.includes('local:N2') && !L.includes('local:N3') && logs.some((l) => /N1: reported done with no local loop/.test(l))}`)
 console.log(`none-decided:${L.includes('ship:N3') && !L.includes('ship:N4')}`)
+const bp = calls.find((c) => c.label === 'build:N2').prompt, sp = calls.find((c) => c.label === 'ship:N2').prompt   // tidy-11: the board RUN-ID devy-<id>, never the bare area id
+console.log(`run-id:${bp.includes('board join -Type devy -Agent devy-N2 ') && bp.includes("CLAUDE_AGENT='devy-N2'") && bp.includes('leased as devy-N2') && /wt lease .*-Agent devy-N2 .*wt release -Agent devy-N2\./.test(sp) && !/-Agent N2\b/.test(sp)}`)
 '@
-Expect-Each (Invoke-Js dw-none $jsn0 $wfd) 'buildy merge gate: localTest NONE # (a code area held, kind doc and a person''s merge word ship; a made-up id or a NO-WORD from decide check -Gate merge,scope,other -Item <area keys> not, 2026-11-21)' 'none-held', 'none-doc', 'none-decided', 'none-verified', 'none-local' -Show 8
+Expect-Each (Invoke-Js dw-none $jsn0 $wfd) 'buildy merge gate: localTest NONE # (a code area held, kind doc and a person''s merge word ship; a made-up id or a NO-WORD from decide check -Gate merge,scope,other -Item <area keys> not, 2026-11-21)' 'none-held', 'none-doc', 'none-decided', 'none-verified', 'none-local', 'run-id' -Show 8
 # repos[].localTest optional / none (CONFIG local): NONE + localFallback ships with no decision; required (unset) or unit without its run: held
 $jslf = @'
 const UR = { command: 'crafty.ps1 check -Dir C:/w', result: 'PASS 12 tests' }, lt = (fb, ur) => ({ status: 'NONE', env: 'none: no local env', rounds: 0, failing: [], goalsDoc: '', ...(fb ? { fallback: fb } : {}), ...(ur ? { unitRun: ur } : {}) })
