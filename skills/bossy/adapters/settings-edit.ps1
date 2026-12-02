@@ -122,7 +122,7 @@ function Get-KitSettingsEditParts($Setx, [scriptblock]$e, $Prm = @()) {
 function Get-KitSettingsKeyRows($P, $Skip, [scriptblock]$tv, [scriptblock]$hm) {
   foreach ($r in @($P.rows.Values | Where-Object { -not $P.prmK["$($_.k)"] -and -not $Skip["$($_.k)"] })) { $lyx = & $P.ly $r; $hd = [int]$r.n -gt 0
     [pscustomobject]@{ key = $(if ($r.p) { "$($r.p)" } else { "$($r.k)" }); ctx = ''; ent = "$($r.e)"; ek = $(if ($r.p) { "$($r.k)" }); hd = $hd; val = $(if ($null -ne $r.n) { "$($r.n) entr$(if ($r.n -eq 1) { 'y' } else { 'ies' })" } else { & $tv $r.v }); dflt = $(if ($null -eq $r.n) { & $tv $r.d })
-      src = $(if ($hd) { '' } elseif ($lyx) { 'local config' } else { 'default' }); chg = & $hm $r.lt; chgAt = $(try { Get-KitStamp stored ([datetime]$r.lt) } catch { '' }); c7 = @($r.s) -contains 'week'; why = ''; f = & $P.f $r; ed = -not $r.lk -and -not $hd; lk = "$($r.lk)"; ly = $lyx; ds = "$($r.ds)"; ln = '' } }
+      src = $(if ($hd) { '' } elseif ($lyx) { 'local config' } else { 'default' }); chg = & $hm $r.lt; chgAt = $(try { Get-KitStamp stored ([datetime]$r.lt) } catch { '' }); c7 = @($r.s) -contains 'week'; why = ''; f = & $P.f $r; ed = -not $r.lk -and -not $hd; lk = "$($r.lk)"; ly = $lyx; ds = "$($r.ds)"; lr = "$($r.lr)"; ln = '' } }
 }
 # effective supervise.* settings: kit.example.json defaults, kit.local.json overrides (with the default), supervise.* params
 function Get-KitSuperviseSettings($Params = @()) {

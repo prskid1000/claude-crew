@@ -389,14 +389,19 @@ $mpPy = Join-Path (Kd) 'mp.py'; Set-Content $mpPy @'
 import json, sys; sys.path.insert(0, sys.argv[1] + '/skills/bossy'); import kitbag as kb
 st = kb.plugin('settings'); rs = {r['k']: r for r in st.dash_payload()['rows']}; h, e = rs['budget.estimate'], rs.get('budget.estimate.rechy', {})
 print('rows:%s|%s|%s|%s|%s' % (h.get('n') == sum(1 for r in rs.values() if r.get('p') == 'budget.estimate'), e.get('ct'), e.get('v'), 'rechy' in e.get('ds', ''), bool(rs['budget.estimate'].get('ds'))))
-print('set:' + '|'.join(str(x[0]) for x in (st.set_setting('budget.estimate.rechy', 'x', layer='personal'), st.set_setting('budget.estimate.rechy', 61000, layer='personal'))) + '|%s' % kb.cfg_at(st.raw_layer('personal'), 'budget.estimate'))
+print('set:' + '|'.join(str(x[0]) for x in (st.set_setting('budget.estimate.rechy', 'x', layer='personal'), st.set_setting('budget.estimate.rechy', 61000, layer='personal'), st.set_setting('deploy.minIntervalHours.rm', 'abc', layer='personal'))) + '|%s|%d' % (kb.cfg_at(st.raw_layer('personal'), 'budget.estimate.rechy'), len(kb.cfg_at(st.raw_layer('personal'), 'budget.estimate'))))
 st.set_setting('budget.estimate.rechy', None, layer='personal', reset=True); print('reset:%s' % kb.cfg_at(st.raw_layer('personal'), 'budget.estimate'))
 c = dict(st.catalog()['gate.waitMinutes']); bad = st.desc_problems(dict(c, desc='Gate wait minutes (min)')) + st.desc_problems(dict(c, desc='How long a build waits in the memory gate queue (min)'))
 print('desc:%d|%s|%d' % (len(bad), ';'.join(b.split(': ', 1)[1][:20] for b in bad), len(st.meta_problems(sys.argv[1]))))
+print('learn:%s|%s|%s' % (rs['ask.envFixCycles'].get('lr'), rs['idle.graceMinutes'].get('lr', '')[:40], e.get('lr', '')[:21]))
 '@
 $mp = @(& $py -X utf8 $mpPy $k 2>&1 | ForEach-Object { "$_" })
-Expect "settings map rows: header counts its entries, an entry row edits as a number with its own description; set refuses a wrong type, writes <key>.<entry>, reset removes it ($($mp -join ' / '))" (
-  $mp -contains 'rows:True|number|60000|True|True' -and $mp -contains "set:1|0|{'rechy': 61000}" -and $mp -contains 'reset:{}')
+Expect "settings map rows: header counts its entries, an entry row edits as a number with its own description; set refuses a wrong type (a param map's too), writes the whole map with <key>.<entry>, reset back to the default drops it ($($mp -join ' / '))" (
+  $mp -contains 'rows:True|number|60000|True|True' -and $mp -contains 'set:1|0|1|61000|8' -and $mp -contains 'reset:None')
+$kr = & { . $O; $P = Get-KitSettingsEditParts ([pscustomobject]@{ rows = @([pscustomobject]@{ k = 'm.x'; n = 2; v = [pscustomobject]@{ a = 1; b = 2 } }, [pscustomobject]@{ k = 'm.x.a'; p = 'm.x'; e = 'a'; v = 1 }, [pscustomobject]@{ k = 'm.x.b'; p = 'm.x'; e = 'b'; v = 2; ds = 'B' }) }) { param($x) "$x" } @([pscustomobject]@{ key = 'm.x'; ctx = 'a' })
+  $r = @(Get-KitSettingsKeyRows $P @{ 'm.x.a' = 1 } { param($v) "$v" } { param($x) '' }); "$($r.Count)|$($r[0].hd)|$($r[0].ed)|$($r[0].val)|$($r[1].ek)|$($r[1].ed)|$($r[1].ds)|$($P.json -notmatch '"k":"m.x"')|$([bool]$P.prmK['m.x'])" }
+Expect "settings page rows: a map header is not editable and counts its entries, an entry edits as <map>.<entry>, one a learned scope row covers is not repeated, the page JSON has no header ($kr)" ("$kr" -eq '2|True|False|2 entries|m.x.b|True|B|True|False')
+Expect "settings how it's learned: a fixed key names its layer, a learned one its method, a learned map's entry its parent's ($($mp -match '^learn:'))" ($mp -contains 'learn:Fixed: set by hand (not learned); now from the kit default|Learned: p95 of measured time between th|Learned: moving averag')
 Expect "settings descriptions: a line that restates the key and a number without a raise / lower effect fail; the kit's own set passes ($($mp -match '^desc:'))" ($mp -match '^desc:3\|' -and ($mp -match '^desc:') -match '\|0$')
 # journal (moved from bossy.tests for its cap)
 $jr = & { . $O; $s = @(@{ agentId = 'a1'; label = 'build:X1' }, @{ agentId = 'a2'; label = 'build:X1' }, @{ agentId = 'a3'; label = 'review:X1' }, @{ agentId = 'a4'; label = 'test:Q1@2' }, @{ agentId = 'a5'; label = 'test:Q1' }, @{ agentId = 'a6'; label = 'test:Q1' }); (@(Get-JournalRunning $s @('a3')) | ForEach-Object agentId) -join ',' }

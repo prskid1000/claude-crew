@@ -81,10 +81,11 @@ hidden; tone-coloured text is mixed toward the foreground (WCAG AA in both theme
   Settings edit in place (owner 2026-12-01, no server): every catalog key (`kitbag.py settings dash`), facet chips (layer,
   audience, kind, class, state); a value cell opens a control row (toggle, segmented, dropdown, number + unit, duration, chips,
   text, JSON; Save, Cancel, Reset to default, save-to layer); locks, class c and secrets stay read-only with the reason; a
-  learned key shows its rule, source, window, clamp and "learning: collecting". Every row names its key and has a Description (one
-  line from the code that reads it: what it controls, what raising or lowering it or each mode does, its unit;
-  `skills/bossy/settings.desc.json`, lint STEP-META); a map is a header row (its entry count) plus one row per entry (its own line,
-  `<map>.*`), edited like a scalar as `<key>.<entry>` (owner 2026-12-02). Save signs a file with the page's token (24 h)
+  learned key shows its rule, source, window, clamp and "learning: collecting". Every row names its key; "What it does" (from the code that
+  reads it: what it controls, what raising or lowering it or each mode does, its unit; `skills/bossy/settings.desc.json`) and "How
+  it's learned" (the params.registry.json spec in words: method, source, window, range, steps, gate; else "Fixed" and its layer;
+  `kitbag_settings.py` learn_text), both checked by lint STEP-META; a map is a header row (its entry count) plus one row per entry (its own line,
+  `<map>.*`), edited like a scalar as `<key>.<entry>` (owner 2026-12-02); a new entry: `kitbag.py settings set <map>.<name> <value>`. Save signs a file with the page's token (24 h)
   into `.runtime/settings-inbox` (File System Access, asked once) or downloads it; `supervise -AutoFix` applies it (inbox, then
   `supervise.downloadsDir`), the row says pending, applied or refused: why (`kitbag_settings.py` header). No parity panel (owner 2026-11-24): parity stays internal (`kitbag.py
   parity`).

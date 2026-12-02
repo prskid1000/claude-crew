@@ -26,7 +26,7 @@ the Downloads folder (supervise.downloadsDir; no API); edits --apply checks toke
 the owner's click (via ui), deletes the file and keeps a status per key (.state edits.json, with the key); a bad file moves to
 settings-inbox/rejected with a WATCH.
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L35 catalog · L271 rows · L395 check · L451 write · L563 edits
+Sections: L35 catalog · L312 rows · L436 check · L496 write · L626 edits
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -116,7 +116,7 @@ def catalog(kit=None):
         out[key] = {'key': key, 'origin': 'param', 'base': 'number', 'default': _num(sp.get('default')), 'modes': None, 'min': lo, 'max': hi, 'unit': unit,
                     'doc': (f'owner-set ({sp.get("tier", "fixed")})' if how == 'config' else f'learned: rule {how} {rule}'.rstrip() + f'; source {sp.get("src", "-")}; '
                             f'window {_num(sp.get("win")) or PARAM_WINDOWS.get(sp.get("tier"), 90)} d ({sp.get("tier", "-")}); clamp {clamp}; a value here pins it') + (f', {unit}' if unit else ''),
-                    'group': key.split('.')[0], 'class': 'a', 'entry': {}, 'learned': how != 'config', 'needs': [], 'reads': [], 'desc': pdesc.get(key, '')}
+                    'group': key.split('.')[0], 'class': 'a', 'entry': {}, 'learned': how != 'config', 'needs': [], 'reads': [], 'desc': pdesc.get(key, ''), 'spec': sp}
     ex = load_json(osp.join(kit, EXAMPLE_JSON))[0] or {}
     docs, maps, skip = ex.get('_doc') or {}, set(fr.get('maps') or []), set(fr.get('skip') or [])
 
@@ -133,10 +133,12 @@ def catalog(kit=None):
                 doc = config_doc(key, docs, rd)
                 out[key] = {'key': key, 'origin': 'config', 'base': _base(v), 'default': None if _placeholder(v) else v, 'example': v if _placeholder(v) else None,
                             'modes': None, 'min': None, 'max': None, 'unit': '', 'doc': doc, 'group': key.split('.')[0], 'class': 'a',
-                            'entry': {}, 'needs': [], 'reads': [], 'desc': (out.get(key) or {}).get('desc') or doc or pdesc.get(key, '')}
+                            'entry': {}, 'needs': [], 'reads': [], 'desc': (out.get(key) or {}).get('desc') or doc or pdesc.get(key, ''),
+                            **{x: out[key][x] for x in ('spec', 'learned') if x in (out.get(key) or {})}}   # a map over a param keeps its learning
     walk(ex, '', '')
     for c in out.values():   # the desc file wins (written from the code that reads it); else a step's doc
         c['desc'] = pdesc.get(c['key']) or c.get('desc') or c['entry'].get('desc') or c['doc']
+        c['desc_own'] = bool(pdesc.get(c['key']) or c['entry'].get('desc'))   # a doc fallback is no description (lint)
         if c['base'] == 'map':
             c['desc_entry'] = pdesc.get(c['key'] + '.*', '')
     return out
@@ -198,16 +200,55 @@ def desc_problems(c):
     raising or lowering it does; a map says what one entry does ({entry} in its <map>.* line)."""
     key, d = c['key'], str(c.get('desc') or '').strip()
     where = f'{DESC_JSON} desc'
-    if not d:
+    if not d or not c.get('desc_own', True):
         return [f'{key}: no description: one line, what it does and its unit ({where})']
+    if len(d) > 200:
+        return [f'{key}: description over 200 chars: one line ({where})']
     kw = {w.lower() for w in re.findall(r'[A-Z]?[a-z]+|\d+', key)}
     own = [w for w in re.findall(r'[a-z]+', re.sub(r'\([^)]*\)\s*$', '', d.lower())) if w not in kw and w not in DESC_STOP]
     out = [f'{key}: description "{d[:60]}" only restates the key: say what it controls ({where})'] if len(own) < 4 else []
     if c['base'] == 'number' and not re.search(r'(?i)\b(higher|lower|more|fewer|less|longer|shorter|raise|larger|smaller)\b|\b0 (=|means|turns|is)', d):
         out.append(f'{key}: a number\'s description says what raising or lowering it does ({where})')
+    if not learn_text(c):
+        out.append(f'{key}: no "How it\'s learned" line: its {PARAMS_JSON} spec needs how quantile|peak|ewma|aimd and src {"|".join(LEARN_SRC)}')
     if c['base'] == 'map' and '{entry}' not in str(c.get('desc_entry') or ''):
         out.append(f'{key}: a map needs "{key}.*": what one entry does, with {{entry}} ({where})')
     return out
+
+
+LEARN_SRC = {'elapsed': 'measured run times (a timeout counts as too short)', 'gap': 'measured time between the events it paces',
+             'age': 'the age of the oldest record a read needed', 'peak': 'measured peak sizes', 'count': 'counted amounts',
+             'share': 'measured shares', 'spend': 'tokens actually spent'}
+LAYER_WORDS = {'default': 'the kit default', 'personal': 'your personal layer', 'machine': 'this machine\'s layer', 'org': 'the org layer'}
+
+
+def learn_text(c, layer='default'):
+    """The "How it's learned" line (owner 2026-12-02), in plain words from the params.registry.json spec and the learner (lib.ps1
+    Get-KitParamRec, Invoke-ParamLearn); a fixed setting names the layer that sets it. '' = a spec the learner cannot read."""
+    sp = c.get('spec') or {}
+    if not c.get('learned') or sp.get('how') == 'config':
+        return f'Fixed: set by hand (not learned); now from {LAYER_WORDS.get(layer, layer)}'
+    how, src, n = sp.get('how'), sp.get('src'), lambda x, d: _num(sp.get(x, d))
+    q, k, d, unit = n('q', .95), n('k', 1.5), _num(sp.get('default')) or 0, sp.get('unit', '')
+    if src not in LEARN_SRC or how not in ('quantile', 'peak', 'ewma', 'aimd'):
+        return ''
+    safe_up = sp.get('safe', 'up') != 'down'
+    method = {'quantile': f'p{_num(round(100 * q))} of {LEARN_SRC[src]} × {k}' + (f' (p90 × {_num(2 * k)} under {round(5 / (1 - q))} samples)' if q > .9 else ''),
+              'peak': f'p95 of {LEARN_SRC[src]} (7-day half-life) × {k}; an out-of-memory sets at least 1.2 × that peak',
+              'ewma': f'moving average of {LEARN_SRC[src]} + {k} × their spread',
+              'aimd': f'+10% after {n("min", 5)} failure-free runs; a failure {"doubles" if safe_up else "halves"} it'}[how]
+    win = n('win', PARAM_WINDOWS.get(sp.get('tier'), 90))
+    top = n('ceil', 0) or (min(100, 4 * d) if unit == '%' else 1 if d <= 1 and (unit in ('ratio', 'share') or src == 'share') else 4 * d)
+    top = min(top, n('cap', top)) if sp.get('cap') else top
+    lo = n('floor', 0) or _num(round(d / 4, 3))
+    up, down = _num(round(100 * n('up', .25))), _num(round(100 * min(.1, n('down', .1))))
+    rng = f'never below {lo} or above {_num(top)}{" (owner cap)" if sp.get("cap") else ""} {unit}'.rstrip() if d else 'never below ¼ or above 4 × its default'
+    return '; '.join(x for x in (
+        f'Learned: {method}', ('' if how == 'aimd' else 'grows when they grow, shrinks when they drop; ') + rng,
+        f'last {win} d, {n("min", 5)}+ samples' + (', shrinks only on a full window' if sp.get('tier') == 'structural' else ''),
+        f'{"+" if safe_up else "−"}{up}% / {"−" if safe_up else "+"}{down}% a day at most; a failure {"raises" if safe_up else "lowers"} it at once',
+        'shadow until within 20% of actual (10+ checks)' if sp.get('gate') == 'accuracy' else '',
+        'used after the shadow days at confidence 0.5+; over 2 × default needs the owner') if x)
 
 
 def meta_problems(kit):
@@ -361,7 +402,7 @@ def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
         out.append({'key': key, 'value': ('(set)' if value not in (None, '') else '') if secret else value, 'default': c['default'], 'example': c.get('example'),
                     'source': src, 'layer': layer, 'layers': _sets(key, ly, c['entry'].get('alias')) or ['default'], 'class': cls, 'group': c['group'],
                     'origin': c['origin'], 'base': c['base'], 'modes': c['modes'], 'min': c['min'], 'max': c['max'], 'unit': c['unit'],
-                    'audience': aud, 'kind': knd, 'state': state, 'control': ctl, 'doc': c['doc'], 'desc': c['desc'], 'desc_entry': c.get('desc_entry', ''), 'off': (c['entry'].get('off') or {}).get('say', ''),
+                    'audience': aud, 'kind': knd, 'state': state, 'control': ctl, 'doc': c['doc'], 'desc': c['desc'], 'desc_entry': c.get('desc_entry', ''), 'learn': learn_text(c, layer), 'off': (c['entry'].get('off') or {}).get('say', ''),
                     'locked': lock or ('class c (fixed)' if cls == 'c' else 'a secret: never shown or written here' if secret else ''), 'secret': secret,
                     'target': layer if layer in ('personal', 'machine') else 'machine' if aud == 'machine' else 'personal',
                     'last': last.get(key), 'needs': c['needs'], 'reads': c['reads'], 'dup': dup.get(key)})
@@ -399,14 +440,18 @@ def check_value(key, value, decision='', via='cli', layer='machine'):
     c, me = cat.get(key), map_entry(key, cat)
     if me:   # one entry of a map: the map's checks, then the entry's own type (its default's, else a sibling's)
         bad = check_value(me[0], None, decision, via, layer)
+        if not bad and layer != 'org' and (lock := (org_config().get('_locks') or {}).get(key)) is not None:
+            bad = f'{key}: locked by the org ({lock}; org/kit.org.json _locks)'
         if bad or value is None or SECRET.search(key):
             return bad or (f'{key}: a secret: never written here' if SECRET.search(key) else '')
         m, path = cat[me[0]]['default'] or cfg_at(resolve_config(config_layers(KIT_DIR)), me[0]) or {}, me[1].split('.')
         up = _at(m, path[:-1])   # a nested entry: its own map
         like = _at(m, path) if _at(m, path) is not None else next(iter(up.values()), None) if isinstance(up, dict) and up else None
+        like = 0 if like is None and cat[me[0]].get('spec') else like   # a map over a param (deploy.minIntervalHours.<env>): a number
         if like is not None and _base(value) != _base(like):
             return f'{key}: {json.dumps(value)[:60]} is a {_base(value)}, its entries take a {_base(like)}'
-        return f'{key}: {value} is below 0' if _base(value) == 'number' and isinstance(like, (int, float)) and like >= 0 and value < 0 else ''
+        num = _base(value) == 'number'
+        return f'{key}: {value} is not a number >= 0' if num and (value != value or (isinstance(like, (int, float)) and like >= 0 and value < 0)) else ''
     if not c:
         return f'{key}: not a setting (kitbag.py settings list; {STEPS_JSON}, {PARAMS_JSON}, {EXAMPLE_JSON})'
     e = c['entry']
@@ -469,6 +514,9 @@ def write_key(path, dotted, value, remove=False, backup=True):
         old = cur.get(parts[-1])
         if remove:
             cur.pop(parts[-1], None)
+            for i in range(len(parts) - 1, 0, -1):   # no empty parent left behind: it would read as "set"
+                if _at(data, parts[:i]) == {}:
+                    _at(data, parts[:i - 1]).pop(parts[i - 1]) if i > 1 else data.pop(parts[0])
         else:
             cur[parts[-1]] = value
         if osp.isfile(path) and backup:
@@ -546,6 +594,21 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
         old = m.get(key)
         m = {k: v for k, v in m.items() if k != key} if reset else {**m, key: value}
         write_key(path, f'steps.{"byKind" if kind else "byRepo"}.{kind or repo}', m, backup=layer != 'org')
+    elif (me := map_entry(key)) and isinstance(dm := catalog()[me[0]]['default'], dict) and dm:
+        # readers take the whole map from the layers (no kit default merged): a layer never holds a partial map
+        others = [c for n, c in config_layers(KIT_DIR) if n != layer and cfg_at(c, me[0]) is not None]
+        mine = cfg_at(raw_layer(layer), me[0])
+        full = json.loads(json.dumps(mine if isinstance(mine, dict) else {} if others else dm))
+        path_e = me[1].split('.')
+        node = _at(full, path_e[:-1])
+        if not isinstance(node, dict):
+            return 1, f'{key}: {".".join(path_e[:-1])} is not a map in {me[0]}', None
+        old, de = node.get(path_e[-1]), _at(dm, path_e)
+        if reset and (de is None or others):
+            node.pop(path_e[-1], None)
+        else:
+            node[path_e[-1]] = de if reset else value
+        write_key(path, me[0], full, remove=(full == dm and not others) or full == {}, backup=layer != 'org')
     else:
         old = write_key(path, key, value, remove=reset, backup=layer != 'org')
     who = 'owner-ui' if via == 'ui' else (os.environ.get('KIT_AGENT') or 'cli')
@@ -701,7 +764,7 @@ def dash_payload(now=None):
         row = {'k': r['key'], 'v': r['value'], 'd': r['default'], **{k: v for k, v in (
             ('ly', r['layer']), ('lys', r['layers']), ('c', r['class']), ('a', r['audience']), ('kd', r['kind']), ('s', r['state']), ('ct', r['control']),
             ('b', r['base']), ('m', r['modes']), ('mn', r['min']), ('mx', r['max']), ('u', r['unit']), ('lk', r['locked']), ('t', r['target']),
-            ('doc', (r['doc'] or '')[:200]), ('ds', r['desc']), ('rule', _rule(sp)), ('lt', (r['last'] or {}).get('at'))) if v not in (None, '', [])}}
+            ('doc', (r['doc'] or '')[:200]), ('ds', r['desc']), ('lr', r['learn']), ('rule', _rule(sp)), ('lt', (r['last'] or {}).get('at'))) if v not in (None, '', [])}}
         rs.append(row)
         if r['base'] == 'map' and not r['secret']:   # owner 2026-12-02: a map = a header row (its entry count) + one editable row per entry
             ents = map_rows(row, ly, last, r['desc_entry'])
@@ -716,7 +779,7 @@ def map_rows(row, ly, last=None, desc_entry=''):
     value through the layers, its default entry, the layer that sets it, a control for its type; the map's facets and lock."""
     key = row['k']
     last = last if last is not None else last_changes()
-    week, out = changed_since(7, last), []
+    week, out, org_locks = changed_since(7, last), [], dict(ly).get('org', {}).get('_locks') or {}
 
     def walk(path, d, v):   # a nested map (budget.defaults.<tool>.tokens): one row per leaf
         d, v = d if isinstance(d, dict) else {}, v if isinstance(v, dict) else {}
@@ -729,11 +792,14 @@ def map_rows(row, ly, last=None, desc_entry=''):
             b = _base(val if val is not None else de)
             ct = {'number': 'number', 'boolean': 'toggle', 'string': 'text'}.get(b) or \
                 ('chips' if b == 'list' and not any(isinstance(x, (dict, list)) for x in val or []) else 'json')
-            lk = row.get('lk') or ('its name has a dot: edit the map in the layer file' if any('.' in x for x in p) else '')
             k = f'{key}.{".".join(p)}'
+            lk = row.get('lk') or (org_locks.get(k) and f'locked by the org ({org_locks[k]})') or ('its name has a dot: edit the map in the layer file' if any('.' in x for x in p) else '')
+            if SECRET.search(k):   # a secret entry: never shown
+                val, de, lk = ('(set)' if val not in (None, '') else ''), None, 'a secret: never shown or written here'
             st = [s for s in row.get('s') or [] if s not in ('changed', 'week')] + (['changed'] if sets else []) + (['week'] if k in week else [])
             out.append({'k': k, 'p': key, 'e': ' · '.join(p), 'v': val, 'd': de, 'b': b, 'ct': ct, 'ly': sets[-1] if sets else 'default', 'lys': sets or ['default'],
-                        **{x: row[x] for x in ('c', 'a', 'kd', 't', 'ds', 'u') if x in row}, **{x: y for x, y in (('ds', desc_entry.replace('{entry}', ' · '.join(p))), ('s', st), ('lk', lk), ('lt', (last.get(k) or {}).get('at'))) if y}})
+                        **{x: row[x] for x in ('c', 'a', 'kd', 't', 'ds', 'u') if x in row}, **{x: y for x, y in (('ds', desc_entry.replace('{entry}', ' · '.join(p))), ('lr', row.get('lr') if str(row.get('lr')).startswith('Learned')
+                                                 else f'Fixed: set by hand (not learned); now from {LAYER_WORDS[sets[-1] if sets else "default"]}'), ('s', st), ('lk', lk), ('lt', (last.get(k) or {}).get('at'))) if y}})
     walk([], row.get('d'), row.get('v'))
     return out
 
