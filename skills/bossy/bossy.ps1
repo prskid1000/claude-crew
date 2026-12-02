@@ -37,9 +37,9 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   backup-local -Out <file> | restore-local -In <file>   local files + .state in one encrypted zip (usage: adapters/setup-check.ps1 header)
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
-Sections: L45 init · L56 board · L273 budget · L303 launch · L548 recover · L637 pause · L648 resume · L715 program · L743 param ·
-  L749 track · L1144 supervise · L1495 report · L1575 audit · L1635 storage · L1639 bugbrief · L1641 cleanup · L1728 learn ·
-  L1757 decide · L1923 health · L2000 setup
+Sections: L45 init · L56 board · L266 budget · L296 launch · L541 recover · L630 pause · L641 resume · L708 program · L736 param ·
+  L742 track · L1137 supervise · L1489 report · L1569 audit · L1629 storage · L1633 bugbrief · L1635 cleanup · L1722 learn ·
+  L1751 decide · L1917 health · L1994 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -105,14 +105,7 @@ function Warnings($me, $act) {
   }
 }
 function Print($act) {
-  if (-not $act) { 'board: no other active agents'; return }
-  'board (active agents):'
-  # owner 2026-11-25: '<role>-<topic> · <plain words> (<id>)' per run and agent, one normaliser call
-  Register-KitShownNames (@($act | Group-Object { "$($_.run)" } | Where-Object Name | ForEach-Object { , (Get-KitRunShownRow $_.Name (Get-KitBoardRunTopic $_.Group)) }) + @($act | ForEach-Object { , @('agent', "$($_.agent)", ("$($_.area)".Trim() -replace '^(?i)area-'), "$($_.type)".ToLower()) }))
-  foreach ($g in @($act | Group-Object { "$($_.run)" } | Sort-Object Name)) { if ($g.Name) { $rt = Get-KitRunTitle $g.Name (Get-KitBoardRunTopic $g.Group); "  run $rt$(if ($rt -ne $g.Name) { " ($($g.Name))" })" }
-  $g.Group | Sort-Object agent | ForEach-Object { $task = "$($_.items)"; $cl = (@($_.worktrees | Where-Object { $_ } | ForEach-Object { Split-Path "$_" -Leaf }) -join ',')
-    $al = Get-KitAgentLabel ([pscustomobject]@{ n = $_.agent; ar = $_.area; sub = $_.type }); if (($al -replace ' · .*$') -ne "$($_.agent)") { $al = "$al ($($_.agent))" }
-    '    {0,-24} {1,-8} {2,-30} {3,-22} {4} | beat {5}{6}' -f $al, "$(if ($_.holderPid) { "s$($_.holderPid)" })", $task.Substring(0, [math]::Min(30, $task.Length)), $cl.Substring(0, [math]::Min(22, $cl.Length)), $_.status, ([datetime]$_.beat).ToString('HH:mm'), $(if ($_.budget) { " | spend $([int]($_.spend / 1000))k/$([int]($_.budget / 1000))k" }) } }
+  Show-KitBoardRows $act
 }
 
 switch ($Action) {
@@ -155,7 +148,7 @@ switch ($Action) {
     }
     $me = [ordered]@{ agent = $Agent; type = $(if ($Type) { $Type } else { "$env:CLAUDE_AGENT_TYPE" }); session = $tok; run = $Run; subject = $Subject; area = $Area; items = (@($Items) -join ','); worktrees = @(Split-KitList $Worktrees); contracts = $Contracts
                       status = 'working'; joined = $joined; beat = (Get-KitStamp stored $now); pid = $PID; pidStart = (Get-KitPidStart $PID) } + (Get-KitHolder)
-    $bg = Get-KitBudget -Tool $Tool -Model $Model -Role $me.type; $me += [ordered]@{ tool = $bg.tool; model = $bg.model; budget = $bg.budget; handoff = $bg.handoff; capBy = $bg.capBy; spend = 0 }
+    $bg = Get-KitBudget -Tool $Tool -Model $Model -Role $me.type; $me += [ordered]@{ tool = $bg.tool; model = $bg.model; budget = $bg.budget; handoff = $bg.handoff; capBy = $bg.capBy; spend = $null }
     $mf = Join-Path $dir "$tok.json"; Invoke-KitLocked $mf { Write-KitState $mf $me }
     $ho = @(Get-KitHandoffs 1e6 $tok | Where-Object { ($_.agent -eq $Agent -and "$($_.run)" -eq "$Run") -or ("$($_.run)" -ne "$Run" -and (Test-KitRunLineage $_ ([pscustomobject]$me))) -or (Test-KitAreaHeir $_ ([pscustomobject]$me)) } | Sort-Object { [datetime]$_.beat } -Descending)[0]
     if ($ho) { Update-BoardEntry $ho.file { param($x) $x | Add-Member -Force NoteProperty continuedBy $tok; $x }; "CONTINUE: the previous $($ho.agent) ($($ho.run)) handed off at its budget: read its resume brief $($ho.handoffBrief) first" }
@@ -1448,6 +1441,7 @@ Phase 'retro'; if (-not $runTotal -and -not $wfOpen -and -not $pausedRuns.Count)
   $due = Get-KitRetroDue -RunFinished:([bool]$finished)
   if ($due) { Flag 'ACT' "retro due: $due, $finished dev/QA run(s) finished or stopped since, no workflow running" "E10, no owner ask: Workflow({ scriptPath: '$($KitConf.Kit -replace '\\', '/')/workflows/tidy.js', args: { kitDir: '$($KitConf.Kit -replace '\\', '/')'$(Get-KitModelArg) } })" }
 }
+Update-KitBoardSpend $active $board
 foreach ($e in $active | Where-Object { $_.budget -and $_.spend -ge $_.handoff }) { Flag 'WATCH' "$($e.agent) ($($e.run)) past its handoff point: $($e.spend) of $($e.budget) tokens" 'It hands off at its next beat; silent 20 min -> stop it, continue fresh (bossy.ps1 recover).' @{ kind = 'BUDGET'; who = "$($e.agent) ($($e.run))"; problem = "past its handoff point: $($e.spend) of $($e.budget) tokens" } }
 # a handoff a live workflow restarts itself (buildy / testy HANDOFFS loop) is never the coordinator's too
 foreach ($h in Get-KitHandoffs 24 -Close:$AutoFix | Where-Object { ($now - [datetime]$_.beat).TotalMinutes -ge 15 -and -not (Test-KitHandoffByWorkflow $_) }) { Flag 'ACT' "HANDOFF $($h.agent) ($($h.run)) $([int]($now - [datetime]$h.beat).TotalMinutes) min ago, no fresh agent yet" "Spawn a fresh $(if ($h.type) { $h.type } else { 'agent' }) (-Agent $($h.agent) -Run $($h.run) in its prompt): continue from $($h.handoffBrief)" @{ kind = 'HANDOFF'; who = "$($h.agent) ($($h.run))"; age = "$([int]($now - [datetime]$h.beat).TotalMinutes) min"; problem = 'handed off, no fresh agent yet' } }

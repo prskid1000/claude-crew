@@ -10,7 +10,7 @@ Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
 Sections: L16 outcomes · L128 summary · L298 patterns · L335 rules · L478 retro due · L489 tidy · L612 collisions ·
-  L630 decisions · L680 run end · L739 decision loops · L888 params · L926 ci tasks
+  L630 decisions · L680 run end · L739 decision loops · L888 params · L926 ci tasks · L991 qa
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -193,7 +193,7 @@ function Format-KitDeliveryHtml($S, $UP, $More = @(), [string]$Blocks = '', $Clo
   $pc = { param($v) if ($null -eq $v) { '—' } else { "$v<small>%</small>" } }
   # KPI tiles: the value and its base once (owner 2026-11-19: no sparklines; the weekly trend is read in a retro)
   # each tile names its sample (n); under 5 it is greyed: too few to read (owner 2026-11-26)
-  $tile = { param($label, $v, [string]$u, $sub, [int]$n) @{ v = $(if ($null -ne $v) { & $n1 $v } else { '—' }); u = $(if ($null -ne $v) { $u }); l = "$label · n $n"; t = $(if ($n -lt 5) { 'few' })
+  $tile = { param($label, $v, [string]$u, $sub, [int]$n, [string]$shown = '') @{ v = $(if ($null -ne $v) { & $n1 $v } else { '—' }); u = $(if ($null -ne $v) { $u }); l = $(if ($shown) { $shown } else { "$label · n $n" }); t = $(if ($n -lt 5) { 'few' })
       tip = "${label}: $sub$(if ($S.kpiSince) { "; tasks started since the stats reset ($(([datetime]$S.kpiSince).ToString('MM-dd HH:mm')))" })$(if ($n -lt 5) { "; n $n is under 5: too few to read" })" } }
   $k = $S.kpi
   # came back, by reason (owner 2026-11-26: the split lives in this tile and the outcomes group line, no new section)
@@ -201,7 +201,7 @@ function Format-KitDeliveryHtml($S, $UP, $More = @(), [string]$Blocks = '', $Clo
   $wyOf = { param($ts) "own QA checks failed $(& $wyN 'qa' $ts) · reopened (MRs after promoted) $(& $wyN 'reopened' $ts)$(if ($nr = & $wyN '' $ts) { " · reason not recorded $nr" })" }
   $wySplit = & $wyOf $S.tasks   # the outcomes group line: every task in the window; the tile: its own sample
   $wyTile = if ($S.kpiSince) { & $wyOf @($S.tasks | Where-Object { $_.startAt -and ([datetimeoffset]$_.startAt).LocalDateTime -ge $S.kpiSince }) } else { $wySplit }
-  $kt = @((& $tile 'QA first pass' $k.first '%' "$($k.firstOf) tasks QA'd clean on the first run" $k.firstN), (& $tile 'came back' $k.back '%' "$($k.backOf) tasks: $wyTile (a [Bug] under a task never counts)" $k.backN),
+  $kt = @((& $tile 'QA first pass' $k.first '%' "$($k.firstOf) tasks QA'd clean on the first run" $k.firstN), (& $tile 'came back' $k.back '%' "$($k.backOf) tasks: $wyTile (a [Bug] under a task never counts)" $k.backN "came back · $("$($k.backOf)" -replace '/', ' of ') $(if ($S.kpiSince) { 'started since reset' } else { 'tasks' })"),   # three "came back" figures, each with its base (tile: tasks of its sample; Delivery: events per day; Outcomes: tasks in the window)
     (& $tile 'median fix rounds' $k.rounds '' "over $($k.roundsOf) tasks with recorded rounds (a wave report, or the goals doc's Rounds table for an agent outside a workflow)" $k.roundsOf), (& $tile 'agent start to promoted, p50' $k.start ' h' "over $($k.startOf) promoted tasks (start: the first build run naming the task, else its first MR)" $k.startOf),
     (& $tile 'first MR to promoted, p50' $k.hours ' h' "over $($k.hoursOf) promoted tasks (first MR: the task's first track add)" $k.hoursOf), (& $tile 'tasks with 1 MR to promoted, p50' $k.one ' h' "first MR to promoted over $($k.oneOf) tasks with one MR" $k.oneOf),
     (& $tile 'tasks with 2+ MRs to promoted, p50' $k.multi ' h' "first MR to promoted over $($k.multiOf) tasks with 2+ MRs" $k.multiOf))
@@ -259,9 +259,9 @@ function Format-KitDeliveryHtml($S, $UP, $More = @(), [string]$Blocks = '', $Clo
     # a group line: its 2-4 most useful facts over the map's days (owner 2026-11-25)
     $mrTx = @($repoRows | Where-Object { [int]$_.t } | Sort-Object { -[int]$_.t }, n | ForEach-Object { "$($_.n) $($_.t)" })
     $ckLine = if (@($Clock | Where-Object { $_ }).Count) { Get-KitTaskClockLine $Clock }
-    $dlEx = "$($mrs.Count) MRs merged$(if ($mrTx.Count) { " ($($mrTx -join ' · '))" }) · $($sumRows[0].t) tasks closed · $($sumRows[1].t) came back$(if ($ckLine) { " · $ckLine" })"
+    $dlEx = "$($mrs.Count) MRs merged$(if ($mrTx.Count) { " ($($mrTx -join ' · '))" }) · $($sumRows[0].t) tasks closed · $($sumRows[1].t) came-back events in $nd d$(if ($ckLine) { " · $ckLine" })"
     $obN = { param([string[]]$ks) @($S.tasks | Where-Object { $_.bucket -in $ks }).Count }
-    $obEx = "passed $(& $obN 'r0', 'r1', 'r2', 'r3', 'rna') · came back $(& $obN 'back')$(if (& $obN 'back') { " ($wySplit)" }) · not tested yet $(& $obN 'wait')$(if ($null -ne $S.kpi.first) { " · QA first pass $($S.kpi.first)%" })"
+    $obEx = "passed $(& $obN 'r0', 'r1', 'r2', 'r3', 'rna') · came back $(& $obN 'back') of $(@($S.tasks).Count) tasks$(if (& $obN 'back') { " ($wySplit)" }) · not tested yet $(& $obN 'wait')$(if ($null -ne $S.kpi.first) { " · QA first pass $($S.kpi.first)%" })"
     # test checks join the outcome group (owner 2026-11-26): their header's line after the outcomes', their rows under it
     $qaH = @($More | Where-Object { $_ -and $_.g -eq 'qa' -and $_.hd })[0]; $More = @($More | Where-Object { $_ -and -not ($_.g -eq 'qa' -and $_.hd) })
     $grp = { param([string]$g, [string]$hd, $cn, [string]$ex = '') @{ hd = $hd; g = $g; cn = $cn; ex = $ex } }
@@ -988,3 +988,20 @@ function Get-KitPlannedAreas([string]$TaskId, $Since, [switch]$Merged) {
         if (@("$($pa.items)" -split '[,\s]+' | ForEach-Object { NormTask $_ }) -contains $TaskId -and -not $script:planDone["$($pa.id)|$TaskId"] -and -not (& $areaGone $pr "$($pa.id)")) { "$($pa.id)" }
       } }) | Select-Object -Unique
 }
+# ---- qa: checks per day from the QA runs' results.json (7 days): PASS / FAIL / NOT_TESTED / OUT_OF_SCOPE, NOT_TESTED causes, runs per day
+$script:KitQaCauses = 'env-data', 'phone-only', 'tool-down', 'no-mail-sandbox', 'undeployed'   # testy.js CHECKS_SCHEMA cause; anything else: other
+function Get-KitQaDays([datetime]$Now = (Get-Date), [int]$Days = 7, [datetime]$StatsFrom = [datetime]::MinValue) {   # StatsFrom: Get-KitStatsCutoff
+  $from = $Now.Date.AddDays(1 - $Days); if ($StatsFrom -gt $from) { $from = $StatsFrom } $byDay = [ordered]@{}; foreach ($i in ($Days - 1)..0) { $byDay[$Now.Date.AddDays(-$i).ToString('yyyy-MM-dd')] = [ordered]@{} }
+  $causes = [ordered]@{}; foreach ($c in @($script:KitQaCauses) + 'other') { $causes[$c] = 0 }
+  # <qa-runs>/<run>/<item>/results.json, dated by its own at (a retest rewrites it), else its last write (a copy or touch moves the mtime)
+  foreach ($f in @(Get-ChildItem (Get-KitPath qa-runs) -Filter 'results.json' -File -Recurse -Depth 2 -ErrorAction SilentlyContinue | Where-Object LastWriteTime -ge $from)) {
+    $res = try { Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json -DateKind String } catch { continue }; $rt = $f.LastWriteTime; if ($res.at) { try { $rt = ([datetimeoffset]"$($res.at)").LocalDateTime } catch { } }
+    if ($rt -lt $from) { continue }; $dk = $rt.ToString('yyyy-MM-dd'); $run = Split-Path (Split-Path $f.DirectoryName) -Leaf
+    if (-not $byDay.Contains($dk)) { continue }; if (-not $byDay[$dk].Contains($run)) { $byDay[$dk][$run] = [ordered]@{ run = $run; items = 0; pass = 0; fail = 0; nt = 0; oos = 0 } }
+    $r = $byDay[$dk][$run]; $r.items++
+    foreach ($c in @($res.checks | Where-Object { $_ })) { switch ("$($c.result)") { { $_ -like 'PASS*' } { $r.pass++ } 'FAIL' { $r.fail++ } 'OUT_OF_SCOPE' { $r.oos++ }
+        'NOT_TESTED' { $r.nt++; $causes[$(if ("$($c.cause)" -in $script:KitQaCauses) { "$($c.cause)" } else { 'other' })]++ } } } }
+  $sum = { param($rs, [string]$k) [int](@($rs | ForEach-Object { $_[$k] }) + 0 | Measure-Object -Sum).Sum }
+  [pscustomobject]@{ days = @($byDay.Keys | ForEach-Object { $rs = @($byDay[$_].Values); [pscustomobject]@{ day = $_; pass = (& $sum $rs pass); fail = (& $sum $rs fail); nt = (& $sum $rs nt); oos = (& $sum $rs oos); runs = @($rs | ForEach-Object { [pscustomobject]$_ }) } }); causes = [pscustomobject]$causes }
+}
+

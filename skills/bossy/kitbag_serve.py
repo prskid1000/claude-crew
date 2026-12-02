@@ -14,7 +14,7 @@ check (a POST body is the page's signed edits doc: kitbag_settings.py check_edit
 dashboard.md "Local server"; /api/live: the Live section's rows from the state files, no sweep; /api/sweep: Refresh now). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port,
 started, key} (key: stop only; the port is reused on restart).
 Exit codes: 0 ok · 1 down or refused · 2 usage error.
-Sections: L22 core · L98 routes · L240 lifecycle
+Sections: L22 core · L98 routes · L295 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -156,6 +156,50 @@ def _age_s(stamp, now):
         return None
 
 
+def _mtime_age(path, now):
+    try:
+        return max(0, int(now - osp.getmtime(path))) if path else None
+    except OSError:
+        return None
+
+
+def _usage_running():
+    """The last usage pass (budget -Usage result, next to the usage cache) -> (its stamp, {run name | workflow id: run name} of the
+    runs it saw running); (None, {}) when there is none yet."""
+    try:
+        with open(osp.splitext(kit_path('usage-cache'))[0] + '.result.json', encoding='utf-8-sig') as fh:
+            u = json.load(fh)
+    except (OSError, ValueError, TypeError):
+        return None, {}
+    live = {}
+    for r in (u.get('runs') or []) if isinstance(u, dict) else []:
+        if isinstance(r, dict) and r.get('status') == 'running':
+            for k in [r.get('run'), r.get('id')] + list(r.get('ids') or []):
+                if k:
+                    live[str(k)] = str(r.get('run') or r.get('id'))
+    return (u.get('at') if isinstance(u, dict) else None), live
+
+
+def _open_runs(now):
+    """Open runs: one row per run that is running. A launch record (has a script; args-* and script-less stubs are none) counts when
+    the last usage pass saw its run running (a wf_ id shows as its run name) or it is not completed and newer than that pass; no
+    usage pass yet: not completed and touched in the last 24 h. No record carries an end, so 'not completed' alone kept ended runs."""
+    at, live = _usage_running()
+    seen, rows = _age_s(at, now), {}
+    for n, d in _jsons('launches'):
+        if not d.get('script') or n.startswith('args-'):
+            continue
+        key, age = str(d.get('run') or d.get('runId') or n), _age_s(d.get('updated') or d.get('at'), now)
+        if seen is None:
+            ok = not d.get('completed') and age in range(24 * 3600)
+        else:
+            ok = key in live or (not d.get('completed') and age is not None and age < seen)
+        row = {'run': live.get(key, key), 'script': osp.basename(str(d.get('script'))), 'age': _age_s(d.get('at'), now), 'spent': d.get('spent'), 'cap': d.get('cap')}
+        if ok and (row['run'] not in rows or (row['age'] or 0) < (rows[row['run']]['age'] or 0)):
+            rows[row['run']] = row
+    return sorted(rows.values(), key=lambda r: r['age'] or 0)
+
+
 _LIVE = {'at': 0.0, 'data': None}
 
 
@@ -176,19 +220,30 @@ def live_data(now=None):
     if _LIVE['data'] is not None and now - _LIVE['at'] < ttl:
         return _LIVE['data']
     cut = 60 * float(kit_param('idle.graceMinutes') or 30)
-    ag = [{k: d.get(k) for k in ('agent', 'type', 'run', 'area', 'status', 'spend', 'budget')} | {'beatAge': _age_s(d.get('beat'), now)}
-          for _, d in _jsons('board') if d.get('status') != 'left' and (_age_s(d.get('beat'), now) or 0) < 24 * 3600]
-    # live only: a workflow launch record (has a script; args-* and script-less stubs are none), not completed, touched in the last 24 h
-    # (no readable time = not live); one row per run
-    runs = list({r['run']: r for r in sorted((
-        {'run': d.get('run') or d.get('runId') or n, 'script': osp.basename(str(d.get('script'))), 'age': _age_s(d.get('at'), now), 'spent': d.get('spent'), 'cap': d.get('cap')}
-        for n, d in _jsons('launches') if d.get('script') and not n.startswith('args-') and not d.get('completed')
-        and _age_s(d.get('updated') or d.get('at'), now) in range(24 * 3600)), key=lambda r: -(r['age'] or 0))}.values())
+
+    def quiet(d):   # seconds since its last sign of life: the beat or its transcript's last write (an agent works on between beats)
+        ages = [a for a in (_age_s(d.get('beat'), now), _mtime_age(d.get('transcript'), now)) if a is not None]
+        return min(ages) if ages else None
+    # a row with no sign of life for idle.graceMinutes stays, marked stale (its lease is released by then); no spend yet: null, never 0
+    ag = [{k: d.get(k) for k in ('agent', 'type', 'run', 'area', 'status', 'spend', 'budget', 'handoff')}
+          | {'beatAge': _age_s(d.get('beat'), now), 'stale': (quiet(d) or 0) >= cut}
+          for _, d in _jsons('board') if d.get('status') != 'left' and d.get('beat') and (_age_s(d.get('beat'), now) or 0) < 24 * 3600]
+    runs = _open_runs(now)
     decs = [{'id': d.get('id') or n, 'gate': d.get('gate'), 'item': d.get('item'), 'agent': d.get('agent'), 'question': str(d.get('question') or '')[:200],
              'age': _age_s(d.get('at'), now)} for n, d in _jsons('decisions') if d.get('status') not in ('answered', 'withdrawn', 'superseded', 'closed')]
     seats = [{'seat': d.get('lease') or d.get('agent') or n, 'kind': d.get('kind'), 'age': _age_s(d.get('since'), now)} for n, d in _jsons('qa-seats', 'seats')]
-    deps = [{'name': n, 'left': len(d.get('left') or []), 'done': len(d.get('done') or []), 'age': _age_s(d.get('startedAt'), now)}
-            for n, d in _jsons('deploys') if d.get('left')]
+    # in progress = a deploy run's marker (running-<env>, removed when it ends) or a schedule item a pipeline started (status running),
+    # begun in the last 6 h (an abandoned schedule keeps "running" for days); a pending item is a plan; the tracker's inTest paging
+    # cursor (intest-cursor-*: left = tasks to page through) is no deploy
+    deps, fresh = [], range(6 * 3600)
+    for n, d in _jsons('deploys'):
+        if n.startswith('running-') and _age_s(d.get('start'), now) in fresh:
+            deps.append({'name': n[len('running-'):], 'left': 1, 'done': 0, 'age': _age_s(d.get('start'), now)})
+        items = [i for i in (d.get('items') or []) if isinstance(i, dict)] if n.startswith('schedule-') else []
+        left = [i for i in items if i.get('status') == 'running' and _age_s(i.get('startedAt') or d.get('at'), now) in fresh]
+        if left:
+            deps.append({'name': n[len('schedule-'):], 'left': len(left), 'done': len([i for i in items if i.get('finishedAt')]),
+                         'age': max(_age_s(i.get('startedAt') or d.get('at'), now) for i in left)})
     sw = _last_sweep()
     flags = [{'level': f.get('level'), 'what': str(f.get('what') or '')[:300]} for f in (sw.get('flags') or []) if f.get('level') in ('ACT', 'WATCH')]
     data = {'at': kit_stamp(), 'refresh': ttl, 'graceSec': cut, 'agents': ag, 'runs': runs, 'decisions': decs, 'seats': seats, 'deploys': deps,

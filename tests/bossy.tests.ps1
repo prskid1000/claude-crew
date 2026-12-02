@@ -178,6 +178,12 @@ $hb = Px $O board beat -Session $ht | Out-String; $hf = if ($hb -match 'leave -S
 $null = Px $O board leave -Session $ht -Handoff $hf; $hr = Px $O recover | Out-String
 $h2 = Px $O board join -Agent H1 -Run hr | Out-String; Remove-Item Env:KIT_TRANSCRIPTS
 Expect 'budget: join shows it, a beat at 80% = HANDOFF, recover lists the brief, a fresh join continues' ($hj -match 'budget: claude claude-opus-5-5 967000 tokens, handoff at 773600' -and $hj -match 'never earlier; .*design window \d+ \(no stop\)' -and $hb -match 'HANDOFF: spend 800000 >= 773600' -and $hf -and $hr -match "== HANDOFF H1 \(hr\).*$([regex]::Escape($hf))" -and $h2 -match "CONTINUE: .*$([regex]::Escape($hf))" -and $h2 -notmatch 'DUPLICATE')
+# board spend (2026-12-02): a joined row with no beat has no spend ("—", it read 0k while the agent was at 200k); supervise reads the transcript between beats
+$bsp = & { . $O; $bd = Join-Path (Kd) 'bsp'; New-Item -ItemType Directory -Force $bd | Out-Null; $tf = Join-Path $bd 't.jsonl'
+  '{"message":{"model":"claude-opus-5-5","usage":{"input_tokens":1,"cache_creation_input_tokens":0,"cache_read_input_tokens":179999,"output_tokens":0}}}' | Set-Content $tf
+  $e = [pscustomobject]@{ session = 's1'; agent = 'D1'; transcript = $tf; spend = $null; budget = 250000; handoff = 200000 }; Set-JsonFile (Join-Path $bd 's1.json') $e
+  $f0 = Format-KitBoardSpend $e; Update-KitBoardSpend @($e) $bd; "$f0|$(Format-KitBoardSpend $e)|$((Get-Content (Join-Path $bd 's1.json') -Raw | ConvertFrom-Json).spend)" }
+Expect "board spend: no beat yet = —, a supervise sweep reads the transcript and writes the row (180k/200k) ($bsp)" ($bsp -eq '—|180k/200k|180000')
 $an = & { . $O; $c = @{ outbox = 4; toolErrors = 2; errorRun = 'wf1' }
   "$((Get-KitAnomalies $c @{ outbox = 1; toolErrors = 1 }).flags.what -join "`n")`n$((Get-KitAnomalies @{ outbox = 0 } @{}).flags.Count)" }
 $want = 'outbox grew to 4', '1 new agent', '\n0$'

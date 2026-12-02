@@ -8,7 +8,7 @@ the phase it is in, minutes per phase, MR opened, done (task state track.done / 
 investigating past budget.investigateMinutes. Elapsed = time with a live agent; no live agent = stopped. The page: each task row of
 Delivery (outcomes.ps1). Usage: dot-sourced by bossy.ps1; supervise runs Get-KitSuperviseFlagsTaskClock (Invoke-KitHooks
 Get-KitSuperviseFlags); Format-KitDeliveryHtml calls Format-KitTaskClockCell / Get-KitTaskClockLine. Exit codes: none (functions only).
-Sections: L13 clock · L72 flags · L100 page
+Sections: L13 clock · L75 flags · L103 page
 #>
 # ---- clock: clock rows -> one object per task { task; agent; run; start; min; done; mrAt; mrMin; now; nowMin; open; spent; stopped }
 # a phase between calls (the agent edits or thinks): the one its last call leads to
@@ -35,7 +35,8 @@ function Get-KitTaskClock([datetime]$Now = (Get-Date), [double]$Hours = 24, $Row
     $bi = @(@("$($b.items)" -split '[\s,;()]+') + @(Get-KitItemTasks "$($b.items)") | Where-Object { $_ } | Select-Object -Unique)
     if ($bi.Count) { foreach ($i in $bi) { $byItem[$i] = @(@($byItem[$i]) + $b | Where-Object { $_ }) } } else { $byAgent["$($b.agent)"] = @(@($byAgent["$($b.agent)"]) + $b | Where-Object { $_ }) } }
   # a row with no task (decide ask names an item): its agent's last task
-  $last = @{}; $by = [ordered]@{}
+  $last = @{}; $by = [ordered]@{}; $aliveMin = 2 * [double](Get-KitParam 'idle.graceMinutes')
+  $lastSign = { param($b) $t0 = [datetime]$b.beat; if ("$($b.transcript)" -and [IO.File]::Exists("$($b.transcript)")) { $w0 = [IO.File]::GetLastWriteTime("$($b.transcript)"); if ($w0 -gt $t0 -and $w0 -le $Now) { $t0 = $w0 } }; $t0 }
   foreach ($r in $clockRows) { $t = "$($r.task)"; if (-not $t -and $r.agent) { $t = "$($last["$($r.agent)"])" }; if (-not $t) { continue }; if ($r.agent) { $last["$($r.agent)"] = $t }
     if (-not $by.Contains($t)) { $by[$t] = [Collections.Generic.List[object]]::new() }; $by[$t].Add($r) }
   foreach ($t in $by.Keys) {
@@ -54,8 +55,10 @@ function Get-KitTaskClock([datetime]$Now = (Get-Date), [double]$Hours = 24, $Row
     $ags = @($rs | Where-Object agent | ForEach-Object { "$($_.agent)" } | Select-Object -Unique)
     $seenB = [Collections.Generic.HashSet[object]]::new([Collections.Generic.ReferenceEqualityComparer]::Instance)   # by reference: Select-Object -Unique folds every pscustomobject into one
     $mine = @(@($ids | ForEach-Object { $byItem[$_] }) + @($ags | ForEach-Object { $byAgent[$_] }) | Where-Object { $_ -and $seenB.Add($_) })
-    $alive = @($mine | Where-Object { $_.status -ne 'left' -and (Test-KitHolder $_) -ne $false -and ($Now - [datetime]$_.beat).TotalHours -lt 3 })
-    foreach ($b in $mine) { $spans.Add(@([datetime]$b.joined, $(if (@($alive | Where-Object { [object]::ReferenceEquals($_, $b) }).Count) { $Now } else { [datetime]$b.beat }))) }
+    # alive = a sign of life (beat or transcript write) within 2 x idle.graceMinutes (its leases are gone after 1 x); it was 3 h after the
+    # last beat: a dead agent's task clock ran on for up to 3 h (2026-12-02); a dead row's span ends at that last sign
+    $alive = @($mine | Where-Object { $_.status -ne 'left' -and (Test-KitHolder $_) -ne $false -and ($Now - (& $lastSign $_)).TotalMinutes -lt $aliveMin })
+    foreach ($b in $mine) { $spans.Add(@([datetime]$b.joined, $(if (@($alive | Where-Object { [object]::ReferenceEquals($_, $b) }).Count) { $Now } elseif ($b.status -eq 'left') { [datetime]$b.beat } else { & $lastSign $b }))) }
     $lastAt = [datetime]$rs[-1].at; $lp = "$($rs[-1].phase)"
     $nowP = if ($open.Count) { @($open.Keys | Sort-Object { $open[$_] } -Descending)[0] } else { "$($script:KitClockNext[$lp])" }; if (-not $nowP) { $nowP = $lp }
     $ls = @($rs | Where-Object { $_.event -eq 'start' -and "$($_.phase)" -eq $nowP })   # still in the last call's phase: since that call began
