@@ -9,8 +9,8 @@ Usage: & <kit>/skills/bossy/bossy.ps1 tidy prep · decide rules [-Propose] [-App
 Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/board/*.json, .state/decisions.jsonl. Outputs: outcomes.jsonl,
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
-Sections: L16 outcomes · L128 summary · L298 patterns · L335 rules · L475 retro due · L486 tidy · L609 collisions ·
-  L627 decisions · L677 run end · L736 decision loops · L885 params · L923 ci tasks
+Sections: L16 outcomes · L128 summary · L298 patterns · L335 rules · L476 retro due · L487 tidy · L610 collisions ·
+  L628 decisions · L678 run end · L737 decision loops · L886 params · L924 ci tasks
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -395,8 +395,9 @@ function Get-KitStandingRuleAnswer($Ask, [string]$RuleId = '', [string]$Context 
   $aw = Get-KitTopicWords $Ask.question; $min = Get-KitParam 'decide.ruleMatch'; $neg = '(?i)\b(not|never|stop|don.?t|no longer)\b'
   $best = @($auto | Where-Object { (-not $RuleId -or $_.id -eq $RuleId) -and (-not "$($Ask.gate)" -or "$($_.gate)" -eq "$($Ask.gate)") } | ForEach-Object {
       $rw = ConvertTo-KitWordSet $_.words; $in = @($rw | Where-Object { $aw.Contains($_) }).Count; $cov = if ($rw.Count -ge 5) { $in / $rw.Count } else { 0 }; $ov = Get-KitOverlap $rw $aw
-      if ("$($Ask.question)" -match $neg -and "$($_.question)" -notmatch $neg) { $cov = 0; $ov = 0 }
-      [pscustomobject]@{ r = $_; s = [math]::Max($ov, $cov); ok = $(if ($RuleId) { $cov -ge 0.5 -or $ov -ge $min } else { $false }) } } | Where-Object { $_.s -ge $min -or $_.ok } | Sort-Object { -$_.s } | Select-Object -First 1)
+      $ng = "$($Ask.question)" -match $neg -and "$($_.question)" -notmatch $neg; if ($ng) { $cov = 0; $ov = 0 }
+      # named by -Rule with its pick and options to pick from (dec-waive-local-26..35, 2026-12-02): the id and the pick decide, not the wording
+      [pscustomobject]@{ r = $_; s = [math]::Max($ov, $cov); ok = $(if ($RuleId) { $cov -ge 0.5 -or $ov -ge $min -or ("$($_.pick)" -and -not $ng -and @($Ask.options | Where-Object { $_ }).Count) } else { $false }) } } | Where-Object { $_.s -ge $min -or $_.ok } | Sort-Object { -$_.s } | Select-Object -First 1)
   if (-not $best.Count) { if ($RuleId) { Write-Warning "-Rule ${RuleId}: the question shares too few words with the rule's (decide rules shows it); asking the owner" }; return }
   $r = $best[0].r
   $rw = Get-KitChoiceWords $r.answer; $opts = @($Ask.options | Where-Object { $_ })

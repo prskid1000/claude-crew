@@ -290,7 +290,9 @@ $r3 = pwsh @np $O decide ask @h -Item w5 -Rule rule-set-website -Question 'Set t
 $r4 = pwsh @np $O decide ask @h -Item w6 -Gate deploy -Rule rule-waive-local -Question 'Deploy the api to prod now? Waive the local screen checks, merging on unit proof' | Out-String
 $r5 = pwsh @np $O decide ask @h -Item w7 -Question "Do not waive local screen checks tonight; skipped items need merging on unit proof, a person checking screens on staging?" | Out-String
 Expect 'rule match: a deploy ask with -Rule and a negated ask stay pending' ($r4 -notmatch 'ANSWERED by standing' -and $r5 -notmatch 'ANSWERED by standing')
-Expect '-Rule <id>: a reworded question is answered; a guidance rule never' ($r2 -match 'ANSWERED by standing rule rule-review-only' -and $r3 -match 'no approved auto rule' -and $r3 -cnotmatch 'ANSWERED by')
+$r6 = pwsh @np $O decide ask @h -Item w8 -Rule rule-review-only -Question 'OCR web: ui cases on staging by a person instead?' | Out-String
+$r7 = pwsh @np $O decide ask @h -Item w9 -Rule rule-review-only -Question 'OCR web: do not skip the ui cases?' | Out-String
+Expect '-Rule <id>: a reworded question is answered; a guidance rule never; with its pick a question in other words too (dec-waive-local-35), a negated one not' ($r2 -match 'ANSWERED by standing rule rule-review-only' -and $r3 -match 'no approved auto rule' -and $r3 -cnotmatch 'ANSWERED by' -and $r6 -match 'ANSWERED by standing rule rule-review-only' -and $r7 -notmatch 'ANSWERED by standing')
 # ---- decision patterns and standing rules (moved from outcomes.tests: decide and standing rules run on each change); its own kit
 $kMain = $k; $oMain = $O; $k = New-TestKit decrules; $O = Join-Path $k 'skills/bossy/bossy.ps1'
 $fx = Join-Path $k 'fx.ps1'   # runs adapter functions on the test kit

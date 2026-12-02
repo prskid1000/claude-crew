@@ -9,7 +9,7 @@ Inputs: kit.local.json pool.size (10), pool.names, repos[].poolSize. State: <run
 Dot-sourced by lib.ps1 (adapters/*.ps1); the Invoke-Wt* verbs run inside crafty.ps1 Invoke-Wt (its parameters and helpers).
 Also the sweep of worktrees and local branches (crafty.ps1 wt remove, sweep, cleanup; from crafty.ps1: its token cap).
 Exit codes: 0 ok · 1 problem (no slot within -WaitMinutes, a branch another agent holds, git failed) · 2 usage.
-Sections: L15 worktrees · L192 names · L285 slots · L382 lease · L507 release · L557 lanes · L706 sync · L813 pool · L856 sweep
+Sections: L15 worktrees · L192 names · L285 slots · L382 lease · L507 release · L557 lanes · L716 sync · L823 pool · L866 sweep
 #>
 #Requires -Version 7
 # ---- worktrees: helpers of crafty.ps1 wt (Invoke-Wt, sweep); Get-WtDirty runs inside Invoke-Wt (its Meta)
@@ -621,6 +621,11 @@ function Invoke-LaneMigrate([switch]$LanesOnly, [switch]$DryRun) {
       if ($DryRun) { "plan $rl ${b}: delete ($kind, every commit on origin)"; continue }
       $o = @(git -C $co branch -D $b 2>&1); if ($LASTEXITCODE) { "kept $rl ${b}: $(@($o)[-1])" } else { "deleted $rl $b ($kind, every commit on origin)" } } }
 }
+# a lane's sync key: origin/<target> sha + each open layer's tip (its origin branch, else its recorded sha); reads only
+function Get-KitLaneSyncKey([string]$Dir, [string]$Target, $Layers) {
+  $ts = "$(git -C $Dir rev-parse -q --verify "refs/remotes/origin/$Target" 2>$null)".Trim(); if (-not $ts) { return '' }
+  (@($ts) + @($Layers | ForEach-Object { $tip = "$(git -C $Dir rev-parse -q --verify "refs/remotes/origin/$($_.branch)" 2>$null)".Trim(); "$($_.branch)=$(if ($tip) { $tip } else { $_.sha })" })) -join ';'
+}
 # lanes -Sync [-DryRun] (wt pool -Sync, owner 2026-11-17: lane branches always in sync): every idle lane x repo rebuilt as Sync-Repo
 # does at a build: origin/<target> + the layers still open in its state (re-merged; merged ones dropped) + the prepare commit; a
 # conflict puts the lane back as it was (listed); lane/* never track an upstream (local only: no false ahead / behind); the per
@@ -644,12 +649,17 @@ function Invoke-LaneResync([switch]$DryRun) {
           if ($busy) { "kept [$e] ${rl}: in use ($busy)"; $row.kept = $busy }
           elseif (@(git -C $d status --porcelain --untracked-files=no 2>$null).Count) { "kept [$e] ${rl}: uncommitted edits in $d (a sync never discards them)"; $row.kept = 'uncommitted edits' }
           elseif ($DryRun) { "plan [$e] ${rl}: origin/$($r.target) + $($ly.Count) layer(s)$(if ($pre.Count) { "; drop $($pre -join ', ')" })" }
+          # item 1 (2026-12-02): a lane re-synced on the same base and layer tips (a conflict too: reset there and back each sweep)
+          # rewrote its files twice per sweep; the same key and head = nothing to do, no git write
+          elseif (($sk = Get-KitLaneSyncKey $d $r.target $ly) -and (($rs -and "$($rs.syncKey)" -eq $sk -and "$($rs.syncHead)" -eq $old) -or (-not $ly.Count -and $sk -eq "$old"))) {
+            "same [$e] ${rl}: origin/$($r.target) and its layers unchanged since the last sync"; $row.base = ($sk -split ';')[0]; $row.kept = "$(if ($rs) { $rs.syncKept })" }
           else { $snap = if ($rs) { $rs.layers | ConvertTo-Json -Depth 6 }   # Sync-Repo writes each kept layer's sha: put back on a conflict
             $res = try { Sync-Repo $e $r $ly -NoFetch -KeepRunning 6>$null } catch { @{ err = "$($_.Exception.Message)" } }
             $bad = @($res.dropped | Where-Object { "$($_.why)" -like 'conflicts*' -or "$($_.why)" -like '*gone*' })
             if ($res.err -or $bad.Count) { git -C $d reset -q --hard $old 2>$null | Out-Null; if ($rs) { $rs.layers = @($(if ($snap) { $snap | ConvertFrom-Json -AsHashtable })) }; $row.kept = 'conflict'
-              "kept [$e] ${rl}: $(if ($res.err) { $res.err } else { "layer $(@($bad.layer.branch) -join ', ') $(@($bad.why)[0])" }) (left as it was)" }
-            else { if ($rs) { $rs.layers = @($res.kept); $rs.targetSha = $res.targetSha }; $row.base = "$($res.targetSha)"; $row.merges = @($res.kept).Count; $gone = @($pre) + @($res.dropped | ForEach-Object { "$($_.layer.branch) ($($_.why))" })
+              "kept [$e] ${rl}: $(if ($res.err) { $res.err } else { "layer $(@($bad.layer.branch) -join ', ') $(@($bad.why)[0])" }) (left as it was)"
+              if ($rs) { $rs.syncKey = $sk; $rs.syncHead = $old; $rs.syncKept = 'conflict' } }   # retried only when the base or a layer moves
+            else { if ($rs) { $rs.layers = @($res.kept); $rs.targetSha = $res.targetSha; $rs.syncKey = $sk; $rs.syncHead = "$(git -C $d rev-parse HEAD 2>$null)".Trim(); $rs.syncKept = '' }; $row.base = "$($res.targetSha)"; $row.merges = @($res.kept).Count; $gone = @($pre) + @($res.dropped | ForEach-Object { "$($_.layer.branch) ($($_.why))" })
               Event $e 'lane-resync' @{ repo = $rl; base = $res.targetSha; kept = @($res.kept | ForEach-Object branch); dropped = $gone }
               "synced [$e] ${rl}: origin/$($r.target) @ $("$($res.targetSha)".Substring(0, [math]::Min(8, "$($res.targetSha)".Length)))$(if (@($res.kept).Count) { " + $(@($res.kept).Count) layer(s) re-merged" })$(if ($gone.Count) { "; dropped $($gone -join ', ')" })" } }
           $row.head = "$(git -C $d rev-parse HEAD 2>$null)".Trim(); $row.behind = [int]"$(git -C $d rev-list --count "HEAD..origin/$($r.target)" 2>$null)"; $rows.Add([pscustomobject]$row) }
