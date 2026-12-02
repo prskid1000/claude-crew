@@ -6,7 +6,7 @@
 // (path warm | plain). A queued call waits for the server unless a cold pwsh (guard.plainMs) still fits. KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only.
 // Not caught here: node missing or this file broken (the hook exits 1 / 127: pre-commit runs node --check on it).
 // KIT_GUARD_WARM=0: always the plain pwsh path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
-// Sections: L29 crash · L67 plain · L109 warm · L132 context · L212 idle
+// Sections: L29 crash · L67 plain · L111 warm · L135 context · L215 idle
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, unlinkSync } from 'node:fs'
@@ -81,7 +81,7 @@ function plain(start) {
   // Windows: node's children die with it (its job object): WMI starts the server outside it, while the plain call runs
   const srv = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(here, 'guard_server.ps1'), '-Pipe', name]
   let starter = null
-  if (start && noload()) start = false   // a crafty.ps1 that did not load: no server per call until it changes (K67r)
+  if (start && (noload() || left() < 1500)) start = false   // a crafty.ps1 that did not load: no server per call until it changes (K67r)
   if (start && process.env.KIT_GUARD_WARM !== '0') {
     try {
       if (process.platform !== 'win32') spawn('pwsh', srv, { detached: true, stdio: 'ignore', windowsHide: true }).unref()
@@ -92,10 +92,12 @@ function plain(start) {
     } catch { }
   }
   // ends before the hook timeout; slow is not a crash: a loaded machine blocks this call once (retry), logged
-  const ms = Number(process.env.KIT_GUARD_TIMEOUT_MS) || Math.max(1500, left()), p0 = Date.now()
+  const ms = left() - 200, p0 = Date.now()   // due carries KIT_GUARD_TIMEOUT_MS
+  if (ms < 1000) return crashed('timeout', `no time left for a cold guard (${left()} ms)`, 'timeout')
   const r = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(here, 'crafty.ps1'), 'guard'], { input, encoding: 'utf8', windowsHide: true, timeout: ms, killSignal: 'SIGKILL' })
   const slow = r.error && r.error.code === 'ETIMEDOUT'
-  if (slow || r.status === 0 || r.status === 2) paramObs('guard.plainMs', Date.now() - p0, slow ? 'timeout' : 'ok')   // a fast crash says nothing about its time
+  const pv = Date.now() - p0, censored = slow && pv >= 0.9 * param('guard.plainMs')   // as Add-KitParamElapsed: a short cutoff and a fast crash say nothing
+  if (censored || r.status === 0 || r.status === 2) paramObs('guard.plainMs', pv, censored ? 'timeout' : 'ok')
   const end = () => {
     if (slow) return crashed('timeout', `no answer in ${ms} ms`, 'timeout')
     if (r.error || (r.status !== 0 && r.status !== 2) || (r.status === 0 && !answer(r.stdout))) return crashed(r.error ? r.error.code || 'spawn' : r.status ?? r.signal, r.error ? r.error.message : r.stderr || r.stdout)
@@ -114,7 +116,8 @@ function ask(tries) {
   // a slow or queued server: the plain way only while a cold pwsh (guard.plainMs, learned) still fits before the hook timeout; past
   // that the server is the only answer in time (supervise ACT 2026-12-02: a fixed 5 s left the plain path ~4.2 s, 4.1-4.4 s timeouts)
   const pm = param('guard.plainMs'), fits = left() - pm > 1000
-  c.setTimeout(Math.max(1, fits ? left() - pm : left()), () => { if (done) return; done = true; c.destroy(); if (fits) plain(false); else crashed('timeout', `no answer from the warm guard in ${Date.now() - t0} ms`, 'timeout', 'warm') })
+  // wall clock, not c.setTimeout: connect and write restart a socket's idle timer (a queued connect ran past the hook timeout)
+  setTimeout(() => { if (done) return; done = true; c.destroy(); if (fits) plain(false); else crashed('timeout', `no answer from the warm guard in ${Date.now() - t0} ms`, 'timeout', 'warm') }, Math.max(1, fits ? left() - pm : left()))
   c.on('error', (e) => fail(e.code === 'ENOENT'))   // still no server after the retries: start one
   c.on('close', () => fail(true))   // the server ended with this call queued (kit changed, a failed request): retry, then plain + a new server
   c.on('connect', () => c.write(JSON.stringify({ env, input }) + '\n'))

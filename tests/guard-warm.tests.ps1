@@ -127,18 +127,20 @@ for ($i = 0; $i -lt 20 -and @(Get-Process -Id $old -ErrorAction SilentlyContinue
 Expect "warm guard: a kit file change ends the server ($($old -join ',')); that call gets the plain answer" ($old.Count -eq 1 -and $after -eq $plain[0] -and -not @(Get-Process -Id $old -ErrorAction SilentlyContinue).Count)
 $env:KIT_GUARD_WARM = '0'; $off = & $viaClient $ins[0]; Remove-Item Env:KIT_GUARD_WARM
 Expect 'warm guard: KIT_GUARD_WARM=0 = the plain path' ($off -eq $plain[0])
-Remove-Item Env:KIT_GUARD_TIMEOUT_MS; & $mine | Stop-Process -ErrorAction SilentlyContinue
+Remove-Item Env:KIT_GUARD_TIMEOUT_MS; & $mine | Stop-Process -PassThru -ErrorAction SilentlyContinue | Wait-Process -Timeout (Get-TestBound 10) -ErrorAction SilentlyContinue
 # a queued call waits for a silent server while a cold pwsh (guard.plainMs) would not fit: blocked as a warm timeout; a server that drops it: the plain answer
 $fake = Join-Path (Kd) 'fake-guard.mjs'; Set-Content $fake @'
-import net from 'node:net'; import { createHash } from 'node:crypto'; import { tmpdir } from 'node:os'; import { join, resolve } from 'node:path'
+import net from 'node:net'; import { writeFileSync } from 'node:fs'; import { createHash } from 'node:crypto'; import { tmpdir } from 'node:os'; import { join, resolve } from 'node:path'
 const n = 'kit-guard-' + createHash('sha1').update(resolve(process.argv[2]).toLowerCase()).digest('hex').slice(0, 12).toUpperCase()
-net.createServer((s) => { if (process.argv[3] === 'drop') s.destroy() }).listen(process.platform === 'win32' ? `\\\\.\\pipe\\${n}` : join(tmpdir(), `CoreFxPipe_${n}`)); setTimeout(() => process.exit(0), 20000)
+net.createServer((s) => { if (process.argv[3] === 'drop') s.destroy() }).listen(process.platform === 'win32' ? `\\\\.\\pipe\\${n}` : join(tmpdir(), `CoreFxPipe_${n}`), () => writeFileSync(process.argv[4], 'up')); setTimeout(() => process.exit(0), 20000)
 '@
 $fwRx = 'timed out \(no answer from the warm guard'
-$fw = foreach ($c in @(@('hang', '3000', '60000'), @('drop', '120000', '1000'))) { $fp = Start-Process node -ArgumentList $fake, "`"$kw`"", $c[0] -PassThru -NoNewWindow; Start-Sleep -Milliseconds 800
-  $env:KIT_GUARD_TIMEOUT_MS = $c[1]; $env:KIT_PARAM_GUARD_PLAINMS = $c[2]; $fo = @($ins[0] | node $gc 2>&1); $frc = $LASTEXITCODE
+# hang: the answer by the wall clock (a socket idle timer restarts on connect / write), well before the bound
+$fw = foreach ($c in @(@('hang', '3000', '60000'), @('drop', '120000', '1000'))) { $rdy = Join-Path (Kd) "fake-$($c[0]).up"; $fp = Start-Process node -ArgumentList $fake, "`"$kw`"", $c[0], "`"$rdy`"" -PassThru -NoNewWindow
+  $fDue = (Get-Date).AddSeconds((Get-TestBound 10)); while (-not (Test-Path $rdy) -and (Get-Date) -lt $fDue) { Start-Sleep -Milliseconds 50 }
+  $env:KIT_GUARD_TIMEOUT_MS = $c[1]; $env:KIT_PARAM_GUARD_PLAINMS = $c[2]; $fsw = [Diagnostics.Stopwatch]::StartNew(); $fo = @($ins[0] | node $gc 2>&1); $frc = $LASTEXITCODE; $fsw.Stop()
   $fe = "$($fo | Where-Object { $_ -is [Management.Automation.ErrorRecord] })"; $fs = ($fo | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] }) -join ''
-  $fk = if ($fe -match $fwRx) { 'warm' } elseif ((& $nz $fs) -eq $plain[0]) { 'plain' } else { "$fs $fe" }; "$($c[0]):$($frc):$fk"
+  $fk = if ($fe -match $fwRx) { 'warm' } elseif ((& $nz $fs) -eq $plain[0]) { 'plain' } else { "$fs $fe" }; "$($c[0]):$($frc):$fk$(if ($c[0] -eq 'hang' -and $fsw.ElapsedMilliseconds -gt [int]$c[1] + 1500) { ":late$($fsw.ElapsedMilliseconds)" })"
   Remove-Item Env:KIT_GUARD_TIMEOUT_MS, Env:KIT_PARAM_GUARD_PLAINMS; Stop-Process -Id $fp.Id -ErrorAction SilentlyContinue }
 & $mine | Stop-Process -ErrorAction SilentlyContinue; $fwLog = @(Get-ChildItem (Join-Path $k '.state') -Recurse -Filter guard.jsonl | Get-Content | Where-Object { $_ -match '"event":"timeout".*"path":"warm"' }).Count
 Expect "warm guard: a silent server blocks the call as a warm timeout when the plain path would not fit; a dropped call gets the plain answer ($($fw -join ' ') log $fwLog)" (($fw -join ' ') -eq 'hang:2:warm drop:0:plain' -and $fwLog -eq 1)
