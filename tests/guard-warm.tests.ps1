@@ -53,6 +53,12 @@ $cx = foreach ($c in @(@('big', 'Read', @{ file_path = $big }), @('wide', 'Read'
     @('tick', 'mcp__db__run_sql', @{ sql = 'select a from t where `c#` = 1 limit 5' }), @('inner', 'mcp__db__run_sql', @{ sql = 'select id from t where id in (select id from u limit 5)' }), @('pdf', 'Read', @{ file_path = "$big.pdf" }))) {
   "$($c[0]):$(@(& $viaClient (@{ tool_name = $c[1]; cwd = $k; tool_input = $c[2] } | ConvertTo-Json -Compress)) -join '' -replace '^deny\|.*', 'deny' -replace '^$', 'ok')" }
 Expect "guard context: big / wide whole-file Reads, a 700-line range and wide or unbounded SQL denied, ranges, small files, LIMIT, SELECT * LIMIT <= 10, wrapped aggregates pass ($($cx -join ' '))" (($cx -join ' ') -eq 'big:deny wide:deny range:ok bigrange:deny tail:ok widerange:ok zero:deny strtail:ok crlf:deny small:ok star:ok star50:deny agg:ok subq:deny cast:deny nolim:deny over:deny lim:ok count:ok grp:deny show:ok exists:ok cte:ok tick:ok inner:deny pdf:ok')
+# supervise ACT 2026-12-02: a range under 600 lines and 32 KB of dense code still sized over usage.context.bigResultTokens (8000) is denied too
+$dnsF = Join-Path (Kd) 'dense.py'; Set-Content $dnsF (1..500 | ForEach-Object { "x$_ = '$('y' * 50)'" })
+$dnsRx = '^deny\|.*/ ~\d+ tokens \(cap .* 8000 tokens.*'
+$dns = foreach ($c in @(@('dense', @{ file_path = $dnsF; offset = 1; limit = 500 }), @('denseok', @{ file_path = $dnsF; offset = 1; limit = 300 }))) { "$($c[0]):$(@(& $viaClient (@{ tool_name = 'Read'; cwd = $k; tool_input = $c[1] } | ConvertTo-Json -Compress)) -join '' -replace $dnsRx, 'deny' -replace '^$', 'ok')" }
+Expect "guard context: a dense range over the token cap denied (its ~tokens and the cap named), a shorter range passes ($($dns -join ' '))" (($dns -join ' ') -eq 'dense:deny denseok:ok')
+Remove-Item $dnsF
 # audit pick: client denies (Read size, SQL, screenshots, waits) are logged like the pwsh guard's, only with a session (a test run has none)
 $cgl = { @(Get-ChildItem (Join-Path $k '.state') -Recurse -Filter guard.jsonl -ErrorAction SilentlyContinue | Get-Content | Where-Object { $_ -match '"script":"guard_client\.mjs"' -and $_ -match '"event":"deny"' }) }
 $cg0 = @(& $cgl).Count; $null = & $viaClient (@{ tool_name = 'mcp__db__run_sql'; cwd = $k; tool_input = @{ query = 'select id from t' } } | ConvertTo-Json -Compress)
@@ -80,11 +86,11 @@ $wm = foreach ($c in @(@('mon', 'Monitor', @{ command = 'x'; description = 'd'; 
     @('psarg', 'PowerShell', @{ command = "glab mr update 1 --description (Get-Content $rdK -Raw)" }))) { "$($c[0]):$(& $dn $c[1] $c[2] $c[3])" }
 Expect "guard context: Monitor / foreground sleep over 270 s, a shot with a view copy, an unchanged re-read, whole cat / Get-Content over the caps denied; limiters, redirects, background, limit 1 pass ($($wm -join ' '))" (($wm -join ' ') -eq 'mon:deny monok:ok sleep:deny sleepm:deny short:ok bg:ok ps:deny psms:deny quoted:ok s300:deny mainmon:ok view:deny full:ok samename:ok once:ok twice:deny other:ok catkit:deny headkit:ok copy:ok catbig:deny gc:deny gchead:ok subst:ok pipepy:ok stderr:deny psarg:ok')
 Remove-Item $imShot, $imShot2, $imShot3, $imView, $rdKit, $rdOut
-# whole re-reads (owner 2026-12-01): the 3rd whole Read (usage.context.rereadWatch) of one file by one agent gets a note, never a deny; ranges and other agents do not count
+# whole re-reads (owner 2026-12-01): from the 2nd whole Read (one before usage.context.rereadWatch 3) of one file by one agent a note with its line count, never a deny; ranges and other agents do not count
 $rrF = Join-Path (Kd) 'zz-reread.md'; Set-Content $rrF 'a'; $rrIn = { param($ti, $sid) @{ tool_name = 'Read'; cwd = $k; session_id = $sid; agent_id = 'a1'; tool_input = $ti } | ConvertTo-Json -Compress }
 $rr = foreach ($c in @(@('w1', @{ file_path = $rrF }, 's3'), @('rng', @{ file_path = $rrF; offset = 1; limit = 5 }, 's3'), @('w2', @{ file_path = $rrF }, 's3'), @('oth', @{ file_path = $rrF }, 's4'), @('w3', @{ file_path = $rrF }, 's3'), @('w4', @{ file_path = $rrF }, 's3'))) {
-  "$($c[0]):$(@(& $viaClient (& $rrIn $c[1] $c[2])) -join '' -replace '^\|\|kit guard: whole Read (\d) .*note its facts once.*', 'note$1' -replace '^$', 'ok')" }
-Expect "guard context: a 3rd+ whole Read of one file by one agent adds the note-once context, no deny; a range, another agent pass silently ($($rr -join ' '))" (($rr -join ' ') -eq 'w1:ok rng:ok w2:ok oth:ok w3:note3 w4:note4')
+  "$($c[0]):$(@(& $viaClient (& $rrIn $c[1] $c[2])) -join '' -replace '^\|\|kit guard: whole Read (\d) .*\(1 lines now\).*Read offset 2 .*note its facts once.*', 'note$1' -replace '^$', 'ok')" }
+Expect "guard context: a 2nd+ whole Read of one file by one agent adds the note (next offset, notes), no deny; a range, another agent pass silently ($($rr -join ' '))" (($rr -join ' ') -eq 'w1:ok rng:ok w2:note2 oth:ok w3:note3 w4:note4')
 Remove-Item $rrF
 $plain = @($ins | ForEach-Object { & $viaPlain $_ })
 # K75: a cold call past the client's hook-time bound under load passes once with no answer; answers are compared without that bound

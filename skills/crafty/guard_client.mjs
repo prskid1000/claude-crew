@@ -5,7 +5,7 @@
 // guard event crash; no answer before the hook timeout = blocked (retry the call; a warm server answers), logged as event timeout. KIT_GUARD_TIMEOUT_MS: tests only.
 // Not caught here: node missing or this file broken (the hook exits 1 / 127: pre-commit runs node --check on it).
 // KIT_GUARD_WARM=0: always the plain pwsh path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
-// Sections: L26 crash · L58 plain · L98 warm · L117 context · L190 idle
+// Sections: L26 crash · L58 plain · L98 warm · L117 context · L193 idle
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync } from 'node:fs'
@@ -115,7 +115,7 @@ function ask(tries) {
 }
 
 // ---- context: Read and SQL calls answered here, never by pwsh (owner 2026-11-22: big whole-file Reads and wide SQL results filled
-// agents' context): a Read (whole file or one offset / limit range) of a text file over guard.readMaxLines lines or guard.readMaxKB; a SELECT * over 10 rows or a row
+// agents' context): a Read (whole file or one offset / limit range) of a text file over guard.readMaxLines lines, guard.readMaxKB or usage.context.bigResultTokens; a SELECT * over 10 rows or a row
 // SELECT without LIMIT <= guard.sqlMaxRows (aggregates, SHOW, DESCRIBE, EXPLAIN pass). Pins: kit.local.json guard.<key>. Denies go to guard.jsonl.
 function param(key) { return kitParam(kit, key) }   // learned values too (kit-config.mjs)
 // a deny here is logged like crafty.ps1 guard's (bossy.ps1 audit, supervise WATCH); test runs (no session_id) are not
@@ -151,21 +151,24 @@ function readRule(ti, who = '') {
   if (/(^|[\\/])skills[\\/]pokey[\\/]targets\.local\.json$/i.test(f)) deny(`kit guard: ${f} holds test logins and secrets (secrets.store): never read or print it. ${SECRET_WAYS}`)
   if (f && /\.(png|jpe?g|webp)$/i.test(f) && ti.limit == null) imageRule(f, who)
   if (!f || ti.pages || /\.(png|jpe?g|gif|webp|bmp|ico|svg|pdf|ipynb)$/i.test(f)) return
-  const maxL = param('guard.readMaxLines'), maxKB = param('guard.readMaxKB'); let kb = 0, lines = 0
+  const maxL = param('guard.readMaxLines'), maxKB = param('guard.readMaxKB'), maxT = param('usage.context.bigResultTokens'); let kb = 0, lines = 0, bytes = 0
   const ranged = ti.offset != null || ti.limit != null, from = Math.max(1, Number(ti.offset) || 1), upto = from + (ti.limit != null ? Number(ti.limit) || 0 : 2000)   // no limit: the Read tool's 2000 lines
   // a kit script is run, not read (owner 2026-11-26): its head says how; the live kit's only (a kit worktree's copy is kitty's and revy's work)
   if (!ranged && resolve(f).toLowerCase().startsWith(kit.toLowerCase() + sep) && /^(skills|workflows|scripts)[\\/](?!.*node_modules[\\/]).*\.(ps1|py|m?js)$/i.test(resolve(f).slice(kit.length + 1))) {
     const cap = param('guard.kitScriptLines'); let n = 0; try { for (const b of readFileSync(f)) if (b === 10) n++ } catch { return }
     if (cap && n > cap) deny(`kit guard: ${f} is a kit script (${n} lines): run it, never read it whole: its top 40 lines (Read limit 40) hold the usage, the verbs and the Sections: map; then only the section you need (offset / limit)`) }
   try { const st = statSync(f); if (!st.isFile()) return
-    if (!ranged) { kb = Math.round(st.size / 1024); if (!(maxKB && kb > maxKB)) for (const b of readFileSync(f)) if (b === 10) lines++ }   // size first: a huge log is never read here
+    if (!ranged) { bytes = st.size; kb = Math.round(st.size / 1024); if (!(maxKB && kb > maxKB)) for (const b of readFileSync(f)) if (b === 10) lines++ }   // size first: a huge log is never read here
     else if (st.size <= 16 * 1024 * 1024) { let n = 1, by = 0, lb = 0; for (const b of readFileSync(f)) { if (n >= from) { lb++; if (b === 10) { lines++; by += Math.min(lb, 2000); lb = 0 } } if (b === 10 && ++n >= upto) break }
-      kb = Math.round((by + Math.min(lb, 2000)) / 1024) }   // a range (offset 1, limit 700 passed the cap): its own lines and bytes (the tool cuts a line at 2000)
+      bytes = by + Math.min(lb, 2000); kb = Math.round(bytes / 1024) }   // a range (offset 1, limit 700 passed the cap): its own lines and bytes (the tool cuts a line at 2000)
     else lines = upto - from } catch { return }
-  if ((maxL && lines > maxL) || (maxKB && kb > maxKB)) deny(`kit guard: ${f}${ranged ? ` lines ${from}-${from + lines - 1}` : ''} is ${lines} lines / ${kb} KB (cap ${maxL} lines / ${maxKB} KB, AGENTS.md "File inspection"): read its section map (top 40 lines; a .md: Grep '^#' for its headings) then the range you need (offset / limit); note what you need from it once (your crafty.ps1 dir notes)`)
-  // whole re-reads (owner 2026-12-01: 17 agents read one file 3+ times): from the usage.context.rereadWatch-th whole Read by one agent, a note, never a deny
+  // the result's tokens as usage.ps1 sizes them (text + a line-number prefix per line, / 4): 32 KB of dense code passed the KB cap at 8k+ tokens (supervise ACT 2026-12-02)
+  const tok = Math.round((bytes + 8 * lines) / 4)
+  if ((maxL && lines > maxL) || (maxKB && kb > maxKB) || (maxT && tok > maxT)) deny(`kit guard: ${f}${ranged ? ` lines ${from}-${from + lines - 1}` : ''} is ${lines} lines / ${kb} KB / ~${tok} tokens (cap ${maxL} lines / ${maxKB} KB / ${maxT} tokens: usage.context.bigResultTokens, AGENTS.md "File inspection"): read its section map (top 40 lines; a .md: Grep '^#' for its headings) then the range you need (offset / limit); note what you need from it once (your crafty.ps1 dir notes)`)
+  // whole re-reads (owner 2026-12-01: 17 agents read one file 3+ times): a note, never a deny; from the read before usage.context.rereadWatch
+  // (2026-12-02: noted at the 3rd, 95 of 105 agent-file pairs stopped at exactly 3, all logs / task outputs: the note came one read late)
   const rrW = param('usage.context.rereadWatch'), n = !ranged && who && rrW ? seenCount(who, '.whole.txt', resolve(f).toLowerCase()) + 1 : 0
-  if (n >= rrW && n) return `kit guard: whole Read ${n} of ${f} by you: note its facts once (crafty.ps1 dir notes), then read ranges (offset / limit); never re-read a whole file or a tool output file`
+  if (n > 1 && n >= rrW - 1) return `kit guard: whole Read ${n} of ${f} by you (${lines} lines now): a growing log or task output: next time Read offset ${lines + 1} (only the new lines), or wait on it with Monitor; any other file: note its facts once (crafty.ps1 dir notes), then read ranges (offset / limit)`
 }
 function sqlRule(ti) {
   const q0 = `${ti.query || ti.sql || ti.statement || ''}`; if (!q0.trim()) return
