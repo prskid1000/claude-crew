@@ -164,6 +164,7 @@
   "guard.kitReadLines": "Longest kit doc, run or log file a whole-file cat/type may print; higher = bigger dumps, lower = more ranged Reads; 0 = off (lines)",
   "guard.kitScriptLines": "Longest kit script a whole-file Read may open; longer ones must be read in ranges; higher = more whole reads, lower = more ranges; 0 = off (lines)",
   "guard.layout": "Agent writes into the kit runtime or state folders outside their named places: warn = logged and noted; block = the call is refused (mode)",
+  "guard.plainMs": "Expected run of a cold guard check; a queued call leaves the warm server for it only while it still fits before the hook timeout; higher = waits on the server more, lower = falls back sooner (ms)",
   "guard.readMaxKB": "Biggest file or range a Read may return; higher = bigger reads into context, lower = more ranged Reads; 0 = off (KB)",
   "guard.readMaxLines": "Most lines a Read, or a whole-file cat of a non-kit file, may return; higher = bigger reads into context, lower = more ranged Reads; 0 = off (lines)",
   "guard.serverIdleMinutes": "How long the warm guard server waits with no call before it exits; higher = fewer slow cold starts, lower = less idle memory (min)",
