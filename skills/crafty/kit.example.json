@@ -50,7 +50,7 @@
   "type": "none",
   "repo": "<owner/name, for github issues>",
   "list": "<container of new tasks, e.g. a ClickUp list id>", "workspace": "<ClickUp: workspace id for tracker move -List; default the CLI config>",
-  "owner": "<assignee of new tasks; empty = your OS full name>",
+  "owner": "<assignee of new tasks; empty = your OS full name>", "mineOnly": true,
   "branchTag": "<default by type: CU- / GH->", "bugPrefix": "[Bug]", "blockLinkType": "Blocks",
   "statuses": {
    "open": ["open", "to do"], "inProgress": "in progress", "review": ["for review", "in review"], "failedReview": ["failed review", "changes requested"],
@@ -129,15 +129,16 @@
  "repos": [
   { "name": "backend", "aliases": ["api"], "checkout": "<workspace>/repos/backend", "target": "main", "ci": { "mrPipelines": true }, "mergeMethod": "squash", "migrations": { "check": "<e.g. flyway validate>" }, "regenerate": [{ "path": "docs/cov.xlsx", "run": "python cov.py --mr {mr}" }],
    "deploys": [ { "target": "staging", "branch": "staging", "job": "deploy-staging" } ] },
-  { "name": "web", "aliases": ["ui"], "checkout": "<workspace>/repos/web", "target": "main", "linkFrom": "<a checkout whose node_modules can be linked (optional)>",
+  { "name": "web", "aliases": ["ui"], "checkout": "<workspace>/repos/web", "target": "main", "linkFrom": "<store of target>",
    "deploys": [
     { "target": "staging", "branch": "staging", "job": "deploy-staging" },
     { "target": "<test phones of an app repo>", "laneApk": true }
    ],
-   "linkFromByTarget": { "<other target branch>": "<a checkout of that branch with its own install, or a list: per package the first that has it>" },
+   "linkFromByTarget": { "<other target branch>": "<store _deps-<repo>-<target>[-<product>], or a list>" },
    "linkPaths": ["<git-ignored file or folder every worktree needs, e.g. local credentials or local.properties>"] }
  ],
  "localOnly": ["skills/<org-only-skill>", "<another org-only path>"],
+ "kitMirrors": ["<a remote that follows origin/main>"],
  "orgTerms": ["<your org name>", "<your product names, hosts, tenant names>"],
  "localFiles": {
   "skills/pokey/targets.local.json": {

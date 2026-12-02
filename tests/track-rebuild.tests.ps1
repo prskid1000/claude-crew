@@ -15,6 +15,9 @@ $null = pwsh @np $O track add -Task t9 -Mrs 'api!1' 2>&1; $out2 = pwsh @np $O tr
 Expect 'track -Rebuild keeps existing tasks (no -Force)' ($out2 -match 'holds 1 task\(s\): nothing to rebuild')
 $trA = pwsh @np $O track remove -Task t9 2>&1 | Out-String; $trAc = $LASTEXITCODE; $trB = pwsh @np $O track remove -Task t9 -Mrs 'api!7' 2>&1 | Out-String; $trBc = $LASTEXITCODE
 Expect "track remove: no -Mrs = usage (exit 2); an MR not on the task is refused with its MRs (exit 1) ($trAc $trBc)" ($trAc -eq 2 -and $trA -match 'usage: bossy.ps1 track remove' -and $trBc -eq 1 -and $trB -match 'api!7 not on t9 \(its MRs: api!1\)')
+$trC = pwsh @np $O track remove -Task t9 -Reason 'closed in the tracker' 2>&1 | Out-String; $trCc = $LASTEXITCODE; $trD = pwsh @np $O track remove -Task t9 -Reason 'closed in the tracker' -Force 2>&1 | Out-String
+$trE = pwsh @np $O track remove -Task t9 -Reason again 2>&1 | Out-String; $trEc = $LASTEXITCODE; $null = pwsh @np $O track add -Task t9 -Mrs 'api!1' 2>&1
+Expect "track remove -Reason, no -Mrs: an entry with MRs is kept without -Force (exit 2), -Force drops it, a second drop says not tracked (exit 1) ($trCc $trEc)" ($trCc -eq 2 -and $trC -match 't9 holds api!1' -and $trD -match 'removed t9 from tracking \(closed in the tracker\): with api!1' -and $trEc -eq 1 -and $trE -match 't9 is not tracked')
 # track remove in process: a wrong MR off and listed, discovery never re-adds it, add -Mrs re-attaches, an ignored closed MR blocks nothing
 $trm = Invoke-PsTest 'track-remove' @'
 $env:KIT_TRACKER_TYPE = 'none'; . $args[0]
@@ -26,8 +29,10 @@ $null = Add-KitMrIgnore 'g/web!61' 'mislabelled'; $rm4 = Invoke-Track run -Task 
 "off:$($rm1 -match 'removed g/web!61 from t14 \(wrong task\).*now g/web!60' -and (@($rm2.mrs) -join ',') -eq 'g/web!60' -and $rm2.removed[0].mr -eq 'g/web!61' -and $rm2.removed[0].reason -eq 'wrong task')"
 "readd:$(@($rm3.mrs).Count -eq 2 -and -not $rm3.removed)"
 "ignored:$($rm4 -notmatch 'ATTENTION t14' -and $rm5 -match 'HOLD t15: its only MRs are closed and ignored')"
+Update-KitTracking { param($all) $all.tasks['t16'] = @{ task = 't16'; mrs = @(); track = 'open' } }; $rm6 = Invoke-Track remove -Task t16 -Reason 'deleted in the tracker' | Out-String
+"drop:$($rm6 -match 'removed t16 from tracking \(deleted in the tracker\); its task index stays' -and -not (Read-KitTracking).tasks['t16'] -and (Read-KitTracking).tasks['t14'])"
 '@ @($O)
-Expect-Each $trm 'track remove: # (off: the MR leaves the task, listed with its reason, discovery never re-adds it; readd: track add -Mrs re-attaches; ignored: a closed ignored MR blocks nothing)' 'off', 'readd', 'ignored' -Show 8
+Expect-Each $trm 'track remove: # (off: the MR leaves the task, listed with its reason, discovery never re-adds it; readd: track add -Mrs re-attaches; ignored: a closed ignored MR blocks nothing; drop: an entry without MRs goes whole with -Reason)' 'off', 'readd', 'ignored', 'drop' -Show 8
 # invalid task files: a flag taken as the id is refused on write; cleanup removes an old one, real task files stay
 $tkd = TkPath $k tasks -Create; '{"task":"--help"}' | Set-Content (Join-Path $tkd '--help.json')
 $tkw = pwsh -NoProfile -Command ". '$O'; try { Update-KitTaskIndex '--help' { param(`$x) `$x.n = 1 }; 'written' } catch { `"`$_`" }"
@@ -237,8 +242,10 @@ $drow = { param($ag, $ty, $rn, $it, $sj, $ago, $ho) $r = @{ agent = $ag; type = 
 Update-KitTracking { param($t) $t.tasks['td-1'] = @{ task = 'td-1'; done = $true; mrs = @('g/api!9') } }
 @{ run = 'wvf'; completed = (Get-Date).AddMinutes(-5).ToString('o') } | ConvertTo-Json | Set-Content (Join-Path (Get-KitPath launches -Create) 'self-buildy-wvf-x.json')
 & $drow HD1 devy wvd 'td-1' '' 40 $true; & $drow HF1 devy wvf '' '' 40 $true; & $drow HK1 kitty kk-1 '' 'subj' 40 $true; & $drow HK2 kitty kk-2 '' 'subj' 20 $false; & $drow HO1 devy wvo 'td-open' '' 40 $true
+$hb = Join-Path $args[1] 'hb.md'; '# Handoff: compact layout (task td-1)', 'parent td-open' | Set-Content $hb; & $drow HB2 devy wvb '' '' 40 $false; $hbf = Join-Path $bd 'HB2-s.json'
+$hbr = Get-Content $hbf -Raw | ConvertFrom-Json; $hbr | Add-Member handoffBrief $hb; $hbr | ConvertTo-Json | Set-Content $hbf   # no items: its brief's heading names td-1 (done)
 $dOpen = @(Get-KitHandoffs 24 -Close).agent; $dMark = (Get-Content (Join-Path $bd 'HD1-s.json') -Raw | ConvertFrom-Json).continuedBy
-"done:$(($dOpen -contains 'HO1') -and -not @($dOpen | Where-Object { $_ -in 'HD1', 'HF1', 'HK1' }).Count -and $dMark -eq 'closed: items td-1 merged')"
+"done:$(($dOpen -contains 'HO1') -and -not @($dOpen | Where-Object { $_ -in 'HD1', 'HF1', 'HK1', 'HB2' }).Count -and $dMark -eq 'closed: items td-1 merged')"
 # 2026-12-02 (HANDOFF kitty-launches kept open after its heir pushed): a lineage heir that left (run <run>-<n>, name <agent>-<n>) closes it; run kn-4 -> kn-5: other work
 & $drow HL1 kitty kl '' 'sa' 40 $true; & $drow HX9 kitty kl-2 '' 'sb' 20 $false; & $drow HM1 kitty km '' 'sc' 40 $true; & $drow HM1-2 kitty kmz '' 'sd' 20 $false; & $drow HN1 kitty kn-4 '' 'se' 40 $true; & $drow HN9 kitty kn-5 '' 'sf' 20 $false
 # a shared pool slot (devy) is no lineage; the same items in another order are

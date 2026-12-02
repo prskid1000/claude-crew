@@ -3,7 +3,7 @@
 # lane-standard.ps1: Test-PortClash (one port, one owner) and the lane service standard (and, with localEnv.laneIds "bird" / "nn", no older lane ids in the config) (reference.md "Lane service standard"), checked per env by doctor; lane worktrees (deps links, sharedFiles): every service
 # (mysql, search, api, web, any new one) runs per lane and per product, keeps its data and logs under the kit, off the system drive, starts at a lease and stops
 # when idle. Rows: level `localEnv.laneStandard` (default WARN; FAIL stops a deploy), one per breach.
-# Sections: L7 lane standard · L56 lane worktrees · L211 doctor · L280 baseline
+# Sections: L7 lane standard · L56 lane worktrees · L211 doctor · L281 baseline
 # ---- lane standard: doctor rows, port clashes, env aliases
 function Get-LanePathArgs([string]$Text) {
   @([regex]::Matches($Text, '(?i)(path\.data|path\.logs|datadir|data[-_]dir|log[-_]dir|log-error|defaults-file)[= ]\s*"?([^\s"]+)') | ForEach-Object { [pscustomobject]@{ key = $_.Groups[1].Value.ToLower(); path = $_.Groups[2].Value.Replace('\', '/').TrimEnd('/') } })
@@ -214,6 +214,7 @@ function Get-Doctor([string]$e, [switch]$Fix) {
   $add = { param($lvl, $what) $r.Add([pscustomobject]@{ level = $lvl; env = $e; what = $what }) }
   foreach ($x in @(Test-PortClash)) { & $add 'FAIL' $x }
   foreach ($x in @(Get-LaneStandardRows $e) + @(Get-LaneWorktreeRows $e -Fix:$Fix)) { & $add $x.level $x.what }
+  foreach ($ds in @(Get-KitDepStoresUnnamed)) { & $add 'WARN' "dependency store $(Format-KitDepStore $ds) (docs/reference/worktrees.md 'Dependency stores')" }
   if ($c.sandbox) { & $add 'WARN' "envs.$e.sandbox: migration sandboxes are retired: remove the key" }
   foreach ($k in @('snapshot', 'restore', 'prune', 'keepDays', 'keep') | Where-Object { $null -ne (Get-KitMember $c.db $_) }) { & $add 'WARN' "envs.$e.db.$k : full-DB snapshots are retired (marks + restore + seed replace them): remove the key" }
   $dbDown = DbSvcDown $e   # a lane DB that starts with a lease: its checks wait for it

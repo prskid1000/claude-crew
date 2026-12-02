@@ -9,8 +9,8 @@ Usage: & <kit>/skills/bossy/bossy.ps1 tidy prep · decide rules [-Propose] [-App
 Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/board/*.json, .state/decisions.jsonl. Outputs: outcomes.jsonl,
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
-Sections: L16 outcomes · L128 summary · L298 patterns · L335 rules · L478 retro due · L489 tidy · L612 collisions ·
-  L630 decisions · L680 run end · L739 decision loops · L888 params · L926 ci tasks · L991 qa
+Sections: L16 outcomes · L129 summary · L299 patterns · L336 rules · L482 retro due · L493 tidy · L616 collisions ·
+  L634 decisions · L684 run end · L743 decision loops · L892 params · L930 ci tasks · L995 qa
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -97,7 +97,8 @@ function Update-KitOutcomes([switch]$All) {
   foreach ($ix in $ctx.ix.Values) {
     $row = Get-KitTaskOutcome $ix $ctx; $p = $prev[$row.task]
     if ($p) { foreach ($k in 'localRounds', 'reviewFix', 'decisions', 'spend') { $row[$k] = [math]::Max([int]$row[$k], [int](Get-KitMember $p $k)) }; $row.agents = @(@($p.agents) + @($row.agents) | Where-Object { $_ } | Select-Object -Unique)
-      if ($p.startAt -and (-not $row.startAt -or (ConvertTo-KitOutcomeIso $p.startAt) -lt $row.startAt)) { $row.startAt = ConvertTo-KitOutcomeIso $p.startAt } }   # a start never moves later (its launch file ages out)
+      if ($p.startAt -and (-not $row.startAt -or (ConvertTo-KitOutcomeIso $p.startAt) -lt $row.startAt)) { $row.startAt = ConvertTo-KitOutcomeIso $p.startAt   # a start never moves later (its launch file ages out)
+        if ($null -ne $row.hStart -and $row.doneAt) { $row.hStart = [math]::Max([double]$row.hStart, [double](Get-KitOutcomeHours $row.startAt $row.doneAt)) } } }   # nor do its hours shrink (13.8 h read 0.2 h, 2026-12-02)
     if ($p -and (& $sig $p) -eq (& $sig $row)) { continue }
     Write-KitLog outcomes 'state' $row; $n++
   }
@@ -298,7 +299,7 @@ function Get-KitOutcomeLines([int]$Days = (Get-KitParam 'outcomes.days')) {
 # ---- patterns: one topic, the same owner choice 3+ times, no contrary answer -> a standing rule proposal
 $script:KitRuleNeverGates = @('deploy', 'rollback', 'secret', 'data', 'close', 'merge', 'premerge')
 # words a question never gets a standing rule for (the kit's hard rule) + decide.neverAuto (an org's regex words); over-blocking costs one ask
-$script:KitRuleNeverRx = '(?i)\b(' + ((@('prod\w*', 'deploy\w*', 'release', 'rollback', 'secret\w*', 'credential\w*', 'customer\w*', 'client[- ]facing', '\w+[- ](visible|facing)', 'tenant\w*', 'migrat\w*', 'backfill\w*', 'delete\w*', 'drop', 'truncate', 'purge', 'data') + @(Get-KitSetting 'decide.neverAuto' @() | Where-Object { $_ -and $(try { $null = [regex]::new($_); $true } catch { Write-Warning "decide.neverAuto '$_' is no regex: skipped"; $false }) })) -join '|') + ')\b'
+$script:KitRuleNeverRx = '(?i)\b(' + ((@('prod', 'production\w*', 'deploy\w*', 'release', 'rollback', 'secret\w*', 'credential\w*', 'customer\w*', 'client[- ]facing', '\w+[- ](visible|facing)', 'tenant\w*', 'migrat\w*', 'backfill\w*', 'delete\w*', 'drop', 'truncate', 'purge', 'data') + @(Get-KitSetting 'decide.neverAuto' @() | Where-Object { $_ -and $(try { $null = [regex]::new($_); $true } catch { Write-Warning "decide.neverAuto '$_' is no regex: skipped"; $false }) })) -join '|') + ')\b'
 function Get-KitTopicWords([string]$Question) { Get-KitWordSet ("$Question" -replace '\([^)]*\)', ' ' -replace '\b[A-Za-z]+-\d+[a-z]?\b', ' ' -replace '\b[0-9a-z_]*\d[0-9a-z_]*\b', ' ') }
 # choice words keep short ones (no, keep, all): polarity matters
 function Get-KitChoiceWords([string]$Answer) {
@@ -388,7 +389,10 @@ function Get-KitAskGap([string]$Kind, [string]$Context, [string]$Question, $Opts
 # or the ask has none, and the ask holds >= decide.ruleMatch of the rule's words (overlap) or >= 0.8 of them (a "Today: ..." context adds words).
 # Option: the rule's `pick` regex on an option's head (its label up to " - ", an em dash, ";"), else the rule's answer words (same choice).
 function Get-KitStandingRuleAnswer($Ask, [string]$RuleId = '', [string]$Context = '') {
-  if ($Ask.kind -ne 'decision' -or $Ask.item -eq 'standing-rules' -or (Test-KitRuleSensitive "$($Ask.gate)" "$($Ask.question) $Context")) { return }
+  if ($Ask.kind -ne 'decision' -or $Ask.item -eq 'standing-rules') { return }
+  # a named rule that stays silent says why (dec-review-only-45, 2026-12-02: "product" and "tenant" in the Today line; "product" no longer counts)
+  if (Test-KitRuleSensitive "$($Ask.gate)" "$($Ask.question) $Context") { if ($RuleId) { $sw = if ("$($Ask.gate)" -in $script:KitRuleNeverGates) { "gate $($Ask.gate)" } else { "the word '$([regex]::Match("$($Ask.question) $Context", $script:KitRuleNeverRx).Value)'" }
+      Write-Warning "-Rule ${RuleId}: $sw makes this a deploy / prod / data / customer-visible ask, never answered by a rule: asking the owner" }; return }
   $me = Get-KitPersonId; $auto = @(Read-KitStandingRules | Where-Object { $_.status -eq 'approved' -and $_.auto -and (-not $_.person -or "$($_.person)" -eq $me) -and -not (Test-KitRuleSensitive "$($_.gate)" "$($_.question)") })   # another person's rule never answers here
   if ($RuleId -and -not @($auto | Where-Object id -eq $RuleId).Count) { Write-Warning "-Rule $RuleId is no approved auto rule (decide rules lists them; guidance rules are never auto-answered)"; return }
   # a hint picks the rule and lowers the bar to half its words. A negation the rule's question lacks: no match

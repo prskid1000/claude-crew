@@ -146,7 +146,9 @@ Register-KitAdapter 'tracker' 'clickup' @{
       if ($arr.Count -lt 100) { break }
     }
   }
-  'owner' = { param($a) if ($a.name) { __TrClickupMemberId $a.name } }
+  # no name: the login user of the CLI's own token (GET /user); all: its id, username and email
+  'owner' = { param($a) if ($a.name) { return __TrClickupMemberId $a.name }; if ($__trDry) { return }
+    $u = (Invoke-KitHttp 'GET' 'https://api.clickup.com/api/v2/user' $null @{ Authorization = (__TrClickupToken) }).user; if ($a.all) { "$($u.id)"; "$($u.username)"; "$($u.email)" } else { "$($u.id)" } }
   # one checklist by name: items keyed by their text up to the first ' · ' (added, renamed, resolved; a resolved one to untick is removed
   # and added again: the CLI cannot unresolve); prune: kit lines ('<key> · ...', key without spaces) not wanted and repeats removed, others' lines kept;
   # keepDone: a resolved unwanted line stays

@@ -1,8 +1,8 @@
 <#
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
-Sections: L12 paths · L98 state · L179 config · L310 OS · L519 leases · L971 status · L1167 tracker · L1504 prior ·
-  L1523 ask bugs · L1730 git-host · L1935 kitlog · L2047 params · L2352 entry-scripts
+Sections: L12 paths · L98 state · L179 config · L310 OS · L519 leases · L970 status · L1166 tracker · L1503 prior ·
+  L1522 ask bugs · L1729 git-host · L1934 kitlog · L2046 params · L2351 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -809,7 +809,6 @@ function New-DirLink([string]$Path, [string]$Target) {
   if ($KitIsWindows) { cmd /c mklink /J "$Path" "$Target" | Out-Null; if ($LASTEXITCODE) { throw "New-DirLink: mklink /J $Path -> $Target failed ($LASTEXITCODE)" } }
   else { New-Item -ItemType SymbolicLink -Path $Path -Value $Target | Out-Null }
 }
-
 function Remove-DirLink([string]$Path) {
   if ($KitIsWindows) { cmd /c rmdir "$Path" | Out-Null }
   else { & /bin/rm -f -- "$($Path.TrimEnd('/'))" }

@@ -67,8 +67,11 @@ $ov = @(Get-KitPlanOverrun (Get-Date)); "overrun:$($ov.Count -eq 1 -and $ov[0].c
 $fl = @(Get-KitSuperviseFlagsPlan); "flag:$($fl.Count -eq 1 -and $fl[0].level -eq 'WATCH' -and $fl[0].kind -eq 'TEST OVER P90' -and $fl[0].what -match 'rr1/T3 \d+ min, planned p50 8 / p90 12')"
 $days = Get-KitPlanDays (Get-Date); $rows = @(Get-KitPlanDayRows $days)
 "dash:$($days.n -eq 2 -and $rows.Count -eq 4 -and $rows[0].hd -eq 'Test time plan' -and $rows[1].mk -eq 'plan-pred-day' -and $rows[2].mk -eq 'plan-actual-day' -and $rows[3].mk -eq 'plan-err-day' -and @($rows[2].d).Count -eq 7)"
+# 2026-12-02 (the 7 d error cell read 165 = 56 + 66 + 43, true 47): error % over days = the task-weighted mean, never a sum
+$pe = @(Get-KitPlanDayRows ([pscustomobject]@{ n = 4; days = @([pscustomobject]@{ day = 'a'; n = 1; pred = 10; actual = 20; err = 80; over = 0 }, [pscustomobject]@{ day = 'b'; n = 3; pred = 30; actual = 40; err = 20; over = 1 }) }))
+"errmean:$($pe[3].t -eq '35' -and $pe[0].ex -match 'mean error 35%' -and $pe[1].t -eq '40' -and $pe[2].t -eq '60')"
 '@ @($O, $rd, ($gd -replace '\\', '/'))
-Expect-Each $rec 'plan -Record: # (actual vs predicted per task + run; idempotent; the next plan moves; TEST OVER P90; dashboard rows)' 'recorded', 'runRow', 'learned', 'overrun', 'flag', 'dash' -Show 8
+Expect-Each $rec 'plan -Record: # (actual vs predicted per task + run; idempotent; the next plan moves; TEST OVER P90; dashboard rows)' 'recorded', 'runRow', 'learned', 'overrun', 'flag', 'dash', 'errmean' -Show 8
 if ($env:KIT_TEST_KEEP_PAGE) { Copy-Item ([IO.Path]::ChangeExtension((TkPath $k supervise-report), '.html')) $env:KIT_TEST_KEEP_PAGE -Force }
 # the verb and launch -Self: plan -Json from a run dir writes plan.json; launch -Self for testy.js prints PLAN (json + line) outside the SUM
 $vr = Join-Path (Kd) 'qa-runs/rr2'; New-Item -ItemType Directory -Force $vr | Out-Null

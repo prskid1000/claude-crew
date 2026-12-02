@@ -9,7 +9,7 @@ Inputs: kit.local.json pool.size (10), pool.names, repos[].poolSize. State: <run
 Dot-sourced by lib.ps1 (adapters/*.ps1); the Invoke-Wt* verbs run inside crafty.ps1 Invoke-Wt (its parameters and helpers).
 Also the sweep of worktrees and local branches (crafty.ps1 wt remove, sweep, cleanup; from crafty.ps1: its token cap).
 Exit codes: 0 ok · 1 problem (no slot within -WaitMinutes, a branch another agent holds, git failed) · 2 usage.
-Sections: L15 worktrees · L192 names · L285 slots · L382 lease · L514 release · L564 lanes · L740 sync · L856 pool · L899 sweep
+Sections: L15 worktrees · L222 names · L315 slots · L412 lease · L544 release · L594 lanes · L770 sync · L886 pool · L929 sweep
 #>
 #Requires -Version 7
 # ---- worktrees: helpers of crafty.ps1 wt (Invoke-Wt, sweep); Get-WtDirty runs inside Invoke-Wt (its Meta)
@@ -128,10 +128,11 @@ function Resolve-WtRepo($rr) {
   (Resolve-Path $rr).Path
 }
 # wt sync -Mrs (before a merge): the target touched none of this branch's files -> no rebase, no push, no 2nd CI run (rechy-5: 2
-# pipelines per MR); repos[].mergeMethod ff needs the rebase. The skip line, else nothing
+# pipelines per MR); repos[].mergeMethod ff needs the rebase, steps.policy.precheck.BEHIND block too (a devy merged an MR precheck
+# called BEHIND after this said "merge as is", 2026-12-02). The skip line, else nothing
 function Get-WtSyncSkip([string]$Dir, [string]$t) {
   $theirs = @(git -C $Dir diff --name-only "HEAD...origin/$t"); $mine = @(git -C $Dir diff --name-only "origin/$t...HEAD")
-  if ($LASTEXITCODE -or -not $theirs.Count -or "$(Get-RepoConf (("$(git -C $Dir remote get-url origin)".Trim() -replace '\.git$' -split '[/:\\]')[-1]) 'mergeMethod' '')" -eq 'ff' -or @($theirs | Where-Object { $_ -in $mine }).Count) { return }
+  if ($LASTEXITCODE -or -not $theirs.Count -or (Get-KitStep 'steps.policy.precheck.BEHIND') -eq 'block' -or "$(Get-RepoConf (("$(git -C $Dir remote get-url origin)".Trim() -replace '\.git$' -split '[/:\\]')[-1]) 'mergeMethod' '')" -eq 'ff' -or @($theirs | Where-Object { $_ -in $mine }).Count) { return }
   "rebase skipped: origin/$t changed $($theirs.Count) file(s), none of this branch's: merge as is"
 }
 function Get-WtRepoConf($rp) {
@@ -158,6 +159,35 @@ function Get-WtDepSource($rp, $tg) {
   foreach ($c in $cand) { if (-not (Test-Path $c)) { throw "kit.local.json dep source $c ($(Split-Path $rp -Leaf), target $tg) is missing: create it (git worktree add --detach <path> origin/$tg + frozen-lockfile install) or fix kit.local.json" } }
   $cand
 }
+# shared dependency stores (docs/reference/worktrees.md "Dependency stores"): each repos[].linkFrom / linkFromByTarget source plus every
+# _deps-* folder beside one or in a worktree root; refs = the config keys naming it, links (-Links) = the worktree links into it
+# (<common git dir>[/worktrees/<n>]/claude-links, no git call). No ref and no link = a true orphan; anything else is in use
+function Get-KitDepStores([switch]$Links) {
+  $st = [ordered]@{}; $key = { param($p) "$p".Replace('\', '/').TrimEnd('/').ToLowerInvariant() }; $repos = @(Get-KitValue 'repos' @())
+  $add = { param($p, $ref) $k = & $key $p; if (-not $st.Contains($k)) { $st[$k] = [pscustomobject]@{ path = "$p".Replace('\', '/').TrimEnd('/'); exists = (Test-Path -LiteralPath $p -PathType Container); refs = [Collections.Generic.List[string]]::new(); links = [Collections.Generic.List[string]]::new() } }; if ($ref) { $st[$k].refs.Add($ref) } }
+  foreach ($rc in $repos) {
+    if ($rc.linkFrom) { & $add $rc.linkFrom "repos[$($rc.name)].linkFrom" }
+    if ($rc.linkFromByTarget) { foreach ($t in @((Get-KitProps $rc.linkFromByTarget).Name)) { foreach ($p in @(@(Get-KitMember $rc.linkFromByTarget $t) | ForEach-Object { $_ } | Where-Object { $_ })) { & $add $p "repos[$($rc.name)].linkFromByTarget.$t" } } }
+  }
+  $roots = @(@($st.Values | ForEach-Object { Split-Path $_.path }) + @($KitConf.WorktreeRoots) | Where-Object { $_ -and (Test-Path -LiteralPath $_ -PathType Container) } | ForEach-Object { & $key $_ } | Sort-Object -Unique)
+  foreach ($par in $roots) { Get-ChildItem -LiteralPath $par -Directory -Filter '_deps-*' -ErrorAction SilentlyContinue | ForEach-Object { & $add $_.FullName '' } }
+  if ($Links) {
+    $hit = { param($i, $l) $tk = & $key "$(@($i.Target)[0])"; $n = 0; if ($tk) { foreach ($s in @($st.Keys)) { if ($tk -eq $s -or $tk.StartsWith("$s/")) { $st[$s].links.Add("$l".Replace('\', '/')); $n++ } } }; $n }
+    foreach ($g in @($repos | ForEach-Object { "$($_.checkout)" } | Where-Object { $_ -and (Test-Path -LiteralPath "$_/.git") } | ForEach-Object { Get-KitCommonDir $_ } | Where-Object { $_ })) {
+      foreach ($lf in @(@(Get-ChildItem -LiteralPath (Join-Path $g 'worktrees') -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'claude-links' }) + (Join-Path $g 'claude-links') | Where-Object { Test-Path -LiteralPath $_ })) {
+        foreach ($l in @(Get-Content -LiteralPath $lf | Where-Object { $_ })) {
+          $i = Get-Item -LiteralPath $l -Force -ErrorAction SilentlyContinue; if (-not $i) { continue }
+          if ($i.LinkType) { $null = & $hit $i $l } else { foreach ($c in @(Get-ChildItem -LiteralPath $l -Force -ErrorAction SilentlyContinue | Where-Object LinkType)) { if (& $hit $c $l) { break } } }   # a real node_modules of per-package links (Set-NodeModules)
+        }
+      }
+    }
+  }
+  @($st.Values)
+}
+# stores on disk no config names, with their links (read only when there is one: 90 links took 7.6 s)
+function Get-KitDepStoresUnnamed { $un = { param($x) @($x | Where-Object { $_.exists -and -not $_.refs.Count }) }; if ((& $un (Get-KitDepStores)).Count) { & $un (Get-KitDepStores -Links) } }
+# one line per store for a disk audit, a flag or a delete proposal: who names it, who links into it
+function Format-KitDepStore($S) { "$($S.path): $(if (-not $S.exists) { 'MISSING on disk; ' })$(if ($S.refs.Count) { "named by $($S.refs -join ', ')" } else { 'no repos[].linkFrom / linkFromByTarget names it' }); $($S.links.Count) worktree link(s) into it$(if ($S.links.Count) { " ($(@($S.links | Select-Object -First 2) -join ', ')$(if ($S.links.Count -gt 2) { ', ...' }))" })$(if ($S.refs.Count -or $S.links.Count) { ': in use' } else { ': a true orphan' })" }
 # $srcs: one source or a list (linkFromByTarget); per package folder the first source that has it
 function Add-DepLinks($path, $srcs, $target) {
   $made = @(); $ld = @(Get-DepLinkDefaults)
@@ -427,7 +457,7 @@ function Invoke-WtLease {   # a free slot of the repo's pool on -Branch (fair qu
         $mine = @($slots | Where-Object { $o = $ls[$_.n]; $o -and -not $o.parked -and $o.agent -eq $Agent -and $o.branch -eq $Branch })[0]
         # already ours: a successor (new session or process, the old one gone) takes the session and the holder (2026-12-02: the old one showed)
         if ($mine) { $mo = $ls[$mine.n]; $nh = Get-KitHolder
-          if ((($Session -and "$($mo.session)" -ne $Session) -or ($nh.holderPid -and "$($mo.holderPid)" -ne "$($nh.holderPid)")) -and -not (Get-KitLiveLeaseRow $mo) -and -not ($mo.holderPid -and (Test-KitPid $mo.holderPid $mo.holderStart))) {
+          if ((($Session -and "$($mo.session)" -ne $Session) -or "$($mo.holderPid)" -ne "$($nh.holderPid)") -and -not (Get-KitLiveLeaseRow $mo) -and -not ($mo.holderPid -and (Test-KitPid $mo.holderPid $mo.holderStart))) {
             if ($Session) { Set-KitProp $mo session $Session }; foreach ($hk in $nh.Keys) { Set-KitProp $mo $hk $nh[$hk] }; foreach ($hk in 'pid', 'pidStart', 'graceLeft', 'graceMin', 'released') { Set-KitProp $mo $hk $null }
             Set-KitProp $mo at (Get-KitStamp); Write-KitAtomic $mine.file ($mo | ConvertTo-Json -Depth 5); Write-KitLeaseLog acquire slot "$($mo.slot)" $mo }
           return $mine }
@@ -923,6 +953,8 @@ function Get-DepLinkDefaults {
 }
 # a worktree-root folder no repo lists (half-done remove): goes if all files are runtime, ignored or in a repo's objects
 function Get-KitLeftoverVerdict([string]$Dir, [string[]]$RepoDirs) {
+  $dk = "$Dir".Replace('\', '/').TrimEnd('/'); $ds = @(@(Get-KitDepStores) + @(Get-KitDepStoresUnnamed) | Where-Object { $_.path -eq $dk -and ($_.refs.Count -or $_.links.Count) })[0]   # a dependency store in use is no leftover
+  if ($ds) { return [pscustomobject]@{ delete = $false; why = "a dependency store ($(Format-KitDepStore $ds))" } }
   $RepoDirs += @(Get-KitCommonDir $KitConf.Kit | Split-Path)
   $leaf = Split-Path $Dir -Leaf; $repo = @($RepoDirs | Where-Object { $leaf -like "*-$(Split-Path $_ -Leaf)" -or $leaf -eq (Split-Path $_ -Leaf) } | Select-Object -First 1)[0]
   $files = @(Get-ChildItem -LiteralPath $Dir -Recurse -File -Force -ErrorAction SilentlyContinue | Where-Object { -not $_.LinkType })   # links are never followed

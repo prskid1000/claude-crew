@@ -7,8 +7,8 @@ kit-admin.ps1: kitty's tools in bossy.ps1, dot-sourced by bossy.ps1 (adapters/):
   setup: clones / pulls the org layer, writes rules/org, links org skills into skills/ (Get-KitSetupLinesOrg; SETUP.md "Org layer")
   setup [-BrowserPolicy [-Undo] [-Clean]]: browsers.chromePolicies -> HKCU policies; model folders left in test profiles (Get-KitSetupLinesBrowser)
 Learn record, -Read and -Show stay in core.
-Sections: L15 learn · L172 health · L181 org layer · L258 browser policy · L302 impact gate · L345 prepush · L417 weekly tests ·
-  L467 state lint · L476 precommit
+Sections: L15 learn · L172 health · L181 mirrors · L213 org layer · L290 browser policy · L334 impact gate · L377 prepush ·
+  L449 weekly tests · L499 state lint · L508 precommit
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / -Bump or -Fixed matched not exactly one lesson · 2 usage.
 #>
 #Requires -Version 7
@@ -177,6 +177,38 @@ function Get-KitHealthLinesAudit {
   if ($last -and ((Get-Date) - $last).TotalDays -lt $every) { return }
   $busy = @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { ($_.type -eq 'kitty' -or "$($_.agent)" -match '^kitty') -and $_.status -ne 'left' -and ((Get-Date) - [datetime]$_.beat).TotalMinutes -lt (Get-KitParam 'kitAudit.liveBeatMinutes') }).Count
   if (-not $busy) { "Kit audit due (last $(if ($last) { $last.ToString('yyyy-MM-dd') } else { 'never' }), every $every days): spawn one kitty agent (bossy E13)." }
+}
+# ---- mirrors: kitMirrors names the kit remotes that follow origin/main (a second git host; 2026-12-02: one drifted 15 commits unseen)
+# per mirror its last known main against origin/main (no network: refs as last fetched or pushed)
+function Get-KitMirrorState([string]$Kit = $KitConf.Kit) {
+  $o = "$(git -C $Kit rev-parse -q --verify refs/remotes/origin/main 2>$null)".Trim(); if (-not $o) { return }
+  foreach ($m in @(Get-KitSetting 'kitMirrors' @() | Where-Object { $_ -and "$_" -notmatch '^(<|origin$)' } | Select-Object -Unique)) {
+    $r = "$(git -C $Kit rev-parse -q --verify "refs/remotes/$m/main" 2>$null)".Trim(); $lr = @(0, 0)
+    if ($r -and $r -ne $o) { $lr = @("$(git -C $Kit rev-list --left-right --count "$r...$o" 2>$null)".Trim() -split '\s+' | ForEach-Object { [int]$_ }) }
+    [pscustomobject]@{ remote = "$m"; state = $(if (-not $r) { 'unknown' } elseif ($r -eq $o) { 'ok' } elseif ($lr[0]) { 'diverged' } else { 'behind' }); behind = [int]$lr[1]; ahead = [int]$lr[0] }
+  }
+  $global:LASTEXITCODE = 0
+}
+# a behind (or never seen) mirror gets origin/main, fast-forward only (no '+', never force; the pre-push hook passes what origin/main
+# holds); a refusal: its main is fetched so the next look says diverged; one try per sync.everyMinutes after a failure
+function Sync-KitMirrors([string]$Kit = $KitConf.Kit) {
+  $sf = Join-Path (Get-KitPath cache -Create) 'kit-mirror-fail.txt'
+  if ((Test-Path -LiteralPath $sf) -and ((Get-Date) - (Get-Item -LiteralPath $sf).LastWriteTime).TotalMinutes -lt [double](Get-KitParam 'sync.everyMinutes')) { return }
+  $gp = $env:GIT_TERMINAL_PROMPT; $env:GIT_TERMINAL_PROMPT = '0'   # stored credentials or a refusal, never a login prompt
+  try { foreach ($ms in @(Get-KitMirrorState $Kit | Where-Object state -in 'behind', 'unknown')) {
+      $po = @(git -C $Kit push $ms.remote 'refs/remotes/origin/main:refs/heads/main' 2>&1 | ForEach-Object { "$_" })
+      if ($LASTEXITCODE) { $null = git -C $Kit fetch -q $ms.remote main 2>&1; Set-Content -LiteralPath $sf (Get-KitStamp); "FAILED $($ms.remote): $(@($po | Where-Object { $_ -match '\S' })[-1])" }
+      else { Remove-Item -LiteralPath $sf -ErrorAction SilentlyContinue; "pushed $($ms.remote): origin/main$(if ($ms.behind) { " (+$($ms.behind) commit(s))" })" } }
+  } finally { $env:GIT_TERMINAL_PROMPT = $gp; $global:LASTEXITCODE = 0 }
+}
+function Format-KitMirrorDrift($Ms) { "kit mirror $($Ms.remote) $(switch ($Ms.state) { 'behind' { "$($Ms.behind) commit(s) behind origin/main" } 'diverged' { "diverged from origin/main ($($Ms.ahead) of its own, $($Ms.behind) behind)" } default { 'never pushed or fetched' } })" }
+# health: one line per drifted mirror; supervise: -AutoFix pushes a behind one, the rest is a WATCH (a diverged mirror needs a person)
+function Get-KitHealthLinesMirror { foreach ($ms in @(Get-KitMirrorState | Where-Object state -ne 'ok')) { "$(Format-KitMirrorDrift $ms): bossy.ps1 supervise -AutoFix pushes it (fast-forward only)$(if ($ms.state -eq 'diverged') { '; diverged: a person merges its commits into origin/main first' })" } }
+function Get-KitSuperviseFlagsMirror([switch]$AutoFix) {
+  if (Test-Path -LiteralPath (Join-Path $KitConf.Kit '.git') -PathType Leaf) { return }   # a kit worktree: the main clone's sweep does it
+  $bad = @(Get-KitMirrorState | Where-Object state -ne 'ok'); if (-not $bad.Count) { return }
+  if ($AutoFix) { foreach ($l in @(Sync-KitMirrors)) { if ($l -like 'pushed *') { [pscustomobject]@{ level = 'INFO'; what = "auto-fixed: kit mirror $l" } } }; $bad = @(Get-KitMirrorState | Where-Object state -ne 'ok') }
+  foreach ($ms in $bad) { [pscustomobject]@{ level = 'WATCH'; what = "KIT MIRROR: $(Format-KitMirrorDrift $ms)"; action = $(if ($ms.state -eq 'diverged') { "A person merges $($ms.remote)/main into origin/main (or drops its commits); never a force push" } else { "bossy.ps1 supervise -AutoFix pushes it: git push $($ms.remote) origin/main:main (fast-forward; a refusal: git fetch $($ms.remote), check its auth)" }) } }
 }
 # ---- org layer: the private org repo at <kit>/org (SETUP.md "Org layer"): setup clones / pulls it, health says when it is missing, behind or unpushed
 # org.repo: its URL; none = no org layer; unset = the first kit remote whose <url>-org answers (setup writes it to kit.local.json)

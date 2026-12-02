@@ -289,9 +289,16 @@ $KitConf.TrackerRepos = @('a', 'b', 'c', 'd'); $s = @{ hostUser = @{ at = "$n"; 
 $null = Get-KitUntrackedMrFlag $s $n; "ul:$($script:hostCalls -join ',')|$(@($s.untrackedMrs.repos.Keys | Sort-Object) -join ',')"
 $script:noDir = $args[0] -replace 'bossy.ps1$', 'no-such-dir'; function Get-KitValue($key, $def) { if ($key -eq 'repos') { @([pscustomobject]@{ name = 'web'; linkFrom = $script:noDir; linkFromByTarget = [pscustomobject]@{ main = @($PSScriptRoot, $env:TEMP) } }) } else { $def } }
 "ds:$(@(Get-KitDepSourceFlags).what -join '|')"
+$dr = Join-Path (Split-Path $args[0]) 'depstores'; foreach ($dn in '_deps-a-main', '_deps-b-main', '_deps-c-main/node_modules', 'co/.git') { $null = New-Item -ItemType Directory -Force "$dr/$dn" }
+$dl = Join-Path $dr (Join-Path co node_modules); New-DirLink $dl (Join-Path $dr (Join-Path _deps-c-main node_modules)); $dl | Set-Content "$dr/co/.git/claude-links"; $KitConf.WorktreeRoots = @()
+function Get-KitValue($key, $def) { if ($key -eq 'repos') { @([pscustomobject]@{ name = 'web'; checkout = "$dr/co"; linkFromByTarget = [pscustomobject]@{ main = @("$dr/_deps-a-main") } }) } else { $def } }
+$dw = @(Get-KitDepSourceFlags).what; $da = @(Get-KitDepStores -Links | Where-Object { $_.path -like '*_deps-a-main' })[0]
+"dst:$($dw.Count -eq 2 -and @($dw -match '^DEP STORE UNNAMED: \S+_deps-b-main: no repos\[\]\.linkFrom / linkFromByTarget names it; 0 worktree link\(s\) into it: a true orphan$').Count -eq 1 -and @($dw -match '_deps-c-main: .+; 1 worktree link\(s\) into it \(\S+co/node_modules\): in use$').Count -eq 1 -and (Format-KitDepStore $da) -match 'named by repos\[web\]\.linkFromByTarget\.main; 0 worktree link\(s\) into it: in use$')"
+Remove-DirLink $dl
 '@ @($O)
 Expect "supervise: untracked MRs list at most 2 due repos a beat, never-listed first, a fresh one kept ($ul)" (@($ul | Where-Object { "$_" -match '^ul:(a,b|b,a)\|a,b,c,d$' }).Count -eq 1)
 Expect "supervise: a missing linkFrom dep source is one WATCH, existing linkFromByTarget ones none ($ul)" (@($ul | Where-Object { "$_" -match '^ds:DEP SOURCE MISSING: web \S+no-such-dir \(kit\.local\.json' }).Count -eq 1)
+Expect "supervise: a _deps-* store no config names is one WATCH with who links into it (no link: a true orphan; a worktree link: in use), a named one none ($ul)" ($ul -contains 'dst:True')
 Remove-TestKit $k
 # ---- moved from supervise.tests (2026-12-01: resources are not on each change)
 # ---- resources (adapters/supervise-resources.ps1)

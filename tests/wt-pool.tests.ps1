@@ -209,6 +209,11 @@ Expect "wt remove: a leftover with only runtime scratch (a *.local.* file too) i
 $loSt = & { . (Lib); $script:KitPathMap.stateDir.Trim('/\') }; $lo2 = "$base/wt/lo-state"; New-Item -ItemType Directory -Force "$lo2/$loSt" | Out-Null; 'x' | Set-Content "$lo2/$loSt/learning.local.jsonl"
 $lo2Out = pwsh @np $D wt remove -Dir $lo2 -Root "$base/wt" 2>&1 | Out-String
 Expect "wt remove: a leftover with only its state folder (a *.local.* file) is removed, never left behind ($($lo2Out.Trim()))" (-not (Test-Path $lo2))
+# 2026-12-02: a dependency store a config names (here in a linkFromByTarget list) is in use, never a leftover; the refusal names who uses it
+$lo3 = "$base/wt/_deps-mono-main"; New-Item -ItemType Directory -Force "$lo3/$loRt/t" | Out-Null; 'x' | Set-Content "$lo3/$loRt/t/k.txt"; $klf = Join-Path $k 'skills/crafty/kit.local.json'; $klWas = Get-Content $klf -Raw
+Set-JsonFile $klf @{ repos = @(@{ name = 'mono'; checkout = $mono; target = 'main'; linkFromByTarget = @{ main = @("$base/storeA", $lo3) } }); tracker = @{ type = 'none' } }
+$lo3Out = pwsh @np $D wt remove -Dir $lo3 -Root "$base/wt" 2>&1 | Out-String; Set-Content $klf $klWas -NoNewline
+Expect "wt remove: a dependency store named in linkFromByTarget is kept, with who names it ($($lo3Out.Trim()))" ((Test-Path $lo3) -and $lo3Out -match 'a dependency store \(\S+_deps-mono-main: named by repos\[mono\]\.linkFromByTarget\.main; \d+ worktree link\(s\) into it.*: in use\)')
 $loF = "$base/wt/kitty-x-dbg1.ps1"; 'x' | Set-Content $loF; (Get-Item $loF).LastWriteTime = (Get-Date).AddHours(-5); $loN = "$base/wt/fresh.py"; 'x' | Set-Content $loN
 $swOut = pwsh @np $D wt sweep -Root "$base/wt" -IdleHours 2 2>&1 | Out-String
 Expect "wt sweep: an idle loose file in a worktree root goes, a fresh one stays and is listed ($(($swOut -split "`n" | Select-String 'loose') -join ' | '))" (-not (Test-Path $loF) -and (Test-Path $loN) -and $swOut -match 'loose file in a worktree root')

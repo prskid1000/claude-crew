@@ -116,7 +116,7 @@ Register-KitAdapter 'tracker' 'gitlab' @{
     foreach ($on in @($a.on | ForEach-Object { "$_" -replace '^.*#' } | Where-Object { $_ -and $_ -notin $have })) { $null = __TrGl 'POST' (__TrGlPath $a.id '/links') @{ target_project_id = $r; target_issue_iid = $on; link_type = 'is_blocked_by' }; $have += $on }
     $have }
   'labels' = { param($a) $null = __TrGl 'PUT' (__TrGlPath $a.id) @{ add_labels = (@($a.add) -join ','); remove_labels = (@($a.remove) -join ',') } }
-  'owner' = { param($a) [string](__TrGl 'GET' 'user' $null).username }
+  'owner' = { param($a) $u = __TrGl 'GET' 'user' $null; [string]$u.username; if ($a.all) { "$($u.id)" } }
   # tag-prune (task-items.ps1 Invoke-KitTagPrune): the project's labels with counts, each re-read live (issues any state + open MRs)
   'tag-prune' = { param($a) $r = $__trRepo; if (-not $r) { throw 'tracker (gitlab) tags prune: set tracker.repo' }; $p = "projects/$([uri]::EscapeDataString($r))/labels"
     $have = @(for ($pg = 1; $pg -le 50; $pg++) { $pl = @(__TrGl 'GET' "$($p)?per_page=100&page=$pg" $null | Where-Object { $_ }); $pl | ForEach-Object { "$($_.name)" } | Where-Object { $_ }; if ($pl.Count -lt 100) { break } })

@@ -8,7 +8,7 @@ the phase it is in, minutes per phase, MR opened, done (task state track.done / 
 investigating past budget.investigateMinutes. Elapsed = time with a live agent; no live agent = stopped. The page: each task row of
 Delivery (outcomes.ps1). Usage: dot-sourced by bossy.ps1; supervise runs Get-KitSuperviseFlagsTaskClock (Invoke-KitHooks
 Get-KitSuperviseFlags); Format-KitDeliveryHtml calls Format-KitTaskClockCell / Get-KitTaskClockLine. Exit codes: none (functions only).
-Sections: L13 clock · L75 flags · L103 page
+Sections: L13 clock · L78 flags · L106 page
 #>
 # ---- clock: clock rows -> one object per task { task; agent; run; start; min; done; mrAt; mrMin; now; nowMin; open; spent; stopped }
 # a phase between calls (the agent edits or thinks): the one its last call leads to
@@ -30,14 +30,17 @@ function Get-KitTaskClock([datetime]$Now = (Get-Date), [double]$Hours = 24, $Row
   # rows after Now (written while supervise ran, a page drawn from an older report): not yet, else nowMin goes negative
   $clockRows = @(@(if ($null -ne $Rows) { $Rows } else { Read-KitLog clock $Now.AddHours(-$Hours) }) | Where-Object { $_.at -and $_.phase -and [datetime]$_.at -le $Now } | Sort-Object { [datetime]$_.at })
   # board entries of the window, indexed once: by item (raw, NormTask'd: CU-<id>, '<id> (fix round 2)') and, with no items, by agent
-  $byItem = @{}; $byAgent = @{}; $cut = $Now.AddHours(-$Hours)
+  $byItem = @{}; $byAgent = @{}; $isRun = @{}; $cut = $Now.AddHours(-$Hours)
   foreach ($b in @(@(if ($null -ne $Board) { $Board } else { Read-KitJsonFiles (Get-KitPath board) }) | Where-Object { $_ -and $_.joined -and $_.beat -and [datetime]$_.beat -ge $cut })) {
+    if ("$($b.run)") { $isRun["$($b.run)"] = 1 }
     $bi = @(@("$($b.items)" -split '[\s,;()]+') + @(Get-KitItemTasks "$($b.items)") | Where-Object { $_ } | Select-Object -Unique)
     if ($bi.Count) { foreach ($i in $bi) { $byItem[$i] = @(@($byItem[$i]) + $b | Where-Object { $_ }) } } else { $byAgent["$($b.agent)"] = @(@($byAgent["$($b.agent)"]) + $b | Where-Object { $_ }) } }
   # a row with no task (decide ask names an item): its agent's last task
   $last = @{}; $by = [ordered]@{}; $aliveMin = 2 * [double](Get-KitParam 'idle.graceMinutes')
   $lastSign = { param($b) $t0 = [datetime]$b.beat; if ("$($b.transcript)" -and [IO.File]::Exists("$($b.transcript)")) { $w0 = [IO.File]::GetLastWriteTime("$($b.transcript)"); if ($w0 -gt $t0 -and $w0 -le $Now) { $t0 = $w0 } }; $t0 }
-  foreach ($r in $clockRows) { $t = "$($r.task)"; if (-not $t -and $r.agent) { $t = "$($last["$($r.agent)"])" }; if (-not $t) { continue }; if ($r.agent) { $last["$($r.agent)"] = $t }
+  # one key per task: the tracker tag off (CU-<id> and <id> were two tasks, one of them "stopped"); a run name in the task field is no task
+  $tagRx = if ($KitConf.TrackerTag) { "^(?i)$([regex]::Escape($KitConf.TrackerTag))" }
+  foreach ($r in $clockRows) { $t = "$($r.task)"; if ($tagRx) { $t = $t -replace $tagRx, '' }; if ($t -and ($t -eq "$($r.run)" -or $isRun.ContainsKey($t))) { $t = '' }; if (-not $t -and $r.agent) { $t = "$($last["$($r.agent)"])" }; if (-not $t) { continue }; if ($r.agent) { $last["$($r.agent)"] = $t }
     if (-not $by.Contains($t)) { $by[$t] = [Collections.Generic.List[object]]::new() }; $by[$t].Add($r) }
   foreach ($t in $by.Keys) {
     $rs = $by[$t]; $start = [datetime]$rs[0].at; $ts = Read-KitState (Get-KitTaskFile $t); $tr = $ts.track; $ids = @(@($t) + @($ts.itemIds) | Where-Object { $_ } | ForEach-Object { "$_" })

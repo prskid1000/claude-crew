@@ -7,8 +7,8 @@ page drawer render inside Format-KitSuperviseHtml; the page's icons and sentence
 every title / data-tip (Get-KitPopoverJs, Get-KitPopoverCss; the page and its run pages); the PARITY next batch flag.
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L14 gate · L67 waits · L93 cpu · L146 writes (owner 2026-11-18 · L472 cards · L807 flags · L1064 bands · L1240 shells ·
-  L1311 parity · L1323 faults
+Sections: L14 gate · L67 waits · L93 cpu · L146 writes (owner 2026-11-18 · L474 cards · L809 flags · L1066 bands · L1242 shells ·
+  L1313 parity · L1325 faults
 #>
 #Requires -Version 7
 # ---- gate: the build gate per kind, 24 h
@@ -303,14 +303,16 @@ function Update-KitWriteStats($Prior, [datetime]$Now, $Procs, $Owners = @(), $Di
     # (previous flush, this flush] overlaps, by overlap seconds, shared over the rows of all of them (2026-12-02: every second sample had no
     # tracer row and a writer seen only in the first lost its GB: kit-owned 2.5 of a true 4.95 GB an hour)
     $sec0 = { param([datetime]$t0) [datetime]::new($t0.Ticks - $t0.Ticks % 10000000) }
-    $ft = @(@($Tracer.flushes) + @($Tracer.rows | ForEach-Object { $_.t }) | Where-Object { $_ } | ForEach-Object { & $sec0 $_ } | Sort-Object -Unique)
+    # a flush under 3 s old may still be half written: next sweep (its samples stay est. until then)
+    $tRows = @($Tracer.rows | Where-Object { $_.t -and [datetime]$_.t -le $Now.AddSeconds(-3) }); $tNew = $Tracer.newest; if ($tRows.Count -lt @($Tracer.rows).Count) { $tNew = [datetime]::MinValue; foreach ($r in $tRows) { if ([datetime]$r.t -gt $tNew) { $tNew = [datetime]$r.t } } }
+    $ft = @(@($Tracer.flushes) + @($tRows | ForEach-Object { $_.t }) | Where-Object { $_ -and [datetime]$_ -le $Now.AddSeconds(-3) } | ForEach-Object { & $sec0 $_ } | Sort-Object -Unique)
     $gaps = @(for ($i = 1; $i -lt $ft.Count; $i++) { ($ft[$i] - $ft[$i - 1]).TotalSeconds }) | Sort-Object; $gap = if (@($gaps).Count) { [double]@($gaps)[[int][math]::Floor((@($gaps).Count - 1) / 2)] } else { 0.0 }   # the median: one known flush = a point, as before
     $part = @{}; $meta = @{}; $cover = @{}   # by sample at: label -> GB, label -> row, covered by a flush
-    foreach ($fg in @($Tracer.rows | Group-Object { (& $sec0 $_.t).Ticks })) { $f1 = [datetime]::new([long]$fg.Name); $fi = [array]::IndexOf($ft, $f1)
+    foreach ($fg in @($tRows | Group-Object { (& $sec0 $_.t).Ticks })) { $f1 = [datetime]::new([long]$fg.Name); $fi = [array]::IndexOf($ft, $f1)
       $f0 = if ($fi -gt 0) { $ft[$fi - 1] } else { $f1.AddSeconds(-$gap) }; if ($gap -gt 0 -and ($f1 - $f0).TotalSeconds -gt 1.5 * $gap) { $f0 = $f1.AddSeconds(-1.5 * $gap) }   # the tracer was down: its first flush is no hour long
       $f1 = $f1.AddSeconds(1); if ($f0 -ge $f1.AddSeconds(-1)) { $f0 = $f1.AddSeconds(-2) }   # rows carry sub-seconds
       $cand = @(foreach ($s in $samples) { $e1 = [datetime]$s.at; $s1 = $e1.AddSeconds(-[math]::Max(1.0, [double]$s.s)); $ov = ([datetime]::new([math]::Min($e1.Ticks, $f1.Ticks)) - [datetime]::new([math]::Max($s1.Ticks, $f0.Ticks))).TotalSeconds; if ($ov -gt 0) { @{ s = $s; ov = $ov } } })
-      $tot = [double](@($cand | ForEach-Object { $_.ov }) + 0 | Measure-Object -Sum).Sum; if ($tot -le 0) { continue }
+      $tot = [double](@($cand | ForEach-Object { $_.ov }) + 0 | Measure-Object -Sum).Sum; if ($tot -le 0) { continue }; $tot = [math]::Max($tot, ($f1 - $f0).TotalSeconds - 1)   # seconds no sample saw (supervise was down) are nobody's
       $un = [ordered]@{}; foreach ($cn in $cand) { foreach ($r in @(Get-KitWriteRows $cn.s | Where-Object { "$($_.a)" -ne 'tracer' })) { $u0 = $un["$($r.n)"]
           if (-not $u0) { $un["$($r.n)"] = $r } else { $u0.g += [double]$r.g; if ([int]$r.k) { $u0.k = 1 }; if (-not @($u0.f).Count) { $u0.f = @($r.f) }; if (-not $u0.c) { $u0.c = $r.c } } } }
       $sh = Get-KitTracerShare @{ rows = @($fg.Group) } ([datetime]::MinValue) ([datetime]::MaxValue) @($un.Values) $KitDirs
@@ -318,7 +320,7 @@ function Update-KitWriteStats($Prior, [datetime]$Now, $Procs, $Owners = @(), $Di
         foreach ($lb in @($sh.Keys | Where-Object { $_ -ne '@new' -and $sh[$_] -gt 0 })) { $part[$sk][$lb] = [double]$part[$sk][$lb] + $sh[$lb] * $cn.ov / $tot
           if (-not $meta[$sk].ContainsKey($lb)) { $meta[$sk][$lb] = if ($un.Contains($lb)) { $un[$lb] } else { [pscustomobject]@{ n = $lb; a = 'tracer'; c = ''; k = [int]$sh['@new'][$lb]; f = @() } } } } } }   # a = tracer: a folder class, never a flag
     $samples = @(foreach ($s in $samples) { $sk = "$($s.at)"
-        if ([int]$s.t -ge 2 -or $s.x -or [datetime]$s.at -gt $Tracer.newest) { $s; continue }   # its last flush is not written yet: est. until it is
+        if ([int]$s.t -ge 2 -or $s.x -or [datetime]$s.at -gt $tNew) { $s; continue }   # its last flush is not written yet: est. until it is
         # no flush covers it (before the tracer's first row, the tracer was down): est. for good (x), never read for again; t = 1 (shared
         # per sample, before 2026-12-02): shared again once where the tracer still has its flushes, else kept (t = 2)
         if (-not $cover.ContainsKey($sk)) { $fk, $fv = if ($s.t) { 't', 2 } else { 'x', 1 }; if ($s -is [Collections.IDictionary]) { $s[$fk] = $fv } else { $s | Add-Member -Force -NotePropertyName $fk -NotePropertyValue $fv }; $s; continue }
