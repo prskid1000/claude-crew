@@ -196,7 +196,7 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
       # cd / git -C to a guessed absolute folder (faults 2026-12-02: repo and org folders by name): the nearest real parent's folders instead;
       # a probe (||, 2>/dev/null, test -d) or a command that makes the folder first: allowed
       $pmAt = if ($leaf -eq 'cd') { $wi + 1 } elseif ($leaf -eq 'git' -and $words[$wi + 1] -ceq '-C') { $wi + 2 } else { -1 }
-      if ($isBash -and $pmAt -gt 0 -and $pmAt -lt $words.Count -and $raw -notmatch '\|\||2>\s*/dev/null|\b(test|\[)\s+-[de]\s|\b(mkdir|clone|worktree|wt\s+new|init)\b') {
+      if ($isBash -and $pmAt -gt 0 -and $pmAt -lt $words.Count -and $raw -notmatch '\|\||2>\s*/dev/null|(^|[\s;&|(!])(test|\[\[?)\s+-[de]\s|\b(mkdir|clone|worktree|wt\s+new|init|cp|mv|ln|tar|unzip|rsync|venv|create)\b') {
         $pmDir = $words[$pmAt] -replace '\\', '/'; if ($script:GuardWin) { $pmDir = $pmDir -replace '^/([A-Za-z])(?=/|$)', '$1:' }
         if ($pmDir -match '^([A-Za-z]:)?/' -and $pmDir -notmatch '[$*?~`]' -and -not (Test-Path -LiteralPath $pmDir -PathType Container)) {
           $pmUp = Split-Path $pmDir; while ($pmUp -and -not (Test-Path -LiteralPath $pmUp -PathType Container)) { $pmUp = Split-Path $pmUp }

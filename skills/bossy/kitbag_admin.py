@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23 helpers · L64 setup · L174 config · L407 recover · L552 release · L603 cost · L713 scan · L844 faults ·
-  L1085 popups · L1206 characters · L1241 tools · L1383 org layer
+  L1082 popups · L1203 characters · L1238 tools · L1380 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -1064,22 +1064,19 @@ def cmd_shape(a):
         print(f'shape: no file {src}')
         return 2
     text = sys.stdin.read() if src == '-' else open(src, encoding='utf-8-sig', errors='replace').read()
-    docs, i, dec = [], 0, json.JSONDecoder()
-    while i < len(text) and len(docs) < 10000:
-        i += len(text[i:]) - len(text[i:].lstrip())
-        if i >= len(text):
-            break
+    first, n, i, dec, ws = None, 0, 0, json.JSONDecoder(), re.compile(r'\s*')
+    while (i := ws.match(text, i).end()) < len(text):   # match from i: no copy of the rest per document (JSON lines stay linear)
         try:
             doc, i = dec.raw_decode(text, i)
-            docs.append(doc)
         except ValueError as e:
             print(f'shape: not JSON at char {i} ({e}); text: {text[i:i + 200]!r}')
             return 1
-    if not docs:
+        first, n = (doc if n == 0 else first), n + 1
+    if not n:
         print('shape: empty input')
         return 1
-    print(f'{len(docs)} JSON document(s); the first:' if len(docs) > 1 else 'one JSON document:')
-    print('\n'.join(json_shape(docs[0], int(flags.get('--depth') or 3))))
+    print(f'{n} JSON document(s); the first:' if n > 1 else 'one JSON document:')
+    print('\n'.join(json_shape(first, int(flags.get('--depth') or 3))))
     return 0
 
 # ---- popups: name the program behind a console window on the desktop (Windows Terminal's default-terminal handoff)
