@@ -38,8 +38,8 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
 Sections: L45 init · L56 board · L266 budget · L296 launch · L541 recover · L630 pause · L641 resume · L708 program · L736 param ·
-  L742 track · L1137 supervise · L1489 report · L1569 audit · L1629 storage · L1633 bugbrief · L1635 cleanup · L1722 learn ·
-  L1751 decide · L1917 health · L1994 setup
+  L742 track · L1138 supervise · L1490 report · L1570 audit · L1630 storage · L1634 bugbrief · L1636 cleanup · L1723 learn ·
+  L1752 decide · L1918 health · L1995 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -1079,6 +1079,7 @@ switch ($Action) {
   }
   'remove' {
     $rmTask = NormTask $Task; $rmRefs = @(Split-KitList $Mrs | ForEach-Object { NormRef $_ } | Where-Object { $_ } | Select-Object -Unique)
+    if (-not $rmRefs.Count -and "$Mrs".Trim()) { Fail "remove: no MR ref in -Mrs '$Mrs' (<repo>!<iid>)" }   # a malformed ref never drops the entry
     if (-not $rmTask -or -not $rmRefs.Count) { Invoke-KitTrackDrop $rmTask $(if ($rmTask) { Load $rmTask }) $Reason -Force:$Force; break }
     $rmO = Load $rmTask; if (-not $rmO) { Fail "remove: $rmTask is not tracked" }
     $rmMiss = @($rmRefs | Where-Object { @($rmO.mrs) -notcontains $_ }); if ($rmMiss.Count) { Fail "remove: $($rmMiss -join ', ') not on $rmTask (its MRs: $(@($rmO.mrs) -join ', '))" }

@@ -113,8 +113,8 @@ if (R.select && !R.runDir && !Array.isArray(R.items)) {
  if (!T) throw new Error('args.select needs args.target (a targets.local.json name or a qa.targets group)')
  const statuses = [].concat(S.statuses && S.statuses.length ? S.statuses : [])   // none: pokey prepare picks inTest, else the next on-role
  // the folder is the run name testy-<words> (pokey fills <testy-id>); the name rides in run.json
- const job = { runFolder: `${RTD}/${KP.runtime['qa-runs']}<testy-id>`, name: String(N || `${T}-${statuses.join('-') || 'deployed'}`),
-  ...S, statuses, target: T, kitDir: K0, runSettings: rest }
+ const job = { ...S, runFolder: `${RTD}/${KP.runtime['qa-runs']}<testy-id>`, name: String(N || `${T}-${statuses.join('-') || 'deployed'}`),
+  statuses, target: T, kitDir: K0, runSettings: rest }
  const jobFile = `${RTD}/${KP.runtime.launches}job-testy-${RUN0.replace(/[^\w.-]/g, '_')}.json`
  const run = await prepStep(`& ${K0}/skills/pokey/pokey.ps1 prepare -Job '${q0(jobFile)}'`, 'prepare', `first Write the line between the markers to ${jobFile} (one line, no markers; <testy-id> stays as typed):\n<<<JOB\n${JSON.stringify(job)}\nJOB>>>\nthen `)
  if (!run || !run.runDir) throw new Error('pokey.ps1 prepare gave no run: run it by hand (pokey L1), launch with { runDir }')

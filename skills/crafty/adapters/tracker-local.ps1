@@ -20,10 +20,12 @@ function Test-TrackerMineOnly { $v = Get-KitSetting 'tracker.mineOnly' $null; if
 function Test-TrackerAssigned($Assignees, [string[]]$Who = @(Get-TrackerMe)) {
   $w = @($Who | ForEach-Object { "$_".ToLower() }); [bool]@(@($Assignees) | ForEach-Object { if ($_ -is [string]) { $_ } elseif ($_) { $_.id; $_.username } } | Where-Object { $_ -and "$_".ToLower() -in $w }).Count
 }
+# a named person's ids: the name, plus the adapter's id for it (an adapter that answers an unknown name with the login user: dropped)
+function Get-TrackerPerson([string]$Name) { if ($Name -in @(Get-TrackerMe)) { return Get-TrackerMe }; $Name; @(try { __TrA 'owner' @{ name = $Name } } catch { }) | Where-Object { $_ -and "$_" -notin @(Get-TrackerMe) } }
 # the rows of a selection nobody narrowed: the login user's; -All, tracker.mineOnly false: every row; -Person <name>: that person's
 function Select-TrackerMine($Rows, [switch]$All, [string]$Person) {
   if ($All -or (-not $Person -and -not (Test-TrackerMineOnly))) { return $Rows }
-  $who = @(if ($Person) { $Person; try { __TrA 'owner' @{ name = $Person } } catch { } } else { Get-TrackerMe }) | Where-Object { $_ }
+  $who = @(if ($Person) { Get-TrackerPerson $Person } else { Get-TrackerMe }) | Where-Object { $_ }
   if (-not $who.Count) { Write-Warning "tracker: the login user is unknown (tracker.owner in kit.local.json): no task counts as yours; 'all' lists everyone's"; return }
   @($Rows | Where-Object { Test-TrackerAssigned $_.assignees $who })
 }
