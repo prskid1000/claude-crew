@@ -61,6 +61,8 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - [code] Optional context, expiry or revert logic -> never gate the main action on optional context; set the terminal state only when the revert completes; read structured data, not regex; anchor expiry to the source timestamp; clear a stored reason with its state (each broke a flow once). (5×)
 
 ## pokey
+- Background publish/finalize shows no EXIT line -> Run without a pipe, write to a file, read EXIT=0 from it; check the tracker before re-running (silent 15-30 min, publish state unknown (T6, T12, T22)
+- Writing results.json findings for finalize -Check -> Keep each sentence <= 25 words and patch from a file under crafty dir -Kind evidence, not inline (finalize -Check EXIT=1 and a second patch round (T21, T26, T29)
 - results patch -Check on observed / what_was_done -> keep observed <= 40 words and what_was_done <= 25 before patching (T11 needed a second patch after prose limit failure) (2×)
 - patching results.json with text holding quotes or apostrophes -> write the patch to a file and pass the file, never JSON argv through Bash (T1, T2, T13 lost apostrophes, reworded text, needed second patches)
 - a hung own script needs killing -> kill only your own PID, never taskkill /IM node.exe (killed 3 node processes incl. other testers scripts)
@@ -78,7 +80,6 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - results patch carries a row key firstAttempt -> use only keys in testy.js CHECKS_SCHEMA; fold the content into observed (9 refusals and re-runs of patch in one day)
 - finalize -Check -Results results-retry.json on a scoped retry -> check only rows in the retry file; expect docgaps to flag rows it does not cover and publish with the item results.json check instead (3 signals: false doc-check failures on unpublished rows)
 - writing testing-doc or check texts with prose limits -> write to the word limit first and keep the key request (e.g. server-log check) when cutting (prose check failed twice; shortening dropped the server-log request)
-- a test run lasts longer than a few minutes (a full e2e suite) -> start it detached with Start-Process and a log file, never as a Bash run_in_background child (a 3.5 h e2e run died at 42 min with the shell, no exit line)
 - publishing QA evidence -> run finalize -Check, then publish -FixNames so evidence names are standard on the first try (T3 and T4 closed clean first try; T1 and T2 needed renames) (4×)
 - Before finalize -> run `finalize -Check -FixNames -ExpectChecks N` (it renames the files and every reference in results.json, lists and text). (2x)
 - A node QA script -> wrap it in try/finally s.done(); after a hard kill run `bossy.ps1 release -Agent <id>` (leased tabs, 8 max, made session() hang silently). (2x)
@@ -99,7 +100,6 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - Parallel items toggle a shared env setting -> serialise them; keep one feature-OFF account, made before the run (toggles caused 403s elsewhere). (3×)
 - Capture (timing) checks -> time per screen and page type, wait for pageSize rows before timing, re-run once at low load before FAIL; a capture blocking past its cap is FAIL with the profile saved (load spikes gave false FAILs). (9×)
 - An item is skipped -> write its reason into run.json (skips without a reason were lost). (2×)
-- A server-side config check (model, temperature, fallback) from the API lane -> verify the deployed code and its unit tests, name unseen env overrides; unprovable: NOT_TESTED with cause (the API cannot show config).
 - Library overlays (dropdowns, date pickers, virtual lists) -> hover dropdowns need `hoverSel`, date pickers a cell click, virtual lists the overlay scrolled; paginate and wait for the first row's id to change (overlays render outside the component). (2×)
 
 ## envy
@@ -142,7 +142,7 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - a kit test reads durable state (.state leases, acks, status cache) or a block moves into a new adapters/*.ps1 -> redirect .state in the harness, clear acks / caches it reads, add new files to harness New-TestKit and each area's list (torn leases, missing files failed tests) (2×)
 - counting a property that may be null in PowerShell -> use @($x.prop | Where-Object { $_ }).Count or test $null first; @($null).Count is 1 (deploy plan printed OUT-OF-AREA for every MR, supervise info on an empty cache, a route hold skipped) (3×)
 - Working after a push in a merged clean worktree -> run every later command with absolute paths into it, never cd then a command that falls back to the live clone (cleanup swept the worktree: hard failure). (2×)
-- A test string holds a regex -> put it in a here-string or a variable (an unbalanced paren in a single-quoted string inside a double-quoted subexpression does not parse). (2x)
+- A test string holds a regex -> put it in a here-string or a variable (an unbalanced paren in a single-quoted string inside a double-quoted subexpression does not parse). (3×)
 - Scripted replace pairs in PowerShell -> wrap each concatenation in parentheses (the comma binds tighter than +: @('a', 'b' + 'c') has 3 items). (2×)
 - Naming a scripted edit helper or a new kit function -> check the name with Get-Command / `git grep 'function <Name>'`, full verb-noun names only (an alias Rd = Remove-Item deleted README.md and lib.ps1; a second Format-KitCell replaced the first). (2x)
 - Writing a file that holds regex or Windows paths -> use the Write tool (Bash heredocs in this harness mangle backslashes). (2x)
