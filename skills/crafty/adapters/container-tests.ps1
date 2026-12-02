@@ -90,7 +90,7 @@ function Exit-KitContainerLocal([bool]$OnlyContainer) {
   $hit = @(Get-ChangedFiles | ForEach-Object { [IO.Path]::GetRelativePath("$($Repo.top)", $_).Replace('\', '/') } | Where-Object { Test-Glob $_ $globs })
   if ($hit.Count) { Write-Host "[check] container tests run here: the diff touches persistence ($($hit[0]))"; return }
   if (-not $OnlyContainer) { Write-Host "[check] container tests named with unit tests: no persistence change (tests.containerWhen '$key'): name the unit tests alone, CI runs the rest"; return }
-  Write-Host "[check] container / integration tests left to CI: the diff touches no persistence path (tests.containerWhen '$key'); -Force runs them here"; exit 0
+  Write-Host "[check] NOT RUN: container / integration tests left to CI: the diff touches no persistence path (tests.containerWhen '$key'). Not a pass: a brief, decision or failing test that names them -> -Force runs them here (the engine is leased and started)"; exit 0
 }
 function Test-DockerForContainerTests {
   $names = @($Tests -split '[,\s]+' | Where-Object { $_ } | ForEach-Object { (($_ -split '#')[0] -split '\.')[-1] })
@@ -123,6 +123,6 @@ function Test-DockerForContainerTests {
     $why = "$x info failed: $(@("$($r.err)" -split "`n" | Where-Object { $_.Trim() })[0])"
   }
   Write-Host "[check] container tests need a container engine, and none answers ($why)."
-  Write-Host "[check] Start it (Docker Desktop / docker service / podman machine start / colima start), wait until '<engine> info' answers, re-run; a test failing on a down engine is no code failure."
+  Write-Host "[check] Start it: crafty.ps1 runtime use -Name <docker|podman> (a kit.local.json runtimes entry: leases and starts it; an owner click it waits on is a hold, never left to CI), else Docker Desktop (docker desktop start) / podman machine start / colima start; re-run once '<engine> info' answers. A test failing on a down engine is no code failure."
   return 4
 }

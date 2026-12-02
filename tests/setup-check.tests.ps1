@@ -54,6 +54,12 @@ Expect "setup -Check: a missing repo checkout is MISSING with its clone line, a 
 Expect 'setup -Check: base tools, local files and MANUAL steps are listed; nothing prints a secret' ($ck.out -match 'L1.git' -and $ck.out -match 'L0.localfile' -and $ck.out -match 'MANUAL' -and $ck.out -notmatch $SECRET -and $cj.out -notmatch $SECRET)
 $l1 = Invoke-TestScript $O setup -Check -Quick -Layer 1
 Expect 'setup -Check -Layer 1: only that layer' ($l1.out -match 'layer 1' -and $l1.out -notmatch 'layer 4' -and $l1.out -notmatch 'L4.repo')
+# needsOwnerClickIf: MANUAL only while the probe says a person is needed (owner 2026-12-02: a running service raised no UAC prompt)
+$rtWas = Get-Content $cf -Raw; $rtCfg = $rtWas | ConvertFrom-Json -AsHashtable
+$rtCfg.runtimes = @{ ra = @{ isUp = 'exit 0'; needsOwnerClick = 'click Yes'; needsOwnerClickIf = 'exit 0' }; rb = @{ isUp = 'exit 0'; needsOwnerClick = 'click Yes'; needsOwnerClickIf = "'service stopped'" } }
+Set-JsonFile $cf $rtCfg 8; $rtj = Invoke-TestScript $O setup -Check -Layer 5 -Json; Set-Content $cf $rtWas -NoNewline
+$rtRows = @(try { ($rtj.out -replace '(?s)^.*?(\[)', '$1' | ConvertFrom-Json) } catch { }) | Where-Object id -eq 'L5.runtime'
+Expect "setup -Check: needsOwnerClickIf narrows the MANUAL click to a start that needs one ($(@($rtRows.fix) -join ' | '))" ($rtRows.Count -eq 2 -and @($rtRows | Where-Object { $_.what -match ' ra ' -and $_.fix -match '^none: a lease starts ra' }).Count -eq 1 -and @($rtRows | Where-Object { $_.what -match ' rb ' -and $_.fix -match '^MANUAL start rb: click Yes' }).Count -eq 1)
 $sc = Invoke-PsTest healthline @'
 $null = . $args[0] 6>$null; Get-KitHealthLinesSetup
 '@ @($O)

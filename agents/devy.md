@@ -62,7 +62,10 @@ Non-negotiables:
   - LOCAL LOOP until 0 open bugs and every goal PASS (a qa.notLocal path: NOT_TESTED_LOCAL naming the stub, passed for api / job
     goals; a ui goal needs `preverify` or `waiver`) (bugs you or checky find come back to the code): each round appends its
     row to the AI doc's Rounds table and republishes it (--label "loop round <n>").
-  - ENV GAP (Docker down, empty local index, a model limit; no ENV-FIX closes it), its tests run in the MR pipeline:
+  - A down container engine is no gap: `crafty.ps1 runtime use -Name docker` starts it; a check `NOT RUN ... left to CI`
+    is no pass: a container test your brief or decision names runs with `-Force`.
+  - ENV GAP (engine start failed or the owner's click timed out, empty local index, a model limit; no ENV-FIX closes
+    it), its tests run in the MR pipeline:
     NOT_TESTED_LOCAL + pipeline link in the AI doc; localTest FAIL + envGap true (merged on green CI). A product failure:
     envGap false.
   - From every goal PASS on (MRs, docs, FIX round, SHIP step, merge results): `<kit>/skills/crafty/ship.md` "In a /buildy

@@ -1,17 +1,17 @@
 <#
 runtimes.ps1: leases on machine runtimes agents start (a container engine, a WSL distro, a VM), so the kit
-stops what it started once the last agent is done; a runtime the kit did not start is never stopped.
+stops what it started idle.graceMinutes after the last agent is done; a runtime the kit did not start is never stopped.
   & <kit>/skills/crafty/crafty.ps1 runtime use -Name <runtime> [-Agent <a>] [-Session <board session>]   lease; down -> start it
-  & <kit>/skills/crafty/crafty.ps1 runtime release [-Name <runtime>] [-Agent <a>] [-Session <s>]   drop the lease; last one + kit-started -> down
+  & <kit>/skills/crafty/crafty.ps1 runtime release [-Name <runtime>] [-Agent <a>] [-Session <s>]   drop the lease; last one + kit-started -> down by supervise after idle.graceMinutes
   & <kit>/skills/crafty/crafty.ps1 runtime status [-Name <runtime>] [-Json]
 Inputs: kit.local.json `runtimes.<name>`: isUp (command line; running = exit 0 + some output), up (optional: else the agent's
 own command starts it), down, match (regex of commands that use it, tested at each command's head: crafty.ps1 guard leases for an agent that forgot),
-needsOwnerClick (a start that waits on a person: hold msg to the coordinator, wait runtimeProbe.ownerWaitMinutes). -Agent
+needsOwnerClick (a start that waits on a person: hold msg to the coordinator, wait runtimeProbe.ownerWaitMinutes), needsOwnerClickIf (probe line: needsOwnerClick only when it answers). -Agent
 defaults to $env:CLAUDE_AGENT, else main. State: <state>/runtimes/<name>.json. Command lines run in pwsh -Command.
 Dot-sourced by lib.ps1 (adapters/*.ps1): crafty.ps1 gets the verb and the guard rule, bossy.ps1 supervise its sweep
-(Get-KitSuperviseGuardRuntimes: a lease with no live holder for idle.graceMinutes -> released; kit-started + no lease -> down).
+(Get-KitSuperviseGuardRuntimes: a lease with no live holder for idle.graceMinutes -> released; kit-started + no lease for idle.graceMinutes -> down).
 Exit codes: 0 ok · 1 problem (not configured, up or down failed) · 2 usage.
-Sections: L17 state · L48 leases · L115 verb · L161 supervise
+Sections: L17 state · L48 leases · L119 verb · L165 supervise
 #>
 #Requires -Version 7
 # ---- state: names, state file, probes
@@ -69,7 +69,7 @@ function Use-KitRuntime([string]$Name, [string]$Agent, [string]$Session, [switch
   if ($null -eq $up) { return "runtime ${Name}: state unknown (isUp timed out); leased by $Agent, nothing started" }
   $line = Get-KitSetting "runtimes.$Name.up" ''
   if (-not $line) { return "runtime ${Name}: not running; leased by $Agent (no runtimes.$Name.up: your command starts it, the kit stops it after the last release)" }
-  $click = Send-KitRuntimeOwnerNotice $Name $Agent
+  $click = Send-KitRuntimeOwnerNotice $Name $Agent -NoWait:$NoWait
   if ($NoWait) {   # the guard: a hook must answer in seconds
     Start-Detached 'pwsh' @('-NoProfile', '-NonInteractive', '-ec', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes("`$env:WSL_UTF8 = '1'; $line")))
     return "runtime ${Name}: was not running: starting it ($line)$(if ($click) { "; waits for the owner: $click" }); leased by $Agent"
@@ -86,9 +86,12 @@ function Use-KitRuntime([string]$Name, [string]$Agent, [string]$Session, [switch
 }
 
 # runtimes.<n>.needsOwnerClick (true or the step's text): the start waits on a person (UAC prompt, licence dialog): tell the coordinator, who tells the owner
-function Send-KitRuntimeOwnerNotice([string]$Name, [string]$Agent) {
+function Send-KitRuntimeOwnerNotice([string]$Name, [string]$Agent, [switch]$NoWait) {
   $need = Get-KitSetting "runtimes.$Name.needsOwnerClick" $false
   if (-not $need) { return '' }
+  # needsOwnerClickIf: a probe line (exit 0 + output = a person is needed, e.g. the privileged service is stopped); timed out = needed
+  $ifLine = Get-KitSetting "runtimes.$Name.needsOwnerClickIf" ''
+  if ($ifLine) { $pr = Invoke-KitRuntimeCmd $ifLine ([double](Get-KitParam 'runtimeProbe.isUpSec') / $(if ($NoWait) { 4 } else { 1 })); if (-not $pr.timedOut -and -not (-not $pr.code -and "$($pr.out)".Trim())) { return '' } }
   $step = if ($need -is [string]) { $need } else { "approve the prompt the start of $Name raises (UAC or a dialog)" }
   $text = "OWNER: runtime $Name is starting for $Agent and needs you: $step. The agent waits up to $(Get-KitParam 'runtimeProbe.ownerWaitMinutes') min."
   # one notice per start window: other agents' guard leases while the prompt waits add none
@@ -106,7 +109,8 @@ function Remove-KitRuntimeLease([string]$Name, [scriptblock]$Which, [string]$Why
   Update-KitRuntimeState $Name { param($st)
     $gone = @($st.leases | Where-Object { & $Which $_ }); $st.leases = @($st.leases | Where-Object { -not (& $Which $_) })
     $script:rtMsg = "runtime ${Name}: $($gone.Count) lease(s) $Why ($((@($gone | ForEach-Object { $_.agent }) -join ', ')))$(if ($st.leases.Count) { "; $($st.leases.Count) left" })"
-    if (-not $st.leases.Count -and $st.startedByKit) { $script:rtMsg += "`n" + (Stop-KitRuntime $Name $st) }
+    # never an immediate down: queued work may lease it next; supervise -AutoFix stops it after idle.graceMinutes with no lease
+    if (-not $st.leases.Count -and $st.startedByKit) { if (-not $st.emptySince) { $st.emptySince = (Get-KitStamp) }; $script:rtMsg += "; no lease left: kept running, supervise -AutoFix stops it after $(Get-KitParam 'idle.graceMinutes' 10) min without a lease" }
     elseif (-not $st.leases.Count) { $script:rtMsg += '; not started by the kit: left running' }
   }
   $script:rtMsg

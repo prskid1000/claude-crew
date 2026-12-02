@@ -165,10 +165,10 @@ if ($IsWindows) { foreach ($x in 'docker', 'podman') { '@exit /b 1' | Set-Conten
 git -C $ctd init -q; git -C $ctd add -A; git -C $ctd -c user.name=t -c user.email=t@t commit -q -m init
 $ctCf = Join-Path $k 'skills/crafty/kit.local.json'; $ctWas = Get-Content $ctCf -Raw -ErrorAction SilentlyContinue   # an earlier case's switches (presets off) would hide the JVM prep
 & $J @{ tests = @{ containerWhen = @{ 'ct-repo/*' = @('**/repository/**', '**/liquibase/**') } } } $ctCf
-$ctP0 = $env:PATH; $env:PATH = "$ctb$([IO.Path]::PathSeparator)$env:PATH"; $ctRun = { param([string]$T) $o = pwsh @np $D check -Dir $ctm -Step test -Tests $T 2>&1 | Out-String; "${LASTEXITCODE}:$([int]($o -match 'left to CI')):$([int]($o -match 'name the unit tests alone')):$([int]($o -match 'touches persistence'))" }
+$ctP0 = $env:PATH; $env:PATH = "$ctb$([IO.Path]::PathSeparator)$env:PATH"; $ctRun = { param([string]$T) $o = pwsh @np $D check -Dir $ctm -Step test -Tests $T 2>&1 | Out-String; "${LASTEXITCODE}:$([int]($o -match 'NOT RUN: container / integration tests left to CI.*Not a pass')):$([int]($o -match 'name the unit tests alone')):$([int]($o -match 'touches persistence')):$([int]($o -match 'crafty\.ps1 runtime use -Name <docker\|podman>'))" }
 $ctr = @(& $ctRun 'OrderIT'; & $ctRun 'OrderIT,OrderTest'; (New-Item -Force -ItemType File "$ctm/src/main/java/a/repository/R.java" | Out-Null); & $ctRun 'OrderIT')
 $env:PATH = $ctP0; if ($ctWas) { Set-Content $ctCf $ctWas -NoNewline } else { Remove-Item $ctCf }
-Expect "check: tests.containerWhen leaves container tests to CI without a persistence change; mixed run with a hint; a repository change runs them ($($ctr -join ' '))" (($ctr -join ' ') -eq '0:1:0:0 4:0:1:0 4:0:0:1')
+Expect "check: tests.containerWhen leaves container tests to CI (said NOT RUN) without a persistence change; mixed run with a hint; a repository change runs them; a down engine names runtime use ($($ctr -join ' '))" (($ctr -join ' ') -eq '0:1:0:0:0 4:0:1:0:1 4:0:0:1:1')
 Expect "check stamps: an edit during the run is said and not stamped; a clean run is ($([int]($rc1 -match 'changed during')) $rs1 $rs2)" ($rc1 -match 'sources changed during the run' -and $rs1 -eq 0 -and $rs2 -eq 1)
 # repos[].targets (owner 2026-11-27): one repo, several main lines by path; unmatched paths default, two lines refused, devtools.py agrees
 $mlCf = Join-Path $k 'skills/crafty/kit.local.json'; $mlWas = Get-Content $mlCf -Raw -ErrorAction SilentlyContinue
