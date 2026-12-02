@@ -21,8 +21,8 @@ Exit codes: 0 ok · 1 problem (evidence check, not deployed, publish refused, ap
   api NO-USER · 3 seat ALREADY (item taken) · 4 seat still waiting (run it again).
 Adapters (adapters/): ui-android (ui, deploys[] laneApk), annotate, deployed-checks (deployed), api-auth, report-html (the styled
   HTML report), ui-ios, media evidence (evidence).
-Sections: L32 lanes · L46 report · L148 seat · L304 api · L583 users · L736 login surfaces (parity.json login) · L769 finalize ·
-  L1312 results · L1347 retest · L1404 prepare
+Sections: L32 lanes · L46 report · L150 seat · L306 api · L585 users · L738 login surfaces (parity.json login) · L771 finalize ·
+  L1314 results · L1349 retest · L1406 prepare
 #>
 #Requires -Version 7
 $__verb = if ($args.Count) { [string]$args[0] } else { '' }
@@ -99,10 +99,12 @@ function ConvertTo-QaReportData($Title, $Code, $Item, $Res, $Map, $Run, $Tester,
         $ln.Add("$($jv.request.method) $($path.Substring(0, [math]::Min(80, $path.Length))) -> $($jv.response.status)"); Walk $jv.response.body 'body'
       } else { Walk $jv '' }
       foreach ($x in @(@($hits) + @($first | Where-Object { $_ -notin $hits }) | Select-Object -First $(if ($Line -and $hits.Count) { $hits.Count } else { $max }))) { $ln.Add($x) }
-    } else { @(Get-Content -LiteralPath $p | Where-Object { $_.Trim() } | Select-Object -Last $(if ($Line) { 1 } else { 3 })) | ForEach-Object { $ln.Add($_.Substring(0, [math]::Min(120, $_.Length))) } }
-    if ($Line) { return '`' + ((@($ln) -join ' · ') -replace '[`|]', "'") + '`' }
-    (@($ln) | ForEach-Object { '`' + ($_ -replace '[`|]', "'") + '`' }) -join '<br>'
+    } else { @(Get-Content -LiteralPath $p | Where-Object { $_.Trim() } | Select-Object -Last $(if ($Line) { 1 } else { 3 })) | ForEach-Object { $ln.Add($_) } }
+    if ($Line) { return PeekSpan (@($ln) -join ' · ') }
+    (@($ln) | ForEach-Object { PeekSpan $_ }) -join '<br>'
   }
+  # one preview span <= 80 chars: kitbag.py code_findings refuses a longer inline span; the full file is linked next to it
+  function PeekSpan($s) { $s = "$s" -replace '[`|]', "'"; '`' + $(if ($s.Length -gt 80) { $s.Substring(0, 79) + '…' } else { $s }) + '`' }
   function Lnk($f) { if ($Map.files[$f]) { "[$f]($(([string]$Map.files[$f].link) -replace ' ', '%20'))" } else { $f } }
   function VerifyMd($c) { $vf = VerifyFile $Code $c; if ($vf -and $Map.files[$vf]) { "$(if ($s = VerifyStatus $c.verify) { "$s · " })full text: $(Lnk $vf)" } else { MdEsc ([string]$c.verify -replace ' \| ', ' · ') } }
   $label = @{ PASS = 'PASS'; PASS_WITH_NOTE = 'PASS (note)'; FAIL = '**FAIL**'; NOT_TESTED = 'NOT TESTED'; PENDING = 'PENDING'; OUT_OF_SCOPE = 'OUT OF SCOPE' }

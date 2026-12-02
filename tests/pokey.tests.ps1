@@ -56,6 +56,12 @@ Expect "finalize publish: over prose limits exits 1 like -Check, nothing publish
 $rj = Read-Json "$pl/P1/results.json"; $rj.checks[0].observed = "(a) $((1..3 | % { ((1..20 | % { "w$_" }) -join ' ') + '.' }) -join ' ') ignored pre-existing."; & $J $rj "$pl/P1/results.json"
 $pf = Fin $pl P1 -Check -FixNames; $pfc = (Read-Json "$pl/P1/results.json").checks[0]; $pfn = 'P1-C1_90_full-observed.txt'
 Expect 'finalize -FixNames: a long observed fitted; the guards read its full text' ($pf -match 'FIT .* words -> ' -and $pf -match 'pre-existing check: .*C1' -and $pf -notmatch 'P1 (prose|note) check' -and $pfc.observed -match "full text: $pfn\)$" -and (Read-Text "$pl/P1/evidence/$pfn") -match 'w20\. w1 ')
+# 2026-12-02 (testy-staging-8): previews of the fitted note and a 150-char log line stay <= 80 chars, so the report passes its own check
+$lg = New-Run 'LG' @(@{ code = 'G1'; task = 'TG'; checks = , @('C1', 'PASS') }); New-TestDir "$lg/G1/evidence"
+"boot ok`nGET /api/x status=200; took=$('9' * 130) ms" | Set-Content "$lg/G1/evidence/G1-C1_02_server.log"
+$rj = Read-Json "$lg/G1/results.json"; $rj.checks[0].observed = "$((1..3 | % { ((1..19 | % { "w$_" }) -join ' ') + ' id=7.' }) -join ' ')"; $rj.checks[0].evidence = @('G1-C1_02_server.log'); & $J $rj "$lg/G1/results.json"
+$lgo = Fin $lg G1 -Check -FixNames; $lgc = $LASTEXITCODE; $lgp = Fin $lg G1; $lgr = if (Test-Path "$lg/G1/report.md") { Read-Text "$lg/G1/report.md" } else { $lgp }
+Expect "finalize -Check: a fitted long note + a 150-char log line pass the report's own prose check ($lgc)" ($lgc -eq 0 -and $lgo -notmatch 'G1 prose check' -and $lgr -match '`GET /api/x status=200; took=9+…`' -and $lgr -match 'full log\]' -and -not @([regex]::Matches($lgr, '`([^`\n]*)`') | Where-Object { $_.Groups[1].Length -gt 80 }).Count)
 # -FixNames: other cases' references rewritten; an old name written again resolves (rename log)
 $rn = New-Run 'RN' @(@{ code = 'R1'; task = 'TR'; checks = , @('C1', 'PASS') }); New-TestDir "$rn/R1/shots"
 [IO.File]::WriteAllBytes("$rn/R1/shots/shotone.png", [byte[]](1, 2, 3)); $rj = Read-Json "$rn/R1/results.json"; $rj.checks[0].evidence = @('ShotOne.PNG'); $rj.checks[0].what_was_done = 'Opened it, see ShotOne.PNG.'; & $J $rj "$rn/R1/results.json"
