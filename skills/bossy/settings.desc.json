@@ -53,7 +53,6 @@
   "decide.ruleMatch": "Word overlap an ask needs with a standing rule for the rule to answer it; higher = stricter match, lower = rules answer more asks (ratio 0-1)",
   "decide.sameChoice": "Word overlap at which two owner answers count as the same choice; higher = stricter, lower = more answers grouped (ratio 0-1)",
   "decide.topicSimilarity": "Word overlap at which two owner questions count as the same topic; higher = stricter grouping, lower = looser (ratio 0-1)",
-  "deploy.ancestryBudgetSec": "Time budget for checking git history for which MRs reached a deploy branch; higher = more MRs checked, lower = faster, more left unchecked (s)",
   "deploy.deployedKeepHours": "How long a cached DEPLOYED result is reused before the MR is checked again; higher = fewer checks, lower = rollbacks show sooner (h)",
   "deploy.deployedTimeoutSec": "Time limit for a 'deployed on a test env?' check; MRs left show as UNKNOWN; higher = more MRs checked, lower = faster answer (s)",
   "deploy.doneLookbackDays": "Only tasks finished within this window are checked for being live and moved to in test; higher = older tasks checked too, lower = fewer checks (d)",

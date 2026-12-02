@@ -166,7 +166,7 @@ $setOut = Invoke-PsTest 'settings' @'
 $null = . $args[0] 6>$null; $p = @{ key = 'supervise.shellStuckMinutes'; value = 45; source = 'learned' }; $__cfg = [pscustomobject]@{}; $s = Get-KitSuperviseSettings $p
 $h = Format-KitSuperviseHtml ([pscustomobject]@{ at = (Get-Date).ToString('o'); stats = @{ settings = $s } })
 $__cfg = [pscustomobject]@{ supervise = [pscustomobject]@{ heartbeatMinutes = 10 } }; $l = (Get-KitSuperviseSettings $p).'supervise.heartbeatMinutes'
-"$($s.'supervise.ramActPct'.source) $($s.'supervise.shellStuckMinutes'.source) $($h -match "data-k='supervise\.ramActPct'><td class='tk'[^>]*>ramActPct<span hidden>[^<]*</span></td><td class='tv'>90</td>") $($l.value)/$($l.source)/$($l.default)"
+"$($s.'supervise.ramActPct'.source) $($s.'supervise.shellStuckMinutes'.source) $($h -match "data-k='supervise\.ramActPct'><td class=tk[^>]*>ramActPct<span hidden>[^<]*</span></td>(<td class=tds>[^<]*</td>){2}<td class='tv'>90</td>") $($l.value)/$($l.source)/$($l.default)"
 '@ @($O)
 Expect "settings: effective defaults with no override, learned, an override names its default ($setOut)" ("$setOut" -eq 'default learned True 10/local/15')
 $deadH = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'exit' -PassThru @TkHide; $deadH.WaitForExit()   # a restart: the old session id, its holder process gone
