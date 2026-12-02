@@ -7,7 +7,7 @@ Layers, presets, services, new teammate: SETUP.md.
 Inputs: kit.local.json (repos, localEnv, runtimes, devices, media, models, gate, pool, localOnly, setup {presets, checks, mcp, ownerOnly}), built-in presets below
 Outputs: text (-Json: rows). Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L13 machine+presets · L140 check · L263 services · L387 template · L450 backup
+Sections: L13 machine+presets · L140 check · L265 services · L389 template · L452 backup
 #>
 #Requires -Version 7
 # ---- machine+presets: RAM, cores, GPU, disk -> a preset class; recommended counts (SETUP.md "Presets")
@@ -209,7 +209,9 @@ function Get-KitSetupItems([int[]]$Layer, [switch]$Quick) {
   if ($envs -and (-not $Layer -or 5 -in $Layer)) {
     foreach ($rt in @(Get-KitProps $cfg.runtimes | Where-Object { $_.Name -notlike '_*' -and $_.Value.isUp })) {
       $up = if ($Quick) { $null } else { (Invoke-KitSetupProbe "$($rt.Value.isUp)" 20) }; $isUp = $up -and $up.code -eq 0 -and "$($up.out)".Trim()
-      & $add 5 "L5.runtime" $(if ($Quick -or $isUp) { 'PASS' } else { 'WARN' }) "runtime $($rt.Name) running (started on lease)" $(if ($rt.Value.needsOwnerClick) { "MANUAL start $($rt.Name) (an owner click, e.g. UAC)" } else { "start $($rt.Name) (runtimes.$($rt.Name).up; a lease starts it)" })
+      # needsOwnerClickIf (a probe: exit 0 + output = a person is needed) narrows needsOwnerClick to when the start really waits on one
+      $click = $rt.Value.needsOwnerClick -and -not $isUp -and -not $Quick -and $(if ($rt.Value.needsOwnerClickIf) { $cp = Invoke-KitSetupProbe "$($rt.Value.needsOwnerClickIf)" 20; $cp.code -eq 124 -or ($cp.code -eq 0 -and "$($cp.out)".Trim()) } else { $true })
+      & $add 5 "L5.runtime" $(if ($Quick -or $isUp) { 'PASS' } else { 'WARN' }) "runtime $($rt.Name) running (started on lease)" $(if ($click) { "MANUAL start $($rt.Name): $(if ($rt.Value.needsOwnerClick -is [string]) { $rt.Value.needsOwnerClick } else { 'an owner click, e.g. UAC' })" } else { "none: a lease starts $($rt.Name) (runtimes.$($rt.Name).up, no click needed)" })
     }
     $mc = Get-KitSetupMachine; $plan = Get-KitSizePlan $cfg $mc; $over = @($plan.rows | Where-Object { $null -ne $_.current -and $_.current -is [ValueType] -and $_.current -gt $_.rec -and $_.key -match 'lanes|pool.size|parallel' })
     & $add 5 'L5.size' $(if ($over) { 'WARN' } else { 'PASS' }) "counts fit $($mc.ramGB) GB RAM (preset $($plan.preset))$(if ($over) { ': over: ' + (($over | ForEach-Object { "$($_.key) $($_.current) > $($_.rec)" }) -join ', ') })" 'bossy.ps1 setup -Size -Apply'

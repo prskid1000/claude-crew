@@ -9,8 +9,8 @@ layers in order and asks the owner only for the manual steps (logins, UAC clicks
 3. `pwsh -File <kit>/skills/bossy/bossy.ps1 setup -Onboard -Template <file> [-Preset machine16|24|32|64] [-Root <repos dir>]`
    = `setup -WriteLocal`, then `-FromTemplate -Apply` (org config kept, paths and counts for this machine, owner-only items dropped
    and listed, secrets blanked, login stub with names only), then `setup -Check`.
-4. Do what stays: log in (`glab auth login` ...), fill `skills/pokey/targets.local.json`, `npm ci --prefix skills/pokey`, clone the repos, UAC
-   click for the container engine, `setup -Services -Apply`, tenant restore (~1 GB per lane, once), the heartbeat cron.
+4. Do what stays: log in (`glab auth login` ...), fill `skills/pokey/targets.local.json`, `npm ci --prefix skills/pokey`, clone the repos, a UAC
+   click only when the container engine's service is stopped ("Container engine"), `setup -Services -Apply`, tenant restore (~1 GB per lane, once), the heartbeat cron.
 5. `setup -Check` again until MISSING is 0; the first idle `bossy.ps1 supervise -AutoFix` runs the essential kit tests (log
    `kit-tests-full.txt`).
 
@@ -30,13 +30,19 @@ layers in order and asks the owner only for the manual steps (logins, UAC clicks
 | 3 wiring | L3.hooks, L3.settings, L3.allow | `core.hooksPath`, `settings.json` hooks, `settings.local.json` | `bossy.ps1 setup` |
 | | L3.mcp | `setup.mcp` server names in `.mcp.json` / `~/.claude.json` | `claude mcp add <name> ...` |
 | 4 repos, toolchains | L4.repo, L4.pokey | each `repos[].checkout` is a clone; `skills/pokey` packages current | `git clone`, `npm ci --prefix skills/pokey`; JDK, Maven, Expo, venvs: `setup.checks` |
-| 5 local env | L5.runtime | `runtimes.*.isUp` (container engine, WSL) | WARN: a lease starts it; UAC click = MANUAL |
+| 5 local env | L5.runtime | `runtimes.*.isUp` (container engine, WSL) | WARN: a lease starts it; MANUAL only while `needsOwnerClickIf` answers |
 | | L5.size, L5.browser, L5.cacheTask | counts fit RAM, browser policies, the cache-flush task | `setup -Size -Apply`, `setup -BrowserPolicy` |
 | | L5.service, L5.services | the services inventory below, re-detected every run | `setup -Services -Apply` |
 | | L5.env | lane services, tenant restore, masking | MANUAL `envy.ps1 up`, `doctor`, `restore` |
 | 6 phones | L6.sdk, L6.swarm, L6.avd | `adb`, `swarm.config.json`, AVDs from `devices.avd` | `phoney.ps1 avd create` |
 | 7 optional | L7.service | `media.stt`, `models.local` servers answer | optional; off on small machines |
 | 8 verify | L8.tests, L8.heartbeat | tests, lint, parity; the session cron | MANUAL, commands printed |
+
+**Container engine** (`runtimes.<docker|podman|colima>`; leased, started, stopped by `crafty.ps1 runtime`): `isUp` = `<engine> info`.
+Windows Docker Desktop runs on the services `com.docker.service` (starting it raises UAC), `WSLService`, `vmcompute`, `hns`, then
+the `docker-desktop` WSL distro: with the services running, `docker desktop start` brings the engine up without a prompt
+(`up`); `needsOwnerClickIf` = a probe that answers only while `com.docker.service` is stopped. Podman: `podman machine start`
+(Testcontainers: `DOCKER_HOST` = its socket); Colima: `colima start`.
 
 ## Presets (`setup -Size`, `kit.example.json` `setup.presets`)
 `-Size` reads RAM, cores, GPU and free disk, picks the preset (RAM < 20 / 28 / 48 GB: machine16 / 24 / 32, else 64) and prints

@@ -24,7 +24,7 @@ together (lint CONFIG-UNDOC).
 | `localOnly`, `orgTerms`, `org` | ["skills/&lt;org-only-skill&gt;", "&lt;another org-only path&gt;"] | org-only paths out of git; words pre-push blocks; org.repo: SETUP.md 'Org layer' |
 | `localFiles` | {"skills/pokey/targets.local.json": {"_readme": "One entry per TEST… | example (setup -WriteLocal) |
 | `localEnv` |  | local envs the dev flow tests on; `defaults` / `envs.&lt;env&gt;.extends` share one shape (envy reference.md); baseMove {targets, donorPort, verifyPort, bin, service, adminSchema, registryTable, poolTable}: mysql-base-move.ps1 |
-| `runtimes` |  | runtimes agents lease (container engine, WSL distro, VM): &lt;name&gt;: isUp, up, down, match, needsOwnerClick (true or the step's text: the start waits on a person, e.g. a UAC prompt, runtimeProbe.ownerWaitMinutes; the coordinator gets a hold msg) |
+| `runtimes` |  | runtimes agents lease (container engine, WSL distro, VM): &lt;name&gt;: isUp, up, down, match, needsOwnerClick (true or the step's text: the start waits on a person (UAC), runtimeProbe.ownerWaitMinutes; hold msg to the coordinator), needsOwnerClickIf (probe: exit 0 + output = a person is needed; unset = always); unleased: supervise stops it after idle.graceMinutes |
 | `media` |  | evidence videos -&gt; text index (pokey media.md); stt {baseUrl, model, maxConcurrent (1), ramGB (2)}: local speech-to-text |
 | `writes` |  | tracer {csv, time, kind, process, folder, mb, disk}: a disk-write tracer CSV and its column names (tracerCsv: older csv key); drives {csv, names}: GB per drive; soft/hardGBPerHour, kitBudgetGBPerDay: params |
 | `findings` |  | required: fields every module-audit finding fills (default root_cause, why_today, why_not_prod, db_migration, code_location) |

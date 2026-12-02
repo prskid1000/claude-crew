@@ -18,8 +18,12 @@ $u = pwsh @np $D runtime use -Name fake -Agent a1 2>&1 | Out-String; $s = pwsh @
 Expect "runtimes: use starts a stopped runtime and marks it kit-started ($u)" ((Log) -eq 'up' -and $s[0].startedByKit -and $s[0].running -and $s[0].leases[0].agent -eq 'a1')
 $null = pwsh @np $D runtime use -Name fake -Agent a2; $r1 = pwsh @np $D runtime release -Name fake -Agent a1 | Out-String
 Expect "runtimes: a release with a lease left keeps it running ($r1)" ((Log) -eq 'up' -and (Test-Path $flag) -and $r1 -match '1 left')
-$r2 = pwsh @np $D runtime release -Agent a2 | Out-String
-Expect "runtimes: the last release stops what the kit started ($r2)" ((Log) -eq 'up,down' -and -not (Test-Path $flag) -and $r2 -match 'stopped')
+$r2 = pwsh @np $D runtime release -Agent a2 | Out-String; $s2 = Get-Content (Join-Path (TkPath $k runtimes) 'fake.json') -Raw | ConvertFrom-Json
+# owner 2026-12-02: a release stopped Docker right before a queued agent needed it; supervise stops it after idle.graceMinutes
+Expect "runtimes: the last release keeps a kit-started runtime running, empty since now ($r2)" ((Log) -eq 'up' -and (Test-Path $flag) -and $r2 -match 'kept running, supervise -AutoFix stops it after' -and $s2.emptySince -and $s2.startedByKit)
+$null = pwsh @np $D runtime use -Name fake -Agent a3; $s3 = Get-Content (Join-Path (TkPath $k runtimes) 'fake.json') -Raw | ConvertFrom-Json; $null = pwsh @np $D runtime release -Name fake -Agent a3
+$env:KIT_PARAM_IDLE_GRACEMINUTES = '0'; $sv0 = pwsh @np $O supervise -AutoFix 2>&1 | Out-String; Remove-Item Env:KIT_PARAM_IDLE_GRACEMINUTES
+Expect "runtimes: a new lease clears the empty clock; supervise -AutoFix stops it after the grace ($((Log)))" (-not $s3.emptySince -and (Log) -eq 'up,down' -and -not (Test-Path $flag) -and $sv0 -match 'stopped')
 
 Reset; New-Item $flag | Out-Null
 $null = pwsh @np $D runtime use -Name fake -Agent a1; $r3 = pwsh @np $D runtime release -Name fake -Agent a1 | Out-String
@@ -34,6 +38,11 @@ $click = Start-Job { Start-Sleep 4; New-Item -Force $using:flag }; $uc = Invoke-
 Expect "runtimes: needsOwnerClick: hold msg, waits for the owner ($($uc.out))" ($uc.code -eq 0 -and $uc.out -match 'up to 0.5 min for the owner: click Yes' -and (Get-Content $coIn -Raw) -match '"kind":"hold".*needs you: click Yes')
 $null = pwsh @np $D runtime release -Name fake -Agent oc1; Reset; $un = Invoke-TestScript $D runtime use -Name fake -Agent oc2
 Expect "runtimes: needsOwnerClick, no click: fails naming the step, no 2nd notice in the window ($($un.out))" ($un.code -ne 0 -and @(Get-Content $coIn | Select-String 'runtime-fake').Count -eq 1 -and$un.out -match 'after 30 s \(owner step not done:[\s|]+click Yes')
+# needsOwnerClickIf (owner 2026-12-02: the service already ran, no prompt came, the hook still said "click Yes"): no answer = no notice, no wait
+Reset; $hold0 = @(Get-Content $coIn | Select-String 'runtime-fake').Count
+& $J @{ runtimes = @{ fake = @{ isUp = $fake.isUp; down = $fake.down; up = $fake.up; needsOwnerClick = 'click Yes'; needsOwnerClickIf = 'exit 0' } } } (Join-Path $k 'skills/crafty/kit.local.json')
+$ui = Invoke-TestScript $D runtime use -Name fake -Agent oc3; $null = pwsh @np $D runtime release -Name fake -Agent oc3
+Expect "runtimes: needsOwnerClickIf without an answer: started with no owner notice ($($ui.out))" ($ui.code -eq 0 -and $ui.out -match 'started by the kit' -and $ui.out -notmatch 'owner' -and @(Get-Content $coIn | Select-String 'runtime-fake').Count -eq $hold0)
 Remove-Item Env:KIT_PARAM_RUNTIMEPROBE_OWNERWAITMINUTES; & $J @{ runtimes = @{ fake = $fake } } (Join-Path $k 'skills/crafty/kit.local.json'); Reset
 
 Reset
