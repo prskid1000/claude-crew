@@ -229,6 +229,7 @@
   "check.printLines": "quantile q=.9 k=1.2 tier=counter src=count default=60 cap=60 unit=lines",
   "guard.readMaxLines": "quantile q=.9 k=1.2 tier=counter src=count default=600 cap=600 unit=lines",
   "guard.clientRetryMs": "ewma k=1 tier=timing src=gap default=40 unit=ms",
+  "guard.plainMs": "quantile q=.95 k=1.5 tier=timing src=elapsed default=6000 cap=29000 unit=ms",
   "guard.serverIdleMinutes": "quantile q=.95 k=1.5 tier=timing src=elapsed default=30 unit=min",
   "guard.readMaxKB": "quantile q=.9 k=1.2 tier=counter src=count default=32 cap=32 unit=KB",
   "guard.kitScriptLines": "quantile q=.9 k=1.2 tier=counter src=count default=60 cap=60 unit=lines",

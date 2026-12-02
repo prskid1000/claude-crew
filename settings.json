@@ -79,7 +79,7 @@
       "type": "command",
       "command": "node",
       "args": ["${CLAUDE_PROJECT_DIR}/.claude/skills/crafty/guard_client.mjs"],
-      "timeout": 10
+      "timeout": 30
      }
     ]
    },

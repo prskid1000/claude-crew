@@ -1,6 +1,6 @@
 <#
 guard_server.ps1: the warm PreToolUse guard (K48): one long-lived pwsh holds crafty.ps1 loaded in a runspace and answers
-guard_client.mjs over a named pipe, so a tool call costs no pwsh start + kit load (~1 s). The client starts it when absent and
+guard_client.mjs over a named pipe (two instances: one call runs, the next waits), so a tool call costs no pwsh start + kit load (~1 s). The client starts it when absent and
 falls back to crafty.ps1 guard for that call; any kit file change, 30 idle minutes or a failed request ends it (the next call
 restarts it).
   pwsh -NoProfile -File <kit>/skills/crafty/guard_server.ps1 [-Pipe <name>]   (the client starts it: never by hand)
@@ -15,6 +15,9 @@ if (-not $Pipe) { 'usage: guard_server.ps1 -Pipe <name> (guard_client.mjs names 
 # .NET listing, no pipeline: 1 ms a call (Get-ChildItem -Include: 4.5 ms on every guarded tool call)
 $stamp = { $sb = [Text.StringBuilder]::new(); try { foreach ($sf in [IO.Directory]::EnumerateFiles((Join-Path $kit 'skills/crafty'), '*', 'AllDirectories')) { if ($sf.EndsWith('.ps1') -or $sf.EndsWith('.json')) { [void]$sb.Append($sf).Append('|').Append([IO.File]::GetLastWriteTimeUtc($sf).Ticks).Append(';') } } } catch { }; $sb.ToString() }
 $s0 = & $stamp
+# before the kit load (~1-5 s of CPU): two cold calls started two, the later one goes
+$mkPipe = { param($first) [IO.Pipes.NamedPipeServerStream]::new($Pipe, 'InOut', 2, 'Byte', $(if ($first -and $IsWindows) { 'Asynchronous, FirstPipeInstance' } else { 'Asynchronous' })) }
+if ($IsWindows -and [IO.File]::Exists("\\.\pipe\$Pipe")) { exit 1 }
 # a runspace keeps the guard's script state; its exit ends one call, never the runspace
 $rs = [runspacefactory]::CreateRunspace(); $rs.Open()
 $ps = [powershell]::Create(); $ps.Runspace = $rs; $null = $ps.AddScript("`$ErrorActionPreference = 'SilentlyContinue'; . '$((Join-Path $kit 'skills/crafty/crafty.ps1').Replace("'", "''"))'; `$script:KitScript = 'crafty.ps1'; `$script:KitVerb = 'guard'").Invoke(); $ps.Dispose()
@@ -29,11 +32,14 @@ if ($mk) { Remove-Item -LiteralPath $mk -ErrorAction SilentlyContinue }   # load
 $ps = [powershell]::Create(); $ps.Runspace = $rs; $idleMin = @($ps.AddScript("Get-KitParam 'guard.serverIdleMinutes'").Invoke())[0]; $ps.Dispose()   # crafty.ps1 loaded: its Get-KitParam
 if (-not ($idleMin -gt 0)) { $idleMin = 30 }   # an unread key never makes a 0 min server (a restart per call)
 $env0 = @{}; foreach ($v in Get-ChildItem env:) { $env0[$v.Name] = $v.Value }
-if ($IsWindows -and [IO.File]::Exists("\\.\pipe\$Pipe")) { exit 1 }   # two cold calls started two: the later one goes
+$srv = try { & $mkPipe $true } catch { exit 1 }   # the pipe is taken: another server runs
 while ($true) {
-  $srv = try { [IO.Pipes.NamedPipeServerStream]::new($Pipe, 'InOut', 1, 'Byte', 'Asynchronous') } catch { exit 1 }
+  if (-not $srv) { $srv = try { & $mkPipe $false } catch { exit 1 } }
   try {
     if (-not $srv.WaitForConnectionAsync().Wait([TimeSpan]::FromMinutes($idleMin))) { exit 0 }
+    # the next instance listens while this call runs: a queued client waits (pipe busy) instead of finding no pipe and running a
+    # cold pwsh (supervise ACT 2026-12-02: 9 s timeouts under load)
+    $nxt = try { & $mkPipe $false } catch { $null }
     $rd = [IO.StreamReader]::new($srv, [Text.UTF8Encoding]::new($false)); $wr = [IO.StreamWriter]::new($srv, [Text.UTF8Encoding]::new($false)); $wr.AutoFlush = $true
     $line = $rd.ReadLine(); $stale = (& $stamp) -ne $s0 -or $line -eq '{"stop":true}'   # stop: tests, kitty
     if ($stale -or -not $line) { $wr.WriteLine('{"reload":true}'); if ($stale) { exit 0 }; continue }
@@ -46,5 +52,5 @@ while ($true) {
     foreach ($n in @($vars) + $drop) { if ($env0.ContainsKey($n)) { Set-Item "env:$n" $env0[$n] } else { Remove-Item "env:$n" -ErrorAction SilentlyContinue } }
     $wr.WriteLine($(if ($code -lt 0) { '{"reload":true}' } else { @{ code = $code; out = $out } | ConvertTo-Json -Compress }))
     if ($code -lt 0) { exit 0 }
-  } catch { exit 0 } finally { $srv.Dispose() }
+  } catch { exit 0 } finally { $srv.Dispose(); $srv = $nxt; $nxt = $null }
 }
