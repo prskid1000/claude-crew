@@ -24,7 +24,7 @@ DB parts (docs/reference/adapters.md): db.engine = adapters/db-engines.ps1 (kind
   name for its tag / rollback (only with db.restoreVia tool-then-kit or restore -UseToolRollback).
 Sections: L36 config · L244 state · L291 layer drops · L366 leases · L478 code · L489 migrations ·
   L492 migration tool (kind migration; crafty/adapters/<tool>.ps1) · L644 shared builds · L764 hooks · L838 marks · L967 seed ·
-  L1034 processes · L1395 daemon · L1876 cleanup · L1948 verbs
+  L1034 processes · L1395 daemon · L1877 cleanup · L1949 verbs
 #>
 #Requires -Version 7
 $__envyArgs = @($args); if ($__envyArgs.Count -and "$($__envyArgs[0])" -eq 'localenv') { $__envyArgs = @($__envyArgs | Select-Object -Skip 1) }   # agents repeat the old action word: envy.ps1 localenv mark
@@ -1418,7 +1418,7 @@ function Run-Train {
   $notes = [Collections.Generic.List[string]]::new(); $migNote = @{}; $dropWhy = @{}   # "<repo>|<branch>" -> why Sync-Repo dropped it
 
   $cur = @{}; $want = @{}; foreach ($rn in $envRepos.Keys) { $cur[$rn] = @(Layers $st $rn); $want[$rn] = @($cur[$rn]) }
-  $affected = [Collections.Generic.List[string]]::new(); $byBranch = @{}
+  $affected = [Collections.Generic.List[string]]::new(); $byBranch = @{}; $script:JavaIncFull = $false
   foreach ($r in $reqs) {
     switch ($r.kind) {
       'deploy' { foreach ($rn in @($r.shas.Keys)) {
@@ -1426,7 +1426,8 @@ function Run-Train {
           if ($l.migrations) { $migNote[$r.id] = "$rn MIGRATIONS: they change the shared DB$(if (MarksOn $e) { ' (the release mark keeps what their DDL destroys: restore -Release undoes them)' })" }
           $want[$rn] = @($want[$rn] | Where-Object { $_.branch -ne $r.branch }) + @($l); if (-not $affected.Contains($rn)) { $affected.Add($rn) }; $byBranch["$rn|$($r.branch)"] = $r.id } }
       'drop' { foreach ($rn in $envRepos.Keys) { if (@($want[$rn].branch) -contains $r.branch) { $want[$rn] = @($want[$rn] | Where-Object { $_.branch -ne $r.branch }); if (-not $affected.Contains($rn)) { $affected.Add($rn) } } } }
-      'refresh' { foreach ($rn in $envRepos.Keys) { if (-not $affected.Contains($rn)) { $affected.Add($rn) } } }
+      'refresh' { if ($r.agent -ne 'controller') { $script:JavaIncFull = $true }   # a person's refresh: javaIncremental builds run clean and full
+        foreach ($rn in $envRepos.Keys) { if (-not $affected.Contains($rn)) { $affected.Add($rn) } } }
     }
   }
   $newN = [int]$st.release.n + 1; $tag = "r$newN-$Train"

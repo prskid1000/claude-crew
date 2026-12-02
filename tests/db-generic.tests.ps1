@@ -13,7 +13,7 @@ $root = Split-Path $PSScriptRoot
 $k = New-TestKit dbgen; $ad = New-Item -ItemType Directory -Force (Join-Path $k 'skills/envy/adapters')
 Copy-Item (Join-Path $root 'skills/envy/envy.ps1') (Split-Path $ad)
 Copy-Item (Join-Path $root 'skills/envy/adapters/*') $ad -Force
-New-Item -ItemType Directory -Force (Join-Path $k 'skills/crafty/adapters') | Out-Null; Copy-Item (Join-Path $root 'skills/crafty/adapters/liquibase.ps1') (Join-Path $k 'skills/crafty/adapters')
+New-Item -ItemType Directory -Force (Join-Path $k 'skills/crafty/adapters') | Out-Null; foreach ($caf in 'liquibase.ps1', 'container-tests.ps1') { Copy-Item (Join-Path $root "skills/crafty/adapters/$caf") (Join-Path $k 'skills/crafty/adapters') }   # container-tests: the java incremental core
 $L = Join-Path $k 'skills/envy/envy.ps1'; $cfg = Join-Path $k 'skills/crafty/kit.local.json'
 # a mysql client shim on PATH: any call leaves a file (postgres / no-engine envs must never reach it)
 $bin = Join-Path (Kd) 'bin'; New-Item -ItemType Directory -Force $bin | Out-Null; $hit = Join-Path (Kd) 'mysql.called'
