@@ -21,8 +21,8 @@ Exit codes: 0 ok · 1 problem (evidence check, not deployed, publish refused, ap
   api NO-USER · 3 seat ALREADY (item taken) · 4 seat still waiting (run it again).
 Adapters (adapters/): ui-android (ui, deploys[] laneApk), annotate, deployed-checks (deployed), api-auth, report-html (the styled
   HTML report), ui-ios, media evidence (evidence).
-Sections: L32 lanes · L46 report · L150 seat · L306 api · L585 users · L738 login surfaces (parity.json login) · L771 finalize ·
-  L1314 results · L1349 retest · L1406 prepare
+Sections: L32 lanes · L46 report · L151 seat · L307 api · L586 users · L739 login surfaces (parity.json login) · L772 finalize ·
+  L1316 results · L1357 retest · L1414 prepare
 #>
 #Requires -Version 7
 $__verb = if ($args.Count) { [string]$args[0] } else { '' }
@@ -87,7 +87,8 @@ function ConvertTo-QaReportData($Title, $Code, $Item, $Res, $Map, $Run, $Tester,
         if ($v -is [Collections.IDictionary]) { foreach ($key in $v.Keys) { if ($key -notin 'meta', 'headers') { Walk $v[$key] "$at$(if ($at) { '.' })$key" } } }
         elseif ($v -is [Collections.IList]) { $n = 0; foreach ($x in $v) { if ($n -ge 3) { break }; Walk $x "$at[$n]"; $n++ } }
         else {
-          $s = "$v" -replace '\s+', ' '; $one = "$at`: $($s.Substring(0, [math]::Min(60, $s.Length)))"
+          # one span <= 78 chars (kitbag.py code_findings refuses an inline span over 80: a long path + a 60-char value blocked finalize -Check)
+          $s = "$v" -replace '\s+', ' '; $pk = if ($at.Length -gt 48) { '…' + $at.Substring($at.Length - 47) } else { $at }; $one = "$pk`: $($s.Substring(0, [math]::Min(76 - $pk.Length, $s.Length)))"
           if ($first.Count -lt $max) { $first.Add($one) }
           if ($v -isnot [bool] -and $s.Length -ge 3 -and $hits.Count -lt 3 -and $notes.Contains($s)) { $hits.Add($one) }
         }
@@ -96,7 +97,7 @@ function ConvertTo-QaReportData($Title, $Code, $Item, $Res, $Map, $Run, $Tester,
       if ($jv -is [Collections.IDictionary] -and $jv.request -is [Collections.IDictionary] -and $jv.response -is [Collections.IDictionary]) {   # pokey.ps1 api
         # a relative url or only request.path: PathAndQuery is $null (finalize crashed on .Substring)
         $u = [string]$(if ($jv.request.url) { $jv.request.url } else { $jv.request.path }); $path = "$(try { ([uri]$u).PathAndQuery } catch { })"; if (-not $path) { $path = $u }
-        $ln.Add("$($jv.request.method) $($path.Substring(0, [math]::Min(80, $path.Length))) -> $($jv.response.status)"); Walk $jv.response.body 'body'
+        $ln.Add("$($jv.request.method) $($path.Substring(0, [math]::Min(60, $path.Length))) -> $($jv.response.status)"); Walk $jv.response.body 'body'
       } else { Walk $jv '' }
       foreach ($x in @(@($hits) + @($first | Where-Object { $_ -notin $hits }) | Select-Object -First $(if ($Line -and $hits.Count) { $hits.Count } else { $max }))) { $ln.Add($x) }
     } else { @(Get-Content -LiteralPath $p | Where-Object { $_.Trim() } | Select-Object -Last $(if ($Line) { 1 } else { 3 })) | ForEach-Object { $ln.Add($_) } }
@@ -796,6 +797,7 @@ $pubKey = if (@($item.subtasks).Count -eq 1) { [string]@($item.subtasks)[0].id }
 $hDoc = Test-Path -LiteralPath (Join-Path (Get-KitPath published) "$($pubKey -replace '[^\w.-]+', '_')_testing-doc.json")
 # -FixNames fits notes too (owner 2026-11-26: 365 prose-check stops in 6 days): an observed / what_was_done over the result-note cap keeps
 # its first words, the full text becomes an evidence file its row cites (kitbag.py notes_fit): nothing cut, no rewrite round
+if ($Results -eq 'results.json') { Use-KitRetryResults $D }
 if ($FixNames) { @(& (Get-Python) -X utf8 $KitCmd.kitbag prose --kind result-note (Join-Path $D $Results) --fit "$D/evidence" --code $Code 2>$null) -match '^FIT ' | ForEach-Object { "  $_" } }
 $res = Get-Content (Join-Path $D $Results) -Raw | ConvertFrom-Json
 if ($ExpectChecks -ge 0 -and @($res.checks).Count -ne $ExpectChecks) {
@@ -1314,6 +1316,12 @@ $out.subtasks | ForEach-Object { "  $($_.id): $($_.pass)/$($_.total) pass, faile
 # ---- results: results.json written once (the tester); the workflow's changes as deltas by check id; held.json by the script
 # a row's keys: testy.js CHECKS_SCHEMA + the keys the workflow adds (kitbag lint RESULT-KEYS keeps them in step)
 $script:ResultRowKeys = 'id', 'subtask_id', 'case', 'screen', 'result', 'defect', 'knownBug', 'signature', 'cause', 'env_fix', 'what_was_done', 'observed', 'evidence', 'attempts', 'window', 'guideId', 'verify', 'flaky', 'firstAttempt'
+# a scoped retry after an attempt that wrote no results.json (2026-12-02: a tester seeded an empty file by hand to publish): the retry's
+# file is the item's result, so finalize and results patch adopt it as results.json; an existing results.json is never touched
+function Use-KitRetryResults([string]$Dir) {
+  $rj = Join-Path $Dir 'results.json'; $rr = Join-Path $Dir 'results-retry.json'
+  if (-not (Test-Path -LiteralPath $rj) -and (Test-Path -LiteralPath $rr)) { Copy-Item -LiteralPath $rr -Destination $rj; Write-Host "ADOPTED $rr as results.json (the first attempt wrote none)" }
+}
 function Invoke-Results {
 param([Parameter(Mandatory, Position = 0)][ValidateSet('patch', 'hold')][string]$Action, [Parameter(Mandatory)][string]$RunDir, [Alias('Item')][Parameter(Mandatory)][string]$Code,
   [string]$Patch, [string]$Why, [string]$Summary, [string]$EnvFix, [string]$Results = 'results.json')
@@ -1325,9 +1333,9 @@ if ($Action -eq 'hold') {   # supervise + workers read it; the time is the scrip
 # -Patch { set: { <id>: { <field>: <value> } }, add: [<rows>], top: { findings, setup_changes, data_created } }
 $p = $Patch | ConvertFrom-Json -AsHashtable; $f = Join-Path $dir (Split-Path $Results -Leaf)
 $pAdd = @($p['add'] | Where-Object { $null -ne $_ })   # by index: a missing key read as .add is the hashtable's Add method
-# only a scoped retry's file there (testy-wave2 T5): name it, never hand-write results.json
-if (-not (Test-Path -LiteralPath $f)) { $rf = Join-Path $dir 'results-retry.json'
-  throw "results patch: no $f (the tester writes it first)$(if ($f -ne $rf -and (Test-Path -LiteralPath $rf)) { "; only $rf (a scoped retry): patch it with -Results results-retry.json, finalize -Check -Results results-retry.json; never hand-write results.json" })" }
+# only a scoped retry's file there (the first attempt wrote none): it becomes results.json, never a hand-written one
+if ((Split-Path $Results -Leaf) -eq 'results.json') { Use-KitRetryResults $dir }
+if (-not (Test-Path -LiteralPath $f)) { throw "results patch: no $f (the tester writes it first)" }
 $r = Get-Content -LiteralPath $f -Raw | ConvertFrom-Json -AsHashtable
 $bad = @(foreach ($c in $pAdd + @($p.set.Values)) { if ($c) { $c.Keys | Where-Object { $_ -notin $script:ResultRowKeys } } }) | Select-Object -Unique
 if ($bad.Count) { throw "results patch refused: unknown row key(s) $($bad -join ', ') (testy.js CHECKS_SCHEMA); nothing written" }

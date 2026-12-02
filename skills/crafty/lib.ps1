@@ -1607,7 +1607,7 @@ function Assert-KitPrior([string]$Task, [string]$Repo, [string]$What, [string]$O
   foreach ($pf in $ownRefs) { [Console]::Error.WriteLine("INFO ${What}: $(if ($pf.tagged) { "task $Task's own $($pf.kind)" } else { 'a sibling task of its run' }) $($pf.ref): another area of the wave (reuse it if it is yours)") }
   foreach ($pf in @($found | Where-Object { $_.tagged -and $_ -notin $hit -and $_ -notin $ownRefs })) { [Console]::Error.WriteLine("INFO ${What}: paired $($pf.kind) $($pf.ref) (task $Task, another repo)") }   # same task, another repo: never a stop
   if ($hit.Count) { Write-KitLog calls prior-refused @{ task = $Task; what = $What; found = "$($hit[0].kind) $($hit[0].ref)" }
-    throw "$What refused: already exists: $(@($hit | ForEach-Object { "$($_.kind) $($_.ref) $($_.title)" }) -join '; '): reuse it (a task: extend it with crafty.ps1 tracker scope -Task <id> -Add '<item>'), or -Override '<reason>'" }
+    throw "$What refused: already exists: $(@($hit | ForEach-Object { "$($_.kind) $($_.ref) $($_.title)" }) -join '; '): reuse it (a task: crafty.ps1 tracker scope -Task <id> -Add '<item>'), or rerun with -Override '<why>'" }
 }
 
 # failed checks in pokey.ps1 Format-Checks texts; env-data untested checks (not a code bug) skipped

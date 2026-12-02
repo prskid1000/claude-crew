@@ -169,6 +169,19 @@ $wave = try { Assert-KitPrior W12 pr 'wt x' '' '' 2>&1 | Out-Null; 'pass' } catc
 "$solo $wave"
 '@ @((Join-Path $k 'skills/crafty/lib.ps1'))
 Expect "prior gate: a wave's sibling task and the task's own tagged branch pass (INFO), alone they stop ($(("$wv" -split "`n")[0].Trim()))" ("$wv" -match '(?m)^stop pass' -and "$wv" -match 'INFO wt x: a sibling task of its run W13')
+# 2026-12-02: a task its run's launch brief names (the owner asked for it) is not stopped by a like-titled task alone; another task's
+# branch still stops; the refusal prints the -Override syntax
+$on = Invoke-PsTest named-prior @'
+. $args[0]; . $args[1]; $vu = (Get-Date).AddHours(2).ToString('o'); $ga = { param($t) try { Assert-KitPrior $t pr 'wt lease b' (Get-KitPriorNamedOverride $t) ''; 'pass' } catch { "stop $($_.Exception.Message)" } }
+Write-KitState (Get-KitTaskFile N1) @{ task = 'N1'; prior = @{ at = (Get-Date).ToString('o'); validUntil = $vu; found = @(@{ kind = 'task'; ref = 'N9'; title = 'like title (score 0.67)' }) } }
+$alone = & $ga N1
+@{ areaTasks = @{ a = 'N1' } } | ConvertTo-Json | Set-Content ($onRec = Join-Path (Get-KitPath launches -Create) 'named-test-x.json')
+$named = "$(Get-KitPriorNamedOverride N1) -> $(& $ga N1)"
+Write-KitState (Get-KitTaskFile N1) @{ task = 'N1'; prior = @{ at = (Get-Date).ToString('o'); validUntil = $vu; found = @(@{ kind = 'task'; ref = 'N9' }, @{ kind = 'branch'; ref = 'TK-N9-b'; repo = 'pr' }) } }
+$branch = & $ga N1; Remove-Item $onRec
+"A:$alone"; "N:$named"; "B:$branch"
+'@ @((Join-Path $k 'skills/crafty/lib.ps1'), (Join-Path $k 'skills/crafty/adapters/wt-pool.ps1'))
+Expect "prior gate: a launch-named task passes like-titled tasks (a logged override), another task's branch still stops; the refusal says how to override ($(@($on | ForEach-Object { "$_".Substring(0, [math]::Min(70, "$_".Length)) }) -join ' / '))" ("$on" -match "A:stop .*or rerun with -Override '<why>'" -and "$on" -match 'N:launch-named N1: only like-titled tasks \(N9\) -> pass' -and "$on" -match 'B:stop .*branch TK-N9-b')
 $gc = { git -C $gr -c user.name=t -c user.email=t@t @args }; & $gc checkout -q -b TK-11-a; & $gc commit -q --allow-empty -m 'TK-11 wip'; & $gc checkout -q main; & $gc commit -q --allow-empty -m 'TK-11 fix'
 Set-Content $lf "'[{""state"":""merged"",""target_branch"":""main"",""source_branch"":""TK-11-a""},{""iid"":7,""state"":""merged"",""target_branch"":""stg"",""source_branch"":""TK-11-b""}]'"; $p11 = pwsh @np $D prior -Task 11 -Repo $gr | Out-String; Set-Content $lf "'[]'"
 Expect 'prior gate: merged into target = fix round' ($p11 -match 'FOUND mr pr pr!7' -and $p11 -notmatch 'pr!6|TK-11-a|commit')

@@ -1,7 +1,7 @@
 {
  "_readme": "Every step, policy and behaviour switch, one entry each; the key is its kit.local.json path. Fields: class a (off freely) | b (off with its replacement: off.say) | c (fixed, read-only); default; modes (strictest first) or type number + min / max; strict max | min (numbers); alias (older path) + aliasMap; needs (pipeline order); reads (files that read it: lint STEP-UNREAD); group (Settings panel); doc. Layers, last wins: default (= kit.example.json; lint STEP-REG) < org (org/kit.org.json) < kit.local.json (each: the alias, then the key) < steps.byKind.<kind>.<key> < steps.byRepo.<repo>.<key> < run args.steps.<key> (class b: args.stepsDecision) < class c clamp. Resolvers: Get-KitStep, kitbag.py step().",
  "_facets": {
-  "_readme": "Settings facets (owner 2026-12-01; kitbag.py settings, the dashboard's Settings section):every key of this registry, params.registry.json and kit.example.json gets audience + kind from its entry, else the first rule [key glob, audience, kind] ('' kind: by unit, key word, then type); lint STEP-META. maps: dicts edited as one key -> value table; ordered: lists edited by drag; skip: never shown; views: saved filters.",
+  "_readme": "Settings facets (owner 2026-12-01; kitbag.py settings, dashboard): every key of this registry, params.registry.json and kit.example.json gets audience + kind from its entry, else the first rule [key glob, audience, kind] ('' kind: by unit, key word, then type); lint STEP-META. maps: dicts edited as key -> value; ordered: lists edited by drag; skip: never shown; views: saved filters.",
   "audiences": ["dev", "qa", "ops", "data", "kit", "tracker", "docs", "models", "machine"],
   "kinds": ["step", "policy", "format", "limit", "timeout", "path", "model", "tag", "flag"],
   "rules": [
@@ -29,7 +29,7 @@
   "maps": ["repoAliases", "naming.products", "gitHostApi.commands", "tracker.statusMap", "qa.seatGB", "qa.testerViewport", "deploy.minIntervalHours", "browsers.chromePolicies",
    "setup", "budget.agentCap", "budget.prices", "budget.estimate", "budget.defaults", "models.tiers", "models.runOn", "tools.roles"],
   "ordered": ["worktreeRoots", "tests.maven.testFor"],
-  "skip": ["configVersion", "localFiles"],
+  "skip": ["configVersion", "localFiles"], "undeclared": 81,
   "views": { "QA on this machine": { "audience": ["qa"], "layer": ["machine"] }, "org-locked": { "state": ["locked"] }, "changed this week": { "state": ["week"] },
    "dev steps": { "audience": ["dev"], "kind": ["step", "policy"] }, "machine resources": { "audience": ["machine"] } }
  },

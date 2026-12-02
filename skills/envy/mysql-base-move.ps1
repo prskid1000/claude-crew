@@ -31,7 +31,7 @@ $Lanes = $Lanes.Replace('\', '/').TrimEnd('/')
 if (-not $IniFrom) { $IniFrom = @(Get-ChildItem $Lanes -Filter 'mysql-*.ini' -ErrorAction SilentlyContinue | Sort-Object Name | Select-Object -First 1 -ExpandProperty FullName)[0] }
 if (-not $Runtime) { $Runtime = Join-Path $KitDir '.runtime' }
 if (-not $PokeyFile) { $PokeyFile = Join-Path $KitDir 'skills/pokey/targets.local.json' }
-if (-not $ConfigFile) { $ConfigFile = Join-Path $KitDir 'skills/crafty/kit.local.json' }
+if (-not $ConfigFile) { $ConfigFile = Join-Path $KitDir 'skills/crafty/kit.local.json' }   # layer-ok: a standalone tool, the machine's own base (-ConfigFile)
 # org values: args, else localEnv.baseMove (no built-in product, port or service)
 $bm = try { (Get-Content -ErrorAction Stop -LiteralPath $ConfigFile -Raw | ConvertFrom-Json -AsHashtable -Depth 50)['localEnv']['baseMove'] } catch { $null }
 if ($bm) {

@@ -7,8 +7,13 @@ each workflow; `agents[].model` / `items[].model` win; owner 2026-11-26): build,
 review, verify, audit, spike, one stronger retry = opus; steps (ci, ship, track, close, learn) = haiku. Agents spawned by hand:
 their agent file's `model`.
 
-Handoff: the first of 80% x the tool's cap and `budget.agentCap.<role>`; kit sized to min(`budget.window`, the cap) (past:
-WATCH; self-check: C1).
+Handoff: the first of 80% x the tool's cap and `budget.agentCap.<role>` (default 400k: the cloud handoff); kit sized to
+min(`budget.window`, the cap) (past: WATCH; self-check: C1). Every display divides spend by the handoff, not the tool window.
+
+Local models: `budget.models` `{match, row}` maps a model id to a `budget.defaults.local-<x>` row holding its real context
+(samples: `local-moe` 200k -> handoff 160k, `local-dense` 64k -> 51.2k); no match: `local`. `crafty.ps1 local` reads the served
+context (`/v1/models/active`, `/v1/models`, `/props`) into `KIT_LOCAL_CTX`: it wins, and `board join` prints
+`CONTEXT MISMATCH` when the declared row differs.
 
 ## Context plan
 Per session (`bossy.ps1 usage -Context`): kit instructions target 30k, max 50k (`budget.instructions`); the others: the role's

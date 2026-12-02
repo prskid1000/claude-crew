@@ -194,10 +194,16 @@ Expect "finalize -Check: a human doc row no check covers -> EXIT=1 naming it; pu
 # a scoped retry (-Results results-retry.json, C1 only): the item's results.json covers C2, no doc gap; api evidence with only request.path previews, no crash
 New-Item -ItemType Directory -Force "$gr/G1/evidence" | Out-Null; & $J @{ request = @{ method = 'POST'; path = '/api/x' }; response = @{ status = 201; body = @{ ok = 1 } } } "$gr/G1/evidence/G1-C1_01_rel.json"
 New-Item -ItemType Directory -Force "$gr/G1/shots" | Out-Null; [IO.File]::WriteAllBytes("$gr/G1/shots/G1-C1_02_saved.png", [byte[]](1, 2))
-$rj = Read-Json "$gr/G1/results.json"; $rj.checks[0].evidence = @('G1-C1_01_rel.json', 'G1-C1_02_saved.png'); & $J $rj "$gr/G1/results-retry.json"
+# 2026-12-02: a network capture's long path + a long string made an 84-char inline span: finalize -Check refused the evidence
+& $J @{ calls = @(@{ response = @{ body = ('token=abc; state=ready; ' * 6) } }) } "$gr/G1/evidence/G1-C1_03_net.json"
+$rj = Read-Json "$gr/G1/results.json"; $rj.checks[0].evidence = @('G1-C1_01_rel.json', 'G1-C1_02_saved.png', 'G1-C1_03_net.json'); & $J $rj "$gr/G1/results-retry.json"
 $c2 = $rj.checks[0] | ConvertTo-Json -Depth 5 | ConvertFrom-Json; $c2.id = 'C2'; $c2.evidence = @(); $rj.checks = @($rj.checks) + $c2; & $J $rj "$gr/G1/results.json"
 $gro = Fin $gr G1 -Check -Results results-retry.json; $grr = $LASTEXITCODE
-Expect "finalize -Check -Results <retry>: rows the item's results.json covers are no doc gap; a path-only api file does not crash (rc $grr)" ($gro -notmatch 'doc check' -and $gro -notmatch 'null-valued' -and $grr -eq 0)
+Expect "finalize -Check -Results <retry>: rows the item's results.json covers are no doc gap; a path-only api file does not crash; a long capture preview fits the inline cap (rc $grr)" ($gro -notmatch 'doc check' -and $gro -notmatch 'null-valued' -and $gro -notmatch 'one-line commands <= 80' -and $grr -eq 0)
+# a scoped retry after an attempt that wrote no results.json: finalize adopts the retry file (publishing reads results.json)
+$adr = New-Run 'AD' @(@{ code = 'A1'; task = 'TAD'; checks = , @('C1', 'PASS') }); Move-Item "$adr/A1/results.json" "$adr/A1/results-retry.json"
+$ado = Fin $adr A1 -Check; $adc = $LASTEXITCODE
+Expect "finalize: only results-retry.json there -> adopted as results.json, the check runs (rc $adc)" ("$ado" -match 'ADOPTED .*results-retry\.json as results\.json' -and (Test-Path "$adr/A1/results.json") -and $adc -eq 0)
 # human doc checks run from the UI (owner 2026-11-20): a PASS / FAIL with no screenshot -> EXIT=1, JSON-only named API-only; a "No UI trigger" row takes a .log
 $sd = "$(Kd)/TSH-h.md"; Set-Content $sd 's1'
 & $J @{ key = 'TSH:testing-doc'; url = $sd; rounds = @(@{ at = '2026-11-20 10:00'; label = ''; ext = '.md'; body = "# Testing: X`n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |`n|---|---|---|---|---|---|`n| S1 | Click Save | Saved shown | | | |`n| S2 | **No UI trigger** (nightly job): open Job history | a run at 02:00 | | | |`n| S3 | Click Sort | newest first | | | |" }) } "$k/.state/published/TSH_testing-doc.json"

@@ -7,6 +7,8 @@ Usage: pwsh -NoProfile -File tests/tracker-adapters.tests.ps1 [-Kit <kit>] (test
 param([string]$Kit = (Split-Path $PSScriptRoot))
 Set-Item Env:CLAUDE_RUNTIME ($trRt = Join-Path ([IO.Path]::GetTempPath()) "kit-tr-rt-$PID")   # own cache: a kit's list statuses changed list calls
 . (Join-Path $Kit 'skills/crafty/lib.ps1')
+# own durable state too (2026-12-02: its inTest calls wrote tasks g/p#5, E-1, 42 into the kit's .state: supervise showed them IN TEST UNTESTED)
+$script:KitPathMap.stateDir = "$($script:KitPathMap.runtimeDir)/tmp/kit-tr-state-$PID"; $trState = Join-Path $script:KitRoot $script:KitPathMap.stateDir
 foreach ($a in 'tracker-jira', 'tracker-linear', 'tracker-youtrack', 'tracker-azure', 'gitlab', 'github', 'tracker-clickup') { . (Join-Path (Split-Path $PSScriptRoot) "skills/crafty/adapters/$a.ps1") }
 $global:log = [Collections.Generic.List[string]]::new(); $global:failed = 0
 $__cfg = '{"tracker":{"org":"acme","project":"Shop","commands":{"view":"mytr view {id}","status":"mytr status {id} {status}","comment":"mytr comment {id} {text}","create":"mytr create {list} {name}","list":"mytr list {list} {status}"}}}' | ConvertFrom-Json; $__trRepo = 'g/p'
@@ -225,5 +227,8 @@ $pass = $ce.id -eq 'C8' -and "$ew" -match 'task C8 created without its descripti
 $sk = @('in-test', 'in test', 'In_Test', 'inTest', 'failed-testing', 'for review') | ForEach-Object { ConvertTo-TrackerStatusKey $_ }
 $pass = ($sk -join ',') -eq 'inTest,inTest,inTest,inTest,failedTesting,for review'; if (-not $pass) { $global:failed++ }
 "$(if ($pass) { 'PASS' } else { 'FAIL' }) tracker status: kebab, spaced and snake forms of a kit status key resolve to the key for every adapter; a board name stays as given ($($sk -join ','))"
-Remove-Item $trRt -Recurse -Force -ErrorAction SilentlyContinue
+$trOwn = @(Get-ChildItem (Join-Path $trState 'tasks') -Filter '*.json' -ErrorAction SilentlyContinue).Count; $trLeak = @('g_p_5', 'E-1', '42' | Where-Object { $tl = Join-Path $Kit ".state/tasks/$_.json"; (Test-Path $tl) -and (Get-Item $tl).LastWriteTime -gt (Get-Process -Id $PID).StartTime }).Count
+$pass = $trOwn -gt 0 -and -not $trLeak; if (-not $pass) { $global:failed++ }
+"$(if ($pass) { 'PASS' } else { 'FAIL' }) tracker tests: task index writes land in the test's own state ($trOwn file(s)), none in the kit's .state ($trLeak)"
+Remove-Item $trRt, $trState -Recurse -Force -ErrorAction SilentlyContinue
 exit [int]($global:failed -gt 0)

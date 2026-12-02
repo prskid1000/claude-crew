@@ -173,6 +173,7 @@ switch ($Action) {
     # a pointer, not a dump: the brief's readers Read it once (devy.md), the rest never needed it
     if ($c -and (Test-Path $c)) { "CONTRACTS: $c ($(@(Get-Content $c).Count) lines): Read it if your task uses it, and again before every push" }
     "budget: $($bg.tool) $(if ($bg.model) { $bg.model } else { '(default model)' }) $($bg.budget) tokens, handoff at $($bg.handoff) ($($bg.capBy)), never earlier; instructions cap $($bg.instrCap); design window $($bg.design) (no stop)"
+    if ($bg.mismatch) { $bg.mismatch }
   }
   'beat' {
     if (-not $Session) { $Session = Find-KitCallerSession 'board beat' }
@@ -187,7 +188,7 @@ switch ($Action) {
     if ($sp) {
       $bg = if ($sp.model -and $sp.model -ne $me.model) { Get-KitBudget -Model $sp.model -Role $me.type } else { [pscustomobject]@{ budget = $me.budget; handoff = $me.handoff; model = $me.model; capBy = $me.capBy } }
       Update-BoardEntry $f { param($x) foreach ($p in @{ transcript = $tf; spend = $sp.spend; model = $bg.model; budget = $bg.budget; handoff = $bg.handoff; capBy = $bg.capBy }.GetEnumerator()) { $x | Add-Member -Force NoteProperty $p.Key $p.Value }; $x }
-      "budget: spend $($sp.spend) / $($bg.budget) (handoff at $($bg.handoff): $($bg.capBy))"
+      "budget: spend $($sp.spend) / $(if ($bg.handoff) { "$($bg.handoff) ($($bg.capBy))" } else { $bg.budget })"
       if ($bg.handoff -and $sp.spend -ge $bg.handoff) { $ho = Get-KitHandoffLine $me $Session "spend $($sp.spend) >= $($bg.handoff)" }
       else { Get-KitCtxCheckLine $tf $sp.spend (Get-KitBudget -Model $bg.model -Role $me.type).design }   # Claude Code: its hook asked first (one record)
     }
@@ -333,7 +334,7 @@ if ($Self) {
   exit 0
 }
 if ($Tasks) { Invoke-KitLaunchTasksVerb $Run $ArgsFile $dir; exit 0 }
-if ($Check) { Test-KitLaunchTasks -File $ArgsFile }   # the coordinator, before a /buildy launch
+if ($Check) { Add-KitLaunchOverride $ArgsFile $(if ($Script) { Split-Path $Script -Leaf }); Test-KitLaunchTasks -File $ArgsFile }   # the coordinator, before a /buildy launch
 
 if ($Done) {
   if (-not $RunId -and -not $Run) { 'usage: launch -Done -RunId <id> | -Run <run> (a self record: the workflow wrote it)'; exit 2 }
@@ -1100,7 +1101,7 @@ switch ($Action) {
     if ($rtKind -eq 'task') { $rtTo = NormTask $rtTo; if (-not $rtTo -or $rtTo -eq $rtFrom) { Fail "route: -To $To is neither a run (no waves/$To.json) nor another task id" } }
     $rtGiven = @(Split-KitList $Mrs | ForEach-Object { NormRef $_ } | Where-Object { $_ } | Select-Object -Unique)
     $rtO = Load $rtFrom; if (-not $rtO) { $rtO = @{ task = $rtFrom; mrs = @(); onMerged = @('promoted'); done = $false; created = (Get-KitStamp) } }
-    if ($rtO.done) { $rtO.routes = @(); $rtO.routedMrs = @() }   # a finished route (promoted, then failed again) never counts for this one
+    if ($rtO.done) { $rtO.routes = @(); $rtO.routedMrs = @() }   # a finished route never counts
     $rtAt = (Get-KitStamp); $rtR = [ordered]@{ to = $rtTo; kind = $rtKind; items = @(Split-KitList $Item); at = $rtAt }
     if ($rtKind -eq 'run') { & $KitCmd.orch report -Run $rtTo *> $null }   # wave file: MRs merged since its last report
     # merged before the route: not this fix (unless in -Mrs); an unread state could hide one
@@ -1162,7 +1163,7 @@ function Flag($lvl, $what, $action, $cols) { if ($lvl -eq 'WATCH' -and ($fw = Ge
 function L($s) { [void]$lines.Add($s) }
 $lk = Join-Path (Get-KitPath cache -Create) 'supervise.lock'
 Start-KitSweepMemo; $me = if ($Collect) { 'collector' } else { Get-SuperviseOwner $Session }; if (-not $Collect -and $me -ne 'os-timer') { Update-KitCoordinatorBeat }   # sessions only; the collector is none
-$runScope = if ($me -eq 'os-timer') { '' } else { $Session }   # the OS timer names no transcript session: it sees every session's runs (else retro due fired mid-run)
+$runScope = if ($me -eq 'os-timer') { '' } else { $Session }   # the OS timer sees every session's runs (else retro due fired mid-run)
 $script:aside = $null
 Invoke-KitLocked $lk {
   $held = if (Test-Path $lk) { try { Get-Content $lk -Raw | ConvertFrom-Json } catch { $null } }
@@ -1322,7 +1323,7 @@ if ($blocks.Count -ge 3) { $bWho = Format-KitWastedTrips $blocks $rows
   Flag 'WATCH' "guard blocked $($blocks.Count) commands in the last hour: wasted round trips $bWho" 'Agents are tripping a rule: bossy.ps1 audit -Since 1h shows them; add a contracts note or a lesson so they stop.' @{ kind = 'GUARD'; who = $bWho; problem = "$($blocks.Count) commands blocked in the last hour" } }
 # one beat with its run time
 $g20 = @(Read-KitLog guard $now.AddMinutes(-[math]::Max(20.0, 1.25 * (Get-KitBeatMinutes)))); $crash = @($g20 | Where-Object event -eq 'crash'); $slow = @($g20 | Where-Object event -eq 'timeout')
-if ($slow.Count -ge 3) { Flag 'WATCH' "guard timed out $($slow.Count)x in a beat: those calls were blocked (retry)" 'A loaded machine (Resources) or a dead warm guard server (guard_server.ps1 answers in ~0.1 s).' }   # K67: blocked, or let through by the owner's switch (guard_client.mjs header); one beat: a fixed crash stops flagging
+if ($slow.Count -ge 3) { Flag 'WATCH' "guard timed out $($slow.Count)x in a beat: those calls were blocked (retry)" 'A loaded machine (Resources) or a dead warm guard server (guard_server.ps1 answers in ~0.1 s).' }   # K67; one beat: a fixed crash stops flagging
 if ($crash.Count) { Flag 'ACT' "guard crashed $($crash.Count)x in a beat ($(@($crash | Where-Object letThrough).Count) let through by the owner's switch), last: $(([string]$crash[-1].why).Substring(0, [math]::Min(120, ([string]$crash[-1].why).Length)))" 'Spawn a kitty (kind fix) on skills/crafty; the owner unsets the switch (guard_client.mjs header) after the push.' }
 
 # 4. -AutoFix: tracker, outbox, cleanup (inTest: deploys adapter hook)
@@ -1445,7 +1446,7 @@ Phase 'retro'; if (-not $runTotal -and -not $wfOpen -and -not $pausedRuns.Count)
   if ($due) { Flag 'ACT' "retro due: $due, $finished dev/QA run(s) finished or stopped since, no workflow running" "E10, no owner ask: Workflow({ scriptPath: '$($KitConf.Kit -replace '\\', '/')/workflows/tidy.js', args: { kitDir: '$($KitConf.Kit -replace '\\', '/')'$(Get-KitModelArg) } })" }
 }
 Update-KitBoardSpend $active $board
-foreach ($e in $active | Where-Object { $_.budget -and $_.spend -ge $_.handoff }) { Flag 'WATCH' "$($e.agent) ($($e.run)) past its handoff point: $($e.spend) of $($e.budget) tokens" 'It hands off at its next beat; silent 20 min -> stop it, continue fresh (bossy.ps1 recover).' @{ kind = 'BUDGET'; who = "$($e.agent) ($($e.run))"; problem = "past its handoff point: $($e.spend) of $($e.budget) tokens" } }
+foreach ($e in $active | Where-Object { $_.budget -and $_.spend -ge $_.handoff }) { Flag 'WATCH' "$($e.agent) ($($e.run)) past its handoff point: $($e.spend) of $($e.handoff) tokens ($($e.capBy))" 'It hands off at its next beat; silent 20 min -> stop it, continue fresh (bossy.ps1 recover).' @{ kind = 'BUDGET'; who = "$($e.agent) ($($e.run))"; problem = "past its handoff point: $($e.spend) of $($e.handoff) tokens ($($e.capBy))" } }
 # a handoff a live workflow restarts itself (buildy / testy HANDOFFS loop) is never the coordinator's too
 foreach ($h in Get-KitHandoffs 24 -Close:$AutoFix | Where-Object { ($now - [datetime]$_.beat).TotalMinutes -ge 15 -and -not (Test-KitHandoffByWorkflow $_) }) { Flag 'ACT' "HANDOFF $($h.agent) ($($h.run)) $([int]($now - [datetime]$h.beat).TotalMinutes) min ago, no fresh agent yet" "Spawn a fresh $(if ($h.type) { $h.type } else { 'agent' }) (-Agent $($h.agent) -Run $($h.run) in its prompt): continue from $($h.handoffBrief)" @{ kind = 'HANDOFF'; who = "$($h.agent) ($($h.run))"; age = "$([int]($now - [datetime]$h.beat).TotalMinutes) min"; problem = 'handed off, no fresh agent yet' } }
 foreach ($sf in @(Get-ChildItem (Get-KitPath launches) -Filter 'self-*.json' -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt $now.AddHours(-12) } | Sort-Object LastWriteTime -Descending | Select-Object -First 3)) {
@@ -2048,7 +2049,7 @@ function Update-Exclude {
   $paths = @()
   $kl = $KitConf.ConfigFile
   if (Test-Path $kl) { try { $paths = @((Get-Content $kl -Raw | ConvertFrom-Json).localOnly | Where-Object { $_ } | ForEach-Object { ($_ -replace '\\', '/').Trim('/') }) } catch { return "kit.local.json is not valid JSON: $_" } }
-  $paths = @(@($paths) + @(Get-ChildItem -LiteralPath (Join-Path $KitConf.OrgDir 'skills') -Directory -ErrorAction SilentlyContinue | Where-Object { (Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md')) -and -not @(git -C $kit ls-files -- "skills/$($_.Name)").Count } | ForEach-Object { "skills/$($_.Name)" }) | Select-Object -Unique)   # org skill links (kit-admin.ps1 Update-KitOrgSkills); a kit-tracked skill of that name stays tracked
+  $paths = @(@($paths) + @(Get-ChildItem -LiteralPath (Join-Path $KitConf.OrgDir 'skills') -Directory -ErrorAction SilentlyContinue | Where-Object { (Test-Path -LiteralPath (Join-Path $_.FullName 'SKILL.md')) -and -not @(git -C $kit ls-files -- "skills/$($_.Name)").Count } | ForEach-Object { "skills/$($_.Name)" }) | Select-Object -Unique)   # org skill links (Update-KitOrgSkills); a kit-tracked one stays
   $begin = '# >>> kit localOnly (managed by skills/bossy/bossy.ps1 setup; edit kit.local.json "localOnly" instead)'
   $end = '# <<< kit localOnly'
   $old = if (Test-Path $ex) { Get-Content $ex -Raw } else { '' }
