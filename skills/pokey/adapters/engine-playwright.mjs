@@ -3,12 +3,13 @@
 // login reused across calls (KIT_PLAYWRIGHT = module path; KIT_PW_IDLE_MS = server idle exit); puppeteer method names mapped. Imported by browser.mjs session() from adapters/.
 // quietProfile: the Local State every kit Chrome profile starts with (browser.mjs sessions, media-grab, kitbag ui-check).
 // spawnHidden: a background process with no console window (browser.mjs Chrome, the browser server).
-// Sections: L13 profile · L24 engine · L46 server
+// Sections: L14 profile · L25 engine · L56 server
 import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { kitConfig, testMark } from '../../crafty/kit-config.mjs'
 
 // ---- profile: the quiet Chrome Local State
 const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return {} } }
@@ -32,8 +33,17 @@ async function pwType(eng) {
 export async function pwPage(eng, bo, VIEW, quiet = [], ws = '') {
   const pw = await pwType(eng), hint = `npx playwright install ${eng}`
   const browser = await (ws ? pw.connect(ws) : pw.launch({ headless: true, args: eng === 'chromium' ? quiet : [] })).catch((e) => { throw new Error(`browser.engine ${eng}: ${String(e.message).split('\n')[0]} - ${hint}`) })
-  const ctx = await browser.newContext({ viewport: VIEW, locale: bo.lang, timezoneId: bo.timezone || undefined })
+  const ctx = await browser.newContext({ viewport: VIEW, locale: bo.lang, timezoneId: bo.timezone || undefined, userAgent: await markedUA(browser) })
   return { browser, page: wrapPage(ctx, await ctx.newPage()) }
+}
+// the engine's own User-Agent + the kit's test mark (kit-config.mjs testMark), read once per browser from a throwaway context;
+// undefined = the engine's default (mark off)
+const uaOf = new WeakMap()
+export async function markedUA(browser) {
+  const m = testMark(kitConfig(resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..'))); if (!m) return undefined
+  // no UA read (an engine or a test double without pages): the engine's default, never a failed page
+  if (!uaOf.has(browser)) { let ua = ''; try { const c = await browser.newContext(); try { ua = await (await c.newPage()).evaluate(() => navigator.userAgent) } finally { await c.close?.().catch?.(() => {}) } } catch {} uaOf.set(browser, ua) }
+  return uaOf.get(browser) ? uaOf.get(browser) + m.ua : undefined
 }
 // a context's page with the puppeteer method names browser.mjs calls (the matrix: a context per variant)
 export function wrapPage(ctx, page) {

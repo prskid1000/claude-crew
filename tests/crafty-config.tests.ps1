@@ -184,6 +184,7 @@ Set-JsonFile "$olOrg/kit.org.json" @{ deploy = @{ trigger = 'ask'; hold = @('o-e
 $olPf = "$k/skills/crafty/kit.personal.local.json"; Set-JsonFile $olPf @{ deploy = @{ trigger = 'owner' }; qa = @{ outOfScope = @('none') }; tracker = @{ owner = 'me' } }
 $olWas = Get-Content $dkl -Raw -ErrorAction SilentlyContinue; Set-JsonFile $dkl @{ naming = @{ digits = 5 }; orgTerms = @('mine'); repos = @(@{ name = 'r1'; checkout = 'c1' }) }
 "---`npaths: ['**/*.x']`n---`n- **One** {#r-one} org text`n- **Two** {#r-two} org two" | Set-Content "$olOrg/rules/org.md"
+"# Gone`n`n- **One** {#r-one} org text again" | Set-Content "$olOrg/rules/gone.md"
 New-Item -ItemType Directory -Force "$k/rules" | Out-Null; '- **One** {#r-one} personal text' | Set-Content "$k/rules/mine.local.md"
 $env:KIT_ORG_DIR = $olOrg
 $olPsF = Join-Path (Kd) 'org-layer.ps1'
@@ -194,14 +195,14 @@ $olPsF = Join-Path (Kd) 'org-layer.ps1'
 $olPs = "$(pwsh @np $olPsF 2>&1)"
 $olPyF = Join-Path (Kd) 'org-layer.py'
 @"
-import sys, json, importlib.util as u
+import os, sys, json, importlib.util as u
 sys.path.insert(0, r'$src/skills/bossy'); import kitbag as kb
 s = u.spec_from_file_location('ka', r'$src/skills/bossy/kitbag_admin.py'); m = u.module_from_spec(s); m.__dict__.update({n: v for n, v in vars(kb).items() if not n.startswith('__')}); s.loader.exec_module(m)
 k = r'$k'; c = kb.local_config(k, 'kit.local.json'); e = kb.settings_explain('qa.outOfScope', k)
 m.rules_write(k); w = open(k + '/rules/org/org.md', encoding='utf-8').read()
 print('|'.join([c['deploy']['trigger'], ','.join(c['deploy']['hold']), str(c['naming']['digits']), str((c.get('tracker') or {}).get('owner', 'none')), ','.join(c['qa']['outOfScope']), str((c['deploy'].get('ssh') or {}).get('key', 'none'))] + [f"{r.get('commitStyle')}/{r.get('checkout')}" for r in c['repos'] if r.get('name') == 'r1']))
 print(e['winner'], e['locked'], json.dumps([x['value'] for x in e['layers']]))
-print(w.startswith('---') and 'personal text' not in w and 'org text' not in w and 'org two' in w and 'replaced by a personal rule: r-one' in w)
+print(w.startswith('---') and 'personal text' not in w and 'org text' not in w and 'org two' in w and 'replaced: r-one' in w and not os.path.exists(k + '/rules/org/gone.md'))
 print(','.join(dict.fromkeys(t for _, v in kb.config_layers(k) for t in (v.get('orgTerms') or []))))
 "@ | Set-Content $olPyF -Encoding utf8
 $olPy = @(python -X utf8 $olPyF 2>&1)
@@ -213,7 +214,7 @@ $olWant = 'owner|o-env|5|me|chat|none|^x: /c1'
 Expect "org layer: personal beats org, machine beats personal, repos merge per name (an org commitStyle stays), an org lock holds, tracker.owner and deploy.ssh.key never from org nor locked by it; pwsh, python, node agree ($olPs | $($olPy[0]) | $olJs)" ($olPs -eq $olWant -and $olPy[0] -eq $olWant -and $olJs -eq $olWant)
 Expect "settings explain: each layer's value, the org lock wins ($($olPy[1]))" ($olPy[1] -eq 'org (locked) org decision [null, ["chat"], ["none"], null]')
 Expect "org layer: orgTerms of every layer together (lint, pre-push) ($($olPy[3]))" ($olPy[3] -eq 'acme,mine')
-Expect "rules --write: rules/org keeps the front matter, drops the org block a personal rule id replaces, keeps the rest ($($olPy[2]))" ($olPy[2] -eq 'True')
+Expect "rules --write: rules/org keeps the front matter, drops the org block a personal rule id replaces, keeps the rest, writes no file whose rules are all replaced ($($olPy[2]))" ($olPy[2] -eq 'True')
 # org skills (owner 2026-12-01): setup links org/skills/<n> into skills/<n> (Skill tool, kit lint see it); a folder there wins; a link
 # whose org skill is gone is removed, never its content; kitbag counts org skills as local-only router targets
 $osOrg = Join-Path (Kd) 'os-a/org'; foreach ($n in 'demo', 'own', 'gone') { New-Item -ItemType Directory -Force "$osOrg/skills/$n" | Out-Null; "---`nname: $n`n---" | Set-Content "$osOrg/skills/$n/SKILL.md" }

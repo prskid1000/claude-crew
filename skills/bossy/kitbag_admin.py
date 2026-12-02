@@ -1427,18 +1427,23 @@ def rules_write(kit):
     mine = {i for i, v in ids.items() if v[-1][0] == 'personal'}
     want = {f for f in os.listdir(src) if f.endswith('.md')} if osp.isdir(src) else set()
     os.makedirs(dst, exist_ok=True) if want else None
-    for f in want:
+    for f in sorted(want):
         blocks = rule_blocks(read(osp.join(src, f)))
         cut = [b[0] for b in blocks if b[0] in mine]
         body = [ln for b in blocks if b[0] not in mine for ln in b[1]]
         fm = body.index('---', 1) + 1 if body and body[0] == '---' and '---' in body[1:] else 0   # paths: front matter stays first
-        note = f'<!-- generated from the org layer org/rules/{f} by kitbag.py rules --write (bossy.ps1 setup): edit it there'
-        note += (f'; replaced by a personal rule: {", ".join(cut)}' if cut else '') + ' -->'
+        if not any(ln.strip() and not ln.startswith('#') for ln in body[fm:]):   # every rule replaced: a heading alone loads for nothing
+            want.discard(f)
+            continue
+        # every session loads this file: the note stays short (retro tidy-13 START-LOCAL)
+        note = f'<!-- generated: edit org/rules/{f} (kitbag.py rules --write)' + (f'; replaced: {", ".join(cut)}' if cut else '') + ' -->'
         text = '\n'.join(body[:fm] + [note] + body[fm:])
         p = osp.join(dst, f)
         if read(p) != text:
             with open(p, 'w', encoding='utf-8', newline='\n') as fh:
                 fh.write(text)
+        else:
+            os.utime(p)   # checked: newer than its sources, so the stale check stops asking
     for f in os.listdir(dst) if osp.isdir(dst) else []:
         if f not in want:
             os.remove(osp.join(dst, f))

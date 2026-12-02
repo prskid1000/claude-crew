@@ -21,8 +21,8 @@ Exit codes: 0 ok · 1 problem (evidence check, not deployed, publish refused, ap
   api NO-USER · 3 seat ALREADY (item taken) · 4 seat still waiting (run it again).
 Adapters (adapters/): ui-android (ui, deploys[] laneApk), annotate, deployed-checks (deployed), api-auth, report-html (the styled
   HTML report), ui-ios, media evidence (evidence).
-Sections: L32 lanes · L46 report · L148 seat · L297 api · L573 users · L726 login surfaces (parity.json login) · L759 finalize ·
-  L1302 results · L1337 retest · L1394 prepare
+Sections: L32 lanes · L46 report · L148 seat · L297 api · L576 users · L729 login surfaces (parity.json login) · L762 finalize ·
+  L1305 results · L1340 retest · L1397 prepare
 #>
 #Requires -Version 7
 $__verb = if ($args.Count) { [string]$args[0] } else { '' }
@@ -477,6 +477,8 @@ $cache = Join-Path $tokDir ("$Target-$Tenant-$As.txt" -replace '[^\w.\-]', '_')
 $failMark = "$cache.refused"   # a refused login holds its user until targets.local.json changes: no lockout storm (6x Bad credentials)
 $who = "LOGIN-FAIL target=$Target tenant='$Tenant' user=$As"
 $script:rt = $null
+# every call names its sender (lib.ps1 Get-KitTestMark: monitoring filters test traffic); a caller's own -Headers win
+$testMark = Get-KitTestMark; $markArgs = if ($testMark) { @{ UserAgent = $testMark.ua; Headers = $testMark.headers } } else { @{} }
 # cache: token (cookie kind: the Cookie header) + refresh token
 function Login([switch]$Refresh) {
   $fm = Get-Item -LiteralPath $failMark -ErrorAction SilentlyContinue
@@ -486,7 +488,7 @@ function Login([switch]$Refresh) {
   if ($Refresh) { $cid = $b.client_id; $b = [ordered]@{ grant_type = 'refresh_token'; refresh_token = $script:rt }; if ($cid) { $b.client_id = $cid } }
   $lu = Fill $(if ($a.path -match '^https?://') { $a.path } else { $base + $a.path })
   $form = $a.contentType -eq 'form' -or $Refresh
-  $r = try { Invoke-WebRequest -Method Post $lu -ContentType $(if ($form) { 'application/x-www-form-urlencoded' } else { 'application/json' }) -Body $(if ($form) { $b } else { $b | ConvertTo-Json -Depth 5 }) -ConnectionTimeoutSeconds 60 -SessionVariable ws @tls } catch {
+  $r = try { Invoke-WebRequest -Method Post $lu @markArgs -ContentType $(if ($form) { 'application/x-www-form-urlencoded' } else { 'application/json' }) -Body $(if ($form) { $b } else { $b | ConvertTo-Json -Depth 5 }) -ConnectionTimeoutSeconds 60 -SessionVariable ws @tls } catch {
     $lc = [int]$_.Exception.Response.StatusCode; if ($Refresh -or $lc -notin 401, 403) { throw }   # a bad login names where to look (23x a bare 401 body)
     if ($lc -eq 401) { Set-Content -LiteralPath $failMark "HTTP $lc" -NoNewline }   # 403 may be a WAF or rate limit: no hold
     throw "$who`: login refused (HTTP $lc): check targets.local.json targets.$Target.users.$As (password; the user's tenant: -Tenant) and auth.path. $(-join ("$($_.ErrorDetails.Message)" -replace '\s+', ' ' -replace $(if ($u[1]) { [regex]::Escape([string]$u[1]) } else { '(?!)' }), '[redacted]')[0..199])" }
@@ -512,9 +514,10 @@ if ($login) { $tok, $script:rt = if (Test-Path $cache) { @(Get-Content $cache) +
 elseif ($kind -eq 'token') { $tok = if ($a.token) { $a.token } else { [string]$u[1] } }
 
 function Call($tk) {
-  $h = AuthHeaders $tk; foreach ($k in $Headers.Keys) { $h[$k] = $Headers[$k] }
+  $h = AuthHeaders $tk; if ($testMark) { foreach ($k in $testMark.headers.Keys) { $h[$k] = $testMark.headers[$k] } }; foreach ($k in $Headers.Keys) { $h[$k] = $Headers[$k] }
   if ($Tenant -and $t.tenantHeader) { $h[$t.tenantHeader] = $Tenant }
   $p = @{ Uri = $uri; Method = $Method; Headers = $h; UseBasicParsing = $true; TimeoutSec = $TimeoutSec; ContentType = $ContentType } + $tls
+  if ($testMark -and -not @($h.Keys | Where-Object { $_ -eq 'User-Agent' }).Count) { $p.UserAgent = $testMark.ua }
   if ($Body) { $p.Body = [Text.Encoding]::UTF8.GetBytes($Body) }
   $script:sentHeaders = $h
   function HeaderMap($pairs) { $m = [ordered]@{}; foreach ($kv in $pairs) { $m[([string]$kv.Key).ToLower()] = if ($kv.Key -match $KitLogMap.secretKey -or $kv.Key -match '(?i)cookie') { '[redacted]' } else { @($kv.Value) -join ', ' } }; $m }

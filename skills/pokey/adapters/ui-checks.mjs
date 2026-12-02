@@ -2,7 +2,7 @@
 // ui-checks.mjs: layout faults, contrast, hit tests for any web UI, selector-free, and the qa.matrix loop; browser.mjs re-exports them.
 //   const b = await import('file:///<kit>/skills/pokey/browser.mjs'); await b.layoutIssues(s.page); await b.contrast(s.page, '.icon')
 //   a case at every variant, n contexts at once: node <kit>/skills/pokey/matrix.mjs (never run this module: browser.mjs imports it)
-// Sections: L7 checks · L81 matrix · L157 waits
+// Sections: L7 checks · L81 matrix · L158 waits
 
 // ---- checks: layout, contrast, hit test
 // controls another element covers (hit test at the centre of the first line box), text boxes overlapping, text cut by an overflow
@@ -102,8 +102,9 @@ async function variantPage(s, v, seed, hold) {
   const vp = v.viewport && dims(v.viewport), scheme = /^(light|dark)$/i.test(v.theme || '') ? v.theme.toLowerCase() : null, url = s.page.url()
   let page
   if (s.page.__pw) {
-    const ctx = await s.browser.newContext({ ...(vp && { viewport: vp }), ...(v.locale && { locale: v.locale }), ...(scheme && { colorScheme: scheme }), storageState: await s.page.context().storageState() })
-    hold.close = closer(ctx); page = (await import('./engine-playwright.mjs')).wrapPage(ctx, await ctx.newPage())
+    const ep = await import('./engine-playwright.mjs'), ua = await ep.markedUA(s.browser)   // the test mark, as every kit tab
+    const ctx = await s.browser.newContext({ ...(vp && { viewport: vp }), ...(v.locale && { locale: v.locale }), ...(scheme && { colorScheme: scheme }), ...(ua && { userAgent: ua }), storageState: await s.page.context().storageState() })
+    hold.close = closer(ctx); page = ep.wrapPage(ctx, await ctx.newPage())
   } else {
     const b = await import('../browser.mjs'), ctx = await s.browser.createBrowserContext(), { cookies, st } = seed
     hold.close = closer(ctx); page = await b.openTab(s.browser, s.key, { agent: s.page.__qa?.agent, ctx }); hold.close = closer(ctx, () => b.closeTab(page, s.key))

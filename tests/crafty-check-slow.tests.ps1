@@ -174,11 +174,11 @@ Expect "check python: a ModuleNotFoundError line = stale-env, exit 5 + the pinne
 # the log path, never line 50; a passing run the last 10; a short run whole
 $dg = Join-Path (Kd) 'digest-repo'; New-Item -ItemType Directory -Force $dg | Out-Null; '<project></project>' | Set-Content "$dg/pom.xml"
 'param($n, $rc) 1..$n | ForEach-Object { if ($_ -eq 100) { "ERROR boom in Foo" } else { "noise $_" } }; exit $rc' | Set-Content "$dg/gen.ps1"
-$dgr = foreach ($c in @(@('fail', 200, 1), @('pass', 200, 0), @('short', 5, 0))) {
+$dgr = foreach ($c in @(@('fail', 200, 1), @('pass', 200, 0), @('short', 5, 0), @('pass55', 55, 0))) {
   "{ ""stack"": ""java-maven"", ""commands"": { ""test"": ""pwsh -NoProfile -File gen.ps1 $($c[1]) $($c[2]) {tests}"" } }" | Set-Content "$dg/.claude-stack.json"
   $o = pwsh @np $D check -Dir $dg -Step test -Tests DigestTest -Force 2>&1 | Out-String
   "$($c[0]):$LASTEXITCODE,$($o -match 'ERROR boom in Foo'),$($o -match 'noise 101\b'),$($o -match 'noise [15]0\b'),$($o -match 'noise (200|5)\b'),$($o -match 'the full log: \S+\.log')" }
-Expect "check digest: failure line + 2 after, the last 10, the log path; a pass only the tail; a short run whole ($($dgr -join ' '))" (($dgr -join ' ') -eq 'fail:1,True,True,False,True,True pass:0,False,False,False,True,True short:0,False,False,False,True,False')
+Expect "check digest: failure line + 2 after, the last 10, the log path; a pass only the tail; a short run whole, a 55-line pass only the tail (12-02) ($($dgr -join ' '))" (($dgr -join ' ') -eq 'fail:1,True,True,False,True,True pass:0,False,False,False,True,True short:0,False,False,False,True,False pass55:0,False,False,True,False,True')
 '"x" * 900; ("y" * 300) + " AssertionError: b"; "tail-ok"; exit 1' | Set-Content "$dg/gen3.ps1"; '{ "stack": "java-maven", "commands": { "test": "pwsh -NoProfile -File gen3.ps1 {tests}" } }' | Set-Content "$dg/.claude-stack.json"
 $lo = pwsh @np $D check -Dir $dg -Step test -Tests DigestTest -Force 2>&1 | Out-String; $loX = @($lo -split "`r?`n" | Where-Object { $_ -match '^x{20}' })
 Expect "check digest (ACT 2026-11-25): a line cut to 200 + …, a marker past it found ($(@($loX | ForEach-Object Length) -join ','))" ($loX.Count -eq 1 -and $loX[0].Length -eq 202 -and $loX[0].EndsWith(' …') -and $lo -match 'tail-ok' -and $lo -match '\[gate\] first failures:\s+y{20}')

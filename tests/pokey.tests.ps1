@@ -138,6 +138,16 @@ await sweepAll(); console.log('sweep:' + (existsSync(f) && existsSync(`${S}/tabs
 '@
   Expect-Each $res 'browser.mjs tabs: #' 'waits', 'ninth', 'fails', 'orphans', 'sweep'
   Expect 'browser.mjs: never logs out' ((Read-Text "$qk/browser.mjs") -notmatch '(?i)localStorage\.clear|sessionStorage\.clear|logout|8 \* 3600')
+  # owner 2026-12-02 (a monitoring alert fired on agent traffic): a tab's User-Agent names its sender; Playwright contexts the same
+  $mkWas = $env:KIT_RUN, $env:CLAUDE_AGENT; $env:KIT_RUN = 'R9'; $env:CLAUDE_AGENT = 'ag9'
+  $res = NodeT mark @'
+let got = ''; const kc = await import(BM.replace('pokey/browser.mjs', 'crafty/kit-config.mjs')); await kc.markPage({ browser: () => ({ userAgent: async () => 'UA0' }), setUserAgent: async (u) => { got = u } }, m.kitConfig())
+const ep = await import(BM.replace('browser.mjs', 'adapters/engine-playwright.mjs'))
+const pb = { newContext: async () => ({ newPage: async () => ({ evaluate: async () => 'PW0' }), close: async () => {} }) }
+console.log(`mark:${got === 'UA0 kit-test (R9/ag9)'}|${await ep.markedUA(pb) === 'PW0 kit-test (R9/ag9)'}`)
+'@
+  $env:KIT_RUN, $env:CLAUDE_AGENT = $mkWas
+  Expect "browser test mark: a puppeteer tab and a Playwright context send '<UA> kit-test (<run>/<agent>)' ($res)" ("$res" -match 'mark:True\|True')
   # fixture app: form login, relogin (Chrome); firefox without Playwright: its install line
   $null = mkdir -Force "$qk/adapters"; cp "$src/skills/pokey/adapters/engine-playwright.mjs", "$src/skills/pokey/adapters/web-login.mjs" "$qk/adapters"
   $res = NodeT auth ($LoginApp + @'

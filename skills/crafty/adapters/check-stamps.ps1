@@ -109,7 +109,8 @@ function Write-KitRunDigest([string]$Path, [int]$Code) {
   # matched on whole lines, printed cut to 200 chars like the first failures (60 long stack / bundle lines pasted 3-4k tokens, 2026-11-25)
   $ls = @(try { Get-Content -LiteralPath $Path -Encoding utf8 -ErrorAction Stop } catch { }); $cut = { param($x) if ("$x".Length -gt 200) { "$x".Substring(0, 200) + ' …' } else { "$x" } }
   $cap = [int](Get-KitParam 'check.printLines')
-  if ($ls.Count -le $cap) { foreach ($l in $ls) { Write-Host (& $cut $l) }; if ($Code) { foreach ($l in @(Get-KitRunFailures $ls)) { Write-Host $l } }; return }
+  # whole only a short log (check.wholeLines, 20): a 21-60 line passing run printed whole was the 12-02 "pasted full logs" signal
+  if ($ls.Count -le [math]::Min($cap, [int](Get-KitParam 'check.wholeLines'))) { foreach ($l in $ls) { Write-Host (& $cut $l) }; if ($Code) { foreach ($l in @(Get-KitRunFailures $ls)) { Write-Host $l } }; return }
   $tail = 10; $keep = [Collections.Generic.SortedSet[int]]::new()
   if ($Code) {
     $rx = '(?i)\b(error|errors|fail(ed|ure|ures|ing)?|exception|assert\w*|traceback|panic|fatal|expected|not ok)\b|^\s*[✗×✖]|(?-i:^E\s)'

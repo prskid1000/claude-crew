@@ -30,7 +30,14 @@ export const kitConfig = (kit) => {
   for (const k of Object.keys(org._locks || {})) { const p = k.split('.'), n = p.slice(0, -1).reduce((o, x) => (isObj(o[x]) ? o[x] : (o[x] = {})), eff), v = at(org, k); if (v === undefined) delete n[p.at(-1)]; else n[p.at(-1)] = v }
   return eff
 }
-export const kitPin = (kit, key) => { const v = at(kitConfig(kit), key); return typeof v === 'number' ? v : undefined }
+// testTraffic (owner 2026-12-02: a monitoring alert fired 16x on agent test traffic): every kit request to an env names its sender,
+// <run>/<agent>, in the User-Agent (browsers, API) and a header (API only: a custom header in a browser forces CORS preflights)
+export const testMark = (cfg) => { const m = cfg?.testTraffic || {}; if (m.mark === false) return null
+  const id = ([process.env.KIT_RUN, process.env.CLAUDE_AGENT || process.env.KIT_AGENT].filter(Boolean).join('/') || 'main').replace(/[^\w./-]/g, '-')
+  return { header: /^[A-Za-z0-9-]+$/.test(m.header || '') ? m.header : 'X-Kit-Test', id, ua: ` ${m.userAgent || 'kit-test'} (${id})` } }
+// a puppeteer tab (browser.mjs openTab) gets the mark; Playwright contexts: engine-playwright.mjs markedUA
+export async function markPage(page, cfg) { const m = testMark(cfg); if (m) try { await page.setUserAgent((await page.browser().userAgent()) + m.ua) } catch {} }
+export const kitPin = (kit, key) =>{ const v = at(kitConfig(kit), key); return typeof v === 'number' ? v : undefined }
 // a param as lib.ps1 Get-KitParam (no context): KIT_PARAM_<KEY>, a layer pin, a param pin, learned (params.learning on), else the registry default
 // lib.ps1 Read-KitParamHot's small copy of the param state when built from the state as it is now (src = write time in .NET ticks | size), else null
 export const paramHot = (sf, hf) => { try { const s = statSync(sf, { bigint: true }), h = JSON.parse(readFileSync(hf, 'utf8')); return h.src === `${s.mtimeNs / 100n + 621355968000000000n}|${s.size}` ? h : null } catch { return null } }

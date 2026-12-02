@@ -206,7 +206,7 @@ function Update-KitOrgRules([switch]$IfStale) {
   if ($IfStale) {
     $newest = @(@(Get-ChildItem -LiteralPath $src -Filter '*.md' -File -ErrorAction SilentlyContinue) + @(Get-ChildItem -LiteralPath (Join-Path $KitConf.Kit 'rules') -Filter '*.local.md' -File -ErrorAction SilentlyContinue) | Sort-Object LastWriteTimeUtc)[-1]
     $made = @(Get-ChildItem -LiteralPath $dst -Filter '*.md' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTimeUtc)[0]
-    if ($made -and (-not $newest -or $made.LastWriteTimeUtc -ge $newest.LastWriteTimeUtc) -and @(Get-ChildItem -LiteralPath $src -Filter '*.md' -File -ErrorAction SilentlyContinue).Count -eq @(Get-ChildItem -LiteralPath $dst -Filter '*.md' -File -ErrorAction SilentlyContinue).Count) { return }
+    if ($made -and (-not $newest -or $made.LastWriteTimeUtc -ge $newest.LastWriteTimeUtc) -and -not @(Get-ChildItem -LiteralPath $dst -Filter '*.md' -File -ErrorAction SilentlyContinue | Where-Object { -not (Test-Path -LiteralPath (Join-Path $src $_.Name)) }).Count) { return }   # a source with every rule replaced writes no file
   }
   $py = Get-Python; if (Get-Command $py -ErrorAction SilentlyContinue) { & $py -X utf8 $KitCmd.kitbag rules --write 2>&1 }
 }

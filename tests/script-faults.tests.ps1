@@ -315,9 +315,19 @@ $j = @{ tool_name = 'Bash'; cwd = $here; tool_input = @{ command = 'curl -s http
 "hint:$((& $d guard -Json $j) -join '' -match 'ToolSearch select:WebFetch')"
 $env:ANTHROPIC_BASE_URL = 'http://localhost:1235'; $j = @{ tool_name = 'Bash'; cwd = $here; tool_input = @{ command = 'curl -s "https://www.google.com/search?q=kit"' } } | ConvertTo-Json -Compress
 "local:$((& $d guard -Json $j) -join '' -match 'use web_search,')"
+$env:ANTHROPIC_BASE_URL = ''
+# retro tidy-13 (38 repeats of one deny): the example is the exact call, with the command's own pattern, paths and limits
+foreach ($xc in 'grep -n "a\|b(" src/x.ts | head -60', "find docs -name '*.md'", "sed -n '10,30p' notes.md", 'grep -E -m 5 "(foo|bar)+" src', 'tail -n 50 app.log') {
+  $j = @{ tool_name = 'Bash'; cwd = $here; tool_input = @{ command = $xc } } | ConvertTo-Json -Compress
+  $why = (((& $d guard -Json $j) -join '') | ConvertFrom-Json).hookSpecificOutput.permissionDecisionReason; $exRx = '^.*e\.g\. | \(base-tool.*$'
+  'exact:' + ($why -replace $exRx, '') }
 '@ @($D, $sfHere, ($btCases | ConvertTo-Json -Compress -Depth 3))
 $btRows = @($btOut | Where-Object { $_ -match '^(ok|BAD) ' }); $btBad = @($btRows | Where-Object { $_ -notmatch '^ok ' })
 Expect "guard base-tools: $($btCases.Count) rows, a deny per class (read, write, edit, notebook, glob, grep, webfetch, websearch, sql, monitor, timeout, kill, agent, inline, chain), lsp warns, lookalikes pass ($($btBad -join ' | '))" ($btRows.Count -eq $btCases.Count -and -not $btBad.Count)
 Expect "guard base-tools: a deferred tool's deny names ToolSearch; a local proxy gets its configured name ($($btOut | Where-Object { $_ -match '^(hint|local):' }))" (@($btOut | Where-Object { $_ -in 'hint:True', 'local:True' }).Count -eq 2)
+$btEx = @($btOut | Where-Object { $_ -like 'exact:*' }); $btH = ($sfHere -replace '\\', '/')
+$btWant = @("exact:Grep pattern `"a|b\(`" path `"$btH/src/x.ts`" output_mode content -n true head_limit 60", "exact:Glob pattern `"**/*.md`" path `"$btH/docs`"", "exact:Read file_path `"$btH/notes.md`" offset 10 limit 21",
+  "exact:Grep pattern `"(foo|bar)+`" path `"$btH/src`" output_mode content -n true", "exact:Read file_path `"$btH/app.log`" offset <its line count - 49> limit 50 (the last 50 lines; a growing log: offset = the last line you saw + 1)")
+Expect "guard base-tools: the deny names the exact call (grep's basic regex turned, -E kept, a value flag skipped, paths absolute, head / sed / tail ranges kept) ($($btEx -join ' | '))" (($btEx -join '|') -eq ($btWant -join '|'))
 Remove-TestKit $k
 Complete-Tests
