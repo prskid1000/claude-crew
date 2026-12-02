@@ -8,8 +8,8 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L15 builds · L59 supervise · L394 shells · L580 page · L1078 release · L1126 lines · L1153 cleanup · L1222 launch ·
-  L1274 pause · L1419 heartbeat · L1435 sessions · L1494 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L15 builds · L59 supervise · L394 shells · L581 page · L1080 release · L1128 lines · L1155 cleanup · L1224 launch ·
+  L1276 pause · L1421 heartbeat · L1437 sessions · L1496 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -423,12 +423,13 @@ function Get-KitShellDir([string]$Cmd) {
   if ($d -match '[$%`~]' -or ($KitIsWindows -and $d -notmatch '^[A-Za-z]:[\\/]|^\\\\') -or -not [IO.Path]::IsPathRooted($d)) { return '' }; $d
 }
 # shells whose parent is an agent CLI (or node running Claude Code); never this sweep's own chain
+function Test-KitAgentCli($P) { $P -and ("$($P.Name)" -match '^claude(\.exe)?$' -or ("$($P.Name)" -match '^node(\.exe)?$' -and "$($P.CommandLine)" -match '(?i)claude-code|@anthropic-ai[\\/]claude|[\\/]claude(\.exe|\.js|\.mjs)?(\s|"|$)')) }
 function Get-KitAgentShells($Procs) {
   $byId = @{}; foreach ($p in $Procs) { $byId[$p.Id] = $p }
   $mine = @{}; $q = $byId[$PID]; for ($i = 0; $q -and -not $mine[$q.Id] -and $i -lt 64; $i++) { $mine[$q.Id] = 1; $q = $byId[$q.ParentId] }
   foreach ($p in $Procs) {
     $par = $byId[$p.ParentId]
-    if ($p.Name -match '^(bash|sh|zsh|pwsh|powershell)(\.exe)?$' -and -not $mine[$p.Id] -and $par -and ($par.Name -match '^claude(\.exe)?$' -or ($par.Name -match '^node(\.exe)?$' -and "$($par.CommandLine)" -match '(?i)claude-code|@anthropic-ai[\\/]claude|[\\/]claude(\.exe|\.js|\.mjs)?(\s|"|$)'))) { $p }
+    if ($p.Name -match '^(bash|sh|zsh|pwsh|powershell)(\.exe)?$' -and -not $mine[$p.Id] -and (Test-KitAgentCli $par)) { $p }
   }
 }
 # the transcript line that started a shell -> @{ bg; mon; id }: claude tool_use
@@ -580,16 +581,17 @@ function Get-KitSuperviseGuardShells([switch]$AutoFix) {
 # ---- page: report page and -Brief stdout (supervise.output)
 # agents failed a day (null = no calls log): ended board leave -Status failed / blocked / error; closed days from $Prev
 function Get-KitSuperviseDays($Prev, [datetime]$Now, [int]$Days = 7, [datetime]$StatsFrom = [datetime]::MinValue) {   # a day before StatsFrom (Get-KitStatsCutoff): no source
-  $today = $Now.ToString('yyyy-MM-dd'); $kept = @{}; $cutDay = $StatsFrom.ToString('yyyy-MM-dd'); foreach ($pd in @($Prev | Where-Object { $_.final -and $null -ne $_.failed -and $null -ne $_.left })) { $kept["$($pd.day)"] = [pscustomobject]@{ day = "$($pd.day)"; final = $true; failed = $pd.failed; left = $pd.left } }   # older records: failed + left kept (a record without left: read again once)
+  $today = $Now.ToString('yyyy-MM-dd'); $kept = @{}; $cutDay = $StatsFrom.ToString('yyyy-MM-dd'); foreach ($pd in @($Prev | Where-Object { $_.final -and $null -ne $_.failed -and $null -ne $_.left -and [int]$_.v -ge 2 })) { $kept["$($pd.day)"] = [pscustomobject]@{ day = "$($pd.day)"; final = $true; failed = $pd.failed; left = $pd.left; v = 2 } }   # older records: failed + left kept (a record without left, or counted per call (no v 2): read again once)
   foreach ($i in 0..($Days - 1)) { $day = $Now.AddDays(-$i).ToString('yyyy-MM-dd')
     if ($day -lt $cutDay) { [pscustomobject]@{ day = $day; final = $false; failed = $null; left = $null }; continue }
     if ($kept.ContainsKey($day)) { $kept[$day]; continue }
-    $rec = [ordered]@{ day = $day; final = $day -ne $today; failed = $null; left = $null }
+    $rec = [ordered]@{ day = $day; final = $day -ne $today; failed = $null; left = $null; v = 2 }
     $cf = Join-Path (Get-KitPath audit) "$day/calls.jsonl"
-    if (Test-Path -LiteralPath $cf) { $rec.failed = 0; $rec.left = 0; $stOf = @{}   # start event's -Status for its end (rc 'exit' = pwsh exit, success)
+    if (Test-Path -LiteralPath $cf) { $rec.failed = 0; $rec.left = 0; $stOf = @{}; $who = @{}   # start event's -Status for its end (rc 'exit' = pwsh exit, success); an agent leaving twice (a handoff, a repeat) is one: 313 calls were 287 agents
       foreach ($ev in @(Select-String -LiteralPath $cf -Pattern '"verb":"board leave"' | ForEach-Object { try { $_.Line | ConvertFrom-Json -ErrorAction Stop } catch { } })) {
         if ($ev.event -eq 'start') { $stOf["$($ev.pid)"] = if ("$($ev.args)" -match '-Status\s+(\w+)') { $Matches[1] } else { 'done' }; continue }
-        if ($ev.event -eq 'end' -and "$($ev.rc)" -in '0', 'exit' -and $stOf["$($ev.pid)"] -in 'failed', 'blocked', 'error') { $rec.failed++ }; if ($ev.event -eq 'end' -and "$($ev.rc)" -in '0', 'exit') { $rec.left++ } } }
+        if ($ev.event -ne 'end' -or "$($ev.rc)" -notin '0', 'exit') { continue }; $wk = if ("$($ev.agent)") { "$($ev.run)|$($ev.agent)" } else { "pid $($ev.pid)" }; $bad = $stOf["$($ev.pid)"] -in 'failed', 'blocked', 'error'
+        if ($bad -and "$($who[$wk])" -ne 'bad') { $rec.failed++ }; if (-not $who.ContainsKey($wk)) { $rec.left++ }; if ($bad -or -not $who.ContainsKey($wk)) { $who[$wk] = if ($bad) { 'bad' } else { 'ok' } } } }
     [pscustomobject]$rec
   }
 }

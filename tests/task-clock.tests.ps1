@@ -31,21 +31,22 @@ $tcF = & { . $O; $n = Get-Date; $r = { param($m, $t, $p, $e, $ag, $rc = 0) [pscu
     (& $r 60 'T6' build start a6), (& $r 9 'T6' build start a6), (& $r 4 'T6' build end a6), (& $r 3 'T6' mr end a6), (& $r 2 'T6' merge start a6), (& $r 1 'T6' merge end a6),
     (& $r 45 '123' investigate start a7), (& $r 44 '124' investigate start a8),
     (& $r 600 'T9' investigate start a9), (& $r 590 'T9' investigate end a9), (& $r 60 'T9' build start a9b), (& $r 50 'T9' build end a9b),
-    (& $r 260 'T10' investigate start a10), (& $r 200 'T10' local end a10), (& $r 40 'T11' investigate start a11), (& $r 5 'T12' code start a12), (& $r -2 'T12' local start a12))
+    (& $r 260 'T10' investigate start a10), (& $r 200 'T10' local end a10), (& $r 40 'T11' investigate start a11), (& $r 5 'T12' code start a12), (& $r -2 'T12' local start a12), (& $r 100 'T13' investigate start a13), (& $r 90 'T13' investigate end a13))
   # owner 2026-11-26: live-agent time only (T9: a9 600..560 + a9b 70..now = 110, not 600); T10's agent left: stopped; T11 merged 10
   # min ago: done, its clock stopped; T12's row 2 min after Now (written while supervise ran): not yet, nowMin never negative
   $bo = { param($ag, $j, $b, $st = 'working', $it = '') [pscustomobject]@{ agent = $ag; items = $it; status = $st; joined = $n.AddMinutes(-$j).ToString('o'); beat = $n.AddMinutes(-$b).ToString('o') } }
   $brd = @((& $bo a1 45 1), (& $bo a2 25 1), (& $bo a3 10 1), (& $bo a4 55 30 left), (& $bo a6 61 1), (& $bo a7 46 1), (& $bo a8 45 1), (& $bo a9 600 560 left), (& $bo x 70 1 'waiting CI' 'T9 (fix round 2)'),
-    (& $bo a10 270 200 left), (& $bo a11 45 1), (& $bo a12 6 1))
+    (& $bo a10 270 200 left), (& $bo a11 45 1), (& $bo a12 6 1), (& $bo a13 100 40))
   Set-JsonFile (Join-Path (Get-KitPath tasks) 'T4.json') @{ task = 'T4'; schemaVersion = 1; track = @{ done = $true; doneAt = $n.AddMinutes(-30).ToString('o') } }
   Set-JsonFile (Join-Path (Get-KitPath tasks) 'T11.json') @{ task = 'T11'; schemaVersion = 1; track = @{ done = $false; mergedSeenAt = $n.AddMinutes(-10).ToString('o') } }
   $cl = @(Get-KitTaskClock $n -Rows $rows -Board $brd); $t1 = $cl | Where-Object task -eq 'T1'; $t4 = $cl | Where-Object task -eq 'T4'
   $fl = @(Get-KitSuperviseFlagsTaskClock -Pending @([pscustomobject]@{ id = 'd-9'; agent = 'a1' }) -At $n -Clock $cl | ForEach-Object { "$($_.level) $($_.what) => $($_.action)" })
   $t6 = $cl | Where-Object task -eq 'T6'; $tx = @{}; foreach ($c in $cl) { $tx[$c.task] = $c }
   "$([int]$t1.min) $($t1.now) $([int]$t1.spent.code) $($t4.done) $([int]$t4.min) $([int]$t6.spent.build)", ($fl -join ' || '),
-  "$([int]$tx.T9.min) $($tx.T9.stopped) $([int]$tx.T10.min) $($tx.T10.stopped) $($tx.T11.done) $([int]$tx.T11.min) $($tx.T12.now) $($tx.T12.nowMin -ge 0) $($tx.T5.stopped)" }
+  "$([int]$tx.T9.min) $($tx.T9.stopped) $([int]$tx.T10.min) $($tx.T10.stopped) $($tx.T11.done) $([int]$tx.T11.min) $($tx.T12.now) $($tx.T12.nowMin -ge 0) $($tx.T5.stopped)", "$([int]$tx.T13.min) $($tx.T13.stopped)" }
 Expect "task clock: T1 40 min in build, a no-task row joins a1's T1 (code 1 min), T4 done at 20 min, T6 a killed build's start gives way (5 min) ($($tcF[0]))" ($tcF[0] -eq '40 build 1 True 20 5')
 Expect "task clock (owner 2026-11-26): T9 110 live-agent min (not 600 wall), T10 agent gone = stopped at 60, T11 merged = done at 30, T12 a later row ignored (code, nowMin >= 0), T5 no board entry + 5 h quiet = stopped ($($tcF[2]))" ($tcF[2] -eq '110 False 60 True True 30 code True True')
+Expect "task clock (2026-12-02): a working row whose last beat is 40 min old (no leave) is dead: T13 stopped, its clock ends at that beat (60 min, not 100) ($($tcF[3]))" ($tcF[3] -eq '60 True')
 Expect "supervise TASK CLOCK: T9 ACT on live time (110), stopped T10 and merged T11 none ($($tcF[1]))" ($tcF[1] -match 'ACT TASK CLOCK T9: not merged at 110 min' -and $tcF[1] -notmatch 'T10|T11')
 Expect "supervise TASK CLOCK: merged a minute ago (T6) none; numeric ids keep apart (task_123, task_124) ($($tcF[1]))" ($tcF[1] -notmatch 'T6' -and $tcF[1] -match 'TASK CLOCK task_123: not merged' -and $tcF[1] -match 'TASK CLOCK task_124:')
 Expect "supervise TASK CLOCK: T1 ACT not merged + its decision, T2 ACT no MR, T3 WATCH investigate, T4 / T5 none ($($tcF[1]))" ($tcF[1] -match 'ACT TASK CLOCK T1: not merged at 40 min \(budget 30\); now build 5 min, waits on decision d-9 \(a1\) => Answer decision d-9 now' -and

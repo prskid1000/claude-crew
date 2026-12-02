@@ -167,6 +167,17 @@ $null = . $args[0] 6>$null
 (@('{"findings":[]}', '{"verdicts":[{"id":"1","outcome":"confirmed"}]}', '{"signals":0}', '{"ok":true}', '{"ok":true,"summary":"  "}', '{"summary":null}') | ForEach-Object { Test-KitStepEmpty ($_ | ConvertFrom-Json) }) -join ','
 '@ @($O) | Out-String
 Expect "an answered step is not EMPTY: [] / object lists / 0 count; ok alone, blank or null text is ($($se.Trim()))" (@($se.Trim() -split "`r?`n")[-1] -eq 'False,False,False,True,True,True')
+# 2026-12-02 (output tokens read 1.86 G of a true 50 M): a step with an unpriced model keeps its 4 token kinds in their own columns of
+# the day row (its cost slots are empty), and the cost says what it leaves out
+$tx2 = New-Item -ItemType Directory -Force (Join-Path (Kd) 'tx2/s1/subagents'); '{"agentType":"devy","description":"build A2"}' | Set-Content "$tx2/agent-d2.meta.json"
+$um = { param($m, $id, $in, $out, $cr, $cw) "{`"type`":`"assistant`",`"timestamp`":`"$(& $iso 5)`",`"message`":{`"model`":`"$m`",`"id`":`"$id`",`"role`":`"assistant`",`"content`":[],`"usage`":{`"input_tokens`":$in,`"cache_creation_input_tokens`":$cw,`"cache_read_input_tokens`":$cr,`"output_tokens`":$out}}}" }
+@((& $um 'claude-nopricemodel-9' 'm1' 100 10 1000 50), (& $um 'claude-sonnet-5-5' 'm2' 200 20 2000 60)) | Set-Content "$tx2/agent-d2.jsonl"
+$up = Invoke-PsTest ctx-unpriced @'
+$null = . $args[0] 6>$null; $env:KIT_TRANSCRIPTS = $args[1]
+$u = Get-KitUsage -Seconds 30; $d = @($u.days | Where-Object { $_.tok })[-1]
+"$($d.in)|$($d.out)|$($d.cr)|$($d.cw)|$($d.tok)|$($d.unp)|$($d.unpM)|$($null -ne $d.cost)|$((Get-KitSplitTip $d) -match '\+ \S+ tokens not priced \(claude-nopricemodel-9\)')"
+'@ @($O, (Split-Path (Split-Path $tx2)))
+Expect "usage: one unpriced + one priced model in a step: the day's tokens stay in their columns, the unpriced 1160 marked on the cost ($up)" ("$up" -eq '300|30|3000|110|3440|1160|claude-nopricemodel-9|True|True')
 Remove-TestKit $k
 # ---- was context-2.tests.ps1 (its own test kit)
 $TestKitFiles = @('skills/bossy/adapters/kit-admin.ps1'); $k = New-TestKit ctx2; $O = Join-Path $k 'skills/bossy/bossy.ps1'

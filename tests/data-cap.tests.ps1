@@ -87,7 +87,7 @@ Set-Content $tn @('"MB","When","Proc","Type"', "`"64`",`"$ts`",`"java.exe`",`"di
 $tk = Join-Path $args[1] 'tracer-nokind.csv'; Set-Content $tk @('Time,Process,WriteMB', "$ts,node,32")
 $tm = Join-Path $args[1] 'tracer-nomb.csv'; Set-Content $tm @('Time,Process,Bytes', "$ts,node,32")
 $trN = Read-KitWriteTracer @{ csv = $tn; time = 'When'; kind = 'Type'; process = 'Proc'; folder = 'Folder'; mb = 'MB'; disk = 'disk' } $t1; $trK = Read-KitWriteTracer $tk $t1
-"tracer:$(@($o4.hour)[0].gb -eq 0.32 -and -not @($o4.flags).Count -and -not @($o4.hour)[0].est -and $o4.samples[-1].t -eq 1 -and "$(@($o5.hour).label)" -eq 'chrome · tracer' -and @($o5.hour)[0].tag -eq 'tracer' -and -not @($o5.flags).Count -and
+"tracer:$(@($o4.hour)[0].gb -eq 0.32 -and -not @($o4.flags).Count -and -not @($o4.hour)[0].est -and $o4.samples[-1].t -eq 2 -and "$(@($o5.hour).label)" -eq 'chrome · tracer' -and @($o5.hour)[0].tag -eq 'tracer' -and -not @($o5.flags).Count -and
   @($o6.flags).Count -eq 1 -and $o6.flags[0].level -eq 'WATCH' -and $o6.flags[0].what -match '^WRITES Edge \(CDP 9222\): 1\.5 GB to disk .*not kit-owned' -and
   $kh['build x'] -eq 0.01 -and -not $kh.ContainsKey('mysqld · x') -and -not $kh.ContainsKey('devy-a') -and (& $tsum $tr 'msedge') -eq 328 -and (& $tsum $tr 'Slack') -eq 10.24 -and -not @($tr.rows | Where-Object p -eq 'chrome').Count -and
   $null -eq $trOld -and $null -eq (Read-KitWriteTracer '' $t1) -and $null -eq (Read-KitWriteTracer $th $t1) -and (& $tsum $trN 'java') -eq 64 -and @($trN.rows).Count -eq 1 -and $trN.rows[0].f -eq '' -and
@@ -98,14 +98,15 @@ $pb = { param($wb) @((& $mk 2 0 'services.exe' '' 0 $old), (& $mk 90 2 'chrome.e
 $p1 = Update-KitWriteStats ($p0 | ConvertTo-Json -Depth 6 | ConvertFrom-Json) $t1 (& $pb 4GB) $ko 3GB (& $tro @(@('System', 'D:\k\chrome-profiles\stg__a\Default\...', 61.44), @('chrome', 'D:\k\chrome-profiles\stg__a', 24.58), @('System', 'D:\other', 5120)))
 $p2 = Update-KitWriteStats ($p0 | ConvertTo-Json -Depth 6 | ConvertFrom-Json) $t1 (& $pb 4GB) $ko 3GB
 "folders:$(@($p1.hour | Where-Object label -eq 'browser stg·a')[0].gb -eq 0.08 -and @($p1.hour | Where-Object label -eq 'System · tracer')[0].gb -eq 3 -and -not @($p1.flags).Count -and @($p2.hour)[0].gb -eq 3 -and @($p2.flags | Where-Object level -eq 'ACT').Count -eq 1)"
-# re-render: est. samples of the day re-attributed once a tracer covers them (t = 1), their closed hours written again in the history file
+# re-render: est. samples of the day re-attributed once a tracer flush covers them (t = 2), their closed hours written again in the history
+# file; a sample after the tracer's last flush stays est. until the next one (0.1 traced + 0.1 est. each)
 $rp = $p0 | ConvertTo-Json -Depth 6 | ConvertFrom-Json; $rq = Update-KitWriteStats $rp $t1 (& $pb 4GB) $ko 3GB; $rr = Update-KitWriteStats ($rq | ConvertTo-Json -Depth 6 | ConvertFrom-Json) $t1.AddMinutes(10) (& $pb 4.1GB) $ko 3.1GB (& $tro @(, @('System', 'D:\k\chrome-profiles\stg__a', 102.4)))
 $rf = Join-Path $args[1] 'redo.jsonl'; Set-Content $rf (([ordered]@{ at = ([datetimeoffset]$t0.Date.AddHours($t0.Hour)).ToString('o'); m = 3; k = 3; o = @{ 'browser stg·a' = 3 } }) | ConvertTo-Json -Compress)
 Update-KitWriteHistory $rf $rr.samples $t1.AddHours(1) $rr.redo; $rh = @(Get-Content $rf | ConvertFrom-Json)
 $r2 = Update-KitWriteStats ($rr | ConvertTo-Json -Depth 6 | ConvertFrom-Json) $t1.AddMinutes(20) (& $pb 4.2GB) $ko 3.2GB (& $tro @(, @('System', 'D:\k\chrome-profiles\stg__a', 102.4)))
 $late = & $tro @(); $late.oldest = $t1.AddMinutes(5); $rx = Update-KitWriteStats ($rq | ConvertTo-Json -Depth 6 | ConvertFrom-Json) $t1.AddMinutes(10) (& $pb 4.1GB) $ko 3.1GB $late
-"redo:$(@($rr.redo).Count -eq 1 -and @($rr.samples | Where-Object { -not $_.t }).Count -eq 0 -and [math]::Abs([double]$rh[0].o.'browser stg·a' - 0.1) -lt 0.001 -and $rh.Count -eq 1 -and
-  -not @($r2.redo).Count -and [math]::Abs([double](@($r2.hour)[0].gb) - 0.1) -lt 0.001 -and -not @($rx.redo).Count -and $rx.samples[0].x -eq 1 -and -not $rx.samples[0].t)"
+"redo:$(@($rr.redo).Count -eq 1 -and @($rr.samples | Where-Object { -not $_.t }).Count -eq 1 -and $rr.samples[0].t -eq 2 -and [math]::Abs([double]$rh[0].o.'browser stg·a' - 0.2) -lt 0.001 -and $rh.Count -eq 1 -and
+  -not @($r2.redo).Count -and [math]::Abs([double](@($r2.hour)[0].gb) - 0.3) -lt 0.001 -and -not @($rx.redo).Count -and $rx.samples[0].x -eq 1 -and -not $rx.samples[0].t)"
 # the shared database (an external env service, no pid) is its env resource row by its port; a root under a kit folder (the kit-tests
 # mysqld's data dir) is kit-owned
 function Get-KitTcpRows { [pscustomobject]@{ LocalPort = 3306; RemoteAddress = '0.0.0.0'; RemotePort = 0; State = 'LISTENING'; OwningProcess = 50 } }
@@ -131,7 +132,14 @@ $cw = { param($p, $f, $x = '') Get-KitWriteClass @{ p = $p; f = $f; x = $x } @('
 $cls = @((& $cw System 'D:\$Mft'), (& $cw git 'C:\$LogFile'), (& $cw System 'C:\pagefile.sys'), (& $cw System 'C:\System Volume Information'), (& $cw System 'D:\kit\cache\node-spec\ab'),
   (& $cw System 'C:\U\Docker\wsl\disk' 'docker_data.vhdx'), (& $cw System 'D:\Android\avd\F.avd' 'userdata-qemu.img.qcow2'), (& $cw git 'D:\kit2\x')) | ForEach-Object { "$($_[0])/$($_[1])" }
 $csh = Get-KitTracerShare (& $tro @(@('System', 'D:\kit\work\x', 512), @('git', 'D:\$LogFile', 1024))) $t0 $t1.AddMinutes(1) @() @('D:/kit')
-"classes:$(($cls -join '|') -ceq 'NTFS metadata/0|NTFS metadata/0|pagefile/0|restore points/0|kit files/1|VM disks/0|VM disks/0|git · tracer/0' -and $csh['kit files'] -eq 0.5 -and $csh['@new']['kit files'] -eq 1 -and $csh['NTFS metadata'] -eq 1)"
+"classes:$(($cls -join '|') -ceq 'NTFS metadata D:/0|NTFS metadata C:/0|pagefile/0|restore points/0|kit files/1|VM disks/0|VM disks/0|git · tracer/0' -and $csh['kit files'] -eq 0.5 -and $csh['@new']['kit files'] -eq 1 -and $csh['NTFS metadata D:'] -eq 1)"
+# 2026-12-02 (kit-owned read 3.6 of a true 6 GB): the tracer flushes every ~10 min, sweeps sample every ~5: a flush is shared over every
+# sample its interval overlaps, by seconds, with the rows of all of them (a build seen only in the first one keeps its write)
+$fn = [datetime]'2026-11-18T10:30:00'; $fw = { param($g) @([ordered]@{ n = 'build a'; a = 'kitty'; g = 0.0; c = 'mvn'; k = 1; f = @('D:\k\wt\a') }, [ordered]@{ n = 'Edge'; a = ''; g = $g; c = 'msedge'; k = 0 }) }
+$fp = [pscustomobject]@{ at = $fn.ToString('o'); acc = [pscustomobject]@{}; samples = @([ordered]@{ at = $fn.AddMinutes(-5).ToString('o'); s = 300; m = 0.8; w = (& $fw 0.4) }, [ordered]@{ at = $fn.ToString('o'); s = 300; m = 0.7; w = @((& $fw 0.3)[1]) }) }
+$ftr = @{ oldest = $fn.AddHours(-3); newest = $fn; flushes = @($fn.AddMinutes(-10), $fn); rows = @(@{ t = $fn; p = 'System'; f = 'D:\k\wt\a\target'; mb = 1024.0 }, @{ t = $fn; p = 'msedge'; f = 'C:\e'; mb = 512.0 }) }
+$fo = Update-KitWriteStats ($fp | ConvertTo-Json -Depth 6 | ConvertFrom-Json) $fn.AddSeconds(1) @() @() $null $ftr @('D:\k'); $fg = { param($i, $nm) [double]@($fo.samples[$i].w | Where-Object n -eq $nm)[0].g }
+"flush:$("$($fo.samples[0].t)$($fo.samples[1].t)" -eq '22' -and [math]::Abs((& $fg 0 'build a') - 0.5) -lt 0.01 -and [math]::Abs((& $fg 1 'build a') - 0.5) -lt 0.01 -and (& $fg 0 'Edge') -eq 0.25 -and (& $fg 1 'Edge') -eq 0.25 -and @($fo.hour | Where-Object label -eq 'build a')[0].gb -eq 1)"
 "bound:$(-not (Test-KitWriteFolderIn 'D:\a\app2\x' @('D:\a\app')) -and (Test-KitWriteFolderIn 'D:\a\app\x' @('D:\a\app')) -and (Test-KitWriteFolderIn 'D:\a\app' @('D:\a\app\')) -and (Test-KitWriteFolderIn 'D:\k\p\q' @('D:\k\p\q\r')))"
 $lb = @((Get-KitWriteLabel 'msedge.exe' 'msedge.exe --headless --remote-debugging-port=9222'), (Get-KitWriteLabel 'mysqld.exe' '"C:\m\mysqld.exe" --no-defaults --datadir=D:\s\kit-tests\my'),
   (Get-KitWriteLabel 'node.exe' 'node "C:\n\npx-cli.js" -y vite build'), (Get-KitWriteLabel 'java.exe' 'java -jar D:\t\api-1.0.jar'), (Get-KitWriteLabel 'Slack.exe' 'Slack.exe --x'), (Get-KitWriteLabel 'python.exe' 'python -m http.server 8000'), (Get-KitWriteLabel 'java.exe' 'java -cp x org.acme.Main'))
@@ -153,6 +161,8 @@ $wr = $dkr[1]; $cf = $dkr[2]; $card = "$($dkr[0].hd)|$($dkr[0].ex)|$($wr.n)|$(@(
 $pg = Format-KitSuperviseHtml ([pscustomobject]@{ at = $now.ToString('o'); resources = @([pscustomobject]@{ name = 'build x'; by = 'kitty'; gb = 1 }); stats = [pscustomobject]@{ writes = ($v | ConvertTo-Json -Depth 8 | ConvertFrom-Json) } })
 $vt = $v | ConvertTo-Json -Depth 8 | ConvertFrom-Json; $vt.src = 'tracer'
 $pgT = Format-KitSuperviseHtml ([pscustomobject]@{ at = $now.ToString('o'); resources = @([pscustomobject]@{ name = 'build x'; by = 'kitty'; gb = 1 }); stats = [pscustomobject]@{ writes = $vt } })
+# the 24 h peak covers the rolling last 60 min too (it read under "now"); the top writer is a real row, never a sum row
+"peak:$($r['whole machine'].peak -ge $r['whole machine'].now -and $r['whole machine'].now -gt 0 -and $pg -notmatch 'top writer (whole machine|kit-owned|others)')"
 "label:$($v.src -eq 'est' -and $pg -match '>Writes GB est\.</button>' -and $pg -match 'a cell = est\. GB written' -and $pgT -match '>Writes GB</button>' -and $pgT -match 'a cell = GB written')"
 $cardRx = '^Disk\|[\d.]+ GB written in 7 days \(kit [\d.]+ GB, \d+%\) · free now C: 40 GB\|Writers GB\|linear-gradient\(90deg,var\(--k3\) 0% \d+%,var\(--slate\) \d+% 100%\)\|[^|]+ written, [^|]+ kit-owned \(\d+%\) · top hours: \d\d:00 [^|]+\|C: free\|,*50,40▼10\|,*warn$'
 "card:$($card -match $cardRx -and $pg -match "data-g='rg-build'>.*?>build x<small>kitty</small>.*?<span data-mv=w class='gs hm ws'" -and $pg -match '>other processes<')"
@@ -166,7 +176,7 @@ $bgRx = 'WRITE BUDGET: the kit wrote 2\.8 GB today \(budget writes\.kitBudgetGBP
 $bgt = foreach ($bv in '2', '3', '0') { $env:KIT_PARAM_WRITES_KITBUDGETGBPERDAY = $bv; $bf = @(Get-KitWriteBudgetFlag $v); "$($bf.Count):$($bf.level):$($bf.what -match $bgRx)" }; Remove-Item Env:KIT_PARAM_WRITES_KITBUDGETGBPERDAY
 "budget:$(($bgt -join ' ') -eq '1:ACT:True 0::False 0::False')"
 '@
-Expect-Each (Invoke-PsTest 'writes' $wrt @($supBossy, (Kd))) 'disk writes per owner: #' @('first', 'soft', 'hard', 'fold', 'unseen', 'over', 'scaled', 'softobs', 'nodisk', 'mixed', 'notkit', 'tracer', 'folders', 'redo', 'owners', 'twomysqld', 'laneini', 'classes', 'bound', 'labels', 'buckets', 'history', 'view', 'label', 'card', 'drives', 'budget') -Show 8
+Expect-Each (Invoke-PsTest 'writes' $wrt @($supBossy, (Kd))) 'disk writes per owner: #' @('first', 'soft', 'hard', 'fold', 'unseen', 'over', 'scaled', 'softobs', 'nodisk', 'mixed', 'notkit', 'tracer', 'folders', 'redo', 'owners', 'twomysqld', 'laneini', 'classes', 'flush', 'bound', 'labels', 'buckets', 'history', 'view', 'peak', 'label', 'card', 'drives', 'budget') -Show 8
 # the hour counts each second once: a 2 h window by its part in the hour, two sweeps' overlapping tracer windows once, never above all
 # disks; kit-owned when any sample saw it so; a process below the tree's root naming a kit folder makes the tree the kit's
 $ovl = Invoke-PsTest 'overlap' @'
@@ -192,6 +202,15 @@ $cpm = & { . $supBossy; $c = [math]::Max(1, [Environment]::ProcessorCount); $n =
   $acc = [pscustomobject]@{ '200|' = 1000; '250|' = 1000; '300|' = 1000; idle = 1000 }
   try { "$((Update-KitCpuStats ([pscustomobject]@{ at = $n.AddSeconds(-600).ToString('o'); acc = $acc; samples = @() }) $n @() @(@{ name = 'browser x'; pid = @(300, 250, 0) })).samples[-1].g.'browser x')" } catch { "crash $($_.Exception.Message)" } }
 Expect "cpu: a holder with pids 300, 250 sums both trees (1 + 90), pid 0 skipped ($cpm)" ("$cpm" -eq '91')
+# 2026-12-02 (kit-owned read 0.5% of a true 21.8%): a process under an agent CLI = agent sessions, a command line naming a kit dir = kit
+# scripts, a lane keeps its row, the rest = other (o), machine % no living process explains = u
+$cpk = & { . $supBossy; $c = [math]::Max(1, [Environment]::ProcessorCount); $n = Get-Date; $acc = [pscustomobject]@{ idle = 1000 }
+  $pl = @(@(10, 1, 'claude.exe', '', 0), @(11, 10, 'bash.exe', '', 0), @(12, 11, 'pwsh.exe', '', 0), @(13, 12, 'java.exe', 'java -jar x', 60), @(20, 1, 'java.exe', 'java lane', 12), @(30, 1, 'chrome.exe', '', 18), @(40, 1, 'pwsh.exe', 'pwsh -File D:/kit/skills/x.ps1', 6), @(0, 0, 'Idle', '', 450))
+  foreach ($p in $pl) { if ($p[0]) { $acc | Add-Member NoteProperty "$($p[0])|" 1000 } }
+  function Get-KitSweepProcs { foreach ($p in $pl) { [pscustomobject]@{ Id = $p[0]; ParentId = $p[1]; Name = $p[2]; CommandLine = $p[3]; Cpu = 1000 + $p[4] * $c } } }
+  $s = (Update-KitCpuStats ([pscustomobject]@{ at = $n.AddSeconds(-600).ToString('o'); acc = $acc; samples = @() }) $n @() @(@{ name = 'lane x'; pid = 20 }) @('D:\kit')).samples[-1]
+  "$($s.all)|$($s.g.'agent sessions')|$($s.g.'kit scripts')|$($s.g.'lane x')|$($s.o)|$($s.u)" }
+Expect "cpu classes: machine 25 = agent sessions 10 + kit scripts 1 + lane 2 + other living 3 + unexplained 9 ($cpk)" ("$cpk" -eq '25|10|1|2|3|9')
 # supervise's forced tick reuses a db list under 5 min old while every drive is OK and no query held 1 GB; a drive not OK or a 1 GB query: asked again
 $reu = Invoke-PsTest storage-reuse @'
 $null = . $args[0] 6>$null; Set-KitStorageState { param($s) $s.Remove('dbAt') }; $global:dbc = 0; $global:gb = 0.2; $global:lvl = 'OK'; $__cfg = [pscustomobject]@{ storage = [pscustomobject]@{ db = [pscustomobject]@{ use = 'x' } } }

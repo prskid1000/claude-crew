@@ -7,8 +7,8 @@ page drawer render inside Format-KitSuperviseHtml; the page's icons and sentence
 every title / data-tip (Get-KitPopoverJs, Get-KitPopoverCss; the page and its run pages); the PARITY next batch flag.
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L14 gate · L66 waits · L92 qa · L109 cpu · L145 writes (owner 2026-11-18 · L450 cards · L779 flags · L1036 bands ·
-  L1209 shells · L1280 reset · L1334 parity · L1346 faults
+Sections: L14 gate · L67 waits · L93 cpu · L146 writes (owner 2026-11-18 · L472 cards · L807 flags · L1064 bands · L1240 shells ·
+  L1311 parity · L1323 faults
 #>
 #Requires -Version 7
 # ---- gate: the build gate per kind, 24 h
@@ -41,15 +41,16 @@ function Get-KitBuildsByOwner($Ends) {
 function Get-KitGateStats([datetime]$Now = (Get-Date), $Resources = @(), [datetime]$StatsFrom = [datetime]::MinValue) {   # StatsFrom: Get-KitStatsCutoff
   $h0 = $Now.Date.AddHours($Now.Hour - 23); $from = $h0; $led = Get-KitGateLedger; $rd = { param($f) try { Get-Content -ErrorAction Stop -LiteralPath $f -Raw | ConvertFrom-Json } catch { $null } }
   $at = { param($v) $t = if ($v -is [datetime]) { $v } else { try { [datetime]"$v" } catch { $null } }; if ($t -and $t -ge $StatsFrom) { $t } }   # before the stats reset: no time, the line drops
-  $run = @(Get-ChildItem $led -Filter '*.json' -ErrorAction SilentlyContinue | Where-Object Name -ne 'history.json' | ForEach-Object { & $rd $_.FullName } | Where-Object { $_ -and $_.pid -and (Test-KitPid $_.pid $_.start) })
+  $seat = '(^|[\\/])qa-seats$'   # a QA seat lease goes through the gate ledger but is no build (484 "builds today" held 62 of them, 2026-12-02)
+  $run = @(Get-ChildItem $led -Filter '*.json' -ErrorAction SilentlyContinue | Where-Object Name -ne 'history.json' | ForEach-Object { & $rd $_.FullName } | Where-Object { $_ -and $_.pid -and "$($_.dir)" -notmatch $seat -and (Test-KitPid $_.pid $_.start) })
   $que = @(Get-ChildItem (Join-Path $led 'queue') -Filter '*.json' -ErrorAction SilentlyContinue | ForEach-Object { & $rd $_.FullName } | Where-Object { $_ })
-  $ends = @(Read-KitLog builds $from | Where-Object { $_.event -eq 'end' -and (& $at $_.at) })
+  $ends = @(Read-KitLog builds $from | Where-Object { $_.event -eq 'end' -and "$($_.project)" -notmatch $seat -and (& $at $_.at) })
   $g = [ordered]@{}; $row = { param($n) if (-not $g.Contains($n)) { $g[$n] = [ordered]@{ name = $n; running = 0; queued = 0; done = 0; waits = [Collections.Generic.List[double]]::new(); ram = 0.0; peakGB = 0.0; minToday = 0.0; failed = 0; who = [Collections.Generic.List[string]]::new(); hours = @(0..23 | ForEach-Object { , @(0, 0.0, 0.0) }) } }; $g[$n] }
   # busy minutes spread over the clock hours a build overlapped; its count and wait go to the hour it ended in
   $busy = { param($r, [datetime]$s1, [datetime]$e1) Split-KitHours $h0 $s1 $e1 { param($hi, $ov) $r.hours[$hi][1] += $ov } }
   foreach ($x in $ends) { $r = & $row (Get-KitGateGroup "$($x.kind)" "$($x.owner) $($x.project)"); $e1 = & $at $x.at; $s1 = $e1.AddSeconds(-[double]$x.sec); $wm = [double]$x.waitSec / 60
     if ($e1 -ge $Now.Date) { $r.done++; $r.waits.Add($wm); $r.minToday += [double]$x.sec / 60; if ([int]$x.code) { $r.failed++ } }; if ($e1 -ge $Now.Date -and "$($x.owner)" -and "$($x.owner)" -notin $r.who -and "$($x.project)" -notmatch '(^|[\\/])qa-seats$') { $r.who.Add("$($x.owner)") }; & $busy $r $s1 $e1; $hi = [int][math]::Floor(($e1 - $h0).TotalHours); if ($hi -ge 0 -and $hi -le 23) { $r.hours[$hi][0]++; $r.hours[$hi][2] = [math]::Max($r.hours[$hi][2], $wm) } }
-  foreach ($x in @(Read-KitLog builds $Now.Date | Where-Object { $_.event -eq 'start' -and (& $at $_.at) })) { $r = & $row (Get-KitGateGroup "$($x.kind)" "$($x.owner) $($x.project)"); $r.peakGB = [math]::Max($r.peakGB, [double]$x.needGB) }
+  foreach ($x in @(Read-KitLog builds $Now.Date | Where-Object { $_.event -eq 'start' -and "$($_.project)" -notmatch $seat -and (& $at $_.at) })) { $r = & $row (Get-KitGateGroup "$($x.kind)" "$($x.owner) $($x.project)"); $r.peakGB = [math]::Max($r.peakGB, [double]$x.needGB) }
   foreach ($x in $run) { $r = & $row (Get-KitGateGroup "$($x.kind)" "$($x.owner) $($x.dir)"); $r.running++; $r.ram += [double]$x.need; if ("$($x.owner)" -and "$($x.owner)" -notin $r.who) { $r.who.Add("$($x.owner)") }; $s1 = if ($x.started) { try { [datetime]$x.started } catch { $null } }; if ($s1 -and $s1 -lt $StatsFrom) { $s1 = $StatsFrom }; if ($s1) { & $busy $r $s1 $Now } }   # a build running since before the reset: busy from the reset on
   foreach ($x in $que) { (& $row (Get-KitGateGroup "$($x.kind)" "$($x.owner)")).queued++ }
   $rows = @($g.Values | ForEach-Object { [pscustomobject]@{ name = $_.name; running = $_.running; queued = $_.queued; done = $_.done; ram = [math]::Round($_.ram, 1); peakGB = [math]::Round($_.peakGB, 1); min = [math]::Round($_.minToday); failed = $_.failed; owners = @($_.who)
@@ -89,27 +90,12 @@ function Get-KitLeaseWaits([datetime]$Now = (Get-Date), [datetime]$StatsFrom = [
   [pscustomobject]@{ h0 = (Get-KitStamp stored $h0); rows = @($rows.Values | Sort-Object { - $_.min } | ForEach-Object { [pscustomobject]@{ name = $_.name; n = $_.n; min = [math]::Round($_.min, 1); max = [math]::Round($_.max, 1); hours = @($_.hours | ForEach-Object { , @([int]$_[0], [math]::Round($_[1], 1), [math]::Round($_[2], 1), "$($_[3])") }) } }) }
 }
 
-# ---- qa: checks per day from the QA runs' results.json (7 days): PASS / FAIL / NOT_TESTED / OUT_OF_SCOPE, NOT_TESTED causes, runs per day
-$script:KitQaCauses = 'env-data', 'phone-only', 'tool-down', 'no-mail-sandbox', 'undeployed'   # testy.js CHECKS_SCHEMA cause; anything else: other
-function Get-KitQaDays([datetime]$Now = (Get-Date), [int]$Days = 7, [datetime]$StatsFrom = [datetime]::MinValue) {   # StatsFrom: Get-KitStatsCutoff
-  $from = $Now.Date.AddDays(1 - $Days); if ($StatsFrom -gt $from) { $from = $StatsFrom } $byDay = [ordered]@{}; foreach ($i in ($Days - 1)..0) { $byDay[$Now.Date.AddDays(-$i).ToString('yyyy-MM-dd')] = [ordered]@{} }
-  $causes = [ordered]@{}; foreach ($c in @($script:KitQaCauses) + 'other') { $causes[$c] = 0 }
-  # <qa-runs>/<run>/<item>/results.json, dated by its own at (a retest rewrites it), else its last write (a copy or touch moves the mtime)
-  foreach ($f in @(Get-ChildItem (Get-KitPath qa-runs) -Filter 'results.json' -File -Recurse -Depth 2 -ErrorAction SilentlyContinue | Where-Object LastWriteTime -ge $from)) {
-    $res = try { Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json -DateKind String } catch { continue }; $rt = $f.LastWriteTime; if ($res.at) { try { $rt = ([datetimeoffset]"$($res.at)").LocalDateTime } catch { } }
-    if ($rt -lt $from) { continue }; $dk = $rt.ToString('yyyy-MM-dd'); $run = Split-Path (Split-Path $f.DirectoryName) -Leaf
-    if (-not $byDay.Contains($dk)) { continue }; if (-not $byDay[$dk].Contains($run)) { $byDay[$dk][$run] = [ordered]@{ run = $run; items = 0; pass = 0; fail = 0; nt = 0; oos = 0 } }
-    $r = $byDay[$dk][$run]; $r.items++
-    foreach ($c in @($res.checks | Where-Object { $_ })) { switch ("$($c.result)") { { $_ -like 'PASS*' } { $r.pass++ } 'FAIL' { $r.fail++ } 'OUT_OF_SCOPE' { $r.oos++ }
-        'NOT_TESTED' { $r.nt++; $causes[$(if ("$($c.cause)" -in $script:KitQaCauses) { "$($c.cause)" } else { 'other' })]++ } } } }
-  $sum = { param($rs, [string]$k) [int](@($rs | ForEach-Object { $_[$k] }) + 0 | Measure-Object -Sum).Sum }
-  [pscustomobject]@{ days = @($byDay.Keys | ForEach-Object { $rs = @($byDay[$_].Values); [pscustomobject]@{ day = $_; pass = (& $sum $rs pass); fail = (& $sum $rs fail); nt = (& $sum $rs nt); oos = (& $sum $rs oos); runs = @($rs | ForEach-Object { [pscustomobject]$_ }) } }); causes = [pscustomobject]$causes }
-}
-
 # ---- cpu: CPU % of the machine per lane process (hook Get-KitCpuGroups*: @{ name; pid }, its process tree) and the top other
 # processes, from the CPU seconds of one process snapshot per sweep (Get-KitSweepProcs) against the last one; 24 h of samples
 # a sample = @{ at; s = seconds since the last; all = machine %; g = @{ <name> = % }; top = @(@{ n; pid; p; o = owner; c = command }) }
-function Update-KitCpuStats($Prior, [datetime]$Now = (Get-Date), $Shells = @(), $Resources = @()) {
+# g also holds 'agent sessions' (an agent CLI's or agent shell's tree) and 'kit scripts' (a process naming a kit folder, or under one), both
+# outside every group; o = % of the living processes that are not the kit's; u = machine % no living process explains (exited between sweeps, kernel)
+function Update-KitCpuStats($Prior, [datetime]$Now = (Get-Date), $Shells = @(), $Resources = @(), [string[]]$KitDirs = @(@($KitConf.Kit) + @($KitConf.WorktreeRoots))) {
   $all0 = @(Get-KitSweepProcs | Where-Object { $null -ne $_.Cpu }); $idle = @($all0 | Where-Object { $_.Id -eq 0 -or $_.Name -match '^(System )?Idle' })[0]
   $procs = @($all0 | Where-Object { $_.Id -gt 0 -and $_.Name -notmatch '^(System )?Idle' })
   if (-not $procs.Count) { return $Prior }   # no CPU seconds on this platform
@@ -131,13 +117,28 @@ function Update-KitCpuStats($Prior, [datetime]$Now = (Get-Date), $Shells = @(), 
     foreach ($gr in @($groups | Where-Object { $_.name -and $_.pid })) { $ids = @(foreach ($gp in @($gr.pid)) { & $tree ([int]$gp) }) | Select-Object -Unique; foreach ($i in $ids) { $inG[$i] = 1 }; $g["$($gr.name)"] = [math]::Round([double](@($ids | ForEach-Object { $pct[$_] }) + 0 | Measure-Object -Sum).Sum, 1)
       $m["$($gr.name)"] = [math]::Round([double](@($ids | ForEach-Object { [double]$byId[$_].WorkingSet }) + 0 | Measure-Object -Sum).Sum / 1GB, 2) }
     $sh = @{}; foreach ($s in @($Shells | Where-Object { $_.pid })) { $sh[[int]$s.pid] = "$($s.owner)" }
+    # 2026-12-02: kit-owned read 0.5% of a true 21.8% (only groups counted): every other process gets a class by its ancestry
+    $kd = @($KitDirs | Where-Object { $_ } | ForEach-Object { ("$_" -replace '/', '\').TrimEnd('\') + '\' })
+    $cls = { param([int]$id) $kit = $false
+      for ($n = 0; $n -lt 16 -and $byId.ContainsKey($id); $n++) { $q = $byId[$id]; if ($sh.ContainsKey($id) -or (Test-KitAgentCli $q)) { return 'agent sessions' }
+        if (-not $kit) { $qc = "$($q.CommandLine)" -replace '/', '\'; foreach ($k1 in $kd) { if ($qc.IndexOf($k1, [StringComparison]::OrdinalIgnoreCase) -ge 0) { $kit = $true; break } } }
+        $up = $byId[$q.ParentId]; if (-not $up -or $up.Id -eq $id -or ($up.Created -and $q.Created -and [datetime]$up.Created -gt [datetime]$q.Created)) { break }; $id = $up.Id }   # a reused parent id starts after its child
+      if ($kit) { 'kit scripts' } else { '' } }
+    $oth = 0.0; $ks = @{}; $km = @{}
+    foreach ($p in $procs) { if ($inG.ContainsKey($p.Id)) { continue }; $c1 = & $cls $p.Id
+      if ($c1) { $inG[$p.Id] = 1; $ks[$c1] = [double]$ks[$c1] + [double]$pct[$p.Id]; $km[$c1] = [double]$km[$c1] + [double]$p.WorkingSet / 1GB } else { $oth += [double]$pct[$p.Id] } }
+    foreach ($c1 in @('agent sessions', 'kit scripts' | Where-Object { $ks.ContainsKey($_) })) { $g[$c1] = [math]::Round($ks[$c1], 1); $m[$c1] = [math]::Round($km[$c1], 2) }
     $topPct = [double](Get-KitParam 'supervise.topProcPct')
     $owner = { param([int]$id) for ($n = 0; $n -lt 12 -and $byId.ContainsKey($id); $n++) { if ($sh.ContainsKey($id) -and $sh[$id]) { return $sh[$id] }; $id = $byId[$id].ParentId }; '' }
     $top = @($pct.Keys | Where-Object { -not $inG.ContainsKey($_) -and $pct[$_] -ge $topPct } | Sort-Object { - $pct[$_] } | Select-Object -First 5 | ForEach-Object { $p = $byId[$_]
         [ordered]@{ n = "$($p.Name)"; pid = $p.Id; p = [math]::Round($pct[$_], 1); o = (& $owner $p.Id); c = $(if ($p.CommandLine) { $one = Protect-KitText ("$($p.CommandLine)" -replace '\s+', ' '); $one.Substring(0, [math]::Min(160, $one.Length)) } else { '' }) } })
     # the machine from idle time (a build that came and went between sweeps counts too); no idle process: the sum
     $all = if ($idle -and $null -ne $pa.idle) { [math]::Max(0.0, [math]::Min(100.0, 100 - 100 * ([double]$idle.Cpu - [double]$pa.idle) / $dt / $cores)) } else { [double](@($pct.Values) + 0 | Measure-Object -Sum).Sum }
-    $samples += [ordered]@{ at = (Get-KitStamp stored $Now); s = [int]$dt; all = [math]::Round($all, 1); g = $g; m = $m; top = $top }
+    # no process over the bar (153 of 156 samples, 24 cores): the biggest other one from 1%, so an hour's tooltip names something
+    if (-not $top.Count) { $top = @($pct.Keys | Where-Object { -not $inG.ContainsKey($_) -and $pct[$_] -ge [math]::Min(1.0, $topPct) } | Sort-Object { - $pct[$_] } | Select-Object -First 1 | ForEach-Object { [ordered]@{ n = "$($byId[$_].Name)"; pid = $_; p = [math]::Round($pct[$_], 1); o = ''; c = '' } }) }
+    $smp = [ordered]@{ at = (Get-KitStamp stored $Now); s = [int]$dt; all = [math]::Round($all, 1); g = $g; m = $m; top = $top; o = [math]::Round($oth, 1) }
+    if ($idle -and $null -ne $pa.idle) { $smp.u = [math]::Round([math]::Max(0.0, $all - [double](@($pct.Values) + 0 | Measure-Object -Sum).Sum), 1) }   # no idle counter: the machine is the sum, nothing unexplained
+    $samples += $smp
   }
   [ordered]@{ at = (Get-KitStamp stored $Now); acc = $acc; samples = $samples; svc = @($svcNames | Select-Object -Unique) }   # svc: every configured service, up or not (its row stays)
 }
@@ -180,19 +181,19 @@ function Read-KitWriteTracer($Conf, [datetime]$Now, [datetime]$Since = $Now.AddH
   $hd = @((& $cell $ln[0]).ForEach({ "$_".Trim() })); $ix = @{}
   foreach ($k in 'time', 'kind', 'process', 'folder', 'file', 'mb') { $ix[$k] = -1; for ($i = 0; $i -lt $hd.Count; $i++) { if ($hd[$i] -ieq $Conf[$k]) { $ix[$k] = $i; break } } }
   if ($ix.time -lt 0 -or $ix.process -lt 0 -or $ix.mb -lt 0) { return $null }
-  $ic = [cultureinfo]::InvariantCulture; $newest = [datetime]::MinValue; $oldest = [datetime]::MaxValue; $rows = [Collections.Generic.List[object]]::new()
+  $ic = [cultureinfo]::InvariantCulture; $newest = [datetime]::MinValue; $oldest = [datetime]::MaxValue; $rows = [Collections.Generic.List[object]]::new(); $fl = [Collections.Generic.HashSet[long]]::new()
   # appended in time order: parsed from the end in chunks until one starts at or before $Since (a beat parses ~1 chunk, not the file)
   for ($end = $ln.Count - 1; $end -ge 1; $end -= 250) { $lo = 1e18
     foreach ($l in $ln[[math]::Max(1, $end - 249)..$end]) { $t = [datetime]::MinValue   # the cells inline: a script block call per line doubled the beat's parse
       $v = [Collections.Generic.List[string]]::new(); foreach ($m in $crx.Matches($l)) { $v.Add($(if ($m.Groups[1].Success) { $m.Groups[1].Value.Replace('""', '"') } else { $m.Groups[2].Value })) }
       if ($v.Count -le $ix.time -or -not [datetime]::TryParse($v[$ix.time], $ic, [Globalization.DateTimeStyles]::None, [ref]$t)) { continue }
-      if ($t -gt $newest) { $newest = $t }; if ($t -lt $oldest) { $oldest = $t }; $lo = [math]::Min($lo, $t.Ticks)
+      if ($t -gt $newest) { $newest = $t }; if ($t -lt $oldest) { $oldest = $t }; $lo = [math]::Min($lo, $t.Ticks); $null = $fl.Add($t.Ticks - $t.Ticks % 10000000)
       if ($t -le $Since -or $t -gt $Now -or ($ix.kind -ge 0 -and "$($v[$ix.kind])" -ine $Conf.disk)) { continue }
       $mb = 0.0; if (-not [double]::TryParse("$($v[$ix.mb])", [Globalization.NumberStyles]::Float, $ic, [ref]$mb)) { continue }   # a half-written last line
       $rows.Add(@{ t = $t; p = ("$($v[$ix.process])" -replace '(?i)\.exe$'); f = $(if ($ix.folder -ge 0) { "$($v[$ix.folder])" -replace '[\\/]+\.\.\.$' -replace '/', '\' } else { '' }); x = $(if ($ix.file -ge 0 -and $ix.file -lt $v.Count) { "$($v[$ix.file])" } else { '' }); mb = $mb }) }
     if ($lo -le $Since.Ticks) { break } }
   if ($newest -lt $Now.AddMinutes(-(Get-KitParam 'writes.tracerFreshMinutes'))) { return $null }
-  @{ oldest = $oldest; newest = $newest; rows = $rows }
+  @{ oldest = $oldest; newest = $newest; rows = $rows; flushes = @($fl | Sort-Object | ForEach-Object { [datetime]::new($_) }) }   # flushes: every row time parsed (to the second), also before $Since
 }
 # a command's executable without folder and .exe (the tracer's process name)
 function Get-KitWriteExe([string]$Name, [string]$Cmd) { if ($Cmd -match '^(?:"(?:[^"]*[\\/])?(?<x>[^"\\/]+?)(?:\.exe)?"|(?:\S*[\\/])?(?<x>[^\s\\/]+?)(?:\.exe)?(?:\s|$))') { $Matches.x } else { $Name -replace '(?i)\.exe$' } }
@@ -239,7 +240,7 @@ function Test-KitWriteFolderIn([string]$Folder, [string[]]$Dirs) {
 # a write no row takes (owner 2026-12-02: "others" was 78 of 81.5 GB): a class row by folder (NTFS metadata, pagefile, restore points,
 # VM disks, kit files = under $KitDirs: kit-owned, its writer gone), else "<process> · tracer"; $Into.new[label] = 1 when kit-owned
 function Get-KitWriteClass($W, [string[]]$KitDirs) {
-  $f = "$($W.f)"; if ($f -match '^[A-Za-z]:\\\$(Mft|MftMirr|LogFile|BitMap|Secure|Extend|UsnJrnl)') { return @('NTFS metadata', 0) }
+  $f = "$($W.f)"; if ($f -match '^[A-Za-z]:\\\$(Mft|MftMirr|LogFile|BitMap|Secure|Extend|UsnJrnl)') { return @("NTFS metadata $($f.Substring(0, 2).ToUpper())", 0) }   # per drive
   if ($f -match '(?i)\\(pagefile|swapfile|hiberfil)\.sys$') { return @('pagefile', 0) }
   if ($f -match '(?i)\\System Volume Information(\\|$)') { return @('restore points', 0) }
   if ($f -and @($KitDirs | Where-Object { $_ }).Count -and (Test-KitWriteFolderIn $f @($KitDirs | ForEach-Object { "$_" -replace '/', '\' }))) { return @('kit files', 1) }
@@ -297,13 +298,32 @@ function Update-KitWriteStats($Prior, [datetime]$Now, $Procs, $Owners = @(), $Di
   # owner 2026-11-19 ("it should record pure disk writes"): with a tracer every row's GB is its physical disk MB (a cached write, e.g. qemu
   # disk images or browser profiles, is flushed by System: credited to the kit row whose folder it is); the I/O counter is the fallback, est.
   $redo = [Collections.Generic.List[object]]::new()
-  if ($Tracer) { $samples = @(foreach ($s in $samples) { $e1 = [datetime]$s.at; $s1 = $e1.AddSeconds(-[math]::Max(1.0, [double]$s.s))
-        if ($s.t -or $s.x -or $e1 -gt $Tracer.newest.AddMinutes((Get-KitParam 'writes.tracerFreshMinutes'))) { $s; continue }
-        if ($s1 -lt $Tracer.oldest) { if ($s -is [Collections.IDictionary]) { $s.x = 1 } else { $s | Add-Member -Force -NotePropertyName x -NotePropertyValue 1 }; $s; continue }   # before the tracer's first row: est. for good (x), never read for again
-        $ws = @(Get-KitWriteRows $s); $sh = Get-KitTracerShare $Tracer $s1 $e1 $ws $KitDirs; $wn = @{}; foreach ($r in $ws) { $wn["$($r.n)"] = 1 }
-        $s2 = [ordered]@{}; foreach ($p in @(Get-KitWritePairs $s)) { if ($p.Name -ne 'w') { $s2[$p.Name] = $p.Value } }; $s2.t = 1
-        $s2.w = @(@($ws | Where-Object { $sh["$($_.n)"] -ge 0.001 } | ForEach-Object { $o1 = [ordered]@{ n = $_.n; a = $_.a; g = [math]::Round($sh["$($_.n)"], 3); c = $_.c; k = $_.k }; if (@($_.f).Count) { $o1.f = @($_.f) }; $o1 }) +
-          @($sh['@new'].Keys | Where-Object { -not $wn.ContainsKey($_) -and $sh[$_] -ge 0.001 } | Sort-Object | ForEach-Object { [ordered]@{ n = $_; a = 'tracer'; g = [math]::Round($sh[$_], 3); c = ''; k = [int]$sh['@new'][$_] } }))   # a = tracer: a folder class, never a flag
+  if ($Tracer) {
+    # the tracer writes an interval's rows at one time (a flush, ~10 min apart; sweeps ~5): a flush belongs to every sample its interval
+    # (previous flush, this flush] overlaps, by overlap seconds, shared over the rows of all of them (2026-12-02: every second sample had no
+    # tracer row and a writer seen only in the first lost its GB: kit-owned 2.5 of a true 4.95 GB an hour)
+    $sec0 = { param([datetime]$t0) [datetime]::new($t0.Ticks - $t0.Ticks % 10000000) }
+    $ft = @(@($Tracer.flushes) + @($Tracer.rows | ForEach-Object { $_.t }) | Where-Object { $_ } | ForEach-Object { & $sec0 $_ } | Sort-Object -Unique)
+    $gaps = @(for ($i = 1; $i -lt $ft.Count; $i++) { ($ft[$i] - $ft[$i - 1]).TotalSeconds }) | Sort-Object; $gap = if (@($gaps).Count) { [double]@($gaps)[[int][math]::Floor((@($gaps).Count - 1) / 2)] } else { 0.0 }   # the median: one known flush = a point, as before
+    $part = @{}; $meta = @{}; $cover = @{}   # by sample at: label -> GB, label -> row, covered by a flush
+    foreach ($fg in @($Tracer.rows | Group-Object { (& $sec0 $_.t).Ticks })) { $f1 = [datetime]::new([long]$fg.Name); $fi = [array]::IndexOf($ft, $f1)
+      $f0 = if ($fi -gt 0) { $ft[$fi - 1] } else { $f1.AddSeconds(-$gap) }; if ($gap -gt 0 -and ($f1 - $f0).TotalSeconds -gt 1.5 * $gap) { $f0 = $f1.AddSeconds(-1.5 * $gap) }   # the tracer was down: its first flush is no hour long
+      $f1 = $f1.AddSeconds(1); if ($f0 -ge $f1.AddSeconds(-1)) { $f0 = $f1.AddSeconds(-2) }   # rows carry sub-seconds
+      $cand = @(foreach ($s in $samples) { $e1 = [datetime]$s.at; $s1 = $e1.AddSeconds(-[math]::Max(1.0, [double]$s.s)); $ov = ([datetime]::new([math]::Min($e1.Ticks, $f1.Ticks)) - [datetime]::new([math]::Max($s1.Ticks, $f0.Ticks))).TotalSeconds; if ($ov -gt 0) { @{ s = $s; ov = $ov } } })
+      $tot = [double](@($cand | ForEach-Object { $_.ov }) + 0 | Measure-Object -Sum).Sum; if ($tot -le 0) { continue }
+      $un = [ordered]@{}; foreach ($cn in $cand) { foreach ($r in @(Get-KitWriteRows $cn.s | Where-Object { "$($_.a)" -ne 'tracer' })) { $u0 = $un["$($r.n)"]
+          if (-not $u0) { $un["$($r.n)"] = $r } else { $u0.g += [double]$r.g; if ([int]$r.k) { $u0.k = 1 }; if (-not @($u0.f).Count) { $u0.f = @($r.f) }; if (-not $u0.c) { $u0.c = $r.c } } } }
+      $sh = Get-KitTracerShare @{ rows = @($fg.Group) } ([datetime]::MinValue) ([datetime]::MaxValue) @($un.Values) $KitDirs
+      foreach ($cn in $cand) { $sk = "$($cn.s.at)"; $cover[$sk] = 1; if ([int]$cn.s.t -ge 2 -or $cn.s.x) { continue }; if (-not $part.ContainsKey($sk)) { $part[$sk] = @{}; $meta[$sk] = @{} }
+        foreach ($lb in @($sh.Keys | Where-Object { $_ -ne '@new' -and $sh[$_] -gt 0 })) { $part[$sk][$lb] = [double]$part[$sk][$lb] + $sh[$lb] * $cn.ov / $tot
+          if (-not $meta[$sk].ContainsKey($lb)) { $meta[$sk][$lb] = if ($un.Contains($lb)) { $un[$lb] } else { [pscustomobject]@{ n = $lb; a = 'tracer'; c = ''; k = [int]$sh['@new'][$lb]; f = @() } } } } } }   # a = tracer: a folder class, never a flag
+    $samples = @(foreach ($s in $samples) { $sk = "$($s.at)"
+        if ([int]$s.t -ge 2 -or $s.x -or [datetime]$s.at -gt $Tracer.newest) { $s; continue }   # its last flush is not written yet: est. until it is
+        # no flush covers it (before the tracer's first row, the tracer was down): est. for good (x), never read for again; t = 1 (shared
+        # per sample, before 2026-12-02): shared again once where the tracer still has its flushes, else kept (t = 2)
+        if (-not $cover.ContainsKey($sk)) { $fk, $fv = if ($s.t) { 't', 2 } else { 'x', 1 }; if ($s -is [Collections.IDictionary]) { $s[$fk] = $fv } else { $s | Add-Member -Force -NotePropertyName $fk -NotePropertyValue $fv }; $s; continue }
+        $s2 = [ordered]@{}; foreach ($p in @(Get-KitWritePairs $s)) { if ($p.Name -ne 'w') { $s2[$p.Name] = $p.Value } }; $s2.t = 2
+        $s2.w = @(@($part[$sk].Keys) | Where-Object { $part[$sk][$_] -ge 0.001 } | Sort-Object { "$($meta[$sk][$_].a)" -eq 'tracer' }, { $_ } | ForEach-Object { $r = $meta[$sk][$_]; $o1 = [ordered]@{ n = "$_"; a = $r.a; g = [math]::Round($part[$sk][$_], 3); c = $r.c; k = [int]$r.k }; if (@($r.f).Count) { $o1.f = @($r.f) }; $o1 })
         if ("$($s.at)" -ne (Get-KitStamp stored $Now)) { $redo.Add($s2) }; $s2 }) }
   $hr = @{}; $last = @{}; $hd = 0.0; $he = $false; $est = @{}; $kk = @{}
   # only disk-scaled or tracer samples count (one from before the disk counter, a reboot or a lost prior is raw I/O); the card keeps them all;
@@ -312,9 +332,10 @@ function Update-KitWriteStats($Prior, [datetime]$Now, $Procs, $Owners = @(), $Di
   foreach ($s in @($samples | Where-Object { [datetime]$_.at -gt $Now.AddHours(-1) -and ($_.e -or $_.t) } | Sort-Object { [datetime]$_.at })) { $e1 = [datetime]$s.at; $sec = [math]::Max(1.0, [double]$s.s)
     $fr = [math]::Max(0.0, ($e1 - [datetime]::new([math]::Max($e1.AddSeconds(-$sec).Ticks, $cov.Ticks))).TotalSeconds / $sec); if ($e1 -gt $cov) { $cov = $e1 }; if ($fr -le 0) { continue }
     $he = $true; $hd += $fr * [double]$s.m
-    foreach ($r in @(Get-KitWriteRows $s)) { $rn = "$($r.n)"; $hr[$rn] = [double]$hr[$rn] + $fr * [double]$r.g; $last[$rn] = $r; if ([int]$r.k) { $kk[$rn] = "$($r.a)" }; if (-not $s.t) { $est[$rn] = 1 } } }
-  # kit-owned when any sample of the hour saw it so (a tree's root changes between sweeps); never above all disks
-  $hour = @($hr.Keys | ForEach-Object { [ordered]@{ label = $_; tag = $(if ($kk.ContainsKey($_)) { $kk[$_] } else { "$($last[$_].a)" }); gb = [math]::Round($(if ($hd -gt 0) { [math]::Min($hr[$_], $hd) } else { $hr[$_] }), 2); cmd = "$($last[$_].c)"; k = [int]$kk.ContainsKey($_); est = [int]$est.ContainsKey($_) } } | Sort-Object { - $_.gb })
+    foreach ($r in @(Get-KitWriteRows $s)) { $rn = "$($r.n)"; $hr[$rn] = [double]$hr[$rn] + $fr * [double]$r.g; $last[$rn] = $r; if ([int]$r.k) { $kk[$rn] = "$($r.a)" }; if (-not $s.t) { $est[$rn] = [double]$est[$rn] + $fr * [double]$r.g } } }
+  # kit-owned when any sample of the hour saw it so (a tree's root changes between sweeps); never above all disks; est.: half or more of
+  # its hour is not traced yet (the newest sample waits for its flush)
+  $hour = @($hr.Keys | ForEach-Object { [ordered]@{ label = $_; tag = $(if ($kk.ContainsKey($_)) { $kk[$_] } else { "$($last[$_].a)" }); gb = [math]::Round($(if ($hd -gt 0) { [math]::Min($hr[$_], $hd) } else { $hr[$_] }), 2); cmd = "$($last[$_].c)"; k = [int]$kk.ContainsKey($_); est = [int]([double]$est[$_] -gt 0 -and [double]$est[$_] -ge 0.5 * $hr[$_]) } } | Sort-Object { - $_.gb })
   $soft = [double](Get-KitParam 'writes.softGBPerHour'); $hard = [double](Get-KitParam 'writes.hardGBPerHour')
   $kTop = @($hour | Where-Object { $_.k } | ForEach-Object { [double]$_.gb }); if ($he -and $kTop.Count) { Add-KitParamObs 'writes.softGBPerHour' ([double]($kTop | Measure-Object -Maximum).Maximum) }   # the top kit-owned writer's hour (the flags' own rows), once a sweep
   # a burst that is over (no write in the last 2 samples: exited or stopped) leaves the flags, the card keeps its hour; not kit-owned:
@@ -342,7 +363,7 @@ function Get-KitSuperviseFlagsWrites([switch]$AutoFix) {
   # Get-Variable -ValueOnly writes the array as one object: unrolled, or every resource was one owner with all their names and holders
   $owners = Get-KitWriteOwners @(Get-Variable res -ValueOnly -ErrorAction SilentlyContinue | ForEach-Object { $_ })
   # the tracer from the oldest sample still est. (24 h), else since the last beat; a locked or odd file: no tracer this beat
-  $now = Get-Date; $since = @(@($prior.samples | Where-Object { $_.at -and -not $_.t -and -not $_.x } | ForEach-Object { ([datetime]$_.at).AddSeconds(-[double]$_.s) }) + $(if ($prior.at) { [datetime]$prior.at } else { $now.AddHours(-1) }) | Sort-Object)[0]
+  $now = Get-Date; $since = @(@($prior.samples | Where-Object { $_.at -and [int]$_.t -lt 2 -and -not $_.x } | ForEach-Object { ([datetime]$_.at).AddSeconds(-[double]$_.s) }) + $(if ($prior.at) { [datetime]$prior.at } else { $now.AddHours(-1) }) | Sort-Object)[0]
   $trc = try { Read-KitWriteTracer (Get-KitWriteTracerConf) $now ([datetime]::new([math]::Max($since.Ticks, $now.AddDays(-1).Ticks))) } catch { $null }
   $w = Update-KitWriteStats $prior $now @(Get-KitWriteProcs) $owners (Get-KitDiskWritten) $trc @(@($KitConf.Kit) + @($KitConf.WorktreeRoots))
   Write-KitAtomic $cf ([ordered]@{ at = $w.at; acc = $w.acc; samples = $w.samples; hour = $w.hour } | ConvertTo-Json -Depth 6 -Compress)
@@ -419,8 +440,9 @@ function Get-KitWriteView($Samples, $Hist, [datetime]$Now, [int]$Top = 8) {
   $tags = @{}; foreach ($hk in @($live.Keys | Sort-Object)) { foreach ($nm in $live[$hk].t.Keys) { $tags[$nm] = $live[$hk].t[$nm] } }
   $cmds = @{}; $now60 = @{ '*m' = 0.0; '*k' = 0.0 }
   foreach ($s in @($Samples | Where-Object { $_ -and $_.at })) { $ws = @(Get-KitWriteRows $s); foreach ($r in $ws) { $cmds["$($r.n)"] = "$($r.c)" }
-    if ([datetime]$s.at -gt $Now.AddHours(-1)) { $now60['*m'] += $(if ($null -ne $s.m) { [double]$s.m } else { [double](@($ws | ForEach-Object { [double]$_.g }) + 0 | Measure-Object -Sum).Sum })
-      foreach ($r in $ws) { $now60["$($r.n)"] = [double]$now60["$($r.n)"] + [double]$r.g; if ([int]$r.k) { $now60['*k'] += [double]$r.g } } } }
+    if ([datetime]$s.at -gt $Now.AddHours(-1)) { $sec = [math]::Max(1.0, [double]$s.s); $fr = [math]::Min(1.0, ([datetime]$s.at - $Now.AddHours(-1)).TotalSeconds / $sec)   # the oldest sample: only its part inside the 60 min
+      $now60['*m'] += $fr * $(if ($null -ne $s.m) { [double]$s.m } else { [double](@($ws | ForEach-Object { [double]$_.g }) + 0 | Measure-Object -Sum).Sum })
+      foreach ($r in $ws) { $now60["$($r.n)"] = [double]$now60["$($r.n)"] + $fr * [double]$r.g; if ([int]$r.k) { $now60['*k'] += $fr * [double]$r.g } } } }
   $val = { param($bk, [string]$nm) if (-not $bk) { 0.0 } elseif ($nm -eq '*m') { [double]$bk.m } elseif ($nm -eq '*k') { [double]$bk.k } else { [double]$bk.o[$nm] } }
   $sumD = { param([string]$nm, [int]$n) $v = 0.0; for ($i = 0; $i -lt $n; $i++) { $v += & $val $dm[$Now.Date.AddDays(-$i).ToString('yyyy-MM-dd')] $nm }; $v }
   # a row not kit-owned under 50 MB in 7 days is no row of its own (in "others"); kit-owned: a row in the live samples with k
@@ -429,7 +451,7 @@ function Get-KitWriteView($Samples, $Hist, [datetime]$Now, [int]$Top = 8) {
   $tops = @($names | Sort-Object { - (& $sumD $_ 7) }, { "$_" } | Select-Object -First $Top)
   $h0 = $Now.Date.AddHours($Now.Hour - 23); $hk24 = @(0..23 | ForEach-Object { $h0.AddHours($_).ToString('yyyyMMddHH') })
   $mk = { param([string]$label, [string]$nm, [string]$tag, $hours, $now, $d1, $d7, $d30) $hs0 = @($hours | ForEach-Object { [math]::Round([math]::Max(0.0, [double]$_), 3) })
-    [ordered]@{ n = $label; a = $tag; c = "$($cmds[$nm])"; h = $hs0; now = [math]::Round([math]::Max(0.0, [double]$now), 3); peak = [double]($hs0 + 0 | Measure-Object -Maximum).Maximum
+    [ordered]@{ n = $label; a = $tag; c = "$($cmds[$nm])"; h = $hs0; now = [math]::Round([math]::Max(0.0, [double]$now), 3); peak = [double]($hs0 + [math]::Round([math]::Max(0.0, [double]$now), 3) | Measure-Object -Maximum).Maximum   # now = a rolling 60 min: never above the peak
       avg = [math]::Round([double]($hs0 | Measure-Object -Sum).Sum / 24, 3); day = [math]::Round([math]::Max(0.0, $d1), 2); d7 = [math]::Round([math]::Max(0.0, $d7), 2); d30 = [math]::Round([math]::Max(0.0, $d30), 2) } }
   $line = { param([string]$nm) , @($hk24 | ForEach-Object { & $val $hm[$_] $nm }) }
   $rows = @((& $mk 'whole machine' '*m' '' (& $line '*m') $now60['*m'] (& $sumD '*m' 1) (& $sumD '*m' 7) (& $sumD '*m' 30)),
@@ -444,7 +466,7 @@ function Get-KitWriteView($Samples, $Hist, [datetime]$Now, [int]$Top = 8) {
         , @([math]::Round((& $val $bk '*m'), 3), [math]::Round((& $val $bk '*k'), 3), $tw, [int][bool]$bk) })
       [ordered]@{ d = $d0.ToString('yyyy-MM-dd'); h = $hp; m = [math]::Round((& $val $dm[$d0.ToString('yyyy-MM-dd')] '*m'), 2); k = [math]::Round((& $val $dm[$d0.ToString('yyyy-MM-dd')] '*k'), 2) } })
   $byName = @($names | Where-Object { $_ -notin $tops } | ForEach-Object { & $mk $_ $_ "$($tags[$_])" (& $line $_) $now60[$_] (& $sumD $_ 1) (& $sumD $_ 7) (& $sumD $_ 30) })   # the Writes metric of Resources · 24 h: every owner, not only the top
-  [ordered]@{ at = (Get-KitStamp stored $Now); last = $(@($Samples | Where-Object { $_ -and $_.at } | ForEach-Object { (Get-KitStamp stored ([datetime]$_.at)) } | Sort-Object)[-1]); h0 = (Get-KitStamp stored $h0); src =$(if (@($Samples | Where-Object { $_ })[-1].t) { 'tracer' } else { 'est' }); rows = $rows; more = $byName; days = $days }   # src tracer: disk MB, no "est." label
+  [ordered]@{ at = (Get-KitStamp stored $Now); last = $(@($Samples | Where-Object { $_ -and $_.at } | ForEach-Object { (Get-KitStamp stored ([datetime]$_.at)) } | Sort-Object)[-1]); h0 = (Get-KitStamp stored $h0); src = $(if (@($Samples | Where-Object { $_ } | Select-Object -Last 4 | Where-Object { $_.t }).Count) { 'tracer' } else { 'est' }); rows = $rows; more = $byName; days = $days }   # src tracer: disk MB, no "est." label
 }
 
 # ---- cards: render inside Format-KitSuperviseHtml and use its helpers ($e, $n1, $fmt, $icv, $at, $st, $nw, $j, $l24, $fold)
@@ -603,7 +625,7 @@ function Format-KitMachineTop($Gs, $Nw, $MemPct, $MemFree, $TotalGB, [double]$Fl
   $svc = @($st.cpu.svc | Where-Object { $_ }); $up = @($j.resources | Where-Object { $_ -and $_.kind -eq 'env' } | ForEach-Object { "$($_.name)" })
   $lanes = @($svc | Group-Object { ("$_" -split ' · ')[0] } | ForEach-Object { "$($_.Name) $(@($_.Group | Where-Object { $_ -in $up }).Count)/$($_.Count)" })
   $cs = @($st.cpu.samples | Where-Object { $_ -and $null -ne $_.all }); $cpu0 = if ($cs.Count) { [double]$cs[-1].all }; $cpuPk = if ($cs.Count) { [double]($cs | Measure-Object all -Maximum).Maximum }
-  $wm = @($st.writes.rows | Where-Object { $_ -and $_.n -eq 'whole machine' })[0]; $wt = @(@($st.writes.rows) + @($st.writes.more) | Where-Object { $_ -and $_.n -ne 'whole machine' -and [double]$_.day -gt 0 } | Sort-Object { -[double]$_.day })[0]
+  $wm = @($st.writes.rows | Where-Object { $_ -and $_.n -eq 'whole machine' })[0]; $wt = @(@($st.writes.rows) + @($st.writes.more) | Where-Object { $_ -and $_.n -notin 'whole machine', 'kit-owned', 'others' -and [double]$_.day -gt 0 } | Sort-Object { -[double]$_.day })[0]
   $tiles += @(@{ v = "$agN / $agCap"; l = 'agents live'; t = $(if ($agN -ge $agCap) { 'watch' }); tip = "agents live: $agN now ($(if ($null -ne $agB) { "working on the board (board show)$(if ($agB.Count) { ': ' + ($agB -join ', ') })" } else { 'the status rows' })) of supervise.manyAgents $agCap (the heartbeat speeds up at it; lane stops under memory pressure: localEnv.pressureStopsPerHour)" },
     $(if ($svc.Count) { @{ v = "$(@($svc | Where-Object { $_ -in $up }).Count) / $($svc.Count)"; l = 'lane services up'; tip = "lane services up: running now (Resources rows) of the configured ones (CPU stats svc): $($lanes -join ' · ')" } }),
     $(if ($cs.Count) { @{ v = [math]::Round($cpu0); u = '%'; l = "CPU now · 24 h peak $([math]::Round($cpuPk))%"; t = $(if ($cpu0 -ge 90) { 'act' } elseif ($cpu0 -ge 75) { 'watch' }); tip = "CPU now / 24 h peak: the machine's CPU % per sweep sample (CPU stats, $($cs.Count) samples in 24 h)" } }),
@@ -625,15 +647,21 @@ function Format-KitResHeat($Cpu, $Resources, $Live, [double]$TotalGB, $MemNowGB 
   $ls = @($Live | Where-Object { $_ -and $_.at -and (& $hrOf $_.at) -in 0..23 -and [datetime]$_.at -lt $at })
   $resRows = [ordered]@{}; $lst = { , @(0..23 | ForEach-Object { , [Collections.Generic.List[object]]::new() }) }
   # an old lane id in older samples (shop · api) joins its bird id's row (shop-falcon · api)
-  $row = { param([string]$n) $n = ConvertTo-KitLaneId $n; if (-not $resRows.Contains($n)) { $resRows[$n] = [pscustomobject]@{ n = $n; c = (& $lst); r = (& $lst); t = (& $lst); by = (& $lst); cv = [Collections.Generic.List[double]]::new() } }; $resRows[$n] }
-  $mach = & $row 'whole machine'
-  foreach ($s in $ss) { $hi = & $hrOf $s.at; $mach.c[$hi].Add([double]$s.all); $mach.cv.Add([double]$s.all)
-    foreach ($nm in (& $names $s.g)) { $w = & $row "$nm"; $v = [double](Get-KitMember $s.g $nm); $w.c[$hi].Add($v); $w.cv.Add($v) }
+  $row = { param([string]$n) $n = ConvertTo-KitLaneId $n; if (-not $resRows.Contains($n)) { $resRows[$n] = [pscustomobject]@{ n = $n; c = (& $lst); r = (& $lst); t = (& $lst); by = (& $lst); cv = [Collections.Generic.List[double]]::new(); cw = @(0..23 | ForEach-Object { , @(0.0, 0.0) }); ws = @(0.0, 0.0) } }; $resRows[$n] }
+  $mach = & $row 'whole machine'; $ssSec = 0.0
+  # a sample is the average over its window [at - s, at]: weighted by its seconds, spread over the clock hours it spans (a 1 h sample next
+  # to a 5 min one counted the same: avg 53.2% for a true 60.9%, 2026-12-02); cw = per hour @(% x min, min), ws = @(% x s, s)
+  $addC = { param($w, $smp, [double]$v) $e1 = [datetime]$smp.at; $sec = [math]::Max(1.0, [double]$smp.s); $w.cv.Add($v); $w.ws[0] += $v * $sec; $w.ws[1] += $sec
+    Split-KitHours $h0 $e1.AddSeconds(-$sec) $e1 { param($hx, $ov) $w.c[$hx].Add($v); $w.cw[$hx][0] += $v * $ov; $w.cw[$hx][1] += $ov } }
+  foreach ($s in $ss) { $hi = & $hrOf $s.at; $ssSec += [math]::Max(1.0, [double]$s.s); & $addC $mach $s ([double]$s.all)
+    foreach ($nm in (& $names $s.g)) { & $addC (& $row "$nm") $s ([double](Get-KitMember $s.g $nm)) }
     foreach ($nm in (& $names $s.m)) { (& $row "$nm").t[$hi].Add([double](Get-KitMember $s.m $nm)) }
-    # D1: kit-owned = the kit's process trees summed, other processes = the machine minus them (CPU now; RAM below, by hour)
+    # D1: kit-owned = the kit's process trees summed; other processes = the living ones that are not the kit's (o; a sample before
+    # 2026-12-02: the machine minus the kit); exited between sweeps · kernel = what no living process explains (u)
     $kc = [double](@(& $names $s.g | ForEach-Object { [double](Get-KitMember $s.g $_) }) + 0 | Measure-Object -Sum).Sum; $km = [double](@(& $names $s.m | ForEach-Object { [double](Get-KitMember $s.m $_) }) + 0 | Measure-Object -Sum).Sum
-    $kr = & $row 'kit-owned'; $kr.c[$hi].Add($kc); $kr.cv.Add($kc); $kr.t[$hi].Add($km); $orw = & $row 'other processes'; $oc = [math]::Max(0.0, [double]$s.all - $kc); $orw.c[$hi].Add($oc); $orw.cv.Add($oc)
-    if ($s -eq $last) { $synC = @{ 'kit-owned' = $kc; 'other processes' = $oc }; $synR = @{ 'kit-owned' = $km } } }
+    $kr = & $row 'kit-owned'; & $addC $kr $s $kc; $kr.t[$hi].Add($km); $oc = if ($null -ne $s.o) { [double]$s.o } else { [math]::Max(0.0, [double]$s.all - $kc) }; & $addC (& $row 'other processes') $s $oc
+    if ($null -ne $s.u) { & $addC (& $row 'exited between sweeps · kernel · protected') $s ([double]$s.u) }
+    if ($s -eq $last) { $synC = @{ 'kit-owned' = $kc; 'other processes' = $oc }; if ($null -ne $s.u) { $synC['exited between sweeps · kernel · protected'] = [double]$s.u }; $synR = @{ 'kit-owned' = $km } } }
   foreach ($x in $ls) { $hi = & $hrOf $x.at; if ($null -ne $x.mem -and $TotalGB) { $mach.r[$hi].Add($TotalGB * [double]$x.mem / 100) }
     foreach ($nm in (& $names $x.res)) { $v = Get-KitMember $x.res $nm; $w = & $row "$nm"; $w.r[$hi].Add([double]$v.gb); if ("$($v.by)".Trim()) { $w.by[$hi].Add("$($v.by)".Trim()) } } }
   if ($resRows.Contains('kit-owned')) { $kr = $resRows['kit-owned']; $orw = $resRows['other processes']; for ($hi = 0; $hi -lt 24; $hi++) { if ($mach.r[$hi].Count -and $kr.t[$hi].Count) { $orw.t[$hi].Add([math]::Max(0.0, [double](@($mach.r[$hi]) | Measure-Object -Average).Average - [double](@($kr.t[$hi]) | Measure-Object -Average).Average)) } }
@@ -660,9 +688,9 @@ function Format-KitResHeat($Cpu, $Resources, $Live, [double]$TotalGB, $MemNowGB 
   $topIn = @{}; foreach ($s in $ss) { $hi = & $hrOf $s.at; foreach ($t in @($s.top | Where-Object { $_ })) { $k0 = "$hi|$($t.n)"; if (-not $topIn[$k0] -or [double]$t.p -gt $topIn[$k0].p) { $topIn[$k0] = [pscustomobject]@{ h = $hi; n = "$($t.n)"; p = [double]$t.p } } } }
   $rows = @(foreach ($w in @(@($mach) + @($resRows.Values | Where-Object { $_ -ne $mach } | Sort-Object n))) { $nm = $w.n; $isM = $w -eq $mach; $scale = if ($isM -and $TotalGB) { $TotalGB } else { $ramTop }
       $hours = @(for ($hi = 0; $hi -lt 24; $hi++) { $rv = & $ramOf $w $hi; $tops = if ($isM) { @($topIn.Values | Where-Object h -eq $hi | Sort-Object { - $_.p } | Select-Object -First 3 | ForEach-Object { "$($_.n) $(& $n1 $_.p)%" }) -join ', ' }
-          , @(($w.c[$hi].Count + $rv.Count), (& $avg $w.c[$hi]), (& $max $w.c[$hi]), (& $avg $rv), (@($w.by[$hi] | Select-Object -Unique) -join ', '), "$tops", $scale) })
+          , @(($w.c[$hi].Count + $rv.Count), $(if ($w.cw[$hi][1] -gt 0) { $w.cw[$hi][0] / $w.cw[$hi][1] } else { $null }), (& $max $w.c[$hi]), (& $avg $rv), (@($w.by[$hi] | Select-Object -Unique) -join ', '), "$tops", $scale) })
       $hasC = $w.cv.Count -gt 0; $cNow = if ($hasC -and $last) { if ($isM) { [double]$last.all } elseif ($synC.ContainsKey($nm)) { $synC[$nm] } else { [double](Get-KitMember $last.g $nm) } }
-      $cPk = & $max $w.cv; $cAvg = if ($hasC -and $ss.Count) { [double](@($w.cv) | Measure-Object -Sum).Sum / $ss.Count }
+      $cPk = & $max $w.cv; $cAvg = if ($hasC -and $ssSec -gt 0) { $w.ws[0] / $ssSec }   # over every sample's seconds: a row absent from a sample was at 0
       $rNow = if ($isM) { $MemNowGB } elseif ($synR.ContainsKey($nm)) { $synR[$nm] } elseif ($cur.ContainsKey($nm)) { [double]$cur[$nm].gb } elseif ($last -and $null -ne (Get-KitMember $last.m $nm)) { [double](Get-KitMember $last.m $nm) }
       $rAll = @(0..23 | ForEach-Object { & $ramOf $w $_ } | ForEach-Object { $_ }); $rPk = [math]::Max([double]$rNow, (& $max $rAll)); $hasR = $rAll.Count -gt 0 -or $null -ne $rNow
       $r0 = $cur[$nm]; $by = "$($r0.by)".Trim(); $hp = Split-KitHolder $by
@@ -673,7 +701,7 @@ function Format-KitResHeat($Cpu, $Resources, $Live, [double]$TotalGB, $MemNowGB 
       $wr = $wv[$nm]; $qr = $qv[$nm]; if (-not $sub -and "$($wr.a)") { $sub = "$($wr.a)" }
       $wh = @(if ($wr) { $wr.h | ForEach-Object { , @([double]$_) } }); $wvals = if ($wr) { @($wr.now, $wr.peak, $wr.avg, $wr.day, $wr.d7 | ForEach-Object { & $gv $_ }) } else { @('—') * 5 }
       $qvals = if ($qr) { @("$([int]$qr.n)", (& $n1 $qr.min), (& $n1 $qr.max), '', '') } else { @('—', '—', '—', '', '') }
-      $gk = if ($nm -in 'whole machine', 'kit-owned', 'other processes' -or ($wr -and $nm -match '^disk ')) { 'machine' } elseif ($r0.shared) { 'shared' } elseif ("$($wr.a)" -eq 'shell') { 'shell' } elseif ($nm -match '^(build|slot|phone|browser|lock|lane)\b') { $Matches[1] -replace '^lane$', 'env' } elseif ($nm -match '·') { 'env' } else { 'other' }
+      $gk = if ($nm -in 'whole machine', 'kit-owned', 'other processes', 'agent sessions', 'kit scripts', 'exited between sweeps · kernel · protected' -or ($wr -and $nm -match '^disk ')) { 'machine' } elseif ($r0.shared) { 'shared' } elseif ("$($wr.a)" -eq 'shell') { 'shell' } elseif ($nm -match '^(build|slot|phone|browser|lock|lane)\b') { $Matches[1] -replace '^lane$', 'env' } elseif ($nm -match '·') { 'env' } else { 'other' }
       $has = $isM -or $nm -match '^disk ' -or @($hours | Where-Object { [int]@($_)[0] }).Count -or @($wh | Where-Object { [double]@($_)[0] -gt 0 }).Count -or ($qr -and [int]$qr.n)
       [pscustomobject]@{ nm = $nm; grp = $gk; has = $has; busy = $isM -or [bool]$r0 -or (Test-KitHeatBusy $hours { param($c) [double]@($c)[1] -ge 0.1 -or [double]@($c)[3] -gt 0 } -Last 24) -or ($wr -and [double]$wr.day -gt 0) -or ($qr -and [int]$qr.n)
         dk = $(if ($nm -match '^disk ') { "$($wr.tone)" }); tone = $tone; orphan = $r0 -and -not $r0.shared -and $by -match '^$|\(grace|^no lease$'; sub = $sub; bt = $bt; vals = $vals; hours = $hours; wh = $wh; wvals = $wvals; wc = "$($wr.c)"; qh = @(if ($qr) { $qr.hours }); qvals = $qvals } })
@@ -693,7 +721,7 @@ function Format-KitResHeat($Cpu, $Resources, $Live, [double]$TotalGB, $MemNowGB 
         (@(for ($ci = 0; $ci -lt 5; $ci++) { "<span class='gc$(if ($r.qvals[$ci] -in '0', '—', '') { ' z' })' data-mv=q>$($r.qvals[$ci])</span>" }) -join '') + '</div>' } })
   $tops = @($ss | ForEach-Object { $s0 = $_; @($_.top | Where-Object { $_ }) | ForEach-Object { [pscustomobject]@{ k = "$($_.pid)|$($_.n)"; n = $_.n; pid = $_.pid; p = [double]$_.p; o = "$($_.o)"; c = "$($_.c)"; at = $s0.at; s = $s0.s; nowS = [bool]($s0 -eq $last) } } } | Group-Object k | ForEach-Object { $gp = @($_.Group | Sort-Object { [datetime]$_.at }); $pk = ($gp | Measure-Object p -Maximum).Maximum
       [pscustomobject]@{ n = $gp[-1].n; pid = $gp[-1].pid; o = @($gp.o | Where-Object { $_ })[-1]; c = $gp[-1].c; now = $(if ($gp[-1].nowS) { $gp[-1].p }); pk = $pk; hot = [bool]@($gp | Where-Object { & $hot $_.p $_.s }).Count } } | Sort-Object { - $_.pk } | Select-Object -First 8)
-  $topHtml = if ($tops.Count) { & $fold 'cpu-top' 'Top other processes' $tops.Count ("<div class=cpt><div class=s>10%+ of the machine between two sweeps</div>" + (@($tops | ForEach-Object { "<div class='cpo f$(if ($_.hot) { ' hot' })' title='$(& $e $(if ($_.c) { $_.c } else { $_.n }))'><span class=cn0>$(& $e $_.n) <small>pid $($_.pid)$(if ($_.o) { " · $($_.o)" })</small></span><span class=gc>now $(if ($null -ne $_.now) { "$(& $n1 $_.now)%" } else { '—' })</span><span class=gc>24 h peak $(& $n1 $_.pk)%</span></div>" }) -join '') + '</div>') -Open:([bool]@($tops | Where-Object { $null -ne $_.now }).Count) -tag h4 -cls sub } else { "<div class=s>No other process over $(Get-KitParam 'supervise.topProcPct')% of the machine in 24 h</div>" }
+  $topHtml = if ($tops.Count) { & $fold 'cpu-top' 'Top other processes' $tops.Count ("<div class=cpt><div class=s>$(Get-KitParam 'supervise.topProcPct')%+ of the machine between two sweeps; none: the sweep's biggest from 1%</div>" + (@($tops | ForEach-Object { "<div class='cpo f$(if ($_.hot) { ' hot' })' title='$(& $e $(if ($_.c) { $_.c } else { $_.n }))'><span class=cn0>$(& $e $_.n) <small>pid $($_.pid)$(if ($_.o) { " · $($_.o)" })</small></span><span class=gc>now $(if ($null -ne $_.now) { "$(& $n1 $_.now)%" } else { '—' })</span><span class=gc>24 h peak $(& $n1 $_.pk)%</span></div>" }) -join '') + '</div>') -Open:([bool]@($tops | Where-Object { $null -ne $_.now }).Count) -tag h4 -cls sub } else { "<div class=s>No other process over $(Get-KitParam 'supervise.topProcPct')% of the machine in 24 h</div>" }
   $legend = Format-KitLegend "<i class='lgk c'></i>CPU % <i class='lgk r'></i>RAM · dashed = no holder" "top half = avg CPU % of the machine ($([Environment]::ProcessorCount) cores), bottom half = avg RAM (full = the biggest peak, $(& $n1 $ramTop) GB; the machine: its $(& $n1 $TotalGB) GB) · outlined = now · tap a cell for both values, holders and (machine row) the top other processes · dashed = no live holder (released after idle.graceMinutes)"
   $gl = [ordered]@{ machine = 'machine'; env = 'env services'; build = 'builds'; slot = 'worktree slots'; phone = 'phones · emulators'; browser = 'browser tabs'; shell = 'agent shells'; lock = 'locks'; shared = 'shared'; other = 'other' }
   # Builds metric (owner 2026-11-19, the gate card folded in): a row per gate kind of 24 h (busy min per hour; running, queued, today, waits)
@@ -831,7 +859,7 @@ var none;function tb(t,h,rows,f){rows=rows||[];if(!rows.length){none.push(t);ret
 function draw(j){var sw=j.sweep||{},fl=sw.flags||[],na=fl.filter(function(f){return f.level=='ACT'}).length;none=[];
  st.textContent='Live: kit state read at '+new Date(j.at).toLocaleTimeString()+' (every '+j.refresh+' s, no sweep) · last sweep '+ag(sw.age)+' ago: '+na+' ACT, '+(fl.length-na)+' WATCH (Flags below).';
  window.kcNewSweep=!!(sw.at&&pa&&new Date(sw.at)-new Date(pa)>1e3);
- var h=tb('Agents on the board',['Agent','Type','Run','Area','Status','Beat','Spend'],j.agents,function(r){return [r.agent,r.type,r.run,r.area,r.status,ag(r.beatAge)+' ago',r.spend]})+
+ var h=tb('Agents on the board',['Agent','Type','Run','Area','Status','Beat','Spend'],j.agents,function(r){return [r.agent,r.type,r.run,r.area,r.status,r.stale?'no beat '+ag(r.beatAge)+' (stale)':ag(r.beatAge)+' ago',r.spend==null?'—':Math.round(r.spend/1e3)+'k / '+Math.round((r.handoff||r.budget)/1e3)+'k']})+
  tb('Open runs',['Run','Script','Started','Spent','Cap'],j.runs,function(r){return [r.run,r.script,ag(r.age)+' ago',r.spent,r.cap]})+tb('Open decisions',['Id','Gate','Item','By','Question','Asked'],j.decisions,function(r){return [r.id,r.gate,r.item,r.agent,r.question,ag(r.age)+' ago']})+
  tb('QA seats',['Seat','Kind','Held'],j.seats,function(r){return [r.seat,r.kind,ag(r.age)]})+tb('Deploys in progress',['Deploy','Left','Done','Started'],j.deploys,function(r){return [r.name,r.left,r.done,ag(r.age)+' ago']});
  bx.innerHTML=h+(none.length?'<p class=empty>None now: '+E(none.join(', '))+'.</p>':'')}
@@ -1072,13 +1100,16 @@ function Format-KitRunsTimeline($Runs, $Agents, $Pages, $UsageAt = $null, $Usage
   $finIds = @(if (Get-Command Get-KitFinishedRuns -ErrorAction SilentlyContinue) { Get-KitFinishedRuns }); $limIds = @(if (Get-Command Get-KitUsageLimits -ErrorAction SilentlyContinue) { try { Get-KitUsageLimits 24 | ForEach-Object { $_.runs } } catch { } })
   $byRun = @{}; foreach ($a in @($Agents | Where-Object { $_ })) { $rn = if ("$($a.run)" -in '', 'solo') { '' } else { "$($a.run)" }; if (-not $byRun.ContainsKey($rn)) { $byRun[$rn] = [Collections.Generic.List[object]]::new() }; $byRun[$rn].Add($a) }
   # its span: joined (started) -> ended / last beat; since = the current state's start (a finished agent's since is its end: 0 min, empty cells)
-  $agSub = { param($a) $s1 = & $tOf $(if ($a.started) { $a.started } elseif ($a.since) { $a.since } else { $a.last }); $fin = & $isFin $a; if (-not $s1 -and -not $fin) { $s1 = $at }
+  # a STUCK row with no sign of life for idle.graceMinutes is no running agent (2026-12-02: a test run ended at 11:38 read "Running · 2 agents"
+  # all day: its two checky rows never left the board); it keeps its STUCK chip and ends at its last activity
+  $graceM = [double](Get-KitParam 'idle.graceMinutes'); $isDead = { param($a) "$($a.state)" -match '^STUCK' -and ($lt = & $tOf $a.last) -and ($at - $lt).TotalMinutes -ge $graceM }
+  $agSub = { param($a) $s1 = & $tOf $(if ($a.started) { $a.started } elseif ($a.since) { $a.since } else { $a.last }); $dead = & $isDead $a; $fin = (& $isFin $a) -or $dead; if (-not $s1 -and -not $fin) { $s1 = $at }
     $e1 = if (-not $fin) { $at } else { @(@($a.ended, $a.last, $a.since) | ForEach-Object { & $tOf $_ } | Where-Object { $_ } | Sort-Object)[-1] }; if ($s1 -and $e1 -and $e1 -lt $s1) { $e1 = $s1 }
-    [pscustomobject]@{ tf = "$($a.tx)"; n = & $code $a.name; sub = $(if ("$($a.name)" -match '\(([\w-]+)\)') { $Matches[1] }); ar = "$($a.area)"; st = $(if ($fin) { 'finished' } else { "$($a.state)" -replace '\s.*' }); live = -not $fin; since = $(if (-not $fin) { $a.since }); spans = @(if ($s1 -and $e1) { , @($s1, $e1) }); tip = "$($a.name): $($a.state)$(if ("$($a.doing)".Trim()) { " · $($a.doing)" })$(if ("$($a.next)".Trim()) { " · next: $($a.next)" })$(if ("$($a.budget)".Trim()) { " · $($a.budget)" })"; tok = $null; sp = $null } }
+    [pscustomobject]@{ tf = "$($a.tx)"; n = & $code $a.name; sub = $(if ("$($a.name)" -match '\(([\w-]+)\)') { $Matches[1] }); ar = "$($a.area)"; st = $(if ($dead) { 'STUCK' } elseif ($fin) { 'finished' } else { "$($a.state)" -replace '\s.*' }); live = -not $fin; since = $(if (-not $fin) { $a.since }); spans = @(if ($s1 -and $e1) { , @($s1, $e1) }); tip = "$($a.name): $($a.state)$(if ("$($a.doing)".Trim()) { " · $($a.doing)" })$(if ("$($a.next)".Trim()) { " · next: $($a.next)" })$(if ("$($a.budget)".Trim()) { " · $($a.budget)" })"; tok = $null; sp = $null } }
   $items = [Collections.Generic.List[object]]::new(); $seen = @{}
   # live = running by its own writes (usage Get-KitRunState) or a live board agent of the run's newest folder (a resumed run's older folder ended)
   $newId = @{}; foreach ($r in @($Runs | Where-Object { $_ })) { $k0 = "$($r.run)"; if (-not $newId[$k0] -or "$($r.started)" -gt $newId[$k0][1]) { $newId[$k0] = @("$($r.id)", "$($r.started)") } }
-  $bLive = { param($rn) [bool]@($byRun[$rn] | Where-Object { $_ -and -not (& $isFin $_) -and "$($_.name)" -notmatch '\(workflow\)$' }).Count }
+  $bLive = { param($rn) [bool]@($byRun[$rn] | Where-Object { $_ -and -not (& $isFin $_) -and -not (& $isDead $_) -and "$($_.name)" -notmatch '\(workflow\)$' }).Count }
   Register-KitShownNames @(foreach ($r0 in @($Runs | Where-Object { $_ })) { foreach ($g0 in @($r0.steps | Where-Object { $_ -and $_.at } | Group-Object { if ("$($_.label)" -match ':') { & $code ("$($_.label)" -split ':', 2)[1] } else { "$($_.label)" } })) { , @('agent', "$($g0.Name)", '', "$(@($g0.Group | ForEach-Object { "$($_.role)" } | Where-Object { $_ } | Select-Object -Unique) -join ', ')".ToLower()) } })   # step rows: one call
   # a run's hours: the union of its steps' spans (activity), never start-to-now
   $mergeSp = { param($sp) $o = [Collections.Generic.List[object]]::new(); foreach ($p in @($sp | Where-Object { $_ } | Sort-Object { $_[0] })) { if ($o.Count -and $p[0] -le $o[-1][1]) { if ($p[1] -gt $o[-1][1]) { $o[$o.Count - 1] = @($o[-1][0], $p[1]) } } else { $o.Add(@($p[0], $p[1])) } }; , @($o) }
@@ -1092,7 +1123,7 @@ function Format-KitRunsTimeline($Runs, $Agents, $Pages, $UsageAt = $null, $Usage
       $res = @($g.Group | ForEach-Object { "$($_.result)" } | Select-Object -Unique)
       $subs.Add([pscustomobject]@{ n = $g.Name; sub = (@($g.Group | ForEach-Object { "$($_.role)" } | Where-Object { $_ } | Select-Object -Unique) -join ', '); st = $(if ('running' -in $res) { 'running' } elseif ('fail' -in $res -or 'stuck' -in $res) { 'failed' } else { '' }); live = 'running' -in $res
           spans = @($g.Group | ForEach-Object { $t1 = & $tOf $_.at; if ($t1) { , @($t1.AddMinutes(-[double]$_.min), $t1) } }); tip = "$($g.Name): $(@($g.Group | ForEach-Object { "$($_.label) $($_.result) $([math]::Round([double]$_.min)) min" }) -join ' · ')"; tok = [double]($g.Group | Measure-Object tok -Sum).Sum; sp = (& $spOf $g.Group) }) }
-    if ($live) { foreach ($a in @($byRun["$($r.run)"] | Where-Object { $_ -and -not (& $isFin $_) -and "$($_.name)" -notmatch '\(workflow\)$' })) { $as = & $agSub $a; $hit = @($subs | Where-Object n -eq $as.n)[0]; if ($hit) { $hit.st = $as.st; $hit.live = $true; $hit.tip = "$($hit.tip) · $($as.tip)" } else { $subs.Add($as) } } }
+    if ($live) { foreach ($a in @($byRun["$($r.run)"] | Where-Object { $_ -and -not (& $isFin $_) -and -not (& $isDead $_) -and "$($_.name)" -notmatch '\(workflow\)$' })) { $as = & $agSub $a; $hit = @($subs | Where-Object n -eq $as.n)[0]; if ($hit) { $hit.st = $as.st; $hit.live = $true; $hit.tip = "$($hit.tip) · $($as.tip)" } else { $subs.Add($as) } } }
     # one name (owner 2026-11-26): the run's topic in full (it wraps), else its shown label; the id: the title's tooltip
     $items.Add([pscustomobject]@{ id = "$($r.id)"; run = "$($r.run)"; label = $(if ("$($r.topic)".Trim()) { "$($r.topic)".Trim() } elseif ("$($r.label)".Trim()) { "$($r.label)" } else { "$($r.run)" }); mandate = "$($r.mandate)"; kind = $(if ($r.kind) { "$($r.kind)" } elseif ("$($r.roles)" -match 'checky') { 'test' } elseif ("$($r.roles)" -match '^kitty') { 'kit' } else { 'build' })
         live = $live; state = $(if ($lim -and -not $live) { 'limit' } else { "$($r.state)" }); lastAt = $r.lastAt; act = (& $mergeSp @($subs | ForEach-Object { @($_.spans) })); s = $s0; e = $e0; tok = $r.tok; cost = $r.cost; wall = $r.wall; sp = (& $spOf $r.steps $r); oc = (@($r.steps | ForEach-Object { "$($_.result)" } | Where-Object { $_ } | Select-Object -Unique) -join ' '); subs = @($subs) }) }
@@ -1277,60 +1308,6 @@ function Invoke-Shells {
   foreach ($fl in @($sw.flags)) { "$($fl.level) · $($fl.what) -> $($fl.action)" }
 }
 
-# ---- reset: bossy.ps1 stats [-Reset] (owner 2026-11-20): the files only this page's charts read; -Reset moves them to
-# <state>/forgotten/stats-reset[-<n>]/ (relative paths kept), the next sweep starts empty charts. Functional state stays: params,
-# params-changes (the settings audit log), outcomes, storage (disk verdicts), pool-usage, runtimes, localenv-history, leases, audit logs, run records, supervise-state.
-function Get-KitStatsFiles {
-  $rt = Get-KitRuntime; $sd = Split-Path (Get-KitPath disk-writes); $cache = Get-KitPath cache
-  foreach ($p in @((Get-KitPath disk-writes), (Get-KitPath mem-samples), [IO.Path]::ChangeExtension((Get-KitPath supervise-report), '.json'), (Join-Path $cache 'supervise-writes.json'), (Join-Path $cache 'runs-rows.json'))) {
-    $inState = $p.StartsWith($sd, [StringComparison]::OrdinalIgnoreCase)
-    [pscustomobject]@{ path = $p; rel = Join-Path $(if ($inState) { $script:KitPathMap.stateDir } else { $script:KitPathMap.runtimeDir }) ([IO.Path]::GetRelativePath($(if ($inState) { $sd } else { $rt }), $p)) } }
-}
-function Invoke-Stats {
-  param([Parameter(Position = 0)][ValidateSet('show', 'reset')][string]$Action = 'show', [switch]$Reset, [switch]$DryRun)
-  if ($Action -eq 'reset') { return Remove-KitStatsHistory -DryRun:$DryRun }
-  $dst = if ($Reset) { Join-Path (Get-KitPath forgotten) (New-KitName stats-reset '' (Get-KitPath forgotten)) }   # stats-reset, a tie -2; the time is the folder's
-  $moved = 0
-  foreach ($f in @(Get-KitStatsFiles)) {
-    if (-not [IO.File]::Exists($f.path)) { "absent  $($f.rel)"; continue }
-    $kb = [math]::Round([IO.FileInfo]::new($f.path).Length / 1KB, 1)
-    if (-not $Reset) { "stats  $($f.rel) ($kb KB)"; continue }
-    $to = Join-Path $dst $f.rel; $null = New-Item -ItemType Directory -Force (Split-Path $to)
-    try { [IO.File]::Move($f.path, $to); $moved++; "moved  $($f.rel) ($kb KB)" } catch { "busy  $($f.rel): $($_.Exception.Message)" }
-  }
-  if ($moved) { "-> $dst"; Write-KitLog calls stats-reset @{ to = $dst; files = $moved } }
-}
-# stats reset (owner 2026-11-26: DELETE, no archive): task outcomes (outcomes.jsonl; the sweep stamp set to now, so old task files
-# write no rows back), the task clock stream (audit/<day>/clock.jsonl), test check history (a stats-reset cutoff: the QA run folders
-# and their reports stay). Kept: retro signals, lessons, decisions, launches, leases, tasks/*.json. Prints each removal.
-function Remove-KitStatsHistory([switch]$DryRun) {
-  $gone = @(@((Get-KitPath outcomes), "$(Get-KitPath outcomes).lock") + @(Get-ChildItem (Get-KitPath audit) -Directory -ErrorAction SilentlyContinue | ForEach-Object { Join-Path $_.FullName 'clock.jsonl'; Join-Path $_.FullName 'clock.jsonl.lock' }) | Where-Object { Test-Path -LiteralPath $_ })
-  foreach ($f in $gone) { $kb = [math]::Round((Get-Item -LiteralPath $f).Length / 1KB, 1); if ($DryRun) { "would delete  $f ($kb KB)" } else { try { Remove-Item -LiteralPath $f -Force -ErrorAction Stop; "deleted  $f ($kb KB)" } catch { "busy  ${f}: $($_.Exception.Message)" } } }
-  if ($DryRun) { "would set  the outcomes sweep stamp and the stats cutoff to now (test check history before it hidden; QA run folders kept)"; return }
-  $now = Get-Date; Set-Content -LiteralPath (Get-KitPath outcomes-sweep -Create) (Get-KitStamp stored $now)
-  $cut = Join-Path (Get-KitPath forgotten) (New-KitName stats-reset '' (Get-KitPath forgotten)); $null = New-Item -ItemType Directory -Force $cut   # empty: the cutoff mark only
-  "cutoff  $cut (test checks, outcomes and Trends start $(Get-KitStamp stored $now); QA run folders and reports kept)"
-  Write-KitLog calls stats-reset @{ deleted = $gone.Count; cutoff = $cut }
-}
-# the newest reset's time (owner 2026-11-20; its folder's creation, not its day's midnight): charts still built from kept logs (runs,
-# gate, waits, QA, Trends) read nothing before it; the Tuning heatmap and Disk free do; no reset = MinValue
-function Get-KitStatsCutoff {
-  $rd = @(Get-ChildItem -LiteralPath (Get-KitPath forgotten) -Directory -Filter 'stats-reset*' -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^stats-reset(?:-\d+)*$' } | ForEach-Object { $_.CreationTime } | Sort-Object)
-  if ($rd.Count) { $rd[-1] } else { [datetime]::MinValue }
-}
-# a budget -Usage result without what came before $StatsFrom: ended runs started before it (the day they are listed under), its days' values, its MRs; step outcomes recounted
-# from the kept runs (the Per role map stays: the result has no per-day split of it)
-function Select-KitUsageSince($U, [datetime]$StatsFrom) {
-  if (-not $U -or $StatsFrom -eq [datetime]::MinValue) { return $U }
-  $cutDay = $StatsFrom.ToString('yyyy-MM-dd'); $uo = $U.PSObject.Copy()
-  $uo | Add-Member -Force NoteProperty runs @($U.runs | Where-Object { $_ -and ("$($_.status)" -eq 'running' -or $(try { ([datetimeoffset]"$(if ($_.started) { $_.started } else { $_.at })").LocalDateTime -ge $StatsFrom } catch { $false })) })
-  $uo | Add-Member -Force NoteProperty days @($U.days | Where-Object { $_ } | ForEach-Object { if ("$($_.day)" -ge $cutDay) { $_ } else { [pscustomobject]@{ day = "$($_.day)"; tok = $null; cost = $null; runs = $null; merged = $null } } })
-  if ($null -ne $U.mrList) { $uo.mrList = @($U.mrList | Where-Object { $_ -and "$($_.day)" -ge $cutDay }) }
-  if ("$($U.merged.source)" -eq 'host') { $uo.merged = [pscustomobject]@{ source = 'host'; user = $U.merged.user; n = @($uo.mrList).Count } }
-  $wfSteps = @($uo.runs | ForEach-Object { @($_.steps) } | Where-Object { $_ }); $endSteps = @($wfSteps | Where-Object result -in 'pass', 'empty', 'fail', 'stopped')
-  if ($null -ne $U.rates) { $uo.rates = [pscustomobject]@{ n = $endSteps.Count; empty = @($endSteps | Where-Object result -eq 'empty').Count; fail = @($endSteps | Where-Object result -eq 'fail').Count; stopped = @($endSteps | Where-Object result -eq 'stopped').Count; stuck = @($wfSteps | Where-Object result -eq 'stuck').Count; running = @($wfSteps | Where-Object result -eq 'running').Count; wait = @($wfSteps | Where-Object result -eq 'wait').Count } }
-  $uo
-}
 # ---- parity: the catch-up ACT (owner 2026-11-24; off unless steps.flags.parity on, owner 2026-12-01): kitbag.py parity next has cells and no parity kitty (run or subject parity) is live = an ACT,
 # so the next batch starts once the last one pushes; the count is cached per kit HEAD + parity.json time (one kitbag run per change)
 function Test-KitKittyOn($Board, [string]$Rx) { @($Board | Where-Object { $_.status -ne 'left' -and $_.beat -and ((Get-Date) - [datetime]$_.beat).TotalHours -lt [double](Get-KitParam 'supervise.kittyLiveHours') -and ($_.type -eq 'kitty' -or "$($_.agent)" -match '^kitty') -and "$($_.run) $($_.subject)" -match $Rx }).Count -gt 0 }
