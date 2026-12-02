@@ -30,7 +30,7 @@
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L48 config · L104 run · L192 tracker · L382 process · L611 git host · L684 scope · L791 MR · L1010 merge · L1345 docs ·
-  L1586 publish · L2160 render · L2780 spec · L3329 plugins · L3343 selftest · L4095 CLI
+  L1586 publish · L2160 render · L2785 spec · L3334 plugins · L3348 selftest · L4104 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -2766,7 +2766,12 @@ def wave_files(s, brief_path):
             old = json.load(fh).get('run') or ''
         s = {**s, 'run': old or n.next_name('buildy', s.get('name') or '')}
     # an area's migrationRange is its `migrations` (buildy's datay review keys on it; site-kyc-64yy: dropped, briefy re-added it by hand)
-    ags = [{**a, 'migrations': a.get('migrations') or a.get('migrationRange')} for a in s['agents']]
+    # startAfter has no buildy key: area ids -> dependsOn, anything else -> the note (a hand-written one was refused)
+    ids = {a.get('id') for a in s['agents']}
+    sa = lambda a: [x for x in (a.get('startAfter') if isinstance(a.get('startAfter'), list) else [a.get('startAfter')]) if x]
+    ags = [{**a, 'migrations': a.get('migrations') or a.get('migrationRange'),
+            'dependsOn': list(dict.fromkeys([*(a.get('dependsOn') or []), *[x for x in sa(a) if x in ids]])),
+            'note': '; '.join(filter(None, [a.get('note'), *[f'start after: {x}' for x in sa(a) if x not in ids]]))} for a in s['agents']]
     args = {'brief': brief_path.replace('\\', '/'), 'agents': [{k: a[k] for k in keep if a.get(k) not in (None, '', [], False)} for a in ags],
             'mode': wave_mode(s.get('mode')), 'mandate': s['mandate'], **({'task': s['task']} if s.get('task') else {}),
             **({'run': s['run']} if s.get('run') else {}),   # buildy reads `run`, never `name` (its args check refuses unknown keys)
@@ -3395,6 +3400,10 @@ def selftest():
     wm = {**wb, 'agents': [{**wb['agents'][0], 'migrationRange': '20261203640000-099'}]}
     expect('wave brief: an area\'s migrationRange reaches the /buildy args as migrations (datay review)',
            json.loads(wave_files(wm, 'b.md')['b.args.json'])['agents'][0].get('migrations') == '20261203640000-099' and 'migrationRange' not in json.loads(wave_files(wm, 'b.md')['b.args.json'])['agents'][0])
+    w2 = {**wb, 'agents': [{**wb['agents'][0], 'id': 'a1', 'startAfter': 'migration 0640 merged'}, {**wb['agents'][0], 'id': 'a2', 'startAfter': ['a1']}]}
+    sa_ags = json.loads(wave_files(w2, 'b.md')['b.args.json'])['agents']
+    expect('wave brief: startAfter (no buildy key) -> dependsOn for an area id, else the note; never a refused args key',
+           sa_ags[1].get('dependsOn') == ['a1'] and 'start after: migration 0640 merged' in sa_ags[0].get('note', '') and not any('startAfter' in a for a in sa_ags))
     bad_mode = ''
     try:
         wave_mode('hotfix')

@@ -692,9 +692,11 @@ def _edit_bad(e):
 
 def _save_edits_state(keys, seen, key=None):
     key, p = key or _edit_secret(), kit_path('settings-edits', create=True)
-    with locked(p):
+    with locked(p):   # merged with what another process (server / sweep) saved since our read: no spent id is lost
+        cur = _edits_state()
+        ids = list(cur.get('ids') or []) + [i for i in seen if i not in (cur.get('ids') or [])]
         with open(p + '.tmp', 'w', encoding='utf-8') as fh:
-            json.dump({'key': key, 'keys': keys, 'ids': seen[-200:]}, fh, ensure_ascii=False)
+            json.dump({'key': key, 'keys': {**(cur.get('keys') or {}), **keys}, 'ids': ids[-200:]}, fh, ensure_ascii=False)
         os.replace(p + '.tmp', p)
 
 

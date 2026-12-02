@@ -1902,8 +1902,8 @@ function Invoke-Decide {
         if ($Use) {   # under the record's lock: two agents never both use one word
           $df = Join-Path $dir "$($d.id).json"; $usedBy = if ($Agent) { $Agent } else { 'unknown' }
           $won = Invoke-KitLocked $df { $cur = Get-Content $df -Raw | ConvertFrom-Json; if ($cur.usedAt) { $cur } else { $cur | Add-Member -Force usedAt (Get-KitStamp); $cur | Add-Member -Force usedBy $usedBy; Write-KitState $df $cur 2; $null } }
-          if ($won -and "$($won.usedBy)" -ne $usedBy) { $why += "$($d.id) already used by $($won.usedBy) at $($won.usedAt)"; continue }
-          if (-not $won) { Write-KitLog decisions-log used ([ordered]@{ id = $d.id; gate = $d.gate; usedBy = $usedBy }) }   # its own word again: no new use
+          if ($won -and -not ($Agent -and "$($won.usedBy)" -eq $Agent)) { $why += "$($d.id) already used by $($won.usedBy) at $($won.usedAt)"; continue }
+          if (-not $won) { Write-KitLog decisions-log used ([ordered]@{ id = $d.id; gate = $d.gate; usedBy = $usedBy }) }   # reuse: no new use
         }
         "WORD $($d.id) ($(if ($d.gate) { $d.gate } else { 'ask' }) $($d.item)$(if (@($d.mrs).Count) { ' ' + (@($d.mrs) -join ',') })): `"$($d.answer)`" by $($d.by)$(if ($d.source) { " via $($d.source)" }) at $($d.answeredAt)$(if ($d.gate -ne 'scope') { Format-KitWordPin $d }) | question: $($d.question)"; exit 0
       }

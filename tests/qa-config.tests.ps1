@@ -223,9 +223,10 @@ $null = pwsh @np $Q seat release -Agent test:P1; $po = pwsh -NoProfile -Command 
 Expect "seat: an exit-4 retry keeps its first queue time ($q1 = $q2); a release teaches qa.packageMinutes per lane ($po)" ($q1 -and $q1 -eq $q2 -and "$po".Trim() -match '^web/(49|50)$')
 # a seat of a run nothing runs (no open launch, no open board row) past the grace is dead under a live holder; an open launch keeps it (2026-12-02)
 $hsQ = (Get-Process -Id $PID).StartTime.ToUniversalTime().ToString('o'); $sOld = (Get-Date).AddMinutes(-90).ToString('o')
-foreach ($sr in 'gone-run', 'open-run') { & $J @{ agent = "test:Z1@$sr"; lease = 'Z1'; kind = 'web'; need = 1; since = $sOld; holderPid = $PID; holderStart = $hsQ } (Join-Path $qsd "seats/test_Z1_$sr.json") }
-& $J @{ script = 'testy.js'; run = 'open-run'; at = $sOld } (Join-Path (TkPath $k launches -Create) 'self-testy-open-run-0b0b0b0b.json'); $null = pwsh @np $Q seat status
-Expect "seat: a closed run's seat is dead under a live holder, an open run's kept" (-not (Test-Path (Join-Path $qsd 'seats/test_Z1_gone-run.json')) -and (Test-Path (Join-Path $qsd 'seats/test_Z1_open-run.json')))
+foreach ($sr in 'gone-run', 'open-run', '143000-2') { & $J @{ agent = "test:Z1@$sr"; lease = 'Z1'; kind = 'web'; need = 1; since = $sOld; holderPid = $PID; holderStart = $hsQ } (Join-Path $qsd "seats/test_Z1_$sr.json") }
+& $J @{ script = 'testy.js'; run = 'open-run'; at = $sOld } (Join-Path (TkPath $k launches -Create) 'self-testy-open-run-0b0b0b0b.json')
+& $J @{ script = 'testy.js'; run = 'testy-x'; args = @{ runDir = 'D:/r/2026-12-01-143000-x' }; at = $sOld } (Join-Path (TkPath $k launches) 'self-testy-x-0c0c0c0c.json'); $null = pwsh @np $Q seat status
+Expect "seat: a closed run's seat is dead under a live holder, an open run's kept, also by its runDir time tag (testy RUNTAG, -<instance>)" (-not (Test-Path (Join-Path $qsd 'seats/test_Z1_gone-run.json')) -and (Test-Path (Join-Path $qsd 'seats/test_Z1_open-run.json')) -and (Test-Path (Join-Path $qsd 'seats/test_Z1_143000-2.json')))
 # D12: a target on a lane's ports is that local env (prepare: live = the lead's envy check, not NO-TARGET)
 & $J @{ targets = @{ 'local-shop' = @{ api = 'http://127.0.0.1:8080/x' }; stg = @{ api = 'https://stg.example/api' } } } (Join-Path $k 'skills/pokey/targets.local.json')
 $tle = & { . $Q; function Get-KitEnvyLanes { @([pscustomobject]@{ env = 'shop'; group = 'shop'; lane = 1; ports = [pscustomobject]@{ api = 8080 } }, [pscustomobject]@{ env = 'shop2'; group = 'shop'; lane = 2; ports = [pscustomobject]@{ api = 8180 } }) }

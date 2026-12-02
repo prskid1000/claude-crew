@@ -286,9 +286,10 @@ $klW = Get-Content $kl -Raw; @{ repos = @(@{ checkout = "$r/repo"; target = 'mai
 $wRec = { (pwsh @np $O decide record -Gate deploy -Item live -Question q -Answer yes -Source chat | Out-String) -replace '(?s).*RECORDED (\S+) .*', '$1' }
 $wl1 = & $wRec; $wc0 = pwsh @np $O decide check -Gate deploy -Item live -Id $wl1 2>&1 | Out-String
 $wm = pwsh @np $O deploy merge -Repo "$r/repo" -To live -Decision $wl1 -Agent opsy-t 2>&1 | Out-String; $wc1 = pwsh @np $O decide check -Gate deploy -Item live -Id $wl1 -Use -Agent opsy-u 2>&1 | Out-String
+$wc2 = "$(pwsh @np $O decide check -Gate deploy -Item live -Id $wl1 -Use -Agent opsy-t 2>&1)|$(pwsh @np $O decide check -Gate deploy -Item live -Id $wl1 -Use 2>&1)"
 $wl2 = & $wRec; $wMr = pwsh @np $O decide check -Gate deploy -Item live -Mrs 'repo!3' 2>&1 | Out-String; $wNo = pwsh @np $O decide check -Gate deploy -Mrs 'repo!3' 2>&1 | Out-String; Set-Content $kl $klW -NoNewline
-Expect "deploy word: a check leaves it unused, deploy merge -Agent uses it, another agent then gets none; an env word serves -Mrs with -Item, without it NO-WORD names -Item ($($wNo.Trim()) | $($wc1.Trim()) | $($wMr.Trim()) | $($wc0.Trim()) | $($wm.Trim()))" (
-  $wc0 -match "WORD $wl1" -and $wm -match 'tagged rel-' -and $wc1 -match "already used by opsy-t" -and $wMr -match "WORD $wl2" -and $wNo -match "NO-WORD.*env word $wl2 \(deploy live\)[^:]*: add -Item <env>")
+Expect "deploy word: a check leaves it unused, deploy merge -Agent uses it, another agent then gets none, its user off the board and an unnamed caller none; an env word serves -Mrs with -Item, without it NO-WORD names -Item ($wc2 | $($wNo.Trim()) | $($wc1.Trim()) | $($wMr.Trim()) | $($wc0.Trim()) | $($wm.Trim()))" (
+  $wc0 -match "WORD $wl1" -and $wm -match 'tagged rel-' -and $wc1 -match "already used by opsy-t" -and $wc2 -match "already used by opsy-t[^|]*\|[^|]*already used by opsy-t" -and $wMr -match "WORD $wl2" -and $wNo -match "NO-WORD.*env word $wl2 \(deploy live\)[^:]*: add -Item <env>")
 # a conflict a devy resolved and committed in the deploy worktree is resumed, never reset; dirty, moved source: refused; none: ''
 $rv = Join-Path $r 'resume'; git init -q --bare "$rv/o.git"; git clone -q "$rv/o.git" "$rv/c" 2>$null; 'x1' | Set-Content "$rv/c/f.txt"; git -C "$rv/c" add -A; git -C "$rv/c" commit -q -m i; git -C "$rv/c" branch -M main
 git -C "$rv/c" push -q origin main main:staging 2>$null; 'x2' | Set-Content "$rv/c/f.txt"; git -C "$rv/c" commit -q -am m2; git -C "$rv/c" push -q origin main 2>$null

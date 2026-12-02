@@ -39,6 +39,7 @@ $sfCases = @(
   @('B', 'pwsh -NoProfile -Command "`$a = 1; `$a"', '', 'ps-parse', '0'),
   @('B', 'P=x; pwsh -NoProfile -Command "\$env:A=''x''; $P go"', '', '', '0'),
   @('B', "pwsh -NoProfile -Command 'Get-CimInstance Win32_Process -Filter `"Name=''java.exe''`" | Select-Object -First 1'", '', 'ps-quote', '0'),   # faults 2026-12-02: Invalid query
+  @('B', "pwsh -NoProfile -Command 'Write-Output '\''hi'\'''", '', '', '0'),   # the fix the deny names passes
   # faults 2026-12-01: a double-quoted payload after Bash fills its $names, pwsh -File of an agent .ps1, a heredoc-written .ps1
   @('B', 'pwsh -NoProfile -Command "foreach ($i in 1..2) { $i }"', '', 'ps-parse', '0'),
   @('B', "cat >> $sfFw/h2.ps1 <<'EOF'`n}`nEOF", '', '', '0'),

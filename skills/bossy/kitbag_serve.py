@@ -14,7 +14,7 @@ check (a POST body is the page's signed edits doc: kitbag_settings.py check_edit
 dashboard.md "Server routes"). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port,
 started, key} (key: stop only; the port is reused on restart).
 Exit codes: 0 ok · 1 down or refused · 2 usage error.
-Sections: L22 core · L92 routes · L141 lifecycle
+Sections: L22 core · L98 routes · L147 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -66,13 +66,19 @@ def _handler():
             self.wfile.write(body)
 
         def _handle(self, method):
-            self.server.seen = time.time()
+            path = self.path.split('?', 1)[0]
+            if path != '/health':   # the heartbeat's probe is no use of the page: idle stop still runs
+                self.server.seen = time.time()
             why = access_problem(self.client_address[0], self.headers.get('Host', ''), self.headers.get('Origin'), self.server.server_port)
             if why:
                 return self._send(403, 'text/plain', why)
-            path = self.path.split('?', 1)[0]
             fn = ROUTES.get((method, path)) or (ROUTES.get(('GET', '*')) if method == 'GET' else None)
-            n = int(self.headers.get('Content-Length') or 0)
+            try:
+                n = int(self.headers.get('Content-Length') or 0)
+            except ValueError:
+                n = -1
+            if n < 0:
+                return self._send(400, 'text/plain', 'bad Content-Length')
             if not fn or n > MAX_BODY:
                 return self._send(404 if not fn else 413, 'text/plain', 'no such route' if not fn else 'body too large')
             try:
@@ -181,11 +187,20 @@ def idle_minutes():
 
 def make_server(port=0, idle_min=None):
     """The bound server (127.0.0.1; the given port, else any free one), not yet serving; its key and idle limit set."""
+    import socket
     from http.server import ThreadingHTTPServer
+
+    class Excl(ThreadingHTTPServer):   # Windows SO_REUSEADDR shares a busy port: bind it exclusively, so a taken port fails over
+        allow_reuse_address = os.name != 'nt'
+
+        def server_bind(self):
+            if os.name == 'nt':
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            super().server_bind()
     srv = None
     for p in [x for x in (port, 0) if x is not None]:
         try:
-            srv = ThreadingHTTPServer(('127.0.0.1', int(p)), _handler())
+            srv = Excl(('127.0.0.1', int(p)), _handler())
             break
         except OSError:   # the old port is taken: any free one
             continue

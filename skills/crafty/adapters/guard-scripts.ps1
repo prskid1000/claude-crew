@@ -10,7 +10,7 @@
 # Retired 2026-11-27 (0 hits in 30 d, the tool says it): a PowerShell tool command that does not parse, a missing mvnw / gradlew,
 # .state/tracking.json, illegal Java escapes. Each deny names the fix and its class (script-fault <class>). Rule file-dumps: a
 # whole-file cat / type / Get-Content over the Read caps. Rule base-tools: a shell command doing a base tool's job (Read, Write, Edit, Glob, ...).
-# Sections: L14 helpers · L106 edits · L119 commands · L235 reads · L255 base tools
+# Sections: L14 helpers · L106 edits · L119 commands · L236 reads · L256 base tools
 # ---- helpers: bash words, the python shim, Git Bash, parsers
 function Get-KitBashWord([string]$Text, [int]$At) {   # the bash word at $At, quotes removed ($vars kept): @(value, next index); $null = an open quote
   $sb = [Text.StringBuilder]::new(); $i = $At
@@ -184,7 +184,8 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
         # -Command -: the code comes on stdin
         if (-not $exp -and $ci -gt 0 -and $ci + 1 -lt $words.Count -and $words[$ci + 1] -ne '-' -and ($pe = Get-KitPsParseError $words[$ci + 1])) { return "kit guard: the -Command code PowerShell gets after Bash quoting does not parse ($pe; '' inside '...' ends the Bash quote). Fix the quoting (a ' inside '...' as '\''); code over 8 lines: write it to a .ps1 (Write tool; $fix x.ps1) and run pwsh -NoProfile -File <file> (script-fault ps-parse)." }
         # 'a''b' parses but loses its quotes (faults 2026-12-02: -Filter "Name=''java.exe''" reached CIM as Name=java.exe: Invalid query)
-        if ($ci -gt 0 -and $ci + 1 -lt $src.Count -and $src[$ci + 1] -match "^'" -and $src[$ci + 1] -match "[^']''[^']") { return "kit guard: '' inside a single-quoted Bash word ends and restarts the quote: PowerShell gets the text without those quotes. Write a ' inside '...' as '\'' (or double-quote the code); code over 8 lines: write it to a .ps1 (Write tool; $fix x.ps1) and run pwsh -NoProfile -File <file> (script-fault ps-quote)." }
+        $sqWord = if ($ci -gt 0 -and $ci + 1 -lt $src.Count) { $src[$ci + 1] -replace "'\\''", '_' }   # '\'' is the right way: never denied
+        if ($sqWord -match "^'" -and $sqWord -match "[^']''[^']") { return "kit guard: '' inside a single-quoted Bash word ends and restarts the quote: PowerShell gets the text without those quotes. Write a ' inside '...' as '\'' (or double-quote the code); code over 8 lines: write it to a .ps1 (Write tool; $fix x.ps1) and run pwsh -NoProfile -File <file> (script-fault ps-quote)." }
         # "...$x...": Bash puts its own (mostly unset: empty) value in first; what PowerShell then gets must parse (faults 2026-12-01)
         if ($exp -eq '$' -and $ci -gt 0 -and $ci + 1 -lt $src.Count -and $src[$ci + 1] -match '^"(?<in>[\s\S]*)"$') { $psSim = $Matches['in'] -replace '\\\$', "`u{1}" -replace '\$(\{[^}]*\}|[\w?@*#!-]+)', '' -replace "`u{1}", '$' -replace '\\(["\\`])', '$1'
           if ($pe = Get-KitPsParseError $psSim) { return "kit guard: Bash replaces each `$name in this double-quoted pwsh -Command before PowerShell runs it (an unset one with nothing), and the code it then gets does not parse ($pe). Single-quote the code; code over 8 lines: write it to a .ps1 (Write tool; $fix x.ps1) and run pwsh -NoProfile -File <file> (script-fault ps-parse)." } }

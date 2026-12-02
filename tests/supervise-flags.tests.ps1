@@ -162,9 +162,10 @@ doc = {'id': 'sv1', 'build': d['build'], 'exp': d['exp'], 'tok': d['tok'], 'body
 a = [go('GET', '/')[0], go('GET', '/', h={'Host': 'evil.test'})[0], go('GET', '/', h={'Origin': 'http://evil.test'})[0], go('GET', '/../secret.html')[0], go('GET', '/x.exe')[0]]
 p1 = go('POST', '/api/settings', json.dumps(doc), J); p2 = go('POST', '/api/settings', json.dumps(doc), J); p3 = go('POST', '/api/settings', json.dumps({**doc, 'id': 'sv2', 'tok': 'f' * 64}), J)
 print('sv:' + '|'.join(map(str, a + [p1[0], json.loads(p1[1])['results'][0]['status'], kb.cfg_at(st.raw_layer('personal'), 'steps.buildy.fix.rounds'), p2[0], p3[0], go('POST', '/stop')[0], go('POST', '/api/settings', 'x', {'Origin': f'http://127.0.0.1:{P}'})[0]])))
+s2 = sv.make_server(P, 0); print('x:' + str(s2.server_port != P) + '|' + str(go('POST', '/api/settings', None, {**J, 'Content-Length': '-1'})[0])); s2.server_close()
 t.join(20); print('idle:' + str(not t.is_alive()) + '|' + str(sv.access_problem('10.0.0.2', f'127.0.0.1:{P}', None, P) != ''))
 '@
 $svOut = @(& $py -X utf8 $svPy $k 2>&1 | ForEach-Object { "$_" })
-Expect "dashboard server: GET / 200; foreign Host, foreign Origin, '..', unknown type refused; a signed POST applied at once, its replay and an unsigned one 403; /stop without the key 403; non-JSON 415; idle stop; a remote peer refused ($($svOut -join ' / '))" ($svOut -contains 'sv:200|403|403|404|404|200|applied|3|403|403|403|415' -and $svOut -contains 'idle:True|True')
+Expect "dashboard server: GET / 200; foreign Host, foreign Origin, '..', unknown type refused; a signed POST applied at once, its replay and an unsigned one 403; /stop without the key 403; non-JSON 415; idle stop; a remote peer refused; a busy port fails over; a negative Content-Length 400 ($($svOut -join ' / '))" ($svOut -contains 'sv:200|403|403|404|404|200|applied|3|403|403|403|415' -and $svOut -contains 'idle:True|True' -and $svOut -contains 'x:True|400')
 Remove-TestKit $k
 Complete-Tests
