@@ -1457,7 +1457,7 @@ if (-not [IO.Path]::IsPathRooted($dir)) { $dir = Join-Path (Split-Path $KitConf.
 if ((Split-Path $dir -Leaf) -like '-*') { $dir = Join-Path (Split-Path $dir -Parent) "$(& $newRunId testy)$(Split-Path $dir -Leaf)" }
 if (Get-ChildItem -LiteralPath $dir -Recurse -File -Force -ErrorAction SilentlyContinue | Select-Object -First 1) { throw "prepare: $dir exists with files: pass another name, or launch with { runDir }" }   # an empty one is reused
 New-Item -ItemType Directory -Force (Join-Path $dir 'guides') | Out-Null; $dir = (Resolve-Path -LiteralPath $dir).Path -replace '\\', '/'
-# 1. candidates: lists x statuses, plus tasks, minus exclude; mine = the tracker owner's
+# 1. candidates: lists x statuses, plus tasks, minus exclude; mine = the tracker login user's (the default of an open sweep)
 $lists = @($jb.lists | Where-Object { $_ }); if (-not $lists.Count) { $lists = @(@(Get-KitValue 'trackerLists' @()) | Where-Object { $_ }) }; if (-not $lists.Count) { $lists = @('') }
 # default: deployed work's role, inTest, else the next on-role down (a tracker without inTest / promoted: tracker.statuses.<role> null)
 $sts = @($jb.statuses | Where-Object { $_ }); if (-not $sts.Count) { $sts = @(@(@('inTest', 'promoted', 'review', 'inProgress') | Where-Object { -not (Test-TrackerStatusOff $_) })[0]) }
@@ -1476,7 +1476,11 @@ if (-not $ids.Count -and -not @($jb.lists | Where-Object { $_ }).Count) { $lbD =
     $lt = try { Get-TrackerTask "$($o.task)" } catch { $null }
     if ($lt -and @($sts | Where-Object { (Test-TrackerStatus "$($lt.status)" $_) -or "$($lt.status)" -ieq $_ }).Count) { $cand["$($o.task)"] = ''; $nTracked++ } } }
 foreach ($tid in @($jb.exclude | Where-Object { $_ })) { $cand.Remove("$tid") }; $nList = $cand.Count - $nTracked
-$owner = if ($jb.mine) { "$(Get-TrackerOwner)" }
+# mine: the login user's tasks only. Default (own tasks only, tracker.mineOnly): on for a sweep nobody narrowed; named tasks, named
+# lists, assignee <person> or all widen it; an explicit mine true / false wins
+$mineOn = if ($jb.all) { $false } elseif ($jb.ContainsKey('mine') -and $null -ne $jb.mine) { [bool]$jb.mine } else { (Test-TrackerMineOnly) -and -not $ids.Count -and -not @($jb.lists | Where-Object { $_ }).Count }
+$owner = @(if ($jb.assignee) { "$($jb.assignee)"; try { __TrA 'owner' @{ name = "$($jb.assignee)" } } catch { } } elseif ($mineOn) { Get-TrackerMe }) | Where-Object { $_ }
+if (($mineOn -or $jb.assignee) -and -not $owner.Count) { throw "prepare: the tracker's login user is unknown (tracker.owner in kit.local.json), so 'mine' selects nothing: name tasks, or pass all" }
 $tgtRules = Get-KitSetting "qa.targets.$($jb.target)" $null
 $gSpec = Get-QaGuideDocSpec
 $items = [Collections.Generic.List[object]]::new(); $left = [Collections.Generic.List[object]]::new(); $byDoc = @{}
@@ -1484,7 +1488,7 @@ foreach ($tid in @($cand.Keys)) {
   $tk = Get-TrackerTask $tid; $nm = "$($tk.name)"
   $out = { param($Why) $left.Add([ordered]@{ id = $tid; name = $nm; reason = $Why; fix = (Get-QaLeftOutFix $tid $Why) }) }
   if (-not $nm) { & $out 'not readable in the tracker'; continue }
-  if ($owner -and -not (@($tk.assignees) -contains $owner)) { continue }
+  if ($owner.Count -and -not (Test-TrackerAssigned $tk.assignees $owner)) { continue }
   # 2. MRs (tracking, else MR links in the description) and the human testing doc
   $tf = Get-KitTaskFile $tid; $trk = if (Test-Path -LiteralPath $tf) { Get-Content -LiteralPath $tf -Raw | ConvertFrom-Json }
   $mrs = @(@($trk.track.mrs) | Where-Object { $_ }); if (-not $mrs.Count) { $mrs = @([regex]::Matches("$($tk.description)", 'https?://\S+?/(?:-/merge_requests|pulls?|pull-requests)/\d+') | ForEach-Object { $mu = ConvertFrom-MrUrl $_.Value; if ($mu) { "$(($mu.repo -split '/')[-1])!$($mu.n)" } } | Select-Object -Unique) }

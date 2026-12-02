@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23 helpers · L64 setup · L174 config · L407 recover · L552 release · L603 cost · L713 scan · L844 faults ·
-  L1083 popups · L1204 characters · L1239 tools · L1381 org layer
+Sections: L23 helpers · L64 setup · L174 config · L411 recover · L556 release · L607 cost · L717 scan · L848 faults ·
+  L1087 popups · L1208 characters · L1243 tools · L1385 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -341,6 +341,10 @@ def config_rules(kit, c):
             for d in (ds if isinstance(ds, list) else [ds]):   # a path or a list of dep stores
                 if d and not osp.isdir(osp.expanduser(str(d))):
                     out('ACT', 'CONFIG-VALUE', f'{w}.linkFromByTarget.{t}', 'folder does not exist (wt.ps1 new fails)')
+                std = f"_deps-{r.get('name')}-{str(t).replace('/', '-')}"   # one name per store (docs/reference/worktrees.md "Dependency stores")
+                leaf = osp.basename(str(d or '').replace('\\', '/').rstrip('/'))
+                if d and leaf != std and not leaf.startswith(std + '-'):
+                    out('INFO', 'CONFIG-DEPNAME', f'{w}.linkFromByTarget.{t}', f'store {leaf} is not named {std}[-<product>]: rename it when no run is live (docs/reference/worktrees.md "Dependency stores")')
         for j, d in enumerate(r.get('deploys') or []):
             dw = f'{w}.deploys[{j}]'
             if not isinstance(d, dict) or not d.get('target'):

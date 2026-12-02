@@ -143,16 +143,16 @@ foreach ($m in @($FromMrs | ForEach-Object { "$_" -split '[,\s]+' } | Where-Obje
 $cand = [ordered]@{}   # tracking: tasks/<id>.json (skills/bossy/STATE.md)
 foreach ($id in @($track.Keys | Where-Object { -not $scoped -or $Task.Count })) { $o = $track[$id]; if ($Task.Count -or ($o.done -and $o.doneAt -and ((Get-Date) - [datetime]$o.doneAt).TotalDays -le $Days)) { $cand[$id] = @{ mrs = @($o.mrs); name = '' } } }
 $nKit = $cand.Count; $nList = 0   # the summary says where the checked tasks came from
-$ownerId = try { "$(Get-TrackerOwner)".Trim() } catch { '' }
+$me = @(try { Get-TrackerMe } catch { }); $ownerId = "$($me[0])"; $mineOnly = Test-TrackerMineOnly
 # the role merged work waits in: promoted, else (tracker.statuses.promoted null / []) review, else inProgress
 $srcRole = @(@('promoted', 'review', 'inProgress') | Where-Object { -not (Test-TrackerStatusOff $_) })[0]
 $lists = @(Get-KitValue 'trackerLists' @() | Where-Object { $_ -and -not $scoped -and -not $Task.Count } | Select-Object -Unique)   # -Tasks: no list reads, only those
-if ($lists.Count -and -not $ownerId -and -not $Task.Count) { Out-Line "SKIP  trackerLists: the owner is unknown (tracker.owner), so other people's tasks stay out" }
+if ($lists.Count -and $mineOnly -and -not $ownerId -and -not $Task.Count) { Out-Line "SKIP  trackerLists: the owner is unknown (tracker.owner), so other people's tasks stay out" }
 elseif ($lists.Count) {
   foreach ($l in $lists) {
     $arr = try { @(Get-TrackerTasks $l $srcRole) } catch { Write-Warning "mark-in-test: list $l lookup failed: $($_.Exception.Message)"; @() }
     foreach ($t in $arr) {
-      if ($ownerId -and -not (@($t.assignees | ForEach-Object { "$($_.id)" }) -contains $ownerId)) { continue }
+      if ($mineOnly -and -not (Test-TrackerAssigned $t.assignees $me)) { continue }
       if (-not $cand.Contains($t.id)) { $cand[$t.id] = @{ mrs = @(); name = $t.name }; $nList++ } elseif (-not $cand[$t.id].name) { $cand[$t.id].name = $t.name }
     }
   }

@@ -5,6 +5,28 @@
 # ---- tracker: command and none
 # a tracker capability of the configured type (docs/reference/adapters.md caps); callers take the fallback when it is off
 function __TrCan([string]$Cap) { Test-KitCap 'tracker' $__trType $Cap }
+# own tasks only (owner 2026-12-02): a selection nobody narrowed (no task id, list, person or "all") holds only the tracker login
+# user's tasks; tracker.mineOnly false = everyone's. The login user = the tracker CLI's own auth (verb owner, no name: every id and
+# name it goes by), else Get-TrackerOwner (trackers without a login: tracker.owner, the OS full name); never a name in code
+$script:__trMe = $null
+function Get-TrackerMe {
+  if ($null -eq $script:__trMe) { $m = @(if (-not $__trDry -and $__trType -ne 'command') { try { __TrA 'owner' @{ all = $true } } catch { Write-Warning "tracker: the login user was not read ($($_.Exception.Message)): tracker.owner decides" } })
+    if (-not @($m | Where-Object { "$_".Trim() }).Count) { $m = @(Get-TrackerOwner) }
+    $script:__trMe = @($m | ForEach-Object { "$_".Trim() } | Where-Object { $_ } | Select-Object -Unique) }
+  $script:__trMe
+}
+function Test-TrackerMineOnly { $v = Get-KitSetting 'tracker.mineOnly' $null; if ($null -eq $v -or "$v" -eq '') { $__trType -ne 'none' } else { "$v" -ne 'False' } }   # unset on none (a local store, no logins): off
+# $Assignees: list rows ({ id, username }) or a task's names; $Who: Get-TrackerMe, or a named person's ids
+function Test-TrackerAssigned($Assignees, [string[]]$Who = @(Get-TrackerMe)) {
+  $w = @($Who | ForEach-Object { "$_".ToLower() }); [bool]@(@($Assignees) | ForEach-Object { if ($_ -is [string]) { $_ } elseif ($_) { $_.id; $_.username } } | Where-Object { $_ -and "$_".ToLower() -in $w }).Count
+}
+# the rows of a selection nobody narrowed: the login user's; -All, tracker.mineOnly false: every row; -Person <name>: that person's
+function Select-TrackerMine($Rows, [switch]$All, [string]$Person) {
+  if ($All -or (-not $Person -and -not (Test-TrackerMineOnly))) { return $Rows }
+  $who = @(if ($Person) { $Person; try { __TrA 'owner' @{ name = $Person } } catch { } } else { Get-TrackerMe }) | Where-Object { $_ }
+  if (-not $who.Count) { Write-Warning "tracker: the login user is unknown (tracker.owner in kit.local.json): no task counts as yours; 'all' lists everyone's"; return }
+  @($Rows | Where-Object { Test-TrackerAssigned $_.assignees $who })
+}
 # adapter:tracker/command: tracker.commands.<verb> = a CLI line, {placeholders} = $a keys; prints the kit's JSON
 Register-KitAdapter 'tracker' 'command' @{ 'caps' = { $c = Get-KitSetting 'tracker.commands' $null; $h = @{}
     foreach ($p in @(@('checklist', 'checklist'), @('statuses', 'statuses'), @('commentEdit', 'comment-edit'), @('commentDelete', 'comment-delete'), @('move', 'move'), @('attach', 'attach'), @('labels', 'labels'))) { $h[$p[0]] = [bool](Get-KitMember $c $p[1]) }

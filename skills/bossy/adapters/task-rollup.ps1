@@ -392,6 +392,16 @@ function Invoke-KitStatusSweep([Alias('Item')][string]$Task, [switch]$All, [swit
   "track rollup -Status: $($parents.Count) parent(s) read, $n $(if ($Apply) { 'changed' } else { 'to change (dry run: add -Apply)' })"
 }
 # items removed from a task's checklist on purpose: kept out of its Items (rollup and Items list), its spec and its stored Items words
+# track remove -Task <id> with no -Mrs: the whole entry goes (a task deleted or closed in the tracker stayed "open" for good: 2 orphans,
+# 2026-12-02); one that holds MRs only with -Force (their merge state is evidence); the task index (docs, comments) stays
+function Invoke-KitTrackDrop([string]$Task, $Entry, [string]$Reason, [switch]$Force) {
+  $use = "usage: bossy.ps1 track remove -Task <id> -Mrs '<repo>!<iid>[,...]' [-Reason '<why>'] | -Task <id> -Reason '<why>' [-Force] (the whole entry; -Force: it holds MRs)"
+  if (-not $Task -or -not $Reason) { Stop-KitVerb $use }
+  if (-not $Entry) { Stop-KitVerb "track: remove: $Task is not tracked" 1 }
+  $has = @($Entry.mrs | Where-Object { $_ }); if ($has.Count -and -not $Force) { Stop-KitVerb "remove: $Task holds $($has -join ', '): -Mrs names the ones to take off, -Force drops the entry with them. $use" }
+  Update-KitTracking { param($all) $null = $all.tasks.Remove($Task) }
+  "removed $Task from tracking ($Reason)$(if ($has.Count) { ": with $($has -join ', ')" }); its task index stays; track add re-adds it"
+}
 function Invoke-KitForgetItems([string]$Task, [string[]]$Item) {
   $codes = @($Item | ForEach-Object { "$_" -split '[,\s]+' } | Where-Object { $_ } | Select-Object -Unique)
   if (-not $Task -or -not $codes.Count) { 'usage: bossy.ps1 track forget-item -Task <id> -Item <code>[,<code>...]'; exit 2 }

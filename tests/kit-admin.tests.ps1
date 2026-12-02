@@ -17,6 +17,22 @@ Get-ChildItem $wt -Force | ForEach-Object { $_.LastWriteTime = (Get-Date).AddHou
 $out = & $py -X utf8 $KT audit recover --fix --kit $kc 2>&1 | Out-String
 Expect 'kit-admin: recover --fix keeps a detached worktree with unmerged commits (listed as RECOVER-HALF); a resume brief or workflow args file is no launch record' ((Test-Path (Join-Path $wt 'unmerged.txt')) -and $out -match 'RECOVER-HALF' -and $out -notmatch 'wf-x\.resume\.md|args-buildy-x')
 git -C $kc worktree remove --force $wt 2>&1 | Out-Null
+# kitMirrors (2026-12-02: a second remote drifted 15 commits unseen): a never-pushed or behind mirror is flagged, supervise -AutoFix
+# pushes origin/main to it fast-forward; a mirror with its own commits is flagged diverged and never pushed
+git init -q --bare "$root/mirror.git"; git -C $kc remote add mir "$root/mirror.git"; Set-JsonFile (Join-Path $kc 'skills/crafty/kit.local.json') @{ kitMirrors = @('mir', 'origin') }
+$mf = Join-Path $root 'mirror.ps1'; Set-Content $mf -Encoding utf8 @'
+$null = . $args[0] 6>$null; $kc = $args[1]; $mr = "$($args[2])/mirror.git"; $mh = { "$(git -C $mr rev-parse -q --verify refs/heads/main 2>$null)".Trim() }; $oh = { "$(git -C $kc rev-parse refs/remotes/origin/main)".Trim() }
+$w0 = @(Get-KitSuperviseFlagsMirror); $h0 = @(Get-KitHealthLinesMirror); $f1 = @(Get-KitSuperviseFlagsMirror -AutoFix)
+"first:$($w0.Count -eq 1 -and $w0[0].level -eq 'WATCH' -and $w0[0].what -match '^KIT MIRROR: kit mirror mir never pushed' -and $h0.Count -eq 1 -and $f1.Count -eq 1 -and $f1[0].what -match '^auto-fixed: kit mirror pushed mir' -and (& $mh) -eq (& $oh) -and -not @(Get-KitHealthLinesMirror).Count)"
+git -C $kc update-ref refs/remotes/origin/main (git -C $kc commit-tree -m 'chore: next' -p (& $oh) "$(& $oh)^{tree}"); $b0 = @(Get-KitMirrorState)[0]; $f2 = @(Get-KitSuperviseFlagsMirror -AutoFix)
+"behind:$($b0.state -eq 'behind' -and $b0.behind -eq 1 -and $f2.Count -eq 1 -and $f2[0].level -eq 'INFO' -and (& $mh) -eq (& $oh))"
+$own = git -C $mr -c user.name=t -c user.email=t@t.invalid commit-tree -m 'feat: its own' -p (& $mh) "$(& $mh)^{tree}"; git -C $mr update-ref refs/heads/main $own; git -C $kc fetch -q mir
+git -C $kc update-ref refs/remotes/origin/main (git -C $kc commit-tree -m 'chore: third' -p (& $oh) "$(& $oh)^{tree}"); $f3 = @(Get-KitSuperviseFlagsMirror -AutoFix)
+"diverged:$($f3.Count -eq 1 -and $f3[0].level -eq 'WATCH' -and $f3[0].what -match 'diverged from origin/main \(1 of its own, 1 behind\)' -and $f3[0].action -match 'never a force push' -and (& $mh) -eq $own)"
+'@
+$om = git -C $kc rev-parse refs/remotes/origin/main; $mir = @(pwsh @np $mf (Join-Path $kc 'skills/bossy/bossy.ps1') $kc $root 2>&1)
+Expect-Each $mir 'kit mirror: #' @('first', 'behind', 'diverged') -Show 8
+git -C $kc update-ref refs/remotes/origin/main $om; git -C $kc remote remove mir; Remove-Item (Join-Path $kc 'skills/crafty/kit.local.json')
 # config: a vendor adapter's tracker name counts (adapter:tracker/<name>), a local file with no example (swarm.config.json) is no CONFIG-FILE; scan: sub-keys named plainly in a README row are documented
 $cad = Join-Path $kc 'skills/crafty/adapters'; New-Item -ItemType Directory -Force $cad, (Join-Path $kc 'skills/phoney') | Out-Null; '# adapter:tracker/zzt' | Set-Content (Join-Path $cad 'tracker_zzt.ps1')
 Set-JsonFile (Join-Path $kc 'skills/crafty/kit.local.json') @{ tracker = @{ type = 'zzt' } }; '{"lanes": []}' | Set-Content (Join-Path $kc 'skills/phoney/swarm.config.json')
@@ -44,6 +60,9 @@ $cpRepoOnly = & $py -X utf8 $KT audit config --kit $kc 2>&1 | Out-String
 Expect "kit-admin: CAPS migrations reads repos[].migrations.tool ($(($cpRepoOnly -split "`n" -match 'CAPS') -join ' '))" ($cpRepoTool -match 'migrations=liquibase' -and $cpRepoOnly -match 'migrations=liquibase' -and $cpRepoOnly -notmatch 'CAPS-LOST.*migrations')
 Set-JsonFile (Join-Path $kc 'skills/crafty/kit.local.json') @{ tracker = @{ type = 'zzt' }; repos = @(@{ name = 'pycode'; deploys = @(@{ target = 'pyx-staging' }) }); deploy = @{ triggers = @{ pyx = 'auto'; pycode = 'auto'; ghost = 'auto' } } }
 $ctr = @((& $py -X utf8 $KT audit config --kit $kc 2>&1) -match 'CONFIG-TRIGGER')
+Set-JsonFile (Join-Path $kc 'skills/crafty/kit.local.json') @{ tracker = @{ type = 'zzt' }; repos = @(@{ name = 'web'; linkFromByTarget = @{ 'rel/v2' = @("$root/_deps-web-rel-v2", "$root/_deps-web-rel-v2-shop", "$root/_deps-w-rel") } }) }
+$cdn = @((& $py -X utf8 $KT audit config --kit $kc 2>&1) -match 'CONFIG-DEPNAME')
+Expect "kit-admin: audit config names a dependency store off the standard _deps-<repo>-<target>[-<product>], the two on it pass ($($cdn -join ' '))" ($cdn.Count -eq 1 -and "$cdn" -match 'INFO +CONFIG-DEPNAME.+store _deps-w-rel is not named _deps-web-rel-v2\[-<product>\]')
 Expect "kit-admin: audit config warns a deploy.triggers key that matches no env, env group or repo ($($ctr -join ' '))" ($ctr.Count -eq 1 -and "$ctr" -match 'deploy\.triggers\.ghost')
 Remove-Item (Join-Path $kc '.state/caps-baseline.json') -ErrorAction SilentlyContinue
 Remove-Item (Join-Path $cad 'tracker_zzt.ps1'), (Join-Path $kc 'skills/crafty/kit.local.json'), (Join-Path $kc 'skills/phoney/swarm.config.json') -ErrorAction SilentlyContinue

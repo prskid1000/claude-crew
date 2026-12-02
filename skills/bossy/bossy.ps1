@@ -213,8 +213,8 @@ switch ($Action) {
   'leave' {
     if ($Status -eq 'stopped') {   # the coordinator stopped a workflow: its agents' rows close (a live session kept them working); leases and checkpoints stay for resume
       if (-not $Run -or $Session -or $Agent) { 'usage: board leave -Run <run> -Status stopped (every open row of a workflow you stopped)'; exit 2 }
-      if (-not (Get-KitActivePause $Run) -and -not $Force) { "refused: no pause covers run $Run (its agents may still work); pause it first, or -Force for a workflow you stopped"; exit 1 }
-      $gone = @(All | Where-Object { $_.status -ne 'left' -and $_.run -eq $Run -and "$($_.type)" -ne 'coordinator' })
+      $gone = @(All | Where-Object { $_.status -ne 'left' -and $_.run -eq $Run -and "$($_.type)" -ne 'coordinator' })   # a run whose holders are all gone has ended: no pause needed
+      if (-not (Get-KitActivePause $Run) -and -not $Force -and (-not $gone.Count -or @($gone | Where-Object { (Test-KitHolder $_) -ne $false }).Count)) { "refused: no pause covers run $Run (its agents may still work); pause it first, or -Force for a workflow you stopped"; exit 1 }
       foreach ($e in $gone) { Update-BoardEntry $e.file { param($x) $x.status = 'left'; $x | Add-Member -Force NoteProperty stopped (Get-KitStamp); $x | Add-Member -Force NoteProperty closedBy 'workflow stopped'; $x } }
       "left (workflow stopped): $($gone.Count) row(s) of run $Run$(if ($gone.Count) { ": $(@($gone.agent) -join ', ')" }); resume starts them at their last checkpoint"; exit 0
     }
@@ -1079,7 +1079,7 @@ switch ($Action) {
   }
   'remove' {
     $rmTask = NormTask $Task; $rmRefs = @(Split-KitList $Mrs | ForEach-Object { NormRef $_ } | Where-Object { $_ } | Select-Object -Unique)
-    if (-not $rmTask -or -not $rmRefs.Count) { Stop-KitVerb "usage: bossy.ps1 track remove -Task <id> -Mrs '<repo>!<iid>[,...]' [-Reason '<why>']" }
+    if (-not $rmTask -or -not $rmRefs.Count) { Invoke-KitTrackDrop $rmTask $(if ($rmTask) { Load $rmTask }) $Reason -Force:$Force; break }
     $rmO = Load $rmTask; if (-not $rmO) { Fail "remove: $rmTask is not tracked" }
     $rmMiss = @($rmRefs | Where-Object { @($rmO.mrs) -notcontains $_ }); if ($rmMiss.Count) { Fail "remove: $($rmMiss -join ', ') not on $rmTask (its MRs: $(@($rmO.mrs) -join ', '))" }
     $rmAt = (Get-KitStamp)

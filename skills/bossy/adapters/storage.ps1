@@ -4,7 +4,7 @@ storage.ps1 (core): bossy.ps1 storage (free space per drive, folder scans, disk 
 bossy.ps1 (skills/bossy/adapters/); its tick runs inside board beat and supervise.
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L10 storage · L249 orphans · L287 starts
+Sections: L10 storage · L250 orphans · L288 starts
 #>
 #Requires -Version 7
 # ---- storage: free space trend, folder scans, rescue (kit.example.json storage; TODO-PARAM)
@@ -245,6 +245,7 @@ foreach ($d in @(if ($Drive) { $Drive } else { Get-KitDrives | ForEach-Object na
     '{0}  {1,8:N1} GB free{2}' -f $tm.ToString('MM-dd HH:mm'), $x.free, $(if ($pv) { ' {0,8:+0.0;-0.0} GB' -f ($x.free - $pv.free) }); $pv = $x }
   foreach ($e in @(Read-KitLog disk $from | Where-Object { $_.drive -eq $d -or $_.event -eq 'db-kill' })) { "  $(([datetime]$e.at).ToString('MM-dd HH:mm')) $($e.event): $(if ($e.lines) { @($e.lines) -join '; ' } else { $e.query })" }
 }
+if ($Folders) { foreach ($s in @(Get-KitDepStores -Links)) { "DEP STORE $(Format-KitDepStore $s)" } }   # a disk audit reads who uses a store before it calls one an orphan
 }
 # ---- orphans: scratch DB servers and suspended git children whose launcher is gone (bossy.ps1 cleanup; moved from supervise-resources.ps1 at its cap)
 # scratch DB servers (tests' Start-TestMySql, an agent's probe) with a data dir in any kit runtime's work/: launcher gone for

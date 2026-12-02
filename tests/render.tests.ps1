@@ -133,6 +133,8 @@ Expect 'render mr-body: golden text (templates.md "MR spec": sections, How teste
 - **Sibling MRs:** api!4 (merge order: producers first)
 "@)
 Set-JsonFile "$k/skills/crafty/kit.local.json" @{ mrTitleFormat = '{type}: {change} - {code} ({tag}{task}) ({repo})'; commitFormat = '{repo}: {change}'; tracker = @{ branchTag = 'X-' } }
+$m4 = Get-Content "$wd/mr.json" -Raw | ConvertFrom-Json -AsHashtable; $m4.key = 'ORD-1'; $m4.task = 'X-T1'; Set-JsonFile "$wd/mr4.json" $m4; $mt4 = Dt render mr-title "$wd/mr4.json"
+Expect "render: a set mrTitleFormat wins over a keyed task's [KEY] form; a task given with its tag is tagged once ($($mt4.out))" ($mt4.out -eq 'feat: sort orders by date - P1 (X-T1) (web)')
 $mt2 = Dt render mr-title "$wd/mr.json"; $ms.code = ''; Set-JsonFile "$wd/mr2.json" $ms; $mt3 = Dt render mr-title "$wd/mr2.json"; $mc2 = Dt render commit "$wd/mr2.json"; Remove-Item "$k/skills/crafty/kit.local.json"
 Expect "render: mrTitleFormat / commitFormat from kit config; an empty placeholder drops its ' -' and () ($($mt2.out) | $($mt3.out))" ($mt2.out -eq 'feat: sort orders by date - P1 (X-T1) (web)' -and $mt3.out -eq 'feat: sort orders by date (X-T1) (web)' -and $mc2.out -match '^web: sort orders by date\r?\n')
 Set-JsonFile "$wd/mr3.json" @{ type = 'feat' }; $mg = Dt render mr-body "$wd/mr3.json"; $mm = Dt mr $wd --spec "$wd/mr3.json"

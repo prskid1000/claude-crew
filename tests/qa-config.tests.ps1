@@ -131,6 +131,19 @@ Expect "finalize: a retest of C1 alone leaves the original's C2 FAIL holding (fa
 Set-JsonFile $kl @{ process = @{ docs = @() }; qa = @{ targets = @{ 'stg-a' = @(@{ repos = @('api'); target = 'x-api' }, @{ repos = @('web'); target = 'x-web' }) } } }
 $ppTg = @(pwsh -NoProfile -File $PKp prepare -Job ($pjob -replace '<yyyy-MM-dd>-stg', '<yyyy-MM-dd>-tgt') 2>&1); $tgRun = ("$($ppTg[-1])" -replace '^RUN ') | ConvertFrom-Json
 Expect "prepare: qa.targets rules match by repos (web MRs -> x-web) ($($ppTg[-2]))" (@($tgRun.items).Count -eq 2 -and @($tgRun.items | Where-Object target -eq 'x-web').Count -eq 2)
+# own tasks only (owner 2026-12-02; tracker.mineOnly, on by default where the tracker has logins): an open sweep holds the login user's
+# tasks; a named task of another person, all, or assignee <person> still pass; tracker list without a list follows it too
+Set-JsonFile $kl @{ process = @{ docs = @() }; tracker = @{ mineOnly = $true; owner = 'me-user' } }
+$tM = & $mkTask '[Bug] Mine' 'MR: https://git.example/g/web/-/merge_requests/8'
+$tO = (pwsh -NoProfile -File $craftyPs tracker create -Key 'qa-fx-other' -Name '[Bug] Other' -Description 'MR: https://git.example/g/web/-/merge_requests/9' -Assignee other-user -NewTask fixture 2>$null | ConvertFrom-Json).id
+foreach ($tx in $tM, $tO) { $null = pwsh -NoProfile -File $craftyPs tracker status $tx 'in test' -Deployed test 2>&1 }
+$mineRun = { param($Extra) $j = $pjob | ConvertFrom-Json -AsHashtable; $j.runFolder = "$wd/qa-runs/<testy-id>"; $j.exclude = @(); foreach ($e in $Extra.Keys) { $j[$e] = $Extra[$e] }; "$(@(pwsh -NoProfile -File $PKp prepare -Job ($j | ConvertTo-Json -Compress -Depth 4) 2>&1)[-1])" }
+$mA = & $mineRun @{}; $mB = & $mineRun @{ tasks = @($tO) }; $mC = & $mineRun @{ all = $true }; $mD = & $mineRun @{ assignee = 'other-user' }; $has = { param($Run, $Id) $Run -match "`"$([regex]::Escape($Id))`"" }
+$mL = pwsh -NoProfile -File $craftyPs tracker list '' 'in test' 2>&1 | Out-String; $mLa = pwsh -NoProfile -File $craftyPs tracker list '' 'in test' -All 2>&1 | Out-String
+$mIdx = { param($Id) [bool](Get-Content (Join-Path (TkPath $k tasks) "$Id.json") -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json).notMine }
+$mBits = @((& $has $mA $tM), (& $has $mA $tO), (& $has $mA $tA), (& $has $mB $tO), (& $has $mC $tO), (& $has $mC $tM), (& $has $mD $tO), (& $has $mD $tM), ($mL -match [regex]::Escape($tM)), ($mL -match [regex]::Escape($tO)), ($mLa -match [regex]::Escape($tO)), (& $mIdx $tO), (& $mIdx $tM)) -join ' '
+Expect "own tasks only: an open sweep = the login user's tasks (another person's and unassigned ones stay out); a named task, all, assignee <person> widen it; tracker list too ($mBits)" ((& $has $mA $tM) -and -not (& $has $mA $tO) -and -not (& $has $mA $tA) -and
+  (& $has $mB $tO) -and (& $has $mC $tO) -and (& $has $mC $tM) -and (& $has $mD $tO) -and -not (& $has $mD $tM) -and $mL -match [regex]::Escape($tM) -and $mL -notmatch [regex]::Escape($tO) -and $mLa -match [regex]::Escape($tO) -and (& $mIdx $tO) -and -not (& $mIdx $tM))   # notMine: no IN TEST UNTESTED flag for it
 # K68s: pathRegex reads mr.changes (a command host mock); a cut list (overflow) with no match is undecided: left out, not the next rule
 $mrch = Join-Path (Kd) 'mrch.mjs'; 'const n = process.argv[2]; console.log(JSON.stringify(n === "5" ? { changes: [{ new_path: "src/app/a.ts" }] } : process.env.MRCH_PAGE ? { changes: Array.from({ length: 100 }, (_, i) => ({ new_path: `docs/${i}.md` })) } : { changes: [{ new_path: "docs/x.md" }], overflow: true }))' | Set-Content $mrch
 Set-JsonFile $kl @{ gitHostType = 'command'; gitHostApi = @{ commands = @{ 'mr.changes' = "node $($mrch.Replace('\', '/')) {n}" } }; process = @{ docs = @() }; qa = @{ targets = @{ 'stg-a' = @(@{ pathRegex = '^src/'; target = 'x-src' }, @{ target = 'x-any' }) } } }

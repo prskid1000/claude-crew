@@ -3,8 +3,8 @@ usage.ps1 (core): tokens, cost and time per run, step, role and model for the su
 budget -Usage; budget handoffs and their successors; dot-sourced by bossy.ps1 (skills/bossy/adapters/).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L10 usage · L409 context · L753 waste (owner 2026-11-23 · L823 split · L898 budget · L990 handoffs · L1040 limits ·
-  L1059 workflow config · L1103 dead runs · L1108 reset
+Sections: L10 usage · L409 context · L763 waste (owner 2026-11-23 · L833 split · L908 budget · L1000 handoffs · L1052 limits ·
+  L1071 workflow config · L1115 dead runs · L1120 reset
 #>
 #Requires -Version 7
 # ---- usage: tokens, cost, time per run, step, role, model (Statistics "Usage"); transcripts parsed incrementally, cached
@@ -190,7 +190,7 @@ function Get-KitUsage([datetime]$Now = (Get-Date), [int]$Days = 7, [double]$Seco
         $hc = Get-KitUsageCostSplit $hv $(if ($hm) { $hm } else { $model }); $hr[$hd] = & $add $hr[$hd] (@($hv[0..3]) + @(if ($hc) { $hc } else { 0, 0, 0, 0 })) 8 } }
     $tmS = if ($u.tmd) { $s6 = @(0.0) * 6; foreach ($kv in $u.tmd.GetEnumerator()) { if ("$($kv.Key)" -in $dayKeys) { for ($i = 0; $i -lt 6; $i++) { $s6[$i] += [double]@($kv.Value)[$i] } } }; $s6 } elseif ($u.t0 -and [datetimeoffset]$u.t0 -ge [datetimeoffset]$since) { $u.tm }   # the window's days only; no per-day split and begun before the window: unsplit (wall clock)
     $tmv = if ($u.tOk -and $null -ne $tmS) { @($tmS | ForEach-Object { [math]::Round([double]$_ / 60, 1) }) }
-    $o = [ordered]@{ run = ''; wid = ''; label = ''; type = ''; role = ''; model = $model; in = $v[0]; out = $v[1]; cr = $v[2]; cw = $v[3]; cw1 = $v[4]; tok = $tk; cost = $cs; cs = $c4; unp = $ut; unpM = (@($um.Keys) -join ', '); tm = $tmv; act = $(if ($tmv) { [math]::Round(($tmv | Measure-Object -Sum).Sum, 1) }); hrs = $hr; min = (& $mins $u); tools = [int]$u.tools; result = 'pass'; round = 1; retry = 0; dayc = $dc; at = ''; t0 = "$($u.t0)"; mrs = @(); cx = (Get-KitContextSummary $u.cx) }
+    $o = [ordered]@{ run = ''; wid = ''; label = ''; type = ''; role = ''; model = $model; in = $v[0]; out = $v[1]; cr = $v[2]; cw = $v[3]; cw1 = $v[4]; tok = $tk; cost = $cs; cs = $c4; unp = $ut; unpM = (@($um.Keys) -join ', '); tm = $tmv; act = $(if ($tmv) { [math]::Round(($tmv | Measure-Object -Sum).Sum, 1) }); hrs = $hr; min = (& $mins $u); tools = [int]$u.tools; result = 'pass'; round = 1; retry = 0; dayc = $dc; at = ''; t0 = "$($u.t0)"; mrs = @(); cx = (Get-KitContextSummary $u.cx $dayKeys) }
     foreach ($kv in $x.GetEnumerator()) { $o[$kv.Key] = $kv.Value }
     if ($u.cx.days) { foreach ($kv in $u.cx.days.GetEnumerator()) { $dk = "$($kv.Key)"; if ($dk -notin $dayKeys) { continue }; $dv = @($kv.Value); if (-not $ctxDay[$dk]) { $ctxDay[$dk] = @{ v = @(0.0) * 17; role = @{} } }; $cd = $ctxDay[$dk]   # Trends: the day's mix and peak per role
         for ($i = 0; $i -lt 16; $i++) { $cd.v[$i] += [double]$dv[$i] }; if ([double]$dv[16] -gt $cd.v[16]) { $cd.v[16] = [double]$dv[16] }; $rk = if ($o.role) { "$($o.role)" } else { 'agent' }; if ([double]$dv[16] -gt [double]$cd.role[$rk]) { $cd.role[$rk] = [double]$dv[16] } } }
@@ -459,7 +459,7 @@ function Measure-KitContextTok($C) {
 }
 function Add-KitContextTok($Cx, [int]$Cat, [double]$Tok, [string]$Day) {
   if ($Tok -le 0 -or $Cat -lt 0) { return }; $Cx.live[$Cat] = [double]$Cx.live[$Cat] + $Tok; $Cx.add[$Cat] = [long]$Cx.add[$Cat] + [long]$Tok
-  if ($Day) { if ($null -eq $Cx.days[$Day]) { $Cx.days[$Day] = @(0L) * 17 }; $dv = $Cx.days[$Day]; $dv[$Cat] = [long]$dv[$Cat] + [long]$Tok }
+  if ($Day) { if ($null -eq $Cx.days[$Day]) { $Cx.days[$Day] = @(0L) * 18 }; $dv = $Cx.days[$Day]; $dv[$Cat] = [long]$dv[$Cat] + [long]$Tok }
 }
 # one model call of measured size $Ctx: call 1 sets the start load, a big drop = a compaction, then the mix is scaled to $Ctx and carried
 function Add-KitContextCall($Cx, [double]$Ctx, [string]$Day) {
@@ -468,10 +468,10 @@ function Add-KitContextCall($Cx, [double]$Ctx, [string]$Day) {
   elseif (-not [int]$Cx.cut -and [double]$Cx.last -gt (Get-KitContextParam compactMinTokens) -and $Ctx -lt (Get-KitContextParam compactDrop) * [double]$Cx.last) { $Cx.cmp = [int]$Cx.cmp + 1; $lv[0] = [math]::Min([double]$lv[0], [double]$Cx.s0) }   # kit docs read go too
   $lv[0] = [math]::Min([double]$lv[0], $Ctx); $rest = 0.0; for ($i = 1; $i -lt 8; $i++) { $rest += [double]$lv[$i] }
   if ($rest -gt 0) { $f = ($Ctx - [double]$lv[0]) / $rest; for ($i = 1; $i -lt 8; $i++) { $lv[$i] = [double]$lv[$i] * $f } } else { $lv[0] = $Ctx }   # nothing added yet: all start load
-  if ($Day -and $null -eq $Cx.days[$Day]) { $Cx.days[$Day] = @(0L) * 17 }; $dv = $null; if ($Day) { $dv = $Cx.days[$Day] }   # the array itself (an if-expression would copy it)
+  if ($Day -and $null -eq $Cx.days[$Day]) { $Cx.days[$Day] = @(0L) * 18 }; $dv = $null; if ($Day) { $dv = $Cx.days[$Day] }   # the array itself (an if-expression would copy it)
   if ($pre0 -ge 0 -and $dv) { $dv[0] = [long]$dv[0] + [long]$Cx.add[0] - $pre0 }   # the start load counts as added on its day
   for ($i = 0; $i -lt 8; $i++) { $Cx.car[$i] = [long]$Cx.car[$i] + [long]$lv[$i]; if ($dv) { $dv[8 + $i] = [long]$dv[8 + $i] + [long]$lv[$i] } }
-  if ($dv -and $Ctx -gt [double]$dv[16]) { $dv[16] = [long]$Ctx }
+  if ($dv -and $Ctx -gt [double]$dv[16]) { $dv[16] = [long]$Ctx }; if ($dv -and @($dv).Count -gt 17) { $dv[17] = [long]$dv[17] + 1 }   # 17: its calls that day (a record from before has 17 slots)
   if ([double]$lv[0] -gt [double]$Cx.kpk) { $Cx.kpk = [long]$lv[0] }
   $Cx.n = [int]$Cx.n + 1; $Cx.sum = [long]$Cx.sum + [long]$Ctx; $Cx.last = [long]$Ctx; $Cx.cut = 0; if ($Ctx -gt [double]$Cx.pk) { $Cx.pk = [long]$Ctx }
 }
@@ -583,8 +583,18 @@ function Set-KitCtxCheck([string]$Key, [string]$Decision, [string]$Reason, [stri
 # transcript (lower case) -> its record: supervise skips the design-window WATCH an answered check covers
 function Read-KitCtxChecks { $m = @{}; foreach ($f in @(Get-ChildItem (Join-Path (Get-KitPath cache) 'ctx-checks') -Filter *.json -File -ErrorAction SilentlyContinue)) { $r = try { Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json } catch { $null }; if ($r.transcript) { $m["$($r.transcript)".ToLower()] = $r } }; $m }
 # a step's context numbers from its record: calls, start, peak, sum, compactions, handoff, added / carried per category, waste, rereads, largest
-function Get-KitContextSummary($Cx) {
+function Get-KitContextSummary($Cx, [string[]]$DayKeys = @()) {
   if (-not $Cx -or -not [int]$Cx.n) { return $null }
+  $o = Get-KitContextWhole $Cx; $dd = $Cx.days; if (-not $DayKeys.Count -or $dd -isnot [Collections.IDictionary]) { return $o }
+  # a session older than the window (a coordinator of 4 weeks read 8.0 G carried, 2.0 G in its 7 days): added, carried, sum, peak and
+  # calls from its days inside it, as its tokens are; start, compactions, waste and rereads stay the session's
+  $in = @($dd.Keys | Where-Object { "$_" -in $DayKeys }); if (-not $in.Count -or $in.Count -eq @($dd.Keys).Count) { return $o }
+  $ad = @(0L) * 8; $ca = @(0L) * 8; $pk = 0L; $nc = 0L; $all = $true
+  foreach ($k in $in) { $dv = @($dd[$k]); for ($i = 0; $i -lt 8; $i++) { $ad[$i] += [long]$dv[$i]; $ca[$i] += [long]$dv[8 + $i] }; if ([long]$dv[16] -gt $pk) { $pk = [long]$dv[16] }; if ($dv.Count -gt 17) { $nc += [long]$dv[17] } else { $all = $false } }
+  $sm = [long](($ca | Measure-Object -Sum).Sum); if (-not $all -or -not $nc) { $nc = [long][math]::Max(1, [math]::Round([double]$o.n * $sm / [math]::Max(1.0, [double]$o.sum))) }   # older records: calls by share
+  $o.add = $ad; $o.car = $ca; $o.sum = $sm; $o.pk = $pk; $o.pks = $pk; $o.n = [int]$nc; $o
+}
+function Get-KitContextWhole($Cx) {
   [ordered]@{ n = [int]$Cx.n; s0 = [long]$Cx.s0; pk = [long]$Cx.pk; sum = [long]$Cx.sum; last = [long]$Cx.last; cmp = [int]$Cx.cmp; ho = [int]$Cx.ho; agents = 1; pks = [long]$Cx.pk; kl = [long][math]::Max(0.0, [double]@($Cx.live)[0] - [double]$Cx.s0); kpk = [long]$Cx.kpk
     add = @($Cx.add | ForEach-Object { [long]$_ }); car = @($Cx.car | ForEach-Object { [long]$_ }); w = @($Cx.w | ForEach-Object { [long]$_ })
     rr = @([int]@($Cx.rmax)[0], "$(@($Cx.rmax)[1])"); top = @($Cx.top) }
@@ -1007,6 +1017,8 @@ function Get-KitHandoffs([double]$Hours = 48, [string]$Except = '', [switch]$Clo
 # gone with no unmerged branch left; '' = still open
 function Get-KitHandoffDone($Ho, $Rows, $Tr, [string]$Except = '') {
   $its = @("$($Ho.items)" -split '[,\s]+' | Where-Object { $_ })
+  # joined without -Items (a HANDOFF stayed 7 h on merged work, 2026-12-02): the tracked tasks its brief's heading names
+  if (-not $its.Count -and $Ho.handoffBrief) { $hd = "$(Get-Content -LiteralPath $Ho.handoffBrief -TotalCount 1 -ErrorAction SilentlyContinue)"; $its = @($Tr.tasks.Keys | Where-Object { $hd -match "(?<![A-Za-z0-9-])$([regex]::Escape($_))(?![A-Za-z0-9-])" }) }
   if ($its.Count -and -not @($its | Where-Object { -not ($Tr.tasks[$_] -and ((Get-KitMember $Tr.tasks[$_] 'done') -or "$(Get-KitMember $Tr.tasks[$_] 'status')" -match '^(closed|promoted|inTest|merged)$')) }).Count) { return "items $($its -join ',') merged" }
   if ($Ho.run) {
     $lr = @(Get-ChildItem (Get-KitPath launches) -Filter 'self-*.json' -ErrorAction SilentlyContinue | ForEach-Object { try { Get-Content -LiteralPath $_.FullName -Raw | ConvertFrom-Json } catch { } } | Where-Object { $_ -and "$($_.run)" -eq "$($Ho.run)" })

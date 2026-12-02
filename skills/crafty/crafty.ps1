@@ -20,7 +20,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
 Sections: L26 init · L33 wt · L296 stack · L395 gate · L712 check · L1042 pipes · L1112 guard · L1851 dir · L1861 checkpoint ·
-  L1902 prior · L1941 tracker · L1963 task spec · L2172 scope · L2221 host
+  L1902 prior · L1941 tracker · L1963 task spec · L2173 scope · L2222 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -2071,9 +2071,9 @@ function Invoke-Tracker {
   $__trA = @($args); $__trPos = New-Object System.Collections.ArrayList; $__trOpt = @{}
   for ($__i = 0; $__i -lt $__trA.Count; $__i++) {
     $__a = [string]$__trA[$__i]
-    if ($__a -match '^-(DryRun|Json|NoParent|ReplaceItems|Force|Unused)$') { $__trOpt[$Matches[1]] = $true }
+    if ($__a -match '^-(DryRun|Json|NoParent|ReplaceItems|Force|Unused|All)$') { $__trOpt[$Matches[1]] = $true }
     elseif ($__a -match '^-(Type|List|Name|Description|Parent|Assignee|Priority|Text|File|Kind|ProseOk|CodeOk|Key|NewTask|Related|Task|Tasks|Add|Signature|Spec|Back|Deployed|Area|Product|Shape|Apply)$' -and $__i + 1 -lt $__trA.Count) { $__trOpt[$Matches[1]] = [string]$__trA[++$__i] }
-    elseif ($__a -match '^-[A-Za-z]+$') { "tracker: unknown option $__a (options: -Spec -Area -Product -Shape small|medium|large -Key -Text -File -Name -Description -List -Parent -Assignee -Priority -Type -Kind -ProseOk -CodeOk -NewTask -Related -Task -Tasks -Add -Signature -Back -Deployed -Apply -NoParent -ReplaceItems -Force -Unused -DryRun -Json)"; exit 2 }
+    elseif ($__a -match '^-[A-Za-z]+$') { "tracker: unknown option $__a (options: -Spec -Area -Product -Shape small|medium|large -Key -Text -File -Name -Description -List -Parent -Assignee -Priority -Type -Kind -ProseOk -CodeOk -NewTask -Related -Task -Tasks -Add -Signature -Back -Deployed -Apply -NoParent -ReplaceItems -Force -Unused -All -DryRun -Json)"; exit 2 }
     else { [void]$__trPos.Add($__a) }
   }
   $__sp = if ($__trOpt.Spec) {   # `skills/crafty/crafty.ps1` "task spec": a file or inline JSON
@@ -2164,7 +2164,8 @@ function Invoke-Tracker {
     'attach' { if (-not ($__id -and $__trPos.Count -gt 2)) { 'usage: tracker attach <task> <file> [-Text <line>] (docs.codeSink: an attachment, Drive when that fails; the comment links it)'; exit 2 }; Send-KitCodeFile $__id $__trPos[2] $__trOpt.Text }
     'images' { if (-not $__id) { 'usage: tracker images <task> (the description''s inline images -> crafty.ps1 dir -Kind evidence -Item <task>)'; exit 2 }; $__im = @(Save-TrackerImages $__id); if (-not $__im.Count) { "no inline image in $__id's description"; return }; __TrOut $__im; if (@($__im | Where-Object { -not $_.file }).Count) { exit 1 } }
     { $_ -in 'tags', 'retag' } { Invoke-KitTagVerb $__v $__id @($__trPos | Select-Object -Skip 2) $__trOpt }
-    'list' { __TrOut @(Get-TrackerTasks $__id $__x) }
+    # no list named: the login user's tasks (tracker.mineOnly); a list, -All or -Assignee <person> widens it
+    'list' { $__rows = @(Get-TrackerTasks $__id $__x); __TrOut @(if ($__id -and -not $__trOpt.Assignee) { $__rows } else { Select-TrackerMine $__rows -All:([bool]$__trOpt.All) -Person "$($__trOpt.Assignee)" }) }
     default { 'usage: crafty.ps1 tracker view|statuses|status|comment|comments|uncomment|create|update|render|bug|scope|owner|url|describe|rename|move|group|order|tags|retag|attach|images|list <id> ... [-Type <backend>] [-DryRun]'; exit 2 }
   }
 }

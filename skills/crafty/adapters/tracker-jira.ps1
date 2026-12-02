@@ -130,8 +130,8 @@ Register-KitAdapter 'tracker' 'jira' @{
   # labels hold no spaces (kit tags are kebab already); add + remove in one update
   'labels' = { param($a) $null = __TrJira 'PUT' "issue/$($a.id)" @{ update = @{ labels = @(@($a.add | Where-Object { $_ } | ForEach-Object { @{ add = (("$_".ToLower() -replace '[^a-z0-9]+', '-').Trim('-')) } }) + @($a.remove | Where-Object { $_ } | ForEach-Object { @{ remove = (("$_".ToLower() -replace '[^a-z0-9]+', '-').Trim('-')) } })) } } }
   'owner' = { param($a)
-    if (-not $a.name) { return }
     $cl = $__trType -eq 'jira'; $k = if ($cl) { 'accountId' } else { 'name' }
+    if (-not $a.name) { $me = __TrJira 'GET' 'myself' $null; [string](Get-KitMember $me $k); if ($a.all) { [string]$me.displayName }; return }   # the login user
     $m = @(__TrJira 'GET' "user/search?$(if ($cl) { 'query' } else { 'username' })=$([uri]::EscapeDataString($a.name))" $null) | Where-Object { $_.displayName -eq $a.name } | Select-Object -First 1
     [string]$(if ($m) { (Get-KitMember $m $k) } else { (Get-KitMember (__TrJira 'GET' 'myself' $null) $k) })
   }

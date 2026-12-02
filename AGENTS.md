@@ -60,6 +60,8 @@ script only when it is reused, multi-step logic, or over 8 lines. Guard rule `ba
   test env. `tracker status <id> inTest` (any alias) is refused unless `deploy intest` / opsy set it after a recorded deploy.
 - **Test-only** (deployed tasks on a test env, on request): agent QA per human testing doc -> all pass: closed · own check failed
   or untested (undeployed): failedTesting · untested, no dev fix: owner decides · a new defect: one [Bug] under the original ask.
+- **Own tasks only** (owner 2026-12-02; `tracker.mineOnly`): the crew works on, lists, tests and reports only tasks assigned to the
+  tracker's login user; a named task, list, person or `all` widens it.
 - **Budget** (docs/reference/budget.md): agent hands off (resume brief, fresh agent) at 80% of tool compaction point or its role's `budget.agentCap` (devy 200k), or at a `CONTEXT-CHECK` by its own call; run over cap is refused with split, at 80% nothing new starts (rest returns as `next`).
 - **Decision pauses**: user-visible behaviour change not asked for, or multiple valid paths -> ask (`bossy.ps1 decide ask`), item waits, rest continue; internal logic with identical output needs no ask.
 

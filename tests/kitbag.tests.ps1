@@ -180,7 +180,7 @@ Expect "sections: map from markers (wrapped), function / verb outside a section,
 $td = Join-Path (Kd) 'dup/tests'; New-Item -ItemType Directory -Force $td | Out-Null; Copy-Item (Join-Path $src 'tests/kit-tests.ps1') $td
 foreach ($a in 'bossy', 'crafty') { "$(if ($a -eq 'bossy') { 'Start-Sleep 2; ' })'PASS same  Case'; 'PASS own $a'; 'FAIL x'; ""py `$((Get-Command python).Source -notmatch '\.(bat|cmd)`$')""; '1 failure(s)'" | Set-Content "$td/$a.tests.ps1" }   # bossy ends last
 $tdr = Invoke-TestScript "$td/kit-tests.ps1" -Area bossy,crafty
-Expect 'kit-tests: a case in two areas = TEST-DUP (area order, exit 1); real python, no shim; FAILs recapped by area' ($tdr.code -eq 1 -and $tdr.out -match 'Failed checks:\s+\[bossy\] x\s+\[crafty\] x' -and $tdr.out -match 'TEST-DUP same case: bossy, crafty' -and $tdr.out -notmatch 'TEST-DUP own' -and $tdr.out -match 'py True' -and $tdr.out -notmatch 'py False')
+Expect 'kit-tests: a case in two areas = TEST-DUP (area order, exit 1); real python, no shim; FAILs recapped by area; a failed area prints its count and other lines, no PASS / FAIL line' ($tdr.code -eq 1 -and $tdr.out -match '== bossy \(\d+ s\): 2 passed, 1 failed' -and $tdr.out -notmatch '(?m)^(PASS own|FAIL x)' -and $tdr.out -match 'Failed checks:\s+\[bossy\] x\s+\[crafty\] x' -and $tdr.out -match 'TEST-DUP same case: bossy, crafty' -and $tdr.out -notmatch 'TEST-DUP own' -and $tdr.out -match 'py True' -and $tdr.out -notmatch 'py False')
 # K79: a run dies with what started it (its starter killed: the watchdog ends the run and its area) and its areas with it (the run killed: the job)
 if ($IsWindows) {
   $wdT = Join-Path (Kd) 'k79/tests'; New-Item -ItemType Directory -Force $wdT | Out-Null; Copy-Item (Join-Path $src 'tests/kit-tests.ps1') $wdT

@@ -26,6 +26,10 @@ $n1 = pwsh @np $fx 'Update-KitOutcomes -All'; $n2 = pwsh @np $fx 'Update-KitOutc
 $rows = @(Get-Content (TkPath $k outcomes) | ConvertFrom-Json); $r1 = $rows | Where-Object task -eq 't1'
 Expect 'outcomes: one row per task, a second sweep with no change writes none' ("$n1" -eq '2' -and "$n2" -eq '0' -and $rows.Count -eq 2)
 Expect 'outcomes: first pass, came back, rounds, a [Bug] under it, spend split, hours' (-not $r1.qaFirstPass -and $r1.cameBack -and $r1.stage -eq 'passed' -and $r1.localRounds -eq 3 -and $r1.reviewFix -eq 1 -and $r1.bugs -eq 1 -and $r1.spend -eq 500 -and $r1.hPromoted -eq 4 -and $r1.hStart -eq 6 -and $r1.area -eq 'api,web')
+# 2026-12-02 (agent start to promoted fell 13.8 -> 0.2 h): the launch record ages out, the kept start keeps its hours
+$lf1 = Join-Path (TkPath $k launches) 'self-buildy-r1.json'; $lf1Raw = Get-Content $lf1 -Raw; Remove-Item $lf1; $null = pwsh @np $fx 'Update-KitOutcomes -All'
+$r1b = @(Get-Content (TkPath $k outcomes) | ConvertFrom-Json | Where-Object task -eq 't1')[-1]; Set-Content $lf1 $lf1Raw -NoNewline; $null = pwsh @np $fx 'Update-KitOutcomes -All'
+Expect "outcomes: a task whose launch record is gone keeps its start hours ($($r1b.hStart))" ($r1b.hStart -eq 6)
 $kp = pwsh @np $fx '$q = (Get-KitOutcomeStats).kpi; "$($q.start)|$($q.one)|$($q.multi)"'
 Expect "outcomes KPIs (dec-61): agent start -> promoted p50, first MR -> promoted for 1-MR and multi-MR tasks ($kp)" ("$kp" -eq '6|1|4')
 $lines = pwsh @np $fx 'Get-KitOutcomeLines' | Out-String
@@ -168,7 +172,7 @@ $null = pwsh @np $fx 'Update-KitOutcomes -All'
 $null = pwsh @np $fx 'Update-KitOutcomes -All'
 $ks = pwsh @np $fx '$a = Get-KitOutcomeStats; $b = Get-KitOutcomeStats -StatsFrom ([datetime]"2026-11-10"); "$($a.kpi.startOf)|$($b.kpi.startOf)|$($b.kpi.start)|$($b.tasks.Count)|$($b.kpi.backN)|$($b.kpi.firstN)|$(([datetimeoffset]($b.tasks | Where-Object id -eq s1).startAt).UtcDateTime.Hour)"'
 $oh2 = & { . $O; Format-KitSuperviseHtml ([pscustomobject]@{ at = (Get-Date).ToString('o') }) } | Out-String
-Expect "KPI tiles: no reset = every promoted task, after one only tasks started since (the lists keep all; a test-only task starts at its first QA run; a start never moves later); n on the tile, under 5 greyed ($ks)" ("$ks" -eq '4|1|1|6|1|1|10' -and $oh2 -match "class='tl few'" -and $oh2 -match 'QA first pass &#183; n \d' -and $oh2 -match 'n \d is under 5: too few to read')
+Expect "KPI tiles: no reset = every promoted task, after one only tasks started since (the lists keep all; a test-only task starts at its first QA run; a start never moves later); n on the tile, under 5 greyed ($ks)" ("$ks" -eq '4|1|3|6|1|1|10' -and $oh2 -match "class='tl few'" -and $oh2 -match 'QA first pass &#183; n \d' -and $oh2 -match 'n \d is under 5: too few to read')
 # owner 2026-11-27: every number counts agents outside a workflow (Agent-tool spawns on the board, run with no launch record) next to
 # workflow ones. sd1: a solo devy (start = its join, spend = its row), rounds from its goals doc; wf-run's devy and a QA runDir's checky
 # belong to workflows (their launch records): no spend, no start, no run of their own

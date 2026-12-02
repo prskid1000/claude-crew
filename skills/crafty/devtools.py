@@ -29,8 +29,8 @@
  python -X utf8 devtools.py keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L48 config · L104 run · L192 tracker · L382 process · L611 git host · L684 scope · L791 MR · L1010 merge · L1345 docs ·
-  L1586 publish · L2160 render · L2785 spec · L3334 plugins · L3348 selftest · L4104 CLI
+Sections: L48 config · L104 run · L192 tracker · L382 process · L611 git host · L684 scope · L791 MR · L1017 merge · L1352 docs ·
+  L1593 publish · L2167 render · L2793 spec · L3342 plugins · L3356 selftest · L4114 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
@@ -965,6 +965,13 @@ def mr_labels(host, proj, m, src, title, body_md):
     line, b = 'Tags: ' + ', '.join(tg), re.sub(r'(?m)^Tags: .*\n?', '', body_md).rstrip()
     if line not in body_md:
         _host('mr.update', type=host, repo=proj, n=n, title=title, body=b.replace(FOOTER, f'{line}\n\n{FOOTER}') if FOOTER and FOOTER in b else f'{b}\n\n{line}\n')
+
+
+def findings_list(doc):
+    """Findings file -> dicts (a list or a report's "findings"); a string = its problem."""
+    if isinstance(doc, dict):
+        doc = doc.get('findings') if isinstance(doc.get('findings'), list) else [doc]
+    return [f if isinstance(f, dict) else {'problem': f} for f in (doc if isinstance(doc, list) else []) if isinstance(f, dict) or (isinstance(f, str) and f.strip())]
 
 
 def of_mr(items, url, urls):
@@ -2478,6 +2485,8 @@ def cases_cmd(a):
 def fmt_line(f, s):
     """A title / subject format ({type} {scope} {change} {task} {tag} {code} {repo}): empty () and a dangling ' -' dropped."""
     vals = {'tag': TAG, **{k: str(v) for k, v in s.items() if v and not isinstance(v, (list, dict))}}
+    if TAG and '{tag}{task}' in f and vals.get('task', '').upper().startswith(TAG.upper()):
+        vals['task'] = vals['task'][len(TAG):]
     keep = []   # a filled placeholder -> a sentinel while the empty ones' () and ' -' are dropped
     out = re.sub(r'\{(\w+)\}', lambda m: (keep.append(vals[m.group(1)]) or f'\x00{len(keep) - 1}\x00') if vals.get(m.group(1)) else '', f)
     out = re.sub(r'\s{2,}', ' ', re.sub(r'\s+-\s*(?=\(|$)', ' ', re.sub(r'\s*\(\s*\)', '', out))).strip()
@@ -2523,11 +2532,10 @@ def _line_vals(s, k):
 
 
 def render_title(s):
-    """MR / PR title (formats/mr-title.json): a keyed task -> naming `<type>(<scope>): <change> [<KEY>]` (kitbag.py naming make mr)
-    unless mrTitleFormat names {key}; the legacy mrTitleFormat ({type} style) wins over the format when set."""
+    """MR / PR title: mrTitleFormat when set; else a keyed task -> naming (`... [<KEY>]`); else mr-title.json."""
     k = str(s.get('key') or '') or task_key(s.get('task'))
     fmt = CFG.get('mrTitleFormat') or ''
-    if k and '{key}' not in fmt:
+    if k and not fmt:
         return naming().make('mr', {'type': s.get('type'), 'scope': s.get('scope'), 'summary': s.get('change') or s.get('summary'), 'key': k})
     return fmt_line(fmt, {**s, 'key': k}) if fmt else plugin('docs').render('mr-title', _line_vals(s, k))
 
@@ -4025,6 +4033,8 @@ def _publish_selftest(expect, refused):
         n2 = followups([fx('add a test'), fx('trim y')], 'https://h/g/r/-/merge_requests/5')
         mb['b'] = mb['b'].replace('\n', '\r\n'); n3 = followups([fx('trim y'), fx('z')], 'https://h/g/r/-/merge_requests/5')
         u5, u55 = 'https://h/g/r/-/merge_requests/5', 'https://h/g/r/-/merge_requests/55'
+        expect('followups: a review report ({"findings": [...]}), a bare list and a string finding all read as finding objects; other shapes drop',
+               [len(findings_list(x)) for x in ({'findings': [{'mr': u5}, 'rename x', 3]}, [{'mr': u5}], {'mr': u5, 'problem': 'p'}, 'x', None)] == [2, 1, 1, 0, 0] and len(of_mr(findings_list({'findings': ['rename x']}), u5, [u5])) == 1)
         expect('followups: per MR, a finding naming /55 is not /5; one naming no MR goes to each', [len(of_mr([{'mr': u55}, {'mr': '-'}], u, [u5, u55])) for u in (u5, u55)] == [1, 2])
         expect('followups: "## Follow-ups" above the footer, a bullet per finding, a repeat (file + problem) once, CRLF too',
                len(n1) == 2 and len(n2) == 1 and n3 == ['nit: `a.ts:3`: z'] and mb['b'].count('## Follow-ups') == 1 and mb['b'].count('- ') == 4 and mb['b'].index('trim y') < mb['b'].index(FOOTER))
@@ -4174,7 +4184,7 @@ def _cli():
         print('WARN devtools.py mr: a hand-written title / body; render them: mr <wt> --spec <mr.json> (templates.md "MR spec")', file=sys.stderr)
         print(mr_create(a[1], a[2], _body(a[3]), *(a[4:5] or [None]), check=CHECK))
     elif cmd == 'followups':   # each finding to its MR (an unnamed MR: every MR)
-        items, urls = json.load(open(a[1], encoding='utf-8')), a[2:]
+        items, urls = findings_list(json.load(open(a[1], encoding='utf-8-sig'))), a[2:]
         for u in urls:
             new = followups(of_mr(items, u, urls), u)
             print(f'followups {u}: {len(new)} added' + ''.join(f'{chr(10)}  - {b}' for b in new))

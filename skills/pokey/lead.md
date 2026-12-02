@@ -13,7 +13,8 @@ Read by `checky` lead and the coordinator only; testers and verifiers never need
   1. Folder = `runFolder`, `<testy-id>` -> the run name `testy-<name words>` (testy-retest) (a caller's old date placeholders still expand); one with files is refused, an empty one reused.
      Candidates: `crafty.ps1 tracker list <container> <status>` per `lists` (empty: `trackerLists`, else `tracker.list` /
      `tracker.repo`) x `statuses` (logical names via `tracker.statuses`; `in test` = `inTest`; other names pass through);
-     `tasks` given: only those + their subtasks in `statuses`; minus `exclude`; `mine` = only the `tracker owner`'s.
+     `tasks` given: only those + their subtasks in `statuses`; minus `exclude`; `mine` = only the tracker login user's: the default
+     of an open sweep (`tracker.mineOnly`); `tasks`, `lists`, `assignee: <person>` or `mine: false` (all) widen it.
   2. Per task: MRs `<repo>!<iid>` (`tracking` `<id>.json` `track.mrs`, else the task's MR links); its "Testing doc
      (human):" link -> `<run>/guides/<code>.md` (its kept copy, else the link).
      None of either -> left out. Tasks sharing a doc = one item.
@@ -55,7 +56,7 @@ unpublished items -> `pokey.ps1 finalize` (`bossy.ps1 recover`).
 ## testy.js args
 ```
 args, one of:
-1. Select (Prepare, pokey L1): { select: { statuses?: ['promoted', 'inTest'] (default inTest, else the next on-role), lists?, tasks?, exclude?, mine? },
+1. Select (Prepare, pokey L1): { select: { statuses?: ['promoted', 'inTest'] (default inTest, else the next on-role), lists?, tasks?, exclude?, mine?, assignee? },
  target: '<targets.local.json name | qa.targets group>', kitDir, name?, mandate? }
 2. Short form (preferred): { runDir, kitDir (absolute: every form), only?: [codes], lanes?, instance?: 'w2' (an extra worker), batch?: <items per run; the rest -> next>, maxMinutes?: <owner override only; omit: the plan's p90 + margin>, config?: { tiers, models } (bossy.ps1 recover: a resume) }
 3. Full run.json (+ runDir; also written to <runDir>/run.json for pokey.ps1 finalize):

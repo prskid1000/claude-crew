@@ -141,9 +141,11 @@ $djHead = git -C $djRepo rev-parse HEAD; $djA = pwsh @np $D wt sync -Dir $djRepo
 $djB = pwsh @np $D wt sync -Dir $djRepo 2>&1 | Out-String
 git -C $djRepo checkout -q main; 'x' | Set-Content "$djRepo/m2.txt"; Save-GitRepo $djRepo m2; git -C $djRepo push -q origin main 2>$null; git -C $djRepo checkout -q dj
 & $J @{ repos = @(@{ name = 'dj'; mergeMethod = 'ff' }) } $dkl; $djF = pwsh @np $D wt sync -Dir $djRepo -Mrs '!7' 2>&1 | Out-String; Remove-Item $dkl
+git -C $djRepo checkout -q main; 'x' | Set-Content "$djRepo/m4.txt"; Save-GitRepo $djRepo m4; git -C $djRepo push -q origin main 2>$null; git -C $djRepo checkout -q dj
+& $J @{ steps = @{ policy = @{ precheck = @{ BEHIND = 'block' } } } } $dkl; $djP = pwsh @np $D wt sync -Dir $djRepo -Mrs '!7' 2>&1 | Out-String; Remove-Item $dkl
 git -C $djRepo checkout -q main; 'y' | Set-Content "$djRepo/b.txt"; Save-GitRepo $djRepo m3; git -C $djRepo push -q origin main 2>$null; git -C $djRepo checkout -q dj
 $djO = pwsh @np $D wt sync -Dir $djRepo -Mrs '!7' 2>&1 | Out-String; git -C $djRepo rebase --abort 2>$null
-Expect "wt sync -Mrs still rebases: repos[].mergeMethod ff, or the target touched a branch file ($djF | $djO)" ($djF -match 'rebased onto' -and $djO -match 'REBASE CONFLICT|rebased onto' -and $djO -notmatch 'rebase skipped')
+Expect "wt sync -Mrs still rebases: repos[].mergeMethod ff, precheck BEHIND on block, or the target touched a branch file ($djF | $djP | $djO)" ($djF -match 'rebased onto' -and $djP -match 'rebased onto' -and $djP -notmatch 'rebase skipped' -and $djO -match 'REBASE CONFLICT|rebased onto' -and $djO -notmatch 'rebase skipped')
 Expect "wt sync -Mrs: target touched no file of the branch -> rebase skipped, HEAD kept; plain sync rebases ($djA | $djB)" ($djA -match 'rebase skipped: origin/main changed 1 file' -and $djSame -and $djB -match 'rebased onto origin/main')
 # wt commit -ScopeOk <id>: a scope word keyed by a brief item id (not the branch) lets it through (dec-38 / dec-52 cases)
 $soRepo = Join-Path (Kd) 'scope-ok'; New-Item -ItemType Directory -Force "$soRepo/specs", "$soRepo/src" | Out-Null; 'a' | Set-Content "$soRepo/specs/a.cy.js"; Save-GitRepo $soRepo base

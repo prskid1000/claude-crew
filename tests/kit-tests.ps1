@@ -12,7 +12,7 @@ Usage: pwsh -NoProfile -File <kit>/tests/kit-tests.ps1 [-Area all|<any tests/<ar
  -Detail: every area's full output here too (else a green area is one line; all of it in <runtime>/logs/kit-tests-last.txt).
  K79: a run ends with what started it (a process of its parent chain gone: the run, its areas and their children stop) and,
  on Windows, its areas die with it (a kill-on-close job); -Detached: no parent watch (the nightly run, started by a short beat).
-Outputs: the picked areas and why, per area its time and pass count (a failed or crashed area: its whole output), TEST-DUP lines (one case name in two places), TEST-WRITE lines (a test changed a shared snapshot file), TEST-ROOT lines (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice: tests/test-mysql.ps1), a recap of the failed checks, then a total.
+Outputs: the picked areas and why, per area its time and pass count (a failed or crashed area: its counts and every line that is no PASS / FAIL; -Detail: whole), TEST-DUP lines (one case name in two places), TEST-WRITE lines (a test changed a shared snapshot file), TEST-ROOT lines (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice: tests/test-mysql.ps1), a recap of the failed checks, then a total.
  A green full run of a clean tree stamps its tree and date in the main clone's cache (kit-tests-green.txt); every run logs each area's
  pass / fail for the working files' tree (logs/kit-tests-areas.jsonl: the pre-push impact gate reads it). No git hook runs it: the agent runs the touched areas before it
  commits and pushes; -Full runs from supervise -AutoFix while idle, every kitTests.fullEveryDays, else -Set essential once per changed tree, a stamped tree skipped (adapters/kit-admin.ps1). One setup per area: a new case
@@ -187,8 +187,10 @@ foreach ($r in $results) {
   elseif ($r.code) { $fails += [Math]::Max(1, ([regex]::Matches($r.out, '(?m)^FAIL ')).Count) }
   $areaState[$r.area] = if ($fails -gt $f0 -or $r.code) { 'fail' } else { 'pass' }
   $logLines.Add("== $($r.area) ($($r.seconds) s)"); $logLines.Add($r.out)
-  # a green area is one line here (its output reads tokens, not news); a failed one in full
-  if ($Detail -or $fails -gt $f0 -or $r.code) { "== $($r.area) ($($r.seconds) s)"; $r.out } else { $sk = ([regex]::Matches($r.out, '(?m)^SKIP ')).Count; "== $($r.area) ($($r.seconds) s): $(([regex]::Matches($r.out, '(?m)^PASS ')).Count) passed$(if ($sk) { ", $sk skipped" })" }
+  # a green area is one line here (its output reads tokens, not news); a failed one: what is neither PASS nor FAIL (a crash, a
+  # warning): its FAILs are in the recap, its PASS lines in the log (2026-12-02: one failed area pasted 130 lines, 4 of them news)
+  if ($Detail) { "== $($r.area) ($($r.seconds) s)"; $r.out }
+  elseif ($fails -gt $f0 -or $r.code) { "== $($r.area) ($($r.seconds) s): $(([regex]::Matches($r.out, '(?m)^PASS ')).Count) passed, $($fails - $f0) failed"; @($r.out -split '\r?\n' | Where-Object { $_ -notmatch '^(PASS|FAIL|SKIP) |^\d+ failure\(s\)\s*$' }) } else { $sk = ([regex]::Matches($r.out, '(?m)^SKIP ')).Count; "== $($r.area) ($($r.seconds) s): $(([regex]::Matches($r.out, '(?m)^PASS ')).Count) passed$(if ($sk) { ", $sk skipped" })" }
 }
 if ($tmpMap) { $lastLog = Join-Path (Join-Path (Join-Path (Split-Path $PSScriptRoot) $tmpMap.runtimeDir) $tmpMap.runtime.logs) 'kit-tests-last.txt'; try { $null = New-Item -ItemType Directory -Force (Split-Path $lastLog); $logLines | Set-Content -LiteralPath $lastLog; "every area's output: $lastLog" } catch { "every area's output: not written ($($_.Exception.Message)): -Detail prints it" } }
 elseif (-not $Detail) { 'no kit.example.json runtime map: no output log (-Detail prints every area)' }

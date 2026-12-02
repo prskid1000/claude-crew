@@ -200,8 +200,9 @@ function Get-KitPlanDays([datetime]$Now = (Get-Date), [int]$Days = 7) {
 }
 function Get-KitPlanDayRows($Plan) {
   $ds = @($Plan.days | Where-Object { $_ }); if (-not $Plan -or -not $Plan.n) { return @() }
-  $es = if ($e) { $e } else { { param($s) $s } }; $err = [math]::Round((@($ds | Where-Object { $_.n } | ForEach-Object { [double]$_.err } | Measure-Object -Average).Average), 0); $ov = [int](($ds | Measure-Object over -Sum).Sum)
+  $es = if ($e) { $e } else { { param($s) $s } }; $dn = [double]($ds | Measure-Object n -Sum).Sum; $err = [math]::Round($(if ($dn) { (@($ds | ForEach-Object { [double]$_.err * [double]$_.n }) | Measure-Object -Sum).Sum / $dn } else { 0 }), 0);   # per task, not per day (a 1-task day weighed like a 30-task one)
+ $ov = [int](($ds | Measure-Object over -Sum).Sum)
   @(@{ hd = 'Test time plan'; g = 'qa'; cn = $Plan.n; ex = (& $es "predicted p50 against actual minutes per task: mean error $err%, $ov task(s) past their p90") }) + @(foreach ($kd in @(@('pred', 'predicted min', ''), @('actual', 'actual min', 'ws'), @('err', 'error %', 'fh l-watch'))) { $kn = $kd[0]
-      @{ n = $kd[1]; mk = "plan-$kn-day"; cls = $kd[2]; d = @($ds | ForEach-Object { "$($_.day)" }); v = @($ds | ForEach-Object { [double](Get-KitMember $_ $kn) }); t = "$([math]::Round((@($ds | ForEach-Object { [double](Get-KitMember $_ $kn) }) | Measure-Object -Sum).Sum))"
+      @{ n = $kd[1]; mk = "plan-$kn-day"; cls = $kd[2]; d = @($ds | ForEach-Object { "$($_.day)" }); v = @($ds | ForEach-Object { [double](Get-KitMember $_ $kn) }); t = $(if ($kn -eq 'err') { "$err" } else { "$([math]::Round((@($ds | ForEach-Object { [double](Get-KitMember $_ $kn) }) | Measure-Object -Sum).Sum))" })
         title = "Test minutes per task, $($kd[1]) per day (.state/qa-times.jsonl, written by bossy.ps1 plan -Record); error % = mean |actual - predicted| / actual: falls as history grows"; tips = @($ds | ForEach-Object { "$($_.n) task(s): predicted $($_.pred) min, actual $($_.actual) min, error $($_.err)%, past p90: $($_.over)" }) } })
 }

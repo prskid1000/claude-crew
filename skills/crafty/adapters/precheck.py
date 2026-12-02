@@ -21,7 +21,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.ps1 tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L34 rules · L331 context · L480 verb · L524 selftest · L628 areas"""
+Sections: L34 rules · L332 context · L481 verb · L525 selftest · L631 areas"""
 import contextlib, io, json, os, re, subprocess, sys
 
 DT = None
@@ -51,9 +51,10 @@ def title_rx(fmt, task, tag, key='', known=()):
 
 def r_title(c):
     fmt = c.get('titleFormat') or '{type}({scope}): {change} ({task})'
-    if title_rx(fmt, c.get('task') or '', c.get('tag') or '', c.get('key') or '', ['repo'] if c.get('repo') else []).match((c.get('title') or '').strip()):
+    key = (c.get('key') or '') if not c.get('titleFormat') or '{key}' in fmt else ''   # a set mrTitleFormat wins over the naming form (devtools.py render_title)
+    if title_rx(fmt, c.get('task') or '', c.get('tag') or '', key, ['repo'] if c.get('repo') else []).match((c.get('title') or '').strip()):
         return []
-    want = f"<type>(<scope>): <change> [{c['key']}]" if c.get('key') and '{key}' not in fmt else fmt
+    want = f"<type>(<scope>): <change> [{key}]" if key and '{key}' not in fmt else fmt
     return [('TITLE', f'title "{c.get("title")}" does not follow {want}', 'devtools.py render mr-title mr.json, then devtools.py mr --spec mr.json')]
 
 
@@ -538,6 +539,8 @@ def selftest():
     ex('TITLE: empty {code} and {repo} dropped as fmt_line drops them', not {x[0] for x in r_title({**good, 'title': 'fix: save the order (CU-T1)'})} and not r_title({**good, 'title': 'fix: save the order (CU-T1) (web)'}))
     ex('TITLE: default format, empty scope, task id', not title_rx('{type}({scope}): {change} ({task})', 'T1', '').match('feat: x (T2)') and title_rx('{type}({scope}): {change} ({task})', 'T1', '').match('feat: x (T1)'))
     ex('TITLE: a keyed task ends with [KEY]', title_rx('', 'T1', '', 'ORD-1').match('feat(web): save [ORD-1]') and not title_rx('', 'T1', '', 'ORD-1').match('feat(web): save (T1)'))
+    ex('TITLE: a set mrTitleFormat wins for a keyed task too (its [KEY] form misses); no format set: [KEY]', not r_title({**good, 'key': 'ORD-1'}) and 'TITLE' in codes({**good, 'key': 'ORD-1', 'title': 'fix(web): save [ORD-1]'})
+       and not r_title({**good, 'titleFormat': '', 'key': 'ORD-1', 'title': 'fix(web): save [ORD-1]'}))
     ex('SECTIONS: a missing Risks section', 'SECTIONS' in codes({**good, 'body': body.replace('## Risks\n- none known: one field\n', '')}))
     ex('PROSE: findings of the prose check', 'PROSE' in codes({**good, 'prose': {'mr-body': ['300 words (max 260)']}}))
     ex('PROSE: footer, doc lines, Tags and Follow-ups are uncounted', counted('a\n- Testing doc: https://d\nTags: x\n## Follow-ups\n- y\nFOOT', 'FOOT', [re.compile(r'(?i)^[ \t>*_|-]*Testing doc:')]).split() == ['a'])

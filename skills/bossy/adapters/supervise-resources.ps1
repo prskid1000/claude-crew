@@ -91,7 +91,7 @@ function Get-KitQaLeftOutFlags([datetime]$Now = (Get-Date)) {
   foreach ($id in @($last.Keys | Where-Object { $last[$_].fix } | Sort-Object)) { $l = $last[$id]
     [pscustomobject]@{ level = 'WATCH'; kind = 'LEFT-OUT'; who = "$id ($($l.run))"; problem = $l.reason; what = "LEFT-OUT $id ($($l.run)): $($l.reason)"; action = "$($l.fix); then /testy again (bossy E6)" } }
   $hrs = [double](Get-KitParam 'qa.untestedHours')
-  foreach ($tf in @(Get-ChildItem (Get-KitPath tasks) -Filter '*.json' -File -ErrorAction SilentlyContinue)) { $x = Read-KitState $tf.FullName; if (-not $x.inTestAt) { continue }
+  foreach ($tf in @(Get-ChildItem (Get-KitPath tasks) -Filter '*.json' -File -ErrorAction SilentlyContinue)) { $x = Read-KitState $tf.FullName; if (-not $x.inTestAt -or $x.notMine) { continue }
     $at = [datetimeoffset]"$($x.inTestAt)"; $h = ($Now - $at.LocalDateTime).TotalHours; if ($h -lt $hrs) { continue }
     if ($last[$tf.BaseName].covered -and $last[$tf.BaseName].covered -ge $at) { continue }
     [pscustomobject]@{ level = 'WATCH'; kind = 'IN TEST UNTESTED'; who = $tf.BaseName; age = "$([int]$h) h"; problem = 'no QA run covers it'; what = "IN TEST UNTESTED $($tf.BaseName): $([int]$h) h in test, no QA run since"; action = "Start /testy for it (ROUTER testy row), or fix its LEFT-OUT line" } }
@@ -590,7 +590,7 @@ function Get-KitSuperviseDays($Prev, [datetime]$Now, [int]$Days = 7, [datetime]$
     if (Test-Path -LiteralPath $cf) { $rec.failed = 0; $rec.left = 0; $stOf = @{}; $who = @{}   # start event's -Status for its end (rc 'exit' = pwsh exit, success); an agent leaving twice (a handoff, a repeat) is one: 313 calls were 287 agents
       foreach ($ev in @(Select-String -LiteralPath $cf -Pattern '"verb":"board leave"' | ForEach-Object { try { $_.Line | ConvertFrom-Json -ErrorAction Stop } catch { } })) {
         if ($ev.event -eq 'start') { $stOf["$($ev.pid)"] = if ("$($ev.args)" -match '-Status\s+(\w+)') { $Matches[1] } else { 'done' }; continue }
-        if ($ev.event -ne 'end' -or "$($ev.rc)" -notin '0', 'exit') { continue }; $wk = if ("$($ev.agent)") { "$($ev.run)|$($ev.agent)" } else { "pid $($ev.pid)" }; $bad = $stOf["$($ev.pid)"] -in 'failed', 'blocked', 'error'
+        if ($ev.event -ne 'end' -or "$($ev.rc)" -notin '0', 'exit') { continue }; $wk = if ("$($ev.agent)" -and "$($ev.run)") { "$($ev.run)|$($ev.agent)" } else { "pid $($ev.pid)" }; $bad = $stOf["$($ev.pid)"] -in 'failed', 'blocked', 'error'
         if ($bad -and "$($who[$wk])" -ne 'bad') { $rec.failed++ }; if (-not $who.ContainsKey($wk)) { $rec.left++ }; if ($bad -or -not $who.ContainsKey($wk)) { $who[$wk] = if ($bad) { 'bad' } else { 'ok' } } } }
     [pscustomobject]$rec
   }

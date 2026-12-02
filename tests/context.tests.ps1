@@ -176,8 +176,11 @@ $up = Invoke-PsTest ctx-unpriced @'
 $null = . $args[0] 6>$null; $env:KIT_TRANSCRIPTS = $args[1]
 $u = Get-KitUsage -Seconds 30; $d = @($u.days | Where-Object { $_.tok })[-1]
 "$($d.in)|$($d.out)|$($d.cr)|$($d.cw)|$($d.tok)|$($d.unp)|$($d.unpM)|$($null -ne $d.cost)|$((Get-KitSplitTip $d) -match '\+ \S+ tokens not priced \(claude-nopricemodel-9\)')"
+$cx = @{ n = 10; s0 = 5; pk = 500; sum = 1000; last = 9; add = @(); car = @(); days = @{ '2026-01-01' = @(0, 0, 0, 0, 0, 0, 0, 0, 800, 0, 0, 0, 0, 0, 0, 0, 500); '2026-02-01' = @(7, 0, 0, 0, 0, 0, 0, 0, 150, 50, 0, 0, 0, 0, 0, 0, 90, 2) } }
+$w = Get-KitContextSummary $cx; $c = Get-KitContextSummary $cx @('2026-02-01'); "$($w.sum)|$($w.pk)|$($c.sum)|$($c.pk)|$($c.n)|$($c.add[0])|$($c.car[1])"
 '@ @($O, (Split-Path (Split-Path $tx2)))
-Expect "usage: one unpriced + one priced model in a step: the day's tokens stay in their columns, the unpriced 1160 marked on the cost ($up)" ("$up" -eq '300|30|3000|110|3440|1160|claude-nopricemodel-9|True|True')
+Expect "context: a session older than the window counts its carried tokens, peak and calls only from its days inside it (a coordinator read 8.0 G of 2.0 G) ($($up[1]))" ("$($up[1])" -eq '1000|500|200|90|2|7|50')
+Expect "usage: one unpriced + one priced model in a step: the day's tokens stay in their columns, the unpriced 1160 marked on the cost ($($up[0]))" ("$($up[0])" -eq '300|30|3000|110|3440|1160|claude-nopricemodel-9|True|True')
 Remove-TestKit $k
 # ---- was context-2.tests.ps1 (its own test kit)
 $TestKitFiles = @('skills/bossy/adapters/kit-admin.ps1'); $k = New-TestKit ctx2; $O = Join-Path $k 'skills/bossy/bossy.ps1'

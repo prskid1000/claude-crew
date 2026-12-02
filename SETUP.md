@@ -29,7 +29,7 @@ layers in order and asks the owner only for the manual steps (logins, UAC clicks
 | | `setup.checks` | the org's CLIs (tracker, gws, aws, nrql ...): `{layer, name, what, verify, fix, optional}` | ids `L<layer>.<name>` |
 | 3 wiring | L3.hooks, L3.settings, L3.allow | `core.hooksPath`, `settings.json` hooks, `settings.local.json` | `bossy.ps1 setup` |
 | | L3.mcp | `setup.mcp` server names in `.mcp.json` / `~/.claude.json` | `claude mcp add <name> ...` |
-| 4 repos, toolchains | L4.repo, L4.pokey | each `repos[].checkout` is a clone; `skills/pokey` packages current | `git clone`, `npm ci --prefix skills/pokey`; JDK, Maven, Expo, venvs: `setup.checks` |
+| 4 repos, toolchains | L4.repo, L4.pokey | each `repos[].checkout` is a clone; `skills/pokey` packages current | `git clone`, `npm ci --prefix skills/pokey`; JDK, Maven, Expo, venvs: `setup.checks`; shared installs `_deps-<repo>-<target>`: docs/reference/worktrees.md "Dependency stores" |
 | 5 local env | L5.runtime | `runtimes.*.isUp` (container engine, WSL) | WARN: a lease starts it; MANUAL only while `needsOwnerClickIf` answers |
 | | L5.size, L5.browser, L5.cacheTask | counts fit RAM, browser policies, the cache-flush task | `setup -Size -Apply`, `setup -BrowserPolicy` |
 | | L5.service, L5.services | the services inventory below, re-detected every run | `setup -Services -Apply` |
