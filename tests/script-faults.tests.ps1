@@ -90,6 +90,9 @@ $sfCases = @(
   @('B', "cd $sfFw && git -C $sfFw log -1; cd sub-rel", '', '', '0'),
   @('B', "cd $sfFw/no-such-repo 2>/dev/null && pwd || cd $sfFw", '', '', '0'),
   @('B', "mkdir -p $sfFw/made && cd $sfFw/made", '', '', '0'),
+  @('B', "[ -d $sfFw/no-such-repo ] && cd $sfFw/no-such-repo", '', '', '0'),
+  @('B', "if [[ -d $sfFw/no-such-repo ]]; then cd $sfFw/no-such-repo; fi", '', '', '0'),
+  @('B', "cp -r $sfFw/made $sfFw/copied && cd $sfFw/copied", '', '', '0'),
   @('B', 'cd /no-such-top/x && pwd', '', '', '0'),   # only a root holds it: a made-up path, left to the shell
   @('B', 'echo "a\\b" "C:\\Users\\"', '', '', '0')
 )
