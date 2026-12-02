@@ -117,12 +117,31 @@ Expect 'warm guard: the caller''s KIT_* env counts for its call only' ($le2 -eq 
 $rt = "$(pwsh -NoProfile -Command ". '$k/skills/crafty/lib.ps1'; Get-KitRuntime")".Trim().Replace('\', '/'); $wo = @("$rt/zzbogus/a.txt", "$rt/work/agents/x/a.txt") | ForEach-Object { @{ tool_name = 'Write'; cwd = $k; tool_input = @{ file_path = $_; content = 'x' } } | ConvertTo-Json -Compress -Depth 4 }
 $wp = @($wo | ForEach-Object { & $viaPlain $_ }); $ww = @($wo | ForEach-Object { & $viaClient $_ })
 Expect "warm guard: one call's layout note never carries into the next ($($ww -join ' ~ '))" (($ww -join '~') -eq ($wp -join '~') -and $wp[0] -match 'layout' -and $wp[1] -notmatch 'layout')
+# supervise ACT 2026-12-02: queued calls found no pipe between two calls and ran a cold pwsh each (9 s timeouts under load): the next
+# instance listens while one call runs, so a burst waits for the warm server (no plain run = no new guard.plainMs obs)
+$pmObs = { @(Get-ChildItem (Join-Path $k '.state') -Recurse -Filter params.jsonl -ErrorAction SilentlyContinue | Get-Content | Where-Object { $_ -match '"key":"guard\.plainMs"' }).Count }
+$po0 = & $pmObs; $burst = @(1..8 | ForEach-Object -Parallel { (($using:ins)[0] | node $using:gc) -join '' } -ThrottleLimit 8); $po1 = & $pmObs
+Expect "warm guard: 8 parallel calls all get the warm answer, none runs the cold path (plain runs $po0 -> $po1)" ($po0 -gt 0 -and $po1 -eq $po0 -and @($burst | Where-Object { (& $nz $_) -eq $plain[0] }).Count -eq 8)
 $null = & $viaClient $ins[0]; $null = & $waitOne; $old = @((& $mine).Id); Set-Content (Join-Path $k 'skills/crafty/kit.local.json') '{}'; $after = & $viaClient $ins[0]
 for ($i = 0; $i -lt 20 -and @(Get-Process -Id $old -ErrorAction SilentlyContinue).Count; $i++) { Start-Sleep -Milliseconds 250 }
 Expect "warm guard: a kit file change ends the server ($($old -join ',')); that call gets the plain answer" ($old.Count -eq 1 -and $after -eq $plain[0] -and -not @(Get-Process -Id $old -ErrorAction SilentlyContinue).Count)
 $env:KIT_GUARD_WARM = '0'; $off = & $viaClient $ins[0]; Remove-Item Env:KIT_GUARD_WARM
 Expect 'warm guard: KIT_GUARD_WARM=0 = the plain path' ($off -eq $plain[0])
 Remove-Item Env:KIT_GUARD_TIMEOUT_MS; & $mine | Stop-Process -ErrorAction SilentlyContinue
+# a queued call waits for a silent server while a cold pwsh (guard.plainMs) would not fit: blocked as a warm timeout; a server that drops it: the plain answer
+$fake = Join-Path (Kd) 'fake-guard.mjs'; Set-Content $fake @'
+import net from 'node:net'; import { createHash } from 'node:crypto'; import { tmpdir } from 'node:os'; import { join, resolve } from 'node:path'
+const n = 'kit-guard-' + createHash('sha1').update(resolve(process.argv[2]).toLowerCase()).digest('hex').slice(0, 12).toUpperCase()
+net.createServer((s) => { if (process.argv[3] === 'drop') s.destroy() }).listen(process.platform === 'win32' ? `\\\\.\\pipe\\${n}` : join(tmpdir(), `CoreFxPipe_${n}`)); setTimeout(() => process.exit(0), 20000)
+'@
+$fwRx = 'timed out \(no answer from the warm guard'
+$fw = foreach ($c in @(@('hang', '3000', '60000'), @('drop', '120000', '1000'))) { $fp = Start-Process node -ArgumentList $fake, "`"$kw`"", $c[0] -PassThru -NoNewWindow; Start-Sleep -Milliseconds 800
+  $env:KIT_GUARD_TIMEOUT_MS = $c[1]; $env:KIT_PARAM_GUARD_PLAINMS = $c[2]; $fo = @($ins[0] | node $gc 2>&1); $frc = $LASTEXITCODE
+  $fe = "$($fo | Where-Object { $_ -is [Management.Automation.ErrorRecord] })"; $fs = ($fo | Where-Object { $_ -isnot [Management.Automation.ErrorRecord] }) -join ''
+  $fk = if ($fe -match $fwRx) { 'warm' } elseif ((& $nz $fs) -eq $plain[0]) { 'plain' } else { "$fs $fe" }; "$($c[0]):$($frc):$fk"
+  Remove-Item Env:KIT_GUARD_TIMEOUT_MS, Env:KIT_PARAM_GUARD_PLAINMS; Stop-Process -Id $fp.Id -ErrorAction SilentlyContinue }
+& $mine | Stop-Process -ErrorAction SilentlyContinue; $fwLog = @(Get-ChildItem (Join-Path $k '.state') -Recurse -Filter guard.jsonl | Get-Content | Where-Object { $_ -match '"event":"timeout".*"path":"warm"' }).Count
+Expect "warm guard: a silent server blocks the call as a warm timeout when the plain path would not fit; a dropped call gets the plain answer ($($fw -join ' ') log $fwLog)" (($fw -join ' ') -eq 'hang:2:warm drop:0:plain' -and $fwLog -eq 1)
 # K67: a guard crash (parse error, non-JSON stdout, timeout, no pwsh) blocks the call (exit 2) and logs it; KIT_GUARD_BYPASS=1 lets it through
 # crafty.ps1 is a hard link to the source kit: unlink before every write (TEST-WRITE)
 $env:KIT_GUARD_WARM = '0'; $ok0 = [IO.File]::ReadAllText($D); $put = { param($t) Remove-Item -LiteralPath $D; [IO.File]::WriteAllText($D, $t) }

@@ -2,10 +2,11 @@
 // (~0.1 s, no pwsh start); no server, busy, a reload or any error -> this call runs crafty.ps1 guard as before (same answer),
 // and a server is started for the next call. Usage: node <kit>/skills/crafty/guard_client.mjs < hook input. Exit codes: the guard's
 // (0 its answer · 2 blocked); a guard crash (any other exit, non-JSON stdout, no pwsh, node error) = 2, fail-closed (K67), logged as
-// guard event crash; no answer before the hook timeout = blocked (retry the call; a warm server answers), logged as event timeout. KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only.
+// guard event crash; no answer before the hook timeout = blocked (retry the call; a warm server answers), logged as event timeout
+// (path warm | plain). A queued call waits for the server unless a cold pwsh (guard.plainMs) still fits. KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only.
 // Not caught here: node missing or this file broken (the hook exits 1 / 127: pre-commit runs node --check on it).
 // KIT_GUARD_WARM=0: always the plain pwsh path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
-// Sections: L26 crash · L58 plain · L98 warm · L117 context · L197 idle
+// Sections: L29 crash · L67 plain · L109 warm · L132 context · L212 idle
 import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { appendFileSync, closeSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, unlinkSync } from 'node:fs'
@@ -13,9 +14,11 @@ import { tmpdir } from 'node:os'
 import net from 'node:net'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { kitParam } from './kit-config.mjs'
+import { kitConfig, kitParam } from './kit-config.mjs'
 
 const t0 = Date.now(), here = dirname(fileURLToPath(import.meta.url)), kit = resolve(here, '..', '..')
+// every path ends before settings.json's PreToolUse hook timeout (30 s; at it Claude Code lets the call through unlogged)
+const due = t0 + (Number(process.env.KIT_GUARD_TIMEOUT_MS) || 29300), left = () => due - Date.now()
 const name = 'kit-guard-' + createHash('sha1').update(kit.toLowerCase()).digest('hex').slice(0, 12).toUpperCase()
 const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\${name}` : join(tmpdir(), `CoreFxPipe_${name}`)   // arch-ok: .NET's own pipe path on Unix (NamedPipeServerStream)
 let dying = false
@@ -25,18 +28,24 @@ const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(CL
 
 // ---- crash: block (exit 2, the reason to the agent) or, under KIT_GUARD_BYPASS=1, allow; both logged for supervise
 // guard.jsonl in Write-KitLog's line shape (pwsh is broken, absent or not asked here); a write error never blocks
-function guardLog() {
+function guardLog(stream = 'guard') {
   const map = JSON.parse(readFileSync(join(here, 'kit.example.json'), 'utf8'))._paths, d = new Date(), p = (n) => `${n}`.padStart(2, '0')
-  return join(kit, map.stateDir, map.durable.audit, `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, 'guard.jsonl')
+  return join(kit, map.stateDir, map.durable.audit, `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, `${stream}.jsonl`)
 }
-function logLine(fields) {
+function logLine(fields, stream) {
   try {
-    const d = new Date(), p = (n) => `${n}`.padStart(2, '0'), off = -d.getTimezoneOffset(), file = guardLog()
+    const d = new Date(), p = (n) => `${n}`.padStart(2, '0'), off = -d.getTimezoneOffset(), file = guardLog(stream)
     const at = new Date(d.getTime() + off * 60000).toISOString().slice(0, -1) + (off < 0 ? '-' : '+') + p(Math.floor(Math.abs(off) / 60)) + ':' + p(Math.abs(off) % 60)   // local, as Write-KitLog
     mkdirSync(dirname(file), { recursive: true }); appendFileSync(file, JSON.stringify({ at, run: process.env.KIT_RUN || '', agent: process.env.KIT_AGENT || '', script: 'guard_client.mjs', verb: 'guard', ...fields }) + '\n')
   } catch { }
 }
-function crashed(rc, err, event = 'crash') {
+// kitbag.py param_obs's line (lib.ps1 Add-KitParamObs): learned keys only, none under params.learning off; never throws
+function paramObs(key, v, r) {
+  try { if (`${kitConfig(kit).params?.learning ?? 'on'}` === 'off') return
+    const sp = `${JSON.parse(readFileSync(join(kit, 'skills', 'bossy', 'params.registry.json'), 'utf8')).params[key] || 'config'}`; if (/^config\b/.test(sp)) return
+    logLine({ event: 'obs', key, ctx: '', v: Math.round(v), r, d: Number((/\bdefault=([\d.]+)/.exec(sp) || [])[1]) || 0, w: 1 }, 'params') } catch { }
+}
+function crashed(rc, err, event = 'crash', path = 'plain') {
   if (dying) process.exit(2); dying = true   // an error in here: still blocked, never a loop
   let inp = ''; try { inp = `${input}` } catch { }   // unset when stdin itself failed
   let key = inp; try { const j = JSON.parse(inp); key = JSON.stringify([j.tool_name, j.tool_input, j.cwd]) } catch { }   // the call, not its per-call ids
@@ -46,7 +55,7 @@ function crashed(rc, err, event = 'crash') {
   let tool = '', session = '', bypass = process.env.KIT_GUARD_BYPASS === '1'
   try { const j = JSON.parse(inp); tool = `${j.tool_name || ''}`; session = `${j.session_id || ''}` } catch { }
   if (event === 'timeout') { let seen = ''; try { seen = readFileSync(guardLog(), 'utf8') } catch { }; if (seen.split(`"in":"${h}"`).length > 2) { event = 'crash'; bypass = process.env.KIT_GUARD_BYPASS === '1' } }   // the same input slow a third time: a hang, not load (a retry slow once more is load)
-  logLine({ event, session, tool, in: h, rc, letThrough: bypass, why })
+  logLine({ event, session, tool, in: h, rc, letThrough: bypass, why, path })   // path: plain (a cold pwsh) or warm (the server's queue)
   const what = event === 'timeout' ? `kit guard timed out (${why})` : `kit guard crashed (rc ${rc}${why ? `: ${why}` : ''})`
   if (bypass) { process.stdout.write(JSON.stringify({ systemMessage: `${what}; KIT_GUARD_BYPASS=1 let this call through unguarded` }) + '\n'); process.exit(0) }
   if (event === 'timeout') { process.stderr.write(`${what}: this call did not run (fail-safe, the machine is loaded): run the same call again, the warm guard answers in ~0.1 s.
@@ -82,17 +91,19 @@ function plain(start) {
       }
     } catch { }
   }
-  // ends before the hook's 10 s (Claude Code would let the call through unlogged); slow is not a crash: a loaded machine blocks this call once (retry), logged
-  const ms = Number(process.env.KIT_GUARD_TIMEOUT_MS) || Math.max(1500, 9300 - (Date.now() - t0))
+  // ends before the hook timeout; slow is not a crash: a loaded machine blocks this call once (retry), logged
+  const ms = Number(process.env.KIT_GUARD_TIMEOUT_MS) || Math.max(1500, left()), p0 = Date.now()
   const r = spawnSync('pwsh', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', join(here, 'crafty.ps1'), 'guard'], { input, encoding: 'utf8', windowsHide: true, timeout: ms, killSignal: 'SIGKILL' })
+  const slow = r.error && r.error.code === 'ETIMEDOUT'
+  if (slow || r.status === 0 || r.status === 2) paramObs('guard.plainMs', Date.now() - p0, slow ? 'timeout' : 'ok')   // a fast crash says nothing about its time
   const end = () => {
-    if (r.error && r.error.code === 'ETIMEDOUT') return crashed('timeout', `no answer in ${ms} ms`, 'timeout')
+    if (slow) return crashed('timeout', `no answer in ${ms} ms`, 'timeout')
     if (r.error || (r.status !== 0 && r.status !== 2) || (r.status === 0 && !answer(r.stdout))) return crashed(r.error ? r.error.code || 'spawn' : r.status ?? r.signal, r.error ? r.error.message : r.stderr || r.stdout)
     process.stdout.write(r.stdout || ''); process.stderr.write(r.stderr || ''); process.exit(r.status)
   }
-  // the starter dies with this process: it gets what is left of the hook's 10 s since node started (a fixed 3 s killed it under
+  // the starter dies with this process: it gets what is left of the hook timeout since node started (a fixed 3 s killed it under
   // load: no server ever, K96)
-  if (starter && starter.exitCode === null) { starter.on('exit', end); setTimeout(end, Math.max(0, (Number(process.env.KIT_GUARD_TIMEOUT_MS) || 8500) - process.uptime() * 1000)) } else end()
+  if (starter && starter.exitCode === null) { starter.on('exit', end); setTimeout(end, Math.max(0, left() - 800)) } else end()
 }
 
 // ---- warm: ask the guard_server.ps1 pipe; busy, absent or odd -> the plain path
@@ -100,8 +111,12 @@ function ask(tries) {
   let buf = '', done = false
   const c = net.connect(pipe)
   const fail = (noServer) => { if (done) return; done = true; c.destroy(); if (tries > 0) setTimeout(() => ask(tries - 1), param('guard.clientRetryMs')); else plain(noServer) }   // busy or between two calls: retry
-  c.setTimeout(5000, () => { if (!done) { done = true; c.destroy(); plain(false) } })   // a slow server: this call the plain way (hook timeout 10 s)
+  // a slow or queued server: the plain way only while a cold pwsh (guard.plainMs, learned) still fits before the hook timeout; past
+  // that the server is the only answer in time (supervise ACT 2026-12-02: a fixed 5 s left the plain path ~4.2 s, 4.1-4.4 s timeouts)
+  const pm = param('guard.plainMs'), fits = left() - pm > 1000
+  c.setTimeout(Math.max(1, fits ? left() - pm : left()), () => { if (done) return; done = true; c.destroy(); if (fits) plain(false); else crashed('timeout', `no answer from the warm guard in ${Date.now() - t0} ms`, 'timeout', 'warm') })
   c.on('error', (e) => fail(e.code === 'ENOENT'))   // still no server after the retries: start one
+  c.on('close', () => fail(true))   // the server ended with this call queued (kit changed, a failed request): retry, then plain + a new server
   c.on('connect', () => c.write(JSON.stringify({ env, input }) + '\n'))
   c.on('data', (d) => {
     buf += d; const nl = buf.indexOf('\n'); if (nl < 0) return
