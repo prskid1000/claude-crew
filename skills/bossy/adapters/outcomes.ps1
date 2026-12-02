@@ -9,8 +9,8 @@ Usage: & <kit>/skills/bossy/bossy.ps1 tidy prep · decide rules [-Propose] [-App
 Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/board/*.json, .state/decisions.jsonl. Outputs: outcomes.jsonl,
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
-Sections: L16 outcomes · L128 summary · L298 patterns · L335 rules · L476 retro due · L487 tidy · L610 collisions ·
-  L628 decisions · L678 run end · L737 decision loops · L886 params · L924 ci tasks
+Sections: L16 outcomes · L128 summary · L298 patterns · L335 rules · L478 retro due · L489 tidy · L612 collisions ·
+  L630 decisions · L680 run end · L739 decision loops · L888 params · L926 ci tasks
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -384,21 +384,23 @@ function Get-KitAskGap([string]$Kind, [string]$Context, [string]$Question, $Opts
   Get-KitEnvBlameGap "$Context $Question $OptionText" $Diagnostic $Dir
 }
 # a pending ask matching an approved, auto rule -> answered by it (decide ask); $null = ask the owner.
-# -Rule <id> (the agent's hint) names the rule: no word match, the same never-auto limits. Else the rule matches when its gate equals the ask's
+# -Rule <id> (the agent's hint) names the rule: half its words match (none with the rule's own -Gate and its pick), the same never-auto limits. Else the rule matches when its gate equals the ask's
 # or the ask has none, and the ask holds >= decide.ruleMatch of the rule's words (overlap) or >= 0.8 of them (a "Today: ..." context adds words).
 # Option: the rule's `pick` regex on an option's head (its label up to " - ", an em dash, ";"), else the rule's answer words (same choice).
 function Get-KitStandingRuleAnswer($Ask, [string]$RuleId = '', [string]$Context = '') {
   if ($Ask.kind -ne 'decision' -or $Ask.item -eq 'standing-rules' -or (Test-KitRuleSensitive "$($Ask.gate)" "$($Ask.question) $Context")) { return }
   $me = Get-KitPersonId; $auto = @(Read-KitStandingRules | Where-Object { $_.status -eq 'approved' -and $_.auto -and (-not $_.person -or "$($_.person)" -eq $me) -and -not (Test-KitRuleSensitive "$($_.gate)" "$($_.question)") })   # another person's rule never answers here
   if ($RuleId -and -not @($auto | Where-Object id -eq $RuleId).Count) { Write-Warning "-Rule $RuleId is no approved auto rule (decide rules lists them; guidance rules are never auto-answered)"; return }
-  # a hint picks the rule and lowers the bar to half its words; it never skips the match. A negation the rule's question lacks: no match
+  # a hint picks the rule and lowers the bar to half its words. A negation the rule's question lacks: no match
   $aw = Get-KitTopicWords $Ask.question; $min = Get-KitParam 'decide.ruleMatch'; $neg = '(?i)\b(not|never|stop|don.?t|no longer)\b'
   $best = @($auto | Where-Object { (-not $RuleId -or $_.id -eq $RuleId) -and (-not "$($Ask.gate)" -or "$($_.gate)" -eq "$($Ask.gate)") } | ForEach-Object {
       $rw = ConvertTo-KitWordSet $_.words; $in = @($rw | Where-Object { $aw.Contains($_) }).Count; $cov = if ($rw.Count -ge 5) { $in / $rw.Count } else { 0 }; $ov = Get-KitOverlap $rw $aw
       $ng = "$($Ask.question)" -match $neg -and "$($_.question)" -notmatch $neg; if ($ng) { $cov = 0; $ov = 0 }
-      # named by -Rule with its pick and options to pick from (dec-waive-local-26..35, 2026-12-02): the id and the pick decide, not the wording
-      [pscustomobject]@{ r = $_; s = [math]::Max($ov, $cov); ok = $(if ($RuleId) { $cov -ge 0.5 -or $ov -ge $min -or ("$($_.pick)" -and -not $ng -and @($Ask.options | Where-Object { $_ }).Count) } else { $false }) } } | Where-Object { $_.s -ge $min -or $_.ok } | Sort-Object { -$_.s } | Select-Object -First 1)
-  if (-not $best.Count) { if ($RuleId) { Write-Warning "-Rule ${RuleId}: the question shares too few words with the rule's (decide rules shows it); asking the owner" }; return }
+      # named by -Rule, the ask's -Gate = the rule's own gate, a pick and options (dec-waive-local-26..35, 2026-12-02): id, gate and pick decide,
+      # not the wording; no gate on either side = the word match stays (an unrelated A/B ask is never answered by a waiver)
+      $sg = "$($_.gate)" -and "$($Ask.gate)" -eq "$($_.gate)"
+      [pscustomobject]@{ r = $_; s = [math]::Max($ov, $cov); ok = $(if ($RuleId) { $cov -ge 0.5 -or $ov -ge $min -or ($sg -and "$($_.pick)" -and -not $ng -and @($Ask.options | Where-Object { $_ }).Count) } else { $false }) } } | Where-Object { $_.s -ge $min -or $_.ok } | Sort-Object { -$_.s } | Select-Object -First 1)
+  if (-not $best.Count) { if ($RuleId) { $rg = "$(@($auto | Where-Object id -eq $RuleId)[0].gate)"; Write-Warning "-Rule ${RuleId}: the question shares too few words with the rule's (decide rules shows it)$(if ($rg -and "$($Ask.gate)" -ne $rg) { "; an ask of its gate passes -Gate $rg" }); asking the owner" }; return }
   $r = $best[0].r
   $rw = Get-KitChoiceWords $r.answer; $opts = @($Ask.options | Where-Object { $_ })
   if (-not $opts.Count) { return "$($r.answer) (standing rule $($r.id))", $r.id }

@@ -56,7 +56,7 @@ $D = '<kit>/skills/crafty/crafty.ps1'; $O = '<kit>/skills/bossy/bossy.ps1'; $L =
   <run> -Agent <id> -Item <item> -Question "<q>" -Options "A: <label> — <why>","B: .." -Recommend <A|B> -Contracts
   <brief>.contracts.md` (`-Fyi`: no wait), stop THAT item (`needsDecision`), go on. Answer: contracts file (`decide wait
   -Id <id>`); finish from it. NO-WORD (`decide check`) = no answer: wait or build only the brief text, never an open
-  option. A standing rule fits (`decide rules`)? `-Rule <id>` answers it, logged.
+  option. A standing rule fits (`decide rules`)? `-Rule <id> -Gate <its [gate]>` answers it, logged.
 - D2. **ENV-FIX**: a local-env fix only the coordinator may do (`up`/`down`/`refresh`/`drop`, shared DB repair): `& $O decide ask
   -Kind envfix -Run <run> -Agent <id> -Item <item> -Question "<the fix>"`, stop THAT item (`needsEnvFix`), continue the others.
   `localTest` BLOCKED only for an owner decision or a remote-only dependency (`blockedKind`, `blockedReason`).

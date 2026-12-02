@@ -187,8 +187,9 @@ $lyr = { param($b, $f, $v) git -C $sc checkout -q -b $b main; $v | Set-Content "
 $shO = & $lyr 'feat-open' 'o.txt' 'o'; $shM = & $lyr 'feat-merged' 'm.txt' 'm'; $shC = & $lyr 'feat-conf' 'a.txt' 'mine'
 $lw = Join-Path $sw2 'lane-shop-falcon-sc'; git -C $sc worktree add -q -b lane/shop-falcon $lw main 2>$null; git -C $lw branch -q --set-upstream-to=origin/main 2>$null
 git -C $sc merge -q --no-ff -m 'merge m' feat-merged 2>$null; 'a2' | Set-Content "$sc/n.txt"; Save-GitRepo $sc next; git -C $sc push -q origin main 2>$null
-Set-JsonFile (Join-Path $syKit 'skills/crafty/kit.local.json') @{ worktreeRoots = @($sw2); repos = @(@{ name = 'sc'; checkout = $sc; target = 'main' }); localEnv = @{ envs = @{ shop = @{ services = @(@{ name = 'api'; repo = 'sc'; port = 18711 }) } } } }
-$syo = & { . $syL help 6>$null *> $null; $null = Assert-TestPath $sc; $null = Assert-TestPath $lw; $sf = Join-Path (Get-KitPath localenv -Create) 'shop.json'
+Set-JsonFile (Join-Path $syKit 'skills/crafty/kit.local.json') @{ worktreeRoots = @($sw2); repos = @(@{ name = 'sc'; checkout = $sc; target = 'main' }); localEnv = @{ envs = @{ shop = @{ services = @(@{ name = 'api'; repo = 'sc'; port = 18711; prepare = "git config --file `"$sq2/prep-ok.cfg`" x.ok" }) } } } }
+$pOk = "$sq2/prep-ok.cfg"; "[x]`n ok = 1" | Set-Content $pOk   # the prepare passes while this file holds x.ok
+$syo =& { . $syL help 6>$null *> $null; $null = Assert-TestPath $sc; $null = Assert-TestPath $lw; $sf = Join-Path (Get-KitPath localenv -Create) 'shop.json'
   Set-JsonFile $sf @{ release = @{ n = 1; repos = @{ sc = @{ layers = @(@{ branch = 'feat-open'; sha = $shO; agent = 'a1' }, @{ branch = 'feat-merged'; sha = $shM; agent = 'a2' }) } } } }
   $o1 = @(Invoke-LocalEnv lanes -Sync 6>$null); $st1 = Get-Content $sf -Raw | ConvertFrom-Json; $h1 = "$(git -C $lw rev-parse HEAD)".Trim()
   $anc = { param($x) git -C $lw merge-base --is-ancestor $x HEAD; -not $LASTEXITCODE }
@@ -212,9 +213,19 @@ $syo = & { . $syL help 6>$null *> $null; $null = Assert-TestPath $sc; $null = As
   $o5 = @(Invoke-LocalEnv lanes -Sync -DryRun 6>$null); [IO.File]::WriteAllText($sf, $sqSt)
   $rbOk = @($o5 -match '^plan \[shop\] sc: origin/main \+ 1 layer\(s\); drop feat-rb \(merged into main \(MR 8988\)\)$').Count -eq 1
   $sqOk = $rbOk -and @($o3 -match '^plan \[shop\] sc: origin/main \+ 0 layer\(s\); drop feat-sq \(merged into main \(MR 8995\)\)').Count -eq 1 -and @($o4 -match '^synced \[shop\] sc: .*dropped feat-sq \(merged into main \(MR 8995\)\)').Count -eq 1 -and -not @($st4.release.repos.sc.layers).Count -and "$(git -C $lw rev-parse HEAD)".Trim() -eq "$(git -C $sc rev-parse main)".Trim()
+  # revy-2 R2-R3: the key holds the recorded layer sha (what Sync-Repo merges) and the prepare commands; a failed prepare stores no key
+  $shT = & $lyr 'feat-two' 't.txt' 't'; $stT = Get-Content $sf -Raw | ConvertFrom-Json -AsHashtable; $stT.release.repos.sc.layers = @(@{ branch = 'feat-two'; sha = $shT; agent = 'a7' }); Set-JsonFile $sf $stT
+  $o6 = @(Invoke-LocalEnv lanes -Sync 6>$null) + @(Invoke-LocalEnv lanes -Sync 6>$null)
+  git -C $sc checkout -q feat-two; 't2' | Set-Content "$sc/t.txt"; Save-GitRepo $sc 'two more'; $shT2 = "$(git -C $sc rev-parse HEAD)".Trim(); git -C $sc checkout -q main
+  $stT = Get-Content $sf -Raw | ConvertFrom-Json -AsHashtable; $stT.release.repos.sc.layers[0].sha = $shT2; Set-JsonFile $sf $stT
+  $o7 = @(Invoke-LocalEnv lanes -Sync 6>$null); $shaOk = @($o6 -match '^synced ').Count -eq 1 -and @($o6 -match '^same ').Count -eq 1 -and @($o7 -match '^synced ').Count -eq 1 -and (& $anc $shT2)
+  Remove-Item $pOk; 'p' | Set-Content "$sc/p.txt"; Save-GitRepo $sc base2; git -C $sc push -q origin main 2>$null
+  $o8 = @(Invoke-LocalEnv lanes -Sync 6>$null 3>$null) + @(Invoke-LocalEnv lanes -Sync 6>$null 3>$null); "[x]`n ok = 1" | Set-Content $pOk
+  $o9 = @(Invoke-LocalEnv lanes -Sync 6>$null) + @(Invoke-LocalEnv lanes -Sync 6>$null)
+  $prOk = @($o8 -match '^synced ').Count -eq 2 -and @($o9 -match '^synced ').Count -eq 1 -and @($o9 -match '^same ').Count -eq 1 -and (Get-KitLaneSyncKey $lw main @() 'a') -ne (Get-KitLaneSyncKey $lw main @() 'b')
   $rx1 = '^synced \[shop\] sc: .*1 layer\(s\) re-merged; dropped feat-merged \(merged into main'; $rx2 = '^kept \[shop\] sc: layer feat-conf conflicts'
-  "$($ok -and $ljOut -and $sqOk)|$(@($st1.release.repos.sc.layers.branch) -join ',')|$(@($lj)[0].behind)/$(@($lj)[0].merges)|$(@($o1 -match $rx1).Count)|$(@($o2 -match $rx2).Count)|$($h2 -eq $h1)|$same" }
-Expect "lanes -Sync: idle lane rebuilt on origin/main + its open layer, the merged one dropped, no upstream, behind 0; a conflicting layer leaves the lane as it was, and is not retried (no git write) until its base or layer moves ($syo)" ($syo -eq 'True|feat-open|0/1|1|1|True|True')
+  "$($ok -and $ljOut -and $sqOk)|$(@($st1.release.repos.sc.layers.branch) -join ',')|$(@($lj)[0].behind)/$(@($lj)[0].merges)|$(@($o1 -match $rx1).Count)|$(@($o2 -match $rx2).Count)|$($h2 -eq $h1)|$same|$shaOk|$prOk" }
+Expect "lanes -Sync: idle lane rebuilt on origin/main + its open layer, the merged one dropped, no upstream, behind 0; a conflicting layer leaves the lane as it was, and is not retried (no git write) until its base or layer moves; a new recorded layer sha syncs again; a failed prepare is retried each sweep until it passes ($syo)" ($syo -eq 'True|feat-open|0/1|1|1|True|True|True|True')
 Remove-TestKit $syKit
 # K2X: the sync scratch (a.txt, m-z.txt) stays under the test home, never at a drive root
 $leNew = @(foreach ($dr in $script:rootsAt.Keys) { Get-ChildItem -LiteralPath $dr -Force -Name -ErrorAction SilentlyContinue | Where-Object { $_ -notin $script:rootsAt[$dr] -and $_ -in 'a.txt', 'm.txt', 'n.txt', 'o.txt', 'r.txt', 'x.txt', 'z.txt' } })
