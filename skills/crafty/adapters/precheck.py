@@ -294,7 +294,7 @@ LOG_CALL = re.compile(r'\b(?:log|logger|LOG|LOGGER|Log|console|Timber)\s*\.\s*(?
 CHANGELOG = re.compile(r'(?i)(^|/)(changelog|liquibase|migrations?|flyway)(/|[._-])')
 
 
-SECTION_MAP = re.compile(r'\W*(?:Sections:|L\d+ [\w-]+ (?:·|$))')
+SECTION_MAP = re.compile(r'\W*(?:Sections:|L\d+ [^·\n]+? ·)')   # a map line has · separators; a plain comment naming a line id still counts
 
 
 def id_comments(diff, rx):
@@ -754,8 +754,8 @@ def selftest():
            'diff --git a/notes.md b/notes.md\n--- a/notes.md\n+++ b/notes.md\n@@ -1 +1 @@\n+RP-022 done\n')
     hits = id_comments(idd, re.compile(r'\b(?:[A-Z]{2,4}-\d{2,}|CU-\w+)\b'))
     ex(f'ID-COMMENT: full-line, trailing // and -- comments hit; strings, an #include, a plain comment and a doc file do not ({hits})', hits == [('A.java', 'RP-022'), ('A.java', 'CU-86abc'), ('A.java', 'RP-026')] and 'ID-COMMENT' in codes({**good, 'idHits': hits}))
-    smd = 'diff --git a/w.js b/w.js\n--- a/w.js\n+++ b/w.js\n@@ -1 +1,3 @@\n+// Sections: L16 args · L78 record-args ·\n+//   L358 verify · L729 learn\n+// see L16\n'
-    ex('ID-COMMENT: a generated Sections: map and its continuation line are no ids; another comment still hits', id_comments(smd, re.compile(r'\b[A-Z]\d{2}\b')) == [('w.js', 'L16')])
+    smd = 'diff --git a/w.js b/w.js\n--- a/w.js\n+++ b/w.js\n@@ -1 +1,3 @@\n+// Sections: L16 args · L78 record-args ·\n+//   L358 verify · L729 learn\n+#   L53 track lines · L536 task ids\n+// see L16\n+// L17 fix the crash\n'
+    ex('ID-COMMENT: a generated Sections: map and its continuation line are no ids; other comments still hit', id_comments(smd, re.compile(r'\b[A-Z]\d{2}\b')) == [('w.js', 'L16'), ('w.js', 'L17')])
     lgd = ('diff --git a/A.java b/A.java\n--- a/A.java\n+++ b/A.java\n@@ -1 +1,2 @@\n+log.info("retry for RP-030");\n+String v = "RP-032";\n'
            'diff --git a/db/changelog/c.xml b/db/changelog/c.xml\n--- a/db/changelog/c.xml\n+++ b/db/changelog/c.xml\n@@ -1 +1 @@\n+<changeSet id="RP-031-col" author="a">\n')
     lgh = id_comments(lgd, re.compile(r'\b[A-Z]{2,4}-\d{2,}\b'))
