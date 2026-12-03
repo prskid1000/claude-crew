@@ -1,0 +1,91 @@
+#Requires -Version 7
+<#
+orphans.ps1: ORPHAN WORK in bossy.ps1 supervise and health (dot-sourced by bossy.ps1 from skills/bossy/adapters/; owner 2026-12-03
+"it could happen with any agent, how kit missed it?"): work a gone agent left only on disk is rescued by the script, no model needed.
+- A kit worktree (never the main clone) with dirty files or unpushed commits, no live board row (beat within idle.graceMinutes)
+  claiming it, running its run or named for its branch, untouched idle.graceMinutes: recorded in <state>/orphans/<name>.json
+  (files, what was done, the relaunch prompt); untouched supervise.stuckMinutes too: supervise -AutoFix commits it as WIP (hooks
+  run; refused: a patch in <state>/wip-patches) and pushes it to its own origin branch (never the kit branch).
+- An origin kit/* branch with commits not on the kit branch, no worktree, no live row, its last commit idle.graceMinutes old: ACT.
+- Never committed: secret-named untracked files; a merge, cherry-pick or rebase in progress (record only). Paused rows and rows
+  whose process lives count as live. A kit/* branch of another author (shared origin) is not this person's.
+- A record stays an ACT ORPHAN (and a SessionStart health line, bossy E13) until its branch is on the kit branch or gone.
+Usage: dot-sourced by bossy.ps1; supervise runs Get-KitSuperviseFlagsOrphans, health Get-KitHealthLinesOrphans.
+Exit codes: none (functions only).
+Sections: L17 orphans
+#>
+# ---- orphans: find, rescue, record, flag
+function Get-KitOrphanBase([string]$Kit) {
+  $kb = "$(Get-KitSetting 'kitBranch' '')".Trim(); if (-not $kb) { $kb = "$(git -C $Kit symbolic-ref -q --short refs/remotes/origin/HEAD 2>$null)".Trim() -replace '^origin/' }
+  if ($kb) { $kb } else { 'main' }
+}
+# a live board row claims the worktree or runs the run its folder or branch names
+function Test-KitOrphanLive([string]$Path, [string]$Branch, $Rows) {
+  $full = { param($x) try { [IO.Path]::GetFullPath("$x").TrimEnd('\', '/').ToLower() } catch { "$x".ToLower() } }
+  $p = if ($Path) { & $full $Path }; $names = @($(if ($Path) { (Split-Path $Path -Leaf) -replace '-?\.claude$' }), ($Branch -replace '^kit/') | Where-Object { $_ })
+  [bool]@($Rows | Where-Object { "$($_.run)" -in $names -or ($p -and @(Split-KitList $_.worktrees | Where-Object { (& $full $_) -eq $p }).Count) }).Count
+}
+function Get-KitOrphanWork([datetime]$Now = (Get-Date), [switch]$AutoFix, [string]$Kit = $KitConf.Kit, $Board = $null, [double]$GraceMin = (Get-KitSetting 'idle.graceMinutes' 10), [double]$RescueMin = [math]::Max($GraceMin, [double](Get-KitParam 'supervise.stuckMinutes'))) {
+  $base = Get-KitOrphanBase $Kit; $mainP = [IO.Path]::GetFullPath($Kit).TrimEnd('\', '/').ToLower()
+  $rows = @(@(if ($null -ne $Board) { $Board } else { Read-KitJsonFiles (Get-KitPath board) }) | Where-Object { $_.paused -or ($_.status -ne 'left' -and ((($_.holderPid -or $_.pid) -and (Test-KitHolder $_) -eq $true) -or ($_.beat -and ($Now - [datetime]$_.beat).TotalMinutes -lt $GraceMin))) })   # paused: it resumes; a live process mid-call
+  $wts = [Collections.Generic.List[hashtable]]::new()
+  foreach ($l in @(git -C $Kit worktree list --porcelain 2>$null)) { if ($l -like 'worktree *') { $wts.Add(@{ path = $l.Substring(9); branch = '' }) } elseif ($l -like 'branch refs/heads/*' -and $wts.Count) { $wts[-1].branch = $l.Substring(18) } }
+  $seen = @{}
+  foreach ($w in $wts) {
+    $p = $w.path; $b = $w.branch; if ($b) { $seen[$b] = 1 }
+    if ([IO.Path]::GetFullPath($p).TrimEnd('\', '/').ToLower() -eq $mainP -or -not (Test-Path -LiteralPath $p) -or -not $b -or $b -eq $base) { continue }
+    $dirty = @(git -C $p status --porcelain -uall 2>$null | Where-Object { $_ })
+    $up = if (git -C $Kit rev-parse -q --verify "refs/remotes/origin/$b" 2>$null) { "origin/$b" } else { "origin/$base" }
+    $ahead = [int]"$(git -C $p rev-list --count "$up..HEAD" 2>$null)"
+    if ((-not $dirty.Count -and -not $ahead) -or (Test-KitOrphanLive $p $b $rows)) { continue }
+    $ts = @(@("$(if ($ahead) { git -C $p log -1 --format=%cI 2>$null })" | Where-Object { $_ } | ForEach-Object { [datetime]$_ }) + @($dirty | ForEach-Object { (Get-Item -LiteralPath (Join-Path $p (($_.Substring(3).Trim('"') -split ' -> ')[-1])) -ErrorAction SilentlyContinue).LastWriteTime } | Where-Object { $_ }))
+    $min = if ($ts.Count) { [int]($Now - ($ts | Sort-Object -Descending)[0]).TotalMinutes } else { [int]$GraceMin }; if ($min -lt $GraceMin) { continue }
+    $said = "$($dirty.Count) uncommitted file(s), $ahead unpushed commit(s)"; $fix = $AutoFix -and $ts.Count -and $min -ge $RescueMin; $pf = ''
+    # never committed: a secret-named untracked file (it stays, named); a merge or cherry-pick in progress: record only
+    $sec = @($dirty | Where-Object { $_.StartsWith('??') -and (Split-Path ($_.Substring(3).Trim('"')) -Leaf) -match '\.(pem|key|p12|pfx|jks|keystore)$|^\.env(\.|$)|^id_(rsa|ed25519|ecdsa)$|(?i)secret|credential|token' })
+    $gd = "$(git -C $p rev-parse --absolute-git-dir 2>$null)".Trim(); $add = @($dirty | Where-Object { $_ -notin $sec } | ForEach-Object { ($_.Substring(3).Trim('"') -split ' -> ')[-1] })
+    if (@($dirty | Where-Object { $_.Substring(0, 2) -match 'U|AA|DD' }).Count -or ($gd -and @('MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REBASE_HEAD' | Where-Object { Test-Path -LiteralPath (Join-Path $gd $_) }).Count)) { $fix = $false; $said += '; mid-merge: record only' }
+    if ($sec.Count) { $said += "; kept untracked $(@($sec | ForEach-Object { $_.Substring(3) }) -join ', ') (secret-named)" }
+    if ($fix) {
+      if ($add.Count) { $null = git -C $p add -A -- @add 2>&1; $cev = if (Get-Command Set-KitCommitEnv -ErrorAction SilentlyContinue) { Set-KitCommitEnv }
+        $co = @(git -C $p commit -q -m "wip(orphan): $b rescued by supervise ($($add.Count) file(s), idle $min min)" 2>&1); $rc = $LASTEXITCODE; if ($cev) { Restore-KitCommitEnv $cev }
+        if ($rc) { $pf = Join-Path (Get-KitPath wip-patches -Create) "$($b -replace '[^\w.-]', '_')~orphan.patch"; git -C $p diff --cached --binary --output="$pf" 2>$null; git -C $p reset -q 2>$null; $said = "WIP commit refused (exit $rc), patch $pf" } else { $ahead++ } }
+      if ($ahead) { $po = @(git -C $p push -q origin "HEAD:refs/heads/$b" 2>&1); $said = if ($LASTEXITCODE) { "$said; push refused: $("$($po | Select-Object -Last 1)".Trim())" } else { "$said; WIP pushed to origin/$b" } }
+    }
+    Save-KitOrphan ([ordered]@{ name = Split-Path $p -Leaf; kind = 'kit worktree'; path = $p; branch = $b; files = @($dirty | ForEach-Object { $_.Substring(3) }); idleMin = $min; done = $said; rescued = [bool]$fix; patch = $pf
+      relaunch = "Agent kitty: Kind recover. Orphan $(Split-Path $p -Leaf): branch $b ($p): $said. Compare with origin/$base, then land, fold or drop it with the reason; remove its worktree and branch." }) | Out-Null
+  }
+  $me = "$(git -C $Kit config user.email 2>$null)".Trim()   # a shared kit origin: only this person's branches
+  foreach ($r in @(git -C $Kit for-each-ref --format='%(refname:short) %(committerdate:iso-strict) %(authoremail)' refs/remotes/origin/kit/ 2>$null)) {
+    $rb, $rt, $ra = "$r" -split ' ', 3; $b = $rb -replace '^origin/'; if ($seen[$b] -or ($me -and $ra.Trim('<', '>') -ne $me) -or (Test-KitOrphanLive '' $b $rows)) { continue }
+    $min = [int]($Now - [datetime]$rt).TotalMinutes; $n = [int]"$(git -C $Kit rev-list --count "origin/$base..$rb" 2>$null)"; if (-not $n -or $min -lt $GraceMin) { continue }
+    Save-KitOrphan ([ordered]@{ name = $b -replace '/', '-'; kind = 'kit branch'; path = ''; branch = $b; files = @(); idleMin = $min; done = "$n commit(s) not on $base"; rescued = $false
+      relaunch = "Agent kitty: Kind recover. Orphan branch $rb, $n commit(s) not on origin/$base, idle $([int]($min / 60)) h: land, fold or drop it with the reason, then delete the branch." }) | Out-Null
+  }
+}
+# one record per orphan, kept until its branch lands or goes; returns the file
+function Save-KitOrphan($Rec) {
+  $f = Join-Path (Get-KitPath orphans -Create) "$($Rec.name -replace '[^\w.-]', '_').json"; $old = if (Test-Path -LiteralPath $f) { try { Get-Content -LiteralPath $f -Raw | ConvertFrom-Json } catch { } }
+  $Rec.since = if ($old.since) { "$($old.since)" } else { Get-KitStamp }; Write-KitAtomic $f ($Rec | ConvertTo-Json -Depth 4); $f
+}
+# open records: one with no dirty worktree or patch left and its branch on the kit branch (or gone) is closed (removed)
+function Get-KitOrphanRecords([string]$Kit = $KitConf.Kit) {
+  $base = Get-KitOrphanBase $Kit
+  foreach ($f in @(Get-ChildItem (Get-KitPath orphans) -Filter '*.json' -File -ErrorAction SilentlyContinue)) {
+    $o = try { Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json } catch { continue }; $repo = if ($o.repo) { "$($o.repo)" } else { $Kit }
+    $refs = @("refs/remotes/origin/$($o.branch)", "refs/heads/$($o.branch)" | Where-Object { git -C $repo rev-parse -q --verify $_ 2>$null })
+    $tgt = if ($o.target) { "$($o.target)" } else { $base }
+    $left = ($o.path -and (Test-Path -LiteralPath "$($o.path)") -and @(git -C "$($o.path)" status --porcelain 2>$null).Count) -or ($o.patch -and (Test-Path -LiteralPath "$($o.patch)"))
+    if (-not $left -and (-not $refs.Count -or -not @($refs | Where-Object { [int]"$(git -C $repo rev-list --count "origin/$tgt..$_" 2>$null)" }).Count)) { Remove-Item -LiteralPath $f.FullName -Force; continue }
+    $o | Add-Member -Force NoteProperty file $f.FullName; $o
+  }
+}
+function Get-KitSuperviseFlagsOrphans([switch]$AutoFix, [datetime]$At = (Get-Date), [string]$Kit = $KitConf.Kit, $Board = $null) {
+  if (-not $Kit) { return }
+  Get-KitOrphanWork -Now $At -AutoFix:$AutoFix -Kit $Kit -Board $Board
+  foreach ($o in @(Get-KitOrphanRecords $Kit)) { $age = [int]($At - [datetime]$o.since).TotalMinutes + [int]$o.idleMin
+    [pscustomobject]@{ level = 'ACT'; what = "ORPHAN: $($o.kind) $($o.name) ($($o.branch)), idle $age min: $($o.done)"; kind = 'ORPHAN'; who = "$($o.name)"; age = "$age min"; problem = "$($o.done)"
+      action = "$($o.relaunch) (record $($o.file))" } }
+}
+# SessionStart: a dead session's orphans are seen by the next one
+function Get-KitHealthLinesOrphans([string]$Kit = $KitConf.Kit) { $n = @(Get-KitOrphanRecords $Kit); if ($n.Count) { "ORPHAN WORK: $($n.Count) open ($(@($n | Select-Object -First 4 | ForEach-Object { "$($_.name) $($_.branch)" }) -join ', ')): relaunch each from its record (bossy.ps1 supervise lists the prompts)" } }
