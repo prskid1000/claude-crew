@@ -111,6 +111,8 @@ $tNow = (Get-Date).ToUniversalTime().ToString('o'); $tOld = (Get-Date).AddDays(-
 $tCases = [ordered]@{
   'a live session'    = @('live-sessions', @{ holderPid = $PID })
   'a live board agent' = @('board', @{ agent = 'pid-x'; status = 'active'; beat = $tOld; holderPid = $PID })
+  'paused board'      = @('board', @{ agent = 'pz-x'; status = 'active'; beat = $tOld; paused = $true })
+  'board pid'         = @('board', @{ agent = 'pp-x'; status = 'active'; beat = $tOld; pid = $PID })
   'an open run'       = @('launches', @{ at = $tNow; completed = $false })
   'paused run'        = @('launches', @{ at = $tOld; completed = $false; paused = $true })
   'a deploy watch'    = @('deploys', @{ items = @(@{ status = 'running' }) })
@@ -119,7 +121,7 @@ $tCases = [ordered]@{
 }
 $tPaths = foreach ($tn in $tCases.Keys) { $tc = $tCases[$tn]; $tf = Join-Path (TkPath $k $tc[0] -Create) $(if ($tc[0] -eq 'deploys') { 'schedule-tx.json' } else { 'tx.json' })
   & $J $tc[1] $tf; $tw = python -X utf8 $tpy --plan | ConvertFrom-Json; Remove-Item -LiteralPath $tf
-  "$tn=$(if ($tn -in 'stale beat', 'left row') { -not $tw.live } else { $tw.why -eq $(if ($tn -eq 'paused run') { 'an open run' } else { $tn }) })" }
+  "$tn=$(if ($tn -in 'stale beat', 'left row') { -not $tw.live } else { $tw.why -eq $(if ($tn -eq 'paused run') { 'an open run' } elseif ($tn -in 'paused board', 'board pid') { 'a live board agent' } else { $tn }) })" }
 $env:PYTHONPATH = Split-Path $tpy
 $tFail = python -X utf8 -c 'import tick, types; tick.plan = lambda n: 1 / 0; tick.param = lambda k: 0; tick.kb.plugin = lambda n: types.SimpleNamespace(server_url=lambda: 1, start=lambda wait: 0, stop=lambda: 0); tick.subprocess.run = lambda *a, **b: types.SimpleNamespace(stdout=str(7), returncode=0); print(tick.tick())' 2>&1 | Out-String
 Remove-Item Env:PYTHONPATH; Remove-Item Env:KIT_TICK_CLAUDE
