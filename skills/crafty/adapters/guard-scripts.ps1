@@ -11,7 +11,7 @@
 # Retired 2026-11-27 (0 hits in 30 d, the tool says it): a PowerShell tool command that does not parse, a missing mvnw / gradlew,
 # .state/tracking.json, illegal Java escapes. Each deny names the fix and its class (script-fault <class>). Rule file-dumps: a
 # whole-file cat / type / Get-Content over the Read caps. Rule base-tools: a shell command doing a base tool's job (Read, Write, Edit, Glob, ...).
-# Sections: L15 helpers · L148 edits · L161 commands · L288 reads · L308 base tools
+# Sections: L15 helpers · L149 edits · L162 commands · L291 reads · L311 base tools
 # ---- helpers: bash words, the python shim, Git Bash, parsers
 function Get-KitBashWord([string]$Text, [int]$At) {   # the bash word at $At, quotes removed ($vars kept): @(value, next index); $null = an open quote
   $sb = [Text.StringBuilder]::new(); $i = $At
@@ -107,19 +107,21 @@ function Find-KitPsCaseClash([string]$Text) {   # one variable assigned under tw
 }
 function Get-KitJsonShape($Node, [int]$Depth = 0) {   # one-line shape of parsed JSON: {a, b: [3] of {c, d}} (2 levels, 10 keys each)
   if ($Node -is [Collections.IDictionary]) { $ks = @($Node.Keys | Select-Object -First 10 | ForEach-Object { if ($Depth -lt 1 -and ($Node[$_] -is [Collections.IDictionary] -or $Node[$_] -is [Collections.IList])) { "$_`: $(Get-KitJsonShape $Node[$_] ($Depth + 1))" } else { "$_" } }); return "{$($ks -join ', ')$(if ($Node.Count -gt 10) { ', ...' })}" }
-  if ($Node -is [Collections.IList]) { return "[$($Node.Count)]$(if ($Node.Count) { " of $(if ($Depth -lt 2) { Get-KitJsonShape $Node[0] ($Depth + 1) } else { $Node[0].GetType().Name })" })" }
+  if ($Node -is [Collections.IList]) { return "[$($Node.Count)]$(if ($Node.Count) { " of $(if ($Depth -lt 2) { Get-KitJsonShape $Node[0] ($Depth + 1) } elseif ($null -eq $Node[0]) { 'null' } else { $Node[0].GetType().Name })" })" }
   if ($null -eq $Node) { 'null' } else { $Node.GetType().Name.ToLower() }
 }
-function Get-KitJsonKeys($Node, [Collections.Generic.HashSet[string]]$Into) {   # every key of parsed JSON at any depth (stops at 50000)
-  $stack = [Collections.Generic.Stack[object]]::new(); $stack.Push($Node)
-  while ($stack.Count -and $Into.Count -lt 50000) { $n = $stack.Pop()
-    if ($n -is [Collections.IDictionary]) { foreach ($k in $n.Keys) { [void]$Into.Add("$k"); $stack.Push($n[$k]) } } elseif ($n -is [Collections.IList]) { foreach ($x in $n) { $stack.Push($x) } } }
+function Get-KitJsonKeys($Node, [Collections.Generic.HashSet[string]]$Want) {   # the wanted keys found nowhere in parsed JSON (keys or short string values: Counter / groupby keys), early stop
+  $left = [Collections.Generic.HashSet[string]]::new($Want); $stack = [Collections.Generic.Stack[object]]::new(); $stack.Push($Node)
+  while ($stack.Count -and $left.Count) { $n = $stack.Pop()
+    if ($n -is [Collections.IDictionary]) { foreach ($k in $n.Keys) { [void]$left.Remove("$k"); $v = $n[$k]; if ($v -is [string]) { [void]$left.Remove($v) } elseif ($v -is [Collections.IEnumerable]) { $stack.Push($v) } } }
+    elseif ($n -is [Collections.IList]) { foreach ($x in $n) { if ($x -is [string]) { [void]$left.Remove($x) } elseif ($x -is [Collections.IEnumerable]) { $stack.Push($x) } } } }
+  @($left)
 }
 # python -c code that opens a literal file (faults 2026-12-03, script-faults data-shape / path-missing: agents guess file names and keys):
-# a missing file -> @{ deny } with its folder's near names; a JSON file without a key the code indexes -> @{ deny } ([...]) or @{ note } (.get)
+# a missing file -> @{ deny } with its folder's near names; one json.load(open(<file>)) without a key the code indexes -> @{ note } with its shape
 function Test-KitPyFileRead([string]$Code, [string]$Dir, [string]$Raw) {
   if ($Code -match '\b(exists|isfile|is_file|glob)\(|\bexcept\b|\bwalk\(|listdir\(') { return }   # the code checks or lists itself
-  $opens = @([regex]::Matches($Code, '\bopen\(\s*r?([''"])(?<f>[^''"\r\n{}$*?%]+)\1(\s*,\s*([''"])(?<m>[^''"]*)\4)?') | Where-Object { $_.Groups['m'].Value -notmatch '[wax+]' } | ForEach-Object { $_.Groups['f'].Value })
+  $opens = @([regex]::Matches($Code, '\bopen\(\s*r?([''"])(?<f>[^''"\r\n{}$*?%]+)\1(?<rest>[^)]*)\)') | Where-Object { $_.Groups['rest'].Value -notmatch '^\s*,\s*[''"][^''"]*[wax+]|\bmode\s*=\s*[''"][^''"]*[wax+]' } | ForEach-Object { $_.Groups['f'].Value })   # a write mode (positional or mode=): made here
   $loops = @(if ($Code -notmatch '([''"])[wax]\+?b?\1') { foreach ($lm in [regex]::Matches($Code, '\bfor\s+(?<v>\w+)\s+in\s*[\[(](?<l>[^\])\r\n]*)[\])]')) {   # for f in ['a.json', ...]: open(f)
         if ($Code -match "\bopen\(\s*$($lm.Groups['v'].Value)\b") { [regex]::Matches($lm.Groups['l'].Value, '([''"])(?<f>[^''"{}$*?%]+\.\w{2,5})\1') | ForEach-Object { $_.Groups['f'].Value } } } })
   $resolve = { param($f) $f = $f -replace '\\\\', '\' -replace '^/([A-Za-z])(?=/)', '$1:'
@@ -131,19 +133,18 @@ function Test-KitPyFileRead([string]$Code, [string]$Dir, [string]$Raw) {
     $near = @(Get-ChildItem -LiteralPath $up -File -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name.StartsWith($stem, 'OrdinalIgnoreCase') } | Select-Object -First 8 | ForEach-Object Name)
     $deep = @(try { [IO.Directory]::EnumerateFiles($up, $leafName, [IO.EnumerationOptions]@{ RecurseSubdirectories = $true; MaxRecursionDepth = 2; IgnoreInaccessible = $true }) | Select-Object -First 3 } catch { })
     $has = if ($deep) { "found at: $($deep -join ', ')" } elseif ($near) { "$up holds: $($near -join ', ')" } else { "$up has no $stem* file" }
-    return @{ deny = "kit guard: the python code opens $f, which does not exist ($has): open the real file (Glob finds it) (script-fault path-missing)." } }
-  if ($opens.Count -ne 1 -or $Code -notmatch '\bjson\.load\(' -or $Code -match '\bstdin\b|\bcsv\.|\bjson\.loads\(|environ\[|urlopen|requests\.|subprocess') { return }
-  $f = $opens[0]; $p = & $resolve $f
-  if (-not $p -or -not (Test-Path -LiteralPath $p -PathType Leaf) -or (Get-Item -LiteralPath $p).Length -gt 2MB) { return }
-  try { $doc = [IO.File]::ReadAllText($p) | ConvertFrom-Json -AsHashtable -Depth 200 -NoEnumerate -ErrorAction Stop } catch { return @{ note = "kit guard: $f is not one JSON document ($("$($_.Exception.Message)".Split("`n")[0])): a .jsonl is one json.loads per non-empty line; kitbag.py shape $f shows what it holds (script-fault data-shape)." } }
-  $keys = [Collections.Generic.HashSet[string]]::new(); Get-KitJsonKeys $doc $keys; if ($keys.Count -ge 50000) { return }
+    return @{ deny = "kit guard: the python code opens $f, which does not exist ($has): open the real file (Glob finds it); a file made first: check os.path.exists (script-fault path-missing)." } }
+  # keys: one json.load, of one literal file this command does not write (a note: Counter, regex groups and second sources stay possible)
+  $jl = [regex]::Match($Code, '\bjson\.load\(\s*open\(\s*r?([''"])(?<f>[^''"\r\n{}$*?%]+)\1')
+  if (-not $jl.Success -or ([regex]::Matches($Code, '\bjson\.loads?\(')).Count -ne 1 -or $Code -match '\bsys\.(argv|stdin)|\bopen\(\s*[A-Za-z_]|\bcsv\.|environ\[|urlopen|requests\.|subprocess') { return }
+  $f = $jl.Groups['f'].Value; $p = & $resolve $f
+  if (-not $p -or ([regex]::Matches($Raw, [regex]::Escape((Split-Path $p -Leaf)))).Count -gt 1 -or -not (Test-Path -LiteralPath $p -PathType Leaf) -or (Get-Item -LiteralPath $p).Length -gt 256KB) { return }
   $own = { param($k) $q = [regex]::Escape($k); $Code -match "([''`"])$q\1\s*:|\[\s*([''`"])$q\2\s*\]\s*([-+*/|&]|//)?=(?!=)|\b$q\s*=(?!=)" }   # a key the code makes itself
-  $sub = @([regex]::Matches($Code, '\[\s*([''"])(?<k>[^''"\r\n]{1,80})\1\s*\]') | ForEach-Object { $_.Groups['k'].Value } | Where-Object { -not $keys.Contains($_) -and -not (& $own $_) } | Select-Object -Unique)
-  $get = @([regex]::Matches($Code, '\.get\(\s*([''"])(?<k>[^''"\r\n]{1,80})\1') | ForEach-Object { $_.Groups['k'].Value } | Where-Object { -not $keys.Contains($_) -and $_ -notin $sub -and -not (& $own $_) } | Select-Object -Unique)
-  if (-not ($sub + $get)) { return }
+  $want = [Collections.Generic.HashSet[string]]::new([string[]]@([regex]::Matches($Code, '(?<=[\w)\]])\[\s*([''"])(?<k>[^''"\r\n]{1,80})\1\s*\]|\.get\(\s*([''"])(?<k>[^''"\r\n]{1,80})\2') | ForEach-Object { $_.Groups['k'].Value } | Where-Object { -not (& $own $_) }))
+  try { $doc = [IO.File]::ReadAllText($p) | ConvertFrom-Json -AsHashtable -Depth 200 -NoEnumerate -ErrorAction Stop } catch { return @{ note = "kit guard: $f is not one JSON document ($("$($_.Exception.Message)".Split("`n")[0])): a .jsonl is one json.loads per non-empty line; kitbag.py shape $f shows what it holds (script-fault data-shape)." } }
+  if (-not $want.Count -or -not ($miss = @(Get-KitJsonKeys $doc $want))) { return }
   $shape = Get-KitJsonShape $doc; if ($shape.Length -gt 400) { $shape = $shape.Substring(0, 400) + '...' }
-  $why = "$f has no key $((@($sub + $get) | ForEach-Object { "'$_'" }) -join ', ') at any depth; it holds $shape. kitbag.py shape $f prints the tree (script-fault data-shape)"
-  if ($sub) { @{ deny = "kit guard: $why`: index the keys it has (a key the code adds itself: assign it first)." } } else { @{ note = "kit guard: $why`: .get returns the default every time." } }
+  @{ note = "kit guard: $f has no key $(($miss | ForEach-Object { "'$_'" }) -join ', ') at any depth; it holds $shape. kitbag.py shape $f prints the tree; index the keys it has (script-fault data-shape)." }
 }
 # ---- edits: Write / Edit / MultiEdit content of a work/agents .ps1 (case clash); only new problems count
 function Test-KitScriptEdit([string]$Path, $ToolInput) {   # also: Write / Edit of an existing notebook (a new one: Write; NotebookEdit edits existing ones)
@@ -204,9 +205,11 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
     }
     $msIns = [Collections.Generic.List[int]]::new(); $msFrom = 0; $msWhy = $null   # msys rewrite: each bad segment's place in the command (in order)
     $pyNotes = [Collections.Generic.List[string]]::new()   # Test-KitPyFileRead notes (keys a .get never finds)
-    if ($tool -eq 'PowerShell') { foreach ($pyAst in @(@(CmdAsts "$($a.rw)") | Where-Object { $_ })) {
+    if ($tool -eq 'PowerShell') { $psDir = $cwd0; foreach ($pyAst in @(@(CmdAsts "$($a.rw)") | Where-Object { $_ })) {
         $pyFw = @($pyAst.CommandElements | ForEach-Object { if ($null -ne $_.Value) { "$($_.Value)" } else { "$($_.Extent.Text)" } })
-        if (($pyFc = Get-KitPyCode $pyFw) -and ($pyFr = Test-KitPyFileRead $pyFc $cwd0 $raw)) { if ($pyFr.deny) { return $pyFr.deny }; $pyNotes.Add($pyFr.note) } } }
+        if ($pyFw[0] -match '^(Set-Location|cd|sl|chdir|Push-Location|pushd|Pop-Location|popd)$') { $psTo = if ($pyFw.Count -eq 2 -and $pyFw[0] -notmatch 'Pop') { $pyFw[1] }   # follows a literal location
+          $psDir = if (-not $psTo -or $psTo -match '[$`~*?]') { $null } elseif ([IO.Path]::IsPathRooted($psTo)) { $psTo } elseif ($psDir) { Join-Path $psDir $psTo }; continue }
+        if (($pyFc = Get-KitPyCode $pyFw) -and ($pyFr = Test-KitPyFileRead $pyFc $psDir $raw)) { if ($pyFr.deny) { return $pyFr.deny }; $pyNotes.Add($pyFr.note) } } }
     $jvEd = [Collections.Generic.List[object]]::new()   # command-word swaps: (place, length, new text, why) of each bare java / javac / jshell / jar, shimmed python
     $cmdWordAt = { param($seg, $wi, $sAt, $st)   # the command word itself: past its prefix words, inside this segment; @(place, length) or $null
       $jvSrc = @(Get-KitBashWords $seg -Source); $jvRw = "$($a.rw)"; $jvAt = $sAt
@@ -255,8 +258,8 @@ Register-KitAdapter 'guard' 'script-faults' @{ check = { param($a)
             $pmHas = @(Get-ChildItem -LiteralPath $pmUp -Directory -Force -ErrorAction SilentlyContinue | Select-Object -First 15 | ForEach-Object Name) -join ', '
             return "kit guard: $pmDir does not exist ($pmUp holds: $pmHas): $leaf to the real folder (repo folders: the repos setting, kitbag.py settings explain repos) (script-fault path-missing)." } } }
       if ($isBash -and ($pyFc = Get-KitPyCode $words) -and ($pyFr = Test-KitPyFileRead $pyFc $cwd $raw)) { if ($pyFr.deny) { return $pyFr.deny }; $pyNotes.Add($pyFr.note) }
-      if ($leaf -eq 'cd' -and $wi + 1 -lt $words.Count) { $cdTo = $words[$wi + 1] -replace '^/([A-Za-z])(?=/|$)', '$1:'   # $cwd follows a literal cd
-        $cwd = if ($cdTo -match '[$`~*?]') { $null } elseif ($cdTo -match '^[A-Za-z]:') { $cdTo } elseif ($cwd -and -not [IO.Path]::IsPathRooted($cdTo)) { Join-Path $cwd $cdTo } else { $null } }
+      if ($leaf -match '^(cd|pushd|popd)$') { $cdTo = if ($leaf -ne 'popd' -and $wi + 1 -lt $words.Count -and $words[$wi + 1] -ne '-') { $words[$wi + 1] -replace '^/([A-Za-z])(?=/|$)', '$1:' }   # $cwd follows a literal cd; popd, cd -, bare cd: unknown
+        $cwd = if (-not $cdTo -or $cdTo -match '[$`~*?]') { $null } elseif ($cdTo -match '^[A-Za-z]:') { $cdTo } elseif ($cwd -and -not [IO.Path]::IsPathRooted($cdTo)) { Join-Path $cwd $cdTo } else { $null } }
       # Git Bash turns a /x argument into C:/Program Files/Git/x for a Windows program (/d/x: the Git Bash path rule; /tmp, /dev: mounts):
       # the segment runs with MSYS_NO_PATHCONV=1 (rewrite), unless it also passes a mount path that needs the conversion
       # converted (measured 2026-12-02): a leading /x, /x after the first =, /x after a " anywhere (git grep 'Mapping\("/a'); never an arg with a space
