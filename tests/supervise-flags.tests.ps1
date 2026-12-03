@@ -187,7 +187,7 @@ lv = json.loads(go('GET', '/api/live')[1]); print('lv:' + '|'.join(map(str, [sor
 c1 = sv.collect_tick(run=R); c2 = sv.collect_tick(run=R); sv._GATHER.acquire(); sv._COLL['runs'] = 0; c3 = sv.collect_tick(run=R); sv._GATHER.release()   # fresh sweep: Runs; inside sectionSeconds: none; one running: none
 open(os.path.join(rd, 'supervise-report.json'), 'w').write(json.dumps({'at': '2020-01-01T00:00:00Z'})); c4 = sv.collect_tick(run=R); ck = sv.live_data()['checked']
 sv._COLL['runs'] = 0; ck0 = dict(sv._COLL['checked']); c6 = sv.collect_tick(run=lambda a, t: 3); sk = sv._COLL['checked'] == ck0   # exit 3: skipped, nothing stamped
-sv._COLL['viewer'] = 0; c5 = sv.collect_tick(run=R); print('col:' + '|'.join(map(str, [c0, c1, c2, c3, c4, c5, calls, ck['flags'] != '2020-01-01T00:00:00Z', ck['runs'] == ck['tests'], c6, sk])))
+sv._COLL['viewer'] = 0; c5 = sv.collect_tick(run=R); print('col:' + '|'.join(map(str, [c0, c1, c2, c3, c4, c5, calls, ck['flags'] != '2020-01-01T00:00:00Z', ck['runs'] == ck['tuning'], c6, sk])))
 e1 = go('GET', '/supervise-data/runs.js'); c = http.client.HTTPConnection('127.0.0.1', P, timeout=5); c.request('GET', '/supervise-data/runs.js', headers={'Host': f'127.0.0.1:{P}'}); r = c.getresponse(); et = r.getheader('ETag'); r.read()
 print('etag:' + '|'.join(map(str, [e1[0], r.getheader('Cache-Control'), go('GET', '/supervise-data/runs.js', h={'If-None-Match': et})[0], go('GET', '/supervise-data/runs.js', h={'If-None-Match': '"x"'})[0]])))
 import subprocess; print('cli:' + str(subprocess.run([sys.executable, '-X', 'utf8', sys.argv[1] + '/skills/bossy/kitbag.py', 'serve', 'status'], capture_output=True).returncode))

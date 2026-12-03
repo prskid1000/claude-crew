@@ -6,7 +6,7 @@ when its bytes changed (Write-KitDashFiles, ConvertTo-KitSecPack), the shell's b
 in-place swap (Get-KitLiveJs) and the inlined page from the files (Read-KitDashPage: tests, checks).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L12 collect · L29 json · L60 files · L98 live
+Sections: L12 collect · L29 json · L60 files · L99 rows · L118 live
 #>
 #Requires -Version 7
 # ---- collect: one code path for the sweep and the server's refresh
@@ -80,7 +80,8 @@ function Write-KitDashFiles($j, [string]$Dir, [string[]]$Only = @()) {
     if ($old -and $old.Length -eq $by.Length -and [Convert]::ToBase64String($old) -ceq [Convert]::ToBase64String($by)) { return }; Write-KitAtomic $f $txt; $script:KitDashW.n++; $script:KitDashW.b += $by.Length }
   $script:KitDashW = @{ n = 0; b = 0L }
   foreach ($sk in $pt.secs.Keys) { $tm = ConvertTo-KitSecPack (ConvertTo-KitLaneText $pt.secs[$sk]); & $put (Join-Path $dd "$sk.js") "kcSec($($sk | ConvertTo-Json -Compress),$($tm.h | ConvertTo-Json -Compress),$(ConvertTo-Json @($tm.t) -Compress))" }
-  if (-not $Only.Count) { & $put (Join-Path $Dir 'supervise-report.html') (ConvertTo-KitLaneText $pt.shell) }
+  if (-not $Only.Count) { & $put (Join-Path $Dir 'supervise-report.html') (ConvertTo-KitLaneText $pt.shell)
+    Get-ChildItem -LiteralPath $dd -Filter '*.js' -File -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -notin $pt.names } | Remove-Item -Force -ErrorAction SilentlyContinue }   # a section the shell no longer loads
   $rpd = Join-Path $Dir 'supervise-runs'; $null = New-Item -ItemType Directory -Force $rpd   # a run's step table, linked from its row
   foreach ($rk in @($pages.Keys)) { & $put (Join-Path $rpd "$rk.html") (ConvertTo-KitLaneText $pages[$rk]) }   # an ended run's page: written once
   if (-not $Only.Count) { Get-ChildItem -LiteralPath $rpd -Filter '*.html' -File -ErrorAction SilentlyContinue | Where-Object { -not $pages.ContainsKey($_.BaseName) } | Remove-Item -Force -ErrorAction SilentlyContinue }   # runs no longer shown
@@ -94,6 +95,25 @@ function Read-KitDashPage([string]$Html) {
       $sec[($m.Groups[1].Value | ConvertFrom-Json)] = [regex]::Replace($h, "$([char]0xE000)(\d+)$([char]0xE001)", { param($x) '<i></i>' * [int]$x.Groups[1].Value }) } }
   $lay = [regex]::Match($sh, 'var L=("(?:[^"\\]|\\.)*")').Groups[1].Value | ConvertFrom-Json
   $sh -replace '(?s)<noscript>This page.*?var k=document.getElementById\(''kc-title''\);if\(k\)document.title=k.textContent\}\)\(\)</script>', ([regex]::Replace($lay, '<!--kc:(\w+)-->', { param($x) "$($sec[$x.Groups[1].Value])" }) -replace '\$', '$$$$')
+}
+# ---- rows: ended runs' rendered rows and step tables, kept between renders
+# owner 2026-12-03, rule-minimal-disk (was a 3.2 MB rewrite a sweep): <cache>/runs-rows.jsonl, one {k, h} line per block (k = SHA-256 of
+# what it is drawn from and the code that draws it), new ones appended; a render of Runs that left as many unused lines as used ones
+# rewrites it with the used ones. Never a running run's (its html changes every refresh). Concurrent writers: a lost line is a miss.
+function Open-KitDashRowCache {
+  $f = Join-Path (Get-KitPath cache -Create) 'runs-rows.jsonl'; $c = @{ f = $f; h = @{}; n = 0; used = @{}; add = [Collections.Generic.List[string]]::new() }
+  Remove-Item -LiteralPath ([IO.Path]::ChangeExtension($f, '.json')) -Force -ErrorAction SilentlyContinue   # the old whole-file cache
+  foreach ($l in @(if ([IO.File]::Exists($f)) { [IO.File]::ReadAllLines($f) })) { if (-not $l) { continue }; $c.n++; try { $o = ConvertFrom-Json $l; $c.h["$($o.k)"] = "$($o.h)" } catch { } }
+  $c }
+function Get-KitDashRowKey([string]$Text) { Get-KitHash $Text }
+# $null: not kept, render it and Add-KitDashRow
+function Get-KitDashRow($C, [string]$Text) { $k = Get-KitDashRowKey $Text; $C.used[$k] = 1; $C.h[$k] }
+function Add-KitDashRow($C, [string]$Text, [string]$Html) { $k = Get-KitDashRowKey $Text; $C.used[$k] = 1; $C.h[$k] = $Html; $C.add.Add((ConvertTo-Json -Compress -InputObject ([ordered]@{ k = $k; h = $Html }))); $Html }
+# -Full: Runs was rendered (every kept block it shows was asked for), so unused lines may go
+function Save-KitDashRowCache($C, [switch]$Full) {
+  $live = @($C.used.Keys | Where-Object { $C.h.ContainsKey($_) }); $gone = $C.n + $C.add.Count - $live.Count
+  if ($Full -and $gone -gt 0 -and $gone -ge $live.Count) { Write-KitAtomic $C.f (-join @($live | ForEach-Object { (ConvertTo-Json -Compress -InputObject ([ordered]@{ k = $_; h = $C.h[$_] })) + "`n" })); return }
+  if ($C.add.Count) { [IO.File]::AppendAllText($C.f, -join @($C.add | ForEach-Object { "$_`n" })) }
 }
 # ---- live: the served page's poll and in-place swap
 # live page (owner 2026-12-03; docs/reference/dashboard.md "Live"): served only; one /api/live poll at a time while visible; a
