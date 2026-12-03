@@ -55,7 +55,8 @@ try {
   # 2026-12-03: settings set answered "not a setting": a map key, set / explain / reset on the personal layer, a wrong type refused
   $pcKb = Join-Path $k 'skills/bossy/kitbag.py'; $pcA = python -X utf8 $pcKb settings set commit.precommitStrict '{"on": false}' --layer personal 2>&1; $pcAc = $LASTEXITCODE; $pcE = "$(python -X utf8 $pcKb settings explain commit.precommitStrict 2>&1)"
   $pcB = python -X utf8 $pcKb settings set commit.precommitStrict 7 --layer personal 2>&1; $pcBc = $LASTEXITCODE; $pcR = python -X utf8 $pcKb settings reset commit.precommitStrict 2>&1; $pcRc = $LASTEXITCODE
-  Expect "settings commit.precommitStrict: set a map on personal, explain names it, a number refused, reset ($pcA | $pcB | $pcR)" ($pcAc -eq 0 -and $pcE -match '\{"on": false\} from personal' -and $pcBc -ne 0 -and $pcRc -eq 0)
+  $pcX = @((Get-Content (Join-Path $k 'skills/crafty/kit.example.json') -Raw | ConvertFrom-Json).commit.precommitStrict.PSObject.Properties.Name) -join ','   # setup -WriteLocal copies it to the machine layer: on / needs there would outrank personal and org
+  Expect "settings commit.precommitStrict: set a map on personal, explain names it, a number refused, reset; the sample holds env only ($pcA | $pcB | $pcR | $pcX)" ($pcAc -eq 0 -and $pcE -match '\{"on": false\} from personal' -and $pcBc -ne 0 -and $pcRc -eq 0 -and $pcX -eq 'env')
   foreach ($n in 'a', 'ab', 'c-1', 'c-2') { git -C "$r/outer" worktree add -q -b $n "$r/wt/$n-outer" 2>$null }
   Push-Location "$r/outer"
   $bad = @(@(), @('-Dir', "$r/outer"), @('-Name', 'zz'), @('-Name', 'c')) | ForEach-Object { $a = $_; $null = pwsh @np $D wt remove @a -Force 2>&1; $LASTEXITCODE }
