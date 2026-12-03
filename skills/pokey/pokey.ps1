@@ -8,7 +8,7 @@ pokey.ps1: pokey commands (SKILL.md tester steps 1-6, lead L1-L3). pwsh 7: & <ki
   annotate -In <image> -Rect 'x,y,w,h,label' [-Copy]   red boxes on a screenshot
   evidence fetch|index|read-chunk|frames|write-vision|label|verify|tune|feedback|bench|status <link | key> ...   videos -> text index
   retest -RunDir <run> -Task <id> -Code <code> -Mrs <refs>
-  prepare -Job <job JSON | file> | -RunDir <run>   L1 selection: run.json, lead-notes.md, Left out; last line RUN <run JSON>
+  prepare -Job <job JSON | file> [-Wait <s>] | -RunDir <run>   L1 selection: run.json, lead-notes.md, Left out; last line RUN <run JSON> (-Wait: detached, else WAITING)
   lead-notes add -RunDir <run> -Code <code> -Text '<question or answer>'   one line under "## Answers (newest last)"
   lead-notes show -RunDir <run> [-Code <code>] [-Last 5]   result line, the code's prerequisite rows, its newest answers (never cat the file)
   results patch|hold -RunDir <run> -Code <code> [-Patch '<{set, add, top} JSON>'] [-Results results-retry.json] [-Why <w> -Summary <s> -EnvFix <json>]   the workflow's deltas / held.json
@@ -1451,11 +1451,15 @@ function Get-QaWaitsOnNotLive([string]$Tid, $Tk, [string]$Target, $DepFn) {
 # every row N/A, at least one proven for this target (deployed-checks "n/a for <t>": another branch or no path under it): another product's change
 function Test-QaOtherTarget($Dep) { $rows = @($Dep | Where-Object { $_ }); $rows.Count -and -not @($rows | Where-Object { "$($_.state)" -ne 'N/A' }).Count -and @($rows | Where-Object { "$($_.detail)" -like 'n/a for *' }).Count }
 function Invoke-Prepare {
-param([string]$Job, [string]$RunDir)
+param([string]$Job, [string]$RunDir, [int]$Wait = -1)
 $ErrorActionPreference = 'Stop'
 $printRun = { param($Run) "RUN $(ConvertTo-Json -InputObject $Run -Depth 8 -Compress)" }   # the workflow reads this one line
 if ($RunDir) { $rf = Join-Path $RunDir 'run.json'; if (-not (Test-Path -LiteralPath $rf)) { throw "no run.json in $RunDir" }; return & $printRun (Get-Content -LiteralPath $rf -Raw -Encoding utf8 | ConvertFrom-Json) }
-if (-not $Job) { 'usage: pokey.ps1 prepare -Job <job JSON | file> | -RunDir <run>'; exit 2 }
+if (-not $Job) { 'usage: pokey.ps1 prepare -Job <job JSON | file> [-Wait <s>] | -RunDir <run>'; exit 2 }
+# a job file's result files, keyed by its text: <job>.<hash>.run (the RUN line), .pid (the runner), .log
+$jobFile = Test-Path -LiteralPath $Job -PathType Leaf
+$jobBase = if ($jobFile) { "$Job.$((Get-KitHash (Get-Content -LiteralPath $Job -Raw -Encoding utf8).Trim()).Substring(0, 8).ToLower())" }
+if ($Wait -ge 0) { Wait-QaPrepare $Job $jobBase $Wait; return }
 $jb = (& { if (Test-Path -LiteralPath $Job -PathType Leaf) { Get-Content -LiteralPath $Job -Raw -Encoding utf8 } else { $Job } }) | ConvertFrom-Json -AsHashtable
 if (-not ($jb.runFolder -and $jb.target)) { throw 'prepare: the job needs runFolder and target' }
 # <testy-id> -> testy-<name words> (owner 2026-11-24: testy-retest; a tie -2; never a date or counter)
@@ -1553,7 +1557,28 @@ $lfx = @($left | Where-Object fix); foreach ($l in $lfx) { "LEFT-OUT $($l.id): $
 if ($lfx.Count) {   # the coordinator acts at once (bossy E6); supervise repeats it as a WATCH until a run covers the task
   $lmsg = "LEFT-OUT $($lfx.Count) task(s) of $(Split-Path $dir -Leaf): $(@($lfx | ForEach-Object { "$($_.id) $($_.reason) -> $($_.fix)" }) -join ' · ')"
   $null = try { & (Join-Path $KitConf.Kit 'skills/bossy/bossy.ps1') board msg -Agent (Split-Path $dir -Leaf) -To coordinator -Text $(if ($lmsg.Length -gt 1900) { $lmsg.Substring(0, 1900) } else { $lmsg }) 2>&1 } catch { } }
-& $printRun $run
+$runLine = & $printRun $run; if ($jobFile) { Write-KitAtomic "$jobBase.run" $runLine }
+$runLine
+}
+# prepare -Wait <s> (testy.js; bossy tidy prep -Detach the same): prepare runs detached once per job text; each call waits <= s
+# (capped under guard.fgTimeoutMaxSec) for its RUN line, else prints WAITING (2026-12-03: steppy has no Monitor, a slow
+# prepare in its foreground gave no RUN line and failed the run; an agent's background shell dies with it)
+function Wait-QaPrepare([string]$Job, [string]$Base, [int]$Seconds) {
+  if (-not $Base) { throw 'prepare -Wait needs -Job <file>' }
+  $outF = "$Base.run"; $pidF = "$Base.pid"; $logF = "$Base.log"
+  $old = Get-Item -LiteralPath $outF -ErrorAction SilentlyContinue
+  if ($old -and $old.LastWriteTime -lt (Get-Date).AddHours(-2)) { Remove-Item -LiteralPath $outF, $pidF -Force -ErrorAction SilentlyContinue }   # another day's run of the same job: select again
+  $holder = { $lo = try { Read-KitText $pidF | ConvertFrom-Json } catch { $null }; if ($lo -and $lo.pid -and (Test-KitPid $lo.pid $lo.start)) { $lo } }
+  if (-not (Test-Path -LiteralPath $outF) -and -not (& $holder)) {
+    $pa = @{ FilePath = 'pwsh'; ArgumentList = @('-NoProfile', '-NonInteractive', '-File', "`"$($KitCmd.qa)`"", 'prepare', '-Job', "`"$Job`""); PassThru = $true; RedirectStandardOutput = $logF; RedirectStandardError = "$logF.err" }
+    $pp = if ($KitIsWindows) { Start-Process @pa -WindowStyle Hidden } else { Start-Process @pa }
+    Write-KitAtomic $pidF (@{ pid = $pp.Id; start = (Get-KitPidStart $pp.Id) } | ConvertTo-Json -Compress) }
+  $until = (Get-Date).AddSeconds([math]::Min($Seconds, [double](Get-KitParam 'guard.fgTimeoutMaxSec') - 30))   # returns under the cap: the step reruns it
+  while (-not (Test-Path -LiteralPath $outF) -and (& $holder) -and (Get-Date) -lt $until) { Wait-KitPoll 2 }   # poll-ok: a local file, bounded under the cap
+  if (Test-Path -LiteralPath $outF) { return (Read-KitText $outF).TrimEnd() }
+  if ($lh = & $holder) { return "WAITING prepare still running (pid $($lh.pid), log $logF): run the same command again" }
+  Remove-Item -LiteralPath $pidF -Force -ErrorAction SilentlyContinue
+  throw "prepare stopped without a RUN line (log $logF): $(@(Get-Content -LiteralPath $logF, "$logF.err" -Tail 3 -Encoding utf8 -ErrorAction SilentlyContinue) -join ' | ')"
 }
 # testers ask and the lead answers in lead-notes.md: one line each under "## Answers (newest last)"
 function Invoke-LeadNotes {
