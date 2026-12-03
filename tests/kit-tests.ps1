@@ -183,6 +183,11 @@ if ($lockDir) {
   foreach ($si in $(if ($wide) { 1..$slotTop } else { $slotNo })) { "pid $PID, $(Split-Path $PSScriptRoot), since $((Get-Date).ToString('HH:mm:ss'))" | Set-Content -LiteralPath (Join-Path $lockDir "run.lock.$si.holder") }
   "kit-tests: $(if ($wide) { "all $slotTop slots (wide run, alone)" } else { "slot $slotNo of $par" }), queue wait $([int]((Get-Date) - $lockAt).TotalSeconds) s"
 }
+# what a failed area's timing and processes depended on (owner 2026-12-03: testplan / pokey-visual failed now and then, no log kept): sampled at the start and the end
+function Get-TestEnvState { $cpu = if ($IsWindows) { try { [int](Get-CimInstance Win32_Processor -ErrorAction Stop | Measure-Object LoadPercentage -Average).Average } catch { -1 } } else { -1 }
+  $pr = @(Get-Process -ErrorAction SilentlyContinue | Group-Object ProcessName | Where-Object { $_.Name -in 'pwsh', 'node', 'python', 'chrome', 'chrome-headless-shell', 'msedge', 'mysqld' } | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Count)" })
+  "ram $([int](Get-TestRamUsedPct))% · cpu $cpu% · cores $([Environment]::ProcessorCount) · processes $($pr -join ' ')" }
+$envStart = Get-TestEnvState
 # area slots machine-wide (2 x cores, the shared test home): parallel runs share the CPU one run's timing bounds assume (K95)
 $slotDir = if ($env:KIT_TESTS_SLOT_DIR) { $env:KIT_TESTS_SLOT_DIR } elseif ($myMysql) { New-Item -ItemType Directory -Force (Join-Path (Get-TestMySqlHome) 'area-slots') }
 try {
@@ -257,6 +262,18 @@ if ($tmpMap -and (Test-Path -LiteralPath $hKb)) {
       else { @($cases | Where-Object at -eq $r.area | ForEach-Object { [ordered]@{ n = $_.text; r = $(if ($_.fail) { 'F' } else { 'P' }) } }) }
     [ordered]@{ a = $r.area; s = $r.seconds; x = [int]($areaState[$r.area] -eq 'fail'); c = @($ck) } }) }
   $hOut = "$(($hRun | ConvertTo-Json -Depth 5 -Compress) | python -X utf8 $hKb tests record - 2>&1)"; if ($LASTEXITCODE) { "kit-tests: history not recorded: $hOut" } }
+# a failed area keeps its log (kit-tests-last.txt is overwritten by the next run): logs/kit-tests-fail/<area>-<time>-<pid>.txt = run state, env at start and end, slowest checks, the output; the newest 40 stay
+if ($tmpMap -and $gRt) {
+  $failDir = Join-Path (Join-Path $gRt $tmpMap.runtime.logs) 'kit-tests-fail'; $envEnd = $null
+  foreach ($r in @($results | Where-Object { $areaState[$_.area] -eq 'fail' })) { try {
+    if (-not $envEnd) { $envEnd = Get-TestEnvState; $null = New-Item -ItemType Directory -Force $failDir }
+    $tf = Join-Path $env:KIT_TESTS_REC "$($r.area).tests.ps1.tsv"
+    $slow = if (Test-Path -LiteralPath $tf) { @(Get-Content -LiteralPath $tf | ForEach-Object { $tp = $_ -split "`t", 3; if ($tp.Count -eq 3) { [pscustomobject]@{ s = [double]::Parse($tp[0], [cultureinfo]::InvariantCulture); r = $tp[1]; n = $tp[2] } } } | Sort-Object s -Descending | Select-Object -First 8 | ForEach-Object { "  $($_.s) s $($_.r) $($_.n)" }) } else { @('  (no per-check times: the area crashed before its end)') }
+    $fl = Join-Path $failDir "$($r.area)-$((Get-Date).ToString('yyyyMMdd-HHmmss'))-$PID.txt"
+    @("area $($r.area) · exit $($r.code) · $($r.seconds) s · $((Get-Date).ToString('o'))", "kit $kitDir · branch $(git -C $kitDir rev-parse --abbrev-ref HEAD 2>$null) · tree $wTree · clean $wClean", "run: $($areas.Count) area(s) $($areas -join ',') · slot $slotNo · KIT_TESTS_SLACK $env:KIT_TESTS_SLACK · slow $env:KIT_TESTS_SLOW · wide $env:KIT_TESTS_WIDE", "env at start: $envStart", "env at end:   $envEnd", 'slowest checks:') + $slow + @('---- output', $r.out) | Set-Content -LiteralPath $fl
+    "failed area log: $fl" } catch { "kit-tests: failed area log of $($r.area) not written ($($_.Exception.Message))" } }
+  @(Get-ChildItem -LiteralPath $failDir -File -Filter '*.txt' -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending | Select-Object -Skip 40) | Remove-Item -Force -ErrorAction SilentlyContinue
+}
 Remove-Item -LiteralPath $env:KIT_TESTS_REC -Recurse -Force -ErrorAction SilentlyContinue
 if ($env:KIT_COV_DIR) {   # the coverage map of this run (tests.policy.kit); the raw hits go
   $covRaw = $env:KIT_COV_DIR; Remove-Item Env:KIT_COV_DIR, Env:KIT_COV_SEG, Env:NODE_V8_COVERAGE -ErrorAction SilentlyContinue
