@@ -1,4 +1,4 @@
-# Usage: loaded by devtools.py from adapters/ (a plugin); its verb: python -X utf8 devtools.py precheck <task> [--mr <repo>!<iid> ...] [--dir <wt>] [--spec <mr.json>] [--scope-ok <id>] [--kind dev-env] [--json] | selftest. Exit codes: 0 ok · 1 problems · 2 usage.
+# Usage: loaded by devtools.py from adapters/ (a plugin); its verb: python -X utf8 devtools.py precheck <task> [--mr <repo>!<iid> ...] [--dir <wt>] [--spec <mr.json>] [--scope-ok <id>] [--kind dev-env] [--json] | --staged --dir <wt> | selftest. Exit codes: 0 ok · 1 problems · 2 usage.
 """Precheck plugin: the mechanical rules review findings repeat (kitty-precheck mined 1848 revy findings, 2026-11-25), run by devy
 before it asks for review (crafty ship.md) so revy reads logic. Each problem prints `PRECHECK <ref> <CODE>: <problem> -> <fix>`.
 MRs: --mr refs, else the task's tracked MRs, else the open MR of --dir's branch (or --spec rendered: before the MR opens).
@@ -10,7 +10,10 @@ Links bullet naming an MR / PR has its URL or ref) · COMMITS (commit prose: com
 carries repos[].commitMarker) · EOL (a file
 whose diff is mostly line endings) · SCOPE (files outside the area globs) · LOOP (a local loop PASS whose head is the MR head, or only
 docs changed since) · PROOF (devtools.py proof <task> gaps) · BEHIND (target commits missing or a conflict; policy default off) ·
-ID-COMMENT (added comments matching mr.commentIds; unset: none) · BODY-LINES (each mr.requiredLines regex has a body line; unset: none).
+ID-COMMENT (added comments, log messages, changelog lines matching mr.commentIds; unset: none) · BODY-LINES (each mr.requiredLines regex
+has a body line; unset: none) · SECRET (gitleaks, else key patterns) · LINT (lint_changed.mjs on changed lines + typecheck); a check in
+repos[].ownChecks (the repo's own commit hook) is skipped. --staged: SECRET + ID-COMMENT on the staged diff (wt commit). devtools.py
+finish runs SECRET, ID-COMMENT, LINT on its loop checkpoint's worktree.
 --kind dev-env (crafty ship.md "Dev-env change"; also read from the task's track record, onMerged closed): DOCS and PROOF off, DEFAULTS
 on (a removed line of a code / config file with a string, number, flag or name its hunk's added code no longer holds = a changed
 default: no dev-env change; a heuristic that fails closed: a rename or a refactor is flagged too).
@@ -21,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.ps1 tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L34 rules · L332 context · L481 verb · L525 selftest · L631 areas"""
+Sections: L37 rules · L320 diff checks · L477 context · L635 verb · L687 selftest · L827 areas"""
 import contextlib, io, json, os, re, subprocess, sys
 
 DT = None
@@ -287,15 +290,22 @@ CMT = re.compile(r'(?:^\s*(?:#(?!\s*(?:include|define|if|ifdef|ifndef|endif|prag
 QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|`(?:[^`\\]|\\.)*`')
 
 
+LOG_CALL = re.compile(r'\b(?:log|logger|LOG|LOGGER|Log|console|Timber)\s*\.\s*(?:trace|debug|info|warn|warning|error|fatal|severe|log)\s*\(')
+CHANGELOG = re.compile(r'(?i)(^|/)(changelog|liquibase|migrations?|flyway)(/|[._-])')
+
+
 def id_comments(diff, rx):
-    """[(file, hit)]: added comment lines (non-doc files) whose text matches rx (mr.commentIds); markers inside strings are no comment."""
+    """[(file, hit)]: added comment lines (non-doc files) whose text matches rx (mr.commentIds); markers inside strings are no comment;
+    a log message or a changelog / migration line counts whole (owner 2026-12-03: no ids in comments, log messages or Liquibase)."""
     out, f = [], ''
     for ln in (diff or '').splitlines():
         if ln.startswith('+++ '):
             f = ln[6:] if ln.startswith('+++ b/') else ''
         elif ln.startswith('+') and f and not DOC_ONLY.search(f):
             code = ln[1:]
-            if (m := CMT.search(QUOTED.sub(lambda q: ' ' * len(q.group(0)), code))) and (h := rx.search(code[m.start(1):])):
+            if (CHANGELOG.search(f) or LOG_CALL.search(code)) and (h := rx.search(code)):
+                out.append((f, h.group(0)))
+            elif (m := CMT.search(QUOTED.sub(lambda q: ' ' * len(q.group(0)), code))) and (h := rx.search(code[m.start(1):])):
                 out.append((f, h.group(0)))
     return out
 
@@ -303,8 +313,143 @@ def id_comments(diff, rx):
 def r_id_comment(c):
     hits = c.get('idHits') or []
     return ([('ID-COMMENT', c['idErr'], 'fix the regex in the kit config')] if c.get('idErr') else []) + \
-        ([('ID-COMMENT', f'{len(hits)} added comment(s) name a task or audit id: ' + ', '.join(f'{f} "{h}"' for f, h in hits[:5]),
+        ([('ID-COMMENT', f'{len(hits)} added comment(s), log message(s) or changelog line(s) name a task or audit id: ' + ', '.join(f'{f} "{h}"' for f, h in hits[:5]),
            'drop the id from the code; it belongs in the commit, MR and tracker (mr.commentIds)')] if hits else [])
+
+
+# ---- diff checks: SECRET (gitleaks when installed, else these patterns) and LINT (changed lines + typecheck); a repo whose own commit
+# hook runs one (repos[].ownChecks: secrets, ids, lint) skips the kit's copy (owner 2026-12-03: the repo's tooling first)
+SECRETS = (('private key', r'-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----'), ('AWS key', r'\b(?:AKIA|ASIA)[0-9A-Z]{16}\b'),
+           ('GitHub token', r'\bgh[pousr]_[A-Za-z0-9]{36,}\b'), ('GitLab token', r'\bglpat-[\w-]{20,}\b'), ('Slack token', r'\bxox[abprs]-[\w-]{10,}\b'),
+           ('Google API key', r'\bAIza[\w-]{35}\b'), ('JWT', r'\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}'),
+           ('secret literal', r'''(?i)[\w.-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)[\w.-]*["']?\s*[:=]\s*["'](?![^"']*(?:\$\{|\{\{|%\(|<[^>]*>|example|changeme|placeholder|dummy|xxx|\*\*\*))[^"'\s]{8,}["']'''))
+SECRET_RX = [(n, re.compile(x)) for n, x in SECRETS]
+
+
+def added_lines(diff):
+    """[(file, line, text)] of a -U0 diff's added lines."""
+    out, f, n = [], '', 0
+    for ln in (diff or '').splitlines():
+        if ln.startswith('+++ '):
+            f = ln[6:] if ln.startswith('+++ b/') else ''
+        elif (h := re.match(r'^@@ -\d+(?:,\d+)? \+(\d+)', ln)):
+            n = int(h.group(1))
+        elif ln.startswith('+') and f:
+            out.append((f, n, ln[1:]))
+            n += 1
+    return out
+
+
+def secret_hits(diff):
+    """[(file, line, kind)]: added lines that look like a secret; a test or fixture file only for real key formats (never the value)."""
+    return [(f, n, k) for f, n, t in added_lines(diff) for k, rx in SECRET_RX if rx.search(t) and not (k == 'secret literal' and TEST_FILE.search(f))][:20]
+
+
+def gitleaks(gdir, rng='', staged=False):
+    """(hits, err) from gitleaks when installed: (None, '') when it is not (the patterns above run instead)."""
+    import shutil
+    if not (exe := shutil.which('gitleaks')):
+        return None, ''
+    a = [exe, 'git', gdir, '--redact', '--no-banner', '--no-color', '--verbose', '--exit-code', '1'] + (['--pre-commit', '--staged'] if staged else [f'--log-opts={rng}'])
+    try:
+        r = subprocess.run(a, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=300)
+    except (OSError, subprocess.SubprocessError) as e:
+        return None, f'gitleaks failed ({e})'
+    if r.returncode not in (0, 1):
+        return None, f'gitleaks exit {r.returncode}: {(r.stderr or "").strip()[:200]}'
+    rows = re.findall(r'(?ms)^RuleID:\s*(\S+).*?^File:\s*(\S+).*?^Line:\s*(\d+)', r.stdout + r.stderr)
+    return [(f, int(n), f'gitleaks {k}') for k, f, n in rows] or ([('?', 0, 'gitleaks')] if r.returncode == 1 else []), ''
+
+
+def r_secret(c):
+    hits = c.get('secretHits') or []
+    return ([('SECRET', c['secretErr'], 'install or fix gitleaks, re-run')] if c.get('secretErr') else []) + \
+        ([('SECRET', f'{len(hits)} added line(s) look like a secret: ' + ', '.join(f'{f}:{n} {k}' for f, n, k in hits[:5]),
+           'move the value to config or the secret store (secrets.store), never the repo; one already pushed is rotated')] if hits else [])
+
+
+def lint_facts(gdir, base, head, own=None):
+    """(findings, why not run): changed-line lint (lint_changed.mjs; files the repo's own hook lints skipped) and the typecheck (crafty.ps1
+    check -Step typecheck, memory-gated) of a worktree at head; the package folder of each changed .ts file is one typecheck."""
+    import shutil
+    if not gdir or git(gdir, 'rev-parse', 'HEAD').strip() != git(gdir, 'rev-parse', head).strip():
+        return [], ''   # another checkout: nothing on disk to lint (revy's plain precheck)
+    kit, out, why = DT.KIT_DIR, [], []
+    run = lambda a, t: subprocess.run(a, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=t)
+    try:
+        changed = git(gdir, 'diff', '--name-only', '--diff-filter=ACMR', f'{base}...{head}').splitlines()
+        mine = [f for f in changed if not covered(own or {}, 'lint', f)]
+        if mine:
+            r = run(['node', os.path.join(kit, 'skills', 'crafty', 'lint_changed.mjs'), '--dir', gdir, '--base', base, *mine], 900)
+            out += [ln[5:] for ln in r.stdout.splitlines() if ln.startswith('LINT ')][:10] if r.returncode == 1 else []
+            why += [r.stdout.strip()[-200:] or f'lint_changed.mjs exit {r.returncode}'] if r.returncode not in (0, 1) else []
+        ts = [f for f in changed if re.search(r'\.(ts|tsx|mts|cts)$', f)]
+        pk = []
+        for f in ts:
+            d = os.path.dirname(os.path.join(gdir, f))
+            while len(d) > len(gdir) and not os.path.isfile(os.path.join(d, 'tsconfig.json')):
+                d = os.path.dirname(d)
+            if d not in pk and os.path.isfile(os.path.join(d, 'tsconfig.json')):
+                pk.append(d)
+        for d in pk[:3]:
+            r = run([shutil.which('pwsh') or 'pwsh', '-NoProfile', '-File', os.path.join(kit, 'skills', 'crafty', 'crafty.ps1'), 'check', '-Step', 'typecheck', '-Dir', d], 3600)
+            if r.returncode and 'has no \'typecheck\' step' not in r.stdout:
+                errs = [x.strip() for x in r.stdout.splitlines() if re.search(r'error TS\d+|\[check\].*(FAIL|UNRUN)', x)]
+                out += [f'typecheck {os.path.relpath(d, gdir)}: {e}' for e in (errs or [r.stdout.strip()[-200:]])[:5]]
+    except (OSError, subprocess.SubprocessError) as e:
+        why.append(f'{e}')
+    return out, '; '.join(why)
+
+
+def r_lint(c):
+    hits = c.get('lintHits') or []
+    return ([('LINT', f'not run: {c["lintErr"]}', 're-run precheck when RAM is free (crafty.ps1 gate holds it), or fix the tool')] if c.get('lintErr') else []) + \
+        ([('LINT', f'{len(hits)} finding(s) on changed lines or in the typecheck: ' + ' · '.join(hits[:5]),
+           'fix them (old findings outside your lines never count); a lint suppression carries its reason')] if hits else [])
+
+
+def own_checks(gdir, repo=''):
+    """{check: [path regex] ([] = every file)}: repos[].ownChecks of the repo (by name, alias or the worktree's main checkout folder), the
+    checks its own commit hook runs: a list, or {checks, when (a file the hook needs: absent in this worktree = none), paths (globs)}."""
+    names = {x.lower() for x in (repo, os.path.basename(os.path.dirname(os.path.abspath(os.path.join(gdir, git(gdir, 'rev-parse', '--git-common-dir').strip() or '.git'))))) if x}
+    row = next((r for r in DT.CFG.get('repos') or [] if isinstance(r, dict) and names & {str(x).lower() for x in [r.get('name'), *(r.get('aliases') or []), os.path.basename(str(r.get('checkout') or ''))] if x}), {})
+    oc = row.get('ownChecks') or []
+    if isinstance(oc, dict):
+        if oc.get('when') and not os.path.exists(os.path.join(git(gdir, 'rev-parse', '--show-toplevel').strip() or gdir, str(oc['when']))):
+            return {}
+        oc, paths = oc.get('checks') or [], [DT.glob_rx(str(g)) for g in oc.get('paths') or []]
+    else:
+        paths = []
+    return {str(x).lower(): paths for x in oc}
+
+
+def covered(own, check, f):
+    """True when the repo's own hook runs this check on file f."""
+    return check in own and (not own[check] or any(rx.match(f.replace('\\', '/')) for rx in own[check]))
+
+
+def diff_facts(gdir, base, head, repo=''):
+    """SECRET, ID-COMMENT and LINT facts of base...head (head 'STAGED': the staged diff, no LINT); files the repo's own hook checks skip
+    the kit's copy (owner 2026-12-03: the repo's tooling first, the kit's only where it has none)."""
+    c, own, staged = {}, own_checks(gdir, repo), head == 'STAGED'
+    diff = git(gdir, 'diff', '--cached', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', '-U0') if staged else diff_u0(gdir, f'{base}...{head}')
+    if (idrx := DT.cfg('mr.commentIds', '')):
+        try:
+            c['idHits'] = [h for h in id_comments(diff, re.compile(DT.py_rx(str(idrx)))) if not covered(own, 'ids', h[0])]
+        except (re.error, TypeError) as e:
+            c['idErr'] = f'mr.commentIds {idrx!r} is no valid regex ({e})'
+    if own.get('secrets') != []:   # [] = the hook scans every file: no kit scan
+        gl, c['secretErr'] = gitleaks(gdir, f'{base}..{head}', staged)
+        c['secretHits'] = [h for h in (gl if gl is not None else secret_hits(diff)) if not covered(own, 'secrets', h[0])]
+    if not staged and DT.step('steps.policy.precheck.LINT', DT.CFG) != 'off':
+        c['lintHits'], c['lintErr'] = lint_facts(gdir, base, head, own)
+    return c
+
+
+def staged_cmd(wt):
+    """precheck --staged --dir <wt>: SECRET and ID-COMMENT on the staged diff (crafty.ps1 wt commit, before git commit)."""
+    c = diff_facts(wt, '', 'STAGED')
+    return r_secret(c) + r_id_comment(c)
 
 
 def r_body_lines(c):
@@ -321,7 +466,7 @@ def r_body_lines(c):
 
 
 RULES = (r_title, r_sections, r_prose, r_how_tested, r_ui, r_docs, r_tracker, r_links, r_commits, r_eol, r_scope, r_loop, r_proof, r_defaults,
-         r_behind, r_id_comment, r_body_lines)
+         r_behind, r_id_comment, r_body_lines, r_secret, r_lint)
 KIND_OFF = {'dev-env': {'DOCS', 'PROOF'}}   # a kind's rules that do not apply (no testing docs, no cases)
 
 
@@ -386,12 +531,8 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
         n = git(gdir, 'rev-list', '--count', f'{head}..{base}').strip()
         c['behind'], (c['conflicts'], err) = int(n) if n.isdigit() else 0, merge_conflicts(gdir, base, head)
         c['behindErr'] = '; '.join(x for x in ('' if n.isdigit() else f'git rev-list {head}..{base} unread', err) if x)
-    if gdir and base and head and (idrx := DT.cfg('mr.commentIds', '')):
-        try:
-            c['idHits'] = id_comments(diff_u0(gdir, f'{base}...{head}'), re.compile(DT.py_rx(str(idrx))))
-        except (re.error, TypeError) as e:
-            c['idErr'] = f'mr.commentIds {idrx!r} is no valid regex ({e})'
     if gdir and base and head:
+        c.update(diff_facts(gdir, base, head, c['repo']))
         files, commits, eol = git_facts(gdir, base, head)
         c.update(head=head, uiFiles=[f for f in files if DT.UI_FILES.search(f)], eol=eol, commits=[(s, m, prose('commit', m)) for s, m in commits],
                  codeFiles=[f for f in files if not DOC_ONLY.search(f)])
@@ -448,6 +589,19 @@ def merge_loop_gap(m, proj, iid, worktree):
     return f'!{iid}: precheck LOOP: {gaps[0][1]} -> {gaps[0][2]}; --override "<why>" passes, logged\nNOT_MERGED'
 
 
+def finish_lint_gap(tid):
+    """devtools.py finish: SECRET, ID-COMMENT and LINT of the worktree the task's loop checkpoint names (-Dir) as one refusal line;
+    '' when they pass, are off by policy or no worktree is recorded (a warning)."""
+    ok, ev = DT.local_pass(tid)
+    wt = str((getattr(DT.local_pass, 'last', None) or {}).get('dir') or '')
+    if not (wt and os.path.isdir(wt)):
+        print(f'[finish] {tid}: no worktree on its loop checkpoint (-Dir): precheck SECRET / LINT not run here', file=sys.stderr)
+        return ''
+    c = diff_facts(wt, f'origin/{DT.target_of(wt) or "main"}', 'HEAD')
+    bad = [x for x in r_secret(c) + r_id_comment(c) + r_lint(c) if DT.step(f'steps.policy.precheck.{x[0]}', DT.CFG) == 'block']
+    return '; '.join(f'precheck {code}: {p} -> {fix}' for code, p, fix in bad)
+
+
 def mr_targets(tid, refs, wt, spec):
     """[(ref, title, body, gdir, base, head, branch)] for each MR to check."""
     host = DT.host_kind(DT.GITLAB_HOST)
@@ -489,6 +643,14 @@ def precheck_cmd(argv):
     if kind not in KIND_OFF and '--kind' in argv:
         print(f'precheck: --kind {kind!r} is no kind ({", ".join(KIND_OFF)})', file=sys.stderr)
         return 2
+    if '--staged' in argv:   # crafty.ps1 wt commit: the staged diff, before git commit
+        if not opt('--dir'):
+            print('precheck --staged needs --dir <wt>', file=sys.stderr)
+            return 2
+        bad = [x for x in staged_cmd(opt('--dir')) if DT.step(f'steps.policy.precheck.{x[0]}', DT.CFG) != 'off']
+        for code, p, fix in bad:
+            print(f'PRECHECK staged {code}: {p} -> {fix}')
+        return 1 if any(DT.step(f'steps.policy.precheck.{x[0]}', DT.CFG) == 'block' for x in bad) else 0
     DT.SCOPE_OK = opt('--scope-ok') or DT.SCOPE_OK   # a person's scope word (decide record -Gate scope)
     tid = next((a for a in argv if not a.startswith('-') and a not in vals), '')
     if not (tid or refs or opt('--dir')) or argv[:1] in (['-h'], ['--help']):
@@ -567,6 +729,31 @@ def selftest():
            'diff --git a/notes.md b/notes.md\n--- a/notes.md\n+++ b/notes.md\n@@ -1 +1 @@\n+RP-022 done\n')
     hits = id_comments(idd, re.compile(r'\b(?:[A-Z]{2,4}-\d{2,}|CU-\w+)\b'))
     ex(f'ID-COMMENT: full-line, trailing // and -- comments hit; strings, an #include, a plain comment and a doc file do not ({hits})', hits == [('A.java', 'RP-022'), ('A.java', 'CU-86abc'), ('A.java', 'RP-026')] and 'ID-COMMENT' in codes({**good, 'idHits': hits}))
+    lgd = ('diff --git a/A.java b/A.java\n--- a/A.java\n+++ b/A.java\n@@ -1 +1,2 @@\n+log.info("retry for RP-030");\n+String v = "RP-032";\n'
+           'diff --git a/db/changelog/c.xml b/db/changelog/c.xml\n--- a/db/changelog/c.xml\n+++ b/db/changelog/c.xml\n@@ -1 +1 @@\n+<changeSet id="RP-031-col" author="a">\n')
+    lgh = id_comments(lgd, re.compile(r'\b[A-Z]{2,4}-\d{2,}\b'))
+    ex(f'ID-COMMENT: an id in a log message and a changelog line hits; a plain string does not ({lgh})', lgh == [('A.java', 'RP-030'), ('db/changelog/c.xml', 'RP-031')])
+    sd = ('diff --git a/app/a.ts b/app/a.ts\n--- a/app/a.ts\n+++ b/app/a.ts\n@@ -3 +3,4 @@\n+const k = "AKIAABCDEFGHIJKLMNOP";\n+password: "hunter2hunter2",\n'
+          '+password: "${DB_PASSWORD}",\n+apiKey = "changeme-please"\n'
+          'diff --git a/tests/f.ts b/tests/f.ts\n--- a/tests/f.ts\n+++ b/tests/f.ts\n@@ -1 +1,2 @@\n+token: "abcdefgh12345",\n+-----BEGIN RSA PRIVATE KEY-----\n')
+    sh = secret_hits(sd)
+    ex(f'SECRET: a key format and a literal hit with file:line, a placeholder does not; a test file only for a real key ({sh})',
+       sh == [('app/a.ts', 3, 'AWS key'), ('app/a.ts', 4, 'secret literal'), ('tests/f.ts', 2, 'private key')] and 'SECRET' in codes({**good, 'secretHits': sh})
+       and not any('hunter2' in x[1] for x in run_rules({**good, 'secretHits': sh})))
+    ex('LINT: changed-line findings fire, a lint that did not run is a finding, none pass', 'LINT' in codes({**good, 'lintHits': ['a.ts:4 warning no-unused-vars']})
+       and 'LINT' in codes({**good, 'lintErr': 'RAM'}) and not {'LINT', 'SECRET'} & codes(good))
+    ocf, ogt = DT.CFG.get('repos'), globals()['git']
+    try:   # repos[].ownChecks: the repo's hook runs the check on its paths, only in a worktree that has its file
+        globals()['git'] = lambda *a, **k: ''
+        DT.CFG['repos'] = [{'name': 'web', 'ownChecks': {'checks': ['secrets', 'lint'], 'when': 'precheck.py', 'paths': ['app/**']}}]
+        on, off = own_checks(os.path.dirname(os.path.abspath(__file__)), 'web'), own_checks(os.getcwd() + '/no-such-dir', 'web')
+        DT.CFG['repos'] = [{'name': 'web', 'ownChecks': ['ids']}]
+        ls = own_checks('.', 'web')
+    finally:
+        globals()['git'] = ogt
+        DT.CFG.pop('repos') if ocf is None else DT.CFG.update(repos=ocf)
+    ex(f'ownChecks: covered paths skip the kit copy, others and a worktree without its file keep it; a list covers every file ({on} {off} {ls})',
+       covered(on, 'secrets', 'app/a.ts') and not covered(on, 'secrets', 'hm/a.ts') and not covered(on, 'ids', 'app/a.ts') and off == {} and covered(ls, 'ids', 'x/y.java'))
     ex('ID-COMMENT: a bad mr.commentIds is named as a config fault', any('no valid regex' in x[1] and 'kit config' in x[2] for x in run_rules({**good, 'idErr': 'mr.commentIds ( is no valid regex'})))
     rsc = [('a' * 40, 'shop/web-ui: save the order on edit', [CONV]), ('b' * 40, 'feat(web): save it', [])]
     rs = repo_style(rsc, '^(?:shop/web-ui|root): .{20,}')
@@ -625,6 +812,15 @@ def selftest():
         ex("merge --no-docs 'dev-env ...': a changed default or an unread diff -> NOT_MERGED naming DEFAULTS, kept defaults merge; a foundation reason runs no DEFAULTS", 'precheck DEFAULTS' in chg and chg.endswith('NOT_MERGED') and kept == '' and 'DEFAULTS' in unread and fnd == '')
     finally:
         DT._mr_task, g['loop_facts'], g['git'] = mt, lf, gt
+    flg, g['finish_lint_gap'] = finish_lint_gap, (lambda t: 'precheck SECRET: 1 added line(s) look like a secret: a.ts:3 AWS key -> move it')
+    try:
+        DT.finish('T1', '-')
+        fr = ''
+    except SystemExit as e:
+        fr = str(e)
+    finally:
+        g['finish_lint_gap'] = flg
+    ex(f'finish: a SECRET / LINT gap refuses it before anything is written ({fr})', fr.startswith('finish T1: precheck SECRET') and fr.endswith('Nothing was written.'))
     return 0 if all(res) else 1
 
 
@@ -705,3 +901,10 @@ def register(dt):
     dt.area_gaps = area_gaps
     dt.group_areas = group_areas
     dt.merge_loop_gap = merge_loop_gap
+    fin = dt.finish
+
+    def finish(tid, *a, **k):   # owner 2026-12-03: no done while SECRET, ID-COMMENT or LINT fails
+        if bad := finish_lint_gap(tid):
+            raise SystemExit(f'finish {tid}: {bad}. Nothing was written.')
+        return fin(tid, *a, **k)
+    dt.finish = finish

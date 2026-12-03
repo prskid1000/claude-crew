@@ -5,7 +5,7 @@ git -C <wt> diff origin/<target>...HEAD   # read your whole diff end to end firs
 & $D wt sync -Dir <wt>; & $D check -Dir <wt>/<module>; python $P mr <wt> --spec mr.json --check; git -C <wt> push -u origin <branch>
 python $P mr <wt> --spec mr.json   # 6. MR (doc schema mr-body); after finish: again
 python $P finish <task> cases review --ai cases   # human doc, links block, status
-python $P precheck <task> --dir <wt>   # before review (report done, a fix round): 0 problems
+python $P precheck <task> --dir <wt>   # before review (report done, a fix round): 0 problems (SECRET, LINT: finish refuses them too)
 #   7. merge (`steps.buildy.merge: mr-only`: never, a person merges; /buildy: the workflow, never you); one small change:
 python $P merge <wt> <iid>   #    producers first; last line MERGED|SCHEDULED|WAIT|...
 & $O track add -Task <task> -Mrs <repo>!<iid>,...   #    promoted once all merge; no task: & $D tracker create -Spec <json> (2+ related: parent first)

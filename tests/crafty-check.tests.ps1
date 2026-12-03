@@ -6,8 +6,19 @@ Usage: pwsh -NoProfile -File tests/crafty-check.tests.ps1 (tests/kit-tests.ps1 r
 #>
 . (Join-Path $PSScriptRoot 'harness.ps1')
 $TestKitFiles = @('skills/crafty/adapters/stack-presets.ps1', 'skills/crafty/adapters/ts-typecheck.ps1', 'skills/crafty/adapters/build-heap.ps1', 'skills/crafty/spec.mjs',
-  'skills/crafty/adapters/container-tests.ps1', 'skills/crafty/adapters/runtimes.ps1')   # copied into the test kit
+  'skills/crafty/adapters/container-tests.ps1', 'skills/crafty/adapters/runtimes.ps1', 'skills/crafty/lint_changed.mjs')   # copied into the test kit
 $k = New-TestKit check; $D = Join-Path $k 'skills/crafty/crafty.ps1'
+# lint_changed.mjs (owner 2026-12-03): the repo's eslint on an agent edit, findings on changed lines only; a main checkout is skipped; CLI = precheck LINT
+$lr = Join-Path (Kd) 'lint'; git init -q -b main "$lr/main"; "node_modules/`n" | Set-Content "$lr/main/.gitignore"; "const a = 1`nconst b = 2`nconst c = 3" | Set-Content "$lr/main/a.js"
+git -C "$lr/main" add -A; git -C "$lr/main" -c user.name=t -c user.email=t@t commit -q -m init; git -C "$lr/main" worktree add -q -b f "$lr/wt" 2>$null
+foreach ($lt in "$lr/wt", "$lr/main") { $null = New-Item -ItemType Directory -Force "$lt/node_modules/eslint/bin"; '{"name":"eslint","bin":{"eslint":"bin/eslint.js"}}' | Set-Content "$lt/node_modules/eslint/package.json"
+  'const f=process.argv.slice(2).filter(a=>!a.startsWith("-")&&a!=="json");console.log(JSON.stringify(f.map(p=>({filePath:p,messages:[1,3].map(l=>({line:l,severity:1,message:"m"+l,ruleId:"r"}))}))))' | Set-Content "$lt/node_modules/eslint/bin/eslint.js"
+  "const a = 1`nconst b = 2`nconst c = 33" | Set-Content "$lt/a.js" }
+'{"gate":{"keepFreeGB":0}}' | Set-Content "$k/skills/crafty/kit.local.json"
+$lcj = Join-Path $k 'skills/crafty/lint_changed.mjs'; $lch = { param($f) (@{ tool_name = 'Edit'; tool_input = @{ file_path = $f } } | ConvertTo-Json -Compress | node $lcj) -join '' }
+$lh1 = & $lch "$lr/wt/a.js"; $lh2 = & $lch "$lr/main/a.js"; $lco = (node $lcj --dir "$lr/wt" --base main) -join ' '; $lcc = $LASTEXITCODE
+Remove-Item "$k/skills/crafty/kit.local.json"
+Expect "lint_changed: the edit's changed line 3 comes back as a block reason, line 1 not; a main checkout is skipped; --dir exits 1 naming it ($lh1 | $lh2 | $lcc $lco)" ($lh1 -match '"decision":"block"' -and $lh1 -match 'a\.js:3 warning m3' -and $lh1 -notmatch 'a\.js:1 ' -and $lh2 -eq '' -and $lcc -eq 1 -and $lco -eq 'LINT a.js:3 warning m3 (r)')
 # gate queue (owner 2026-11-19): an agent's build > QA > background; in a class a 20+ min wait first, then fewer recent starts, the shorter build
 $go = Invoke-PsTest 'gate-order' @'
 . $args[0] *>$null; $gn = Get-Date; $tk = { param($o, $p, $m, $s) [pscustomobject]@{ owner = $o; prio = $p; since = $gn.AddMinutes(-$m).ToString('o'); sec = $s } }

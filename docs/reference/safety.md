@@ -48,3 +48,32 @@ create` without `<tag><id>` in title or branch and a raw `glab mr merge` / `gh p
 `KIT_NO_TASK=<reason>`, logged). The hook client answers Read size, SQL (`SELECT *` over 10 rows, rows without `LIMIT`;
 aggregates pass), screenshot re-reads and long idle waits itself, logged the same way. Deploys start only from a person's word.
 Never production. One machine (a local memory gate).
+
+## Enforcement plan
+Rules that live in prose get a check (owner 2026-12-03). The kit runs the repo's own tools first: a repo whose commit hook runs a
+check names it in `repos[].ownChecks` (a list, or `{checks, when, paths}`: `when` = a file the hook needs, absent in a worktree =
+the kit's copy runs; `paths` = the globs it covers); precheck skips the kit's copy there. Product CI and lint configs change only
+through the repo owners' MRs.
+
+| Where | What runs | Refuses |
+|---|---|---|
+| PostToolUse on Edit / Write / MultiEdit in a linked product worktree (`lint_changed.mjs`) | the repo's eslint (warnings count), prettier parse check, `repos[].lint` rows, on the changed lines | the edit's findings come back at once |
+| every agent commit: `wt commit` (deploy-merge too), wt-pool WIP release, envy lane commits, org settings push | `commit.env` for the repo's hooks (a strict switch); `wt commit` also `precheck --staged` | a secret or an id in the staged diff; the hook's own refusal |
+| `precheck` before review, `devtools.py finish` | SECRET (gitleaks, else key patterns), ID-COMMENT (comments, log messages, changelog / migration lines), LINT (changed lines + typecheck per changed TypeScript package) | each at `block` (`steps.policy.precheck.<CODE>`) |
+
+Not added: a staged vs unstaged refusal (owner 2026-12-03). Formatting stays the commit hook's job (lint-staged); the typecheck
+runs at precheck / finish, not per edit (a project-wide `tsc` per edit costs more than the memory gate allows). Envy's lane commits
+are local-only and keep their no-hooks folder: they get `commit.env`, no repo hook.
+
+| Idea | Kit change | Cost | Tool here (2026-12-03) |
+|---|---|---|---|
+| lint per edit, gate at done | `lint_changed.mjs` hook; precheck / finish LINT | 1-5 s per JS / TS edit | repo eslint, prettier, tsc |
+| secrets scan | SECRET at `wt commit`, precheck, finish | < 1 s | gitleaks installed |
+| lint on changed lines | `lint_changed.mjs`; other linters through `repos[].lint` | none extra | - |
+| rules only in prose (ids, secret literals) | ID-COMMENT and SECRET widened | < 1 s | semgrep missing |
+| suppression reasons, layering (ArchUnit), PMD | none: repo config, tests, a `repos[].lint` row once installed | 5-10 s per file | pmd missing |
+| SpotBugs, OSV / Trivy, Knip, dependency-cruiser, PIT / Stryker, SonarQube | repo CI first; later a `repos[].lint` row | CI minutes | missing |
+
+Order: kit hook and gates -> owner installs semgrep and PMD before the repos' pre-commit MRs merge (strict fails on a missing
+tool) -> org `commit.env` strict + `repos[].ownChecks` -> repo MRs: suppression reasons, layering, PMD, OSV / Trivy, Knip,
+SpotBugs, PIT / Stryker, SonarQube.

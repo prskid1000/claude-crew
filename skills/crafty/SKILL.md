@@ -16,6 +16,7 @@ description: "Load when: you write, fix, test or ship code in a repo of this wor
 | `ship.md` | steps 6-9 (MR, docs, tracker, merge, deploy batch; rules Ship, Tracker, Publish) |
 | `crafty.ps1` | steps 1-5, CI wait (`pipes`), the PreToolUse hook (`guard`) |
 | `guard_client.mjs`, `guard_server.ps1`, `lib.ps1`, `kit-config.mjs`, `flagged.ps1`, `adapters/*` | loaded by kit scripts (warm guard: SETUP.md "Wiring"); never by hand |
+| `lint_changed.mjs` | PostToolUse hook: lint on the lines you just changed comes back at once; precheck LINT; never by hand |
 | `devtools.py` | steps 6-7, rebase conflicts (`keepboth`) |
 | `spec.mjs` | step 4: `check -Step test` runs it for a web project with no unit-test target |
 | `module-audit.md` | `revy` kind module (`devtools.py findings`) |

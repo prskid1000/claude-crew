@@ -3,7 +3,7 @@
 # process-gate: Test-KitProcessGate (devtools.py process_gate is the python twin). Kind process-gate: verbs = gate names
 # (promote merge finish bugFix mrBody); built-ins testingDocs (promote here; devtools.py: merge, finish, mrBody) and reproRow (bugFix, devtools.py).
 # process.gates.<gate>: unset = pass · builtin:<name> · a command line (payload JSON on stdin, exit 0 = pass, stdout = why).
-# Sections: L7 steps · L42 docs · L56 gate · L116 process docs · L182 waits · L208 api budget · L234 deploy words
+# Sections: L7 steps · L42 docs · L56 gate · L118 process docs · L184 waits · L210 api budget · L236 deploy words
 # ---- steps: step / policy switches (skills/bossy/steps.registry.json _readme; kitbag.py step_resolve: tests/steps-vectors.json)
 $script:KitStepReg = try { (Get-Content -LiteralPath (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'bossy/steps.registry.json') -Raw -ErrorAction Stop | ConvertFrom-Json).steps } catch { $null }
 function Get-KitDot($O, [string]$Path) { foreach ($p in $Path -split '\.') { if ($null -eq $O) { return $null }; $O = Get-KitMember $O $p }; if ("$O" -eq '' -and $O -isnot [array]) { $null } else { , $O } }
@@ -90,6 +90,8 @@ function Test-KitCommitMarker([string]$Repo, [string]$Dir, [int]$Code) {
   [Console]::Error.WriteLine("commit made, but its message lacks repos[].commitMarker '$mk': the repo's commit hook did not run or add it, and CI fails a head without it. Fix the hook setup (core.hooksPath, its _ folder and deps), then git -C $Dir commit --amend --no-edit (the hook runs again); never type the marker, never push this head")
   1
 }
+# agent commits: commit.env {NAME: value} into this process before git commit, so the repo's hooks see it (e.g. a strict-mode switch)
+function Set-KitCommitEnv { $ce = Get-KitSetting 'commit.env' $null; foreach ($p in @(if ($ce) { Get-KitProps $ce })) { [Environment]::SetEnvironmentVariable("$($p.Name)", "$($p.Value)") } }
 # -> { ok; why; how }: how = none | builtin:<name> | the command
 # steps.policy.<gate> (steps.registry.json): block (default) | warn (a failure passes, why starts WARN) | off (not run)
 function Test-KitProcessGate([Parameter(Mandatory)][ValidateSet('promote', 'merge', 'finish', 'bugFix', 'mrBody')][string]$Gate, [hashtable]$Payload = @{}) {

@@ -38,7 +38,11 @@ $py1 = & $py -X utf8 -c "import sys; sys.path.insert(0, r'$(Split-Path $DT)'); i
 Expect "devtools.py mr / merge read the slot's target record ($py1)" ("$py1".Trim() -eq 'main')
 
 # release with uncommitted work: a WIP commit on the branch, the slot detached in place (no file written), branch kept
+& $J @{ repos = @(@{ name = 'app'; checkout = $app; target = 'main'; poolSize = 2 }); tracker = @{ type = 'none' }; pool = @{ wipRestore = @('one.txt') }; commit = @{ env = @{ KIT_T_WIPENV = 'strict' } } } "$k/skills/crafty/kit.local.json"
+$whd = Join-Path (Kd) 'envhooks'; $null = New-Item -ItemType Directory -Force $whd; "#!/bin/sh`necho `"`$KIT_T_WIPENV`" > '$($whd -replace '\\', '/')/seen.txt'" | Set-Content "$whd/pre-commit" -NoNewline; if (-not $IsWindows) { chmod +x "$whd/pre-commit" }; git -C $app config core.hooksPath $whd
 'wip' | Set-Content "$(Assert-TestPath $s1)/two.txt"; 'rewritten by a test run' | Set-Content "$s1/one.txt"; $null = New-Item -Force "$s1/cypress/reports/r.json" -Value '{}'; $r1 = pwsh @np $D wt release -Agent devA 2>&1 | Out-String
+git -C $app config --unset core.hooksPath
+Expect "release: the WIP commit runs the repo's hooks with commit.env (Invoke-WtRelease, owner 2026-12-03) ($("$(Get-Content "$whd/seen.txt" -Raw -ErrorAction SilentlyContinue)".Trim()))" ("$(Get-Content "$whd/seen.txt" -Raw -ErrorAction SilentlyContinue)".Trim() -eq 'strict')
 Expect "release: uncommitted work -> WIP commit; detached at the same commit; the unmerged branch kept ($($r1 -replace '\s+', ' '))" ($r1 -match 'WIP commit' -and $r1 -match 'released app·Falcon' -and $r1 -match 'branch feat/one kept' -and -not (git -C $s1 branch --show-current) -and (git -C $app log -1 --format=%s feat/one) -match '^wip: ' -and "$(git -C $s1 status --porcelain)".Trim() -eq '?? cypress/' -and
   "$(git -C $app show --name-only --format= feat/one)".Trim() -eq 'two.txt' -and (Get-Content "$s1/one.txt") -eq 'one')   # pool.wipRestore: one.txt restored, not committed; untracked cypress/reports output left out
 

@@ -19,8 +19,8 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  local claude|desktop|code|status [-Model] [-Print]  a client on the local model server
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
-Sections: L26 init · L33 wt · L296 stack · L395 gate · L712 check · L1042 pipes · L1112 guard · L1851 dir · L1861 checkpoint ·
-  L1907 prior · L1946 tracker · L1968 task spec · L2178 scope · L2227 host
+Sections: L26 init · L33 wt · L299 stack · L398 gate · L715 check · L1045 pipes · L1115 guard · L1854 dir · L1864 checkpoint ·
+  L1910 prior · L1949 tracker · L1971 task spec · L2181 scope · L2230 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -209,6 +209,9 @@ switch ($Action) {
     $pf = @($pf | Where-Object { $_ -notmatch 'missing: conv' })   # subject style is the repo's commit hook's; WIP commits pass
     if ($pf.Count -and -not $ProseOk -and $Message -notmatch '^(wip|chore\(wip\))[:(]') { [Console]::Error.WriteLine("commit refused: $($pf.Count) prose finding(s): rewrite the message (same facts), or -ProseOk '<why>' for a format the brief fixes: $($pf -join '; ')"); exit 1 }   # stderr: a chained call shows it
     if (-not $isMerge -and ($csw = Test-KitCommitStyle $(if ($main) { $main } else { $Dir }) $Message)) { [Console]::Error.WriteLine("commit refused: $csw"); exit 1 }
+    # secrets and task ids never enter a commit (precheck --staged; a repo's own hook: repos[].ownChecks)
+    if (-not $isMerge) { $sc = @(& (Get-Python) -X utf8 $KitCmd.devtools precheck --staged --dir $Dir 2>&1); if ($LASTEXITCODE -eq 1) { [Console]::Error.WriteLine("commit refused: $(@($sc | Where-Object { "$_" -match '^PRECHECK' }) -join ' · ')"); exit 1 } elseif ($LASTEXITCODE) { Write-Warning "staged precheck did not run: $(@($sc) -join ' ')" } }
+    Set-KitCommitEnv
     git -C $Dir @c commit -m $Message @(if ($AllowEmpty) { '--allow-empty' })   # a deploy MR on a branch equal to its target
     exit (Test-KitCommitMarker $(if ($main) { $main } else { $Dir }) $Dir $LASTEXITCODE)
   }

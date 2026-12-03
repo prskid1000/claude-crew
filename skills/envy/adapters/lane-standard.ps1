@@ -105,7 +105,7 @@ function Resolve-LaneKeepBoth([string]$e, $r, [string]$d, [string[]]$Files, [str
   $null = & (Get-Python) -X utf8 $KitCmd.devtools keepboth @(@($Files) | ForEach-Object { Join-Path $d $_ }) 2>&1; if ($LASTEXITCODE) { return $false }
   if (@($Files | Where-Object { "$(Get-Content -LiteralPath (Join-Path $d $_) -Raw)" -match '(?m)^(<<<<<<<|>>>>>>>) ' }).Count) { return $false }
   git -C $d add -- @($Files) 2>$null | Out-Null
-  $null = git -C $d -c "core.hooksPath=$HooksDir" -c user.name=localenv -c user.email=localenv@localhost commit -q --no-edit 2>&1; -not $LASTEXITCODE
+  Set-KitCommitEnv; $null = git -C $d -c "core.hooksPath=$HooksDir" -c user.name=localenv -c user.email=localenv@localhost commit -q --no-edit 2>&1; -not $LASTEXITCODE
 }
 # no .git, or a .git file whose gitdir is gone: safe to move aside; a live .git (another tree, a git error) never is
 function Test-DeadLaneDir([string]$d) {
