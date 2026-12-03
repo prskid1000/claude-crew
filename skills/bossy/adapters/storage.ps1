@@ -375,7 +375,8 @@ function Limit-KitLogFile([string]$File, [string]$Ctx, [switch]$DryRun) {
   }
 }
 # bossy.ps1 cleanup (its $actions, $DryRun, Gone, Size): every kit log and history file capped by age and size -> notes
-function Invoke-KitCleanupLogCaps {
+# (not named Invoke-KitCleanup*: that prefix is a cleanup hook, run a second time before the keep pass)
+function Invoke-KitLogCaps {
   $envLogs = [IO.Path]::GetFullPath((Get-KitPath localenv-logs))   # local env rotates these (logMaxMB): a rewrite races the writer
   # line files over logs.maxMB (learned per context from each cleanup's largest file): logs/ (context: its folder), cache/ top level,
   # durable streams Invoke-KitLogTrim does not roll (context: the stream); a JSON data file over it: listed (no line to cut)
