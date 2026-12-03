@@ -122,6 +122,14 @@ $pla = Invoke-PsTest swarm-alias @'
 (@('lane-02', 'Kestrel', 'lane-01', 'Falcon', 'lane-07', 'x') | ForEach-Object { Resolve-PhoneLane $_ }) -join ','
 '@ @((Join-Path $k 'skills/crafty/lib.ps1'), (Join-Path $src 'skills/phoney/phoney.ps1'))
 $pk = foreach ($f in 'phoney.ps1', 'swarm-ios.ps1') { (Get-Content (Join-Path $src "skills/phoney/$f") -Raw).Contains('Copy-KitFile $apk.FullName (Join-Path $apkDir $to) -Peers') }
+$pp = Invoke-PsTest apk-put @'
+. $args[0]; $fa = [System.Management.Automation.Language.Parser]::ParseFile($args[1], [ref]$null, [ref]$null).Find({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq 'Put' }, $true)
+. ([scriptblock]::Create($fa.Extent.Text)); $apkDir = Join-Path $args[2] 'apk'; New-Item -ItemType Directory -Force $apkDir | Out-Null; $b = Join-Path $args[2] 'built.apk'
+'one' * 900 | Set-Content $b; $apk = Get-Item $b; Put 'app.apk'; Put 'app-abc.apk'; Put 'app.apk'
+$lt = (Get-Item (Join-Path $apkDir 'app-abc.apk')).LinkType; 'two' * 900 | Set-Content $b; $apk = Get-Item $b; Put 'app.apk'
+"$lt|$((Get-Content (Join-Path $apkDir 'app.apk') -Raw) -match 'two')|$((Get-Content (Join-Path $apkDir 'app-abc.apk') -Raw) -match 'one')"
+'@ @((Join-Path $k 'skills/crafty/lib.ps1'), (Join-Path $src 'skills/phoney/phoney.ps1'), (Join-Path (Kd) 'put'))
+Expect "build: Put links the second APK name to the first, skips equal bytes, and a changed build replaces app.apk without writing through the link ($pp)" ("$pp".Trim() -eq 'HardLink|True|True')
 Expect "build: an APK published twice (app-local + side copy, app + commit copy, an unchanged rebuild) is one write: Put links or skips equal bytes through Copy-KitFile, both adapters ($pk)" (@($pk) -join ',' -eq 'True,True')
 Expect "phoney -Lane alias: lane-02 / Kestrel -> the 2nd lane, Falcon -> lane-01, unknown kept ($pla)" ("$pla".Trim() -eq 'Pixel B,Pixel B,lane-01,lane-01,lane-07,x')
 # lanes[].avd adopts an existing AVD (owner 2026-11-30, low disk: no new AVD copy): up boots it by name, create and recreate never touch it
