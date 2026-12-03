@@ -349,7 +349,7 @@ Expect 'an unclear pick ("except") approves nothing; the rules wait for the next
 $po2 = pwsh @np $O decide rules -Propose | Out-String; $askId2 = if ($po2 -match 'ask (dec-[a-z0-9-]+)') { $Matches[1] }
 $null = pwsh @np $O decide answer -Id $askId2 -Answer 'A: approve all'
 $md = Join-Path $k 'rules/standing-rules.local.md'; $rl = pwsh @np $O decide rules | Out-String
-Expect 'owner A -> approved (date, by), rules/standing-rules.local.md written, deploy one marked guidance' ((Test-Path $md) -and (Get-Content $md -Raw) -match 'guidance: never auto-answered' -and (Get-Content $md -Raw) -match 'approved \d{4}-\d\d-\d\d by owner' -and ([regex]::Matches($rl, 'APPROVED')).Count -eq 2)
+Expect 'owner A -> approved (date; evidence and approver stay in .state), rules/standing-rules.local.md written short, deploy one marked guidance' ((Test-Path $md) -and (Get-Content $md -Raw) -match 'guidance: never auto-answered' -and (Get-Content $md -Raw) -match '\(approved \d{4}-\d\d-\d\d\)' -and (Get-Content $md -Raw) -notmatch '\(evidence ' -and ([regex]::Matches($rl, 'APPROVED')).Count -eq 2)
 $aa = pwsh @np $O decide ask -Run r -Agent devy -Item t9 -Gate scope -Context 'missed slots are dropped' -Question 'Replay sends for earlier slots on re-activate?' -Options 'A: Replay — send missed', 'B: No replay — next slot only' -Recommend B | Out-String
 $aid = if ($aa -match 'DECISION (\S+)') { $Matches[1] }
 Expect 'decide ask matching an approved rule -> answered by it, option B, logged' ($aa -match 'ANSWERED by standing rule rule-' -and $aa -match 'B: No replay' -and (pwsh @np $O decide wait -Id $aid -MaxMinutes 0 | Out-String) -match '^ANSWERED')

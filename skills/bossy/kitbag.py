@@ -2595,6 +2595,11 @@ PARAM_HOWS = {'quantile', 'peak', 'ewma', 'aimd', 'config'}
 PARAM_WINDOWS = {'structural': 60, 'timing': 14, 'counter': 7}   # observation window, days (lib.ps1 Get-KitParamSpec: the same)
 PARAM_TIERS = set(PARAM_WINDOWS) | {'behaviour'}   # behaviour: owner-set, never learned
 PARAM_SRCS = {'elapsed', 'gap', 'age', 'peak', 'count', 'share', 'spend'}
+# config fixed=<why> (owner 2026-12-03 "learn from data"): why a tunable stays owner-set; the settings "How it's learned" line
+PARAM_FIXED = {'safety': 'an owner safety limit: no measurement may loosen it',
+               'external': 'matches an outside limit (a tool or cache timeout), not a kit measurement',
+               'target': 'an owner target: actual times would only mirror today\'s pace (unfinished work never reports)',
+               'onesided': 'its only signal sees one side of the value (longer gaps end the measured thing)'}
 PARAM_SITE = re.compile(r"(Get-KitParam|&\s*\$gp|kitParam\(|kit_param\(|param_obs\(|Add-KitParamObs|Add-KitParamElapsed)\s*'([\w.]+)'(?:,?\s+(-?\d+(?:\.\d+)?)\b(?![.\w]))?")
 PS_LITERALS = r'''$ErrorActionPreference = 'SilentlyContinue'; $L = 'System.Management.Automation.Language'
 $num = { param($a) $v = $null; if ($a -is "$L.ConstantExpressionAst" -and $a.Value -is [ValueType] -and $a.Value -isnot [bool]) { $v = [double]$a.Value } elseif ($a -is "$L.UnaryExpressionAst" -and $a.Child -is "$L.ConstantExpressionAst" -and $a.Child.Value -is [ValueType]) { $v = [double]$a.Child.Value }; $null -ne $v -and [math]::Abs($v) -gt 1 }
@@ -2782,6 +2787,8 @@ def params_lint(k, bad):
         elif sp.get('tier') not in PARAM_TIERS or (sp['how'] == 'config') != (sp['tier'] == 'behaviour'):
             bad('PARAM-NORULE', PARAMS_JSON, f'{key}: a numeric param learns (quantile|peak|ewma|aimd tier=structural|timing|counter src=...); '
                                              f'only an owner-set behaviour one stays "config tier=behaviour" (rule-data-driven)')
+        elif sp.get('fixed') and (sp['how'] != 'config' or sp['fixed'] not in PARAM_FIXED):
+            bad('PARAM-REG', PARAMS_JSON, f'{key}: fixed= is a config key\'s reason, one of {", ".join(sorted(PARAM_FIXED))}')
         elif sp['how'] != 'config' and sp.get('src') not in PARAM_SRCS:
             bad('PARAM-NORULE', PARAMS_JSON, f'{key}: src= one of {", ".join(sorted(PARAM_SRCS))} (what its observations measure)')
         elif sp.get('cap') and sp.get('default') and float(sp['cap']) < float(sp['default']):
@@ -2831,14 +2838,14 @@ def literal_sites(k):
             pass
     return {f: sorted(v) for f, v in hits.items() if v}
 
-OBS_SITE = re.compile(r'''(?:Add-KitParam(?:Obs|Elapsed)\s+|param_obs\(f?|\bparam=)["']([\w.]+?)(\$|\{|["'])''')
+OBS_SITE = re.compile(r'''(?:Add-KitParam(?:Obs|Elapsed)\s+|param_obs\(f?|\bparamObs\(|\bparam=)["']([\w.]+?)(\$|\{|["'])''')   # paramObs: a node hook's (guard_client.mjs)
 
 
 def param_unmeasured(k=None, texts=None):
     """Learned registry keys no code observes (Add-KitParamObs '<key>' / param_obs('<key>'), or a built family "<prefix>.$x"): collecting."""
     keys, fams = set(), set()
     for f, t in (texts if texts is not None else k.texts).items():
-        if f.endswith(('.ps1', '.py')) and not f.startswith('tests/'):
+        if f.endswith(('.ps1', '.py', '.mjs')) and not f.startswith('tests/'):
             for m in OBS_SITE.finditer(t or ''):
                 (fams if m.group(2) in '${' else keys).add(m.group(1))
     params = (load_json(osp.join(k.dir if k else KIT_DIR, PARAMS_JSON))[0] or {}).get('params') or {}

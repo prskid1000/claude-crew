@@ -30,7 +30,7 @@ $w1 = Test-KitWake; $s = Read-KitParams; $s.boot = (Get-Date).AddDays(-3).ToStri
 # registry: a config key's default, a kit.local.json pin, an unknown key
 "reg:$(Get-KitParam 'supervise.stuckMinutes'):$(Get-KitParam 'logs.keepDays' $null signals):$([int](Get-KitParam 'no.such.key')):$((Get-KitParamSpec 'net.probePort').how):$(Get-KitParam 'supervise.ramCleanupPct')"
 # K99 (retro 2026-11-20): the tidy and storage literals are registry keys with their old values
-"k99:$((@('tidy.windowDays', 'tidy.busyBeatMinutes', 'tidy.regressionSimilarity', 'tidy.judgeMinutes', 'storage.dbDownRetryMinutes', 'storage.dbFastMinutes', 'storage.dbSlowMinutes', 'storage.rescueEveryMinutes', 'storage.topCacheMinutes', 'gate.heapMinGB', 'flow.gitTimeoutSec') | ForEach-Object { Get-KitParam $_ }) -join ',')"
+"k99:$((@('tidy.windowDays', 'tidy.regressionSimilarity', 'tidy.judgeMinutes', 'storage.dbDownRetryMinutes', 'storage.dbFastMinutes', 'storage.dbSlowMinutes', 'storage.rescueEveryMinutes', 'storage.topCacheMinutes', 'gate.heapMinGB', 'flow.gitTimeoutSec') | ForEach-Object { Get-KitParam $_ }) -join ',')"
 # load tags and wake on an observation
 $t = [datetime]'2026-03-01T08:00'; $env:KIT_NOW = $t.ToString('o')
 @{ load = @{ at = (Get-Date).ToString('o'); availGB = 9.5; cpu = 91; agents = 2 } } | ConvertTo-Json | Set-Content (Get-KitPath supervise-state -Create)
@@ -66,25 +66,25 @@ $script:KitParamMemo.Clear(); $null = Invoke-ParamLearn -MaxRows 2; $p2 = Read-K
 "cap:$($c1):$($o1):$([math]::Round(($d12 - [datetime]$p2.cursor).TotalHours, 1)):$(@($p2.byKey['gate.waitMinutes']['w'].obs).Count - $ob)"
 # rule-data-driven (owner 2026-12-01): an owner cap holds at once, a counter learns from its 7 d window only, a structural key never
 # shrinks on under 60 d of data; each change logs the data it used
-$n1 = $t.AddDays(40); $s = Read-KitParams; $s.byKey = @{ 'guard.cmdMaxChars' = @{ _ = @{ d = 1500; obs = @(); since = $t.ToString('o'); rec = 3000; live = $true } } }; $s.queue = @{}; $s.cursor = $null; $s.lastPass = $null
+$n1 = $t.AddDays(40); $s = Read-KitParams; $s.byKey = @{ 'budget.stepHours' = @{ _ = @{ d = 2; obs = @(); since = $t.ToString('o'); rec = 4; live = $true } } }; $s.queue = @{}; $s.cursor = $null; $s.lastPass = $null
 # a registry text that only gains tier= / src= keeps the learned value; 70 d of daily data lets a structural key shrink
 $s.byKey['gate.kindGB.rust'] = @{ _ = @{ d = 4; obs = @(); since = $t.ToString('o'); rec = 5; value = 5; live = $true; spec = 'peak k=1.15 default=4 unit=GB' } }
 $en = @{ obs = @(); d = 3; since = $t.ToString('o'); fresh = 9; spec = (Get-KitParamSpec 'gate.kindGB.native').spec }; foreach ($dd in 70..1) { Update-KitParamWindow $en $n1 @($n1.AddDays(-$dd).ToString('o'), 1.0, 'ok', 1.0, 'calm') }; $s.byKey['gate.kindGB.native'] = @{ _ = $en }
 $s | ConvertTo-Json -Depth 8 -Compress | Set-Content (Get-KitPath param-state)
 foreach ($i in 0..7) { $env:KIT_NOW = $n1.AddDays(-10).AddHours($i).ToString('o'); Add-KitParamObs scriptFaults.minHits 9 '' ok 3; $env:KIT_NOW = $n1.AddHours(-$i - 1).ToString('o'); Add-KitParamObs gate.kindGB.go 0.5 '' ok 2 }
-$env:KIT_NOW = $n1.ToString('o'); $script:KitParamMemo.Clear(); $null = Invoke-ParamLearn; $p = Read-KitParams; $ch = @(Read-KitLog params-changes $n1.AddDays(-1) | Where-Object { $_.key -eq 'guard.cmdMaxChars' })[-1]
+$env:KIT_NOW = $n1.ToString('o'); $script:KitParamMemo.Clear(); $null = Invoke-ParamLearn; $p = Read-KitParams; $ch = @(Read-KitLog params-changes $n1.AddDays(-1) | Where-Object { $_.key -eq 'budget.stepHours' })[-1]
 $swt = [Diagnostics.Stopwatch]::StartNew(); Add-KitParamElapsed 'flow.gitTimeoutSec' $swt; Add-KitParamElapsed 'setup.httpProbeSec' $swt -Failed
 "keep:$($p.byKey['gate.kindGB.rust']['_'].value):$($p.byKey['gate.kindGB.native']['_'].rec):$((Get-KitParamClamp (Get-KitParamSpec 'tidy.groupSimilarity') 0.3) -join '..')"
 "el:$(@(Read-KitLog params $n1.AddDays(-1) | Where-Object { $_.key -in 'flow.gitTimeoutSec', 'setup.httpProbeSec' } | ForEach-Object { "$($_.key)/$($_.r)" }) -join ',')"
-"rdd:$($p.byKey['guard.cmdMaxChars']['_'].value):$((Get-KitParamClamp (Get-KitParamSpec 'guard.cmdMaxChars') 1500) -join '..'):$($null -eq $p.byKey['scriptFaults.minHits']['_'].n):$($p.byKey['gate.kindGB.go']['_'].note -like 'structural: * d of data < its 60 d window*'):$($null -eq $p.byKey['gate.kindGB.go']['_'].rec):$($ch.data.win)/$($ch.data.src)/$($ch.data.clamp -join '..')"
+"rdd:$($p.byKey['budget.stepHours']['_'].value):$((Get-KitParamClamp (Get-KitParamSpec 'budget.stepHours') 2) -join '..'):$($null -eq $p.byKey['scriptFaults.minHits']['_'].n):$($p.byKey['gate.kindGB.go']['_'].note -like 'structural: * d of data < its 60 d window*'):$($null -eq $p.byKey['gate.kindGB.go']['_'].rec):$($ch.data.win)/$($ch.data.src)/$($ch.data.clamp -join '..')"
 '@ @((Lib))
-Expect "params: rule-data-driven: an owner cap is a hard maximum, a 7 d counter window, no structural shrink on a short window, a change logs its data ($(@($pr -match '^rdd:')))" ($pr -contains 'rdd:1500:375..1500:True:True:True:7/count/375..1500')
+Expect "params: rule-data-driven: an owner cap is a hard maximum, a 7 d counter window, no structural shrink on a short window, a change logs its data ($(@($pr -match '^rdd:')))" ($pr -contains 'rdd:2:0.5..2:True:True:True:14/elapsed/0.5..2')
 Expect "params: a label-only registry change keeps learned values; a full 60 d window shrinks a structural key; a share clamps at 1 ($(@($pr -match '^keep:')))" ($pr -contains 'keep:5:2.7:0.075..1')
 Expect "params: a guarded call's duration is its param's observation; a fast failure is none ($(@($pr -match '^el:')))" ($pr -contains 'el:flow.gitTimeoutSec/ok')
 Expect "params: owner decision 3: old lines roll into logs-summary once (month, counts, facts, span), retired stay, raw for logs.keepDays; an appender's handle neither blocks nor loses a line ($(@($pr -match '^trim:') -join ' '))" ($pr -contains 'trim:2:kept,new,late:1:signals:2026-03:2:2:2x old a:30:True')
 Expect 'params: the gap since the last retro is a logs.keepDays observation (each trim); a reboot is one trigger' ($pr -contains 'look:2' -and $pr -contains 'wake:|reboot|1')
 Expect 'params: the registry gives config defaults; kit.local.json pins; an unknown key is null' ($pr -contains 'reg:20:30:0:config:85')
-Expect "params: K99 tidy / storage keys keep the old literals ($(@($pr -like 'k99:*')))" ($pr -contains 'k99:14,20,0.4,3,5,5,15,10,5,4,20')
+Expect "params: K99 tidy / storage keys keep the old literals ($(@($pr -like 'k99:*')))" ($pr -contains 'k99:14,0.4,3,5,5,15,10,5,4,20')
 Expect "params: an observation carries load (busy at cpu 91), host and minutes since a wake ($(@($pr -match '^tags:') -join ' '))" ($pr -contains 'tags:busy:91:5:True')
 Expect "params: raw 14 d, hourly sketches within 2%, past 90 d gone ($(@($pr -match '^win:') -join ' '))" ($pr -contains 'win:1:2:2:True:2')
 Expect "params: a deploy trigger is queued until the cadence minimum passed, then evaluated; p90 per load bucket ($(@($pr -match '^queue:') -join ' '))" ($pr -contains 'queue:deploy:False:True:6')
@@ -313,7 +313,7 @@ st = kb.plugin('settings'); k = sys.argv[1]; fr = st.facet_rules(k)
 print('meta:' + str(len(st.meta_problems(k))))
 c = lambda **x: {'key': 'a.b', 'base': 'any', 'default': None, 'modes': None, 'min': None, 'max': None, 'unit': '', 'entry': {}, **x}
 cs = [c(base='modes', modes=['on', 'off']), c(base='modes', modes=['a', 'b', 'c']), c(base='modes', modes=list('abcde')), c(base='number', min=0, max=3), c(base='number', unit='min'),
-      c(key='net.probePort', base='number'), c(base='number'), c(base='map', default={'x': 1}), c(key='watch.windows', base='list', default=['1']), c(base='list', default=['x']),
+      c(key='net.probePort', base='number'), c(base='number'), c(base='map', default={'x': 1}), c(key='worktreeRoots', base='list', default=['1']), c(base='list', default=['x']),
       c(base='list', default=[{'a': 1}]), c(base='string', default='http://h'), c(base='string', default='{name}Test'), c(key='x.root', base='string', default='D:/x'), c(base='string', default='x'),
       c(base='boolean', default=True), c(base='list', default=[1, 2])]
 print('ctl:' + ','.join(st.control_of(x, fr, 'path') for x in cs))
@@ -391,7 +391,7 @@ st = kb.plugin('settings'); rs = {r['k']: r for r in st.dash_payload()['rows']};
 print('rows:%s|%s|%s|%s|%s' % (h.get('n') == sum(1 for r in rs.values() if r.get('p') == 'budget.estimate'), e.get('ct'), e.get('v'), 'rechy' in e.get('ds', ''), bool(rs['budget.estimate'].get('ds'))))
 print('set:' + '|'.join(str(x[0]) for x in (st.set_setting('budget.estimate.rechy', 'x', layer='personal'), st.set_setting('budget.estimate.rechy', 61000, layer='personal'), st.set_setting('deploy.minIntervalHours.rm', 'abc', layer='personal'))) + '|%s|%d' % (kb.cfg_at(st.raw_layer('personal'), 'budget.estimate.rechy'), len(kb.cfg_at(st.raw_layer('personal'), 'budget.estimate'))))
 st.set_setting('budget.estimate.rechy', None, layer='personal', reset=True); print('reset:%s' % kb.cfg_at(st.raw_layer('personal'), 'budget.estimate'))
-c = dict(st.catalog()['gate.waitMinutes']); bad = st.desc_problems(dict(c, desc='Gate wait minutes (min)')) + st.desc_problems(dict(c, desc='How long a build waits in the memory gate queue (min)'))
+c = dict(st.catalog()['gate.waitMinutes']); bad = st.desc_problems(dict(c, desc='Gate wait minutes (min)')) + st.desc_problems(dict(c, desc='How long a build waits in the memory gate queue (min)')) + st.desc_problems(dict(c, desc='How long a build waits in the gate; higher or lower changes nothing today (min)'))
 print('desc:%d|%s|%d' % (len(bad), ';'.join(b.split(': ', 1)[1][:20] for b in bad), len(st.meta_problems(sys.argv[1]))))
 print('learn:%s|%s|%s' % (rs['ask.envFixCycles'].get('lr'), rs['idle.graceMinutes'].get('lr', '')[:40], e.get('lr', '')[:21]))
 import os; H, S = 'supervise.heartbeatMinutes', 'supervise.shellStuckMinutes'; ps = kb.kit_path('param-state', create=True); was = open(ps, encoding='utf-8').read() if os.path.isfile(ps) else None
@@ -399,6 +399,8 @@ s0 = json.loads(was or '{}'); s0.setdefault('pins', {})[H + '|'] = {'value': 21.
 open(ps, 'w', encoding='utf-8').write(json.dumps(s0)); r2 = {r['k']: r for r in st.dash_payload()['rows']}
 print('live:%s|%s|%s|%s|%s|%s' % (r2[H]['v'], r2[H]['ly'], r2[S]['v'], r2[S]['ly'], r2['qa.seatGB']['v'], kb.settings_explain(H, sys.argv[1])['winner']))
 os.remove(ps) if was is None else open(ps, 'w', encoding='utf-8').write(was)
+tx = {os.path.relpath(os.path.join(r, f), sys.argv[1]).replace('\\', '/'): open(os.path.join(r, f), encoding='utf-8', errors='replace').read() for r, _, fs in os.walk(sys.argv[1] + '/skills') for f in fs if f.endswith(('.ps1', '.py', '.mjs'))}
+print('gdb:%s|%s|%s|%s' % (','.join(x for x in kb.param_unmeasured(texts=tx) if x.split('.')[0] in ('guard', 'data', 'budget') and (x != 'guard.plainMs' or 'skills/crafty/guard_client.mjs' in tx)), 'safety limit' in rs['guard.cmdMaxChars'].get('lr', ''), 'outside limit' in rs['guard.warmSeconds'].get('lr', ''), 'shadow days' in rs['guard.bashParseMs'].get('lr', '')))
 '@
 $mp = @(& $py -X utf8 $mpPy $k 2>&1 | ForEach-Object { "$_" })
 Expect "settings map rows: header counts its entries, an entry row edits as a number with its own description; set refuses a wrong type (a param map's too), writes the whole map with <key>.<entry>, reset back to the default drops it ($($mp -join ' / '))" (
@@ -408,7 +410,8 @@ $kr = & { . $O; $P = Get-KitSettingsEditParts ([pscustomobject]@{ rows = @([pscu
   $r = @(Get-KitSettingsKeyRows $P @{ 'm.x.a' = 1 } { param($v) "$v" } { param($x) '' }); "$($r.Count)|$($r[0].hd)|$($r[0].ed)|$($r[0].val)|$($r[1].ek)|$($r[1].ed)|$($r[1].ds)|$($P.json -notmatch '"k":"m.x"')|$([bool]$P.prmK['m.x'])" }
 Expect "settings page rows: a map header is not editable and counts its entries, an entry edits as <map>.<entry>, one a learned scope row covers is not repeated, the page JSON has no header ($kr)" ("$kr" -eq '2|True|False|2 entries|m.x.b|True|B|True|False')
 Expect "settings how it's learned: a fixed key names its layer, a learned one its method, a learned map's entry its parent's ($($mp -match '^learn:'))" ($mp -contains 'learn:Fixed: set by hand (not learned); now from the kit default|Learned: p95 of measured time between th|Learned: moving avera')
-Expect "settings descriptions: a line that restates the key and a number without a raise / lower effect fail; the kit's own set passes ($($mp -match '^desc:'))" ($mp -match '^desc:3\|' -and ($mp -match '^desc:') -match '\|0$')
+Expect "learn from data (owner 2026-12-03): each guard / data / budget tunable observed or config with a fixed= reason; learned ones shadow first ($($mp -match '^gdb:'))" ($mp -contains 'gdb:|True|True|True')
+Expect "settings descriptions: a line that restates the key, a number without a raise / lower effect and a setting that does nothing fail; the kit's own set passes ($($mp -match '^desc:'))" ($mp -match '^desc:4\|' -and ($mp -match '^desc:') -match '\|0$')
 # journal (moved from bossy.tests for its cap)
 $jr = & { . $O; $s = @(@{ agentId = 'a1'; label = 'build:X1' }, @{ agentId = 'a2'; label = 'build:X1' }, @{ agentId = 'a3'; label = 'review:X1' }, @{ agentId = 'a4'; label = 'test:Q1@2' }, @{ agentId = 'a5'; label = 'test:Q1' }, @{ agentId = 'a6'; label = 'test:Q1' }); (@(Get-JournalRunning $s @('a3')) | ForEach-Object agentId) -join ',' }
 Expect 'journal: running = no result, not superseded by a later finished start or a restart of the label' ($jr -eq 'a4,a6')

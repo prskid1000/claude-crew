@@ -209,6 +209,8 @@ def desc_problems(c):
     kw = {w.lower() for w in re.findall(r'[A-Z]?[a-z]+|\d+', key)}
     own = [w for w in re.findall(r'[a-z]+', re.sub(r'\([^)]*\)\s*$', '', d.lower())) if w not in kw and w not in DESC_STOP]
     out = [f'{key}: description "{d[:60]}" only restates the key: say what it controls ({where})'] if len(own) < 4 else []
+    if re.search(r'(?i)changes nothing|has no effect|no (script|code|step) (reads|uses)', d):   # owner 2026-12-03 "settings reduced?": a dead setting goes
+        out.append(f'{key}: its description says it does nothing: remove the setting (registry, desc, docs) or wire it ({where})')
     if c['base'] == 'number' and not re.search(r'(?i)\b(higher|lower|more|fewer|less|longer|shorter|raise|larger|smaller)\b|\b0 (=|means|turns|is)', d):
         out.append(f'{key}: a number\'s description says what raising or lowering it does ({where})')
     if not learn_text(c):
@@ -229,7 +231,8 @@ def learn_text(c, layer='default'):
     Get-KitParamRec, Invoke-ParamLearn); a fixed setting names the layer that sets it. '' = a spec the learner cannot read."""
     sp = c.get('spec') or {}
     if not c.get('learned') or sp.get('how') == 'config':
-        return f'Fixed: set by hand (not learned); now from {LAYER_WORDS.get(layer, layer)}'
+        why = PARAM_FIXED.get(sp.get('fixed') or '')
+        return f'Fixed: set by hand (not learned{": " + why if why else ""}); now from {LAYER_WORDS.get(layer, layer)}'
     how, src, n = sp.get('how'), sp.get('src'), lambda x, d: _num(sp.get(x, d))
     q, k, d, unit = n('q', .95), n('k', 1.5), _num(sp.get('default')) or 0, sp.get('unit', '')
     if src not in LEARN_SRC or how not in ('quantile', 'peak', 'ewma', 'aimd'):
