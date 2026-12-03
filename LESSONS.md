@@ -20,10 +20,9 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - Splitting work into agents -> group by AREA (screens / packages), not item count; overlaps and contracts in the brief; ~15 parallel devy; each area its own file prefix and number range; overlap checks list every path any commit touched (net diffs hid overlaps; the memory gate fits ~15). (2×)
 
 ## crafty
-- starting a long run (pipes, builds) in the foreground -> use run_in_background and read the output line count; never a timeout over 120 s (2 signals plus 95 guard blocks on fgTimeoutMaxSec; Monitor with sleep returns at once)
-- a brief names the area paths of a build wave -> list every file the change reads or writes (services, settings components) before the first handoff (5 signals: a wave handed off twice with no code committed; 22 budget handoffs)
-- a lane status shows a service at main <sha> -> check the artifact build time against the merge; redeploy that service if built earlier (3 signals: the artifact predated the merge, the release rebuilt another service)
-- a unit spec mocks the client request shape -> assert the shape against the server's reader (field names, multipart keys) or run one lane call before merge (6 signals: spec passed with files doc<i> while server read doc[i].file; 400 found only in the lane)- workflow prompt says a decision ANSWERED -> run decide check first; wait only if PENDING (5x: 8 min wait on a pending ask)
+- [local] a lane status shows a service at main <sha> -> check the artifact build time against the merge; redeploy that service if built earlier (3 signals: the artifact predated the merge, the release rebuilt another service)
+- [code|local] a unit spec mocks the client request shape -> assert the shape against the server's reader (field names, multipart keys) or run one lane call before merge (6 signals: spec passed with files doc<i> while server read doc[i].file; 400 found only in the lane)
+- workflow prompt says a decision ANSWERED -> run decide check first; wait only if PENDING (5x: 8 min wait on a pending ask)
 - wt commit -ScopeOk after an owner answer saying scope ok -> record scope with decide record -Gate scope -Item <branch>; the check reads a record keyed by branch (NO-WORD 2x) (5×)
 - [ship] Writing a shared task doc (one testing-ai key, many wave agents) -> read the current doc first, keep every other area's section and Rounds rows, write patches with the Edit tool or a file (heredoc python collapses backslash-n; areas lost rows). (4x)
 - [ship] A doc change, final rebase or flaky tracker call -> re-run devtools.py finish and check the tracker status after it (it updates the two docs and the links block in place). (4x)
