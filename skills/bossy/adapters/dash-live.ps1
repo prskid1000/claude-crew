@@ -6,7 +6,7 @@ when its bytes changed (Write-KitDashFiles, ConvertTo-KitSecPack), the shell's b
 in-place swap (Get-KitLiveJs) and the inlined page from the files (Read-KitDashPage: tests, checks).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L12 collect · L24 json · L53 files · L91 live
+Sections: L12 collect · L24 json · L55 files · L93 live
 #>
 #Requires -Version 7
 # ---- collect: one code path for the sweep and the server's refresh
@@ -40,7 +40,9 @@ function Read-KitDashJson([string]$Path) {
   $j = try { Read-KitText $Path | ConvertFrom-Json } catch { $null }; if (-not $j) { return }; $dir = Split-Path $Path
   if (Test-Path -LiteralPath (Join-Path $dir 'supervise-history.jsonl')) { $h = @(Read-KitDashRoll $dir history); [array]::Reverse($h); $j | Add-Member -Force NoteProperty history $h }
   foreach ($rp in @(@('live', 'live'), @('flaghours', 'flagHours'))) { if ($j.stats -and (Test-Path -LiteralPath (Join-Path $dir "supervise-$($rp[0]).jsonl"))) {   # the json keeps the open item (the last sample, this hour)
-      $j.stats | Add-Member -Force NoteProperty $rp[1] @(@(Read-KitDashRoll $dir $rp[0]) + @(Get-KitMember $j.stats $rp[1] | Where-Object { $_ })) } }
+      $ro = @(Read-KitDashRoll $dir $rp[0]); $op = @(Get-KitMember $j.stats $rp[1] | Where-Object { $_ })
+      if ($ro.Count -and $op.Count -and ($ro[-1] | ConvertTo-Json -Depth 8 -Compress) -ceq ($op[0] | ConvertTo-Json -Depth 8 -Compress)) { $op = @() }   # a crash between roll and json: once
+      $j.stats | Add-Member -Force NoteProperty $rp[1] @($ro + $op) } }
   $j
 }
 # compact, no copy of usage.result.json (0.7 MB) or the settings rows; the rolls written first: the json keeps the open flag hour
