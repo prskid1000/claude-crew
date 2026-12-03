@@ -153,14 +153,16 @@ $env:KIT_PARAM_LOGS_MAXMB = '0.05'; try { $cd = pwsh @np $O cleanup -DryRun -Det
 Expect 'cleanup: a kit log over logs.maxMB is trimmed, a local env service log never' ($cd -match 'trimmed oldest lines \(over logs\.maxMB\)' -and $cd -match 'k5\.log' -and $cd -notmatch 't-api\.log')
 Expect 'cleanup: an 8 h session sweep keeps tab registries (live browsers own them)' ($cd -match 'old-login\.json' -and $cd -notmatch 'tabs-t__u')
 Expect 'cleanup keep rules: newest N APKs, old job files and off-layout entries go' ($cd -match '2 x\s+apks > 72 h' -and $cd -match '2 x\s+background > 72 h' -and $cd -match 'layout \(runtime root\)' -and $cd -match 'layout \(work/\)')
-# size caps (pinned by env): a line file over logs.maxMB loses its oldest whole lines down to half the cap, a writer's handle held;
+# size caps (pinned by env): a line file over logs.maxMB loses its oldest whole lines down to half the cap once no writer holds it;
 # audit days over logs.auditMaxMB go oldest first, the newest stays
 $lp = TkPath $k logs -Create; Set-Content "$lp/k4.log" (1..100); Set-Content "$lp/k6.log" (1..20000); $hw = [IO.FileStream]::new("$lp/k6.log", 'Open', 'Write', 'ReadWrite')
 $audD = TkPath $k audit -Create; foreach ($dn in '2020-01-01', '2020-01-02', '2020-01-03') { $null = New-Item -ItemType Directory -Force "$audD/$dn"; [IO.File]::WriteAllBytes("$audD/$dn/calls.jsonl", [byte[]]::new(200KB)) }
 $env:KIT_PARAM_LOGS_MAXMB = '0.05'; $env:KIT_PARAM_LOGS_AUDITMAXMB = "$(((Get-ChildItem $audD -Recurse -File | Measure-Object Length -Sum).Sum - 300KB) / 1MB)"   # 2 of the 3 days must go
-try { $cd = pwsh @np $O cleanup -DryRun -Detail -WorktreeRoot (Join-Path (Kd) 'no') 2>&1 | Out-String; $cut6 = & { . (Lib); . "$k/skills/bossy/adapters/storage.ps1"; Limit-KitLogFile "$lp/k6.log" 'logs' } } finally { $hw.Dispose(); $env:KIT_PARAM_LOGS_MAXMB = $null; $env:KIT_PARAM_LOGS_AUDITMAXMB = $null }
+$lim = { & { . (Lib); . "$k/skills/bossy/adapters/storage.ps1"; Limit-KitLogFile "$lp/k6.log" 'logs' } }
+try { $cd = pwsh @np $O cleanup -DryRun -Detail -WorktreeRoot (Join-Path (Kd) 'no') 2>&1 | Out-String; $held = & $lim } finally { $hw.Dispose() }
+$cut6 = & $lim; $env:KIT_PARAM_LOGS_MAXMB = $null; $env:KIT_PARAM_LOGS_AUDITMAXMB = $null
 $k6 = @(Get-Content "$lp/k6.log")
-Expect "cleanup: a log over logs.maxMB trims while a writer holds it, oldest whole lines first, to half the cap; a small one stays ($cut6 MB cut, $($k6.Count) lines $($k6[0])..$($k6[-1]))" ($cd -match 'trimmed oldest lines \(over logs\.maxMB\)' -and $cd -match 'k6\.log' -and $cd -notmatch 'k4\.log' -and $k6[-1] -eq '20000' -and [int]$k6[1] -eq [int]$k6[0] + 1 -and (Get-Item "$lp/k6.log").Length -le 0.025MB -and $cut6 -gt 0)
+Expect "cleanup: a log over logs.maxMB is listed; a held one waits for its writer, then its oldest whole lines go to half the cap; a small one stays ($held|$cut6 MB cut, $($k6.Count) lines $($k6[0])..$($k6[-1]))" ($cd -match 'trimmed oldest lines \(over logs\.maxMB\)' -and $cd -match 'k6\.log' -and $cd -notmatch 'k4\.log' -and $k6[-1] -eq '20000' -and [int]$k6[1] -eq [int]$k6[0] + 1 -and (Get-Item "$lp/k6.log").Length -le 0.025MB -and $null -eq $held -and $cut6 -gt 0)
 Expect "cleanup: audit over logs.auditMaxMB drops its oldest days first, the newest stays ($(@($cd -split "`n" | Where-Object { $_ -match 'audit' }) -join ' / '))" ($cd -match '\b2 x\s+audit over logs\.auditMaxMB' -and $cd -match '2020-01-01' -and $cd -match '2020-01-02' -and $cd -notmatch '2020-01-03')
 $env:KIT_RUN = 'r-9'; $env:KIT_AGENT = 'K1'; $null = pwsh @np $O decide list; $null = pwsh @np $O learn -Skill kitty -Kind idea -Text 'Bearer abc123defghij token=abc1 a@b.co'
 $null = python -X utf8 "$k/skills/bossy/kitbag.py" budget; $env:KIT_RUN = $env:KIT_AGENT = $null; $au = (pwsh @np $O audit -Run r-9 -Since 7 2>&1) -join "`n"

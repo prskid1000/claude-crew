@@ -360,13 +360,14 @@ function Invoke-KitLogTrim([switch]$DryRun, [datetime]$Now = (Get-KitNow)) {
   }
 }
 # a kit line file over logs.maxMB ($Ctx: its stream or folder): the oldest lines go until half the cap is left (the next trim waits
-# for that much growth, not one rewrite a cleanup); a writer's shared handle never blocks it -> the MB cut, else nothing
+# for that much growth, not one rewrite a cleanup) -> the MB cut, else nothing
 function Limit-KitLogFile([string]$File, [string]$Ctx, [switch]$DryRun) {
   $len = [long](Get-Item -LiteralPath $File -ErrorAction SilentlyContinue).Length; $capB = [double](Get-KitParam 'logs.maxMB' $null $Ctx) * 1MB
   if ($capB -le 0 -or $len -le $capB) { return }
   if ($DryRun) { return [math]::Round(($len - $capB / 2) / 1MB, 1) }
   Invoke-KitLocked $File {
-    $fs = [IO.FileStream]::new($File, 'Open', 'ReadWrite', 'ReadWrite, Delete')
+    # no write sharing: an append handle held meanwhile would write at its old offset (zero-filled file); a live writer: next cleanup
+    $fs = try { [IO.FileStream]::new($File, 'Open', 'ReadWrite', 'Read') } catch [IO.IOException] { return }
     try { $fs.Position = [long][math]::Max(0.0, $fs.Length - $capB / 2); $b = [byte[]]::new($fs.Length - $fs.Position); $r = 0
       while ($r -lt $b.Length) { $x = $fs.Read($b, $r, $b.Length - $r); if ($x -le 0) { break }; $r += $x }
       $i = [Array]::IndexOf($b, [byte]10) + 1; $n = $r - $i   # from the first whole line
