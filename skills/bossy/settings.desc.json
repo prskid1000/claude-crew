@@ -222,6 +222,8 @@
   "localOnly": "Org-only kit paths kept out of git (setup writes them to .git/info/exclude), never published or registered; add a path to keep it private (list)",
   "log.sinceSlackMinutes": "Extra minutes read before a log query's start time to catch late rows; higher = fewer missed rows, more read; lower = faster, may miss (min)",
   "logs.keepDays": "How long kit log rows are kept before trimming; higher = longer history, more disk; lower = shorter history, less disk (d)",
+  "logs.maxMB": "Size cap of one kit log or history file (learned per stream or folder); over it the oldest lines go until half is left; higher = more history, lower = less disk (MB)",
+  "logs.auditMaxMB": "Size cap of the audit log folder in total; over it the oldest days go first; higher = longer audit history, lower = less disk (MB)",
   "media.stt.longWaitMinutes": "Wait for a speech-to-text seat after which the waiter is flagged; higher = fewer flags, lower = long queues flagged sooner (min)",
   "media.stt.ramGB": "Free RAM the build gate must find for one speech-to-text job; higher = jobs wait for more room, lower = start sooner, OOM risk (GB)",
   "memory.keepDefault": "Claude Code auto memory: true = setup turns it on in settings.local.json; false = stays off (settings.json); from the next session (on/off)",

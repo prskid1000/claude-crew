@@ -14,7 +14,8 @@ Reference behind the [README](../../README.md).
   verb: streams `calls` (each verb's start / end, rc, ms), `builds` (gate wait, peak, code), `env`, `guard` in
   `.state/audit/<date>/<stream>.jsonl` (30 d); `signals`, `decisions-log`, `deploy-log`, `scope-log` in their `.state` files
   (raw for the learned `logs.keepDays`, then one line per month in `logs-summary.jsonl`: cleanup); `params-changes`
-  (append-only). `bossy.ps1 audit -Run | -Agent | -Task [-Since]` merges them with the workflow journal and the board into one
+  (append-only). Size caps on top (cleanup, learned from each cleanup's sizes, 60 d window): a line file over `logs.maxMB`
+  loses its oldest lines to half the cap, the audit folder over `logs.auditMaxMB` its oldest days. `bossy.ps1 audit -Run | -Agent | -Task [-Since]` merges them with the workflow journal and the board into one
   timeline.
 
 ## Cleanup

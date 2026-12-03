@@ -187,7 +187,7 @@ function Remove-TestKit($k) {
 function Copy-KitTree([string]$To) {
   foreach ($f in @(git -C $src ls-files)) { $s1 = Join-Path $src $f; if (Test-Path $s1) { $d = Join-Path $To (Split-Path $f); New-Item -ItemType Directory -Force $d | Out-Null; Copy-TestSourceFile $f (Join-Path $d (Split-Path $f -Leaf)) } }
 }
-# Copy-KitTree into <Dir>/.claude as a git repo (one commit on main) with the bare <Dir>/origin.git; -Push: main pushed + fetched
+# Copy-KitTree into <Dir>/.claude as a git repo (one commit on main) with the bare <Dir>/origin.git; -Push: main on origin + fetched
 # (a shared clone of one such repo per suite run, made on first use: no second copy of every file into git objects)
 function New-GitKitCopy([string]$Dir, [switch]$Push) {
   $kc = Join-Path $Dir '.claude'; $tpl = Join-Path $env:KIT_TESTS_SNAPSHOT '_git'
@@ -196,8 +196,9 @@ function New-GitKitCopy([string]$Dir, [switch]$Push) {
     try { [IO.Directory]::Move($tn, $tpl) } catch { Remove-Item $tn -Recurse -Force -ErrorAction SilentlyContinue }   # a parallel area made it first
   }
   git clone -q --shared -b main $tpl $kc 2>&1 | Out-Null; git -C $kc remote remove origin
-  git init -q --bare "$Dir/origin.git"; git -C $kc remote add origin "$Dir/origin.git"
-  if ($Push) { git -C $kc push -q origin main 2>&1 | Out-Null; git -C $kc fetch -q origin }
+  # a push wrote a 3 MB pack per call (kit-admin 37 runs a day): a shared bare clone has main without one
+  if ($Push) { git clone -q --bare --shared $tpl "$Dir/origin.git" 2>&1 | Out-Null } else { git init -q --bare "$Dir/origin.git" }
+  git -C $kc remote add origin "$Dir/origin.git"; if ($Push) { git -C $kc fetch -q origin }
   Set-TestCoverage $kc; $kc
 }
 # git repo <Kd>/<Name>: lib.ps1, kit.example.json, $Files; kit.local.json = $Local (uncommitted); returns its worktree '<Name> wt'

@@ -14,7 +14,7 @@ $k = New-TestKit params; $O = Join-Path $k 'skills/bossy/bossy.ps1'
 $null = Px $O program set -Program 'Big Plan' -Key phases -Value '{"p1":"wf_1"}'; $pg = Px $O program get -Program 'Big Plan' -Key phases | Out-String; $pm = Invoke-TestScript $O program get -Program 'Big Plan' -Key nope
 Expect 'program state in .state: set, get, a missing key exit 1' ($pg -match 'wf_1' -and $pm.code -eq 1)
 $pr = Invoke-PsTest params @'
-. $args[0]; . (Join-Path (Split-Path (Split-Path $args[0])) 'bossy/adapters/outcomes.ps1')   # the param verbs
+. $args[0]; foreach ($ad in 'outcomes', 'storage') { . (Join-Path (Split-Path (Split-Path $args[0])) "bossy/adapters/$ad.ps1") }   # param verbs, log trim
 # owner decision 3: old lines roll into logs-summary.jsonl (one line per stream and month), retired lessons stay, a look back is an observation
 $sg = Get-KitPath signals -Create; $n0 = [datetime]'2026-10-30T10:00'
 @(@{ at = '2026-03-10T10:00'; skill = 'kitty'; kind = 'friction'; text = 'old a' }, @{ at = '2026-03-11T10:00'; skill = 'kitty'; kind = 'friction'; text = 'old a' },
@@ -24,6 +24,9 @@ try { $tr = @(Invoke-KitLogTrim -Now $n0); $lb = [Text.Encoding]::UTF8.GetBytes(
 $null = Invoke-KitLogTrim -Now $n0; $left = @(Get-Content $sg | ConvertFrom-Json); $sm = @(Get-Content (Get-KitPath logs-summary) | ConvertFrom-Json)
 "trim:$($tr[0].rolled):$($left.text -join ','):$($sm.Count):$($sm[0].stream):$($sm[0].period):$($sm[0].n):$($sm[0].by.'kitty/friction'):$($sm[0].facts[0]):$($tr[0].days):$(([datetime]$sm[0].from).Day -eq 10)"
 "look:$(@(Read-KitLog params (Get-Date).AddHours(-1) | Where-Object { $_.key -eq 'logs.keepDays' -and $_.ctx -eq 'signals' -and [math]::Round($_.v) -eq 50 }).Count)"
+$dl = Get-KitPath decisions-log -Create; 4..1 | ForEach-Object { @{ at = $n0.AddHours(-$_).ToString('o'); event = 'ask'; agent = "a$_"; question = ('q' * 60) } | ConvertTo-Json -Compress } | Set-Content $dl
+$env:KIT_PARAM_LOGS_MAXMB = '0.0003'; $sz = Invoke-KitLogTrim -Now $n0; $env:KIT_PARAM_LOGS_MAXMB = $null
+"size:$($sz.rolled):$((Get-Content $dl | ConvertFrom-Json).agent):$(@(Read-KitLog params (Get-Date).AddHours(-1) | Where-Object { $_.key -eq 'logs.maxMB' -and $_.ctx -eq 'decisions-log' }).Count -ge 1)"
 # a reboot since the last look: one trigger line
 $w1 = Test-KitWake; $s = Read-KitParams; $s.boot = (Get-Date).AddDays(-3).ToString('o'); $s | ConvertTo-Json -Depth 8 | Set-Content (Get-KitPath param-state); $w3 = Test-KitWake
 "wake:$w1|$w3|$(@(Read-KitLog params (Get-Date).AddHours(-1) | Where-Object { $_.event -eq 'trig' -and $_.why -eq 'reboot' }).Count)"
@@ -82,6 +85,7 @@ Expect "params: rule-data-driven: an owner cap is a hard maximum, a 7 d counter 
 Expect "params: a label-only registry change keeps learned values; a full 60 d window shrinks a structural key; a share clamps at 1 ($(@($pr -match '^keep:')))" ($pr -contains 'keep:5:2.7:0.075..1')
 Expect "params: a guarded call's duration is its param's observation; a fast failure is none ($(@($pr -match '^el:')))" ($pr -contains 'el:flow.gitTimeoutSec/ok')
 Expect "params: owner decision 3: old lines roll into logs-summary once (month, counts, facts, span), retired stay, raw for logs.keepDays; an appender's handle neither blocks nor loses a line ($(@($pr -match '^trim:') -join ' '))" ($pr -contains 'trim:2:kept,new,late:1:signals:2026-03:2:2:2x old a:30:True')
+Expect "params: over logs.maxMB the oldest lines roll to half the cap; size observed ($(@($pr -match '^size:') -join ' '))" ($pr -contains 'size:3:a1:True')
 Expect 'params: the gap since the last retro is a logs.keepDays observation (each trim); a reboot is one trigger' ($pr -contains 'look:2' -and $pr -contains 'wake:|reboot|1')
 Expect 'params: the registry gives config defaults; kit.local.json pins; an unknown key is null' ($pr -contains 'reg:20:30:0:config:85')
 Expect "params: K99 tidy / storage keys keep the old literals ($(@($pr -like 'k99:*')))" ($pr -contains 'k99:14,0.4,3,5,5,15,10,5,4,20')
@@ -264,10 +268,6 @@ $pov = pwsh -NoProfile -Command ". '$O'; Update-KitTaskIndex P7 { param(`$x) `$x
 Expect "prior override: the gate's hits are logged; WATCH only for another task's work (no sibling) or no hits known; a reason naming its own task or the hit: none (K46) ($pov)" ("$pov" -match '^2,2,5,0,1,1,2 \|' -and "$pov" -notmatch 'mr k[12]' -and "$pov" -match 'mr k3 P7 \(P7 follow-up\): matches task P1, task P23' -and "$pov" -match 'wt x P7 \(own\): matches task P12' -and "$pov" -match 'finish P7 P7 \(pyown\): matches task P12' -and "$pov" -match 'mr w P7 \(r\): matches task P23, task P1;' -and "$pov" -match 'override: mr P7 \(r\);' -and "$pov" -notmatch 'P13|P21|P22|P7-a')
 $kv = pwsh -NoProfile -Command ". '$(Lib)'; function T1 { param([string]`$Mode, [string[]]`$Lanes, [switch]`$Cold) ""`$Mode|`$(`$Lanes -join '+')|`$Cold"" }; `$a = @{ Lanes = 'L1'; Mode = 'None'; Cold = `$true }; & { Invoke-KitVerb T1 `$args } @a"
 Expect 'Invoke-KitVerb: splatted Mode=None binds like -Mode None' ("$kv".Trim() -eq 'None|L1|True')
-# (cap moves from supervise.tests) cleanup log rotation
-$lp = TkPath $k logs -Create; Set-Content "$lp/k4.log" (1..5000); Set-Content "$lp/k6.log" (1..5001); $hw = [IO.FileStream]::new("$lp/k6.log", 'Open', 'Write', 'ReadWrite')
-try { $cd = pwsh @np $O cleanup -DryRun -WorktreeRoot (Join-Path (Kd) 'no') 2>&1 | Out-String } finally { $hw.Dispose() }
-Expect 'cleanup: a log over 5000 lines rotates while a writer holds it; 5000 lines stay' ($cd -match 'rotated.*k6\.log' -and $cd -notmatch 'k4')
 # track's cleanup after a merge: the learned idle hours (2 h), never 0 (a fresh worktree has no commit = merged: it went)
 Expect "track cleanup: -WorktreeIdleHours = cleanup.worktreeIdleHours (default 2 h), never 0" ((Get-Content (Join-Path $src 'skills/bossy/params.registry.json') -Raw) -match '"cleanup\.worktreeIdleHours": "config tier=behaviour default=2 unit=h"' -and (Get-Content (Join-Path $src 'skills/bossy/bossy.ps1') -Raw) -match "'-WorktreeIdleHours', ""\`$\(Get-KitParam cleanup\.worktreeIdleHours\)""")
 # steps: the PowerShell and Python resolvers pass the same vectors; lint STEP-UNREG, STEP-UNREAD

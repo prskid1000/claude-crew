@@ -2,7 +2,7 @@
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
 Sections: L12 paths · L97 state · L178 config · L309 OS · L517 leases · L969 status · L1165 tracker · L1502 prior ·
-  L1521 ask bugs · L1728 git-host · L1933 kitlog · L2045 params · L2351 entry-scripts
+  L1521 ask bugs · L1728 git-host · L1933 kitlog · L2045 params · L2321 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -2318,36 +2318,6 @@ function Add-KitActObs($State, [string[]]$Acts, [datetime]$Now, [hashtable]$Sec 
   foreach ($k in $State.acts) { $s = if ($Sec[$k]) { $Sec[$k] } else { $ps[$k] }; if ($s) { $State.actSec[$k] = $s } }; $fresh
 }
 function Remove-KitLearnedKeys($Cfg) { foreach ($pk in @(Get-KitParamKeys -Learned)) { $o = $Cfg; $pp = $pk -split '\.'; foreach ($x in $pp[0..($pp.Count - 2)]) { $o = (Get-KitMember $o $x) }; if ($o) { $o.PSObject.Members.Remove($pp[-1]) } } }
-# lines older than logs.keepDays (2 x the longest retro gap, >= 30 d) roll into logs-summary.jsonl per stream and month; retired
-# lessons stay raw (tidy compares against them); one shared handle keeps lines appended meanwhile
-$script:KitLogTrim = @{ 'signals' = @('skill', 'kind', 'text'); 'decisions-log' = @('event', 'agent', 'question'); 'deploy-log' = @('event', 'target', 'note'); 'scope-log' = @('event', 'mr') }
-function Invoke-KitLogTrim([switch]$DryRun, [datetime]$Now = (Get-KitNow)) {
-  $rs = Get-KitPath last-retro; if (-not $DryRun -and (Test-Path -LiteralPath $rs)) { try { Add-KitParamObs 'logs.keepDays' ($Now - [datetime](Get-Content -LiteralPath $rs -Raw).Trim()).TotalDays 'signals' } catch {} }
-  $sumF = Get-KitPath logs-summary -Create; $seen = @{}; foreach ($l in @(Get-Content -LiteralPath $sumF -ErrorAction SilentlyContinue)) { $o = try { $l | ConvertFrom-Json } catch { $null }; if ($o) { $seen["$($o.stream)|$($o.period)|$($o.from)|$($o.to)|$($o.n)"] = 1 } }
-  foreach ($sn in @($script:KitLogTrim.Keys | Sort-Object)) {
-    $f = Get-KitPath $sn; if (-not (Test-Path -LiteralPath $f)) { continue }
-    $by = $script:KitLogTrim[$sn]; $cut = $Now.AddDays(-[double](Get-KitParam 'logs.keepDays' $null $sn)); $old = [Collections.Generic.List[object]]::new(); $keep = [Collections.Generic.List[string]]::new()
-    Invoke-KitLocked $f {
-      $fs = [IO.FileStream]::new($f, 'Open', 'ReadWrite', 'ReadWrite, Delete'); $enc = [Text.UTF8Encoding]::new($false)
-      try {
-        $sr = [IO.StreamReader]::new($fs, $enc, $true, 65536, $true); $raw = $sr.ReadToEnd()
-        foreach ($l in @($raw -split "`r?`n" | Where-Object { $_ })) { $o = try { $l | ConvertFrom-Json } catch { $null }
-          if (-not $o.at -or [datetime]$o.at -ge $cut -or ($sn -eq 'signals' -and $o.kind -eq 'retired')) { $keep.Add($l) } else { $old.Add($o) } }
-        if ($DryRun -or -not $old.Count) { return }
-        foreach ($g in @($old | Group-Object { ([datetime]$_.at).ToString('yyyy-MM') })) {
-          $cnt = [ordered]@{}; foreach ($x in $g.Group) { $kk = "$((Get-KitMember $x ($by[0])))$(if ((Get-KitMember $x ($by[1]))) { "/$((Get-KitMember $x ($by[1])))" })"; $cnt[$kk] = [int]$cnt[$kk] + 1 }
-          $facts = @($g.Group | Where-Object { "$((Get-KitMember $_ ($by[2])))" } | Group-Object { "$((Get-KitMember $_ ($by[2])))" } | Sort-Object Count -Descending | Select-Object -First 5 | ForEach-Object { $t = $_.Name; "$($_.Count)x $($t.Substring(0, [math]::Min(160, $t.Length)))" })
-          $ats = @($g.Group | ForEach-Object { [datetime]$_.at } | Sort-Object); $from = $ats[0].ToString('o'); $to = $ats[-1].ToString('o')
-          if (-not $seen["$sn|$($g.Name)|$from|$to|$($g.Count)"]) { Write-KitLog logs-summary summary ([ordered]@{ at = (Get-KitStamp stored $Now); stream = $sn; period = $g.Name; n = $g.Count; from = $from; to = $to; by = $cnt; facts = $facts }) }
-        }
-        $tail = $sr.ReadToEnd()   # appended since the first read: kept
-        $b = $enc.GetBytes((@($keep) + @($tail -split "`r?`n" | Where-Object { $_ }) | ForEach-Object { "$_`n" }) -join '')
-        $fs.Position = 0; $fs.Write($b, 0, $b.Length); $fs.SetLength($b.Length); $fs.Flush()
-      } finally { $fs.Dispose() }
-    }
-    if ($old.Count) { [pscustomobject]@{ stream = $sn; rolled = $old.Count; kept = $keep.Count; days = [math]::Round(($Now - $cut).TotalDays) } }
-  }
-}
 # ---- entry-scripts: one per area
 $KitCmd = [pscustomobject]@{
   dev = Join-Path $KitConf.Kit 'skills/crafty/crafty.ps1'

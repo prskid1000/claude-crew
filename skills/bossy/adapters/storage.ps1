@@ -4,7 +4,7 @@ storage.ps1 (core): bossy.ps1 storage (free space per drive, folder scans, disk 
 bossy.ps1 (skills/bossy/adapters/); its tick runs inside board beat and supervise.
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L10 storage · L250 orphans · L301 starts
+Sections: L10 storage · L250 orphans · L301 starts · L325 logs
 #>
 #Requires -Version 7
 # ---- storage: free space trend, folder scans, rescue (kit.example.json storage; TODO-PARAM)
@@ -321,4 +321,76 @@ function Get-KitSuperviseFlagsProcStarts([switch]$AutoFix) {
   $sec = [double]$s.box.sec; if ($sec -lt 5) { return }
   $per = @($s.names | ForEach-Object { "$_ $('{0:N0}' -f ([int]$s.box.n[$_] * 3600 / $sec))" }) -join ' · '
   [pscustomobject]@{ level = 'INFO'; what = "PROCESS STARTS: per hour $per (sampled $([int]$sec) s this sweep, its own children left out)"; action = 'Nothing to do; many git starts: kitty (kind fix) looks for a loop.' }
+}
+# ---- logs: age and size caps (bossy.ps1 cleanup)
+# lines older than logs.keepDays (2 x the longest retro gap, >= 30 d) or over logs.maxMB roll into logs-summary.jsonl per stream and month; retired
+# lessons stay raw (tidy compares against them); one shared handle keeps lines appended meanwhile
+$script:KitLogTrim = @{ 'signals' = @('skill', 'kind', 'text'); 'decisions-log' = @('event', 'agent', 'question'); 'deploy-log' = @('event', 'target', 'note'); 'scope-log' = @('event', 'mr') }
+function Invoke-KitLogTrim([switch]$DryRun, [datetime]$Now = (Get-KitNow)) {
+  $rs = Get-KitPath last-retro; if (-not $DryRun -and (Test-Path -LiteralPath $rs)) { try { Add-KitParamObs 'logs.keepDays' ($Now - [datetime](Get-Content -LiteralPath $rs -Raw).Trim()).TotalDays 'signals' } catch {} }
+  $sumF = Get-KitPath logs-summary -Create; $seen = @{}; foreach ($l in @(Get-Content -LiteralPath $sumF -ErrorAction SilentlyContinue)) { $o = try { $l | ConvertFrom-Json } catch { $null }; if ($o) { $seen["$($o.stream)|$($o.period)|$($o.from)|$($o.to)|$($o.n)"] = 1 } }
+  foreach ($sn in @($script:KitLogTrim.Keys | Sort-Object)) {
+    $f = Get-KitPath $sn; if (-not (Test-Path -LiteralPath $f)) { continue }
+    if (-not $DryRun) { Add-KitParamObs 'logs.maxMB' ((Get-Item -LiteralPath $f).Length / 1MB) $sn }   # its size each cleanup: the cap's data
+    $by = $script:KitLogTrim[$sn]; $cut = $Now.AddDays(-[double](Get-KitParam 'logs.keepDays' $null $sn)); $old = [Collections.Generic.List[object]]::new(); $keep = [Collections.Generic.List[string]]::new()
+    Invoke-KitLocked $f {
+      $fs = [IO.FileStream]::new($f, 'Open', 'ReadWrite', 'ReadWrite, Delete'); $enc = [Text.UTF8Encoding]::new($false)
+      try {
+        $sr = [IO.StreamReader]::new($fs, $enc, $true, 65536, $true); $raw = $sr.ReadToEnd()
+        foreach ($l in @($raw -split "`r?`n" | Where-Object { $_ })) { $o = try { $l | ConvertFrom-Json } catch { $null }
+          if (-not $o.at -or [datetime]$o.at -ge $cut -or ($sn -eq 'signals' -and $o.kind -eq 'retired')) { $keep.Add($l) } else { $old.Add($o) } }
+        # over logs.maxMB on top of the age: the oldest kept lines roll too, until half the cap is left
+        $capB = [double](Get-KitParam 'logs.maxMB' $null $sn) * 1MB; $kb = [long](@($keep | ForEach-Object { $enc.GetByteCount($_) + 1 }) + 0 | Measure-Object -Sum).Sum
+        if ($capB -gt 0 -and $kb -gt $capB) { $k2 = @($keep); $keep.Clear()
+          foreach ($l in $k2) { $o = try { $l | ConvertFrom-Json } catch { $null }
+            if ($kb -gt $capB / 2 -and $o.at -and -not ($sn -eq 'signals' -and $o.kind -eq 'retired')) { $old.Add($o); $kb -= $enc.GetByteCount($l) + 1 } else { $keep.Add($l) } } }
+        if ($DryRun -or -not $old.Count) { return }
+        foreach ($g in @($old | Group-Object { ([datetime]$_.at).ToString('yyyy-MM') })) {
+          $cnt = [ordered]@{}; foreach ($x in $g.Group) { $kk = "$((Get-KitMember $x ($by[0])))$(if ((Get-KitMember $x ($by[1]))) { "/$((Get-KitMember $x ($by[1])))" })"; $cnt[$kk] = [int]$cnt[$kk] + 1 }
+          $facts = @($g.Group | Where-Object { "$((Get-KitMember $_ ($by[2])))" } | Group-Object { "$((Get-KitMember $_ ($by[2])))" } | Sort-Object Count -Descending | Select-Object -First 5 | ForEach-Object { $t = $_.Name; "$($_.Count)x $($t.Substring(0, [math]::Min(160, $t.Length)))" })
+          $ats = @($g.Group | ForEach-Object { [datetime]$_.at } | Sort-Object); $from = $ats[0].ToString('o'); $to = $ats[-1].ToString('o')
+          if (-not $seen["$sn|$($g.Name)|$from|$to|$($g.Count)"]) { Write-KitLog logs-summary summary ([ordered]@{ at = (Get-KitStamp stored $Now); stream = $sn; period = $g.Name; n = $g.Count; from = $from; to = $to; by = $cnt; facts = $facts }) }
+        }
+        $tail = $sr.ReadToEnd()   # appended since the first read: kept
+        $b = $enc.GetBytes((@($keep) + @($tail -split "`r?`n" | Where-Object { $_ }) | ForEach-Object { "$_`n" }) -join '')
+        $fs.Position = 0; $fs.Write($b, 0, $b.Length); $fs.SetLength($b.Length); $fs.Flush()
+      } finally { $fs.Dispose() }
+    }
+    if ($old.Count) { [pscustomobject]@{ stream = $sn; rolled = $old.Count; kept = $keep.Count; days = [math]::Round(($Now - $cut).TotalDays) } }
+  }
+}
+# a kit line file over logs.maxMB ($Ctx: its stream or folder): the oldest lines go until half the cap is left (the next trim waits
+# for that much growth, not one rewrite a cleanup); a writer's shared handle never blocks it -> the MB cut, else nothing
+function Limit-KitLogFile([string]$File, [string]$Ctx, [switch]$DryRun) {
+  $len = [long](Get-Item -LiteralPath $File -ErrorAction SilentlyContinue).Length; $capB = [double](Get-KitParam 'logs.maxMB' $null $Ctx) * 1MB
+  if ($capB -le 0 -or $len -le $capB) { return }
+  if ($DryRun) { return [math]::Round(($len - $capB / 2) / 1MB, 1) }
+  Invoke-KitLocked $File {
+    $fs = [IO.FileStream]::new($File, 'Open', 'ReadWrite', 'ReadWrite, Delete')
+    try { $fs.Position = [long][math]::Max(0.0, $fs.Length - $capB / 2); $b = [byte[]]::new($fs.Length - $fs.Position); $r = 0
+      while ($r -lt $b.Length) { $x = $fs.Read($b, $r, $b.Length - $r); if ($x -le 0) { break }; $r += $x }
+      $i = [Array]::IndexOf($b, [byte]10) + 1; $n = $r - $i   # from the first whole line
+      $was = $fs.Length; $fs.Position = 0; $fs.Write($b, $i, $n); $fs.SetLength($n); $fs.Flush(); [math]::Round(($was - $n) / 1MB, 1)
+    } finally { $fs.Dispose() }
+  }
+}
+# bossy.ps1 cleanup (its $actions, $DryRun, Gone, Size): every kit log and history file capped by age and size -> notes
+function Invoke-KitCleanupLogCaps {
+  $envLogs = [IO.Path]::GetFullPath((Get-KitPath localenv-logs))   # local env rotates these (logMaxMB): a rewrite races the writer
+  # line files over logs.maxMB (learned per context from each cleanup's largest file): logs/ (context: its folder), cache/ top level,
+  # durable streams Invoke-KitLogTrim does not roll (context: the stream); a JSON data file over it: listed (no line to cut)
+  $lgRoot = [IO.Path]::GetFullPath((Get-KitPath logs)).TrimEnd('\', '/'); $cacheDir = Get-KitPath cache
+  $capFiles = @(@(Get-ChildItem $lgRoot -File -Recurse -Include '*.log', '*.jsonl', '*.txt' | Where-Object { -not $_.FullName.StartsWith($envLogs, [StringComparison]::OrdinalIgnoreCase) } | ForEach-Object { @{ f = $_.FullName; c = $(if ($_.DirectoryName -ieq $lgRoot) { 'logs' } else { $_.Directory.Name }) } }) +
+    @(Get-ChildItem -Path (Join-Path $cacheDir '*') -File -Include '*.log', '*.jsonl', '*.txt' | ForEach-Object { @{ f = $_.FullName; c = 'cache' } }) +
+    @(@($script:KitLogMap.streams) + 'disk-writes', 'kit-tests-history' | Where-Object { (Get-KitMember $pm.durable $_) -and -not $script:KitLogTrim.ContainsKey($_) } | ForEach-Object { @{ f = (Get-KitPath $_); c = $_ } } | Where-Object { Test-Path -LiteralPath $_.f }))
+  if (-not $DryRun) { foreach ($g in @($capFiles | Group-Object { $_.c })) { Add-KitParamObs 'logs.maxMB' ((@($g.Group | ForEach-Object { (Get-Item -LiteralPath $_.f).Length }) | Measure-Object -Maximum).Maximum / 1MB) $g.Name } }
+  foreach ($cf in $capFiles) { $cutMB = Limit-KitLogFile $cf.f $cf.c -DryRun:$DryRun; if ($cutMB) { $script:freed += [long]($cutMB * 1MB); [void]$actions.Add([pscustomobject]@{ mb = $cutMB; why = 'trimmed oldest lines (over logs.maxMB)'; path = $cf.f }) } }
+  $dataCap = [double](Get-KitParam 'logs.maxMB' $null 'data') * 1MB
+  foreach ($jf in @(@(Get-ChildItem $cacheDir -File -Filter '*.json') + @(Get-ChildItem $sd -File -Filter '*.json') | Where-Object { $_.Length -gt $dataCap })) { "data file over logs.maxMB (JSON, not trimmed; fix its writer): $($jf.FullName) $([math]::Round($jf.Length / 1MB, 1)) MB" }
+  # the audit folder over logs.auditMaxMB (learned from its total each cleanup): its oldest days go first, the newest stays
+  $aDays = @(Get-ChildItem (Get-KitPath audit) -Directory -ErrorAction SilentlyContinue | Sort-Object Name | ForEach-Object { @{ d = $_; b = [long](Size $_.FullName) } })
+  $aTot = [long](@($aDays | ForEach-Object { $_.b }) + 0 | Measure-Object -Sum).Sum; if (-not $DryRun -and $aTot) { Add-KitParamObs 'logs.auditMaxMB' ($aTot / 1MB) }
+  $aCap = [double](Get-KitParam 'logs.auditMaxMB') * 1MB
+  foreach ($ad in @($aDays | Select-Object -SkipLast 1)) { if ($aTot -le $aCap) { break }; Gone $ad.d.FullName 'audit over logs.auditMaxMB (oldest day first)'; $aTot -= $ad.b }
+  foreach ($x in @(Invoke-KitLogTrim -DryRun:$DryRun)) { [void]$actions.Add([pscustomobject]@{ mb = 0; why = "rolled into logs-summary.jsonl ($($x.days) d kept raw)"; path = "$($x.stream): $($x.rolled) line(s), $($x.kept) kept" }) }   # signals, decisions, deploys
 }

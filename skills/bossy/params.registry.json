@@ -50,6 +50,8 @@
   "dashboard.sectionSeconds": "quantile q=.95 k=10 tier=timing src=elapsed default=30 floor=10 unit=s",
   "budget.estimate": "ewma k=1 min=10 gate=accuracy tier=timing src=spend unit=tokens",
   "logs.keepDays": "peak k=2 tier=timing src=age default=90 floor=30 ceil=365 unit=d",
+  "logs.maxMB": "peak k=2 tier=structural src=peak default=64 floor=4 cap=256 unit=MB",
+  "logs.auditMaxMB": "peak k=1.5 tier=structural src=peak default=1024 floor=256 cap=4096 unit=MB",
   "deploy.planTimeoutSec": "quantile q=.95 k=1.5 tier=timing src=elapsed default=600 unit=s",
   "deploy.deployedTimeoutSec": "quantile q=.95 k=1.5 tier=timing src=elapsed default=100 unit=s",
   "deploy.deployedKeepHours": "ewma k=1 tier=timing src=gap default=6 unit=h",
@@ -294,5 +296,5 @@
   "kitTests.stableDays": "quantile q=.95 k=1.5 tier=structural src=gap default=14 floor=7 ceil=60 unit=d",
   "phone.uiDumpRetryMs": "ewma k=1 tier=timing src=gap default=1500 unit=ms"
  },
- "_literals": {"skills/bossy/adapters/storage.ps1": 3, "skills/bossy/bossy.ps1": 30, "skills/bossy/kitbag.py": 4, "skills/crafty/crafty.ps1": 7, "skills/crafty/devtools.py": 5, "skills/crafty/lib.ps1": 29, "skills/pokey/browser.mjs": 9, "skills/pokey/pokey.ps1": 3, "workflows/testy.js": 1}
+ "_literals": {"skills/bossy/adapters/storage.ps1": 5, "skills/bossy/bossy.ps1": 30, "skills/bossy/kitbag.py": 4, "skills/crafty/crafty.ps1": 7, "skills/crafty/devtools.py": 5, "skills/crafty/lib.ps1": 29, "skills/pokey/browser.mjs": 9, "skills/pokey/pokey.ps1": 3, "workflows/testy.js": 1}
 }
