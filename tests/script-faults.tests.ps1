@@ -15,6 +15,7 @@ Set-Content (Join-Path $sfHere 'api/mvnw') '#!/bin/sh'
 Set-Content (Join-Path $sfAgents 'clash.ps1') "param([string]`$Path)`n`$a = 'x'`nforeach (`$A in 1..2) { `$A }`n`$a" -Encoding utf8
 $sfFw = $sfAgents -replace '\\', '/'; Set-Content (Join-Path $sfAgents 'broken.ps1') "if (" -Encoding utf8; Set-Content (Join-Path $sfAgents 'ok-run.ps1') "`$runOk = 1" -Encoding utf8
 Set-Content (Join-Path $sfAgents 'Old.java') "class Old { String a = `"\q`"; }" -Encoding utf8
+Set-Content (Join-Path $sfHere 'res.json') '{"code":"T3","checks":[{"id":"T1","result":"PASS"}]}' -Encoding utf8; Set-Content (Join-Path $sfHere 'log.jsonl') "{`"a`":1}`n{`"a`":2}" -Encoding utf8
 # rows: tool (B Bash, P PowerShell, W Write, E Edit), command or file, content / old>>new, the class it denies ('' = allowed), KIT_PY_SHIM
 $sfCases = @(
   @('B', "python -X utf8 -c `"import json`nprint(1)`"", '', 'py-shim-quote', 'C:/py/shims/python.bat'),
@@ -96,7 +97,20 @@ $sfCases = @(
   @('B', "if [[ -d $sfFw/no-such-repo ]]; then cd $sfFw/no-such-repo; fi", '', '', '0'),
   @('B', "cp -r $sfFw/made $sfFw/copied && cd $sfFw/copied", '', '', '0'),
   @('B', 'cd /no-such-top/x && pwd', '', '', '0'),   # only a root holds it: a made-up path, left to the shell
-  @('B', 'echo "a\\b" "C:\\Users\\"', '', '', '0')
+  @('B', 'echo "a\\b" "C:\\Users\\"', '', '', '0'),
+  # faults 2026-12-03: a later 2>/dev/null no probe for the cd; "\\\\" in a python -c whose '...' sit inside "..."; python -c guessing file names and keys
+  @('B', "cd $sfFw/no-such-repo && ls x 2>/dev/null", '', 'path-missing', '0'),
+  @('B', "python -X utf8 -c `"print('a\\\\b'.replace('\\\\',''))`"", '', $(if ($IsWindows) { 'py-shell-source' } else { '' }), '0'),
+  @('B', "python -X utf8 -c `"import json; d=json.load(open('res.json')); print(d['check'])`"", '', 'data-shape', '0'),
+  @('B', "python -X utf8 -c `"import json; d=json.load(open('res.json')); print(d['checks'][0]['result'])`"", '', '', '0'),
+  @('B', "python -X utf8 -c `"import json; d=json.load(open('res.json')); c={}; c['n']=1; print(c['n'], d['code'])`"", '', '', '0'),
+  @('B', "python -X utf8 -c `"import json; d=json.load(open('res.json')); print(d.get('results'))`"", '', 'note-data-shape', '0'),
+  @('B', "python -X utf8 -c `"import json; print(json.load(open('log.jsonl')))`"", '', 'note-data-shape', '0'),
+  @('B', "cd $sfFw && python -X utf8 -c `"import json; print(json.load(open('nope-x.json'))['a'])`"", '', 'path-missing', '0'),
+  @('B', "python -X utf8 -c `"import json`nfor f in ['res.json','rez.json']: print(json.load(open(f)))`"", '', 'path-missing', '0'),
+  @('B', "python -X utf8 -c `"import os; print(os.path.exists('nope.json') and open('nope.json').read())`"", '', '', '0'),
+  @('B', "bash x.sh > out.json; python -X utf8 -c `"import json; print(json.load(open('out.json'))['a'])`"", '', '', '0'),
+  @('P', "python -X utf8 -c `"import json; d=json.load(open('res.json')); print(d['check'])`"", '', 'data-shape', '0')
 )
 $sfOut = Invoke-PsTest 'sf-guard' @'
 $d, $here, $rows = $args[0], $args[1], ($args[2] | ConvertFrom-Json)
@@ -105,7 +119,7 @@ foreach ($c in $rows) {
   $ti = switch ($c[0]) { 'W' { @{ file_path = $c[1]; content = $c[2] } } 'E' { $p = $c[2] -split '>>'; @{ file_path = $c[1]; old_string = $p[0]; new_string = $p[1] } } default { @{ command = $c[1] } } }
   $j = @{ tool_name = @{ B = 'Bash'; P = 'PowerShell'; W = 'Write'; E = 'Edit' }[$c[0]]; cwd = $here; tool_input = $ti } | ConvertTo-Json -Compress -Depth 4
   $o = (& $d guard -Json $j) -join ''
-  $got = if ($o -match '"updatedInput"') { 'rw' } elseif ($o -match '"permissionDecision":"deny"') { if ($o -match 'script-fault ([\w-]+)') { $Matches[1] } else { 'other: ' + ($o -replace '^.*Reason":"', '').Substring(0, 80) } } else { '' }
+  $got = if ($o -match '"updatedInput"') { 'rw' } elseif ($o -match '"permissionDecision":"deny"') { if ($o -match 'script-fault ([\w-]+)') { $Matches[1] } else { 'other: ' + ($o -replace '^.*Reason":"', '').Substring(0, 80) } } elseif ($o -match 'additionalContext":"kit guard: [^"]*script-fault ([\w-]+)') { "note-$($Matches[1])" } else { '' }
   "$(if ($got -eq $c[3]) { 'ok' } else { 'BAD' }) [$($c[0])] $($c[1] -replace '\s+', ' ') -> '$got' (want '$($c[3])')"
 }
 $env:KIT_PY_SHIM = 'C:/py/shims/python.bat'; $env:KIT_PY_REAL = 'C:/py/versions/3/python.exe'   # the PowerShell rewrite's text: & "<real exe>" in place of the bare python
