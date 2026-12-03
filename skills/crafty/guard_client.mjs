@@ -214,9 +214,18 @@ function sqlRule(ti) {
 const SQL_STAR_ROWS = 10
 // ---- idle: an idle wait over the 5 min prompt-cache life re-writes the whole context on the next call (owner 2026-11-27: 1,049
 // misses, 224M tokens in 4 days); a Monitor expiry or a short sleep wakes the agent inside it
+// a workflow step agent: its turn end is its final result (structured-output-enforce), so a Monitor notice never reaches it
+// (2026-12-03: 4 of 31 steps ended "waiting for the monitor notice" with nothing done)
+function inWorkflow(sub) {
+  const t = `${hookIn?.transcript_path || ''}`; if (!sub || !t) return false
+  const wd = join(t.replace(/[\\/]subagents[\\/].*$/, '').replace(/\.jsonl$/, ''), 'subagents', 'workflows')
+  try { return readdirSync(wd).some((w) => { try { return JSON.parse(readFileSync(join(wd, w, `agent-${sub}.meta.json`), 'utf8')).inWorkflowRun !== false } catch { return false } }) } catch { return false }
+}
 function warmRule(tn, ti, sub) {   // subagents only: the main session writes its cache with a 1 h life
   const w = param('guard.warmSeconds'); if (!w || !sub) return
   const how = `wait in slices of <= ${w} s (guard.warmSeconds): a Monitor with timeout_ms <= ${w * 1000} (it returns at once: end your turn for its notice, re-arm only on the expiry notice); a long command: run_in_background, then that Monitor; kit waits (decide wait, envy wait) return within it, rerun them`
+  if (tn === 'Monitor' && inWorkflow(sub)) { const fg = Math.max(10, (param('guard.fgTimeoutMaxSec') || 120) - 30)
+    deny(`kit guard: you run as a workflow step: ending your turn ends the step with your result as it stands, so a Monitor notice never reaches you. Wait in the foreground: a kit wait (decide wait, envy wait), or timeout ${fg} bash -c 'until <done>; do sleep 2; done' then Read the background command's output file; repeat until it exits, then finish the step`) }
   if (tn === 'Monitor' && Number(ti.timeout_ms ?? 300000) > w * 1000) deny(`kit guard: a Monitor over ${w} s lets your prompt cache expire (5 min) while you idle: the next call re-writes your whole context. ${how}`)
   // site-fixes-63ym: "sleep 260; echo tick" Monitors re-armed every 2 s, each read as 4 min passed
   if (tn === 'Monitor' && /^\s*sleep\s+\d+\s*(;\s*echo\b[^;|&]*)?$/.test(String(ti.command || ''))) deny(`kit guard: a sleep-only Monitor is no wait (Monitor returns at once). ${how}`)
