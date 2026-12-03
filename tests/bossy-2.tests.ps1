@@ -73,6 +73,12 @@ Expect "land release hands the turn to the next in line with a board msg; its pu
 $lqLf = TkPath $lqK locks; $lqSt = Get-Content $lqLf -Raw | ConvertFrom-Json -AsHashtable; $lqSt.held['kit-land'].seen = (Get-Date).AddHours(-2).ToString('o'); $lqSt.held['kit-land'].graceMin = 1; Set-JsonFile $lqLf $lqSt
 $lqSt0 = pwsh @np $lqO land status 2>&1 | Out-String; $lq4 = & $lqTake 'c'; $lq4c = $LASTEXITCODE; $lqStat = pwsh @np $lqO land status 2>&1 | Out-String
 Expect "land: a dead holder stays until a take or supervise sweeps it (read-only callers never drop it), then the next in line holds ($lq4c)" ($lqSt0 -match 'HELD kitty-LQ-b' -and $lq4c -eq 0 -and $lq4 -match 'LAND HELD kit/lq-c' -and $lqStat -match 'HELD kitty-LQ-c kit/lq-c' -and $lqStat -notmatch 'LQ-b')
+# 2026-12-03: a holder quiet past its grace while its worktree's kit-tests.ps1 runs (a live kit-tests-src-<pid> snapshot) keeps its turn
+& $lqRow 'LQ-c' 'left' -2; $lqSt = Get-Content $lqLf -Raw | ConvertFrom-Json -AsHashtable; $lqSt.held['kit-land'].seen = (Get-Date).AddHours(-2).ToString('o'); $lqSt.held['kit-land'].graceMin = 1; Set-JsonFile $lqLf $lqSt
+$lqPm = (Get-Content (Join-Path $lqK 'skills/crafty/kit.example.json') -Raw | ConvertFrom-Json)._paths; $lqTs = Join-Path (Join-Path (Join-Path $lqRoot 'lq-c') $lqPm.runtimeDir) "$($lqPm.runtime.tmp.TrimEnd('/'))/kit-tests-src-$PID"; $null = New-Item -ItemType Directory -Force $lqTs
+$lq5 = & $lqTake 'a'; $lq5c = $LASTEXITCODE; $lqSeen = [datetime](Get-Content $lqLf -Raw | ConvertFrom-Json -AsHashtable).held['kit-land'].seen; Remove-Item $lqTs -Recurse -Force
+$null = pwsh @np $lqO land release -Agent kitty-LQ-a 2>&1
+Expect "land: a quiet holder keeps its turn while its worktree's kit-tests runs, its grace clock restarts ($lq5c $lqSeen)" ($lq5c -eq 3 -and $lq5 -match 'QUEUED #2 behind HELD kitty-LQ-c' -and ((Get-Date) - $lqSeen).TotalMinutes -lt 5)
 $lqRa = pwsh @np $lqO release -Agent kitty-LQ-c 2>&1 | Out-String; $lqFree = pwsh @np $lqO land status 2>&1 | Out-String
 Expect 'land: bossy.ps1 release (board leave) takes the agent out of the landing queue; the line is free' ($lqRa -match 'kitty-LQ-c land: left the kit landing queue' -and $lqFree -match 'LAND free')
 Remove-Item $lqRoot -Recurse -Force -ErrorAction SilentlyContinue
