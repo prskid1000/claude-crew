@@ -1007,7 +1007,7 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages, [switch]$Parts, [string[
   $lay = ConvertTo-KitLabelCase ("$brand<!--kc:head-->$tbar<main class=wrap><!--kc:flags--><!--kc:runs--><!--kc:sessions--><!--kc:machine--><!--kc:shells-->" +
     (& $section 'internals' 'Kit internals' '' '<!--kc:trends--><!--kc:tuning--><!--kc:tests-->' -extra $asOf) +
     "<p id=nm class=empty hidden>No match.</p><footer>Written by bossy.ps1 supervise and the local server (no model tokens) · data: supervise-data/ · times local</footer></main>")
-  $top = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>$(if ($Parts) { 'Supervisor' } else { & $e $title })</title>$fav<style>$css</style><script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body>"
+  $top = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><noscript><meta http-equiv=refresh content=60></noscript><title>$(if ($Parts) { 'Supervisor' } else { & $e $title })</title>$fav<style>$css</style><script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body>"
   $tail = "<script>$js</script><script>$(Get-KitStatsJs)</script><script>$popJs</script><script>$(Get-KitLiveJs)</script><script>$(Get-KitSettingsEditJs)</script></body></html>"
   if (-not $Parts) { return $top + [regex]::Replace($lay, '<!--kc:(\w+)-->', { param($m) "$($secs[$m.Groups[1].Value])" }) + $tail }
   # the shell: each section's file by a script tag (file:// pages cannot fetch), then the layout written with them (Get-KitDashBootJs)

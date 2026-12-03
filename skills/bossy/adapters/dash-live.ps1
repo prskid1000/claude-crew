@@ -88,7 +88,7 @@ function Read-KitDashPage([string]$Html) {
     if ($m.Success) { $t = @($m.Groups[3].Value | ConvertFrom-Json); $h = [regex]::Replace(($m.Groups[2].Value | ConvertFrom-Json), ' data-ti=(\d+)', { param($x) " title='$($t[[int]$x.Groups[1].Value])'" })
       $sec[($m.Groups[1].Value | ConvertFrom-Json)] = [regex]::Replace($h, "$([char]0xE000)(\d+)$([char]0xE001)", { param($x) '<i></i>' * [int]$x.Groups[1].Value }) } }
   $lay = [regex]::Match($sh, 'var L=("(?:[^"\\]|\\.)*")').Groups[1].Value | ConvertFrom-Json
-  $sh -replace '(?s)<noscript>.*?var k=document.getElementById\(''kc-title''\);if\(k\)document.title=k.textContent\}\)\(\)</script>', ([regex]::Replace($lay, '<!--kc:(\w+)-->', { param($x) "$($sec[$x.Groups[1].Value])" }) -replace '\$', '$$$$')
+  $sh -replace '(?s)<noscript>This page.*?var k=document.getElementById\(''kc-title''\);if\(k\)document.title=k.textContent\}\)\(\)</script>', ([regex]::Replace($lay, '<!--kc:(\w+)-->', { param($x) "$($sec[$x.Groups[1].Value])" }) -replace '\$', '$$$$')
 }
 # ---- live: the served page's poll and in-place swap
 # live page (owner 2026-12-03; docs/reference/dashboard.md "Live"): served only; one /api/live poll at a time while visible; a
