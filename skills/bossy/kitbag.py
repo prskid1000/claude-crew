@@ -2883,7 +2883,8 @@ def literal_warns(k, ratchet=False):
 
 # ---- arch lint: ARCH-* (core stays neutral: defaults, enums, vendor calls, platform calls, lessons, dead keys); vocab in VOCAB_JSON
 VOCAB_JSON = 'skills/bossy/lint-vocab.json'
-ARCH_COUNTED = {'ARCH-DEAD-KEY', 'ARCH-DEFAULT', 'ARCH-VENDOR-API', 'ARCH-PLATFORM', 'ARCH-LESSON', 'LESSONS-ORG', 'ARCH-SBLOG', 'ARCH-TEMP'}   # counted; ARCH-ENUM stays WARN (vendor dispatch tables name vendors)
+ARCH_COUNTED = {'ARCH-DEAD-KEY', 'ARCH-DEFAULT', 'ARCH-VENDOR-API', 'ARCH-PLATFORM', 'ARCH-LESSON', 'LESSONS-ORG', 'ARCH-SBLOG', 'ARCH-TEMP', 'SERVE-SECTION'}
+SERVE_SOURCES = re.compile(r"""_jsons\(\s*['"](board|qa-seats|launches|decisions|deploys)|kit_path\(\s*['"](board|qa-seats|launches|decisions|deploys|usage-cache|supervise-state)['"]|usage-cache|usage\.result|board_live|\[['"]stats['"]\]|get\(['"]stats['"]\)""")   # SERVE-SECTION   # counted; ARCH-ENUM stays WARN (vendor dispatch tables name vendors)
 CODE_EXT = ('.ps1', '.py', '.js', '.mjs')
 
 def word_rx(words):
@@ -3065,6 +3066,11 @@ def arch_lint(k):
                           'code in every process that loads it: netstat / .NET sockets, or run it only off the hot path'))
     for f, n, src in sblog_members(k, sbf):
         probs.append(('ARCH-SBLOG', f'{f}:{n}', f'{src}: a dynamic member makes pwsh log this whole script on every load: Get-KitMember / Set-KitMember'))
+    # SERVE-SECTION (owner 2026-12-03, one code path): the local server reads no section source; bossy.ps1 supervise -Collect builds each
+    sv = 'skills/bossy/kitbag_serve.py'
+    for n, c in enumerate((k.texts.get(sv) or read(osp.join(k.dir, sv)) or '').splitlines() if sv in code else [], 1):
+        if m := SERVE_SOURCES.search(c):
+            probs.append(('SERVE-SECTION', f'{sv}:{n}', f'"{m.group(0)}": a section source read by the server: gather it in the sweep\'s collectors (bossy.ps1 supervise -Collect)'))
     # ARCH-DEAD-KEY: a key kit.example.json documents (sample or _doc) that no script reads
     probs += dead_keys(k)
     return probs

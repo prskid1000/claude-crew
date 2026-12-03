@@ -8,8 +8,8 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L15 builds · L59 supervise · L394 shells · L581 page · L1118 release · L1166 lines · L1193 cleanup · L1262 launch ·
-  L1314 pause · L1459 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L15 builds · L59 supervise · L394 shells · L581 page · L1128 release · L1176 lines · L1203 cleanup · L1272 launch ·
+  L1324 pause · L1469 heartbeat · L1485 sessions · L1544 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -643,8 +643,8 @@ function Get-KitSuperviseNow([string[]]$Lines, [double]$GraceMinutes = 10) {
 function Write-KitSuperviseHtml($d, [string[]]$Sweep, [string]$Next) { try {
   $rk = @{ ACT = 0; WATCH = 1; INFO = 2 }
   $p = [IO.Path]::ChangeExtension((Get-KitPath supervise-report -Create), '.html'); $pj = [IO.Path]::ChangeExtension($p, '.json')
-  $prior = try { Read-KitText $pj | ConvertFrom-Json } catch { $null }
-  $fl = @(@($d.flags) + @($d.info | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ level = 'INFO'; what = $_; action = '' } }) | Sort-Object { $rk["$($_.level)"] })
+  $prior = Read-KitDashJson $pj
+  $fl =@(@($d.flags) + @($d.info | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ level = 'INFO'; what = $_; action = '' } }) | Sort-Object { $rk["$($_.level)"] })
   $fixedN = @($fl | Where-Object { $_.level -eq 'INFO' -and "$($_.what)" -like 'auto-fixed:*' }).Count
   $History = @(@([pscustomobject]@{ at = (Get-KitStamp stored $d.at); flags = @($d.flags | Where-Object level -ne 'INFO' | Select-Object level, what); active = @($d.rows | Where-Object state -ne 'FINISHED').Count; fixed = $fixedN }) + @($prior.history | Where-Object { $_ }) | Select-Object -First ([int](Get-KitParam 'supervise.historySweeps')))
   $series = try { Get-KitSuperviseSeries (@($Sweep) + @($fl | ForEach-Object what)) $prior.stats } catch { [ordered]@{ disks = @() } }
@@ -675,10 +675,8 @@ function Write-KitSuperviseHtml($d, [string[]]$Sweep, [string]$Next) { try {
   if ($serr.Count) { $stats.errs = @($serr); $w2 = [pscustomobject]@{ level = 'WATCH'; what = "dashboard data not updated this sweep: $($serr -join '; ')"; action = 'Fix the named source (adapters/supervise-stats.ps1); its section shows its last data.' }
     $fl = @($fl) + $w2; $d.flags = @($d.flags) + $w2; if ($flags -is [Collections.IList]) { [void]$flags.Add($w2) } }
   $osNext = if (Get-Command Get-KitOsBeatNextSweep -ErrorAction SilentlyContinue) { try { Get-KitStamp stored (Get-KitOsBeatNextSweep $d.at) } catch { $null } }   # adapters/os-timer.ps1
-  $j = [pscustomobject]@{ at = (Get-KitStamp stored $d.at); next = $Next; osNext = $osNext; flags = @($fl); agents = @($d.rows); boardLive = $dl.boardLive; sessions = @(try { Get-KitSessions -Full | Select-Object name, me, coordinating, runs, agents, started, beat } catch { }); mem = $d.mem; resources = @($d.resources); shells = @($d.shells); history = @($History); stats = $stats }
-  # compact, no copy of usage.result.json (0.7 MB): each sweep rewrote 1.8 MB (NTFS journal churn); the page still shows it
-  $sj = [ordered]@{}; foreach ($sk in $stats.Keys) { if ($sk -notin 'usage', 'setx') { $sj[$sk] = $stats[$sk] } }; $sj.usageFile = (Get-KitPath usage-cache) -replace '\.json$', '.result.json'
-  $jw = $j.PSObject.Copy(); $jw.stats = $sj; Write-KitAtomic $pj ($jw | ConvertTo-Json -Depth 9 -Compress)
+  $j = [pscustomobject]@{ at = (Get-KitStamp stored $d.at); next = $Next; osNext = $osNext; flags = @($fl); agents = @($d.rows); boardLive = $dl.boardLive; mem = $d.mem; resources = @($d.resources); shells = @($d.shells); history = @($History); stats = $stats }
+  Write-KitDashJson $pj $j
   $script:KitDashLast = Write-KitDashFiles $j (Split-Path $p)   # shown lane names (K55); the json keeps ids; changed files only
   $rpd = Join-Path (Split-Path $p) 'supervise-runs'
   $pub = [string](Get-KitSetting 'supervise.publish' '')   # the bytes never pass through the model
@@ -1014,7 +1012,7 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages, [switch]$Parts, [string[
   if (-not $Parts) { return $top + [regex]::Replace($lay, '<!--kc:(\w+)-->', { param($m) "$($secs[$m.Groups[1].Value])" }) + $tail }
   # the shell: each section's file by a script tag (file:// pages cannot fetch), then the layout written with them (Get-KitDashBootJs)
   $names = @('head', 'flags', 'runs', 'sessions', 'machine', 'shells', 'trends', 'tuning', 'tests')
-  $shell = $top + "<noscript>This page needs JavaScript.</noscript><script>window.KC_SEC={};function kcSec(n,h,t){KC_SEC[n]=[h,t||[]]}</script>" +
+  $shell = $top + "<noscript>This page needs JavaScript.</noscript><script>window.KC_SEC={};KC_T0=Date.now();function kcSec(n,h,t){KC_SEC[n]=[h,t||[]]}</script>" +
     (@($names | ForEach-Object { "<script src='supervise-data/$_.js'></script>" }) -join '') + "<script>$(Get-KitDashBootJs $lay)</script>" + $tail
   [pscustomobject]@{ shell = $shell; secs = $secs; names = $names }
 }

@@ -3,16 +3,17 @@ usage.ps1 (core): tokens, cost and time per run, step, role and model for the su
 budget -Usage; budget handoffs and their successors; dot-sourced by bossy.ps1 (skills/bossy/adapters/).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L10 usage · L413 context · L767 waste (owner 2026-11-23 · L837 split · L912 budget · L1006 handoffs · L1058 limits ·
-  L1077 workflow config · L1121 dead runs · L1126 reset
+Sections: L10 usage · L424 context · L778 waste (owner 2026-11-23 · L848 split · L923 budget · L1017 handoffs · L1069 limits ·
+  L1088 workflow config · L1132 dead runs · L1137 reset
 #>
 #Requires -Version 7
 # ---- usage: tokens, cost, time per run, step, role, model (Statistics "Usage"); transcripts parsed incrementally, cached
 # one transcript's totals since its last read offset (append-only files); per message id (a message repeats per content block)
 # token vector [in, out, cache read, cache write, of it 1-hour cache write]; days = that vector per local day (the 7-day window cuts by day)
-function Update-KitUsageFile([string]$Path, $Rec, [ref]$Left) {
+function Update-KitUsageFile([string]$Path, $Rec, [ref]$Left, $Cache = $null) {
   $fi = [IO.FileInfo]::new($Path); if (-not $fi.Exists) { return $Rec }
   if (-not $Rec -or $null -eq $Rec.days -or [int]$Rec.v -lt 3 -or [long]$Rec.off -gt $fi.Length) { $Rec = [ordered]@{ v = 3; off = 0L; in = 0L; out = 0L; cr = 0L; cw = 0L; cw1 = 0L; n = 0; tools = 0; model = ''; t0 = ''; t1 = ''; lastId = ''; lastU = @(0, 0, 0, 0, 0); days = @{} } }   # older cache: no per-day + model vectors, reread
+  if ([long]$Rec.off -eq 0 -and $null -eq $Rec.skip -and ($cp = @(Get-KitUsageCopyIds $Path $Cache)).Count) { $Rec['skip'] = $cp }
   # time split + hourly tokens (owner 2026-11-20): whole only when read from offset 0; an older record counts on, flagged partial (never reread for it)
   if ($null -eq $Rec.tm) { $Rec['tm'] = @(0.0, 0.0, 0.0, 0.0, 0.0, 0.0); $Rec['tOk'] = [long]$Rec.off -eq 0; $Rec['tL'] = ''; $Rec['tK'] = ''; $Rec['tC'] = 4; $Rec['hrs'] = @{}; $Rec['tOff'] = [long]$Rec.off }
   if ($null -eq $Rec.tmd -and [long]$Rec.off -eq 0) { $Rec['tmd'] = @{} }   # the split per day: only a read from offset 0 (an older record keeps its whole-file split)
@@ -29,10 +30,10 @@ function Update-KitUsageFile([string]$Path, $Rec, [ref]$Left) {
     $was = @([long]$Rec.in, [long]$Rec.out, [long]$Rec.cr, [long]$Rec.cw, [long]$Rec.cw1)
     if (-not $l.Contains('"usage"') -or -not $l.Contains('"assistant"')) { continue }
     else {
+      $id = [regex]::Match($l, '"id":"(msg_[^"]+)"').Groups[1].Value; if ($id -and $Rec.skip -and $id -in @($Rec.skip)) { continue }   # counted in the transcript it was copied from
       $Rec.tools += ([regex]::Matches($l, '"type":"tool_use"')).Count
       $md = [regex]::Match($l, '"model":"([^"]+)"'); if ($md.Success -and $md.Groups[1].Value -ne '<synthetic>') { $Rec.model = $md.Groups[1].Value }
       $uu = @((& $num $l 'input_tokens'), (& $num $l 'output_tokens'), (& $num $l 'cache_read_input_tokens'), (& $num $l 'cache_creation_input_tokens'), (& $num $l 'ephemeral_1h_input_tokens'))   # no breakdown: all 5-minute writes
-      $id = [regex]::Match($l, '"id":"(msg_[^"]+)"').Groups[1].Value
       if ($id -and $id -eq $Rec.lastId) { $p = @($Rec.lastU) } else { $p = @(0, 0, 0, 0, 0); $Rec.n++ }
       $Rec.in += $uu[0] - $p[0]; $Rec.out += $uu[1] - $p[1]; $Rec.cr += $uu[2] - $p[2]; $Rec.cw += $uu[3] - $p[3]; $Rec.cw1 += $uu[4] - $p[4]; $Rec.lastId = $id; $Rec.lastU = $uu }
     if ($ts.Success) { if ($null -eq $Rec.days) { $Rec.days = @{} }; $dk = "$(([datetimeoffset]$ts.Groups[1].Value).LocalDateTime.ToString('yyyy-MM-dd'))|$($Rec.model)"   # tokens by day and model (a /model switch mid-session)
@@ -44,6 +45,16 @@ function Update-KitUsageFile([string]$Path, $Rec, [ref]$Left) {
   if ($Rec.hrs -and $Rec.hrs.Count) { $cut = (Get-Date).AddDays(-(Get-KitParam 'usage.keepDays')).ToString('yyyy-MM-dd'); foreach ($hk in @($Rec.hrs.Keys | Where-Object { "$_" -lt $cut })) { $Rec.hrs.Remove($hk) } }
   if ($Rec.tmd -and $Rec.tmd.Count) { $cut = (Get-Date).AddDays(-(Get-KitParam 'usage.keepDays')).ToString('yyyy-MM-dd'); foreach ($dk in @($Rec.tmd.Keys | Where-Object { "$_" -lt $cut })) { $Rec.tmd.Remove($dk) } }
   $Rec
+}
+# token dedupe (owner 2026-12-03; 7 days here: 295 messages, 26M tokens twice): a resumed subagent's transcript starts with a copy of
+# its sibling's (same first-line uuid, same message ids); the ids of a sibling already counted are skipped in the copy
+function Get-KitUsageCopyIds([string]$Path, $Cache) {
+  if (-not $Cache -or $Path -notmatch '[\\/]subagents[\\/]') { return }
+  $first = { param([string]$f) try { $sr = [IO.StreamReader]::new([IO.File]::Open($f, 'Open', 'Read', 'ReadWrite, Delete')); try { [regex]::Match("$($sr.ReadLine())", '"uuid":"([^"]+)"').Groups[1].Value } finally { $sr.Dispose() } } catch { '' } }
+  $root = & $first $Path; if (-not $root) { return }
+  foreach ($sib in @(Get-ChildItem -LiteralPath (Split-Path $Path) -Filter '*.jsonl' -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne $Path -and $Cache.ContainsKey($_.FullName) })) {
+    if ((& $first $sib.FullName) -eq $root) { $sr2 = [IO.StreamReader]::new([IO.File]::Open($sib.FullName, 'Open', 'Read', 'ReadWrite, Delete')); $tx = try { $sr2.ReadToEnd() } finally { $sr2.Dispose() }
+      @([regex]::Matches($tx,'"id":"(msg_[^"]+)"[^\n]*"usage"') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique) } }
 }
 # a transcript line's time (owner 2026-11-20): prompt or tool result -> assistant = model (a gap over 30 min = idle); tool_use -> its results = that
 # tool's kind, the gate's printed queue time = waiting; an answer with no tool -> the next prompt = idle; tm = seconds [model, build, ci, browser, other tool, waiting]
@@ -165,7 +176,7 @@ function Get-KitUsage([datetime]$Now = (Get-Date), [int]$Days = 7, [double]$Seco
   if ($coldAll.files -is [hashtable]) { foreach ($ck in $coldAll.files.Keys) { if (-not $cache.ContainsKey($ck)) { $cache[$ck] = $coldAll.files[$ck] } } }   # the hot file wins
   $root = (Invoke-KitAdapter transcript claude root).dir; $since = $Now.Date.AddDays(1 - $Days); $stop = (Get-Date).AddSeconds($Seconds); $left = [ref][long]2GB; $seen = @{}
   $dayKeys = @(foreach ($i in ($Days - 1)..0) { $Now.AddDays(-$i).ToString('yyyy-MM-dd') }); $unp = @{}; $mcost = @{}; $ctxDay = @{}
-  $read = { param([string]$f) $seen[$f] = 1; try { if ((Get-Date) -lt $stop -and $left.Value -gt 0) { $cache[$f] = Update-KitContextFile $f (Update-KitUsageFile $f $cache[$f] $left) $left }; if ([IO.FileInfo]::new($f).Length -gt [long]$cache[$f].off + 64KB) { $script:KitUsagePartial = $true } } catch { }; $cache[$f] }   # a vanished file: its last totals; a half-written line is no backlog
+  $read = { param([string]$f) $seen[$f] = 1; try { if ((Get-Date) -lt $stop -and $left.Value -gt 0) { $cache[$f] = Update-KitContextFile $f (Update-KitUsageFile $f $cache[$f] $left $cache) $left }; if ([IO.FileInfo]::new($f).Length -gt [long]$cache[$f].off + 64KB) { $script:KitUsagePartial = $true } } catch { }; $cache[$f] }   # a vanished file: its last totals; a half-written line is no backlog
   $script:KitUsagePartial = $false
   $lk = "$cf.lock"; if ((Test-Path -LiteralPath $lk) -and ((Get-Date) - [IO.File]::GetLastWriteTime($lk)).TotalMinutes -gt (Get-KitParam 'usage.lockStaleMinutes')) { Remove-Item -LiteralPath $lk -Force -ErrorAction SilentlyContinue }   # a killed run's
   try { $lkh = [IO.File]::Open($lk, 'CreateNew', 'Write', 'None') } catch { return (Read-KitUsageResult) }   # another run reads: its last result
@@ -1128,7 +1139,7 @@ function Test-KitWaveDead($W) { if ("$($W.run)" -in @(Get-KitFinishedRuns)) { re
 # params-changes (the settings audit log), outcomes, storage (disk verdicts), pool-usage, runtimes, localenv-history, leases, audit logs, run records, supervise-state.
 function Get-KitStatsFiles {
   $rt = Get-KitRuntime; $sd = Split-Path (Get-KitPath disk-writes); $cache = Get-KitPath cache
-  foreach ($p in @((Get-KitPath disk-writes), (Get-KitPath mem-samples), [IO.Path]::ChangeExtension((Get-KitPath supervise-report), '.json'), (Join-Path $cache 'supervise-writes.json'), (Join-Path $cache 'runs-rows.json'))) {
+  foreach ($p in @((Get-KitPath disk-writes), (Get-KitPath mem-samples), [IO.Path]::ChangeExtension((Get-KitPath supervise-report), '.json'), (Join-Path $cache 'supervise-writes.json'), (Join-Path $cache 'runs-rows.json')) + @(Get-KitDashRollPaths)) {
     $inState = $p.StartsWith($sd, [StringComparison]::OrdinalIgnoreCase)
     [pscustomobject]@{ path = $p; rel = Join-Path $(if ($inState) { $script:KitPathMap.stateDir } else { $script:KitPathMap.runtimeDir }) ([IO.Path]::GetRelativePath($(if ($inState) { $sd } else { $rt }), $p)) } }
 }

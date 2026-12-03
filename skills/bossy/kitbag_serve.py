@@ -12,11 +12,12 @@ object by health, the OS timer tick and each -AutoFix sweep, ends itself after s
 supervise.heartbeatMinutes), the access check (peer 127.0.0.1, Host
 127.0.0.1:<port> or localhost:<port>, an Origin header must be that origin: no DNS rebinding, no other site's page), the token
 check (a POST body is the page's signed edits doc: kitbag_settings.py check_edit_file), routes in ROUTES (@route; docs/reference/
-dashboard.md "Local server"; /api/live: the last sweep's stamp, no section value computed here; /api/sweep:
-one sweep for a stale page). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port,
-started, key} (key: stop only; the port is reused on restart) and its lock file (once).
+dashboard.md "Local server"; /api/live: each section file's version, no section value computed here), the collector (a
+thread: only while a page polls, one gather at a time, bossy.ps1 supervise -Collect: the sweep's own collectors, no actions).
+No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port, started, key} (key: stop only; the
+port is reused on restart) and its lock file (once).
 Exit codes: 0 ok · 1 down or refused · 2 usage error.
-Sections: L24 core · L100 routes · L223 lifecycle
+Sections: L25 core · L102 routes · L264 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -56,13 +57,14 @@ def _handler():
         def log_message(self, *a):   # no request log: no disk write per request
             pass
 
-        def _send(self, code, ctype, body):
+        def _send(self, code, ctype, body, extra=None):
             if isinstance(body, (dict, list)):
                 body, ctype = json.dumps(body, ensure_ascii=False, default=str).encode('utf-8'), 'application/json'
             elif isinstance(body, str):
                 body = body.encode('utf-8')
             self.send_response(code)
-            for k, v in (('Content-Type', ctype), ('Content-Length', str(len(body))), ('Cache-Control', 'no-store'), ('X-Content-Type-Options', 'nosniff')):
+            hd = {'Content-Type': ctype, 'Content-Length': str(len(body)), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', **(extra or {})}
+            for k, v in hd.items():
                 self.send_header(k, v)
             self.end_headers()
             self.wfile.write(body)
@@ -84,10 +86,10 @@ def _handler():
             if not fn or n > MAX_BODY:
                 return self._send(404 if not fn else 413, 'text/plain', 'no such route' if not fn else 'body too large')
             try:
-                code, ctype, out = fn(self, path, self.rfile.read(n) if n else b'')
+                code, ctype, out, *extra = fn(self, path, self.rfile.read(n) if n else b'')
             except Exception as x:   # one bad request never stops the server
-                code, ctype, out = 500, 'text/plain', f'{type(x).__name__}: {x}'[:300]
-            self._send(code, ctype, out)
+                code, ctype, out, extra = 500, 'text/plain', f'{type(x).__name__}: {x}'[:300], []
+            self._send(code, ctype, out, extra[0] if extra else None)
 
         def do_GET(self):
             self._handle('GET')
@@ -113,15 +115,20 @@ def _health(req, path, body):
 
 @route('GET', '*')
 def _file(req, path, body):
-    """GET / = the dashboard; GET /<rel> = a page or image under the report folder (no '..', known types only)."""
+    """GET / = the dashboard; GET /<rel> = a page or image under the report folder (no '..', known types only); an unchanged
+    file (If-None-Match = its ETag) is a 304: a swap reloads only the section files that changed."""
     import urllib.parse
     base = osp.realpath(report_dir())
     f = osp.realpath(osp.join(base, urllib.parse.unquote(path.lstrip('/')) or 'supervise-report.html'))
     ext = osp.splitext(f)[1].lower()
     if not f.startswith(base + os.sep) or ext not in TYPES or not osp.isfile(f):
         return 404, 'text/plain', 'not found (bossy.ps1 supervise builds the dashboard)'
+    st = os.stat(f)
+    tag = {'ETag': f'"{st.st_mtime_ns:x}-{st.st_size:x}"', 'Cache-Control': 'no-cache'}
+    if req.headers.get('If-None-Match') == tag['ETag']:
+        return 304, TYPES[ext], b'', tag
     with open(f, 'rb') as fh:
-        return 200, TYPES[ext], fh.read()
+        return 200, TYPES[ext], fh.read(), tag
 
 
 @route('POST', '/api/settings')
@@ -146,8 +153,10 @@ def _age_s(stamp, now):
         return None
 
 
-_LIVE = {'at': 0.0, 'data': None}
 _SWEEP_SEEN = {'key': None, 'at': None}
+SECTIONS = ('head', 'flags', 'runs', 'machine', 'shells', 'trends', 'tuning', 'tests')   # dash-live.ps1 Write-KitDashFiles' files
+_COLL = {'viewer': 0.0, 'full': 0.0, 'runs': 0.0, 'checked': {}, 'last': ''}
+_GATHER = threading.Lock()   # one gather at a time (single-flight)
 
 
 def _last_sweep_at():
@@ -167,49 +176,81 @@ def _last_sweep_at():
     return _SWEEP_SEEN['at']
 
 
+def section_versions():
+    """{name: [mtime_ns, size]} of each section file (supervise-data/<name>.js): stat only, nothing read."""
+    out, dd = {}, osp.join(report_dir(), 'supervise-data')
+    for n in SECTIONS:
+        try:
+            st = os.stat(osp.join(dd, n + '.js'))
+            out[n] = [st.st_mtime_ns, st.st_size]
+        except OSError:
+            pass
+    return out
+
+
 def live_data(now=None):
-    """The last sweep's stamp and age (docs/reference/dashboard.md "Live": newer, the page swaps in place; past 2x NEXT it asks for a
-    sweep). No section value is computed here: the sweep's collectors build each one (owner 2026-12-03, one code path). Cached
-    dashboard.refreshSeconds; reads only, no file written."""
-    now, ttl = now or time.time(), float(kit_param('dashboard.refreshSeconds') or 30)
-    if _LIVE['data'] is not None and now - _LIVE['at'] < ttl:
-        return _LIVE['data']
+    """Each section file's version and when its data was last gathered (docs/reference/dashboard.md "Live": a newer file, the page
+    swaps in place). No section value is computed here: the sweep's collectors build each one (owner 2026-12-03, one code path).
+    Reads only, no file written."""
+    now = now or time.time()
     sw = _last_sweep_at()
-    data = {'at': kit_stamp(), 'refresh': ttl, 'sweep': {'at': sw, 'age': _age_s(sw, now)}}
-    _LIVE.update(at=now, data=data)
-    return data
+    return {'at': kit_stamp(), 'refresh': float(kit_param('dashboard.refreshSeconds') or 30), 'sweep': {'at': sw, 'age': _age_s(sw, now)},
+            'sections': section_versions(), 'checked': {n: _COLL['checked'].get(n) or sw for n in SECTIONS}}
 
 
 @route('GET', '/api/live')
 def _live(req, path, body):
+    _COLL['viewer'] = time.time()   # a page polls: the collector gathers while this is recent
     return 200, 'application/json', live_data()
 
 
-_SWEEP = threading.Lock()
-
-
-@route('POST', '/api/sweep')
-def _sweep(req, path, body):
-    """A stale page's sweep: one supervise sweep (single-flight; refused while one runs or the last one is < 1 min old), then the live values."""
-    if 'application/json' not in req.headers.get('Content-Type', ''):   # a cross-site form cannot send it without a preflight
-        return 415, 'text/plain', 'application/json only'
-    last = _age_s(_last_sweep_at(), time.time())
-    if last is not None and last < 60:
-        return 409, 'application/json', {'error': f'a sweep ran {last} s ago: wait a minute'}
-    if not _SWEEP.acquire(blocking=False):
-        return 409, 'application/json', {'error': 'a sweep is running'}
+def _run_collect(args, timeout):
+    """bossy.ps1 supervise -Collect <args> (no window): its exit code."""
+    cmd = ['pwsh', '-NoProfile', '-NonInteractive', '-File', osp.join(KIT_DIR, 'skills', 'bossy', 'bossy.ps1'), 'supervise', '-Collect', *args]
     try:
-        cmd = ['pwsh', '-NoProfile', '-NonInteractive', '-File', osp.join(KIT_DIR, 'skills', 'bossy', 'bossy.ps1'), 'supervise', '-Brief']
-        try:
-            r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=240, cwd=KIT_DIR,
-                               creationflags=0x08000000 if os.name == 'nt' else 0)   # CREATE_NO_WINDOW
-            code, tail = r.returncode, (r.stdout or '').strip().splitlines()[-3:]
-        except (OSError, subprocess.TimeoutExpired) as x:
-            code, tail = 1, [f'{type(x).__name__}: {x}'[:200]]
-        _LIVE['data'] = None
-        return (200 if code == 0 else 500), 'application/json', {'code': code, 'tail': tail, 'live': live_data()}
+        return subprocess.run(cmd, capture_output=True, timeout=timeout, cwd=KIT_DIR, creationflags=0x08000000 if os.name == 'nt' else 0).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        return 1
+
+
+def collect_tick(now=None, run=None):
+    """One collector step (owner 2026-12-03): no page polled within 2 x dashboard.refreshSeconds -> nothing; a gather running ->
+    nothing; the sweep's data older than dashboard.collectSeconds (and the last full gather too) -> a full gather; else the Runs
+    section every dashboard.sectionSeconds. Both intervals are learned from each gather's time. Returns 'full', 'runs' or ''."""
+    now = now or time.time()
+    if now - _COLL['viewer'] > 2 * float(kit_param('dashboard.refreshSeconds') or 30) or not _GATHER.acquire(blocking=False):
+        return ''
+    try:
+        cs, ss, age = float(kit_param('dashboard.collectSeconds') or 300), float(kit_param('dashboard.sectionSeconds') or 30), _age_s(_last_sweep_at(), now)
+        if (age is None or age >= cs) and now - _COLL['full'] >= cs:
+            kind, args, key, limit = 'full', ['-Brief'], 'dashboard.collectSeconds', 600
+        elif now - _COLL['runs'] >= ss:
+            kind, args, key, limit = 'runs', ['-Sections', 'runs'], 'dashboard.sectionSeconds', 120
+        else:
+            return ''
+        t0 = time.time()
+        code = (run or _run_collect)(args, limit)
+        _COLL['runs'] = _COLL[kind] = time.time()   # a full gather renders Runs too
+        if code == 0:
+            param_obs(key, time.time() - t0, unit='s')
+            stamp = kit_stamp()
+            _COLL['checked'].update({n: stamp for n in (SECTIONS if kind == 'full' else ('runs',))})
+        _COLL['last'] = f'{kind} exit {code}'
+        return kind
     finally:
-        _SWEEP.release()
+        _GATHER.release()
+
+
+def collector(srv, tick=5.0):
+    """The collector thread: one collect_tick per tick seconds while the server runs (srv.done ends it); a failed tick never ends it."""
+    while not getattr(srv, 'done', False):
+        time.sleep(tick)
+        if time.time() - srv.seen > srv.idle:
+            return   # the idle stop is due: no gather for a server about to end
+        try:
+            collect_tick()
+        except Exception:
+            pass
 
 
 @route('POST', '/stop')
@@ -305,8 +346,9 @@ def server_lock():
         return None
 
 
-def serve(srv, state=True):
-    """Serve until /stop or srv.idle seconds without a request; the state file is written at start, removed at the end."""
+def serve(srv, state=True, collect=None):
+    """Serve until /stop or srv.idle seconds without a request; the state file is written at start, removed at the end; collect
+    (default: state) runs the collector thread."""
     p = _state_file()
     if state:
         os.makedirs(osp.dirname(p), exist_ok=True)
@@ -321,6 +363,8 @@ def serve(srv, state=True):
                 srv.shutdown()
                 return
     threading.Thread(target=idle_stop, daemon=True).start()
+    if state if collect is None else collect:
+        threading.Thread(target=collector, args=(srv,), daemon=True).start()
     try:
         srv.serve_forever(poll_interval=0.5)
     finally:
