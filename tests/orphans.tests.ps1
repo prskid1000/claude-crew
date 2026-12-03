@@ -39,5 +39,23 @@ Expect "orphans: a live row's, a paused row's and a young worktree are left alon
 Expect "orphans: an idle origin kit/* branch with commits not on main is an ACT ORPHAN; health prints open records ($($orOut.health))" (
   $orOut.recs -contains 'kit branch|kit/old|False' -and @($orOut.act | Where-Object { $_ -match '^ACT ORPHAN: kit branch kit-old .*1 commit\(s\) not on main' }).Count -eq 1 -and $orOut.health -match '^ORPHAN WORK: 3 open')
 Expect "orphans: a record closes once its branch is on main or gone and no dirty work is left ($($orOut.after -join ','))" ("$($orOut.after)" -eq 'kit/merge')
+# checkpoint -Dir (any agent): the worktree as it is goes to origin wip/<branch>; branch, index and files untouched; a secret stays out; done deletes it
+$ckW = Join-Path $orR 'ck'; $null = git -C $orC worktree add -q -b feat/ck $ckW 2>&1; 'a' | Set-Content "$ckW/a.txt"; 'k' | Set-Content "$ckW/api-token.json"; $ckH = "$(git -C $ckW rev-parse HEAD)"
+$ck1 = (Invoke-TestScript (Join-Path $k 'skills/crafty/crafty.ps1') checkpoint -Agent devy-ck -Run ck -Step loop -Dir $ckW).out; $ck2 = (Invoke-TestScript (Join-Path $k 'skills/crafty/crafty.ps1') checkpoint -Agent devy-ck -Run ck -Step mr -Dir $ckW).out
+$ckF = "$(git -C $orG show --name-only --format= wip/feat/ck 2>$null)".Trim(); $ckSt = "$(git -C $ckW status --porcelain)"
+$ck3 = (Invoke-TestScript (Join-Path $k 'skills/crafty/crafty.ps1') checkpoint -Agent devy-ck -Run ck -Step done -Dir $ckW).out
+Expect "checkpoint: WIP snapshot pushed to origin wip/<branch> (no secret-named file), HEAD and files untouched, repeat skipped, done deletes it ($ckF | $ckSt)" (
+  $ck1 -match 'wip: pushed origin/wip/feat/ck [0-9a-f]{8}' -and $ckF -eq 'a.txt' -and "$(git -C $ckW rev-parse HEAD)" -eq $ckH -and $ckSt -match '\?\? a\.txt' -and $ck2 -match 'already at' -and
+  $ck3 -match 'wip: origin/wip/feat/ck deleted' -and -not "$(git -C $orG branch --list 'wip/*')")
+# kill test (devy with a dirty slot): its lease has no live holder past the grace -> supervise -AutoFix pushes the work, records it, then frees the slot
+$slW = Join-Path $orR 'slot'; $null = git -C $orC worktree add -q -b feat/slot $slW 2>&1; 'b' | Set-Content "$slW/b.txt"
+$slOut = & { . $O; $old = (Get-Date).AddHours(-3).ToString('o')
+  $ls = [pscustomobject]@{ slot = 'kit·Falcon'; n = 1; repo = $orC; path = $slW; branch = 'feat/slot'; since = $old; agent = 'devy-dead'; session = 's-dead'; holderPid = 999999; seen = $old; graceMin = 10 }
+  Write-KitAtomic (Join-Path (Get-KitPath wt-slots -Create) 'falcon-kit.json') ($ls | ConvertTo-Json)
+  $f = Invoke-KitOrphanSlot $ls; $rc = @(Get-KitOrphanRecords $orC | Where-Object kind -eq 'pool slot')[0]
+  [pscustomobject]@{ f = "$f"; rc = $rc; lease = Test-Path (Join-Path (Get-KitPath wt-slots) 'falcon-kit.json'); head = "$(git -C $slW log -1 --format=%s 2>$null)" } }
+Expect "orphans: a dead devy's dirty slot: work on origin wip/feat/slot, a pool-slot record with the relaunch line, then the slot freed ($($slOut.f))" (
+  "$(git -C $orG show --name-only --format= wip/feat/slot 2>$null)".Trim() -eq 'b.txt' -and $slOut.rc.done -match 'pushed origin/wip/feat/slot' -and $slOut.rc.relaunch -match '^Agent devy: resume devy-dead from its checkpoint.*wt lease -Branch feat/slot' -and
+  -not $slOut.lease -and $slOut.f -match '^wip: pushed .*; ')
 Remove-TestKit $k
 Complete-Tests

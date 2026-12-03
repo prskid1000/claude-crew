@@ -6,13 +6,15 @@ orphans.ps1: ORPHAN WORK in bossy.ps1 supervise and health (dot-sourced by bossy
   claiming it, running its run or named for its branch, untouched idle.graceMinutes: recorded in <state>/orphans/<name>.json
   (files, what was done, the relaunch prompt); untouched supervise.stuckMinutes too: supervise -AutoFix commits it as WIP (hooks
   run; refused: a patch in <state>/wip-patches) and pushes it to its own origin branch (never the kit branch).
+- A pool slot lease with no live holder past the grace (supervise -AutoFix, Invoke-KitOrphanSlot): its work to origin wip/<branch>
+  (lib.ps1 Push-KitWipSnapshot, also run by every crafty.ps1 checkpoint -Dir), a record with the relaunch line, then wt release.
 - An origin kit/* branch with commits not on the kit branch, no worktree, no live row, its last commit idle.graceMinutes old: ACT.
 - Never committed: secret-named untracked files; a merge, cherry-pick or rebase in progress (record only). Paused rows and rows
   whose process lives count as live. A kit/* branch of another author (shared origin) is not this person's.
 - A record stays an ACT ORPHAN (and a SessionStart health line, bossy E13) until its branch is on the kit branch or gone.
 Usage: dot-sourced by bossy.ps1; supervise runs Get-KitSuperviseFlagsOrphans, health Get-KitHealthLinesOrphans.
 Exit codes: none (functions only).
-Sections: L17 orphans
+Sections: L19 orphans
 #>
 # ---- orphans: find, rescue, record, flag
 function Get-KitOrphanBase([string]$Kit) {
@@ -62,6 +64,16 @@ function Get-KitOrphanWork([datetime]$Now = (Get-Date), [switch]$AutoFix, [strin
     Save-KitOrphan ([ordered]@{ name = $b -replace '/', '-'; kind = 'kit branch'; path = ''; branch = $b; files = @(); idleMin = $min; done = "$n commit(s) not on $base"; rescued = $false
       relaunch = "Agent kitty: Kind recover. Orphan branch $rb, $n commit(s) not on origin/$base, idle $([int]($min / 60)) h: land, fold or drop it with the reason, then delete the branch." }) | Out-Null
   }
+}
+# a pool slot lease with no live holder past the grace (supervise -AutoFix): its work goes to origin wip/<branch> and is
+# recorded with the relaunch line, only then wt release frees the slot (WIP commit on its branch, else parked)
+function Invoke-KitOrphanSlot($Ls) {
+  $wipR = if ($Ls.branch -and (Test-Path -LiteralPath "$($Ls.path)")) { Push-KitWipSnapshot "$($Ls.path)" 'orphan' }
+  if ($wipR -match '^wip: (pushed|push refused|origin/wip/.* already)') { $null = Save-KitOrphan ([ordered]@{ name = "$($Ls.slot)" -replace '\W+', '-'; kind = 'pool slot'; path = ''; slot = "$($Ls.path)"; repo = "$($Ls.repo)"; branch = "$($Ls.branch)"
+      target = "$(git -C "$($Ls.repo)" symbolic-ref -q --short refs/remotes/origin/HEAD 2>$null)".Trim() -replace '^origin/'; files = @(git -C "$($Ls.path)" status --porcelain 2>$null | Where-Object { $_ } | ForEach-Object { $_.Substring(3) }); idleMin = [int]$Ls.graceMin; done = $wipR; rescued = $wipR -notmatch 'refused'; patch = ''
+      relaunch = "Agent $(if ("$($Ls.agent)" -match '^([a-z]+)-') { $Matches[1] } else { 'devy' }): resume $($Ls.agent) from its checkpoint (crafty.ps1 checkpoint -Agent $($Ls.agent) -Read): crafty.ps1 wt lease -Branch $($Ls.branch) -Repo $(Split-Path "$($Ls.repo)" -Leaf) -Agent <new id> gets the slot back with its WIP commit; origin/wip/$($Ls.branch) holds the same work." }) }
+  $r = Invoke-KitLeaseReason "reclaim: no live holder for $($Ls.graceMin) min" { & $KitCmd.dev wt release -Dir $Ls.path 2>&1 | Select-Object -Last 1 }
+  "$(if ($wipR) { "$wipR; " })$r"
 }
 # one record per orphan, kept until its branch lands or goes; returns the file
 function Save-KitOrphan($Rec) {

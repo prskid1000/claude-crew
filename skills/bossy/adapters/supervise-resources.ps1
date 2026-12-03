@@ -187,7 +187,7 @@ function Get-KitSuperviseGuardResources([switch]$AutoFix) {
     $s0 = "$($ls.seen)"; $keep = Update-KitLease $ls
     if ($keep -and "$($ls.seen)" -ne $s0 -and (Test-Path $lf.FullName)) { Write-KitAtomic $lf.FullName ($ls | ConvertTo-Json -Depth 5) }
     if ($keep) { if ($null -ne $ls.graceLeft) { $graceRows["slot $($ls.slot)"] = $ls.graceLeft }; continue }
-    if ($AutoFix) { $r = Invoke-KitLeaseReason "reclaim: no live holder for $($ls.graceMin) min" { & $KitCmd.dev wt release -Dir $ls.path 2>&1 | Select-Object -Last 1 }; & $flag 'INFO' "auto-fixed: released slot $($ls.slot) of $($ls.agent) (no live holder): $r" 'Nothing to do.' }
+    if ($AutoFix) { & $flag 'INFO' "auto-fixed: released slot $($ls.slot) of $($ls.agent) (no live holder): $(Invoke-KitOrphanSlot $ls)" 'Nothing to do.' }
     else { & $flag 'ACT' "slot $($ls.slot) held by $($ls.agent): no live holder" "& $($KitCmd.dev) wt release -Dir $($ls.path)" }
   }
   # env leases: envy.ps1 status prunes (and logs) holderless ones past the grace, unless the local-env guard ran it
