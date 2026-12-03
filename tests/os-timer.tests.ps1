@@ -42,7 +42,7 @@ $nowT = Get-Date; $osB = Read-KitOsBeat; $osB.installed = $true; $osB.minutes = 
 "nextsweep:$([int]((Get-KitOsBeatNextSweep $nowT.AddMinutes(-6) $nowT) - $nowT).TotalMinutes -eq 14 -and -not (Get-KitOsBeatNextSweep $nowT.AddMinutes(-6) $nowT.AddMinutes(30)))"
 # a task installed before the beat gate (fired once a beat) is re-registered at the tick cadence
 $osB.Remove('gate'); $osB.minutes = 20; Write-KitState (Get-KitOsBeatFile) $osB; $script:there = $true
-"regate:$((Get-KitOsBeatHealth) -match '^OS heartbeat re-registered .*every 5 min' -and (Read-KitOsBeat).gate -eq 'beat' -and (Read-KitOsBeat).minutes -eq 5)"
+"regate:$((Get-KitOsBeatHealth) -match '^OS heartbeat re-registered .*every 5 min' -and (Read-KitOsBeat).gate -eq 'tick-py' -and (Read-KitOsBeat).minutes -eq 5)"
 # a failed re-register says so (no "re-registered" claim); the next health retries
 $osB = Read-KitOsBeat; $osB.Remove('gate'); Write-KitState (Get-KitOsBeatFile) $osB; function Set-KitOsBeat([bool]$On, [double]$Minutes) { 'UNKNOWN: windows install failed: denied' }
 "regatefail:$((Get-KitOsBeatHealth) -match '^OS heartbeat still fires once a beat \(re-register failed\): UNKNOWN')"
@@ -72,7 +72,7 @@ $script:tab = ''; Invoke-KitAdapter 'scheduler' 'cron' 'install' $a; "cronempty:
 $la = Join-Path ([IO.Path]::GetTempPath()) "la-$PID"; function Get-KitLaunchAgentDir { $la }; $script:calls = @()
 Invoke-KitAdapter 'scheduler' 'launchd' 'install' $a; $p = Join-Path $la "$($a.name).plist"; $x = [xml](Get-Content -LiteralPath $p -Raw)
 $argv = @($x.plist.dict.array.string)
-"plist:$($x.plist.dict.string -eq $a.name -and $x.plist.dict.integer -eq '900' -and $argv[0] -eq $a.pwsh -and $argv[-1] -eq 'tick' -and $argv[-2] -eq 'heartbeat' -and $script:calls -contains "launchctl load -w $p")"
+"plist:$($x.plist.dict.string -eq $a.name -and $x.plist.dict.integer -eq '900' -and $argv[0] -eq $a.exe -and $argv[-1] -like '*tick.py' -and $argv[-2] -eq 'utf8' -and $script:calls -contains "launchctl load -w $p")"
 $s = Invoke-KitAdapter 'scheduler' 'launchd' 'status' $a; "lstatus:$($s.installed -and $s.every -eq 15)"
 Invoke-KitAdapter 'scheduler' 'launchd' 'install' $a; "lreinstall:$($script:calls -contains "launchctl unload $p")"
 Invoke-KitAdapter 'scheduler' 'launchd' 'uninstall' $a; $s = Invoke-KitAdapter 'scheduler' 'launchd' 'status' $a
@@ -100,6 +100,13 @@ Expect "supervise: a first sweep without supervise.lock runs and writes the lock
 $pd = TkPath $k pauses -Create; & $J @{ at = (Get-Date).ToString('o'); reason = 'owner pause'; run = '*'; state = 'paused' } (Join-Path $pd 'pause-t.json')
 $tk = Invoke-TestScript $O heartbeat tick; $st = Invoke-TestScript $O heartbeat status
 Expect "os-timer: heartbeat tick while paused = skipped; heartbeat status of a never-installed timer exits 1 ($($tk.code) $($st.code))" ($tk.out -match 'skipped: paused \(owner pause\)' -and $tk.code -eq 0 -and $st.code -eq 1 -and $st.out -match '^heartbeat: (not installed|UNKNOWN)')
+# tick.py (owner 2026-12-03): no Claude Code, no live run -> the idle line, no pwsh child; a fresh board row -> live, one heartbeat tick
+$tpy = Join-Path $k 'skills/bossy/tick.py'; Copy-Item (Join-Path (Split-Path $PSScriptRoot) 'skills/bossy/tick.py') $tpy -Force; Remove-Item (Join-Path $pd 'pause-t.json')
+$env:KIT_TICK_CLAUDE = '0'; $tIdle = python -X utf8 $tpy --plan | ConvertFrom-Json; $tRun = python -X utf8 $tpy; $tCode = $LASTEXITCODE
+$tOs = Get-Content -LiteralPath (Join-Path (TkPath $k programs) 'os-timer.json') -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
+& $J @{ agent = 'devy-x'; run = 'r1'; status = 'active'; beat = (Get-Date).ToUniversalTime().ToString('o') } (Join-Path (TkPath $k board -Create) 'devy-x.json')
+$tLive = python -X utf8 $tpy --plan | ConvertFrom-Json; Remove-Item Env:KIT_TICK_CLAUDE; Remove-Item (Join-Path (TkPath $k board) 'devy-x.json')
+Expect "tick.py: idle = no pwsh, the idle result stored; a live board agent = one heartbeat tick ($($tIdle.live) $tRun $tCode / $($tLive.why))" (-not $tIdle.live -and -not @($tIdle.calls).Count -and $tRun -like 'idle: no Claude Code*' -and $tCode -eq 0 -and $tOs.result -like 'idle:*' -and $tLive.live -and $tLive.why -eq 'a live board agent' -and @($tLive.calls).Count -eq 1)
 # (moved from bossy.tests.ps1: its cap)
 $lkf = Join-Path (TkPath $k cache -Create) 'supervise.lock'
 Set-JsonFile $lkf @{ session = 'other'; at = (Get-Date).ToString('s'); pid = 1 }; Set-JsonFile (TkPath $k supervise-state -Create) @{ report = @{ at = (Get-Date).ToString('o') } }   # its sweep ended just now

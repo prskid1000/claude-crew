@@ -1,5 +1,5 @@
 <#
-os-timer.ps1: the OS heartbeat: ticks every supervise.osTimerTickMinutes and runs supervise -AutoFix -Brief once the last
+os-timer.ps1: the OS heartbeat: python tick.py every supervise.osTimerTickMinutes (idle: exits); live: runs supervise -AutoFix -Brief once the last
 sweep (any session) is a beat old, so the page, auto-fixes and flags stay fresh while sessions are busy or closed; dot-sourced by bossy.ps1.
   bossy.ps1 heartbeat install [-Minutes <n>] | uninstall | status | tick   tick = the task's run: skips while paused (pause -All),
     steps aside in-process under a beat, never a model call; status exits 1 when missing or stale (no tick for 2 intervals)
@@ -12,19 +12,20 @@ Sections: L12 os timer
 # ---- os timer: adapter scheduler (windows Task Scheduler, cron, launchd; verbs install, uninstall, status)
 function Get-KitOsBeatAdapter { $v = "$(Get-KitSetting 'supervise.osTimer' '')".Trim().ToLower(); if ($v -eq 'false') { 'none' } elseif ($v -and $v -ne 'true') { $v } elseif ($KitIsWindows) { 'windows' } elseif ($IsMacOS) { 'launchd' } else { 'cron' } }
 # one task per kit folder: several workspaces share a machine
+# the task runs python tick.py (owner 2026-12-03): idle -> the dashboard server stops, no pwsh; live -> bossy.ps1 heartbeat tick
 function Get-KitOsBeatArgs([double]$Minutes) {
-  $pw = (Get-Command pwsh -ErrorAction SilentlyContinue | Select-Object -First 1).Source; if (-not $pw) { $pw = 'pwsh' }
-  $argv = @('-NoProfile', '-NonInteractive', '-File', "$($KitCmd.orch)", 'heartbeat', 'tick'); $tick = "-NoProfile -NonInteractive -File `"$($KitCmd.orch)`" heartbeat tick"
+  $py = Get-Python; $tp = Join-Path (Split-Path $KitCmd.orch) 'tick.py'
+  $argv = @('-X', 'utf8', $tp); $tick = "-X utf8 `"$tp`""
   @{ name = "claude-crew-heartbeat-$((Get-KitHash ("$($KitConf.Kit)".ToLower()) SHA1).Substring(0, 8).ToLower())"
-     minutes = [int][math]::Max(1, $Minutes); pwsh = $pw; tick = $tick; argv = $argv; command = "`"$pw`" $tick" }
+     minutes = [int][math]::Max(1, $Minutes); exe = $py; tick = $tick; argv = $argv; command = "`"$py`" $tick" }
 }
 # adapter:scheduler/windows: Task Scheduler, this user while logged on; conhost --headless: no console flash; runs on battery, catches up after sleep
 Register-KitAdapter 'scheduler' 'windows' @{
   'install' = { param($a) Import-Module ScheduledTasks -ErrorAction Stop
-    $act = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\conhost.exe') -Argument "--headless `"$($a.pwsh)`" $($a.tick)"
+    $act = New-ScheduledTaskAction -Execute (Join-Path $env:SystemRoot 'System32\conhost.exe') -Argument "--headless `"$($a.exe)`" $($a.tick)"
     $trg = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes $a.minutes)
     $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes ([double](Get-KitParam 'supervise.osTimerLimitMinutes')))
-    $null = Register-ScheduledTask -TaskName $a.name -Action $act -Trigger $trg -Settings $set -Description 'claude-crew: bossy.ps1 heartbeat tick (supervise.osTimer)' -Force -ErrorAction Stop }
+    $null = Register-ScheduledTask -TaskName $a.name -Action $act -Trigger $trg -Settings $set -Description 'claude-crew: tick.py -> bossy.ps1 heartbeat tick (supervise.osTimer)' -Force -ErrorAction Stop }
   'uninstall' = { param($a) Import-Module ScheduledTasks -ErrorAction Stop; if (Get-ScheduledTask -TaskName $a.name -ErrorAction SilentlyContinue) { Unregister-ScheduledTask -TaskName $a.name -Confirm:$false -ErrorAction Stop } }
   'status' = { param($a) Import-Module ScheduledTasks -ErrorAction Stop; $t = Get-ScheduledTask -TaskName $a.name -ErrorAction SilentlyContinue; if (-not $t) { return @{ installed = $false } }
     $i = $t | Get-ScheduledTaskInfo; $rep = "$(@($t.Triggers)[0].Repetition.Interval)"
@@ -48,7 +49,7 @@ Register-KitAdapter 'scheduler' 'cron' @{
 function Get-KitLaunchAgentDir { Join-Path $HOME 'Library/LaunchAgents' }   # tests replace it
 function Get-KitLaunchPlist($a) {
   $x = { param($s) [Security.SecurityElement]::Escape("$s") }
-  $argv = (@($a.pwsh) + @($a.argv) | ForEach-Object { "    <string>$(& $x $_)</string>" }) -join "`n"
+  $argv = (@($a.exe) + @($a.argv) | ForEach-Object { "    <string>$(& $x $_)</string>" }) -join "`n"
   @"
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -93,9 +94,9 @@ function Set-KitOsBeat([bool]$On, [double]$Minutes) {
   $ad = Get-KitOsBeatAdapter; $a = Get-KitOsBeatArgs $(if ($Minutes) { $Minutes } else { Get-KitParam 'supervise.osTimerTickMinutes' })
   if ($On -and (Test-Path -LiteralPath (Join-Path $KitConf.Kit '.git') -PathType Leaf)) { return "UNKNOWN: $($KitConf.Kit) is a worktree (gone after its push): install from the live kit clone" }
   try { Invoke-KitAdapter scheduler $ad $(if ($On) { 'install' } else { 'uninstall' }) $a } catch { return "UNKNOWN: $ad $(if ($On) { 'install' } else { 'uninstall' }) failed: $_" }
-  $s = Read-KitOsBeat; $s.installed = $On; $s.adapter = $ad; $s.name = $a.name; $s.minutes = $a.minutes; $s.limit = [double](Get-KitParam 'supervise.osTimerLimitMinutes'); $s.gate = 'beat'; $s.at = (Get-KitStamp)   # limit: the task's execution limit, fixed at install
+  $s = Read-KitOsBeat; $s.installed = $On; $s.adapter = $ad; $s.name = $a.name; $s.minutes = $a.minutes; $s.limit = [double](Get-KitParam 'supervise.osTimerLimitMinutes'); $s.gate = 'tick-py'; $s.at = (Get-KitStamp)   # limit: the task's execution limit, fixed at install
   Write-KitState (Get-KitOsBeatFile) $s
-  if ($On) { "installed: $ad task $($a.name), every $($a.minutes) min: bossy.ps1 heartbeat tick (supervise -AutoFix -Brief; skips while paused)" } else { "removed: $ad task $($a.name); health stays quiet (back: bossy.ps1 heartbeat install)" }
+  if ($On) { "installed: $ad task $($a.name), every $($a.minutes) min: tick.py (idle: dashboard server stopped, exit; else bossy.ps1 heartbeat tick: supervise -AutoFix -Brief, skips while paused)" } else { "removed: $ad task $($a.name); health stays quiet (back: bossy.ps1 heartbeat install)" }
 }
 # the task's run: a paused kit skips; supervise in a child (its -Brief exits); no model call anywhere
 function Invoke-KitOsBeatTick {
@@ -133,9 +134,9 @@ param([Parameter(Position = 0, Mandatory)][ValidateSet('install', 'uninstall', '
 function Get-KitOsBeatHealth {
   $ad = Get-KitOsBeatAdapter; $s = Read-KitOsBeat; if ($ad -eq 'none' -or $s.installed -eq $false) { return }   # off, or removed on purpose
   if (-not $s.installed -and -not "$(Get-KitSetting 'supervise.osTimer' '')") { return "OS heartbeat off: the dashboard and auto-fixes stop when no session supervises; turn it on: & '$($KitCmd.orch)' heartbeat install" }
-  # a task from before the beat gate fired once a beat; a worktree never installs (gone after its push)
-  if ($s.installed -and $s.gate -ne 'beat' -and -not (Test-Path -LiteralPath (Join-Path $KitConf.Kit '.git') -PathType Leaf)) { $r = Set-KitOsBeat $true 0
-    return $(if ($r -like 'UNKNOWN*') { "OS heartbeat still fires once a beat (re-register failed): $r" } else { "OS heartbeat re-registered (ticks between beats, sweeps once the last is a beat old): $r" }) }
+  # a task from before tick.py (pwsh every tick, gate beat) or the beat gate: re-registered; a worktree never installs (gone after its push)
+  if ($s.installed -and $s.gate -ne 'tick-py' -and -not (Test-Path -LiteralPath (Join-Path $KitConf.Kit '.git') -PathType Leaf)) { $r = Set-KitOsBeat $true 0
+    return $(if ($r -like 'UNKNOWN*') { "OS heartbeat still fires once a beat (re-register failed): $r" } else { "OS heartbeat re-registered (python tick.py: idle exits without pwsh, else sweeps once the last is a beat old): $r" }) }
   $m = [double]$(if ($s.minutes) { $s.minutes } else { Get-KitParam 'supervise.heartbeatMinutes' }); $last = if ($s.lastTick) { [datetime]$s.lastTick } elseif ($s.at) { [datetime]$s.at }
   if ($last -and ((Get-Date) - $last).TotalMinutes -lt 2 * $m + 2) { return }
   $st = try { Invoke-KitAdapter scheduler $ad status (Get-KitOsBeatArgs $m) } catch { $null }
