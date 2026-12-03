@@ -36,6 +36,8 @@
   "budget.taskMinutes": "Live-agent time a task may take without merging before supervise flags it; higher = later flag, lower = earlier; 0 = off (min)",
   "budget.taskMrMinutes": "Live-agent time a task may run without an MR before supervise flags it; higher = later flag, lower = earlier; 0 = off (min)",
   "budget.window": "Design context window: the base for the instruction cap and context self-checks, capped by the tool's own size; higher = later checks, lower = earlier (tokens)",
+  "commit.precommitStrict": "Repo hooks' strict switch for agent commits: its env var = 1 only while every tool in needs runs; on false = never strict (map: on, env, needs)",
+  "commit.precommitStrict.*": "Strict switch part {entry}: on (true/false), env (the variable name) or needs ([{tool, args, install}])",
   "build.mavenOffline": "Maven builds run offline (-o) when a local ~/.m2 repository exists: on = no repo lock fights between parallel builds; off = online (on/off)",
   "buildy.grouping": "How build tasks map to agents and MRs: area = tasks on the same repo and paths share one agent and one MR per repo; task = one each (mode)",
   "check.importProbeSec": "Time limit for the import probe that finds stale modules after a failed Python test; higher = slow imports finish, lower = cut sooner (s)",
