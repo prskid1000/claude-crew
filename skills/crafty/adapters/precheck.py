@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.ps1 tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L37 rules · L320 diff checks · L494 context · L656 verb · L708 selftest · L852 areas"""
+Sections: L37 rules · L320 diff checks · L494 context · L656 verb · L708 selftest · L856 areas"""
 import contextlib, io, json, os, re, subprocess, sys
 
 DT = None
@@ -428,7 +428,7 @@ def own_checks(gdir, repo=''):
     checks its own commit hook runs: a list, or {checks, when (a file the hook needs: absent in this worktree = none), paths (globs)}."""
     cd = os.path.abspath(os.path.join(gdir, git(gdir, 'rev-parse', '--git-common-dir').strip() or '.git'))
     # <checkout>/.git, or a submodule's <super>/.git/modules/<name>
-    names = {x.lower() for x in (repo, os.path.basename(cd if os.path.basename(os.path.dirname(cd)) == 'modules' else os.path.dirname(cd))) if x}
+    names = {x.lower() for x in (repo, os.path.basename(cd if re.search(r'[\\/]\.git[\\/]modules[\\/]', cd) else os.path.dirname(cd))) if x}
     row = next((r for r in DT.CFG.get('repos') or [] if isinstance(r, dict) and names & {str(x).lower() for x in [r.get('name'), *(r.get('aliases') or []), os.path.basename(str(r.get('checkout') or ''))] if x}), {})
     oc = row.get('ownChecks') or []
     if isinstance(oc, dict):
@@ -774,11 +774,15 @@ def selftest():
         on, off = own_checks(os.path.dirname(os.path.abspath(__file__)), 'web'), own_checks(os.getcwd() + '/no-such-dir', 'web')
         DT.CFG['repos'] = [{'name': 'web', 'ownChecks': ['ids']}]
         ls = own_checks('.', 'web')
+        DT.CFG['repos'] = [{'name': 'foo', 'ownChecks': ['ids']}]   # a nested submodule: <super>/.git/modules/libs/foo
+        globals()['git'] = lambda d, *a, **k: '/s/.git/modules/libs/foo' if '--git-common-dir' in a else ''
+        sub = own_checks('/s/libs/foo')
     finally:
         globals()['git'] = ogt
         DT.CFG.pop('repos') if ocf is None else DT.CFG.update(repos=ocf)
-    ex(f'ownChecks: covered paths skip the kit copy, others and a worktree without its file keep it; a list covers every file ({on} {off} {ls})',
-       covered(on, 'secrets', 'app/a.ts') and not covered(on, 'secrets', 'hm/a.ts') and not covered(on, 'ids', 'app/a.ts') and off == {} and covered(ls, 'ids', 'x/y.java'))
+    ex(f'ownChecks: covered paths skip the kit copy, others and a worktree without its file keep it; a list covers every file; a nested submodule finds its row ({on} {off} {ls} {sub})',
+       covered(on, 'secrets', 'app/a.ts') and not covered(on, 'secrets', 'hm/a.ts') and not covered(on, 'ids', 'app/a.ts') and off == {} and covered(ls, 'ids', 'x/y.java')
+       and covered(sub, 'ids', 'a.java'))
     ex('ID-COMMENT: a bad mr.commentIds is named as a config fault', any('no valid regex' in x[1] and 'kit config' in x[2] for x in run_rules({**good, 'idErr': 'mr.commentIds ( is no valid regex'})))
     rsc = [('a' * 40, 'shop/web-ui: save the order on edit', [CONV]), ('b' * 40, 'feat(web): save it', [])]
     rs = repo_style(rsc, '^(?:shop/web-ui|root): .{20,}')

@@ -3,7 +3,7 @@
 # process-gate: Test-KitProcessGate (devtools.py process_gate is the python twin). Kind process-gate: verbs = gate names
 # (promote merge finish bugFix mrBody); built-ins testingDocs (promote here; devtools.py: merge, finish, mrBody) and reproRow (bugFix, devtools.py).
 # process.gates.<gate>: unset = pass · builtin:<name> · a command line (payload JSON on stdin, exit 0 = pass, stdout = why).
-# Sections: L7 steps · L42 docs · L56 gate · L145 process docs · L211 waits · L237 api budget · L263 deploy words
+# Sections: L7 steps · L42 docs · L56 gate · L146 process docs · L212 waits · L238 api budget · L264 deploy words
 # ---- steps: step / policy switches (skills/bossy/steps.registry.json _readme; kitbag.py step_resolve: tests/steps-vectors.json)
 $script:KitStepReg = try { (Get-Content -LiteralPath (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'bossy/steps.registry.json') -Raw -ErrorAction Stop | ConvertFrom-Json).steps } catch { $null }
 function Get-KitDot($O, [string]$Path) { foreach ($p in $Path -split '\.') { if ($null -eq $O) { return $null }; $O = Get-KitMember $O $p }; if ("$O" -eq '' -and $O -isnot [array]) { $null } else { , $O } }
@@ -105,7 +105,8 @@ function Restore-KitCommitEnv([hashtable]$Prev) { foreach ($n in @($Prev.Keys)) 
 function Get-KitPrecommitStrict([switch]$Refresh) {
   $cfg = Get-KitSetting 'commit.precommitStrict' $null; $want = -not ($cfg -and $false -eq (Get-KitMember $cfg 'on'))
   $var = "$(Get-KitMember $cfg 'env')"; if (-not $var) { $var = 'PRECOMMIT_STRICT' }
-  $needs = Get-KitMember $cfg 'needs'; $needs = @($needs | Where-Object { $_ })   # assigned first: Get-KitMember returns a list as one object; $key = "$($needs | ConvertTo-Json -Compress -Depth 4)"
+  $needs = Get-KitMember $cfg 'needs'; $needs = @($needs | Where-Object { $_ })   # assigned first: Get-KitMember returns a list as one object
+  $key = "$want|$var|$(ConvertTo-Json @($needs) -Compress -Depth 4)"
   $cf = Join-Path (Get-KitPath cache -Create) 'precommit-strict.json'; $c = try { Get-Content -LiteralPath $cf -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }
   if (-not $Refresh -and $c -and $c.key -eq $key -and $c.ticks -and ([DateTime]::UtcNow.Ticks - [long]$c.ticks) / 36e9 -lt 6) { $miss = @($c.missing | Where-Object { $_ }) } else {
     $miss = @(foreach ($n in $needs) { $t = "$(Get-KitMember $n 'tool')"; if (-not $t) { continue }; $na = Get-KitMember $n 'args'; $na = @($na | Where-Object { $null -ne $_ } | ForEach-Object { "$_".Replace('{kit}', $KitConf.Kit) }); if (-not $na.Count) { $na = @('--version') }
