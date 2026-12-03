@@ -44,6 +44,9 @@ the `docker-desktop` WSL distro: with the services running, `docker desktop star
 (`up`); `needsOwnerClickIf` = a probe that answers only while `com.docker.service` is stopped. Podman: `podman machine start`
 (Testcontainers: `DOCKER_HOST` = its socket); Colima: `colima start`.
 
+**Wiring:** `KIT_GUARD_WARM=0` = the guard's plain path; a guard crash blocks the call, `KIT_GUARD_BYPASS=1` passes it (owner
+only). jdtls-lsp off (owner 2026-12-01: ~11 GB/week); `settings.local.json` wins.
+
 ## Presets (`setup -Size`, `kit.example.json` `setup.presets`)
 `-Size` reads RAM, cores, GPU and free disk, picks the preset (RAM < 20 / 28 / 48 GB: machine16 / 24 / 32, else 64) and prints
 current vs recommended; `-Apply` writes `kit.local.json` (backup beside it) and only raises a count while runs are live. Every

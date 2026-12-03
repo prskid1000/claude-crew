@@ -9,8 +9,8 @@ Usage: & <kit>/skills/bossy/bossy.ps1 tidy prep · decide rules [-Propose] [-App
 Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/board/*.json, .state/decisions.jsonl. Outputs: outcomes.jsonl,
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
-Sections: L16 outcomes · L129 summary · L299 patterns · L336 rules · L482 retro due · L493 tidy · L616 collisions ·
-  L634 decisions · L684 run end · L743 decision loops · L892 params · L930 ci tasks · L995 qa
+Sections: L16 outcomes · L129 summary · L299 patterns · L336 rules · L482 retro due · L493 tidy · L614 collisions ·
+  L632 decisions · L682 run end · L741 decision loops · L890 params · L928 ci tasks · L993 qa
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -526,8 +526,6 @@ $run = { param([string]$Name, [scriptblock]$Body) $s0 = Get-Date; $st = 'ok'
   if ($o.Count -and "$($o[0])" -like 'skip:*') { $st = 'skip' }
   $steps.Add([pscustomobject]@{ step = $Name; state = $st; sec = [math]::Round(((Get-Date) - $s0).TotalSeconds, 1); out = @($o | Select-Object -Last 12) }) }
 $py = { param([string[]]$A) $o = @(& (Get-Python) -X utf8 $KitCmd.kitbag @A 2>&1 | ForEach-Object { "$_" }); if ($LASTEXITCODE) { throw "kitbag $($A[0..1] -join ' ') rc $LASTEXITCODE`: $($o | Select-Object -Last 1)" }; $o }
-$busy = @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { $_.status -ne 'left' -and $_.beat -and ($t0 - [datetime]$_.beat).TotalMinutes -lt [double](Get-KitParam 'tidy.busyBeatMinutes') })
-$idle = if ($busy) { "skip: $($busy.Count) live board agent(s) ($(@($busy.agent | Select-Object -First 4) -join ', ')): waits for an idle kit" }
 $opt = { param([string]$Fn, [scriptblock]$Call) $c = Get-Command $Fn -CommandType Function -ErrorAction SilentlyContinue; if ($c) { & $Call $c } else { "skip: $Fn not in this kit yet" } }   # function from another kit change
 
 # upkeep: a failed step is listed, the rest still run

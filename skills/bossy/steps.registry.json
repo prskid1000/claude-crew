@@ -28,7 +28,7 @@
   "kindByWord": [["(?i)(port|path|dir|root|url)$", "path"], ["(?i)(timeout|seconds|minutes|hours|days|wait|ttl)", "timeout"]],
   "maps": ["repoAliases", "naming.products", "gitHostApi.commands", "tracker.statusMap", "qa.seatGB", "qa.testerViewport", "deploy.minIntervalHours", "browsers.chromePolicies",
    "setup", "budget.agentCap", "budget.prices", "budget.estimate", "budget.defaults", "models.tiers", "models.runOn", "tools.roles"],
-  "ordered": ["watch.windows", "worktreeRoots", "tests.maven.testFor"],
+  "ordered": ["worktreeRoots", "tests.maven.testFor"],
   "skip": ["configVersion", "localFiles"],
   "views": { "QA on this machine": { "audience": ["qa"], "layer": ["machine"] }, "org-locked": { "state": ["locked"] }, "changed this week": { "state": ["week"] },
    "dev steps": { "audience": ["dev"], "kind": ["step", "policy"] }, "machine resources": { "audience": ["machine"] } }

@@ -20,7 +20,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
 Sections: L26 init · L33 wt · L296 stack · L395 gate · L712 check · L1042 pipes · L1112 guard · L1851 dir · L1861 checkpoint ·
-  L1902 prior · L1941 tracker · L1963 task spec · L2173 scope · L2222 host
+  L1904 prior · L1943 tracker · L1965 task spec · L2175 scope · L2224 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -1869,6 +1869,7 @@ if ($Read) { if (Test-Path -LiteralPath $mf) { Get-Content -LiteralPath $mf } el
 $c = try { Read-KitText $jf | ConvertFrom-Json -AsHashtable } catch { $null }
 foreach ($ckObj in @($c) + @($c.steps)) { foreach ($ckKey in 'at', 'updated') { if ($ckObj -is [Collections.IDictionary] -and $ckObj[$ckKey] -is [datetime]) { $ckObj[$ckKey] = Get-KitStamp stored $ckObj[$ckKey] } } }   # times stay ISO text
 if (-not $c -or ($Run -and "$($c.run)" -ne $Run)) { $c = @{ agent = $Agent; run = $Run; steps = @(); worktrees = @(); leases = @() } }   # another run's: start over
+$ckGapH = if ($c.updated -and -not $c.done) { try { ((Get-Date) - [datetime]$c.updated).TotalHours } catch { $null } }   # this step's length: budget.stepHours' observation
 $s = [ordered]@{ step = $Step; evidence = $Evidence; item = $Item; at = (Get-KitStamp) }
 if ($Dir) { $Dir = (Resolve-Path -LiteralPath $Dir).Path; $s.dir = $Dir; $s.head = "$(git -C $Dir rev-parse --short HEAD 2>$null)".Trim(); $c.worktrees = @(@($c.worktrees) + $Dir | Where-Object { $_ } | Select-Object -Unique) }
 $i = [array]::IndexOf($script:KitSteps, $Step.ToLower())
@@ -1878,6 +1879,7 @@ if ($PSBoundParameters.ContainsKey('Leases')) { $c.leases = @(Split-KitList $Lea
 if ($Notes) { $c.notes = @(@($c.notes) + "$(Get-KitStamp display ([datetime]$s.at)) $($Notes -replace '\s+', ' ')" | Where-Object { $_ }) }   # the agent's only free text: one line each
 $c.decisions = @(Get-ChildItem (Get-KitPath decisions) -Filter '*.json' -ErrorAction SilentlyContinue | ForEach-Object { try { Get-Content $_.FullName -Raw | ConvertFrom-Json } catch {} } | Where-Object { $_.agent -eq $Agent -and $_.status -eq 'pending' } | ForEach-Object id)
 Write-KitState $jf $c
+if ($null -ne $ckGapH) { Add-KitParamObs 'budget.stepHours' $ckGapH '' $(if ($Brief -and $ckGapH -ge 0.9 * [double](Get-KitParam 'budget.stepHours')) { 'timeout' } else { 'ok' }) }   # a handoff at the cap: censored
 # compact for the resumer's context: last 8 steps and 6 notes, the worktree once (head sha per row)
 $ckRows = @($c.steps); $ckOld = [Math]::Max(0, $ckRows.Count - 8); $ckNotes = @($c.notes | Where-Object { $_ }); $ckNoteOld = [Math]::Max(0, $ckNotes.Count - 6)
 $ckData = @{ agent = $Agent; run = "$($c.run)"; next = "$($c.next)"; updated = "$($c.updated)"; older = $(if ($ckOld) { $ckOld } else { '' }); olderSteps = @(if ($ckOld) { @($ckRows[0..($ckOld - 1)] | ForEach-Object { "$($_.step)" } | Select-Object -Unique) })   # formats/resume-brief.json

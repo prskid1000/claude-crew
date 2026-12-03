@@ -10,7 +10,7 @@
 # Retired 2026-11-27 (0 hits in 30 d, the tool says it): a PowerShell tool command that does not parse, a missing mvnw / gradlew,
 # .state/tracking.json, illegal Java escapes. Each deny names the fix and its class (script-fault <class>). Rule file-dumps: a
 # whole-file cat / type / Get-Content over the Read caps. Rule base-tools: a shell command doing a base tool's job (Read, Write, Edit, Glob, ...).
-# Sections: L14 helpers · L106 edits · L119 commands · L236 reads · L256 base tools
+# Sections: L14 helpers · L107 edits · L120 commands · L237 reads · L257 base tools
 # ---- helpers: bash words, the python shim, Git Bash, parsers
 function Get-KitBashWord([string]$Text, [int]$At) {   # the bash word at $At, quotes removed ($vars kept): @(value, next index); $null = an open quote
   $sb = [Text.StringBuilder]::new(); $i = $At
@@ -62,7 +62,8 @@ function Test-KitBashParse([string]$Text) {   # bash -n's first error line ('' =
   $bashExe = Get-KitGitBash; if (-not $bashExe) { return '' }
   $psi = [Diagnostics.ProcessStartInfo]::new($bashExe, '-n'); $psi.RedirectStandardInput = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
   try { $proc = [Diagnostics.Process]::Start($psi); $errTask = $proc.StandardError.ReadToEndAsync(); $proc.StandardInput.Write($Text.Replace("`r`n", "`n")); $proc.StandardInput.Close()
-    if (-not $proc.WaitForExit([int](Get-KitParam 'guard.bashParseMs'))) { try { $proc.Kill() } catch {}; return '' }
+    $swParse = [Diagnostics.Stopwatch]::StartNew(); $parsed = $proc.WaitForExit([int](Get-KitParam 'guard.bashParseMs')); Add-KitParamElapsed 'guard.bashParseMs' $swParse -Failed:(-not $parsed)   # 1 in 20 kept (sample=20); a cutoff = timeout
+    if (-not $parsed) { try { $proc.Kill() } catch {}; return '' }
     if ($proc.ExitCode -eq 0) { return '' }; "$(@("$($errTask.Result)" -split "`r?`n" | Where-Object { $_.Trim() })[0])" -replace '^.*?bash(\.exe)?: ', '' } catch { '' }
 }
 function Get-KitPsParseError([string]$Text) {   # the first PowerShell parse error: 'line <n>: <message>' ('' = parses)
