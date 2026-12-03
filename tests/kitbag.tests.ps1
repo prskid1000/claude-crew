@@ -232,6 +232,33 @@ $thId = { param($n) [Convert]::ToHexString([Security.Cryptography.SHA1]::HashDat
 Expect "kitbag tests: tier a only (b owner rule, c no code file, guard-z, h guard check kept); a's check stable; d flaky, g failing after a full-run fail, e young; record ids, tenths, ! = FAIL, names once; rotation drops old detail, keeps the name ($thO)" ($thJ -and
   "$($thJ.tier)" -eq 'a' -and ($thJ.kept -join ',') -eq 'b,c,guard-z,h' -and $thJ.n.stable -eq 5 -and $thJ.cs -eq 1 -and $thJ.n.flaky -eq 1 -and $thJ.n.failing -eq 1 -and $thJ.n.young -eq 1 -and ($thJ.fix -join ',') -eq 'flaky:d,failing:g' -and
   $thJ.c -eq "$(& $thId 'one'):13 $(& $thId 'two'):5!" -and $thJ.tr -eq 'abcdef012345' -and ($thJ.names -join ',') -eq 'One,two' -and -not $thJ.again -and -not $thJ.rot[0] -and $thJ.rot[1].abcd1234 -eq 'old')
+# tests.policy (docs/reference/test-policy.md): per-check tier (a young check rides on its stable area, an active check keeps its
+# area out); every test-coverage adapter reads its raw files; build_map maps segments to checks; proposals: redundant, dead
+'' | Set-Content "$thD/skills/x/bar.py"; '' | Set-Content "$thD/skills/x/w.mjs"; New-Item -ItemType Directory -Force "$thD/skills/crafty" | Out-Null
+'{"tests": {"policy": {"kit": {"on": true, "coverage": ["pwsh", "python", "node"]}}}}' | Set-Content "$thD/skills/crafty/kit.example.json"
+$tpPy = @'
+import sys, json, os, datetime as D; sys.path.insert(0, sys.argv[1]); import kitbag as K; T = K.plugin('tests'); kit = sys.argv[2]
+now = D.datetime(2026, 12, 3, tzinfo=D.timezone.utc); ts = lambda d: K.kit_stamp('stored', now - D.timedelta(days=d))
+rw = lambda a, c: [{'at': ts(15 * (19 - i) / 19), 'tr': f't{i}', 'k': 'pick', 'a': a, 's': 10, 'x': 0, 'c': c(i)} for i in range(20)]
+s = T.stats(kit, rw('a', lambda i: 'aaaaaaaa:5' + (' bbbbbbbb:5' if i == 19 else '')) + rw('e', lambda i: 'eeeeeeee:5' + ('!' if i == 10 else '')) + [dict(r, x=int(i == 10), c='' if i == 10 else r['c']) for i, r in enumerate(rw('g', lambda i: 'gggggggg:5'))], now)
+raw = os.path.join(kit, 'raw'); [os.makedirs(os.path.join(raw, d), exist_ok=True) for d in ('node/a.1', 'jacoco', 'istanbul')]
+w = lambda p, t: open(os.path.join(raw, p), 'w', encoding='utf-8').write(t)
+w('ps-units.json', json.dumps([{'f': 'skills/x/foo.ps1', 'n': 'Get-Foo', 'l': 2, 'c': 3}])); w('seg-a.tsv', 'a.0\ta\tA one\na.1\ta\tA two\na.2\ta\tA three\n')
+w('ps-a.tsv', 'a.0\tC:/t/kit-test-a-1/.claude/skills/x/foo.ps1\t2\t3\na.1\tC:/k/skills/x/foo.ps1\t2\t3\n'); w('py-9.tsv', f'a.1\t{kit}/skills/x/bar.py\thelper\n\t{kit}/skills/x/bar.py\tskip\n')
+w('node/a.1/coverage-1.json', json.dumps({'result': [{'url': 'file:///C:/k/skills/x/w.mjs', 'functions': [{'functionName': 'run', 'ranges': [{'count': 1}]}, {'functionName': 'idle', 'ranges': [{'count': 0}]}]}]}))
+w('jacoco/T1.xml', '<report><package name="com/x"><class name="com/x/Foo" sourcefilename="Foo.java"><method name="bar"><counter type="METHOD" covered="1"/></method><method name="baz"><counter type="METHOD" covered="0"/></method></class></package></report>')
+w('istanbul/T2.json', json.dumps({'/r/src/a.js': {'fnMap': {'0': {'name': 'f'}, '1': {'name': 'g'}}, 'f': {'0': 2, '1': 0}}}))
+m = T.build_map(raw, 'kit', 'tree0123456789', kit, known={'skills/x/bar.py#helper', 'skills/x/w.mjs#run'})
+u = {m['names'][i]: sorted(m['units'][x] for x in v) for i, v in m['tests'].items()}
+print(json.dumps({'tier': s['tier'], 'ct': s['checkTier'], 'u': u, 'sum': m['summary'], 'j': list(T.read_jacoco(raw)), 'i': list(T.read_istanbul(raw)), 'p': T.proposals(kit, m, [], {'skills/x/bar.py#helper', 'skills/x/w.mjs#run'})}))
+'@
+$env:KIT_PARAM_KITTESTS_STABLERUNS = '20'; $env:KIT_PARAM_KITTESTS_STABLEDAYS = '14'
+$tpO = "$(& $py -X utf8 -c $tpPy (Split-Path $KT) $thD 2>&1)"; $tpJ = try { $tpO | ConvertFrom-Json } catch { $null }
+Remove-Item Env:KIT_PARAM_KITTESTS_STABLERUNS, Env:KIT_PARAM_KITTESTS_STABLEDAYS
+Expect "kitbag tests policy: tier per check (a: young check rides, e: active check out, g: a crashed run keeps the area out); pwsh / python / node / jacoco / istanbul read; segments -> checks; A one redundant within A two and dead ($tpO)" ($tpJ -and
+  "$($tpJ.tier)" -eq 'a' -and $tpJ.ct -eq 2 -and ($tpJ.u.'A one' -join ',') -eq 'skills/x/foo.ps1#Get-Foo' -and ($tpJ.u.'A two' -join ',') -eq 'skills/x/bar.py#helper,skills/x/foo.ps1#Get-Foo,skills/x/w.mjs#run' -and
+  @($tpJ.u.'A three').Count -eq 0 -and $tpJ.sum.empty -eq 1 -and ($tpJ.j[0] -join '|') -eq 'T1|com/x/Foo.java|bar' -and $tpJ.j.Count -eq 1 -and ($tpJ.i[0] -join '|') -eq 'T2|/r/src/a.js|f' -and $tpJ.i.Count -eq 1 -and
+  @($tpJ.p.redundant | Where-Object { $_.name -eq 'A one' -and $_.within -match 'A two' }).Count -eq 1 -and ($tpJ.p.dead.name -join ',') -eq 'A one')
 # rule-full-near (owner 2026-12-01): -Full, -Set, an -Area list over kitTests.maxAreas refused without KIT_TESTS_WIDE; with it, -Set: tools is listed extended, a, b essential
 "'PASS g'" | Set-Content "$cd/tests/tools.tests.ps1"; $env:KIT_PARAM_KITTESTS_MAXAREAS = '1'
 $wide = foreach ($wr in @((Invoke-TestScript "$cd/tests/kit-tests.ps1" -Full), (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Set essential), (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Area 'a,b'), (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Area a))) { "$($wr.code)$(if ($wr.out -match 'refused \(rule-full-near\)') { 'r' })" }

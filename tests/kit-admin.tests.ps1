@@ -173,6 +173,19 @@ $stOff = & $py -X utf8 $KT flow $kc --impact-diff --json 2>$null | Select-Object
 git -C $kc checkout -q -- skills/crafty/adapters/check-stamps.ps1; Remove-Item $stH
 Expect "kit-admin: stable tier: a stable graph-only area skipped with a why line, the stable area naming the file runs; tier off: all ($(@($stJ.areas) -join ',') | $(@($stOff.areas) -join ','))" (@($stJ.areas) -contains 'disk-writes' -and @($stJ.areas) -notcontains 'local-env-4' -and @($stJ.areas) -notcontains 'crafty-check-slow' -and
   @($stJ.why -match '^skills/crafty/adapters/check-stamps\.ps1: stable tier, graph only, weekly full run: crafty-check-slow,local-env-4$').Count -and @($stOff.areas) -contains 'local-env-4' -and @($stOff.areas) -contains 'crafty-check-slow')
+# tests.policy (docs/reference/test-policy.md): a coverage map picks the areas whose checks ran the changed function (+ guards);
+# a new function no check runs or names is a GAP in the receipt, and the push gate blocks under gapTargetPct (COVER-GAP)
+$cvF = Join-Path $kc 'skills/crafty/adapters/check-stamps.ps1'; $cvT = [IO.File]::ReadAllText($cvF)
+$cvFn = @([Management.Automation.Language.Parser]::ParseInput($cvT, [ref]$null, [ref]$null).FindAll({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] }, $true))[0]
+$cvLn = $cvT -split "`n"; $cvLn[$cvFn.Extent.StartLineNumber - 1] = $cvLn[$cvFn.Extent.StartLineNumber - 1].TrimEnd("`r") + " # cover probe`r"; [IO.File]::WriteAllText($cvF, $cvLn -join "`n")
+$cvM = Join-Path $kc '.state/kit-tests/coverage-kit.json'; $null = New-Item -ItemType Directory -Force (Split-Path $cvM)
+@{ v = 1; at = '2026-12-03T00:00:00Z'; tree = 't'; project = 'kit'; units = @("skills/crafty/adapters/check-stamps.ps1#$($cvFn.Name)", 'skills/crafty/lib.ps1#Get-KitPath'); known = 4; tests = @{ c1 = @(0); c2 = @(1) }; names = @{ c1 = 'probe check'; c2 = 'other' }; area = @{ c1 = 'naming'; c2 = 'disk-writes' } } | ConvertTo-Json -Depth 4 | Set-Content $cvM
+$cvJ = & $py -X utf8 $KT flow $kc --impact-diff --json 2>$null | Select-Object -Last 1 | ConvertFrom-Json
+$cvN = 'Get-Cover' + 'ProbeZq'; Add-Content $cvF "function $cvN {`n  1`n}";   # built at run time: no test text names it git -C $kc checkout -q -b kit/cover; $cvG = & $py -X utf8 $KT flow $kc --impact-diff --json 2>$null | Select-Object -Last 1 | ConvertFrom-Json
+git -C $kc add -A; git -C $kc commit -qm 'test: cover'; $cvP = "refs/heads/kit/cover $("$(git -C $kc rev-parse HEAD)".Trim()) refs/heads/main $("$(git -C $kc rev-parse main)".Trim())" | pwsh @np $Ob prepush 2>&1 | Out-String
+git -C $kc checkout -q main; git -C $kc branch -qD kit/cover; Remove-Item $cvM
+Expect "kit-admin: tests.policy: a mapped changed function picks the areas whose checks ran it; an in-map area naming the file stays ($(@($cvJ.areas) -join ',') | $(@($cvJ.why) -join ' '))" (@($cvJ.areas) -contains 'naming' -and @($cvJ.areas) -contains 'disk-writes' -and @($cvJ.why -match '^skills/crafty/adapters/check-stamps\.ps1: coverage: 1 changed part\(s\) run by 1 area').Count)
+Expect "kit-admin: tests.policy: a new unnamed function is a GAP, an unmapped part falls back to the name pick, the push gate says COVER-GAP ($($cvG.gap.gap) of $($cvG.gap.lines): $(@($cvG.gap.units) -join ','))" ($cvG.gap.gap -ge 1 -and @($cvG.gap.units) -contains "skills/crafty/adapters/check-stamps.ps1#$cvN" -and -not @($cvG.why -match 'coverage:').Count -and $cvP -match 'COVER-GAP\s+\d+ of \d+ changed code line')
 # weekly (kitTests.fullEveryDays): idle + no green full run within the days -> one detached full run; read once; one try a day;
 # a green run within the week -> none; a week old -> due again (catch-up), unless the tree is green-stamped (unchanged kit); health names the last green and the last run
 $nf = Join-Path $root 'weekly.ps1'; Set-Content $nf @'

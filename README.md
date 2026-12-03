@@ -120,9 +120,10 @@ shell: `kitbag.py settings set <key> <value> [--layer personal|machine|org]`. Ev
 |---|---|
 | Task specs and status roles | [flows](docs/reference/flows.md) |
 | Agent budgets, models and handoff | [budget](docs/reference/budget.md) |
+| Adding, tiering and removing tests | [test policy](docs/reference/test-policy.md) |
 | Who holds env services, phones, GPU, builds | [leases](docs/reference/leases.md) |
 | Worktree pools and local env lanes | [worktrees](docs/reference/worktrees.md) |
-| Pause, crash and resume | [pause and resume](docs/reference/pause-resume.md) |
+| Pause, crash and resume | [pause and resume](docs/reference/budget.md#pause-and-resume) |
 | Heartbeat and dashboard | [dashboard](docs/reference/dashboard.md) |
 | Every setting | [configuration](docs/reference/configuration.md) |
 | Trackers, git hosts and other adapters | [adapters](docs/reference/adapters.md) |

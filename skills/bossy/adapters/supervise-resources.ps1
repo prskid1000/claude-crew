@@ -8,8 +8,8 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L15 builds · L59 supervise · L394 shells · L581 page · L1134 release · L1182 lines · L1209 cleanup · L1278 launch ·
-  L1330 pause · L1475 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L15 builds · L59 supervise · L394 shells · L581 page · L1135 release · L1183 lines · L1210 cleanup · L1279 launch ·
+  L1331 pause · L1476 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -988,6 +988,7 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages, [switch]$Parts, [string[
       tip = "flaky in the last 7 days (one tree failed and passed): $(if ($kt7a.Count + $kt7c.Count) { ($kt7a + $kt7c) -join ', ' } else { 'none' })" })) +
     (& $table @('Class', 'Areas', 'Area s per run', 'Checks', 'Check s per run') $ktRows) +
     "<p class=sm>stable tier: $(@($kt.tier).Count) area(s), $(& $n1 $kt.tierSeconds) s per run, run weekly and when a file they name changes$(if (@($kt.tier).Count) { ": $(& $e (@($kt.tier) -join ', '))" }) · window $($kt.window.runs) runs / $(& $n1 $kt.window.days) d · $($kt.store.rows) rows since $(if ($kt.store.from -is [datetime]) { $kt.store.from.ToString('yyyy-MM-dd') } else { & $e ("$($kt.store.from)" -replace 'T.*$') })</p>" +
+    $(if (($kc = $kt.coverage)) { "<p class=sm>coverage (docs/reference/test-policy.md): $(& $n1 $kc.pct) % of $([int]$kc.known) functions run by $([int]$kc.tests) checks (map $(& $e ("$($kc.at)" -replace 'T.*$'))) · uncovered changed lines $(if ($kc.gap) { "$([int]$kc.gap.gap) of $([int]$kc.gap.lines) ($(& $n1 $kc.gap.pct) % covered)" } else { 'none recorded' }) · removal proposals: $([int]$kc.redundant) redundant, $([int]$kc.dead) dead code, $([int]$kc.idle) long-stable (tests audit) · time saved $(& $n1 $kt.tierSeconds) s per run, $([int]$kt.checkTier) checks tiered</p>" } else { "<p class=sm>coverage: no map yet (the next wide run builds it; tests.policy.kit)</p>" }) +
     (& $table @('Kind', 'Area', 'Check', 'Fails / runs') $ktFix) }
   $ktCount = if ($kt) { "$(@($kt.fix | Where-Object { $_ }).Count) to fix" } else { 0 }
   # sections (owner 2026-12-03): one data file each (dash-live.ps1); .asof: filled by Get-KitLiveJs

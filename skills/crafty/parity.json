@@ -221,6 +221,13 @@
       "file": "skills/crafty/adapters/stack-presets.ps1",
       "verbs": "detect",
       "names": "core presets"
+    },
+    "test-coverage": {
+      "config": "tests.policy.<project>.coverage",
+      "file": "skills/bossy/kitbag_tests.py",
+      "verbs": "read",
+      "names": "pwsh python node",
+      "vendors": "jacoco istanbul"
     }
   }
 }
