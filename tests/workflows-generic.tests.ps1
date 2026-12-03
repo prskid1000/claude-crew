@@ -305,5 +305,9 @@ $t = Get-KitTiers local; "$($t.fast)/$($t.balanced)/$($t.strong)"; (Get-KitBudge
 '@ @($O)
 Expect "tiers: budget.models rows (opus 4.7 / haiku 5.5 / [1m] = 1M, sonnet 4.6 = 200k; a local list wins); claude tiers; local: fast unset -> the next stronger ($($mt -join ' / '))" ("$($mt -join '|')" -eq 'claude-1m claude-200k claude-1m claude-1m|haiku/sonnet/opus/|big-x/big-x/big-x|claude-1m')
 # tidy: the prep step returns the run id (kitbag.py naming next id tidy); worktree, branch and retro file carry it
+# tidy-12 (116 denies of 600 s foreground waits): testy.js finalPrompt: finalize / check run in the background, EXIT read from the output file
+$fgP = Get-Content $wf -Raw; $fgP = $fgP.Substring($fgP.IndexOf('function finalPrompt')); $fgP = $fgP.Substring(0, $fgP.IndexOf("`n}"))
+$fgS = @('skills/pokey/SKILL.md', 'skills/crafty/SKILL.md' | Where-Object { (Get-Content (Join-Path $src $_) -Raw) -match 'timeout 600000|(?s)(run_in_background|in the background)(?!.{0,200}(Read its output|EXIT=))' })
+Expect "testy publish prompt, pokey and crafty skills: finalize / check via run_in_background + EXIT from the output file, no 600 s foreground ($($fgS -join ','))" ($fgP -notmatch 'timeout 600000' -and $fgP -match '\$\{BG_RUN\}' -and (Get-Content $wf -Raw) -match "const BG_RUN = 'Both runs: run_in_background, then Read its output file until the last line is EXIT=" -and -not $fgS.Count)
 Remove-TestKit $k
 Complete-Tests

@@ -74,11 +74,11 @@ $D = '<kit>/skills/crafty/crafty.ps1'; $O = '<kit>/skills/bossy/bossy.ps1'; $L =
   patch file `wt lease -Branch` prints). A fix round, resume or handoff leases the same branch again (never shared); `wt
   new` only for env, deploy merge, kit. Deps-differ warning -> `-LinkFrom <target checkout>`; `wt sync` before editing,
   every push, merging.
-- **Gate:** every build/test through `crafty.ps1 check` (or `gate -Cmd "<cmd>"`); waits and kills are normal. Tool
-  timeout 600000 ms, or `run_in_background` bounded (no stdin read; killed before `leave`). A gate still queued when you
-  must stop: push, Draft MR with `Not run: <gate>`, report NOT_MERGED. No dev servers by hand, at most one headless
-  browser; phones only through `phoney.ps1 acquire`; Docker / WSL / VMs: `crafty.ps1 runtime use -Name <r>` first,
-  `release` when done.
+- **Gate:** every build/test through `crafty.ps1 check` (or `gate -Cmd "<cmd>"`); waits and kills are normal. Run it in
+  the background (bounded, no stdin read, killed before `leave`), then Read its output (a 600 s foreground wait is
+  denied). A gate still queued when you must stop: push, Draft MR `Not run: <gate>`, report NOT_MERGED. No dev
+  servers by hand, at most one headless browser; phones only through `phoney.ps1 acquire`; Docker / WSL / VMs:
+  `crafty.ps1 runtime use -Name <r>` first, `release` when done.
 - **Builds** (75-450 MB each; WATCH past `gate.buildsPerHour`): the changed module and named tests only (`-Tests`,
   `-Touched`); no `-Step build` (the env builds its own); review fixes in one rebuild; a flaky test rerun alone; docs and
   MR text need none (`-Force` reruns unchanged sources).

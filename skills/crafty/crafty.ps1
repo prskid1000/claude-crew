@@ -19,8 +19,8 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  local claude|desktop|code|status [-Model] [-Print]  a client on the local model server
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
-Sections: L26 init · L33 wt · L299 stack · L398 gate · L715 check · L1045 pipes · L1115 guard · L1861 dir · L1871 checkpoint ·
-  L1917 prior · L1956 tracker · L1978 task spec · L2188 scope · L2237 host
+Sections: L26 init · L33 wt · L301 stack · L400 gate · L717 check · L1047 pipes · L1117 guard · L1871 dir · L1881 checkpoint ·
+  L1927 prior · L1966 tracker · L1988 task spec · L2198 scope · L2247 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -33,13 +33,15 @@ $script:TscNoOutput = [string]$script:KitVocab.tscNoOutput   # unset: no typeche
 # ---- wt: a worktree per agent; deps linked, never installed
 function Invoke-Wt {
 param(
-  [Parameter(Mandatory, Position = 0)][ValidateSet('new', 'sync', 'commit', 'status', 'remove', 'list', 'sweep', 'lease', 'release', 'pool', 'help')][string]$Action,
+  [Parameter(Mandatory, Position = 0)][ValidateSet('new', 'sync', 'commit', 'status', 'remove', 'list', 'sweep', 'lease', 'release', 'pool', 'help', 'push')][string]$Action,
   [string]$Repo, [string]$Branch, [string]$Target, [string]$Name, [string]$LinkFrom, [string]$Root,
   [string]$Dir, [Alias('Text')][string]$Message, [string]$MessageFile, [string]$Spec, [switch]$Force, [switch]$NoStage, [string[]]$Paths, [switch]$AllowEmpty, [string]$ProseOk, [Alias('Mr')][string]$Mrs, [Alias('Item')][string]$Task, [string]$Override,
   [string]$Scope, [string]$ScopeOk, [double]$IdleHours = 2, [switch]$DryRun, [switch]$Json,
   [string]$Agent, [string]$Session, [int]$WaitMinutes = 60, [string]$Reason, [switch]$Migrate, [switch]$Sync
 )
 $ErrorActionPreference = 'Stop'
+# no push verb: git pushes (tidy-12: wt push tried 4x); the hint names the steps
+if ($Action -eq 'push') { [Console]::Error.WriteLine("wt push: no such verb: crafty.ps1 wt sync -Dir <wt>, then git -C <wt> push -u origin <branch> (ship.md; a kit worktree: git -C <wt> push origin HEAD:main)"); $script:KitRc = 2; exit 2 }
 if ($Action -eq 'help') { $global:LASTEXITCODE = 0; return (Get-Content $PSCommandPath -TotalCount 5 | Select-Object -Skip 2) }   # the header's wt lines; a kit git probe's 128 is not ours
 function G { $o = & git @args 2>&1; if ($LASTEXITCODE) { throw "git $($args -join ' '): $o" }; $o }
 # else git -C hits an outer repo
@@ -1136,6 +1138,14 @@ function Deny($why) {
     $one = $raw -replace "[\r\n\t]+", " // "
     if ($one.Length -gt 2000) { $one = $one.Substring(0, 1000) + ' /*...*/ ' + $one.Substring($one.Length - 1000) }
     Write-KitLog guard deny @{ session = "$($in.session_id)"; agentId = "$($in.agent_id)"; tool = "$($in.tool_name)"; why = $why; cmd = $one }
+    # the same call denied a 3rd time by one agent: a STOP line naming the allowed tool (tidy-12: 919 repeats in one session)
+    try { $rf = Join-Path (Get-KitPath cache -Create) 'guard-repeats.txt'; $rk = "$($in.session_id)/$($in.agent_id)"
+      $rh = Hash12 "$why`n$raw"
+      $rOld = @(Get-Content -LiteralPath $rf -ErrorAction SilentlyContinue); $rMine = @($rOld | Where-Object { $_.StartsWith("$rk ") })[-1]
+      $rN = if ($rMine -and ($rMine -split ' ')[1] -eq $rh) { 1 + [int]($rMine -split ' ')[2] } else { 1 }
+      @(@($rOld | Where-Object { -not $_.StartsWith("$rk ") }) | Select-Object -Last 200) + "$rk $rh $rN" | Set-Content -LiteralPath $rf
+      if ($rN -ge 3) { $rUse = if ($why -match '\buse (.+?), e\.g\.') { $Matches[1] } else { 'another tool or command (the reason below)' }
+        $why = "kit guard STOP: this exact call was denied $rN times and never passes: do not send it again; use $rUse. $why" } } catch { }
   }
   @{ hookSpecificOutput = @{ hookEventName = 'PreToolUse'; permissionDecision = 'deny'; permissionDecisionReason = $why } } | ConvertTo-Json -Compress -Depth 4
   exit 0

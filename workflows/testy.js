@@ -12,7 +12,7 @@ export const meta = {
 }
 
 // Sections: L16 args · L78 record-args · L99 prepare · L131 config · L159 prompts · L248 local · L276 app · L306 test-prompt ·
-//   L358 verify · L420 run-item · L599 pool · L621 budget · L672 run · L729 learn
+//   L359 verify · L421 run-item · L600 pool · L622 budget · L673 run · L730 learn
 // ---- args: the run's input
 // args: skills/pokey/lead.md "testy.js args"
 // kit paths by name = skills/crafty/kit.example.json _paths (lint RUNTIME-MAP)
@@ -306,7 +306,8 @@ LANE "${laneOf(it)}" (kind ${k}): drive it with the tools ${QA}/SKILL.md names f
 // ---- test-prompt: test and audit prompts
 // finalize -Check publishes nothing: renames evidence to <CODE>-<checkId>_<nn>_<what>, rewrites the results file
 const CHECK = (it, extra = '') => `& '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -Check -FixNames${extra}`
-const CHECK_FAILS = 'It prints EXIT=1 (plus a FAILED line: it crashed, read the error) =evidence named in it is missing, a name it could not fix, duplicate check ids, a human testing doc row no check covers (give a check its row id or case), or a doc check without a screenshot (run it from the UI and capture it)'
+const BG_RUN = 'Both runs: run_in_background, then Read its output file until the last line is EXIT=<n> (a 600 s foreground wait is denied).'   // tidy-12: 116 denied waits
+const CHECK_FAILS ='It prints EXIT=1 (plus a FAILED line: it crashed, read the error) =evidence named in it is missing, a name it could not fix, duplicate check ids, a human testing doc row no check covers (give a check its row id or case), or a doc check without a screenshot (run it from the UI and capture it)'
 
 // the plan's pace and levers for one tester (bossy.ps1 plan)
 let PLANJ = null
@@ -409,9 +410,9 @@ function finalPrompt(it, res, written) {
 1. ${patch ? `Run in PowerShell, exactly as given (the workflow's changes to ${outDir(it)}/results.json; never rewrite the file):\n${patch}` : `${outDir(it)}/results.json is final: nothing to change.`}
 2. Run in PowerShell: ${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). ${CHECK_FAILS}, or a count
  other than sent: fix that data (step 3) and re-run it until exit 0.
- Then (timeout 600000): & '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -ExpectChecks ${res.checks.length} (last line EXIT=0 = published)
- It publishes the report (kit.local.json reports.type), comments on the tasks and applies the result rule (closed /
- failedTesting / one [Bug] per ask); it refuses while evidence listed in results.json is missing.
+ Then: & '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -ExpectChecks ${res.checks.length} (EXIT=0 = published):
+ report, task comments, result rule (closed / failedTesting / one [Bug] per ask); refused while listed evidence is missing.
+ ${BG_RUN}
 3. If it errors, fix only data problems in results.json (drop a missing evidence file name, suffix a duplicate check id; an off-standard
  file name: re-run -Check -FixNames) and run it once more. Don't edit pokey.ps1.
 Return ok=true/false and the script's output.`
