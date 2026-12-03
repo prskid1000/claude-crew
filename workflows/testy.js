@@ -11,8 +11,8 @@ export const meta = {
  ],
 }
 
-// Sections: L16 args · L82 record-args · L103 prepare · L135 config · L163 prompts · L252 local · L280 app · L310 test-prompt ·
-//   L363 verify · L425 run-item · L604 pool · L626 budget · L677 run · L734 learn
+// Sections: L16 args · L82 record-args · L103 prepare · L137 config · L165 prompts · L254 local · L282 app · L312 test-prompt ·
+//   L365 verify · L427 run-item · L606 pool · L628 budget · L679 run · L736 learn
 // ---- args: the run's input
 // args: skills/pokey/lead.md "testy.js args"
 // kit paths by name = skills/crafty/kit.example.json _paths (lint RUNTIME-MAP)
