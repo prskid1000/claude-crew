@@ -1146,7 +1146,7 @@ function Get-KitDiskCoordAt([string]$File) { $cv = try { (Read-KitText $File | C
 function Invoke-Supervise {
 param([string]$Session, [switch]$Json, [switch]$AutoFix, [switch]$Brief, [Alias('Resume')][switch]$Takeover, [string]$Ack, [string]$Reason = '', [switch]$Collect, [string]$Sections = '')
 $ErrorActionPreference = 'SilentlyContinue'
-if ($Collect) { $AutoFix = $false; $Takeover = $false; if (Invoke-KitCollectGate $Sections) { return } }   # dash-live.ps1: no action, lock or state write
+if ($Collect) { $AutoFix = $false; $Takeover = $false; Invoke-KitCollectGate $Sections; if ($script:KitCollectDone) { return } }   # dash-live.ps1: no action, lock or state write
 if ($Ack) {   # flag hidden 24 h
   if ($Ack.Trim().Length -lt 20 -and -not (Test-KitAckWhole $Ack)) { "supervise -Ack: give the flag's start, 20+ characters, or a short flag's whole text (a short start would hide other problems)"; exit 2 }
   $ackRes = Add-KitFlagAck $Ack $Reason; $ackRes; if ("$ackRes" -like 'REFUSED*') { exit 1 }; return
