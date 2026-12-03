@@ -4,7 +4,8 @@ test-mysql.ps1: the ONE kit-test mysqld (K78), dot-sourced by harness.ps1 (Start
 (Exit-TestMySqlHolder at the end of a run). One persistent data dir in the main clone's state (`_paths` durable kit-tests-db:
 <kit>/.state/kit-tests/), initialised once and never deleted (a new mysqld build or options restart it on the same data), shared by every area, run and worktree: areas take it in
 turn (a machine-wide lock), a take drops the last holder's small schemas and resets binlogs and globals; started on first use,
-stopped (data kept) when the run that started it or the last run holding it ends (a killed run: kit-tests.ps1 K79). kit-tests.ps1 fails a run that started it more than once (TEST-MYSQLD).
+stopped (data kept) when the run that started it or the last run holding it ends (a killed run: kit-tests.ps1 K79; outside the run's
+kill-on-close job, so a hard-killed run leaves it to the next run, which reuses it and stops it at its end). kit-tests.ps1 fails a run that started it more than once (TEST-MYSQLD).
 Usage: . (Join-Path $PSScriptRoot 'test-mysql.ps1'); needs $src (the kit under test).
 Exit codes: none (functions only).
 #>
@@ -97,7 +98,12 @@ function Start-TestMySql([switch]$Binlog) {   # -Binlog: kept for callers; the o
       $fp = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0); $fp.Start(); $tmPort = $fp.LocalEndpoint.Port; $fp.Stop()   # an OS-picked free port
       # its own tmpdir: the starting area's %TEMP% is deleted when that area ends, the server outlives it (InnoDB "Cannot create temporary merge file")
       $tmTmp = Join-Path $tmHome 'tmp'; New-Item -ItemType Directory -Force $tmTmp | Out-Null
-      $TkHide = if ($IsWindows) { @{ WindowStyle = 'Hidden' } } else { @{} }; $tmProc = Start-Process $tmExe -ArgumentList "--no-defaults `"--datadir=$tmData`" `"--tmpdir=$tmTmp`" --port=$tmPort --bind-address=127.0.0.1 --mysqlx=OFF $tmOpts" @TkHide -PassThru
+      $tmArgs = "--no-defaults `"--datadir=$tmData`" `"--tmpdir=$tmTmp`" --port=$tmPort --bind-address=127.0.0.1 --mysqlx=OFF $tmOpts"
+      # Windows: WMI starts it outside this run's kill-on-close job (K79): a child died with its starting run while another run's area used it (ERROR 2003, flaky)
+      $tmProc = if ($IsWindows) { $tmSi = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }
+        $tmCr = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ CommandLine = "`"$tmExe`" $tmArgs"; CurrentDirectory = $tmHome; ProcessStartupInformation = $tmSi }
+        if ($tmCr.ReturnValue) { throw "Start-TestMySql: Win32_Process.Create returned $($tmCr.ReturnValue)" }; Get-Process -Id ([int]$tmCr.ProcessId) -ErrorAction Stop }
+      else { Start-Process $tmExe -ArgumentList $tmArgs -NoNewWindow -PassThru }
       for ($i = 0; $i -lt 60 -and -not (Test-TestMySqlPort $tmPort); $i++) { Start-Sleep 1 }
       $St = @{ server = (Get-TestProcStamp $tmProc.Id); port = $tmPort; key = $tmKey; data = $tmData; holders = $tmOthers; owner = $tmHolder; lock = $St.lock; starts = @(@($St.starts) + $tmHolder | Where-Object { "$_" -match '^\d+:\d+$' } | Select-Object -Last 20) }
       Save-TestMySqlState $tmHome $St

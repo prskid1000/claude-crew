@@ -10,7 +10,7 @@ $k = New-TestKit lm; $D = Join-Path $k 'skills/crafty/crafty.ps1'; $cfgFile = Jo
 $env:LM_TEST_TOKEN = 'tok-' + [guid]::NewGuid().ToString('N')   # a value the output must never show
 $lmCfg = @{ baseUrl = 'http://127.0.0.1:9/'; token = 'env:LM_TEST_TOKEN'; defaultModel = 'small-a'; forbiddenModels = @('big-*-mtp'); env = @{ BASH_MAX_TIMEOUT_MS = $null; EXTRA_FLAG = '1' } }
 & $J @{ models = @{ local = $lmCfg } } $cfgFile
-$env:CLAUDE_GATE_KEEP_FREE_GB = '0'   # parallel runs left < floor + need free: REFUSED: RAM hid the checks after it (flaky); the RAM cases set their own floor
+$lmFloorOk = '-1000'; $env:CLAUDE_GATE_KEEP_FREE_GB = $lmFloorOk   # floor 0 still refused a loaded machine (avail -4.1 GB, flaky): any real reading clears -1000; the RAM cases set their own
 
 $pc = Invoke-TestScript $D local claude -Print -Json
 $pj = try { $pc.out | ConvertFrom-Json } catch { $null }
@@ -28,7 +28,7 @@ $fb = @(@{ a = @('-Model', 'small-a', '--', '--model', 'big-1-mtp') }, @{ a = @(
 Expect "local: no way past the forbidden list: -Model before --, --fallback-model, an inherited ANTHROPIC_*_MODEL ($($fb -join ' '))" (($fb -join ' ') -eq '1:big-1-mtp 1:big-2-mtp 1:big-4-mtp')
 $litCfg = $lmCfg.Clone(); $litCfg.token = 'literal-' + $env:LM_TEST_TOKEN; & $J @{ models = @{ local = $litCfg } } $cfgFile; $lt = Invoke-TestScript $D local status; $lp = Invoke-TestScript $D local claude -Print; & $J @{ models = @{ local = $lmCfg } } $cfgFile
 Expect "local: a token value put in models.local.token is never printed (status, -Print)" ($lt.out -notmatch [regex]::Escape($env:LM_TEST_TOKEN) -and $lp.out -notmatch [regex]::Escape($env:LM_TEST_TOKEN) -and $lt.out -match 'a value, ignored')
-$env:CLAUDE_GATE_KEEP_FREE_GB = '99999'; $rm = Invoke-TestScript $D local claude; $env:CLAUDE_GATE_KEEP_FREE_GB = '0'
+$env:CLAUDE_GATE_KEEP_FREE_GB = '99999'; $rm = Invoke-TestScript $D local claude; $env:CLAUDE_GATE_KEEP_FREE_GB = $lmFloorOk
 Expect "local: RAM short of need + floor refused before any start, exit 1 ($($rm.code))" ($rm.code -eq 1 -and $rm.out -match 'REFUSED: RAM .* 99999 GB floor')
 $dn = Invoke-TestScript $D local claude
 Expect "local: no server at the base URL refused, exit 1 ($($dn.code))" ($dn.code -eq 1 -and $dn.out -match 'REFUSED: no local model server at http://127\.0\.0\.1:9')
@@ -67,7 +67,7 @@ Expect "local: the second fake model server on 127.0.0.1:$port2 listens within 1
 $lmCfg.baseUrl = "http://127.0.0.1:$port2"; & $J @{ models = @{ local = $lmCfg } } $cfgFile; $env:CLAUDE_GATE_KEEP_FREE_GB = '99999'
 Set-Content $actF '{"alive":true,"active_model":"small-a"}'; $rr = Invoke-TestScript $D local claude -Model small-a -PromptFile $pf; $ro = Invoke-TestScript $D local claude -Model small-b -PromptFile $pf; $rs2 = Invoke-TestScript $D local status
 Set-Content $actF '{"alive":true,"active_model":"big-x-mtp"}'; $rf = Invoke-TestScript $D local claude; Set-Content $actF '{"alive":false,"active_model":"small-a"}'; $rl = Invoke-TestScript $D local claude -PromptFile $pf; Remove-Item $actF; $r4 = Invoke-TestScript $D local claude -PromptFile $pf
-$env:CLAUDE_GATE_KEEP_FREE_GB = '0'; $lmCfg.baseUrl = "http://127.0.0.1:$port"; & $J @{ models = @{ local = $lmCfg } } $cfgFile
+$env:CLAUDE_GATE_KEEP_FREE_GB = $lmFloorOk; $lmCfg.baseUrl = "http://127.0.0.1:$port"; & $J @{ models = @{ local = $lmCfg } } $cfgFile
 Expect "local: RAM short but the requested model is resident: the client starts (exit 13), another model is still refused, status says resident ($($rr.code) $($ro.code))" ($rr.code -eq 13 -and $rr.out -match 'MODEL=small-a' -and $ro.code -eq 1 -and $ro.out -match 'REFUSED: RAM' -and $rs2.out -match 'a model is resident')
 Expect "local: a forbidden resident model, a model not alive and a server without the route do not skip the RAM need ($($rf.code) $($rl.code) $($r4.code))" (@($rf, $rl, $r4 | Where-Object { $_.code -eq 1 -and $_.out -match 'REFUSED: RAM' }).Count -eq 3)
 $scf = Join-Path (Kd) 'schema.json'; Set-Content $scf '{"type":"object"}' -Encoding utf8; $ra = Invoke-TestScript $D local claude -PromptFile $pf -SchemaFile $scf -AgentType steppy
