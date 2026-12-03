@@ -207,6 +207,31 @@ $env:FAKE_PICK = '{"base":"origin/main","changed":2,"areas":["b"],"why":["skills
 $pk1 = Invoke-TestScript "$cd/tests/kit-tests.ps1"; $env:FAKE_PICK = '{"base":"origin/main","changed":1,"areas":[],"why":[]}'; $pk2 = Invoke-TestScript "$cd/tests/kit-tests.ps1"
 $env:FAKE_PICK_RC = '1'; $pk3 = Invoke-TestScript "$cd/tests/kit-tests.ps1"; Remove-Item Env:FAKE_PICK, Env:FAKE_PICK_RC
 Expect "kit-tests default: only the areas flow --impact-diff picks, its why and WARN lines; none picked: nothing to run; a failed pick: exit 2 ($(& $areaOf $pk1.out) | $($pk2.code) | $($pk3.code))" ((& $areaOf $pk1.out) -eq 'b' -and $pk1.out -match '(?m)^  WARN skills/z/q\.ps1: no area names it' -and $pk1.out -match 'picked 1 of 2 for 2 changed file' -and $pk2.out -match 'nothing to run' -and $pk2.code -eq 0 -and $pk3.code -eq 2 -and $pk3.out -match 'flow --impact-diff failed')
+# kitbag.py tests (owner 2026-12-03): stable = every run green over 20 runs / 14 days; flaky = pass + fail on one tree; a full-run failure
+# ends the tier at once; guard / owner-rule / no-code-file areas never tiered; record: ids, tenths, ! = FAIL, names once; rotation drops old detail
+$thD = Join-Path (Kd) 'th'; New-Item -ItemType Directory -Force "$thD/tests", "$thD/skills/x" | Out-Null; '# x' | Set-Content "$thD/skills/x/foo.ps1"
+foreach ($ta in 'a', 'd', 'e', 'g') { "Expect '$ta runs foo.ps1' (& foo.ps1)" | Set-Content "$thD/tests/$ta.tests.ps1" }
+"Expect 'b keeps the owner 2026-12-03 rule' (& foo.ps1)" | Set-Content "$thD/tests/b.tests.ps1"; "Expect 'c' `$true" | Set-Content "$thD/tests/c.tests.ps1"; "Expect 'gd' (& foo.ps1)" | Set-Content "$thD/tests/guard-z.tests.ps1"; "Expect 'guard: blocks h' (& foo.ps1)" | Set-Content "$thD/tests/h.tests.ps1"
+$thPy = @'
+import sys, json, os, datetime as D; sys.path.insert(0, sys.argv[1]); import kitbag as K; T = K.plugin('tests'); kit = sys.argv[2]
+now = D.datetime(2026, 12, 3, tzinfo=D.timezone.utc); ts = lambda d: K.kit_stamp('stored', now - D.timedelta(days=d))
+rw = lambda a, n, fail=(), tree=None, k='pick': [{'at': ts(15 * (n - 1 - i) / (n - 1)), 'tr': tree or f't{i}', 'k': k, 'a': a, 's': 10, 'x': int(i in fail)} for i in range(n)]
+ra = [dict(r, c='aaaaaaaa:5') for r in rw('a', 20)]
+s = T.stats(kit, ra + rw('b', 20) + rw('c', 20) + rw('guard-z', 20) + rw('h', 20) + rw('d', 20, (18,), 't1') + rw('e', 3) + rw('g', 21, (20,), k='full'), now)
+h1, h2 = os.path.join(kit, 'h1.jsonl'), os.path.join(kit, 'h2.jsonl'); run = {'tree': 'abcdef0123456789', 'kind': 'pick', 'areas': [{'a': 'a', 's': 3, 'x': 1, 'c': [{'n': 'One', 's': 1.26, 'r': 'P'}, {'n': 'two', 's': 0.5, 'r': 'F'}]}]}
+T.record(run, h1, now); T.record(run, h1, now); L1 = [json.loads(x) for x in open(h1)]
+open(h2, 'w').write(json.dumps({'at': ts(70), 'a': 'z', 'x': 0, 'c': 'abcd1234:5', 'n': {'abcd1234': 'old'}}) + '\n' + json.dumps({'at': ts(1), 'a': 'z', 'x': 0, 'c': 'abcd1234:6'}) + '\n')
+T.record(run, h2, now); L2 = [json.loads(x) for x in open(h2)]
+print(json.dumps({'tier': s['tier'], 'kept': sorted(s['kept']), 'n': {k: v['n'] for k, v in s['areas'].items()}, 'cs': s['checks']['stable']['n'], 'fix': [f['kind'] + ':' + f['area'] for f in s['fix']],
+  'c': L1[0]['c'], 'tr': L1[0]['tr'], 'names': sorted(L1[0]['n'].values()), 'again': 'n' in L1[1], 'rot': ['c' in L2[0], L2[1].get('n')]}))
+'@
+$env:KIT_PARAM_KITTESTS_STABLERUNS = '20'; $env:KIT_PARAM_KITTESTS_STABLEDAYS = '14'
+$thO = "$(& $py -X utf8 -c $thPy (Split-Path $KT) $thD 2>&1)"; $thJ = try { $thO | ConvertFrom-Json } catch { $null }
+Remove-Item Env:KIT_PARAM_KITTESTS_STABLERUNS, Env:KIT_PARAM_KITTESTS_STABLEDAYS
+$thId = { param($n) [Convert]::ToHexString([Security.Cryptography.SHA1]::HashData([Text.Encoding]::UTF8.GetBytes("a|$n"))).Substring(0, 8).ToLower() }
+Expect "kitbag tests: tier a only (b owner rule, c no code file, guard-z, h guard check kept); a's check stable; d flaky, g failing after a full-run fail, e young; record ids, tenths, ! = FAIL, names once; rotation drops old detail, keeps the name ($thO)" ($thJ -and
+  "$($thJ.tier)" -eq 'a' -and ($thJ.kept -join ',') -eq 'b,c,guard-z,h' -and $thJ.n.stable -eq 5 -and $thJ.cs -eq 1 -and $thJ.n.flaky -eq 1 -and $thJ.n.failing -eq 1 -and $thJ.n.young -eq 1 -and ($thJ.fix -join ',') -eq 'flaky:d,failing:g' -and
+  $thJ.c -eq "$(& $thId 'one'):13 $(& $thId 'two'):5!" -and $thJ.tr -eq 'abcdef012345' -and ($thJ.names -join ',') -eq 'One,two' -and -not $thJ.again -and -not $thJ.rot[0] -and $thJ.rot[1].abcd1234 -eq 'old')
 # rule-full-near (owner 2026-12-01): -Full, -Set, an -Area list over kitTests.maxAreas refused without KIT_TESTS_WIDE; with it, -Set: tools is listed extended, a, b essential
 "'PASS g'" | Set-Content "$cd/tests/tools.tests.ps1"; $env:KIT_PARAM_KITTESTS_MAXAREAS = '1'
 $wide = foreach ($wr in @((Invoke-TestScript "$cd/tests/kit-tests.ps1" -Full), (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Set essential), (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Area 'a,b'), (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Area a))) { "$($wr.code)$(if ($wr.out -match 'refused \(rule-full-near\)') { 'r' })" }

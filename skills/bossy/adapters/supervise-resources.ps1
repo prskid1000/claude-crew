@@ -8,8 +8,8 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L15 builds · L59 supervise · L394 shells · L581 page · L1080 release · L1128 lines · L1155 cleanup · L1224 launch ·
-  L1276 pause · L1421 heartbeat · L1437 sessions · L1496 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L15 builds · L59 supervise · L394 shells · L581 page · L1092 release · L1140 lines · L1167 cleanup · L1236 launch ·
+  L1288 pause · L1433 heartbeat · L1449 sessions · L1508 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -650,6 +650,7 @@ function Write-KitSuperviseHtml($d, [string[]]$Sweep, [string]$Next) { try {
             learned = $(if ($null -ne $_.learned -and $_.learned -ne $_.effective) { $_.learned } else { '' }); default = $_.default; changed = (ConvertTo-KitOutcomeIso $_.changed); why = $_.why } } } catch { $serr.Add("params: $($_.Exception.Message)") }) }
   $stats.settings = Get-KitSuperviseSettings $stats.params   # defaults + local overrides + learned params: never an empty section
   $stats.setx = try { $sxo = Invoke-KitExe (Get-Python) @('-X', 'utf8', $KitCmd.kitbag, 'settings', 'dash', '--json') 120; if ($sxo.code) { throw "settings dash exit $($sxo.code): $("$($sxo.err)".Trim())" }; "$($sxo.out)" | ConvertFrom-Json } catch { $serr.Add("settings: $($_.Exception.Message)"); $null }   # page only, never the json
+  $stats.tests = try { $tso = Invoke-KitExe (Get-Python) @('-X', 'utf8', $KitCmd.kitbag, 'tests', 'stats', '--json') 120; if ($tso.code -gt 1) { throw "tests stats exit $($tso.code): $("$($tso.err)".Trim())" }; "$($tso.out)" | ConvertFrom-Json } catch { $serr.Add("kit tests: $($_.Exception.Message)"); $null }   # the Kit tests panel (kitbag_tests.py)
   $stats.waste = @(try { Get-KitWasteItems @(Get-KitContextSteps $usage) | Select-Object tag, why, role, who, run, kind, tokens, what, runs } catch { $serr.Add("waste: $($_.Exception.Message)") })   # the Waste panel's items and tags
   $stats.gate = try { Get-KitGateStats $d.at @($d.resources) -StatsFrom $statsFrom } catch { $serr.Add("gate: $($_.Exception.Message)") }
   $stats.waits = try { Get-KitLeaseWaits $d.at -StatsFrom $statsFrom } catch { $null }; $stats.qa = try { Get-KitQaDays $d.at -StatsFrom $statsFrom } catch { $null }; $stats.plan = try { Get-KitPlanDays $d.at } catch { $null }; $stats.cpu = try { Update-KitCpuStats $prior.stats.cpu $d.at @($d.shells) @($d.resources) } catch { $serr.Add("cpu: $($_.Exception.Message)"); $prior.stats.cpu }   # adapters/supervise-stats.ps1
@@ -953,12 +954,23 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages) {
   $runsH = try { Format-KitRunsTimeline @($st.usage.runs) @(Get-KitBoardRunAgents $UP.boardRuns $agents @($j.boardLive)) @($UP.pages.Keys) $st.usage.at @($st.usage.agentSteps) } catch { "<p class=m>Runs view failed: $(& $e $_.Exception.Message)</p>" }
   $popJs = Get-KitPopoverJs
   if ($null -ne $Pages -and $UP.pages) { foreach ($pk in @($UP.pages.Keys)){ $Pages["$pk"] = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Run $(& $e $pk)</title><style>$css</style><script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body><main class='wrap rpg'>$(ConvertTo-KitLabelCase $UP.pages[$pk])</main><script>$popJs</script></body></html>" } }
+  # Kit tests (owner 2026-12-03; kitbag.py tests stats): areas and checks per stability class, seconds per run each, the stable tier, flaky / failing to fix
+  $kt = $st.tests; $ktHtml = if ($kt) {
+    $ktCls = 'stable', 'flaky', 'failing', 'active', 'young'   # kitbag_tests.py judge()
+    $ktMx = { param($cls) [double](@($ktCls | ForEach-Object { [double](Get-KitMember $cls $_).s }) + 0 | Measure-Object -Maximum).Maximum }; $ktMa = & $ktMx $kt.areas; $ktMc = & $ktMx $kt.checks
+    $ktRows = @(foreach ($cn in $ktCls) { $ca = Get-KitMember $kt.areas $cn; $cc = Get-KitMember $kt.checks $cn   # one row per class: counts, then seconds per run as a labelled bar
+      , @($cn, "$([int]$ca.n)", @{ h = & $bar ([double]$ca.s) $ktMa "$(& $n1 $ca.s) s" }, "$([int]$cc.n)", @{ h = & $bar ([double]$cc.s) $ktMc "$(& $n1 $cc.s) s" }) })
+    $ktFix = @($kt.fix | Where-Object { $_ } | ForEach-Object { , @($_.kind, $_.area, $_.check, "$($_.fails) / $($_.runs)") })
+    (& $table @('Class', 'Areas', 'Area s per run', 'Checks', 'Check s per run') $ktRows) +
+    "<p class=sm>stable tier: $(@($kt.tier).Count) area(s), $(& $n1 $kt.tierSeconds) s per run, run weekly and when a file they name changes$(if (@($kt.tier).Count) { ": $(& $e (@($kt.tier) -join ', '))" }) · window $($kt.window.runs) runs / $(& $n1 $kt.window.days) d · $($kt.store.rows) rows since $(if ($kt.store.from -is [datetime]) { $kt.store.from.ToString('yyyy-MM-dd') } else { & $e ("$($kt.store.from)" -replace 'T.*$') })</p>" +
+    (& $table @('Kind', 'Area', 'Check', 'Fails / runs') $ktFix) }
+  $ktCount = if ($kt) { "$(@($kt.fix | Where-Object { $_ }).Count) to fix" } else { 0 }
   # Live (owner 2026-12-02): served, the page polls kitbag_serve.py /api/live (state files, no sweep); a file shows how to serve it
   $main = "<main class=wrap>" + (& $section 'live' 'Live' '' "<div id=lv data-rs='$([int](Get-KitParam 'dashboard.refreshSeconds'))'><p class=lvs>Live off: run bossy.ps1 serve and open the URL it prints (this page shows the last sweep).</p><div class=lvb></div></div>" -Open -extra '<button type=button class=ga id=lvr hidden>Refresh now</button>') +
     (& $section 'flags' 'Flags' '' $flagHtml -Open -extra '<button type=button class=ga data-tg=fl-hist aria-expanded=false>24 h history</button>') +
     (& $section 'runs' 'Runs' "$(if ($UP.nRunning) { "$($UP.nRunning) running · " })$(if ($UP.runsN) { $UP.runsN } else { 'none ended in 7 days' })" "<p class=fclr hidden>Runs: <b></b> <button type=button>Clear</button></p>$runsH" -Open) +   # a Trends day click filters the runs
     (& $section 'machine' 'Machine and resources' '' $machineHtml) + (& $section 'shells' 'Shells' $nSh "<div class='sxb fx sh'>$shellHtml</div>") +   # owner 2026-12-01: Flags and Runs open, the rest folded
-    (& $section 'internals' 'Kit internals' '' ((& $fold 'trends' 'Trends' '' $trends -cls sub) + $setHtml)) +
+    (& $section 'internals' 'Kit internals' '' ((& $fold 'trends' 'Trends' '' $trends -cls sub) + $setHtml + (& $fold 'kit-tests' 'Kit tests' $ktCount "$ktHtml" -cls sub))) +
     "<p id=nm class=empty hidden>No match.</p><footer>Written by bossy.ps1 supervise each sweep (no model tokens) · data: supervise-report.json · times local (UTC$($at.ToString('zzz')))</footer></main>"
   "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><noscript><meta http-equiv=refresh content=60></noscript><title>Supervisor $($at.ToString('HH:mm'))$(if ($nAct) { " · $nAct ACT" })</title>$fav<style>$css</style><script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body>$(ConvertTo-KitLabelCase "$head$main")<script>$js</script><script>$(Get-KitStatsJs)</script><script>$popJs</script><script>$(Get-KitLiveJs)</script>$(if ($sxP.json) { "<script>$(Get-KitSettingsEditJs)</script>" })</body></html>"
 }

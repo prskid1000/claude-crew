@@ -156,6 +156,15 @@ Expect "kit-admin: pointer mask: an index-then-call or a doc path literal is cod
 Add-Content (Join-Path $kc 'tests/naming.tests.ps1') '# probe2'; $nbO = @(& $py -X utf8 $KT flow $kc --impact-diff --base no/such --json 2>&1); $nbC = $LASTEXITCODE; git -C $kc checkout -q -- tests/naming.tests.ps1
 $nbJ = try { $nbO[-1] | ConvertFrom-Json } catch { $null }
 Expect "kit-admin: flow --impact-diff with no merge-base picks from the working-tree diff (exit $nbC, $($nbJ.base), $(@($nbJ.areas) -join ','))" ($nbC -eq 0 -and @($nbJ.why)[0] -match '^WARN no merge-base with no/such' -and @($nbJ.areas) -contains 'naming' -and $nbJ.changed -eq 1)
+# the stable tier (owner 2026-12-03, kitbag_tests.py): a stable area only the graph picks waits for the weekly full run; the area naming the file runs; tier off: both
+$stH = Join-Path $kc '.state/kit-tests/history.jsonl'; $null = New-Item -ItemType Directory -Force (Split-Path $stH); $stN = (Get-Date).ToUniversalTime()
+@(foreach ($sa in 'local-env-4', 'crafty-check-slow', 'disk-writes') { foreach ($si in 0..19) { @{ at = $stN.AddDays(-15 + $si * 0.75).ToString('o'); tr = "t$si"; k = 'pick'; a = $sa; s = 9; x = 0 } | ConvertTo-Json -Compress } }) | Set-Content $stH
+$env:KIT_PARAM_KITTESTS_STABLERUNS = '20'; $env:KIT_PARAM_KITTESTS_STABLEDAYS = '14'; Add-Content (Join-Path $kc 'skills/crafty/adapters/check-stamps.ps1') '# tier probe'
+$stJ = & $py -X utf8 $KT flow $kc --impact-diff --json 2>$null | Select-Object -Last 1 | ConvertFrom-Json; $env:KIT_TESTS_TIER = 'off'
+$stOff = & $py -X utf8 $KT flow $kc --impact-diff --json 2>$null | Select-Object -Last 1 | ConvertFrom-Json; Remove-Item Env:KIT_TESTS_TIER, Env:KIT_PARAM_KITTESTS_STABLERUNS, Env:KIT_PARAM_KITTESTS_STABLEDAYS
+git -C $kc checkout -q -- skills/crafty/adapters/check-stamps.ps1; Remove-Item $stH
+Expect "kit-admin: stable tier: a stable graph-only area skipped with a why line, the stable area naming the file runs; tier off: all ($(@($stJ.areas) -join ',') | $(@($stOff.areas) -join ','))" (@($stJ.areas) -contains 'disk-writes' -and @($stJ.areas) -notcontains 'local-env-4' -and @($stJ.areas) -notcontains 'crafty-check-slow' -and
+  @($stJ.why -match '^skills/crafty/adapters/check-stamps\.ps1: stable tier, graph only, weekly full run: crafty-check-slow,local-env-4$').Count -and @($stOff.areas) -contains 'local-env-4' -and @($stOff.areas) -contains 'crafty-check-slow')
 # weekly (kitTests.fullEveryDays): idle + no green full run within the days -> one detached full run; read once; one try a day;
 # a green run within the week -> none; a week old -> due again (catch-up), unless the tree is green-stamped (unchanged kit); health names the last green and the last run
 $nf = Join-Path $root 'weekly.ps1'; Set-Content $nf @'

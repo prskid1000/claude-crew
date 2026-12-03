@@ -184,6 +184,8 @@
   "kitTests.maxAreas": "Most areas a targeted kit test run may name before the guard refuses it as near-full; higher = wider runs allowed, lower = narrower (count)",
   "kitTests.parallel": "Kit test runs allowed at once machine-wide (1-4, drops after a run hits the RAM line); higher = faster, more RAM; lower = more queueing (runs)",
   "kitTests.retryHours": "Wait before an idle kit suite run (full or essential) that did not go green is tried again; higher = fewer retries, lower = sooner (h)",
+  "kitTests.stableRuns": "Green runs in a row a kit test area needs before it moves to the stable tier (weekly full run, or a change to a file it names); higher = later, lower = sooner (runs)",
+  "kitTests.stableDays": "Days of green history a kit test area needs before the stable tier, and how long per-check results are kept; higher = later, lower = sooner (d)",
   "launch.learnLookbackDays": "How far back a stopped run collects learning signals when its start time is unknown; higher = more, older signals; lower = fewer (d)",
   "launch.selfRecordHours": "Oldest workflow launch record a resumed run may re-bind to; higher = older launches match, lower = stale ones ignored sooner (h)",
   "learn.readCap": "Most lessons printed per skill when an agent reads its lessons, most-hit first; higher = more context used, lower = fewer lessons (lines)",
