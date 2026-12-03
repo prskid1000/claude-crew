@@ -12,11 +12,11 @@ object by health, the OS timer tick and each -AutoFix sweep, ends itself after s
 supervise.heartbeatMinutes), the access check (peer 127.0.0.1, Host
 127.0.0.1:<port> or localhost:<port>, an Origin header must be that origin: no DNS rebinding, no other site's page), the token
 check (a POST body is the page's signed edits doc: kitbag_settings.py check_edit_file), routes in ROUTES (@route; docs/reference/
-dashboard.md "Local server"; /api/live: the page's live tiles from the state files and the last sweep's stamp, no sweep; /api/sweep:
+dashboard.md "Local server"; /api/live: the last sweep's stamp, no section value computed here; /api/sweep:
 one sweep for a stale page). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port,
 started, key} (key: stop only; the port is reused on restart) and its lock file (once).
 Exit codes: 0 ok · 1 down or refused · 2 usage error.
-Sections: L24 core · L100 routes · L294 lifecycle
+Sections: L24 core · L100 routes · L223 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -138,68 +138,12 @@ def _settings(req, path, body):
     return code, 'application/json', out
 
 
-def _jsons(name, sub=''):
-    import glob
-    for f in glob.glob(osp.join(kit_path(name), sub, '*.json')):
-        try:
-            with open(f, encoding='utf-8-sig') as fh:
-                d = json.load(fh)
-            if isinstance(d, dict):
-                yield osp.basename(f)[:-5], d
-        except (OSError, ValueError):
-            continue
-
-
 def _age_s(stamp, now):
     import datetime
     try:
         return max(0, int(now - datetime.datetime.fromisoformat(str(stamp).replace('Z', '+00:00')).timestamp()))
     except (TypeError, ValueError):
         return None
-
-
-def _epoch(stamp):
-    import datetime
-    try:
-        return datetime.datetime.fromisoformat(str(stamp).replace('Z', '+00:00')).timestamp()
-    except (TypeError, ValueError):
-        return None
-
-
-def holder_alive(pid, start=None):
-    """lib.ps1 Test-KitPid: the process runs and, given its start stamp, started within 2 s of it (a reused pid: no); POSIX: the pid only."""
-    try:
-        pid = int(pid)
-    except (TypeError, ValueError):
-        return False
-    if os.name != 'nt':
-        try:
-            os.kill(pid, 0)   # signal 0 on POSIX: a probe, nothing sent
-        except PermissionError:
-            return True
-        except OSError:
-            return False
-        return True
-    import ctypes
-    from ctypes import wintypes as w
-    k32 = ctypes.windll.kernel32   # arch-ok: os.name == 'nt' only
-    k32.OpenProcess.argtypes, k32.OpenProcess.restype = [w.DWORD, w.BOOL, w.DWORD], w.HANDLE
-    k32.CloseHandle.argtypes = [w.HANDLE]
-    h = k32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
-    if not h:
-        return False
-    try:
-        code, ft = w.DWORD(), [w.FILETIME() for _ in range(4)]
-        if not k32.GetExitCodeProcess(h, ctypes.byref(code)) or code.value != 259:   # STILL_ACTIVE
-            return False
-        if not start:
-            return True
-        s0 = _epoch(start)
-        if s0 is None or not k32.GetProcessTimes(h, *[ctypes.byref(x) for x in ft]):
-            return False   # a malformed start: not provably the same process
-        return abs(((ft[0].dwHighDateTime << 32) | ft[0].dwLowDateTime) / 1e7 - 11644473600 - s0) < 2
-    finally:
-        k32.CloseHandle(h)
 
 
 _LIVE = {'at': 0.0, 'data': None}
@@ -223,30 +167,15 @@ def _last_sweep_at():
     return _SWEEP_SEEN['at']
 
 
-def board_live(now=None):
-    """usage.ps1 Get-KitBoardLive on the board files: agents not left, not the coordinator, a beat under idle.beatMinutes old and a
-    live holder process when the row names one; agent names sorted."""
-    now, bm = now or time.time(), 60 * float(kit_param('idle.beatMinutes') or 15)
-    return sorted((str(d['agent']) for _, d in _jsons('board') if d.get('agent') and d.get('status') != 'left' and str(d.get('type') or '') != 'coordinator'
-                   and (a := _age_s(d.get('beat'), now)) is not None and a < bm
-                   and (not d.get('holderPid') or holder_alive(d['holderPid'], d.get('holderStart')))), key=str.lower)
-
-
-def qa_seats_taken():
-    """supervise-resources.ps1 Get-KitQaSeatsTaken: seat files under <qa-seats>/seats."""
-    import glob
-    return len(glob.glob(osp.join(kit_path('qa-seats'), 'seats', '*.json')))
-
-
 def live_data(now=None):
-    """The page's live values (docs/reference/dashboard.md "Live"), from the state files the sweep reads for the same tiles, no sweep:
-    agents live (board), QA seats taken; the last sweep's stamp and age (a newer one: the page swaps in place). Cached
+    """The last sweep's stamp and age (docs/reference/dashboard.md "Live": newer, the page swaps in place; past 2x NEXT it asks for a
+    sweep). No section value is computed here: the sweep's collectors build each one (owner 2026-12-03, one code path). Cached
     dashboard.refreshSeconds; reads only, no file written."""
     now, ttl = now or time.time(), float(kit_param('dashboard.refreshSeconds') or 30)
     if _LIVE['data'] is not None and now - _LIVE['at'] < ttl:
         return _LIVE['data']
     sw = _last_sweep_at()
-    data = {'at': kit_stamp(), 'refresh': ttl, 'agents': board_live(now), 'seats': qa_seats_taken(), 'sweep': {'at': sw, 'age': _age_s(sw, now)}}
+    data = {'at': kit_stamp(), 'refresh': ttl, 'sweep': {'at': sw, 'age': _age_s(sw, now)}}
     _LIVE.update(at=now, data=data)
     return data
 
@@ -458,7 +387,7 @@ def cmd_serve(argv):
         return 0 if url else 1
     if verb == 'status':
         st, url = _state(), server_url()
-        print(f'UP {url} pid {st.get("pid")} idle stop {idle_minutes():g} min' if url else 'DOWN (bossy.ps1 serve starts it)')
+        print(f'UP {url} pid {st.get("pid")} idle stop {idle_minutes():g} min' if url else 'DOWN (the kit starts it: health, the OS timer tick, each -AutoFix sweep)')
         return 0 if url else 1
     if verb == 'stop':
         ok = stop()

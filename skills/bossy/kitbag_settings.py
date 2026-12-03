@@ -949,7 +949,7 @@ def cmd_settings(argv):
     if verb == 'open':
         url = plugin('serve').server_url()
         print(f'settings: edit in the dashboard\'s Settings section at {url} (click a value, Save: applied at once)' if url else
-              'settings: the local server is down: bossy.ps1 serve starts it and prints its URL (Save applies at once there); the page '
+              'settings: the local server is down: the kit starts it on its next tick (health, the OS timer; Save applies at once there); the page '
               'opened as a file saves a signed edits file the next supervise -AutoFix sweep applies; or kitbag.py settings set <key> <value>')
         return 0
     print(__doc__.split('\n\n')[1], file=sys.stderr)
