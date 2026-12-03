@@ -243,13 +243,27 @@ const { calls, agent } = _mock((p, o) => {
 })
 run({ select: { statuses: ['inTest'] }, target: 'local', context: 'x'.repeat(1600), ..._kl }, agent, _n, _n, null).then(() => {
  const p = calls.find((c) => c.label === 'prepare'), recs = calls.filter((c) => /^record-args/.test(c.label)), cmd = (p && p.prompt.split('\n').pop()) || ''
- console.log(`job-file:${!!p && /pokey\.ps1 prepare -Job '[^']*job-testy-testy-local\.json'$/.test(cmd) && cmd.length < 400 && p.prompt.includes('<<<JOB\n{') && /"context":"x{1600}"/.test(p.prompt)}`)
+ console.log(`job-file:${!!p && /pokey\.ps1 prepare -Job '[^']*job-testy-testy-local\.json' -Wait 600$/.test(cmd) && cmd.length < 400 && p.prompt.includes('<<<JOB\n{') && /"context":"x{1600}"/.test(p.prompt)}`)
  console.log(`wrapped-echo:${recs.length === 2 && recs.every((r) => r.label === 'record-args') && calls.some((c) => c.label === 'test:E3')}`)
  console.log(`plan-packed:${/-Plan 'checky\/@test=sonnet:3,checky\/@verify=opus:3,step\/@close=haiku:3,item:3,step\/@step=haiku:6,kitty\/@learn=haiku:1'/.test(recs[1].prompt)}`)
 }).catch(_err)
 '@
 $res = Invoke-Js tc-echo $jsEcho $wf
 Expect-Each $res 'testy start: #' 'job-file', 'wrapped-echo', 'plan-packed' -Show 5
+# 2026-12-03: a slow prepare gave no RUN line in steppy's foreground: WAITING steps re-run the same command until RUN
+$jsWait = @'
+let n = 0
+const { calls, agent } = _mock((p, o) => {
+ if (/^prepare/.test(o.label)) return _ok(++n < 3 ? 'WAITING prepare still running (pid 9): run the same command again' : 'RUN ' + JSON.stringify({ runDir: 'C:/rt/work/qa-runs/testy-local', target: 'local-a', items: [_item('W1', 'api')] }))
+ if (/^test:/.test(o.label)) return _res('W1', [_ck('C1', 'PASS')])
+})
+run({ select: { statuses: ['inTest'] }, target: 'local', ..._kl }, agent, _n, _n, null).then(() => {
+ const ps = calls.filter((c) => /^prepare/.test(c.label))
+ console.log(`waits:${ps.map((c) => c.label).join() === 'prepare,prepare~wait1,prepare~wait2' && ps[0].prompt.includes('<<<JOB') && !ps[1].prompt.includes('<<<JOB') && calls.some((c) => c.label === 'test:W1')}`)
+}).catch(_err)
+'@
+$res = Invoke-Js tc-wait $jsWait $wf
+Expect-Each $res 'testy prepare waits: #' 'waits' -Show 5
 # testy runDir: args recorded first; next keeps only, lanes, instance
 $js7 = @'
 let first

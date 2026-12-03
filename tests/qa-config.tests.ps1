@@ -97,6 +97,11 @@ Expect "prepare: a run folder with files is refused (exit 1, no -2 suffix); an e
 Set-JsonFile $kl @{ process = @{ docs = @() } }   # [] = no docs (unset: the built-in pair, vocab.json)
 $ppNd = @(pwsh -NoProfile -File $PKp prepare -Job ($pjob -replace '<yyyy-MM-dd>-stg', '<testy-id>') 2>&1); $ndRun = ("$($ppNd[-1])" -replace '^RUN ') | ConvertFrom-Json
 Expect "prepare, process.docs []: no doc needed, the task text is the guide, lane = the first qa.lanes lane (web); N3 <testy-id> folder, started stored ($($ppNd[-2]))" ($ndRun.runDir -match '/testy(?:-[a-z0-9]+)*$' -and $ndRun.started -is [datetime] -and@($ndRun.items).Count -eq 2 -and -not @($ndRun.left).Count -and (Get-Content -Raw $ndRun.items[1].guideFile) -match 'No testing doc configured' -and $ndRun.items[0].lane -eq 'web')
+# -Wait (2026-12-03, steppy has no Monitor): detached once per job text, WAITING until its RUN line, then the same line again
+$waN0 = @(Get-ChildItem "$wd/qa-runs" -Directory).Count; $wJob = Join-Path $wd 'job-wait.json'; Set-Content -LiteralPath $wJob -Encoding utf8 ($pjob -replace '<yyyy-MM-dd>-stg', '<testy-id>')
+$wa0 = "$(@(pwsh -NoProfile -File $PKp prepare -Job $wJob -Wait 0 2>&1)[-1])"; $wa1 = "$(@(pwsh -NoProfile -File $PKp prepare -Job $wJob -Wait 120 2>&1)[-1])"
+$wa2 = "$(@(pwsh -NoProfile -File $PKp prepare -Job $wJob -Wait 0 2>&1)[-1])"; $waRuns = @(Get-ChildItem "$wd/qa-runs" -Directory).Count - $waN0
+Expect "prepare -Wait: WAITING at once, then RUN once the detached prepare ends; a re-run prints the same RUN, no second run folder ($wa0 | $($wa1.Substring(0, [math]::Min(60, $wa1.Length))))" ($wa0 -match '^WAITING ' -and $wa1.StartsWith('RUN ') -and $wa2 -eq $wa1 -and $waRuns -eq 1)
 # select.tasks + statuses: those ids and their subtasks in a status only, no list sweep (in-test tasks of another product got in); '-<name>' gets the stamp
 New-Task 'SUB1' '[Bug] Sort sub' $tA 'in test' 'MR: https://git.example/g/web/-/merge_requests/8'; New-Task 'SUB2' '[Bug] Sort open sub' $tA 'open' 'MR: https://git.example/g/web/-/merge_requests/9'
 $idsJob = @{ runFolder = 'w/qa-runs/-ids'; statuses = @('inTest'); tasks = @($tA); target = 'stg-a'; kitDir = $k } | ConvertTo-Json -Compress

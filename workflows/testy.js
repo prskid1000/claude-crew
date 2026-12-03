@@ -11,8 +11,8 @@ export const meta = {
  ],
 }
 
-// Sections: L16 args · L78 record-args · L99 prepare · L131 config · L159 prompts · L248 local · L276 app · L306 test-prompt ·
-//   L359 verify · L421 run-item · L600 pool · L622 budget · L673 run · L730 learn
+// Sections: L16 args · L78 record-args · L99 prepare · L133 config · L161 prompts · L250 local · L278 app · L308 test-prompt ·
+//   L360 verify · L422 run-item · L601 pool · L623 budget · L674 run · L731 learn
 // ---- args: the run's input
 // args: skills/pokey/lead.md "testy.js args"
 // kit paths by name = skills/crafty/kit.example.json _paths (lint RUNTIME-MAP)
@@ -96,14 +96,16 @@ Return ok=true when it prints RECORDED, else ok=false; output = every line it pr
  throw new Error('launch -Self output re-worded twice: not started')
 }
 if (!Array.isArray(R.items)) await recordArgs(RUN0, R.runDir || '', R.runDir ? 'Test' : 'Prepare')   // recorded again with its plan once its items are known
-// ---- prepare: pokey.ps1 prepare builds the run (args.select, pokey L1) or prints one (runDir); one STEP, last line RUN <json>
+// ---- prepare: pokey.ps1 prepare builds the run (args.select, pokey L1) or prints one (runDir); last line RUN <json>
 const q0 = (s) => String(s).replace(/'/g, "''")
 const runOf = (s) => { const t = unwrap(s), i = t.search(/\bRUN \{/), j = t.lastIndexOf('}'); try { const f = JSON.parse(t.slice(t.indexOf('{', i), j + 1)); return f && Array.isArray(f.items) ? f : null } catch { return null } }
-const prepStep = async (cmd, label, pre = '') => {
+const prepStep = async (cmd, label, pre = '') => {   // WAITING: again
+ const ask = (p, lb, model) => agent(`STEP: ${p}run exactly this in PowerShell (foreground). Return ok=true when it exits 0 (else ok=false); output = its last line whole ("RUN {" JSON or "WAITING ..."), nothing else:\n${cmd}`,
+  { label: lb, phase: 'Prepare', schema: FINAL_SCHEMA, agentType: 'steppy', model, effort: 'low' })
  for (const [lb, model] of [[label, MODELS.step], [`${label}-retry`, MODELS.stepRetry]]) {
-  const got = await agent(`STEP: ${pre}run exactly this with the PowerShell tool (minutes long: run_in_background, Monitor, Read its output file). Return ok=true when it exits 0 (else ok=false); output = its "RUN {" line whole (~20 KB JSON), nothing else:\n${cmd}`,
-   { label: lb, phase: 'Prepare', schema: FINAL_SCHEMA, agentType: 'steppy', model, effort: 'low' })
-  const f = runOf(got && got.output); if (f) return f
+  let g = await ask(pre, lb, model), w = 0
+  while (++w <= 30 && !runOf(g && g.output) && /\bWAITING\b/.test(g && g.output)) g = await ask('', `${lb}~wait${w}`, model)
+  const f = runOf(g && g.output); if (f) return f
  }
  return null
 }
@@ -112,12 +114,12 @@ if (R.select && !R.runDir && !Array.isArray(R.items)) {
  const { select: S, name: N, target: T, ...rest } = R   // T may be a group, never an env: run.json holds the real target(s)
  if (!T) throw new Error('args.select needs args.target (a targets.local.json name or a qa.targets group)')
  const statuses = [].concat(S.statuses && S.statuses.length ? S.statuses : [])   // none: pokey prepare picks inTest, else the next on-role
- // the folder is the run name testy-<words> (pokey fills <testy-id>); the name rides in run.json
+ // folder testy-<words> (pokey fills <testy-id>); the name rides in run.json
  const job = { ...S, runFolder: `${RTD}/${KP.runtime['qa-runs']}<testy-id>`, name: String(N || `${T}-${statuses.join('-') || 'deployed'}`),
   statuses, target: T, kitDir: K0, runSettings: rest }
  const jobFile = `${RTD}/${KP.runtime.launches}job-testy-${RUN0.replace(/[^\w.-]/g, '_')}.json`
- const run = await prepStep(`& ${K0}/skills/pokey/pokey.ps1 prepare -Job '${q0(jobFile)}'`, 'prepare', `first Write the line between the markers to ${jobFile} (one line, no markers; <testy-id> stays as typed):\n<<<JOB\n${JSON.stringify(job)}\nJOB>>>\nthen `)
- if (!run || !run.runDir) throw new Error('pokey.ps1 prepare gave no run: run it by hand (pokey L1), launch with { runDir }')
+ const run = await prepStep(`& ${K0}/skills/pokey/pokey.ps1 prepare -Job '${q0(jobFile)}' -Wait 600`, 'prepare', `first Write the line between the markers to ${jobFile} (one line, no markers; <testy-id> stays as typed):\n<<<JOB\n${JSON.stringify(job)}\nJOB>>>\nthen `)
+ if (!run || !run.runDir) throw new Error(`pokey.ps1 prepare gave no run: ${jobFile}.*.log`)
  for (const l of run.left || []) log(l.fix ? `LEFT-OUT ${l.id}: ${l.reason} -> ${l.fix}` : `left out ${l.id}: ${l.reason}`)
  log(`prepared ${run.runDir}: ${run.items.length} item(s), ${(run.left || []).length} left out`)
  if (!run.items.length) return { prepared: run.runDir, left: run.left || [], results: [], next: 'nothing live to test (see left)' }
