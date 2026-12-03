@@ -1,15 +1,16 @@
 <#
 kit-admin.ps1: kitty's tools in bossy.ps1, dot-sourced by bossy.ps1 (adapters/):
   prepush · precommit                       the kit's git hooks (.githooks)
+  land take -Agent -Session -Dir <kit wt> | release -Agent [-Session] | status   the kit landing queue: HELD, or QUEUED #n (exit 3)
   learn -Stats | -History [-Grep] [-Last]   signals since the last retro, retired lessons
   learn -Skill <s> -When <w> -Do <d> -Why <y> (or -Lesson "<when> -> <do> (<why>)") [-Project <p>] | -Bump <words> [-Append] | -Fixed <words> | -Trim [-Max 40]
   health: the weekly kitty audit nudge (Get-KitHealthLinesAudit); the org layer missing, behind or unpushed (Get-KitHealthLinesOrg)
   setup: clones / pulls the org layer, writes rules/org, links org skills into skills/ (Get-KitSetupLinesOrg; SETUP.md "Org layer")
   setup [-BrowserPolicy [-Undo] [-Clean]]: browsers.chromePolicies -> HKCU policies; model folders left in test profiles (Get-KitSetupLinesBrowser)
 Learn record, -Read and -Show stay in core.
-Sections: L15 learn · L172 health · L181 mirrors · L213 org layer · L291 browser policy · L335 impact gate · L385 prepush ·
-  L457 weekly tests · L507 state lint · L516 precommit
-Exit codes: 0 ok · 1 blocked (prepush, precommit) / -Bump or -Fixed matched not exactly one lesson · 2 usage.
+Sections: L16 learn · L173 health · L182 mirrors · L214 org layer · L292 browser policy · L336 impact gate · L385 prepush ·
+  L457 land · L506 weekly tests · L556 state lint · L565 precommit
+Exit codes: 0 ok · 1 blocked (prepush, precommit) / -Bump or -Fixed matched not exactly one lesson · 2 usage · 3 land take: queued.
 #>
 #Requires -Version 7
 # ---- learn: lesson tools, -Stats, -History
@@ -337,16 +338,15 @@ function Get-KitSetupLinesBrowser([switch]$Undo, [switch]$Clean) { Set-KitBrowse
 # --impact-diff (per file: its areas); records: tests/kit-tests.ps1; both in the main clone's runtime. Escape: KIT_IMPACT_OK=<decision id>, logged (guard stream).
 # the one gate path rule (kitbag.py kit_path(kit=main_clone), tests/kit-tests.ps1 $gRt): the main clone as the kit root of the path lookup
 # (CLAUDE_RUNTIME: absolute as is, relative from the main clone, '<kit name>/..' from the workspace)
-function Get-KitMainPath([string]$Name) {
-  $m = Get-KitSetupRoot; if (-not $m -or $m -eq $KitConf.Kit) { return Get-KitPath $Name }
-  $kr = $script:KitRoot; try { $script:KitRoot = $m; Get-KitPath $Name } finally { $script:KitRoot = $kr }
-}
+function Use-KitMainRoot([scriptblock]$Body) { $m = if (Get-Command Get-KitSetupRoot -ErrorAction SilentlyContinue) { Get-KitSetupRoot }; $kr = $script:KitRoot; try { if ($m -and $m -ne $KitConf.Kit) { $script:KitRoot = $m }; & $Body } finally { $script:KitRoot = $kr } }   # a test kit may lack setup-check.ps1
+function Get-KitMainPath([string]$Name) { Use-KitMainRoot { Get-KitPath $Name } }
 function Test-KitImpactGate([string]$Stage, $Blobs, [string]$Tree = '', [string]$Sha = '') {
   $root = $KitConf.Kit; $br = "$(git -C $root rev-parse --abbrev-ref HEAD 2>$null)".Trim()
   if ($Sha) { $null = git -C $root merge-base --is-ancestor $Sha refs/remotes/origin/main 2>$null; if (-not $LASTEXITCODE) { return @() } }   # already on origin/main (gated there): a mirror push
   if ($Sha -and $br -notlike 'kit/*') { $br ="$(@(git -C $root for-each-ref --points-at $Sha --format='%(refname:short)' 'refs/heads/kit/*')[0])".Trim() }   # a push of a kit branch from elsewhere
   $global:LASTEXITCODE = 0
   if ($br -notlike 'kit/*' -or -not $Blobs.Count) { return @() }
+  if ($Stage -eq 'push') { Test-KitLandGate $br }   # the landing queue: another branch first in line blocks (KIT_IMPACT_OK skips tests, not the line)
   if ($env:KIT_IMPACT_OK) {
     $dk = if ($env:KIT_IMPACT_OK -match '^[\w.-]+$') { try { Get-Content -LiteralPath (Join-Path (Get-KitMainPath decisions) "$env:KIT_IMPACT_OK.json") -Raw -ErrorAction Stop | ConvertFrom-Json -AsHashtable } catch {} }
     if (-not $dk -or $dk['status'] -ne 'answered' -or "$($dk['by'])" -match '^(coordinator|kitty|devy|revy|checky|briefy|datay|opsy|rechy|vidy|watchy|steppy)\b') { return @("IMPACT      KIT_IMPACT_OK=$env:KIT_IMPACT_OK names no answered owner decision (bossy.ps1 decide ask, the owner answers)") }
@@ -378,7 +378,7 @@ function Test-KitImpactGate([string]$Stage, $Blobs, [string]$Tree = '', [string]
       -not @($diffs[$t] | Where-Object { $_ -eq '?' -or $_ -in "tests/$a.tests.ps1", 'tests/harness.ps1', 'tests/kit-tests.ps1' -or $fArea[$_] -contains $a }).Count }
     $red = @(foreach ($a in $need) { $last = @($recs | Where-Object { $_.areas -and $_.areas.ContainsKey($a) -and (& $onTree $_ $a) })[-1]; if (-not $last -or $last.areas[$a] -ne 'pass') { $a } })
     $global:LASTEXITCODE = 0
-    if ($red.Count) { $hits += "IMPACT      no green kit-tests run of this tree for area(s) $($red -join ', '): pwsh -NoProfile -File tests/kit-tests.ps1 -Area $($red -join ',')" }
+    if ($red.Count) { $hits += "IMPACT      no green kit-tests run of this tree for area(s) $($red -join ', '): pwsh -NoProfile -File tests/kit-tests.ps1 -Area $($red -join ','); hold the landing lease first (bossy.ps1 land take: HELD -> rebase, test, push, land release), so no other push makes you rerun" }
   }
   $hits
 }
@@ -452,6 +452,55 @@ if ($hits.Count) {
   exit 1
 }
 exit 0
+}
+
+# ---- land: one kit/* branch at a time rebases, tests and pushes main (2026-12-03: 6 parallel pushes each voided the others'
+# green runs). A lock entry with a board session (locks file, lib.ps1 Get-KitLockState): FIFO, the lease grace drops a dead one.
+$script:KitLandLock = 'kit-land'
+function Get-KitLandLine($St) { @(@($St.held[$script:KitLandLock]) + @($St.waiting | Where-Object { $_.lock -eq $script:KitLandLock } | Sort-Object { [datetime]$_.at }) | Where-Object { $_ }) }
+# take | release | sweep (supervise: saves the grace clock, passes a dead holder's turn on) under the lock; the head of the line holds it
+function Update-KitLand([string]$Action, [string]$Agent = '', [string]$Session = '', [string]$Branch = '', [string]$Dir = '') {
+  Use-KitMainRoot {
+    $L = $script:KitLandLock; $mine = { param($x) if ($Session) { $x.session -eq $Session } else { $x.agent -eq $Agent } }
+    $r = Invoke-KitLocked (Get-KitLockFile) {
+      $script:KitLandSweep = $true; try { $st = Get-KitLockState } finally { $script:KitLandSweep = $false }   # only here: a land entry past its grace is dropped
+      $gone = @($script:KitLockDropped | Where-Object { $_.lock -eq $L }); $script:KitLockDropped = @($script:KitLockDropped | Where-Object { $_.lock -ne $L })
+      if ($Action -eq 'take' -and -not @(Get-KitLandLine $st | Where-Object { & $mine $_ }).Count) { $me = New-KitLease $Agent $Session; $me.seen = Get-KitStamp stored (Get-Date); $me.lock = $L; $me.holder = $Agent; $me.branch = $Branch; $me.dir = $Dir; $st.waiting += $me }
+      $out = @(if ($Action -eq 'release') { Get-KitLandLine $st | Where-Object { & $mine $_ } })
+      if ($Action -eq 'release') { if ($st.held[$L] -and (& $mine $st.held[$L])) { $st.held.Remove($L) }; $st.waiting = @($st.waiting | Where-Object { -not ($_.lock -eq $L -and (& $mine $_)) }) }
+      $next = $null; $hd = @(Get-KitLandLine $st)[0]
+      if ($hd -and -not $st.held[$L]) { $st.waiting = @($st.waiting | Where-Object { -not ($_.lock -eq $L -and $_.session -eq $hd.session) }); $hd.at = Get-KitStamp; $st.held[$L] = $hd; $next = $hd }
+      Save-KitLockState $st; @{ line = @(Get-KitLandLine $st); next = $next; out = $out; gone = $gone }
+    }
+    foreach ($o in @($r.out) + @($r.gone)) { Write-KitLeaseLog release land $L @{ agent = $o.holder; session = $o.session; branch = $o.branch; at = $o.at; seen = $o.seen } $(if ($o -in $r.gone) { 'reclaim: quiet past idle.graceMinutes' } else { '' }) }
+    if ($r.next) {
+      Write-KitLeaseLog acquire land $L @{ agent = $r.next.holder; session = $r.next.session; branch = $r.next.branch; at = $r.next.at }
+      if (-not (& $mine $r.next)) { try { Send-BoardMsg $(if ($Agent) { $Agent } else { 'supervise' }) $r.next.holder "LAND HELD: your turn ($($r.next.branch)): rebase on origin/main, kit-tests once, push, then bossy.ps1 land release -Agent $($r.next.holder)" 'note' 'kit-land' } catch {} }
+    }
+    $r.line
+  }
+}
+# pre-push: a kit/* push to main while another branch is first in line
+function Test-KitLandGate([string]$Branch) {
+  $hd = @(Use-KitMainRoot { Get-KitLandLine (Get-KitLockState) })[0]
+  if ($hd -and "$($hd.branch)" -ne $Branch) { "LAND        $($hd.holder) ($($hd.branch)) is first in the kit landing queue since $(([datetime]$hd.at).ToString('HH:mm')): bossy.ps1 land take -Agent <id> -Session <board session> -Dir <worktree> queues you; keep working (review, docs), rebase and test only once it says HELD" }
+}
+function Invoke-Land {
+param([Parameter(Mandatory, Position = 0)][ValidateSet('take', 'release', 'status')][string]$Action, [string]$Agent, [string]$Session, [string]$Dir)
+$ErrorActionPreference = 'Stop'
+if ($Action -eq 'take' -and -not ($Agent -and $Session -and $Dir)) { Stop-KitVerb 'usage: bossy.ps1 land take -Agent <RUN-ID> -Session <board session> -Dir <kit worktree> | release -Agent <RUN-ID> [-Session <s>] | status' }
+if ($Action -eq 'release' -and -not $Agent) { Stop-KitVerb 'usage: bossy.ps1 land release -Agent <RUN-ID> [-Session <board session>]' }
+$br = if ($Dir) { "$(git -C $Dir rev-parse --abbrev-ref HEAD 2>$null)".Trim() } else { '' }; $global:LASTEXITCODE = 0
+if ($Action -eq 'take' -and $br -notlike 'kit/*') { Stop-KitVerb "land take: -Dir is on '$br', not a kit/* branch" }
+$line = @(if ($Action -eq 'status') { Use-KitMainRoot { Get-KitLandLine (Get-KitLockState) } } else { Update-KitLand $Action $Agent $Session $br $Dir })
+$fmt = { param($x, $i) "$(if ($i) { "#$($i + 1) waiting" } else { 'HELD' }) $($x.holder) $($x.branch) since $(([datetime]$x.at).ToString('HH:mm'))" }
+if ($Action -eq 'take') {
+  $pos = 0; for ($i = 0; $i -lt $line.Count; $i++) { if ($line[$i].session -eq $Session) { $pos = $i } }
+  if (-not $pos) { "LAND HELD $br`: rebase on origin/main, kit-tests once, push, then: bossy.ps1 land release -Agent $Agent -Session $Session"; exit 0 }
+  "LAND QUEUED #$($pos + 1) behind $(& $fmt $line[0] 0): keep working (review, docs, revy); no rebase or kit-tests until land take says HELD (a board msg 'LAND HELD' tells you)"; exit 3
+}
+if ($Action -eq 'release') { "LAND released by $Agent; $(if ($line.Count) { "next: $(& $fmt $line[0] 0) (board msg sent)" } else { 'the line is empty' })"; exit 0 }
+if (-not $line.Count) { 'LAND free: nobody in line' } else { for ($i = 0; $i -lt $line.Count; $i++) { & $fmt $line[$i] $i } }
 }
 
 # ---- weekly tests: the full kit suite while nothing runs (supervise -AutoFix), when the last green full run is kitTests.fullEveryDays

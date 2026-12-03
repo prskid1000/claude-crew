@@ -1,6 +1,6 @@
 #Requires -Version 7
 <#
-bossy-2.tests.ps1: bossy.ps1 crash, pause, resume and recover: a killed board-lock holder, offline resume, resume briefs, the recover skip list, pause / resume of a run (split from bossy.tests: its time).
+bossy-2.tests.ps1: bossy.ps1 crash, pause, resume and recover: a killed board-lock holder, offline resume, resume briefs, the recover skip list, pause / resume of a run (split from bossy.tests: its time); land (the kit landing queue).
 Usage: pwsh -NoProfile -File <kit>/tests/bossy-2.tests.ps1 (or tests/kit-tests.ps1 -Area bossy-2).
 Exit codes: 0 pass · 1 a check failed.
 #>
@@ -52,4 +52,28 @@ $pr = Read-Json (Get-ChildItem (TkPath $k pauses) -Filter 'pause-*.json' | Selec
 $pu = Px $O resume -Run pr | Out-String; $pl2 = Px $O board leave -Session $ps -Status paused -Wait 0 | Out-String; $pl3 = Px $O launch -List -Brief | Out-String; Remove-Item (Join-Path $ad 'fakehost.ps1') -Force   # the fake only: adapters/ holds kit files
 Expect 'pause: record, PAUSE on beat, leave waits, launch paused; resume of a waiting run releases it' ($pz -match 'PAUSED 1 of 2 .*not confirmed: P2' -and $pz -match 'NOT safe yet: P2' -and $pr.state -eq 'paused' -and @($pr.agents | Where-Object confirmed).agent -eq 'P1' -and $pr.runs[0].self -and $pb -match 'KIT PAUSE from the coordinator \(bossy\.ps1 pause: power off\)' -and $pl -match '^KIT STOP from the coordinator' -and $pll -match 'paused buildy\.js' -and $pu -match 'still running: P1' -and $pu -cnotmatch 'RELAUNCH' -and $pl2 -match '^KIT RESUME from the coordinator' -and $pl3 -notmatch 'paused buildy')
 Remove-TestKit $k
+# bossy.ps1 land, the kit landing queue (kit-admin.ps1 Update-KitLand, Test-KitLandGate; 2026-12-03: parallel kit pushes voided each
+# other's green runs): FIFO take, queued = exit 3, pre-push blocks a push out of turn, release hands on with a board msg, grace drop
+$lqRoot = Join-Path ([IO.Path]::GetTempPath()) "bossy2-lq-$PID"; $lqK = New-GitKitCopy $lqRoot; $lqO = Join-Path $lqK 'skills/bossy/bossy.ps1'
+Copy-Item (Join-Path $src 'skills/bossy/adapters/kit-admin.ps1') (Join-Path $lqK 'skills/bossy/adapters/')
+$lqBd = TkPath $lqK board -Create; $lqRow = { param($s, $st, $h) Set-JsonFile (Join-Path $lqBd "$s.json") @{ agent = "kitty-$s"; session = $s; run = 'lq'; status = $st; joined = (Get-Date).AddHours($h).ToString('o'); beat = (Get-Date).AddHours($h).ToString('o') } }
+foreach ($lqS in 'LQ-a', 'LQ-b', 'LQ-c') { & $lqRow $lqS 'working' 0 }
+$env:GIT_INDEX_FILE = Join-Path $lqRoot 'lq.index'; git -C $lqK read-tree main; $lqX = 'x' | git -C $lqK hash-object -w --stdin; git -C $lqK update-index --add --cacheinfo "100644,$lqX,lq.txt"; $lqTr = "$(git -C $lqK write-tree)".Trim(); Remove-Item Env:GIT_INDEX_FILE
+$lqMain = "$(git -C $lqK rev-parse main)".Trim(); $lqCm = "$(git -C $lqK commit-tree $lqTr -p $lqMain -m 'test: lq')".Trim()
+git -C $lqK branch -q kit/lq-a main; git -C $lqK branch -q kit/lq-b $lqCm; git -C $lqK branch -q kit/lq-c main
+foreach ($lqS in 'a', 'b', 'c') { git -C $lqK worktree add -q (Join-Path $lqRoot "lq-$lqS") "kit/lq-$lqS" 2>&1 | Out-Null }
+$lqTake = { param($s) pwsh @np $lqO land take -Agent "kitty-LQ-$s" -Session "LQ-$s" -Dir (Join-Path $lqRoot "lq-$($s.ToLower())") 2>&1 | Out-String }
+$lqPush = { "refs/heads/kit/lq-b $lqCm refs/heads/main $lqMain" | pwsh @np $lqO prepush 2>&1 | Out-String }
+$lq1 = & $lqTake 'a'; $lq1c = $LASTEXITCODE; $lq2 = & $lqTake 'b'; $lq2c = $LASTEXITCODE; $lq3 = & $lqTake 'c'; $lq3c = $LASTEXITCODE; $lq1b = & $lqTake 'a'; $lq1bc = $LASTEXITCODE; $lqPp = & $lqPush
+Expect "land take: the first holds, the next queue in order and keep working (exit 3), a repeat take keeps its place; pre-push blocks a push out of turn ($lq1c $lq2c $lq3c $lq1bc)" ($lq1c -eq 0 -and $lq1 -match 'LAND HELD kit/lq-a' -and $lq2c -eq 3 -and $lq2 -match 'QUEUED #2 behind HELD kitty-LQ-a kit/lq-a' -and $lq2 -match 'keep working' -and $lq3c -eq 3 -and $lq3 -match 'QUEUED #3' -and $lq1bc -eq 0 -and $lqPp -match 'LAND +kitty-LQ-a \(kit/lq-a\) is first in the kit landing queue' -and $lqPp -match 'BLOCKED')
+$lqR = pwsh @np $lqO land release -Agent kitty-LQ-a 2>&1 | Out-String; $lqRc = $LASTEXITCODE
+$lqIn = Get-Content (Join-Path $lqBd 'inbox/kitty-lq-b.jsonl') -Raw -EA 0; $lqPp2 = & $lqPush
+Expect "land release hands the turn to the next in line with a board msg; its push is no longer out of turn ($lqRc)" ($lqRc -eq 0 -and $lqR -match 'next: HELD kitty-LQ-b kit/lq-b' -and $lqIn -match 'LAND HELD: your turn \(kit/lq-b\)' -and $lqPp2 -notmatch 'LAND ' -and $lqPp2 -match 'IMPACT')
+& $lqRow 'LQ-b' 'left' -2   # the holder died: quiet past its grace
+$lqLf = TkPath $lqK locks; $lqSt = Get-Content $lqLf -Raw | ConvertFrom-Json -AsHashtable; $lqSt.held['kit-land'].seen = (Get-Date).AddHours(-2).ToString('o'); $lqSt.held['kit-land'].graceMin = 1; Set-JsonFile $lqLf $lqSt
+$lqSt0 = pwsh @np $lqO land status 2>&1 | Out-String; $lq4 = & $lqTake 'c'; $lq4c = $LASTEXITCODE; $lqStat = pwsh @np $lqO land status 2>&1 | Out-String
+Expect "land: a dead holder stays until a take or supervise sweeps it (read-only callers never drop it), then the next in line holds ($lq4c)" ($lqSt0 -match 'HELD kitty-LQ-b' -and $lq4c -eq 0 -and $lq4 -match 'LAND HELD kit/lq-c' -and $lqStat -match 'HELD kitty-LQ-c kit/lq-c' -and $lqStat -notmatch 'LQ-b')
+$lqRa = pwsh @np $lqO release -Agent kitty-LQ-c 2>&1 | Out-String; $lqFree = pwsh @np $lqO land status 2>&1 | Out-String
+Expect 'land: bossy.ps1 release (board leave) takes the agent out of the landing queue; the line is free' ($lqRa -match 'kitty-LQ-c land: left the kit landing queue' -and $lqFree -match 'LAND free')
+Remove-Item $lqRoot -Recurse -Force -ErrorAction SilentlyContinue
 Complete-Tests
