@@ -16,6 +16,7 @@ Set-Content (Join-Path $sfAgents 'clash.ps1') "param([string]`$Path)`n`$a = 'x'`
 $sfFw = $sfAgents -replace '\\', '/'; Set-Content (Join-Path $sfAgents 'broken.ps1') "if (" -Encoding utf8; Set-Content (Join-Path $sfAgents 'ok-run.ps1') "`$runOk = 1" -Encoding utf8
 Set-Content (Join-Path $sfAgents 'Old.java') "class Old { String a = `"\q`"; }" -Encoding utf8
 Set-Content (Join-Path $sfHere 'res.json') '{"code":"T3","checks":[{"id":"T1","result":"PASS"}]}' -Encoding utf8; Set-Content (Join-Path $sfHere 'log.jsonl') "{`"a`":1}`n{`"a`":2}" -Encoding utf8
+New-Item -ItemType Directory -Force (Join-Path $sfHere 'sub') | Out-Null; Set-Content (Join-Path $sfHere 'sub/other.json') '{"name":"x"}' -Encoding utf8; Set-Content (Join-Path $sfHere 'nest.json') '[[[null]]]' -Encoding utf8
 # rows: tool (B Bash, P PowerShell, W Write, E Edit), command or file, content / old>>new, the class it denies ('' = allowed), KIT_PY_SHIM
 $sfCases = @(
   @('B', "python -X utf8 -c `"import json`nprint(1)`"", '', 'py-shim-quote', 'C:/py/shims/python.bat'),
@@ -101,7 +102,16 @@ $sfCases = @(
   # faults 2026-12-03: a later 2>/dev/null no probe for the cd; "\\\\" in a python -c whose '...' sit inside "..."; python -c guessing file names and keys
   @('B', "cd $sfFw/no-such-repo && ls x 2>/dev/null", '', 'path-missing', '0'),
   @('B', "python -X utf8 -c `"print('a\\\\b'.replace('\\\\',''))`"", '', $(if ($IsWindows) { 'py-shell-source' } else { '' }), '0'),
-  @('B', "python -X utf8 -c `"import json; d=json.load(open('res.json')); print(d['check'])`"", '', 'data-shape', '0'),
+  @('B', "python -X utf8 -c `"import json; d=json.load(open('res.json')); print(d['check'])`"", '', 'note-data-shape', '0'),
+  @('B', "python -X utf8 -c `"import json; d=json.load(open('nest.json')); print(d['x'])`"", '', 'note-data-shape', '0'),
+  # revy 2026-12-03: list literals, Counter / regex keys, a second source, mode=, pushd, a rewritten file: no deny, no note
+  @('B', "python -X utf8 -c `"import json,collections as C; d=json.load(open('res.json')); c=C.Counter(t['result'] for t in d['checks']); print([t['id'] for t in d['checks'] if t['result'] in ['done']], c['PASS'])`"", '', '', '0'),
+  @('B', "python -X utf8 -c `"import json,sys; a=json.load(open('res.json')); b=json.load(open(sys.argv[1])); print(a['code'], b['name'])`" sub/other.json", '', '', '0'),
+  @('B', "python -X utf8 -c `"open('new-out.txt', encoding='ascii', mode='w').write('hi')`"", '', '', '0'),
+  @('B', "pushd sub && python -X utf8 -c `"import json; print(json.load(open('other.json'))['name'])`"", '', '', '0'),
+  @('B', "cd sub && python -X utf8 -c `"import json; print(json.load(open('other.json'))['name'])`"", '', '', '0'),
+  @('P', "Set-Location sub; python -X utf8 -c `"import json; print(json.load(open('other.json'))['name'])`"", '', '', '0'),
+  @('B', "make > res.json && python -X utf8 -c `"import json; d=json.load(open('res.json')); print(d['fresh'])`"", '', '', '0'),
   @('B', "python -X utf8 -c `"import json; d=json.load(open('res.json')); print(d['checks'][0]['result'])`"", '', '', '0'),
   @('B', "python -X utf8 -c `"import json; d=json.load(open('res.json')); c={}; c['n']=1; print(c['n'], d['code'])`"", '', '', '0'),
   @('B', "python -X utf8 -c `"import json; d=json.load(open('res.json')); print(d.get('results'))`"", '', 'note-data-shape', '0'),
@@ -110,7 +120,7 @@ $sfCases = @(
   @('B', "python -X utf8 -c `"import json`nfor f in ['res.json','rez.json']: print(json.load(open(f)))`"", '', 'path-missing', '0'),
   @('B', "python -X utf8 -c `"import os; print(os.path.exists('nope.json') and open('nope.json').read())`"", '', '', '0'),
   @('B', "bash x.sh > out.json; python -X utf8 -c `"import json; print(json.load(open('out.json'))['a'])`"", '', '', '0'),
-  @('P', "python -X utf8 -c `"import json; d=json.load(open('res.json')); print(d['check'])`"", '', 'data-shape', '0')
+  @('P', "python -X utf8 -c `"import json; d=json.load(open('res.json')); print(d['check'])`"", '', 'note-data-shape', '0')
 )
 $sfOut = Invoke-PsTest 'sf-guard' @'
 $d, $here, $rows = $args[0], $args[1], ($args[2] | ConvertFrom-Json)
