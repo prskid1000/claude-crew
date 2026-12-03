@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.ps1 tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L37 rules · L320 diff checks · L494 context · L656 verb · L708 selftest · L856 areas"""
+Sections: L37 rules · L324 diff checks · L498 context · L660 verb · L712 selftest · L862 areas"""
 import contextlib, io, json, os, re, subprocess, sys
 
 DT = None
@@ -294,6 +294,9 @@ LOG_CALL = re.compile(r'\b(?:log|logger|LOG|LOGGER|Log|console|Timber)\s*\.\s*(?
 CHANGELOG = re.compile(r'(?i)(^|/)(changelog|liquibase|migrations?|flyway)(/|[._-])')
 
 
+SECTION_MAP = re.compile(r'\W*(?:Sections:|L\d+ [\w-]+ (?:·|$))')
+
+
 def id_comments(diff, rx):
     """[(file, hit)]: added comment lines (non-doc files) whose text matches rx (mr.commentIds); markers inside strings are no comment;
     a log message or a changelog / migration line counts whole (owner 2026-12-03: no ids in comments, log messages or Liquibase)."""
@@ -305,7 +308,8 @@ def id_comments(diff, rx):
             code = ln[1:]
             if (CHANGELOG.search(f) or LOG_CALL.search(code)) and (h := rx.search(code)):
                 out.append((f, h.group(0)))
-            elif (m := CMT.search(QUOTED.sub(lambda q: ' ' * len(q.group(0)), code))) and (h := rx.search(code[m.start(1):])):
+            elif (m := CMT.search(QUOTED.sub(lambda q: ' ' * len(q.group(0)), code))) and not SECTION_MAP.match(code[m.start(1):]) \
+                    and (h := rx.search(code[m.start(1):])):   # a generated Sections: map names lines, no ids
                 out.append((f, h.group(0)))
     return out
 
@@ -750,6 +754,8 @@ def selftest():
            'diff --git a/notes.md b/notes.md\n--- a/notes.md\n+++ b/notes.md\n@@ -1 +1 @@\n+RP-022 done\n')
     hits = id_comments(idd, re.compile(r'\b(?:[A-Z]{2,4}-\d{2,}|CU-\w+)\b'))
     ex(f'ID-COMMENT: full-line, trailing // and -- comments hit; strings, an #include, a plain comment and a doc file do not ({hits})', hits == [('A.java', 'RP-022'), ('A.java', 'CU-86abc'), ('A.java', 'RP-026')] and 'ID-COMMENT' in codes({**good, 'idHits': hits}))
+    smd = 'diff --git a/w.js b/w.js\n--- a/w.js\n+++ b/w.js\n@@ -1 +1,3 @@\n+// Sections: L16 args · L78 record-args ·\n+//   L358 verify · L729 learn\n+// see L16\n'
+    ex('ID-COMMENT: a generated Sections: map and its continuation line are no ids; another comment still hits', id_comments(smd, re.compile(r'\b[A-Z]\d{2}\b')) == [('w.js', 'L16')])
     lgd = ('diff --git a/A.java b/A.java\n--- a/A.java\n+++ b/A.java\n@@ -1 +1,2 @@\n+log.info("retry for RP-030");\n+String v = "RP-032";\n'
            'diff --git a/db/changelog/c.xml b/db/changelog/c.xml\n--- a/db/changelog/c.xml\n+++ b/db/changelog/c.xml\n@@ -1 +1 @@\n+<changeSet id="RP-031-col" author="a">\n')
     lgh = id_comments(lgd, re.compile(r'\b[A-Z]{2,4}-\d{2,}\b'))
