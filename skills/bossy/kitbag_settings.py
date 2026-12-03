@@ -27,7 +27,7 @@ Access) or the Downloads folder (supervise.downloadsDir; no API), the fallback; 
 the owner's click (via ui), deletes the file and keeps a status per key (.state edits.json, with the key); a bad file moves to
 settings-inbox/rejected with a WATCH.
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L36 catalog · L316 rows · L454 check · L514 write · L644 edits
+Sections: L36 catalog · L319 rows · L457 check · L517 write · L647 edits
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
