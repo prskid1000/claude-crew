@@ -27,8 +27,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L44 paths · L141 state · L189 the one name normaliser (owner 2026-11-25) · L368 kitlog · L497 load · L1068 lint ·
-  L1495 lint command · L1810 audit · L1963 registry · L2024 runOn · L2083 tools · L2171 parity · L2884 arch lint · L3205 prose ·
-  L3314 code · L3507 sections · L3639 budget · L3660 migrate · L3869 plugins · L4038 state lint · L4226 main
+  L1495 lint command · L1810 audit · L1963 registry · L2024 runOn · L2083 tools · L2171 parity · L2884 arch lint · L3211 prose ·
+  L3320 code · L3513 sections · L3645 budget · L3666 migrate · L3875 plugins · L4044 state lint · L4232 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
