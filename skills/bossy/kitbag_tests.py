@@ -15,7 +15,7 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, an Expect citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L24 store · L125 stability · L325 record · L416 audit · L575 policy
+Sections: L24 store · L125 stability · L322 record · L413 audit · L572 policy
 """
 import contextlib, datetime, hashlib, json, os, re, statistics, sys
 import os.path as osp
@@ -241,7 +241,9 @@ def stats(kit=None, rows=None, now=None):
         by_a.setdefault(r['a'], []).append((at, r.get('tr', ''), not r.get('x'), r.get('s')))
         names.update(r.get('n') or {})
         for x in (r.get('c') or '').split():
-            i, _, t = x.partition(':')
+            i0, _, t = x.partition(':')
+            i = check_id(r['a'], names[i0]) if i0 in names else i0   # an id recorded with run values joins its check's history
+            names.setdefault(i, stem(names.get(i0, i0)))
             ca[i] = r['a']
             by_c.setdefault(i, []).append((at, r.get('tr', ''), not t.endswith('!'), float(t.rstrip('!')) / 10 if t.rstrip('!') else None))
     texts = area_files(kit)
@@ -300,12 +302,7 @@ def stats(kit=None, rows=None, now=None):
     out['flaky7'] = {k: sorted(v) for k, v in out['flaky7'].items()}
     out['byDay'], out['week'] = by_day(by_a, by_c, w, now, ca)
     out['tierSeconds'] = round(sum(statistics.fmean([x[3] for x in by_a[a] if x[3] is not None] or [0]) for a in out['tier']), 1)
-    merged = {}   # rows recorded before stem(): one entry per check name, its runs summed
-    for f in out['fix']:
-        f['check'] = stem(f['check'])
-        m = merged.setdefault((f['kind'], f['area'], norm(f['check'])), dict(f, fails=0, runs=0))
-        m['fails'], m['runs'] = m['fails'] + f['fails'], m['runs'] + f['runs']
-    out['fix'] = sorted(merged.values(), key=lambda f: (f['kind'] != 'flaky', f['area'], f['check']))
+    out['fix'].sort(key=lambda f: (f['kind'] != 'flaky', f['area'], f['check']))
     return out
 
 def stable_tier(kit=None):
