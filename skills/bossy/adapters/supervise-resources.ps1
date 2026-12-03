@@ -8,8 +8,8 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L15 builds · L59 supervise · L394 shells · L581 page · L1114 release · L1162 lines · L1189 cleanup · L1258 launch ·
-  L1310 pause · L1455 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L15 builds · L59 supervise · L394 shells · L581 page · L1118 release · L1166 lines · L1193 cleanup · L1262 launch ·
+  L1314 pause · L1459 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -980,6 +980,10 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages) {
     $ktRows = @(foreach ($cn in $ktCls) { $ca = Get-KitMember $kt.areas $cn; $cc = Get-KitMember $kt.checks $cn   # one row per class: counts, then seconds per run as a labelled bar
       , @($cn, "$([int]$ca.n)", @{ h = & $bar ([double]$ca.s) $ktMa "$(& $n1 $ca.s) s" }, "$([int]$cc.n)", @{ h = & $bar ([double]$cc.s) $ktMc "$(& $n1 $cc.s) s" }) })
     $ktFix = @($kt.fix | Where-Object { $_ } | ForEach-Object { , @($_.kind, $_.area, $_.check, "$($_.fails) / $($_.runs)") })
+    # owner 2026-12-03: flaky in the last 7 days (a tree that failed and passed), fixed 7 d, not the learned window
+    $kt7a = @($kt.flaky7.areas | Where-Object { $_ }); $kt7c = @($kt.flaky7.checks | Where-Object { $_ })
+    (Format-KitTiles @(@{ v = $kt7a.Count; u = ' areas'; l = "flaky in the last 7 days · $($kt7c.Count) check(s)"; mk = 'kt-flaky7'
+      tip = "flaky in the last 7 days (one tree failed and passed): $(if ($kt7a.Count + $kt7c.Count) { ($kt7a + $kt7c) -join ', ' } else { 'none' })" })) +
     (& $table @('Class', 'Areas', 'Area s per run', 'Checks', 'Check s per run') $ktRows) +
     "<p class=sm>stable tier: $(@($kt.tier).Count) area(s), $(& $n1 $kt.tierSeconds) s per run, run weekly and when a file they name changes$(if (@($kt.tier).Count) { ": $(& $e (@($kt.tier) -join ', '))" }) · window $($kt.window.runs) runs / $(& $n1 $kt.window.days) d · $($kt.store.rows) rows since $(if ($kt.store.from -is [datetime]) { $kt.store.from.ToString('yyyy-MM-dd') } else { & $e ("$($kt.store.from)" -replace 'T.*$') })</p>" +
     (& $table @('Kind', 'Area', 'Check', 'Fails / runs') $ktFix) }

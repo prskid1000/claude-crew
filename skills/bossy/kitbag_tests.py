@@ -12,7 +12,7 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, an Expect citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L20 store · L108 stability · L216 record · L307 audit
+Sections: L20 store · L108 stability · L224 record · L315 audit
 """
 import contextlib, datetime, hashlib, json, os, re, statistics, sys
 import os.path as osp
@@ -176,10 +176,17 @@ def stats(kit=None, rows=None, now=None):
     keep = keep_reasons(kit, texts)
     out = {'window': {'runs': w['runs'], 'days': w['days']}, 'store': {'path': path, 'rows': len(rows),
            'bytes': osp.getsize(path) if osp.isfile(path) else 0, 'from': min((r['at'] for r in rows), default='')},
-           'areas': {}, 'checks': {}, 'tier': [], 'kept': {}, 'fix': []}
+           'areas': {}, 'checks': {}, 'tier': [], 'kept': {}, 'fix': [], 'flaky7': {'areas': [], 'checks': []}}
+    since7 = now - datetime.timedelta(days=7)
     for kind, src in (('areas', by_a), ('checks', by_c)):
         cls = {k: {'n': 0, 's': 0.0} for k in ('stable', 'flaky', 'failing', 'active', 'young')}
         for key, runs in src.items():
+            t7 = {}   # the dashboard tile (owner 2026-12-03): one tree failed and passed in the last 7 days, whatever the window
+            for at, tr, ok, _ in runs:
+                if tr and at >= since7:
+                    t7.setdefault(tr, set()).add(ok)
+            if any(len(v) == 2 for v in t7.values()):
+                out['flaky7'][kind].append(key if kind == 'areas' else f"{ca.get(key, '')} · {names.get(key, key)}")
             st, win = judge([x[:3] for x in runs], w, now)
             secs = [x[3] for x in runs if x[3] is not None][-w['runs']:]
             mean = statistics.fmean(secs) if secs else 0.0
@@ -195,6 +202,7 @@ def stats(kit=None, rows=None, now=None):
                                    'fails': sum(1 for x in win if not x[2]), 'runs': len(win)})
         out[kind] = cls
     out['tier'].sort()
+    out['flaky7'] = {k: sorted(v) for k, v in out['flaky7'].items()}
     out['tierSeconds'] = round(sum(statistics.fmean([x[3] for x in by_a[a] if x[3] is not None] or [0]) for a in out['tier']), 1)
     out['fix'].sort(key=lambda f: (f['kind'] != 'flaky', f['area'], f['check']))
     return out

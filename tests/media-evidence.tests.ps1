@@ -143,7 +143,9 @@ http.server.HTTPServer(('127.0.0.1', int(sys.argv[1])), H).serve_forever()
   Set-Content (Join-Path (Kd) 'other.vtt') "WEBVTT`n`n00:00.000 --> 00:02.000`nnot this video"
   $emu = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 120' -PassThru @TkHide
   $null = Invoke-PsTest 'gpu-emu' ". '$(Lib)'; `$null = Use-KitGpu -Kind emulator -Holder L1 -ProcessId $($emu.Id) -WaitMinutes 0"
-  $i3 = Invoke-TestScript $Q evidence index $talk -WaitMinutes 0 -Json; $j3 = try { $i3.out.Substring($i3.out.IndexOf('{')) | ConvertFrom-Json } catch { $null }
+  # a loaded machine under the real gate floor refused it (the 3 checks below, flaky): any real reading clears -1000; the kind and ramGB stay checked
+  $meFloor = $env:CLAUDE_GATE_KEEP_FREE_GB; $env:CLAUDE_GATE_KEEP_FREE_GB = '-1000'
+  $i3 = Invoke-TestScript $Q evidence index $talk -WaitMinutes 0 -Json; $env:CLAUDE_GATE_KEEP_FREE_GB = $meFloor; $j3 = try { $i3.out.Substring($i3.out.IndexOf('{')) | ConvertFrom-Json } catch { $null }
   $md3 = if ($j3) { Get-Content $j3.index -Raw } else { '' }
   $posts = @(if (Test-Path $plog) { Get-Content $plog })
   Expect "media index: speech via the STT server (not a .vtt beside the tester's file), error flag ($(@($j3.notes) -join '; '))" ($md3 -match 'say: the save failed with an error' -and $md3 -notmatch 'not this video' -and $md3 -match '\[error: ')
@@ -212,7 +214,8 @@ if ($ff -and $cv) {
   if ($env:KIT_MEDIA_CORPUS -and (Test-Path $env:KIT_MEDIA_CORPUS)) { Copy-Item $env:KIT_MEDIA_CORPUS (Join-Path (New-Item -ItemType Directory -Force (Join-Path (Split-Path (TkPath $k signals)) 'media')).FullName 'corpus.json') -Force }
   $bn = Invoke-TestScript $Q evidence bench $(if (-not $env:KIT_MEDIA_CORPUS) { '-NoCorpus' })
   $bn.out -split "`n" | Where-Object { $_ -match '^(q-)?\w+: recall|^corpus ' } | ForEach-Object { "  $_" }
-  Expect "media bench: the synthetic gate holds ($(($bn.out -split "`n" | Select-String 'FAIL|bench: pass') -join ' '))" ($bn.code -eq 0 -and $bn.out -match 'bench: pass' -and @([regex]::Matches($bn.out, '(?m)^(q-)?\w+: recall 1\.0 key 1\.0')).Count -eq 17)
+  $bnSay = @($bn.out -split "`n" | Select-String 'FAIL|bench: pass'); if (-not $bnSay.Count) { $bnSay = @("exit $($bn.code):") + @($bn.out -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 4) }   # a run with neither line (12-01: '()') names its error next time
+  Expect "media bench: the synthetic gate holds ($($bnSay -join ' '))" ($bn.code -eq 0 -and $bn.out -match 'bench: pass' -and @([regex]::Matches($bn.out, '(?m)^(q-)?\w+: recall 1\.0 key 1\.0')).Count -eq 17)
   # media.detect.fillCoverage: a budget of 1 frame; the fill (default 0.99) still gives every screen a frame, at 0 none does
   $nf = { param($o) [regex]::Match($o, '(?m)^page: .* frames (\d+)').Groups[1].Value }
   $fb = foreach ($fcv in @($null, 0)) {

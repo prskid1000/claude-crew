@@ -240,6 +240,11 @@ CREATE TABLE pa.u (login varchar(40)); INSERT INTO pa.u VALUES ('alice'), ('bob'
   Expect "tenant drop: a planned row pointing only at a staying tenant's row blocks it, dry run shows it, nothing deleted ($pfdc/$pfrc, rows $pfLeft)" ($pfdc -eq 1 -and $pfd -match 'BLOCKED, rows of staying tenants: mixed 1 \(det_id -> det: a row that stays\)' -and $pfrc -eq 1 -and $pfr -match 'nothing deleted' -and $pfLeft -eq '12')
   Expect "tenant drop: a row pointing at a tenant dropped in the same call is not blocked ($pcdc/$pcpdc)" ($pcdc -eq 1 -and $pcd -match 'BLOCKED.*mixed 1' -and $pcpdc -eq 0 -and $pcpd -match 'tenant pc dropped' -and $pcpd -match 'tenant pd dropped')
   Expect "tenant drop: another table's ids in an idColumns column never match registry ids; a shared profile and user stay, the user link goes ($pfAfter)" ($pfoc -eq 0 -and $pfAfter -eq 'pb|1|1-1|1|bob|0|0' -and $pfo -match 'tenant pa dropped')
+  # K79 job: a mysqld this run started is no child of a kit-tests process (a run's exit killed it under another run's area: ERROR 2003)
+  if ($IsWindows -and "$((Read-TestMySqlState $tmSrv.home).owner)" -eq "$($tmSrv.holder)") { $tmPar = [int](Get-CimInstance Win32_Process -Filter "ProcessId=$($tmSrv.proc.Id)").ParentProcessId
+    $tmParN = "$((Get-Process -Id $tmPar -ErrorAction SilentlyContinue).ProcessName)"
+    Expect "test-mysql.ps1: the mysqld this run started runs outside its kill-on-close job (parent $tmPar $tmParN, not this area or its run)" ($tmPar -notin $PID, [int]"$env:KIT_TESTS_RUNNER" -and $tmParN -notmatch '^(pwsh|powershell)$') }
+  elseif ($IsWindows) { 'SKIP test-mysql.ps1: the mysqld outside the kill-on-close job (another run started it)' }
 } finally {
   Stop-TestMySql $tmSrv
   Remove-TestKit $k3
