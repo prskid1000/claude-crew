@@ -7,7 +7,7 @@
   "rules": [
    ["steps.policy.*", "dev", "policy"], ["steps.tracker.*", "tracker", "step"], ["steps.tags.*", "tracker", "tag"], ["steps.flags.*", "kit", "flag"],
    ["steps.testy.*", "qa", "step"], ["steps.*", "dev", "step"], ["buildy.*", "dev", "step"], ["testing.cadence", "kit", "step"], ["testing.*", "qa", "step"],
-   ["ask.*", "kit", "timeout"], ["docs.*", "docs", "format"], ["formats.*", "docs", "format"], ["reports.*", "docs", ""], ["driveParent", "docs", "path"],
+   ["ask.*", "kit", "timeout"], ["workflows.*", "kit", "limit"], ["docs.*", "docs", "format"], ["formats.*", "docs", "format"], ["reports.*", "docs", ""], ["driveParent", "docs", "path"],
    ["supervise.flags.*", "kit", "flag"], ["models.*", "models", "model"], ["budget.*", "models", "limit"],
    ["deploy.*", "ops", ""], ["watch.*", "ops", ""], ["browsers.*", "qa", ""], ["devices.*", "qa", ""], ["qa.*", "qa", ""], ["testTraffic.*", "qa", ""], ["phone.*", "qa", ""], ["media.*", "qa", ""],
    ["data.*", "data", "limit"], ["migrations.*", "data", ""], ["track.*", "tracker", ""], ["tracker.statuses.*", "tracker", "format"], ["tracker.*", "tracker", ""],

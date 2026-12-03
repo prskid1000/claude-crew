@@ -222,18 +222,22 @@ run(args, p.agent, _n, _n, pipeline).then((op) => run({ ...args, phases: false }
 })).catch(_err)
 '@
 Expect-Each (Invoke-Js dw-phases $jsph $wfd) 'buildy phases: # (code, loop, docs as fresh devy; phases:false = one devy)' 'order', 'prompts', 'kept', 'off', 'handoff', 'held', 'loopfirst', 'goon' -Show 8
-# buildy: review, fix, ship with no result run once more as <label>@redo (fix: state check first; ship: never merge twice); learn never
+# buildy: review, fix, ship with no result run again as <label>@redo<n> (fix: state check first; ship: never merge twice); learn never;
+# a hollow build report (nothing done, pending words) is dead too
 $jsBr = @'
 const lt = { status: 'PASS', env: 'e', rounds: 1, failing: [], goalsDoc: 'g' }, all = [], lost = new Set()
 const m = _mock((p, o) => /^review:/.test(o.label) ? { findings: m.calls.filter((c) => /^review:/.test(c.label)).length === 1 ? [{ mr: '1', file: 'a.ts', severity: 'blocking', problem: 'p', fix: 'f' }] : [] } : /^ship:/.test(o.label) ? _rep(lt, _merged(1)) : /^(build|fix):/.test(o.label) ? _rep(lt) : undefined)
-const drop = (p, o) => { all.push(o.label); if (o.label === 'learn' || (/^(review|fix|ship):X1$/.test(o.label) && !lost.has(o.label) && lost.add(o.label))) return null; return m.agent(p, o) }
+const drop = async (p, o) => { all.push(o.label); if (o.label === 'learn' || (/^(review|fix|ship):X1$/.test(o.label) && !lost.has(o.label) && lost.add(o.label))) return null
+ if (/^build:X1(@redo)?$/.test(o.label)) return { ...(await m.agent(p, o)), done: [], mrs: [], deferred: [], needsDecision: [], summary: 'land queued, ending this turn' }   // hollow twice (owner 2026-12-03)
+ return m.agent(p, o) }
 run({ brief: 'C:/b/w.md', agents: [{ id: 'X1', items: 'A1', area: 'a' }], mandate: ['m'], ..._kl, learn: true }, drop, _n, _n, pipeline).then(() => {
  const n = (l) => all.filter((x) => x === l).length, pr = (l) => (m.calls.find((c) => c.label === l) || {}).prompt || ''
- console.log(`br-redo:${n('review:X1@redo') === 1 && n('fix:X1@redo') === 1 && /^No report came back: first find what is done/.test(pr('fix:X1@redo')) && n('ship:X1') === 1 && n('ship:X1@redo') === 1 && /first find what is done[\s\S]*never merge twice/.test(pr('ship:X1@redo'))}`)
+ console.log(`br-redo:${n('review:X1@redo') === 1 && n('fix:X1@redo') === 1 && /^RELAUNCH 1 of 2: no report came back[\s\S]*First find what is done[\s\S]*checkpoint -Agent <your RUN-ID> -Read[\s\S]*origin wip\//.test(pr('fix:X1@redo')) && n('ship:X1') === 1 && n('ship:X1@redo') === 1 && /First find what is done[\s\S]*never merge twice/.test(pr('ship:X1@redo'))}`)
+ console.log(`br-hollow:${n('build:X1') === 1 && n('build:X1@redo') === 1 && n('build:X1@redo2') === 1 && /^RELAUNCH 2 of 2/.test(pr('build:X1@redo2'))}`)
  console.log(`br-never:${n('learn') === 1 && !all.some((l) => /learn@|@redo@|~retry/.test(l))}`)
 }).catch(_err)
 '@
-Expect-Each (Invoke-Js bw-stepretry $jsBr $wfd) 'buildy step retry: #' 'br-redo', 'br-never' -Show 8
+Expect-Each (Invoke-Js bw-stepretry $jsBr $wfd) 'buildy step retry: #' 'br-redo', 'br-hollow', 'br-never' -Show 8
 # a run item's word counts for its task and back: the answer on item A1-app serves a check by task tsk5001a (launch brief: agent texts-app = item A1-app, task tsk5001a)
 $null = Invoke-PsTest itemmap @'
 $null = . $args[0] 6>$null; $d = Get-KitPath launches -Create

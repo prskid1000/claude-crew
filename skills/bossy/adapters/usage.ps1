@@ -1161,7 +1161,7 @@ function Get-KitWorkflowConfig($RunArgs, [string]$Leaf = '') {
   if ($md) { $md.Remove('runOn') }   # the workflows get runOn resolved (below), never the whole map
   $ro = if (Get-Command Get-KitRunOnConfig -ErrorAction SilentlyContinue) { Get-KitRunOnConfig }   # crafty adapters/local-model.ps1; null: every unit cloud
   if ($ov) { if (-not $md) { $md = [ordered]@{} }; foreach ($k in @($md.Keys)) { if ($md[$k] -is [string] -and $md[$k] -and $md[$k] -notin 'fast', 'balanced', 'strong', 'inherit' -and $k -notlike '*Effort') { $md[$k] = $ov.model } } }
-  $wc = [ordered]@{ models = $md; tiers = Get-KitTiers; roles = $roles; local = $local; serial = @($serial); humanDoc = [bool]@(Get-KitProcessDocs | Where-Object key -eq 'testing-doc').Count; qaLanes = (& $plain (Get-KitSetting 'qa.lanes' $null)); intermittentRx = "$(Get-KitSetting 'qa.intermittentRx' '')" }
+  $wc = [ordered]@{ models = $md; tiers = Get-KitTiers; roles = $roles; local = $local; serial = @($serial); humanDoc = [bool]@(Get-KitProcessDocs | Where-Object key -eq 'testing-doc').Count; qaLanes = (& $plain (Get-KitSetting 'qa.lanes' $null)); intermittentRx = "$(Get-KitSetting 'qa.intermittentRx' '')"; relaunchTries = [int](Get-KitParam 'workflows.relaunchTries') }
   if ($ro) { $wc.runOn = $ro }
   if ($Leaf) { $wc.steps = Get-KitWorkflowSteps $RunArgs $Leaf }
   if (($hm = $(if (Test-KitMrOnly) { $true } else { Get-KitSetting 'holdMerge' $null }))) { $wc.holdMerge = $hm }   # buildy never ships (merges) these MRs

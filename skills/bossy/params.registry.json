@@ -189,6 +189,7 @@
   "cleanup.worktreeIdleHours": "config tier=behaviour default=2 unit=h",
   "tidy.judgeMinutes": "quantile q=.95 k=1.5 tier=timing src=elapsed default=3 unit=min",
   "retro.dueSignals": "quantile q=.9 k=1.2 tier=counter src=count default=25",
+  "workflows.relaunchTries": "quantile q=.9 k=1.2 tier=counter src=count default=2 floor=1 ceil=5 cap=5 unit=tries",
   "tidy.windowDays": "ewma k=1 tier=timing src=age default=14 unit=d",
   "tidy.regressionSimilarity": "quantile q=.9 k=1.2 tier=counter src=share default=0.4 unit=ratio",
   "tidy.groupSimilarity": "quantile q=.9 k=1.2 tier=counter src=share default=0.3 unit=ratio",
