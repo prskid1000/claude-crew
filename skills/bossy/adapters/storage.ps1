@@ -4,7 +4,7 @@ storage.ps1 (core): bossy.ps1 storage (free space per drive, folder scans, disk 
 bossy.ps1 (skills/bossy/adapters/); its tick runs inside board beat and supervise.
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L10 storage · L250 orphans · L288 starts
+Sections: L10 storage · L250 orphans · L301 starts
 #>
 #Requires -Version 7
 # ---- storage: free space trend, folder scans, rescue (kit.example.json storage; TODO-PARAM)
@@ -265,7 +265,20 @@ function Stop-KitScratchOrphans([switch]$DryRun) {
   foreach ($o in @(Get-KitScratchOrphans)) { if (-not $DryRun) { foreach ($i in $o.ids) { Stop-SysProcess $i } }   # monitor first (no restart), then its worker found before
     "$(if ($DryRun) { 'would stop' } else { 'stopped' }) orphan scratch DB server pid $($o.ids -join '+') ($($o.dir))" }
 }
-function Invoke-KitCleanupScratch { foreach ($l in @(Stop-KitScratchOrphans -DryRun:$DryRun) + @(Stop-KitSuspendedOrphans -DryRun:$DryRun)) { [void]$actions.Add($l) } }
+# the one kit-tests mysqld (tests/test-mysql.ps1, started outside a run's kill-on-close job): a hard-killed run left it with no live
+# owner or holder; lock free and server.json untouched for idle.graceMinutes -> a clean shutdown (data kept), the next take restarts it
+function Stop-KitTestMySqlUnheld([switch]$DryRun) {
+  if ($env:KIT_KEEP_DAEMONS) { return }
+  $sf = Get-KitPath kit-tests-db; if (-not (Test-Path -LiteralPath $sf)) { return }
+  $live = { param($s) "$s" -match '^(\d+):(\d+)$' -and "$(try { (Get-Process -Id ([int]$Matches[1]) -ErrorAction Stop).StartTime.ToUniversalTime().Ticks } catch {})" -eq $Matches[2] }
+  $st = try { Read-KitText $sf | ConvertFrom-Json } catch { return }
+  if (-not (& $live $st.server) -or (& $live $st.owner) -or @($st.holders | Where-Object { & $live $_ }).Count) { return }
+  if (((Get-Date) - (Get-Item -LiteralPath $sf).LastWriteTime).TotalMinutes -lt [double](Get-KitParam 'idle.graceMinutes')) { return }
+  $lk = try { [IO.File]::Open((Join-Path (Split-Path $sf) 'mysql.lock'), 'OpenOrCreate', 'ReadWrite', 'None') } catch { return }   # an area holds it
+  try { if (-not $DryRun) { $null = & mysqladmin -h 127.0.0.1 -P ([int]$st.port) -u root shutdown 2>&1 }
+    "$(if ($DryRun) { 'would stop' } else { 'stopped' }) the kit-tests mysqld pid $(("$($st.server)" -split ':')[0]): no live run holds it" } finally { $lk.Dispose() }
+}
+function Invoke-KitCleanupScratch { foreach ($l in @(Stop-KitScratchOrphans -DryRun:$DryRun) + @(Stop-KitTestMySqlUnheld -DryRun:$DryRun) + @(Stop-KitSuspendedOrphans -DryRun:$DryRun)) { [void]$actions.Add($l) } }
 # seat logins a crashed run left (qa.userRecipes seats): pokey.ps1 seat cleanup deactivates the ones idle past seats.idleMinutes
 function Invoke-KitCleanupSeatLogins {
   if (-not @((Get-KitProps (Get-KitSetting 'qa.userRecipes' $null)) | Where-Object { $_.Value.seats }).Count) { return }
