@@ -7,8 +7,8 @@ page drawer render inside Format-KitSuperviseHtml; the page's icons and sentence
 every title / data-tip (Get-KitPopoverJs, Get-KitPopoverCss; the page and its run pages); the PARITY next batch flag.
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L14 gate · L67 waits · L93 cpu · L147 writes (owner 2026-11-18 · L481 cards · L816 flags · L1069 bands · L1255 shells ·
-  L1326 parity · L1338 faults
+Sections: L14 gate · L67 waits · L93 cpu · L147 writes (owner 2026-11-18 · L481 cards · L817 flags · L1054 bands · L1241 shells ·
+  L1312 parity · L1324 faults
 #>
 #Requires -Version 7
 # ---- gate: the build gate per kind, 24 h
@@ -538,6 +538,7 @@ function Format-KitHeatNum($V) { $d = [double]$V; if ($null -eq $V -or $d -le 0)
 # half = $A / $Text, bottom = $B / $BText
 function Format-KitHeatCell([int]$A, [string]$Text, [string]$Tip, [bool]$Now, [int]$B = -1, [string]$BText = '') {
   $hc = { param([int]$s) if ($s -ge 55) { ' hi' } else { '' } }
+  if (-not $Now -and $A -le 0 -and -not $Text -and $B -le 0 -and -not $BText) { return '<i></i>' }   # an idle hour: a bare cell, no tooltip (page weight)
   if ($B -lt 0) { $cl = "$(if ($Now) { 'nw' })$(& $hc $A)".Trim(); return "<i$(if ($cl -match ' ') { " class='$cl'" } elseif ($cl) { " class=$cl" }) style='--a:$A%' title='$(& $e $Tip)'>$(& $e $Text)</i>" }
   "<i$(if ($Now) { ' class=nw' }) style='--a:$A%;--b:$B%' title='$(& $e $Tip)'><span class='t$(& $hc $A)'>$(& $e $Text)</span><span class='u$(& $hc $B)'>$(& $e $BText)</span></i>" }
 # 24 cells, the last one outlined = now; default: shade and number = minutes in that hour (60 min = full); $Cell: @(shade, text[, shade
@@ -834,10 +835,11 @@ function Format-KitFlagHeat($FH) {
       foreach ($x in @($b.f | Where-Object { $_ })) { [pscustomobject]@{ hi = $hi; l = "$($x.l)"; k = $(if ("$($x.k)" -in '', 'other') { $kd = "$((Get-KitFlagCells ([pscustomobject]@{ what = $x.t })).kind)".Trim(); if ($kd) { $kd } else { 'other' } } else { "$($x.k)" }); y = "$($x.y)"; t = "$($x.t)" } } })
   if (-not $xs.Count) { return (& $fold 'flagmap' 'Flags · 24 h' 0 '' -tag h4 -cls 'sub st fhm') }
   $mx = [math]::Max(1, [int](@($xs | Group-Object { "$($_.l)|$($_.hi)" } | ForEach-Object Count) + 0 | Measure-Object -Maximum).Maximum)
+  # a cell's tooltip: up to 6 flags, each cut at 120 chars (the Flags table has the whole text; page weight)
   $mk = { param([string]$label, $set, [string]$lvl, [bool]$sub) $lc = $lvl.ToLower()
     $hours = @(for ($hi = 0; $hi -lt 24; $hi++) { $in = @($set | Where-Object hi -eq $hi); , @($in.Count, @($in | ForEach-Object t | Select-Object -Unique)) }); $tot = @($set | ForEach-Object y | Select-Object -Unique).Count
     [pscustomobject]@{ busy = (Test-KitHeatBusy $hours); html = "<div class='gk l-$lc$(if ($sub) { ' fk' } else { ' gl0' })'><span class=gn title='$(& $e "${label}: $tot distinct flag(s) in 24 h")'>$(& $e $label)</span>" +
-      (Format-KitHeatCells $hours $h0 "$label, flags per hour, last 24 h" { param($hv) $tx = @($hv[1] | Where-Object { $_ }); "$([int]$hv[0]) $label$(if ($tx.Count) { ": $(@($tx | Select-Object -First 6) -join ' | ')$(if ($tx.Count -gt 6) { " +$($tx.Count - 6) more" })" })" } { param($hv) $n0 = [int]$hv[0]; @((Get-KitHeatShade ($n0 / $mx)), $(if ($n0) { "$n0" } else { '' })) } "fh l-$lc") +
+      (Format-KitHeatCells $hours $h0 "$label, flags per hour, last 24 h" { param($hv) $tx = @($hv[1] | Where-Object { $_ }); "$([int]$hv[0]) $label$(if ($tx.Count) { ": $(@($tx | Select-Object -First 6 | ForEach-Object { if ($_.Length -gt 120) { $_.Substring(0, 119).TrimEnd() + '…' } else { $_ } }) -join ' | ')$(if ($tx.Count -gt 6) { " +$($tx.Count - 6) more" })" })" } { param($hv) $n0 = [int]$hv[0]; @((Get-KitHeatShade ($n0 / $mx)), $(if ($n0) { "$n0" } else { '' })) } "fh l-$lc") +
       "<span class='gc$(if (-not $tot) { ' z' })'>$tot</span></div>" } }
   $rows = @(foreach ($lvl in 'ACT', 'WATCH', 'FIXED') { $ls = @($xs | Where-Object l -eq $lvl); & $mk $lvl $ls $lvl $false
       foreach ($g in @($ls | Group-Object k | Sort-Object { - @($_.Group | ForEach-Object y | Select-Object -Unique).Count }, Name)) { & $mk "$($g.Name)" @($g.Group) $lvl $true } })
@@ -857,23 +859,6 @@ function Get-KitQaDayRows($qa) {
       @{ n = $kd[1]; mk = "qa-$kn-day"; cls = $kd[2]; d = @($ds | ForEach-Object { "$($_.day)" }); v = @($ds | ForEach-Object { [double](Get-KitMember $_ $kn) }); t = "$($sm[$kn])"
         title = "QA checks $($kd[1]) per day (results.json of the test runs); 7 d: sum"; tips = @($ds | ForEach-Object { "$([int](Get-KitMember $_ $kn)) $($kd[1])$(if (@($_.runs).Count) { " · runs: $(& $runsOf $_)" })" }) } })
 }
-# live page (owner 2026-12-03; docs/reference/dashboard.md "Live"): served only; one /api/live poll at a time while visible; a
-# newer sweep swaps in place; a sweep past 2x NEXT asks POST /api/sweep (once per NEXT); server down: the
-# last sweep stays, polls back off (x2, max x10) and live returns by itself
-function Get-KitLiveJs { @'
-(function(){var d=document,c=d.getElementById('lvs'),a=d.getElementById('age');if(!c||!a||!/^https?:/.test(location.protocol))return;var rs=Math.max(5,+c.dataset.rs||30)*1e3,nx=+a.dataset.next||15,pa=new Date(a.dataset.at),c0=c.textContent,tm,busy=0,ask=0,last=0,gone=0,fails=0,tries={};
-function kcStale(age,nx,last,now){return age!=null&&age>120*nx&&now-last>6e4*nx}
-function kcBusy(){return !window.kcAr||!kcAr()||!!d.querySelector('dialog[open],tr.ed')||!!(d.activeElement&&d.activeElement.matches('input,textarea,select'))}
-function kcDraw(j){c.textContent='live';c.className='chip ok';c.title='live: every section refreshes in place on each new sweep (last '+(j.sweep&&j.sweep.at?new Date(j.sweep.at).toLocaleTimeString():'none')+')';
- var sw=j.sweep||{};if(sw.at&&new Date(sw.at)-pa>1e3&&!kcBusy()&&Date.now()-(tries[sw.at]=tries[sw.at]||Date.now())<6e4*nx)return kcSwap();   // the page lands after its .json: retried for one NEXT, busy polls not counted
- if(!ask&&kcStale(sw.age,nx,last,Date.now())){last=Date.now();ask=1;fetch('/api/sweep',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(function(){}).finally(function(){ask=0;kcPoll()})}}
-function kcSwap(){return fetch('/',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){var m=/id=age[^>]*data-at='([^']+)'/.exec(h);if(!m||new Date(m[1])-pa<=1e3||kcBusy())return;
-  if(window.kcTipOff)kcTipOff();kcKeep();gone=1;for(var i=setTimeout(function(){},0);i>0;i--){clearTimeout(i);clearInterval(i)}d.open();d.write(h);d.close()})}
-function kcDown(){c.textContent=c0;c.className='chip';c.title='the last sweep: the local server is down (health and the OS timer start it)'}
-function kcWait(rs,fails){return rs*Math.min(10,Math.pow(2,fails))}
-function kcPoll(){clearTimeout(tm);if(gone||d.hidden||busy)return;busy=1;fetch('/api/live',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(j){fails=0;return kcDraw(j)}).catch(function(){if(!gone){fails++;kcDown()}}).finally(function(){busy=0;if(!gone&&!d.hidden)tm=setTimeout(kcPoll,kcWait(rs,fails))})}
-d.addEventListener('visibilitychange',function(){if(d.hidden)clearTimeout(tm);else kcPoll()});kcPoll()})();
-'@ }
 # THE info popover of the page and its run pages (owner 2026-11-23); every title / data-tip renders through it
 # its colour swatches: the context categories (usage.ps1 KitCtxCats, the chart's --x-<key> colours)
 function Get-KitPopoverJs {
@@ -1161,7 +1146,7 @@ function Format-KitRunsTimeline($Runs, $Agents, $Pages, $UsageAt = $null, $Usage
   $vcol = { param($o, [string]$tip, $wall, $s1 = $null) if (-not $o) { $cnt = $UsageAt -and $s1 -and ([datetime]$UsageAt) -lt $s1; return "$(Format-KitContextCell $null)<span class='gc z' title='$(if ($cnt) { 'tokens are counted when the usage pass reaches this run' } else { 'no usage record: the agent started outside a workflow and no transcript of it was found (another tool, or not read yet)' })'>$(if ($cnt) { "Counting… (usage as of $(([datetime]$UsageAt).ToString('HH:mm')))" } else { 'No usage record' })</span><span class=gc>$(if ($null -ne $wall) { "$([int]$wall) min" } else { '—' })</span>" }
     "$(Format-KitContextCell $o.cx ($tip -split "`n")[0])$(Format-KitSplitCell $o 'tc' $tip)$(Format-KitSplitCell $o 'time' (Get-KitSplitTip ($o | Select-Object tm, tmN, tmAll, min, wall)))" }   # the time cell: its own lines only (page weight)
   # an hour cell: minutes active (sage, lower) under that hour's output tokens (slate, upper; the row's peak), the hour's split in the tooltip
-  $runRow = { param($it, [datetime]$H0, [int]$NowAt, $kids = $null) $cl = { param($nm, $hv0, $hasT) $pk = [math]::Max(1.0, [double](@($hv0 | ForEach-Object { [double]@($_[2])[1] }) + 0 | Measure-Object -Maximum).Maximum)
+  $runRow = { param($it, [datetime]$H0, [int]$NowAt, $kids = $null, [bool]$end = $false) $cl = { param($nm, $hv0, $hasT) $pk = [math]::Max(1.0, [double](@($hv0 | ForEach-Object { [double]@($_[2])[1] }) + 0 | Measure-Object -Maximum).Maximum)
       if (-not $hasT) { return (Format-KitHeatCells $hv0 $H0 "$nm, minutes active per hour" { param($hv) "$nm · $([int]$hv[1]) min active" } $null 'rn' $NowAt) -replace "<i style='--a:0%' title='[^']*'></i>", '<i></i>' }   # an idle hour: a bare cell (the page stays light)
       (Format-KitHeatCells $hv0 $H0 "$nm, output tokens over minutes active per hour" { param($hv) $t8 = @($hv[2]); "$nm · $([int]$hv[1]) min active$(if ($null -ne $hv[2]) { "`n" + (Get-KitSplitTip ([pscustomobject]@{ in = $t8[0]; out = $t8[1]; cr = $t8[2]; cw = $t8[3]; cs = @($t8[4..7]); tok = 1 })) })" } { param($hv) $o1 = [double]@($hv[2])[1]
           @($(if ($o1 -gt 0) { Get-KitHeatShade ($o1 / $pk) } else { 0 }), $(if ($o1 -gt 0) { Format-KitCompactNum $o1 } else { '' }), (Get-KitHeatShade ([double]$hv[1] / 60)), (Format-KitHeatNum $hv[1])) } 'sp rs' $NowAt) -replace "<i style='--a:0%;--b:0%' title='[^']*'><span class='t'></span><span class='u'></span></i>", '<i></i>' }
@@ -1172,16 +1157,17 @@ function Format-KitRunsTimeline($Runs, $Agents, $Pages, $UsageAt = $null, $Usage
       for ($hi = 0; $hi -lt 24; $hi++) { $hvG[$hi][0] = [int]($mSum[$hi] -gt 0); $hvG[$hi][1] = $mSum[$hi] }
       return "<div class='rgg rkg$(if (-not $it.open) { ' cl' })' data-g='rk-$(& $e $it.id)' data-oc='$(& $e $it.oc)' data-fk='$(& $e $it.fk)'><div class='gk rgh rr rkh f'><span class=gn title='$(& $e $it.tip)'><button type=button class=rtg aria-expanded=$(if ($it.open) { 'true' } else { 'false' })>$(& $e $it.label)</button><small>$($it.n) ended</small></span>" +
         "$(& $cl $it.label $hvG ([bool]$it.sp.hrs))$(if ($it.sp) { & $vcol $it.sp (Get-KitSplitTip $it.sp $it.label) $it.wall } else { "$(Format-KitContextCell $null)<span class='gc z' title='no usage record for these runs'>—</span><span class=gc>$([int]$it.wall) min</span>" })</div>$kids</div>" }
-    $pg = "$($it.id)" -in @($Pages); $subH = @($it.subs | Sort-Object { $_.spans[0][0] } | ForEach-Object { $sb = $_; $sbH = & $hrs $sb.spans $H0 $sb.sp.hrs
+    # an ended run (owner 2026-12-03, page weight): one link row to its steps page, its sums; its hours and agents live on that page and in its kind group's row
+    $pg = "$($it.id)" -in @($Pages); $subH = @($(if (-not $end) { $it.subs }) | Where-Object { $_ } | Sort-Object { $_.spans[0][0] } | ForEach-Object { $sb = $_; $sbH = & $hrs $sb.spans $H0 $sb.sp.hrs
         "<div class='gk ag f'><span class=gn title='$(& $e $sb.tip)'>$(& $e (Get-KitAgentLabel $sb))$(if ($sb.since) { "<small>$(& $when $sb.since)</small>" })$(if ($sb.st) { "<span class='chip $(& $stCls $(if ($sb.st -match 'run|act') { 'ACTIVE' } elseif ($sb.st -match 'fail|stuck') { 'STUCK' } else { $sb.st }))'>$(& $e $sb.st)</span>" })</span>$(& $cl $sb.n $sbH ([bool]$sb.sp.hrs))$(& $vcol $sb.sp (Get-KitSplitTip $sb.sp $sb.n) $null)</div>" })
-    "<div class='rgg cl' data-g='rr-$(& $e $it.id)' data-oc='$(& $e $it.oc)' data-fk='d$($it.s.ToString('yyyy-MM-dd'))'><div class='gk rgh rr f'><span class=gn title='$(& $e "$($it.label) · $($it.run) · $($it.id)$(if ($it.mandate) { "`n$($it.mandate)" })")'><button type=button class=rtg aria-expanded=false>$(& $e $it.label)</button><span class='chip k-$(& $e $it.kind)'>$(& $e $it.kind)</span>$(if ($it.live) { "<span class='chip s-act'>running</span>" } elseif ($it.state -eq 'limit') { "<span class='chip s-oth'>stopped (usage limit)</span>" } elseif ($it.state -in 'paused', 'stale') { "<span class='chip s-oth' title='$(& $e "last write $(try { ([datetime]$it.lastAt).ToString('MM-dd HH:mm') } catch { '?' })")'>$(if ($it.state -eq 'paused') { 'paused' } else { 'stale · no end record' })</span>" })$(if ($pg) { "<a class=rk href='supervise-runs/$([Uri]::EscapeDataString($it.id)).html' data-dw='$(& $e "Run $($it.label)")'>steps</a>" })$(if ($it.live) { "<small title='$($it.s.ToString('yyyy-MM-dd HH:mm'))'>started $($it.s.ToString($(if ($it.s.Date -eq $at.Date) { 'HH:mm' } else { 'MM-dd HH:mm' }))) · $(@($it.subs | Where-Object live).Count) agents</small>" })</span>" +
-    "$(& $cl $it.label (& $hrs $rsp $H0 $it.sp.hrs) ([bool]$it.sp.hrs))$(& $vcol $it.sp (Get-KitSplitTip $it.sp $it.label) $it.wall $it.s)</div>$($subH -join '')</div>" }
+    "<div class='rgg cl' data-g='rr-$(& $e $it.id)' data-oc='$(& $e $it.oc)' data-fk='d$($it.s.ToString('yyyy-MM-dd'))'><div class='gk rgh rr f'><span class=gn title='$(& $e "$($it.label) · $($it.run) · $($it.id)$(if ($it.mandate) { "`n$($it.mandate)" })")'>$(if (-not $end) { "<button type=button class=rtg aria-expanded=false>$(& $e $it.label)</button>" } elseif ($pg) { "<a class=rk href='supervise-runs/$([Uri]::EscapeDataString($it.id)).html' data-dw='$(& $e "Run $($it.label)")'>$(& $e $it.label)</a>" } else { & $e $it.label })<span class='chip k-$(& $e $it.kind)'>$(& $e $it.kind)</span>$(if ($it.live) { "<span class='chip s-act'>running</span>" } elseif ($it.state -eq 'limit') { "<span class='chip s-oth'>stopped (usage limit)</span>" } elseif ($it.state -in 'paused', 'stale') { "<span class='chip s-oth' title='$(& $e "last write $(try { ([datetime]$it.lastAt).ToString('MM-dd HH:mm') } catch { '?' })")'>$(if ($it.state -eq 'paused') { 'paused' } else { 'stale · no end record' })</span>" })$(if ($pg -and -not $end) { "<a class=rk href='supervise-runs/$([Uri]::EscapeDataString($it.id)).html' data-dw='$(& $e "Run $($it.label)")'>steps</a>" })$(if ($it.live) { "<small title='$($it.s.ToString('yyyy-MM-dd HH:mm'))'>started $($it.s.ToString($(if ($it.s.Date -eq $at.Date) { 'HH:mm' } else { 'MM-dd HH:mm' }))) · $(@($it.subs | Where-Object live).Count) agents</small>" })</span>" +
+    "$(if ($end) { '<span class=gs0 aria-hidden=true></span>' } else { & $cl $it.label (& $hrs $rsp $H0 $it.sp.hrs) ([bool]$it.sp.hrs) })$(& $vcol $it.sp (Get-KitSplitTip $it.sp $it.label) $it.wall $it.s)</div>$($subH -join '')</div>" }
   $head = { param([datetime]$H0, [switch]$Clock) "<div class='gk gh'><span class=gn>run · agent · hour</span><span class='gs0 hrs' aria-hidden=true>$(Format-KitHourHead $H0 -Clock:$Clock)</span><span class='gc cxc'><small>context peak</small></span><span class=gc><small>tokens · cost</small></span><span class=gc><small>time</small></span></div>" }
   # an ended run's row: rendered once per hour (76 rows cost 3.4 s a sweep), kept in cache/runs-rows.json while shown
   $rcf = Join-Path (Get-KitPath cache -Create) 'runs-rows.json'; $rcOld = if ([IO.File]::Exists($rcf)) { try { [IO.File]::ReadAllText($rcf) | ConvertFrom-Json -AsHashtable } catch { $null } }; if (-not $rcOld) { $rcOld = @{} }
   $rcNew = @{}; $rcVer = "$runRow|$vcol|$spOf|$tOf|$when|$hrs|$stCls|" + (@('Format-KitHeatCells', 'Format-KitHourHead', 'Get-KitAgentLabel', 'Format-KitContextCell', 'Get-KitContextTip', 'Format-KitSplitCell', 'Get-KitSplitTotal', 'Get-KitSplitTip', 'Get-KitSplitParts', 'Format-KitSplitNum', 'Get-KitHeatShade', 'Format-KitCompactNum', 'Format-KitHeatNum') | ForEach-Object { (Get-Command $_).Definition }) -join '|'
   $rowOf = { param($it, [datetime]$H0, [int]$NowAt) $rk = Get-KitHash "$rcVer|$($H0.ToString('o'))|$NowAt|$("$($it.id)" -in @($Pages))|$(if (-not $it.sp) { $UsageAt })|$($it | ConvertTo-Json -Depth 6 -Compress)"
-    $rcNew[$rk] = if ($rcOld.ContainsKey($rk)) { $rcOld[$rk] } else { & $runRow $it $H0 $NowAt }; $rcNew[$rk] }
+    $rcNew[$rk] = if ($rcOld.ContainsKey($rk)) { $rcOld[$rk] } else { & $runRow $it $H0 $NowAt $null $true }; $rcNew[$rk] }
   # two equal labels in one group (live, or one day): each gets its run's counter (owner 2026-11-24: a number only on a collision)
   foreach ($cg in @($items | Group-Object { "$($_.label)|$(if ($_.live) { 'live' } else { $_.e.ToString('yyyy-MM-dd') })" } | Where-Object Count -gt 1)) { foreach ($ci in $cg.Group) { if ("$($ci.run)" -match '-(\d+)$') { $ci.label = "$($ci.label) #$([int]$Matches[1])" } } }
   $liveR = @($items | Where-Object live | Sort-Object s -Descending); $hL = $at.Date.AddHours($at.Hour - 23)

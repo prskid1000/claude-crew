@@ -19,7 +19,7 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
     | links [-Task] [-Since 7d] [-Apply]   MRs into the links block (no -Task: backfill, dry run)
     | remove -Task -Mrs [-Reason]   a wrongly attached MR off the task (kept in its removed list; add -Mrs re-attaches)
     | route -From <failed / [Bug] task> -To <task | run> [-Items <check ids>] [-Mrs]   fixed in that wave: its new MRs join, all merged -> promoted
-  supervise [-AutoFix] [-Brief] [-Json] [-Takeover] [-Session] | -Ack '<flag start>' [-Reason]   heartbeat
+  supervise [-AutoFix] [-Brief] [-Json] [-Takeover] [-Session] | -Ack '<flag start>' [-Reason] | -Collect [-Sections runs]   heartbeat; -Collect: the dashboard server's gather (no actions)
   status [-Watch [-Seconds 30]] [-Json] [-Session]   one row per agent / run: ACTIVE WAITING FINISHED STUCK STOPPED, then
     one row per resource: holder, since, last seen, last used (files only)
   release -Agent <id>[,<id>] [-Reason]   every lease of those agents (lanes, env + layers, GPU, builds, tabs), logged in .state/leases.jsonl
@@ -1145,8 +1145,12 @@ function Get-KitLastSweepAt { $h = try { Read-KitText (Join-Path (Get-KitPath ca
   if ($ra) { [datetime]$ra } }
 function Get-KitDiskCoordAt([string]$File) { $cv = try { (Read-KitText $File | ConvertFrom-Json -AsHashtable).coordAt } catch { $null }; if ($cv -is [datetime]) { (Get-KitStamp stored $cv) } else { "$cv" } }
 function Invoke-Supervise {
-param([string]$Session, [switch]$Json, [switch]$AutoFix, [switch]$Brief, [Alias('Resume')][switch]$Takeover, [string]$Ack, [string]$Reason = '')
+param([string]$Session, [switch]$Json, [switch]$AutoFix, [switch]$Brief, [Alias('Resume')][switch]$Takeover, [string]$Ack, [string]$Reason = '', [switch]$Collect, [string]$Sections = '')
 $ErrorActionPreference = 'SilentlyContinue'
+# -Collect (owner 2026-12-03): the dashboard server's gather: collectors + page, no actions; memory pressure: none
+if ($Collect) { $AutoFix = $false; $Takeover = $false
+  if ($env:KIT_COLLECT_PRESSURE -eq '1' -or (Get-GateAvailGB (Get-SysMem)) -lt (Get-KitKeepFreeGB)) { 'SKIP: memory pressure (under the gate floor)'; return }
+  if ($Sections) { Update-KitDashSections @(Split-KitList $Sections); return } }
 if ($Ack) {   # flag hidden 24 h
   if ($Ack.Trim().Length -lt 20 -and -not (Test-KitAckWhole $Ack)) { "supervise -Ack: give the flag's start, 20+ characters, or a short flag's whole text (a short start would hide other problems)"; exit 2 }
   $ackRes = Add-KitFlagAck $Ack $Reason; $ackRes; if ("$ackRes" -like 'REFUSED*') { exit 1 }; return
@@ -1161,7 +1165,7 @@ function Flag($lvl, $what, $action, $cols) { if ($lvl -eq 'WATCH' -and ($fw = Ge
   Set-ActSection $lvl $what; [void]$flags.Add([pscustomobject](@{ level = $lvl; what = $what; action = $action } + $(if ($cols) { $cols } else { @{} }))) }
 function L($s) { [void]$lines.Add($s) }
 $lk = Join-Path (Get-KitPath cache -Create) 'supervise.lock'
-Start-KitSweepMemo; $me = Get-SuperviseOwner $Session; if ($me -ne 'os-timer') { Update-KitCoordinatorBeat }   # sessions only
+Start-KitSweepMemo; $me = if ($Collect) { 'collector' } else { Get-SuperviseOwner $Session }; if (-not $Collect -and $me -ne 'os-timer') { Update-KitCoordinatorBeat }   # sessions only; the collector is none
 $runScope = if ($me -eq 'os-timer') { '' } else { $Session }   # the OS timer names no transcript session: it sees every session's runs (else retro due fired mid-run)
 $script:aside = $null
 Invoke-KitLocked $lk {
@@ -1169,9 +1173,10 @@ Invoke-KitLocked $lk {
   $myHolder = Get-KitHolder   # only a live other process blocks (not a restart or a dead holder)
   $other = $held -and $held.session -ne $me -and -not ($held.holderPid -and $held.holderPid -eq $myHolder.holderPid -and $held.holderStart -eq $myHolder.holderStart) -and (Test-KitHolder $held) -ne $false
   $lsa = Get-KitLastSweepAt; $agoMin = if ($lsa) { ((Get-Date) - $lsa).TotalMinutes } else { 1e9 }; $asideMin = if ($me -eq 'os-timer') { Get-KitOsBeatAsideMinutes } else { (Get-KitBeatMinutes) * 0.5 }
-  if (-not $Takeover -and ($other -or $me -eq 'os-timer') -and $agoMin -lt $asideMin) { $script:aside = "another session's supervisor ran $([int]$agoMin) min ago (session $($held.session)): this heartbeat steps aside (stop it, or -Takeover)"
+  if ($me -eq 'collector') { $asideMin = [double](Get-KitParam 'dashboard.collectSeconds') / 60 }   # a sweep inside the server's interval: nothing to gather
+  if (-not $Takeover -and ($other -or $me -in 'os-timer', 'collector') -and $agoMin -lt $asideMin) { $script:aside = "another session's supervisor ran $([int]$agoMin) min ago (session $($held.session)): this heartbeat steps aside (stop it, or -Takeover)"
     # a session that skips still beats: health OVERDUE reads coordAt
-    if ($me -ne 'os-timer') { try { $sf0 = Get-KitPath supervise-state -Create; $st0 = Read-KitText $sf0 | ConvertFrom-Json -AsHashtable; if ($st0) { $st0.coordAt = (Get-KitStamp); Write-KitAtomic $sf0 ($st0 | ConvertTo-Json -Depth 5) } } catch {} }; return }
+    if ($me -notin 'os-timer', 'collector') { try { $sf0 = Get-KitPath supervise-state -Create; $st0 = Read-KitText $sf0 | ConvertFrom-Json -AsHashtable; if ($st0) { $st0.coordAt = (Get-KitStamp); Write-KitAtomic $sf0 ($st0 | ConvertTo-Json -Depth 5) } } catch {} }; return }
   Write-KitAtomic $lk (([ordered]@{ session = $me; at = (Get-KitStamp); pid = $PID } + $myHolder) | ConvertTo-Json)
 }
 if ($script:aside) { $script:aside; Get-KitAsideFlags $me; if ($Brief) { [Console]::Error.WriteLine("NEXT=$(Get-KitBeatMinutes)"); [Console]::Error.WriteLine("HEARTBEAT_PROMPT=$(Get-KitBeatPrompt)") } else { "NEXT $(Get-KitBeatMinutes) min (another session supervises)" }; return }
@@ -1472,7 +1477,7 @@ $base = [double](Get-KitParam 'supervise.heartbeatMinutes'); $acts = @($flags | 
 $freshActs = @(Add-KitActObs $state $acts $now $actSec @(@($kitSweep.ran.Keys) + $kitSweep.cur | Where-Object { $_ -and $_ -notin $kitSweep.skipped })); $freshFlags = @($flags | Where-Object { $_.level -eq 'ACT' -and (Get-KitFlagKey $_.what) -in $freshActs })
 $next = Get-KitNextBeat $(if ($state.nextBeat) { [double]$state.nextBeat } else { $base }) $base $freshFlags.Count @($freshFlags | Where-Object what -like 'ENV-FIX*').Count ([bool]@($flags | Where-Object { $_.level -ne 'INFO' -and $_.what -like 'disk *' }).Count) $fails ($nAct + $wfAgents.Count) ($liveLabels.Count + $nAct) $runTotal
 $state.nextBeat = $next.min; $nextLine = "NEXT $($next.min) min ($($next.why))"
-L (Complete-KitSweep $kitSweep $state); $state.coordAt = if ($me -ne 'os-timer') { (Get-KitStamp stored $now) } elseif ($cd0 = Get-KitDiskCoordAt $stateFile) { $cd0 } elseif ($state.coordAt) { $state.coordAt } else { "$($state.report.at)" }; $state.report = @{ at = (Get-KitStamp stored $now) }; Write-KitAtomic $stateFile ($state | ConvertTo-Json -Depth 5)
+L (Complete-KitSweep $kitSweep $state); $state.coordAt = if ($me -notin 'os-timer', 'collector') { (Get-KitStamp stored $now) } elseif ($cd0 = Get-KitDiskCoordAt $stateFile) { $cd0 } elseif ($state.coordAt) { $state.coordAt } else { "$($state.report.at)" }; $state.report = @{ at = (Get-KitStamp stored $now) }; Write-KitAtomic $stateFile ($state | ConvertTo-Json -Depth 5)
 $report = [pscustomobject]@{ rows = $rows; at = $now; versions = $script:KitTxVersions; mem = $mem; keepFree = $keepFree; resources = @($res); shells = $script:KitShellRows; flags = @($flags); info = $script:ownerInfo }
 $secs = [int]((Get-Date) - $t0).TotalSeconds
 L "sweep: $secs s"   # before the page: its Sweep time tile
