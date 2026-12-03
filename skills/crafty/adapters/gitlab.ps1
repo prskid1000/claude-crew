@@ -106,6 +106,13 @@ Register-KitAdapter 'tracker' 'gitlab' @{
     $p = __TrGlPath "$pr#$($a.parent -replace '^.*#', '')"; $b = ([string](__TrGl 'GET' $p $null).description).TrimEnd()
     if ($b -notmatch "(?m)^- \[[ x]\] $([regex]::Escape($ref))\b") { $null = __TrGl 'PUT' $p @{ description = $b + "`n- [ ] $ref" } }; "moved #${n} under $($a.parent)" }
   'attach' = { param($a) __TrAttachText $a }
+  # an inline upload (task-items.ps1 Save-TrackerImages; descriptions keep /uploads/<secret>/<file> relative): the project uploads
+  # API (docs.gitlab.com/api/project_markdown_uploads) with the CLI's token, sent only to the GitLab host. Else a plain GET
+  'image' = { param($a) if ($__trDry) { Write-Host "DRYRUN: GET $($a.url)"; return @{ why = 'dry run' } }
+    if ($a.url -notmatch '(?:^|/)uploads/(?<s>[0-9a-f]{32})/(?<f>[^/?#]+)') { return (Get-TrackerImageFile $a.url $a.file) }
+    $up = "$($Matches.s)/$($Matches.f)"; __GlEnv; $gh = if ($env:GITLAB_HOST) { ([uri]$(if ($env:GITLAB_HOST -match '://') { $env:GITLAB_HOST } else { "https://$env:GITLAB_HOST" })).Host } else { 'gitlab.com' }
+    $tk = if ($env:GITLAB_TOKEN) { $env:GITLAB_TOKEN } else { "$((Invoke-KitExe glab @('config', 'get', 'token', '--host', $gh) (Get-KitNetTimeout)).out)".Trim() }   # never printed
+    Get-TrackerImageFile "https://$gh/api/v4/projects/$([uri]::EscapeDataString((__TrRef $a.id)[0]))/uploads/$up" $a.file $(if ($tk) { @{ 'PRIVATE-TOKEN' = $tk } } else { @{} }) "^$([regex]::Escape($gh))$" }
   'list' = { param($a)
     $q = if (__TrIsClosed $a.status) { 'state=closed' } else { "state=opened&labels=$([uri]::EscapeDataString("$__trLp$($a.status)"))" }
     @(__TrGl 'GET' "projects/$([uri]::EscapeDataString((__TrRepoOf $a.list)))/issues?$q&per_page=100" $null) | Where-Object { $_ -and $_.iid } | ForEach-Object { __TrRow "$($_.iid)" ([string]$_.title) $a.status @($_.assignees | ForEach-Object { __TrWho $_.id $_.username }) }

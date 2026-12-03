@@ -225,7 +225,7 @@ function Get-KitSuperviseFlagsLocalEnv([switch]$AutoFix) {
   $mpMax = [int](Get-KitParam 'localEnv.pressureStopsPerHour')
   if ($mpMax -gt 0) {
     $mpN = @(Read-KitLog env $now.AddHours(-1) | Where-Object { $_.event -eq 'stop' -and "$($_.why)" -match 'memory pressure' }).Count
-    $mpLive = @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { "$($_.status)" -ne 'left' -and "$($_.type)" -in 'devy', 'checky' -and $_.beat -and [datetime]$_.beat -gt $now.AddMinutes(-30) }).Count
+    $mpLive = @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { "$($_.status)" -ne 'left' -and "$($_.type)" -in 'devy', 'checky' -and $_.beat -and [datetime]$_.beat -gt $now.AddMinutes(-[double](Get-KitParam 'idle.beatMinutes')) }).Count
     if ($mpN -ge $mpMax) { & $watch "MEMORY PRESSURE: $mpN lane service stop(s) under memory pressure in 60 min (localEnv.pressureStopsPerHour $mpMax), $mpLive devy / checky agent(s) live" "Start no new run, agent or lane until it clears (agent cap now: $([math]::Max(1, $mpLive - 1))); free RAM: & $($KitCmd.orch) cleanup" }
   }
   # no large writes (owner, 2026-11-18): a schema on an env's DB grown past data.maxRows / data.maxMB since its baseline (first

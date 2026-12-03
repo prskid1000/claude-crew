@@ -2,6 +2,9 @@
 
 Copy a section, fill `<...>`; which step fills which: the skill's Files index.
 
+**Agent preamble** (every crew agent, every step; AGENTS.md "Base tools first"): search with Grep (never `ls | grep`,
+`grep -r`), change with Edit (never `sed -i`), code over 8 lines: Write a file, then run it.
+
 ## Writing standards (every artefact the kit reads or writes)
 Rules: AGENTS.md "Writing"; every limit is a ceiling. `skills/bossy/kitbag.py prose --kind <kind> <file>` measures a text (exit 1 =
 findings); the generators (`devtools.py mr/comment/finish`, `crafty.ps1 wt commit`, `bossy.ps1 bugbrief/decide`,

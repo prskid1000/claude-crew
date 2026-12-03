@@ -6,11 +6,12 @@
       "config": "tracker.type",
       "file": "skills/crafty/adapters/tracker-local.ps1",
       "verbs": "view url status comment comments create describe rename list owner",
-      "caps": "checklist commentEdit commentDelete statuses move attach dependencies labels tagPrune image linkMarkers",
+      "caps": "checklist commentEdit commentDelete statuses move attach dependencies labels tagPrune image images linkMarkers",
       "names": "command none",
       "vendors": "clickup github gitlab jira jira-server linear youtrack azure",
       "fallback": {
         "image": "tracker images: a plain GET of each inline image (public hosts); one the host refuses is listed with its why, never a sign-in page saved",
+        "images": "tracker images: the inline image URLs of the description (Markdown / HTML image tags); only a tracker that keeps inline images as attachment nodes with no URL (Jira ADF / wiki) lists its image attachments",
         "checklist": "an Items block in the description (<!-- kit:<name> -->): a markdown task list, the tool's own checklist form where it has no checklist API (Linear, YouTrack: a checklist lives in the description)",
         "dependencies": "a **Waits on:** line in the description",
         "linkMarkers": "the plain HTML comment markers <!-- kit:<name> -->, hidden where the tool renders HTML comments (GitHub, GitLab, Azure; Linear, YouTrack: Markdown, not proven live); a tool that shows them as text (ClickUp, Jira ADF / wiki) sets caps linkMarkers (zero-width link markers; bossy.ps1 track markers migrates old tasks)",
@@ -23,6 +24,9 @@
         "jira/checklist": "no such feature: https://developer.atlassian.com/platform/framework/adf-builder/reference/nodes/taskList/ ADF taskList is not supported in Jira issue fields (Marketplace apps only); the Items block stands",
         "jira/tagPrune": "no such feature: https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-labels/ labels have no catalogue entity (a GET list only, no delete): a label no issue carries is gone on its own",
         "jira-server/tagPrune": "no such feature: https://docs.atlassian.com/software/jira/docs/api/REST/9.17.0/ Jira Data Center has no label resource to delete: labels live on issues only, an unused one is gone on its own"
+      },
+      "accepted": {
+        "clickup,github,gitlab,linear,youtrack,azure/images": "their descriptions keep each inline image as a Markdown / HTML image URL, which tracker images already reads; the image verb fetches it"
       }
     },
     "git-host": {

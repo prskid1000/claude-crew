@@ -2,7 +2,7 @@
 # Usage: dot-sourced by lib.ps1 from adapters/. Exit codes: none here (its verbs exit through lib.ps1).
 # github: GitHub / GitHub Enterprise as git host (gh), CI (Actions, check runs, commit statuses) and tracker (issues).
 # Dot-sourced by lib.ps1 from skills/crafty/adapters/; uses its shared helpers (__Cli, __Mr, __GhMr, __Files, __Ci*, __Tr*).
-# Sections: L6 gh · L17 tracker · L89 git-host · L128 ci
+# Sections: L6 gh · L17 tracker · L98 git-host · L137 ci
 # ---- gh: host, env, CLI and API calls
 function __GhHost { [string](Get-KitValue 'githubHost' $(if ($script:HostType -eq 'github' -and $KitConf.GitHost -notmatch 'gitlab') { $KitConf.GitHost } else { 'github.com' })) }   # GHE: the origin host
 # gh reads GH_HOST: a GitHub Enterprise origin sets it before the first call
@@ -67,6 +67,15 @@ Register-KitAdapter 'tracker' 'github' @{
     $ref = if ($pr -eq $r) { "#$n" } else { "$r#$n" }; $b = ([string](__TrJson (__GhCli @('issue', 'view', $pn, '-R', $pr, '--json', 'body'))).body).TrimEnd()
     if ($b -notmatch "(?m)^- \[[ x]\] $([regex]::Escape($ref))\b") { $null = __TrGhBody @('issue', 'edit', $pn, '-R', $pr) ($b + "`n- [ ] $ref") }; "moved #${n} under #$pn" }
   'attach' = { param($a) __TrAttachText $a }
+  # an inline image (task-items.ps1 Save-TrackerImages): user-attachments need a login; the issue's rendered body (REST body_html)
+  # names each by a signed, short-lived githubusercontent URL holding the asset id: fetched with no token. Else a plain GET
+  'image' = { param($a) if ($__trDry) { Write-Host "DRYRUN: GET $($a.url)"; return @{ why = 'dry run' } }
+    $u = $a.url
+    if ($u -match '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}') { $aid = $Matches[0]; $r, $n = __TrRef $a.id
+      if ($script:__ghBodyHtml.id -ne $a.id) { $script:__ghBodyHtml = @{ id = $a.id; html = "$(__GhCli @('api', "repos/$r/issues/$n", '-H', 'Accept: application/vnd.github.full+json', '--jq', '.body_html'))" } }   # one call per task
+      $sg = @([regex]::Matches($script:__ghBodyHtml.html, '<img[^>]+src="([^"]+)"') | ForEach-Object { [Net.WebUtility]::HtmlDecode($_.Groups[1].Value) } | Where-Object { $_ -match '^https://[^/]*githubusercontent\.com/' -and $_.Contains($aid) })[0]
+      if ($sg) { $u = $sg } }
+    Get-TrackerImageFile $u $a.file }
   'list' = { param($a)
     $c = @('issue', 'list', '-R', (__TrRepoOf $a.list), '--limit', '200', '--json', 'number,title,assignees')
     $c += if (__TrIsClosed $a.status) { @('--state', 'closed') } else { @('--state', 'open', '--label', "$__trLp$($a.status)") }

@@ -218,7 +218,7 @@ function Resolve-KitOrgRepo {
   foreach ($rn in @(git -C $KitConf.Kit remote 2>$null | Where-Object { $_ })) {
     $u = "$(git -C $KitConf.Kit remote get-url $rn 2>$null)".Trim(); if (-not $u) { continue }
     $cand = ($u -replace '\.git$', '') + '-org.git'
-    if ((Invoke-KitExe git @('ls-remote', '--heads', $cand) -TimeoutSec 20).code -eq 0) { return $cand }
+    if ((Invoke-KitNetExe git @('ls-remote', '--heads', $cand)).code -eq 0) { return $cand }   # net.timeoutSec, learned per CLI (rule-data-driven)
   }
   ''
 }
@@ -273,7 +273,7 @@ function Get-KitSetupLinesOrg([switch]$Undo, [switch]$Clean) {
   $dir = $KitConf.OrgDir; $env:GIT_TERMINAL_PROMPT = '0'
   if (-not (Test-Path -LiteralPath (Join-Path $dir '.git'))) {
     $repo = Resolve-KitOrgRepo; if (-not $repo) { return }   # no org layer: nothing to say (SETUP.md "Org layer")
-    $r = Invoke-KitExe git @('clone', '--quiet', $repo, $dir) -TimeoutSec 120
+    $r = Invoke-KitNetExe git @('clone', '--quiet', $repo, $dir)
     if ($r.code -ne 0) { return "org layer: clone of $repo failed (exit $($r.code); git host login? check its auth status, never log in headlessly): $("$($r.err)".Trim())" }
     if (-not [string](Get-KitSetting 'org.repo' '')) {   # remember it: health then knows a missing clone
       $cf = $KitConf.ConfigFile; $lc = if (Test-Path -LiteralPath $cf) { Read-KitText $cf | ConvertFrom-Json } else { [pscustomobject]@{} }
@@ -282,7 +282,7 @@ function Get-KitSetupLinesOrg([switch]$Undo, [switch]$Clean) {
   } else {
     $ol = Get-KitOrgLayer
     if ($ol.changes) { "org layer: $($ol.changes) uncommitted file(s) in ${dir}: not pulled (commit + push them first)" }
-    else { $r = Invoke-KitExe git @('-C', $dir, 'pull', '--ff-only', '--quiet') -TimeoutSec 60; if ($r.code -ne 0) { "org layer: pull failed (exit $($r.code)): $("$($r.err)".Trim())" } }
+    else { $r = Invoke-KitNetExe git @('-C', $dir, 'pull', '--ff-only', '--quiet'); if ($r.code -ne 0) { "org layer: pull failed (exit $($r.code)): $("$($r.err)".Trim())" } }
   }
   Update-KitOrgRules | Where-Object { $_ } | ForEach-Object { "org layer: $_" }
   Update-KitOrgSkills | ForEach-Object { "org layer: $_" }
