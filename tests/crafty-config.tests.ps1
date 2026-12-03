@@ -143,6 +143,9 @@ git -C $djRepo checkout -q main; 'x' | Set-Content "$djRepo/m2.txt"; Save-GitRep
 & $J @{ repos = @(@{ name = 'dj'; mergeMethod = 'ff' }) } $dkl; $djF = pwsh @np $D wt sync -Dir $djRepo -Mrs '!7' 2>&1 | Out-String; Remove-Item $dkl
 git -C $djRepo checkout -q main; 'x' | Set-Content "$djRepo/m4.txt"; Save-GitRepo $djRepo m4; git -C $djRepo push -q origin main 2>$null; git -C $djRepo checkout -q dj
 & $J @{ steps = @{ policy = @{ precheck = @{ BEHIND = 'block' } } } } $dkl; $djP = pwsh @np $D wt sync -Dir $djRepo -Mrs '!7' 2>&1 | Out-String; Remove-Item $dkl
+git -C $djRepo checkout -q main; 'x' | Set-Content "$djRepo/m5.txt"; Save-GitRepo $djRepo m5; git -C $djRepo push -q origin main 2>$null; git -C $djRepo checkout -q dj
+& $J @{ steps = @{ policy = @{ precheck = @{ BEHIND = 'warn' } } } } $dkl; $djW = pwsh @np $D wt sync -Dir $djRepo -Mrs '!7' 2>&1 | Out-String; Remove-Item $dkl
+Expect "wt sync -Mrs: precheck BEHIND on warn (it reports BEHIND) rebases onto the target head, never 'merge as is' (retro tidy-14; $djW)" ($djW -match 'rebased onto' -and $djW -notmatch 'rebase skipped')
 git -C $djRepo checkout -q main; 'y' | Set-Content "$djRepo/b.txt"; Save-GitRepo $djRepo m3; git -C $djRepo push -q origin main 2>$null; git -C $djRepo checkout -q dj
 $djO = pwsh @np $D wt sync -Dir $djRepo -Mrs '!7' 2>&1 | Out-String; git -C $djRepo rebase --abort 2>$null
 Expect "wt sync -Mrs still rebases: repos[].mergeMethod ff, precheck BEHIND on block, or the target touched a branch file ($djF | $djP | $djO)" ($djF -match 'rebased onto' -and $djP -match 'rebased onto' -and $djP -notmatch 'rebase skipped' -and $djO -match 'REBASE CONFLICT|rebased onto' -and $djO -notmatch 'rebase skipped')

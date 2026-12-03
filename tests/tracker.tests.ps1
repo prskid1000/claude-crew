@@ -151,8 +151,24 @@ foreach ($u in 'https://t1.p.clickup-attachments.com/a.png', 'https://other.exam
 # azure (retro tidy-13 parity: image fallback -> native): wit/attachments with the PAT, only to Azure DevOps hosts
 . $args[2]; $env:AZURE_DEVOPS_EXT_PAT = 'pat'; $global:imH = @()
 foreach ($u in 'https://dev.azure.com/o/p/_apis/wit/attachments/g1?fileName=a.png', 'https://other.example/b.png', 'http://dev.azure.com/o/p/x.png') { $null = Invoke-KitAdapter tracker azure image @{ url = $u; file = 'x' } }; "az:$($global:imH -join ',')"
-'@ @((Lib), (Join-Path $src 'skills/crafty/adapters/tracker-clickup.ps1'), (Join-Path $src 'skills/crafty/adapters/tracker-azure.ps1'))
+# github, gitlab, jira (retro tidy-14 parity: image fallback -> native): the signed body_html URL, the uploads API, attachments + media redirect
+function Invoke-WebRequest { [CmdletBinding()] param($Uri, $Headers, $OutFile, [switch]$PassThru, $MaximumRedirection, [switch]$SkipHttpErrorCheck, $TimeoutSec) $global:imH += "$Uri=$(@($Headers.Keys) -join '+')"
+  if ($Uri -match '/attachment/content/') { [pscustomobject]@{ StatusCode = 303; Headers = @{ 'Content-Type' = ''; Location = 'https://api.media.atlassian.com/file/x/binary?token=t' } } } else { [pscustomobject]@{ StatusCode = 200; Headers = @{ 'Content-Type' = 'image/png' } } } }
+function __GhCli { $global:ghA = $args[0] -join ' '; '<p><img src="https://private-user-images.githubusercontent.com/1/2-25addea2-357a-42c0-a1c8-fba0163382cc.png?jwt=j&amp;k=1" alt="x"></p>' }
+$global:imH = @(); $null = Invoke-KitAdapter tracker github image @{ id = 'o/r#5'; url = 'https://github.com/user-attachments/assets/25addea2-357a-42c0-a1c8-fba0163382cc'; file = 'x' }; "gh:$($global:imH -join ' ; ')|$global:ghA"
+$env:GITLAB_HOST = 'gl.example'; $env:GITLAB_TOKEN = 'gt'; $global:imH = @()
+foreach ($u in '/uploads/0123456789abcdef0123456789abcdef/a.png', 'https://other.example/c.png') { $null = Invoke-KitAdapter tracker gitlab image @{ id = 'g/p#7'; url = $u; file = 'x' } }; "gl:$($global:imH -join ' ; ')"
+. $args[3]; $env:JIRA_BASE_URL = 'https://acme.atlassian.net'; $env:JIRA_EMAIL = 'e'; $env:JIRA_API_TOKEN = 'j'; $global:imH = @()
+function __TrJira { [pscustomobject]@{ fields = [pscustomobject]@{ attachment = @([pscustomobject]@{ mimeType = 'image/png'; content = 'https://acme.atlassian.net/rest/api/3/attachment/content/10001' }, [pscustomobject]@{ mimeType = 'text/plain'; content = 'https://acme.atlassian.net/rest/api/3/attachment/content/10002' }) } } }
+"jl:$(@(Invoke-KitAdapter tracker jira images @{ id = 'K-1' }) -join ',')"
+foreach ($u in 'https://acme.atlassian.net/rest/api/3/attachment/content/10001', 'https://evil.example/x.png') { $null = Invoke-KitAdapter tracker jira image @{ id = 'K-1'; url = $u; file = 'x' } }; "jr:$($global:imH -join ' ; ')"
+'@ @((Lib), (Join-Path $src 'skills/crafty/adapters/tracker-clickup.ps1'), (Join-Path $src 'skills/crafty/adapters/tracker-azure.ps1'), (Join-Path $src 'skills/crafty/adapters/tracker-jira.ps1'))
 Expect "tracker images: a saved image in the task's evidence folder, a sign-in page refused with its why; the ClickUp token goes to ClickUp hosts only, the Azure PAT to Azure DevOps hosts only, never over http ($imT)" ("$imT" -match 'n:2\|ok:True\|no:True' -and "$imT" -match 'tok:t1\.p\.clickup-attachments\.com=True,other\.example=False,t2\.p\.clickup-attachments\.com=False' -and "$imT" -match 'az:dev\.azure\.com=True,other\.example=False,dev\.azure\.com=False')
+Expect "tracker images native on github (signed body_html URL, no token), gitlab (uploads API, token to its host only), jira (image attachments, auth to its host, media redirect without it) ($imT)" (
+  "$imT".Contains('gh:https://private-user-images.githubusercontent.com/1/2-25addea2-357a-42c0-a1c8-fba0163382cc.png?jwt=j&k=1=|api repos/o/r/issues/5') -and
+  "$imT".Contains('gl:https://gl.example/api/v4/projects/g%2Fp/uploads/0123456789abcdef0123456789abcdef/a.png=PRIVATE-TOKEN ; https://other.example/c.png=') -and
+  "$imT".Contains('jl:https://acme.atlassian.net/rest/api/3/attachment/content/10001') -and $imT -notmatch 'jl:.*10002' -and
+  "$imT".Contains('jr:https://acme.atlassian.net/rest/api/3/attachment/content/10001=Authorization ; https://api.media.atlassian.com/file/x/binary?token=t= ; https://evil.example/x.png='))
 Remove-Item Env:KIT_TRACKER_TYPE
 # (cap move) an unknown workflow arg is refused, never dropped (a coordinator's notes reached no tester)
 $ua = foreach ($w in @(@('buildy', "{ brief: 'b', agents: [{ id: 'X1', items: 'A1' }], notes: 'n' }"), @('testy', "{ runDir: 'r', notes: 'n' }"), @('testy', "{ skipClose: 1, driveParent: 'd' }"), @('tidy', "{ notes: 'n' }"))) { Invoke-Js "ua-$($w[0])" "run($($w[1]), _n, _n, _n).catch(_err)" (Join-Path $src "workflows/$($w[0]).js") }

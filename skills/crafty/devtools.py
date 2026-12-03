@@ -29,11 +29,11 @@
  python -X utf8 devtools.py keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L48 config · L104 run · L192 tracker · L382 process · L611 git host · L684 scope · L791 MR · L1017 merge · L1352 docs ·
-  L1593 publish · L2167 render · L2793 spec · L3342 plugins · L3356 selftest · L4114 CLI
+Sections: L48 config · L104 run · L192 tracker · L382 process · L611 git host · L684 scope · L791 MR · L1019 merge · L1354 docs ·
+  L1595 publish · L2169 render · L2795 spec · L3344 plugins · L3358 selftest · L4117 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
-Windows: from PowerShell (python hangs in git-bash). CLIs: shutil.which.
+CLIs: shutil.which.
 """
 import contextlib, difflib, fnmatch, glob, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, zlib
 from datetime import datetime, timezone
@@ -981,8 +981,8 @@ def of_mr(items, url, urls):
 
 
 def followups(findings, url):
-    """Review findings that do not hold the merge -> the MR body's "## Follow-ups" (above the footer), one bullet each; a bullet
-    already there (same file + problem) is kept once. -> the bullets added"""
+    """Non-blocking review findings -> a bullet each under the MR body's "## Follow-ups" (above the footer), a repeat once -> the
+    bullets added"""
     m, r = re.match(r'^\w+://([^/]+)/(.+?)/(?:-/merge_requests|pulls?|pull-requests|pullrequest)/(\d+)', str(url)), _norm_ref(url)
     if m:
         host, proj, iid = host_kind(m.group(1)), m.group(2).replace('/_git/', '/'), m.group(3)
@@ -996,9 +996,11 @@ def followups(findings, url):
     body, key = str(mr.get('description') or mr.get('body') or '').replace('\r\n', '\n'), lambda s: re.sub(r'\W+', ' ', s.split(': ', 1)[-1]).strip().lower()
     sec = re.search(r'(?ms)^## Follow-ups[ \t]*\n(.*?)(?=^## |' + (f'^{re.escape(FOOTER)}|' if FOOTER else '') + r'\Z)', body)
     seen, new = {key(b) for b in re.findall(r'(?m)^- (.+)$', sec.group(1) if sec else '')}, []
-    for f in findings:
-        b = f"{f.get('severity') or 'should-fix'}: `{f.get('file') or '-'}{':' + str(f['line']) if f.get('line') else ''}`: {' '.join(str(f.get('problem') or '').split())[:300]}"
-        if key(b) not in seen:
+    for f in findings:   # revy keys too (retro tidy-14)
+        loc = f"{f['file']}{':' + str(f['line']) if f.get('line') else ''}" if f.get('file') else str(f.get('where') or '-')
+        txt = ' -> '.join(x for x in (' '.join(str(f.get('problem') or f.get('evidence') or '').split()), ' '.join(str(f.get('change') or '').split())) if x)
+        b = f"{f.get('severity') or 'should-fix'}: `{loc}`: {txt[:300]}"
+        if txt and key(b) not in seen:
             seen.add(key(b)); new.append(b)
     if not new:
         return []
@@ -2390,11 +2392,11 @@ USAGE_EXAMPLES = {'evidence': 'python -X utf8 devtools.py evidence "T1 local run
 def cases_cmd(a):
     """cases add <task> <spec.json|JSON> [--replace] · result <task> <id> <PASS|FAIL|...> [<evidence> ...] · round <task> [--fix <sha>] [--bugs <t>]
     [--retest <t>] · render <task> goals|ai|human -> the rendered file's path · show <task>: cases, results, rounds, gaps. Examples (one per verb):
-      python -X utf8 devtools.py cases show T1
-      python -X utf8 devtools.py cases add T1 cases-t1.json
-      python -X utf8 devtools.py cases result T1 A1 PASS A1_resp.json=https://drive.example/file/d/1Ab/view
-      python -X utf8 devtools.py cases round T1 --fix 1a2b3c4 --bugs none
-      python -X utf8 devtools.py cases render T1 ai"""
+      cases show T1
+      cases add T1 cases-t1.json
+      cases result T1 A1 PASS A1_resp.json=https://drive.example/file/d/1Ab/view
+      cases round T1 --fix 1a2b3c4 --bugs none
+      cases render T1 ai"""
     verbs = ('add', 'result', 'round', 'render', 'show')
     if a and a[0] in ('--help', '-h', 'help'):   # 47 of 61 usage errors (2026-11-18..21) were help asks: usage, exit 0
         print(cases_cmd.__doc__)
@@ -3224,14 +3226,14 @@ def spec_trace_gaps(tid):
 def spec_cmd(a):
     """spec write <task|subject> <spec.json> [--subject] [--by <who>] · questions <key> · link <task> <subject> [--ids S1,S2]
     · trace <task> · show <task|subject> · retire <task|subject> --reason <why> · template [feature|bug|subject] · setup
-      python -X utf8 devtools.py spec write T1 spec-t1.json --by briefy-w2      (a task's spec: linked on T1 as its Spec line)
-      python -X utf8 devtools.py spec questions T1 [--kind bug]   (open sections, parts and rule gaps: the interview, one per line; exit 1 when any)
-      python -X utf8 devtools.py spec template bug     (the kind's sections: purpose + questions; no kind: all three)
-      python -X utf8 devtools.py spec setup            (once per machine: pinned mmdc into <runtime>/tools for diagram images)
-      python -X utf8 devtools.py spec write orders-list spec.json --subject     (a standing spec for a module or flow)
-      python -X utf8 devtools.py spec link T1 orders-list --ids S1,S3           (a task builds against a standing spec)
-      python -X utf8 devtools.py spec trace T1         (S-ids no test case cites: exit 1; finish refuses them)
-      python -X utf8 devtools.py spec retire T1 --reason 'superseded by T7'   (doc marked SUPERSEDED, Spec line and links removed)"""
+      spec write T1 spec-t1.json --by briefy-w2      (a task's spec: linked on T1 as its Spec line)
+      spec questions T1 [--kind bug]   (open sections, parts and rule gaps: the interview, one per line; exit 1 when any)
+      spec template bug     (the kind's sections: purpose + questions; no kind: all three)
+      spec setup            (once per machine: pinned mmdc into <runtime>/tools for diagram images)
+      spec write orders-list spec.json --subject     (a standing spec for a module or flow)
+      spec link T1 orders-list --ids S1,S3           (a task builds against a standing spec)
+      spec trace T1         (S-ids no test case cites: exit 1; finish refuses them)
+      spec retire T1 --reason 'superseded by T7'   (doc marked SUPERSEDED, Spec line and links removed)"""
     verbs = ('write', 'questions', 'link', 'trace', 'show', 'retire', 'template', 'setup')
     if a and a[0] == 'setup':
         print(mmdc_setup())
@@ -4038,6 +4040,7 @@ def _publish_selftest(expect, refused):
         expect('followups: per MR, a finding naming /55 is not /5; one naming no MR goes to each', [len(of_mr([{'mr': u55}, {'mr': '-'}], u, [u5, u55])) for u in (u5, u55)] == [1, 2])
         expect('followups: "## Follow-ups" above the footer, a bullet per finding, a repeat (file + problem) once, CRLF too',
                len(n1) == 2 and len(n2) == 1 and n3 == ['nit: `a.ts:3`: z'] and mb['b'].count('## Follow-ups') == 1 and mb['b'].count('- ') == 4 and mb['b'].index('trim y') < mb['b'].index(FOOTER))
+        expect('followups: revy keys where / evidence / change; no text, no bullet', followups([{'where': 'b:9', 'evidence': 'e  f', 'change': 'c'}, {'where': 'c:1'}], u5) == ['should-fix: `b:9`: e f -> c'])
         g.update(remote=saved['remote'], _run=saved['_run'], _host=saved['_host'])
         seen = []
         ADAPTERS['report']['markdown']['evidence'] = lambda a: seen.append(a['folder']) or {'folderId': a['folder'] or 'F1', 'folderLink': 'https://f/F1', 'files': {}}

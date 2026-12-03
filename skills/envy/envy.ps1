@@ -23,8 +23,8 @@ DB parts (docs/reference/adapters.md): db.engine = adapters/db-engines.ps1 (kind
   db.migrations.tool / migrations.tool = crafty/adapters/<tool>.ps1 (kind migration); db.rollback = any tool command, or the tool's
   name for its tag / rollback (only with db.restoreVia tool-then-kit or restore -UseToolRollback).
 Sections: L36 config · L244 state · L291 layer drops · L366 leases · L478 code · L489 migrations ·
-  L492 migration tool (kind migration; crafty/adapters/<tool>.ps1) · L644 shared builds · L764 hooks · L838 marks · L967 seed ·
-  L1034 processes · L1395 daemon · L1877 cleanup · L1949 verbs
+  L492 migration tool (kind migration; crafty/adapters/<tool>.ps1) · L644 shared builds · L764 hooks · L838 marks · L972 seed ·
+  L1039 processes · L1400 daemon · L1882 cleanup · L1954 verbs
 #>
 #Requires -Version 7
 $__envyArgs = @($args); if ($__envyArgs.Count -and "$($__envyArgs[0])" -eq 'localenv') { $__envyArgs = @($__envyArgs | Select-Object -Skip 1) }   # agents repeat the old action word: envy.ps1 localenv mark
@@ -871,6 +871,11 @@ function Test-RestoreScopes([string]$e, [string[]]$schemas) {
 # the env's own DB service (a service it runs on db.port, e.g. a lane's copy); down = nothing writes: marks wait, watchdog rests
 function DbSvc([string]$e) { $p = (Get-EnvCfg $e).db.port; if ($p) { @(EnvServices $e | Where-Object { (Managed $_) -and "$($_.port)" -eq "$p" })[0] } }
 function DbSvcDown([string]$e) { $d = DbSvc $e; [bool]($d -and -not (Test-PortListening ([int]$d.port))) }
+# a local db.port nothing listens on -> the fix line, never the client's raw ERROR 2003 (retros 2026-11-20, tidy-14: 103x)
+function DbPortDown([string]$e) {
+  $dc = (Get-EnvCfg $e).db; if (-not $dc.port -or ($dc.host -and "$($dc.host)" -notin '127.0.0.1', 'localhost', '::1') -or (Test-PortListening ([int]$dc.port))) { return }
+  $ds = DbSvc $e; "[$e] nothing listens on the env DB port $($dc.port) (db.port). Fix: envy.ps1 up -Env $e -Services $(if ($ds) { $ds.name } else { '<db service>' }) (owner), or fix db.port"
+}
 function New-Mark([string]$e, [string]$name, [string]$kind, $repos, [int]$release = -1) {
   if (-not (MarksOn $e)) { return $null }
   $name = ConvertTo-KitSlug $name
@@ -2346,6 +2351,7 @@ switch ($Action) {
     }
   }
   'sql' {   # read-only via db.query (engine preset or env hook); -Query schemaSizes: the engine's query; -Fix: one guarded write (ENV-FIX)
+    if ($sqlDown = DbPortDown $e) { $sqlDown; exit 1 }
     if ($Fix) { Invoke-DbSqlFix $e $Query $Agent; return }   # adapters/db-presets.ps1
     if ($Query -eq 'schemaSizes' -and (Get-DbEngine $e).sizes -is [scriptblock]) { & (Get-DbEngine $e).sizes @{ e = $e }; return }
     if ($Query -eq 'schemaSizes') { $Query = (Get-DbEngine $e).schemaSizes; if (-not $Query) { throw "engine $(Get-DbEngineName $e): no schemaSizes query (adapters/db-engines.ps1)" } }
@@ -2356,9 +2362,7 @@ switch ($Action) {
     if (-not (Get-Command Get-DbTempUse -ErrorAction SilentlyContinue) -or -not (Get-Command Test-DbTempUse -ErrorAction SilentlyContinue) -or -not (Test-DbTempUse $e)) { throw "[$e] dbtemp needs an engine with tempSql (adapters/db-engines.ps1)" }
     # storage.db.use polls a resting lane DB every tick (11 refused errors): no connections, no temp
     if (DbSvcDown $e) { "[$e] dbtemp: $((DbSvc $e).name) rests (starts with a lease): no temp"; return }
-    # a DB port no managed service owns (base server, a stale port): a hint, never the client's raw ERROR 2003 (retro 2026-11-20, 3x)
-    $dtCfg = (Get-EnvCfg $e).db; $dtLocal = -not $dtCfg.host -or "$($dtCfg.host)" -in '127.0.0.1', 'localhost', '::1'   # a remote db.host: the probe sees only this machine
-    $dtPort = $dtCfg.port; if ($dtLocal -and $dtPort -and -not (Test-PortListening ([int]$dtPort))) { "[$e] dbtemp: nothing listens on the env DB port $dtPort (db.port): no temp. Start that MySQL (envy.ps1 status -Env $e names the services; up -Services <db> as owner) or fix db.port"; return }
+    if ($dtDown = DbPortDown $e) { "$dtDown; dbtemp: no temp"; return }
     if ($Kill) { Stop-DbConn $e $Kill; Event $e 'db-kill' @{ id = $Kill; by = $Agent }; "[$e] db connection $Kill killed"; return }
     foreach ($q in @(Get-DbTempUse $e)) { '{0} {1} {2} {3}' -f $q.id, $q.gb.ToString([Globalization.CultureInfo]::InvariantCulture), $q.secs, (Protect-KitText $q.query) }
   }

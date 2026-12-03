@@ -128,11 +128,11 @@ function Resolve-WtRepo($rr) {
   (Resolve-Path $rr).Path
 }
 # wt sync -Mrs (before a merge): the target touched none of this branch's files -> no rebase, no push, no 2nd CI run (rechy-5: 2
-# pipelines per MR); repos[].mergeMethod ff needs the rebase, steps.policy.precheck.BEHIND block too (a devy merged an MR precheck
-# called BEHIND after this said "merge as is", 2026-12-02). The skip line, else nothing
+# pipelines per MR); repos[].mergeMethod ff needs the rebase; steps.policy.precheck.BEHIND on (block or warn) checks the target head,
+# as precheck does (it said BEHIND after this said "merge as is": 2026-12-02 on block, retro tidy-14 on warn). The skip line, else nothing
 function Get-WtSyncSkip([string]$Dir, [string]$t) {
   $theirs = @(git -C $Dir diff --name-only "HEAD...origin/$t"); $mine = @(git -C $Dir diff --name-only "origin/$t...HEAD")
-  if ($LASTEXITCODE -or -not $theirs.Count -or (Get-KitStep 'steps.policy.precheck.BEHIND') -eq 'block' -or "$(Get-RepoConf (("$(git -C $Dir remote get-url origin)".Trim() -replace '\.git$' -split '[/:\\]')[-1]) 'mergeMethod' '')" -eq 'ff' -or @($theirs | Where-Object { $_ -in $mine }).Count) { return }
+  if ($LASTEXITCODE -or -not $theirs.Count -or (Get-KitStep 'steps.policy.precheck.BEHIND') -ne 'off' -or "$(Get-RepoConf (("$(git -C $Dir remote get-url origin)".Trim() -replace '\.git$' -split '[/:\\]')[-1]) 'mergeMethod' '')" -eq 'ff' -or @($theirs | Where-Object { $_ -in $mine }).Count) { return }
   "rebase skipped: origin/$t changed $($theirs.Count) file(s), none of this branch's: merge as is"
 }
 function Get-WtRepoConf($rp) {

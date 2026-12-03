@@ -71,8 +71,9 @@ function __TrWiki([string]$Text) {
 }
 function __TrJDoc([string]$t) { if ($__trType -eq 'jira') { __TrAdf $t } else { __TrWiki $t } }   # Markdown marks would show as typed
 # ---- tracker: REST calls and the jira / jira-server verbs
+function __TrJiraAuth { if ($__trType -ne 'jira' -and $env:JIRA_TOKEN) { Get-KitAuth JIRA_TOKEN } elseif ($env:JIRA_EMAIL -and $env:JIRA_API_TOKEN) { @{ Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("$($env:JIRA_EMAIL):$($env:JIRA_API_TOKEN)")) } } else { @{} } }
 function __TrJira([string]$Method, [string]$Path, $Body, [string]$FilePath) {
-  $h = if ($__trType -ne 'jira' -and $env:JIRA_TOKEN) { Get-KitAuth JIRA_TOKEN } elseif ($env:JIRA_EMAIL -and $env:JIRA_API_TOKEN) { @{ Authorization = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("$($env:JIRA_EMAIL):$($env:JIRA_API_TOKEN)")) } } else { @{} }
+  $h = __TrJiraAuth
   if (-not $__trDry -and -not ($env:JIRA_BASE_URL -and $h.Authorization)) { throw "tracker ($__trType): set JIRA_BASE_URL and JIRA_EMAIL + JIRA_API_TOKEN$(if ($__trType -ne 'jira') { ' (or JIRA_TOKEN)' })" }
   $h.Accept = 'application/json'; if ($FilePath) { $h['X-Atlassian-Token'] = 'no-check' }
   __TrHttp $Method "$(__TrBase JIRA_BASE_URL)/rest/api/$(if ($__trType -eq 'jira') { 3 } else { 2 })/$Path" $Body $h $FilePath
@@ -118,6 +119,12 @@ Register-KitAdapter 'tracker' 'jira' @{
     if ($a.list) { throw "tracker (jira) move: another project ($($a.list)) needs Jira's bulk move (UI or bulk API); -Parent / -NoParent only" }
     $null = __TrJira 'PUT' "issue/$($a.id)" @{ fields = @{ parent = $(if ($a.top) { $null } else { @{ key = $a.parent } }) } }; "moved $($a.id): $(if ($a.top) { 'top-level' } else { "under $($a.parent)" })" }
   'attach' = { param($a) $null = __TrJira 'POST' "issue/$($a.id)/attachments" $null $a.file; "attached $($a.leaf) to $($a.id)"; __TrNote $a }
+  # images (task-items.ps1 Save-TrackerImages): ADF / wiki keep an inline image as a media node, no URL: the issue's image attachments
+  'images' = { param($a) @((__TrJira 'GET' "issue/$($a.id)?fields=attachment" $null).fields.attachment) | Where-Object { "$($_.mimeType)" -like 'image/*' -and $_.content } | ForEach-Object { "$($_.content)" } }
+  # one image: the account's auth only to the JIRA_BASE_URL host; Cloud answers a redirect to its media host (a signed URL), followed without it
+  'image' = { param($a) if ($__trDry) { Write-Host "DRYRUN: GET $($a.url)"; return @{ why = 'dry run' } }
+    $jh = if ($env:JIRA_BASE_URL -match '^https://') { "^$([regex]::Escape(([uri]$env:JIRA_BASE_URL).Host))$" } else { '^$' }
+    Get-TrackerImageFile $a.url $a.file (__TrJiraAuth) $jh '(^|\.)atlassian\.com$' }
   'list' = { param($a)
     $q = [uri]::EscapeDataString("project = `"$($a.list)`" AND status = `"$($a.status)`"")
     $j = __TrJira 'GET' "$(if ($__trType -eq 'jira') { 'search/jql' } else { 'search' })?jql=$q&fields=summary,assignee&maxResults=200" $null
@@ -139,4 +146,4 @@ Register-KitAdapter 'tracker' 'jira' @{
   }
 }
 # adapter:tracker/jira-server: Server / Data Center = jira verbs on REST v2 (JIRA_TOKEN bearer or email + token)
-Register-KitAdapter 'tracker' 'jira-server' @{ 'caps' = @{ linkMarkers = $true }; '*' = { param($a, $v) & $KitAdapters.tracker.jira[$v] $a $v }; 'labels' = { param($a) & $KitAdapters.tracker.jira.labels $a } }   # labels: a cap (tags native)
+Register-KitAdapter 'tracker' 'jira-server' @{ 'caps' = @{ linkMarkers = $true; image = $true; images = $true }; '*' = { param($a, $v) & $KitAdapters.tracker.jira[$v] $a $v }; 'labels' = { param($a) & $KitAdapters.tracker.jira.labels $a } }   # labels: a cap (tags native)
