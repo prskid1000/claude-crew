@@ -15,7 +15,7 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, an Expect citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L24 store · L112 stability · L304 record · L395 audit · L554 policy
+Sections: L24 store · L112 stability · L307 record · L398 audit · L557 policy
 """
 import contextlib, datetime, hashlib, json, os, re, statistics, sys
 import os.path as osp
@@ -146,11 +146,11 @@ def classes(src, w, end):
             cls[st]['s'] = round(cls[st]['s'] + (statistics.fmean(secs) if secs else 0.0), 1)
     return cls
 
-def by_day(by_a, by_c, w, now):
+def by_day(by_a, by_c, w, now, ca=None):
     """Kit health rows (owner 2026-12-03), per local day of the last 7 with a run: runs (kit-tests runs), areas (area runs),
-    min (area minutes), failed (checks that failed), flaky (areas whose tree failed and passed), slow (top 3 areas by minutes),
+    min (area minutes), failed (checks that failed; a failed area without one: one), flaky (areas whose tree failed and passed), slow (top 3 areas by minutes),
     cls (the class table as of the day's end); and the 7 days' totals (failed / flaky: distinct)."""
-    loc = now.astimezone()
+    loc, ca = now.astimezone(), ca or {}
     days = [(loc - datetime.timedelta(days=i)).date() for i in range(6, -1, -1)]
     out, tot = {}, {'runs': 0, 'areas': 0, 'min': 0.0, 'failed': set(), 'flaky': set(), 'sec': {}}
     for dd in days:
@@ -165,11 +165,14 @@ def by_day(by_a, by_c, w, now):
                     sec[a] = sec.get(a, 0) + (s or 0)
                     if tr and (not ok) in seen.get(tr, ()):
                         fl.add(a)
-                if tr:
+                if tr and at >= now - datetime.timedelta(days=7):   # flaky7's window
                     seen.setdefault(tr, set()).add(ok)
         for c, runs in by_c.items():
             if any(on(at) and not ok for at, _, ok, _ in runs):
                 fa.add(c)
+        for a, runs in by_a.items():   # a failed area with no failing check (crash, timeout, import rows): one entry
+            if any(on(at) and not ok for at, _, ok, _ in runs) and not any(ca.get(c) == a for c in fa):
+                fa.add(f'area:{a}')
         if not ats:
             continue
         n_area = sum(1 for runs in by_a.values() for x in runs if on(x[0]))
@@ -282,7 +285,7 @@ def stats(kit=None, rows=None, now=None):
                                units=len(m['units']), known=m.get('known', 0), tests=len(m.get('tests') or {}), gap=g)
     out['tier'].sort()
     out['flaky7'] = {k: sorted(v) for k, v in out['flaky7'].items()}
-    out['byDay'], out['week'] = by_day(by_a, by_c, w, now)
+    out['byDay'], out['week'] = by_day(by_a, by_c, w, now, ca)
     out['tierSeconds'] = round(sum(statistics.fmean([x[3] for x in by_a[a] if x[3] is not None] or [0]) for a in out['tier']), 1)
     out['fix'].sort(key=lambda f: (f['kind'] != 'flaky', f['area'], f['check']))
     return out

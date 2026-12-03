@@ -8,8 +8,8 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L15 builds · L59 supervise · L395 shells · L582 page · L1138 release · L1187 lines · L1214 cleanup · L1283 launch ·
-  L1335 pause · L1480 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L15 builds · L59 supervise · L395 shells · L582 page · L1139 release · L1188 lines · L1215 cleanup · L1284 launch ·
+  L1336 pause · L1481 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -749,6 +749,7 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages, [switch]$Parts, [string[
   $brief = { param([string]$t) $s = $t -replace '\([^()]{40,}\)', '(…)' -replace '(?:[A-Za-z]:)?(?:[^\s:()]*[\\/]){2,}([^\s\\/:()]+)', '$1'; $wd = @($s -split '\s+' | Where-Object { $_ }); if ($wd.Count -gt 25) { ($wd[0..24] -join ' ') + ' …' } else { $s } }
   $long = { param([string]$t) if (@($t -split '\s+' | Where-Object { $_ }).Count -le 25) { return & $e $t }; "<details class=lx><summary>$(& $e (& $brief $t))</summary><div class=lf>$(& $e $t)</div></details>" }
   # each block below builds only its own sections (the server's Runs refresh: -Only runs, owner 2026-12-03)
+  $dayKey = { param([int]$back) $at.AddDays(-$back).ToString('yyyy-MM-dd') }   # Machine, Trends and Tuning read it
   if (& $want 'flags') {
   $info = @($flags | Where-Object level -eq 'INFO')
   # flags band (owner 2026-11-19): one table (Format-KitFlagTable), auto-fixes and notes folded in it, the 24 h heatmap behind a toggle; holds below
@@ -768,7 +769,7 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages, [switch]$Parts, [string[
   $UP = if ((& $want 'runs') -or (& $want 'trends')) { Format-KitUsageHtml $st.usage -RunsOnly:(-not (& $want 'trends')) } else { [pscustomobject]@{ pages = $null; dayRows = @() } }
   if ((& $want 'machine') -or (& $want 'trends')) {
   # statistics: the agents-failed day records ('—' = no source)
-  $days = @($st.days | Where-Object { $_ }); $dayKey = { param([int]$back) $at.AddDays(-$back).ToString('yyyy-MM-dd') }
+  $days = @($st.days | Where-Object { $_ })
   $fmt = { param($v) if ($null -eq $v) { '—' } else { & $n1 $v } }
   # stats.now + 7 days of stats.live: a change shows in graphs, never as delta text (owner, 2026-11-14)
   $nw = $st.now; $lv = @($st.live | Where-Object { $_ })
@@ -817,7 +818,7 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages, [switch]$Parts, [string[
     $ktCov = if (($kc = $kt.coverage)) { "coverage: $(& $n1 $kc.pct) % of $([int]$kc.known) functions run by $([int]$kc.tests) checks (map $("$($kc.at)" -replace 'T.*$')) · uncovered changed lines $(if ($kc.gap) { "$([int]$kc.gap.gap) of $([int]$kc.gap.lines) ($(& $n1 $kc.gap.pct) % covered)" } else { 'none recorded' }) · removal proposals: $([int]$kc.redundant) redundant, $([int]$kc.dead) dead code, $([int]$kc.idle) long-stable · time saved $(& $n1 $kt.tierSeconds) s per run, $([int]$kt.checkTier) checks tiered" } else { 'coverage: no map yet (the next wide run builds it; tests.policy.kit)' }
     $hRows += @(@{ n = 'kit tests min'; mk = 'kit-tests-min-day'; sub = "avg $(& $n1 ([double]$ktWk.min / [math]::Max(1, [int]$ktWk.runs))) min per run"; title = "minutes in kit test areas that day (summed per area); 7 d: sum · slowest: $(& $ktSlow $ktWk) · $ktCov · $ktSee"; v = (& $ktD min); t = (& $n1 $ktWk.min); tips = $ktTip },
       @{ n = 'kit tests runs'; mk = 'kit-tests-runs-day'; title = "kit-tests runs that day ($($ktWk.areas) areas run in 7 d); 7 d: sum · $ktSee"; v = (& $ktD runs); t = "$([int]$ktWk.runs)"; tips = $ktTip },
-      @{ n = 'kit tests failed'; mk = 'kit-tests-failed-day'; title = "kit test checks that failed that day; 7 d: distinct checks · $ktSee"; v = (& $ktD failed); t = "$([int]$ktWk.failed)"; cls = 'fh l-act'; tips = $ktTip },
+      @{ n = 'kit tests failed'; mk = 'kit-tests-failed-day'; title = "kit test checks that failed that day (a failed area with none: one); 7 d: distinct · $ktSee"; v = (& $ktD failed); t = "$([int]$ktWk.failed)"; cls = 'fh l-act'; tips = $ktTip },
       @{ n = 'kit tests flaky'; mk = 'kit-tests-flaky-day'; title = "kit test areas whose tree failed and passed that day; 7 d: distinct areas · $ktSee"; v = (& $ktD flaky); t = "$([int]$ktWk.flaky)"; cls = 'fh l-watch'; tips = $ktTip }) }
   $rTot = @(@{ n = 'all branches'; mk = 'branches-day'; title = 'local branches over all repos, the day''s last sample; 7 d: peak'; v = $br; t = (& $p7 $br); cls = 'ws' },
     @{ n = 'all worktrees'; mk = 'worktrees-day'; title = 'worktrees over all repos, the day''s last sample; 7 d: peak'; v = $wt; t = (& $p7 $wt); cls = 'ws' })
