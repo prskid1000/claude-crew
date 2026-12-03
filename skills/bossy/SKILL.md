@@ -52,8 +52,8 @@ Only these dev paths need you (the workflow handles the rest: `workflows/buildy.
 
 ## Steps (you = the coordinator)
 0. `bossy.ps1 learn -Read -Skill bossy`. Project facts: the brief, run.json, memory, the repo's CLAUDE.md. Several coordinators
-   (sessions): each `board join -Type coordinator`; one supervises, the others' heartbeat prints
-   their own runs' flags; pause / resume / recover act on your runs (`-Everyone`: all); a task another run works on is refused.
+   (sessions): one supervises, the others' heartbeat prints their own runs' flags; pause / resume / recover act on your
+   runs (`-Takeover`: all); a task another run works on is refused.
 1. **Scope:** group work by area (disjoint screens / packages per agent), not item count; the local env each repo uses.
    **Whose work:** only `tracker.owner`'s tasks / MRs; others': drop, ack; another's report: read-only triage, ask before
    fixing; new tasks: assignee = asker.
@@ -71,7 +71,7 @@ Only these dev paths need you (the workflow handles the rest: `workflows/buildy.
 ## Events (check this table whenever something happens)
 | # | Event | Action |
 |---|---|---|
-| E1 | Workflow/agent launched or active runs found, and no heartbeat runs | ONE heartbeat, recurring, durable, never one-shot: every 15 min (`supervise.heartbeatMinutes`, learned), prompt = stderr `HEARTBEAT_PROMPT=` word for word. No session: OS timer `bossy.ps1 heartbeat install`; Claude Code: + a Monitor on `decide watch -MaxMinutes 29` (asks -> E4 at once; re-arm on exit) |
+| E1 | Workflow/agent launched or active runs found, no heartbeat runs, no health line `heartbeat held by` | ONE heartbeat, recurring, durable, never one-shot: every 15 min (`supervise.heartbeatMinutes`, learned), prompt = stderr `HEARTBEAT_PROMPT=` word for word. No session: OS timer `bossy.ps1 heartbeat install`; Claude Code: + a Monitor on `decide watch -MaxMinutes 29` (asks -> E4 at once; re-arm on exit) |
 | E2 | supervise prints ACT / WATCH | do the printed action, WATCH too, no ask (stale board rows: cross-check; error spikes: QA 4xx ignore, 5xx / startup / connection act; close finished runs; finish merge-wait, tracker steps; setup-data build failures -> `datay` kind fixture); owner: real decisions only (E4); leave healthy agents alone; answered or false: `supervise -Ack '<flag or cell text>' -Reason '<why>'` (24 h; MRs, error signatures: kept). Seen 2+ rounds or context waste: root fix (`param`, config; script: `kitty`) |
 | E3 | Agents/workflow stopped (crash, limits, restart, power loss), budget handoff, or the owner pauses (power off, offline) | pause: `bossy.ps1 pause -All` (or `-Run <run>`, `-Reason`), then `pause -Status` until "safe to power off"; machine stays on: stop runs (then `board leave -Run <run> -Status stopped`) and heartbeat. Back or after a crash: `bossy.ps1 resume -All` (network first; then `recover`'s `Workflow({ scriptPath, resumeFromRunId, args })`, refused -> its RELAUNCH line (`mode: 'resume'`, per-area `resume` skip list from host + tracker: done steps skipped, all done = no agent); unpublished QA -> `pokey.ps1 finalize` lines); then E1. You stopped it: `launch -Done -RunId <id>` |
 | E4 | DECISION <id> (supervise, decisions, debates) · ENV-FIX <id> (local-env fix for kitty/coordinator; `envFixes`) | deploys.md "Before an ask"; DECISION blocking: the one question-tool call its flag names; FYI: a numbered list (`decide list -Fyi`), owner answers "1 A, 2 B"; then `decide answer -Id <id> -Answer '<choice>'` per id; a debate: its table first; close ask (every subtask closed): `A` closes the parent. ENV-FIX: you or `kitty` (kind env) fix (config, paths, hung train, service starts only from live lease; shared DB data: `datay` kind localdb); fixer answers `decide answer -Id <id> -By kitty -Answer 'done: <what>'`; never ask owner. Item resumes; held after cycles: fix + `pokey.ps1 retest` |

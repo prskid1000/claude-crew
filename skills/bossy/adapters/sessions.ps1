@@ -5,16 +5,17 @@ registry (health registers, each heartbeat beats), run owners for pause / resume
 heartbeat's one owner and its health lines, a stepped-aside session's own flags, task claims, the step-age and instruction handoffs.
 Usage: dot-sourced by bossy.ps1; health runs Register-KitSession and Format-KitSessionsLine (Invoke-KitHooks).
 Exit codes: none (functions only).
-Sections: L10 heartbeat · L29 sessions
+Sections: L10 heartbeat · L30 sessions
 #>
 # ---- heartbeat: the E1 cron call, an overdue coordinator (health)
 # a coordinator beat within one interval = a heartbeat cron fires: never a second CronCreate (owner 2026-11-24: two supervise crons at once)
 function Get-KitBeatArmLine([datetime]$Now = (Get-Date), [switch]$Arm) {   # -Arm: overdue, the CronCreate text always
   $bmin = [double](Get-KitParam 'supervise.heartbeatMinutes')
-  if (($hb = Get-KitBeatHolder)) { return "heartbeat held by live session $($hb.name) ($(if ($hb.beat) { "last beat $(([datetime]$hb.beat).ToString('HH:mm'))" } else { 'no beat yet' })): this session coordinates nothing, so it creates and deletes no heartbeat cron" }
+  if (($hb = Get-KitBeatHolder)) { return "heartbeat held by live session $($hb.name) (last beat $(([datetime]$hb.beat).ToString('HH:mm'))): this session coordinates nothing, so it creates and deletes no heartbeat cron" }
+  $lt = Get-KitBeatHolder -Late; $ltTxt = if ($lt) { "heartbeat held by live session $($lt.name) but $(if ($lt.beat) { "no beat since $(([datetime]$lt.beat).ToString('HH:mm'))" } else { 'no beat yet' }): a backup here (its sweep steps aside when it returns): " }
   $ca = try { [datetime](Read-KitText (Get-KitPath supervise-state) | ConvertFrom-Json).coordAt } catch { $null }
-  if (-not $Arm -and $ca -and ($Now - $ca).TotalMinutes -le $bmin + 2) { return "heartbeat present (last beat $($ca.ToString('HH:mm'))): no CronCreate; CronList shows 2+ heartbeat crons -> CronDelete all but one" }
-  "CronList has no heartbeat -> CronCreate cron '*/$([int]$bmin) * * * *', recurring: true, durable: true, prompt ""$(Get-KitBeatPrompt)"""
+  if (-not $lt -and -not $Arm -and $ca -and ($Now - $ca).TotalMinutes -le $bmin + 2) { return "heartbeat present (last beat $($ca.ToString('HH:mm'))): no CronCreate; CronList shows 2+ heartbeat crons -> CronDelete all but one" }
+  "$($ltTxt)CronList has no heartbeat -> CronCreate cron '*/$([int]$bmin) * * * *', recurring: true, durable: true, prompt ""$(Get-KitBeatPrompt)"""
 }
 # health: the coordinator's beat passed while agents live (coordAt: not the OS timer's)
 function Get-KitBeatOverdue([datetime]$Now = (Get-Date)) {
@@ -57,7 +58,7 @@ function Update-KitCoordinatorBeat { foreach ($e in @(Read-KitJsonFiles (Get-Kit
 # agents it owns come from holders (launch records, board rows), never stored; no SessionStart hook (another tool): the first beat registers
 function Register-KitSession($Hook, [switch]$Beat) { try {
   $me = Get-KitMe; if (-not $me.holderPid) { return }; $dir = Get-KitPath live-sessions -Create; $all = @(Read-KitJsonFiles $dir)
-  $same = @($all | Where-Object { "$($_.holderPid)" -eq "$($me.holderPid)" -and "$($_.holderStart)" -eq "$($me.holderStart)" } | Sort-Object { "$($_.started)" })
+  $same = @($all | Where-Object { "$($_.holderPid)" -eq "$($me.holderPid)" -and (Test-KitPid $_.holderPid $_.holderStart) } | Sort-Object { [datetime]$_.started })   # JSON reads holderStart as a date: compare as times
   $id = "$(if ($Hook.session_id) { $Hook.session_id } elseif ($Beat -and $same.Count) { $same[-1].session } elseif ($env:CLAUDE_CODE_SESSION_ID) { $env:CLAUDE_CODE_SESSION_ID } else { "holder$($me.holderPid)" })"
   foreach ($o in $all) { if (($o.session -ne $id -and $o -in $same) -or (Test-KitHolder $o) -eq $false -or ($null -eq (Test-KitHolder $o) -and -not (Test-KitSessionFresh $o))) { Remove-Item -LiteralPath $o.file -Force -ErrorAction SilentlyContinue } }   # replaced (/clear), gone or expired
   $old = @($all | Where-Object { $_.session -eq $id })[0]; $leaf = ((Split-Path $(if ($Hook.cwd) { "$($Hook.cwd)" } else { Split-Path $KitConf.Kit }) -Leaf) -replace '[^\w]+', '-').ToLower()
@@ -66,13 +67,13 @@ function Register-KitSession($Hook, [switch]$Beat) { try {
   $f = Join-Path $dir "$($id -replace '[^\w.-]', '_').json"; Invoke-KitLocked $f { Write-KitState $f $row } } catch {} }
 # a row without a checkable process lives board.rowHours (learned) after its last sign
 function Test-KitSessionFresh($S) { $t = @($S.beat, $S.seen, $S.started | Where-Object { $_ })[0]; $t -and ((Get-Date) - [datetime]$t).TotalHours -lt [double](Get-KitParam 'board.rowHours') }
-function Get-KitSessionRows { if ($null -eq $script:KitSessRows) { $script:KitSessRows = @(Read-KitJsonFiles (Get-KitPath live-sessions) | Where-Object { $h = Test-KitHolder $_; $h -or ($null -eq $h -and (Test-KitSessionFresh $_)) }) }; $script:KitSessRows }
+function Get-KitSessionRows { if ($null -eq $script:KitSessRows) { $script:KitSessRows = @(Read-KitJsonFiles (Get-KitPath live-sessions) | Where-Object { $h = Test-KitHolder $_; $h -or ($null -eq $h -and (Test-KitSessionFresh $_)) } | Group-Object { "$($_.holderPid)" } | ForEach-Object { @($_.Group | Sort-Object { [datetime]$_.seen })[-1] }) }; $script:KitSessRows }
 # each live session with what it owns now: runs (open launch records, live agents' runs) and agents (board Active rows), by holder
-function Get-KitSessions { if ($null -eq $script:KitSessMemo) { $script:KitSessMemo = @(Get-KitSessionsNow) }; $script:KitSessMemo }
-function Get-KitSessionsNow {
-  $bm =[double](Get-KitParam 'idle.beatMinutes'); $rh = [double](Get-KitParam 'board.rowHours'); $now = Get-Date
-  $bd = @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { $_.status -notin 'left', 'crashed' -and "$($_.type)" -ne 'coordinator' -and $_.holderPid -and $_.beat -and ($now - [datetime]$_.beat).TotalMinutes -lt $bm })
-  $ln = @(Read-KitJsonFiles (Get-KitPath launches) | Where-Object { $_.script -and -not $_.completed -and $_.holderPid -and $_.at -and ($_.paused -or ($now - [datetime]$_.at).TotalHours -lt $rh) })
+function Get-KitSessions([switch]$Full) { if ($null -eq $script:KitSessMemo -or ($Full -and -not $script:KitSessFull)) { $script:KitSessFull = $Full -or @(Get-KitSessionRows).Count -ge 2; $script:KitSessMemo = @(Get-KitSessionsNow -Rows:$script:KitSessFull) }; $script:KitSessMemo }   # one session: no board read (SessionStart budget)
+function Get-KitSessionsNow([switch]$Rows) {
+  $bm = [double](Get-KitParam 'idle.beatMinutes'); $rh = [double](Get-KitParam 'board.rowHours'); $now = Get-Date
+  $bd = @(@(if ($Rows) { Read-KitJsonFiles (Get-KitPath board) '*.json' ($bm / 60) }) | Where-Object { $_.status -notin 'left', 'crashed' -and "$($_.type)" -ne 'coordinator' -and $_.holderPid -and $_.beat -and ($now - [datetime]$_.beat).TotalMinutes -lt $bm })
+  $ln = @(@(if ($Rows) { Read-KitJsonFiles (Get-KitPath launches) }) | Where-Object { $_.script -and -not $_.completed -and $_.holderPid -and $_.at -and ($_.paused -or ($now - [datetime]$_.at).TotalHours -lt $rh) })
   foreach ($s in Get-KitSessionRows) { $hp = "$($s.holderPid)"; $ag = @($bd | Where-Object { "$($_.holderPid)" -eq $hp })
     $rn = @(@($ln | Where-Object { "$($_.holderPid)" -eq $hp } | ForEach-Object { if ($_.run) { "$($_.run)" } else { Get-LaunchRunName $_.args } }) + @($ag | ForEach-Object { "$($_.run)" }) | Where-Object { $_ } | Select-Object -Unique)
     [pscustomobject]@{ session = $s.session; name = $s.name; holderPid = $s.holderPid; started = $s.started; beat = $s.beat; runs = $rn; agents = @($ag.agent | Select-Object -Unique); coordinating = [bool]($rn.Count -or $ag.Count); me = [bool]((Get-KitMe).holderPid -and $hp -eq "$((Get-KitMe).holderPid)") } }
@@ -80,9 +81,10 @@ function Get-KitSessionsNow {
 function Format-KitSessionsLine($S = @(Get-KitSessions)) { $S = @($S | Where-Object { $_ }); if ($S.Count -lt 2) { return }
   "sessions: $($S.Count) live ($(@($S | ForEach-Object { "$($_.name)$(if ($_.me) { ' (this one)' }) $(if ($_.coordinating) { "coordinating $(@($_.runs).Count) runs, $(@($_.agents).Count) agents" } else { 'interactive' })" }) -join '; '))" }
 # the heartbeat's one owner when this session coordinates nothing: the live coordinating session that beat last
-function Get-KitBeatHolder {
+function Get-KitBeatHolder([switch]$Late) {   # -Late: its last beat over 3 intervals ago (cron gone, a stuck turn): a backup cron here
   $ss = @(Get-KitSessions); if (-not @($ss | Where-Object me).Count -or @($ss | Where-Object { $_.me -and $_.coordinating }).Count) { return }
-  @($ss | Where-Object { -not $_.me -and $_.coordinating } | Sort-Object { "$($_.beat)" } -Descending)[0]
+  $h = @($ss | Where-Object { -not $_.me -and $_.coordinating } | Sort-Object { "$($_.beat)" } -Descending)[0]; if (-not $h) { return }
+  $fresh = [bool]($h.beat -and ((Get-Date) - [datetime]$h.beat).TotalMinutes -le 3 * [double](Get-KitParam 'supervise.heartbeatMinutes')); if ($fresh -ne [bool]$Late) { $h }
 }
 # one session supervises (lock); a session that steps aside prints that sweep's flags of its own runs (workflow folders, launch holders)
 function Get-KitAsideFlags([string]$Me) {

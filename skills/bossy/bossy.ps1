@@ -638,7 +638,7 @@ function Set-KitLaunchField([string[]]$Files, [string]$Name, $Value) {
   foreach ($x in @($Files | Where-Object { $_ -and (Test-Path -LiteralPath $_) })) { Invoke-KitLocked $x { $j = Get-Content -LiteralPath $x -Raw | ConvertFrom-Json; if ($null -eq $Value) { $j.PSObject.Members.Remove($Name) } else { $j | Add-Member -Force NoteProperty $Name $Value }; Write-KitState $x $j } }
 }
 # back in seconds, -Status, the finisher: supervise-resources.ps1 "pause"
-function Invoke-Pause { param([string]$Run = '', [switch]$All, [string]$Reason = 'owner pause', [double]$Wait = 10, [switch]$Status, [string]$Finish, [switch]$Everyone, [string]$Kind = 'all') Start-KitPause @PSBoundParameters }
+function Invoke-Pause { param([string]$Run = '', [switch]$All, [string]$Reason = 'owner pause', [double]$Wait = 10, [switch]$Status, [string]$Finish, [Alias('Takeover')][switch]$Everyone, [string]$Kind = 'all') Start-KitPause @PSBoundParameters }
 
 # ---- resume: paused and crashed runs; done steps verified (sha, MR), never redone
 function Test-KitOnline([string]$HostName = $KitConf.GitHost, [int]$Ms = 5000, [int]$Port = [int](Get-KitParam 'net.probePort')) {   # all addresses at once: ConnectAsync(host) hung on dead IPv6
@@ -1161,7 +1161,7 @@ function Flag($lvl, $what, $action, $cols) { if ($lvl -eq 'WATCH' -and ($fw = Ge
   Set-ActSection $lvl $what; [void]$flags.Add([pscustomobject](@{ level = $lvl; what = $what; action = $action } + $(if ($cols) { $cols } else { @{} }))) }
 function L($s) { [void]$lines.Add($s) }
 $lk = Join-Path (Get-KitPath cache -Create) 'supervise.lock'
-Start-KitSweepMemo; $me = Get-SuperviseOwner $Session; Update-KitCoordinatorBeat   # the registry: this session's coordinator row stays live
+Start-KitSweepMemo; $me = Get-SuperviseOwner $Session; if ($me -ne 'os-timer') { Update-KitCoordinatorBeat }   # sessions only
 $runScope = if ($me -eq 'os-timer') { '' } else { $Session }   # the OS timer names no transcript session: it sees every session's runs (else retro due fired mid-run)
 $script:aside = $null
 Invoke-KitLocked $lk {
@@ -1983,7 +1983,7 @@ if (-not $hook -or $hook.source -ne 'compact') {
 }
 if ($py) { $msgs += @(Invoke-KitBackground 'health checks' $KitCmd.orch @('health', '-Checks')) }
 $od = @(Get-KitBeatOverdue); $msgs += $od   # after a compaction too
-if (-not $od.Count -and ($stopped.Count -or @(Read-KitJsonFiles (Get-KitPath board) | Where-Object status -NotIn 'left', 'crashed').Count)) { $msgs += "heartbeat: $(Get-KitBeatArmLine)" }
+if (-not $od.Count -and ($stopped.Count -or @(Read-KitJsonFiles (Get-KitPath board) | Where-Object status -NotIn 'left', 'crashed').Count)) { $al = Get-KitBeatArmLine; $msgs += $(if ($al -like 'heartbeat held*') { $al } else { "heartbeat: $al" }) }
 $msgs += @(Invoke-KitHooks Get-KitOsBeatHealth)   # adapters/os-timer.ps1
 $msgs += @(Invoke-KitHooks Format-KitSessionsLine)
 # runOn spawn rule
