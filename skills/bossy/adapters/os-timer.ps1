@@ -100,6 +100,7 @@ function Set-KitOsBeat([bool]$On, [double]$Minutes) {
 # the task's run: a paused kit skips; supervise in a child (its -Brief exits); no model call anywhere
 function Invoke-KitOsBeatTick {
   $s = Read-KitOsBeat; $s.lastTick = (Get-KitStamp)
+  $null = Start-KitDashServer   # paused or stepped aside too: the dashboard stays served (owner 2026-12-03)
   if ($p = Get-KitActivePause '') { $s.result = "skipped: paused ($($p.reason))" }
   elseif (($last = Get-KitLastSweepAt) -and ($ago = ((Get-Date) - $last).TotalMinutes) -lt (Get-KitOsBeatAsideMinutes)) { $s.result = "stepped aside: last sweep $([int]$ago) min ago, under a beat" }   # no child pwsh
   else {

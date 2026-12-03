@@ -15,8 +15,9 @@ Reference behind the [README](../../README.md).
 <p align="center"><img src="../../assets/dashboard-dark.png" alt="supervisor dashboard, dark theme, sample data" width="900"></p>
 
 Each sweep, the script (no model tokens) rewrites `<runtime>/logs/supervise-report.html` and its `.json` (compact data):
-- header, one row from 1100 px: staleness (amber past 2x NEXT, red past 4x), next sweep, jump links, ACT / WATCH counts, filter
-  (`/`), auto-refresh 60 s (served: only for a newer sweep; Live polls in between, "Local server") and light / dark icon buttons;
+- header, one row from 1100 px: staleness (amber past 2x NEXT, red past 4x), next sweep, a `live` / `as of <sweep time>` chip,
+  jump links, ACT / WATCH counts, filter (`/`), auto-refresh (a file: reload every 60 s; served: each new sweep in place, "Local
+  server") and light / dark icon buttons; each section's header says `as of <sweep time>`;
 
 ## Sections, tables and filter
 Each number appears once, in the order the owner acts on (owner 2026-11-13). Every section and sub-section is a `<details>`
@@ -89,20 +90,23 @@ hidden; tone-coloured text is mixed toward the foreground (WCAG AA in both theme
   panel (owner 2026-11-24).
 
 ## Local server
-`skills/bossy/kitbag_serve.py` (dec-dashboard-2/-3): Python stdlib, 127.0.0.1 only, one per machine. `bossy.ps1 serve` starts it
-(up: prints its URL), `serve status | stop`; every `supervise -AutoFix` sweep starts it when down (`kitbag.py serve ensure`); it
-stops itself after `supervise.serveIdleMinutes` with no request but `/health` (0 = `supervise.heartbeatMinutes`). Each request
-passes the
+`skills/bossy/kitbag_serve.py` (dec-dashboard-2/-3): Python stdlib, 127.0.0.1 only, one per machine (a lock file). The kit keeps
+it up, never the owner (owner 2026-12-03): SessionStart `health`, the OS timer tick (paused or not) and every `supervise -AutoFix`
+sweep start it when down (`Start-KitDashServer`, `kitbag.py serve ensure`); `bossy.ps1 serve [status | stop]` by hand. It stops
+itself after `supervise.serveIdleMinutes` with no request but `/health` (0 = `supervise.heartbeatMinutes`). Every dashboard link
+the kit prints (the `-Brief` `report:` line) is the served URL while it runs, else the file. Each request passes the
 access check (peer 127.0.0.1, Host `127.0.0.1:<port>` or `localhost:<port>`, an Origin must be that origin); a POST that changes
 something carries the page's signed edits doc (`kitbag_settings.py` check_edit_file: token, signature, expiry, replay). Routes:
 `GET /` the dashboard, `GET /<file>` a page or image under the report folder, `GET /health`, `GET /api/live`,
 `POST /api/settings`, `POST /api/sweep`, `POST /stop` (the state key). State: `<runtime>/cache/dash-server.json`; no request log.
-- **Live** (owner 2026-12-02): the served page's Live section polls `GET /api/live` every `dashboard.refreshSeconds` (default 30)
-  while the tab is visible and redraws in place: board agents, open runs, open decisions, QA seats, deploy cursors, read from the
-  state files (cached one interval, no sweep); flags come from the last sweep, with its age. Hidden tab: no polls, so the idle stop
-  runs. **Refresh now** = `POST /api/sweep` (JSON only): one `supervise -Brief` (single-flight; 409 while one runs or the last
-  sweep is < 1 min old). The sweep sections reload (folds and scroll kept) only when a newer sweep exists. Opened as a file: the
-  static last sweep plus "Live off: run bossy.ps1 serve".
+- **Live** (owner 2026-12-03: no separate section): served, the page sends one `GET /api/live` at a time every
+  `dashboard.refreshSeconds` (default 30) while the tab is visible (hidden: none, so the idle stop runs). Live tiles (`data-lv`):
+  agents live (`board_live` = `Get-KitBoardLive`) and QA seats taken (`qa_seats_taken` = `Get-KitQaSeatsTaken`), read from the
+  state files (cached one interval, no file written). Every other section is built by the sweep (process samples, the usage pass,
+  logs: a 20+ s render) and says `as of <sweep time>`: a newer sweep's page is swapped in place (same tab, no navigation; folds,
+  filters, scroll kept; never during a dialog, an edit row or typing). Past the header's stale point (2x NEXT) the page asks for
+  one `POST /api/sweep` (JSON only, at most once per NEXT; the server runs one `supervise -Brief`, single-flight, 409 while one
+  runs or the last is < 1 min old). Opened as a file: the last sweep, a 60 s reload, the chip `as of <sweep time>`.
 - **Add a route:** in `kitbag_serve.py` (or a plugin that imports it through `plugin('serve')`), `@route('GET'|'POST', '/api/<name>')`
   on `def h(req, path, body)` returning `(code, content type, bytes | str | dict)` (a dict is sent as JSON); a POST that changes
   state checks a signed doc as `_settings` does; a test in `tests/supervise-flags.tests.ps1` "dashboard server".

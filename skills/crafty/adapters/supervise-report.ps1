@@ -2,7 +2,7 @@
 # Usage: dot-sourced by lib.ps1 from adapters/ (moved out of lib.ps1 for its token cap). Exit codes: none here.
 # supervise report: bossy.ps1 supervise -Brief tables, flags, acks, anomalies and the report file; the board's Doing · next;
 # the supervise sweep (sections by learned cost, background calls).
-# Sections: L6 supervise report · L172 transcript tails · L240 supervise sweep · L320 status rows
+# Sections: L6 supervise report · L173 transcript tails · L241 supervise sweep · L321 status rows
 # ---- supervise report: -Brief, no LLM step; pure on $d, so fixtures test it
 # a FINISHED row shows for supervise.finishedMinutes after it ended
 function Select-KitBriefRows($Rows, [datetime]$Now) {
@@ -155,7 +155,8 @@ function Show-KitGateInbox([string]$Owner) { if (-not $env:CLAUDE_AGENT -and -no
 function Format-KitSuperviseOut($d, $Shown, [string]$Path) {
   $o = if ($Path) { ([string](Get-KitSetting 'supervise.output' 'html')).Trim().ToLower() } else { 'chat' }; if ($o -notin 'chat', 'both') { $o = 'html' }
   if ($o -ne 'html') { Format-KitReport $Shown }; if ($o -eq 'chat') { return }
-  "report: $(([Uri]$Path).AbsoluteUri) (updated $($d.at.ToString('HH:mm'))) · detail: $(([Uri][IO.Path]::ChangeExtension($Path, '.json')).AbsoluteUri)"
+  $lk = { param([string]$f) if (Get-Command Get-KitDashLink -ErrorAction SilentlyContinue) { Get-KitDashLink $f } else { ([Uri]$f).AbsoluteUri } }   # served URL when the server is up (bossy supervise-resources.ps1)
+  "report: $(& $lk $Path) (updated $($d.at.ToString('HH:mm'))) · detail: $(& $lk ([IO.Path]::ChangeExtension($Path, '.json')))"
   # T8 (coordinator context): at most supervise.briefLines lines: every ACT, then WATCH; past it one WATCH line per kind (+N more: who)
   $ln = { param($f) $c = Get-KitFlagCells $f; "$($f.level) · $(@($c.kind, $c.who, $c.problem | Where-Object { "$_".Trim() } | ForEach-Object { ("$_" -replace '\s+', ' ').Trim() }) -join ' · ')$(if ("$($c.action)".Trim()) { " -> $(("$($c.action)" -replace '\s+', ' ').Trim())" })" }
   $acts = @($d.flags | Where-Object level -eq 'ACT'); $ws = @($d.flags | Where-Object level -eq 'WATCH'); $fx = @($d.flags | Where-Object { $_.level -eq 'INFO' -and "$($_.what)" -like 'auto-fixed:*' } | ForEach-Object { "$($_.what)" -replace '^auto-fixed:\s*' })
