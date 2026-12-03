@@ -179,7 +179,7 @@ function Get-KitSetting($Key, $Default) { if ($Key -eq 'writes.drives') { [pscus
 $drw = @(Get-KitDiskDayRows ($v | ConvertTo-Json -Depth 8 | ConvertFrom-Json) @() @() | Where-Object { "$($_.n)" -match ' written GB$' })
 "drives:$(($drw.n -join ',') -eq 'C: written GB,M2 written GB' -and (@($drw[0].v)[-2..-1] -join ',') -eq '1.5,2.5' -and $null -eq @($drw[1].v)[-2] -and @($drw[1].v)[-1] -eq 4 -and $drw[0].t -eq '4')"
 # the whole machine's today / 7 d = the drives' counters (2.5 + 4 today, + 1.5 the day before), not the process sum a reboot resets
-$vd = Get-KitWriteView $sm $hl $now 1; "drivesview:$($vd.rows[0].day -eq 6.5 -and $vd.rows[0].d7 -eq 8 -and $vd.rows[0].src -eq 'drives' -and $v.rows[0].day -ne 6.5)"
+$vd = Get-KitWriteView $sm $hl $now 1; "drivesview:$($vd.rows[0].day -eq 6.5 -and $vd.rows[0].d7 -eq 8 -and $vd.rows[0].src -eq 'drives' -and $v.rows[0].day -ne 6.5 -and [math]::Abs((@($vd.rows | Where-Object { $_.n -notin 'whole machine', 'kit-owned' }) | ForEach-Object { [double]$_.day } | Measure-Object -Sum).Sum - 6.5) -lt 0.02)"
 # the daily kit write budget: today's kit-owned GB (2.8) at or over writes.kitBudgetGBPerDay -> one ACT with the top writers; under it or 0 -> none
 $bgRx = 'WRITE BUDGET: the kit wrote 2\.8 GB today \(budget writes\.kitBudgetGBPerDay 2 GB.*top: .*build x \(kitty\)'
 $bgt = foreach ($bv in '2', '3', '0') { $env:KIT_PARAM_WRITES_KITBUDGETGBPERDAY = $bv; $bf = @(Get-KitWriteBudgetFlag $v); "$($bf.Count):$($bf.level):$($bf.what -match $bgRx)" }; Remove-Item Env:KIT_PARAM_WRITES_KITBUDGETGBPERDAY
