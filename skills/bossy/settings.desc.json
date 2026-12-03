@@ -8,7 +8,7 @@
   "audit.cleanupTimeoutSec": "Time limit for the cleanup run inside the kit audit; higher = big cleanups can finish, lower = a hung cleanup is cut sooner (s)",
   "audit.probeTimeoutSec": "Time limit for the audit's check of the kit branch on the remote; higher = slow remotes get more time, lower = fails sooner (s)",
   "audit.stepTimeoutSec": "Time limit for one audit step (setup, git fetch, node check); higher = slow steps can finish, lower = a hung step fails sooner (s)",
-  "board.rowHours": "Heartbeat age under which a board agent counts as live and keeps its worktree; higher = stale rows hold longer, lower = released sooner (h)",
+  "board.rowHours": "Heartbeat age under which a board agent, or a live-session row whose process cannot be checked, counts as live; higher = stale rows hold longer, lower = released sooner (h)",
   "board.transcriptRetryMinutes": "Wait before a board beat searches again for an agent's missing transcript (for its spend); higher = fewer searches, lower = found sooner (min)",
   "browsers.chromePolicies": "Browser policies that setup writes into this user's registry for test browsers (e.g. no AI model downloads), grouped by browser policy key (map)",
   "browsers.chromePolicies.*": "Browser policy {entry} (policy key · policy name) that setup writes under HKCU\\Software\\Policies: its number or text value (text)",

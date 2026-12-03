@@ -37,9 +37,9 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   backup-local -Out <file> | restore-local -In <file>   local files + .state in one encrypted zip (usage: adapters/setup-check.ps1 header)
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
-Sections: L45 init · L56 board · L266 budget · L296 launch · L541 recover · L630 pause · L641 resume · L708 program · L736 param ·
-  L742 track · L1138 supervise · L1490 report · L1570 audit · L1630 storage · L1634 bugbrief · L1636 cleanup · L1723 learn ·
-  L1752 decide · L1918 health · L1995 setup
+Sections: L45 init · L56 board · L266 budget · L296 launch · L542 recover · L632 pause · L643 resume · L710 program · L738 param ·
+  L744 track · L1140 supervise · L1492 report · L1572 audit · L1632 storage · L1636 bugbrief · L1638 cleanup · L1725 learn ·
+  L1754 decide · L1920 health · L2001 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -374,10 +374,11 @@ if (-not $List) {
 }
 
 $out = @(foreach ($s in Get-StoppedRuns -Hours $Hours) {
-  if ($s.runId) { "$(if ($s.paused) { 'paused ' })$($s.leaf) $($s.runId) (resumeFromRunId $($s.runId), args $(if ($s.selfFile) { $s.selfFile } else { $s.file }))" }
+  if (($ow = Get-KitRunOwner $s)) { "owned by $ow`: $($s.leaf) run $($s.run) (resume it there)" }
+  elseif ($s.runId) { "$(if ($s.paused) { 'paused ' })$($s.leaf) $($s.runId) (resumeFromRunId $($s.runId), args $(if ($s.selfFile) { $s.selfFile } else { $s.file }))" }
   else { "$(if ($s.paused) { 'paused ' })$($s.leaf) run $($s.run): launched, run id never recorded (bossy.ps1 recover finds it; finished: launch -Done -Run '$($s.run)')" }
 })
-foreach ($q in Get-OrphanQaItems -Hours ([math]::Max($Hours, 48))) { $out += "QA run $($q.run): $($q.codes.Count) item(s) tested, never published ($($q.codes -join ', ')): pokey.ps1 finalize" }
+foreach ($q in Get-OrphanQaItems -Hours ([math]::Max($Hours, 48))) { $out += if ($q.owner) { "owned by $($q.owner): QA run $($q.run) (finalize it there)" } else { "QA run $($q.run): $($q.codes.Count) item(s) tested, never published ($($q.codes -join ', ')): pokey.ps1 finalize" } }
 $out | ForEach-Object { $_ }
 if ($out.Count -and -not $Brief) { 'resume calls, resume briefs, finalize lines: bossy.ps1 recover' }
 exit 0
@@ -540,7 +541,7 @@ function Get-KitAreaState($Ag, [string[]]$Stored = @(), $Wts = @(), $Since = $nu
 }
 # ---- recover: stopped runs; area state from host, tracker, worktrees
 function Invoke-Recover {
-param([string]$RunId, [string[]]$Run = @(), [int]$Hours = 24, [int]$MaxSeconds = 150, [switch]$Everyone)
+param([string]$RunId, [string[]]$Run = @(), [int]$Hours = 24, [int]$MaxSeconds = 150, [Alias('Takeover')][switch]$Everyone)
 $Run = @(Split-KitList $Run)
 if (-not $script:KitDeadline) { $script:KitDeadline = (Get-Date).AddSeconds($MaxSeconds); Invoke-KitHooks Close-KitFinishedRuns }   # resume did both: one budget, one scan
 $runs = @(Get-StoppedRuns -Hours $Hours -All:([bool]($RunId -or $Run.Count)) | Where-Object { (-not $RunId -or $_.runId -eq $RunId) -and (-not $Run.Count -or $_.run -in $Run) })
@@ -620,7 +621,8 @@ foreach ($s in $runs) {
   "  then: bossy.ps1 launch -RunId <new id> ... ; the old one: bossy.ps1 launch -Done -RunId $(if ($s.runId) { $s.runId } else { '<id>' })"
 }
 if (-not $runs.Count) { 'no stopped workflow runs' }
-foreach ($q in Get-OrphanQaItems -Hours $Hours) { "== QA $($q.run): tested, never published: $($q.codes -join ', ')$(if ($q.fails) { " (unverified FAIL in $($q.fails -join ', '): checky first)" })"; foreach ($c in $q.codes) { "  & $($KitCmd.qa) finalize -RunDir '$($q.dir)' -Code $c" } }
+foreach ($q in Get-OrphanQaItems -Hours $Hours) { if ($q.owner -and -not $Everyone) { "== OWNED: QA run $($q.run) belongs to $($q.owner): finalize it there, or -Takeover"; continue }; if ($q.owner) { Write-KitLog leases takeover @{ kind = 'qa-run'; run = $q.run; owner = $q.owner } }
+  "== QA $($q.run): tested, never published: $($q.codes -join ', ')$(if ($q.fails) { " (unverified FAIL in $($q.fails -join ', '): checky first)" })"; foreach ($c in $q.codes) { "  & $($KitCmd.qa) finalize -RunDir '$($q.dir)' -Code $c" } }
 Invoke-KitHooks Get-KitRecoverLines   # env and phone leases with no live holder
 foreach ($b in @(Get-KitHandoffs $Hours)) { "== HANDOFF $($b.agent) ($($b.run)): a fresh $(if ($b.type) { $b.type } else { 'agent' }) with -Agent $($b.agent) -Run $($b.run) continues from $($b.handoffBrief) (a workflow agent: its workflow starts it)" }
 foreach ($l in @(Invoke-KitOutbox -DryRun)) { "== tracker outbox: $l (bossy.ps1 supervise -AutoFix replays it)" }
@@ -654,8 +656,8 @@ function Test-KitStepEvidence($st) {
   [pscustomobject]@{ text = $(if ($e -match '^https?://') { 'link recorded' } else { 'recorded' }) }
 }
 function Invoke-Resume {
-param([string]$Run = '', [switch]$All, [double]$Wait = 0, [int]$Hours = 24, [int]$MaxSeconds = 150, [switch]$Everyone)   # paused runs: any age; crashed: $Hours
-if (-not ($Run -or $All)) { 'usage: bossy.ps1 resume -Run <run> | -All [-Wait <min> for the network] [-Hours 24] [-MaxSeconds 150]'; exit 2 }
+param([string]$Run = '', [switch]$All, [double]$Wait = 0, [int]$Hours = 24, [int]$MaxSeconds = 150, [Alias('Takeover')][switch]$Everyone)   # paused runs: any age; crashed: $Hours
+if (-not ($Run -or $All)) { 'usage: bossy.ps1 resume -Run <run> | -All [-Wait <min> for the network] [-Hours 24] [-MaxSeconds 150] [-Takeover]'; exit 2 }
 $until = (Get-Date).AddMinutes($Wait)
 while (-not (Test-KitOnline)) {
   if ((Get-Date) -ge $until) { "OFFLINE: $($KitConf.GitHost):443 unreachable; resume needs the git host and the tracker. Connect, then run bossy.ps1 resume again (-Wait <min> waits for the network)"; exit 1 }
@@ -1968,18 +1970,22 @@ if (Test-Path (Join-Path $kit '.git')) {
 # workflows die with their session
 $hook = $null
 if ([Console]::IsInputRedirected) { try { $hook = [Console]::In.ReadToEnd() | ConvertFrom-Json } catch {} }
+Invoke-KitHooks Register-KitSession @{ Hook = $hook }   # adapters/sessions.ps1
 if (-not $hook -or $hook.source -ne 'compact') {
   # crash or power loss: a gone process -> crashed
   $crashed = @(Set-KitBoardCrashed); $closed = @(Invoke-KitHooks Close-KitFinishedRuns)   # finished, never closed: off the list
   if ($closed.Count) { $msgs += "closed $($closed.Count) finished run record(s) nobody closed" }
   foreach ($s in @(Get-StoppedRuns -Hours 24 | Where-Object { -not $_.paused })) { foreach ($x in @($s.file, $s.selfFile) | Where-Object { $_ }) { try { Invoke-KitLocked $x { $j = Get-Content -ErrorAction Stop -LiteralPath $x -Raw | ConvertFrom-Json; if (-not $j.crashed) { $j | Add-Member -Force NoteProperty crashed (Get-KitStamp); Write-KitAtomic $x ($j | ConvertTo-Json -Depth 30) } } } catch {} } }
-  $stopped = @(& $KitCmd.orch launch -List -Brief -Hours 24 2>$null)   # resume -All's window
+  $listed = @(& $KitCmd.orch launch -List -Brief -Hours 24 2>$null)   # resume -All's window
+  $owned = @($listed | Where-Object { "$_" -like 'owned by *' }); $stopped = @($listed | Where-Object { "$_" -notlike 'owned by *' })
+  if ($owned.Count) { $msgs += "runs of other live sessions: $($owned.Count) ($($owned -join '; ')): no resume or recover here" }
   if ($stopped.Count) { $msgs += "paused/crashed runs: $($stopped.Count) ($($stopped -join '; '))$(if ($crashed.Count) { "; $($crashed.Count) board agent(s) marked crashed" }). Do: & '$($KitCmd.orch)' resume -All (bossy E3); finished ones: bossy.ps1 launch -Done -RunId <id>." }
 }
 if ($py) { $msgs += @(Invoke-KitBackground 'health checks' $KitCmd.orch @('health', '-Checks')) }
 $od = @(Get-KitBeatOverdue); $msgs += $od   # after a compaction too
 if (-not $od.Count -and ($stopped.Count -or @(Read-KitJsonFiles (Get-KitPath board) | Where-Object status -NotIn 'left', 'crashed').Count)) { $msgs += "heartbeat: $(Get-KitBeatArmLine)" }
 $msgs += @(Invoke-KitHooks Get-KitOsBeatHealth)   # adapters/os-timer.ps1
+$msgs += @(Invoke-KitHooks Format-KitSessionsLine)
 # runOn spawn rule
 if ((Get-Command Get-KitRunOnCounts -ErrorAction SilentlyContinue) -and ($roc = Get-KitRunOnCounts) -and ($roc.local -or $roc.mode -eq 'local')) { $msgs += "local model: $($roc.local) unit(s) local, $($roc.fallbacks) fallback(s) 24 h: per spawn & '$($KitCmd.dev)' local resolve -Unit <type>@<kind>; local -> its launch line (refused: cloud, say so)" }
 if ($rs = Get-KitRepoSweep) { $msgs += "repos ($(([datetime]$rs.at).ToString('MM-dd HH:mm')) sweep): $(@($rs.repos | ForEach-Object { "$($_.repo) $($_.branches) branches · $($_.worktrees) worktrees$(if ($_.removable) { " · $($_.removable) to clean" })$(if ($_.kept) { " · $($_.kept) kept" })" }) -join '; ') (kept = unpushed, open or dirty: bossy.ps1 cleanup -DryRun -Detail)" }

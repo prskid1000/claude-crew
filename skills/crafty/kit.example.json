@@ -225,7 +225,7 @@
   },
   "runtime": {
    "work": "work/", "cache": "cache/", "logs": "logs/", "waves": "work/waves/", "qa-runs": "work/qa-runs/",
-   "board": "work/board/", "briefs": "work/briefs/", "phones": "work/phones/", "wt-slots": "work/wt-slots/", "qa-seats": "work/qa-seats/",
+   "board": "work/board/", "live-sessions": "work/live-sessions/", "briefs": "work/briefs/", "phones": "work/phones/", "wt-slots": "work/wt-slots/", "qa-seats": "work/qa-seats/",
    "launches": "work/launches/", "decisions": "work/decisions/", "disputes": "work/disputes/",
    "deploys": "work/deploys/", "audits": "work/audits/", "docs": "work/docs/", "evidence": "work/evidence/",
    "shots": "work/shots/", "chrome-profiles": "cache/chrome-profiles/", "sessions": "cache/sessions/",

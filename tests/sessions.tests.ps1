@@ -88,6 +88,38 @@ $null = Complete-KitPause $pf 0; $fin = Get-Content $pf -Raw | ConvertFrom-Json;
   $null = Px $O supervise -Brief -Takeover 2>$null; $usageJob = Join-Path (TkPath $k background) 'bossy.ps1-budget-usage.json'
   Expect 'supervise: every sweep starts the usage refresh as a detached job, outside the section budget' (Test-Path -LiteralPath $usageJob)
   Expect-Each $planRes 'sessions: # (plan: launched areas no wave delivered hold promotion, HoldPromotion '''' releases; devyleft: a left devy-<area> row delivers its area; mrread: one MR read per resume; fin: the pause finisher keeps a released run)' @('plan', 'devyleft', 'mrread', 'fin') 8
+  # live sessions (owner 2026-12-03): fp = the other live session (ws-aa); a dead session's row expires; QA runs worked by board rows
+  $lsd = TkPath $k live-sessions -Create; $tp = & $sp; $dh = Start-Process $pwshExe -PassThru @TkHide -ArgumentList '-NoProfile', '-Command', 'exit'; $dh.WaitForExit()
+  & $J (@{ session = 'aaaa1111-0000-4000-8000-000000000000'; name = 'ws-aa'; started = (Get-Date).ToString('o'); seen = (Get-Date).ToString('o'); beat = (Get-Date).ToString('o') } + $fh) (Join-Path $lsd 'aaaa.json')
+  & $J (@{ session = 'dead'; name = 'ws-de'; started = (Get-Date).ToString('o'); seen = (Get-Date).ToString('o'); holderPid = $dh.Id; holderStart = $dh.StartTime.ToUniversalTime().ToString('o') }) (Join-Path $lsd 'dead.json')
+  $qd = TkPath $k qa-runs -Create
+  foreach ($q in @('qa-dir', 'qa-x', $fh), @('qa-mine', 'qa-m', (& $hold $mp)), @('qa-dead', 'qa-d', @{ holderPid = $dh.Id; holderStart = $dh.StartTime.ToUniversalTime().ToString('o') })) {
+    New-Item -ItemType Directory -Force (Join-Path $qd "$($q[0])/A1") | Out-Null; & $J @{ name = $q[1]; title = 't'; runDir = (Join-Path $qd $q[0]); items = @(@{ code = 'A1' }) } (Join-Path $qd "$($q[0])/run.json"); & $J @{ code = 'A1'; checks = @() } (Join-Path $qd "$($q[0])/A1/results.json")
+    & $row "T-$($q[1])" checky $q[1] '' $q[2] }
+  $sessT = @'
+$env:KIT_HOLDER_PID = $args[1]; . $args[0]; $d = Get-KitPath live-sessions
+Register-KitSession ([pscustomobject]@{ session_id = 'bbbb2222-0000-4000-8000-000000000000'; cwd = 'C:/w/My Space' }); $rw = @(Get-ChildItem $d -Filter *.json | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json })
+"reg:$(@($rw | Where-Object name -eq 'my-space-bb').Count -eq 1 -and -not @($rw | Where-Object session -eq 'dead').Count)"
+$ss = @(Get-KitSessions); $a = @($ss | Where-Object name -eq 'ws-aa')[0]; $b = @($ss | Where-Object name -eq 'my-space-bb')[0]
+"own:$($a.coordinating -and @($a.runs) -contains 'qa-x' -and @($a.runs) -contains 'fr' -and @($a.agents) -contains 'T-qa-x' -and $b.me -and -not $b.coordinating)"
+$lineRx = '^sessions: \d+ live \(.*ws-aa coordinating \d+ runs, \d+ agents.*my-space-bb \(this one\) interactive'; $heldRx = '^heartbeat held by live session ws-aa \(last beat \d\d:\d\d\): this session coordinates nothing'
+"line:$((Format-KitSessionsLine) -match $lineRx)"
+"held:$((Get-KitBeatArmLine) -match $heldRx)"
+$pg = Format-KitSuperviseHtml ([pscustomobject]@{ at = (Get-Date).ToString('o'); sessions = @(Get-KitSessions | Select-Object name, me, coordinating, runs, agents, started, beat); stats = @{} }); "page:$($pg -match "id=sec-sessions" -and $pg -match '>ws-aa</td><td[^>]*>coordinating<' -and $pg -match '>my-space-bb \(supervising\)</td><td[^>]*>interactive<')"
+$f = Join-Path $d 'aaaa.json'; $x = Get-Content $f -Raw | ConvertFrom-Json; $x.beat = (Get-Date).AddHours(-1).ToString('o'); $x | ConvertTo-Json | Set-Content $f; $script:KitSessRows = $null; $script:KitSessMemo = $null
+$staleRx = '^heartbeat held by live session \S+ \(last beat \d\d:\d\d\)'; $al = Get-KitBeatArmLine; "stale-beat:$($al -match $staleRx -and $al -notmatch 'CronCreate')"
+$oth = @(Get-ChildItem $d -Filter *.json | Where-Object Name -notlike 'bbbb*'); $oth | ForEach-Object { Move-Item -LiteralPath $_.FullName "$($_.FullName).off" }; $script:KitSessRows = $null; $script:KitSessMemo = $null
+$al = Get-KitBeatArmLine; $oth | ForEach-Object { Move-Item -LiteralPath "$($_.FullName).off" $_.FullName }; "gone:$($al -notmatch 'held by')"
+'@
+  Expect-Each (Invoke-PsTest 'live-sessions' $sessT @($O, $tp.Id)) 'live sessions: # (reg: a SessionStart row named <folder>-<2>, a dead process''s row expired; own: runs and agents by holder; line: health''s sessions line; held / stale-beat: a session coordinating nothing reads the other''s heartbeat, never a CronCreate; gone: its row expired = no holder named)' 'reg', 'own', 'line', 'held', 'page', 'stale-beat', 'gone' 12
+  $null = Px $O pause -Run fr -Everyone -Wait 0; $lsOut = Px $O launch -List -Brief | Out-String; $fpL = "live session ws-aa \(process $($fp.Id)\)"
+  Expect "live sessions: launch -List names another live session's paused run and QA run as owned (no finalize), skips a QA run my agents test, lists a dead session's ($lsOut)" ($lsOut -match "owned by $fpL`: buildy\.js run fr \(resume it there\)" -and $lsOut -match "owned by $fpL`: QA run qa-dir \(finalize it there\)" -and $lsOut -notmatch 'qa-mine' -and $lsOut -match 'QA run qa-dead: 1 item\(s\) tested, never published \(A1\): pokey\.ps1 finalize')
+  $hh = Px $O health | Out-String
+  Expect 'live sessions: health lists another live session''s runs apart, never with resume -All' ($hh -match "runs of other live sessions: 2 \(owned by $fpL" -and $hh -notmatch 'paused/crashed runs: [^|]*(run fr|qa-dir)')
+  $env:KIT_OFFLINE = '0'; $rcO = Px $O recover -Run fr | Out-String; $tk = Px $O resume -Run fr -Takeover -MaxSeconds 5 | Out-String; Remove-Item Env:KIT_OFFLINE
+  $tkLog = @(& { . (Lib); Read-KitLog leases } | Where-Object { $_.event -eq 'takeover' -and $_.run -eq 'fr' })
+  Expect 'live sessions: recover names an owned QA run (no finalize); resume -Takeover relaunches another live session''s run here, logged' ($rcO -match "== OWNED: QA run qa-dir belongs to $fpL" -and $rcO -notmatch "finalize -RunDir '[^']*qa-dir" -and $tk -match "TAKEOVER: run fr of $fpL \(logged\)" -and $tk -notmatch 'OWNED' -and $tkLog.Count)
+  $tp.Kill()
 } finally { $fp.Kill(); $mp.Kill(); Remove-Item Env:KIT_HOLDER_PID }
 # heartbeat reply (owner 2026-11-12): 1-4 action lines, never the supervise stdout (SKILL.md E1 points to HEARTBEAT_PROMPT=)
 $beatRx = 'Get-KitBeatPrompt \{ "Run & .+? supervise -AutoFix -Brief\. (.+?)" \}'

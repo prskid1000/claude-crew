@@ -1,25 +1,25 @@
 # Kit state (`.state/` durable, `.runtime/` disposable)
 Read by kitty, revy (kind kit), task-linked agents (Indexes).
-Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lint`; supervise: BAD = WATCH).
+Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lint`; BAD = supervise WATCH).
 
 ## Rules
 - **One file per key** (task, session, decision, run, publish key); a shared map only with one owning writer.
-- **Writes:** `Write-KitState` / `state_write`: temp file + move, `schemaVersion`, `updated`, `holder`;
+- **Writes:** `Write-KitState` / `state_write`: temp + move, `schemaVersion`, `updated`, `holder`;
   read-modify-write inside `Invoke-KitLocked` / `locked()`. Log lines: kitlog only.
-- **Reads:** `Read-KitState` / `state_read`: `$null` / `None` when missing or broken (never throws); unknown fields kept.
-- **Times:** `Get-KitStamp` / `kit_stamp` (stored UTC ISO ms, shown `yyyy-MM-dd HH:mm`), never in a name; readers accept older forms.
+- **Reads:** `Read-KitState` / `state_read`: `$null` / `None` when missing or broken; unknown fields kept.
+- **Times:** `Get-KitStamp` / `kit_stamp` (UTC ISO ms, shown `yyyy-MM-dd HH:mm`), never in a name; readers accept older forms.
 - **Ids:** stable, file-safe; task = tracker id; names: `kitbag.py naming next name <kind> <topic>` (<= 12 chars, tie -2).
 - **Format:** JSON for scripts, markdown for people.
 - **Change a schema:** bump `v<n>` in its row and the writer; readers accept `n-1`. New file: a `_paths` name + a row.
   Deleting state in use: owner decides.
 - **Lifecycle:** `.runtime` ages out by `_paths.keep`; `.state` trims only Inventory logs
-  (`Invoke-KitLogTrim`), deletes `tracking.json.migrated`.
+  (`Invoke-KitLogTrim`); deletes `tracking.json.migrated`.
 
 ## Indexes
 - `.state/tasks/<id>.json`: `track` (`bossy.ps1 track`: MRs in merge order, mergeAfter, onMerged, done, `removed[]`, `routes[]`), `docs.<kind>` (url,
-  key, type: `devtools.py doc --key <id>:<kind>`), `comments.<kind>` (the comment `tracker comment -Kind` edits), `envRuns[]`
+  key, type: `devtools.py doc --key <id>:<kind>`), `comments.<kind>` (edited by `tracker comment -Kind`), `envRuns[]`
   (env, run, code, pass, fail, notTested, doc: `pokey.ps1 finalize`), `cases` (`devtools.py cases`); `rollup` (`task-rollup.ps1`; a parent: sections, milestones,
-  `parentClosed`, `closedByRollup`, `closeHold`), `itemIds` / `itemsFrom` / `itemsSig` / `itemsFinal` (the Items checklist), `itemsDropped` (`track forget-item`: never written back), `itemsOpenMrs` (open MRs -> ids: a fix round unticks them), `heldNote` (held ids: the parent's line unticked).
+  `parentClosed`, `closedByRollup`, `closeHold`), `itemIds` / `itemsFrom` / `itemsSig` / `itemsFinal` (the Items checklist), `itemsDropped` (`track forget-item`), `itemsOpenMrs` (open MRs -> ids), `heldNote` (held ids, unticked in the parent).
 - `<qa run>/index.json`: `items.<code>` -> tasks, doc, pubKey, pass, fail (`pokey.ps1 finalize`); build run: `waves`.
 
 ## Inventory
@@ -65,6 +65,7 @@ object a line; the last is checked), text; v0 = no schemaVersion yet.
 | `runtimes` | `crafty.ps1 runtime` | `dir v0: leases` | keep |
 | `locks` | `lib.ps1` (`repos[].exclusiveTests`) | `json v0: held waiting` | keep |
 | `board` | `bossy.ps1 board` | `dir v1: agent session run beat status` | 14 d |
+| `live-sessions` | `bossy.ps1 health` | `dir v1: session holderPid` | `board.rowHours` |
 | `launches` | `bossy.ps1 launch`, workflows (`args-*`) | `dir=self-*.json v1: script run args` | 3 d |
 | `agents` | `crafty.ps1 checkpoint` | `dir=*/resume*.json v1: agent run steps` | 7 d |
 | `decisions` | `bossy.ps1 decide` | `dir v2: id status question + kind run agent item options blocking contracts at task mrs answer by answeredAt recommend commit parentId gate source usedAt usedBy supersedes scopeId rationale ask` | 14 d |
