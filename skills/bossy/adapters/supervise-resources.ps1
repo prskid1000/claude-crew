@@ -8,8 +8,8 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L15 builds · L59 supervise · L395 shells · L582 page · L1139 release · L1188 lines · L1215 cleanup · L1284 launch ·
-  L1336 pause · L1481 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L15 builds · L59 supervise · L395 shells · L582 page · L1144 release · L1193 lines · L1220 cleanup · L1289 launch ·
+  L1341 pause · L1486 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -580,21 +580,26 @@ function Get-KitSuperviseGuardShells([switch]$AutoFix) {
 }
 
 # ---- page: report page and -Brief stdout (supervise.output)
-# the dashboard's local server (kitbag_serve.py): its URL when its state names a running process that started before the state
-# (a reused pid after a crash: no), else ''; no request (health stays fast)
-function Get-KitDashUrl { $sf = Join-Path (Get-KitPath cache) 'dash-server.json'; $st = try { Get-Content -LiteralPath $sf -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }
+# the dashboard (owner 2026-12-03): always served on one fixed port, http://127.0.0.1:<dashboard.port>/; no file page
+function Get-KitDashUrl { "http://127.0.0.1:$([int](Get-KitParam 'dashboard.port'))/" }
+# up: the server's state names a running process that started before the state (a reused pid after a crash: no); no request (health
+# stays fast); a code or port change restarts it by itself (kitbag_serve.py stale)
+function Test-KitDashUp { $sf = Join-Path (Get-KitPath cache) 'dash-server.json'; $st = try { Get-Content -LiteralPath $sf -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }
   $sp = if ($st.port -and $st.pid) { Get-Process -Id ([int]$st.pid) -ErrorAction SilentlyContinue }
-  if ($sp -and (-not $st.started -or $sp.StartTime -le ([datetime]$st.started).AddSeconds(5))) { "http://127.0.0.1:$([int]$st.port)/" } else { '' } }
-# a dashboard link: the served page when the server is up, else the file (owner 2026-12-03); $Path: the page or its .json
-function Get-KitDashLink([string]$Path) { $u = Get-KitDashUrl; if ($u) { "$u$(if ($Path -notmatch '\.html$') { Split-Path $Path -Leaf })" } else { ([Uri]$Path).AbsoluteUri } }
-# health and the OS timer tick keep the server up (owner 2026-12-03: the kit's job, never the owner's): up -> 'up'; down -> one detached
-# kitbag.py serve ensure (its lock keeps one server; KIT_SERVE=0: none) -> 'started'
+  [bool]($sp -and (-not $st.started -or $sp.StartTime -le ([datetime]$st.started).AddSeconds(5))) }
+# a dashboard link; $Path: the sweep's .json (served from the report folder), else the page
+function Get-KitDashLink([string]$Path) { "$(Get-KitDashUrl)$(if ($Path -match '\.json$') { Split-Path $Path -Leaf })" }
+# health, the OS timer tick and each -AutoFix sweep keep the server up (owner 2026-12-03: the kit's job, never the owner's): up -> 'up';
+# down -> one detached kitbag.py serve ensure (its lock keeps one server; KIT_SERVE=0: none) -> 'started'
 function Start-KitDashServer([scriptblock]$Spawn = { $pi = [Diagnostics.ProcessStartInfo]::new((Get-Python)); foreach ($x in @('-X', 'utf8', $KitCmd.kitbag, 'serve', 'ensure')) { $pi.ArgumentList.Add($x) }
     if ($KitIsWindows) { $pi.UseShellExecute = $true; $pi.WindowStyle = 'Hidden' } else { $pi.UseShellExecute = $false; $pi.RedirectStandardOutput = $pi.RedirectStandardError = $pi.RedirectStandardInput = $true }; $null = [Diagnostics.Process]::Start($pi) }) {
-  if (Get-KitDashUrl) { return 'up' }; if ($env:KIT_SERVE -eq '0') { return 'off' }
+  if (Test-KitDashUp) { return 'up' }; if ($env:KIT_SERVE -eq '0') { return 'off' }
   try { & $Spawn; 'started' } catch { "not started: $($_.Exception.Message)" } }
 # health (Invoke-KitHooks Get-KitHealthLines*): start the server when down; a line only when it could not
 function Get-KitHealthLinesDash { $r = Start-KitDashServer; if ($r -like 'not started*') { "dashboard server $r" } }
+# the sweep (-AutoFix): the same, as a WATCH
+function Get-KitSuperviseFlagsDash([switch]$AutoFix) { if (-not $AutoFix) { return }; $r = Start-KitDashServer
+  if ($r -like 'not started*') { [pscustomobject]@{ level = 'WATCH'; what = "dashboard server $r"; action = 'Run kitbag.py serve run and fix what it prints.' } } }
 # agents failed a day (null = no calls log): ended board leave -Status failed / blocked / error; closed days from $Prev
 function Get-KitSuperviseDays($Prev, [datetime]$Now, [int]$Days = 7, [datetime]$StatsFrom = [datetime]::MinValue) {   # a day before StatsFrom (Get-KitStatsCutoff): no source
   $today = $Now.ToString('yyyy-MM-dd'); $kept = @{}; $cutDay = $StatsFrom.ToString('yyyy-MM-dd'); foreach ($pd in @($Prev | Where-Object { $_.final -and $null -ne $_.failed -and $null -ne $_.left -and [int]$_.v -ge 2 })) { $kept["$($pd.day)"] = [pscustomobject]@{ day = "$($pd.day)"; final = $true; failed = $pd.failed; left = $pd.left; v = 2 } }   # older records: failed + left kept (a record without left, or counted per call (no v 2): read again once)
@@ -643,7 +648,7 @@ function Get-KitSuperviseNow([string[]]$Lines, [double]$GraceMinutes = 10) {
 # page + .json, written atomically; returns its path; failure: a WATCH and '' (tables print)
 function Write-KitSuperviseHtml($d, [string[]]$Sweep, [string]$Next) { try {
   $rk = @{ ACT = 0; WATCH = 1; INFO = 2 }
-  $p = [IO.Path]::ChangeExtension((Get-KitPath supervise-report -Create), '.html'); $pj = [IO.Path]::ChangeExtension($p, '.json')
+  $pj = [IO.Path]::ChangeExtension((Get-KitPath supervise-report -Create), '.json'); $p = Get-KitDashShell
   $prior = Read-KitDashJson $pj
   $fl =@(@($d.flags) + @($d.info | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ level = 'INFO'; what = $_; action = '' } }) | Sort-Object { $rk["$($_.level)"] })
   $fixedN = @($fl | Where-Object { $_.level -eq 'INFO' -and "$($_.what)" -like 'auto-fixed:*' }).Count
@@ -678,8 +683,8 @@ function Write-KitSuperviseHtml($d, [string[]]$Sweep, [string]$Next) { try {
   $osNext = if (Get-Command Get-KitOsBeatNextSweep -ErrorAction SilentlyContinue) { try { Get-KitStamp stored (Get-KitOsBeatNextSweep $d.at) } catch { $null } }   # adapters/os-timer.ps1
   $j = [pscustomobject]@{ at = (Get-KitStamp stored $d.at); next = $Next; osNext = $osNext; flags = @($fl); agents = @($d.rows); boardLive = $dl.boardLive; mem = $d.mem; resources = @($d.resources); shells = @($d.shells); history = @($History); stats = $stats }
   Write-KitDashJson $pj $j
-  $script:KitDashLast = Write-KitDashFiles $j (Split-Path $p)   # shown lane names (K55); the json keeps ids; changed files only
-  $rpd = Join-Path (Split-Path $p) 'supervise-runs'
+  $script:KitDashLast = Write-KitDashFiles $j (Split-Path $pj)   # shown lane names; the json keeps ids; changed files only
+  $rpd = Join-Path (Split-Path $pj) 'supervise-runs'
   $pub = [string](Get-KitSetting 'supervise.publish' '')   # the bytes never pass through the model
   if ($pub.Trim()) {   # encoded: Windows strips the double quotes of a joined -Command line
     $sp = @{ FilePath = 'pwsh'; ArgumentList = @('-NoProfile', '-NonInteractive', '-ec', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($pub))); ErrorAction = 'Stop' }; if ($KitIsWindows) { $sp.WindowStyle = 'Hidden' }
@@ -687,7 +692,7 @@ function Write-KitSuperviseHtml($d, [string[]]$Sweep, [string]$Next) { try {
   $p
   } catch { $w = [pscustomobject]@{ level = 'WATCH'; what = "supervise page failed: $($_.Exception.Message)"; action = 'Fix adapters/supervise-resources.ps1 Write-KitSuperviseHtml.' }; $d.flags = @($d.flags) + $w; if ($flags -is [Collections.IList]) { [void]$flags.Add($w) }
     # a failed build never leaves the last good page passing for this sweep: a minimal page that says so
-    try { $ep = [IO.Path]::ChangeExtension((Get-KitPath supervise-report -Create), '.html'); Write-KitAtomic $ep "<!doctype html><meta charset=utf-8><title>Supervisor</title><body style='font:14px system-ui;padding:20px'><h1>Supervisor page failed</h1><p>$([Net.WebUtility]::HtmlEncode("$((Get-Date).ToString('yyyy-MM-dd HH:mm')): $($_.Exception.Message)"))</p><p>The sweep's flags and report still ran; the next sweep rebuilds this page.</p>" } catch { }; '' }   # $flags: the supervise verb's list (-Json, plain)
+    try { $ep = Get-KitDashShell; $null = New-Item -ItemType Directory -Force (Split-Path $ep); Write-KitAtomic $ep "<!doctype html><meta charset=utf-8><title>Supervisor</title><body style='font:14px system-ui;padding:20px'><h1>Supervisor page failed</h1><p>$([Net.WebUtility]::HtmlEncode("$((Get-Date).ToString('yyyy-MM-dd HH:mm')): $($_.Exception.Message)"))</p><p>The sweep's flags and report still ran; the next sweep rebuilds this page.</p>" } catch { }; '' }   # $flags: the supervise verb's list (-Json, plain)
 }
 # pure (tests feed a sample); values HtmlEncoded; inline CSS / JS / SVG only: no request leaves the page; $Pages: filled with run id -> run page;
 # -Parts: @{ shell; secs } (Write-KitDashFiles: the shell loads each section's file); -Only: just those sections (the rest left out)
@@ -919,9 +924,9 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages, [switch]$Parts, [string[
     "function ag(m){return m<1?'now':m<60?m+' min':m<1440?Math.floor(m/60)+' h '+m%60+' min':Math.floor(m/1440)+' d'}function u(){var w=Date.now(),m=Math.round((w-t)/6e4),o=Math.round((t-w)/6e4+(+nx.dataset.dn||n));a.textContent='updated '+(m<1?'just now':m<60?m+' min ago':m<2880?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago');a.className='chip '+(m>4*n?'bad':m>2*n?'warn':'ok');" +
     "nx.title='Next sweep '+nx.dataset.due+' ('+(o>0?'in '+ag(o):(same?'waiting for it':'due now')+(o<0?', overdue '+ag(-o):''))+')'+nx.dataset.tail;nx.textContent='next '+nx.dataset.due+(o<0?' (overdue)':'');d.querySelectorAll('.ago').forEach(function(e){e.textContent=ag(Math.max(0,Math.round((w-new Date(e.dataset.t))/6e4)))})}u();setInterval(u,1e4);" +
     "d.getElementById('tt').onclick=function(){var k=r.dataset.theme?r.dataset.theme=='dark':matchMedia('(prefers-color-scheme: dark)').matches;r.dataset.theme=k?'light':'dark';L.setItem('kc-theme',r.dataset.theme)};" +
-    # a file reloads every 60 s; served, Get-KitLiveJs swaps in each new sweep in place (kcAr: auto-refresh on; kcKeep: scroll kept)
-    "var ar=d.getElementById('ar'),on=L.getItem('kc-ar')!=='0',tm,hp=/^https?:/.test(location.protocol);window.kcAr=function(){return on};window.kcKeep=function(){var p={};d.querySelectorAll('details.sec').forEach(function(s){s.querySelectorAll(SC).forEach(function(e,i){if(e.scrollTop||e.scrollLeft)p[s.id+i]=[e.scrollTop,e.scrollLeft]})});S.setItem('kc-sp',JSON.stringify(p));S.setItem('kc-y',scrollY)};" +
-    "function sa(){ar.setAttribute('aria-pressed',on);ar.title=on?(hp?'Auto-refresh on each new sweep':'Auto-refresh every 60 s'):'Auto-refresh off';ar.setAttribute('aria-label',ar.title);clearTimeout(tm);if(on&&!hp)tm=setTimeout(function(){if(d.querySelector('dialog.drw[open],tr.ed')){sa();return}kcKeep();location.reload()},6e4)}ar.onclick=function(){on=!on;L.setItem('kc-ar',on?'1':'0');sa()};sa();" +
+    # Get-KitLiveJs swaps in each new sweep in place (kcAr: auto-refresh on; kcKeep: scroll kept)
+    "var ar=d.getElementById('ar'),on=L.getItem('kc-ar')!=='0';window.kcAr=function(){return on};window.kcKeep=function(){var p={};d.querySelectorAll('details.sec').forEach(function(s){s.querySelectorAll(SC).forEach(function(e,i){if(e.scrollTop||e.scrollLeft)p[s.id+i]=[e.scrollTop,e.scrollLeft]})});S.setItem('kc-sp',JSON.stringify(p));S.setItem('kc-y',scrollY)};" +
+    "function sa(){ar.setAttribute('aria-pressed',on);ar.title=on?'Auto-refresh on each new sweep':'Auto-refresh off';ar.setAttribute('aria-label',ar.title)}ar.onclick=function(){on=!on;L.setItem('kc-ar',on?'1':'0');sa()};sa();" +
     "function jp(k,f){try{return JSON.parse(L.getItem(k))||f}catch(e){return f}}var op=jp('kc-open',{});d.querySelectorAll('details.sec').forEach(function(s){if(s.classList.contains('none')){s.querySelector(':scope>summary').addEventListener('click',function(x){x.preventDefault()});return}if(s.id in op)s.open=op[s.id];s.querySelector(':scope>summary').addEventListener('click',function(){setTimeout(function(){delete s.dataset.fo;var o=jp('kc-open',{});o[s.id]=s.open;try{L.setItem('kc-open',JSON.stringify(o))}catch(e){}})})});" +
     "function xs(o){var m=jp('kc-open',{});d.querySelectorAll('details.sec:not(.none)').forEach(function(s){s.open=o;m[s.id]=o});try{L.setItem('kc-open',JSON.stringify(m))}catch(e){}}[['xa',true],['xc',false]].forEach(function(b){var e=d.getElementById(b[0]);if(e)e.onclick=function(){xs(b[1])}});" +   # owner 2026-12-01: every fold at once, kept   # the owner's own clicks only: a default never pins itself
     "var q=d.getElementById('q'),nm=d.getElementById('nm'),AL=jp('kc-all',[]);function tk(t){var s=t.closest('details'),h=s&&s.querySelector(':scope>summary>:first-child'),r=t.querySelector('tr');return(h?h.textContent:'')+':'+(r?r.textContent:'')}" +   # show all: kept per table
@@ -983,9 +988,9 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages, [switch]$Parts, [string[
     "var sp=JSON.parse(S.getItem('kc-sp')||'{}'),y=S.getItem('kc-y');S.removeItem('kc-sp');S.removeItem('kc-y');d.querySelectorAll('details.sec').forEach(function(s){s.querySelectorAll(SC).forEach(function(e,i){var v=sp[s.id+i];if(v){e.scrollTop=v[0];e.scrollLeft=v[1]}})});ca();if(y)scrollTo(0,+y)})()"   # after collapse + filter: the layout is final
   $title = "Supervisor $($at.ToString('HH:mm'))$(if ($nAct) { " · $nAct ACT" })"
   $brand = "<header class=top><div class=brand>$mark<span>claude-crew</span><small>Supervisor</small></div>"
-  $headSec = "<div class=meta><span id=age class=chip title='Last sweep $($at.ToString('yyyy-MM-dd HH:mm'))' data-at='$($at.ToString('o'))' data-next='$(& $e $nextMin)'></span><span id=nx title='$(& $e $j.next)' data-due='$($at.AddMinutes([double]$dueMin).ToString('HH:mm'))' data-dn='$(& $e $dueMin)' data-tail='$(& $e $nxTail)'>next $($at.AddMinutes([double]$dueMin).ToString('HH:mm'))</span><span id=lvs class=chip data-rs='$([int](Get-KitParam 'dashboard.refreshSeconds'))' title='the last sweep: this page as a file'>as of $($at.ToString('HH:mm'))</span></div><nav class=jl aria-label='Sections'>$((@(@('flags', 'Flags'), @('runs', 'Runs'), @('machine', 'Machine'), @('trends', 'Trends'), @('internals', 'Kit internals')) | ForEach-Object { "<a href='#sec-$($_[0])'>$($_[1])</a>" }) -join '')<span class='chip lv ACT'>$nAct ACT</span><span class='chip lv WATCH'>$nWatch WATCH</span></nav><span id=kc-title hidden>$(& $e $title)</span>$($sxP.keys)"
+  $headSec = "<div class=meta><span id=age class=chip title='Last sweep $($at.ToString('yyyy-MM-dd HH:mm')) (times: UTC$($at.ToString('zzz')))' data-at='$($at.ToString('o'))' data-next='$(& $e $nextMin)'></span><span id=nx title='$(& $e $j.next)' data-due='$($at.AddMinutes([double]$dueMin).ToString('HH:mm'))' data-dn='$(& $e $dueMin)' data-tail='$(& $e $nxTail)'>next $($at.AddMinutes([double]$dueMin).ToString('HH:mm'))</span><span id=lvs class=chip data-rs='$([int](Get-KitParam 'dashboard.refreshSeconds'))' title='the last sweep'>as of $($at.ToString('HH:mm'))</span></div><nav class=jl aria-label='Sections'>$((@(@('flags', 'Flags'), @('runs', 'Runs'), @('machine', 'Machine'), @('trends', 'Trends'), @('internals', 'Kit internals')) | ForEach-Object { "<a href='#sec-$($_[0])'>$($_[1])</a>" }) -join '')<span class='chip lv ACT'>$nAct ACT</span><span class='chip lv WATCH'>$nWatch WATCH</span></nav><span id=kc-title hidden>$(& $e $title)</span>$($sxP.keys)"
   $tbar = "<div class=sp></div>" +
-    "<div class=tb><input id=q type=search placeholder='Filter  ( / )' aria-label='Filter the page'><button id=ar class=ib type=button aria-pressed=true aria-label='Auto-refresh every 60 s' title='Auto-refresh every 60 s'><svg viewBox='0 0 24 24' width=16 height=16 aria-hidden=true><path d='M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4' fill=none stroke=currentColor stroke-width=2 stroke-linecap=round /></svg></button><button id=xa class=ga type=button>Expand all</button><button id=xc class=ga type=button>Collapse all</button><button id=tt class=ib type=button aria-label='Toggle theme' title='Toggle theme'><svg viewBox='0 0 24 24' width=16 height=16 aria-hidden=true><path d='M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z' fill=currentColor /></svg></button></div></header>"
+    "<div class=tb><input id=q type=search placeholder='Filter  ( / )' aria-label='Filter the page'><button id=ar class=ib type=button aria-pressed=true aria-label='Auto-refresh on each new sweep' title='Auto-refresh on each new sweep'><svg viewBox='0 0 24 24' width=16 height=16 aria-hidden=true><path d='M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4' fill=none stroke=currentColor stroke-width=2 stroke-linecap=round /></svg></button><button id=xa class=ga type=button>Expand all</button><button id=xc class=ga type=button>Collapse all</button><button id=tt class=ib type=button aria-label='Toggle theme' title='Toggle theme'><svg viewBox='0 0 24 24' width=16 height=16 aria-hidden=true><path d='M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z' fill=currentColor /></svg></button></div></header>"
   # top to bottom (owner 2026-11-19): flags, runs, resources, shells; Kit internals (folded) = Trends + Tuning
   $nSh = @($j.shells | Where-Object { $_ }).Count
   # Trends (owner 2026-11-19): Delivery + Usage + kit health in one day heatmap, tiles one strip, spend and repos sub-blocks (outcomes.ps1)
@@ -1010,14 +1015,14 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages, [switch]$Parts, [string[
   foreach ($sk in @($secs.Keys)) { $secs[$sk] = ConvertTo-KitLabelCase $secs[$sk] }
   $lay = ConvertTo-KitLabelCase ("$brand<!--kc:head-->$tbar<main class=wrap><!--kc:flags--><!--kc:runs--><!--kc:sessions--><!--kc:machine--><!--kc:shells-->" +
     (& $section 'internals' 'Kit internals' '' '<!--kc:trends--><!--kc:tuning-->' -extra $asOf) +
-    "<p id=nm class=empty hidden>No match.</p><footer>Written by bossy.ps1 supervise and the local server (no model tokens) · data: supervise-data/ · times local</footer></main>")
-  $top = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><noscript><meta http-equiv=refresh content=60></noscript><title>$(if ($Parts) { 'Supervisor' } else { & $e $title })</title>$fav<style>$css</style><script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body>"
+    "<p id=nm class=empty hidden>No match.</p></main>")
+  $top = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>$(if ($Parts) { 'Supervisor' } else { & $e $title })</title>$fav<style>$css</style><script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body>"
   $tail = "<script>$js</script><script>$(Get-KitStatsJs)</script><script>$popJs</script><script>$(Get-KitLiveJs)</script><script>$(Get-KitSettingsEditJs)</script></body></html>"
   if (-not $Parts) { return $top + [regex]::Replace($lay, '<!--kc:(\w+)-->', { param($m) "$($secs[$m.Groups[1].Value])" }) + $tail }
-  # the shell: each section's file by a script tag (file:// pages cannot fetch), then the layout written with them (Get-KitDashBootJs)
+  # the shell (served at /): each section's file by a script tag, then the layout written with them (Get-KitDashBootJs)
   $names = @('head', 'flags', 'runs', 'sessions', 'machine', 'shells', 'trends', 'tuning')
   $shell = $top + "<noscript>This page needs JavaScript.</noscript><script>window.KC_SEC={};KC_T0=Date.now();function kcSec(n,h,t){KC_SEC[n]=[h,t||[]]}</script>" +
-    (@($names | ForEach-Object { "<script src='supervise-data/$_.js'></script>" }) -join '') + "<script>$(Get-KitDashBootJs $lay)</script>" + $tail
+    (@($names | ForEach-Object { "<script src='/supervise-data/$_.js'></script>" }) -join '') + "<script>$(Get-KitDashBootJs $lay)</script>" + $tail
   [pscustomobject]@{ shell = $shell; secs = $secs; names = $names }
 }
 # page CSS: muted sage palette, light / dark (prefers-color-scheme; data-theme overrides)
@@ -1072,7 +1077,7 @@ function Get-KitSupervisePageCss {
   '.st .w,.st .s{font-size:12px;color:var(--mt)}.st .s,.st .w,.st .v{overflow-wrap:anywhere}.st.warn{border-color:color-mix(in srgb,var(--watch) 50%,var(--ln))}.st.warn>.v,.dk.warn .v{color:color-mix(in srgb,var(--watch) 55%,var(--fg))}.st.hot{border-color:color-mix(in srgb,var(--act) 50%,var(--ln))}.st.hot>.v,.dk.hot .v{color:color-mix(in srgb,var(--act) 55%,var(--fg))}.st.lo .v{font-size:16px}' +
   '.dk .v{font-size:17px}' +
   '.ci{border:1px solid var(--ln);border-radius:8px;padding:6px 10px;min-width:0}.ci .sm,.tn{overflow-wrap:anywhere}.ci .bar{display:block;width:100%;margin:4px 0 2px}.bl:empty{display:none}' +
-  'footer{margin-top:12px;text-align:center;font-size:11.5px;color:var(--mt)}[hidden]{display:none!important}' +
+  '[hidden]{display:none!important}' +
   # graphs: sparklines, meters (7-day peak tick), lease timelines, the agents-by-state bar, flag icons
   '.spk{margin:4px 0 0}.spw{position:relative}.spk .spark{margin-top:0;height:40px}.ya{position:absolute;left:2px;font-size:10px;line-height:1;color:var(--mt);background:color-mix(in srgb,var(--sf) 70%,transparent);padding:0 2px;border-radius:2px}.ya.hi{top:0}.ya.lo{bottom:0}.nd{position:absolute;right:0;width:7px;height:7px;margin-bottom:-3.5px;border-radius:50%;background:currentColor}.spk figcaption,.mc{display:block;font-size:10.5px;line-height:1.3;color:var(--mt)}.spark .mk{stroke:var(--fg);stroke-width:1;stroke-dasharray:2 2;vector-effect:non-scaling-stroke}' +
   '.mtr{display:flex;align-items:center;gap:8px;margin-top:3px}.mtr .mc{flex:none}.st .k small{text-transform:none;letter-spacing:0;font-weight:500}.mb{flex:1;position:relative;display:block;height:6px;border-radius:3px;background:var(--sf2)}.mb i{display:block;height:100%;border-radius:3px;background:var(--slate)}.mb i.act{background:var(--act)}.mb i.watch{background:var(--watch)}.mb .pk{position:absolute;top:-3px;width:2px;height:12px;margin-left:-1px;border-radius:1px;background:var(--fg)}' +

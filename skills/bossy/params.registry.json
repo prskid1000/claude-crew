@@ -44,7 +44,7 @@
   "gate.kindGB.go": "peak k=1.15 tier=structural src=peak default=2 unit=GB",
   "gate.kindGB.other": "peak k=1.15 tier=structural src=peak default=2 unit=GB",
   "supervise.heartbeatMinutes": "aimd min=5 safe=down tier=timing src=gap default=15 unit=min",
-  "supervise.serveIdleMinutes": "config tier=behaviour default=0 unit=min",
+  "dashboard.port": "config tier=behaviour default=47831",
   "dashboard.refreshSeconds": "config tier=behaviour default=30 unit=s",
   "dashboard.collectSeconds": "quantile q=.95 k=10 tier=timing src=elapsed default=300 floor=60 unit=s",
   "dashboard.sectionSeconds": "quantile q=.95 k=10 tier=timing src=elapsed default=30 floor=10 unit=s",

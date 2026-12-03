@@ -394,8 +394,7 @@ function Format-KitUsageHtml($U, [switch]$RunsOnly) {
     if (-not $rowC -or $r.status -eq 'running') { return & $mk }
     $sk = "steps|$stVer|$(ConvertTo-Json -InputObject @($r.steps) -Depth 6 -Compress)"; $sh = Get-KitDashRow $rowC $sk; if ($null -eq $sh) { $sh = Add-KitDashRow $rowC $sk (& $mk) }; $sh }
   $pages = [ordered]@{}; foreach ($r in @(@($devRuns | Where-Object status -eq 'running') + $shown)) { $pages["$($r.id)"] = "<div class='ru'><div class=rh>$(& $head $r)$(if ($r.status -ne 'running') { & $resOf $r })</div></div>" +
-      "$(if ($lk = & $linksOf $r) { "<p class=rpl>Tasks and MRs: $lk</p>" })<div class='sy rst'>$(& $stepTbl $r)</div>$(Format-KitLegend (Format-KitSplitLegend) 'tokens · cost: a tile per type (its cost below) and the total · time: model, tools, waiting (active) and the total = elapsed (wall clock) · hover a cell for every type')" +
-      "<p class=m>Review findings and QA detail: <code>bossy.ps1 report -Run $(& $e $r.run) -Detail</code></p>" }
+      "$(if ($lk = & $linksOf $r) { "<p class=rpl>Tasks and MRs: $lk</p>" })<div class='sy rst'>$(& $stepTbl $r)</div>$(Format-KitLegend (Format-KitSplitLegend) 'tokens · cost: a tile per type (its cost below) and the total · time: model, tools, waiting (active) and the total = elapsed (wall clock) · hover a cell for every type')" }
   # an outcome tile's list (owner 2026-12-03): a row per step (run, agent, task, step, since, how long, why); stopped and waited:
   # longest first, the rest newest first; a running step of a live run: its chip; the run's steps page, else its report command
   $ocWhy = @{ wait = 'waits on'; stopped = 'stopped at'; stuck = 'stuck at'; fail = 'failed at'; empty = 'empty answer from'; running = 'running' }

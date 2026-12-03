@@ -72,7 +72,7 @@ $pe = @(Get-KitPlanDayRows ([pscustomobject]@{ n = 4; days = @([pscustomobject]@
 "errmean:$($pe[3].t -eq '35' -and $pe[0].ex -match 'mean error 35%' -and $pe[1].t -eq '40' -and $pe[2].t -eq '60')"
 '@ @($O, $rd, ($gd -replace '\\', '/'))
 Expect-Each $rec 'plan -Record: # (actual vs predicted per task + run; idempotent; the next plan moves; TEST OVER P90; dashboard rows)' 'recorded', 'runRow', 'learned', 'overrun', 'flag', 'dash', 'errmean' -Show 8
-if ($env:KIT_TEST_KEEP_PAGE) { Copy-Item ([IO.Path]::ChangeExtension((TkPath $k supervise-report), '.html')) $env:KIT_TEST_KEEP_PAGE -Force }
+if ($env:KIT_TEST_KEEP_PAGE) { Set-Content -LiteralPath $env:KIT_TEST_KEEP_PAGE (& { . $O; Read-KitDashPage (Join-Path (Split-Path (TkPath $k supervise-report)) 'supervise-data/index.html') }) }   # the page inlined from its files
 # the verb and launch -Self: plan -Json from a run dir writes plan.json; launch -Self for testy.js prints PLAN (json + line) outside the SUM
 $vr = Join-Path (Kd) 'qa-runs/rr2'; New-Item -ItemType Directory -Force $vr | Out-Null
 @{ items = @(@{ code = 'A'; lane = 'web'; guideFile = ($gd -replace '\\', '/') + '/A.md' }, @{ code = 'C'; lane = 'web'; guideFile = ($gd -replace '\\', '/') + '/C.md' }) } | ConvertTo-Json -Depth 5 | Set-Content (Join-Path $vr 'run.json')

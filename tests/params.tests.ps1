@@ -334,51 +334,38 @@ Expect "settings set refuses class c, a secret, a bad port, a wrong type, org wi
 Expect "settings open: one dashboard line (URL if up, else how to start), exit 0 ($($spOut -match '^open:'))" ($spOut -contains 'open:0|False')
 Expect "steps: PowerShell and Python resolvers pass every vector (failed: $($stepPs -join ', ') / $($stepPy -match '^vec:'))" (-not $stepPs.Count -and $stepPy -contains 'vec:')
 Expect "steps lint: an unregistered read, a registered key no reader names ($($stepPy -match '^lint:'))" ($stepPy -contains 'lint:STEP-UNREAD skills/bossy/steps.registry.json|STEP-UNREG a.ps1:1')
-# settings edits (owner 2026-12-01, no server): the page token, a signed edits file written by the page's own JS (File System Access inbox
-# with a fake handle, the download fallback), the sweep's apply (layer routing, refusals, unsigned / tampered / stale / replayed files moved aside)
-$seDir = Join-Path (Kd) 'se'; $seIn = Join-Path $seDir 'inbox'; $seDl = Join-Path $seDir 'dl'; $null = New-Item -ItemType Directory -Force $seIn, $seDl
+# settings edits (owner 2026-12-01; served only 2026-12-03): the page token, a signed doc POSTed by the page's own JS (a fake fetch),
+# the server's apply (layer routing, refusals; replayed, stale, tampered and unsigned docs refused 403)
 $sePy = Join-Path (Kd) 'se.py'; Set-Content $sePy @'
-import json, os, sys; sys.path.insert(0, sys.argv[1] + '/skills/bossy'); import kitbag as kb
+import json, sys; sys.path.insert(0, sys.argv[1] + '/skills/bossy'); import kitbag as kb
 st = kb.plugin('settings'); verb = sys.argv[2]
 if verb == 'tok':
-    p = st.dash_payload(); print(json.dumps({k: p[k] for k in ('build', 'exp', 'tok', 'inbox')} | {'rows': len(p['rows']), 'learn': next((r.get('rule', '') for r in p['rows'] if r['k'] == 'idle.graceMinutes'), '')}))
+    p = st.dash_payload(); pd = lambda k: any('raising' in x for x in st.desc_problems({'key': k, 'desc': 'The local address part the page server listens on for requests', 'base': 'number'}))
+    print(json.dumps({k: p[k] for k in ('build', 'exp', 'tok')} | {'rows': len(p['rows']), 'keys': sorted(p), 'port': [pd('a.port'), pd('a.count')], 'learn': next((r.get('rule', '') for r in p['rows'] if r['k'] == 'idle.graceMinutes'), '')}))
 else:
-    out = st.apply_edits([sys.argv[3], sys.argv[4]], now=float(sys.argv[5]) if len(sys.argv) > 5 else None)
-    s = st._edits_state()['keys']
-    print('apply:' + '|'.join(f'{l}:{t[:100]}' for l, t in out)); print('pers:' + json.dumps(kb.cfg_at(st.raw_layer('personal'), 'steps.buildy.fix.rounds')))
-    print('state:' + ','.join(f'{k}={v["status"]}' for k, v in sorted(s.items()))); print('left:' + ','.join(sorted(os.listdir(sys.argv[3]) + os.listdir(sys.argv[4]))))
+    doc = json.load(open(sys.argv[3], encoding='utf-8')); code, out = st.apply_post(doc, now=float(sys.argv[4]) if len(sys.argv) > 4 else None)
+    print('post:' + str(code) + '|' + ','.join(f'{r["key"]}={r["status"]}' for r in out.get('results', [])) + '|' + str(out.get('error', ''))[:40]); print('pers:' + json.dumps(kb.cfg_at(st.raw_layer('personal'), 'steps.buildy.fix.rounds')))
 '@
 $seTok = & $py -X utf8 $sePy $k tok | ConvertFrom-Json
-$seNode = Join-Path (Kd) 'se.mjs'; Set-Content $seNode ((& { . $O; Get-KitSettingsEditJs }) + @'
+$seDoc = Join-Path (Kd) 'se-doc.json'; $seNode = Join-Path (Kd) 'se.mjs'; Set-Content $seNode ((& { . $O; Get-KitSettingsEditJs }) + @'
 
-const [,, tokJson, outDir] = process.argv, X = JSON.parse(tokJson), fs = await import('node:fs'), path = await import('node:path')
-const store = new Map(), log = [], disk = (n, t) => fs.writeFileSync(path.join(outDir, n), t)
-const handle = (name, perm) => ({ name, queryPermission: async () => perm.q, requestPermission: async () => { log.push('ask'); return perm.r },
-  getFileHandle: async n => ({ createWritable: async () => { let b = ''; return { write: async t => { b += t }, close: async () => disk(n, b) } } }) })
-const win = { crypto: globalThis.crypto, URL: { createObjectURL: () => 'blob:x', revokeObjectURL() {} }, Blob }
-const env = h => ({ win: { ...win, showDirectoryPicker: async () => { log.push('pick'); return h } }, data: X, idb: { get: async k => store.get(k), set: async (k, v) => { store.set(k, v) } } })
-const ed = [{ key: 'steps.buildy.fix.rounds', value: 3, layer: 'personal' }, { key: 'steps.tracker.inTest', value: 'off', layer: 'personal' }]
-const a = await kcSetCore(env(handle('settings-inbox', { q: 'prompt', r: 'granted' }))).save(ed)
-const b = await kcSetCore(env(handle('settings-inbox', { q: 'granted', r: 'denied' }))).save([{ key: 'gitHost', value: 'h.example', layer: 'org' }])
-const la = log.join(','); store.clear(); let wrong = ''; try { await kcSetCore(env(handle('Downloads', { q: 'granted' }))).save(ed) } catch (e) { wrong = e.message }
-let clicked = ''; const doc = { body: { appendChild() {} }, createElement: () => ({ click() { clicked = this.download }, remove() {} }) }
-const c = await kcSetCore({ win, doc, data: X, idb: env().idb }).save(ed)
-console.log(`js:${a.via}|${b.via}|${la}|${/pick .*settings-inbox/.test(wrong)}|${c.via}|${clicked === c.name}`)
+const [,, tokJson, outFile] = process.argv, X = JSON.parse(tokJson), fs = await import('node:fs'), sent = []
+const fetch = async (u, o) => { sent.push(u); fs.writeFileSync(outFile, o.body); return { ok: true, json: async () => ({ results: [{ key: 'steps.buildy.fix.rounds', status: 'applied' }] }) } }
+const ed = [{ key: 'steps.buildy.fix.rounds', value: 3, layer: 'personal' }, { key: 'steps.tracker.inTest', value: 'off', layer: 'personal' }, { key: 'gitHost', value: 'h.example', layer: 'org' }]
+const a = await kcSetCore({ win: { crypto: globalThis.crypto, fetch }, data: X }).save(ed)
+let down = ''; try { await kcSetCore({ win: { crypto: globalThis.crypto, fetch: async () => { throw new Error('x') } }, data: X }).save(ed) } catch (e) { down = e.message }
+console.log(`js:${sent.join(',')}|${a.results[0].status}|${/server is down/.test(down)}`)
 '@)
-$seJsOut = @(node $seNode ($seTok | ConvertTo-Json -Compress) $seIn 2>&1 | ForEach-Object { "$_" })
-$seFiles = @(Get-ChildItem $seIn -Filter 'kit-settings-edits-*.json'); $seRep = Join-Path (Kd) 'se-replay.json'; Copy-Item -LiteralPath $seFiles[0].FullName $seRep
-$seBad = Get-Content $seRep -Raw | ConvertFrom-Json; $seBad.body += ' '; $seBad.id = 'x2'; Set-Content (Join-Path $seDl 'kit-settings-edits-tampered.json') ($seBad | ConvertTo-Json -Compress)
-Set-Content (Join-Path $seDl 'kit-settings-edits-unsigned.json') (@{ v = 1; id = 'u'; build = 'b'; exp = 9999999999; tok = 'f' * 64; body = '[]'; sig = 'x' } | ConvertTo-Json -Compress)
-Set-Content (Join-Path $seDl 'other.json') '{}'; Set-Content (Join-Path $seDl 'kit-settings-edits-inf.json') '{"v":1,"id":"n","build":"b","exp":1e999,"tok":"x","body":"[]","sig":"x"}'
-$seA = @(& $py -X utf8 $sePy $k apply $seIn $seDl 2>&1 | ForEach-Object { "$_" })
-Copy-Item -LiteralPath $seRep (Join-Path $seIn 'kit-settings-edits-again.json'); $seR2 = @(& $py -X utf8 $sePy $k apply $seIn $seDl 2>&1 | ForEach-Object { "$_" })
-Copy-Item -LiteralPath $seRep (Join-Path $seIn 'kit-settings-edits-late.json'); $seR3 = @(& $py -X utf8 $sePy $k apply $seIn $seDl ([double]$seTok.exp + 60) 2>&1 | ForEach-Object { "$_" })
-Expect "settings edits: a replayed file id and a file past its page token's expiry are moved aside ($($seR2 -match '^apply:') / $($seR3 -match '^apply:'))" (($seR2 -match '^apply:') -match 'replayed' -and ($seR3 -match '^apply:') -match 'stale')
-Expect "settings edits JS: the inbox handle (asked once, kept, permission re-asked), a wrong folder refused, no API = a download ($($seJsOut -join ' / '))" ($seJsOut -contains 'js:inbox|inbox|pick,ask|true|download|true')
-Expect "settings dash: page token for this build, ~24 h, the inbox under .runtime, a learned key's rule shown ($($seTok.rows) rows; $($seTok.learn))" ($seTok.tok.Length -eq 64 -and $seTok.inbox -match 'settings-inbox$' -and $seTok.rows -gt 300 -and $seTok.learn -match 'quantile.*window.*clamp')
-Expect "settings edits apply: signed file -> personal layer, class c refused, org without a clone refused, tampered + unsigned moved aside with a WATCH, other files untouched ($($seA -join ' / '))" (
-  $seA -contains 'pers:3' -and ($seA -match '^state:') -match 'steps.buildy.fix.rounds=applied' -and ($seA -match '^state:') -match 'steps.tracker.inTest=refused' -and ($seA -match '^state:') -match 'gitHost=refused' -and
-  ($seA -match '^apply:') -match 'WATCH:settings edits file kit-settings-edits-tampered.json ignored \(tampered' -and ($seA -match '^apply:') -match 'unsigned' -and ($seA -match '^apply:') -match 'inf.json ignored \(not a settings edits file' -and $seA -contains 'left:other.json')
+$seJsOut = @(node $seNode ($seTok | ConvertTo-Json -Compress) $seDoc 2>&1 | ForEach-Object { "$_" })
+$seA = @(& $py -X utf8 $sePy $k post $seDoc 2>&1 | ForEach-Object { "$_" }); $seR2 = @(& $py -X utf8 $sePy $k post $seDoc 2>&1 | ForEach-Object { "$_" })
+$seBad = Get-Content $seDoc -Raw | ConvertFrom-Json; $seBad.id = 'x3'; $seR3 = @(& $py -X utf8 $sePy $k post $seDoc ([double]$seTok.exp + 60) 2>&1 | ForEach-Object { "$_" })
+$seBad.body += ' '; Set-Content $seDoc ($seBad | ConvertTo-Json -Compress); $seR4 = @(& $py -X utf8 $sePy $k post $seDoc 2>&1 | ForEach-Object { "$_" })
+Set-Content $seDoc (@{ v = 1; id = 'u'; build = 'b'; exp = 9999999999; tok = 'f' * 64; body = '[]'; sig = 'x' } | ConvertTo-Json -Compress); $seR5 = @(& $py -X utf8 $sePy $k post $seDoc 2>&1 | ForEach-Object { "$_" })
+Expect "settings edits JS: a Save POSTs the signed doc to /api/settings and shows the reply; a down server says so ($($seJsOut -join ' / '))" ($seJsOut -contains 'js:/api/settings|applied|true')
+Expect "settings dash: page token for this build, ~24 h, no inbox or server link, a learned key's rule shown; STEP-META asks a number, not a port, what raising it does ($($seTok.rows) rows; $($seTok.learn); $($seTok.port))" ($seTok.tok.Length -eq 64 -and "$($seTok.keys)" -notmatch 'inbox|srv' -and "$($seTok.port)" -eq 'False True' -and $seTok.rows -gt 300 -and $seTok.learn -match 'quantile.*window.*clamp')
+Expect "settings edits apply: signed doc -> personal layer, class c refused, org without a clone refused; its replay, a stale, a tampered and an unsigned doc 403 ($($seA -join ' / '); $($seR2 + $seR3 + $seR4 + $seR5 -match '^post:'))" (
+  $seA -contains 'pers:3' -and ($seA -match '^post:') -match '^post:200\|steps\.buildy\.fix\.rounds=applied,steps\.tracker\.inTest=refused,gitHost=refused\|$' -and
+  ($seR2 -match '^post:') -match '^post:403\|\|replayed' -and ($seR3 -match '^post:') -match '^post:403\|\|stale' -and ($seR4 -match '^post:') -match '^post:403\|\|tampered' -and ($seR5 -match '^post:') -match '^post:403\|\|unsigned')
 # map rows + descriptions (owner 2026-12-02): a map = header (entry count) + a row per entry, set / reset as <key>.<entry>; lint STEP-META on descriptions
 $mpPy = Join-Path (Kd) 'mp.py'; Set-Content $mpPy @'
 import json, sys; sys.path.insert(0, sys.argv[1] + '/skills/bossy'); import kitbag as kb

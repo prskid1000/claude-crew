@@ -553,7 +553,7 @@ $__cfg = [pscustomobject]@{ models = [pscustomobject]@{ build = 'm-own'; docs = 
 foreach ($now in '2026-11-29T23:59+05:30', '2026-11-30T00:01+05:30') { $env:KIT_NOW = $now; $t = Get-KitTiers claude; $c = Get-KitWorkflowConfig; $f = @(Get-KitSuperviseFlagsModelOverride)
   "$($t.fast)/$($t.balanced)/$($t.strong)/$($t.inherit)|$($c.models.build)/$($c.models.docs)/$($c.models.retestEffort)|$($c.tiers.strong)|$((Get-KitTiers local).strong)|$($f.what)" }
 $env:KIT_NOW = '2026-11-29T23:59+05:30'; $d = [pscustomobject]@{ at = (Get-Date); rows = @(); flags = @(Get-KitSuperviseFlagsModelOverride) }
-"brief:$(@(Format-KitSuperviseOut $d @() 'C:/r/supervise-report.html') -match '^INFO · model override m-all until')"
+"brief:$(@(Format-KitSuperviseOut $d @() 'C:/r/supervise-data/index.html') -match '^INFO · model override m-all until')"
 "sites:$(Get-KitModelNote)|$(Get-KitModelArg)|$(Resolve-KitPlanModel 'sonnet' 'claude')/$(Resolve-KitPlanModel 'inherit' 'claude')/$(Resolve-KitPlanModel 'small-a' 'local')|$((Get-KitPlanCap 'devy/@build=sonnet:1' claude).cap -eq (Get-KitPlanCap 'devy/m-all:1' claude).cap)"
 "action:$("$($d.flags[0].action)" -match "as the LAST key: config: \{ tiers: \{ fast: 'm-all', balanced: 'm-all', strong: 'm-all' \} \}")"
 # recover's args + config: a config in the middle keeps every key after it (the appended one wins), a last one is replaced, tidy untouched

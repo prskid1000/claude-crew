@@ -155,8 +155,8 @@ function Show-KitGateInbox([string]$Owner) { if (-not $env:CLAUDE_AGENT -and -no
 function Format-KitSuperviseOut($d, $Shown, [string]$Path) {
   $o = if ($Path) { ([string](Get-KitSetting 'supervise.output' 'html')).Trim().ToLower() } else { 'chat' }; if ($o -notin 'chat', 'both') { $o = 'html' }
   if ($o -ne 'html') { Format-KitReport $Shown }; if ($o -eq 'chat') { return }
-  $lk = { param([string]$f) if (Get-Command Get-KitDashLink -ErrorAction SilentlyContinue) { Get-KitDashLink $f } else { ([Uri]$f).AbsoluteUri } }   # served URL when the server is up (bossy supervise-resources.ps1)
-  "report: $(& $lk $Path) (updated $($d.at.ToString('HH:mm'))) · detail: $(& $lk ([IO.Path]::ChangeExtension($Path, '.json')))"
+  $lk = { param([string]$f) if (Get-Command Get-KitDashLink -ErrorAction SilentlyContinue) { Get-KitDashLink $f } }   # the served dashboard (bossy supervise-resources.ps1)
+  "report: $(& $lk $Path) (updated $($d.at.ToString('HH:mm'))) · detail: $(& $lk 'supervise-report.json')"
   # T8 (coordinator context): at most supervise.briefLines lines: every ACT, then WATCH; past it one WATCH line per kind (+N more: who)
   $ln = { param($f) $c = Get-KitFlagCells $f; "$($f.level) · $(@($c.kind, $c.who, $c.problem | Where-Object { "$_".Trim() } | ForEach-Object { ("$_" -replace '\s+', ' ').Trim() }) -join ' · ')$(if ("$($c.action)".Trim()) { " -> $(("$($c.action)" -replace '\s+', ' ').Trim())" })" }
   $acts = @($d.flags | Where-Object level -eq 'ACT'); $ws = @($d.flags | Where-Object level -eq 'WATCH'); $fx = @($d.flags | Where-Object { $_.level -eq 'INFO' -and "$($_.what)" -like 'auto-fixed:*' } | ForEach-Object { "$($_.what)" -replace '^auto-fixed:\s*' })

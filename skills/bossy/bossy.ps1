@@ -26,7 +26,7 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   shells [-Json]   agents' background shells: owner, state, progress, last output line (read-only)
   stats [-Reset] | reset [-DryRun]   chart-only files; reset DELETES outcomes, clock, check history
   storage [-Drive] [-Since 24h|7d] [-Folders] [-Scan]   free space per drive, folder sizes
-  serve [start|status|stop]   the dashboard's local server (kitbag_serve.py): its URL, started when down
+  serve [start|status]   the dashboard's server, always up on http://127.0.0.1:<dashboard.port>/ (kitbag_serve.py): started when down
   tidy prep [-DryRun] [-Json] | done -At <time>   /tidy: digest + upkeep without an LLM, then the retro stamp
   report -Run <id> [-Detail] [-Stopped] · bugbrief -Task [-Agent B-<task>] [-Repos <from its MRs>] [-Mandate] [-Only <ids>] [-Skip <id>=<why>; ...] [-Complex] · cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-Detail]
   audit [-Run <run | wf id>] [-Agent] [-Task] [-Since 2h|3d|<time>] [-Last N] [-All] [-Json]   one timeline: kitlog + journal + board
@@ -1635,7 +1635,7 @@ foreach ($e in $out) { '{0:MM-dd HH:mm:ss} {1,-10} {2} -> {3}{4}' -f $e.at, $e.a
 
 # ---- storage: free space per drive, folder scans, rescue (adapters/storage.ps1)
 function Invoke-Storage { param([string]$Drive, [string]$Since = '24h', [switch]$Folders, [switch]$Scan) Show-KitStorage @PSBoundParameters }
-function Invoke-Serve { param([Parameter(Position = 0)][ValidateSet('start', 'status', 'stop')][string]$Action = 'start') & (Get-Python) -X utf8 $KitCmd.kitbag serve $Action; exit $LASTEXITCODE }
+function Invoke-Serve { param([Parameter(Position = 0)][ValidateSet('start', 'status')][string]$Action = 'start') & (Get-Python) -X utf8 $KitCmd.kitbag serve $Action; exit $LASTEXITCODE }
 
 # ---- bugbrief: bug-fix brief + /buildy args (adapters/bugbrief.ps1)
 
