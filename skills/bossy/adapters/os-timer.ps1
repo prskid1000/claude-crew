@@ -14,7 +14,8 @@ function Get-KitOsBeatAdapter { $v = "$(Get-KitSetting 'supervise.osTimer' '')".
 # one task per kit folder: several workspaces share a machine
 # the task runs python tick.py (owner 2026-12-03): idle -> the dashboard server stops, no pwsh; live -> bossy.ps1 heartbeat tick
 function Get-KitOsBeatArgs([double]$Minutes) {
-  $py = Get-Python; $tp = Join-Path (Split-Path $KitCmd.orch) 'tick.py'
+  $py = Get-Python; $full = (Get-Command $py -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source; if ($full) { $py = $full }   # a full path: the task never meets a PATH alias
+  $tp = Join-Path (Split-Path $KitCmd.orch) 'tick.py'
   $argv = @('-X', 'utf8', $tp); $tick = "-X utf8 `"$tp`""
   @{ name = "claude-crew-heartbeat-$((Get-KitHash ("$($KitConf.Kit)".ToLower()) SHA1).Substring(0, 8).ToLower())"
      minutes = [int][math]::Max(1, $Minutes); exe = $py; tick = $tick; argv = $argv; command = "`"$py`" $tick" }

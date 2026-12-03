@@ -72,7 +72,7 @@ $script:tab = ''; Invoke-KitAdapter 'scheduler' 'cron' 'install' $a; "cronempty:
 $la = Join-Path ([IO.Path]::GetTempPath()) "la-$PID"; function Get-KitLaunchAgentDir { $la }; $script:calls = @()
 Invoke-KitAdapter 'scheduler' 'launchd' 'install' $a; $p = Join-Path $la "$($a.name).plist"; $x = [xml](Get-Content -LiteralPath $p -Raw)
 $argv = @($x.plist.dict.array.string)
-"plist:$($x.plist.dict.string -eq $a.name -and $x.plist.dict.integer -eq '900' -and $argv[0] -eq $a.exe -and $argv[-1] -like '*tick.py' -and $argv[-2] -eq 'utf8' -and $script:calls -contains "launchctl load -w $p")"
+"plist:$($x.plist.dict.string -eq $a.name -and [IO.Path]::IsPathRooted($a.exe) -and $x.plist.dict.integer -eq '900' -and $argv[0] -eq $a.exe -and $argv[-1] -like '*tick.py' -and $argv[-2] -eq 'utf8' -and $script:calls -contains "launchctl load -w $p")"
 $s = Invoke-KitAdapter 'scheduler' 'launchd' 'status' $a; "lstatus:$($s.installed -and $s.every -eq 15)"
 Invoke-KitAdapter 'scheduler' 'launchd' 'install' $a; "lreinstall:$($script:calls -contains "launchctl unload $p")"
 Invoke-KitAdapter 'scheduler' 'launchd' 'uninstall' $a; $s = Invoke-KitAdapter 'scheduler' 'launchd' 'status' $a
@@ -102,10 +102,29 @@ $tk = Invoke-TestScript $O heartbeat tick; $st = Invoke-TestScript $O heartbeat 
 Expect "os-timer: heartbeat tick while paused = skipped; heartbeat status of a never-installed timer exits 1 ($($tk.code) $($st.code))" ($tk.out -match 'skipped: paused \(owner pause\)' -and $tk.code -eq 0 -and $st.code -eq 1 -and $st.out -match '^heartbeat: (not installed|UNKNOWN)')
 # tick.py (owner 2026-12-03): no Claude Code, no live run -> the idle line, no pwsh child; a fresh board row -> live, one heartbeat tick
 $tpy = Join-Path $k 'skills/bossy/tick.py'; Copy-Item (Join-Path (Split-Path $PSScriptRoot) 'skills/bossy/tick.py') $tpy -Force; Remove-Item (Join-Path $pd 'pause-t.json')
-$env:KIT_TICK_CLAUDE = '0'; $tIdle = python -X utf8 $tpy --plan | ConvertFrom-Json; $tRun = python -X utf8 $tpy; $tCode = $LASTEXITCODE
+$env:KIT_TICK_CLAUDE = '0'; Get-ChildItem -LiteralPath (TkPath $k live-sessions -Create) -Filter *.json | Remove-Item; $tIdle = python -X utf8 $tpy --plan | ConvertFrom-Json; $tRun = python -X utf8 $tpy; $tCode = $LASTEXITCODE
 $tOs = Get-Content -LiteralPath (Join-Path (TkPath $k programs) 'os-timer.json') -Raw -ErrorAction SilentlyContinue | ConvertFrom-Json
 & $J @{ agent = 'devy-x'; run = 'r1'; status = 'active'; beat = (Get-Date).ToUniversalTime().ToString('o') } (Join-Path (TkPath $k board -Create) 'devy-x.json')
-$tLive = python -X utf8 $tpy --plan | ConvertFrom-Json; Remove-Item Env:KIT_TICK_CLAUDE; Remove-Item (Join-Path (TkPath $k board) 'devy-x.json')
+$tLive = python -X utf8 $tpy --plan | ConvertFrom-Json; Remove-Item (Join-Path (TkPath $k board) 'devy-x.json')
+# one Expect per live path (a row file is written, planned, removed); a failed check = live
+$tNow = (Get-Date).ToUniversalTime().ToString('o'); $tOld = (Get-Date).AddDays(-30).ToUniversalTime().ToString('o')
+$tCases = [ordered]@{
+  'a live session'    = @('live-sessions', @{ holderPid = $PID })
+  'a live board agent' = @('board', @{ agent = 'pid-x'; status = 'active'; beat = $tOld; holderPid = $PID })
+  'an open run'       = @('launches', @{ at = $tNow; completed = $false })
+  'paused run'        = @('launches', @{ at = $tOld; completed = $false; paused = $true })
+  'a deploy watch'    = @('deploys', @{ items = @(@{ status = 'running' }) })
+  'stale beat'        = @('board', @{ agent = 'old-x'; status = 'active'; beat = $tOld })
+  'left row'          = @('board', @{ agent = 'left-x'; status = 'left'; beat = $tNow })
+}
+$tPaths = foreach ($tn in $tCases.Keys) { $tc = $tCases[$tn]; $tf = Join-Path (TkPath $k $tc[0] -Create) $(if ($tc[0] -eq 'deploys') { 'schedule-tx.json' } else { 'tx.json' })
+  & $J $tc[1] $tf; $tw = python -X utf8 $tpy --plan | ConvertFrom-Json; Remove-Item -LiteralPath $tf
+  "$tn=$(if ($tn -in 'stale beat', 'left row') { -not $tw.live } else { $tw.why -eq $(if ($tn -eq 'paused run') { 'an open run' } else { $tn }) })" }
+$env:PYTHONPATH = Split-Path $tpy
+$tFail = python -X utf8 -c 'import tick, types; tick.plan = lambda n: 1 / 0; tick.param = lambda k: 0; tick.kb.plugin = lambda n: types.SimpleNamespace(server_url=lambda: 1, start=lambda wait: 0, stop=lambda: 0); tick.subprocess.run = lambda *a, **b: types.SimpleNamespace(stdout=str(7), returncode=0); print(tick.tick())' 2>&1 | Out-String
+Remove-Item Env:PYTHONPATH; Remove-Item Env:KIT_TICK_CLAUDE
+Expect "tick.py: each live path is live, a stale or left row is not ($($tPaths -join ' '))" (@($tPaths | Where-Object { $_ -notlike '*=True' }).Count -eq 0 -and @($tPaths).Count -eq $tCases.Count)
+Expect "tick.py: a crashing check counts as live and still runs the heartbeat tick ($tFail)" ("$tFail".Trim() -eq "('7', 0)")
 Expect "tick.py: idle = no pwsh, the idle result stored; a live board agent = one heartbeat tick ($($tIdle.live) $tRun $tCode / $($tLive.why))" (-not $tIdle.live -and -not @($tIdle.calls).Count -and $tRun -like 'idle: no Claude Code*' -and $tCode -eq 0 -and $tOs.result -like 'idle:*' -and $tLive.live -and $tLive.why -eq 'a live board agent' -and @($tLive.calls).Count -eq 1)
 # (moved from bossy.tests.ps1: its cap)
 $lkf = Join-Path (TkPath $k cache -Create) 'supervise.lock'
