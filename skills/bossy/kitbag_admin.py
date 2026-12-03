@@ -1442,7 +1442,7 @@ def rules_write(kit):
         if not any(ln.strip() and not ln.startswith('#') for ln in body[fm:]):   # every rule replaced: a heading alone loads for nothing
             want.discard(f)
             continue
-        # every session loads this file: the note stays short (retro tidy-13 START-LOCAL)
+        # every session loads this file: the note stays short (retro tidy-13 START-BUDGET)
         note = f'<!-- generated: edit org/rules/{f} (kitbag.py rules --write)' + (f'; replaced: {", ".join(cut)}' if cut else '') + ' -->'
         text = '\n'.join(body[:fm] + [note] + body[fm:])
         p = osp.join(dst, f)
