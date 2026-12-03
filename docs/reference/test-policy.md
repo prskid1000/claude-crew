@@ -31,7 +31,7 @@ the kit is its first user. Code: `skills/bossy/kitbag_tests.py`; dry run: `kitba
    the groups the map never ran (a partial map); a changed function the map lacks (new, or no test ran it): the name / graph
    pick for that file. Over `kitTests.maxAreas`:
    the smallest groups.
-2. **Gap check (add):** changed code lines in functions no test runs or names = uncovered; diff coverage % = the rest; under
+2. **Gap check (add):** changed code lines in functions no test runs or names (it, a direct caller or the verb it serves) = uncovered; diff coverage % = the rest; under
    `gapTargetPct` the kit push gate blocks (`COVER-GAP`, lists the functions). New code needs a covering test. `tests audit`
    lists uncovered functions in the files changed most (where to add tests first).
 3. **Tier per check:** stable = green over the learned window (`kitTests.stableRuns` runs and `kitTests.stableDays` days,
