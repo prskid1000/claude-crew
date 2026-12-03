@@ -461,7 +461,7 @@ if (-not $apk -and $Task -eq $c.app.buildTask -and $c.app.apkGlob) { $apk = Get-
 if (-not $apk) { throw "no APK built under $apkRoot (app module not 'app'? set app.apkGlob)" }
 }
 $apkDir = $c.apkDir; $x = '.apk'; $meta = [ordered]@{ branch = $branch; commit = $commit; appDir = $AppDir; built = (Get-Date).ToString('s') }; $took = "Done in $([int]((Get-Date) - $t0).TotalMinutes) min:"
-function Put($to) { Copy-Item $apk.FullName (Join-Path $apkDir $to) -Force }
+function Put($to) { $null = Copy-KitFile $apk.FullName (Join-Path $apkDir $to) -Peers @(Get-ChildItem $apkDir -Filter *.apk -File -ErrorAction SilentlyContinue | ForEach-Object FullName) }   # same bytes as one in apk/: a link or nothing, not a second 100 MB write
 if ($Local) {   # never the shared APK; app-local.apk (every lane's local app) only from the env's code: origin/<app.branch> or a lane branch (lane/*, old localenv/*)
   $own = "app-local-$(($branch -replace '[^\w.-]', '_'))-$commit$x"; Put $own
   $why = if ($dirty) { "$dirty uncommitted change(s)" } elseif ($branch -notlike 'localenv/*' -and $branch -notlike 'lane/*' -and $c.app.branch) {

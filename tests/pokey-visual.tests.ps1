@@ -93,6 +93,15 @@ if ($bk) {
   $qs = Get-Content (Join-Path $qpd 'Local State') -Raw | ConvertFrom-Json; $qn = Get-Content (Join-Path $qpd 'new/Local State') -Raw | ConvertFrom-Json
   Expect "browser.mjs quietProfile: seeds vocab.json chromeLocalState into a profile's Local State (kept keys; a new profile gets it) ($qp)" (
     $qs.component_updates.component_updates_enabled -eq $false -and $qs.component_updates.other -eq 2 -and $qs.browser.x -eq 1 -and $qn.component_updates.component_updates_enabled -eq $false)
+  $sw = NodeT sw "const a = await import(new URL('adapters/engine-playwright.mjs', BM)); const fs = await import('node:fs'); const d = process.argv[2]
+fs.mkdirSync(d + '/Default/Service Worker/CacheStorage', { recursive: true }); fs.writeFileSync(d + '/Default/Service Worker/CacheStorage/x', '1'); fs.writeFileSync(d + '/Default/Cookies', 'c')
+a.quietProfile(d, { diskCache: true }); const kept = fs.existsSync(d + '/Default/Service Worker'); a.quietProfile(d, { diskCache: false }); let fn
+await a.blockServiceWorkers({ evaluateOnNewDocument: () => { throw new Error('diskCache on: no block') } }, { diskCache: true }); await a.blockServiceWorkers({ evaluateOnNewDocument: (f) => { fn = f; return Promise.resolve() } }, {})
+Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker: { register: () => 'live' } }, configurable: true }); fn()
+let rej = ''; try { await navigator.serviceWorker.register('/sw.js') } catch (e) { rej = e.name }
+console.log([kept, !fs.existsSync(d + '/Default/Service Worker'), fs.existsSync(d + '/Default/Cookies'), rej].join('|'))" (Join-Path (Kd) 'swp')
+  Expect "browser.mjs: a kit Chrome profile drops its service-worker cache at start and blocks registering one (cookies stay); browser.diskCache keeps both ($sw)" (
+    "$sw".Trim() -eq 'true|true|true|SecurityError' -and $bmSrc.Contains('ep.quietProfile(`${PROFILES}/${keyFile(key)}`, bo)') -and $bmSrc.Contains('await epm.blockServiceWorkers(page, bo)') -and (Get-Content (Join-Path $src 'skills/pokey/adapters/engine-playwright.mjs') -Raw).Contains("serviceWorkers: bo.diskCache ? 'allow' : 'block'"))
 } else { 'SKIP browser.mjs quietProfile (no puppeteer-core in skills/pokey)' }
 # a kit worktree reads the main clone's logins file; a login user create made keeps its tenant
 if ($bk) {

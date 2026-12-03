@@ -1,8 +1,8 @@
 <#
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
-Sections: L12 paths · L97 state · L178 config · L309 OS · L517 leases · L969 status · L1165 tracker · L1502 prior ·
-  L1521 ask bugs · L1728 git-host · L1933 kitlog · L2045 params · L2321 entry-scripts
+Sections: L12 paths · L97 state · L178 config · L309 OS · L532 leases · L984 status · L1180 tracker · L1517 prior ·
+  L1536 ask bugs · L1743 git-host · L1948 kitlog · L2060 params · L2336 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -312,6 +312,21 @@ $KitIsMac = (-not $KitIsWindows) -and ($PSVersionTable.OS -match 'Darwin' -or ((
 
 function Get-KitTemp { Get-KitPath tmp -Create }   # kit scratch in <runtime>/tmp, never the OS temp (lint ARCH-TEMP)
 function New-KitTempFile([string]$Extension = '.tmp') { $f = Join-Path (Get-KitTemp) "kit-$PID-$([guid]::NewGuid().ToString('N').Substring(0, 8))$Extension"; [IO.File]::WriteAllText($f, ''); $f }
+
+# Src -> Dst with the fewest disk writes: Dst already equal (size + SHA1) -> none; an equal file among -Peers (never rewritten in place) -> a
+# hard link; else a copy; Dst is removed first, never written through a link. -> 'same' | 'linked' | 'copied'
+function Copy-KitFile([string]$Src, [string]$Dst, [string[]]$Peers = @()) {
+  $len = (Get-Item -LiteralPath $Src).Length; $memo = @{}
+  $eq = { param($f) if (-not $memo.h) { $memo.h = (Get-FileHash -LiteralPath $Src -Algorithm SHA1).Hash }; (Get-FileHash -LiteralPath $f -Algorithm SHA1).Hash -eq $memo.h }
+  $dstF = Get-Item -LiteralPath $Dst -ErrorAction SilentlyContinue
+  if ($dstF -and $dstF.Length -eq $len -and (& $eq $Dst)) { return 'same' }
+  if ($dstF) { Remove-Item -LiteralPath $Dst -Force }
+  foreach ($p in @($Peers | Where-Object { $_ -and $_ -ne $Dst -and (Test-Path -LiteralPath $_ -PathType Leaf) -and (Get-Item -LiteralPath $_).Length -eq $len })) {
+    if (-not (& $eq $p)) { continue }
+    try { $null = New-Item -ItemType HardLink -Path $Dst -Target $p -ErrorAction Stop; return 'linked' } catch { }
+  }
+  Copy-Item -LiteralPath $Src $Dst -Force; 'copied'
+}
 
 function Get-ExeName([string]$Name) { if ($KitIsWindows) { "$Name.exe" } else { $Name } }
 

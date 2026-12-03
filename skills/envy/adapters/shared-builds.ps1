@@ -1,7 +1,7 @@
 #Requires -Version 7
 # Usage: dot-sourced by envy.ps1 from adapters/ (name order). Exit codes: none here (envy.ps1 verbs exit).
-# Sections: L5 shared builds · L145 java incremental · L210 lane pick · L260 start room · L304 thin artifacts ·
-#   L346 lane priority · L406 static server
+# Sections: L5 shared builds · L150 java incremental · L215 lane pick · L265 start room · L309 thin artifacts ·
+#   L351 lane priority · L411 static server
 # ---- shared builds: a lane stages a recorded copy of the same code + build config (reuseBuilds: own lane; shareBuild: any) or a
 # crafty.ps1 check build of the same tree (shareCheckBuild); Build-Repo and Stage-Artifacts call these; Write-Reactor: the {reactor} build flags.
 $script:BuildKeys = @{}; $script:SharedStage = @{}; $script:CheckBuild = @{}
@@ -78,6 +78,11 @@ function Find-SharedBuild([string]$e, $s, [string]$key) {
     if ($hit) { return @{ lane = $l; dir = "$($hit.dir)"; path = "$($hit.path)" } }
   }
   $null
+}
+# Src into release folder <To>: a hard link to the same file (SHA1) staged in any lane's release (never rewritten), else a copy (lib.ps1 Copy-KitFile): no 100 MB jar copy per start
+function Copy-StagedFile([string]$Src, [string]$To) {
+  $name = Split-Path $Src -Leaf; $run = Join-Path (Get-KitPath localenv) 'run'
+  $null = Copy-KitFile $Src (Join-Path $To $name) -Peers @(Get-ChildItem -Path (Join-Path $run "*/*/*/$name"), (Join-Path $run "*/*/*/lib/$name") -File -ErrorAction SilentlyContinue | ForEach-Object FullName)
 }
 # {reactor}: services[].reactor module globs built in one reactor with the service's module ('-f <aggregator> -pl <module> -am');
 # only modules in its parent chain (others lack its pluginManagement: from the local repository, doctor lists them)
@@ -315,7 +320,7 @@ function Write-JavaArgs([string]$e, $s, [string]$from, [string]$to, [string]$art
       $rel = if ($wt) { [IO.Path]::GetRelativePath($wt, $p) } else { '..' }
       if (-not ($rel -match '^\.\.' -or [IO.Path]::IsPathRooted($rel))) {   # a reactor module's jar in the worktree: the next build rewrites (or cannot, while locked) it
         if (-not (Test-Path -LiteralPath $p -PathType Leaf)) { throw "[$e] $($s.name): classpath entry $p is not a jar (build to package so modules resolve to their jars)" }
-        $null = New-Item -ItemType Directory -Force $libDir; Copy-Item -LiteralPath $p $libDir -Force; "lib/$(Split-Path $p -Leaf)"
+        $null = New-Item -ItemType Directory -Force $libDir; Copy-StagedFile $p $libDir; "lib/$(Split-Path $p -Leaf)"
       } else { $p }
     }
     Remove-Item -LiteralPath $cpf -Force -ErrorAction SilentlyContinue; Set-Content -LiteralPath $cpf (@($entries) -join [IO.Path]::PathSeparator) -NoNewline -Encoding utf8NoBOM

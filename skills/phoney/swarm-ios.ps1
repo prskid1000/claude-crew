@@ -448,7 +448,7 @@ if (-not $apk -and $Task -eq $c.app.buildTask -and $c.app.apkGlob) { $apk = Get-
 if (-not $apk) { throw "no APK built under $apkRoot (app module not 'app'? set app.apkGlob)" }
 }
 $apkDir = $c.apkDir; $x = [IO.Path]::GetExtension($c.appFile); $meta = [ordered]@{ branch = $branch; commit = $commit; appDir = $AppDir; built = (Get-Date).ToString('s') }; $took = "Done in $([int]((Get-Date) - $t0).TotalMinutes) min:"
-function Put($to) { Remove-Item (Join-Path $apkDir $to) -Recurse -Force -ErrorAction SilentlyContinue; Copy-Item $apk.FullName (Join-Path $apkDir $to) -Recurse -Force }   # .app is a folder
+function Put($to) { if ($apk -is [IO.FileInfo]) { $null = Copy-KitFile $apk.FullName (Join-Path $apkDir $to) -Peers @(Get-ChildItem $apkDir -Filter "*$x" -File -ErrorAction SilentlyContinue | ForEach-Object FullName); return }; Remove-Item (Join-Path $apkDir $to) -Recurse -Force -ErrorAction SilentlyContinue; Copy-Item $apk.FullName (Join-Path $apkDir $to) -Recurse -Force }   # .app is a folder
 if ($Local) {   # never the shared APK
   Put "app-local$x"; Put "app-local-$(($branch -replace '[^\w.-]', '_'))-$commit$x"
   $meta + @{ local = $true } | ConvertTo-Json | Set-Content (Join-Path $apkDir 'app-local.json') -Encoding utf8
