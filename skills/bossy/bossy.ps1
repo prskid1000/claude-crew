@@ -1703,7 +1703,7 @@ try { $sw = $(if ($DryRun) { & $KitCmd.dev wt sweep -Root $rootList -IdleHours $
   foreach ($x in @($sw.actions)) { $script:freed += [long]$x.bytes; [void]$actions.Add([pscustomobject]@{ mb = [long]$x.bytes / 1MB; why = $x.why; path = $x.path }) }; $kept = @($sw.kept); $notes += @($sw.notes) } catch { $notes += "worktree sweep failed: $($_.Exception.Message)" }
 
 if (-not $WorktreesOnly) {
-$notes += @(Invoke-KitCleanupLogCaps)   # size and age caps of logs, history and audit (adapters/storage.ps1)
+$notes += @(Invoke-KitLogCaps)   # size and age caps of logs, history and audit (adapters/storage.ps1)
 Gone "$(Get-KitPath tracking).migrated" 'tracking.json.migrated: its tasks live in tasks/'
 # forgotten items past their kind's retention (kitbag.py forget)
 foreach ($pl in @(& (Get-Python) -X utf8 $KitCmd.kitbag forget --purge $(if ($DryRun) { '--dry-run' }) 2>$null | Where-Object { $_ -match '^(would delete|deleted) ' })) { [void]$actions.Add([pscustomobject]@{ mb = 0; why = 'forgotten items past retention'; path = ($pl -replace '^(would delete|deleted) ', '') }) }

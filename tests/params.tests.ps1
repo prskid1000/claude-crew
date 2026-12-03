@@ -26,7 +26,7 @@ $null = Invoke-KitLogTrim -Now $n0; $left = @(Get-Content $sg | ConvertFrom-Json
 "look:$(@(Read-KitLog params (Get-Date).AddHours(-1) | Where-Object { $_.key -eq 'logs.keepDays' -and $_.ctx -eq 'signals' -and [math]::Round($_.v) -eq 50 }).Count)"
 $dl = Get-KitPath decisions-log -Create; 4..1 | ForEach-Object { @{ at = $n0.AddHours(-$_).ToString('o'); event = 'ask'; agent = "a$_"; question = ('q' * 60) } | ConvertTo-Json -Compress } | Set-Content $dl
 $env:KIT_PARAM_LOGS_MAXMB = '0.0003'; $sz = Invoke-KitLogTrim -Now $n0; $env:KIT_PARAM_LOGS_MAXMB = $null
-"size:$($sz.rolled):$((Get-Content $dl | ConvertFrom-Json).agent):$(@(Read-KitLog params (Get-Date).AddHours(-1) | Where-Object { $_.key -eq 'logs.maxMB' -and $_.ctx -eq 'decisions-log' }).Count -ge 1)"
+"size:$($sz[0].rolled):$((Get-Content $dl | ConvertFrom-Json).agent):$(@(Read-KitLog params (Get-Date).AddHours(-1) | Where-Object { $_.key -eq 'logs.maxMB' -and $_.ctx -eq 'decisions-log' }).Count -ge 1)"
 # a reboot since the last look: one trigger line
 $w1 = Test-KitWake; $s = Read-KitParams; $s.boot = (Get-Date).AddDays(-3).ToString('o'); $s | ConvertTo-Json -Depth 8 | Set-Content (Get-KitPath param-state); $w3 = Test-KitWake
 "wake:$w1|$w3|$(@(Read-KitLog params (Get-Date).AddHours(-1) | Where-Object { $_.event -eq 'trig' -and $_.why -eq 'reboot' }).Count)"
