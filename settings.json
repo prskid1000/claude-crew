@@ -97,6 +97,17 @@
   ],
   "PostToolUse": [
    {
+    "matcher": "Edit|Write|MultiEdit",
+    "hooks": [
+     {
+      "type": "command",
+      "command": "node",
+      "args": ["${CLAUDE_PROJECT_DIR}/.claude/skills/crafty/lint_changed.mjs"],
+      "timeout": 60
+     }
+    ]
+   },
+   {
     "hooks": [
      {
       "type": "command",

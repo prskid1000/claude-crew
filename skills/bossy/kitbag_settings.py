@@ -27,7 +27,7 @@ Access) or the Downloads folder (supervise.downloadsDir; no API), the fallback; 
 the owner's click (via ui), deletes the file and keeps a status per key (.state edits.json, with the key); a bad file moves to
 settings-inbox/rejected with a WATCH.
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L36 catalog · L319 rows · L457 check · L517 write · L647 edits
+Sections: L36 catalog · L319 rows · L457 check · L517 write · L649 edits
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -577,6 +577,8 @@ def org_ready():
 
 def org_push(key):
     d = org_dir(KIT_DIR)
+    ce = (resolve_config(config_layers(KIT_DIR)).get('commit') or {}).get('env') or {}
+    os.environ.update({str(k): str(v) for k, v in (ce.items() if isinstance(ce, dict) else ())})   # commit.env: the repo's hooks see it
     for step in (('add', 'kit.org.json'), ('commit', '-m', f'chore(settings): {key} from the owner\'s settings edit', '--', 'kit.org.json')):
         rc, _, err = git(d, *step, timeout=60)
         if rc:   # never a live, uncommitted org value

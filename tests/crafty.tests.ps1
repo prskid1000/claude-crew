@@ -5,7 +5,7 @@ Usage: pwsh -NoProfile -File <kit>/tests/crafty.tests.ps1 (or tests/kit-tests.ps
 Exit codes: 0 pass · 1 a check failed.
 #>
 . (Join-Path $PSScriptRoot 'harness.ps1')
-$k = New-TestKit dev; $D = Join-Path $k 'skills/crafty/crafty.ps1'; $O = Join-Path $k 'skills/bossy/bossy.ps1'
+$TestKitFiles = @('skills/crafty/adapters/precheck.py'); $k = New-TestKit dev; $D = Join-Path $k 'skills/crafty/crafty.ps1'; $O = Join-Path $k 'skills/bossy/bossy.ps1'
 $dkl = "$k/skills/crafty/kit.local.json"
 $onDeploy = Join-Path (Kd) 'ondeploy'; git init -q -b stage/app $onDeploy
 '{"repos":[{"name":"app","target":"main","deploys":[{"target":"st","branch":"stage/app"},{"target":"trunk","branch":"main"}]}]}' | Set-Content $dkl
@@ -37,6 +37,13 @@ try {
   $null = pwsh @np $D wt commit -Dir "$r/outer" -Message 'chore: group one' -Paths 'g1.txt' 2>&1; $gc = $LASTEXITCODE
   Expect "wt commit -Paths stages only the listed paths; the next group stays uncommitted ($gc)" ($gc -eq 0 -and "$(git -C "$r/outer" show --name-only --format= HEAD)".Trim() -eq 'g1.txt' -and "$(git -C "$r/outer" status --porcelain g2.txt)" -match '\?\? g2\.txt')
   $null = pwsh @np $D wt commit -Dir "$r/outer" -Message 'chore: group two' -Paths 'g2.txt' 2>&1
+  # owner 2026-12-03: a secret never enters a commit (precheck --staged); commit.env reaches the repo's hooks (a strict switch)
+  'aws = AKIAABCDEFGHIJKLMNOP' | Set-Content "$r/outer/sk.txt"; $so = (pwsh @np $D wt commit -Dir "$r/outer" -Message 'chore: add the aws settings' -Paths 'sk.txt' 2>&1 | ForEach-Object { "$_" }) -join ' '; $sc = $LASTEXITCODE
+  Remove-Item "$r/outer/sk.txt"; git -C "$r/outer" reset -q -- sk.txt 2>$null
+  $hk = "$r/outer/.git/hooks/pre-commit"; $null = New-Item -ItemType Directory -Force (Split-Path $hk); "#!/bin/sh`necho `"`$KIT_T_STRICT`" > '$($r -replace '\\', '/')/strict.txt'" | Set-Content $hk -NoNewline
+  '{"commit":{"env":{"KIT_T_STRICT":"1"}}}' | Set-Content $dkl; 'e' | Set-Content "$r/outer/e.txt"; $null = pwsh @np $D wt commit -Dir "$r/outer" -Message 'chore: env for the hooks' -Paths 'e.txt' 2>&1; $ec = $LASTEXITCODE
+  Remove-Item $dkl, $hk
+  Expect "wt commit: a staged key is refused (SECRET, file:line, no value), nothing committed; commit.env reaches the pre-commit hook ($sc $ec $(git -C "$r/outer" log -1 --format=%s) [$("$(Get-Content "$r/strict.txt" -Raw -ErrorAction SilentlyContinue)".Trim())] $($so.Substring(0, [math]::Min(220, $so.Length))))" ($sc -eq 1 -and $so -match 'SECRET: 1 added line.*sk\.txt:1 (AWS key|gitleaks aws)' -and $so -notmatch 'AKIAABCD' -and (git -C "$r/outer" log -1 --format=%s) -eq 'chore: env for the hooks' -and $ec -eq 0 -and "$(Get-Content "$r/strict.txt" -Raw)".Trim() -eq '1')
   foreach ($n in 'a', 'ab', 'c-1', 'c-2') { git -C "$r/outer" worktree add -q -b $n "$r/wt/$n-outer" 2>$null }
   Push-Location "$r/outer"
   $bad = @(@(), @('-Dir', "$r/outer"), @('-Name', 'zz'), @('-Name', 'c')) | ForEach-Object { $a = $_; $null = pwsh @np $D wt remove @a -Force 2>&1; $LASTEXITCODE }
