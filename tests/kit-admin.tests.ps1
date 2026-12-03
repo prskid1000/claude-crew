@@ -106,8 +106,8 @@ git -C $kc commit -qm 'docs: gate edit'; $igH = "$(git -C $kc rev-parse HEAD)".T
 Set-JsonFile $igRf @{ receipts = @(@{ files = @{ $igF = $igB }; areas = @('kit-admin') }) }
 $igPush = { "refs/heads/kit/gate $igH refs/heads/main $igBase" | pwsh @np $Ob prepush 2>&1 | Out-String }
 $ip1 = & $igPush; $ip1c = $LASTEXITCODE; $igLog = Join-Path (TkPath $kc logs -Create) 'kit-tests-areas.jsonl'
-# a base tree pass (kit-admin.md differs) never counts; one differing in an unmapped file does
-$env:GIT_INDEX_FILE = Join-Path $root 'ig.index'; git -C $kc read-tree $igH; $igX = 'x' | git -C $kc hash-object -w --stdin; git -C $kc update-index --add --cacheinfo "100644,$igX,other.txt"; $igO = "$(git -C $kc write-tree)".Trim(); Remove-Item Env:GIT_INDEX_FILE
+# a base tree pass (kit-admin.md differs) never counts; one differing in an unmapped file does (its name built at run time: this test text names no such file)
+$env:GIT_INDEX_FILE = Join-Path $root 'ig.index'; git -C $kc read-tree $igH; $igX = 'x' | git -C $kc hash-object -w --stdin; git -C $kc update-index --add --cacheinfo "100644,$igX,z$PID.txt"; $igO = "$(git -C $kc write-tree)".Trim(); Remove-Item Env:GIT_INDEX_FILE
 Add-Content $igLog (@{ tree = "$(git -C $kc rev-parse "$igBase^{tree}")".Trim(); clean = $true; areas = @{ 'kit-admin' = 'pass' } } | ConvertTo-Json -Compress); $ip5 = & $igPush; $ip5c = $LASTEXITCODE
 # tidy-12: a differing file its test names: no; dirty: yes
 $env:GIT_INDEX_FILE = Join-Path $root 'ig.index'; git -C $kc read-tree $igH; git -C $kc update-index --add --cacheinfo "100644,$igX,skills/bossy/bossy.ps1"; $igM = "$(git -C $kc write-tree)".Trim(); Remove-Item Env:GIT_INDEX_FILE
