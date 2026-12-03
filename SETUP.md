@@ -65,7 +65,7 @@ key stays a plain config key; override one by hand, the next `-Size` shows the d
 | `cleanup.maxBrowserProfiles`, `idle.graceMinutes` | 2, 5 | 3, 8 | 4, 10 | 4, 10 | small disks and RAM free resources sooner |
 | `supervise.minDiskFreeGB` | 40 | 35 | 30 | 30 | earlier disk alarm on small drives |
 Limited on small machines: several lanes, phone lanes beside a lane, the local model, parallel testers (RAM per seat).
-The heartbeat is the session cron on every machine (`supervise.osTimer` stays off).
+OS task (`supervise.osTimer`; `heartbeat install|uninstall`; health re-registers an old one) runs python `tick.py`: idle -> stop the dashboard server; live -> `heartbeat tick`.
 
 ## Services inventory (`setup -Services [-Apply] [-Detect <json>]`)
 Wanted: every `localEnv.envs.*.services[]` named like MySQL / MariaDB, Elasticsearch / OpenSearch, Redis, a queue or a mail sandbox, with its
@@ -96,7 +96,6 @@ there wins; its router rows: the org rules' "Org router rows").
   tasks only" filters are keyed to the person (`tracker.owner`, else git `user.email`).
 
 ## Backup and restore of layer 0
-`backup-local -Out <file> [-Full] [-Force]`: `kit.local.json`, `localFiles`, `localOnly` paths, `*.local.*`, `rules/*.local.*`,
-`settings.local.json` and `.state` (files under 20 MB; not local-bench, media, runtimes, kit-tests, backups, forgotten, published,
-storage; `-Full` keeps them) in one AES-256-GCM zip (PBKDF2 passphrase prompt, or `KIT_BACKUP_PASSPHRASE`; nothing printed).
+`backup-local -Out <file> [-Full] [-Force]`: `kit.local.json`, `localFiles`, `localOnly` paths, `*.local.*` (rules too) and `.state`
+(files under 20 MB; not bulk folders such as media, runtimes, backups; `-Full` keeps them) in one AES-256-GCM zip (passphrase prompt or `KIT_BACKUP_PASSPHRASE`).
 `restore-local -In <file> [-Force]` writes them back and keeps any file newer on disk (exit 1, listed) unless `-Force`.
