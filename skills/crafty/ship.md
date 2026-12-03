@@ -18,8 +18,8 @@ python $P merge <wt> <iid>   #    producers first; last line MERGED|SCHEDULED|WA
   One MR per repo, title `<tag><task>` (`tracker.branchTag`); force-push only your own branch. A task over 2+ repos: open
   all its MRs together (supervise MR-SPREAD), merge each once green, producers (DB/API/library) first (`track add
   -MergeAfter` holds a consumer). MR state in any text: only from the host at write time (`host mr.get`, merge's last
-  line). Over the prose limit, `wt commit`, `tracker comment`, `mr` refuse: rewrite (`-ProseOk` only for a format the
-  brief fixes).
+  line). Over the prose limit, `wt commit`, `tracker comment`, `mr` refuse: rewrite (`-ProseOk` / `--prose-ok` only for a
+  format the brief fixes).
 - **Tracker:** only `crafty.ps1 tracker`: `inProgress` -> `review` (MR and `process.docs` posted) -> `promoted` (`track`, all
   merged; `process.gates.promote`) -> `inTest` (coordinator, after deploy). Never set `inTest`, `closed`, a parent's (= least
   open child) or a step back (new code round: `-Back`).
