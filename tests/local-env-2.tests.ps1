@@ -138,8 +138,9 @@ $cs = & { . $L3; $lr = Join-Path $ud 'cs'; $run = Join-Path $lr 'run'; function 
   $d1 = & $dst 'a' 't1'; Copy-StagedFile $jar $d1; $d2 = & $dst 'b' 't2'; Copy-StagedFile $jar $d2
   'jar-two' * 500 | Set-Content $jar; $d3 = & $dst 'a' 't3'; Copy-StagedFile $jar $d3
   Copy-StagedFile $jar $d3; $r4 = Copy-KitFile $jar (Join-Path $d3 'app-1.jar') -Peers @()
-  "$((Get-Item (Join-Path $d1 'app-1.jar')).LinkType)|$((Get-Item (Join-Path $d2 'app-1.jar')).LinkType)|$((Get-Item (Join-Path $d3 'app-1.jar')).LinkType -ne 'HardLink')|$((Get-Content (Join-Path $d2 'app-1.jar') -Raw) -match 'jar-one')|$((Get-Content (Join-Path $d3 'app-1.jar') -Raw) -match 'jar-two')|$r4" }
-Expect "stage: a jar already staged by a lane is hard-linked (no second copy), a changed jar is copied, an equal target is skipped ($cs)" ($cs -eq 'HardLink|HardLink|True|True|True|same')
+  $d4 = & $dst 'c' 't4'; Copy-StagedFile $jar $d4; 'jar-three' * 500 | Set-Content $jar; Copy-StagedFile $jar $d4   # d4 linked to d3, then changed: d3 keeps its bytes
+  "$((Get-Item (Join-Path $d1 'app-1.jar')).LinkType)|$((Get-Item (Join-Path $d2 'app-1.jar')).LinkType)|$((Get-Item (Join-Path $d3 'app-1.jar')).LinkType -ne 'HardLink')|$((Get-Content (Join-Path $d2 'app-1.jar') -Raw) -match 'jar-one')|$((Get-Content (Join-Path $d3 'app-1.jar') -Raw) -match 'jar-two')|$r4|$((Get-Content (Join-Path $d4 'app-1.jar') -Raw) -match 'jar-three')" }
+Expect "stage: a jar already staged by a lane is hard-linked (no second copy), a changed jar is copied, an equal target is skipped, a changed target never writes through a link ($cs)" ($cs -eq 'HardLink|HardLink|True|True|True|same|True')
 $ks = Get-Content (Join-Path $src 'skills/envy/envy.ps1') -Raw; $ks2 = Get-Content (Join-Path $src 'skills/envy/adapters/shared-builds.ps1') -Raw
 Expect "stage: a check build's jar and a reactor module jar go through Copy-StagedFile, not Copy-Item" ($ks.Contains('else { Copy-StagedFile $f.FullName $to }') -and $ks2.Contains('Copy-StagedFile $p $libDir') -and -not $ks2.Contains('Copy-Item -LiteralPath $p $libDir'))
 # cleanup: logs / run files / data folders / env worktrees no configured env uses are orphans; -DryRun deletes nothing

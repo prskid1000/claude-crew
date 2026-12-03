@@ -97,11 +97,11 @@ if ($bk) {
 fs.mkdirSync(d + '/Default/Service Worker/CacheStorage', { recursive: true }); fs.writeFileSync(d + '/Default/Service Worker/CacheStorage/x', '1'); fs.writeFileSync(d + '/Default/Cookies', 'c')
 a.quietProfile(d, { diskCache: true }); const kept = fs.existsSync(d + '/Default/Service Worker'); a.quietProfile(d, { diskCache: false }); let fn
 await a.blockServiceWorkers({ evaluateOnNewDocument: () => { throw new Error('diskCache on: no block') } }, { diskCache: true }); await a.blockServiceWorkers({ evaluateOnNewDocument: (f) => { fn = f; return Promise.resolve() } }, {})
-Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker: { register: () => 'live' } }, configurable: true }); fn()
-let rej = ''; try { await navigator.serviceWorker.register('/sw.js') } catch (e) { rej = e.name }
-console.log([kept, !fs.existsSync(d + '/Default/Service Worker'), fs.existsSync(d + '/Default/Cookies'), rej].join('|'))" (Join-Path (Kd) 'swp')
-  Expect "browser.mjs: a kit Chrome profile drops its service-worker cache at start and blocks registering one (cookies stay); browser.diskCache keeps both ($sw)" (
-    "$sw".Trim() -eq 'true|true|true|SecurityError' -and $bmSrc.Contains('ep.quietProfile(`${PROFILES}/${keyFile(key)}`, bo)') -and $bmSrc.Contains('await epm.blockServiceWorkers(page, bo)') -and (Get-Content (Join-Path $src 'skills/pokey/adapters/engine-playwright.mjs') -Raw).Contains("serviceWorkers: bo.diskCache ? 'allow' : 'block'"))
+Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker: { register: (u) => 'live ' + u } }, configurable: true }); fn()
+let rej = ''; try { await navigator.serviceWorker.register('/ngsw-worker.js') } catch (e) { rej = e.name }
+console.log([kept, !fs.existsSync(d + '/Default/Service Worker'), fs.existsSync(d + '/Default/Cookies'), rej, navigator.serviceWorker.register('/firebase-messaging-sw.js')].join('|'))" (Join-Path (Kd) 'swp')
+  Expect "browser.mjs: a kit Chrome profile drops its service-worker cache at start and blocks the Angular caching worker, not other workers (cookies stay); browser.diskCache keeps both ($sw)" (
+    "$sw".Trim() -eq 'true|true|true|SecurityError|live /firebase-messaging-sw.js' -and $bmSrc.Contains('ep.quietProfile(`${PROFILES}/${keyFile(key)}`, bo)') -and $bmSrc.Contains('await epm.blockServiceWorkers(page, bo)') -and (Get-Content (Join-Path $src 'skills/pokey/adapters/engine-playwright.mjs') -Raw).Contains('if (!bo.diskCache) await ctx.addInitScript(NO_CACHE_SW)'))
 } else { 'SKIP browser.mjs quietProfile (no puppeteer-core in skills/pokey)' }
 # a kit worktree reads the main clone's logins file; a login user create made keeps its tenant
 if ($bk) {

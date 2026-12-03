@@ -33,7 +33,7 @@ async function pwType(eng) {
 export async function pwPage(eng, bo, VIEW, quiet = [], ws = '') {
   const pw = await pwType(eng), hint = `npx playwright install ${eng}`
   const browser = await (ws ? pw.connect(ws) : pw.launch({ headless: true, args: eng === 'chromium' ? quiet : [] })).catch((e) => { throw new Error(`browser.engine ${eng}: ${String(e.message).split('\n')[0]} - ${hint}`) })
-  const ctx = await browser.newContext({ viewport: VIEW, locale: bo.lang, timezoneId: bo.timezone || undefined, serviceWorkers: bo.diskCache ? 'allow' : 'block', userAgent: await markedUA(browser) })
+  const ctx = await browser.newContext({ viewport: VIEW, locale: bo.lang, timezoneId: bo.timezone || undefined, userAgent: await markedUA(browser) }); if (!bo.diskCache) await ctx.addInitScript(NO_CACHE_SW)
   return { browser, page: wrapPage(ctx, await ctx.newPage()) }
 }
 // the engine's own User-Agent + the kit's test mark (kit-config.mjs testMark), read once per browser from a throwaway context;
@@ -105,6 +105,7 @@ ADAPTERS['browser-engine']['chrome'] = { session: true, reuse: true, context: tr
 ADAPTERS['browser-engine']['chromium'] = { session: pwPage, reuse: pwServed, context: wrapPage }
 ADAPTERS['browser-engine']['firefox'] = { session: pwPage, reuse: pwServed, context: wrapPage }
 ADAPTERS['browser-engine']['webkit'] = { session: pwPage, reuse: pwServed, context: wrapPage }
-// no service worker in a kit page unless browser.diskCache (their CacheStorage is the profile's biggest write)
-export const blockServiceWorkers = (page, bo) => bo.diskCache ? null : page.evaluateOnNewDocument(() => { try { navigator.serviceWorker.register = () => Promise.reject(new DOMException('service workers are off in kit browsers', 'SecurityError')) } catch {} }).catch(() => {})
+// no Angular caching worker (ngsw-worker.js: its CacheStorage is the profile's biggest write) in a kit page unless browser.diskCache; other workers (push) register as usual
+const NO_CACHE_SW = () => { try { const sw = navigator.serviceWorker, reg = sw.register.bind(sw); sw.register = (u, o) => /ngsw-worker/.test(String(u)) ? Promise.reject(new DOMException('caching service worker is off in kit browsers', 'SecurityError')) : reg(u, o) } catch {} }
+export const blockServiceWorkers = (page, bo) => bo.diskCache ? null : page.evaluateOnNewDocument(NO_CACHE_SW).catch(() => {})
 export const engine = (eng) => ADAPTERS['browser-engine'][eng] || (() => { throw new Error(`browser.engine ${eng}: unknown (${Object.keys(ADAPTERS['browser-engine']).join(' | ')})`) })()
