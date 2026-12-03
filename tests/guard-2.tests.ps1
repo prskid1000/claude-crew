@@ -160,8 +160,10 @@ Expect "MR only: the merge verb is called only by devtools.py (after held()), bo
   $moDev -match "(?s)def _auto_merge\((?:(?!\ndef ).)*if held\(proj\):(?:(?!\ndef ).)*H\('mr\.merge'")
 # tidy-12 (919 repeated denies in one session): one agent's 3rd identical deny is a STOP naming the allowed tool; another agent or call starts over
 $rpCalls = @(@('a1', 'grep -r x skills'), @('a1', 'grep -r x skills'), @('a2', 'grep -r x skills'), @('a1', 'grep -r x skills'), @('a1', 'grep -r y skills'))
+$rpBt = $env:KIT_GUARD_BASETOOLS; $env:KIT_GUARD_BASETOOLS = 'on'   # the harness turns base-tool rules off
 $rpOut = foreach ($rpC in $rpCalls) { $rpJ = @{ tool_name = 'Bash'; cwd = $k; session_id = 'rp1'; agent_id = $rpC[0]; tool_input = @{ command = $rpC[1] } } | ConvertTo-Json -Compress
   "$(((pwsh -NoProfile -File $D guard -Json $rpJ) -join '' | ConvertFrom-Json).hookSpecificOutput.permissionDecisionReason)" }
+$env:KIT_GUARD_BASETOOLS = $rpBt
 $rpKind = @($rpOut | ForEach-Object { if ($_ -match '^kit guard STOP: .*denied 3 times.*use Grep\.') { 'stop' } elseif ($_) { 'deny' } else { 'ok' } })
 Expect "guard: one agent's 3rd identical deny is a STOP naming Grep; another agent, another call start over ($($rpKind -join ' '))" (($rpKind -join ' ') -eq 'deny deny deny stop deny')
 Remove-TestKit $k
