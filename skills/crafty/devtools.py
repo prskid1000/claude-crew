@@ -30,7 +30,7 @@
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L48 config · L104 run · L192 tracker · L382 process · L611 git host · L684 scope · L791 MR · L1019 merge · L1354 docs ·
-  L1595 publish · L2169 render · L2822 spec · L3371 plugins · L3385 selftest · L4131 CLI
+  L1595 publish · L2169 render · L2824 spec · L3373 plugins · L3387 selftest · L4133 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 CLIs: shutil.which.
@@ -2404,6 +2404,8 @@ def cases_clear(tid, rest):
             raise SystemExit(f'cases clear: {tid} has no case {rid}; its ids: {", ".join(str(e.get("id")) for e in al)}')
         if not (last if undo else fld in row):
             raise SystemExit(f'cases clear: {tid} {rid} has no {"cleared " * undo}field {fld}')
+        if undo and row.get(fld, last['value']) != last['value']:
+            raise SystemExit(f'cases clear: {tid} {rid} has a newer {fld}; clear it first, then --undo')
         if undo:
             log.remove(last); row[fld] = last['value']
         else:

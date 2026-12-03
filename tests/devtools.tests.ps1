@@ -152,9 +152,12 @@ d.cases_cmd(['clear', 'tCC', 'C1', '--field', 'waiver']); d.cases_cmd(['clear', 
 gone = 'waiver' not in s()['cases']['checks'][0] and 'hold' not in s() and s()['cleared'][0]['value'] == 'dec-old'
 r1, r2 = no('clear', 'tCC', 'C1', '--field', 'waiver'), no('clear', 'tCC', 'Z9', '--field', 'waiver'); d.cases_cmd(['clear', 'tCC', 'C1', '--field', 'waiver', '--undo'])
 print('cc:%s|%s|%s|%s' % (gone, 'has no field waiver' in r1, 'its ids: C1' in r2, s()['cases']['checks'][0].get('waiver') == 'dec-old' and len(s()['cleared']) == 1))
+kb.task_index('tCC', lambda x: x.update(hold='h2')); r4, r5, r6 = no('clear', 'tCC', '--field', 'waiver', 'C1'), no('clear', 'tCC', 'C1', '--field', 'nope', '--undo'), no('clear', 'tCC', '-', '--field', 'hold', '--undo')
+print('edge:%s|%s|%s' % ('cases clear <task>' in r4, 'has no cleared field nope' in r5, 'has a newer hold' in r6 and s()['hold'] == 'h2'))
 import json, os; f = os.path.join(sys.argv[2], 'c80.json'); c80 = lambda e: (json.dump({'title': 'd', 'cases': [{'id': 'A1', 'type': 'negative', 'steps': 's', 'expected': e}]}, open(f, 'w')), f)[1]
 d.cases_cmd(['add', 'T80', c80('e1')]); d.cases_cmd(['add', 'T80', c80('e1')]); r3 = no('add', 'T80', c80('e2')); d.cases_cmd(['add', 'T80', c80('e3'), '--replace'])
 print('add:%s|%s' % ('cases A1 exist(s) with other values' in r3, kb.state_read(kb.task_file('T80'))['cases']['cases'][0]['expected'] == 'e3'))   # moved from devtools selftest for its cap
+[kb.task_index(t, lambda x: (x.pop('cases', None), x.pop('cleared', None))) for t in ('T80', 'tCC')]
 import re; sc = {'type': 'fix', 'change': 'c', 'summary': 's', 'changes': ['bare text', {'text': 't2'}], 'risks': 'one risk'}
 print('sc:%s|%s' % (not d.spec_gaps(sc, 'commit') and '- bare text' in d.render_commit(sc) and '- one risk' in d.render_mr_body(sc) and d.spec_gaps({**sc, 'changes': [3]}, 'commit') == ['changes[0].text']
       and bool(re.search(r'(?m)^- \*\*Sibling .*none · \*\*Spec S-ids:\*\* S1$', d.render_mr_body({**sc, 'specIds': ['S1']}))),
@@ -164,6 +167,7 @@ Set-Content -LiteralPath ($ccF = Join-Path $k 'cases-clear.py') -Value $ccPy -En
 $ccOut = "$(& $py -X utf8 $ccF (Split-Path $DT) $k 2>&1)"
 Expect "cases clear: drops a case waiver and a state field into cleared, refuses a missing field / unknown id (names the ids), --undo restores ($ccOut)" ($ccOut -match 'cc:True\|True\|True\|True')
 Expect "cases add: the same file twice is no change; other values refused without --replace; --replace changes it ($ccOut)" ($ccOut -match 'add:True\|True')
+Expect "cases clear: a flag in the id slot is usage; --undo with nothing cleared refused; --undo over a newer value refused, the value kept ($ccOut)" ($ccOut -match 'edge:True\|True\|True')
 Expect "render commit / mr-body: a bare string change or risk is its text, a non-object item a gap, one Links bullet; spec_migrate keeps a bug's Impact, maps a feature's legacy impact to design.modules ($ccOut)" ($ccOut -match 'sc:True\|True')
 # retro 2026-11-25: checkpoint times compare as instants (09:40Z beats 15:00+05:30 = 09:30Z); merge --scope dropping a recorded glob; keepboth as a plugin verb
 $cf = Join-Path (Kd) 'conflict.txt'; [IO.File]::WriteAllText($cf, "a`n<<<<<<< HEAD`nours`n=======`ntheirs`n>>>>>>> x`n")

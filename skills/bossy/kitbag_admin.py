@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23 helpers · L64 setup · L174 config · L418 recover · L563 release · L614 cost · L724 scan · L854 faults ·
-  L1093 popups · L1214 characters · L1249 tools · L1391 org layer
+Sections: L23 helpers · L64 setup · L174 config · L422 recover · L567 release · L618 cost · L728 scan · L858 faults ·
+  L1097 popups · L1218 characters · L1253 tools · L1395 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -386,15 +386,19 @@ def config_rules(kit, c):
         if len(who) > 1:
             out('ACT', 'CONFIG-VALUE', f'kit.local.json localEnv port {p}', f'used by {len(who)} services (ports must be unique across envs)')
 
+BIRDS = ('falcon', 'kestrel', 'osprey', 'heron', 'merlin', 'harrier', 'kite', 'swift', 'raven', 'wren', 'egret', 'ibis', 'lark', 'owl', 'petrel', 'robin', 'shrike', 'tern', 'finch', 'plover')   # wt-pool.ps1 KitBirds
+
+
 def targets_rules(t):
     tg = t.get('targets') or {}
     if not tg:
         out('ASK', 'CONFIG-NEED', 'targets.local.json targets', 'no test environment defined')
     if t.get('default') and t['default'] not in tg:
         out('ACT', 'CONFIG-VALUE', 'targets.local.json default', 'names no entry of targets')
+    birds = {str(b).lower() for b in cfg_at(resolve_config(config_layers(KIT_DIR)), 'pool.names') or BIRDS}
     for n, v in tg.items():
         # a local env lane entry <base>-<bird> / <base><k>: URLs on its lane's ports and the base's logins (pokey.ps1 Resolve-PokeyTarget)
-        lb = re.match(r'^(.+?)(?:-[a-z]+|\d+)$', n)
+        lb = (lambda m: m if m and m.group(2) in birds else None)(re.match(r'^(.+)-([a-z]+)$', n)) or re.match(r'^(.+?)(\d+)$', n)
         if lb and not (v or {}).get('web') and not (v or {}).get('api') and ((tg.get(lb.group(1)) or {}).get('web') or (tg.get(lb.group(1)) or {}).get('api')):
             continue
         # registry: targets.local.json target fields (kit.example.json localFiles)
