@@ -99,7 +99,7 @@ $rbd = & { . $O; $n = [datetime]'2026-01-02T15:00:00'; $sx = [pscustomobject]@{ 
   $run = [pscustomobject]@{ run = 'r9'; id = 'wf_9'; label = 'r9'; kind = 'build'; started = $n.AddHours(-6).ToString('o'); status = 'ended'; state = 'stale'; lastAt = $sx.at; at = $sx.at; tok = 5; steps = @($sx); wall = 60 }
   $ag = @([pscustomobject]@{ name = 'k1 (kitty)'; run = 'kit-x'; state = 'ACTIVE'; since = $n.AddMinutes(-9).ToString('o'); last = $n.ToString('o') })
   $h = Format-KitSuperviseHtml ([pscustomobject]@{ at = $n.ToString('o'); agents = $ag; stats = [pscustomobject]@{ usage = [pscustomobject]@{ at = $n.AddMinutes(-30).ToString('o'); runs = @($run) } } })
-  $r9 = [regex]::Match($h, "(?s)data-g='rr-wf_9'.*?</div><div class='gk ag").Value
+  $r9 = [regex]::Match($h, "(?s)data-g='rr-wf_9'.*?</div></div>").Value
   "$($r9 -match 'Stale &#183; no end record|Stale · no end record') $(([regex]::Matches($r9, ' [1-9]\d* min active')).Count) $($h -match '>Counting… \(usage as of 14:30\)<')" }
 $rov = & { . $O; $n = [datetime]'2026-01-02T15:00:00'; $sx = [pscustomobject]@{ label = 'build:A'; role = 'devy'; at = $n.AddHours(-3).ToString('o'); min = 9; result = 'running'; tok = 5 }
   $run = [pscustomobject]@{ run = 'r8'; id = 'wf_8'; label = 'r8'; kind = 'build'; started = $n.AddHours(-4).ToString('o'); status = 'running'; at = $sx.at; tok = 5; steps = @($sx); wall = 60 }
@@ -107,7 +107,7 @@ $rov = & { . $O; $n = [datetime]'2026-01-02T15:00:00'; $sx = [pscustomobject]@{ 
   $h = Format-KitSuperviseHtml ([pscustomobject]@{ at = $n.ToString('o'); agents = $ag; stats = [pscustomobject]@{ usage = [pscustomobject]@{ at = $n.AddHours(-3).ToString('o'); runs = @($run) } } })
   "$([regex]::Match($h, "(?s)data-g='rr-wf_8'.{0,600}").Value -notmatch 's-act''>running') $($h -match 'usage as of 01-02 12:00')" }
 Expect "runs band: this sweep's ended workflow row beats an older usage pass's running; the band says how old usage is ($rov)" ($rov -eq 'True True')
-Expect "runs band: a stale run is chipped, its hours only where its steps ran (1 hour), a board-only run newer than usage says counting ($rbd)" ($rbd -eq 'True 1 True')
+Expect "runs band: a stale run is chipped, an ended row carries no hour cells (they live on its steps page), a board-only run newer than usage says counting ($rbd)" ($rbd -eq 'True 0 True')
 # the running header = the board (2026-12-03: 9 running · 13 agents beside 5 runs): a workflow whose board run name differs from its usage
 # name is one run (its "(workflow)" row names the wf id), a just-crashed STOPPED row runs nothing
 $rhd = & { . $O; $n = [datetime]'2026-01-02T15:00:00'; $t0 = $n.AddMinutes(-30).ToString('o'); $t1 = $n.AddMinutes(-2).ToString('o')
@@ -124,7 +124,7 @@ $rsa = & { . $O; $n = [datetime]'2026-01-02T15:00:00'; $sx = [pscustomobject]@{ 
   $run = [pscustomobject]@{ run = 'bugfix-r7'; id = 'wf_7'; label = (Get-KitRunLabel $a7 'bugfix-r7'); mandate = (Get-KitRunMandate $a7); kind = 'build'; started = $n.AddHours(-3).ToString('o'); status = 'ended'; at = $sx.at; tok = 5; steps = @($sx); wall = 60 }
   $ag = @(foreach ($tx0 in 'C:/p/s1/subagents/workflows/wf_7/agent-r1.jsonl', '') { [pscustomobject]@{ name = 'review-A1 (revy)'; run = ''; state = 'FINISHED'; started = $n.AddMinutes(-135).ToString('o'); ended = $n.AddMinutes(-121).ToString('o'); last = $n.AddMinutes(-121).ToString('o'); tx = $tx0 } })
   $h = Format-KitSuperviseHtml ([pscustomobject]@{ at = $n.ToString('o'); agents = $ag; stats = [pscustomobject]@{ usage = [pscustomobject]@{ at = $n.ToString('o'); runs = @($run) } } })
-  "$(([regex]::Matches($h, "data-g='rr-board-other-2026-01-02'")).Count) $($h -match "(?s)data-g='rk-agents-[\d-]+'.{0,2500}?rtg aria-expanded=false>Other<.{0,2500}?class=gn title='[^']*'>revy-review-a1<") $($run.label) $($h -match "(?s)data-g='rr-wf_7'.{0,200}title='[^']*Owner: fix these long words'")" }
+  "$(([regex]::Matches($h, "data-g='rr-board-other-2026-01-02'")).Count) $($h -match "(?s)data-g='rk-agents-[\d-]+'.{0,2500}?data-g='rr-board-other-2026-01-02'") $($run.label) $($h -match "(?s)data-g='rr-wf_7'.{0,200}title='[^']*Owner: fix these long words'")" }
 Expect "runs band: board -> run by proof only (transcript in workflows/wf_7: in the run; a same-name standalone revy overlapping it: under the day's 'Other' row, never a run row); run title = its topic words, no codes (owner 2026-11-25), mandate in the tooltip ($rsa)" ($rsa -eq '1 True wave-brief True')
 # owner 2026-12-03: a live row that joined after the sweep's time shows 0 min, never -1; an ended run is one link row to its steps page (no hours, no agents)
 $rlz = & { . $O; $n = [datetime]'2026-01-02T15:00:00'; $sx = [pscustomobject]@{ label = 'review:A1'; role = 'revy'; at = $n.AddHours(-2).ToString('o'); min = 20; result = 'pass'; tok = 5 }
