@@ -15,10 +15,11 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, an Expect citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L23 store · L111 stability · L250 record · L341 audit · L500 policy
+Sections: L24 store · L112 stability · L251 record · L342 audit · L501 policy
 """
 import contextlib, datetime, hashlib, json, os, re, statistics, sys
 import os.path as osp
+from collections import defaultdict
 
 # ---- store: the one append-only file in the main clone's .state
 OWNER_RX = re.compile(r'(?i)\bowner\b|hard rule|\brule-[a-z]|standing rule')   # an Expect line citing an owner or hard rule
@@ -684,24 +685,34 @@ def cover_pick(kit, data, texts, path, mb, cap, whole=()):
     un = sorted(set(whole) - set(m['area'].values()))
     if not hit or len(hit) > cap or len(un) > cap:   # nothing ran it / a hub / most areas never captured: the name / graph pick
         return None
-    g = sorted(named & guard_areas(kit))
-    return sorted(set(hit) | named | set(un)), [f"{path}: coverage: {len(cu)} changed part(s) run by {len(hit)} area(s)"
+    g = sorted((named | set(whole)) & guard_areas(kit))   # guards never drop out: a guard the graph reaches stays (child pwsh runs are not traced)
+    return sorted(set(hit) | named | set(un) | set(g)), [f"{path}: coverage: {len(cu)} changed part(s) run by {len(hit)} area(s)"
                                                  + (f'; guards {",".join(g)}' if g else '') + (f'; not in the map {",".join(un)}' if un else '')]
 
 def diff_gap(kit, data, texts, changed, mb):
-    """Changed code lines: covered (a check ran the function), named (no map entry, a test names it), gap (neither)."""
+    """Changed code lines: covered (a check ran the function), named (no map entry: a test names it, a direct caller or the verb it
+    serves: the hub pick's rule, kitbag_flow.py pick_areas; a map built before the function cannot hold it), gap (neither)."""
     m, fl = load_map('kit', kit), plugin('flow')
-    at = fl.area_texts(texts)
+    at, nodes, files = fl.area_texts(texts), data['nodes'], [x['id'] for x in data['files']]
+    if '_inn' not in data:   # the same inbound index pick_areas builds
+        data['_inn'] = defaultdict(set)
+        for e in data['edges']:
+            if e[2] != 'has':
+                data['_inn'][e[1]].add(e[0])
     out = {'lines': 0, 'covered': 0, 'named': 0, 'gap': 0, 'units': []}
     for f in changed:
         if not f.endswith(CODE_EXT) or f.startswith('tests/') or not osp.isfile(osp.join(kit, f)):
             continue
+        fi = files.index(f) if f in files else -1
         for u, n in changed_units(kit, data, f, mb).items():
             fn = u.split('#', 1)[1]
             out['lines'] += n
+            callers = [nodes[c] for k, nd in enumerate(nodes) if nd[2] == fi and nd[1] == 'fn' and str(nd[0]).removesuffix('()') == fn
+                       for c in data['_inn'][k] if nodes[c][1] in ('fn', 'cmd')] if fn != '(main)' else []
             if m and u in m['by']:
                 out['covered'] += n
-            elif (fn == '(main)' and fl.named_areas(texts, f)) or (fn != '(main)' and any(re.search(r'(?<![\w$.-])' + re.escape(fn) + r'(?![\w-])', t) for t in at.values())):
+            elif (fn == '(main)' and fl.named_areas(texts, f)) or (fn != '(main)' and any(re.search(r'(?<![\w$.-])' + re.escape(fn) + r'(?![\w-])', t) for t in at.values())) \
+                    or any(fl.part_hit(c, t) for c in callers for t in at.values()):
                 out['named'] += n
             else:
                 out['gap'] += n

@@ -250,7 +250,10 @@ w('jacoco/T1.xml', '<report><package name="com/x"><class name="com/x/Foo" source
 w('istanbul/T2.json', json.dumps({'/r/src/a.js': {'fnMap': {'0': {'name': 'f'}, '1': {'name': 'g'}}, 'f': {'0': 2, '1': 0}}}))
 m = T.build_map(raw, 'kit', 'tree0123456789', kit, known={'skills/x/bar.py#helper', 'skills/x/w.mjs#run'})
 u = {m['names'][i]: sorted(m['units'][x] for x in v) for i, v in m['tests'].items()}
-print(json.dumps({'tier': s['tier'], 'ct': s['checkTier'], 'u': u, 'sum': m['summary'], 'j': list(T.read_jacoco(raw)), 'i': list(T.read_istanbul(raw)), 'p': T.proposals(kit, m, [], {'skills/x/bar.py#helper', 'skills/x/w.mjs#run'})}))
+open(os.path.join(kit, 'skills/x/gap.py'), 'w').close(); T.changed_units = lambda *a: {'skills/x/gap.py#reach': 2, 'skills/x/gap.py#lone': 3}
+gd = {'files': [{'id': 'skills/x/gap.py'}], 'nodes': [['reach()', 'fn', 0, 1, 0, 0, 5], ['kitbag.py dogap', 'cmd', 0, 1, 0, 0, 1], ['lone()', 'fn', 0, 6, 0, 0, 9]], 'edges': [[1, 0, 'call']]}
+g = T.diff_gap(kit, gd, {'tests/z.tests.ps1': '& $py kitbag.py dogap'}, ['skills/x/gap.py'], '')
+print(json.dumps({'tier': s['tier'], 'ct': s['checkTier'], 'u': u, 'sum': m['summary'], 'j': list(T.read_jacoco(raw)), 'i': list(T.read_istanbul(raw)), 'p': T.proposals(kit, m, [], {'skills/x/bar.py#helper', 'skills/x/w.mjs#run'}), 'g': g}))
 '@
 $env:KIT_PARAM_KITTESTS_STABLERUNS = '20'; $env:KIT_PARAM_KITTESTS_STABLEDAYS = '14'
 $tpO = "$(& $py -X utf8 -c $tpPy (Split-Path $KT) $thD 2>&1)"; $tpJ = try { $tpO | ConvertFrom-Json } catch { $null }
@@ -258,7 +261,8 @@ Remove-Item Env:KIT_PARAM_KITTESTS_STABLERUNS, Env:KIT_PARAM_KITTESTS_STABLEDAYS
 Expect "kitbag tests policy: tier per check (a: young check rides, e: active check out, g: a crashed run keeps the area out); pwsh / python / node / jacoco / istanbul read; segments -> checks; A one redundant within A two and dead ($tpO)" ($tpJ -and
   "$($tpJ.tier)" -eq 'a' -and $tpJ.ct -eq 2 -and ($tpJ.u.'A one' -join ',') -eq 'skills/x/foo.ps1#Get-Foo' -and ($tpJ.u.'A two' -join ',') -eq 'skills/x/bar.py#helper,skills/x/foo.ps1#Get-Foo,skills/x/w.mjs#run' -and
   @($tpJ.u.'A three').Count -eq 0 -and $tpJ.sum.empty -eq 1 -and ($tpJ.j[0] -join '|') -eq 'T1|com/x/Foo.java|bar' -and $tpJ.j.Count -eq 1 -and ($tpJ.i[0] -join '|') -eq 'T2|/r/src/a.js|f' -and $tpJ.i.Count -eq 1 -and
-  @($tpJ.p.redundant | Where-Object { $_.name -eq 'A one' -and $_.within -match 'A two' }).Count -eq 1 -and ($tpJ.p.dead.name -join ',') -eq 'A one')
+  @($tpJ.p.redundant | Where-Object { $_.name -eq 'A one' -and $_.within -match 'A two' }).Count -eq 1 -and ($tpJ.p.dead.name -join ',') -eq 'A one' -and
+  $tpJ.g.named -eq 2 -and $tpJ.g.gap -eq 3 -and ($tpJ.g.units -join ',') -eq 'skills/x/gap.py#lone')   # gap: a function a test reaches through its verb is named
 # rule-full-near (owner 2026-12-01): -Full, -Set, an -Area list over kitTests.maxAreas refused without KIT_TESTS_WIDE; with it, -Set: tools is listed extended, a, b essential
 "'PASS g'" | Set-Content "$cd/tests/tools.tests.ps1"; $env:KIT_PARAM_KITTESTS_MAXAREAS = '1'
 $wide = foreach ($wr in @((Invoke-TestScript "$cd/tests/kit-tests.ps1" -Full), (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Set essential), (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Area 'a,b'), (Invoke-TestScript "$cd/tests/kit-tests.ps1" -Area a))) { "$($wr.code)$(if ($wr.out -match 'refused \(rule-full-near\)') { 'r' })" }
