@@ -766,9 +766,9 @@ function Test-KitTransient($Text, [switch]$Connect) {
   "$(if ($Text.Exception) { $Text.Exception.Message } else { $Text })" -match $(if ($Connect) { $script:KitNoConnect } else { $script:KitTransient })
 }
 function Get-KitNetTimeout([string]$Cli = '') { if ($env:KIT_NET_TIMEOUT_SEC) { [int]$env:KIT_NET_TIMEOUT_SEC } else { [int](Get-KitParam 'net.timeoutSec' $null $Cli) } }
-# net.timeoutSec learned per CLI (under the learned value, not a caller cap); after a timeout the next call waits x1.5 (RFC 6298)
-function Invoke-KitNetExe([string]$Exe, [string[]]$A) {
-  $cli = [IO.Path]::GetFileNameWithoutExtension($Exe).ToLower(); $t0 = Get-KitNetTimeout $cli; $t = [int]($t0 * $(if ($script:KitNetBackoff) { 1.5 } else { 1 })); $script:KitNetBackoff = $false
+# net.timeoutSec learned per CLI or -Bucket; a timeout -> next call waits x1.5 (RFC 6298)
+function Invoke-KitNetExe([string]$Exe, [string[]]$A, [string]$Bucket) {
+  $cli = if ($Bucket) { $Bucket } else { [IO.Path]::GetFileNameWithoutExtension($Exe).ToLower() }; $t0 = Get-KitNetTimeout $cli; $t = [int]($t0 * $(if ($script:KitNetBackoff) { 1.5 } else { 1 })); $script:KitNetBackoff = $false
   $sw = [Diagnostics.Stopwatch]::StartNew(); $r = Invoke-KitExe $Exe $A $t; $null = Add-KitNetCount
   if (-not $r.timedOut -and $r.code -ne 127) { Add-KitParamObs 'net.timeoutSec' $sw.Elapsed.TotalSeconds $cli -Default 60 } elseif ($r.timedOut) { $script:KitNetBackoff = $true; if (-not $env:KIT_NET_TIMEOUT_SEC) { Add-KitParamObs 'net.timeoutSec' $t0 $cli 'timeout' 60 } }
   $r

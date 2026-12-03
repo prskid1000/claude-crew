@@ -123,7 +123,7 @@ Register-KitAdapter 'tracker' 'jira' @{
   'images' = { param($a) @((__TrJira 'GET' "issue/$($a.id)?fields=attachment" $null).fields.attachment) | Where-Object { "$($_.mimeType)" -like 'image/*' -and $_.content } | ForEach-Object { "$($_.content)" } }
   # one image: the account's auth only to the JIRA_BASE_URL host; Cloud answers a redirect to its media host (a signed URL), followed without it
   'image' = { param($a) if ($__trDry) { Write-Host "DRYRUN: GET $($a.url)"; return @{ why = 'dry run' } }
-    $jh = if ($env:JIRA_BASE_URL -match '^https://') { "^$([regex]::Escape(([uri]$env:JIRA_BASE_URL).Host))$" } else { '^$' }
+    $jh = if ($env:JIRA_BASE_URL -match '^https://') { "^$([regex]::Escape(([uri]$env:JIRA_BASE_URL).Authority))$" } else { '^$' }
     Get-TrackerImageFile $a.url $a.file (__TrJiraAuth) $jh '(^|\.)atlassian\.com$' }
   'list' = { param($a)
     $q = [uri]::EscapeDataString("project = `"$($a.list)`" AND status = `"$($a.status)`"")

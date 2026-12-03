@@ -103,9 +103,8 @@ Register-KitAdapter 'tracker' 'azure' @{
   # an inline description image (task-items.ps1 Save-TrackerImages): wit/attachments URLs need the PAT; it goes only to Azure
   # DevOps hosts, no redirect followed (a sign-in redirect = the PAT refused)
   'image' = { param($a) if ($__trDry) { Write-Host "DRYRUN: GET $($a.url)"; return @{ why = 'dry run' } }
-    $hd = if (([uri]$a.url).Scheme -eq 'https' -and ([uri]$a.url).Host -match '(^|\.)(dev\.azure\.com|visualstudio\.com)$' -and $env:AZURE_DEVOPS_EXT_PAT) { Get-KitAuth AZURE_DEVOPS_EXT_PAT basic } else { @{} }
-    try { $w = Invoke-WebRequest -Uri $a.url -Headers $hd -OutFile $a.file -PassThru -MaximumRedirection 0 -SkipHttpErrorCheck -TimeoutSec 60 -ErrorAction Stop; @{ code = [int]$w.StatusCode; type = "$($w.Headers['Content-Type'])" } }
-    catch { @{ why = "GET $(([uri]$a.url).Host) failed: $($_.Exception.Message)" } } }
+    $hd = if ($env:AZURE_DEVOPS_EXT_PAT) { Get-KitAuth AZURE_DEVOPS_EXT_PAT basic } else { @{} }   # Get-TrackerImageFile sends it only to https Azure DevOps hosts
+    Get-TrackerImageFile $a.url $a.file $hd '(^|\.)(dev\.azure\.com|visualstudio\.com)$' }
   'list' = { param($a)
     $q = "SELECT [System.Id] FROM workitems WHERE [System.TeamProject] = @project AND NOT [System.Tags] CONTAINS 'kit-checklist' AND [System.State] = '$($a.status -replace "'", "''")'$(if ($a.list) { " AND [System.AreaPath] UNDER '$($a.list -replace "'", "''")'" })"
     $ids = @((__TrAz 'POST' 'wit/wiql?$top=200' @{ query = $q }).workItems.id | Where-Object { $_ })

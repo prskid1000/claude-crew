@@ -7,8 +7,8 @@ kit-admin.ps1: kitty's tools in bossy.ps1, dot-sourced by bossy.ps1 (adapters/):
   setup: clones / pulls the org layer, writes rules/org, links org skills into skills/ (Get-KitSetupLinesOrg; SETUP.md "Org layer")
   setup [-BrowserPolicy [-Undo] [-Clean]]: browsers.chromePolicies -> HKCU policies; model folders left in test profiles (Get-KitSetupLinesBrowser)
 Learn record, -Read and -Show stay in core.
-Sections: L15 learn · L172 health · L181 mirrors · L213 org layer · L290 browser policy · L334 impact gate · L377 prepush ·
-  L449 weekly tests · L499 state lint · L508 precommit
+Sections: L15 learn · L172 health · L181 mirrors · L213 org layer · L291 browser policy · L335 impact gate · L378 prepush ·
+  L450 weekly tests · L500 state lint · L509 precommit
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / -Bump or -Fixed matched not exactly one lesson · 2 usage.
 #>
 #Requires -Version 7
@@ -273,7 +273,8 @@ function Get-KitSetupLinesOrg([switch]$Undo, [switch]$Clean) {
   $dir = $KitConf.OrgDir; $env:GIT_TERMINAL_PROMPT = '0'
   if (-not (Test-Path -LiteralPath (Join-Path $dir '.git'))) {
     $repo = Resolve-KitOrgRepo; if (-not $repo) { return }   # no org layer: nothing to say (SETUP.md "Org layer")
-    $r = Invoke-KitNetExe git @('clone', '--quiet', $repo, $dir)
+    $had = @(Get-ChildItem -LiteralPath $dir -Force -ErrorAction SilentlyContinue).Count -gt 0; $r = Invoke-KitNetExe git @('clone', '--quiet', $repo, $dir) -Bucket 'git-clone'
+    if ($r.timedOut -and -not $had -and (Test-Path -LiteralPath $dir)) { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }   # a half clone would pass the .git check next time; an empty folder counts as ours (git clone fills it)
     if ($r.code -ne 0) { return "org layer: clone of $repo failed (exit $($r.code); git host login? check its auth status, never log in headlessly): $("$($r.err)".Trim())" }
     if (-not [string](Get-KitSetting 'org.repo' '')) {   # remember it: health then knows a missing clone
       $cf = $KitConf.ConfigFile; $lc = if (Test-Path -LiteralPath $cf) { Read-KitText $cf | ConvertFrom-Json } else { [pscustomobject]@{} }
