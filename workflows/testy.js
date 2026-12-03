@@ -11,27 +11,30 @@ export const meta = {
  ],
 }
 
-// Sections: L16 args · L78 record-args · L99 prepare · L133 config · L161 prompts · L250 local · L278 app · L308 test-prompt ·
-//   L361 verify · L423 run-item · L602 pool · L624 budget · L675 run · L732 learn
+// Sections: L16 args · L82 record-args · L103 prepare · L135 config · L163 prompts · L252 local · L280 app · L310 test-prompt ·
+//   L363 verify · L425 run-item · L604 pool · L626 budget · L677 run · L734 learn
 // ---- args: the run's input
 // args: skills/pokey/lead.md "testy.js args"
 // kit paths by name = skills/crafty/kit.example.json _paths (lint RUNTIME-MAP)
 const KP = {"runtime": {"launches": "work/launches/", "qa-runs": "work/qa-runs/"}, "durable": {"tasks": "tasks/"}}
 const say = (it, s) => log(`${it.code}: ${s}`)
 const _S = { type: 'string' }, _B = { type: 'boolean' }, _I = { type: 'integer' }, _SA = { type: 'array', items: _S }, dsc = (d, t = _S) => ({ ...t, description: d }), FINAL_SCHEMA = { type: 'object', properties: { ok: _B, output: _S }, required: ['ok', 'output'] }
-// a tester step, no result (2026-11-25 login race): one retry, <label>~retry1; close/hold never
+// relaunch: <label>~retry<n>; close/hold never
 const agent1 = agent, TRY2 = /^([\w-]*test|retest-strong|handoff|verify|audit):/
-// models.runOn: a CONFIG runOn unit runs as one local STEP; refused: the cloud step; started, then failed: it first checks what is done
+// models.runOn: a runOn unit runs as one local STEP; refused: cloud; failed midway: checks what is done
 let RUNON = { units: [] }
 const onLocal = async (p, o) => { const u = `${o.agentType}:${String(o.label).split(/[:@~]/)[0].replace(/-retry$/, '')}`; if (!RUNON.units.some((x) => x === u || x === '*')) return
  const j = JSON.stringify({ unit: u, agentType: o.agentType, schema: o.schema, prompt: p })
  const r = await agent1(RUNON.step.replace(/\{name\}/g, `${RUN0}-${o.label}`.replace(/[^\w.-]/g, '_')).replace('{fnv}', fnv(j)).replace('{job}', () => j), { label: `${o.label}@local`, phase: o.phase, schema: FINAL_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' }).catch(() => null)
  try { if (r && r.ok) return JSON.parse(r.output) } catch { }
  log(`${o.label}: ${u} on the cloud (local: ${String((r && r.output) || 'no answer').slice(0, 160)})`); return !/^FALLBACK cloud: /.test(r && r.output) && RUNON.redo }
-// usage limit: next tier once (<label>@up); steppy unknown (older session): kitty once (buildy.js the same)
+// usage limit: next tier once (<label>@up); unknown steppy: kitty once
 const LIMIT = /\b(weekly|usage|session|daily) limit\b|usage_limit_reached/i, agentUp = async (p, o) => { const lr = await onLocal(p, o); if (lr && typeof lr === 'object') return lr; if (lr) p = p.replace(/^(STEP: )?/, `$1${lr}\n`); const t = [TIERS.fast, TIERS.balanced, TIERS.strong], up = t.slice(t.indexOf(o.model) + 1 || 3).find((m) => m && m !== o.model)
  try { return await agent1(p, o) } catch (e) { const em = String(e.message || e); if (o.agentType === 'steppy' && /steppy/.test(em)) return agent1(p, { ...o, agentType: 'kitty' }); if (!up || !LIMIT.test(em)) throw e; log(`${o.label}: ${o.model} usage limit: once on ${up}`); return agent1(p, { ...o, model: up, label: `${o.label}@up` }) } }
-try { agent = async (p, o = {}) => { let r; for (let n = 0; n < (TRY2.test(o.label) ? 2 : 1) && r == null; n++) { if (n) log(`RETRY ${o.label}: no result`); r = await agentUp(p, n ? { ...o, label: `${o.label}~retry${n}` } : o) } return r } } catch { log('WARNING: no retry') }
+let RELAUNCH = 2   // dead: no result, a throw, no checks (owner 2026-12-03)
+const dead = (r, o) => r == null || (/^([\w-]*test|handoff):/.test(o.label) && !r.skipped && !r.handoff && !(r.checks || []).length)
+try { agent = async (p, o = {}) => { let r = null; const t = TRY2.test(o.label) ? RELAUNCH : 0; for (let n = 0; n <= t && dead(r, o); n++) { if (n) log(`RETRY ${o.label} (${n}/${t})`)
+ r = await agentUp(n ? `RELAUNCH ${n} of ${t}: the last try died or had no checks: & ${K0}/skills/crafty/crafty.ps1 checkpoint -Agent <your RUN-ID> -Read first; wait in the foreground.\n${p}` : p, n ? { ...o, label: `${o.label}~retry${n}` } : o).catch((e) => { if (n === t || LIMIT.test(String(e.message || e))) throw e; return null }) } return dead(r, o) ? null : r } } catch { log('WARNING: no retry') }
 const ARGS0 = args || {}   // recorded as given: a resume needs them byte-exact
 let R = ARGS0
 // an unknown arg is refused, never dropped: forms 1-3 + run.json keys (STATE.md qa-runs:run)
@@ -44,7 +47,7 @@ const ABS0 = /^([A-Za-z]:|[\\/])/
 // a relative kitDir broke every step path (2026-11-23)
 if (!ABS0.test(K0)) throw new Error(`testy.js args.kitDir '${K0}': the absolute <workspace>/.claude path (bossy SKILL "Launch")`)
 if (R.runDir && !ABS0.test(R.runDir) && ABS0.test(K0)) R = { ...R, runDir: `${K0.replace(/[\\/][^\\/]+$/, '')}/${String(R.runDir).replace(/^\.[\\/]/, '')}` }
-// tier (fast | balanced | strong | inherit) -> model, never the session model; CONFIG tiers + models.<phase> win
+// tier -> model (never the session one); CONFIG tiers + models.<phase> win
 const TIERS = { fast: 'haiku', balanced: 'sonnet', strong: 'opus', inherit: '' }, [TF, TB, TS] = ['fast', 'balanced', 'strong']
 const MT = { test: TB, verify: TS, audit: TS, close: TF, hold: TF, learn: TF, retest: TS, retestEffort: 'high', step: TF, stepRetry: TB }
 const MODELS = {}, setStr = (o, src) => { for (const [k, v] of Object.entries(src || {})) if (typeof v === 'string') o[k] = v }
@@ -60,13 +63,14 @@ const packPlan = (p) => { const m = new Map(); for (const t of String(p || '').s
 const recOk = (s, plan) => /\bRECORDED\b/.test(s) && jl('CONFIG', s) && (!plan || jl('BUDGET', s)) && (/^SUM (\w+)/m.exec(s) || [])[1] === fnv((s.match(/^(BUDGET|CONFIG) \{.*\}/gm) || []).join('\n'))
 function takeConfig(out) {
  const c = jl('CONFIG', out)
- // args.config wins: a resume replays the cached CONFIG step; bossy.ps1 recover passes today's tiers / models
+ // args.config wins (a resume replays the cached CONFIG)
  const ov = ARGS0.config || {}; setStr(TIERS, c.tiers); setStr(MT, c.models); setStr(TIERS, ov.tiers); setStr(MT, ov.models); tierModels()
  if (c.runOn) RUNON = c.runOn
+ RELAUNCH = Math.min(5, Math.max(0, [ov.relaunchTries, c.relaunchTries].find(Number.isFinite) ?? RELAUNCH))
  if (c.qaLanes && typeof c.qaLanes === 'object' && Object.keys(c.qaLanes).length) QL = c.qaLanes
  if (typeof c.intermittentRx === 'string' && c.intermittentRx) { try { INTERMITTENT = new RegExp(c.intermittentRx, 'i') } catch (e) { log(`WARNING: qa.intermittentRx is no regex (${e.message}): the default stays`) } }
 }
-// settings resolved at launch (steps.registry.json; CONFIG steps); a run arg wins, an old record keeps the defaults
+// settings resolved at launch (CONFIG steps); a run arg wins
 function takeSteps(c) {
  const sv = (k, d) => (c && c.steps && c.steps._ && k in c.steps._ ? c.steps._[k] : d)
  if (R.verify === undefined) VERIFY = sv('steps.testy.verify', 'on') !== 'off'
@@ -293,7 +297,7 @@ PHONE lane ${L.n} "${L.name}", serial ${L.serial}${L.user ? `, test login ${L.us
 const API = `
 API-ONLY LANE: pokey.ps1 api only (exit 1 on HTTP >= 400: judge the status against Expected); save request/response evidence for every check. A human testing doc row with UI steps needs a web or app lane (its screenshot): NOT_TESTED tool-down naming it; a "No UI trigger" row: its log excerpt.`
 
-// an item's lane (default: the first qa.lanes entry), config and kind; a devices lane runs one item per device
+// an item's lane (default: the first qa.lanes entry); a devices lane: one item per device
 const laneOf = (it) => (it && it.lane) || Object.keys(QL)[0]
 const laneCfg = (it) => QL[laneOf(it)] || {}
 const kindOf = (it) => laneCfg(it).kind || laneOf(it)
@@ -306,7 +310,7 @@ function laneBlock(it, L) {
 LANE "${laneOf(it)}" (kind ${k}): drive it with the tools ${QA}/SKILL.md names for this kind; save evidence for every check.`
 }
 // ---- test-prompt: test and audit prompts
-// finalize -Check publishes nothing: renames evidence to <CODE>-<checkId>_<nn>_<what>, rewrites the results file
+// finalize -Check publishes nothing: renames evidence, rewrites the results file
 const CHECK = (it, extra = '') => `& '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -Check -FixNames${extra}`
 const BG_RUN = 'Both runs: run_in_background, then Read its output file until the last line is EXIT=<n> (a 600 s foreground wait is denied).'   // tidy-12: 116 denied waits
 const CHECK_FAILS ='It prints EXIT=1 (plus a FAILED line: it crashed, read the error) =evidence named in it is missing, a name it could not fix, duplicate check ids, a human testing doc row no check covers (give a check its row id or case), or a doc check without a screenshot (run it from the UI and capture it)'
@@ -359,7 +363,7 @@ ${finds || '(none)'}`
 }
 
 // ---- verify: retries, verify and final prompts
-// the tester's own count, else 5 for flaky-looking FAILs: one warm re-run is inconclusive (qa.intermittentRx replaces it)
+// the tester's count, else 5 for flaky-looking FAILs (qa.intermittentRx)
 let INTERMITTENT = /time[d ]?out|took too long|\b50[234]\b|cold[- ]start|stall|intermittent|flak|busy|rate[- ]limit/i
 function attemptsNeeded(c) {
  return Math.max(c.attempts || 1, INTERMITTENT.test(`${c.observed || ''} ${c.what_was_done || ''}`) ? 5 : 1)
@@ -389,7 +393,7 @@ first tester's UTC window first. Keep or correct each FAIL's defect class (own /
 tracks the same defect: check its text and signature; never a tested task).`
 }
 
-// results.json = the last unscoped tester's; close and hold send only this run's changes (pokey.ps1 results patch)
+// results.json = the last unscoped tester's; close and hold send only this run's changes
 const uniq = (checks) => { const seen = new Set(); return checks.map((c0) => { const c = { ...c0 }, id0 = String(c.id || 'check'); let id = id0, k = 1
  while (seen.has(id)) id = `${id0}${String.fromCharCode(97 + k++)}`
  if (id !== id0) c.guideId = id0
@@ -434,7 +438,7 @@ const ntShare = (r) => (r && r.checks.length ? r.checks.filter(retryable).length
 const retryIds = (r) => [...new Set(r.checks.filter(retryable).map((c) => c.guideId || c.id))]
 const tag = (L) => (L ? '@' + L.name : '')
 // a scoped retry's results replace the NOT_TESTED checks it ran (a split id answers to its guide id)
-// a check's verify: '<status> | <re-test text> | <note audit text>' (pokey.ps1 VerifyStatus reads the status)
+// verify: '<status> | <re-test> | <note audit>' (pokey.ps1 VerifyStatus reads the status)
 const vJoin = (...parts) => parts.filter(Boolean).join(' | ')
 function adoptRetry(res, retry, note) {
  for (const c2 of (retry && !retry.skipped && retry.checks) || []) {
@@ -458,7 +462,7 @@ async function runItem(it, idx, L) {
  }
  if ((!res || ntShare(res) > 0.25) && !(CAPMIN && await late(phase))) {
   say(it, `${res ? Math.round(ntShare(res) * 100) + '% NOT_TESTED' : 'no result'} — re-running${res ? ' only those' : ''}`)
-  // owner 2026-11-19: a retest re-runs only the NOT_TESTED checks (a whole phone-package rerun took 97 min)
+  // owner 2026-11-19: a retest re-runs only NOT_TESTED checks (a full rerun took 97 min)
   const open = res ? retryIds(res) : [], full = !open.length   // no result or no checks: the whole guide again
   const prior = full ? '' : `\nA previous attempt left these NOT_TESTED — they MUST now be executed: ${open.join(', ')}. Reuse its valid evidence.`
   const again = await agent(testPrompt(full ? it : { ...it, only: open, scoped: true }, L) + prior, { label: `retest:${it.code}${tag(L)}`, phase, schema: CHECKS_SCHEMA, agentType: 'checky', ...modelFor(it) })
@@ -536,7 +540,7 @@ async function runItem(it, idx, L) {
   adoptRetry(res, r3, `after ENV-FIX ${id}`)
   retried = true
  }
- // mostly NOT_TESTED after the stronger retry on a shared env: a broken run, not a verdict (local: ENV-FIX)
+ // mostly NOT_TESTED after the strong retry on a shared env: a broken run (local: ENV-FIX)
  if (CAPMIN && await late('Verify')) for (const c of res.checks.filter(retryable)) c.observed = `${c.observed} (run time cap: not retried)`
  const broken = ntShare(res) > 0.5 && !LOCALENV(it) ? `${Math.round(ntShare(res) * 100)}% NOT_TESTED after the stronger retry on a shared env: a broken run, not a verdict - results held, the coordinator decides (retest or close)` : ''
  if (broken) say(it, `${broken}`)   // held below (held.json: supervise asks), never dropped unpublished
@@ -622,7 +626,7 @@ async function pool(list, size, offset, deviceOf) {
 }
 
 // ---- budget: batch, plan cap, stop line
-// BUDGET (docs/reference/configuration.md): over the plan's cap -> refused + split; at stopAt no new item, rest -> next
+// BUDGET: over the cap -> refused + split; at stopAt no new item, rest -> next
 const BATCH = R.batch > 0 && R.items.length > R.batch ? R.batch : 0
 const LATER = BATCH ? R.items.slice(BATCH).map((it) => it.code) : [], STOPPED = []
 if (BATCH) R = { ...R, items: R.items.slice(0, BATCH) }
@@ -632,7 +636,7 @@ const REC = await recordArgs(RUN0, R.runDir, 'Test', PLAN)
 takeConfig(REC); takeSteps(jl('CONFIG', REC))
 if (/^STEPS REFUSED/m.test(REC)) throw new Error(`testy.js: ${REC.match(/^STEPS REFUSED .*$/gm).join('; ')}: not started (a class b override needs args.stepsDecision)`)
 Object.assign(BUD, jl('BUDGET', REC)); BUD.unit = BUD.estimate / R.items.length
-// launch -Self prints PLAN <json> (bossy.ps1 plan): order, pool, budget = p90 + margin; none: the old limits
+// launch -Self PLAN <json>: order, pool, budget = p90 + margin; none: old limits
 PLANJ = jl('PLAN', REC) || null
 if (PLANJ) {
  log(`${PLANJ.line || (/^PLAN testy .*$/m.exec(REC) || [''])[0]}`)
@@ -647,12 +651,12 @@ if (BUD.cap && BUD.estimate > BUD.stopAt * BUD.cap) {
  log(`REFUSED: estimate ${BUD.estimate} > ${BUD.stopAt * 100}% of the cap ${BUD.cap}: test ${batch} item(s) per run (args.batch)`)
  return { refused: true, estimate: BUD.estimate, cap: BUD.cap, batch, next: nextCall(ARGS0.only, { batch }) }
 }
-// the run's spend (its agents' transcripts): gate() near the stop line, and once for the outcome
+// run spend (transcripts): gate() near the stop line, once for the outcome
 async function measure(phaseName) {
  const r = await runStep(`& ${ORCH} budget -Run '${RUN0}' -Json`, 'budget', phaseName).catch(() => null)
  try { const j = JSON.parse(r.output); BUD.spent = j.spent; BUD.min = j.minutes; BUD.guess = 0 } catch (e) {}
 }
-// wall-clock budget per launch (2026-11-25: "90 min" ran 4.5 h): args.maxMinutes, else the plan's p90 + margin, else budget.runMinutes
+// wall-clock budget (2026-11-25: 90 min ran 4.5 h): args.maxMinutes, else plan p90 + margin, else budget.runMinutes
 const CAPMIN = +R.maxMinutes || (PLANJ && +PLANJ.budgetMin) || +BUD.runMinutes || 0
 let FREE = 0
 async function late(ph) {
@@ -677,7 +681,7 @@ const LN = Object.keys(QL)
 const odd = R.items.filter((it) => !(laneOf(it) in QL))
 if (odd.length) throw new Error(`testy.js: unknown lane(s) ${[...new Set(odd.map(laneOf))].join(', ')} (items ${odd.map((it) => it.code).join(', ')}): qa.lanes has ${LN.join(', ')}`)
 const lanes = LN.map((n, i) => ({ n, i, c: QL[n], items: R.items.filter((it) => laneOf(it) === n) }))
-// a lane's cap: args <lane>Parallel, else qa.lanes.<lane>.parallel, else free RAM (seat capacity), never login count
+// a lane's cap: args <lane>Parallel, else qa.lanes.<lane>.parallel, else free RAM, never login count
 const CAP = {}
 for (const l of lanes.filter((x) => x.items.length > 1 && !x.c.devices && !R[`${x.n}Parallel`] && !x.c.parallel && !(PLANJ && PLANJ.pool && PLANJ.pool[x.n]))) {
  const r = await runStep(`& ${Q} seat capacity -Kind ${l.n}`, `capacity:${l.n}`, 'Test').catch(() => null)
@@ -695,7 +699,7 @@ const parts = await Promise.all([...lanes.filter((l) => !l.c.devices && l.items.
 const all = parts.flat().filter(Boolean)
 if (NODEV && devLanes.length) log(`NOT_TESTED (devices none; tasks stay open): ${devLanes.flatMap((l) => l.items.map((it) => it.code)).join(', ')}`)
 
-// follow-ups: PENDING checks -> an item <code><Lane initial> on its followUp lane, in run.json first (finalize reads it)
+// follow-ups: PENDING checks -> an item <code><Lane initial> on its followUp lane, in run.json first
 const fuLane = (it) => { const t = laneCfg(it).followUp; return t && t in QL ? t : '' }
 const pend = all.filter((x) => x.pending && x.pending.length).map((r) => ({ r, it: R.items.find((x) => x.code === r.code) })).filter((p) => p.it)
 for (const { r, it } of pend.filter((p) => !fuLane(p.it) || (QL[fuLane(p.it)].devices && !LANES.length))) {
@@ -723,7 +727,7 @@ Then return ok=true and the list of item codes now in the file.`, { label: 'add-
 }
 await measure('Test')
 if (LANES.length) await runStep(`& ${ORCH} release -Agent '${LANES.map(LEASE).join(',')}' -Reason 'agent finished'`, 'release:lanes', 'Close').catch(() => null)   // backstop: idempotent
-// the run's seat logins are deactivated (a crashed run: bossy.ps1 cleanup deactivates idle ones)
+// seat logins deactivated (a crashed run: bossy.ps1 cleanup)
 await runStep(`& ${Q} seat cleanup -RunDir '${R.runDir}'`, 'seat-logins', 'Close').catch(() => null)
 // actual vs predicted minutes -> .state/qa-times.jsonl (the next plan learns)
 await runStep(`& ${ORCH} plan -Record -RunDir '${R.runDir}'`, 'plan-record', 'Close').catch(() => null)

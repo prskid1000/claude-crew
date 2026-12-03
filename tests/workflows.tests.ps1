@@ -483,6 +483,21 @@ run({ runDir: 'C:/runs/R8', ..._kl, verify: false, items: [_item('S1'), _item('S
 }).catch(_err)
 '@
 Expect-Each (Invoke-Js tc-stepretry $jsSr $wf) 'workflow step retry: #' 'sr-once' -Show 8
+# relaunch (owner 2026-12-03): a tester with no checks or a throw is dead: relaunched from its checkpoint up to relaunchTries (2)
+$jsRl = @'
+const labels = [], prompts = {}
+const agent = async (p, o) => { labels.push(o.label); prompts[o.label] = p
+ if (/^record-args/.test(o.label)) return _rec()
+ if (o.label === 'test:S1') return { code: 'S1', checks: [], findings: [], setup_changes: [], data_created: [] }
+ if (o.label === 'test:S1~retry1') throw new Error('agent crashed')
+ if (/^test:S2/.test(o.label)) return null
+ return /^test:/.test(o.label) ? _res(o.label.slice(5, 7), [_ck('C1', 'PASS')]) : _ok('published') }
+run({ runDir: 'C:/runs/R9', ..._kl, verify: false, items: [_item('S1'), _item('S2')] }, agent, _n, _n, null).then(() => {
+ console.log(`rl-hollow:${labels.includes('test:S1~retry2') && !labels.includes('test:S1~retry3') && /^RELAUNCH 2 of 2: .*checkpoint -Agent <your RUN-ID> -Read first; wait in the foreground/.test(prompts['test:S1~retry2'])}`)
+ console.log(`rl-cap:${labels.filter((l) => /^test:S2(~|$)/.test(l)).length === 3}`)
+}).catch(_err)
+'@
+Expect-Each (Invoke-Js tc-relaunch $jsRl $wf) 'workflow relaunch: #' 'rl-hollow', 'rl-cap' -Show 8
 # owner 2026-11-26 (dec-stage-model A, speed fixes): the stage -> tier map; should-fix -> Follow-ups, no fix round; repos[].appendOnly = one merge at a time
 $jsS = @'
 const P = { status: 'PASS', failing: [] }, mrOf = (n, st) => ({ url: `https://h/g/api/-/merge_requests/${n}`, repo: 'api', merged: false, mergeState: st })

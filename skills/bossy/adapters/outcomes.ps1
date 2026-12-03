@@ -10,7 +10,7 @@ Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
 Sections: L16 outcomes · L129 summary · L299 patterns · L336 rules · L482 retro due · L493 tidy · L619 collisions ·
-  L637 decisions · L687 run end · L746 decision loops · L895 params · L933 ci tasks · L998 qa
+  L637 decisions · L687 run end · L755 decision loops · L904 params · L942 ci tasks · L1007 qa
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -732,10 +732,19 @@ function Get-KitLeaveCheck([string]$RowFile) {
 }
 # launch -Done, its last steps: stop-learn, the records completed, the run's rows closed
 function Complete-KitLaunchDone($Hit, [string[]]$Files) {
-  foreach ($h in $Hit) { Invoke-KitStopLearn $h 'launch -Done' | ForEach-Object { Write-Host "[launch] $_" } }
+  foreach ($h in $Hit) { Invoke-KitStopLearn $h 'launch -Done' | ForEach-Object { Write-Host "[launch] $_" }; Add-KitRelaunchObs "$($h.runId)" }
   foreach ($x in $Files) { Invoke-KitLocked $x { $r = Get-Content -LiteralPath $x -Raw | ConvertFrom-Json -AsHashtable; $r.completed = (Get-KitStamp); Write-KitState $x $r } }
   Write-Host "[launch] marked completed: $(@($Files | ForEach-Object { Split-Path $_ -Leaf }) -join ', ')"
   try { Close-KitRunRows $Files | ForEach-Object { Write-Host "[launch] $_" } } catch { Write-Host "[launch] board rows not closed: $_" }
+}
+# workflows.relaunchTries' observation (owner 2026-12-03): the most relaunches one step of the run needed (<label>@redo<n> /
+# ~retry<n>); a step whose last try still left no result = censored (timeout)
+function Add-KitRelaunchObs([string]$RunId) {
+  $wd = @(if ($RunId) { Get-KitWorkflowDirs | Where-Object Name -eq $RunId })[0]; $j = if ($wd) { Join-Path $wd.FullName 'journal.jsonl' }; if (-not $j -or -not (Test-Path -LiteralPath $j)) { return }
+  $ev = @(Get-Content -LiteralPath $j | ForEach-Object { try { $_ | ConvertFrom-Json } catch { } }); $got = @($ev | Where-Object type -eq 'result' | ForEach-Object agentId)
+  $by = @{}; foreach ($s in @($ev | Where-Object type -eq 'started')) { $b = "$($s.label)" -replace '~retry\d+$|@redo\d*$'; if (-not $by[$b]) { $by[$b] = @() }; $by[$b] += , $s }
+  $n = 0; $cut = $false; foreach ($b in @($by.Keys)) { $re = @($by[$b] | Where-Object { "$($_.label)" -match '(~retry\d+|@redo\d*)$' }).Count; if ($re -gt $n) { $n = $re }; if ($re -and $by[$b][-1].agentId -notin $got) { $cut = $true } }
+  Add-KitParamObs 'workflows.relaunchTries' $n '' $(if ($cut) { 'timeout' } else { 'ok' })
 }
 # launch -Self prints these after RECORDED; SUM = the fnv of every BUDGET / CONFIG / TASKS / AREA TASK line (buildy.js and testy.js
 # recOk hash the same lines: a relay that drops or re-words a TASKS REFUSED or AREA TASK line is refused). One line each, no
@@ -753,7 +762,7 @@ function Get-KitLaunchSum([string[]]$Lines) { "SUM $(Get-KitFnv (@($Lines -cmatc
 function Get-KitDecisionLoops($Events, $Dir) {
   $lw = Get-KitWorkflowLastWrite $Dir.FullName; if (((Get-Date) - $lw).TotalHours -ge 24) { return }
   $lab = @{}; $by = [ordered]@{}; $st = @($Events | Where-Object type -eq 'started'); $res = @($Events | Where-Object type -eq 'result')
-  foreach ($s in $st) { $lab[$s.agentId] = "$($s.label)" -replace '~retry\d+$|-retry(?=:|$)|@redo$' }
+  foreach ($s in $st) { $lab[$s.agentId] = "$($s.label)" -replace '~retry\d+$|-retry(?=:|$)|@redo\d*$' }
   foreach ($r in $res) { $l = $lab[$r.agentId]
     if ("$l" -notmatch '^(?!ship:)[\w-]+:.' -or $null -eq $r.result.needsDecision) { continue }
     $ak = Get-KitAreaKey $l; if (-not $by.Contains($ak)) { $by[$ak] = @() }; $by[$ak] += , [pscustomobject]@{ label = $l; result = $r.result } }
