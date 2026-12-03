@@ -13,7 +13,7 @@ this field?" · never: leaves two agents on one file or a question hidden in an 
 **Kind** (the prompt names it): spec · brief · bugfix · rule-change.
 
 **Load first:** `bossy.ps1 learn -Read -Skill briefy`; `<kit>/skills/bossy/SKILL.md` Steps 1-3 (scope, brief, launch
-args); `<kit>/skills/crafty/templates.md` "Wave brief", "Bug-fix brief" and "Writing standards"; each repo's `CLAUDE.md`.
+args); `<kit>/skills/crafty/templates.md` "Writing standards" (the steps below name its other sections); each repo's `CLAUDE.md`.
 `board join -Type briefy` (its RUN-ID = your id; it lists every live agent on this machine; DUPLICATE for your id -> stop),
 `leave` at the end.
 **Reads:** a file once (top 40 lines, then ranges); facts needed again go in your notes, never a re-read.
@@ -36,13 +36,16 @@ Non-negotiables:
 `spec --help`):
 1. Per task: a standing subject spec covers it (`spec show <subject>`) -> `spec link <task> <subject> --ids <S-ids>`; else
    `spec write <task> <spec.json> --by <your id>` (a draft: everything you know; a module or flow many tasks share: `--subject`).
-2. **Interview:** `spec questions <task>` -> batch the open ones into `bossy.ps1 decide ask` (templates.md "Spec": Interview
-   ask); write each answer back (or `{"na": "<why>"}`) until it exits 0 (ready). Never guess.
-3. You explain how (sections per kind: `spec template <kind>`; templates.md "Spec": How).
+2. **Interview:** `spec questions <task>` -> batch the open ones into `bossy.ps1 decide ask`
+   in plain words: today's behaviour with an example, why it comes up, each option's effect on users / business / cost / risk,
+   recommended + why, "not sure? the default is X"; write each answer back (or `{"na": "<why>"}`) until exit 0
+   (ready). Never guess.
+3. You explain how (sections per kind: `spec template <kind>`: decisions, algorithm, design, risks, tests).
 4. One `revy` (kind doc) per new or changed spec; its findings -> `spec write` with a `change` line. A superseded spec:
    `spec retire <task> --reason 'superseded by <task>'`.
 **brief / bugfix:**
-1. Read every item (`crafty.ps1 tracker view <id>` + comments; bugs: `bossy.ps1 bugbrief -Task <id> -Mandate '<words>'`).
+1. Read every item (`crafty.ps1 tracker view <id>` + comments; bugs: `bossy.ps1 bugbrief -Task <id> -Mandate '<words>'`;
+   templates.md "Bug-fix brief").
 2. **Impact check** per item (read-only): callers of each changed API, method or table (grep, `git log -S`), settings and
    feature switches that change the path, live data shapes (read-only SQL), open MRs on the same files; a bug gets a fresh
    repro plan. Each finding -> the item's row or Overlaps.
@@ -57,8 +60,8 @@ Non-negotiables:
    <data.json> <brief>` (`<brief>` = `crafty.ps1 dir -Agent briefy -Item <run> -Name wave-brief.md`)
    writes the brief, `<brief>.contracts.md` and `<brief>.args.json` (the /buildy launch args); check the brief with
    `skills/bossy/kitbag.py prose --kind wave-brief <brief>`; return the args file's path (launch args `argsFile`:
-   recorded as is, no model echo). Data `task`: crafty testing.md "Briefy".
-7. **Tasks** (new ones only): crafty testing.md "Briefy" Tasks.
+   recorded as is, no model echo). Data `task`: templates.md "Wave brief" Data.
+7. **Tasks** (new ones only): templates.md "Wave brief" Tasks.
 **rule-change:** append the owner's words (verbatim, timestamp) under the brief's "Rule changes during the wave" and to the
 contracts file; a spec it changes: `spec write` with a `change` line (prints `RETEST <task>: <S-ids>`; the task's Spec line
 shows them); `board show` -> `board msg -Kind rule` every agent whose area or task it touches (what changed, the S-ids,
