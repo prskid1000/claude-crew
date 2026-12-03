@@ -15,11 +15,8 @@ description: "Load when: you write, fix, test or ship code in a repo of this wor
 | `testing.md` | steps 2, 4-5 (impact map, proof per channel, tests: what, how, where, when) |
 | `ship.md` | steps 6-9 (MR, docs, tracker, merge, deploy batch; rules Ship, Tracker, Publish) |
 | `crafty.ps1` | steps 1-5, CI wait (`pipes`), the PreToolUse hook (`guard`) |
-| `guard_client.mjs`, `guard_server.ps1` | the warm PreToolUse `guard` (switches: SETUP.md "Wiring"); never by hand |
-| `lib.ps1`, `kit-config.mjs` | dot-sourced by every kit script / imported by node ones; never by hand |
-| `flagged.ps1` | run by `lib.ps1` / `envy.ps1` for calls pwsh would log; never by hand |
+| `guard_client.mjs`, `guard_server.ps1`, `lib.ps1`, `kit-config.mjs`, `flagged.ps1`, `adapters/*` | loaded by kit scripts (warm guard: SETUP.md "Wiring"); never by hand |
 | `devtools.py` | steps 6-7, rebase conflicts (`keepboth`) |
-| `adapters/*` | loaded by `lib.ps1` / `devtools.py`; a vendor one only when config selects it |
 | `spec.mjs` | step 4: `check -Step test` runs it for a web project with no unit-test target |
 | `module-audit.md` | `revy` kind module (`devtools.py findings`) |
 | `kit.example.json` | setup (`bossy.ps1 setup -WriteLocal`; keys: docs/reference/configuration.md); `_paths`: every state path |

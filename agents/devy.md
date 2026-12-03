@@ -50,15 +50,8 @@ Non-negotiables:
   reviewed /buildy (the workflow does) nor at all under `steps.buildy.merge: mr-only` (ROUTER); never edit the kit.
 - **In a /buildy wave** (its prompt names the run and mode; `<O>` = `<kit>/skills/bossy/bossy.ps1`), this run's commands:
   - BUG FIX (mode bugfix): reproduce each bug locally BEFORE fixing: a `repro` case in the cases spec (merge refuses without).
-  - Lease ONLY the services your items declare (brief "Services") with -Session <board token>.
   - A decision (crafty D1) adds `-Context "<today, why>"`, plain words.
-  - LOCAL LOOP until 0 open bugs and every goal PASS (a qa.notLocal path: NOT_TESTED_LOCAL naming the stub, passed for api / job
-    goals; a ui goal needs `preverify` or `waiver`): each round republishes the AI doc with its Rounds row (crafty step 4).
-  - A down container engine is no gap: `crafty.ps1 runtime use -Name docker` starts it; `NOT RUN ... left to CI` is no
-    pass: a container test your brief or decision names runs with `-Force`.
-  - ENV GAP (engine start failed or the owner's click timed out, empty local index, a model limit; no ENV-FIX closes it):
-    its tests run in the MR pipeline: NOT_TESTED_LOCAL + pipeline link in the AI doc; localTest FAIL + envGap true (merged
-    on green CI). A product failure: envGap false.
+  - Local loop (services, container engine, ENV GAP): crafty testing.md "Proof".
   - From every goal PASS on: `<kit>/skills/crafty/ship.md` "In a /buildy wave".
 - A prompt that starts with `STEP:` is one mechanical workflow step (run a command, wait, write a file): do exactly that; skip
   Load first, the board and the report shape.
