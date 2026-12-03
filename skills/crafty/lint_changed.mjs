@@ -5,7 +5,7 @@
 // hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo paths; output lines <path>:<line>[:col] <message>).
 // Skipped: the kit, a main checkout (linked worktrees only), steps.policy.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
 // Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed).
-// Sections: L16 context · L32 changed · L46 tools · L96 main
+// Sections: L16 context · L34 changed · L48 tools · L98 main
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -19,12 +19,14 @@ const WIN = process.platform === 'win32', JS = /\.(js|jsx|ts|tsx|mjs|cjs|mts|cts
 const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return null } }
 const key = (p) => (WIN ? p.toLowerCase() : p).replaceAll('\\', '/')
 const git = (dir, args) => { const r = spawnSync('git', ['-C', dir, '-c', 'core.quotepath=false', ...args], { encoding: 'utf8', maxBuffer: 64 << 20, timeout: 60000 }); return r.status === 0 ? r.stdout : '' }
-function topOf(d) { for (; ; d = dirname(d)) { const g = join(d, '.git'); if (existsSync(g)) return { root: d, linked: statSync(g).isFile() }; if (dirname(d) === d) return null } }
+// linked: a worktree's .git file points into .../worktrees/<name> (a submodule's main checkout points into .../modules/<name>)
+function topOf(d) { for (; ; d = dirname(d)) { const g = join(d, '.git'); if (existsSync(g)) return { root: d, linked: statSync(g).isFile() && /[\\/]worktrees[\\/]/.test(readFileSync(g, 'utf8')) }; if (dirname(d) === d) return null } }
 const isKit = (root) => existsSync(join(root, 'skills', 'bossy', 'kitbag.py'))
 const roomy = () => freemem() / 2 ** 30 >= (typeof cfg?.gate?.keepFreeGB === 'number' ? cfg.gate.keepFreeGB : Math.max(6, totalmem() / 2 ** 30 * 0.15)) + 1
 function repoRow(root) {   // repos[] row of the worktree's main checkout (name, alias or checkout folder)
   const rows = (cfg.repos || []).filter((r) => r && r.lint); if (!rows.length) return null
-  const main = basename(dirname(resolve(root, git(root, ['rev-parse', '--git-common-dir']).trim() || '.git'))).toLowerCase()
+  const cd = resolve(root, git(root, ['rev-parse', '--git-common-dir']).trim() || '.git')   // <checkout>/.git or <super>/.git/modules/<name>
+  const main = basename(basename(dirname(cd)) === 'modules' ? cd : dirname(cd)).toLowerCase()
   return rows.find((r) => [r.name, ...(r.aliases || []), r.checkout && basename(r.checkout)].filter(Boolean).map((x) => `${x}`.toLowerCase()).includes(main)) || null
 }
 const globRx = (g) => new RegExp('^' + g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\//g, '\u0000').replace(/\*\*/g, '.*').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]').replaceAll('\u0000', '(?:.*/)?') + '$')
@@ -111,7 +113,8 @@ if (!/^(Edit|Write|MultiEdit)$/.test(j.tool_name || '') || !fp) process.exit(0)
 const file = resolve(j.cwd || process.cwd(), fp), top = existsSync(file) ? topOf(dirname(file)) : null
 if (!top || !top.linked || isKit(top.root) || !roomy()) process.exit(0)
 if (!JS.test(file) && !PRETTY.test(file) && !(cfg.repos || []).some((r) => r && r.lint)) process.exit(0)
-const found = lint(top.root, [relative(top.root, file).replaceAll('\\', '/')], 'HEAD', true)
+const all = lint(top.root, [relative(top.root, file).replaceAll('\\', '/')], 'HEAD', true), found = all.filter((f) => !f.crash)
+for (const f of all.filter((x) => x.crash)) console.error(`lint_changed: ${f.msg}`)   // a tool fault is no finding of the edit
 if (found.length) {
   const lines = found.slice(0, 15).map((f) => `${f.file}:${f.line} ${f.msg}`)
   console.log(JSON.stringify({ decision: 'block', reason: `lint_changed: ${found.length} finding(s) on the lines you changed (the repo's own linters; fix them now, precheck LINT refuses them later):\n${lines.join('\n')}${found.length > 15 ? `\n+ ${found.length - 15} more` : ''}` }))

@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.ps1 tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L37 rules · L320 diff checks · L477 context · L635 verb · L687 selftest · L827 areas"""
+Sections: L37 rules · L320 diff checks · L494 context · L656 verb · L708 selftest · L852 areas"""
 import contextlib, io, json, os, re, subprocess, sys
 
 DT = None
@@ -322,7 +322,7 @@ def r_id_comment(c):
 SECRETS = (('private key', r'-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----'), ('AWS key', r'\b(?:AKIA|ASIA)[0-9A-Z]{16}\b'),
            ('GitHub token', r'\bgh[pousr]_[A-Za-z0-9]{36,}\b'), ('GitLab token', r'\bglpat-[\w-]{20,}\b'), ('Slack token', r'\bxox[abprs]-[\w-]{10,}\b'),
            ('Google API key', r'\bAIza[\w-]{35}\b'), ('JWT', r'\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}'),
-           ('secret literal', r'''(?i)[\w.-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)[\w.-]*["']?\s*[:=]\s*["'](?![^"']*(?:\$\{|\{\{|%\(|<[^>]*>|example|changeme|placeholder|dummy|xxx|\*\*\*))[^"'\s]{8,}["']'''))
+           ('secret literal', r'''(?i)[\w.-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)[\w.-]*["']?\s*[:=]\s*["'](?![^"']*(?:\$\{|\{\{|%\(|<[^>]*>|example|changeme|placeholder|dummy|xxx|\*\*\*))(?!/)(?=[^"'\s]*\d)[^"'\s]{8,}["']'''))
 SECRET_RX = [(n, re.compile(x)) for n, x in SECRETS]
 
 
@@ -391,11 +391,26 @@ def lint_facts(gdir, base, head, own=None):
                 d = os.path.dirname(d)
             if d not in pk and os.path.isfile(os.path.join(d, 'tsconfig.json')):
                 pk.append(d)
+        cf = os.path.join(DT.kit_path('cache'), 'precheck-typecheck.json')   # one typecheck per package and code state
+        try:
+            with open(cf, encoding='utf-8') as fh:
+                memo = json.load(fh)
+        except (OSError, ValueError):
+            memo = {}
+        import zlib
+        state = git(gdir, 'rev-parse', 'HEAD').strip() + '-' + str(zlib.crc32(git(gdir, 'diff', 'HEAD').encode('utf-8', 'replace')))
         for d in pk[:3]:
-            r = run([shutil.which('pwsh') or 'pwsh', '-NoProfile', '-File', os.path.join(kit, 'skills', 'crafty', 'crafty.ps1'), 'check', '-Step', 'typecheck', '-Dir', d], 3600)
-            if r.returncode and 'has no \'typecheck\' step' not in r.stdout:
-                errs = [x.strip() for x in r.stdout.splitlines() if re.search(r'error TS\d+|\[check\].*(FAIL|UNRUN)', x)]
-                out += [f'typecheck {os.path.relpath(d, gdir)}: {e}' for e in (errs or [r.stdout.strip()[-200:]])[:5]]
+            k, res = f'{os.path.normcase(d)}|{state}', None
+            if (res := memo.get(k)) is None:
+                r = run([shutil.which('pwsh') or 'pwsh', '-NoProfile', '-File', os.path.join(kit, 'skills', 'crafty', 'crafty.ps1'), 'check', '-Step', 'typecheck', '-Dir', d], 3600)
+                errs = [x.strip() for x in r.stdout.splitlines() if re.search(r'error TS\d+|\[check\].*(FAIL|UNRUN)', x)] or [r.stdout.strip()[-200:]]
+                res = errs[:5] if r.returncode and 'has no \'typecheck\' step' not in r.stdout else []
+                if not any('UNRUN' in e for e in res):   # a run the gate stopped is no result
+                    memo[k] = res
+            out += [f'typecheck {os.path.relpath(d, gdir)}: {e}' for e in res]
+        os.makedirs(os.path.dirname(cf), exist_ok=True)
+        with open(cf, 'w', encoding='utf-8') as fh:
+            json.dump(dict(list(memo.items())[-200:]), fh)
     except (OSError, subprocess.SubprocessError) as e:
         why.append(f'{e}')
     return out, '; '.join(why)
@@ -411,7 +426,9 @@ def r_lint(c):
 def own_checks(gdir, repo=''):
     """{check: [path regex] ([] = every file)}: repos[].ownChecks of the repo (by name, alias or the worktree's main checkout folder), the
     checks its own commit hook runs: a list, or {checks, when (a file the hook needs: absent in this worktree = none), paths (globs)}."""
-    names = {x.lower() for x in (repo, os.path.basename(os.path.dirname(os.path.abspath(os.path.join(gdir, git(gdir, 'rev-parse', '--git-common-dir').strip() or '.git'))))) if x}
+    cd = os.path.abspath(os.path.join(gdir, git(gdir, 'rev-parse', '--git-common-dir').strip() or '.git'))
+    # <checkout>/.git, or a submodule's <super>/.git/modules/<name>
+    names = {x.lower() for x in (repo, os.path.basename(cd if os.path.basename(os.path.dirname(cd)) == 'modules' else os.path.dirname(cd))) if x}
     row = next((r for r in DT.CFG.get('repos') or [] if isinstance(r, dict) and names & {str(x).lower() for x in [r.get('name'), *(r.get('aliases') or []), os.path.basename(str(r.get('checkout') or ''))] if x}), {})
     oc = row.get('ownChecks') or []
     if isinstance(oc, dict):
@@ -593,9 +610,13 @@ def finish_lint_gap(tid):
     """devtools.py finish: SECRET, ID-COMMENT and LINT of the worktree the task's loop checkpoint names (-Dir) as one refusal line;
     '' when they pass, are off by policy or no worktree is recorded (a warning)."""
     ok, ev = DT.local_pass(tid)
-    wt = str((getattr(DT.local_pass, 'last', None) or {}).get('dir') or '')
+    last = getattr(DT.local_pass, 'last', None) or {}
+    wt, hd = str(last.get('dir') or ''), str(last.get('head') or '')
     if not (wt and os.path.isdir(wt)):
         print(f'[finish] {tid}: no worktree on its loop checkpoint (-Dir): precheck SECRET / LINT not run here', file=sys.stderr)
+        return ''
+    if hd and subprocess.run(['git', '-C', wt, 'merge-base', '--is-ancestor', hd, 'HEAD'], capture_output=True).returncode:
+        print(f'[finish] {tid}: {wt} holds another branch now (loop head {hd[:8]} not in HEAD): precheck SECRET / LINT not run here', file=sys.stderr)
         return ''
     c = diff_facts(wt, f'origin/{DT.target_of(wt) or "main"}', 'HEAD')
     bad = [x for x in r_secret(c) + r_id_comment(c) + r_lint(c) if DT.step(f'steps.policy.precheck.{x[0]}', DT.CFG) == 'block']
@@ -740,6 +761,10 @@ def selftest():
     ex(f'SECRET: a key format and a literal hit with file:line, a placeholder does not; a test file only for a real key ({sh})',
        sh == [('app/a.ts', 3, 'AWS key'), ('app/a.ts', 4, 'secret literal'), ('tests/f.ts', 2, 'private key')] and 'SECRET' in codes({**good, 'secretHits': sh})
        and not any('hunter2' in x[1] for x in run_rules({**good, 'secretHits': sh})))
+    plain = ("const TOKEN_STORAGE_KEY = 'access_token';", "tokenUrl: '/oauth/token'", 'PASSWORD_RESET_PATH = "/api/password/reset"',
+             '"resetTokenExpired": "RESET_TOKEN_EXPIRED"', "confirmPassword: 'confirmPassword'")
+    ph = secret_hits('+++ b/app/k.ts\n@@ -0,0 +1,5 @@\n' + ''.join(f'+{x}\n' for x in plain))
+    ex(f'SECRET: identifiers, paths and constants named like a secret are no secret ({ph})', ph == [])
     ex('LINT: changed-line findings fire, a lint that did not run is a finding, none pass', 'LINT' in codes({**good, 'lintHits': ['a.ts:4 warning no-unused-vars']})
        and 'LINT' in codes({**good, 'lintErr': 'RAM'}) and not {'LINT', 'SECRET'} & codes(good))
     ocf, ogt = DT.CFG.get('repos'), globals()['git']
