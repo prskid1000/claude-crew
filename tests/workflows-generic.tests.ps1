@@ -155,7 +155,7 @@ Remove-Item (Join-Path $k 'skills/crafty/kit.local.json')
 $jsir = Join-Path (Kd) 'ir.mjs'; [IO.File]::WriteAllText($jsir, @'
 import fs from 'node:fs'
 const src = fs.readFileSync(process.argv[2], 'utf8'), cut = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)))
-const body = cut('let QL =', '// ---- record-args') + cut('let INTERMITTENT', '\nfunction verifyPrompt') + '\nreturn { takeConfig, attemptsNeeded }'
+const body = 'let RELAUNCH = 2\n' + cut('let QL =', '// ---- record-args') + cut('let INTERMITTENT', '\nfunction verifyPrompt') + '\nreturn { takeConfig, attemptsNeeded }'
 const mk = (logs) => new Function('log', 'MODELS', 'TIERS', 'MT', 'tierModels', 'setStr', 'ARGS0', body)((m) => logs.push(m), {}, {}, {}, () => {}, () => {}, {}), at = (t, s) => t.attemptsNeeded({ observed: s })
 const d = mk([]); d.takeConfig('CONFIG {"intermittentRx":""}')
 const c = mk([]); c.takeConfig('CONFIG {"intermittentRx":"boom"}')
