@@ -211,7 +211,7 @@ switch ($Action) {
     if (-not $isMerge -and ($csw = Test-KitCommitStyle $(if ($main) { $main } else { $Dir }) $Message)) { [Console]::Error.WriteLine("commit refused: $csw"); exit 1 }
     # secrets and task ids never enter a commit (precheck --staged; a repo's own hook: repos[].ownChecks)
     if (-not $isMerge) { $sc = @(& (Get-Python) -X utf8 $KitCmd.devtools precheck --staged --dir $Dir 2>&1); if ($LASTEXITCODE -eq 1) { [Console]::Error.WriteLine("commit refused: $(@($sc | Where-Object { "$_" -match '^PRECHECK' }) -join ' · ')"); exit 1 } elseif ($LASTEXITCODE) { Write-Warning "staged precheck did not run: $(@($sc) -join ' ')" } }
-    Set-KitCommitEnv
+    $null = Set-KitCommitEnv   # the process exits after the commit
     git -C $Dir @c commit -m $Message @(if ($AllowEmpty) { '--allow-empty' })   # a deploy MR on a branch equal to its target
     exit (Test-KitCommitMarker $(if ($main) { $main } else { $Dir }) $Dir $LASTEXITCODE)
   }

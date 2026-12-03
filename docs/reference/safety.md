@@ -58,7 +58,7 @@ through the repo owners' MRs.
 | Where | What runs | Refuses |
 |---|---|---|
 | PostToolUse on Edit / Write / MultiEdit in a linked product worktree (`lint_changed.mjs`) | the repo's eslint (warnings count), prettier parse check, `repos[].lint` rows, on the changed lines | the edit's findings come back at once |
-| every agent commit: `wt commit` (deploy-merge too), wt-pool WIP release, envy lane commits, org settings push | `commit.env` for the repo's hooks (a strict switch); `wt commit` also `precheck --staged` | a secret or an id in the staged diff; the hook's own refusal |
+| every agent commit: `wt commit` (deploy-merge too), wt-pool WIP release, envy lane commits, org settings push | `commit.env` for the repo's hooks; `commit.precommitStrict`'s variable = 1 while every tool in its `needs` runs (else off, one health / supervise ACT names the tool and its install); `wt commit` also `precheck --staged` | a secret or an id in the staged diff; the hook's own refusal |
 | `precheck` before review, `devtools.py finish` | SECRET (gitleaks, else key patterns), ID-COMMENT (comments, log messages, changelog / migration lines), LINT (changed lines + typecheck per changed TypeScript package) | each at `block` (`steps.policy.precheck.<CODE>`) |
 
 Not added: a staged vs unstaged refusal (owner 2026-12-03). Formatting stays the commit hook's job (lint-staged); the typecheck
@@ -74,6 +74,6 @@ are local-only and keep their no-hooks folder: they get `commit.env`, no repo ho
 | suppression reasons, layering (ArchUnit), PMD | none: repo config, tests, a `repos[].lint` row once installed | 5-10 s per file | pmd missing |
 | SpotBugs, OSV / Trivy, Knip, dependency-cruiser, PIT / Stryker, SonarQube | repo CI first; later a `repos[].lint` row | CI minutes | missing |
 
-Order: kit hook and gates -> owner installs semgrep and PMD before the repos' pre-commit MRs merge (strict fails on a missing
-tool) -> org `commit.env` strict + `repos[].ownChecks` -> repo MRs: suppression reasons, layering, PMD, OSV / Trivy, Knip,
+Order: kit hook and gates -> org `commit.precommitStrict.needs` (gitleaks, semgrep, PMD) + `repos[].ownChecks` -> owner installs
+the missing tools (strict turns on by itself) -> repo MRs: suppression reasons, layering, PMD, OSV / Trivy, Knip,
 SpotBugs, PIT / Stryker, SonarQube.

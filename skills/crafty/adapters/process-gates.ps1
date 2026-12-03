@@ -3,7 +3,7 @@
 # process-gate: Test-KitProcessGate (devtools.py process_gate is the python twin). Kind process-gate: verbs = gate names
 # (promote merge finish bugFix mrBody); built-ins testingDocs (promote here; devtools.py: merge, finish, mrBody) and reproRow (bugFix, devtools.py).
 # process.gates.<gate>: unset = pass · builtin:<name> · a command line (payload JSON on stdin, exit 0 = pass, stdout = why).
-# Sections: L7 steps · L42 docs · L56 gate · L118 process docs · L184 waits · L210 api budget · L236 deploy words
+# Sections: L7 steps · L42 docs · L56 gate · L145 process docs · L211 waits · L237 api budget · L263 deploy words
 # ---- steps: step / policy switches (skills/bossy/steps.registry.json _readme; kitbag.py step_resolve: tests/steps-vectors.json)
 $script:KitStepReg = try { (Get-Content -LiteralPath (Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'bossy/steps.registry.json') -Raw -ErrorAction Stop | ConvertFrom-Json).steps } catch { $null }
 function Get-KitDot($O, [string]$Path) { foreach ($p in $Path -split '\.') { if ($null -eq $O) { return $null }; $O = Get-KitMember $O $p }; if ("$O" -eq '' -and $O -isnot [array]) { $null } else { , $O } }
@@ -91,7 +91,34 @@ function Test-KitCommitMarker([string]$Repo, [string]$Dir, [int]$Code) {
   1
 }
 # agent commits: commit.env {NAME: value} into this process before git commit, so the repo's hooks see it (e.g. a strict-mode switch)
-function Set-KitCommitEnv { $ce = Get-KitSetting 'commit.env' $null; foreach ($p in @(if ($ce) { Get-KitProps $ce })) { [Environment]::SetEnvironmentVariable("$($p.Name)", "$($p.Value)") } }
+#   -> the earlier values: Restore-KitCommitEnv puts them back after the commit (nothing leaks into later builds or services)
+#   plus commit.precommitStrict's variable = 1 while Get-KitPrecommitStrict says on
+function Set-KitCommitEnv {
+  $prev = @{}; $vars = [ordered]@{}; $ce = Get-KitSetting 'commit.env' $null; foreach ($p in @(if ($ce) { Get-KitProps $ce })) { $vars["$($p.Name)"] = "$($p.Value)" }
+  $st = Get-KitPrecommitStrict; if ($st.on) { $vars[$st.var] = '1' }
+  foreach ($n in $vars.Keys) { $prev[$n] = [Environment]::GetEnvironmentVariable($n); [Environment]::SetEnvironmentVariable($n, $vars[$n]) }; $prev
+}
+function Restore-KitCommitEnv([hashtable]$Prev) { foreach ($n in @($Prev.Keys)) { [Environment]::SetEnvironmentVariable($n, $Prev[$n]) } }
+# commit.precommitStrict {on (default true), env (default PRECOMMIT_STRICT), needs [{tool, args (default --version; {kit} = the kit), install}]}: the repo
+# hooks' strict switch, on only while every needed tool runs (a strict hook fails a commit on a missing tool); checked at health
+# (-Refresh) and cached 6 h in cache/precommit-strict.json (kitbag_settings.py org_push reads it too) -> {on, var, missing [{tool, install, why}]}
+function Get-KitPrecommitStrict([switch]$Refresh) {
+  $cfg = Get-KitSetting 'commit.precommitStrict' $null; $want = -not ($cfg -and $false -eq (Get-KitMember $cfg 'on'))
+  $var = "$(Get-KitMember $cfg 'env')"; if (-not $var) { $var = 'PRECOMMIT_STRICT' }
+  $needs = Get-KitMember $cfg 'needs'; $needs = @($needs | Where-Object { $_ })   # assigned first: Get-KitMember returns a list as one object; $key = "$($needs | ConvertTo-Json -Compress -Depth 4)"
+  $cf = Join-Path (Get-KitPath cache -Create) 'precommit-strict.json'; $c = try { Get-Content -LiteralPath $cf -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }
+  if (-not $Refresh -and $c -and $c.key -eq $key -and $c.ticks -and ([DateTime]::UtcNow.Ticks - [long]$c.ticks) / 36e9 -lt 6) { $miss = @($c.missing | Where-Object { $_ }) } else {
+    $miss = @(foreach ($n in $needs) { $t = "$(Get-KitMember $n 'tool')"; if (-not $t) { continue }; $na = Get-KitMember $n 'args'; $na = @($na | Where-Object { $null -ne $_ } | ForEach-Object { "$_".Replace('{kit}', $KitConf.Kit) }); if (-not $na.Count) { $na = @('--version') }
+      $r = Invoke-KitExe $t $na 60; if ($r.code) { [pscustomobject]@{ tool = $t; install = "$(Get-KitMember $n 'install')"; why = (("$($r.err) $($r.out)".Trim() -split "`r?`n")[0]) } } })
+    Write-KitAtomic $cf (@{ key = $key; ticks = [DateTime]::UtcNow.Ticks; on = ($want -and -not $miss.Count); var = $var; missing = $miss } | ConvertTo-Json -Compress -Depth 4) }
+  [pscustomobject]@{ on = ($want -and -not $miss.Count); var = $var; missing = $miss; want = $want }
+}
+function Get-KitPrecommitStrictLine([switch]$Refresh) {   # '' or the one ACT text: health and supervise
+  $st = Get-KitPrecommitStrict -Refresh:$Refresh; if (-not ($st.want -and $st.missing.Count)) { return '' }
+  "PRECOMMIT-STRICT off: $(@($st.missing | ForEach-Object { "$($_.tool) does not run ($($_.why)); install: $($_.install)" }) -join ' · '): agent commits run the repo hooks without $($st.var)=1 until it runs (health re-checks)"
+}
+function Get-KitHealthLinesPrecommitStrict { if ($l = Get-KitPrecommitStrictLine -Refresh) { "ACT $l" } }
+function Get-KitSuperviseFlagsPrecommitStrict([switch]$AutoFix) { if ($l = Get-KitPrecommitStrictLine) { [pscustomobject]@{ level = 'ACT'; what = $l; action = 'the owner installs the tool(s) named; the next health turns strict on (commit.precommitStrict)' } } }
 # -> { ok; why; how }: how = none | builtin:<name> | the command
 # steps.policy.<gate> (steps.registry.json): block (default) | warn (a failure passes, why starts WARN) | off (not run)
 function Test-KitProcessGate([Parameter(Mandatory)][ValidateSet('promote', 'merge', 'finish', 'bugFix', 'mrBody')][string]$Gate, [hashtable]$Payload = @{}) {

@@ -637,7 +637,7 @@ function Sync-Repo([string]$e, $r, [object[]]$layers, [switch]$NoFetch, [string]
     $sd = SvcDir $e $s; $cd = if ($KitIsWindows) { "cd /d `"$sd`"" } else { "cd `"$sd`"" }
     $swp = [Diagnostics.Stopwatch]::StartNew(); $code = Invoke-Shell "$cd && $(Expand-Placeholders ([string]$s.prepare) $e $s $sd '')" (LogFile $e "$($s.name)-build") (EnvVars $e $s) ([int](Get-KitParam 'localEnv.prepareTimeoutSec')); Add-KitParamElapsed 'localEnv.prepareTimeoutSec' $swp -Failed:([bool]$code)
     if ($code) { $pf += "$($s.name)"; Write-Warning "[$e] $($s.name) prepare failed ($(Get-ShellWhy $code)): $((@($script:ShellOut) | Select-Object -Last 2) -join ' | ')"; continue }
-    if (@(git -C $d status --porcelain --untracked-files=no).Count) { Set-KitCommitEnv; G $d -c "core.hooksPath=$nh" -c user.name=localenv -c user.email=localenv@localhost commit -q -a -m "localenv prepare $($s.name) (local only)" | Out-Null }
+    if (@(git -C $d status --porcelain --untracked-files=no).Count) { $cev = Set-KitCommitEnv; G $d -c "core.hooksPath=$nh" -c user.name=localenv -c user.email=localenv@localhost commit -q -a -m "localenv prepare $($s.name) (local only)" | Out-Null; Restore-KitCommitEnv $cev }
   }
   @{ kept = $kept; dropped = $dropped; targetSha = $base; prepareFailed = $pf }   # prepareFailed: lanes -Sync stores no sync key, so it runs again
 }
