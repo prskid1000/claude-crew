@@ -222,7 +222,7 @@ Expect "dashboard files: no-cache with an ETag; the same ETag back = 304, anothe
 Expect "dashboard fixed port: a taken one ends run with exit 1, says so and leaves the err file health flags; a stale server's run frees the lock and starts a fresh one ($($svOut -match '^(taken|restart):'))" ($svOut -contains 'taken:1|True|True' -and $svOut -contains 'restart:0|1|True|True')
 Expect "dashboard auto-start (owner 2026-12-03): ensure on an answering server starts nothing (twice), a missing state starts one; a second serve run under the lock ends at once ($($svOut -match '^(ens|lock):'))" ($svOut -contains 'ens:True|STARTING|1' -and $svOut -contains 'lock:True|0|True|True')
 # dashboard links (owner 2026-12-03): always the fixed URL (dashboard.port), up or down; health / the OS timer start it only when down
-$lnk = & { . $O; $sf = Join-Path (Get-KitPath cache -Create) 'dash-server.json'; Remove-Item $sf -ErrorAction SilentlyContinue; $env:KIT_PARAM_DASHBOARD_PORT = '4321'; $f0 = Get-KitDashLink 'X:/r/supervise-data/index.html'
+$lnk = & { . $O; $sf = Join-Path (Get-KitPath cache -Create) 'dash-server.json'; Remove-Item $sf, (Join-Path (Get-KitPath cache) 'dash-server.err') -ErrorAction SilentlyContinue; $env:KIT_PARAM_DASHBOARD_PORT = '4321'; $f0 = Get-KitDashLink 'X:/r/supervise-data/index.html'
   Set-Content $sf (@{ pid = $PID; port = 4321 } | ConvertTo-Json); $u1 = Get-KitDashLink ''; $u2 = Get-KitDashLink 'supervise-report.json'; $s1 = Start-KitDashServer
   Set-Content $sf (@{ pid = $PID; port = 4321; started = '2020-01-01T00:00:00Z' } | ConvertTo-Json); $u3 = Test-KitDashUp; $s0 = Start-KitDashServer   # u3: a pid reused after a crash
   $global:spn = 0; $env:KIT_SERVE = '1'; $s2 = Start-KitDashServer -Spawn { $global:spn++ }
