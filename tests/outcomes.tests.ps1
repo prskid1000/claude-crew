@@ -208,6 +208,13 @@ $sdN = & { . $O; $sdOrig = ${function:Invoke-KitNaming}; $global:sdNm = 0; funct
   $br = @(Get-KitBoardRuns ([datetime]::MinValue) -All); "$(@($br | ForEach-Object { "$($_.run):$($_.kind)" }) -join ',')|$global:sdNm" }
 Expect "board runs: an aged-out workflow run (in the usage runs) excluded, an untyped run = agents, titles in one naming call ($sdN)" ("$sdN" -match '^(?!.*old-wf)(?=.*solo-nt:agents)(?=.*solo-c:build).*\|[01]$')
 Get-ChildItem (TkPath $k board) -Filter 'sd-*.json' | Remove-Item; Remove-Item (Join-Path (TkPath $k cache) 'usage.result.json')
+# workflows.relaunchTries observation (owner 2026-12-03): most relaunches of one step; last try without a result = timeout
+$rlD = Join-Path (Kd) 'rl-wf/run-rl'; $null = New-Item -ItemType Directory -Force $rlD
+$rlE = { param($t, $a, $l) (@{ type = $t; agentId = $a; label = $l } | ConvertTo-Json -Compress) }
+@((& $rlE started a1 'p:x'), (& $rlE started a2 'p:x@redo'), (& $rlE started a3 'p:x@redo2'), (& $rlE result a3 ''), (& $rlE started b1 'q:y'), (& $rlE started b2 'q:y~retry1')) | Set-Content (Join-Path $rlD 'journal.jsonl')
+$rlR = & { . $O; $global:rlO = @(); function Get-KitWorkflowDirs { Get-ChildItem (Join-Path (Kd) 'rl-wf') -Directory }; function Add-KitParamObs { $global:rlO += "$($args[0])=$($args[1])/$($args[3])" }
+  Add-KitRelaunchObs 'run-rl'; Add-KitRelaunchObs 'none'; "$($global:rlO -join ',')" }
+Expect "relaunch obs: 2 relaunches of p:x, q:y's last try has no result = timeout; an unknown run writes nothing ($rlR)" ("$rlR" -eq 'workflows.relaunchTries=2/timeout')
 # bossy.ps1 stats reset (owner 2026-11-26: DELETE, no archive): outcomes + clock stream gone, a cutoff for test checks; task files and QA runs kept
 $cd = Join-Path (TkPath $k audit -Create) '2026-11-02'; $null = New-Item -ItemType Directory -Force $cd; '{"at":"2026-11-02T10:00:00Z","phase":"code"}' | Set-Content (Join-Path $cd 'clock.jsonl')
 $qd = Join-Path (TkPath $k qa-runs -Create) 'testy-x/T1'; $null = New-Item -ItemType Directory -Force $qd; '{"checks":[]}' | Set-Content (Join-Path $qd 'results.json')
