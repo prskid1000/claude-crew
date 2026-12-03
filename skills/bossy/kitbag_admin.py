@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23 helpers · L64 setup · L174 config · L414 recover · L559 release · L610 cost · L720 scan · L850 faults ·
-  L1089 popups · L1210 characters · L1245 tools · L1387 org layer
+Sections: L23 helpers · L64 setup · L174 config · L418 recover · L563 release · L614 cost · L724 scan · L854 faults ·
+  L1093 popups · L1214 characters · L1249 tools · L1391 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -393,6 +393,10 @@ def targets_rules(t):
     if t.get('default') and t['default'] not in tg:
         out('ACT', 'CONFIG-VALUE', 'targets.local.json default', 'names no entry of targets')
     for n, v in tg.items():
+        # a local env lane entry <base>-<bird> / <base><k>: URLs on its lane's ports and the base's logins (pokey.ps1 Resolve-PokeyTarget)
+        lb = re.match(r'^(.+?)(?:-[a-z]+|\d+)$', n)
+        if lb and not (v or {}).get('web') and not (v or {}).get('api') and ((tg.get(lb.group(1)) or {}).get('web') or (tg.get(lb.group(1)) or {}).get('api')):
+            continue
         # registry: targets.local.json target fields (kit.example.json localFiles)
         if not (v or {}).get('web') and not (v or {}).get('api'):
             out('ASK', 'CONFIG-NEED', f'targets.local.json targets.{n}', 'needs web and/or api base URL')

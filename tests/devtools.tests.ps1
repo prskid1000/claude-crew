@@ -141,6 +141,30 @@ Expect "render cases: a goal mixing PASS and NOT_TESTED_LOCAL reads NOT_TESTED_L
 # finish: one loop checkpoint under the keyed item covers every item tracked on the same MR (retro 1124: siblings refused)
 $lp = & $py -X utf8 -c "import sys, os, json; sys.path.insert(0, r'$(Split-Path $DT)'); import devtools as d, kitbag as kb; [kb.state_write(kb.task_file(t), {'task': t, 'track': {'mrs': m}}) for t, m in (('tA', ['g/w!1']), ('tB', ['g/w!1']), ('tC', ['g/w!2']))]; a = os.path.join(kb.kit_path('agents'), 'zz-dt'); os.makedirs(a, exist_ok=True); json.dump({'steps': [{'step': 'loop', 'item': 'tA', 'evidence': 'PASS local', 'at': '2026-11-24T10:00:00'}]}, open(os.path.join(a, 'resume-r.json'), 'w')); print(','.join(str(d.local_pass(t)[0]) for t in ('tA', 'tB', 'tC')))" 2>&1
 Expect "local_pass: a shared MR's sibling item reads the keyed item's loop checkpoint; an item on another MR does not ($lp)" ("$lp" -eq 'True,True,None')
+# cases clear (owner 2026-12-03: no hand edits of tasks/*.json): a case waiver and a task-state field into "cleared", --undo restores, refusals name why
+$ccPy = @'
+import sys; sys.path.insert(0, sys.argv[1]); import devtools as d, kitbag as kb
+kb.state_write(kb.task_file('tCC'), {'task': 'tCC', 'hold': 'h1', 'cases': {'checks': [{'id': 'C1', 'waiver': 'dec-old'}]}}); s = lambda: kb.state_read(kb.task_file('tCC'))
+def no(*a):
+    try: d.cases_cmd(list(a)); return 'ran'
+    except SystemExit as e: return str(e)
+d.cases_cmd(['clear', 'tCC', 'C1', '--field', 'waiver']); d.cases_cmd(['clear', 'tCC', '-', '--field', 'hold'])
+gone = 'waiver' not in s()['cases']['checks'][0] and 'hold' not in s() and s()['cleared'][0]['value'] == 'dec-old'
+r1, r2 = no('clear', 'tCC', 'C1', '--field', 'waiver'), no('clear', 'tCC', 'Z9', '--field', 'waiver'); d.cases_cmd(['clear', 'tCC', 'C1', '--field', 'waiver', '--undo'])
+print('cc:%s|%s|%s|%s' % (gone, 'has no field waiver' in r1, 'its ids: C1' in r2, s()['cases']['checks'][0].get('waiver') == 'dec-old' and len(s()['cleared']) == 1))
+import json, os; f = os.path.join(sys.argv[2], 'c80.json'); c80 = lambda e: (json.dump({'title': 'd', 'cases': [{'id': 'A1', 'type': 'negative', 'steps': 's', 'expected': e}]}, open(f, 'w')), f)[1]
+d.cases_cmd(['add', 'T80', c80('e1')]); d.cases_cmd(['add', 'T80', c80('e1')]); r3 = no('add', 'T80', c80('e2')); d.cases_cmd(['add', 'T80', c80('e3'), '--replace'])
+print('add:%s|%s' % ('cases A1 exist(s) with other values' in r3, kb.state_read(kb.task_file('T80'))['cases']['cases'][0]['expected'] == 'e3'))   # moved from devtools selftest for its cap
+import re; sc = {'type': 'fix', 'change': 'c', 'summary': 's', 'changes': ['bare text', {'text': 't2'}], 'risks': 'one risk'}
+print('sc:%s|%s' % (not d.spec_gaps(sc, 'commit') and '- bare text' in d.render_commit(sc) and '- one risk' in d.render_mr_body(sc) and d.spec_gaps({**sc, 'changes': [3]}, 'commit') == ['changes[0].text']
+      and bool(re.search(r'(?m)^- \*\*Sibling .*none · \*\*Spec S-ids:\*\* S1$', d.render_mr_body({**sc, 'specIds': ['S1']}))),
+      d.spec_migrate({'kind': 'bug', 'impact': {'who': 'drivers'}})['impact'] == {'who': 'drivers'} and d.spec_migrate({'kind': 'feature', 'impact': ['m1']})['design'] == {'modules': ['m1']}))
+'@
+Set-Content -LiteralPath ($ccF = Join-Path $k 'cases-clear.py') -Value $ccPy -Encoding utf8
+$ccOut = "$(& $py -X utf8 $ccF (Split-Path $DT) $k 2>&1)"
+Expect "cases clear: drops a case waiver and a state field into cleared, refuses a missing field / unknown id (names the ids), --undo restores ($ccOut)" ($ccOut -match 'cc:True\|True\|True\|True')
+Expect "cases add: the same file twice is no change; other values refused without --replace; --replace changes it ($ccOut)" ($ccOut -match 'add:True\|True')
+Expect "render commit / mr-body: a bare string change or risk is its text, a non-object item a gap, one Links bullet; spec_migrate keeps a bug's Impact, maps a feature's legacy impact to design.modules ($ccOut)" ($ccOut -match 'sc:True\|True')
 # retro 2026-11-25: checkpoint times compare as instants (09:40Z beats 15:00+05:30 = 09:30Z); merge --scope dropping a recorded glob; keepboth as a plugin verb
 $cf = Join-Path (Kd) 'conflict.txt'; [IO.File]::WriteAllText($cf, "a`n<<<<<<< HEAD`nours`n=======`ntheirs`n>>>>>>> x`n")
 $r25 = & $py -X utf8 -c "import sys, os, json; sys.path.insert(0, r'$(Split-Path $DT)'); import devtools as d, kitbag as kb; a = os.path.join(kb.kit_path('agents'), 'zz-tz'); os.makedirs(a, exist_ok=True); json.dump({'steps': [{'step': 'loop', 'item': 'tZ', 'evidence': 'round 1 FAIL', 'at': '2026-10-30T15:00:00+05:30'}, {'step': 'loop', 'item': 'tZ', 'evidence': 'round 2 PASS', 'at': '2026-10-30T09:40:00Z'}]}, open(os.path.join(a, 'resume-r.json'), 'w')); print(d.local_pass('tZ')[1], d.scope_dropped('a/**', lambda: ['a/**', 'b.json']), d.scope_dropped('a/**, b.json, c/**', lambda: ['a/**', 'b.json']), d.scope_dropped('', lambda: ['a/**']), sep='|')" 2>&1

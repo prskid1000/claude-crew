@@ -32,6 +32,7 @@ function __TrLinLabel([string]$N, [string]$Team, [switch]$Make) {   # a workspac
 function __TrLinUser([string]$N) { @((__TrLin 'query($n: String!) { users(filter: { or: [{ name: { eqIgnoreCase: $n } }, { displayName: { eqIgnoreCase: $n } }, { email: { eqIgnoreCase: $n } }] }) { nodes { id } } }' @{ n = $N }).users.nodes.id)[0] }
 # ---- tracker: the linear verbs
 Register-KitAdapter 'tracker' 'linear' @{
+  'caps' = @{ linkMarkers = $true }   # owner 2026-12-03: hidden HTML comments in Linear Markdown were never proven live; the zero-width link is (lib.ps1 ConvertTo-KitTrackerMarkers)
   'url' = { param($a) "https://linear.app/$(Get-KitSetting 'tracker.org' '<tracker.org>')/issue/$($a.id)" }
   'view' = { param($a)
     $i = (__TrLin 'query($id: String!) { issue(id: $id) { identifier title url description state { name } assignee { name } parent { identifier } team { key } labels { nodes { name } } children { nodes { identifier title url state { name } } } } }' @{ id = $a.id }).issue

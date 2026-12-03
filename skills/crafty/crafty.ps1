@@ -19,8 +19,8 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
  local claude|desktop|code|status [-Model] [-Print]  a client on the local model server
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
-Sections: L26 init · L33 wt · L299 stack · L398 gate · L715 check · L1045 pipes · L1115 guard · L1854 dir · L1864 checkpoint ·
-  L1910 prior · L1949 tracker · L1971 task spec · L2181 scope · L2230 host
+Sections: L26 init · L33 wt · L299 stack · L398 gate · L715 check · L1045 pipes · L1115 guard · L1860 dir · L1870 checkpoint ·
+  L1916 prior · L1955 tracker · L1977 task spec · L2187 scope · L2236 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -1244,6 +1244,12 @@ function RuntimeKinds([string]$seg, [string]$base) {
 $segBase = $here
 $edits = @($in.tool_input.file_path, $in.tool_input.notebook_path)
 foreach ($e in $edits) { if (-not $liveOk -and (LiveFile $e $here)) { $raw = "$($in.tool_name) $e"; Deny $liveWhy } }
+# rule state-edit: task state (tasks/<id>.json) changes only through its verbs (2026-12-03: a waiver hand-dropped from a check)
+$taskRx = '(?i)(^|[\\/\s''"])' + [regex]::Escape($script:KitPathMap.stateDir.Trim('/\')) + '[\\/]tasks[\\/][^\\/\s''"]+\.json'
+$taskWhy = "kit guard: task state is written by its verbs, never by hand: a stale field: python -X utf8 $($K -replace '\\', '/')/devtools.py cases clear <task> <id|-> --field <f> (--undo restores); results: cases result / add --replace (rule state-edit)"
+foreach ($e in $edits) { if ($e -and " $e" -match $taskRx) { $raw = "$($in.tool_name) $e"; Deny $taskWhy } }
+$taskTo = '(?i)(>>?|\btee(\s+-a)?|Set-Content|Out-File|Add-Content)\s*(-\w+\s+)*[''"]?[^\s''"|;&]*' + [regex]::Escape($script:KitPathMap.stateDir.Trim('/\')) + '[\\/]tasks[\\/]'
+if ($cmd -match $taskRx -and ($cmd -match $taskTo -or $cmd -match '(?i)\bsed\s+-i|\bperl\s+-p?i|json\.dump|write_text|WriteAllText')) { $raw = $cmd; Deny $taskWhy }
 # the crash switch: the owner's (K67); a commit or search is no write
 $bpw = '(?i)\bsetx\b|SetEnvironmentVariable|\breg(\.exe)?\s+add\b|(New|Set)-ItemProperty|(>|\btee\b|\bsed\s+-i|Set-Content|Add-Content|Out-File).*(settings[\w.-]*\.json|\.bashrc|\$PROFILE)'
 if ("$cmd $($in.tool_input.content) $($in.tool_input.new_string) $($in.tool_input.edits.new_string)" -match $gbn -and (($edits -match 'settings[\w.-]*\.json$') -or @([regex]::Matches(($cmd -replace '\\\r?\n|`\r?\n', ' '), '(?:"(?:[^"\\]|\\.)*"|''[^'']*''|[^;&|\r\n])+').Value | Where-Object { $_ -match $bpw -and -not ($_ -match '^\s*(git\b.*\b(commit|tag)\b|grep|rg|Select-String)\b' -and $_ -notmatch '\$\(|`|<\(') }).Count)) {

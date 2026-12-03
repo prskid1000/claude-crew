@@ -28,7 +28,7 @@ a non-kit dir).
 
 Sections: L44 paths · L141 state · L189 the one name normaliser (owner 2026-11-25) · L368 kitlog · L497 load · L1068 lint ·
   L1495 lint command · L1810 audit · L1963 registry · L2024 runOn · L2083 tools · L2171 parity · L2884 arch lint · L3205 prose ·
-  L3314 code · L3507 sections · L3639 budget · L3660 migrate · L3869 plugins · L4037 state lint · L4225 main
+  L3314 code · L3507 sections · L3639 budget · L3660 migrate · L3869 plugins · L4038 state lint · L4226 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -3973,8 +3973,8 @@ def settings_explain(key, kit=None):
     kit = kit or KIT_DIR
     layers = config_layers(kit)
     ex = load_json(osp.join(kit, 'skills', 'crafty', 'kit.example.json'))[0] or {}
-    kd = cfg_at(ex, key)
-    if kd is None or plugin('settings')._placeholder(kd):   # a shape-only sample: the default lives in params / steps registry
+    kd = smp = cfg_at(ex, key)
+    if kd is None or plugin('settings')._sample(ex, key, kd):   # a sample: the default lives in params / steps registry, or there is none
         ps = ((load_json(osp.join(kit, PARAMS_JSON))[0] or {}).get('params') or {}).get(key)
         kd = (((load_json(osp.join(kit, STEPS_JSON))[0] or {}).get('steps') or {}).get(key) or {}).get('default') if ps is None else plugin('settings')._num(param_spec(ps).get('default'))
     org = dict(layers)['org']
@@ -3986,7 +3986,8 @@ def settings_explain(key, kit=None):
         if lw != 'default':
             rows, won, kd = rows + [(lw, lv)], lw, lv
     return {'key': key, 'layers': [{'layer': n, 'value': v} for n, v in rows], 'winner': won, 'locked': lock,
-            'value': kd if won in ('kit', 'learned', 'pinned') else cfg_at(resolve_config(layers), key)}
+            'value': kd if won in ('kit', 'learned', 'pinned') else cfg_at(resolve_config(layers), key),
+            'example': smp if smp is not None and plugin('settings')._sample(ex, key, smp) else None}
 
 def local_config(kit, fname):
     if fname == 'kit.local.json':
