@@ -15,7 +15,7 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, an Expect citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L24 store · L112 stability · L307 record · L398 audit · L557 policy
+Sections: L24 store · L125 stability · L325 record · L416 audit · L575 policy
 """
 import contextlib, datetime, hashlib, json, os, re, statistics, sys
 import os.path as osp
@@ -32,8 +32,21 @@ def store_path(kit=None):
 def norm(name):
     return re.sub(r'\s+', ' ', str(name).strip().lower())   # kit-tests.ps1 TEST-DUP: case and spaces ignored
 
+def stem(name):
+    """A check's name without its run values: the trailing (...) group, or an unclosed one (a stored name cut at 200 chars).
+    Expect texts end in interpolated values: each run got its own id ("Failing now" listed one check 9 times)."""
+    s, st = str(name).rstrip(), []
+    for i, ch in enumerate(s):
+        if ch == '(':
+            st.append(i)
+        elif ch == ')' and st:
+            j = st.pop()
+            if i == len(s) - 1 and not st:
+                return s[:j].rstrip() or s
+    return (s[:st[0]].rstrip() or s) if st else s
+
 def check_id(area, name):
-    return hashlib.sha1(f'{area}|{norm(name)}'.encode('utf-8')).hexdigest()[:8]
+    return hashlib.sha1(f'{area}|{norm(stem(name))}'.encode('utf-8')).hexdigest()[:8]
 
 def when(s):
     try:
@@ -287,7 +300,12 @@ def stats(kit=None, rows=None, now=None):
     out['flaky7'] = {k: sorted(v) for k, v in out['flaky7'].items()}
     out['byDay'], out['week'] = by_day(by_a, by_c, w, now, ca)
     out['tierSeconds'] = round(sum(statistics.fmean([x[3] for x in by_a[a] if x[3] is not None] or [0]) for a in out['tier']), 1)
-    out['fix'].sort(key=lambda f: (f['kind'] != 'flaky', f['area'], f['check']))
+    merged = {}   # rows recorded before stem(): one entry per check name, its runs summed
+    for f in out['fix']:
+        f['check'] = stem(f['check'])
+        m = merged.setdefault((f['kind'], f['area'], norm(f['check'])), dict(f, fails=0, runs=0))
+        m['fails'], m['runs'] = m['fails'] + f['fails'], m['runs'] + f['runs']
+    out['fix'] = sorted(merged.values(), key=lambda f: (f['kind'] != 'flaky', f['area'], f['check']))
     return out
 
 def stable_tier(kit=None):
@@ -338,7 +356,7 @@ def record(run, path=None, now=None):
                 i = check_id(a, c.get('n', ''))
                 cs.append(i + ':' + ('' if c.get('s') is None else str(int(round(float(c['s']) * 10)))) + ('!' if str(c.get('r')).upper().startswith('F') else ''))
                 if i not in known:
-                    nm[i] = str(c.get('n', ''))[:200]
+                    nm[i] = stem(c.get('n', ''))[:200]
                     known.add(i)
             if cs:
                 row['c'] = ' '.join(cs)
