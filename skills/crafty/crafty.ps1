@@ -1872,7 +1872,7 @@ if (-not $c -or ($Run -and "$($c.run)" -ne $Run)) { $c = @{ agent = $Agent; run 
 $ckGapH = try {   # this step's length (budget.stepHours' observation): since max(board joined, last checkpoint), a live board entry only
   $ckB = @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { "$($_.agent)" -eq $Agent -and $_.joined -and $_.status -ne 'left' -and (Test-KitHolder $_) -ne $false })[0]
   if ($ckB -and -not $c.done) { $ckFrom = [datetime]$ckB.joined; if ($c.updated -and [datetime]$c.updated -gt $ckFrom) { $ckFrom = [datetime]$c.updated }; ((Get-KitNow) - $ckFrom).TotalHours } } catch { $null }
-$s = [ordered]@{ step = $Step; evidence = $Evidence; item = $Item; at = (Get-KitStamp) }
+$s = [ordered]@{ step = $Step; evidence = $Evidence; item = $Item; at = (Get-KitStamp stored (Get-KitNow)) }   # the gap above reads Get-KitNow too
 if ($Dir) { $Dir = (Resolve-Path -LiteralPath $Dir).Path; $s.dir = $Dir; $s.head = "$(git -C $Dir rev-parse --short HEAD 2>$null)".Trim(); $c.worktrees = @(@($c.worktrees) + $Dir | Where-Object { $_ } | Select-Object -Unique) }
 $i = [array]::IndexOf($script:KitSteps, $Step.ToLower())
 $c.steps = @(@($c.steps) + $s); $c.done = $false; $c.updated = $s.at

@@ -525,7 +525,7 @@ STANDING_MD = 'rules/standing-rules.local.md'   # never cut (owner 2026-12-01); 
 
 def start_local(k):
     """(local-only skill descriptions, rules/*.local.md + the org layer's rules/org/*.md) tokens: this machine's files that load at
-    session start too (in start_rows); the standing rules apart: start_standing."""
+    session start too (in start_rows), with start_standing."""
     tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
     skills = sum(tok(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills if is_overlay(k, f'skills/{s}/SKILL.md'))
     od = osp.join(k.dir, 'rules', 'org')
@@ -534,7 +534,7 @@ def start_local(k):
     return skills, rules
 
 def start_standing(k):
-    """Tokens of the approved standing rules (decide rules writes them; every session loads them; never cut, counted once)."""
+    """Tokens of the approved standing rules (decide rules writes them; every session loads them; never cut)."""
     return (len((read(osp.join(k.dir, STANDING_MD)) or '').encode('utf-8')) + 3) // 4
 
 def start_rows(k):
