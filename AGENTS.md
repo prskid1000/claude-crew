@@ -95,7 +95,7 @@ it first); a spawned agent skips it.
 - **Waits** (the prompt cache lives 5 min): one call idles <= 270 s (`guard.warmSeconds`): Monitor `timeout_ms` <= 270000
   returns at once: end your turn for its notice, re-arm only on the expiry notice; kit waits (`decide wait`, `envy.ps1 wait`,
   `use`, `deploy`) return within it: rerun them. A workflow step's turn end is its result: never end it on a queued or running
-  command; wait in the foreground (`timeout 90 bash -c 'until <done>; do sleep 2; done'`, Read its output, repeat).
+  command; wait in the foreground (a <= 90 s until-loop on its output, Read it, repeat; the guard's deny names both shells' form).
 - Phones only through `skills/phoney/phoney.ps1 acquire`. Every kit resource (env service,
   browser tab, phone, build) has a holder: lease only what your item declares, release when done; no live holder for
   `idle.graceMinutes` -> released (docs/reference/leases.md).
