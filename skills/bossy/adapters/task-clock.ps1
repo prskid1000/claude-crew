@@ -68,7 +68,7 @@ function Get-KitTaskClock([datetime]$Now = (Get-Date), [double]$Hours = 24, $Row
     $nowAt = if ($open.Contains($nowP)) { $open[$nowP] } elseif ($nowP -eq $lp -and $ls.Count) { [datetime]$ls[-1].at } else { $lastAt }
     # a live agent that joined after the last call (a fix round, a resume): the phase runs from its join; clock rows with no agent (devtools.py)
     # take the task's newest board row (2026-12-03: "mr 1230 min", who "()")
-    $j0 = @($alive | ForEach-Object { [datetime]$_.joined } | Sort-Object)[0]; if ($j0 -and $j0 -gt $nowAt) { $nowAt = $j0 }; $ownB = @($mine | Sort-Object { [datetime]$_.beat })[-1]
+    $j0 = @($alive | ForEach-Object { [datetime]$_.joined } | Sort-Object)[0]; if ($j0 -and $j0 -gt $nowAt -and -not $open.Contains($nowP)) { $nowAt = $j0 }; $ownB = @($mine | Sort-Object { [datetime]$_.beat })[-1]
     # no board entry at all (an agent outside the board): the old rule, 3 h without a clock row = gone
     $stopped = (-not $doneAt) -and $(if ($mine.Count) { -not $alive.Count } else { ($Now - $lastAt).TotalHours -ge 3 })
     $ag1 = "$(@($rs | Where-Object agent | ForEach-Object agent)[-1])"; $rn1 = "$(@($rs | Where-Object run | ForEach-Object run)[-1])"

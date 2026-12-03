@@ -42,6 +42,7 @@ $se = { param($a, [hashtable]$x) $b = @{ session = "s-$a"; agent = $a; run = 'sr
 & $se S1 @{ status = 'left'; transcript = (& $tx (Join-Path (Kd) 'S1.jsonl') '{"message":{"content":[{"type":"tool_use","name":"Bash","input":{"description":"Reporting results, leaving the board"}}]}}' 0) }
 & $se S2 @{ beat = (& $ago 30) }; & $se S3 @{ beat = (& $ago 30) }; & $se S4 @{ status = 'left'; crashed = (& $ago 5) }; & $se S5 @{ beat = (& $ago 40); transcript = (& $tx (Join-Path (Kd) 'S5.jsonl') '{}') }
 & $se S6 @{}; & $se S7 @{ crashed = (& $ago 10) }   # a crash mark older than its beat: it lives
+& $se Q1 @{ area = 'S32' }   # shares S32's area: shown by the step, its transcript never pinned to the row
 & $J @{ id = 'e-1'; kind = 'envfix'; run = 'sr'; agent = 'S2'; status = 'pending'; at = (& $ago 20) } (Join-Path (TkPath $k decisions -Create) 'e-1.json')
 & $J @{ waiting = @(@{ kind = 'lanes'; holder = 'S6'; heldBy = 'vision x'; pid = $PID; pidStart = $hs; at = (& $ago 3) }) } (Join-Path (TkPath $k runtimes -Create) 'gpu.json')
 # run sr: older folder (S32 done, rerun in the newer), a run whose one step waits, a paused run
@@ -67,6 +68,7 @@ Expect "status: an old file in its agent dir or a sibling's fresh item in its ru
 $hp = Invoke-PsTest 'beat-one' '. $args[0]; $sf = Get-KitPath supervise-state -Create; $was = if (Test-Path $sf) { [IO.File]::ReadAllText($sf) }
 try { foreach ($cm in 3, 30) { Write-KitAtomic $sf (@{ coordAt = (Get-Date).AddMinutes(-$cm).ToString("o") } | ConvertTo-Json); Get-KitBeatArmLine; if ($cm -eq 3) { $a3 = Get-KitBeatArmLine -Arm } }; $a3 } finally { if ($was) { [IO.File]::WriteAllText($sf, $was) } else { Remove-Item $sf } }' @($O)
 Expect "heartbeat arm line: a beat 3 min ago = 'heartbeat present', no CronCreate; 30 min ago or -Arm (overdue) = the CronCreate call ($($hp -join ' | '))" (@($hp)[0] -match '^heartbeat present \(last beat \d\d:\d\d\): no CronCreate' -and @($hp)[1] -match '^CronList has no heartbeat -> CronCreate' -and @($hp)[2] -match '^CronList has no heartbeat -> CronCreate')
+Expect "status: a row matched by its area's running step gets no transcript of it (board spend, lease grace read it) ($((Read-Json "$bd/s-Q1.json").transcript))" (-not (Read-Json "$bd/s-Q1.json").transcript)
 Expect "status: a workflow with no step in 10 min (failed at its args) = FINISHED, not STUCK" ((& $sv 'sv (workflow)' 'FINISHED') -and -not @($st -match 'STUCK.*\bsv\b').Count)
 $lt = Invoke-PsTest 'livetx' '. $args[0]; @(Get-KitLiveTranscripts (Get-Date) 10).Name -join ","' @($O)
 Expect "status: a stale beat but a fresh transcript (found by its SESSION line, kept in the entry) = ACTIVE; NEXT counts it ($lt)" ((& $sv 'S9 (devy)' 'ACTIVE') -and (Read-Json "$bd/s-S9.json").transcript -match 'agent-a9' -and "$lt" -match 'agent-a9')

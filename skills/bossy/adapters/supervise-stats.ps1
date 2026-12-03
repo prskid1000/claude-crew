@@ -469,7 +469,7 @@ function Get-KitWriteView($Samples, $Hist, [datetime]$Now, [int]$Top = 8) {
   # others = the machine minus the shown owners, per hour and per total
   $rest = { param($tot, [scriptblock]$part) $tot - [double](@($tops | ForEach-Object { & $part $_ }) + 0 | Measure-Object -Sum).Sum }
   $oh = @(for ($i = 0; $i -lt 24; $i++) { $bk = $hm[$hk24[$i]]; & $rest (& $val $bk '*m') { param($nm) & $val $bk $nm } })
-  if ($tops.Count) { $rows += & $mk 'others' '' '' $oh (& $rest $now60['*m'] { param($nm) [double]$now60[$nm] }) (& $rest (& $sumD '*m' 1) { param($nm) & $sumD $nm 1 }) (& $rest (& $sumD '*m' 7) { param($nm) & $sumD $nm 7 }) (& $rest (& $sumD '*m' 30) { param($nm) & $sumD $nm 30 }) }
+  if ($tops.Count) { $rows += & $mk 'others' '' '' $oh (& $rest $now60['*m'] { param($nm) [double]$now60[$nm] }) (& $rest $rows[0].day { param($nm) & $sumD $nm 1 }) (& $rest $rows[0].d7 { param($nm) & $sumD $nm 7 }) (& $rest $rows[0].d30 { param($nm) & $sumD $nm 30 }) }   # the machine row's totals (drive counters when set)
   # an hour: @(machine GB, kit GB, top writer, sampled 1/0): an hour no sample covered is "no samples", never 0 written
   $days = @(for ($i = 0; $i -lt 7; $i++) { $d0 = $Now.Date.AddDays(-$i); $hp = @(0..23 | ForEach-Object { $bk = $hm[$d0.AddHours($_).ToString('yyyyMMddHH')]; $tw = if ($bk -and $bk.o.Count) { @($bk.o.GetEnumerator() | Sort-Object Value -Descending)[0].Key } else { '' }
         , @([math]::Round((& $val $bk '*m'), 3), [math]::Round((& $val $bk '*k'), 3), $tw, [int][bool]$bk) })
