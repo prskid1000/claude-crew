@@ -48,10 +48,10 @@ try {
   "#!/bin/sh`necho `"[`$KIT_T_PS]`" >> '$($r -replace '\\', '/')/ps.txt'" | Set-Content $hk -NoNewline; $psl = @()
   foreach ($pt in 'kit-no-such-tool-9', 'git') {
     @{ commit = @{ precommitStrict = @{ env = 'KIT_T_PS'; needs = @(@{ tool = $pt; install = 'get it' }) } } } | ConvertTo-Json -Depth 6 | Set-Content $dkl
-    $psl += (pwsh -NoProfile -c ". '$k/skills/crafty/lib.ps1'; Get-KitPrecommitStrictLine -Refresh; (Get-KitSuperviseFlagsPrecommitStrict).level" 2>&1 | ForEach-Object { "$_" }) -join ' '
+    $psl += (pwsh -NoProfile -c ". '$k/skills/crafty/lib.ps1'; Get-KitPrecommitStrictLine; (Get-KitSuperviseFlagsPrecommitStrict).level" 2>&1 | ForEach-Object { "$_" }) -join ' '
     "p$pt" | Set-Content "$r/outer/p.txt"; $null = pwsh @np $D wt commit -Dir "$r/outer" -Message "chore: strict gate $pt" -Paths 'p.txt' 2>&1 }
   Remove-Item $dkl, $hk; $pss = @(Get-Content "$r/ps.txt")
-  Expect "commit.precommitStrict: a needed tool that does not run keeps it off (hook sees no variable) with one ACT line naming it + install; once it runs, strict = 1 ($($psl -join ' | ') | $($pss -join ' '))" ($psl[0] -match 'PRECOMMIT-STRICT off: kit-no-such-tool-9 does not run.*install: get it' -and $psl[0] -match 'ACT$' -and $psl[1].Trim() -eq '' -and $pss[0] -eq '[]' -and $pss[1] -eq '[1]')
+  Expect "commit.precommitStrict: a needed tool that does not run keeps it off (hook sees no variable) with one ACT line naming it + install; changed needs miss the 6 h cache (its key); once it runs, strict = 1 ($($psl -join ' | ') | $($pss -join ' '))" ($psl[0] -match 'PRECOMMIT-STRICT off: kit-no-such-tool-9 does not run.*install: get it' -and $psl[0] -match 'ACT$' -and $psl[1].Trim() -eq '' -and $pss[0] -eq '[]' -and $pss[1] -eq '[1]')
   foreach ($n in 'a', 'ab', 'c-1', 'c-2') { git -C "$r/outer" worktree add -q -b $n "$r/wt/$n-outer" 2>$null }
   Push-Location "$r/outer"
   $bad = @(@(), @('-Dir', "$r/outer"), @('-Name', 'zz'), @('-Name', 'c')) | ForEach-Object { $a = $_; $null = pwsh @np $D wt remove @a -Force 2>&1; $LASTEXITCODE }

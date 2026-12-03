@@ -26,7 +26,7 @@ const roomy = () => freemem() / 2 ** 30 >= (typeof cfg?.gate?.keepFreeGB === 'nu
 function repoRow(root) {   // repos[] row of the worktree's main checkout (name, alias or checkout folder)
   const rows = (cfg.repos || []).filter((r) => r && r.lint); if (!rows.length) return null
   const cd = resolve(root, git(root, ['rev-parse', '--git-common-dir']).trim() || '.git')   // <checkout>/.git or <super>/.git/modules/<name>
-  const main = basename(basename(dirname(cd)) === 'modules' ? cd : dirname(cd)).toLowerCase()
+  const main = basename(/[\\/]\.git[\\/]modules[\\/]/.test(cd) ? cd : dirname(cd)).toLowerCase()
   return rows.find((r) => [r.name, ...(r.aliases || []), r.checkout && basename(r.checkout)].filter(Boolean).map((x) => `${x}`.toLowerCase()).includes(main)) || null
 }
 const globRx = (g) => new RegExp('^' + g.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\//g, '\u0000').replace(/\*\*/g, '.*').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]').replaceAll('\u0000', '(?:.*/)?') + '$')
