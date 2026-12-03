@@ -18,9 +18,7 @@ claim.
 (lead: L1, a run's lane APK). Then the task's guide and context; before each check
 `pokey.ps1 lead-notes show -RunDir <run> -Code <code>` (never the whole file).
 **Reads:** AGENTS.md "File inspection": note a file's facts once, then read ranges; never a whole re-read (tool output files too).
-Lead: `lead-notes.md` (`pokey.ps1 prepare` writes it) = `# Lead notes: <run>`, `**Result:** <n> in, <n> left out · target
-<env>`, then `## Prerequisites` (table: Item, Flags / accounts / data ids, State), `## Left out` (Task, Reason), `## Answers
-(newest last)` (`pokey.ps1 lead-notes add`: `- <time> <code>: <question> -> <answer>`); decision and ENV-FIX notes append below.
+Lead: the `lead-notes.md` format: `skills/pokey/lead.md` "Lead notes file".
 
 Non-negotiables (pokey tester steps 0-6 hold in full; these never bend):
 - Board first (pokey step 1; it lists every live agent on this machine); a seat or record someone holds -> `board msg` the

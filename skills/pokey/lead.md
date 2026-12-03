@@ -1,5 +1,5 @@
 # Lead steps (pokey; checky lead, a test-only run; bossy T1-T4)
-Read by `checky` lead and the coordinator only; testers and verifiers never need it (pokey SKILL.md).
+Read by `checky` lead, the coordinator and a person testing by hand (H0-H3); testers and verifiers never need it (pokey SKILL.md).
 
 - L0. Machine setup once: `bossy.ps1 setup -WriteLocal` (writes targets.local.json),
   `npm install` in this folder, `swarm.config.json` for app lanes, auth checks (tracker, `gws` when `reports.type` =
@@ -31,6 +31,19 @@ Read by `checky` lead and the coordinator only; testers and verifiers never need
   kitDir, mandate }` (Prepare = L1 Selection); `launch` record (bossy). Lead notes are the only channel to running testers.
 - L3. After the run: items the workflow could not publish -> `pokey.ps1 finalize -RunDir <run> -Code <code>` (results.json);
   a fix went live and needs a retest -> `pokey.ps1 retest -RunDir <run> -Task <id> -Code <code>R -Mrs <refs>`.
+
+## Lead notes file and human testing (pokey)
+`lead-notes.md` (`pokey.ps1 prepare` writes it) = `# Lead notes: <run>`, `**Result:** <n> in, <n> left out · target
+<env>`, then `## Prerequisites` (table: Item, Flags / accounts / data ids, State), `## Left out` (Task, Reason), `## Answers
+(newest last)` (`pokey.ps1 lead-notes add`: `- <time> <code>: <question> -> <answer>`); decision and ENV-FIX notes append below.
+
+**Human testing doc** (a person tests by hand):
+- H0. `bossy.ps1 learn -Read -Skill pokey`; the doc: the task's testing doc (`crafty/templates.md` "Test cases");
+  missing or incomplete for this change: write it from that template first.
+- H1. First: every in-app switch ON (the doc's table; an env switch off: ask the owner), the logins and data it names.
+- H2. Each check: do the steps in the app, compare with Expected on screen, a screenshot always; its network / log JSON: extra.
+- H3. Result rule (SKILL.md), each with a comment (check ids, saw, evidence) `crafty.ps1 tracker status <task> closed|failedTesting`;
+  a new defect: `crafty.ps1 tracker create -Parent <ask> -Key qa-<ask>-<defect> -Name "<product> — <defect>"` (kit adds [Bug]).
 
 ## Coordinator (bossy T1-T4)
 **Test-only flow** (/testy; steps: `workflows/testy.js`): all pass -> closed; own FAIL or incomplete -> failedTesting (E6); new

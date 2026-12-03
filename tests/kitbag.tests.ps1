@@ -24,7 +24,7 @@ $null = python -X utf8 $KT prose --kind mr-body $pf; Expect 'prose: a template-s
 "# Lead notes: r1`n**Result:** 2 in, 1 left out · target ``local```n`n## Prerequisites`n`n| Item | Flags / accounts / data ids | State |`n|---|---|---|`n| P1 | flag ``x`` ON | ready |" | Set-Content $pf
 $tj = Get-Content (Join-Path $src 'workflows/tidy.js') -Raw
 Expect 'retro + lead notes: tidy renders the retro (devtools.py render retro), checky names the lead-notes headings; a lead-notes sample passes' ($tj -match 'devtools\.py render retro' -and
-  (Get-Content (Join-Path $src 'agents/checky.md') -Raw) -match '(?s)# Lead notes: .*## Prerequisites' -and (Test-Prose kit-report $pf))
+  (Get-Content (Join-Path $src 'skills/pokey/lead.md') -Raw) -match '(?s)# Lead notes: .*## Prerequisites' -and (Test-Prose kit-report $pf))
 # retro lessons go through a worktree commit: the live clone stays clean (a dirty LESSONS.md blocked the pull, 2026-11-23)
 Expect 'tidy retro: learn, forget and lint run on the worktree W, which is committed and pushed; no learn on the live kit' ($tj -match 'wt new -Repo' -and $tj -match '& W/skills/bossy/bossy\.ps1 learn' -and $tj -match 'git -C W push origin HEAD:main' -and $tj -notmatch '\$\{C\}/skills/bossy/bossy\.ps1 learn' -and $tj -notmatch '\$\{C\}/skills/bossy/kitbag\.py (forget|lint)')
 # K60b: kitty kinds fix (owner 2026-11-27) / docs / env / retro run on sonnet (tidy apply step, bossy K1); the rest keep the agent default

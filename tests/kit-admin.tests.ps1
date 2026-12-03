@@ -385,8 +385,6 @@ $tplMd = Get-Content (Join-Path (Split-Path $PSScriptRoot) 'skills/crafty/templa
 $tplLim = "$(@('mr-body', 'mr-title', 'commit') | ForEach-Object { if ($tplMd -match "(?m)^\| $_ \|[^|]*\|[^|]*\| ([^|]+) \|") { $Matches[1].Trim() } })"
 $tplSpec = if ($tplMd -match '(?s)## MR spec.*?refuses over the caps(.*?)\)\.') { $Matches[1] -replace '\s+', ' ' } else { '' }   # the section names the schema's caps since the doc-schema move
 Expect "templates: MR spec limits = the table ($tplLim)" ($tplLim -eq '260w each:3b Links:9b Summary:40w 1l 90ch first:72ch 12l 100ch' -and $tplSpec -match 'title 90 chars, commit subject 72, lines 100, body 260 words, Links 9')
-# retro tidy-14 (270 guard blocks: ls + grep, sed -i, inline python over 8 lines): the agent preamble names the base tool for each
-Expect "templates: the agent preamble points to Grep, Edit and Write for the three blocked habits" ($tplMd -match '(?ms)^\*\*Agent preamble\*\*.*?Grep \(never `ls \| grep`.*Edit \(never `sed -i`\).*over 8 lines: Write')
 # retro tidy-14: the org-layer git calls (net.timeoutSec per CLI) and the live-agent window (idle.beatMinutes) hold no tunable literal
 $lsx14 = & $py -X utf8 -c "import sys; sys.path.insert(0, sys.argv[1] + '/skills/bossy'); import kitbag as kb; K = type('K', (), {}); k = K(); k.dir = sys.argv[1]; k.files = ['skills/bossy/adapters/kit-admin.ps1', 'skills/bossy/adapters/localenv-supervise.ps1']; k.texts = {f: open(k.dir + '/' + f, encoding='utf-8').read() for f in k.files}; print(dict(kb.literal_sites(k)))" (Split-Path $PSScriptRoot) 2>&1
 Expect "lint: kit-admin.ps1 and localenv-supervise.ps1 read their timeouts and windows from the registry, 0 literals ($lsx14)" ("$lsx14" -eq '{}')

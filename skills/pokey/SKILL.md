@@ -20,7 +20,7 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
 | `matrix.mjs` | step 3 (a UI case at every variant at once; run it, its header prints the usage) |
 | `adapters/*`, `video.py` | used by the `pokey.ps1` / `browser.mjs` verb that needs them |
 | `media.md` | task videos (`pokey.ps1 evidence`) |
-| `lead.md` | L0-L3: `checky` lead, the coordinator (a test-only run, Selection) |
+| `lead.md` | L0-L3, H0-H3: `checky` lead, the coordinator (a test-only run, Selection) |
 | `package.json` | L0: `npm install` in this folder (puppeteer-core) |
 
 ## Tester / verifier steps (test environment only, never production)
@@ -112,12 +112,7 @@ lanes: your serial, no `adb kill-server`.
   mask real customer data.
 
 ## Human testing doc (a person tests by hand)
-- H0. `bossy.ps1 learn -Read -Skill pokey`; the doc: the task's testing doc (`crafty/templates.md` "Test cases");
-  missing or incomplete for this change: write it from that template first.
-- H1. First: every in-app switch ON (the doc's table; an env switch off: ask the owner), the logins and data it names.
-- H2. Each check: do the steps in the app, compare with Expected on screen, a screenshot always; its network / log JSON: extra.
-- H3. Result rule (above), each with a comment (check ids, saw, evidence) `crafty.ps1 tracker status <task> closed|failedTesting`;
-  a new defect: `crafty.ps1 tracker create -Parent <ask> -Key qa-<ask>-<defect> -Name "<product> — <defect>"` (kit adds [Bug]).
+H0-H3: `lead.md` "Lead notes file and human testing".
 
 ## Lead steps (a test-only run; bossy T1-T4)
 L0-L3 (machine setup, run folder, Selection, launch, after the run): `lead.md`.
