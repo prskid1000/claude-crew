@@ -26,9 +26,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L44 paths · L141 state · L189 the one name normaliser (owner 2026-11-25) · L368 kitlog · L497 load · L1068 lint ·
-  L1495 lint command · L1810 audit · L1963 registry · L2024 runOn · L2083 tools · L2171 parity · L2884 arch lint · L3211 prose ·
-  L3320 code · L3513 sections · L3645 budget · L3666 migrate · L3875 plugins · L4044 state lint · L4232 main
+Sections: L44 coverage · L62 paths · L159 state · L207 the one name normaliser (owner 2026-11-25) · L386 kitlog · L515 load ·
+  L1086 lint · L1513 lint command · L1828 audit · L1981 registry · L2042 runOn · L2101 tools · L2189 parity · L2902 arch lint ·
+  L3229 prose · L3338 code · L3531 sections · L3663 budget · L3684 migrate · L3893 plugins · L4062 state lint · L4250 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -40,6 +40,24 @@ KIT_DIR = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))   # 3 lev
 os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # git probes (status, diff) never rewrite a repo's index (lib.ps1 sets it too)
 if not os.environ.get('GIT_CONFIG_COUNT'):   # no auto maintenance per kit fetch / commit (lib.ps1 sets it too)
     os.environ.update({'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'maintenance.auto', 'GIT_CONFIG_VALUE_0': 'false'})
+
+# ---- coverage: the python capture of the wide kit-tests runs
+def _cov_hook(d, seg, seen):
+    """Wide kit-tests runs (KIT_COV_DIR, docs/reference/test-policy.md): each function this process runs, once (sys.monitoring)."""
+    mon = sys.monitoring
+    def hit(code, _off):
+        seen.add((code.co_filename, code.co_name))
+        return mon.DISABLE
+    def dump():
+        with contextlib.suppress(OSError), open(osp.join(d, f'py-{os.getpid()}.tsv'), 'a', encoding='utf-8') as fh:
+            fh.writelines(f'{seg}\t{f}\t{n}\n' for f, n in seen)
+    with contextlib.suppress(ValueError):   # the tool id is taken (a debugger, coverage.py): no capture
+        mon.use_tool_id(mon.COVERAGE_ID, 'kit-cov')
+        mon.register_callback(mon.COVERAGE_ID, mon.events.PY_START, hit)
+        mon.set_events(mon.COVERAGE_ID, mon.events.PY_START)
+        __import__('atexit').register(dump)
+if os.environ.get('KIT_COV_DIR') and hasattr(sys, 'monitoring'):
+    _cov_hook(os.environ['KIT_COV_DIR'], os.environ.get('KIT_COV_SEG', ''), {(osp.abspath(__file__), '<module>')})   # this file's top runs before the hook
 
 # ---- paths: kit.example.json _paths
 with open(osp.join(KIT_DIR, 'skills', 'crafty', 'kit.example.json'), encoding='utf-8') as _f:

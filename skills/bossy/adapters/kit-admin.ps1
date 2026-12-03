@@ -7,8 +7,8 @@ kit-admin.ps1: kitty's tools in bossy.ps1, dot-sourced by bossy.ps1 (adapters/):
   setup: clones / pulls the org layer, writes rules/org, links org skills into skills/ (Get-KitSetupLinesOrg; SETUP.md "Org layer")
   setup [-BrowserPolicy [-Undo] [-Clean]]: browsers.chromePolicies -> HKCU policies; model folders left in test profiles (Get-KitSetupLinesBrowser)
 Learn record, -Read and -Show stay in core.
-Sections: L15 learn · L172 health · L181 mirrors · L213 org layer · L291 browser policy · L335 impact gate · L378 prepush ·
-  L450 weekly tests · L500 state lint · L509 precommit
+Sections: L15 learn · L172 health · L181 mirrors · L213 org layer · L291 browser policy · L335 impact gate · L382 prepush ·
+  L454 weekly tests · L504 state lint · L513 precommit
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / -Bump or -Fixed matched not exactly one lesson · 2 usage.
 #>
 #Requires -Version 7
@@ -362,6 +362,10 @@ function Test-KitImpactGate([string]$Stage, $Blobs, [string]$Tree = '', [string]
     if (-not $cov.Count) { $f } else { $c = $cov[-1]; $fArea[$f] = @($(if ($c.fileAreas -and $c.fileAreas.ContainsKey($f)) { $c.fileAreas[$f] } else { $c.areas }) | Where-Object { $_ }); foreach ($a in $fArea[$f]) { $null = $need.Add($a) } } })
   $bare = @($fArea.Keys | Where-Object { $Blobs[$_] -and -not @($fArea[$_] | Where-Object { $_ }).Count -and $_ -match '\.(ps1|psm1|py|js|mjs|cjs|sh)$|^\.githooks/' })   # code no area tests can't pass untested
   if ($bare.Count) { $hits += "IMPACT      no test area picked for $($bare.Count) code file(s) ($(@($bare | Select-Object -First 6) -join ', ')): add a case naming the file or its changed function to the area that should cover it, then flow --impact-diff" }
+  # tests.policy gap check (docs/reference/test-policy.md): the newest receipt of these blobs; changed code lines no check runs or names over the target
+  $tp = Get-KitSetting 'tests.policy.kit' $null
+  $gr = @($rcpt | Where-Object { $r0 = $_; $r0.gap -and $r0.files -and @($Blobs.Keys | Where-Object { $r0.files.ContainsKey($_) -and "$($r0.files[$_])" -eq "$($Blobs[$_])" }).Count })[-1]
+  if ($tp -and "$($tp.on)" -match '^(true|on)$' -and $gr -and [double]$gr.gap.pct -lt [double]$tp.gapTargetPct) { $hits += "COVER-GAP   $($gr.gap.gap) of $($gr.gap.lines) changed code line(s) no check runs or names: $($gr.gap.pct) % covered, under tests.policy.kit.gapTargetPct $($tp.gapTargetPct) ($(@($gr.gap.units | Select-Object -First 6) -join ', ')): add a case to the area that owns each, then flow --impact-diff" }
   if ($miss.Count) { $hits += "IMPACT      no impact receipt (after the last edit, sections --fix and tools --write) for $($miss.Count) $Stage file(s) as they are now ($(@($miss | Select-Object -First 6) -join ', ')): python -X utf8 skills/bossy/kitbag.py flow --impact-diff" }
   if ($Stage -eq 'push' -and $need.Count) {
     $recs = @(Get-Content -LiteralPath (Join-Path (Get-KitMainPath logs) 'kit-tests-areas.jsonl') -ErrorAction SilentlyContinue | ForEach-Object { try { $_ | ConvertFrom-Json -AsHashtable } catch {} })

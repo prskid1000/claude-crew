@@ -1696,8 +1696,8 @@ def blobs(kit, paths):
     ids = dict(zip(have, out.split())) if rc == 0 else {}
     return {p: ids.get(p, '') for p in paths}
 
-def write_receipt(kit, query, file_areas, downstream):
-    """Appends {at, head, query, files: {path: blob}, fileAreas: {path: [area]}, downstream, areas} to the branch's receipt file (last 60 kept)."""
+def write_receipt(kit, query, file_areas, downstream, gap=None):
+    """Appends {at, head, query, files: {path: blob}, fileAreas: {path: [area]}, downstream, areas[, gap]} to the branch's receipt file (last 60 kept)."""
     rc, branch, _ = git(kit, 'rev-parse', '--abbrev-ref', 'HEAD', timeout=20)
     files = [f for f in file_areas if not f.startswith('(')]
     areas = sorted({a for f in files for a in file_areas[f]})
@@ -1708,6 +1708,8 @@ def write_receipt(kit, query, file_areas, downstream):
     rows = (old or {}).get('receipts') or []
     rows.append({'at': kit_stamp(), 'head': git(kit, 'rev-parse', 'HEAD', timeout=20)[1], 'query': query, 'files': blobs(kit, files), 'fileAreas': {f: file_areas[f] for f in files},
                  'downstream': [f"{x['kind']} {x['label']} ({x['file']}:{x['line']})" for x in downstream[:60]], 'areas': areas})
+    if gap:
+        rows[-1]['gap'] = {k: v for k, v in gap.items() if k != 'units'} | {'units': gap['units'][:30]}
     os.makedirs(osp.dirname(p), exist_ok=True)
     with open(p, 'w', encoding='utf-8') as fh:
         json.dump({'branch': branch, 'receipts': rows[-60:]}, fh, indent=1)
@@ -1739,9 +1741,16 @@ def cmd_impact_diff(kit, flags):
         why += w
         down += r['downstream']
     areas = sorted({a for x in fa.values() for a in x})
-    note = write_receipt(kit, f'diff {base}', fa, down)
+    try:   # tests.policy gap check (docs/reference/test-policy.md): changed code lines no check runs or names; the push gate reads it
+        gap = plugin('tests').diff_gap(kit, data, texts, changed, mb)
+    except (OSError, ImportError, AttributeError, KeyError, ValueError, IndexError, TypeError):
+        gap = None
+    if gap and gap['gap']:
+        why.append(f"GAP {gap['gap']} of {gap['lines']} changed code line(s) no check runs or names ({gap['pct']} % covered): "
+                   + ', '.join(gap['units'][:8]) + ': add a case to the area that owns each')
+    note = write_receipt(kit, f'diff {base}', fa, down, gap)
     if '--json' in flags:
-        print(json.dumps({'base': base, 'changed': len(changed), 'areas': areas, 'why': why, 'receipt': note}))
+        print(json.dumps({'base': base, 'changed': len(changed), 'areas': areas, 'why': why, 'receipt': note, 'gap': gap}))
         return 0
     print(f"impact-diff: {len(changed)} file(s) since {base}; downstream {len(down)}; tests: "
           + (f"pwsh -NoProfile -File tests/kit-tests.ps1 -Area {','.join(areas)}" if areas else 'no area'))
@@ -1853,8 +1862,9 @@ def pointer_edit(kit, mb, path):
     return pointer_lines([ln[1:] for ln in out.split('\n') if ln.startswith('-') and not ln.startswith('---')],
                          [ln[1:] for ln in out.split('\n') if ln.startswith('+') and not ln.startswith('+++')])
 
-def pick_areas(kit, data, texts, path, mb, r=None, stable=None):
-    """([area], [why line]) to run for one changed file: the areas naming it or its graph neighbours (impact depth 1; a stable-tier area,
+def pick_areas(kit, data, texts, path, mb, r=None, stable=None, cover=True):
+    """([area], [why line]) to run for one changed file: with a coverage map (cover, kitbag_tests.py cover_pick) the areas whose checks
+    ran each changed function + guards; else the areas naming it or its graph neighbours (impact depth 1; a stable-tier area,
     kitbag_tests.py, only when it names the file: stable None = the live tier, set() = none); a hub (more than
     kitTests.maxAreas of them) narrows to its changed functions: diff hunks -> the functions holding them -> the areas naming those, their
     direct callers and the verbs they serve. A doc, or a code file whose diff only rewrites pointers (pointer_edit): only the areas
@@ -1873,6 +1883,13 @@ def pick_areas(kit, data, texts, path, mb, r=None, stable=None):
     graph = [] if is_doc(path) else (r or impact(data, path, 1, texts))['areas']   # a doc's graph reaches most of the suite
     named = set(named_areas(texts, path))
     whole = sorted(set(graph) | named)
+    if cover and not is_doc(path):   # tests.policy kit (docs/reference/test-policy.md): the checks that ran the changed functions + guards
+        try:
+            cov = plugin('tests').cover_pick(kit, data, texts, path, mb, cap, whole)
+        except (OSError, ImportError, AttributeError, KeyError, ValueError, IndexError, TypeError):   # a broken map never narrows a pick
+            cov = None
+        if cov:
+            return cov
     if len(whole) <= cap:
         if stable is None:
             try:

@@ -16,7 +16,7 @@ Outputs: the picked areas and why, per area its time and pass count (a failed or
  A green full run of a clean tree stamps its tree and date in the main clone's cache (kit-tests-green.txt); every run logs each area's
  pass / fail for the working files' tree (logs/kit-tests-areas.jsonl: the pre-push impact gate reads it) and each check's result and seconds
  (kitbag.py tests record: the history the stable tier and the dashboard read; the pick skips a stable area only the graph names). No git hook runs it: the agent runs the touched areas before it
- commits and pushes; -Full runs from supervise -AutoFix while idle, every kitTests.fullEveryDays, else -Set essential once per changed tree, a stamped tree skipped (adapters/kit-admin.ps1). One setup per area: a new case
+ commits and pushes; wide runs (KIT_TESTS_COVERAGE=1: any run) capture per-check coverage (docs/reference/test-policy.md); -Full runs from supervise -AutoFix while idle, every kitTests.fullEveryDays, else -Set essential once per changed tree, a stamped tree skipped (adapters/kit-admin.ps1). One setup per area: a new case
  joins the area that builds its setup, as a table row.
 Exit codes: 0 pass · 1 a check failed or a TEST-DUP · 2 usage error, a wide run refused, no pick · 3 queued 60 min behind another run (QUEUED-SKIP): nothing ran.
 #>
@@ -69,7 +69,7 @@ if ($unparsed) { Write-Error "kit-tests.ps1: no area runs, parse errors: $($unpa
 $kx = Join-Path (Split-Path $PSScriptRoot) 'skills/crafty/kit.example.json'; $tmpMap = if (Test-Path $kx) { (Get-Content $kx -Raw | ConvertFrom-Json)._paths }
 $tmpRoot = if ($tmpMap) { Join-Path (Join-Path (Split-Path $PSScriptRoot) $tmpMap.runtimeDir) $tmpMap.runtime.tmp.TrimEnd('/') } else { [IO.Path]::GetTempPath() }   # a bare tests/ copy (kitbag.tests)
 foreach ($old in @(Get-ChildItem -LiteralPath $tmpRoot -Directory -Filter 'kit-tests-*' -ErrorAction SilentlyContinue)) {
-  if ($old.Name -match '^kit-tests-(?:src-|rec-)?(\d+)$' -and -not (Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $old.FullName -Recurse -Force -ErrorAction SilentlyContinue } }
+  if ($old.Name -match '^kit-tests-(?:src-|rec-|cov-)?(\d+)$' -and -not (Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $old.FullName -Recurse -Force -ErrorAction SilentlyContinue } }
 # impact gate (adapters/kit-admin.ps1 Test-KitImpactGate): the tree of the working files at the start (a temp index); each area's
 # result for it goes to the main clone's logs at the end
 $gIdx = "$(git -C (Split-Path $PSScriptRoot) rev-parse --path-format=absolute --git-path index 2>$null)".Trim(); $wTree = ''
@@ -79,6 +79,23 @@ if ($tmpMap -and $gIdx -and (Test-Path -LiteralPath $gIdx)) {
   try { $null = git -C (Split-Path $PSScriptRoot) add -A 2>$null; $wTree = "$(git -C (Split-Path $PSScriptRoot) write-tree 2>$null)".Trim() } finally { Remove-Item Env:GIT_INDEX_FILE; Remove-Item -LiteralPath $tIdx -ErrorAction SilentlyContinue } }
 $env:KIT_TESTS_SNAPSHOT = Join-Path $tmpRoot "kit-tests-src-$PID"; $null = New-Item -ItemType Directory -Force $env:KIT_TESTS_SNAPSHOT; Set-Content -LiteralPath (Join-Path $env:KIT_TESTS_SNAPSHOT '.owner') $PID   # harness: a snapshot whose owner is gone is stale
 $env:KIT_TESTS_REC = Join-Path $tmpRoot "kit-tests-rec-$PID"; $null = New-Item -ItemType Directory -Force $env:KIT_TESTS_REC   # harness Complete-Tests: <area>.tests.ps1.tsv per area
+# per-check coverage (docs/reference/test-policy.md, tests.policy.kit): wide runs only (KIT_TESTS_COVERAGE=1: an -Area run too, 0: never);
+# ps-units.json = each kit function's first statement (the harness's breakpoints); kitbag.py tests coverage --build makes the map at the end
+Remove-Item Env:KIT_COV_DIR, Env:KIT_COV_SEG, Env:NODE_V8_COVERAGE -ErrorAction SilentlyContinue   # a nested run (an area's own suite) never captures
+$covKb = Join-Path (Split-Path $PSScriptRoot) 'skills/bossy/kitbag.py'
+if ($tmpMap -and -not ("$env:KIT_TESTS_RUNNER" -match '^\d+$' -and (Get-Process -Id ([int]$env:KIT_TESTS_RUNNER) -ErrorAction SilentlyContinue)) -and $env:KIT_TESTS_COVERAGE -ne '0' -and ($Full -or $Set -or $env:KIT_TESTS_COVERAGE -eq '1') -and (Test-Path -LiteralPath $covKb)) {
+  $null = & python -X utf8 $covKb tests coverage --on 2>$null
+  if (-not $LASTEXITCODE) {
+    $covDir = (New-Item -ItemType Directory -Force (Join-Path $tmpRoot "kit-tests-cov-$PID")).FullName
+    $covUnits = foreach ($cf in @(git -C (Split-Path $PSScriptRoot) ls-files '*.ps1' '*.psm1' 2>$null | Where-Object { $_ -notlike 'tests/*' })) {
+      $cAst = [Management.Automation.Language.Parser]::ParseFile((Join-Path (Split-Path $PSScriptRoot) $cf), [ref]$null, [ref]$null)
+      $cMain = @($cAst.EndBlock.Statements | Where-Object { $_ -isnot [Management.Automation.Language.FunctionDefinitionAst] })[0]
+      if ($cMain) { [ordered]@{ f = $cf; n = '(main)'; l = $cMain.Extent.StartLineNumber; c = $cMain.Extent.StartColumnNumber } }
+      foreach ($fd in $cAst.FindAll({ param($x) $x -is [Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+        $fs = @($fd.Body.BeginBlock, $fd.Body.ProcessBlock, $fd.Body.EndBlock | Where-Object { $_ -and $_.Statements.Count })[0]
+        if ($fs) { [ordered]@{ f = $cf; n = $fd.Name; l = $fs.Statements[0].Extent.StartLineNumber; c = $fs.Statements[0].Extent.StartColumnNumber } } } }
+    ConvertTo-Json @($covUnits) -Compress -Depth 3 | Set-Content -LiteralPath (Join-Path $covDir 'ps-units.json') -Encoding utf8
+    $env:KIT_COV_DIR = $covDir; "coverage: per-check capture on ($(@($covUnits).Count) PowerShell functions; tests.policy.kit)" } }
 # timing bounds stretch with the load this run puts on the CPU (harness Get-TestBound): 1 alone, at most 3
 if (-not $env:KIT_TESTS_SLACK) { $env:KIT_TESTS_SLACK = [Math]::Round([Math]::Min(3, [Math]::Max(1, $areas.Count / [Environment]::ProcessorCount)), 2).ToString([Globalization.CultureInfo]::InvariantCulture) }
 $started = Get-Date
@@ -241,6 +258,9 @@ if ($tmpMap -and (Test-Path -LiteralPath $hKb)) {
     [ordered]@{ a = $r.area; s = $r.seconds; x = [int]($areaState[$r.area] -eq 'fail'); c = @($ck) } }) }
   $hOut = "$(($hRun | ConvertTo-Json -Depth 5 -Compress) | python -X utf8 $hKb tests record - 2>&1)"; if ($LASTEXITCODE) { "kit-tests: history not recorded: $hOut" } }
 Remove-Item -LiteralPath $env:KIT_TESTS_REC -Recurse -Force -ErrorAction SilentlyContinue
+if ($env:KIT_COV_DIR) {   # the coverage map of this run (tests.policy.kit); the raw hits go
+  $covRaw = $env:KIT_COV_DIR; Remove-Item Env:KIT_COV_DIR, Env:KIT_COV_SEG, Env:NODE_V8_COVERAGE -ErrorAction SilentlyContinue
+  "$(& python -X utf8 $covKb tests coverage --build $covRaw --tree $wTree 2>&1 | Select-Object -Last 1)"; Remove-Item -LiteralPath $covRaw -Recurse -Force -ErrorAction SilentlyContinue }
 if ($Full -and -not $fails -and $tmpMap -and -not (git -C $kitDir status --porcelain 2>$null)) {
   $tree = "$(git -C $kitDir rev-parse 'HEAD^{tree}' 2>$null)".Trim(); $gf = Join-Path (Join-Path $gRt $tmpMap.runtime.cache) 'kit-tests-green.txt'
   if ($tree) { $null = New-Item -ItemType Directory -Force (Split-Path $gf); @(@(Get-Content -LiteralPath $gf -ErrorAction SilentlyContinue) + "$tree $((Get-Date).ToString('o'))" | Select-Object -Last 20) | Set-Content -LiteralPath $gf; "green full run: tree $tree stamped ($gf)" } }

@@ -4,6 +4,9 @@
   python -X utf8 skills/bossy/kitbag.py tests record --import   # once: seed area rows from <logs>/kit-tests-areas.jsonl + kit-tests-*.txt
   python -X utf8 skills/bossy/kitbag.py tests stats [--json]   # areas and checks: stable / flaky / failing / young / active, seconds each
   python -X utf8 skills/bossy/kitbag.py tests audit [--out <file.md>] [--commits 30] [--json]   # duplicates, dead-code tests, slowest, pick time with the tier
+  python -X utf8 skills/bossy/kitbag.py tests policy [--project <p>] [--dir <repo>] [--base <ref>] [--json]   # dry run: what tests.policy selects and flags
+  python -X utf8 skills/bossy/kitbag.py tests coverage --build <raw dir> [--tree <id>] | --on   # the per-check coverage map of a wide run (kit-tests.ps1)
+Policy (docs/reference/test-policy.md): tests.policy.<project>; map <state>/kit-tests/coverage-<project>.json; adapters test-coverage.
 Store: <main clone>/.state/kit-tests/history.jsonl (_paths kit-tests-history, STATE.md): one row per area run {at, tr (tree, 12),
 k (pick|area|set|full|import), a, s (seconds), x (1 = the area failed), c ("<id>:<tenths>[!]" per check, ! = FAIL), n (names of new ids)}.
 Rows older than kitTests.stableDays' ceil lose c and go unless among their area's newest kitTests.stableRuns-ceil rows.
@@ -12,7 +15,7 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, an Expect citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L20 store · L108 stability · L224 record · L315 audit
+Sections: L23 store · L111 stability · L250 record · L341 audit · L500 policy
 """
 import contextlib, datetime, hashlib, json, os, re, statistics, sys
 import os.path as osp
@@ -178,6 +181,7 @@ def stats(kit=None, rows=None, now=None):
            'bytes': osp.getsize(path) if osp.isfile(path) else 0, 'from': min((r['at'] for r in rows), default='')},
            'areas': {}, 'checks': {}, 'tier': [], 'kept': {}, 'fix': [], 'flaky7': {'areas': [], 'checks': []}}
     since7 = now - datetime.timedelta(days=7)
+    state = {'areas': {}, 'checks': {}}
     for kind, src in (('areas', by_a), ('checks', by_c)):
         cls = {k: {'n': 0, 's': 0.0} for k in ('stable', 'flaky', 'failing', 'active', 'young')}
         for key, runs in src.items():
@@ -188,19 +192,41 @@ def stats(kit=None, rows=None, now=None):
             if any(len(v) == 2 for v in t7.values()):
                 out['flaky7'][kind].append(key if kind == 'areas' else f"{ca.get(key, '')} · {names.get(key, key)}")
             st, win = judge([x[:3] for x in runs], w, now)
+            state[kind][key] = st
             secs = [x[3] for x in runs if x[3] is not None][-w['runs']:]
             mean = statistics.fmean(secs) if secs else 0.0
             cls[st]['n'] += 1
             cls[st]['s'] = round(cls[st]['s'] + mean, 1)
-            if kind == 'areas' and st == 'stable' and key in texts:   # a deleted area file: no tier
-                if key in keep:
-                    out['kept'][key] = keep[key]
-                else:
-                    out['tier'].append(key)
             if st in ('flaky', 'failing'):
                 out['fix'].append({'kind': st, 'area': key if kind == 'areas' else ca.get(key, ''), 'check': '' if kind == 'areas' else names.get(key, key),
                                    'fails': sum(1 for x in win if not x[2]), 'runs': len(win)})
         out[kind] = cls
+    # per-check tier (docs/reference/test-policy.md): a check is tiered when stable; a young one rides on its area's stable record;
+    # an area leaves the per-change and essential runs only when every check of its last run is tiered (the runner runs areas)
+    last = {}
+    for r in sorted(rows, key=lambda r: when(r['at'])):
+        if r.get('c'):
+            last[r['a']] = [x.split(':')[0] for x in r['c'].split()]
+    ctier = 0
+    for a, ast_ in state['areas'].items():
+        if a not in texts or ast_ != 'stable':   # per-check state only narrows the area's own stable record
+            continue
+        cs = last.get(a, [])
+        ok = [i for i in cs if state['checks'].get(i) in ('stable', 'young')]
+        if a in keep:
+            out['kept'][a] = keep[a]
+            continue
+        ctier += len(ok)
+        if len(ok) == len(cs):
+            out['tier'].append(a)
+    out['checkTier'] = ctier
+    m = load_json(map_path('kit', kit))[0] if policy('kit', kit)['on'] else None
+    if isinstance(m, dict) and m.get('units'):   # the dashboard's coverage line: the map's summary (build_map) + the newest receipt's gap
+        rd = osp.join(kit_path('work', kit=main_clone(kit)), 'impact')
+        rf = max((osp.join(rd, f) for f in (os.listdir(rd) if osp.isdir(rd) else []) if f.endswith('.json')), key=osp.getmtime, default='')
+        g = next((r.get('gap') for r in reversed(((load_json(rf)[0] or {}).get('receipts') or []) if rf else []) if r.get('gap')), None)
+        out['coverage'] = dict(m.get('summary') or {}, at=m.get('at', ''), tree=m.get('tree', ''), pct=round(100 * len(m['units']) / max(1, m.get('known') or 1), 1),
+                               units=len(m['units']), known=m.get('known', 0), tests=len(m.get('tests') or {}), gap=g)
     out['tier'].sort()
     out['flaky7'] = {k: sorted(v) for k, v in out['flaky7'].items()}
     out['tierSeconds'] = round(sum(statistics.fmean([x[3] for x in by_a[a] if x[3] is not None] or [0]) for a in out['tier']), 1)
@@ -393,7 +419,7 @@ def replay(kit, n, tier):
             continue
         b, a = set(), set()
         for f in ch:
-            b |= set(fl.pick_areas(kit, data, texts, f, f'{sha}^..{sha}', stable=set())[0])   # hunks of that commit, not up to the worktree
+            b |= set(fl.pick_areas(kit, data, texts, f, f'{sha}^..{sha}', stable=set(), cover=False)[0])   # hunks of that commit, not up to the worktree
             a |= set(fl.pick_areas(kit, data, texts, f, f'{sha}^..{sha}', stable=tier)[0])
         out.append((sha[:10], sorted(b), sorted(a)))
         if len(out) >= n:
@@ -406,7 +432,7 @@ def audit(kit, flags):
     keep, secs = keep_reasons(kit, texts), area_seconds(rows, logs)
     st = stats(kit, rows)
     tier = candidates(rows, keep, texts, w)
-    rep = replay(kit, int(flags.get('--commits') or 30), set(tier)) if tier else []
+    rep = replay(kit, int(flags.get('--commits') or 30), set(tier)) if tier or load_map('kit', kit) else []   # after = tier + coverage pick
     cost = lambda xs: sum(secs.get(x, 0) for x in xs)
     wall = lambda xs: max([secs.get(x, 0) for x in xs] or [0])
     pick = {'runs': len(rep), 'beforeSeconds': round(statistics.fmean([cost(b) for _, b, _ in rep]), 1) if rep else 0,
@@ -428,7 +454,9 @@ def audit(kit, flags):
         pick.update({'essAreas': len(ess), 'essSeconds': round(cost(ess)), 'essAfterAreas': len([a for a in ess if a not in tier]),
                      'essAfterSeconds': round(cost([a for a in ess if a not in tier]))})
     flaky = [f for f in st['fix'] if f['kind'] == 'flaky']
-    res = {'window': st['window'], 'history': st['store'], 'areas': st['areas'], 'candidates': tier, 'kept': keep, 'pick': pick,
+    cm = load_map('kit', kit)
+    prop = proposals(kit, cm, rows) if cm else {}
+    res = {'remove': prop, 'risky': risky(kit, cm) if cm else [], 'coverage': st.get('coverage'),'window': st['window'], 'history': st['store'], 'areas': st['areas'], 'candidates': tier, 'kept': keep, 'pick': pick,
            'replay': [{'sha': s, 'before': b, 'after': a} for s, b, a in rep], 'flaky': flaky,
            'failing': [f for f in st['fix'] if f['kind'] == 'failing'], 'duplicates': duplicates(texts), 'dead': dead_refs(kit, texts),
            'slowest': sorted(({'area': a, 'seconds': s} for a, s in secs.items()), key=lambda d: -d['seconds'])[:15]}
@@ -462,12 +490,332 @@ def audit_md(r):
         ['', '## Duplicate candidates (same condition, same name; removal = owner proposal)'] + [f"- {', '.join(d['where'])}: {d['name'][:90]}" for d in r['duplicates']] + \
         (['- none'] if not r['duplicates'] else []) + ['', '## Tests of deleted code (removal = owner proposal)'] + \
         [f"- {a}: {', '.join(v['paths'] + v['functions'])[:300]}" for a, v in sorted(r['dead'].items())] + (['- none'] if not r['dead'] else []) + \
-        ['', '## Never tiered', f"- {len(r['kept'])} areas: " + '; '.join(f'{a} ({w})' for a, w in sorted(r['kept'].items()))]
+        ['', '## Never tiered', f"- {len(r['kept'])} areas: " + '; '.join(f'{a} ({w})' for a, w in sorted(r['kept'].items()))] + \
+        ['', '## Coverage (tests.policy kit; removal = owner proposal, never automatic)'] + \
+        ([f"- map {c['at'][:16]}: {c['pct']} % of {c['known']} functions run by {c['tests']} checks"] if (c := r.get('coverage')) else ['- no map yet: the next wide run builds it']) + \
+        [f"- {k}: {x['area']} · {x['name'][:90]}" + (f" (within {x['within']})" if x.get('within') else '') for k, v in sorted((r.get('remove') or {}).items()) for x in v[:40]] + \
+        [f'- add a test (uncovered, changed often): {u}' for u in r.get('risky') or []]
     return '\n'.join(L) + '\n'
+
+# ---- policy: tests.policy.<project> (docs/reference/test-policy.md): coverage per test, selection, gap, removal proposals
+ADAPTERS = {}   # test-coverage adapters: read(raw dir) -> (test key, file path, function); a kit key is a check segment "<area>.<n>"
+
+def _lines(d, rx):
+    for f in sorted(os.listdir(d)) if osp.isdir(d) else []:
+        if re.match(rx, f):
+            with open(osp.join(d, f), encoding='utf-8', errors='replace') as fh:
+                yield from (ln.rstrip('\n').split('\t') for ln in fh if ln.strip())
+
+def read_pwsh(d):
+    """harness.ps1 hits "<seg> <path> <line> <col>" + ps-units.json [{f, n, l, c}] (kit-tests.ps1)."""
+    units = {(u['f'], int(u['l']), int(u['c'])): u['n'] for u in load_json(osp.join(d, 'ps-units.json'))[0] or []}
+    by_f = {}
+    for f, l, c in units:
+        by_f.setdefault(f.lower(), f)
+    for seg, p, l, c in (x for x in _lines(d, r'ps-.*\.tsv$') if len(x) == 4):
+        f = rel_of(p, by_f)
+        if f and (f, int(l), int(c)) in units:
+            yield seg, f, units[(f, int(l), int(c))]
+
+def read_python(d):
+    """kitbag.py's sys.monitoring hook: "<seg> <path> <function>" per process (<module> = top-level code)."""
+    for seg, p, n in (x for x in _lines(d, r'py-.*\.tsv$') if len(x) == 3):
+        yield seg, p, '(main)' if n == '<module>' else n
+
+def read_node(d):
+    """NODE_V8_COVERAGE per check (<dir>/node/<seg>/coverage-*.json): every function that ran; anonymous = top-level code."""
+    nd = osp.join(d, 'node')
+    for seg in sorted(os.listdir(nd)) if osp.isdir(nd) else []:
+        for f in os.listdir(osp.join(nd, seg)):
+            for s in (load_json(osp.join(nd, seg, f))[0] or {}).get('result') or []:
+                url = str(s.get('url') or '')
+                if url.startswith('file:'):
+                    for fn in s.get('functions') or []:
+                        if any(r.get('count') for r in (fn.get('ranges') or [])[:1]):
+                            yield seg, re.sub(r'^file:/*', '', url), fn.get('functionName') or '(main)'
+
+def read_jacoco(d):
+    """Slot (JVM): one JaCoCo XML report per test, <dir>/jacoco/<test id>.xml; a method with a covered METHOD counter ran."""
+    import xml.etree.ElementTree as ET
+    jd = osp.join(d, 'jacoco')
+    for f in sorted(os.listdir(jd)) if osp.isdir(jd) else []:
+        with contextlib.suppress(ET.ParseError, OSError):
+            for pk in ET.parse(osp.join(jd, f)).getroot().iter('package'):
+                for cl in pk.iter('class'):
+                    src = f"{pk.get('name')}/{cl.get('sourcefilename') or ''}"
+                    for m in cl.iter('method'):
+                        if any(c.get('type') == 'METHOD' and int(c.get('covered') or 0) for c in m.iter('counter')):
+                            yield osp.splitext(f)[0], src, m.get('name')
+
+def read_istanbul(d):
+    """Slot (JS / Jest): one Istanbul coverage-final.json per test, <dir>/istanbul/<test id>.json; a function with f[id] > 0 ran."""
+    jd = osp.join(d, 'istanbul')
+    for f in sorted(os.listdir(jd)) if osp.isdir(jd) else []:
+        for p, c in ((load_json(osp.join(jd, f))[0] or {}).items()):
+            for k, n in ((c or {}).get('f') or {}).items():
+                if n:
+                    yield osp.splitext(f)[0], p, (((c.get('fnMap') or {}).get(k) or {}).get('name') or '(main)')
+
+ADAPTERS.setdefault('test-coverage', {})['pwsh'] = {'read': read_pwsh, 'capture': 'tests/harness.ps1 line breakpoints'}
+ADAPTERS.setdefault('test-coverage', {})['python'] = {'read': read_python, 'capture': 'kitbag.py sys.monitoring'}
+ADAPTERS.setdefault('test-coverage', {})['node'] = {'read': read_node, 'capture': 'NODE_V8_COVERAGE'}
+ADAPTERS.setdefault('test-coverage', {})['jacoco'] = {'read': read_jacoco, 'capture': 'slot: a JaCoCo session per test'}
+ADAPTERS.setdefault('test-coverage', {})['istanbul'] = {'read': read_istanbul, 'capture': 'slot: jest --coverage per test'}
+
+def rel_of(p, by_lower):
+    """A hit's path (a test kit copy, a URL) -> the tracked file it is: the longest tracked path it ends with."""
+    q = '/' + str(p).replace('\\', '/').lower().lstrip('/')
+    parts = q.split('/')
+    for i in range(1, len(parts)):
+        t = by_lower.get('/'.join(parts[i:]))
+        if t:
+            return t
+    return None
+
+def policy(project='kit', kit=None):
+    """tests.policy.<project> over the layers: {on, coverage [adapters], results, gapTargetPct}; absent = off."""
+    kit = kit or KIT_DIR
+    eff = merge_config(load_json(osp.join(kit, 'skills', 'crafty', 'kit.example.json'))[0] or {}, resolve_config(config_layers(kit)))
+    p = ((eff.get('tests') or {}).get('policy') or {}).get(project)
+    p = p if isinstance(p, dict) else {'on': p}
+    return {'on': p.get('on') in (True, 'on', 'true'), 'coverage': [x for x in (p.get('coverage') or []) if x in ADAPTERS['test-coverage']],
+            'results': str(p.get('results') or ''), 'gapTargetPct': float(p.get('gapTargetPct') or 0)}
+
+def map_path(project='kit', kit=None):
+    return osp.join(osp.dirname(store_path(kit)), f'coverage-{re.sub(r"[^\w.-]", "-", project)}.json')
+
+def known_units(kit):
+    """Every function of the kit's code ('<file>#<name>', the flow graph's fn nodes) + '<file>#(main)' per code file."""
+    fl = plugin('flow')
+    data = fl.page_data(fl.load(kit), [])
+    files = [f['id'] for f in data['files']]
+    out = {f'{files[n[2]]}#{str(n[0]).removesuffix("()")}' for n in data['nodes'] if n[1] == 'fn' and 0 <= n[2] < len(files)}
+    return out | {f'{f}#(main)' for f in files if f.endswith(CODE_EXT) and not f.startswith('tests/')}
+
+def build_map(raw, project='kit', tree='', kit=None, known=None):
+    """The raw hits of a wide run -> <state>/kit-tests/coverage-<project>.json {at, tree, units, known, tests {id: [unit idx]}, names, area}."""
+    kit = kit or KIT_DIR
+    files = {f.lower(): f for f in kit_files(kit)}
+    seg = {s: (a, n) for s, a, n in (x for x in _lines(raw, r'seg-.*\.tsv$') if len(x) == 3)}
+    units, tests, names, area = {}, {}, {}, {}
+    for ad in policy(project, kit)['coverage']:
+        for key, p, fn in ADAPTERS['test-coverage'][ad]['read'](raw):
+            f = rel_of(p, files)
+            if not f or f.startswith('tests/') or not key:   # no segment: the runner's own python, no check
+                continue
+            a, n = seg.get(key) or ((key.rsplit('.', 1)[0], key) if re.match(r'[\w-]+\.\d+$', key) else (project, key))   # after an area's last check: its area
+            i = check_id(a, n)
+            names[i], area[i] = n[:200], a
+            tests.setdefault(i, set()).add(units.setdefault(f'{f}#{fn}', len(units)))
+    for s, (a, n) in seg.items():   # a check that ran no kit code: empty (it rides on the previous check's run)
+        tests.setdefault(check_id(a, n), set())
+        names.setdefault(check_id(a, n), n[:200]), area.setdefault(check_id(a, n), a)
+    old = load_json(map_path(project, kit))[0]
+    ran = set(area.values())
+    if isinstance(old, dict) and old.get('units'):   # a run of some areas: the other areas' checks stay as the last run saw them
+        for i, us in (old.get('tests') or {}).items():
+            if (old.get('area') or {}).get(i) not in ran and i not in tests:
+                tests[i] = {units.setdefault(old['units'][u], len(units)) for u in us}
+                names[i], area[i] = (old.get('names') or {}).get(i, ''), (old.get('area') or {}).get(i, '')
+    known = known if known is not None else known_units(kit)
+    out = {'v': 1, 'at': kit_stamp(), 'tree': tree[:12], 'project': project, 'units': sorted(units, key=units.get),
+           'known': len(known | set(units)), 'tests': {i: sorted(v) for i, v in tests.items()}, 'names': names, 'area': area}
+    if project == 'kit':   # the counts the dashboard shows (proposals need the flow graph: once here, not per sweep)
+        pr = proposals(kit, out, known=known)
+        out['summary'] = dict({k: len(v) for k, v in pr.items()}, empty=sum(1 for v in tests.values() if not v))
+    p = map_path(project, kit)
+    os.makedirs(osp.dirname(p), exist_ok=True)
+    tmp = f'{p}.{os.getpid()}.tmp'
+    with open(tmp, 'w', encoding='utf-8') as fh:
+        json.dump(out, fh, separators=(',', ':'))
+    os.replace(tmp, p)
+    return out
+
+_MAP = {}
+
+def load_map(project='kit', kit=None):
+    """The coverage map + {unit: {test ids}} (None: off or never built)."""
+    kit = kit or KIT_DIR
+    key = (osp.normcase(kit), project)
+    if key not in _MAP:
+        m = load_json(map_path(project, kit))[0] if policy(project, kit)['on'] else None
+        if isinstance(m, dict) and m.get('units'):
+            m['by'] = {}
+            for i, us in (m.get('tests') or {}).items():
+                for u in us:
+                    m['by'].setdefault(m['units'][u], set()).add(i)
+        _MAP[key] = m if isinstance(m, dict) and m.get('units') else None
+    return _MAP[key]
+
+def changed_units(kit, data, path, mb):
+    """{unit: changed line count} of one code file since mb: each line's innermost function (flow graph), else '(main)'."""
+    fl = plugin('flow')
+    files = [f['id'] for f in data['files']]
+    fi = files.index(path) if path in files else -1
+    fns = [nd for nd in data['nodes'] if nd[2] == fi and nd[1] == 'fn' and nd[6]]
+    out = {}
+    for ln in fl.hunk_lines(kit, mb, path):
+        hold = [nd for nd in fns if nd[3] <= ln <= nd[6]]
+        u = f"{path}#{str(min(hold, key=lambda nd: nd[6] - nd[3])[0]).removesuffix('()')}" if hold else f'{path}#(main)'
+        out[u] = out.get(u, 0) + 1
+    return out
+
+AREA_F = re.compile(r'tests/[\w.-]+\.tests\.ps1$')
+_GUARD = {}
+
+def guard_areas(kit):
+    """Areas never tiered or removed: guard areas, a guard check, a check citing an owner or hard rule (once per process)."""
+    key = osp.normcase(kit)
+    if key not in _GUARD:
+        _GUARD[key] = {a for a, why in keep_reasons(kit).items() if why != 'names no code file'}
+    return _GUARD[key]
+
+def cover_pick(kit, data, texts, path, mb, cap, whole=()):
+    """Coverage selection for one code file: (areas, why) when every changed unit has covering checks: those areas + the guard
+    areas naming the file + the name / graph areas (whole) the map never ran (a partial map); else None (the name / graph pick)."""
+    m = load_map('kit', kit)
+    if not m or not path.endswith(CODE_EXT) or path.startswith('tests/'):
+        return None
+    cu = changed_units(kit, data, path, mb)
+    if not cu or any(u not in m['by'] for u in cu):
+        return None
+    hit = sorted({m['area'][i] for u in cu for i in m['by'][u]} & {f[6:-10] for f in texts if AREA_F.match(f)})
+    named = set(plugin('flow').named_areas(texts, path))   # coverage drops only graph-only areas (a child pwsh run is not traced)
+    un = sorted(set(whole) - set(m['area'].values()))
+    if not hit or len(hit) > cap or len(un) > cap:   # nothing ran it / a hub / most areas never captured: the name / graph pick
+        return None
+    g = sorted(named & guard_areas(kit))
+    return sorted(set(hit) | named | set(un)), [f"{path}: coverage: {len(cu)} changed part(s) run by {len(hit)} area(s)"
+                                                 + (f'; guards {",".join(g)}' if g else '') + (f'; not in the map {",".join(un)}' if un else '')]
+
+def diff_gap(kit, data, texts, changed, mb):
+    """Changed code lines: covered (a check ran the function), named (no map entry, a test names it), gap (neither)."""
+    m, fl = load_map('kit', kit), plugin('flow')
+    at = fl.area_texts(texts)
+    out = {'lines': 0, 'covered': 0, 'named': 0, 'gap': 0, 'units': []}
+    for f in changed:
+        if not f.endswith(CODE_EXT) or f.startswith('tests/') or not osp.isfile(osp.join(kit, f)):
+            continue
+        for u, n in changed_units(kit, data, f, mb).items():
+            fn = u.split('#', 1)[1]
+            out['lines'] += n
+            if m and u in m['by']:
+                out['covered'] += n
+            elif (fn == '(main)' and fl.named_areas(texts, f)) or (fn != '(main)' and any(re.search(r'(?<![\w$.-])' + re.escape(fn) + r'(?![\w-])', t) for t in at.values())):
+                out['named'] += n
+            else:
+                out['gap'] += n
+                out['units'].append(u)
+    out['pct'] = round(100 * (out['lines'] - out['gap']) / out['lines'], 1) if out['lines'] else 100.0
+    return out
+
+def long_green(rows, w, now=None):
+    """Check ids green in every recorded run whose first run is older than stableDays' ceil (the removal window)."""
+    now, first, bad = now or datetime.datetime.now(datetime.timezone.utc), {}, set()
+    for r in rows:
+        for x in (r.get('c') or '').split():
+            i, _, t = x.partition(':')
+            first[i] = min(first.get(i, when(r['at'])), when(r['at']))
+            if t.endswith('!'):
+                bad.add(i)
+    cut = now - datetime.timedelta(days=w['daysCeil'])
+    return {i for i, t in first.items() if t < cut and i not in bad}
+
+def proposals(kit, m, rows=None, known=None):
+    """Removal proposals (owner list, never automatic): redundant (units a subset of another check's), dead (only deleted code),
+    idle (green over stableDays' ceil, no unique unit); guard areas never."""
+    known, guards = known if known is not None else known_units(kit), guard_areas(kit)
+    us = {i: {m['units'][u] for u in v} for i, v in (m.get('tests') or {}).items()}
+    by = {}
+    for i, v in us.items():
+        for u in v:
+            by.setdefault(u, set()).add(i)
+    lg = long_green(read_rows(store_path(kit)) if rows is None else rows, window())
+    st = {i: 'stable-long' for i in lg}
+    red, dead, idle = [], [], []
+    for i, v in us.items():
+        a = m['area'].get(i, '')
+        if not v or a in guards or OWNER_RX.search(m['names'].get(i, '')):
+            continue
+        sup = {j for j in set.intersection(*(by[u] for u in v)) - {i} if us[j] != v or j < i}   # equal sets: the smallest id stays
+        if sup:
+            red.append({'check': i, 'area': a, 'name': m['names'].get(i, ''), 'within': f"{m['area'].get(min(sup), '')} · {m['names'].get(min(sup), '')[:60]}"})
+        if not v & known:
+            dead.append({'check': i, 'area': a, 'name': m['names'].get(i, '')})
+        if st.get(i) == 'stable-long' and all(len(by[u]) > 1 for u in v):
+            idle.append({'check': i, 'area': a, 'name': m['names'].get(i, '')})
+    return {'redundant': red, 'dead': dead, 'idle': idle}
+
+def risky(kit, m, n=15):
+    """Uncovered functions in the files changed most over stableDays' ceil: where to add tests first."""
+    w = window()
+    log = git(kit, 'log', f'--since={int(w["daysCeil"])}.days', '--name-only', '--format=', timeout=30)[1].split('\n')
+    churn = {}
+    for f in log:
+        if f.endswith(CODE_EXT) and not f.startswith('tests/'):
+            churn[f] = churn.get(f, 0) + 1
+    cov = set(m['units']) if m else set()
+    un = [u for u in known_units(kit) if u not in cov and not u.endswith('#(main)') and u.split('#')[0] in churn]
+    return sorted(un, key=lambda u: (-churn[u.split('#')[0]], u))[:n]
+
+def name_pick(d, changed):
+    """The fallback without a map (any repo): test files named after each changed file ({name}Test, test_{name}, {name}.spec ...)."""
+    tracked = git(d, 'ls-files', timeout=30)[1].split('\n')
+    tx = re.compile(r'(?i)(^|/)(test_[^/]+|[^/]+(_test|Tests?|IT|\.spec|\.test)\.\w+)$|(^|/)tests?/')
+    tests_ = [t for t in tracked if tx.search(t)]
+    pick, gap = {}, []
+    for f in changed:
+        if tx.search(f) or not re.search(r'\.(java|kt|py|js|mjs|ts|tsx|jsx|ps1|cs|go)$', f):
+            continue
+        stem = osp.splitext(osp.basename(f))[0].lower()
+        hit = [t for t in tests_ if re.search(r'(?:^|[/_])' + re.escape(stem) + r'(?:Tests?|IT|_test|\.spec|\.test)?\.\w+$', t, re.I)]
+        pick[f] = hit
+        if not hit:
+            gap.append(f)
+    return pick, gap
+
+def cmd_policy(flags):
+    """tests policy [--project p] [--dir d] [--base ref] [--json]: a dry run of what the policy would select and flag (no writes)."""
+    project = flags.get('--project') if isinstance(flags.get('--project'), str) else 'kit'
+    d = osp.abspath(flags['--dir']) if isinstance(flags.get('--dir'), str) else KIT_DIR
+    base = flags.get('--base') if isinstance(flags.get('--base'), str) else 'origin/main'
+    p, fl = policy(project), plugin('flow')
+    mb = git(d, 'merge-base', 'HEAD', base, timeout=20)[1].strip() or 'HEAD'
+    changed = [f for f in git(d, '-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', mb, timeout=30)[1].split('\n') if f]
+    res = {'project': project, 'dir': d, 'on': p['on'], 'policy': p, 'base': base, 'changed': len(changed)}
+    m = load_map(project) if osp.normcase(d) == osp.normcase(KIT_DIR) else None
+    if osp.normcase(d) == osp.normcase(KIT_DIR):
+        k = fl.load(d)
+        data, texts = fl.page_data(k, []), {f: k.texts.get(f, '') for f in k.files}
+        res['select'] = {f: fl.pick_areas(d, data, texts, f, mb)[0] for f in changed}
+        res['gap'] = diff_gap(d, data, texts, changed, mb)
+        res['map'] = {'at': m['at'], 'tree': m['tree'], 'pct': round(100 * len(m['units']) / max(1, m['known']), 1)} if m else None
+        res['tier'] = stats(d)['tier']
+        if m:
+            res['remove'] = {k2: len(v) for k2, v in proposals(d, m).items()}
+            res['risky'] = risky(d, m)
+    else:
+        pick, gap = name_pick(d, changed)
+        res['select'], res['gap'] = pick, {'files': gap, 'note': 'no coverage map (tests.policy off or no adapter run): name-based pick'}
+    if flags.get('--json'):
+        print(json.dumps(res, separators=(',', ':'), default=list))
+        return 0
+    print(f"tests policy {project}: {'on' if p['on'] else 'off (dry run)'}; coverage {','.join(p['coverage']) or 'none'}; {len(changed)} changed file(s) since {base}")
+    if 'map' in res:
+        print(f"  map: {('built ' + res['map']['at'][:16] + ', ' + str(res['map']['pct']) + ' % of functions run') if res['map'] else 'none yet (the next wide run builds it)'}")
+    for f, s in sorted(res['select'].items()):
+        print(f"  select {f}: {','.join(s) or '-'}")
+    g = res['gap']
+    print(f"  gap: {g['gap']} of {g['lines']} changed code line(s) no test runs or names ({g['pct']} % covered; target {p['gapTargetPct']:g} %)" if 'lines' in g else f"  gap: {len(g['files'])} changed file(s) with no test file: {', '.join(g['files'][:10])}")
+    for u in g.get('units', [])[:10]:
+        print(f'    GAP {u}')
+    if res.get('remove'):
+        print(f"  removal proposals: {res['remove']} (tests audit lists them)")
+    return 0
 
 # ---- command
 def cmd_tests(a):
-    flags, rest = parse_opts(a, {'--out', '--commits'})
+    flags, rest = parse_opts(a, {'--out', '--commits', '--project', '--dir', '--base', '--build', '--tree'})
     verb = rest[0] if rest else ''
     if verb == 'record':
         if flags.get('--import'):
@@ -495,8 +843,19 @@ def cmd_tests(a):
         return 0 if s['store']['rows'] else 1
     if verb == 'audit':
         return audit(KIT_DIR, flags)
+    if verb == 'policy':
+        return cmd_policy(flags)
+    if verb == 'coverage':   # kit-tests.ps1 after a wide run: --build <raw dir> [--tree <id>]; --on: exit 0 when the kit's policy captures
+        if flags.get('--on'):
+            return 0 if policy('kit')['on'] and policy('kit')['coverage'] else 1
+        if not isinstance(flags.get('--build'), str):
+            print(__doc__)
+            return 2
+        m = build_map(flags['--build'], 'kit', flags.get('--tree') if isinstance(flags.get('--tree'), str) else '')
+        print(f"tests coverage: {len(m['tests'])} check(s), {len(m['units'])} of {m['known']} function(s) run -> {map_path()}")
+        return 0
     print(__doc__)
     return 2
 
 COMMANDS = {'tests': cmd_tests}
-ARGS = {'tests': ({'--json', '--import'}, {'--out', '--commits'}, False)}
+ARGS = {'tests': ({'--json', '--import', '--on'}, {'--out', '--commits', '--project', '--dir', '--base', '--build', '--tree'}, False)}

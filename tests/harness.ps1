@@ -84,8 +84,25 @@ function Get-TestBound([double]$Seconds, [double]$Below = 0) {
 $script:clock = [Diagnostics.Stopwatch]::StartNew(); $script:times = [Collections.Generic.List[object]]::new()
 function Expect($what, $cond) {
   $script:times.Add([pscustomobject]@{ s = $script:clock.Elapsed.TotalSeconds; what = $what; ok = [bool]$cond }); $script:clock.Restart()
+  if ($env:KIT_COV_DIR) { Step-TestCoverage }
   if ($cond) { "PASS $what" } else { "FAIL $what"; $script:fails++ }
 }
+# per-check coverage (wide runs: kit-tests.ps1 KIT_COV_DIR; docs/reference/test-policy.md): a check = the code run since the previous
+# one (segment "<area>.<n>"); a line breakpoint on each kit function's first statement notes "<segment> <path> <line> <col>"; child
+# python (kitbag.py) and node processes read the segment from the env; a real child pwsh is not traced
+$script:covArea = [IO.Path]::GetFileName("$($MyInvocation.PSCommandPath)") -replace '\.tests\.ps1$', ''
+if ($env:KIT_COV_DIR) {
+  $global:KitCovHits = [Collections.Generic.HashSet[string]]::new(); $script:covFiles = [Collections.Generic.HashSet[string]]::new()
+  $script:covUnits = @(Get-Content -LiteralPath (Join-Path $env:KIT_COV_DIR 'ps-units.json') -Raw | ConvertFrom-Json) | Group-Object f
+  $script:covAct = { $null = $global:KitCovHits.Add("$env:KIT_COV_SEG`t$($_.Script)`t$($_.Line)`t$($_.Column)") }
+}
+function Set-TestCoverage([string]$Root) {   # the breakpoints of one kit copy's files (once per file)
+  if (-not $env:KIT_COV_DIR) { return }
+  foreach ($g in $script:covUnits) { $p = Join-Path $Root $g.Name; if (-not $script:covFiles.Contains($p) -and (Test-Path -LiteralPath $p)) { $null = $script:covFiles.Add($p)
+    foreach ($u in $g.Group) { $null = Set-PSBreakpoint -Script $p -Line $u.l -Column $u.c -Action $script:covAct } } }
+}
+function Step-TestCoverage { $env:KIT_COV_SEG = "$script:covArea.$($script:times.Count)"; $env:NODE_V8_COVERAGE = Join-Path $env:KIT_COV_DIR "node/$env:KIT_COV_SEG" }
+if ($env:KIT_COV_DIR) { Step-TestCoverage; Set-TestCoverage $src }
 # one Expect per key: a "<key>:true" line in $res ('#' in $label = the key); -Show N: N lines on a miss
 function Expect-Each($res, [string]$label, [string[]]$keys, [int]$Show = 0) {
   foreach ($x in $keys) { Expect $label.Replace('#', $x) (@($res | Where-Object { "$_" -eq "${x}:true" }).Count -eq 1) }
@@ -152,7 +169,7 @@ function New-TestKit([string]$name) {
     if ($sf -and -not (Test-Path -LiteralPath $to)) { try { $null = New-Item -ItemType HardLink -Path $to -Target $sf -ErrorAction Stop; continue } catch { } }
     Copy-TestSourceFile $f $to
   }
-  $k
+  Set-TestCoverage $k; $k
 }
 # a hard-linked kit file a test is about to change in place: made its own copy first
 function Undo-TestKitLink([string]$Path) { $tl = Get-Item -LiteralPath $Path; if ($tl.LinkType -eq 'HardLink') { $tc = "$Path.$PID.copy"; Copy-Item -LiteralPath $Path $tc; Remove-Item -LiteralPath $Path -Force; Move-Item -LiteralPath $tc $Path } }
@@ -181,7 +198,7 @@ function New-GitKitCopy([string]$Dir, [switch]$Push) {
   git clone -q --shared -b main $tpl $kc 2>&1 | Out-Null; git -C $kc remote remove origin
   git init -q --bare "$Dir/origin.git"; git -C $kc remote add origin "$Dir/origin.git"
   if ($Push) { git -C $kc push -q origin main 2>&1 | Out-Null; git -C $kc fetch -q origin }
-  $kc
+  Set-TestCoverage $kc; $kc
 }
 # git repo <Kd>/<Name>: lib.ps1, kit.example.json, $Files; kit.local.json = $Local (uncommitted); returns its worktree '<Name> wt'
 function New-LinkedKit([string]$Name, [hashtable]$Local, [string[]]$Files = @()) {
@@ -273,6 +290,10 @@ function Complete-Tests {
   if ($env:KIT_TESTS_TIME) { $script:times | Sort-Object s -Descending | Select-Object -First ([Math]::Max(8, [int]("$env:KIT_TESTS_TIME" -replace '\D', ''))) | ForEach-Object { 'TIME {0,5:N1} s  {1}' -f $_.s, $_.what } }
   # per-check history (kit-tests.ps1 KIT_TESTS_REC -> kitbag.py tests record): seconds, P / F, name per line
   if ($env:KIT_TESTS_REC -and (Test-Path -LiteralPath $env:KIT_TESTS_REC)) { try { [IO.File]::WriteAllLines((Join-Path $env:KIT_TESTS_REC "$($MyInvocation.PSCommandPath | Split-Path -Leaf).tsv"), [string[]]@($script:times | ForEach-Object { '{0}{1}{2}{1}{3}' -f ([double]$_.s).ToString('0.0', [cultureinfo]::InvariantCulture), "`t", $(if ($_.ok) { 'P' } else { 'F' }), ("$($_.what)" -replace '[\t\r\n]+', ' ') })) } catch {} }
+  if ($env:KIT_COV_DIR) { try {   # per-check coverage: the segments' names and this process's hits (kitbag.py tests coverage --build)
+    Get-PSBreakpoint | Remove-PSBreakpoint
+    [IO.File]::WriteAllLines((Join-Path $env:KIT_COV_DIR "seg-$script:covArea.tsv"), [string[]]@(for ($ci = 0; $ci -lt $script:times.Count; $ci++) { "$script:covArea.$ci`t$script:covArea`t$("$($script:times[$ci].what)" -replace '[\t\r\n]+', ' ')" }))
+    [IO.File]::WriteAllLines((Join-Path $env:KIT_COV_DIR "ps-$script:covArea.tsv"), [string[]]@($global:KitCovHits)) } catch {} }
   foreach ($dr in $script:rootsAt.Keys) { foreach ($nw in @(Get-ChildItem -LiteralPath $dr -Force -Name -ErrorAction SilentlyContinue | Where-Object { $_ -notin $script:rootsAt[$dr] -and $_ -notmatch '^\$|\.sys$' })) {
     Expect "TEST-ROOT $(Join-Path $dr $nw): no new entry at a drive root while this area ran (a parallel area or process can make it too: rerun this area alone)" $false } }
   Set-Location $src; Remove-Item -LiteralPath (Join-Path $tmpRoot "kit-tests-$PID") -Recurse -Force -ErrorAction SilentlyContinue   # this area's own scratch; a held file: cleanup ages it out (_paths.keep tmp)
