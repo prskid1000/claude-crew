@@ -56,7 +56,7 @@ Expect "checkpoint: WIP snapshot pushed to origin wip/<branch> (no secret-named 
 $rmW = Join-Path $orR 'rm'; $null = git -C $orC worktree add -q -b feat/rm $rmW 2>&1; 'r' | Set-Content "$rmW/r.txt"
 $null = Invoke-TestScript (Join-Path $k 'skills/crafty/crafty.ps1') checkpoint -Agent devy-rm -Run rm -Step loop -Dir $rmW
 # its file is on the branch and the branch is merged: the snapshot holds nothing else
-$null = git -C $rmW add r.txt; $null = git -C $rmW commit -q -m r 2>&1; $null = git -C $orC merge -q --ff-only feat/rm 2>&1; $null = git -C $orC push -q origin main 2>&1; $null = git -C $orC fetch -q origin 2>&1
+$null = git -C $rmW add r.txt; $null = git -C $rmW commit -q -m r 2>&1; $null = git -C $rmW push -q -f origin HEAD:main 2>&1; $null = git -C $orC fetch -q origin 2>&1
 $rmPre = "$(git -C $orG branch --list 'wip/feat/rm')"; $rm1 = "$((Invoke-TestScript (Join-Path $k 'skills/crafty/crafty.ps1') wt remove -Dir $rmW -Repo $orC).out)"
 Expect "wt remove: a deleted branch takes its origin wip/<branch> along ($rm1)" ($rmPre -match 'wip/feat/rm' -and $rm1 -match 'wip: origin/wip/feat/rm deleted \(merged\)' -and -not "$(git -C $orG branch --list 'wip/feat/rm')")
 # a snapshot file the branch never had (dropped by wt remove -Force) keeps the snapshot: its last copy (revy 2026-12-03)
