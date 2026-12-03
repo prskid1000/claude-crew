@@ -21,6 +21,7 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
     | route -From <failed / [Bug] task> -To <task | run> [-Items <check ids>] [-Mrs]   its new MRs join the wave
   supervise [-AutoFix] [-Brief] [-Json] [-Takeover] [-Session] | -Ack '<flag start>' [-Reason] | -Collect [-Sections runs]   heartbeat; -Collect: the server's gather
   status [-Watch [-Seconds 30]] [-Json] [-Session]   one row per agent / run, then one row per resource
+  status -Agents [-Json]   board rows that claim to run vs live (beat, transcript, holder): live | STALLED | DEAD
   release -Agent <id>[,<id>] [-Reason]   every lease of those agents, logged in .state/leases.jsonl
   shells [-Json]   agents' background shells: owner, state, progress, last output line (read-only)
   stats [-Reset] | reset [-DryRun]   chart-only files; reset DELETES outcomes, clock, check history
@@ -36,9 +37,9 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   backup-local -Out <file> | restore-local -In <file>   local files + .state in one encrypted zip (usage: adapters/setup-check.ps1 header)
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
-Sections: L44 init · L55 board · L266 budget · L296 launch · L542 recover · L632 pause · L643 resume · L710 program · L738 param ·
-  L744 track · L1140 supervise · L1494 report · L1574 audit · L1634 storage · L1638 bugbrief · L1640 cleanup · L1721 learn ·
-  L1750 decide · L1916 health · L1997 setup
+Sections: L45 init · L56 board · L267 budget · L297 launch · L543 recover · L633 pause · L644 resume · L711 program · L739 param ·
+  L745 track · L1142 supervise · L1496 report · L1576 audit · L1636 storage · L1640 bugbrief · L1642 cleanup · L1723 learn ·
+  L1752 decide · L1918 health · L1999 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -1124,8 +1125,9 @@ switch ($Action) {
 }
 
 # the table only, no network
-function Invoke-Status([switch]$Watch, [int]$Seconds = 30, [switch]$Json, [string]$Session) {
+function Invoke-Status([switch]$Watch, [int]$Seconds = 30, [switch]$Json, [string]$Session, [switch]$Agents) {
   $ErrorActionPreference = 'SilentlyContinue'   # a journal mid-write
+  if ($Agents) { $ag = @(Get-KitStatusAgents); if ($Json) { ConvertTo-Json -InputObject $ag -Depth 3 } else { Format-KitStatusAgents $ag }; return }   # adapters/orphans.ps1
   do {
     $now = Get-Date; $rows = @(Get-KitStatusRows $now $Session)
     if ($Json) { ConvertTo-Json @($rows | Select-Object name, task, state, since, last, doing, wait, done, stopped, left, next) -Depth 3; return }
@@ -1221,7 +1223,7 @@ foreach ($w in $wfDirs) {
   if ($done -and $silentH -gt 2) { continue }
   if (-not $done) { $sr = Get-KitSilentRun $w.Name $silentH $state.quietRuns $now; if ($sr.flag) { Flag $sr.flag.level $sr.flag.what $sr.flag.action }; if ($sr.skip) { continue } }
   # failed, not redone
-  $lb = @{}; foreach ($stx in $started) { $lb[$stx.agentId] = $stx.label -replace '~retry\d+$|-retry(?=:|$)|@redo$' }; $okS = $lb[@($res.Keys)]
+  $lb = @{}; foreach ($stx in $started) { $lb[$stx.agentId] = $stx.label -replace '~retry\d+$|-retry(?=:|$)|@redo\d*$' }; $okS = $lb[@($res.Keys)]
   foreach ($fs in @($ev | Where-Object type -eq 'failed')) { $fl = $lb[$fs.agentId]; if ($fl -and $fl -notin $okS) { Flag 'ACT' "step failed: run $($w.Name) step $fl" "Redo: bossy.ps1 report -Run $($w.Name)" } }
   $running = @(Get-JournalRunning $started @($res.Keys)); if (-not $done) { $wfOpen++ }   # open even paused or between agents: no retro
   if ($w.Name -notin $pausedRuns) { $runTotal += $running.Count }

@@ -597,7 +597,7 @@ function Invoke-WtRelease {   # -Agent: every slot it holds (-Repo: of one repo)
     }
     if ($br) { git -C $p switch -q --detach 2>$null | Out-Null; Meta $p 'lastbranch' $br }   # HEAD stays: no file written
     $scf = Join-Path (GitDir $p) 'claude-scope'; if (Test-Path -LiteralPath $scf) { Remove-Item -LiteralPath $scf -Force }
-    $bn = if ($br) { try { $bv = Get-KitBranchVerdict $o.repo $br @{} -IdleHours 0; if ($bv.delete) { git -C $o.repo branch -D $br 2>$null | Out-Null; "; branch $br deleted ($($bv.why))" } else { "; branch $br kept ($($bv.why))" } } catch { "; branch $br kept" } }
+    $bn = if ($br) { try { $bv = Get-KitBranchVerdict $o.repo $br @{} -IdleHours 0; if ($bv.delete) { git -C $o.repo branch -D $br 2>$null | Out-Null; "; branch $br deleted ($($bv.why))$(Remove-KitWipSnapshot $o.repo $br 'merged' | ForEach-Object { "; $_" })" } else { "; branch $br kept ($($bv.why))" } } catch { "; branch $br kept" } }   # a kept branch keeps its wip snapshot (an orphan's rescue)
     Meta $p 'released' (Get-KitStamp); Remove-Item -LiteralPath $lf -Force; Write-KitLeaseLog release slot $o.slot $o $Reason   # released: pool.evictIdleMinutes counts from it
     "released $($o.slot) ($p)$bn"
   }

@@ -20,7 +20,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
 Sections: L26 init · L33 wt · L301 stack · L400 gate · L717 check · L1047 pipes · L1117 guard · L1871 dir · L1881 checkpoint ·
-  L1930 prior · L1969 tracker · L1991 task spec · L2201 scope · L2250 host
+  L1935 prior · L1974 tracker · L1996 task spec · L2206 scope · L2255 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -242,7 +242,7 @@ switch ($Action) {
     $inRoot = @(@($KitConf.WorktreeRoots) + @($Root) | Where-Object { $_ -and ([IO.Path]::GetFullPath("$_").TrimEnd('\', '/') -replace '\\', '/') -eq ((Split-Path $full) -replace '\\', '/') }).Count   # a root's direct child, never a folder inside a worktree
     # prune, then the branch when nothing is lost: lib.ps1 "sweep"
     $finish = { param($rp, $br) git -C $rp worktree prune 2>$null
-      if ($br) { try { $bv = Get-KitBranchVerdict $rp $br @{} -IdleHours 0; if ($bv.delete) { git -C $rp branch -D $br 2>$null | Out-Null; "deleted branch $br ($($bv.why))" } else { "kept branch ${br}: $($bv.why)" } } catch { "kept branch ${br}: verdict failed ($($_.Exception.Message))" } } }
+      if ($br) { try { $bv = Get-KitBranchVerdict $rp $br @{} -IdleHours 0; if ($bv.delete) { git -C $rp branch -D $br 2>$null | Out-Null; "deleted branch $br ($($bv.why))"; Remove-KitWipSnapshot $rp $br 'merged' } else { "kept branch ${br}: $($bv.why)" } } catch { "kept branch ${br}: verdict failed ($($_.Exception.Message))" } } }
     if (-not (Test-Path -LiteralPath $Dir)) {   # removed already: prune + branch; unknown and outside the roots = typo
       if ($reg) { & $finish $reg.repo $reg.wt.branch; "already gone: $Dir (record pruned in $($reg.repo))"; exit 0 }
       if ($inRoot) { "already gone: $Dir (no folder, no repo lists it)"; exit 0 }
@@ -278,7 +278,7 @@ switch ($Action) {
     $farmUndo = @(foreach ($f in $farms) { $m = Join-Path $f '.kit-farm.json'; if (Test-Path $m) { , @($f, ((Get-Content $m -Raw).Trim() -split '\|')) } })
     foreach ($l in $links) { if (Test-Path $l) { if ((Split-Path $l -Leaf) -eq 'node_modules' -or -not (Get-Item -LiteralPath $l -Force).LinkType) { Remove-NodeModules $l } else { Remove-DirLink $l } } }
     $main = ((git -C $Dir worktree list --porcelain | Select-Object -First 1) -replace '^worktree ', '')
-    $gitSaid = @(git -C $main worktree remove $(if ($Force) { '--force' }) $Dir 2>&1 | ForEach-Object { "$_" })
+    $gitSaid =@(git -C $main worktree remove $(if ($Force) { '--force' }) $Dir 2>&1 | ForEach-Object { "$_" })
     if ($LASTEXITCODE -and @(git -C $main worktree list --porcelain 2>$null) -contains "worktree $want") {
       foreach ($u in $undo) { if ($u[1] -and -not (Test-Path $u[0])) { New-DirLink $u[0] $u[1] } }
       foreach ($u in $farmUndo) { $src = $u[1][0]; $wtr = $u[1][1]; $null = Set-NodeModules $u[0] $src (git -C $Dir rev-parse --path-format=absolute --git-common-dir | Split-Path) $wtr }
@@ -1924,7 +1924,12 @@ if ($Brief) { $briefOld = if (Test-Path -LiteralPath $Brief) { [IO.File]::ReadAl
 "checkpoint $Agent`: $Step done -> next $($c.next) ($mf)"
 # the work leaves the disk at every step (a dead agent's worktree is resumable from origin); done: the snapshot branch goes
 if ($Dir -and $Step -ne 'done') { Push-KitWipSnapshot $Dir "checkpoint $Step" }
-elseif ($Dir -and ($ckWb = "$(git -C $Dir branch --show-current 2>$null)".Trim()) -and (git -C $Dir rev-parse -q --verify "refs/remotes/origin/wip/$ckWb" 2>$null)) { $ckPo = @(git -C $Dir push -q origin --delete "wip/$ckWb" 2>&1); if ($LASTEXITCODE) { "wip: delete of origin/wip/$ckWb refused: $("$($ckPo | Select-Object -Last 1)".Trim())" } else { "wip: origin/wip/$ckWb deleted (done)" } }
+elseif ($Dir) { Remove-KitWipSnapshot $Dir "$(git -C $Dir branch --show-current 2>$null)".Trim() 'done' }
+}
+# origin wip/<branch> goes once the work is safe: checkpoint done; wt remove / release that delete the branch (nothing lost; owner 2026-12-03)
+function Remove-KitWipSnapshot([string]$Dir, [string]$Br, [string]$Why) {
+  if (-not $Br -or -not (git -C $Dir rev-parse -q --verify "refs/remotes/origin/wip/$Br" 2>$null)) { return }
+  $po = @(git -C $Dir push -q origin --delete "wip/$Br" 2>&1); if ($LASTEXITCODE) { "wip: delete of origin/wip/$Br refused: $("$($po | Select-Object -Last 1)".Trim())" } else { "wip: origin/wip/$Br deleted ($Why)" }
 }
 
 # ---- prior: a task's work of the last 30 days (lib.ps1 Assert-KitPrior)
