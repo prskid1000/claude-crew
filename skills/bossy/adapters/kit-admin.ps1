@@ -7,13 +7,8 @@ kit-admin.ps1: kitty's tools in bossy.ps1, dot-sourced by bossy.ps1 (adapters/):
   setup: clones / pulls the org layer, writes rules/org, links org skills into skills/ (Get-KitSetupLinesOrg; SETUP.md "Org layer")
   setup [-BrowserPolicy [-Undo] [-Clean]]: browsers.chromePolicies -> HKCU policies; model folders left in test profiles (Get-KitSetupLinesBrowser)
 Learn record, -Read and -Show stay in core.
-<<<<<<< HEAD
-Sections: L20 learn · L177 health · L186 mirrors · L218 org layer · L296 browser policy · L340 impact gate · L390 prepush ·
-  L462 weekly tests · L512 state lint · L521 precommit
-=======
-Sections: L15 learn · L172 health · L181 mirrors · L213 org layer · L290 browser policy · L334 impact gate · L384 prepush ·
-  L456 weekly tests · L506 state lint · L515 precommit
->>>>>>> 25582076 (fix(tests): revy round 2 on the test policy)
+Sections: L15 learn · L172 health · L181 mirrors · L213 org layer · L291 browser policy · L335 impact gate · L385 prepush ·
+  L457 weekly tests · L507 state lint · L516 precommit
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / -Bump or -Fixed matched not exactly one lesson · 2 usage.
 #>
 #Requires -Version 7
@@ -369,7 +364,7 @@ function Test-KitImpactGate([string]$Stage, $Blobs, [string]$Tree = '', [string]
   if ($bare.Count) { $hits += "IMPACT      no test area picked for $($bare.Count) code file(s) ($(@($bare | Select-Object -First 6) -join ', ')): add a case naming the file or its changed function to the area that should cover it, then flow --impact-diff" }
   # tests.policy gap check (docs/reference/test-policy.md): the newest receipt holding every pushed code file as it is now (a receipt
   # of one file, or of older blobs, never stands for the push); changed code lines no check runs or names over the target
-  $tp = Get-KitSetting 'tests.policy.kit' $null; $tpOn = $tp -and "$($tp.on)" -match '^(true|on)$'
+  $tp = Get-KitSetting 'tests.policy.kit' $script:KitExample.tests.policy.kit; $tpOn = $tp -and "$($tp.on)" -match '^(true|on)$'
   $gCode = @($Blobs.Keys | Where-Object { $Blobs[$_] -and $_ -match '\.(ps1|psm1|py|mjs|js|sh)$' -and -not $_.StartsWith('tests/') })
   $gr = if ($gCode.Count) { @($rcpt | Where-Object { $r0 = $_; $r0.gap -and $r0.files -and -not @($gCode | Where-Object { -not ($r0.files.ContainsKey($_) -and "$($r0.files[$_])" -eq "$($Blobs[$_])") }).Count })[-1] }
   if ($tpOn -and $gCode.Count -and -not $gr -and -not $miss.Count) { $hits += "COVER-GAP   no impact-diff receipt holds every pushed code file as it is now: python -X utf8 skills/bossy/kitbag.py flow --impact-diff" }
