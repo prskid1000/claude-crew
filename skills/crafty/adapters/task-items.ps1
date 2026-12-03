@@ -738,11 +738,15 @@ function Send-KitCodeFile([string]$Id, [string]$File, [string]$Text) {
 # one image GET for an adapter's image verb: $Auth only to an https host matching $AuthRx; a redirect to an https host matching
 # $FollowRx (signed storage) is followed once without it; any other redirect stays a 3xx (a sign-in page: no file, its why)
 function Get-TrackerImageFile([string]$Url, [string]$File, [hashtable]$Auth = @{}, [string]$AuthRx = '^$', [string]$FollowRx = '^$') {
-  $get = { param($u, $h) $w = Invoke-WebRequest -Uri $u -Headers $h -OutFile $File -PassThru -MaximumRedirection 0 -SkipHttpErrorCheck -TimeoutSec (Get-KitNetTimeout) -ErrorAction Stop; @{ code = [int]$w.StatusCode; type = "$($w.Headers['Content-Type'])"; to = "$($w.Headers['Location'])" } }
+  # -MaximumRedirection 0 reports a 3xx as an error yet returns the response: SilentlyContinue keeps it, no response = the real failure
+  $get = { param($u, $h) $ev = $null; $w = Invoke-WebRequest -Uri $u -Headers $h -OutFile $File -PassThru -MaximumRedirection 0 -SkipHttpErrorCheck -TimeoutSec (Get-KitNetTimeout) -ErrorAction SilentlyContinue -ErrorVariable ev
+    if (-not $w) { throw $(if ($ev) { $ev[0].Exception } else { 'no response' }) }
+    @{ code = [int]$w.StatusCode; type = "$($w.Headers['Content-Type'])"; to = "$($w.Headers['Location'])" } }
+  $ux = $null; if (-not [uri]::TryCreate($Url, 'Absolute', [ref]$ux) -or $ux.Scheme -notmatch '^https?$') { return @{ why = "a relative image path ($Url): the tracker adapter cannot resolve it; open the task in the tracker" } }
   try {
-    $ux = [uri]$Url; $r = & $get $Url $(if ($ux.Scheme -eq 'https' -and $ux.Host -match $AuthRx) { $Auth } else { @{} })
+    $r = & $get $Url $(if ($ux.Scheme -eq 'https' -and $ux.Authority -match $AuthRx) { $Auth } else { @{} })
     $lx = if ($r.code -ge 300 -and $r.code -lt 400 -and $r.to) { [uri]::new($ux, $r.to) }
-    if ($lx -and $lx.Scheme -eq 'https' -and $lx.Host -match $FollowRx) { $r = & $get $lx.AbsoluteUri @{} }
+    if ($lx -and $lx.Scheme -eq 'https' -and $lx.Authority -match $FollowRx) { $r = & $get $lx.AbsoluteUri @{} }
     @{ code = $r.code; type = $r.type }
   } catch { @{ why = "GET $(([uri]$Url).Host) failed: $($_.Exception.Message)" } }
 }
@@ -751,11 +755,11 @@ function Get-TrackerImageFile([string]$Url, [string]$File, [hashtable]$Auth = @{
 # image), else a plain GET; a sign-in page or HTML instead of an image = no file, its why
 function Save-TrackerImages([string]$Id) {
   $t = Get-TrackerTask $Id; if (-not $t.name) { throw "tracker images: task $Id not found (UNKNOWN)" }
-  $urls = @(@([regex]::Matches("$($t.description)", '!\[[^\]]*\]\(((?:https?://|/)[^)\s]+)|<img[^>]+src="((?:https?://|/)[^"]+)"') | ForEach-Object { "$($_.Groups[1].Value)$($_.Groups[2].Value)" }) + @(if (__TrCan images) { __TrA 'images' @{ id = $Id } }) | Where-Object { $_ } | Select-Object -Unique)
+  $urls = @(@([regex]::Matches("$($t.description)", '!\[[^\]]*\]\(((?:https?://|/)[^)\s]+)|<img[^>]+src="((?:https?://|/)[^"]+)"') | ForEach-Object { "$($_.Groups[1].Value)$($_.Groups[2].Value)" }) + @(if (__TrCan images) { try { __TrA 'images' @{ id = $Id } } catch { Write-Warning "tracker images: $__trType attachment list failed ($_); inline images only" } }) | Where-Object { $_ } | Select-Object -Unique)
   $dir = Join-Path (Get-KitPath evidence) (ConvertTo-KitSlug $Id); $null = New-Item -ItemType Directory -Force $dir; $n = 0
   foreach ($u in $urls) {
     $f = Join-Path $dir "$(ConvertTo-KitSlug $Id)-img-$((++$n))$(if ($u -match '\.(png|jpe?g|gif|webp)(?:\?|$)') { ".$($Matches[1])" } else { '.png' })"
-    $r = if (__TrCan image) { try { __TrA 'image' @{ id = $Id; url = $u; file = $f } } catch { @{ why = "$_" } } } elseif ($u -match '^/') { @{ why = "a relative image path: the $__trType adapter has no image verb to resolve it; open the task in the tracker" } } else { Get-TrackerImageFile $u $f }
+    $r = if (__TrCan image) { try { __TrA 'image' @{ id = $Id; url = $u; file = $f } } catch { @{ why = "$_" } } } else { Get-TrackerImageFile $u $f }
     $hd = if (Test-Path -LiteralPath $f) { [IO.File]::ReadAllBytes($f) | Select-Object -First 12 } else { @() }
     $img = $hd.Count -ge 4 -and (($hd[0] -eq 0x89 -and $hd[1] -eq 0x50) -or ($hd[0] -eq 0xFF -and $hd[1] -eq 0xD8) -or ($hd[0] -eq 0x47 -and $hd[1] -eq 0x49) -or ($hd.Count -ge 12 -and $hd[8] -eq 0x57 -and $hd[9] -eq 0x45))
     if (-not $img) { Remove-Item -LiteralPath $f -Force -ErrorAction SilentlyContinue }

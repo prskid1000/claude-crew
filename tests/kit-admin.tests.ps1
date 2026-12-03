@@ -368,6 +368,15 @@ Expect "templates: the agent preamble points to Grep, Edit and Write for the thr
 # retro tidy-14: the org-layer git calls (net.timeoutSec per CLI) and the live-agent window (idle.beatMinutes) hold no tunable literal
 $lsx14 = & $py -X utf8 -c "import sys; sys.path.insert(0, sys.argv[1] + '/skills/bossy'); import kitbag as kb; K = type('K', (), {}); k = K(); k.dir = sys.argv[1]; k.files = ['skills/bossy/adapters/kit-admin.ps1', 'skills/bossy/adapters/localenv-supervise.ps1']; k.texts = {f: open(k.dir + '/' + f, encoding='utf-8').read() for f in k.files}; print(dict(kb.literal_sites(k)))" (Split-Path $PSScriptRoot) 2>&1
 Expect "lint: kit-admin.ps1 and localenv-supervise.ps1 read their timeouts and windows from the registry, 0 literals ($lsx14)" ("$lsx14" -eq '{}')
+# revy tidy-14: the org clone learns its own timeout (not ls-remote's) and a timed-out half clone it made is removed
+$hcT = Invoke-PsTest halfclone @'
+. $args[0]; . $args[1]; $KitConf.Kit = Join-Path $args[2] 'hc-kit'; function Resolve-KitOrgRepo { 'https://h.example/o.git' }
+function Invoke-KitNetExe { param($Exe, $A, $Bucket) $global:hcB = $Bucket; $null = New-Item -ItemType Directory -Force (Join-Path $KitConf.OrgDir '.git'); [pscustomobject]@{ code = -1; out = ''; err = 'git timed out'; timedOut = $true } }
+foreach ($n in 'new', 'empty', 'full') { $KitConf.OrgDir = Join-Path $args[2] "hc-$n"; if ($n -ne 'new') { $null = New-Item -ItemType Directory -Force $KitConf.OrgDir }; if ($n -eq 'full') { 'x' | Set-Content (Join-Path $KitConf.OrgDir 'keep.txt') }
+  $null = Get-KitSetupLinesOrg; "${n}:$(-not (Test-Path $KitConf.OrgDir))" }
+"b:$global:hcB"
+'@ @((Lib), (Join-Path $src 'skills/bossy/adapters/kit-admin.ps1'), (Kd))
+Expect "kit-admin: a timed-out org clone (new or empty folder) is removed, a non-empty folder kept, timed in the git-clone bucket ($hcT)" ("$hcT" -match 'new:True' -and "$hcT" -match 'empty:True' -and "$hcT" -match 'full:False' -and "$hcT" -match 'b:git-clone')
 # a direct area run with a finished suite's KIT_TESTS_SNAPSHOT left set: refused, a fresh snapshot (retro 1709: stale copies tested)
 $stSnap = Join-Path (Kd) 'stale-snap'; $null = New-Item -ItemType Directory -Force $stSnap
 $stOut = pwsh -NoProfile -Command "`$env:KIT_TESTS_SNAPSHOT = '$stSnap'; . '$(Join-Path $src 'tests/harness.ps1')' 3>&1; 'SNAP=' + `$env:KIT_TESTS_SNAPSHOT; 'OWN=' + (Get-Content (Join-Path `$env:KIT_TESTS_SNAPSHOT '.owner')) + '/' + `$PID" 2>&1 | Out-String
