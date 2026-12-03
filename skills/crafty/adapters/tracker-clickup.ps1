@@ -4,7 +4,7 @@
 # new tasks; tracker.statuses = the list's status names; tracker.workspace = the workspace id for a list move, else the CLI's
 # config). Dot-sourced by lib.ps1 before the tracker type is resolved. HTTP 429 (100 calls / min): lib.ps1 Invoke-KitRetry (CLI)
 # and Invoke-KitHttp (REST) wait it out per Retry-After / X-RateLimit-Reset, writes too: the same for every tracker adapter.
-# Sections: L8 helpers · L35 tracker
+# Sections: L8 helpers · L45 tracker
 # ---- helpers: member ids, the stored token
 function __TrClickupMemberId([string]$Who) {
   if (-not $Who) { return $null }
@@ -31,6 +31,16 @@ function __TrClickupDescribe([string]$Id, [string]$Text) {
   if ($__trDry) { Write-Host "DRYRUN: PUT https://api.clickup.com/api/v2/task/$Id markdown_content ($($Text.Length) chars)"; return }
   $o = @(Invoke-KitHttp 'PUT' "https://api.clickup.com/api/v2/task/$Id" @{ markdown_content = $Text } @{ Authorization = (__TrClickupToken) } 3>&1)
   $w = @($o | Where-Object { $_ -is [Management.Automation.WarningRecord] }); if ($w) { throw "tracker (clickup) describe ${Id}: $($w[0].Message)" }; "described $Id"
+}
+# a comment over 8000 chars the same way (comment_text, plain text like the CLI's): -Comment = edit that comment, else add one
+function __TrClickupComment([string]$Id, [string]$Comment, [string]$Text) {
+  $pt = ConvertTo-KitPlainText $Text
+  if ($pt.Length -le 8000) { return __TrCli 'clickup' $(if ($Comment) { @('comment', 'edit', $Comment, $pt) } else { @('comment', 'add', $Id, $pt) }) }
+  $m, $u, $b = if ($Comment) { 'PUT', "comment/$Comment", @{ comment_text = $pt } } else { 'POST', "task/$Id/comment", @{ comment_text = $pt; notify_all = $false } }
+  if ($__trDry) { Write-Host "DRYRUN: $m https://api.clickup.com/api/v2/$u comment_text ($($pt.Length) chars)"; return }
+  $o = @(Invoke-KitHttp $m "https://api.clickup.com/api/v2/$u" $b @{ Authorization = (__TrClickupToken) } 3>&1)
+  $w = @($o | Where-Object { $_ -is [Management.Automation.WarningRecord] }); if ($w) { throw "tracker (clickup) comment ${Id}: $($w[0].Message)" }
+  if ($Comment) { "edited comment $Comment" } else { $o | Where-Object { $_ -isnot [Management.Automation.WarningRecord] } }   # {id}: Set-TrackerKitComment keeps it
 }
 # ---- tracker: the adapter verbs
 # comments: the CLI posts plain text (Markdown shows as typed) -> lib.ps1 ConvertTo-KitPlainText; descriptions render Markdown
@@ -84,9 +94,9 @@ Register-KitAdapter 'tracker' 'clickup' @{
     $w = @($o | Where-Object { $_ -is [Management.Automation.WarningRecord] }); if ($w) { throw "tracker (clickup) statuses: $($w[0].Message)" }
     @(@($o)[0].statuses | Where-Object { $_.status } | Sort-Object { [int]$_.orderindex } | ForEach-Object { [pscustomobject]@{ name = "$($_.status)"; type = "$($_.type)" } })
   }
-  'comment' = { param($a) __TrCli 'clickup' @('comment', 'add', $a.id, (ConvertTo-KitPlainText $a.text)) }
+  'comment' = { param($a) __TrClickupComment $a.id '' $a.text }
   'comments' = { param($a) @(__TrJson (__TrCli 'clickup' @('comment', 'list', $a.id, '--json'))) | Where-Object { $_ } | ForEach-Object { __TrComment $_.user.username $_.date $_.comment_text $_.id } }
-  'comment-edit' = { param($a) __TrCli 'clickup' @('comment', 'edit', $a.comment, (ConvertTo-KitPlainText $a.text)) }   # a kit comment's next round (lib.ps1 Set-TrackerKitComment)
+  'comment-edit' = { param($a) __TrClickupComment $a.id $a.comment $a.text }   # a kit comment's next round (lib.ps1 Set-TrackerKitComment)
   'comment-delete' = { param($a) __TrCli 'clickup' @('comment', 'delete', $a.comment, '--yes') }
   'create' = { param($a)
     # a subtask lives in its parent's list (ClickUp "subtasks in multiple lists" off): no list or another list -> the parent's, said on stderr
@@ -105,10 +115,10 @@ Register-KitAdapter 'tracker' 'clickup' @{
       if (-not $as) { [Console]::Error.WriteLine("WARNING: tracker: no ClickUp member '$($a.assignee)' (clickup member list): task unassigned (assigned=false)") }
     }
     if ($as) { $c += @('--assignee', $as) }
-    if ($__trDry) { $null = __TrCli 'clickup' ($c + @(if ($a.parent) { '--parent', $a.parent })); return [pscustomobject]@{ id = '<new>'; url = ''; assigned = [bool]$as } }
+    if ($__trDry) { $null = __TrCli 'clickup' ($c + @(if ($a.parent) { '--parent', $a.parent })); if ($long) { $null = __TrClickupDescribe '<new>' "$($a.description)" }; return [pscustomobject]@{ id = '<new>'; url = ''; assigned = [bool]$as } }
     $t = if ($a.parent) { try { __TrJson (__TrCli 'clickup' ($c + @('--parent', $a.parent))) } catch { throw "tracker (clickup) create: subtask of $($a.parent) failed, nothing created: $($_.Exception.Message)" } } else { __TrJson (__TrCli 'clickup' $c) }   # never a silent top-level task
     if (-not $t.id) { return }
-    if ($long) { $null = __TrClickupDescribe $t.id "$($a.description)" }
+    if ($long) { try { $null = __TrClickupDescribe $t.id "$($a.description)" } catch { [Console]::Error.WriteLine("WARNING: tracker: task $($t.id) created without its description ($($_.Exception.Message)): crafty.ps1 tracker describe $($t.id) -File <description>") } }   # the id still returns: the task exists
     [pscustomobject]@{ id = $t.id; url = $(if ($t.url) { $t.url } else { Get-TrackerUrl $t.id }); assigned = [bool]$as }
   }
   'describe' = { param($a) __TrClickupDescribe $a.id "$($a.text)" }
