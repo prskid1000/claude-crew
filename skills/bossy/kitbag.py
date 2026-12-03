@@ -11,7 +11,7 @@
   python -X utf8 kitbag.py faults [next] [--n 3] [--days 7] [--json] · shape <file|-> [--depth 3]   # agents' failed commands -> recurring script-fault items; a JSON file's type tree (kitbag_admin.py)
   python -X utf8 kitbag.py sections [--fix] [<file> ...]   # section maps vs `---- <name>:` markers (lint SECTION-*)
   python -X utf8 kitbag.py bundle [--check]   # workflows/<name>.js from its sources workflows/<name>/*.js (lint BUNDLE-STALE; kitbag_scaffold.py)
-  python -X utf8 kitbag.py budget [show]   # start tokens per role vs START_CAP (lint START-BUDGET; + local-only files: WARN START-LOCAL); repo and tests totals (INFO)
+  python -X utf8 kitbag.py budget [show]   # start tokens per role vs START_CAP (lint START-BUDGET: local and standing rules count too); repo and tests totals (INFO)
   python -X utf8 kitbag.py naming check|next|make|scan|rename ...   # the naming standard: keys, titles, docs, runs, branches (kitbag_naming.py)
   python -X utf8 kitbag.py parity [--json] | parity next [--n 3]   # adapter x verb: native / fallback / gap (lint PARITY; skills/crafty/parity.json); next: cells to close first
   python -X utf8 kitbag.py settings list|explain|set|reset ...   # the registered settings: layers, the one writer (kitbag_settings.py)
@@ -27,8 +27,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L44 paths · L141 state · L189 the one name normaliser (owner 2026-11-25) · L368 kitlog · L497 load · L1068 lint ·
-  L1496 lint command · L1811 audit · L1964 registry · L2025 runOn · L2084 tools · L2172 parity · L2876 arch lint · L3197 prose ·
-  L3306 code · L3499 sections · L3631 budget · L3652 migrate · L3861 plugins · L4029 state lint · L4217 main
+  L1495 lint command · L1810 audit · L1963 registry · L2024 runOn · L2083 tools · L2171 parity · L2884 arch lint · L3205 prose ·
+  L3314 code · L3507 sections · L3639 budget · L3660 migrate · L3869 plugins · L4033 state lint · L4221 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -521,7 +521,7 @@ def split_total(sizes):
     tests = sum(n for f, n in sizes.items() if f.startswith('tests/'))
     return sum(sizes.values()) - tests, tests
 
-STANDING_MD = 'rules/standing-rules.local.md'   # owner rule (2026-12-01): never cut; counted once (INFO), outside each role's start cap
+STANDING_MD = 'rules/standing-rules.local.md'   # never cut (owner 2026-12-01); in each role's start (owner 2026-12-03)
 
 def start_local(k):
     """(local-only skill descriptions, rules/*.local.md + the org layer's rules/org/*.md) tokens: this machine's files that load at
@@ -543,7 +543,7 @@ def start_rows(k):
     tok = lambda s: (len(s.encode('utf-8')) + 3) // 4
     ftok = lambda rel: tok(read(osp.join(k.dir, rel)) or '')   # the file as stored (k.texts inlines CLAUDE.md's @AGENTS.md)
     rules = [f for f in k.files if re.match(r'rules/[^/]+\.md$', f) and not f.endswith('.local.md') and 'paths' not in frontmatter(k.texts.get(f, ''))]
-    always = ftok('CLAUDE.md') + ftok('AGENTS.md') + sum(ftok(r) for r in rules) + start_local(k)[1]
+    always = ftok('CLAUDE.md') + ftok('AGENTS.md') + sum(ftok(r) for r in rules) + start_local(k)[1] + start_standing(k)
     always += sum(tok(frontmatter(k.texts.get(f'skills/{s}/SKILL.md', '')).get('description', '')) for s in k.skills)
     lessons = k.texts.get('LESSONS.md') or ''
     section_tok = lambda name: tok((re.search(r'^## ' + re.escape(name) + r'\r?\n(.*?)(?=^## |\Z)', lessons, re.S | re.M) or [''])[0])
@@ -1255,13 +1255,12 @@ def lint(k, g=None, org_terms=None):
          f'.github/*, settings.json): {", ".join(plumbing)}')
     # ---- token budgets: per role (and devy phase) at start, per file type
     loc_skills, loc_rules = start_local(k)   # this machine's local-only files: a WARN, the kit's own files: the cap (same on every clone)
+    loc_std = start_standing(k)   # owner 2026-12-03: the start cap counts what really loads, local and standing rules too
     for role, always, own in start_rows(k) + phase_rows(k):
-        if always + own - loc_skills - loc_rules > instr_cap(k.dir, 'start', START_CAP):
-            bad('START-BUDGET', f'agents/{role.split(":")[0]}.md', f'{role} loads {always + own - loc_skills - loc_rules} tokens at start (kit files: always-loaded {always - loc_skills - loc_rules} + own {own}; cap '
-                f'{START_CAP}): move detail behind a pointer (a doc its skill names at the step that needs it)')
-        elif always + own > instr_cap(k.dir, 'start', START_CAP):
-            print(f'WARN START-LOCAL agents/{role.split(":")[0]}.md: {role} starts at {always + own} tokens with local-only files (skill descriptions {loc_skills}, '
-                  f'rules/*.local.md + rules/org {loc_rules}; cap {START_CAP}; standing rules apart): trim the local rules or the role', file=sys.stderr)
+        if always + own > instr_cap(k.dir, 'start', START_CAP):
+            bad('START-BUDGET', f'agents/{role.split(":")[0]}.md', f'{role} loads {always + own} tokens at start (kit files {always + own - loc_skills - loc_rules - loc_std}, '
+                f'local skill descriptions {loc_skills}, rules/*.local.md + rules/org {loc_rules}, standing rules {loc_std}; cap {START_CAP}): '
+                'move detail behind a pointer (a doc its skill names at the step that needs it), or trim the local rules')
     for ghost in phase_sync(k):
         bad('START-BUDGET', 'workflows/buildy.js', f'{ghost}: kitbag.py PHASES names a phase PH no longer prompts ("PHASE <name> "): update PHASES')
     sizes = {f: size_tokens(k.dir, f) for f in counted}
@@ -2787,6 +2786,8 @@ def params_lint(k, bad):
         elif sp.get('tier') not in PARAM_TIERS or (sp['how'] == 'config') != (sp['tier'] == 'behaviour'):
             bad('PARAM-NORULE', PARAMS_JSON, f'{key}: a numeric param learns (quantile|peak|ewma|aimd tier=structural|timing|counter src=...); '
                                              f'only an owner-set behaviour one stays "config tier=behaviour" (rule-data-driven)')
+        elif sp['how'] == 'config' and key.split('.')[0] in ('guard', 'data', 'budget') and not sp.get('fixed'):
+            bad('PARAM-REG', PARAMS_JSON, f'{key}: a fixed guard / data / budget key names why: fixed={"|".join(sorted(PARAM_FIXED))} (owner 2026-12-03)')
         elif sp.get('fixed') and (sp['how'] != 'config' or sp['fixed'] not in PARAM_FIXED):
             bad('PARAM-REG', PARAMS_JSON, f'{key}: fixed= is a config key\'s reason, one of {", ".join(sorted(PARAM_FIXED))}')
         elif sp['how'] != 'config' and sp.get('src') not in PARAM_SRCS:
@@ -3651,7 +3652,7 @@ def cmd_budget(a):
         print(f'{role:8} start {always + own:6} of {START_CAP} (always-loaded {always} + own {own}) · with every read {reads.get(role, 0)} of {instr_target(KIT_DIR)} (live max {instr_cap(KIT_DIR)})')
     loc_skills, loc_rules = start_local(k)
     print(f'INFO always-loaded counts this machine\'s local-only files: skill descriptions {loc_skills} · rules/*.local.md + rules/org {loc_rules} tokens')
-    print(f'INFO standing rules ({STANDING_MD}) {start_standing(k)} tokens: every session loads them; never cut (owner), counted once here, not per role')
+    print(f'INFO standing rules ({STANDING_MD}) {start_standing(k)} tokens: every session loads them; never cut (owner); in each role\'s start')
     total, tests = split_total(sizes)
     print(f'INFO repo total {total} tokens · tests {tests} (no cap: agents load per role, then through pointers)')
     return 0

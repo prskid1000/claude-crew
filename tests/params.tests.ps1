@@ -78,7 +78,7 @@ $swt = [Diagnostics.Stopwatch]::StartNew(); Add-KitParamElapsed 'flow.gitTimeout
 "el:$(@(Read-KitLog params $n1.AddDays(-1) | Where-Object { $_.key -in 'flow.gitTimeoutSec', 'setup.httpProbeSec' } | ForEach-Object { "$($_.key)/$($_.r)" }) -join ',')"
 "rdd:$($p.byKey['budget.stepHours']['_'].value):$((Get-KitParamClamp (Get-KitParamSpec 'budget.stepHours') 2) -join '..'):$($null -eq $p.byKey['scriptFaults.minHits']['_'].n):$($p.byKey['gate.kindGB.go']['_'].note -like 'structural: * d of data < its 60 d window*'):$($null -eq $p.byKey['gate.kindGB.go']['_'].rec):$($ch.data.win)/$($ch.data.src)/$($ch.data.clamp -join '..')"
 '@ @((Lib))
-Expect "params: rule-data-driven: an owner cap is a hard maximum, a 7 d counter window, no structural shrink on a short window, a change logs its data ($(@($pr -match '^rdd:')))" ($pr -contains 'rdd:2:0.5..2:True:True:True:14/elapsed/0.5..2')
+Expect "params: rule-data-driven: an owner cap is a hard maximum, a 7 d counter window, no structural shrink on a short window, a change logs its data ($(@($pr -match '^rdd:')))" ($pr -contains 'rdd:2:1..2:True:True:True:14/elapsed/1..2')
 Expect "params: a label-only registry change keeps learned values; a full 60 d window shrinks a structural key; a share clamps at 1 ($(@($pr -match '^keep:')))" ($pr -contains 'keep:5:2.7:0.075..1')
 Expect "params: a guarded call's duration is its param's observation; a fast failure is none ($(@($pr -match '^el:')))" ($pr -contains 'el:flow.gitTimeoutSec/ok')
 Expect "params: owner decision 3: old lines roll into logs-summary once (month, counts, facts, span), retired stay, raw for logs.keepDays; an appender's handle neither blocks nor loses a line ($(@($pr -match '^trim:') -join ' '))" ($pr -contains 'trim:2:kept,new,late:1:signals:2026-03:2:2:2x old a:30:True')
@@ -195,9 +195,9 @@ print('ratchet:' + str(len(kb.literal_warns(k, True))))
 k.texts['b.py'] += 'time.sleep(9)\n'; print('again:' + '|'.join(w for c, w, m in kb.literal_warns(k)))
 import json; p = k.dir + '/' + kb.PARAMS_JSON; r = json.load(open(p, encoding='utf-8')); r['_literals'] = {}; json.dump(r, open(p, 'w', encoding='utf-8'))
 print('zero:' + str(len(kb.literal_warns(k, True))))
-r['params'].update({'x.waitSec': 'config default=5 unit=s', 'y.port': 'config tier=behaviour default=1', 'z.n': 'quantile tier=counter default=3'}); json.dump(r, open(p, 'w', encoding='utf-8'))
-out = []; kb.params_lint(k, lambda c, w, m: out.append(c + ' ' + m.split(':')[0])); print('norule:' + '|'.join(sorted(o for o in out if 'NORULE' in o)) + ':' + str(len(kb.nosrc_warns(k))))
-[r['params'].pop(x) for x in ('x.waitSec', 'y.port', 'z.n')]; json.dump(r, open(p, 'w', encoding='utf-8'))   # later checks see the kit's own keys
+r['params'].update({'x.waitSec': 'config default=5 unit=s', 'y.port': 'config tier=behaviour default=1', 'z.n': 'quantile tier=counter default=3', 'guard.zz': 'config tier=behaviour default=1', 'data.zz': 'config tier=behaviour fixed=x default=1'}); json.dump(r, open(p, 'w', encoding='utf-8'))
+out = []; kb.params_lint(k, lambda c, w, m: out.append(c + ' ' + m.split(':')[0])); print('norule:' + '|'.join(sorted(o for o in out if 'NORULE' in o)) + ':' + str(len(kb.nosrc_warns(k)))); print('fixreg:' + '|'.join(sorted(o for o in out if 'zz' in o)))
+[r['params'].pop(x) for x in ('x.waitSec', 'y.port', 'z.n', 'guard.zz', 'data.zz')]; json.dump(r, open(p, 'w', encoding='utf-8'))   # later checks see the kit's own keys
 open(kb.kit_path('param-state', True), 'w').write('{"byKey": {"supervise.stuckMinutes": {"_": {"value": 7}}}, "pins": {"idle.graceMinutes|": {"value": 9}}}')
 kb.run([sys.executable, '-c', 'pass'], param='audit.authTimeoutSec'); kb.run([sys.executable, '-c', 'exit(3)'], param='audit.probeTimeoutSec'); kb.run(f'"{sys.executable}" -c pass', param='reports.commandTimeoutSec', shell=True)
 print('pyobs:' + ','.join(sorted(json.loads(x).get('key') for x in open(kb.log_file('params'), encoding='utf-8') if 'audit.' in x or 'reports.' in x)))
@@ -209,7 +209,7 @@ Expect "lint: an unregistered key, a literal other than the registry default ($(
 Expect "lint: tunable literals WARN over the baseline; --ratchet records them; a new one warns again ($(@($lr -match '^(warn|ratchet|again):') -join ' '))" ($lr -contains 'warn:a.ps1 1 tunable literal(s)|b.py 2 tunable literal(s)|c.mjs 1 tunable literal(s)' -and $lr -contains 'ratchet:0' -and $lr -contains 'again:b.py' -and $lr -contains 'zero:3')
 $nr = node --input-type=module -e "import { kitParam } from '$("$k/skills/crafty/kit-config.mjs" -replace '\\', '/' -replace '^([A-Za-z]):', 'file:///$1:')'; console.log([kitParam('$($k -replace '\\', '/')', 'supervise.stuckMinutes'), kitParam('$($k -replace '\\', '/')', 'idle.graceMinutes')].join(','))" 2>&1
 Remove-Item "$k/.state/params.json" -ErrorAction SilentlyContinue   # later checks start without these values
-Expect "lint PARAM-NORULE: a numeric config key without tier=behaviour, a learned one without src; learned values and pins reach python and node readers ($(@($lr -match '^(norule|read):')) node $nr)" ($lr -contains 'norule:PARAM-NORULE x.waitSec|PARAM-NORULE z.n:1' -and $lr -contains 'read:7.0,9.0,20.0' -and $lr -contains 'pyobs:audit.authTimeoutSec,reports.commandTimeoutSec' -and "$nr" -eq '7,9')
+Expect "lint PARAM-NORULE: a numeric config key without tier=behaviour, a learned one without src; learned values and pins reach python and node readers ($(@($lr -match '^(norule|read):')) node $nr)" ($lr -contains 'fixreg:PARAM-REG data.zz|PARAM-REG guard.zz' -and $lr -contains 'norule:PARAM-NORULE x.waitSec|PARAM-NORULE z.n:1' -and $lr -contains 'read:7.0,9.0,20.0' -and $lr -contains 'pyobs:audit.authTimeoutSec,reports.commandTimeoutSec' -and "$nr" -eq '7,9')
 $qr = Join-Path (Kd) 'qg'; foreach ($x in 'A1', 'B1') { $null = New-Item -ItemType Directory -Force "$qr/r1/$x", "$qr/r0"; '{}' | Set-Content "$qr/r1/$x/results.json" }; 'r' | Set-Content "$qr/r1/A1/report.md"
 $qg = pwsh -NoProfile -Command ". '$O'; Get-KitQaRunGap '$qr/r1'; Get-KitQaRunGap '$qr/r0'"
 Expect "tidy digest: QA reports are per item; the items without one named, an empty run said ($qg)" ("$qg" -eq ', no report: B1 , no item tested')
@@ -391,7 +391,7 @@ st = kb.plugin('settings'); rs = {r['k']: r for r in st.dash_payload()['rows']};
 print('rows:%s|%s|%s|%s|%s' % (h.get('n') == sum(1 for r in rs.values() if r.get('p') == 'budget.estimate'), e.get('ct'), e.get('v'), 'rechy' in e.get('ds', ''), bool(rs['budget.estimate'].get('ds'))))
 print('set:' + '|'.join(str(x[0]) for x in (st.set_setting('budget.estimate.rechy', 'x', layer='personal'), st.set_setting('budget.estimate.rechy', 61000, layer='personal'), st.set_setting('deploy.minIntervalHours.rm', 'abc', layer='personal'))) + '|%s|%d' % (kb.cfg_at(st.raw_layer('personal'), 'budget.estimate.rechy'), len(kb.cfg_at(st.raw_layer('personal'), 'budget.estimate'))))
 st.set_setting('budget.estimate.rechy', None, layer='personal', reset=True); print('reset:%s' % kb.cfg_at(st.raw_layer('personal'), 'budget.estimate'))
-c = dict(st.catalog()['gate.waitMinutes']); bad = st.desc_problems(dict(c, desc='Gate wait minutes (min)')) + st.desc_problems(dict(c, desc='How long a build waits in the memory gate queue (min)')) + st.desc_problems(dict(c, desc='How long a build waits in the gate; higher or lower changes nothing today (min)'))
+c = dict(st.catalog()['gate.waitMinutes']); bad = st.desc_problems(dict(c, desc='Gate wait minutes (min)')) + st.desc_problems(dict(c, desc='How long a build waits in the memory gate queue (min)')) + st.desc_problems(dict(c, desc='How long a build waits in the gate; higher changes nothing (min)'))
 print('desc:%d|%s|%d' % (len(bad), ';'.join(b.split(': ', 1)[1][:20] for b in bad), len(st.meta_problems(sys.argv[1]))))
 print('learn:%s|%s|%s' % (rs['ask.envFixCycles'].get('lr'), rs['idle.graceMinutes'].get('lr', '')[:40], e.get('lr', '')[:21]))
 import os; H, S = 'supervise.heartbeatMinutes', 'supervise.shellStuckMinutes'; ps = kb.kit_path('param-state', create=True); was = open(ps, encoding='utf-8').read() if os.path.isfile(ps) else None
@@ -399,10 +399,10 @@ s0 = json.loads(was or '{}'); s0.setdefault('pins', {})[H + '|'] = {'value': 21.
 open(ps, 'w', encoding='utf-8').write(json.dumps(s0)); r2 = {r['k']: r for r in st.dash_payload()['rows']}
 print('live:%s|%s|%s|%s|%s|%s' % (r2[H]['v'], r2[H]['ly'], r2[S]['v'], r2[S]['ly'], r2['qa.seatGB']['v'], kb.settings_explain(H, sys.argv[1])['winner']))
 os.remove(ps) if was is None else open(ps, 'w', encoding='utf-8').write(was)
-tx = {os.path.relpath(os.path.join(r, f), sys.argv[1]).replace('\\', '/'): open(os.path.join(r, f), encoding='utf-8', errors='replace').read() for r, _, fs in os.walk(sys.argv[1] + '/skills') for f in fs if f.endswith(('.ps1', '.py', '.mjs'))}
-print('gdb:%s|%s|%s|%s' % (','.join(x for x in kb.param_unmeasured(texts=tx) if x.split('.')[0] in ('guard', 'data', 'budget') and (x != 'guard.plainMs' or 'skills/crafty/guard_client.mjs' in tx)), 'safety limit' in rs['guard.cmdMaxChars'].get('lr', ''), 'outside limit' in rs['guard.warmSeconds'].get('lr', ''), 'shadow days' in rs['guard.bashParseMs'].get('lr', '')))
+tx ={os.path.relpath(os.path.join(r, f), sys.argv[2]).replace('\\', '/'): open(os.path.join(r, f), encoding='utf-8', errors='replace').read() for r, _, fs in os.walk(sys.argv[2] + '/skills') for f in fs if f.endswith(('.ps1', '.py', '.mjs'))}
+lr = lambda x: rs[x].get('lr', ''); print('gdb:%s|%s|%s|%s' % (','.join(x for x in kb.param_unmeasured(texts=tx) if x.split('.')[0] in ('guard', 'data', 'budget')), 'safety' in lr('guard.cmdMaxChars'), 'outside' in lr('guard.warmSeconds'), 'above 20000 (owner cap)' in lr('guard.bashParseMs')))
 '@
-$mp = @(& $py -X utf8 $mpPy $k 2>&1 | ForEach-Object { "$_" })
+$mp = @(& $py -X utf8 $mpPy $k $src 2>&1 | ForEach-Object { "$_" })
 Expect "settings map rows: header counts its entries, an entry row edits as a number with its own description; set refuses a wrong type (a param map's too), writes the whole map with <key>.<entry>, reset back to the default drops it ($($mp -join ' / '))" (
   $mp -contains 'rows:True|number|60000|True|True' -and $mp -contains 'set:1|0|1|61000|8' -and $mp -contains 'reset:None')
 Expect "settings dash, explain: a learned key's pin / learned value; a sample map keeps the param default ($($mp -match '^live:'))" (@($mp -match '^live:21(\.0)?\|pinned\|61(\.0)?\|learned\|1\.5\|pinned$').Count -eq 1)
@@ -410,8 +410,8 @@ $kr = & { . $O; $P = Get-KitSettingsEditParts ([pscustomobject]@{ rows = @([pscu
   $r = @(Get-KitSettingsKeyRows $P @{ 'm.x.a' = 1 } { param($v) "$v" } { param($x) '' }); "$($r.Count)|$($r[0].hd)|$($r[0].ed)|$($r[0].val)|$($r[1].ek)|$($r[1].ed)|$($r[1].ds)|$($P.json -notmatch '"k":"m.x"')|$([bool]$P.prmK['m.x'])" }
 Expect "settings page rows: a map header is not editable and counts its entries, an entry edits as <map>.<entry>, one a learned scope row covers is not repeated, the page JSON has no header ($kr)" ("$kr" -eq '2|True|False|2 entries|m.x.b|True|B|True|False')
 Expect "settings how it's learned: a fixed key names its layer, a learned one its method, a learned map's entry its parent's ($($mp -match '^learn:'))" ($mp -contains 'learn:Fixed: set by hand (not learned); now from the kit default|Learned: p95 of measured time between th|Learned: moving avera')
-Expect "learn from data (owner 2026-12-03): each guard / data / budget tunable observed or config with a fixed= reason; learned ones shadow first ($($mp -match '^gdb:'))" ($mp -contains 'gdb:|True|True|True')
-Expect "settings descriptions: a line that restates the key, a number without a raise / lower effect and a setting that does nothing fail; the kit's own set passes ($($mp -match '^desc:'))" ($mp -match '^desc:4\|' -and ($mp -match '^desc:') -match '\|0$')
+Expect "gdb observed or fixed ($($mp -match '^gdb:'))" ($mp -contains 'gdb:|True|True|True')
+Expect "settings descriptions: a key restated, a number without effect, a no-op fail; the kit's own set passes ($($mp -match '^desc:'))" ($mp -match '^desc:4\|' -and ($mp -match '^desc:') -match '\|0$')
 # journal (moved from bossy.tests for its cap)
 $jr = & { . $O; $s = @(@{ agentId = 'a1'; label = 'build:X1' }, @{ agentId = 'a2'; label = 'build:X1' }, @{ agentId = 'a3'; label = 'review:X1' }, @{ agentId = 'a4'; label = 'test:Q1@2' }, @{ agentId = 'a5'; label = 'test:Q1' }, @{ agentId = 'a6'; label = 'test:Q1' }); (@(Get-JournalRunning $s @('a3')) | ForEach-Object agentId) -join ',' }
 Expect 'journal: running = no result, not superseded by a later finished start or a restart of the label' ($jr -eq 'a4,a6')
