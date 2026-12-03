@@ -166,6 +166,8 @@ $cases = @(
 @('E', '{LIVE}/.git/info/exclude', $false, $lk),
 @('E', '{LIVE}/.state/tasks/86x1.json', $true, 'cases clear'), @('B', "sed -i 's/waiver//' {LIVE}/.state/tasks/86x1.json", $true, 'cases clear'),
 @('B', 'echo {} > .state/tasks/86x1.json', $true, 'rule state-edit'), @('B', 'python -X utf8 skills/bossy/kitbag.py shape .state/tasks/86x1.json 2>/dev/null', $false, 'state-edit'),
+@('R', '{LIVE}/.state/tasks/86x1.json', $false, 'state-edit'), @('B', "python -c `"import json; print(json.dumps(json.load(open('.state/tasks/a.json'))))`"", $false, 'state-edit'),
+@('B', 'cp x.json .state/tasks/a.json', $true, 'state-edit'), @('B', 'cp .state/tasks/a.json bak.json', $false, 'state-edit'), @('B', "python -c `"open('.state/tasks/a.json','w').write('{}')`"", $true, 'state-edit'),
 @('E', '{LIVE}/../wt/skills/crafty/crafty.ps1', $false, $lk),
 @('P', 'Set-Content {LIVE}/AGENTS.md x', $true, $lk),
 @('B', 'sed -i s/a/b/ {LIVE}/README.md', $true, $lk),
@@ -265,10 +267,10 @@ $grs = [runspacefactory]::CreateRunspace(); $grs.Open(); $gp0 = [powershell]::Cr
 $null = $gp0.AddScript("`$ErrorActionPreference = 'SilentlyContinue'; . '$($D.Replace("'", "''"))'; `$script:KitScript = 'crafty.ps1'; `$script:KitVerb = 'guard'").Invoke(); $gp0.Dispose()
 $gcall = { param($j) $gp = [powershell]::Create(); $gp.Runspace = $grs; try { @($gp.AddScript('param($j, $d) Set-Location -LiteralPath $d; $ErrorActionPreference = ''Stop''; Invoke-Guard -Json $j').AddArgument($j).AddArgument((Get-Location).Path).Invoke()) -join '' } catch { "guard threw: $($_.Exception.Message)" } finally { $gp.Dispose() } }
 foreach ($c in $cases) {
-  $tool = @{ P = 'PowerShell'; B = 'Bash'; E = 'Edit' }[$c[0]]
+  $tool = @{ P = 'PowerShell'; B = 'Bash'; E = 'Edit'; R = 'Read' }[$c[0]]
   $v = $c[1].Replace('{KRTU}', ($krt -replace '[^/]+$', { $_.Value.ToUpper() })).Replace('{RTU}', '.RUNTIME').Replace('{KRTB}', ($krt -replace '^([A-Za-z]):', { '/' + $_.Groups[1].Value.ToLower() })).Replace('{KRT}', $krt).Replace('{WS}', (Split-Path $live)).Replace('{RT}', '.runtime').Replace('{WTR}', $wtrT).Replace('{KITB}', ((Split-Path (Split-Path $cDir)).Replace('\', '/') -replace '^([A-Za-z]):', { '/' + $_.Groups[1].Value.ToLower() })).Replace('{KIT}', (Split-Path (Split-Path $cDir))).Replace('{LIVE}', $live).Replace('{CR}', $cr)
   # cwd-independent results
-  $hookIn = @{ tool_name = $tool; cwd = $nr; tool_input = $(if ($tool -eq 'Edit') { @{ file_path = $v } } else { @{ command = $v } }) }
+  $hookIn = @{ tool_name = $tool; cwd = $nr; tool_input = $(if ($tool -in 'Edit', 'Read') { @{ file_path = $v } } else { @{ command = $v } }) }
   $json = $hookIn | ConvertTo-Json -Compress -Depth 4
   $out = & $gcall $json
   $denied = $out -match '"permissionDecision":"deny"' -and $out -match $(if ($c.Count -gt 3) { [regex]::Escape($c[3]) } else { 'git stash is shared' })
