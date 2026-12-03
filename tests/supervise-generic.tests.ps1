@@ -333,10 +333,15 @@ $za = "$k/skills/bossy/adapters/z.ps1"; 'function Get-KitSuperviseGuardZ { @{ in
 $sb = Px $O supervise -AutoFix -Brief -Takeover -Session me 2>&1 | Out-String; Remove-Item $za
 $sr = Get-Content (TkPath $k supervise-report) -Raw
 Expect '-AutoFix: a gone session''s QA seat + claims freed in one line' (@([regex]::Matches($sr, 'QA seat/claim')).Count -eq 1 -and $sr -match "freed 3 QA seat/claim file\(s\) of gone session process $($dp.Id)" -and -not @(Get-ChildItem $qs -Recurse -Filter *.json).Count -and $sr -match 'gate: \d+ running')
-$hx = Get-Content ([IO.Path]::ChangeExtension((TkPath $k supervise-report), '.html')) -Raw
+$hx = & { . $O; Read-KitDashPage ([IO.Path]::ChangeExtension((TkPath $k supervise-report), '.html')) }
 Expect '-Brief html: link, WATCH line, counts, no tables / INFO; the page: refresh 60, theme, INFO zi' ($sb -match 'report: file:///\S+supervise-report\.html \(updated \d\d:\d\d\) · detail: \S+\.json' -and $sb -match '(?m)^WATCH · w w w' -and
   $sb -match '\d+ agent\(s\) active · \d+ ACT · \d+ WATCH' -and $sb -notmatch '\| Level \||\| Resource \||zi' -and $hx -match 'http-equiv=refresh content=60>.*prefers-color-scheme:dark' -and $hx -match "colspan=5>zi<")
 $wc = ($sr -split '## Agents \(whole cells\)')[1]; Expect '-Brief: tables, stderr NEXT + HEARTBEAT_PROMPT; report: all, INFO' ($wc -match '## All flags' -and $wc -notmatch '\(full: report\)' -and $wc -match '\| INFO \| zi' -and $sb -match 'NEXT=\d+' -and $sb -match 'HEARTBEAT_PROMPT=Run &' -and $sb -cnotmatch 'whole:|report\)|NEXT \d')
+# -Collect (owner 2026-12-03): the server's gather runs the collectors and the page, never an action; memory pressure: skipped
+Set-JsonFile (Join-Path $qs 'seats/s2.json') @{ agent = 'test:Q8'; holderPid = $dp.Id }; $sf9 = TkPath $k supervise-state; $ca0 = "$((Get-Content $sf9 -Raw | ConvertFrom-Json).coordAt)"
+$env:KIT_PARAM_DASHBOARD_COLLECTSECONDS = '0'; $cb = Px $O supervise -Collect -Brief 2>&1 | Out-String; $env:KIT_COLLECT_PRESSURE = '1'; $cp = Px $O supervise -Collect -Sections runs 2>&1 | Out-String; Remove-Item Env:KIT_PARAM_DASHBOARD_COLLECTSECONDS, Env:KIT_COLLECT_PRESSURE
+Expect "-Collect: no action (a gone session's QA seat stays, no auto-fix, the coordinator's coordAt unchanged), the page written; memory pressure: skipped ($cb | $cp)" ((Test-Path (Join-Path $qs 'seats/s2.json')) -and $cb -notmatch 'auto-fixed|freed' -and "$((Get-Content $sf9 -Raw | ConvertFrom-Json).coordAt)" -eq $ca0 -and $cb -match 'report: ' -and $cp -match 'SKIP: memory pressure')
+Remove-Item (Join-Path $qs 'seats/s2.json')
 # owner 2026-12-01: wasted round trips per agent (guard denies; one <= 5 min after the last = denied again), in the WATCH line and the digest
 $wasteOut = & { . $O; Format-KitWastedTrips @(@{ agent = 'devy-a'; at = '2026-12-01T10:00:00' }, @{ agent = 'devy-a'; at = '2026-12-01T10:02:00' }, @{ agent = 'devy-a'; at = '2026-12-01T10:30:00' }, @{ agent = 'checky-b'; at = '2026-12-01T10:01:00' }) @() }
 Expect "wasted round trips: per agent, most first, retries denied again ($wasteOut)" ($wasteOut -eq 'devy-a 3 (1 denied again), checky-b 1')

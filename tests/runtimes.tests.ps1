@@ -126,6 +126,14 @@ $rsa = & { . $O; $n = [datetime]'2026-01-02T15:00:00'; $sx = [pscustomobject]@{ 
   $h = Format-KitSuperviseHtml ([pscustomobject]@{ at = $n.ToString('o'); agents = $ag; stats = [pscustomobject]@{ usage = [pscustomobject]@{ at = $n.ToString('o'); runs = @($run) } } })
   "$(([regex]::Matches($h, "data-g='rr-board-other-2026-01-02'")).Count) $($h -match "(?s)data-g='rk-agents-[\d-]+'.{0,2500}?rtg aria-expanded=false>Other<.{0,2500}?class=gn title='[^']*'>revy-review-a1<") $($run.label) $($h -match "(?s)data-g='rr-wf_7'.{0,200}title='[^']*Owner: fix these long words'")" }
 Expect "runs band: board -> run by proof only (transcript in workflows/wf_7: in the run; a same-name standalone revy overlapping it: under the day's 'Other' row, never a run row); run title = its topic words, no codes (owner 2026-11-25), mandate in the tooltip ($rsa)" ($rsa -eq '1 True wave-brief True')
+# owner 2026-12-03: a live row that joined after the sweep's time shows 0 min, never -1; an ended run is one link row to its steps page (no hours, no agents)
+$rlz = & { . $O; $n = [datetime]'2026-01-02T15:00:00'; $sx = [pscustomobject]@{ label = 'review:A1'; role = 'revy'; at = $n.AddHours(-2).ToString('o'); min = 20; result = 'pass'; tok = 5 }
+  $run = [pscustomobject]@{ run = 'bugfix-r7'; id = 'wf_7'; label = 'bugfix-r7'; kind = 'build'; started = $n.AddHours(-3).ToString('o'); status = 'ended'; at = $sx.at; tok = 5; steps = @($sx); wall = 60 }
+  $ag = @([pscustomobject]@{ name = 'devy-x (devy)'; run = 'r-late'; state = 'ACTIVE'; since = $n.AddMinutes(5).ToString('o'); last = $n.AddMinutes(5).ToString('o') })
+  $h = Format-KitSuperviseHtml ([pscustomobject]@{ at = $n.ToString('o'); agents = $ag; stats = [pscustomobject]@{ usage = [pscustomobject]@{ at = $n.ToString('o'); runs = @($run) } } })
+  $er = [regex]::Match($h, "(?s)data-g='rr-wf_7'.*?</div></div>").Value
+  "$($h -match "(?s)data-g='rr-board-r-late'.{0,1500}?<span class=gc>0 min</span>" -and $h -notmatch '>-\d+ min<')|$($er -match "<a class=rk href='supervise-runs/wf_7\.html'[^>]*>bugfix-r7</a>" -and $er -match '<span class=gs0 aria-hidden=true></span>' -and $er -notmatch "gk ag|class=rtg|<i")" }
+Expect "runs band: a live row joined after the sweep shows 0 min, never -1; an ended run = one link row to its steps page, no hour cells, no agent rows ($rlz)" ($rlz -eq 'True|True')
 # kind groups (owner 2026-11-21): a day's ended runs by kind, each a fold with its count, the newest open; today on the running block's axis
 $kgo = & { . $O; $n = [datetime]'2026-01-02T15:00:00'; $mk = { param($id, $kind, $h) [pscustomobject]@{ run = $id; id = $id; label = $id; kind = $kind; started = $n.AddHours(-$h - 1).ToString('o'); status = $(if ($h) { 'ended' } else { 'running' }); at = $n.AddHours(-$h).ToString('o'); tok = 5; steps = @(); wall = 60 } }
   $h = Format-KitSuperviseHtml ([pscustomobject]@{ at = $n.ToString('o'); stats = [pscustomobject]@{ usage = [pscustomobject]@{ at = $n.ToString('o'); runs = @((& $mk wf_l build 0), (& $mk wf_b build 3), (& $mk wf_c build 3), (& $mk wf_k kit 1), (& $mk wf_t test 2), (& $mk wf_y test 20)) } } })
@@ -174,9 +182,17 @@ $dsk = & { . $O; $pv0 = [pscustomobject]@{ disks = @(@{ drive = 'C'; at = (Get-D
 Expect "disks: no disk line this sweep keeps only rows under 2 heartbeats old, never an old copy as today's ($dsk)" ($dsk -eq 'D')
 $epg = & { . $O; function Format-KitSuperviseHtml { throw 'boom-x' }; $hp = [IO.Path]::ChangeExtension((Get-KitPath supervise-report -Create), '.html'); [IO.File]::WriteAllText($hp, 'old page')
   $null = Write-KitSuperviseHtml ([pscustomobject]@{ at = (Get-Date); flags = @(); rows = @() }) @() ''; $t = [IO.File]::ReadAllText($hp); "$($t -match 'Supervisor page failed') $($t -match 'boom-x') $($t -notmatch 'old page')" }
-$sfl = & { . $O; function Get-KitGateStats { throw 'boom-g' }; $dd = [pscustomobject]@{ at = (Get-Date); flags = @(); rows = @() }; $hp = Write-KitSuperviseHtml $dd @() ''; "$([IO.File]::ReadAllText($hp) -match 'dashboard data not updated this sweep: gate: boom-g') $(@($dd.flags | Where-Object what -match 'boom-g').Count)" }
+$sfl = & { . $O; function Get-KitGateStats { throw 'boom-g' }; $dd = [pscustomobject]@{ at = (Get-Date); flags = @(); rows = @() }; $hp = Write-KitSuperviseHtml $dd @() ''; "$((Read-KitDashPage $hp) -match 'dashboard data not updated this sweep: gate: boom-g') $(@($dd.flags | Where-Object what -match 'boom-g').Count)" }
 Expect "a stats source that fails raises a WATCH flag on the page, never a silent stale section, and in the sweep's own flags ($sfl)" ($sfl -eq 'True 1')
 Expect "page build failed: a minimal page says so (never the last good page passing as this sweep's) ($epg)" ($epg -eq 'True True True')
+# token dedupe (owner 2026-12-03): a resumed subagent's transcript copies its sibling's head (same first uuid, same message ids): those count once
+$tdd = & { . $O; $sd = New-Item -ItemType Directory -Force (Join-Path (Kd) 'tdd/s1/subagents'); $u0 = '{"type":"user","uuid":"u-root","timestamp":"2026-12-01T08:52:25.835Z"}'
+  $am = { param($id, $o) "{`"type`":`"assistant`",`"timestamp`":`"2026-12-01T08:52:27.032Z`",`"message`":{`"id`":`"$id`",`"role`":`"assistant`",`"usage`":{`"input_tokens`":1,`"output_tokens`":$o}}}" }
+  [IO.File]::WriteAllText("$sd/agent-o.jsonl", (@($u0, (& $am 'msg_1' 10), (& $am 'msg_2' 20)) -join "`n") + "`n"); [IO.File]::WriteAllText("$sd/agent-c.jsonl", (@($u0, (& $am 'msg_1' 10), (& $am 'msg_2' 20), (& $am 'msg_3' 40)) -join "`n") + "`n")
+  [IO.File]::WriteAllText("$sd/agent-x.jsonl", (@('{"type":"user","uuid":"u-other"}', (& $am 'msg_1' 10)) -join "`n") + "`n")
+  $lf = [ref][long]1GB; $c = @{}; foreach ($n in 'o', 'c', 'x') { $p = (Get-Item "$sd/agent-$n.jsonl").FullName; $c[$p] = Update-KitUsageFile $p $null $lf $c }
+  "$(@('o', 'c', 'x' | ForEach-Object { $c[(Get-Item "$sd/agent-$_.jsonl").FullName].out }) -join ',')" }
+Expect "token dedupe: a copied sibling transcript's messages count once, its own new ones count, an unrelated root counts all ($tdd)" ($tdd -eq '30,40,10')
 # (moved from layout.tests.ps1: its cap)
 $ld = TkPath $k launches -Create
 # usage numbers: 5.5 prices (alias, dated and [1m] ids, 1-hour writes), unknown model listed; ok=false / failed event = fail, a PENDING wait slice = wait, empty = no field but ok,

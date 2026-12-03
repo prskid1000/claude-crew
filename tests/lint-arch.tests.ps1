@@ -1,6 +1,6 @@
 #Requires -Version 7
 <#
-lint-arch.tests.ps1: kitbag.py lint ARCH-* rules (lint-vocab.json): DEFAULT, ENUM, VENDOR-API, PLATFORM, LESSON, DEAD-KEY, SBLOG (+ pwsh's own check, Get-KitMember / Get-KitProps / Get-KitHash); a hit and a
+lint-arch.tests.ps1: kitbag.py lint ARCH-* rules (lint-vocab.json): DEFAULT, ENUM, VENDOR-API, PLATFORM, LESSON, DEAD-KEY, SBLOG, SERVE-SECTION (+ pwsh's own check, Get-KitMember / Get-KitProps / Get-KitHash); a hit and a
 pass each, on a throw-away git copy of the kit (fixture scripts, a lesson, example keys).
 Usage: pwsh -NoProfile -File <kit>/tests/lint-arch.tests.ps1 (or tests/kit-tests.ps1 -Area lint-arch).
 Exit codes: 0 pass · 1 a check failed.
@@ -65,6 +65,7 @@ Set-Content (Join-Path $kc 'skills/crafty/zz_tmp.mjs') "import { tmpdir } from '
 Set-Content (Join-Path $kc 'skills/crafty/zz_num.ps1') "`$a = New-KitId dec `$d`n`$b = New-KitId stale -Number   # NAME-NUMBER: a tie`n# New-KitId x in a comment" -Encoding utf8
 $ex = Join-Path $kc 'skills/crafty/kit.example.json'; $t = [IO.File]::ReadAllText($ex)
 [IO.File]::WriteAllText($ex, ($t -replace '(?s)^\{', "{`n `"zzDeadKey`": 1, `"zzLiveKey`": 2,"))
+Add-Content (Join-Path $kc 'skills/bossy/kitbag_serve.py') "`nZZ = kit_path('board')   # SERVE-SECTION fixture" -Encoding utf8
 $l1 = & $py -X utf8 $KT3 lint --no-flow --warn 2>&1 | Out-String
 $l0 = & $py -X utf8 $KT3 lint --no-flow 2>&1 | Out-String
 Expect 'lint: standing warnings are one count line unless --warn lists them' ($l0 -notmatch 'WARN ARCH-ENUM' -and $l0 -match 'warning\(s\) not counted \(--warn lists them\)' -and $l1 -match 'WARN ARCH-ENUM')
@@ -89,6 +90,7 @@ Expect 'ARCH-SBLOG: a flagged word (in a comment too) and $o.$k in skills/ are c
 Expect 'PS-MATH-INT: [math]::Max(0, <a double>) and Round(x, 1) are problems at their lines (between ''x@'' and ''@y'' strings); .Length, 0.0, [int], Round(x) and a comment pass' ($l1 -match '(?m)^PS-MATH-INT\s+skills/crafty/zz_math\.ps1:3:' -and $l1 -match '(?m)^PS-MATH-INT\s+skills/crafty/zz_math\.ps1:9:' -and (& $cnt 'PS-MATH-INT\s+skills/crafty/zz_math\.ps1') -eq 2)
 Expect 'ARCH-SBLOG: inline -Command / -EncodedCommand text in a .py (literal or constant, at its line) and a cdxml cmdlet count; git -c passes' ($l1 -match '(?m)^ARCH-SBLOG\s+skills/crafty/zz_sbi\.py:3: "InteropServices"' -and
   $l1 -match '(?m)^ARCH-SBLOG\s+skills/crafty/zz_sbi\.py:5: "Get-NetTCPConnection": a cdxml' -and $l1 -match '(?m)^ARCH-SBLOG\s+skills/crafty/zz_sbi\.py:7: "Add-Type"' -and (& $cnt 'ARCH-SBLOG\s+skills/crafty/zz_sbi\.py') -eq 4)
+Expect "SERVE-SECTION (owner 2026-12-03, one code path): a section source the server reads is one counted problem at its line; the kit's own server passes" ((& $cnt "(?m)^SERVE-SECTION\s+skills/bossy/kitbag_serve\.py:\d+: `"kit_path\('board'") -eq 1 -and (& $cnt '(?m)^SERVE-SECTION\s') -eq 1)
 # pwsh's own check (internal; absent on another version: SKIP): no lint-scoped kit script is logged on load
 $sbCheck = [System.Management.Automation.ScriptBlock].GetMethod('CheckSuspiciousContent', [System.Reflection.BindingFlags]'NonPublic,Static')
 $sbVoc = (Get-Content -Raw (Join-Path $PSScriptRoot '../skills/bossy/lint-vocab.json') | ConvertFrom-Json).sbLog

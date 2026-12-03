@@ -14,10 +14,13 @@ Reference behind the [README](../../README.md).
 ## Live supervisor dashboard
 <p align="center"><img src="../../assets/dashboard-dark.png" alt="supervisor dashboard, dark theme, sample data" width="900"></p>
 
-Each sweep, the script (no model tokens) rewrites `<runtime>/logs/supervise-report.html` and its `.json` (compact data):
+Each sweep, the script (no model tokens) writes, each file only when its bytes changed (owner 2026-12-03, disk writes):
+`<runtime>/logs/supervise-report.html` (the shell: layout, CSS, JS), one data file per section (`supervise-data/<name>.js`) and
+the `.json`; its growing lists (history, `stats.live`, closed flag hours) go to `supervise-<history|live|flaghours>.jsonl`:
+lines appended, the file rewritten once it holds as many dropped lines as kept ones.
 - header, one row from 1100 px: staleness (amber past 2x NEXT, red past 4x), next sweep, a `live` / `as of <sweep time>` chip,
-  jump links, ACT / WATCH counts, filter (`/`), auto-refresh (a file: reload every 60 s; served: each new sweep in place, "Local
-  server") and light / dark icon buttons; each section's header says `as of <sweep time>`;
+  jump links, ACT / WATCH counts, filter (`/`), auto-refresh (a file: reload every 60 s; served: in place, "Local server") and
+  light / dark icon buttons; each section's header says `as of <time its data was gathered>`;
 
 ## Sections, tables and filter
 Each number appears once, in the order the owner acts on (owner 2026-11-13). Every section and sub-section is a `<details>`
@@ -98,15 +101,15 @@ the kit prints (the `-Brief` `report:` line) is the served URL while it runs, el
 access check (peer 127.0.0.1, Host `127.0.0.1:<port>` or `localhost:<port>`, an Origin must be that origin); a POST that changes
 something carries the page's signed edits doc (`kitbag_settings.py` check_edit_file: token, signature, expiry, replay). Routes:
 `GET /` the dashboard, `GET /<file>` a page or image under the report folder, `GET /health`, `GET /api/live`,
-`POST /api/settings`, `POST /api/sweep`, `POST /stop` (the state key). State: `<runtime>/cache/dash-server.json`; no request log.
-- **Live** (owner 2026-12-03: no separate section): served, the page sends one `GET /api/live` at a time every
-  `dashboard.refreshSeconds` (default 30) while the tab is visible (hidden: none, so the idle stop runs): the last sweep's stamp
-  only (cached one interval, no file written). One code path (owner 2026-12-03): the sweep's collectors build every value, the
-  server computes none. Each section says `as of <sweep time>`; a newer sweep's page is swapped in place (same tab, no navigation; folds,
-  filters, scroll kept; never during a dialog, an edit row or typing). Past the header's stale point (2x NEXT) the page asks for
-  one `POST /api/sweep` (JSON only, at most once per NEXT; the server runs one `supervise -Brief`, single-flight, 409 while one
-  runs or the last is < 1 min old). Server down (idle stop): the page keeps the last sweep, its polls back off (x2, at most x10)
-  and it turns live again by itself; sweeps never wait on the server. Opened as a file: the last sweep, a 60 s reload, the chip `as of <sweep time>`.
+`POST /api/settings`, `POST /stop` (the state key). State: `<runtime>/cache/dash-server.json`; no request log.
+- **Live** (owner 2026-12-03): served, the page polls `GET /api/live` (one at a time, every `dashboard.refreshSeconds`, tab
+  visible only): each section file's version (`sections`, stat only) and gather time (`checked`, its `as of`). A file newer than
+  the page swaps it in place (folds, filters, scroll kept; never during a dialog, an edit row or typing); unchanged files: 304.
+- **Collector**: a server thread gathers only while a page polls, one gather at a time: sweep data older than
+  `dashboard.collectSeconds` -> `bossy.ps1 supervise -Collect -Brief` (the sweep's collectors and page, no action; under the
+  gate's memory floor: skipped), else Runs every `dashboard.sectionSeconds` (`-Collect -Sections runs`); both learned (10x the
+  p95 run time). The server computes no section value (lint SERVE-SECTION). Server down: the page keeps its data, polls back
+  off (x2, at most x10) and turns live again by itself. A file: the last sweep, a 60 s reload.
 - **Add a route:** in `kitbag_serve.py` (or a plugin that imports it through `plugin('serve')`), `@route('GET'|'POST', '/api/<name>')`
   on `def h(req, path, body)` returning `(code, content type, bytes | str | dict)` (a dict is sent as JSON); a POST that changes
   state checks a signed doc as `_settings` does; a test in `tests/supervise-flags.tests.ps1` "dashboard server".

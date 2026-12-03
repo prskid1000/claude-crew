@@ -6,7 +6,7 @@ when its bytes changed (Write-KitDashFiles, ConvertTo-KitSecPack), the shell's b
 in-place swap (Get-KitLiveJs) and the inlined page from the files (Read-KitDashPage: tests, checks).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L12 collect · L24 files · L62 live
+Sections: L12 collect · L24 json · L53 files · L91 live
 #>
 #Requires -Version 7
 # ---- collect: one code path for the sweep and the server's refresh
@@ -20,6 +20,35 @@ function Update-KitDashSections([string[]]$Names = @('runs'), [datetime]$Now = (
   $j = try { Read-KitText $pj | ConvertFrom-Json } catch { $null }; if (-not $j) { return 'SKIP: no sweep data yet (bossy.ps1 supervise writes it)' }
   $dl = Get-KitDashLive; $j.boardLive = $dl.boardLive; $j.stats | Add-Member -Force NoteProperty usage $dl.usage; $j.at = Get-KitStamp stored $Now   # in memory: the json stays the sweep's
   $r = Write-KitDashFiles $j (Split-Path $pj) -Only $Names; "sections $($Names -join ','): $($r.files) file(s), $($r.bytes) bytes written"
+}
+# ---- json: the sweep's data; its rolling parts in jsonl files
+# owner 2026-12-03, disk writes: history, stats.live and the closed flag hours (0.7 of the 1.1 MB json) grow by a line a sweep or an
+# hour; each lives in supervise-<name>.jsonl (oldest first), new lines appended, rewritten once it holds as many dropped lines as kept
+function Get-KitDashRollPaths { $rd = Split-Path (Get-KitPath supervise-report); foreach ($n in 'history', 'live', 'flaghours') { Join-Path $rd "supervise-$n.jsonl" } }
+function Read-KitDashRoll([string]$Dir, [string]$Name) { @(foreach ($l in @(Get-Content -LiteralPath (Join-Path $Dir "supervise-$Name.jsonl") -ErrorAction SilentlyContinue)) { if ($l) { try { $l | ConvertFrom-Json } catch { } } }) }
+# Items: the list as it is now, oldest first; m = the file's longest tail that starts Items (both parsed: one JSON form); the rest appended
+function Write-KitDashRoll([string]$Dir, [string]$Name, $Items) {
+  $f = Join-Path $Dir "supervise-$Name.jsonl"; $js = { param($x) $x | ConvertTo-Json -Depth 8 -Compress }
+  $hv = @(Read-KitDashRoll $Dir $Name | ForEach-Object { & $js $_ }); $wv = @($Items | Where-Object { $_ } | ForEach-Object { & $js $_ }); $m = 0
+  for ($i = 0; $i -lt $hv.Count -and $wv.Count; $i++) { $n = $hv.Count - $i; if ($n -gt $wv.Count -or $hv[$i] -cne $wv[0]) { continue }
+    $ok = $true; for ($q = 1; $q -lt $n; $q++) { if ($hv[$i + $q] -cne $wv[$q]) { $ok = $false; break } }; if ($ok) { $m = $n; break } }
+  $gone = $hv.Count - $m; if ($gone -and (-not $m -or $gone -ge $wv.Count)) { Write-KitAtomic $f (-join @($wv | ForEach-Object { "$_`n" })); return }
+  if ($wv.Count -gt $m) { [IO.File]::AppendAllText($f, -join @($wv[$m..($wv.Count - 1)] | ForEach-Object { "$_`n" })) }
+}
+# the json with its rolls merged back (a roll file missing: the json's own list, an older json); none or unreadable: $null
+function Read-KitDashJson([string]$Path) {
+  $j = try { Read-KitText $Path | ConvertFrom-Json } catch { $null }; if (-not $j) { return }; $dir = Split-Path $Path
+  if (Test-Path -LiteralPath (Join-Path $dir 'supervise-history.jsonl')) { $h = @(Read-KitDashRoll $dir history); [array]::Reverse($h); $j | Add-Member -Force NoteProperty history $h }
+  foreach ($rp in @(@('live', 'live'), @('flaghours', 'flagHours'))) { if ($j.stats -and (Test-Path -LiteralPath (Join-Path $dir "supervise-$($rp[0]).jsonl"))) {   # the json keeps the open item (the last sample, this hour)
+      $j.stats | Add-Member -Force NoteProperty $rp[1] @(@(Read-KitDashRoll $dir $rp[0]) + @(Get-KitMember $j.stats $rp[1] | Where-Object { $_ })) } }
+  $j
+}
+# compact, no copy of usage.result.json (0.7 MB) or the settings rows; the rolls written first: the json keeps the open flag hour
+function Write-KitDashJson([string]$Path, $j) {
+  $dir = Split-Path $Path; $st = $j.stats; $fh = @($st.flagHours | Where-Object { $_ }); $hs = @($j.history | Where-Object { $_ }); [array]::Reverse($hs)
+  $lv = @($st.live | Where-Object { $_ }); Write-KitDashRoll $dir history $hs; Write-KitDashRoll $dir live @($lv | Select-Object -SkipLast 1); Write-KitDashRoll $dir flaghours @($fh | Select-Object -SkipLast 1)
+  $sj = [ordered]@{}; foreach ($sk in $st.Keys) { if ($sk -notin 'usage', 'setx', 'live', 'flagHours') { $sj[$sk] = $st[$sk] } }; $sj.live = @($lv | Select-Object -Last 1); $sj.flagHours = @($fh | Select-Object -Last 1); $sj.usageFile = (Get-KitPath usage-cache) -replace '\.json$', '.result.json'
+  $jw = $j | Select-Object * -ExcludeProperty history, stats; $jw | Add-Member NoteProperty stats $sj; Write-KitAtomic $Path ($jw | ConvertTo-Json -Depth 9 -Compress)
 }
 # ---- files: a section's data file and the shell, written on change
 # the shell's boot: the layout with each section (a missing one says so), tooltips back from the section's map, the title
@@ -61,16 +90,18 @@ function Read-KitDashPage([string]$Html) {
 }
 # ---- live: the served page's poll and in-place swap
 # live page (owner 2026-12-03; docs/reference/dashboard.md "Live"): served only; one /api/live poll at a time while visible; a
-# newer sweep swaps in place; a sweep past 2x NEXT asks POST /api/sweep (once per NEXT); server down: the
-# last sweep stays, polls back off (x2, max x10) and live returns by itself
+# section file newer than the page's load swaps in place (its unchanged files: 304); each section's .asof = when the server last
+# gathered it (file: the sweep); server down: the last data stays, polls back off (x2, max x10) and live returns by itself
 function Get-KitLiveJs { @'
-(function(){var d=document,c=d.getElementById('lvs'),a=d.getElementById('age');if(!c||!a||!/^https?:/.test(location.protocol))return;var rs=Math.max(5,+c.dataset.rs||30)*1e3,nx=+a.dataset.next||15,pa=new Date(a.dataset.at),c0=c.textContent,tm,busy=0,ask=0,last=0,gone=0,fails=0,tries={};
-function kcStale(age,nx,last,now){return age!=null&&age>120*nx&&now-last>6e4*nx}
+(function(){var d=document,c=d.getElementById('lvs'),a=d.getElementById('age');if(!c||!a)return;var t0=window.KC_T0||Date.now(),rs=Math.max(5,+c.dataset.rs||30)*1e3,c0=c.textContent,tm,busy=0,gone=0,fails=0;
+function kcHm(s){var t=new Date(s);return isNaN(t)?'':'as of '+('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2)}
+function kcAsOf(ck,at){[].forEach.call(d.querySelectorAll('details.sec>summary>.asof'),function(s){var n=s.parentNode.parentNode.id.slice(4);s.textContent=kcHm(ck&&(ck[n]||n=='internals'&&ck.trends)||at)})}
+function kcNewer(sec,t0){for(var n in sec)if(sec[n]&&sec[n][0]/1e6>t0)return n;return ''}
+kcAsOf(null,a.dataset.at);if(!/^https?:/.test(location.protocol))return;
 function kcBusy(){return !window.kcAr||!kcAr()||!!d.querySelector('dialog[open],tr.ed')||!!(d.activeElement&&d.activeElement.matches('input,textarea,select'))}
-function kcDraw(j){c.textContent='live';c.className='chip ok';c.title='live: every section refreshes in place on each new sweep (last '+(j.sweep&&j.sweep.at?new Date(j.sweep.at).toLocaleTimeString():'none')+')';
- var sw=j.sweep||{};if(sw.at&&new Date(sw.at)-pa>1e3&&!kcBusy()&&Date.now()-(tries[sw.at]=tries[sw.at]||Date.now())<6e4*nx)return kcSwap();   // the page lands after its .json: retried for one NEXT, busy polls not counted
- if(!ask&&kcStale(sw.age,nx,last,Date.now())){last=Date.now();ask=1;fetch('/api/sweep',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(function(){}).finally(function(){ask=0;kcPoll()})}}
-function kcSwap(){return fetch('/',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){var m=/id=age[^>]*data-at='([^']+)'/.exec(h);if(!m||new Date(m[1])-pa<=1e3||kcBusy())return;
+function kcDraw(j){c.textContent='live';c.className='chip ok';c.title='live: a section refreshes in place when the local server gathers new data for it';kcAsOf(j.checked,a.dataset.at);
+ if(kcNewer(j.sections||{},t0)&&!kcBusy())return kcSwap()}
+function kcSwap(){return fetch('/',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){if(kcBusy())return;
   if(window.kcTipOff)kcTipOff();kcKeep();gone=1;for(var i=setTimeout(function(){},0);i>0;i--){clearTimeout(i);clearInterval(i)}d.open();d.write(h);d.close()})}
 function kcDown(){c.textContent=c0;c.className='chip';c.title='the last sweep: the local server is down (health and the OS timer start it)'}
 function kcWait(rs,fails){return rs*Math.min(10,Math.pow(2,fails))}
