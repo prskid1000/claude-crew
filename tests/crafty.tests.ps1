@@ -67,6 +67,15 @@ try {
   $null = pwsh @np $D checkpoint -Agent c9 -Step build 2>&1; $cr = Read-Json (Join-Path (TkPath $k agents) 'c9/resume-adhoc-c9.json')
   Expect "wt commit names -MessageFile; wt new -Repo <name> via repos[].checkout; pipes: exit 2 + usage (calls log too); checkpoint run adhoc-<agent> ($($cr.run))" ($wm -match '-MessageFile <file>' -and
     $wn[0] -match 'no repo nosuch' -and $wn[1] -notmatch 'no repo' -and $puc -eq 2 -and $pu -match 'Usage: pipes -Mrs' -and $pue -match 'Usage: pipes' -and $cr.run -eq 'adhoc-c9' -and (Test-Prose kit-report (Join-Path (TkPath $k agents) 'c9/resume-adhoc-c9.md')))
+  # budget.stepHours (owner 2026-12-03): a step = since max(board joined, last checkpoint), live board entry only; a handoff at the cap = timeout
+  $s8 = [datetime]'2026-12-03T10:00:00'; $b8 = Join-Path (TkPath $k board) 'c8.json'; New-Item -ItemType Directory -Force (Split-Path $b8) | Out-Null
+  & $J @{ agent = 'c8'; joined = $s8.AddHours(-3).ToString('o'); beat = $s8.ToString('o'); status = 'working' } $b8
+  foreach ($c8 in @(0, 'commit', ''), @(3, 'mr', (Join-Path (Kd) 'h8.md')), @(4, 'ci', '')) { $env:KIT_NOW = $s8.AddHours($c8[0]).ToString('o'); if ($c8[0] -eq 4) { & $J @{ agent = 'c8'; joined = $s8.AddHours(-3).ToString('o'); status = 'left' } $b8 }
+    $null = pwsh @np $D checkpoint -Agent c8 -Run r8 -Step $c8[1] @(if ($c8[2]) { '-Brief', $c8[2] }) 2>&1 }
+  Remove-Item Env:KIT_NOW; $env:KIT_PARAM_GUARD_BASHPARSEMS = '1'
+  $o8 = & { . "$k/skills/crafty/lib.ps1"; . "$k/skills/crafty/adapters/guard-scripts.ps1"; $p8 = Test-KitBashParse 'echo "x'; "$p8|" + (@(Read-KitLog params ([datetime]0) | Where-Object { $_.key -in 'budget.stepHours', 'guard.bashParseMs' } | ForEach-Object { "$($_.key)=$([math]::Round([double]$_.v, 1))/$($_.r)" }) -join ',') }
+  Remove-Item Env:KIT_PARAM_GUARD_BASHPARSEMS
+  Expect "observations: checkpoint gaps -> budget.stepHours (3 h ok from joined, 3 h handoff = timeout, a left board entry none); a bash -n past guard.bashParseMs = timeout ($o8)" ("$o8" -match '^\|budget\.stepHours=3/ok,budget\.stepHours=3/timeout,guard\.bashParseMs=[\d.]+/timeout$')
 } finally { Remove-Item Env:CLAUDE_WT_ROOT -ErrorAction SilentlyContinue }
 # migrations: own check, else the migrations.tool adapter, else UNRUN: liquibase.tests.ps1
 $sd = Join-Path (Kd) 'stack-only'; New-Item -ItemType Directory -Force $sd | Out-Null; '{ "stack": "custom", "commands": { "compile": "echo ok" } }' | Set-Content "$sd/.claude-stack.json"

@@ -62,7 +62,7 @@ function Test-KitBashParse([string]$Text) {   # bash -n's first error line ('' =
   $bashExe = Get-KitGitBash; if (-not $bashExe) { return '' }
   $psi = [Diagnostics.ProcessStartInfo]::new($bashExe, '-n'); $psi.RedirectStandardInput = $true; $psi.RedirectStandardError = $true; $psi.RedirectStandardOutput = $true; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
   try { $proc = [Diagnostics.Process]::Start($psi); $errTask = $proc.StandardError.ReadToEndAsync(); $proc.StandardInput.Write($Text.Replace("`r`n", "`n")); $proc.StandardInput.Close()
-    $swParse = [Diagnostics.Stopwatch]::StartNew(); $parsed = $proc.WaitForExit([int](Get-KitParam 'guard.bashParseMs')); Add-KitParamElapsed 'guard.bashParseMs' $swParse -Failed:(-not $parsed)   # 1 in 20 kept (sample=20); a cutoff = timeout
+    $swParse = [Diagnostics.Stopwatch]::StartNew(); $parsed = $proc.WaitForExit([int](Get-KitParam 'guard.bashParseMs')); Add-KitParamElapsed 'guard.bashParseMs' $swParse   # 1 in 20 kept (sample=20); a cutoff = timeout
     if (-not $parsed) { try { $proc.Kill() } catch {}; return '' }
     if ($proc.ExitCode -eq 0) { return '' }; "$(@("$($errTask.Result)" -split "`r?`n" | Where-Object { $_.Trim() })[0])" -replace '^.*?bash(\.exe)?: ', '' } catch { '' }
 }

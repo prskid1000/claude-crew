@@ -19,7 +19,7 @@ description: "Load when: you write, fix, test or ship code in a repo of this wor
 | `lib.ps1`, `kit-config.mjs` | dot-sourced by every kit script / imported by node ones; never by hand |
 | `flagged.ps1` | run by `lib.ps1` / `envy.ps1` for calls pwsh would log; never by hand |
 | `devtools.py` | steps 6-7, rebase conflicts (`keepboth`) |
-| `adapters/*` | loaded by `lib.ps1` / `devtools.py`; a vendor one (tracker, git host, ci, report) only when config selects it |
+| `adapters/*` | loaded by `lib.ps1` / `devtools.py`; a vendor one only when config selects it |
 | `spec.mjs` | step 4: `check -Step test` runs it for a web project with no unit-test target |
 | `module-audit.md` | `revy` kind module (`devtools.py findings`) |
 | `kit.example.json` | setup (`bossy.ps1 setup -WriteLocal`; keys: docs/reference/configuration.md); `_paths`: every state path |
@@ -47,72 +47,68 @@ $D = '<kit>/skills/crafty/crafty.ps1'; $O = '<kit>/skills/bossy/bossy.ps1'; $L =
 & $D wt commit -Dir <wt> -Spec mr.json   # hooks run
 #   5. LOCAL TEST LOOP (envy SKILL.md "Local testing"): deploy, lease, run each goal on its channel (testing.md "Proof";
 #      `devtools.py proof <task>` = 0 gaps); a failed goal or bug (yours, checky's) -> back to 3 (max 3 rounds; then FAIL
-#      + failing goals); never BLOCKED for an env reason (envy "Unblock yourself", D2); NOTICE "deploy of <svc> starting,
-#      pause" -> stop checks until "deploy done", re-run; 0 bugs, every goal met -> release -> 6
+#      + failing goals); never BLOCKED for an env reason (D2); NOTICE "deploy of <svc> starting" -> pause checks until
+#      "deploy done", re-run; 0 bugs, every goal met -> release -> 6
 & $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir <wt> -Evidence "round <n> PASS"
 #   6-9. ship (MR, docs, merge, deploy batch, leave): ship.md
 ```
 - D1. **Decision pause** (AGENTS.md "Decision pauses"; design, data handling, migration strategy, UX): `& $O decide ask -Run
   <run> -Agent <id> -Item <item> -Question "<q>" -Options "A: <label> — <why>","B: .." -Recommend <A|B> -Contracts
-  <brief>.contracts.md` (`-Fyi`: no wait), stop THAT item (`needsDecision`), go on. Answer: contracts file (`decide wait
-  -Id <id>`); finish from it. NO-WORD (`decide check`) = no answer: wait or build only the brief text, never an open
-  option. A standing rule fits (`decide rules`)? `-Rule <id> -Gate <its [gate]>` answers it, logged.
+  <brief>.contracts.md` (`-Fyi`: no wait), stop THAT item (`needsDecision`), go on; the answer lands in the contracts file
+  (`decide wait -Id <id>`). NO-WORD (`decide check`): wait or build only the brief text, never an open option. A standing
+  rule fits (`decide rules`)? `-Rule <id> -Gate <its [gate]>` answers it, logged.
 - D2. **ENV-FIX**: a local-env fix only the coordinator may do (`up`/`down`/`refresh`/`drop`, shared DB repair): `& $O decide ask
   -Kind envfix -Run <run> -Agent <id> -Item <item> -Question "<the fix>"`, stop THAT item (`needsEnvFix`), continue the others.
   `localTest` BLOCKED only for an owner decision or a remote-only dependency (`blockedKind`, `blockedReason`).
 - D3. **Deferred** person's step, no code:
   `kind: people` (holds no promotion).
 - No `localEnv` for your repo: step 5 = automated tests only; "local env: none" in MR and report. `repos[].localTest`
-  `required` (default): the merge waits for a person's word (`localTest.decisionId`); `optional` / `none`: run its
+  `required` (default): the merge waits for a person's word (`localTest.decisionId`); `optional` / `none`: its
   `localFallback` (`ci`: green MR pipeline; `unit`: `check -Step test`), `checkpoint -Step loop -Evidence "fallback <ci|unit>
-  PASS"`, report `localTest` NONE + `fallback`; it merges on review + green CI.
+  PASS"`, report `localTest` NONE + `fallback`; merges on review + green CI.
 
 **Rules**
 - **Board:** `join` first (DUPLICATE -> stop, write nothing); `beat -Session <t> -Status "<doing>"` before builds
   and pushes; `check -Worktree <wt> -Session <t>` before each commit (claims it: cleanup keeps it; another writer -> stop,
   tell the coordinator); `leave` at the end.
-- **Worktrees:** a fixed pool per repo (`pool.size`, `repos[].poolSize`; slots `<repo>·<bird>`, never deleted, caches warm):
-  `wt lease` one per repo and branch (all busy: it queues), `wt release -Agent <id>` when done (uncommitted work becomes a WIP
-  commit; hooks refuse it: a patch file `wt lease -Branch` prints). A fix round, resume or handoff leases the same branch
-  again (any free slot; never shared). `wt pool` lists slots; `wt new` only for dedicated worktrees (env, deploy merge,
-  kit). Deps-differ warning -> `-LinkFrom <checkout of the target branch>`; `wt sync` before editing, every push, merging.
-- **Gate:** every build/test through `crafty.ps1 check` (or `gate -Cmd "<cmd>"`); waiting and killed builds are normal.
-  Tool timeout 600000 ms, or `run_in_background` bounded (timeout or loop cap, no stdin read; killed before `leave`). A gate
-  still queued when you must stop: push, Draft MR with `Not run: <gate>`, report NOT_MERGED. No dev servers by hand (the
-  local env runs them), at most one headless browser; phones only through `phoney.ps1 acquire` (never `up`/`down`); Docker
-  / WSL / VMs: `crafty.ps1 runtime use -Name <r>` first, `release` when done (the guard leases if you forget).
-- **Builds** (75-450 MB written each; WATCH past `gate.buildsPerHour`): the changed module and named tests only (`-Tests`,
-  `-Touched`); no `-Step build` (the env builds its own); review fixes batched into one rebuild; a flaky test rerun alone;
-  docs and MR text need none (check skips unchanged sources; `-Force` reruns).
+- **Worktrees:** a fixed pool per repo (`pool.size`, `repos[].poolSize`; slots never deleted, caches warm): `wt lease` one
+  per repo and branch (all busy: it queues), `wt release -Agent <id>` when done (uncommitted work becomes a WIP commit, or a
+  patch file `wt lease -Branch` prints). A fix round, resume or handoff leases the same branch again (never shared); `wt
+  new` only for env, deploy merge, kit. Deps-differ warning -> `-LinkFrom <target checkout>`; `wt sync` before editing,
+  every push, merging.
+- **Gate:** every build/test through `crafty.ps1 check` (or `gate -Cmd "<cmd>"`); waits and kills are normal. Tool
+  timeout 600000 ms, or `run_in_background` bounded (no stdin read; killed before `leave`). A gate still queued when you
+  must stop: push, Draft MR with `Not run: <gate>`, report NOT_MERGED. No dev servers by hand, at most one headless
+  browser; phones only through `phoney.ps1 acquire`; Docker / WSL / VMs: `crafty.ps1 runtime use -Name <r>` first,
+  `release` when done.
+- **Builds** (75-450 MB each; WATCH past `gate.buildsPerHour`): the changed module and named tests only (`-Tests`,
+  `-Touched`); no `-Step build` (the env builds its own); review fixes in one rebuild; a flaky test rerun alone; docs and
+  MR text need none (`-Force` reruns unchanged sources).
 - **Tests:** `testing.md` (ship, shape, place, run; reviewers check them).
 - **Commits:** subject per `commitStyle` (default Conventional Commits) + any attribution trailer your harness or org
   asks for; `wt commit` only; never `--no-verify`, never type a hook's marker, never change shared git config or `git stash`.
 - **Checkpoint** (crash, pause): at each step boundary `& $D checkpoint -Agent <id> -Run <run> -Step <worktree|commit|goals|
   loop|mr|review|ci|doc|tracker|merge> -Evidence "<sha|url|result>" -Dir <wt>`, and a WIP commit (`chore(wip): <step>`) after
   steps 1-5. `board join` prints CHECKPOINT: start there; verify the done steps, never redo them; keep an uncommitted diff.
-  `board beat` prints KIT PAUSE (AGENTS.md "Pause"; a gate line `stopped by the kit: PAUSE` = that build or test is not
-  done: checkpoint `-Next 'redo: <step>'`, never a fix round). Phases (code + unit, local loop, ship): under 80% of your
-  budget go on yourself; at 80% checkpoint, then HANDOFF as the beat says.
-- **Big modules:** a module too big to read: spawn a short read-only reader (`rechy` kind question: the question, the
-  paths, "facts only, <= 30 lines"); it returns `file:line`, signatures and callers, never file dumps.
-- **Scope:** your items, in the brief's area `paths` (`wt commit`, `devtools.py mr / merge` refuse others; exception: owner's
-  `decide record -Gate scope` id, `-ScopeOk`/`--scope-ok`); additive (optional fields, new params, flags); never
-  remove features or inputs; DTOs not entities in APIs; foreign files: listed one-line hooks in `paths`;
-  decisions in the brief are final, a NEW one -> D1.
-- **Shared code:** a shared helper, hook, service, formatter, validator, default or global style: every caller in the impact
-  map; overrides opt-in; key shared formatters by field; a round-trip test; callers listed in the MR.
-  A fix on one path: grep every other path that writes, serves or proxies the same data (sibling services, other products,
-  every render path) and fix them in the same MR. An API status-code change: grep the API / e2e specs for the
-  endpoint and delete stale known-bug blocks in the same MR.
-- **Text files:** Write creates, Edit changes, no throwaway scripts (AGENTS.md "Base tools first"); pass file paths (MR,
-  commit, test docs: specs).
+  `board beat` prints KIT PAUSE (AGENTS.md "Pause"; a gate line `stopped by the kit: PAUSE`: checkpoint `-Next 'redo:
+  <step>'`, never a fix round). At 80% of your budget: checkpoint, then HANDOFF as the beat says.
+- **Big modules:** too big to read: spawn `rechy` (kind question: the question, the paths, "facts only, <= 30 lines":
+  `file:line`, signatures, callers).
+- **Scope:** your items, in the brief's area `paths` (`wt commit`, `mr`, `merge` refuse others unless the owner's `decide
+  record -Gate scope` id, `-ScopeOk`); additive (optional fields, new params, flags); never remove features or inputs;
+  DTOs not entities in APIs; foreign files: listed one-line hooks in `paths`; brief decisions are final, a NEW one -> D1.
+- **Shared code** (helper, hook, service, formatter, validator, default, global style): every caller in the impact map;
+  overrides opt-in; shared formatters keyed by field; a round-trip test; callers listed in the MR. A fix on one path: fix
+  every other path that writes, serves or proxies the same data (siblings, other products, render paths) in the same MR;
+  an API status-code change: delete stale known-bug blocks in its API / e2e specs too.
+- **Text files:** Write creates, Edit changes (AGENTS.md "Base tools first"); pass file paths (MR, commit, test docs: specs).
 - **Migrations** (any tool): only your assigned range; never edit a merged migration; a down / rollback for every change;
   append-only changelog conflicts: `python devtools.py keepboth <file>`; before every push `check -Step migrations` = exit 0
-  (`repos[].migrations.check`, else the `migrations.tool` adapter; exit 5 = UNRUN: say so in the MR). Local env DB drift (a
-  leftover table, a missing user): report it, never "fix" the shared DB by hand.
+  (exit 5 = UNRUN: say so in the MR). Local env DB drift (a leftover table, a missing user): report it, never "fix" the
+  shared DB by hand.
 - **Evidence:** UI -> screenshots, backend -> `pokey.ps1 api -Save` JSON (names: pokey SKILL.md "Evidence"); never production;
   a 404/405 on an endpoint that exists on the target branch = stale deploy, not a code bug.
-- **Ship, Tracker, Publish:** ship.md (steps 6-9); re-read `<brief>.contracts.md` and the brief's bottom before the
-  local test loop and before every push.
+- **Ship, Tracker, Publish:** ship.md; re-read `<brief>.contracts.md` and the brief's bottom before the local loop and
+  every push.
 
 A guard hook block names the right command.

@@ -20,7 +20,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
 Sections: L26 init · L33 wt · L296 stack · L395 gate · L712 check · L1042 pipes · L1112 guard · L1851 dir · L1861 checkpoint ·
-  L1904 prior · L1943 tracker · L1965 task spec · L2175 scope · L2224 host
+  L1906 prior · L1945 tracker · L1967 task spec · L2177 scope · L2226 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -1869,7 +1869,9 @@ if ($Read) { if (Test-Path -LiteralPath $mf) { Get-Content -LiteralPath $mf } el
 $c = try { Read-KitText $jf | ConvertFrom-Json -AsHashtable } catch { $null }
 foreach ($ckObj in @($c) + @($c.steps)) { foreach ($ckKey in 'at', 'updated') { if ($ckObj -is [Collections.IDictionary] -and $ckObj[$ckKey] -is [datetime]) { $ckObj[$ckKey] = Get-KitStamp stored $ckObj[$ckKey] } } }   # times stay ISO text
 if (-not $c -or ($Run -and "$($c.run)" -ne $Run)) { $c = @{ agent = $Agent; run = $Run; steps = @(); worktrees = @(); leases = @() } }   # another run's: start over
-$ckGapH = if ($c.updated -and -not $c.done) { try { ((Get-Date) - [datetime]$c.updated).TotalHours } catch { $null } }   # this step's length: budget.stepHours' observation
+$ckGapH = try {   # this step's length (budget.stepHours' observation): since max(board joined, last checkpoint), a live board entry only
+  $ckB = @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { "$($_.agent)" -eq $Agent -and $_.joined -and $_.status -ne 'left' -and (Test-KitHolder $_) -ne $false })[0]
+  if ($ckB -and -not $c.done) { $ckFrom = [datetime]$ckB.joined; if ($c.updated -and [datetime]$c.updated -gt $ckFrom) { $ckFrom = [datetime]$c.updated }; ((Get-KitNow) - $ckFrom).TotalHours } } catch { $null }
 $s = [ordered]@{ step = $Step; evidence = $Evidence; item = $Item; at = (Get-KitStamp) }
 if ($Dir) { $Dir = (Resolve-Path -LiteralPath $Dir).Path; $s.dir = $Dir; $s.head = "$(git -C $Dir rev-parse --short HEAD 2>$null)".Trim(); $c.worktrees = @(@($c.worktrees) + $Dir | Where-Object { $_ } | Select-Object -Unique) }
 $i = [array]::IndexOf($script:KitSteps, $Step.ToLower())

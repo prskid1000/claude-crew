@@ -124,9 +124,9 @@ $l4 = & $py -X utf8 $KT2 lint --no-flow 2>&1 | Out-String
 Expect "budget: a start line per role + INFO totals; START-BUDGET over 12000; a test file over 16000 = BUDGET, no total cap; ORPHAN-DOC ($($b2.Trim()))" ($b2 -match '(?m)^rechy\s+start\s+\d+ of 12000' -and
   $b2 -match 'INFO repo total \d+ tokens . tests \d+' -and $l4 -match 'START-BUDGET\s+agents/rechy\.md: rechy loads \d+ tokens at start' -and $l4 -match 'zz\.tests\.ps1: 35000 tokens \(cap 16000\)' -and
   $l4 -notmatch 'BUDGET-TESTS|BUDGET-CAP|kit total' -and $l4 -match 'ORPHAN-DOC\s+zz-orphan\.md' -and $l4 -match 'SCRIPT-READ\s+agents/rechy\.md:\d+')
-Expect 'budget: rules/*.local.md + rules/org count at start, shown apart from local skill descriptions; standing rules once; over the cap only through them = WARN START-LOCAL, never START-BUDGET' ($b2 -match 'INFO always-loaded counts .*skill descriptions \d+ . rules/\*\.local\.md \+ rules/org 12100 tokens' -and
-  $b2 -match 'INFO standing rules \(rules/standing-rules\.local\.md\) 1000 tokens: .*counted once' -and
-  $l4 -match 'WARN START-LOCAL\s+agents/steppy\.md: steppy starts at \d+ tokens .*rules/\*\.local\.md \+ rules/org 12100' -and $l4 -notmatch 'START-BUDGET\s+agents/steppy')
+Expect 'budget: rules/*.local.md + rules/org and the standing rules count in every start (owner 2026-12-03); over the cap through them = START-BUDGET naming each part' ($b2 -match 'INFO always-loaded counts .*skill descriptions \d+ . rules/\*\.local\.md \+ rules/org 12100 tokens' -and
+  $b2 -match 'INFO standing rules \(rules/standing-rules\.local\.md\) 1000 tokens: .*in each role' -and
+  $l4 -match 'START-BUDGET\s+agents/steppy\.md: steppy loads \d+ tokens at start .*rules/\*\.local\.md \+ rules/org 12100, standing rules 1000' -and $l4 -notmatch 'START-LOCAL')
 Expect "budget: a row per devy phase (code, local, ship); START-BUDGET per phase: a padded ship.md fails devy:ship only" (@([regex]::Matches($b2, '(?m)^devy:(code|local|ship)\s+start\s+\d+ of 12000')).Count -eq 3 -and $l4 -match 'START-BUDGET\s+agents/devy\.md: devy:ship loads' -and $l4 -notmatch 'devy(:code|:local)? loads' -and $l4 -match 'START-BUDGET\s+workflows/buildy\.js: devy:local: kitbag\.py PHASES' -and $l4 -notmatch 'buildy\.js: devy:(code|ship)')
 [IO.File]::WriteAllText((Join-Path $kc 'skills/crafty/ship.md'), $shipKeep); [IO.File]::WriteAllText($bjf, $bjKeep)
 $kxj = Join-Path $kc 'skills/crafty/kit.example.json'; $kxKeep = [IO.File]::ReadAllText($kxj)
