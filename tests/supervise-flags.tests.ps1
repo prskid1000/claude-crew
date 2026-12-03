@@ -166,7 +166,7 @@ $bz = "$($sh -match '^busy:')"
 Expect "shells: an owner live on the board by name or a busy child tree is never ORPHAN or killed; a live owner of a STALLED shell gets a board msg, no taskkill ($bz)" ($bz -match '^busy:R2=running,checky=running\|#R2=STALLED,checky=running\|SHELL STALLED pid \d+ of R2 .+ -> board msg R2 to end it \(live agent or busy tree: no taskkill\)\|True$' -and $bz -notmatch 'killed|ORPHAN')
 Remove-TestKit $k; $k = $kMain
 # the dashboard's local server (kitbag_serve.py, dec-dashboard-2/-3): loopback, Host and Origin checks, the dashboard and its files (no '..'), a
-# signed POST applied at once (an unsigned / replayed one 403), no /stop route, non-JSON 415; no idle stop: a code or port change restarts it
+# signed POST applied at once (an unsigned / replayed one 403), /stop needs the state key (tick.py), non-JSON 415; no idle stop: a code or port change restarts it
 $svPy = Join-Path (Kd) 'sv.py'; Set-Content $svPy @'
 import http.client, json, os, sys, threading; sys.path.insert(0, sys.argv[1] + '/skills/bossy'); import kitbag as kb
 sv, st = kb.plugin('serve'), kb.plugin('settings')
@@ -215,7 +215,7 @@ os.environ['KIT_PARAM_DASHBOARD_PORT'] = '1'; mv = sv.stale(type('S', (), {'code
 s4 = sv.make_server(0); print('idle:' + '|'.join(map(str, [up, not t.is_alive(), srv.restart, mv, s4.fixed, sv.access_problem('10.0.0.2', f'127.0.0.1:{P}', None, P) != '']))); s4.server_close()
 '@
 $svOut = @(& $py -X utf8 $svPy $k 2>&1 | ForEach-Object { "$_" })
-Expect "dashboard server: GET / 200 (the shell); foreign Host, foreign Origin, '..', unknown type refused; a signed POST applied at once, its replay and an unsigned one 403; no /stop (404); non-JSON 415; no idle stop, a code change ends it for a restart, a moved dashboard.port too; a remote peer refused; a taken port fails (never another); a negative Content-Length 400 ($($svOut -join ' / '))" ($svOut -contains 'sv:200|403|403|404|404|200|applied|3|403|403|404|415' -and $svOut -contains 'idle:True|True|code changed|dashboard.port 1|False|True' -and $svOut -contains 'x:True|400')
+Expect "dashboard server: GET / 200 (the shell); foreign Host, foreign Origin, '..', unknown type refused; a signed POST applied at once, its replay and an unsigned one 403; /stop without the state key 403; non-JSON 415; no idle stop, a code change ends it for a restart, a moved dashboard.port too; a remote peer refused; a taken port fails (never another); a negative Content-Length 400 ($($svOut -join ' / '))" ($svOut -contains 'sv:200|403|403|404|404|200|applied|3|403|403|403|415' -and $svOut -contains 'idle:True|True|code changed|dashboard.port 1|False|True' -and $svOut -contains 'x:True|400')
 Expect "dashboard live: /api/live = the sweep's stamp, each section file's version, when each was gathered; POST /api/sweep is gone (404); kitbag.py serve status takes its verb, not a kit folder ($($svOut -match '^(lv|cli):'))" ($svOut -contains "lv:['at', 'checked', 'refresh', 'sections', 'sweep']|True|True|['runs']|True|404" -and $svOut -contains 'cli:1')
 Expect "dashboard collector (owner 2026-12-03): no page polling = no gather; a fresh sweep: the Runs refresh, then none inside sectionSeconds; one gather at a time; an old sweep: a full gather that stamps every section ($($svOut -match '^col:'))" ($svOut -contains "col:|runs|||full||['-Sections', '-Brief']|True|True|runs|True")
 Expect "dashboard files: no-cache with an ETag; the same ETag back = 304, another = 200 ($($svOut -match '^etag:'))" ($svOut -contains 'etag:200|no-cache|304|200')

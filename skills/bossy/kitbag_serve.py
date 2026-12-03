@@ -4,21 +4,23 @@ to 127.0.0.1 only; a Save on the served dashboard applies at once (kitbag_settin
   python -X utf8 skills/bossy/kitbag.py serve [start]   # up: its URL; down: starts it detached, waits for it, prints the URL
   python -X utf8 skills/bossy/kitbag.py serve ensure    # the heartbeat's call: up -> its URL; down -> started, no wait (STARTING)
   python -X utf8 skills/bossy/kitbag.py serve status    # UP <url> pid <n> | DOWN (exit 1)
+  python -X utf8 skills/bossy/kitbag.py serve stop      # POST /stop with the state key (tick.py's idle stop); exit 1 when down
   python -X utf8 skills/bossy/kitbag.py serve run       # the server in the foreground (start and ensure run this detached)
 
-Core: always up on one fixed port, http://127.0.0.1:<dashboard.port>/ (owner 2026-12-03: no idle stop, no file page): one per
+Core: always up on one fixed port, http://127.0.0.1:<dashboard.port>/ (owner 2026-12-03: no idle stop of its own, no file page;
+only tick.py stops it, when no Claude Code and no run is live): one per
 machine by a lock file, started detached outside the caller's job object by health, the OS timer tick and each -AutoFix sweep
 when down; it restarts itself when its code (skills/bossy/kitbag*.py) or dashboard.port changes. The access check (peer
 127.0.0.1, Host 127.0.0.1:<port> or localhost:<port>, an Origin header must be that origin: no DNS rebinding, no other site's
 page), the token check (a POST body is the page's signed edits doc: kitbag_settings.py check_edit_file), routes in ROUTES
 (@route; docs/reference/dashboard.md "Local server"; /api/live: each section file's version, no section value computed here),
 the collector (a thread: only while a page polls, one gather at a time, bossy.ps1 supervise -Collect: the sweep's own
-collectors, no actions). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port, started}
-and its lock file (once).
+collectors, no actions). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port, started, key}
+(key: stop only) and its lock file (once).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L24 core · L99 routes · L254 lifecycle
+Sections: L26 core · L101 routes · L264 lifecycle
 """
-import json, os, subprocess, sys, threading, time
+import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
 
 # ---- core: the access check, the request handler, the route table
@@ -251,6 +253,14 @@ def collector(srv, tick=5.0):   # flow: runs for the server's life (owner 2026-1
             pass
 
 
+@route('POST', '/stop')
+def _stop(req, path, body):
+    if not secrets.compare_digest(req.headers.get('X-Kit-Key', ''), req.server.key):
+        return 403, 'text/plain', 'no key'
+    threading.Thread(target=req.server.shutdown, daemon=True).start()
+    return 200, 'application/json', {'stopped': True}
+
+
 # ---- lifecycle: state, start detached, run for good, restart on a code or port change
 def _state_file():
     return osp.join(kit_path('cache'), 'dash-server.json')
@@ -317,7 +327,7 @@ def make_server(port=None):
                 self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             super().server_bind()
     srv = Excl(('127.0.0.1', port_param() if port is None else int(port)), _handler())
-    srv.daemon_threads, srv.fixed, srv.code, srv.restart = True, port is None, code_mtime(), ''
+    srv.daemon_threads, srv.fixed, srv.code, srv.restart, srv.key = True, port is None, code_mtime(), '', secrets.token_hex(16)
     return srv
 
 
@@ -352,7 +362,7 @@ def serve(srv, state=True, collect=None, tick=60.0):
         except OSError:
             pass
         with open(p + '.tmp', 'w', encoding='utf-8') as fh:
-            json.dump({'pid': os.getpid(), 'port': srv.server_port, 'started': kit_stamp()}, fh)
+            json.dump({'pid': os.getpid(), 'port': srv.server_port, 'started': kit_stamp(), 'key': srv.key}, fh)
         os.replace(p + '.tmp', p)
 
     def watch():   # flow: runs for the server's life (owner 2026-12-03: always up); a stale reason or srv.done ends it
@@ -415,6 +425,16 @@ def start(wait=True, seconds=15):
     return ''
 
 
+def stop():   # tick.py (no Claude Code, no live run): an explicit stop, never an idle one
+    st = _state()
+    if not (st.get('port') and _alive(st, 0.5)):
+        return False
+    try:
+        return _ask(st, 'POST', '/stop', 3, {'X-Kit-Key': str(st.get('key') or '')})[0] == 200
+    except OSError:
+        return False
+
+
 # ---- CLI
 def cmd_serve(argv):
     verb = argv[0] if argv else 'start'
@@ -426,6 +446,10 @@ def cmd_serve(argv):
         st, url = _state(), server_url()
         print(f'UP {url} pid {st.get("pid")}' if url else 'DOWN (the kit starts it: health, the OS timer tick, each -AutoFix sweep)')
         return 0 if url else 1
+    if verb == 'stop':
+        ok = stop()
+        print('stopped' if ok else 'DOWN: nothing to stop')
+        return 0 if ok else 1
     if verb == 'run':
         lock = server_lock()   # two starts at once (health, the OS timer): the second one ends here
         if lock is None or server_url():

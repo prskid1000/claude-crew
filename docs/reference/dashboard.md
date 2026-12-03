@@ -97,7 +97,7 @@ hidden; tone-coloured text is mixed toward the foreground (WCAG AA in both theme
 ## Local server
 `skills/bossy/kitbag_serve.py` (dec-dashboard-2/-3): Python stdlib, 127.0.0.1 only, one per machine (a lock file), always up on
 one fixed port, `dashboard.port` (default 47831; a taken port: `serve status` says DOWN, set another). The kit keeps it up (owner
-2026-12-03: no idle stop, no stop setting): SessionStart `health`, the OS timer tick and each `supervise -AutoFix` start it when
+2026-12-03: no idle stop of its own; only `tick.py` stops it via `serve stop`, when nothing is live): SessionStart `health`, the OS timer tick and each `supervise -AutoFix` start it when
 down (`Start-KitDashServer`, `kitbag.py serve ensure`); it restarts itself when its code (`skills/bossy/kitbag*.py`) or
 `dashboard.port` changes; by hand: `bossy.ps1 serve [status]`. Kit links use its URL.
 Access: peer 127.0.0.1, Host `127.0.0.1:<port>` or `localhost:<port>`, an Origin of that origin; a changing POST carries the
