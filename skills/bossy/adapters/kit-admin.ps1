@@ -9,7 +9,7 @@ kit-admin.ps1: kitty's tools in bossy.ps1, dot-sourced by bossy.ps1 (adapters/):
   setup [-BrowserPolicy [-Undo] [-Clean]]: browsers.chromePolicies -> HKCU policies; model folders left in test profiles (Get-KitSetupLinesBrowser)
 Learn record, -Read and -Show stay in core.
 Sections: L16 learn · L173 health · L182 mirrors · L214 org layer · L292 browser policy · L336 impact gate · L388 prepush ·
-  L460 land · L509 weekly tests · L559 state lint · L568 precommit
+  L460 land · L519 weekly tests · L569 state lint · L578 precommit
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / -Bump or -Fixed matched not exactly one lesson · 2 usage · 3 land take: queued.
 #>
 #Requires -Version 7
@@ -460,6 +460,16 @@ exit 0
 # ---- land: one kit/* branch at a time rebases, tests and pushes main (2026-12-03: 6 parallel pushes each voided the others'
 # green runs). A lock entry with a board session (locks file, lib.ps1 Get-KitLockState): FIFO, the lease grace drops a dead one.
 $script:KitLandLock = 'kit-land'
+# a land holder in a long foreground kit-tests run writes no transcript (2026-12-03: it lost its turn past beat + grace): a live
+# kit-tests.ps1 of its worktree (its kit-tests-src-<pid> snapshot) keeps the turn and restarts the grace clock (lib.ps1 Test-KitLockHolder)
+function Test-KitDirTestsRunning([string]$Dir, $H) {
+  if (-not $Dir -or -not (Test-Path -LiteralPath $Dir)) { return $false }
+  $tr = Join-Path (Join-Path $Dir $script:KitPathMap.runtimeDir) $script:KitPathMap.runtime.tmp.TrimEnd('/')
+  $on = [bool]@(Get-ChildItem -LiteralPath $tr -Directory -Filter 'kit-tests-src-*' -ErrorAction SilentlyContinue | Where-Object { $sd = $_; $sd.Name -match '-(\d+)$' -and
+    @(Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^pwsh' -and $_.StartTime -le $sd.CreationTime.AddSeconds(5) }).Count }).Count   # a reused pid started later
+  if ($on -and $H) { Set-KitProp $H seen (Get-KitStamp stored (Get-Date)); if ($null -ne $H.graceLeft) { Set-KitProp $H graceLeft $null; Set-KitProp $H graceMin $null } }
+  $on
+}
 function Get-KitLandLine($St) { @(@($St.held[$script:KitLandLock]) + @($St.waiting | Where-Object { $_.lock -eq $script:KitLandLock } | Sort-Object { [datetime]$_.at }) | Where-Object { $_ }) }
 # take | release | sweep (supervise: saves the grace clock, passes a dead holder's turn on) under the lock; the head of the line holds it
 function Update-KitLand([string]$Action, [string]$Agent = '', [string]$Session = '', [string]$Branch = '', [string]$Dir = '') {
