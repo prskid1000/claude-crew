@@ -13,7 +13,7 @@ description: "Load when: you are the main session routed here: launching or supe
 | File | Read / run at |
 |---|---|
 | `<kit>/LESSONS.md` | step 0: `bossy.ps1 learn -Read -Skill bossy` |
-| `bossy.ps1`, `ctx_hook.mjs` | every event row; hooks: SessionStart `health`, SendMessage `guard-sendmessage`, PostToolUse (.mjs), git `prepush` / `precommit` (`.githooks`) |
+| `bossy.ps1`, `tick.py`, `ctx_hook.mjs` | every event row; hooks: SessionStart `health`, SendMessage `guard-sendmessage`, PostToolUse (.mjs), git `prepush` / `precommit` (`.githooks`) |
 | `STATE.md` | a script's state file changes; an agent needs a task's doc / comment / MR / env-run links |
 | `params.registry.json`, `steps.registry.json`, `settings.desc.json` | a tunable (`param show`), step or its description changes |
 | `adapters/*.ps1` | dot-sourced by bossy.ps1 |
