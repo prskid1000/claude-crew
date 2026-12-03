@@ -1140,7 +1140,7 @@ function Deny($why) {
     Write-KitLog guard deny @{ session = "$($in.session_id)"; agentId = "$($in.agent_id)"; tool = "$($in.tool_name)"; why = $why; cmd = $one }
     # the same call denied a 3rd time by one agent: a STOP line naming the allowed tool (tidy-12: 919 repeats in one session)
     try { $rf = Join-Path (Get-KitPath cache -Create) 'guard-repeats.txt'; $rk = "$($in.session_id)/$($in.agent_id)"
-      $rh = Hash12 "$why`n$raw"
+      $rh = (Get-KitHash "$why`n$raw" MD5).Substring(0, 12)   # Hash12 lives inside the gate verb
       $rOld = @(Get-Content -LiteralPath $rf -ErrorAction SilentlyContinue); $rMine = @($rOld | Where-Object { $_.StartsWith("$rk ") })[-1]
       $rN = if ($rMine -and ($rMine -split ' ')[1] -eq $rh) { 1 + [int]($rMine -split ' ')[2] } else { 1 }
       @(@($rOld | Where-Object { -not $_.StartsWith("$rk ") }) | Select-Object -Last 200) + "$rk $rh $rN" | Set-Content -LiteralPath $rf
