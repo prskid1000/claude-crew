@@ -8,8 +8,8 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L15 builds · L59 supervise · L394 shells · L581 page · L1135 release · L1183 lines · L1210 cleanup · L1279 launch ·
-  L1331 pause · L1476 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L15 builds · L59 supervise · L395 shells · L582 page · L1136 release · L1185 lines · L1212 cleanup · L1281 launch ·
+  L1333 pause · L1478 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -242,7 +242,8 @@ function Get-KitSuperviseGuardResources([switch]$AutoFix) {
   foreach ($sl in @(Read-KitJsonFiles (Get-KitPath wt-slots) | Where-Object { $_.slot })) { $rows.Add([pscustomobject]@{ name = "slot $($sl.slot)"; by = $(if ($sl.parked) { "parked: $($sl.branch)" } else { "$($sl.agent) ($($sl.branch))" }); gb = 0 }) }   # one naming scheme: <pool>·<bird>
   foreach ($ev in @($script:KitEnvStatus | Where-Object { $_.env })) { $hs = @($ev.leases | Where-Object { $_.agent } | ForEach-Object agent); if ($hs.Count) { $rows.Add([pscustomobject]@{ name = "env $(Get-KitPoolLabel env $ev.env)"; by = $hs -join ', '; gb = 0 }) } }
   foreach ($t in @($builds | Where-Object { $_.kind -ne 'emulator' })) { $p = $byId[[int]$t.pid]; $rows.Add([pscustomobject]@{ name = "build $(Split-Path "$($t.dir)" -Leaf) $($t.kind)"; by = $t.owner; gb = $(if ($p) { [math]::Max((& $tree $p), 0.1) } else { [double]$t.need }); pid = [int]$t.pid }) }
-  $lks = Get-KitLockState   # repos[].exclusiveTests locks: holder + waiters (their RAM: the build rows)
+  if ((Get-Command Update-KitLand -ErrorAction SilentlyContinue) -and @(Get-KitLandLine (Get-KitLockState)).Count) { $null = Update-KitLand sweep }   # saves the grace clock, passes a dead holder's turn on
+  $lks = Get-KitLockState   # repos[].exclusiveTests locks, the kit landing queue: holder + waiters (their RAM: the build rows)
   foreach ($k in @($lks.held.Keys)) { $h = $lks.held[$k]; $wn = @($lks.waiting | Where-Object { $_.lock -eq $k }); $rows.Add([pscustomobject]@{ name = "lock $k"; by = "$($h.holder) since $(([datetime]$h.at).ToString('HH:mm'))$(if ($wn.Count) { "; waiting: $(@($wn | ForEach-Object { $_.holder }) -join ', ')" })"; gb = 0 }) }
   foreach ($r in $rows) { if ($graceRows.ContainsKey($r.name)) { $r.by = "$($r.by) (grace $($graceRows[$r.name]) min)" }; $r }
   foreach ($x in @(Read-KitLog leases $now | Where-Object { $_.event -eq 'reclaim' -and $_.kind -in 'env', 'tab' })) { & $flag 'INFO' "auto-fixed: reclaimed $($x.kind) $($x.name) of $($x.agent) ($($x.reason))" 'Nothing to do.' }   # the env and tab sweeps above log, not print
@@ -315,7 +316,7 @@ function Get-KitStatusWaitResources {
   foreach ($t in @(Get-ChildItem (Join-Path (Get-KitGateLedger) 'queue') -Filter '*.json' -ErrorAction SilentlyContinue | ForEach-Object { try { Get-Content $_.FullName -Raw | ConvertFrom-Json } catch {} } | Where-Object { $_.owner -and (Test-KitPid $_.pid $_.start) })) {
     [pscustomobject]@{ agent = $t.owner; why = "build gate: RAM for $($t.kind)"; at = $t.since; next = 'the gate starts it when RAM frees' }
   }
-  foreach ($w in @((Get-KitLockState).waiting)) { [pscustomobject]@{ agent = $w.holder; why = "test lock $($w.lock)"; at = $w.at; next = 'crafty.ps1 check takes it when its holder ends' } }
+  foreach ($w in @((Get-KitLockState).waiting)) { [pscustomobject]@{ agent = $w.holder; why = "$(if ($w.session) { 'landing queue' } else { 'test lock' }) $($w.lock)"; at = $w.at; next = $(if ($w.session) { 'bossy.ps1 land: its turn comes as a board msg LAND HELD' } else { 'crafty.ps1 check takes it when its holder ends' }) } }
   foreach ($f in @(Get-ChildItem (Join-Path (Get-KitPath phones) 'wait') -Filter '*.json' -ErrorAction SilentlyContinue | Where-Object { ((Get-Date) - $_.LastWriteTime).TotalMinutes -lt (Get-KitParam 'phone.waitFreshMinutes') })) {
     $w = try { Get-Content $f.FullName -Raw | ConvertFrom-Json } catch { continue }; [pscustomobject]@{ agent = $w.agent; why = "phone lane$(if ($w.lane) { " $($w.lane)" })$(if ($w.cap) { " (cap $($w.cap))" })"; at = $f.LastWriteTime; next = 'phoney.ps1 acquire hands it a lane' }
   }
@@ -1165,6 +1166,7 @@ function Invoke-KitReleaseAgent([string[]]$Agent, [string]$Reason = 'agent finis
       # a QA seat ('test:T1@<run>'; 2026-12-02: two outlived their run under the coordinator's live process): pokey releases it
       if (@(Read-KitJsonFiles (Join-Path (Get-KitPath qa-seats) 'seats') | Where-Object agent -eq $a).Count) { "$a seat: $(& $sub $KitCmd.qa 'seat', 'release', '-Agent', $a)"; $n++ }
       foreach ($x in @(Stop-KitAgentBuilds $a $Reason)) { $x; $n++ }
+      if ((Get-Command Update-KitLand -ErrorAction SilentlyContinue) -and @(Use-KitMainRoot { Get-KitLandLine (Get-KitLockState) } | Where-Object { $_.agent -eq $a -and (-not $Session -or $_.session -eq $Session) }).Count) { $null = Update-KitLand release $a $Session; "$a land: left the kit landing queue"; $n++ }
       if (@($tabs | Where-Object agent -eq $a).Count -and (Test-Path (Join-Path $KitConf.Kit 'skills/pokey/node_modules/puppeteer-core'))) {
         $r = Invoke-KitExe 'node' @('--input-type=module', '-e', "const m = await import('$([Uri]::new((Join-Path $KitConf.Kit 'skills/pokey/browser.mjs')).AbsoluteUri)'); console.log(await m.sweepAll('$($a -replace "'", '')'))") 120
         "$a tabs: $("$($r.out)".Trim()) closed"; $n++; $swept = $true

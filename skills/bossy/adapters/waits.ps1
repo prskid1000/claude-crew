@@ -8,10 +8,10 @@ Usage: dot-sourced by bossy.ps1; supervise runs its hook Get-KitSuperviseFlagsWa
 Exit codes: none (functions only).
 Sections: L11 waits
 #>
-# ---- waits: test lock and phone waits at least $CapMin old -> { agent; why; min; holder; next }; QA packages past their learned time
+# ---- waits: test lock (not the landing queue: its waiters keep working) and phone waits at least $CapMin old -> { agent; why; min; holder; next }; QA packages past their learned time
 function Get-KitWaitsOverCap([datetime]$Now, [double]$CapMin) {
   $st = Get-KitLockState; $phones = @(Read-KitJsonFiles (Get-KitPath phones) | Where-Object { $_.lane -and $_.agent -and $_.agent -ne '__stopping__' })
-  foreach ($w in @($st.waiting)) { $m = [int]($Now - [datetime]$w.at).TotalMinutes
+  foreach ($w in @($st.waiting | Where-Object { -not $_.session })) { $m = [int]($Now - [datetime]$w.at).TotalMinutes
     if ($m -ge $CapMin) { [pscustomobject]@{ agent = $w.holder; why = "test lock $($w.lock)"; min = $m; holder = "$($st.held[$w.lock].holder)"; next = 'crafty.ps1 check takes it when its holder ends' } } }
   foreach ($f in @(Get-ChildItem (Join-Path (Get-KitPath phones) 'wait') -Filter '*.json' -ErrorAction SilentlyContinue | Where-Object { ($Now - $_.LastWriteTime).TotalMinutes -lt (Get-KitParam 'phone.waitFreshMinutes') })) {
     $w = try { Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json } catch { continue }; if (-not $w.since) { continue }; $m = [int]($Now - [datetime]$w.since).TotalMinutes

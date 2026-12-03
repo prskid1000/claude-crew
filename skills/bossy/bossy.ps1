@@ -31,7 +31,7 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   audit [-Run <run | wf id>] [-Agent] [-Task] [-Since 2h|3d|<time>] [-Last N] [-All] [-Json]   one timeline: kitlog + journal + board
   deploy plan|request|record|intest|schedule|watch ... · decide ask|list|answer|wait|watch|record|check|publish|rules ...   deploy batch; decision pauses; a person's gate word; a task's Decisions checklist; standing rules
   debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Why] [-Owner] | brief -File -Side A|B|revy -Round <n> | ask -File   a written debate (1 per run), its table + decide ask
-  heartbeat [install|uninstall|status|tick] · health · setup [-Exclude] [-WriteLocal] [-Allow] [-BrowserPolicy [-Undo|-Clean]] · guard-sendmessage · prepush · precommit   hooks
+  heartbeat [install|uninstall|status|tick] · health · setup [-Exclude] [-WriteLocal] [-Allow] [-BrowserPolicy [-Undo|-Clean]] · guard-sendmessage · prepush · precommit · land   hooks
   setup -Check [-Layer n] [-Quick] | -Size [-Apply] [-Preset] | -Services [-Apply] | -FromTemplate <file> | -Onboard -Template <file>   machine audit, sizing, services, config (SETUP.md)
   backup-local -Out <file> | restore-local -In <file>   local files + .state in one encrypted zip (usage: adapters/setup-check.ps1 header)
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
@@ -2094,8 +2094,7 @@ foreach ($k in $want.Keys) {
 Say 'kit ready.'
 }
 
-# SessionStart hooks: one warning line, detail in the hook log
-# a failed health still hands the main session its router (ROUTER.md)
+# SessionStart hooks: one warning line; a failed health still hands over ROUTER.md
 function Write-KitHookError([string]$Verb, $Err) { $hm = "kit: $Verb failed ($($Err.Exception.Message)); see bossy.ps1 audit -Since 1h"; $rf = if ($KitConf.Kit) { Join-Path $KitConf.Kit 'ROUTER.md' }
   if ($Verb -eq 'health' -and $rf -and (Test-Path -LiteralPath $rf) -and (Get-Command Format-KitSessionStart -ErrorAction SilentlyContinue)) { Format-KitSessionStart $hm $null ([IO.File]::ReadAllText($rf).Trim()) } else { $hm }; exit 0 }
 if ($MyInvocation.InvocationName -ne '.') {  # dot-sourced (tests): functions only
@@ -2140,6 +2139,7 @@ if ($MyInvocation.InvocationName -ne '.') {  # dot-sourced (tests): functions on
     'restore-local' { Invoke-KitVerb Invoke-KitRestoreLocal $__rest }
     'guard-sendmessage' { Invoke-KitVerb Invoke-GuardSendMessage $__rest }
     'prepush' { Invoke-KitVerb Invoke-PrePush $__rest }
+    'land' { Invoke-KitVerb Invoke-Land $__rest }
     'precommit' { Invoke-KitVerb Invoke-PreCommit $__rest }
     default { (Get-Content $PSCommandPath -Raw) -replace '(?s)^\s*<#\s*(.*?)#>.*$', '$1'; exit 2 }
   }

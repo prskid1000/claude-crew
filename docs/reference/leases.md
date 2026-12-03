@@ -17,6 +17,10 @@ slots; only owner holds (`envy.ps1 up -Owner`, phone `manual`) keep minutes, wit
 - **Test locks** (`repos[].exclusiveTests` `[{dir, match, lock}]`, `lib.ps1` `Use-KitLock`): a `check -Step test` under `dir`
   whose test names or sources match `match` (no names: all) holds `lock`; others queue up to the learned `gate.waitMinutes`
   (context `lock:<name>`), then exit 3; an ended holder is dropped; supervise RAM rows show `lock <name>`.
+- **Landing queue** (`bossy.ps1 land`, lock `kit-land`, held by a board session): one `kit/*` branch at a time rebases, runs
+  `kit-tests.ps1` and pushes main. `land take` -> HELD (exit 0) or QUEUED #n (exit 3: keep working, no rebase or tests);
+  `land release` (or `board leave`) passes it to the next in line with a board msg `LAND HELD`; a dead holder: the grace rule
+  above (supervise sweeps). Pre-push blocks a `kit/*` push to main while another branch is first in line.
 
 ## End, activity and log
 - **End:** an agent ends with `bossy.ps1 release -Agent <id>` (every lease of that id: lane + its emulator, env and its layers,

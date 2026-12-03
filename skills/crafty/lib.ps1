@@ -1,8 +1,8 @@
 <#
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
-Sections: L12 paths · L97 state · L178 config · L309 OS · L517 leases · L968 status · L1164 tracker · L1501 prior ·
-  L1520 ask bugs · L1727 git-host · L1932 kitlog · L2044 params · L2350 entry-scripts
+Sections: L12 paths · L97 state · L178 config · L309 OS · L517 leases · L969 status · L1165 tracker · L1502 prior ·
+  L1521 ask bugs · L1728 git-host · L1933 kitlog · L2045 params · L2351 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -31,7 +31,7 @@ function Set-KitMember($InputObject, [string]$Name, $Value) {   # = $InputObject
 function Get-KitFnv([string]$s) { [uint64]$h = 2166136261; foreach ($c in $s.ToCharArray()) { $h = (($h -bxor [uint64][int]$c) * 16777619) % 4294967296 }; ([uint32]$h).ToString('x8') }
 function Get-KitHash([string]$Text, [ValidateSet('MD5', 'SHA1', 'SHA256')][string]$Algorithm = 'SHA256') { & (Join-Path $script:KitLibDir 'flagged.ps1') hash -Text $Text -Algorithm $Algorithm }   # upper hex of the UTF-8 bytes
 $script:KitLibDir = $PSScriptRoot
-# a relative CLAUDE_RUNTIME is kit-relative; one starting with the kit's folder name: workspace-relative
+# relative CLAUDE_RUNTIME: to the kit; starting with the kit's folder name: to the workspace
 function Get-KitRuntime { $rt = if ($env:CLAUDE_RUNTIME) { if ([IO.Path]::IsPathRooted($env:CLAUDE_RUNTIME) -or -not $script:KitRoot) { $env:CLAUDE_RUNTIME } elseif (($env:CLAUDE_RUNTIME -split '[\\/]')[0] -eq (Split-Path $script:KitRoot -Leaf)) { Join-Path (Split-Path $script:KitRoot) $env:CLAUDE_RUNTIME } else { Join-Path $script:KitRoot $env:CLAUDE_RUNTIME } } elseif ($script:KitRoot -and $script:KitRoot -notin '/', '\') { Join-Path $script:KitRoot $script:KitPathMap.runtimeDir }; if (-not $rt -or $rt -in '/', '\') { throw "Get-KitRuntime: bad runtime '$rt'" }; $rt }
 function Get-KitPath([Parameter(Mandatory)][string]$Name, [switch]$Create) {
   $m = $script:KitPathMap
@@ -403,7 +403,7 @@ function ConvertFrom-PsElapsed([string]$e) {
   $s = 0; foreach ($x in $e -split ':') { $s = $s * 60 + [int]$x }
   (Get-Date).AddSeconds(-($s + 86400 * $d))
 }
-# Windows TCP rows (v4 + v6) from netstat -ano: the NetTCPIP cdxml cmdlets get logged (event 4104) in every process
+# Windows TCP rows (v4 + v6), netstat -ano: NetTCPIP cmdlets get logged (event 4104)
 function Get-KitTcpRows {
   @(foreach ($l in @(netstat -ano 2>$null)) { $f = "$l".Trim() -split '\s+'
     if ($f.Count -eq 5 -and $f[0] -eq 'TCP' -and $f[4] -match '^\d+$' -and $f[2] -match '^\[?(.*?)\]?:(\d+)$') {
@@ -611,7 +611,7 @@ function Invoke-KitLeaseReason([string]$Reason, [scriptblock]$Body) { $o = $env:
 # "<kind>|<name>" -> its newest release / reclaim line (status "last used")
 function Get-KitLeaseLast {
   $m = @{}; $lf = Get-KitLogFile leases; $fi = Get-Item -LiteralPath $lf -ErrorAction SilentlyContinue; $sig = "$lf|$($fi.Length)|$($fi.LastWriteTimeUtc.Ticks)"
-  if ($script:KitLeaseLast -and $script:KitLeaseLast.sig -eq $sig) { return $script:KitLeaseLast.m }   # one parse per log change (envy status: per env, 0.2 s each)
+  if ($script:KitLeaseLast -and $script:KitLeaseLast.sig -eq $sig) { return $script:KitLeaseLast.m }   # one parse per log change
   $script:KitLeaseLast = @{ sig = $sig; m = $m }
   if ($fi) { foreach ($x in Get-Content -LiteralPath $lf) { $o = try { $x | ConvertFrom-Json } catch { $null }; if ($o.event -in 'release', 'reclaim') { $m["$($o.kind)|$($o.name)"] = $o } } }
   $m
@@ -689,10 +689,11 @@ function Remove-KitGpu([int]$ProcessId = $PID, [string]$Holder) {
   $gone = Invoke-KitLocked $f { $st = Get-KitGpuState; $g = @($st.leases | Where-Object { & $mine $_ }); $st.leases = @($st.leases | Where-Object { -not (& $mine $_) }); $st.waiting = @($st.waiting | Where-Object { -not (& $mine $_) }); Save-KitGpuState $f $st; $g }
   foreach ($g in @($gone)) { Write-KitLeaseLog release gpu $g.kind @{ agent = $g.holder; at = $g.at } }
 }
-# machine-wide named locks (repos[].exclusiveTests): FIFO waiters, dead holders dropped
+# machine-wide named locks (repos[].exclusiveTests, land): FIFO waiters, dead holders dropped
 function Get-KitLockFile { Get-KitPath locks -Create }
 # alive: its process, or a build its gate started (a killed check leaves its test process running)
 function Test-KitLockHolder($H) {
+  if (-not $H.pid) { return (-not $script:KitLandSweep -or (Update-KitLease $H)) }
   if (Test-KitPid $H.pid $H.pidStart) { return $true }
   @(Get-ChildItem (Get-KitGateLedger) -Filter '*.json' -ErrorAction SilentlyContinue | ForEach-Object { try { Get-Content $_.FullName -Raw | ConvertFrom-Json } catch {} } | Where-Object { "$($_.gate)" -eq "$($H.pid)" -and (Test-KitPid $_.pid $_.start) }).Count -gt 0
 }
@@ -700,7 +701,7 @@ function Get-KitLockState {
   $s = try { Read-KitText (Get-KitLockFile) | ConvertFrom-Json -AsHashtable } catch { $null }; if ($s -isnot [hashtable]) { $s = @{} }
   $h = if ($s.held -is [hashtable]) { $s.held } else { @{} }
   $script:KitLockDropped = @(foreach ($k in @($h.Keys)) { if (-not (Test-KitLockHolder $h[$k])) { $h[$k]; $h.Remove($k) } })
-  @{ held = $h; waiting = @($s.waiting | Where-Object { $_ -and (Test-KitPid $_.pid $_.pidStart) }) }
+  @{ held = $h; waiting = @($s.waiting | Where-Object { $_ -and (Test-KitLockHolder $_) }) }
 }
 function Save-KitLockState($St) {
   Write-KitAtomic (Get-KitLockFile) ($St | ConvertTo-Json -Depth 5)

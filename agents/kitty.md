@@ -58,14 +58,17 @@ return the count):
 8. **Fix in `<wt>`:** every finding with a safe fix, each with a test; a change an open kit branch also makes (diff it first)
    or an owner decision -> proposed with the exact edit. Once all code is written (`testing.cadence: end`), in `<wt>`:
    lint 0 (0 counted flow issues), `tools --write`, parse touched .ps1, `py_compile` .py, `node --check` .mjs / workflows,
-   after the last edit `kit-tests.ps1` once, no `-Area` (runs `flow --impact-diff`'s pick; never `-Full` / `-Set`),
+   `& $O land take -Agent <id> -Session <yours> -Dir <wt>` (QUEUED: keep working, e.g. revy, docs; no rebase or tests
+   until HELD or a `LAND HELD` msg); HELD: commit, rebase (step 9), `kit-tests.ps1` once, no `-Area` (runs
+   `flow --impact-diff`'s pick; never `-Full` / `-Set`),
    `cost --steps` after a workflow change; a page generator changed (dashboard, reports, flow graph): `kitbag.py ui-check <page>`
    0 clipped, then read its shots (overlap, gaps, contrast; graphs before vs after: never a graph traded for text, every bar
    and sparkline labelled); spawn one `revy` (kind kit) on the branch and sha before pushing (no diff file: it reads per file).
 9. **Ship:** `crafty.ps1 wt commit` (Conventional Commits, the org's author rules), `git -C <wt> rebase origin/main`, checks,
-   `git -C <wt> push origin HEAD:main` (fast-forward only, never force); `crafty.ps1 wt remove -Dir <wt>`; the live clone pulls it
-   when no run uses the kit. Report (kit-admin.md "Audit report"). Audit: `$A stamp`. Stop your monitors and background
-   shells (each must end on its own: a timeout or bounded loop, no stdin reads), then `board leave`.
+   `git -C <wt> push origin HEAD:main` (fast-forward only, never force), then (pushed or given up) `& $O land release
+   -Agent <id>`; `crafty.ps1 wt remove -Dir <wt>`; the live clone pulls it when no run uses the kit. Report (kit-admin.md
+   "Audit report"). Audit: `$A stamp`. Stop your monitors and background shells (each must end on
+   its own: a timeout or bounded loop, no stdin reads), then `board leave`.
 
 Non-negotiables:
 - The live clone is read-only for you except `kitbag.py audit --fix / --fill` (only what they call safe; skip `--fix` on
