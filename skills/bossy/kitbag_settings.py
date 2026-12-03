@@ -27,7 +27,7 @@ Access) or the Downloads folder (supervise.downloadsDir; no API), the fallback; 
 the owner's click (via ui), deletes the file and keeps a status per key (.state edits.json, with the key); a bad file moves to
 settings-inbox/rejected with a WATCH.
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L36 catalog · L319 rows · L457 check · L517 write · L655 edits
+Sections: L36 catalog · L325 rows · L463 check · L523 write · L661 edits
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -64,6 +64,11 @@ def _placeholder(v):
         ks = [k for k in v if not k.startswith('_')]
         return bool(ks) and all(_placeholder(k) for k in ks)
     return isinstance(v, list) and bool(v) and all(_placeholder(x) for x in v)
+
+
+def _sample(ex, key, v):
+    """A value kit.example.json only illustrates (a placeholder, or a key under its _examples list): shown as 'example', never a default."""
+    return _placeholder(v) or any(key == e or key.startswith(e + '.') for e in ex.get('_examples') or [])
 
 
 def _base(v):
@@ -133,7 +138,8 @@ def catalog(kit=None):
                 v = {x: y for x, y in v.items() if not x.startswith('_')} if isinstance(v, dict) else v
                 doc = config_doc(key, docs, rd)
                 pdf = out[key]['default'] if key in out and out[key]['origin'] == 'param' else None   # a sample map over a param: the param's default is what code reads (qa.seatGB 1.5, not null)
-                out[key] = {'key': key, 'origin': 'config', 'base': _base(v), 'default': pdf if _placeholder(v) else v, 'example': v if _placeholder(v) else None,
+                smp = _sample(ex, key, v)
+                out[key] = {'key': key, 'origin': 'config', 'base': _base(v), 'default': pdf if smp else v, 'example': v if smp else None,
                             'modes': None, 'min': None, 'max': None, 'unit': '', 'doc': doc, 'group': key.split('.')[0], 'class': 'a',
                             'entry': {}, 'needs': [], 'reads': [], 'desc': (out.get(key) or {}).get('desc') or doc or pdesc.get(key, ''),
                             **{x: out[key][x] for x in ('spec', 'learned') if x in (out.get(key) or {})}}   # a map over a param keeps its learning
@@ -309,7 +315,7 @@ def candidates(kit=None):
     dup = {}
     for key in set(params) | set(steps):
         srcs = [(n, d) for n, d in (('params', _num(param_spec(params[key]).get('default')) if key in params else None),
-                                     ('steps', steps.get(key, {}).get('default')), ('kit.example.json', None if _placeholder(cfg_at(ex, key)) else cfg_at(ex, key))) if d is not None]
+                                     ('steps', steps.get(key, {}).get('default')), ('kit.example.json', None if _sample(ex, key, cfg_at(ex, key)) else cfg_at(ex, key))) if d is not None]
         if len(srcs) > 1:
             dup[key] = srcs
     _CAND[kit] = (dead, dup)
@@ -884,7 +890,8 @@ def explain_text(key, kind=None, repos=()):
     if key not in steps_registry():
         r = settings_explain(key, KIT_DIR)
         return '\n'.join([f"{key}: {json.dumps(r['value'])} from {r['winner']}" + (f" (org lock: {r['locked']})" if r['locked'] else '')] +
-                         [f"  {x['layer']}: {'-' if x['value'] is None else json.dumps(x['value'])}" for x in r['layers']])
+                         [f"  {x['layer']}: {'-' if x['value'] is None else json.dumps(x['value'])}" for x in r['layers']] +
+                         ([f"  example (kit.example.json, not a default): {json.dumps(r['example'])}"] if r.get('example') is not None else []))
     r = resolve(key, kind, repos)
     return '\n'.join([f'{key} (class {r["class"]}): {json.dumps(r["value"])} from {r["source"]}', f'  default: {json.dumps(steps_registry()[key].get("default"))}'] +
                      [f'  {n}: {json.dumps(v)}' for n, v in r['trace']] + ([f'  off means: {r["replacement"]}'] if r['replacement'] else []))

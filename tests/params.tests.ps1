@@ -313,8 +313,8 @@ cs = [c(base='modes', modes=['on', 'off']), c(base='modes', modes=['a', 'b', 'c'
       c(base='boolean', default=True), c(base='list', default=[1, 2])]
 print('ctl:' + ','.join(st.control_of(x, fr, 'path') for x in cs))
 bad = st.facets_of(c(key='zz.unknown'), fr); print('facet:' + '|'.join(bad))
-cat = st.catalog(k); print('dup:' + '|'.join(map(str, (len(st.candidates(k)[1]), st._placeholder({'<t>': 2}), 'idle' in cat, cat['qa.seatGB']['default'], cat['idle.graceMinutes']['default'], kb.settings_explain('idle.graceMinutes', k)['value'], kb.settings_explain('deploy.minIntervalHours', k)['value']))))
-rs = [{'key': 'q1', 'doc': 'qa thing', 'value': 1, 'audience': 'qa', 'kind': 'step', 'class': 'a', 'layers': ['personal', 'byKind'], 'state': ['changed']},
+cat = st.catalog(k); print('dup:' + '|'.join(map(str, (len(st.candidates(k)[1]), st._placeholder({'<t>': 2}), 'idle' in cat, cat['qa.seatGB']['default'], cat['idle.graceMinutes']['default'], kb.settings_explain('idle.graceMinutes', k)['value'], kb.settings_explain('deploy.minIntervalHours', k)['value'], cat['gitHost']['default'], kb.settings_explain('gitHost', k)['example']))))
+rs =[{'key': 'q1', 'doc': 'qa thing', 'value': 1, 'audience': 'qa', 'kind': 'step', 'class': 'a', 'layers': ['personal', 'byKind'], 'state': ['changed']},
       {'key': 'd1', 'doc': '', 'value': 2, 'audience': 'dev', 'kind': 'step', 'class': 'b', 'layers': ['default'], 'state': []}]
 w = [{'audience': ['qa', 'dev']}, {'audience': ['qa', 'dev'], 'class': ['b']}, {'layer': ['byKind']}, {'q': ['qa thing']}, {'state': ['week']}]
 print('match:' + ','.join(''.join(r['key'] for r in rs if st.match(r, x)) for x in w))
@@ -327,11 +327,11 @@ print('open:' + str(st.cmd_settings(['open'])) + '|' + str(hasattr(st, 'serve'))
 $spOut = @(& $py -X utf8 $spPy $k 2>&1 | ForEach-Object { "$_" })
 Expect "settings catalog: every key has facets (STEP-META 0); a control per type; an unmatched key has no audience ($($spOut -match '^(meta|ctl|facet):' -join ' / '))" (
   $spOut -contains 'meta:0' -and $spOut -contains 'ctl:toggle,segmented,dropdown,slider,duration,port,number,map,order,chips,json,url,template,path,text,toggle,range' -and $spOut -contains 'facet:|policy')
-Expect "settings: one default per key (a sample map keeps the registry's 1.5), a docs-only example object is no key; explain shows the learned 4.6 ($($spOut -match '^dup:'))" ($spOut -contains 'dup:0|True|False|1.5|10|4.6|4')
+Expect "settings: one default per key (sample map: registry 1.5; _examples: none; docs-only example: no key); explain: learned 4.6 ($($spOut -match '^dup:'))" ($spOut -contains 'dup:0|True|False|1.5|10|4.6|4|None|gitlab.com')
 Expect "settings catalog: AND across facets, OR within; layer = any layer setting it; default layer personal, machine for a machine key or where it lives ($($spOut -match '^(match|layer|pers):' -join ' / '))" (
   $spOut -contains 'match:q1d1,d1,q1,q1,' -and $spOut -contains 'layer:personal|machine|machine' -and $spOut -contains 'pers:0|always')
 Expect "settings set refuses class c, a secret, a bad port, a wrong type, org without an org clone, a param outside floor..ceil; explain hides a secret; remotes compare across URL forms ($($spOut -match '^(refuse|hide):' -join ' / '))" ($spOut -contains 'refuse:1|1|1|1|1|1' -and $spOut -contains 'hide:False|True')
-Expect "settings open: one line pointing to the dashboard (the server's URL when up, else how to start it), exit 0 ($($spOut -match '^open:'))" ($spOut -contains 'open:0|False')
+Expect "settings open: one dashboard line (URL if up, else how to start), exit 0 ($($spOut -match '^open:'))" ($spOut -contains 'open:0|False')
 Expect "steps: PowerShell and Python resolvers pass every vector (failed: $($stepPs -join ', ') / $($stepPy -match '^vec:'))" (-not $stepPs.Count -and $stepPy -contains 'vec:')
 Expect "steps lint: an unregistered read, a registered key no reader names ($($stepPy -match '^lint:'))" ($stepPy -contains 'lint:STEP-UNREAD skills/bossy/steps.registry.json|STEP-UNREG a.ps1:1')
 # settings edits (owner 2026-12-01, no server): the page token, a signed edits file written by the page's own JS (File System Access inbox

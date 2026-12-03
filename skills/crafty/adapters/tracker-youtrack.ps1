@@ -29,6 +29,7 @@ $__trYtFields = 'idReadable,summary,description,project(shortName),parent(issues
 function __TrYtProject([string]$Short) { $p = @(__TrYt 'GET' 'admin/projects?fields=id,shortName&$top=500' $null | Where-Object { $_.shortName -eq $Short })[0]; if (-not $p -and -not $__trDry) { throw "tracker (youtrack): no project '$Short' (tracker.list = a project short name)" }; $p }
 # ---- tracker: the youtrack verbs
 Register-KitAdapter 'tracker' 'youtrack' @{
+  'caps' = @{ linkMarkers = $true }   # owner 2026-12-03: hidden HTML comments in YouTrack Markdown were never proven live; the zero-width link is (lib.ps1 ConvertTo-KitTrackerMarkers)
   'url' = { param($a) "$(__TrBase YOUTRACK_URL)/issue/$($a.id)" }
   'view' = { param($a)
     $i = __TrYt 'GET' "issues/$($a.id)?fields=$__trYtFields" $null; if (-not $i.idReadable) { return }

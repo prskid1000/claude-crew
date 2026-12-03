@@ -62,6 +62,10 @@ Expect "kit-admin: CAPS migrations reads repos[].migrations.tool ($(($cpRepoOnly
 $null = New-Item -ItemType Directory -Force (Join-Path $kc 'org'); Set-JsonFile (Join-Path $kc 'org/kit.org.json') @{ devices = @{ type = 'android' }; orgTerms = @('Acmeorg') }
 $env:KIT_ORG_DIR = Join-Path $kc 'org'; $cpOrg = & $py -X utf8 $KT audit config --kit $kc 2>&1 | Out-String; Remove-Item Env:KIT_ORG_DIR; Remove-Item -Recurse -Force (Join-Path $kc 'org'); $null = & $py -X utf8 $KT audit config --kit $kc --ack-caps 2>&1
 Expect "kit-admin: audit config resolves the org layer ($(($cpOrg -split "`n" -match 'CAPS|orgTerms') -join ' '))" ($cpOrg -match 'INFO CAPS .*phones=android' -and $cpOrg -notmatch 'CAPS-LOST' -and $cpOrg -notmatch 'CONFIG-NEED.+orgTerms')
+# a lane entry <base>-<bird> takes its lane's URLs and the base's logins (pokey.ps1 Resolve-PokeyTarget): no false CONFIG-NEED (2026-12-03)
+$tgF = Join-Path $kc 'skills/pokey/targets.local.json'; Set-JsonFile $tgF @{ targets = @{ 'loc-shop' = @{ web = 'http://localhost:1'; users = @{ a = @('a', 'b') } }; 'loc-shop-osprey' = @{}; 'lone' = @{} } }
+$tgOut = & $py -X utf8 $KT audit config --kit $kc 2>&1 | Out-String; Remove-Item $tgF
+Expect "kit-admin: a local lane target entry needs no URL or login of its own; a lone entry does ($(($tgOut -split "`n" -match 'targets\.') -join ' '))" ($tgOut -notmatch 'loc-shop-osprey' -and $tgOut -match 'CONFIG-NEED targets\.local\.json targets\.lone:')
 Set-JsonFile (Join-Path $kc 'skills/crafty/kit.local.json') @{ tracker = @{ type = 'zzt' }; repos = @(@{ name = 'pycode'; deploys = @(@{ target = 'pyx-staging' }) }); deploy = @{ triggers = @{ pyx = 'auto'; pycode = 'auto'; ghost = 'auto' } } }
 $ctr = @((& $py -X utf8 $KT audit config --kit $kc 2>&1) -match 'CONFIG-TRIGGER')
 Set-JsonFile (Join-Path $kc 'skills/crafty/kit.local.json') @{ tracker = @{ type = 'zzt' }; repos = @(@{ name = 'web'; linkFromByTarget = @{ 'rel/v2' = @("$root/_deps-web-rel-v2", "$root/_deps-web-rel-v2-shop", "$root/_deps-w-rel") } }) }

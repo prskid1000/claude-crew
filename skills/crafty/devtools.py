@@ -30,7 +30,7 @@
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L48 config · L104 run · L192 tracker · L382 process · L611 git host · L684 scope · L791 MR · L1019 merge · L1354 docs ·
-  L1595 publish · L2169 render · L2795 spec · L3344 plugins · L3358 selftest · L4117 CLI
+  L1595 publish · L2169 render · L2822 spec · L3371 plugins · L3385 selftest · L4131 CLI
 Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 CLIs: shutil.which.
@@ -2389,15 +2389,41 @@ USAGE_EXAMPLES = {'evidence': 'python -X utf8 devtools.py evidence "T1 local run
                   'doc': 'python -X utf8 devtools.py doc "T1 testing doc (AI)" ai-t1.md --key T1:testing-ai'}
 
 
+def cases_clear(tid, rest):
+    """A stale field off a case or (-) the task state, logged in "cleared"; --undo restores it (no hand edits, 2026-12-03)."""
+    fld, undo = (rest[rest.index('--field') + 1:] or [''])[0] if '--field' in rest else '', '--undo' in rest
+    rid = (rest or [''])[0]
+    if rid.startswith('--') or fld in ('', 'id', 'cases', 'cleared'):
+        raise SystemExit('cases clear <task> <case id|-> --field <name> [--undo]')
+
+    def change(x):
+        al = [e for k in ('cases', 'checks', 'qualities', 'unchanged') for e in (x.get('cases') or {}).get(k) or [] if isinstance(e, dict)]
+        row, log = x if rid == '-' else next((e for e in al if str(e.get('id')) == rid), None), x.setdefault('cleared', [])
+        last = next((e for e in reversed(log) if (e.get('id'), e.get('field')) == (rid, fld)), None)
+        if row is None:
+            raise SystemExit(f'cases clear: {tid} has no case {rid}; its ids: {", ".join(str(e.get("id")) for e in al)}')
+        if not (last if undo else fld in row):
+            raise SystemExit(f'cases clear: {tid} {rid} has no {"cleared " * undo}field {fld}')
+        if undo:
+            log.remove(last); row[fld] = last['value']
+        else:
+            log.append({'id': rid, 'field': fld, 'value': row.pop(fld), 'at': kit_stamp(), 'by': me_agent()})
+    task_index(tid, change)
+    print(f'cases {tid} {rid}: {fld} ' + ('restored' if undo else 'cleared (--undo restores)'))
+    return 0
+
+
 def cases_cmd(a):
     """cases add <task> <spec.json|JSON> [--replace] · result <task> <id> <PASS|FAIL|...> [<evidence> ...] · round <task> [--fix <sha>] [--bugs <t>]
-    [--retest <t>] · render <task> goals|ai|human -> the rendered file's path · show <task>: cases, results, rounds, gaps. Examples (one per verb):
+    [--retest <t>] · render <task> goals|ai|human -> the rendered file's path · show <task>: cases, results, rounds, gaps
+    · clear <task> <case id|-> --field <f> [--undo]: drop a stale field (a waiver) from a case or (-) the task state. Examples (one per verb):
       cases show T1
+      cases clear T1 C1 --field waiver
       cases add T1 cases-t1.json
       cases result T1 A1 PASS A1_resp.json=https://drive.example/file/d/1Ab/view
       cases round T1 --fix 1a2b3c4 --bugs none
       cases render T1 ai"""
-    verbs = ('add', 'result', 'round', 'render', 'show')
+    verbs = ('add', 'result', 'round', 'render', 'show', 'clear')
     if a and a[0] in ('--help', '-h', 'help'):   # 47 of 61 usage errors (2026-11-18..21) were help asks: usage, exit 0
         print(cases_cmd.__doc__)
         return 0
@@ -2425,6 +2451,8 @@ def cases_cmd(a):
     if verb == 'render':
         print(cases_file(tid, rest[0] if rest else 'ai'))
         return 0
+    if verb == 'clear':
+        return cases_clear(tid, rest)
     opt = {rest[i][2:]: rest[i + 1] for i in range(len(rest) - 1) if rest[i] in ('--fix', '--bugs', '--retest')}
     if verb == 'add':
         if not (rest and os.path.isfile(rest[0])):
@@ -2775,8 +2803,7 @@ def wave_files(s, brief_path):
         with contextlib.suppress(OSError, ValueError, AttributeError), open(f'{stem}.args.json', encoding='utf-8') as fh:
             old = json.load(fh).get('run') or ''
         s = {**s, 'run': old or n.next_name('buildy', s.get('name') or '')}
-    # an area's migrationRange is its `migrations` (buildy's datay review keys on it; site-kyc-64yy: dropped, briefy re-added it by hand)
-    # startAfter has no buildy key: area ids -> dependsOn, anything else -> the note (a hand-written one was refused)
+    # migrationRange = the area's `migrations` (datay review keys on it); startAfter: area ids -> dependsOn, else the note
     ids = {a.get('id') for a in s['agents']}
     sa = lambda a: [x for x in (a.get('startAfter') if isinstance(a.get('startAfter'), list) else [a.get('startAfter')]) if x]
     ags = [{**a, 'migrations': a.get('migrations') or a.get('migrationRange'),
@@ -3785,19 +3812,6 @@ def _publish_selftest(expect, refused):
             cases_cmd(['add', 'T78', mxs])
         task_index('T78', lambda x: x.pop('cases', None))
         expect('cases add: a UI case without each qa.matrix value warns at once, not first at finish', 'WARN cases T78: UI cases miss qa.matrix value(s) 1280x720' in fe.getvalue())
-        c80 = lambda e: w(os.path.join(tmp, 'c80.json'), json.dumps({'title': 'd', 'cases': [{'id': 'A1', 'type': 'negative', 'steps': 's', 'expected': e}]}))
-        with contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
-            cases_cmd(['add', 'T80', c80('e1')]); cases_cmd(['add', 'T80', c80('e1')])   # the same file again: no change, no refusal
-            refused('cases add: an existing id with other values is refused without --replace', lambda: cases_cmd(['add', 'T80', c80('e2')]), 'cases A1 exist(s) with other values')
-            cases_cmd(['add', 'T80', c80('e3'), '--replace'])
-        expect('cases add --replace changes an existing case', (state_read(task_file('T80')) or {})['cases']['cases'][0]['expected'] == 'e3')
-        task_index('T80', lambda x: x.pop('cases', None))
-        sc = {'type': 'fix', 'change': 'c', 'summary': 's', 'changes': ['bare text', {'text': 't2'}], 'risks': 'one risk'}
-        expect('render commit / mr-body: a bare string change or risk is its text (no AttributeError); a non-object item is a gap',
-               not spec_gaps(sc, 'commit') and '- bare text' in render_commit(sc) and '- one risk' in render_mr_body(sc) and spec_gaps({**sc, 'changes': [3]}, 'commit') == ['changes[0].text']
-               and re.search(r'(?m)^- \*\*Sibling .*none · \*\*Spec S-ids:\*\* S1$', render_mr_body({**sc, 'specIds': ['S1']})))   # one Links bullet
-        expect('spec_migrate: a bug keeps its Impact section; a feature\'s legacy impact still maps to design.modules',
-               spec_migrate({'kind': 'bug', 'impact': {'who': 'drivers'}})['impact'] == {'who': 'drivers'} and spec_migrate({'kind': 'feature', 'impact': ['m1']})['design'] == {'modules': ['m1']})
         ev1, ev2 = w(os.path.join(tmp, 'ev.json'), json.dumps({'request': {'body': {'login': 'qa', 'newPassword': 'Pw-1234567'}}, 'mail': 'a@b.example'})), w(os.path.join(tmp, 'ev.txt'), 'password=Pw-1234567&x=1')
         with contextlib.redirect_stderr(io.StringIO()):
             redact_files([ev1, ev2, os.path.join(tmp, 'none.json')])

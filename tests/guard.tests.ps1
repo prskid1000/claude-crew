@@ -164,6 +164,8 @@ $cases = @(
 @('E', '{LIVE}/skills/crafty/crafty.ps1', $true, $lk),
 @('E', '{LIVE}/{RT}/work/agents/x/x.md', $false, $lk),
 @('E', '{LIVE}/.git/info/exclude', $false, $lk),
+@('E', '{LIVE}/.state/tasks/86x1.json', $true, 'cases clear'), @('B', "sed -i 's/waiver//' {LIVE}/.state/tasks/86x1.json", $true, 'cases clear'),
+@('B', 'echo {} > .state/tasks/86x1.json', $true, 'rule state-edit'), @('B', 'python -X utf8 skills/bossy/kitbag.py shape .state/tasks/86x1.json 2>/dev/null', $false, 'state-edit'),
 @('E', '{LIVE}/../wt/skills/crafty/crafty.ps1', $false, $lk),
 @('P', 'Set-Content {LIVE}/AGENTS.md x', $true, $lk),
 @('B', 'sed -i s/a/b/ {LIVE}/README.md', $true, $lk),
