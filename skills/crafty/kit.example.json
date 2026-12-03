@@ -78,6 +78,7 @@
  "memory": { "_readme": "false = auto memory off (settings.json); true = on (settings.local.json).", "keepDefault": false },
  "devices": { "type": "none" },
  "kitAudit": { "_readme": "everyDays: SessionStart nudges a kitty audit past it (0 = off)." },
+ "commit": { "precommitStrict": { "on": true, "env": "PRECOMMIT_STRICT", "needs": [] } },
  "build": { "_readme": "mavenOffline: Maven -o when ~/.m2/repository exists (default false).", "mavenOffline": false },
  "reverse": { "_readme": "toolsDir: the reversy engines (Ghidra, JADX, apktool, ilspycmd, WABT, frida, ...); default <runtime>/tools, never pruned by cleanup; relative = from the kit. pins: <tool> {version, asset, sha256} overrides one entry of skills/reversy/pins.json (no pin = no download).", "toolsDir": "" },
  "gate": { "_readme": "keepFreeGB (default 15% of RAM, min 6): RAM builds leave free; startHeapGB, heapMinGB: adapters/build-heap.ps1; GB defaults (heaps, params gate.kindGB.<kind>) fit 64 GB RAM and scale down with it (a quarter at 16 GB); cacheFlush (unset) = a command supervise -AutoFix runs when a gate head waited 10+ min and the file cache is 25%+ of RAM (at most every 30 min). labels {row: kindRx}." },

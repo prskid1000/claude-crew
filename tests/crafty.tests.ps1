@@ -52,6 +52,10 @@ try {
     "p$pt" | Set-Content "$r/outer/p.txt"; $null = pwsh @np $D wt commit -Dir "$r/outer" -Message "chore: strict gate $pt" -Paths 'p.txt' 2>&1 }
   Remove-Item $dkl, $hk; $pss = @(Get-Content "$r/ps.txt")
   Expect "commit.precommitStrict: a needed tool that does not run keeps it off (hook sees no variable) with one ACT line naming it + install; changed needs miss the 6 h cache (its key); once it runs, strict = 1 ($($psl -join ' | ') | $($pss -join ' '))" ($psl[0] -match 'PRECOMMIT-STRICT off: kit-no-such-tool-9 does not run.*install: get it' -and $psl[0] -match 'ACT$' -and $psl[1].Trim() -eq '' -and $pss[0] -eq '[]' -and $pss[1] -eq '[1]')
+  # 2026-12-03: settings set answered "not a setting": a map key, set / explain / reset on the personal layer, a wrong type refused
+  $pcKb = Join-Path $k 'skills/bossy/kitbag.py'; $pcA = python -X utf8 $pcKb settings set commit.precommitStrict '{"on": false}' --layer personal 2>&1; $pcAc = $LASTEXITCODE; $pcE = "$(python -X utf8 $pcKb settings explain commit.precommitStrict 2>&1)"
+  $pcB = python -X utf8 $pcKb settings set commit.precommitStrict 7 --layer personal 2>&1; $pcBc = $LASTEXITCODE; $pcR = python -X utf8 $pcKb settings reset commit.precommitStrict 2>&1; $pcRc = $LASTEXITCODE
+  Expect "settings commit.precommitStrict: set a map on personal, explain names it, a number refused, reset ($pcA | $pcB | $pcR)" ($pcAc -eq 0 -and $pcE -match '\{"on": false\} from personal' -and $pcBc -ne 0 -and $pcRc -eq 0)
   foreach ($n in 'a', 'ab', 'c-1', 'c-2') { git -C "$r/outer" worktree add -q -b $n "$r/wt/$n-outer" 2>$null }
   Push-Location "$r/outer"
   $bad = @(@(), @('-Dir', "$r/outer"), @('-Name', 'zz'), @('-Name', 'c')) | ForEach-Object { $a = $_; $null = pwsh @np $D wt remove @a -Force 2>&1; $LASTEXITCODE }
