@@ -1,12 +1,11 @@
-# Ship (crafty steps 6-9; read at the ship phase, after the local test loop passed)
-`$D`, `$O`, `$P`: crafty SKILL.md "Steps".
+# Ship (crafty steps 6-9, after the local loop passed; `$D`, `$O`, `$P`: crafty SKILL.md "Steps")
 
 ```powershell
 git -C <wt> diff origin/<target>...HEAD   # read your whole diff end to end first; push only a clean one (revy reviews after)
 & $D wt sync -Dir <wt>; & $D check -Dir <wt>/<module>; python $P mr <wt> --spec mr.json --check; git -C <wt> push -u origin <branch>
 python $P mr <wt> --spec mr.json   # 6. MR (doc schema mr-body); after finish: again
-python $P finish <task> cases review --ai cases   # human doc, links block, status; an open MR without a tester guide: refused
-python $P precheck <task> --dir <wt>   # before review (report done, a fix round): 0 problems; its fix per line
+python $P finish <task> cases review --ai cases   # human doc, links block, status
+python $P precheck <task> --dir <wt>   # before review (report done, a fix round): 0 problems
 #   7. merge (`steps.buildy.merge: mr-only`: never, a person merges; /buildy: the workflow, never you); one small change:
 python $P merge <wt> <iid>   #    producers first; last line MERGED|SCHEDULED|WAIT|...
 & $O track add -Task <task> -Mrs <repo>!<iid>,...   #    promoted once all merge; no task: & $D tracker create -Spec <json> (2+ related: parent first)
@@ -19,8 +18,8 @@ python $P merge <wt> <iid>   #    producers first; last line MERGED|SCHEDULED|WA
   One MR per repo, title `<tag><task>` (`tracker.branchTag`); force-push only your own branch. A task over 2+ repos: open
   all its MRs together (supervise MR-SPREAD), merge each once green, producers (DB/API/library) first (`track add
   -MergeAfter` holds a consumer). MR state in any text: only from the host at write time (`host mr.get`, merge's last
-  line). Over the prose limit, `wt commit`, `tracker comment`, `devtools.py mr` refuse: rewrite (`-ProseOk` /
-  `--prose-ok "<why>"` only for a format the brief fixes).
+  line). Over the prose limit, `wt commit`, `tracker comment`, `mr` refuse: rewrite (`-ProseOk` only for a format the
+  brief fixes).
 - **Tracker:** only `crafty.ps1 tracker`: `inProgress` -> `review` (MR and `process.docs` posted) -> `promoted` (`track`, all
   merged; `process.gates.promote`) -> `inTest` (coordinator, after deploy). Never set `inTest`, `closed`, a parent's (= least
   open child) or a step back (new code round: `-Back`).

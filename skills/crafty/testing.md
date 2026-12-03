@@ -64,6 +64,14 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
   runnable locally: the case's `waiver` = the owner's decision id (no Evidence; the doc prints "waived by <id>").
   `testing.missingValueCase: on`: one run case has `missing: true` (an optional value left out, its fallback proven), else the
   goals doc's `missingValue` says `n/a: <why>`.
+- **Local loop in a /buildy wave** (devy step 5): lease ONLY the services your items declare (brief "Services") with
+  -Session <board token>; rounds until 0 open bugs and every goal PASS (a qa.notLocal path: NOT_TESTED_LOCAL naming the
+  stub, passed for api / job goals; a ui goal needs `preverify` or `waiver`), each republishing the AI doc with its Rounds
+  row (crafty step 4). A down container engine is no gap: `crafty.ps1 runtime use -Name docker` starts it; `NOT RUN ...
+  left to CI` is no pass: a container test your brief or decision names runs with `-Force`. ENV GAP (engine start failed
+  or the owner's click timed out, empty local index, a model limit; no ENV-FIX closes it): its tests run in the MR
+  pipeline: NOT_TESTED_LOCAL + pipeline link in the AI doc; localTest FAIL + envGap true (merged on green CI). A product
+  failure: envGap false.
 
 ## Test cases (the gates judge the rendered text)
 - `checks` = the human doc (`| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |`), POSITIVE only, from
