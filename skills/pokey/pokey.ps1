@@ -1567,7 +1567,9 @@ function Wait-QaPrepare([string]$Job, [string]$Base, [int]$Seconds) {
   if (-not $Base) { throw 'prepare -Wait needs -Job <file>' }
   $outF = "$Base.run"; $pidF = "$Base.pid"; $logF = "$Base.log"
   $old = Get-Item -LiteralPath $outF -ErrorAction SilentlyContinue
-  if ($old -and $old.LastWriteTime -lt (Get-Date).AddHours(-2)) { Remove-Item -LiteralPath $outF, $pidF -Force -ErrorAction SilentlyContinue }   # another day's run of the same job: select again
+  $oldDir = if ($old) { try { ((Read-KitText $outF) -replace '^RUN ' | ConvertFrom-Json).runDir } catch { '' } }
+  if ($old -and ($old.LastWriteTime -lt (Get-Date).AddHours(-2) -or -not ($oldDir -and (Test-Path -LiteralPath (Join-Path $oldDir 'run.json'))))) {
+    Remove-Item -LiteralPath $outF, $pidF -Force -ErrorAction SilentlyContinue }   # an older run of the same job, or its folder gone: select again
   $holder = { $lo = try { Read-KitText $pidF | ConvertFrom-Json } catch { $null }; if ($lo -and $lo.pid -and (Test-KitPid $lo.pid $lo.start)) { $lo } }
   if (-not (Test-Path -LiteralPath $outF) -and -not (& $holder)) {
     $pa = @{ FilePath = 'pwsh'; ArgumentList = @('-NoProfile', '-NonInteractive', '-File', "`"$($KitCmd.qa)`"", 'prepare', '-Job', "`"$Job`""); PassThru = $true; RedirectStandardOutput = $logF; RedirectStandardError = "$logF.err" }

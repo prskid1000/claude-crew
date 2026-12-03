@@ -102,6 +102,10 @@ $waN0 = @(Get-ChildItem "$wd/qa-runs" -Directory).Count; $wJob = Join-Path $wd '
 $wa0 = "$(@(pwsh -NoProfile -File $PKp prepare -Job $wJob -Wait 0 2>&1)[-1])"; $wa1 = "$(@(pwsh -NoProfile -File $PKp prepare -Job $wJob -Wait 120 2>&1)[-1])"
 $wa2 = "$(@(pwsh -NoProfile -File $PKp prepare -Job $wJob -Wait 0 2>&1)[-1])"; $waRuns = @(Get-ChildItem "$wd/qa-runs" -Directory).Count - $waN0
 Expect "prepare -Wait: WAITING at once, then RUN once the detached prepare ends; a re-run prints the same RUN, no second run folder ($wa0 | $($wa1.Substring(0, [math]::Min(60, $wa1.Length))))" ($wa0 -match '^WAITING ' -and $wa1.StartsWith('RUN ') -and $wa2 -eq $wa1 -and $waRuns -eq 1)
+$wBad = Join-Path $wd 'job-bad.json'; Set-Content -LiteralPath $wBad -Encoding utf8 '{"runFolder":"w/qa-runs/bad"}'
+$wb = @(pwsh -NoProfile -File $PKp prepare -Job $wBad -Wait 60 2>&1) -join ' '; $wbc = $LASTEXITCODE
+$wRun = @(Get-ChildItem $wd -Filter 'job-wait.json.*.run')[0]; $wRun.LastWriteTime = (Get-Date).AddHours(-3); $null = pwsh -NoProfile -File $PKp prepare -Job $wJob -Wait 120 2>&1
+Expect "prepare -Wait: a runner that dies without RUN fails with its log, pid file gone (a rerun starts again); a RUN line over 2 h old selects again ($wbc)" ($wbc -ne 0 -and $wb -match 'prepare stopped without a RUN line.*needs runFolder and target' -and -not @(Get-ChildItem $wd -Filter 'job-bad.json.*.pid').Count -and (@(Get-ChildItem "$wd/qa-runs" -Directory).Count - $waN0) -eq 2)
 # select.tasks + statuses: those ids and their subtasks in a status only, no list sweep (in-test tasks of another product got in); '-<name>' gets the stamp
 New-Task 'SUB1' '[Bug] Sort sub' $tA 'in test' 'MR: https://git.example/g/web/-/merge_requests/8'; New-Task 'SUB2' '[Bug] Sort open sub' $tA 'open' 'MR: https://git.example/g/web/-/merge_requests/9'
 $idsJob = @{ runFolder = 'w/qa-runs/-ids'; statuses = @('inTest'); tasks = @($tA); target = 'stg-a'; kitDir = $k } | ConvertTo-Json -Compress
