@@ -41,7 +41,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 # no push verb: git pushes (tidy-12: wt push tried 4x); the hint names the steps
-if ($Action -eq 'push') { [Console]::Error.WriteLine("wt push: no such verb: crafty.ps1 wt sync -Dir <wt>, then git -C <wt> push -u origin <branch> (ship.md; a kit worktree: git -C <wt> push origin HEAD:main)"); $script:KitRc = 2; exit 2 }
+if ($Action -eq 'push') { [Console]::Error.WriteLine("wt push: no such verb: crafty.ps1 wt sync -Dir <wt>, then git -C <wt> push -u origin <branch> (ship.md; a kit worktree: bossy.ps1 land take until HELD, rebase, kit-tests, git -C <wt> push origin HEAD:main, land release)"); $script:KitRc = 2; exit 2 }
 if ($Action -eq 'help') { $global:LASTEXITCODE = 0; return (Get-Content $PSCommandPath -TotalCount 5 | Select-Object -Skip 2) }   # the header's wt lines; a kit git probe's 128 is not ours
 function G { $o = & git @args 2>&1; if ($LASTEXITCODE) { throw "git $($args -join ' '): $o" }; $o }
 # else git -C hits an outer repo

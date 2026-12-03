@@ -60,7 +60,7 @@ script only when it is reused, multi-step logic, or over 8 lines. Guard rule `ba
   or untested (undeployed): failedTesting · untested, no dev fix: owner decides · a new defect: one [Bug] under the original ask.
 - **Own tasks only** (owner 2026-12-02; `tracker.mineOnly`): only tasks assigned to the tracker's login user; a named task, list,
   person or `all` widens it.
-- **Budget** (docs/reference/budget.md): agent hands off (resume brief, fresh agent) at 80% of tool compaction point or `budget.agentCap` (cloud 400k; a local model: 80% of its served context), or at a `CONTEXT-CHECK` by its own call; run over cap is refused with split, at 80% nothing new starts (rest returns as `next`).
+- **Budget** (docs/reference/budget.md): agent hands off (resume brief, fresh agent) at 80% of tool compaction point or its role's `budget.agentCap` (default 400k; a config from before v5 keeps its caps; a local model: 80% of its served context), or at a `CONTEXT-CHECK` by its own call; run over cap is refused with split, at 80% nothing new starts (rest returns as `next`).
 - **Decision pauses**: user-visible behaviour change not asked for, or multiple valid paths -> ask (`bossy.ps1 decide ask`), item waits, rest continue; internal logic with identical output needs no ask.
 
 ## Crew and routing
