@@ -53,25 +53,33 @@ block; code goes to the repo or `crafty.ps1 tracker attach`, linked; a diagram: 
 | final-report | an agent's last reply | the "Final reports" JSON of its role (`render final-report`) | 200w 25sw | link |
 | owner-message | coordinator -> owner (fill `owner-message`: status, decision, run end) | result first, then the ask / next step | 150w 25sw 8b | — |
 ## Wave brief
-Fill `wave-brief` with `kitbag.py doc fill`; schema: `doc schema wave-brief` (`today`: what exists now, read first); then
-`devtools.py render wave-brief <spec.json> <brief.md>` (+ `.contracts.md` `.args.json` `.order.json`).
-Split (owner 2026-11-25): areas only for disjoint files that run in parallel, else one item and one MR per repo per task; render
-refuses two areas sharing a glob (unless `overlaps` names it) and a same-repo `dependsOn` chain on one task. Grouping (owner
-2026-12-01, `buildy.grouping: area`): areas of several tasks on the same repo and paths become one agent, one MR per repo for
-all of them (`tasks`); `shipAlone: true` or `grouping: task` keeps them apart.
+Fill `wave-brief` (`doc schema wave-brief`), then `devtools.py render wave-brief <spec.json> <brief.md>` (+ `.contracts.md`
+`.args.json` `.order.json`).
 **Areas** (owner 2026-11-25: each MR costs pipelines and builds; the 30-min task goal comes from parallel work and fewer
 waits, never from more MRs): split a task only into parts with disjoint files that truly run in parallel; else one item, one
 MR per repo per task. Group by disjoint screens / packages / files, not item count; a shared one-line hook -> one owner plus
-its glob in `overlaps`; producers get `dependsOn` consumers wait on (render refuses shared globs and a same-repo, same-task
-sequence); migration ranges never overlap. Each area's `id` says what it covers
+its glob in `overlaps`; producers get `dependsOn` consumers wait on; migration ranges never overlap. Render refuses two areas
+sharing a glob (unless `overlaps` names it) and a same-repo `dependsOn` chain on one task. **Grouping** (owner 2026-12-01,
+`buildy.grouping: area`): areas of several tasks on the same repo and paths become one agent, one MR per repo for all of them
+(`tasks`); `shipAlone: true` or `grouping: task` keeps them apart. Each area's `id` says what it covers
 (<= 12 chars: `ask-prompts`; render refuses `area-<AREA>-<n>`; none: from `area`). Each area's `paths`: repo-relative globs
 (`wt commit`, `devtools.py mr / merge` refuse other files): the full file set the fix touches, from the impact check
-(mappers, DTOs, serializers, unit tests, api-tests); a test- or spec-only area gets only its test / spec globs; an area
+(mappers, DTOs, serializers, tests); a test- or spec-only area gets only its test / spec globs; an area
 with no human-facing change (its consumers show it) gets `kind: foundation` (no human testing doc of its own);
 one that only serves the dev env (every default unchanged): `kind: dev-env` (crafty ship.md "Dev-env change").
 **Debate** (launch arg `agents[].debate: { item, question, options: ["A: ..", "B: .."] }`, one per run; `owner: true` only
 when the owner asked for it): 2 valid designs that differ in user-visible behaviour, cost or risk, or a risky change
 (migration, money / pricing, auth, a cross-repo contract) with a real choice; a test that can answer it -> a goal, no debate.
+**Tasks** (new ones only): `crafty.ps1 tracker create -Spec <json>` each (fill `task` with `kitbag.py doc fill`; schema: `doc schema task`; items = its item table
+rows, `desc` = Title plus ports; links = full URLs, never a local path); 2+ related: the parent first, the rest with its
+`parent` (another list: an Items link); flat ones:
+`tracker group -Parent <p> -Tasks <ids>`; the item table `items.md` (`ID | Area | Title`, optional Sev, Ports) beside
+the brief with `{ agents: [{ id: <Area>, task }] }` in a `.json`, then `bossy.ps1 track rollup -Task <parent> -From
+<brief dir>` and `crafty.ps1 tracker order <parent> -Apply <brief>.order.json`
+(waits-on links + wave-<n> tags; titles stay clean).
+**Data `task`** = the tracker task the areas build (`agents[].task` when they differ): 2+ areas on one task get a subtask each
+at launch (`AREA TASK` lines); one item, one area or a bug under a bug: the task itself, no subtask (`tracker create` answers
+`reused`; `-Force` only for a split the owner asked for).
 
 ## buildy.js args
 `.args.json` (render writes it; unknown keys refused): `brief` (required), `agents[]` (the spec's, no repos / services;
@@ -87,11 +95,6 @@ Rendered, never hand-written: `devtools.py spec write <task|subject> <spec.json>
 reused): cases cite them, MR / commit specs list `specIds`; finish refuses an uncited one (`spec trace`) and a feature /
 subject with no diagram (or `n/a — <why>`). A `change` line -> v<n+1>, a change-log row (S-ids touched), `RETEST` on their
 tasks; a draft spec refuses the wave brief.
-**Interview ask** (plain words): today's behaviour with an example, why it comes up, each option's effect on users / business /
-cost / risk, recommended + why, "not sure? the default is X". **How** (the briefy explains it): decisions (MADR rows), the
-algorithm (plain numbered steps: inputs, branches, outputs, limits, failures; a person or small model builds it without the
-code), design with at least one Mermaid diagram chosen by need (C4, sequence, state, flowchart, ER; images: `spec setup` once),
-risks, rollout, tests.
 
 ## Bug-fix brief
 `bossy.ps1 bugbrief -Task <id>` writes it (failed checks, evidence, repos), added to the wave brief:
@@ -107,10 +110,9 @@ risks, rollout, tests.
 
 ## Resume brief
 Rendered, never hand-written: `bossy.ps1 recover` (crash) or, at a budget HANDOFF, `crafty.ps1 checkpoint -Agent <id> -Run <run>
--Step <last done> -Next <step> -Notes '<one line>' -Brief <the path HANDOFF names>` (Done table with evidence and worktree @ head,
-Open: worktrees, leases, pending decisions, Notes). The next agent joins with the same id + `-Resume` (TAKEOVER), then
+-Step <last done> -Next <step> -Notes '<one line>' -Brief <the path HANDOFF names>`. The next agent joins with the same id + `-Resume` (TAKEOVER), then
 `wt lease -Branch <b>` + `wt status`, reads the task and its MRs; files changing under it: stop, report.
-`<run>.resume.md`: per area, done (skip) / missing (run) steps, MRs, tracker, doc.
+`<run>.resume.md`: per area, done (skip) / missing (run) steps.
 
 ## Test cases (goals file, AI doc, human doc)
 devy writes ONE spec per task (crafty step 4), never the three docs: fill `cases-goals` with `kitbag.py doc fill`; schema:
@@ -123,11 +125,10 @@ Rules (what the gates judge): `testing.md` "Impact map", "Proof", "Test cases".
 
 ## MR spec (title, body, commit)
 Fill `mr-body` with `kitbag.py doc fill`; schema: `doc schema mr-body`: one spec renders the MR title (`mrTitleFormat`), body
-(Summary, Changes, How tested table, Risks, Links) and the commit (`commitFormat` subject + change bullets + trailers):
+(How tested is a table) and the commit (`commitFormat` subject + change bullets + trailers):
 `devtools.py mr <wt> --spec mr.json`, `crafty.ps1 wt commit -Dir <wt> -Spec mr.json`; `devtools.py render mr-title|mr-body|commit
 mr.json` reads it first. Local env row: the loop checkpoint (`checkpoint -Step loop -Evidence`) unless `localEnv`; testing doc
-lines: `devtools.py finish` (`builtin:testingDocs`: merge refuses without). `devtools.py mr` refuses over the caps (the schema's;
-title 90 chars, commit subject 72, lines 100, body 260 words, Links 9).
+lines: `devtools.py finish` (`builtin:testingDocs`: merge refuses without). `devtools.py mr` refuses over the caps (the table above).
 
 ## Comment refs
 MR and task refs in a comment or MR body: full URLs (MR: `[repo!n](<url>)`, host `mr.url`). Kit comments: one per kind,

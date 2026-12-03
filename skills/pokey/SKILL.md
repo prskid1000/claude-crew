@@ -25,7 +25,8 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
 
 ## Tester / verifier steps (test environment only, never production)
 0. `bossy.ps1 learn -Read -Skill pokey`; [Bug] / task: `crafty.ps1 prior` (FOUND: tracker scope);
-   read the guide, the run's `context` / `contextFiles`. Check SQL/MCP tools once; a tool down is never NOT_TESTED (read APIs).
+   read the guide, the run's `context` / `contextFiles` (AGENTS.md "File inspection": facts once, then ranges).
+   Check SQL/MCP tools once; a tool down is never NOT_TESTED (read APIs).
    Only the run's target (run.json `target`, `alsoTargets`; `api` refuses others); no load, stress or request floods on a
    shared env, even when a guide asks.
 1. **Seat + board:** `pokey.ps1 seat acquire` (exit 4 = still waiting: run it again);

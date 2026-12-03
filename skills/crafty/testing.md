@@ -86,15 +86,3 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
   + mobile + one locale), run at once (pokey `matrix.mjs`), its line in `matrix`; a
   failing case is FAIL, never "pre-existing"; a `qa.notLocal` stub path NOT_TESTED_LOCAL, never PASS; a result needs an
   evidence link (screenshot, request / response JSON, run output: `devtools.py evidence`).
-
-## Briefy: new tasks, data task
-**Tasks** (new ones only): `crafty.ps1 tracker create -Spec <json>` each (fill `task` with `kitbag.py doc fill`; schema:
-`doc schema task`; items = its item table rows, `desc` = Title plus ports; links = full URLs, never a local
-path); 2+ related: the parent ask first, the rest with its `parent` (another list: an Items link); flat ones:
-`tracker group -Parent <p> -Tasks <ids>`; the item table `items.md` (`ID | Area | Title`, optional Sev, Ports) beside
-the brief with `{ agents: [{ id: <Area>, task }] }` in a `.json`, then `bossy.ps1 track rollup -Task <parent> -From
-<brief dir>` (Items checklists, delivery section) and `crafty.ps1 tracker order <parent> -Apply <brief>.order.json`
-(waits-on links + wave-<n> tags; titles stay clean).
-**Data `task`** = the tracker task the areas build (`agents[].task` when they differ): 2+ areas on one task get a subtask each
-at launch (`AREA TASK` lines); one item, one area or a bug under a bug: the task itself, no subtask (`tracker create` answers
-`reused`; `-Force` only for a split the owner asked for).
