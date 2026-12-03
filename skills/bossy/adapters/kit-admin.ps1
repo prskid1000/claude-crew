@@ -466,7 +466,7 @@ function Test-KitDirTestsRunning([string]$Dir, $H) {
   if (-not $Dir -or -not (Test-Path -LiteralPath $Dir)) { return $false }
   $tr = Join-Path (Join-Path $Dir $script:KitPathMap.runtimeDir) $script:KitPathMap.runtime.tmp.TrimEnd('/')
   $on = [bool]@(Get-ChildItem -LiteralPath $tr -Directory -Filter 'kit-tests-src-*' -ErrorAction SilentlyContinue | Where-Object { $sd = $_; $sd.Name -match '-(\d+)$' -and
-    @(Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^pwsh' -and $_.StartTime -le $sd.CreationTime.AddSeconds(5) }).Count }).Count   # a reused pid started later
+    @(Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^pwsh' -and $_.StartTime -le $sd.LastWriteTime }).Count }).Count   # a reused pid started later
   if ($on -and $H) { Set-KitProp $H seen (Get-KitStamp stored (Get-Date)); if ($null -ne $H.graceLeft) { Set-KitProp $H graceLeft $null; Set-KitProp $H graceMin $null } }
   $on
 }
