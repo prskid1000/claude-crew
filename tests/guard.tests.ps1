@@ -6,7 +6,8 @@ Usage: pwsh -NoProfile -File <kit>/tests/guard.tests.ps1 (or tests/kit-tests.ps1
 . (Join-Path $PSScriptRoot 'harness.ps1')
 $k = New-TestKit guard; $D = Join-Path $k 'skills/crafty/crafty.ps1'
 $gi = -not (Test-Path "$k/.git"); if ($gi) { git init -q $k }; '.runtime/' | Set-Content "$k/.gitignore"   # {KIT} cases; a plain clone ignores .runtime (strict allow cases, K63s)
-$kl = "$k/skills/crafty/kit.local.json";'{"guard":{"layout":"block"}}' | Set-Content $kl
+$kl = "$k/skills/crafty/kit.local.json";'{}' | Set-Content $kl
+$klp = "$k/skills/crafty/kit.personal.local.json"; '{"guard":{"layout":"block"}}' | Set-Content $klp   # a layer above the machine file: guard.layout is a setting (was read from kit.local.json only)
 # the guard table (was crafty.ps1 guard -SelfTest): tool, command, deny ($true / $false / 'rw' = runs rewritten), the text its answer holds
 $out = Invoke-PsTest guard-table @'
 $D = $args[0]; $cDir = Split-Path $D; . (Join-Path $cDir 'lib.ps1'); $gbn = 'KIT_GUARD_BY' + 'PASS'
@@ -276,7 +277,7 @@ foreach ($c in $cases) {
   '{0} {1,-10} {2,-6} {3}' -f $(if ($ok) { 'PASS' } else { 'FAIL' }), $tool, $(if ("$($c[2])" -eq 'rw') { 'rewrite' } elseif ($c[2]) { 'deny' } else { 'allow' }), (($c[1] -replace "`n", ' \n ') + $(if (-not $ok -and $out -match '(?:Reason|reason)":"([^"]{1,160})') { " <- $($Matches[1])" }))
 }
 "$($cases.Count - $fail)/$($cases.Count) passed"
-'@ @($D) | Out-String; Remove-Item $kl
+'@ @($D) | Out-String; Remove-Item $kl, $klp
 Expect "guard table (guard.layout block; strict: an allow case fails on any deny): every case, at least one ($(@($out -split "`n" | Where-Object { $_ -match '^FAIL' }) -join ' | ') $(($out.Trim() -split "`n")[-1]))" ($out -match '([1-9]\d*)/\1 passed')
 '/nested/' | Set-Content "$k/.gitignore"; git init -q "$k/nested/wt"; New-Item -ItemType Directory -Force "$k/nested/plain" | Out-Null
 $gn = Invoke-PsTest 'guard-nested' @'

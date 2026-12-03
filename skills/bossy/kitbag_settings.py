@@ -27,7 +27,7 @@ Access) or the Downloads folder (supervise.downloadsDir; no API), the fallback; 
 the owner's click (via ui), deletes the file and keeps a status per key (.state edits.json, with the key); a bad file moves to
 settings-inbox/rejected with a WATCH.
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L36 catalog · L313 rows · L437 check · L497 write · L627 edits
+Sections: L36 catalog · L316 rows · L454 check · L514 write · L644 edits
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -132,7 +132,8 @@ def catalog(kit=None):
             elif key not in out or (isinstance(v, dict) and out[key]['origin'] == 'param'):   # a per-target map over a param (deploy.minIntervalHours)
                 v = {x: y for x, y in v.items() if not x.startswith('_')} if isinstance(v, dict) else v
                 doc = config_doc(key, docs, rd)
-                out[key] = {'key': key, 'origin': 'config', 'base': _base(v), 'default': None if _placeholder(v) else v, 'example': v if _placeholder(v) else None,
+                pdf = out[key]['default'] if key in out and out[key]['origin'] == 'param' else None   # a sample map over a param: the param's default is what code reads (qa.seatGB 1.5, not null)
+                out[key] = {'key': key, 'origin': 'config', 'base': _base(v), 'default': pdf if _placeholder(v) else v, 'example': v if _placeholder(v) else None,
                             'modes': None, 'min': None, 'max': None, 'unit': '', 'doc': doc, 'group': key.split('.')[0], 'class': 'a',
                             'entry': {}, 'needs': [], 'reads': [], 'desc': (out.get(key) or {}).get('desc') or doc or pdesc.get(key, ''),
                             **{x: out[key][x] for x in ('spec', 'learned') if x in (out.get(key) or {})}}   # a map over a param keeps its learning
@@ -233,6 +234,8 @@ def learn_text(c, layer='default'):
     q, k, d, unit = n('q', .95), n('k', 1.5), _num(sp.get('default')) or 0, sp.get('unit', '')
     if src not in LEARN_SRC or how not in ('quantile', 'peak', 'ewma', 'aimd'):
         return ''
+    if c.get('key') in _CAND.get(KIT_DIR + '|nosrc', set()):   # no Add-KitParamObs site: the rule below never runs
+        return f'Not learning yet: no code measures {LEARN_SRC[src]}; its default is used (rule when it does: {how})'
     safe_up = sp.get('safe', 'up') != 'down'
     method = {'quantile': f'p{_num(round(100 * q))} of {LEARN_SRC[src]} × {k}' + (f' (p90 × {_num(2 * k)} under {round(5 / (1 - q))} samples)' if q > .9 else ''),
               'peak': f'p95 of {LEARN_SRC[src]} (7-day half-life) × {k}; an out-of-memory sets at least 1.2 × that peak',
@@ -247,7 +250,7 @@ def learn_text(c, layer='default'):
     return '; '.join(x for x in (
         f'Learned: {method}', ('' if how == 'aimd' else 'grows when they grow, shrinks when they drop; ') + rng,
         f'last {win} d, {n("min", 5)}+ samples' + (', shrinks only on a full window' if sp.get('tier') == 'structural' else ''),
-        f'{"+" if safe_up else "−"}{up}% / {"−" if safe_up else "+"}{down}% a day at most; a failure {"raises" if safe_up else "lowers"} it at once',
+        f'{"+" if safe_up else "−"}{up}% / {"−" if safe_up else "+"}{down}% a day at most; ' + ('rises when over 10% of calls time out; a hang never raises it' if sp.get('class') == 'timeout' else f'a failure {"raises" if safe_up else "lowers"} it at once'),
         'shadow until within 20% of actual (10+ checks)' if sp.get('gate') == 'accuracy' else '',
         'used after the shadow days at confidence 0.5+; over 2 × default needs the owner') if x)
 
@@ -298,7 +301,7 @@ def candidates(kit=None):
     ex = load_json(osp.join(kit, EXAMPLE_JSON))[0] or {}
     texts = {f: read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.ps1', '.py', '.mjs', '.js')) and not f.startswith('tests/')}
     code = '\n'.join(texts.values())
-    _CAND[kit + '|nosrc'] = set(param_unmeasured(texts=texts))
+    _CAND[kit + '|nosrc'] = set(param_unmeasured(texts=texts)) if texts else set()   # no file list (not a git clone): no "not learning" claim
     dead = {key for key in params if key not in code and not re.search(re.escape(key.rsplit('.', 1)[0]) + r'''\.(?:[{$]|['"]\s*\+)''', code)}
     dup = {}
     for key in set(params) | set(steps):
@@ -364,6 +367,17 @@ def _sets(key, ly, alias=None):
     return list(dict.fromkeys(got))
 
 
+def _learned_now(key, dflt, st, learn_on=True):
+    """A learned key no layer sets, as Get-KitParam reads it (no context): (value, 'pinned' | 'learned' | 'default'); st = param state."""
+    env = os.environ.get('KIT_PARAM_' + re.sub(r'\W', '_', key).upper())
+    pin = ((st.get('pins') or {}).get(key + '|') or {}).get('value')
+    lv = (((st.get('byKey') or {}).get(key) or {}).get('_') or {}).get('value')
+    for v, why in ((env, 'pinned'), (pin, 'pinned'), (lv if learn_on else None, 'learned')):
+        if _num(v) is not None and (why == 'pinned' or _num(v) != _num(dflt)):
+            return _num(v), why
+    return dflt, 'default'
+
+
 def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
     """[{key, value, default, source, layer, layers, class, group, audience, kind, state, control, target, locked, secret, doc, ...}]."""
     fr, cat, reg = facet_rules(), catalog(), steps_registry()
@@ -373,7 +387,8 @@ def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
     last = last_changes()
     week = changed_since(7, last)
     dead, dup = candidates() if dead_check else (set(), {})
-    pst = (load_json(kit_path('param-state'))[0] or {}).get('byKey') or {}
+    pall = load_json(kit_path('param-state'))[0] or {}
+    pst, learn_on = pall.get('byKey') or {}, str(cfg_at(eff, 'params.learning') or 'on') == 'on'
     # learning: collecting = a learned key no code observes yet, or no context with enough observations
     collecting = _CAND.get(KIT_DIR + '|nosrc', set()) | {x for x, c in cat.items() if c.get('learned') and
                                             not any((e or {}).get('n', 0) >= 5 for e in (pst.get(x) or {}).values())}
@@ -390,6 +405,8 @@ def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
             value, cls = cfg_at(eff, key) if sets else None, 'a'
             value = c['default'] if value is None else value
             src = f'org (locked: {lock})' if lock and 'org' in sets else sets[-1] if sets and not lock else 'default'
+            if c.get('learned') and not sets:   # what Get-KitParam returns: a param pin, else the learned value (was: the registry default)
+                value, src = _learned_now(key, value, pall, learn_on)
         if changed and src == 'default':
             continue
         head = src.split(' ')[0]
@@ -787,7 +804,7 @@ def dash_payload(now=None):
     pr = (load_json(osp.join(KIT_DIR, PARAMS_JSON))[0] or {}).get('params') or {}
     ly, last = config_layers(KIT_DIR), last_changes()
     rs = []
-    for r in rows(dead_check=False):
+    for r in rows():   # with the code scan: the unused chip and collecting (no Add-KitParamObs site) as settings facets counts them
         sp = pr.get(r['key'])
         row = {'k': r['key'], 'v': r['value'], 'd': r['default'], **{k: v for k, v in (
             ('ly', r['layer']), ('lys', r['layers']), ('c', r['class']), ('a', r['audience']), ('kd', r['kind']), ('s', r['state']), ('ct', r['control']),

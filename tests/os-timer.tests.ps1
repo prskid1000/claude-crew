@@ -22,9 +22,11 @@ $s.at = (Get-Date).AddHours(-2).ToString('o'); Write-KitAtomic (Get-KitOsBeatFil
 "stale:$((Get-KitOsBeatHealth) -match '^OS heartbeat stale: last tick never \(installed \d\d-\d\d \d\d:\d\d\), task Ready')"
 $script:there = $false; "gone:$((Get-KitOsBeatHealth) -match '^OS heartbeat was missing: installed:' -and $script:there)"
 $null = Set-KitOsBeat $false 0; "removed:$(-not (Get-KitOsBeatHealth) -and -not $script:there)"
-function Invoke-KitExe($Exe, $A, $T) { $script:kx = "$A"; [pscustomobject]@{ code = 0; out = "page`n2 ACT · 1 WATCH"; err = ''; timedOut = $false } }
+function Invoke-KitExe($Exe, $A, $T) { $script:kx = "$A"; $script:kt = $T; [pscustomobject]@{ code = 0; out = "page`n2 ACT · 1 WATCH"; err = ''; timedOut = $false } }
 function Get-KitActivePause($Run) { }
 "tick:$((Invoke-KitOsBeatTick) -eq 'ok: 2 ACT · 1 WATCH' -and $script:kx -match 'supervise -Session os-timer -AutoFix -Brief$' -and (Read-KitOsBeat).lastTick)"
+# the child's limit = the installed task limit - 30 s (2026-12-03: a literal 300 s under a 10-min task)
+$osL = Read-KitOsBeat; $osL.limit = 4; Write-KitState (Get-KitOsBeatFile) $osL; $null = Invoke-KitOsBeatTick; "ticklimit:$($script:kt -eq 210)"
 # 5-min tick, beat 20: a session swept at 0; ticks at 4, 9, 14, 19 min step aside in-process (no child), 24 sweeps
 $lkT = Join-Path (Get-KitPath cache -Create) 'supervise.lock'; Write-KitAtomic (Get-KitPath supervise-state -Create) (@{ nextBeat = 20; report = @{ at = (Get-Date).ToString('o') } } | ConvertTo-Json)
 $tickRun = foreach ($tickAge in 4, 9, 14, 19, 24) { $script:kx = ''; Write-KitAtomic $lkT (@{ session = 'coord-a'; at = (Get-Date).AddMinutes(-$tickAge).ToString('o') } | ConvertTo-Json); Write-KitAtomic (Get-KitPath supervise-state) (@{ nextBeat = 20; report = @{ at = (Get-Date).AddMinutes(-$tickAge).ToString('o') } } | ConvertTo-Json); $tr = Invoke-KitOsBeatTick; "$tickAge=$(if ($script:kx) { 'sweep' } elseif ($tr -like 'stepped aside: last sweep*') { 'aside' } else { $tr })" }
@@ -49,7 +51,7 @@ function Get-KitActivePause($Run) { [pscustomobject]@{ reason = 'power off' } };
 $__cfg = [pscustomobject]@{ supervise = [pscustomobject]@{ osTimer = $false } }; Remove-Item (Get-KitOsBeatFile)
 "false:$((Get-KitOsBeatAdapter) -eq 'none' -and -not (Get-KitOsBeatHealth))"
 '@ @($O)
-Expect-Each $ob 'os-timer: # (off: the install line; inst; schema: updated + schemaVersion; fresh: quiet; stale; gone: reinstalled; removed: quiet; tick: supervise as os-timer; tick5: 5-min ticks sweep only a beat after the last; tickown; tickdead: a dead sweep''s lock never counts; ticklive: a running sweep counts; nextsweep; regate; regatefail; paused: skipped; false: adapter none, quiet)' 'off', 'inst', 'schema', 'fresh', 'stale', 'gone', 'removed', 'tick', 'tick5', 'tickown', 'tickdead', 'ticklive', 'nextsweep', 'regate', 'regatefail', 'paused', 'false'
+Expect-Each $ob 'os-timer: # (off: the install line; inst; schema: updated + schemaVersion; fresh: quiet; stale; gone: reinstalled; removed: quiet; tick: supervise as os-timer; tick5: 5-min ticks sweep only a beat after the last; tickown; tickdead: a dead sweep''s lock never counts; ticklive: a running sweep counts; nextsweep; regate; regatefail; paused: skipped; false: adapter none, quiet)' 'off', 'inst', 'schema', 'fresh', 'stale', 'gone', 'removed', 'tick', 'ticklimit', 'tick5', 'tickown', 'tickdead', 'ticklive', 'nextsweep', 'regate', 'regatefail', 'paused', 'false'
 # cron + launchd: the exact command lines (Invoke-KitSchedCmd replaced: nothing is scheduled on this machine)
 $cl = Invoke-PsTest os-beat-cron @'
 . $args[0]; $script:tab = "MAILTO=x`n5 * * * * other # keep"; $script:calls = @()

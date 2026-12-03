@@ -41,7 +41,7 @@ $null = & $tx "$wd/agent-x32.jsonl" '{"type":"assistant","version":"2.9","messag
 $se = { param($a, [hashtable]$x) $b = @{ session = "s-$a"; agent = $a; run = 'sr'; type = 'devy'; status = 'working'; beat = (& $ago 1); joined = (& $ago 90); holderPid = $PID; holderStart = $hs }; foreach ($kx in $x.Keys) { $b[$kx] = $x[$kx] }; & $J $b (Join-Path $bd "s-$a.json") }
 & $se S1 @{ status = 'left'; transcript = (& $tx (Join-Path (Kd) 'S1.jsonl') '{"message":{"content":[{"type":"tool_use","name":"Bash","input":{"description":"Reporting results, leaving the board"}}]}}' 0) }
 & $se S2 @{ beat = (& $ago 30) }; & $se S3 @{ beat = (& $ago 30) }; & $se S4 @{ status = 'left'; crashed = (& $ago 5) }; & $se S5 @{ beat = (& $ago 40); transcript = (& $tx (Join-Path (Kd) 'S5.jsonl') '{}') }
-& $se S6 @{}
+& $se S6 @{}; & $se S7 @{ crashed = (& $ago 10) }   # a crash mark older than its beat: it lives
 & $J @{ id = 'e-1'; kind = 'envfix'; run = 'sr'; agent = 'S2'; status = 'pending'; at = (& $ago 20) } (Join-Path (TkPath $k decisions -Create) 'e-1.json')
 & $J @{ waiting = @(@{ kind = 'lanes'; holder = 'S6'; heldBy = 'vision x'; pid = $PID; pidStart = $hs; at = (& $ago 3) }) } (Join-Path (TkPath $k runtimes -Create) 'gpu.json')
 # run sr: older folder (S32 done, rerun in the newer), a run whose one step waits, a paused run
@@ -73,7 +73,7 @@ Expect "status: a stale beat but a fresh transcript (found by its SESSION line, 
 $fr = Invoke-PsTest 'finished' '. $args[0]; $n = Get-Date; (Select-KitBriefRows @(foreach ($m in 31, 29) { [pscustomobject]@{ name = "f$m"; state = "FINISHED"; ended = $n.AddMinutes(-$m) } }; [pscustomobject]@{ name = "s"; state = "STUCK"; ended = $n.AddDays(-1) }) $n).name -join ","' @($O)
 Expect "-Brief table: FINISHED 31 min ago hidden, 29 min ago shown, STUCK always ($fr)" ("$fr" -match '^f29,s$')
 Expect "status: one row per state, transcripts first ($($st -join ' // '))" ((& $sv 'sr (workflow)' 'ACTIVE \(1 step left\)') -and @($st -match 'buildy\.js wf_s1 · steps 31/32 · 1\.5M tokens of 20M').Count -and (& $sv 'S32 (devy)' 'ACTIVE \| .* Bash: 🧪 Run the tests') -and -not @($st -match 'S32 \(step\)|STUCK sp').Count -and (& $sv 'sp (workflow)' 'WAITING: env fix e-2 \|') -and (& $sv 'sq (workflow)' 'WAITING: owner pause') -and
-  (& $sv 'S1 (devy)' 'FINISHED: S1 shipped !11 \|') -and (& $sv 'S2 (devy)' 'WAITING: env fix e-1') -and (& $sv 'S3 (devy)' 'STUCK \(3[0-2] min\)') -and (& $sv 'S4 (devy)' 'STOPPED \(crashed\)') -and (& $sv 'S5 (devy)' 'ACTIVE') -and
+  (& $sv 'S1 (devy)' 'FINISHED: S1 shipped !11 \|') -and (& $sv 'S2 (devy)' 'WAITING: env fix e-1') -and (& $sv 'S3 (devy)' 'STUCK \(3[0-2] min\)') -and (& $sv 'S4 (devy)' 'STOPPED \(crashed\)') -and (& $sv 'S5 (devy)' 'ACTIVE') -and (& $sv 'S7 (devy)' 'ACTIVE') -and
   (& $sv 'S6 (devy)' 'WAITING: GPU, held by vision x') -and
   @($st -match '^transcripts read: claude 2\.9$').Count -and @($st -match '^\[WATCH\] STUCK S3 \(devy\) \(sr\): no progress for 3[0-2] min').Count -and
   @(pwsh @np $O status -Json | ConvertFrom-Json | Where-Object { $_.name -eq 'S2 (devy)' -and $_.state -eq 'WAITING' }).Count)

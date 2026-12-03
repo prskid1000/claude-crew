@@ -76,7 +76,7 @@ $env:KIT_NOW = $n1.ToString('o'); $script:KitParamMemo.Clear(); $null = Invoke-P
 $swt = [Diagnostics.Stopwatch]::StartNew(); Add-KitParamElapsed 'flow.gitTimeoutSec' $swt; Add-KitParamElapsed 'setup.httpProbeSec' $swt -Failed
 "keep:$($p.byKey['gate.kindGB.rust']['_'].value):$($p.byKey['gate.kindGB.native']['_'].rec):$((Get-KitParamClamp (Get-KitParamSpec 'tidy.groupSimilarity') 0.3) -join '..')"
 "el:$(@(Read-KitLog params $n1.AddDays(-1) | Where-Object { $_.key -in 'flow.gitTimeoutSec', 'setup.httpProbeSec' } | ForEach-Object { "$($_.key)/$($_.r)" }) -join ',')"
-"rdd:$($p.byKey['guard.cmdMaxChars']['_'].value):$((Get-KitParamClamp (Get-KitParamSpec 'guard.cmdMaxChars') 1500) -join '..'):$($null -eq $p.byKey['scriptFaults.minHits']['_'].n):$($p.byKey['gate.kindGB.go']['_'].why -like 'structural: * d of data < its 60 d window*'):$($null -eq $p.byKey['gate.kindGB.go']['_'].rec):$($ch.data.win)/$($ch.data.src)/$($ch.data.clamp -join '..')"
+"rdd:$($p.byKey['guard.cmdMaxChars']['_'].value):$((Get-KitParamClamp (Get-KitParamSpec 'guard.cmdMaxChars') 1500) -join '..'):$($null -eq $p.byKey['scriptFaults.minHits']['_'].n):$($p.byKey['gate.kindGB.go']['_'].note -like 'structural: * d of data < its 60 d window*'):$($null -eq $p.byKey['gate.kindGB.go']['_'].rec):$($ch.data.win)/$($ch.data.src)/$($ch.data.clamp -join '..')"
 '@ @((Lib))
 Expect "params: rule-data-driven: an owner cap is a hard maximum, a 7 d counter window, no structural shrink on a short window, a change logs its data ($(@($pr -match '^rdd:')))" ($pr -contains 'rdd:1500:375..1500:True:True:True:7/count/375..1500')
 Expect "params: a label-only registry change keeps learned values; a full 60 d window shrinks a structural key; a share clamps at 1 ($(@($pr -match '^keep:')))" ($pr -contains 'keep:5:2.7:0.075..1')
@@ -332,7 +332,7 @@ print('open:' + str(st.cmd_settings(['open'])) + '|' + str(hasattr(st, 'serve'))
 $spOut = @(& $py -X utf8 $spPy $k 2>&1 | ForEach-Object { "$_" })
 Expect "settings catalog: every key has facets (STEP-META 0); a control per type; an unmatched key has no audience ($($spOut -match '^(meta|ctl|facet):' -join ' / '))" (
   $spOut -contains 'meta:0' -and $spOut -contains 'ctl:toggle,segmented,dropdown,slider,duration,port,number,map,order,chips,json,url,template,path,text,toggle,range' -and $spOut -contains 'facet:|policy')
-Expect "settings: one default per key (registry; the example shows a shape only), a docs-only example object is no key; explain shows the registry default ($($spOut -match '^dup:'))" ($spOut -contains 'dup:0|True|False|None|10|10|4')
+Expect "settings: one default per key (a sample map keeps the registry's 1.5), a docs-only example object is no key; explain shows the learned 4.6 ($($spOut -match '^dup:'))" ($spOut -contains 'dup:0|True|False|1.5|10|4.6|4')
 Expect "settings catalog: AND across facets, OR within; layer = any layer setting it; default layer personal, machine for a machine key or where it lives ($($spOut -match '^(match|layer|pers):' -join ' / '))" (
   $spOut -contains 'match:q1d1,d1,q1,q1,' -and $spOut -contains 'layer:personal|machine|machine' -and $spOut -contains 'pers:0|always')
 Expect "settings set refuses class c, a secret, a bad port, a wrong type, org without an org clone, a param outside floor..ceil; explain hides a secret; remotes compare across URL forms ($($spOut -match '^(refuse|hide):' -join ' / '))" ($spOut -contains 'refuse:1|1|1|1|1|1' -and $spOut -contains 'hide:False|True')
@@ -394,10 +394,16 @@ st.set_setting('budget.estimate.rechy', None, layer='personal', reset=True); pri
 c = dict(st.catalog()['gate.waitMinutes']); bad = st.desc_problems(dict(c, desc='Gate wait minutes (min)')) + st.desc_problems(dict(c, desc='How long a build waits in the memory gate queue (min)'))
 print('desc:%d|%s|%d' % (len(bad), ';'.join(b.split(': ', 1)[1][:20] for b in bad), len(st.meta_problems(sys.argv[1]))))
 print('learn:%s|%s|%s' % (rs['ask.envFixCycles'].get('lr'), rs['idle.graceMinutes'].get('lr', '')[:40], e.get('lr', '')[:21]))
+import os; H, S = 'supervise.heartbeatMinutes', 'supervise.shellStuckMinutes'; ps = kb.kit_path('param-state', create=True); was = open(ps, encoding='utf-8').read() if os.path.isfile(ps) else None
+s0 = json.loads(was or '{}'); s0.setdefault('pins', {})[H + '|'] = {'value': 21.0}; s0.setdefault('byKey', {}).setdefault(S, {})['_'] = {'value': 61.0}
+open(ps, 'w', encoding='utf-8').write(json.dumps(s0)); r2 = {r['k']: r for r in st.dash_payload()['rows']}
+print('live:%s|%s|%s|%s|%s|%s' % (r2[H]['v'], r2[H]['ly'], r2[S]['v'], r2[S]['ly'], r2['qa.seatGB']['v'], kb.settings_explain(H, sys.argv[1])['winner']))
+os.remove(ps) if was is None else open(ps, 'w', encoding='utf-8').write(was)
 '@
 $mp = @(& $py -X utf8 $mpPy $k 2>&1 | ForEach-Object { "$_" })
 Expect "settings map rows: header counts its entries, an entry row edits as a number with its own description; set refuses a wrong type (a param map's too), writes the whole map with <key>.<entry>, reset back to the default drops it ($($mp -join ' / '))" (
   $mp -contains 'rows:True|number|60000|True|True' -and $mp -contains 'set:1|0|1|61000|8' -and $mp -contains 'reset:None')
+Expect "settings dash, explain: a learned key's pin / learned value; a sample map keeps the param default ($($mp -match '^live:'))" (@($mp -match '^live:21(\.0)?\|pinned\|61(\.0)?\|learned\|1\.5\|pinned$').Count -eq 1)
 $kr = & { . $O; $P = Get-KitSettingsEditParts ([pscustomobject]@{ rows = @([pscustomobject]@{ k = 'm.x'; n = 2; v = [pscustomobject]@{ a = 1; b = 2 } }, [pscustomobject]@{ k = 'm.x.a'; p = 'm.x'; e = 'a'; v = 1 }, [pscustomobject]@{ k = 'm.x.b'; p = 'm.x'; e = 'b'; v = 2; ds = 'B' }) }) { param($x) "$x" } @([pscustomobject]@{ key = 'm.x'; ctx = 'a' })
   $r = @(Get-KitSettingsKeyRows $P @{ 'm.x.a' = 1 } { param($v) "$v" } { param($x) '' }); "$($r.Count)|$($r[0].hd)|$($r[0].ed)|$($r[0].val)|$($r[1].ek)|$($r[1].ed)|$($r[1].ds)|$($P.json -notmatch '"k":"m.x"')|$([bool]$P.prmK['m.x'])" }
 Expect "settings page rows: a map header is not editable and counts its entries, an entry edits as <map>.<entry>, one a learned scope row covers is not repeated, the page JSON has no header ($kr)" ("$kr" -eq '2|True|False|2 entries|m.x.b|True|B|True|False')

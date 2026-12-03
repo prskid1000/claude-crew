@@ -93,7 +93,7 @@ function Set-KitOsBeat([bool]$On, [double]$Minutes) {
   $ad = Get-KitOsBeatAdapter; $a = Get-KitOsBeatArgs $(if ($Minutes) { $Minutes } else { Get-KitParam 'supervise.osTimerTickMinutes' })
   if ($On -and (Test-Path -LiteralPath (Join-Path $KitConf.Kit '.git') -PathType Leaf)) { return "UNKNOWN: $($KitConf.Kit) is a worktree (gone after its push): install from the live kit clone" }
   try { Invoke-KitAdapter scheduler $ad $(if ($On) { 'install' } else { 'uninstall' }) $a } catch { return "UNKNOWN: $ad $(if ($On) { 'install' } else { 'uninstall' }) failed: $_" }
-  $s = Read-KitOsBeat; $s.installed = $On; $s.adapter = $ad; $s.name = $a.name; $s.minutes = $a.minutes; $s.gate = 'beat'; $s.at = (Get-KitStamp)
+  $s = Read-KitOsBeat; $s.installed = $On; $s.adapter = $ad; $s.name = $a.name; $s.minutes = $a.minutes; $s.limit = [double](Get-KitParam 'supervise.osTimerLimitMinutes'); $s.gate = 'beat'; $s.at = (Get-KitStamp)   # limit: the task's execution limit, fixed at install
   Write-KitState (Get-KitOsBeatFile) $s
   if ($On) { "installed: $ad task $($a.name), every $($a.minutes) min: bossy.ps1 heartbeat tick (supervise -AutoFix -Brief; skips while paused)" } else { "removed: $ad task $($a.name); health stays quiet (back: bossy.ps1 heartbeat install)" }
 }
@@ -103,10 +103,12 @@ function Invoke-KitOsBeatTick {
   if ($p = Get-KitActivePause '') { $s.result = "skipped: paused ($($p.reason))" }
   elseif (($last = Get-KitLastSweepAt) -and ($ago = ((Get-Date) - $last).TotalMinutes) -lt (Get-KitOsBeatAsideMinutes)) { $s.result = "stepped aside: last sweep $([int]$ago) min ago, under a beat" }   # no child pwsh
   else {
-    $swt = [Diagnostics.Stopwatch]::StartNew(); $r = Invoke-KitExe ([Environment]::ProcessPath) @('-NoProfile', '-NonInteractive', '-File', $KitCmd.orch, 'supervise', '-Session', 'os-timer', '-AutoFix', '-Brief') 300
-    try { if ($r.timedOut) { Add-KitParamObs 'supervise.osTimerLimitMinutes' 5 '' 'timeout' } elseif (-not $r.code) { Add-KitParamObs 'supervise.osTimerLimitMinutes' $swt.Elapsed.TotalMinutes } } catch { }   # the tick's run time: the task's execution limit
+    # the child ends 30 s before the task's installed limit (was a literal 300 s under a 10-min task: every observation censored at 5 min)
+    $lim = if ([double]$s.limit -gt 0) { [double]$s.limit } else { [double](Get-KitParam 'supervise.osTimerLimitMinutes') }; $sec = [int][math]::Max(60, 60 * $lim - 30)
+    $swt = [Diagnostics.Stopwatch]::StartNew(); $r = Invoke-KitExe ([Environment]::ProcessPath) @('-NoProfile', '-NonInteractive', '-File', $KitCmd.orch, 'supervise', '-Session', 'os-timer', '-AutoFix', '-Brief') $sec
+    try { if ($r.timedOut) { Add-KitParamObs 'supervise.osTimerLimitMinutes' ($sec / 60) '' 'timeout' } elseif (-not $r.code) { Add-KitParamObs 'supervise.osTimerLimitMinutes' $swt.Elapsed.TotalMinutes } } catch { }   # the tick's run time: the task's execution limit
     $last = @("$($r.out)" -split "`r?`n" | Where-Object { $_.Trim() })[-1]
-    $s.result = if ($r.timedOut) { 'timed out after 300 s' } elseif ($r.code) { "exit $($r.code): $last" } elseif ("$($r.out)" -match 'steps aside') { 'stepped aside: a session supervises' } else { "ok: $last" }
+    $s.result = if ($r.timedOut) { "timed out after $sec s" } elseif ($r.code) { "exit $($r.code): $last" } elseif ("$($r.out)" -match 'steps aside') { 'stepped aside: a session supervises' } else { "ok: $last" }
   }
   Write-KitState (Get-KitOsBeatFile) $s; $s.result
 }

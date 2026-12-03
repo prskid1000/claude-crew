@@ -1306,7 +1306,7 @@ function OffLayout([string]$p, [string]$base) {
 function LayoutCheck {
   if (-not $off) { return }
   $lw = "kit layout: $(@($off | Select-Object -Unique) -join ', ') is no kit place: $placeFix"
-  if ($kc.guard.layout -eq 'block') { $raw = "$($in.tool_name) $($off -join ' ')"; Deny $lw }
+  if ("$(Get-KitSetting 'guard.layout' 'warn')" -eq 'block') { $raw = "$($in.tool_name) $($off -join ' ')"; Deny $lw }
   if ($in.session_id) { Write-KitLog guard warn @{ session = "$($in.session_id)"; tool = "$($in.tool_name)"; why = $lw } }; $script:layoutNote = $lw
 }
 foreach ($e in $edits) { if (($pwWhy = Test-KitLoginLiteral $e "$($in.tool_input.content) $($in.tool_input.new_string) $($in.tool_input.edits.new_string)") -or ($pwWhy = Test-KitScriptEdit $e $in.tool_input)) { $raw = "$($in.tool_name) $e"; Deny $pwWhy } }

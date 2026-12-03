@@ -118,7 +118,8 @@ function Get-KitSettingsEditParts($Setx, [scriptblock]$e, $Prm = @()) {
   $sxF = { param($p) if ($p) { (@("a:$($p.a)", "kd:$($p.kd)", "c:$($p.c)") + @(@($p.lys) | Where-Object { $_ } | ForEach-Object { "ly:$_" }) + @(@($p.s) | Where-Object { $_ } | ForEach-Object { "s:$_" })) -join ' ' } }
   $sxLy = { param($p) if ($p -and "$($p.ly)" -in 'personal', 'machine', 'org') { "$($p.ly)" } }
   $sfN = [ordered]@{ ly = 'layer'; a = 'audience'; kd = 'kind'; c = 'class'; s = 'state' }; $sfC = @{}
-  foreach ($sx1 in $sxR.Values) { foreach ($tk in @((& $sxF $sx1) -split ' ' | Where-Object { $_ -notmatch ':$' })) { $sfC[$tk] = 1 + [int]$sfC[$tk] } }
+  # a chip counts keys: a map's entry rows (p = its map) are not keys
+  foreach ($sx1 in @($sxR.Values | Where-Object { -not $_.p })) { foreach ($tk in @((& $sxF $sx1) -split ' ' | Where-Object { $_ -notmatch ':$' })) { $sfC[$tk] = 1 + [int]$sfC[$tk] } }
   # owner 2026-12-02 ("arrange this and make it little cooler"): one row per facet, a fixed label column, chips in the facet's own
   # order (layers low to high, classes a b c, else by name), the count a muted badge, class chips by name (steps.registry.json _readme)
   $sfOrd = @{ ly = @('default', 'org', 'personal', 'machine'); c = @('a', 'b', 'c') }

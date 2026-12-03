@@ -1,8 +1,8 @@
 <#
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
-Sections: L12 paths · L98 state · L179 config · L310 OS · L519 leases · L970 status · L1166 tracker · L1503 prior ·
-  L1522 ask bugs · L1729 git-host · L1934 kitlog · L2046 params · L2351 entry-scripts
+Sections: L12 paths · L97 state · L178 config · L309 OS · L517 leases · L968 status · L1164 tracker · L1501 prior ·
+  L1520 ask bugs · L1727 git-host · L1932 kitlog · L2044 params · L2350 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -15,8 +15,7 @@ $script:KitExample = Get-Content (Join-Path $PSScriptRoot 'kit.example.json') -R
 $script:KitVocab = try { Get-Content (Join-Path $PSScriptRoot 'vocab.json') -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }   # statuses, tracker vendors, docs (devtools.py reads it too)
 # an old numbered run id: its record gives the title; a word id is its own
 $script:KitRunIdRx = '^[a-z]+(?:-[a-z]+)*-(?:\d{8}-\d{2,}|\d{4,})$'
-# pwsh 7 logs the full text of a script it finds suspicious (event 4104) on every load: kit scripts stay free of
-# lint-vocab.json "sbLog" words and of $o.$name members (kitbag lint SBLOG), so property access goes through these two
+# pwsh 7 logs a suspicious script's text (event 4104) each load: no "sbLog" words, no $o.$name (lint SBLOG): use these two
 function Get-KitProps($InputObject) { if ($null -ne $InputObject) { $InputObject.PSObject.Members.Match('*', [System.Management.Automation.PSMemberTypes]'AliasProperty,CodeProperty,Property,NoteProperty,ScriptProperty,InferredProperty') } }
 function Get-KitMember($InputObject, [string]$Name) {   # = $InputObject.$Name (keys, members, enumeration one level flat)
   if ($InputObject -is [System.Collections.IDictionary] -and $InputObject.Contains($Name)) { return , $InputObject[$Name] }
@@ -44,7 +43,7 @@ function Get-KitPath([Parameter(Mandatory)][string]$Name, [switch]$Create) {
   if ($Create) { New-Item -ItemType Directory -Force $(if ($dir) { $p } else { Split-Path $p }) | Out-Null }
   $p
 }
-# <file>.lock is kept: held = byte 0 locked (kitbag.py locked() too), freed by the OS when the holder dies; macOS:
+# <file>.lock is kept: held = byte 0 locked (kitbag.py locked() too), freed by the OS on the holder's death; macOS:
 # CreateNew + delete, stale after 2 min. -> the stream, or $null (held)
 function Open-KitLockFile([Parameter(Mandatory)][string]$Lock) {
   if ($IsMacOS) { try { return [IO.File]::Open($Lock, 'CreateNew', 'Write', 'None') } catch { try { if (((Get-Date) - [IO.File]::GetLastWriteTime($Lock)).TotalMinutes -gt 2) { [IO.File]::Delete($Lock) } } catch {}; return $null } }
@@ -436,8 +435,7 @@ function Get-SysProcs([string]$Name, [switch]$NoCommandLine) {   # -NoCommandLin
 }
 
 function Stop-SysProcess([int]$Id) { Stop-Process -Id $Id -Force -ErrorAction SilentlyContinue; if ($script:KitProcMemo) { $script:KitProcMemo.all = $null } }   # a sweep's snapshot: scanned again
-# a tree deepest first, the root last: Kill($true) ends the root first, and a pwsh child still starting then found its stdout pipe
-# closed (FailFast "No process is on the other end of the pipe": a modal popup); Kill($true) last takes stragglers
+# deepest first, the root last: Kill($true) first closed a starting pwsh child's stdout pipe (FailFast popup); last: stragglers
 function Stop-KitProcessTree([Diagnostics.Process]$Proc) {
   if (-not $Proc) { return }
   if ($KitIsWindows) {
@@ -1441,8 +1439,8 @@ function Set-TrackerDescription([string]$Id, [string]$Text, [switch]$Resolved) {
   Clear-TrackerMemo $Id; __TrA 'describe' @{ id = $Id; text = (ConvertTo-KitTrackerMarkers $nd) }
 }
 # kit section markers: <!-- kit:<x> --> inside the kit; a tracker that shows HTML comments as text (caps linkMarkers; ClickUp
-# escapes them to \<!--) stores each as a zero-width link [U+200B](https://kit.invalid/m/<marker>), hidden on screen; reads take every form
-$script:KitMarkLinkRx = '\[\u200B\]\(https?://kit\.invalid/m/([^)\s]+)\)'
+# escapes them to \<!--) stores each as a zero-width link [U+200B](https://kit.invalid/m/<marker>) or wiki [U+200B|..], hidden; reads take all
+$script:KitMarkLinkRx = '\[\u200B(?:\]\(|\|)https?://kit\.invalid/m/([^)\]\s]+)[)\]]'
 function ConvertFrom-KitTrackerMarkers([string]$Text) {
   if (-not $Text) { return $Text }
   $t = [regex]::Replace($Text, $script:KitMarkLinkRx, { param($m) "<!-- $([uri]::UnescapeDataString($m.Groups[1].Value)) -->" })
@@ -2121,7 +2119,7 @@ function Test-KitWake {
   $wake = if ($KitIsWindows) { try { (Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Microsoft-Windows-Power-Troubleshooter'; Id = 1 } -MaxEvents 1 -ErrorAction Stop).TimeCreated } catch { $null } }
   $f = Get-KitPath param-state -Create; $res = @{}   # the locked body runs in a child scope
   Invoke-KitLocked $f { $s = Read-KitParams -Strict
-    $res.why = if ($s.boot -and [math]::Abs(($boot - [datetime]$s.boot).TotalMinutes) -gt 2) { 'reboot' } elseif ($wake -and $s.wake -and $wake -gt [datetime]$s.wake) { 'wake' }
+    $res.why = if ($s.boot -and [math]::Abs(($boot - [datetime]$s.boot).TotalMinutes) -gt 2) { 'reboot' } elseif ($wake -and $s.wake -and $wake -gt ([datetime]$s.wake).AddSeconds(1)) { 'wake' }
     if ($res.why) { $s.wakeAt = Get-KitStamp stored $(if ($res.why -eq 'wake') { $wake } else { $boot }) }
     $s.boot = (Get-KitStamp stored $boot); if ($wake) { $s.wake = (Get-KitStamp stored $wake) }; Write-KitAtomic $f ($s | ConvertTo-Json -Depth 8 -Compress) }
   if ($res.why) { Add-KitParamTrigger $res.why }; $res.why
@@ -2184,7 +2182,7 @@ function Get-KitParamRec($Spec, [object[]]$Obs, [double]$Cur, [datetime]$Now, $S
   }
   $mean = ($v | Measure-Object -Average).Average; $sd = [math]::Sqrt((($v | ForEach-Object { ($_ - $mean) * ($_ - $mean) }) | Measure-Object -Sum).Sum / $v.Count)
   $conf = $v.Count / ($v.Count + 5) * $(if ($Spec.how -eq 'quantile' -or -not $mean) { 1 } else { 1 - [math]::Min(1.0, $sd / $mean) })
-  @{ v = $x; n = $v.Count; conf = [math]::Round($conf, 2); p50 = $med; p90 = (Get-KitQuantile $v 0.9); max = ($v | Measure-Object -Maximum).Maximum; why = $why; drift = $drift; hang = $hang }
+  @{ v = $x; n = $v.Count; conf = [math]::Round($conf, 2); p50 = (Get-KitQuantile $v 0.5); p90 = (Get-KitQuantile $v 0.9); max = ($v | Measure-Object -Maximum).Maximum; why = $why; drift = $drift; hang = $hang }
 }
 # append-only params-changes.jsonl: learned, pinned, approved, reset; host + load bucket
 function Write-KitParamChange([string]$Key, [string]$Ctx, $From, $To, [string]$Why, $Data) { $o = [ordered]@{ at = (Get-KitStamp stored (Get-KitNow)); key = $Key; ctx = $Ctx; from = $From; to = $To; why = $Why; host = [Environment]::MachineName; lb = (Get-KitLoadTags).lb }; if ($Data) { $o.data = $Data }; Write-KitLog params-changes change $o }
@@ -2240,10 +2238,11 @@ function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxVa
       }
     }
     $evDl = if ($Deadline -lt [datetime]::MaxValue) { [datetime]::new([math]::Max($Deadline.Ticks, (Get-Date).Ticks)).AddSeconds(3) } else { [datetime]::MaxValue }
-    foreach ($key in @($st.byKey.Keys)) {
-      $sp = Get-KitParamSpec $key; if (-not $sp -or $sp.how -eq 'config') { continue }
-      foreach ($ctx in @($st.byKey[$key].Keys)) {
-        if ((Get-Date) -gt $evDl) { break }
+    # oldest first
+    foreach ($kc in @(@(foreach ($k0 in @($st.byKey.Keys)) { foreach ($c0 in @($st.byKey[$k0].Keys)) { , @($k0, $c0, $st.byKey[$k0][$c0].evalAt) } }) | Sort-Object { if ($_[2]) { [datetime]$_[2] } })) {
+      if ((Get-Date) -gt $evDl) { break }
+      $key = $kc[0]; $sp = Get-KitParamSpec $key; if (-not $sp -or $sp.how -eq 'config') { continue }
+      foreach ($ctx in @($kc[1])) {
         $e = $st.byKey[$key][$ctx]; & $respec $e $sp $key $ctx; $d = [double]$e.d; $q = $st.queue["$key|$ctx"]
         if ($d -le 0 -or ($e.frozen -and [datetime]$e.frozen -gt $now)) { $st.queue.Remove("$key|$ctx"); continue }
         $c = if ($e.cad -is [Collections.IDictionary]) { $e.cad } else { @{ min = 60; stable = 0 } }
@@ -2271,7 +2270,7 @@ function Invoke-ParamLearn([switch]$Due, [datetime]$Deadline = [datetime]::MaxVa
           $t = [math]::Min($hi, [math]::Max($lo, $r.v)); $e.clamp = $t -ne $r.v
           $up = $t -gt $cur; $risky = $up -eq ($sp.safe -eq 'down'); $f = if ($risky) { $sp.down } else { $sp.up }
           # a structural value (sizes, lanes, seats) shrinks only on a full window of data
-          $young = -not $up -and $t -lt $cur -and $sp.tier -eq 'structural' -and $span -lt $sp.win; if ($young) { $e.why = "structural: $span d of data < its $($sp.win) d window: no shrink" }
+          $young = -not $up -and $t -lt $cur -and $sp.tier -eq 'structural' -and $span -lt $sp.win; $e.note = if ($young) { "structural: $span d of data < its $($sp.win) d window: no shrink" }
           if (-not $young -and (-not $e.changed -or ($now - [datetime]$e.changed).TotalHours -ge 24) -and -not ($risky -and ([int]$e.fresh -lt 5 -or ($e.hold -and [datetime]$e.hold -gt $now)))) {
             $t = [math]::Round($(if ($up) { [math]::Min($cur * (1 + $f), $t) } else { [math]::Max($cur * (1 - $f), $t) }), 2)
             if ($t -ne $cur -and [math]::Abs($t - $cur) -ge 0.99 * $cur * [math]::Min(0.1, $f)) { $e.rec = $t; $e.changed = (Get-KitStamp stored $now); $e.why = $r.why; $e.dir = $(if ($up) { 'up' } else { 'down' }); $e.fresh = 0; $moved = $true }   # 10% hysteresis
