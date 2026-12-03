@@ -3,8 +3,8 @@ usage.ps1 (core): tokens, cost and time per run, step, role and model for the su
 budget -Usage; budget handoffs and their successors; dot-sourced by bossy.ps1 (skills/bossy/adapters/).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L10 usage · L442 context · L796 waste (owner 2026-11-23 · L866 split · L941 budget · L1035 handoffs · L1087 limits ·
-  L1106 workflow config · L1150 dead runs · L1155 reset
+Sections: L10 usage · L442 context · L796 waste (owner 2026-11-23 · L866 split · L941 budget · L1042 handoffs · L1094 limits ·
+  L1113 workflow config · L1170 dead runs · L1175 reset
 #>
 #Requires -Version 7
 # ---- usage: tokens, cost, time per run, step, role, model (Statistics "Usage"); transcripts parsed incrementally, cached
