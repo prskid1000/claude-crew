@@ -321,6 +321,14 @@ function Get-KitBaseTool([string]$Tool) {   # the tool's name here: a local mode
   if ($Tool -eq 'SQL') { return 'the read-only SQL MCP tool (ToolSearch query "sql")' }
   if ($Tool -in $script:KitBaseDeferred) { "$Tool (not in your tools: ToolSearch select:$Tool)" } else { $Tool }
 }
+# a workflow step agent's turn end is its result, so a Monitor notice never reaches it (same test as guard_client.mjs inWorkflow)
+function Test-KitInWorkflow($Hook) {
+  $sub = "$($Hook.agent_id)"; $tp = "$($Hook.transcript_path)"; if (-not $sub -or -not $tp) { return $false }
+  $wd = Join-Path (($tp -replace '[\\/]subagents[\\/].*$', '') -replace '\.jsonl$', '') 'subagents/workflows'
+  foreach ($m in @(Get-ChildItem -LiteralPath $wd -Filter "agent-$sub.meta.json" -Recurse -Depth 1 -ErrorAction SilentlyContinue)) {
+    try { if ((Get-Content -LiteralPath $m.FullName -Raw | ConvertFrom-Json).inWorkflowRun -ne $false) { return $true } } catch { } }
+  $false
+}
 # the exact base-tool call for a denied command: its own pattern, paths and limits (retro tidy-13: 38 repeats of one deny with a generic example)
 function Format-KitBaseCall([string]$Class, $P, [string]$Cwd, [int]$Head) {
   $av = @($P.args); $hl = if ($Head) { " head_limit $Head" } else { '' }
@@ -399,6 +407,7 @@ Register-KitAdapter 'guard' 'base-tools' @{ check = { param($a)
     $raw = "$($a.raw)"; $ti = $hook.tool_input; $bg = $ti.run_in_background -eq $true; $bash = $tool -eq 'Bash'
     $notes = [Collections.Generic.List[string]]::new(); $hit = @{ deny = $null }
     $say = { param($class, $what, $use, $eg) if ($hit.deny) { return }; $mode = Get-KitBaseMode $class; if ($mode -eq 'off') { return }
+      if ($class -eq 'monitor' -and (Test-KitInWorkflow $hook)) { $fgSec = [math]::Max(10, [int](Get-KitParam 'guard.fgTimeoutMaxSec') - 30); $use = 'a bounded foreground wait (you run as a workflow step: your turn end is your result, a Monitor notice never reaches you)'; $eg = "Bash timeout $fgSec bash -c 'until <done>; do sleep 2; done' (PowerShell: while (-not (<done>) -and (Get-Date) -lt `$t) { Start-Sleep 2 }), then Read the output file, repeat" }
       $msg = "kit guard: $what`: use $use, e.g. $eg (base-tool $class; AGENTS.md `"Base tools first`")"; if ($mode -eq 'warn') { $notes.Add($msg) } else { $hit.deny = $msg } }
     $kitRx = '(^|[\\/])(skills|workflows|tests)[\\/]([\w.-]+[\\/])*[\w.-]+\.(ps1|py|mjs)$'
     $limit = '^(head|tail|more|less|cat|nl|select-object|select|out-host|out-string|format-table|ft|format-list|fl)$'

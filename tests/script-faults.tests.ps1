@@ -347,6 +347,12 @@ foreach ($xc in 'grep -n "a\|b(" src/x.ts | head -60', "find docs -name '*.md'",
   $j = @{ tool_name = 'Bash'; cwd = $here; tool_input = @{ command = $xc } } | ConvertTo-Json -Compress
   $why = (((& $d guard -Json $j) -join '') | ConvertFrom-Json).hookSpecificOutput.permissionDecisionReason; $exRx = '^.*e\.g\. | \(base-tool.*$'
   'exact:' + ($why -replace $exRx, '') }
+# 2026-12-03: a workflow step agent's turn end is its result: server-side wait denials name the foreground wait, never a Monitor
+$wfD = Join-Path $here 'proj/S9'; $null = New-Item -ItemType Directory -Force "$wfD/subagents/workflows/wf_x"; Set-Content "$wfD/subagents/workflows/wf_x/agent-aw1.meta.json" '{"inWorkflowRun":true}'
+foreach ($wc in @(@('aw1', 'tail -f app.log'), @('a1', 'tail -f app.log'))) {
+  $j = @{ tool_name = 'Bash'; cwd = $here; agent_id = $wc[0]; transcript_path = "$wfD.jsonl"; tool_input = @{ command = $wc[1] } } | ConvertTo-Json -Compress
+  $why = (((& $d guard -Json $j) -join '') | ConvertFrom-Json).hookSpecificOutput.permissionDecisionReason
+  "wfwait:$($wc[0]):$(if ($why -match 'workflow step.*bash -c .until' -and $why -notmatch 'use Monitor') { 'fg' } elseif ($why -match 'use Monitor') { 'monitor' } else { 'none' })" }
 '@ @($D, $sfHere, ($btCases | ConvertTo-Json -Compress -Depth 3))
 $btRows = @($btOut | Where-Object { $_ -match '^(ok|BAD) ' }); $btBad = @($btRows | Where-Object { $_ -notmatch '^ok ' })
 Expect "guard base-tools: $($btCases.Count) rows, a deny per class (read, write, edit, notebook, glob, grep, webfetch, websearch, sql, monitor, timeout, kill, agent, inline, chain), lsp warns, lookalikes pass ($($btBad -join ' | '))" ($btRows.Count -eq $btCases.Count -and -not $btBad.Count)
@@ -355,5 +361,6 @@ $btEx = @($btOut | Where-Object { $_ -like 'exact:*' }); $btH = ($sfHere -replac
 $btWant = @("exact:Grep pattern `"a|b\(`" path `"$btH/src/x.ts`" output_mode content -n true head_limit 60", "exact:Glob pattern `"**/*.md`" path `"$btH/docs`"", "exact:Read file_path `"$btH/notes.md`" offset 10 limit 21",
   "exact:Grep pattern `"(foo|bar)+`" path `"$btH/src`" output_mode content -n true", "exact:Read file_path `"$btH/app.log`" offset <its line count - 49> limit 50 (the last 50 lines; a growing log: offset = the last line you saw + 1)")
 Expect "guard base-tools: the deny names the exact call (grep's basic regex turned, -E kept, a value flag skipped, paths absolute, head / sed / tail ranges kept) ($($btEx -join ' | '))" (($btEx -join '|') -eq ($btWant -join '|'))
+Expect "guard base-tools: a workflow step agent's wait denial (followed log) names the foreground wait, other agents still get Monitor ($(@($btOut | Where-Object { $_ -like 'wfwait:*' }) -join ' '))" ((@($btOut | Where-Object { $_ -like 'wfwait:*' }) -join ' ') -eq 'wfwait:aw1:fg wfwait:a1:monitor')
 Remove-TestKit $k
 Complete-Tests
