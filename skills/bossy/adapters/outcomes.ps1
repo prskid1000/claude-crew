@@ -10,7 +10,7 @@ Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
 Sections: L16 outcomes · L129 summary · L299 patterns · L336 rules · L482 retro due · L493 tidy · L619 collisions ·
-  L637 decisions · L687 run end · L755 decision loops · L904 params · L942 ci tasks · L1007 qa
+  L637 decisions · L687 run end · L756 decision loops · L905 params · L943 ci tasks · L1008 qa
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -732,7 +732,8 @@ function Get-KitLeaveCheck([string]$RowFile) {
 }
 # launch -Done, its last steps: stop-learn, the records completed, the run's rows closed
 function Complete-KitLaunchDone($Hit, [string[]]$Files) {
-  foreach ($h in $Hit) { Invoke-KitStopLearn $h 'launch -Done' | ForEach-Object { Write-Host "[launch] $_" }; Add-KitRelaunchObs "$($h.runId)" }
+  foreach ($h in $Hit) { Invoke-KitStopLearn $h 'launch -Done' | ForEach-Object { Write-Host "[launch] $_" } }
+  foreach ($rid in @($Hit | Where-Object { -not $_.completed } | ForEach-Object { "$($_.runId)" } | Where-Object { $_ } | Select-Object -Unique)) { Add-KitRelaunchObs $rid }   # once per run, once per launch -Done
   foreach ($x in $Files) { Invoke-KitLocked $x { $r = Get-Content -LiteralPath $x -Raw | ConvertFrom-Json -AsHashtable; $r.completed = (Get-KitStamp); Write-KitState $x $r } }
   Write-Host "[launch] marked completed: $(@($Files | ForEach-Object { Split-Path $_ -Leaf }) -join ', ')"
   try { Close-KitRunRows $Files | ForEach-Object { Write-Host "[launch] $_" } } catch { Write-Host "[launch] board rows not closed: $_" }

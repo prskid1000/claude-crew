@@ -61,7 +61,7 @@ run(args, agentLost, _n, _n, pipeline).then(() => {
  console.log(`follow-ups:${calls.some((c) => c.label === 'followups:X1' && /rename y/.test(c.prompt) && / followups \S+ https:\/\/h\/g\/api/.test(c.prompt))}`)
  console.log(`wt-dedup:${calls[si].prompt.includes('last: C:/wt/x1)')}`)
  console.log(`steps-ref:${/skills\/crafty\/SKILL\.md/.test(calls.find((c) => c.label === 'build:X1').prompt)}`)
- console.log(`hold:${lost === 1 && ti >= 0 && /^STEP: No report came back[\s\S]*-HoldPromotion 'deferred items: A2'/.test(calls[ti].prompt)}`)   // track redone once
+ console.log(`hold:${lost === 1 && ti >= 0 && /^STEP: RELAUNCH 1 of 2: no report came back[\s\S]*-HoldPromotion 'deferred items: A2'/.test(calls[ti].prompt)}`)   // track redone once
  const m = /-Run '([^']+)'/.exec(calls.find((c) => c.label === 'record-args').prompt)
  console.log(`run:${m ? m[1] : 'none'}`)
 }).catch(_err)
@@ -385,7 +385,7 @@ console.log(`limit-up:${(up.find((c) => c.label === 'build:G1@up') || {}).model 
 // one model in every tier (a models.override): no next tier, the limit error surfaces, no @up retry on the same model
 const same = await go('CONFIG {"tiers":{"fast":"t-x","balanced":"t-x","strong":"t-x"},"roles":{},"qaLanes":null}', {}, lim).catch((e) => e.message)
 console.log(`limit-same-tier:${/weekly limit/.test(String(same))}`)
-const no = await go('CONFIG {"roles":{},"qaLanes":null}', {}, (o) => { if (o.label === 'build:G1') throw new Error('socket hang up') }).catch((e) => e.message)
+const no = await go('CONFIG {"roles":{},"qaLanes":null}', {}, (o) => { if (o.label.startsWith('build:G1')) throw new Error('socket hang up') }).catch((e) => e.message)   // every try throws (relaunched as @redo)
 console.log(`other-error:${no === 'socket hang up'}`)
 // a resume replays the cached CONFIG step (balanced = sonnet then): args.config (today's kit.local.json) wins
 const rz = await go('CONFIG {"tiers":{"balanced":"sonnet"},"roles":{},"qaLanes":null}', { config: { tiers: { balanced: 'opus' } } })
@@ -523,7 +523,7 @@ const sf = await go('CONFIG {"roles":{},"qaLanes":null}', [two[0]], [F('should-f
 console.log(`should-fix-followup:${!sf.calls.some((c) => /^fix:/.test(c.label)) && /soft-p/.test(pr(sf, 'followups:S1')) && !/nit-p/.test(pr(sf, 'followups:S1')) && sf.order.join() === 'ship1' && sf.out.followUps.length === 1 && !sf.out.openFindings.length}`)
 const bl = await go('CONFIG {"roles":{},"qaLanes":null}', [two[0]], [F('should-fix', 'soft-p'), F('blocking', 'hard-p')])
 const sn = await go('CONFIG {"roles":{},"qaLanes":null,"serial":["api"]}', two, [], 'ship:S1'), st = await go('CONFIG {"roles":{},"qaLanes":null,"serial":["api"]}', two, [], 'ship:S1', true)
-console.log(`serial-after-failure:${sn.order.join() === 'bad,bad,ship2,merged2' && st.out.err === 'ship died' && st.order.join() === 'bad,ship2,merged2'}`)
+console.log(`serial-after-failure:${sn.order.join() === 'bad,bad,bad,ship2,merged2' && st.out.err === 'ship died' && st.order.join() === 'bad,bad,bad,ship2,merged2'}`)
 const nf = await go('CONFIG {"roles":{},"qaLanes":null}', [two[0]], [F('should-fix', 'soft-p'), F('blocking', 'hard-p')], 'fix:S1')
 console.log(`stopped-fix-keeps-soft:${nf.out.agents[0].stopped === true && nf.out.followUps.length === 1 && nf.out.followUps[0].problem === 'soft-p' && nf.out.followUps[0].written === false}`)
 console.log(`blocking-fix:${/hard-p/.test(pr(bl, 'fix:S1')) && !/soft-p/.test(pr(bl, 'fix:S1')) && /soft-p/.test(pr(bl, 'followups:S1')) && bl.order.join() === 'ship1'}`)

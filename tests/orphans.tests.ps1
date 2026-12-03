@@ -54,9 +54,16 @@ Expect "checkpoint: WIP snapshot pushed to origin wip/<branch> (no secret-named 
   $ck3 -match 'wip: origin/wip/feat/ck deleted' -and -not "$(git -C $orG branch --list 'wip/*')")
 # wt remove of a branch with nothing to lose takes its origin wip/<branch> along (owner 2026-12-03)
 $rmW = Join-Path $orR 'rm'; $null = git -C $orC worktree add -q -b feat/rm $rmW 2>&1; 'r' | Set-Content "$rmW/r.txt"
-$null = Invoke-TestScript (Join-Path $k 'skills/crafty/crafty.ps1') checkpoint -Agent devy-rm -Run rm -Step loop -Dir $rmW; Remove-Item "$rmW/r.txt"
+$null = Invoke-TestScript (Join-Path $k 'skills/crafty/crafty.ps1') checkpoint -Agent devy-rm -Run rm -Step loop -Dir $rmW
+# its file is on the branch and the branch is merged: the snapshot holds nothing else
+$null = git -C $rmW add r.txt; $null = git -C $rmW commit -q -m r 2>&1; $null = git -C $orC merge -q --ff-only feat/rm 2>&1; $null = git -C $orC push -q origin main 2>&1; $null = git -C $orC fetch -q origin 2>&1
 $rmPre = "$(git -C $orG branch --list 'wip/feat/rm')"; $rm1 = "$((Invoke-TestScript (Join-Path $k 'skills/crafty/crafty.ps1') wt remove -Dir $rmW -Repo $orC).out)"
 Expect "wt remove: a deleted branch takes its origin wip/<branch> along ($rm1)" ($rmPre -match 'wip/feat/rm' -and $rm1 -match 'wip: origin/wip/feat/rm deleted \(merged\)' -and -not "$(git -C $orG branch --list 'wip/feat/rm')")
+# a snapshot file the branch never had (dropped by wt remove -Force) keeps the snapshot: its last copy (revy 2026-12-03)
+$rkW = Join-Path $orR 'rk'; $null = git -C $orC worktree add -q -b feat/rk $rkW 2>&1; 'q' | Set-Content "$rkW/q.txt"
+$null = Invoke-TestScript (Join-Path $k 'skills/crafty/crafty.ps1') checkpoint -Agent devy-rk -Run rk -Step loop -Dir $rkW; Remove-Item "$rkW/q.txt"
+$rk1 = "$((Invoke-TestScript (Join-Path $k 'skills/crafty/crafty.ps1') wt remove -Dir $rkW -Repo $orC -Force).out)"
+Expect "wt remove: a snapshot file the deleted branch never had keeps origin wip/<branch> ($rk1)" ($rk1 -match 'wip: origin/wip/feat/rk kept' -and "$(git -C $orG branch --list 'wip/feat/rk')")
 # kill test (devy with a dirty slot): its lease has no live holder past the grace -> supervise -AutoFix pushes the work, records it, then frees the slot
 $slW = Join-Path $orR 'slot'; $null = git -C $orC worktree add -q -b feat/slot $slW 2>&1; 'b' | Set-Content "$slW/b.txt"
 'rel' | Set-Content "$(git -C $slW rev-parse --path-format=absolute --git-path claude-target)"; $null = git -C $orC push -q origin main:rel 2>&1; $null = git -C $orC fetch -q origin 2>&1   # the slot's target, not origin/HEAD

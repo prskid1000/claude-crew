@@ -108,7 +108,9 @@ const OTHER_RID = {}, noteRid = (o, r) => { const ar = String(o.label || '').spl
 // its checkpoint up to RELAUNCH times (CONFIG relaunchTries = params workflows.relaunchTries, learned at launch -Done)
 let RELAUNCH = 2
 const PENDING = /\b(not (yet )?(finished|done|complete)|still (queued|running|waiting|held)|end(ed|ing)? (this|my|the) turn|wait(ing)? (on|for) (a |the )?(monitor|gate|land|queue|lease|pipeline))/i
-const hollow = (r, keys, work) => !!r && typeof r === 'object' && !r.skipped && !r.handoff && Array.isArray(r[keys[0]]) && keys.every((k) => !ls(r[k]).length) && (work || PENDING.test(JSON.stringify(r)))
+const hollow = (r, keys, work) => { if (!r || typeof r !== 'object' || r.skipped || r.handoff || !Array.isArray(r[keys[0]]) || keys.some((k) => ls(r[k]).length)) return false
+  const st = ltOf(r).status; if (st === 'FAIL' || st === 'BLOCKED') return false   // a real verdict, never dead
+  return PENDING.test(JSON.stringify(r)) || (work && (!st || st === 'NONE') && !ls(r.worktrees).length) }
 const WORK_KEYS = ['done', 'mrs', 'deferred', 'needsDecision', 'needsEnvFix', 'debate', 'disputes']
 const relaunchNote = (n, ed) => `RELAUNCH ${n} of ${RELAUNCH}: no report came back${ed ? ` (or an empty one). First find what is done: & ${DEV} checkpoint -Agent <your RUN-ID> -Read, origin wip/<your branch> (the last WIP snapshot: git fetch origin, restore its files), wt lease + wt status, git log, board, MR state; never apply a change twice; then ` : ': '}do it now (a merged MR: report it, never merge twice). Wait in the foreground; never end your turn while a wait runs.\n`
 try { agent = async (p, o = {}) => { const ed = EDIT.test(o.label), tries = ed || REDO.test(o.label) ? RELAUNCH : 0; let r, err
