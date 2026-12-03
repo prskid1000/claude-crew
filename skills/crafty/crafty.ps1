@@ -20,7 +20,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
 Sections: L26 init · L33 wt · L301 stack · L400 gate · L717 check · L1047 pipes · L1117 guard · L1871 dir · L1881 checkpoint ·
-  L1927 prior · L1966 tracker · L1988 task spec · L2198 scope · L2247 host
+  L1930 prior · L1969 tracker · L1991 task spec · L2201 scope · L2250 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -1922,6 +1922,9 @@ if ($Brief) { $briefOld = if (Test-Path -LiteralPath $Brief) { [IO.File]::ReadAl
   Write-KitAtomic $briefOut ("$(if ($own.Trim()) { "$($own.TrimEnd())`n`n" })<!-- checkpoint -->`n" + $ckDocs[1] + "`n")
   "resume brief: $Brief$(if ($briefOut -ne $Brief) { " (hand-written: kept; checkpoint part in $briefOut)" }) (board leave -Handoff $Brief)" }
 "checkpoint $Agent`: $Step done -> next $($c.next) ($mf)"
+# the work leaves the disk at every step (a dead agent's worktree is resumable from origin); done: the snapshot branch goes
+if ($Dir -and $Step -ne 'done') { Push-KitWipSnapshot $Dir "checkpoint $Step" }
+elseif ($Dir -and ($ckWb = "$(git -C $Dir branch --show-current 2>$null)".Trim()) -and (git -C $Dir rev-parse -q --verify "refs/remotes/origin/wip/$ckWb" 2>$null)) { $null = git -C $Dir push -q origin --delete "wip/$ckWb" 2>&1; "wip: origin/wip/$ckWb deleted (done)" }
 }
 
 # ---- prior: a task's work of the last 30 days (lib.ps1 Assert-KitPrior)

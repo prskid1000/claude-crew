@@ -2,7 +2,7 @@
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
 Sections: L12 paths · L97 state · L178 config · L309 OS · L532 leases · L984 status · L1180 tracker · L1517 prior ·
-  L1536 ask bugs · L1743 git-host · L1948 kitlog · L2060 params · L2336 entry-scripts
+  L1536 ask bugs · L1743 git-host · L1966 kitlog · L2078 params · L2354 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -1942,6 +1942,24 @@ function Test-KitDeployMr([string]$Repo, [string]$Source, [string]$Target) {
   if ($Source -match ('^(?:deploy/.+' + $(if ($prx) { "|$prx" }) + ')$')) { return $true }
   $r = @(Get-KitValue 'repos' @()) | Where-Object { $_.name -eq ($Repo -split '/')[-1] } | Select-Object -First 1
   [bool]($Target -and $r -and $Target -in @(@($r.deploys).branch | Where-Object { $_ -and $_ -notin @(Get-KitMainLines $r.name) }))
+}
+# owner 2026-12-03: the worktree (no secret-named file) as a commit on HEAD via a temp index -> origin wip/<branch>
+function Push-KitWipSnapshot([string]$Dir, [string]$Why = 'checkpoint') {
+  $g = { "$(git -C $Dir @args 2>$null)".Trim() }; $br = & $g branch --show-current
+  if (-not $br -or $br -like 'wip/*' -or "origin/$br" -eq (& $g symbolic-ref -q --short refs/remotes/origin/HEAD)) { return 'wip: not a work branch' }
+  $ti = "$(& $g rev-parse --path-format=absolute --git-path index).wip-$PID"; $tree = ''
+  try { Copy-Item -LiteralPath ($ti -replace '\.wip-\d+$') $ti -ErrorAction Stop; $env:GIT_INDEX_FILE = $ti; $null = git -C $Dir add -A 2>$null
+    $sec = @(git -C $Dir diff --cached --name-only --diff-filter=A 2>$null | Where-Object { (Split-Path $_ -Leaf) -match '\.(pem|key|p12|pfx|jks|keystore)$|^\.env(\.|$)|^id_(rsa|ed25519|ecdsa)$|(?i)secret|credential|token' })
+    if ($sec.Count) { $null = git -C $Dir rm -q --cached -- @sec 2>$null }; $tree = & $g write-tree
+  } catch { } finally { Remove-Item Env:GIT_INDEX_FILE -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $ti -Force -ErrorAction SilentlyContinue }
+  $head = & $g rev-parse -q --verify HEAD; if (-not $tree -or -not $head) { return 'wip: no snapshot (git failed)' }
+  $same = $tree -eq (& $g rev-parse "$head^{tree}"); if ($same -and (& $g rev-parse -q --verify "refs/remotes/origin/$br") -eq $head) { return "wip: nothing beyond origin/$br" }
+  $at = & $g rev-parse -q --verify "refs/remotes/origin/wip/$br"
+  if ($at -and $tree -eq (& $g rev-parse "$at^{tree}") -and $head -in $at, (& $g rev-parse "$at^")) { return "wip: origin/wip/$br already at $($at.Substring(0, 8))" }
+  $sha = if ($same) { $head } else { & $g commit-tree $tree -p $head -m "wip($Why): $br" }
+  $skip = if ((Get-HostKind (& $g remote get-url origin)) -eq 'gitlab') { '-o', 'ci.skip' } else { @() }
+  $po = @(git -C $Dir -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=20 push -q @skip origin "+${sha}:refs/heads/wip/$br" 2>&1)
+  if ($LASTEXITCODE) { "wip: push refused: $("$($po | Select-Object -Last 1)".Trim())" } else { "wip: pushed origin/wip/$br $($sha.Substring(0, 8))" }
 }
 function Get-KitRepoSweep { $rf = Get-KitPath repo-sweep; if (Test-Path -LiteralPath $rf) { try { $o = Read-KitText $rf | ConvertFrom-Json; $o.at = (Get-KitStamp stored ([IO.File]::GetLastWriteTime($rf))); $o } catch { $null } } }   # last cleanup's counts per repo; at = the file time
 
