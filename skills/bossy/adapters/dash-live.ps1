@@ -13,11 +13,11 @@ Sections: L12 collect · L29 json · L60 files · L98 live
 # the cheap collectors (owner 2026-12-03, one code path): the sweep's report and the server's refresh both read the live board rows
 # and the usage pass result (the Runs section) through this
 function Get-KitDashLive { [pscustomobject]@{ boardLive = @(Get-KitBoardLive | Select-Object agent, type, run, area, transcript, joined, beat, spend); usage = (Select-KitUsageSince (Read-KitUsageResult) (Get-KitStatsCutoff)) } }
-# supervise -Collect (owner 2026-12-03): the server's gather; exit 3 = skipped (memory pressure, or the sections' own skip); $true = done here
+# supervise -Collect (owner 2026-12-03): the server's gather; exit 3 = skipped (memory pressure, or the sections' own skip); $script:KitCollectDone = done here (its lines are the output)
 function Invoke-KitCollectGate([string]$Sections) {
-  if ($env:KIT_COLLECT_PRESSURE -eq '1' -or (Get-GateAvailGB (Get-SysMem)) -lt (Get-KitKeepFreeGB)) { [Console]::Out.WriteLine('SKIP: memory pressure (under the gate floor)'); exit 3 }
-  if (-not $Sections) { return $false }
-  $us = Update-KitDashSections @(Split-KitList $Sections); foreach ($ul in @($us)) { [Console]::Out.WriteLine("$ul") }; if ("$us" -like 'SKIP*') { exit 3 }; $true }
+  if ($env:KIT_COLLECT_PRESSURE -eq '1' -or (Get-GateAvailGB (Get-SysMem)) -lt (Get-KitKeepFreeGB)) { 'SKIP: memory pressure (under the gate floor)'; exit 3 }
+  if (-not $Sections) { return }
+  $us = Update-KitDashSections @(Split-KitList $Sections); $us; $script:KitCollectDone = $true; if ("$us" -like 'SKIP*') { exit 3 } }
 # the server's cheap refresh (bossy.ps1 supervise -Collect -Sections runs): the last sweep's data with Get-KitDashLive's values, those
 # sections rendered as the sweep renders them, a file written only when it changed; nothing else runs (no flags, no actions)
 function Update-KitDashSections([string[]]$Names = @('runs'), [datetime]$Now = (Get-Date)) {
