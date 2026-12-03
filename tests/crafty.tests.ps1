@@ -154,5 +154,8 @@ if ($IsWindows) {   # Stop-KitProcessTree: child first, root last (a root killed
 # 2026-12-01: a reused parent id (100 -> 200 -> 100) and pid 0 (its own parent) spun the gate 20+ min holding its lock
 $tgb = & { . (Lib); $sn = @{ procs = @{ 0 = 1GB; 100 = 1GB; 200 = 2GB }; kids = @{ 0 = @(0, 100); 100 = @(200); 200 = @(100) } }; "$(Get-KitTreeGB 100 $sn)|$(Get-KitTreeGB 0 $sn)" }
 Expect "Get-KitTreeGB: a parent-id cycle and pid 0 end, each process counted once ($tgb)" ($tgb -eq '3|4')
+# tidy-12 (wt push tried 4x): no push verb, exit 2 with the sync + git push hint
+$wtPush = pwsh -NoProfile -File (Join-Path $k 'skills/crafty/crafty.ps1') wt push 2>&1 | Out-String; $wtPushRc = $LASTEXITCODE
+Expect "crafty wt push: exit 2 naming wt sync, then git push ($wtPushRc)" ($wtPushRc -eq 2 -and $wtPush -match 'wt sync -Dir <wt>, then git -C <wt> push')
 Remove-TestKit $k
 Complete-Tests

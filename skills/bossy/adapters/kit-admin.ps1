@@ -8,8 +8,8 @@ kit-admin.ps1: kitty's tools in bossy.ps1, dot-sourced by bossy.ps1 (adapters/):
   setup: clones / pulls the org layer, writes rules/org, links org skills into skills/ (Get-KitSetupLinesOrg; SETUP.md "Org layer")
   setup [-BrowserPolicy [-Undo] [-Clean]]: browsers.chromePolicies -> HKCU policies; model folders left in test profiles (Get-KitSetupLinesBrowser)
 Learn record, -Read and -Show stay in core.
-Sections: L16 learn · L173 health · L182 mirrors · L214 org layer · L292 browser policy · L336 impact gate · L385 prepush ·
-  L457 land · L506 weekly tests · L556 state lint · L565 precommit
+Sections: L16 learn · L173 health · L182 mirrors · L214 org layer · L292 browser policy · L336 impact gate · L388 prepush ·
+  L460 land · L509 weekly tests · L559 state lint · L568 precommit
 Exit codes: 0 ok · 1 blocked (prepush, precommit) / -Bump or -Fixed matched not exactly one lesson · 2 usage · 3 land take: queued.
 #>
 #Requires -Version 7
@@ -372,10 +372,13 @@ function Test-KitImpactGate([string]$Stage, $Blobs, [string]$Tree = '', [string]
   if ($miss.Count) { $hits += "IMPACT      no impact receipt (after the last edit, sections --fix and tools --write) for $($miss.Count) $Stage file(s) as they are now ($(@($miss | Select-Object -First 6) -join ', ')): python -X utf8 skills/bossy/kitbag.py flow --impact-diff" }
   if ($Stage -eq 'push' -and $need.Count) {
     $recs = @(Get-Content -LiteralPath (Join-Path (Get-KitMainPath logs) 'kit-tests-areas.jsonl') -ErrorAction SilentlyContinue | ForEach-Object { try { $_ | ConvertFrom-Json -AsHashtable } catch {} })
-    # a clean run of another tree counts for area a when no file between the trees maps to a, nor is a's test, the harness or runner
-    $diffs = @{}; $onTree = { param($r, $a) if ($r.tree -eq $Tree) { return $true }; if (-not $r.clean) { return $false }; $t = "$($r.tree)"
+    # a run of another tree (before the commit, before a rebase) counts for area a when no file between the trees maps to a, is named
+    # by a's test (by basename, as kitbag_flow named_areas) or is a's test, the harness or runner (tidy-12: dirty runs never counted, ~20 min reruns)
+    $diffs = @{}; $aTxt = @{}; $named = { param($a, $f) if (-not $aTxt.ContainsKey($a)) { $aTxt[$a] = "$(Get-Content -LiteralPath (Join-Path $root "tests/$a.tests.ps1") -Raw -ErrorAction SilentlyContinue)" }
+      $aTxt[$a] -match ('(?<![\w.-])' + [regex]::Escape(($f -split '/')[-1]) + '(?![\w-])') }
+    $onTree = { param($r, $a) if ($r.tree -eq $Tree) { return $true }; $t = "$($r.tree)"
       if (-not $diffs.ContainsKey($t)) { $diffs[$t] = @(git -C $root diff --name-only --no-renames $t $Tree 2>$null); if ($LASTEXITCODE) { $diffs[$t] = @('?') } }
-      -not @($diffs[$t] | Where-Object { $_ -eq '?' -or $_ -in "tests/$a.tests.ps1", 'tests/harness.ps1', 'tests/kit-tests.ps1' -or $fArea[$_] -contains $a }).Count }
+      -not @($diffs[$t] | Where-Object { $_ -eq '?' -or $_ -in "tests/$a.tests.ps1", 'tests/harness.ps1', 'tests/kit-tests.ps1' -or $fArea[$_] -contains $a -or (& $named $a $_) }).Count }
     $red = @(foreach ($a in $need) { $last = @($recs | Where-Object { $_.areas -and $_.areas.ContainsKey($a) -and (& $onTree $_ $a) })[-1]; if (-not $last -or $last.areas[$a] -ne 'pass') { $a } })
     $global:LASTEXITCODE = 0
     if ($red.Count) { $hits += "IMPACT      no green kit-tests run of this tree for area(s) $($red -join ', '): pwsh -NoProfile -File tests/kit-tests.ps1 -Area $($red -join ','); hold the landing lease first (bossy.ps1 land take: HELD -> rebase, test, push, land release), so no other push makes you rerun" }

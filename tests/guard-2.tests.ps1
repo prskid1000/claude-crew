@@ -158,5 +158,11 @@ $moBossy = Get-Content (Join-Path $src 'skills/bossy/bossy.ps1') -Raw; $moDev = 
 Expect "MR only: the merge verb is called only by devtools.py (after held()), bossy.ps1 track run (after Test-KitMergeHeld) and deploy-merge.ps1 (deployMr) ($($moSites -join ', '))" (
   ($moSites -join ',') -eq 'bossy.ps1:checked,deploy-merge.ps1:deploy,devtools.py:checked' -and $moBossy -match "(?s)Test-KitMergeHeld \`$amProj(?:(?!\n  '\w+' \{).)*Invoke-HostVerb 'mr\.merge'" -and
   $moDev -match "(?s)def _auto_merge\((?:(?!\ndef ).)*if held\(proj\):(?:(?!\ndef ).)*H\('mr\.merge'")
+# tidy-12 (919 repeated denies in one session): one agent's 3rd identical deny is a STOP naming the allowed tool; another agent or call starts over
+$rpCalls = @(@('a1', 'grep -r x skills'), @('a1', 'grep -r x skills'), @('a2', 'grep -r x skills'), @('a1', 'grep -r x skills'), @('a1', 'grep -r y skills'))
+$rpOut = foreach ($rpC in $rpCalls) { $rpJ = @{ tool_name = 'Bash'; cwd = $k; session_id = 'rp1'; agent_id = $rpC[0]; tool_input = @{ command = $rpC[1] } } | ConvertTo-Json -Compress
+  "$(((pwsh -NoProfile -File $D guard -Json $rpJ) -join '' | ConvertFrom-Json).hookSpecificOutput.permissionDecisionReason)" }
+$rpKind = @($rpOut | ForEach-Object { if ($_ -match '^kit guard STOP: .*denied 3 times.*use Grep\.') { 'stop' } elseif ($_) { 'deny' } else { 'ok' } })
+Expect "guard: one agent's 3rd identical deny is a STOP naming Grep; another agent, another call start over ($($rpKind -join ' '))" (($rpKind -join ' ') -eq 'deny deny deny stop deny')
 Remove-TestKit $k
 Complete-Tests

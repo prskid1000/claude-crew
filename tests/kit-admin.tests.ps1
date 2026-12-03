@@ -106,15 +106,19 @@ git -C $kc commit -qm 'docs: gate edit'; $igH = "$(git -C $kc rev-parse HEAD)".T
 Set-JsonFile $igRf @{ receipts = @(@{ files = @{ $igF = $igB }; areas = @('kit-admin') }) }
 $igPush = { "refs/heads/kit/gate $igH refs/heads/main $igBase" | pwsh @np $Ob prepush 2>&1 | Out-String }
 $ip1 = & $igPush; $ip1c = $LASTEXITCODE; $igLog = Join-Path (TkPath $kc logs -Create) 'kit-tests-areas.jsonl'
-# a pass of the base tree (its kit-admin.md differs: mapped to kit-admin) never counts; one differing only in an unmapped file does
+# a base tree pass (kit-admin.md differs) never counts; one differing in an unmapped file does
 $env:GIT_INDEX_FILE = Join-Path $root 'ig.index'; git -C $kc read-tree $igH; $igX = 'x' | git -C $kc hash-object -w --stdin; git -C $kc update-index --add --cacheinfo "100644,$igX,other.txt"; $igO = "$(git -C $kc write-tree)".Trim(); Remove-Item Env:GIT_INDEX_FILE
 Add-Content $igLog (@{ tree = "$(git -C $kc rev-parse "$igBase^{tree}")".Trim(); clean = $true; areas = @{ 'kit-admin' = 'pass' } } | ConvertTo-Json -Compress); $ip5 = & $igPush; $ip5c = $LASTEXITCODE
-Add-Content $igLog (@{ tree = $igO; clean = $true; areas = @{ 'kit-admin' = 'pass' } } | ConvertTo-Json -Compress); $ip2 = & $igPush; $ip2c = $LASTEXITCODE
+# tidy-12: a differing file its test names: no; dirty: yes
+$env:GIT_INDEX_FILE = Join-Path $root 'ig.index'; git -C $kc read-tree $igH; git -C $kc update-index --add --cacheinfo "100644,$igX,skills/bossy/bossy.ps1"; $igM = "$(git -C $kc write-tree)".Trim(); Remove-Item Env:GIT_INDEX_FILE
+Add-Content $igLog (@{ tree = $igM; clean = $true; areas = @{ 'kit-admin' = 'pass' } } | ConvertTo-Json -Compress); $ip8 = & $igPush; $ip8c = $LASTEXITCODE
+Add-Content $igLog (@{ tree = $igO; clean = $false; areas = @{ 'kit-admin' = 'pass' } } | ConvertTo-Json -Compress); $ip2 = & $igPush; $ip2c = $LASTEXITCODE
 Remove-Item $igLog; $env:KIT_IMPACT_OK = 'dec-none'; $ip3 = & $igPush; $ip3c = $LASTEXITCODE
 Set-JsonFile (Join-Path (TkPath $kc decisions -Create) 'dec-pend.json') @{ status = 'pending'; by = '' }; $env:KIT_IMPACT_OK = 'dec-pend'; $ip6 = & $igPush; $ip6c = $LASTEXITCODE
 Set-JsonFile (Join-Path (TkPath $kc decisions) 'dec-gate.json') @{ status = 'answered'; by = 'owner' }; $env:KIT_IMPACT_OK = 'dec-gate'; $ip4 = & $igPush; $ip4c = $LASTEXITCODE; Remove-Item Env:KIT_IMPACT_OK
 $igG = @(Get-ChildItem (TkPath $kc audit) -Recurse -Filter guard.jsonl -ErrorAction SilentlyContinue | Get-Content) -match 'kit-impact-ok.+dec-gate'
-Expect "kit-admin: impact gate push: an area with no green run of the tree (or of one differing in its files) refused, a pass of a tree differing elsewhere lets it go; KIT_IMPACT_OK needs an answered owner decision, logged ($ip1c $ip5c $ip2c $ip3c $ip6c $ip4c)" ($ip1c -eq 1 -and $ip5c -eq 1 -and $ip6c -eq 1 -and $ip1 -match 'no green kit-tests run of this tree for area\(s\) kit-admin' -and $ip2c -eq 0 -and $ip3c -eq 1 -and $ip3 -match 'KIT_IMPACT_OK=dec-none names no answered owner decision' -and $ip4c -eq 0 -and $igG.Count -eq 1)
+$igNo = 'no green kit-tests run of this tree for area\(s\) kit-admin'
+Expect "kit-admin: impact gate push: refused without a green run of this tree (or differing elsewhere); KIT_IMPACT_OK needs an owner answer ($ip1c $ip5c $ip8c $ip2c $ip3c $ip6c $ip4c)" ("$ip1c$ip5c$ip8c$ip6c" -eq '1111' -and $ip8 -match $igNo -and $ip1 -match $igNo -and $ip2c -eq 0 -and $ip3c -eq 1 -and $ip3 -match 'KIT_IMPACT_OK=dec-none names no answered owner decision' -and $ip4c -eq 0 -and $igG.Count -eq 1)
 # a mirror push of commits already on origin/main (git push <other remote> main:main) is not gated again
 git -C $kc push -q origin kit/gate:main 2>&1 | Out-Null; git -C $kc fetch -q origin; $ip7 = & $igPush; $ip7c = $LASTEXITCODE
 Expect "kit-admin: impact gate skips a push of commits origin/main already has ($ip7c)" ($ip7c -eq 0 -and $ip7 -notmatch 'IMPACT')
