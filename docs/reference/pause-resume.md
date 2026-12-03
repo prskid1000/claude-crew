@@ -26,11 +26,12 @@ Reference behind the [README](../../README.md).
   `launch -RunId` re-binds the self record to the new session; a run is live while a record's holder lives or its folder was
   written within `supervise.stuckMinutes` (then STUCK; STOPPED when every holder is gone).
 - **Several sessions** (owner 2026-12-03): SessionStart `health` registers each session process in `work/live-sessions/` (each
-  heartbeat beats its row; gone process or no sign for `board.rowHours`: expired); a run, paused run or QA run whose launch record
+  heartbeat beats its row; gone process: expired; a process it cannot check: no sign for `board.rowHours`); a run, paused run or QA run whose launch record
   or board rows a live other session holds is `owned by live session <name>`: listed, never resumed, recovered or finalized
   there (`resume` / `recover -Takeover`: forced, logged to `leases`); its session gone: resumable as above. Health and the
   dashboard say `sessions: N live (<name> coordinating R runs, A agents; <name> interactive)`; a session that coordinates
-  nothing reads `heartbeat held by live session <name>` and creates or deletes no cron. No SessionStart hook (another tool):
+  nothing reads `heartbeat held by live session <name>` and creates or deletes no cron (that session's beat over 3 intervals
+  old: a backup cron here; its sweep steps aside when it returns). No SessionStart hook (another tool):
   the first `supervise` registers the session; ownership needs only the holder process.
 - Kept: commits, diffs, MRs, tracker, decisions, checkpoints, launch records, program state (`bossy.ps1 program set|get`). Lost:
   agent conversations (fresh agent from its brief), running builds (rerun), env processes (next lease), browser logins.

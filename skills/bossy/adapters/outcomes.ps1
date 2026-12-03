@@ -9,8 +9,8 @@ Usage: & <kit>/skills/bossy/bossy.ps1 tidy prep · decide rules [-Propose] [-App
 Inputs: .state/tasks/*.json, work/waves/*.json, work/launches/self-*.json, work/board/*.json, .state/decisions.jsonl. Outputs: outcomes.jsonl,
 standing-rules.json, rules/standing-rules.local.md (approved rules only).
 Exit codes: 0 ok · 1 problem · 2 usage (bossy.ps1 decide).
-Sections: L16 outcomes · L129 summary · L299 patterns · L336 rules · L482 retro due · L493 tidy · L618 collisions ·
-  L636 decisions · L686 run end · L745 decision loops · L894 params · L932 ci tasks · L997 qa
+Sections: L16 outcomes · L129 summary · L299 patterns · L336 rules · L482 retro due · L493 tidy · L619 collisions ·
+  L637 decisions · L687 run end · L746 decision loops · L895 params · L933 ci tasks · L998 qa
 #>
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
@@ -599,12 +599,9 @@ function Get-KitSignalGroups($Signals, $Lessons, [double]$Min = (Get-KitParam 't
 function Get-OrphanQaItems([int]$Hours = 48) {
   $live = @(Read-KitJsonFiles (Get-KitPath launches -Create) |
       Where-Object { -not $_.completed -and (Test-KitHolder $_) -ne $false } | ForEach-Object { [string]$(if ($_.runDir) { $_.runDir } else { $_.args.runDir }) } | Where-Object { $_ } | ForEach-Object { Split-Path $_ -Leaf })
-  # agents a live session runs without a workflow (board rows of the run's name): its own = still worked; another's = owned there
-  $rh = [double](Get-KitParam 'board.rowHours'); $rows = @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { $_.status -notin 'left', 'crashed' -and $_.run -and $_.beat -and ((Get-Date) - [datetime]$_.beat).TotalHours -lt $rh -and (Test-KitHolder $_) -eq $true })
+  $rows = $null; $rh = [double](Get-KitParam 'board.rowHours')
   foreach ($d in Get-ChildItem -LiteralPath (Get-KitPath qa-runs) -Directory -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -gt (Get-Date).AddHours(-$Hours) -and $_.Name -notin $live }) {
     $codes = @(); $fails = @(); $rj = try { Read-KitText (Join-Path $d.FullName 'run.json') | ConvertFrom-Json } catch { $null }
-    $wk = @($rows | Where-Object { "$($_.run)" -in @($d.Name, "$($rj.name)") }); if (@($wk | Where-Object { Test-KitMine $_ }).Count) { continue }
-    $owner = if ($wk.Count) { Get-KitSessionLabel $wk[0] }
     foreach ($it in @($rj.items)) {
       $c = [string]$it.code; $id = Join-Path $d.FullName $c
       if (-not $c -or -not (Test-Path (Join-Path $id 'results.json')) -or (Test-Path (Join-Path $id 'finalize.json')) -or (Test-Path (Join-Path $id 'held.json'))) { continue }
@@ -612,7 +609,11 @@ function Get-OrphanQaItems([int]$Hours = 48) {
       $res = try { Get-Content -ErrorAction Stop (Join-Path $id 'results.json') -Raw | ConvertFrom-Json } catch { $null }
       if (@($res.checks | Where-Object { $_.result -eq 'FAIL' -and -not $_.verify }).Count) { $fails += $c }
     }
-    if ($codes.Count) { [pscustomobject]@{ run = $d.Name; dir = $d.FullName; codes = $codes; fails = $fails; owner = $owner } }
+    if (-not $codes.Count) { continue }
+    # agents a live session runs without a workflow (board rows of the run's name): its own = still worked; another's = owned there
+    if ($null -eq $rows) { $rows = @(Read-KitJsonFiles (Get-KitPath board) '*.json' $rh | Where-Object { $_.status -notin 'left', 'crashed' -and $_.run -and $_.beat -and ((Get-Date) - [datetime]$_.beat).TotalHours -lt $rh -and (Test-KitHolder $_) -eq $true }) }
+    $wk = @($rows | Where-Object { "$($_.run)" -in @($d.Name, "$($rj.name)") }); if (@($wk | Where-Object { Test-KitMine $_ }).Count) { continue }
+    [pscustomobject]@{ run = $d.Name; dir = $d.FullName; codes = $codes; fails = $fails; owner = $(if ($wk.Count) { Get-KitSessionLabel $wk[0] }) }
   }
 }
 # ---- collisions: a step result that reports a collision / halt, open until a later run delivers its area (supervise)

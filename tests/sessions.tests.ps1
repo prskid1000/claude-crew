@@ -1,6 +1,6 @@
 #Requires -Version 7
 <#
-sessions.tests.ps1: several coordinators on one machine (adapters/supervise-resources.ps1 "sessions"): run owners for pause /
+sessions.tests.ps1: several coordinators on one machine (adapters/sessions.ps1): run owners for pause /
 resume / recover (-Everyone), a stepped-aside supervise prints its own runs' flags, task claims at launch, the step-age HANDOFF;
 handoff successors, placeholder task ids, planned areas holding promotion, pause / resume leftovers, pokey api user hints; git-host adapters, crafty.ps1 host MR refs and the python stale-module probe (check runs: crafty-check-slow.tests); the kit to-do ACT; crafty.ps1 pipes default and statuses; board beat of an unknown session.
 Usage: pwsh -NoProfile -File <kit>/tests/sessions.tests.ps1 (or tests/kit-tests.ps1 -Area sessions).
@@ -97,23 +97,27 @@ $null = Complete-KitPause $pf 0; $fin = Get-Content $pf -Raw | ConvertFrom-Json;
     New-Item -ItemType Directory -Force (Join-Path $qd "$($q[0])/A1") | Out-Null; & $J @{ name = $q[1]; title = 't'; runDir = (Join-Path $qd $q[0]); items = @(@{ code = 'A1' }) } (Join-Path $qd "$($q[0])/run.json"); & $J @{ code = 'A1'; checks = @() } (Join-Path $qd "$($q[0])/A1/results.json")
     & $row "T-$($q[1])" checky $q[1] '' $q[2] }
   $sessT = @'
-$env:KIT_HOLDER_PID = $args[1]; . $args[0]; $d = Get-KitPath live-sessions
-Register-KitSession ([pscustomobject]@{ session_id = 'bbbb2222-0000-4000-8000-000000000000'; cwd = 'C:/w/My Space' }); $rw = @(Get-ChildItem $d -Filter *.json | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json })
-"reg:$(@($rw | Where-Object name -eq 'my-space-bb').Count -eq 1 -and -not @($rw | Where-Object session -eq 'dead').Count)"
+$env:KIT_HOLDER_PID = $tpid = $args[1]; . $args[0]; $d = Get-KitPath live-sessions; $rd = { @(Get-ChildItem $d -Filter *.json | ForEach-Object { Get-Content $_.FullName -Raw | ConvertFrom-Json }) }
+@{ session = 'reuse'; name = 'ws-re'; started = (Get-Date).AddDays(-1).ToString('o'); seen = (Get-Date).ToString('o'); holderPid = [int]$args[1]; holderStart = (Get-Date).AddDays(-1).ToString('o') } | ConvertTo-Json | Set-Content (Join-Path $d 'reuse.json')   # a reused pid
+Register-KitSession ([pscustomobject]@{ session_id = 'cccc3333-0000-4000-8000-000000000000'; cwd = 'C:/w/My Space' }); Register-KitSession ([pscustomobject]@{ session_id = 'bbbb2222-0000-4000-8000-000000000000'; cwd = 'C:/w/My Space' }); $rw = & $rd
+"reg:$(@($rw | Where-Object name -eq 'my-space-bb').Count -eq 1 -and -not @($rw | Where-Object session -in 'dead', 'reuse', 'cccc3333-0000-4000-8000-000000000000').Count)"
+$env:CLAUDE_CODE_SESSION_ID = $null; Register-KitSession -Beat; $rw = & $rd; "beat:$(@($rw | Where-Object { "$($_.holderPid)" -eq "$tpid" }).Count -eq 1 -and @($rw | Where-Object name -eq 'my-space-bb')[0].beat)"
 $ss = @(Get-KitSessions); $a = @($ss | Where-Object name -eq 'ws-aa')[0]; $b = @($ss | Where-Object name -eq 'my-space-bb')[0]
 "own:$($a.coordinating -and @($a.runs) -contains 'qa-x' -and @($a.runs) -contains 'fr' -and @($a.agents) -contains 'T-qa-x' -and $b.me -and -not $b.coordinating)"
-$lineRx = '^sessions: \d+ live \(.*ws-aa coordinating \d+ runs, \d+ agents.*my-space-bb \(this one\) interactive'; $heldRx = '^heartbeat held by live session ws-aa \(last beat \d\d:\d\d\): this session coordinates nothing'
+$lineRx = '^sessions: \d+ live \((?=.*ws-aa coordinating \d+ runs, \d+ agents)(?=.*my-space-bb \(this one\) interactive)'; $heldRx = '^heartbeat held by live session ws-aa \(last beat \d\d:\d\d\): this session coordinates nothing'
 "line:$((Format-KitSessionsLine) -match $lineRx)"
 "held:$((Get-KitBeatArmLine) -match $heldRx)"
 $pg = Format-KitSuperviseHtml ([pscustomobject]@{ at = (Get-Date).ToString('o'); sessions = @(Get-KitSessions | Select-Object name, me, coordinating, runs, agents, started, beat); stats = @{} }); "page:$($pg -match "id=sec-sessions" -and $pg -match '>ws-aa</td><td[^>]*>coordinating<' -and $pg -match '>my-space-bb \(supervising\)</td><td[^>]*>interactive<')"
-$f = Join-Path $d 'aaaa.json'; $x = Get-Content $f -Raw | ConvertFrom-Json; $x.beat = (Get-Date).AddHours(-1).ToString('o'); $x | ConvertTo-Json | Set-Content $f; $script:KitSessRows = $null; $script:KitSessMemo = $null
-$staleRx = '^heartbeat held by live session \S+ \(last beat \d\d:\d\d\)'; $al = Get-KitBeatArmLine; "stale-beat:$($al -match $staleRx -and $al -notmatch 'CronCreate')"
+foreach ($f in @(Get-ChildItem $d -Filter *.json | Where-Object Name -notlike 'bbbb*').FullName) { $x = Get-Content $f -Raw | ConvertFrom-Json; $x.beat = (Get-Date).AddHours(-1).ToString('o'); $x | ConvertTo-Json | Set-Content $f }; $script:KitSessRows = $null; $script:KitSessMemo = $null
+$staleRx = '^heartbeat held by live session \S+ but no beat since \d\d:\d\d: a backup here .*CronCreate'; $al = Get-KitBeatArmLine; "stale-beat:$($al -match $staleRx)"
 $oth = @(Get-ChildItem $d -Filter *.json | Where-Object Name -notlike 'bbbb*'); $oth | ForEach-Object { Move-Item -LiteralPath $_.FullName "$($_.FullName).off" }; $script:KitSessRows = $null; $script:KitSessMemo = $null
 $al = Get-KitBeatArmLine; $oth | ForEach-Object { Move-Item -LiteralPath "$($_.FullName).off" $_.FullName }; "gone:$($al -notmatch 'held by')"
 '@
-  Expect-Each (Invoke-PsTest 'live-sessions' $sessT @($O, $tp.Id)) 'live sessions: # (reg: a SessionStart row named <folder>-<2>, a dead process''s row expired; own: runs and agents by holder; line: health''s sessions line; held / stale-beat: a session coordinating nothing reads the other''s heartbeat, never a CronCreate; gone: its row expired = no holder named)' 'reg', 'own', 'line', 'held', 'page', 'stale-beat', 'gone' 12
+  Expect-Each (Invoke-PsTest 'live-sessions' $sessT @($O, $tp.Id)) 'live sessions: # (reg: a SessionStart row named <folder>-<2>; a dead process, a reused pid and the row before /clear expired; beat: no hook, no session id = the same row; own: runs and agents by holder; line: health''s sessions line; held: a session coordinating nothing reads the other''s heartbeat, no CronCreate; page: the dashboard Sessions table; stale-beat: the holder silent 3 intervals = a backup cron here; gone: no other row = no holder named)' 'reg', 'beat', 'own', 'line', 'held', 'page', 'stale-beat', 'gone' 12
   $null = Px $O pause -Run fr -Everyone -Wait 0; $lsOut = Px $O launch -List -Brief | Out-String; $fpL = "live session ws-aa \(process $($fp.Id)\)"
   Expect "live sessions: launch -List names another live session's paused run and QA run as owned (no finalize), skips a QA run my agents test, lists a dead session's ($lsOut)" ($lsOut -match "owned by $fpL`: buildy\.js run fr \(resume it there\)" -and $lsOut -match "owned by $fpL`: QA run qa-dir \(finalize it there\)" -and $lsOut -notmatch 'qa-mine' -and $lsOut -match 'QA run qa-dead: 1 item\(s\) tested, never published \(A1\): pokey\.ps1 finalize')
+  $lsN = @(Get-ChildItem $lsd -Filter *.json).Count; $null = Px $O supervise -Brief -Session os-timer 2>$null
+  Expect 'live sessions: an OS-timer sweep registers no session' (@(Get-ChildItem $lsd -Filter *.json).Count -eq $lsN)
   $hh = Px $O health | Out-String
   Expect 'live sessions: health lists another live session''s runs apart, never with resume -All' ($hh -match "runs of other live sessions: 2 \(owned by $fpL" -and $hh -notmatch 'paused/crashed runs: [^|]*(run fr|qa-dir)')
   $env:KIT_OFFLINE = '0'; $rcO = Px $O recover -Run fr | Out-String; $tk = Px $O resume -Run fr -Takeover -MaxSeconds 5 | Out-String; Remove-Item Env:KIT_OFFLINE
