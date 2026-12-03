@@ -8,8 +8,8 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L15 builds · L59 supervise · L395 shells · L582 page · L1136 release · L1185 lines · L1212 cleanup · L1281 launch ·
-  L1333 pause · L1478 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L15 builds · L59 supervise · L395 shells · L582 page · L1138 release · L1187 lines · L1214 cleanup · L1283 launch ·
+  L1335 pause · L1480 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -748,6 +748,8 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages, [switch]$Parts, [string[
   # a flag over 25 words: a one-line summary that opens to the full text (owner, 2026-11-13)
   $brief = { param([string]$t) $s = $t -replace '\([^()]{40,}\)', '(…)' -replace '(?:[A-Za-z]:)?(?:[^\s:()]*[\\/]){2,}([^\s\\/:()]+)', '$1'; $wd = @($s -split '\s+' | Where-Object { $_ }); if ($wd.Count -gt 25) { ($wd[0..24] -join ' ') + ' …' } else { $s } }
   $long = { param([string]$t) if (@($t -split '\s+' | Where-Object { $_ }).Count -le 25) { return & $e $t }; "<details class=lx><summary>$(& $e (& $brief $t))</summary><div class=lf>$(& $e $t)</div></details>" }
+  # each block below builds only its own sections (the server's Runs refresh: -Only runs, owner 2026-12-03)
+  if (& $want 'flags') {
   $info = @($flags | Where-Object level -eq 'INFO')
   # flags band (owner 2026-11-19): one table (Format-KitFlagTable), auto-fixes and notes folded in it, the 24 h heatmap behind a toggle; holds below
   $fixedI = @($info | Where-Object { "$($_.what)" -like 'auto-fixed:*' }); $holdI = @($info | Where-Object { "$($_.what)" -match '^HOLD \S+:' }); $restI = @($info | Where-Object { "$($_.what)" -notlike 'auto-fixed:*' -and "$($_.what)" -notmatch '^HOLD \S+:' })
@@ -761,7 +763,10 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages, [switch]$Parts, [string[
   $noteKey = { param([string]$w) if ($w -cmatch '^(?<k>[A-Z][A-Z0-9 -]+):\s*(?<s>\S+)\s+(?<r>.+)$') { $Matches } }
   $notes = @(@($restI | ForEach-Object { "$($_.what)" }) | Group-Object { $m = & $noteKey $_; if ($m) { "$($m.k)|$($m.r)" } else { $_ } } | ForEach-Object { if ($_.Count -gt 1) { $m0 = & $noteKey $_.Group[0]; "$($m0.k): $(@($_.Group | ForEach-Object { (& $noteKey $_).s }) -join ', ') $($m0.r)" } else { $_.Group[0] } })
   $flagBelow = $(if ($holdI.Count) { & $fold 'holds' 'Promotion holds' $holdI.Count "<ul class=hold>$(@($holdI | ForEach-Object { & $holdRow "$($_.what)" }) -join '')</ul>$(if ($holdCmd.Count) { "<p class=hc>release: $(@($holdCmd | ForEach-Object { "<code class=cp title='Click to copy'>$(& $e $_)</code>" }) -join ' ')</p>" })" -cls sub })
-  $flagHtml = "$(Format-KitFlagTable $flags $fixedI $notes)<div id=fl-hist hidden>$(Format-KitFlagHeat $st.flagHours)</div>" + $(if ($flagBelow) { "<div class=fbl>$flagBelow</div>" })
+  $flagHtml = "$(Format-KitFlagTable $flags $fixedI $notes)<div id=fl-hist hidden>$(Format-KitFlagHeat $st.flagHours)</div>" + $(if ($flagBelow) { "<div class=fbl>$flagBelow</div>" }) }
+  $rowC = if ((& $want 'runs') -or (& $want 'trends')) { try { Open-KitDashRowCache } catch { $null } }   # dash-live.ps1: ended runs' rows and step tables
+  $UP = if ((& $want 'runs') -or (& $want 'trends')) { Format-KitUsageHtml $st.usage -RunsOnly:(-not (& $want 'trends')) } else { [pscustomobject]@{ pages = $null; dayRows = @() } }
+  if ((& $want 'machine') -or (& $want 'trends')) {
   # statistics: the agents-failed day records ('—' = no source)
   $days = @($st.days | Where-Object { $_ }); $dayKey = { param([int]$back) $at.AddDays(-$back).ToString('yyyy-MM-dd') }
   $fmt = { param($v) if ($null -eq $v) { '—' } else { & $n1 $v } }
@@ -801,15 +806,27 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages, [switch]$Parts, [string[
   $hRows = @(@{ n = 'Sweep time (s)'; mk = 'sweep-day'; sub = $(if ($nw.secs) { "now $(& $fmt $nw.secs) s" }); title = "seconds per sweep, the day's average; 7 d: average$(if ($nw.slow) { " · slowest step now: $($nw.slow)" })"; v = $sw; t = (& $a7 $sw); keep = $true },
     @{ n = 'agents failed'; mk = 'agents-failed-day'; title = 'agents that left the board failed, blocked or in error; 7 d: sum'; v = $fd; t = (& $s7 $fd); cls = 'fh l-act' },
     @{ n = 'agents finished'; mk = 'agents-left-day'; title = 'agents that left the board (any status); 7 d: sum'; v = $lf; t = (& $s7 $lf) })
+  # kit tests (owner 2026-12-03: internal, short rows here, numbers in the cell, detail in its tooltip; kitbag.py tests stats byDay)
+  $kt = $st.tests; if ($kt -and $kt.byDay) { $ktB = @(foreach ($dk in $d7) { Get-KitMember $kt.byDay $dk }); $ktD = { param([string]$k) @(foreach ($b in $ktB) { if ($b) { [double](Get-KitMember $b $k) } else { $null } }) }
+    $ktSlow = { param($b) (@($b.slow | Where-Object { $_ } | ForEach-Object { "$($_[0]) $(& $n1 $_[1]) min" }) -join ', ') }
+    $ktCls = { param($c) @('stable', 'flaky', 'failing', 'active', 'young' | ForEach-Object { $ca = Get-KitMember $c.areas $_; $cc = Get-KitMember $c.checks $_; "$_ $([int]$ca.n) areas $(& $n1 $ca.s) s · $([int]$cc.n) checks $(& $n1 $cc.s) s" }) -join "`n" }
+    $ktTip = @(foreach ($b in $ktB) { if (-not $b) { 'no kit-tests run'; continue }
+      "$($b.runs) runs · $($b.areas) areas run · $(& $n1 $b.min) area min · avg $(& $n1 ([double]$b.min / [math]::Max(1, [int]$b.runs))) min per run · $($b.failed) checks failed · $($b.flaky) areas flaky`nslowest: $(& $ktSlow $b)`nper run, as of that day (window $($kt.window.runs) runs / $(& $n1 $kt.window.days) d):`n$(& $ktCls $b.cls)" })
+    $ktWk = $kt.week; $ktSee = 'detail: python -X utf8 skills/bossy/kitbag.py tests stats | tests audit'
+    # coverage (docs/reference/test-policy.md): the min row's tooltip
+    $ktCov = if (($kc = $kt.coverage)) { "coverage: $(& $n1 $kc.pct) % of $([int]$kc.known) functions run by $([int]$kc.tests) checks (map $("$($kc.at)" -replace 'T.*$')) · uncovered changed lines $(if ($kc.gap) { "$([int]$kc.gap.gap) of $([int]$kc.gap.lines) ($(& $n1 $kc.gap.pct) % covered)" } else { 'none recorded' }) · removal proposals: $([int]$kc.redundant) redundant, $([int]$kc.dead) dead code, $([int]$kc.idle) long-stable · time saved $(& $n1 $kt.tierSeconds) s per run, $([int]$kt.checkTier) checks tiered" } else { 'coverage: no map yet (the next wide run builds it; tests.policy.kit)' }
+    $hRows += @(@{ n = 'kit tests min'; mk = 'kit-tests-min-day'; sub = "avg $(& $n1 ([double]$ktWk.min / [math]::Max(1, [int]$ktWk.runs))) min per run"; title = "minutes in kit test areas that day (summed per area); 7 d: sum · slowest: $(& $ktSlow $ktWk) · $ktCov · $ktSee"; v = (& $ktD min); t = (& $n1 $ktWk.min); tips = $ktTip },
+      @{ n = 'kit tests runs'; mk = 'kit-tests-runs-day'; title = "kit-tests runs that day ($($ktWk.areas) areas run in 7 d); 7 d: sum · $ktSee"; v = (& $ktD runs); t = "$([int]$ktWk.runs)"; tips = $ktTip },
+      @{ n = 'kit tests failed'; mk = 'kit-tests-failed-day'; title = "kit test checks that failed that day; 7 d: distinct checks · $ktSee"; v = (& $ktD failed); t = "$([int]$ktWk.failed)"; cls = 'fh l-act'; tips = $ktTip },
+      @{ n = 'kit tests flaky'; mk = 'kit-tests-flaky-day'; title = "kit test areas whose tree failed and passed that day; 7 d: distinct areas · $ktSee"; v = (& $ktD flaky); t = "$([int]$ktWk.flaky)"; cls = 'fh l-watch'; tips = $ktTip }) }
   $rTot = @(@{ n = 'all branches'; mk = 'branches-day'; title = 'local branches over all repos, the day''s last sample; 7 d: peak'; v = $br; t = (& $p7 $br); cls = 'ws' },
     @{ n = 'all worktrees'; mk = 'worktrees-day'; title = 'worktrees over all repos, the day''s last sample; 7 d: peak'; v = $wt; t = (& $p7 $wt); cls = 'ws' })
   foreach ($dr in @($hRows) + @($rTot)) { $dr.d = $d7 }   # Trends aligns the rows by date
-  $UP = if ((& $want 'runs') -or (& $want 'trends')) { Format-KitUsageHtml $st.usage } else { [pscustomobject]@{ pages = $null; dayRows = @() } }
   # row groups of the Per day map (owner 2026-11-24): test checks, usage, kit health, repos (each its header)
   # Kit health's group line (owner 2026-11-25)
   $fdW = @(for ($i = 0; $i -lt 7; $i++) { if ([int]$fd[$i]) { [pscustomobject]@{ d = $d7[$i]; n = [int]$fd[$i] } } }) | Sort-Object { -$_.n } | Select-Object -First 1
   $khEx = if ($fdW) { "$(& $s7 $fd) agents failed, most on $($fdW.d) ($($fdW.n))" } else { 'all green: no agent failed' }
-  $dayMore = @(Get-KitQaDayRows $st.qa) + @(Get-KitPlanDayRows $st.plan) + @($UP.dayRows) + @(@{ hd = 'Kit health'; g = 'kit'; ex = (& $e $khEx) }) + @($hRows) + @(Get-KitDiskDayRows $st.writes $diskW $dDays) + @(Get-KitRepoDayRows $st.repos $st.sync $lv $d7 $rTot)
+  $dayMore = @(Get-KitQaDayRows $st.qa) + @(Get-KitPlanDayRows $st.plan) + @($UP.dayRows) + @(@{ hd = 'Kit health'; g = 'kit'; ex = (& $e $khEx) }) + @($hRows) + @(Get-KitDiskDayRows $st.writes $diskW $dDays) + @(Get-KitRepoDayRows $st.repos $st.sync $lv $d7 $rTot) }
   # a command on one line, cut at 120 chars with an ellipsis in the text (no CSS clip), the whole one a click away
   $cmdCell = { param([string]$c) $full = "$c".Trim(); $one = $full -replace '\s+', ' '; if ($one -eq $full -and $one.Length -le 120) { return $one }
     $hd = if ($one.Length -gt 120) { $one.Substring(0, 119).TrimEnd() + '…' } else { $one }
@@ -933,7 +950,7 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages, [switch]$Parts, [string[
     "var lg=it[t].lastElementChild,e0=ex;ex=lg&&lg.matches('.spk,.dbr,.lcf')?Math.max(0,Math.min(ex,Math.floor(160-lg.getBoundingClientRect().height))):0;if(ex<e0)it[js[js.length-1]].setAttribute('data-short','');" +
     "js.forEach(function(j){var c=it[j],p=b.pl[j];if(j==t&&ex>0){c.style.gridRow=(p[1]+1)+' / span '+(p[2]+ex);c.style.marginBottom=gp+'px';c.classList.add('msl');sh=ex}else if(sh)c.style.gridRow=(p[1]+1+sh)+' / span '+p[2]})})})}" +
     "ms();ms();addEventListener('resize',ms);d.addEventListener('toggle',ms,true);q.addEventListener('input',ms);" +
-    "window.uiChecks=function(){var o=[],h=d.querySelector('header.top');if(innerWidth>=1100&&h.offsetHeight>48)o.push({el:'header.top',why:'header '+h.offsetHeight+' px tall: one row at desktop width',text:''});d.querySelectorAll('.bar,.mb,.sb,.lt,.sbh,svg.spark').forEach(function(b){var n=b.nextElementSibling;if(b.getClientRects().length&&!(b.getAttribute('aria-label')||b.getAttribute('title')||n&&n.textContent.trim()))o.push({el:b.getAttribute('class'),why:'a bar without a text label',text:''})});" +
+    "window.uiChecks=function(){var o=[],h=d.querySelector('header.top');if(innerWidth>=1340&&h.offsetHeight>48)o.push({el:'header.top',why:'header '+h.offsetHeight+' px tall: one row at desktop width',text:''});d.querySelectorAll('.bar,.mb,.sb,.lt,.sbh,svg.spark').forEach(function(b){var n=b.nextElementSibling;if(b.getClientRects().length&&!(b.getAttribute('aria-label')||b.getAttribute('title')||n&&n.textContent.trim()))o.push({el:b.getAttribute('class'),why:'a bar without a text label',text:''})});" +
     "if(innerWidth>=1100)d.querySelectorAll('[data-row]').forEach(function(w){var hs=[].map.call(w.children,function(c){return c.getBoundingClientRect().height}).filter(function(h){return h>0}),g=hs.length>1?Math.max.apply(0,hs)-Math.min.apply(0,hs):0;if(g>48)o.push({el:w.className,why:'sibling heights differ by '+Math.round(g)+' px (max 48)',text:''})});" +   # dashboard-design.md: a row's siblings within 48 px
     "d.querySelectorAll('[data-mas]').forEach(function(g){var it=[].filter.call(g.children,function(c){return c.getClientRects().length}).map(function(c){var r=c.getBoundingClientRect();return{l:Math.round(r.left),t:r.top,b:r.bottom}}),ls=[],g0=g.getBoundingClientRect().top;it.forEach(function(x){if(ls.indexOf(x.l)<0)ls.push(x.l)});if(ls.length<2)return;" +
     "it.forEach(function(x){ls.forEach(function(l){if(l==x.l)return;var bt=g0;it.forEach(function(y){if(y.l==l&&y.t<x.t-1)bt=Math.max(bt,y.b)});if(x.t-bt>48)o.push({el:g.className,why:'a card starts '+Math.round(x.t-bt)+' px below free space in another column (max 48): pack the grid',text:''})})})});" +   # card grids: no card under a column with 48+ px free above it
@@ -944,7 +961,7 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages, [switch]$Parts, [string[
     "d.querySelectorAll('details.top').forEach(function(s){var c=s.querySelector(':scope>summary>.cnt'),b=s.querySelector(':scope>.bd');if(!c||!b)return;(c.textContent.match(/[$]?\d[\d.,]*(%|[kMB]\b|\s?GB\b)|[$]\d[\d.,]*/g)||[]).forEach(function(v){var t=b.textContent,i=t.indexOf(v),hit=false;for(;i>=0&&!hit;i=t.indexOf(v,i+1))hit=!/[\d.]/.test(t.charAt(i-1))&&!/[\d.]/.test(t.charAt(i+v.length));if(hit)o.push({el:s.id,why:'headline value '+v+' in the band header and again inside it',text:c.textContent.trim()})})});return o};" +   # each number once: a band header never repeats a value its body shows
     "d.addEventListener('click',function(x){var c=x.target.closest('code.cp');if(!c)return;x.preventDefault();try{navigator.clipboard.writeText(c.textContent).then(function(){c.classList.add('ok');setTimeout(function(){c.classList.remove('ok')},1200)})}catch(e){}},true);" +   # a release command: click copies, the row stays as it is
     "var oc0=S.getItem('kc-oc');if(oc0&&d.querySelector('.ocb[data-oc=`"'+oc0+'`"]')){r.dataset.ocf=oc0;d.querySelectorAll('.ocb').forEach(function(o){o.setAttribute('aria-pressed',o.dataset.oc==oc0)})}" +   # kept across the 60 s reload
-    "d.addEventListener('click',function(x){var b=x.target.closest('.ocb');if(!b)return;var k=b.dataset.oc,on=r.dataset.ocf!=k;if(on)r.dataset.ocf=k;else delete r.dataset.ocf;try{if(on)S.setItem('kc-oc',k);else S.removeItem('kc-oc')}catch(e){}d.querySelectorAll('.ocb').forEach(function(o){o.setAttribute('aria-pressed',on&&o.dataset.oc==k)});if(on){var s=d.getElementById('sec-runs');if(s){for(var p=s;p;p=p.parentElement&&p.parentElement.closest('details'))p.open=true;s.scrollIntoView({block:'start'})}}ms();ca()});" +   # outcome legend: only the runs with a step in it (inside Kit internals: open the bands around it)
+    "d.addEventListener('click',function(x){var b=x.target.closest('.ocb');if(!b)return;var k=b.dataset.oc,on=r.dataset.ocf!=k;if(on)r.dataset.ocf=k;else delete r.dataset.ocf;try{if(on)S.setItem('kc-oc',k);else S.removeItem('kc-oc')}catch(e){}d.querySelectorAll('.ocb').forEach(function(o){o.setAttribute('aria-pressed',on&&o.dataset.oc==k)});if(on){var l=d.querySelector('.ocl[data-ocl='+k+']');if(l)l.scrollIntoView({block:'nearest'})}ms();ca()});" +   # outcome tile: its steps list opens under the tiles (CSS), the runs keep only those with one
     "d.addEventListener('scroll',function(x){var e=x.target;if(e.matches&&e.matches(SC))cu(e)},true);" +   # hover / focus / tap info: the popover (Get-KitPopoverJs)
     # [data-ft]: click / Enter filters its targets' [data-fk] rows to data-fv (again, Clear, Esc: all); .lgt hides its line
     "function fca(){d.querySelectorAll('[data-fsel]').forEach(function(g){delete g.dataset.fsel;g.querySelectorAll('.fo').forEach(function(r){r.classList.remove('fo')});g.querySelectorAll('.fclr').forEach(function(c){c.hidden=true})});d.querySelectorAll('[data-ft]').forEach(function(e){e.setAttribute('aria-pressed',false)});ms();ca()}" +
@@ -973,25 +990,10 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages, [switch]$Parts, [string[
   # Trends (owner 2026-11-19): Delivery + Usage + kit health in one day heatmap, tiles one strip, spend and repos sub-blocks (outcomes.ps1)
   $oc = if ((& $want 'trends') -and (Get-Command Get-KitOutcomeStats -ErrorAction SilentlyContinue)) { try { Get-KitOutcomeStats -StatsFrom (Get-KitStatsCutoff) } catch { $null } }
   $trends = if (& $want 'trends') { try { Format-KitDeliveryHtml $oc $UP $dayMore "$($UP.spend)" } catch { "<p class=m>Trends view failed: $(& $e $_.Exception.Message)</p>" } }
-  $runsH = if (& $want 'runs') { try { Format-KitRunsTimeline @($st.usage.runs) @(Get-KitBoardRunAgents $UP.boardRuns $agents @($j.boardLive)) @($UP.pages.Keys) $st.usage.at @($st.usage.agentSteps) } catch { "<p class=m>Runs view failed: $(& $e $_.Exception.Message)</p>" } }
+  $rowFull = $false; $runsH = if (& $want 'runs') { try { Format-KitRunsTimeline @($st.usage.runs) @(Get-KitBoardRunAgents $UP.boardRuns $agents @($j.boardLive)) @($UP.pages.Keys) $st.usage.at @($st.usage.agentSteps); $rowFull = $true } catch { "<p class=m>Runs view failed: $(& $e $_.Exception.Message)</p>" } }
+  if ($rowC) { try { Save-KitDashRowCache $rowC -Full:$rowFull } catch { } }   # -Full: every block Runs shows was asked for
   $popJs = Get-KitPopoverJs
   if ($null -ne $Pages -and $UP.pages) { foreach ($pk in @($UP.pages.Keys)){ $Pages["$pk"] = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Run $(& $e $pk)</title><style>$css</style><script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body><main class='wrap rpg'>$(ConvertTo-KitLabelCase $UP.pages[$pk])</main><script>$popJs</script></body></html>" } }
-  # Kit tests (owner 2026-12-03; kitbag.py tests stats): areas and checks per stability class, seconds per run each, the stable tier, flaky / failing to fix
-  $kt = if (& $want 'tests') { $st.tests }; $ktHtml = if ($kt) {
-    $ktCls = 'stable', 'flaky', 'failing', 'active', 'young'   # kitbag_tests.py judge()
-    $ktMx = { param($cls) [double](@($ktCls | ForEach-Object { [double](Get-KitMember $cls $_).s }) + 0 | Measure-Object -Maximum).Maximum }; $ktMa = & $ktMx $kt.areas; $ktMc = & $ktMx $kt.checks
-    $ktRows = @(foreach ($cn in $ktCls) { $ca = Get-KitMember $kt.areas $cn; $cc = Get-KitMember $kt.checks $cn   # one row per class: counts, then seconds per run as a labelled bar
-      , @($cn, "$([int]$ca.n)", @{ h = & $bar ([double]$ca.s) $ktMa "$(& $n1 $ca.s) s" }, "$([int]$cc.n)", @{ h = & $bar ([double]$cc.s) $ktMc "$(& $n1 $cc.s) s" }) })
-    $ktFix = @($kt.fix | Where-Object { $_ } | ForEach-Object { , @($_.kind, $_.area, $_.check, "$($_.fails) / $($_.runs)") })
-    # owner 2026-12-03: flaky in the last 7 days (a tree that failed and passed), fixed 7 d, not the learned window
-    $kt7a = @($kt.flaky7.areas | Where-Object { $_ }); $kt7c = @($kt.flaky7.checks | Where-Object { $_ })
-    (Format-KitTiles @(@{ v = $kt7a.Count; u = ' areas'; l = "flaky in the last 7 days · $($kt7c.Count) check(s)"; mk = 'kt-flaky7'
-      tip = "flaky in the last 7 days (one tree failed and passed): $(if ($kt7a.Count + $kt7c.Count) { ($kt7a + $kt7c) -join ', ' } else { 'none' })" })) +
-    (& $table @('Class', 'Areas', 'Area s per run', 'Checks', 'Check s per run') $ktRows) +
-    "<p class=sm>stable tier: $(@($kt.tier).Count) area(s), $(& $n1 $kt.tierSeconds) s per run, run weekly and when a file they name changes$(if (@($kt.tier).Count) { ": $(& $e (@($kt.tier) -join ', '))" }) · window $($kt.window.runs) runs / $(& $n1 $kt.window.days) d · $($kt.store.rows) rows since $(if ($kt.store.from -is [datetime]) { $kt.store.from.ToString('yyyy-MM-dd') } else { & $e ("$($kt.store.from)" -replace 'T.*$') })</p>" +
-    $(if (($kc = $kt.coverage)) { "<p class=sm>coverage (docs/reference/test-policy.md): $(& $n1 $kc.pct) % of $([int]$kc.known) functions run by $([int]$kc.tests) checks (map $(& $e ("$($kc.at)" -replace 'T.*$'))) · uncovered changed lines $(if ($kc.gap) { "$([int]$kc.gap.gap) of $([int]$kc.gap.lines) ($(& $n1 $kc.gap.pct) % covered)" } else { 'none recorded' }) · removal proposals: $([int]$kc.redundant) redundant, $([int]$kc.dead) dead code, $([int]$kc.idle) long-stable (tests audit) · time saved $(& $n1 $kt.tierSeconds) s per run, $([int]$kt.checkTier) checks tiered</p>" } else { "<p class=sm>coverage: no map yet (the next wide run builds it; tests.policy.kit)</p>" }) +
-    (& $table @('Kind', 'Area', 'Check', 'Fails / runs') $ktFix) }
-  $ktCount = if ($kt) { "$(@($kt.fix | Where-Object { $_ }).Count) to fix" } else { 0 }
   # sections (owner 2026-12-03): one data file each (dash-live.ps1); .asof: filled by Get-KitLiveJs
   $asOf = "<span class=asof title='when this section''s data was gathered: it refreshes in place'></span>"
   $sessR = @($j.sessions | Where-Object { $_ } | ForEach-Object { , @("$($_.name)$(if ($_.me) { ' (supervising)' })", $(if ($_.coordinating) { 'coordinating' } else { 'interactive' }), "$(@($_.runs).Count)$(if (@($_.runs).Count) { ": $(@($_.runs) -join ', ')" })", "$(@($_.agents).Count)", @{ h = & $when $_.started }, @{ h = & $when $_.beat }) })
@@ -1004,16 +1006,15 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages, [switch]$Parts, [string[
   if (& $want 'shells') { $secs.shells = & $section 'shells' 'Shells' $nSh "<div class='sxb fx sh'>$shellHtml</div>" -extra $asOf }
   if (& $want 'trends') { $secs.trends = & $fold 'trends' 'Trends' '' $trends -cls sub }
   if (& $want 'tuning') { $secs.tuning = $setHtml }
-  if (& $want 'tests') { $secs.tests = & $fold 'kit-tests' 'Kit tests' $ktCount "$ktHtml" -cls sub }
   foreach ($sk in @($secs.Keys)) { $secs[$sk] = ConvertTo-KitLabelCase $secs[$sk] }
   $lay = ConvertTo-KitLabelCase ("$brand<!--kc:head-->$tbar<main class=wrap><!--kc:flags--><!--kc:runs--><!--kc:sessions--><!--kc:machine--><!--kc:shells-->" +
-    (& $section 'internals' 'Kit internals' '' '<!--kc:trends--><!--kc:tuning--><!--kc:tests-->' -extra $asOf) +
+    (& $section 'internals' 'Kit internals' '' '<!--kc:trends--><!--kc:tuning-->' -extra $asOf) +
     "<p id=nm class=empty hidden>No match.</p><footer>Written by bossy.ps1 supervise and the local server (no model tokens) · data: supervise-data/ · times local</footer></main>")
   $top = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><noscript><meta http-equiv=refresh content=60></noscript><title>$(if ($Parts) { 'Supervisor' } else { & $e $title })</title>$fav<style>$css</style><script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body>"
   $tail = "<script>$js</script><script>$(Get-KitStatsJs)</script><script>$popJs</script><script>$(Get-KitLiveJs)</script><script>$(Get-KitSettingsEditJs)</script></body></html>"
   if (-not $Parts) { return $top + [regex]::Replace($lay, '<!--kc:(\w+)-->', { param($m) "$($secs[$m.Groups[1].Value])" }) + $tail }
   # the shell: each section's file by a script tag (file:// pages cannot fetch), then the layout written with them (Get-KitDashBootJs)
-  $names = @('head', 'flags', 'runs', 'sessions', 'machine', 'shells', 'trends', 'tuning', 'tests')
+  $names = @('head', 'flags', 'runs', 'sessions', 'machine', 'shells', 'trends', 'tuning')
   $shell = $top + "<noscript>This page needs JavaScript.</noscript><script>window.KC_SEC={};KC_T0=Date.now();function kcSec(n,h,t){KC_SEC[n]=[h,t||[]]}</script>" +
     (@($names | ForEach-Object { "<script src='supervise-data/$_.js'></script>" }) -join '') + "<script>$(Get-KitDashBootJs $lay)</script>" + $tail
   [pscustomobject]@{ shell = $shell; secs = $secs; names = $names }
@@ -1080,8 +1081,8 @@ function Get-KitSupervisePageCss {
   '.rch{display:flex;flex-wrap:wrap;gap:4px;margin:3px 0}.rch:empty{display:none}.rch .chip{white-space:normal;overflow-wrap:anywhere}.rh>*{color:var(--mt);font-size:10.5px}' +
   '.dbr{margin:0}.dbr figcaption{font-size:10.5px;color:var(--mt)}.dbw,.dbx{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}.dbw{height:46px;align-items:end;margin-top:4px}.dbc{display:flex;flex-direction:column;justify-content:flex-end;height:100%}.dbc i{min-height:1px;border-radius:2px 2px 0 0;background:var(--slate)}.dbc.on i{background:var(--act)}.dbc b{font-size:10px;line-height:12px}.dbc.z b{color:var(--mt);font-weight:500}.dbx{font-size:10px;color:var(--mt);border-top:1px solid var(--ln)}.dbx .x{color:var(--fg);font-weight:650}' +
   '.fi{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}' +
-  # header: one row from 1100 px (ui-check: window.uiChecks), the filter widens on focus, icon buttons
-  '@media(min-width:1100px){header.top{flex-wrap:nowrap;min-height:40px;padding:4px 16px}.jl{flex-wrap:nowrap;white-space:nowrap}}@media(pointer:fine){header.top :is(input,button){min-height:30px}header.top .ib{min-width:30px;padding:4px 7px}}header.top input[type=search]{width:120px;transition:width .15s}header.top input[type=search]:focus{width:220px}' +
+  # header: one row from 1340 px (ui-check: window.uiChecks), the filter widens on focus, icon buttons
+  '@media(min-width:1340px){header.top{flex-wrap:nowrap;min-height:40px;padding:4px 16px}header.top :is(.brand,.meta,.jl,.tb){flex-wrap:nowrap;white-space:nowrap}}@media(min-width:1340px) and (max-width:1499px){.brand small{display:none}header.top input[type=search]{width:96px}}@media(pointer:fine){header.top :is(input,button){min-height:30px}header.top .ib{min-width:30px;padding:4px 7px}}header.top input[type=search]{width:120px;transition:width .15s}header.top input[type=search]:focus{width:220px}' +
   # step outcomes: one stacked bar + its legend with counts
   '.sb{display:flex;height:10px;border-radius:5px;overflow:hidden;background:var(--sf2);margin:2px 0 4px}.sb i{display:block;min-width:2px}' +
   # Usage: scroll boxes (sticky header), runs one line each, the chart's past days slate
@@ -1092,6 +1093,7 @@ function Get-KitSupervisePageCss {
   '.rfl{list-style:none;margin:6px 0 0;padding:0}.rfl>li{display:flex;flex-wrap:wrap;align-items:center;gap:2px 10px;padding:3px 6px;border-bottom:1px solid var(--ln);font-size:12.5px}.rfl .tm{color:var(--mt);font-variant-numeric:tabular-nums}.rpg h1{font-size:18px;margin:4px 0 8px}' +
   '.ocb{font:inherit;color:inherit;background:none;border:1px solid transparent;border-radius:6px;padding:1px 5px;cursor:pointer}.ocb b{margin-left:4px}.ocb[aria-pressed=true]{border-color:var(--sage);background:var(--sf2)}' +
   ((@('pass', 'empty', 'fail', 'stopped', 'running', 'stuck', 'wait') | ForEach-Object { "[data-ocf=$_] #sec-runs [data-oc]:not([data-oc~=$_])" }) -join ',') + '{display:none}' +
+  '.ocl{display:none;margin:2px 0 8px}' + ((@('empty', 'fail', 'stopped', 'running', 'stuck', 'wait') | ForEach-Object { "[data-ocf=$_] .ocl[data-ocl=$_]" }) -join ',') + '{display:block}' +
   # usage cards: the chart beside outcome bar + model table, the role table full width; none stretches
   '.ug{display:grid;gap:8px;margin-top:8px;align-items:start;grid-template-columns:minmax(0,1fr)}.uc{padding:6px 10px;min-width:0}.ru>summary .bar{background:var(--sf)}' +
   '@media(min-width:1100px){.ug{grid-template-columns:minmax(0,7fr) minmax(0,5fr)}.ur{grid-column:1/-1}}' +   # no empty column: Per role spans the row or fills the third

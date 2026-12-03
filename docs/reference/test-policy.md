@@ -43,5 +43,5 @@ the kit is its first user. Code: `skills/bossy/kitbag_tests.py`; dry run: `kitba
 5. **Never tiered or removed:** guards: guard areas, guard checks, a check citing an owner or hard rule.
 
 ## Metrics
-Dashboard Kit tests fold (`tests stats --json` `coverage`): coverage % (functions run / functions known), uncovered changed
+Dashboard Kit health "kit tests min" row tooltip (`tests stats --json` `coverage`): coverage % (functions run / functions known), uncovered changed
 lines (the newest impact receipt), removal proposals, time saved (tier seconds per run), checks tiered.

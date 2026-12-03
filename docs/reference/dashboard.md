@@ -18,7 +18,7 @@ Each sweep, the script (no model tokens) writes, each file only when its bytes c
 `<runtime>/logs/supervise-report.html` (the shell: layout, CSS, JS), one data file per section (`supervise-data/<name>.js`) and
 the `.json`; its growing lists (history, `stats.live`, closed flag hours) go to `supervise-<history|live|flaghours>.jsonl`:
 lines appended, the file rewritten once it holds as many dropped lines as kept ones.
-- header, one row from 1100 px: staleness (amber past 2x NEXT, red past 4x), next sweep, a `live` / `as of <sweep time>` chip,
+- header, one row from 1340 px: staleness (amber past 2x NEXT, red past 4x), next sweep, a `live` / `as of <sweep time>` chip,
   jump links, ACT / WATCH counts, filter (`/`), auto-refresh (a file: reload every 60 s; served: in place, "Local server") and
   light / dark icon buttons; each section's header says `as of <time its data was gathered>`;
 
@@ -69,9 +69,12 @@ hidden; tone-coloured text is mixed toward the foreground (WCAG AA in both theme
 - trends (7 calendar days ending today; usage: `bossy.ps1 budget -Usage` reads the transcripts incrementally, `_paths`
   `usage-cache` + `.cold.json`; `budget.prices` per model; delivery: `.state/outcomes.jsonl`): one tile strip (QA first pass %,
   came back %, median fix rounds, p50 hours to promoted (from agent start, first MR; 1 vs 2+ MRs), output tokens per merged MR,
-  review + fix share, a tile per step outcome: a tap shows the runs with it); ONE day heatmap, folding row groups: Delivery (MRs
+  review + fix share, a tile per step outcome but pass: a tap opens its steps, stopped and waited longest first);
+  ONE day heatmap, folding row groups: Delivery (MRs
   per repo, tasks closed, came back, runs started: a cell filters the tasks or runs), Work in flight (today), Outcomes and test
-  checks, Usage, Kit health, Disk, Repos (a row per repo: branches / worktrees, kept, dirty amber, diverged red); ONE "Per role"
+  checks, Usage, Kit health (kit tests: minutes, runs, failed checks, flaky areas; a cell's tooltip: slowest areas, the class
+  table; detail: `kitbag.py tests stats`), Disk,
+  Repos (a row per repo: branches / worktrees, kept, dirty amber, diverged red); ONE "Per role"
   heatmap, column groups: Spend (steps, tokens · est. cost, share, avg / p90 active time), Model mix, Context, Waste (fixable /
   open / fixed);
 - context: a run row's peak cell (bar by source, waste in the tooltip); Trends "Context mix", "Peak context"; Per role Context;
@@ -94,35 +97,33 @@ hidden; tone-coloured text is mixed toward the foreground (WCAG AA in both theme
 
 ## Local server
 `skills/bossy/kitbag_serve.py` (dec-dashboard-2/-3): Python stdlib, 127.0.0.1 only, one per machine (a lock file). The kit keeps
-it up, never the owner (owner 2026-12-03): SessionStart `health`, the OS timer tick (paused or not) and every `supervise -AutoFix`
-sweep start it when down (`Start-KitDashServer`, `kitbag.py serve ensure`); `bossy.ps1 serve [status | stop]` by hand. It stops
-itself after `supervise.serveIdleMinutes` with no request but `/health` (0 = `supervise.heartbeatMinutes`). Every dashboard link
-the kit prints (the `-Brief` `report:` line) is the served URL while it runs, else the file. Each request passes the
-access check (peer 127.0.0.1, Host `127.0.0.1:<port>` or `localhost:<port>`, an Origin must be that origin); a POST that changes
-something carries the page's signed edits doc (`kitbag_settings.py` check_edit_file: token, signature, expiry, replay). Routes:
-`GET /` the dashboard, `GET /<file>` a page or image under the report folder, `GET /health`, `GET /api/live`,
-`POST /api/settings`, `POST /stop` (the state key). State: `<runtime>/cache/dash-server.json`; no request log.
-- **Live** (owner 2026-12-03): served, the page polls `GET /api/live` (one at a time, every `dashboard.refreshSeconds`, tab
-  visible only): each section file's version (`sections`, stat only) and gather time (`checked`, its `as of`). A file newer than
-  the page swaps it in place (folds, filters, scroll kept; never during a dialog, an edit row or typing); unchanged files: 304.
-- **Collector**: a server thread gathers only while a page polls, one gather at a time: sweep data older than
-  `dashboard.collectSeconds` -> `bossy.ps1 supervise -Collect -Brief` (the sweep's collectors and page, no action; under the
-  gate's memory floor: skipped), else Runs every `dashboard.sectionSeconds` (`-Collect -Sections runs`); both learned (10x the
-  p95 run time). The server computes no section value (lint SERVE-SECTION). Server down: the page keeps its data, polls back
-  off (x2, at most x10) and turns live again by itself. A file: the last sweep, a 60 s reload.
-- **Add a route:** in `kitbag_serve.py` (or a plugin that imports it through `plugin('serve')`), `@route('GET'|'POST', '/api/<name>')`
-  on `def h(req, path, body)` returning `(code, content type, bytes | str | dict)` (a dict is sent as JSON); a POST that changes
-  state checks a signed doc as `_settings` does; a test in `tests/supervise-flags.tests.ps1` "dashboard server".
+it up (owner 2026-12-03): SessionStart `health`, the OS timer tick and each `supervise -AutoFix` start it when down
+(`Start-KitDashServer`, `kitbag.py serve ensure`); by hand: `bossy.ps1 serve [status | stop]`. It stops after
+`supervise.serveIdleMinutes` idle (`/health` aside) (0 = `supervise.heartbeatMinutes`); kit links use its URL.
+Access: peer 127.0.0.1, Host `127.0.0.1:<port>` or `localhost:<port>`, an Origin of that origin; a changing POST carries the
+page's signed edits doc (`kitbag_settings.py` check_edit_file). Routes: `GET /`, `GET /<file>` (under the report folder),
+`GET /health`, `GET /api/live`, `POST /api/settings`, `POST /stop`. State: `<runtime>/cache/dash-server.json`; no request log.
+- **Live** (owner 2026-12-03): the served page polls `GET /api/live` every `dashboard.refreshSeconds` (one at a time, tab
+  visible): each section file's version and gather time. A newer file swaps in place (folds, filters, scroll kept; never during
+  a dialog, edit row or typing).
+- **Collector**: a server thread, only while a page polls, one gather at a time: sweep data older than `dashboard.collectSeconds`
+  -> `supervise -Collect -Brief` (no action; skipped under the memory floor), else `-Collect -Sections runs` every
+  `dashboard.sectionSeconds`; both learned (10x the p95 run time). A render builds only the sections asked for; ended runs' rows
+  and step tables come from `<runtime>/cache/runs-rows.jsonl` (appended). The server computes no section value (lint
+  SERVE-SECTION). Server down: the page keeps its data, polls back off (x2, at most x10). A file: the last sweep, a 60 s reload.
+- **Add a route:** `kitbag_serve.py` (or a plugin via `plugin('serve')`): `@route('GET'|'POST', '/api/<name>')` on
+  `def h(req, path, body)` returning `(code, content type, bytes | str | dict)`; a changing POST checks a signed doc as
+  `_settings` does; a test in `tests/supervise-flags.tests.ps1` "dashboard server".
 
 ## Layout rule and ui-check
-One self-contained file: inline CSS, JS and SVG, no request leaves the machine (only the local server's /health and /api/settings); every data value is HTML-escaped. Layout rule: every list
-of short items (tiles, cards, bars, key-value pairs) goes through one grid helper (`$grid`, CSS `.cg`: a wrapping row, a min
-width per item, optional max across, top-aligned, the last row's items grow; card grids pack as masonry: each card in page order
-into the shortest column; a tile grid (`data-fill`) takes the column count, of up to 3, with the least empty area, and each
-column's last tile stretches to the tallest, its last graph growing (capped at 170 px; under 2 points: "no trend yet")), never
-one full-width row per item; repeated words (running, queued, today, wait, RAM) are one icon set (`Format-KitIcon`, a title and
-aria-label each); a flag text over 25 words shows a one-line summary that opens to the full text; tables only for many-column
-rows; 8-12 px gaps, every card as tall as its content.
+One self-contained file: inline CSS, JS and SVG, no request leaves the machine (only the local server's /health and
+/api/settings); every data value is HTML-escaped. Layout rule: every list of short items (tiles, cards, bars, key-value pairs)
+goes through one grid helper (`$grid`, CSS `.cg`: a wrapping row, a min width per item, optional max across, top-aligned, the
+last row's items grow; card grids pack as masonry: each card in page order into the shortest column; a tile grid (`data-fill`)
+takes the column count, of up to 3, with the least empty area, and each column's last tile stretches to the tallest, its last
+graph growing (capped at 170 px; under 2 points: "no trend yet")), never one full-width row per item; repeated words (running,
+queued, today, wait, RAM) are one icon set (`Format-KitIcon`, a title and aria-label each); a flag text over 25 words shows a
+one-line summary that opens to the full text; tables only for many-column rows; 8-12 px gaps, every card as tall as its content.
 
 ## ui-check
 Content never truncates; it wraps (every kit page: `kitbag.py ui-check <page>` fails on clipped text at 1920, 1366, 900 and 390

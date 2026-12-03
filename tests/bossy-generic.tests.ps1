@@ -168,11 +168,11 @@ Expect "bossy.ps1 shells and a -ReadOnly sweep write no file ($($pg -match '^now
 Expect "shell sampler: a busy child's CPU between two real samples; ps time with days ($($pg -match '^live:'))" ($pg -contains 'live:True|True|2|93784|65')
 # bossy.ps1 stats -Reset: only the charts' files move to forgotten/stats-reset-<nnnn>/ (NO-DATE; relative paths kept); params.json stays
 $sfi = @((TkPath $k disk-writes -Create), (TkPath $k mem-samples -Create), [IO.Path]::ChangeExtension((TkPath $k supervise-report -Create), '.json'), (Join-Path (TkPath $k cache -Create) 'supervise-writes.json'),
-  (Join-Path (TkPath $k cache) 'runs-rows.json'), (TkPath $k param-state), (TkPath $k params-changes))
+  (Join-Path (TkPath $k cache) 'runs-rows.jsonl'), (TkPath $k param-state), (TkPath $k params-changes))
 foreach ($statF in $sfi) { '{}' | Set-Content $statF }
 $sl0 = pwsh @np $O stats | Out-String; $sr1 = pwsh @np $O stats -Reset | Out-String; '{}' | Set-Content $sfi[0]; $sr2 = pwsh @np $O stats -Reset | Out-String; $sr3 = pwsh @np $O stats -Reset | Out-String
 $sfd = ([regex]::Match($sr1, '(?m)^-> (.*stats-reset)\s*$')).Groups[1].Value; $rtDir = Join-Path $sfd (Get-Content (Join-Path $k 'skills/crafty/kit.example.json') -Raw | ConvertFrom-Json)._paths.runtimeDir
-$sfm = @('cache/mem-samples.txt', 'logs/supervise-report.json', 'cache/supervise-writes.json', 'cache/runs-rows.json' | Where-Object { Test-Path (Join-Path $rtDir $_) }).Count
+$sfm = @('cache/mem-samples.txt', 'logs/supervise-report.json', 'cache/supervise-writes.json', 'cache/runs-rows.jsonl' | Where-Object { Test-Path (Join-Path $rtDir $_) }).Count
 $sf2 = @(Get-ChildItem (Split-Path $sfd) -Directory -Filter 'stats-reset*' | Where-Object { $_.FullName -ne $sfd -and (Test-Path (Join-Path $_.FullName '.state/disk-writes.jsonl')) }).Count
 Expect "stats lists; -Reset moves the 5 charts' files with their relative paths, keeps params.json and params-changes; a same-day rerun gets its own folder; nothing left: none moved ($sr1)" (
   $sl0 -match 'stats  \.state[\\/]disk-writes\.jsonl' -and (Test-Path (Join-Path $sfd '.state/disk-writes.jsonl')) -and $sfm -eq 4 -and -not (Test-Path $sfi[2]) -and (Test-Path $sfi[5]) -and (Test-Path $sfi[6]) -and

@@ -3,8 +3,8 @@ usage.ps1 (core): tokens, cost and time per run, step, role and model for the su
 budget -Usage; budget handoffs and their successors; dot-sourced by bossy.ps1 (skills/bossy/adapters/).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L10 usage · L424 context · L778 waste (owner 2026-11-23 · L848 split · L923 budget · L1017 handoffs · L1069 limits ·
-  L1088 workflow config · L1132 dead runs · L1137 reset
+Sections: L10 usage · L442 context · L796 waste (owner 2026-11-23 · L866 split · L941 budget · L1035 handoffs · L1087 limits ·
+  L1106 workflow config · L1150 dead runs · L1155 reset
 #>
 #Requires -Version 7
 # ---- usage: tokens, cost, time per run, step, role, model (Statistics "Usage"); transcripts parsed incrementally, cached
@@ -306,8 +306,9 @@ function Get-KitUsage([datetime]$Now = (Get-Date), [int]$Days = 7, [double]$Seco
 function Read-KitUsageResult { try { Read-KitText ((Get-KitPath usage-cache) -replace '\.json$', '.result.json') | ConvertFrom-Json -Depth 12 } catch { $null } }
 # the page's usage parts (budget -Usage result) for Trends: tiles (review share, step outcomes, tokens per MR), the day rows (cost,
 # tokens), the spend heatmap; pages (run id -> its step table, linked from the Runs band)
-# called by Format-KitSuperviseHtml: its helpers ($e $n1 $grid $table $bar $trend $at) by dynamic scope
-function Format-KitUsageHtml($U) {
+# called by Format-KitSuperviseHtml: its helpers ($e $n1 $grid $table $bar $trend $at $rowC) by dynamic scope; -RunsOnly: what Runs
+# shows (pages, board runs, counts), no Trends parts (the server's Runs refresh, owner 2026-12-03)
+function Format-KitUsageHtml($U, [switch]$RunsOnly) {
   if (-not $U -or -not @($U.days).Count) { return [pscustomobject]@{ runsN = $null; tiles = ''; dayRows = @(); spend = '<p class=empty>No usage yet: bossy.ps1 budget -Usage runs each sweep.</p>'; pages = @{} } }
   $tk = { param($v) if ($null -eq $v) { '—' } elseif ([double]$v -ge 1e9) { "$(& $n1 ([math]::Round([double]$v / 1e9, 2)))B" } elseif ([double]$v -ge 1e6) { "$(& $n1 ([double]$v / 1e6))M" } elseif ([double]$v -ge 1e3) { "$([math]::Round([double]$v / 1e3))k" } else { "$([long]$v)" } }
   $usd = { param($v) if ($null -eq $v) { '—' } else { '$' + ([double]$v).ToString($(if ([double]$v -ge 1000) { '#,0' } else { '0.00' }), [cultureinfo]::InvariantCulture) } }
@@ -322,11 +323,11 @@ function Format-KitUsageHtml($U) {
   $pct = { param($a, $b) if ([double]$b) { [math]::Round(100 * [double]$a / [double]$b) } }
   # step outcomes (pass, empty, failed, stopped, running, stuck): a tile each, the zero ones left out
   $oc = @(@(@('pass', ([double]$rt.n - $rt.empty - $rt.fail - $rt.stopped), 'sage', 'pass'), @('empty', $rt.empty, 'watch', 'empty'), @('failed', $rt.fail, 'act', 'fail'), @('stopped', $rt.stopped, 'slate', 'stopped'), @('running', $rt.running, 'mt', 'running'), @('stuck', $rt.stuck, 'plum', 'stuck'), @('waited', $rt.wait, 'mt', 'wait')) | Where-Object { [double]$_[1] -gt 0 })
-  # one tile row (owner 2026-11-19: tiles, not cards): the review + fix share, then a tile per step outcome; an outcome tile is a button: it
-  # shows only the runs with a step in that outcome (page JS + .ocf CSS), a second click shows all
+  # one tile row (owner 2026-11-19: tiles, not cards): the review + fix share, then a tile per step outcome; an outcome tile but pass is a
+  # button (owner 2026-12-03): it opens its steps ($ocList, below the tiles) and keeps only the runs with one; a second click closes it
   $shareP = if ($wfTok) { & $pct $loop $wfTok }; $shareW = $wfTok -and $loop / $wfTok -gt 0.5
   $uTiles = "<div class='tl$(if ($shareW) { ' watch' })' data-mk=review-share title='review + fix share: the review and fix steps' share of the workflow tokens (warn over 50%)'><b>$(if ($null -ne $shareP) { "$(& $n1 $shareP)<small>%</small>" } else { '—' })</b><span>review + fix share</span></div>" +
-    "$(@($oc | ForEach-Object { "<button type=button class='tl ocb' data-oc=$($_[3]) aria-pressed=false title='$($_[0]) steps: show the runs with one'><b>$([int]$_[1])</b><span><i style='background:var(--$($_[2]))'></i>$($_[0]) steps</span></button>" }) -join '')"
+    "$(@($oc | ForEach-Object { $tin = "<b>$([int]$_[1])</b><span><i style='background:var(--$($_[2]))'></i>$($_[0]) steps</span>"; if ($_[3] -eq 'pass') { "<div class=tl title='$($_[0]) steps in 7 days'>$tin</div>" } else { "<button type=button class='tl ocb' data-oc=$($_[3]) aria-pressed=false title='$($_[0]) steps: open the list'>$tin</button>" } }) -join '')"
   # tokens per merged MR: a Delivery tile, the value and its base (no sparkline: the day values are the Per day heatmap's tokens row)
   # split (owner 2026-11-20): the value = output tokens per MR, the tooltip every type and its cost per MR
   $perMr = { param($base, [double]$n) if (-not $n) { return $null }; $c4 = @($base.cs); [pscustomobject]@{ tok = [double]$base.tok / $n; in = [double]$base.in / $n; out = [double]$base.out / $n; cr = [double]$base.cr / $n; cw = [double]$base.cw / $n; cs = $(if ($null -ne $base.cs) { @($c4 | ForEach-Object { [double]$_ / $n }) }) } }
@@ -338,6 +339,8 @@ function Format-KitUsageHtml($U) {
   # Spend (owner 2026-11-19, D2): a heatmap, roles x metrics (each column shaded by its peak), the 3 biggest models' share of a role's
   # tokens as 3 cells; its step types in the role's tooltip
   $roles = @($U.byRole | Where-Object { $_ } | Sort-Object { -[double]$_.sum }); $rAll = [double](($roles | Measure-Object sum -Sum).Sum)
+  $top = $roles | Select-Object -First 1   # folded (owner 2026-11-19): the top role in its header (the 7-day cost is a Trends tile)
+  $spend = if (-not $RunsOnly) {
   $mdl = @($U.byModel | Where-Object { $_ } | Sort-Object { -[double]$_.sum } | Select-Object -First 3); $mShort = { param($k) "$k" -replace '^claude-' }
   $wBy = Get-KitWasteRoleCells @(Get-KitWasteItems @(Get-KitContextSteps $U))   # the role map's Waste group (role -> cells)
   $spRows = @($roles | ForEach-Object { $r0 = $_; $mt = [double](@($_.models | Where-Object { $_ }) | Measure-Object sum -Sum).Sum; $msh = @($mdl | ForEach-Object { $mk = "$($_.k)"; $ms = [double](@($r0.models | Where-Object { "$($_.k)" -eq $mk }) | Measure-Object sum -Sum).Sum; if ($mt) { [math]::Round(100 * $ms / $mt) } else { 0 } })
@@ -353,8 +356,7 @@ function Format-KitUsageHtml($U) {
         sk = @('', 'tc', '', 'time', ''); so = @($null, $tok0, $null, $tim0, $null); tone = @(@($null) * (5 + $mdl.Count + 11)) + $wTone
         tips = @('', '', '', "$(& $mn $_.avgMin), avg of $($_.n) steps: active time$(if ([int]$_.wallN) { ", wall clock for the $($_.wallN) without a split" })$(if ([int]$_.tmN) { "; the cell: the $($_.tmN) with one`n$(Get-KitSplitTip ([pscustomobject]@{ tm = $tim0.tm }))" })", "$(& $mn $_.p90Min), p90 of $($_.n) steps (active time$(if ([int]$_.wallN) { "; wall clock for $($_.wallN)" }))") + @($mdl | ForEach-Object { '' }) + $cxc.tips + $wsc.tips
         tx = @("$($_.n)", (& $tk $_.sum), "$(& $pct $_.sum $rAll)%", (& $mn $_.avgMin), (& $mn $_.p90Min)) + @($msh | ForEach-Object { if ($_) { "$_%" } else { '' } }) + $cxc.tx + $wsc.tx } })
-  $top = $roles | Select-Object -First 1   # folded (owner 2026-11-19): the top role in its header (the 7-day cost is a Trends tile)
-  $spend = & $fold 'u-spend' 'Per role' $roles.Count -tag h4 -cls 'sub st uc ur' -extra "$(if ($top) { "<span class=fsm>top: $(& $e $top.k), $(& $pct $top.sum $rAll)% of the tokens</span>" })" -inner "$(Format-KitMetricHeat $spRows (@('steps', 'tokens · est. cost', 'share', 'avg time', 'P90 time') + @($mdl | ForEach-Object { & $mShort $_.k }) + @('avg start', 'avg peak', 'start / peak') + @($script:KitCtxCats | ForEach-Object { $_[1] }) + @('fixable', 'open', 'fixed')) 'role · metric' 'spend-role' @(@(@('Spend', 5), @('Model mix', $mdl.Count), @('Context', 11), @('Waste', 3)) | Where-Object { [int]$_[1] }))$(Format-KitLegend "shade = column peak · amber fixable · red open · $(Format-KitContextLegend)$(if ($unp.Count) { ' · some not priced' })" "a column shaded by its peak (a split cell: each tile by its type's peak, named in the column head) · Spend: time = active (model + tools + waiting), wall clock where no split is recorded · Model mix: each model's share of the role's tokens · Context: start = the first model call's context (the instruction load), peak = the largest call, the source columns: each source's share of the tokens re-sent with every call (bossy.ps1 usage -Context -Type <role>) · Waste: $(Format-KitWasteLegend) · hover a role for its step types and context$(if ($unp.Count) { " · not priced: $(@($unp | ForEach-Object { "$($_.model) $(& $tk $_.tok)" }) -join ', ')" })")"
+  & $fold 'u-spend' 'Per role' $roles.Count -tag h4 -cls 'sub st uc ur' -extra "$(if ($top) { "<span class=fsm>top: $(& $e $top.k), $(& $pct $top.sum $rAll)% of the tokens</span>" })" -inner "$(Format-KitMetricHeat $spRows (@('steps', 'tokens · est. cost', 'share', 'avg time', 'P90 time') + @($mdl | ForEach-Object { & $mShort $_.k }) + @('avg start', 'avg peak', 'start / peak') + @($script:KitCtxCats | ForEach-Object { $_[1] }) + @('fixable', 'open', 'fixed')) 'role · metric' 'spend-role' @(@(@('Spend', 5), @('Model mix', $mdl.Count), @('Context', 11), @('Waste', 3)) | Where-Object { [int]$_[1] }))$(Format-KitLegend "shade = column peak · amber fixable · red open · $(Format-KitContextLegend)$(if ($unp.Count) { ' · some not priced' })" "a column shaded by its peak (a split cell: each tile by its type's peak, named in the column head) · Spend: time = active (model + tools + waiting), wall clock where no split is recorded · Model mix: each model's share of the role's tokens · Context: start = the first model call's context (the instruction load), peak = the largest call, the source columns: each source's share of the tokens re-sent with every call (bossy.ps1 usage -Context -Type <role>) · Waste: $(Format-KitWasteLegend) · hover a role for its step types and context$(if ($unp.Count) { " · not priced: $(@($unp | ForEach-Object { "$($_.model) $(& $tk $_.tok)" }) -join ', ')" })")" }
   $stepRows = { param($ss) @($ss | ForEach-Object { $tip = Get-KitSplitTip $_ "$($_.label)"; , @($_.label, $_.role, ("$($_.model)" -replace '^claude-'), @{ h = Format-KitSplitCell $_ 'tc' $tip }, @{ h = Format-KitSplitCell $_ 'time' (Get-KitSplitTip ($_ | Select-Object tm, tmN, min)) }, $_.tools, @{ h = "<span class='chip $(switch ($_.result) { 'pass' { 's-act' } 'running' { 's-fin' } 'stuck' { 's-stuck' } 'fail' { 's-stuck' } default { 's-oth' } })'>$(& $e $_.result)</span>" }, "$($_.round)$(if ($_.retry) { " · retry $($_.retry)" })") }) }
   # a run: its human label (mandate / area, the run id in the tooltip), kind chip, resumed, outcome-split step bar; budget bar while running or over 80%
   $kindOf = { param($r) if ($r.kind) { "$($r.kind)" } elseif ("$($r.roles)" -match '^(kitty \d+( · )?)+$') { 'kit' } elseif ("$($r.roles)" -match 'checky') { 'test' } else { 'build' } }
@@ -386,9 +388,25 @@ function Format-KitUsageHtml($U) {
   $dayOf = { param($r) try { ([datetimeoffset]"$(if ($r.started) { $r.started } else { $r.at })").LocalDateTime.ToString('yyyy-MM-dd') } catch { '' } }
   $shown = @($devRuns | Where-Object status -ne 'running' | Sort-Object { "$($_.at)" } -Descending | Select-Object -First 25)   # newest 25 ended: the page stays light
   # a run page per shown run: its tasks and MRs, the QA / merge / error chips, its step table (Write-KitSuperviseHtml writes them)
+  # its step table: an ended run's from the row cache (dash-live.ps1; 1,279 steps cost 7 s a refresh), keyed by its steps and this code
+  $stVer = "$table|$stepRows|" + (@('Format-KitSplitCell', 'Get-KitSplitTip', 'Get-KitSplitParts', 'Format-KitSplitNum', 'Format-KitCompactNum') | ForEach-Object { (Get-Command $_).Definition }) -join '|'
+  $stepTbl = { param($r) $mk = { (& $table 'Step', 'Role', '~Model', 'Tokens · cost', 'Time', '~Tools', 'Result', '~Round' (& $stepRows @($r.steps | Sort-Object { -$_.tok }))) -replace "<tr class='f more'>", '<tr class=f>' -replace '<button type=button class=sa[^>]*>[^<]*</button>' }
+    if (-not $rowC -or $r.status -eq 'running') { return & $mk }
+    $sk = "steps|$stVer|$(ConvertTo-Json -InputObject @($r.steps) -Depth 6 -Compress)"; $sh = Get-KitDashRow $rowC $sk; if ($null -eq $sh) { $sh = Add-KitDashRow $rowC $sk (& $mk) }; $sh }
   $pages = [ordered]@{}; foreach ($r in @(@($devRuns | Where-Object status -eq 'running') + $shown)) { $pages["$($r.id)"] = "<div class='ru'><div class=rh>$(& $head $r)$(if ($r.status -ne 'running') { & $resOf $r })</div></div>" +
-      "$(if ($lk = & $linksOf $r) { "<p class=rpl>Tasks and MRs: $lk</p>" })<div class='sy rst'>$((& $table 'Step', 'Role', '~Model', 'Tokens · cost', 'Time', '~Tools', 'Result', '~Round' (& $stepRows @($r.steps | Sort-Object { -$_.tok }))) -replace "<tr class='f more'>", '<tr class=f>' -replace '<button type=button class=sa[^>]*>[^<]*</button>')</div>$(Format-KitLegend (Format-KitSplitLegend) 'tokens · cost: a tile per type (its cost below) and the total · time: model, tools, waiting (active) and the total = elapsed (wall clock) · hover a cell for every type')" +
+      "$(if ($lk = & $linksOf $r) { "<p class=rpl>Tasks and MRs: $lk</p>" })<div class='sy rst'>$(& $stepTbl $r)</div>$(Format-KitLegend (Format-KitSplitLegend) 'tokens · cost: a tile per type (its cost below) and the total · time: model, tools, waiting (active) and the total = elapsed (wall clock) · hover a cell for every type')" +
       "<p class=m>Review findings and QA detail: <code>bossy.ps1 report -Run $(& $e $r.run) -Detail</code></p>" }
+  # an outcome tile's list (owner 2026-12-03): a row per step (run, agent, task, step, since, how long, why); stopped and waited:
+  # longest first, the rest newest first; a running step of a live run: its chip; the run's steps page, else its report command
+  $ocWhy = @{ wait = 'waits on'; stopped = 'stopped at'; stuck = 'stuck at'; fail = 'failed at'; empty = 'empty answer from'; running = 'running' }
+  $ocList = if (-not $RunsOnly -and $when) { @(foreach ($o in @($oc | Where-Object { $_[3] -ne 'pass' })) { $ok = $o[3]
+      $ss = @(foreach ($r in $runs) { foreach ($s in @($r.steps | Where-Object { $_ -and "$($_.result)" -eq $ok })) { [pscustomobject]@{ r = $r; s = $s; m = [double]$s.min; t = "$($s.at)" } } })
+      $ss = if ($ok -in 'stopped', 'wait') { @($ss | Sort-Object { -$_.m }) } else { @($ss | Sort-Object t -Descending) }
+      $ocR = @($ss | ForEach-Object { $r = $_.r; $s = $_.s; $sl = "$($s.label)"; $tp = "$($s.type)"
+        $runC = if ($pages.Contains("$($r.id)")) { "<a class=rk href='$(& $pageOf $r)' data-dw='$(& $e "Run $(& $lbOf $r)")'>$(& $e (& $lbOf $r))</a>" } else { "$(& $e (& $lbOf $r)) <code class=cp title='Click to copy'>bossy.ps1 report -Run $(& $e $r.run)</code>" }
+        , @(@{ h = "$runC$(if ($ok -eq 'running' -and $r.status -eq 'running') { " <span class='chip s-act'>live</span>" })" }, "$($s.role)", @{ h = (@($r.tasks | Where-Object { $_ } | ForEach-Object { & $taskA $_ }) -join ' ') }, $sl,
+          @{ h = & $when $(if ($s.t0) { $s.t0 } else { $s.at }) }, (& $mn $s.min), "$($ocWhy[$ok]) $(if ($sl -match ':') { "$tp ($(($sl -split ':', 2)[1]))" } else { $tp })") })
+      "<div class=ocl data-ocl=$ok>$(& $table @('Run', 'Agent', 'Task', 'Step', 'Since', 'How long', 'Why') $ocR)</div>" }) -join '' }
   # Per day (owner 2026-11-19: a time series = the day heatmap): est. cost and tokens per day, the 7-day sum on the right, the average in
   # the row tooltip; runs and MRs per day: the Delivery heatmap
   # runs outside a workflow count with them (owner 2026-11-27), kit runs aside as above; nothing before the stats reset (Select-KitUsageSince)
@@ -414,7 +432,7 @@ function Format-KitUsageHtml($U) {
   $nRunning = @($devRuns | Where-Object status -eq 'running').Count + @($bRuns | Where-Object live).Count; $nEnded = $devRuns.Count + $bRuns.Count - $nRunning
   [pscustomobject]@{ runsN = $(if ($nEnded) { "$nEnded ended in 7 days" } else { 0 }); nRunning = $nRunning; tpm = $tpm; boardRuns = $bAll
     dayRuns = $byDay; days = $dy; mrs = @($U.mrList | Where-Object { $_ })
-    tiles = $uTiles; dayRows = $uRows; spend = $spend
+    tiles = $uTiles; ocList = $ocList; dayRows = $uRows; spend = $spend
     pages = $pages
     usageN = "$(& $tk $td.tok) tokens today" }
 }
@@ -1139,7 +1157,7 @@ function Test-KitWaveDead($W) { if ("$($W.run)" -in @(Get-KitFinishedRuns)) { re
 # params-changes (the settings audit log), outcomes, storage (disk verdicts), pool-usage, runtimes, localenv-history, leases, audit logs, run records, supervise-state.
 function Get-KitStatsFiles {
   $rt = Get-KitRuntime; $sd = Split-Path (Get-KitPath disk-writes); $cache = Get-KitPath cache
-  foreach ($p in @((Get-KitPath disk-writes), (Get-KitPath mem-samples), [IO.Path]::ChangeExtension((Get-KitPath supervise-report), '.json'), (Join-Path $cache 'supervise-writes.json'), (Join-Path $cache 'runs-rows.json')) + @(Get-KitDashRollPaths)) {
+  foreach ($p in @((Get-KitPath disk-writes), (Get-KitPath mem-samples), [IO.Path]::ChangeExtension((Get-KitPath supervise-report), '.json'), (Join-Path $cache 'supervise-writes.json'), (Join-Path $cache 'runs-rows.jsonl')) + @(Get-KitDashRollPaths)) {
     $inState = $p.StartsWith($sd, [StringComparison]::OrdinalIgnoreCase)
     [pscustomobject]@{ path = $p; rel = Join-Path $(if ($inState) { $script:KitPathMap.stateDir } else { $script:KitPathMap.runtimeDir }) ([IO.Path]::GetRelativePath($(if ($inState) { $sd } else { $rt }), $p)) } }
 }
