@@ -349,11 +349,10 @@ $za = "$k/skills/bossy/adapters/z.ps1"; 'function Get-KitSuperviseGuardZ { @{ in
 $sb = Px $O supervise -AutoFix -Brief -Takeover -Session me 2>&1 | Out-String; Remove-Item $za
 $sr = Get-Content (TkPath $k supervise-report) -Raw
 Expect '-AutoFix: a gone session''s QA seat + claims freed in one line' (@([regex]::Matches($sr, 'QA seat/claim')).Count -eq 1 -and $sr -match "freed 3 QA seat/claim file\(s\) of gone session process $($dp.Id)" -and -not @(Get-ChildItem $qs -Recurse -Filter *.json).Count -and $sr -match 'gate: \d+ running')
-$hx = & { . $O; Read-KitDashPage ([IO.Path]::ChangeExtension((TkPath $k supervise-report), '.html')) }
-$hxp = (Get-Content ([IO.Path]::ChangeExtension((TkPath $k supervise-report), '.html')) -Raw)
-$bp = "$($sb -match 'report: file:///\S+supervise-report\.html \(updated \d\d:\d\d\) · detail: \S+\.json') $($sb -match '(?m)^WATCH · w w w') $($sb -notmatch '\| Level \||\| Resource \||zi') $($hxp -match '(?s)http-equiv=refresh content=60>.*prefers-color-scheme:dark') $($hx -match 'colspan=5>zi<')"
-Expect "-Brief html: link, WATCH line, counts, no tables / INFO; the page: refresh 60, theme, INFO zi ($bp)" ($sb -match 'report: file:///\S+supervise-report\.html \(updated \d\d:\d\d\) · detail: \S+\.json' -and $sb -match '(?m)^WATCH · w w w' -and
-  $sb -match '\d+ agent\(s\) active · \d+ ACT · \d+ WATCH' -and $sb -notmatch '\| Level \||\| Resource \||zi' -and (Get-Content ([IO.Path]::ChangeExtension((TkPath $k supervise-report), '.html')) -Raw) -match '(?s)http-equiv=refresh content=60>.*prefers-color-scheme:dark' -and $hx -match "colspan=5>zi<")
+$shp = Join-Path (Split-Path (TkPath $k supervise-report)) 'supervise-data/index.html'; $hx = & { . $O; Read-KitDashPage $shp }; $hxp = Get-Content $shp -Raw
+$lkRx = 'report: http://127\.0\.0\.1:\d+/ \(updated \d\d:\d\d\) · detail: http://127\.0\.0\.1:\d+/supervise-report\.json'
+$bp = "$($sb -match $lkRx) $($sb -match '(?m)^WATCH · w w w') $($sb -notmatch '\| Level \||\| Resource \||zi') $($hxp -match 'prefers-color-scheme:dark' -and $hxp -notmatch 'http-equiv') $($hx -match 'colspan=5>zi<') $(Test-Path (Join-Path (Split-Path (TkPath $k supervise-report)) 'supervise-report.html'))"
+Expect "-Brief html: the served link, WATCH line, counts, no tables / INFO; the shell: theme, no meta refresh, INFO zi; no file page ($bp)" ($bp -eq 'True True True True True False' -and $sb -match '\d+ agent\(s\) active · \d+ ACT · \d+ WATCH')
 $wc = ($sr -split '## Agents \(whole cells\)')[1]; Expect '-Brief: tables, stderr NEXT + HEARTBEAT_PROMPT; report: all, INFO' ($wc -match '## All flags' -and $wc -notmatch '\(full: report\)' -and $wc -match '\| INFO \| zi' -and $sb -match 'NEXT=\d+' -and $sb -match 'HEARTBEAT_PROMPT=Run &' -and $sb -cnotmatch 'whole:|report\)|NEXT \d')
 # -Collect (owner 2026-12-03): the server's gather runs the collectors and the page, never an action; memory pressure: skipped
 Set-JsonFile (Join-Path $qs 'seats/s2.json') @{ agent = 'test:Q8'; holderPid = $dp.Id }; $sf9 = TkPath $k supervise-state; $ca0 = "$((Get-Content $sf9 -Raw | ConvertFrom-Json).coordAt)"

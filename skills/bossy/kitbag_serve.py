@@ -3,23 +3,22 @@ to 127.0.0.1 only; a Save on the served dashboard applies at once (kitbag_settin
 
   python -X utf8 skills/bossy/kitbag.py serve [start]   # up: its URL; down: starts it detached, waits for it, prints the URL
   python -X utf8 skills/bossy/kitbag.py serve ensure    # the heartbeat's call: up -> its URL; down -> started, no wait (STARTING)
-  python -X utf8 skills/bossy/kitbag.py serve status    # UP <url> pid <n> idle stop <m> min | DOWN (exit 1)
-  python -X utf8 skills/bossy/kitbag.py serve stop      # POST /stop with the state key; exit 1 when it was down
+  python -X utf8 skills/bossy/kitbag.py serve status    # UP <url> pid <n> | DOWN (exit 1)
   python -X utf8 skills/bossy/kitbag.py serve run       # the server in the foreground (start and ensure run this detached)
 
-Core: start / stop (the guard warm server's lifecycle: one per machine by a lock file, started detached outside the caller's job
-object by health, the OS timer tick and each -AutoFix sweep, ends itself after supervise.serveIdleMinutes with no request; 0 =
-supervise.heartbeatMinutes), the access check (peer 127.0.0.1, Host
-127.0.0.1:<port> or localhost:<port>, an Origin header must be that origin: no DNS rebinding, no other site's page), the token
-check (a POST body is the page's signed edits doc: kitbag_settings.py check_edit_file), routes in ROUTES (@route; docs/reference/
-dashboard.md "Local server"; /api/live: each section file's version, no section value computed here), the collector (a
-thread: only while a page polls, one gather at a time, bossy.ps1 supervise -Collect: the sweep's own collectors, no actions).
-No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port, started, key} (key: stop only; the
-port is reused on restart) and its lock file (once).
-Exit codes: 0 ok · 1 down or refused · 2 usage error.
-Sections: L25 core · L102 routes · L264 lifecycle
+Core: always up on one fixed port, http://127.0.0.1:<dashboard.port>/ (owner 2026-12-03: no idle stop, no file page): one per
+machine by a lock file, started detached outside the caller's job object by health, the OS timer tick and each -AutoFix sweep
+when down; it restarts itself when its code (skills/bossy/kitbag*.py) or dashboard.port changes. The access check (peer
+127.0.0.1, Host 127.0.0.1:<port> or localhost:<port>, an Origin header must be that origin: no DNS rebinding, no other site's
+page), the token check (a POST body is the page's signed edits doc: kitbag_settings.py check_edit_file), routes in ROUTES
+(@route; docs/reference/dashboard.md "Local server"; /api/live: each section file's version, no section value computed here),
+the collector (a thread: only while a page polls, one gather at a time, bossy.ps1 supervise -Collect: the sweep's own
+collectors, no actions). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port, started}
+and its lock file (once).
+Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
+Sections: L24 core · L99 routes · L254 lifecycle
 """
-import json, os, secrets, subprocess, sys, threading, time
+import json, os, subprocess, sys, threading, time
 import os.path as osp
 
 # ---- core: the access check, the request handler, the route table
@@ -71,8 +70,6 @@ def _handler():
 
         def _handle(self, method):
             path = self.path.split('?', 1)[0]
-            if path != '/health':   # the heartbeat's probe is no use of the page: idle stop still runs
-                self.server.seen = time.time()
             why = access_problem(self.client_address[0], self.headers.get('Host', ''), self.headers.get('Origin'), self.server.server_port)
             if why:
                 return self._send(403, 'text/plain', why)
@@ -99,7 +96,7 @@ def _handler():
     return Handler
 
 
-# ---- routes: the dashboard, its files, health, settings, stop
+# ---- routes: the dashboard, its files, health, settings
 TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json',
          '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon'}
 
@@ -108,9 +105,12 @@ def report_dir():
     return osp.dirname(kit_path('supervise-report'))
 
 
+SHELL = 'supervise-data/index.html'   # the page's shell (dash-live.ps1 Write-KitDashFiles), served at / only
+
+
 @route('GET', '/health')
 def _health(req, path, body):
-    return 200, 'application/json', {'ok': True, 'pid': os.getpid(), 'port': req.server.server_port, 'idleMin': req.server.idle / 60}
+    return 200, 'application/json', {'ok': True, 'pid': os.getpid(), 'port': req.server.server_port}
 
 
 @route('GET', '*')
@@ -119,7 +119,7 @@ def _file(req, path, body):
     file (If-None-Match = its ETag) is a 304: a swap reloads only the section files that changed."""
     import urllib.parse
     base = osp.realpath(report_dir())
-    f = osp.realpath(osp.join(base, urllib.parse.unquote(path.lstrip('/')) or 'supervise-report.html'))
+    f = osp.realpath(osp.join(base, urllib.parse.unquote(path.lstrip('/')) or SHELL))
     ext = osp.splitext(f)[1].lower()
     if not f.startswith(base + os.sep) or ext not in TYPES or not osp.isfile(f):
         return 404, 'text/plain', 'not found (bossy.ps1 supervise builds the dashboard)'
@@ -241,27 +241,17 @@ def collect_tick(now=None, run=None):
         _GATHER.release()
 
 
-def collector(srv, tick=5.0):
+def collector(srv, tick=5.0):   # flow: runs for the server's life (owner 2026-12-03: always up); srv.done ends it
     """The collector thread: one collect_tick per tick seconds while the server runs (srv.done ends it); a failed tick never ends it."""
     while not getattr(srv, 'done', False):
         time.sleep(tick)
-        if time.time() - srv.seen > srv.idle:
-            return   # the idle stop is due: no gather for a server about to end
         try:
             collect_tick()
         except Exception:
             pass
 
 
-@route('POST', '/stop')
-def _stop(req, path, body):
-    if not secrets.compare_digest(req.headers.get('X-Kit-Key', ''), req.server.key):
-        return 403, 'text/plain', 'no key'
-    threading.Thread(target=req.server.shutdown, daemon=True).start()
-    return 200, 'application/json', {'stopped': True}
-
-
-# ---- lifecycle: state, start detached, run until idle, stop
+# ---- lifecycle: state, start detached, run for good, restart on a code or port change
 def _state_file():
     return osp.join(kit_path('cache'), 'dash-server.json')
 
@@ -297,13 +287,25 @@ def server_url():
     return f'http://127.0.0.1:{st["port"]}/' if st.get('port') and _alive(st, 0.5) else ''
 
 
-def idle_minutes():
-    v = float(kit_param('supervise.serveIdleMinutes') or 0)
-    return v if v > 0 else float(kit_param('supervise.heartbeatMinutes') or 15)
+def port_param():
+    return int(kit_param('dashboard.port'))
 
 
-def make_server(port=0, idle_min=None):
-    """The bound server (127.0.0.1; the given port, else any free one), not yet serving; its key and idle limit set."""
+def code_mtime():
+    """The newest mtime of the server's code (skills/bossy/kitbag*.py): a pull that changes it restarts the server."""
+    d = osp.join(KIT_DIR, 'skills', 'bossy')
+    return max((os.stat(osp.join(d, n)).st_mtime for n in os.listdir(d) if n.startswith('kitbag') and n.endswith('.py')), default=0.0)
+
+
+def stale(srv):
+    """Why a running server must restart ('' = it need not): its code changed on disk, or dashboard.port moved (a fixed server)."""
+    if code_mtime() > srv.code + 1:
+        return 'code changed'
+    return f'dashboard.port {port_param()}' if srv.fixed and port_param() != srv.server_port else ''
+
+
+def make_server(port=None):
+    """The bound server (127.0.0.1, the given port; None: dashboard.port), not yet serving; a taken port raises OSError."""
     import socket
     from http.server import ThreadingHTTPServer
 
@@ -314,15 +316,8 @@ def make_server(port=0, idle_min=None):
             if os.name == 'nt':
                 self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
             super().server_bind()
-    srv = None
-    for p in [x for x in (port, 0) if x is not None]:
-        try:
-            srv = Excl(('127.0.0.1', int(p)), _handler())
-            break
-        except OSError:   # the old port is taken: any free one
-            continue
-    srv.daemon_threads, srv.seen, srv.key = True, time.time(), secrets.token_hex(16)
-    srv.idle = 60 * (idle_min if idle_min is not None else idle_minutes())
+    srv = Excl(('127.0.0.1', port_param() if port is None else int(port)), _handler())
+    srv.daemon_threads, srv.fixed, srv.code, srv.restart = True, port is None, code_mtime(), ''
     return srv
 
 
@@ -346,23 +341,27 @@ def server_lock():
         return None
 
 
-def serve(srv, state=True, collect=None):
-    """Serve until /stop or srv.idle seconds without a request; the state file is written at start, removed at the end; collect
-    (default: state) runs the collector thread."""
+def serve(srv, state=True, collect=None, tick=60.0):
+    """Serve until stale(srv) says why (checked every tick seconds; srv.restart = why) or srv.shutdown(); the state file is written
+    at start, removed at the end; collect (default: state) runs the collector thread."""
     p = _state_file()
     if state:
         os.makedirs(osp.dirname(p), exist_ok=True)
         with open(p + '.tmp', 'w', encoding='utf-8') as fh:
-            json.dump({'pid': os.getpid(), 'port': srv.server_port, 'started': kit_stamp(), 'key': srv.key}, fh)
+            json.dump({'pid': os.getpid(), 'port': srv.server_port, 'started': kit_stamp()}, fh)
         os.replace(p + '.tmp', p)
 
-    def idle_stop():
+    def watch():   # flow: runs for the server's life (owner 2026-12-03: always up); a stale reason or srv.done ends it
         while not getattr(srv, 'done', False):
-            time.sleep(max(0.2, min(30, srv.idle / 4)))
-            if time.time() - srv.seen > srv.idle:
+            time.sleep(tick)
+            try:
+                srv.restart = stale(srv)
+            except Exception:
+                continue
+            if srv.restart:
                 srv.shutdown()
                 return
-    threading.Thread(target=idle_stop, daemon=True).start()
+    threading.Thread(target=watch, daemon=True).start()
     if state if collect is None else collect:
         threading.Thread(target=collector, args=(srv,), daemon=True).start()
     try:
@@ -412,16 +411,6 @@ def start(wait=True, seconds=15):
     return ''
 
 
-def stop():
-    st = _state()
-    if not (st.get('port') and _alive(st, 0.5)):
-        return False
-    try:
-        return _ask(st, 'POST', '/stop', 3, {'X-Kit-Key': str(st.get('key') or '')})[0] == 200
-    except OSError:
-        return False
-
-
 # ---- CLI
 def cmd_serve(argv):
     verb = argv[0] if argv else 'start'
@@ -431,19 +420,23 @@ def cmd_serve(argv):
         return 0 if url else 1
     if verb == 'status':
         st, url = _state(), server_url()
-        print(f'UP {url} pid {st.get("pid")} idle stop {idle_minutes():g} min' if url else 'DOWN (the kit starts it: health, the OS timer tick, each -AutoFix sweep)')
+        print(f'UP {url} pid {st.get("pid")}' if url else 'DOWN (the kit starts it: health, the OS timer tick, each -AutoFix sweep)')
         return 0 if url else 1
-    if verb == 'stop':
-        ok = stop()
-        print('stopped' if ok else 'DOWN: nothing to stop')
-        return 0 if ok else 1
     if verb == 'run':
         lock = server_lock()   # two starts at once (health, the OS timer): the second one ends here
         if lock is None or server_url():
             print(f'UP {server_url() or "(another server is starting)"} (one per machine)')
             return 0
-        serve(make_server(_state().get('port') or 0))
+        try:
+            srv = make_server()
+        except OSError as x:
+            lock.close()
+            print(f'DOWN: port {port_param()} taken ({x}); set dashboard.port to a free one')
+            return 1
+        serve(srv)
         lock.close()
+        if srv.restart:   # its code or port changed: a fresh process takes over (the lock and the port are free now)
+            spawn()
         return 0
     print(__doc__.split('\n\n')[1], file=sys.stderr)
     return 2

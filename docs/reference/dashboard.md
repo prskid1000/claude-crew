@@ -6,28 +6,29 @@ Reference behind the [README](../../README.md).
   session cron, plus the opt-in OS timer `bossy.ps1 heartbeat install|uninstall|status` that ticks every
   `supervise.osTimerTickMinutes` (5) with `skills/bossy/tick.py`: no Claude Code and no live run -> the dashboard server stops,
   no pwsh; else it runs once the last sweep is a beat old (a session skips one under half a beat), `adapters/os-timer.ps1`) writes the dashboard (below; alone: `bossy.ps1 status [-Watch]`). Its stdout (`supervise.output`):
-  `html` (default) = the page link, one line per ACT / WATCH and auto-fix, a count line; `chat` = the tables; `both`.
-  `supervise.publish` (unset = off): a pwsh command run detached after each write, `$env:KIT_SUPERVISE_HTML` = the page,
-  `$env:KIT_SUPERVISE_RUNS` = its run pages folder (linked as `supervise-runs/`: upload both; the bytes never pass through the
+  `html` (default) = the page link `http://127.0.0.1:<dashboard.port>/`, one line per ACT / WATCH and auto-fix, a count line;
+  `chat` = the tables; `both`. `supervise.publish` (unset = off): a pwsh command run detached after each write,
+  `$env:KIT_SUPERVISE_HTML` = the shell, `$env:KIT_SUPERVISE_RUNS` = its run pages folder (the bytes never pass through the
   model). After a restart: `bossy.ps1 resume -All`. Every script prints its usage without arguments.
 
 ## Live supervisor dashboard
 <p align="center"><img src="../../assets/dashboard-dark.png" alt="supervisor dashboard, dark theme, sample data" width="900"></p>
 
-Each sweep, the script (no model tokens) writes, each file only when its bytes changed (owner 2026-12-03, disk writes):
-`<runtime>/logs/supervise-report.html` (the shell: layout, CSS, JS), one data file per section (`supervise-data/<name>.js`) and
-the `.json`; its growing lists (history, `stats.live`, closed flag hours) go to `supervise-<history|live|flaghours>.jsonl`:
-lines appended, the file rewritten once it holds as many dropped lines as kept ones.
-- header, one row from 1340 px: staleness (amber past 2x NEXT, red past 4x), next sweep, a `live` / `as of <sweep time>` chip,
-  jump links, ACT / WATCH counts, filter (`/`), auto-refresh (a file: reload every 60 s; served: in place, "Local server") and
-  light / dark icon buttons; each section's header says `as of <time its data was gathered>`;
+Served only, at `http://127.0.0.1:<dashboard.port>/` (default 47831; "Local server"). Each sweep, the script writes, each file
+only when its bytes changed (owner 2026-12-03, disk writes): under `<runtime>/logs/supervise-data/` the shell `index.html`
+(layout, CSS, JS) and one data file per section (`<name>.js`), and `supervise-report.json`; its growing lists (history,
+`stats.live`, closed flag hours) go to `supervise-<history|live|flaghours>.jsonl`: lines appended, the file rewritten once it
+holds as many dropped lines as kept ones.
+- header, one row from 1340 px: staleness (amber past 2x NEXT, red past 4x; its tooltip names the time zone), next sweep, a
+  `live` / `as of <sweep time>` chip, jump links, ACT / WATCH counts, filter (`/`), auto-refresh (in place) and light / dark
+  icon buttons; each section's header says `as of <time its data was gathered>`; no footer or explainer lines;
 
 ## Sections, tables and filter
 Each number appears once, in the order the owner acts on (owner 2026-11-13). Every section and sub-section is a `<details>`
 whose summary reads `<title> (<count>)` (count 0: the summary line only); open by default flags, runs, machine and resources,
 trends; shells with none and kit internals folded; the page keeps each one the owner toggles (localStorage `kc-open`). Tables
 show 10 rows, then "Show all (N)" (kept); the filter (`/`) searches every section, opens the matches, says "No match"; times
-read `HH:mm · <age>` in local time (zone in the footer); on a phone a row is a card of two fields a line, low-value columns
+read `HH:mm · <age>` in local time (zone in the header); on a phone a row is a card of two fields a line, low-value columns
 hidden; tone-coloured text is mixed toward the foreground (WCAG AA in both themes):
 
 ## Heatmaps and flags
@@ -90,19 +91,18 @@ hidden; tone-coloured text is mixed toward the foreground (WCAG AA in both theme
   text, JSON; Save, Cancel, Reset to default, save-to layer); locks, class c and secrets stay read-only with the reason; a
   learned key shows its rule, source, window, clamp and "learning: collecting". Each row: its key, "What it does"
   (`settings.desc.json`) and "How it's learned" (registry spec in words, else "Fixed"; lint STEP-META); a map = a header row plus
-  a row per entry, edited as `<key>.<entry>` (owner 2026-12-02). Save signs the edits (page token, 24 h): served, it POSTs and
-  they apply at once (applied → value, or refused: why); as a file, it writes `.runtime/settings-inbox` or downloads, and
-  `supervise -AutoFix` applies them (pending). The note links the server when up, else names `bossy.ps1 serve`. No parity
-  panel (owner 2026-11-24).
+  a row per entry, edited as `<key>.<entry>` (owner 2026-12-02). Save signs the edits (page token, 24 h) and POSTs them; they
+  apply at once (applied → value, or refused: why). No parity panel (owner 2026-11-24).
 
 ## Local server
-`skills/bossy/kitbag_serve.py` (dec-dashboard-2/-3): Python stdlib, 127.0.0.1 only, one per machine (a lock file). The kit keeps
-it up (owner 2026-12-03): SessionStart `health`, the OS timer tick and each `supervise -AutoFix` start it when down
-(`Start-KitDashServer`, `kitbag.py serve ensure`); by hand: `bossy.ps1 serve [status | stop]`. It stops after
-`supervise.serveIdleMinutes` idle (`/health` aside) (0 = `supervise.heartbeatMinutes`); kit links use its URL.
+`skills/bossy/kitbag_serve.py` (dec-dashboard-2/-3): Python stdlib, 127.0.0.1 only, one per machine (a lock file), always up on
+one fixed port, `dashboard.port` (default 47831; a taken port: `serve status` says DOWN, set another). The kit keeps it up (owner
+2026-12-03: no idle stop, no stop setting): SessionStart `health`, the OS timer tick and each `supervise -AutoFix` start it when
+down (`Start-KitDashServer`, `kitbag.py serve ensure`); it restarts itself when its code (`skills/bossy/kitbag*.py`) or
+`dashboard.port` changes; by hand: `bossy.ps1 serve [status]`. Kit links use its URL.
 Access: peer 127.0.0.1, Host `127.0.0.1:<port>` or `localhost:<port>`, an Origin of that origin; a changing POST carries the
-page's signed edits doc (`kitbag_settings.py` check_edit_file). Routes: `GET /`, `GET /<file>` (under the report folder),
-`GET /health`, `GET /api/live`, `POST /api/settings`, `POST /stop`. State: `<runtime>/cache/dash-server.json`; no request log.
+page's signed edits doc (`kitbag_settings.py` check_edit_file). Routes: `GET /` (the shell), `GET /<file>` (under the report
+folder), `GET /health`, `GET /api/live`, `POST /api/settings`. State: `<runtime>/cache/dash-server.json`; no request log.
 - **Live** (owner 2026-12-03): the served page polls `GET /api/live` every `dashboard.refreshSeconds` (one at a time, tab
   visible): each section file's version and gather time. A newer file swaps in place (folds, filters, scroll kept; never during
   a dialog, edit row or typing).
@@ -110,15 +110,14 @@ page's signed edits doc (`kitbag_settings.py` check_edit_file). Routes: `GET /`,
   -> `supervise -Collect -Brief` (no action; skipped under the memory floor), else `-Collect -Sections runs` every
   `dashboard.sectionSeconds`; both learned (10x the p95 run time). A render builds only the sections asked for; ended runs' rows
   and step tables come from `<runtime>/cache/runs-rows.jsonl` (appended). The server computes no section value (lint
-  SERVE-SECTION). Server down: the page keeps its data, polls back off (x2, at most x10). A file: the last sweep, a 60 s reload.
+  SERVE-SECTION). Server down: the page keeps its data, polls back off (x2, at most x10).
 - **Add a route:** `kitbag_serve.py` (or a plugin via `plugin('serve')`): `@route('GET'|'POST', '/api/<name>')` on
   `def h(req, path, body)` returning `(code, content type, bytes | str | dict)`; a changing POST checks a signed doc as
   `_settings` does; a test in `tests/supervise-flags.tests.ps1` "dashboard server".
 
 ## Layout rule and ui-check
-One self-contained file: inline CSS, JS and SVG, no request leaves the machine (only the local server's /health and
-/api/settings); every data value is HTML-escaped. Layout rule: every list of short items (tiles, cards, bars, key-value pairs)
-goes through one grid helper (`$grid`, CSS `.cg`: a wrapping row, a min width per item, optional max across, top-aligned, the
+Inline CSS, JS and SVG; no request leaves the machine (only the local server's routes); every data value is HTML-escaped.
+Layout rule: every list of short items (tiles, cards, bars, key-value pairs) goes through one grid helper (`$grid`, CSS `.cg`: a wrapping row, a min width per item, optional max across, top-aligned, the
 last row's items grow; card grids pack as masonry: each card in page order into the shortest column; a tile grid (`data-fill`)
 takes the column count, of up to 3, with the least empty area, and each column's last tile stretches to the tallest, its last
 graph growing (capped at 170 px; under 2 points: "no trend yet")), never one full-width row per item; repeated words (running,

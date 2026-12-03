@@ -6,7 +6,7 @@ when its bytes changed (Write-KitDashFiles, ConvertTo-KitSecPack), the shell's b
 in-place swap (Get-KitLiveJs) and the inlined page from the files (Read-KitDashPage: tests, checks).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L12 collect · L29 json · L60 files · L99 rows · L118 live
+Sections: L12 collect · L29 json · L60 files · L101 rows · L120 live
 #>
 #Requires -Version 7
 # ---- collect: one code path for the sweep and the server's refresh
@@ -71,6 +71,8 @@ function ConvertTo-KitSecPack([string]$Html) {
   $h = [regex]::Replace($h, '(?:<i></i>){2,}', { param($m) "$([char]0xE000)$($m.Length / 7)$([char]0xE001)" })
   [pscustomobject]@{ h = $h; t = @($tl) }
 }
+# the shell: what the local server serves at / (kitbag_serve.py SHELL)
+function Get-KitDashShell { Join-Path (Split-Path (Get-KitPath supervise-report -Create)) 'supervise-data/index.html' }
 # the page's files (owner 2026-12-03, disk writes): a section's file and the shell are written only when their bytes changed; returns
 # @{ files; bytes } written; -Only: those sections (the server's cheap refresh); run pages as before
 function Write-KitDashFiles($j, [string]$Dir, [string[]]$Only = @()) {
@@ -80,7 +82,7 @@ function Write-KitDashFiles($j, [string]$Dir, [string[]]$Only = @()) {
     if ($old -and $old.Length -eq $by.Length -and [Convert]::ToBase64String($old) -ceq [Convert]::ToBase64String($by)) { return }; Write-KitAtomic $f $txt; $script:KitDashW.n++; $script:KitDashW.b += $by.Length }
   $script:KitDashW = @{ n = 0; b = 0L }
   foreach ($sk in $pt.secs.Keys) { $tm = ConvertTo-KitSecPack (ConvertTo-KitLaneText $pt.secs[$sk]); & $put (Join-Path $dd "$sk.js") "kcSec($($sk | ConvertTo-Json -Compress),$($tm.h | ConvertTo-Json -Compress),$(ConvertTo-Json @($tm.t) -Compress))" }
-  if (-not $Only.Count) { & $put (Join-Path $Dir 'supervise-report.html') (ConvertTo-KitLaneText $pt.shell)
+  if (-not $Only.Count) { & $put (Join-Path $dd 'index.html') (ConvertTo-KitLaneText $pt.shell); Remove-Item -LiteralPath (Join-Path $Dir 'supervise-report.html') -Force -ErrorAction SilentlyContinue   # the old file page (owner 2026-12-03: served only)
     Get-ChildItem -LiteralPath $dd -Filter '*.js' -File -ErrorAction SilentlyContinue | Where-Object { $_.BaseName -notin $pt.names } | Remove-Item -Force -ErrorAction SilentlyContinue }   # a section the shell no longer loads
   $rpd = Join-Path $Dir 'supervise-runs'; $null = New-Item -ItemType Directory -Force $rpd   # a run's step table, linked from its row
   foreach ($rk in @($pages.Keys)) { & $put (Join-Path $rpd "$rk.html") (ConvertTo-KitLaneText $pages[$rk]) }   # an ended run's page: written once
@@ -88,8 +90,8 @@ function Write-KitDashFiles($j, [string]$Dir, [string[]]$Only = @()) {
   [pscustomobject]@{ files = $script:KitDashW.n; bytes = $script:KitDashW.b; dir = $dd }
 }
 # the page as one string from its files (the shell's layout with each section's file unpacked): tests and checks read what a browser shows
-function Read-KitDashPage([string]$Html) {
-  $sh = Get-Content -LiteralPath $Html -Raw; $dd = Join-Path (Split-Path $Html) 'supervise-data'; $sec = @{}
+function Read-KitDashPage([string]$Html = (Get-KitDashShell)) {
+  $sh = Get-Content -LiteralPath $Html -Raw; $dd = Split-Path $Html; $sec = @{}
   foreach ($f in @(Get-ChildItem -LiteralPath $dd -Filter '*.js' -File -ErrorAction SilentlyContinue)) { $m = [regex]::Match((Get-Content -LiteralPath $f.FullName -Raw), '^kcSec\(("(?:[^"\\]|\\.)*"),("(?:[^"\\]|\\.)*"),(\[.*\])\)$', 'Singleline')
     if ($m.Success) { $t = @($m.Groups[3].Value | ConvertFrom-Json); $h = [regex]::Replace(($m.Groups[2].Value | ConvertFrom-Json), ' data-ti=(\d+)', { param($x) " title='$($t[[int]$x.Groups[1].Value])'" })
       $sec[($m.Groups[1].Value | ConvertFrom-Json)] = [regex]::Replace($h, "$([char]0xE000)(\d+)$([char]0xE001)", { param($x) '<i></i>' * [int]$x.Groups[1].Value }) } }
@@ -116,21 +118,21 @@ function Save-KitDashRowCache($C, [switch]$Full) {
   if ($C.add.Count) { [IO.File]::AppendAllText($C.f, -join @($C.add | ForEach-Object { "$_`n" })) }
 }
 # ---- live: the served page's poll and in-place swap
-# live page (owner 2026-12-03; docs/reference/dashboard.md "Live"): served only; one /api/live poll at a time while visible; a
-# section file newer than the page's load swaps in place (its unchanged files: 304); each section's .asof = when the server last
-# gathered it (file: the sweep); server down: the last data stays, polls back off (x2, max x10) and live returns by itself
+# live page (owner 2026-12-03; docs/reference/dashboard.md "Live"): one /api/live poll at a time while visible; a section file
+# newer than the page's load swaps in place (its unchanged files: 304); each section's .asof = when the server last gathered it
+# (before the first poll: the sweep); server down: the last data stays, polls back off (x2, max x10) and live returns by itself
 function Get-KitLiveJs { @'
 (function(){var d=document,c=d.getElementById('lvs'),a=d.getElementById('age');if(!c||!a)return;var t0=window.KC_T0||Date.now(),rs=Math.max(5,+c.dataset.rs||30)*1e3,c0=c.textContent,tm,busy=0,gone=0,fails=0;
 function kcHm(s){var t=new Date(s);return isNaN(t)?'':'as of '+('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2)}
 function kcAsOf(ck,at){[].forEach.call(d.querySelectorAll('details.sec>summary>.asof'),function(s){var n=s.parentNode.parentNode.id.slice(4);s.textContent=kcHm(ck&&(ck[n]||n=='internals'&&ck.trends)||at)})}
 function kcNewer(sec,t0){for(var n in sec)if(sec[n]&&sec[n][0]/1e6>t0)return n;return ''}
-kcAsOf(null,a.dataset.at);if(!/^https?:/.test(location.protocol))return;
+kcAsOf(null,a.dataset.at);
 function kcBusy(){return !window.kcAr||!kcAr()||!!d.querySelector('dialog[open],tr.ed')||!!(d.activeElement&&d.activeElement.matches('input,textarea,select'))}
 function kcDraw(j){c.textContent='live';c.className='chip ok';c.title='live: a section refreshes in place when the local server gathers new data for it';kcAsOf(j.checked,a.dataset.at);
  if(kcNewer(j.sections||{},t0)&&!kcBusy())return kcSwap()}
 function kcSwap(){return fetch('/',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){if(kcBusy())return;
   if(window.kcTipOff)kcTipOff();kcKeep();gone=1;for(var i=setTimeout(function(){},0);i>0;i--){clearTimeout(i);clearInterval(i)}d.open();d.write(h);d.close()})}
-function kcDown(){c.textContent=c0;c.className='chip';c.title='the last sweep: the local server is down (health and the OS timer start it)'}
+function kcDown(){c.textContent=c0;c.className='chip';c.title='the last data: the dashboard server is down (the kit starts it again)'}
 function kcWait(rs,fails){return rs*Math.min(10,Math.pow(2,fails))}
 function kcPoll(){clearTimeout(tm);if(gone||d.hidden||busy)return;busy=1;fetch('/api/live',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(j){fails=0;return kcDraw(j)}).catch(function(){if(!gone){fails++;kcDown()}}).finally(function(){busy=0;if(!gone&&!d.hidden)tm=setTimeout(kcPoll,kcWait(rs,fails))})}
 d.addEventListener('visibilitychange',function(){if(d.hidden)clearTimeout(tm);else kcPoll()});kcPoll()})();

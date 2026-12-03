@@ -33,8 +33,9 @@ while a person stays in charge of deploys.
 6. Open Claude Code in the workspace and ask, for example "fix task 123" or "test the deployed tasks".
 
 **What you will see:** the coordinator says who takes the request and starts it. A heartbeat checks the work every few
-minutes and rewrites the dashboard, `.runtime/logs/supervise-report.html`. It shows what runs, flags that need you (ACT)
-and things to keep an eye on (WATCH). Every kit script prints its usage when run with no arguments. Update the kit with
+minutes and updates the dashboard at **http://127.0.0.1:47831/**: a local server the kit keeps running, on a fixed port
+(change it with the `dashboard.port` setting; the URL becomes `http://127.0.0.1:<port>/`). It shows what runs, flags that
+need you (ACT) and things to keep an eye on (WATCH). Every kit script prints its usage when run with no arguments. Update the kit with
 `git pull` when nothing runs.
 
 ## How work flows
@@ -102,9 +103,8 @@ Settings come in layers; a later layer wins:
 Which layer won: `kitbag.py settings explain <key>`; for rules: `kitbag.py rules`.
 Org layer setup: [SETUP.md](SETUP.md#org-layer).
 
-**Change a key:** in the dashboard's Settings section, click a value: a control for its type opens; Save writes a signed
-edits file to `<kit>/.runtime/settings-inbox` (Edge / Chrome ask for that folder once; other browsers download it) and the
-next `supervise -AutoFix` sweep applies it to the key's layer. Chips filter by layer, audience, kind, class and state. From a
+**Change a key:** in the dashboard's Settings section, click a value: a control for its type opens; Save applies it to the
+key's layer at once. Chips filter by layer, audience, kind, class and state. From a
 shell: `kitbag.py settings set <key> <value> [--layer personal|machine|org]`. Every key and its default:
 [configuration](docs/reference/configuration.md).
 

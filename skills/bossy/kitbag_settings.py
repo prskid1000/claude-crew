@@ -8,8 +8,7 @@ settings one", facets and a control per type).
   python -X utf8 skills/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--layer personal|machine|org] [--decision <id>] [--why "<text>"]
   python -X utf8 skills/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--layer personal|machine|org] [--why "<text>"]
   python -X utf8 skills/bossy/kitbag.py settings dash --json     # the dashboard's Settings data: rows, facets, controls, the page's edit token, edit statuses
-  python -X utf8 skills/bossy/kitbag.py settings edits [--apply]  # signed edits files waiting (inbox, then Downloads); --apply: each through set (supervise -AutoFix)
-  python -X utf8 skills/bossy/kitbag.py settings open           # prints where to edit (the local server's URL when it is up)
+  python -X utf8 skills/bossy/kitbag.py settings open           # prints where to edit (the dashboard's URL)
 
 Keys: every entry of steps.registry.json, params.registry.json and kit.example.json (steps.registry.json _facets: maps, ordered,
 skip). Facets: audience and kind (_facets rules, lint STEP-META), layer (each layer setting it; the winner), class, state (changed,
@@ -22,13 +21,11 @@ org (org/kit.org.json, committed and pushed to the org repo's origin on gitHost,
 Each write: a lock, a .bak copy (bak_name; org: git is the backup), the key set in place (order, _readme, indent kept), an atomic
 replace, one params-changes line (at, key, ctx, from, to, why, who, via). Learned tunables also: bossy.ps1 param pin|unpin|reset.
 Dashboard edits (owner 2026-12-01; server 2026-12-02, dec-dashboard-2/-3): each page build embeds tok = HMAC(.state machine key,
-build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|body)}: served by kitbag_serve.py it POSTs it and
-apply_post applies it at once; opened as a file it writes kit-settings-edits-<id>.json to <runtime>/settings-inbox (File System
-Access) or the Downloads folder (supervise.downloadsDir; no API), the fallback; edits --apply checks token, signature, expiry and replay, applies each edit as
-the owner's click (via ui), deletes the file and keeps a status per key (.state edits.json, with the key); a bad file moves to
-settings-inbox/rejected with a WATCH.
+build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|body)} and POSTs it to kitbag_serve.py; apply_post
+checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
+edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L37 catalog · L335 audit · L428 rows · L566 check · L626 write · L764 edits
+Sections: L33 catalog · L322 rows · L460 check · L520 write · L658 edits
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -206,7 +203,7 @@ DESC_STOP = set('a an the of to in on for and or is it its by at as be from this
 
 def desc_problems(c):
     """The Description column (owner 2026-12-02 "tell what each does"): a line that says more than its key name; a number says what
-    raising or lowering it does; a map says what one entry does ({entry} in its <map>.* line)."""
+    raising or lowering it does (a port, an address, does not); a map says what one entry does ({entry} in its <map>.* line)."""
     key, d = c['key'], str(c.get('desc') or '').strip()
     where = f'{DESC_JSON} desc'
     if not d or not c.get('desc_own', True):
@@ -218,7 +215,7 @@ def desc_problems(c):
     out = [f'{key}: description "{d[:60]}" only restates the key: say what it controls ({where})'] if len(own) < 4 else []
     if re.search(r'(?i)changes nothing|has no effect|no (script|code|step) (reads|uses)', d):   # owner 2026-12-03 "settings reduced?": a dead setting goes
         out.append(f'{key}: its description says it does nothing: remove the setting (registry, desc, docs) or wire it ({where})')
-    if c['base'] == 'number' and not re.search(r'(?i)\b(higher|lower|more|fewer|less|longer|shorter|raise|larger|smaller)\b|\b0 (=|means|turns|is)', d):
+    if c['base'] == 'number' and not re.search(r'(?i)port$', key) and not re.search(r'(?i)\b(higher|lower|more|fewer|less|longer|shorter|raise|larger|smaller)\b|\b0 (=|means|turns|is)', d):
         out.append(f'{key}: a number\'s description says what raising or lowering it does ({where})')
     if not learn_text(c):
         out.append(f'{key}: no "How it\'s learned" line: its {PARAMS_JSON} spec needs how quantile|peak|ewma|aimd and src {"|".join(LEARN_SRC)}')
@@ -761,10 +758,7 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
     return 0, msg + (f'; {shadow} ({osp.basename(layer_file(shadow))}) still sets it and wins' if shadow and not (kind or repo) else '') + (f'; {note}' if note else ''), old
 
 
-# ---- edits: the dashboard edits; the page embeds an HMAC token; a save POSTs a signed doc to the local server, else writes it to the inbox
-EDIT_GLOB = re.compile(r'^kit-settings-edits-[\w.-]+\.json$')
-
-
+# ---- edits: the dashboard edits; the page embeds an HMAC token; a save POSTs a signed doc to the local server
 def _edit_secret():
     """The per-machine signing key (.state, never in a page); made on first use."""
     st = _edits_state()
@@ -782,14 +776,8 @@ def _hmac(key, msg):
 
 
 def edit_token(build, exp):
-    """The page's token: HMAC(machine key, build|exp); a file carries build, exp, tok and sig = HMAC(tok, body)."""
+    """The page's token: HMAC(machine key, build|exp); a Save carries build, exp, tok and sig = HMAC(tok, body)."""
     return _hmac(_edit_secret(), f'{build}|{exp}')
-
-
-def edit_dirs():
-    """Where saves land: the inbox (File System Access), then the Downloads fallback (supervise.downloadsDir, else ~/Downloads)."""
-    dl = str((resolve_config(config_layers(KIT_DIR)).get('supervise') or {}).get('downloadsDir') or '') or osp.join(osp.expanduser('~'), 'Downloads')
-    return [kit_path('settings-inbox', create=True), dl]
 
 
 def _edits_state():
@@ -838,7 +826,7 @@ def _save_edits_state(keys, seen, key=None):
 
 
 def check_edits_doc(doc, now=None, seen=()):
-    """(why not, edits) for one signed edits doc (a file or the server's POST body): '' and its edit list when it may apply."""
+    """(why not, edits) for one signed edits doc (the server's POST body): '' and its edit list when it may apply."""
     bad, edits = check_edit_file(doc, now, seen), []
     try:
         edits = json.loads(doc['body']) if isinstance(doc, dict) and isinstance(doc.get('body'), str) else []
@@ -866,7 +854,7 @@ def apply_doc_edits(doc, edits, keys, seen):
 
 
 def apply_post(doc, now=None):
-    """The server's POST /api/settings: one signed doc applied at once (the same checks and path as a file). -> (http code, reply)."""
+    """The server's POST /api/settings: one signed doc applied at once. -> (http code, reply)."""
     st = _edits_state()
     keys, seen = st.get('keys') or {}, list(st.get('ids') or [])
     bad, edits = check_edits_doc(doc, now, seen)
@@ -875,45 +863,6 @@ def apply_post(doc, now=None):
     lines = apply_doc_edits(doc, edits, keys, seen)
     _save_edits_state(keys, seen)
     return 200, {'results': [{'key': e['key'], **keys[e['key']]} for e in edits], 'lines': [f'{lv} {ln}' for lv, ln in lines]}
-
-
-def apply_edits(dirs=None, now=None):
-    """Each signed edits file: every edit through set_setting (via ui = the owner's click), the file deleted, a status per key
-    (saved after each file); a bad file moved aside, its keys marked refused. -> [(level, line)] for the sweep."""
-    import shutil
-    st = _edits_state()
-    keys, seen, out = st.get('keys') or {}, list(st.get('ids') or []), []
-    for d in dirs or edit_dirs():
-        for name in sorted(os.listdir(d)) if osp.isdir(d) else []:
-            f = osp.join(d, name)
-            if not EDIT_GLOB.match(name) or not osp.isfile(f):
-                continue
-            try:
-                doc = json.load(open(f, encoding='utf-8-sig'))
-            except (OSError, ValueError):
-                doc = None
-            bad, edits = check_edits_doc(doc, now, seen)
-            if bad:
-                rej = osp.join(kit_path('settings-inbox', create=True), 'rejected')
-                os.makedirs(rej, exist_ok=True)
-                aside = osp.join(rej, f'{kit_stamp("file")}-{name}')
-                try:
-                    shutil.move(f, aside)   # Downloads may sit on another drive
-                except OSError:
-                    aside = f
-                for e in edits if not bad.startswith(('not a settings', 'unsigned', 'tampered', 'replayed')) else []:   # only a signed file's keys
-                    if isinstance(e, dict) and isinstance(e.get('key'), str):
-                        keys[e['key']] = {'status': 'refused', 'at': kit_stamp(), 'why': f'file ignored: {bad}', 'id': str((doc or {}).get('id', ''))}
-                out.append(('WATCH', f'settings edits file {name} ignored ({bad}); moved to {aside}'))
-                _save_edits_state(keys, seen)
-                continue
-            out += apply_doc_edits(doc, edits, keys, seen)
-            try:
-                os.remove(f)
-            except OSError as x:
-                out.append(('WATCH', f'settings edits file {name} applied but not deleted ({x}): delete it by hand (its id is spent)'))
-            _save_edits_state(keys, seen)
-    return out
 
 
 def dash_payload(now=None):
@@ -935,8 +884,8 @@ def dash_payload(now=None):
             ents = map_rows(row, ly, last, r['desc_entry'])
             row['n'] = len(ents)
             rs += ents
-    return {'build': build, 'exp': exp, 'tok': edit_token(build, exp), 'inbox': kit_path('settings-inbox', create=True), 'org': org_ready(),
-            'srv': plugin('serve').server_url(), 'edits': _edits_state().get('keys') or {}, 'rows': rs}
+    return {'build': build, 'exp': exp, 'tok': edit_token(build, exp), 'org': org_ready(),
+            'edits': _edits_state().get('keys') or {}, 'rows': rs}
 
 
 def map_rows(row, ly, last=None, desc_entry=''):
@@ -1013,7 +962,7 @@ def cmd_settings(argv):
     opt = lambda n, d=None: rest[rest.index(n) + 1] if n in rest and rest.index(n) + 1 < len(rest) else d
     many = lambda n: [rest[i + 1] for i, x in enumerate(rest) if x == n and i + 1 < len(rest)]
     repos = many('--repo')
-    pos = [x for i, x in enumerate(rest) if not x.startswith('--') and (i == 0 or not rest[i - 1].startswith('--') or rest[i - 1] in ('--changed', '--json', '--apply'))]
+    pos = [x for i, x in enumerate(rest) if not x.startswith('--') and (i == 0 or not rest[i - 1].startswith('--') or rest[i - 1] in ('--changed', '--json'))]
     if verb == 'list':
         want = {'q': many('--q')}
         for w in many('--where'):
@@ -1067,28 +1016,17 @@ def cmd_settings(argv):
                                  opt('--decision', ''), opt('--why', ''), 'cli', verb == 'reset')   # ui = the panel's own click only
         print(msg, file=sys.stderr if rc else sys.stdout)
         return rc
-    if verb == 'edits':
-        if '--apply' in rest:
-            for lv, line in apply_edits():
-                print(f'{lv} {line}')
-            return 0
-        for d in edit_dirs():
-            for n in sorted(os.listdir(d)) if osp.isdir(d) else []:
-                if EDIT_GLOB.match(n):
-                    print(osp.join(d, n))
-        return 0
     if verb == 'dash':
         print(json.dumps(dash_payload(), ensure_ascii=False, default=str))
         return 0
     if verb == 'open':
         url = plugin('serve').server_url()
         print(f'settings: edit in the dashboard\'s Settings section at {url} (click a value, Save: applied at once)' if url else
-              'settings: the local server is down: the kit starts it on its next tick (health, the OS timer; Save applies at once there); the page '
-              'opened as a file saves a signed edits file the next supervise -AutoFix sweep applies; or kitbag.py settings set <key> <value>')
+              'settings: the dashboard server is down: the kit starts it on its next tick (health, the OS timer); or kitbag.py settings set <key> <value>')
         return 0
     print(__doc__.split('\n\n')[1], file=sys.stderr)
     return 2
 
 
 COMMANDS = {'settings': cmd_settings}
-ARGS = {'settings': ({'--changed', '--json', '--apply'},{'--group', '--kind', '--repo', '--layer', '--decision', '--why', '--where', '--q'}, False)}
+ARGS = {'settings': ({'--changed', '--json'},{'--group', '--kind', '--repo', '--layer', '--decision', '--why', '--where', '--q'}, False)}
