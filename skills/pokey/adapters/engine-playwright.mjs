@@ -1,7 +1,7 @@
 // engine-playwright.mjs: a module skills/pokey/browser.mjs imports. Usage: through browser.mjs. Exit codes: none (a module).
 // browser-engines: browser.engine chromium | firefox | webkit (or KIT_BROWSER_ENGINE) through Playwright, a browser server per
 // login reused across calls (KIT_PLAYWRIGHT = module path; KIT_PW_IDLE_MS = server idle exit); puppeteer method names mapped. Imported by browser.mjs session() from adapters/.
-// quietProfile: the Local State every kit Chrome profile starts with (browser.mjs sessions, media-grab, kitbag ui-check).
+// quietProfile: the Local State every kit Chrome profile starts with (browser.mjs sessions, media-grab, kitbag ui-check); blockServiceWorkers: no service worker in a kit page unless browser.diskCache.
 // spawnHidden: a background process with no console window (browser.mjs Chrome, the browser server).
 // Sections: L14 profile · L25 engine · L56 server
 import { spawn } from 'node:child_process'
@@ -13,10 +13,10 @@ import { kitConfig, testMark } from '../../crafty/kit-config.mjs'
 
 // ---- profile: the quiet Chrome Local State
 const readJson = (f) => { try { return JSON.parse(readFileSync(f, 'utf8')) } catch { return {} } }
-// Chrome 157 fetches prediction models despite the quiet flags; the Local State pref of policy ComponentUpdatesEnabled stops it (no admin)
-export function quietProfile(dir) {
+// Chrome 157 fetches prediction models despite the quiet flags; the Local State pref of policy ComponentUpdatesEnabled stops it (no admin); bo given, no browser.diskCache: the service-worker cache (~60 MB an app) is dropped too, logins stay
+export function quietProfile(dir, bo) {
   const seed = readJson(join(dirname(fileURLToPath(import.meta.url)), '..', '..', 'crafty', 'vocab.json')).chromeLocalState || {}
-  mkdirSync(dir, { recursive: true }); const f = join(dir, 'Local State'), st = readJson(f), was = JSON.stringify(st)
+  if (bo && !bo.diskCache) for (const n of ['Service Worker', 'CacheStorage']) rmSync(join(dir, 'Default', n), { recursive: true, force: true }); mkdirSync(dir, { recursive: true }); const f = join(dir, 'Local State'), st = readJson(f), was = JSON.stringify(st)
   for (const [k, v] of Object.entries(seed)) st[k] = { ...st[k], ...v }
   if (JSON.stringify(st) !== was) writeFileSync(f, JSON.stringify(st))
   return dir
@@ -33,7 +33,7 @@ async function pwType(eng) {
 export async function pwPage(eng, bo, VIEW, quiet = [], ws = '') {
   const pw = await pwType(eng), hint = `npx playwright install ${eng}`
   const browser = await (ws ? pw.connect(ws) : pw.launch({ headless: true, args: eng === 'chromium' ? quiet : [] })).catch((e) => { throw new Error(`browser.engine ${eng}: ${String(e.message).split('\n')[0]} - ${hint}`) })
-  const ctx = await browser.newContext({ viewport: VIEW, locale: bo.lang, timezoneId: bo.timezone || undefined, userAgent: await markedUA(browser) })
+  const ctx = await browser.newContext({ viewport: VIEW, locale: bo.lang, timezoneId: bo.timezone || undefined, serviceWorkers: bo.diskCache ? 'allow' : 'block', userAgent: await markedUA(browser) })
   return { browser, page: wrapPage(ctx, await ctx.newPage()) }
 }
 // the engine's own User-Agent + the kit's test mark (kit-config.mjs testMark), read once per browser from a throwaway context;
@@ -105,4 +105,6 @@ ADAPTERS['browser-engine']['chrome'] = { session: true, reuse: true, context: tr
 ADAPTERS['browser-engine']['chromium'] = { session: pwPage, reuse: pwServed, context: wrapPage }
 ADAPTERS['browser-engine']['firefox'] = { session: pwPage, reuse: pwServed, context: wrapPage }
 ADAPTERS['browser-engine']['webkit'] = { session: pwPage, reuse: pwServed, context: wrapPage }
+// no service worker in a kit page unless browser.diskCache (their CacheStorage is the profile's biggest write)
+export const blockServiceWorkers = (page, bo) => bo.diskCache ? null : page.evaluateOnNewDocument(() => { try { navigator.serviceWorker.register = () => Promise.reject(new DOMException('service workers are off in kit browsers', 'SecurityError')) } catch {} }).catch(() => {})
 export const engine = (eng) => ADAPTERS['browser-engine'][eng] || (() => { throw new Error(`browser.engine ${eng}: unknown (${Object.keys(ADAPTERS['browser-engine']).join(' | ')})`) })()

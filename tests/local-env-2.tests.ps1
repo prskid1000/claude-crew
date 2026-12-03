@@ -131,6 +131,17 @@ $sl = & { . $L3; $b = Join-Path $ud 'sl/build'; $root = Join-Path $ud 'sl/run'; 
   $lt = { param($p) "$((Get-Item (Join-Path $root $p)).LinkType)" }
   "$($m1.Count)|$($m1['a\v.js'] -eq $m2['a\v.js'] -or $m1['a/v.js'] -eq $m2['a/v.js'])|$(@(Get-ChildItem (Join-Path $root '_lib') -File).Count)|$(& $lt 'r2/a/v.js')|$(Get-Content (Join-Path $root 'r3/main.js'))|$(& $lt 'r3/main.js')|$(Test-Path (Join-Path $root 'r3/app.aot'))|$($m4.Count)|$(& $lt 'r4/main.js')" }
 Expect "stage links: build files once per content hash (3 stored for 2 releases, .libs.json lists them), hard-linked; a release's files linked without app.aot; stageLinks false: plain copies ($sl)" ($sl -eq '2|True|3|HardLink|two|HardLink|False|0|')
+# a staged jar (name, size, SHA1) already in any lane's release is hard-linked, never copied again; a changed one is copied; an equal target is left alone
+$cs = & { . $L3; $lr = Join-Path $ud 'cs'; $run = Join-Path $lr 'run'; function Get-KitPath { param($n) $lr }
+  $dst = { param($lane, $tag) $d = Join-Path $run "$lane/api/$tag"; New-Item -ItemType Directory -Force $d | Out-Null; $d }
+  $b = Join-Path $ud 'cs-build'; New-Item -ItemType Directory -Force $b | Out-Null; $jar = Join-Path $b 'app-1.jar'; 'jar-one' * 500 | Set-Content $jar
+  $d1 = & $dst 'a' 't1'; Copy-StagedFile $jar $d1; $d2 = & $dst 'b' 't2'; Copy-StagedFile $jar $d2
+  'jar-two' * 500 | Set-Content $jar; $d3 = & $dst 'a' 't3'; Copy-StagedFile $jar $d3
+  Copy-StagedFile $jar $d3; $r4 = Copy-KitFile $jar (Join-Path $d3 'app-1.jar') -Peers @()
+  "$((Get-Item (Join-Path $d1 'app-1.jar')).LinkType)|$((Get-Item (Join-Path $d2 'app-1.jar')).LinkType)|$((Get-Item (Join-Path $d3 'app-1.jar')).LinkType -ne 'HardLink')|$((Get-Content (Join-Path $d2 'app-1.jar') -Raw) -match 'jar-one')|$((Get-Content (Join-Path $d3 'app-1.jar') -Raw) -match 'jar-two')|$r4" }
+Expect "stage: a jar already staged by a lane is hard-linked (no second copy), a changed jar is copied, an equal target is skipped ($cs)" ($cs -eq 'HardLink|HardLink|True|True|True|same')
+$ks = Get-Content (Join-Path $src 'skills/envy/envy.ps1') -Raw; $ks2 = Get-Content (Join-Path $src 'skills/envy/adapters/shared-builds.ps1') -Raw
+Expect "stage: a check build's jar and a reactor module jar go through Copy-StagedFile, not Copy-Item" ($ks.Contains('else { Copy-StagedFile $f.FullName $to }') -and $ks2.Contains('Copy-StagedFile $p $libDir') -and -not $ks2.Contains('Copy-Item -LiteralPath $p $libDir'))
 # cleanup: logs / run files / data folders / env worktrees no configured env uses are orphans; -DryRun deletes nothing
 & $J @{ localEnv = @{ cleanup = @{ dataRoots = @(@{ dir = (Join-Path $ud 'data'); match = 'sb1|^t$' }); quick = @(@{ name = 'old q'; paths = @("$ud/q/*"); olderThanDays = 1; cmd = 'echo q' }) }; envs = @{ t = @{ db = @{ datadir = (Join-Path $ud 'data/keepsb1') }; services = @(@{ name = 'api'; start = "run -Epath.data=$(Join-Path $ud 'data/t')"; port = 41017 }) } } } } $cf3 8
 $co = & { . $L3; $lgd = Get-KitPath localenv-logs -Create; foreach ($n in 't-api.log', 't-api.log.prev', 't-sb1-api.log', 't-loop.log', 'x-web.log', 't-events.jsonl') { Set-Content (Join-Path $lgd $n) 1; (Get-Item (Join-Path $lgd $n)).LastWriteTime = (Get-Date).AddDays(-2) }

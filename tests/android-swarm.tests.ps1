@@ -121,6 +121,8 @@ $pla = Invoke-PsTest swarm-alias @'
 . ([scriptblock]::Create($fa.Extent.Text)); function Get-SwarmConfig { [pscustomobject]@{ lanes = @([pscustomobject]@{ name = 'lane-01' }, [pscustomobject]@{ name = 'Pixel B' }) } }
 (@('lane-02', 'Kestrel', 'lane-01', 'Falcon', 'lane-07', 'x') | ForEach-Object { Resolve-PhoneLane $_ }) -join ','
 '@ @((Join-Path $k 'skills/crafty/lib.ps1'), (Join-Path $src 'skills/phoney/phoney.ps1'))
+$pk = foreach ($f in 'phoney.ps1', 'swarm-ios.ps1') { (Get-Content (Join-Path $src "skills/phoney/$f") -Raw).Contains('Copy-KitFile $apk.FullName (Join-Path $apkDir $to) -Peers') }
+Expect "build: an APK published twice (app-local + side copy, app + commit copy, an unchanged rebuild) is one write: Put links or skips equal bytes through Copy-KitFile, both adapters ($pk)" (@($pk) -join ',' -eq 'True,True')
 Expect "phoney -Lane alias: lane-02 / Kestrel -> the 2nd lane, Falcon -> lane-01, unknown kept ($pla)" ("$pla".Trim() -eq 'Pixel B,Pixel B,lane-01,lane-01,lane-07,x')
 # lanes[].avd adopts an existing AVD (owner 2026-11-30, low disk: no new AVD copy): up boots it by name, create and recreate never touch it
 $k = New-TestKit swarm-adopt; Copy-Item (Join-Path $src 'skills/phoney') (Join-Path $k 'skills') -Recurse -Force

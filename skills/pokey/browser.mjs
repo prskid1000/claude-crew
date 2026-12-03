@@ -264,7 +264,7 @@ export async function session({ target, tenant, as, path } = {}) {
   BASE = t.web
   let browser, page, port = null
   const agentId = process.env.CLAUDE_AGENT || `pid-${process.pid}`, busy = /^pid-/.test(agentId) ? '' : join(kitPath('agents'), agentId, `busy-${process.pid}.json`)
-  const eg = (await adapter('engine-playwright.mjs')).engine(eng), served = typeof eg.reuse === 'function'   // Playwright: pwServed
+  const epm = await adapter('engine-playwright.mjs'), eg = epm.engine(eng), served = typeof eg.reuse === 'function'
   if (!eg.reuse) ({ browser, page } = await eg.session(eng, bo, VIEW, QUIET_ARGS))
   else if (served) ({ browser, page } = await eg.reuse(eng, bo, VIEW, QUIET_ARGS, port = await sessionPort(tn, tenant, as), kitPath('sessions', { create: true })))
   else {
@@ -273,7 +273,7 @@ export async function session({ target, tenant, as, path } = {}) {
     const conn = () => puppeteer.connect({ browserURL: `http://127.0.0.1:${port}`, defaultViewport: VIEW, protocolTimeout: PROTO_MS })
     try { browser = await conn() } catch { browser = await withLock(`chrome-${keyFile(key)}`, async () => {   // one spawn per port
       try { return await conn() } catch {}
-      let b; const ep = await adapter('engine-playwright.mjs'), dir = ep.quietProfile(`${PROFILES}/${keyFile(key)}`)
+      let b; const ep = await adapter('engine-playwright.mjs'), dir = ep.quietProfile(`${PROFILES}/${keyFile(key)}`, bo)
       await ep.spawnHidden(CHROME, ['--headless=new', `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, `--window-size=${VIEW.width},${VIEW.height}`, `--lang=${bo.lang}`, ...QUIET_ARGS,
         ...(bo.diskCache ? [] : ['--disk-cache-size=1']), 'about:blank'])
       for (let i = 0; i < 40 && !b; i++) { await sleep(500); try { b = await conn() } catch {} }
@@ -283,9 +283,9 @@ export async function session({ target, tenant, as, path } = {}) {
     // a notification prompt eats header clicks
     await browser.defaultBrowserContext().overridePermissions(t.web, ['notifications', 'geolocation', 'clipboard-read', 'clipboard-write']).catch(() => {})
     page = await openTab(browser, key, { agent: agentId })
+    await epm.blockServiceWorkers(page, bo)
     if (bo.timezone) await page.emulateTimezone(bo.timezone).catch(() => {})
   }
-  // served: close() ends its context; the server stays
   const done = async () => { openDone.delete(done); busy && rmSync(busy, { force: true }); if (port === null || served) return browser.close().catch(() => {}); await closeTab(page, key); try { browser.disconnect() } catch {} }
   releaseOnExit(done)   // then the busy file (lib.ps1 Test-KitAgentBusy: env leases stay), gone with done()
   try { busy && (mkdirSync(dirname(busy), { recursive: true }), writeFileSync(busy, JSON.stringify({ pid: process.pid, start: new Date(Date.now() - process.uptime() * 1000).toISOString() }))) } catch {}

@@ -710,7 +710,7 @@ function Stage-Artifacts([string]$e, [string]$rn, [string]$tag) {
         try { $out[$s.name] = Expand-Artifact $e $s $f.FullName $to }
         catch { $why = "$_".Split("`n")[0]; Write-Host "[$e] $($s.name): $why - staged the plain artifact instead"; Event $e 'unpack-fallback' @{ service = $s.name; tag = $tag; why = $why }; Get-ChildItem -LiteralPath $to -Force | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue }
       }
-      if (-not $out[$s.name]) { if (-not $cbf -and (Opt 'stageLinks' $true) -and -not @(EnvServices $e | Where-Object { $_.name -ne $s.name -and "$($_.artifact)" -eq $s.artifact -and (SvcDir $e $_) -eq $dir }).Count) { Move-Item -LiteralPath $f.FullName $to -Force } else { Copy-Item $f.FullName $to -Force }; $out[$s.name] = Join-Path $to $f.Name }
+      if (-not $out[$s.name]) { if (-not $cbf -and (Opt 'stageLinks' $true) -and -not @(EnvServices $e | Where-Object { $_.name -ne $s.name -and "$($_.artifact)" -eq $s.artifact -and (SvcDir $e $_) -eq $dir }).Count) { Move-Item -LiteralPath $f.FullName $to -Force } else { Copy-StagedFile $f.FullName $to }; $out[$s.name] = Join-Path $to $f.Name }
     }
     if ($s.classpathFile -and -not $s.static) {   # consumed: never a stale one staged
       $cpSrc = if ($shared) { $null } else { Join-Path $dir $s.classpathFile }; Write-JavaArgs $e $s $cpSrc $to $out[$s.name]
