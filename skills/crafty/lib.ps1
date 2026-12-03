@@ -1,8 +1,8 @@
 <#
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
-Sections: L12 paths · L97 state · L178 config · L309 OS · L532 leases · L984 status · L1180 tracker · L1517 prior ·
-  L1536 ask bugs · L1743 git-host · L1966 kitlog · L2078 params · L2354 entry-scripts
+Sections: L12 paths · L97 state · L178 config · L309 OS · L532 leases · L993 status · L1189 tracker · L1526 prior ·
+  L1545 ask bugs · L1752 git-host · L1957 kitlog · L2069 params · L2345 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -708,9 +708,18 @@ function Remove-KitGpu([int]$ProcessId = $PID, [string]$Holder) {
 function Get-KitLockFile { Get-KitPath locks -Create }
 # alive: its process, or a build its gate started (a killed check leaves its test process running)
 function Test-KitLockHolder($H) {
-  if (-not $H.pid) { return (-not $script:KitLandSweep -or (Update-KitLease $H)) }
+  if (-not $H.pid) { return (-not $script:KitLandSweep -or (Test-KitDirTestsRunning "$($H.dir)" $H) -or (Update-KitLease $H)) }
   if (Test-KitPid $H.pid $H.pidStart) { return $true }
   @(Get-ChildItem (Get-KitGateLedger) -Filter '*.json' -ErrorAction SilentlyContinue | ForEach-Object { try { Get-Content $_.FullName -Raw | ConvertFrom-Json } catch {} } | Where-Object { "$($_.gate)" -eq "$($H.pid)" -and (Test-KitPid $_.pid $_.start) }).Count -gt 0
+}
+# a land holder in a long foreground kit-tests run writes no transcript (2026-12-03: it lost its turn past beat + grace): a live
+# kit-tests.ps1 of its worktree (its kit-tests-src-<pid> snapshot) keeps the turn and restarts the grace clock
+function Test-KitDirTestsRunning([string]$Dir, $H) {
+  if (-not $Dir -or -not (Test-Path -LiteralPath $Dir)) { return $false }
+  $tr = Join-Path (Join-Path $Dir $script:KitPathMap.runtimeDir) $script:KitPathMap.runtime.tmp.TrimEnd('/')
+  $on = [bool]@(Get-ChildItem -LiteralPath $tr -Directory -Filter 'kit-tests-src-*' -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '-(\d+)$' -and @(Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue | Where-Object ProcessName -match '^pwsh').Count }).Count
+  if ($on -and $H) { Set-KitProp $H seen (Get-KitStamp stored (Get-Date)); if ($null -ne $H.graceLeft) { Set-KitProp $H graceLeft $null; Set-KitProp $H graceMin $null } }
+  $on
 }
 function Get-KitLockState {
   $s = try { Read-KitText (Get-KitLockFile) | ConvertFrom-Json -AsHashtable } catch { $null }; if ($s -isnot [hashtable]) { $s = @{} }
