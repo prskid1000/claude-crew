@@ -5,7 +5,7 @@
 // hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo paths; output lines <path>:<line>[:col] <message>).
 // Skipped: the kit, a main checkout (linked worktrees only), steps.policy.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
 // Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed).
-// Sections: L16 context · L34 changed · L48 tools · L98 main
+// Sections: L16 context · L34 changed · L48 tools · L107 main
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -59,14 +59,23 @@ function byPackage(root, rels, pkg) {   // files grouped by the package folder t
   for (const f of rels) { const t = pkgBin(dirname(join(root, f)), root, pkg); if (t) { const g = groups.get(t.bin) || { ...t, files: [] }; g.files.push(f); groups.set(t.bin, g) } }
   return [...groups.values()]
 }
+function flatCfgDir(root, rel, dflt) {   // eslint 9 reads eslint.config.* from its cwd only: the file's package folder, not the folder of a shared root install
+  for (let d = dirname(join(root, rel)); ; d = dirname(d)) {
+    if (['js', 'mjs', 'cjs', 'ts'].some((x) => existsSync(join(d, `eslint.config.${x}`)))) return d
+    if (key(d) === key(root) || dirname(d) === d) return dflt
+  }
+}
 function eslint(root, rels, ms) {
   const out = []
-  for (const g of byPackage(root, rels.filter((f) => JS.test(f)), 'eslint')) {
-    const r = run(process.execPath, [g.bin, '-f', 'json', ...g.files.map((f) => join(root, f))], g.cwd, ms)
-    let rep; try { rep = JSON.parse(r.stdout) } catch { out.push({ file: g.files[0], line: 0, msg: `eslint did not run (exit ${r.status}): ${`${r.stderr || r.error || ''}`.trim().split('\n')[0]}`, always: true, crash: true }); continue }
-    for (const f of rep) for (const m of f.messages || []) {
-      if (!m.ruleId && !m.fatal && /ignore/i.test(m.message)) continue   // "File ignored": no finding
-      out.push({ file: relative(root, f.filePath), line: m.line || 0, msg: `${m.severity === 2 ? 'error' : 'warning'} ${m.message}${m.ruleId ? ` (${m.ruleId})` : ''}`, always: !!m.fatal })
+  for (const pg of byPackage(root, rels.filter((f) => JS.test(f)), 'eslint')) {
+    const cwds = new Map(); for (const f of pg.files) { const c = flatCfgDir(root, f, pg.cwd); cwds.set(c, [...(cwds.get(c) || []), f]) }
+    for (const [cwd, files] of cwds) {
+      const g = { ...pg, cwd, files }, r = run(process.execPath, [g.bin, '-f', 'json', ...g.files.map((f) => join(root, f))], g.cwd, ms)
+      let rep; try { rep = JSON.parse(r.stdout) } catch { out.push({ file: g.files[0], line: 0, msg: `eslint did not run (exit ${r.status}): ${`${r.stderr || r.error || ''}`.trim().split('\n')[0]}`, always: true, crash: true }); continue }
+      for (const f of rep) for (const m of f.messages || []) {
+        if (!m.ruleId && !m.fatal && /ignore/i.test(m.message)) continue   // "File ignored": no finding
+        out.push({ file: relative(root, f.filePath), line: m.line || 0, msg: `${m.severity === 2 ? 'error' : 'warning'} ${m.message}${m.ruleId ? ` (${m.ruleId})` : ''}`, always: !!m.fatal })
+      }
     }
   }
   return out
