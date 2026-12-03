@@ -6,7 +6,7 @@ Usage: pwsh -NoProfile -File <kit>/tests/supervise-flags.tests.ps1 (or tests/kit
 Exit codes: 0 pass · 1 a check failed.
 #>
 . (Join-Path $PSScriptRoot 'harness.ps1')
-$TestKitFiles = @('skills/bossy/adapters/waits.ps1', 'skills/bossy/adapters/deploys.ps1', 'skills/bossy/adapters/deploy-merge.ps1', 'skills/pokey/adapters/deployed-checks.ps1')   # DEPLOY IDLE / STALLED
+$TestKitFiles = @('skills/bossy/adapters/waits.ps1', 'skills/bossy/adapters/deploys.ps1', 'skills/bossy/adapters/deploy-merge.ps1', 'skills/pokey/adapters/deployed-checks.ps1', 'skills/bossy/adapters/os-timer.ps1')   # DEPLOY IDLE / STALLED; the tick starts the dashboard server
 $k = New-TestKit dashboard2; $O = Join-Path $k 'skills/bossy/bossy.ps1'
 # PARITY next batch (owner 2026-11-24): open cells and no live parity kitty = one ACT; a live parity kitty (run or subject) = none; the
 # count is cached per kit HEAD + parity.json time (one kitbag.py run); no open cell = none
@@ -171,7 +171,7 @@ print('sv:' + '|'.join(map(str, a + [p1[0], json.loads(p1[1])['results'][0]['sta
 s2 = sv.make_server(P, 0); print('x:' + str(s2.server_port != P) + '|' + str(go('POST', '/api/settings', None, {**J, 'Content-Length': '-1'})[0])); s2.server_close()
 W = lambda n, f, o: json.dump(o, open(os.path.join(kb.kit_path(n, create=True), f), 'w')); now = kb.kit_stamp()
 W('board', 'a1.json', {'agent': 'a1', 'status': 'working', 'beat': now}); W('board', 'a2.json', {'agent': 'a2', 'status': 'left', 'beat': now}); open(os.path.join(rd, 'supervise-report.json'), 'w').write(json.dumps({'at': now, 'flags': []}))
-lv = json.loads(go('GET', '/api/live')[1]); print('lv:' + '|'.join(map(str, [sorted(lv), lv['agents'], lv['sweep']['at'] == now, lv['sweep']['age'] < 60, go('POST', '/api/sweep', '{}')[0], go('POST', '/api/sweep', '{}', J)[0]])))
+lv = json.loads(go('GET', '/api/live')[1]); print('lv:' + '|'.join(map(str, [sorted(lv), lv['sweep']['at'] == now, lv['sweep']['age'] < 60, go('POST', '/api/sweep', '{}')[0], go('POST', '/api/sweep', '{}', J)[0]])))
 import subprocess; print('cli:' + str(subprocess.run([sys.executable, '-X', 'utf8', sys.argv[1] + '/skills/bossy/kitbag.py', 'serve', 'status'], capture_output=True).returncode))
 # auto-start (owner 2026-12-03): ensure on an answering server spawns nothing (twice), a missing state spawns once; the lock keeps a second `serve run` out
 s3 = sv.make_server(0, 1); t3 = threading.Thread(target=sv.serve, args=(s3, False)); t3.start(); P3 = s3.server_port; json.dump({'pid': os.getpid(), 'port': P3, 'key': s3.key}, open(sv._state_file(), 'w'))
@@ -183,27 +183,15 @@ t.join(20); print('idle:' + str(not t.is_alive()) + '|' + str(sv.access_problem(
 '@
 $svOut = @(& $py -X utf8 $svPy $k 2>&1 | ForEach-Object { "$_" })
 Expect "dashboard server: GET / 200; foreign Host, foreign Origin, '..', unknown type refused; a signed POST applied at once, its replay and an unsigned one 403; /stop without the key 403; non-JSON 415; idle stop; a remote peer refused; a busy port fails over; a negative Content-Length 400 ($($svOut -join ' / '))" ($svOut -contains 'sv:200|403|403|404|404|200|applied|3|403|403|403|415' -and $svOut -contains 'idle:True|True' -and $svOut -contains 'x:True|400')
-Expect "dashboard live: /api/live = the live tiles' state (board agents, left rows out; QA seats) and the last sweep's stamp and age; a stale page's sweep refuses non-JSON (415) and a sweep < 1 min old (409); kitbag.py serve status takes its verb, not a kit folder ($($svOut -match '^(lv|cli):'))" ($svOut -contains "lv:['agents', 'at', 'refresh', 'seats', 'sweep']|['a1']|True|True|415|409" -and $svOut -contains 'cli:1')
+Expect "dashboard live: /api/live = the last sweep's stamp and age only; a stale page's sweep refuses non-JSON (415) and a sweep < 1 min old (409); kitbag.py serve status takes its verb, not a kit folder ($($svOut -match '^(lv|cli):'))" ($svOut -contains "lv:['at', 'refresh', 'sweep']|True|True|415|409" -and $svOut -contains 'cli:1')
+# one code path (owner 2026-12-03): the server computes no section value; the sweep's collectors build every one (no board, seats, runs reads in kitbag_serve.py)
+$svSrc = Get-Content (Join-Path $k 'skills/bossy/kitbag_serve.py') -Raw
+Expect "one code path: kitbag_serve.py reads no section source (board, qa-seats, launches, decisions, deploys, usage) and the page has no live tile" ($svSrc -notmatch "_jsons\('(board|qa-seats|launches|decisions|deploys)'|usage-cache|board_live" -and (& { . $O; Get-KitLiveJs }) -notmatch 'data-lv')
 Expect "dashboard auto-start (owner 2026-12-03): ensure on an answering server starts nothing (twice), a missing state starts one; a second serve run under the lock ends at once ($($svOut -match '^(ens|lock):'))" ($svOut -contains 'ens:True|STARTING|1' -and $svOut -contains 'lock:True|0|True|True')
-# live = sweep for the same state (owner 2026-12-03): Get-KitBoardLive vs board_live (left, coordinator, old beat, dead holder, a reused
-# pid's wrong start out; a live holder with its start in), Get-KitQaSeatsTaken vs qa_seats_taken, and the page's live tiles show those values
-$par = & { . $O; $bd = Get-KitPath board -Create; $nw = Get-KitStamp; $old = Get-KitStamp stored (Get-Date).AddHours(-3); $me0 = (Get-Process -Id $PID).StartTime.ToString('o')
-  $rows = @(@{ agent = 'b1'; status = 'working'; beat = $nw }, @{ agent = 'b2'; status = 'left'; beat = $nw }, @{ agent = 'b3'; type = 'coordinator'; status = 'working'; beat = $nw }, @{ agent = 'b4'; status = 'working'; beat = $old },
-    @{ agent = 'b5'; status = 'working'; beat = $nw; holderPid = 999999 }, @{ agent = 'b6'; status = 'working'; beat = $nw; holderPid = $PID; holderStart = $me0 }, @{ agent = 'b7'; status = 'working'; beat = $nw; holderPid = $PID; holderStart = '2020-01-01T00:00:00Z' })
-  foreach ($r in $rows) { Set-Content (Join-Path $bd "$($r.agent).json") ($r | ConvertTo-Json) }
-  $sd = Join-Path (Get-KitPath qa-seats -Create) 'seats'; $null = New-Item -ItemType Directory -Force $sd; 1..2 | ForEach-Object { Set-Content (Join-Path $sd "s$_.json") '{}' }
-  $bl = @(Get-KitBoardLive); $tk = Get-KitQaSeatsTaken
-  $pg = Format-KitSuperviseHtml ([pscustomobject]@{ at = (Get-Date).ToString('o'); boardLive = $bl; stats = [pscustomobject]@{ now = [pscustomobject]@{ seats = $tk; seatsMax = $tk + 3 } } })
-  $pyL = "$(& (Get-Python) -X utf8 -c "import sys; sys.path.insert(0, sys.argv[1] + '/skills/bossy'); import kitbag as kb; sv = kb.plugin('serve'); print(','.join(sv.board_live()) + '|' + str(sv.qa_seats_taken()))" $KitConf.Kit)".Trim()
-  $pyN, $pyS = $pyL -split '\|'; $pyA = @($pyN -split ',' | Where-Object { $_ })
-  $ta = [regex]::Match($pg, "data-lv=agents data-lvx=(\d+) [^>]*><b>([^<]+)"); $ts = [regex]::Match($pg, "data-lv=seats data-lvx=(\d+) [^>]*><b>([^<]+)")
-  "par:$(@($bl.agent) -join ',')|$pyN|$tk|$pyS|$($ta.Groups[2].Value -eq "$($pyA.Count) / $($ta.Groups[1].Value)")|$($ts.Groups[2].Value -eq "$pyS / $([int]$pyS + [int]$ts.Groups[1].Value)")" }
-$parB = ($par -split '\|')[0] -split ','
-Expect "live = sweep: board agents and QA seats read the same in kitbag_serve.py and the sweep, and the page's live tiles show them ($par)" ($par -match '^par:([^|]+)\|\1\|2\|2\|True\|True$' -and 'b1' -in $parB -and 'b6' -in $parB -and -not @($parB | Where-Object { $_ -in 'par:b2', 'b2', 'b3', 'b4', 'b5', 'b7' }).Count)
 # dashboard links (owner 2026-12-03): the served URL while the server's process runs, else the file; health / the OS timer start it only when down
 $lnk = & { . $O; $sf = Join-Path (Get-KitPath cache -Create) 'dash-server.json'; Remove-Item $sf -ErrorAction SilentlyContinue; $f0 = Get-KitDashLink 'X:/r/supervise-report.html'
   Set-Content $sf (@{ pid = $PID; port = 4321; key = 'k' } | ConvertTo-Json); $u1 = Get-KitDashLink 'X:/r/supervise-report.html'; $u2 = Get-KitDashLink 'X:/r/supervise-report.json'; $s1 = Start-KitDashServer
-  Set-Content $sf (@{ pid = 999999; port = 4321 } | ConvertTo-Json); $u3 = Get-KitDashUrl; $s0 = Start-KitDashServer
+  Set-Content $sf (@{ pid = $PID; port = 4321; started = '2020-01-01T00:00:00Z' } | ConvertTo-Json); $u3 = Get-KitDashUrl; $s0 = Start-KitDashServer   # u3: a pid reused after a crash
   $global:spn = 0; $env:KIT_SERVE = '1'; $s2 = Start-KitDashServer -Spawn { $global:spn++ }; $env:KIT_SERVE = '0'; Remove-Item $sf
   "lk:$f0|$u1|$u2|$s1|$u3|$s0|$s2|$global:spn" }
 Expect "dashboard links: served URL while the server runs (page and its .json), the file when its pid is gone; start: up = nothing, down = one detached ensure (test harness: off) ($lnk)" ($lnk -eq 'lk:file:///X:/r/supervise-report.html|http://127.0.0.1:4321/|http://127.0.0.1:4321/supervise-report.json|up||off|started|1')
@@ -211,5 +199,13 @@ Expect "dashboard links: served URL while the server runs (page and its .json), 
 $ksJs = [regex]::Match((& { . $O; Get-KitLiveJs }), 'function kcStale\([^)]*\)\{[^}]*\}').Value
 $ks = node -e "$ksJs; console.log([kcStale(null,5,0,1e9), kcStale(500,5,0,1e9), kcStale(700,5,0,1e9), kcStale(700,5,1e9-6e4,1e9), kcStale(700,5,1e9-4e5,1e9)].join(','))"
 Expect "stale-sweep trigger: none without a sweep or under 2x NEXT; past it one ask, again only after NEXT ($ks)" ("$ks" -eq 'false,false,true,false,true')
+# the server may stop when idle (owner 2026-12-03): the OS timer tick (paused too) and health start it; the page keeps the last sweep,
+# backs off (x2 a failed poll, max x10) and turns live again by itself (sweeps with no server: supervise-generic '-Brief html')
+$kwJs = [regex]::Match((& { . $O; Get-KitLiveJs }), 'function kcWait\([^)]*\)\{[^}]*\}').Value
+$kw = node -e "$kwJs; console.log([0,1,3,9].map(function(f){return kcWait(30000,f)}).join(','))"
+$up = & { . $O; $global:dsn = 0; function Start-KitDashServer { $global:dsn++; $global:dsr }; function Get-KitActivePause { [pscustomobject]@{ reason = 't' } }
+  $global:dsr = 'started'; $t1 = Invoke-KitOsBeatTick; $global:dsr = 'not started: x'; $h1 = @(Get-KitHealthLinesDash); $global:dsr = 'up'; $h2 = @(Get-KitHealthLinesDash)
+  "up:$global:dsn|$t1|$($h1 -join ';')|$($h2.Count)" }
+Expect "idle server: the tick (paused) and health start it, health says so only when it failed; the page's poll backs off 30 s -> 5 min and recovers ($up; $kw)" ($up -eq 'up:3|skipped: paused (t)|dashboard server not started: x|0' -and "$kw" -eq '30000,60000,240000,300000' -and (& { . $O; Get-KitLiveJs }) -match 'fails=0;return kcDraw')
 Remove-TestKit $k
 Complete-Tests

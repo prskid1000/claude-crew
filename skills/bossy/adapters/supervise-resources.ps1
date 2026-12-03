@@ -208,7 +208,7 @@ function Get-KitSuperviseGuardResources([switch]$AutoFix) {
     $r = Invoke-KitExe 'node' @('--input-type=module', '-e', "const m = await import('$([Uri]::new((Join-Path $KitConf.Kit 'skills/pokey/browser.mjs')).AbsoluteUri)'); console.log(await m.sweepAll())") (Left)
     if ($r.code -eq 0 -and "$($r.out)".Trim() -match '^[1-9]\d*$') { & $flag 'INFO' "auto-fixed: closed $($r.out.Trim()) orphan browser tab(s) (holder gone or left the board)" 'Nothing to do.' }
   }
-  $taken = Get-KitQaSeatsTaken   # total = taken + web seats the free RAM above the floor still fits
+  $taken = @(Get-ChildItem (Join-Path $seatDir 'seats') -Filter *.json -ErrorAction SilentlyContinue).Count   # total = taken + web seats the free RAM above the floor still fits
   "qa seats: $taken taken of $($taken + [math]::Max(0, [int][math]::Floor(([double]$mem.AvailGB - $keepFree) / [math]::Max(0.1, [double](Get-KitParam 'qa.seatGB' -Context web)))))"
 
   # RAM rows: browsers, phones, builds; one process snapshot, each counted once
@@ -579,17 +579,17 @@ function Get-KitSuperviseGuardShells([switch]$AutoFix) {
 }
 
 # ---- page: report page and -Brief stdout (supervise.output)
-# QA seats taken = the seat files; kitbag_serve.py qa_seats_taken counts the same for the page's live tile
-function Get-KitQaSeatsTaken { @(Get-ChildItem (Join-Path (Get-KitPath qa-seats) 'seats') -Filter *.json -ErrorAction SilentlyContinue).Count }
-# the dashboard's local server (kitbag_serve.py): its URL when its state names a running process, else ''; no request (health stays fast)
+# the dashboard's local server (kitbag_serve.py): its URL when its state names a running process that started before the state
+# (a reused pid after a crash: no), else ''; no request (health stays fast)
 function Get-KitDashUrl { $sf = Join-Path (Get-KitPath cache) 'dash-server.json'; $st = try { Get-Content -LiteralPath $sf -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }
-  if ($st.port -and $st.pid -and (Test-KitPid $st.pid)) { "http://127.0.0.1:$([int]$st.port)/" } else { '' } }
+  $sp = if ($st.port -and $st.pid) { Get-Process -Id ([int]$st.pid) -ErrorAction SilentlyContinue }
+  if ($sp -and (-not $st.started -or $sp.StartTime -le ([datetime]$st.started).AddSeconds(5))) { "http://127.0.0.1:$([int]$st.port)/" } else { '' } }
 # a dashboard link: the served page when the server is up, else the file (owner 2026-12-03); $Path: the page or its .json
 function Get-KitDashLink([string]$Path) { $u = Get-KitDashUrl; if ($u) { "$u$(if ($Path -notmatch '\.html$') { Split-Path $Path -Leaf })" } else { ([Uri]$Path).AbsoluteUri } }
 # health and the OS timer tick keep the server up (owner 2026-12-03: the kit's job, never the owner's): up -> 'up'; down -> one detached
 # kitbag.py serve ensure (its lock keeps one server; KIT_SERVE=0: none) -> 'started'
 function Start-KitDashServer([scriptblock]$Spawn = { $pi = [Diagnostics.ProcessStartInfo]::new((Get-Python)); foreach ($x in @('-X', 'utf8', $KitCmd.kitbag, 'serve', 'ensure')) { $pi.ArgumentList.Add($x) }
-    $pi.UseShellExecute = $false; $pi.CreateNoWindow = $true; $pi.RedirectStandardOutput = $pi.RedirectStandardError = $pi.RedirectStandardInput = $true; $null = [Diagnostics.Process]::Start($pi) }) {
+    if ($KitIsWindows) { $pi.UseShellExecute = $true; $pi.WindowStyle = 'Hidden' } else { $pi.UseShellExecute = $false; $pi.RedirectStandardOutput = $pi.RedirectStandardError = $pi.RedirectStandardInput = $true }; $null = [Diagnostics.Process]::Start($pi) }) {
   if (Get-KitDashUrl) { return 'up' }; if ($env:KIT_SERVE -eq '0') { return 'off' }
   try { & $Spawn; 'started' } catch { "not started: $($_.Exception.Message)" } }
 # health (Invoke-KitHooks Get-KitHealthLines*): start the server when down; a line only when it could not

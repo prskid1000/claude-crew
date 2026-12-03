@@ -100,13 +100,13 @@ something carries the page's signed edits doc (`kitbag_settings.py` check_edit_f
 `GET /` the dashboard, `GET /<file>` a page or image under the report folder, `GET /health`, `GET /api/live`,
 `POST /api/settings`, `POST /api/sweep`, `POST /stop` (the state key). State: `<runtime>/cache/dash-server.json`; no request log.
 - **Live** (owner 2026-12-03: no separate section): served, the page sends one `GET /api/live` at a time every
-  `dashboard.refreshSeconds` (default 30) while the tab is visible (hidden: none, so the idle stop runs). Live tiles (`data-lv`):
-  agents live (`board_live` = `Get-KitBoardLive`) and QA seats taken (`qa_seats_taken` = `Get-KitQaSeatsTaken`), read from the
-  state files (cached one interval, no file written). Every other section is built by the sweep (process samples, the usage pass,
-  logs: a 20+ s render) and says `as of <sweep time>`: a newer sweep's page is swapped in place (same tab, no navigation; folds,
+  `dashboard.refreshSeconds` (default 30) while the tab is visible (hidden: none, so the idle stop runs): the last sweep's stamp
+  only (cached one interval, no file written). One code path (owner 2026-12-03): the sweep's collectors build every value, the
+  server computes none. Each section says `as of <sweep time>`; a newer sweep's page is swapped in place (same tab, no navigation; folds,
   filters, scroll kept; never during a dialog, an edit row or typing). Past the header's stale point (2x NEXT) the page asks for
   one `POST /api/sweep` (JSON only, at most once per NEXT; the server runs one `supervise -Brief`, single-flight, 409 while one
-  runs or the last is < 1 min old). Opened as a file: the last sweep, a 60 s reload, the chip `as of <sweep time>`.
+  runs or the last is < 1 min old). Server down (idle stop): the page keeps the last sweep, its polls back off (x2, at most x10)
+  and it turns live again by itself; sweeps never wait on the server. Opened as a file: the last sweep, a 60 s reload, the chip `as of <sweep time>`.
 - **Add a route:** in `kitbag_serve.py` (or a plugin that imports it through `plugin('serve')`), `@route('GET'|'POST', '/api/<name>')`
   on `def h(req, path, body)` returning `(code, content type, bytes | str | dict)` (a dict is sent as JSON); a POST that changes
   state checks a signed doc as `_settings` does; a test in `tests/supervise-flags.tests.ps1` "dashboard server".

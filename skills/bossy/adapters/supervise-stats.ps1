@@ -7,8 +7,8 @@ page drawer render inside Format-KitSuperviseHtml; the page's icons and sentence
 every title / data-tip (Get-KitPopoverJs, Get-KitPopoverCss; the page and its run pages); the PARITY next batch flag.
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L14 gate · L67 waits · L93 cpu · L147 writes (owner 2026-11-18 · L481 cards · L816 flags · L1075 bands · L1261 shells ·
-  L1332 parity · L1344 faults
+Sections: L14 gate · L67 waits · L93 cpu · L147 writes (owner 2026-11-18 · L481 cards · L816 flags · L1069 bands · L1255 shells ·
+  L1326 parity · L1338 faults
 #>
 #Requires -Version 7
 # ---- gate: the build gate per kind, 24 h
@@ -602,7 +602,7 @@ function Format-KitDayHeat($Rows, [string[]]$Dates, [string]$What, [string]$TotL
 # shared card parts (owner 2026-11-19: value + label tiles, one labelled stacked bar, an aligned table; never dot-joined text lines)
 # stat tiles: @{ v = value; u = unit; l = label; t = tone (act | watch); tip }
 function Format-KitTiles($Tiles) {
-  "<div class=tls>$(@($Tiles | Where-Object { $_ } | ForEach-Object { "<div class='tl$(if ($_.t) { " $($_.t)" })$(if ("$($_.v)" -match '^(0|—)( |$)') { ' z' })'$(if ($_.mk) { " data-mk=$($_.mk)" })$(if ($_.lv) { " data-lv=$($_.lv) data-lvx=$([int]$_.lvx)" }) title='$(& $e (Format-KitLabel $(if ($_.tip) { $_.tip } else { "$($_.l): $($_.v)$($_.u)" })))'><b>$(& $e "$($_.v)")$(if ($_.u) { "<small>$(& $e $_.u)</small>" })</b><span>$(& $e (Format-KitLabel $_.l))</span></div>" }) -join '')</div>" }   # sentence case: the caption and its tooltip agree (ui-check)
+  "<div class=tls>$(@($Tiles | Where-Object { $_ } | ForEach-Object { "<div class='tl$(if ($_.t) { " $($_.t)" })$(if ("$($_.v)" -match '^(0|—)( |$)') { ' z' })'$(if ($_.mk) { " data-mk=$($_.mk)" }) title='$(& $e (Format-KitLabel $(if ($_.tip) { $_.tip } else { "$($_.l): $($_.v)$($_.u)" })))'><b>$(& $e "$($_.v)")$(if ($_.u) { "<small>$(& $e $_.u)</small>" })</b><span>$(& $e (Format-KitLabel $_.l))</span></div>" }) -join '')</div>" }   # sentence case: the caption and its tooltip agree (ui-check)
 # one stacked bar of $Max: parts @{ v; l = label; c = colour class (sk-u used, sk-p promised, sk-f free, sk-r reserve) }; the values in a legend
 function Format-KitStackBar($Parts, [double]$Max, [string]$Aria, [string]$Unit = 'GB') {
   $ps = @($Parts | Where-Object { $_ -and [double]$_.v -gt 0 }); if ($Max -le 0 -or -not $ps.Count) { return '' }
@@ -622,7 +622,7 @@ function Format-KitMachineTop($Gs, $Nw, $MemPct, $MemFree, $TotalGB, [double]$Fl
   $tiles = @(@{ v = (& $fm $MemPct); u = '%'; l = 'RAM used'; t = $(if ($MemPct -ge 90) { 'act' } elseif ($MemPct -ge 75) { 'watch' }) },
     @{ v = $(if ($Gs) { [int]$Gs.running } else { & $fm $Nw.gr }); l = 'builds running' }, @{ v = $gq; l = 'builds queued'; t = $(if ($gq -ge 6) { 'watch' }) },
     $(if ($Gs) { @{ v = [int]$Gs.today; l = 'builds today' } }), @{ v = (& $n1 $gw); u = ' min'; l = 'longest gate wait'; t = $(if ($gw -ge 30) { 'act' }) },
-    $(if ($null -ne $Nw.seatsMax) { @{ v = "$(& $fm $Nw.seats) / $(& $fm $Nw.seatsMax)"; l = 'QA seats'; lv = 'seats'; lvx = [int]$Nw.seatsMax - [int]$Nw.seats } }),   # live: taken (kitbag_serve.py) + the free seats of this sweep's RAM
+    $(if ($null -ne $Nw.seatsMax) { @{ v = "$(& $fm $Nw.seats) / $(& $fm $Nw.seatsMax)"; l = 'QA seats' } }),
     $(if ($lms) { @{ v = "$($lms.used) / $($lms.max)"; l = "local model seats · $($lms.mode)"; t = $(if ($lms.used -ge $lms.max) { 'watch' }); tip = "local model seats: clients on the local model server now (crafty.ps1 local, lease local-model) of models.local.maxConcurrent $($lms.max); mode $($lms.mode) (models.mode; KIT_MODEL_MODE in a session crafty.ps1 local started)$(if ($lms.holders.Count) { ': ' + ($lms.holders -join ', ') })" } }),
     $(if ($roc) { @{ v = "$($roc.local) / $($roc.cloud)"; l = "runOn local / cloud$(if ($roc.fallbacks) { " · $($roc.fallbacks) fallbacks 24 h" })"; t = $(if ($roc.fallbacks) { 'watch' }); tip = "models.runOn units (crafty.ps1 local status): $($roc.local) on the local model, $($roc.cloud) on the cloud (models.mode $($roc.mode)); local runs that fell back to the cloud in 24 h: $($roc.fallbacks)$(if ($roc.last) { ", last $($roc.last)" })" } }), $(if ($Gs.lanes) { @{ v = "$($Gs.leased) / $($Gs.lanes)"; l = 'phone lanes leased' } }),
     $(if ($Gs.emulators) { @{ v = $Gs.emulators; l = 'emulators running' } }), $(if ($Gs.browsers) { @{ v = $Gs.browsers; l = "test browsers · $(& $n1 $Gs.browserGB) GB" } }))
@@ -635,7 +635,7 @@ function Format-KitMachineTop($Gs, $Nw, $MemPct, $MemFree, $TotalGB, [double]$Fl
   $lanes = @($svc | Group-Object { ("$_" -split ' · ')[0] } | ForEach-Object { "$($_.Name) $(@($_.Group | Where-Object { $_ -in $up }).Count)/$($_.Count)" })
   $cs = @($st.cpu.samples | Where-Object { $_ -and $null -ne $_.all }); $cpu0 = if ($cs.Count) { [double]$cs[-1].all }; $cpuPk = if ($cs.Count) { [double]($cs | Measure-Object all -Maximum).Maximum }
   $wm = @($st.writes.rows | Where-Object { $_ -and $_.n -eq 'whole machine' })[0]; $wt = @(@($st.writes.rows) + @($st.writes.more) | Where-Object { $_ -and $_.n -notin 'whole machine', 'kit-owned', 'others' -and [double]$_.day -gt 0 } | Sort-Object { -[double]$_.day })[0]
-  $tiles += @(@{ v = "$agN / $agCap"; l = 'agents live'; t = $(if ($agN -ge $agCap) { 'watch' }); lv = $(if ($null -ne $agB) { 'agents' }); lvx = $agCap; tip = "agents live: $agN now ($(if ($null -ne $agB) { "working on the board (board show)$(if ($agB.Count) { ': ' + ($agB -join ', ') })" } else { 'the status rows' })) of supervise.manyAgents $agCap (the heartbeat speeds up at it; lane stops under memory pressure: localEnv.pressureStopsPerHour)" },
+  $tiles += @(@{ v = "$agN / $agCap"; l = 'agents live'; t = $(if ($agN -ge $agCap) { 'watch' }); tip = "agents live: $agN now ($(if ($null -ne $agB) { "working on the board (board show)$(if ($agB.Count) { ': ' + ($agB -join ', ') })" } else { 'the status rows' })) of supervise.manyAgents $agCap (the heartbeat speeds up at it; lane stops under memory pressure: localEnv.pressureStopsPerHour)" },
     $(if ($svc.Count) { @{ v = "$(@($svc | Where-Object { $_ -in $up }).Count) / $($svc.Count)"; l = 'lane services up'; tip = "lane services up: running now (Resources rows) of the configured ones (CPU stats svc): $($lanes -join ' · ')" } }),
     $(if ($cs.Count) { @{ v = [math]::Round($cpu0); u = '%'; l = "CPU now · 24 h peak $([math]::Round($cpuPk))%"; t = $(if ($cpu0 -ge 90) { 'act' } elseif ($cpu0 -ge 75) { 'watch' }); tip = "CPU now / 24 h peak: the machine's CPU % per sweep sample (CPU stats, $($cs.Count) samples in 24 h)" } }),
     $(if ($wm) { @{ v = (& $n1 $wm.day); u = ' GB'; l = 'disk written today'; tip = "disk written today: the whole machine ($(if ($wm.src -eq 'drives') { 'writes.drives: the drives'' own counters' } else { "disk-write monitor, $($st.writes.src)" }))$(if ($wt) { "; top writer $($wt.n) $(& $n1 $wt.day) GB" })" } }))
@@ -857,27 +857,21 @@ function Get-KitQaDayRows($qa) {
       @{ n = $kd[1]; mk = "qa-$kn-day"; cls = $kd[2]; d = @($ds | ForEach-Object { "$($_.day)" }); v = @($ds | ForEach-Object { [double](Get-KitMember $_ $kn) }); t = "$($sm[$kn])"
         title = "QA checks $($kd[1]) per day (results.json of the test runs); 7 d: sum"; tips = @($ds | ForEach-Object { "$([int](Get-KitMember $_ $kn)) $($kd[1])$(if (@($_.runs).Count) { " · runs: $(& $runsOf $_)" })" }) } })
 }
-# live page (owner 2026-12-03: no separate Live section): served by kitbag_serve.py, one /api/live request at a time every
-# dashboard.refreshSeconds while the tab is visible (hidden: none, so the idle stop runs): the live tiles (data-lv) take the board's
-# agents and the QA seats taken; a newer sweep's page is swapped in place (same tab, no navigation: folds, filters, scroll kept;
-# never while a dialog, an edit row or a text field is in use); a sweep past the header's stale point (2x NEXT) asks the server
-# for one (POST /api/sweep, at most once per NEXT); the header chip says live, else "as of <sweep time>"; a file: nothing runs
+# live page (owner 2026-12-03; docs/reference/dashboard.md "Live"): served only; one /api/live poll at a time while visible; a
+# newer sweep swaps in place; a sweep past 2x NEXT asks POST /api/sweep (once per NEXT); server down: the
+# last sweep stays, polls back off (x2, max x10) and live returns by itself
 function Get-KitLiveJs { @'
-(function(){var d=document,c=d.getElementById('lvs'),a=d.getElementById('age');if(!c||!a||!/^https?:/.test(location.protocol))return;var rs=Math.max(5,+c.dataset.rs||30)*1e3,nx=+a.dataset.next||15,pa=new Date(a.dataset.at),c0=c.textContent,tm,busy=0,ask=0,last=0,gone=0,tries={};
+(function(){var d=document,c=d.getElementById('lvs'),a=d.getElementById('age');if(!c||!a||!/^https?:/.test(location.protocol))return;var rs=Math.max(5,+c.dataset.rs||30)*1e3,nx=+a.dataset.next||15,pa=new Date(a.dataset.at),c0=c.textContent,tm,busy=0,ask=0,last=0,gone=0,fails=0,tries={};
 function kcStale(age,nx,last,now){return age!=null&&age>120*nx&&now-last>6e4*nx}
-function kcTile(k,v,f){d.querySelectorAll('[data-lv='+k+']').forEach(function(t){var b=t.querySelector('b'),o=b.firstChild.textContent;if(f)t.title=f(t.title||'',o);else t.title=(t.title||'').split(o).join(v);b.firstChild.textContent=v;t.classList.toggle('z',/^(0|—)( |$)/.test(v))})}
-function kcDraw(j){var n=(j.agents||[]).length,cap=+((d.querySelector('[data-lv=agents]')||{dataset:{}}).dataset.lvx)||0;
- kcTile('agents',n+' / '+cap,function(t){return t.replace(/^(agents live: )\d+( now \(working on the board \(board show\))(?:: [^)]*)?\)/i,function(m,p1,p2){return p1+n+p2+(n?': '+j.agents.join(', '):'')+')'})});
- d.querySelectorAll('[data-lv=agents]').forEach(function(t){t.classList.toggle('watch',cap>0&&n>=cap)});
- var sx=d.querySelector('[data-lv=seats]');if(sx&&j.seats!=null)kcTile('seats',j.seats+' / '+(j.seats+(+sx.dataset.lvx||0)));
- c.textContent='live';c.className='chip ok';c.title='live: tiles every '+(rs/1e3)+' s, the rest on each sweep (last '+(j.sweep&&j.sweep.at?new Date(j.sweep.at).toLocaleTimeString():'none')+')';
- var sw=j.sweep||{};if(sw.at&&new Date(sw.at)-pa>1e3&&(tries[sw.at]=(tries[sw.at]||0)+1)<=4)return kcSwap();   // the page is written after its .json: a few tries
+function kcBusy(){return !window.kcAr||!kcAr()||!!d.querySelector('dialog[open],tr.ed')||!!(d.activeElement&&d.activeElement.matches('input,textarea,select'))}
+function kcDraw(j){c.textContent='live';c.className='chip ok';c.title='live: every section refreshes in place on each new sweep (last '+(j.sweep&&j.sweep.at?new Date(j.sweep.at).toLocaleTimeString():'none')+')';
+ var sw=j.sweep||{};if(sw.at&&new Date(sw.at)-pa>1e3&&!kcBusy()&&Date.now()-(tries[sw.at]=tries[sw.at]||Date.now())<6e4*nx)return kcSwap();   // the page lands after its .json: retried for one NEXT, busy polls not counted
  if(!ask&&kcStale(sw.age,nx,last,Date.now())){last=Date.now();ask=1;fetch('/api/sweep',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(function(){}).finally(function(){ask=0;kcPoll()})}}
-function kcSwap(){if(!window.kcAr||!kcAr()||d.querySelector('dialog[open],tr.ed')||d.activeElement&&d.activeElement.matches('input,textarea,select'))return;
- return fetch('/',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){var m=/id=age[^>]*data-at='([^']+)'/.exec(h);if(!m||new Date(m[1])-pa<=1e3)return;
+function kcSwap(){return fetch('/',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){var m=/id=age[^>]*data-at='([^']+)'/.exec(h);if(!m||new Date(m[1])-pa<=1e3||kcBusy())return;
   if(window.kcTipOff)kcTipOff();kcKeep();gone=1;for(var i=setTimeout(function(){},0);i>0;i--){clearTimeout(i);clearInterval(i)}d.open();d.write(h);d.close()})}
 function kcDown(){c.textContent=c0;c.className='chip';c.title='the last sweep: the local server is down (health and the OS timer start it)'}
-function kcPoll(){clearTimeout(tm);if(gone||d.hidden||busy)return;busy=1;fetch('/api/live',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(kcDraw).catch(function(){if(!gone)kcDown()}).finally(function(){busy=0;if(!gone&&!d.hidden)tm=setTimeout(kcPoll,rs)})}
+function kcWait(rs,fails){return rs*Math.min(10,Math.pow(2,fails))}
+function kcPoll(){clearTimeout(tm);if(gone||d.hidden||busy)return;busy=1;fetch('/api/live',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(j){fails=0;return kcDraw(j)}).catch(function(){if(!gone){fails++;kcDown()}}).finally(function(){busy=0;if(!gone&&!d.hidden)tm=setTimeout(kcPoll,kcWait(rs,fails))})}
 d.addEventListener('visibilitychange',function(){if(d.hidden)clearTimeout(tm);else kcPoll()});kcPoll()})();
 '@ }
 # THE info popover of the page and its run pages (owner 2026-11-23); every title / data-tip renders through it
