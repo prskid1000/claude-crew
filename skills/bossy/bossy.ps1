@@ -36,9 +36,9 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
   backup-local -Out <file> | restore-local -In <file>   local files + .state in one encrypted zip (usage: adapters/setup-check.ps1 header)
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
-Sections: L44 init · L55 board · L265 budget · L295 launch · L541 recover · L631 pause · L642 resume · L709 program · L737 param ·
-  L743 track · L1139 supervise · L1493 report · L1573 audit · L1633 storage · L1637 bugbrief · L1639 cleanup · L1720 learn ·
-  L1749 decide · L1915 health · L1996 setup
+Sections: L44 init · L55 board · L266 budget · L296 launch · L542 recover · L632 pause · L643 resume · L710 program · L738 param ·
+  L744 track · L1140 supervise · L1494 report · L1574 audit · L1634 storage · L1638 bugbrief · L1640 cleanup · L1721 learn ·
+  L1750 decide · L1916 health · L1997 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
