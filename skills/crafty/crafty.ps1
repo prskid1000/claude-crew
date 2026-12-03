@@ -20,7 +20,7 @@ crafty.ps1: crafty commands (SKILL.md steps 1-8). pwsh 7: & <kit>/skills/crafty/
 In: kit.local.json + verb parameters. Out: text, or JSON with -Json.
 Exit codes: 0 ok · 1 problem (failed check, conflict, blocked) · 2 usage · gate/check: the command's code
 Sections: L26 init · L33 wt · L296 stack · L395 gate · L712 check · L1042 pipes · L1112 guard · L1851 dir · L1861 checkpoint ·
-  L1906 prior · L1945 tracker · L1967 task spec · L2177 scope · L2226 host
+  L1907 prior · L1946 tracker · L1968 task spec · L2178 scope · L2227 host
 #>
 #Requires -Version 7
 # ---- init: args, gate mutex, lib.ps1
@@ -1871,7 +1871,8 @@ foreach ($ckObj in @($c) + @($c.steps)) { foreach ($ckKey in 'at', 'updated') { 
 if (-not $c -or ($Run -and "$($c.run)" -ne $Run)) { $c = @{ agent = $Agent; run = $Run; steps = @(); worktrees = @(); leases = @() } }   # another run's: start over
 $ckGapH = try {   # this step's length (budget.stepHours' observation): since max(board joined, last checkpoint), a live board entry only
   $ckB = @(Read-KitJsonFiles (Get-KitPath board) | Where-Object { "$($_.agent)" -eq $Agent -and $_.joined -and $_.status -ne 'left' -and (Test-KitHolder $_) -ne $false })[0]
-  if ($ckB -and -not $c.done) { $ckFrom = [datetime]$ckB.joined; if ($c.updated -and [datetime]$c.updated -gt $ckFrom) { $ckFrom = [datetime]$c.updated }; ((Get-KitNow) - $ckFrom).TotalHours } } catch { $null }
+  $ckLast = if (@($c.steps).Count) { @($c.steps)[-1].at }   # the last step's stamp (kit clock), not `updated` (Write-KitState stamps the wall clock)
+  if ($ckB -and -not $c.done) { $ckFrom = [datetime]$ckB.joined; if ($ckLast -and [datetime]$ckLast -gt $ckFrom) { $ckFrom = [datetime]$ckLast }; ((Get-KitNow) - $ckFrom).TotalHours } } catch { $null }
 $s = [ordered]@{ step = $Step; evidence = $Evidence; item = $Item; at = (Get-KitStamp stored (Get-KitNow)) }   # the gap above reads Get-KitNow too
 if ($Dir) { $Dir = (Resolve-Path -LiteralPath $Dir).Path; $s.dir = $Dir; $s.head = "$(git -C $Dir rev-parse --short HEAD 2>$null)".Trim(); $c.worktrees = @(@($c.worktrees) + $Dir | Where-Object { $_ } | Select-Object -Unique) }
 $i = [array]::IndexOf($script:KitSteps, $Step.ToLower())
