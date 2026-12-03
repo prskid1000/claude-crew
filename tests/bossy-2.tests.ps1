@@ -32,6 +32,10 @@ $rs = Px $O resume -All | Out-String; $ag = TkPath $k agents; Remove-Item Env:CL
 $b1 = Get-Content "$ag/c1/resume-cr-brief.md" -Raw; $b2 = Get-Content "$ag/c2/resume-cr-brief.md" -Raw; $rj = Px $O board join -Agent C1 -Run cr -Resume | Out-String
 $bad = @(Get-ChildItem (TkPath $k work) -Recurse -Filter '*.json' | Where-Object { try { $null = Get-Content $_.FullName -Raw | ConvertFrom-Json; $false } catch { $true } })
 Expect 'crash: agent killed holding the board lock -> health marks it crashed, the OS freed the lock, state parses' ($hh -match 'paused/crashed runs: \d' -and $hh -match 'resume -All' -and (Read-Json $bf).crashed -and $hs -lt (Get-TestBound 60 -Below 130) -and -not (Test-FileLockHeld $bf) -and -not $bad.Count)
+# a beat after the crash mark (health reaped a live agent): working again, no crash mark (2026-12-03: STOPPED crashed beside its beat)
+$cbf = Join-Path (TkPath $k board) 's-crb.json'; & $J @{ session = 's-crb'; agent = 'CRB'; run = 'crb'; type = 'devy'; status = 'left'; crashed = (Get-Date).AddMinutes(-5).ToString('o'); beat = (Get-Date).AddMinutes(-9).ToString('o'); joined = (Get-Date).AddMinutes(-20).ToString('o') } $cbf
+$null = Px $O board beat -Session s-crb; $cbr = Read-Json $cbf
+Expect "crash: a later beat clears the crash mark ($($cbr.status) $($cbr.crashed))" ($cbr.status -eq 'working' -and -not $cbr.crashed)
 Expect 'resume offline: says so, exit 1, nothing relaunched' ($off.code -eq 1 -and $off.out -match 'OFFLINE' -and $off.out -cnotmatch 'RESUME|RELAUNCH')
 Expect 'resume after a crash: brief at the next step, done verified, diff kept; join: CHECKPOINT' ($b1 -match 'Start AT step: goals' -and $b1 -match 'commit \S+ present' -and $b1 -match '\| b\.txt \|' -and (Test-Prose kit-report "$ag/c1/resume-cr-brief.md") -and $rj -match "CHECKPOINT: start at step 'goals'" -and $rs -match 'RELAUNCH .*buildy\.js')
 $rl = @($rs -split "`n" | Where-Object { $_ -match 'RELAUNCH .*finished steps skipped' } | ForEach-Object { ($_ -replace '^.*args: (\{.*\}) \}\)\s*$', '$1') | ConvertFrom-Json -AsHashtable })

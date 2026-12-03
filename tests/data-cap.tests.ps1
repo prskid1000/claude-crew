@@ -178,12 +178,14 @@ $dcsv = Join-Path $args[1] 'drives.csv'; @('"Time","Drive","WriteGB"', '"2026-11
 function Get-KitSetting($Key, $Default) { if ($Key -eq 'writes.drives') { [pscustomobject]@{ csv = $dcsv; names = [pscustomobject]@{ M1 = 'C:' } } } else { $Default } }
 $drw = @(Get-KitDiskDayRows ($v | ConvertTo-Json -Depth 8 | ConvertFrom-Json) @() @() | Where-Object { "$($_.n)" -match ' written GB$' })
 "drives:$(($drw.n -join ',') -eq 'C: written GB,M2 written GB' -and (@($drw[0].v)[-2..-1] -join ',') -eq '1.5,2.5' -and $null -eq @($drw[1].v)[-2] -and @($drw[1].v)[-1] -eq 4 -and $drw[0].t -eq '4')"
+# the whole machine's today / 7 d = the drives' counters (2.5 + 4 today, + 1.5 the day before), not the process sum a reboot resets
+$vd = Get-KitWriteView $sm $hl $now 1; "drivesview:$($vd.rows[0].day -eq 6.5 -and $vd.rows[0].d7 -eq 8 -and $vd.rows[0].src -eq 'drives' -and $v.rows[0].day -ne 6.5)"
 # the daily kit write budget: today's kit-owned GB (2.8) at or over writes.kitBudgetGBPerDay -> one ACT with the top writers; under it or 0 -> none
 $bgRx = 'WRITE BUDGET: the kit wrote 2\.8 GB today \(budget writes\.kitBudgetGBPerDay 2 GB.*top: .*build x \(kitty\)'
 $bgt = foreach ($bv in '2', '3', '0') { $env:KIT_PARAM_WRITES_KITBUDGETGBPERDAY = $bv; $bf = @(Get-KitWriteBudgetFlag $v); "$($bf.Count):$($bf.level):$($bf.what -match $bgRx)" }; Remove-Item Env:KIT_PARAM_WRITES_KITBUDGETGBPERDAY
 "budget:$(($bgt -join ' ') -eq '1:ACT:True 0::False 0::False')"
 '@
-Expect-Each (Invoke-PsTest 'writes' $wrt @($supBossy, (Kd))) 'disk writes per owner: #' @('first', 'soft', 'hard', 'fold', 'unseen', 'over', 'scaled', 'softobs', 'nodisk', 'mixed', 'notkit', 'tracer', 'folders', 'redo', 'owners', 'twomysqld', 'laneini', 'classes', 'flush', 'migrate', 'partial', 'bound', 'labels', 'buckets', 'history', 'view', 'peak', 'label', 'card', 'drives', 'budget') -Show 8
+Expect-Each (Invoke-PsTest 'writes' $wrt @($supBossy, (Kd))) 'disk writes per owner: #' @('first', 'soft', 'hard', 'fold', 'unseen', 'over', 'scaled', 'softobs', 'nodisk', 'mixed', 'notkit', 'tracer', 'folders', 'redo', 'owners', 'twomysqld', 'laneini', 'classes', 'flush', 'migrate', 'partial', 'bound', 'labels', 'buckets', 'history', 'view', 'peak', 'label', 'card', 'drives', 'drivesview', 'budget') -Show 8
 # the hour counts each second once: a 2 h window by its part in the hour, two sweeps' overlapping tracer windows once, never above all
 # disks; kit-owned when any sample saw it so; a process below the tree's root naming a kit folder makes the tree the kit's
 $ovl = Invoke-PsTest 'overlap' @'
@@ -209,6 +211,17 @@ $cpm = & { . $supBossy; $c = [math]::Max(1, [Environment]::ProcessorCount); $n =
   $acc = [pscustomobject]@{ '200|' = 1000; '250|' = 1000; '300|' = 1000; idle = 1000 }
   try { "$((Update-KitCpuStats ([pscustomobject]@{ at = $n.AddSeconds(-600).ToString('o'); acc = $acc; samples = @() }) $n @() @(@{ name = 'browser x'; pid = @(300, 250, 0) })).samples[-1].g.'browser x')" } catch { "crash $($_.Exception.Message)" } }
 Expect "cpu: a holder with pids 300, 250 sums both trees (1 + 90), pid 0 skipped ($cpm)" ("$cpm" -eq '91')
+# an idle counter that fell (reboot, resume; 2026-12-03 "24 h peak 100%") is no 100% sample
+$cpr = & { . $supBossy; $c = [math]::Max(1, [Environment]::ProcessorCount); $n = Get-Date
+  function Get-KitSweepProcs { foreach ($p in @(@(200, 1, 30), @(0, 0, 10))) { [pscustomobject]@{ Id = $p[0]; ParentId = $p[1]; Name = "p$($p[0]).exe"; Cpu = 1000 + $p[2] * $c } } }
+  "$((Update-KitCpuStats ([pscustomobject]@{ at = $n.AddSeconds(-600).ToString('o'); acc = [pscustomobject]@{ '200|' = 1000; idle = 1e9 }; samples = @() }) $n @() @()).samples[-1].all)" }
+Expect "cpu: a fallen idle counter reads the process sum, not 100% ($cpr)" ($cpr -and [double]$cpr -lt 100)
+# settings numbers (2026-12-03 audit): facet chips count keys, not a map's entry rows; a learned key's p50 after the drift cut, as p90
+$kc2 = & { . $supBossy; (Get-KitSettingsEditParts ([pscustomobject]@{ rows = @([pscustomobject]@{ k = 'm.x'; n = 2; lys = @('default') }, [pscustomobject]@{ k = 'm.x.a'; p = 'm.x'; lys = @('default') }, [pscustomobject]@{ k = 'm.x.b'; p = 'm.x'; lys = @('default') }) }) { param($x) "$x" } @()).chips }
+Expect "settings facet chips count keys ($([regex]::Match("$kc2", 'ly:default[^<]*<[^<]*<small>\d+').Value))" ("$kc2" -match "ly:default'[^>]*>default<small>1</small>")
+$lrn = & { . (Lib); $nw = Get-Date; $ob = @(for ($i = 0; $i -lt 60; $i++) { , @($nw.AddMinutes(-60 + $i).ToString('o'), $(if ($i -lt 30) { 10.0 } else { 1.0 }), 'ok', 1.0) })
+  $r = Get-KitParamRec (Get-KitParamSpec 'net.pollMs') $ob 100 $nw $null; "$($r.p50)|$($r.p90)" }
+Expect "params: p50 never above p90 after a drift cut ($lrn)" ("$lrn" -match '^([\d.]+)\|([\d.]+)$' -and [double]$Matches[1] -le [double]$Matches[2])
 # 2026-12-02 (kit-owned read 0.5% of a true 21.8%): a process under an agent CLI = agent sessions, a command line naming a kit dir = kit
 # scripts, a lane keeps its row, the rest = other (o), machine % no living process explains = u
 $cpk = & { . $supBossy; $c = [math]::Max(1, [Environment]::ProcessorCount); $n = Get-Date; $acc = [pscustomobject]@{ idle = 1000 }

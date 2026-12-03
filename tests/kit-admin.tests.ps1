@@ -58,6 +58,10 @@ $cpRepoTool = & $py -X utf8 $KT audit config --kit $kc 2>&1 | Out-String
 Set-JsonFile (Join-Path $kc 'skills/crafty/kit.local.json') @{ tracker = @{ type = 'zzt' }; reports = @{ type = 'html' }; repos = @(@{ name = 'jv'; migrations = @{ tool = 'liquibase' } }) }
 $cpRepoOnly = & $py -X utf8 $KT audit config --kit $kc 2>&1 | Out-String
 Expect "kit-admin: CAPS migrations reads repos[].migrations.tool ($(($cpRepoOnly -split "`n" -match 'CAPS') -join ' '))" ($cpRepoTool -match 'migrations=liquibase' -and $cpRepoOnly -match 'migrations=liquibase' -and $cpRepoOnly -notmatch 'CAPS-LOST.*migrations')
+# the org layer counts: a capability and orgTerms set only there are no CAPS-LOST / CONFIG-NEED (2026-12-03: 8 false CAPS-LOST)
+$null = New-Item -ItemType Directory -Force (Join-Path $kc 'org'); Set-JsonFile (Join-Path $kc 'org/kit.org.json') @{ devices = @{ type = 'android' }; orgTerms = @('Acmeorg') }
+$env:KIT_ORG_DIR = Join-Path $kc 'org'; $cpOrg = & $py -X utf8 $KT audit config --kit $kc 2>&1 | Out-String; Remove-Item Env:KIT_ORG_DIR; Remove-Item -Recurse -Force (Join-Path $kc 'org'); $null = & $py -X utf8 $KT audit config --kit $kc --ack-caps 2>&1
+Expect "kit-admin: audit config resolves the org layer ($(($cpOrg -split "`n" -match 'CAPS|orgTerms') -join ' '))" ($cpOrg -match 'INFO CAPS .*phones=android' -and $cpOrg -notmatch 'CAPS-LOST' -and $cpOrg -notmatch 'CONFIG-NEED.+orgTerms')
 Set-JsonFile (Join-Path $kc 'skills/crafty/kit.local.json') @{ tracker = @{ type = 'zzt' }; repos = @(@{ name = 'pycode'; deploys = @(@{ target = 'pyx-staging' }) }); deploy = @{ triggers = @{ pyx = 'auto'; pycode = 'auto'; ghost = 'auto' } } }
 $ctr = @((& $py -X utf8 $KT audit config --kit $kc 2>&1) -match 'CONFIG-TRIGGER')
 Set-JsonFile (Join-Path $kc 'skills/crafty/kit.local.json') @{ tracker = @{ type = 'zzt' }; repos = @(@{ name = 'web'; linkFromByTarget = @{ 'rel/v2' = @("$root/_deps-web-rel-v2", "$root/_deps-web-rel-v2-shop", "$root/_deps-w-rel") } }) }

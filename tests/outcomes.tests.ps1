@@ -133,6 +133,14 @@ $u = Get-KitUsage -Seconds 30; $cr = @($u.byRole | Where-Object k -eq 'coordinat
 "$(@($u.coord | Where-Object { [double]$_.min -gt 7 * 1440 }).Count)|$(@($c1.tm | ForEach-Object { [double]$_ }) -join ',')|$($null -eq $c2.tm)|$($cr.wallN)"
 '@ @((Join-Path $k 'skills/bossy/bossy.ps1'), $uc) | Out-String
 Expect "usage time: a session's elapsed is cut at the 7-day window; active minutes count the window's days only (m1: 2 of 4 min); a record cached before the per-day split and begun before the window: wall clock ($($ucOut.Trim()))" ($ucOut.Trim() -match '0\|2,0,0,0,0,0\|True\|1$')
+# per model (2026-12-03: a /model switch filed a whole transcript under its last model, opus $29.49): each message to its own model
+$umd = Join-Path (Kd) 'umd'; $null = New-Item -ItemType Directory -Force $umd
+[IO.File]::WriteAllText("$umd/m3.jsonl", ((& $um 'msg_e1' 1, 9, 0, 0 (& $ucIso 2)), ((& $um 'msg_e2' 1, 99, 0, 0 (& $ucIso 3)) -replace 'claude-sonnet-5-5', 'claude-opus-5-5') -join "`n") + "`n")
+$umOut = Invoke-PsTest usage-model @'
+$null = . $args[0] 6>$null; $env:KIT_TRANSCRIPTS = $args[1]; $u = Get-KitUsage -Seconds 30; $cr = @($u.byRole | Where-Object k -eq 'coordinator')[0]
+"$(@($u.byModel | ForEach-Object { "$($_.k)=$($_.sum)" }) -join ',')|$(@($cr.models | ForEach-Object { "$($_.k)=$($_.sum)" }) -join ',')"
+'@ @((Join-Path $k 'skills/bossy/bossy.ps1'), $umd) | Out-String
+Expect "usage per model: tokens by each message's model, not the transcript's last ($($umOut.Trim()))" ($umOut.Trim() -eq 'claude-opus-5-5=100,claude-sonnet-5-5=10|claude-opus-5-5=100,claude-sonnet-5-5=10')
 # retro due (retro 1549): 7 signals + 30 guard blocks, no run finished = not due; a finished run or 25 signals = due
 $rd = Invoke-PsTest retro-due @'
 $null = . $args[0] 6>$null; $sg = Get-KitPath signals -Create; $at = (Get-Date).ToString('o')

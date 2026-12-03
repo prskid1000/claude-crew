@@ -8,7 +8,7 @@ the phase it is in, minutes per phase, MR opened, done (task state track.done / 
 investigating past budget.investigateMinutes. Elapsed = time with a live agent; no live agent = stopped. The page: each task row of
 Delivery (outcomes.ps1). Usage: dot-sourced by bossy.ps1; supervise runs Get-KitSuperviseFlagsTaskClock (Invoke-KitHooks
 Get-KitSuperviseFlags); Format-KitDeliveryHtml calls Format-KitTaskClockCell / Get-KitTaskClockLine. Exit codes: none (functions only).
-Sections: L13 clock · L78 flags · L106 page
+Sections: L13 clock · L82 flags · L110 page
 #>
 # ---- clock: clock rows -> one object per task { task; agent; run; start; min; done; mrAt; mrMin; now; nowMin; open; spent; stopped }
 # a phase between calls (the agent edits or thinks): the one its last call leads to
@@ -66,9 +66,13 @@ function Get-KitTaskClock([datetime]$Now = (Get-Date), [double]$Hours = 24, $Row
     $nowP = if ($open.Count) { @($open.Keys | Sort-Object { $open[$_] } -Descending)[0] } else { "$($script:KitClockNext[$lp])" }; if (-not $nowP) { $nowP = $lp }
     $ls = @($rs | Where-Object { $_.event -eq 'start' -and "$($_.phase)" -eq $nowP })   # still in the last call's phase: since that call began
     $nowAt = if ($open.Contains($nowP)) { $open[$nowP] } elseif ($nowP -eq $lp -and $ls.Count) { [datetime]$ls[-1].at } else { $lastAt }
+    # a live agent that joined after the last call (a fix round, a resume): the phase runs from its join; clock rows with no agent (devtools.py)
+    # take the task's newest board row (2026-12-03: "mr 1230 min", who "()")
+    $j0 = @($alive | ForEach-Object { [datetime]$_.joined } | Sort-Object)[0]; if ($j0 -and $j0 -gt $nowAt) { $nowAt = $j0 }; $ownB = @($mine | Sort-Object { [datetime]$_.beat })[-1]
     # no board entry at all (an agent outside the board): the old rule, 3 h without a clock row = gone
     $stopped = (-not $doneAt) -and $(if ($mine.Count) { -not $alive.Count } else { ($Now - $lastAt).TotalHours -ge 3 })
-    [pscustomobject]@{ task = $t; agent = "$(@($rs | Where-Object agent | ForEach-Object agent)[-1])"; run = "$(@($rs | Where-Object run | ForEach-Object run)[-1])"; start = $start
+    $ag1 = "$(@($rs | Where-Object agent | ForEach-Object agent)[-1])"; $rn1 = "$(@($rs | Where-Object run | ForEach-Object run)[-1])"
+    [pscustomobject]@{ task = $t; agent = $(if ($ag1) { $ag1 } else { "$($ownB.agent)" }); run = $(if ($rn1) { $rn1 } else { "$($ownB.run)" }); start = $start
       min = [math]::Round((Measure-KitClockSpan $spans $start $end), 1); done = [bool]$doneAt; doneAt = $doneAt; mrAt = $mrAt
       mrMin = $(if ($mrAt) { [math]::Round((Measure-KitClockSpan $spans $start $mrAt), 1) }); now = $nowP; nowMin = [math]::Round([math]::Max(0.0, ($end - $nowAt).TotalMinutes), 1)
       open = @($open.Keys); spent = $spent; stopped = $stopped; idle = $stopped }

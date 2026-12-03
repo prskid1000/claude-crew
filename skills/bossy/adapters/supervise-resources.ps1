@@ -8,8 +8,8 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L15 builds · L59 supervise · L394 shells · L581 page · L1092 release · L1140 lines · L1167 cleanup · L1236 launch ·
-  L1288 pause · L1433 heartbeat · L1449 sessions · L1508 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L15 builds · L59 supervise · L394 shells · L581 page · L1094 release · L1142 lines · L1169 cleanup · L1238 launch ·
+  L1290 pause · L1435 heartbeat · L1451 sessions · L1510 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -602,8 +602,9 @@ function Get-KitSuperviseSeries([string[]]$Lines, $Prev) {
   $seen = @{}; $disks = @(foreach ($l in @($Lines)) { if ("$l" -match '^\s*disk (\S+): ([\d.]+) GB free, (?:filling )?([+-]?[\d.]+) GB/h' -and -not $seen.ContainsKey($Matches[1])) {
     $dv = $Matches[1]; $seen[$dv] = 1; $fr = [double]$Matches[2]; $rt = [double]$Matches[3]
     $tot = try { [math]::Round([IO.DriveInfo]::new($dv).TotalSize / 1GB, 1) } catch { $null }
+    # the 1 h delta: a sample 60-90 min old, else none (a sampler gap made an 11 h delta read as 1 h)
     $sm = if (Get-Command Get-KitStorageSamples -ErrorAction SilentlyContinue) { @(Get-KitStorageSamples $dv 480) } else { @() }
-    $h1 = if ($sm.Count) { $hourAgo = @($sm | Where-Object { $_.t -le $sm[-1].t - 3600 })[-1]; if ($hourAgo) { [math]::Round($sm[-1].free - $hourAgo.free, 1) } }   # free now - an hour ago
+    $h1 = if ($sm.Count) { $hourAgo = @($sm | Where-Object { $_.t -le $sm[-1].t - 3600 -and $_.t -ge $sm[-1].t - 5400 })[-1]; if ($hourAgo) { [math]::Round($sm[-1].free - $hourAgo.free, 1) } }   # free now - an hour ago
     [ordered]@{ drive = $dv; at = (Get-KitStamp); free = $fr; rate = $rt; h1 = $h1; total = $tot; series = @(& $thin @($sm | ForEach-Object free)) } } })
   # no disk line this sweep: the last rows only while under 2 heartbeats old (an old copy passed for today's free space)
   [ordered]@{ ram = @(& $thin $ram); disks = @(if ($disks.Count) { $disks } else { $Prev.disks | Where-Object { $_ -and $_.at -and ((Get-Date) - [datetime]$_.at).TotalMinutes -le 2 * [double](Get-KitParam 'supervise.heartbeatMinutes') } }) }
@@ -853,10 +854,11 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages) {
   # a scope 'kind|path' -> kind and path columns; a lone path-like scope -> path
   $ctxP = { param([string]$c) if (-not $c) { return @('', '') }; if ($c -match '\|') { @($c -split '\|', 2) } elseif ($c -match '[\\/]|^\.') { @('', $c) } else { @($c, '') } }
   $tunGs = @($tun | Group-Object { ($_.key -split '\.')[0] } | Sort-Object { -[int][bool]@($_.Group | Where-Object c7).Count }, Name)
-  $tunG = @(foreach ($g in $tunGs) { $gp = "$($g.Name)."; $gid = & $e ($g.Name -replace '[^\w-]', '-'); $g7 = @($g.Group | Where-Object { $_.c7 }).Count
+  $tunG = @(foreach ($g in $tunGs) { $gp = "$($g.Name)."; $gid = & $e ($g.Name -replace '[^\w-]', '-'); $g7 = @($g.Group | Where-Object { $_.c7 } | ForEach-Object key | Select-Object -Unique).Count
+      $gN = @($g.Group | ForEach-Object key | Select-Object -Unique).Count   # keys, not rows: scope, map header and entry rows share a key
       $gk = @($g.Group | ForEach-Object { $sk0 = & $srcK $_.src; if ($sk0 -eq 'o') { 'c' } else { $sk0 } })   # pinned / env: set by a person, counted as local
       $gMix = @(@('l', 's', 'c', 'd') | ForEach-Object { $kn = $_; [pscustomobject]@{ k = $kn; l = $srcW[$kn]; n = @($gk | Where-Object { $_ -eq $kn }).Count } })
-      $gSay = "$($g.Name): $($g.Count) key$(if ($g.Count -ne 1) { 's' }), $(if ($g7) { "$g7 changed this week" } else { 'none changed this week' }), $(@($gMix | Where-Object n | ForEach-Object { "$($_.n) $($_.l)" }) -join ', ')"
+      $gSay = "$($g.Name): $gN key$(if ($gN -ne 1) { 's' }), $(if ($g7) { "$g7 changed this week" } else { 'none changed this week' }), $(@($gMix | Where-Object n | ForEach-Object { "$($_.n) $($_.l)" }) -join ', ')"
       $gBar = "<span class=tgx aria-hidden=true>$(@($gMix | Where-Object n | ForEach-Object { "<i class=p$($_.k) style='flex-grow:$($_.n)'></i>" }) -join '')</span>"
       $cpOf = { param($r) if ($r.ent) { @("$($r.ent)", '') } else { & $ctxP $r.ctx } }
       $cps = @($g.Group | ForEach-Object { , @(& $cpOf $_) }); $hasK = [bool]@($cps | Where-Object { $_[0] }).Count; $hasP = [bool]@($cps | Where-Object { $_[1] }).Count
@@ -867,9 +869,9 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages) {
           "<td class='tv$(if ($r.ed) { ' tve' })'$(if ($r.ed) { ' tabindex=0' } elseif ($r.lk) { " title='$(& $e "read-only: $($r.lk)")'" })>$(if ($r.lk) { '<i class=slk aria-hidden=true></i>' })$(& $e $r.val)</td><td class=tv>$(& $e $r.dflt)</td>$(if ($r.hd) { '<td></td>' } else { "<td title='$(& $e $(if ($r.src) { $r.src } else { 'default' }))'><i class='lgk p$(if ($sk -eq 'o') { 'c' } else { $sk })'></i>$(& $e $sl)</td>" })<td data-s='$(& $e $r.chgAt)'>$(if ($r.chg) { & $e "$($r.chg)$(if ($ft) { " · $ft" })" })</td></tr>" })
       $cols = @('key|11%', 'what it does|21%', "how it's learned|21%") + @(if ($hasK) { 'scope|7%' }) + @(if ($hasP) { 'path|auto' }) + @('value|9%', 'default|8%', 'source|7%', "changed · from → to|$(if ($hasP) { '10%' } else { 'auto' })")
       $tbl = "<div class=tw><table class=tkt><colgroup>$(@($cols | ForEach-Object { "<col style='width:$(($_ -split '\|')[1])'>" }) -join '')</colgroup><thead><tr>$(@($cols | ForEach-Object { "<th aria-sort=none><button type=button class=tks>$(& $e ($_ -split '\|')[0])</button></th>" }) -join '')</tr></thead><tbody>$($trs -join '')</tbody></table></div>"
-      "<button type=button class='tgb$(if ($g7) { ' c7g' })' id=tg-$gid aria-expanded=false aria-controls=tp-$gid aria-label='$(& $e $gSay)'><span class=tgh><span class=tgn title='$(& $e $g.Name)'>$(& $e $g.Name)</span><small>$($g.Count)</small></span><span class=tgm>$(if ($g7) { "<span class=bdg>$g7 changed</span>" })</span>$gBar</button>" +
-      "<section class='tgp f$(if ($g7) { ' c7g' })' id=tp-$gid data-t=tg-$gid aria-label='$(& $e $g.Name) keys'><div class=tph><b>$(& $e (Format-KitLabel $g.Name -Humanize))</b><small>$($g.Count) key$(if ($g.Count -ne 1) { 's' })</small>$(if ($g7) { "<span class=bdg>$g7 changed</span>" })<button type=button class=tpx aria-label='Close $(& $e $g.Name)' title='Close (Esc)'>×</button></div>$tbl</section>" })
-  $tgBar = "<div class=tgc><input id=tgq type=search placeholder='Search keys' aria-label='Search settings keys'><button type=button class=tgk data-tga=ch aria-pressed=false>Changed only</button><button type=button class=tgk data-tga=all aria-pressed=false>Expand all</button><button type=button class=tgk data-tga=none>Collapse all</button>$(if ($tun.Count) { "<span class=tgst><span class=pill>$($tun.Count) keys</span><span class=pill>$(@($tun | Where-Object { $_.c7 }).Count) changed this week</span></span>" })</div>"
+      "<button type=button class='tgb$(if ($g7) { ' c7g' })' id=tg-$gid aria-expanded=false aria-controls=tp-$gid aria-label='$(& $e $gSay)'><span class=tgh><span class=tgn title='$(& $e $g.Name)'>$(& $e $g.Name)</span><small>$gN</small></span><span class=tgm>$(if ($g7) { "<span class=bdg>$g7 changed</span>" })</span>$gBar</button>" +
+      "<section class='tgp f$(if ($g7) { ' c7g' })' id=tp-$gid data-t=tg-$gid aria-label='$(& $e $g.Name) keys'><div class=tph><b>$(& $e (Format-KitLabel $g.Name -Humanize))</b><small>$gN key$(if ($gN -ne 1) { 's' })</small>$(if ($g7) { "<span class=bdg>$g7 changed</span>" })<button type=button class=tpx aria-label='Close $(& $e $g.Name)' title='Close (Esc)'>×</button></div>$tbl</section>" })
+  $tgBar = "<div class=tgc><input id=tgq type=search placeholder='Search keys' aria-label='Search settings keys'><button type=button class=tgk data-tga=ch aria-pressed=false>Changed only</button><button type=button class=tgk data-tga=all aria-pressed=false>Expand all</button><button type=button class=tgk data-tga=none>Collapse all</button>$(if ($tun.Count) { "<span class=tgst><span class=pill>$(@($tun | ForEach-Object key | Select-Object -Unique).Count) keys</span><span class=pill>$(@($tun | Where-Object { $_.c7 } | ForEach-Object key | Select-Object -Unique).Count) changed this week</span></span>" })</div>"
   $tLeg = Format-KitLegend "bar: <i class='lgk pl'></i>learned <i class='lgk ps'></i>shadow <i class='lgk pc'></i>local <i class='lgk pd'></i>default · <span class=bdg>n changed</span> = in 7 days" 'a tile = a key group; its bar = the share of its keys from each source (shadow = proposed, not applied; local = set in config or pinned) · tap a tile or press Enter: its keys open under its row; again or Esc closes · Expand all = every group as a list · tap a table header to sort · chips filter · click a value to edit it (a lock: read-only, hover for why)'
   # owner 2026-11-19: no rendered table; its rows go to the clipboard as TSV
   $tTsv = (@("key`twhat it does`thow it's learned`tcontext`tvalue`tsource`tchanged`twhy") + @($tun | Sort-Object key, ctx, ent | ForEach-Object { (@($_.key, $_.ds, $_.lr,"$($_.ctx)$(if ($_.ent -and -not $_.ctx) { $_.ent })", $_.val, $(if ($_.src) { $_.src } else { 'default' }), $_.chg, $_.why) | ForEach-Object { "$_" -replace '[\t\r\n]+', ' ' }) -join "`t" })) -join "`n"

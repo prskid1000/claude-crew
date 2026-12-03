@@ -108,6 +108,15 @@ $rov = & { . $O; $n = [datetime]'2026-01-02T15:00:00'; $sx = [pscustomobject]@{ 
   "$([regex]::Match($h, "(?s)data-g='rr-wf_8'.{0,600}").Value -notmatch 's-act''>running') $($h -match 'usage as of 01-02 12:00')" }
 Expect "runs band: this sweep's ended workflow row beats an older usage pass's running; the band says how old usage is ($rov)" ($rov -eq 'True True')
 Expect "runs band: a stale run is chipped, its hours only where its steps ran (1 hour), a board-only run newer than usage says counting ($rbd)" ($rbd -eq 'True 1 True')
+# the running header = the board (2026-12-03: 9 running · 13 agents beside 5 runs): a workflow whose board run name differs from its usage
+# name is one run (its "(workflow)" row names the wf id), a just-crashed STOPPED row runs nothing
+$rhd = & { . $O; $n = [datetime]'2026-01-02T15:00:00'; $t0 = $n.AddMinutes(-30).ToString('o'); $t1 = $n.AddMinutes(-2).ToString('o')
+  $run = [pscustomobject]@{ run = 'testy-hm'; id = 'wf_2'; label = 'testy-hm'; kind = 'test'; started = $t0; status = 'running'; at = $t1; tok = 5; steps = @(); wall = 30 }
+  $ag = @([pscustomobject]@{ name = 'tp-3 (workflow)'; run = 'tp-3'; task = 'testy.js wf_2 · steps 1/4'; state = 'ACTIVE'; since = $t0; last = $t1 }) + @(foreach ($a0 in 'checky-a', 'checky-b') { [pscustomobject]@{ name = "$a0 (checky)"; run = 'tp-3'; state = 'ACTIVE'; since = $t0; last = $t1 } }) +
+    @([pscustomobject]@{ name = 'kitty-c (kitty)'; run = 'kit-p'; state = 'STOPPED'; stopped = 'crashed'; since = $t1; last = $t1 }, [pscustomobject]@{ name = 'kitty-a (kitty)'; run = 'kit-a'; state = 'ACTIVE'; since = $t0; last = $t1 })
+  $h = Format-KitSuperviseHtml ([pscustomobject]@{ at = $n.ToString('o'); agents = $ag; stats = [pscustomobject]@{ usage = [pscustomobject]@{ at = $n.ToString('o'); runs = @($run) } } })
+  [regex]::Match($h, '\d+ running · \d+ agents').Value }
+Expect "runs band: the running header counts each run once, a crashed row in none ($rhd)" ($rhd -eq '2 running · 3 agents')
 # board -> run by proof only (owner 2026-11-21): a reviewer whose transcript is in workflows/wf_7 counts in that run; a standalone revy
 # overlapping the wave in time (same name) keeps its own row in the agents kind; a run's title = run name + task codes, mandate in the tooltip
 $rsa = & { . $O; $n = [datetime]'2026-01-02T15:00:00'; $sx = [pscustomobject]@{ label = 'review:A1'; role = 'revy'; at = $n.AddHours(-2).ToString('o'); min = 20; result = 'pass'; tok = 5 }
@@ -201,9 +210,11 @@ $cf = Get-KitPath usage-cache; $cj = Get-Content $cf -Raw | ConvertFrom-Json -As
 function Get-KitStorageSamples { param($Drive, $Tail) foreach ($x in @(0, 100), @(3600, 110), @(7200, 60)) { [pscustomobject]@{ t = $x[0]; free = $x[1] } } }   # a 50 GB drop in the last hour
 $sr = Get-KitSuperviseSeries @('disk D: 60 GB free, +25 GB/h (normal 1), full in 2.4 h') $null; $h2 = Format-KitSuperviseHtml ([pscustomobject]@{ at = (Get-Date).ToString('o'); stats = [pscustomobject]@{ disks = $sr.disks } })
 "$($sr.disks[0].h1) $($h2.Contains('filling 25 GB/h (11 min) &#183; last hour 50 GB used'))"
+function Get-KitStorageSamples { param($Drive, $Tail) foreach ($x in @(0, 100), @(40000, 90)) { [pscustomobject]@{ t = $x[0]; free = $x[1] } } }   # a sampler gap: no "last hour"
+"gap:$((Get-KitSuperviseSeries @('disk D: 60 GB free, +25 GB/h (normal 1), full in 2.4 h') $null).disks[0].h1)"
 '@ @((Join-Path $k 'skills/bossy/bossy.ps1'), $uy) | Out-String
 $yv = @($yo.Trim() -split "`r?`n")
-Expect "usage numbers: prices, outcomes, runs, host MRs, charts, disk filling ($($yv -join ' // '))" ($yv[-5] -eq 'build:A=fail,check:A=pass,decide:A=wait,fix:A=fail,review:A=empty,track:A=stopped|100|0.0009|2E-05|0.00015|gpt-x|5 2 1 1 1' -and $yv[-4] -eq '1|1 1/6/wf_y2|1110 0.0086|3539|host 1 1' -and $yv[-3] -eq 'True True 0 True True True' -and $yv[-2] -eq 'claude-opus-5-5,claude-sonnet-5-5|1|0' -and $yv[-1] -eq '-50 True')
+Expect "usage numbers: prices, outcomes, runs, host MRs, charts, disk filling; a sampler gap is no 1 h delta ($($yv -join ' // '))" ($yv[-6] -eq 'build:A=fail,check:A=pass,decide:A=wait,fix:A=fail,review:A=empty,track:A=stopped|100|0.0009|2E-05|0.00015|gpt-x|5 2 1 1 1' -and $yv[-5] -eq '1|1 1/6/wf_y2|1110 0.0086|3539|host 1 1' -and $yv[-4] -eq 'True True 0 True True True' -and $yv[-3] -eq 'claude-opus-5-5,claude-sonnet-5-5|1|0' -and $yv[-2] -eq '-50 True' -and $yv[-1] -eq 'gap:')
 Remove-Item (Join-Path $ld 'wf_y1.json'), (Join-Path $ld 'wf_y2.json') -Force
 # (moved from dashboard, supervise, tracker tests: their caps)
 # test runs by the result's own at (a copy or touch moves the file time): written now, at 2 days ago -> that day

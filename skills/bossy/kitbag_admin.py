@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23 helpers · L64 setup · L174 config · L411 recover · L556 release · L607 cost · L717 scan · L848 faults ·
-  L1087 popups · L1208 characters · L1243 tools · L1385 org layer
+Sections: L23 helpers · L64 setup · L174 config · L414 recover · L559 release · L610 cost · L720 scan · L850 faults ·
+  L1089 popups · L1210 characters · L1245 tools · L1387 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -71,7 +71,7 @@ def cmd_setup(kit, fix):
     rc, hp, _ = git(kit, 'config', 'core.hooksPath')
     if hp != '.githooks':
         need_setup.append('core.hooksPath is not .githooks (pre-push gate off)')
-    cfg, _ = load_json(osp.join(kit, 'skills/crafty/kit.local.json'))
+    cfg = local_config(kit, 'kit.local.json')   # org < personal < machine: an org-only tracker / git host still gets its CLI check
     rc, ex, _ = git(kit, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude')
     excl = open(ex, encoding='utf-8', errors='replace').read() if rc == 0 and osp.isfile(ex) else ''
     miss = [p for p in ((cfg or {}).get('localOnly') or []) if f"/{p.replace(chr(92), '/').strip('/')}" not in excl]
@@ -217,9 +217,10 @@ def cmd_config(kit, fill, ack=False):
               and top not in ('default', 'browser', 'keepFreeGB') and not under_documented(p, documented):
                 out('WARN', 'CONFIG-UNKNOWN', f'{loc_rel} {p}', 'key not in the example nor docs/reference/configuration.md: a typo, or an undocumented key a script reads?')
         # deploy.triggers: a key = an env, its group (<key>-*) or a repo; one matching nothing never gives the standing word
-        rps = [r for r in loc.get('repos') or [] if isinstance(r, dict)]
+        tc = local_config(kit, 'kit.local.json') if loc_rel.endswith('kit.local.json') else loc   # triggers and repos of every layer
+        rps = [r for r in tc.get('repos') or [] if isinstance(r, dict)]
         envs = {str(d.get('target')) for r in rps for d in r.get('deploys') or [] if isinstance(d, dict) and d.get('target')}
-        for tk in ((loc.get('deploy') or {}).get('triggers') or {}) if isinstance(loc.get('deploy'), dict) else ():
+        for tk in ((tc.get('deploy') or {}).get('triggers') or {}) if isinstance(tc.get('deploy'), dict) else ():
             if tk not in {str(r.get('name')) for r in rps} and not any(e == tk or e.startswith(tk + '-') for e in envs):
                 out('WARN', 'CONFIG-TRIGGER', f'{loc_rel} deploy.triggers.{tk}', 'matches no repos[].name nor repos[].deploys target (exact or <key>-*): never a standing word')
         if changed:
@@ -229,9 +230,11 @@ def cmd_config(kit, fill, ack=False):
                 json.dump(loc, f, indent=2, ensure_ascii=False)
                 f.write('\n')
             out('INFO', 'CONFIG-DEFAULT', loc_rel, f'written (backup {bak}: disposable runtime cache)')
-        if loc_rel.endswith('kit.local.json'):
-            config_rules(kit, loc)
-            caps_rules(kit, loc, ack)
+        if loc_rel.endswith('kit.local.json'):   # what scripts resolve: org < personal < machine (an org-only tracker is no CAPS-LOST)
+            eff = local_config(kit, 'kit.local.json')
+            eff['orgTerms'] = [t for _, v in config_layers(kit) for t in (v.get('orgTerms') or [])]   # every layer's list: pre-push scans them all
+            config_rules(kit, eff)
+            caps_rules(kit, eff, ack)
         elif loc_rel.endswith('targets.local.json'):
             targets_rules(loc)
         else:
@@ -754,8 +757,7 @@ def script_config_keys(kit, files):
 def cmd_scan(kit):
     files = tracked(kit) or []
     k = load(kit)
-    local = osp.join(main_clone(kit), 'skills', 'crafty', 'kit.local.json')
-    terms = (load_json(local)[0] or {}).get('orgTerms') if osp.isfile(local) else None
+    terms = list(dict.fromkeys(t for _, v in config_layers(kit) for t in (v.get('orgTerms') or []))) or None   # every layer's, as pre-push
     for code, where, problem in lint(k, graph(k), terms):
         out('ACT', ('GENERIC-' if code == 'ORG-TERM' else 'LINT-') + code, where, problem)
     texts = {f: read(osp.join(kit, f)) for f in files}

@@ -3,8 +3,8 @@ usage.ps1 (core): tokens, cost and time per run, step, role and model for the su
 budget -Usage; budget handoffs and their successors; dot-sourced by bossy.ps1 (skills/bossy/adapters/).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L10 usage · L409 context · L763 waste (owner 2026-11-23 · L833 split · L908 budget · L1000 handoffs · L1052 limits ·
-  L1071 workflow config · L1115 dead runs · L1120 reset
+Sections: L10 usage · L413 context · L767 waste (owner 2026-11-23 · L837 split · L912 budget · L1006 handoffs · L1058 limits ·
+  L1077 workflow config · L1121 dead runs · L1126 reset
 #>
 #Requires -Version 7
 # ---- usage: tokens, cost, time per run, step, role, model (Statistics "Usage"); transcripts parsed incrementally, cached
@@ -182,15 +182,16 @@ function Get-KitUsage([datetime]$Now = (Get-Date), [int]$Days = 7, [double]$Seco
   # $null (split not recorded); an older cache record (no parts yet) waits for its reread
   $add = { param($a, $b, [int]$n) @(for ($i = 0; $i -lt $n; $i++) { [double]@($a)[$i] + [double]@($b)[$i] }) }
   $mkStep = { param($u, [string]$model, [hashtable]$x) if ($u.days -and $u.days.Count -and [int]$u.v -lt 3) { return }
-    $v = [long[]]::new(5); $cs = $null; $c4 = $null; $dc = @{}; $ut = 0L; $um = [ordered]@{}; foreach ($pt in @(Get-KitUsageParts $u $dayKeys)) { for ($i = 0; $i -lt 5; $i++) { $v[$i] += $pt.v[$i] }; $pm = if ($pt.model) { $pt.model } else { $model }; $s4 = & $price $pt.v $pm; $c = if ($null -ne $s4) { [double]($s4 | Measure-Object -Sum).Sum }
+    $v = [long[]]::new(5); $cs = $null; $c4 = $null; $dc = @{}; $ut = 0L; $um = [ordered]@{}; $bm = @{}; foreach ($pt in @(Get-KitUsageParts $u $dayKeys)) { for ($i = 0; $i -lt 5; $i++) { $v[$i] += $pt.v[$i] }; $pm = if ($pt.model) { $pt.model } else { $model }; $s4 = & $price $pt.v $pm; $c = if ($null -ne $s4) { [double]($s4 | Measure-Object -Sum).Sum }
       if ($null -ne $c) { $cs = [double]$cs + $c; $mcost[$pm] = [double]$mcost[$pm] + $c; $c4 = & $add $c4 $s4 4 }; $d0 = @($dc[$pt.day]); $pu = if ($null -eq $c) { & $tok4 $pt.v } else { 0L }; if ($pu) { $ut += $pu; $um[$(if ($pm) { $pm } else { '(no model)' })] = 1 }   # slot 10: the day's tokens with no price
+      $bk = if ($pm) { $pm } else { '(no model)' }; $b0 = @($bm[$bk]); $bm[$bk] = @(([long]$b0[0] + (& $tok4 $pt.v)), $(if ($null -ne $c -or $null -ne $b0[1]) { [double]$b0[1] + [double]$c }))   # tokens, cost per message model
       $dc[$pt.day] = @(([long]$d0[0] + (& $tok4 $pt.v)), $(if ($null -ne $c -or $null -ne $d0[1]) { [double]$d0[1] + [double]$c })) + @(& $add @($d0[2..5]) $pt.v 4) + @(& $add @($d0[6..9]) $s4 4) + @([long]$d0[10] + $pu) }   # by index: a pipeline drops the $null cost slot of an unpriced part and shifts every value
     $tk = & $tok4 $v; if (-not $tk -and $u.days -and $u.days.Count) { return }
     $hr = @{}; if ($u.tOk -and $u.hrs) { foreach ($kv in $u.hrs.GetEnumerator()) { $hd, $hm = "$($kv.Key)" -split '[|]', 2; if ($hd.Substring(0, 10) -notin $dayKeys) { continue }; $hv = @($kv.Value | ForEach-Object { [long]$_ })
         $hc = Get-KitUsageCostSplit $hv $(if ($hm) { $hm } else { $model }); $hr[$hd] = & $add $hr[$hd] (@($hv[0..3]) + @(if ($hc) { $hc } else { 0, 0, 0, 0 })) 8 } }
     $tmS = if ($u.tmd) { $s6 = @(0.0) * 6; foreach ($kv in $u.tmd.GetEnumerator()) { if ("$($kv.Key)" -in $dayKeys) { for ($i = 0; $i -lt 6; $i++) { $s6[$i] += [double]@($kv.Value)[$i] } } }; $s6 } elseif ($u.t0 -and [datetimeoffset]$u.t0 -ge [datetimeoffset]$since) { $u.tm }   # the window's days only; no per-day split and begun before the window: unsplit (wall clock)
     $tmv = if ($u.tOk -and $null -ne $tmS) { @($tmS | ForEach-Object { [math]::Round([double]$_ / 60, 1) }) }
-    $o = [ordered]@{ run = ''; wid = ''; label = ''; type = ''; role = ''; model = $model; in = $v[0]; out = $v[1]; cr = $v[2]; cw = $v[3]; cw1 = $v[4]; tok = $tk; cost = $cs; cs = $c4; unp = $ut; unpM = (@($um.Keys) -join ', '); tm = $tmv; act = $(if ($tmv) { [math]::Round(($tmv | Measure-Object -Sum).Sum, 1) }); hrs = $hr; min = (& $mins $u); tools = [int]$u.tools; result = 'pass'; round = 1; retry = 0; dayc = $dc; at = ''; t0 = "$($u.t0)"; mrs = @(); cx = (Get-KitContextSummary $u.cx $dayKeys) }
+    $o = [ordered]@{ run = ''; wid = ''; label = ''; type = ''; role = ''; model = $model; in = $v[0]; out = $v[1]; cr = $v[2]; cw = $v[3]; cw1 = $v[4]; tok = $tk; cost = $cs; cs = $c4; unp = $ut; unpM = (@($um.Keys) -join ', '); tm = $tmv; act = $(if ($tmv) { [math]::Round(($tmv | Measure-Object -Sum).Sum, 1) }); hrs = $hr; min = (& $mins $u); tools = [int]$u.tools; result = 'pass'; round = 1; retry = 0; dayc = $dc; bm = $bm; at = ''; t0 = "$($u.t0)"; mrs = @(); cx = (Get-KitContextSummary $u.cx $dayKeys) }
     foreach ($kv in $x.GetEnumerator()) { $o[$kv.Key] = $kv.Value }
     if ($u.cx.days) { foreach ($kv in $u.cx.days.GetEnumerator()) { $dk = "$($kv.Key)"; if ($dk -notin $dayKeys) { continue }; $dv = @($kv.Value); if (-not $ctxDay[$dk]) { $ctxDay[$dk] = @{ v = @(0.0) * 17; role = @{} } }; $cd = $ctxDay[$dk]   # Trends: the day's mix and peak per role
         for ($i = 0; $i -lt 16; $i++) { $cd.v[$i] += [double]$dv[$i] }; if ([double]$dv[16] -gt $cd.v[16]) { $cd.v[16] = [double]$dv[16] }; $rk = if ($o.role) { "$($o.role)" } else { 'agent' }; if ([double]$dv[16] -gt [double]$cd.role[$rk]) { $cd.role[$rk] = [double]$dv[16] } } }
@@ -264,6 +265,9 @@ function Get-KitUsage([datetime]$Now = (Get-Date), [int]$Days = 7, [double]$Seco
           loop = (& $sumOf loop); at = (& $mx at); steps = $ss }) $ss })
   # avgMin / p90Min: a step's active time (model + tools + waiting) when its split is recorded, else its elapsed (wall clock: wallN steps)
   $grp = { param([string]$by, $ss = $steps) @($ss | Where-Object { (Get-KitMember $_ $by) -and $_.tok } | Group-Object $by | ForEach-Object { $g = @($_.Group); $tv = @($g | ForEach-Object { if ($null -ne $_.act) { $_.act } else { $_.min } } | Where-Object { $null -ne $_ }); [pscustomobject]@{ k = $_.Name; n = $g.Count; sum = [long]($g | Measure-Object tok -Sum).Sum; cost = $(if (@($g | Where-Object { $null -ne $_.cost }).Count) { [math]::Round((@($g | Where-Object { $null -ne $_.cost }) | Measure-Object cost -Sum).Sum, 2) }); avg = [long]($g | Measure-Object tok -Average).Average; p50 = (Get-KitPct $g.tok 0.5); p90 = (Get-KitPct $g.tok 0.9); avgMin = $(if ($tv.Count) { [math]::Round(($tv | Measure-Object -Average).Average, 1) }); p90Min = (Get-KitPct $tv 0.9); wallN = @($g | Where-Object { $null -eq $_.act -and $null -ne $_.min }).Count } | ForEach-Object { & $withSplit $_ $g } } | Sort-Object { -$_.avg * $_.n }) }
+  # tokens and cost per model from the steps' day|model parts (2026-12-03: a /model switch filed a whole transcript under its last model)
+  $byMod = { param($ss) $mm = [ordered]@{}; foreach ($s in @($ss | Where-Object { $_ -and $_.bm })) { foreach ($kv in $s.bm.GetEnumerator()) { $m0 = @($mm[$kv.Key]); $mm[$kv.Key] = @(([long]$m0[0] + [long]$kv.Value[0]), $(if ($null -ne $kv.Value[1] -or $null -ne $m0[1]) { [double]$m0[1] + [double]$kv.Value[1] })) } }
+    @($mm.Keys | ForEach-Object { [pscustomobject]@{ k = $_; sum = $mm[$_][0]; cost = $(if ($null -ne $mm[$_][1]) { [math]::Round($mm[$_][1], 2) }) } } | Sort-Object { -$_.sum }) }
   $wf = @($steps | Where-Object run); $ended = @($wf | Where-Object result -in 'pass', 'empty', 'fail', 'stopped')   # stopped: ended with no result
   $hostMrs = Get-KitUsageHostMrs $since $Now $all.host
   $dayRows = @(foreach ($dk in $dayKeys) { $ds = @($steps | Where-Object { $_.dayc[$dk] }); $tk = 0L; $du = 0L; $dm = [ordered]@{}; $dc = [Collections.Generic.List[double]]::new(); $t8 = @(0) * 8
@@ -274,9 +278,9 @@ function Get-KitUsage([datetime]$Now = (Get-Date), [int]$Days = 7, [double]$Seco
     coord = @($coord | Sort-Object { -$_.tok }); modelCost = @($mcost.GetEnumerator() | ForEach-Object { [pscustomobject]@{ k = $_.Key; v = [math]::Round($_.Value, 2) } }); unpriced = @($unp.GetEnumerator() | Sort-Object Value -Descending | ForEach-Object { [pscustomobject]@{ model = $_.Key; tok = $_.Value } })
     mrList = @(@(if ($hostMrs) { $hostMrs.mrs } else { foreach ($sx in $wf) { foreach ($mr in @($sx.mrs | Where-Object { $_ })) { @{ ref = "$mr"; day = $(try { ([datetimeoffset]"$($sx.at)").LocalDateTime.ToString('yyyy-MM-dd') } catch { '' }); lead = $null } } } }) | Sort-Object { "$($_.ref)" } -Unique)   # the Delivery repo x day map, lead times
     merged = $(if ($hostMrs) { [pscustomobject]@{ source = 'host'; user = $hostMrs.user; n = @($hostMrs.mrs).Count } } else { [pscustomobject]@{ source = 'workflows'; user = ''; n = @($wf.mrs | Where-Object { $_ } | Select-Object -Unique).Count } })
-    byType = (& $grp type); byModel = (& $grp model)
+    byType = (& $grp type); byModel = (& $byMod $steps)
     byRole = @(& $grp role | ForEach-Object { $rss = @($steps | Where-Object role -eq $_.k)   # the Spend view: a role row, its model mix and step types under it
-        $_ | Add-Member -PassThru models @(& $grp model $rss | ForEach-Object { [pscustomobject]@{ k = $_.k; sum = $_.sum; cost = $_.cost } }) | Add-Member -PassThru types @(& $grp type $rss) })
+        $_ | Add-Member -PassThru models @(& $byMod $rss) | Add-Member -PassThru types @(& $grp type $rss) })
     rates = [pscustomobject]@{ n = $ended.Count; empty = @($ended | Where-Object result -eq 'empty').Count; fail = @($ended | Where-Object result -eq 'fail').Count; stopped = @($ended | Where-Object result -eq 'stopped').Count; stuck = @($wf | Where-Object result -eq 'stuck').Count; running = @($wf | Where-Object result -eq 'running').Count; wait = @($wf | Where-Object result -eq 'wait').Count }
     days = $dayRows
     agentSteps = @($steps | Where-Object { $_.type -eq 'agent' -and $_.tf } | Select-Object tf, label, role, model, tool, tok, cost, in, out, cr, cw, cs, tm, act, min, hrs, at, cx) }   # board-only rows: tokens by transcript
@@ -911,8 +915,10 @@ function Format-KitLegend([string]$Keys, [string]$Info = '') {
 function Format-KitBoardSpend($E) { if ($null -eq $E.spend) { return '—' }; $cap = if ([double]$E.handoff -gt 0) { $E.handoff } else { $E.budget }; "$([int]($E.spend / 1000))k/$([int]($cap / 1000))k" }
 # supervise: a live row with a transcript is read between beats too, written when it moved 5k+ (the Live band reads the board files)
 function Update-KitBoardSpend($Active, [string]$Board) {
-  foreach ($e in @($Active | Where-Object { $_ -and $_.transcript -and $_.session })) { $sp1 = try { Get-KitSpend "$($e.transcript)" } catch { $null }
-    if (-not $sp1 -or [math]::Abs([double]$sp1.spend - [double]$e.spend) -lt 5000) { continue }; $e | Add-Member -Force NoteProperty spend $sp1.spend
+  # a row read before this sweep's status pass wrote its transcript: the file again; a null spend fills at once (2026-12-03: "spend —" all first sweep)
+  foreach ($e in @($Active | Where-Object { $_ -and $_.session })) { $tf1 = if ($e.transcript) { "$($e.transcript)" } else { try { "$((Get-Content -LiteralPath (Join-Path $Board "$($e.session).json") -Raw | ConvertFrom-Json).transcript)" } catch { '' } }
+    $sp1 = if ($tf1) { try { Get-KitSpend $tf1 } catch { $null } }
+    if (-not $sp1 -or ($null -ne $e.spend -and [math]::Abs([double]$sp1.spend - [double]$e.spend) -lt 5000)) { continue }; $e | Add-Member -Force NoteProperty spend $sp1.spend
     try { Update-BoardEntry (Join-Path $Board "$($e.session).json") { param($x) $x | Add-Member -Force NoteProperty spend $sp1.spend; $x } } catch { } }
 }
 # board show / join: the active rows per run (bossy.ps1 Print)

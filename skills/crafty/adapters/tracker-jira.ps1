@@ -79,6 +79,8 @@ function __TrJira([string]$Method, [string]$Path, $Body, [string]$FilePath) {
 }
 # adapter:tracker/jira: Jira Cloud (JIRA_BASE_URL + JIRA_EMAIL + JIRA_API_TOKEN), also jira-server
 Register-KitAdapter 'tracker' 'jira' @{
+  # ADF and wiki have no hidden node: an HTML comment marker is plain visible text, so markers go as zero-width links
+  'caps' = @{ linkMarkers = $true }
   'url' = { param($a) "$(__TrBase JIRA_BASE_URL)/browse/$($a.id)" }
   'view' = { param($a)
     $j = __TrJira 'GET' "issue/$($a.id)?fields=summary,status,parent,assignee,subtasks,project,description,labels" $null; if (-not $j.key) { return }
@@ -137,4 +139,4 @@ Register-KitAdapter 'tracker' 'jira' @{
   }
 }
 # adapter:tracker/jira-server: Server / Data Center = jira verbs on REST v2 (JIRA_TOKEN bearer or email + token)
-Register-KitAdapter 'tracker' 'jira-server' @{ '*' = { param($a, $v) & $KitAdapters.tracker.jira[$v] $a $v }; 'labels' = { param($a) & $KitAdapters.tracker.jira.labels $a } }   # labels: a cap (tags native)
+Register-KitAdapter 'tracker' 'jira-server' @{ 'caps' = @{ linkMarkers = $true }; '*' = { param($a, $v) & $KitAdapters.tracker.jira[$v] $a $v }; 'labels' = { param($a) & $KitAdapters.tracker.jira.labels $a } }   # labels: a cap (tags native)

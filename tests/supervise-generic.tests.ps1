@@ -267,6 +267,11 @@ $tsHtml = & { . $O; Format-KitSuperviseHtml ([pscustomobject]@{ at = $tsN.ToStri
 $tsHit = @(foreach ($tc in 'young', 'flaky') { $tv = $tsJ.areas.$tc; $tsHtml -match "<td data-k='Class'>$tc</td><td data-k='Areas'>$($tv.n)</td><td data-k='Area s per run'><span class=bar>.*?</span><span class=bl>$($tv.s) s</span>" })
 Expect "dashboard Kit tests: young 1 (20 s), flaky 1 (6 s) from the store, each a row with a labelled bar; the flaky area to fix ($($tsJ.areas.young.n)/$($tsJ.areas.young.s) $($tsJ.areas.flaky.n)/$($tsJ.areas.flaky.s) $($tsHit -join ','))" ($tsJ.areas.young.n -eq 1 -and $tsJ.areas.young.s -eq 20 -and $tsJ.areas.flaky.n -eq 1 -and $tsJ.areas.flaky.s -eq 6 -and
   ($tsHit -join ',') -eq 'True,True' -and $tsHtml -match "Kit tests</h3><span class=cnt>\(1 to fix\)" -and $tsHtml -match "<td data-k='Kind'>flaky</td><td data-k='Area'>f</td>.*?<td data-k='Fails / runs'>1 /(?:<wbr>)? 2</td>")
+# repos tile (2026-12-03: 6-day-old sync files counted dirty / diverged): a sync older than 3 x sync.everyMinutes names none, its row says its age
+$rdy = & { . $O; $at = [datetime]'2026-01-08T10:00:00'; $e = { param($x) "$x" }; $rp = [pscustomobject]@{ repos = @([pscustomobject]@{ repo = 'a'; branches = 3; worktrees = 2; kept = 1 }, [pscustomobject]@{ repo = 'b'; branches = 2; worktrees = 1; kept = 0 }) }
+  $sy = @([pscustomobject]@{ repo = 'a'; at = $at.AddMinutes(-30).ToString('o'); dirty = @('w1'); diverged = @('x') }, [pscustomobject]@{ repo = 'b'; at = $at.AddDays(-6).ToString('o'); dirty = @('w2'); diverged = @('y') })
+  $rw = @(Get-KitRepoDayRows $rp $sy @() @($at.ToString('yyyy-MM-dd'))); "$($rw[0].ex)|$(@($rw | Where-Object { $_.n -eq 'b' })[0].subh)" }
+Expect "repos tile: a stale sync names no dirty / diverged worktree, its row says when it ran ($rdy)" ($rdy -eq '5 branches · 3 worktrees · 1 kept · 1 dirty · 1 diverged|kept 0 · last sync 01-02 10:00')
 # D1 (owner 2026-11-19): kit-owned = the kit's trees summed, other processes = the machine minus them: both rows have CPU samples and now values; a row with no sample folds
 $kow = & { . $O; $n = [datetime]'2026-01-02T10:00:00'; $cs = [pscustomobject]@{ samples = @([pscustomobject]@{ at = $n.AddMinutes(-20).ToString('o'); s = 600; all = 50; g = @{ 'e · api' = 10; 'phone P' = 5 }; m = @{ 'e · api' = 2; 'phone P' = 1 }; top = @() }); svc = @('e · web') }
   $h = Format-KitSuperviseHtml ([pscustomobject]@{ at = $n.ToString('o'); mem = @{ TotalGB = 16; AvailGB = 8 }; stats = [pscustomobject]@{ cpu = $cs } })
@@ -348,6 +353,8 @@ Expect 'tidy prep: group, lesson, retired; done stamps' (-not $tp.stamped -and $
 $jr = Invoke-Js wf-rel @'
 const c = _mock(_pass); await run({ brief: 'C:/b/w.md', ..._kl, agents: [{ id: 'X1' }] }, c.agent, _n, _n, pipeline); const L = c.calls.map((x) => x.label)
 console.log(`release:${L.indexOf('release:X1') > L.indexOf('build:X1') && L.filter((l) => l === 'release:X1').length === 2 && /release -Agent 'devy-X1' -Reason 'agent finished'/.test(c.calls.find((x) => x.label === 'release:X1').prompt)}`)
+const c2 = _mock(async (p, o) => /^build:/.test(o.label) ? { ...(await _pass(p, o)), runId: 'devy-X1-2' } : _pass(p, o)); await run({ brief: 'C:/b/w.md', ..._kl, agents: [{ id: 'X1' }] }, c2.agent, _n, _n, pipeline)
+const r2 = c2.calls.filter((x) => x.label === 'release:X1'); console.log(`release-other:${r2.length === 2 && r2.every((x) => /release -Agent 'devy-X1,devy-X1-2' -Reason/.test(x.prompt))}`)
 '@ (Join-Path $src 'workflows/buildy.js')
 # owner's untracked MRs merged in 24 h = one WATCH; host list cached a beat, tracking re-read
 $um = @'
@@ -369,6 +376,6 @@ $ig = Px $O track ignore -Mrs 'shop!8729' -Reason 'not mine' | Out-String; $u3 =
 $uc = @(Get-Content (Join-Path (TkPath $k cache) 'um-calls.txt') -ErrorAction SilentlyContinue).Count
 Expect "supervise: an untracked merged MR of the owner = one WATCH with its track add; tracked, ignored or deploy MR -> gone; host listed once per beat ($uc)" ($ig -match 'ignored shop!8729' -and $u3 -notmatch 'tracked by no task' -and $u1 -match '1 MR\(s\) of me merged in 24 h tracked by no task: shop!8729 \(fix: test support root\)' -and
   $u1 -match "track add -Task 7 -Mrs 'shop!8729'" -and $u1 -match 'shop!8729 merged, no task' -and $u1 -match 'full: report' -and $u1 -notmatch 'shop!(8725|1|2|3|4|5)\b' -and $u2 -notmatch 'tracked by no task' -and $uc -eq 1)
-Expect-Each $jr 'buildy: # (after the build stage and the run)' 'release'
+Expect-Each $jr 'buildy: # (after the build stage and the run; a reported other RUN-ID too)' 'release', 'release-other'
 Remove-TestKit $k
 Complete-Tests

@@ -28,7 +28,7 @@ a non-kit dir).
 
 Sections: L44 paths · L141 state · L189 the one name normaliser (owner 2026-11-25) · L368 kitlog · L497 load · L1068 lint ·
   L1496 lint command · L1811 audit · L1964 registry · L2025 runOn · L2084 tools · L2172 parity · L2876 arch lint · L3197 prose ·
-  L3306 code · L3499 sections · L3631 budget · L3652 migrate · L3861 plugins · L4025 state lint · L4213 main
+  L3306 code · L3499 sections · L3631 budget · L3652 migrate · L3861 plugins · L4029 state lint · L4217 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -1500,7 +1500,7 @@ def org_term_rx(terms):
                        0 if t.strip() != t.strip().lower() else re.I) for t in terms if isinstance(t, str) and t.strip() and not t.strip().startswith('<')]
 
 def org_terms_of(value):
-    """--org-terms: a kit.local.json (its orgTerms + its kit's org layer's) or a comma list."""
+    """--org-terms: a kit.local.json (its orgTerms + every layer's of its kit, as pre-push) or a comma list."""
     if value.lower().endswith('.json') and not osp.isfile(value):   # a mistyped path as a "term" passes every file
         print(f'kitbag lint: --org-terms {value}: no such file', file=sys.stderr); sys.exit(2)
     if not osp.isfile(value):
@@ -1509,7 +1509,7 @@ def org_terms_of(value):
     if err:
         sys.exit(f'kitbag lint: {value}: {err}')
     kit = osp.dirname(osp.dirname(osp.dirname(osp.abspath(value))))
-    return list(dict.fromkeys((data.get('orgTerms') or []) + (org_config(kit).get('orgTerms') or [])))
+    return list(dict.fromkeys((data.get('orgTerms') or []) + [t for _, v in config_layers(kit) for t in (v.get('orgTerms') or [])]))
 
 LINT_REUSE_MIN = 30   # pre-commit right after the agent's own clean lint: one full lint, not two (33 s a kit commit)
 
@@ -3973,8 +3973,12 @@ def settings_explain(key, kit=None):
     lock = (org.get('_locks') or {}).get(key)
     rows = [('kit', kd)] + [(n, cfg_at(v, key)) for n, v in layers]
     won = 'org (locked)' if lock is not None and cfg_at(org, key) is not None else next((n for n, v in reversed(rows) if v is not None), 'none')
+    if won in ('kit', 'none') and key in ((load_json(osp.join(kit, PARAMS_JSON))[0] or {}).get('params') or {}):   # a learned key: what Get-KitParam reads
+        lv, lw = plugin('settings')._learned_now(key, kd, load_json(kit_path('param-state', kit=kit))[0] or {}, str(cfg_at(resolve_config(layers), 'params.learning') or 'on') == 'on')
+        if lw != 'default':
+            rows, won, kd = rows + [(lw, lv)], lw, lv
     return {'key': key, 'layers': [{'layer': n, 'value': v} for n, v in rows], 'winner': won, 'locked': lock,
-            'value': cfg_at(resolve_config(layers), key) if won != 'kit' else kd}
+            'value': kd if won in ('kit', 'learned', 'pinned') else cfg_at(resolve_config(layers), key)}
 
 def local_config(kit, fname):
     if fname == 'kit.local.json':

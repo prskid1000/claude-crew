@@ -182,8 +182,9 @@ Expect 'budget: join shows it, a beat at 80% = HANDOFF, recover lists the brief,
 $bsp = & { . $O; $bd = Join-Path (Kd) 'bsp'; New-Item -ItemType Directory -Force $bd | Out-Null; $tf = Join-Path $bd 't.jsonl'
   '{"message":{"model":"claude-opus-5-5","usage":{"input_tokens":1,"cache_creation_input_tokens":0,"cache_read_input_tokens":179999,"output_tokens":0}}}' | Set-Content $tf
   $e = [pscustomobject]@{ session = 's1'; agent = 'D1'; transcript = $tf; spend = $null; budget = 250000; handoff = 200000 }; Set-JsonFile (Join-Path $bd 's1.json') $e
-  $f0 = Format-KitBoardSpend $e; Update-KitBoardSpend @($e) $bd; "$f0|$(Format-KitBoardSpend $e)|$((Get-Content (Join-Path $bd 's1.json') -Raw | ConvertFrom-Json).spend)" }
-Expect "board spend: no beat yet = —, a supervise sweep reads the transcript and writes the row (180k/200k) ($bsp)" ($bsp -eq '—|180k/200k|180000')
+  $e2 = [pscustomobject]@{ session = 's2'; agent = 'D2'; spend = $null }; Set-JsonFile (Join-Path $bd 's2.json') ([pscustomobject]@{ session = 's2'; agent = 'D2'; transcript = $tf; spend = $null })   # the status pass wrote its transcript after the read
+  $f0 = Format-KitBoardSpend $e; Update-KitBoardSpend @($e, $e2) $bd; "$f0|$(Format-KitBoardSpend $e)|$((Get-Content (Join-Path $bd 's1.json') -Raw | ConvertFrom-Json).spend)|$($e2.spend)" }
+Expect "board spend: no beat yet = —, a supervise sweep reads the transcript and writes the row (180k/200k), also one the same sweep's status pass found ($bsp)" ($bsp -eq '—|180k/200k|180000|180000')
 $an = & { . $O; $c = @{ outbox = 4; toolErrors = 2; errorRun = 'wf1' }
   "$((Get-KitAnomalies $c @{ outbox = 1; toolErrors = 1 }).flags.what -join "`n")`n$((Get-KitAnomalies @{ outbox = 0 } @{}).flags.Count)" }
 $want = 'outbox grew to 4', '1 new agent', '\n0$'

@@ -84,6 +84,7 @@ const REPORT = {
   foreignHooks: SA,
   summary: dsc('<=200 words; merge state: mrs'),
   handoff: dsc('handoff only: resume brief path'),
+  runId: dsc('the RUN-ID board join gave you when it differs from devy-<area> (PARALLEL / REFUSED); it holds your leases'),
  },
  required: ['mrs', 'worktrees', 'done', 'deferred', 'needsDecision', 'localTest', 'needsLiveCheck', 'seed', 'foreignHooks', 'summary', 'testerGuide'],
 }
@@ -101,9 +102,11 @@ const onLocal = async (p, o) => { const u = `${o.agentType}:${String(o.label).sp
 const agent1 = agent, REDO = /^(review|migration-review|dispute|none-word|budget|producer-wait|merge-wait|ci|followups)(?=:|$)/, EDIT = /^(build|ship|track|handoff|local|local-strong|fix|resume|envfix-resume|postmerge|loop|docs):/
 const LIMIT = /\b(weekly|usage|session|daily) limit\b|usage_limit_reached/i, agentUp = async (p, o) => { const lr = await onLocal(p, o); if (lr && typeof lr === 'object') return lr; if (lr) p = p.replace(/^(STEP: )?/, `$1${lr}\n`); const t = [TIERS.fast, TIERS.balanced, TIERS.strong], up = t.slice(t.indexOf(o.model) + 1 || 3).find((m) => m && m !== o.model)
  try { return await agent1(p, o) } catch (e) { const em = String(e.message || e); if (o.agentType === 'steppy' && /steppy/.test(em)) return agent1(p, { ...o, agentType: 'kitty' }); if (!up || !LIMIT.test(em)) throw e; log(`${o.label}: ${o.model} usage limit: once on ${up}`); return agent1(p, { ...o, model: up, label: `${o.label}@up` }) } }
-try { agent = async (p, o = {}) => { const r = await agentUp(p, o), ed = EDIT.test(o.label); if (r || !(ed || REDO.test(o.label))) return r
+// a devy that joined under another RUN-ID holds its leases there: releaseAll frees it too
+const OTHER_RID = {}, noteRid = (o, r) => { const ar = String(o.label || '').split(':')[1], ri = r && typeof r.runId === 'string' ? r.runId.trim() : ''; if (o.agentType === 'devy' && ar && /^devy-[\w.-]+$/.test(ri)) (OTHER_RID[ar.split('@')[0]] = OTHER_RID[ar.split('@')[0]] || new Set()).add(ri) }
+try { agent = async (p, o = {}) => { const r = await agentUp(p, o), ed = EDIT.test(o.label); noteRid(o, r); if (r || !(ed || REDO.test(o.label))) return r
  log(`${o.label}: redo`); if (typeof setTimeout === 'function') await new Promise((ok) => setTimeout(ok, 20000))
- return agentUp(p.replace(/^(STEP: )?/, `$1No report came back: ${ed ? 'first find what is done (wt lease + wt status, git log, board, MR state), never apply a change twice; then ' : ''}do it now (a merged MR: report it, never merge twice).\n`), { agentType: 'devy', ...o, label: `${o.label}@redo` }) } } catch { log('WARNING: no step retry') }
+ return agentUp(p.replace(/^(STEP: )?/, `$1No report came back: ${ed ? 'first find what is done (wt lease + wt status, git log, board, MR state), never apply a change twice; then ' : ''}do it now (a merged MR: report it, never merge twice).\n`), { agentType: 'devy', ...o, label: `${o.label}@redo` }).then((r2) => (noteRid({ agentType: 'devy', ...o }, r2), r2)) } } catch { log('WARNING: no step retry') }
 const SO = (label, phase, model = MODELS.step) => ({ label, phase, schema: OK_SCHEMA, model, effort: 'low' })
 const runStep = (cmd, label, phaseName, { ok = 'when it ran', slow = false, whole = false } = {}) =>
  agent(`STEP: run exactly this in PowerShell${slow ? ' (tool timeout 600000)' : ''} and return ok=true ${ok} (else ok=false) with ${whole ? 'its full output' : 'its last output line'}, nothing else:${PATHS}\n${cmd}`, { ...SO(label, phaseName), agentType: 'steppy' })
