@@ -7,14 +7,16 @@ to 127.0.0.1 only; a Save on the served dashboard applies at once (kitbag_settin
   python -X utf8 skills/bossy/kitbag.py serve stop      # POST /stop with the state key; exit 1 when it was down
   python -X utf8 skills/bossy/kitbag.py serve run       # the server in the foreground (start and ensure run this detached)
 
-Core: start / stop (the guard warm server's lifecycle: one per machine, started detached outside the caller's job object, ends
-itself after supervise.serveIdleMinutes with no request; 0 = supervise.heartbeatMinutes), the access check (peer 127.0.0.1, Host
+Core: start / stop (the guard warm server's lifecycle: one per machine by a lock file, started detached outside the caller's job
+object by health, the OS timer tick and each -AutoFix sweep, ends itself after supervise.serveIdleMinutes with no request; 0 =
+supervise.heartbeatMinutes), the access check (peer 127.0.0.1, Host
 127.0.0.1:<port> or localhost:<port>, an Origin header must be that origin: no DNS rebinding, no other site's page), the token
 check (a POST body is the page's signed edits doc: kitbag_settings.py check_edit_file), routes in ROUTES (@route; docs/reference/
-dashboard.md "Local server"; /api/live: the Live section's rows from the state files, no sweep; /api/sweep: Refresh now). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port,
-started, key} (key: stop only; the port is reused on restart).
+dashboard.md "Local server"; /api/live: the page's live tiles from the state files and the last sweep's stamp, no sweep; /api/sweep:
+one sweep for a stale page). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port,
+started, key} (key: stop only; the port is reused on restart) and its lock file (once).
 Exit codes: 0 ok · 1 down or refused · 2 usage error.
-Sections: L22 core · L98 routes · L295 lifecycle
+Sections: L24 core · L100 routes · L294 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -156,98 +158,95 @@ def _age_s(stamp, now):
         return None
 
 
-def _mtime_age(path, now):
+def _epoch(stamp):
+    import datetime
     try:
-        return max(0, int(now - osp.getmtime(path))) if path else None
-    except OSError:
+        return datetime.datetime.fromisoformat(str(stamp).replace('Z', '+00:00')).timestamp()
+    except (TypeError, ValueError):
         return None
 
 
-def _usage_running():
-    """The last usage pass (budget -Usage result, next to the usage cache) -> (its stamp, {run name | workflow id: run name} of the
-    runs it saw running); (None, {}) when there is none yet."""
+def holder_alive(pid, start=None):
+    """lib.ps1 Test-KitPid: the process runs and, given its start stamp, started within 2 s of it (a reused pid: no); POSIX: the pid only."""
     try:
-        with open(osp.splitext(kit_path('usage-cache'))[0] + '.result.json', encoding='utf-8-sig') as fh:
-            u = json.load(fh)
-    except (OSError, ValueError, TypeError):
-        return None, {}
-    live = {}
-    for r in (u.get('runs') or []) if isinstance(u, dict) else []:
-        if isinstance(r, dict) and r.get('status') == 'running':
-            for k in [r.get('run'), r.get('id')] + list(r.get('ids') or []):
-                if k:
-                    live[str(k)] = str(r.get('run') or r.get('id'))
-    return (u.get('at') if isinstance(u, dict) else None), live
-
-
-def _open_runs(now):
-    """Open runs: one row per run that is running. A launch record (has a script; args-* and script-less stubs are none) counts when
-    the last usage pass saw its run running (a wf_ id shows as its run name) or it is not completed and newer than that pass; no
-    usage pass yet: not completed and touched in the last 24 h. No record carries an end, so 'not completed' alone kept ended runs."""
-    at, live = _usage_running()
-    seen, rows = _age_s(at, now), {}
-    for n, d in _jsons('launches'):
-        if not d.get('script') or n.startswith('args-'):
-            continue
-        key, age = str(d.get('run') or d.get('runId') or n), _age_s(d.get('updated') or d.get('at'), now)
-        if seen is None:
-            ok = not d.get('completed') and age in range(24 * 3600)
-        else:
-            ok = key in live or (not d.get('completed') and age is not None and age < seen)
-        row = {'run': live.get(key, key), 'script': osp.basename(str(d.get('script'))), 'age': _age_s(d.get('at'), now), 'spent': d.get('spent'), 'cap': d.get('cap')}
-        if ok and (row['run'] not in rows or (row['age'] or 0) < (rows[row['run']]['age'] or 0)):
-            rows[row['run']] = row
-    return sorted(rows.values(), key=lambda r: r['age'] or 0)
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if os.name != 'nt':
+        try:
+            os.kill(pid, 0)   # signal 0 on POSIX: a probe, nothing sent
+        except PermissionError:
+            return True
+        except OSError:
+            return False
+        return True
+    import ctypes
+    from ctypes import wintypes as w
+    k32 = ctypes.windll.kernel32   # arch-ok: os.name == 'nt' only
+    k32.OpenProcess.argtypes, k32.OpenProcess.restype = [w.DWORD, w.BOOL, w.DWORD], w.HANDLE
+    k32.CloseHandle.argtypes = [w.HANDLE]
+    h = k32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
+    if not h:
+        return False
+    try:
+        code, ft = w.DWORD(), [w.FILETIME() for _ in range(4)]
+        if not k32.GetExitCodeProcess(h, ctypes.byref(code)) or code.value != 259:   # STILL_ACTIVE
+            return False
+        if not start:
+            return True
+        s0 = _epoch(start)
+        if s0 is None or not k32.GetProcessTimes(h, *[ctypes.byref(x) for x in ft]):
+            return False   # a malformed start: not provably the same process
+        return abs(((ft[0].dwHighDateTime << 32) | ft[0].dwLowDateTime) / 1e7 - 11644473600 - s0) < 2
+    finally:
+        k32.CloseHandle(h)
 
 
 _LIVE = {'at': 0.0, 'data': None}
+_SWEEP_SEEN = {'key': None, 'at': None}
 
 
-def _last_sweep():
-    """The last sweep's page data (supervise-report.json; {} when none)."""
+def _last_sweep_at():
+    """The last sweep's stamp (supervise-report.json 'at'; None when none); read again only when the file changed."""
+    p = osp.join(report_dir(), 'supervise-report.json')
     try:
-        with open(osp.join(report_dir(), 'supervise-report.json'), encoding='utf-8-sig') as fh:
-            d = json.load(fh)
-        return d if isinstance(d, dict) else {}
-    except (OSError, ValueError):
-        return {}
+        st = os.stat(p)
+    except OSError:
+        return None
+    if _SWEEP_SEEN['key'] != (st.st_mtime_ns, st.st_size):
+        try:
+            with open(p, encoding='utf-8-sig') as fh:
+                d = json.load(fh)
+            _SWEEP_SEEN.update(key=(st.st_mtime_ns, st.st_size), at=d.get('at') if isinstance(d, dict) else None)
+        except (OSError, ValueError):
+            return None
+    return _SWEEP_SEEN['at']
+
+
+def board_live(now=None):
+    """usage.ps1 Get-KitBoardLive on the board files: agents not left, not the coordinator, a beat under idle.beatMinutes old and a
+    live holder process when the row names one; agent names sorted."""
+    now, bm = now or time.time(), 60 * float(kit_param('idle.beatMinutes') or 15)
+    return sorted((str(d['agent']) for _, d in _jsons('board') if d.get('agent') and d.get('status') != 'left' and str(d.get('type') or '') != 'coordinator'
+                   and (a := _age_s(d.get('beat'), now)) is not None and a < bm
+                   and (not d.get('holderPid') or holder_alive(d['holderPid'], d.get('holderStart')))), key=str.lower)
+
+
+def qa_seats_taken():
+    """supervise-resources.ps1 Get-KitQaSeatsTaken: seat files under <qa-seats>/seats."""
+    import glob
+    return len(glob.glob(osp.join(kit_path('qa-seats'), 'seats', '*.json')))
 
 
 def live_data(now=None):
-    """The dashboard's live rows straight from the kit state files (no sweep): agents on the board, open runs, open decisions,
-    QA seats, deploy cursors; the last sweep's ACT / WATCH flags with their age. Cached dashboard.refreshSeconds."""
+    """The page's live values (docs/reference/dashboard.md "Live"), from the state files the sweep reads for the same tiles, no sweep:
+    agents live (board), QA seats taken; the last sweep's stamp and age (a newer one: the page swaps in place). Cached
+    dashboard.refreshSeconds; reads only, no file written."""
     now, ttl = now or time.time(), float(kit_param('dashboard.refreshSeconds') or 30)
     if _LIVE['data'] is not None and now - _LIVE['at'] < ttl:
         return _LIVE['data']
-    cut = 60 * float(kit_param('idle.graceMinutes') or 30)
-
-    def quiet(d):   # seconds since its last sign of life: the beat or its transcript's last write (an agent works on between beats)
-        ages = [a for a in (_age_s(d.get('beat'), now), _mtime_age(d.get('transcript'), now)) if a is not None]
-        return min(ages) if ages else None
-    # a row with no sign of life for idle.graceMinutes stays, marked stale (its lease is released by then); no spend yet: null, never 0
-    ag = [{k: d.get(k) for k in ('agent', 'type', 'run', 'area', 'status', 'spend', 'budget', 'handoff')}
-          | {'beatAge': _age_s(d.get('beat'), now), 'stale': (quiet(d) or 0) >= cut}
-          for _, d in _jsons('board') if d.get('status') != 'left' and d.get('beat') and (_age_s(d.get('beat'), now) or 0) < 24 * 3600]
-    runs = _open_runs(now)
-    decs = [{'id': d.get('id') or n, 'gate': d.get('gate'), 'item': d.get('item'), 'agent': d.get('agent'), 'question': str(d.get('question') or '')[:200],
-             'age': _age_s(d.get('at'), now)} for n, d in _jsons('decisions') if d.get('status') not in ('answered', 'withdrawn', 'superseded', 'closed')]
-    seats = [{'seat': d.get('lease') or d.get('agent') or n, 'kind': d.get('kind'), 'age': _age_s(d.get('since'), now)} for n, d in _jsons('qa-seats', 'seats')]
-    # in progress = a deploy run's marker (running-<env>, removed when it ends) or a schedule item a pipeline started (status running),
-    # begun in the last 6 h (an abandoned schedule keeps "running" for days); a pending item is a plan; the tracker's inTest paging
-    # cursor (intest-cursor-*: left = tasks to page through) is no deploy
-    deps, fresh = [], range(6 * 3600)
-    for n, d in _jsons('deploys'):
-        if n.startswith('running-') and _age_s(d.get('start'), now) in fresh:
-            deps.append({'name': n[len('running-'):], 'left': 1, 'done': 0, 'age': _age_s(d.get('start'), now)})
-        items = [i for i in (d.get('items') or []) if isinstance(i, dict)] if n.startswith('schedule-') else []
-        left = [i for i in items if i.get('status') == 'running' and _age_s(i.get('startedAt') or d.get('at'), now) in fresh]
-        if left:
-            deps.append({'name': n[len('schedule-'):], 'left': len(left), 'done': len([i for i in items if i.get('finishedAt')]),
-                         'age': max(_age_s(i.get('startedAt') or d.get('at'), now) for i in left)})
-    sw = _last_sweep()
-    flags = [{'level': f.get('level'), 'what': str(f.get('what') or '')[:300]} for f in (sw.get('flags') or []) if f.get('level') in ('ACT', 'WATCH')]
-    data = {'at': kit_stamp(), 'refresh': ttl, 'graceSec': cut, 'agents': ag, 'runs': runs, 'decisions': decs, 'seats': seats, 'deploys': deps,
-            'sweep': {'at': sw.get('at'), 'age': _age_s(sw.get('at'), now), 'flags': flags}}
+    sw = _last_sweep_at()
+    data = {'at': kit_stamp(), 'refresh': ttl, 'agents': board_live(now), 'seats': qa_seats_taken(), 'sweep': {'at': sw, 'age': _age_s(sw, now)}}
     _LIVE.update(at=now, data=data)
     return data
 
@@ -262,10 +261,10 @@ _SWEEP = threading.Lock()
 
 @route('POST', '/api/sweep')
 def _sweep(req, path, body):
-    """Refresh now: one supervise sweep (single-flight; refused while one runs or the last one is < 1 min old), then the live rows."""
+    """A stale page's sweep: one supervise sweep (single-flight; refused while one runs or the last one is < 1 min old), then the live values."""
     if 'application/json' not in req.headers.get('Content-Type', ''):   # a cross-site form cannot send it without a preflight
         return 415, 'text/plain', 'application/json only'
-    last = _age_s(_last_sweep().get('at'), time.time())
+    last = _age_s(_last_sweep_at(), time.time())
     if last is not None and last < 60:
         return 409, 'application/json', {'error': f'a sweep ran {last} s ago: wait a minute'}
     if not _SWEEP.acquire(blocking=False):
@@ -357,6 +356,26 @@ def make_server(port=0, idle_min=None):
     return srv
 
 
+def server_lock():
+    """The one-per-machine lock (<cache>/dash-server.lock, held while serving; the OS frees it when the process ends): its open file,
+    or None when another server holds it."""
+    p = _state_file()[:-len('.json')] + '.lock'
+    os.makedirs(osp.dirname(p), exist_ok=True)
+    fh = open(p, 'a+b')
+    try:
+        if os.name == 'nt':
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fh
+    except OSError:
+        fh.close()
+        return None
+
+
 def serve(srv, state=True):
     """Serve until /stop or srv.idle seconds without a request; the state file is written at start, removed at the end."""
     p = _state_file()
@@ -446,10 +465,12 @@ def cmd_serve(argv):
         print('stopped' if ok else 'DOWN: nothing to stop')
         return 0 if ok else 1
     if verb == 'run':
-        if server_url():
-            print(f'UP {server_url()} (one per machine)')
+        lock = server_lock()   # two starts at once (health, the OS timer): the second one ends here
+        if lock is None or server_url():
+            print(f'UP {server_url() or "(another server is starting)"} (one per machine)')
             return 0
         serve(make_server(_state().get('port') or 0))
+        lock.close()
         return 0
     print(__doc__.split('\n\n')[1], file=sys.stderr)
     return 2

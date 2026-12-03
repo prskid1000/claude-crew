@@ -20,7 +20,7 @@ async function inbox(){var h=await idb.get('inbox');
  if(h){var q=await h.queryPermission({mode:'readwrite'});if(q!=='granted')q=await h.requestPermission({mode:'readwrite'});if(q==='granted')return h}
  h=await w.showDirectoryPicker({id:'kit-settings-inbox',mode:'readwrite'});if(h.name!=='settings-inbox')throw new Error('that folder is '+h.name+': pick '+X.inbox);try{await idb.set('inbox',h)}catch(e){}return h}
 async function save(edits){var f=await file(edits),loc=w.location;
- if(loc&&/^https?:$/.test(loc.protocol)){var r;try{r=await w.fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:f.text})}catch(e){throw new Error('the local server is down: run bossy.ps1 serve, then reload')}
+ if(loc&&/^https?:$/.test(loc.protocol)){var r;try{r=await w.fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:f.text})}catch(e){throw new Error('the local server is down: the kit starts it again on its next tick; reload then')}
   var o=await r.json().catch(function(){return {}});if(!r.ok)throw new Error(o.error||('server answered '+r.status));return {via:'server',name:f.name,results:o.results||[]}}
  if(typeof w.showDirectoryPicker==='function'){var h=await inbox(),fh=await h.getFileHandle(f.name,{create:true}),wr=await fh.createWritable();await wr.write(f.text);await wr.close();return {via:'inbox',name:f.name}}
  var u=w.URL.createObjectURL(new w.Blob([f.text],{type:'application/json'})),a=env.doc.createElement('a');a.href=u;a.download=f.name;env.doc.body.appendChild(a);a.click();a.remove();setTimeout(function(){w.URL.revokeObjectURL(u)},4e3);return {via:'download',name:f.name}}
@@ -31,7 +31,7 @@ function kcIdb(){function op(m,f){return new Promise(function(ok,no){var q=index
 (function(){if(typeof document==='undefined')return;var d=document,el=d.getElementById('setx');if(!el)return;var X=JSON.parse(el.textContent),R={},L=localStorage,P={},ID=0,J=JSON.stringify,DUR={ms:.001,s:1,min:60,h:3600,d:86400},LY=['personal','machine','org'];
 X.rows.forEach(function(r){R[r.k]=r});try{P=JSON.parse(L.getItem('kc-setpend')||'{}')}catch(e){}
 var core=kcSetCore({win:window,doc:d,data:X,idb:kcIdb()}),sx=d.querySelector('.sxs'),FT=' Opened as a file, Save writes a signed edits file the next sweep applies.';
-if(sx){if(/^https?:$/.test(location.protocol))sx.textContent='Served by the local server: Save applies at once.';else{sx.textContent='Local server down: run bossy.ps1 serve and open the URL it prints (Save applies at once there).'+FT;
+if(sx){if(/^https?:$/.test(location.protocol))sx.textContent='Served by the local server: Save applies at once.';else{sx.textContent='Opened as a file: the served page (the kit keeps it running, link in the heartbeat report) applies a Save at once.'+FT;
  if(X.srv)fetch(X.srv+'health',{mode:'no-cors'}).then(function(){sx.innerHTML='Edit live at <a href="'+E(X.srv)+'">'+E(X.srv)+'</a> (Save applies at once).'+FT},function(){})}}
 function E(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 function fv(v){return v==null?'default':typeof v==='string'?v:J(v)}
@@ -129,7 +129,7 @@ function Get-KitSettingsEditParts($Setx, [scriptblock]$e, $Prm = @()) {
   $sfHtml = if ($sfRows.Count) { "<div class=sfc role=group aria-label='Filter settings'>$($sfRows -join '')<div class=sfr><span class=sfl></span><span class=sfv><button type=button class='tgk sfx' data-sfx hidden>× Clear filters</button></span></div></div>" }
   $sxJ = if ($sxR.Count) { ([ordered]@{ build = "$($Setx.build)"; exp = $Setx.exp; tok = "$($Setx.tok)"; inbox = "$($Setx.inbox)"; org = "$($Setx.org)"; srv = "$($Setx.srv)"; edits = $Setx.edits
         rows = @($sxR.Values | Where-Object { -not $_.lk -and -not $_.n } | Select-Object k, v, d, ly, t, ct, b, m, mn, mx, u, rule) } | ConvertTo-Json -Depth 8 -Compress) -replace '<', '\u003c' }   # JSON escape: no tag can start inside the script
-  $sxNote = if ($sxJ) { "<p class=sxn>Click a value to edit it. <span class=sxs>Served by the local server (bossy.ps1 serve), Save applies at once; opened as a file, Save writes a signed edits file to <code>$(& $e $Setx.inbox)</code> (the browser asks for that folder once) and the next sweep applies it.</span></p><script type=application/json id=setx>$sxJ</script>" }
+  $sxNote = if ($sxJ) { "<p class=sxn>Click a value to edit it. <span class=sxs>Served by the local server, Save applies at once; opened as a file, Save writes a signed edits file to <code>$(& $e $Setx.inbox)</code> (the browser asks for that folder once) and the next sweep applies it.</span></p><script type=application/json id=setx>$sxJ</script>" }
   [pscustomobject]@{ rows = $sxR; f = $sxF; ly = $sxLy; prmK = $prmK; chips = $sfHtml; note = $sxNote; json = $sxJ }
 }
 # the Settings rows of keys no learned param row shows ($Skip: map entries a learned scope row edits); a map with entries = a header

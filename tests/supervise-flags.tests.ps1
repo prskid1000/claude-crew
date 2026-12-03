@@ -137,10 +137,10 @@ $sxH = Format-KitSuperviseHtml ([pscustomobject]@{ at = $t0.ToString('o'); stats
 function Invoke-KitExe { [pscustomobject]@{ code = 0; out = "INFO settings edit applied: a.b: 1 -> 2`nWATCH settings edits file x.json ignored (stale)`nnoise"; err = '' } }   # the sweep flag over a stubbed apply
 $sxFl = @(Get-KitSuperviseFlagsSettingsEdits -AutoFix); "sxfl:$($sxFl.Count)|$($sxFl[0].level)|$($sxFl[0].what -like 'auto-fixed: settings edit applied*')|$($sxFl[1].level)|$(@(Get-KitSuperviseFlagsSettingsEdits).Count)"
 "sx:$([regex]::Matches($sxH, "class='tv tve'").Count)|$([regex]::Matches($sxH, 'class=slk').Count)|$($sxH -match "data-sf='ly:personal'")|$($sxH -match "data-f='a:qa kd:limit c:a ly:personal s:changed'")|$($sxH -match 'id=setx>[^<]*</script>')|$($sxH -match 'function kcSetCore')|$((Get-KitStatsCss) -match 'td\.tve\{cursor:pointer')|$(($sxI0 = $sxH.IndexOf("data-sf='ly:default'")) -ge 0 -and $sxI0 -lt $sxH.IndexOf("data-sf='ly:personal'") -and $sxH -match 'class=sfr data-g=c><b class=sfl>' -and $sxH -match "title='class a: [^']+'>free<small>" -and $sxH -match 'data-sfx hidden')"
-$lvOk = $sxH -match 'id=lv data-rs=.\d+.' -and $sxH -match 'fetch\(./api/live.' -and $sxH -match 'id=lvr hidden' -and $sxH -match 'Live off: run bossy\.ps1 serve' -and $sxH -match "r\.stale\?'no beat '" -and $sxH -match "r\.spend==null\?'—'"; "lvp:$lvOk"
+$lvOk = $sxH -notmatch 'id=sec-live' -and $sxH -match "id=lvs class=chip data-rs='\d+'[^>]*>as of \d\d:\d\d<" -and @([regex]::Matches($sxH, '<span class=asof [^>]*>as of \d\d:\d\d<')).Count -eq 5 -and $sxH -match "fetch\('/api/live'" -and $sxH -match 'd\.write\(h\)' -and $sxH -notmatch 'bossy\.ps1 serve'; "lvp:$lvOk"
 '@ @((Join-Path $k 'skills/bossy/bossy.ps1'), (Kd))
 Expect "agents left per day: two leave calls of one run + agent count once ($($sh -match '^days2:'))" ($sh -contains 'days2:3>4/1')
-Expect "live section: a Live fold with the refresh setting, the poll JS, Refresh now hidden until served, the file:// line ($($sh -match '^lvp:'))" ($sh -contains 'lvp:True')
+Expect "live page (owner 2026-12-03): no Live section; the header chip 'as of <sweep>' with the refresh setting, each section 'as of <sweep>', the poll and in-place swap JS, no 'bossy.ps1 serve' hint ($($sh -match '^lvp:'))" ($sh -contains 'lvp:True')
 Expect "settings edits flag: -AutoFix turns applied lines into auto-fixed INFO, a refused file into a WATCH; no -AutoFix: nothing ($($sh -match '^sxfl:'))" ($sh -contains 'sxfl:2|INFO|True|WATCH|0')
 Expect "settings section: catalog rows editable in place, a locked row read-only, facet chips (a row per facet, layers in order, class names, a clear chip), row facets, the JSON holds no tag, the edit JS ($($sh -match '^sx:'))" ($sh -contains 'sx:2|1|True|True|True|True|True|True')
 Expect "supervise -Brief: <= 25 lines, all ACT, 1 WATCH line a kind, 1 FIXED ($($sh -match '^brief25:'))" (@($sh -match '^brief25:True ').Count -eq 1)
@@ -170,21 +170,46 @@ p1 = go('POST', '/api/settings', json.dumps(doc), J); p2 = go('POST', '/api/sett
 print('sv:' + '|'.join(map(str, a + [p1[0], json.loads(p1[1])['results'][0]['status'], kb.cfg_at(st.raw_layer('personal'), 'steps.buildy.fix.rounds'), p2[0], p3[0], go('POST', '/stop')[0], go('POST', '/api/settings', 'x', {'Origin': f'http://127.0.0.1:{P}'})[0]])))
 s2 = sv.make_server(P, 0); print('x:' + str(s2.server_port != P) + '|' + str(go('POST', '/api/settings', None, {**J, 'Content-Length': '-1'})[0])); s2.server_close()
 W = lambda n, f, o: json.dump(o, open(os.path.join(kb.kit_path(n, create=True), f), 'w')); now = kb.kit_stamp()
-W('board', 'a1.json', {'agent': 'a1', 'status': 'working', 'beat': now}); W('board', 'a2.json', {'agent': 'a2', 'status': 'left', 'beat': now}); W('launches', 'l1.json', {'run': 'r1', 'script': 'w/buildy.js', 'at': now}); W('launches', 'l1b.json', {'run': 'r1', 'script': 'w/buildy.js', 'at': now}); W('launches', 'l2.json', {'run': 'r2', 'script': 'w/buildy.js', 'completed': now})
-W('launches', 'args-r3.json', {'run': 'r3', 'script': 'w/buildy.js', 'at': now}); W('launches', 'wf_1.json', {'runId': 'r4', 'at': now}); W('launches', 'l6.json', {'run': 'r6', 'script': 'w/buildy.js'}); W('launches', 'l5.json', {'run': 'r5', 'script': 'w/buildy.js', 'at': '2020-01-01T00:00:00Z'})
-W('decisions', 'd1.json', {'id': 'd1', 'status': 'open', 'question': 'q'}); W('decisions', 'd2.json', {'id': 'd2', 'status': 'answered'}); open(os.path.join(rd, 'supervise-report.json'), 'w').write(json.dumps({'at': now, 'flags': [{'level': 'ACT', 'what': 'x'}, {'level': 'INFO', 'what': 'y'}]}))
-lv = json.loads(go('GET', '/api/live')[1]); nm = [x['agent'] for x in lv['agents']]; print('lv:' + '|'.join(map(str, ['a1' in nm and 'a2' not in nm, [x['run'] for x in lv['runs']], [x['id'] for x in lv['decisions']], len(lv['sweep']['flags']), lv['sweep']['age'] < 60, go('POST', '/api/sweep', '{}')[0], go('POST', '/api/sweep', '{}', J)[0]])))
-import datetime; ago = lambda h: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=h)).isoformat(); sv._LIVE['data'] = None
-for f in ('l1.json', 'l1b.json'): W('launches', f, {'run': 'r1', 'script': 'w/buildy.js', 'at': ago(2)})
-W('launches', 'l9.json', {'run': 'wf_9', 'script': 'w/testy.js', 'at': ago(2)}); json.dump({'at': ago(1), 'runs': [{'run': 'r1', 'status': 'done'}, {'run': 'r9', 'ids': ['wf_9'], 'status': 'running'}]}, open(os.path.splitext(kb.kit_path('usage-cache'))[0] + '.result.json', 'w'))
-W('board', 'a3.json', {'agent': 'a3', 'status': 'working', 'beat': ago(2), 'spend': None, 'handoff': 100}); W('board', 'a4.json', {'agent': 'a4', 'status': 'working'}); W('deploys', 'intest-cursor-x.json', {'left': 3}); W('deploys', 'running-stg.json', {'start': now})
-l2 = sv.live_data(); ag = {x['agent']: x for x in l2['agents']}; print('lv2:' + '|'.join(map(str, [[x['run'] for x in l2['runs']], sorted(set(ag) & {'a1', 'a3', 'a4'}), ag['a1']['stale'], ag['a3']['stale'], ag['a3']['spend'], ag['a3']['handoff'], [x['name'] for x in l2['deploys']]])))
+W('board', 'a1.json', {'agent': 'a1', 'status': 'working', 'beat': now}); W('board', 'a2.json', {'agent': 'a2', 'status': 'left', 'beat': now}); open(os.path.join(rd, 'supervise-report.json'), 'w').write(json.dumps({'at': now, 'flags': []}))
+lv = json.loads(go('GET', '/api/live')[1]); print('lv:' + '|'.join(map(str, [sorted(lv), lv['agents'], lv['sweep']['at'] == now, lv['sweep']['age'] < 60, go('POST', '/api/sweep', '{}')[0], go('POST', '/api/sweep', '{}', J)[0]])))
 import subprocess; print('cli:' + str(subprocess.run([sys.executable, '-X', 'utf8', sys.argv[1] + '/skills/bossy/kitbag.py', 'serve', 'status'], capture_output=True).returncode))
+# auto-start (owner 2026-12-03): ensure on an answering server spawns nothing (twice), a missing state spawns once; the lock keeps a second `serve run` out
+s3 = sv.make_server(0, 1); t3 = threading.Thread(target=sv.serve, args=(s3, False)); t3.start(); P3 = s3.server_port; json.dump({'pid': os.getpid(), 'port': P3, 'key': s3.key}, open(sv._state_file(), 'w'))
+n = [0]; sv.spawn = lambda: n.__setitem__(0, n[0] + 1); u1, u2 = sv.start(wait=False), sv.start(wait=False); os.remove(sv._state_file()); u3 = sv.start(wait=False)
+print('ens:' + '|'.join(map(str, [u1 == u2 == f'http://127.0.0.1:{P3}/', u3, n[0]])))
+lk = sv.server_lock(); r2 = subprocess.run([sys.executable, '-X', 'utf8', sys.argv[1] + '/skills/bossy/kitbag.py', 'serve', 'run'], capture_output=True, text=True, timeout=60)
+print('lock:' + '|'.join(map(str, [lk is not None, r2.returncode, 'one per machine' in r2.stdout, sv.server_lock() is None]))); lk.close(); s3.shutdown(); t3.join(10)
 t.join(20); print('idle:' + str(not t.is_alive()) + '|' + str(sv.access_problem('10.0.0.2', f'127.0.0.1:{P}', None, P) != ''))
 '@
 $svOut = @(& $py -X utf8 $svPy $k 2>&1 | ForEach-Object { "$_" })
 Expect "dashboard server: GET / 200; foreign Host, foreign Origin, '..', unknown type refused; a signed POST applied at once, its replay and an unsigned one 403; /stop without the key 403; non-JSON 415; idle stop; a remote peer refused; a busy port fails over; a negative Content-Length 400 ($($svOut -join ' / '))" ($svOut -contains 'sv:200|403|403|404|404|200|applied|3|403|403|403|415' -and $svOut -contains 'idle:True|True' -and $svOut -contains 'x:True|400')
-Expect "dashboard live: /api/live reads board (left rows out), live runs once each (no completed, args-*, script-less or > 24 h old record), open decisions, the last sweep's ACT / WATCH with its age; Refresh now refuses non-JSON (415) and a sweep < 1 min old (409); kitbag.py serve status takes its verb, not a kit folder ($($svOut -match '^(lv|cli):'))" ($svOut -contains "lv:True|['r1']|['d1']|1|True|415|409" -and $svOut -contains 'cli:1')
-Expect "dashboard live (2026-12-02): a run the last usage pass saw ended is gone, a wf_ id shows as its run name; a row 2 h without a beat is stale, its spend null (never 0), a row with no beat is out; a deploy = its running marker, never the inTest cursor ($($svOut -match '^lv2:'))" ($svOut -contains "lv2:['r9']|['a1', 'a3']|False|True|None|100|['stg']")
+Expect "dashboard live: /api/live = the live tiles' state (board agents, left rows out; QA seats) and the last sweep's stamp and age; a stale page's sweep refuses non-JSON (415) and a sweep < 1 min old (409); kitbag.py serve status takes its verb, not a kit folder ($($svOut -match '^(lv|cli):'))" ($svOut -contains "lv:['agents', 'at', 'refresh', 'seats', 'sweep']|['a1']|True|True|415|409" -and $svOut -contains 'cli:1')
+Expect "dashboard auto-start (owner 2026-12-03): ensure on an answering server starts nothing (twice), a missing state starts one; a second serve run under the lock ends at once ($($svOut -match '^(ens|lock):'))" ($svOut -contains 'ens:True|STARTING|1' -and $svOut -contains 'lock:True|0|True|True')
+# live = sweep for the same state (owner 2026-12-03): Get-KitBoardLive vs board_live (left, coordinator, old beat, dead holder, a reused
+# pid's wrong start out; a live holder with its start in), Get-KitQaSeatsTaken vs qa_seats_taken, and the page's live tiles show those values
+$par = & { . $O; $bd = Get-KitPath board -Create; $nw = Get-KitStamp; $old = Get-KitStamp stored (Get-Date).AddHours(-3); $me0 = (Get-Process -Id $PID).StartTime.ToString('o')
+  $rows = @(@{ agent = 'b1'; status = 'working'; beat = $nw }, @{ agent = 'b2'; status = 'left'; beat = $nw }, @{ agent = 'b3'; type = 'coordinator'; status = 'working'; beat = $nw }, @{ agent = 'b4'; status = 'working'; beat = $old },
+    @{ agent = 'b5'; status = 'working'; beat = $nw; holderPid = 999999 }, @{ agent = 'b6'; status = 'working'; beat = $nw; holderPid = $PID; holderStart = $me0 }, @{ agent = 'b7'; status = 'working'; beat = $nw; holderPid = $PID; holderStart = '2020-01-01T00:00:00Z' })
+  foreach ($r in $rows) { Set-Content (Join-Path $bd "$($r.agent).json") ($r | ConvertTo-Json) }
+  $sd = Join-Path (Get-KitPath qa-seats -Create) 'seats'; $null = New-Item -ItemType Directory -Force $sd; 1..2 | ForEach-Object { Set-Content (Join-Path $sd "s$_.json") '{}' }
+  $bl = @(Get-KitBoardLive); $tk = Get-KitQaSeatsTaken
+  $pg = Format-KitSuperviseHtml ([pscustomobject]@{ at = (Get-Date).ToString('o'); boardLive = $bl; stats = [pscustomobject]@{ now = [pscustomobject]@{ seats = $tk; seatsMax = $tk + 3 } } })
+  $pyL = "$(& (Get-Python) -X utf8 -c "import sys; sys.path.insert(0, sys.argv[1] + '/skills/bossy'); import kitbag as kb; sv = kb.plugin('serve'); print(','.join(sv.board_live()) + '|' + str(sv.qa_seats_taken()))" $KitConf.Kit)".Trim()
+  $pyN, $pyS = $pyL -split '\|'; $pyA = @($pyN -split ',' | Where-Object { $_ })
+  $ta = [regex]::Match($pg, "data-lv=agents data-lvx=(\d+) [^>]*><b>([^<]+)"); $ts = [regex]::Match($pg, "data-lv=seats data-lvx=(\d+) [^>]*><b>([^<]+)")
+  "par:$(@($bl.agent) -join ',')|$pyN|$tk|$pyS|$($ta.Groups[2].Value -eq "$($pyA.Count) / $($ta.Groups[1].Value)")|$($ts.Groups[2].Value -eq "$pyS / $([int]$pyS + [int]$ts.Groups[1].Value)")" }
+$parB = ($par -split '\|')[0] -split ','
+Expect "live = sweep: board agents and QA seats read the same in kitbag_serve.py and the sweep, and the page's live tiles show them ($par)" ($par -match '^par:([^|]+)\|\1\|2\|2\|True\|True$' -and 'b1' -in $parB -and 'b6' -in $parB -and -not @($parB | Where-Object { $_ -in 'par:b2', 'b2', 'b3', 'b4', 'b5', 'b7' }).Count)
+# dashboard links (owner 2026-12-03): the served URL while the server's process runs, else the file; health / the OS timer start it only when down
+$lnk = & { . $O; $sf = Join-Path (Get-KitPath cache -Create) 'dash-server.json'; Remove-Item $sf -ErrorAction SilentlyContinue; $f0 = Get-KitDashLink 'X:/r/supervise-report.html'
+  Set-Content $sf (@{ pid = $PID; port = 4321; key = 'k' } | ConvertTo-Json); $u1 = Get-KitDashLink 'X:/r/supervise-report.html'; $u2 = Get-KitDashLink 'X:/r/supervise-report.json'; $s1 = Start-KitDashServer
+  Set-Content $sf (@{ pid = 999999; port = 4321 } | ConvertTo-Json); $u3 = Get-KitDashUrl; $s0 = Start-KitDashServer
+  $global:spn = 0; $env:KIT_SERVE = '1'; $s2 = Start-KitDashServer -Spawn { $global:spn++ }; $env:KIT_SERVE = '0'; Remove-Item $sf
+  "lk:$f0|$u1|$u2|$s1|$u3|$s0|$s2|$global:spn" }
+Expect "dashboard links: served URL while the server runs (page and its .json), the file when its pid is gone; start: up = nothing, down = one detached ensure (test harness: off) ($lnk)" ($lnk -eq 'lk:file:///X:/r/supervise-report.html|http://127.0.0.1:4321/|http://127.0.0.1:4321/supervise-report.json|up||off|started|1')
+# the stale-sweep trigger (owner 2026-12-03): past 2x NEXT (the header's stale point), at most once per NEXT; no sweep yet: none
+$ksJs = [regex]::Match((& { . $O; Get-KitLiveJs }), 'function kcStale\([^)]*\)\{[^}]*\}').Value
+$ks = node -e "$ksJs; console.log([kcStale(null,5,0,1e9), kcStale(500,5,0,1e9), kcStale(700,5,0,1e9), kcStale(700,5,1e9-6e4,1e9), kcStale(700,5,1e9-4e5,1e9)].join(','))"
+Expect "stale-sweep trigger: none without a sweep or under 2x NEXT; past it one ask, again only after NEXT ($ks)" ("$ks" -eq 'false,false,true,false,true')
 Remove-TestKit $k
 Complete-Tests
