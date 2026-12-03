@@ -610,10 +610,9 @@ function Get-KitSuperviseDays($Prev, [datetime]$Now, [int]$Days = 7, [datetime]$
     [pscustomobject]$rec
   }
 }
-# RAM free (mem-samples), each drive's free and fill rate (disk lines, storage samples)
+# each drive's free and fill rate (disk lines, storage samples)
 function Get-KitSuperviseSeries([string[]]$Lines, $Prev) {
   $thin = { param($vals, [int]$n = 48) $vals = @($vals); if ($vals.Count -le $n) { return $vals }; $step = $vals.Count / $n; foreach ($i in 0..($n - 1)) { $vals[[int][math]::Floor($i * $step)] } }
-  $ram = @(Get-Content -LiteralPath (Get-KitPath mem-samples) -Tail 240 -ErrorAction SilentlyContinue | ForEach-Object { if ($_ -match '\t([\d.]+)\s*$') { [double]$Matches[1] } })
   $seen = @{}; $disks = @(foreach ($l in @($Lines)) { if ("$l" -match '^\s*disk (\S+): ([\d.]+) GB free, (?:filling )?([+-]?[\d.]+) GB/h' -and -not $seen.ContainsKey($Matches[1])) {
     $dv = $Matches[1]; $seen[$dv] = 1; $fr = [double]$Matches[2]; $rt = [double]$Matches[3]
     $tot = try { [math]::Round([IO.DriveInfo]::new($dv).TotalSize / 1GB, 1) } catch { $null }
@@ -622,7 +621,7 @@ function Get-KitSuperviseSeries([string[]]$Lines, $Prev) {
     $h1 = if ($sm.Count) { $hourAgo = @($sm | Where-Object { $_.t -le $sm[-1].t - 3600 -and $_.t -ge $sm[-1].t - 5400 })[-1]; if ($hourAgo) { [math]::Round($sm[-1].free - $hourAgo.free, 1) } }   # free now - an hour ago
     [ordered]@{ drive = $dv; at = (Get-KitStamp); free = $fr; rate = $rt; h1 = $h1; total = $tot; series = @(& $thin @($sm | ForEach-Object free)) } } })
   # no disk line this sweep: the last rows only while under 2 heartbeats old (an old copy passed for today's free space)
-  [ordered]@{ ram = @(& $thin $ram); disks = @(if ($disks.Count) { $disks } else { $Prev.disks | Where-Object { $_ -and $_.at -and ((Get-Date) - [datetime]$_.at).TotalMinutes -le 2 * [double](Get-KitParam 'supervise.heartbeatMinutes') } }) }
+  [ordered]@{ disks =@(if ($disks.Count) { $disks } else { $Prev.disks | Where-Object { $_ -and $_.at -and ((Get-Date) - [datetime]$_.at).TotalMinutes -le 2 * [double](Get-KitParam 'supervise.heartbeatMinutes') } }) }
 }
 # this sweep's tile values from its lines; null = no line
 function Get-KitSuperviseNow([string[]]$Lines, [double]$GraceMinutes = 10) {
@@ -648,7 +647,7 @@ function Write-KitSuperviseHtml($d, [string[]]$Sweep, [string]$Next) { try {
   $fl = @(@($d.flags) + @($d.info | Where-Object { $_ } | ForEach-Object { [pscustomobject]@{ level = 'INFO'; what = $_; action = '' } }) | Sort-Object { $rk["$($_.level)"] })
   $fixedN = @($fl | Where-Object { $_.level -eq 'INFO' -and "$($_.what)" -like 'auto-fixed:*' }).Count
   $History = @(@([pscustomobject]@{ at = (Get-KitStamp stored $d.at); flags = @($d.flags | Where-Object level -ne 'INFO' | Select-Object level, what); active = @($d.rows | Where-Object state -ne 'FINISHED').Count; fixed = $fixedN }) + @($prior.history | Where-Object { $_ }) | Select-Object -First ([int](Get-KitParam 'supervise.historySweeps')))
-  $series = try { Get-KitSuperviseSeries (@($Sweep) + @($fl | ForEach-Object what)) $prior.stats } catch { [ordered]@{ ram = @(); disks = @() } }
+  $series = try { Get-KitSuperviseSeries (@($Sweep) + @($fl | ForEach-Object what)) $prior.stats } catch { [ordered]@{ disks = @() } }
   $nowT = try { Get-KitSuperviseNow $Sweep ([double](Get-KitParam 'idle.graceMinutes')) } catch { $null }
   if ($nowT -and -not @($nowT.disks).Count) { $nowT.disks = @($series.disks | Where-Object { $_ } | ForEach-Object { [ordered]@{ drive = $_.drive; free = $_.free; rate = $_.rate; ttf = $null } }) }   # storage skipped this sweep: the last disk values
   $atMs = [datetime](Get-KitStamp stored $d.at)   # stored stamps keep ms: the same sweep's sample is not older
@@ -658,8 +657,8 @@ function Write-KitSuperviseHtml($d, [string[]]$Sweep, [string]$Next) { try {
     $rs = [ordered]@{}; foreach ($r0 in @($d.resources | Where-Object { $_.name })) { $rs["$($r0.name)"] = [pscustomobject]@{ gb = $r0.gb; by = "$($r0.by)" } }   # each resource's RAM + holder: the cards' 24 h history
     $rsw = @((Get-KitRepoSweep).repos | Where-Object { $_ })   # the Branches tile's lines
     $samples += [pscustomobject]@{ at = (Get-KitStamp stored $d.at); run = $nowT.run; mem = $nowT.mem; gq = $nowT.gq; gw = $nowT.gw; seats = $nowT.seats; secs = $nowT.secs; br = $(if ($rsw.Count) { [int]($rsw | Measure-Object branches -Sum).Sum }); wt = $(if ($rsw.Count) { [int]($rsw | Measure-Object worktrees -Sum).Sum }); rp = $(if ($rsw.Count) { $rpm = [ordered]@{}; foreach ($rw in $rsw) { if ($rw.repo) { $rpm["$($rw.repo)"] = @([int]$rw.branches, [int]$rw.worktrees) } }; [pscustomobject]$rpm }); disks = [pscustomobject]$dFree; res = [pscustomobject]$rs } }
-  $serr = [Collections.Generic.List[string]]::new(); $statsFrom = Get-KitStatsCutoff; $usage = Select-KitUsageSince (Read-KitUsageResult) $statsFrom   # budget -Usage writes it; nothing before the stats reset
-  $stats = [ordered]@{ keepFree = $d.keepFree; usage = $usage; repos = (Get-KitRepoSweep); sync = @(try { Get-KitRepoSyncState } catch { $serr.Add("repo sync: $($_.Exception.Message)") }); days = @(try { Get-KitSuperviseDays $prior.stats.days $d.at -StatsFrom $statsFrom } catch { $serr.Add("days: $($_.Exception.Message)") }); ram = $series.ram; disks = $series.disks; now = $nowT; live = @($samples)
+  $serr = [Collections.Generic.List[string]]::new(); $statsFrom = Get-KitStatsCutoff; $dl = Get-KitDashLive; $usage = $dl.usage   # budget -Usage writes it; nothing before the stats reset
+  $stats = [ordered]@{ keepFree = $d.keepFree; usage = $usage; repos = (Get-KitRepoSweep); sync = @(try { Get-KitRepoSyncState } catch { $serr.Add("repo sync: $($_.Exception.Message)") }); days = @(try { Get-KitSuperviseDays $prior.stats.days $d.at -StatsFrom $statsFrom } catch { $serr.Add("days: $($_.Exception.Message)") }); disks = $series.disks; now = $nowT; live = @($samples)
     paramDays = @(try { Get-KitParamDays $d.at } catch { $serr.Add("param days: $($_.Exception.Message)") })
     params = @(try { $apv = (Read-KitParams).approved; @(Invoke-KitParamVerb show -Json | ConvertFrom-Json) | ForEach-Object { [pscustomobject]@{ key = $_.key; ctx = $_.ctx; value = $_.effective
             source = "$(if ((Get-KitMember $apv "$($_.key)|$(if ($_.ctx -ne '_') { $_.ctx })") -or (Get-KitMember $apv "$($_.key)|")) { 'approved' } else { $_.state })$(if ($_.source -notmatch '^(default|learned|pin$)') { " · $($_.source)" })"
@@ -676,15 +675,12 @@ function Write-KitSuperviseHtml($d, [string[]]$Sweep, [string]$Next) { try {
   if ($serr.Count) { $stats.errs = @($serr); $w2 = [pscustomobject]@{ level = 'WATCH'; what = "dashboard data not updated this sweep: $($serr -join '; ')"; action = 'Fix the named source (adapters/supervise-stats.ps1); its section shows its last data.' }
     $fl = @($fl) + $w2; $d.flags = @($d.flags) + $w2; if ($flags -is [Collections.IList]) { [void]$flags.Add($w2) } }
   $osNext = if (Get-Command Get-KitOsBeatNextSweep -ErrorAction SilentlyContinue) { try { Get-KitStamp stored (Get-KitOsBeatNextSweep $d.at) } catch { $null } }   # adapters/os-timer.ps1
-  $j = [pscustomobject]@{ at = (Get-KitStamp stored $d.at); next = $Next; osNext = $osNext; flags = @($fl); agents = @($d.rows); boardLive = @(Get-KitBoardLive | Select-Object agent, type, run, area, transcript, joined, beat, spend); sessions = @(try { Get-KitSessions -Full | Select-Object name, me, coordinating, runs, agents, started, beat } catch { }); mem = $d.mem; resources = @($d.resources); shells = @($d.shells); history = @($History); stats = $stats }
+  $j = [pscustomobject]@{ at = (Get-KitStamp stored $d.at); next = $Next; osNext = $osNext; flags = @($fl); agents = @($d.rows); boardLive = $dl.boardLive; sessions = @(try { Get-KitSessions -Full | Select-Object name, me, coordinating, runs, agents, started, beat } catch { }); mem = $d.mem; resources = @($d.resources); shells = @($d.shells); history = @($History); stats = $stats }
   # compact, no copy of usage.result.json (0.7 MB): each sweep rewrote 1.8 MB (NTFS journal churn); the page still shows it
   $sj = [ordered]@{}; foreach ($sk in $stats.Keys) { if ($sk -notin 'usage', 'setx') { $sj[$sk] = $stats[$sk] } }; $sj.usageFile = (Get-KitPath usage-cache) -replace '\.json$', '.result.json'
   $jw = $j.PSObject.Copy(); $jw.stats = $sj; Write-KitAtomic $pj ($jw | ConvertTo-Json -Depth 9 -Compress)
-  $runPages = @{}; Write-KitAtomic $p (ConvertTo-KitLaneText (Format-KitSuperviseHtml $j $runPages))   # shown lane names (K55); the json keeps ids
-  foreach ($rk in @($runPages.Keys)) { $runPages[$rk] = ConvertTo-KitLaneText $runPages[$rk] }
-  $rpd = Join-Path (Split-Path $p) 'supervise-runs'; $null = New-Item -ItemType Directory -Force $rpd   # a run's step table, linked from its row
-  foreach ($rk in $runPages.Keys) { $rpf = Join-Path $rpd "$rk.html"; if (-not (Test-Path -LiteralPath $rpf) -or [IO.File]::ReadAllText($rpf) -cne $runPages[$rk]) { Write-KitAtomic $rpf $runPages[$rk] } }   # an ended run's page: written once
-  Get-ChildItem -LiteralPath $rpd -Filter '*.html' -File -ErrorAction SilentlyContinue | Where-Object { -not $runPages.ContainsKey($_.BaseName) } | Remove-Item -Force -ErrorAction SilentlyContinue   # runs no longer shown
+  $script:KitDashLast = Write-KitDashFiles $j (Split-Path $p)   # shown lane names (K55); the json keeps ids; changed files only
+  $rpd = Join-Path (Split-Path $p) 'supervise-runs'
   $pub = [string](Get-KitSetting 'supervise.publish' '')   # the bytes never pass through the model
   if ($pub.Trim()) {   # encoded: Windows strips the double quotes of a joined -Command line
     $sp = @{ FilePath = 'pwsh'; ArgumentList = @('-NoProfile', '-NonInteractive', '-ec', [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($pub))); ErrorAction = 'Stop' }; if ($KitIsWindows) { $sp.WindowStyle = 'Hidden' }
@@ -694,9 +690,11 @@ function Write-KitSuperviseHtml($d, [string[]]$Sweep, [string]$Next) { try {
     # a failed build never leaves the last good page passing for this sweep: a minimal page that says so
     try { $ep = [IO.Path]::ChangeExtension((Get-KitPath supervise-report -Create), '.html'); Write-KitAtomic $ep "<!doctype html><meta charset=utf-8><title>Supervisor</title><body style='font:14px system-ui;padding:20px'><h1>Supervisor page failed</h1><p>$([Net.WebUtility]::HtmlEncode("$((Get-Date).ToString('yyyy-MM-dd HH:mm')): $($_.Exception.Message)"))</p><p>The sweep's flags and report still ran; the next sweep rebuilds this page.</p>" } catch { }; '' }   # $flags: the supervise verb's list (-Json, plain)
 }
-# pure (tests feed a sample); values HtmlEncoded; inline CSS / JS / SVG only: no request leaves the page; $Pages: filled with run id -> run page
-function Format-KitSuperviseHtml($j, [hashtable]$Pages) {
-  $iv = [cultureinfo]::InvariantCulture; $e = { param($x) [Net.WebUtility]::HtmlEncode("$x") }; $n1 = { param($x) ([double]$x).ToString('0.#', $iv) }
+# pure (tests feed a sample); values HtmlEncoded; inline CSS / JS / SVG only: no request leaves the page; $Pages: filled with run id -> run page;
+# -Parts: @{ shell; secs } (Write-KitDashFiles: the shell loads each section's file); -Only: just those sections (the rest left out)
+function Format-KitSuperviseHtml($j, [hashtable]$Pages, [switch]$Parts, [string[]]$Only = @()) {
+  $want = { param([string]$n) -not $Only.Count -or $n -in $Only }
+  $iv =[cultureinfo]::InvariantCulture; $e = { param($x) [Net.WebUtility]::HtmlEncode("$x") }; $n1 = { param($x) ([double]$x).ToString('0.#', $iv) }
   $toTime = { param($x) if ($x) { try { [datetime]$x } catch { $null } } }; $at = & $toTime $j.at; if (-not $at) { $at = Get-Date }
   $ago = { param($x) $tx = & $toTime $x; if (-not $tx) { return '' }; $m = [int][math]::Max(0.0, ($at - $tx).TotalMinutes); if ($m -lt 1) { 'now' } elseif ($m -lt 60) { "$m min" } elseif ($m -lt 1440) { "$([math]::Floor($m / 60)) h $($m % 60) min" } else { "$([math]::Floor($m / 1440)) d" } }
   $when = { param($x) $tx = & $toTime $x; if ($tx) { "<span class=tm>$($tx.ToString($(if ($tx.Date -eq $at.Date) { 'HH:mm' } else { 'MM-dd HH:mm' }))) · </span><span class=ago data-t='$($tx.ToString('o'))' title='$($tx.ToString('yyyy-MM-dd HH:mm'))'>$(& $ago $x)</span>" } else { '<span class=m>—</span>' } }   # .ago: the page JS recounts it live
@@ -789,7 +787,7 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages) {
   $wrX = [pscustomobject]@{ rows = @(@($st.writes.rows) + @($diskW)); more = @($st.writes.more); src = "$($st.writes.src)" }   # the drive rows ride the Writes rows
   $l24 = @($lv | Where-Object { $_.at -and [datetime]$_.at -ge $at.AddDays(-1) })
   $gs = $st.gate; $machTop = Format-KitMachineTop $gs $nw $memPct $memFree $tot ([double]$st.keepFree)   # tiles, RAM bar (supervise-stats.ps1)
-  $machineHtml = "<div class=mcol>$(Format-KitResHeat $st.cpu $j.resources $l24 $tot $(if ($tot) { $used }) $wrX $st.waits $gs $machTop)</div>"
+  $machineHtml = if (& $want 'machine') { "<div class=mcol>$(Format-KitResHeat $st.cpu $j.resources $l24 $tot $(if ($tot) { $used }) $wrX $st.waits $gs $machTop)</div>" }
   # kit health rows of the Trends day heatmap (owner 2026-11-19): sweep s, agents failed / finished, branches, worktrees
   # kit health per day (Format-KitDayHeat): sweep s (stats.live samples), agents failed / finished (calls logs), branches and worktrees
   # (the day's last sample); 7 d: avg, sum or peak as the row's tooltip says
@@ -807,7 +805,7 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages) {
   $rTot = @(@{ n = 'all branches'; mk = 'branches-day'; title = 'local branches over all repos, the day''s last sample; 7 d: peak'; v = $br; t = (& $p7 $br); cls = 'ws' },
     @{ n = 'all worktrees'; mk = 'worktrees-day'; title = 'worktrees over all repos, the day''s last sample; 7 d: peak'; v = $wt; t = (& $p7 $wt); cls = 'ws' })
   foreach ($dr in @($hRows) + @($rTot)) { $dr.d = $d7 }   # Trends aligns the rows by date
-  $UP = Format-KitUsageHtml $st.usage
+  $UP = if ((& $want 'runs') -or (& $want 'trends')) { Format-KitUsageHtml $st.usage } else { [pscustomobject]@{ pages = $null; dayRows = @() } }
   # row groups of the Per day map (owner 2026-11-24): test checks, usage, kit health, repos (each its header)
   # Kit health's group line (owner 2026-11-25)
   $fdW = @(for ($i = 0; $i -lt 7; $i++) { if ([int]$fd[$i]) { [pscustomobject]@{ d = $d7[$i]; n = [int]$fd[$i] } } }) | Sort-Object { -$_.n } | Select-Object -First 1
@@ -830,6 +828,8 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages) {
   $shWidths = @('64px', '12%', '64px', $(if ($shProgOn) { '118px' } else { '76px' })) + @(if ($shDirOn) { '14%' }) + 'auto' + @(if ($shNextOn) { '15%' })
   $shAge = { param($v) if ("$v" -match '^\s*(\d+(?:\.\d+)?)(?: min)?\s*$') { $tx = $at.AddMinutes(-[double]$Matches[1]); "<span class=ago data-t='$($tx.ToString('o'))' title='$($tx.ToString('yyyy-MM-dd HH:mm'))'>$(& $ago $tx)</span>" } else { & $e $v } }
   $shellHtml = (& $table $shCols @($shRows | ForEach-Object { $sr = $_; , @(@($sr.pid, $sr.owner, @{ h = & $shAge $sr.age }, (& $shState $sr)) + @(if ($shDirOn) { & $shDir $sr }) + @(& $shCmd $sr) + @(if ($shNextOn) { "$($sr.next)" })) })) -replace '^<div class=tw><table>', "<div class=tw><table><colgroup>$(@($shWidths | ForEach-Object { "<col style='width:$_'>" }) -join '')</colgroup>"
+  $sxP = [pscustomobject]@{ json = $null; keys = $null }; $setHtml = ''
+  if (& $want 'tuning') {
   $setRows = @(if ($st.settings) { (Get-KitProps $st.settings) | ForEach-Object { , @($_.Name, $_.Value) } })
   $prm =@($st.params | Where-Object { $_ }); $hm = { param($x) if ($x) { try { ([datetime]$x).ToString('MM-dd HH:mm') } catch { "$x" } } else { '' } }   # '' keeps the cell: an empty result drops it from the row
   # Tuning (owner 2026-11-19: UI, not a dump table): a tile per key in its group's row (colour = source: learned sage, shadow plum, local
@@ -895,6 +895,7 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages) {
   # all tile groups in one fold under the heatmap, closed by default (owner 2026-11-20); kept in kc-open, the filter opens it
   $tSet = & $fold 'settings' 'Settings' $(if ($tun.Count) { '' } else { 0 }) "$tgBar$($sxP.chips)$($sxP.note)<div class=tgs data-mk=params-now>$($tunG -join '')</div>$tLeg" -cls sub
   $setHtml = & $fold 'tuning' 'Tuning' $tun.Count -extra $tCopy "$(if ($drift) { & $fold 'param-day' 'Changed key · day' @($pd).Count "<div class=pdk data-mk=param-day>$drift</div>$(Format-KitLegend "<i class='lgk pu'></i>up <i class='lgk pw'></i>down · →default = reset" 'now = the value today · hover a row for the full key, scope and why')" -cls sub })$tSet" -cls sub
+  }
   $css = (Get-KitSupervisePageCss) + (Get-KitStatsCss)
   $fav = if ($mark) { "<link rel=icon href='data:image/svg+xml,$([Uri]::EscapeDataString($mark))'>" }
   $js = "(function(){var d=document,L=localStorage,S=sessionStorage,r=d.documentElement,a=d.getElementById('age'),t=new Date(a.dataset.at),n=+a.dataset.next||15,nx=d.getElementById('nx'),same=S.getItem('kc-at')==a.dataset.at;S.setItem('kc-at',a.dataset.at);" +   # same: a reload brought no new sweep
@@ -963,18 +964,21 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages) {
     "d.addEventListener('keydown',function(x){if(x.key=='Escape'&&ts.op&&!ts.all&&!bx.value){var b=d.getElementById(ts.op);ts.op='';sv();ap();if(b)b.focus()}});bx.value=S.getItem('kc-tgq')||'';bx.oninput=sq;sq()})();" +
     "d.querySelectorAll('[data-tsv]').forEach(function(b){b.onclick=function(x){x.preventDefault();x.stopPropagation();navigator.clipboard.writeText(b.dataset.tsv).then(function(){b.textContent='copied'})}});" +
     "var sp=JSON.parse(S.getItem('kc-sp')||'{}'),y=S.getItem('kc-y');S.removeItem('kc-sp');S.removeItem('kc-y');d.querySelectorAll('details.sec').forEach(function(s){s.querySelectorAll(SC).forEach(function(e,i){var v=sp[s.id+i];if(v){e.scrollTop=v[0];e.scrollLeft=v[1]}})});ca();if(y)scrollTo(0,+y)})()"   # after collapse + filter: the layout is final
-  $head = "<header class=top><div class=brand>$mark<span>claude-crew</span><small>Supervisor</small></div><div class=meta><span id=age class=chip title='Last sweep $($at.ToString('yyyy-MM-dd HH:mm'))' data-at='$($at.ToString('o'))' data-next='$(& $e $nextMin)'></span><span id=nx title='$(& $e $j.next)' data-due='$($at.AddMinutes([double]$dueMin).ToString('HH:mm'))' data-dn='$(& $e $dueMin)' data-tail='$(& $e $nxTail)'>next $($at.AddMinutes([double]$dueMin).ToString('HH:mm'))</span><span id=lvs class=chip data-rs='$([int](Get-KitParam 'dashboard.refreshSeconds'))' title='the last sweep: this page as a file'>as of $($at.ToString('HH:mm'))</span></div><nav class=jl aria-label='Sections'>$((@(@('flags', 'Flags'), @('runs', 'Runs'), @('machine', 'Machine'), @('trends', 'Trends'), @('internals', 'Kit internals')) | ForEach-Object { "<a href='#sec-$($_[0])'>$($_[1])</a>" }) -join '')<span class='chip lv ACT'>$nAct ACT</span><span class='chip lv WATCH'>$nWatch WATCH</span></nav><div class=sp></div>" +
+  $title = "Supervisor $($at.ToString('HH:mm'))$(if ($nAct) { " · $nAct ACT" })"
+  $brand = "<header class=top><div class=brand>$mark<span>claude-crew</span><small>Supervisor</small></div>"
+  $headSec = "<div class=meta><span id=age class=chip title='Last sweep $($at.ToString('yyyy-MM-dd HH:mm'))' data-at='$($at.ToString('o'))' data-next='$(& $e $nextMin)'></span><span id=nx title='$(& $e $j.next)' data-due='$($at.AddMinutes([double]$dueMin).ToString('HH:mm'))' data-dn='$(& $e $dueMin)' data-tail='$(& $e $nxTail)'>next $($at.AddMinutes([double]$dueMin).ToString('HH:mm'))</span><span id=lvs class=chip data-rs='$([int](Get-KitParam 'dashboard.refreshSeconds'))' title='the last sweep: this page as a file'>as of $($at.ToString('HH:mm'))</span></div><nav class=jl aria-label='Sections'>$((@(@('flags', 'Flags'), @('runs', 'Runs'), @('machine', 'Machine'), @('trends', 'Trends'), @('internals', 'Kit internals')) | ForEach-Object { "<a href='#sec-$($_[0])'>$($_[1])</a>" }) -join '')<span class='chip lv ACT'>$nAct ACT</span><span class='chip lv WATCH'>$nWatch WATCH</span></nav><span id=kc-title hidden>$(& $e $title)</span>$($sxP.keys)"
+  $tbar = "<div class=sp></div>" +
     "<div class=tb><input id=q type=search placeholder='Filter  ( / )' aria-label='Filter the page'><button id=ar class=ib type=button aria-pressed=true aria-label='Auto-refresh every 60 s' title='Auto-refresh every 60 s'><svg viewBox='0 0 24 24' width=16 height=16 aria-hidden=true><path d='M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4' fill=none stroke=currentColor stroke-width=2 stroke-linecap=round /></svg></button><button id=xa class=ga type=button>Expand all</button><button id=xc class=ga type=button>Collapse all</button><button id=tt class=ib type=button aria-label='Toggle theme' title='Toggle theme'><svg viewBox='0 0 24 24' width=16 height=16 aria-hidden=true><path d='M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z' fill=currentColor /></svg></button></div></header>"
   # top to bottom (owner 2026-11-19): flags, runs, resources, shells; Kit internals (folded) = Trends + Tuning
   $nSh = @($j.shells | Where-Object { $_ }).Count
   # Trends (owner 2026-11-19): Delivery + Usage + kit health in one day heatmap, tiles one strip, spend and repos sub-blocks (outcomes.ps1)
-  $oc = if (Get-Command Get-KitOutcomeStats -ErrorAction SilentlyContinue) { try { Get-KitOutcomeStats -StatsFrom (Get-KitStatsCutoff) } catch { $null } }
-  $trends = try { Format-KitDeliveryHtml $oc $UP $dayMore "$($UP.spend)" } catch { "<p class=m>Trends view failed: $(& $e $_.Exception.Message)</p>" }
-  $runsH = try { Format-KitRunsTimeline @($st.usage.runs) @(Get-KitBoardRunAgents $UP.boardRuns $agents @($j.boardLive)) @($UP.pages.Keys) $st.usage.at @($st.usage.agentSteps) } catch { "<p class=m>Runs view failed: $(& $e $_.Exception.Message)</p>" }
+  $oc = if ((& $want 'trends') -and (Get-Command Get-KitOutcomeStats -ErrorAction SilentlyContinue)) { try { Get-KitOutcomeStats -StatsFrom (Get-KitStatsCutoff) } catch { $null } }
+  $trends = if (& $want 'trends') { try { Format-KitDeliveryHtml $oc $UP $dayMore "$($UP.spend)" } catch { "<p class=m>Trends view failed: $(& $e $_.Exception.Message)</p>" } }
+  $runsH = if (& $want 'runs') { try { Format-KitRunsTimeline @($st.usage.runs) @(Get-KitBoardRunAgents $UP.boardRuns $agents @($j.boardLive)) @($UP.pages.Keys) $st.usage.at @($st.usage.agentSteps) } catch { "<p class=m>Runs view failed: $(& $e $_.Exception.Message)</p>" } }
   $popJs = Get-KitPopoverJs
   if ($null -ne $Pages -and $UP.pages) { foreach ($pk in @($UP.pages.Keys)){ $Pages["$pk"] = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Run $(& $e $pk)</title><style>$css</style><script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body><main class='wrap rpg'>$(ConvertTo-KitLabelCase $UP.pages[$pk])</main><script>$popJs</script></body></html>" } }
   # Kit tests (owner 2026-12-03; kitbag.py tests stats): areas and checks per stability class, seconds per run each, the stable tier, flaky / failing to fix
-  $kt = $st.tests; $ktHtml = if ($kt) {
+  $kt = if (& $want 'tests') { $st.tests }; $ktHtml = if ($kt) {
     $ktCls = 'stable', 'flaky', 'failing', 'active', 'young'   # kitbag_tests.py judge()
     $ktMx = { param($cls) [double](@($ktCls | ForEach-Object { [double](Get-KitMember $cls $_).s }) + 0 | Measure-Object -Maximum).Maximum }; $ktMa = & $ktMx $kt.areas; $ktMc = & $ktMx $kt.checks
     $ktRows = @(foreach ($cn in $ktCls) { $ca = Get-KitMember $kt.areas $cn; $cc = Get-KitMember $kt.checks $cn   # one row per class: counts, then seconds per run as a labelled bar
@@ -988,17 +992,31 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages) {
     "<p class=sm>stable tier: $(@($kt.tier).Count) area(s), $(& $n1 $kt.tierSeconds) s per run, run weekly and when a file they name changes$(if (@($kt.tier).Count) { ": $(& $e (@($kt.tier) -join ', '))" }) · window $($kt.window.runs) runs / $(& $n1 $kt.window.days) d · $($kt.store.rows) rows since $(if ($kt.store.from -is [datetime]) { $kt.store.from.ToString('yyyy-MM-dd') } else { & $e ("$($kt.store.from)" -replace 'T.*$') })</p>" +
     (& $table @('Kind', 'Area', 'Check', 'Fails / runs') $ktFix) }
   $ktCount = if ($kt) { "$(@($kt.fix | Where-Object { $_ }).Count) to fix" } else { 0 }
-  # live (owner 2026-12-03, no Live section): served, the live tiles (data-lv) poll kitbag_serve.py /api/live and every section swaps in
-  # place on a newer sweep (Get-KitLiveJs); a sweep-built section says so: "as of <sweep time>"
+  # sections (owner 2026-12-03): one data file each (dash-live.ps1); .asof: filled by Get-KitLiveJs
+  $asOf = "<span class=asof title='when this section''s data was gathered: it refreshes in place'></span>"
   $sessR = @($j.sessions | Where-Object { $_ } | ForEach-Object { , @("$($_.name)$(if ($_.me) { ' (supervising)' })", $(if ($_.coordinating) { 'coordinating' } else { 'interactive' }), "$(@($_.runs).Count)$(if (@($_.runs).Count) { ": $(@($_.runs) -join ', ')" })", "$(@($_.agents).Count)", @{ h = & $when $_.started }, @{ h = & $when $_.beat }) })
-  $asOf = "<span class=asof title='built by the sweep: refreshes in place on each new sweep'>as of $($at.ToString('HH:mm'))</span>"
-  $main = "<main class=wrap>" + (& $section 'flags' 'Flags' '' $flagHtml -Open -extra "$asOf<button type=button class=ga data-tg=fl-hist aria-expanded=false>24 h history</button>") +
-    (& $section 'runs' 'Runs' "$(if ($UP.nRunning) { "$($UP.nRunning) running · " })$(if ($UP.runsN) { $UP.runsN } else { 'none ended in 7 days' })" "<p class=fclr hidden>Runs: <b></b> <button type=button>Clear</button></p>$runsH" -Open -extra $asOf) +   # a Trends day click filters the runs
-    (& $section 'sessions' 'Sessions' "$($sessR.Count) live" (& $table @('Session', 'Role', 'Runs', 'Agents', 'Started', 'Last beat') $sessR) -extra $asOf) +   # owner 2026-12-03: who coordinates what
-    (& $section 'machine' 'Machine and resources' '' $machineHtml -extra $asOf) + (& $section 'shells' 'Shells' $nSh "<div class='sxb fx sh'>$shellHtml</div>" -extra $asOf) +   # owner 2026-12-01: Flags and Runs open, the rest folded
-    (& $section 'internals' 'Kit internals' '' ((& $fold 'trends' 'Trends' '' $trends -cls sub) + $setHtml + (& $fold 'kit-tests' 'Kit tests' $ktCount "$ktHtml" -cls sub)) -extra $asOf) +
-    "<p id=nm class=empty hidden>No match.</p><footer>Written by bossy.ps1 supervise each sweep (no model tokens) · data: supervise-report.json · times local (UTC$($at.ToString('zzz')))</footer></main>"
-  "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><noscript><meta http-equiv=refresh content=60></noscript><title>Supervisor $($at.ToString('HH:mm'))$(if ($nAct) { " · $nAct ACT" })</title>$fav<style>$css</style><script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body>$(ConvertTo-KitLabelCase "$head$main")<script>$js</script><script>$(Get-KitStatsJs)</script><script>$popJs</script><script>$(Get-KitLiveJs)</script>$(if ($sxP.json) { "<script>$(Get-KitSettingsEditJs)</script>" })</body></html>"
+  $secs = [ordered]@{}
+  if (& $want 'head') { $secs.head = $headSec }
+  if (& $want 'flags') { $secs.flags = & $section 'flags' 'Flags' '' $flagHtml -Open -extra "$asOf<button type=button class=ga data-tg=fl-hist aria-expanded=false>24 h history</button>" }
+  if (& $want 'runs') { $secs.runs = & $section 'runs' 'Runs' "$(if ($UP.nRunning) { "$($UP.nRunning) running · " })$(if ($UP.runsN) { $UP.runsN } else { 'none ended in 7 days' })" "<p class=fclr hidden>Runs: <b></b> <button type=button>Clear</button></p>$runsH" -Open -extra $asOf }   # a Trends day click filters the runs
+  if (& $want 'sessions') { $secs.sessions = & $section 'sessions' 'Sessions' "$($sessR.Count) live" (& $table @('Session', 'Role', 'Runs', 'Agents', 'Started', 'Last beat') $sessR) -extra $asOf }   # owner 2026-12-03: who coordinates what
+  if (& $want 'machine') { $secs.machine = & $section 'machine' 'Machine and resources' '' $machineHtml -extra $asOf }   # owner 2026-12-01: Flags and Runs open, the rest folded
+  if (& $want 'shells') { $secs.shells = & $section 'shells' 'Shells' $nSh "<div class='sxb fx sh'>$shellHtml</div>" -extra $asOf }
+  if (& $want 'trends') { $secs.trends = & $fold 'trends' 'Trends' '' $trends -cls sub }
+  if (& $want 'tuning') { $secs.tuning = $setHtml }
+  if (& $want 'tests') { $secs.tests = & $fold 'kit-tests' 'Kit tests' $ktCount "$ktHtml" -cls sub }
+  foreach ($sk in @($secs.Keys)) { $secs[$sk] = ConvertTo-KitLabelCase $secs[$sk] }
+  $lay = ConvertTo-KitLabelCase ("$brand<!--kc:head-->$tbar<main class=wrap><!--kc:flags--><!--kc:runs--><!--kc:sessions--><!--kc:machine--><!--kc:shells-->" +
+    (& $section 'internals' 'Kit internals' '' '<!--kc:trends--><!--kc:tuning--><!--kc:tests-->' -extra $asOf) +
+    "<p id=nm class=empty hidden>No match.</p><footer>Written by bossy.ps1 supervise and the local server (no model tokens) · data: supervise-data/ · times local</footer></main>")
+  $top = "<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>$(if ($Parts) { 'Supervisor' } else { & $e $title })</title>$fav<style>$css</style><script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body>"
+  $tail = "<script>$js</script><script>$(Get-KitStatsJs)</script><script>$popJs</script><script>$(Get-KitLiveJs)</script><script>$(Get-KitSettingsEditJs)</script></body></html>"
+  if (-not $Parts) { return $top + [regex]::Replace($lay, '<!--kc:(\w+)-->', { param($m) "$($secs[$m.Groups[1].Value])" }) + $tail }
+  # the shell: each section's file by a script tag (file:// pages cannot fetch), then the layout written with them (Get-KitDashBootJs)
+  $names = @('head', 'flags', 'runs', 'sessions', 'machine', 'shells', 'trends', 'tuning', 'tests')
+  $shell = $top + "<noscript>This page needs JavaScript.</noscript><script>window.KC_SEC={};function kcSec(n,h,t){KC_SEC[n]=[h,t||[]]}</script>" +
+    (@($names | ForEach-Object { "<script src='supervise-data/$_.js'></script>" }) -join '') + "<script>$(Get-KitDashBootJs $lay)</script>" + $tail
+  [pscustomobject]@{ shell = $shell; secs = $secs; names = $names }
 }
 # page CSS: muted sage palette, light / dark (prefers-color-scheme; data-theme overrides)
 function Get-KitSupervisePageCss {

@@ -28,7 +28,7 @@ return {sign:sign,file:file,inbox:inbox,save:save}}
 function kcIdb(){function op(m,f){return new Promise(function(ok,no){var q=indexedDB.open('kit-settings',1);q.onupgradeneeded=function(){q.result.createObjectStore('h')};q.onerror=function(){no(q.error)};
  q.onsuccess=function(){try{var r=f(q.result.transaction('h',m).objectStore('h'));r.onsuccess=function(){ok(r.result)};r.onerror=function(){no(r.error)}}catch(e){no(e)}}})}
  return {get:function(k){return op('readonly',function(s){return s.get(k)})},set:function(k,v){return op('readwrite',function(s){return s.put(v,k)})}}}
-(function(){if(typeof document==='undefined')return;var d=document,el=d.getElementById('setx');if(!el)return;var X=JSON.parse(el.textContent),R={},L=localStorage,P={},ID=0,J=JSON.stringify,DUR={ms:.001,s:1,min:60,h:3600,d:86400},LY=['personal','machine','org'];
+(function(){if(typeof document==='undefined')return;var d=document,el=d.getElementById('setx');if(!el)return;var X=Object.assign(JSON.parse(el.textContent),JSON.parse((d.getElementById('setxk')||{}).textContent||'{}')),R={},L=localStorage,P={},ID=0,J=JSON.stringify,DUR={ms:.001,s:1,min:60,h:3600,d:86400},LY=['personal','machine','org'];
 X.rows.forEach(function(r){R[r.k]=r});try{P=JSON.parse(L.getItem('kc-setpend')||'{}')}catch(e){}
 var core=kcSetCore({win:window,doc:d,data:X,idb:kcIdb()}),sx=d.querySelector('.sxs'),FT=' Opened as a file, Save writes a signed edits file the next sweep applies.';
 if(sx){if(/^https?:$/.test(location.protocol))sx.textContent='Served by the local server: Save applies at once.';else{sx.textContent='Opened as a file: the served page (the kit keeps it running, link in the heartbeat report) applies a Save at once.'+FT;
@@ -127,10 +127,12 @@ function Get-KitSettingsEditParts($Setx, [scriptblock]$e, $Prm = @()) {
   $sfRows = @(foreach ($fk in $sfN.Keys) { $vs = @($sfC.Keys | Where-Object { $_.StartsWith("$($fk):") } | Sort-Object { $ix = [array]::IndexOf(@($sfOrd[$fk]), $_.Substring($fk.Length + 1)); if ($ix -lt 0) { 99 } else { $ix } }, { $_ })
       if ($vs.Count) { "<div class=sfr data-g=$fk><b class=sfl>$($sfN[$fk])</b><span class=sfv>$(@($vs | ForEach-Object { $nm = $sfName[$_]; "<button type=button class=tgk data-sf='$(& $e $_)' aria-pressed=false translate=no$(if ($nm) { " title='$(& $e $nm[1])'" })>$(& $e $(if ($nm) { $nm[0] } else { $_.Substring($fk.Length + 1) }))<small>$($sfC[$_])</small></button>" }) -join '')</span></div>" } })
   $sfHtml = if ($sfRows.Count) { "<div class=sfc role=group aria-label='Filter settings'>$($sfRows -join '')<div class=sfr><span class=sfl></span><span class=sfv><button type=button class='tgk sfx' data-sfx hidden>× Clear filters</button></span></div></div>" }
-  $sxJ = if ($sxR.Count) { ([ordered]@{ build = "$($Setx.build)"; exp = $Setx.exp; tok = "$($Setx.tok)"; inbox = "$($Setx.inbox)"; org = "$($Setx.org)"; srv = "$($Setx.srv)"; edits = $Setx.edits
+  # the page token (new each sweep) apart from the rows: the rows' section file stays unchanged, unwritten (rule-minimal-disk)
+  $sxK = if ($sxR.Count) { ([ordered]@{ build = "$($Setx.build)"; exp = $Setx.exp; tok = "$($Setx.tok)" } | ConvertTo-Json -Compress) }   # a stamp, hex and a number: no '<' to escape
+  $sxJ = if ($sxR.Count) { ([ordered]@{ inbox ="$($Setx.inbox)"; org = "$($Setx.org)"; srv = "$($Setx.srv)"; edits = $Setx.edits
         rows = @($sxR.Values | Where-Object { -not $_.lk -and -not $_.n } | Select-Object k, v, d, ly, t, ct, b, m, mn, mx, u, rule) } | ConvertTo-Json -Depth 8 -Compress) -replace '<', '\u003c' }   # JSON escape: no tag can start inside the script
   $sxNote = if ($sxJ) { "<p class=sxn>Click a value to edit it. <span class=sxs>Served by the local server, Save applies at once; opened as a file, Save writes a signed edits file to <code>$(& $e $Setx.inbox)</code> (the browser asks for that folder once) and the next sweep applies it.</span></p><script type=application/json id=setx>$sxJ</script>" }
-  [pscustomobject]@{ rows = $sxR; f = $sxF; ly = $sxLy; prmK = $prmK; chips = $sfHtml; note = $sxNote; json = $sxJ }
+  [pscustomobject]@{ rows = $sxR; f = $sxF; ly = $sxLy; prmK = $prmK; chips = $sfHtml; note = $sxNote; json = $sxJ; keys = $(if ($sxK) { "<script type=application/json id=setxk>$sxK</script>" }) }
 }
 # the Settings rows of keys no learned param row shows ($Skip: map entries a learned scope row edits); a map with entries = a header
 # row (its entry count, not editable), each entry its own row keyed <map>.<entry> (owner 2026-12-02)

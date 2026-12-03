@@ -46,6 +46,8 @@
   "supervise.heartbeatMinutes": "aimd min=5 safe=down tier=timing src=gap default=15 unit=min",
   "supervise.serveIdleMinutes": "config tier=behaviour default=0 unit=min",
   "dashboard.refreshSeconds": "config tier=behaviour default=30 unit=s",
+  "dashboard.collectSeconds": "quantile q=.95 k=10 tier=timing src=elapsed default=300 floor=60 unit=s",
+  "dashboard.sectionSeconds": "quantile q=.95 k=10 tier=timing src=elapsed default=30 floor=10 unit=s",
   "budget.estimate": "ewma k=1 min=10 gate=accuracy tier=timing src=spend unit=tokens",
   "logs.keepDays": "peak k=2 tier=timing src=age default=90 floor=30 ceil=365 unit=d",
   "deploy.planTimeoutSec": "quantile q=.95 k=1.5 tier=timing src=elapsed default=600 unit=s",
