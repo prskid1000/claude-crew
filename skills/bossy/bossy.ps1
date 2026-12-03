@@ -37,8 +37,8 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
 Sections: L44 init · L55 board · L265 budget · L295 launch · L541 recover · L631 pause · L642 resume · L709 program · L737 param ·
-  L743 track · L1139 supervise · L1493 report · L1573 audit · L1633 storage · L1637 bugbrief · L1639 cleanup · L1726 learn ·
-  L1755 decide · L1921 health · L2002 setup
+  L743 track · L1139 supervise · L1493 report · L1573 audit · L1633 storage · L1637 bugbrief · L1639 cleanup · L1720 learn ·
+  L1749 decide · L1915 health · L1996 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -1703,13 +1703,7 @@ try { $sw = $(if ($DryRun) { & $KitCmd.dev wt sweep -Root $rootList -IdleHours $
   foreach ($x in @($sw.actions)) { $script:freed += [long]$x.bytes; [void]$actions.Add([pscustomobject]@{ mb = [long]$x.bytes / 1MB; why = $x.why; path = $x.path }) }; $kept = @($sw.kept); $notes += @($sw.notes) } catch { $notes += "worktree sweep failed: $($_.Exception.Message)" }
 
 if (-not $WorktreesOnly) {
-$envLogs = [IO.Path]::GetFullPath((Get-KitPath localenv-logs))   # local env rotates these (logMaxMB): a rewrite races the writer
-foreach ($f in @(@(Get-ChildItem (Get-KitPath logs) -Filter '*.log' -File -Recurse | ForEach-Object FullName | Where-Object { -not $_.StartsWith($envLogs, [StringComparison]::OrdinalIgnoreCase) }) + @($script:KitLogMap.streams | Where-Object { (Get-KitMember $pm.durable $_) -and -not $script:KitLogTrim.ContainsKey($_) } | ForEach-Object { Get-KitPath $_ }))) {
-  # shared read: a writer may hold it
-  $over = try { $lr = [IO.StreamReader]::new([IO.File]::Open($f, 'Open', 'Read', 'ReadWrite, Delete')); try { $ln = 0; while ($ln -le 5000 -and $null -ne $lr.ReadLine()) { $ln++ }; $ln -gt 5000 } finally { $lr.Dispose() } } catch { $false }
-  if ($over) { if (-not $DryRun) { Invoke-KitLocked $f { $keep = Get-Content $f -Tail 5000; Set-Content $f $keep } }; [void]$actions.Add([pscustomobject]@{ mb = 0; why = 'rotated to 5000 lines'; path = $f }) }
-}
-foreach ($x in @(Invoke-KitLogTrim -DryRun:$DryRun)) { [void]$actions.Add([pscustomobject]@{ mb = 0; why = "rolled into logs-summary.jsonl ($($x.days) d kept raw)"; path = "$($x.stream): $($x.rolled) line(s), $($x.kept) kept" }) }   # signals, decisions, deploys
+$notes += @(Invoke-KitCleanupLogCaps)   # size and age caps of logs, history and audit (adapters/storage.ps1)
 Gone "$(Get-KitPath tracking).migrated" 'tracking.json.migrated: its tasks live in tasks/'
 # forgotten items past their kind's retention (kitbag.py forget)
 foreach ($pl in @(& (Get-Python) -X utf8 $KitCmd.kitbag forget --purge $(if ($DryRun) { '--dry-run' }) 2>$null | Where-Object { $_ -match '^(would delete|deleted) ' })) { [void]$actions.Add([pscustomobject]@{ mb = 0; why = 'forgotten items past retention'; path = ($pl -replace '^(would delete|deleted) ', '') }) }

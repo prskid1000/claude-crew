@@ -97,14 +97,14 @@ INSERT INTO fa.o VALUES (1, 'a é', 1.5), (2, NULL, 2), (3, 'c', 3); INSERT INTO
   Expect "marks older than the oldest binlog expire, shown expired; retention recorded ($ex)" ($ex -eq 'True|old|30')
   # the temp watchdog: a session holding temp (an InnoDB temp table) is listed by dbtemp and killed above db.tempMaxGB; doctor rows
   Expect "doctor: ibtmp1 without a max, max_execution_time 0, slow log off, the datadir outside storage.watch = WARN ($(($doc -split "`n" | Where-Object { $_ -match 'db temp' }) -join ' / '))" ($doc -match 'db temp: ibtmp1 has no max' -and $doc -match 'db temp: max_execution_time 0' -and $doc -match 'db temp: slow_query_log OFF' -and $doc -match 'db temp: storage.watch lacks the db datadir (/|[A-Za-z]:\\[^\\])')
-  $tq = Join-Path $k3 'temp.sql'; "CREATE TEMPORARY TABLE fa.tt (id int primary key auto_increment, p varchar(1000)) ENGINE=InnoDB; INSERT INTO fa.tt (p) SELECT REPEAT('x', 1000) FROM information_schema.COLUMNS a, information_schema.COLUMNS b LIMIT 20000; SELECT SLEEP(120);" | Set-Content $tq
+  $tq = Join-Path $k3 'temp.sql'; "CREATE TEMPORARY TABLE fa.tt (id int primary key auto_increment, p varchar(1000)) ENGINE=InnoDB; INSERT INTO fa.tt (p) SELECT REPEAT('x', 1000) FROM information_schema.COLUMNS a, information_schema.COLUMNS b LIMIT 5000; SELECT SLEEP(120);" | Set-Content $tq   # ~6 MB: 20000 rows wrote ~80 MB of temp + undo a run
   $hold = Start-Process mysql -ArgumentList "-h 127.0.0.1 -P $port -u root" -RedirectStandardInput $tq @TkHide -PassThru
   for ($i = 0; $i -lt 30 -and -not ("$(Q "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE INFO LIKE 'SELECT SLEEP%'")" -eq '1'); $i++) { Start-Sleep 1 }
   $ls = @(Px $L3 dbtemp -Env s 2>&1); $top = @($ls | Where-Object { $_ -match '^\d+ \d' })[0]
-  & $J @{ localEnv = @{ envs = @{ s = @{ services = @(); db = @{ engine = 'mysql'; port = $port; user = 'root'; schemas = @('fa', 'fb'); tempMaxGB = 0.005 } } } } } (Join-Path $k3 'skills/crafty/kit.local.json') 8
+  & $J @{ localEnv = @{ envs = @{ s = @{ services = @(); db = @{ engine = 'mysql'; port = $port; user = 'root'; schemas = @('fa', 'fb'); tempMaxGB = 0.002 } } } } } (Join-Path $k3 'skills/crafty/kit.local.json') 8
   $wk = & { . $L3; Invoke-DbTempWatch s }; Start-Sleep 1
   $left = "$(Q "SELECT COUNT(*) FROM information_schema.PROCESSLIST WHERE INFO LIKE 'SELECT SLEEP%'")"
-  Expect "dbtemp: '<id> <GB> <s> <query>', the temp session first; the watchdog kills it above db.tempMaxGB ($top -> $wk; left $left)" ($top -match '^\d+ 0\.0[1-9]\d* \d+ SELECT SLEEP\(120\)' -and $wk -match '^killed db connection \d+: 0\.0\d+ GB temp > db.tempMaxGB 0.005' -and $left -eq '0')
+  Expect "dbtemp: '<id> <GB> <s> <query>', the temp session first; the watchdog kills it above db.tempMaxGB ($top -> $wk; left $left)" ($top -match '^\d+ 0\.0(0[3-9]|[1-9])\d* \d+ SELECT SLEEP\(120\)' -and $wk -match '^killed db connection \d+: 0\.0\d+ GB temp > db.tempMaxGB 0.002' -and $left -eq '0')
   $wk2 = & { . $L3; Invoke-DbTempWatch s }
   Expect "watchdog: nothing above the line = no kill ($wk2)" (-not $wk2)
   if (-not $hold.HasExited) { Stop-Process -Id $hold.Id -Force -ErrorAction SilentlyContinue }

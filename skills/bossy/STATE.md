@@ -13,7 +13,7 @@ Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lin
 - **Change a schema:** bump `v<n>` in its row and the writer; readers accept `n-1`. New file: a `_paths` name + a row.
   Deleting state in use: owner decides.
 - **Lifecycle:** `.runtime` ages out by `_paths.keep`; `.state` trims only Inventory logs
-  (`Invoke-KitLogTrim`); deletes `tracking.json.migrated`.
+  by age and size; deletes `tracking.json.migrated`.
 
 ## Indexes
 - `.state/tasks/<id>.json`: `track` (`bossy.ps1 track`: MRs in merge order, mergeAfter, onMerged, done, `removed[]`, `routes[]`), `docs.<kind>` (url,
