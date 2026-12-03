@@ -231,8 +231,7 @@ run(args, agent, (m) => logs.push(m), () => {}, null).then(() => {
 '@
 $res = Invoke-Js tc-select $js2 $wf
 Expect-Each $res 'testy select: #' 'prepare', 'record', 'item-target' -Show 5
-# 2026-12-01 (testy-staging-8 never started): the -Job JSON inline outgrew the guard's 1,500-char command cap, a 29-item -Plan too,
-# and step agents wrap echoes in prose / fences / indents: job via a file, plan summed per role/model, RECORDED and RUN found anywhere
+# 2026-12-01: -Job JSON and a 29-item -Plan outgrew the 1,500-char cap, step agents wrap echoes in prose: job via a file, plan summed, RECORDED / RUN found anywhere
 $jsEcho = @'
 const B = 'BUDGET {"cap":1,"estimate":1,"stopAt":0.8}', C = 'CONFIG ' + _CFG.replace(/^CONFIG /, ''), wrapRec = '  Done, here it is:\n```\n  RECORDED testy.js testy-local (fnv 1)\n  ' + B + '\n  ' + C + '\n  SUM ' + _sum(B + '\n' + C) + '\n```'
 const items = [1, 2, 3].map((n) => _item(`E${n}`, 'api')), runJ = { runDir: 'C:/rt/work/qa-runs/testy-local', target: 'local-a', items }
@@ -385,7 +384,7 @@ console.log(`limit-up:${(up.find((c) => c.label === 'build:G1@up') || {}).model 
 // one model in every tier (a models.override): no next tier, the limit error surfaces, no @up retry on the same model
 const same = await go('CONFIG {"tiers":{"fast":"t-x","balanced":"t-x","strong":"t-x"},"roles":{},"qaLanes":null}', {}, lim).catch((e) => e.message)
 console.log(`limit-same-tier:${/weekly limit/.test(String(same))}`)
-const no = await go('CONFIG {"roles":{},"qaLanes":null}', {}, (o) => { if (o.label.startsWith('build:G1')) throw new Error('socket hang up') }).catch((e) => e.message)   // every try throws (relaunched as @redo)
+const no = await go('CONFIG {"roles":{},"qaLanes":null}', {}, (o) => { if (o.label.startsWith('build:G1')) throw new Error('socket hang up') }).catch((e) => e.message)
 console.log(`other-error:${no === 'socket hang up'}`)
 // a resume replays the cached CONFIG step (balanced = sonnet then): args.config (today's kit.local.json) wins
 const rz = await go('CONFIG {"tiers":{"balanced":"sonnet"},"roles":{},"qaLanes":null}', { config: { tiers: { balanced: 'opus' } } })
