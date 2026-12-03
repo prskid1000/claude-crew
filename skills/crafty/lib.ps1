@@ -1,8 +1,8 @@
 <#
 Kit library (config, paths, OS, tracker + git-host adapters). Usage (pwsh 7): dot-source: . (Join-Path <kit> 'skills/crafty/lib.ps1')
 Functions only, silent. Exit codes: none. Out: $KitConf, $KitCmd, Get-KitPath, Get-KitSetting, tracker, Invoke-HostVerb.
-Sections: L12 paths · L97 state · L178 config · L309 OS · L532 leases · L993 status · L1189 tracker · L1526 prior ·
-  L1545 ask bugs · L1752 git-host · L1957 kitlog · L2069 params · L2345 entry-scripts
+Sections: L12 paths · L97 state · L178 config · L309 OS · L532 leases · L994 status · L1190 tracker · L1527 prior ·
+  L1546 ask bugs · L1753 git-host · L1958 kitlog · L2070 params · L2346 entry-scripts
 #>
 #Requires -Version 7
 try { [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) } catch { }   # stdout and child output UTF-8 (· → £ é), never the OEM code page
@@ -717,7 +717,8 @@ function Test-KitLockHolder($H) {
 function Test-KitDirTestsRunning([string]$Dir, $H) {
   if (-not $Dir -or -not (Test-Path -LiteralPath $Dir)) { return $false }
   $tr = Join-Path (Join-Path $Dir $script:KitPathMap.runtimeDir) $script:KitPathMap.runtime.tmp.TrimEnd('/')
-  $on = [bool]@(Get-ChildItem -LiteralPath $tr -Directory -Filter 'kit-tests-src-*' -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '-(\d+)$' -and @(Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue | Where-Object ProcessName -match '^pwsh').Count }).Count
+  $on = [bool]@(Get-ChildItem -LiteralPath $tr -Directory -Filter 'kit-tests-src-*' -ErrorAction SilentlyContinue | Where-Object { $sd = $_; $sd.Name -match '-(\d+)$' -and
+    @(Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue | Where-Object { $_.ProcessName -match '^pwsh' -and $_.StartTime -le $sd.CreationTime.AddSeconds(5) }).Count }).Count   # a reused pid started later
   if ($on -and $H) { Set-KitProp $H seen (Get-KitStamp stored (Get-Date)); if ($null -ne $H.graceLeft) { Set-KitProp $H graceLeft $null; Set-KitProp $H graceMin $null } }
   $on
 }
