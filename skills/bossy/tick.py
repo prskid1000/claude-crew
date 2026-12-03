@@ -93,10 +93,10 @@ def live_reason(now):
     """Why the kit is live ('' = idle): the process check, then session rows, the board, open runs and deploy watches."""
     if claude_running():
         return 'Claude Code running'
-    if os.environ.get('KIT_TICK_CLAUDE') != '0' and any(pid_alive(r.get('holderPid')) for r in json_rows('live-sessions')):
+    if any(pid_alive(r.get('holderPid')) for r in json_rows('live-sessions')):
         return 'a live session'   # a Claude Code under another process name (node)
     bm, rh = 60 * param('idle.beatMinutes'), 3600 * param('board.rowHours')
-    if any(r.get('status') not in ('left', 'crashed') and now - ts(r.get('beat')) < bm for r in json_rows('board')):
+    if any(r.get('paused') or (r.get('status') not in ('left', 'crashed') and (pid_alive(r.get('holderPid') or r.get('pid')) or now - ts(r.get('beat')) < bm)) for r in json_rows('board')):
         return 'a live board agent'
     if any(not r.get('completed') and (r.get('paused') or now - ts(r.get('at')) < rh) for r in json_rows('launches')):
         return 'an open run'
@@ -115,7 +115,11 @@ def plan(now):
 
 
 def tick():
-    now, p, serve = time.time(), plan(time.time()), kb.plugin('serve')
+    now, serve = time.time(), kb.plugin('serve')
+    try:
+        p = plan(now)
+    except Exception as e:   # a failed check never stops the kit
+        p = {'live': True, 'why': f'check failed: {e}', 'calls': [['heartbeat', 'tick']]}
     if not p['live']:
         stopped = serve.stop()   # nobody to show it to (owner 2026-12-03)
         sf = osp.join(kb.kit_path('programs', create=True), 'os-timer.json')
