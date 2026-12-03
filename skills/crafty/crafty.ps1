@@ -1924,7 +1924,7 @@ if ($Brief) { $briefOld = if (Test-Path -LiteralPath $Brief) { [IO.File]::ReadAl
 "checkpoint $Agent`: $Step done -> next $($c.next) ($mf)"
 # the work leaves the disk at every step (a dead agent's worktree is resumable from origin); done: the snapshot branch goes
 if ($Dir -and $Step -ne 'done') { Push-KitWipSnapshot $Dir "checkpoint $Step" }
-elseif ($Dir -and ($ckWb = "$(git -C $Dir branch --show-current 2>$null)".Trim()) -and (git -C $Dir rev-parse -q --verify "refs/remotes/origin/wip/$ckWb" 2>$null)) { $null = git -C $Dir push -q origin --delete "wip/$ckWb" 2>&1; "wip: origin/wip/$ckWb deleted (done)" }
+elseif ($Dir -and ($ckWb = "$(git -C $Dir branch --show-current 2>$null)".Trim()) -and (git -C $Dir rev-parse -q --verify "refs/remotes/origin/wip/$ckWb" 2>$null)) { $ckPo = @(git -C $Dir push -q origin --delete "wip/$ckWb" 2>&1); if ($LASTEXITCODE) { "wip: delete of origin/wip/$ckWb refused: $("$($ckPo | Select-Object -Last 1)".Trim())" } else { "wip: origin/wip/$ckWb deleted (done)" } }
 }
 
 # ---- prior: a task's work of the last 30 days (lib.ps1 Assert-KitPrior)

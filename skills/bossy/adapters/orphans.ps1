@@ -69,8 +69,9 @@ function Get-KitOrphanWork([datetime]$Now = (Get-Date), [switch]$AutoFix, [strin
 # recorded with the relaunch line, only then wt release frees the slot (WIP commit on its branch, else parked)
 function Invoke-KitOrphanSlot($Ls) {
   $wipR = if ($Ls.branch -and (Test-Path -LiteralPath "$($Ls.path)")) { Push-KitWipSnapshot "$($Ls.path)" 'orphan' }
-  if ($wipR -match '^wip: (pushed|push refused|origin/wip/.* already)') { $null = Save-KitOrphan ([ordered]@{ name = "$($Ls.slot)" -replace '\W+', '-'; kind = 'pool slot'; path = ''; slot = "$($Ls.path)"; repo = "$($Ls.repo)"; branch = "$($Ls.branch)"
-      target = "$(git -C "$($Ls.repo)" symbolic-ref -q --short refs/remotes/origin/HEAD 2>$null)".Trim() -replace '^origin/'; files = @(git -C "$($Ls.path)" status --porcelain 2>$null | Where-Object { $_ } | ForEach-Object { $_.Substring(3) }); idleMin = [int]$Ls.graceMin; done = $wipR; rescued = $wipR -notmatch 'refused'; patch = ''
+  if ($wipR -match '^wip: (pushed|push refused|origin/wip/.* already)') { $tf = "$(git -C "$($Ls.path)" rev-parse --path-format=absolute --git-path claude-target 2>$null)".Trim()   # the slot's own target (wt lease), else origin/HEAD
+    $null = Save-KitOrphan ([ordered]@{ name = "$($Ls.slot)-$($Ls.branch)" -replace '\W+', '-'; kind = 'pool slot'; path = ''; slot = "$($Ls.path)"; repo = "$($Ls.repo)"; branch = "$($Ls.branch)"
+      target = if ($tf -and (Test-Path -LiteralPath $tf)) { "$(Get-Content -LiteralPath $tf -TotalCount 1)".Trim() } else { "$(git -C "$($Ls.repo)" symbolic-ref -q --short refs/remotes/origin/HEAD 2>$null)".Trim() -replace '^origin/' }; files = @(git -C "$($Ls.path)" status --porcelain 2>$null | Where-Object { $_ } | ForEach-Object { $_.Substring(3) }); idleMin = [int]$Ls.graceMin; done = $wipR; rescued = $wipR -notmatch 'refused'; patch = ''
       relaunch = "Agent $(if ("$($Ls.agent)" -match '^([a-z]+)-') { $Matches[1] } else { 'devy' }): resume $($Ls.agent) from its checkpoint (crafty.ps1 checkpoint -Agent $($Ls.agent) -Read): crafty.ps1 wt lease -Branch $($Ls.branch) -Repo $(Split-Path "$($Ls.repo)" -Leaf) -Agent <new id> gets the slot back with its WIP commit; origin/wip/$($Ls.branch) holds the same work." }) }
   $r = Invoke-KitLeaseReason "reclaim: no live holder for $($Ls.graceMin) min" { & $KitCmd.dev wt release -Dir $Ls.path 2>&1 | Select-Object -Last 1 }
   "$(if ($wipR) { "$wipR; " })$r"
@@ -85,7 +86,7 @@ function Get-KitOrphanRecords([string]$Kit = $KitConf.Kit) {
   $base = Get-KitOrphanBase $Kit
   foreach ($f in @(Get-ChildItem (Get-KitPath orphans) -Filter '*.json' -File -ErrorAction SilentlyContinue)) {
     $o = try { Get-Content -LiteralPath $f.FullName -Raw | ConvertFrom-Json } catch { continue }; $repo = if ($o.repo) { "$($o.repo)" } else { $Kit }
-    $refs = @("refs/remotes/origin/$($o.branch)", "refs/heads/$($o.branch)" | Where-Object { git -C $repo rev-parse -q --verify $_ 2>$null })
+    $refs = @("refs/remotes/origin/$($o.branch)", "refs/heads/$($o.branch)", "refs/remotes/origin/wip/$($o.branch)" | Where-Object { git -C $repo rev-parse -q --verify $_ 2>$null })   # wip: until checkpoint -Step done deletes it
     $tgt = if ($o.target) { "$($o.target)" } else { $base }
     $left = ($o.path -and (Test-Path -LiteralPath "$($o.path)") -and @(git -C "$($o.path)" status --porcelain 2>$null).Count) -or ($o.patch -and (Test-Path -LiteralPath "$($o.patch)"))
     if (-not $left -and (-not $refs.Count -or -not @($refs | Where-Object { [int]"$(git -C $repo rev-list --count "origin/$tgt..$_" 2>$null)" }).Count)) { Remove-Item -LiteralPath $f.FullName -Force; continue }

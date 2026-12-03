@@ -1949,7 +1949,7 @@ function Push-KitWipSnapshot([string]$Dir, [string]$Why = 'checkpoint') {
   if (-not $br -or $br -like 'wip/*' -or "origin/$br" -eq (& $g symbolic-ref -q --short refs/remotes/origin/HEAD)) { return 'wip: not a work branch' }
   $ti = "$(& $g rev-parse --path-format=absolute --git-path index).wip-$PID"; $tree = ''
   try { Copy-Item -LiteralPath ($ti -replace '\.wip-\d+$') $ti -ErrorAction Stop; $env:GIT_INDEX_FILE = $ti; $null = git -C $Dir add -A 2>$null
-    $sec = @(git -C $Dir diff --cached --name-only --diff-filter=A 2>$null | Where-Object { (Split-Path $_ -Leaf) -match '\.(pem|key|p12|pfx|jks|keystore)$|^\.env(\.|$)|^id_(rsa|ed25519|ecdsa)$|(?i)secret|credential|token' })
+    $sec = @(git -C $Dir -c core.quotepath=off diff --cached --name-only --no-renames --diff-filter=A 2>$null | Where-Object { (Split-Path $_ -Leaf) -match '\.(pem|key|p12|pfx|jks|keystore)$|^\.env(\.|$)|^id_(rsa|ed25519|ecdsa)$|(?i)secret|credential|token' })
     if ($sec.Count) { $null = git -C $Dir rm -q --cached -- @sec 2>$null }; $tree = & $g write-tree
   } catch { } finally { Remove-Item Env:GIT_INDEX_FILE -ErrorAction SilentlyContinue; Remove-Item -LiteralPath $ti -Force -ErrorAction SilentlyContinue }
   $head = & $g rev-parse -q --verify HEAD; if (-not $tree -or -not $head) { return 'wip: no snapshot (git failed)' }
@@ -1958,8 +1958,8 @@ function Push-KitWipSnapshot([string]$Dir, [string]$Why = 'checkpoint') {
   if ($at -and $tree -eq (& $g rev-parse "$at^{tree}") -and $head -in $at, (& $g rev-parse "$at^")) { return "wip: origin/wip/$br already at $($at.Substring(0, 8))" }
   $sha = if ($same) { $head } else { & $g commit-tree $tree -p $head -m "wip($Why): $br" }
   $skip = if ((Get-HostKind (& $g remote get-url origin)) -eq 'gitlab') { '-o', 'ci.skip' } else { @() }
-  $po = @(git -C $Dir -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=20 push -q @skip origin "+${sha}:refs/heads/wip/$br" 2>&1)
-  if ($LASTEXITCODE) { "wip: push refused: $("$($po | Select-Object -Last 1)".Trim())" } else { "wip: pushed origin/wip/$br $($sha.Substring(0, 8))" }
+  $po = @(git -C $Dir push -q @skip origin "+${sha}:refs/heads/wip/$br" 2>&1)   # bounded: GIT_* env above
+  if ($LASTEXITCODE) { "wip: push refused: $("$(@($po -match '^(fatal|error|remote: error|! \[)')[0] ?? $po[-1])".Trim())" } else { "wip: pushed origin/wip/$br $($sha.Substring(0, 8))" }
 }
 function Get-KitRepoSweep { $rf = Get-KitPath repo-sweep; if (Test-Path -LiteralPath $rf) { try { $o = Read-KitText $rf | ConvertFrom-Json; $o.at = (Get-KitStamp stored ([IO.File]::GetLastWriteTime($rf))); $o } catch { $null } } }   # last cleanup's counts per repo; at = the file time
 
