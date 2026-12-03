@@ -20,6 +20,10 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - Splitting work into agents -> group by AREA (screens / packages), not item count; overlaps and contracts in the brief; ~15 parallel devy; each area its own file prefix and number range; overlap checks list every path any commit touched (net diffs hid overlaps; the memory gate fits ~15). (2×)
 
 ## crafty
+- starting a long run (pipes, builds) in the foreground -> use run_in_background and read the output line count; never a timeout over 120 s (2 signals plus 95 guard blocks on fgTimeoutMaxSec; Monitor with sleep returns at once)
+- a brief names the area paths of a build wave -> list every file the change reads or writes (services, settings components) before the first handoff (5 signals: a wave handed off twice with no code committed; 22 budget handoffs)
+- a lane status shows a service at main <sha> -> check the artifact build time against the merge; redeploy that service if built earlier (3 signals: the artifact predated the merge, the release rebuilt another service)
+- a unit spec mocks the client request shape -> assert the shape against the server's reader (field names, multipart keys) or run one lane call before merge (6 signals: spec passed with files doc<i> while server read doc[i].file; 400 found only in the lane)
 - a build task nears its agent budget (ocr-java handed off twice) -> split the item at planning; checkpoint before 70% and hand off with a resume brief (two budget handoffs on one item cost a fresh agent's reload each)
 - a handoff WIP commit (wt release) sits in the branch at MR time -> fold it into one wt commit (soft-reset to the base, recommit) before precheck (precheck refused the MR twice in hm-parity-orders)
 - a workflow prompt names you by area id (merge-api) while the board RUN-ID and the worktree lease say devy-<id> -> use the board RUN-ID for CLAUDE_AGENT and every -Agent (wt lease, release, commit, envy deploy) (wt commit and envy deploy refused 4x in hm-parity runs)
@@ -107,6 +111,7 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - A restored snapshot leaves a lane "offline" in adb -> `phoney.ps1 avd reset -Lanes <name> -Level cold` (a warm reset keeps the offline state).
 
 ## kitty
+- rebasing after the impact run when a concurrent tidy pushed LESSONS.md -> rebase before the last test run, or rerun only what the new files touch (2 signals: pre-push refused, the whole 65-area run repeated)
 - a kit verb that takes over 2 min is a workflow STEP -> detach it (tidy prep -Detach: each call returns under guard.fgTimeoutMaxSec, rerun on WAIT) (tidy-10 and tidy-11 prep died in a capped call; its background shell ended with the agent)
 - running devtools.py selftest -> run it only inside the test kit (kit-tests), never from a kit worktree (it called the real tracker (401) before it was stopped)
 - kit-tests' default pick fails kitbag slots or pokey-visual ui-checks while the machine is loaded -> rerun only the failing areas alone before calling it a regression (2 false FAILs, both green alone)
