@@ -8,8 +8,8 @@ Its hooks run inside the bossy.ps1 verb that calls them and use that verb's vari
 Left), cleanup ($now, $DryRun, $actions, Gone, Old).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L15 builds · L59 supervise · L395 shells · L582 page · L1144 release · L1193 lines · L1220 cleanup · L1289 launch ·
-  L1341 pause · L1486 the kit origin's default branch (kitBranch, else origin/HEAD)
+Sections: L15 builds · L59 supervise · L395 shells · L582 page · L1145 release · L1194 lines · L1221 cleanup · L1290 launch ·
+  L1342 pause · L1487 the kit origin's default branch (kitBranch, else origin/HEAD)
 #>
 #Requires -Version 7
 # ---- builds: repeated failures, cache flush
@@ -581,7 +581,7 @@ function Get-KitSuperviseGuardShells([switch]$AutoFix) {
 
 # ---- page: report page and -Brief stdout (supervise.output)
 # the dashboard (owner 2026-12-03): always served on one fixed port, http://127.0.0.1:<dashboard.port>/; no file page
-function Get-KitDashUrl { "http://127.0.0.1:$([int](Get-KitParam 'dashboard.port'))/" }
+function Get-KitDashUrl { $dp = [int](Get-KitParam 'dashboard.port'); if ($dp -lt 1) { $dp = [int](Get-KitParamSpec 'dashboard.port').default }; "http://127.0.0.1:$dp/" }
 # up: the server's state names a running process that started before the state (a reused pid after a crash: no); no request (health
 # stays fast); a code or port change restarts it by itself (kitbag_serve.py stale)
 function Test-KitDashUp { $sf = Join-Path (Get-KitPath cache) 'dash-server.json'; $st = try { Get-Content -LiteralPath $sf -Raw -ErrorAction Stop | ConvertFrom-Json } catch { $null }
@@ -594,7 +594,8 @@ function Get-KitDashLink([string]$Path) { "$(Get-KitDashUrl)$(if ($Path -match '
 function Start-KitDashServer([scriptblock]$Spawn = { $pi = [Diagnostics.ProcessStartInfo]::new((Get-Python)); foreach ($x in @('-X', 'utf8', $KitCmd.kitbag, 'serve', 'ensure')) { $pi.ArgumentList.Add($x) }
     if ($KitIsWindows) { $pi.UseShellExecute = $true; $pi.WindowStyle = 'Hidden' } else { $pi.UseShellExecute = $false; $pi.RedirectStandardOutput = $pi.RedirectStandardError = $pi.RedirectStandardInput = $true }; $null = [Diagnostics.Process]::Start($pi) }) {
   if (Test-KitDashUp) { return 'up' }; if ($env:KIT_SERVE -eq '0') { return 'off' }
-  try { & $Spawn; 'started' } catch { "not started: $($_.Exception.Message)" } }
+  $ef = Join-Path (Get-KitPath cache) 'dash-server.err'; $why = try { Get-Content -LiteralPath $ef -Raw -ErrorAction Stop } catch { '' }   # the last detached run's failure (kitbag_serve.py run)
+  try { & $Spawn; if ("$why".Trim()) { "not started: $("$why".Trim())" } else { 'started' } } catch { "not started: $($_.Exception.Message)" } }
 # health (Invoke-KitHooks Get-KitHealthLines*): start the server when down; a line only when it could not
 function Get-KitHealthLinesDash { $r = Start-KitDashServer; if ($r -like 'not started*') { "dashboard server $r" } }
 # the sweep (-AutoFix): the same, as a WATCH
@@ -909,7 +910,7 @@ function Format-KitSuperviseHtml($j, [hashtable]$Pages, [switch]$Parts, [string[
       "<button type=button class='tgb$(if ($g7) { ' c7g' })' id=tg-$gid aria-expanded=false aria-controls=tp-$gid aria-label='$(& $e $gSay)'><span class=tgh><span class=tgn title='$(& $e $g.Name)'>$(& $e $g.Name)</span><small>$gN</small></span><span class=tgm>$(if ($g7) { "<span class=bdg>$g7 changed</span>" })</span>$gBar</button>" +
       "<section class='tgp f$(if ($g7) { ' c7g' })' id=tp-$gid data-t=tg-$gid aria-label='$(& $e $g.Name) keys'><div class=tph><b>$(& $e (Format-KitLabel $g.Name -Humanize))</b><small>$gN key$(if ($gN -ne 1) { 's' })</small>$(if ($g7) { "<span class=bdg>$g7 changed</span>" })<button type=button class=tpx aria-label='Close $(& $e $g.Name)' title='Close (Esc)'>×</button></div>$tbl</section>" })
   $tgBar = "<div class=tgc><input id=tgq type=search placeholder='Search keys' aria-label='Search settings keys'><button type=button class=tgk data-tga=ch aria-pressed=false>Changed only</button><button type=button class=tgk data-tga=all aria-pressed=false>Expand all</button><button type=button class=tgk data-tga=none>Collapse all</button>$(if ($tun.Count) { "<span class=tgst><span class=pill>$(@($tun | ForEach-Object key | Select-Object -Unique).Count) keys</span><span class=pill>$(@($tun | Where-Object { $_.c7 } | ForEach-Object key | Select-Object -Unique).Count) changed this week</span></span>" })</div>"
-  $tLeg = Format-KitLegend "bar: <i class='lgk pl'></i>learned <i class='lgk ps'></i>shadow <i class='lgk pc'></i>local <i class='lgk pd'></i>default · <span class=bdg>n changed</span> = in 7 days" 'a tile = a key group; its bar = the share of its keys from each source (shadow = proposed, not applied; local = set in config or pinned) · tap a tile or press Enter: its keys open under its row; again or Esc closes · Expand all = every group as a list · tap a table header to sort · chips filter · click a value to edit it (a lock: read-only, hover for why)'
+  $tLeg = Format-KitLegend "bar: <i class='lgk pl'></i>learned <i class='lgk ps'></i>shadow <i class='lgk pc'></i>local <i class='lgk pd'></i>default · <span class=bdg>n changed</span> = in 7 days" 'a tile = a key group; its bar = the share of its keys from each source (shadow = proposed, not applied; local = set in config or pinned) · tap a tile or press Enter: its keys open under its row; again or Esc closes · Expand all = every group as a list · tap a table header to sort · chips filter'
   # owner 2026-11-19: no rendered table; its rows go to the clipboard as TSV
   $tTsv = (@("key`twhat it does`thow it's learned`tcontext`tvalue`tsource`tchanged`twhy") + @($tun | Sort-Object key, ctx, ent | ForEach-Object { (@($_.key, $_.ds, $_.lr,"$($_.ctx)$(if ($_.ent -and -not $_.ctx) { $_.ent })", $_.val, $(if ($_.src) { $_.src } else { 'default' }), $_.chg, $_.why) | ForEach-Object { "$_" -replace '[\t\r\n]+', ' ' }) -join "`t" })) -join "`n"
   # in the section header, right-aligned (owner 2026-11-20); its click never toggles the fold

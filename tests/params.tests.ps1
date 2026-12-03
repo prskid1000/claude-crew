@@ -361,11 +361,12 @@ $seA = @(& $py -X utf8 $sePy $k post $seDoc 2>&1 | ForEach-Object { "$_" }); $se
 $seBad = Get-Content $seDoc -Raw | ConvertFrom-Json; $seBad.id = 'x3'; $seR3 = @(& $py -X utf8 $sePy $k post $seDoc ([double]$seTok.exp + 60) 2>&1 | ForEach-Object { "$_" })
 $seBad.body += ' '; Set-Content $seDoc ($seBad | ConvertTo-Json -Compress); $seR4 = @(& $py -X utf8 $sePy $k post $seDoc 2>&1 | ForEach-Object { "$_" })
 Set-Content $seDoc (@{ v = 1; id = 'u'; build = 'b'; exp = 9999999999; tok = 'f' * 64; body = '[]'; sig = 'x' } | ConvertTo-Json -Compress); $seR5 = @(& $py -X utf8 $sePy $k post $seDoc 2>&1 | ForEach-Object { "$_" })
+Set-Content $seDoc '{"v":1,"id":"n","build":"b","exp":1e999,"tok":"x","body":"[]","sig":"x"}'; $seR6 = @(& $py -X utf8 $sePy $k post $seDoc 2>&1 | ForEach-Object { "$_" })
 Expect "settings edits JS: a Save POSTs the signed doc to /api/settings and shows the reply; a down server says so ($($seJsOut -join ' / '))" ($seJsOut -contains 'js:/api/settings|applied|true')
 Expect "settings dash: page token for this build, ~24 h, no inbox or server link, a learned key's rule shown; STEP-META asks a number, not a port, what raising it does ($($seTok.rows) rows; $($seTok.learn); $($seTok.port))" ($seTok.tok.Length -eq 64 -and "$($seTok.keys)" -notmatch 'inbox|srv' -and "$($seTok.port)" -eq 'False True' -and $seTok.rows -gt 300 -and $seTok.learn -match 'quantile.*window.*clamp')
 Expect "settings edits apply: signed doc -> personal layer, class c refused, org without a clone refused; its replay, a stale, a tampered and an unsigned doc 403 ($($seA -join ' / '); $($seR2 + $seR3 + $seR4 + $seR5 -match '^post:'))" (
   $seA -contains 'pers:3' -and ($seA -match '^post:') -match '^post:200\|steps\.buildy\.fix\.rounds=applied,steps\.tracker\.inTest=refused,gitHost=refused\|$' -and
-  ($seR2 -match '^post:') -match '^post:403\|\|replayed' -and ($seR3 -match '^post:') -match '^post:403\|\|stale' -and ($seR4 -match '^post:') -match '^post:403\|\|tampered' -and ($seR5 -match '^post:') -match '^post:403\|\|unsigned')
+  ($seR2 -match '^post:') -match '^post:403\|\|replayed' -and ($seR3 -match '^post:') -match '^post:403\|\|stale' -and ($seR4 -match '^post:') -match '^post:403\|\|tampered' -and ($seR5 -match '^post:') -match '^post:403\|\|unsigned' -and ($seR6 -match '^post:') -match '^post:400\|\|not a settings')
 # map rows + descriptions (owner 2026-12-02): a map = header (entry count) + a row per entry, set / reset as <key>.<entry>; lint STEP-META on descriptions
 $mpPy = Join-Path (Kd) 'mp.py'; Set-Content $mpPy @'
 import json, sys; sys.path.insert(0, sys.argv[1] + '/skills/bossy'); import kitbag as kb

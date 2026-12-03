@@ -202,6 +202,14 @@ n = [0]; sv.spawn = lambda: n.__setitem__(0, n[0] + 1); u1, u2 = sv.start(wait=F
 print('ens:' + '|'.join(map(str, [u1 == u2 == f'http://127.0.0.1:{P3}/', u3, n[0]])))
 lk = sv.server_lock(); r2 = subprocess.run([sys.executable, '-X', 'utf8', sys.argv[1] + '/skills/bossy/kitbag.py', 'serve', 'run'], capture_output=True, text=True, timeout=60)
 print('lock:' + '|'.join(map(str, [lk is not None, r2.returncode, 'one per machine' in r2.stdout, sv.server_lock() is None]))); lk.close(); s3.shutdown(); t3.join(10)
+import socket; bs = socket.socket(); bs.bind(('127.0.0.1', 0)); bs.listen(1); ef = sv._state_file()[:-len('.json')] + '.err'   # a taken dashboard.port: exit 1, said, flagged
+r3 = subprocess.run([sys.executable, '-X', 'utf8', sys.argv[1] + '/skills/bossy/kitbag.py', 'serve', 'run'], capture_output=True, text=True, timeout=60, env={**os.environ, 'KIT_PARAM_DASHBOARD_PORT': str(bs.getsockname()[1])}); bs.close()
+print('taken:' + '|'.join(map(str, [r3.returncode, 'taken' in r3.stdout, os.path.isfile(ef)])))
+mk, so, n2 = sv.make_server, sv.serve, [0]; sv.spawn = lambda: n2.__setitem__(0, n2[0] + 1)   # a stale server: run ends it, frees the lock, starts a fresh one
+def fk(port=None):
+    s = mk(0); s.code = 0; return s
+sv.make_server, sv.serve = fk, lambda s: so(s, state=False, tick=0.2); rr = sv.cmd_serve(['run']); sv.make_server, sv.serve = mk, so; lk2 = sv.server_lock()
+print('restart:' + '|'.join(map(str, [rr, n2[0], lk2 is not None, os.path.isfile(ef)]))); lk2 and lk2.close()
 import time; time.sleep(1); up = t.is_alive(); srv.code = 0; t.join(20)   # up past a tick: no idle stop; its code newer than at start: it ends for a restart
 os.environ['KIT_PARAM_DASHBOARD_PORT'] = '1'; mv = sv.stale(type('S', (), {'code': 1e18, 'fixed': True, 'server_port': 2})()); del os.environ['KIT_PARAM_DASHBOARD_PORT']
 s4 = sv.make_server(0); print('idle:' + '|'.join(map(str, [up, not t.is_alive(), srv.restart, mv, s4.fixed, sv.access_problem('10.0.0.2', f'127.0.0.1:{P}', None, P) != '']))); s4.server_close()
@@ -211,14 +219,16 @@ Expect "dashboard server: GET / 200 (the shell); foreign Host, foreign Origin, '
 Expect "dashboard live: /api/live = the sweep's stamp, each section file's version, when each was gathered; POST /api/sweep is gone (404); kitbag.py serve status takes its verb, not a kit folder ($($svOut -match '^(lv|cli):'))" ($svOut -contains "lv:['at', 'checked', 'refresh', 'sections', 'sweep']|True|True|['runs']|True|404" -and $svOut -contains 'cli:1')
 Expect "dashboard collector (owner 2026-12-03): no page polling = no gather; a fresh sweep: the Runs refresh, then none inside sectionSeconds; one gather at a time; an old sweep: a full gather that stamps every section ($($svOut -match '^col:'))" ($svOut -contains "col:|runs|||full||['-Sections', '-Brief']|True|True|runs|True")
 Expect "dashboard files: no-cache with an ETag; the same ETag back = 304, another = 200 ($($svOut -match '^etag:'))" ($svOut -contains 'etag:200|no-cache|304|200')
+Expect "dashboard fixed port: a taken one ends run with exit 1, says so and leaves the err file health flags; a stale server's run frees the lock and starts a fresh one ($($svOut -match '^(taken|restart):'))" ($svOut -contains 'taken:1|True|True' -and $svOut -contains 'restart:0|1|True|True')
 Expect "dashboard auto-start (owner 2026-12-03): ensure on an answering server starts nothing (twice), a missing state starts one; a second serve run under the lock ends at once ($($svOut -match '^(ens|lock):'))" ($svOut -contains 'ens:True|STARTING|1' -and $svOut -contains 'lock:True|0|True|True')
 # dashboard links (owner 2026-12-03): always the fixed URL (dashboard.port), up or down; health / the OS timer start it only when down
 $lnk = & { . $O; $sf = Join-Path (Get-KitPath cache -Create) 'dash-server.json'; Remove-Item $sf -ErrorAction SilentlyContinue; $env:KIT_PARAM_DASHBOARD_PORT = '4321'; $f0 = Get-KitDashLink 'X:/r/supervise-data/index.html'
   Set-Content $sf (@{ pid = $PID; port = 4321 } | ConvertTo-Json); $u1 = Get-KitDashLink ''; $u2 = Get-KitDashLink 'supervise-report.json'; $s1 = Start-KitDashServer
   Set-Content $sf (@{ pid = $PID; port = 4321; started = '2020-01-01T00:00:00Z' } | ConvertTo-Json); $u3 = Test-KitDashUp; $s0 = Start-KitDashServer   # u3: a pid reused after a crash
-  $global:spn = 0; $env:KIT_SERVE = '1'; $s2 = Start-KitDashServer -Spawn { $global:spn++ }; $env:KIT_SERVE = '0'; Remove-Item $sf, Env:KIT_PARAM_DASHBOARD_PORT
-  "lk:$f0|$u1|$u2|$s1|$u3|$s0|$s2|$global:spn" }
-Expect "dashboard links: the fixed URL up or down (page and its .json), no file link; start: up = nothing, a reused pid = down, down = one detached ensure (test harness: off) ($lnk)" ($lnk -eq 'lk:http://127.0.0.1:4321/|http://127.0.0.1:4321/|http://127.0.0.1:4321/supervise-report.json|up|False|off|started|1')
+  $global:spn = 0; $env:KIT_SERVE = '1'; $s2 = Start-KitDashServer -Spawn { $global:spn++ }
+  Set-Content (Join-Path (Get-KitPath cache) 'dash-server.err') 'port 4321 taken (x)'; $s3 = Start-KitDashServer -Spawn { $global:spn++ }; $env:KIT_SERVE = '0'; Remove-Item $sf, (Join-Path (Get-KitPath cache) 'dash-server.err'), Env:KIT_PARAM_DASHBOARD_PORT
+  "lk:$f0|$u1|$u2|$s1|$u3|$s0|$s2|$s3|$global:spn" }
+Expect "dashboard links: the fixed URL up or down (page and its .json), no file link; start: up = nothing, a reused pid = down, down = one detached ensure (test harness: off), a failed detached run (taken port) says why ($lnk)" ($lnk -eq 'lk:http://127.0.0.1:4321/|http://127.0.0.1:4321/|http://127.0.0.1:4321/supervise-report.json|up|False|off|started|not started: port 4321 taken (x)|2')
 # the swap (owner 2026-12-03): a section file written after the page loaded swaps it; an older one does not
 $knJs = [regex]::Match((& { . $O; Get-KitLiveJs }), 'function kcNewer\([^)]*\)\{[^}]*\}').Value
 $kn = node -e "$knJs; console.log([kcNewer({runs:[2e15,5]},1e9), kcNewer({runs:[5e14,5]},1e9), kcNewer({},1e9)].join(','))"

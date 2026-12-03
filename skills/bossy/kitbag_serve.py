@@ -347,6 +347,10 @@ def serve(srv, state=True, collect=None, tick=60.0):
     p = _state_file()
     if state:
         os.makedirs(osp.dirname(p), exist_ok=True)
+        try:
+            os.remove(p[:-len('.json')] + '.err')   # bound: the last failed start is over
+        except OSError:
+            pass
         with open(p + '.tmp', 'w', encoding='utf-8') as fh:
             json.dump({'pid': os.getpid(), 'port': srv.server_port, 'started': kit_stamp()}, fh)
         os.replace(p + '.tmp', p)
@@ -431,7 +435,10 @@ def cmd_serve(argv):
             srv = make_server()
         except OSError as x:
             lock.close()
-            print(f'DOWN: port {port_param()} taken ({x}); set dashboard.port to a free one')
+            why = f'port {port_param()} taken ({x}); set dashboard.port to a free one'
+            with open(_state_file()[:-len('.json')] + '.err', 'w', encoding='utf-8') as fh:   # Start-KitDashServer flags it (a detached run prints to no one)
+                fh.write(why)
+            print(f'DOWN: {why}')
             return 1
         serve(srv)
         lock.close()
