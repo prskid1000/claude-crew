@@ -15,7 +15,7 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, an Expect citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L24 store · L125 stability · L322 record · L413 audit · L572 policy
+Sections: L24 store · L125 stability · L323 record · L414 audit · L573 policy
 """
 import contextlib, datetime, hashlib, json, os, re, statistics, sys
 import os.path as osp
@@ -243,7 +243,8 @@ def stats(kit=None, rows=None, now=None):
         for x in (r.get('c') or '').split():
             i0, _, t = x.partition(':')
             i = check_id(r['a'], names[i0]) if i0 in names else i0   # an id recorded with run values joins its check's history
-            names.setdefault(i, stem(names.get(i0, i0)))
+            if i != i0:
+                names.setdefault(i, stem(names[i0]))
             ca[i] = r['a']
             by_c.setdefault(i, []).append((at, r.get('tr', ''), not t.endswith('!'), float(t.rstrip('!')) / 10 if t.rstrip('!') else None))
     texts = area_files(kit)
