@@ -14,7 +14,8 @@ Usage: pwsh -NoProfile -File <kit>/tests/kit-tests.ps1 [-Area all|<any tests/<ar
  on Windows, its areas die with it (a kill-on-close job); -Detached: no parent watch (the nightly run, started by a short beat).
 Outputs: the picked areas and why, per area its time and pass count (a failed or crashed area: its counts and every line that is no PASS / FAIL; -Detail: whole), TEST-DUP lines (one case name in two places), TEST-WRITE lines (a test changed a shared snapshot file), TEST-ROOT lines (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice: tests/test-mysql.ps1), a recap of the failed checks, then a total.
  A green full run of a clean tree stamps its tree and date in the main clone's cache (kit-tests-green.txt); every run logs each area's
- pass / fail for the working files' tree (logs/kit-tests-areas.jsonl: the pre-push impact gate reads it). No git hook runs it: the agent runs the touched areas before it
+ pass / fail for the working files' tree (logs/kit-tests-areas.jsonl: the pre-push impact gate reads it) and each check's result and seconds
+ (kitbag.py tests record: the history the stable tier and the dashboard read; the pick skips a stable area only the graph names). No git hook runs it: the agent runs the touched areas before it
  commits and pushes; -Full runs from supervise -AutoFix while idle, every kitTests.fullEveryDays, else -Set essential once per changed tree, a stamped tree skipped (adapters/kit-admin.ps1). One setup per area: a new case
  joins the area that builds its setup, as a table row.
 Exit codes: 0 pass · 1 a check failed or a TEST-DUP · 2 usage error, a wide run refused, no pick · 3 queued 60 min behind another run (QUEUED-SKIP): nothing ran.
@@ -54,6 +55,10 @@ if (-not $Full -and -not $Area.Count -and -not $Set) {
   "areas: kitbag.py flow --impact-diff picked $($areas.Count) of $($all.Count) for $($pk.changed) changed file(s) since $($pk.base)$(if ($areas.Count) { ": $($areas -join ',')" })"
   if (-not $areas.Count) { 'no area tests what changed: nothing to run'; exit 0 } }
 if ($Set -and $Area.Count) { Write-Error 'kit-tests.ps1: -Set and -Area are exclusive' -ErrorAction Continue; exit 2 }
+# the stable tier (owner 2026-12-03, kitbag.py tests stats): the essential set leaves it to the weekly full run (the pick runs it when a file it names changes)
+if ($Set -eq 'essential' -and $env:KIT_TESTS_TIER -ne 'off') {
+  $tierAreas = @(try { (@(& python -X utf8 (Join-Path (Split-Path $PSScriptRoot) 'skills/bossy/kitbag.py') tests stats --json 2>$null)[-1] | ConvertFrom-Json).tier } catch { })
+  $tierOut = @($areas | Where-Object { $_ -in $tierAreas }); if ($tierOut.Count) { $areas = @($areas | Where-Object { $_ -notin $tierOut }); "stable tier: $($tierOut.Count) area(s) wait for the weekly full run: $($tierOut -join ',')" } }
 $unknown = @($areas | Where-Object { $_ -notin $all })
 if (-not $areas -or $unknown) { Write-Error "kit-tests.ps1: unknown or no area(s) '$($unknown -join ', ')'; known: $($all -join ', ')" -ErrorAction Continue; exit 2 }
 # a harness that does not parse loads no helpers (Kd, Assert-TestPath): an area then writes "$empty/app" at the drive root (D:\app, 2026-11-23)
@@ -64,7 +69,7 @@ if ($unparsed) { Write-Error "kit-tests.ps1: no area runs, parse errors: $($unpa
 $kx = Join-Path (Split-Path $PSScriptRoot) 'skills/crafty/kit.example.json'; $tmpMap = if (Test-Path $kx) { (Get-Content $kx -Raw | ConvertFrom-Json)._paths }
 $tmpRoot = if ($tmpMap) { Join-Path (Join-Path (Split-Path $PSScriptRoot) $tmpMap.runtimeDir) $tmpMap.runtime.tmp.TrimEnd('/') } else { [IO.Path]::GetTempPath() }   # a bare tests/ copy (kitbag.tests)
 foreach ($old in @(Get-ChildItem -LiteralPath $tmpRoot -Directory -Filter 'kit-tests-*' -ErrorAction SilentlyContinue)) {
-  if ($old.Name -match '^kit-tests-(?:src-)?(\d+)$' -and -not (Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $old.FullName -Recurse -Force -ErrorAction SilentlyContinue } }
+  if ($old.Name -match '^kit-tests-(?:src-|rec-)?(\d+)$' -and -not (Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $old.FullName -Recurse -Force -ErrorAction SilentlyContinue } }
 # impact gate (adapters/kit-admin.ps1 Test-KitImpactGate): the tree of the working files at the start (a temp index); each area's
 # result for it goes to the main clone's logs at the end
 $gIdx = "$(git -C (Split-Path $PSScriptRoot) rev-parse --path-format=absolute --git-path index 2>$null)".Trim(); $wTree = ''
@@ -73,6 +78,7 @@ if ($tmpMap -and $gIdx -and (Test-Path -LiteralPath $gIdx)) {
   $tIdx = "$gIdx.kit-tests-$PID"; Copy-Item -LiteralPath $gIdx $tIdx; $env:GIT_INDEX_FILE = $tIdx
   try { $null = git -C (Split-Path $PSScriptRoot) add -A 2>$null; $wTree = "$(git -C (Split-Path $PSScriptRoot) write-tree 2>$null)".Trim() } finally { Remove-Item Env:GIT_INDEX_FILE; Remove-Item -LiteralPath $tIdx -ErrorAction SilentlyContinue } }
 $env:KIT_TESTS_SNAPSHOT = Join-Path $tmpRoot "kit-tests-src-$PID"; $null = New-Item -ItemType Directory -Force $env:KIT_TESTS_SNAPSHOT; Set-Content -LiteralPath (Join-Path $env:KIT_TESTS_SNAPSHOT '.owner') $PID   # harness: a snapshot whose owner is gone is stale
+$env:KIT_TESTS_REC = Join-Path $tmpRoot "kit-tests-rec-$PID"; $null = New-Item -ItemType Directory -Force $env:KIT_TESTS_REC   # harness Complete-Tests: <area>.tests.ps1.tsv per area
 # timing bounds stretch with the load this run puts on the CPU (harness Get-TestBound): 1 alone, at most 3
 if (-not $env:KIT_TESTS_SLACK) { $env:KIT_TESTS_SLACK = [Math]::Round([Math]::Min(3, [Math]::Max(1, $areas.Count / [Environment]::ProcessorCount)), 2).ToString([Globalization.CultureInfo]::InvariantCulture) }
 $started = Get-Date
@@ -224,6 +230,17 @@ if ($wTree) {
   $rec = [ordered]@{ at = (Get-Date).ToUniversalTime().ToString('o'); tree = $wTree; clean = $wClean; branch = "$(git -C $kitDir rev-parse --abbrev-ref HEAD 2>$null)".Trim(); areas = $areaState } | ConvertTo-Json -Compress
   $null = New-Item -ItemType Directory -Force (Split-Path $af); @(@(Get-Content -LiteralPath $af -ErrorAction SilentlyContinue) + $rec | Select-Object -Last 500) | Set-Content -LiteralPath $af
 }
+# per-check history (owner 2026-12-03): kitbag.py tests record, one row per area in the main clone's .state (stability, the stable tier);
+# an area that crashed before Complete-Tests: its PASS / FAIL lines, no seconds
+$hKb = Join-Path $kitDir 'skills/bossy/kitbag.py'
+if ($tmpMap -and (Test-Path -LiteralPath $hKb)) {
+  $hRun = [ordered]@{ tree = $wTree; kind = $(if ($Full) { 'full' } elseif ($Set) { 'set' } elseif ($Area.Count) { 'area' } else { 'pick' }); areas = @(foreach ($r in $results) {
+    $tf = Join-Path $env:KIT_TESTS_REC "$($r.area).tests.ps1.tsv"
+    $ck = if (Test-Path -LiteralPath $tf) { @(Get-Content -LiteralPath $tf | ForEach-Object { $tp = $_ -split "`t", 3; if ($tp.Count -eq 3) { [ordered]@{ n = $tp[2]; s = [double]::Parse($tp[0], [cultureinfo]::InvariantCulture); r = $tp[1] } } }) }
+      else { @($cases | Where-Object at -eq $r.area | ForEach-Object { [ordered]@{ n = $_.text; r = $(if ($_.fail) { 'F' } else { 'P' }) } }) }
+    [ordered]@{ a = $r.area; s = $r.seconds; x = [int]($areaState[$r.area] -eq 'fail'); c = @($ck) } }) }
+  $hOut = "$(($hRun | ConvertTo-Json -Depth 5 -Compress) | python -X utf8 $hKb tests record - 2>&1)"; if ($LASTEXITCODE) { "kit-tests: history not recorded: $hOut" } }
+Remove-Item -LiteralPath $env:KIT_TESTS_REC -Recurse -Force -ErrorAction SilentlyContinue
 if ($Full -and -not $fails -and $tmpMap -and -not (git -C $kitDir status --porcelain 2>$null)) {
   $tree = "$(git -C $kitDir rev-parse 'HEAD^{tree}' 2>$null)".Trim(); $gf = Join-Path (Join-Path $gRt $tmpMap.runtime.cache) 'kit-tests-green.txt'
   if ($tree) { $null = New-Item -ItemType Directory -Force (Split-Path $gf); @(@(Get-Content -LiteralPath $gf -ErrorAction SilentlyContinue) + "$tree $((Get-Date).ToString('o'))" | Select-Object -Last 20) | Set-Content -LiteralPath $gf; "green full run: tree $tree stamped ($gf)" } }

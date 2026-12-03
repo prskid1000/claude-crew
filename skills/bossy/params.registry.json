@@ -289,6 +289,8 @@
   "localEnv.statusCacheMinutes": "ewma k=1 tier=timing src=gap default=10 unit=min",
   "localEnv.dataBaselineHours": "ewma k=1 tier=timing src=age default=24 unit=h",
   "kitTests.retryHours": "ewma k=1 tier=timing src=gap default=24 unit=h",
+  "kitTests.stableRuns": "quantile q=.95 k=1.5 tier=structural src=count default=20 floor=10 ceil=100 unit=runs",
+  "kitTests.stableDays": "quantile q=.95 k=1.5 tier=structural src=gap default=14 floor=7 ceil=60 unit=d",
   "phone.uiDumpRetryMs": "ewma k=1 tier=timing src=gap default=1500 unit=ms"
  },
  "_literals": {"skills/bossy/adapters/storage.ps1": 3, "skills/bossy/bossy.ps1": 30, "skills/bossy/kitbag.py": 4, "skills/crafty/crafty.ps1": 7, "skills/crafty/devtools.py": 5, "skills/crafty/lib.ps1": 29, "skills/pokey/browser.mjs": 9, "skills/pokey/pokey.ps1": 3, "workflows/testy.js": 1}

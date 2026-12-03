@@ -1,18 +1,18 @@
 # Kit state (`.state/` durable, `.runtime/` disposable)
-Read by kitty, revy (kind kit), agents with task links (Indexes).
+Read by kitty, revy (kind kit), task-linked agents (Indexes).
 Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lint`; supervise: BAD = WATCH).
 
 ## Rules
 - **One file per key** (task, session, decision, run, publish key); a shared map only with one owning writer.
 - **Writes:** `Write-KitState` / `state_write`: temp file + move, `schemaVersion`, `updated`, `holder`;
-  read-modify-write inside `Invoke-KitLocked` / `locked()` on it. Log lines: kitlog only.
-- **Reads:** `Read-KitState` / `state_read`: `$null` / `None` when missing or broken, never throws; unknown fields kept.
+  read-modify-write inside `Invoke-KitLocked` / `locked()`. Log lines: kitlog only.
+- **Reads:** `Read-KitState` / `state_read`: `$null` / `None` when missing or broken (never throws); unknown fields kept.
 - **Times:** `Get-KitStamp` / `kit_stamp` (stored UTC ISO ms, shown `yyyy-MM-dd HH:mm`), never in a name; readers accept older forms.
 - **Ids:** stable, file-safe; task = tracker id; names: `kitbag.py naming next name <kind> <topic>` (<= 12 chars, tie -2).
 - **Format:** JSON for scripts, markdown for people.
-- **Change a schema:** bump `v<n>` in its row and the writer; readers accept `n-1`. A new file: a `_paths` name + a row.
+- **Change a schema:** bump `v<n>` in its row and the writer; readers accept `n-1`. New file: a `_paths` name + a row.
   Deleting state in use: owner decides.
-- **Lifecycle:** `.runtime` ages out by `_paths.keep`; `.state` only trims the Inventory's logs
+- **Lifecycle:** `.runtime` ages out by `_paths.keep`; `.state` trims only Inventory logs
   (`Invoke-KitLogTrim`), deletes `tracking.json.migrated`.
 
 ## Indexes
@@ -20,8 +20,7 @@ Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lin
   key, type: `devtools.py doc --key <id>:<kind>`), `comments.<kind>` (the comment `tracker comment -Kind` edits), `envRuns[]`
   (env, run, code, pass, fail, notTested, doc: `pokey.ps1 finalize`), `cases` (`devtools.py cases`); `rollup` (`task-rollup.ps1`; a parent: sections, milestones,
   `parentClosed`, `closedByRollup`, `closeHold`), `itemIds` / `itemsFrom` / `itemsSig` / `itemsFinal` (the Items checklist), `itemsDropped` (`track forget-item`: never written back), `itemsOpenMrs` (open MRs -> ids: a fix round unticks them), `heldNote` (held ids: the parent's line unticked).
-- `<qa run>/index.json`: `items.<code>` -> tasks, doc, pubKey, pass, fail (`pokey.ps1 finalize`); a build run:
-  `work/waves/<run>.json` (`bossy.ps1 report`).
+- `<qa run>/index.json`: `items.<code>` -> tasks, doc, pubKey, pass, fail (`pokey.ps1 finalize`); build run: `waves`.
 
 ## Inventory
 Schema: `<form>[=<glob>] v<n>: <required keys> [+ <allowed keys>]` (a list: another key = drift, BAD); a `<name>:<part>` row = another file kind in that folder; form json (one object), dir (one JSON per key, default `*.json`), jsonl (one
@@ -48,6 +47,7 @@ object a line; the last is checked), text; v0 = no schemaVersion yet.
 | `pool-usage` | `adapters/wt-pool.ps1` | `json v1: repos` | keep (samples 7 d) |
 | `disk-writes` | `bossy.ps1 supervise` | `jsonl v0: at m k o + d` | 35 d |
 | `kit-tests-db` | `tests/test-mysql.ps1` | `json v0: server port key holders` | keep |
+| `kit-tests-history` | `kitbag.py tests` | `jsonl v0: at tr k a x + s c n` | age |
 | `outcomes-sweep` | `adapters/outcomes.ps1` | `text v0` | 30 d |
 | `signals` | `bossy.ps1 learn` | `jsonl v0: at skill kind text + run script verb ref source` | `logs.keepDays`, then `logs-summary` (retired: kept) |
 | `decisions-log` | `kitlog` | `jsonl v0: at` | `logs.keepDays`, then `logs-summary` |
@@ -72,15 +72,15 @@ object a line; the last is checked), text; v0 = no schemaVersion yet.
 | `qa-runs:run` | `pokey.ps1 prepare`, `retest` | `dir=*/run.json v0: title runDir items + name label started kitDir tracker target mandate left lanes tester envLines localEnv envFixCycles webParallel apiParallel verify learn context contextFiles alsoTargets outOfScope runSettings devices skipClose driveParent` | 14 d |
 | `qa-runs:results` | the tester (testy.js CHECKS_SCHEMA), `pokey.ps1 results patch` | `dir=*/*/results.json v0: code checks + findings setup_changes data_created skipped handoff` | 14 d |
 | `qa-runs:held` | `pokey.ps1 results hold` | `dir=*/*/held.json v0: code held at + envFix summary` | 14 d |
-| `qa-runs:bugs` | `pokey.ps1 finalize` | `dir=*/bugs.json v0: groups + groups` | 14 d |
+| `qa-runs:bugs` | `pokey.ps1 finalize` | `dir=*/bugs.json v0: groups` | 14 d |
 | `qa-runs:cells` | `pokey.ps1 finalize` | `dir=*/*/cells.json v0` | 14 d |
 | `waves` | `bossy.ps1 report` | `dir v0: run` | 14 d |
 | `supervise-state` | `bossy.ps1 supervise` | `json v0` | 30 d |
 | `live-steps` | `bossy.ps1 supervise` | `json v0: at` | 30 d |
 
 ## Artefacts (drift guard)
-Every agent-written kind (templates.md "Writing standards" + run files), its writer (a renderer, or `free: <who> (<plan>)`), place
-and shape (`md <first-line regex>`, `todo <regex>` + `- [ ] <code> · <desc> · <ref>` items, `json <keys>`, `any`; the longest
+Each agent-written kind (templates.md "Writing standards", run files): writer (renderer or `free: <who> (<plan>)`), place,
+shape (`md <first-line regex>`, `todo <regex>` + `- [ ] <code> · <desc> · <ref>` items, `json <keys>`, `any`; the longest
 matching place decides). `kitbag.py lint` [ARTEFACT]: a kind without a row fails. `state lint`: an unlisted `.md` / `.json` in
 `work/briefs|waves` or a QA run's folder = BAD; in `work/docs`, agent scratch (`work/agents/<id>/`) or loose in `work/` = WARN.
 

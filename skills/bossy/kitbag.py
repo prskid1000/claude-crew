@@ -18,6 +18,7 @@
   python -X utf8 kitbag.py doc schema|fill|render|read|check <kind> ...   # the document engine: definitions in skills/bossy/formats (kitbag_docs.py)
   python -X utf8 kitbag.py migrate         # one-time: retired install records out (.githooks/post-merge runs it)
   python -X utf8 kitbag.py state lint [--since <min>] [--json] | state writers | state todo add|done|lint <file> ...   # state files vs STATE.md Inventory; run files vs its Artefacts (drift guard)
+  python -X utf8 kitbag.py tests record|stats|audit ...   # kit test history: per-check results, stable / flaky / failing, the stable tier (kitbag_tests.py)
   python -X utf8 kitbag.py ui-check <page.html> [--widths 1920,1366,900,390] [--click 'sel,sel;sel']   # headless shots (<shots>/ui-check) + clipped text
 
 lint problem codes: each message says what is wrong and the fix; skills/bossy/kit-admin.md lists them.
@@ -25,9 +26,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L43 paths · L140 state · L188 the one name normaliser (owner 2026-11-25) · L367 kitlog · L496 load · L1067 lint ·
-  L1495 lint command · L1810 audit · L1963 registry · L2024 runOn · L2083 tools · L2171 parity · L2875 arch lint · L3196 prose ·
-  L3305 code · L3498 sections · L3630 budget · L3651 migrate · L3860 plugins · L4024 state lint · L4212 main
+Sections: L44 paths · L141 state · L189 the one name normaliser (owner 2026-11-25) · L368 kitlog · L497 load · L1068 lint ·
+  L1496 lint command · L1811 audit · L1964 registry · L2025 runOn · L2084 tools · L2172 parity · L2876 arch lint · L3197 prose ·
+  L3306 code · L3499 sections · L3631 budget · L3652 migrate · L3861 plugins · L4025 state lint · L4213 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -4215,7 +4216,7 @@ ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse'}, {
   'flow': (set(), set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds', '--code-only'}, {'--kind', '--fit', '--code', '--target'}, False),
   'budget': (set(), set(), False), 'migrate': (set(), set(), False), 'sections': ({'--fix'}, set(), False),
   'state': ({'--json'}, {'--since'}, False), 'ui-check': (set(), {'--widths', '--click'}, False), 'parity': ({'--json'}, {'--n'}, False)}
-NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults', 'shape', 'settings', 'doc', 'rules', 'serve')   # positionals: files, verbs or names, never a kit dir
+NAMED_ARGS = ('prose', 'budget', 'sections', 'new', 'rename', 'remove', 'state', 'ui-check', 'naming', 'parity', 'faults', 'shape', 'settings', 'doc', 'rules', 'serve', 'tests')   # positionals: files, verbs or names, never a kit dir
 COMMANDS = {'lint': cmd_lint, 'flow': cmd_flow, 'audit': audit_main, 'prose': cmd_prose, 'budget': cmd_budget, 'migrate': cmd_migrate, 'sections': cmd_sections, 'state': cmd_state, 'ui-check': cmd_ui_check, 'parity': cmd_parity}
 
 def parse_opts(a, valued=()):

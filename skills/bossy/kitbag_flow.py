@@ -1853,15 +1853,16 @@ def pointer_edit(kit, mb, path):
     return pointer_lines([ln[1:] for ln in out.split('\n') if ln.startswith('-') and not ln.startswith('---')],
                          [ln[1:] for ln in out.split('\n') if ln.startswith('+') and not ln.startswith('+++')])
 
-def pick_areas(kit, data, texts, path, mb, r=None):
-    """([area], [why line]) to run for one changed file: the areas naming it or its graph neighbours (impact depth 1); a hub (more than
+def pick_areas(kit, data, texts, path, mb, r=None, stable=None):
+    """([area], [why line]) to run for one changed file: the areas naming it or its graph neighbours (impact depth 1; a stable-tier area,
+    kitbag_tests.py, only when it names the file: stable None = the live tier, set() = none); a hub (more than
     kitTests.maxAreas of them) narrows to its changed functions: diff hunks -> the functions holding them -> the areas naming those, their
     direct callers and the verbs they serve. A doc, or a code file whose diff only rewrites pointers (pointer_edit): only the areas
     naming it (over the cap: those quoting a changed pointer); kit.example.json: its changed keys (key_areas). A non-.md
     file or hunk no area names: a WARN line (add a case to the area that owns it)."""
     cap = int(kit_param('kitTests.maxAreas'))
     if (m := BUNDLE_SRC.match(path)):   # a workflow source: the areas of its bundle (rebuilt in the same change: lint BUNDLE-STALE)
-        return pick_areas(kit, data, texts, f'workflows/{m.group(1)}.js', mb)
+        return pick_areas(kit, data, texts, f'workflows/{m.group(1)}.js', mb, stable=stable)
     if osp.basename(path) == 'kit.example.json':
         return key_areas(kit, texts, path, mb, cap)
     if not is_doc(path) and (ptr := pointer_edit(kit, mb, path)) is not None:   # a pointer rewrite runs no code: the areas naming the file, else those quoting a pointer
@@ -1870,9 +1871,19 @@ def pick_areas(kit, data, texts, path, mb, r=None):
             na = sorted(a for a, t in area_texts(texts).items() if any(p in t for p in ptr) or AREA_RX.match(path) and f'tests/{a}.tests.ps1' == path)[:cap]
         return na, [f'{path}: pointer-only edit ({len(ptr)} pointer(s)): {len(na)} area(s) ' + ('name it or quote a pointer' if na else '(lint checks the pointers)')]
     graph = [] if is_doc(path) else (r or impact(data, path, 1, texts))['areas']   # a doc's graph reaches most of the suite
-    whole = sorted(set(graph) | set(named_areas(texts, path)))
+    named = set(named_areas(texts, path))
+    whole = sorted(set(graph) | named)
     if len(whole) <= cap:
-        return whole, ([f'{path}: {len(whole)} area(s) name it'] if whole else [] if path.endswith('.md') else [f'WARN {path}: no area names it: add a case to the area that owns it'])
+        if stable is None:
+            try:
+                stable = plugin('tests').stable_tier(kit)
+            except (OSError, ImportError, AttributeError):   # no kitbag_tests.py (a bare copy): no tier
+                stable = set()
+        held = sorted((set(graph) - named) & set(stable))   # graph only: the weekly full run covers a stable area (owner 2026-12-03)
+        held = held if len(held) < len(whole) else []   # never no area for a file (the push gate: IMPACT no test area)
+        whole = [a for a in whole if a not in held]
+        return whole, ([f'{path}: {len(whole)} area(s) name it'] if whole else [] if path.endswith('.md') else [f'WARN {path}: no area names it: add a case to the area that owns it']) + \
+            ([f'{path}: stable tier, graph only, weekly full run: {",".join(held)}'] if held else [])
     if path.endswith('.md'):
         return [], [f'{path}: a doc {len(whole)} areas name (over kitTests.maxAreas {cap}): no area picked; lint checks it at commit']
     nodes, files = data['nodes'], [f['id'] for f in data['files']]

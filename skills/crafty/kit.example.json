@@ -212,7 +212,7 @@
    "localenv.ps1": "envy.ps1", "swarm.ps1": "phoney.ps1" }
  },
  "_paths": {
-  "_readme": "State map (STATE.md schemas); names via Get-KitPath / kit_path / kitPath / rp() (lint RUNTIME-*). runtime: $CLAUDE_RUNTIME | <kit>/.runtime (disposable); durable: <kit>/.state/. Folders end in /.",
+  "_readme": "State map (STATE.md schemas); names via Get-KitPath / kit_path / kitPath / rp() (lint RUNTIME-*); $CLAUDE_RUNTIME overrides runtimeDir. Folders end in /.",
   "runtimeDir": ".runtime",
   "stateDir": ".state",
   "legacy": {
@@ -249,7 +249,7 @@
    "tracker-none": "tracker-none/", "published": "published/", "desc-backups": "desc-backups/", "wip-patches": "wip-patches/",
    "localenv-env": "localenv/",
    "browser-ports": "browser-ports.json", "owner-apps": "owner-apps.json", "runtimes": "runtimes/", "locks": "runtimes/locks.json", "storage": "storage/",
-   "param-state": "params.json", "leases": "leases.jsonl", "tasks": "tasks/", "automerge": "automerge.json", "mr-ignore": "mr-ignore.json", "params-changes": "params-changes.jsonl", "logs-summary": "logs-summary.jsonl", "outcomes": "outcomes.jsonl", "standing-rules": "standing-rules.json", "pool-usage": "pool-usage.json", "disk-writes": "disk-writes.jsonl", "qa-times": "qa-times.jsonl", "kit-tests-db": "kit-tests/server.json", "forgotten": "forgotten/", "naming": "naming.json", "faults-cursor": "faults-cursor.json", "settings-edits": "edits.json","local-bench": "local-bench/"
+   "param-state": "params.json", "leases": "leases.jsonl", "tasks": "tasks/", "automerge": "automerge.json", "mr-ignore": "mr-ignore.json", "params-changes": "params-changes.jsonl", "logs-summary": "logs-summary.jsonl", "outcomes": "outcomes.jsonl", "standing-rules": "standing-rules.json", "pool-usage": "pool-usage.json", "disk-writes": "disk-writes.jsonl", "qa-times": "qa-times.jsonl", "kit-tests-db": "kit-tests/server.json", "kit-tests-history": "kit-tests/history.jsonl","forgotten": "forgotten/", "naming": "naming.json", "faults-cursor": "faults-cursor.json", "settings-edits": "edits.json","local-bench": "local-bench/"
   },
   "log": { "_readme": "kitlog (lib.ps1 Write-KitLog, kitbag.py kitlog): every log line: at, run, agent, task, script, verb, event + fields, secrets masked. A durable name's stream writes that file, else audit/<yyyy-MM-dd>/<stream>.jsonl (merged by bossy.ps1 audit).",
    "streams": ["calls", "builds", "env", "guard", "disk", "signals", "decisions-log", "deploy-log", "scope-log", "params", "params-changes", "logs-summary", "leases", "outcomes", "faults", "clock", "qa-times"],
