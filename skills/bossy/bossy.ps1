@@ -1147,10 +1147,10 @@ function Get-KitDiskCoordAt([string]$File) { $cv = try { (Read-KitText $File | C
 function Invoke-Supervise {
 param([string]$Session, [switch]$Json, [switch]$AutoFix, [switch]$Brief, [Alias('Resume')][switch]$Takeover, [string]$Ack, [string]$Reason = '', [switch]$Collect, [string]$Sections = '')
 $ErrorActionPreference = 'SilentlyContinue'
-# -Collect (owner 2026-12-03): the dashboard server's gather: collectors + page, no actions; memory pressure: none
+# -Collect (owner 2026-12-03): the dashboard server's gather: no action, lock or state write; exit 3 = skipped
 if ($Collect) { $AutoFix = $false; $Takeover = $false
-  if ($env:KIT_COLLECT_PRESSURE -eq '1' -or (Get-GateAvailGB (Get-SysMem)) -lt (Get-KitKeepFreeGB)) { 'SKIP: memory pressure (under the gate floor)'; return }
-  if ($Sections) { Update-KitDashSections @(Split-KitList $Sections); return } }
+  if ($env:KIT_COLLECT_PRESSURE -eq '1' -or (Get-GateAvailGB (Get-SysMem)) -lt (Get-KitKeepFreeGB)) { 'SKIP: memory pressure (under the gate floor)'; exit 3 }
+  if ($Sections) { $us = Update-KitDashSections @(Split-KitList $Sections); $us; if ("$us" -like 'SKIP*') { exit 3 }; return } }
 if ($Ack) {   # flag hidden 24 h
   if ($Ack.Trim().Length -lt 20 -and -not (Test-KitAckWhole $Ack)) { "supervise -Ack: give the flag's start, 20+ characters, or a short flag's whole text (a short start would hide other problems)"; exit 2 }
   $ackRes = Add-KitFlagAck $Ack $Reason; $ackRes; if ("$ackRes" -like 'REFUSED*') { exit 1 }; return
@@ -1171,15 +1171,14 @@ $script:aside = $null
 Invoke-KitLocked $lk {
   $held = if (Test-Path $lk) { try { Get-Content $lk -Raw | ConvertFrom-Json } catch { $null } }
   $myHolder = Get-KitHolder   # only a live other process blocks (not a restart or a dead holder)
-  $other = $held -and $held.session -ne $me -and -not ($held.holderPid -and $held.holderPid -eq $myHolder.holderPid -and $held.holderStart -eq $myHolder.holderStart) -and (Test-KitHolder $held) -ne $false
+  $other = $held -and $held.session -notin $me, 'collector' -and -not ($held.holderPid -and $held.holderPid -eq $myHolder.holderPid -and $held.holderStart -eq $myHolder.holderStart) -and (Test-KitHolder $held) -ne $false
   $lsa = Get-KitLastSweepAt; $agoMin = if ($lsa) { ((Get-Date) - $lsa).TotalMinutes } else { 1e9 }; $asideMin = if ($me -eq 'os-timer') { Get-KitOsBeatAsideMinutes } else { (Get-KitBeatMinutes) * 0.5 }
   if ($me -eq 'collector') { $asideMin = [double](Get-KitParam 'dashboard.collectSeconds') / 60 }   # a sweep inside the server's interval: nothing to gather
   if (-not $Takeover -and ($other -or $me -in 'os-timer', 'collector') -and $agoMin -lt $asideMin) { $script:aside = "another session's supervisor ran $([int]$agoMin) min ago (session $($held.session)): this heartbeat steps aside (stop it, or -Takeover)"
     # a session that skips still beats: health OVERDUE reads coordAt
     if ($me -notin 'os-timer', 'collector') { try { $sf0 = Get-KitPath supervise-state -Create; $st0 = Read-KitText $sf0 | ConvertFrom-Json -AsHashtable; if ($st0) { $st0.coordAt = (Get-KitStamp); Write-KitAtomic $sf0 ($st0 | ConvertTo-Json -Depth 5) } } catch {} }; return }
-  Write-KitAtomic $lk (([ordered]@{ session = $me; at = (Get-KitStamp); pid = $PID } + $myHolder) | ConvertTo-Json)
-}
-if ($script:aside) { $script:aside; Get-KitAsideFlags $me; if ($Brief) { [Console]::Error.WriteLine("NEXT=$(Get-KitBeatMinutes)"); [Console]::Error.WriteLine("HEARTBEAT_PROMPT=$(Get-KitBeatPrompt)") } else { "NEXT $(Get-KitBeatMinutes) min (another session supervises)" }; return }
+  if ($me -ne 'collector') { Write-KitAtomic $lk (([ordered]@{ session = $me; at = (Get-KitStamp); pid = $PID } + $myHolder) | ConvertTo-Json) }}
+if ($script:aside) { $script:aside; if ($Collect) { exit 3 };Get-KitAsideFlags $me; if ($Brief) { [Console]::Error.WriteLine("NEXT=$(Get-KitBeatMinutes)"); [Console]::Error.WriteLine("HEARTBEAT_PROMPT=$(Get-KitBeatPrompt)") } else { "NEXT $(Get-KitBeatMinutes) min (another session supervises)" }; return }
 $budgetSeconds = if ($Brief) { [int](Get-KitSetting 'supervise.briefSeconds' 40) } else { 240 }
 $deadline = (Get-Date).AddSeconds($budgetSeconds)
 $apiLedger = Start-KitApiBeat   # its children's calls count too; a beat's shared host answers (K93)
@@ -1477,7 +1476,8 @@ $base = [double](Get-KitParam 'supervise.heartbeatMinutes'); $acts = @($flags | 
 $freshActs = @(Add-KitActObs $state $acts $now $actSec @(@($kitSweep.ran.Keys) + $kitSweep.cur | Where-Object { $_ -and $_ -notin $kitSweep.skipped })); $freshFlags = @($flags | Where-Object { $_.level -eq 'ACT' -and (Get-KitFlagKey $_.what) -in $freshActs })
 $next = Get-KitNextBeat $(if ($state.nextBeat) { [double]$state.nextBeat } else { $base }) $base $freshFlags.Count @($freshFlags | Where-Object what -like 'ENV-FIX*').Count ([bool]@($flags | Where-Object { $_.level -ne 'INFO' -and $_.what -like 'disk *' }).Count) $fails ($nAct + $wfAgents.Count) ($liveLabels.Count + $nAct) $runTotal
 $state.nextBeat = $next.min; $nextLine = "NEXT $($next.min) min ($($next.why))"
-L (Complete-KitSweep $kitSweep $state); $state.coordAt = if ($me -notin 'os-timer', 'collector') { (Get-KitStamp stored $now) } elseif ($cd0 = Get-KitDiskCoordAt $stateFile) { $cd0 } elseif ($state.coordAt) { $state.coordAt } else { "$($state.report.at)" }; $state.report = @{ at = (Get-KitStamp stored $now) }; Write-KitAtomic $stateFile ($state | ConvertTo-Json -Depth 5)
+L (Complete-KitSweep $kitSweep $state); $state.coordAt = if ($me -ne 'os-timer') { (Get-KitStamp stored $now) } elseif ($cd0 = Get-KitDiskCoordAt $stateFile) { $cd0 } elseif ($state.coordAt) { $state.coordAt } else { "$($state.report.at)" }; $state.report = @{ at = (Get-KitStamp stored $now) }
+if (-not $Collect) { Write-KitAtomic $stateFile ($state | ConvertTo-Json -Depth 5) }   # -Collect: state untouched
 $report = [pscustomobject]@{ rows = $rows; at = $now; versions = $script:KitTxVersions; mem = $mem; keepFree = $keepFree; resources = @($res); shells = $script:KitShellRows; flags = @($flags); info = $script:ownerInfo }
 $secs = [int]((Get-Date) - $t0).TotalSeconds
 L "sweep: $secs s"   # before the page: its Sweep time tile

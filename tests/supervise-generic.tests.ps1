@@ -342,6 +342,10 @@ Set-JsonFile (Join-Path $qs 'seats/s2.json') @{ agent = 'test:Q8'; holderPid = $
 $env:KIT_PARAM_DASHBOARD_COLLECTSECONDS = '0'; $cb = Px $O supervise -Collect -Brief 2>&1 | Out-String; $env:KIT_COLLECT_PRESSURE = '1'; $cp = Px $O supervise -Collect -Sections runs 2>&1 | Out-String; Remove-Item Env:KIT_PARAM_DASHBOARD_COLLECTSECONDS, Env:KIT_COLLECT_PRESSURE
 Expect "-Collect: no action (a gone session's QA seat stays, no auto-fix, the coordinator's coordAt unchanged), the page written; memory pressure: skipped ($cb | $cp)" ((Test-Path (Join-Path $qs 'seats/s2.json')) -and $cb -notmatch 'auto-fixed|freed' -and "$((Get-Content $sf9 -Raw | ConvertFrom-Json).coordAt)" -eq $ca0 -and $cb -match 'report: ' -and $cp -match 'SKIP: memory pressure')
 Remove-Item (Join-Path $qs 'seats/s2.json')
+# revy 2026-12-03: the server's gather never holds the coordinator's lock; a collector lock row never makes a coordinator step aside
+$lk9 = Join-Path (TkPath $k cache) 'supervise.lock'; $ls9 = "$((Get-Content $lk9 -Raw | ConvertFrom-Json).session)"
+@{ session = 'collector'; at = (Get-Date).ToString('o'); pid = $PID; holderPid = $PID } | ConvertTo-Json | Set-Content $lk9; $cs9 = Px $O supervise -Brief -Session me2 2>&1 | Out-String
+Expect "-Collect leaves the supervise lock to the coordinator ($ls9); a 'collector' lock row never makes a coordinator step aside" ($ls9 -eq 'me' -and $cs9 -notmatch 'steps aside' -and $cs9 -match 'report: ')
 # owner 2026-12-01: wasted round trips per agent (guard denies; one <= 5 min after the last = denied again), in the WATCH line and the digest
 $wasteOut = & { . $O; Format-KitWastedTrips @(@{ agent = 'devy-a'; at = '2026-12-01T10:00:00' }, @{ agent = 'devy-a'; at = '2026-12-01T10:02:00' }, @{ agent = 'devy-a'; at = '2026-12-01T10:30:00' }, @{ agent = 'checky-b'; at = '2026-12-01T10:01:00' }) @() }
 Expect "wasted round trips: per agent, most first, retries denied again ($wasteOut)" ($wasteOut -eq 'devy-a 3 (1 denied again), checky-b 1')
