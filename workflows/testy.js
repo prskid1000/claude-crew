@@ -12,7 +12,7 @@ export const meta = {
 }
 
 // Sections: L16 args · L78 record-args · L99 prepare · L133 config · L161 prompts · L250 local · L278 app · L308 test-prompt ·
-//   L360 verify · L422 run-item · L601 pool · L623 budget · L674 run · L731 learn
+//   L361 verify · L423 run-item · L602 pool · L624 budget · L675 run · L732 learn
 // ---- args: the run's input
 // args: skills/pokey/lead.md "testy.js args"
 // kit paths by name = skills/crafty/kit.example.json _paths (lint RUNTIME-MAP)
@@ -95,11 +95,11 @@ Return ok=true when it prints RECORDED, else ok=false; output = every line it pr
  }
  throw new Error('launch -Self output re-worded twice: not started')
 }
-if (!Array.isArray(R.items)) await recordArgs(RUN0, R.runDir || '', R.runDir ? 'Test' : 'Prepare')   // recorded again with its plan once its items are known
+if (!Array.isArray(R.items)) await recordArgs(RUN0, R.runDir || '', R.runDir ? 'Test' : 'Prepare')   // recorded again with its plan
 // ---- prepare: pokey.ps1 prepare builds the run (args.select, pokey L1) or prints one (runDir); last line RUN <json>
 const q0 = (s) => String(s).replace(/'/g, "''")
 const runOf = (s) => { const t = unwrap(s), i = t.search(/\bRUN \{/), j = t.lastIndexOf('}'); try { const f = JSON.parse(t.slice(t.indexOf('{', i), j + 1)); return f && Array.isArray(f.items) ? f : null } catch { return null } }
-const prepStep = async (cmd, label, pre = '') => {   // WAITING: again
+const prepStep = async (cmd, label, pre = '') => {
  const ask = (p, lb, model) => agent(`STEP: ${p}run exactly this in PowerShell (foreground). Return ok=true when it exits 0 (else ok=false); output = its last line whole ("RUN {" JSON or "WAITING ..."), nothing else:\n${cmd}`,
   { label: lb, phase: 'Prepare', schema: FINAL_SCHEMA, agentType: 'steppy', model, effort: 'low' })
  for (const [lb, model] of [[label, MODELS.step], [`${label}-retry`, MODELS.stepRetry]]) {
@@ -113,8 +113,8 @@ if (R.select && !R.runDir && !Array.isArray(R.items)) {
  phase('Prepare')
  const { select: S, name: N, target: T, ...rest } = R   // T may be a group, never an env: run.json holds the real target(s)
  if (!T) throw new Error('args.select needs args.target (a targets.local.json name or a qa.targets group)')
- const statuses = [].concat(S.statuses && S.statuses.length ? S.statuses : [])   // none: pokey prepare picks inTest, else the next on-role
- // folder testy-<words> (pokey fills <testy-id>); the name rides in run.json
+ const statuses = [].concat(S.statuses && S.statuses.length ? S.statuses : [])   // none: prepare picks inTest, else the next on-role
+ // folder testy-<words> (<testy-id> filled by pokey)
  const job = { ...S, runFolder: `${RTD}/${KP.runtime['qa-runs']}<testy-id>`, name: String(N || `${T}-${statuses.join('-') || 'deployed'}`),
   statuses, target: T, kitDir: K0, runSettings: rest }
  const jobFile = `${RTD}/${KP.runtime.launches}job-testy-${RUN0.replace(/[^\w.-]/g, '_')}.json`
