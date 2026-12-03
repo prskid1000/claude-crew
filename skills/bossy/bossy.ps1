@@ -4,42 +4,41 @@ bossy.ps1: the coordinator + kit commands (bossy SKILL.md). pwsh 7: & <kit>/skil
     check -Decision continue|handoff -Reason <why> -Ctx <key>: answers a CONTEXT-CHECK (board beat, the Claude Code hook)
   learn -Skill -Kind -Text | -Read [-Phase -Project] | -Show (-When -Do -Why | -Bump | -Fixed | -Trim | -Stats | -History)   signals, lessons
   launch -RunId -Script -ArgsJson | -Self -Script -Run -ArgsFile -Fnv [-Plan] [-NoTasks] [-Verify] | -Tasks -Run -ArgsFile | -Check -ArgsFile (buildy item tasks) | -Done -RunId|-Run | -List [-Brief]
-  recover [-RunId <id> | -Run <runs>] [-Hours 24] [-MaxSeconds 150] [-Everyone]   stopped runs: state, resume brief, exact resume call
+  recover [-RunId <id> | -Run <runs>] [-Hours 24] [-MaxSeconds 150] [-Everyone]   stopped runs: state, resume brief
   pause -Run <run> | -All [-Reason] [-Wait <min>] [-Everyone] | -Status · resume -Run <run> | -All [-Wait <min>] [-Hours 24] [-MaxSeconds 150] [-Everyone]
-    stop at checkpoints; paused / crashed runs back; another live coordinator's runs only with -Everyone; a stopped workflow: board leave -Run <run> -Status stopped
-  program set|get|list -Program <name> [-Key <k>] [-Value <v>]   the coordinator's program state in .state
+    stop at checkpoints; another live coordinator's runs only with -Everyone
+  program set|get|list -Program <name> [-Key <k>] [-Value <v>]   program state in .state
   param show|history|learn|pin|unpin|freeze|reset|approve [<key>] [<value>] [-Context] [-Json]   learned parameters
-  plan -Workflow testy (-RunDir | -Tasks <ids>) [-Target] [-Out] | -Record -RunDir   test minutes, pool, order; -Record: actual vs predicted
-  budget [-Model] [-Plan 'role/model:n,..'] [-Run <run>] [-Usage] [-Json]   agent budget, run cap + spend; -Usage: page usage
-  usage -Context [-Agent <id> | -Run <run> | -Type <role>] [-Since 24h|7d] [-Json] [-Refresh]   context per agent: start, peak, sources, waste
-  track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] [-Area <id> (its area subtask too; unset: the agent's board area)] | run [-Detail] | show|status [-Task] | ignore -Mrs -Reason   task <-> MRs; promoted when all merged and every launched area delivered (add: at once; -HoldPromotion '' releases)
+  plan -Workflow testy (-RunDir | -Tasks <ids>) [-Target] [-Out] | -Record -RunDir   test minutes, pool, order
+  budget [-Model] [-Plan 'role/model:n,..'] [-Run <run>] [-Usage] [-Json]   agent budget, run cap + spend
+  usage -Context [-Agent <id> | -Run <run> | -Type <role>] [-Since 24h|7d] [-Json] [-Refresh]   context per agent
+  track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] [-Area <id> (its area subtask too; unset: the agent's board area)] | run [-Detail] | show|status [-Task] | ignore -Mrs -Reason   task <-> MRs; promoted when all merged and every area delivered
     | rollup -Task <parent> [-From <brief dir>]   parent's delivery + triage sections, subtask Items checklists
     | rollup -Status (-Task <parent> | -All) [-Apply]   parent status = its least advanced open subtask (dry run unless -Apply)
-    | forget-item -Task -Item <codes>   items removed from a task's checklist on purpose: never written back
+    | forget-item -Task -Item <codes>   items removed on purpose: never written back
     | links [-Task] [-Since 7d] [-Apply]   MRs into the links block (no -Task: backfill, dry run)
-    | remove -Task -Mrs [-Reason]   a wrongly attached MR off the task (kept in its removed list; add -Mrs re-attaches)
-    | route -From <failed / [Bug] task> -To <task | run> [-Items <check ids>] [-Mrs]   fixed in that wave: its new MRs join, all merged -> promoted
-  supervise [-AutoFix] [-Brief] [-Json] [-Takeover] [-Session] | -Ack '<flag start>' [-Reason] | -Collect [-Sections runs]   heartbeat; -Collect: the dashboard server's gather (no actions)
-  status [-Watch [-Seconds 30]] [-Json] [-Session]   one row per agent / run: ACTIVE WAITING FINISHED STUCK STOPPED, then
-    one row per resource: holder, since, last seen, last used (files only)
-  release -Agent <id>[,<id>] [-Reason]   every lease of those agents (lanes, env + layers, GPU, builds, tabs), logged in .state/leases.jsonl
-  shells [-Json]   agents' background shells: owner, state, CPU / IO / output progress, last output line; recently ended ones (read-only)
-  stats [-Reset] | reset [-DryRun]   chart-only files (-Reset: to forgotten/stats-reset-<n>/); reset DELETES outcomes, clock, check history
-  storage [-Drive] [-Since 24h|7d] [-Folders] [-Scan]   free space per drive, folder sizes, rescues (.state/storage)
+    | remove -Task -Mrs [-Reason]   a wrongly attached MR off the task
+    | route -From <failed / [Bug] task> -To <task | run> [-Items <check ids>] [-Mrs]   its new MRs join the wave
+  supervise [-AutoFix] [-Brief] [-Json] [-Takeover] [-Session] | -Ack '<flag start>' [-Reason] | -Collect [-Sections runs]   heartbeat; -Collect: the server's gather
+  status [-Watch [-Seconds 30]] [-Json] [-Session]   one row per agent / run, then one row per resource
+  release -Agent <id>[,<id>] [-Reason]   every lease of those agents, logged in .state/leases.jsonl
+  shells [-Json]   agents' background shells: owner, state, progress, last output line (read-only)
+  stats [-Reset] | reset [-DryRun]   chart-only files; reset DELETES outcomes, clock, check history
+  storage [-Drive] [-Since 24h|7d] [-Folders] [-Scan]   free space per drive, folder sizes
   serve [start|status|stop]   the dashboard's local server (kitbag_serve.py): its URL, started when down
   tidy prep [-DryRun] [-Json] | done -At <time>   /tidy: digest + upkeep without an LLM, then the retro stamp
   report -Run <id> [-Detail] [-Stopped] · bugbrief -Task [-Agent B-<task>] [-Repos <from its MRs>] [-Mandate] [-Only <ids>] [-Skip <id>=<why>; ...] [-Complex] · cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-Detail]
   audit [-Run <run | wf id>] [-Agent] [-Task] [-Since 2h|3d|<time>] [-Last N] [-All] [-Json]   one timeline: kitlog + journal + board
   deploy plan|request|record|intest|schedule|watch ... · decide ask|list|answer|wait|watch|record|check|publish|rules ...   deploy batch; decision pauses; a person's gate word; a task's Decisions checklist; standing rules
-  debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Why] [-Owner] | brief -File -Side A|B|revy -Round <n> | ask -File   a written debate (1 per run; rechy kind debate), its table + decide ask
-  heartbeat [install|uninstall|status|tick] · health · setup [-Exclude] [-WriteLocal] [-Allow] [-BrowserPolicy [-Undo|-Clean]] · guard-sendmessage · prepush · precommit   hooks and install
-  setup -Check [-Layer n] [-Quick] | -Size [-Apply] [-Preset] | -Services [-Apply] | -FromTemplate <file> | -Onboard -Template <file>   machine audit, sizing, services, a config from the owner's (SETUP.md)
+  debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Why] [-Owner] | brief -File -Side A|B|revy -Round <n> | ask -File   a written debate (1 per run), its table + decide ask
+  heartbeat [install|uninstall|status|tick] · health · setup [-Exclude] [-WriteLocal] [-Allow] [-BrowserPolicy [-Undo|-Clean]] · guard-sendmessage · prepush · precommit   hooks
+  setup -Check [-Layer n] [-Quick] | -Size [-Apply] [-Preset] | -Services [-Apply] | -FromTemplate <file> | -Onboard -Template <file>   machine audit, sizing, services, config (SETUP.md)
   backup-local -Out <file> | restore-local -In <file>   local files + .state in one encrypted zip (usage: adapters/setup-check.ps1 header)
 Adapters: skills/bossy/adapters/*.ps1, loaded below; their hooks: Invoke-KitHooks.
 Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first).
-Sections: L45 init · L56 board · L266 budget · L296 launch · L542 recover · L632 pause · L643 resume · L710 program · L738 param ·
-  L744 track · L1140 supervise · L1492 report · L1572 audit · L1632 storage · L1636 bugbrief · L1638 cleanup · L1725 learn ·
-  L1754 decide · L1920 health · L2001 setup
+Sections: L44 init · L55 board · L265 budget · L295 launch · L541 recover · L631 pause · L642 resume · L709 program · L737 param ·
+  L743 track · L1139 supervise · L1493 report · L1573 audit · L1633 storage · L1637 bugbrief · L1639 cleanup · L1726 learn ·
+  L1755 decide · L1921 health · L2002 setup
 #>
 #Requires -Version 7
 # ---- init: arguments, lib.ps1, adapters, helpers
@@ -1147,10 +1146,7 @@ function Get-KitDiskCoordAt([string]$File) { $cv = try { (Read-KitText $File | C
 function Invoke-Supervise {
 param([string]$Session, [switch]$Json, [switch]$AutoFix, [switch]$Brief, [Alias('Resume')][switch]$Takeover, [string]$Ack, [string]$Reason = '', [switch]$Collect, [string]$Sections = '')
 $ErrorActionPreference = 'SilentlyContinue'
-# -Collect (owner 2026-12-03): the dashboard server's gather: no action, lock or state write; exit 3 = skipped
-if ($Collect) { $AutoFix = $false; $Takeover = $false
-  if ($env:KIT_COLLECT_PRESSURE -eq '1' -or (Get-GateAvailGB (Get-SysMem)) -lt (Get-KitKeepFreeGB)) { 'SKIP: memory pressure (under the gate floor)'; exit 3 }
-  if ($Sections) { $us = Update-KitDashSections @(Split-KitList $Sections); $us; if ("$us" -like 'SKIP*') { exit 3 }; return } }
+if ($Collect) { $AutoFix = $false; $Takeover = $false; if (Invoke-KitCollectGate $Sections) { return } }   # dash-live.ps1: no action, lock or state write
 if ($Ack) {   # flag hidden 24 h
   if ($Ack.Trim().Length -lt 20 -and -not (Test-KitAckWhole $Ack)) { "supervise -Ack: give the flag's start, 20+ characters, or a short flag's whole text (a short start would hide other problems)"; exit 2 }
   $ackRes = Add-KitFlagAck $Ack $Reason; $ackRes; if ("$ackRes" -like 'REFUSED*') { exit 1 }; return

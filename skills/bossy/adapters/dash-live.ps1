@@ -6,13 +6,18 @@ when its bytes changed (Write-KitDashFiles, ConvertTo-KitSecPack), the shell's b
 in-place swap (Get-KitLiveJs) and the inlined page from the files (Read-KitDashPage: tests, checks).
 Usage: dot-sourced by bossy.ps1 (adapters/*.ps1), not run on its own.
 Exit codes: none (functions only).
-Sections: L12 collect · L24 json · L55 files · L93 live
+Sections: L12 collect · L29 json · L60 files · L98 live
 #>
 #Requires -Version 7
 # ---- collect: one code path for the sweep and the server's refresh
 # the cheap collectors (owner 2026-12-03, one code path): the sweep's report and the server's refresh both read the live board rows
 # and the usage pass result (the Runs section) through this
 function Get-KitDashLive { [pscustomobject]@{ boardLive = @(Get-KitBoardLive | Select-Object agent, type, run, area, transcript, joined, beat, spend); usage = (Select-KitUsageSince (Read-KitUsageResult) (Get-KitStatsCutoff)) } }
+# supervise -Collect (owner 2026-12-03): the server's gather; exit 3 = skipped (memory pressure, or the sections' own skip); $true = done here
+function Invoke-KitCollectGate([string]$Sections) {
+  if ($env:KIT_COLLECT_PRESSURE -eq '1' -or (Get-GateAvailGB (Get-SysMem)) -lt (Get-KitKeepFreeGB)) { [Console]::Out.WriteLine('SKIP: memory pressure (under the gate floor)'); exit 3 }
+  if (-not $Sections) { return $false }
+  $us = Update-KitDashSections @(Split-KitList $Sections); foreach ($ul in @($us)) { [Console]::Out.WriteLine("$ul") }; if ("$us" -like 'SKIP*') { exit 3 }; $true }
 # the server's cheap refresh (bossy.ps1 supervise -Collect -Sections runs): the last sweep's data with Get-KitDashLive's values, those
 # sections rendered as the sweep renders them, a file written only when it changed; nothing else runs (no flags, no actions)
 function Update-KitDashSections([string[]]$Names = @('runs'), [datetime]$Now = (Get-Date)) {
