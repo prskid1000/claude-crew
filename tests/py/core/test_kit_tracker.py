@@ -37,6 +37,7 @@ def tr(kit_env, monkeypatch):
 def test_tracker_pure_and_local_flow(tr, capsys):
     tr('none')
     assert T.status_key('') == '' and T.one_line('a\n\n b ') == T.one_line('a b')
+    T._ST['statuses'] = {'inTest': ['in test'], 'review': ['inReview', 'for review']}   # the temp kit has no vocab.json
     assert [T.status_key(x) for x in ('in-test', 'inReview', 'for review', 'Nope')] == ['inTest', 'review', 'review', 'Nope']   # a role's name -> the role
     assert T.priority_('1') == T.priority_('1') and T.tr_prio('2') == 'high' and T.tr_short('x' * 200).endswith('...')
     assert T.bug_norm('Hello World') == T.bug_norm('hello  world ')
