@@ -105,6 +105,14 @@ Get-ChildItem "$r/wt" -Directory -Filter 'deploymerge-*' -ErrorAction SilentlyCo
 Remove-Item "$hostLog.merged", $hostLog -ErrorAction SilentlyContinue; $rsPrep = pwsh @np $O deploy merge -Repo "$r/repo" -To st 2>&1 | Out-String
 $rsOut = pwsh @np $O deploy merge -Repo "$r/repo" -To st -Mr -WaitMinutes 1 2>&1 | Out-String; $rsLog = if (Test-Path $hostLog) { Get-Content $hostLog -Raw } else { '' }
 Expect "deploy merge -Mr after a prepared worktree, no open MR: resumed, MR opened with the merge-commit subject as title, merged ($($rsPrep.Trim()) | $($rsOut.Trim()) | $rsLog)" ($rsPrep -match 'ready \(nothing pushed\)' -and $rsOut -match 'resumed: its committed' -and $rsOut -match 'merged deploy MR' -and $rsLog -match '(?s)create deploy/st \| staging \| merge \| .* \| chore\(deploy\): main into staging \(st\)')
+# -ProseOk reaches wt commit as its own option, never text glued onto -Message (revy 2026-12-04); the test kit has no kitbag.py: prose unchecked
+'f' | Set-Content "$r/repo/f.txt"; git -C "$r/repo" add -A; git -C "$r/repo" commit -q -m 'feat: f'; git -C "$r/repo" push -q origin main 2>$null
+$klPo = $klKeep | ConvertFrom-Json; $klPo.repos[0].deploys[0] | Add-Member -Force NoteProperty commitTemplate 'chore(deploy): merge {from} into {to} for the {env} env, with a subject line that runs far past the hundred-char prose cap'; $klPo | ConvertTo-Json -Depth 8 | Set-Content $kl
+Get-ChildItem "$r/wt" -Directory -Filter 'deploymerge-*' -ErrorAction SilentlyContinue | ForEach-Object { git -C "$r/repo" worktree remove --force $_.FullName 2>$null }
+$poOut = "$(pwsh @np $O deploy merge -Repo "$r/repo" -To st -ProseOk 'fixed template' 2>&1)"
+$poSubj = "$(git -C "$r/repo" log -1 --format=%s deploy/st)".Trim(); Set-Content $kl $klKeep -NoNewline
+Expect "deploy merge -ProseOk: a long commitTemplate committed, message unchanged ($poOut | $poSubj)" ($poOut -match 'ready \(nothing pushed\)' -and $poSubj -eq 'chore(deploy): merge main into staging for the st env, with a subject line that runs far past the hundred-char prose cap')
+Get-ChildItem "$r/wt" -Directory -Filter 'deploymerge-*' -ErrorAction SilentlyContinue | ForEach-Object { git -C "$r/repo" worktree remove --force $_.FullName 2>$null }
 # -Commit <sha>: one main-line commit deploys (no hand-pushed pin branch); unknown or off-main commits refused
 'd' | Set-Content "$r/repo/d.txt"; git -C "$r/repo" add -A; git -C "$r/repo" commit -q -m 'feat: d'; git -C "$r/repo" push -q origin main 2>$null
 $pinSha = "$(git -C "$r/repo" rev-parse main~1)".Trim(); $offSha = "$(git -C "$r/repo" commit-tree 'HEAD^{tree}' -m side)".Trim()
