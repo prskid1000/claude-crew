@@ -185,6 +185,9 @@ def test_sweep_skipped_sections_go_first_next_round(kit_env):
     sw = sv.Sweep(time.time(), st, ('essential', 'heavy'), budget=40)
     sw.deadline = time.time() + 25
     assert not sw.within('storage') and sw.within('tags')   # 15 s + the starved reserve min(12.5, 30) > 25; 5 + 12.5 fits
+    sw.cur, sw.deadline = 'tags', time.time() + 1
+    assert sw.within('tags')   # a step inside the running section: time left is enough
+    sw.cur = ''
     sw.deadline = time.time() - 5
     assert sw.within('stats') and sw.within('board')   # starved: up to 10 s past the deadline
     sw.ran.update({'stats': 10.0, 'board': 1.0})

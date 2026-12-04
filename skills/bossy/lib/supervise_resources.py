@@ -922,7 +922,7 @@ def untracked_mr_flag(state, now, within=lambda: True):
     ttl = max(_p('supervise.claimTtlMinutes'), 2 * float(_need('_kit.leases:beat_minutes')()))
     since = (now.astimezone(UTC) - datetime.timedelta(hours=_p('supervise.windowHours'))).isoformat()
     conf = config.conf()
-    names = list(getattr(conf, 'TrackerRepos', None) or []) or [r.get('name') for r in config.value('repos', []) or [] if isinstance(r, dict)]
+    names = list(getattr(conf, 'tracker_repos', None) or []) or [r.get('name') for r in config.value('repos', []) or [] if isinstance(r, dict)]
     rat = lambda rp: _dt((um['repos'].get(rp) or {}).get('at'))
     due = sorted((rp for rp in names if rp and (not um['repos'].get(rp) or _min(now, rat(rp)) >= ttl)), key=lambda rp: rat(rp) or datetime.datetime(1970, 1, 2, tzinfo=UTC))[:2]
     if due:
@@ -949,7 +949,9 @@ def untracked_mr_flag(state, now, within=lambda: True):
                 ck = f"{rp}!{m['iid']}"
                 ci = bool(re.match(r'^ci(\(.+?\))?!?:', str(m.get('title') or '')))
                 au = (m.get('author') or {}).get('username') if isinstance(m.get('author'), dict) else None
-                if not ci and au == hu and not host.mr_tracked(rp, m['iid'], tr0):   # a tracked MR never flags: no changes call (~1 s each)
+                if not ci and au == hu and host.mr_tracked(rp, m['iid'], tr0):   # a tracked MR never flags: no changes call (~1 s each)
+                    ci = um['ci'].get(ck)   # None: not asked; untracked later -> asked next beat
+                elif not ci and au == hu:
                     if um['ci'].get(ck) is None:
                         if not within():
                             cut = True
@@ -974,10 +976,12 @@ def untracked_mr_flag(state, now, within=lambda: True):
         state['untrackedMrs'] = um
     allm = [m for r in um['repos'].values() for m in (r.get('mrs') or [])]
     tr = jsonio.read_tracking()
+    for m in [m for m in allm if m.get('ciOnly') is None and not host.mr_tracked(m['repo'], m['iid'], tr)]:
+        um['repos'].pop(m['repo'], None)   # tracked at list time, not now: its repo is listed again next beat
     cut_t = now.astimezone(UTC) - datetime.timedelta(hours=_p('supervise.windowHours'))
     ig = {'tasks': {'ignored': {'mrs': list(((jsonio.read_state(paths.kit_path('mr-ignore')) or {}).get('mrs') or {}).keys())}}}
     known = list((state.get('known') or {}).keys())
-    un = [m for m in allm if m and um.get('user') and m.get('author') == um['user'] and not m.get('ciOnly') and not host.deploy_mr(m['repo'], m['branch'], m['target'])
+    un = [m for m in allm if m and um.get('user') and m.get('author') == um['user'] and m.get('ciOnly') is False and not host.deploy_mr(m['repo'], m['branch'], m['target'])
           and m.get('merged_at') and _dt(m['merged_at']) >= cut_t and f"{m['repo']}!{m['iid']}" not in known
           and not host.mr_tracked(m['repo'], m['iid'], tr) and not host.mr_tracked(m['repo'], m['iid'], ig)]
     if not un:
