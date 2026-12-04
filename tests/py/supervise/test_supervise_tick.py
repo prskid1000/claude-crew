@@ -81,6 +81,25 @@ def test_reap_guard_land_queue(kit_env):
     assert not sr.reap_ok({'name': 'kitty-7'}, land) and not sr.reap_ok({'name': 'x', 'session': 's8'}, land)
     assert sr.reap_ok({'name': 'devy-1'}, land)
     assert not sr.reap_ok({'name': 'devy-1'}, land, pid=os.getpid(), made='2001-01-01T00:00:00Z')   # PID reuse: another start
+    # a subagent's shell (name 'kitty', no session) working in the land holder's or a live board row's worktree stays
+    st['held']['kit-land']['dir'] = 'D:\\wt\\kitty-7'
+    keep = sr.held_dirs([{'status': 'working', 'worktrees': ['D:/wt/devy-2']}, {'status': 'left', 'worktrees': ['D:/wt/old']}], st)
+    assert not sr.reap_ok({'name': 'kitty'}, land, cmd='cd /d/wt/kitty-7 && python -X utf8 tests/kit_tests.py', dirs=keep)
+    assert not sr.reap_ok({'name': 'kitty'}, land, cmd='python D:/wt/devy-2/tests/kit_tests.py', dirs=keep)
+    assert sr.reap_ok({'name': 'kitty'}, land, cmd='cd /d/wt/kitty-70 && python x.py', dirs=keep)
+    assert sr.reap_ok({'name': 'kitty'}, land, cmd='cd /d/wt/old && python x.py', dirs=keep)
+
+
+def test_land_kept_while_dir_tests_run(tmp_path):
+    from bossy.lib import kit_admin
+    (tmp_path / 'tests').mkdir()
+    assert not kit_admin.dir_tests_running(str(tmp_path))
+    p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)', str(tmp_path / 'tests' / 'kit_tests.py')])
+    try:
+        h = {'graceLeft': 3, 'graceMin': 10}
+        assert kit_admin.dir_tests_running(str(tmp_path), h) and h['graceLeft'] is None
+    finally:
+        p.kill()
 
 
 def test_tick_pid_alive_checks_start():

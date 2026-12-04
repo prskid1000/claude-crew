@@ -4,7 +4,7 @@ Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | land take -A
 Land: one kit/* branch at a time rebases, tests and pushes; the next in line gets a 'LAND HELD' board msg on its turn (no polling).
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
 Sections: L19 helpers · L52 health · L70 mirrors · L141 org layer · L301 browser policy · L391 impact gate · L494 prepush ·
-  L569 land · L705 weekly tests · L814 state lint · L844 precommit · L899 health verb"""
+  L569 land · L703 weekly tests · L812 state lint · L842 precommit · L897 health verb"""
 import datetime, glob, json, os, re, subprocess, sys
 import os.path as osp
 from typing import Literal
@@ -568,24 +568,22 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
 
 # ---- land: one kit/* branch at a time rebases, tests and pushes main; FIFO lock entry with a board session (_kit.gate locks)
 def dir_tests_running(d, h=None):
-    """Test-KitDirTestsRunning: a live kit-tests run of the worktree d (its kit-tests-src-<pid> snapshot, a python process) keeps
-    the land turn and restarts the grace clock (gate.lock_holder_ok calls it during a land sweep)."""
+    """Test-KitDirTestsRunning: a live python process running the worktree d's tests/kit_tests.py (a background wait writes no
+    transcript) keeps the land turn and restarts the grace clock (gate.lock_holder_ok calls it during a land sweep)."""
     if not d or not osp.isdir(d):
         return False
-    tr = osp.join(d, paths.MAP['runtimeDir'], paths.MAP['runtime']['tmp'].rstrip('/'))
+    want = osp.normcase(osp.abspath(osp.join(d, 'tests', 'kit_tests.py')))
     on = False
     import psutil
-    for n in os.listdir(tr) if osp.isdir(tr) else []:
-        m = re.match(r'^kit-tests-src-.*-(\d+)$', n) or re.match(r'^kit-tests-src-(\d+)$', n)
-        sd = osp.join(tr, n)
-        if not m or not osp.isdir(sd):
-            continue
+    for p in psutil.process_iter(['name']):
         try:
-            p = psutil.Process(int(m.group(1)))
-            if re.match(r'(?i)^python', p.name()) and p.create_time() <= osp.getmtime(sd) + 1:   # a reused pid started later
+            if not re.match(r'(?i)^python', p.info['name'] or ''):
+                continue
+            args = [a for a in p.cmdline()[1:] if a.endswith('kit_tests.py')]
+            if args and any(osp.normcase(osp.abspath(osp.join(p.cwd(), a))) == want for a in args):
                 on = True
                 break
-        except (psutil.Error, ValueError):
+        except (psutil.Error, OSError):
             pass
     if on and h is not None:
         h['seen'] = paths.kit_stamp()

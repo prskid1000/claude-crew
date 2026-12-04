@@ -192,12 +192,29 @@ def land_agents(state=None):
     return names
 
 
+def _norm_dir(s):
+    """A path or command text compared across shells: lower case, forward slashes, Git Bash /d/x -> d:/x."""
+    return re.sub(r'(^|[\s"\'=])/([a-z])/', r'\1\2:/', str(s or '').replace('\\', '/').lower())
+
+
+def held_dirs(board, state=None):
+    """Worktrees a shell must keep: land queue entries' dir and live board rows' worktrees (a subagent's shell often has no
+    board row of its own: its name and session do not match the land entry)."""
+    ds = [e.get('dir') for e in land_line(state)]
+    ds += [w for b in board if b.get('status') not in ('left', 'crashed') for w in (b.get('worktrees') or [])]
+    return {_norm_dir(d).rstrip('/') for d in ds if d and len(str(d)) > 3}
+
+
 # ---- reap: may -AutoFix kill this orphan shell?
-def reap_ok(owner, land=None, pid=None, made=None):
+def reap_ok(owner, land=None, pid=None, made=None, cmd='', dirs=()):
     """owner: Get-KitShellOwner's {name, session?, finished, live}; False when its agent (name or session) is in the land queue,
-    or the shell's pid is no longer the process that started at `made` (a reused PID: never the same shell)."""
+    its command works in a held worktree (held_dirs), or the shell's pid is no longer the process that started at `made`
+    (a reused PID: never the same shell)."""
     land = land_agents() if land is None else land
     if str(owner.get('name') or '') in land or (owner.get('session') and str(owner['session']) in land):
+        return False
+    c = _norm_dir(cmd)
+    if any(d + '/' in c or c.endswith(d) or d + ' ' in c or d + '"' in c for d in dirs):
         return False
     if pid is not None and made is not None and not proc.pid_alive(pid, made):
         return False
@@ -1271,6 +1288,7 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
     delta = _stats('tree_delta')(trees, sampler, gap_seconds)
     hb = _p('supervise.heartbeatMinutes')
     land = land_agents()
+    keep = held_dirs(board)
     for r in seen:
         p, s, made, age, cmd, tree, busy, ot = r['p'], r['s'], r['made'], r['age'], r['cmd'], r['tree'], r['busy'], r['ot']
         s['listed'] = True
@@ -1301,7 +1319,7 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
         short = f"{'monitor: ' if s.get('mon') else ''}{shell_short(cmd)}"
         one = re.sub(r'\s+', ' ', cmd).strip()
         s['owner'], s['short'] = o['name'], short
-        if owner_gone and (s['gone'] >= 2 or (not poll and idle >= 20)) and auto_fix and not read_only and reap_ok(o, land, p['pid'], made.isoformat()):
+        if owner_gone and (s['gone'] >= 2 or (not poll and idle >= 20)) and auto_fix and not read_only and reap_ok(o, land, p['pid'], made.isoformat(), cmd, keep):
             kill(p['pid'], list(tree))
             s['killed'] = True
             log.write_log('calls', 'shell-kill', {'pid': p['pid'], 'owner': o['name'], 'why': why, 'dir': d, 'what': f"killed shell {p['pid']} ({why}): {one[:300]}"})
