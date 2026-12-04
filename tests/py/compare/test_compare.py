@@ -74,6 +74,20 @@ def norm(text, kit):
     return re.sub(r'\b\d+(\.\d+)? ?(ms|s|min)\b', '<d>', t).strip()
 
 
+def unordered(text, patterns):
+    """Lines matching any pattern are sorted among themselves, in their own slots: content compared in full, order ignored."""
+    lines = text.split('\n')
+    slots = [i for i, x in enumerate(lines) if any(re.search(p, x) for p in patterns)]
+    for i, x in zip(slots, sorted(lines[i] for i in slots)):
+        lines[i] = x
+    return '\n'.join(lines)
+
+
+def test_unordered_sorts_only_matching_lines():
+    assert unordered('h\nb x\nmid\na x\nz', [r'^[ab] x']) == 'h\na x\nmid\nb x\nz'
+    assert unordered('b\na', []) == 'b\na'
+
+
 def warnings_out(text):
     """(text, warnings): pwsh -File writes Write-Warning to stdout as an ANSI 'WARNING: ' line; Python warns on stderr."""
     lines = (text or '').replace('\r\n', '\n').split('\n')
@@ -120,8 +134,7 @@ def side(kit, home, pristine, case, new):
     o = norm(canon(stdout) or stdout, kit)
     for m in masks:
         o = re.sub(m, '<m>', o)
-    if case.get('sortLines'):   # a row order the old script took from a hashtable: never a behaviour difference
-        o = '\n'.join(sorted(o.split('\n')))
+    o = unordered(o, case.get('unordered') or [])
     return {'rc': r.returncode, 'out': o, 'warn': warn, 'err': norm(r.stderr, kit).split('\n')[0], 'files': snapshot(kit)}
 
 

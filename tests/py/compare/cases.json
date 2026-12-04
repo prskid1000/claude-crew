@@ -1,5 +1,5 @@
 {
-  "_doc": "Old .ps1 vs new .py on the same fixture kit (test_compare.py). A case: id, skill, args ({kit} = the fixture kit), seed {relpath: text} written before each side, mask [regex] removed from both outputs, git <folder> made a repo with the seed committed. Add a case per ported verb that other code or agents parse.",
+  "_doc": "Old .ps1 vs new .py on the same fixture kit (test_compare.py). A case: id, skill, args ({kit} = the fixture kit), seed {relpath: text} written before each side, mask [regex] removed from both outputs, unordered [regex] lines sorted among themselves (order ignored, content compared), git <folder> made a repo with the seed committed. Add a case per ported verb that other code or agents parse.",
   "cases": [
     {"id": "crafty-dir-name", "skill": "crafty", "args": ["dir", "-Agent", "Porter 1", "-Name", "note.md"]},
     {"id": "crafty-dir-evidence", "skill": "crafty", "args": ["dir", "-Kind", "evidence", "-Item", "T-1", "-Agent", "a1", "-Name", "shot.png"]},
@@ -43,7 +43,7 @@
     {"id": "bossy-setup-check-layer8", "skill": "bossy", "args": ["setup", "-Check", "-Quick", "-Layer", "8"]},
     {"id": "bossy-setup-size-16", "skill": "bossy", "args": ["setup", "-Size", "-Machine", "{\"ramGB\":16,\"freeGB\":80}"],
      "seed": {"skills/crafty/kit.local.json": "{\"pool\":{\"size\":9},\"localEnv\":{\"envs\":{\"a\":{\"lanes\":{\"max\":4}}}}}"}},
-    {"id": "bossy-setup-services-detect", "skill": "bossy", "sortLines": true, "args": ["setup", "-Services", "-Detect", "{\"ports\":[3306],\"services\":[\"MySQL80\"],\"versions\":{\"mysql\":\"8.0.36\"}}"],
+    {"id": "bossy-setup-services-detect", "skill": "bossy", "unordered": ["^a +(mysql|redis) "], "args": ["setup", "-Services", "-Detect", "{\"ports\":[3306],\"services\":[\"MySQL80\"],\"versions\":{\"mysql\":\"8.0.36\"}}"],
      "seed": {"skills/crafty/kit.local.json": "{\"localEnv\":{\"defaults\":{\"services\":[{\"name\":\"mysql\",\"port\":3306},{\"name\":\"redis\"}]},\"envs\":{\"a\":{}}}}"},
      "mask": [" \\[low RAM[^\\]]*\\]"]},
     {"id": "bossy-backup-local-usage", "skill": "bossy", "args": ["backup-local"]},
