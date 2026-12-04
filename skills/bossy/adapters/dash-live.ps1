@@ -129,9 +129,9 @@ function Get-KitLiveJs { @'
 function kcT(s){var t=new Date(s);return ('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2)}
 function kcHm(s){return isNaN(new Date(s))?'':'as of '+kcT(s)}
 function kcState(n,ok,at,hb,rs){return n-ok>3*rs+1e4?'the dashboard server did not answer since '+kcT(ok):n-new Date(at)>2*hb*6e4?'server up, last data '+kcT(at)+' (older than 2 x '+hb+' min heartbeat)':''}
-function kcChip(){if(fails)return;var w=kcState(Date.now(),ok,sw?sw.at:at0,sw?sw.hb:+a.dataset.next||15,rs);c.textContent=w?'stale':pend?'new data':'live';c.className=w||pend?'chip warn':'chip ok';
+function kcChip(){if(fails)return;var w=kcState(Date.now(),ok,sw&&sw.at?sw.at:at0,sw?sw.hb:+a.dataset.next||15,rs);c.textContent=w?'stale':pend?'new data':'live';c.className=w||pend?'chip warn':'chip ok';
  c.title=w?'stale: '+w:pend?'newer data is ready: auto-refresh is off or a field is being edited; reload to show it':'live: a section refreshes in place when the local server gathers new data for it'}
-function kcHead(s){if(!s||!s.at)return;a.dataset.at=s.at;a.dataset.next=s.hb;if(nx&&s.osNext){nx.dataset.dn=(new Date(s.osNext)-new Date(s.at))/6e4;nx.dataset.due=kcT(s.osNext)}if(window.kcU)kcU()}
+function kcHead(s){if(!s||!s.at)return;a.dataset.at=s.at;if(s.nextMin)a.dataset.next=s.nextMin;var dn=s.osNext?(new Date(s.osNext)-new Date(s.at))/6e4:s.nextMin;if(nx&&dn){nx.dataset.dn=dn;nx.dataset.due=kcT(new Date(s.at).getTime()+dn*6e4)}if(window.kcU)kcU()}
 function kcAsOf(ck,at){[].forEach.call(d.querySelectorAll('details.sec>summary>.asof'),function(s){var n=s.parentNode.parentNode.id.slice(4);s.textContent=kcHm(ck&&(ck[n]||n=='internals'&&ck.trends)||at)})}
 function kcNewer(sec,t0){for(var n in sec)if(sec[n]&&sec[n][0]/1e6>t0)return n;return ''}
 kcAsOf(null,at0);setInterval(kcChip,1e4);

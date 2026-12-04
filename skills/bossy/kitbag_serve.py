@@ -198,7 +198,7 @@ def sweep_info(sw, now):
     nx = re.search(r'(\d+(?:\.\d+)?)', str(_SWEEP_SEEN['next'] or ''))
     hb = max(float(kit_param('supervise.heartbeatMinutes') or 0), float(nx.group(1)) if nx else 0) or 15.0
     age, osn = _age_s(sw, now), _SWEEP_SEEN['os']
-    return {'at': sw, 'age': age, 'hb': hb, 'osNext': osn, 'stale': age is None or age > 2 * hb * 60}
+    return {'at': sw, 'age': age, 'hb': hb, 'nextMin': float(nx.group(1)) if nx else None, 'osNext': osn, 'stale': age is None or age > 2 * hb * 60}
 
 
 def section_versions():
