@@ -552,7 +552,7 @@ def _words(key):
 
 
 def lifecycle_pick(cat, readers, sets, changed, first_at, now, months):
-    """{delete, merge, inline, window}: delete = no code reads it; merge = two keys of one group or reader folder with the same type and
+    """{delete, merge, inline, window}: delete = no code reads it; merge = two keys of one group with the same type and
     unit, defaults within 10% (or equal) and 2+ shared name words; inline = read, set in no layer, never changed, not learned, a real
     default, over a full window of the params-changes log (rule-data-driven: months = pool.shrinkWindowMonths; a shorter log: none)."""
     live = [k for k in cat if readers.get(k)]
