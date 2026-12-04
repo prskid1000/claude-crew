@@ -1,5 +1,6 @@
 """/api/live sweep data (kitbag_serve.py live_data, owner 2026-12-04): stale = report older than 2 x heartbeat, osNext carried, a
-section's checked never older than the sweep. Data only: UI changes are proved by kitbag.py ui-check (owner 2026-12-04).
+section's checked never older than the sweep; /events sends a live event on a section write; the collector gathers only for a
+viewer and a changed Runs source; dash_live's rows. Data only: UI changes are proved by kitbag.py ui-check (owner 2026-12-04).
 Usage: python -X utf8 -m pytest tests/py/supervise/test_serve_live.py. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import importlib.util, json, sys
 import os.path as osp
@@ -51,3 +52,63 @@ def test_dash_files_take_a_datetime_as_iso(tmp_path):
     assert _iso(t.date()) == '2026-12-04'
     with pytest.raises(TypeError):
         _js({'x': object()})
+
+
+def test_events_stream_sends_live_on_section_write(sv, monkeypatch):
+    import http.client, threading, time
+    (sv.rd / 'supervise-data').mkdir()
+    monkeypatch.setitem(sv._EV, 'ver', None)
+    srv = sv.make_server(port=0)
+    threading.Thread(target=sv.serve, args=(srv,), kwargs={'state': False, 'collect': False, 'tick': 5.0}, daemon=True).start()
+    c = http.client.HTTPConnection('127.0.0.1', srv.server_port, timeout=10)
+    try:
+        c.request('GET', '/events')
+        r = c.getresponse()
+        assert r.status == 200 and r.getheader('Content-Type') == 'text/event-stream'
+        def event():
+            lines = []
+            for _ in range(20):
+                ln = r.fp.readline().decode().strip()
+                if not ln and lines:
+                    break
+                lines += [ln] if ln else []
+            return lines
+        assert event() == ['retry: 3000'] and event()[0].startswith('id: ')
+        assert sv._EV['clients'] == 1
+        time.sleep(0.2)
+        (sv.rd / 'supervise-data' / 'runs.js').write_text('x', encoding='utf-8')
+        ev = event()
+        assert ev[0].startswith('id: ') and json.loads(ev[1][6:])['sections']['runs'][1] == 1
+    finally:
+        c.close()
+        srv.shutdown()
+
+
+def test_collect_tick_needs_a_viewer_and_a_dirty_runs_source(sv, monkeypatch):
+    import time
+    now = time.time()
+    (sv.rd / 'supervise-report.json').write_text(json.dumps({'at': _kb().kit_stamp()}), encoding='utf-8')
+    monkeypatch.setattr(sv, '_COLL', {'viewer': 0.0, 'full': now, 'runs': 0.0, 'checked': {}, 'last': ''})
+    monkeypatch.setattr(sv, '_EV', {'seq': 0, 'ver': None, 'clients': 0})
+    ran = []
+    run = lambda args, limit: ran.append(args) or 0
+    assert sv.collect_tick(now, run) == ''   # nobody watching
+    sv._EV['clients'] = 1
+    assert sv.collect_tick(now, run, dirty=False) == ''   # nothing changed, full gather not due
+    assert sv.collect_tick(now, run, dirty=True) == 'runs' and ran == [['-Sections', 'runs']]
+    sv._COLL['full'] = 0.0
+    monkeypatch.setattr(sv, '_SWEEP_SEEN', {'key': None, 'at': None, 'os': None, 'next': None})
+    (sv.rd / 'supervise-report.json').write_text(json.dumps({'at': '2020-01-01T00:00:00Z'}), encoding='utf-8')
+    assert sv.collect_tick(now, run, dirty=False) == 'full'
+
+
+def test_dash_live_keeps_board_keys_and_the_usage_window(monkeypatch):
+    _kb()
+    from bossy.lib import dash_live, usage
+    monkeypatch.setattr(usage, 'board_live', lambda: [{'agent': 'a-1', 'run': 'r', 'beat': 'b', 'secret': 'x'}])
+    monkeypatch.setattr(usage, 'read_usage_result', lambda: {'days': [1, 2]})
+    monkeypatch.setattr(usage, 'stats_cutoff', lambda: 'cut')
+    monkeypatch.setattr(usage, 'usage_since', lambda res, cut: {'from': res, 'cut': cut})
+    dl = dash_live.dash_live()
+    assert dl['boardLive'] == [{'agent': 'a-1', 'type': None, 'run': 'r', 'area': None, 'transcript': None, 'joined': None, 'beat': 'b', 'spend': None}]
+    assert dl['usage'] == {'from': {'days': [1, 2]}, 'cut': 'cut'}

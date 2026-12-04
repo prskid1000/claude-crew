@@ -405,7 +405,7 @@
   "supervise.flagKeepHours": "How long a flag no longer shown keeps its first-seen time; higher = remembered longer, lower = forgotten sooner (h)",
   "supervise.heartbeatMinutes": "Base gap between heartbeat sweeps (new ACT: 5, idle: 30, busy: half); also the stale-data limit; higher = fewer sweeps, lower = more (min)",
   "dashboard.port": "The dashboard's fixed local port: the page is always at http://127.0.0.1:<port>/ (the server moves to a new one by itself); pick a free one below 49152 (port)",
-  "dashboard.refreshSeconds": "Seconds between the served dashboard's live-data polls (state files read by the local server, no sweep; paused while the tab is hidden); lower = fresher, higher = fewer reads (s)",
+  "dashboard.keepAliveSeconds": "Seconds between the dashboard stream's keep-alive pings (data itself arrives at once as events); 3 missed pings = stale; lower = a dead server seen sooner (s)",
   "dashboard.collectSeconds": "Least seconds between the local server's full gathers while a page is open (learned: 10x the gather's run time); lower = fresher, higher = less CPU and RAM (s)",
   "dashboard.sectionSeconds": "Least seconds between the local server's Runs refreshes while a page is open (learned: 10x the refresh's run time); lower = fresher, higher = less CPU (s)",
   "supervise.historySweeps": "Past sweeps kept in the flag history; higher = longer history, lower = shorter (sweeps)",

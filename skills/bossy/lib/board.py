@@ -483,7 +483,7 @@ def _inbox(a):
     if not osp.exists(_n(f'{REP}:inbox_file')(a['agent'])):
         print('inbox: empty')
         return 0
-    show = list(_n(f'{REP}:read_inbox_new')(a['agent'], all=a['all']) or [])
+    show = list(_n(f'{REP}:read_inbox_new')(a['agent'], all_=a['all']) or [])
     util.emit(show or 'inbox: nothing unread')
     return 0
 

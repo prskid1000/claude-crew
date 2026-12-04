@@ -13,12 +13,13 @@ machine by a lock file, started detached outside the caller's job object by heal
 when down; it restarts itself when its code (skills/bossy/kitbag*.py) or dashboard.port changes. The access check (peer
 127.0.0.1, Host 127.0.0.1:<port> or localhost:<port>, an Origin header must be that origin: no DNS rebinding, no other site's
 page), the token check (a POST body is the page's signed edits doc: kitbag_settings.py check_edit_file), routes in ROUTES
-(@route; docs/reference/dashboard.md "Local server"; /api/live: each section file's version, no section value computed here),
-the collector (a thread: only while a page polls, one gather at a time, bossy.py supervise -Collect: the sweep's own
+(@route; docs/reference/dashboard.md "Local server"; /api/live and the /events stream: each section file's version, no section
+value computed here), a watcher thread (folder change events: section files -> /events, code -> restart, Runs sources ->
+collector), the collector (a thread: only while a page is open, one gather at a time, bossy.py supervise -Collect: the sweep's own
 collectors, no actions). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port, started, key}
 (key: stop only) and its lock file (once).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L26 core · L101 routes · L287 lifecycle
+Sections: L27 core · L105 routes · L240 events · L439 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -85,7 +86,10 @@ def _handler():
             if not fn or n > MAX_BODY:
                 return self._send(404 if not fn else 413, 'text/plain', 'no such route' if not fn else 'body too large')
             try:
-                code, ctype, out, *extra = fn(self, path, self.rfile.read(n) if n else b'')
+                res = fn(self, path, self.rfile.read(n) if n else b'')
+                if res is None:   # a stream route wrote its own response
+                    return
+                code, ctype, out, *extra = res
             except Exception as x:   # one bad request never stops the server
                 code, ctype, out, extra = 500, 'text/plain', f'{type(x).__name__}: {x}'[:300], []
             self._send(code, ctype, out, extra[0] if extra else None)
@@ -219,14 +223,118 @@ def live_data(now=None):
     Reads only, no file written."""
     now = now or time.time()
     sw = _last_sweep_at()
-    return {'at': kit_stamp(), 'refresh': float(kit_param('dashboard.refreshSeconds') or 30), 'sweep': sweep_info(sw, now),
+    return {'at': kit_stamp(), 'keepAlive': keep_alive(), 'sweep': sweep_info(sw, now),
             'sections': section_versions(), 'checked': {n: _later(_COLL['checked'].get(n), sw) for n in SECTIONS}}
+
+
+def keep_alive():
+    return float(kit_param('dashboard.keepAliveSeconds') or 25)
 
 
 @route('GET', '/api/live')
 def _live(req, path, body):
-    _COLL['viewer'] = time.time()   # a page polls: the collector gathers while this is recent
+    _COLL['viewer'] = time.time()   # a script or a page from before /events: the collector gathers while this is recent
     return 200, 'application/json', live_data()
+
+
+# ---- events: a file watcher, the live bus, GET /events (server-sent events; docs/reference/dashboard.md "Live")
+_BUS = threading.Condition()   # notify_all on a new live version; streams wait on it
+_EV = {'seq': 0, 'ver': None, 'clients': 0}
+_WAKE = threading.Event()      # a Runs source changed or a page opened: the collector's wake
+
+
+class DirWatch:
+    """Change waits on folders (Windows FindFirstChangeNotificationW: a name, size or write change; subtree off). wait(cap) -> the
+    indexes that changed, [] at the cap. Elsewhere, or a folder that cannot be watched: every index at the cap (callers re-read)."""
+
+    def __init__(self, dirs):
+        self.n, self.h = len(dirs), []
+        if os.name != 'nt': return   # noqa: E701 (lint ARCH-PLATFORM reads one line); other OS: timed checks (wait)
+        import ctypes
+        self.k = ctypes.WinDLL('kernel32', use_last_error=True)
+        self.k.FindFirstChangeNotificationW.restype = ctypes.c_void_p
+        self.k.FindNextChangeNotification.argtypes = self.k.FindCloseChangeNotification.argtypes = [ctypes.c_void_p]
+        for d in dirs:
+            os.makedirs(d, exist_ok=True)
+            h = self.k.FindFirstChangeNotificationW(ctypes.c_wchar_p(d), False, 0x1 | 0x8 | 0x10)
+            if not h or h == ctypes.c_void_p(-1).value:
+                self.close()
+                return
+            self.h.append(h)
+        self.arr = (ctypes.c_void_p * self.n)(*self.h)
+
+    def wait(self, cap):
+        if not self.h:
+            time.sleep(cap)
+            return list(range(self.n))
+        r = self.k.WaitForMultipleObjects(self.n, self.arr, False, int(cap * 1000))
+        if 0 <= r < self.n:
+            self.k.FindNextChangeNotification(self.arr[r])
+            return [r]
+        if r != 0x102:   # WAIT_FAILED: timed waits from now on
+            self.close()
+            return list(range(self.n))
+        return []
+
+    def close(self):
+        for h in self.h:
+            self.k.FindCloseChangeNotification(h)
+        self.h = []
+
+
+def publish():
+    """A new live version (section files, the report's stamp) -> its seq up, every stream wakes; True when it changed."""
+    try:
+        st = os.stat(osp.join(report_dir(), 'supervise-report.json'))
+        rep = [st.st_mtime_ns, st.st_size]
+    except OSError:
+        rep = None
+    ver = (json.dumps(section_versions(), sort_keys=True), rep)
+    with _BUS:
+        if ver == _EV['ver']:
+            return False
+        _EV['ver'], _EV['seq'] = ver, _EV['seq'] + 1
+        _BUS.notify_all()
+    return True
+
+
+def viewers(now=None):
+    """Open /events streams, plus 1 for an /api/live read within 2 x dashboard.keepAliveSeconds."""
+    return _EV['clients'] + (((now or time.time()) - _COLL['viewer']) <= 2 * keep_alive())
+
+
+@route('GET', '/events')
+def _events(req, path, body):
+    """The page's live stream: an unnamed event (live_data) at once and on each new live version, a `ping` event every
+    dashboard.keepAliveSeconds when none; ends when the page goes or the server stops."""
+    req.close_connection = True
+    req.send_response(200)
+    for k, v in {'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}.items():
+        req.send_header(k, v)
+    req.end_headers()
+    seen, ka = -1, keep_alive()
+    with _BUS:
+        _EV['clients'] += 1
+    _WAKE.set()   # a page opened: Runs gathers now
+    try:
+        req.wfile.write(b'retry: 3000\n\n')
+        while not getattr(req.server, 'done', False):   # flow: as long as the page stays; a failed write or srv.done ends it
+            with _BUS:
+                if _EV['seq'] == seen:
+                    _BUS.wait(ka)
+                seq = _EV['seq']
+            if getattr(req.server, 'done', False):
+                break
+            msg = f'id: {seq}\ndata: {json.dumps(live_data(), ensure_ascii=False, default=str)}\n\n' if seq != seen else 'event: ping\ndata: 1\n\n'
+            req.wfile.write(msg.encode('utf-8'))
+            req.wfile.flush()
+            seen = seq
+    except (OSError, ValueError):   # the page went
+        pass
+    finally:
+        with _BUS:
+            _EV['clients'] -= 1
+    return None
 
 
 def _run_collect(args, timeout):
@@ -238,18 +346,27 @@ def _run_collect(args, timeout):
         return 1
 
 
-def collect_tick(now=None, run=None):
-    """One collector step (owner 2026-12-03): no page polled within 2 x dashboard.refreshSeconds -> nothing; a gather running ->
-    nothing; the sweep's data older than dashboard.collectSeconds (and the last full gather too) -> a full gather; else the Runs
-    section every dashboard.sectionSeconds. Both intervals are learned from each gather's time. Returns 'full', 'runs' or ''."""
+def _intervals():
+    return float(kit_param('dashboard.collectSeconds') or 300), float(kit_param('dashboard.sectionSeconds') or 30)
+
+
+def full_due(now):
+    """When a full gather is due: dashboard.collectSeconds after the newer of the last sweep and the last full gather."""
+    return max(_COLL['full'], _epoch(_last_sweep_at()) or 0) + _intervals()[0]
+
+
+def collect_tick(now=None, run=None, dirty=True):
+    """One collector step (owner 2026-12-03): no viewer (viewers()) -> nothing; a gather running -> nothing; full_due passed -> a full
+    gather; else a Runs source changed (dirty) and dashboard.sectionSeconds passed since the last Runs gather -> the Runs section.
+    Both intervals are learned from each gather's time. Returns 'full', 'runs' or ''."""
     now = now or time.time()
-    if now - _COLL['viewer'] > 2 * float(kit_param('dashboard.refreshSeconds') or 30) or not _GATHER.acquire(blocking=False):
+    if viewers(now) < 1 or not _GATHER.acquire(blocking=False):
         return ''
     try:
-        cs, ss, age = float(kit_param('dashboard.collectSeconds') or 300), float(kit_param('dashboard.sectionSeconds') or 30), _age_s(_last_sweep_at(), now)
-        if (age is None or age >= cs) and now - _COLL['full'] >= cs:
+        cs, ss = _intervals()
+        if now >= full_due(now):
             kind, args, key, limit = 'full', ['-Brief'], 'dashboard.collectSeconds', 600
-        elif now - _COLL['runs'] >= ss:
+        elif dirty and now - _COLL['runs'] >= ss:
             kind, args, key, limit = 'runs', ['-Sections', 'runs'], 'dashboard.sectionSeconds', 120
         else:
             return ''
@@ -266,14 +383,49 @@ def collect_tick(now=None, run=None):
         _GATHER.release()
 
 
-def collector(srv, tick=5.0):   # flow: runs for the server's life (owner 2026-12-03: always up); srv.done ends it
-    """The collector thread: one collect_tick per tick seconds while the server runs (srv.done ends it); a failed tick never ends it."""
-    while not getattr(srv, 'done', False):
-        time.sleep(tick)
+def collector(srv):   # flow: runs for the server's life (owner 2026-12-03: always up); srv.done ends it
+    """The collector thread: sleeps until _WAKE (a Runs source changed, a page opened) or the next due gather (Runs debounce while
+    dirty, full_due while a page is open; none: dashboard.collectSeconds); a failed tick never ends it."""
+    dirty = True
+    while not getattr(srv, 'done', False):   # flow: runs for the server's life; srv.done ends it
+        now, (cs, ss) = time.time(), _intervals()
+        due = [full_due(now)] if viewers(now) else []
+        if dirty and due:
+            due.append(_COLL['runs'] + ss)
+        if _WAKE.wait(min(cs, max(1.0, min(due, default=now + cs) - now))):
+            _WAKE.clear()
+            dirty = True
         try:
-            collect_tick()
+            if collect_tick(dirty=dirty):
+                dirty = False
         except Exception:
             pass
+
+
+def watcher(srv, cap=60.0):   # flow: runs for the server's life (owner 2026-12-03: always up); srv.done or a restart ends it
+    """The server's file events: the section files -> publish (the pages' live event); the code folder -> stale (restart); the Runs
+    sources (lib/dash_live.py runs_sources) -> the collector. Each check also runs at the cap (dashboard.port lives outside them)."""
+    code = osp.join(KIT_DIR, 'skills', 'bossy')
+    try:
+        from bossy.lib.dash_live import runs_sources
+        runs = runs_sources()
+    except Exception:
+        runs = []
+    dw = DirWatch([osp.join(report_dir(), 'supervise-data'), code, *runs])
+    try:
+        while not getattr(srv, 'done', False):
+            hit = dw.wait(cap)
+            if 0 in hit or not hit:
+                time.sleep(0.3 if hit else 0)   # a gather writes several files: one event for all
+                publish()
+            if any(i >= 2 for i in hit):
+                _WAKE.set()
+            if (1 in hit or not hit) and (why := stale(srv)):
+                srv.restart = why
+                srv.shutdown()
+                return
+    finally:
+        dw.close()
 
 
 @route('POST', '/stop')
@@ -375,7 +527,7 @@ def server_lock():
 
 
 def serve(srv, state=True, collect=None, tick=60.0):
-    """Serve until stale(srv) says why (checked every tick seconds; srv.restart = why) or srv.shutdown(); the state file is written
+    """Serve until stale(srv) says why (checked on a code-folder event and every tick seconds; srv.restart = why) or srv.shutdown(); the state file is written
     at start, removed at the end; collect (default: state) runs the collector thread."""
     p = _state_file()
     if state:
@@ -388,23 +540,16 @@ def serve(srv, state=True, collect=None, tick=60.0):
             json.dump({'pid': os.getpid(), 'port': srv.server_port, 'started': kit_stamp(), 'key': srv.key}, fh)
         os.replace(p + '.tmp', p)
 
-    def watch():   # flow: runs for the server's life (owner 2026-12-03: always up); a stale reason or srv.done ends it
-        while not getattr(srv, 'done', False):
-            time.sleep(tick)
-            try:
-                srv.restart = stale(srv)
-            except Exception:
-                continue
-            if srv.restart:
-                srv.shutdown()
-                return
-    threading.Thread(target=watch, daemon=True).start()
+    threading.Thread(target=watcher, args=(srv, tick), daemon=True).start()
     if state if collect is None else collect:
         threading.Thread(target=collector, args=(srv,), daemon=True).start()
     try:
         srv.serve_forever(poll_interval=0.5)
     finally:
         srv.done = True
+        with _BUS:
+            _BUS.notify_all()   # open streams end
+        _WAKE.set()
         srv.server_close()
         if state and _state().get('pid') == os.getpid():
             try:

@@ -100,17 +100,22 @@ down (`Start-KitDashServer`, `kitbag.py serve ensure`); it restarts itself when 
 `dashboard.port` changes; by hand: `kitbag.py serve [status]`. Kit links use its URL.
 Access: peer 127.0.0.1, Host `127.0.0.1:<port>` or `localhost:<port>`, an Origin of that origin; a changing POST carries the
 page's signed edits doc (`kitbag_settings.py` check_edit_file). Routes: `GET /` (the shell), `GET /<file>` (under the report
-folder), `GET /health`, `GET /api/live`, `POST /api/settings`. State: `<runtime>/cache/dash-server.json`; no request log.
-- **Live** (owner 2026-12-03): the served page polls `GET /api/live` every `dashboard.refreshSeconds` (one at a time, tab
-  visible): each section file's version and gather time. A newer file swaps in place (folds, filters, scroll kept; never during
-  a dialog, edit row or typing). The header (updated, next) follows the poll's `sweep` (newest report, its `osNext`) even when a
-  swap waits. Chip: `live`; `stale` (server silent for 3 polls, or the report older than 2 x the longer of
-  `supervise.heartbeatMinutes` and the report's NEXT; tooltip: why); `new data` (a swap waits). Polls time out.
-- **Collector**: a server thread, only while a page polls, one gather at a time: sweep data older than `dashboard.collectSeconds`
-  -> `supervise -Collect -Brief` (no action; skipped under the memory floor), else `-Collect -Sections runs` every
+folder), `GET /health`, `GET /api/live`, `GET /events`, `POST /api/settings`. State: `<runtime>/cache/dash-server.json`; no request log.
+- **Live** (owner 2026-12-04, server-sent events): the served page holds `GET /events` open while its tab is visible: an event
+  with `/api/live`'s body (each section file's version and gather time) at once and on each change, a `ping` event every
+  `dashboard.keepAliveSeconds` (old name `dashboard.refreshSeconds`: `kitbag.py migrate` moves it). Change source: a folder
+  change event (Windows; elsewhere a check every 60 s) on `supervise-data/`, plus a 60-s check of the report. A newer file swaps in
+  place (folds, filters, scroll kept; never during a dialog, edit row or typing). The header (updated, next) follows the event's
+  `sweep` (newest report, its `osNext`) even when a swap waits. Chip: `live`; `stale` (no event for 3 pings, or the report older
+  than 2 x the longer of `supervise.heartbeatMinutes` and the report's NEXT; tooltip: why); `new data` (a swap waits).
+  `GET /api/live` stays for scripts. Each open tab holds 1 of the browser's 6 connections per host.
+- **Collector**: a server thread, only while a page is open, one gather at a time, woken by events: sweep data older than
+  `dashboard.collectSeconds` -> `supervise -Collect -Brief` (no action; skipped under the memory floor); a Runs source changed
+  (`lib/dash_live.py` runs_sources: board beats) or a page opened -> `-Collect -Sections runs`, at most once per
   `dashboard.sectionSeconds`; both learned (10x the p95 run time). A render builds only the sections asked for; ended runs' rows
   and step tables come from `<runtime>/cache/runs-rows.jsonl` (appended). The server computes no section value (lint
-  SERVE-SECTION). Server down: the page keeps its data, polls back off (x2, at most x10).
+  SERVE-SECTION). The server's code folder changing restarts it. Server down: the page keeps its data, reconnects (3 s, then
+  x2 back-off, at most x10).
 - **Add a route:** `kitbag_serve.py` (or a plugin via `plugin('serve')`): `@route('GET'|'POST', '/api/<name>')` on
   `def h(req, path, body)` returning `(code, content type, bytes | str | dict)`; a changing POST checks a signed doc as
   `_settings` does; a test in `tests/py/supervise/test_supervise_flags.py` "dashboard server".
