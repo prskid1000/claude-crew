@@ -1,7 +1,7 @@
 <p align="center"><img src="assets/claude-crew.svg" alt="claude-crew" width="330"></p>
 <p align="center"><b>A crew of AI agents that builds, tests, ships and watches your code, with one coordinator in charge.</b></p>
 <p align="center"><img src="assets/badges.svg"
-  alt="license MIT · agents: Claude Code · scripts: PowerShell 7, Python 3 · telemetry: none"></p>
+  alt="license MIT · agents: Claude Code · scripts: Python 3 · telemetry: none"></p>
 
 # claude-crew
 
@@ -18,18 +18,18 @@ while a person stays in charge of deploys.
   alt="The live dashboard: runs, agents, flags and machine load (sample data)" width="900"></p>
 
 ## Quick start
-1. Install git, PowerShell 7, Python 3.8+, Node 18+, Claude Code and `glab` or `gh`. Optional: your tracker's CLI, `gws`,
+1. Install git, Python 3.8+ (pytest, Playwright), Claude Code and `glab` or `gh`. Optional: your tracker's CLI, `gws`,
    the Android SDK.
 2. Clone the kit as the `.claude` folder of your workspace, then run setup. It adds git hooks, folders and empty local
    config files.
-   ```powershell
+   ```bash
    git clone https://github.com/prskid1000/claude-crew <workspace>/.claude
-   pwsh -File <workspace>/.claude/skills/bossy/bossy.ps1 setup -WriteLocal
+   python -X utf8 <workspace>/.claude/skills/bossy/bossy.py setup -WriteLocal
    ```
 3. Fill in `skills/crafty/kit.local.json` (repos, git host, tracker) and `skills/pokey/targets.local.json` (test logins: the
    only place for passwords). Phones: `swarm.config.json`.
 4. Run `npm install` in `skills/pokey`.
-5. Run `bossy.ps1 setup -Check`: it lists what is missing and how to fix it. A new machine or teammate: [SETUP.md](SETUP.md).
+5. Run `bossy.py setup -Check`: it lists what is missing and how to fix it. A new machine or teammate: [SETUP.md](SETUP.md).
 6. Open Claude Code in the workspace and ask, for example "fix task 123" or "test the deployed tasks".
 
 **What you will see:** the coordinator says who takes the request and starts it. A heartbeat checks the work every few
@@ -82,15 +82,15 @@ Their skills: `bossy` (coordinate), `crafty` (build), `envy` (local env), `phone
 | Test deployed tasks | `/testy` |
 | Deploy merged work | say `deploy <env>` |
 | Look back at the last run | `/tidy` |
-| See what runs now | the dashboard, or `bossy.ps1 status -Watch` |
-| Stop safely before a power off | `bossy.ps1 pause -All`, then `bossy.ps1 pause -Status` |
-| Go on after a pause or a crash | `bossy.ps1 resume -All` |
-| Check this machine's setup | `bossy.ps1 setup -Check` |
+| See what runs now | the dashboard, or `bossy.py status -Watch` |
+| Stop safely before a power off | `bossy.py pause -All`, then `bossy.py pause -Status` |
+| Go on after a pause or a crash | `bossy.py resume -All` |
+| Check this machine's setup | `bossy.py setup -Check` |
 | Change settings | the dashboard's Settings section (click a value), or `kitbag.py settings set <key> <value>` |
-| Clean up old files and branches | `bossy.ps1 cleanup -DryRun`, then without `-DryRun` |
+| Clean up old files and branches | `bossy.py cleanup -DryRun`, then without `-DryRun` |
 | See the whole kit as a map | `kitbag.py flow --html [out.html]` (default `.runtime/cache/kit-flow.html`) |
 
-Scripts live in `skills/<skill>/`. Run `.ps1` files with `pwsh -File` and `.py` files with `python -X utf8`.
+Scripts live in `skills/<skill>/`. Run them with `python -X utf8`.
 
 ## Settings
 Settings come in layers; a later layer wins:

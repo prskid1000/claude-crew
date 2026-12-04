@@ -1,0 +1,39 @@
+"""_kit.cli after the skeleton review: string annotations, Optional, comma lists, printed returns, ON_ERROR, *args-only verbs,
+former-shell flag names and the ' Usage:' suffix of a binding error.
+Usage: python -X utf8 -m pytest tests/py/core/test_kit_cli.py (through crafty.py gate). Exit codes: 0 pass · 1 a test failed."""
+from __future__ import annotations
+
+from typing import Literal, Optional
+
+from _kit import cli
+
+
+def verb_a(sub: Literal['join', 'show'] = '', *, count: Optional[int] = None, mrs: list | None = None, auto_fix: bool = False):
+    return [f'{sub}|{count!r}|{mrs!r}|{auto_fix}']
+
+
+def test_cli_string_annotations_optional_lists_and_print(capsys):
+    assert cli.run_verb('x.py', 'a', verb_a, ['JOIN', '-Count', '3', '-Mrs', 'a,b', 'c', '-AutoFix']) == 0
+    assert capsys.readouterr().out == "join|3|['a', 'b', 'c']|True\n"
+    assert cli.run_verb('x.py', 'a', verb_a, ['-Count', 'x']) == 2
+    assert "parameter 'Count'" in capsys.readouterr().err
+    assert cli.flag('auto_fix') == 'AutoFix' and cli.flag('run_') == 'Run'
+
+
+def test_cli_varargs_on_error_and_usage_line(capsys, monkeypatch):
+    def shells(*rest):
+        return ' '.join(rest)
+    assert cli.run_verb('x.py', 'shells', shells, ['-Any', 'thing']) == 0 and capsys.readouterr().out == '-Any thing\n'
+    seen = []
+    monkeypatch.setattr(cli, 'ON_ERROR', seen.append)
+
+    def boom():
+        raise RuntimeError('bad')
+    assert cli.run_verb('x.py', 'boom', boom, []) == 1 and isinstance(seen[0], RuntimeError)
+    assert 'boom FAILED: RuntimeError: bad' in capsys.readouterr().err
+
+    def need(sub: Literal['go', 'stop'], *, agent):
+        return 0
+    assert cli.run_verb('x.py', 'need', need, [], usage='x.py <verb>\n  need go|stop -Agent <a>  does it\n') == 2
+    err = capsys.readouterr().err
+    assert 'missing -Sub, -Agent. Verbs: go, stop. Usage: need go|stop -Agent <a>  does it' in err

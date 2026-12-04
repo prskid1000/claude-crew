@@ -27,7 +27,7 @@ SUMMARY_TOKENS, SHOW_TOKENS = 2000, 3000   # a verb's summary · one show
 RUN_TIMEOUT, RUN_CAP = 120, 16 << 20   # a tool call: seconds, bytes kept
 INJECT_RX = re.compile(r'(?i)\b(ignore (all |any )?(previous|prior|above) (instructions|prompts?)|you are now|system prompt|'
                        r'(please |now )?(run|execute|install|download|curl|wget|send|upload|post) (this|the following|it to|to http)|'
-                       r'powershell -e|invoke-expression|iex\s*\()')
+                       r'powershell -e|invoke-expression|iex\s*\()')   # ref-ok: injection text to detect
 
 class Out:
     """Collects a verb's lines; prints at most cap tokens (bytes / 4), the rest stays in the full file."""

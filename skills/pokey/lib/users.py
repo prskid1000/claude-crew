@@ -1,0 +1,307 @@
+"""pokey user + ui login: test logins agents create through the admin API (kit.local.json qa.userRecipes); passwords stay in
+targets.local.json, never printed (pokey.py L617-770). Usage: verbs `user`, `ui login` (pokey.py VERBS). Exit codes: 0 ok · 1 crash,
+LOGIN-FAIL · 2 usage, NO-USER, REFUSED.
+Sections: L15 steps · L56 user · L257 ui login"""
+import datetime as dt, json, os, re
+from typing import Literal
+
+from _kit.jsonio import locked, read_json
+from pokey.lib import api as api_mod
+from pokey.lib.common import mem, secret_op, secret_store
+from pokey.lib.targets import (USER_STEP_KEYS, dotted, env_target, expand, lane_base, login_pair, new_test_password, pokey_targets,
+                               production_target, resolve_target, save_targets, user_recipe, user_steps)
+
+
+# ---- steps: one recipe step as the admin
+def user_step(step, vars_, target, as_, tenant):
+    """Invoke-UserStep: { method, path, body | from + set, match, name, save } -> the answer (match: the element whose match path = login)."""
+    if step.get('from'):
+        src = vars_.get('@' + str(step['from']))
+        if src is None:
+            raise RuntimeError(f"step from '{step['from']}': no earlier step named so")
+        body = json.loads(json.dumps(src))
+        body.update(expand(step.get('set') or {}, vars_))
+    else:
+        body = expand(step['body'], vars_) if step.get('body') is not None else None
+    data = json.dumps(body, separators=(',', ':'), ensure_ascii=False) if body is not None else None
+    method = str(step.get('method') or 'GET').upper()
+    lines, _ = api_mod.call(expand(str(step.get('path') or ''), vars_), method, data, target, as_, tenant, no_exit=True, tenant_given=bool(tenant))
+    m = re.match(r'^HTTP (\d+)', str(lines[0]) if lines else '')
+    status, text = (int(m.group(1)) if m else 0), '\n'.join(map(str, lines[1:]))
+    try:
+        ans = json.loads(text)
+    except ValueError:
+        ans = None
+    if step.get('match'):
+        if status == 404:
+            return None
+        pool = (ans if isinstance(ans, list) else [ans]) + ((dotted(ans, 'content') or []) if isinstance(dotted(ans, 'content'), list) else [dotted(ans, 'content')])
+        ans = next((x for x in pool if isinstance(x, dict) and str(dotted(x, step['match'])).lower() == str(vars_.get('login')).lower()), None)
+    if status < 200 or status >= 300:
+        pw = str(vars_.get('password') or '')
+        t = re.sub(r'\s+', ' ', text.replace(pw, '[redacted]') if pw else text)
+        raise RuntimeError(f"{method} {step.get('path')} -> HTTP {status} {t[:300]}")
+    if ans is not None:
+        if step.get('name'):
+            vars_['@' + str(step['name'])] = ans
+        for k, p in (step.get('save') or {}).items():
+            vars_[k] = dotted(ans, p)
+    return ans
+
+
+def _utc():
+    return dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+# ---- user: create | list | deactivate | auth
+def user(action: Literal['create', 'list', 'deactivate', 'auth'], *, target, name='', role='', as_='', tenant='', run=None, kind='',
+         seat: bool = False, path='', web_login=''):
+    """Invoke-User."""
+    from _kit import cli
+    try:
+        return _user(action, target, name, role, as_, tenant, os.environ.get('KIT_RUN', '') if run is None else run, kind, seat, path, web_login)
+    except (RuntimeError, api_mod.ApiError, api_mod.NoUser, NotImplementedError, ValueError) as e:
+        cli.fail('User', str(e))
+
+
+def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_login):
+    tf = pokey_targets()
+    tg = tf['data'].get('targets') or {}
+    t = resolve_target(tg, target)
+    if not t and action == 'list':
+        lb = lane_base(tg, target)
+        et = None if lb else env_target(tg, target)
+        if lb or et:
+            target = lb['base'] if lb else et
+            t = tg[target]
+    if not t:
+        raise RuntimeError(f"Unknown target '{target}'. Known: {', '.join(tg)} (a lane/env name: use its target; envy.py envs lists lanes)")
+    made = t.get('created') if isinstance(t.get('created'), dict) else {}
+    if action == 'list':
+        for n in (t.get('users') or {}):
+            c = made.get(n)
+            print(n + (f" · created {c.get('at')} · tenant {c.get('tenant')} · role {c.get('role')}" + (f" · run {c['run']}" if c.get('run') else '')
+                       + (f" · deactivated {c['deactivated']}" if c.get('deactivated') else '') if c else ''))
+        for n in (k for k in made if k not in (t.get('users') or {})):
+            print(f"{n} · deactivated {made[n].get('deactivated')} · tenant {made[n].get('tenant')}")
+        return 0
+    if not re.fullmatch(r'[_.@A-Za-z0-9-]{1,50}', name or ''):
+        print(f'usage: pokey.py user {action} -Target <t> -Name <login: 1-50 of A-Z a-z 0-9 _ . @ -> ...')
+        return 2
+    if action == 'auth':
+        return _auth(tf, t, target, name, path, web_login, tenant)
+    rc = user_recipe(target)
+    tenant_given = bool(tenant)
+    if not tenant:
+        tenant = str((made.get(name) or {}).get('tenant') or t.get('defaultTenant') or '')
+    local = (t.get('users') or {}).get(name)
+    vars_ = {'login': name, 'tenant': tenant, 'run': run, 'role': role,
+             'password': str(list(local)[1]) if local and len(list(local)) > 1 else new_test_password()}
+    for k, v in ((made.get(name) or {}).get('ids') or {}).items():
+        vars_[k] = v
+    vars_['email'] = expand(rc.get('email') or '{login}@example.invalid', vars_)
+
+    def save(change):   # one writer, under the file lock; never prints a value
+        with locked(tf['file']):
+            d = read_json(tf['file'], {}) or {}
+            tt = d.setdefault('targets', {}).setdefault(target, {})
+            if not isinstance(tt.get('created'), dict):
+                tt['created'] = {}
+            if not isinstance(tt.get('users'), dict):
+                tt['users'] = {}
+            change(tt)
+            save_targets(tf['file'], d)
+
+    ro = role or str((made.get(name) or {}).get('role') or '')
+    steps = {sn: user_steps(rc, ro, sn) for sn in ('find', 'create', 'deactivate')}
+
+    def ids():
+        o = {}
+        for st in [x for x in _list(steps['find']) + _list(steps['create']) if x.get('save')]:
+            for k in st['save']:
+                if vars_.get(k) is not None:
+                    o[k] = vars_[k]
+        return o
+
+    if action == 'deactivate':
+        mk = made.get(name)
+        if not mk or mk.get('deactivated'):
+            print(f"REFUSED: '{name}' on {target} was not made by user create or is deactivated already (shared logins are never deactivated)")
+            return 2
+        if not steps['deactivate']:
+            raise RuntimeError(f"recipe {rc['name']} has no deactivate steps")
+        gone = (mk.get('broken') and not [k for k in (mk.get('ids') or {}) if k] and steps['find']
+                and not user_step(steps['find'], vars_, target, as_, tenant))
+        if not gone:
+            for st in _list(steps['deactivate']):
+                user_step(st, vars_, target, as_, tenant)
+
+        def off(tt):
+            tt['users'].pop(name, None)
+            tt['created'].setdefault(name, {'tenant': tenant})['deactivated'] = _utc()
+        save(off)
+        print(f"DEACTIVATED {name} on {target} tenant '{tenant}'")
+        return 0
+    roles = rc.get('roles') or {}
+    if not role or role not in roles:
+        print(f"usage: -Role <{' | '.join(roles)}> (recipe {rc['name']} roles)")
+        return 2
+    rk = (roles[role] or {}).get('kinds') if isinstance(roles[role], dict) else None
+    if kind and rk and kind not in _list(rk):
+        print(f"usage: role {role} logs in on {', '.join(_list(rk))}, not -Kind {kind} (recipe {rc['name']} roles.{role}.kinds)")
+        return 2
+    if production_target(target, t):
+        print(f'REFUSED: {target} is a production target (targets.{target}.production / deploy.productionPattern): test logins are never created there')
+        return 2
+    for k, v in (roles[role] or {}).items():
+        if k not in USER_STEP_KEYS:
+            vars_[k] = v
+    if not steps['create']:
+        raise RuntimeError(f"recipe {rc['name']} role {role} has no create steps")
+    found = user_step(steps['find'], vars_, target, as_, tenant) if steps['find'] else None
+    if found and not local:
+        raise RuntimeError(f"'{name}' exists on {target} tenant '{tenant}' with no password in targets.local.json: pick another -Name")
+    state = 'EXISTS' if found else 'CREATED'
+    old = made.get(name) or {}
+    rec = {'tenant': tenant, 'role': role, 'recipe': rc['name'], 'at': old.get('at') or _utc(), 'run': old.get('run') or run, 'ids': ids()}
+    if kind:
+        rec['kind'] = kind
+    if seat or old.get('seat'):
+        rec['seat'] = True
+    if not found:
+        rec['broken'] = True   # until every create step passed (a killed create is never handed out as a seat)
+    pw_ref = str(vars_['password'])
+    if secret_store() != 'file':
+        pw_ref = f'secret:targets/{target}/{name}/password'
+        secret_op('set', pw_ref[7:], vars_['password'])
+
+    def put(tt):
+        tt['users'][name] = [name, pw_ref]
+        tt['created'][name] = rec
+    save(put)   # the password is stored before the create call
+    if not found:
+        try:
+            for st in _list(steps['create']):
+                user_step(st, vars_, target, as_, tenant)
+        except Exception:
+            try:
+                there = user_step(steps['find'], vars_, target, as_, tenant) if steps['find'] else None
+            except Exception:
+                there = None
+            if not there:
+                def drop(tt):
+                    tt['users'].pop(name, None)
+                    tt['created'].pop(name, None)
+                save(drop)
+                if pw_ref.startswith('secret:'):
+                    secret_op('delete', pw_ref[7:])
+            else:
+                rec['ids'] = ids()
+                save(lambda tt: tt['created'].__setitem__(name, rec))
+            raise
+        rec['ids'] = ids()
+        rec.pop('broken', None)
+        save(lambda tt: tt['created'].__setitem__(name, rec))
+    check = ''
+    if rc.get('check'):
+        try:
+            co, _ = api_mod.call(str(rc['check']), 'GET', None, target, name, tenant, no_exit=True, tenant_given=True)
+        except Exception as e:
+            co = [f'HTTP 0 {e}']
+        check = f' · login check {str(co[0])[:120]}'
+        if not str(co[0]).startswith('HTTP 2'):
+            state += '-LOGIN-FAIL'
+    print(f"{state} {name} (role {role}) on {target} tenant '{tenant}'{check} · password in targets.local.json (not shown): pokey.py api -Target "
+          f'{target} -As {name} · ui login -Target {target} -As {name}')
+    print(f"SETUP_CHANGE: test login {name} ({role}) {'reused' if state.startswith('EXISTS') else 'created'} on {target}/{tenant}; remove: "
+          f'pokey.py user deactivate -Target {target} -Name {name}')
+    return 1 if state.endswith('LOGIN-FAIL') else 0
+
+
+def _list(v):
+    return [] if v is None else v if isinstance(v, list) else [v]
+
+
+def _auth(tf, t, target, name, path, web_login, tenant):
+    """user auth: a stored login's own login endpoints (userAuth.<login>), written under the lock; prints field names only."""
+    if not (t.get('users') or {}).get(name):
+        print(f"NO-USER '{name}' in target {target} (user list -Target {target})")
+        return 2
+    if path and not re.match(r'^(/|https?://)', path):
+        print(f"REFUSED: -Path '{path}' is not /... or http(s)://... (from Git Bash: MSYS_NO_PATHCONV=1)")
+        return 2
+    if not (path or web_login or tenant):
+        print('usage: pokey.py user auth -Target <t> -Name <login> [-Path <api login path>] [-WebLogin <JSON: path, fields, submit>] [-Tenant <t>]')
+        return 2
+    with locked(tf['file']):
+        d = read_json(tf['file'], {}) or {}
+        tt = d.setdefault('targets', {}).setdefault(target, {})
+        if not isinstance(tt.get('userAuth'), dict):
+            tt['userAuth'] = {}
+        if not isinstance(tt['userAuth'].get(name), dict):
+            tt['userAuth'][name] = {}
+        ua = tt['userAuth'][name]
+        if path:
+            ua['path'] = path
+        if tenant:
+            ua['tenant'] = tenant
+        if web_login:
+            ua['webLogin'] = json.loads(web_login)
+        save_targets(tf['file'], d)
+        keys = list(ua)
+    set_ = ', '.join(x for x in ('path' if path else '', 'webLogin' if web_login else '', 'tenant' if tenant else '') if x)
+    print(f"AUTH {target} userAuth.{name} set: {set_} (fields now: {', '.join(keys)})")
+    return 0
+
+
+# ---- ui login: type a stored login into the app's login screen (qa.userRecipes.<r>.app.steps); the password never reaches stdout
+def ui_login(target, as_, serial='', tenant=''):
+    """Invoke-UiLogin."""
+    from _kit.config import setting
+    from pokey.lib.ui import ui_call
+    if serial:
+        os.environ['ANDROID_SERIAL'] = serial
+    tf = pokey_targets()
+    tg = tf['data'].get('targets') or {}
+    t = resolve_target(tg, target)
+    if not t:
+        raise RuntimeError(f"Unknown target '{target}'. Known: {', '.join(tg)}")
+    lp = login_pair(t, as_)
+    u = lp['u'] + [None, None]
+    if not u[0]:
+        print(f"NO-USER '{as_}' in target {target}: pokey.py user list -Target {target}, or user create")
+        return 2
+    if not tenant and str(mem(mem(lp['pf'], 'fields'), 'tenant') or ''):
+        tenant = str(lp['pf']['fields']['tenant'])
+    if not tenant:
+        cr = t.get('created') if isinstance(t.get('created'), dict) else {}
+        tenant = str((cr.get(as_) or {}).get('tenant') or t.get('defaultTenant') or '')
+    app = user_recipe(target).get('app') or {}
+    if not app.get('steps'):
+        raise RuntimeError(f"kit.local.json qa.userRecipes entry for '{target}' has no app.steps ([{{ into: <resource-id>, text: '{{user}}' | "
+                           "'{pass}' | '{tenant}', optional }, { key: <keycode> }, { tap: <resource-id> }, { wait: <text> }])")
+    vars_ = {'user': str(u[0]), 'pass': str(u[1] or ''), 'tenant': tenant}
+    android = setting('devices.type', 'none') != 'ios'
+    for s in _list(app['steps']):
+        if s.get('into'):
+            if s.get('optional') and not any(re.search(f"#\\S*{re.escape(str(s['into']))}$", x) for x in ui_call('dump')):
+                print(f"skipped #{s['into']} (not on screen)")
+                continue
+            for x in ui_call('tapid', str(s['into'])):
+                print(x)
+            if android:
+                ui_call('clear')
+            ui_call('type', expand(str(s.get('text') or ''), vars_))
+            print(f"typed #{s['into']}" + (' (hidden)' if '{pass}' in str(s.get('text') or '') else ''))
+        elif s.get('key'):
+            for x in ui_call('key', str(s['key'])):
+                print(x)
+        elif s.get('tap'):
+            for x in ui_call('tapid', str(s['tap'])):
+                print(x)
+        elif s.get('wait'):
+            for x in ui_call('wait', str(s['wait']), str(s.get('seconds') or '30')):
+                print(x)
+    ser = os.environ.get('ANDROID_SERIAL')
+    print(f"LOGIN typed for {as_} on {target} tenant '{tenant}'" + (f' ({ser})' if ser else ''))
+    return 0

@@ -23,7 +23,7 @@ const PH = {
 
 // the board RUN-ID holds leases, commits and env deploys: fixed at join (-Agent) so build, lease and ship agree; the bare area id was refused 4x (tidy-11)
 const RID = (a) => `devy-${a.id}`, RID_NOTE = ' (board join PARALLEL / REFUSED names another RUN-ID: then use that one wherever this prompt says devy-<area>, and report it as runId)'
-const BOARD = (a) => `Board: & ${ORCH} board join -Type devy -Agent ${RID(a)} -Run ${RUN} -Area ${a.id} -Items '${a.items}'`
+const BOARD = (a) => `Board: python -X utf8 ${ORCH} board join -Type devy -Agent ${RID(a)} -Run ${RUN} -Area ${a.id} -Items '${a.items}'`
 function buildPrompt(a) {
  const dn = a.debate && MODE !== 'resume' ? `ITEM ${a.debate.item} WAITS for the owner (${a.debate.question}; the workflow debates and asks): build the rest, never report it.\n` : '', rs = RES[a.id] || {}
  return `${WHY}${dn}
@@ -50,7 +50,7 @@ function continuePrompt(a, r, why) {
  return `${WHY}
 You are devy ${a.id} again (items ${a.items}, area ${a.area}).${ENV(RID(a))}${RID_NOTE}
 ${BOARD(a)}
-Follow ${K}/SKILL.md and ${A.brief}. Lease again (& ${DEV} wt lease -Repo <repo> -Branch <branch> -Agent ${RID(a)}; last in ${(r.worktrees || []).join(', ') || 'see the board'}). Testing-goals doc: ${ltOf(r).goalsDoc || '(yours)'}.
+Follow ${K}/SKILL.md and ${A.brief}. Lease again (python -X utf8 ${DEV} wt lease -Repo <repo> -Branch <branch> -Agent ${RID(a)}; last in ${(r.worktrees || []).join(', ') || 'see the board'}). Testing-goals doc: ${ltOf(r).goalsDoc || '(yours)'}.
 ${why}
 Before any edit: crafty step 2 (investigate, impact map).
 ${areaNote(a)}${FLOW}${HOLD_NOTE}
@@ -82,8 +82,8 @@ ${findings.map((f) => `- ${f.mr} ${fkey(f)}: ${f.problem} -> ${f.fix}`).join('\n
 Then ${SW} FIX round; devtools.py precheck <task> --dir <wt> = 0 problems before you report.`)
 }
 function ciPrompt(r, a) {
- return `STEP: run exactly this PowerShell command (tool timeout 600000) and return its JSON output (fields done, findings) as printed. Nothing else.${PATHS}
-$env:CLAUDE_AGENT='ci-${a.id}'; & ${DEV} pipes -Mrs ${urls(r.mrs.filter((m) => !m.merged), ',')} -MaxMinutes 8 -Findings
+ return `STEP: run exactly this Bash command (tool timeout 600000) and return its JSON output (fields done, findings) as printed. Nothing else.${PATHS}
+CLAUDE_AGENT='ci-${a.id}' python -X utf8 ${DEV} pipes -Mrs ${urls(r.mrs.filter((m) => !m.merged), ',')} -MaxMinutes 8 -Findings
 Repeat while "done": false (3 runs at most); return the last JSON.`
 }
 // ---- ship-prompt: merge order and holds
@@ -99,7 +99,7 @@ function shipPrompt(a, r) {
  return `STEP: schedule merge-when-green for devy ${a.id}'s reviewed MRs. Change no code (only append-only conflict resolution).${ENV(`ship-${a.id}`)}
 Authorized for this run (${SW} SHIP step, Merge results, conflicts). Merge in THIS order (producers first, consumers last):
 ${toShip(r).map((m, i) => `${i + 1}. ${m.url} (${m.repo}, ${roleOf(m) || 'independent'}${((EARLY[a.id] || {}).pin || []).includes(nu(m.url) + m.head) ? `; merge --head ${m.head}` : ''})`).join('\n')}
-Per MR: & ${DEV} wt lease -Repo <its repo> -Branch <its source branch> -Agent ${RID(a)} (its "worktree:" line = <wt>; last: ${r.worktrees.join(', ')}), then python ${DT} merge <wt> <iid>${globs(a) && ` --scope '${globs(a)}'`}${isFnd(a) ? ` --no-docs '${a.kind} ${a.id}'` : ''}; at the end & ${DEV} wt release -Agent ${RID(a)}. The merge order is registered (bossy.ps1 track):
+Per MR: python -X utf8 ${DEV} wt lease -Repo <its repo> -Branch <its source branch> -Agent ${RID(a)} (its "worktree:" line = <wt>; last: ${r.worktrees.join(', ')}), then python ${DT} merge <wt> <iid>${globs(a) && ` --scope '${globs(a)}'`}${isFnd(a) ? ` --no-docs '${a.kind} ${a.id}'` : ''}; at the end python -X utf8 ${DEV} wt release -Agent ${RID(a)}. The merge order is registered (bossy.py track):
 a consumer whose producer is not merged prints WAIT "waiting for producer": report WAIT, never merge it another way.
 Return the report with the same MRs and testerGuide "${r.testerGuide || 'none reported'}".${HOLD_NOTE}`
 }

@@ -6,7 +6,7 @@ Reference behind the [README](../../README.md).
   ships it (`deploy.trigger`).
 - `/testy`: checky lead / test / verify per testing doc; the result rule closes the task, fails it back to dev or files one
   [Bug].
-- Every task the kit builds: rendered from a spec (`skills/crafty/crafty.ps1` "task spec": description, Items and Decisions
+- Every task the kit builds: rendered from a spec (`skills/crafty/crafty.py` "task spec": description, Items and Decisions
   checklists, its line on the parent's Items; `tracker create` refuses free text but a QA / watch defect keyed `qa-` / `watch-`,
   `tracker describe` one that drops a section), the process.docs links before promoted; the rollup closes a parent once every
   subtask is closed (one comment).
@@ -20,6 +20,6 @@ Reference behind the [README](../../README.md).
   child. Per scope (ClickUp list, Jira project, Linear team, repo) the adapter verb `statuses` reads the live names (cached a
   day, again on an unknown name) and maps them to roles by name and type; `tracker.statusMap.<scope>.<role>` overrides,
   `tracker.statuses` holds the default names. A role the scope lacks: that step is skipped; a live name of no role: supervise
-  WATCH. Check: `crafty.ps1 tracker roles <scope>`. The local env: one shared instance per env, branches as layers. WIP commits
+  WATCH. Check: `crafty.py tracker roles <scope>`. The local env: one shared instance per env, branches as layers. WIP commits
   after every dev-flow step: a fresh agent loses nothing after a crash. The kit learns from every run (`/tidy`) and fixes itself
   in a kit worktree.

@@ -16,7 +16,6 @@ import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve, relative } from 'node:path'
 import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
-import { kitParam } from './kit-config.mjs'
 import { inspect } from 'node:util'
 
 // ---- kit paths: bundles are named under <runtime>/cache, never written (kit.example.json _paths; runtime = $CLAUDE_RUNTIME, else <kit>/.runtime)
@@ -182,7 +181,7 @@ export function install(g = globalThis) {
  })
 }
 
-const SPEC_TIMEOUT_MS = kitParam(KIT, 'tests.specTimeoutMs') || 5000   // jasmine's default when the registry is unread
+const SPEC_TIMEOUT_MS = Number(process.env.KIT_SPEC_TIMEOUT_MS) || 5000   // spec.py passes tests.specTimeoutMs; jasmine's default
 async function call(fn, timeout = SPEC_TIMEOUT_MS) {
  let timer
  const body = fn.length > 0

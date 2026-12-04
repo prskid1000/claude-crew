@@ -1,4 +1,4 @@
-# Usage: dot-sourced by lib.ps1 from adapters/. Exit codes: none here (its verbs exit through lib.ps1).
+# Usage: loaded by devtools.py from adapters/. Exit codes: none here (its verbs exit through devtools.py).
 """Report adapter notion: reports.type notion = a child page of reports.parent via REST (env NOTION_TOKEN; a database parent: a
 row, tags as its Tags multi-select; HTTP 429 retried once): heading, paragraph,
 bulleted, table and code blocks, 100 per call; evidence = files uploaded to one child page. Readers = the parent page's sharing.

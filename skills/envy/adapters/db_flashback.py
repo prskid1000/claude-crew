@@ -1,4 +1,4 @@
-"""db_flashback.py (run by envy.ps1): MySQL / MariaDB layered restore for envy.ps1 marks (a mark = a binlog position).
+"""db_flashback.py (run by envy.py): MySQL / MariaDB layered restore for envy.py marks (a mark = a binlog position).
   plan|apply --from <file>:<pos> [--to <file>:<pos>] --schemas a,b [--skip <f>:<p>~<f>:<p>,..] [--exclude s.t,..] [--batch 1000]
       [--out <file.sql>]: row flashback: the row events after --from inverted newest first across all tables (WRITE -> DELETE,
       DELETE -> REPLACE of the before image, UPDATE -> the before image), whole transactions per batch; a statement group on a
@@ -76,7 +76,7 @@ class Db:
     def __init__(s, a): s.a = a
     def base(s, exe): return [exe, '-h', s.a.host, '-P', str(s.a.port), '-u', s.a.user]
     def rows(s, sql):
-        """read-only statements; --unbuffered: under CPU load the client lost its buffered output at exit (db-engines.ps1); the end marker tells 0 rows from lost ones"""
+        """read-only statements; --unbuffered: under CPU load the client lost its buffered output at exit (lib/db_engines.py); the end marker tells 0 rows from lost ones"""
         for _ in range(3):
             r = subprocess.run(s.base(s.a.mysql) + ['--default-character-set=utf8mb4', '-N', '-B', '--unbuffered'], input=f"{sql.rstrip().rstrip(';')};\nSELECT '{ROWS_END}';\n".encode(), capture_output=True, timeout=600)   # stdin: no command-line cap
             if r.returncode: raise RuntimeError(f'mysql: {r.stderr.decode(errors="replace").strip()[-300:]}')
@@ -511,7 +511,7 @@ def cascade_gaps(rows, m, ddl):
                 if tuple(str(b.get(c)) for c in f['pc']) in gone.get(f"{f['child']}.{f['name']}", set()): continue
                 op = 'd' if r['op'] == 'delete' else 'u'
                 if guard_on(t, op, r['at'], m, ddl) and t not in failed.get(r.get('g'), set()): continue
-                why = 'its cascade guard journal insert failed' if t in failed.get(r.get('g'), set()) else 'no cascade guard then (envy.ps1 doctor installs it)'
+                why = 'its cascade guard journal insert failed' if t in failed.get(r.get('g'), set()) else 'no cascade guard then (envy.py doctor installs it)'
                 out.setdefault(f['child'], f"{t} rows {'deleted' if op == 'd' else 're-keyed'} at {r['at']} with ON {'DELETE' if op == 'd' else 'UPDATE'} {rule} children here: the cascaded rows are not in the binlog ({why})")
     return out
 
@@ -556,7 +556,7 @@ def journal_map(db):
 
 def flashback(a, db, schemas, frm, to, skips):
     m = meta(db, schemas)
-    fb = {}   # table -> why: left out of the flashback, seed restores it (envy.ps1)
+    fb = {}   # table -> why: left out of the flashback, seed restores it (envy.py)
     for t in [x for x in (a.exclude or '').split(',') if x]: fb[t] = 'left out by the restore plan'
     with tempfile.TemporaryDirectory(prefix='flashback-') as tmp:
         sp = os.path.join(tmp, 'rows.jsonl')

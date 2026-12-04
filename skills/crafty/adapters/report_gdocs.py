@@ -1,4 +1,4 @@
-# Usage: dot-sourced by lib.ps1 from adapters/. Exit codes: none here (its verbs exit through lib.ps1).
+# Usage: loaded by devtools.py from adapters/. Exit codes: none here (its verbs exit through devtools.py).
 """Report adapter gdocs: reports.type gdocs = a Google Doc through the gws CLI (Markdown converted to HTML first), shared per
 reports.share (anyone (default) | domain:<domain> | none); evidence = a Drive folder (reports.driveParent / driveParent), one
 image src per file. Loaded by devtools.py from skills/crafty/adapters/."""

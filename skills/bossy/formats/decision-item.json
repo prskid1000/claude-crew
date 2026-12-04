@@ -1,6 +1,6 @@
 {
  "kind": "decision-item",
- "doc": "One item of a task's Decisions checklist (templates.md decisions). Writer: lib.ps1 Format-KitDecisionItems (decide publish, tracker create -Spec); the state and its words come from the decision record.",
+ "doc": "One item of a task's Decisions checklist (templates.md decisions). Writer: _kit.decisions.decision_items (decide publish, tracker create -Spec); the state and its words come from the decision record.",
  "join": "",
  "fields": {
   "state": { "type": "enum", "enum": ["open", "answered", "superseded", "plan"], "required": true },

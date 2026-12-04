@@ -24,7 +24,7 @@
   { "id": "ver", "type": "text", "glue": "", "needs": "specIds && ver", "text": " (v{{ver}})" }
  ],
  "destinations": ["mr-body"],
- "input": { "via": "devtools.py mr <wt> --spec {file} (title + body) · crafty.ps1 wt commit -Dir <wt> -Spec {file} (commit)",
+ "input": { "via": "devtools.py mr <wt> --spec {file} (title + body) · crafty.py wt commit -Dir <wt> -Spec {file} (commit)",
   "fields": {
    "task": {"type": "string", "required": true},
    "type": {"type": "enum", "enum": ["feat", "fix", "refactor", "perf", "test", "docs", "build", "ci", "chore", "revert", "style"], "required": true},

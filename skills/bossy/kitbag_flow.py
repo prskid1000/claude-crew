@@ -8,8 +8,8 @@
   python -X utf8 skills/bossy/kitbag.py lint ...   # adds FLOW-* problems (never draws the page)
 
 kitbag.py loads it and shares its own names (read, load, graph, lint, kit_path).
-Sections: L22 rules · L94 parts · L179 control · L352 parse · L654 link · L895 cycles · L971 pack · L1108 page · L1579 command ·
-  L1580 impact · L1688 receipt
+Sections: L22 rules · L94 parts · L179 control · L352 parse · L664 link · L909 cycles · L985 pack · L1122 page · L1593 command ·
+  L1594 impact · L1702 receipt
 Exit codes: 0 ok · 2 usage error.
 """
 import hashlib, json, os, re, subprocess, sys, time
@@ -28,9 +28,9 @@ try:   # the cache key adds this file's own hash: a parser edit drops stale pars
         PARSER_KEY = f'{VER}:{hashlib.sha1(_src.read()).hexdigest()[:12]}'
 except (OSError, NameError):
     PARSER_KEY = str(VER)
-CODE = ('.ps1', '.psm1', '.py', '.js', '.mjs', '.sh')
+CODE = ('.py', '.js', '.sh')
 STR = re.compile(r"'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"")
-PS_STR = re.compile(r"'(?:[^'\n]|'')*'|\"(?:[^\"`\n]|`.)*\"")   # PowerShell: '\' is a whole string ('' escapes a quote, ` in "...")
+PS_STR = re.compile(r"'(?:[^'\n]|'')*'|\"(?:[^\"`\n]|`.)*\"")   # the old shell's strings ('' escapes a quote, ` in "..."); lang 'ps1' is no longer mapped
 FN = {'ps1': re.compile(r'^\s*function\s+([\w-]+)'),
  'js': re.compile(r'^\s*(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)|const\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>)')}
 GIT_VERBS = set('add am apply bisect branch checkout cherry-pick clean clone commit config diff fetch for-each-ref init log ls-files '
@@ -51,12 +51,12 @@ def tools_rx():
 TOOLS = tools_rx()
 PARSER_KEY += ':' + hashlib.sha1(TOOLS.pattern.encode()).hexdigest()[:8]   # a vocab edit re-parses too
 CMD = re.compile(r'\b([\w-]+\.(?:ps1|py|mjs))[\'"`]?[ \t]+([a-z_][\w-]*)(?:[ \t]+([a-z][\w-]*))?')
-ALIAS_CALL = re.compile(r'(?:\$KitCmd\.(\w+)|\$\{(\w+)\}|&\s*\$(\w+))[\'"`]?[ \t]+([a-z_][\w-]*)(?:[ \t]+([a-z][\w-]*))?')
+ALIAS_CALL = re.compile(r'(?:\$KitCmd\.(\w+)|\$\{(\w+)\}|(?:&|python3? -X utf8)\s*\$(\w+))[\'"`]?[ \t]+([a-z_][\w-]*)(?:[ \t]+([a-z][\w-]*))?')
 STATE = re.compile(r"(?:Get-KitPath\s+['\"]?|kit_path\(\s*['\"]|\brp\(\s*['\"]|kitPath\(\s*['\"])([\w-]+)")
 JSONF = re.compile(r'(?<![\w/.-])((?:[\w-]+\.)?(?:run|results|launch|contracts|report|tracking|board|seed|decisions?|leases?|state|'
     r'checks|verdicts?|plan|history|outbox|deploys?|signals|learning)\.jsonl?)\b')
 WRITE = re.compile(r'Set-Content|Out-File|Add-Content|WriteAll|AppendAll|Export-|New-Item|Move-Item|Copy-Item|Remove-Item|-Create\b|'
-    r'write_text|json\.dump|open\([^)]*[\'"][wa]|writeFileSync|appendFileSync|mkdirSync|\b(?:write|append|record|save|update)s?\b', re.I)
+    r'write_text|write_log|create=True|json\.dump|open\([^)]*[\'"][wa]|writeFileSync|appendFileSync|mkdirSync|\b(?:write|append|record|save|update)s?\b', re.I)
 # control flow: code on STRIPPED text (comments, strings blanked), docs on steps
 CODE_CF = [('parallel', r'\bparallel\(|Promise\.all(?:Settled)?\(|\bpipeline\(|-Parallel\b|Start-ThreadJob|Start-Job\b|ThreadPoolExecutor'),
   ('wait', r'\bStart-Sleep\b|\btime\.sleep\(|\bsetTimeout\(|\bWait-(?:Job|Process|Event)\b|\.wait\(|\bWaitForExit\('),
@@ -98,7 +98,7 @@ def short(s, n=44):
 
 def lang(f):
     e = osp.splitext(f)[1]
-    return {'.ps1': 'ps1', '.psm1': 'ps1', '.py': 'py', '.js': 'js', '.mjs': 'js', '.sh': 'sh', '.md': 'md', '.json': 'json'}.get(e, '')
+    return {'.py': 'py', '.js': 'js', '.sh': 'sh', '.md': 'md', '.json': 'json'}.get(e, '')
 
 class P:
     """One file's parse: parts [id, label, kind, line, desc] and refs (resolved later against every file)."""
@@ -410,6 +410,16 @@ def parse_code(p, f, text):
             cid = p.part(f'{f}#>{v}', f'{base} {v}', 'cmd', i + 1, l.strip())
             p.ref('impl', cid, fn, i + 1)
             impl.setdefault(fn, (cid, f'{base} {v}'))
+        # an entry's VERBS table entries 'verb': 'pkg.mod:fn' / verb='pkg.mod:fn' (bossy.py, crafty.py, ...): the verb runs fn
+        for q, kw, mod, fn in re.findall(r"(?:'([\w-]+)'\s*:\s*|\b([a-z_]\w*)=)'([\w.]+):([a-z_]\w*)'", l) if lg == 'py' else ():
+            v = q or kw
+            cid = p.part(f'{f}#>{v}', f'{base} {v}', 'cmd', i + 1, l.strip())
+            p.ref('impl', cid, f"skills/{mod.replace('.', '/')}.py:{fn}", i + 1)
+            impl.setdefault(fn, (cid, f'{base} {v}'))
+        if lg == 'py' and re.match(r"\s*VERBS\s*=\s*\{\s*\w+\s*:.*\bfor\s+\w+\s+in\s*\(", l):   # VERBS = {v: X for v in ('a', ...)}: verbs only
+            tup = '\n'.join(lines[i:i + 6])
+            for v in re.findall(r"'([\w-]+)'", tup[tup.index('in', tup.index('for')):tup.index(')')]):
+                p.part(f'{f}#>{v}', f'{base} {v}', 'cmd', i + 1, l.strip())
     # ps1 dispatch: each case of `switch ($__verb)` is a verb (`'v' {` or `{ $_ -in 'a', 'b' } {`); its function = the case's first Invoke-KitVerb
     for i, l in enumerate(lines):
         if lg != 'ps1' or not re.match(r'\s*switch\s*\(\s*\$__verb\s*\)\s*\{', l):
@@ -737,7 +747,7 @@ def link(k, parsed, problems):
             cmds[parts[0]][parts[1] if len(parts) > 1 else ''] = i
         elif n[2] in ('step', 'row'):
             steps[n[3]].setdefault(i.split('#', 1)[1].split('/')[-1], i)
-    kc = {m.group(1): m.group(2) for m in re.finditer(r'^\s*(\w+)\s*=\s*Join-Path \$KitConf\.Kit \'[^\']*?([\w-]+\.\w+)\'', k.texts.get('skills/crafty/lib.ps1', ''), re.M)}
+    kc = {}   # $KitConf script-path variables: none since the Python port (branch_target keeps its kc: lookups)
     skills = {s: f'skills/{s}/SKILL.md' for s in k.skills}
     agents = dict(k.agents)
     wfs = {'/' + w: f'{p}#/{w}' for w, p in k.workflows.items()}
@@ -745,11 +755,15 @@ def link(k, parsed, problems):
     states = {n[1] for n in N.values() if n[2] == 'state' and n[0].startswith('@state/')} | {'runtime'}
 
     def resolve_fn(name, f):
+        if ':' in name:   # 'skills/x/lib/y.py:fn' (an entry's VERBS table): that module's fn
+            mod, name = name.rsplit(':', 1)
+            hit = [x for x in fns.get(name, []) if x.startswith(mod + '#')]
+            if hit:
+                return hit[0]
         c = fns.get(name, [])
         same = [x for x in c if x.startswith(f + '#')]
-        lib = [x for x in c if x.startswith('skills/crafty/lib.ps1#')] if f.endswith('.ps1') else []
-        c = [x for x in c if lang(x.split('#')[0]) == lang(f) or (lang(f) == 'md' and lang(x.split('#')[0]) == 'ps1')]
-        return (same or lib or (c if len(c) == 1 else []) or [None])[0]
+        c = [x for x in c if lang(x.split('#')[0]) == lang(f) or (lang(f) == 'md' and lang(x.split('#')[0]) == 'py')]
+        return (same or (c if len(c) == 1 else []) or [None])[0]
 
     def resolve_cmd(base, verb, sub):
         base = kc.get(base[3:], base) if base.startswith('kc:') else base
@@ -894,10 +908,10 @@ def link(k, parsed, problems):
 
 # ---- cycles: named flows, hops, branch targets
 # the crew's named cycles: each hop (<= 4 edges) must exist; a missing hop is a GAP, never drawn
-NAMED = [('heartbeat', [('timer', r'(?i)^cron |every \d+ ?min'), ('cmd', r'bossy\.ps1 supervise$'), ('outcome|decision', r'^ACT\b'),
+NAMED = [('heartbeat', [('timer', r'(?i)^cron |every \d+ ?min'), ('cmd', r'bossy\.py supervise$'), ('outcome|decision', r'^ACT\b'),
       ('row', r'^E\d+'), ('timer', r'(?i)^cron |every \d+ ?min')]),
-  ('learn -> retro -> lessons', [('cmd', r'bossy\.ps1 learn$'), ('state', r'^signals$'), ('slash', r'^/tidy$'),
-          ('file', r'^LESSONS\.md$'), ('step', r'^0\. .*learn'), ('cmd', r'bossy\.ps1 learn$')]),
+  ('learn -> retro -> lessons', [('cmd', r'bossy\.py learn$'), ('state', r'^signals$'), ('slash', r'^/tidy$'),
+          ('file', r'^LESSONS\.md$'), ('step', r'^0\. .*learn'), ('cmd', r'bossy\.py learn$')]),
   ('failedTesting -> dev -> deploy -> QA', [('outcome', r'^failedTesting$'), ('slash', r'^/buildy$'), ('row', r'^E5\b'),   # merged work waits for `deploy <env>`
             ('slash', r'^/testy$'), ('outcome', r'^failedTesting$')])]
 
@@ -951,7 +965,7 @@ def branch_target(text, f, cmds, kc, N, steps=None, skills=None, wfs=None):
         if t:
             return t
     for m in ALIAS_CALL.finditer(text):
-        base = kc.get(m.group(1) or '', '') or {'ORCH': 'bossy.ps1', 'DEV': 'crafty.ps1', 'DT': 'devtools.py'}.get(m.group(2) or m.group(3) or '', '')
+        base = kc.get(m.group(1) or '', '') or {'ORCH': 'bossy.py', 'DEV': 'crafty.py', 'DT': 'devtools.py'}.get(m.group(2) or m.group(3) or '', '')
         c = cmds.get(base, {})
         t = c.get(f'{m.group(4)} {m.group(5) or ""}'.strip()) or c.get(m.group(4))
         if t:
@@ -1621,10 +1635,10 @@ def impact(data, q, depth=2, texts=None):
     # an area that names the file (a file query) or the part (a name query) tests it; a part's file named everywhere is no evidence
     code = area_texts(texts or {})
     for f, t in (texts or {}).items():
-        t = code.get(m.group(1), t) if (m := AREA_RX.match(f)) else t
+        t = code.get(area_of(f), t) if AREA_RX.match(f) else t
         if TESTF.search(f) and (any(file_rx(s, files).search(t) for s in sfiles if s != f) if how == 'file' else any(part_hit(nodes[n], t) for n in seeds)):
             tfiles = sorted(set(tfiles) | {f})
-    areas = sorted({m.group(1) for m in (re.match(r'tests/(.+)\.tests\.ps1$', f) for f in tfiles) if m})
+    areas = sorted({area_of(f) for f in tfiles if AREA_RX.match(f)})
     broken = [it for it in data['issues'] + data.get('deliberate', []) if it.get('node') in touched or q.lower() in str(it.get('text', '')).lower()]
     entry = ('event', 'slash', 'human', 'timer', 'row', 'cmd', 'file', 'config', 'state', 'ext', 'outcome')
     orphan = [desc(n) for n in seeds if not inn[n] and nodes[n][1] not in entry and how != 'file']
@@ -1636,7 +1650,7 @@ def impact(data, q, depth=2, texts=None):
 
 def print_impact(r, cap=40):
     if not r['seeds']:
-        print(f"impact {r['query']}: no node matches (a file path or name, a function, a command such as 'bossy.ps1 supervise', a config key, a hook or an event)")
+        print(f"impact {r['query']}: no node matches (a file path or name, a function, a command such as 'bossy.py supervise', a config key, a hook or an event)")
         return 1
     print(f"impact {r['query']}: {len(r['seeds'])} node(s) by {r['matched']} in {', '.join(r['files'][:6]) or '(pseudo)'}{' ...' if len(r['files']) > 6 else ''}; depth {r['depth']}")
     for title, rows in (('upstream (what triggers, calls or reads it)', r['upstream']), ('downstream (what it calls, writes or affects)', r['downstream'])):
@@ -1645,10 +1659,10 @@ def print_impact(r, cap=40):
             print(f"  {x['depth']} {x['kind']} {x['label']} ({x['file']}:{x['line']}) {x['edge']} · via {x['via']}")
         if len(rows) > cap:
             print(f'  + {len(rows) - cap} more (--json lists all)')
-    print(f"tests: {len(r['tests'])} file(s){': pwsh -NoProfile -File tests/kit-tests.ps1 -Area ' + ','.join(r['areas']) if r['areas'] else ''}")
+    print(f"tests: {len(r['tests'])} file(s){': python -X utf8 tests/kit_tests.py --area ' + ','.join(r['areas']) if r['areas'] else ''}")
     for w in r.get('why', []):
         print(f'  {w}')
-    for x in [t for t in r['tests'] if not re.match(r'tests/.+\.tests\.ps1$', t)][:8]:
+    for x in [t for t in r['tests'] if not AREA_RX.match(t)][:8]:
         print(f'  {x}')
     for title, rows, fmt in (('broken chains', r['broken'], lambda x: f"{x['code']} {x['text']}"),
                              ('unreachable (nothing triggers it)', r['unreachable'], lambda x: f"{x['kind']} {x['label']} ({x['file']}:{x['line']})"),
@@ -1717,7 +1731,7 @@ def write_receipt(kit, query, file_areas, downstream, gap=None):
 
 def cmd_impact_diff(kit, flags):
     """--impact-diff [--base <ref>] [--json]: every file changed since the merge-base (+ untracked), one receipt, its picked areas
-    (pick_areas; tests/kit-tests.ps1 with no -Area runs them)."""
+    (pick_areas; tests/kit_tests.py with no -Area runs them)."""
     base = flags.get('--base') or 'origin/main'
     rc, mb, err = git(kit, 'merge-base', 'HEAD', base, timeout=20)
     mb, fb = mb.strip(), []
@@ -1753,7 +1767,7 @@ def cmd_impact_diff(kit, flags):
         print(json.dumps({'base': base, 'changed': len(changed), 'areas': areas, 'why': why, 'receipt': note, 'gap': gap}))
         return 0
     print(f"impact-diff: {len(changed)} file(s) since {base}; downstream {len(down)}; tests: "
-          + (f"pwsh -NoProfile -File tests/kit-tests.ps1 -Area {','.join(areas)}" if areas else 'no area'))
+          + (f"python -X utf8 tests/kit_tests.py --area {','.join(areas)}" if areas else 'no area'))
     for w in why:
         print(f'  {w}')
     print(note)
@@ -1763,15 +1777,26 @@ def is_doc(path):
     """A doc-only file (.md, kit.example.json): read by many parts, run by none."""
     return path.endswith('.md') or osp.basename(path) == 'kit.example.json'
 
-AREA_RX = re.compile(r'tests/(.+)\.tests\.ps1$')
+AREA_RX = re.compile(r'tests/py/[^/]+/test_(\w+)\.py$')   # an area = tests/py/<marker>/test_<name>.py, named <name> with _ as -
 _AREA_TEXTS = {}
 
 def area_texts(texts):
-    """{area: its test file's code}: the header comment dropped (every header's Usage line names tests/kit-tests.ps1, no use of it)."""
+    """{area: its test file's code}: the header comment dropped (every header's Usage line names tests/kit_tests.py, no use of it)."""
     if _AREA_TEXTS.get('of') is not texts:   # one cache per texts dict (held, so its id is never reused)
-        _AREA_TEXTS.update({'of': texts, 'code': {a.group(1): re.sub(r'\A(?:#Requires[^\n]*\n)?\s*<#.*?#>', '', t, count=1, flags=re.S)
-                                                  for f, t in texts.items() if (a := AREA_RX.match(f))}})
+        _AREA_TEXTS.update({'of': texts, 'code': {area_of(f): re.sub(r'\A\s*("""|\'\'\').*?\1', '', t, count=1, flags=re.S)
+                                                  for f, t in texts.items() if AREA_RX.match(f)},
+                            'path': {area_of(f): f for f in texts if AREA_RX.match(f)}})
     return _AREA_TEXTS['code']
+
+def area_of(path):
+    """The area of a test file (test_local_env_2.py -> local-env-2), else None."""
+    m = AREA_RX.match(path)
+    return m.group(1).replace('_', '-') if m else None
+
+def area_path(texts, a):
+    """The test file of area a ('' when none)."""
+    area_texts(texts)
+    return _AREA_TEXTS['path'].get(a, '')
 
 def file_rx(path, files):
     """How a test names a file: its basename, or dir/basename when another kit file shares the basename (SKILL.md, reference.md)."""
@@ -1792,9 +1817,8 @@ def part_hit(nd, text):
 
 def named_areas(texts, path):
     """The test areas whose file names path (file_rx) or is it."""
-    m = AREA_RX.match(path)
     rx = file_rx(path, list(texts))
-    return sorted({m.group(1)} if m else set()) + sorted({a for a, t in area_texts(texts).items() if f'tests/{a}.tests.ps1' != path and rx.search(t)})
+    return sorted({area_of(path)} if AREA_RX.match(path) else set()) + sorted({a for a, t in area_texts(texts).items() if area_path(texts, a) != path and rx.search(t)})
 
 def merge_base(kit, base='origin/main'):
     rc, mb, _ = git(kit, 'merge-base', 'HEAD', base, timeout=20)
@@ -1831,7 +1855,7 @@ def key_areas(kit, texts, path, mb, cap):
             hit = {(len(t), a) for a, t in area_texts(texts).items() if rxs and any(x.search(t) for x in rxs)}
             for f, t in texts.items():
                 if rxs and not TESTF.search(f) and not is_doc(f) and f != path and any(x.search(t) for x in rxs) and len(na := named_areas(texts, f)) <= cap:
-                    hit |= {(len(texts.get(f'tests/{a}.tests.ps1', '')), a) for a in na}
+                    hit |= {(len(texts.get(area_path(texts, a), '')), a) for a in na}
             if hit:
                 key = '.'.join(p)
                 break
@@ -1878,7 +1902,7 @@ def pick_areas(kit, data, texts, path, mb, r=None, stable=None, cover=True):
     if not is_doc(path) and (ptr := pointer_edit(kit, mb, path)) is not None:   # a pointer rewrite runs no code: the areas naming the file, else those quoting a pointer
         na = named_areas(texts, path)
         if len(na) > cap:
-            na = sorted(a for a, t in area_texts(texts).items() if any(p in t for p in ptr) or AREA_RX.match(path) and f'tests/{a}.tests.ps1' == path)[:cap]
+            na = sorted(a for a, t in area_texts(texts).items() if any(p in t for p in ptr) or AREA_RX.match(path) and area_path(texts, a) == path)[:cap]
         return na, [f'{path}: pointer-only edit ({len(ptr)} pointer(s)): {len(na)} area(s) ' + ('name it or quote a pointer' if na else '(lint checks the pointers)')]
     graph = [] if is_doc(path) else (r or impact(data, path, 1, texts))['areas']   # a doc's graph reaches most of the suite
     named = set(named_areas(texts, path))

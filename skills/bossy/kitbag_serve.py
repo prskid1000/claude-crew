@@ -14,7 +14,7 @@ when down; it restarts itself when its code (skills/bossy/kitbag*.py) or dashboa
 127.0.0.1, Host 127.0.0.1:<port> or localhost:<port>, an Origin header must be that origin: no DNS rebinding, no other site's
 page), the token check (a POST body is the page's signed edits doc: kitbag_settings.py check_edit_file), routes in ROUTES
 (@route; docs/reference/dashboard.md "Local server"; /api/live: each section file's version, no section value computed here),
-the collector (a thread: only while a page polls, one gather at a time, bossy.ps1 supervise -Collect: the sweep's own
+the collector (a thread: only while a page polls, one gather at a time, bossy.py supervise -Collect: the sweep's own
 collectors, no actions). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port, started, key}
 (key: stop only) and its lock file (once).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
@@ -107,7 +107,7 @@ def report_dir():
     return osp.dirname(kit_path('supervise-report'))
 
 
-SHELL = 'supervise-data/index.html'   # the page's shell (dash-live.ps1 Write-KitDashFiles), served at / only
+SHELL = 'supervise-data/index.html'   # the page's shell (lib/dash_live.py Write-KitDashFiles), served at / only
 
 
 @route('GET', '/health')
@@ -124,7 +124,7 @@ def _file(req, path, body):
     f = osp.realpath(osp.join(base, urllib.parse.unquote(path.lstrip('/')) or SHELL))
     ext = osp.splitext(f)[1].lower()
     if not f.startswith(base + os.sep) or ext not in TYPES or not osp.isfile(f):
-        return 404, 'text/plain', 'not found (bossy.ps1 supervise builds the dashboard)'
+        return 404, 'text/plain', 'not found (bossy.py supervise builds the dashboard)'
     st = os.stat(f)
     tag = {'ETag': f'"{st.st_mtime_ns:x}-{st.st_size:x}"', 'Cache-Control': 'no-cache'}
     if req.headers.get('If-None-Match') == tag['ETag']:
@@ -162,7 +162,7 @@ def _age_s(stamp, now):
 
 
 _SWEEP_SEEN = {'key': None, 'at': None, 'os': None, 'next': None}
-SECTIONS = ('head', 'flags', 'runs', 'sessions', 'machine', 'shells', 'trends', 'tuning')   # dash-live.ps1 Write-KitDashFiles' files
+SECTIONS = ('head', 'flags', 'runs', 'sessions', 'machine', 'trends', 'tuning')   # lib/dash_live.py Write-KitDashFiles' files
 _COLL = {'viewer': 0.0, 'full': 0.0, 'runs': 0.0, 'checked': {}, 'last': ''}
 _GATHER = threading.Lock()   # one gather at a time (single-flight)
 
@@ -230,8 +230,8 @@ def _live(req, path, body):
 
 
 def _run_collect(args, timeout):
-    """bossy.ps1 supervise -Collect <args> (no window): its exit code."""
-    cmd = ['pwsh', '-NoProfile', '-NonInteractive', '-File', osp.join(KIT_DIR, 'skills', 'bossy', 'bossy.ps1'), 'supervise', '-Collect', *args]
+    """bossy.py supervise -Collect <args> (no window): its exit code."""
+    cmd = [sys.executable, '-X', 'utf8', osp.join(KIT_DIR, 'skills', 'bossy', 'bossy.py'), 'supervise', '-Collect', *args]
     try:
         return subprocess.run(cmd, capture_output=True, timeout=timeout, cwd=KIT_DIR, creationflags=0x08000000 if os.name == 'nt' else 0).returncode
     except (OSError, subprocess.TimeoutExpired):
@@ -424,11 +424,11 @@ def spawn():
         return
     try:   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB
         subprocess.Popen(cmd, creationflags=0x08 | 0x200 | 0x08000000 | 0x01000000, close_fds=True, **quiet)
-    except OSError:   # the job forbids breakaway: WMI starts it outside (guard_client.mjs plain())
+    except OSError:   # the job forbids breakaway: WMI starts it outside (guard_client.py plain())
         cl = subprocess.list2cmdline(cmd).replace("'", "''")
         ps = ("$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }; $null = Invoke-CimMethod "
               f"-ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = '{cl}'; CurrentDirectory = '{KIT_DIR}'; ProcessStartupInformation = $si }}")
-        subprocess.run(['pwsh', '-NoProfile', '-NonInteractive', '-Command', ps], capture_output=True, timeout=60)
+        subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', ps], capture_output=True, timeout=60)   # ref-ok: the built-in Windows shell for one WMI call
 
 
 def start(wait=True, seconds=15):

@@ -1,6 +1,6 @@
 {
  "kind": "resume-brief",
- "doc": "An agent's checkpoint / resume brief (templates.md Resume brief; TAKEOVER reads it): next step, the last steps done, what is open. Writer: crafty.ps1 checkpoint (label Checkpoint for the .md, Resume brief for -Brief); cells arrive escaped (Get-KitMdCell).",
+ "doc": "An agent's checkpoint / resume brief (templates.md Resume brief; TAKEOVER reads it): next step, the last steps done, what is open. Writer: crafty.py checkpoint (label Checkpoint for the .md, Resume brief for -Brief); cells arrive escaped (Get-KitMdCell).",
  "title": "{{label}}: {{agent}} (run `{{run}}`)",
  "join": "\n",
  "fields": {

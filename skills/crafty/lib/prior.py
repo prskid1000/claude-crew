@@ -1,0 +1,106 @@
+"""crafty prior: a task's work of the last prior.lookbackDays (port of crafty.py Invoke-Prior, _kit.tracker.assert_prior).
+Similar tasks, MRs, branches and commits tagged with the task, code hits of -Symbol, own docs and QA runs; the result is kept on the task.
+Usage: crafty.py prior -Task <id> [-Repo <r>] [-Query <words>] [-Symbol <s>] [-Json]
+Exit codes: 0 nothing that stops · 1 FOUND prior work · 2 usage.
+Sections: L13 prior
+"""
+import datetime as dt, json, os.path as osp, re
+
+from _kit import cli, config, host, jsonio, paths, proc, tracker
+from _kit import params
+
+
+# ---- prior: hits by kind (task, mr, branch, commit, code, doc, qa); FOUND ones stop the caller
+def _git(d, *a):
+    r = proc.git(d, *a, timeout=60)
+    return r.code, [x for x in (r.out or '').splitlines() if x]
+
+
+@cli.aliases(task=['Item'])
+def prior(*, task='', repo='', query='', symbol='', json_: bool = False):
+    """Invoke-Prior."""
+    if not task:
+        print('usage: crafty.py prior -Task <id> [-Repo <r>] [-Query <words>] [-Symbol <s>] [-Json]')
+        return 2
+    kc = config.conf()
+    tag = f'{kc.tracker_tag or ""}{task}'
+    since = dt.datetime.now() - dt.timedelta(days=params.num('prior.lookbackDays'))
+    claimed = [c for c in (((jsonio.read_state(paths.task_file(task)) or {}).get('prior') or {}).get('claimed') or []) if c]
+    hits = []
+
+    def add(kind, r, ref, title='', tagged=False, br=None):
+        hits.append({'kind': kind, 'repo': r, 'ref': ref, 'title': str(title or ''), 'tagged': bool(tagged),
+                     'proj': host.host_project(r, raw=True).split('/')[-1] if r else None, 'branches': [b for b in (br or []) if b]})
+    id_rx = re.compile(re.escape(tag) + r'(?![A-Za-z0-9])', re.I)   # CU-12 is no hit for CU-123
+    tt = tracker.get_task(task) or {}
+    words = query or tt.get('name') or ''
+    for d in tracker.similar_tasks(words, tt.get('list') or '', tt.get('parent') or '', (), (task,)) or []:
+        add('task', '', d.get('id'), f"{d.get('name')} (score {d.get('score')})")
+    repos = [repo] if repo else (list(kc.tracker_repos or []) or [x.get('name') for x in (config.value('repos', []) or []) if isinstance(x, dict)])
+    for r in [x for x in repos if x]:
+        n = re.split(r'[\\/]', r)[-1]
+        tgt = host.repo_conf(n, 'target', 'main')
+        merged_src = []   # merged into the target: a fix round, not a duplicate
+        for q in [tag] + ([query] if query else []):
+            for m in host.invoke('mr.list', {'repo': host.host_project(n, raw=True), 'state': 'all', 'search': q,
+                                             'updated_after': paths.kit_stamp('stored', since)}) or []:
+                if m.get('state') == 'merged' and str(m.get('target_branch') or '') == tgt:
+                    merged_src.append(str(m.get('source_branch') or ''))
+                    continue
+                txt = f"{m.get('title') or ''} {m.get('source_branch') or ''}"
+                if m.get('iid') and m.get('state') != 'closed' and str(m.get('source_branch') or '') not in claimed and (q != tag or id_rx.search(txt)):
+                    add('mr', n, f"{n}!{m['iid']} ({m.get('state')})", m.get('title'), bool(id_rx.search(txt)), [m.get('source_branch')])
+        cands = [r, host.repo_conf(n, 'checkout', None), osp.join(kc.repos_root or '', n)]
+        d = next((c for c in cands if c and osp.exists(osp.join(c, '.git'))), None)
+        if not d:
+            continue
+        for b in _git(d, 'for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes')[1]:
+            if id_rx.search(b) and re.sub(r'^origin/', '', b) not in claimed + merged_src:
+                add('branch', n, b, '', True)
+        nc = 0
+        for c in _git(d, 'log', '--all', '-i', f'--grep={tag}', f'--since={since:%Y-%m-%d}', '--format=%h %s', '-n', '50')[1]:   # a commit on a claimed branch is this task's own
+            if nc >= 5:
+                break
+            sha = c.split(' ')[0]
+            if not id_rx.search(c) or _git(d, 'merge-base', '--is-ancestor', sha, f'origin/{tgt}')[0] == 0:
+                continue
+            on = [re.sub(r'^origin/', '', x) for x in _git(d, 'branch', '-a', '--format=%(refname:short)', '--contains', sha)[1]]
+            if not [x for x in on if x in claimed + merged_src + [tgt]]:
+                nc += 1
+                add('commit', n, sha, c.split(' ', 1)[1] if ' ' in c else '', True, on)
+        if symbol:
+            for g in _git(d, 'grep', '-n', '-F', symbol, f"origin/{host.repo_conf(n, 'target', 'main')}", '--')[1][:3]:
+                add('code', n, ':'.join(g.split(':', 3)[1:3]), '')
+    st = jsonio.read_state(paths.task_file(task)) or {}
+    for k, v in (st.get('docs') or {}).items():
+        add('doc', '', k, (v or {}).get('url'))
+    for e in [e for e in (st.get('envRuns') or []) if e]:
+        add('qa', '', f"{e.get('env')} {e.get('at')}", e.get('result'))
+    seen, uniq = set(), []
+    for h in hits:
+        if (k := f"{h['kind']} {h['ref']}") not in seen:
+            seen.add(k)
+            uniq.append(h)
+    hits = uniq
+    wave = bool(tt.get('parent')) and tt.get('parent') != '-'   # similar tasks: its wave siblings (checked at create)
+
+    def own(h):   # gate passed once: tagged branches are the same wave's
+        return h['kind'] in ('doc', 'qa') or (wave and h['kind'] == 'task') or (bool(claimed) and h['kind'] == 'branch' and bool(id_rx.search(str(h['ref']))))
+    gate = [h for h in hits if not own(h)]
+
+    def change(x):
+        x['prior'] = {'at': paths.kit_stamp(), 'validUntil': paths.kit_stamp('stored', dt.datetime.now() + dt.timedelta(hours=params.num('prior.validHours'))),
+                      'found': gate, 'claimed': claimed}
+    jsonio.update_task_index(task, change)
+
+    def paired(h):   # no -Repo: the task's own work across repos
+        return not repo and h['tagged'] and bool(h['repo']) and h['kind'] != 'task'
+    stop = [h for h in gate if not paired(h)]
+    if json_:
+        print(json.dumps({'task': task, 'found': hits}, indent=2, ensure_ascii=False))
+    else:
+        for h in hits:
+            print(f"{'INFO' if own(h) or paired(h) else 'FOUND'} {h['kind']} {h['repo'] + ' ' if h['repo'] else ''}{h['ref']} {h['title']}")
+        if not stop:
+            print(f"NONE: no prior work for {task} (valid {params.param('prior.validHours')} h)")
+    return 1 if stop else 0

@@ -1,0 +1,103 @@
+"""Supervise tiers, ACT wake state, waiter, land-queue reap guard, tick.py pid reuse (area supervise).
+Usage: python -X utf8 -m pytest tests/py -m supervise (through crafty.py gate). Exit codes: pytest's (0 pass, 1 a test failed)."""
+import json, os, subprocess, sys, threading, time
+import os.path as osp
+
+import pytest
+
+SKILLS = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'skills')
+sys.path.insert(0, SKILLS)
+from bossy.lib import supervise_resources as sr  # noqa: E402
+from bossy.lib import supervise_tick as tk  # noqa: E402
+
+
+def test_tiers_disjoint():
+    assert not set(tk.ESSENTIAL) & set(tk.HEAVY)
+
+
+def test_due_tiers():
+    now = 10_000.0
+    assert tk.due_tiers({}, now, 20) == ('essential', 'heavy')
+    st = {'heavyAt': '1970-01-01T02:40:00Z'}   # 9600 s: 400 s ago
+    assert tk.due_tiers(st, now, 20) == ('essential',)
+    assert tk.due_tiers(st, now, 5) == ('essential', 'heavy')
+    assert tk.due_tiers(st, now, 20, force_full=True) == ('essential', 'heavy')
+
+
+def act(what, kind=''):
+    return {'level': 'ACT', 'what': what, 'action': 'do it', **({'kind': kind} if kind else {})}
+
+
+def test_coordinator_act_wakes_twice_then_red(kit_env):
+    st = {}
+    assert len(tk.update_acts(st, [act('step failed: run r1 step build:A')], 0, {'workflows'})) == 1
+    assert len(tk.update_acts(st, [act('step failed: run r1 step build:A')], 300, {'workflows'})) == 1
+    f = act('step failed: run r1 step build:A')
+    assert tk.update_acts(st, [f], 600, {'workflows'}) == [] and f['red'] is True
+    assert tk.update_acts(st, [], 900, {'workflows'}) == [] and st['wake'] == {}   # gone -> dropped
+
+
+def test_owner_act_rechecked_every_n_hours(kit_env):
+    st, d = {}, act('DECISION dec-1 (blocking, oldest 3 min): ship?', 'DECISION')
+    assert len(tk.update_acts(st, [d], 0, {'decisions'}, owner_recheck_hours=2)) == 1
+    assert tk.update_acts(st, [dict(d)], 3600, {'decisions'}, owner_recheck_hours=2) == []
+    assert len(tk.update_acts(st, [dict(d)], 7300, {'decisions'}, owner_recheck_hours=2)) == 1
+    assert not st['wake'][tk.flag_key(d['what'])]['red']
+
+
+def test_watch_never_wakes_and_unrun_section_keeps_act(kit_env):
+    st = {}
+    assert tk.update_acts(st, [{'level': 'WATCH', 'what': 'x', 'action': 'y'}], 0, {'board'}) == []
+    tk.update_acts(st, [act('kit tests failed: 3 checks')], 0, {'kit tests'}, {tk.flag_key('kit tests failed: 3 checks'): 'kit tests'})
+    assert tk.update_acts(st, [], 300, {'board'}) == [] and len(st['wake']) == 1   # heavy section did not run: kept
+    tk.update_acts(st, [], 600, {'kit tests'})
+    assert st['wake'] == {}
+
+
+def test_flag_key_sorts_lists_and_numbers():
+    assert tk.flag_key('DECISION b, a (12 min)') == tk.flag_key('decision a, b (7 min)')
+
+
+def test_wake_file_and_waiter(kit_env):
+    assert tk.write_wake([]) is None and tk.read_wake() == (0, [])
+    out = []
+    th = threading.Thread(target=lambda: out.append(tk.wait(poll=0.05, max_seconds=10, out=out.append)))
+    th.start()
+    time.sleep(0.3)
+    tk.write_wake(['[ACT] a -> b'])
+    th.join(5)
+    assert out[0] == '[ACT] a -> b' and out[1].startswith('WAKE seq 1') and out[-1] == 0
+    assert not osp.exists(tk.waiter_file())
+
+
+def test_waiter_expires(kit_env):
+    out = []
+    assert tk.wait(poll=0.05, max_seconds=0.2, out=out.append) == 0 and out[-1].startswith('WAITER expired')
+
+
+def test_reap_guard_land_queue(kit_env):
+    st = {'held': {'kit-land': {'agent': 'kitty-7', 'session': 's7'}}, 'waiting': [{'lock': 'kit-land', 'agent': 'kitty-8', 'session': 's8', 'at': '2026-12-04T01:00:00Z'}]}
+    land = sr.land_agents(st)
+    assert not sr.reap_ok({'name': 'kitty-7'}, land) and not sr.reap_ok({'name': 'x', 'session': 's8'}, land)
+    assert sr.reap_ok({'name': 'devy-1'}, land)
+    assert not sr.reap_ok({'name': 'devy-1'}, land, pid=os.getpid(), made='2001-01-01T00:00:00Z')   # PID reuse: another start
+
+
+def test_tick_pid_alive_checks_start():
+    sys.path.insert(0, osp.join(SKILLS, 'bossy'))
+    import tick
+    from _kit import proc
+    me = os.getpid()
+    assert tick.pid_alive(me) and tick.pid_alive(me, proc.pid_start(me))
+    assert not tick.pid_alive(me, '2001-01-01T00:00:00Z')
+    assert tick.holder_alive({'holderPid': me, 'holderStart': '2001-01-01T00:00:00Z', 'pid': me}) is False
+
+
+def test_supervise_verb_runs(run):
+    r = run('bossy', 'supervise', '-Json')
+    assert r.returncode == 0, r.stderr
+    o = json.loads(r.stdout)
+    assert o['tiers'] == ['essential', 'heavy'] and any(x.startswith('pending port:') for x in o['summary'])
+    r2 = run('bossy', 'supervise')
+    assert r2.returncode == 0 and r2.stdout.startswith('=== supervise') and 'NEXT ' in r2.stdout
+    assert json.loads(run('bossy', 'supervise', '-Json').stdout)['tiers'] == ['essential']   # heavy ran a moment ago

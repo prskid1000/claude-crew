@@ -1,0 +1,489 @@
+"""tests/py/core/test_adapters.py in pytest: adapter contracts (docs/reference/adapters.md): caps (has_cap, UNSUPPORTED, fallbacks), tags parity,
+tracker retag, the secret store, deploy run kinds, data stores, transcripts, the device registry, browser engines, login surfaces,
+local-env caps off. Vendor CLIs faked (fake_exe); verbs not ported yet are xfail (kitfn / cli).
+Usage: python -X utf8 -m pytest tests/py/core/test_adapters.py (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
+import json, os, re, sys
+import os.path as osp
+
+import pytest
+
+from helpers import kitfn, set_json
+
+
+def _need(kind, name, area='core'):
+    """The vendor module of kind/name registered, else xfail (a missing vendor would read as a False cap)."""
+    from _kit import adapters
+    if not adapters.load(kind, name):
+        pytest.xfail(f'awaiting {area} porter: _kit.vendors.{kind.replace("-", "_")}_{name}')
+
+
+# ---- caps: a declared entry wins, config <kind>.caps.<cap> false switches it off, else the verb; a declared adapter raises UNSUPPORTED
+def _fk(kit_conf, tmp_path):
+    from _kit import adapters
+    got = {}
+    adapters.register('tracker', 'fk', {'caps': {'checklist': False, 'attach': False}, 'checklist': lambda a, v: 'x',
+                                        'comment': lambda a, v: got.__setitem__('c', a.get('text')) or 'ok', 'comment-edit': lambda a, v: 'e'})
+    return adapters, got
+
+
+def _cap_attach(kit_conf, tmp_path):
+    adapters, got = _fk(kit_conf, tmp_path)
+    kit_conf({'tracker': {'type': 'fk'}})
+    f = tmp_path / 'ev.png'
+    f.write_text('x', encoding='utf-8')
+    kitfn('_kit.tracker', 'add_attachment')('T1', str(f), 'shot')
+    return bool(re.search(r'shot.*ev\.png kept with the run', str(got.get('c'))))
+
+
+def _cap_cmd(kit_conf, tmp_path):
+    from _kit import adapters
+    kit_conf({'tracker': {'commands': {'statuses': 't s', 'move': 't m'}}})
+    _need('tracker', 'command')
+    return adapters.has_cap('tracker', 'command', 'statuses') and adapters.has_cap('tracker', 'command', 'move') and not adapters.has_cap('tracker', 'command', 'checklist')
+
+
+def _cap_clickup(kit_conf, tmp_path):
+    from _kit import adapters
+    _need('tracker', 'clickup')
+    return all(adapters.has_cap('tracker', 'clickup', c) for c in ('checklist', 'commentEdit', 'commentDelete', 'statuses', 'move', 'attach'))
+
+
+def _cap_unsupported(kit_conf, tmp_path):
+    adapters, _ = _fk(kit_conf, tmp_path)
+    with pytest.raises(adapters.Unsupported, match='^UNSUPPORTED tracker/fk/move'):
+        adapters.invoke('tracker', 'fk', 'move', {})
+    return True
+
+
+def _cap_cfg_off(kit_conf, tmp_path):
+    adapters, _ = _fk(kit_conf, tmp_path)
+    kit_conf({'tracker': {'caps': {'commentEdit': False}}})
+    return not adapters.has_cap('tracker', 'fk', 'commentEdit')
+
+
+CAPS = {'declOff': lambda c, t: not _fk(c, t)[0].has_cap('tracker', 'fk', 'checklist'), 'verb': lambda c, t: _fk(c, t)[0].has_cap('tracker', 'fk', 'commentEdit'),
+        'noVerb': lambda c, t: not _fk(c, t)[0].has_cap('tracker', 'fk', 'move'), 'unsupported': _cap_unsupported, 'cfgOff': _cap_cfg_off, 'cmd': _cap_cmd,
+        'attachFallback': _cap_attach, 'clickup': _cap_clickup}
+
+
+@pytest.mark.parametrize('check', list(CAPS))
+def test_caps(kit_conf, tmp_path, check):
+    assert CAPS[check](kit_conf, tmp_path)
+
+
+# ---- tags parity (owner 2026-11-24): native labels or the description fallback; no kit state tags (dec-keep-kit)
+NAT_T, NAT_H = 'azure clickup github gitlab jira jira-server linear none youtrack', 'azure gitea github gitlab'
+TAG_CONF = {'naming': {'products': {'SHOP': 'Shop'}, 'areas': {'CAT': 'Catalogue'}}, 'steps': {'tags': {k: 'on' for k in ('kind', 'area', 'product', 'repo', 'flow')}}}
+
+
+@pytest.fixture
+def tags(kit_conf):
+    from _kit import adapters
+    kit_conf(TAG_CONF)
+    for t in ('clickup', 'jira', 'azure', 'linear', 'youtrack'):
+        _need('tracker', t)
+    for h in ('github', 'gitlab', 'gitea', 'bitbucket', 'azure-devops'):
+        _need('host', h)
+    mem = {'T1': {'id': 'T1', 'name': 'SHOP-CAT-004 grid', 'status': 'open', 'description': 'Problem: x'}}
+    adapters.register('tracker', 'fkt', {'caps': {'labels': False}, 'view': lambda a, v: mem[a['id']],
+                                         'describe': lambda a, v: mem[a['id']].__setitem__('description', a['text']) or 'ok', 'url': lambda a, v: a['id']})
+    kit_conf({**TAG_CONF, 'tracker': {'type': 'fkt'}})
+    return {'ad': adapters, 'mem': mem, 'set': kitfn('crafty.lib.tags', 'set_task_tags', 'crafty'), 'get': kitfn('crafty.lib.tags', 'get_task_tags', 'crafty')}
+
+
+def _tag_fallback(t):
+    t['set']('T1', ['key=SHOP-CAT-004', 'kind=Bug', 'wave=3'])
+    return bool(re.search(r'\*\*Tags:\*\* bug, catalogue, shop(\r?\n|$)', t['mem']['T1']['description'])) and ','.join(t['get']('T1')) == 'bug,catalogue,shop'
+
+
+def _tag_no_state(t):
+    _tag_fallback(t)
+    t['set']('T1', ['env=needs-deploy', 'decision=needs-owner', 'origin=qa-found'])
+    return ','.join(t['get']('T1')) == 'bug,catalogue,shop'
+
+
+def _tag_state_gone(t):
+    _tag_fallback(t)
+    t['mem']['T1']['description'] = t['mem']['T1']['description'].replace('shop', 'shop, needs-deploy, on-stg, qa-found, urgent')
+    t['set']('T1', ['kind=Bug'])
+    return ','.join(t['get']('T1')) == 'bug,catalogue,shop,urgent'
+
+
+def _tag_bug(t, gaps=False):
+    _tag_state_gone(t)
+    is_bug = kitfn('crafty.lib.tags', 'is_bug_task', 'crafty')(t['mem']['T1'])
+    if gaps:   # a keyed bug: no template gaps
+        return not kitfn('crafty.lib.tags', 'task_text_gaps', 'crafty')(t['mem']['T1']['name'], 'free text', subtask=True, bug=is_bug)
+    return is_bug and not kitfn('crafty.lib.tags', 'is_bug_name', 'crafty')(t['mem']['T1']['name'])
+
+
+def _tag_odd_kind(t):
+    tags = kitfn('crafty.lib.tags', 'keyed_name_tags', 'crafty')('[ui] fix button', 'SHOP-CAT-004')
+    return ','.join(tags) == 'key=SHOP-CAT-004,kind=Feature'
+
+
+def _tag_naming_off_wave(t):
+    lab = []
+    t['ad'].register('tracker', 'fkl', {'labels': lambda x, v: lab.extend(x.get('add') or []), 'view': lambda x, v: t['mem'][x['id']], 'describe': lambda x, v: 'ok', 'url': lambda x, v: x['id']})
+    kitfn('crafty.lib.tags', 'set_task_order', 'crafty')('T1', [], 'v2 wave 2', tracker='fkl', naming=False)
+    return ','.join(lab) == 'Wave: v2 wave 2'
+
+
+def _tag_names(t):
+    import subprocess
+    _tag_fallback(t)
+    kb = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'skills', 'bossy', 'kitbag.py')
+    return not [x for x in t['get']('T1') if subprocess.run([sys.executable, '-X', 'utf8', kb, 'naming', 'check', 'tag', x], capture_output=True).returncode]
+
+
+TAGS = {
+    'trackers': lambda t: len([n for n in t['ad'].ADAPTERS['tracker'] if n not in ('fk', 'fkt')]) >= 10,
+    'trackerNative': lambda t: ' '.join(sorted(n for n in t['ad'].ADAPTERS['tracker'] if n not in ('fkt',) and t['ad'].has_cap('tracker', n, 'labels'))) == NAT_T,
+    'trackerRemove': lambda t: not [n for n in NAT_T.split() if n != 'jira-server' and 'remove' not in str(t['ad'].ADAPTERS['tracker'][n].get('labels'))],
+    'trackerFallback': lambda t: not [n for n, v in t['ad'].ADAPTERS['tracker'].items() if not t['ad'].has_cap('tracker', n, 'labels') and 'describe' not in v and '*' not in v],
+    'hostNative': lambda t: ' '.join(sorted(n for n, v in t['ad'].ADAPTERS['host'].items() if 'mr.labels' in v)) == NAT_H,
+    'fallbackLine': _tag_fallback, 'noState': _tag_no_state, 'stateGone': _tag_state_gone, 'bugByTag': _tag_bug, 'bugGaps': lambda t: _tag_bug(t, gaps=True),
+    'oddKind': _tag_odd_kind, 'namingOffWave': _tag_naming_off_wave, 'names': _tag_names}
+
+
+@pytest.mark.parametrize('check', list(TAGS))
+def test_tags_parity(tags, check):
+    assert TAGS[check](tags)
+
+
+def test_tracker_retag(kit, cli):
+    tnd = osp.join(kit, '.state', 'tracker-none')
+    set_json(osp.join(kit, 'skills', 'crafty', 'kit.local.json'), TAG_CONF)
+    set_json(osp.join(tnd, 'LOCAL-90.json'), {'id': 'LOCAL-90', 'name': 'SHOP-CAT-001 [Feature] Catalogue: price grid', 'status': 'open', 'parent': None, 'list': 'L',
+                                              'assignees': [], 'description': 'd', 'comments': [], 'tags': ['wave: shop v2 wave 2']})
+    j91 = set_json(osp.join(tnd, 'LOCAL-91.json'), {'id': 'LOCAL-91', 'name': 'SHOP-CAT-002 [Bug] Catalogue: crash on save [flaky]', 'status': 'open', 'parent': 'LOCAL-90',
+                                                    'list': 'L', 'assignees': [], 'description': 'd', 'comments': []})
+    t = lambda *a: cli('crafty', 'tracker', *a, env={'KIT_TRACKER_TYPE': 'none'})
+    view = lambda i: json.loads(t('view', i).stdout)
+    rd = t('retag', 'LOCAL-90', '-DryRun').stdout
+    with open(osp.join(tnd, 'LOCAL-90.json'), encoding='utf-8') as fh:
+        rt0 = json.load(fh)['name']
+    with open(j91, encoding='utf-8') as fh:
+        x = json.load(fh)
+        rt0d = f"{x.get('description')}|{' '.join(x.get('tags') or [])}"   # the dry run wrote nothing
+    ra = t('retag', 'LOCAL-90').stdout
+    rv = view('LOCAL-90')
+    d91 = view('LOCAL-91')['description']
+    with open(j91, encoding='utf-8') as fh:
+        h = json.load(fh)
+    h['name'] = 'Crash on save (hand)'   # a person renames it after the apply
+    set_json(j91, h)
+    rr = t('retag', 'LOCAL-90').stdout
+    rv2 = view('LOCAL-90')
+    rrd = t('retag', 'LOCAL-90', '-DryRun').stdout
+    t('status', 'LOCAL-91', 'promoted')
+    p = view('LOCAL-91')
+    t('status', 'LOCAL-91', 'closed')
+    rc = ','.join(view('LOCAL-91').get('tags') or [])
+    assert '| LOCAL-91 | SHOP-CAT-002 [Bug] Catalogue: crash on save [flaky] | SHOP-CAT-002 | Crash on save | no kind tag, no area tag | bug, catalogue |' in rd
+    assert re.search(r'DRY RUN: 2 keyed task\(s\), nothing', rd) and '[Feature]' in rt0 and rt0d == 'd|'
+    assert 'retag: 2 keyed task(s): 2 title(s) to strip · 2 description(s) to set (kit table) · 2 tag fix(es)' in rd
+    assert re.search(r'\| Code \| SHOP-CAT-001 \|\n\| Product \| shop \|\n\| Children \| 1 \|\n\n<!-- /kit:meta -->$', rv['description'])
+    assert re.search(r'\| Code \| SHOP-CAT-002 \|\n\| Area \| catalogue \|\n\| Parent \| LOCAL-90 \|', d91) and 'RETAGGED LOCAL-91' in ra
+    assert rv['name'] == 'Price grid' and rv2['name'] == rv['name'] and rv2['description'].count('Old title') == 1
+    assert '**Old title:** SHOP-CAT-001 [Feature] Catalogue: price grid' in rv['description'] and ','.join(rv['tags']) == 'feature,shop'
+    assert 'DONE LOCAL-90' in rr and 'DONE LOCAL-91' in rr and 'RETAGGED' not in rr and re.search(r'DRY RUN: 2 keyed task\(s\), 2 done by an earlier apply', rrd)
+    assert f"{','.join(p['tags'])}|{p['name']}" == 'bug,catalogue|Crash on save (hand)' and rc == 'bug,catalogue'
+
+
+# ---- secret store: file round trip (targets.local.json shape kept), names only, env read-only, secret:<name> refs, a fake store,
+# the guard denies the configured store's backing file; command store; keychain (Windows round trip, macOS / libsecret fixtures)
+@pytest.fixture
+def sec(kit_conf, monkeypatch):
+    kit_conf({})
+    m = 'crafty.lib.secrets'
+    return {k: kitfn(m, k, 'core') for k in ('set_secret', 'get_secret', 'secret_names', 'resolve_ref', 'remove_secret')}
+
+
+def _guard(raw):
+    from _kit import adapters
+    _need('guard', 'secrets')
+    return str(adapters.invoke('guard', 'secrets', 'check', {'raw': raw}))
+
+
+def _sec_file(s, kit_env, check):
+    nm = 'targets/tq/qa1/password'
+    out = s['set_secret'](nm, 'Pw-9x')
+    if check == 'set':
+        return 'Pw-9x' not in str(out)
+    if check == 'get':
+        return s['get_secret'](nm) == 'Pw-9x' and s['get_secret']('targets/tq/qa1/login') == 'qa1'
+    if check == 'shape':
+        with open(osp.join(kit_env, 'skills', 'pokey', 'targets.local.json'), encoding='utf-8') as fh:
+            return json.load(fh)['targets']['tq']['users']['qa1'][1] == 'Pw-9x'
+    return ','.join(s['secret_names']('targets/tq/')) == 'targets/tq/qa1/login,targets/tq/qa1/password'
+
+
+def _sec_env(s, kit_conf, monkeypatch, check):
+    kit_conf({'secrets': {'store': 'env'}})
+    monkeypatch.setenv('KIT_SECRET_TARGETS_TQ_QA2_PASSWORD', 'E-1')
+    if check == 'env':
+        return s['resolve_ref']('secret:targets/tq/qa2/password') == 'E-1' and s['resolve_ref']('plain') == 'plain'
+    if check == 'envRO':
+        with pytest.raises(Exception, match='^UNSUPPORTED secret-store/env/set'):
+            s['set_secret']('targets/tq/qa2/password', 'x')
+        return True
+    with pytest.raises(Exception) as e:   # missing: the error never shows another secret
+        s['get_secret']('targets/tq/nobody/password')
+    return 'E-1' not in str(e.value)
+
+
+def _sec_fake(s, kit_conf, check):
+    from _kit import adapters
+    mem = {}
+    adapters.register('secret-store', 'fake', {'caps': {'write': True, 'list': True}, 'get': lambda a, v: mem.get(a['name']),
+                                               'set': lambda a, v: mem.__setitem__(a['name'], a['value']), 'list': lambda a, v: list(mem)})
+    kit_conf({'secrets': {'store': 'fake', 'fake': {'paths': ['vault.local.txt']}}})
+    if check == 'fake':
+        s['set_secret']('targets/x/u/password', 'F-2')
+        return s['get_secret']('targets/x/u/password') == 'F-2' and len(s['secret_names']()) == 1
+    return 'vault.local.txt holds test logins and secrets' in _guard(r'type C:\v\vault.local.txt') and 'never read' in _guard('cat skills/pokey/targets.local.json')
+
+
+def _sec_command(s, kit_conf, tmp_path):   # set gets the value through env KIT_SECRET_VALUE (not argv), get prints it raw
+    from _kit import adapters
+    cs = str(tmp_path / 'cs.txt').replace('\\', '/')
+    py = f'"{sys.executable}" -X utf8 -c'
+    kit_conf({'secrets': {'store': 'command', 'command': {'set': f'{py} "import os; open(\'{cs}\', \'w\').write(os.environ[\'KIT_SECRET_VALUE\'])"',
+                                                          'get': f'{py} "print(open(\'{cs}\').read(), end=\'\')"'}}})
+    s['set_secret']('targets/x/u/password', '{"p":1}')
+    return s['get_secret']('targets/x/u/password') == '{"p":1}' and not adapters.has_cap('secret-store', 'command', 'list')
+
+
+def _sec_keychain(s, kit_conf, fake_exe, monkeypatch, check):
+    from _kit import os_
+    kit_conf({'secrets': {'store': 'keychain'}})
+    kn, kv = f'kit-test-keychain-{os.getpid()}', 'K "3\\'
+    if check == 'keychain':
+        if os.name != 'nt':
+            return True
+        try:
+            s['set_secret'](kn, kv)
+            return s['get_secret'](kn) == kv and kn in s['secret_names']('kit-test-keychain-')
+        finally:
+            s['remove_secret'](kn)
+    monkeypatch.setattr(os_, 'IS_WINDOWS', False, raising=False)
+    if check == 'keychainList':
+        fake_exe('security', lambda a, i: 'keychain: "/k.db"\nversion: 512\nclass: "genp"\nattributes:\n    "acct"<blob>="kit"\n    "svce"<blob>="targets/t/u/password"\n'
+                 'class: "genp"\nattributes:\n    "acct"<blob>="me"\n    "svce"<blob>="other"\nclass: "genp"\nattributes:\n    "acct"<blob>="kit"\n    "svce"<blob>="targets/t/u/login"')
+        mac = ','.join(s['secret_names']())
+        return mac == 'targets/t/u/password,targets/t/u/login'
+    seen = []
+    fake_exe('security', lambda a, i: seen.append(f"security|{' '.join(a)}|{i}") or '')
+    with pytest.raises(Exception, match='line break is refused'):
+        s['set_secret'](kn, 'a\nb')
+    s['set_secret'](kn, 'v"1')
+    return seen[-1] == f'security|-i|add-generic-password -U -a kit -s "{kn}" -w "v\\"1"\n'
+
+
+@pytest.mark.parametrize('check', ['set', 'get', 'shape', 'names', 'guardFile', 'env', 'envRO', 'missing', 'fake', 'guardStore', 'command', 'keychain', 'keychainList', 'keychainMac'])
+def test_secret_store(sec, kit_conf, kit_env, fake_exe, monkeypatch, tmp_path, check):
+    if check in ('set', 'get', 'shape', 'names'):
+        assert _sec_file(sec, kit_env, check)
+    elif check == 'guardFile':
+        assert 'never read' in _guard('cat skills/pokey/targets.local.json')
+    elif check in ('env', 'envRO', 'missing'):
+        assert _sec_env(sec, kit_conf, monkeypatch, check)
+    elif check in ('fake', 'guardStore'):
+        assert _sec_fake(sec, kit_conf, check)
+    elif check == 'command':
+        assert _sec_command(sec, kit_conf, tmp_path)
+    else:
+        assert _sec_keychain(sec, kit_conf, fake_exe, monkeypatch, check)
+
+
+# ---- deploy run: each deploys[] row through its kind's deploy verb
+@pytest.fixture
+def deploy(kit, cli):
+    set_json(osp.join(kit, 'skills', 'crafty', 'kit.local.json'), {'repos': [{'name': 'svc', 'deploys': [
+        {'target': 't1', 'command': {'deploy': f'"{sys.executable}" -X utf8 -c "print(\'shipped-{{repo}}-{{mr}}\')"'}},
+        {'target': 't2', 'manual': 'open the console, press Deploy'}, {'target': 't2', 'kind': 'probe', 'probe': 'echo x'},
+        {'target': 't3', 'ssh': {'host': 'h.invalid'}}]}]})
+
+    def word(e):
+        r = cli('bossy', 'decide', 'record', '-Gate', 'deploy', '-Item', e, '-Question', f'deploy {e}?', '-Answer', f'yes, deploy {e}', '-Source', 'chat')
+        m = re.search(r'RECORDED (\S+)', r.stdout + r.stderr)
+        return m.group(1) if m else ''
+
+    def run(to, *a):
+        r = cli('bossy', 'deploy', 'run', '-To', to, *a)
+        return r.returncode, r.stdout + r.stderr
+    return {'word': word, 'run': run}
+
+
+def test_deploy_run_needs_word(deploy):
+    c0, o0 = deploy['run']('t1')
+    _, o1 = deploy['run']('t1', '-Mrs', 'svc!4', '-Decision', deploy['word']('t1'))
+    assert c0 == 1 and re.match('^REFUSED deploy run -To t1', o0) and 'shipped' not in o0 and 'DEPLOY svc -> t1 (command): shipped-svc-svc!4' in o1
+
+
+def test_deploy_run_manual_probe(deploy):
+    _, o = deploy['run']('t2', '-Decision', deploy['word']('t2'))
+    assert 'DEPLOY svc -> t2 (manual): manual · waiting for a person: open the console' in o and 'UNSUPPORTED deploy-kind/probe/deploy svc -> t2' in o
+
+
+def test_deploy_run_ssh_and_no_row(deploy):
+    _, o3 = deploy['run']('t3', '-Decision', deploy['word']('t3'))
+    c4, _ = deploy['run']('nowhere')
+    assert re.search(r'FAILED svc -> t3 \(ssh\) · no deploys\[\]\.ssh\.deployCmd', o3) and c4 == 2
+
+
+# ---- data stores: redis and search engines answer schemaSizes rows from their own APIs (no SQL); SQL over REST; no marks / temp caps
+@pytest.fixture
+def ds(kit_conf, fake_exe, monkeypatch):
+    import _kit.net
+    from _kit import adapters
+    kit_conf({})
+    for e in ('redis', 'opensearch', 'elasticsearch'):
+        _need('db-engine', e, 'envs')
+    fake_exe('redis-cli', lambda a, i: 'used_memory:20971520\ndb0:keys=30,expires=0\ndb1:keys=10,expires=0')
+    sql = []
+
+    def http(method, uri, body=None, headers=None):
+        if method.lower() == 'post':
+            b = body if isinstance(body, str) else json.dumps(body, separators=(',', ':'))
+            sql.append(f'{uri} {b}')
+            if '"cursor":"c1"' in b:
+                return {'rows': [['d', 4]]}
+            return {'columns': [{'name': 'org'}], 'rows': [['a', 1], ['b', 2]], 'cursor': 'c1', 'schema': [{'name': 'org'}], 'datarows': [['c', 3]]}
+        return [{'index': 'orders', 'docs.count': '12', 'store.size': '3'}, {'index': '.kibana', 'docs.count': '1', 'store.size': '1'}]
+    monkeypatch.setattr(_kit.net, 'http', http)
+    env = {'e': 'x', 'cfg': {'db': {'host': 'h', 'port': 1}}, 'env': {'REDISCLI_AUTH': 'x'}}
+    return {'ad': adapters.ADAPTERS['db-engine'], 'sql': sql, 'a': env}
+
+
+@pytest.mark.parametrize('check', ['redis', 'search', 'searchSql', 'nocaps'])
+def test_data_store(ds, check):
+    d, a = ds['ad'], ds['a']
+    if check == 'redis':
+        assert '|'.join(d['redis']['sizes'](a, 'sizes')) == 'db0\t30\t15|db1\t10\t5'
+    elif check == 'search':
+        assert '|'.join(d['opensearch']['sizes'](a, 'sizes')) == 'orders\t12\t3'
+    elif check == 'searchSql':
+        es = ','.join(':'.join(map(str, r)) for r in d['elasticsearch']['sql']({**a, 'sql': 'SELECT org FROM orders;'}, 'sql'))
+        os_ = ','.join(':'.join(map(str, r)) for r in d['opensearch']['sql']({**a, 'sql': 'SELECT org FROM orders'}, 'sql'))
+        s = ds['sql']
+        assert es == 'a:1,b:2,d:4' and os_ == 'c:3' and s[0].startswith('http://h:1/_sql?format=json ') and '"query":"SELECT org FROM orders"' in s[0]
+        assert s[1] == 'http://h:1/_sql?format=json {"cursor":"c1"}' and s[2].startswith('http://h:1/_plugins/_sql ') and not d['redis'].get('sql')
+    else:
+        assert not d['redis'].get('supportsMarks') and not d['elasticsearch'].get('supportsTemp')
+
+
+# ---- transcripts: every read through the transcript adapter; none says UNSUPPORTED for agent-meta
+@pytest.mark.parametrize('check', ['wfdirs', 'find', 'meta', 'unsupported'])
+def test_transcript_adapter(kit_env, tmp_path, monkeypatch, check):
+    from _kit import adapters
+    wf = tmp_path / 'tx' / 's1' / 'subagents' / 'workflows' / 'wf1'
+    wf.mkdir(parents=True)
+    (wf / 'agent-a1b2c3d4e5f6a.meta.json').write_text('{"description":"x1 build"}', encoding='utf-8')
+    (wf / 'agent-a1.jsonl').write_text('marker-tx-77\n', encoding='utf-8')
+    monkeypatch.setenv('KIT_TRANSCRIPTS', str(tmp_path / 'tx'))
+    _need('transcript', 'claude')
+    m = 'crafty.lib.transcripts'
+    if check == 'wfdirs':
+        assert 'wf1' in [osp.basename(str(x)) for x in kitfn(m, 'workflow_dirs')()]
+    elif check == 'find':
+        assert str(kitfn(m, 'find_transcript')('marker-tx-77', 'agent-*.jsonl')).endswith('agent-a1.jsonl')
+    elif check == 'meta':
+        assert osp.basename(str(adapters.invoke('transcript', 'claude', 'agent-meta', {'id': 'a1b2c3d4e5f6a'}))) == 'agent-a1b2c3d4e5f6a.meta.json'
+    else:
+        _need('transcript', 'none')
+        with pytest.raises(adapters.Unsupported, match='^UNSUPPORTED transcript/none/agent-meta'):
+            adapters.invoke('transcript', 'none', 'agent-meta', {'id': 'a1'})
+
+
+# ---- device registry (parity.json device): android every ui action, ios all but photo / mic through idb, none none
+def test_device_registry(kit_conf, fake_exe, capsys):
+    from _kit import adapters
+    kit_conf({})
+    for d in ('android', 'ios', 'none'):
+        _need('device', d, 'pokey_node')
+    idb = fake_exe('idb', lambda a, i: json.dumps([{'AXLabel': 'Save', 'AXUniqueId': 'save-btn', 'type': 'Button', 'frame': {'x': 10, 'y': 20, 'width': 100, 'height': 40}},
+                                                   {'AXLabel': None, 'AXValue': '', 'AXUniqueId': 'name', 'type': 'TextField', 'frame': {'x': 0, 'y': 100, 'width': 200, 'height': 30}}])
+                   if len(a) > 1 and a[1] == 'describe-all' else '')
+    dv = adapters.ADAPTERS['device']
+    ui = kitfn('pokey.lib.ui_ios', 'ui_ios', 'pokey_node')
+    for args in (['dump'], ['tap', 'Save'], ['tapid', 'name'], ['key', 'KEYCODE_ENTER'], ['clear', '2'], ['swipe', '1', '2', '3', '4']):
+        ui(*args)
+    out = capsys.readouterr().out
+    with pytest.raises(SystemExit) as e:
+        ui('photo')
+    err = str(e.value) + capsys.readouterr().err
+    assert (len(dv['android']), len(dv['ios']), len(dv['none'])) == (15, 13, 0)
+    assert 'Save @(60,40) #save-btn' in out and '@(100,115) [edit] #name' in out and "tapped 'Save' at 60,40" in out and 'tapped #name at 100,115' in out
+    assert ';'.join(c[len('idb '):] for c in idb) == 'ui describe-all --json;ui describe-all --json;ui tap 60 40;ui describe-all --json;ui tap 100 115;ui key 40;ui key-sequence 42 42;ui swipe 1 2 3 4 --duration 0.4'
+    assert 'ios: no ui photo (a Simulator has no camera and no audio injection): use clear | dump | key | log | openurl' in err and e.value.code == 2
+
+
+# ---- browser engines (parity.json browser-engine): chrome reuses its CDP session; the Playwright engines a browser server per login
+@pytest.fixture
+def engines(kit_env):
+    from _kit import adapters
+    for e in ('chrome', 'chromium', 'firefox', 'webkit'):
+        _need('browser-engine', e, 'pokey_node')
+    return adapters.ADAPTERS['browser-engine']
+
+
+def test_browser_engines(engines, tmp_path):
+    kinds = ' '.join(f"{k}:{'cdp' if v.get('reuse') is True else ('function' if callable(v.get('reuse')) else type(v.get('reuse')).__name__)}" for k, v in sorted(engines.items()))
+    assert kinds == 'chrome:cdp chromium:function firefox:function webkit:function'
+    served = kitfn('pokey.lib.engine_playwright', 'pw_served', 'pokey_node')
+    a, b = served('firefox', {}, {'width': 9, 'height': 9}, [], 0, str(tmp_path)), served('firefox', {}, {'width': 9, 'height': 9}, [], 0, str(tmp_path))
+    assert a['ws'] == b['ws'] and re.match(r'^ws://127\.0\.0\.1:\d+/[0-9a-f]{48}$', a['ws']) and '/kit' not in a['ws']
+
+
+def test_served_browser_idle_exit(engines, tmp_path, monkeypatch):
+    monkeypatch.setenv('KIT_PW_IDLE_MS', '3000')
+    s = kitfn('pokey.lib.engine_playwright', 'pw_served', 'pokey_node')('firefox', {}, {'width': 9, 'height': 9}, [], 0, str(tmp_path))
+    assert kitfn('pokey.lib.engine_playwright', 'wait_server_exit', 'pokey_node')(s, 20) and not osp.exists(s['token_file'])
+
+
+def test_served_browser_kill_session(engines, tmp_path, monkeypatch):
+    monkeypatch.setenv('KIT_PW_IDLE_MS', '600000')
+    m = 'pokey.lib.engine_playwright'
+    s = kitfn(m, 'pw_served', 'pokey_node')('firefox', {}, {'width': 9, 'height': 9}, [], 0, str(tmp_path))
+    kitfn('pokey.lib.browser', 'kill_session', 'pokey_node')(s['port'])
+    assert kitfn(m, 'wait_server_exit', 'pokey_node')(s, 15) and not osp.exists(s['used_file']) and not osp.exists(s['token_file'])
+
+
+# ---- login surfaces (parity.json login): api, app and web share the login pair: a secret:<name> ref, a profile's login + store secret + tenant
+TARGET = {'users': {'qa': ['qa', 'secret:targets/t/qa/password']}, 'profiles': {'admin': {'login': 'root', 'secret': 'targets/t/qa/password', 'fields': {'tenant': 'acme'}}}}
+
+
+def test_login_surfaces(kit_conf, monkeypatch):
+    kit_conf({'secrets': {'store': 'env'}})
+    monkeypatch.setenv('KIT_SECRET_TARGETS_T_QA_PASSWORD', 'S-1')
+    pair = kitfn('pokey.lib.targets', 'login_pair', 'pokey_node')
+    la, lb = pair(TARGET, 'qa'), pair(TARGET, 'admin')
+    assert f"{','.join(la['u'])}|{','.join(lb['u'])}|{lb['pf']['fields']['tenant']}" == 'qa,S-1|root,S-1|acme'
+
+
+def test_web_login(kit_conf, monkeypatch):
+    kit_conf({'secrets': {'store': 'env'}})
+    monkeypatch.setenv('KIT_SECRET_TARGETS_T_QA_PASSWORD', 'W-1')
+    m = 'pokey.lib.web_login'
+    filled = []
+
+    def step(pg, s, f):
+        filled.extend(f(v) for v in (s.get('fill') or {}).values())
+    h = {'nav': lambda *a: None, 'onLogin': lambda *a: True, 'step': step,
+         'fill': lambda s, u, p, tn: str(s).replace('{user}', u).replace('{pass}', p).replace('{tenant}', tn)}
+    t = {'web': 'http://x', 'webLogin': {'fields': {'#u': '{user}', '#p': '{pass}@{tenant}'}, 'submit': '#go'}, **TARGET}
+    login = kitfn(m, 'login', 'pokey_node')
+    tq, ta = login({'page': {}, 't': t, 'tenant': '', 'as': 'qa'}, h), login({'page': {}, 't': t, 'tenant': '', 'as': 'admin'}, h)
+    assert '|'.join([','.join(filled), str(tq or ''), str(ta or ''), kitfn(m, 'resolve_secret', 'pokey_node')('plain')]) == 'qa,W-1@,root,W-1@acme||acme|plain'
+
+
+# ---- local-env caps off (no localEnv, no devices, no tenants): supervise and health print no WATCH / ACT for lanes, marks, partitions, phones
+def test_local_env_caps_off(cli):
+    rx = re.compile(r'(?i)lane|mark|tenant|partition|phone|device|local env|envy')
+    j = json.loads(cli('bossy', 'supervise', '-Json', env={'KIT_TRACKER_TYPE': 'none'}).stdout)
+    fl = [f"{f.get('level')} {f.get('kind')} {f.get('what')}" for f in j.get('flags') or [] if f.get('level') in ('WATCH', 'ACT')]
+    h = cli('bossy', 'health', env={'KIT_TRACKER_TYPE': 'none'})
+    hl = [x for x in (h.stdout + h.stderr).splitlines() if re.search(r'\b(WATCH|ACT)\b', x) and rx.search(x)]
+    assert j.get('flags') is not None and not [x for x in fl if rx.search(x)] and not hl

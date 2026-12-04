@@ -1,15 +1,14 @@
-# Evidence media (`pokey.ps1 evidence`, `vidy`)
+# Evidence media (`pokey.py evidence`, `vidy`)
 - What: tester evidence links (videos, screen recordings, screenshots) -> a time-indexed text index (~100 tokens per 30 s
-  chunk) plus frames on demand, so no agent watches a bug video whole: `pokey.ps1 evidence index <link>` (fetch + index, prints
+  chunk) plus frames on demand, so no agent watches a bug video whole: `pokey.py evidence index <link>` (fetch + index, prints
   the index) -> unread keyframes: the `vidy` agent (ROUTER.md R19) reads them and writes the screen text back -> later agents
-  read the index -> `pokey.ps1 evidence read-chunk <key> <start> <end> | -At <m:ss> -Window <s> | -AroundError [-Frames 3]
+  read the index -> `pokey.py evidence read-chunk <key> <start> <end> | -At <m:ss> -Window <s> | -AroundError [-Frames 3]
   [-Size 1280] [-Item <task>]` (that window's events, speech, screen text, unread keyframe paths + JPEG frames for the Read
   tool). Also `fetch <link>`, `frames <key> [-Segment <n>]`, `write-vision <key> -File <items>`, `feedback <key> -File
   <verify>`, `bench [-Key <k>] [-Record]`, `status`.
-- One file per type: `skills/pokey/video.py` (the whole flow; `pokey.ps1 evidence <verb>` passes through to it),
-  `skills/crafty/adapters/video.ps1` (the pass-through and the `local-stt` lease; lib.ps1 loads it so supervise sees the lease),
-  `skills/pokey/adapters/media-grab.mjs` (headless stream / image grab: needs node + Chrome). Tests: `tests/media-evidence.tests.ps1`.
-- One pipeline for every video; per source only a thin fetcher (link -> local file + sidecars), tried in `media.fetchers` order:
+- One file per type: `skills/pokey/video.py` (the whole flow; `pokey.py evidence <verb>` passes through to it),
+  `skills/crafty/lib/video.py` (the pass-through and the `local-stt` lease; supervise imports it, so it sees the lease),
+  `skills/pokey/lib/media_grab.py` (headless stream / image grab: needs Playwright + Chrome).- One pipeline for every video; per source only a thin fetcher (link -> local file + sidecars), tried in `media.fetchers` order:
   `file` · `jam-public` (`<jam>.md`, `<jam>/transcript.md`, the stream URL from a throw-away headless browser, yt-dlp) ·
   `sharepoint` (yt-dlp + a cookies file per host; none or expired -> `unreadable: re-auth needed`, never a login) · `gdrive`
   (Drive / Meet recordings via `gws`) · `jira` (attachment URL with the tracker adapter's `JIRA_*` env) · `image` (an image host's
@@ -35,7 +34,7 @@
     full frame; deltas on one base within `montageSec` share one montage (`keyframes/mNNN-*.png`, tiles labelled `kNNN m:ss @x,y`,
     <= 1568 px and 1568 patches: never shrunk); no crop = the same screen as its base, no image. Coverage and recall count a delta
     by its base + crops. Token cost (`claude_tokens`): one per 28 x 28 patch after Claude's resize to 1568 px / 1568 patches.
-  - sidecar actions: `<media>.events.json` beside a local file (pokey `browser.mjs` `record()`, the phone lanes' `events` verb; only these:
+  - sidecar actions: `<media>.events.json` beside a local file (pokey `lib/browser.py` `record()`, the phone lanes' `events` verb; only these:
     other videos are pixels only) anchors keyframes: each action's settled after-frame is kept, its line says `click "Save"
     [pokey] k003->k004`; times = `at` - `start` (epoch ms; no `start`: the file time minus the duration).
   - transcribe (a sidecar transcript / VTT first, else the local OpenAI-compatible STT server on speech pieces; silent tracks
@@ -74,7 +73,7 @@ Selected by: `media` set in kit.local.json.
   maxSec 60, sectionSec 300, twoLevelOverSec 3600), `stt` (baseUrl, model whisper-1, path /v1/audio/transcriptions, pieceSec
   30, ramGB, maxConcurrent 1), `vidy` (model sonnet: the agent's model; batch 8 frames per turn; segmentSec 300; labelTokens
   80000: the verify phase's cap per video). Env `KIT_MEDIA_CONFIG`: a JSON file with a media object on top (tests).
-- Needs: yt-dlp, ffmpeg + ffprobe, Python OpenCV + numpy, node (`npm install` in skills/pokey) and Chrome / Edge for headless grabs;
+- Needs: yt-dlp, ffmpeg + ffprobe, Python OpenCV + numpy, Playwright (`python -m pip install playwright`) and Chrome / Edge for headless grabs;
   optional `gws`.
 - Measured (2026-10-28, one laptop): 4-8 ms per analysed frame at 960 px, selection and coverage fill included; synthetic set
   recall 1.000 (crf 36 too); a 357 s dense recording 140 keyframes (budget 59 + 81 fills), state recall 1.0; earlier detector

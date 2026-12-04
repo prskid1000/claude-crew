@@ -1,6 +1,6 @@
 {
  "kind": "delivery",
- "doc": "A parent's delivery status (description section between kit:delivery markers): the summary line, then one table per repo. Writer: bossy.ps1 track rollup (task-rollup.ps1 ConvertTo-KitDeliveryData).",
+ "doc": "A parent's delivery status (description section between kit:delivery markers): the summary line, then one table per repo. Writer: bossy.py track rollup (lib/task_rollup.py ConvertTo-KitDeliveryData).",
  "fields": {
   "merged": { "type": "number" }, "total": { "type": "number" }, "inTest": { "type": "number" }, "closed": { "type": "number" },
   "envs": { "type": "list" }, "next": { "type": "string" }, "note": { "type": "text" }, "unit": { "type": "string" },

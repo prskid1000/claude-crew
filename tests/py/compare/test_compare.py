@@ -1,0 +1,142 @@
+"""COMPARE: each case runs `pwsh <skill>.ps1 <args>` and `python <skill>.py <args>` on the same fresh fixture kit and diffs stdout,
+the warnings (pwsh: stdout, Python: stderr), stderr's first line class, the exit code and the files written under the state and runtime work folders. A verb still 'pending'
+in the entry's VERBS: xfail (it turns into a real check the moment its porter maps it). Cases: cases.json.
+Usage: python -X utf8 -m pytest tests/py -m compare -n auto (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
+import io, json, os, re, runpy, shutil, subprocess, sys, tarfile
+import os.path as osp
+
+import pytest
+
+from conftest import SRC, clean_env, copy_kit
+
+CASES = [c for f in ('cases.json', 'cases.harvest.json') if osp.isfile(osp.join(osp.dirname(__file__), f))   # harvest: harvest.py output
+         for c in json.load(open(osp.join(osp.dirname(__file__), f), encoding='utf-8'))['cases']]
+PWSH = shutil.which('pwsh')
+WATCH = ('.state', osp.join('.runtime', 'work'))   # written files compared here; logs, cache, tmp differ by design
+VOLATILE_KEYS = {'updated', 'at', 'holder', 'pid', 'pidStart', 'holderPid', 'holderStart', 'ms', 'joined', 'beat'}
+VOLATILE = re.compile(r'"(' + '|'.join(sorted(VOLATILE_KEYS)) + r')"\s*:\s*("[^"]*"|\{[^}]*\}|-?\d+|null)')
+
+
+LEGACY_REF = os.environ.get('KIT_COMPARE_REF', 'c4245615')   # the last tree with the .ps1 entries (py-port-int before the switch)
+
+
+def legacy_tree(dest):
+    """The old side's kit: this tree plus LEGACY_REF's .ps1 / .psm1 / .mjs scripts (the switch deleted them; docs and registries stay
+    the same on both sides), or None when this clone lacks the ref."""
+    r = subprocess.run(['git', '-C', SRC, 'archive', '--format=tar', LEGACY_REF, 'skills'], capture_output=True)
+    if r.returncode:
+        return None
+    copy_kit(dest)
+    with tarfile.open(fileobj=io.BytesIO(r.stdout)) as t:
+        t.extractall(dest, members=[m for m in t.getmembers() if m.name.endswith(('.ps1', '.psm1', '.mjs'))])
+    return dest
+
+
+@pytest.fixture(scope='session')
+def fixture_kit(tmp_path_factory):
+    """(kit, home, (old pristine, new pristine)): each side starts from a fresh copy of its pristine (nothing one side wrote reaches the other)."""
+    base = tmp_path_factory.mktemp('cmp')
+    old = legacy_tree(str(base / 'legacy'))
+    if not old:
+        pytest.skip(f'{LEGACY_REF} not in this clone: nothing to compare against')
+    return str(base / '.claude'), str(base / 'home'), (old, copy_kit(str(base / 'pristine')))
+
+
+def _unvolatile(o):
+    if isinstance(o, dict):
+        return {k: '<v>' if k in VOLATILE_KEYS else _unvolatile(v) for k, v in o.items()}
+    return [_unvolatile(x) for x in o] if isinstance(o, list) else o
+
+
+def canon(text):
+    """JSON (or JSON lines) with keys sorted and volatile values masked: key order is never a behaviour difference; else None."""
+    if not (text or '').lstrip()[:1] in ('{', '['):
+        return None
+    dump = lambda t: json.dumps(_unvolatile(json.loads(t)), sort_keys=True, ensure_ascii=False)
+    try:
+        return dump(text)
+    except ValueError:
+        pass
+    try:
+        return '\n'.join(dump(x) for x in text.splitlines() if x.strip())
+    except ValueError:
+        return None
+
+
+def norm(text, kit):
+    """Line endings, the kit path, script names (.ps1 = .py), stamps, durations: never a behaviour difference."""
+    t = (text or '').replace('\r\n', '\n').replace(kit, '<kit>').replace(kit.replace('\\', '/'), '<kit>')
+    t = re.sub(r'\b(\w+)\.ps1\b', r'\1.py', t)
+    t = re.sub(r'(?m)^(\s*)(& |python -X utf8 )(<kit>/)', r'\1\3', t)   # a usage line's run form
+    t = re.sub(r'(?m)^Sections: L\d+ .*(\n  L\d+ .*)*', '', t)   # the header's own line map (one per file)
+    t = re.sub(r'\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)?', '<t>', t)
+    t = re.sub(r'(?im)^(.*?\bfree\b.*?)\b\d+(\.\d+)? ?(KB|MB|GB)\b', r'\1<size>', t)   # free RAM / disk at run time, never a cap
+    return re.sub(r'\b\d+(\.\d+)? ?(ms|s|min)\b', '<d>', t).strip()
+
+
+def warnings_out(text):
+    """(text, warnings): pwsh -File writes Write-Warning to stdout as an ANSI 'WARNING: ' line; Python warns on stderr."""
+    lines = (text or '').replace('\r\n', '\n').split('\n')
+    warn = [re.sub(r'\x1b\[[\d;]*m', '', x).split('WARNING: ', 1)[1].strip() for x in lines if 'WARNING: ' in re.sub(r'\x1b\[[\d;]*m', '', x)[:12]]
+    return '\n'.join(x for x in lines if 'WARNING: ' not in re.sub(r'\x1b\[[\d;]*m', '', x)[:12]), warn
+
+
+def snapshot(kit):
+    """Written files, the kitlog folder out (calls lines name the script: checked by tests/py/core instead)."""
+    audit, out = osp.normpath(osp.join(kit, '.state', 'audit')), {}
+    for w in WATCH:
+        for root, _, names in os.walk(osp.join(kit, w)):
+            for n in names:
+                p = osp.join(root, n)
+                if n.endswith(('.lock', '.tmp')) or p.startswith(audit):
+                    continue
+                with open(p, encoding='utf-8', errors='replace') as fh:
+                    t = fh.read()
+                out[osp.relpath(p, kit).replace('\\', '/')] = norm(canon(t) or VOLATILE.sub(r'"\1":"<v>"', t), kit)
+    return out
+
+
+def side(kit, home, pristine, case, new):
+    for d in (kit, home):
+        shutil.rmtree(d, ignore_errors=True)
+    shutil.copytree(pristine[1] if new else pristine[0], kit)
+    os.makedirs(home)
+    for rel, text in (case.get('seed') or {}).items():
+        os.makedirs(osp.dirname(osp.join(kit, rel)), exist_ok=True)
+        with open(osp.join(kit, rel), 'w', encoding='utf-8', newline='') as fh:
+            fh.write(text)
+    script = osp.join(kit, 'skills', case['skill'], case['skill'] + ('.py' if new else '.ps1'))
+    exe = [sys.executable, '-X', 'utf8', script] if new else [PWSH, '-NoProfile', '-File', script]
+    args = [a.replace('{kit}', kit) for a in case['args']]
+    r = subprocess.run(exe + args, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=180, cwd=home,
+                       env=clean_env(home, {'USERPROFILE': home}))   # ~ is the temp home on Windows too
+    masks = case.get('mask') or []
+    stdout, warn = warnings_out(r.stdout)
+    warn = sorted(norm(w, kit) for w in warn + warnings_out(r.stderr)[1])
+    o = norm(canon(stdout) or stdout, kit)
+    for m in masks:
+        o = re.sub(m, '<m>', o)
+    return {'rc': r.returncode, 'out': o, 'warn': warn, 'err': norm(r.stderr, kit).split('\n')[0], 'files': snapshot(kit)}
+
+
+def pending(case):
+    """The entry's VERBS (runpy, not as __main__; the entry's sys.path[0] change is undone)."""
+    keep = list(sys.path)
+    try:
+        ns = runpy.run_path(osp.join(SRC, 'skills', case['skill'], case['skill'] + '.py'), run_name='compare_verbs')
+    finally:
+        sys.path[:] = keep
+    target = ns['VERBS'].get(case['args'][0].lower(), '') if case['args'] else ''
+    return isinstance(target, str) and target.startswith('pending:')
+
+
+@pytest.mark.skipif(not PWSH, reason='pwsh not installed: nothing to compare against')
+@pytest.mark.parametrize('case', CASES, ids=[c['id'] for c in CASES])
+def test_compare(case, fixture_kit):
+    if pending(case):
+        pytest.xfail(f"{case['skill']} {case['args'][0]}: still pending")
+    kit, home, pristine = fixture_kit
+    old, new = side(kit, home, pristine, case, False), side(kit, home, pristine, case, True)
+    assert (new['rc'], new['out'], new['warn'], new['files']) == (old['rc'], old['out'], old['warn'], old['files'])
+    if old['rc']:
+        assert bool(new['err']) == bool(old['err'])   # a failing side says why on stderr on both sides

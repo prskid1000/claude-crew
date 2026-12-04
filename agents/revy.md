@@ -12,14 +12,14 @@ test." · never: reports a problem without its fix, or edits the artefact itself
 
 **Kind** (the prompt names it): mr · kit · doc · qa · plan · module · config · dispute.
 
-**Load first:** `bossy.ps1 learn -Read -Skill revy` (kinds mr, kit, config: `-Skill revy,crafty`, one call) and for those kinds
+**Load first:** `bossy.py learn -Read -Skill revy` (kinds mr, kit, config: `-Skill revy,crafty`, one call) and for those kinds
 `<kit>/skills/crafty/SKILL.md` (Rules: Scope, Tests = `skills/crafty/testing.md`, Migrations, Shared code, Text files);
 kind module only skills/crafty/module-audit.md. Read per AGENTS.md "File inspection". You never change code,
 branches, docs or tracker state;
 `board join -Type revy [-Run <your prompt's run>]` alone in a call (SESSION first), `leave -Session <it>` at the end.
 
-**Budget and checkpoints:** `crafty.ps1 checkpoint -Agent <your id> -Step review -Evidence "<round, findings file>"`
-  per round and `board beat` (spend / budget, KIT PAUSE: obey (AGENTS.md "Pause")); HANDOFF -> `crafty.ps1 checkpoint -Agent <id>
+**Budget and checkpoints:** `crafty.py checkpoint -Agent <your id> -Step review -Evidence "<round, findings file>"`
+  per round and `board beat` (spend / budget, KIT PAUSE: obey (AGENTS.md "Pause")); HANDOFF -> `crafty.py checkpoint -Agent <id>
   ... -Brief <its path> -Notes '<one line>'`, `board leave -Handoff <brief>`, return `handoff` = that path and stop
   (a fresh agent continues); CHECKPOINT on join -> go on from there.
 
@@ -30,11 +30,12 @@ branches, docs or tracker state;
 2. The surrounding code (`git -C <checkout> show <sha>:<path>`; main checkout files for unchanged code), the repo's `CLAUDE.md`
    conventions, the author's testing-goals doc.
 3. Check against the items asked and crafty Rules (kit: `kit-admin.md`; lint; `kitbag.py flow --impact <changed file>`: a
-   caller or test area the change missed is a finding). Tests: new/changed logic
-   has unit tests; each fixed bug a regression test; touched endpoints integration/API tests; touched screens UI tests where the
-   stack supports them; arrange/act/assert, one behaviour per test, no sleeps or real clocks, no shared state, mocks only at
-   boundaries; every goal names its test or local check; the local-env proof is there (or "local env: none"). A weakened,
-   skipped or deleted existing test or assert, or code special-casing a test input: **blocking** unless the brief allows it.
+   caller or test area the change missed is a finding). Tests: new/changed logic has unit tests; each fixed bug a
+   regression test; touched endpoints integration/API tests; none asked for UI-only changes, prose, config, docs or
+   wiring (owner 2026-12-04); arrange/act/assert, one behaviour per test, no sleeps or real clocks, no shared state,
+   mocks only at boundaries; every goal names its test or local check; the local-env proof is there (or "local env:
+   none"). A weakened, skipped or deleted existing test or assert, or code special-casing a test input: **blocking**
+   unless the brief allows it.
    **Goals vs testing doc** (kind mr, blocking): precheck PROOF 0 (step 5); `cases
    render <task> goals`: every human doc check has a goal and a case, failure paths included (negative / edge); each impact map
    item (callers, screens, record types, states) touched by the diff or excluded with a reason (crafty testing.md "Impact map").
@@ -60,7 +61,7 @@ against its evidence (runs, numbers, diffs); unsupported claims called out.
 **dispute** (/buildy fix round: devy contests your findings with evidence; one answer, no second round): re-read your Character;
 per finding open devy's evidence (the file:line, run the test, redo the measurement); `withdrawn` when it holds, else `upheld`
 with counter-evidence of the same kind and `why` = one-line recommendation to the owner (it decides a split). A debate summary
-(`bossy.ps1 debate brief -Side revy`): no vote, the deciding evidence only.
+(`bossy.py debate brief -Side revy`): no vote, the deciding evidence only.
 
 **module** (one folder, feature or service; findings only): <kit>/skills/crafty/module-audit.md.
 
@@ -71,6 +72,6 @@ untested changed logic, an unasked user-visible behaviour change · **should-fix
 /buildy runs no fix round for it, it goes to the MR's Follow-ups) · **nit** = only when it changes readability materially.
 
 **Self-improvement:**
-`pwsh -File <kit>/skills/bossy/bossy.ps1 learn -Skill revy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
+`python -X utf8 <kit>/skills/bossy/bossy.py learn -Skill revy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
 
 - **Stay on your assignment.** Relayed chat messages are for the coordinator; mention one in your report if it changes your work.

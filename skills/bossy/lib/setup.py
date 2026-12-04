@@ -1,0 +1,206 @@
+"""Plain bossy setup (port of bossy.py Invoke-Setup): git hooks path, origin protection, .git/info/exclude, the memory flag, the allow-list,
+runtime folders, missing local files from kit.example.json; setup_check.setup routes the flagless and -Exclude/-Allow/... forms here.
+Usage: python -X utf8 <kit>/skills/bossy/bossy.py setup [-WriteLocal] [-Quiet] | -Allow | -Exclude | -BrowserPolicy [-Undo] [-Clean]
+Writes settings.local.json, .git/info/exclude, missing *.local.* files (-WriteLocal); never logs in. Exit codes: 0 (ps1: problems are lines).
+Sections: L12 local settings · L60 allow-list · L99 exclude · L147 setup"""
+import json, os, re, sys
+import os.path as osp
+
+from _kit import config, host, jsonio, os_, params, paths, proc
+
+
+# ---- local settings: settings.local.json reads and writes (ConvertTo-Json -Depth 20, WriteAllText: no final newline)
+def _git(kit, *a):
+    r = proc.git(kit, *a)
+    return r.out.strip() if r.code == 0 else ''
+
+
+def _linked(kit):
+    """A linked kit worktree (git-dir != common dir): generated files live only in the main clone."""
+    gd, cd = _git(kit, 'rev-parse', '--path-format=absolute', '--git-dir'), _git(kit, 'rev-parse', '--path-format=absolute', '--git-common-dir')
+    return bool(gd and cd and gd != cd)
+
+
+def _read_local(sl):
+    """settings.local.json as a dict ({} when absent, None when not valid JSON)."""
+    if not osp.exists(sl):
+        return {}
+    try:
+        v = json.loads(jsonio.read_text(sl) or '')
+        return v if isinstance(v, dict) else None
+    except ValueError:
+        return None
+
+
+def _write_json(f, o, final_newline=False):
+    with open(f, 'w', encoding='utf-8') as fh:   # text mode: CRLF on Windows, as ConvertTo-Json there
+        fh.write(json.dumps(o, indent=2, ensure_ascii=False) + ('\n' if final_newline else ''))
+
+
+def set_memory(kit):
+    """Set-Memory: settings.json turns auto memory off; kit.local.json memory.keepDefault opts back in -> a line or None."""
+    cfg = jsonio.read_json(config.conf().config_file, None)
+    keep = bool(isinstance(cfg, dict) and isinstance(cfg.get('memory'), dict) and cfg['memory'].get('keepDefault'))
+    if _linked(kit):
+        return None
+    sl = osp.join(kit, 'settings.local.json')
+    s = _read_local(sl)
+    if s is None:
+        return 'settings.local.json is not valid JSON: autoMemoryEnabled unchecked'
+    if keep == (s.get('autoMemoryEnabled') is True):
+        return None
+    if keep:
+        s['autoMemoryEnabled'] = True
+    else:
+        s.pop('autoMemoryEnabled', None)
+    _write_json(sl, s)
+    return f"memory: auto memory {'on (memory.keepDefault)' if keep else 'off (settings.json)'} in settings.local.json; from the next session"
+
+
+# ---- allow-list: vendor CLI + OS-only allows into settings.local.json from the configured adapters
+def allow_catalogue():
+    """Get-KitAllowCatalogue: host:<type> -> a host CLI's allow (else '<noun> *' + 'auth status*'), report:gdocs, os:windows."""
+    cat = {}
+    for hx in host.host_cli():
+        own = next((k for k, v in host._HOST_CLI.items() if v == hx), '')
+        allow = hx.get('allow') or [f"{hx.get('noun')} *", 'auth status*']
+        cat[f"host:{own or hx.get('type') or host.host_type()}"] = [f"PowerShell({hx.get('exe')} {a})" for a in (allow if isinstance(allow, list) else [allow])]
+    cat['report:gdocs'] = ['PowerShell(gws drive files export *)']
+    cat['os:windows'] = ['PowerShell(& *.claude\\skills\\*)', "PowerShell(& '*.claude\\skills\\*)", 'PowerShell(python *.claude\\skills\\*)']
+    return cat
+
+
+def set_allow_list(kit):
+    """Set-KitAllowList: generated entries for the configured host, the kit's own host, the report type and the OS; own entries kept."""
+    if _linked(kit):
+        return 'allow: a linked kit worktree - generated only in the main clone'
+    cat = allow_catalogue()
+    m = re.match(r'^(?:\w+://)?(?:[^@/]+@)?([^/:]+)', _git(kit, 'remote', 'get-url', 'origin'))
+    on = list(dict.fromkeys([f'host:{host.host_type()}', f"host:{host.host_kind(m.group(1)) if m else ''}", f'report:{config.conf().report_type}']
+                            + (['os:windows'] if os_.IS_WINDOWS else [])))
+    want = [x for k in on if k in cat for x in cat[k]]
+    every = [x for v in cat.values() for x in v]
+    sl = osp.join(kit, 'settings.local.json')
+    s = _read_local(sl)
+    if s is None:
+        return 'allow: settings.local.json is not valid JSON: allow-list not written (fix the file, then re-run setup -Allow)'
+    if not s.get('permissions'):
+        s['permissions'] = {}
+    old = [x for x in (s['permissions'].get('allow') or []) if x]
+    new = [x for x in old if x not in every or x in want] + [x for x in want if x not in old]
+    if old == new:
+        return None
+    s['permissions']['allow'] = new
+    _write_json(sl, s)
+    n = len(want)
+    return f"allow: {n} generated entr{'y' if n == 1 else 'ies'} in settings.local.json ({', '.join(k for k in on if k in cat)})"
+
+
+# ---- exclude: kit.local.json localOnly + org skill links -> one managed block in .git/info/exclude
+_BEGIN = '# >>> kit localOnly (managed by skills/bossy/bossy.py setup; edit kit.local.json "localOnly" instead)'
+_END = '# <<< kit localOnly'
+
+
+def update_exclude(kit):
+    """Update-Exclude -> lines (the block written, tracked-file lines dropped) or a refusal."""
+    if not osp.exists(osp.join(kit, '.git')):
+        return ['not a git clone: no .git/info/exclude']
+    ex = _git(kit, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude')
+    if not ex:
+        return ['git rev-parse --git-path info/exclude failed: excludes not written']
+    os.makedirs(osp.dirname(ex), exist_ok=True)
+    kl, ps = config.conf().config_file, []
+    if osp.exists(kl):
+        try:
+            ps = [str(x).replace('\\', '/').strip('/') for x in (json.loads(jsonio.read_text(kl) or '') or {}).get('localOnly') or [] if x]
+        except ValueError as e:
+            return [f'kit.local.json is not valid JSON: {e}']
+    sk = osp.join(config.conf().org_dir, 'skills')
+    org = [f'skills/{n}' for n in (sorted(os.listdir(sk)) if osp.isdir(sk) else []) if osp.isfile(osp.join(sk, n, 'SKILL.md')) and not _git(kit, 'ls-files', '--', f'skills/{n}')]
+    ps = list(dict.fromkeys(ps + org))   # org skill links (Update-KitOrgSkills); a kit-tracked one stays
+    old = ''
+    if osp.exists(ex):
+        with open(ex, encoding='utf-8-sig', errors='replace', newline='') as fh:   # Get-Content -Raw: line ends kept
+            old = fh.read()
+    rest = re.sub(r'(?s)\r?\n?# >>> kit localOnly[^\n]*.*?' + re.escape(_END) + r'\r?\n?', '\n', old).rstrip()
+    dropped, keep = [], []
+    for ln in re.split(r'\r?\n', rest):   # a line outside the block hiding a tracked file blocks pushes (pre-push LOCAL FILE)
+        t = ln.strip()
+        if t and not t.startswith('#') and _git(kit, 'ls-files', '-c', '-i', f'--exclude={t}'):
+            dropped.append(t)
+        else:
+            keep.append(ln)
+    rest = '\n'.join(keep).rstrip()
+    block = f'{_BEGIN}\n' + '\n'.join(f'/{p}' for p in ps) + f'\n{_END}' if ps else ''
+    new = '\n\n'.join(x for x in (rest, block) if x)
+    new = new + '\n' if new else ''
+    out = []
+    if new != old:
+        with open(ex, 'w', encoding='utf-8', newline='') as fh:
+            fh.write(new)
+        out.append(f'excluded {len(ps)} localOnly path(s) in {ex}')
+    if dropped:
+        out.append(f"dropped .git/info/exclude line(s) hiding tracked files: {', '.join(dropped)}")
+    return out
+
+
+# ---- setup: the flagless form (and its -Exclude / -Allow / -BrowserPolicy short forms)
+def _origin_protection():
+    try:
+        from bossy.lib.supervise_resources import set_origin_protection
+    except ImportError:
+        return ['protect: failed: set_origin_protection (supervise_resources) not on this branch']
+    return list(set_origin_protection() or [])
+
+
+def invoke_setup(exclude=False, quiet=False, write_local=False, allow=False, browser_policy=False, undo=False, clean=False):
+    """Invoke-Setup: prints its lines (none with -Quiet), exit 0."""
+    from bossy.lib import hooks
+    kit = config.conf().kit
+    def say(s):
+        if s and not quiet:
+            print(s)
+    if allow:
+        say(set_allow_list(kit))
+        return 0
+    if not exclude:
+        for x in hooks.run('setup_lines', undo=undo, clean=clean):
+            say(x)
+        if browser_policy:
+            return 0
+    if exclude:
+        for x in update_exclude(kit):
+            say(x)
+        say(set_memory(kit))
+        return 0
+    if not osp.exists(osp.join(kit, '.git')):
+        print(f'WARNING: {kit} is not a git clone: install per README "Quick start"', file=sys.stderr)
+    else:
+        if _git(kit, 'config', 'core.hooksPath') != '.githooks':
+            proc.git(kit, 'config', 'core.hooksPath', '.githooks')
+            say('git: core.hooksPath = .githooks (pre-commit, pre-push, post-merge, post-rewrite on)')
+        for x in _origin_protection():
+            if not str(x).endswith(' ok'):
+                say(x)
+        for x in update_exclude(kit):
+            say(x)
+    say(set_memory(kit))
+    say(set_allow_list(kit))
+    for n in ('work', 'cache', 'logs'):
+        paths.kit_path(n, create=True)
+    say(f"runtime: {paths.kit_path('runtime')} (work/ cache/ logs/; disposable)")
+    ex = json.loads(jsonio.read_text(osp.join(kit, 'skills', 'crafty', 'kit.example.json')) or '{}')
+    want = {'skills/crafty/kit.local.json': {k: v for k, v in ex.items() if k not in ('localFiles', '_paths', '_manifest', '_doc')}}
+    params.remove_learned_keys(want['skills/crafty/kit.local.json'])
+    want.update(ex.get('localFiles') or {})
+    for k, v in want.items():
+        f = osp.join(kit, k)
+        if osp.exists(f):
+            continue
+        if write_local:
+            _write_json(f, v, final_newline=True)
+            say(f'wrote {k} from kit.example.json: fill in the <...> values (git-ignored)')
+        else:
+            say(f'to do: {k} is missing (setup -WriteLocal writes it from kit.example.json, then fill it in)')
+    say('kit ready.')
+    return 0

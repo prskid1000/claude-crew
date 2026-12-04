@@ -1,6 +1,6 @@
 {
  "kind": "bug-brief",
- "doc": "One bug to fix (templates.md Bug-fix brief): the checks, evidence, repos, ownership; added to the wave brief. Writer: bossy.ps1 bugbrief (adapters/bugbrief.ps1 ConvertTo-KitBugBriefData).",
+ "doc": "One bug to fix (templates.md Bug-fix brief): the checks, evidence, repos, ownership; added to the wave brief. Writer: bossy.py bugbrief (lib/bugbrief.py ConvertTo-KitBugBriefData).",
  "title": "Bug-fix brief: {{name}}",
  "fields": {
   "name": { "type": "string", "required": true }, "kit": { "type": "string" }, "url": { "type": "string" }, "task": { "type": "string" }, "ids": { "type": "string" },
@@ -27,8 +27,8 @@
    "columns": [{ "label": "Agent", "text": "{{agent}}" }, { "label": "Bug task", "text": "{{task}}" }, { "label": "Items", "text": "{{ids}}" }] },
   { "id": "ownMig", "type": "table", "title": "Ownership", "needs": "mig", "source": "own", "keepEmpty": true,
    "columns": [{ "label": "Agent", "text": "{{agent}}" }, { "label": "Bug task", "text": "{{task}}" }, { "label": "Items", "text": "{{ids}}" }, { "label": "Migration range", "text": "{{range|ask the coordinator if you need one}}" }] },
-  { "id": "tail", "type": "text", "gate": true, "text": "Branches `{{branch}}`; worktree prefix `{{slug}}`; board run `{{runName}}`. Tracker (`{{kit}}/skills/crafty/crafty.ps1 tracker`):\nin progress → review (bossy.ps1 track sets promoted when all merge). The workflow merges after review: do NOT merge yourself.\nRegister: `{{kit}}/skills/bossy/bossy.ps1 track add -Task {{task}} -Discover`." },
-  { "id": "phones", "type": "text", "needs": "app", "glue": "\n", "text": "Phones (app bugs): the local-env APK (`phoney.ps1 build -Local`, `phoney.ps1 acquire -Agent {{agent}} -Apk local`); release it when done." },
+  { "id": "tail", "type": "text", "gate": true, "text": "Branches `{{branch}}`; worktree prefix `{{slug}}`; board run `{{runName}}`. Tracker (`{{kit}}/skills/crafty/crafty.py tracker`):\nin progress → review (bossy.py track sets promoted when all merge). The workflow merges after review: do NOT merge yourself.\nRegister: `{{kit}}/skills/bossy/bossy.py track add -Task {{task}} -Discover`." },
+  { "id": "phones", "type": "text", "needs": "app", "glue": "\n", "text": "Phones (app bugs): the local-env APK (`phoney.py build -Local`, `phoney.py acquire -Agent {{agent}} -Apk local`); release it when done." },
   { "id": "end", "type": "text", "needs": "!app", "glue": "\n", "text": "" }
  ],
  "destinations": ["file"]

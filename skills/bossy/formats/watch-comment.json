@@ -1,6 +1,6 @@
 {
  "kind": "watch-comment",
- "doc": "watchy's comment on a known signature's task (doc-formats 12; templates.md watch-<env>): counts vs baseline, window, sample, query. Writer: watchy (doc fill, doc render --out <f>, then crafty.ps1 tracker comment <task> -Kind watch-<env> -File <f>: the next window edits it).",
+ "doc": "watchy's comment on a known signature's task (doc-formats 12; templates.md watch-<env>): counts vs baseline, window, sample, query. Writer: watchy (doc fill, doc render --out <f>, then crafty.py tracker comment <task> -Kind watch-<env> -File <f>: the next window edits it).",
  "fields": {
   "env": { "type": "string", "required": true }, "signature": { "type": "text", "required": true, "max": 20 },
   "count": { "type": "number", "required": true }, "before": { "type": "number", "doc": "the baseline window's count" },

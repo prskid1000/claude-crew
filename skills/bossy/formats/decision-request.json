@@ -1,6 +1,6 @@
 {
  "kind": "decision-request",
- "doc": "A decision the owner makes (templates.md decision-request): contracts-file note and the fallback with no question tool. Writer: lib.ps1 Format-KitDecision (decide ask, decide list -Ask); cells arrive escaped (Get-KitMdCell).",
+ "doc": "A decision the owner makes (templates.md decision-request): contracts-file note and the fallback with no question tool. Writer: _kit.decisions.decision_text (decide ask, decide list -Ask); cells arrive escaped (Get-KitMdCell).",
  "join": "\n",
  "fields": {
   "id": { "type": "string", "required": true }, "agent": { "type": "string" }, "item": { "type": "string" }, "task": { "type": "string" }, "mrs": { "type": "list" },

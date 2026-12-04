@@ -39,7 +39,7 @@ flag.", "why_today": "(inferred) The flag came after the job.", "why_not_prod": 
 Project profile (<kit>/org/projects/<project>.md, the org layer, else <kit>/skills/crafty/projects/<project>.local.md; one per project):
 # Project profile: <name>
 ## Repo layout
-| Layer | Repo / folder | Stack (crafty.ps1 stack) | Notes (migration tool, single- or multi-tenant, ...) |
+| Layer | Repo / folder | Stack (crafty.py stack) | Notes (migration tool, single- or multi-tenant, ...) |
 ## Intended-behaviour sources
 - docs / knowledge base / MCP tools / decision records
 ## Live / test data (read-only)

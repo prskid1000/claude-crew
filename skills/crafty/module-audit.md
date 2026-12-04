@@ -29,4 +29,4 @@ One folder, feature or service; findings only, no code changes. `<kit>` = the wo
    validate <file>` (= `schema problems: none`), `findings summary <file> --sources "<used>"` and `devtools.py doc` (HTML).
 6. Hand off to the person reviewing the findings: accepted ones become a /buildy brief (bossy step 2) or bug tasks; one
    rejected as a false positive -> a line in the profile ("Known by-design" / "Review lessons"); a lesson for any codebase ->
-   `bossy.ps1 learn -Skill revy -Lesson "..."`.
+   `bossy.py learn -Skill revy -Lesson "..."`.

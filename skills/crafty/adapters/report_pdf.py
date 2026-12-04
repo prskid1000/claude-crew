@@ -1,4 +1,4 @@
-# Usage: dot-sourced by lib.ps1 from adapters/. Exit codes: none here (its verbs exit through lib.ps1).
+# Usage: loaded by devtools.py from adapters/. Exit codes: none here (its verbs exit through devtools.py).
 """Report adapter pdf: reports.type pdf = the HTML printed by a headless Chrome / Chromium / Edge (or reports.pdfCommand with
 {in} {out}), kept like markdown. Loaded by devtools.py from skills/crafty/adapters/."""
 import os, shutil, sys
@@ -9,7 +9,7 @@ dt = None
 
 
 def find_browser():
-    """The kit's one Python list of a local Chrome / Edge / Chromium (devtools.py mmdc_setup too; JS: pokey/browser.mjs CHROME); '' = none."""
+    """The kit's one Python list of a local Chrome / Edge / Chromium (devtools.py mmdc_setup too; JS: pokey/lib/browser.py CHROME); '' = none."""
     pf = [os.environ.get(v) for v in ('ProgramFiles', 'ProgramFiles(x86)', 'LOCALAPPDATA') if os.environ.get(v)]
     win = [os.path.join(x, *y) for x in pf for y in (('Google', 'Chrome', 'Application', 'chrome.exe'), ('Microsoft', 'Edge', 'Application', 'msedge.exe'))]
     names = [shutil.which(n) for n in ('chrome', 'google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser', 'microsoft-edge', 'msedge')]

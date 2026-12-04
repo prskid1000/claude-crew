@@ -1,22 +1,22 @@
 # This repo IS a workspace's .claude folder (git clone ... <workspace>/.claude). Everything below stays local.
-# Org-only paths not covered here go in skills/crafty/kit.local.json "localOnly": bossy.ps1 setup writes them into
-# .git/info/exclude (bossy.ps1 health runs it at SessionStart), so they never show in git status.
+# Org-only paths not covered here go in skills/crafty/kit.local.json "localOnly": bossy.py setup writes them into
+# .git/info/exclude (bossy.py health runs it at SessionStart), so they never show in git status.
 
 # runtime (disposable: work/ cache/ logs/) and durable local state (tracking, learning, deploy log, tracker-none, local env secrets)
 /.runtime/
 /.state/
-# the old layout (bossy.ps1 setup -Migrate moves it)
+# the old layout (bossy.py setup -Migrate moves it)
 /.claude-runtime/
 /.claude/
 
-# local config, org rules and lessons (bossy.ps1 setup -WriteLocal writes the config files from kit.example.json)
+# local config, org rules and lessons (bossy.py setup -WriteLocal writes the config files from kit.example.json)
 *.local.*
 *.local/
 settings.local.json
 skills/phoney/swarm.config.json
 skills/phoney/swarm.json
 rules/*.local.md
-# the org layer: a private org repo cloned here (bossy.ps1 setup; SETUP.md "Org layer") and the rules generated from it
+# the org layer: a private org repo cloned here (bossy.py setup; SETUP.md "Org layer") and the rules generated from it
 /org/
 /rules/org/
 
@@ -27,7 +27,7 @@ rules/*.local.md
 /scheduled_tasks.json
 /worktrees/
 
-# lock files the kit keeps next to the file they guard (lib.ps1 lock helpers; cleanup drops stale ones)
+# lock files the kit keeps next to the file they guard (_kit lock helpers; cleanup drops stale ones)
 *.lock
 
 # installs, caches, build output

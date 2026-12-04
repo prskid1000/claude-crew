@@ -21,10 +21,10 @@ def add(p):
     p.add_argument('path')
     p.add_argument('--source', help='a local source folder to match against the source maps')
 
-JS_EXT = ('.js', '.mjs', '.cjs', '.jsx', '.bundle')
+JS_EXT = ('.js', '.mjs', '.cjs', '.jsx', '.bundle')   # ref-ok: target app file types
 
 # ---- ast: one node pass per file: bundler modules, rename-resistant fingerprints, IPC calls
-AST_JS = r'''// reversy-ast.mjs: reversy's AST pass (our own). argv: <babel dir> <list.json>; prints one JSON line per file
+AST_JS = r'''// reversy-ast.mjs: reversy's AST pass (our own; ref-ok: a temp node script it writes). argv: <babel dir> <list.json>; prints one JSON line per file
 import { createRequire } from 'node:module'
 import fs from 'node:fs'
 import crypto from 'node:crypto'
@@ -97,7 +97,7 @@ def ast_pass(files, cache, lims):
         return [regex_pass(f) for f in files]
     sdir = osp.join(lib.kit_path('cache'), 'reversy', '_scripts')
     os.makedirs(sdir, exist_ok=True)
-    js = osp.join(sdir, 'reversy-ast.mjs')
+    js = osp.join(sdir, 'reversy-ast.mjs')   # ref-ok: a temp node script for target apps
     if not osp.exists(js) or open(js, encoding='utf-8').read() != AST_JS:
         with open(js, 'w', encoding='utf-8', newline='\n') as fh:
             fh.write(AST_JS)

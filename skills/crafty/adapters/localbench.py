@@ -1,4 +1,4 @@
-"""localbench.py: replay recorded real agent steps against a local model and score them (crafty.ps1 local bench).
+"""localbench.py: replay recorded real agent steps against a local model and score them (crafty.py local bench).
   build  [-Set s] [-Roles r1,r2] [-N 4] [-Since yyyy-mm-dd] [-Transcripts dir] [-Force | -Add]   replay set from recorded steps, per
          role; an existing set: -Force empties it (results of a changed task are never reused: meta.promptSha), -Add tops each
          run unit up to -N with transcripts the set lacks (a unit with none: "no history")
@@ -205,7 +205,7 @@ def cmd_runon(a):
     for u in unknown:
         print(f'  UNKNOWN {u}: no such run unit (a typo or a retired step): remove it')
     if use and not a.write:
-        print('  models.local.use is retired: crafty.ps1 local bench runon -Write <kit.local.json> folds it into models.runOn')
+        print('  models.local.use is retired: crafty.py local bench runon -Write <kit.local.json> folds it into models.runOn')
     return 1 if unknown else 0
 
 
@@ -889,7 +889,7 @@ def cmd_curate(a):
     return 0 if n else 1
 
 
-# ---- run: each task through crafty.ps1 local claude (the launcher's checks, seat and env), no tools, one id at a time
+# ---- run: each task through crafty.py local claude (the launcher's checks, seat and env), no tools, one id at a time
 def cmd_run(a):
     td, ids = tasks_of(a)
     if not ids:
@@ -905,8 +905,7 @@ def cmd_run(a):
             env.pop(k, None)
         else:
             env[k] = str(v)
-    crafty = osp.join(KIT_DIR, 'skills', 'crafty', 'crafty.ps1')
-    pwsh = 'pwsh'
+    crafty = osp.join(KIT_DIR, 'skills', 'crafty', 'crafty.py')
     for tid in ids:
         psha = (rjson(osp.join(td, tid, 'meta.json'), {}) or {}).get('promptSha')
         con = '' if bare else contract_of(td, tid)
@@ -920,7 +919,7 @@ def cmd_run(a):
             with open(cp, 'w', encoding='utf-8') as fh:
                 fh.write(con)
         rest = ['--', '--tools=', '--strict-mcp-config', '--no-session-persistence'] + ([] if bare else ['--append-system-prompt-file', cp])
-        argv = [pwsh, '-NoProfile', '-File', crafty, 'local', 'claude', '-Model', real, '-Agent', a.agent, '-WaitMinutes', '0', '-PromptFile', osp.join(td, tid, 'prompt.md')] + rest
+        argv = [sys.executable, '-X', 'utf8', crafty, 'local', 'claude', '-Model', real, '-Agent', a.agent, '-WaitMinutes', '0', '-PromptFile', osp.join(td, tid, 'prompt.md')] + rest
         t0 = time.time()
         pr = subprocess.Popen(argv, cwd=osp.join(td, tid), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=os.name != 'nt')
         try:
@@ -1130,7 +1129,7 @@ def cmd_diff(a):
 
 
 def main(argv):
-    ap = argparse.ArgumentParser(prog='crafty.ps1 local bench', add_help=True)
+    ap = argparse.ArgumentParser(prog='crafty.py local bench', add_help=True)
     ap.add_argument('verb', choices=['build', 'run', 'score', 'report', 'diff', 'coverage', 'runon', 'baseline'])
     ap.add_argument('-Set', '--set', dest='set', default='')
     ap.add_argument('-Curate', '--curate', dest='curate', type=int, default=0)

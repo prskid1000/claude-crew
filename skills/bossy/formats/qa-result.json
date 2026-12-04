@@ -1,6 +1,6 @@
 {
  "kind": "qa-result",
- "doc": "The QA result comment on a tested task (one line, edited in place; tracker comment kind qa-result). Writer: pokey.ps1 finalize; the counts and check ids are the tester's verdict trail.",
+ "doc": "The QA result comment on a tested task (one line, edited in place; tracker comment kind qa-result). Writer: pokey.py finalize; the counts and check ids are the tester's verdict trail.",
  "join": "",
  "fields": {
   "icon": { "type": "string" }, "retest": { "type": "bool" }, "env": { "type": "string" }, "date": { "type": "string" },

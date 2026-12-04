@@ -4,7 +4,7 @@ settings one", facets and a control per type).
   python -X utf8 skills/bossy/kitbag.py settings list [--where <facet>=<v>,<v>]... [--q "<words>"] [--group <g>] [--changed] [--kind <k>] [--repo <r>] [--json]
   python -X utf8 skills/bossy/kitbag.py settings facets [--json]   # counts per facet; dead (unread params) and duplicate (two registries) candidates
   python -X utf8 skills/bossy/kitbag.py settings explain <key> [--kind k] [--repo r] [--json]   # each layer's value and the winner (any config key)
-  python -X utf8 skills/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
+  python -X utf8 skills/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
   python -X utf8 skills/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--layer personal|machine|org] [--decision <id>] [--why "<text>"]
   python -X utf8 skills/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--layer personal|machine|org] [--why "<text>"]
   python -X utf8 skills/bossy/kitbag.py settings dash --json     # the dashboard's Settings data: rows, facets, controls, the page's edit token, edit statuses
@@ -19,13 +19,13 @@ secret; a class b key off needs --decision <id> (the owner's own dashboard edit 
 (kit.personal.local.json; the default) | machine (kit.local.json; the default for machine keys and where a key already lives) |
 org (org/kit.org.json, committed and pushed to the org repo's origin on gitHost, never a kit remote; person-keyed keys refused).
 Each write: a lock, a .bak copy (bak_name; org: git is the backup), the key set in place (order, _readme, indent kept), an atomic
-replace, one params-changes line (at, key, ctx, from, to, why, who, via). Learned tunables also: bossy.ps1 param pin|unpin|reset.
+replace, one params-changes line (at, key, ctx, from, to, why, who, via). Learned tunables also: bossy.py param pin|unpin|reset.
 Dashboard edits (owner 2026-12-01; server 2026-12-02, dec-dashboard-2/-3): each page build embeds tok = HMAC(.state machine key,
 build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|body)} and POSTs it to kitbag_serve.py; apply_post
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L34 catalog · L332 audit · L425 rows · L563 check · L623 write · L761 edits
+Sections: L34 catalog · L331 audit · L436 noread · L537 rows · L675 check · L735 write · L873 edits
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -113,7 +113,7 @@ def catalog(kit=None):
             lo, hi = 0 if lo is None else lo, 100 if hi is None else hi
         how, d = sp.get('how', ''), _num(sp.get('default')) or 0
         rule = ' '.join(f'{x}={sp[x]}' for x in ('q', 'k', 'up', 'down', 'min', 'safe') if x in sp)
-        # the learner's range (lib.ps1 Get-KitParamClamp); the owner's own value may sit outside it
+        # the learner's range (_kit.params.clamp); the owner's own value may sit outside it
         top = _num(sp.get('ceil')) or (min(100, 4 * d) if unit == '%' else 1 if d <= 1 and (unit in ('ratio', 'share') or sp.get('src') == 'share') else 4 * d)
         top = min(top, _num(sp['cap'])) if sp.get('cap') else top
         clamp = f'{_num(sp.get("floor")) if sp.get("floor") else _num(round(d / 4, 3))}..{_num(top)}{" (owner cap)" if sp.get("cap") else ""}'
@@ -231,8 +231,7 @@ LAYER_WORDS = {'default': 'the kit default', 'personal': 'your personal layer', 
 
 
 def learn_text(c, layer='default'):
-    """The "How it's learned" line (owner 2026-12-02), in plain words from the params.registry.json spec and the learner (lib.ps1
-    Get-KitParamRec, Invoke-ParamLearn); a fixed setting names the layer that sets it. '' = a spec the learner cannot read."""
+    """The "How it's learned" line (owner 2026-12-02), in plain words from the params.registry.json spec and the learner (_kit.params.rec, Invoke-ParamLearn); a fixed setting names the layer that sets it. '' = a spec the learner cannot read."""
     sp = c.get('spec') or {}
     if not c.get('learned') or sp.get('how') == 'config':
         why = PARAM_FIXED.get(sp.get('fixed') or '')
@@ -315,7 +314,7 @@ def candidates(kit=None):
     params = (load_json(osp.join(kit, PARAMS_JSON))[0] or {}).get('params') or {}
     steps = (load_json(osp.join(kit, STEPS_JSON))[0] or {}).get('steps') or {}
     ex = load_json(osp.join(kit, EXAMPLE_JSON))[0] or {}
-    texts = {f: read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.ps1', '.py', '.mjs', '.js')) and not f.startswith('tests/')}
+    texts = {f: read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.py', '.js')) and not f.startswith('tests/')}
     code = '\n'.join(texts.values())
     _CAND[kit + '|nosrc'] = set(param_unmeasured(texts=texts)) if texts else set()   # no file list (not a git clone): no "not learning" claim
     dead = {key for key in params if key not in code and not re.search(re.escape(key.rsplit('.', 1)[0]) + r'''\.(?:[{$]|['"]\s*\+)''', code)}
@@ -330,10 +329,12 @@ def candidates(kit=None):
 
 
 # ---- audit: settings check (settings audit 2026-12-02): layer files vs known keys, code reads vs known keys, the one layer reader
-LAYER_READERS = ('skills/crafty/lib.ps1', 'skills/crafty/kit-config.mjs', 'skills/bossy/kitbag.py')   # the three resolvers, one per language
+LAYER_READERS = ('skills/_kit/config.py', 'skills/crafty/kit_config.py', 'skills/bossy/kitbag.py')   # the layer resolvers
 LAYER_OPEN = re.compile(r'''Join-Path[^\n]*?kit\.local\.json['"]|(?:osp\.join\(|os\.path\.join\(|\bjoin\()[^\n)]*kit\.local\.json''')   # the file's path built in code
 KEY_READS = (re.compile(r'''Get-Kit(?:Setting|Param|Value)\s+['"]([A-Za-z]\w*(?:\.\w+)+)['"]'''), re.compile(r'''\b(?:kit_param|kitParam|kitPin)\(\s*(?:\w+,\s*)?['"]([A-Za-z]\w*(?:\.\w+)+)['"]'''),
-             re.compile(r'''\b(?:cfg_at|at)\(\s*[\w.()]+,\s*['"]([A-Za-z]\w*(?:\.\w+)+)['"]'''))
+             re.compile(r'''\b(?:cfg_at|at)\(\s*[\w.()]+,\s*['"]([A-Za-z]\w*(?:\.\w+)+)['"]'''),   # Python readers (audit P2)
+             re.compile(r'''(?<!\w)(?:setting|_setting|cfg|step_conf|param|fparam|_p|num|pnum)\(\s*['"]([A-Za-z]\w*(?:\.\w+)+)['"]'''))
+ENVY_OPT = re.compile(r'''(?<![\w])(?:config\.)?opt\(\s*['"]([A-Za-z]\w*(?:\.\w+)+)['"]''')   # envy config.opt(k) reads localEnv.<k>
 
 
 def known_keys(kit=None):
@@ -358,7 +359,7 @@ def unknown_key(key, kit=None, names=None, code=None):
     names = names if names is not None else known_keys(kit)[1]
     if is_known(key, names):
         return None
-    code = code if code is not None else '\n'.join(read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.ps1', '.py', '.mjs', '.js')) and not f.startswith('tests/'))
+    code = code if code is not None else '\n'.join(read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.py', '.js')) and not f.startswith('tests/'))
     return None if re.search(r'''['".]''' + re.escape(key.rsplit('.', 1)[-1]) + r'\b', code) else nearest_key(key, names)
 
 
@@ -384,33 +385,39 @@ def code_reads(kit, files=None):
     """{dotted key: first file:line} of every literal settings read in tracked code (tests read made-up keys)."""
     out = {}
     for f in files if files is not None else tracked(kit):
-        if not f.endswith(('.ps1', '.py', '.mjs', '.js')) or f.startswith('tests/'):
+        if not f.endswith(('.py', '.js')) or f.startswith('tests/'):
             continue
         for ln, line in enumerate(read(osp.join(kit, f)).split('\n'), 1):
             for rx in KEY_READS:
                 for key in rx.findall(line):
                     out.setdefault(key, f'{f}:{ln}')
+            for key in ENVY_OPT.findall(line) if f.startswith('skills/envy/') else ():
+                out.setdefault('localEnv.' + key, f'{f}:{ln}')
     return out
 
 
 def settings_check(kit=None, files=None):
     """[(code, where, what)]: SET-LAYER a file besides the three resolvers opens kit.local.json to read settings (org / personal values
     are lost there; a writer or a path print says `layer-ok: <why>` on the line); SET-MISSPELT a layer file's key within 2 edits of a
-    known one; SET-UNDECLARED code reads a key no catalog, sample or `_doc` row names (counted against _facets.undeclared)."""
+    known one; SET-UNDECLARED code reads a key no catalog, sample or `_doc` row names (counted against _facets.undeclared); SET-RENAMED
+    a layer sets a merged key's old name; SET-NOREAD a catalog key no code reads (key_readers; a desc line with `judgement: <why>` is exempt)."""
     kit = kit or KIT_DIR
     cat, names = known_keys(kit)
     out = []
     for f in files if files is not None else tracked(kit):
-        if f in LAYER_READERS or f.startswith('tests/') or not f.endswith(('.ps1', '.py', '.mjs', '.js')):
+        if f in LAYER_READERS or f.startswith('tests/') or not f.endswith(('.py', '.js')):
             continue
         for ln, line in enumerate(read(osp.join(kit, f)).split('\n'), 1):
             if LAYER_OPEN.search(line) and 'layer-ok:' not in line:
                 out.append(('SET-LAYER', f'{f}:{ln}', 'reads kit.local.json itself: org and personal layer values are ignored here -> the merged config '
-                            '(lib.ps1 Get-KitSetting, kit-config.mjs kitConfig, kitbag.py resolve_config(config_layers(kit))); a writer: `layer-ok: <why>` on the line'))
-    code = '\n'.join(read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.ps1', '.py', '.mjs', '.js')) and not f.startswith('tests/'))
+                            '(_kit.config.setting, kit_config.py kitConfig, kitbag.py resolve_config(config_layers(kit))); a writer: `layer-ok: <why>` on the line'))
+    code = '\n'.join(read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.py', '.js')) and not f.startswith('tests/'))
+    ren = renamed_keys(kit)
     for layer, vals in config_layers(kit):
         for p in key_paths({k: v for k, v in vals.items() if not k.startswith('_')}):
-            near = None if '._' in p else unknown_key(p, kit, names, code)
+            if p in ren:
+                out.append(('SET-RENAMED', f'{layer} layer {p}', f'renamed to {ren[p]}: kitbag.py migrate moves a machine / personal value (org: edit org/kit.org.json)'))
+            near = None if '._' in p or p in ren else unknown_key(p, kit, names, code)
             if near:
                 out.append(('SET-MISSPELT', f'{layer} layer {p}', f'not a setting, nearest: {near} -> rename it (kitbag.py settings explain {near})'))
     user = lambda k: any(k == m or k.startswith(m + '.') for m in USER_MAPS)   # strict: a catalog key, its section, a map entry
@@ -419,7 +426,112 @@ def settings_check(kit=None, files=None):
     if base is not None and len(und) > int(base):
         out.append(('SET-UNDECLARED', min(und.values()), f'{len(und)} setting(s) read by code outside the catalog (no registry row, no kit.example.json sample; '
                     f'baseline {base}): {", ".join(sorted(und)[:8])}{" ..." if len(und) > 8 else ""} -> a sample or a registry row (kitbag.py settings check lists all)'))
+    desc = (load_json(osp.join(kit, DESC_JSON))[0] or {}).get('desc') or {}
+    for key, where in key_readers(kit, [k for k in cat if 'judgement:' not in (desc.get(k) or '')], files).items():
+        if not where:
+            out.append(('SET-NOREAD', key, 'no code reads it (prose alone leaves it to an agent): read it in a script, drop it, or say "judgement: <why>" in its settings.desc.json line'))
     return out, und
+
+
+# ---- noread: SET-NOREAD (settings audit 2026-12-04, owner: every setting "used in code ... deterministic, not orphaned or given to agent to think")
+NOREAD_SKIP = ('skills/bossy/kitbag_settings.py', 'skills/bossy/lib/settings_edit.py')   # list and edit every key: no reader
+
+
+def _code_text(f, t):
+    """Code without comments; workflow template literals (agent prompts) blanked, line count kept."""
+    if f.endswith('.js'):
+        return _js_blank(t)
+    return '\n'.join(code_line(l, '#') for l in t.split('\n'))
+
+
+def _js_blank(t):
+    """JS with comments and template-literal text blanked (${...} code kept); quoted strings kept (a key passed to a reader)."""
+    out, i, n, st = list(t), 0, len(t), ['c']   # c code, t template text, e<depth> template expression
+    while i < n:
+        ch, top = t[i], st[-1]
+        if top == 't':
+            if ch == '\\':
+                out[i] = ' '
+                if i + 1 < n and t[i + 1] != '\n':
+                    out[i + 1] = ' '
+                i += 2
+                continue
+            if ch == '`':
+                st.pop()
+            elif t.startswith('${', i):
+                st.append(0)
+                i += 2
+                continue
+            elif ch != '\n':
+                out[i] = ' '
+            i += 1
+            continue
+        if ch in '\'"':
+            j = i + 1
+            while j < n and t[j] not in (ch, '\n'):
+                j += 2 if t[j] == '\\' else 1
+            i = j + 1
+        elif t.startswith('//', i):
+            j = t.find('\n', i)
+            j = n if j < 0 else j
+            out[i:j] = ' ' * (j - i)
+            i = j
+        elif t.startswith('/*', i):
+            j = t.find('*/', i + 2)
+            j = n if j < 0 else j + 2
+            out[i:j] = [c if c == '\n' else ' ' for c in t[i:j]]
+            i = j
+        elif ch == '/' and re.search(r'(?:^|[(,=:\[!&|?{};+\-*%<>~^]|\breturn)\s*$', t[max(0, i - 40):i]):   # a regex literal: skipped whole
+            j, cls = i + 1, False
+            while j < n and t[j] != '\n' and (cls or t[j] != '/'):
+                cls = (cls or t[j] == '[') and t[j] != ']'
+                j += 2 if t[j] == '\\' else 1
+            i = j + 1
+        else:
+            if ch == '`':
+                st.append('t')
+            elif isinstance(top, int) and ch == '{':
+                st[-1] += 1
+            elif isinstance(top, int) and ch == '}':
+                st[-1] -= 1
+                if st[-1] < 0:
+                    st.pop()
+            i += 1
+    return ''.join(out)
+
+
+def key_readers(kit, keys, files=None):
+    """{key: first 'file:line' that reads it, or ''}: the full key quoted, a built family (prefix.$x, prefix.{x}, 'prefix.' +), its last
+    two words as a member chain or index pair, or its last word quoted / a member in a file that names its first word."""
+    texts = {}
+    for f in files if files is not None else tracked(kit):
+        if f.endswith(('.py', '.js')) and not f.startswith('tests/') and f not in NOREAD_SKIP:
+            texts[f] = _code_text(f, read(osp.join(kit, f)))
+    words = {f: set(re.findall(r'[A-Za-z_][\w-]*', t)) for f, t in texts.items()}
+    q, out = r'''['"`]''', {}
+    for key in keys:
+        s, hit = key.split('.'), ''
+        rx = [q + re.escape(key) + r'''['"`.]''']
+        if len(s) > 1:
+            a, b = re.escape(s[-2]), re.escape(s[-1])
+            rx += [re.escape(key.rsplit('.', 1)[0]) + r'''\.(?:\$|\{|['"`]\s*\+)''', r'(?<![\w-])' + a + r'\??\.' + b + r'(?![\w-])',
+                   q + a + q + r'\s*\]\s*\[\s*' + q + b + q, r'''get\(\s*['"]''' + a + r'''['"].*get\(\s*['"]''' + b + "['\"]"]
+            rx += [q + r'\.'.join(re.escape(x) if j != i else r'(?:\{[^}\n]*\}|\$\(?[\w.]+\)?)' for j, x in enumerate(s)) + q for i in range(1, len(s) - 1)]   # docs.{k}.code, "docs.$kind.code"
+        strong, weak = re.compile('|'.join(rx)), re.compile(q + re.escape(s[-1]) + q + r'|[.$]' + re.escape(s[-1]) + r'(?![\w-])')
+        for f, t in texts.items():
+            if s[-1] not in words[f] and (len(s) < 2 or s[-2] not in words[f]):
+                continue
+            m = strong.search(t) or (weak.search(t) if s[0] in words[f] and (len(s) < 3 or s[-2] in words[f]) else None)   # a section read: its parent named too
+            if m:
+                hit = f'{f}:{t.count(chr(10), 0, m.start()) + 1}'
+                break
+        out[key] = hit
+    return out
+
+
+def renamed_keys(kit=None):
+    """{old key: new key} (params.registry.json _renamed): a merged setting's old name; migrate moves its layer values."""
+    return (load_json(osp.join(kit or KIT_DIR, PARAMS_JSON))[0] or {}).get('_renamed') or {}
 
 
 # ---- rows: each key's value through the layers, its facets, state, control and save layer (dashboard + settings list)
@@ -597,7 +709,7 @@ def check_value(key, value, decision='', via='cli', layer='machine'):
         if step_resolve(key, {key: e}, {}, {'run': {'steps': {key: value}, 'stepsDecision': 'x'}})['refused']:
             return f'{key}: {json.dumps(value)} is not ' + (f'one of {"|".join(map(str, e["modes"]))}' if e.get('modes') else f'a {e.get("type")} in {e.get("min", "-")}..{e.get("max", "-")}')
         if c['class'] == 'b' and value == 'off' and not decision and via != 'ui':
-            return f'{key}: class b off needs --decision <id> (an owner word: bossy.ps1 decide ask); off means: {(e.get("off") or {}).get("say", "")}'
+            return f'{key}: class b off needs --decision <id> (an owner word: bossy.py decide ask); off means: {(e.get("off") or {}).get("say", "")}'
         return ''
     if c['base'] == 'number':
         if not num or value != value:
@@ -629,7 +741,7 @@ def _indent(text):
 def write_key(path, dotted, value, remove=False, backup=True):
     """Set (or remove) one dotted key in a JSON file, other keys and their order untouched; -> the old value."""
     with locked(path):
-        text = open(path, encoding='utf-8-sig').read() if osp.isfile(path) else '{}\n'   # a BOM (PowerShell 5) reads like load_json
+        text = open(path, encoding='utf-8-sig').read() if osp.isfile(path) else '{}\n'   # a BOM (an old Windows editor) reads like load_json
         data = json.loads(text or '{}')
         parts, cur = dotted.split('.'), data
         for p in parts[:-1]:
@@ -668,7 +780,7 @@ def org_ready():
     """'' when the org layer can be written (a git clone with an origin on gitHost, not a kit remote), else why not."""
     d = org_dir(KIT_DIR)
     if not osp.isdir(osp.join(d, '.git')):
-        return f'org layer: {d} is no git clone (bossy.ps1 setup clones org.repo; SETUP.md "Org layer")'
+        return f'org layer: {d} is no git clone (bossy.py setup clones org.repo; SETUP.md "Org layer")'
     rc, url, _ = git(d, 'remote', 'get-url', 'origin', timeout=20)
     if rc or not url.strip():
         return 'org layer: the org repo has no origin remote'
@@ -685,7 +797,7 @@ def org_push(key):
     d = org_dir(KIT_DIR)
     ce = (resolve_config(config_layers(KIT_DIR)).get('commit') or {}).get('env') or {}
     os.environ.update({str(k): str(v) for k, v in (ce.items() if isinstance(ce, dict) else ())})   # commit.env: the repo's hooks see it
-    try:   # commit.precommitStrict: on only while its tools run (process-gates.ps1 Get-KitPrecommitStrict writes this)
+    try:   # commit.precommitStrict: on only while its tools run (lib/process_gates.py Get-KitPrecommitStrict writes this)
         st = load_json(osp.join(kit_path('cache'), 'precommit-strict.json'))[0] or {}
         if st.get('on') and st.get('var'):
             os.environ[str(st['var'])] = '1'
@@ -869,7 +981,7 @@ def dash_payload(now=None):
     """The dashboard's Settings data: compact rows (facets, control, layer, lock reason, param rule), the page token, edit statuses."""
     import secrets
     now = int(now or time.time())
-    build, exp = f'{kit_stamp("file")}-{secrets.token_hex(3)}', now + 86400   # no ISO stamp: PowerShell would re-format a date
+    build, exp = f'{kit_stamp("file")}-{secrets.token_hex(3)}', now + 86400   # no ISO stamp: a JSON reader would re-format a date
     pr = (load_json(osp.join(KIT_DIR, PARAMS_JSON))[0] or {}).get('params') or {}
     ly, last = config_layers(KIT_DIR), last_changes()
     rs = []

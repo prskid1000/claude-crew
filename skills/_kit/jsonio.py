@@ -1,0 +1,217 @@
+"""JSON + state io (Read-/Write-KitState, Write-KitAtomic, Invoke-KitLocked, Update-KitTaskIndex).
+Sections: L9 io · L88 state · L131 tracking
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
+import contextlib, json, os, sys, time
+import os.path as osp
+
+from .paths import kit_stamp, task_file
+
+# ---- io: text, JSON, atomic writes, locks
+
+def read_text(path):
+    """Read-KitText: the text, None when missing; a file that is not UTF-8 is read with replacement chars (never raises)."""
+    try:
+        with open(path, encoding='utf-8-sig') as fh:
+            return fh.read()
+    except UnicodeDecodeError:
+        with open(path, encoding='utf-8-sig', errors='replace') as fh:
+            return fh.read()
+    except (OSError, TypeError):
+        return None
+
+
+def read_json(path, default=None):
+    """Any JSON value; default when missing or invalid."""
+    t = read_text(path)
+    try:
+        return default if t is None else json.loads(t)
+    except ValueError:
+        return default
+
+
+def json_default(o):
+    """JSON of what json cannot write: dates as ISO 8601 (ConvertTo-Json does), sets as lists, the rest as text."""
+    import datetime
+    if isinstance(o, (datetime.datetime, datetime.date)):
+        return o.isoformat()
+    if isinstance(o, (set, frozenset, tuple)):
+        return list(o)
+    return str(o)
+
+
+def dumps(data):
+    """The kit's file JSON: indent 2, UTF-8 kept (ConvertTo-Json -Depth 32 layout differs; readers parse, never diff)."""
+    return json.dumps(data, indent=2, ensure_ascii=False, default=json_default)
+
+
+def write_atomic(path, text, volatile=None):
+    """Write-KitAtomic: temp + replace in one folder; same text: no write (an old file's time is touched after 5 min);
+    volatile=<regex>: only that part changed -> only the file time moves."""
+    import re
+    p = osp.abspath(path)
+    with contextlib.suppress(OSError, ValueError):   # unreadable (not UTF-8): written
+        if osp.isfile(p) and osp.getsize(p) < 8 << 20:
+            with open(p, encoding='utf-8', newline='') as fh:
+                old = fh.read()
+            if old == text or (volatile and re.sub(volatile, '', old) == re.sub(volatile, '', text)):
+                if old != text or time.time() - osp.getmtime(p) > 300:
+                    os.utime(p)
+                return
+    os.makedirs(osp.dirname(p), exist_ok=True)
+    tmp = f'{p}.{os.getpid()}.tmp'
+    with open(tmp, 'w', encoding='utf-8', newline='') as fh:
+        fh.write(text)
+    for i in range(41):
+        try:
+            os.replace(tmp, p)
+            return
+        except OSError as e:
+            if getattr(e, 'winerror', None) == 87 or e.errno == 22:   # rename refused by the file system: copy over, not atomic
+                import shutil
+                try:
+                    shutil.copyfile(tmp, p)
+                finally:
+                    os.remove(tmp)
+                return
+            if not isinstance(e, PermissionError):
+                os.remove(tmp)
+                raise
+            if i == 40:   # a reader holds it (Windows): retried
+                os.remove(tmp)
+                raise
+            time.sleep(0.05)
+
+
+from .locks import _lock_byte, lock_held, locked   # noqa: F401  (moved to locks.py; old names kept)
+
+
+# ---- state: state files, task index
+def read_state(path):
+    """Read-KitState: a state file's dict; None when missing or not an object (never raises; a bad file logs calls state-bad)."""
+    t = read_text(path) if path else None
+    if t is None or not t.strip():
+        return None
+    try:
+        o = json.loads(t)
+    except ValueError as e:
+        from .log import write_log
+        write_log('calls', 'state-bad', {'file': path, 'error': str(e)})
+        return None
+    return o if isinstance(o, dict) else None
+
+
+def write_state(path, data, version=1):
+    """Write-KitState: schemaVersion, updated, holder {agent (the running verb's who), session, pid, pidStart, holderPid,
+    holderStart}; atomic."""
+    from .log import CALL
+    from .proc import holder, pid_start
+    data = dict(data)
+    data.update(schemaVersion=version, updated=kit_stamp(), holder={'agent': str((CALL.get('who') or {}).get('agent') or ''), 'session': os.environ.get('KIT_SESSION', ''),
+                                                                   'pid': os.getpid(), 'pidStart': pid_start(os.getpid()), **holder()})
+    write_atomic(path, dumps(data))
+    return data
+
+
+def update_task_index(task, change):
+    """Update-KitTaskIndex: change(x) on .state/tasks/<id>.json under its lock; docs / comments dicts and envRuns list ensured."""
+    if not task or task.startswith('-') or task[0].isspace():
+        raise ValueError(f"not a task id: '{task}' (a flag where the task id goes?)")
+    f = task_file(task)
+    os.makedirs(osp.dirname(f), exist_ok=True)
+    with locked(f):
+        x = read_state(f) or {'task': task}
+        for k in ('docs', 'comments'):
+            if not isinstance(x.get(k), dict):
+                x[k] = {}
+        x['envRuns'] = [r for r in (x.get('envRuns') or []) if r]
+        change(x)
+        return write_state(f, x)
+
+
+# ---- tracking: tracked tasks (.state/tasks, automerge.json)
+def bak_name(file):
+    """Get-KitBakName: <file>.bak (latest); the one before moves to <file>.bak.prev (lint NAME-BACKUP)."""
+    if osp.isfile(file + '.bak'):
+        os.replace(file + '.bak', file + '.bak.prev')
+    return file + '.bak'
+
+
+def read_tracking(strict=False):
+    """Read-KitTracking: {tasks: {id: track}, automerge: {ref: ...}} from .state/tasks/*.json + automerge.json; a legacy
+    tracking.json is read until the first write migrates it. strict: an unreadable file is copied aside (tracking.json: raises)."""
+    import glob, logging, shutil
+    from .paths import kit_path
+    t, f = {'tasks': {}, 'automerge': {}}, kit_path('tracking')
+    if osp.isfile(f):
+        try:
+            old = json.loads(read_text(f) or '')
+            for s in ('tasks', 'automerge'):
+                if isinstance(old.get(s), dict):
+                    t[s].update(old[s])
+        except (ValueError, AttributeError) as e:
+            m = f'tracking: {f} is not valid JSON ({e})'
+            if strict:
+                shutil.copyfile(f, bak_name(f))
+                raise ValueError(f'{m} - fix or remove it; not writing') from None
+            logging.warning(m)
+    for g in glob.glob(osp.join(kit_path('tasks'), '*.json')):
+        x = read_state(g)
+        if x and isinstance(x.get('track'), dict) and x.get('task'):
+            t['tasks'][x['task']] = x['track']
+        elif not x and strict and not osp.exists(g + '.bak'):
+            shutil.copyfile(g, bak_name(g))
+            logging.warning('tracking: %s unreadable (copy kept)', g)
+    am = (read_state(kit_path('automerge')) or {}).get('refs')
+    if isinstance(am, dict):
+        t['automerge'].update(am)
+    return t
+
+
+def update_tracking(change):
+    """Update-KitTracking: change(t) on read_tracking() under one lock; changed tracks go to each task's index file, removed
+    ones drop their 'track' (docs and comments stay); automerge.json rewritten when changed; a legacy tracking.json is deleted."""
+    from .paths import kit_path
+    lk, f = osp.join(kit_path('tasks', create=True), '_tracking'), kit_path('tracking')
+    with locked(lk):
+        t = read_tracking(strict=True)
+        was = {k: json.dumps(v, sort_keys=True, default=str) for k, v in t['tasks'].items()}
+        am0, move = json.dumps(t['automerge'], sort_keys=True, default=str), osp.isfile(f)
+        change(t)
+        for k, tr in list(t['tasks'].items()):
+            if move or was.get(k) != json.dumps(tr, sort_keys=True, default=str):
+                update_task_index(k, lambda x, tr=tr: x.__setitem__('track', tr))
+        for k in [k for k in was if k not in t['tasks']]:
+            update_task_index(k, lambda x: x.pop('track', None))
+        if move or am0 != json.dumps(t['automerge'], sort_keys=True, default=str):
+            write_state(kit_path('automerge'), {'refs': t['automerge']})
+        if move:
+            os.remove(f)
+
+
+def remove_gone_task(task, err):
+    """Remove-KitGoneTask: a task deleted in the tracker (404 + 'not found', not an outage) is dropped from tracking -> True."""
+    import re
+    from .log import write_log
+    if not re.search(r'(?is)(?=.*\b404\b)(?=.*\b(task|issue|item|ticket)\b[^.]{0,30}\b(not found|does not exist|deleted)\b)|could not resolve to an? issue', str(err)):
+        return False
+
+    def drop(t):
+        write_log('calls', 'task-gone', {'task': task, 'error': str(err), 'entry': t['tasks'].get(task)})
+        t['tasks'].pop(task, None)
+    update_tracking(drop)
+    return True
+
+
+def set_task_fields(task, fields):
+    """Set-KitTaskFields: fields into a tracked task's track (untracked: nothing)."""
+    update_tracking(lambda t: t['tasks'][task].update(fields) if t['tasks'].get(task) else None)
+
+
+def env_change_rx():
+    """Get-KitEnvChangeRx: deployed-env change commands (vocab.json envChangeCommands + guard.envChangeCommands); '' = none."""
+    from .config import setting, vocab
+    alts = [a for a in list(vocab().get('envChangeCommands') or []) + list(setting('guard.envChangeCommands', []) or []) if a]
+    if not alts:
+        return ''
+    return (r'(?m)(?:^|[;&|(\n{]|\$\(|\b(?:sudo|env|time|exec|xargs|nohup|call|start)\s)\s*(?:[\w:]+=\S*\s+)*(?:[^\s;&|]*[\\/])?'
+            f'(?P<verb>(?:{"|".join(alts)}))')

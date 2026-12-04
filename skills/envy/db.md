@@ -1,12 +1,12 @@
 # Local env DB (envy SKILL.md "Model" detail)
-Read by datay, the coordinator (`mark`, `restore`, `seed`, `tenant`, `teardown`, `dbtemp`), kitty (`db`), devy (migrations). `db.engine` = an `adapters/db-engines.ps1` adapter (kind db-engine; a missing verb refuses); the cascade
+Read by datay, the coordinator (`mark`, `restore`, `seed`, `tenant`, `teardown`, `dbtemp`), kitty (`db`), devy (migrations). `db.engine` = an `lib/db_engines.py` adapter (kind db-engine; a missing verb refuses); the cascade
 guard and schema tenants need mysql / mariadb (`supportsMarks`); never a whole dump. Snapshot marks (sqlserver,
 sqlite, oracle, search engines) revert the scopes whole.
 - Scopes (`Get-DataScopes`): `db.schemas` + `db.schemasQuery`, else `db.name`; a mark records them, a restore uses the mark's.
 
 ## Migration tool (kind migration)
 - `db.migrations.tool` (else top-level `migrations.tool`; default none: no tool verbs, touched tables from changed files).
-  `liquibase` = `crafty/adapters/liquibase.ps1` (verbs check, discover, pendingSql, tag, rollback, resetEdited,
+  `liquibase` = `crafty/lib/liquibase.py` (verbs check, discover, pendingSql, tag, rollback, resetEdited,
   missingRoutines, rerunRoutines, historyScopes, unmerged).
 - `db.migrations.sets` [ { name, tool, repo, changelog | dir, searchPath, schemas | schemasQuery, registry } ] (paths relative
   to the repo's service folder): one per changelog master. Unset: the tool discovers one; several masters then refuse tag /
@@ -60,7 +60,7 @@ sqlite, oracle, search engines) revert the scopes whole.
 - mysql: once a minute the controller kills the connection with the most temp on disk (session temp tablespaces + TempTable
   mmap files) above `db.tempMaxGB` (5).
 - `dbtemp [-Kill <id>]` lists / kills them with the env file's credential: set `storage.db.use` =
-  `pwsh -NoProfile -File <kit>/skills/envy/envy.ps1 dbtemp -Env <env>`, `storage.db.kill` = the same `-Kill {id}`.
+  `python -X utf8 <kit>/skills/envy/envy.py dbtemp -Env <env>`, `storage.db.kill` = the same `-Kill {id}`.
 
 ## DB buffer pool
 - mysql, `db.bufferPool` set (e.g. `{}`): while a lease or train is live on any env of that db server, the controller grows

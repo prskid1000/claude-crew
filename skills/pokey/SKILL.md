@@ -7,48 +7,49 @@ description: "Load when: testing deployed work on a test env (checky test / veri
 one change, `checky` lead preparing a test-only run, or a person testing by hand.
 **Not when:** several deployed tasks tested by agents -> `/testy` (load `bossy`); before merge -> `envy`; phones -> `phoney`;
 fixing what failed -> `crafty` (bugfix wave).
-**Hands off to:** `pokey.ps1 finalize` (report, tracker comment, result rule; run by /testy), the coordinator (failedTesting
+**Hands off to:** `pokey.py finalize` (report, tracker comment, result rule; run by /testy), the coordinator (failedTesting
 tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
 **Files** (every file in this folder; read or run each only at its step):
 
 | File | Read / run at |
 |---|---|
-| `<kit>/LESSONS.md` | step 0 (and H0, L0): `bossy.ps1 learn -Read -Skill pokey` |
-| `pokey.ps1` | steps 1-4, 6; L1, L3 (verbs: its header) |
-| `<kit>/skills/crafty/crafty.ps1` | step 3 (`check -Step e2e`); L1 Selection (`tracker list/view/owner`; a local env: `envy.ps1 status -Env`) |
-| `browser.mjs` | step 3 (web: read its header first; one logged-in headless Chrome per port) |
-| `matrix.mjs` | step 3 (a UI case at every variant at once; run it, its header prints the usage) |
-| `adapters/*`, `video.py` | used by the `pokey.ps1` / `browser.mjs` verb that needs them |
-| `media.md` | task videos (`pokey.ps1 evidence`) |
+| `<kit>/LESSONS.md` | step 0 (and H0, L0): `bossy.py learn -Read -Skill pokey` |
+| `pokey.py` | steps 1-4, 6; L1, L3 (verbs: its header) |
+| `<kit>/skills/crafty/crafty.py` | step 3 (`check -Step e2e`); L1 Selection (`tracker list/view/owner`; a local env: `envy.py status -Env`) |
+| `lib/browser.py` | step 3 (web: read its header first; one logged-in headless Chrome per port) |
+| `lib/matrix.py` | step 3 (a UI case at every variant at once; run it, its header prints the usage) |
+| `adapters/*`, `lib/*` (port), `video.py` | used by the `pokey.py` / `lib/browser.py` verb that needs them |
+| `media.md` | task videos (`pokey.py evidence`) |
 | `lead.md` | L0-L3, H0-H3: `checky` lead, the coordinator (a test-only run, Selection) |
 | `package.json` | L0: `npm install` in this folder (puppeteer-core) |
 
 ## Tester / verifier steps (test environment only, never production)
-0. `bossy.ps1 learn -Read -Skill pokey`; [Bug] / task: `crafty.ps1 prior` (FOUND: tracker scope);
+0. `bossy.py learn -Read -Skill pokey`; [Bug] / task: `crafty.py prior` (FOUND: tracker scope);
    read the guide, the run's `context` / `contextFiles` (AGENTS.md "File inspection": facts once, then ranges).
    Check SQL/MCP tools once; a tool down is never NOT_TESTED (read APIs).
    Only the run's target (run.json `target`, `alsoTargets`; `api` refuses others); no load, stress or request floods on a
    shared env, even when a guide asks.
-1. **Seat + board:** `pokey.ps1 seat acquire` (exit 4 = still waiting: run it again);
-   `bossy.ps1 board join -Type checky -Run <run> -Area <CODE> -Claims <phone serial>`; CLAIM/DUPLICATE -> stop, report.
-   Phones: `phoney.ps1 acquire|release` (kept over waits < 30 min). Local env "pause": stop its checks; "deploy done": re-run.
-2. **Deployed?** Before any FAIL: `pokey.ps1 deployed -Mrs <repo>!<iid>,...` per task repo; not deployed -> NOT_TESTED
+1. **Seat + board:** `pokey.py seat acquire` (exit 4 = still waiting: run it again);
+   `bossy.py board join -Type checky -Run <run> -Area <CODE> -Claims <phone serial>`; CLAIM/DUPLICATE -> stop, report.
+   Phones: `phoney.py acquire|release` (kept over waits < 30 min). Local env "pause": stop its checks; "deploy done": re-run.
+2. **Deployed?** Before any FAIL: `pokey.py deployed -Mrs <repo>!<iid>,...` per task repo; not deployed -> NOT_TESTED
    "not deployed yet" (all N/A: another product, not undeployed); MANUAL -> lead notes say if live; unresolved ->
    NOT_TESTED, never FAIL.
 3. **Test each check:** API
-   `pokey.ps1 api -Target <t> -As <user> -Method <M> -Path '/...' [-Body '<json>'] [-Save <name> -OutDir <abs dir>]` (exit 1
+   `pokey.py api -Target <t> -As <user> -Method <M> -Path '/...' [-Body '<json>'] [-Save <name> -OutDir <abs dir>]` (exit 1
    on HTTP 0 / >= 400, body still printed);
-   web `browser.mjs` (`session({ path })`: its screen first; `waitFor(page, text | { selector, gone, url })`, never a fixed
+   web `lib/browser.py` (`session({ path })`: its screen first; `waitFor(page, text | { selector, gone, url })`, never a fixed
    sleep; `mark`, `shot`, `sheet` (many shots, one Read); `saveNet`, `hoverSel`; independent checks: parallel node runs): UI
-   checks at each variant the change needs, all at once in one browser (`node matrix.mjs --task <id> --case <id> --script
-   <case.mjs> --out <dir> --agent <you>`: a context per variant, per-variant results + the `Matrix:` line; a narrow
-   variant opens its collapsed nav first: `ui.openNav(page)`; `devtools.py matrix-scope <task> --dir <wt>` first) +
+   checks at each variant the change needs, all at once in one browser
+   (`python -X utf8 lib/matrix.py --task <id> --case <id> --script <case.py> --out <dir> --agent <you>`:
+   a context per variant, per-variant results + the `Matrix:` line; a narrow variant opens
+   its collapsed nav first: `ui.openNav(page)`; `devtools.py matrix-scope <task> --dir <wt>` first) +
    `layoutIssues()`; stated qualities measured (`contrast()`, timings);
-   app `pokey.ps1 ui dump|tap|tapid|type|swipe|shot|shotmark|wait|log` (`$env:ANDROID_SERIAL` set);
+   app `pokey.py ui dump|tap|tapid|type|swipe|shot|shotmark|wait|log` (`$env:ANDROID_SERIAL` set);
    e2e: `check -Step e2e`. A human doc row: from the UI only, as its steps say (`api` for setup data only).
    Check id = guide row id; variants (V1, V2): `case: <row id>`; rows covered earlier need no NOT_TESTED filler.
 4. **Evidence** (below): name each file when you save it; mark every FAIL screenshot (`ui shotmark`, `mark()`,
-   `pokey.ps1 annotate`). Each verdict: `crafty.ps1 checkpoint -Agent <CODE> -Run <run> -Step <check id>
+   `pokey.py annotate`). Each verdict: `crafty.py checkpoint -Agent <CODE> -Run <run> -Step <check id>
    -Next <its next id> -Evidence "<verdict> <file>"` (a restart resumes there; obey KIT PAUSE: AGENTS.md "Pause"; a beat's
    HANDOFF: at that check boundary, never mid-check). Code to read (a big module): a short `rechy` kind question returns
    `file:line` facts, never file dumps.
@@ -67,7 +68,7 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
      same record/rule; date/shift fixes also cross midnight.
    - **NOT_TESTED**: only when truly impossible: the reason, what you tried, `cause` (`no-mail-sandbox` |
      `phone-only` | `undeployed` | `env-data` | `tool-down`). An unexercised part of an Expected is its own NOT_TESTED check.
-     `phone-only`: after `phoney.ps1 acquire` failed to boot a lane, or hardware the emulator lacks.
+     `phone-only`: after `phoney.py acquire` failed to boot a lane, or hardware the emulator lacks.
      An env switch off on the target: `tool-down` + `decide ask`, never toggled (guard denies it).
      ONE stronger retry (`models.retest`, told your blocker); still NOT_TESTED -> failedTesting; never for "no time".
    - **Local env item** (`localEnv`): no cause is final (envy "Unblock yourself"); a coordinator-only fix -> NOT_TESTED
@@ -79,10 +80,10 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
    - **Flaky**: a FAIL no re-test reproduces stays FAIL, `flaky: true` (own -> failedTesting, new -> [Bug] tagged
      flaky); no PASS_WITH_NOTE.
    - **OUT_OF_SCOPE**: only a `qa.outOfScope` channel (run.json `outOfScope` wins), its in-app part tested. A part with no
-     build on the target (NO-TARGET): the local env (`phoney.ps1 build -Local` + a lane), a "local run"; no lane: NOT_TESTED.
+     build on the target (NO-TARGET): the local env (`phoney.py build -Local` + a lane), a "local run"; no lane: NOT_TESTED.
    - **PENDING**: tested later in another lane (the workflow adds `<code>A`). **findings**: context only.
 6. **Leave:** write `results.json` (each `observed`: `<observed> vs <expected>; <evidence>`; retest/audit text: `verify`;
-   limits: 40 words per observed or finding, 25 per sentence, 900 per report; same for run.json `envLines`), run `pokey.ps1
+   limits: 40 words per observed or finding, 25 per sentence, 900 per report; same for run.json `envLines`), run `pokey.py
    finalize -RunDir <run> -Code <CODE> -Check -FixNames` (scoped retry: `-Results results-retry.json`) until exit 0
    (`-Check` and publish: `run_in_background`, then Read its output file for the last line `EXIT=<n>`; a 600 s
    foreground wait is denied; it fits an over-cap `observed` / `what_was_done`: first words kept, the full text an
@@ -120,4 +121,4 @@ H0-H3: `lead.md` "Lead notes file and human testing".
 ## Lead steps (a test-only run; bossy T1-T4)
 L0-L3 (machine setup, run folder, Selection, launch, after the run): `lead.md`.
 
-**Learn:** `bossy.ps1 learn -Skill pokey -Kind <kind> -Text "<what + fix>" -Ref <CODE-check>`.
+**Learn:** `bossy.py learn -Skill pokey -Kind <kind> -Text "<what + fix>" -Ref <CODE-check>`.

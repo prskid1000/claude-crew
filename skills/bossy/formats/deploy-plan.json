@@ -1,6 +1,6 @@
 {
  "kind": "deploy-plan",
- "doc": "bossy.ps1 deploy plan (chat): per test env its status, the reason, the last deploy and the batch MRs (files, OUT-OF-AREA). Writer: deploys.ps1 Invoke-Deploy plan (values arrive as text).",
+ "doc": "bossy.py deploy plan (chat): per test env its status, the reason, the last deploy and the batch MRs (files, OUT-OF-AREA). Writer: lib/deploys.py Invoke-Deploy plan (values arrive as text).",
  "join": "\n",
  "fields": {
   "plan": { "type": "list", "of": { "target": { "type": "string" }, "status": { "type": "enum", "enum": ["READY", "ASK", "WAIT", "UNKNOWN", "DEPLOYING", "NOTHING"] }, "nextAt": { "type": "string" }, "windowHours": { "type": "string" },

@@ -1,23 +1,26 @@
 """kitbag_scaffold.py (plugin): add, rename or remove a kit part with its registry entry, Router / Events row and a test stub;
-bundle a workflow from its source modules.
+bundle a workflow from its source modules; rewrite script references per the Python port map.
 
   python -X utf8 skills/bossy/kitbag.py new agent|skill|workflow|rule|event|config-key <name> [--crew <agent>] [--skill <skill>]
   python -X utf8 skills/bossy/kitbag.py new adapter <kind> <name> · new adr <title>
   python -X utf8 skills/bossy/kitbag.py rename agent|skill|workflow|rule|event|config-key <old> <new> · remove <kind> <name>
   python -X utf8 skills/bossy/kitbag.py bundle [--check]   # workflows/<name>.js from workflows/<name>/*.js
+  python -X utf8 skills/bossy/kitbag.py refs --dry-run [--ref <rev,...>]|--apply [--root <repo>] [--path <f,...>] [--map <json>] [--json]   # docs/reference/py-port-map.json; lint REF-LEGACY
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
-Exit codes: 0 ok · 1 references left after rename / remove · 2 usage error.
-Sections: L18 helpers · L74 new · L248 shared · L269 rename · L390 remove · L450 bundle
+Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
+Sections: L21 helpers · L77 new · L251 shared · L272 rename · L393 remove · L453 bundle · L500 refs · L669 port lint (audit S6)
 """
-import contextlib, datetime, io, json, os, re, shutil, subprocess, sys
+import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
+
+from _kit import proc
 
 TODO = 'TODO(new)'
 
 # ---- helpers: git, manifest edits, stubs
 def _git(kit, *a):
-    return subprocess.run(['git', '-C', kit, *a], capture_output=True, text=True, encoding='utf-8', errors='replace')
+    return proc.git(kit, *a)
 
 def _edit_manifest(kit, change):
     p = osp.join(kit, PATHS_JSON)
@@ -69,7 +72,7 @@ def _test_stub(kit, what):
         if TEST_MARK in t:
             return t.replace(TEST_MARK + '\n', TEST_MARK + '\n' + line, 1)
         return t.rstrip('\n') + '\n' + TEST_MARK + '\n' + line
-    _sub_file(kit, 'tests/kit-tests.ps1', fn)
+    _sub_file(kit, 'tests/kit_tests.py', fn)
 
 # ---- new: a part from its template
 def cmd_new(a):
@@ -110,15 +113,15 @@ model: sonnet
 **Load first:** `<kit>/skills/{skill}/SKILL.md` and follow its steps (step 0 prints your lessons).
 
 Non-negotiables:
-- Board first (`bossy.ps1 board join -Type {name} ...`; it lists every live agent on this machine); a file, task, env or seat someone
-  else holds -> `board msg` the holder; a disagreement -> `bossy.ps1 board dispute`; `leave` at the end.
+- Board first (`bossy.py board join -Type {name} ...`; it lists every live agent on this machine); a file, task, env or seat someone
+  else holds -> `board msg` the holder; a disagreement -> /buildy `disputes`, a debate (`bossy.py debate start`) or `board msg`; `leave` at the end.
 - {TODO}: the limits of this job.
 - A prompt that starts with `STEP:` is one mechanical workflow step: do exactly that; skip Load first, the board and the report shape.
 
 Finish with the report your task asks for (crafty templates.md "Final reports").
 
 **Self-improvement:**
-`& <kit>/skills/bossy/bossy.ps1 learn -Skill {name} -Kind <kind> -Text "<what happened + what fixed it>" [-Ref <id>]`
+`python -X utf8 <kit>/skills/bossy/bossy.py learn -Skill {name} -Kind <kind> -Text "<what happened + what fixed it>" [-Ref <id>]`
 ''')
         ch = {'traits': TODO, 'bias': TODO, 'catchphrase': TODO, 'never': TODO}
         _edit_manifest(kit, lambda m: m.setdefault('agents', {}).__setitem__(name, {'job': TODO, 'kinds': [], 'roles': [], 'skill': skill, 'tools': 'crew', 'usedIn': [], 'cant': TODO, 'character': ch}))
@@ -142,16 +145,16 @@ description: "Load when: {TODO}. Not when: {TODO} -> <sibling skill>."
 
 | File | Read / run at |
 |---|---|
-| `<kit>/LESSONS.md` | step 0: `bossy.ps1 learn -Read -Skill {name}` |
+| `<kit>/LESSONS.md` | step 0: `bossy.py learn -Read -Skill {name}` |
 
 ## Steps
-0. `bossy.ps1 learn -Read -Skill {name}`.
+0. `bossy.py learn -Read -Skill {name}`.
 1. **{TODO}:** action -> result.
 
 **Rules**
 - {TODO}
 
-**Learn:** `bossy.ps1 learn -Skill {name} -Kind <kind> -Text "<what + fix>"`.
+**Learn:** `bossy.py learn -Skill {name} -Kind <kind> -Text "<what + fix>"`.
 ''')
         _edit_manifest(kit, lambda m: m.setdefault('skills', []).append(name) or m['skills'].sort())
         rid = _router_stub(kit, f'`{name}`', f'{TODO}: the conditions that load {name}')
@@ -174,7 +177,7 @@ Returns {{ ok, summary }}.
 */
 const A = args || {{}}
 const KIT = (A.kitDir || '.claude').replace(/[\\\\/]+$/, '')
-const PATHS = '\\nPowerShell commands (& <script>.ps1) need pwsh 7: the PowerShell tool, else Bash: pwsh -NoProfile -Command "<command>".'
+const PATHS = '\\nKit commands run in Bash as written (python -X utf8 <script>.py <verb>).'
 const OK_SCHEMA = {{ type: 'object', properties: {{ ok: {{ type: 'boolean' }}, summary: {{ type: 'string' }} }}, required: ['ok', 'summary'] }}
 phase('Run')
 const r = await agent(`{TODO}: the prompt (kit: ${{KIT}}).${{PATHS}}`, {{ label: 'run', phase: 'Run', schema: OK_SCHEMA, agentType: '{crew}' }})
@@ -242,7 +245,7 @@ return r || {{ ok: false, summary: 'the agent returned nothing' }}
         print(cmd_new.__doc__, file=sys.stderr)
         return 2
     _regen(kit)
-    print(f'{kind} {name}: fill every {TODO}, then kitbag.py tools --write, lint (0 problems), tests/kit-tests.ps1')
+    print(f'{kind} {name}: fill every {TODO}, then kitbag.py tools --write, lint (0 problems), tests/kit_tests.py')
     return 0
 
 # ---- shared: regenerate, find references
@@ -302,7 +305,7 @@ def _rename_id(kit, kind, old, new):
                     fh.write(json.dumps(d, indent=2, ensure_ascii=False) + '\n')
                 if p == loc:
                     print(f'migrated {osp.basename(loc)}: {old} -> {new}')
-        for ln in _git(kit, 'grep', '-n', '-w', po[-1], '--', '*.ps1', '*.py', '*.js', '*.mjs').stdout.splitlines()[:20]:
+        for ln in _git(kit, 'grep', '-n', '-w', po[-1], '--', '*.py', '*.js').out.splitlines()[:20]:
             if old not in ln:
                 print(f'WARN nested read? {ln[:160]} (renamed only dotted {old}: check by hand)')
     rx = re.compile(r'(?<![\w.-])' + re.escape(old) + r'(?![\w-]|\.\w)')
@@ -342,11 +345,11 @@ def cmd_rename(a):
     if not osp.exists(osp.join(kit, src)) or osp.exists(osp.join(kit, dst)):
         sys.exit(f'kitbag rename: {src} must exist and {dst} must not')
     r = _git(kit, 'mv', src, dst)
-    if r.returncode:   # a part not committed yet (just made by new): a plain move
+    if r.code:   # a part not committed yet (just made by new): a plain move
         try:
             shutil.move(osp.join(kit, src), osp.join(kit, dst))
         except OSError as x:
-            sys.exit(f'kitbag rename: {src} -> {dst} failed: {r.stderr.strip()} / {x}')
+            sys.exit(f'kitbag rename: {src} -> {dst} failed: {r.err.strip()} / {x}')
     rx = old_name_rx(old)
     for f in tracked(kit):
         if not (f.lower().endswith(TEXT_EXT) or '.' not in osp.basename(f)) or not osp.isfile(osp.join(kit, f)):
@@ -400,10 +403,10 @@ def cmd_remove(a):
     kind, name = a[0], a[1]
     if kind in PART_PATH:
         r = _git(kit, 'rm', '-rqf', PART_PATH[kind].format(name))
-        if r.returncode:   # not committed yet: delete it from disk
+        if r.code:   # not committed yet: delete it from disk
             p = osp.join(kit, PART_PATH[kind].format(name))
             if not osp.exists(p):
-                sys.exit(f'kitbag remove: {r.stderr.strip()}')
+                sys.exit(f'kitbag remove: {r.err.strip()}')
             shutil.rmtree(p) if osp.isdir(p) else os.remove(p)
         target = {'agent': f'`{name}`', 'skill': f'`{name}`', 'workflow': f'`/{name}`', 'rule': None}[kind]
         gone = []
@@ -453,7 +456,7 @@ BUNDLE_NOTE = '// GENERATED by kitbag.py bundle from {}/*.js (p1, p2, ... order;
 def bundle_sources(kit, files=None):
     """{workflows/<name>.js: [its sources in natural name order]} (files: the kit's files, else git's tracked + untracked, not ignored)."""
     if files is None:   # lint's set: an ignored *.local.js or scratch file never lands in the published bundle
-        files = _git(kit, 'ls-files', '-co', '--exclude-standard', '--', 'workflows').stdout.split('\n')
+        files = _git(kit, 'ls-files', '-co', '--exclude-standard', '--', 'workflows').out.split('\n')
     out, natural = {}, lambda f: [int(x) if x.isdigit() else x for x in re.split(r'(\d+)', f)]   # p2 before p10
     for f in sorted((x for x in files if BUNDLE_SRC.match(x)), key=natural):
         out.setdefault(f'workflows/{BUNDLE_SRC.match(f).group(1)}.js', []).append(f)
@@ -494,10 +497,249 @@ def cmd_bundle(a):
             print(f'bundled {rel} from {len(srcs)} sources')
     return 0
 
+# ---- refs: the Python port's reference map (docs/reference/py-port-map.json): rewrite old launchers and script paths
+REF_MAP = 'docs/reference/py-port-map.json'
+
+
+def _ref_kind(f):
+    if f == 'settings.json' or f.startswith('.githooks/'):
+        return 'hooks'
+    return {'.md': 'md', '.json': 'json', '.js': 'js', '.py': 'py'}.get(osp.splitext(f)[1].lower(), 'other')
+
+
+def _ref_rules(kit, m):
+    """(launchers, path rules, flag rules, tests rule, legacy rx, allow rxs) compiled from the map."""
+    lau = [(re.compile(r['rx']), r['to'], r.get('files')) for r in m.get('launchers', [])]
+    paths = []
+    for src, tgt in sorted((m.get('files') or {}).items(), key=lambda x: -len(x[0])):
+        parts = src.split('/')
+        alts = [r'[/\\]+'.join(re.escape(p) for p in parts[i:]) for i in range(len(parts))]
+        same = next((j for j, (x, y) in enumerate(zip(parts, (tgt or '').split('/'))) if x != y), 0)   # shared leading folders
+        paths.append((re.compile(r'(?<![\w.-])(?:' + '|'.join(f'({a})' for a in alts) + r')(?![\w-])'), src, tgt, same))
+    flg = [(re.compile(r'(?<![\w-])(' + re.escape(osp.basename(t)) + r'''['"]?)((?:[ \t]+-[A-Za-z]\w*(?:[ \t]+(?!-)[^\s`'"|;)]+)?)*)'''), fl)
+           for t, fl in (m.get('flags') or {}).items()]
+    tst = m.get('tests') or {}
+    fns = {}   # old Verb-KitName -> _kit.<module>.<def>: each _kit def's docstring opens with the function it ports
+    for dp, _, fs in os.walk(osp.join(kit, 'skills', '_kit')):
+        for fn in fs:
+            if fn.endswith('.py'):
+                mod = osp.relpath(osp.join(dp, fn[:-3]), osp.join(kit, 'skills')).replace(os.sep, '.')
+                for d, ps in re.findall(r'^def (\w+)\([^\n]*\n\s+"""([A-Z][a-z]+-Kit\w+)', read(osp.join(dp, fn)), re.M):
+                    fns.setdefault(ps, f'{mod}.{d}')
+    lau.append((re.compile(r'''\blib\.ps1(['`]?\s+['`]?)([A-Z][a-z]+-Kit\w+)'''), lambda mt: fns[mt.group(2)] + '`' * ('`' in mt.group(1)) if mt.group(2) in fns else mt.group(0), None))   # ref-ok: the refs rewriter names its legacy input
+    return lau, paths, flg, (re.compile(tst['rx']), tst['to']) if tst.get('rx') else None, re.compile(m['legacy']), [(re.compile(a['rx']), a.get('files')) for a in m.get('allow', [])]
+
+
+def _ref_test_target(kit, name, to, have=None):
+    """An old test area file -> its pytest file (the marker = the tests/py folder that holds it); None when none does."""
+    base = 'test_' + name.replace('-', '_') + '.py'
+    root = osp.join(kit, 'tests', 'py')
+    if have is not None:
+        hit = next((f.split('/')[2] for f in sorted(have) if re.fullmatch(r'tests/py/[^/]+/' + re.escape(base), f)), None)
+    else:
+        hit = next((d for d in sorted(os.listdir(root)) if osp.isfile(osp.join(root, d, base))), None) if osp.isdir(root) else None
+    return to.format(marker=hit, name=name.replace('-', '_')) if hit else None
+
+
+def ref_rewrite(kit, m, rel, text, rules=None, have=None):
+    """(new text, missing targets) of one file: launchers, then paths, flags, tests (docs/reference/py-port-map.json).
+    have: the file set targets are checked against (--ref trees), else this kit's files."""
+    lau, paths, flg, tst, _, _ = rules or _ref_rules(kit, m)
+    missing = set()
+    for rx, to, only in lau:
+        if not only or any(fnmatch.fnmatch(rel, g) for g in only):
+            text = rx.sub(to, text)
+    for rx, src, tgt, n in paths:
+        if tgt is None:
+            continue
+
+        def one(mt, tgt=tgt, same=n):
+            i = next(j for j, g in enumerate(mt.groups()) if g is not None)   # the match starts at source folder i
+            s = re.search(r'[/\\]+', mt.group(0))
+            if not (tgt in have if have is not None else osp.isfile(osp.join(kit, tgt))):
+                missing.add(tgt)
+            return (s.group(0) if s else '/').join(tgt.split('/')[min(i, same):])   # from the same folder on, else from where they differ
+        text = rx.sub(one, text)
+    for rx, fl in flg:
+        low = {k.lower(): v for k, v in fl.items()}
+        text = rx.sub(lambda mt: mt.group(1) + re.sub(r'(?<=\s)-([A-Za-z]\w*)', lambda f: low.get('-' + f.group(1).lower(), f.group(0)), mt.group(2)), text)
+    if tst:
+        def area(mt):
+            t = _ref_test_target(kit, mt.group(1), tst[1], have)
+            if t is None:
+                missing.add(f'tests/py/*/test_{mt.group(1).replace("-", "_")}.py')
+                return mt.group(0)
+            return t
+        text = tst[0].sub(area, text)
+    return text, missing
+
+
+def ref_files(root, m):
+    """Tracked text files of root the map rewrites (not the sources the switch deletes, not the map)."""
+    return [f for f in tracked(root) if (f.lower().endswith(TEXT_EXT) or f.startswith('.githooks/') or f in ('.gitignore', '.gitattributes') or f.endswith('.svg'))
+            and not any(fnmatch.fnmatch(osp.basename(f), g) or fnmatch.fnmatch(f, g) for g in m.get('skip', []))]
+
+
+def ref_legacy(rel, text, rules):
+    """[(line no, line)] of legacy mentions (the map's legacy rx) no allow rule (of this file) covers."""
+    leg = rules[4]
+    allow = [a for a, only in rules[5] if not only or any(fnmatch.fnmatch(rel, g) for g in only)]
+    return [(n, ln) for n, ln in enumerate(text.split('\n'), 1) if leg.search(ln) and not any(a.search(ln) for a in allow)]
+
+
+def cmd_refs(a):
+    """refs --dry-run [--ref <rev,...>] | --apply [--root <repo>] [--path <file,...>] [--map <json>] [--json]: rewrite the old launchers
+    and script paths per the map; prints per file kind the changed lines and files, then UNMAPPED <file>:<line> (what is left) and
+    MISSING <target> (checked in this kit, or in the union of the --ref trees).
+    --apply refuses (exit 1) while a mapped target is missing from this kit. Exit codes: 0 nothing unmapped · 1 unmapped or missing · 2 usage."""
+    flags, _ = parse_opts(a, ('--root', '--path', '--map', '--ref'))
+    if ('--apply' in flags) == ('--dry-run' in flags) or ('--apply' in flags and '--ref' in flags):
+        print(cmd_refs.__doc__, file=sys.stderr)
+        return 2
+    kit = KIT_DIR
+    mp = flags.get('--map') or osp.join(kit, REF_MAP)
+    if not osp.isfile(mp):
+        print(f'kitbag refs: no map at {mp}', file=sys.stderr)
+        return 2
+    m = json.loads(read(mp))
+    rules = _ref_rules(kit, m)
+    root = flags.get('--root') or kit
+    files = [osp.abspath(p) for p in flags['--path'].split(',')] if flags.get('--path') else ref_files(root, m)
+    kinds, unmapped, missing, edits = defaultdict(lambda: [0, 0, 0]), [], set(), []
+    hints = {osp.basename(s): h for s, h in (m.get('hints') or {}).items()}
+    have = {f for r in flags['--ref'].split(',') for f in _git(kit, 'ls-tree', '-r', '--name-only', r).out.splitlines()} if flags.get('--ref') else None
+    for f in files:
+        p = f if osp.isabs(f) else osp.join(root, f)
+        rel = osp.relpath(p, root).replace('\\', '/')
+        if not osp.isfile(p):
+            continue
+        raw = read(p, raw=True)
+        new, miss = ref_rewrite(kit, m, rel, raw, rules, have)
+        missing |= miss
+        k = kinds[_ref_kind(rel)]
+        if new != raw:
+            ol, nl = raw.replace('\r', '').split('\n'), new.replace('\r', '').split('\n')
+            ops = [o for o in difflib.SequenceMatcher(None, ol, nl, autojunk=False).get_opcodes() if o[0] != 'equal']
+            ch = [(i1 + 1, '\n'.join(ol[i1:i2]), '\n'.join(nl[j1:j2])) for _, i1, i2, j1, j2 in ops]
+            k[0] += sum(max(i2 - i1, j2 - j1) for _, i1, i2, j1, j2 in ops)
+            k[1] += 1
+            edits.append({'file': rel, 'lines': [{'line': i, 'old': o, 'new': n} for i, o, n in ch]})
+        left = ref_legacy(rel, new.replace('\r', ''), rules)
+        k[2] += len(left)
+        unmapped += [{'file': rel, 'line': n, 'text': ln.strip()[:200], 'kind': _ref_kind(rel), 'hint': next((h for b, h in hints.items() if b in ln), '')} for n, ln in left]
+    blocked = '--apply' in flags and missing
+    if '--apply' in flags and not blocked:
+        for e in edits:
+            p = osp.join(root, e['file'])
+            new, _ = ref_rewrite(kit, m, e['file'], read(p, raw=True), rules)
+            with open(p, 'w', encoding='utf-8', newline='') as fh:
+                fh.write(new)
+    if '--json' in flags:
+        print(json.dumps({'kinds': {k: dict(zip(('lines', 'files', 'unmapped'), v)) for k, v in sorted(kinds.items())}, 'edits': edits,
+                          'unmapped': unmapped, 'missing': sorted(missing), 'applied': '--apply' in flags and not blocked}, indent=1, ensure_ascii=False))
+    else:
+        for k, (ln, nf, un) in sorted(kinds.items()):
+            print(f'{k:6} {ln:5} line(s) in {nf:4} file(s) {"rewritten" if "--apply" in flags and not blocked else "to rewrite"}; {un} unmapped')
+        for u in unmapped:
+            print(f'UNMAPPED {u["file"]}:{u["line"]}: {u["text"]}' + (f'  -> {u["hint"]}' if u['hint'] else ''))
+        for t in sorted(missing):
+            print(f'MISSING {t} (a mapped target not in this kit' + ('; nothing written)' if blocked else ')'))
+    return 1 if unmapped or missing else 0
+
+
+def _ref_on(kit):
+    """lint.refLegacy: the layers' value, else kit.example.json's (false until the switch commit)."""
+    v = cfg_at(local_config(kit, 'kit.local.json'), 'lint.refLegacy')
+    return bool(cfg_at(load_json(osp.join(kit, PATHS_JSON))[0] or {}, 'lint.refLegacy') if v is None else v)
+
+
 def lint_hook(k, problems, flags):
-    """BUNDLE-STALE: a generated workflow that differs from its sources (an edit in the bundle is lost at the next bundle)."""
+    """BUNDLE-STALE: a generated workflow that differs from its sources (an edit in the bundle is lost at the next bundle).
+    REF-LEGACY (lint.refLegacy on): a .ps1 / .mjs / pwsh / PowerShell mention no py-port-map allow rule covers."""
     problems += [('BUNDLE-STALE', rel, f'{why}: edit workflows/<name>/*.js, then kitbag.py bundle') for rel, why in bundle_stale(k.dir, getattr(k, 'files', None))]   # a caller may pass only dir
+    if _ref_on(k.dir) and osp.isfile(osp.join(k.dir, REF_MAP)):
+        m = json.loads(read(osp.join(k.dir, REF_MAP)))
+        rules = _ref_rules(k.dir, m)
+        for f in ref_files(k.dir, m):
+            problems += [('REF-LEGACY', f'{f}:{n}', f'{ln.strip()[:120]}: kitbag.py refs --apply, or rewrite it (a deliberate one: ref-ok: <why> on the line)')
+                         for n, ln in ref_legacy(f, read(osp.join(k.dir, f)), rules)]
+    problems += port_lint(k.dir)
 
 
-COMMANDS = {'new': cmd_new, 'rename': cmd_rename, 'remove': cmd_remove, 'bundle': cmd_bundle}
-ARGS = {'new': (set(), {'--crew', '--skill'}, False), 'rename': (set(), set(), False), 'remove': (set(), set(), False), 'bundle': ({'--check'}, set(), False)}
+# ---- port lint (audit S6): the run-time shapes the port left behind and REF-LEGACY cannot see
+NODE_PY = re.compile(r'''(?:['"]node(?:\.exe)?['"]\s*,[^\]\n]*|\bnode\s+(?:-e\s+)?\S*)\.py\b|\bimport\(\s*[^)\n]*\.py['"`]''')   # node running a .py
+WF_SHELL = re.compile(r'\$env:\w+\s*=|\bTest-Path\b')   # a Windows-shell form in a workflow step: steps run in Bash
+
+
+def _entry_verbs(text):
+    """{verb: target} of an entry's VERBS table in statement order (assignments, update(), VERBS[v] = ..., a {v: X for v in (...)})."""
+    import ast
+    out = {}
+    lit = lambda n: n.value if isinstance(n, ast.Constant) and isinstance(n.value, str) else None
+    for st in ast.parse(text).body:
+        v = getattr(st, 'value', None)
+        tg = (getattr(st, 'targets', None) or [None])[0]
+        if isinstance(tg, ast.Name) and tg.id == 'VERBS' and isinstance(v, ast.DictComp) and isinstance(v.generators[0].iter, ast.Tuple):
+            out.update({lit(e): lit(v.value) for e in v.generators[0].iter.elts})
+        elif isinstance(tg, ast.Subscript) and getattr(tg.value, 'id', '') == 'VERBS':
+            out[lit(tg.slice)] = lit(v)
+        elif isinstance(v, ast.Call) and (isinstance(tg, ast.Name) and tg.id == 'VERBS' or getattr(getattr(v.func, 'value', None), 'id', '') == 'VERBS'):
+            for a in v.args:
+                out.update({lit(x): lit(y) for x, y in zip(a.keys, a.values)} if isinstance(a, ast.Dict) else {})
+            out.update({kw.arg: lit(kw.value) for kw in v.keywords})
+        elif isinstance(tg, ast.Name) and tg.id == 'VERBS' and isinstance(v, ast.Dict):
+            out.update({lit(x): lit(y) for x, y in zip(v.keys, v.values)})
+    return out
+
+
+def port_lint(kit, files=None):
+    """PORT-NODE-PY node runs a .py (argv or import()); WF-SHELL a Windows-shell form in workflow step text with no Bash form on the line;
+    VERB-PENDING an entry verb still 'pending:<area>' (exit 2 for every caller; flow takes it as a real verb)."""
+    out = []
+    for f in files if files is not None else tracked(kit):
+        if not f.endswith(('.py', '.js')) or f.startswith('tests/'):   # tests name processes and fixtures
+            continue
+        text = read(osp.join(kit, f))
+        for n, ln in enumerate(text.split('\n'), 1):
+            if NODE_PY.search(ln) and 'ref-ok:' not in ln:
+                out.append(('PORT-NODE-PY', f'{f}:{n}', f'{ln.strip()[:100]}: node cannot run a .py -> [python_exe(), "-X", "utf8", <file>]'))
+            if f.startswith('workflows/') and WF_SHELL.search(ln) and 'Bash:' not in ln:
+                out.append(('WF-SHELL', f'{f}:{n}', f'{ln.strip()[:100]}: a Bash step fails on it -> VAR=x cmd, [ -f x ], or add "(Bash: ...)"'))
+        if re.fullmatch(r'skills/(\w+)/\1\.py', f) and 'VERBS' in text:
+            try:
+                verbs = _entry_verbs(text)
+            except (SyntaxError, AttributeError, IndexError):
+                continue
+            out += [('VERB-PENDING', f, f'{v}: {t} -> port it or drop the verb') for v, t in sorted(verbs.items()) if str(t).startswith('pending:')]
+    return out
+
+
+AMP_HINT = re.compile(r'&\s+[\'"]?(?:\{[^}]*\}|\S+\.py\b)')   # "& '{orch}' verb" in a printed hint: a Bash syntax error
+
+
+def warn_hook(k):
+    """AMP-PY (WARN; audit S1, an error once its 40 hints print `python -X utf8 <path>`): a Python string that tells an agent `& <x.py>`."""
+    import ast
+    out = []
+    for f in tracked(k.dir):
+        if not (f.endswith('.py') and f.startswith('skills/')):
+            continue
+        try:
+            tree = ast.parse(read(osp.join(k.dir, f)))
+        except SyntaxError:
+            continue
+        for nd in ast.walk(tree):
+            if isinstance(nd, ast.JoinedStr):
+                s = ''.join(p.value if isinstance(p, ast.Constant) else '{x}' for p in nd.values)
+            elif isinstance(nd, ast.Constant) and isinstance(nd.value, str):
+                s = nd.value
+            else:
+                continue
+            if AMP_HINT.search(s):
+                out.append(('AMP-PY', f'{f}:{nd.lineno}', f'"{AMP_HINT.search(s).group(0)}": print python -X utf8 <path> (every shell runs it)'))
+    return out
+
+
+COMMANDS = {'new': cmd_new, 'rename': cmd_rename, 'remove': cmd_remove, 'bundle': cmd_bundle, 'refs': cmd_refs}
+ARGS = {'new': (set(), {'--crew', '--skill'}, False), 'rename': (set(), set(), False), 'remove': (set(), set(), False), 'bundle': ({'--check'}, set(), False),
+        'refs': ({'--apply', '--dry-run', '--json'}, {'--root', '--path', '--map', '--ref'}, False)}

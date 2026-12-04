@@ -1,6 +1,6 @@
 {
  "kind": "qa-report",
- "doc": "The QA run report (Google Doc section, templates.md qa-report): verdict, counts, scope table, per task, per check with evidence, failures in detail, notes, setup and test data, the evidence index. Writer: pokey.ps1 finalize (ConvertTo-QaReportData); verdict codes stay internal.",
+ "doc": "The QA run report (Google Doc section, templates.md qa-report): verdict, counts, scope table, per task, per check with evidence, failures in detail, notes, setup and test data, the evidence index. Writer: pokey.py finalize (ConvertTo-QaReportData); verdict codes stay internal.",
  "title": "{{title}} — {{code}}",
  "fields": {
   "title": { "type": "string" }, "code": { "type": "string" }, "date": { "type": "string" }, "verdict": { "type": "string" },

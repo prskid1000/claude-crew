@@ -1,16 +1,16 @@
 # Ship (crafty steps 6-9, after the local loop passed; `$D`, `$O`, `$P`: crafty SKILL.md "Steps")
 
-```powershell
+```bash
 git -C <wt> diff origin/<target>...HEAD   # read your whole diff end to end first; push only a clean one (revy reviews after)
-& $D wt sync -Dir <wt>; & $D check -Dir <wt>/<module>; python $P mr <wt> --spec mr.json --check; git -C <wt> push -u origin <branch>
+python -X utf8 $D wt sync -Dir <wt>; python -X utf8 $D check -Dir <wt>/<module>; python $P mr <wt> --spec mr.json --check; git -C <wt> push -u origin <branch>
 python $P mr <wt> --spec mr.json   # 6. MR (doc schema mr-body); after finish: again
 python $P finish <task> cases review --ai cases   # human doc, links block, status
 python $P precheck <task> --dir <wt>   # before review (report done, a fix round): 0 problems (SECRET, LINT: finish refuses them too)
 #   7. merge (`steps.buildy.merge: mr-only`: never, a person merges; /buildy: the workflow, never you); one small change:
 python $P merge <wt> <iid>   #    producers first; last line MERGED|SCHEDULED|WAIT|...
-& $O track add -Task <task> -Mrs <repo>!<iid>,...   #    promoted once all merge; no task: & $D tracker create -Spec <json> (2+ related: parent first)
-& $O deploy request -Mrs <repo>!<iid>,... -Run <run>   # 8. deploy batch, silently (never deploy, never ask)
-& $O board leave -Session <token> -Status done   # 9. final report (templates.md "Final reports")
+python -X utf8 $O track add -Task <task> -Mrs <repo>!<iid>,...   #    promoted once all merge; no task: python -X utf8 $D tracker create -Spec <json> (2+ related: parent first)
+python -X utf8 $O deploy request -Mrs <repo>!<iid>,... -Run <run>   # 8. deploy batch, silently (never deploy, never ask)
+python -X utf8 $O board leave -Session <token> -Status done   # 9. final report (templates.md "Final reports")
 ```
 
 **Rules**
@@ -20,7 +20,7 @@ python $P merge <wt> <iid>   #    producers first; last line MERGED|SCHEDULED|WA
   -MergeAfter` holds a consumer). MR state in any text: only from the host at write time (`host mr.get`, merge's last
   line). Over the prose limit, `wt commit`, `tracker comment`, `mr` refuse: rewrite (`-ProseOk` / `--prose-ok` only for a
   format the brief fixes).
-- **Tracker:** only `crafty.ps1 tracker`: `inProgress` -> `review` (MR and `process.docs` posted) -> `promoted` (`track`, all
+- **Tracker:** only `crafty.py tracker`: `inProgress` -> `review` (MR and `process.docs` posted) -> `promoted` (`track`, all
   merged; `process.gates.promote`) -> `inTest` (coordinator, after deploy). Never set `inTest`, `closed`, a parent's (= least
   open child) or a step back (new code round: `-Back`).
 - **Publish once per key:** docs, evidence: `devtools.py doc|evidence --key <task|run>:<kind>` (a dated section per round);

@@ -19,7 +19,7 @@ adapter sits in its skill's `adapters/` and runs only when config selects it.
 ## Hard rules
 - **Doc and plumbing file caps** (`_manifest.caps`) [FILE-CAP, PLUMBING-CAP]: docs = tracked `.md` files; plumbing
   = LICENSE, .gitignore, .gitattributes, .githooks/*, .github/*, settings.json. Templates fold into a SKILL.md, an agent or
-  `skills/crafty/templates.md`; tests in `tests/<area>.tests.ps1` (shared helpers: `tests/harness.ps1`).
+  `skills/crafty/templates.md`; tests in `tests/py/<area>/test_<name>.py` (fixtures: `tests/py/conftest.py`).
 - **Token budgets** (UTF-8 bytes / 4): a role's start load (always-loaded + its agent file, skill
   and lessons) [START-BUDGET, 12000], each file by type [BUDGET] (kitbag `BUDGETS`, `kitbag.py budget`; LESSONS.md: 40 lines per
   skill). Over: `kitbag.py forget` first, then trim (dense prose, dedupe, no golf) or move detail behind a pointer.
@@ -45,7 +45,7 @@ adapter sits in its skill's `adapters/` and runs only when config selects it.
   budget gate (config `budget`); ends with Learn + cleanup; check with `node --check` and `cost --steps`.
 - **Rule**: always-loaded only for short hard rules; else `paths:` front matter (docs/reference/extending.md "Rule examples"). **Text** [PROSE]: a row
   in templates.md "Writing standards" per artefact type. **Config key** [CONFIG-UNDOC]: optional, a docs/reference/configuration.md row, a
-  `kit.example.json` sample. **Hook**: `pwsh` exec form, SessionStart < 2 s, slow work async.
+  `kit.example.json` sample. **Hook**: `python -X utf8` exec form, SessionStart < 2 s, slow work async.
 
 ## Before every push
 `agents/kitty.md` step 8; wide test runs: idle supervise -AutoFix only (full every `kitTests.fullEveryDays`, else
@@ -53,8 +53,8 @@ essential per new tree). pre-commit regenerates staged `Sections:` maps and Char
 Impact gate (`kit/*`): each committed file in a `flow --impact[-diff]` receipt; push to main: its areas green on the tree.
 
 ## kitty steps 1-3 (`$A` = `python -X utf8 <wt>/skills/bossy/kitbag.py audit`)
-1. **Setup:** `setup -Check` first (SETUP.md; a new check: an id in setup-check.ps1 and SETUP.md). `$A setup` (clone, git hooks, `localOnly` excludes, runtime + state folders, clean fast hooks, CLIs and
-   auth: check only). `$A setup --fix` runs `bossy.ps1 setup` (idempotent).
+1. **Setup:** `setup -Check` first (SETUP.md; a new check: an id in lib/setup_check.py and SETUP.md). `$A setup` (clone, git hooks, `localOnly` excludes, runtime + state folders, clean fast hooks, CLIs and
+   auth: check only). `$A setup --fix` runs `bossy.py setup` (idempotent).
 2. **Missing config:** `$A config` (local files vs `kit.example.json`, the documented keys and the keys scripts
    read). `--fill` writes only documented defaults (backup next to the file). Org values (hosts, ids, credentials, `orgTerms`)
    = ASK lines `<file> <key>: why`; never guess them, never print or copy a value from a `*.local.*` file.
@@ -75,16 +75,13 @@ Impact gate (`kit/*`): each committed file in a `flow --impact[-diff]` receipt; 
 ## Flows to trace (kitty step 4)
 | Flow | Hops |
 |---|---|
-| dev | Router -> bossy -> `buildy.js` (build + local loop, decisions, review, fix, ci, ship, track, deploy batch, learn) -> `devy` -> `revy` -> crafty (`crafty.ps1 wt/check/gate/stack`, `devtools.py mr/doc/merge`) -> local env -> `bossy.ps1 track`, `deploy` |
-| test-only | Router -> `testy.js` (prepare, load-run, test, audit, verify, close) -> `checky` lead / test / verify -> `pokey.ps1 seat/deployed/api/finalize` -> result rule -> `bossy.ps1 supervise` (failedTesting, [Bug]) -> bugfix /buildy |
-| coordinator | `bossy.ps1 supervise -AutoFix -Brief` -> board, track, decide, launch, recover, outbox, report, cleanup; adapter hooks |
-| kit | `settings.json` hooks (`crafty.ps1 guard`, `bossy.ps1 health/guard-sendmessage`, `bossy.ps1 cleanup -IfDue`), `.githooks`, `kitbag.py lint/flow`, `kitty` -> `revy` -> push main |
+| dev | Router -> bossy -> `buildy.js` (build + local loop, decisions, review, fix, ci, ship, track, deploy batch, learn) -> `devy` -> `revy` -> crafty (`crafty.py wt/check/gate/stack`, `devtools.py mr/doc/merge`) -> local env -> `bossy.py track`, `deploy` |
+| test-only | Router -> `testy.js` (prepare, load-run, test, audit, verify, close) -> `checky` lead / test / verify -> `pokey.py seat/deployed/api/finalize` -> result rule -> `bossy.py supervise` (failedTesting, [Bug]) -> bugfix /buildy |
+| coordinator | `bossy.py supervise -AutoFix -Brief` -> board, track, decide, launch, recover, outbox, report, cleanup; adapter hooks |
+| kit | `settings.json` hooks (`crafty.py guard`, `bossy.py health/guard-sendmessage`, `bossy.py cleanup -IfDue`), `.githooks`, `kitbag.py lint/flow`, `kitty` -> `revy` -> push main |
 
 ## Script pitfalls
-pwsh 7: case-insensitive variables (`$L` = `$l`); `-File x.ps1 -List a,b` passes one string (`Split-KitList`); short helper names
-that are aliases (`r`, `rd`, `h`, `del`, `diff`: an alias beats a function and can delete files); `[IO.File]` resolves against the
-process directory; `exit` in a dot-sourced file ends the caller; `SilentlyContinue` hides throws; native commands never throw
-(`$LASTEXITCODE`); `-split` limit -1 = one element: no limit. Python: `encoding='utf-8'`, `shutil.which` for shims, timeouts. JS workflows: no `Date.now()` / `new Date()`,
+Python: `encoding='utf-8'`, `shutil.which` for shims, timeouts. JS workflows: no `Date.now()` / `new Date()`,
 LF only, every `agentType` a crew literal in the `agent()` call (lint AGENT-TYPE).
 
 ## Rule examples
@@ -99,22 +96,20 @@ paths: ["**/liquibase/**", "**/db/migration/**", "**/Migrations/**", "**/migrati
 # Database migrations
 - Only the id/timestamp range your brief assigns; never edit a merged migration; a rollback / down for every change the tool supports.
 - Liquibase: the repo's file naming and include layout; append-only master conflicts: `python <kit>/skills/crafty/devtools.py keepboth <file>`;
-  `crafty.ps1 check -Step migrations` = ISSUES 0 before every push.
+  `crafty.py check -Step migrations` = ISSUES 0 before every push.
 - Flyway `V<range>__desc.sql` · Alembic: re-point `down_revision` after a rebase (one head) · EF Core / Prisma / Django: regenerate
   on top of the latest after a rebase, never a merge migration.
 ```
 
 ## Script header (every kit script; kit-lint SCRIPT-HEADER)
-```powershell
-<#
-<file>: <purpose, one line>. Run from pwsh 7:
-  & <kit>/skills/<skill>/<file> <verb> [args]
+```python
+"""<file>: <purpose, one line>.
+  python -X utf8 <kit>/skills/<skill>/<file> <verb> [args]
 Verbs: <verb> <params> — <what>
 Inputs: <config keys, files, env>. Outputs: <text / JSON with -Json / files>.
 Exit codes: 0 ok · 1 problem found · 2 usage error.
 Sections: L<n> <name> · ... (kitbag.py sections --fix writes it)
-#>
-#Requires -Version 7
+"""
 ```
 
 ## Audit report

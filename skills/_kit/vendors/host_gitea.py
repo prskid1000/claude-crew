@@ -1,0 +1,163 @@
+"""gitea: Gitea / Forgejo git host + Gitea Actions CI (port of skills/_kit/vendors/host_gitea.py; gitHostType / ci gitea): REST v1
+(gitHostApi.url, default https://<gitHost>/api/v1; env GITEA_TOKEN). Registers git-host/gitea, ci/gitea at import.
+Sections: L12 git-host · L118 ci
+Usage: import _kit.vendors.host_gitea (no CLI). Exit codes: none (library)."""
+import datetime as dt
+import re
+
+from .. import adapters, host
+from ..host import _s, enc
+
+
+# ---- git-host: pull requests, repos, branch protection
+
+def gt(path, method='GET', body=None, probe=False):
+    """__Gt: a Gitea REST call."""
+    return host.rest(f'https://{host.git_host()}/api/v1', 'GITEA_TOKEN', 'token', method, path, body, probe)
+
+
+def _list(x):
+    return [] if x is None else (x if isinstance(x, list) else [x])
+
+
+def _when(s):
+    t = dt.datetime.fromisoformat(_s(s).replace('Z', '+00:00'))
+    return t if t.tzinfo else t.astimezone()
+
+
+def _mr_list(a, v):
+    st = {'opened': 'open', 'merged': 'closed', 'closed': 'closed'}.get(_s(a.get('state')), 'all')
+    out = []
+    for m in (host.gh_mr(p) for p in _list(gt(f"repos/{a.get('repo')}/pulls?state={st}&limit=50"))):
+        if not m or (a.get('state') in ('merged', 'closed') and m['state'] != a['state']):
+            continue
+        if (a.get('source_branch') and m['source_branch'] != a['source_branch']) or (a.get('target_branch') and m['target_branch'] != a['target_branch']):
+            continue
+        if a.get('search') and _s(a['search']).lower() not in _s(m['title']).lower():
+            continue
+        if a.get('updated_after') and not (m.get('updated_at') and _when(m['updated_at']) >= _when(a['updated_after'])):
+            continue
+        if a.get('author_username') and m.get('author') != a['author_username']:
+            continue
+        out.append(m)
+    return out
+
+
+def _merge(a, v):
+    gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}/merge", 'POST', {'Do': a['method'] if a.get('method') in ('merge', 'rebase') else 'squash',
+                                                                  'delete_branch_after_merge': host.delete_branch(a), 'head_commit_id': _s(a.get('sha')),
+                                                                  'merge_when_checks_succeed': bool(a.get('auto'))})
+    m = host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}"))
+    if m and a.get('auto') and m['state'] == 'opened':
+        m['merge_when_pipeline_succeeds'] = True
+    return m
+
+
+def _labels(a, v):
+    """A PR is an issue: labels by name on its index; a missing repo label is made first (as GitHub does)."""
+    have = []
+    for pg in range(1, 21):   # MAX_RESPONSE_ITEMS = 50
+        lb = [x for x in _list(gt(f"repos/{a.get('repo')}/labels?limit=50&page={pg}")) if x]
+        have += [_s(x.get('name')) for x in lb]
+        if len(lb) < 50:
+            break
+    for l in [x for x in _list(a.get('labels')) if x and _s(x) not in have]:
+        gt(f"repos/{a.get('repo')}/labels", 'POST', {'name': _s(l), 'color': '#ededed'})
+    gt(f"repos/{a.get('repo')}/issues/{a.get('n')}/labels", 'POST', {'labels': _list(a.get('labels'))})
+    return {'labels': _list(a.get('labels'))}
+
+
+def _base(a, v):
+    c = gt(f"repos/{a.get('repo')}/compare/{enc(a.get('b'))}...{enc(a.get('a'))}")
+    if c is None:
+        return None
+    if not c.get('total_commits'):
+        return host.commit_obj(a.get('a'))
+    first = sorted(_list(c.get('commits')), key=lambda x: _s(x.get('created')))[0]
+    return host.commit_obj(((first.get('parents') or [{}])[0]).get('sha'))
+
+
+def _commit(a, v):
+    c = (_list(gt(f"repos/{a.get('repo')}/commits?sha={enc(a.get('ref'))}&limit=1&stat=false")) or [{}])[0] or {}
+    return host.commit_obj(c.get('sha'), ((c.get('commit') or {}).get('committer') or {}).get('date'))
+
+
+def _protect(a, v):
+    """branch.protect: a protection rule, pushes on, force push off; never loosens one."""
+    from .. import net
+    bp = gt(f"repos/{a.get('repo')}/branch_protections/{enc(a.get('branch'))}")
+    if bp:
+        return 'failed: protected but force push allowed: turn it off by hand' if bp.get('enable_force_push') else 'ok'
+    if getattr(net, 'HTTP_CODE', 0) != 404:
+        return host.protect_fail(a.get('repo'))
+    if gt(f"repos/{a.get('repo')}/branch_protections", 'POST', {'rule_name': a.get('branch'), 'branch_name': a.get('branch'), 'enable_push': True, 'enable_force_push': False}) is None:
+        return host.protect_fail(a.get('repo'))
+    return 'set'
+
+
+adapters.register('git-host', 'gitea', {
+    'mr.get': lambda a, v: host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}")),
+    'mr.list': _mr_list,
+    'mr.update': lambda a, v: host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}", 'PATCH', {'title': a.get('title'), 'body': a.get('body')})),
+    'mr.changes': lambda a, v: {'changes': host.files(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}/files?limit=100"))},
+    'mr.create': lambda a, v: host.gh_mr(gt(f"repos/{a.get('repo')}/pulls", 'POST', {'head': a.get('source'), 'base': a.get('target'), 'title': a.get('title'), 'body': a.get('body')})),
+    'mr.merge': _merge,
+    'mr.unauto': lambda a, v: (gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}/merge", 'DELETE'), host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}")))[1],
+    'mr.url': lambda a, v: f"https://{host.git_host()}/{a.get('repo')}/pulls/{a.get('n')}",
+    'mr.labels': _labels,
+    # automatically linked references: #7, !7 in a['repo']; URLs, owner/repo#7: core
+    'mr.parseRef': lambda a, v: host.short_ref(a, r'^[#!](?P<n>\d+)$', 'gitea'),
+    'whoami': lambda a, v: _s((gt('user') or {}).get('login')),
+    'repo.base': _base,
+    'repo.commit': _commit,
+    'repo.compare': lambda a, v: (lambda c: {'diffs': host.files(c.get('files'))} if c else None)(gt(f"repos/{a.get('repo')}/compare/{enc(a.get('from'))}...{enc(a.get('to'))}")),
+    'branch.protect': _protect,
+})
+
+
+# ---- ci: Gitea Actions tasks + commit statuses (no job log API: the log is the run link)
+def _tasks(repo):
+    return [x for x in _list((gt(f'repos/{repo}/actions/tasks?limit=50') or {}).get('workflow_runs')) if x]
+
+
+def _failure(a, v):
+    t = next((x for x in _tasks(a.get('repo')) if _s(x.get('id')) == _s(a.get('id')) and _s(x.get('status')) in ('failure', 'cancelled')), None)
+    if not t:
+        return None
+    return host.ci_failure(a, {'id': t.get('id'), 'name': t.get('name'), 'web_url': f"https://{host.git_host()}/{a.get('repo')}/actions/runs/{t.get('run_number')}",
+                               'failure_reason': _s(t.get('status')), 'reason': 'canceled' if t.get('status') == 'cancelled' else 'script'})
+
+
+def _parse_url(a, v):
+    m = re.search(r'(?P<url>https?://[^\s)\]]+?/(?P<repo>[^/\s]+/[^/\s]+)/actions/runs/(?P<n>\d+)(?:/jobs/(?P<j>\d+))?)', _s(a.get('text')))
+    if not m:
+        return {}
+    tk = sorted((x for x in _tasks(m['repo']) if _s(x.get('run_number')) == m['n']), key=lambda x: int(x.get('id') or 0))
+    ix = int(m['j']) if m['j'] else 0
+    i = _s(tk[ix].get('id')) if ix < len(tk) else ''
+    return {'url': m['url'], 'run': i, 'job': i if m['j'] else ''}
+
+
+def _status(a, v):
+    if not a.get('sha'):
+        return None
+    s = gt(f"repos/{a.get('repo')}/commits/{a['sha']}/status") or {}
+    st = host.ci_roll([host.ci_word(x.get('status')) for x in _list(s.get('statuses'))])
+    return host.ci_stat(None, st) if st else None
+
+
+def _config(a, v):
+    r = [gt(f"repos/{a.get('repo')}/contents/{d}?ref={enc(a.get('ref'))}", probe=True) for d in ('.gitea/workflows', '.github/workflows')]
+    return True if True in r else (None if None in r else False)
+
+
+adapters.register('ci', 'gitea', {
+    'runs': lambda a, v: [host.ci_run(x.get('id'), x.get('head_sha'), host.ci_word(x.get('status')), x.get('created_at'), x.get('updated_at'), x.get('url'))
+                          for x in _tasks(a.get('repo')) if x.get('head_branch') == a.get('ref') and (not a.get('sha') or x.get('head_sha') == a['sha'])],
+    'jobs': lambda a, v: [host.ci_job(x.get('id'), x.get('name'), host.ci_word(x.get('status')), x.get('updated_at')) for x in _tasks(a.get('repo')) if _s(x.get('id')) == _s(a.get('id'))],
+    'log': lambda a, v: f"no log API on Gitea: see https://{host.git_host()}/{a.get('repo')}/actions/runs/{a.get('id')}",
+    'failure': _failure,
+    'parseUrl': _parse_url,
+    'status': _status,
+    'config': _config,
+})
