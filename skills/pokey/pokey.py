@@ -1,6 +1,5 @@
 """pokey.py: pokey commands (SKILL.md tester steps 1-6, lead L1-L3). python -X utf8 <kit>/skills/pokey/pokey.py <verb> [args]
-Port of pokey.py in progress (.state/plans/kit-py-design.md): a verb maps to 'pokey.lib.<module>:<function>' once ported,
-'pending:<area>' until then (exit 2). Flags, stdout lines and exit codes match pokey.py (tests/py/compare).
+A verb maps to 'pokey.lib.<module>:<function>'. Flags, stdout lines and exit codes match the former pokey entry (tests/py/compare).
 Exit codes: 0 ok · 1 problem · 2 usage, api NO-USER · 3 seat ALREADY · 4 seat still waiting.
 """
 import os, sys

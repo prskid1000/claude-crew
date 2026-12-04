@@ -2,7 +2,7 @@
 no host at all), GitLab natives, crafty scope, devtools scope word, tracker outbox, supervise CI-only MRs, pipes, host failures.
 Offline: HTTP, ssh, glab and gh faked (fake_exe, _kit.net.http patched).
 Usage: python -X utf8 -m pytest tests/py/core/test_host_generic.py (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
-import base64, datetime as dt, json, logging, os, re, subprocess, sys
+import base64, datetime as dt, json, os, re, subprocess, sys
 import os.path as osp
 
 import pytest
@@ -106,14 +106,13 @@ def test_gitlab_parse_ref(gl):
     assert '|'.join(map(str, got)) == 'grp/shop|7|gitlab|True|grp/shop|9|gitlab|other/shop'
 
 
-def test_no_git_host(kit_conf, fake_exe, caplog):
+def test_no_git_host(kit_conf, fake_exe, capsys):
     from _kit.config import conf
     kit_conf({'repos': [{'name': 'shop'}]})
     calls = fake_exe('glab', lambda a, s: '')
     fake_exe('gh', lambda a, s: '')
-    with caplog.at_level(logging.WARNING):
-        m = kitfn('_kit.host', 'invoke')('mr.get', {'repo': 'shop', 'n': 1})
-    assert not m and 'unknown git host: set gitHostType' in caplog.text
+    m = kitfn('_kit.host', 'invoke')('mr.get', {'repo': 'shop', 'n': 1})
+    assert not m and 'WARNING: githost: unknown git host: set gitHostType' in capsys.readouterr().err   # _warn prints to stderr
     assert kitfn('_kit.host', 'host_user')() == '' and conf().git_host == '' and not calls
 
 
@@ -258,7 +257,7 @@ def test_outbox(kit_env, monkeypatch, check):
 @pytest.fixture
 def untracked(kit_conf, monkeypatch):
     from _kit import host as khost
-    kit_conf({'tracker': {'repos': ['a']}})
+    kit_conf({'trackerRepos': ['a']})
     mrd = dt.datetime.now(dt.timezone.utc).isoformat()
     st = {'chg': 0, 'fail': False}
 
