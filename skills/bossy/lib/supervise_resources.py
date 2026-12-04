@@ -11,8 +11,8 @@ cards of supervise-stats / usage / task-clock / settings-edit by dynamic scope; 
 dash_live.write_dash_files, which renders once that renderer is ported.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L998 shells · L1425 page · L2590 release ·
-  L2711 lines · L2752 cleanup · L2887 launch · L3000 pause · L3277 origin · L3319 page assets
+Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L999 shells · L1426 page · L2591 release ·
+  L2712 lines · L2753 cleanup · L2888 launch · L3001 pause · L3278 origin · L3320 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -936,6 +936,7 @@ def untracked_mr_flag(state, now, within=lambda: True):
                 state['hostUser'] = {'at': _stamp(now), 'v': hu}
         if hu and hu != um.get('user'):
             um = {'user': hu, 'repos': {}, 'ci': {}}
+        tr0 = jsonio.read_tracking()
         for rp in (due if hu else []):
             if not within():
                 break
@@ -948,7 +949,7 @@ def untracked_mr_flag(state, now, within=lambda: True):
                 ck = f"{rp}!{m['iid']}"
                 ci = bool(re.match(r'^ci(\(.+?\))?!?:', str(m.get('title') or '')))
                 au = (m.get('author') or {}).get('username') if isinstance(m.get('author'), dict) else None
-                if not ci and au == hu:
+                if not ci and au == hu and not host.mr_tracked(rp, m['iid'], tr0):   # a tracked MR never flags: no changes call (~1 s each)
                     if um['ci'].get(ck) is None:
                         if not within():
                             cut = True

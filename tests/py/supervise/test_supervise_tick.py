@@ -143,6 +143,28 @@ def test_tick_pid_alive_checks_start():
     assert tick.holder_alive({'holderPid': me, 'holderStart': '2001-01-01T00:00:00Z', 'pid': me}) is False
 
 
+def test_sweep_skipped_sections_go_first_next_round(kit_env):
+    from bossy.lib import supervise as sv
+    st = {'sweep': {'v': 2, 'cost': {'stats': 30, 'tags': 5, 'storage': 15}, 'starved': []}}
+    sw = sv.Sweep(time.time(), st, ('essential', 'heavy'), budget=40)
+    sw.deadline = time.time() + 20
+    assert not sw.within('stats') and sw.within('tags') and sw.within('board')   # stats' 30 s does not fit
+    sw.deadline = time.time() - 1
+    assert not sw.within('scope') and not sw.within('board')
+    st['sweep'] = sw.learn()
+    assert st['sweep']['starved'] == ['stats', 'scope', 'board']
+    sw = sv.Sweep(time.time(), st, ('essential', 'heavy'), budget=40)
+    sw.deadline = time.time() + 25
+    assert not sw.within('storage') and sw.within('tags')   # 15 s + the starved reserve min(12.5, 30) > 25; 5 + 12.5 fits
+    sw.deadline = time.time() - 5
+    assert sw.within('stats') and sw.within('board')   # starved: up to 10 s past the deadline
+    sw.ran.update({'stats': 10.0, 'board': 1.0})
+    nx = sw.learn()
+    assert nx['starved'] == ['storage', 'scope'] and nx['cost']['stats'] == 24.0   # scope not reached: kept
+    sw = sv.Sweep(time.time(), {'sweep': nx}, ('essential',), budget=40)
+    assert not sw.within('scope') and sw.learn()['starved'] == ['storage', 'scope']   # heavy not due: both kept
+
+
 def test_supervise_verb_runs(run):
     r = run('bossy', 'supervise', '-Json')
     assert r.returncode == 0, r.stderr
