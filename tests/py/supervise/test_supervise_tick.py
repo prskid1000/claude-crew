@@ -93,6 +93,33 @@ def test_reap_guard_land_queue(kit_env):
     assert sr.reap_ok({'name': 'kitty'}, land, cmd='cd /d/wt/old && python x.py', dirs=keep)
 
 
+def test_leave_stops_only_own_shells(kit_env, tmp_path, monkeypatch):
+    import datetime
+    tx, other = str(tmp_path / 'p' / 'agent-a1.jsonl'), str(tmp_path / 'p' / 'agent-b2.jsonl')
+    now = datetime.datetime.now(datetime.timezone.utc)
+    cli = {'pid': 1, 'ppid': 0, 'name': 'claude.exe', 'cmd': 'claude'}
+    sh = lambda pid, cmd, age=0: {'pid': pid, 'ppid': 1, 'name': 'bash.exe', 'cmd': f"bash -c eval '{cmd}'", 'created': now - datetime.timedelta(minutes=age)}
+    procs = [cli, sh(11, 'python own.py'), sh(12, 'cd /d/wt/land-1 && python tests/kit_tests.py'), sh(13, 'python D:/wt/devy-2/x.py'),
+             sh(14, 'python before.py', age=30), sh(15, 'python theirs.py')]
+    hits = {str(p): {'file': tx, 'bg': True} for p in (11, 12, 13, 14)} | {'15': {'file': other, 'bg': True}}
+    me = {'agent': 'kitty-9', 'session': 's9', 'transcript': tx, 'joined': (now - datetime.timedelta(minutes=10)).isoformat()}
+    board = [dict(me, status='left'), {'agent': 'devy-2', 'session': 's2', 'status': 'working', 'transcript': other, 'worktrees': ['D:/wt/devy-2']}]
+    land = {'held': {'kit-land': {'agent': 'kitty-1', 'session': 's1', 'dir': 'D:\\wt\\land-1'}}}
+    monkeypatch.setattr(sr.proc, 'pid_alive', lambda pid, made=None: True)
+    killed = []
+    sr.stop_left_shells(me, procs=procs, hits=hits, kill=killed.append, board=board, land_state=land)
+    assert killed == [11]   # land holder's dir, another row's worktree, older than the join, another transcript: kept
+    killed.clear()
+    board.append({'agent': 'kitty-10', 'session': 's10', 'status': 'working', 'transcript': tx})   # a shared transcript
+    sr.stop_left_shells(me, procs=procs, hits=hits, kill=killed.append, board=board, land_state=land)
+    assert killed == [] and sr.stop_left_shells(dict(me, session=''), procs=procs, hits=hits, kill=killed.append, board=[]) == []
+    monkeypatch.setattr(sr.proc, 'pid_alive', lambda pid, made=None: made is None)   # pid 11 reused since its start
+    assert sr.stop_left_shells(me, procs=procs, hits=hits, kill=killed.append, board=board[:2], land_state=land) == [] and killed == []
+    monkeypatch.setattr(sr.proc, 'pid_alive', lambda pid, made=None: True)
+    monkeypatch.setattr(sr, '_transcript_root', lambda kind: {'dir': str(tmp_path / 'p')})   # tx is the coordinator's transcript
+    assert sr.stop_left_shells(me, procs=procs, hits=hits, kill=killed.append, board=board[:2], land_state=land) == [] and killed == []
+
+
 def test_land_kept_while_dir_tests_run(tmp_path):
     from bossy.lib import kit_admin
     (tmp_path / 'tests').mkdir()

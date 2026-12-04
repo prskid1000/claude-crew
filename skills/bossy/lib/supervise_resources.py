@@ -11,8 +11,8 @@ cards of supervise-stats / usage / task-clock / settings-edit by dynamic scope; 
 dash_live.write_dash_files, which renders once that renderer is ported.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L28 helpers · L175 land · L195 reap · L207 builds · L296 supervise · L981 shells · L1390 page · L2552 release ·
-  L2673 lines · L2714 cleanup · L2849 launch · L2962 pause · L3239 origin · L3281 page assets
+Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L998 shells · L1425 page · L2587 release ·
+  L2708 lines · L2749 cleanup · L2884 launch · L2997 pause · L3274 origin · L3316 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -1369,10 +1369,22 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
     return {'rows': rows, 'flags': flags}
 
 
-def stop_left_shells(entry, procs=None, hits=None, kill=None):
-    """Stop-KitLeftShells: board leave: the agent's background shells (its board row's transcript) killed with their trees."""
-    if not str(entry.get('transcript') or ''):
+def stop_left_shells(entry, procs=None, hits=None, kill=None, board=None, land_state=None):
+    """Stop-KitLeftShells: board leave: only the leaving session's own background shells (its row's transcript, started after
+    it joined) killed with their trees; never one whose transcript another live row or the coordinator shares, nor one working in
+    a land queue or another live row's worktree (reap_ok)."""
+    tx, ses = str(entry.get('transcript') or ''), str(entry.get('session') or '')
+    if not tx or not ses:
         return []
+    board = _json_files(paths.kit_path('board')) if board is None else board
+    others = [b for b in board if str(b.get('session') or '') != ses]
+    root = _transcript_root('claude').get('dir')
+    if (root and _full(osp.dirname(tx)) == _full(root)) or any(
+            b.get('status') != 'left' and b.get('transcript') and _full(b['transcript']) == _full(tx) for b in others):
+        return []   # a shared transcript: no shell is provably this session's
+    me = {'name': entry.get('agent'), 'session': ses}
+    keep = held_dirs(others, land_state)   # land entries' dirs (its own too: a handoff's successor lands there) + live rows' worktrees
+    joined = _dt(entry.get('joined'))
     procs = sweep_procs() if procs is None else procs
     kill = kill or (lambda pid: _kill_shell(pid, [pid]))
     sh = agent_shells(procs)
@@ -1382,7 +1394,12 @@ def stop_left_shells(entry, procs=None, hits=None, kill=None):
     out = []
     for p in sh:
         h = hits.get(str(p['pid']))
-        if not h or not h.get('bg') or _full(h['file']) != _full(entry['transcript']):
+        w = want[str(p['pid'])]
+        if not h or not h.get('bg') or _full(h['file']) != _full(tx):
+            continue
+        if joined and w['created'] < joined - datetime.timedelta(minutes=1):
+            continue   # older than this session's join: another holder's
+        if not reap_ok(me, set(), p['pid'], w['created'].isoformat() if p.get('created') else None, w['cmd'], keep):
             continue
         kill(p['pid'])
         log.write_log('calls', 'shell-kill', {'pid': p['pid'], 'owner': str(entry.get('agent')), 'why': 'its agent left the board'})
