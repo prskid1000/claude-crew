@@ -28,8 +28,9 @@ def test_proc_hidden_flags(monkeypatch):
 def test_proc_hide_console_children(monkeypatch):
     """The _kit import default: a child of a console-less process gets CREATE_NO_WINDOW; a console to share, or DETACHED, is left alone."""
     import subprocess
+    import pytest
     if os.name != 'nt':
-        return
+        pytest.skip('Windows-only wrapper')
     assert getattr(subprocess.Popen.__init__, 'kit_orig', None) is proc.POPEN_INIT
     seen = []
     monkeypatch.setattr(proc, 'POPEN_INIT', lambda self, args, *a, **kw: seen.append(kw.get('creationflags', 0)))
@@ -37,6 +38,9 @@ def test_proc_hide_console_children(monkeypatch):
         monkeypatch.setattr(proc, 'has_console', lambda c=console: c)
         subprocess.Popen.__init__(object.__new__(subprocess.Popen), ['x'], **({} if flags is None else {'creationflags': flags}))
     assert seen == [proc.NO_WINDOW, proc.NO_WINDOW | 0x200, 0, 0x08]
+    seen.clear()
+    subprocess.Popen.__init__(object.__new__(subprocess.Popen), ['x'], *([None] * 12), 0x200)   # creationflags positional: left as given
+    assert seen == [0]
     proc.hide_console_children()   # a second install keeps the one wrapper
     assert not hasattr(subprocess.Popen.__init__.kit_orig, 'kit_orig')
 

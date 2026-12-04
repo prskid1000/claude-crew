@@ -339,7 +339,9 @@ def test_hidden_window_hits(mods):
     assert hits("p = subprocess.Popen(a, start_new_session=True)") == [1]   # hidden-ok
     assert hits("p = subprocess.Popen(a, creationflags=NO_WINDOW)", path='tests/py/t.py') == []   # hidden-ok
     assert hits("p = subprocess.Popen(a, creationflags=NO_WINDOW)", path='skills/_kit/proc.py') == []   # hidden-ok
-    assert hits("os.system('dir')") == [1]   # hidden-ok
+    assert hits("os.system('dir')") == [1] and hits("os.spawnv(os.P_NOWAIT, exe, [exe])") == [1]   # hidden-ok
+    assert hits("kw['creationflags'] = 0x08") == [1, 1] and hits("f = getattr(subprocess, 'DETACHED_PROCESS', 0)") == [1]   # hidden-ok
+    assert [n for n, _ in mods[0].hidden_window_hits('.py', ['import subprocess', '# _kit gap', 'subprocess.run(a)'], 'skills/x.py')] == [3]
     assert hits("0x08: ('Param', ['2'])") == [] and hits("r = subprocess.run(['git', 'status'], capture_output=True)") == []
     assert hits("proc.spawn_hidden([proc.python_exe(), 'a.py'], stdout=PIPE)", "# subprocess.DETACHED_PROCESS") == []   # hidden-ok
     assert [n for n, _ in mods[0].hidden_window_hits('.py', ['import subprocess', 'subprocess.run(a)'], 'skills/x.py')] == [2]
