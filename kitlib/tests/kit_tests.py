@@ -2,7 +2,7 @@
 change since origin/main (the pre-push gate requires the same pick), or named areas / markers; pytest -n auto --dist loadfile in one process.
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker core[,crafty]] [--set essential|extended|all] [--full] [--slow] [--detail] [--detached]
  (none): the picked areas with their why and WARN lines, plus the `real` tests of each picked file's marker folder ("real smoke").
- An area = one kitlib/tests/<marker>/test_<name>.py (area name: _ as -).
+ An area = one kitlib/tests/<folder>/test_<name>.py (folder core, runner, compare or <pkg>_tests; area name: _ as -).
  rule-full-near (owner 2026-12-01): --full, --set, --marker and an --area list over kitTests.maxAreas run only with KIT_TESTS_WIDE=1 (the idle runs of
  adapters/kit-admin, or a person); else exit 2. One run at a time: slots in <state>/kit-tests (run.lock.N), a wide run takes all; queued 60 min -> exit 3.
 Outputs: the picked areas and why, per area "== <area> (<s> s): N passed[, M failed][, K pending]" (a failed area: its first 40 failure lines, all with --detail; the rest in kit-tests-last.txt), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total.

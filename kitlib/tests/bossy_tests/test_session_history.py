@@ -3,9 +3,6 @@ parses only new lines; a workflow step session, a hidden one, context per call, 
 folded groups and the step session -> run match.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area session-history. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, json
-import pytest
-
-pytestmark = pytest.mark.supervise
 NOW = datetime.datetime(2026, 12, 4, 12, 0).astimezone()
 
 

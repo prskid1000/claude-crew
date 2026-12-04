@@ -1,9 +1,6 @@
 """Dashboard Sessions = sessions + shells in one section (owner 2026-12-04): shells nest under their session's agent by host process,
 the session's own shells apart, Other shells for no live session; a flagged group opens; claude outside the kit folds to one line.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area sessions-section. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import pytest
-
-pytestmark = pytest.mark.supervise
 
 SESS = [{'session': 's1', 'name': 'codebase-s1', 'holderPid': 100, 'agents': ['devy-a'], 'runs': ['r1'], 'coordinating': True, 'me': True,
          'started': '2026-12-04T09:00:00Z', 'beat': '2026-12-04T09:20:00Z', 'ram': 1.5},

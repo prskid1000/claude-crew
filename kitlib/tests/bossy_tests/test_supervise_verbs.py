@@ -8,7 +8,6 @@ import pytest
 from conftest import kit_template
 from helpers import entry
 
-pytestmark = pytest.mark.supervise
 
 
 @pytest.fixture(scope='module')

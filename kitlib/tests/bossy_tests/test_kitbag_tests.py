@@ -16,8 +16,9 @@ def test_lint_test_real_flags_unmarked_spawning_tests():
 
 
 def test_lint_name_testprefix_flags_layout_names_and_stale_areas():
-    code = ['kitlib/_kit/host.py', 'kitlib/bossy/lib/board.py', 'kitlib/tests/mysqld.py']
+    code = ['kitlib/_kit/host.py', 'kitlib/_kit/os_.py', 'kitlib/bossy/lib/board.py', 'kitlib/tests/mysqld.py']
     tests = {'kitlib/tests/core/test_host_generic.py': 'def test_mr_list_pages():\n    pass\ndef test_caps():\n    pass\n',
+             'kitlib/tests/core/test_os_timer.py': '', 'kitlib/tests/test_loose.py': '',
              'kitlib/tests/bossy_tests/test_board.py': '', 'kitlib/tests/runner/test_mysqld.py': '', 'kitlib/tests/compare/test_compare.py': '',
              'kitlib/tests/bossy_tests/test_usage.py': '', 'kitlib/tests/refs/test_board.py': '',
              'kitlib/tests/helpers.py': 'def test_bound():\n    pass\n'}
@@ -25,5 +26,5 @@ def test_lint_name_testprefix_flags_layout_names_and_stale_areas():
     assert {(c, w.split(':')[0] if w.count(':') == 1 else w) for c, w, _ in got} == {
         ('NAME-TESTPREFIX', 'kitlib/tests/core/test_host_generic.py'), ('NAME-TESTPREFIX', 'kitlib/tests/bossy_tests/test_usage.py'),
         ('NAME-TESTPREFIX', 'kitlib/tests/refs/test_board.py'), ('NAME-TESTPREFIX', 'kitlib/tests/helpers.py'),
-        ('NAME-TESTPREFIX', 'kitlib/tests/kit_tests.py')}
+        ('NAME-TESTPREFIX', 'kitlib/tests/kit_tests.py'), ('NAME-TESTPREFIX', 'kitlib/tests/test_loose.py')}
     assert [w for _, w, _ in got if w.endswith(':3')] == ['kitlib/tests/core/test_host_generic.py:3']

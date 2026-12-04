@@ -1,5 +1,6 @@
 """params: _kit.params (registry, load tags, sketches, trigger queue, learn pass, params-changes), bossy.lib.outcomes param verbs
-(show, pin), bossy.lib.storage log trim.Usage: python -X utf8 kitlib/tests/kit_tests.py --area params. Exit codes: pytest's (0 pass, 1 a test failed)."""
+(show, pin), bossy.lib.storage log trim.
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area params. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime as dt
 import json, os, re
 import os.path as osp
