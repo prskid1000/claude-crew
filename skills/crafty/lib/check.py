@@ -2,7 +2,7 @@
 Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|build|format|migrations] [-Tests t] [-Files f] [-AllTests]
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
-Sections: L19 lock · L66 repo · L145 python env · L205 e2e lanes · L304 e2e · L503 migrations · L534 steps
+Sections: L19 lock · L66 repo · L145 python env · L205 e2e lanes · L307 e2e · L506 migrations · L537 steps
 """
 import datetime as dt, json, os, os.path as osp, re, time
 from typing import Literal
@@ -221,7 +221,10 @@ def use_lane_port_files(d, files, fix):
     """Use-KitLanePortFiles: each tracked, unedited file rewritten by fix (marked for the restore)."""
     restore_lane_port_files(d)
     use, done = [], []
-    for rel in [x for x in files or [] if x]:   # every file checked before any is written
+    names = []
+    for x in [x for x in files or [] if x]:   # a glob entry (* ? [) names every tracked file it matches
+        names += _lines(d, 'ls-files', '--', f':(glob){x}') if re.search(r'[*?\[]', x) else [x]
+    for rel in list(dict.fromkeys(names)):   # every file checked before any is written
         if _git(d, 'ls-files', '--error-unmatch', '--', rel)[0] or not osp.isfile(osp.join(d, rel)):
             print(f'[check] e2e: portFiles {rel} not a tracked file in {d}: skipped')
             continue
