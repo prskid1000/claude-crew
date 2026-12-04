@@ -11,8 +11,8 @@ cards of supervise-stats / usage / task-clock / settings-edit by dynamic scope; 
 dash_live.write_dash_files, which renders once that renderer is ported.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L28 helpers · L175 land · L195 reap · L207 builds · L296 supervise · L981 shells · L1390 page · L2555 release ·
-  L2676 lines · L2717 cleanup · L2852 launch · L2965 pause · L3242 origin · L3284 page assets
+Sections: L28 helpers · L175 land · L195 reap · L207 builds · L296 supervise · L981 shells · L1390 page · L2552 release ·
+  L2673 lines · L2714 cleanup · L2849 launch · L2962 pause · L3239 origin · L3281 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -2498,13 +2498,13 @@ def _tuning_html(h, st):
             kk = r.get('ek') or r['key']
             trs.append(f"<tr class='f{' c7' if r.get('c7') else ''}{' thd' if r.get('hd') else ''}' data-k='{e(kk)}'{f' data-f={chr(39)}{e(r.get(chr(102)))}{chr(39)}' if r.get('f') else ''}"
                        f"{f' data-ln={chr(39)}{e(r.get(chr(108) + chr(110)))}{chr(39)}' if r.get('ln') else ''}><td class=tk data-s='{e(r['key'])}' title='{e(ps(kk) + (f' · {ps(r.get(chr(119) + chr(104) + chr(121)))}' if r.get('why') else ''))}'>"
-                       f"{'<i class=cmk aria-hidden=true></i>' if r.get('c7') else ''}{e(r['key'][len(gp):] if ps(r['key']).startswith(gp) else r['key'])}<span hidden> {e(f'{ps(r[chr(107) + chr(101) + chr(121)])} {ps(r.get(chr(99) + chr(116) + chr(120)))}')}</span></td>"
+                       f"{'<i class=cmk aria-hidden=true></i>' if r.get('c7') else ''}{e(r['key'][len(gp):] if ps(r['key']).startswith(gp) else r['key'])}</td>"
                        f"<td class=tds>{e(r.get('ds'))}</td><td class=tds>{e(r.get('lr'))}</td>"
                        + (f'<td class=pth>{e(cp[0])}</td>' if has_k else '') + (f"<td class=pth{f' title={chr(39)}{e(cp[1])}{chr(39)}' if cp[1] else ''}>{e(cp[1])}</td>" if has_p else '')
                        + f"<td class='tv{' tve' if r.get('ed') else ''}'{' tabindex=0' if r.get('ed') else (f' title={chr(39)}' + e('read-only: ' + ps(r.get('lk'))) + chr(39)) if r.get('lk') else ''}>"
                        f"{'<i class=slk aria-hidden=true></i>' if r.get('lk') else ''}{e(r.get('val'))}</td><td class=tv>{e(r.get('dflt'))}</td>"
                        + ('<td></td>' if r.get('hd') else f"<td title='{e(r.get('src') or 'default')}'><i class='lgk p{'c' if sk == 'o' else sk}'></i>{e(sl)}</td>")
-                       + f"<td data-s='{e(r.get('chgAt'))}'>{e(ps(r.get('chg')) + (f' · {ft}' if ft else '')) if r.get('chg') else ''}</td></tr>")
+                       + f"<td{f' data-s={chr(39)}{e(r.get(chr(99) + chr(104) + chr(103) + chr(65) + chr(116)))}{chr(39)}' if r.get('chgAt') else ''}>{e(ps(r.get('chg')) + (f' · {ft}' if ft else '')) if r.get('chg') else ''}</td></tr>")
         cols = ['key|11%', 'what it does|21%', "how it's learned|21%"] + (['scope|7%'] if has_k else []) + (['path|auto'] if has_p else []) + ['value|9%', 'default|8%', 'source|7%', f"changed · from → to|{'10%' if has_p else 'auto'}"]
         tbl = (f"<div class=tw><table class=tkt><colgroup>{''.join(f'<col style={chr(39)}width:{c.split(chr(124))[1]}{chr(39)}>' for c in cols)}</colgroup><thead><tr>"
                f"{''.join(f'<th aria-sort=none><button type=button class=tks>{e(c.split(chr(124))[0])}</button></th>' for c in cols)}</tr></thead><tbody>{''.join(trs)}</tbody></table></div>")
@@ -2521,10 +2521,7 @@ def _tuning_html(h, st):
     t_leg = legend("bar: <i class='lgk pl'></i>learned <i class='lgk ps'></i>shadow <i class='lgk pc'></i>local <i class='lgk pd'></i>default · <span class=bdg>n changed</span> = in 7 days",
                    'a tile = a key group; its bar = the share of its keys from each source (shadow = proposed, not applied; local = set in config or pinned) · tap a tile or press Enter: its keys open under its row; '
                    'again or Esc closes · Expand all = every group as a list · tap a table header to sort · chips filter')
-    srt = sorted(tun, key=lambda r: (ps(r['key']).lower(), ps(r.get('ctx')).lower(), ps(r.get('ent')).lower()))
-    t_tsv = '\n'.join(["key\twhat it does\thow it's learned\tcontext\tvalue\tsource\tchanged\twhy"]
-                      + ['\t'.join(re.sub(r'[\t\r\n]+', ' ', ps(x)) for x in (r['key'], r.get('ds'), r.get('lr'), ps(r.get('ctx')) + (ps(r.get('ent')) if r.get('ent') and not r.get('ctx') else ''),
-                                                                         r.get('val'), r.get('src') or 'default', r.get('chg'), r.get('why'))) for r in srt])
+    t_tsv = "key\twhat it does\thow it's learned\tscope\tpath\tvalue\tdefault\tsource\tchanged · from → to\twhy"   # header only: the page JS reads the rows from the tables
     t_copy = f"<button type=button class='chip tsv' data-tsv='{e(t_tsv)}' title='the {len(tun)} rows as tab-separated text'>copy as TSV</button>"
     t_set = fold('settings', 'Settings', '' if tun else 0, f"{tg_bar}{ps(sx_p.get('chips'))}{ps(sx_p.get('note'))}<div class=tgs data-mk=params-now>{''.join(tun_g)}</div>{t_leg}", cls='sub')
     pdh = ''
@@ -3555,7 +3552,7 @@ PAGE_JS = (
     "function ap(){var lq=!!bx.value||fon();g.classList.toggle('ch',!!ts.ch);g.classList.toggle('all',!!ts.all||lq);g.querySelectorAll('.tgb').forEach(function(b){var on=!ts.all&&!lq&&b.id==ts.op;"
     "b.setAttribute('aria-expanded',on);d.getElementById(b.getAttribute('aria-controls')).classList.toggle('on',on)});d.querySelectorAll('[data-tga]').forEach(function(b){var k=b.dataset.tga;"
     "if(k!='none')b.setAttribute('aria-pressed',!!ts[k])});ca()}function sq(){var v=bx.value.toLowerCase();S.setItem('kc-tgq',bx.value);g.querySelectorAll('.tgp').forEach(function(p){var n=0;"
-    "p.querySelectorAll('tbody tr[data-k]').forEach(function(r){var o=(!!v&&r.textContent.toLowerCase().indexOf(v)<0)||!fok(r);r.classList.toggle('sx',o);if(!o)n++});p.classList.toggle('sx',!n)});ap()}"
+    "p.querySelectorAll('tbody tr[data-k]').forEach(function(r){var o=(!!v&&(r.dataset.k+' '+r.cells[0].dataset.s+' '+r.textContent).toLowerCase().indexOf(v)<0)||!fok(r);r.classList.toggle('sx',o);if(!o)n++});p.classList.toggle('sx',!n)});ap()}"
     "d.addEventListener('click',function(x){var a=x.target.closest('[data-tga]');if(a){var k=a.dataset.tga;if(k=='none'){ts.all=false;ts.op=''}else ts[k]=!ts[k];sv();ap();return}"
     "var cx=x.target.closest('[data-sfx]');if(cx){fs={};d.querySelectorAll('[data-sf]').forEach(function(b){b.setAttribute('aria-pressed',false)});cx.hidden=true;sq();return}"
     "var sf=x.target.closest('[data-sf]');if(sf){var q=sf.dataset.sf,i=q.indexOf(':'),fk=q.slice(0,i),fv=q.slice(i+1),l=fs[fk]=fs[fk]||[],j=l.indexOf(fv);if(j<0)l.push(fv);else l.splice(j,1);"
@@ -3566,7 +3563,12 @@ PAGE_JS = (
     'return[cl.dataset.s!=null?cl.dataset.s:cl.textContent.trim(),r]}'
     ').sort(function(p,q){var u=parseFloat(p[0]),w=parseFloat(q[0]),nu=String(u)==p[0],nv=String(w)==q[0],o=nu&&nv?u-w:nu?-1:nv?1:p[0].localeCompare(q[0]);return dn?-o:o}'
     ").forEach(function(z){tb.appendChild(z[1])})}});d.addEventListener('keydown',function(x){if(x.key=='Escape'&&ts.op&&!ts.all&&!bx.value){var b=d.getElementById(ts.op);ts.op='';sv();ap();if(b)b.focus()}"
-    "});bx.value=S.getItem('kc-tgq')||'';bx.oninput=sq;sq()})();d.querySelectorAll('[data-tsv]').forEach(function(b){b.onclick=function(x){x.preventDefault();x.stopPropagation();"
-    "navigator.clipboard.writeText(b.dataset.tsv).then(function(){b.textContent='copied'})}});var sp=JSON.parse(S.getItem('kc-sp')||'{}'),y=S.getItem('kc-y');S.removeItem('kc-sp');S.removeItem('kc-y');"
+    "});bx.value=S.getItem('kc-tgq')||'';bx.oninput=sq;sq()})();"
+    # a header-only data-tsv: the rows come from the section's tables (the page carries each value once)
+    "function tsv(b){var H=b.dataset.tsv.split('\\t'),o=[H.join('\\t')];b.closest('details').querySelectorAll('table.tkt').forEach(function(t){"
+    "var h=[].map.call(t.tHead.rows[0].cells,function(c){return c.textContent.toLowerCase()});[].forEach.call(t.tBodies[0].rows,function(r){var k=r.cells[0],w=k.title.split(' · ');"
+    "o.push(H.map(function(l,i){var j=h.indexOf(l);return i==0?k.dataset.s:l=='why'?w.slice(1).join(' · '):j<0?'':r.cells[j].textContent.trim().replace(/\\s+/g,' ')}).join('\\t'))})});"
+    "return o.join('\\n')}d.querySelectorAll('[data-tsv]').forEach(function(b){b.onclick=function(x){x.preventDefault();x.stopPropagation();"
+    "navigator.clipboard.writeText(b.dataset.tsv.indexOf('\\n')<0?tsv(b):b.dataset.tsv).then(function(){b.textContent='copied'})}});var sp=JSON.parse(S.getItem('kc-sp')||'{}'),y=S.getItem('kc-y');S.removeItem('kc-sp');S.removeItem('kc-y');"
     "d.querySelectorAll('details.sec').forEach(function(s){s.querySelectorAll(SC).forEach(function(e,i){var v=sp[s.id+i];if(v){e.scrollTop=v[0];e.scrollLeft=v[1]}})});ca();if(y)scrollTo(0,+y)})()"
 )

@@ -92,7 +92,7 @@ def claude_running():
         return forced == '1'
     try:
         import psutil
-        return any((p.info['name'] or '').lower() in ('claude', 'claude.exe') for p in psutil.process_iter(['name']))
+        return any((n := (p.info['name'] or '').lower()) == 'claude' or n.startswith('claude.exe') for p in psutil.process_iter(['name']))  # self-update renames to claude.exe.old.*
     except ImportError:
         pass
     cmd = ['tasklist', '/FI', 'IMAGENAME eq claude.exe', '/NH'] if os.name == 'nt' else ['pgrep', '-x', 'claude']
