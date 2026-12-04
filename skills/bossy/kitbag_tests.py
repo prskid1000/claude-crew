@@ -15,7 +15,7 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L24 store · L125 stability · L324 record · L415 audit · L578 policy
+Sections: L24 store · L125 stability · L324 record · L415 audit · L579 policy
 """
 import contextlib, datetime, hashlib, json, os, re, statistics, sys
 import os.path as osp
@@ -218,7 +218,7 @@ def kit_files(kit):
             for f in fs if not re.search(r'(^|[\\/])(\.git|\.runtime|\.state|node_modules)([\\/]|$)', osp.relpath(r, kit))]
 
 def keep_reasons(kit, texts=None):
-    """{area: why it never leaves the normal tier}: guard areas, an Expect citing an owner or hard rule, no code file named."""
+    """{area: why it never leaves the normal tier}: guard areas, a test comment or docstring citing an owner or hard rule, no code file named."""
     texts = texts or area_files(kit)
     code = sorted({osp.basename(f) for f in kit_files(kit) if f.endswith(CODE_EXT) and not f.startswith('tests/')}, key=len, reverse=True)
     rx = re.compile(r'(?<![\w.-])(?:' + '|'.join(map(re.escape, code)) + r')(?![\w-])') if code else None
@@ -424,13 +424,14 @@ def expects(texts):
         name = ''
         for n, ln in enumerate(t.split('\n'), 1):
             d = TEST_DEF.match(ln)
-            name = d.group(1) if d else '' if re.match(r'\S', ln) else name
+            name = d.group(1) if d else '' if re.match(r'\S|\s+def\s', ln) else name   # a nested helper def ends the test's asserts
             m = ASSERT.match(ln) if name else None
             if m:
                 yield a, n, name, re.sub(r'\s+', ' ', m.group(1))
 
+
 def duplicates(texts):
-    """Two Expects whose condition is the same code and whose names say the same (case, spaces, digits ignored): one behaviour, two
+    """Two test asserts whose condition is the same code and whose names say the same (case, spaces, digits ignored): one behaviour, two
     checks. Static: a candidate list for the owner, never cut."""
     by = {}
     for a, n, name, cond in expects(texts):
