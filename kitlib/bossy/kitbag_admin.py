@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23 helpers · L62 setup · L172 config · L459 recover · L604 release · L655 cost · L765 scan · L849 faults ·
-  L1088 popups · L1209 characters · L1244 tools · L1390 org layer
+  L1088 popups · L1209 characters · L1244 tools · L1394 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -1263,9 +1263,12 @@ def write_tools(kit=None):
                     fh.write(t2)
                 os.replace(p + '.tmp', p)   # a session never reads a half-written agent file
                 done.append(p)
-            except OSError:   # a locked file: skip it, never leave the .tmp or abort the rest (the stat refresh in tools_deploy)
-                if osp.exists(p + '.tmp'):
+            except OSError as e:   # a locked file: skip it, never leave the .tmp or abort the rest (the stat refresh in tools_deploy)
+                print(f'tools: {p} skipped ({e}); rerun kitbag.py tools --deploy', file=sys.stderr)
+                try:
                     os.remove(p + '.tmp')
+                except OSError:
+                    pass
     return done
 
 def tools_filter(mode, path):
@@ -1274,7 +1277,8 @@ def tools_filter(mode, path):
     try:
         name = osp.splitext(osp.basename(path))[0]
         t = data.decode('utf-8')
-        line = role_tools(name, KIT_DIR, mode == 'smudge' and tools_live(KIT_DIR))
+        kd = os.getcwd()   # git's cwd = the checkout being filtered (a linked worktree uses its own manifest, never the main kit's)
+        line = role_tools(name, kd, mode == 'smudge' and tools_live(kd))
         sys.stdout.buffer.write(set_tools_line(t, line).encode('utf-8') if line else data)
     except Exception:
         if mode == 'clean':   # fail closed: no mcp__ entry (an org server name) ever reaches a commit
