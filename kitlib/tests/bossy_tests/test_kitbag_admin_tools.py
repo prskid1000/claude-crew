@@ -46,6 +46,22 @@ def role_kit(tmp_path, mods, monkeypatch):
     return tk, grants
 
 
+def test_write_tools_skips_a_locked_file(mods, role_kit, monkeypatch):
+    """A file os.replace cannot swap (locked on Windows) leaves no .tmp and the other agents still render."""
+    kt, pt = mods
+    tk, _ = role_kit
+    for n in ('da', 'rv'):
+        (tk / 'agents' / f'{n}.md').write_text('---\nname: x\n---\nb\n', encoding='utf-8')
+    real = os.replace
+    def replace(a, b):
+        if str(b).endswith('da.md'):
+            raise PermissionError('locked')
+        real(a, b)
+    monkeypatch.setattr(os, 'replace', replace)
+    done = pt.write_tools(str(tk))
+    assert [osp.basename(p) for p in done] == ['rv.md'] and not (tk / 'agents' / 'da.md.tmp').exists()
+
+
 def test_crew_tool_allowlists(tmp_path, mods, role_kit, monkeypatch):
     kt, pt = mods
     tk, grants = role_kit
@@ -301,6 +317,8 @@ def test_kittools_filter_in_a_repo(tmp_path):
     git(tg, 'checkout', '--', 'agents/devy.md')
     out = line((tg / 'agents' / 'devy.md').read_text(encoding='utf-8'))
     status += git(tg, 'status', '--porcelain').stdout.strip()
+    cmd = git(tg, 'config', '--local', 'filter.kittools.smudge').stdout
+    assert (tg / 'kitlib' / 'bossy').as_posix() in cmd   # absolute: a worktree on an older commit has no kitlib/ in its cwd
     assert rendered.endswith(', mcp__db') and out == rendered and 'mcp__db' not in committed and not status
 
 
