@@ -5,14 +5,15 @@ browser server per login reused across calls: `playwright launch-server`, exits 
 touching <used>, within 5 s once <used> is gone). quiet_profile: the Local State every kit Chrome profile starts with; no caching
 service worker unless browser.diskCache; spawn_hidden: a background process with no console window. Headless always.
 Exit codes: none (a module) · serve: 0 idle end · 1 the port is taken or the browser did not start (<used>.err names the fix).
-Sections: L18 profile · L47 engine · L120 server ·
-  L242 registry (parity.json browser-engine; browser.py session() picks by browser.engine; context"""
+Sections: L19 profile · L48 engine · L121 server ·
+  L235 registry (parity.json browser-engine; browser.py session() picks by browser.engine; context"""
 import json, os, os.path as osp, secrets, socket, subprocess, sys, time
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 if SKILLS not in sys.path:
     sys.path.insert(0, SKILLS)
 KIT = osp.dirname(SKILLS)
+from _kit import proc   # noqa: E402  (spawn_hidden; its import hides every child's window)
 
 
 # ---- profile: the quiet Chrome Local State
@@ -119,22 +120,15 @@ def pw_page(eng, bo, view, quiet=(), ws=''):
 
 # ---- server: hidden background processes, one browser server per login
 def spawn_hidden(exe, argv, env=None):
-    """A process that outlives its caller with no console window (CREATE_NO_WINDOW: its console grandchildren inherit a hidden one)."""
+    """A process that outlives its caller with no console window (proc.spawn_hidden, out of the caller's job when it may) -> started."""
     kw = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, env=env or os.environ.copy())
-    if os.name == 'nt':
-        flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
-        for extra in (subprocess.CREATE_BREAKAWAY_FROM_JOB, 0):   # a job without breakaway rights: the plain flags
-            try:
-                subprocess.Popen([exe, *argv], creationflags=flags | extra, **kw)
-                return True
-            except OSError:
-                continue
-        return False
-    try:
-        subprocess.Popen([exe, *argv], start_new_session=True, **kw)   # not Windows: no console (CREATE_NO_WINDOW is Windows-only)
-        return True
-    except OSError:
-        return False
+    for extra in ((subprocess.CREATE_BREAKAWAY_FROM_JOB, 0) if os.name == 'nt' else (0,)):   # a job without breakaway rights: the plain flags
+        try:
+            proc.spawn_hidden([exe, *argv], extra=extra, **kw)
+            return True
+        except OSError:
+            continue
+    return False
 
 
 def _touch(f):
@@ -204,9 +198,8 @@ def serve(eng, port, used, args):
     with open(cfg, 'w', encoding='utf-8') as h:
         json.dump({'headless': True, 'host': '127.0.0.1', 'port': port, 'wsPath': f'/{tok}', 'args': json.loads(args or '[]')}, h)
     os.chmod(cfg, 0o600)
-    flags = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
-    p = subprocess.Popen([sys.executable, '-X', 'utf8', '-m', 'playwright', 'launch-server', '--browser', eng, '--config', cfg],
-                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=flags)
+    p = proc.spawn_hidden([sys.executable, '-X', 'utf8', '-m', 'playwright', 'launch-server', '--browser', eng, '--config', cfg], group=False,
+                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     try:
         for _ in range(120):
             if p.poll() is not None or _listening(port):

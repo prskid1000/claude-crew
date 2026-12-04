@@ -21,12 +21,24 @@ def test_clock_parse_now_minutes(monkeypatch):
 def test_proc_hidden_flags(monkeypatch):
     assert proc.hidden_flags() == (proc.NO_WINDOW | getattr(__import__('subprocess'), 'CREATE_NEW_PROCESS_GROUP', 0) if os.name == 'nt' else 0)
     assert proc.hidden_flags(group=False, extra=8) == (proc.NO_WINDOW | 8 if os.name == 'nt' else 0)
-    monkeypatch.setattr(proc, 'has_console', lambda: True)
-    assert proc.fg_flags() == 0
-    monkeypatch.setattr(proc, 'has_console', lambda: False)
-    assert proc.fg_flags() == proc.NO_WINDOW
     p = proc.spawn_hidden([proc.python_exe(), '-c', 'pass'], stdout=-3)
     assert p.wait(30) == 0
+
+
+def test_proc_hide_console_children(monkeypatch):
+    """The _kit import default: a child of a console-less process gets CREATE_NO_WINDOW; a console to share, or DETACHED, is left alone."""
+    import subprocess
+    if os.name != 'nt':
+        return
+    assert getattr(subprocess.Popen.__init__, 'kit_orig', None) is proc.POPEN_INIT
+    seen = []
+    monkeypatch.setattr(proc, 'POPEN_INIT', lambda self, args, *a, **kw: seen.append(kw.get('creationflags', 0)))
+    for console, flags in ((False, None), (False, 0x200), (True, None), (False, 0x08)):   # hidden-ok: DETACHED_PROCESS is left as given
+        monkeypatch.setattr(proc, 'has_console', lambda c=console: c)
+        subprocess.Popen.__init__(object.__new__(subprocess.Popen), ['x'], **({} if flags is None else {'creationflags': flags}))
+    assert seen == [proc.NO_WINDOW, proc.NO_WINDOW | 0x200, 0, 0x08]
+    proc.hide_console_children()   # a second install keeps the one wrapper
+    assert not hasattr(subprocess.Popen.__init__.kit_orig, 'kit_orig')
 
 
 def test_fmt_forms():

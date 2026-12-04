@@ -6,12 +6,14 @@ Tools: eslint from the repo's node_modules (JSON, warnings count); hook only: pr
 hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo paths; output lines <path>:<line>[:col] <message>).
 Skipped: the kit, a main checkout (linked worktrees only), steps.policy.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
 Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed).
-Sections: L16 context · L113 changed · L138 tools · L246 main
+Sections: L18 context · L114 changed · L139 tools · L247 main
 """
 import json, os, re, subprocess, sys, time
 import os.path as osp
 
 import kit_config
+sys.path.append(osp.dirname(osp.dirname(osp.abspath(__file__))))   # <kit>/skills
+import _kit   # noqa: E402,F401  (its import hides every child's window)
 
 # ---- context: the kit, its config, the worktree of a file
 KIT = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
@@ -19,7 +21,6 @@ CFG = kit_config.kit_config(KIT)
 WIN = os.name == 'nt'
 JS = re.compile(r'(?i)\.(js|jsx|ts|tsx|mjs|cjs|mts|cts|vue)$')
 PRETTY = re.compile(r'(?i)\.(js|jsx|ts|tsx|mjs|cjs|vue|html|css|scss|less|json|ya?ml)$')
-NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
 
 
 def _read_json(f):
@@ -36,7 +37,7 @@ def key(p):
 
 def git(d, args):
     try:
-        r = subprocess.run(['git', '-C', d, '-c', 'core.quotepath=false', *args], capture_output=True, timeout=60, creationflags=NO_WINDOW)
+        r = subprocess.run(['git', '-C', d, '-c', 'core.quotepath=false', *args], capture_output=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
         return ''
     return r.stdout.decode('utf-8', 'replace') if r.returncode == 0 else ''
@@ -151,7 +152,7 @@ def pkg_bin(frm, root, pkg, name=None):
 def run(args, cwd, ms):
     """-> (status | None, stdout, stderr, error)."""
     try:
-        r = subprocess.run(args, cwd=cwd, capture_output=True, timeout=ms / 1000, creationflags=NO_WINDOW)
+        r = subprocess.run(args, cwd=cwd, capture_output=True, timeout=ms / 1000)
         return r.returncode, r.stdout.decode('utf-8', 'replace'), r.stderr.decode('utf-8', 'replace'), None
     except (OSError, subprocess.TimeoutExpired) as e:
         return None, '', '', e
@@ -225,7 +226,7 @@ def custom(root, rels, row, ms):
             continue
         try:
             r = subprocess.run(str(lt['run']).replace('{files}', ' '.join(f'"{f}"' for f in files)), cwd=root, shell=True, capture_output=True,
-                               timeout=ms / 1000, creationflags=NO_WINDOW)
+                               timeout=ms / 1000)
         except (OSError, subprocess.TimeoutExpired) as e:
             out.append({'file': files[0], 'line': 0, 'msg': f"repos[].lint {lt['run'].split(' ')[0]} did not run: {e}", 'always': True, 'crash': True})
             continue

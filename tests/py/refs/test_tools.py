@@ -329,16 +329,23 @@ def test_switch_hooks_and_tools_are_python(tmp_path):
 
 
 def test_hidden_window_hits(mods):
-    """HIDDEN-WINDOW: a detached spawn or a bare Popen of python hits; proc.spawn_hidden and a hidden-flag Popen miss (owner 2026-12-04 popup)."""
-    hits = lambda *ls: [n for n, _ in mods[0].hidden_window_hits('.py', list(ls))]
-    assert hits("p = subprocess.Popen(a, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW)") == [1]   # hidden-ok
-    assert hits("subprocess.Popen(cmd, creationflags=0x08 | 0x08000000)") == [1]   # hidden-ok
-    assert hits("p = subprocess.Popen([sys.executable, '-c', x],", "  stdout=PIPE)") == [1]   # hidden-ok
+    """HIDDEN-WINDOW: a detached spawn, per-call window flags, os.system, a spawning file without _kit, a node child without
+    windowsHide hit; proc.spawn_hidden and a plain subprocess call under _kit miss (owner 2026-12-04/05 popups)."""
+    hits = lambda *ls, ext='.py', path='skills/x.py': [n for n, _ in mods[0].hidden_window_hits(ext, [*ls, 'from _kit import proc'], path)]
+    assert hits("p = subprocess.Popen(a, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW)") == [1, 1]   # hidden-ok
     assert hits("fl = 0x00000008 | 0x00000200   # x") == [1]   # hidden-ok
-    assert hits("p = Popen(a, creationflags=DETACHED_PROCESS)") == [1]   # hidden-ok
-    assert hits("0x08: ('Param', ['2'])") == []
-    assert hits("p = subprocess.Popen([python_exe(), 'a.py'],", "  creationflags=NO_WINDOW)") == []
+    assert hits("p = Popen(a, creationflags=DETACHED_PROCESS)", path='tests/py/t.py') == [1]   # hidden-ok
+    assert hits("p = subprocess.Popen(a,", "  creationflags=NO_WINDOW)") == [2]   # hidden-ok
+    assert hits("p = subprocess.Popen(a, start_new_session=True)") == [1]   # hidden-ok
+    assert hits("p = subprocess.Popen(a, creationflags=NO_WINDOW)", path='tests/py/t.py') == []   # hidden-ok
+    assert hits("p = subprocess.Popen(a, creationflags=NO_WINDOW)", path='skills/_kit/proc.py') == []   # hidden-ok
+    assert hits("os.system('dir')") == [1]   # hidden-ok
+    assert hits("0x08: ('Param', ['2'])") == [] and hits("r = subprocess.run(['git', 'status'], capture_output=True)") == []
     assert hits("proc.spawn_hidden([proc.python_exe(), 'a.py'], stdout=PIPE)", "# subprocess.DETACHED_PROCESS") == []   # hidden-ok
+    assert [n for n, _ in mods[0].hidden_window_hits('.py', ['import subprocess', 'subprocess.run(a)'], 'skills/x.py')] == [2]
+    js = lambda *ls: hits("import { spawn } from 'node:child_process'", *ls, ext='.mjs', path='skills/x.mjs')   # ref-ok: node test input
+    assert js("spawn('git', ['status'])") == [2] and js("spawn('git', ['status'], {", "  windowsHide: true })") == []
+    assert js("const m = /x/.exec(s)") == [] and js("cp.spawn(a, { detached: true, windowsHide: true })") == [2]   # hidden-ok
     sys.path.insert(0, osp.join(SRC, 'skills'))
     from _kit import proc
     fl = proc.hidden_flags(extra=0x40)

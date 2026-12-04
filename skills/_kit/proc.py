@@ -1,10 +1,12 @@
 """Processes (Invoke-KitExe, Resolve-Tool, Get-Python, Get-KitHolder, Get-KitPidStart, Test-KitPid, spawn_hidden).
-Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
+Sections: L9 tools · L35 windows · L81 run · L136 pids"""
 import datetime, os, re, shutil, subprocess, sys
 
 SHELLS = re.compile(r'^(pwsh|powershell|bash|sh|zsh|dash|fish|cmd|conhost|env|timeout|sudo|python\d*(\.\d+)?|py)$', re.I)   # KitShells  # ref-ok: shell names a process tree may hold
 
 
+# ---- tools: results, programs on PATH, this interpreter
 class ExeResult:
     """A child's result: code (127 missing, -1 timed out), out, err (trailing whitespace trimmed, as Invoke-KitExe), timed_out."""
     __slots__ = ('code', 'out', 'err', 'timed_out')
@@ -30,6 +32,7 @@ def python_exe():
     return sys.executable or which('python3', 'python') or 'python'
 
 
+# ---- windows: no child of the kit opens a console window (Windows)
 NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
 
 
@@ -37,11 +40,6 @@ def has_console():
     """Windows: this process has a console its children share (a headless or hidden one too); POSIX: True (no console windows)."""
     import ctypes
     return bool(ctypes.windll.kernel32.GetConsoleCP()) if os.name == 'nt' else True
-
-
-def fg_flags():
-    """creationflags of a foreground console child: share our console; none to share -> a hidden one, not a window."""
-    return 0 if has_console() else NO_WINDOW
 
 
 def hidden_flags(group=True, extra=0):
@@ -54,7 +52,7 @@ def hidden_flags(group=True, extra=0):
 
 def spawn_hidden(argv, group=True, extra=0, **kw):
     """Start a background child with no window -> Popen (Windows: hidden_flags; POSIX: own session when group); the one helper
-    for every kit Popen of python (lint HIDDEN-WINDOW)."""
+    for every kit background start (lint HIDDEN-WINDOW: no per-call creationflags / start_new_session elsewhere)."""
     if os.name == 'nt':
         kw['creationflags'] = hidden_flags(group, extra)
     else:
@@ -62,6 +60,25 @@ def spawn_hidden(argv, group=True, extra=0, **kw):
     return subprocess.Popen(argv, **kw)
 
 
+def hide_console_children():
+    """Windows: every later Popen / run / call / check_output of this process (os.popen and `from subprocess import` too) with no
+    console to share gets CREATE_NO_WINDOW, so no foreground child opens a window; `_kit` import installs it, once."""
+    if os.name != 'nt' or getattr(subprocess.Popen.__init__, 'kit_orig', None):
+        return
+
+    def hidden_init(self, args, *a, **kw):
+        fl = kw.get('creationflags') or 0
+        if len(a) < 13 and not fl & (subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_CONSOLE) and not has_console():   # hidden-ok: the test
+            kw['creationflags'] = fl | NO_WINDOW
+        POPEN_INIT(self, args, *a, **kw)
+    hidden_init.kit_orig = POPEN_INIT
+    subprocess.Popen.__init__ = hidden_init
+
+
+POPEN_INIT = getattr(subprocess.Popen.__init__, 'kit_orig', subprocess.Popen.__init__)   # the stdlib one (a reload keeps it)
+
+
+# ---- run: a program to its end, captured
 def run_exe(exe, args=(), timeout=60, cwd=None, stdin=None, env=None, raw=''):
     """Invoke-KitExe: run a program, capture UTF-8 out / err; code 127 when missing, -1 + timed_out on timeout (tree killed).
     raw: the argument string as is (-Raw; Windows command line, else shell-split); stdin: text fed to the child (-In)."""
@@ -75,8 +92,7 @@ def run_exe(exe, args=(), timeout=60, cwd=None, stdin=None, env=None, raw=''):
         argv = [path, *map(str, args)]
     try:
         p = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace',
-                             creationflags=fg_flags())
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace')
     except OSError as e:
         return ExeResult(127, '', f'{exe}: {e}')
     try:
@@ -117,6 +133,7 @@ def run_probe(probe, timeout=20, key=''):
     return ExeResult(124, '', r.err, True) if r.timed_out else r
 
 
+# ---- pids: trees, start times, holders
 def kill_tree(pid):
     """Stop-KitProcessTree: the process and its children."""
     import psutil

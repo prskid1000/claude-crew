@@ -892,8 +892,8 @@ def ensure_conductor():
     with open(lf, 'a', encoding='utf-8') as log_fh:
         for brk in ([subprocess.CREATE_BREAKAWAY_FROM_JOB] if os.name == 'nt' else []) + [0]:   # out of the caller's job: outlives its shell
             try:
-                proc.spawn_hidden(cmd, group=False, extra=brk, cwd=main_root(), stdin=subprocess.DEVNULL, stdout=log_fh,
-                                  stderr=subprocess.STDOUT, start_new_session=os.name != 'nt')
+                proc.spawn_hidden(cmd, group=os.name != 'nt', extra=brk, cwd=main_root(), stdin=subprocess.DEVNULL, stdout=log_fh,
+                                  stderr=subprocess.STDOUT)
                 break
             except OSError:   # a job that forbids breakaway
                 continue

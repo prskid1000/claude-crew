@@ -341,7 +341,7 @@ def _run_collect(args, timeout):
     """bossy.py supervise -Collect <args> (no window): its exit code."""
     cmd = [sys.executable, '-X', 'utf8', osp.join(KIT_DIR, 'skills', 'bossy', 'bossy.py'), 'supervise', '-Collect', *args]
     try:
-        return subprocess.run(cmd, capture_output=True, timeout=timeout, cwd=KIT_DIR, creationflags=0x08000000 if os.name == 'nt' else 0).returncode
+        return subprocess.run(cmd, capture_output=True, timeout=timeout, cwd=KIT_DIR).returncode   # no window: _kit's hidden default
     except (OSError, subprocess.TimeoutExpired):
         return 1
 
@@ -573,10 +573,10 @@ def spawn():
         return
     cmd = [sys.executable, '-X', 'utf8', osp.join(KIT_DIR, 'skills', 'bossy', 'kitbag.py'), 'serve', 'run']
     quiet = {'stdin': subprocess.DEVNULL, 'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL, 'cwd': KIT_DIR}
-    if os.name != 'nt':   # POSIX opens no console window (CREATE_NO_WINDOW is the Windows flag below)
-        subprocess.Popen(cmd, start_new_session=True, **quiet)
-        return
     from _kit import proc
+    if os.name != 'nt':   # POSIX: its own session, no console window
+        proc.spawn_hidden(cmd, **quiet)
+        return
     try:   # hidden console + CREATE_BREAKAWAY_FROM_JOB
         proc.spawn_hidden(cmd, extra=0x01000000, close_fds=True, **quiet)
     except OSError:   # the job forbids breakaway: WMI starts it outside (guard_client.py plain())

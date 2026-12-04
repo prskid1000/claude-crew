@@ -8,7 +8,7 @@ from typing import Literal
 
 from _kit import cli, clock, gate, os_, params, paths
 from _kit.config import setting
-from _kit.proc import kit_cmd, pid_start, run_exe
+from _kit.proc import kit_cmd, pid_start, run_exe, spawn_hidden
 from crafty.lib.process_gates import keep_free_gb
 from crafty.lib.video import local_ai_state, remove_local_ai, update_local_ai, use_local_ai
 
@@ -590,12 +590,8 @@ def _start_app(client, exe, argv, env, cfg):
             ax = sorted(f for f in os.listdir(app) if f.lower().endswith('.exe') and not f.lower().startswith('unins') and osp.isfile(osp.join(app, f)))
             if ax:
                 exe = osp.join(app, ax[0])
-        kw = {}
-        if os.name == 'nt':   # a .cmd shim runs in cmd.exe: hidden window
-            kw['creationflags'] = subprocess.CREATE_NO_WINDOW if re.search(r'(?i)\.(cmd|bat)$', exe) else 0
-        else:
-            kw['start_new_session'] = True
-        child = subprocess.Popen([exe, *argv], env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **kw)
+        # a .cmd shim runs in cmd.exe: hidden window (a GUI app ignores CREATE_NO_WINDOW and shows its own)
+        child = spawn_hidden([exe, *argv], group=os.name != 'nt', env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             code = child.wait(5)
             remove_local_ai('local-model')

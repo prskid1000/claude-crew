@@ -921,7 +921,8 @@ def cmd_run(a):
         rest = ['--', '--tools=', '--strict-mcp-config', '--no-session-persistence'] + ([] if bare else ['--append-system-prompt-file', cp])
         argv = [sys.executable, '-X', 'utf8', crafty, 'local', 'claude', '-Model', real, '-Agent', a.agent, '-WaitMinutes', '0', '-PromptFile', osp.join(td, tid, 'prompt.md')] + rest
         t0 = time.time()
-        pr = subprocess.Popen(argv, cwd=osp.join(td, tid), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=os.name != 'nt')
+        from _kit.proc import spawn_hidden
+        pr = spawn_hidden(argv, group=os.name != 'nt', cwd=osp.join(td, tid), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         try:
             out, err = pr.communicate(timeout=a.timeoutsec)
             rc = pr.returncode

@@ -614,13 +614,11 @@ def start_pwsh(a, d, match='', lg=''):
     """Detached start: a detached `python -X utf8 <kit>/skills/envy/envy.py <a>` in d (POSIX: output to lg; Windows: hidden) -> its pid."""
     argv = [proc.python_exe(), '-X', 'utf8', osp.join(paths.SKILLS, 'envy', 'envy.py')] + [str(x) for x in a]
     if os.name == 'nt':   # a hidden console the service's children inherit (no window per child)
-        p = subprocess.Popen(argv, cwd=d, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
-                             creationflags=subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP)
-        return p.pid
+        return proc.spawn_hidden(argv, cwd=d, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True).pid
     if not lg:
         lg = osp.join(paths.kit_path('tmp', create=True), f'kit-bg-envy-{os.getpid()}.log')   # Start-Detached's default (Get-KitTemp)
-    with open(lg, 'w') as out:   # POSIX has no console window (the Windows branch above: CREATE_NO_WINDOW)
-        p = subprocess.Popen(argv, cwd=d, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, close_fds=True, start_new_session=True)
+    with open(lg, 'w') as out:   # POSIX: own session, no console window
+        p = proc.spawn_hidden(argv, cwd=d, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, close_fds=True)
     return p.pid
 
 

@@ -1,12 +1,12 @@
 """Network calls and child programs: async exe, transient retry, net timeouts and counts, HTTP,
 config commands. The blocking run is proc.run_exe (Invoke-KitExe). Failures set host.LAST_FAILED / LAST_ERROR ($KitHostFailed,
 $KitHostError) and HTTP_CODE here ($KitHttpCode). Each def names its old function.
-Sections: L17 exe · L54 net · L196 http
+Sections: L17 exe · L53 net · L195 http
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, json, logging, os, re, subprocess, sys, threading, time
 import os.path as osp
 
-from .proc import ExeResult, kill_tree, run_exe, which
+from .proc import ExeResult, kill_tree, run_exe, spawn_hidden, which
 
 NO_CONNECT = r'(?i)could not resolve|no such host|connection refused|unreachable|dial tcp'
 TRANSIENT = NO_CONNECT + r'|timed? ?out|connection (reset|closed|aborted)|\bEOF\b|TLS handshake|temporar|\b(429|50[0234])\b|bad gateway|service unavailable|too many requests'
@@ -25,9 +25,8 @@ def start_exe(path, args=(), raw='', cwd=None, feed=False):
         argv = f'"{path}" {raw}' if os.name == 'nt' else [path, *shlex.split(raw)]
     else:
         argv = [path, *map(str, args)]
-    p = subprocess.Popen(argv, cwd=cwd or None, stdin=subprocess.PIPE if feed else subprocess.DEVNULL, stdout=subprocess.PIPE,
-                         stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace',
-                         creationflags=0x08000000 if os.name == 'nt' else 0)   # no console window (Windows)
+    p = spawn_hidden(argv, group=False, cwd=cwd or None, stdin=subprocess.PIPE if feed else subprocess.DEVNULL, stdout=subprocess.PIPE,
+                     stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace')
     h = {'p': p, 'exe': path, 'at': time.time(), 'so': [], 'se': []}
 
     def rd(stream, buf):
