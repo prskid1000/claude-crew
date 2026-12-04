@@ -97,7 +97,7 @@ def test_supervise_verb_runs(run):
     r = run('bossy', 'supervise', '-Json')
     assert r.returncode == 0, r.stderr
     o = json.loads(r.stdout)
-    assert o['tiers'] == ['essential', 'heavy'] and any(x.startswith('pending port:') for x in o['summary'])
+    assert o['tiers'] == ['essential', 'heavy'] and not any(x.startswith('pending port:') for x in o['summary'])   # every section helper resolves
     r2 = run('bossy', 'supervise')
     assert r2.returncode == 0 and r2.stdout.startswith('=== supervise') and 'NEXT ' in r2.stdout
     assert json.loads(run('bossy', 'supervise', '-Json').stdout)['tiers'] == ['essential']   # heavy ran a moment ago
