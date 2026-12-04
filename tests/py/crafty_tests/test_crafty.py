@@ -286,7 +286,7 @@ def test_gate_runs(mkit, tmp_path):
     (sd / '.claude-stack.json').write_text('{ "stack": "custom", "commands": { "compile": "echo ok" } }')
     local_cfg(mkit, {'gate': {'startHeapGB': {'gradle': 1}}})   # the heap cap is built in (lib/build_heap.py): a small one never queues
     try:
-        out = crafty(mkit, 'gate', '-Dir', sd, '-Cmd', 'echo gradlew build').out
+        out = crafty(mkit, 'gate', '-Dir', sd, '-Cmd', 'echo gradlew build', env={'CLAUDE_GATE_KEEP_FREE_GB': '0', 'KIT_PARAM_GATE_HEAPMINGB': '1'}).out   # never waits on this machine's RAM
     finally:
         local_cfg(mkit, None)
     assert re.search(r'(?m)^gradlew "-Dorg\.gradle\.jvmargs=-Xmx\d+g .*" build', out), out
