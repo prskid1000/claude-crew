@@ -97,14 +97,18 @@ def snapshot(kit):
 
 
 def side(kit, home, pristine, case, new):
-    for d in (kit, home):
-        shutil.rmtree(d, ignore_errors=True)
+    for d in (x for x in (kit, home) if osp.exists(x)):
+        shutil.rmtree(d, onexc=lambda fn, p, _e: (os.chmod(p, 0o666), fn(p)))   # git's read-only objects (Windows)
     shutil.copytree(pristine[1] if new else pristine[0], kit)
     os.makedirs(home)
     for rel, text in (case.get('seed') or {}).items():
         os.makedirs(osp.dirname(osp.join(kit, rel)), exist_ok=True)
         with open(osp.join(kit, rel), 'w', encoding='utf-8', newline='') as fh:
             fh.write(text)
+    if case.get('git'):   # a folder the verb reads with git (ls-files, diff): a repo with the seed committed
+        g = ['git', '-C', osp.join(kit, case['git']), '-c', 'user.name=t', '-c', 'user.email=t@t']
+        for a in (['init', '-q'], ['add', '-A'], ['commit', '-qm', 'seed']):
+            subprocess.run(g + a, capture_output=True, check=True)
     script = osp.join(kit, 'skills', case['skill'], case['skill'] + ('.py' if new else '.ps1'))
     exe = [sys.executable, '-X', 'utf8', script] if new else [PWSH, '-NoProfile', '-File', script]
     args = [a.replace('{kit}', kit) for a in case['args']]

@@ -510,7 +510,7 @@ class _Guard:
             + [self.uh + '/.claude', self.uh + '/Downloads']
         self.write_roots = _uniq([f for f in ((_full(_s(x)) or '').rstrip('\\/') for x in wr if x) if f])
         self.wt_roots = [(_full(_s(x)) or '').rstrip('\\/') for x in (self.conf.worktree_roots or []) if x]
-        self.place_fix = (f"agent files go under & {kit_cmd('dev')} dir -Agent <id> [-Item <task>] [-Name <file>] (work/agents/<id>/), evidence "
+        self.place_fix = (f"agent files go under python -X utf8 {kit_cmd('dev')} dir -Agent <id> [-Item <task>] [-Name <file>] (work/agents/<id>/), evidence "
                           'under dir -Kind evidence -Item <task>; an owner-asked place: guard.writeRoots (rule write-place)')
         self.live_why = 'the live kit runs every agent: edit your kit worktree (crafty.py wt) and push; the coordinator pulls'
 
@@ -990,10 +990,10 @@ class _Guard:
         raw, dev = self.raw, kit_cmd('dev')
         # a bare remove leaves junction skeletons no repo lists, and the branch
         if re.search(r'''(?m)(^|[;&|(\n])\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+("[^"]*"|\S+)\s+)*worktree\s+remove\b''', raw, re.I):
-            self.deny(f'kit guard: use & {dev} wt remove -Dir <worktree>: it unlinks shared folders first, prunes and deletes the branch once nothing is lost '
+            self.deny(f'kit guard: use python -X utf8 {dev} wt remove -Dir <worktree>: it unlinks shared folders first, prunes and deletes the branch once nothing is lost '
                       '(a bare git worktree remove leaves junctions behind)')
         # disk writes (owner 2026-12-01, rule-minimal): agents work in permanent pool slots
-        lease = f'& {dev} wt lease -Repo <repo> -Branch <branch> -Agent <your id> (a permanent pool slot, reset in place)'
+        lease = f'python -X utf8 {dev} wt lease -Repo <repo> -Branch <branch> -Agent <your id> (a permanent pool slot, reset in place)'
         if re.search(r'''(?m)(^|[;&|(\n])\s*(\S*[\\/])?git(\.exe)?\s+((-C|-c)\s+("[^"]*"|\S+)\s+)*worktree\s+add\b(?![^;&|\n]*--detach)''', raw, re.I):
             self.deny(f"kit guard: no new worktrees by hand: {lease}; a permanent tree on purpose: crafty.py wt new ... -Override '<why>'")
         for wm in re.finditer(r'''(?m)crafty\.py['"]?\s+wt\s+new\b(?P<a>[^;&|\n]*)''', raw):
@@ -1320,7 +1320,7 @@ class _Guard:
                 if isinstance(h, dict) and host.deploy_mr(_s(repo), _s(h.get('source_branch')), _s(h.get('target_branch'))):   # a deploy MR: no task
                     continue
                 leaf = _s(repo).split('/')[-1] if repo else '<repo>'
-                self.deny(f"kit guard: {leaf}!{n} is in no task's tracking: the owner never sees it on the task and it is never promoted. First & "
+                self.deny(f"kit guard: {leaf}!{n} is in no task's tracking: the owner never sees it on the task and it is never promoted. First python -X utf8 "
                           f"{kit_cmd('orch')} track add -Task <id> -Mrs '{leaf}!{n}' (the task its fix belongs to, or a new one), then merge; {esc}.")
 
     # ---- open-file: a script / doc run directly opens its associated app
@@ -1681,14 +1681,14 @@ class _Guard:
         e2e = (r'\b(cypress\s+run|playwright\s+test)\b|\b(npm|yarn|pnpm|bun)\s+(run\s+)?(e2e|cypress|playwright)\b(?![:-](open|verify|install|lint)\b)'
                r'(?!\s+(install|verify|info|cache|open|codegen|show-report)\b)') + ''.join(f'|(?:{net_rx(p)})' for p in (config.setting('guard.e2ePatterns', []) or []) if p)
         if [x for x in re.split(r'\r?\n|;|&&|\|\||\|', cmd) if _rs(e2e, x) and not re.search(r'''crafty\.py["']?\s+check\b''', x, re.I)]:
-            self.deny(f"e2e runs go through & {dev} check -Dir <module> -Step e2e: only the specs related to the change (the whole suite: -AllTests, on the owner's word).")
+            self.deny(f"e2e runs go through python -X utf8 {dev} check -Dir <module> -Step e2e: only the specs related to the change (the whole suite: -AllTests, on the owner's word).")
         # gate + build tool, no -Log: whole log in context (11k-token reads)
         gm = re.search(r'''-Cmd\s+("[^"]*"|'[^']*'|\S+)''', raw, re.I)
         if re.search(r'''crafty\.py["']?\s+gate\b''', cmd, re.I) and not re.search(r'\s-Log\s', cmd, re.I) and gm and '>' not in gm.group(1) and \
                 re.search(r'''(^|[\s"'\\/.])(mvnw?|mvnd|gradlew?|pytest|jest|vitest)(\.cmd|\.bat)?(\s|$)|\b(dotnet|ng)\s+(test|build)\b|\b(npm|yarn|pnpm)\s+(run\s+)?(test|build)\b''', gm.group(1), re.I):
             self.deny('crafty.py gate + a build / test tool needs -Log <file>: it prints a digest + first failures, not the whole log.')
         if heavy and not gated:
-            self.deny(f"Heavy builds/tests go through the memory gate: & {dev} check -Dir <module> [-Step test -Tests X | -Step build], else crafty.py gate -Dir <dir> "
+            self.deny(f"Heavy builds/tests go through the memory gate: python -X utf8 {dev} check -Dir <module> [-Step test -Tests X | -Step build], else crafty.py gate -Dir <dir> "
                       "-Cmd '<cmd>' -Log <crafty.py dir file> (prints a digest, not the whole log).")
 
     def bg_note(self):

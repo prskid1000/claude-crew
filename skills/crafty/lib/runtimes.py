@@ -268,7 +268,7 @@ def guard_check(a):
                 update_runtime_state(n, lambda st: [l.__setitem__('used', paths.kit_stamp()) for l in st['leases'] if l.get('agent') == who and l.get('auto')])
             continue
         with contextlib.suppress(Exception):   # never fail a hook over a lease
-            notes.append(f'{use_runtime(n, who, auto=True, no_wait=True)}. When done: & {dev} runtime release -Name {n} -Agent {who}')
+            notes.append(f'{use_runtime(n, who, auto=True, no_wait=True)}. When done: python -X utf8 {dev} runtime release -Name {n} -Agent {who}')
     return {'note': '\n'.join(notes)} if notes else None
 
 

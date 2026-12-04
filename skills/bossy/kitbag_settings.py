@@ -25,11 +25,19 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L34 catalog · L331 audit · L436 noread · L537 rows · L675 check · L735 write · L873 edits
+Sections: L42 catalog · L339 audit · L445 noread ·
+  L546 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L600 rows · L738 check · L798 write ·
+  L936 edits
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
 from fnmatch import fnmatchcase
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here for pyright only
+    from kitbag import (KIT_DIR, ORG_PERSONAL, PARAMS_JSON, PARAM_FIXED, PARAM_WINDOWS, PERSONAL_JSON, STEPS_JSON, USER_MAPS, bak_name, cfg_at,
+                        code_line, config_layers, git, key_paths, kit_path, kit_stamp, kitlog, load_json, local_config_path, locked, log_file,
+                        main_clone, org_config, org_dir, param_spec, param_unmeasured, plugin, read, resolve_config, settings_explain, step_resolve,
+                        steps_registry, tracked)
 
 # ---- catalog: every key once (step > param > config), its type, facets and control; static (registries + kit.example.json)
 SECRET = re.compile(r'(?i)(?:^|\.)(?:token|\w*(?:password|secret|apikey|api_key)\w*)$')   # the last key word: a token count is no secret
@@ -314,7 +322,7 @@ def candidates(kit=None):
     params = (load_json(osp.join(kit, PARAMS_JSON))[0] or {}).get('params') or {}
     steps = (load_json(osp.join(kit, STEPS_JSON))[0] or {}).get('steps') or {}
     ex = load_json(osp.join(kit, EXAMPLE_JSON))[0] or {}
-    texts = {f: read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.py', '.js')) and not f.startswith('tests/')}
+    texts = {f: read(osp.join(kit, f)) for f in tracked(kit) if f.endswith(('.py', '.js')) and (not f.startswith('tests/') or f == 'tests/kit_tests.py')}   # the runner reads kitTests.* (audit P7)
     code = '\n'.join(texts.values())
     _CAND[kit + '|nosrc'] = set(param_unmeasured(texts=texts)) if texts else set()   # no file list (not a git clone): no "not learning" claim
     dead = {key for key in params if key not in code and not re.search(re.escape(key.rsplit('.', 1)[0]) + r'''\.(?:[{$]|['"]\s*\+)''', code)}
@@ -390,7 +398,8 @@ def code_reads(kit, files=None):
         for ln, line in enumerate(read(osp.join(kit, f)).split('\n'), 1):
             for rx in KEY_READS:
                 for key in rx.findall(line):
-                    out.setdefault(key, f'{f}:{ln}')
+                    if not key.endswith('.json'):   # a layer file name passed to a reader (local_config(kit, 'kit.local.json')), not a key
+                        out.setdefault(key, f'{f}:{ln}')
             for key in ENVY_OPT.findall(line) if f.startswith('skills/envy/') else ():
                 out.setdefault('localEnv.' + key, f'{f}:{ln}')
     return out
@@ -532,6 +541,60 @@ def key_readers(kit, keys, files=None):
 def renamed_keys(kit=None):
     """{old key: new key} (params.registry.json _renamed): a merged setting's old name; migrate moves its layer values."""
     return (load_json(osp.join(kit or KIT_DIR, PARAMS_JSON))[0] or {}).get('_renamed') or {}
+
+
+# ---- lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time"): /tidy prep proposes, the retro kitty applies
+UNIT_WORDS = {'every', 'minutes', 'minute', 'hours', 'days', 'sec', 'seconds', 'ms', 'gb', 'mb', 'max', 'min', 'count'}   # shared units are no kinship
+
+
+def _words(key):
+    return {w.lower() for w in re.findall(r'[A-Z]?[a-z]+|\d+', key.rsplit('.', 1)[-1])} - UNIT_WORDS
+
+
+def lifecycle_pick(cat, readers, sets, changed, first_at, now, months):
+    """{delete, merge, inline, window}: delete = no code reads it; merge = two keys of one group or reader folder with the same type and
+    unit, defaults within 10% (or equal) and 2+ shared name words; inline = read, set in no layer, never changed, not learned, a real
+    default, over a full window of the params-changes log (rule-data-driven: months = pool.shrinkWindowMonths; a shorter log: none)."""
+    live = [k for k in cat if readers.get(k)]
+    out = {'delete': sorted(k for k in cat if k in readers and not readers[k]), 'merge': [], 'inline': [],
+           'window': f'{months} month(s) from {first_at.date() if first_at else "no log"}'}
+    for i, a in enumerate(sorted(live)):
+        ca = cat[a]
+        for b in sorted(live)[i + 1:]:
+            cb = cat[b]
+            if ca['base'] != cb['base'] or ca.get('unit', '') != cb.get('unit', '') or len(_words(a) & _words(b)) < 2:
+                continue
+            if ca['group'] != cb['group'] or ca.get('learned') or cb.get('learned'):   # a merge loses separate learning
+                continue
+            da, db = ca.get('default'), cb.get('default')
+            near = (da == db) if ca['base'] != 'number' or _num(da) is None or _num(db) is None else abs(_num(da) - _num(db)) <= .1 * max(abs(_num(da)), abs(_num(db)), 1e-9)
+            if da is not None and near:
+                out['merge'].append([a, b])
+    if months > 0 and first_at and first_at <= now - datetime.timedelta(days=30 * months):
+        out['inline'] = sorted(k for k in live if not sets.get(k) and k not in changed and not cat[k].get('learned') and cat[k].get('default') not in (None, '', {}, [])
+                               and cat[k]['base'] not in ('map', 'list') and not k.startswith('guard.') and cat[k]['origin'] != 'step' and not SECRET.search(k))
+    return out
+
+
+def lifecycle(kit=None, now=None):
+    """lifecycle_pick on this kit's catalog, code, layers and params-changes log."""
+    kit = kit or KIT_DIR
+    cat, ly = catalog(kit), config_layers(kit)
+    desc = (load_json(osp.join(kit, DESC_JSON))[0] or {}).get('desc') or {}
+    readers = key_readers(kit, [k for k in cat if 'judgement:' not in (desc.get(k) or '')])
+    sets = {k: [n for n, v in ly if cfg_at(v, k) is not None] for k in cat}
+    first, f = None, log_file('params-changes')
+    if osp.isfile(f):
+        with open(f, encoding='utf-8', errors='replace') as fh:
+            try:
+                first = datetime.datetime.fromisoformat(str(json.loads(fh.readline()).get('at')).replace('Z', '+00:00'))
+            except (ValueError, AttributeError):
+                first = None
+    if first and first.tzinfo is None:   # a caller's own 'at' may be naive
+        first = first.astimezone()
+    months = _num(cfg_at(resolve_config(ly), 'pool.shrinkWindowMonths'))
+    months = 2 if months is None else months
+    return lifecycle_pick(cat, readers, sets, set(last_changes()), first, now or datetime.datetime.now(datetime.timezone.utc), months)
 
 
 # ---- rows: each key's value through the layers, its facets, state, control and save layer (dashboard + settings list)
@@ -1113,6 +1176,17 @@ def cmd_settings(argv):
                 print(f'{c} {w}: {m}')
             print(f'settings check: {len(found)} problem(s); {len(und)} key(s) read outside the catalog (baseline {facet_rules().get("undeclared")}): ' + ', '.join(f'{k} ({w})' for k, w in sorted(und.items())))
         return 1 if found else 0
+    if verb == 'lifecycle':
+        lc = lifecycle()
+        if '--json' in rest:
+            print(json.dumps(lc, indent=1))
+            return 0
+        print(f'settings lifecycle (window {lc["window"]}): {len(lc["delete"])} delete, {len(lc["merge"])} merge, {len(lc["inline"])} inline')
+        print('\n'.join([f'delete {k}: no code reads it -> drop its registry, sample and desc rows; a layer value: a _renamed tombstone' for k in lc['delete']]
+                        + [f'merge {a} + {b}: same type, unit and default -> one key (or a per-use map), _renamed for the other' for a, b in lc['merge']]
+                        + [f'inline {k}: never set or changed over the window -> a constant at its reader' for k in lc['inline'][:30]]
+                        + ([f'... {len(lc["inline"]) - 30} more inline (--json)'] if len(lc['inline']) > 30 else [])))
+        return 0
     if verb == 'explain' and pos:
         near = unknown_key(pos[0]) if all(cfg_at(v, pos[0]) is None for _, v in config_layers(KIT_DIR)) else None
         if near is not None:

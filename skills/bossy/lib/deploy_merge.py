@@ -406,9 +406,9 @@ def _merge_on_green(c, iid, url, made, ahead):
             break
     if not no_ci and sched:
         sn = next(i.get('name') for i in sched['items'] if i.get('repo') == rc.get('name') and i.get('branch') == to)
-        print(f"Next: & {osp.join(paths.SKILLS, 'bossy', 'bossy.py')} deploy watch -Env {','.join(sched.get('envs') or [])} -Started {sn}={msha[:8] or '<merge sha>'} (one loop for the schedule's pipelines; run it in the background)")
+        print(f"Next: python -X utf8 {osp.join(paths.SKILLS, 'bossy', 'bossy.py')} deploy watch -Env {','.join(sched.get('envs') or [])} -Started {sn}={msha[:8] or '<merge sha>'} (one loop for the schedule's pipelines; run it in the background)")
     elif not no_ci:
-        print(f"Next: & {osp.join(paths.SKILLS, 'crafty', 'crafty.py')} pipes -Repo {rc.get('name')} -Branch {to}{' -Sha ' + msha[:8] if msha else ''} (polls the host up to deploy.pipelineWaitMinutes; JSON done + status; run it in the background)")
+        print(f"Next: python -X utf8 {osp.join(paths.SKILLS, 'crafty', 'crafty.py')} pipes -Repo {rc.get('name')} -Branch {to}{' -Sha ' + msha[:8] if msha else ''} (polls the host up to deploy.pipelineWaitMinutes; JSON done + status; run it in the background)")
     return 0
 
 

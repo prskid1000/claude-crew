@@ -365,7 +365,7 @@ def recover(*, run_id='', run: list = None, hours: int = 24, max_seconds: int = 
         fl = f" (unverified FAIL in {', '.join(q['fails'])}: checky first)" if q.get('fails') else ''
         print(f"== QA {q['run']}: tested, never published: {', '.join(q.get('codes') or [])}{fl}")
         for c in q.get('codes') or []:
-            print(f"  & {pokey} finalize -RunDir '{q['dir']}' -Code {c}")
+            print(f"  python -X utf8 {pokey} finalize -RunDir '{q['dir']}' -Code {c}")
     util.emit(hooks.run('recover_lines'))   # env and phone leases with no live holder
     for b in util.need('bossy.lib.usage:handoffs')(hours) or []:
         print(f"== HANDOFF {b.get('agent')} ({b.get('run')}): a fresh {b.get('type') or 'agent'} with -Agent {b.get('agent')} -Run {b.get('run')} "

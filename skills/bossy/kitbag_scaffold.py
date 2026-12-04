@@ -9,12 +9,16 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L21 helpers · L77 new · L251 shared · L272 rename · L393 remove · L453 bundle · L500 refs · L692 port lint (audit S6)
+Sections: L25 helpers · L81 new · L255 shared · L276 rename · L397 remove · L457 bundle · L504 refs · L701 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
 
 from _kit import proc
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here for pyright only
+    from kitbag import (BUNDLE_SRC, CONF_DOC, KIT_DIR, PARITY_JSON, PATHS_JSON, PLUGINS, TEXT_EXT, _sub_file, cfg_at, defaultdict, load_json,
+                        local_config, manifest, old_name_rx, parse_opts, read, role_tools, sec_check, section, set_tools_line, tracked)
 
 TODO = 'TODO(new)'
 
@@ -689,6 +693,11 @@ def lint_hook(k, problems, flags):
     problems += port_lint(k.dir)
 
 
+def warn_hook(k):
+    """AMP-PY stays a warning until supervise_resources.py's 7 hints land (dashboard area); then it moves into lint_hook."""
+    return amp_lint(k.dir)
+
+
 # ---- port lint (audit S6): the run-time shapes the port left behind and REF-LEGACY cannot see
 NODE_PY = re.compile(r'''(?:['"]node(?:\.exe)?['"]\s*,[^\]\n]*|\bnode\s+(?:-e\s+)?\S*)\.py\b|\bimport\(\s*[^)\n]*\.py['"`]''')   # node running a .py
 WF_SHELL = re.compile(r'\$env:\w+\s*=|\bTest-Path\b')   # a Windows-shell form in a workflow step: steps run in Bash
@@ -788,20 +797,22 @@ def port_targets(kit, f, text):
     return out
 
 
-AMP_HINT = re.compile(r'&\s+[\'"]?(?:\{[^}]*\}|\S+\.py\b)')   # "& '{orch}' verb" in a printed hint: a Bash syntax error
+AMP_HINT = re.compile(r'(?<!&)&\s+[\'"]?(?:\{[^}]*\}|\S+\.py\b)')   # "& '{orch}' verb" in a printed hint: a Bash syntax error ("&&" is no hint)
 
 
-def warn_hook(k):
-    """AMP-PY (WARN; audit S1, an error once its 40 hints print `python -X utf8 <path>`): a Python string that tells an agent `& <x.py>`."""
+def amp_lint(kit, files=None):
+    """AMP-PY (audit S1): a Python string that tells an agent the PowerShell call form of a script (a deliberate one: ref-ok: <why> on its line)."""
     import ast
     out = []
-    for f in tracked(k.dir):
+    for f in files if files is not None else tracked(kit):
         if not (f.endswith('.py') and f.startswith('skills/')):
             continue
+        text = read(osp.join(kit, f))
         try:
-            tree = ast.parse(read(osp.join(k.dir, f)))
+            tree = ast.parse(text)
         except SyntaxError:
             continue
+        lines = text.split('\n')
         for nd in ast.walk(tree):
             if isinstance(nd, ast.JoinedStr):
                 s = ''.join(p.value if isinstance(p, ast.Constant) else '{x}' for p in nd.values)
@@ -809,8 +820,9 @@ def warn_hook(k):
                 s = nd.value
             else:
                 continue
-            if AMP_HINT.search(s):
-                out.append(('AMP-PY', f'{f}:{nd.lineno}', f'"{AMP_HINT.search(s).group(0)}": print python -X utf8 <path> (every shell runs it)'))
+            m = AMP_HINT.search(s)
+            if m and 'ref-ok:' not in '\n'.join(lines[nd.lineno - 1:nd.end_lineno]):
+                out.append(('AMP-PY', f'{f}:{nd.lineno}', f'"{m.group(0)}": print python -X utf8 <path> (every shell runs it)'))
     return out
 
 

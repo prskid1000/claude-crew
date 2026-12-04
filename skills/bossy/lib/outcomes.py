@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L20 helpers · L124 outcomes · L426 summary · L785 patterns · L903 rules · L1206 retro due · L1235 tidy ·
-  L1543 collisions · L1575 decisions · L1662 run end · L1841 decision loops · L2202 params · L2311 ci tasks · L2425 planned ·
-  L2493 qa
+  L1548 collisions · L1580 decisions · L1667 run end · L1846 decision loops · L2207 params · L2316 ci tasks · L2430 planned ·
+  L2498 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1348,6 +1348,10 @@ def invoke_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detac
         pn = [x for x in py(['parity', 'next', '--n', '3']) if not x.startswith('parity next:')]   # parity proposals (owner 2026-11-24)
     except Exception:
         pn = []
+    try:
+        sl = py(['settings', 'lifecycle'])   # plan 5c: settings to delete, merge or inline; merge / inline need the owner's yes
+    except Exception:
+        sl = []
     sig = []
     for l in _signal_lines():
         try:
@@ -1423,6 +1427,7 @@ def invoke_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detac
     part('Outcomes, 30 days (worst areas, most fix rounds, repeat causes: lesson or rule candidates)', oc)
     part('Standing rules proposed (owner answers repeated 3+ times; the owner approves in one decide ask)', srs)
     part('Parity next (proposals; a parity kitty closes them: supervise PARITY)', pn)
+    part('Settings lifecycle (delete: kitty applies in the retro; merge / inline: one batched decide ask to the owner)', sl)
     part('Guard blocks', top(deny, lambda x: _cut(x.get('why'), 110)))
     wt = _opt('bossy.lib.supervise_resources:wasted_trips')
     part('Wasted round trips per agent (guard denies)', _list(wt(deny, [], 10)) if deny and wt else [])
@@ -1638,7 +1643,7 @@ def add_scope_keys(rec):
     areas = _uniq([x for b in on for x in (_s(b.get('area')), _s(b.get('agent'))) if x])
     if not areas:
         return
-    slots = [s for s in _json_files('wt-slots') if isinstance(s, dict) and not s.get('parked')]
+    slots = [s for s in _json_files('wt-slots') if isinstance(s, dict) and not s.get('parked')]   # wt-slots/lanes.json (legacy) is a list
     foreign = [_s(s.get('path')).replace('\\', '/') for s in slots if s.get('agent') not in areas]
     br = _uniq([x for x in [s.get('branch') for s in slots if s.get('agent') in areas]
                 + [_branch_of(w) for b in on if _s(b.get('status')) != 'left' for w in _list(b.get('worktrees')) if str(w).replace('\\', '/') not in foreign and osp.exists(w)] if x])
@@ -2125,7 +2130,7 @@ def supervise_flags_area_tasks(auto_fix=False):
             if not mine:
                 continue
             out.append({'level': 'ACT', 'what': f"AREA TASK {sid} (area {an} of {p['task']}) open: its area's MRs merged, the subtask never tracked", 'kind': 'AREA TASK', 'who': 'tracker',
-                        'action': f"& {osp.join(paths.SKILLS, 'bossy', 'bossy.py')} track add -Task {p['task']} -Area {an} -Mrs '{','.join(mine)}' (the subtask gets the MRs: Items tick, it promotes)",
+                        'action': f"python -X utf8 {osp.join(paths.SKILLS, 'bossy', 'bossy.py')} track add -Task {p['task']} -Area {an} -Mrs '{','.join(mine)}' (the subtask gets the MRs: Items tick, it promotes)",
                         'problem': f'area subtask {sid} not tracked', 'next': f"track add -Task {p['task']} -Area {an}"})
     return out
 

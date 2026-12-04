@@ -242,7 +242,7 @@ def os_beat_health():
     if ad == 'none' or s.get('installed') is False:   # off, or removed on purpose
         return None
     if not s.get('installed') and not str(config.setting('supervise.osTimer', '') or ''):
-        return f"OS heartbeat off: the dashboard and auto-fixes stop when no session supervises; turn it on: & '{orch}' heartbeat install"
+        return f"OS heartbeat off: the dashboard and auto-fixes stop when no session supervises; turn it on: python -X utf8 '{orch}' heartbeat install"
     if s.get('installed') and s.get('gate') != 'tick-py' and not _is_worktree():   # a task from before tick.py: re-registered
         r = set_beat(True, 0)
         return (f'OS heartbeat still fires once a beat (re-register failed): {r}' if r.startswith('UNKNOWN') else
@@ -259,4 +259,4 @@ def os_beat_health():
         return f'OS heartbeat was missing: {set_beat(True, m)}'
     fmt = (lambda t: t.astimezone().strftime('%m-%d %H:%M') if t else '')
     when = fmt(last) if s.get('lastTick') else f'never (installed {fmt(last)})'
-    return f"OS heartbeat stale: last tick {when}{' (' + str(s['result']) + ')' if s.get('result') else ''}, task {st.get('state')}: & '{orch}' heartbeat status"
+    return f"OS heartbeat stale: last tick {when}{' (' + str(s['result']) + ')' if s.get('result') else ''}, task {st.get('state')}: python -X utf8 '{orch}' heartbeat status"
