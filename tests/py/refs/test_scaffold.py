@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from conftest import copy_kit
-from helpers import git
+from helpers import git, save_git_repo
 
 
 @pytest.fixture(scope='module')
@@ -132,3 +132,67 @@ def test_refs_rewrite_keeps_ref_ok_lines(tmp_path):
     subprocess.run(['git', '-C', str(tmp_path / 'org'), 'add', 'r.md'], check=True)
     assert sc.ref_files(str(tmp_path), {}) == ['.gitignore', 'a.md']
     assert sorted(sc.ref_files(str(tmp_path), {}, True)) == ['.gitignore', 'a.md', 'b.local.md', 'org/r.md']
+
+
+def _plugin(name):
+    sys.path.insert(0, osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'skills', 'bossy'))
+    import kitbag
+    return kitbag.plugin(name)
+
+
+def _write(root, files):
+    for rel, text in files.items():
+        os.makedirs(osp.dirname(osp.join(root, rel)), exist_ok=True)
+        Path(root, rel).write_text(text, encoding='utf-8')
+    return list(files)
+
+
+def test_entry_verbs_forms():
+    """_entry_verbs: every VERBS form (literal, update(), subscript, dict comprehension) in statement order; a later one wins."""
+    text = ("VERBS = {'a': 'x:a', 'b': 'pending:core'}\nVERBS.update({'c': 'x:c'}, d='x:d')\nVERBS['b'] = 'x:b'\n"
+            "OTHER = {'z': 'pending:no'}\nOTHER['y'] = 'pending:no'\n")
+    ev = _plugin('scaffold')._entry_verbs
+    assert ev(text) == {'a': 'x:a', 'b': 'x:b', 'c': 'x:c', 'd': 'x:d'}, ev(text)
+    assert ev("VERBS = {v: 'pending:env' for v in ('e', 'f')}\n") == {'e': 'pending:env', 'f': 'pending:env'}
+
+
+def test_port_lint_hit_and_miss(tmp_path):
+    files = _write(tmp_path, {
+        'skills/zz/zz.py': "VERBS = {'go': 'pending:zz', 'ok': 'zz.lib:ok'}\n",
+        'skills/zz/run.js': "spawn('node', ['x.py'])\nspawn('node', ['x.py'])  // ref-ok: a fixture\n",
+        'workflows/w.js': "say('$env:X = 1')\nsay('Test-Path a (Bash: [ -f a ])')\n",
+        'tests/t.js': "spawn('node', ['x.py'])\n"})
+    got = sorted((c, w) for c, w, _ in _plugin('scaffold').port_lint(str(tmp_path), files))
+    assert got == [('PORT-NODE-PY', 'skills/zz/run.js:1'), ('VERB-PENDING', 'skills/zz/zz.py'), ('WF-SHELL', 'workflows/w.js:1')], got
+
+
+def test_amp_lint_hit_and_miss(tmp_path):
+    files = _write(tmp_path, {'skills/zz/hints.py': (
+        "a = f\"Do: & '{orch}' resume\"\n"
+        "b = 'run & x.py now'\n"
+        "c = f'cd android && {gw} assembleRelease'\n"
+        "d = f'python -X utf8 {orch} resume'\n"
+        "e = f'& \"{py}\"'   # ref-ok: a call-operator rewrite\n")})
+    got = [w for _, w, _ in _plugin('scaffold').amp_lint(str(tmp_path), files)]
+    assert sorted(got) == ['skills/zz/hints.py:1', 'skills/zz/hints.py:2'], got
+
+
+def test_tests_audit_expects_duplicates_dead_refs(tmp_path):
+    """tests audit: expects keeps asserts inside test functions only; duplicates pairs one long condition under like names (digits
+    ignored, a repeat in one test counts once); dead_refs lists SRC paths and kitfn functions the kit no longer has."""
+    kt = _plugin('tests')
+    cond = "out['state'] == 'merged' and out['by'] == 'bot'"
+    texts = {'a': ("assert False\n" f"def test_merge_1():\n    assert {cond}\n    assert {cond}\n"
+                   "def test_short():\n    assert ok\nx = 1\n    assert stray\n"),
+             'b': f"def test_merge_2():\n    assert   {cond}\n",
+             'c': (f"def test_other():\n    assert {cond}\n"
+                   "P = osp.join(SRC, 'skills', 'zz', 'gone.py')\nQ = osp.join(SRC, 'skills', 'zz', 'here.py')\n"
+                   "R = osp.join(SRC, 'skills', 'zz', 'x.local.json')\n"
+                   "f = kitfn('zz', 'alive')\ng = kitfn('zz', 'deleted')\n")}
+    got = list(kt.expects(texts))
+    assert [(a, n, name) for a, n, name, _ in got if a == 'a'] == [('a', 3, 'test_merge_1'), ('a', 4, 'test_merge_1'), ('a', 6, 'test_short')], got
+    assert got[-1][3] == cond and ('b', 2, 'test_merge_2', cond) in got
+    assert kt.duplicates(texts) == [{'where': ['a:3', 'b:2'], 'name': 'test merge #', 'cond': cond}]
+    _write(tmp_path, {'skills/zz/here.py': "def alive():\n    pass\n"})
+    save_git_repo(tmp_path, 'seed')   # dead_refs lists the kit's tracked files
+    assert kt.dead_refs(str(tmp_path), texts) == {'c': {'paths': ['skills/zz/gone.py'], 'functions': ['zz.deleted']}}

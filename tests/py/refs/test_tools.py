@@ -264,6 +264,7 @@ def test_kittools_filter_in_a_repo(tmp_path):
     import glob, shutil
     for f in glob.glob(osp.join(SRC, 'skills', 'bossy', '*.py')) + glob.glob(osp.join(SRC, 'skills', 'bossy', '*.json')):
         shutil.copyfile(f, tg / 'skills' / 'bossy' / osp.basename(f))
+    shutil.copytree(osp.join(SRC, 'skills', '_kit'), tg / 'skills' / '_kit', ignore=shutil.ignore_patterns('__pycache__'))   # kitbag.py imports _kit
     shutil.copyfile(osp.join(SRC, 'skills', 'crafty', 'kit.example.json'), tg / 'skills' / 'crafty' / 'kit.example.json')
     shutil.copyfile(osp.join(SRC, 'agents', 'devy.md'), tg / 'agents' / 'devy.md')
     shutil.copyfile(osp.join(SRC, '.gitattributes'), tg / '.gitattributes')

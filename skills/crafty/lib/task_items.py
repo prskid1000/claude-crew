@@ -566,7 +566,7 @@ def tag_gap_flag():
     first = '; '.join(f"{re.sub(r'^tracking ', '', _s(r.get('where')))} ({r.get('why')})" for r in rows[:5])
     dev = osp.join(SKILLS, 'crafty', 'crafty.py')
     return {'level': 'WATCH', 'what': f'{len(rows)} kit task(s) off the tag rule: {first}', 'kind': 'TAGS', 'who': 'tracker',
-            'action': f"Dry run, then apply: & {dev} tracker retag {','.join(ids)} -DryRun; then without -DryRun (a person's own tags stay).",
+            'action': f"Dry run, then apply: python -X utf8 {dev} tracker retag {','.join(ids)} -DryRun; then without -DryRun (a person's own tags stay).",
             'problem': f'{len(rows)} task(s): a kind / broad area / product tag missing or doubled, or a narrow area / wave tag', 'next': 'tracker retag <ids> -DryRun'}
 
 

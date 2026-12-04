@@ -53,3 +53,12 @@ def test_bird_and_plain(monkeypatch):
     assert P.lane_alias() == {} and P.lane_id('shop2') == 'shop2'
     assert P.lane_text('shop3 · api') == 'shop·Osprey · api'
     assert P.lane_branch('shop2') == 'lane/shop-kestrel'
+
+
+def test_build_owner_skips_a_list_file_in_wt_slots(monkeypatch, tmp_path):
+    """build_owner: a slot lease's agent owns its build; a JSON list there (legacy wt-slots/lanes.json) is skipped, never a crash."""
+    (tmp_path / 'lanes.json').write_text('[{"lane": "rm", "repo": "x"}]', encoding='utf-8')
+    (tmp_path / 'falcon-app.json').write_text('{"slot": "falcon", "agent": "devy-3", "path": "D:/wt/falcon-app"}', encoding='utf-8')
+    monkeypatch.setattr(P.paths, 'kit_path', lambda name, **kw: str(tmp_path))
+    assert P.build_owner('falcon-app', 'app', 'D:\\wt\\falcon-app\\') == 'devy-3'
+    assert P.build_owner('kitty-lint-2-app', 'app', 'D:/wt/other') == 'kitty-lint-2'

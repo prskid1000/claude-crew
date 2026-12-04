@@ -2125,7 +2125,7 @@ def supervise_flags_area_tasks(auto_fix=False):
             if not mine:
                 continue
             out.append({'level': 'ACT', 'what': f"AREA TASK {sid} (area {an} of {p['task']}) open: its area's MRs merged, the subtask never tracked", 'kind': 'AREA TASK', 'who': 'tracker',
-                        'action': f"& {osp.join(paths.SKILLS, 'bossy', 'bossy.py')} track add -Task {p['task']} -Area {an} -Mrs '{','.join(mine)}' (the subtask gets the MRs: Items tick, it promotes)",
+                        'action': f"python -X utf8 {osp.join(paths.SKILLS, 'bossy', 'bossy.py')} track add -Task {p['task']} -Area {an} -Mrs '{','.join(mine)}' (the subtask gets the MRs: Items tick, it promotes)",
                         'problem': f'area subtask {sid} not tracked', 'next': f"track add -Task {p['task']} -Area {an}"})
     return out
 

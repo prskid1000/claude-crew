@@ -992,7 +992,7 @@ def health(*, flow=False, fetch=False, checks=False):
         if stopped:
             orch = osp.join(paths.SKILLS, 'bossy', 'bossy.py')
             cr = f'; {len(crashed)} board agent(s) marked crashed' if crashed else ''
-            msgs.append(f"paused/crashed runs: {len(stopped)} ({'; '.join(stopped)}){cr}. Do: & '{orch}' resume -All (bossy E3); "
+            msgs.append(f"paused/crashed runs: {len(stopped)} ({'; '.join(stopped)}){cr}. Do: python -X utf8 '{orch}' resume -All (bossy E3); "
                         'finished ones: bossy.py launch -Done -RunId <id>.')
     if with_py:
         try:
@@ -1011,7 +1011,7 @@ def health(*, flow=False, fetch=False, checks=False):
     except Exception:
         roc = None
     if roc and (roc.get('local') or roc.get('mode') == 'local'):
-        msgs.append(f"local model: {roc.get('local')} unit(s) local, {roc.get('fallbacks')} fallback(s) 24 h: per spawn & "
+        msgs.append(f"local model: {roc.get('local')} unit(s) local, {roc.get('fallbacks')} fallback(s) 24 h: per spawn python -X utf8 "
                     f"'{osp.join(paths.SKILLS, 'crafty', 'crafty.py')}' local resolve -Unit <type>@<kind>; local -> its launch line (refused: cloud, say so)")
     try:
         from _kit import host

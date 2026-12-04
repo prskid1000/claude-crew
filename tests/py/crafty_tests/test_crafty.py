@@ -464,3 +464,16 @@ def test_video_stt_flags_golden(kit_env, monkeypatch):
     assert video.evidence('stt', 'k2') == '{}'
     assert seen == [('k1', 5.0, 'a1', True), ('k2', 30.0, os.environ.get('CLAUDE_AGENT') or 'main', False)]
     assert video.evidence('stt', '') == 2
+
+
+def test_flat_cfg_dir_legacy_fallback(tmp_path):
+    """eslint cwd: the nearest folder with an eslint.config.* up to the root; a legacy .eslintrc-only tree falls back to the install's cwd."""
+    sys.path.insert(0, osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'skills', 'crafty'))
+    import lint_changed
+    root = tmp_path / 'repo'
+    (root / 'web' / 'src').mkdir(parents=True)
+    (root / 'old' / 'src').mkdir(parents=True)
+    (root / 'web' / 'eslint.config.js').write_text('export default []')
+    (root / 'old' / '.eslintrc.json').write_text('{}')
+    assert lint_changed.flat_cfg_dir(str(root), 'web/src/a.ts', 'DFLT') == str(root / 'web')
+    assert lint_changed.flat_cfg_dir(str(root), 'old/src/a.ts', 'DFLT') == 'DFLT'

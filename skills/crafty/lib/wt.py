@@ -151,7 +151,7 @@ def _new(o):
     o.repo = P.resolve_wt_repo(o.repo)
     tx = task_tag_rx()
     if tx and re.search(tx, o.branch) and P.pool_size(o.repo) > 0 and not o.override:
-        raise WtError(f"wt new refused: {P.checkout_name(o.repo)} has a worktree pool and {o.branch} is a task branch: & {osp.join(paths.SKILLS, 'crafty', 'crafty.py')} wt lease -Repo {o.repo} -Branch {o.branch} -Agent <your id> (a free slot, kept warm); a dedicated worktree on purpose: -Override '<why>'")
+        raise WtError(f"wt new refused: {P.checkout_name(o.repo)} has a worktree pool and {o.branch} is a task branch: python -X utf8 {osp.join(paths.SKILLS, 'crafty', 'crafty.py')} wt lease -Repo {o.repo} -Branch {o.branch} -Agent <your id> (a free slot, kept warm); a dedicated worktree on purpose: -Override '<why>'")
     o.root = o.root or wt_root_for(o.repo)
     path = osp.join(o.root, f'{o.name}-{osp.basename(o.repo)}')
     if osp.exists(path):   # name the blocker

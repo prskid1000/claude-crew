@@ -12,18 +12,18 @@ k (pick|area|set|full|import), a, s (seconds), x (1 = the area failed), c ("<id>
 Rows older than kitTests.stableDays' ceil lose c and go unless among their area's newest kitTests.stableRuns-ceil rows.
 Stable (rule-data-driven): an area with >= kitTests.stableRuns runs over >= kitTests.stableDays, every run green in its window (the last
 stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on one tree in the window. Stable tier: stable, not
-protected (guard areas, an Expect citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
+protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L24 store · L125 stability · L324 record · L415 audit · L574 policy
+Sections: L24 store · L125 stability · L324 record · L415 audit · L578 policy
 """
 import contextlib, datetime, hashlib, json, os, re, statistics, sys
 import os.path as osp
 from collections import defaultdict
 
 # ---- store: the one append-only file in the main clone's .state
-OWNER_RX = re.compile(r'(?i)\bowner\b|hard rule|\brule-[a-z]|standing rule')   # an Expect line citing an owner or hard rule
-GUARD_RX = re.compile(r'''(?im)^\s*Expect\s+["'][^"'\n]*\bguard\b''')   # a guard check in an area of another name
+OWNER_RX = re.compile(r'(?i)\bowner\b|hard rule|\brule-[a-z]|standing rule')   # a test's comment or docstring citing an owner or hard rule
+GUARD_RX = re.compile(r'(?im)^\s*def\s+test_\w*guard')   # a guard check in an area of another name
 CODE_EXT = ('.py', '.js', '.sh')
 
 def store_path(kit=None):
@@ -226,7 +226,7 @@ def keep_reasons(kit, texts=None):
     for a, t in texts.items():
         if a.startswith('guard') or GUARD_RX.search(t):
             out[a] = 'guard area' if a.startswith('guard') else 'holds a guard test'
-        elif any('Expect' in ln and OWNER_RX.search(ln) for ln in t.split('\n')):
+        elif any(OWNER_RX.search(ln) for ln in t.split('\n') if re.match(r'\s*(#|"""|\'\'\'|def test_)', ln) or ' # ' in ln):
             out[a] = 'cites an owner or hard rule'
         elif not rx or not rx.search(t):
             out[a] = 'names no code file'
@@ -413,30 +413,35 @@ def import_logs(path=None):
     return len(new)
 
 # ---- audit: a one-time report of what to cut (proposals only) and what the tier saves
-EXPECT = re.compile(r'''\bExpect\s+(?:"((?:[^"`]|`.)*)"|'((?:[^']|'')*)')\s+(.+?)\s*$''')
-PATH_REF = re.compile(r'''(?:\$src[/\\]|Join-Path\s+\$src\s+['"])((?:skills|workflows|agents|hooks|docs|rules|\.githooks)/[\w./-]+\.(?:ps1|psm1|py|mjs|js|json|md|sh))(?![\w-])''')   # the source kit's files, not a test's fixtures
-FN_CALL = re.compile(r'(?<![\w$-])((?:Get|Set|New|Test|Invoke|Add|Remove|Update|Read|Write|Format|Start|Stop|Resolve|Find|Select|Clear|Close|Complete|Send|Use|Wait|Show|Merge|Register|Enter|Exit)-Kit\w+)\b')
+TEST_DEF = re.compile(r'^\s*def\s+(test_\w+)')
+ASSERT = re.compile(r'^\s*assert\s+(.+?)\s*$')
+PATH_REF = re.compile(r'''\bSRC\s*,\s*((?:['"][\w.-]+['"]\s*,\s*)*['"][\w.-]+['"])''')   # osp.join(SRC, 'skills', ...): the source kit's files, not a test's fixtures
+FN_CALL = re.compile(r'''\bkitfn\(\s*['"]([\w.]+)['"]\s*,\s*['"](\w+)['"]''')   # kitfn('<module>', '<function>')
 
 def expects(texts):
+    """(area, line, test name, condition) per assert line of a test function."""
     for a, t in texts.items():
+        name = ''
         for n, ln in enumerate(t.split('\n'), 1):
-            m = EXPECT.search(ln)
+            d = TEST_DEF.match(ln)
+            name = d.group(1) if d else '' if re.match(r'\S', ln) else name
+            m = ASSERT.match(ln) if name else None
             if m:
-                yield a, n, (m.group(1) if m.group(1) is not None else m.group(2)), re.sub(r'\s+', ' ', m.group(3))
+                yield a, n, name, re.sub(r'\s+', ' ', m.group(1))
 
 def duplicates(texts):
     """Two Expects whose condition is the same code and whose names say the same (case, spaces, digits ignored): one behaviour, two
     checks. Static: a candidate list for the owner, never cut."""
     by = {}
     for a, n, name, cond in expects(texts):
-        if len(cond) < 25 or '$' not in cond:   # short or constant conditions ($true, $ok) prove nothing alike
+        if len(cond) < 25:   # short conditions (ok, rc == 0) prove nothing alike
             continue
-        by.setdefault(cond, []).append((a, n, name))
+        by.setdefault(cond, {}).setdefault((a, name), n)   # one test asserting the same twice (before / after) is one check
     out = []
     for cond, hits in by.items():
         seen = {}
-        for a, n, name in hits:
-            seen.setdefault(re.sub(r'\d+', '#', norm(re.sub(r'\$\(.*?\)|\$\w+', '', name))), []).append(f'{a}:{n}')
+        for (a, name), n in hits.items():
+            seen.setdefault(re.sub(r'\d+', '#', norm(name.replace('_', ' '))), []).append(f'{a}:{n}')
         out += [{'where': v, 'name': k, 'cond': cond[:120]} for k, v in seen.items() if len(v) > 1]
     return sorted(out, key=lambda d: d['where'])
 
@@ -451,13 +456,12 @@ def dead_refs(kit, texts):
                     defs |= set(re.findall(r'(?m)^\s*def\s+(\w+)', fh.read()))
             except OSError:
                 pass
-    for t in texts.values():   # stubs a test writes (a fake adapter in a string) are its own, not deleted code
-        defs |= set(re.findall(r'(?i)\bfunction\s+(?:script:|global:)?([\w-]+)', t))
-    defs = {d.lower() for d in defs}
     out = {}
     for a, t in texts.items():
-        miss_p = sorted({p for p in PATH_REF.findall(t) if p not in files and not re.search(r'[*<>{]|\.local\.|/x\.|example', p)})
-        miss_f = sorted({f for f in FN_CALL.findall(t) if f.lower() not in defs})
+        refs = {'/'.join(re.findall(r'''['"]([\w.-]+)['"]''', g)) for g in PATH_REF.findall(t)}
+        miss_p = sorted({p for p in refs if re.match(r'(skills|workflows|agents|hooks|docs|rules|\.githooks)/.+\.\w+$', p) and p not in files
+                         and not re.search(r'[*<>{]|\.local\.|/x\.|example', p)})
+        miss_f = sorted({f'{m}.{f}' for m, f in FN_CALL.findall(t) if f not in defs})
         if miss_p or miss_f:
             out[a] = {'paths': miss_p, 'functions': miss_f}
     return out

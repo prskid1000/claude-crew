@@ -164,7 +164,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
             of, dr, hl = (f'run {run} of ' if run else ''), (f' -Run {run}' if run else ''), (f' and its handoff {ho}' if ho else '')
             rl = format_agent(d.get('type') or 'kitty', f'resume {run or ag}',
                               f"Resume {of}{ag} ({d.get('subject') or ''}): it died with unlanded work ({said}). "
-                              f'Read first: & {_dev()} checkpoint -Agent {ag}{dr} -Read{hl}; its kind and next step are there. '
+                              f'Read first: python -X utf8 {_dev()} checkpoint -Agent {ag}{dr} -Read{hl}; its kind and next step are there. '
                               f'Continue in its worktree {p} (branch {b}; board check -Worktree claims it), never a second one; land through bossy.py land take.')
         else:
             rl = format_agent('kitty', f'recover orphan {b}', f'Kind recover. Orphan {osp.basename(p)}: branch {b} ({p}), no board row: {said}. '
@@ -204,7 +204,7 @@ def orphan_slot(ls):
               'files': [x[3:] for x in _g(path, 'status', '--porcelain')[1]], 'idleMin': int(float(ls.get('graceMin') or 0)), 'done': wip,
               'rescued': 'refused' not in wip, 'patch': '',
               'relaunch': format_agent(m.group(1) if m else 'devy', f'resume {agent}',
-                                       f'Resume {agent} from its checkpoint (& {_dev()} checkpoint -Agent {agent} -Read): crafty.py wt lease -Branch {br} '
+                                       f'Resume {agent} from its checkpoint (python -X utf8 {_dev()} checkpoint -Agent {agent} -Read): crafty.py wt lease -Branch {br} '
                                        f'-Repo {rn} -Agent <new id> gets the slot back with its WIP commit; origin/wip/{br} holds the same work.')})
     with leases.lease_reason(f"reclaim: no live holder for {ls.get('graceMin')} min"):
         out = util.kit_cmd('dev', ['wt', 'release', '-Dir', path]).out.splitlines()

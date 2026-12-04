@@ -164,3 +164,17 @@ def test_prose_two_sentences(tmp_path):
     r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(SRC, 'skills', 'bossy', 'kitbag.py'), 'prose', '--kind', 'testing-ai', str(md)],
                        capture_output=True, text=True, encoding='utf-8')
     assert len(re.findall('a sentence of 31 words', r.stdout + r.stderr)) == 2
+
+
+def test_code_reads_envy_opt_prefix(tmp_path):
+    """code_reads: envy's opt('<k>') reads localEnv.<k>, only under skills/envy/; a longer name (noopt) or an undotted key is no read."""
+    files = {'skills/envy/lib/a.py': "x = config.opt('ports.base')\ny = opt(\"lanes.max\")\nz = noopt('no.read') + opt('flat')\n",
+             'skills/other/b.py': "w = opt('ports.base')\n"}
+    for rel, text in files.items():
+        os.makedirs(osp.dirname(osp.join(tmp_path, rel)), exist_ok=True)
+        with open(osp.join(tmp_path, rel), 'w', encoding='utf-8') as fh:
+            fh.write(text)
+    sys.path.insert(0, osp.join(SRC, 'skills', 'bossy'))
+    import kitbag
+    got = {k: v for k, v in kitbag.plugin('settings').code_reads(str(tmp_path), list(files)).items() if k.startswith('localEnv.')}
+    assert got == {'localEnv.ports.base': 'skills/envy/lib/a.py:1', 'localEnv.lanes.max': 'skills/envy/lib/a.py:2'}, got

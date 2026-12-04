@@ -564,7 +564,7 @@ def check_script_faults(a, verb=None):
                     return shim_deny
                 ps_py_rw = rw
                 for ph in sorted(ps_hit, key=lambda c: c['s'], reverse=True):
-                    ps_py_rw = ps_py_rw[:ph['s']] + (f'& "{py_r}"' if ph.get('amp') else f'"{py_r}"') + ps_py_rw[ph['e']:]
+                    ps_py_rw = ps_py_rw[:ph['s']] + (f'& "{py_r}"' if ph.get('amp') else f'"{py_r}"') + ps_py_rw[ph['e']:]   # ref-ok: a PowerShell rewrite
             elif not (is_bash and py_r):
                 return shim_deny
     if is_bash and re.search(r'[\'"`(]|<<', raw) and (be := bash_parse(raw)):

@@ -1675,7 +1675,7 @@ def ctx_check_line(transcript, ctx, design):
         fh.write(_dump(rec))
     orch = osp.join(paths.SKILLS, 'bossy', 'bossy.py').replace('\\', '/')
     return (f'CONTEXT-CHECK: context {round(ctx / 1000)}k (self-check at {round(th / 1000)}k, next at {round((th + ev) / 1000)}k): decide now: continue when the rest of this phase fits '
-            f"(reads in ranges, no new phase), else hand off at the phase end (crafty.py checkpoint -Brief, board leave -Handoff, a fresh agent); record it: & '{orch}' board check -Decision continue|handoff -Reason '<why>' -Ctx {key}")
+            f"(reads in ranges, no new phase), else hand off at the phase end (crafty.py checkpoint -Brief, board leave -Handoff, a fresh agent); record it: python -X utf8 '{orch}' board check -Decision continue|handoff -Reason '<why>' -Ctx {key}")
 
 
 def set_ctx_check(key, decision, reason, board_file=''):
