@@ -184,15 +184,15 @@ def test_tests_audit_expects_duplicates_dead_refs(tmp_path):
     cond = "out['state'] == 'merged' and out['by'] == 'bot'"
     texts = {'a': ("assert False\n" f"def test_merge_1():\n    assert {cond}\n    assert {cond}\n"
                    "def test_short():\n    assert ok\nx = 1\n    assert stray\n"),
-             'b': f"def test_merge_2():\n    assert   {cond}\n",
+             'b': f"def test_merge_2():\n    t = '''\nrow\n'''\n    assert   {cond}\n",
              'c': (f"def test_other():\n    assert {cond}\n"
                    "P = osp.join(SRC, 'skills', 'zz', 'gone.py')\nQ = osp.join(SRC, 'skills', 'zz', 'here.py')\n"
                    "R = osp.join(SRC, 'skills', 'zz', 'x.local.json')\n"
                    "f = kitfn('zz', 'alive')\ng = kitfn('zz', 'deleted')\n")}
     got = list(kt.expects(texts))
     assert [(a, n, name) for a, n, name, _ in got if a == 'a'] == [('a', 3, 'test_merge_1'), ('a', 4, 'test_merge_1'), ('a', 6, 'test_short')], got
-    assert got[-1][3] == cond and ('b', 2, 'test_merge_2', cond) in got
-    assert kt.duplicates(texts) == [{'where': ['a:3', 'b:2'], 'name': 'test merge #', 'cond': cond}]
+    assert got[-1][3] == cond and ('b', 5, 'test_merge_2', cond) in got   # a column-0 string line stays in its test
+    assert kt.duplicates(texts) == [{'where': ['a:3', 'b:5'], 'name': 'test merge #', 'cond': cond}]
     _write(tmp_path, {'skills/zz/here.py': "def alive():\n    pass\n"})
     save_git_repo(tmp_path, 'seed')   # dead_refs lists the kit's tracked files
     assert kt.dead_refs(str(tmp_path), texts) == {'c': {'paths': ['skills/zz/gone.py'], 'functions': ['zz.deleted']}}

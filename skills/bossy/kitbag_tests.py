@@ -413,7 +413,7 @@ def import_logs(path=None):
     return len(new)
 
 # ---- audit: a one-time report of what to cut (proposals only) and what the tier saves
-TEST_DEF = re.compile(r'^\s*def\s+(test_\w+)')
+TEST_DEF = re.compile(r'^\s*(?:async\s+)?def\s+(test_\w+)')
 ASSERT = re.compile(r'^\s*assert\s+(.+?)\s*$')
 PATH_REF = re.compile(r'''\bSRC\s*,\s*((?:['"][\w.-]+['"]\s*,\s*)*['"][\w.-]+['"])''')   # osp.join(SRC, 'skills', ...): the source kit's files, not a test's fixtures
 FN_CALL = re.compile(r'''\bkitfn\(\s*['"]([\w.]+)['"]\s*,\s*['"](\w+)['"]''')   # kitfn('<module>', '<function>')
@@ -424,7 +424,7 @@ def expects(texts):
         name = ''
         for n, ln in enumerate(t.split('\n'), 1):
             d = TEST_DEF.match(ln)
-            name = d.group(1) if d else '' if re.match(r'\S', ln) else name
+            name = d.group(1) if d else '' if re.match(r'(?:async\s+)?def\s|class\s|@|[A-Za-z_]\w*\s*[=(]', ln) else name   # a column-0 string or comment line stays in its test
             m = ASSERT.match(ln) if name else None
             if m:
                 yield a, n, name, re.sub(r'\s+', ' ', m.group(1))
