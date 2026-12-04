@@ -1,0 +1,388 @@
+"""gitlab: GitLab / self-hosted GitLab through the glab CLI (port of kitlib/_kit/vendors/host_gitlab.py): git host (MRs, merge,
+auto-merge, branch.protect), CI (pipelines, jobs, logs) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label,
+closed = a closed issue). Registers git-host/gitlab, ci/gitlab, tracker/gitlab at import (host.vendor, tracker.init load it).
+Sections: L13 glab · L44 git-host · L116 ci · L181 tracker
+Usage: import _kit.vendors.host_gitlab (no CLI). Exit codes: none (library)."""
+import json, os, re
+import urllib.parse
+
+from .. import adapters, host, tracker
+from ..host import _s, enc
+
+
+# ---- glab: host and API calls
+def gl_env():
+    """__GlEnv: glab reads GITLAB_HOST: a self-hosted GitLab (git host or tracker) sets it before the first call."""
+    gh = host.git_host()
+    if not os.environ.get('GITLAB_HOST') and gh and gh != 'gitlab.com' and (host.host_type() == 'gitlab' or tracker.TYPE == 'gitlab'):
+        os.environ['GITLAB_HOST'] = gh
+
+
+def gp(a, rest, method='GET', fields=None, json_=False, res=False):
+    """__Gp: glab api projects/<repo><rest>."""
+    gl_env()
+    return host.cli('glab', f"projects/{enc(a.get('repo'))}{rest}", method, fields, json_, res)
+
+
+def _list(x):
+    return [] if x is None else (x if isinstance(x, list) else [x])
+
+
+def gl_reason(r):
+    """__GlReason: a job's failure_reason -> script | timeout | infra | canceled | unknown ('' when it did not fail)."""
+    r = _s(r)
+    if r == '':
+        return ''
+    for rx, k in ((r'^script_failure$', 'script'), ('timeout', 'timeout'),
+                  (r'^(runner_|ci_quota|api_|scheduler_|data_integrity|archived_|unmet_prereq|missing_dependency|stale_schedule|no_matching_runner|environment_creation|deployment_rejected|stuck)', 'infra'),
+                  ('cancel', 'canceled')):
+        if re.search(rx, r, re.I):
+            return k
+    return 'unknown'
+
+
+# ---- git-host: merge requests, repository, branch protection
+def _mr_list(a, v):
+    q = dict(a)
+    if q.get('searchIn'):
+        q['in'] = q['searchIn']   # searchIn: title | title,source_branch (GitLab in=)
+    q.pop('searchIn', None)
+    ks = sorted((k for k in q if k not in ('repo', 'type')), key=str.lower)
+    return _list(gp(a, '/merge_requests?' + '&'.join(f'{k}={enc(q[k])}' for k in ks)))
+
+
+def _mr_merge(a, v):
+    f = {'squash': str(a.get('method') == 'squash').lower(), 'should_remove_source_branch': str(host.delete_branch(a)).lower()}
+    if a.get('sha'):
+        f['sha'] = a['sha']
+    if a.get('auto'):
+        f['merge_when_pipeline_succeeds'] = 'true'
+    return gp(a, f"/merge_requests/{a.get('n')}/merge", 'PUT', f)
+
+
+def _protect(a, v):
+    """branch.protect (the kit origin, bossy setup): ok | set | skip: no admin rights | failed: <why>; never loosens a rule."""
+    r = gp(a, f"/protected_branches/{enc(a.get('branch'))}", res=True)
+    no = f"skip: no admin rights on {a.get('repo')}"
+    if not r:
+        return 'failed: glab not found'
+    if not r.code:
+        return 'failed: protected but force push allowed: turn it off by hand' if (host.host_json(r.out) or {}).get('allow_force_push') else 'ok'
+    why = f'{r.out} {r.err}'.strip()
+    if re.search(r'\b403\b', why):
+        return no
+    if not re.search(r'404 (Branch )?Not Found', why, re.I):
+        return f'failed: {why}'
+    s = gp(a, '/protected_branches', 'POST', {'name': a.get('branch'), 'push_access_level': 40, 'merge_access_level': 40, 'allow_force_push': 'false'}, res=True)
+    if not s:
+        return 'failed: glab not found'
+    if not s.code:
+        return 'set'
+    return no if re.search(r'\b40[34]\b', f'{s.out} {s.err}') else f"failed: {f'{s.out} {s.err}'.strip()}"
+
+
+def _labels(a, v):
+    gp(a, f"/merge_requests/{a.get('n')}", 'PUT', {'add_labels': ','.join(_s(x) for x in _list(a.get('labels')))}, json_=True)
+    return {'labels': _list(a.get('labels'))}   # devtools.py mr_labels: the task's tags
+
+
+def _whoami(a, v):
+    gl_env()
+    return _s((host.cli('glab', 'user') or {}).get('username'))
+
+
+adapters.register('git-host', 'gitlab', {
+    'mr.get': lambda a, v: gp(a, f"/merge_requests/{a.get('n')}"),
+    'mr.list': _mr_list,
+    'mr.changes': lambda a, v: gp(a, f"/merge_requests/{a.get('n')}/changes"),
+    'mr.create': lambda a, v: gp(a, '/merge_requests', 'POST', {'source_branch': a.get('source'), 'target_branch': a.get('target'), 'title': a.get('title'),
+                                                                'description': a.get('body'), 'remove_source_branch': host.delete_branch(a),
+                                                                'squash': a.get('method') == 'squash'}, json_=True),
+    'mr.update': lambda a, v: gp(a, f"/merge_requests/{a.get('n')}", 'PUT', {'title': a.get('title'), 'description': a.get('body')}, json_=True),
+    'mr.labels': _labels,
+    'mr.merge': _mr_merge,
+    'mr.unauto': lambda a, v: gp(a, f"/merge_requests/{a.get('n')}/cancel_merge_when_pipeline_succeeds", 'POST'),
+    'mr.url': lambda a, v: f"https://{host.git_host()}/{a.get('repo')}/-/merge_requests/{a.get('n')}",
+    # GitLab references: !<n> = an MR of a['repo']; URLs, [group/]project!<n>: core
+    'mr.parseRef': lambda a, v: host.short_ref(a, r'^!(?P<n>\d+)$', 'gitlab'),
+    'whoami': _whoami,
+    'repo.base': lambda a, v: gp(a, f"/repository/merge_base?refs[]={enc(a.get('a'))}&refs[]={enc(a.get('b'))}"),
+    'repo.commit': lambda a, v: gp(a, f"/repository/commits/{enc(a.get('ref'))}"),
+    'repo.compare': lambda a, v: gp(a, f"/repository/compare?from={enc(a.get('from'))}&to={enc(a.get('to'))}{'&straight=true' if a.get('straight') else ''}"),
+    'branch.protect': _protect,
+})
+
+
+# ---- ci: pipelines
+def _jobs(a, v):
+    out = []
+    for j in _list(gp(a, f"/pipelines/{a.get('id')}/jobs?per_page=100")):
+        if j:
+            j['reason'] = gl_reason(_s(j.get('failure_reason')))
+            out.append(j)
+    return out
+
+
+def _failure(a, v):
+    """Failed jobs only, server-side (scope[]=failed: no 100-job page miss); allowed failures last."""
+    js = sorted((j for j in _list(gp(a, f"/pipelines/{a.get('id')}/jobs?scope[]=failed&per_page=100")) if j), key=lambda j: bool(j.get('allow_failure')))
+    if js:
+        j = js[0]
+        j['reason'] = gl_reason(_s(j.get('failure_reason')))
+        return host.ci_failure(a, j)
+    return None
+
+
+def _log(a, v):
+    l = gp(a, f"/jobs/{a.get('id')}/trace")
+    if l is None:
+        return None
+    return '\n'.join(re.sub(r'^\S+Z \d+O ', '', x) for x in ('\n'.join(_s(y) for y in _list(l))).split('\n'))   # runner timestamp prefix off
+
+
+def _parse_url(a, v):
+    t = _s(a.get('text'))
+    j = re.search(r'(?P<url>https?://[^\s)\]]+?/jobs/(?P<id>\d+))', t)
+    p = re.search(r'/pipelines/(?P<id>\d+)', t)
+    return {'url': j['url'] if j else '', 'job': j['id'] if j else '', 'run': p['id'] if p else ''}
+
+
+def _status(a, v):
+    p = (_list(gp(a, f"/pipelines?sha={_s(a.get('sha'))}&per_page=1")) or [None])[0]
+    return host.ci_stat(p['id'], p.get('status')) if isinstance(p, dict) and p.get('id') else None
+
+
+def _config(a, v):
+    p = gp(a, '')
+    if not isinstance(p, dict) or not p.get('id'):
+        return None
+    if p.get('only_allow_merge_if_pipeline_succeeds') or p.get('ci_config_path') or p.get('auto_devops_enabled'):
+        return True
+    r = gp(a, f"/repository/files/.gitlab-ci.yml?ref={enc(a.get('ref'))}", res=True)
+    if not r:
+        return None
+    if not r.code:
+        return True
+    t = f'{r.out}{r.err}'
+    return False if re.search(r'\b404\b', t) and 'file_name' not in t else None
+
+
+adapters.register('ci', 'gitlab', {
+    'runs': lambda a, v: _list(gp(a, f"/pipelines?ref={enc(a.get('ref'))}{('&sha=' + _s(a['sha'])) if a.get('sha') else ''}&per_page={a.get('per_page') or 20}")),
+    'jobs': _jobs,
+    'failure': _failure,
+    'log': _log,
+    'parseUrl': _parse_url,
+    'status': _status,
+    'config': _config,
+})
+
+
+# ---- tracker: GitLab issues
+def _need(name):
+    f = tracker.hook(name)
+    if not f:
+        raise NotImplementedError(f'tracker (gitlab): needs crafty.lib.task_items.{name} (area crafty)')
+    return f
+
+
+def tr_gl(method, path, body=None):
+    """__TrGl: glab api -X <method> <path> [JSON body] -> parsed JSON; dry run: a DRYRUN line, None."""
+    gl_env()
+    a = ['api', '-X', method, path]
+    if body is not None:
+        if tracker.DRY:
+            print(f"DRYRUN: glab api -X {method} {path}  body={tracker.tr_short(json.dumps(body, separators=(',', ':'), ensure_ascii=False))}")
+            return None
+        f = tracker.tr_temp(json.dumps(body, separators=(',', ':'), ensure_ascii=False))
+        try:
+            return tracker.tr_json(tracker.tr_cli('glab', a + ['-H', 'Content-Type: application/json', '--input', f]))
+        finally:
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+    return tracker.tr_json(tracker.tr_cli('glab', a))
+
+
+def tr_gl_path(i, sub=''):
+    """__TrGlPath."""
+    r, n = tracker.tr_ref(i)
+    return f'projects/{urllib.parse.quote(r, safe="")}/issues/{n}{sub}'
+
+
+def _lp():
+    return tracker.label_prefix()
+
+
+def _view(a, v):
+    j = tr_gl('GET', tr_gl_path(a['id'])) or {}
+    if not j.get('iid'):
+        return None
+
+    def sub(n):
+        s = tr_gl('GET', tr_gl_path(n)) or {}
+        return tracker.tr_tags(tracker.tr_sub(str(n), s.get('title'), tracker.tr_label_status(s.get('labels') or [], s.get('state') == 'closed'), s.get('web_url')), s.get('labels') or [])
+    return tracker.tr_tags(tracker.tr_issue(j['iid'], j.get('title'), tracker.tr_label_status(j.get('labels') or [], j.get('state') == 'closed'), j.get('web_url'),
+                                            [x.get('username') for x in j.get('assignees') or []], tracker.tr_ref(a['id'])[0], _s(j.get('description')), sub), j.get('labels') or [])
+
+
+def _tr_status(a, v):
+    p, name = tr_gl_path(a['id']), a.get('status')
+    j = tr_gl('GET', p) or {}
+    old = [x for x in j.get('labels') or [] if str(x).lower().startswith(_lp().lower()) and x != f'{_lp()}{name}']
+    b = {}
+    if old:
+        b['remove_labels'] = ','.join(old)
+    if tracker.tr_is_closed(name):
+        b['state_event'] = 'close'
+    else:
+        b['add_labels'] = f'{_lp()}{name}'
+        if j.get('state') == 'closed':
+            b['state_event'] = 'reopen'
+    res = tr_gl('PUT', p, b)
+    return f"status of #{res['iid']}: {name}" if res else None
+
+
+def _comment(a, v):
+    res = tr_gl('POST', tr_gl_path(a['id'], '/notes'), {'body': a.get('text')})
+    return f"commented on #{tracker.tr_ref(a['id'])[1]}" if res else None
+
+
+def _comments(a, v):
+    return [tracker.tr_comment((c.get('author') or {}).get('username'), c.get('created_at'), c.get('body'), c.get('id'))
+            for c in _list(tr_gl('GET', tr_gl_path(a['id'], '/notes?sort=asc&per_page=100'))) if c and not c.get('system')]
+
+
+def _create(a, v):
+    r = tracker.tr_repo_of(a.get('list'))
+    b = {'title': a.get('name'), 'description': tracker.tr_part_of(a) + _s(a.get('description'))}
+    if a.get('priority'):
+        b['labels'] = f"priority:{tracker.tr_prio(a['priority'])}"
+    if a.get('assignee'):
+        u = (_list(tr_gl('GET', f"users?username={urllib.parse.quote(_s(a['assignee']), safe='')}")) or [None])[0]
+        if isinstance(u, dict) and u.get('id'):
+            b['assignee_ids'] = [u['id']]
+    t = tr_gl('POST', f'projects/{urllib.parse.quote(r, safe="")}/issues', b) or {}
+    if t.get('iid'):
+        iid = t['iid']
+    elif tracker.DRY:
+        iid = '<new>'
+    else:
+        return None
+    if a.get('parent'):
+        p = tr_gl_path(f"{r}#{re.sub(r'^.*#', '', _s(a['parent']))}")
+        tr_gl('PUT', p, {'description': _s((tr_gl('GET', p) or {}).get('description')).rstrip() + f'\n- [ ] #{iid}'})
+    return {'id': str(iid), 'url': t.get('web_url') or tracker.url(f'{r}#{iid}')}
+
+
+def _move(a, v):
+    """move (K54): list = the issue move API to that project; parent = a task-list line on the parent (as create); top: refused."""
+    r, n = tracker.tr_ref(a['id'])
+    if a.get('top'):
+        raise RuntimeError(f"tracker (gitlab) move: a subtask is a task-list line on its parent: remove '- [ ] #{n}' there by hand")
+    if a.get('list') and a.get('parent'):
+        raise RuntimeError('tracker (gitlab) move: -List and -Parent in two calls (the move gives a new number)')
+    if a.get('list'):
+        pid0 = (tr_gl('GET', f'projects/{urllib.parse.quote(tracker.tr_repo_of(a["list"]), safe="")}') or {}).get('id')
+        t = tr_gl('POST', tr_gl_path(a['id'], '/move'), {'to_project_id': pid0}) or {}
+        new = f" as #{t['iid']}" if t.get('iid') else ''
+        return f"moved #{n} to {a['list']}{new}"
+    m = re.match(r'^(?P<r>[^#]+)#\d+$', _s(a.get('parent')))
+    pr = m['r'] if m else r   # a parent in another project: its project
+    ref = f'#{n}' if pr == r else f'{r}#{n}'
+    p = tr_gl_path(f"{pr}#{re.sub(r'^.*#', '', _s(a.get('parent')))}")
+    b = _s((tr_gl('GET', p) or {}).get('description')).rstrip()
+    if not re.search(rf'(?m)^- \[[ x]\] {re.escape(ref)}\b', b):
+        tr_gl('PUT', p, {'description': b + f'\n- [ ] {ref}'})
+    return f"moved #{n} under {a.get('parent')}"
+
+
+def _image(a, v):
+    """An inline upload (/uploads/<secret>/<file>): the project uploads API with the CLI's token, sent only to the GitLab host;
+    else a plain GET (task-items Get-TrackerImageFile)."""
+    if tracker.DRY:
+        print(f"DRYRUN: GET {a.get('url')}")
+        return {'why': 'dry run'}
+    get = _need('tracker_image_file')
+    m = re.search(r'(?:^|/)uploads/(?P<s>[0-9a-f]{32})/(?P<f>[^/?#]+)', _s(a.get('url')))
+    if not m:
+        return get(a.get('url'), a.get('file'))
+    up = f"{m['s']}/{m['f']}"
+    gl_env()
+    eh = os.environ.get('GITLAB_HOST')
+    gh = urllib.parse.urlsplit(eh if '://' in eh else f'https://{eh}').netloc if eh else 'gitlab.com'   # netloc keeps a self-hosted port
+    from ..net import net_timeout
+    from ..proc import run_exe
+    tk = os.environ.get('GITLAB_TOKEN') or run_exe('glab', ['config', 'get', 'token', '--host', gh], timeout=net_timeout()).out.strip()   # never printed
+    url = f"https://{gh}/api/v4/projects/{urllib.parse.quote(tracker.tr_ref(a['id'])[0], safe='')}/uploads/{up}"
+    return get(url, a.get('file'), {'Authorization': f'Bearer {tk}'} if tk else {}, f'^{re.escape(gh)}$')
+
+
+def _list_issues(a, v):
+    q = 'state=closed' if tracker.tr_is_closed(a.get('status')) else f"state=opened&labels={urllib.parse.quote(_lp() + _s(a.get('status')), safe='')}"
+    rows = _list(tr_gl('GET', f'projects/{urllib.parse.quote(tracker.tr_repo_of(a.get("list")), safe="")}/issues?{q}&per_page=100'))
+    return [tracker.tr_row(str(x['iid']), _s(x.get('title')), a.get('status'), [tracker.tr_who(u.get('id'), u.get('username')) for u in x.get('assignees') or []])
+            for x in rows if x and x.get('iid')]
+
+
+def _deps(a, v):
+    """waits on = an is_blocked_by issue link (GitLab Premium; refused on Free -> the description line)."""
+    r, n = tracker.tr_ref(a['id'])
+    have = [str(x.get('iid')) for x in _list(tr_gl('GET', tr_gl_path(a['id'], '/links'))) if x and _s(x.get('link_type')) == 'is_blocked_by']
+    for on in [re.sub(r'^.*#', '', _s(x)) for x in _list(a.get('on'))]:
+        if on and on not in have:
+            tr_gl('POST', tr_gl_path(a['id'], '/links'), {'target_project_id': r, 'target_issue_iid': on, 'link_type': 'is_blocked_by'})
+            have.append(on)
+    return have
+
+
+def _owner(a, v):
+    u = tr_gl('GET', 'user') or {}
+    return [_s(u.get('username')), str(u.get('id'))] if a.get('all') else _s(u.get('username'))
+
+
+def _tag_prune(a, v):
+    """tag-prune (task-items Invoke-KitTagPrune): the project's labels with counts, each re-read live (issues any state + open MRs)."""
+    r = tracker.tracker_repo()
+    if not r:
+        raise RuntimeError('tracker (gitlab) tags prune: set tracker.repo')
+    p = f'projects/{urllib.parse.quote(r, safe="")}/labels'
+    have = []
+    for pg in range(1, 51):
+        pl = [x for x in _list(tr_gl('GET', f'{p}?per_page=100&page={pg}')) if x]
+        have += [_s(x.get('name')) for x in pl if x.get('name')]
+        if len(pl) < 100:
+            break
+
+    def count(t):
+        l = tr_gl('GET', f'{p}/{urllib.parse.quote(t, safe="")}?with_counts=true') or {}
+        if l.get('open_issues_count') is not None:
+            return int(l['open_issues_count']) + int(l.get('closed_issues_count') or 0) + int(l.get('open_merge_requests_count') or 0)
+        return None
+    return _need('tag_prune_rows')(r, have, _list(a.get('names')), count, lambda t: tr_gl('DELETE', f'{p}/{urllib.parse.quote(t, safe="")}'), _lp())
+
+
+adapters.register('tracker', 'gitlab', {
+    'url': lambda a, v: (lambda rn: f'https://{host.git_host()}/{rn[0]}/-/issues/{rn[1]}')(tracker.tr_ref(a['id'])),
+    'view': _view,
+    'status': _tr_status,
+    'statuses': lambda a, v: _need('label_live')([x.get('name') for x in _list(tr_gl('GET', f'projects/{urllib.parse.quote(_s(a.get("scope")), safe="")}/labels?per_page=100')) if x]),
+    'comment': _comment,
+    # GitLab's checklist is a task list in the issue description
+    'checklist': lambda a, v: _need('set_desc_checklist')(a.get('id'), a.get('name'), a.get('items'), keep_done=bool(a.get('keepDone'))),
+    'comments': _comments,
+    'comment-edit': lambda a, v: (tr_gl('PUT', tr_gl_path(a['id'], f"/notes/{a.get('comment')}"), {'body': a.get('text')}), f"edited comment {a.get('comment')}")[1],
+    'comment-delete': lambda a, v: (tr_gl('DELETE', tr_gl_path(a['id'], f"/notes/{a.get('comment')}")), f"deleted comment {a.get('comment')}")[1],
+    'create': _create,
+    'describe': lambda a, v: (tr_gl('PUT', tr_gl_path(a['id']), {'description': a.get('text')}), f"described #{tracker.tr_ref(a['id'])[1]}")[1],
+    'rename': lambda a, v: (tr_gl('PUT', tr_gl_path(a['id']), {'title': a.get('name')}), f"renamed #{tracker.tr_ref(a['id'])[1]}")[1],
+    'move': _move,
+    'attach': lambda a, v: tracker.tr_attach_text(a),
+    'image': _image,
+    'list': _list_issues,
+    'dependencies': _deps,
+    'labels': lambda a, v: tr_gl('PUT', tr_gl_path(a['id']), {'add_labels': ','.join(_s(x) for x in _list(a.get('add'))), 'remove_labels': ','.join(_s(x) for x in _list(a.get('remove')))}) and None,
+    'owner': _owner,
+    'tag-prune': _tag_prune,
+})

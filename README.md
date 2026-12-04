@@ -16,14 +16,14 @@ charge of deploys.
 2. Clone the kit as the `.claude` folder of your workspace and run setup (git hooks, folders, empty local config files):
    ```bash
    git clone https://github.com/prskid1000/claude-crew <workspace>/.claude
-   python -X utf8 <workspace>/.claude/skills/bossy/bossy.py setup -WriteLocal
+   python -X utf8 <workspace>/.claude/kitlib/bossy/bossy.py setup -WriteLocal
    ```
 3. Fill in `skills/crafty/kit.local.json` (repos, git host, tracker) and `skills/pokey/targets.local.json` (test logins: the
-   only place for passwords); `npm install` in `skills/pokey`.
+   only place for passwords); `npm install` in `kitlib/pokey`.
 4. `bossy.py setup -Check` lists what is missing and how to fix it. New machine, teammate or org layer: [SETUP.md](SETUP.md).
 5. Open Claude Code in the workspace and ask, e.g. "fix task 123" or "test the deployed tasks".
 
-Settings layers (later wins): kit `skills/crafty/kit.example.json` < org `<kit>/org` < personal `kit.personal.local.json` <
+Settings layers (later wins): kit `kitlib/crafty/kit.example.json` < org `<kit>/org` < personal `kit.personal.local.json` <
 machine `kit.local.json`; `kitbag.py settings explain <key>` shows the winner, `kitbag.py settings set <key> <value>` or the dashboard
 changes one. Every script prints its usage with no arguments.
 
@@ -34,10 +34,10 @@ changes one. Every script prints its usage with no arguments.
 | `ROUTER.md` | the coordinator's routing table and its own rules |
 | `agents/*.md` | one file per crew agent |
 | `skills/<skill>/` | a skill: `SKILL.md`, its scripts (`<skill>.py`, `lib/`, `adapters/`) and reference docs |
-| `skills/_kit/` | the shared Python library (config, paths, logs, leases, adapters) |
+| `kitlib/_kit/` | the shared Python library (config, paths, logs, leases, adapters) |
 | `workflows/*.js` | `/buildy`, `/testy`, `/tidy` |
 | `settings.json`, `.githooks/` | Claude Code hooks; git hooks |
-| `tests/` | the kit's own tests (`tests/kit_tests.py`) |
+| `tests/` | the kit's own tests (`kitlib/tests/kit_tests.py`) |
 | `LESSONS.md`, `SETUP.md` | learned lessons; machine and org setup |
 | `.runtime/`, `.state/` | disposable output; durable local state (both git-ignored) |
 
@@ -87,8 +87,8 @@ friction (`kitty`), a new repo or stack, a recorded deploy (`watchy` windows).
 
 ## Contributing
 - Change the kit through `kitty`, or by hand in a kit worktree (`crafty.py wt new -Repo <kit> -Branch kit/<name> -Target main`), never in
-  the live clone runs execute. Rules, part shapes and lint codes: `skills/bossy/kit-admin.md`.
-- Before a push: `python -X utf8 skills/bossy/kitbag.py lint` = 0, `tests/kit_tests.py` (the areas the change touches),
+  the live clone runs execute. Rules, part shapes and lint codes: `skills/kitty/references/kit-admin.md`.
+- Before a push: `python -X utf8 kitlib/bossy/kitbag.py lint` = 0, `kitlib/tests/kit_tests.py` (the areas the change touches),
   a `revy` review; Conventional Commits; `main` takes fast-forward pushes only.
 - Keep it generic: no org, product, host or person names (pre-push blocks `orgTerms`); org values go to the org layer.
 - Update an install with `git pull` when nothing runs. The kit sends no telemetry. License: MIT.

@@ -1,0 +1,5130 @@
+{
+ "bug-brief": {
+  "kind": "bug-brief",
+  "doc": "One bug to fix (templates.md Bug-fix brief): the checks, evidence, repos, ownership; added to the wave brief. Writer: bossy.py bugbrief (lib/bugbrief.py ConvertTo-KitBugBriefData).",
+  "title": "Bug-fix brief: {{name}}",
+  "fields": {
+   "name": {
+    "type": "string",
+    "required": true
+   },
+   "kit": {
+    "type": "string"
+   },
+   "url": {
+    "type": "string"
+   },
+   "task": {
+    "type": "string"
+   },
+   "ids": {
+    "type": "string"
+   },
+   "runDir": {
+    "type": "string"
+   },
+   "guide": {
+    "type": "string"
+   },
+   "origMrs": {
+    "type": "list"
+   },
+   "checks": {
+    "type": "list",
+    "of": {
+     "id": {
+      "type": "string"
+     },
+     "screen": {
+      "type": "string"
+     },
+     "saw": {
+      "type": "text"
+     }
+    }
+   },
+   "notHere": {
+    "type": "list",
+    "of": {
+     "id": {
+      "type": "string"
+     },
+     "why": {
+      "type": "text"
+     }
+    }
+   },
+   "hints": {
+    "type": "list"
+   },
+   "repos": {
+    "type": "list",
+    "of": {
+     "repo": {
+      "type": "string"
+     },
+     "checkout": {
+      "type": "string"
+     },
+     "line": {
+      "type": "text"
+     },
+     "deps": {
+      "type": "text"
+     }
+    }
+   },
+   "agent": {
+    "type": "string"
+   },
+   "own": {
+    "type": "object"
+   },
+   "mig": {
+    "type": "bool"
+   },
+   "range": {
+    "type": "string"
+   },
+   "branch": {
+    "type": "string"
+   },
+   "slug": {
+    "type": "string"
+   },
+   "runName": {
+    "type": "string"
+   },
+   "app": {
+    "type": "bool"
+   }
+  },
+  "blocks": [
+   {
+    "id": "follow",
+    "type": "text",
+    "gate": true,
+    "text": "Follow `{{kit}}/skills/crafty/references/templates.md` \"Bug-fix brief\", `{{kit}}/skills/crafty/SKILL.md` and `{{kit}}/skills/envy/SKILL.md` \"Debug locally\".\nThis brief wins where they differ."
+   },
+   {
+    "id": "task",
+    "type": "text",
+    "gate": true,
+    "text": "Task: {{url}} — checks {{ids}} to fix. **Reproduce each check on the local env FIRST** (template steps 1-4)."
+   },
+   {
+    "id": "evidence",
+    "type": "text",
+    "needs": "runDir",
+    "glue": "\n",
+    "text": "Evidence + exported guide: `{{runDir}}/` and `{{guide}}`."
+   },
+   {
+    "id": "noEvidence",
+    "type": "text",
+    "needs": "!runDir",
+    "glue": "\n",
+    "text": "Evidence: the results doc linked in the task."
+   },
+   {
+    "id": "orig",
+    "type": "text",
+    "needs": "origMrs",
+    "glue": "\n",
+    "text": "Original ask's MRs: {{join:origMrs:, }}."
+   },
+   {
+    "id": "noOrig",
+    "type": "text",
+    "needs": "!origMrs",
+    "glue": "\n",
+    "text": ""
+   },
+   {
+    "id": "failed",
+    "type": "list",
+    "title": "Failed checks",
+    "source": "checks",
+    "item": "**{{id}}** — {{screen}}: {{saw}}"
+   },
+   {
+    "id": "notHere",
+    "type": "list",
+    "title": "Not yours (coordinator)",
+    "source": "notHere",
+    "item": "**{{id}}** — {{why}}"
+   },
+   {
+    "id": "hints",
+    "type": "list",
+    "title": "Coordinator notes",
+    "source": "hints",
+    "item": "{{value}}"
+   },
+   {
+    "id": "scope",
+    "type": "text",
+    "gate": true,
+    "text": "Fix every check above (root cause + test) or prove it stale/expected with evidence. Fix only these checks. A check you cannot\nfix here (another area or repo) needs a follow-up tracker task (cause, proposed fix) linked in a comment on {{task}} before your MR is done.\nProduct calls: the reference behaviour or a recorded decision, named. Additive only: users the fix does not target see no change\n(crash/500/data-loss fixes may apply to everyone: list them under \"Kept for everyone\")."
+   },
+   {
+    "id": "repos",
+    "type": "table",
+    "title": "Repos",
+    "source": "repos",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "Repo",
+      "text": "{{repo}}"
+     },
+     {
+      "label": "Main checkout",
+      "text": "`{{checkout}}`"
+     },
+     {
+      "label": "Target",
+      "text": "{{line}}"
+     },
+     {
+      "label": "Link deps from",
+      "text": "{{deps}}"
+     }
+    ]
+   },
+   {
+    "id": "own",
+    "type": "table",
+    "title": "Ownership",
+    "needs": "!mig",
+    "source": "own",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "Agent",
+      "text": "{{agent}}"
+     },
+     {
+      "label": "Bug task",
+      "text": "{{task}}"
+     },
+     {
+      "label": "Items",
+      "text": "{{ids}}"
+     }
+    ]
+   },
+   {
+    "id": "ownMig",
+    "type": "table",
+    "title": "Ownership",
+    "needs": "mig",
+    "source": "own",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "Agent",
+      "text": "{{agent}}"
+     },
+     {
+      "label": "Bug task",
+      "text": "{{task}}"
+     },
+     {
+      "label": "Items",
+      "text": "{{ids}}"
+     },
+     {
+      "label": "Migration range",
+      "text": "{{range|ask the coordinator if you need one}}"
+     }
+    ]
+   },
+   {
+    "id": "tail",
+    "type": "text",
+    "gate": true,
+    "text": "Branches `{{branch}}`; worktree prefix `{{slug}}`; board run `{{runName}}`. Tracker (`{{kit}}/kitlib/crafty/crafty.py tracker`):\nin progress → review (bossy.py track sets promoted when all merge). The workflow merges after review: do NOT merge yourself.\nRegister: `{{kit}}/kitlib/bossy/bossy.py track add -Task {{task}} -Discover`."
+   },
+   {
+    "id": "phones",
+    "type": "text",
+    "needs": "app",
+    "glue": "\n",
+    "text": "Phones (app bugs): the local-env APK (`phoney.py build -Local`, `phoney.py acquire -Agent {{agent}} -Apk local`); release it when done."
+   },
+   {
+    "id": "end",
+    "type": "text",
+    "needs": "!app",
+    "glue": "\n",
+    "text": ""
+   }
+  ],
+  "destinations": [
+   "file"
+  ]
+ },
+ "bug-section": {
+  "kind": "bug-section",
+  "doc": "One source's section of a [Bug] task (QA collector or per defect): the Source marker line (read back: class c), the head, one block per defect under its group, the duplicates line. Writer: _kit.tracker.add_ask_bug (pokey.py finalize, watchy via crafty.py tracker bug).",
+  "fields": {
+   "key": {
+    "type": "string",
+    "required": true
+   },
+   "head": {
+    "type": "list"
+   },
+   "dups": {
+    "type": "list"
+   },
+   "groups": {
+    "type": "list",
+    "of": {
+     "group": {
+      "type": "string"
+     },
+     "defects": {
+      "type": "list"
+     }
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "source",
+    "type": "text",
+    "gate": true,
+    "text": "Source: {{key}} [kit:bug:{{key}}]"
+   },
+   {
+    "id": "head",
+    "type": "each",
+    "source": "head",
+    "blocks": [
+     {
+      "id": "line",
+      "type": "text",
+      "text": "{{value}}"
+     }
+    ]
+   },
+   {
+    "id": "groups",
+    "type": "each",
+    "source": "groups",
+    "blocks": [
+     {
+      "id": "group",
+      "type": "text",
+      "source": "group",
+      "text": "## {{group}}"
+     },
+     {
+      "id": "defects",
+      "type": "each",
+      "source": "defects",
+      "blocks": [
+       {
+        "id": "defect",
+        "type": "text",
+        "text": "{{value}}"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "dups",
+    "type": "text",
+    "source": "dups",
+    "text": "**Duplicates** (already in this task, not added again): {{join:dups:; }}"
+   }
+  ],
+  "destinations": [
+   "tracker-description"
+  ]
+ },
+ "cases-ai": {
+  "kind": "cases-ai",
+  "doc": "The AI testing doc (Google Doc via devtools.py doc): setup, one row per case with its result and evidence, the matrix line, one row per round. Writer: devtools.py cases render ai.",
+  "title": "Testing doc (AI): {{head}}",
+  "end": "\n",
+  "fields": {
+   "head": {
+    "type": "string"
+   },
+   "setup": {
+    "type": "text"
+   },
+   "matrix": {
+    "type": "string"
+   },
+   "cases": {
+    "type": "list",
+    "of": {
+     "id": {
+      "type": "string"
+     },
+     "type": {
+      "type": "string"
+     },
+     "steps": {
+      "type": "text"
+     },
+     "expected": {
+      "type": "text"
+     },
+     "result": {
+      "type": "string"
+     },
+     "evidence": {
+      "type": "text"
+     }
+    }
+   },
+   "rounds": {
+    "type": "list",
+    "of": {
+     "round": {
+      "type": "scalar"
+     },
+     "date": {
+      "type": "string"
+     },
+     "cases": {
+      "type": "scalar"
+     },
+     "result": {
+      "type": "string"
+     },
+     "bugs": {
+      "type": "text"
+     },
+     "fix": {
+      "type": "string"
+     },
+     "retest": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "setup",
+    "type": "text",
+    "gate": true,
+    "text": "Setup and cleanup: {{setup|n/a — no setup}}."
+   },
+   {
+    "id": "cases-intro",
+    "type": "text",
+    "text": "Cases:"
+   },
+   {
+    "id": "cases",
+    "type": "table",
+    "source": "cases",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "#",
+      "source": "id"
+     },
+     {
+      "label": "Type",
+      "source": "type"
+     },
+     {
+      "label": "Steps / API call + payload",
+      "source": "steps"
+     },
+     {
+      "label": "Expected",
+      "source": "expected"
+     },
+     {
+      "label": "Result",
+      "source": "result"
+     },
+     {
+      "label": "Evidence",
+      "source": "evidence"
+     }
+    ]
+   },
+   {
+    "id": "matrix",
+    "type": "text",
+    "text": "Matrix: {{matrix|n/a — no qa.matrix variant}}"
+   },
+   {
+    "id": "rounds-intro",
+    "type": "text",
+    "text": "Rounds (one per round, appended):"
+   },
+   {
+    "id": "rounds",
+    "type": "table",
+    "source": "rounds",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "Round",
+      "source": "round"
+     },
+     {
+      "label": "Date",
+      "source": "date"
+     },
+     {
+      "label": "Cases run",
+      "source": "cases"
+     },
+     {
+      "label": "Result",
+      "source": "result"
+     },
+     {
+      "label": "Bugs found",
+      "source": "bugs"
+     },
+     {
+      "label": "Fix commit",
+      "source": "fix"
+     },
+     {
+      "label": "Retest",
+      "source": "retest"
+     }
+    ]
+   }
+  ],
+  "destinations": [
+   "gdoc",
+   "file"
+  ]
+ },
+ "cases-goals": {
+  "kind": "cases-goals",
+  "doc": "The testing-goals doc (local file, templates.md Test cases): goals per human check and quality, the automated plan, data, repro, rounds. Writer: devtools.py cases render goals (from the cases spec).",
+  "title": "Testing goals: {{head}}",
+  "end": "\n",
+  "fields": {
+   "head": {
+    "type": "string"
+   },
+   "change": {
+    "type": "text"
+   },
+   "repos": {
+    "type": "string"
+   },
+   "env": {
+    "type": "string"
+   },
+   "services": {
+    "type": "string"
+   },
+   "goals": {
+    "type": "list",
+    "of": {
+     "id": {
+      "type": "string"
+     },
+     "goal": {
+      "type": "text"
+     },
+     "how": {
+      "type": "text"
+     },
+     "rule": {
+      "type": "text"
+     },
+     "result": {
+      "type": "string"
+     }
+    }
+   },
+   "plan": {
+    "type": "list"
+   },
+   "data": {
+    "type": "text"
+   },
+   "repro": {
+    "type": "text"
+   },
+   "strategy": {
+    "type": "object"
+   },
+   "rounds": {
+    "type": "list",
+    "of": {
+     "round": {
+      "type": "scalar"
+     },
+     "bugs": {
+      "type": "text"
+     },
+     "fix": {
+      "type": "text"
+     }
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "intro",
+    "type": "text",
+    "gate": true,
+    "text": "Change: {{change}}. Repos/MRs: {{repos}}. Local env: {{env}}, services {{services}}."
+   },
+   {
+    "id": "goals-head",
+    "type": "heading",
+    "title": "Goals (what must be true)"
+   },
+   {
+    "id": "goals-intro",
+    "type": "text",
+    "text": "Before merge (each human check; Q = a stated quality, measured):"
+   },
+   {
+    "id": "goals",
+    "type": "table",
+    "source": "goals",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "#",
+      "source": "id"
+     },
+     {
+      "label": "Goal",
+      "source": "goal"
+     },
+     {
+      "label": "How checked",
+      "source": "how"
+     },
+     {
+      "label": "Pass rule",
+      "source": "rule"
+     },
+     {
+      "label": "Result",
+      "source": "result"
+     }
+    ]
+   },
+   {
+    "id": "strategy",
+    "type": "table",
+    "title": "Test strategy: {{strategy.strategy}}",
+    "headGap": "\n",
+    "source": "strategy.checks",
+    "columns": [
+     {
+      "label": "Check",
+      "source": "id"
+     },
+     {
+      "label": "Type",
+      "source": "type"
+     },
+     {
+      "label": "Covers",
+      "source": "covers"
+     },
+     {
+      "label": "Target",
+      "source": "target"
+     },
+     {
+      "label": "Why",
+      "source": "why"
+     }
+    ]
+   },
+   {
+    "id": "skipped",
+    "type": "list",
+    "source": "strategy.skipped",
+    "head": "Not tested by rule:",
+    "item": "{{what}}: {{why}}"
+   },
+   {
+    "id": "plan",
+    "type": "each",
+    "title": "Test plan (automated)",
+    "headGap": "\n",
+    "always": true,
+    "source": "plan",
+    "empty": "n/a — no automated test planned",
+    "blocks": [
+     {
+      "id": "line",
+      "type": "text",
+      "text": "- {{value}}"
+     }
+    ]
+   },
+   {
+    "id": "data",
+    "type": "text",
+    "title": "Data needed",
+    "headGap": "\n",
+    "always": true,
+    "source": "data",
+    "empty": "n/a — no test data needed",
+    "text": "{{data}}"
+   },
+   {
+    "id": "repro",
+    "type": "text",
+    "title": "Reproduction (bugs)",
+    "headGap": "\n",
+    "always": true,
+    "source": "repro",
+    "empty": "n/a — not a bug",
+    "text": "{{repro}}"
+   },
+   {
+    "id": "rounds",
+    "type": "table",
+    "title": "Rounds",
+    "headGap": "\n",
+    "source": "rounds",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "Round",
+      "source": "round"
+     },
+     {
+      "label": "What failed",
+      "source": "bugs"
+     },
+     {
+      "label": "Fix",
+      "source": "fix"
+     }
+    ]
+   }
+  ],
+  "destinations": [
+   "file"
+  ],
+  "input": {
+   "via": "devtools.py cases add <task> {file} (merged by id; renders goals, ai and human docs)",
+   "fields": {
+    "title": {
+     "type": "string"
+    },
+    "change": {
+     "doc": "one line, user terms",
+     "type": "text",
+     "max": 30
+    },
+    "repos": {
+     "type": "any"
+    },
+    "env": {
+     "type": "string"
+    },
+    "services": {
+     "type": "string"
+    },
+    "setup": {
+     "doc": "data via the API, prefixed; cleanup",
+     "type": "text"
+    },
+    "data": {
+     "type": "text"
+    },
+    "repro": {
+     "doc": "bugs: steps, logs, DB state",
+     "type": "text"
+    },
+    "plan": {
+     "doc": "{unit, regression, api, ui, run}",
+     "type": "object"
+    },
+    "matrix": {
+     "type": "string"
+    },
+    "impact": {
+     "doc": "{logic (what changes, why: log / blame, tests), callers [symbol <- consumers], renders [{item, result}], path UI -> API -> DB}",
+     "type": "object"
+    },
+    "checks": {
+     "doc": "steps: 1. click / type 2. ...; expected: exact text on screen; noUi: a job, where its effect shows",
+     "type": "list",
+     "of": {
+      "id": {
+       "type": "string",
+       "required": true
+      },
+      "channel": {
+       "type": "enum",
+       "enum": [
+        "ui",
+        "api",
+        "job",
+        "ai"
+       ]
+      },
+      "mobile": {
+       "type": "bool"
+      },
+      "area": {
+       "type": "string"
+      },
+      "steps": {
+       "type": "text"
+      },
+      "expected": {
+       "type": "text",
+       "required": true
+      },
+      "noUi": {
+       "type": "text"
+      },
+      "guard": {
+       "type": "text"
+      },
+      "preverify": {
+       "type": "string"
+      },
+      "waiver": {
+       "type": "string"
+      }
+     }
+    },
+    "qualities": {
+     "type": "list",
+     "of": {
+      "id": {
+       "type": "string"
+      },
+      "goal": {
+       "type": "text"
+      },
+      "how": {
+       "type": "text"
+      },
+      "rule": {
+       "type": "text"
+      }
+     }
+    },
+    "unchanged": {
+     "type": "list",
+     "of": {
+      "id": {
+       "type": "string"
+      },
+      "goal": {
+       "type": "text"
+      }
+     }
+    },
+    "cases": {
+     "doc": "steps: API call + payload / screen, selector",
+     "type": "list",
+     "of": {
+      "id": {
+       "type": "string",
+       "required": true
+      },
+      "type": {
+       "type": "enum",
+       "enum": [
+        "positive",
+        "negative",
+        "edge",
+        "regression",
+        "repro"
+       ]
+      },
+      "check": {
+       "type": "string"
+      },
+      "steps": {
+       "type": "text"
+      },
+      "expected": {
+       "type": "text"
+      },
+      "result": {
+       "type": "string"
+      },
+      "evidence": {
+       "type": "list"
+      },
+      "viewport": {
+       "type": "string"
+      },
+      "hit": {
+       "type": "string"
+      },
+      "missing": {
+       "doc": "an optional value left out, its fallback proven (testing.missingValueCase)",
+       "type": "bool"
+      }
+     }
+    },
+    "missingValue": {
+     "doc": "\"n/a: <why>\" when the change reads no optional value (testing.missingValueCase)",
+     "type": "text"
+    },
+    "switches": {
+     "type": "list",
+     "of": {
+      "setting": {
+       "type": "string"
+      },
+      "where": {
+       "type": "string"
+      },
+      "value": {
+       "type": "string"
+      }
+     }
+    },
+    "outOfScope": {
+     "type": "list",
+     "of": {
+      "item": {
+       "type": "string"
+      },
+      "why": {
+       "type": "text"
+      }
+     }
+    },
+    "tasks": {
+     "type": "string"
+    },
+    "environment": {
+     "type": "string"
+    },
+    "logins": {
+     "type": "string"
+    },
+    "testData": {
+     "type": "text"
+    },
+    "whatChanged": {
+     "type": "text",
+     "max": 80
+    }
+   }
+  }
+ },
+ "cases-human": {
+  "kind": "cases-human",
+  "doc": "The human testing doc / tester guide (Google Doc): header rows, what changed, feature switches, the checks per area (columns: qa human doc head), out of scope, the result rule. Writer: devtools.py cases render human.",
+  "title": "Testing: {{title}}",
+  "end": "\n",
+  "fields": {
+   "title": {
+    "type": "string"
+   },
+   "info": {
+    "type": "list",
+    "of": {
+     "k": {
+      "type": "string"
+     },
+     "v": {
+      "type": "text"
+     }
+    }
+   },
+   "changed": {
+    "type": "text"
+   },
+   "switches": {
+    "type": "list",
+    "of": {
+     "setting": {
+      "type": "string"
+     },
+     "where": {
+      "type": "string"
+     },
+     "value": {
+      "type": "string"
+     }
+    }
+   },
+   "uiOnly": {
+    "type": "bool"
+   },
+   "cols": {
+    "type": "list"
+   },
+   "areas": {
+    "type": "list",
+    "of": {
+     "name": {
+      "type": "string"
+     },
+     "rows": {
+      "type": "list"
+     }
+    }
+   },
+   "oos": {
+    "type": "list",
+    "of": {
+     "item": {
+      "type": "string"
+     },
+     "why": {
+      "type": "text"
+     }
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "info",
+    "type": "table",
+    "source": "info",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "",
+      "source": "k"
+     },
+     {
+      "label": "",
+      "source": "v"
+     }
+    ]
+   },
+   {
+    "id": "changed",
+    "type": "text",
+    "title": "What changed",
+    "headGap": "\n",
+    "text": "{{changed}}"
+   },
+   {
+    "id": "switches-head",
+    "type": "heading",
+    "title": "Before you start / Feature switches"
+   },
+   {
+    "id": "switches-intro",
+    "type": "text",
+    "needs": "switches",
+    "text": "Set these first, restore them after:"
+   },
+   {
+    "id": "switches",
+    "type": "table",
+    "source": "switches",
+    "columns": [
+     {
+      "label": "Setting",
+      "source": "setting"
+     },
+     {
+      "label": "Where",
+      "source": "where"
+     },
+     {
+      "label": "Value",
+      "source": "value"
+     }
+    ]
+   },
+   {
+    "id": "switches-none",
+    "type": "text",
+    "needs": "!switches",
+    "text": "n/a — no feature switch to set"
+   },
+   {
+    "id": "checks-head",
+    "type": "heading",
+    "title": "Checks"
+   },
+   {
+    "id": "checks-ui",
+    "type": "text",
+    "needs": "uiOnly",
+    "text": "Do each check in the app as a user would; a screenshot of what you see, every check; network or log JSON from that action only as extra evidence. \"No UI trigger\": check the visible effect it names."
+   },
+   {
+    "id": "checks-any",
+    "type": "text",
+    "needs": "!uiOnly",
+    "text": "Do each check as its steps say (UI or API); evidence for every check."
+   },
+   {
+    "id": "areas",
+    "type": "each",
+    "source": "areas",
+    "blocks": [
+     {
+      "id": "area",
+      "type": "text",
+      "text": "{{name}}:"
+     },
+     {
+      "id": "rows",
+      "type": "table",
+      "source": "rows",
+      "keepEmpty": true,
+      "columnsFrom": "cols"
+     }
+    ]
+   },
+   {
+    "id": "oos",
+    "type": "table",
+    "title": "Out of scope",
+    "headGap": "\n",
+    "always": true,
+    "source": "oos",
+    "empty": "n/a — nothing left out",
+    "columns": [
+     {
+      "label": "Item",
+      "source": "item"
+     },
+     {
+      "label": "Why",
+      "source": "why"
+     }
+    ]
+   },
+   {
+    "id": "result",
+    "type": "text",
+    "title": "Result (testers)",
+    "headGap": "\n",
+    "gate": true,
+    "text": "All checks pass -> close the task. A check of this change fails or could not be tested -> failedTesting with the check ids and why. A defect outside this change -> one [Bug] task under the original ask."
+   }
+  ],
+  "destinations": [
+   "gdoc"
+  ]
+ },
+ "commit": {
+  "kind": "commit",
+  "doc": "Commit message: the subject (a keyed task: naming; else this format, or the legacy commitFormat), a bullet per change, the spec ids, trailers after a blank line. Writer: devtools.py render commit (crafty.py wt commit).",
+  "end": "\n",
+  "fields": {
+   "subject": {
+    "type": "string"
+   },
+   "legacy": {
+    "type": "bool"
+   },
+   "type": {
+    "type": "string"
+   },
+   "scope": {
+    "type": "string"
+   },
+   "change": {
+    "type": "text",
+    "max": 15
+   },
+   "task": {
+    "type": "string"
+   },
+   "key": {
+    "type": "string"
+   },
+   "tag": {
+    "type": "string"
+   },
+   "body": {
+    "type": "list",
+    "of": {
+     "text": {
+      "type": "text"
+     },
+     "technical": {
+      "type": "string"
+     },
+     "spec": {
+      "type": "string"
+     }
+    }
+   },
+   "trailers": {
+    "type": "list"
+   }
+  },
+  "blocks": [
+   {
+    "id": "named",
+    "type": "text",
+    "needs": "subject || legacy",
+    "text": "{{subject}}"
+   },
+   {
+    "id": "subject",
+    "type": "text",
+    "needs": "!subject && !legacy",
+    "tidy": true,
+    "text": "{{type}}({{scope}}): {{change}}"
+   },
+   {
+    "id": "body",
+    "type": "list",
+    "source": "body",
+    "item": [
+     {
+      "when": "spec",
+      "text": "Spec: {{spec}}"
+     },
+     {
+      "when": "technical",
+      "text": "{{text}} (`{{technical}}`)"
+     },
+     {
+      "text": "{{text}}"
+     }
+    ]
+   },
+   {
+    "id": "trailers",
+    "type": "list",
+    "source": "trailers",
+    "bullet": "",
+    "item": "{{value}}"
+   }
+  ],
+  "destinations": [
+   "commit"
+  ]
+ },
+ "contracts": {
+  "kind": "contracts",
+  "doc": "A wave's contracts file (<brief>.contracts.md): fields / endpoints that cross areas, producer before consumers; rule changes appended during the wave (decide ask). Writer: devtools.py render wave-brief (wave_files).",
+  "title": "Contracts: {{name}}",
+  "join": "\n",
+  "end": "\n",
+  "fields": {
+   "name": {
+    "type": "string",
+    "required": true
+   },
+   "contracts": {
+    "type": "list"
+   }
+  },
+  "labels": {
+   "contracts": [
+    "Field / endpoint",
+    "Type",
+    "Producer",
+    "Consumers",
+    "Merge / deploy order",
+    "Backward-compatible"
+   ]
+  },
+  "blocks": [
+   {
+    "id": "contracts",
+    "type": "table",
+    "always": true,
+    "source": "contracts",
+    "empty": "n/a — nothing crosses areas",
+    "columnsFrom": "labels.contracts"
+   },
+   {
+    "id": "changes",
+    "type": "text",
+    "title": "Rule changes during the wave (newest last)",
+    "gate": true,
+    "text": "n/a — none yet (appended during the wave)"
+   }
+  ],
+  "destinations": [
+   "file"
+  ]
+ },
+ "decision-item": {
+  "kind": "decision-item",
+  "doc": "One item of a task's Decisions checklist (templates.md decisions). Writer: _kit.decisions.decision_items (decide publish, tracker create -Spec); the state and its words come from the decision record.",
+  "join": "",
+  "fields": {
+   "state": {
+    "type": "enum",
+    "enum": [
+     "open",
+     "answered",
+     "superseded",
+     "plan"
+    ],
+    "required": true
+   },
+   "id": {
+    "type": "string"
+   },
+   "question": {
+    "type": "text"
+   },
+   "answer": {
+    "type": "text"
+   },
+   "by": {
+    "type": "string"
+   },
+   "day": {
+    "type": "string"
+   },
+   "newer": {
+    "type": "string"
+   },
+   "link": {
+    "type": "string"
+   }
+  },
+  "blocks": [
+   {
+    "id": "open",
+    "type": "text",
+    "needs": "state == open",
+    "text": "{{id}} · {{question}} → open · asked {{day}}"
+   },
+   {
+    "id": "answered",
+    "type": "text",
+    "needs": "state == answered",
+    "text": "{{id}} · {{question}} → {{answer}} · {{by}} {{day}}"
+   },
+   {
+    "id": "superseded",
+    "type": "text",
+    "needs": "state == superseded",
+    "text": "{{id}} · {{question}} → superseded by {{newer}}"
+   },
+   {
+    "id": "plan",
+    "type": "text",
+    "needs": "state == plan",
+    "text": "plan · {{link}}"
+   }
+  ],
+  "destinations": [
+   "tracker-checklist"
+  ]
+ },
+ "decision-list": {
+  "kind": "decision-list",
+  "doc": "Decision records shown to the coordinator (doc-formats 35-36, display only; the stored record stays internal): style log = bossy.py decide list, fyi = decide list -Fyi (the owner's non-blocking questions). Writer: _kit.decisions.decision_list.",
+  "fields": {
+   "style": {
+    "type": "enum",
+    "enum": [
+     "log",
+     "fyi"
+    ],
+    "required": true
+   },
+   "decisions": {
+    "type": "list",
+    "of": {
+     "n": {
+      "type": "number"
+     },
+     "state": {
+      "type": "string"
+     },
+     "id": {
+      "type": "string"
+     },
+     "run": {
+      "type": "string"
+     },
+     "agent": {
+      "type": "string"
+     },
+     "item": {
+      "type": "string"
+     },
+     "task": {
+      "type": "string"
+     },
+     "question": {
+      "type": "text"
+     },
+     "recommend": {
+      "type": "string"
+     },
+     "answer": {
+      "type": "text"
+     },
+     "rationale": {
+      "type": "text"
+     },
+     "options": {
+      "type": "list"
+     }
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "none",
+    "type": "text",
+    "needs": "style == log && count(decisions) == 0",
+    "text": "no decisions"
+   },
+   {
+    "id": "log",
+    "type": "each",
+    "needs": "style == log",
+    "source": "decisions",
+    "sep": "\n",
+    "blocks": [
+     {
+      "id": "line",
+      "type": "text",
+      "text": "{{state}} {{id}} {{run}}/{{agent}} item {{item}}{{if:task: [Task: $]}}: {{question}} | options: "
+     },
+     {
+      "id": "options",
+      "type": "list",
+      "source": "options",
+      "glue": "",
+      "inline": " ; ",
+      "item": "{{key}}: {{label}}"
+     },
+     {
+      "id": "more",
+      "type": "text",
+      "glue": "",
+      "text": "{{if:recommend: | recommended: $}}{{if:answer: | answer: $}}{{if:rationale: | rationale: $}}"
+     }
+    ]
+   },
+   {
+    "id": "fyi",
+    "type": "each",
+    "needs": "style == fyi",
+    "source": "decisions",
+    "sep": "\n",
+    "blocks": [
+     {
+      "id": "line",
+      "type": "text",
+      "text": "{{n}}. {{question}} (`{{id}}`): "
+     },
+     {
+      "id": "options",
+      "type": "list",
+      "source": "options",
+      "glue": "",
+      "inline": " · ",
+      "item": "{{key}} {{label}}{{if:recommended: (recommended)}}"
+     }
+    ]
+   }
+  ],
+  "destinations": [
+   "stdout"
+  ]
+ },
+ "decision-request": {
+  "kind": "decision-request",
+  "doc": "A decision the owner makes (templates.md decision-request): contracts-file note and the fallback with no question tool. Writer: _kit.decisions.decision_text (decide ask, decide list -Ask); cells arrive escaped (Get-KitMdCell).",
+  "join": "\n",
+  "fields": {
+   "id": {
+    "type": "string",
+    "required": true
+   },
+   "agent": {
+    "type": "string"
+   },
+   "item": {
+    "type": "string"
+   },
+   "task": {
+    "type": "string"
+   },
+   "mrs": {
+    "type": "list"
+   },
+   "question": {
+    "type": "text"
+   },
+   "fyi": {
+    "type": "bool"
+   },
+   "recommend": {
+    "type": "string"
+   },
+   "options": {
+    "type": "list",
+    "of": {
+     "key": {
+      "type": "string"
+     },
+     "label": {
+      "type": "text"
+     },
+     "tradeoff": {
+      "type": "text"
+     }
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "head",
+    "type": "text",
+    "gate": true,
+    "text": "## DECISION NEEDED {{id}} ({{agent}}, item {{item}})"
+   },
+   {
+    "id": "task",
+    "type": "text",
+    "needs": "task",
+    "glue": "",
+    "text": " [Task: {{task}}]"
+   },
+   {
+    "id": "mrs",
+    "type": "text",
+    "needs": "mrs",
+    "glue": "",
+    "text": " [MRs: {{join:mrs:, }}]"
+   },
+   {
+    "id": "question",
+    "type": "text",
+    "gate": true,
+    "text": "**Question:** {{question}}"
+   },
+   {
+    "id": "fyi",
+    "type": "text",
+    "needs": "fyi",
+    "text": "**Blocking:** no (FYI): the item goes on"
+   },
+   {
+    "id": "blocking",
+    "type": "text",
+    "needs": "!fyi",
+    "text": "**Blocking:** yes: item {{item}} waits"
+   },
+   {
+    "id": "options",
+    "type": "table",
+    "glue": "\n\n",
+    "source": "options",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "Option",
+      "text": "{{key}}"
+     },
+     {
+      "label": "Choice",
+      "text": "{{label}}"
+     },
+     {
+      "label": "Trade-off",
+      "text": "{{tradeoff}}"
+     }
+    ]
+   },
+   {
+    "id": "recommended",
+    "type": "text",
+    "gate": true,
+    "glue": "\n\n",
+    "text": "**Recommended:** {{recommend|none}}\n**Answer:** pending (the coordinator appends it below)"
+   }
+  ],
+  "destinations": [
+   "file",
+   "chat"
+  ]
+ },
+ "delivery": {
+  "kind": "delivery",
+  "doc": "A parent's delivery status (description section between kit:delivery markers): the summary line, then one table per repo. Writer: bossy.py track rollup (lib/task_rollup.py ConvertTo-KitDeliveryData).",
+  "fields": {
+   "merged": {
+    "type": "number"
+   },
+   "total": {
+    "type": "number"
+   },
+   "inTest": {
+    "type": "number"
+   },
+   "closed": {
+    "type": "number"
+   },
+   "envs": {
+    "type": "list"
+   },
+   "next": {
+    "type": "string"
+   },
+   "note": {
+    "type": "text"
+   },
+   "unit": {
+    "type": "string"
+   },
+   "groups": {
+    "type": "list",
+    "of": {
+     "label": {
+      "type": "string"
+     },
+     "rows": {
+      "type": "list"
+     }
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "summary",
+    "type": "text",
+    "gate": true,
+    "text": "**Delivery status**: {{merged}} of {{total}} merged · deployed: {{envs|none}} · {{inTest}} in test · {{closed}} closed · next: {{next}}"
+   },
+   {
+    "id": "note",
+    "type": "text",
+    "source": "note",
+    "glue": "",
+    "text": " · {{note}}"
+   },
+   {
+    "id": "repos",
+    "type": "each",
+    "source": "groups",
+    "blocks": [
+     {
+      "id": "repo",
+      "type": "text",
+      "text": "**{{label}}**"
+     },
+     {
+      "id": "rows",
+      "type": "table",
+      "source": "rows",
+      "columns": [
+       {
+        "label": "{{unit}}",
+        "text": "{{name}}"
+       },
+       {
+        "label": "Status",
+        "text": "{{status}}"
+       },
+       {
+        "label": "MRs",
+        "text": "{{mrs}}"
+       },
+       {
+        "label": "Items",
+        "text": "{{items}}"
+       },
+       {
+        "label": "Severity",
+        "text": "{{sev}}"
+       },
+       {
+        "label": "Item ids",
+        "text": "{{ids}}"
+       }
+      ]
+     }
+    ]
+   }
+  ],
+  "destinations": [
+   "tracker-description"
+  ]
+ },
+ "deploy-plan": {
+  "kind": "deploy-plan",
+  "doc": "bossy.py deploy plan (chat): per test env its status, the reason, the last deploy and the batch MRs (files, OUT-OF-AREA). Writer: lib/deploys.py Invoke-Deploy plan (values arrive as text).",
+  "join": "\n",
+  "fields": {
+   "plan": {
+    "type": "list",
+    "of": {
+     "target": {
+      "type": "string"
+     },
+     "status": {
+      "type": "enum",
+      "enum": [
+       "READY",
+       "ASK",
+       "WAIT",
+       "UNKNOWN",
+       "DEPLOYING",
+       "NOTHING"
+      ]
+     },
+     "nextAt": {
+      "type": "string"
+     },
+     "windowHours": {
+      "type": "string"
+     },
+     "why": {
+      "type": "text"
+     },
+     "lastAt": {
+      "type": "string"
+     },
+     "lastSource": {
+      "type": "string"
+     },
+     "mrs": {
+      "type": "list"
+     }
+    }
+   },
+   "hostErr": {
+    "type": "text"
+   }
+  },
+  "blocks": [
+   {
+    "id": "plan",
+    "type": "each",
+    "source": "plan",
+    "join": "\n",
+    "sep": "\n",
+    "blocks": [
+     {
+      "id": "head",
+      "type": "text",
+      "text": "DEPLOY {{target}}: {{status}}"
+     },
+     {
+      "id": "wait",
+      "type": "text",
+      "needs": "status == WAIT",
+      "glue": "",
+      "text": " until {{nextAt}} (one deploy per {{windowHours}} h)"
+     },
+     {
+      "id": "ask",
+      "type": "text",
+      "needs": "status == ASK",
+      "glue": "",
+      "text": ": ask the owner ONCE with this batch"
+     },
+     {
+      "id": "ready",
+      "type": "text",
+      "needs": "status == READY",
+      "glue": "",
+      "text": ": waits for a person's 'deploy {{target}}' (deploy.trigger owner: nobody asks)"
+     },
+     {
+      "id": "unknown",
+      "type": "text",
+      "needs": "status == UNKNOWN",
+      "glue": "",
+      "text": ": the deploy check failed: {{why}} (plan again)"
+     },
+     {
+      "id": "deploying",
+      "type": "text",
+      "needs": "status == DEPLOYING",
+      "glue": "",
+      "text": ": a deploy pipeline runs now (wait, then plan again)"
+     },
+     {
+      "id": "last",
+      "type": "text",
+      "needs": "lastAt",
+      "glue": "",
+      "text": " | last {{lastAt}} ({{lastSource}})"
+     },
+     {
+      "id": "noLast",
+      "type": "text",
+      "needs": "!lastAt",
+      "glue": "",
+      "text": " | last unknown"
+     },
+     {
+      "id": "mrs",
+      "type": "each",
+      "source": "mrs",
+      "join": "\n",
+      "sep": "\n",
+      "blocks": [
+       {
+        "id": "mr",
+        "type": "text",
+        "text": "  - {{mr}}"
+       },
+       {
+        "id": "task",
+        "type": "text",
+        "needs": "task",
+        "glue": "",
+        "text": " task {{task}}"
+       },
+       {
+        "id": "ms",
+        "type": "text",
+        "needs": "ms",
+        "glue": "",
+        "text": " {{ms}},"
+       },
+       {
+        "id": "state",
+        "type": "text",
+        "glue": "",
+        "text": " {{state}}: {{detail}} [{{why}}]"
+       },
+       {
+        "id": "files",
+        "type": "text",
+        "needs": "files",
+        "glue": "",
+        "text": " · {{files}} file(s): {{nSource}} source, {{test}} test"
+       },
+       {
+        "id": "outOfArea",
+        "type": "text",
+        "needs": "outOfArea",
+        "text": "    OUT-OF-AREA: {{mr}} changes {{count:outOfArea}} file(s) outside its area ({{join:globs:, }}): {{join:outOfArea:, }}"
+       }
+      ]
+     }
+    ]
+   },
+   {
+    "id": "none",
+    "type": "text",
+    "needs": "!plan",
+    "text": "no test deploy targets in kit.local.json repos[].deploys"
+   },
+   {
+    "id": "hostErr",
+    "type": "text",
+    "needs": "hostErr",
+    "text": "last deploy unknown: {{hostErr}}"
+   }
+  ],
+  "destinations": [
+   "chat"
+  ]
+ },
+ "final-report": {
+  "kind": "final-report",
+  "doc": "A crew member's final report (role JSON, templates.md Final reports) as one line per key, the role's keys first (REPORT_KEYS). Writer: devtools.py render final-report.",
+  "join": "\n",
+  "end": "\n",
+  "fields": {
+   "head": {
+    "type": "string"
+   },
+   "rows": {
+    "type": "list",
+    "of": {
+     "key": {
+      "type": "string"
+     },
+     "value": {
+      "type": "text"
+     }
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "head",
+    "type": "text",
+    "gate": true,
+    "text": "{{head}}"
+   },
+   {
+    "id": "rows",
+    "type": "list",
+    "source": "rows",
+    "bullet": "",
+    "item": "**{{key}}:** {{value}}"
+   }
+  ],
+  "destinations": [
+   "file",
+   "chat"
+  ]
+ },
+ "howto-comment": {
+  "kind": "howto-comment",
+  "doc": "The task comment with the dev agent's how-to-test steps, posted once when a task is tracked without a testing doc (doc-formats 7, a status comment). Writer: bossy.py track.",
+  "fields": {
+   "steps": {
+    "type": "list",
+    "required": true
+   }
+  },
+  "blocks": [
+   {
+    "id": "head",
+    "type": "text",
+    "text": "How to test (from the dev agent's report; run after the next deploy of the MRs in the Items checklist):"
+   },
+   {
+    "id": "steps",
+    "type": "list",
+    "glue": "\n",
+    "source": "steps",
+    "item": "{{value}}"
+   }
+  ],
+  "destinations": [
+   "tracker-comment"
+  ]
+ },
+ "kit-report": {
+  "kind": "kit-report",
+  "doc": "A kit report an agent writes (templates.md kit-report: audits, kitty / rechy findings, lead notes by hand): title, Result line, ## sections. Writer: any agent with doc render kit-report.",
+  "title": "{{title}}",
+  "fields": {
+   "title": {
+    "type": "string",
+    "required": true,
+    "max": 12
+   },
+   "result": {
+    "type": "text",
+    "required": true,
+    "max": 40
+   },
+   "sections": {
+    "type": "list",
+    "max": 12,
+    "of": {
+     "head": {
+      "type": "string",
+      "required": true,
+      "max": 8
+     },
+     "body": {
+      "type": "text",
+      "max": 250
+     },
+     "items": {
+      "type": "list"
+     }
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "result",
+    "type": "text",
+    "gate": true,
+    "text": "**Result:** {{result}}"
+   },
+   {
+    "id": "sections",
+    "type": "each",
+    "source": "sections",
+    "blocks": [
+     {
+      "id": "head",
+      "type": "text",
+      "text": "## {{head}}"
+     },
+     {
+      "id": "body",
+      "type": "text",
+      "needs": "body",
+      "text": "{{body}}"
+     },
+     {
+      "id": "items",
+      "type": "list",
+      "source": "items",
+      "item": "{{value}}"
+     }
+    ]
+   }
+  ],
+  "end": "\n",
+  "destinations": [
+   "file",
+   "chat"
+  ]
+ },
+ "lead-notes": {
+  "kind": "lead-notes",
+  "doc": "A test-only run's lead notes skeleton (local file): the selection result, prerequisites per item, the tasks left out, the Answers heading lead-notes add appends under (read back: keep its text). Writer: pokey.py prepare.",
+  "title": "Lead notes: {{name}}",
+  "end": "\n\n",
+  "fields": {
+   "name": {
+    "type": "string"
+   },
+   "in": {
+    "type": "number"
+   },
+   "out": {
+    "type": "number"
+   },
+   "of": {
+    "type": "number"
+   },
+   "statuses": {
+    "type": "string"
+   },
+   "target": {
+    "type": "string"
+   },
+   "lists": {
+    "type": "scalar"
+   },
+   "offList": {
+    "type": "scalar"
+   },
+   "items": {
+    "type": "list",
+    "of": {
+     "item": {
+      "type": "string"
+     },
+     "state": {
+      "type": "text"
+     }
+    }
+   },
+   "left": {
+    "type": "list",
+    "of": {
+     "task": {
+      "type": "string"
+     },
+     "reason": {
+      "type": "text"
+     }
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "result",
+    "type": "text",
+    "gate": true,
+    "glue": "\n",
+    "text": "**Result:** {{in}} in, {{out}} left out of {{of}} {{statuses}} task(s) on {{target}} (lists {{lists}}, tracked off-list {{offList}})"
+   },
+   {
+    "id": "prereq",
+    "type": "table",
+    "title": "Prerequisites",
+    "headGap": "\n",
+    "source": "items",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "Item",
+      "text": "{{item}}"
+     },
+     {
+      "label": "Flags / accounts / data ids",
+      "text": "from the guide"
+     },
+     {
+      "label": "State",
+      "text": "{{state}}"
+     }
+    ]
+   },
+   {
+    "id": "left",
+    "type": "table",
+    "title": "Left out",
+    "headGap": "\n",
+    "source": "left",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "Task",
+      "text": "{{task}}"
+     },
+     {
+      "label": "Reason",
+      "text": "{{reason}}"
+     }
+    ]
+   },
+   {
+    "id": "answers",
+    "type": "heading",
+    "title": "Answers (newest last)"
+   }
+  ],
+  "destinations": [
+   "file"
+  ]
+ },
+ "merge-commit": {
+  "kind": "merge-commit",
+  "doc": "The deploy merge commit (deploy branch <- the main line). Writer: bossy.py deploy merge (lib/deploy_merge.py); the legacy deploy.commitTemplate / deploys[].commitTemplate wins when set.",
+  "fields": {
+   "from": {
+    "type": "string",
+    "required": true
+   },
+   "to": {
+    "type": "string",
+    "required": true
+   },
+   "env": {
+    "type": "string"
+   },
+   "conflicts": {
+    "type": "bool"
+   }
+  },
+  "blocks": [
+   {
+    "id": "subject",
+    "type": "text",
+    "gate": true,
+    "text": "chore(deploy): merge {{from}} into {{to}}"
+   },
+   {
+    "id": "conflicts",
+    "type": "text",
+    "needs": "conflicts",
+    "text": "Add/add conflicts (old squash merge): took the source's version over each older deploy copy."
+   }
+  ],
+  "destinations": [
+   "commit"
+  ]
+ },
+ "milestone": {
+  "kind": "milestone",
+  "doc": "A parent's milestone comment, once each: all subtasks merged, deployed to an env, closed, parent closed (the subtasks linked). Writer: bossy.py track rollup (lib/task_rollup.py).",
+  "fields": {
+   "event": {
+    "type": "enum",
+    "enum": [
+     "merged",
+     "deployed",
+     "closed",
+     "parent-closed"
+    ],
+    "required": true
+   },
+   "n": {
+    "type": "number"
+   },
+   "env": {
+    "type": "string"
+   },
+   "subtasks": {
+    "type": "list"
+   }
+  },
+  "blocks": [
+   {
+    "id": "merged",
+    "type": "text",
+    "needs": "event == merged",
+    "text": "All {{n}} subtasks merged: delivery status in the description."
+   },
+   {
+    "id": "deployed",
+    "type": "text",
+    "needs": "event == deployed",
+    "text": "All {{n}} subtasks deployed to {{env}}: delivery status in the description."
+   },
+   {
+    "id": "closed",
+    "type": "text",
+    "needs": "event == closed",
+    "text": "All {{n}} subtasks closed."
+   },
+   {
+    "id": "parent-closed",
+    "type": "text",
+    "needs": "event == parent-closed",
+    "text": "All {{n}} subtasks closed: parent closed."
+   },
+   {
+    "id": "subtasks",
+    "type": "list",
+    "needs": "event == parent-closed",
+    "source": "subtasks",
+    "glue": "\n",
+    "item": "{{value}}"
+   }
+  ],
+  "destinations": [
+   "tracker-comment"
+  ]
+ },
+ "mr-body": {
+  "kind": "mr-body",
+  "doc": "MR / PR body (templates.md MR spec): Summary, Changes, How tested, Risks, Links; the merge and promote gates read the How tested and Links sections. Writer: devtools.py render mr-body / mr --spec.",
+  "end": "\n",
+  "fields": {
+   "task": {
+    "type": "string"
+   },
+   "url": {
+    "type": "string"
+   },
+   "summary": {
+    "type": "text",
+    "max": 60
+   },
+   "changes": {
+    "type": "list",
+    "of": {
+     "text": {
+      "type": "text"
+     },
+     "technical": {
+      "type": "string"
+     }
+    }
+   },
+   "tested": {
+    "type": "list",
+    "of": {
+     "check": {
+      "type": "string"
+     },
+     "result": {
+      "type": "text"
+     }
+    }
+   },
+   "risks": {
+    "type": "list",
+    "of": {
+     "text": {
+      "type": "text"
+     },
+     "kind": {
+      "type": "enum",
+      "enum": [
+       "limits",
+       "after"
+      ]
+     },
+     "value": {
+      "type": "text"
+     }
+    }
+   },
+   "mrWord": {
+    "type": "string"
+   },
+   "siblings": {
+    "type": "list"
+   },
+   "specIds": {
+    "type": "list"
+   },
+   "ver": {
+    "type": "scalar"
+   }
+  },
+  "blocks": [
+   {
+    "id": "summary-link",
+    "type": "text",
+    "title": "Summary",
+    "headGap": "\n",
+    "needs": "task && url",
+    "text": "[{{task}}]({{url}}) — {{summary}}"
+   },
+   {
+    "id": "summary-task",
+    "type": "text",
+    "title": "Summary",
+    "headGap": "\n",
+    "needs": "task && !url",
+    "text": "{{task}} — {{summary}}"
+   },
+   {
+    "id": "summary",
+    "type": "text",
+    "title": "Summary",
+    "headGap": "\n",
+    "needs": "!task",
+    "text": "{{summary}}"
+   },
+   {
+    "id": "changes",
+    "type": "list",
+    "title": "Changes",
+    "headGap": "\n",
+    "always": true,
+    "source": "changes",
+    "empty": "n/a — the spec lists no change",
+    "item": [
+     {
+      "when": "technical",
+      "text": "{{text}} · **Technical:** `{{technical}}`"
+     },
+     {
+      "text": "{{text}}"
+     }
+    ]
+   },
+   {
+    "id": "tested",
+    "type": "table",
+    "title": "How tested",
+    "headGap": "\n",
+    "gate": true,
+    "source": "tested",
+    "columns": [
+     {
+      "label": "Check",
+      "source": "check"
+     },
+     {
+      "label": "Result",
+      "source": "result"
+     }
+    ]
+   },
+   {
+    "id": "risks",
+    "type": "list",
+    "title": "Risks",
+    "headGap": "\n",
+    "always": true,
+    "source": "risks",
+    "item": [
+     {
+      "when": "kind == limits",
+      "text": "**Behaviour limits:** {{value|none}}"
+     },
+     {
+      "when": "kind == after",
+      "text": "**Needs after deploy:** {{value|none}}"
+     },
+     {
+      "text": "{{text}}"
+     }
+    ]
+   },
+   {
+    "id": "links",
+    "type": "text",
+    "title": "Links",
+    "headGap": "\n",
+    "needs": "siblings",
+    "text": "- **Sibling {{mrWord}}s:** {{siblings}} (merge order: producers first)"
+   },
+   {
+    "id": "links-none",
+    "type": "text",
+    "title": "Links",
+    "headGap": "\n",
+    "needs": "!siblings",
+    "text": "- **Sibling {{mrWord}}s:** none"
+   },
+   {
+    "id": "spec",
+    "type": "text",
+    "glue": "",
+    "source": "specIds",
+    "text": " · **Spec S-ids:** {{specIds}}"
+   },
+   {
+    "id": "ver",
+    "type": "text",
+    "glue": "",
+    "needs": "specIds && ver",
+    "text": " (v{{ver}})"
+   }
+  ],
+  "destinations": [
+   "mr-body"
+  ],
+  "input": {
+   "via": "devtools.py mr <wt> --spec {file} (title + body) · crafty.py wt commit -Dir <wt> -Spec {file} (commit)",
+   "fields": {
+    "task": {
+     "type": "string",
+     "required": true
+    },
+    "type": {
+     "type": "enum",
+     "enum": [
+      "feat",
+      "fix",
+      "refactor",
+      "perf",
+      "test",
+      "docs",
+      "build",
+      "ci",
+      "chore",
+      "revert",
+      "style"
+     ],
+     "required": true
+    },
+    "scope": {
+     "type": "string"
+    },
+    "change": {
+     "doc": "the subject",
+     "type": "string",
+     "required": true,
+     "max": 14
+    },
+    "code": {
+     "type": "string"
+    },
+    "repo": {
+     "type": "string"
+    },
+    "summary": {
+     "doc": "one-line goal and outcome",
+     "type": "text",
+     "required": true,
+     "max": 40
+    },
+    "changes": {
+     "doc": "text: behaviour, user terms; technical: files / endpoints / migrations",
+     "type": "list",
+     "max": 3,
+     "required": true,
+     "of": {
+      "text": {
+       "type": "text",
+       "required": true
+      },
+      "technical": {
+       "type": "text"
+      }
+     }
+    },
+    "checksRun": {
+     "doc": "name: check quick | tests <names> | migrations",
+     "type": "list",
+     "of": {
+      "name": {
+       "type": "string",
+       "required": true
+      },
+      "result": {
+       "type": "string"
+      }
+     }
+    },
+    "notRun": {
+     "type": "text"
+    },
+    "ui": {
+     "type": "string"
+    },
+    "pureLogic": {
+     "type": "string"
+    },
+    "regression": {
+     "doc": "<test> red before, green after; untested changed methods",
+     "type": "text"
+    },
+    "risks": {
+     "doc": "text: deferred item — reason",
+     "type": "list",
+     "max": 1,
+     "of": {
+      "text": {
+       "type": "text"
+      }
+     }
+    },
+    "limits": {
+     "type": "text"
+    },
+    "afterDeploy": {
+     "type": "text"
+    },
+    "siblings": {
+     "type": "list"
+    },
+    "specIds": {
+     "type": "any"
+    },
+    "trailers": {
+     "type": "list"
+    },
+    "localEnv": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ "mr-title": {
+  "kind": "mr-title",
+  "doc": "MR / PR title for a task without a key (a keyed task: kitbag.py naming make mr). Writer: devtools.py render mr-title; legacy setting mrTitleFormat ({type} style) still wins when set.",
+  "fields": {
+   "type": {
+    "type": "string",
+    "required": true
+   },
+   "scope": {
+    "type": "string"
+   },
+   "change": {
+    "type": "text",
+    "max": 15,
+    "required": true
+   },
+   "task": {
+    "type": "string"
+   },
+   "key": {
+    "type": "string"
+   },
+   "tag": {
+    "type": "string"
+   },
+   "code": {
+    "type": "string"
+   },
+   "repo": {
+    "type": "string"
+   }
+  },
+  "blocks": [
+   {
+    "id": "title",
+    "type": "text",
+    "gate": true,
+    "tidy": true,
+    "text": "{{type}}({{scope}}): {{change}} ({{task}})"
+   }
+  ],
+  "destinations": [
+   "mr-title"
+  ]
+ },
+ "owner-message": {
+  "kind": "owner-message",
+  "doc": "A coordinator reply to the owner (doc-formats 48; templates.md owner-message): result first, the facts as lines, then the ask and the next step; chat only, never a file. Writer: the coordinator for a status, decision or end-of-run reply (doc fill owner-message, doc render owner-message --to chat); a one-line answer needs no render.",
+  "fields": {
+   "result": {
+    "type": "text",
+    "required": true,
+    "max": 30,
+    "doc": "the outcome in one line"
+   },
+   "facts": {
+    "type": "list",
+    "max": 8,
+    "doc": "one fact per line: ids, counts, links"
+   },
+   "ask": {
+    "type": "text",
+    "max": 40,
+    "doc": "what the owner decides (A / B), if anything"
+   },
+   "next": {
+    "type": "text",
+    "max": 25,
+    "doc": "the next step and who takes it"
+   },
+   "links": {
+    "type": "list",
+    "max": 6,
+    "doc": "[text](url) of the MRs, tasks, docs, runs"
+   }
+  },
+  "blocks": [
+   {
+    "id": "result",
+    "type": "text",
+    "gate": true,
+    "text": "{{result}}"
+   },
+   {
+    "id": "facts",
+    "type": "list",
+    "source": "facts"
+   },
+   {
+    "id": "ask",
+    "type": "text",
+    "source": "ask",
+    "text": "**Ask:** {{ask}}"
+   },
+   {
+    "id": "next",
+    "type": "text",
+    "source": "next",
+    "glue": "\n",
+    "text": "**Next:** {{next}}"
+   },
+   {
+    "id": "links",
+    "type": "list",
+    "source": "links",
+    "inline": " · ",
+    "minDetail": 30
+   }
+  ],
+  "destinations": [
+   "chat"
+  ]
+ },
+ "qa-report": {
+  "kind": "qa-report",
+  "doc": "The QA run report (Google Doc section, templates.md qa-report): verdict, counts, scope table, per task, per check with evidence, failures in detail, notes, setup and test data, the evidence index. Writer: pokey.py finalize (ConvertTo-QaReportData); verdict codes stay internal.",
+  "title": "{{title}} — {{code}}",
+  "fields": {
+   "title": {
+    "type": "string"
+   },
+   "code": {
+    "type": "string"
+   },
+   "date": {
+    "type": "string"
+   },
+   "verdict": {
+    "type": "string"
+   },
+   "pass": {
+    "type": "number"
+   },
+   "note": {
+    "type": "number"
+   },
+   "fail": {
+    "type": "number"
+   },
+   "nt": {
+    "type": "number"
+   },
+   "pend": {
+    "type": "number"
+   },
+   "oos": {
+    "type": "number"
+   },
+   "total": {
+    "type": "number"
+   },
+   "info": {
+    "type": "list",
+    "of": {
+     "k": {
+      "type": "string"
+     },
+     "v": {
+      "type": "text"
+     }
+    }
+   },
+   "tasks": {
+    "type": "list",
+    "of": {
+     "name": {
+      "type": "string"
+     },
+     "pass": {
+      "type": "number"
+     },
+     "fail": {
+      "type": "number"
+     },
+     "nt": {
+      "type": "number"
+     },
+     "status": {
+      "type": "string"
+     }
+    }
+   },
+   "results": {
+    "type": "list",
+    "of": {
+     "check": {
+      "type": "string"
+     },
+     "result": {
+      "type": "string"
+     },
+     "saw": {
+      "type": "text"
+     },
+     "ev": {
+      "type": "text"
+     }
+    }
+   },
+   "fails": {
+    "type": "list",
+    "of": {
+     "id": {
+      "type": "string"
+     },
+     "screen": {
+      "type": "string"
+     },
+     "steps": {
+      "type": "text"
+     },
+     "saw": {
+      "type": "text"
+     },
+     "known": {
+      "type": "string"
+     },
+     "knownUrl": {
+      "type": "string"
+     },
+     "verify": {
+      "type": "text"
+     }
+    }
+   },
+   "notes": {
+    "type": "list"
+   },
+   "setup": {
+    "type": "list"
+   },
+   "evidence": {
+    "type": "list",
+    "of": {
+     "file": {
+      "type": "string"
+     },
+     "check": {
+      "type": "string"
+     },
+     "shows": {
+      "type": "text"
+     }
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "verdict",
+    "type": "text",
+    "gate": true,
+    "text": "Test results · {{date}} · **{{verdict}}**"
+   },
+   {
+    "id": "counts",
+    "type": "text",
+    "gate": true,
+    "text": "PASS {{pass}} (with note {{note}}) · FAIL {{fail}} · NOT TESTED {{nt}} · PENDING {{pend}} · OUT OF SCOPE {{oos}} · total {{total}}"
+   },
+   {
+    "id": "info",
+    "type": "table",
+    "source": "info",
+    "headerRow": "| | |",
+    "columns": [
+     {
+      "label": "",
+      "text": "{{k}}"
+     },
+     {
+      "label": "",
+      "text": "{{v}}"
+     }
+    ]
+   },
+   {
+    "id": "tasks-head",
+    "type": "heading",
+    "title": "Tasks"
+   },
+   {
+    "id": "tasks-intro",
+    "type": "text",
+    "text": "Result per task:"
+   },
+   {
+    "id": "tasks",
+    "type": "table",
+    "source": "tasks",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "Task",
+      "text": "{{name}}"
+     },
+     {
+      "label": "Pass",
+      "text": "{{pass}}"
+     },
+     {
+      "label": "Fail",
+      "text": "{{fail}}"
+     },
+     {
+      "label": "Not tested",
+      "text": "{{nt}}"
+     },
+     {
+      "label": "Status",
+      "text": "{{status}}"
+     }
+    ]
+   },
+   {
+    "id": "results-head",
+    "type": "heading",
+    "title": "Results"
+   },
+   {
+    "id": "results-intro",
+    "type": "text",
+    "text": "Each check, its evidence inline:"
+   },
+   {
+    "id": "results",
+    "type": "table",
+    "source": "results",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "Check",
+      "text": "{{check}}"
+     },
+     {
+      "label": "Result",
+      "text": "{{result}}"
+     },
+     {
+      "label": "Observed",
+      "text": "{{saw}}"
+     },
+     {
+      "label": "Evidence",
+      "text": "{{ev}}"
+     }
+    ]
+   },
+   {
+    "id": "fails",
+    "type": "each",
+    "title": "Failures in detail",
+    "headGap": "\n",
+    "always": true,
+    "source": "fails",
+    "empty": "n/a — no check failed",
+    "blocks": [
+     {
+      "id": "head",
+      "type": "text",
+      "text": "### {{id}} — {{screen}}\n**Steps:** {{steps}}"
+     },
+     {
+      "id": "saw",
+      "type": "text",
+      "text": "**Saw:** {{saw}}"
+     },
+     {
+      "id": "known",
+      "type": "text",
+      "source": "known",
+      "text": "**Known defect:** tracked in [{{known}}]({{knownUrl}}); no new [Bug]"
+     },
+     {
+      "id": "verify",
+      "type": "text",
+      "source": "verify",
+      "text": "**Independent re-test:** {{verify}}"
+     }
+    ]
+   },
+   {
+    "id": "notes",
+    "type": "list",
+    "title": "Notes",
+    "headGap": "\n",
+    "always": true,
+    "source": "notes",
+    "empty": "n/a — no re-test note or finding",
+    "item": "{{value}}"
+   },
+   {
+    "id": "setup",
+    "type": "list",
+    "title": "Setup changes and test data",
+    "headGap": "\n",
+    "always": true,
+    "source": "setup",
+    "empty": "n/a — no setup change, no test data created",
+    "item": "{{value}}"
+   },
+   {
+    "id": "evidence",
+    "type": "table",
+    "title": "Evidence index",
+    "headGap": "\n",
+    "always": true,
+    "source": "evidence",
+    "empty": "n/a — no evidence file hosted",
+    "columns": [
+     {
+      "label": "File",
+      "text": "{{file}}"
+     },
+     {
+      "label": "Check",
+      "text": "{{check}}"
+     },
+     {
+      "label": "Shows",
+      "text": "{{shows}}"
+     }
+    ]
+   },
+   {
+    "id": "footer",
+    "type": "text",
+    "gate": true,
+    "text": "_Generated by the Claude Code QA kit. Defects are always FAIL; every FAIL is re-tested independently before a bug task is raised._"
+   }
+  ],
+  "destinations": [
+   "gdoc"
+  ]
+ },
+ "qa-result": {
+  "kind": "qa-result",
+  "doc": "The QA result comment on a tested task (one line, edited in place; tracker comment kind qa-result). Writer: pokey.py finalize; the counts and check ids are the tester's verdict trail.",
+  "join": "",
+  "fields": {
+   "icon": {
+    "type": "string"
+   },
+   "retest": {
+    "type": "bool"
+   },
+   "env": {
+    "type": "string"
+   },
+   "date": {
+    "type": "string"
+   },
+   "pass": {
+    "type": "number"
+   },
+   "total": {
+    "type": "number"
+   },
+   "fails": {
+    "type": "list"
+   },
+   "untested": {
+    "type": "list"
+   },
+   "oos": {
+    "type": "scalar"
+   },
+   "unproven": {
+    "type": "list"
+   },
+   "pend": {
+    "type": "scalar"
+   },
+   "late": {
+    "type": "list"
+   },
+   "defects": {
+    "type": "list"
+   },
+   "kept": {
+    "type": "bool"
+   },
+   "bug": {
+    "type": "string"
+   },
+   "known": {
+    "type": "list"
+   },
+   "inDoc": {
+    "type": "bool"
+   },
+   "doc": {
+    "type": "string"
+   }
+  },
+  "blocks": [
+   {
+    "id": "retest",
+    "type": "text",
+    "needs": "retest",
+    "text": "{{icon}} Retest of the fix ({{date}}): {{pass}} of {{total}} checks pass"
+   },
+   {
+    "id": "result",
+    "type": "text",
+    "needs": "!retest",
+    "text": "{{icon}} Test results ({{env}}, {{date}}): {{pass}} of {{total}} checks pass"
+   },
+   {
+    "id": "fails",
+    "type": "text",
+    "source": "fails",
+    "text": ", {{count:fails}} of this task's checks failed ({{fails}})"
+   },
+   {
+    "id": "untested",
+    "type": "text",
+    "source": "untested",
+    "text": ", {{count:untested}} not tested ({{untested}})"
+   },
+   {
+    "id": "oos",
+    "type": "text",
+    "source": "oos",
+    "text": ", {{oos}} out of scope"
+   },
+   {
+    "id": "unproven",
+    "type": "text",
+    "source": "unproven",
+    "text": ", {{count:unproven}} unproven finding(s) ({{unproven}}: verify inconclusive, no request named) left to a monitoring triage, no [Bug]"
+   },
+   {
+    "id": "pend",
+    "type": "text",
+    "source": "pend",
+    "text": ". {{pend}} check(s) are tested next in another lane"
+   },
+   {
+    "id": "late",
+    "type": "text",
+    "source": "late",
+    "text": ". Status unchanged: {{late}} merged after this run started; retest after their deploy"
+   },
+   {
+    "id": "kept",
+    "type": "text",
+    "needs": "kept",
+    "text": ". New defects ({{defects}}) stay in the results report (process.qaResult.newDefect none)"
+   },
+   {
+    "id": "bug",
+    "type": "text",
+    "source": "bug",
+    "text": ". New defects ({{defects}}) moved to [Bug] task {{bug}}"
+   },
+   {
+    "id": "known",
+    "type": "text",
+    "source": "known",
+    "text": ". Known defects seen again: {{known}}"
+   },
+   {
+    "id": "indoc",
+    "type": "text",
+    "needs": "inDoc",
+    "text": ". Screenshots and evidence: the human testing doc in the description"
+   },
+   {
+    "id": "doc",
+    "type": "text",
+    "needs": "!inDoc",
+    "text": ". Screenshots and evidence: {{doc}}"
+   }
+  ],
+  "destinations": [
+   "tracker-comment"
+  ]
+ },
+ "resume-brief": {
+  "kind": "resume-brief",
+  "doc": "An agent's checkpoint / resume brief (templates.md Resume brief; TAKEOVER reads it): next step, the last steps done, what is open. Writer: crafty.py checkpoint (label Checkpoint for the .md, Resume brief for -Brief); cells arrive escaped (Get-KitMdCell).",
+  "title": "{{label}}: {{agent}} (run `{{run}}`)",
+  "join": "\n",
+  "fields": {
+   "label": {
+    "type": "string"
+   },
+   "agent": {
+    "type": "string",
+    "required": true
+   },
+   "run": {
+    "type": "string"
+   },
+   "next": {
+    "type": "string"
+   },
+   "updated": {
+    "type": "string"
+   },
+   "older": {
+    "type": "scalar"
+   },
+   "olderSteps": {
+    "type": "list"
+   },
+   "steps": {
+    "type": "list",
+    "of": {
+     "at": {
+      "type": "string"
+     },
+     "step": {
+      "type": "string"
+     },
+     "item": {
+      "type": "string"
+     },
+     "evidence": {
+      "type": "text"
+     },
+     "head": {
+      "type": "string"
+     }
+    }
+   },
+   "worktrees": {
+    "type": "list"
+   },
+   "leases": {
+    "type": "list"
+   },
+   "decisions": {
+    "type": "list"
+   },
+   "notes": {
+    "type": "list"
+   },
+   "notesOld": {
+    "type": "bool"
+   }
+  },
+  "blocks": [
+   {
+    "id": "result",
+    "type": "text",
+    "gate": true,
+    "text": "**Result:** Next: {{next}} (start here; the steps below are done: verify, never redo) · {{updated}}"
+   },
+   {
+    "id": "done",
+    "type": "text",
+    "needs": "!older",
+    "glue": "\n\n",
+    "text": "## Done"
+   },
+   {
+    "id": "doneOld",
+    "type": "text",
+    "needs": "older",
+    "glue": "\n\n",
+    "text": "## Done (last 8; {{older}} earlier: {{join:olderSteps:, }})"
+   },
+   {
+    "id": "steps",
+    "type": "table",
+    "glue": "\n\n",
+    "source": "steps",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "At",
+      "text": "{{at}}"
+     },
+     {
+      "label": "Step",
+      "text": "{{step}}"
+     },
+     {
+      "label": "Item",
+      "text": "{{item}}"
+     },
+     {
+      "label": "Evidence",
+      "text": "{{evidence}}"
+     },
+     {
+      "label": "Head",
+      "text": "{{head}}"
+     }
+    ]
+   },
+   {
+    "id": "open",
+    "type": "heading",
+    "glue": "\n\n",
+    "title": "Open"
+   },
+   {
+    "id": "openList",
+    "type": "text",
+    "gate": true,
+    "glue": "\n\n",
+    "text": "**Worktrees:** {{join:worktrees:, }}\n**Leases:** {{join:leases:, }}\n**Decisions pending:** {{join:decisions:, }}"
+   },
+   {
+    "id": "notesHead",
+    "type": "text",
+    "needs": "notes && !notesOld",
+    "glue": "\n\n",
+    "text": "## Notes"
+   },
+   {
+    "id": "notesHeadOld",
+    "type": "text",
+    "needs": "notes && notesOld",
+    "glue": "\n\n",
+    "text": "## Notes (last 6)"
+   },
+   {
+    "id": "notes",
+    "type": "list",
+    "glue": "\n\n",
+    "source": "notes",
+    "item": "{{value}}"
+   }
+  ],
+  "destinations": [
+   "file"
+  ]
+ },
+ "retro": {
+  "kind": "retro",
+  "doc": "The /tidy retro (kit report): what the judge applied, proposed and rejected. Writer: devtools.py render retro <spec.json>.",
+  "title": "Retro {{date}}",
+  "end": "\n",
+  "fields": {
+   "date": {
+    "type": "string",
+    "max": 3
+   },
+   "applied": {
+    "type": "list",
+    "of": {
+     "change": {
+      "type": "text",
+      "max": 40
+     },
+     "file": {
+      "type": "string"
+     },
+     "count": {
+      "type": "scalar"
+     }
+    }
+   },
+   "proposed": {
+    "type": "list",
+    "of": {
+     "proposal": {
+      "type": "text",
+      "max": 60
+     },
+     "edit": {
+      "type": "text",
+      "max": 120
+     }
+    }
+   },
+   "rejected": {
+    "type": "list",
+    "of": {
+     "signal": {
+      "type": "text",
+      "max": 40
+     },
+     "why": {
+      "type": "text",
+      "max": 40
+     }
+    }
+   },
+   "lint": {
+    "type": "string",
+    "max": 20
+   }
+  },
+  "blocks": [
+   {
+    "id": "result",
+    "type": "text",
+    "gate": true,
+    "text": "**Result:** {{count:applied}} applied · {{count:proposed}} awaiting approval · {{count:rejected}} rejected"
+   },
+   {
+    "id": "changed",
+    "type": "table",
+    "title": "Changed",
+    "headGap": "\n",
+    "always": true,
+    "source": "applied",
+    "empty": "n/a — nothing changed",
+    "columns": [
+     {
+      "label": "Change",
+      "source": "change"
+     },
+     {
+      "label": "File",
+      "source": "file"
+     },
+     {
+      "label": "Digest count",
+      "source": "count"
+     }
+    ]
+   },
+   {
+    "id": "proposed",
+    "type": "table",
+    "title": "Awaiting approval",
+    "headGap": "\n",
+    "always": true,
+    "source": "proposed",
+    "empty": "n/a — nothing awaiting approval",
+    "columns": [
+     {
+      "label": "Proposal",
+      "source": "proposal"
+     },
+     {
+      "label": "Exact edit",
+      "source": "edit"
+     }
+    ]
+   },
+   {
+    "id": "rejected",
+    "type": "table",
+    "title": "Rejected",
+    "headGap": "\n",
+    "always": true,
+    "source": "rejected",
+    "empty": "n/a — nothing rejected",
+    "columns": [
+     {
+      "label": "Signal",
+      "source": "signal"
+     },
+     {
+      "label": "Why",
+      "source": "why"
+     }
+    ]
+   },
+   {
+    "id": "lint",
+    "type": "text",
+    "source": "lint",
+    "text": "**Lint:** {{lint}}"
+   }
+  ],
+  "destinations": [
+   "file"
+  ]
+ },
+ "runbook": {
+  "kind": "runbook",
+  "doc": "An ops procedure (deploy, restore, rollback; doc-formats 45, templates.md runbook): opsy's runbook doc, the org's deploy steps. Writer: opsy step 7 (agents/opsy.md), any agent writing an ops procedure: doc fill runbook, doc render --out <f>, then devtools.py doc --key <env>:runbook-<name>.",
+  "title": "{{title}}",
+  "fields": {
+   "title": {
+    "type": "string",
+    "required": true,
+    "max": 12
+   },
+   "purpose": {
+    "type": "text",
+    "required": true,
+    "max": {
+     "min": 25,
+     "max": 80
+    }
+   },
+   "preconditions": {
+    "type": "list",
+    "max": 8
+   },
+   "steps": {
+    "type": "list",
+    "required": true,
+    "doc": "one command or action each, in order"
+   },
+   "verify": {
+    "type": "list",
+    "required": true
+   },
+   "rollback": {
+    "type": "list"
+   },
+   "noRollback": {
+    "type": "text",
+    "max": 30,
+    "doc": "why there is no rollback (an empty rollback says it)"
+   },
+   "notes": {
+    "type": "list",
+    "max": 6
+   }
+  },
+  "blocks": [
+   {
+    "id": "purpose",
+    "type": "text",
+    "title": "Purpose",
+    "gate": true,
+    "source": "purpose",
+    "text": "{{purpose}}"
+   },
+   {
+    "id": "preconditions",
+    "type": "list",
+    "title": "Preconditions",
+    "source": "preconditions"
+   },
+   {
+    "id": "steps",
+    "type": "list",
+    "title": "Steps",
+    "gate": true,
+    "source": "steps",
+    "bullet": "1. "
+   },
+   {
+    "id": "verify",
+    "type": "list",
+    "title": "Verify",
+    "gate": true,
+    "source": "verify"
+   },
+   {
+    "id": "rollback",
+    "type": "list",
+    "title": "Rollback",
+    "gate": true,
+    "source": "rollback",
+    "empty": "n/a — {{noRollback|not given}}"
+   },
+   {
+    "id": "notes",
+    "type": "list",
+    "title": "Notes",
+    "minDetail": 50,
+    "source": "notes"
+   }
+  ],
+  "end": "\n",
+  "destinations": [
+   "gdoc",
+   "file"
+  ]
+ },
+ "spec": {
+  "kind": "spec",
+  "doc": "A task's or subject's spec (Google Doc, templates.md Spec): the head table, the kind's sections in order (bodies built from the spec fields: rules with S-ids, decisions, flows ...), the change log. Writer: devtools.py spec write.",
+  "title": "{{key}} Spec v{{ver}} — {{title}}",
+  "end": "\n",
+  "fields": {
+   "key": {
+    "type": "string",
+    "required": true
+   },
+   "ver": {
+    "type": "string"
+   },
+   "title": {
+    "type": "string"
+   },
+   "info": {
+    "type": "list"
+   },
+   "sections": {
+    "type": "list",
+    "of": {
+     "head": {
+      "type": "string"
+     },
+     "body": {
+      "type": "text"
+     }
+    }
+   },
+   "log": {
+    "type": "list"
+   }
+  },
+  "labels": {
+   "info": [
+    "",
+    ""
+   ],
+   "log": [
+    "Version",
+    "Date",
+    "By",
+    "What changed",
+    "S-ids"
+   ]
+  },
+  "blocks": [
+   {
+    "id": "info",
+    "type": "table",
+    "source": "info",
+    "keepEmpty": true,
+    "columnsFrom": "labels.info"
+   },
+   {
+    "id": "sections",
+    "type": "each",
+    "source": "sections",
+    "blocks": [
+     {
+      "id": "head",
+      "type": "text",
+      "text": "{{head}}"
+     },
+     {
+      "id": "body",
+      "type": "text",
+      "text": "{{body}}"
+     }
+    ]
+   },
+   {
+    "id": "log",
+    "type": "table",
+    "title": "Change log",
+    "headGap": "\n",
+    "source": "log",
+    "keepEmpty": true,
+    "columnsFrom": "labels.log"
+   }
+  ],
+  "destinations": [
+   "gdoc"
+  ]
+ },
+ "standing-rules": {
+  "kind": "standing-rules",
+  "doc": "The approved standing rules every session loads (doc-formats 37): rules/standing-rules.local.md. Writer: bossy.py decide rules (lib/outcomes.py Save-KitStandingRules); the rules themselves live in .state with their evidence and approver (decide rules -Json; the never-auto list stays code). Every session loads the file: one short line per rule (owner 2026-12-03 trim).",
+  "title": "Standing rules (owner-approved; written by bossy.py decide rules, never by hand)",
+  "fields": {
+   "rules": {
+    "type": "list",
+    "of": {
+     "id": {
+      "type": "string"
+     },
+     "text": {
+      "type": "text"
+     },
+     "question": {
+      "type": "text"
+     },
+     "answer": {
+      "type": "text"
+     },
+     "guidance": {
+      "type": "bool"
+     },
+     "pick": {
+      "type": "string"
+     },
+     "evidence": {
+      "type": "list"
+     },
+     "approved": {
+      "type": "string"
+     },
+     "by": {
+      "type": "string"
+     }
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "intro",
+    "type": "text",
+    "glue": "\n",
+    "text": "A question that matches one is answered by it: say \"standing rule <id>\". `decide ask` answers matching asks itself, except deploy, data, prod and customer-visible ones (marked guidance). Revoke: `bossy.py decide rules -Revoke <id>`."
+   },
+   {
+    "id": "rules",
+    "type": "list",
+    "source": "rules",
+    "item": [
+     {
+      "when": "text",
+      "text": "{{id}}: \"{{text}}\" (owner words, {{approved}})"
+     },
+     {
+      "text": "{{id}}: asked \"{{question}}\" -> \"{{answer}}\"{{if:guidance: (guidance: never auto-answered)}}{{if:pick: (pick $)}} (approved {{approved}})"
+     }
+    ]
+   }
+  ],
+  "end": "\n",
+  "destinations": [
+   "file"
+  ]
+ },
+ "status-comment": {
+  "kind": "status-comment",
+  "doc": "One-line kit comments on a status event (doc-formats 7): ci-pass = a CI-only task closed on its passing job (supervise, edits the qa-result comment); no-failed-status = a failed test on a board with no failedTesting status (pokey.py finalize).",
+  "fields": {
+   "event": {
+    "type": "enum",
+    "enum": [
+     "ci-pass",
+     "no-failed-status"
+    ],
+    "required": true
+   },
+   "job": {
+    "type": "string"
+   },
+   "branch": {
+    "type": "string"
+   },
+   "mrs": {
+    "type": "list"
+   },
+   "url": {
+    "type": "string"
+   }
+  },
+  "blocks": [
+   {
+    "id": "ci-pass",
+    "type": "text",
+    "needs": "event == ci-pass",
+    "text": "QA: PASS · CI job {{job}} passed on {{branch}} with {{join:mrs:, }} merged: {{url}}"
+   },
+   {
+    "id": "no-failed-status",
+    "type": "text",
+    "needs": "event == no-failed-status",
+    "text": "Failed testing (this board has no 'failedTesting' status: map one in kit.local.json tracker.statusMap.<list>.failedTesting): moved back to in progress."
+   }
+  ],
+  "destinations": [
+   "tracker-comment"
+  ]
+ },
+ "supervise-report": {
+  "kind": "supervise-report",
+  "doc": "The supervise report (templates.md kit-report): chat body (status, flags, RAM, resources, shells; cells arrive cut and escaped) and, with full, the report file (whole cells, all flags, sweep). Writer: lib/supervise_report.py Format-KitReport / Write-KitSuperviseReport.",
+  "fields": {
+   "full": {
+    "type": "bool"
+   },
+   "at": {
+    "type": "string"
+   },
+   "act": {
+    "type": "number"
+   },
+   "watch": {
+    "type": "number"
+   },
+   "live": {
+    "type": "number"
+   },
+   "next": {
+    "type": "string"
+   },
+   "versions": {
+    "type": "list"
+   },
+   "status": {
+    "type": "list",
+    "of": {
+     "agent": {
+      "type": "string"
+     },
+     "task": {
+      "type": "string"
+     },
+     "state": {
+      "type": "string"
+     },
+     "since": {
+      "type": "string"
+     },
+     "last": {
+      "type": "text"
+     },
+     "next": {
+      "type": "text"
+     }
+    }
+   },
+   "flags": {
+    "type": "list",
+    "of": {
+     "level": {
+      "type": "string"
+     },
+     "flag": {
+      "type": "string"
+     },
+     "who": {
+      "type": "string"
+     },
+     "age": {
+      "type": "string"
+     },
+     "problem": {
+      "type": "text"
+     },
+     "step": {
+      "type": "text"
+     }
+    }
+   },
+   "used": {
+    "type": "scalar"
+   },
+   "total": {
+    "type": "scalar"
+   },
+   "free": {
+    "type": "scalar"
+   },
+   "low": {
+    "type": "bool"
+   },
+   "keepFree": {
+    "type": "scalar"
+   },
+   "resHead": {
+    "type": "list"
+   },
+   "res": {
+    "type": "list"
+   },
+   "shells": {
+    "type": "list",
+    "of": {
+     "shell": {
+      "type": "text"
+     },
+     "owner": {
+      "type": "string"
+     },
+     "age": {
+      "type": "string"
+     },
+     "state": {
+      "type": "string"
+     },
+     "next": {
+      "type": "text"
+     }
+    }
+   },
+   "agents": {
+    "type": "list",
+    "of": {
+     "name": {
+      "type": "string"
+     },
+     "task": {
+      "type": "string"
+     },
+     "state": {
+      "type": "string"
+     },
+     "doing": {
+      "type": "text"
+     },
+     "next": {
+      "type": "text"
+     }
+    }
+   },
+   "finished": {
+    "type": "list",
+    "of": {
+     "name": {
+      "type": "string"
+     },
+     "task": {
+      "type": "string"
+     },
+     "state": {
+      "type": "string"
+     },
+     "doing": {
+      "type": "text"
+     },
+     "next": {
+      "type": "text"
+     }
+    }
+   },
+   "allFlags": {
+    "type": "list",
+    "of": {
+     "level": {
+      "type": "string"
+     },
+     "flag": {
+      "type": "text"
+     },
+     "action": {
+      "type": "text"
+     }
+    }
+   },
+   "resFull": {
+    "type": "list",
+    "of": {
+     "name": {
+      "type": "string"
+     },
+     "holder": {
+      "type": "string"
+     },
+     "gb": {
+      "type": "string"
+     }
+    }
+   },
+   "shellsFull": {
+    "type": "list",
+    "of": {
+     "pid": {
+      "type": "string"
+     },
+     "owner": {
+      "type": "string"
+     },
+     "age": {
+      "type": "string"
+     },
+     "state": {
+      "type": "string"
+     },
+     "quiet": {
+      "type": "string"
+     },
+     "dir": {
+      "type": "string"
+     },
+     "cmd": {
+      "type": "text"
+     },
+     "last": {
+      "type": "text"
+     },
+     "next": {
+      "type": "text"
+     }
+    }
+   },
+   "sweep": {
+    "type": "list"
+   }
+  },
+  "blocks": [
+   {
+    "id": "title",
+    "type": "text",
+    "needs": "full",
+    "text": "# Supervise report {{at}}"
+   },
+   {
+    "id": "result",
+    "type": "text",
+    "needs": "full",
+    "glue": "\n",
+    "text": "**Result:** {{act}} ACT · {{watch}} WATCH · {{live}} live · {{next}}"
+   },
+   {
+    "id": "versions",
+    "type": "text",
+    "needs": "full && versions",
+    "glue": "",
+    "text": " · transcripts: {{join:versions:, }}"
+   },
+   {
+    "id": "status",
+    "type": "table",
+    "source": "status",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "Agent",
+      "text": "{{agent}}"
+     },
+     {
+      "label": "Task / run",
+      "text": "{{task}}"
+     },
+     {
+      "label": "State",
+      "text": "{{state}}"
+     },
+     {
+      "label": "Since",
+      "text": "{{since}}"
+     },
+     {
+      "label": "Last progress",
+      "text": "{{last}}"
+     },
+     {
+      "label": "Next",
+      "text": "{{next}}"
+     }
+    ]
+   },
+   {
+    "id": "flags",
+    "type": "table",
+    "source": "flags",
+    "columns": [
+     {
+      "label": "Level",
+      "text": "{{level}}"
+     },
+     {
+      "label": "Flag",
+      "text": "{{flag}}"
+     },
+     {
+      "label": "Who / item",
+      "text": "{{who}}"
+     },
+     {
+      "label": "Age",
+      "text": "{{age}}"
+     },
+     {
+      "label": "Problem",
+      "text": "{{problem}}"
+     },
+     {
+      "label": "Next step",
+      "text": "{{step}}"
+     }
+    ]
+   },
+   {
+    "id": "ram",
+    "type": "text",
+    "gate": true,
+    "text": "**RAM** {{used}} / {{total}} GB used, {{free}} GB free"
+   },
+   {
+    "id": "ramLow",
+    "type": "text",
+    "needs": "low",
+    "glue": "",
+    "text": " (below the floor {{keepFree}} GB)"
+   },
+   {
+    "id": "resources",
+    "type": "table",
+    "source": "res",
+    "columnsFrom": "resHead",
+    "raw": true
+   },
+   {
+    "id": "shells",
+    "type": "table",
+    "source": "shells",
+    "columns": [
+     {
+      "label": "Shell",
+      "text": "{{shell}}"
+     },
+     {
+      "label": "Owner",
+      "text": "{{owner}}"
+     },
+     {
+      "label": "Age",
+      "text": "{{age}}"
+     },
+     {
+      "label": "State",
+      "text": "{{state}}"
+     },
+     {
+      "label": "Next",
+      "text": "{{next}}"
+     }
+    ]
+   },
+   {
+    "id": "end",
+    "type": "text",
+    "glue": "\n",
+    "text": ""
+   },
+   {
+    "id": "agents",
+    "type": "table",
+    "title": "Agents (whole cells)",
+    "headGap": "\n",
+    "needs": "full",
+    "source": "agents",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "Agent",
+      "text": "{{name}}"
+     },
+     {
+      "label": "Task",
+      "text": "{{task}}"
+     },
+     {
+      "label": "State",
+      "text": "{{state}}"
+     },
+     {
+      "label": "Doing",
+      "text": "{{doing}}"
+     },
+     {
+      "label": "Next",
+      "text": "{{next}}"
+     }
+    ]
+   },
+   {
+    "id": "finished",
+    "type": "table",
+    "title": "Finished today",
+    "headGap": "\n",
+    "needs": "full",
+    "source": "finished",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "Agent",
+      "text": "{{name}}"
+     },
+     {
+      "label": "Task",
+      "text": "{{task}}"
+     },
+     {
+      "label": "State",
+      "text": "{{state}}"
+     },
+     {
+      "label": "Doing",
+      "text": "{{doing}}"
+     },
+     {
+      "label": "Next",
+      "text": "{{next}}"
+     }
+    ]
+   },
+   {
+    "id": "allFlags",
+    "type": "table",
+    "title": "All flags",
+    "headGap": "\n",
+    "needs": "full",
+    "source": "allFlags",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "Level",
+      "text": "{{level}}"
+     },
+     {
+      "label": "Flag",
+      "text": "{{flag}}"
+     },
+     {
+      "label": "Action",
+      "text": "{{action}}"
+     }
+    ]
+   },
+   {
+    "id": "resFull",
+    "type": "table",
+    "title": "Resources",
+    "headGap": "\n",
+    "needs": "full",
+    "source": "resFull",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "Resource",
+      "text": "{{name}}"
+     },
+     {
+      "label": "Holder",
+      "text": "{{holder}}"
+     },
+     {
+      "label": "GB",
+      "text": "{{gb}}"
+     }
+    ]
+   },
+   {
+    "id": "shellsFull",
+    "type": "table",
+    "title": "Shells (whole commands)",
+    "headGap": "\n",
+    "needs": "full",
+    "source": "shellsFull",
+    "keepEmpty": true,
+    "columns": [
+     {
+      "label": "PID",
+      "text": "{{pid}}"
+     },
+     {
+      "label": "Owner",
+      "text": "{{owner}}"
+     },
+     {
+      "label": "Age min",
+      "text": "{{age}}"
+     },
+     {
+      "label": "State",
+      "text": "{{state}}"
+     },
+     {
+      "label": "Quiet min",
+      "text": "{{quiet}}"
+     },
+     {
+      "label": "Dir",
+      "text": "{{dir}}"
+     },
+     {
+      "label": "Command",
+      "text": "{{cmd}}"
+     },
+     {
+      "label": "Last line",
+      "text": "{{last}}"
+     },
+     {
+      "label": "Next",
+      "text": "{{next}}"
+     }
+    ]
+   },
+   {
+    "id": "sweepHead",
+    "type": "heading",
+    "needs": "full",
+    "title": "Sweep"
+   },
+   {
+    "id": "sweep",
+    "type": "table",
+    "needs": "full",
+    "source": "sweep",
+    "columns": [
+     {
+      "label": "Sweep output",
+      "text": "{{value}}"
+     }
+    ]
+   }
+  ],
+  "destinations": [
+   "file",
+   "chat"
+  ]
+ },
+ "task": {
+  "kind": "task",
+  "doc": "Tracker task description: doc links, Problem, Goal, Items, Acceptance, Links. Writer: crafty.py tracker create|update|render -Spec (Format-KitTaskText); labels: tracker.taskTemplate.",
+  "trim": true,
+  "fields": {
+   "docs": {
+    "type": "list",
+    "of": {
+     "label": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     }
+    }
+   },
+   "labels": {
+    "type": "object"
+   },
+   "problem": {
+    "type": "text",
+    "required": true
+   },
+   "goal": {
+    "type": "text"
+   },
+   "items": {
+    "type": "list"
+   },
+   "acceptance": {
+    "type": "list"
+   },
+   "links": {
+    "type": "list"
+   },
+   "shape": {
+    "type": "string"
+   }
+  },
+  "blocks": [
+   {
+    "id": "docs",
+    "type": "each",
+    "source": "docs",
+    "blocks": [
+     {
+      "id": "doc",
+      "type": "text",
+      "text": "**{{label}}:** [open]({{url}})"
+     }
+    ]
+   },
+   {
+    "id": "problem",
+    "type": "text",
+    "gate": true,
+    "text": "**{{labels.problem|Problem}}:** {{problem}}"
+   },
+   {
+    "id": "goal",
+    "type": "text",
+    "source": "goal",
+    "text": "**{{labels.goal|Goal}}:** {{goal}}"
+   },
+   {
+    "id": "items",
+    "type": "list",
+    "source": "items",
+    "head": "**{{labels.items|Items}}:**",
+    "item": "{{value}}"
+   },
+   {
+    "id": "acceptance",
+    "type": "list",
+    "source": "acceptance",
+    "head": "**{{labels.acceptance|Acceptance}}:**",
+    "item": "{{value}}"
+   },
+   {
+    "id": "links",
+    "type": "text",
+    "source": "links",
+    "text": "**{{labels.links|Links}}:** {{join:links: · }}"
+   }
+  ],
+  "destinations": [
+   "tracker-description"
+  ],
+  "input": {
+   "via": "crafty.py tracker create -Spec {file} | tracker update <id> -Spec {file}",
+   "fields": {
+    "kind": {
+     "type": "enum",
+     "enum": [
+      "Feature",
+      "Bug",
+      "Chore"
+     ]
+    },
+    "title": {
+     "type": "string",
+     "required": true,
+     "max": 14
+    },
+    "shape": {
+     "doc": "small | medium | large: the docs detail (docs.shapes)",
+     "type": "enum",
+     "enum": [
+      "small",
+      "medium",
+      "large"
+     ]
+    },
+    "problem": {
+     "type": "text",
+     "required": true,
+     "max": 60
+    },
+    "goal": {
+     "type": "text",
+     "max": 40
+    },
+    "items": {
+     "doc": "mrs: full MR URLs",
+     "type": "list",
+     "of": {
+      "code": {
+       "type": "string",
+       "required": true
+      },
+      "desc": {
+       "type": "text",
+       "required": true
+      },
+      "mrs": {
+       "type": "list"
+      },
+      "done": {
+       "type": "bool"
+      }
+     }
+    },
+    "subtasks": {
+     "type": "list",
+     "of": {
+      "code": {
+       "type": "string"
+      },
+      "desc": {
+       "type": "text"
+      }
+     }
+    },
+    "acceptance": {
+     "type": "list",
+     "max": 6
+    },
+    "links": {
+     "doc": "url or {text, url}",
+     "type": "list"
+    },
+    "docs": {
+     "doc": "{<process.docs key>: url}",
+     "type": "object"
+    },
+    "decisions": {
+     "type": "list"
+    },
+    "waitsOn": {
+     "type": "list"
+    },
+    "wave": {
+     "type": "string"
+    },
+    "code": {
+     "type": "string"
+    },
+    "parent": {
+     "type": "string"
+    },
+    "list": {
+     "type": "string"
+    },
+    "assignee": {
+     "type": "string"
+    },
+    "priority": {
+     "type": "scalar"
+    },
+    "newTask": {
+     "type": "bool"
+    },
+    "proseOk": {
+     "type": "string"
+    }
+   }
+  }
+ },
+ "triage": {
+  "kind": "triage",
+  "doc": "A parent's triage section (between kit:triage markers): counts, severity x verdict, the items not in this wave. Writer: bossy.py track rollup (lib/task_rollup.py ConvertTo-KitTriageData); the verdict codes stay internal.",
+  "fields": {
+   "total": {
+    "type": "number"
+   },
+   "summary": {
+    "type": "list"
+   },
+   "counts": {
+    "type": "list",
+    "of": {
+     "sev": {
+      "type": "string"
+     },
+     "fix": {
+      "type": "scalar"
+     },
+     "defer": {
+      "type": "scalar"
+     },
+     "duplicate": {
+      "type": "scalar"
+     },
+     "already": {
+      "type": "scalar"
+     },
+     "all": {
+      "type": "scalar"
+     }
+    }
+   },
+   "out": {
+    "type": "list",
+    "of": {
+     "id": {
+      "type": "string"
+     },
+     "sev": {
+      "type": "string"
+     },
+     "verdict": {
+      "type": "string"
+     },
+     "reason": {
+      "type": "text"
+     }
+    }
+   }
+  },
+  "blocks": [
+   {
+    "id": "summary",
+    "type": "text",
+    "gate": true,
+    "text": "**Triage**: {{total}} = {{join:summary: · }}"
+   },
+   {
+    "id": "counts",
+    "type": "table",
+    "source": "counts",
+    "columns": [
+     {
+      "label": "Severity",
+      "text": "{{sev}}"
+     },
+     {
+      "label": "fix",
+      "text": "{{fix}}"
+     },
+     {
+      "label": "defer",
+      "text": "{{defer}}"
+     },
+     {
+      "label": "duplicate",
+      "text": "{{duplicate}}"
+     },
+     {
+      "label": "already fixed",
+      "text": "{{already}}"
+     },
+     {
+      "label": "Total",
+      "text": "{{all}}"
+     }
+    ]
+   },
+   {
+    "id": "out",
+    "type": "table",
+    "source": "out",
+    "head": "**Not in this wave**",
+    "headGap": "\n",
+    "columns": [
+     {
+      "label": "Id",
+      "text": "{{id}}"
+     },
+     {
+      "label": "Severity",
+      "text": "{{sev}}"
+     },
+     {
+      "label": "Verdict",
+      "text": "{{verdict}}"
+     },
+     {
+      "label": "Reason",
+      "text": "{{reason}}"
+     }
+    ]
+   }
+  ],
+  "destinations": [
+   "tracker-description"
+  ]
+ },
+ "watch-comment": {
+  "kind": "watch-comment",
+  "doc": "watchy's comment on a known signature's task (doc-formats 12; templates.md watch-<env>): counts vs baseline, window, sample, query. Writer: watchy (doc fill, doc render --out <f>, then crafty.py tracker comment <task> -Kind watch-<env> -File <f>: the next window edits it).",
+  "fields": {
+   "env": {
+    "type": "string",
+    "required": true
+   },
+   "signature": {
+    "type": "text",
+    "required": true,
+    "max": 20
+   },
+   "count": {
+    "type": "number",
+    "required": true
+   },
+   "before": {
+    "type": "number",
+    "doc": "the baseline window's count"
+   },
+   "window": {
+    "type": "string",
+    "required": true
+   },
+   "sample": {
+    "type": "text",
+    "max": 30
+   },
+   "query": {
+    "type": "text",
+    "doc": "a link to the saved query (query text is code: docs.<kind>.code none)"
+   },
+   "evidence": {
+    "type": "string",
+    "doc": "a link or path"
+   }
+  },
+  "blocks": [
+   {
+    "id": "counts",
+    "type": "text",
+    "gate": true,
+    "text": "**{{signature}}** on {{env}}: {{count}} in {{window}}{{if:before: (baseline $)}}"
+   },
+   {
+    "id": "sample",
+    "type": "text",
+    "glue": "\n",
+    "source": "sample",
+    "text": "Sample: {{sample}}"
+   },
+   {
+    "id": "query",
+    "type": "text",
+    "glue": "\n",
+    "source": "query",
+    "text": "Query: {{query}}"
+   },
+   {
+    "id": "evidence",
+    "type": "text",
+    "glue": "\n",
+    "source": "evidence",
+    "text": "Evidence: {{evidence}}"
+   }
+  ],
+  "destinations": [
+   "tracker-comment"
+  ]
+ },
+ "watch-report": {
+  "kind": "watch-report",
+  "doc": "watchy's report of one window, sweep or triage (doc-formats 46): window vs baseline, sources, a row per error signature, the actions taken. Writer: watchy (doc render watch-report, then devtools.py doc --key <env>:watch-<kind>).",
+  "title": "Watch {{env}} {{kind}}: {{window}}",
+  "fields": {
+   "env": {
+    "type": "string",
+    "required": true
+   },
+   "kind": {
+    "type": "enum",
+    "enum": [
+     "window",
+     "sweep",
+     "triage"
+    ],
+    "required": true
+   },
+   "window": {
+    "type": "string",
+    "required": true
+   },
+   "baseline": {
+    "type": "string"
+   },
+   "result": {
+    "type": "text",
+    "required": true,
+    "max": 40
+   },
+   "sources": {
+    "type": "list",
+    "of": {
+     "name": {
+      "type": "string"
+     },
+     "query": {
+      "type": "text"
+     }
+    }
+   },
+   "signatures": {
+    "type": "list",
+    "of": {
+     "signature": {
+      "type": "text",
+      "max": 20
+     },
+     "state": {
+      "type": "enum",
+      "enum": [
+       "new",
+       "up",
+       "known",
+       "down",
+       "gone"
+      ]
+     },
+     "count": {
+      "type": "number"
+     },
+     "before": {
+      "type": "number"
+     },
+     "sample": {
+      "type": "text",
+      "max": 30
+     },
+     "task": {
+      "type": "string"
+     }
+    }
+   },
+   "actions": {
+    "type": "list"
+   }
+  },
+  "blocks": [
+   {
+    "id": "result",
+    "type": "text",
+    "gate": true,
+    "text": "**Result:** {{result}}"
+   },
+   {
+    "id": "window",
+    "type": "kv",
+    "columns": [
+     {
+      "label": "Window",
+      "source": "window"
+     },
+     {
+      "label": "Baseline",
+      "source": "baseline"
+     }
+    ]
+   },
+   {
+    "id": "sources",
+    "type": "table",
+    "title": "Sources",
+    "source": "sources",
+    "columns": [
+     {
+      "label": "Source",
+      "source": "name"
+     },
+     {
+      "label": "Query",
+      "source": "query"
+     }
+    ]
+   },
+   {
+    "id": "signatures",
+    "type": "table",
+    "title": "Signatures",
+    "gate": true,
+    "source": "signatures",
+    "empty": "n/a — no errors in the window",
+    "columns": [
+     {
+      "label": "Signature",
+      "source": "signature"
+     },
+     {
+      "label": "State",
+      "source": "state"
+     },
+     {
+      "label": "Count",
+      "source": "count"
+     },
+     {
+      "label": "Before",
+      "source": "before"
+     },
+     {
+      "label": "Sample",
+      "source": "sample"
+     },
+     {
+      "label": "Task",
+      "source": "task"
+     }
+    ]
+   },
+   {
+    "id": "actions",
+    "type": "list",
+    "title": "Actions",
+    "gate": true,
+    "source": "actions",
+    "empty": "n/a — nothing new"
+   }
+  ],
+  "end": "\n",
+  "destinations": [
+   "gdoc",
+   "file"
+  ]
+ },
+ "wave-brief": {
+  "kind": "wave-brief",
+  "doc": "A /buildy wave brief (local file, templates.md Wave brief): read-first, today, items and decisions, envs, repos, agents, overlaps / contracts / specs, branch, MR limits, the wave order, open questions, findings, rule changes. Writer: devtools.py render wave-brief (briefy's spec).",
+  "title": "Wave brief: {{name}}, {{date}}",
+  "join": "\n",
+  "end": "\n",
+  "fields": {
+   "name": {
+    "type": "string",
+    "required": true
+   },
+   "date": {
+    "type": "string"
+   },
+   "kitDir": {
+    "type": "string"
+   },
+   "today": {
+    "type": "list"
+   },
+   "items": {
+    "type": "text"
+   },
+   "decisions": {
+    "type": "text"
+   },
+   "localEnv": {
+    "type": "string"
+   },
+   "testEnv": {
+    "type": "string"
+   },
+   "repos": {
+    "type": "list"
+   },
+   "agents": {
+    "type": "list"
+   },
+   "overlaps": {
+    "type": "text"
+   },
+   "contractsFile": {
+    "type": "string"
+   },
+   "crossing": {
+    "type": "number"
+   },
+   "specsOn": {
+    "type": "bool"
+   },
+   "specs": {
+    "type": "text"
+   },
+   "branch": {
+    "type": "string"
+   },
+   "tracker": {
+    "type": "string"
+   },
+   "limits": {
+    "type": "list"
+   },
+   "order": {
+    "type": "list"
+   },
+   "questions": {
+    "type": "list"
+   }
+  },
+  "labels": {
+   "repos": [
+    "Repo",
+    "Main checkout",
+    "Target",
+    "Link deps from",
+    "Migrations"
+   ],
+   "agents": [
+    "Agent",
+    "Items",
+    "Area (screens / packages / files)",
+    "Paths (enforced)",
+    "Repos",
+    "Migration range",
+    "Services (leased, nothing else)",
+    "Complex?"
+   ],
+   "order": [
+    "Wave",
+    "Areas (parallel)",
+    "Tasks",
+    "Waits on"
+   ]
+  },
+  "blocks": [
+   {
+    "id": "read",
+    "type": "text",
+    "gate": true,
+    "text": "**Read first:** `{{kitDir}}/skills/crafty/SKILL.md`; this brief wins where they differ."
+   },
+   {
+    "id": "today",
+    "type": "list",
+    "source": "today",
+    "bullet": "",
+    "item": "{{value}}"
+   },
+   {
+    "id": "items",
+    "type": "text",
+    "gate": true,
+    "text": "**Items:** {{items}} · **Decisions:** {{decisions}}; final, don't re-ask (a NEW choice -> crafty D1)."
+   },
+   {
+    "id": "unasked",
+    "type": "text",
+    "gate": true,
+    "text": "**User-visible change** the items do not ask for -> `bossy.py decide ask` first (crafty D1); that item waits."
+   },
+   {
+    "id": "envs",
+    "type": "text",
+    "gate": true,
+    "text": "**Local env:** {{localEnv}} · **Test env after deploy:** {{testEnv}} (never production)."
+   },
+   {
+    "id": "repos-head",
+    "type": "heading",
+    "title": "Repos"
+   },
+   {
+    "id": "repos",
+    "type": "table",
+    "source": "repos",
+    "keepEmpty": true,
+    "columnsFrom": "labels.repos"
+   },
+   {
+    "id": "agents-head",
+    "type": "heading",
+    "title": "Agents"
+   },
+   {
+    "id": "agents",
+    "type": "table",
+    "source": "agents",
+    "keepEmpty": true,
+    "columnsFrom": "labels.agents"
+   },
+   {
+    "id": "overlaps",
+    "type": "text",
+    "gate": true,
+    "glue": "\n\n",
+    "text": "**Overlaps:** {{overlaps}} · **Contracts:** `{{contractsFile}}` ({{crossing}} crossing)"
+   },
+   {
+    "id": "specs",
+    "type": "text",
+    "needs": "specsOn",
+    "text": "**Specs** (build against their S-ids; `devtools.py spec show <task>`): {{specs}}"
+   },
+   {
+    "id": "branch",
+    "type": "text",
+    "gate": true,
+    "text": "**Branch:** `{{branch}}`, pool slots leased as the agent id · **Tracker:** {{tracker}}."
+   },
+   {
+    "id": "limits",
+    "type": "list",
+    "source": "limits",
+    "bullet": "",
+    "item": "{{value}}"
+   },
+   {
+    "id": "rules",
+    "type": "text",
+    "gate": true,
+    "text": "Rule changes during the wave are appended below and to the contracts file: re-read both before every push."
+   },
+   {
+    "id": "order-head",
+    "type": "heading",
+    "glue": "\n\n",
+    "title": "Order (waves: a row runs in parallel; `crafty.py tracker order <parent> -Apply <brief>.order.json` links the tasks)"
+   },
+   {
+    "id": "order",
+    "type": "table",
+    "source": "order",
+    "keepEmpty": true,
+    "columnsFrom": "labels.order"
+   },
+   {
+    "id": "questions",
+    "type": "list",
+    "title": "openQuestions",
+    "always": true,
+    "source": "questions",
+    "empty": "n/a — no open question",
+    "bullet": "",
+    "item": "{{value}}"
+   },
+   {
+    "id": "findings",
+    "type": "text",
+    "title": "Findings (rechy)",
+    "gate": true,
+    "text": "n/a — no spike yet (the Spike phase appends here)"
+   },
+   {
+    "id": "changes",
+    "type": "text",
+    "title": "Rule changes during the wave (newest last)",
+    "gate": true,
+    "text": "n/a — none yet (appended during the wave)"
+   }
+  ],
+  "destinations": [
+   "file"
+  ],
+  "input": {
+   "via": "devtools.py render wave-brief {file} <brief.md> (+ .contracts.md .args.json .order.json)",
+   "fields": {
+    "name": {
+     "type": "string",
+     "required": true
+    },
+    "run": {
+     "type": "string"
+    },
+    "date": {
+     "type": "string"
+    },
+    "today": {
+     "doc": "what the code, data and docs do now (read first; refused without)",
+     "type": "text",
+     "required": true
+    },
+    "items": {
+     "type": "any"
+    },
+    "decisions": {
+     "type": "any"
+    },
+    "localEnv": {
+     "type": "string"
+    },
+    "testEnv": {
+     "type": "string"
+    },
+    "kitDir": {
+     "type": "string"
+    },
+    "task": {
+     "type": "string"
+    },
+    "overlaps": {
+     "type": "any"
+    },
+    "branch": {
+     "type": "string"
+    },
+    "tracker": {
+     "type": "string"
+    },
+    "repos": {
+     "type": "list",
+     "of": {
+      "repo": {
+       "type": "string",
+       "required": true
+      },
+      "checkout": {
+       "type": "string"
+      },
+      "target": {
+       "type": "string"
+      },
+      "linkFrom": {
+       "type": "string"
+      },
+      "migrations": {
+       "type": "string"
+      }
+     }
+    },
+    "agents": {
+     "doc": "id <feature>-<topic>; paths: globs",
+     "type": "list",
+     "required": true,
+     "of": {
+      "id": {
+       "type": "string",
+       "required": true
+      },
+      "items": {
+       "type": "string",
+       "required": true
+      },
+      "area": {
+       "type": "string"
+      },
+      "paths": {
+       "type": "list"
+      },
+      "repos": {
+       "type": "list"
+      },
+      "migrationRange": {
+       "type": "string"
+      },
+      "services": {
+       "type": "string"
+      },
+      "complex": {
+       "type": "bool"
+      },
+      "note": {
+       "type": "text"
+      },
+      "dependsOn": {
+       "type": "list"
+      },
+      "migrations": {
+       "type": "bool"
+      },
+      "model": {
+       "type": "string"
+      },
+      "effort": {
+       "type": "string"
+      },
+      "debate": {
+       "type": "object"
+      },
+      "task": {
+       "type": "string"
+      }
+     }
+    },
+    "contracts": {
+     "type": "list",
+     "of": {
+      "name": {
+       "type": "string"
+      },
+      "type": {
+       "type": "string"
+      },
+      "producer": {
+       "type": "string"
+      },
+      "consumers": {
+       "type": "list"
+      },
+      "order": {
+       "type": "string"
+      },
+      "compatible": {
+       "type": "bool"
+      }
+     }
+    },
+    "openQuestions": {
+     "type": "list",
+     "of": {
+      "question": {
+       "type": "text"
+      },
+      "blocks": {
+       "type": "string"
+      },
+      "answers": {
+       "type": "list"
+      }
+     }
+    },
+    "mandate": {
+     "type": "any"
+    },
+    "mode": {
+     "type": "string"
+    },
+    "holdMerge": {
+     "type": "bool"
+    },
+    "wave": {
+     "type": "string"
+    },
+    "grouping": {
+     "type": "enum",
+     "enum": [
+      "area",
+      "task"
+     ],
+     "doc": "buildy.grouping for this brief; agents[].shipAlone: true keeps one area apart"
+    }
+   }
+  }
+ }
+}

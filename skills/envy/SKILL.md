@@ -14,8 +14,8 @@ or you are the coordinator running / repairing an env.
 |---|---|
 | `<kit>/LESSONS.md` | step 0: `bossy.py learn -Read -Skill local-env` |
 | `envy.py`, `lib/*.py` | Steps 1-6; owner verbs: Rules |
-| `reference.md` | "Train and leases", "Lanes", "Config" (shape + example), "Speed and disk", "Cleanup": kitty / coordinator editing `localEnv`, owner verbs; a NOTICE, wait or lane you do not follow |
-| `db.md` | "DB marks, restore, seed", "DB temp", "DB buffer pool", "Tenants": datay, coordinator `mark` / `restore` / `seed` / `tenant` / `dbtemp`, a migration layer, DB drift |
+| `references/reference.md` | "Train and leases", "Lanes", "Config" (shape + example), "Speed and disk", "Cleanup": kitty / coordinator editing `localEnv`, owner verbs; a NOTICE, wait or lane you do not follow |
+| `references/db.md` | "DB marks, restore, seed", "DB temp", "DB buffer pool", "Tenants": datay, coordinator `mark` / `restore` / `seed` / `tenant` / `dbtemp`, a migration layer, DB drift |
 | `lib/db_engines.py` | kind db-engine: each engine's presets and verbs (sql, pos, binlogs); a missing verb refuses (db.md) |
 | `lib/db_presets.py` | dot-sourced by `envy.py`: engine db hooks, marks, restore, cascade guard, dbtemp, pool (db.md) |
 | `lib/tenant_models.py` | kind tenant-model (`tenants.model`, default none), the `tenant` verb (kind envy-verb) (db.md "Tenants") |
@@ -41,7 +41,7 @@ or you are the coordinator running / repairing an env.
 
 ## Steps
 ```bash
-L=<kit>/skills/envy/envy.py
+L=<kit>/kitlib/envy/envy.py
 python -X utf8 $L envs; python -X utf8 $L status -Env <env>                                       # 1. which env serves your repo; what is live
 python -X utf8 $L deploy -Env <env> -Agent <id> -Dir <worktree>                      # 2. committed work only -> LIVE r<n> | REFUSED | ...
 #    no check -Step build before it: the train builds once; one deploy per loop round (fixes batched), never per edit;
@@ -64,7 +64,7 @@ python -X utf8 $L release -Env <env> -Agent <id>                                
    checks. Release right after your last check.
 
 ## Local testing (dev flow step 5)
-1. The testing-goals doc (`skills/crafty/templates.md`): every goal with its check, Expected and proof. Deploy (step 2).
+1. The testing-goals doc (`skills/crafty/references/templates.md`): each goal with its check, Expected, proof. Deploy (step 2).
 2. Data: `seed -Check -Env <env>` (baseline fixtures; drift -> ENV-FIX: the coordinator runs `seed`); verify by id; create
    only what is missing through the env's API (`pokey.py api -Target <local target>`), never SQL; prefix with your agent
    id; note it in the goals doc.

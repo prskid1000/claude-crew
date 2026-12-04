@@ -1,27 +1,8 @@
-"""bossy.py: the coordinator + kit commands (bossy SKILL.md). python -X utf8 <kit>/skills/bossy/bossy.py <verb> [args]
-A verb maps to 'bossy.lib.<module>:<function>'. Flags, stdout lines and exit codes match the former bossy entry (tests/py/compare).
-Exit codes: 0 ok · 1 problem / not answered / blocked · 2 usage · 3 board beat: unknown session (join first); land take: QUEUED.
-"""
-import os, sys
+"""Forwarder (kitty-split, 2026-12-04): this entry moved to <kit>/kitlib/bossy/bossy.py; live sessions, hooks and git filters still call the old path.
+Usage: python -X utf8 <this file> <args>: runs <kit>/kitlib/bossy/bossy.py with the same args. Exit codes: the new entry's.
+Removed once no session started before the split runs (kitbag.py migrate rewrites the git filter; SETUP.md "Wiring")."""
+import os.path as osp, runpy, sys
 
-sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # skills/: _kit + bossy.lib, never this folder
-from _kit import cli
-
-VERBS = dict(decide='bossy.lib.decide:decide', learn='bossy.lib.learn:learn')
-VERBS.update({'heartbeat': 'bossy.lib.os_timer:heartbeat', 'guard-sendmessage': 'bossy.lib.guard_sendmessage:guard_sendmessage'})
-VERBS.update(deploy='bossy.lib.deploys:deploy')
-VERBS.update(bugbrief='bossy.lib.bugbrief:bugbrief', debate='bossy.lib.bugbrief:debate', plan='bossy.lib.testplan:plan')
-VERBS.update(program='bossy.lib.program:program', param='bossy.lib.program:param', track='bossy.lib.track:track', report='bossy.lib.report:report',
-            audit='bossy.lib.report:audit', cleanup='bossy.lib.cleanup:cleanup')
-VERBS.update({'setup': 'bossy.lib.setup_check:setup', 'backup-local': 'bossy.lib.setup_check:backup_local', 'restore-local': 'bossy.lib.setup_check:restore_local'})
-VERBS.update(board='bossy.lib.board:board', release='bossy.lib.board:release')
-VERBS.update(land='bossy.lib.kit_admin:land', prepush='bossy.lib.kit_admin:prepush', precommit='bossy.lib.kit_admin:precommit',
-            health='bossy.lib.kit_admin:health')
-VERBS.update(launch='bossy.lib.launch:launch', budget='bossy.lib.launch:budget', recover='bossy.lib.recover:recover',
-            pause='bossy.lib.recover:pause', resume='bossy.lib.recover:resume')
-VERBS.update(supervise='bossy.lib.supervise:supervise', status='bossy.lib.supervise:status', stats='bossy.lib.usage:stats',
-             storage='bossy.lib.storage:storage', usage='bossy.lib.usage:usage', shells='bossy.lib.supervise_stats:shells',
-             tidy='bossy.lib.outcomes:invoke_tidy')   # the dashboard server: kitbag.py serve
-
-if __name__ == '__main__':
-    sys.exit(cli.dispatch('bossy.py', VERBS, sys.argv[1:], __doc__))
+NEW = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))), *'kitlib/bossy/bossy.py'.split('/'))
+sys.argv[0], sys.path[0] = NEW, osp.dirname(NEW)   # as if run directly: the script's own folder first
+runpy.run_path(NEW, run_name='__main__')

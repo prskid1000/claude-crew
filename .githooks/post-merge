@@ -6,10 +6,10 @@
 root="$(git rev-parse --show-toplevel)"
 for p in python python3 py; do
   if command -v "$p" >/dev/null 2>&1 && "$p" -c '' >/dev/null 2>&1; then   # a store stub is on PATH but does not run
-    "$p" -X utf8 "$root/skills/bossy/kitbag.py" migrate >&2 </dev/null
+    "$p" -X utf8 "$root/kitlib/bossy/kitbag.py" migrate >&2 </dev/null
     # vendor CLI + OS allows from the configured adapters (settings.local.json)
-    "$p" -X utf8 "$root/skills/bossy/bossy.py" setup -Allow -Quiet >&2 </dev/null || true
-    ("$p" -X utf8 "$root/skills/bossy/kitbag.py" tools --deploy >/dev/null 2>&1 &)
+    "$p" -X utf8 "$root/kitlib/bossy/bossy.py" setup -Allow -Quiet >&2 </dev/null || true
+    ("$p" -X utf8 "$root/kitlib/bossy/kitbag.py" tools --deploy >/dev/null 2>&1 &)
     break
   fi
 done

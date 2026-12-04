@@ -15,12 +15,12 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
 |---|---|
 | `<kit>/LESSONS.md` | step 0 (and H0, L0): `bossy.py learn -Read -Skill pokey` |
 | `pokey.py` | steps 1-4, 6; L1, L3 (verbs: its header) |
-| `<kit>/skills/crafty/crafty.py` | step 3 (`check -Step e2e`); L1 Selection (`tracker list/view/owner`; a local env: `envy.py status -Env`) |
+| `<kit>/kitlib/crafty/crafty.py` | step 3 (`check -Step e2e`); L1 Selection (`tracker list/view/owner`; a local env: `envy.py status -Env`) |
 | `lib/browser.py` | step 3 (web: read its header first; one logged-in headless Chrome per port) |
 | `lib/matrix.py` | step 3 (a UI case at every variant at once; run it, its header prints the usage) |
 | `adapters/*`, `lib/*` (port), `video.py` | used by the `pokey.py` / `lib/browser.py` verb that needs them |
-| `media.md` | task videos (`pokey.py evidence`) |
-| `lead.md` | L0-L3, H0-H3: `checky` lead, the coordinator (a test-only run, Selection) |
+| `<kit>/skills/vidy/references/media.md` | task videos (`pokey.py evidence`) |
+| `<kit>/skills/checky/references/lead.md` | L0-L3, H0-H3: `checky` lead, the coordinator (a test-only run, Selection) |
 | `package.json` | L0: `npm install` in this folder (puppeteer-core) |
 
 ## Tester / verifier steps (test environment only, never production)

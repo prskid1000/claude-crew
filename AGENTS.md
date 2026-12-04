@@ -8,7 +8,7 @@ tokens or API keys here**: test logins only in `skills/pokey/targets.local.json`
 - Result first, then only what the reader needs to act: `<thing> <state/action> <reason>` -> next step.
 - Lists and fragments, one fact per line, each fact once; link (MR, task, doc, run) instead of repeating it.
 - Exact over descriptive (ids, paths, numbers, commands, error text); active voice; short common words; no invented abbreviations.
-- Limits per artefact: `skills/crafty/templates.md` "Writing standards", checked by `kitbag.py prose --kind <kind> <file>`.
+- Limits per artefact: `skills/crafty/references/templates.md` "Writing standards", checked by `kitbag.py prose --kind <kind> <file>`.
   Fewer words, same facts. Code comment: 1 line saying why.
 - Cut greetings, preamble, recaps, hedges, praise, filler, closing summaries. A longer-than-needed text is a defect.
 - Code lives in the repo or a linked file, never in tracker or MR text (owner 2026-12-01; `docs.<kind>.code`): `crafty.py tracker attach <task> <file>`, then link.
@@ -72,7 +72,7 @@ The main session routes every request by `ROUTER.md` and follows its "Coordinato
 ## Multi-agent work, builds and testing (every repo; `<kit>` = the workspace's `.claude` folder)
 - File inspection (Read): never a bare file path as a command; the top 40 lines (its map), then the range you need; facts noted
   once; a growing log from the last line seen; an image once; a kit script is run, never read whole.
-- Builds and tests through `<kit>/skills/crafty/crafty.py check` (a machine-wide memory gate queues them); parallel work in
+- Builds and tests through `<kit>/kitlib/crafty/crafty.py check` (a machine-wide memory gate queues them); parallel work in
   worktrees (`crafty.py wt`), commits with `crafty.py wt commit`; never install into linked `node_modules` / `.venv`; no `git
   stash`, `--no-verify` or ungated builds (guard). Rebase (`wt sync`) before editing, pushing and merging; merge only on a green
   pipeline, producers before consumers.
@@ -80,12 +80,12 @@ The main session routes every request by `ROUTER.md` and follows its "Coordinato
   returns at once: end your turn for its notice, re-arm only on the expiry notice; kit waits (`decide wait`, `envy.py wait`,
   `use`, `deploy`) return within it: rerun them. A workflow step's turn end is its result: never end it on a queued or running
   command; wait in the foreground (a <= 90 s until-loop on its output, Read it, repeat).
-- Phones only through `skills/phoney/phoney.py acquire`. Every kit resource (env service, browser tab, phone, build) has a
+- Phones only through `kitlib/phoney/phoney.py acquire`. Every kit resource (env service, browser tab, phone, build) has a
   holder: lease only what your item declares, release when done; no live holder for `idle.graceMinutes` -> released.
 - **No large writes** (owner): no bulk synthetic data, shared-DB scratch schemas, full dumps or copied dependency / data trees;
   performance: EXPLAIN, indexes, the read-only replica; added data under `data.maxRows` / `data.maxMB`, then dropped. A suite's
   tenant reset (~1 GB) runs once per lease; re-runs name their specs.
-- Browsers headless (`skills/pokey/lib/browser.py`); visible only when the owner asks.
+- Browsers headless (`kitlib/pokey/lib/browser.py`); visible only when the owner asks.
 - Python with `-X utf8` (Windows: the real python.exe, never the .bat shim); paths for a Windows program: `D:/...`, never
   `/d/...`. JSON read by code: check the exit code, `kitbag.py shape <file|->` first, use `.get`.
 - Runtime output: `<kit>/.runtime/` (disposable); durable state: `<kit>/.state/` (both git-ignored). Your own files go only where

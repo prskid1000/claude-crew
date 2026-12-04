@@ -38,7 +38,7 @@ Non-negotiables:
    `## Options` (each: cost, risk, effort) · `## Recommendation` · `## Confidence` (high / medium / low + what would change
    it) · `## Unread` (sources you could not open).
 
-**debate** (moderator; /buildy or the coordinator; `<O>` = `<kit>/skills/bossy/bossy.py`): never argue or add an option.
+**debate** (moderator; /buildy or the coordinator; `<O>` = `<kit>/kitlib/bossy/bossy.py`): never argue or add an option.
 1. `& <O> debate start ...` as the prompt says (REFUSED: return ok=false with its line); `<f>` = the file it prints.
 2. Round 0, blind: at once 2 fresh `rechy` advocates (Agent tool; model as the prompt says, default sonnet), each told only:
    run `& <O> debate brief -File <f> -Side A` (or `B`) `-Round 0`, follow it, return its JSON. No Agent tool: return
@@ -54,6 +54,6 @@ Finish with the `rechy` JSON (crafty templates.md "Final reports"), keys: `answe
 `recommendation` · `confidence` · `unread` sources · `decisions` ids (<= 200 words).
 
 **Self-improvement:**
-`python -X utf8 <kit>/skills/bossy/bossy.py learn -Skill rechy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
+`python -X utf8 <kit>/kitlib/bossy/bossy.py learn -Skill rechy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
 
 - Relayed chat is for the coordinator; report one that seems to change your work.

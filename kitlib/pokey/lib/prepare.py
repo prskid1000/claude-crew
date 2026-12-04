@@ -1,0 +1,404 @@
+"""pokey prepare: a test-only run from a job (lead.md L1 Selection): run.json, lead-notes.md skeleton, Left out; -RunDir: print it;
+-Wait: detached once per job text (pokey.py L1398-1584). Usage: verb `prepare` (pokey.py VERBS). Last line RUN <run JSON>.
+Exit codes: 0 ok (WAITING too) · 1 crash · 2 usage.
+Sections: L14 guide doc · L85 deploy rows · L368 wait"""
+import json, os, os.path as osp, re, shutil, subprocess, sys, time
+
+from _kit import paths
+from _kit.jsonio import dumps, read_json, read_state, read_text, write_atomic
+from pokey.lib.common import mem
+
+POKEY_PY = osp.join(paths.KITLIB, 'pokey', 'pokey.py')
+
+
+# ---- guide doc: the process docs entry qa.guideDoc (unset: the first); none = the task text guides
+def guide_doc_spec():
+    """Get-QaGuideDocSpec -> {key, label, rx, legacy} | None."""
+    from _kit.config import setting
+    from pokey.lib.common import process_docs
+    docs = process_docs()
+    if not docs:
+        return None
+    want = str(setting('qa.guideDoc', '') or '')
+    keys = [d['key'] for d in docs]
+    at = keys.index(want) if want in keys else (-1 if want else 0)
+    if at < 0:
+        raise RuntimeError(f"qa.guideDoc '{want}' is not a process docs key ({', '.join(keys)})")
+    d = docs[at]
+    legacy = {'testing-doc': 'human', 'testing-ai': 'ai'}.get(d['key']) if d['key'].lower().startswith('testing-') else ['human', 'ai'][min(at, 1)]
+    return {'key': d['key'], 'label': d['label'], 'rx': d['linkRx'], 'legacy': legacy}
+
+
+def guide_doc_url(description, track, spec):
+    """Get-QaGuideDocUrl: a '<label>: [x](url)' line in the task text, else the tracking file's docs.<key> (older: docs.human / docs.ai)."""
+    if not spec:
+        return None
+    m = re.search(rf"(?im)(?:{spec['rx']}):\*{{0,2}}\s*\[[^\]]*\]\((?P<u>https?://[^)\s]+)\)", description or '')
+    if m:
+        return m.group('u')
+    docs = (track or {}).get('docs') if isinstance(track, dict) else None
+    v = (mem(docs, spec['key']) or mem(docs, spec['legacy'])) if docs else None
+    return str(v) if v else None
+
+
+def left_out_fix(tid, why):
+    """Get-QaLeftOutFix: a left-out task's fix route; '' = nothing to fix (not live / waits on / other product: a person's deploy word)."""
+    for rx, fix in ((r'^no MRs', f'devy (track): link its MRs: bossy.py track add -Task {tid} -Mrs <repo>!<iid>'),
+                    (r'^no ".*" link', f'devy (finish): write the human testing doc and link it on {tid} (crafty ship.md finish)'),
+                    (r'^not readable', f'coordinator: check the task id {tid} in the tracker'),
+                    (r'^(no )?qa\.targets', f"kitty: a qa.targets rule for {tid}'s repos (kit.local.json)")):
+        if re.search(rx, why or '', re.I):
+            return fix
+    return ''
+
+
+def copy_guide(kept, dest):
+    """Copy-QaGuide: the kept testing doc's head + its newest '## <env> run <date>' / '## Round <n> — <date>' section without its
+    '### Evidence index'; older runs only named (a 1494-line guide filled testers' context)."""
+    gl = (read_text(kept) or '').splitlines()
+    rx = re.compile(r'^## (?!#).*\b(?:run|round \d+\W+)\s*(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2})?)', re.I)
+    runs = [(i, m.group(1)) for i, ln in enumerate(gl) if (m := rx.search(ln))]
+    if not runs:
+        shutil.copyfile(kept, dest)
+        return
+    at = max(runs, key=lambda r: r[1])[0]
+    end = next((i for i in range(at + 1, len(gl)) if re.match(r'^## (?!#)', gl[i])), len(gl))
+    sec = gl[at:end]
+    ev = next((i for i, ln in enumerate(sec) if re.match(r'^###\s+Evidence index', ln, re.I)), None)
+    ev_n = 0
+    if ev is not None:
+        ev_end = next((i for i in range(ev + 1, len(sec)) if re.match(r'^#{2,3} ', sec[i])), len(sec))
+        ev_n = len([x for x in sec[ev:ev_end] if re.match(r'^\|\s*\[', x)])
+        sec = sec[:ev] + sec[ev_end:]
+    older = len(runs) - 1
+    cut = ' and '.join(x for x in (f'older runs ({older})' if older else '', f"the newest run's evidence index ({ev_n} files)" if ev_n else '') if x)
+    body = gl[:runs[0][0]] + sec + (['', f'> Not copied: {cut}. In {kept} (read a range when a retest needs one)'] if cut else [])
+    _write_lines(dest, '\n'.join(body))
+
+
+def _write_lines(path, text):
+    """Set-Content -Encoding utf8: no BOM, a closing newline."""
+    with open(path, 'w', encoding='utf-8', newline='') as h:
+        h.write(text + '\n')
+
+
+# ---- deploy rows: deployed-checks rows -> not live / local parts / another product
+def deployed_rows(mrs, target):
+    """Invoke-Deployed -Mrs -Target -Json: pokey.py deployed once ported, else pokey.py -> rows [{mr, state, detail, ...}]."""
+    from _kit.proc import python_exe, run_exe
+    args = ['deployed', '-Mrs', ','.join(mrs), '-Target', target, '-Json']
+    r = run_exe(python_exe(), ['-X', 'utf8', POKEY_PY, *args], timeout=900)
+    if r.code == 2 and 'not ported yet' in (r.err or ''):
+        r = run_exe(sys.executable, ['-X', 'utf8', osp.join(paths.KITLIB, 'pokey', 'pokey.py'), *args], timeout=900)
+    out = r.out or ''
+    at = min([i for i in (out.find('['), out.find('{')) if i >= 0], default=-1)
+    try:
+        rows = json.loads(out[at:]) if at >= 0 else None
+    except ValueError:
+        rows = None
+    if rows is None:
+        raise RuntimeError(f"deployed -Json gave no JSON (exit {r.code}): {' | '.join((out + (r.err or '')).splitlines()[-3:])}")
+    return [x for x in (rows if isinstance(rows, list) else [rows]) if isinstance(x, dict)]
+
+
+def split_live_parts(dep):
+    """Split-QaLiveParts: an MR with no build on the target (NO-TARGET) next to a live one runs on the local env."""
+    not_live = [r for r in dep if not re.match(r'^(DEPLOYED|N/A|MANUAL)', str(r.get('state') or ''), re.I)]
+    no_tgt = [r for r in not_live if str(r.get('state') or '').upper() == 'NO-TARGET']
+    if no_tgt and len(no_tgt) == len(not_live) and [r for r in dep if re.match(r'^DEPLOYED', str(r.get('state') or ''), re.I)]:
+        return {'notLive': [], 'local': [str(r.get('mr') or '') for r in no_tgt]}
+    return {'notLive': not_live, 'local': []}
+
+
+def waits_on_not_live(tid, tk, target, dep_fn=deployed_rows):
+    """Get-QaWaitsOnNotLive: the tasks this one waits on whose MRs are not live on the target (it stays untested, never failedTesting)."""
+    from pokey.lib.common import task_waits_on
+    out = []
+    for w in task_waits_on(tid, tk):
+        wm = [x for x in (((read_state(paths.task_file(w)) or {}).get('track') or {}).get('mrs') or []) if x]
+        if wm and split_live_parts(dep_fn(wm, target))['notLive']:
+            out.append(w)
+    return out
+
+
+def other_target(dep):
+    """Test-QaOtherTarget: every row N/A, at least one proven for this target ('n/a for <t>'): another product's change."""
+    rows = [r for r in dep or [] if r]
+    return bool(rows) and all(str(r.get('state') or '').upper() == 'N/A' for r in rows) and any(
+        str(r.get('detail') or '').lower().startswith('n/a for ') for r in rows)
+
+
+# ---- prepare
+def _cell(text):
+    return re.sub(r'\s+', ' ', str(text or '')).replace('|', '\\|')
+
+
+def prepare(*, job='', run_dir='', wait: int = -1):
+    """Invoke-Prepare: the workflow reads the last line 'RUN <run JSON>'."""
+    if run_dir:
+        rf = osp.join(run_dir, 'run.json')
+        if not osp.exists(rf):
+            raise RuntimeError(f'no run.json in {run_dir}')
+        print('RUN ' + json.dumps(json.loads(read_text(rf)), ensure_ascii=False, separators=(',', ':')))
+        return 0
+    if not job:
+        print('usage: pokey.py prepare -Job <job JSON | file> [-Wait <s>] | -RunDir <run>')
+        return 2
+    job_file = osp.isfile(job)
+    job_base = f"{job}.{paths.hash_text((read_text(job) or '').strip())[:8].lower()}" if job_file else ''
+    if wait >= 0:
+        print(wait_prepare(job, job_base, wait))
+        return 0
+    for line in _prepare(job, job_file, job_base):
+        print(line)
+        sys.stdout.flush()
+    return 0
+
+
+def _prepare(job, job_file, job_base):
+    from _kit import tracker
+    from _kit.config import conf, setting, value
+    from _kit.jsonio import read_tracking
+    from _kit.params import param
+    from _kit.status import limit_words
+    from _kit.clock import now, parse as parse_time
+    from _kit.markdown import format_doc
+    from pokey.lib.common import kit_cmd, new_kit_name, remove_name_key, task_key
+    from pokey.lib.targets import qa_lanes, target_local_env
+    from _kit.host import host_project, invoke, mr_url_parts
+    jb = json.loads(read_text(job) if job_file else job)
+    if not isinstance(jb, dict) or not (jb.get('runFolder') and jb.get('target')):
+        raise RuntimeError('prepare: the job needs runFolder and target')
+    nz = lambda v: [x for x in (v if isinstance(v, list) else [v]) if x]
+    new_run_id = lambda kind: new_kit_name(kind, str(jb.get('name') or ''))
+    target = str(jb['target'])
+    # <testy-id> -> testy-<name words>; a date placeholder or a leading '-': the testy run name, never a date
+    if m := re.search(r'<(?P<k>[a-z]+)-id>', str(jb['runFolder']), re.I):
+        jb['runFolder'] = re.sub(r'<[a-z]+-id>', new_run_id(m.group('k')).replace('\\', '\\\\'), str(jb['runFolder']), flags=re.I)
+    d = str(jb['runFolder'])
+    if re.search(r'<[yMdHms][^<>]*>', d, re.I):
+        d = re.sub(r'-(?=$|[\\/])', '', re.sub(r'(?:<[yMdHms][^<>]*>[-_]?)+', lambda _: f"{new_run_id('testy')}-", d, flags=re.I))
+    if not osp.isabs(d):
+        d = osp.join(osp.dirname(conf().kit), d)   # from the workspace root, never this cwd
+    if osp.basename(d.rstrip('\\/')).startswith('-'):
+        d = osp.join(osp.dirname(d.rstrip('\\/')), new_run_id('testy') + osp.basename(d.rstrip('\\/')))
+    if osp.isdir(d) and any(fs for _, _, fs in os.walk(d)):
+        raise RuntimeError(f'prepare: {d} exists with files: pass another name, or launch with {{ runDir }}')
+    os.makedirs(osp.join(d, 'guides'), exist_ok=True)
+    d = osp.abspath(d).replace('\\', '/')
+    # 1. candidates: lists x statuses, plus tasks, minus exclude
+    lists = nz(jb.get('lists')) or nz(value('trackerLists', [])) or ['']
+    sts = nz(jb.get('statuses')) or [x for x in ('inTest', 'promoted', 'review', 'inProgress') if not tracker.status_off(x)][:1]
+    ids, st_pick = nz(jb.get('tasks')), nz(jb.get('statuses'))
+    is_st = lambda s, x: tracker.status_is(str(s or ''), x) or str(s or '').lower() == str(x).lower()
+    cand = {}
+    if ids:   # named tasks: exactly those plus their subtasks (in statuses when given, else open ones)
+        for tid in ids:
+            cand[str(tid)] = ''
+            for sub in ((tracker.get_task(str(tid)) or {}).get('subtasks') or []):
+                if sub.get('id') and (any(is_st(sub.get('status'), x) for x in st_pick) if st_pick else not tracker.status_is(str(sub.get('status') or ''), 'closed')):
+                    cand[str(sub['id'])] = ''
+    else:
+        for ls in lists:
+            for st in sts:
+                for row in tracker.get_tasks(str(ls), str(st)) or []:
+                    if row.get('id'):
+                        cand[str(row['id'])] = str(ls)
+    n_tracked = 0   # tracked tasks a list sweep misses, merged within deploy.doneLookbackDays, live status in a selected role
+    if not ids and not nz(jb.get('lists')):
+        lb = float(param('deploy.doneLookbackDays') or 0)
+        for o in (read_tracking().get('tasks') or {}).values():
+            at = parse_time(o.get('doneAt')) if isinstance(o, dict) else None
+            if not (at and o.get('task') and o.get('done')) or str(o['task']) in cand or (now() - at).total_seconds() / 86400 > lb:
+                continue
+            try:
+                lt = tracker.get_task(str(o['task']))
+            except Exception:
+                lt = None
+            if lt and any(is_st(lt.get('status'), x) for x in sts):
+                cand[str(o['task'])] = ''
+                n_tracked += 1
+    for tid in nz(jb.get('exclude')):
+        cand.pop(str(tid), None)
+    n_list = len(cand) - n_tracked
+    # mine: on for a sweep nobody narrowed (tracker.mineOnly); named tasks, lists, assignee or all widen it; explicit mine wins
+    mine_on = False if jb.get('all') else bool(jb['mine']) if jb.get('mine') is not None else tracker.mine_only() and not ids and not nz(jb.get('lists'))
+    owner = [x for x in (tracker.person(str(jb['assignee'])) if jb.get('assignee') else tracker.me() if mine_on else []) if x]
+    if (mine_on or jb.get('assignee')) and not owner:
+        raise RuntimeError("prepare: the tracker's login user is unknown (tracker.owner in kit.local.json), so 'mine' selects nothing: name tasks, or pass all")
+    tgt_rules = setting(f'qa.targets.{target}', None)
+    g_spec = guide_doc_spec()
+    items, left, by_doc, job_local = [], [], {}, None
+    for tid in list(cand):
+        tk = tracker.get_task(tid) or {}
+        nm = str(tk.get('name') or '')
+
+        def out(why):
+            left.append({'id': tid, 'name': nm, 'reason': why, 'fix': left_out_fix(tid, why)})
+        if not nm:
+            out('not readable in the tracker')
+            continue
+        if owner and not tracker.assigned(tk.get('assignees'), owner):
+            continue
+        # 2. MRs (tracking, else MR links in the description) and the human testing doc
+        trk = read_json(paths.task_file(tid))
+        trk = trk if isinstance(trk, dict) else None
+        mrs = [x for x in (((trk or {}).get('track') or {}).get('mrs') or []) if x]
+        if not mrs:
+            mrs = list(dict.fromkeys(f"{mu['repo'].split('/')[-1]}!{mu['n']}" for u in re.findall(r'https?://\S+?/(?:-/merge_requests|pulls?|pull-requests)/\d+', str(tk.get('description') or ''))
+                                     if (mu := mr_url_parts(u))))
+        doc = guide_doc_url(str(tk.get('description') or ''), trk, g_spec)
+        if not mrs:
+            out('no MRs (tracking or task links)')
+            continue
+        if g_spec and not doc:
+            out(f'no "{g_spec["label"]}:" link')
+            continue
+        doc = doc or f'task:{tid}'   # no guide doc configured: the task text is the guide
+        # 3. target: the job's target names a targets.local.json entry, else the first qa.targets rule that matches
+        it = {'code': '', 'title': nm, 'guideFile': '', 'lane': next(iter(qa_lanes())), 'subtasks': [{'id': tid, 'name': nm, 'mrs': ', '.join(mrs)}]}
+        if tgt_rules:
+            repo_names = [x.split('!')[0] for x in mrs]
+            got, cut = {}, []
+
+            def mr_paths():   # asked once; a cut list cannot prove a path is absent (K68s)
+                if 'p' not in got:
+                    got['p'] = []
+                    for x in mrs:
+                        r0 = x.split('!')
+                        ch = invoke('mr.changes', {'repo': host_project(r0[0], raw=True), 'n': r0[1]}) or {}
+                        if ch.get('overflow') or len(ch.get('changes') or []) >= 100:
+                            cut.append(x)
+                        got['p'] += [str(c.get('new_path') or '') for c in ch.get('changes') or []]
+                return got['p']
+            hit = cut_rule = None
+            for rule in (tgt_rules if isinstance(tgt_rules, list) else [tgt_rules]):
+                if ((not rule.get('lists') or cand[tid].lower() in [str(x).lower() for x in rule['lists']]) and
+                        (not rule.get('repos') or [r for r in repo_names if r.lower() in [str(x).lower() for x in rule['repos']]]) and
+                        (not rule.get('nameRegex') or re.search(rule['nameRegex'], nm, re.I))):
+                    if not rule.get('pathRegex') or [p for p in mr_paths() if re.search(rule['pathRegex'], p, re.I)]:
+                        hit = rule
+                        break
+                    if cut:
+                        cut_rule = rule
+                        break
+            if cut_rule:
+                out(f"qa.targets.{target} rule -> {cut_rule.get('target')}: {', '.join(cut)} changes list cut by the host, pathRegex unprovable (name the task's target in the job)")
+                continue
+            if not hit:
+                out(f'no qa.targets.{target} rule matches')
+                continue
+            it['target'] = str(hit.get('target') or '')
+            if hit.get('localEnv'):
+                it['localEnv'] = str(hit['localEnv'])
+        else:
+            it['target'] = target
+            if job_local is None:
+                job_local = target_local_env(target) or ''
+            if job_local:
+                it['localEnv'] = job_local   # a local target: envy deploys what is missing (lead)
+        # 4. live: every MR deployed on the target (N/A, MANUAL count as in; all N/A for this target: left out)
+        if not it.get('localEnv'):
+            dep = deployed_rows(mrs, it['target'])
+            if other_target(dep):
+                out(f"other product / target: {', '.join(mrs)} N/A on {it['target']} (no change for it)")
+                continue
+            lp = split_live_parts(dep)
+            if lp['local']:
+                it['localParts'] = lp['local']
+            if lp['notLive']:
+                rows = ', '.join(f"{r.get('mr')} {r.get('state')}" for r in lp['notLive'])
+                out(f"not live on {it['target']}: {rows}")
+                continue
+            wo = waits_on_not_live(tid, tk, it['target'])
+            if wo:
+                out(f"waits on {', '.join(wo)}: not deployed on {it['target']} yet (untested, not failedTesting)")
+                continue
+        if doc in by_doc:   # tasks sharing a doc = one item
+            by_doc[doc]['subtasks'].append(it['subtasks'][0])
+            continue
+        it['code'] = f'T{len(items) + 1}'
+        gf = f"{d}/guides/{it['code']}.md"
+        kept = osp.join(paths.kit_path('docs'), f'{tid}_testing-doc.md')
+        if osp.exists(kept):
+            copy_guide(kept, gf)
+        elif doc.startswith('task:'):
+            _write_lines(gf, f"# Guide: {nm}\n\nNo testing doc configured (process.docs): test what the task text below asks.\n\n{tk.get('description') or ''}")
+        else:
+            _write_lines(gf, f"# Guide: {nm}\n\n{g_spec['label']}: {doc} (no kept copy: read the doc itself, fully, before the first check)")
+        it['guideFile'] = gf
+        if not doc.startswith('task:'):
+            it['guideUrl'] = doc
+        items.append(it)
+        by_doc[doc] = it
+    # 5. run.json + lead-notes.md; label '<KEY> <short title>' (+N more tasks); title: 25 words at most
+    lb = ''
+    lk = task_key(str(items[0]['subtasks'][0]['id'])) if items else ''
+    if lk and (m := re.match(r'^(?:\[[^\]]+\]\s*)?(?:[^:]{1,30}:\s*)?(?P<t>.+)$', remove_name_key(items[0]['title']))):
+        lb = f"{lk} {limit_words(m.group('t'), 7)}" + (f' +{len(items) - 1}' if len(items) > 1 else '')
+    rs = jb.get('runSettings') if isinstance(jb.get('runSettings'), dict) else {}
+    run = {'name': str(jb.get('name') or ''), 'label': lb, 'started': paths.kit_stamp(),
+           'title': limit_words(f"{target}: {'; '.join(i['title'] for i in items)}", 25, f'+{len(items)}-items'), 'target': target,
+           'kitDir': str(jb.get('kitDir') or ''), 'runDir': d, 'mandate': nz(rs.get('mandate')), 'tracker': {'list': str(lists[0])}, 'items': items, 'left': left}
+    for k in rs:
+        if k and k not in run:
+            run[k] = rs[k]
+    write_atomic(f'{d}/run.json', dumps(run))
+    write_atomic(f'{d}/lead-notes.md', format_doc('lead-notes', {
+        'name': osp.basename(d), 'in': len(items), 'out': len(left), 'of': len(cand), 'statuses': ' / '.join(map(str, sts)), 'target': target,
+        'lists': str(n_list), 'offList': str(n_tracked),
+        'items': [{'item': f"{i['code']} {_cell(i['title'])}", 'state': f"envy.py status -Env {i['localEnv']}: every MR commit running?" if i.get('localEnv') else 'to check'} for i in items],
+        'left': [{'task': f"{x['id']} {_cell(x['name'])}", 'reason': _cell(x['reason'])} for x in left]}))
+    yield f'prepared {d}: {len(items)} item(s), {len(left)} left out of {len(cand)} (lists {n_list}, tracked off-list {n_tracked})'
+    lfx = [x for x in left if x['fix']]
+    for x in lfx:
+        yield f"LEFT-OUT {x['id']}: {x['reason']} -> {x['fix']}"
+    if lfx:   # the coordinator acts at once (bossy E6)
+        msg = f"LEFT-OUT {len(lfx)} task(s) of {osp.basename(d)}: " + ' · '.join(f"{x['id']} {x['reason']} -> {x['fix']}" for x in lfx)
+        try:
+            kit_cmd('bossy', 'board', 'msg', '-Agent', osp.basename(d), '-To', 'coordinator', '-Text', msg[:1900], timeout=120)
+        except Exception:
+            pass
+    line = 'RUN ' + json.dumps(run, ensure_ascii=False, separators=(',', ':'))
+    if job_file:
+        write_atomic(f'{job_base}.run', line)
+    yield line
+
+
+# ---- wait: prepare runs detached once per job text; each call waits <= s for its RUN line, else WAITING
+def wait_prepare(job, base, seconds):
+    """Wait-QaPrepare: a slow prepare in a step's foreground gave no RUN line; an agent's background shell dies with it."""
+    from _kit.params import param
+    from _kit.proc import pid_alive, pid_start, python_exe, spawn_hidden
+    if not base:
+        raise RuntimeError('prepare -Wait needs -Job <file>')
+    out_f, pid_f, log_f = f'{base}.run', f'{base}.pid', f'{base}.log'
+    if osp.exists(out_f):
+        try:
+            old_dir = str(json.loads(re.sub(r'^RUN ', '', read_text(out_f) or '')).get('runDir') or '')
+        except (ValueError, AttributeError):
+            old_dir = ''
+        if time.time() - osp.getmtime(out_f) > 7200 or not (old_dir and osp.exists(osp.join(old_dir, 'run.json'))):
+            for f in (out_f, pid_f):   # an older run of the same job, or its folder gone: select again
+                if osp.exists(f):
+                    os.remove(f)
+
+    def holder():
+        lo = read_json(pid_f)
+        return lo if isinstance(lo, dict) and lo.get('pid') and pid_alive(lo['pid'], lo.get('start')) else None
+    if not osp.exists(out_f) and not holder():
+        with open(log_f, 'w') as lo, open(log_f + '.err', 'w') as le:
+            p = spawn_hidden([python_exe(), '-X', 'utf8', POKEY_PY, 'prepare', '-Job', job], stdin=subprocess.DEVNULL, stdout=lo, stderr=le,
+                             close_fds=True)
+        write_atomic(pid_f, json.dumps({'pid': p.pid, 'start': pid_start(p.pid)}))
+    until = time.time() + min(seconds, float(param('guard.fgTimeoutMaxSec') or 120) - 30)   # returns under the cap: the step reruns it
+    while not osp.exists(out_f) and holder() and time.time() < until:
+        time.sleep(int(os.environ['KIT_POLL_MS']) / 1000 if os.environ.get('KIT_POLL_MS') else 2)   # poll-ok: a local file, bounded under the cap
+    if osp.exists(out_f):
+        return (read_text(out_f) or '').rstrip()
+    if lh := holder():
+        return f"WAITING prepare still running (pid {lh['pid']}, log {log_f}): run the same command again"
+    if osp.exists(pid_f):
+        os.remove(pid_f)
+    tail = [x for f in (log_f, log_f + '.err') for x in (read_text(f) or '').splitlines()[-3:]]
+    raise RuntimeError(f"prepare stopped without a RUN line (log {log_f}): {' | '.join(tail)}")

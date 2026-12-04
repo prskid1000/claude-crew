@@ -11,12 +11,12 @@ description: "Load when: reverse-engineering a shipped app or binary without its
 | File | Read / run at |
 |---|---|
 | `<kit>/LESSONS.md` | step 0: `bossy.py learn -Read -Skill reversy` |
-| `reversy.py` | steps 1-3: the entry (`--help` per verb) |
-| `lib.py`, `binary.py`, `managed.py`, `android.py`, `web.py`, `firmware.py`, `runtime.py` | imported by `reversy.py` (nothing to study) |
-| `pins.json` | the only tool downloads allowed (tag, asset, sha256); a mismatch is refused |
+| `scripts/reversy.py` (`reversy.py`: its forwarder) | steps 1-3: the entry (`--help` per verb) |
+| `scripts/lib.py`, `scripts/binary.py`, `scripts/managed.py`, `scripts/android.py`, `scripts/web.py`, `scripts/firmware.py`, `scripts/runtime.py` | imported by `reversy.py` (nothing to study) |
+| `scripts/pins.json` | the only tool downloads allowed (tag, asset, sha256); a mismatch is refused |
 
 ## Steps
-`R` = `python -X utf8 <kit>/skills/reversy/reversy.py --agent <your RUN-ID>`.
+`R` = `python -X utf8 <kit>/skills/reversy/scripts/reversy.py --agent <your RUN-ID>`.
 0. `bossy.py learn -Read -Skill reversy`. Target unclear (app, file, version)? Ask; never guess.
 1. **Pick the verb by target type:** `R binary <file>` · `R managed <dll>` · `R android <apk>` · `R web <file|folder>` ·
    `R firmware <image>` · `R runtime pcap|sqlite <file>` · `R runtime frida <pid> --script <js>` ·

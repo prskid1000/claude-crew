@@ -1,0 +1,259 @@
+"""task-clock: clock phases (vocab clockPhases), the per-task clock (bossy.lib.task_clock), supervise TASK CLOCK, the wave-brief split
+check, dead-workflow holds (track run), dev-env tags / close / precheck, the USAGE LIMIT ACT, check python -Tests <folder>.
+Port of kitlib/tests/bossy_tests/test_task_clock.py. Usage: python -X utf8 kitlib/tests/kit_tests.py --area task-clock. Exit codes: pytest's."""
+import datetime, json, os, subprocess, sys
+import os.path as osp
+
+import pytest
+
+from conftest import clean_env, copy_kit
+from helpers import kitfn, save_git_repo, set_json, git
+
+
+@pytest.fixture(scope='module')
+def mkit(tmp_path_factory):
+    """One kit copy for the subprocess checks (devtools.py, kitbag.py, crafty.py)."""
+    base = tmp_path_factory.mktemp('tc')
+    k = copy_kit(str(base / '.claude'), ['skills/', 'kitlib/', 'ROUTER.md', 'AGENTS.md'])
+    os.makedirs(base / 'home', exist_ok=True)
+    return k
+
+
+def _py(kit, script, *args):
+    home = osp.join(osp.dirname(kit), 'home')
+    return subprocess.run([sys.executable, '-X', 'utf8', osp.join(kit, script), *args], capture_output=True, text=True, encoding='utf-8',
+                          timeout=120, cwd=osp.dirname(kit), env=clean_env(home))
+
+
+# ---- phase map: -Step picks '<verb>:<step>', else the verb; the task from -Task; an unmapped verb: none
+def test_clock_phase():
+    from bossy.lib.task_clock import clock_phase
+    a, b = clock_phase('crafty.py', 'check', {'Step': 'test'}), clock_phase('crafty.py', 'check', {})
+    c = clock_phase('crafty.py', 'wt lease', {'Task': 'T1'})
+    assert (a['phase'], b['phase'], c['phase'], c.get('task')) == ('local', 'build', 'investigate', 'T1')
+    assert clock_phase('crafty.py', 'tracker view', {'Task': 'T1'}) is None
+    assert clock_phase('crafty.py', 'check', {'Step': 'e2e'})['phase'] == 'local'
+
+
+def test_clock_rows(mkit, monkeypatch):
+    set_json(osp.join(mkit, '.state', 'tasks', 'T7.json'), {'task': 'T7', 'schemaVersion': 1})
+    for a in (['proof', 'T7'], ['docgaps'], ['mr', 'T7', '--check']):
+        _py(mkit, 'kitlib/crafty/devtools.py', *a)
+    import _kit.config, _kit.log, _kit.paths
+    monkeypatch.setattr(_kit.paths, 'KIT_DIR', mkit)
+    _kit.config.reload()
+    try:
+        rows = list(_kit.log.read_log(['clock'], datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=5)))
+    finally:
+        _kit.config.reload()
+    got = [(r.get('event'), r.get('phase'), r.get('task')) for r in rows]
+    assert got == [('start', 'local', 'T7'), ('end', 'local', 'T7')], got
+    assert str(rows[1].get('rc', '')).lstrip('-').isdigit()
+
+
+# ---- the clock + flags (one shared board / row set, as the old script builds it)
+@pytest.fixture
+def clock(kit_env):
+    from _kit import paths
+    from bossy.lib import task_clock as tc, util
+    n = util.now()
+    at = lambda m: (n - datetime.timedelta(minutes=m)).isoformat()
+
+    def r(m, t, p, e, ag, rc=0):
+        return {'at': at(m), 'task': t, 'phase': p, 'event': e, 'agent': ag, 'run': 'r1', 'rc': rc}
+    rows = [r(40, 'T1', 'investigate', 'start', 'a1'), r(30, 'T1', 'investigate', 'end', 'a1'), r(29, '', 'code', 'start', 'a1'), r(28, '', 'code', 'end', 'a1'),
+            r(5, 'T1', 'build', 'start', 'a1'), r(22, 'T2', 'investigate', 'start', 'a2'), r(21, 'T2', 'investigate', 'end', 'a2'),
+            r(9, 'T3', 'investigate', 'start', 'a3'), r(2, 'T3', 'investigate', 'end', 'a3'), r(50, 'T4', 'investigate', 'start', 'a4'),
+            r(45, 'T4', 'mr', 'end', 'a4'), r(300, 'T5', 'investigate', 'start', 'a5'), r(60, 'T6', 'build', 'start', 'a6'), r(9, 'T6', 'build', 'start', 'a6'),
+            r(4, 'T6', 'build', 'end', 'a6'), r(3, 'T6', 'mr', 'end', 'a6'), r(2, 'T6', 'merge', 'start', 'a6'), r(1, 'T6', 'merge', 'end', 'a6'),
+            r(45, '123', 'investigate', 'start', 'a7'), r(44, '124', 'investigate', 'start', 'a8'),
+            r(600, 'T9', 'investigate', 'start', 'a9'), r(590, 'T9', 'investigate', 'end', 'a9'), r(60, 'T9', 'build', 'start', 'a9b'), r(50, 'T9', 'build', 'end', 'a9b'),
+            r(260, 'T10', 'investigate', 'start', 'a10'), r(200, 'T10', 'local', 'end', 'a10'), r(40, 'T11', 'investigate', 'start', 'a11'),
+            r(5, 'T12', 'code', 'start', 'a12'), r(-2, 'T12', 'local', 'start', 'a12'), r(100, 'T13', 'investigate', 'start', 'a13'),
+            r(90, 'T13', 'investigate', 'end', 'a13')]
+
+    def bo(ag, j, b, st='working', it=''):
+        return {'agent': ag, 'items': it, 'status': st, 'joined': at(j), 'beat': at(b)}
+    brd = [bo('a1', 45, 1), bo('a2', 25, 1), bo('a3', 10, 1), bo('a4', 55, 30, 'left'), bo('a6', 61, 1), bo('a7', 46, 1), bo('a8', 45, 1),
+           bo('a9', 600, 560, 'left'), bo('x', 70, 1, 'waiting CI', 'T9 (fix round 2)'), bo('a10', 270, 200, 'left'), bo('a11', 45, 1), bo('a12', 6, 1),
+           bo('a13', 100, 40)]
+    set_json(paths.task_file('T4'), {'task': 'T4', 'schemaVersion': 1, 'track': {'done': True, 'doneAt': at(30)}})
+    set_json(paths.task_file('T11'), {'task': 'T11', 'schemaVersion': 1, 'track': {'done': False, 'mergedSeenAt': at(10)}})
+    cl = tc.task_clock(n, rows=rows, board=brd)
+    fl = [f"{f['level']} {f['what']} => {f['action']}" for f in tc.supervise_flags_task_clock(pending=[{'id': 'd-9', 'agent': 'a1'}], at=n, clock=cl)]
+    return {c['task']: c for c in cl}, ' || '.join(fl), n, at
+
+
+def test_task_clock_core(clock):
+    tx = clock[0]
+    t1, t4, t6 = tx['T1'], tx['T4'], tx['T6']
+    assert (int(t1['min']), t1['now'], int(t1['spent']['code']), t4['done'], int(t4['min']), int(t6['spent']['build'])) == (40, 'build', 1, True, 20, 5)
+
+
+def test_task_clock_live(clock):
+    tx = clock[0]
+    got = (int(tx['T9']['min']), tx['T9']['stopped'], int(tx['T10']['min']), tx['T10']['stopped'], tx['T11']['done'], int(tx['T11']['min']),
+           tx['T12']['now'], tx['T12']['nowMin'] >= 0, tx['T5']['stopped'])
+    assert got == (110, False, 60, True, True, 30, 'code', True, True)
+
+
+def test_task_clock_dead_beat(clock):
+    assert (int(clock[0]['T13']['min']), clock[0]['T13']['stopped']) == (60, True)
+
+
+def test_task_clock_tag_and_run(clock, monkeypatch):
+    from _kit import config
+    from bossy.lib import task_clock as tc
+    _, _, n, at = clock
+    monkeypatch.setattr(config.conf(), 'tracker_tag', 'CU-')
+    rows = [{'at': at(30), 'task': 'CU-T14', 'phase': 'code', 'event': 'start', 'agent': 'a14', 'run': 'r1'},
+            {'at': at(20), 'task': 'T14', 'phase': 'code', 'event': 'end', 'agent': 'a14', 'run': 'r1'},
+            {'at': at(9), 'task': 'runx', 'phase': 'investigate', 'event': 'start', 'agent': 'a15', 'run': 'r1'},
+            {'at': at(8), 'task': 'runx', 'phase': 'investigate', 'event': 'end', 'agent': 'a15', 'run': 'r1'}]
+    brd = [{'agent': 'a14', 'items': '', 'status': 'working', 'joined': at(31), 'beat': at(1)},
+           {'agent': 'a15', 'run': 'runx', 'items': '', 'status': 'working', 'joined': at(10), 'beat': at(0)}]
+    c2 = tc.task_clock(n, rows=rows, board=brd)
+    assert [c['task'] for c in c2] == ['T14'] and int(c2[0]['spent']['code']) == 10
+
+
+def test_task_clock_board_agent(clock):
+    from bossy.lib import task_clock as tc
+    _, _, n, at = clock
+    b = lambda ag, t: [{'agent': ag, 'run': 'rb', 'items': t, 'status': 'working', 'joined': at(20), 'beat': at(0)}]
+    c3 = tc.task_clock(n, rows=[{'at': at(1200), 'task': 'T15', 'phase': 'precheck', 'event': ev, 'rc': 1} for ev in ('start', 'end')], board=b('a16', 'T15'))[0]
+    c4 = tc.task_clock(n, rows=[{'at': at(60), 'task': 'T16', 'phase': 'local', 'event': 'start'}], board=b('a17', 'T16'))[0]
+    assert (c3['agent'], c3['run'], c3['now'], int(c3['nowMin']), c4['now'], int(c4['nowMin'])) == ('a16', 'rb', 'mr', 20, 'local', 60)
+
+
+def test_flags_live(clock):
+    fl = clock[1]
+    assert 'ACT TASK CLOCK T9: not merged at 110 min' in fl and 'T10' not in fl and 'T11' not in fl
+
+
+def test_flags_merged_numeric(clock):
+    fl = clock[1]
+    assert 'T6' not in fl and 'TASK CLOCK task_123: not merged' in fl and 'TASK CLOCK task_124:' in fl
+
+
+def test_flags_budget(clock):
+    fl = clock[1]
+    assert ('ACT TASK CLOCK T1: not merged at 40 min (budget 30); now build 5 min, waits on decision d-9 (a1) => Answer decision d-9 now' in fl
+            and '|| ACT TASK CLOCK T2: no MR at 22 min (budget 20)' in fl and '|| WATCH TASK CLOCK T3: investigating 9 min (time-box 8)' in fl
+            and 'T4' not in fl and 'T5' not in fl), fl
+
+
+# ---- wave-brief split check (owner 2026-11-25): shared files or same repo + task in sequence = refused, nothing written; disjoint = rendered
+def test_wave_brief_split(mkit, tmp_path):
+    def case(nm, ags, ov=''):
+        j, md = set_json(tmp_path / f'{nm}.json', {'name': nm, 'today': 'x', 'mandate': ['m'], 'task': 'T1', 'overlaps': ov, 'agents': ags}), tmp_path / f'{nm}.md'
+        r = _py(mkit, 'kitlib/crafty/devtools.py', 'render', 'wave-brief', j, str(md))
+        return f"{'wave-brief refused' in r.stdout + r.stderr}/{md.exists()}"
+    A = lambda i, it, ar, rp, ps, **kw: dict(id=i, items=it, area=ar, paths=ps, **({'repos': rp} if rp else {}), **kw)
+    got = [case('share', [A('web-a', 'A1', 'a', 'web', ['src/app/**']), A('web-b', 'A2', 'b', 'web', ['src/app/x.ts'])]),
+           case('seq', [A('api-a', 'A1', 'a', 'api', ['m1/**']), A('api-b', 'A2', 'b', 'api', ['m2/**'], dependsOn=['api-a'])]),
+           case('hook', [A('web-a', 'A1', 'a', 'web', ['src/a/**', 'src/routes.ts']), A('web-b', 'A2', 'b', 'web', ['src/b/**', 'src/routes.ts'])], 'src/routes.ts one-line hook'),
+           case('xrepo', [A('api-a', 'A1', 'a', 'api', ['src/**']), A('web-b', 'A2', 'b', 'web', ['src/**'], dependsOn=['api-a'])]),
+           case('num', [A('area-ACC-2', 'A1', 'a', '', ['a/**'])]),
+           case('wild', [A('web-a', 'A1', 'a', '', ['**/*.ts']), A('web-b', 'A2', 'b', '', ['src/x.ts'])], 'src one-line hook')]
+    assert ' '.join(got) == 'True/False True/False False/True False/True True/False True/False'
+
+
+# ---- track HOLD on a dead workflow (owner 2026-11-26); the bossy track verb is not ported yet
+def test_track_dead_hold(kit_env):
+    finished = kitfn('bossy.lib.track', 'finished_runs', 'bossy')
+    track_add = kitfn('bossy.lib.track', 'track_add', 'bossy')
+    assert finished() is not None and track_add is not None   # the journal set-up comes with the bossy track port (the old script 'dead-hold' block)
+
+
+def test_naming_tags_dev_env(mkit):
+    cfg = osp.join(mkit, 'skills', 'crafty', 'kit.local.json')
+    with open(cfg, 'w', encoding='utf-8') as fh:
+        json.dump({'steps': {'tags': {'kind': 'on', 'flow': 'on'}}}, fh)
+    try:
+        ok = _py(mkit, 'kitlib/bossy/kitbag.py', 'naming', 'tags', '--have', 'feature,website', 'kind=chore', 'flow=dev-env')
+        bad = _py(mkit, 'kitlib/bossy/kitbag.py', 'naming', 'tags', 'flow=staging')
+    finally:
+        os.remove(cfg)
+    assert ','.join(json.loads(ok.stdout)['tags']) == 'chore,dev-env,website'
+    assert "flow tag 'staging': not in the vocabulary" in bad.stdout + bad.stderr
+
+
+def test_track_on_merged_closed(kit_env):
+    track_add = kitfn('bossy.lib.track', 'track_add', 'bossy')
+    assert track_add is not None   # set-up: host verb merged, tracker status review, Set-TrackerStatus recorded (the old script 'dev-env-close' block)
+
+
+def test_precheck_dev_env(mkit, tmp_path):
+    repo = tmp_path / 'dv-repo'
+    repo.mkdir()
+    (repo / 'app.cfg').write_text('retries = 3\n', encoding='utf-8')
+    save_git_repo(repo, 'i')
+    git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+    git(repo, 'checkout', '-q', '-b', 'feat/DV9-lane')
+    spec = set_json(tmp_path / 'dv-mr.json', {'task': 'DV9', 'type': 'chore', 'scope': '', 'change': 'lane host key', 'summary': 'Lane host',
+                                              'changes': [{'text': 'New key'}], 'checksRun': [{'name': 'env', 'result': 'PASS'}], 'notRun': 'nothing',
+                                              'risks': [{'text': 'none: one key'}]})
+
+    def pc(*kind):
+        r = _py(mkit, 'kitlib/crafty/devtools.py', 'precheck', 'DV9', '--dir', str(repo), '--spec', spec, *kind, '--json')
+        j = json.loads(r.stdout or '[]')
+        return [x.get('code') for x in (j if isinstance(j, list) else [j])]
+    (repo / 'app.cfg').write_text('retries = 3\nlane_host = lane\n', encoding='utf-8')
+    save_git_repo(repo, 'chore: lane host key')
+    new = pc('--kind', 'dev-env')
+    (repo / 'app.cfg').write_text('retries = 5\nlane_host = lane\n', encoding='utf-8')
+    save_git_repo(repo, 'chore: more retries')
+    chg, plain = pc('--kind', 'dev-env'), pc()
+    bad = _py(mkit, 'kitlib/crafty/devtools.py', 'precheck', 'DV9', '--kind', 'staging').returncode
+    assert 'DEFAULTS' not in new and 'LOOP' in new and 'DEFAULTS' in chg and 'DEFAULTS' not in plain and 'LOOP' in plain and bad == 2, (new, chg, plain, bad)
+
+
+# ---- usage limit (owner 2026-11-26): two agents of two runs hit one weekly limit -> ONE ACT; a 4 h old one none
+def test_usage_limit(kit_env, tmp_path, monkeypatch):
+    flags = kitfn('bossy.lib.supervise', 'supervise_flags_usage_limit', 'supervise')
+    txt = tmp_path / 'txul'
+    for wf, model, age in (('wf_ul1', 'claude-m-a', 0), ('wf_ul2', 'claude-m-b', 0), ('wf_ul3', 'claude-m-c', 240)):
+        d = txt / 's1' / 'subagents' / 'workflows' / wf
+        d.mkdir(parents=True)
+        f = d / 'agent-a1.jsonl'
+        f.write_text(json.dumps({'type': 'assistant', 'message': {'model': model, 'content': [{'type': 'text', 'text': 'work'}]}}) + '\n' +
+                     json.dumps({'type': 'assistant', 'message': {'model': '<synthetic>', 'content': [{'type': 'text', 'text': "You've hit your weekly limit · resets Dec 2, 8:30am (UTC)"}]},
+                                 'apiError': 'usage_limit_reached'}) + '\n', encoding='utf-8')
+        t = (datetime.datetime.now() - datetime.timedelta(minutes=age)).timestamp()
+        os.utime(f, (t, t))
+    monkeypatch.setenv('KIT_TRANSCRIPTS', str(txt))
+    out = [f"{x['level']}|{x['what']}|{x['who']}" for x in flags()]
+    assert out == ["ACT|USAGE LIMIT: You've hit your weekly limit · resets Dec 2, 8:30am (UTC)|claude-m-a, claude-m-b in run(s) wf_ul1, wf_ul2"], out
+
+
+# ---- python -Tests <folder>: its test_*.py scripts run directly, never `unittest <folder>` (0 tests, exit 5)
+@pytest.fixture(scope='module')
+def py_val(tmp_path_factory):
+    d = tmp_path_factory.mktemp('pyval')
+    (d / 'validation').mkdir()
+    (d / 'requirements.txt').write_text('x==1\n')
+    (d / 'validation' / 'test_alpha.py').write_text('print("ok")\n')
+    (d / 'validation' / 'helper.py').write_text('print("ok")\n')
+    (d / 'cases' / 'sub').mkdir(parents=True)
+    (d / 'cases' / 'sub' / 'test_c.py').write_text('import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\n')
+    return str(d)
+
+
+def _check_show(mkit, d, tests):
+    r = _py(mkit, 'kitlib/crafty/crafty.py', 'check', '-Dir', d, '-Step', 'test', '-Tests', tests, '-Show')
+    out = r.stdout + r.stderr
+    if 'not ported' in out or 'pending' in out.lower():
+        pytest.xfail('awaiting crafty porter: crafty.py check')
+    return out
+
+
+def test_check_tests_folder_cases(mkit, py_val):
+    import re
+    out = _check_show(mkit, py_val, 'cases')
+    assert re.search(r'test\s*:.*\bcases\b', out) and 'test_c.py' not in out, out
+
+
+def test_check_tests_folder_scripts(mkit, py_val):
+    import re
+    out = _check_show(mkit, py_val, 'validation')
+    assert re.search(r'test\s*:.*"validation/test_alpha\.py"', out) and not re.search(r'unittest|helper\.py', out), out

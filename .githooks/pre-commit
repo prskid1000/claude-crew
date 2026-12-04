@@ -3,10 +3,10 @@
 # Agents' Character blocks and tools lines (kitbag.py tools --write) are regenerated when a staged agent or the manifest changes
 # them. No tests: the agent runs them first.
 # Pre-commit blocks only on kitbag.py lint problems (unreached files, budgets: trim first,
-# then kitbag.py budget raise, file cap, conventions). Logic: skills/bossy/bossy.py precommit. Exit 1 = blocked.
+# then kitbag.py budget raise, file cap, conventions). Logic: kitlib/bossy/bossy.py precommit. Exit 1 = blocked.
 root="$(git rev-parse --show-toplevel)"
 if command -v python >/dev/null 2>&1; then
-  exec python -X utf8 "$root/skills/bossy/bossy.py" precommit
+  exec python -X utf8 "$root/kitlib/bossy/bossy.py" precommit
 fi
 echo "pre-commit: Python 3 is not installed, so the kit's graph / lint checks cannot run. Install Python 3, then commit again." >&2
 exit 1

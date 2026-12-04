@@ -1,28 +1,8 @@
-"""crafty.py: crafty commands (SKILL.md steps 1-8). python -X utf8 <kit>/skills/crafty/crafty.py <verb> [args]
-A verb maps to 'crafty.lib.<module>:<function>'. Flags, stdout lines and exit codes match the former crafty entry (tests/py/compare).
-Exit codes: 0 ok · 1 problem · 2 usage.
-"""
-import os, sys
+"""Forwarder (kitty-split, 2026-12-04): this entry moved to <kit>/kitlib/crafty/crafty.py; live sessions, hooks and git filters still call the old path.
+Usage: python -X utf8 <this file> <args>: runs <kit>/kitlib/crafty/crafty.py with the same args. Exit codes: the new entry's.
+Removed once no session started before the split runs (kitbag.py migrate rewrites the git filter; SETUP.md "Wiring")."""
+import os.path as osp, runpy, sys
 
-sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # skills/: _kit + crafty.lib, never this folder
-from _kit import cli
-
-VERBS = {v: 'pending:crafty' for v in ('wt', 'scope', 'stack', 'check', 'gate', 'tracker', 'prior', 'pipes', 'host', 'guard', 'dir', 'checkpoint',
-                                       'runtime', 'local')}
-VERBS['dir'] = 'crafty.lib.dirs:dir_'   # the first ported verb: the pattern every porter follows
-VERBS['checkpoint'] = 'crafty.lib.checkpoint:checkpoint'
-VERBS['host'] = 'crafty.lib.host:host'
-VERBS['scope'] = 'crafty.lib.scope:scope'
-VERBS['stack'] = 'crafty.lib.stack:stack'
-VERBS['gate'] = 'crafty.lib.gate:gate'
-VERBS['pipes'] = 'crafty.lib.pipes:pipes'
-VERBS['prior'] = 'crafty.lib.prior:prior'
-VERBS['runtime'] = 'crafty.lib.runtimes:runtime'
-VERBS['local'] = 'crafty.lib.local_model:local'
-VERBS['wt'] = 'crafty.lib.wt:wt'
-VERBS['check'] = 'crafty.lib.check:check'
-VERBS['guard'] = 'crafty.lib.guard:guard'
-VERBS['tracker'] = 'crafty.lib.tracker_verb:tracker_'
-
-if __name__ == '__main__':
-    sys.exit(cli.dispatch('crafty.py', VERBS, sys.argv[1:], __doc__))
+NEW = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))), *'kitlib/crafty/crafty.py'.split('/'))
+sys.argv[0], sys.path[0] = NEW, osp.dirname(NEW)   # as if run directly: the script's own folder first
+runpy.run_path(NEW, run_name='__main__')

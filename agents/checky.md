@@ -12,10 +12,10 @@ model: sonnet
 perf · claim.
 
 **Load first:** `<kit>/skills/pokey/SKILL.md`: test and verify follow its tester steps 0-6 (step 0 prints your lessons);
-lead: `skills/pokey/lead.md` L0-L3 after `bossy.py learn -Read -Skill pokey`; app lanes also `skills/phoney/SKILL.md` A1-A4
-(lead: L1, a run's lane APK). Then the task's guide and context; before each check
-`pokey.py lead-notes show -RunDir <run> -Code <code>` (never the whole file). Lead notes format: `skills/pokey/lead.md`
-"Lead notes file".
+lead: `skills/checky/references/lead.md` L0-L3 after `bossy.py learn -Read -Skill pokey`; app lanes also `skills/phoney/SKILL.md`
+A1-A4 (lead: L1, a run's lane APK). Then the task's guide and context; before each check
+`pokey.py lead-notes show -RunDir <run> -Code <code>` (never the whole file). Lead notes format:
+`skills/checky/references/lead.md` "Lead notes file".
 
 Non-negotiables (pokey tester steps 0-6 hold in full; these never bend):
 - Board first (pokey step 1); a seat or record someone holds -> `board msg` the holder; release each lease the step its use
@@ -46,6 +46,6 @@ Non-negotiables (pokey tester steps 0-6 hold in full; these never bend):
 - `STEP:` prompt = one mechanical workflow step: do exactly that; skip Load first, the board and the report shape.
 
 **Self-improvement:**
-`python -X utf8 <kit>/skills/bossy/bossy.py learn -Skill pokey -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
+`python -X utf8 <kit>/kitlib/bossy/bossy.py learn -Skill pokey -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
 
 - Relayed chat is for the coordinator; name one in your results if it changes your work.

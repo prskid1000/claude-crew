@@ -1,0 +1,233 @@
+{
+  "_readme": "Parity registry (AGENTS.md \"Parity\"; kitbag.py parity, lint PARITY). adapters.<family>: config key, code file, verbs, caps (Test-KitCap), built-in names, vendor names; fallback.<verb> = what the kit does instead, same outcome (an optional verb); gaps.\"<name>[,<name>]/<verb>[,<verb>]\" = what does not work there and why (kitbag.py parity next lists it to close; a gap the tool cannot close: \"no such feature: <its doc link> <why>\"); accepted.\"<name>/<verb>\" = a fallback that is the design, with its reason (out of parity next); capKeys.<cap> = the keys that turn it on; parity = why a family is not walked. harness: hooks (settings.json hook -> the port's command, else \"gap: <why>\" | \"fallback: <how>\"), features (Claude Code-only features, the same values).",
+  "adapters": {
+    "_readme": "kit-admin.md Parity; code: Register-KitAdapter <kind> <name> @{ <verb> = {...} } (ps1) or ADAPTERS['<kind>']['<name>'] = {...} (py)",
+    "tracker": {
+      "config": "tracker.type",
+      "file": "kitlib/_kit/vendors/tracker_local.py",
+      "verbs": "view url status comment comments create describe rename list owner",
+      "caps": "checklist commentEdit commentDelete statuses move attach dependencies labels tagPrune image images linkMarkers",
+      "names": "command none",
+      "vendors": "clickup github gitlab jira jira-server linear youtrack azure",
+      "fallback": {
+        "image": "tracker images: a plain GET of each inline image (public hosts); one the host refuses is listed with its why, never a sign-in page saved",
+        "images": "tracker images: the inline image URLs of the description (Markdown / HTML image tags); only a tracker that keeps inline images as attachment nodes with no URL (Jira ADF / wiki) lists its image attachments",
+        "checklist": "an Items block in the description (<!-- kit:<name> -->): a markdown task list, the tool's own checklist form where it has no checklist API (Linear, YouTrack: a checklist lives in the description)",
+        "dependencies": "a **Waits on:** line in the description",
+        "linkMarkers": "the plain HTML comment markers <!-- kit:<name> -->, hidden where the tool renders HTML comments (GitHub, GitLab, Azure); a tool that shows them as text or is not proven to hide them (ClickUp, Jira ADF / wiki, Linear, YouTrack) sets caps linkMarkers (zero-width link markers; bossy.py track markers migrates old tasks)",
+        "tagPrune": "by hand: tracker tags prune says UNSUPPORTED; a person deletes the labels no task carries in the tool's label settings (Jira labels have no catalogue: an unused one is gone on its own)"
+      },
+      "gaps": {
+        "linear/checklist": "no such feature: https://linear.app/docs/parent-and-sub-issues an issue has sub-issues, no checklist entity; a checklist is description markdown, which the Items block is (fallback = Linear's own form)",
+        "youtrack/checklist": "no such feature: https://www.jetbrains.com/help/youtrack/devportal/resource-api-issues.html the issue API has no checklist field; checklists are description markdown (https://www.jetbrains.com/help/youtrack/cloud/youtrack-markdown-syntax-issues.html#checklists), which the Items block is (fallback = YouTrack's own form)",
+        "jira-server/checklist": "no such feature: https://docs.atlassian.com/software/jira/docs/api/REST/9.17.0/ Jira Data Center REST has no checklist resource, only sub-tasks (Marketplace apps add one); the Items block stands",
+        "jira/checklist": "no such feature: https://developer.atlassian.com/platform/framework/adf-builder/reference/nodes/taskList/ ADF taskList is not supported in Jira issue fields (Marketplace apps only); the Items block stands",
+        "jira/tagPrune": "no such feature: https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-labels/ labels have no catalogue entity (a GET list only, no delete): a label no issue carries is gone on its own",
+        "jira-server/tagPrune": "no such feature: https://docs.atlassian.com/software/jira/docs/api/REST/9.17.0/ Jira Data Center has no label resource to delete: labels live on issues only, an unused one is gone on its own"
+      },
+      "accepted": {
+        "clickup,github,gitlab,linear,youtrack,azure/images": "their descriptions keep each inline image as a Markdown / HTML image URL, which tracker images already reads; the image verb fetches it"
+      }
+    },
+    "git-host": {
+      "config": "gitHostType",
+      "file": "kitlib/_kit/host.py",
+      "verbs": "mr.get mr.list mr.changes mr.create mr.update mr.merge mr.unauto mr.url mr.parseRef whoami repo.base repo.commit repo.compare branch.protect",
+      "caps": "mr.labels",
+      "names": "command",
+      "vendors": "github gitlab bitbucket azure gitea",
+      "fallback": {
+        "mr.labels": "a Tags: line in the MR body (devtools.py mr_labels)"
+      },
+      "gaps": {
+        "bitbucket/mr.labels": "no such feature: https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/ Bitbucket Cloud pull requests have no labels; the Tags: body line (fallback) stands"
+      }
+    },
+    "report": {
+      "config": "reports.type",
+      "file": "kitlib/crafty/devtools.py",
+      "verbs": "publish selftest",
+      "caps": "evidence tags",
+      "names": "markdown html command",
+      "vendors": "gdocs pdf confluence notion"
+    },
+    "ci": {
+      "config": "ci.type",
+      "file": "kitlib/_kit/host.py",
+      "verbs": "runs jobs log status config failure parseUrl",
+      "names": "command none",
+      "values": "host",
+      "vendors": "github gitlab bitbucket azure gitea jenkins"
+    },
+    "transcript": {
+      "config": "board tool",
+      "file": "kitlib/_kit/status.py",
+      "verbs": "root last",
+      "caps": "agentMeta",
+      "names": "claude none",
+      "gaps": {
+        "none/agentMeta": "no transcript (another tool): no agent to look up; board and journal only"
+      }
+    },
+    "deploy-kind": {
+      "config": "repos[].deploys[] (kind)",
+      "file": "kitlib/pokey/lib/deployed.py",
+      "verbs": "isDeployed plan",
+      "caps": "deploy",
+      "names": "command ci-job branch-mr ssh tag probe manual awsStack laneApk",
+      "fallback": {
+        "lastDeploy": "the kit's deploy log (bossy.py deploy run / record) of the target: the deploy board's last time (manual, probe: a person deploys, no system records it)",
+        "deploy": "the row's command.deploy line ({sha} {repo} {mr}; bossy.py deploy run), else UNSUPPORTED: a person deploys, then bossy.py deploy record (probe: it only reads the live commit)",
+        "isRunning": "a bossy.py deploy run of the target in flight (deploys/running-<target>.json, its process alive: lib/deploys.py Test-KitDeployRunning; manual, probe: no system to ask; laneApk: the build runs inside deploy run)",
+        "restart": "the row's command.restart line ({service}), else its ssh block (host, manager or restartCmd), else bossy.py deploy restart refuses naming them (a kind is the delivery path, not the runtime: the row says how its service restarts)"
+      },
+      "accepted": {
+        "probe/deploy": "a probe only reads the live commit: no delivery path of its own (command.deploy or a person)",
+        "branch-mr,ci-job,tag,manual,probe/restart": "a kind is the delivery path, not the runtime: the row's command.restart or ssh block says how its service restarts",
+        "manual,probe/lastDeploy": "a person deploys and no system records it: the kit's deploy log (deploy record) is the record",
+        "manual,probe/isRunning": "a person deploys: no system to ask; a kit deploy run's marker covers the runs the kit makes",
+        "laneApk/isRunning": "the build runs inside bossy.py deploy run (phoney.py build, no remote pipeline): its running marker is the whole truth"
+      }
+    },
+    "secret-store": {
+      "config": "secrets.store",
+      "file": "kitlib/_kit/vendors/secret_store.py",
+      "verbs": "get",
+      "caps": "write list rotate",
+      "names": "file env keychain command",
+      "gaps": {
+        "env/write,set,delete,rotate": "no such feature: https://learn.microsoft.com/en-us/windows/win32/procthread/environment-variables a process changes only its own environment and its children's, never the owner's shell or CI that set it (UNSUPPORTED names it; a written file would be a second store: use file or keychain)"
+      }
+    },
+    "process-gate": {
+      "config": "process.gates.<gate>",
+      "file": "kitlib/crafty/lib/process_gates.py",
+      "verbs": "promote merge finish bugFix mrBody",
+      "names": "",
+      "vendors": "testingDocs reproRow",
+      "parity": "a built-in is one rule for its own gates (testingDocs: promote here, finish / merge / mrBody in devtools.py; reproRow: bugFix in devtools.py); an unset gate passes"
+    },
+    "db-engine": {
+      "config": "localEnv db.engine",
+      "file": "kitlib/envy/lib/db_engines.py",
+      "verbs": "query exec jdbc sql",
+      "names": "",
+      "caps": "marks temp sizes kill snap revert unsnap",
+      "capKeys": {
+        "marks": "supportsMarks revert",
+        "temp": "supportsTemp tempSql",
+        "sizes": "schemaSizes sizes",
+        "revert": "revert supportsMarks"
+      },
+      "vendors": "mysql mariadb postgres sqlserver sqlite oracle mongodb redis elasticsearch opensearch",
+      "fallback": {
+        "query": "the engine's sql verb when the env sets no db.query line (envy.py Invoke-Hook query)",
+        "snap": "none needed: the position (a binlog file:offset, an SCN) is the mark, zero bytes",
+        "unsnap": "none needed: a position mark holds no snapshot"
+      },
+      "gaps": {
+        "mysql,mariadb/snap,unsnap": "no such feature: https://dev.mysql.com/doc/refman/8.0/en/point-in-time-recovery.html no per-schema snapshot on a live server (a clone or dump is a full copy, never made by the kit): the binlog position is the mark and the binlog the undo (revert: db_flashback.py), nothing to make or drop",
+        "oracle/snap,unsnap": "no such feature: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqlrf/CREATE-RESTORE-POINT.html a normal restore point only names an SCN (the mark already is one) and a guaranteed one covers the whole database with flashback logging and DBA rights: nothing per schema to make or drop",
+        "oracle/binlogs": "no such feature: https://docs.oracle.com/en/database/oracle/oracle-database/19/admin/managing-undo.html undo_retention is a target, not a list of restorable SCNs: no expiry list; a mark past it fails the FLASHBACK TABLE revert, which says so",
+        "oracle/query": "no such feature: https://docs.oracle.com/en/database/oracle/oracle-database/19/sqpug/ SQL*Plus reads statements from a script or stdin only, no one-line option (and CONNECT on argv would show the password): the sql verb runs it over stdin",
+        "redis/sql": "no such feature: https://redis.io/docs/latest/commands/ commands on keys, no statement language with rows: Invoke-DbSql refuses (db.schemasQuery, tenants column model); envy.py sql runs the query preset (raw commands)",
+        "redis/jdbc": "no such feature: https://redis.io/docs/latest/develop/clients/ Redis clients speak RESP, no JDBC driver or SQL: an app takes the env's redis URL from its own config",
+        "postgres/marks,pos,binlogs,snap,revert,unsnap": "no such feature: https://www.postgresql.org/docs/current/continuous-archiving.html point-in-time recovery replays WAL into a whole cluster from a base backup with the server stopped; no per-database restore point on a live server (a TEMPLATE copy is a full copy, never made by the kit): restore by seed",
+        "mongodb/marks,pos,binlogs,snap,revert,unsnap": "no such feature: https://www.mongodb.com/docs/manual/core/backups/ point-in-time restore needs Atlas / Ops Manager backup; the server alone has mongodump (a full dump, never made by the kit): restore by seed",
+        "redis/marks,pos,binlogs,snap,revert,unsnap": "no such feature: https://redis.io/docs/latest/operate/oss_and_stack/management/persistence/ an RDB snapshot covers the whole instance and loads only at server start: no restore on a live server; restore by seed",
+        "sqlite/temp,kill": "no such feature: https://www.sqlite.org/serverless.html an embedded engine: no server connections to measure or end; the db file is the whole store (the storage guard sizes it)",
+        "mongodb/temp,kill": "no such feature: https://www.mongodb.com/docs/manual/reference/command/currentOp/ currentOp reports no per-operation temp disk (allowDiskUse spills are not counted per op): maxTimeMS bounds a query",
+        "redis/temp,kill": "no such feature: https://redis.io/docs/latest/commands/client-list/ an in-memory store: no temp disk per connection (CLIENT LIST shows memory only)",
+        "elasticsearch,opensearch/temp,kill": "no such feature: https://www.elastic.co/guide/en/elasticsearch/reference/current/tasks.html tasks report no per-search temp disk; search memory is bounded by circuit breakers"
+      }
+    },
+    "tenant-model": {
+      "config": "localEnv tenants.model",
+      "file": "kitlib/envy/lib/tenant_models.py",
+      "verbs": "list drop import footprint scopes",
+      "names": "",
+      "vendors": "none schema database column instance",
+      "gaps": {
+        "none/list,drop,import,footprint,orphans": "no tenants (tenants.model none): each tenant verb refuses, naming the models to set; every other verb works on the db scope"
+      },
+      "fallback": {
+        "import": "the env's seed (envy.py seed: the tenant's rows as seed items) or the app's own tenant import (column: rows share tables with every tenant; instance: the tenant's server is an env of its own)",
+        "drop": "instance: the tenant's server is an env of its own (envy.py teardown / down there)",
+        "footprint": "instance: the tenant's server is an env of its own (envy.py sql -Query schemaSizes there)"
+      },
+      "accepted": {
+        "instance/drop,import,footprint": "each tenant is an env of its own: envy.py on that env (teardown, seed, sql schemaSizes) is the native path",
+        "column/import": "rows share tables with every tenant: an import risks id clashes and large writes (AGENTS.md \"No large writes\"); the env's seed or the app's own import"
+      }
+    },
+    "migration": {
+      "config": "migrations.tool",
+      "file": "kitlib/crafty/lib/liquibase.py",
+      "verbs": "check discover pendingSql tag rollback resetEdited missingRoutines rerunRoutines historyScopes appendOnly unmerged",
+      "names": "",
+      "vendors": "liquibase"
+    },
+    "envy-verb": {
+      "config": "adapters/*.local.py",
+      "file": "kitlib/envy/lib/tenant_models.py",
+      "verbs": "ops run",
+      "names": "",
+      "vendors": "tenant priority"
+    },
+    "api-auth": {
+      "config": "targets auth.type",
+      "file": "kitlib/pokey/pokey.py",
+      "verbs": "invoke",
+      "names": "",
+      "vendors": ""
+    },
+    "login": {
+      "config": "targets.<t>.users / profiles (targets.local.json)",
+      "file": "kitlib/pokey/pokey.py",
+      "verbs": "users secretRefs profiles",
+      "names": "api app web"
+    },
+    "device": {
+      "config": "devices.type",
+      "file": "kitlib/pokey/lib/ui_android.py",
+      "verbs": "dump tap tapid tapxy type clear key swipe openurl shot shotmark wait photo log mic",
+      "names": "android ios none",
+      "gaps": {
+        "ios/photo,mic": "no such feature: https://developer.apple.com/documentation/xcode/testing-in-simulator-versus-testing-on-hardware-devices a Simulator has no camera and no audio injection: pokey.py ui refuses, naming the ios actions; prove it on an android lane or by hand",
+        "none/dump,tap,tapid,tapxy,type,clear,key,swipe,openurl,shot,shotmark,wait,photo,log,mic": "no device lanes (devices.type none): app checks are NOT_TESTED"
+      }
+    },
+    "browser-engine": {
+      "config": "browser.engine",
+      "file": "kitlib/pokey/lib/engine_playwright.py",
+      "verbs": "session context",
+      "caps": "reuse",
+      "names": "chrome chromium firefox webkit"
+    },
+    "scheduler": {
+      "config": "supervise.osTimer",
+      "file": "kitlib/bossy/lib/os_timer.py",
+      "verbs": "install uninstall status",
+      "names": "windows cron launchd none"
+    },
+    "guard": {
+      "config": "built-in guard rules",
+      "file": "kitlib/crafty/lib/guard_localenv.py",
+      "verbs": "check",
+      "names": "deployed-env large-writes secrets full-tests runtimes script-faults file-dumps base-tools"
+    },
+    "stack": {
+      "config": "repos[] stack detection",
+      "file": "kitlib/crafty/lib/stack_presets.py",
+      "verbs": "detect",
+      "names": "core presets"
+    },
+    "test-coverage": {
+      "config": "tests.policy.<project>.coverage",
+      "file": "kitlib/bossy/kitbag_tests.py",
+      "verbs": "read",
+      "names": "python node",
+      "vendors": "jacoco istanbul"
+    }
+  }
+}

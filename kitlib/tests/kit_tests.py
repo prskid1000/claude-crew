@@ -1,0 +1,486 @@
+"""kit_tests.py: the kit's offline tests on pytest (the port of kitlib/tests/kit_tests.py): the areas `kitbag.py flow --impact-diff` picks for the
+change since origin/main (the pre-push gate requires the same pick), or named areas / markers; pytest -n auto --dist loadfile in one process.
+Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker core[,crafty]] [--set essential|extended|all] [--full] [--slow] [--detail] [--detached]
+ (none): the picked areas with their why and WARN lines, plus the `real` tests of each picked file's marker folder ("real smoke").
+ An area = one kitlib/tests/<marker>/test_<name>.py (area name: _ as -).
+ rule-full-near (owner 2026-12-01): --full, --set, --marker and an --area list over kitTests.maxAreas run only with KIT_TESTS_WIDE=1 (the idle runs of
+ adapters/kit-admin, or a person); else exit 2. One run at a time: slots in <state>/kit-tests (run.lock.N), a wide run takes all; queued 60 min -> exit 3.
+Outputs: the picked areas and why, per area "== <area> (<s> s): N passed[, M failed][, K pending]" (a failed area: its first 40 failure lines, all with --detail; the rest in kit-tests-last.txt), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total.
+ Every run writes <runtime>/logs/kit-tests-last.txt, the area receipt <runtime>/logs/kit-tests-areas.jsonl (the pre-push gate reads it) and the
+ history (kitbag.py tests record); a failed area keeps <runtime>/logs/kit-tests-fail/<area>-<yyyyMMdd-HHmmss>-<pid>.txt (newest 20): header, slot
+ holders, per-check seconds / result / name, output. Not ported from kit_tests.py: TEST-WRITE (a test kit is a copy, never a hard link), coverage (KIT_COV_DIR).
+Exit codes: 0 pass · 1 a check failed · 2 usage error, a wide run refused, no pick · 3 queued 60 min behind another run (QUEUED-SKIP).
+Sections: L35 areas and pick · L112 slots · L160 run and junit · L238 logs and receipts · L300 main
+"""
+import contextlib, datetime, json, os, re, subprocess, sys, tempfile, time
+import os.path as osp
+import xml.etree.ElementTree as ET
+
+KIT = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
+PYTESTS = osp.join(KIT, 'kitlib', 'tests')
+sys.path[:0] = [osp.join(KIT, 'kitlib'), PYTESTS]   # _kit, and kitlib/tests/mysqld.py
+EXTENDED = ('android-swarm', 'api-auth', 'bossy-generic', 'context', 'crafty-check-slow', 'crafty-slow', 'db-engine-presets', 'db-engine-presets-2',
+            'db-generic', 'devtools', 'disk-writes', 'flow-map', 'github', 'host-generic', 'host-rest', 'kit-admin', 'kitbag', 'layout', 'lint-arch',
+            'liquibase', 'local-bench', 'local-env', 'local-env-2', 'local-env-3', 'local-env-4', 'local-env-5', 'local-env-6', 'local-model',
+            'media-evidence', 'mysql-base-move', 'naming', 'os-timer', 'outcomes', 'params', 'pokey-visual', 'qa-config', 'render', 'reversy',
+            'runtimes', 'scaffold', 'specs', 'supervise-flags', 'supervise-generic', 'task-clock', 'task-rollup', 'testplan', 'tools',
+            'tracker-adapters', 'tracker-adapters-2')   # not on each change (the essential set is every other area)
+AREA_PRINT_LINES = 40   # failure lines printed per area; the log file holds all
+def area_print(out_lines, area, cap=AREA_PRINT_LINES):
+    """A failed area's failure text as printed lines: each cut to 200 chars, at most cap (None: all), then a pointer to the full logs."""
+    shown = [x[:200] for t in out_lines for x in t.splitlines()]
+    if cap is None or len(shown) <= cap:
+        return shown
+    return shown[:cap] + [f'  ... {len(shown) - cap} more line(s) of {area}: the failed-area log under kit-tests-fail/ or kit-tests-last.txt (read a range)']
+
+
+MARKERS = ('core', 'crafty', 'bossy', 'supervise', 'envs', 'pokey_node', 'refs', 'compare', 'runner')
+
+
+# ---- areas and pick
+def area_files(py_root=PYTESTS):
+    """{area: [relative test file, ...]}: kitlib/tests/<marker>/test_<name>.py is the area <name> (_ as -; both spellings are tried by area_name)."""
+    out = {}
+    for m in sorted(os.listdir(py_root)) if osp.isdir(py_root) else []:
+        d = osp.join(py_root, m)
+        if not osp.isdir(d) or m.startswith(('_', '.')):
+            continue
+        for f in sorted(os.listdir(d)):
+            if f.startswith('test_') and f.endswith('.py'):
+                out.setdefault(f[5:-3].replace('_', '-'), []).append(f'kitlib/tests/{m}/{f}')
+    return out
+
+
+def area_of(nodeid_or_classname):
+    """The area of a junit classname 'tests.py.crafty.test_params' or a node id 'kitlib/tests/crafty_tests/test_params.py::t'."""
+    parts = [p for p in re.split(r'[./]', nodeid_or_classname.replace('\\', '/').split('::')[0]) if p and p != 'py']
+    mods = [p for p in parts if p.startswith('test_')]
+    return mods[-1][5:].replace('_', '-') if mods else (parts[-1] if parts else '')
+
+
+def param(key, fallback, kit=KIT):
+    """Get-TestParam: KIT_PARAM_<KEY> env > registry default > fallback (no lib load)."""
+    ev = os.environ.get('KIT_PARAM_' + re.sub(r'\W', '_', key).upper())
+    if ev:
+        return float(ev)
+    with contextlib.suppress(OSError, ValueError, KeyError):
+        with open(osp.join(kit, 'kitlib', 'bossy', 'params.registry.json'), encoding='utf-8') as fh:
+            m = re.search(r'default=([\d.]+)', str(json.load(fh)['params'].get(key, '')))
+            if m:
+                return float(m.group(1))
+    return fallback
+
+
+def refuse_wide(full, set_, n_areas, marker_run, env=None):
+    """rule-full-near: the refusal text of a wide run (-Full, -Set, a --marker run, an --area list over kitTests.maxAreas) without KIT_TESTS_WIDE=1, else ''."""
+    env = os.environ if env is None else env
+    max_areas = int(param('kitTests.maxAreas', 10))
+    if (full or set_ or marker_run or n_areas > max_areas) and env.get('KIT_TESTS_WIDE') != '1':
+        return (f'kit_tests.py: refused (rule-full-near): --full, --set, --marker and --area lists over {max_areas} areas run only in the idle runs '
+                f'(supervise -AutoFix, KIT_TESTS_WIDE=1). Run your change\'s pick: kit_tests.py with no --area (kitbag.py flow --impact-diff picks the areas)')
+    return ''
+
+
+def pick(kit=KIT):
+    """The impact pick: (areas, why lines, changed, base) from `kitbag.py flow --impact-diff --json`; raises RuntimeError when it fails."""
+    kb = osp.join(kit, 'kitlib', 'bossy', 'kitbag.py')
+    if not osp.isfile(kb):
+        raise RuntimeError('kit_tests.py: no kitlib/bossy/kitbag.py to pick the areas: name them (--area)')
+    r = subprocess.run([sys.executable, '-X', 'utf8', kb, 'flow', kit, '--impact-diff', '--json'], capture_output=True, text=True, encoding='utf-8')
+    try:
+        data = json.loads([ln for ln in r.stdout.splitlines() if ln.strip()][-1])
+    except (IndexError, ValueError):
+        data = None
+    if r.returncode or not data:
+        raise RuntimeError(f'kit_tests.py: kitbag.py flow --impact-diff failed (exit {r.returncode}): {(r.stdout + r.stderr).strip()[:200]}')
+    return list(data.get('areas') or []), list(data.get('why') or []), data.get('changed'), data.get('base')
+
+
+def real_smokes(files, py_root=PYTESTS):
+    """The `real` tests (@pytest.mark.real, a module pytestmark) of each marker folder a picked file sits in, outside the picked files:
+    a change to an area's code runs its wiring smoke too (owner 2026-12-04) -> {area: [node id]}."""
+    import ast
+    out = {}
+    for m in sorted({f.split('/')[2] for f in files if f.count('/') >= 3}):
+        d = osp.join(py_root, m)
+        for f in sorted(os.listdir(d)) if osp.isdir(d) else []:
+            rel = f'kitlib/tests/{m}/{f}'
+            if not (f.startswith('test_') and f.endswith('.py')) or rel in files:
+                continue
+            with open(osp.join(d, f), encoding='utf-8') as fh:
+                tree = ast.parse(fh.read())
+            whole = any(isinstance(n, ast.Assign) and any(getattr(t, 'id', '') == 'pytestmark' for t in n.targets) and 'mark.real' in ast.unparse(n.value)
+                        for n in tree.body)
+            ids = [rel] if whole else [f'{rel}::{n.name}' for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')
+                                       and any('mark.real' in ast.unparse(dec) for dec in n.decorator_list)]
+            if ids:
+                out.setdefault(f[5:-3].replace('_', '-'), []).extend(ids)
+    return out
+
+
+def smoke_areas(ids, areas, have):
+    """The picked areas sharing a marker folder with the smoke node ids (a red smoke fails them)."""
+    folders = {i.split('/')[2] for i in ids}
+    return [p for p in areas if any(f.split('/')[2] in folders for f in have.get(p, []))]
+
+
+def pytest_args(areas, files, markers, slow, detail, junit):
+    """The pytest command line: the area files (or -m markers), xdist by file, junit xml for the result tables."""
+    args = [sys.executable, '-X', 'utf8', '-m', 'pytest', '-q', '-rfE', '-p', 'no:randomly', f'--junitxml={junit}', '--tb=short', '--dist', 'loadfile',
+            '-n', os.environ.get('KIT_TESTS_WORKERS', 'auto')]
+    if not slow:
+        args += ['-m', 'not slow' if not markers else f'({" or ".join(markers)}) and not slow']
+    elif markers:
+        args += ['-m', ' or '.join(markers)]
+    if not markers:
+        args += [osp.join(KIT, f) for f in files]
+    else:
+        args += [PYTESTS]
+    return args
+
+
+# ---- slots
+class Slots:
+    """run.lock.N files in the state dir (the old script names): a normal run holds one of kitTests.parallel, a wide run all 4, in order; queued
+    over KIT_TESTS_QUEUE_MINUTES (60) -> QUEUED-SKIP exit 3."""
+    TOP = 4
+
+    def __init__(self, directory, wide):
+        self.dir, self.wide, self.held, self.slot, self.par = directory, wide, [], 0, 1
+
+    def take(self, say=print):
+        from mysqld import _FileLock
+        os.makedirs(self.dir, exist_ok=True)
+        ram = ram_used_pct()
+        self.par = max(1, min(self.TOP, int(param('kitTests.parallel', 3))))
+        if ram is not None and ram >= param('supervise.ramCleanupPct', 85):
+            self.par = 1
+            say(f'kit-tests: RAM {int(ram)}% used (supervise.ramCleanupPct): 1 slot')
+        qmax = float(os.environ.get('KIT_TESTS_QUEUE_MINUTES') or 60)
+        since, told = time.time(), False
+        while True:
+            if self.wide:   # slots in order (two wide runs never deadlock); held ones stay held
+                for i in range(len(self.held) + 1, self.TOP + 1):
+                    lk = _FileLock(osp.join(self.dir, f'run.lock.{i}'))
+                    if not lk.try_take():
+                        break
+                    self.held.append(lk)
+                if len(self.held) == self.TOP:
+                    break
+            else:
+                for i in range(1, self.par + 1):
+                    lk = _FileLock(osp.join(self.dir, f'run.lock.{i}'))
+                    if lk.try_take():
+                        self.held, self.slot = [lk], i
+                        break
+                if self.slot:
+                    break
+            if not told:
+                told = True
+                say(f'kit-tests: queued: {"a wide run waits for all %d slots" % self.TOP if self.wide else "all %d slots busy" % self.par}')
+            if (time.time() - since) / 60 > qmax:
+                say(f'kit-tests: QUEUED-SKIP other runs held the slots {qmax:g} min: nothing ran, rerun later')
+                raise SystemExit(3)
+            time.sleep(2)
+        for i in (range(1, self.TOP + 1) if self.wide else [self.slot]):
+            with open(osp.join(self.dir, f'run.lock.{i}.holder'), 'w', encoding='utf-8') as fh:
+                fh.write(f'pid {os.getpid()}, {KIT}, since {datetime.datetime.now():%H:%M:%S}')
+        say(f'kit-tests: {"all %d slots (wide run, alone)" % self.TOP if self.wide else "slot %d of %d" % (self.slot, self.par)}, queue wait {int(time.time() - since)} s')
+
+    def release(self):
+        for lk in self.held:
+            lk.release()
+        self.held = []
+
+    def holders(self):
+        out = []
+        for i in range(1, self.TOP + 1):
+            with contextlib.suppress(OSError):
+                with open(osp.join(self.dir, f'run.lock.{i}.holder'), encoding='utf-8') as fh:
+                    out.append(f'run.lock.{i}.holder: {fh.read().strip()}')
+        return out
+
+
+def ram_used_pct():
+    try:
+        import psutil
+        return psutil.virtual_memory().percent
+    except Exception:
+        return None
+
+
+# ---- run and junit
+def parse_junit(xml_path):
+    """junit xml -> {area: {'s': seconds, 'pass': n, 'fail': n, 'pending': n, 'checks': [(seconds, 'P'|'F'|'S', name)], 'out': failure text}}.
+    The check name is the test name; pending = an xfail or skip."""
+    areas = {}
+    try:
+        root = ET.parse(xml_path).getroot()
+    except (OSError, ET.ParseError):
+        return areas
+    for tc in root.iter('testcase'):
+        a = areas.setdefault(area_of(tc.get('classname', '')), {'s': 0.0, 'pass': 0, 'fail': 0, 'pending': 0, 'checks': [], 'out': []})
+        secs = float(tc.get('time') or 0)
+        a['s'] += secs
+        name = tc.get('name', '')
+        bad = tc.find('failure') if tc.find('failure') is not None else tc.find('error')
+        skipped = tc.find('skipped')
+        if bad is not None:
+            a['fail'] += 1
+            a['checks'].append((secs, 'F', name))
+            a['out'].append(f'FAIL {name}\n{(bad.text or bad.get("message") or "").strip()}')
+        elif skipped is not None:
+            a['pending'] += 1
+            a['checks'].append((secs, 'S', name))
+        else:
+            a['pass'] += 1
+            a['checks'].append((secs, 'P', name))
+    return areas
+
+
+# ---- logs and receipts
+def logs_dir(kit=KIT):
+    from _kit import paths
+    return paths.kit_path('logs', create=True, kit=paths.main_clone(kit))
+
+
+def prune_fail_logs(directory, keep=20):
+    files = sorted((osp.join(directory, f) for f in os.listdir(directory) if osp.isfile(osp.join(directory, f))), key=osp.getmtime, reverse=True)
+    for old in files[keep:]:
+        with contextlib.suppress(OSError):
+            os.remove(old)
+
+
+def write_fail_log(directory, area, info, run_info):
+    """A failed area's log (carry-in kit-testplan-flaky-2): <area>-<yyyyMMdd-HHmmss>-<pid>.txt; the header, slot holders, per-check rows, the output.
+    Returns the path; an error returns 'failed area log not written: <msg>' and never fails the run."""
+    try:
+        os.makedirs(directory, exist_ok=True)
+        ram = lambda v: 'not measured' if v is None else f'{int(v)}%'
+        head = (f'area {area}: exit {1 if info["fail"] else 0}, {int(info["s"])} s of a {int(run_info["seconds"])} s run, tree {run_info.get("tree") or "unknown"}, '
+                f'{"slot %s of %s" % (run_info["slot"], run_info["par"]) if run_info.get("slot") else "no slot"}, RAM {ram(run_info.get("ram_start"))} at start / '
+                f'{ram(run_info.get("ram_end"))} at end, KIT_TESTS_SLACK {os.environ.get("KIT_TESTS_SLACK", "")}')
+        rows = [f'{s:.1f}\t{r}\t{n}' for s, r, n in info['checks']]
+        text = '\n'.join([head, 'slot holders:', *run_info.get('holders', []), 'seconds, result, check:', *rows, 'output:', '\n'.join(info['out'])]) + '\n'
+        path = osp.join(directory, f'{area}-{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}.txt')
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write(text)
+        prune_fail_logs(directory)
+        return path
+    except OSError as e:
+        return f'failed area log not written: {e}'
+
+
+def work_tree(kit=KIT):
+    """The tree id of the working files (a temp index: the impact gate's receipt key) and whether the tree is clean."""
+    idx = subprocess.run(['git', '-C', kit, 'rev-parse', '--path-format=absolute', '--git-path', 'index'], capture_output=True, text=True).stdout.strip()
+    if not idx or not osp.isfile(idx):
+        return '', False
+    clean = not subprocess.run(['git', '-C', kit, 'status', '--porcelain'], capture_output=True, text=True).stdout.strip()
+    tmp = f'{idx}.kit-tests-{os.getpid()}'
+    import shutil
+    shutil.copyfile(idx, tmp)
+    try:
+        env = {**os.environ, 'GIT_INDEX_FILE': tmp}
+        subprocess.run(['git', '-C', kit, 'add', '-A'], env=env, capture_output=True)
+        return subprocess.run(['git', '-C', kit, 'write-tree'], env=env, capture_output=True, text=True).stdout.strip(), clean
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+
+
+def write_receipt(logs, tree, clean, branch, state, keep=500):
+    f = osp.join(logs, 'kit-tests-areas.jsonl')
+    rec = json.dumps({'at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'tree': tree, 'clean': clean, 'branch': branch, 'areas': state}, separators=(',', ':'))
+    old = []
+    with contextlib.suppress(OSError):
+        with open(f, encoding='utf-8') as fh:
+            old = fh.read().splitlines()
+    with open(f, 'w', encoding='utf-8', newline='\n') as fh:
+        fh.write('\n'.join((old + [rec])[-keep:]) + '\n')
+
+
+def record_history(kit, tree, kind, rows):
+    """kitbag.py tests record -: one JSON run {tree, kind, areas:[{a, s, x, c:[{n, s, r}]}]}; a failure prints a line, never fails the run."""
+    run = {'tree': tree, 'kind': kind, 'areas': rows}
+    r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(kit, 'kitlib', 'bossy', 'kitbag.py'), 'tests', 'record', '-'], input=json.dumps(run),
+                       capture_output=True, text=True, encoding='utf-8')
+    return f'kit-tests: history not recorded: {(r.stdout + r.stderr).strip()}' if r.returncode else ''
+
+
+def drive_roots():
+    roots = {osp.splitdrive(KIT)[0] + os.sep if osp.splitdrive(KIT)[0] else '/', osp.splitdrive(tempfile.gettempdir())[0] + os.sep if osp.splitdrive(tempfile.gettempdir())[0] else '/'}
+    return {r: set(os.listdir(r)) for r in roots if osp.isdir(r)}
+
+
+# ---- main
+def run(argv=None, out=print):
+    """One run: returns the exit code (see the header)."""
+    import argparse
+    ap = argparse.ArgumentParser(prog='kit_tests.py', add_help=True)
+    ap.add_argument('--area', action='append', default=[])
+    ap.add_argument('--marker', action='append', default=[])
+    ap.add_argument('--set', dest='set_', choices=['essential', 'extended', 'all'], default='')
+    ap.add_argument('--full', action='store_true')
+    ap.add_argument('--slow', action='store_true')
+    ap.add_argument('--detail', action='store_true')
+    ap.add_argument('--detached', action='store_true')
+    try:
+        o = ap.parse_args(argv)
+    except SystemExit as e:
+        return 2 if e.code else 0
+    if o.slow:
+        os.environ['KIT_TESTS_SLOW'] = '1'
+    have = area_files()
+    full = o.full or 'all' in o.area or o.set_ == 'all' or (bool(os.environ.get('KIT_TESTS_FULL')) and not o.area and not o.set_ and not o.marker)
+    named = [a for x in o.area for a in x.split(',') if a]
+    markers = [m for x in o.marker for m in x.split(',') if m]
+    unknown_marker = [m for m in markers if m not in MARKERS]
+    if unknown_marker:
+        out(f'kit_tests.py: unknown marker(s) {", ".join(unknown_marker)}; known: {", ".join(MARKERS)}')
+        return 2
+    if o.set_ and named:
+        out('kit_tests.py: --set and --area are exclusive')
+        return 2
+    msg = refuse_wide(full, o.set_, len(named), bool(markers))
+    if msg:
+        out(msg)
+        return 2
+    kind = 'full' if full else 'set' if o.set_ else 'area' if named or markers else 'pick'
+    if full:
+        areas = sorted(have)
+    elif o.set_:
+        areas = sorted(a for a in have if (a in EXTENDED) == (o.set_ == 'extended'))
+    elif named:
+        areas = named
+    elif markers:
+        areas = sorted(a for a, fs in have.items() if any(osp.basename(osp.dirname(f)) in markers for f in fs))
+    else:
+        try:
+            areas, why, changed, base = pick()
+        except RuntimeError as e:
+            out(str(e))
+            return 2
+        for w in why:
+            out(f'  {w}')
+        out(f'areas: kitbag.py flow --impact-diff picked {len(areas)} for {changed} changed file(s) since {base}' + (f': {",".join(areas)}' if areas else ''))
+        if not areas:
+            out('no area tests what changed: nothing to run')
+            return 0
+    unknown = [a for a in areas if a not in have]
+    if kind == 'area' and unknown:
+        out(f'kit_tests.py: unknown area(s) {", ".join(unknown)}; known: {", ".join(sorted(have))}')
+        return 2
+    for a in unknown:
+        out(f'== {a}: no kitlib/tests file')
+    areas = [a for a in areas if a in have]
+    if not areas:
+        out('no area file to run')
+        return 0
+    files = sorted({f for a in areas for f in have[a]})
+    smokes = real_smokes(files) if kind == 'pick' else {}
+    for a, ids in smokes.items():
+        out(f'  real smoke {a}: {len(ids)} test(s) of a picked marker folder (never counted as an area pass)')
+    started = time.time()
+    tree, clean = work_tree()
+    main = __import__('_kit.paths', fromlist=['x']).main_clone(KIT)
+    slots = None
+    if not os.environ.get('KIT_TESTS_RUNNER_OUTER'):
+        slots = Slots(osp.join(main, '.state', 'kit-tests'), wide=os.environ.get('KIT_TESTS_WIDE') == '1')
+        slots.take(out)
+    roots0, ram0 = drive_roots(), ram_used_pct()
+    junit = osp.join(tempfile.mkdtemp(prefix='kit-tests-'), 'junit.xml')
+    env = {**os.environ, 'KIT_TESTS_RUNNER': str(os.getpid())}
+    try:
+        proc = subprocess.run(pytest_args(areas, files + [i for ids in smokes.values() for i in ids], markers, o.slow, o.detail, junit), cwd=KIT, capture_output=True, text=True, encoding='utf-8', env=env)
+    finally:
+        if slots:
+            slots.release()
+    ram1 = ram_used_pct()
+    res = parse_junit(junit)
+    fails, state, log_lines = 0, {}, []
+    wall = time.time() - started
+    for a in areas:
+        r = res.get(a)
+        if not r:
+            state[a] = 'fail'
+            fails += 1
+            out(f'== {a} (0 s): no test result (collection error or crash)')
+            continue
+        bad = r['fail']
+        fails += bad
+        state[a] = 'fail' if bad else 'pass'
+        line = f'== {a} ({int(r["s"])} s): {r["pass"]} passed' + (f', {bad} failed' if bad else '') + (f', {r["pending"]} pending' if r['pending'] else '')
+        log_lines += [line, *r['out']]
+        out(line)
+        if bad or o.detail:
+            for x in area_print(r['out'], a, None if o.detail else AREA_PRINT_LINES):
+                out(x)
+    for a in smokes:
+        r = res.get(a) or {'s': 0, 'pass': 0, 'fail': 1, 'pending': 0, 'out': ['no test result (collection error or crash)']}
+        fails += r['fail']
+        out(f'== {a} real smoke ({int(r["s"])} s): {r["pass"]} passed' + (f', {r["fail"]} failed' if r['fail'] else '')
+            + (f', {r.get("pending")} pending' if r.get('pending') else ''))
+        for x in area_print(r['out'], a, None if o.detail else AREA_PRINT_LINES) if r['fail'] else []:
+            out(x)
+        if r['fail']:   # a red smoke fails the picked areas of its folder: the push gate reads the receipt
+            for p in smoke_areas(smokes[a], areas, have):
+                state[p] = 'fail'
+    if proc.returncode not in (0, 1) or (not res and proc.returncode):   # a collection error / usage error of pytest itself
+        out((proc.stdout + proc.stderr).strip()[-1500:])
+        if proc.returncode not in (0, 1):
+            fails += 1
+    for dr, before in roots0.items():
+        for nw in sorted(set(os.listdir(dr)) - before):
+            if not re.match(r'^\$|.*\.sys$', nw):
+                out(f'TEST-ROOT {osp.join(dr, nw)}: new at a drive root during this run (a test or another process; a test\'s "<empty>/<name>": build it under tmp_path)')
+                fails += 1
+    try:
+        from mysqld import exit_holder, test_mysql_home
+        if osp.isfile(osp.join(test_mysql_home(), 'server.json')):
+            my = exit_holder(test_mysql_home(), os.getpid())
+            if my['starts'] > 1:
+                out(f'TEST-MYSQLD this run started the test mysqld {my["starts"]} times (at most 1: kitlib/tests/mysqld.py)')
+                fails += 1
+            for sy in my['strays']:
+                out(f'TEST-MYSQLD a second kit-test mysqld ran during this run (one at a time machine-wide): {sy.split(" ", 1)[-1]}')
+                fails += 1
+    except Exception as e:   # no mysql in a run: nothing to stop
+        if os.environ.get('KIT_TESTS_DEBUG'):
+            out(f'TEST-MYSQLD: {e}')
+    failed = [(a, n) for a in areas for (s, r_, n) in (res.get(a) or {'checks': []})['checks'] if r_ == 'F']
+    if failed:
+        out('Failed checks:')
+        for a, n in failed:
+            out(f'  [{a}] {n}')
+    out(f'{fails} failure(s) in {len(areas)} area(s), {int(wall)} s')
+    # logs, receipt, history, failed-area logs (a write problem is a line, never a failed run)
+    try:
+        logs = logs_dir()
+        with open(osp.join(logs, 'kit-tests-last.txt'), 'w', encoding='utf-8') as fh:
+            fh.write('\n'.join(log_lines) + '\n')
+        out(f"every area's output: {osp.join(logs, 'kit-tests-last.txt')}")
+        if tree:
+            branch = subprocess.run(['git', '-C', KIT, 'rev-parse', '--abbrev-ref', 'HEAD'], capture_output=True, text=True).stdout.strip()
+            write_receipt(logs, tree, clean, branch, state)
+        rows = []
+        for a in areas:
+            r = res.get(a) or {'s': 0, 'checks': [], 'fail': 1}
+            rows.append({'a': a, 's': int(r['s']), 'x': int(state[a] == 'fail'),
+                         'c': [{'n': n, 's': round(s, 1), 'r': r_} for s, r_, n in r['checks'] if r_ != 'S']})
+        note = record_history(KIT, tree, kind, rows)
+        if note:
+            out(note)
+        for a in areas:
+            if state[a] == 'fail' and res.get(a):
+                p = write_fail_log(osp.join(logs, 'kit-tests-fail'), a, res[a], {'seconds': wall, 'tree': tree, 'slot': slots.slot if slots else 0, 'par': slots.par if slots else 0,
+                                                                                    'ram_start': ram0, 'ram_end': ram1, 'holders': slots.holders() if slots else []})
+                out(p if p.startswith('failed area log not') else f'failed area log: {p}')
+    except Exception as e:
+        out(f'kit-tests: logs not written: {type(e).__name__}: {e}')
+    return 1 if fails else 0
+
+
+if __name__ == '__main__':
+    sys.stdout.reconfigure(encoding='utf-8')
+    sys.exit(run(sys.argv[1:]))

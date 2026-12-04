@@ -1,0 +1,227 @@
+"""settings-check: every reader goes through the layers (video.py, ctx_hook), kitbag.py settings check (SET-LAYER, SET-MISSPELT,
+SET-UNDECLARED, explain on an unknown key), launch -Check writes a live models.override into run args, budget rows per local model,
+every over-long sentence reported. Port of kitlib/tests/refs/test_settings_check.py.
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area settings-check. Exit codes: pytest's."""
+import json, os, re, subprocess, sys
+import os.path as osp
+
+import pytest
+
+from conftest import SRC, clean_env, copy_kit
+from helpers import entry, kitfn, save_git_repo, set_json
+
+
+@pytest.fixture(scope='module')
+def sk(tmp_path_factory):
+    base = tmp_path_factory.mktemp('setcheck')
+    k = copy_kit(str(base / '.claude'), ['skills/', 'kitlib/', 'AGENTS.md', 'ROUTER.md'])
+    os.makedirs(base / 'home', exist_ok=True)
+    return k
+
+
+def layer(k, name):
+    return osp.join(k, 'skills', 'crafty', {'machine': 'kit.local.json', 'personal': 'kit.personal.local.json'}[name])
+
+
+def _env(k):
+    return clean_env(osp.join(osp.dirname(k), 'home'), {'KIT_ORG_DIR': '', 'KIT_MEDIA_CONFIG': ''})
+
+
+# ---- S1: a value only in the personal layer reaches video.py (media) and ctx_hook (budget.window)
+@pytest.fixture(scope='module')
+def s1(sk):
+    set_json(layer(sk, 'machine'), {'gitHost': 'git.test'})
+    set_json(layer(sk, 'personal'), {'media': {'stt': {'model': 'p-model'}}, 'budget': {'window': 10000}})
+    yield sk
+    os.remove(layer(sk, 'personal'))
+
+
+def test_s1_video(s1):
+    code = "import sys; sys.path.insert(0, sys.argv[1]); import video; print(video.CFG['stt']['model'] + '|' + video.CFG['vidy']['model'])"
+    r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code, osp.join(s1, 'kitlib', 'pokey')], capture_output=True, text=True, encoding='utf-8', env=_env(s1))
+    assert r.stdout.strip() == 'p-model|sonnet', r.stdout + r.stderr
+
+
+def test_s1_ctx_hook(s1, tmp_path):
+    tf = tmp_path / 'sc-sess.jsonl'
+    tf.write_text('{"type":"assistant","message":{"usage":{"input_tokens":50000,"output_tokens":10}}}\n')
+    py = osp.join(s1, 'kitlib', 'bossy', 'ctx_hook.py')
+    r = subprocess.run([sys.executable, '-X', 'utf8', py], input=json.dumps({'transcript_path': str(tf)}), capture_output=True, text=True, encoding='utf-8', env=_env(s1))
+    assert 'CONTEXT-CHECK: context 50k' in r.stdout, r.stdout + r.stderr
+
+
+# ---- the lint: one fixture per rule in the test kit (a git repo: the check reads tracked files)
+BAD = """raw = json.load(open(osp.join(K, 'kit.local.json'), encoding='utf-8'))
+ok = osp.join(K, 'kit.local.json')   # layer-ok: a writer
+v = kit_param('zeta.unknownKey', 1)
+"""
+
+
+@pytest.fixture(scope='module')
+def lint(sk):
+    os.makedirs(osp.join(sk, 'skills', 'extra'), exist_ok=True)
+    with open(osp.join(sk, 'skills', 'extra', 'bad.py'), 'w', encoding='utf-8') as fh:
+        fh.write(BAD)
+    set_json(layer(sk, 'machine'), {'gitHost': 'git.test', 'pool': {'sise': 3}, 'supervise': {'briefSeconds': 30}})
+    reg = osp.join(sk, 'kitlib', 'bossy', 'steps.registry.json')   # the test kit holds few readers
+    with open(reg, encoding='utf-8') as fh:
+        t = fh.read()
+    with open(reg, 'w', encoding='utf-8', newline='') as fh:
+        fh.write(re.sub(r'"undeclared":\s*\d+', '"undeclared": 0', t))
+    save_git_repo(sk, 'init')
+    r = entry(sk, 'bossy', 'settings', 'check', '--json', script='kitbag.py')
+    return r.returncode, json.loads(r.stdout)
+
+
+def test_set_layer(lint):
+    rc, j = lint
+    codes = [f"{p['code']} {p['where']}" for p in j['problems']]
+    assert len([c for c in codes if c.startswith('SET-LAYER ')]) == 1 and 'SET-LAYER skills/extra/bad.py:1' in codes and rc == 1, codes
+
+
+def test_set_misspelt(lint):
+    ms = [p for p in lint[1]['problems'] if p['code'] == 'SET-MISSPELT']
+    assert len(ms) == 1 and ms[0]['where'] == 'machine layer pool.sise' and re.search(r'nearest: pool\.size', ms[0]['problem'])
+
+
+def test_set_undeclared(lint):
+    j = lint[1]
+    assert j['undeclared'].get('zeta.unknownKey') == 'skills/extra/bad.py:3'
+    assert len([p for p in j['problems'] if p['code'] == 'SET-UNDECLARED' and f"baseline {j['baseline']}" in p['problem']]) == 1
+
+
+def test_settings_explain(sk):
+    bad, ok = (entry(sk, 'bossy', 'settings', 'explain', key, script='kitbag.py') for key in ('pool.sizee', 'pool.size'))
+    assert bad.returncode == 2 and 'pool.sizee: not a setting, nearest: pool.size' in bad.out and ok.returncode == 0
+
+
+# ---- S2 + handoff points: launch -Check writes a live override into the args; a local model's own budget row
+CFG = {'models': {'override': {'model': 'm-all', 'until': '2026-11-30T00:00+05:30'}},
+       'budget': {'models': [{'match': 'moe-35b', 'row': 'local-moe'}, {'match': 'dense-27b', 'row': 'local-dense'}]}}
+
+
+@pytest.fixture
+def s2(kit_env, monkeypatch, tmp_path):
+    set_json(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), CFG)
+    import _kit.config
+    _kit.config.reload()
+    for k, v in {'KIT_TOOL': 'claude', 'KIT_NOW': '2026-11-29T23:59+05:30'}.items():
+        monkeypatch.setenv(k, v)
+    for k in ('KIT_LOCAL_CTX', 'LLAMA_ARG_CTX_SIZE', 'OLLAMA_CONTEXT_LENGTH'):
+        monkeypatch.delenv(k, raising=False)
+    args = tmp_path / 'sc-args.json'
+    args.write_text('{"runDir":"C:/runs/G","items":[]}')
+    return str(args)
+
+
+def _row(b):
+    return f"{b['row']}|{b['budget']}|{b['handoff']}"
+
+
+def test_s2_launch_override(s2):
+    add = kitfn('bossy.lib.launch', 'add_launch_override', 'bossy')
+    first, second = list(add(s2) or []), list(add(s2) or [])
+    sa = json.load(open(s2, encoding='utf-8'))
+    t = sa['config']['tiers']
+    assert any(re.match('MODEL OVERRIDE m-all', x) for x in first) and len(second) == 0
+    assert (t['fast'], t['balanced'], t['strong'], sa['runDir']) == ('m-all', 'm-all', 'm-all', 'C:/runs/G')
+
+
+def test_budget_local_rows(s2):
+    bud = kitfn('bossy.lib.budget', 'kit_budget', 'bossy')
+    assert _row(bud(tool='local', model='moe-35b-a3b', role='devy')) == 'local-moe|200000|160000'
+    assert _row(bud(tool='local', model='local/dense-27b', role='devy')) == 'local-dense|64000|51200'
+    assert _row(bud(tool='local', model='tiny-4b')) == 'local|32000|25600'
+
+
+def test_budget_cloud_row(s2):
+    bud = kitfn('bossy.lib.budget', 'kit_budget', 'bossy')
+    assert _row(bud(tool='claude', model='claude-opus-5-5', role='checky')) == 'claude-1m|967000|400000'
+
+
+def test_budget_served_context(s2, monkeypatch):
+    bud = kitfn('bossy.lib.budget', 'kit_budget', 'bossy')
+    monkeypatch.setenv('KIT_LOCAL_CTX', '64000')
+    bm = bud(tool='local', model='moe-35b-a3b')
+    assert _row(bm) == 'local-moe|64000|51200'
+    assert re.match(r'CONTEXT MISMATCH: moe-35b-a3b serves 64000 tokens, budget\.defaults\.local-moe\.tokens says 200000', bm.get('mismatch') or '')
+    monkeypatch.setenv('KIT_LOCAL_CTX', '200000')
+    assert not bud(tool='local', model='moe-35b-a3b').get('mismatch')
+
+
+def test_s2_testy_first_step(s2):
+    """workflows/testy.js under node with the overridden args (the harness's Invoke-Js prelude lives in kitlib/tests/conftest.py: area refs)."""
+    add = kitfn('bossy.lib.launch', 'add_launch_override', 'bossy')
+    add(s2)
+    pytest.xfail('awaiting refs porter: a Python Invoke-Js (workflow sim prelude) for workflows/*.js')
+
+
+# ---- finalize -Check faults (2026-12-02): every over-long sentence in one run, not one per run
+def test_prose_two_sentences(tmp_path):
+    long_ = ' '.join(['word'] * 30)
+    md = tmp_path / 'sc-doc.md'
+    md.write_text(f'setup: none\n\n{long_} one.\n\n{long_} two.\n')
+    r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(SRC, 'kitlib', 'bossy', 'kitbag.py'), 'prose', '--kind', 'testing-ai', str(md)],
+                       capture_output=True, text=True, encoding='utf-8')
+    assert len(re.findall('a sentence of 31 words', r.stdout + r.stderr)) == 2
+
+
+# ---- settings lifecycle (plan 5c): delete unread, merge near-duplicates, inline only over a full log window
+def test_lifecycle_pick():
+    import datetime as dt
+    sys.path.insert(0, osp.join(SRC, 'kitlib', 'bossy'))
+    import kitbag
+    pick = kitbag.plugin('settings').lifecycle_pick
+    c = lambda g, d, **kw: {'group': g, 'base': 'number', 'unit': 'min', 'default': d, 'origin': 'config', **kw}
+    cat = {'a.lockRetryMinutes': c('a', 10), 'a.lockRetryWaitMinutes': c('a', 10.5), 'b.lockRetryMinutes': c('b', 30),
+           'a.syncEveryMinutes': c('a', 10), 'a.dead': c('a', 1), 'a.set': c('a', 5), 'a.learnt': c('a', 5, learned=True),
+           'a.hooks': c('a', {}, base='map'), 'guard.capLines': c('guard', 8)}
+    rd = {k: 'skills/x/y.py:1' for k in cat} | {'a.dead': '', 'b.lockRetryMinutes': 'skills/z/w.py:1'}
+    now = dt.datetime(2026, 12, 4, tzinfo=dt.timezone.utc)
+    old, new = now - dt.timedelta(days=90), now - dt.timedelta(days=10)
+    r = pick(cat, rd, {'a.set': ['machine']}, set(), old, now, 2)
+    assert r['delete'] == ['a.dead']
+    assert r['merge'] == [['a.lockRetryMinutes', 'a.lockRetryWaitMinutes']]   # 30: not within 10%, another group; unit words alone: no pair
+    assert r['inline'] == ['a.lockRetryMinutes', 'a.lockRetryWaitMinutes', 'a.syncEveryMinutes', 'b.lockRetryMinutes']   # set, learned, map, guard: kept
+    assert pick(cat, rd, {}, set(), new, now, 2)['inline'] == []   # a log shorter than the window: no inline (rule-data-driven)
+    assert 'a.syncEveryMinutes' not in pick(cat, rd, {}, {'a.syncEveryMinutes'}, old, now, 2)['inline']   # changed once: kept
+
+
+def test_code_reads_envy_opt_prefix(tmp_path):
+    """code_reads: envy's opt('<k>') reads localEnv.<k>, only under kitlib/envy/; a longer name (noopt) or an undotted key is no read."""
+    files = {'kitlib/envy/lib/a.py': "x = config.opt('ports.base')\ny = opt(\"lanes.max\")\nz = noopt('no.read') + opt('flat')\n",
+             'kitlib/other/b.py': "w = opt('ports.base')\n"}
+    for rel, text in files.items():
+        os.makedirs(osp.dirname(osp.join(tmp_path, rel)), exist_ok=True)
+        with open(osp.join(tmp_path, rel), 'w', encoding='utf-8') as fh:
+            fh.write(text)
+    sys.path.insert(0, osp.join(SRC, 'kitlib', 'bossy'))
+    import kitbag
+    got = {k: v for k, v in kitbag.plugin('settings').code_reads(str(tmp_path), list(files)).items() if k.startswith('localEnv.')}
+    assert got == {'localEnv.ports.base': 'kitlib/envy/lib/a.py:1', 'localEnv.lanes.max': 'kitlib/envy/lib/a.py:2'}, got
+
+
+def test_explain_map_merges_over_kit(kit_env):
+    """explain shows a merged map for a key its reader merges (budget.prices), the layer's own value for any other."""
+    set_json(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), {'budget': {'prices': {'fable-5-2': [8, 40, 0.2, 10]}}})
+    sys.path.insert(0, osp.join(SRC, 'kitlib', 'bossy'))
+    import kitbag
+    r = kitbag.settings_explain('budget.prices', kit_env)
+    assert r['winner'] == 'machine (merged over kit)' and 'opus-5-5' in r['value'] and r['value']['fable-5-2'] == [8, 40, 0.2, 10], r
+
+
+def test_default_drift_and_unit_spellings(tmp_path):
+    """SET-DEFAULT: a code fallback off the registry default (0 and `default-ok:` exempt); SET-UNIT: a time key spelt Min / Seconds over the baseline."""
+    files = {'skills/x/a.py': "a = param('k.waitSec', 9)\nb = float(fparam('k.waitSec') or 5)\nc = param('k.waitSec') or 0\nd = param('k.waitSec', 9)   # default-ok: test\ne = param('k.other', 3)\n"}
+    for rel, text in files.items():
+        os.makedirs(osp.dirname(osp.join(tmp_path, rel)), exist_ok=True)
+        with open(osp.join(tmp_path, rel), 'w', encoding='utf-8') as fh:
+            fh.write(text)
+    sys.path.insert(0, osp.join(SRC, 'kitlib', 'bossy'))
+    import kitbag
+    ks = kitbag.plugin('settings')
+    cat = {'k.waitSec': {'default': 5, 'unit': 's'}, 'k.other': {'default': 3}, 'k.setupMin': {'unit': 'min'}, 'k.patternMin': {'unit': 'count'}, 'k.pollSeconds': {}}
+    assert [w for _, w, _ in ks.default_drift(str(tmp_path), cat, list(files))] == ['skills/x/a.py:1']
+    assert ks.unit_spellings(cat, base=2) == [] and ks.unit_spellings(cat, base=None) == []
+    got = ks.unit_spellings(cat, base=1)
+    assert len(got) == 1 and 'k.pollSeconds, k.setupMin' in got[0][2], got

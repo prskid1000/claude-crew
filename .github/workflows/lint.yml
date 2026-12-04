@@ -19,6 +19,6 @@ jobs:
         with:
           python-version: '3.12'
       - name: Lint
-        run: python -X utf8 skills/bossy/kitbag.py lint
+        run: python -X utf8 kitlib/bossy/kitbag.py lint
       - name: Parity
-        run: python -X utf8 skills/bossy/kitbag.py parity
+        run: python -X utf8 kitlib/bossy/kitbag.py parity
