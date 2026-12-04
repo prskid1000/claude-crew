@@ -27,6 +27,8 @@ def test_ask_gap_names_the_bad_option(tmp_path):
 def test_local_never_word_is_no_block():
     assert not outcomes.rule_sensitive('proof', 'Waive the screen checks; two cases fail on the local tenant as before?')
     assert outcomes.rule_sensitive('proof', 'Backfill the tenant rows?') and outcomes.rule_sensitive('merge', 'x')
+    for q in ('Ship the local customer-visible label change?', 'Run the non-local tenant reset?', 'Run the local deploy?'):
+        assert outcomes.rule_sensitive('proof', q), q
 
 
 def test_rule_that_cannot_pick_passes_to_the_next(kit_env, monkeypatch):
