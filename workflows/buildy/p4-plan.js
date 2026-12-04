@@ -102,9 +102,9 @@ async function mergeHeld(lt, a, r) {
  return true
 }
 // a fix round's local loop; held: why the merge waits
-// a fix round that ran no loop (NONE / none) keeps the verdict review merged on; CI re-checks the new head (its NONE held 3 runs' MRs open)
-const keepLocal = (b, r5) => (r5 && b && b.localTest && ['NONE', undefined].includes(ltOf(r5).status) ? { ...r5, localTest: b.localTest } : r5)
-const fixLoop = async (a, b, r5, n) => { const rep = await releasing(a, 'Fix', () => localLoop(a, mergeReports(b, keepLocal(b, r5), n), 0, 'Fix')), l = ltOf(rep); return { rep, held: (await mergeHeld(l, a, rep)) && `local test ${l.status} after ${n.toLowerCase()}` } }
+// a fix round with no loop keeps the NONE waiver it merged on; after a PASS one local round proves the new head (its NONE held 3 runs' MRs open)
+const keepLocal = (b, r5) => (r5 && ltOf(b || {}).status === 'NONE' && ['NONE', undefined].includes(ltOf(r5).status) ? { ...r5, localTest: { ...ltOf(r5), ...ltOf(b) } } : r5)
+const fixLoop = async (a, b, r5, n) => { const rep = await releasing(a, 'Fix', () => localLoop(a, mergeReports(b, keepLocal(b, r5), n), 1, 'Fix')), l = ltOf(rep); return { rep, held: (await mergeHeld(l, a, rep)) && `local test ${l.status} after ${n.toLowerCase()}` } }
 const LEARN_NOW = LEARN === false ? '' : ` First record its notable events (failures, rounds, blockers, decisions) as signals: python -X utf8 ${ORCH} learn -Skill <skill> -Kind <kind> -Text "<what + fix>" -Ref ${RUN} -Source workflow.`
 const LOOPED = new Set(), loopFirst = (a, x) => (['doc', 'spike', 'repro'].includes(a.kind) || LOOPED.has(a.id) || ltOf(x).status === 'PASS' ? '' : 'LOOP FIRST: finish the open code, then the local test loop (step 5). ')
 const HANDOFFS = 8, spent = (a, x) => (say(a, 'handoffs used up'), halt(x))
