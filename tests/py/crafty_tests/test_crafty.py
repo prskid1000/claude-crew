@@ -48,6 +48,18 @@ def test_guard_deploy_branch(mkit, tmp_path):
     assert ' '.join(got) == 'True True True True False False False False'
 
 
+# ---- guard write-place (write_place_why): nothing loose at the runtime or work root
+def test_guard_runtime_root_files(mkit):
+    rt = osp.join(mkit, '.runtime')
+    os.makedirs(osp.join(rt, 'work', 'agents'), exist_ok=True)
+    calls = [('Bash', {'command': f'echo x > "{rt}/a.log"'}), ('Bash', {'command': f'pytest 2>&1 | tee "{rt}/work/b.txt"'}),
+             ('Write', {'file_path': osp.join(rt, 'work', 'c.md'), 'content': 'x'}),
+             ('Bash', {'command': f'echo x > "{rt}/work/agents/c9/x.log"'}), ('Write', {'file_path': osp.join(rt, 'work', 'agents', 'c9', 'd.md'), 'content': 'x'}),
+             ('Bash', {'command': f'mkdir -p "{rt}/work/agents"'})]
+    got = [str('only kit folders live there' in crafty(mkit, 'guard', '-Json', json.dumps({'tool_name': t, 'cwd': mkit, 'tool_input': ti})).out) for t, ti in calls]
+    assert ' '.join(got) == 'True True True False False False'
+
+
 # ---- wt commit / remove / sync (CLAUDE_WT_ROOT = <tmp>/git/wt)
 @pytest.fixture(scope='module')
 def outer(tmp_path_factory):
