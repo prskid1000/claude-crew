@@ -166,6 +166,27 @@ def test_prose_two_sentences(tmp_path):
     assert len(re.findall('a sentence of 31 words', r.stdout + r.stderr)) == 2
 
 
+# ---- settings lifecycle (plan 5c): delete unread, merge near-duplicates, inline only over a full log window
+def test_lifecycle_pick():
+    import datetime as dt
+    sys.path.insert(0, osp.join(SRC, 'skills', 'bossy'))
+    import kitbag
+    pick = kitbag.plugin('settings').lifecycle_pick
+    c = lambda g, d, **kw: {'group': g, 'base': 'number', 'unit': 'min', 'default': d, 'origin': 'config', **kw}
+    cat = {'a.lockRetryMinutes': c('a', 10), 'a.lockRetryWaitMinutes': c('a', 10.5), 'b.lockRetryMinutes': c('b', 30),
+           'a.syncEveryMinutes': c('a', 10), 'a.dead': c('a', 1), 'a.set': c('a', 5), 'a.learnt': c('a', 5, learned=True),
+           'a.hooks': c('a', {}, base='map'), 'guard.capLines': c('guard', 8)}
+    rd = {k: 'skills/x/y.py:1' for k in cat} | {'a.dead': '', 'b.lockRetryMinutes': 'skills/z/w.py:1'}
+    now = dt.datetime(2026, 12, 4, tzinfo=dt.timezone.utc)
+    old, new = now - dt.timedelta(days=90), now - dt.timedelta(days=10)
+    r = pick(cat, rd, {'a.set': ['machine']}, set(), old, now, 2)
+    assert r['delete'] == ['a.dead']
+    assert r['merge'] == [['a.lockRetryMinutes', 'a.lockRetryWaitMinutes']]   # 30: not within 10%, another group; unit words alone: no pair
+    assert r['inline'] == ['a.lockRetryMinutes', 'a.lockRetryWaitMinutes', 'a.syncEveryMinutes', 'b.lockRetryMinutes']   # set, learned, map, guard: kept
+    assert pick(cat, rd, {}, set(), new, now, 2)['inline'] == []   # a log shorter than the window: no inline (rule-data-driven)
+    assert 'a.syncEveryMinutes' not in pick(cat, rd, {}, {'a.syncEveryMinutes'}, old, now, 2)['inline']   # changed once: kept
+
+
 def test_code_reads_envy_opt_prefix(tmp_path):
     """code_reads: envy's opt('<k>') reads localEnv.<k>, only under skills/envy/; a longer name (noopt) or an undotted key is no read."""
     files = {'skills/envy/lib/a.py': "x = config.opt('ports.base')\ny = opt(\"lanes.max\")\nz = noopt('no.read') + opt('flat')\n",
