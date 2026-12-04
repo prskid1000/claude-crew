@@ -7,9 +7,9 @@ set_standing_rule_answer), param (invoke_param_verb), launch -Done / -Self / -Ta
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L20 helpers · L124 outcomes · L426 summary · L785 patterns · L909 rules · L1218 retro due · L1247 tidy ·
-  L1555 collisions · L1587 decisions · L1674 run end · L1853 decision loops · L2214 params · L2323 ci tasks · L2437 planned ·
-  L2505 qa
+Sections: L20 helpers · L124 outcomes · L426 summary · L785 patterns · L910 rules · L1219 retro due · L1248 tidy ·
+  L1556 collisions · L1588 decisions · L1675 run end · L1854 decision loops · L2215 params · L2324 ci tasks · L2438 planned ·
+  L2506 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -861,9 +861,10 @@ def same_choice(a, b, min_=None):
 
 
 def rule_never_word(text):
-    """The first never word of text, '' when none; one right after 'local' (the agent's own disposable env: 'local tenant') is none."""
+    """The first never word of text, '' when none; 'tenant' / 'data' right after 'local' (the agent's own disposable env) is none."""
     t = _s(text)
-    return next((m.group(0) for m in rule_never_rx().finditer(t) if not re.search(r'(?i)\blocal\s+$', t[:m.start()])), '')
+    return next((m.group(0) for m in rule_never_rx().finditer(t)
+                 if not (re.fullmatch(r'(?i)tenant\w*|data', m.group(0)) and re.search(r'(?i)(?<![\w-])local\s+$', t[:m.start()]))), '')
 
 
 def rule_sensitive(gate, question):

@@ -12,7 +12,7 @@ def test_flat_cfg_dir_nearest_config_else_legacy_cwd(tmp_path):
     app = tmp_path / 'packages' / 'app'
     (app / 'src').mkdir(parents=True)
     (tmp_path / 'packages' / 'lib' / 'src').mkdir(parents=True)
-    (app / 'eslint.config.mjs').write_text('export default []', encoding='utf-8')
+    (app / 'eslint.config.mjs').write_text('export default []', encoding='utf-8')   # ref-ok: an eslint fixture file name
     (tmp_path / '.eslintrc.json').write_text('{}', encoding='utf-8')
     root = str(tmp_path)
     assert osp.normpath(L.flat_cfg_dir(root, 'packages/app/src/a.ts', root)) == str(app)
