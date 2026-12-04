@@ -11,8 +11,8 @@ cards of supervise-stats / usage / task-clock / settings-edit by dynamic scope; 
 dash_live.write_dash_files, which renders once that renderer is ported.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L998 shells · L1432 page · L2597 release ·
-  L2718 lines · L2759 cleanup · L2894 launch · L3007 pause · L3284 origin · L3326 page assets
+Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L1003 shells · L1437 page · L2602 release ·
+  L2723 lines · L2764 cleanup · L2899 launch · L3012 pause · L3289 origin · L3331 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
