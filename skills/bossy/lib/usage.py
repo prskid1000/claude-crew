@@ -328,9 +328,9 @@ def usage_cost_split(tok, model):
     if not pr or not model:
         return None
     mid = re.sub('^claude-', '', re.sub(r'\[[^\]]*\]$', '', model.lower()))
-    pv = None
+    pv = pr.get(mid) if not mid.startswith('_') else None   # an exact entry beats a kit prefix after the merge
     for name, val in pr.items():
-        if name.startswith('_'):
+        if pv is not None or name.startswith('_'):
             continue
         if mid == name or mid.startswith(f'{name}-') or ('-' not in mid and name.lower().startswith(f'{mid}-')):
             pv = val

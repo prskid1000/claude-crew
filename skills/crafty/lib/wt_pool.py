@@ -1953,7 +1953,7 @@ def repo_sync_state():
 def _new_name(prefix, leaf, d, cap):
     fn = getattr(_task_items(), 'new_name', None)
     if not fn:
-        raise NotImplementedError('crafty.lib.task_items.new_name (New-KitName) is not ported yet')
+        raise NotImplementedError('crafty.lib.task_items.new_name is not ported yet')
     return fn(prefix, leaf, d, cap=cap)
 
 
