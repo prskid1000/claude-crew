@@ -1,0 +1,49 @@
+"""_kit.clock, _kit.fmt, _kit.locks, _kit.proc.git (the shared core of the simplify pass).
+Usage: python -X utf8 -m pytest (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
+import datetime as dt
+import os
+import os.path as osp
+
+from _kit import clock, fmt, leases, locks, proc
+
+
+def test_clock_parse_now_minutes(monkeypatch):
+    z = clock.parse('2026-12-04T10:00:00.1234567Z')
+    assert z.tzinfo and z.astimezone(dt.timezone.utc).hour == 10 and z.microsecond == 123456
+    assert clock.parse('12/04/2026 10:00:00') == clock.parse('2026-12-04T10:00:00') and clock.parse('junk') is None and clock.parse('') is None
+    assert clock.parse('2026-12-04T10:00:00Z', naive=True).tzinfo is None
+    monkeypatch.setenv('KIT_NOW', '2026-12-04T10:30:00Z')
+    assert clock.now() == z.replace(microsecond=0) + dt.timedelta(minutes=30) and clock.now(naive=True).tzinfo is None
+    assert round(clock.minutes_since('2026-12-04T10:00:00Z')) == 30 and clock.minutes_since(None) is None
+    assert leases._now() == clock.now()   # parity: _kit.clock.now honours the fake clock in leases too
+
+
+def test_fmt_forms():
+    assert fmt.ps_num(90.0) == 90 and fmt.ps_num('2.5') == 2.5 and fmt.ps_num('x') == 'x'
+    assert fmt.ps_num(0.1 + 0.2, text=True) == '0.30000000000000004' and fmt.ps_num(0.1 + 0.2, text=True, digits=15) == '0.3'
+    assert fmt.ps_num(None, text=True) == '' and fmt.ps_num(True, text=True) == 'True' and fmt.ps_num(3.0, text=True) == '3'
+    assert fmt.ps_str([1.0, None, True, float('nan'), 1e20]) == '1  True NaN 1E+20'
+    assert fmt.ps_json({'a': [1, 2.0], 'b': {}}) == '{\n  "a": [\n    1,\n    2.0\n  ],\n  "b": {}\n}'
+    assert fmt.ps_json({'a': 'x '}, compress=True) == '{"a":"x\\u2028"}'
+
+
+def test_locks_try_and_hold(tmp_path):
+    p = str(tmp_path / 'x.lock')
+    fd = locks.try_lock(p)
+    assert fd is not None and locks.try_lock(p) is None
+    os.close(fd)
+    os.utime(p, (0, 0))
+    fd = locks.try_lock(p, stale=10)   # an old lock file is taken over
+    assert fd is not None
+    os.close(fd)
+    with locks.locked(str(tmp_path / 'y')):
+        assert osp.exists(str(tmp_path / 'y.lock'))
+    with locks.machine_lock('Global\\kit-test-' + str(os.getpid()), timeout=5, path=str(tmp_path / 'm')):
+        pass
+
+
+def test_proc_git(tmp_path):
+    assert proc.git(str(tmp_path), 'init', '-q').code == 0
+    r = proc.git(str(tmp_path), 'rev-parse', '--show-toplevel')
+    assert r.code == 0 and osp.samefile(r.out, str(tmp_path))
+    assert proc.git('', '--version').out.startswith('git version')

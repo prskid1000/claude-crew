@@ -2,7 +2,7 @@
 """Proof plugin (testing.md "Proof"): each goal (cases spec check) proven on its own channel, and the impact map before code.
 Wraps devtools.py: finish's builtin:testingDocs gate, auto_merge (`merge <wt> <iid> --head <sha>`: the reviewed head), mr_create (a non-Draft MR), render_cases (goals: proof + impact sections),
 cases_cmd (`cases result ... viewport=<WxH> hit=PASS|FAIL`; `cases add` warns), cases_fill_checks (a filled check gets a channel).
-crafty.ps1 wt commit runs `proof --branch <b> --impact` (refuses a non-WIP commit on a task branch without the map).
+crafty.py wt commit runs `proof --branch <b> --impact` (refuses a non-WIP commit on a task branch without the map).
 Gates on only when process.gates.finish = builtin:testingDocs. Config: qa.testerViewport {web, mobile} (1366x768, 390x844);
 qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs no localEnv services[].aiStack);
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
@@ -67,8 +67,8 @@ def _ran(x):
 
 def _word(wid, tid, gate=''):
     """decide check -Id <wid> -Item <task> [-Gate <gate>] -> its first line (WORD ... = the owner's word)."""
-    orch = os.path.join(DT.KIT_DIR, 'skills', 'bossy', 'bossy.ps1')
-    return DT._run([DT.PWSH, '-NoProfile', '-NonInteractive', '-File', orch, 'decide', 'check', '-Id', str(wid), '-Item', tid] + (['-Gate', gate] if gate else [])
+    orch = os.path.join(DT.KIT_DIR, 'skills', 'bossy', 'bossy.py')
+    return DT._run([sys.executable, '-X', 'utf8', orch, 'decide', 'check', '-Id', str(wid), '-Item', tid] + (['-Gate', gate] if gate else [])
                    + ['-MaxHours', '720'], write=False)
 
 
@@ -109,9 +109,9 @@ def proof_gaps(c, tid='', me=''):
                 out.append(f'check {gid} (ui): no PASS case with UI evidence (screenshot, video, trace) of the testing doc steps; API or stub'
                            ' proof and NOT_TESTED_LOCAL prove no ui goal (staging: "preverify": "<link>"; owner: "waiver": "<decision id>")')
             elif not at:
-                out.append(f'check {gid} (ui): not run at the testers\' screen {want} (browser.mjs testerScreen(); cases result ... viewport={want})')
+                out.append(f'check {gid} (ui): not run at the testers\' screen {want} (lib/browser.py testerScreen(); cases result ... viewport={want})')
             elif not any(str(x.get('hit') or '').upper() == 'PASS' for x in at):
-                out.append(f'check {gid} (ui): no hit test of the controls touched (browser.mjs hitTest(); cases result ... hit=PASS)')
+                out.append(f'check {gid} (ui): no hit test of the controls touched (lib/browser.py hitTest(); cases result ... hit=PASS)')
             elif len(rs := task_repos(tid)) > 1 and not any(rs <= set(str(x.get('repos') or '').split(',')) for x in at):   # owner 2026-11-26
                 out.append(f'check {gid} (ui): the task spans {", ".join(sorted(rs))}: run every branch together on one lane through this'
                            f' path (cases result ... repos={",".join(sorted(rs))})')
@@ -124,7 +124,7 @@ def proof_gaps(c, tid='', me=''):
                 lane, wv = ai_lane(c), str(DT.cfg('qa.aiWaiver', '') or '')
                 out.append(f'check {gid} (ai): pass rate {rate[0]}/{rate[1]} not shown: run the real model {rate[1]} times on a lane, then cases result'
                            f' <task> <case> PASS runs=<passed>/<runs>' + (
-                    f'; {lane} runs the AI stack, so waiver {wv} no longer applies (envy.ps1 use -Env {lane} -Services <its aiStack service>)' if wv and lane else ''))
+                    f'; {lane} runs the AI stack, so waiver {wv} no longer applies (envy.py use -Env {lane} -Services <its aiStack service>)' if wv and lane else ''))
     return out
 
 
@@ -282,7 +282,7 @@ def wrap_merge(orig):
     return run
 
 
-# ---- matrix scope: the qa.matrix variants a diff needs (qa.matrixRun); pokey matrix.mjs --task runs the recorded set
+# ---- matrix scope: the qa.matrix variants a diff needs (qa.matrixRun); pokey lib/matrix.py --task runs the recorded set
 MX_RUN = {'parallel': 4, 'full': [r'\.(css|scss|sass|less|styl|pcss)$', r'(^|/)(layouts?|styles?|themes?|tokens?)(/|\.|$)', r'tailwind\.config',
                                   r'\.(svg|png|jpe?g|webp|gif|woff2?|ttf)$'],
           'newScreen': [r'\.(html|vue|svelte|jsx|tsx)$', r'(^|/)(pages?|screens?|views?|routes?)(/|\.|$)'], 'reduced': {'viewports': ['web', 'mobile'], 'locales': 1},
@@ -348,7 +348,7 @@ def matrix_scope_cmd(argv):
         print(json.dumps(sc))
         return 0
     print(f'matrix-scope {tid or wt}: {sc["scope"]} ({sc["reason"]}): {n} variant(s) per UI case {json.dumps({k: v for k, v in sc["matrix"].items() if v})}'
-          + (f'\nrun: node <kit>/skills/pokey/matrix.mjs --task {tid} --case <id> --script <case.mjs> --out <dir>' if tid else ' (no task: not recorded)'))
+          + (f'\nrun: python -X utf8 <kit>/skills/pokey/lib/matrix.py --task {tid} --case <id> --script <case.py> --out <dir>' if tid else ' (no task: not recorded)'))
     return 0
 
 
@@ -363,7 +363,7 @@ def wrap_gaps(orig):
         if '(reduced:' not in line:
             locs = [v for v in (DT.cfg('qa.matrix', None) or {}).get('locales') or [] if norm(v) not in toks]
             if locs and gi is None and re.search(r'!\[|<img\b|\.(png|jpe?g)\b', ai_md or '', re.I):
-                out.append(f'UI cases miss qa.matrix locale(s) {", ".join(locs)}: run each per variant (pokey matrix.mjs), then add them to the "Matrix:" line')
+                out.append(f'UI cases miss qa.matrix locale(s) {", ".join(locs)}: run each per variant (pokey lib/matrix.py), then add them to the "Matrix:" line')
             return out
         rec = ((DT.state_read(DT.task_file(tid)) or {}).get('cases') or {}).get('matrixScope') if tid else None
         fs = changed_files(rec['dir']) if tid and (rec or {}).get('scope') == 'reduced' and os.path.isdir(rec.get('dir') or '') else []
@@ -375,7 +375,7 @@ def wrap_gaps(orig):
         want = (rec or matrix_scope([('M', 'x')]))['matrix']
         miss = [str(v) for kx in AXES for v in want.get(kx) or [] if norm(v) not in toks]
         if gi is not None:
-            out = out[:gi] + ([f'UI cases miss reduced-matrix value(s) {", ".join(miss)}: run them (pokey matrix.mjs --task {tid or "<task>"})'] if miss else []) + out[gi + 1:]
+            out = out[:gi] + ([f'UI cases miss reduced-matrix value(s) {", ".join(miss)}: run them (pokey lib/matrix.py --task {tid or "<task>"})'] if miss else []) + out[gi + 1:]
         return out
     return run
 

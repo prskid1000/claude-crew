@@ -1,6 +1,6 @@
 {
  "kind": "milestone",
- "doc": "A parent's milestone comment, once each: all subtasks merged, deployed to an env, closed, parent closed (the subtasks linked). Writer: bossy.ps1 track rollup (task-rollup.ps1).",
+ "doc": "A parent's milestone comment, once each: all subtasks merged, deployed to an env, closed, parent closed (the subtasks linked). Writer: bossy.py track rollup (lib/task_rollup.py).",
  "fields": {
   "event": { "type": "enum", "enum": ["merged", "deployed", "closed", "parent-closed"], "required": true },
   "n": { "type": "number" }, "env": { "type": "string" }, "subtasks": { "type": "list" }

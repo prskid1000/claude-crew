@@ -56,7 +56,7 @@ const results = await pipeline(
     const done = []
     for (const f of fixes) {
      envFixes.push({ agent: a.id, ...f })
-     say(a, `item ${f.item} waits for ENV-FIX ${f.envFixId} (coordinator: bossy.ps1 decide answer)`)
+     say(a, `item ${f.item} waits for ENV-FIX ${f.envFixId} (coordinator: bossy.py decide answer)`)
      done.push({ ...f, ans: await waitAnswer(f.envFixId, `envfix:${a.id}`, WAIT_SLICES) })
     }
     const answered = done.filter((f) => f.ans && !/:\s*cannot\b/i.test(f.ans))
@@ -71,7 +71,7 @@ const results = await pipeline(
    for (const d of decs) {
     asked.add(d.decisionId)
     decisions.push({ agent: a.id, ...d })
-    say(a, `item ${d.item} waits for decision ${d.decisionId} (coordinator: bossy.ps1 decide answer)`)
+    say(a, `item ${d.item} waits for decision ${d.decisionId} (coordinator: bossy.py decide answer)`)
     const ans = await waitAnswer(d.decisionId, `decide:${a.id}`, WAIT_SLICES)
     if (!ans) { cur = defer(cur, [{ id: d.item, reason: `needs decision ${d.decisionId} (${WAIT_STOP.get(d.decisionId) || 'no answer within the wait'})` }]); continue }
     if (!(await gate('Decide'))) { cur = halt(cur); break }
@@ -155,8 +155,8 @@ const results = await pipeline(
   if (!x || x.error || !x.report || !x.report.mrs.length || (x.resumed && skips(a, 'tracker'))) return x
   const deferred = (x.report.deferred || []).filter((d) => !d.ownerDecided && d.kind !== 'people')
   const why = x.blocked || (x.budgetStopped ? 'run budget reached: continues in the next run' : '') || (deferred.length ? `deferred items: ${deferred.map((d) => d.id).join(', ')}` : x.stopped ? 'agent stopped' : '')
-  if (why) say(a, `tracker task registered with its promotion HELD (${why}): release with bossy.ps1 track add -Task <id> -HoldPromotion ''`)
-  const tr = await runStep((a.tasks ? a.tasks.map((t) => `-Task ${t}`) : ['-Discover']).map((t) => `& ${ORCH} track add ${t} -Mrs '${urls(x.report.mrs, ',')}'${why ? ` -HoldPromotion '${why.replace(/'/g, '').slice(0, 200)}'` : AREA_TASK[a.id] ? ` -HoldPromotion ''` : ''}${DV(a) ? ' -OnMerged closed' : ''}${AREA_TASK[a.id] ? ` -Area ${a.id}` : ''}`).join('; '), `track:${a.id}`, 'Fix', { ok: 'when it exits 0', whole: true })
+  if (why) say(a, `tracker task registered with its promotion HELD (${why}): release with bossy.py track add -Task <id> -HoldPromotion ''`)
+  const tr = await runStep((a.tasks ? a.tasks.map((t) => `-Task ${t}`) : ['-Discover']).map((t) => `python -X utf8 ${ORCH} track add ${t} -Mrs '${urls(x.report.mrs, ',')}'${why ? ` -HoldPromotion '${why.replace(/'/g, '').slice(0, 200)}'` : AREA_TASK[a.id] ? ` -HoldPromotion ''` : ''}${DV(a) ? ' -OnMerged closed' : ''}${AREA_TASK[a.id] ? ` -Area ${a.id}` : ''}`).join('; '), `track:${a.id}`, 'Fix', { ok: 'when it exits 0', whole: true })
   if (!tr || !tr.ok) say(a, `WARNING tracker task not registered (${tr ? tr.output : 'agent returned nothing'})`)
   return why ? { ...x, trackHeld: why } : x
  },

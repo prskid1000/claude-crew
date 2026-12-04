@@ -1,0 +1,1356 @@
+"""Guard rules script-faults, file-dumps, base-tools.
+script-faults (owner 2026-11-25): agents' commands that fail the same way again and again (python -c through a .bat shim, bash -n
+failures, shell -Command payloads that do not parse, Git Bash /x arguments, bare java tools, case-clashing agent scripts, decide wait
+under timeout, /tmp in python / node code, sed -i on .py, cd to a missing folder, python -c opening a missing file or key).
+file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
+The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
+Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
+Sections: L24 helpers · L483 edits · L516 commands · L774 reads · L826 base tools"""
+import base64
+import json
+import os
+import re
+import time
+
+from _kit import adapters, paths
+from _kit.config import setting
+from _kit.fmt import ps_num
+from _kit.params import num as pnum, param
+from _kit.proc import run_exe, which
+
+_WIN = os.name == 'nt'
+
+
+# ---- helpers: guard scope, Windows paths, bash words, the python shim, Git Bash, parsers
+def _g(name):
+    """A guard-scope helper of crafty.lib.guard (imported late: it imports this module)."""
+    from crafty.lib import guard
+    return getattr(guard, name)
+
+
+def _int(key):
+    """[int](Get-KitParam key): rounded, 0 when unset."""
+    return int(round(pnum(key)))
+
+
+def _num(v):
+    """A number as the legacy kit printed it: 300.0 -> 300."""
+    return ps_num(v, text=True)
+
+
+def _ulen(s):
+    """.NET string Length (UTF-16 units)."""
+    return len(s.encode('utf-16-le')) // 2
+
+
+def _u16_idx(s, off):
+    """A .NET (UTF-16) offset into s as a Python index."""
+    n = 0
+    for i, ch in enumerate(s):
+        if n >= off:
+            return i
+        n += 2 if ord(ch) > 0xFFFF else 1
+    return len(s)
+
+
+def _rooted(p):
+    """[IO.Path]::IsPathRooted."""
+    return bool(re.match(r'^([A-Za-z]:|[\\/])', p)) if _WIN else p.startswith('/')
+
+
+def _full(p):
+    """[IO.Path]::GetFullPath."""
+    return os.path.abspath(p)
+
+
+def _ps_norm(p):
+    return p.replace('/', '\\') if _WIN else p
+
+
+def _join_path(a, b):
+    """Join-Path a b (OS separators)."""
+    sep = '\\' if _WIN else '/'
+    return _ps_norm(a).rstrip('\\/') + sep + _ps_norm(b).lstrip('\\/')
+
+
+def _split_path(p):
+    """Split-Path p (the parent, OS separators); '' above a root."""
+    sep = '\\' if _WIN else '/'
+    p = _ps_norm(p or '')
+    if re.match(r'^([A-Za-z]:)?[\\/]?$', p):
+        return ''
+    p = p.rstrip('\\/')
+    i = p.rfind(sep)
+    if i < 0:
+        return ''
+    up = p[:i]
+    return up + sep if (not up or re.match(r'^[A-Za-z]:$', up)) else up
+
+
+def _leaf_name(p):
+    """Split-Path -Leaf."""
+    return re.split(r'[\\/]', p.rstrip('\\/'))[-1]
+
+
+def _ls(d, dirs):
+    """Get-ChildItem -LiteralPath d -File / -Directory -Force: names in enumeration order."""
+    try:
+        with os.scandir(d) as it:
+            return [e.name for e in it if (e.is_dir() if dirs else e.is_file())]
+    except OSError:
+        return []
+
+
+def _bash_word(text, at):
+    """Get-KitBashWord: the bash word at `at`, quotes removed ($vars kept): (value, next index); value None = an open quote."""
+    sb, i, n = [], at, len(text)
+    while i < n and not text[i].isspace() and text[i] not in ';|&<>()':
+        ch = text[i]
+        if ch == "'":
+            j = text.find("'", i + 1)
+            if j < 0:
+                return None, n
+            sb.append(text[i + 1:j])
+            i = j + 1
+        elif ch == '"':
+            i += 1
+            while i < n and text[i] != '"':
+                if text[i] == '\\' and i + 1 < n and text[i + 1] in '"\\$`':
+                    i += 1
+                sb.append(text[i])
+                i += 1
+            if i >= n:
+                return None, n
+            i += 1
+        elif ch == '\\' and i + 1 < n:
+            sb.append(text[i + 1])
+            i += 2
+        else:
+            sb.append(ch)
+            i += 1
+    return ''.join(sb), i
+
+
+def bash_words(text, source=False):
+    """Get-KitBashWords: every bash word of one command segment; source: as written (quotes kept)."""
+    out, i, text = [], 0, text or ''
+    while i < len(text):
+        while i < len(text) and text[i].isspace():
+            i += 1
+        if i >= len(text):
+            break
+        w, nx = _bash_word(text, i)
+        if nx <= i:
+            i += 1
+            continue
+        if w is not None:
+            out.append(text[i:nx] if source else w)
+        i = nx
+    return out
+
+
+def bash_expansion(word):
+    """Get-KitBashExpansion: what Bash expands in a word as written: '`' (command substitution), '$', or ''."""
+    live = re.sub(r'\\[$`"\\]', '', re.sub(r"'[^']*'", '', word))
+    return '`' if '`' in live else '$' if re.search(r'\$[\w{(?@*#!-]', live) else ''
+
+
+def py_code(words):
+    """Get-KitPyCode: the -c code of a bare python / python3 / py call (its options first), else None."""
+    at = next((k for k, w in enumerate(words) if re.match(r'^py(thon[\d.]*)?(\.exe)?$', w, re.I)), -1)
+    if at < 0:
+        return None
+    j = at + 1
+    while j < len(words):
+        w = words[j]
+        if w == '-c':
+            return words[j + 1] if j + 1 < len(words) else None
+        if w == '-m':
+            return None
+        if re.match(r'^-[XW]$', w):
+            j += 1
+        elif not w.startswith('-'):
+            return None
+        j += 1
+    return None
+
+
+_SHIM = {}
+
+
+def py_shim():
+    """Get-KitPyShim: the python on PATH when it is a .bat / .cmd shim (pyenv-win); KIT_PY_SHIM: tests ('0' = none)."""
+    if 'v' not in _SHIM:
+        ev = os.environ.get('KIT_PY_SHIM', '')
+        if ev:
+            _SHIM['v'] = '' if ev == '0' else ev
+        else:
+            p = which('python') or ''
+            _SHIM['v'] = p if re.search(r'\.(bat|cmd)$', p, re.I) else ''
+    return _SHIM['v']
+
+
+def py_real():
+    """Get-KitPyReal: the python.exe behind the shim, / separators, '' = unknown; cached a day (cache/python-exe.txt: shim, exe). KIT_PY_REAL: tests."""
+    if os.environ.get('KIT_PY_SHIM'):
+        return os.environ.get('KIT_PY_REAL', '').replace('\\', '/')
+    shim = py_shim()
+    ver_f = os.path.join(os.environ.get('PYENV') or os.path.dirname(os.path.dirname(shim)), 'version')   # pyenv global: a switch changes the key
+    ticks = str(os.stat(ver_f).st_mtime_ns // 100 + 621355968000000000) if os.path.exists(ver_f) else ''
+    key = f'{shim}|{ticks}'
+    pf = os.path.join(paths.kit_path('cache'), 'python-exe.txt')
+    pc = []
+    try:
+        if time.time() - os.path.getmtime(pf) < 86400:
+            with open(pf, encoding='utf-8-sig') as fh:
+                pc = fh.read().splitlines()
+    except OSError:
+        pass
+    if len(pc) >= 2 and pc[0] == key and os.path.exists(pc[1]):
+        exe = pc[1]
+    else:   # Get-Python: ask the shim
+        exe = 'python'
+        if shim:
+            r = run_exe(shim, ['-c', 'import sys; print(sys.executable)'], timeout=30)
+            real = (r.out.splitlines() or [''])[-1].strip() if r.code == 0 else ''
+            if real and os.path.exists(real):
+                exe = real
+    if exe == 'python' or not os.path.exists(exe):
+        return ''
+    if '|'.join(pc) != f'{key}|{exe}':
+        try:
+            os.makedirs(os.path.dirname(pf), exist_ok=True)
+            with open(pf, 'w', encoding='utf-8') as fh:
+                fh.write(f'{key}\n{exe}\n')
+        except OSError:
+            pass
+    return exe.replace('\\', '/')
+
+
+_GITBASH = {}
+
+
+def git_bash():
+    """Get-KitGitBash: Git for Windows' bash.exe (never WSL's System32 bash); elsewhere /bin/bash."""
+    if 'v' not in _GITBASH:
+        if not _WIN:
+            _GITBASH['v'] = '/bin/bash'
+        else:
+            git = which('git') or ''
+            up = os.path.dirname(os.path.dirname(git)) if git else ''
+            cands = [os.path.join(up, 'bin', 'bash.exe'), os.path.join(os.path.dirname(up), 'bin', 'bash.exe')] if git else []
+            _GITBASH['v'] = next((c for c in cands if os.path.exists(c)), '')
+    return _GITBASH['v']
+
+
+def bash_parse(text):
+    """Test-KitBashParse: bash -n's first error line ('' = parses, no bash, or no answer within guard.bashParseMs)."""
+    exe = git_bash()
+    if not exe:
+        return ''
+    t0 = time.monotonic()
+    # igncr: a text pipe on Windows sends CRLF; bash wants LF
+    r = run_exe(exe, (['-o', 'igncr'] if _WIN else []) + ['-n'], timeout=max(0.1, pnum('guard.bashParseMs') / 1000), stdin=text.replace('\r\n', '\n'))
+    try:
+        from _kit.params import add_elapsed
+        add_elapsed('guard.bashParseMs', time.monotonic() - t0, failed=r.timed_out)
+    except Exception:
+        pass
+    if r.timed_out or r.code in (0, 127):
+        return ''
+    first = next((ln for ln in r.err.splitlines() if ln.strip()), '')
+    return re.sub(r'^.*?bash(\.exe)?: ', '', first, count=1, flags=re.I)
+
+
+# ref-ok: PowerShell's parser (ParseInput) in pwsh checks PowerShell tool commands: texts in on stdin (base64 JSON), ASCII JSON out
+_PS_SCRIPT = r'''
+$q = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::In.ReadToEnd().Trim())) | ConvertFrom-Json
+$auto = @('_', 'psitem', 'true', 'false', 'null', 'args', 'input', 'this', 'matches', 'error', 'lastexitcode', 'home', 'host', 'pid', 'pwd', 'psscriptroot', 'pscommandpath', 'myinvocation', 'psboundparameters', 'executioncontext', 'foreach', 'switch', 'ofs', 'sender', 'event', 'eventargs', 'profile', 'psversiontable', 'psitem', 'stacktrace', 'iswindows', 'islinux', 'ismacos', 'erroractionpreference', 'verbosepreference', 'progresspreference', 'warningpreference', 'informationpreference', 'confirmpreference', 'whatifpreference', 'pshome', 'shellid', 'nestedpromptlevel')
+$res = [Collections.Generic.List[object]]::new()
+foreach ($t in @($q.texts)) {
+  $tokens = $null; $errs = $null; $ast = [System.Management.Automation.Language.Parser]::ParseInput([string]$t, [ref]$tokens, [ref]$errs)
+  if ($q.op -eq 'parse') { $res.Add($(if (@($errs).Count) { "line $($errs[0].Extent.StartLineNumber): $($errs[0].Message)" } else { '' })); continue }
+  if ($q.op -eq 'asts') { if (@($errs).Count) { $res.Add($null); continue }
+    $res.Add(@(foreach ($c in @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.CommandAst] }, $true))) { $e0 = $c.CommandElements[0].Extent
+      [ordered]@{ w = @($c.CommandElements | ForEach-Object { if ($null -ne $_.Value) { "$($_.Value)" } else { "$($_.Extent.Text)" } }); t0 = $e0.Text; s = $e0.StartOffset; e = $e0.EndOffset; amp = $c.InvocationOperator -eq [System.Management.Automation.Language.TokenKind]::Unknown } })); continue }
+  $byScope = @{}
+  foreach ($v in @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.VariableExpressionAst] }, $true))) {
+    $path = $v.VariablePath; if ($path.IsDriveQualified -and -not ($path.IsScript -or $path.IsGlobal -or $path.IsLocal -or $path.IsPrivate)) { continue }
+    $name = $path.UserPath -replace '^(script|global|local|private|using):', ''; if ($name.ToLower() -in $auto) { continue }
+    $scope = $v.Parent; while ($scope -and $scope -isnot [System.Management.Automation.Language.FunctionDefinitionAst]) { $scope = $scope.Parent }
+    $key = if ($scope) { $scope.Extent.StartOffset } else { -1 }
+    $set = ($v.Parent -is [System.Management.Automation.Language.AssignmentStatementAst] -and [object]::ReferenceEquals($v.Parent.Left, $v)) -or ($v.Parent -is [System.Management.Automation.Language.ForEachStatementAst] -and [object]::ReferenceEquals($v.Parent.Variable, $v))
+    if (-not $byScope[$key]) { $byScope[$key] = @{} }; $low = $name.ToLower(); if (-not $byScope[$key][$low]) { $byScope[$key][$low] = [Collections.Generic.List[object]]::new() }
+    $forms = $byScope[$key][$low]; $seen = @($forms | Where-Object { $_.name -ceq $name })[0]
+    if (-not $seen) { $forms.Add(@{ name = $name; line = $v.Extent.StartLineNumber; set = $set }) } elseif ($set) { $seen.set = $true }
+  }
+  $res.Add(@(foreach ($scopeVars in $byScope.Values) { foreach ($forms in $scopeVars.Values) {
+      $sets = @($forms | Where-Object { $_.set }); if ($sets.Count -gt 1) { "`$$($sets[0].name) (line $($sets[0].line)) / `$$($sets[1].name) (line $($sets[1].line))" } } }))
+}
+[Console]::Out.Write((ConvertTo-Json -InputObject $res -Depth 6 -Compress -EscapeHandling EscapeNonAscii))
+'''
+_PS_ENC = base64.b64encode(_PS_SCRIPT.encode('utf-16-le')).decode()
+
+
+def _ps(op, texts):
+    """One parser run of op (parse / asts / clash) over texts: a list per text, None when the parser is missing, slow or fails."""
+    feed = base64.b64encode(json.dumps({'op': op, 'texts': list(texts)}).encode('utf-8')).decode()
+    r = run_exe('pwsh', ['-NoProfile', '-NonInteractive', '-EncodedCommand', _PS_ENC], timeout=10, stdin=feed)   # ref-ok: the PowerShell parser for PowerShell tool commands
+    if r.code != 0 or r.timed_out:
+        return None
+    try:
+        out = json.loads(r.out)
+    except ValueError:
+        return None
+    out = out if isinstance(out, list) else [out]
+    return out if len(out) == len(texts) else None
+
+
+def ps_parse_error(text):
+    """Get-KitPsParseError: the first parse error: 'line <n>: <message>' ('' = parses or no parser)."""
+    r = _ps('parse', [text])
+    return str(r[0] or '') if r else ''
+
+
+def ps_case_clash(*texts):
+    """Find-KitPsCaseClash: per text, the variables assigned under two spellings in one scope ('$a (line 3) / $A (line 9)')."""
+    r = _ps('clash', texts) or [[] for _ in texts]
+    return [[str(x) for x in (v if isinstance(v, list) else [v] if v else [])] for v in r]
+
+
+def ps_cmd_asts(text):
+    """CmdAsts (crafty.py guard): the commands of a PowerShell tool text (ref-ok: the tool), each {w: words, t0, s, e (Python indexes of the command word), amp}; [] = parse error."""
+    r = _ps('asts', [text])
+    cmds = (r[0] if r else None) or []
+    cmds = cmds if isinstance(cmds, list) else [cmds]
+    for c in cmds:
+        c['w'] = [str(x) for x in (c.get('w') if isinstance(c.get('w'), list) else [c.get('w')])]
+        c['s'], c['e'] = _u16_idx(text, int(c['s'])), _u16_idx(text, int(c['e']))
+    return cmds
+
+
+def ansi_cr(text):
+    """Find-KitAnsiCr: a $'..\\r..' inside $(...): Git Bash drops the CR, two in one "..." fail (eval: unexpected EOF); bash -n passes."""
+    stack, i, n = [], 0, len(text)
+    while i < n:
+        ch = text[i]
+        top = stack[-1] if stack else '\0'
+        if ch == '\\':
+            i += 2
+            continue
+        if top != '"' and ch == "'":
+            end = i + 1
+            ansi = i > 0 and text[i - 1] == '$'
+            while end < n and text[end] != "'":
+                if ansi and text[end] == '\\':
+                    end += 1
+                end += 1
+            if ansi and '(' in stack and re.search(r'\\(r|x0?[dD](?![0-9a-fA-F])|0?15(?![0-7])|u0*[dD](?![0-9a-fA-F])|c[mM])',
+                                                   text[i + 1:i + 1 + max(0, min(end, n) - i - 1)], re.I):
+                return True
+            i = end + 1
+            continue
+        if ch == '"':
+            if top == '"':
+                stack.pop()
+            else:
+                stack.append('"')
+        elif ch == '$' and i + 1 < n and text[i + 1] == '(':
+            stack.append('(')
+            i += 2
+            continue
+        elif ch == ')' and top == '(':
+            stack.pop()
+        i += 1
+    return False
+
+
+_NET_TYPE = {str: 'String', bool: 'Boolean', int: 'Int64', float: 'Double', dict: 'OrderedHashtable', list: 'Object[]'}
+
+
+def json_shape(node, depth=0):
+    """Get-KitJsonShape: one-line shape of parsed JSON: {a, b: [3] of {c, d}} (2 levels, 10 keys each)."""
+    if isinstance(node, dict):
+        ks = [f'{k}: {json_shape(v, depth + 1)}' if depth < 1 and isinstance(v, (dict, list)) else str(k) for k, v in list(node.items())[:10]]
+        return '{' + ', '.join(ks) + (', ...' if len(node) > 10 else '') + '}'
+    if isinstance(node, list):
+        if not node:
+            return '[0]'
+        first = node[0]
+        inner = json_shape(first, depth + 1) if depth < 2 else 'null' if first is None else _NET_TYPE.get(type(first), type(first).__name__)
+        return f'[{len(node)}] of {inner}'
+    return 'null' if node is None else _NET_TYPE.get(type(node), type(node).__name__).lower()
+
+
+def json_keys(node, want):
+    """Get-KitJsonKeys: the wanted keys found nowhere in parsed JSON (keys or string values: Counter / groupby keys), early stop."""
+    left = list(want)
+    stack = [node]
+    while stack and left:
+        n = stack.pop()
+        items = n.items() if isinstance(n, dict) else ((None, x) for x in n) if isinstance(n, list) else ()
+        for k, v in items:
+            if k is not None and str(k) in left:
+                left.remove(str(k))
+            if isinstance(v, str):
+                if v in left:
+                    left.remove(v)
+            elif isinstance(v, (dict, list)):
+                stack.append(v)
+    return left
+
+
+# python -c code that opens a literal file (faults 2026-12-03, path-missing / data-shape: agents guess file names and keys)
+_PY_OPEN = re.compile(r'\bopen\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1(?P<rest>[^)]*)\)')
+_PY_JL = re.compile(r'\bjson\.load\(\s*open\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1')
+_PY_WANT = re.compile(r'(?<=[\w)\]])\[\s*(?P<q1>[\'"])(?P<k1>[^\'"\r\n]{1,80})(?P=q1)\s*\]|\.get\(\s*(?P<q2>[\'"])(?P<k2>[^\'"\r\n]{1,80})(?P=q2)')
+
+
+def py_file_read(code, dir_, raw):
+    """Test-KitPyFileRead: a missing literal file -> {'deny'} with near names; one json.load without a key the code indexes -> {'note'}; else None."""
+    if re.search(r'\b(exists|isfile|is_file|glob)\(|\bexcept\b|\bwalk\(|listdir\(', code, re.I):
+        return None   # the code checks or lists itself
+    opens = [m.group('f') for m in _PY_OPEN.finditer(code)
+             if not re.search(r'^\s*,\s*[\'"][^\'"]*[wax+]|\bmode\s*=\s*[\'"][^\'"]*[wax+]', m.group('rest'), re.I)]   # a write mode: made here
+    loops = []
+    if not re.search(r'([\'"])[wax]\+?b?\1', code, re.I):
+        for lm in re.finditer(r'\bfor\s+(?P<v>\w+)\s+in\s*[\[(](?P<l>[^\])\r\n]*)[\])]', code):   # for f in ['a.json', ...]: open(f)
+            if re.search(rf'\bopen\(\s*{lm.group("v")}\b', code, re.I):
+                loops += [m.group('f') for m in re.finditer(r'([\'"])(?P<f>[^\'"{}$*?%]+\.\w{2,5})\1', lm.group('l'))]
+
+    def resolve(f):
+        f = re.sub(r'^/([A-Za-z])(?=/)', r'\1:', f.replace('\\\\', '\\'))
+        if re.match(r'^[A-Za-z]:|^\\\\', f):
+            return f
+        return _join_path(dir_, f) if dir_ and not _rooted(f) else None   # /x and no cwd: unknown
+    for f in dict.fromkeys(opens + loops):
+        p = resolve(f)
+        if not p or os.path.isfile(p):
+            continue
+        leaf = _leaf_name(p)
+        if raw.count(leaf) > 1:
+            continue   # named twice: an earlier step may write it
+        up = _split_path(p)
+        if not up or not _split_path(up) or not os.path.isdir(up):
+            continue
+        stem = leaf[:6]
+        near = [x for x in _ls(up, False) if x.lower().startswith(stem.lower())][:8]
+        deep, queue = [], [(up, 0)]
+        while queue and len(deep) < 3:   # EnumerateFiles(up, leaf, depth 2)
+            d, lv = queue.pop(0)
+            try:
+                with os.scandir(d) as it:
+                    for e in it:
+                        if e.is_file() and e.name.lower() == leaf.lower() and len(deep) < 3:
+                            deep.append(d.rstrip('\\/') + ('\\' if _WIN else '/') + e.name)
+                        elif e.is_dir() and lv < 2:
+                            queue.append((e.path, lv + 1))
+            except OSError:
+                pass
+        has = f"found at: {', '.join(deep)}" if deep else f"{up} holds: {', '.join(near)}" if near else f'{up} has no {stem}* file'
+        return {'deny': f'kit guard: the python code opens {f}, which does not exist ({has}): open the real file (Glob finds it); a file made first: check os.path.exists (script-fault path-missing).'}
+    # keys: one json.load of one literal file this command does not write (a note: Counter, regex groups, second sources stay possible)
+    jl = _PY_JL.search(code)
+    if (not jl or len(re.findall(r'\bjson\.loads?\(', code)) != 1
+            or re.search(r'\bsys\.(argv|stdin)|\bopen\(\s*[A-Za-z_]|\bcsv\.|environ\[|urlopen|requests\.|subprocess', code, re.I)):
+        return None
+    f = jl.group('f')
+    p = resolve(f)
+    if not p or raw.count(_leaf_name(p)) > 1 or not os.path.isfile(p) or os.path.getsize(p) > 256 * 1024:
+        return None
+
+    def own(k):   # a key the code makes itself
+        q = re.escape(k)
+        return re.search(rf'([\'"]){q}\1\s*:|\[\s*([\'"]){q}\2\s*\]\s*([-+*/|&]|//)?=(?!=)|\b{q}\s*=(?!=)', code, re.I)
+    want = list(dict.fromkeys(k for k in ((m.group('k1') or m.group('k2')) for m in _PY_WANT.finditer(code)) if not own(k)))
+    try:
+        with open(p, encoding='utf-8-sig') as fh:
+            doc = json.load(fh)
+    except ValueError as e:   # Python's json message, not .NET's
+        return {'note': f'kit guard: {f} is not one JSON document ({str(e).splitlines()[0]}): a .jsonl is one json.loads per non-empty line; kitbag.py shape {f} shows what it holds (script-fault data-shape).'}
+    except OSError:
+        return None
+    miss = json_keys(doc, want) if want else []
+    if not miss:
+        return None
+    shape = json_shape(doc)
+    if _ulen(shape) > 400:
+        shape = shape[:400] + '...'
+    keys = ', '.join(f"'{k}'" for k in miss)
+    return {'note': f'kit guard: {f} has no key {keys} at any depth; it holds {shape}. kitbag.py shape {f} prints the tree; index the keys it has (script-fault data-shape).'}
+
+
+# ---- edits: Write / Edit / MultiEdit content of an agent's own script (case clash); only new problems count
+def script_edit(path, tool_input):
+    """Test-KitScriptEdit: a Write / Edit of an existing notebook, or an agent script edit that adds a case clash -> deny text, else None."""
+    ti = tool_input or {}
+    fp = str(ti.get('file_path') or '')
+    if re.search(r'\.ipynb$', fp, re.I) and os.path.isfile(fp) and base_mode('notebook') == 'on':
+        return (f"kit guard: Write / Edit of a notebook breaks its JSON cells: use {base_tool('NotebookEdit')}, e.g. NotebookEdit notebook_path <file> "
+                'cell_id <id> new_source <code> (base-tool notebook; AGENTS.md "Base tools first")')
+    path = str(path or '')
+    if not path or not re.search(r'\.ps1$', path, re.I) or not re.search(r'/work/agents/', path.replace('\\', '/'), re.I):   # ref-ok: an agent's own PowerShell script
+        return None
+    old = ''
+    if os.path.isfile(path):
+        with open(path, encoding='utf-8-sig', errors='replace') as fh:
+            old = fh.read()
+    new = str(ti['content']) if ti.get('content') is not None else old
+    eds = [ti] if ti.get('old_string') is not None else list(ti.get('edits') or [])
+    for ed in eds:
+        if not ed or ed.get('old_string') is None:
+            continue
+        o, nw = str(ed['old_string']), str(ed.get('new_string') or '')
+        at = new.find(o)
+        if at < 0:
+            return None   # the tool itself refuses a missing old_string
+        new = new.replace(o, nw) if ed.get('replace_all') else new[:at] + nw + new[at + len(o):]
+    was, now = ps_case_clash(old, new)
+    hit = [x for x in now if x.lower() not in {w.lower() for w in was}]
+    if hit:
+        return (f'kit guard: {path}: {hit[0]} are ONE variable (PowerShell names are case-insensitive: the second overwrites the first): rename one to a '   # ref-ok: an agent's own PowerShell script
+                'full word ($appPath, $argList) (script-fault ps-case-clash)')
+    return None
+
+
+# ---- commands: shim quotes, bash -n, shell -Command payloads, MSYS path conversion, case-clashing agent scripts
+_DOC_BODY = re.compile(r'(?ms)<<-?\s*([\'"]?)(\w+)\1([^\n]*)\n.*?^\s*\2\s*$')
+_HD_PS1 = [re.compile(r'(?ms)(?<!>)>\s*["\']?(?P<f>[^\s"\'<>;&|]+\.ps1)["\']?\s*<<-?\s*(?P<q>[\'"]?)(?P<t>\w+)(?P=q)[^\n]*\n(?P<b>.*?)^\s*(?P=t)\s*$'),   # ref-ok: a heredoc writing a PowerShell script
+           re.compile(r'(?ms)<<-?\s*(?P<q>[\'"]?)(?P<t>\w+)(?P=q)\s*(?<!>)>(?!>)\s*["\']?(?P<f>[^\s"\'<>;&|]+\.ps1)["\']?[^\n]*\n(?P<b>.*?)^\s*(?P=t)\s*$')]   # ref-ok: a heredoc writing a PowerShell script
+_HD_ANY = re.compile(r'(?ms)<<-?\s*([\'"]?)(\w+)\1[^\n]*\n(.*?)^\s*\2\s*$')
+_AGENT_PS1 = re.compile(r'(?:-File\s+|(?:^|[;|&(\n]\s*)(?:[&.]\s+)?)[\'"]?(?P<p>[^\s\'"`;|&(){}]+[\\/]work[\\/]agents[\\/][^\s\'"`;|&(){}]+\.ps1)\b')   # ref-ok: an agent's own PowerShell script
+_MS_LEAF = re.compile(r'^(node|python[\d.]*|py|pwsh|powershell|java|javac|mvnw?|mvnd|gradlew?|npx|npm|yarn|pnpm|adb|dotnet|glab|gh|aws|docker|kubectl|curl|ffmpeg|git)$', re.I)   # ref-ok: Windows programs a typed command may start
+_MS_AT = r'(^|^[^=]*=|")/'
+
+
+def _py_risky(code):
+    """cmd.exe ends at a newline, toggles on \\", splits a space-free argument at & | < > ^."""
+    return bool(re.search(r'[\r\n"]', code) or (not re.search(r'\s', code) and re.search(r'[&|<>^()%]', code)))
+
+
+def check_script_faults(a, verb=None):
+    """Register-KitAdapter guard script-faults: deny (or rewrite) commands that fail the same way again and again; each names its fix."""
+    raw, rw = str(a.get('raw') or ''), str(a.get('rw') or '')
+    hook = a.get('hook') or {}
+    tool = str(hook.get('tool_name') or '')
+    cwd = str(hook.get('cwd') or '') or os.getcwd()
+    cwd0 = cwd   # cwd follows cd; None after a cd to an unknown place
+    is_bash = tool == 'Bash'
+    win = _g('is_win')()
+    fix = f"python -X utf8 {_g('kit_cmd')('dev')} dir -Agent <id> -Name"
+    body = _DOC_BODY.sub(r'<<doc\3', raw)   # heredoc bodies are data
+    segs = _g('split_command_segments')(body, 'Bash') if is_bash or not tool else []
+    ps_memo = {}
+
+    def ps_cmds():
+        if 'v' not in ps_memo:   # the parser only when a python word can be there
+            ps_memo['v'] = ps_cmd_asts(rw) if tool == 'PowerShell' and re.search(r'py', rw, re.I) else []   # ref-ok: the tool name
+        return ps_memo['v']
+    # python -c through a .bat shim: cmd.exe re-parses quotes, | & < > ^ % and cuts at a newline; Bash: rewritten to the real python.exe
+    py_r, shim_deny, ps_py_rw = '', None, None
+    shim = py_shim() if win else ''
+    if win and shim:
+        codes = [py_code(c['w']) for c in ps_cmds()] if tool == 'PowerShell' else [py_code(bash_words(s)) for s in segs]   # ref-ok: the tool name
+        if any(c is not None and _py_risky(c) for c in codes):
+            py_r = py_real()
+            how = (f'Run the real exe inline: "{py_r}" -X utf8 -c \'<code>\'' if py_r
+                   else "Feed the code on stdin: python -X utf8 - <<'EOF' (<= 8 lines)")
+            shim_deny = (f"kit guard: python here is {shim} (a .bat shim: cmd.exe re-reads python -c code, so quotes, | & < > ^ ( ) % and newlines "
+                         f"break it: '|| goto :error'). {how} (script-fault py-shim-quote).")
+            # the other tool: each bare python / python3 command word -> & "<real exe>" (tidy-11: 231 denies); past the command word: denied
+            if tool == 'PowerShell' and py_r:   # ref-ok: the tool name
+                ps_hit = [c for c in ps_cmds() if (pc := py_code(c['w'])) is not None and pc != '' and _py_risky(pc)]
+                if [c for c in ps_hit if not re.match(r'^python3?$', str(c.get('t0') or ''), re.I)]:
+                    return shim_deny
+                ps_py_rw = rw
+                for ph in sorted(ps_hit, key=lambda c: c['s'], reverse=True):
+                    ps_py_rw = ps_py_rw[:ph['s']] + (f'& "{py_r}"' if ph.get('amp') else f'"{py_r}"') + ps_py_rw[ph['e']:]
+            elif not (is_bash and py_r):
+                return shim_deny
+    if is_bash and re.search(r'[\'"`(]|<<', raw) and (be := bash_parse(raw)):
+        return (f"kit guard: Bash cannot parse this command (bash -n: {be}): an unbalanced quote or heredoc marker. Fix the quoting and keep it one "
+                "level deep (code in '...', a ' inside it as '\\''); a program over 8 lines: Write a file and run it (script-fault sh-quote).")
+    # a heredoc that writes a script (often run next in the same call): its code must parse (faults 2026-11-26)
+    if is_bash:
+        for hd_rx in _HD_PS1:
+            for hm in hd_rx.finditer(raw):
+                if pe := ps_parse_error(hm.group('b')):
+                    return (f"kit guard: the heredoc writes {hm.group('f')} with code that does not parse ({pe}): write the file with the Write "
+                            'tool, then run it (script-fault ps-parse).')
+    # the Bash tool and Git Bash on Windows change a command after bash -n passed (measured 2026-12-01)
+    if win and is_bash:
+        if _ulen(raw) > _int('guard.bashMaxChars'):
+            return (f'kit guard: this Bash command is {_ulen(raw)} chars: the Bash tool breaks commands over ~7000 (-c: line <n>: unexpected EOF while '
+                    'looking for a matching quote; bash -n passes). Write file content with the Write tool (a heredoc body is file content), then run a '
+                    'short command (script-fault sh-quote).')
+        # \\ arrives as \: in a quoted heredoc, '...', outside quotes and \\\\ in "..."; a ' inside "..." is no quote (faults 2026-12-03)
+        halved = [m.group(3) for m in _HD_ANY.finditer(raw) if m.group(1) or re.search(r'\\\\[\\$`]', m.group(3))]
+        for seg in segs:
+            for sw in bash_words(seg, True):
+                no_dq = re.sub(r'"(?:\\.|[^"\\])*"', '', sw)
+                halved += re.findall(r"'[^']*'", no_dq)
+                if re.search(r'\\\\', re.sub(r"'[^']*'", '', no_dq)) or [q for q in re.findall(r'"(?:\\.|[^"\\])*"|\'[^\']*\'', sw)
+                                                                         if q[0] == '"' and re.search(r'\\\\\\\\', q)]:
+                    halved.append(sw)
+        if [h for h in halved if '\\\\' in h]:
+            return (r"""kit guard: the Bash tool turns \\ into \ before bash runs (in heredoc bodies, '...', outside quotes, \\\\ in "..."; a written '\\n' """
+                    r"""arrives as '\n': SyntaxError: unterminated string literal). Write the program or file with the Write tool (""" + fix +
+                    ' x.py) and run it (script-fault py-shell-source).')
+        if ansi_cr(body):
+            return (r"""kit guard: a $'\r' inside $(...) loses its CR in Git Bash, two in one "..." fail (eval: unexpected EOF while looking for a """
+                    r"""matching paren; bash -n passes; a .sh file fails the same way): set cr=$'\r' before the $(...) and use "$cr", or tr -d '\r' """
+                    '(script-fault sh-quote).')
+    ms_ins, ms_from, ms_why = [], 0, None   # msys rewrite: each bad segment's place in the command (in order)
+    py_notes = []   # py_file_read notes (keys a .get never finds)
+    if tool == 'PowerShell':   # ref-ok: the tool name
+        ps_dir = cwd0
+        for c in ps_cmds():
+            fw = c['w']
+            if fw and re.match(r'^(Set-Location|cd|sl|chdir|Push-Location|pushd|Pop-Location|popd)$', fw[0], re.I):
+                to = fw[1] if len(fw) == 2 and not re.search('Pop', fw[0], re.I) else None   # follows a literal location
+                ps_dir = (None if not to or re.search(r'[$`~*?]', to) else to if _rooted(to) else _join_path(ps_dir, to) if ps_dir else None)
+                continue
+            if (pc := py_code(fw)) and (fr := py_file_read(pc, ps_dir, raw)):
+                if fr.get('deny'):
+                    return fr['deny']
+                py_notes.append(fr['note'])
+    jv_ed = []   # command-word swaps: (place, length, new text, why) of each bare java / javac / jshell / jar, shimmed python
+
+    def cmd_word_at(seg, wi, s_at, st):   # the command word itself: past its prefix words, inside this segment; (place, length) or None
+        src = bash_words(seg, True)
+        at = s_at
+        jp = 0
+        while jp <= wi and jp < len(src) and at >= 0:
+            h = rw.find(src[jp], at)
+            at = -1 if h < 0 else (h + len(src[jp]) if jp < wi else h)
+            jp += 1
+        if at >= 0 and wi < len(src) and at + len(src[wi]) <= s_at + len(st) and not [e for e in jv_ed if e[0] == at]:
+            return at, len(src[wi])
+        return None
+    for seg in segs:
+        st = seg.strip()
+        s_at = rw.find(st, ms_from) if st else -1
+        if s_at >= 0:
+            ms_from = s_at + len(st)
+        words = bash_words(seg)
+        if not words:
+            continue
+        wi = 0
+        while wi < len(words) and re.match(r'^\w+=|^(env|command|exec|nohup|timeout|sudo|time|\d+[smh]?)$', words[wi], re.I):
+            wi += 1
+        if wi >= len(words):
+            continue
+        leaf = re.sub(r'\.(exe|cmd|bat)$', '', re.sub(r'^.*[\\/]', '', words[wi]).lower())
+        # Git Bash misses a JDK that PATH holds in Windows form (faults 2026-11-26): run JAVA_HOME's binary
+        jh = os.environ.get('JAVA_HOME', '')
+        if (win and is_bash and s_at >= 0 and re.match(r'^(java|javac|jshell|jar)(\.exe)?$', words[wi], re.I) and jh
+                and os.path.exists(os.path.join(jh, 'bin', f'{leaf}.exe')) and (cw := cmd_word_at(seg, wi, s_at, st))):
+            jv_ed.append((cw[0], cw[1], f'"$JAVA_HOME/bin/{leaf}"',
+                          f'Git Bash misses {leaf} when PATH holds the JDK in Windows form: "$JAVA_HOME/bin/{leaf}" runs the JDK the gated build uses (script-fault jdk-path)'))
+        # python -c code the shim breaks: the real python.exe runs it
+        if py_r and (pc := py_code(words)) and _py_risky(pc):
+            if s_at < 0 or not re.match(r'^python3?$', words[wi], re.I) or not (cw := cmd_word_at(seg, wi, s_at, st)):
+                return shim_deny
+            jv_ed.append((cw[0], cw[1], f'"{py_r}"', f'python here is a .bat shim that breaks python -c code: "{py_r}" runs it (script-fault py-shim-quote)'))
+        if re.match(r'^(pwsh|powershell)$', leaf):   # ref-ok: a typed shell launcher; the payload it gets after Bash removed the quotes
+            ci = next((k for k, w in enumerate(words) if re.match(r'^-(c|command)$', w, re.I)), -1)
+            src = bash_words(seg, True)
+            exp = bash_expansion(src[ci + 1]) if 0 < ci and ci + 1 < len(src) else None
+            if exp == '`':
+                return ("kit guard: Bash runs the backticks inside this double-quoted pwsh -Command as a command substitution (PowerShell's escape "   # ref-ok: names what was typed
+                        f'character is Bash\'s): single-quote the code; code over 8 lines: write it to a file (Write tool; {fix} x.py) and run python '
+                        '-X utf8 <file> (script-fault ps-parse).')
+            if not exp and 0 < ci and ci + 1 < len(words) and words[ci + 1] != '-' and (pe := ps_parse_error(words[ci + 1])):
+                return (f"kit guard: the -Command code the shell gets after Bash quoting does not parse ({pe}; '' inside '...' ends the Bash quote). "
+                        f"Fix the quoting (a ' inside '...' as '\\''); code over 8 lines: write it to a file (Write tool; {fix} x.py) and run python "
+                        '-X utf8 <file> (script-fault ps-parse).')
+            # 'a''b' parses but loses its quotes (faults 2026-12-02); '\'' is the right way: never denied
+            sq = re.sub(r"'\\''", '_', src[ci + 1]) if 0 < ci and ci + 1 < len(src) else ''
+            if sq.startswith("'") and re.search(r"[^']''[^']", sq):
+                return ("kit guard: '' inside a single-quoted Bash word ends and restarts the quote: the shell gets the text without those quotes. "
+                        f"Write a ' inside '...' as '\\'' (or double-quote the code); code over 8 lines: write it to a file (Write tool; {fix} x.py) "
+                        'and run python -X utf8 <file> (script-fault ps-quote).')
+            # "...$x...": Bash puts its own (mostly unset: empty) value in first; what the shell then gets must parse (faults 2026-12-01)
+            if exp == '$' and 0 < ci and ci + 1 < len(src) and (dm := re.match(r'^"(?P<in>[\s\S]*)"$', src[ci + 1], re.I)):
+                sim = re.sub(r'\$(\{[^}]*\}|[\w?@*#!-]+)', '', dm.group('in').replace('\\$', '\x01')).replace('\x01', '$')
+                sim = re.sub(r'\\(["\\`])', r'\1', sim)
+                if pe := ps_parse_error(sim):
+                    return (f'kit guard: Bash replaces each $name in this double-quoted pwsh -Command before the shell runs it (an unset one with '   # ref-ok: names what was typed
+                            f'nothing), and the code it then gets does not parse ({pe}). Single-quote the code; code over 8 lines: write it to a file '
+                            f'(Write tool; {fix} x.py) and run python -X utf8 <file> (script-fault ps-parse).')
+            # -File <an agent's own script>: parsed first, so a syntax slip costs no run
+            fi = next((k for k, w in enumerate(words) if re.match(r'^-(f|file)$', w, re.I)), -1)
+            if 0 < fi and fi + 1 < len(words) and re.search(r'/work/agents/.+\.ps1$', words[fi + 1].replace('\\', '/'), re.I) and os.path.isfile(words[fi + 1]):   # ref-ok: an agent's own PowerShell script
+                with open(words[fi + 1], encoding='utf-8-sig', errors='replace') as fh:
+                    pe = ps_parse_error(fh.read())
+                if pe:
+                    return f'kit guard: {words[fi + 1]} does not parse ({pe}): fix it with the Edit tool, then run it (script-fault ps-parse).'
+            if 0 < ci and ci + 1 < len(words) and re.search(r'(^|[\s;&(])python[\d.]*(\.exe)?\s(-\w+\s+\S+\s+)*-c\s', words[ci + 1], re.I):
+                return ("kit guard: python -c inside pwsh -Command passes three quoting layers (Bash, PowerShell, the python shim): its strings end early "   # ref-ok: names what was typed
+                        "(SyntaxError: unterminated string literal). Run python -X utf8 -c '<code>' straight from Bash (one layer; the guard runs the real "
+                        'python.exe) (script-fault py-shell-source).')
+        # sed -i with an escaped backslash on a .py: Bash and sed each eat one level of the escapes
+        if (leaf == 'sed' and [w for w in words if re.match(r'^-[a-zA-Z]*i', w)] and [w for w in words if re.search(r'\.py$', w, re.I)]
+                and re.search(r'\\\\', seg)):
+            return ('kit guard: sed -i with escaped backslashes on a .py file loses a level of escaping (SyntaxError: unexpected character after line '
+                    'continuation character): change it with the Edit tool (script-fault py-shell-source).')
+        # cd / git -C to a guessed absolute folder (faults 2026-12-02); a probe (2>/dev/null, ||, test -d) or a command making it: allowed
+        pm_at = wi + 1 if leaf == 'cd' else wi + 2 if leaf == 'git' and wi + 1 < len(words) and words[wi + 1] == '-C' else -1
+        pm_probe = (re.search(r'^[^;&|\n]*?(\|\||2>\s*/dev/null)', rw[s_at:], re.I) if s_at >= 0 else re.search(r'\|\||2>\s*/dev/null', raw))
+        if (is_bash and 0 < pm_at < len(words) and not pm_probe
+                and not re.search(r'(^|[\s;&|(!])(test|\[\[?)\s+-[de]\s|\b(mkdir|clone|worktree|wt\s+new|init|cp|mv|ln|tar|unzip|rsync|venv|create)\b', raw, re.I)):
+            pm_dir = words[pm_at].replace('\\', '/')
+            if win:
+                pm_dir = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', pm_dir)
+            if re.match(r'^([A-Za-z]:)?/', pm_dir) and not re.search(r'[$*?~`]', pm_dir) and not os.path.isdir(pm_dir):
+                pm_up = _split_path(pm_dir)
+                while pm_up and not os.path.isdir(pm_up):
+                    pm_up = _split_path(pm_up)
+                if pm_up and _split_path(pm_up):   # a guess inside a real folder (a root: a made-up path, left to the shell)
+                    pm_has = ', '.join(_ls(pm_up, True)[:15])
+                    return (f'kit guard: {pm_dir} does not exist ({pm_up} holds: {pm_has}): {leaf} to the real folder (repo folders: the repos setting, '
+                            'kitbag.py settings explain repos) (script-fault path-missing).')
+        if is_bash and (pc := py_code(words)) and (fr := py_file_read(pc, cwd, raw)):
+            if fr.get('deny'):
+                return fr['deny']
+            py_notes.append(fr['note'])
+        if leaf in ('cd', 'pushd', 'popd'):   # cwd follows a literal cd; popd, cd -, bare cd: unknown
+            to = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', words[wi + 1]) if leaf != 'popd' and wi + 1 < len(words) and words[wi + 1] != '-' else None
+            cwd = (None if not to or re.search(r'[$`~*?]', to) else to if re.match(r'^[A-Za-z]:', to)
+                   else _join_path(cwd, to) if cwd and not _rooted(to) else None)
+        # Git Bash turns a /x argument into C:/Program Files/Git/x for a Windows program (measured 2026-12-02): MSYS_NO_PATHCONV=1 (rewrite)
+        # unless the segment also passes a mount path; pokey.py api turns it back itself
+        if (win and is_bash and not re.search(r'MSYS_NO_PATHCONV=1|MSYS2_ARG_CONV_EXCL', raw, re.I) and _MS_LEAF.match(leaf)
+                and not re.search(r'pokey\.py', raw, re.I)):
+            after = words[wi + 1:]
+            bad = [x for x in after if re.search(_MS_AT + r'(?![/\s]|(tmp|dev|proc|usr|bin|etc|mingw64|cmd|[A-Za-z])(/|$))[\w.@~+-]', x, re.I)
+                   and not re.search(r'\s|\*', x)]
+            if bad:
+                mount = len([x for x in after if re.search(_MS_AT + r'(tmp|dev|proc|usr|bin|etc|mingw64|cmd)(/|$)', x, re.I) and not re.search(r'\s', x)])
+                ms_part = re.sub(r'^(?:[^=]*=|.*")(?=/)', '', bad[0], count=1, flags=re.I)
+                if s_at >= 0 and not mount:
+                    ms_ins.append(s_at)
+                    if not ms_why:
+                        ms_why = f'Git Bash would turn {bad[0]} for {leaf} into C:/Program Files/Git{ms_part}: MSYS_NO_PATHCONV=1 keeps it (rule msys-path)'
+                    continue
+                return (f'kit guard: Git Bash rewrites the argument {bad[0]} for {leaf} (a Windows program) into C:/Program Files/Git{ms_part} (MSYS path '
+                        'conversion). Prefix the command with MSYS_NO_PATHCONV=1 (or export MSYS_NO_PATHCONV=1 first) '
+                        '(rule msys-path).')
+    # killed waits, Git Bash /tmp (faults: decide wait under timeout, /tmp read by a Windows python)
+    if (is_bash and re.search(r'\bdecide\s+wait\b', raw, re.I) and re.search(r'(^|[;&|(]\s*)timeout\s+\S+\s', raw, re.I)
+            and not re.search('-MaxMinutes', raw, re.I)):
+        return ('kit guard: a shell timeout kills decide wait mid-poll and drops its answer: run decide wait -Id <id> -MaxMinutes <m> (PENDING + exit 1 '
+                'at the limit; default 4, inside the 5 min prompt cache) (script-fault decide-wait-timeout).')
+    if win and is_bash and re.search(r'(^|[\s;&|(])(python[\d.]*|py|node)(\.exe)?\s', raw, re.I) and re.search(r'[(=,\[]\s*r?[\'"]/tmp/', raw, re.I):   # arch-ok: the rule detects /tmp
+        return (r"kit guard: a /tmp path inside python or node code opens <drive>:\tmp, not Git Bash's /tmp (only a bare argument is converted): "   # arch-ok: deny text
+                f'put the file under {fix} <file> (script-fault posix-path).')   # arch-ok: matches agents' /tmp, writes none
+    # an agent's own script about to run with $a / $A in one scope (the second spelling overwrites the first)
+    for m in _AGENT_PS1.finditer(raw):
+        sp = re.sub(r'^/([A-Za-z])(?=/)', r'\1:', m.group('p'))
+        sp = sp if _rooted(sp) else _join_path(cwd0, sp)
+        if os.path.isfile(sp):
+            with open(sp, encoding='utf-8-sig', errors='replace') as fh:
+                cc = ps_case_clash(fh.read())[0]
+            if cc:
+                return (f"kit guard: {m.group('p')}: {cc[0]} are ONE variable (PowerShell names are case-insensitive: the second overwrites the first): "   # ref-ok: an agent's own PowerShell script
+                        'rename one to a full word, then run it (script-fault ps-case-clash).')
+    if ps_py_rw is not None:
+        return {'rewrite': ps_py_rw, 'why': f'python here is a .bat shim that breaks python -c code: "{py_r}" runs it (script-fault py-shim-quote)' +
+                ''.join(f'; {n}' for n in py_notes)}
+    if ms_ins or jv_ed:   # every edit, last first; at one place the jdk swap before the msys prefix
+        out = rw
+        eds = [(e[0], e[1], e[2], 0) for e in jv_ed] + [(at, 0, 'MSYS_NO_PATHCONV=1 ', 1) for at in ms_ins]
+        for at, ln, txt, _o in sorted(eds, key=lambda e: (-e[0], e[3])):
+            out = out[:at] + txt + out[at + ln:]
+        why = [w for w in dict.fromkeys([ms_why] + [e[3] for e in jv_ed] + py_notes) if w]
+        return {'rewrite': out, 'why': '; '.join(why)}
+    if py_notes:
+        return {'note': '\n'.join(py_notes)}
+    return None
+
+
+adapters.register('guard', 'script-faults', {'check': check_script_faults})
+
+# ---- reads: cat / type / Get-Content of a whole file skips the Read caps (owner 2026-11-27); a limiter pipe, a redirect or a range passes
+_FD_CMD = re.compile(r'(?im)(?:^|[;&\n]|\|\|)\s*(?:cat|type|Get-Content|gc)\s+(?P<a>[^;&|\n<>()]+?)\s*(?P<n>$|[;&\n)]|\|\s*(?P<p>[\w-]+)|>)')
+_FD_CD = re.compile(r'(?:^|[;&\n])\s*cd\s+(?P<d>"[^"]+"|\'[^\']+\'|[^\s;&|]+)')
+
+
+def check_file_dumps(a, verb=None):
+    """Register-KitAdapter guard file-dumps: a whole-file cat / type / Get-Content over guard.kitReadLines / guard.readMaxLines."""
+    hook = a.get('hook') or {}
+    cwd = str(hook.get('cwd') or '') or os.getcwd()
+    body = re.sub(r'\s\d?>&\d|\s\d>\s*\S+', ' ', _DOC_BODY.sub(r'<<doc\3', str(a.get('raw') or '')))   # 2>&1, 2>/dev/null: stderr only
+    kit = paths.KIT_DIR.replace('\\', '/')
+    kit_cap, any_cap = _int('guard.kitReadLines'), _int('guard.readMaxLines')
+    printer = re.compile(r'^(more|less|cat|Out-Host|Out-String|Write-Output|echo)$', re.I)   # a pipe into anything else consumes the text
+    for m in _FD_CMD.finditer(body):
+        if (m.group('n') == '>' or (m.group('p') is not None and not printer.match(m.group('p')))
+                or re.search(r'(^|\s)-(TotalCount|Head|Tail|First|Last)\b', m.group('a'), re.I)):
+            continue
+        d = cwd
+        cds = list(_FD_CD.finditer(body[:m.start()]))
+        if cds:
+            d = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', cds[-1].group('d').strip('\'"'))
+        for f in [x for x in re.split(r'\s+', m.group('a')) if x and not x.startswith('-')]:
+            f = re.sub(r'^/([A-Za-z])(?=/)', r'\1:', f.strip('\'"'))
+            if re.search(r'[$*?`{]', f) or re.search(r'\.(png|jpe?g|gif|webp|pdf|zip|exe|dll|class|jar)$', f, re.I):
+                continue
+            try:
+                full = _full(f if _rooted(f) else _join_path(d, f))
+            except (OSError, ValueError):
+                continue
+            if not os.path.isfile(full):
+                continue
+            is_kit = full.replace('\\', '/').lower().startswith(kit.lower() + '/') and re.search(r'\.(md|json|jsonl|log|txt|ya?ml|csv)$', full, re.I)
+            cap = kit_cap if is_kit else any_cap
+            n = 0   # stops at cap + 1
+            try:
+                with open(full, encoding='utf-8', errors='replace') as fh:
+                    for _ in fh:
+                        n += 1
+                        if n > cap:
+                            break
+            except OSError:
+                continue
+            if cap and n > cap:
+                which_cap = 'kitReadLines (kit docs, run files)' if is_kit else 'readMaxLines'
+                return (f'kit guard: {f} is over {cap} lines: a whole-file cat / type / Get-Content puts all of it in your context (cap {cap} lines: '
+                        f"guard.{which_cap}). Read tool: the top 40 lines (its map; a .md: Grep '^#'), then the range you need (offset / limit); a run's "
+                        'lead notes: pokey.py lead-notes show -RunDir <run> [-Code <code>] [-Last 5].')
+    return None
+
+
+adapters.register('guard', 'file-dumps', {'check': check_file_dumps})
+
+# ---- base tools: a shell command doing a base tool's job is denied with that tool (owner 2026-12-01, AGENTS.md "Base tools first")
+# guard.baseTools.<class>: on (default; lsp: warn) | warn | off; guard.baseTools.local.<Tool>: a local model proxy's tool; KIT_GUARD_BASETOOLS: all (tests)
+_DEFERRED = ('webfetch', 'websearch', 'notebookedit', 'lsp', 'monitor', 'taskstop')
+
+
+def base_mode(cls):
+    """Get-KitBaseMode: on | warn | off for a base-tool class."""
+    if os.environ.get('KIT_GUARD_BASETOOLS'):
+        return os.environ['KIT_GUARD_BASETOOLS']
+    m = str(setting(f'guard.baseTools.{cls}', '') or '').lower()
+    return m if m in ('on', 'warn', 'off') else 'warn' if cls == 'lsp' else 'on'
+
+
+def base_tool(tool):
+    """Get-KitBaseTool: the tool's name here (a local model proxy on loopback may serve its own: guard.baseTools.local.<Tool>)."""
+    if re.match(r'^https?://(localhost|127\.[\d.]+|\[::1\])(:|/|$)', os.environ.get('ANTHROPIC_BASE_URL', ''), re.I) and (
+            own := str(setting(f'guard.baseTools.local.{tool}', '') or '')):
+        return own
+    if tool.lower() == 'sql':
+        return 'the read-only SQL MCP tool (ToolSearch query "sql")'
+    return f'{tool} (not in your tools: ToolSearch select:{tool})' if tool.lower() in _DEFERRED else tool
+
+
+def in_workflow(hook):
+    """Test-KitInWorkflow: a workflow step agent (its turn end is its result: a Monitor notice never reaches it)."""
+    sub, tp = str((hook or {}).get('agent_id') or ''), str((hook or {}).get('transcript_path') or '')
+    if not sub or not tp:
+        return False
+    wd = os.path.join(re.sub(r'\.jsonl$', '', re.sub(r'[\\/]subagents[\\/].*$', '', tp, flags=re.I), flags=re.I), 'subagents', 'workflows')
+    name = f'agent-{sub}.meta.json'.lower()
+    found = []
+    for d in [wd] + [os.path.join(wd, x) for x in _ls(wd, True)]:
+        found += [os.path.join(d, x) for x in _ls(d, False) if x.lower() == name]
+    for f in found:
+        try:
+            with open(f, encoding='utf-8-sig') as fh:
+                if json.load(fh).get('inWorkflowRun') is not False:
+                    return True
+        except (OSError, ValueError, AttributeError):
+            pass
+    return False
+
+
+def format_base_call(cls, p, cwd, head):
+    """Format-KitBaseCall: the exact base-tool call for a denied command: its own pattern, paths and limits (retro tidy-13)."""
+    av = list(p.get('args') or [])
+    hl = f' head_limit {head}' if head else ''
+    leaf, text = p.get('leaf') or '', p.get('text') or ''
+
+    def full(f):
+        f = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', str(f or '').strip('\'"'))
+        try:
+            return _full(f if _rooted(f) else _join_path(cwd, f)).replace('\\', '/')
+        except (OSError, ValueError):
+            return f
+    if cls == 'grep':
+        pat, pths, mode, flags = None, [], 'content', ''
+        ext = leaf not in ('grep', 'findstr')
+        ss = leaf in ('select-string', 'sls')
+        ci, lit, i = ss, False, 0
+        while i < len(av):
+            x = av[i]
+            if (re.match(r'^(-e|--regexp)$', x) or (ss and re.match(r'^-Pattern$', x, re.I))) and i + 1 < len(av):
+                i += 1
+                pat = av[i]
+            elif ss and re.match(r'^-(Path|LiteralPath)$', x, re.I) and i + 1 < len(av):
+                i += 1
+                pths += [s.strip() for s in av[i].split(',') if s.strip()]
+            elif ss:
+                if re.match(r'^-List$', x, re.I):
+                    mode = 'files_with_matches'
+                elif re.match(r'^-CaseSensitive$', x, re.I):
+                    ci = False
+                elif re.match(r'^-SimpleMatch$', x, re.I):
+                    lit = True
+                elif not x.startswith('-'):
+                    if pat is None:
+                        pat = x
+                    else:
+                        pths.append(x)
+            elif fm := re.match(r'^-([ABC])(\d*)$', x):
+                nv = fm.group(2)
+                if not nv and i + 1 < len(av):
+                    i += 1
+                    nv = av[i]
+                flags += f' -{fm.group(1)} {nv or ""}'
+            elif gm := re.match(r'^--(include|glob)=(.+)$', x, re.I):
+                flags += f' glob "{gm.group(2).strip(chr(39) + chr(34))}"'
+            elif re.match(r'^-g$|^--(include|glob)$', x) and i + 1 < len(av):
+                i += 1
+                flags += f' glob "{av[i].strip(chr(39) + chr(34))}"'
+            elif re.match(r'^(-[mtTf]|--(max-count|type|type-not|exclude|exclude-dir|file))$', x):
+                i += 1   # flags with a value: skip it
+            elif x.startswith('-'):
+                if re.match(r'^-[a-zA-Z]*i', x) or x.lower() == '--ignore-case':
+                    flags += ' -i true'
+                if re.match(r'^-[a-zA-Z]*l', x):
+                    mode = 'files_with_matches'
+                elif re.match(r'^-[a-zA-Z]*c', x):
+                    mode = 'count'
+                if re.match(r'^-[a-zA-Z]*[EP]', x):
+                    ext = True
+            elif pat is None:
+                pat = x
+            else:
+                pths.append(x)
+            i += 1
+        if ss:
+            if ci:
+                flags += ' -i true'
+            ext = True
+            if lit:
+                from _kit.host import _net_escape
+                pat = _net_escape(pat or '')
+        # grep's basic regex: \| \( \) are the operators, bare ( ) + ? { } literal; ripgrep reads them the other way round
+        if not ext:
+            pat = re.sub(r'\\([|(){}+?])|([(){}+?])', lambda m: m.group(1) if m.group(1) is not None else '\\' + m.group(2), pat or '')
+        where = full(pths[0]) if pths else cwd.replace('\\', '/')
+        more = f' (+{len(pths) - 1} more path(s): one call each, or their folder)' if len(pths) > 1 else ''
+        return f'Grep pattern "{pat or ""}" path "{where}" output_mode {mode}{" -n true" if mode == "content" else ""}{flags}{hl}{more}'
+    if cls == 'glob':
+        name = dir_ = None
+        deep = leaf in ('find', 'fd', 'fdfind', 'locate') or bool(re.search(r'\s(-Recurse|-r|-R|--recursive|/s)\b', text, re.I))
+        i = 0
+        while i < len(av):
+            x = av[i]
+            if re.match(r'^-(i?name|i?path|Filter|Include)$', x, re.I) and i + 1 < len(av):
+                i += 1
+                name = av[i].strip('\'"')
+            elif re.match(r'^-(Path|LiteralPath)$', x, re.I) and i + 1 < len(av):
+                i += 1
+                dir_ = av[i]
+            elif re.match(r'^[-/]', x):
+                pass
+            elif re.search(r'[*?]', x):
+                name = x.strip('\'"')
+            elif not dir_:
+                dir_ = x
+            i += 1
+        if name is not None and (nm := re.match(r'^(.*)[\\/]([^\\/]*)$', name)):
+            dir_ = f'{dir_}/{nm.group(1)}' if dir_ else nm.group(1)
+            name = nm.group(2)
+        if not name:
+            name = '*'
+        return f'Glob pattern "{"**/" if deep else ""}{name}" path "{full(dir_) if dir_ else cwd.replace(chr(92), "/")}"'
+    if cls == 'read':
+        f = next((x for x in av if not re.match(r'^[-+]', x) and not re.match(r'^\d+$', x) and not re.match(r'^\d+,\d+p$', x, re.I)), None)
+        off, lim = 1, 40
+        # the end of a file: Read takes an offset, so the call names the file and the count (its line count - N + 1)
+        if leaf == 'tail' or re.search(r'\s-Tail\s+\d', text, re.I):
+            tm = re.search(r'(?:\s-n\s*|\s-|-Tail\s+)(\d+)\b', text, re.I)
+            tn = int(tm.group(1)) if tm else 10
+            return (f'Read file_path "{full(f)}" offset <its line count - {tn - 1}> limit {tn} (the last {tn} lines; a growing log: offset = the last '
+                    'line you saw + 1)')
+        if leaf in ('head', 'get-content', 'gc') and (hm := re.search(r'(?:\s-n\s*|\s-|-TotalCount\s+|-Head\s+|-First\s+)(\d+)\b', text, re.I)):
+            lim = int(hm.group(1))
+        elif leaf == 'sed' and (sm := re.search(r'(\d+),(\d+)p', text, re.I)):
+            off, lim = int(sm.group(1)), int(sm.group(2)) - int(sm.group(1)) + 1
+        elif head:
+            lim = head
+        return f'Read file_path "{full(f)}" offset {off} limit {lim}'
+    return None
+
+
+def split_shell_statements(text, tool):
+    """Split-KitShellStatements: statements (; && || & newline), each a list of its pipeline's commands (|)."""
+    out, cmds, sb, q, bash, piped = [], [], [], '', tool == 'Bash', False
+    esc = '\\' if bash else '`'
+
+    def end_cmd():
+        t = ''.join(sb).strip()
+        sb.clear()
+        if t:
+            cmds.append(t)
+
+    def end_st():
+        end_cmd()
+        if cmds:
+            out.append(list(cmds))
+        cmds.clear()
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        nx = text[i + 1] if i + 1 < n else '\0'
+        if q:
+            if q == '"' and ch == esc:
+                sb += [ch, nx]
+                i += 2
+                continue
+            if ch == q:
+                q = ''
+            sb.append(ch)
+        elif ch in '\'"':
+            q = ch
+            sb.append(ch)
+        elif ch == esc:   # an escape, or a line continuation
+            if nx not in '\n\r':
+                sb += [ch, nx]
+            i += 1
+        elif ch == '#' and (not sb or sb[-1].isspace()):
+            while i + 1 < n and text[i + 1] != '\n':
+                i += 1
+        else:
+            last = sb[-1] if sb else '\0'
+            if ch == '|':
+                if nx == '|':
+                    end_st()
+                    i += 1
+                    piped = False
+                elif last == '>':
+                    sb.append(ch)
+                else:
+                    end_cmd()
+                    if nx == '&':
+                        i += 1
+                    piped = True
+            elif ch == '&':
+                if nx == '&':
+                    end_st()
+                    i += 1
+                    piped = False
+                elif nx == '>' or last in '><' or (not bash and not ''.join(sb).strip()):
+                    sb.append(ch)   # 2>&1, &>, the & call operator
+                else:
+                    end_st()
+                    piped = False
+            elif ch == '\r':
+                pass
+            elif ch in ';\n':
+                if not (ch == '\n' and piped and not ''.join(sb).strip()):
+                    end_st()
+                    piped = False
+            else:
+                sb.append(ch)
+                if not ch.isspace():
+                    piped = False
+        i += 1
+    end_st()
+    return out
+
+
+def free_step(p):
+    """Test-KitFreeStep: a chain step that changes nothing (free under guard.chainMaxSegments, owner 2026-12-01)."""
+    text, leaf, av = p.get('text') or '', p.get('leaf') or '', list(p.get('args') or [])
+    if re.search(r'^\$\w+\s*=\s*(\'[^\']*\'|"[^"]*")$', text, re.I) or (leaf == '' and not re.search(r'\$\(|`', text)):
+        return True
+    if re.search(r'\$\(|`|[<>]\(', text) or re.search(r'(?<![<>-])(\d*|&)>>?\|?\s*(?!&|/dev/null|\$null|nul\b)[^\s|&;]', text, re.I):
+        return False   # a substitution runs anything; 1>f, &>f write
+    if leaf == 'git':
+        gi = 0
+        while gi < len(av) and av[gi].startswith('-'):
+            gi += 2 if re.match(r'^-[Cc]$', av[gi]) else 1
+        return gi < len(av) and av[gi].lower() in ('log', 'status', 'show', 'diff', 'rev-parse', 'ls-files', 'blame')
+    if leaf == 'sed':
+        return not [x for x in av if re.match(r'^(-[a-zA-Z]*i|--in-place)', x)]
+    return leaf in ('ls', 'dir', 'pwd', 'cd', 'echo', 'printf', 'true', 'test', '[', 'grep', 'egrep', 'fgrep', 'sort', 'uniq', 'wc', 'cut', 'head', 'tail', 'tr', 'jq')
+
+
+_KIT_RX = re.compile(r'(^|[\\/])(skills|workflows|tests)[\\/]([\w.-]+[\\/])*[\w.-]+\.(ps1|py|mjs)$', re.I)
+_LIMIT = re.compile(r'^(head|tail|more|less|cat|nl|select-object|select|out-host|out-string|format-table|ft|format-list|fl)$', re.I)
+_CODE_EXT = re.compile(r'\.(java|kt|kts|scala|ts|tsx|js|jsx|mjs|py|cs|go|rs|php|rb|swift|dart|vue)$', re.I)
+_STDIN_PROG = re.compile(r'(^|[\s;&|(])(python[\d.]*|py|node|deno|bun|pwsh|powershell|bash|sh|zsh|perl|ruby|php)(\.exe)?(\s+-[\w-]+(\s+utf8)?)*(\s+-)?\s*(<<|$)', re.I)   # ref-ok: interpreters a typed command may feed
+_HS_RUN = re.compile(r'\|\s*&?\s*(python[\d.]*|py|node|pwsh|powershell|bash|sh)\b|\b(Invoke-Expression|iex)\b|\[scriptblock\]::Create|-Command\s+\$', re.I)   # ref-ok: interpreters a typed command may feed
+_WRITE_RX = re.compile(r'(?<![\d&<>-])>>?\s*(?!&|/dev/null|\$null|nul\b)[^\s|&;]|\btee\b|\b(Set-Content|Add-Content|Out-File)\b|::(Write|Append)All', re.I)
+_TO_FILE = re.compile(r'(?<![\d&<>-])>>?\s*(?!&|/dev/null|\$null|nul\b)[^\s|&;]', re.I)
+_QUOTED = re.compile(r'"(?:\\.|[^"\\])*"|\'[^\']*\'')
+_UNIT = {'': 1, 's': 1, 'm': 60, 'h': 3600, 'd': 86400}
+
+
+def _size(t):
+    return t.count('\n') + 1, _ulen(t)
+
+
+def check_base_tools(a, verb=None):
+    """Register-KitAdapter guard base-tools: a Bash / PowerShell command doing a base tool's job is denied (or noted) with that tool."""
+    hook = a.get('hook') or {}
+    tool = str(hook.get('tool_name') or '')
+    if tool not in ('Bash', 'PowerShell'):
+        return None
+    raw = str(a.get('raw') or '')
+    ti = hook.get('tool_input') or {}
+    bg = ti.get('run_in_background') is True or str(ti.get('run_in_background')).lower() == 'true'
+    bash = tool == 'Bash'
+    notes, hit = [], {'deny': None}
+
+    def say(cls, what, use, eg):
+        if hit['deny']:
+            return
+        mode = base_mode(cls).lower()
+        if mode == 'off':
+            return
+        if cls == 'monitor' and in_workflow(hook):
+            fg = max(10, _int('guard.fgTimeoutMaxSec') - 30)
+            use = 'a bounded foreground wait (you run as a workflow step: your turn end is your result, a Monitor notice never reaches you)'
+            eg = f"Bash timeout {fg} bash -c 'until <done>; do sleep 2; done', then Read the output file, repeat"
+        msg = f'kit guard: {what}: use {use}, e.g. {eg} (base-tool {cls}; AGENTS.md "Base tools first")'
+        if mode == 'warn':
+            notes.append(msg)
+        else:
+            hit['deny'] = msg
+    w_max_l, w_max_c, code_max = _int('guard.writeMaxLines'), _int('guard.writeMaxChars'), _int('guard.inlineMaxLines')
+    # heredocs (Bash) and here-strings (the other tool): a body written to a file is Write's, a body fed to an interpreter is a file to run
+    for hd in re.finditer(r'(?ms)^([^\n]*?)<<-?\s*([\'"]?)(\w+)\2([^\n]*)\n(.*?)^\s*\3\s*$', raw):
+        opn = hd.group(1) + ' ' + hd.group(4)
+        n = _size(hd.group(5))
+        if _WRITE_RX.search(opn):
+            if n[0] > w_max_l or n[1] > w_max_c:
+                say('write', f'a heredoc writes {n[0]} lines / {n[1]} chars (cap {w_max_l} / {w_max_c}: guard.writeMaxLines, guard.writeMaxChars)', 'Write',
+                    'Write file_path <file> content <the text>')
+        elif _STDIN_PROG.search(opn) and n[0] > code_max:
+            say('inline', f'a {n[0]}-line program on stdin (cap {code_max}: guard.inlineMaxLines)', 'Write, then run the file',
+                'Write <crafty.py dir file>.py, then python -X utf8 <file>')
+    for hs in re.finditer(r'(?s)@([\'"])\r?\n(.*?)\r?\n\1@', raw):
+        n = _size(hs.group(2))
+        if _WRITE_RX.search(raw):
+            if n[0] > w_max_l or n[1] > w_max_c:
+                say('write', f'a here-string writes {n[0]} lines / {n[1]} chars (cap {w_max_l} / {w_max_c})', 'Write', 'Write file_path <file> content <the text>')
+        elif _HS_RUN.search(raw) and n[0] > code_max:
+            say('inline', f'a {n[0]}-line here-string program (cap {code_max}: guard.inlineMaxLines)', 'Write, then run the file',
+                'Write <file>.py, then python -X utf8 <file>')
+    body = re.sub(r'(?s)@([\'"])\r?\n.*?\r?\n\1@', '""', _DOC_BODY.sub(r'<<doc\3', raw))
+    loop_txt = re.sub(r'(?m)(^|\s)#[^\n]*', '', _QUOTED.sub('""', body))   # loop syntax only: comments and quoted text dropped
+    if not bg and re.search(r'(?is)(?<![-\w])(until|while)\b[^;{\n]*(;\s*do\b(?:(?!\bdone\b).)*?\bsleep\b|\{[^}]*?\bStart-Sleep\b)', loop_txt):
+        say('monitor', 'a poll loop (while / until + sleep) in the foreground', base_tool('Monitor'), 'Monitor command "until <check>; do sleep 5; done" timeout_ms 270000')
+    sts = split_shell_statements(body, tool)
+    seg_n, any_kit = 0, False
+    kr = _full(paths.KIT_DIR).replace('\\', '/').rstrip('/').lower() + '/'
+    cwd_b = str(hook.get('cwd') or '') or os.getcwd()
+    for st in sts:
+        pipe = [c for c in (re.sub(r'^((do|then|else|elif|\{|\(|!)\s+)+', '', c, flags=re.I) for c in st)
+                if c and not re.match(r'^(do|done|then|fi|else|elif|esac|\{|\}|\(|\))$', c, re.I)]
+        if not pipe:
+            continue
+        parsed = []
+        for c in pipe:
+            w = bash_words(c)
+            wi = 0
+            while wi < len(w):   # $t = Get-Content ...: the command after the assignment
+                if re.match(r'^\w+=|^(env|command|exec|nohup|time|sudo|&|\.|xargs)$', w[wi], re.I):
+                    wi += 1
+                elif re.match(r'^\$[\w:]+$', w[wi]) and wi + 1 < len(w) and re.match(r'^[+-]?=$', w[wi + 1]):
+                    wi += 2
+                else:
+                    break
+            to = 0.0   # GNU timeout wraps a command; Windows timeout /t waits
+            if wi + 1 < len(w) and w[wi].lower() == 'timeout' and not re.match(r'^/[tT]$', w[wi + 1]):
+                wi += 1
+                while wi < len(w) and w[wi].startswith('-'):
+                    if re.match(r'^-(k|s)$', w[wi], re.I):
+                        wi += 1
+                    wi += 1
+                if wi < len(w) and (dm := re.match(r'^(\d+(\.\d+)?)([smhd]?)$', w[wi], re.I)):
+                    to = float(dm.group(1)) * _UNIT[dm.group(3).lower()]
+                    wi += 1
+            leaf = re.sub(r'\.(exe|cmd|bat)$', '', re.sub(r'^.*[\\/]', '', w[wi]).lower()) if wi < len(w) else ''
+            # a kit run: the script a program or interpreter starts is a kit file (never one named as an argument); python -X utf8 $D: $D set to one
+            script0 = None
+            if re.match(r'^(pwsh|powershell|python[\d.]*|py|node)$', leaf):   # ref-ok: interpreters a typed command may start
+                script0 = next((x for x in w[wi + 1:] if not x.startswith('-') and not re.match('^(utf8|By' + 'pass|RemoteSigned|Unrestricted)$', x, re.I)), None)
+            elif wi < len(w):
+                script0 = w[wi]
+            if (vm := re.match(r'^\$(\w+)$', script0 or '', re.I)) and (am := re.search(
+                    r'\$' + vm.group(1) + r'\s*=\s*[\'"]([^\'"]*(skills|workflows)[\\/][^\'"]*\.(ps1|py|mjs))[\'"]', raw, re.I)):
+                script0 = am.group(1)
+            # a shell -Command "& '<kit>/x' <plain args>": the script it calls, only when nothing else runs in it (tidy-11)
+            if re.match(r'^(pwsh|powershell)$', leaf) and (sm := re.match(r'^\s*&\s*([\'"]?)([^\'"\s;|&]+\.ps1)\1(\s+[^;|&`$()]*)?$', script0 or '', re.I)):   # ref-ok: a typed launcher
+                script0 = sm.group(2)
+            # cd <dir> && python -X utf8 <rel kit script>: resolved from <dir>; a subshell's cd stays in it, popd goes back
+            cd_arg = next((x for x in w[wi + 1:] if not x.startswith('-')), None)
+            if re.match(r'^(cd|pushd|set-location|sl|push-location)$', leaf) and cd_arg and not re.match(r'^\s*\(', st[0]):
+                t = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', cd_arg)
+                try:
+                    cwd_b = _full(t if _rooted(t) else os.path.join(cwd_b, t))
+                except (OSError, ValueError):
+                    pass
+            elif re.match(r'^(popd|pop-location)$', leaf):
+                cwd_b = str(hook.get('cwd') or '') or os.getcwd()
+            kit_run = False
+            if script0 and _KIT_RX.search(script0):
+                try:
+                    kit_run = _full(script0 if _rooted(script0) else os.path.join(cwd_b, script0)).replace('\\', '/').lower().startswith(kr)
+                except (OSError, ValueError):
+                    kit_run = False
+            any_kit = any_kit or kit_run
+            parsed.append({'text': c, 'words': w, 'at': wi, 'leaf': leaf, 'args': w[wi + 1:], 'timeout': to, 'kit': kit_run})
+        seg_n += len([p for p in parsed if not free_step(p)])
+        head = parsed[0]
+        fed = bool([p for p in parsed[1:] if not _LIMIT.match(p['leaf'])])   # piped into a program: its input
+        to_file = bool(_TO_FILE.search(pipe[-1]))
+        st_text = ' | '.join(pipe)
+        st_data = _QUOTED.sub('""', st_text)
+        hm = re.search(r'\|\s*(?:head\s+(?:-n\s*)?-?|Select-Object\s+-First\s+)(\d+)', st_text, re.I)
+        head_n = int(hm.group(1)) if hm else 0
+        for p in parsed:
+            if p['kit']:
+                continue
+            lf, av = p['leaf'], p['args']
+            files = [x for x in av if not re.match(r'^[-+]', x) and not re.match(r'^\d+$', x)]
+            # wait: a long sleep, a timeout wrapper, a poll loop, a followed log
+            if not bg:
+                sec = None
+                if lf == 'sleep' and av and (sm := re.match(r'^(\d+(\.\d+)?)([smhd]?)$', av[0], re.I)):
+                    sec = float(sm.group(1)) * _UNIT[sm.group(3).lower()]
+                elif lf == 'start-sleep':
+                    if mm := re.search(r'-m(illi\w*)?\s+(\d+)', p['text'], re.I):
+                        sec = float(mm.group(2)) / 1000
+                    elif sm := re.search(r'(?:-s\w*\s+)?(\d+(\.\d+)?)\s*$', p['text'], re.I):
+                        sec = float(sm.group(1))
+                elif lf == 'timeout' and (tm := re.search(r'/t\s+(\d+)', p['text'], re.I)):
+                    sec = float(tm.group(1))
+                if sec is not None and sec > _int('guard.sleepMaxSec'):
+                    say('monitor', f"a {_num(sec)} s sleep in the foreground (cap {_num(param('guard.sleepMaxSec'))} s: guard.sleepMaxSec)", base_tool('Monitor'),
+                        'run_in_background, then Monitor with an until-loop and timeout_ms')
+                if p['timeout'] > _int('guard.fgTimeoutMaxSec'):
+                    say('monitor', f"timeout {_num(p['timeout'])} s in the foreground (cap {_num(param('guard.fgTimeoutMaxSec'))} s: guard.fgTimeoutMaxSec)",
+                        base_tool('Monitor'), 'run_in_background, then Monitor (timeout_ms <= 270000, re-armed)')
+                if ((lf == 'tail' and [x for x in av if re.match(r'^-[a-zA-Z]*[fF]|^--follow', x)])
+                        or (re.match(r'^(get-content|gc|cat|type)$', lf) and re.search(r'\s-Wait\b', p['text'], re.I))):
+                    say('monitor', 'a followed log in the foreground never ends', base_tool('Monitor'), 'Monitor with tail -f <log> | grep --line-buffered <pattern>')
+            if re.match(r'^(kill|pkill|killall|taskkill|stop-process|spps)$', lf) and not [x for x in av if re.match(r'^-(0|l|L)$', x, re.I)]:   # arch-ok: a deny list (any OS)
+                say('kill', f'{lf} stops a process from the shell', base_tool('TaskStop'),
+                    'TaskStop task_id <your background shell id>; a kit service: its kit verb (envy.py down)')   # arch-ok: matches agents' commands, runs none
+            first_arg = next((x for x in av if not x.startswith('-')), '')
+            if ((lf == 'claude' and [x for x in av if re.match(r'^(-p|--print)$', x, re.I)]) or (lf == 'codex' and first_arg.lower() in ('exec', 'e'))
+                    or (re.match(r'^(gemini|cursor-agent)$', lf) and [x for x in av if re.match(r'^(-p|--prompt)$', x, re.I)])
+                    or (lf == 'opencode' and av and av[0].lower() == 'run') or (lf == 'aider' and [x for x in av if re.match(r'^(-m|--message)', x, re.I)])):
+                say('agent', f'{lf} runs another agent from the shell (no board, budget or report)', 'Agent', 'Agent subagent_type <crew type> prompt <brief>')
+            if re.match(r'^(mysql|mariadb|mysqlsh)$', lf):
+                sq = []
+                for j, x in enumerate(av):
+                    if re.match(r'^(-e|--execute|--sql)$', x, re.I) and j + 1 < len(av):
+                        sq.append(av[j + 1])
+                    elif em := re.match(r'^(-e|--execute=|--sql=)(.+)$', x, re.I):
+                        sq.append(em.group(2))
+                if [s for s in sq if re.match(r'^\s*\(?\s*(select|show|describe|desc|explain|with)\b', s, re.I)]:
+                    say('sql', f'a {lf} CLI read', base_tool('SQL'), 'run_sql with project, env and the query (LIMIT <= guard.sqlMaxRows)')
+            if re.match(r'^(curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm|http|https|lynx|w3m)$', lf):
+                url = next((x for x in av if re.match(r'^https?://', x, re.I)), None)
+                um = re.match(r'^https?://([^/:?#]+)', url or '', re.I)
+                host = um.group(1).lower() if um else ''
+                if (re.match(r'^https?://([\w-]+\.)*(google|bing|duckduckgo|yahoo|yandex|baidu|startpage|brave|ecosia|qwant)\.[\w.]+/(search|html|\?|s\?|web)', url or '', re.I)
+                        or re.search(r'^(html\.|lite\.)?duckduckgo\.com$|^search\.', host, re.I)):
+                    say('websearch', 'a search engine fetched with the shell', base_tool('WebSearch'), 'WebSearch query <words>')
+                elif (url and not re.search(r'^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1)|\.(local|internal|lan)$', host, re.I)
+                      and not re.search(r'/api(/|\?|$)|/v\d+(/|$)|\.json(\?|$)|/graphql|/rest/|/oauth|/token', url, re.I) and not fed and not to_file
+                      and not [x for x in av if re.match(r'^(-H|--header|-u|--user|-X|--request|-d|--data.*|-F|--form|--json|-o|-O|--output|--remote-name.*|-I|'
+                                                         r'--head|-w|--write-out|-b|--cookie|--oauth2-bearer|-T|--upload-file|--post-data|--post-file|-Headers|'
+                                                         r'-Method|-Body|-OutFile|-Credential|-Authentication|-Token|-WebSession|-InFile|-Form)(=.*)?$', x)]):
+                    say('webfetch', f'{lf} GETs a web page', base_tool('WebFetch'), f'WebFetch url {url} prompt <what you need>')
+            # files: in-place edits, writes, reads, finds, searches
+            read_in = [m.group(3).lower() for m in re.finditer(r'(?i)\b(Get-Content|gc|ReadAllText)\b[\s(]+(-\w+\s+)*[\'"]?([^\s\'")|,]+)', st_text)]
+            nb = bool([x for x in files if re.search(r'\.ipynb$', x, re.I)])
+            if ((lf == 'sed' and [x for x in av if re.match(r'^(-[a-zA-Z]*i|--in-place)', x)]) or (re.match(r'^(perl|ruby)$', lf) and [x for x in av if re.match(r'^-[a-zA-Z]*i', x)])
+                    or (re.match(r'^g?awk$', lf) and re.search(r'-i\s+inplace\b', p['text'], re.I))
+                    or (re.match(r'^(set-content|sc|out-file)$', lf) and [x for x in files if x.lower() in read_in])):   # the file it reads, written back
+                if nb:
+                    say('notebook', f'{lf} edits a notebook in place', base_tool('NotebookEdit'), 'NotebookEdit notebook_path <file> cell_id <id> new_source <code>')
+                else:
+                    say('edit', f'{lf} edits a file in place', 'Edit', 'Edit file_path <file> old_string <exact text> new_string <new text>')
+            if re.search(r'::WriteAll\w*\(', st_data, re.I) and re.search(r'::ReadAll\w*\(', st_data, re.I):
+                say('edit', 'ReadAllText + WriteAllText edits a file in place', 'Edit', 'Edit file_path <file> old_string <exact text> new_string <new text>')
+            if re.match(r'^(echo|printf|write-output|set-content|sc|add-content|ac|out-file|tee)$', lf) and _WRITE_RX.search(st_data):
+                lit = re.sub(r'\\n', '\n', '\n'.join(_QUOTED.findall(st_text)), flags=re.I)
+                n = _size(lit)
+                if lit and (n[0] > w_max_l or n[1] > w_max_c):
+                    say('write', f'{lf} writes {n[0]} lines / {n[1]} chars (cap {w_max_l} / {w_max_c})', 'Write', 'Write file_path <file> content <the text>')
+            code_arg = None
+            if re.match(r'^(python[\d.]*|py|node|deno|bun|perl|ruby|php|bash|sh|zsh|pwsh|powershell)$', lf):   # ref-ok: interpreters a typed command may start
+                code_arg = next((av[j + 1] for j in range(len(av) - 1) if re.match(r'^(-c|-e|--eval|-p|--print|-Command|-command|-r)$', av[j])), None)
+            if code_arg and (n := _size(code_arg))[0] > code_max:
+                say('inline', f'{lf} runs {n[0]} lines of inline code (cap {code_max}: guard.inlineMaxLines)', 'Write, then run the file',
+                    f'Write <crafty.py dir file>, then {lf} <file>')
+            if p is not head:
+                continue   # only a pipeline's own first command reads, finds or searches for you
+            lsp_hit = (re.match(r'^(grep|egrep|rg|ag|ack|select-string|sls)$', lf)
+                       and (re.search(r'--include=\S*\.(java|kt|ts|tsx|js|py|cs|go)|\s(-t|--type)[ =]?(java|kotlin|ts|js|py|cs|go)\b', p['text'], re.I)
+                            or [x for x in files if _CODE_EXT.search(x)])
+                       and re.match(r'^(\\b)?((class|interface|enum|def|function|func|fun|struct)\s+)?[A-Za-z_]\w{2,}(\\b|\\?\()?$', first_arg, re.I) and first_arg)
+            lsp_use = f"{base_tool('LSP')} goToDefinition / findReferences"
+            lsp_eg = 'LSP operation goToDefinition filePath <file> line <n> character <n>'
+            if re.match(r'^(find|get-childitem|gci|dir|ls)$', lf) and re.search(
+                    r'-exec(dir)?\s+(e|f)?grep\b|\|\s*(xargs\s+(-\S+\s+)*)?(e|f)?grep\b|\|\s*(Select-String|sls)\b', st_data, re.I):
+                say('grep', f'{lf} + grep searches file contents', 'Grep', 'Grep pattern <regex> path <dir> glob "*.java" output_mode content')
+                continue
+            if to_file or fed:
+                if lsp_hit:
+                    say('lsp', f'{lf} searches code for a symbol', lsp_use, lsp_eg)
+                continue
+            media = bool([x for x in files if re.search(r'\.(png|jpe?g|gif|webp|bmp|pdf)$', x, re.I)])
+            if files and (re.match(r'^(cat|head|tail|less|more|nl|get-content|gc)$', lf) or (not bash and lf == 'type')
+                          or (lf == 'sed' and [x for x in av if re.match(r'^-[a-zA-Z]*n', x)] and not [x for x in av if re.match(r'^(-[a-zA-Z]*i|--in-place)', x)])
+                          or (media and re.match(r'^(xxd|od|hexdump|base64|strings|pdftotext|pdfinfo|exiftool|identify)$', lf))):
+                eg = (f"Read file_path {files[0]}{' pages 1-5' if re.search(r'[.]pdf$', files[0], re.I) else ''}" if media
+                      else format_base_call('read', p, cwd_b, head_n))
+                say('read', f"{lf} reads a file{' (image / PDF)' if media else ''}", 'Read', eg)
+            quiet = bool([x for x in av if re.match(r'^(-[a-zA-Z]*q|--quiet)$', x)])   # a condition (if grep -q ...): the shell needs its exit code
+            searches = bool(re.match(r'^(rg|ag|ack)$', lf) or (re.match(r'^(grep|egrep|fgrep|findstr|select-string|sls)$', lf) and (
+                len(files) >= 2 or [x for x in av if re.match(r'^-[a-zA-Z]*[rR]|^--recursive$|^-Path$|^/[sS]$', x)])))
+            if searches and not quiet:
+                say('grep', f"{lf} searches file contents{f' (a symbol: {lsp_use})' if lsp_hit else ''}", 'Grep', format_base_call('grep', p, cwd_b, head_n))
+                continue
+            if lsp_hit:
+                say('lsp', f'{lf} searches code for a symbol', lsp_use, lsp_eg)
+            if ((lf == 'find' and [x for x in av if re.match(r'^-(i?name|i?path|i?regex|iwholename|wholename)$', x, re.I)]
+                 and not [x for x in av if re.match(r'^-(exec|execdir|ok|delete)$', x, re.I)]) or re.match(r'^(fd|fdfind|locate)$', lf)
+                    or (lf == 'ls' and bash and [x for x in av if re.search(r'[*?]', x) or re.match(r'^-[a-zA-Z]*R|^--recursive', x)])
+                    or (lf == 'dir' and re.search(r'\s/s\b', p['text'], re.I))
+                    or (re.match(r'^(get-childitem|gci|ls|dir)$', lf) and not bash and re.search(r'\s-(Recurse|r|Filter|Include)\b|[*?]', p['text'], re.I))):
+                say('glob', f'{lf} finds files', 'Glob', format_base_call('glob', p, cwd_b, 0))
+    # how long and how chained: one short call per step (owner 2026-12-01: 38 of 53 commands over 7,000 chars failed)
+    t_max = _int('guard.fgTimeoutMaxSec')
+    tv = ti.get('timeout')
+    if not bg and tv is not None and float(tv) > t_max * 1000 and not any_kit:
+        say('timeout', f'a {round(float(tv) / 1000)} s foreground timeout (cap {t_max} s: guard.fgTimeoutMaxSec)', f"run_in_background + {base_tool('Monitor')}",
+            f'the same {tool} call with run_in_background true and no timeout, then wait for its exit notice (or Monitor timeout_ms 270000, re-armed); a kit '
+            'wait (decide wait, envy.py wait) returns within 270 s: rerun it with no timeout')
+    seg_max, c_max = _int('guard.chainMaxSegments'), _int('guard.cmdMaxChars')
+    if seg_max and seg_n > seg_max:
+        say('chain', f'{seg_n} commands that change something in one call (cap {seg_max}: guard.chainMaxSegments; ls, cd, echo, git log / status / show / diff, '
+            'grep / sort / uniq / wc / cut on output are free)', 'separate tool calls', 'one call per step')
+    if c_max and _ulen(raw) > c_max and not any_kit:
+        say('chain', f'a {_ulen(raw)}-char command (cap {c_max}: guard.cmdMaxChars)', 'separate tool calls, file content via Write',
+            'one call per step; code over 8 lines: Write a file, run it')
+    if hit['deny']:
+        return hit['deny']
+    if notes:
+        return {'note': '\n'.join(notes)}
+    return None
+
+
+adapters.register('guard', 'base-tools', {'check': check_base_tools})

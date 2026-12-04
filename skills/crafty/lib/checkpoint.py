@@ -1,0 +1,135 @@
+"""crafty checkpoint (crafty.py Invoke-Checkpoint, Remove-KitWipSnapshot): resume-<run>.json + .md per step, atomic; -Brief writes the
+resume brief (a hand-written one is kept, the generated part goes to <name>.generated.md); the worktree leaves the disk as a wip snapshot.
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok · 2 usage.
+Sections: L19 wip · L41 verb"""
+import contextlib, os, re
+import os.path as osp
+
+from _kit import clock, host, leases, markdown, params, status
+from _kit.config import split_list
+from _kit.jsonio import read_json, read_text, write_atomic, write_state
+from _kit.paths import checkpoint_file, kit_path, kit_stamp, slug
+from _kit.proc import git
+from crafty.lib.dirs import dir_
+
+STEPS = ['worktree', 'commit', 'goals', 'loop', 'mr', 'review', 'ci', 'doc', 'tracker', 'merge', 'done']
+MARK = '<!-- checkpoint -->'
+
+
+# ---- wip: git and the origin wip snapshot
+def _git(d, *a):
+    r = git(d, *a, timeout=60)
+    return r.code, r.out.strip()
+
+
+def remove_wip_snapshot(d, br, why, tip=''):
+    """origin wip/<branch> goes once the work is safe (checkpoint done; wt remove / release deleting the branch); -> a line or None."""
+    wr = f'refs/remotes/origin/wip/{br}'
+    if not br or _git(d, 'rev-parse', '-q', '--verify', wr)[0]:
+        return None
+    if tip:   # the snapshot holds dirty files the branch never had: a file not on the deleted tip keeps it
+        own = [x for x in _git(d, 'diff', '--name-only', f'{wr}^', wr)[1].splitlines() if x]
+        if own and _git(d, 'diff', '--quiet', wr, tip, '--', *own)[0]:
+            return f'wip: origin/wip/{br} kept (files not on {tip[:8]})'
+    r = git(d, 'push', '-q', 'origin', '--delete', f'wip/{br}')
+    if r.code:
+        last = ((r.out or '') + '\n' + (r.err or '')).strip().splitlines()
+        return f"wip: delete of origin/wip/{br} refused: {(last[-1] if last else '').strip()}"
+    return f'wip: origin/wip/{br} deleted ({why})'
+
+
+# ---- verb: step rows, the resume brief
+def _gap_hours(agent, c):
+    """This step's length (budget.stepHours): since max(board joined, last checkpoint), a live board entry only."""
+    with contextlib.suppress(Exception):
+        b = [x for x in status.read_json_files(kit_path('board')) if str(x.get('agent') or '') == agent and x.get('joined')
+             and x.get('status') != 'left' and leases.holder_alive(x) is not False]
+        if b and not c.get('done'):
+            frm = clock.parse(b[0]['joined'], naive=True)
+            last = clock.parse(c['steps'][-1].get('at'), naive=True) if c.get('steps') else None
+            if last and last > frm:
+                frm = last
+            return (clock.now(naive=True) - frm).total_seconds() / 3600
+    return None
+
+
+def _row_at(v):
+    s = str(v or '')
+    return s[:16].replace('T', ' ')
+
+
+def checkpoint(*, agent='', run='', step='', evidence='', item='', next='', dir='', leases: list = None, read: bool = False, notes='', brief=''):
+    if not agent or not (step or read):
+        print(f"usage: crafty.py checkpoint -Agent <id> [-Run <run>] -Step <{'|'.join(STEPS)}|<check id>> [-Evidence <sha|iid|url|result>] [-Item <task>] [-Next <step>] [-Dir <wt>] [-Leases <a,b>] [-Notes '<one line>'] [-Brief <handoff path>] | -Agent <id> -Read")
+        return 2
+    with contextlib.suppress(Exception):   # the inbox never fails the verb
+        from crafty.lib.supervise_report import show_verb_inbox
+        show_verb_inbox(['-Agent', agent])
+    if not run and not read:
+        run = f'adhoc-{slug(agent)}'
+    with contextlib.redirect_stdout(open(os.devnull, 'w', encoding='utf-8')):
+        dir_(agent=agent)
+    jf = checkpoint_file(agent, run, write=not read)
+    mf = re.sub(r'\.json$', '.md', jf)
+    if read:
+        print(read_text(mf).rstrip('\r\n') if osp.exists(mf) else f"no checkpoint for {agent}{f' run {run}' if run else ''}")
+        return 0
+    c = read_json(jf)
+    if not isinstance(c, dict) or (run and str(c.get('run') or '') != run):   # another run's: start over
+        c = {'agent': agent, 'run': run, 'steps': [], 'worktrees': [], 'leases': []}
+    c.setdefault('steps', [])
+    gap = _gap_hours(agent, c)
+    s = {'step': step, 'evidence': evidence, 'item': item, 'at': kit_stamp('stored', clock.now(naive=True).astimezone())}
+    if dir:
+        dir = osp.abspath(dir)
+        s['dir'] = dir
+        s['head'] = _git(dir, 'rev-parse', '--short', 'HEAD')[1]
+        c['worktrees'] = list(dict.fromkeys([w for w in list(c.get('worktrees') or []) + [dir] if w]))
+    i = STEPS.index(step.lower()) if step.lower() in STEPS else -1
+    c['steps'] = list(c['steps']) + [s]
+    c['done'] = False
+    c['updated'] = s['at']
+    c['next'] = next or ('none' if step == 'done' else (STEPS[i + 1] if 0 <= i < len(STEPS) - 1 else ('' if i >= 0 else 'the next check')))
+    if leases is not None:
+        c['leases'] = split_list(leases)
+    if notes:   # the agent's only free text: one line each
+        at = clock.parse(s['at'], naive=True)
+        c['notes'] = [n for n in list(c.get('notes') or []) + [f"{kit_stamp('display', at.astimezone())} {re.sub(r'\s+', ' ', notes)}"] if n]
+    c['decisions'] = [d.get('id') for d in status.read_json_files(kit_path('decisions')) if d.get('agent') == agent and d.get('status') == 'pending']
+    write_state(jf, c)
+    if gap is not None:   # a handoff at the cap: censored
+        cap = float(params.param('budget.stepHours') or 0)
+        params.add_obs('budget.stepHours', gap, '', 'timeout' if brief and cap and gap >= 0.9 * cap else 'ok')
+    rows = list(c['steps'])
+    old = max(0, len(rows) - 8)
+    nts = [n for n in (c.get('notes') or []) if n]
+    nold = max(0, len(nts) - 6)
+    data = {'agent': agent, 'run': str(c.get('run') or ''), 'next': str(c.get('next') or ''), 'updated': str(c.get('updated') or ''),   # formats/resume-brief.json
+            'older': old if old else '', 'olderSteps': list(dict.fromkeys(str(r.get('step') or '') for r in rows[:old])),
+            'steps': [{'at': markdown.md_cell(_row_at(r.get('at'))), 'step': markdown.md_cell(r.get('step')), 'item': markdown.md_cell(r.get('item')),
+                       'evidence': markdown.md_cell(r.get('evidence')), 'head': markdown.md_cell(r.get('head'))} for r in rows[old:]],
+            'worktrees': [str(w) for w in c.get('worktrees') or []], 'leases': [str(x) for x in c.get('leases') or []],
+            'decisions': [str(x) for x in c.get('decisions') or []], 'notes': [str(n) for n in nts[nold:]], 'notesOld': bool(nold)}
+    docs = markdown.format_doc(many=[{'kind': 'resume-brief', 'data': {'label': 'Checkpoint', **data}}]
+                           + ([{'kind': 'resume-brief', 'data': {'label': 'Resume brief', **data}}] if brief else []))
+    prev = read_text(mf) if osp.exists(mf) else ''   # hand-written text above the marker is kept
+    own0 = prev.split(MARK)[0] if MARK in prev else ('' if re.match(r'^# Checkpoint: ', prev) else prev)
+    write_atomic(mf, (f'{own0.rstrip()}\n\n' if own0.strip() else '') + f'{MARK}\n' + docs[0] + '\n')
+    if brief:
+        bold = read_text(brief) if osp.exists(brief) else ''
+        # an existing brief without the marker is hand-written: never overwritten (an older generated one is still refreshed)
+        bout = osp.splitext(brief)[0] + '.generated.md' if bold and MARK not in bold and not re.match(
+            r'^# Resume brief: \S+ \(run `[^`]*`\)\r?\n\*\*Result:\*\* Next: ', bold) else brief
+        own = bold.split(MARK)[0] if bout == brief and MARK in bold else ''
+        write_atomic(bout, (f'{own.rstrip()}\n\n' if own.strip() else '') + f'{MARK}\n' + docs[1] + '\n')
+        print(f"resume brief: {brief}{f' (hand-written: kept; checkpoint part in {bout})' if bout != brief else ''} (board leave -Handoff {brief})")
+    print(f"checkpoint {agent}: {step} done -> next {c['next']} ({mf})")
+    if dir and step != 'done':   # the work leaves the disk at every step
+        out = host.wip_snapshot(dir, f'checkpoint {step}')
+        if out:
+            print(out if isinstance(out, str) else '\n'.join(map(str, out)))
+    elif dir:
+        out = remove_wip_snapshot(dir, _git(dir, 'branch', '--show-current')[1], 'done')
+        if out:
+            print(out)
+    return 0

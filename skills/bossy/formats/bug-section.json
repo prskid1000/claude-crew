@@ -1,6 +1,6 @@
 {
  "kind": "bug-section",
- "doc": "One source's section of a [Bug] task (QA collector or per defect): the Source marker line (read back: class c), the head, one block per defect under its group, the duplicates line. Writer: lib.ps1 Add-KitAskBug (pokey.ps1 finalize, watchy via crafty.ps1 tracker bug).",
+ "doc": "One source's section of a [Bug] task (QA collector or per defect): the Source marker line (read back: class c), the head, one block per defect under its group, the duplicates line. Writer: _kit.tracker.add_ask_bug (pokey.py finalize, watchy via crafty.py tracker bug).",
  "fields": {
   "key": { "type": "string", "required": true }, "head": { "type": "list" }, "dups": { "type": "list" },
   "groups": { "type": "list", "of": { "group": { "type": "string" }, "defects": { "type": "list" } } }

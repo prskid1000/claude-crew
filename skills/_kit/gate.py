@@ -1,0 +1,404 @@
+"""Memory gate, GPU and named locks: crafty check / gate, local-model, supervise.
+sys_mem keys: TotalGB, AvailGB, FreeGB, CacheGB, CommitGB. Each def names its old function.
+Sections: L21 memory · L167 gpu · L337 locks
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
+import contextlib, datetime, json, math, os, re, sys, time
+import os.path as osp
+
+from . import paths
+from .config import setting
+from .jsonio import dumps, locked, read_json, read_text, write_atomic
+from .leases import _dt, _now, write_lease_log
+from .locks import machine_lock
+from .proc import pid_alive, pid_start, run_exe
+
+_GPU = {'dropped': [], 'new': False, 'no_smi_said': False}   # $script:KitGpuDropped / KitGpuNew / KitGpuNoSmiSaid
+GPU_REFUSED = None    # $script:KitGpuRefused: the holder that kept use_gpu waiting past its minutes
+_LOCK = {'dropped': []}   # $script:KitLockDropped
+LAND_SWEEP = False    # $script:KitLandSweep: a land sweep checks pid-less lock holders by their dir's tests / lease
+
+
+# ---- memory: RAM, CPU, the gate's arithmetic
+def sys_mem():
+    """Get-SysMem -> {TotalGB, AvailGB, FreeGB, CacheGB, CommitGB} (1 decimal; Cache / Commit 0 where the OS has none)."""
+    gb = 1 << 30
+    cache = commit = 0.0
+    if os.name == 'nt':
+        import ctypes
+        from ctypes import wintypes
+
+        class PI(ctypes.Structure):   # GetPerformanceInfo: CommitTotal, SystemCache in pages (= perf Memory counters)
+            _fields_ = [('cb', wintypes.DWORD)] + [(n, ctypes.c_size_t) for n in (
+                'CommitTotal', 'CommitLimit', 'CommitPeak', 'PhysicalTotal', 'PhysicalAvailable', 'SystemCache', 'KernelTotal',
+                'KernelPaged', 'KernelNonpaged', 'PageSize')] + [(n, wintypes.DWORD) for n in ('HandleCount', 'ProcessCount', 'ThreadCount')]
+        pi = PI()
+        pi.cb = ctypes.sizeof(PI)
+        ctypes.windll.psapi.GetPerformanceInfo(ctypes.byref(pi), pi.cb)
+        ps = pi.PageSize
+        total, avail = pi.PhysicalTotal * ps / gb, pi.PhysicalAvailable * ps / gb
+        free, cache, commit = avail, _pdh_bytes(r'\Memory\Cache Bytes') / gb, pi.CommitTotal * ps / gb
+    elif sys.platform == 'darwin':
+        total = float(run_exe('sysctl', ['-n', 'hw.memsize'], 10).out or 0) / gb
+        vm = run_exe('vm_stat', [], 10).out.splitlines()
+        page = float(m.group(1)) if vm and (m := re.search(r'page size of (\d+)', vm[0])) else 4096.0
+        n = {m.group(1): float(m.group(2)) for l in vm if (m := re.match(r'^(Pages [^:]+):\s+(\d+)', l))}
+        free = (n.get('Pages free', 0) + n.get('Pages speculative', 0)) * page / gb
+        avail = free + (n.get('Pages inactive', 0) + n.get('Pages purgeable', 0)) * page / gb
+    else:
+        with open('/proc/meminfo', encoding='utf-8') as fh:
+            m = {x.group(1): float(x.group(2)) for l in fh if (x := re.match(r'^(\w+):\s+(\d+)', l))}
+        total, free = m['MemTotal'] / (1 << 20), m['MemFree'] / (1 << 20)
+        avail = (m['MemAvailable'] if 'MemAvailable' in m else m['MemFree'] + m.get('Cached', 0) + m.get('Buffers', 0)) / (1 << 20)
+        commit = m.get('Committed_AS', 0) / (1 << 20)
+    return {'TotalGB': round(total, 1), 'AvailGB': round(avail, 1), 'FreeGB': round(free, 1), 'CacheGB': round(cache, 1), 'CommitGB': round(commit, 1)}
+
+
+def _pdh_bytes(counter):
+    """One Windows perf counter value (PDH, English name; = Win32_PerfFormattedData_PerfOS_Memory); 0 when unreadable."""
+    import ctypes
+    from ctypes import wintypes
+    pdh = ctypes.windll.pdh if os.name == 'nt' else None
+    if not pdh:
+        return 0.0
+    q, c = ctypes.c_void_p(), ctypes.c_void_p()
+
+    class FMT(ctypes.Structure):
+        _fields_ = [('CStatus', wintypes.DWORD), ('pad', wintypes.DWORD), ('largeValue', ctypes.c_longlong)]
+    v = FMT()
+    try:
+        if pdh.PdhOpenQueryW(None, None, ctypes.byref(q)) or pdh.PdhAddEnglishCounterW(q, counter, None, ctypes.byref(c)) or pdh.PdhCollectQueryData(q):
+            return 0.0
+        return 0.0 if pdh.PdhGetFormattedCounterValue(c, 0x400, None, ctypes.byref(v)) else float(v.largeValue)   # PDH_FMT_LARGE
+    finally:
+        if q:
+            pdh.PdhCloseQuery(q)
+
+
+def free_gb():
+    """Get-FreeGB: FreeGB on Windows, AvailGB elsewhere."""
+    m = sys_mem()
+    return m['FreeGB'] if os.name == 'nt' else m['AvailGB']
+
+
+def gate_avail_gb(mem=None):
+    """Get-GateAvailGB: RAM free for new starts: half the file cache counts; commit over gate.commitRatio x RAM counts as used."""
+    from .params import param
+    m = mem or sys_mem()
+    return round(float(m['AvailGB']) + 0.5 * float(m['CacheGB']) - max(0.0, float(m['CommitGB']) - float(param('gate.commitRatio')) * float(m['TotalGB'])), 1)
+
+
+def disk_hold():
+    """Get-KitDiskHold: the storage disk-rescue hold on a kit drive younger than storage.holdMinutes (gate holds new builds) | None."""
+    try:
+        hs = json.loads(read_text(osp.join(paths.kit_path('storage'), 'state.json')) or '').get('rescues')
+    except (ValueError, AttributeError):
+        return None
+    lim, now = float(setting('storage.holdMinutes', 60)), _now()
+    for h in (hs.values() if isinstance(hs, dict) else []):
+        at = _dt((h or {}).get('at'))
+        if h and h.get('kit') and at and (now - at).total_seconds() / 60 < lim:
+            return h
+    return None
+
+
+def gate_start_ok(left, keep_free, waited_min, total_gb):
+    """Test-GateStart: left >= keep_free; after 20 min waiting only a hard floor max(3 GB, 5 % of RAM)."""
+    return left >= keep_free or (waited_min >= 20 and left >= max(3.0, total_gb * 0.05))
+
+
+def gate_ticket(kind, cmd, median_sec=0):
+    """Get-GateTicket -> {prio (-1 high, 0 agent, 1 QA, 2 background), sec, since} (KIT_PRIORITY, KIT_GATE_SINCE of a retried wait)."""
+    p = {'high': -1, 'agent': 0, 'qa': 1, 'background': 2}.get(os.environ.get('KIT_PRIORITY', ''))
+    if p is None:
+        p = 2 if kind == 'local-ai' else (1 if kind == 'emulator' or re.search('#qa-seat', cmd or '', re.I) else 0)
+    sv, now = _dt(os.environ.get('KIT_GATE_SINCE')), _now()
+    since = sv if sv and sv < now and (now - sv).total_seconds() < 86400 else now
+    return {'prio': p, 'sec': int(median_sec) if median_sec >= 0 else 600, 'since': paths.kit_stamp('stored', since)}
+
+
+def gate_ahead(queue, pos):
+    """Get-GateAhead: minutes of work ahead of position pos."""
+    return math.ceil(sum(float((q or {}).get('sec') or 0) for q in list(queue)[:pos]) / 60)
+
+
+def high_agents():
+    """Get-KitHighAgents: lane priority agents: params.json priority {agent: {until}} + live board agents of priorityRuns {run: until}."""
+    from .params import state
+    from .status import read_json_files
+    s, now = state() or {}, _now()
+    p, r = s.get('priority'), s.get('priorityRuns')
+    runs = [k for k, v in r.items() if (_dt(v) or now) > now] if isinstance(r, dict) else []
+    out = [k for k, v in p.items() if (_dt((v or {}).get('until')) or now) > now] if isinstance(p, dict) else []
+    if runs:
+        out += [str(e.get('agent')) for e in read_json_files(paths.kit_path('board')) or [] if str(e.get('run')) in runs and str(e.get('status')) != 'left']
+    return list(dict.fromkeys(out))
+
+
+def is_high(agent):
+    """Test-KitHigh."""
+    return bool(agent and agent in high_agents())
+
+
+def gate_order(tickets, recent, now):
+    """Get-GateOrder: class (a high owner one class up), then a 20+ min wait, fewer recent starts, shorter, oldest."""
+    high, now = high_agents(), _dt(now) or _now()
+
+    def key(t):
+        since = _dt(t.get('since')) or now
+        return (int(t.get('prio') or 0) - int(str(t.get('owner') or '') in high), 0 if (now - since).total_seconds() / 60 >= 20 else 1,
+                int((recent or {}).get(str(t.get('owner') or '')) or 0), int(t.get('sec') or 0), since)
+    return sorted(tickets or [], key=key)
+
+
+def gate_ledger():
+    """Get-KitGateLedger: the folder with one <pid>.json per running gated command (crafty gate)."""
+    return paths.kit_path('build-gate')
+
+
+@contextlib.contextmanager
+def gate_mutex(timeout=None):
+    """New-KitGateMutex: the machine-wide build-gate mutex (KIT_GATE_MUTEX, default Global\\claude-build-gate) held inside the
+    with block; Windows: a named mutex, elsewhere a lock file in the gate ledger. timeout (s): TimeoutError when not taken."""
+    name = os.environ.get('KIT_GATE_MUTEX') or 'Global\\claude-build-gate'
+    with machine_lock(name, timeout, path=osp.join(gate_ledger(), re.sub(r'[^\w.-]', '_', name)), label='gate mutex'):
+        yield
+
+
+# ---- gpu: exclusive per kind in gpu.exclusive (e.g. emulator lanes)
+def gpu_file():
+    """Get-KitGpuFile: <runtimes>/gpu.json."""
+    return osp.join(paths.kit_path('runtimes', create=True), 'gpu.json')
+
+
+def gpu_state():
+    """Get-KitGpuState -> {leases, waiting, ...} with dead holders dropped (save_gpu_state logs them)."""
+    s = read_json(gpu_file())
+    if not isinstance(s, dict):
+        s = {}
+    ls, ws = [x for x in s.get('leases') or [] if x], [x for x in s.get('waiting') or [] if x]
+    _GPU['dropped'] = [x for x in ls if not pid_alive(x.get('pid'), x.get('pidStart'))]
+    s['leases'] = [x for x in ls if pid_alive(x.get('pid'), x.get('pidStart'))]
+    s['waiting'] = [x for x in ws if pid_alive(x.get('pid'), x.get('pidStart'))]
+    return s
+
+
+def save_gpu_state(file, st):
+    """Save-KitGpuState: write it; log the dropped leases (holder process ended)."""
+    write_atomic(file, dumps(st))
+    for d in _GPU['dropped']:
+        write_lease_log('release', 'gpu', d.get('kind'), {'agent': d.get('holder'), 'at': d.get('at')}, 'holder process ended')
+    _GPU['dropped'] = []
+
+
+def gpu_holders(st=None):
+    """Get-KitGpuHolders: the leases + running processes matching gpu.exclusive.<kind>.processes -> [{kind, holder, pid}]."""
+    ex = setting('gpu.exclusive', None)
+    if not isinstance(ex, dict) or not ex:
+        return []
+    from .os_ import sys_procs
+    st = st if st is not None else gpu_state()
+    out = list(st.get('leases') or [])
+    for k, v in ex.items():
+        rx = str((v if isinstance(v, dict) else {}).get('processes') or '')
+        if rx:
+            out += [{'kind': k, 'holder': f"{p['Name']} pid {p['Id']}", 'pid': p['Id']} for p in sys_procs(rx, no_command_line=True)]
+    return out
+
+
+def gpu_probe():
+    """Get-KitGpuProbe: nvidia-smi -> {usedMB, freeMB, procs: [{pid, name, mb}]} (graphics users too); None without nvidia-smi.
+    KIT_GPU_PROBE = a JSON file standing in (tests)."""
+    if os.environ.get('KIT_GPU_PROBE'):
+        return read_json(os.environ['KIT_GPU_PROBE'])
+    r = run_exe('nvidia-smi', [], 20)
+    if r.code:
+        return None
+    used = int(m.group(1)) if (m := re.search(r'(\d+)MiB\s*/\s*\d+MiB', r.out)) else 0
+    q = run_exe('nvidia-smi', ['--query-gpu=memory.free', '--format=csv,noheader,nounits'], 20)
+    free = int(m.group(1)) if not q.code and (m := re.search(r'(\d+)', q.out)) else None
+    import psutil
+    procs = []
+    for m in re.finditer(r'(?m)^\|\s+\d+\s+\S+\s+\S+\s+(\d+)\s+(?:C|G|C\+G)\s+(\S+)\s+(\d+MiB|N/A)', r.out):
+        pid = int(m.group(1))
+        try:
+            n = re.sub(r'\.exe$', '', psutil.Process(pid).name(), flags=re.I)
+        except psutil.Error:
+            n = None
+        mb = re.search(r'\d+', m.group(3))
+        procs.append({'pid': pid, 'name': n or m.group(2), 'mb': int(mb.group(0)) if mb else None})
+    return {'usedMB': used, 'freeMB': free, 'procs': procs}
+
+
+def gpu_busy(kind, min_free_mb=0):
+    """Get-KitGpuBusy: what blocks kind on the GPU -> {kind: 'gpu', holder, vram?} | None. idleExcept = its backend's process
+    regex: another GPU process, or more than idleMaxMB used with it down, blocks; min_free_mb: too little free VRAM blocks."""
+    rx = str(setting(f'gpu.exclusive.{kind}.idleExcept', '') or '')
+    if not rx and min_free_mb <= 0:
+        return None
+    p = gpu_probe()
+    if not p:
+        if rx:
+            return {'kind': 'gpu', 'holder': 'state unknown (nvidia-smi does not answer)'}
+        if not _GPU['no_smi_said']:
+            print('WARNING: GPU free-memory check skipped: nvidia-smi does not answer (no NVIDIA GPU?)', file=sys.stderr)
+            _GPU['no_smi_said'] = True
+        return None
+    procs = p.get('procs') or []
+    mbs = lambda x: f"{x.get('name')} pid {x.get('pid')} {str(x['mb']) + ' MB' if x.get('mb') is not None else 'using the GPU'}"
+    if min_free_mb > 0 and p.get('freeMB') is not None and int(p['freeMB']) < min_free_mb:
+        by = ', '.join(mbs(x) for x in procs) if procs else 'no listed process'
+        return {'kind': 'gpu', 'vram': True, 'holder': f"needs {min_free_mb} MB free GPU memory, {p['freeMB']} MB free (held by {by})"}
+    if not rx:
+        return None
+    f = next((x for x in procs if not re.search(rx, str(x.get('name') or ''), re.I)), None)
+    if f:
+        return {'kind': 'gpu', 'holder': f"{f.get('name')} pid {f.get('pid')} using {str(f['mb']) + ' MB' if f.get('mb') is not None else 'the GPU'}"}
+    mx = int(setting(f'gpu.exclusive.{kind}.idleMaxMB', 512))
+    if not any(re.search(rx, str(x.get('name') or ''), re.I) for x in procs) and int(p.get('usedMB') or 0) > mx:
+        return {'kind': 'gpu', 'holder': f"{p.get('usedMB')} MB used (> idleMaxMB {mx})"}
+    return None
+
+
+def use_gpu(kind, holder, pid=None, wait_minutes=30, min_free_mb=0):
+    """Use-KitGpu: take the GPU for kind (one lease per kind + holder), waiting up to wait_minutes -> True; refused -> False
+    (GPU_REFUSED = the holder). min_free_mb: the default for gpu.exclusive.<kind>.minFreeMB, waited on even for unlisted kinds."""
+    global GPU_REFUSED
+    from .net import poll_wait
+    pid = pid or os.getpid()
+    ex = setting('gpu.exclusive', None)
+    listed = bool(ex) and kind in ex
+    mn = int(setting(f'gpu.exclusive.{kind}.minFreeMB', min_free_mb)) if min_free_mb > 0 else 0
+    if not listed and mn <= 0:
+        return True
+    me = {'kind': kind, 'holder': holder, 'pid': pid, 'pidStart': pid_start(pid), 'at': paths.kit_stamp()}
+    end, said, f = time.time() + wait_minutes * 60, False, gpu_file()
+    GPU_REFUSED = None
+    while True:
+        busy = gpu_busy(kind, mn)
+        with locked(f):
+            st = gpu_state()
+            cand = ([h for h in gpu_holders(st) if h.get('kind') != kind] if listed else []) + ([busy] if busy else [])
+            other = cand[0] if cand else None
+            st['waiting'] = [w for w in st['waiting'] if w.get('pid') != pid]
+            _GPU['new'] = False
+            if other:
+                st['waiting'].append({**me, 'heldBy': f"{other.get('kind')} {other.get('holder')}"})
+            elif listed:   # one per kind + holder (a lane: its boot, then its emulator)
+                old = [x for x in st['leases'] if x.get('kind') != kind or (x.get('pid') != pid and x.get('holder') != holder)]
+                _GPU['new'] = len(old) == len(st['leases'])
+                st['leases'] = old + [me]
+            save_gpu_state(f, st)
+        if not other:
+            if _GPU['new']:
+                write_lease_log('acquire', 'gpu', kind, {'agent': holder, 'at': me['at']})
+            return True
+        if not said:
+            print(f"waiting for GPU: held by {other.get('kind')} {other.get('holder')}", flush=True)
+            said = True
+        if time.time() >= end:
+            remove_gpu(pid)
+            GPU_REFUSED = other
+            return False
+        poll_wait(30)
+
+
+def remove_gpu(pid=None, holder=''):
+    """Remove-KitGpu: drop this pid's (or holder's: bossy release) GPU leases and waits; each release logged."""
+    pid = pid or os.getpid()
+    f = gpu_file()
+    if not osp.exists(f):
+        return
+    mine = (lambda x: x.get('holder') == holder) if holder else (lambda x: x.get('pid') == pid)
+    with locked(f):
+        st = gpu_state()
+        gone = [x for x in st['leases'] if mine(x)]
+        st['leases'] = [x for x in st['leases'] if not mine(x)]
+        st['waiting'] = [x for x in st['waiting'] if not mine(x)]
+        save_gpu_state(f, st)
+    for g in gone:
+        write_lease_log('release', 'gpu', g.get('kind'), {'agent': g.get('holder'), 'at': g.get('at')})
+
+
+def supervise_guard_gpu(auto_fix=False):
+    """Get-KitSuperviseGuardGpu: the supervise 'gpu: held by ... ; waiting for GPU: ...' line | None; auto_fix drops (and logs)
+    leases of ended processes."""
+    st = gpu_state()
+    h = gpu_holders(st)
+    if auto_fix and _GPU['dropped']:
+        f = gpu_file()
+        with locked(f):
+            save_gpu_state(f, gpu_state())
+    if not h and not st['waiting']:
+        return None
+    held = 'held by ' + ', '.join(f"{x.get('kind')} {x.get('holder')}" for x in h) if h else 'free'
+    return f'gpu: {held}' + ''.join(f"; waiting for GPU: {w.get('kind')} {w.get('holder')} (held by {w.get('heldBy')})" for w in st['waiting'])
+
+
+# ---- locks: machine-wide named locks (repos[].exclusiveTests, land): FIFO waiters, dead holders dropped
+def lock_file():
+    """Get-KitLockFile."""
+    return paths.kit_path('locks', create=True)
+
+
+def lock_holder_ok(h):
+    """Test-KitLockHolder: alive = its process, or a build its gate started (a killed check leaves its test process running);
+    a pid-less holder: alive unless a land sweep finds neither its dir's tests nor a live lease."""
+    if not h.get('pid'):
+        if not LAND_SWEEP:
+            return True
+        try:
+            from bossy.lib.kit_admin import dir_tests_running   # Test-KitDirTestsRunning (area bossy)
+        except ImportError:
+            dir_tests_running = None
+        from .leases import update_lease
+        return bool((dir_tests_running and dir_tests_running(str(h.get('dir') or ''), h)) or update_lease(h))
+    if pid_alive(h['pid'], h.get('pidStart')):
+        return True
+    d = gate_ledger()
+    for n in (os.listdir(d) if osp.isdir(d) else []):
+        o = read_json(osp.join(d, n)) if n.endswith('.json') else None
+        if isinstance(o, dict) and str(o.get('gate')) == str(h['pid']) and pid_alive(o.get('pid'), o.get('start')):
+            return True
+    return False
+
+
+def lock_state():
+    """Get-KitLockState -> {held: {name: holder}, waiting: [holder]} with dead holders dropped (save_lock_state logs them)."""
+    s = read_json(lock_file())
+    s = s if isinstance(s, dict) else {}
+    h = s['held'] if isinstance(s.get('held'), dict) else {}
+    _LOCK['dropped'] = []
+    for k in list(h):
+        if not lock_holder_ok(h[k]):
+            _LOCK['dropped'].append(h.pop(k))
+    return {'held': h, 'waiting': [w for w in s.get('waiting') or [] if w and lock_holder_ok(w)]}
+
+
+def save_lock_state(st):
+    """Save-KitLockState: write it; log the dropped holders (holder process ended)."""
+    write_atomic(lock_file(), dumps(st))
+    for d in _LOCK['dropped']:
+        write_lease_log('release', 'lock', d.get('lock'), {'agent': d.get('holder'), 'at': d.get('at')}, 'holder process ended')
+    _LOCK['dropped'] = []
+
+
+def remove_lock(name, pid=None):
+    """Remove-KitLock: this pid's wait dropped; its hold of name released (logged, its hold minutes observed as gate.waitMinutes)."""
+    pid = pid or os.getpid()
+    f = lock_file()
+    if not osp.exists(f):
+        return
+    with locked(f):
+        st = lock_state()
+        st['waiting'] = [w for w in st['waiting'] if w.get('pid') != pid]
+        x = st['held'].get(name)
+        if x and x.get('pid') == pid:
+            st['held'].pop(name)
+        else:
+            x = None
+        save_lock_state(st)
+    if x:
+        from .params import add_obs
+        write_lease_log('release', 'lock', name, {'agent': x.get('holder'), 'at': x.get('at')})
+        at = _dt(x.get('at'))
+        add_obs('gate.waitMinutes', (_now() - at).total_seconds() / 60 if at else 0, f'lock:{name}', default=90)

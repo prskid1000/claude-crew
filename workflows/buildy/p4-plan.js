@@ -37,7 +37,7 @@ const byKey = (x, k) => [...new Map(x.map((d) => [d[k], d])).values()], byId = (
 const WAIT_STOP = new Map()
 async function waitAnswer(id, label, tries) {
  for (let t = 0; t < tries; t++) {
-  const w = await runStep(`& ${ORCH} decide wait -Id ${id} -MaxMinutes 9`, label, 'Decide', { ok: 'when it prints ANSWERED', slow: true })
+  const w = await runStep(`python -X utf8 ${ORCH} decide wait -Id ${id} -MaxMinutes 9`, label, 'Decide', { ok: 'when it prints ANSWERED', slow: true })
   if (w && w.ok) return w.output
   const o = String((w && w.output) || '').trim()
   if (!/(^|\n)PENDING \S+/.test(o)) { WAIT_STOP.set(id, /(^|\n)no decision \S+/.test(o) ? 'no decision record' : `wait failed: ${o.split('\n').pop().slice(0, 120) || 'no output'}`); return null }
@@ -57,7 +57,7 @@ function mergeReports(x, r2, note) {
 }
 const settleOnThrow = async (a, fn) => { try { return await fn() } catch (e) { SETTLED[a.id].done(null); throw e } }
 // leases are held by the board RUN-ID devy-<area> (RID): the bare area id released nothing
-const releaseAll = (ids, phaseName) => runStep(`& ${ORCH} release -Agent '${[...new Set([].concat(ids).flatMap((id) => [RID({ id }), ...(OTHER_RID[id] || [])]))].join(',')}' -Reason 'agent finished'`, `release:${[].concat(ids).join('-')}`, phaseName, { ok: 'when it exits 0' })
+const releaseAll = (ids, phaseName) => runStep(`python -X utf8 ${ORCH} release -Agent '${[...new Set([].concat(ids).flatMap((id) => [RID({ id }), ...(OTHER_RID[id] || [])]))].join(',')}' -Reason 'agent finished'`, `release:${[].concat(ids).join('-')}`, phaseName, { ok: 'when it exits 0' })
  .then((r) => { if (!r || !r.ok) log(`WARNING release of ${ids} failed (${r ? r.output : 'no answer'}): supervise -AutoFix reclaims after the grace`) }).catch(() => null)
 const releasing = async (a, phaseName, fn) => { try { return await fn() } finally { await releaseAll(a.id, phaseName) } }
 const decisions = []
@@ -68,7 +68,7 @@ function normLocal(r) {
  return r
 }
 // NONE: each MR repo's CONFIG local fallback (unit: a passed unitRun)
-const unitRan = (u) => /crafty\.ps1\W+check\b/.test(String((u || {}).command)) && /\b(pass(ed)?|ok|green)\b/i.test(String((u || {}).result)) && !/\bfail/i.test(String((u || {}).result))
+const unitRan = (u) => /crafty\.py\W+check\b/.test(String((u || {}).command)) && /\b(pass(ed)?|ok|green)\b/i.test(String((u || {}).result)) && !/\bfail/i.test(String((u || {}).result))
 const fallbackOk = (lt, r) => (lt.fallback !== 'unit' || unitRan(lt.unitRun)) && (((r && r.mrs) || []).length ? r.mrs.every((m) => [lt.fallback || 'ci', 'ci'].includes(repoNames(m).map((n) => CFG.local[n]).find(Boolean))) : !!Object.keys(CFG.local)[0])
 // BLOCKED, a FAIL beyond env gaps; with a: a code area's NONE, no decide id or fallback
 const noneGated = (lt, a, r) => !!a && !!lt && lt.status === 'NONE' && !['doc', 'spike', 'repro'].includes(a.kind) && !fallbackOk(lt, r)
@@ -76,14 +76,14 @@ const holdsMerge = (lt, a, r) => !!lt && (lt.status === 'BLOCKED' || (lt.status 
 // NONE: a person's word on this area
 async function noneWordOk(a, r, id) {
  const its = [a.id, a.task, AREA_TASK[a.id], a.branch, ...ls(a.branches), ...String(a.items).split(','), ...r.mrs.flatMap((x) => repoNames(x).map((n) => `${n}!${(/(\d+)\/?$/.exec(nu(x.url)) || [])[1]}`))]
- const out = String(((await runStep(`& ${ORCH} decide check -Id ${id} -Gate 'merge,scope,other' -Item '${its.filter(Boolean).map((s) => String(s).trim()).join(',').replace(/['"`$\r\n]/g, '')}' -MaxHours 720`, `none-word:${a.id}`, 'Review', { ok: 'when it prints WORD' })) || {}).output || '').trim()
+ const out = String(((await runStep(`python -X utf8 ${ORCH} decide check -Id ${id} -Gate 'merge,scope,other' -Item '${its.filter(Boolean).map((s) => String(s).trim()).join(',').replace(/['"`$\r\n]/g, '')}' -MaxHours 720`, `none-word:${a.id}`, 'Review', { ok: 'when it prints WORD' })) || {}).output || '').trim()
  if (!/^WORD /.test(out)) say(a, `localTest NONE, decisionId ${id} refused (${out.slice(0, 200)})`)
  return /^WORD /.test(out)
 }
 const mergeHeld = async (lt, a, r) => holdsMerge(lt, a, r) || (noneGated(lt, a, r) && !(await noneWordOk(a, r, lt.decisionId)))
 // a fix round's local loop; held: why the merge waits
 const fixLoop = async (a, b, r5, n) => { const rep = await releasing(a, 'Fix', () => localLoop(a, mergeReports(b, r5, n), 0, 'Fix')), l = ltOf(rep); return { rep, held: (await mergeHeld(l, a, rep)) && `local test ${l.status} after ${n.toLowerCase()}` } }
-const LEARN_NOW = LEARN === false ? '' : ` First record its notable events (failures, rounds, blockers, decisions) as signals: & ${ORCH} learn -Skill <skill> -Kind <kind> -Text "<what + fix>" -Ref ${RUN} -Source workflow.`
+const LEARN_NOW = LEARN === false ? '' : ` First record its notable events (failures, rounds, blockers, decisions) as signals: python -X utf8 ${ORCH} learn -Skill <skill> -Kind <kind> -Text "<what + fix>" -Ref ${RUN} -Source workflow.`
 const LOOPED = new Set(), loopFirst = (a, x) => (['doc', 'spike', 'repro'].includes(a.kind) || LOOPED.has(a.id) || ltOf(x).status === 'PASS' ? '' : 'LOOP FIRST: finish the open code, then the local test loop (step 5). ')
 const HANDOFFS = 8, spent = (a, x) => (say(a, 'handoffs used up'), halt(x))
 async function localLoop(a, r, retries, stage) {

@@ -1,6 +1,6 @@
 {
  "kind": "task",
- "doc": "Tracker task description: doc links, Problem, Goal, Items, Acceptance, Links. Writer: crafty.ps1 tracker create|update|render -Spec (Format-KitTaskText); labels: tracker.taskTemplate.",
+ "doc": "Tracker task description: doc links, Problem, Goal, Items, Acceptance, Links. Writer: crafty.py tracker create|update|render -Spec (Format-KitTaskText); labels: tracker.taskTemplate.",
  "trim": true,
  "fields": {
   "docs": { "type": "list", "of": { "label": { "type": "string" }, "url": { "type": "string" } } },
@@ -21,7 +21,7 @@
   { "id": "links", "type": "text", "source": "links", "text": "**{{labels.links|Links}}:** {{join:links: · }}" }
  ],
  "destinations": ["tracker-description"],
- "input": { "via": "crafty.ps1 tracker create -Spec {file} | tracker update <id> -Spec {file}",
+ "input": { "via": "crafty.py tracker create -Spec {file} | tracker update <id> -Spec {file}",
   "fields": {
    "kind": {"type": "enum", "enum": ["Feature", "Bug", "Chore"]},
    "title": {"type": "string", "required": true, "max": 14},

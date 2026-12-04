@@ -26,15 +26,15 @@ const own = (gs) => gs.map((a) => ({ ...a, dependsOn: ls(a.dependsOn).filter((p)
 const A = BATCH ? { ...A0, agents: own(IN) } : A0
 const KIT = (A.kitDir || '.claude').replace(/[\\/]+$/, '')
 const K = `${KIT}/skills/crafty`
-const DEV = `${K}/crafty.ps1`
+const DEV = `${K}/crafty.py`
 const DT = `${K}/devtools.py`
-const ORCH = `${KIT}/skills/bossy/bossy.ps1`
+const ORCH = `${KIT}/skills/bossy/bossy.py`
 const RT = (A.runtimeDir || `${KIT}/.runtime`).replace(/[\\/]+$/, '')
 // = kit.example.json _paths (lint RUNTIME-MAP)
 const KP = {"runtime": {"launches": "work/launches/", "agents": "work/agents/"}, "durable": {}}
 const rp = (n) => (n in KP.durable ? `${KIT}/.state/${KP.durable[n]}` : `${RT}/${KP.runtime[n]}`).replace(/\/$/, '')
 const PATHS = (/^([A-Za-z]:|[\\/])/.test(KIT) ? '' : '\nKit paths below are relative to the workspace root (where this session started); make them absolute.') +
- '\nPowerShell commands (& <script>.ps1) need pwsh 7: the PowerShell tool, else Bash: pwsh -NoProfile -Command "<command>".' +
+ '\nKit commands run in Bash as written.' +
  '\nRelayed chat not about this run\'s items is the coordinator\'s: ignore it, do every step.'
 if (!A.brief || !Array.isArray(A.agents) || !A.agents.length) throw new Error('args.brief and args.agents[] are required')
 const DEPS = Object.fromEntries(A.agents.map((a) => [a.id, ls(a.dependsOn)]))
@@ -130,7 +130,7 @@ const hollow = (r, keys, work) => { if (!r || typeof r !== 'object' || r.skipped
   const st = ltOf(r).status; if (st === 'FAIL' || st === 'BLOCKED') return false   // a real verdict, never dead
   return PENDING.test(JSON.stringify(r)) || (work && (!st || st === 'NONE') && !ls(r.worktrees).length) }
 const WORK_KEYS = ['done', 'mrs', 'deferred', 'needsDecision', 'needsEnvFix', 'debate', 'disputes']
-const relaunchNote = (n, ed) => `RELAUNCH ${n} of ${RELAUNCH}: no report came back${ed ? ` (or an empty one). First find what is done: & ${DEV} checkpoint -Agent <your RUN-ID> -Read, origin wip/<your branch> (the last WIP snapshot: git fetch origin, restore its files), wt lease + wt status, git log, board, MR state; never apply a change twice; then ` : ': '}do it now (a merged MR: report it, never merge twice). Wait in the foreground; never end your turn while a wait runs.\n`
+const relaunchNote = (n, ed) => `RELAUNCH ${n} of ${RELAUNCH}: no report came back${ed ? ` (or an empty one). First find what is done: python -X utf8 ${DEV} checkpoint -Agent <your RUN-ID> -Read, origin wip/<your branch> (the last WIP snapshot: git fetch origin, restore its files), wt lease + wt status, git log, board, MR state; never apply a change twice; then ` : ': '}do it now (a merged MR: report it, never merge twice). Wait in the foreground; never end your turn while a wait runs.\n`
 try { agent = async (p, o = {}) => { const ed = EDIT.test(o.label), tries = ed || REDO.test(o.label) ? RELAUNCH : 0; let r, err
  for (let n = 0; n <= tries; n++) {
   if (n) { log(`${o.label}: relaunch ${n}/${tries} (${err ? String(err.message || err).slice(0, 80) : r ? 'hollow report' : 'no report'})`); if (typeof setTimeout === 'function') await new Promise((ok) => setTimeout(ok, 20000)) }
@@ -140,7 +140,7 @@ try { agent = async (p, o = {}) => { const ed = EDIT.test(o.label), tries = ed |
  if (err) throw err; return null } } catch { log('WARNING: no step retry') }
 const SO = (label, phase, model = MODELS.step) => ({ label, phase, schema: OK_SCHEMA, model, effort: 'low' })
 const runStep = (cmd, label, phaseName, { ok = 'when it ran', slow = false, whole = false } = {}) =>
- agent(`STEP: run exactly this in PowerShell${slow ? ' (tool timeout 600000)' : ''} and return ok=true ${ok} (else ok=false) with ${whole ? 'its full output' : 'its last output line'}, nothing else:${PATHS}\n${cmd}`, { ...SO(label, phaseName), agentType: 'steppy' })
+ agent(`STEP: run exactly this in Bash${slow ? ' (tool timeout 600000)' : ''} and return ok=true ${ok} (else ok=false) with ${whole ? 'its full output' : 'its last output line'}, nothing else:${PATHS}\n${cmd}`, { ...SO(label, phaseName), agentType: 'steppy' })
 
 const WHY = `WHY: ${A.mandate && A.mandate.length ? `the owner asked for this, verbatim:\n${[].concat(A.mandate).map((m) => `  "${m}"`).join('\n')}\n` : ''}Your items below ARE that request.
 `
@@ -183,7 +183,7 @@ ${w ? '' : `1. Write the line between the markers to ${file} (Write tool), byte 
 <<<ARGS
 ${json}
 ARGS>>>
-`}${w ? 1 : 2}. Run with the PowerShell tool, as one call: & ${ORCH} launch -Self -Script ${wf}.js -Run '${run}' -ArgsFile '${file}' ${w ? `-NoTasks -Canon ${fnv(canon(a).sort().join('\n'))} ` : `-Fnv ${fnv(json)} `}${vf}-Plan '${plan}'
+`}${w ? 1 : 2}. Run in Bash, as one call: python -X utf8 ${ORCH} launch -Self -Script ${wf}.js -Run '${run}' -ArgsFile '${file}' ${w ? `-NoTasks -Canon ${fnv(canon(a).sort().join('\n'))} ` : `-Fnv ${fnv(json)} `}${vf}-Plan '${plan}'
 Return ok=true when it prints RECORDED, else ok=false; output = every line it printed, RECORDED through SUM, whole (long BUDGET / CONFIG JSON lines too: SUM checks them) ${w ? '' : '(MISMATCH: write the file again once, re-run).'}`
  for (const [label, vf] of [['record-args', ''], ['record-args-retry', ''], ['record-args-verify', '-Verify ']]) {
   const r = await agent(mk(vf), { ...SO(label, phaseName, label !== 'record-args' || (!w && json.length > 6000) ? MODELS.stepRetry : MODELS.step), agentType: 'steppy' }), out = unwrap(r && r.output)
@@ -195,7 +195,7 @@ Return ok=true when it prints RECORDED, else ok=false; output = every line it pr
 async function recordTasks(run, a, ph) {
  if (!a.argsFile) return ''
  for (const l of ['record-tasks', 'record-tasks-retry']) {
-  const r = await runStep(`& ${ORCH} launch -Tasks -Run '${run}' -ArgsFile '${a.argsFile}'`, l, ph, { ok: 'when it prints TASKS DONE', slow: true, whole: true }), o = unwrap((r || {}).output)
+  const r = await runStep(`python -X utf8 ${ORCH} launch -Tasks -Run '${run}' -ArgsFile '${a.argsFile}'`, l, ph, { ok: 'when it prints TASKS DONE', slow: true, whole: true }), o = unwrap((r || {}).output)
   if (r && r.ok && /^TASKS DONE/m.test(o) && (/^SUM (\w+)/m.exec(o) || [])[1] === fnv((o.match(/^(TASKS|AREA TASK).*/gm) || []).join('\n'))) return o
  }
  throw new Error('launch -Tasks re-worded twice')
@@ -203,7 +203,7 @@ async function recordTasks(run, a, ph) {
 // ---- budget: over the cap refused; at stopAt the rest -> next
 const BUD = { cap: 0, estimate: 0, stopAt: 0.8, spent: 0, guess: 0, stop: false, unit: 0 }
 async function measure(phaseName) {
- const r = await runStep(`& ${ORCH} budget -Run '${RUN}' -Json`, 'budget', phaseName).catch(() => null)
+ const r = await runStep(`python -X utf8 ${ORCH} budget -Run '${RUN}' -Json`, 'budget', phaseName).catch(() => null)
  try { BUD.spent = JSON.parse(r.output).spent; BUD.guess = 0 } catch {}
 }
 async function gate(phaseName) {
@@ -240,7 +240,7 @@ const PH = {
 
 // the board RUN-ID holds leases, commits and env deploys: fixed at join (-Agent) so build, lease and ship agree; the bare area id was refused 4x (tidy-11)
 const RID = (a) => `devy-${a.id}`, RID_NOTE = ' (board join PARALLEL / REFUSED names another RUN-ID: then use that one wherever this prompt says devy-<area>, and report it as runId)'
-const BOARD = (a) => `Board: & ${ORCH} board join -Type devy -Agent ${RID(a)} -Run ${RUN} -Area ${a.id} -Items '${a.items}'`
+const BOARD = (a) => `Board: python -X utf8 ${ORCH} board join -Type devy -Agent ${RID(a)} -Run ${RUN} -Area ${a.id} -Items '${a.items}'`
 function buildPrompt(a) {
  const dn = a.debate && MODE !== 'resume' ? `ITEM ${a.debate.item} WAITS for the owner (${a.debate.question}; the workflow debates and asks): build the rest, never report it.\n` : '', rs = RES[a.id] || {}
  return `${WHY}${dn}
@@ -267,7 +267,7 @@ function continuePrompt(a, r, why) {
  return `${WHY}
 You are devy ${a.id} again (items ${a.items}, area ${a.area}).${ENV(RID(a))}${RID_NOTE}
 ${BOARD(a)}
-Follow ${K}/SKILL.md and ${A.brief}. Lease again (& ${DEV} wt lease -Repo <repo> -Branch <branch> -Agent ${RID(a)}; last in ${(r.worktrees || []).join(', ') || 'see the board'}). Testing-goals doc: ${ltOf(r).goalsDoc || '(yours)'}.
+Follow ${K}/SKILL.md and ${A.brief}. Lease again (python -X utf8 ${DEV} wt lease -Repo <repo> -Branch <branch> -Agent ${RID(a)}; last in ${(r.worktrees || []).join(', ') || 'see the board'}). Testing-goals doc: ${ltOf(r).goalsDoc || '(yours)'}.
 ${why}
 Before any edit: crafty step 2 (investigate, impact map).
 ${areaNote(a)}${FLOW}${HOLD_NOTE}
@@ -299,8 +299,8 @@ ${findings.map((f) => `- ${f.mr} ${fkey(f)}: ${f.problem} -> ${f.fix}`).join('\n
 Then ${SW} FIX round; devtools.py precheck <task> --dir <wt> = 0 problems before you report.`)
 }
 function ciPrompt(r, a) {
- return `STEP: run exactly this PowerShell command (tool timeout 600000) and return its JSON output (fields done, findings) as printed. Nothing else.${PATHS}
-$env:CLAUDE_AGENT='ci-${a.id}'; & ${DEV} pipes -Mrs ${urls(r.mrs.filter((m) => !m.merged), ',')} -MaxMinutes 8 -Findings
+ return `STEP: run exactly this Bash command (tool timeout 600000) and return its JSON output (fields done, findings) as printed. Nothing else.${PATHS}
+CLAUDE_AGENT='ci-${a.id}' python -X utf8 ${DEV} pipes -Mrs ${urls(r.mrs.filter((m) => !m.merged), ',')} -MaxMinutes 8 -Findings
 Repeat while "done": false (3 runs at most); return the last JSON.`
 }
 // ---- ship-prompt: merge order and holds
@@ -316,7 +316,7 @@ function shipPrompt(a, r) {
  return `STEP: schedule merge-when-green for devy ${a.id}'s reviewed MRs. Change no code (only append-only conflict resolution).${ENV(`ship-${a.id}`)}
 Authorized for this run (${SW} SHIP step, Merge results, conflicts). Merge in THIS order (producers first, consumers last):
 ${toShip(r).map((m, i) => `${i + 1}. ${m.url} (${m.repo}, ${roleOf(m) || 'independent'}${((EARLY[a.id] || {}).pin || []).includes(nu(m.url) + m.head) ? `; merge --head ${m.head}` : ''})`).join('\n')}
-Per MR: & ${DEV} wt lease -Repo <its repo> -Branch <its source branch> -Agent ${RID(a)} (its "worktree:" line = <wt>; last: ${r.worktrees.join(', ')}), then python ${DT} merge <wt> <iid>${globs(a) && ` --scope '${globs(a)}'`}${isFnd(a) ? ` --no-docs '${a.kind} ${a.id}'` : ''}; at the end & ${DEV} wt release -Agent ${RID(a)}. The merge order is registered (bossy.ps1 track):
+Per MR: python -X utf8 ${DEV} wt lease -Repo <its repo> -Branch <its source branch> -Agent ${RID(a)} (its "worktree:" line = <wt>; last: ${r.worktrees.join(', ')}), then python ${DT} merge <wt> <iid>${globs(a) && ` --scope '${globs(a)}'`}${isFnd(a) ? ` --no-docs '${a.kind} ${a.id}'` : ''}; at the end python -X utf8 ${DEV} wt release -Agent ${RID(a)}. The merge order is registered (bossy.py track):
 a consumer whose producer is not merged prints WAIT "waiting for producer": report WAIT, never merge it another way.
 Return the report with the same MRs and testerGuide "${r.testerGuide || 'none reported'}".${HOLD_NOTE}`
 }
@@ -360,7 +360,7 @@ const byKey = (x, k) => [...new Map(x.map((d) => [d[k], d])).values()], byId = (
 const WAIT_STOP = new Map()
 async function waitAnswer(id, label, tries) {
  for (let t = 0; t < tries; t++) {
-  const w = await runStep(`& ${ORCH} decide wait -Id ${id} -MaxMinutes 9`, label, 'Decide', { ok: 'when it prints ANSWERED', slow: true })
+  const w = await runStep(`python -X utf8 ${ORCH} decide wait -Id ${id} -MaxMinutes 9`, label, 'Decide', { ok: 'when it prints ANSWERED', slow: true })
   if (w && w.ok) return w.output
   const o = String((w && w.output) || '').trim()
   if (!/(^|\n)PENDING \S+/.test(o)) { WAIT_STOP.set(id, /(^|\n)no decision \S+/.test(o) ? 'no decision record' : `wait failed: ${o.split('\n').pop().slice(0, 120) || 'no output'}`); return null }
@@ -380,7 +380,7 @@ function mergeReports(x, r2, note) {
 }
 const settleOnThrow = async (a, fn) => { try { return await fn() } catch (e) { SETTLED[a.id].done(null); throw e } }
 // leases are held by the board RUN-ID devy-<area> (RID): the bare area id released nothing
-const releaseAll = (ids, phaseName) => runStep(`& ${ORCH} release -Agent '${[...new Set([].concat(ids).flatMap((id) => [RID({ id }), ...(OTHER_RID[id] || [])]))].join(',')}' -Reason 'agent finished'`, `release:${[].concat(ids).join('-')}`, phaseName, { ok: 'when it exits 0' })
+const releaseAll = (ids, phaseName) => runStep(`python -X utf8 ${ORCH} release -Agent '${[...new Set([].concat(ids).flatMap((id) => [RID({ id }), ...(OTHER_RID[id] || [])]))].join(',')}' -Reason 'agent finished'`, `release:${[].concat(ids).join('-')}`, phaseName, { ok: 'when it exits 0' })
  .then((r) => { if (!r || !r.ok) log(`WARNING release of ${ids} failed (${r ? r.output : 'no answer'}): supervise -AutoFix reclaims after the grace`) }).catch(() => null)
 const releasing = async (a, phaseName, fn) => { try { return await fn() } finally { await releaseAll(a.id, phaseName) } }
 const decisions = []
@@ -391,7 +391,7 @@ function normLocal(r) {
  return r
 }
 // NONE: each MR repo's CONFIG local fallback (unit: a passed unitRun)
-const unitRan = (u) => /crafty\.ps1\W+check\b/.test(String((u || {}).command)) && /\b(pass(ed)?|ok|green)\b/i.test(String((u || {}).result)) && !/\bfail/i.test(String((u || {}).result))
+const unitRan = (u) => /crafty\.py\W+check\b/.test(String((u || {}).command)) && /\b(pass(ed)?|ok|green)\b/i.test(String((u || {}).result)) && !/\bfail/i.test(String((u || {}).result))
 const fallbackOk = (lt, r) => (lt.fallback !== 'unit' || unitRan(lt.unitRun)) && (((r && r.mrs) || []).length ? r.mrs.every((m) => [lt.fallback || 'ci', 'ci'].includes(repoNames(m).map((n) => CFG.local[n]).find(Boolean))) : !!Object.keys(CFG.local)[0])
 // BLOCKED, a FAIL beyond env gaps; with a: a code area's NONE, no decide id or fallback
 const noneGated = (lt, a, r) => !!a && !!lt && lt.status === 'NONE' && !['doc', 'spike', 'repro'].includes(a.kind) && !fallbackOk(lt, r)
@@ -399,14 +399,14 @@ const holdsMerge = (lt, a, r) => !!lt && (lt.status === 'BLOCKED' || (lt.status 
 // NONE: a person's word on this area
 async function noneWordOk(a, r, id) {
  const its = [a.id, a.task, AREA_TASK[a.id], a.branch, ...ls(a.branches), ...String(a.items).split(','), ...r.mrs.flatMap((x) => repoNames(x).map((n) => `${n}!${(/(\d+)\/?$/.exec(nu(x.url)) || [])[1]}`))]
- const out = String(((await runStep(`& ${ORCH} decide check -Id ${id} -Gate 'merge,scope,other' -Item '${its.filter(Boolean).map((s) => String(s).trim()).join(',').replace(/['"`$\r\n]/g, '')}' -MaxHours 720`, `none-word:${a.id}`, 'Review', { ok: 'when it prints WORD' })) || {}).output || '').trim()
+ const out = String(((await runStep(`python -X utf8 ${ORCH} decide check -Id ${id} -Gate 'merge,scope,other' -Item '${its.filter(Boolean).map((s) => String(s).trim()).join(',').replace(/['"`$\r\n]/g, '')}' -MaxHours 720`, `none-word:${a.id}`, 'Review', { ok: 'when it prints WORD' })) || {}).output || '').trim()
  if (!/^WORD /.test(out)) say(a, `localTest NONE, decisionId ${id} refused (${out.slice(0, 200)})`)
  return /^WORD /.test(out)
 }
 const mergeHeld = async (lt, a, r) => holdsMerge(lt, a, r) || (noneGated(lt, a, r) && !(await noneWordOk(a, r, lt.decisionId)))
 // a fix round's local loop; held: why the merge waits
 const fixLoop = async (a, b, r5, n) => { const rep = await releasing(a, 'Fix', () => localLoop(a, mergeReports(b, r5, n), 0, 'Fix')), l = ltOf(rep); return { rep, held: (await mergeHeld(l, a, rep)) && `local test ${l.status} after ${n.toLowerCase()}` } }
-const LEARN_NOW = LEARN === false ? '' : ` First record its notable events (failures, rounds, blockers, decisions) as signals: & ${ORCH} learn -Skill <skill> -Kind <kind> -Text "<what + fix>" -Ref ${RUN} -Source workflow.`
+const LEARN_NOW = LEARN === false ? '' : ` First record its notable events (failures, rounds, blockers, decisions) as signals: python -X utf8 ${ORCH} learn -Skill <skill> -Kind <kind> -Text "<what + fix>" -Ref ${RUN} -Source workflow.`
 const LOOPED = new Set(), loopFirst = (a, x) => (['doc', 'spike', 'repro'].includes(a.kind) || LOOPED.has(a.id) || ltOf(x).status === 'PASS' ? '' : 'LOOP FIRST: finish the open code, then the local test loop (step 5). ')
 const HANDOFFS = 8, spent = (a, x) => (say(a, 'handoffs used up'), halt(x))
 async function localLoop(a, r, retries, stage) {
@@ -500,7 +500,7 @@ const results = await pipeline(
     const done = []
     for (const f of fixes) {
      envFixes.push({ agent: a.id, ...f })
-     say(a, `item ${f.item} waits for ENV-FIX ${f.envFixId} (coordinator: bossy.ps1 decide answer)`)
+     say(a, `item ${f.item} waits for ENV-FIX ${f.envFixId} (coordinator: bossy.py decide answer)`)
      done.push({ ...f, ans: await waitAnswer(f.envFixId, `envfix:${a.id}`, WAIT_SLICES) })
     }
     const answered = done.filter((f) => f.ans && !/:\s*cannot\b/i.test(f.ans))
@@ -515,7 +515,7 @@ const results = await pipeline(
    for (const d of decs) {
     asked.add(d.decisionId)
     decisions.push({ agent: a.id, ...d })
-    say(a, `item ${d.item} waits for decision ${d.decisionId} (coordinator: bossy.ps1 decide answer)`)
+    say(a, `item ${d.item} waits for decision ${d.decisionId} (coordinator: bossy.py decide answer)`)
     const ans = await waitAnswer(d.decisionId, `decide:${a.id}`, WAIT_SLICES)
     if (!ans) { cur = defer(cur, [{ id: d.item, reason: `needs decision ${d.decisionId} (${WAIT_STOP.get(d.decisionId) || 'no answer within the wait'})` }]); continue }
     if (!(await gate('Decide'))) { cur = halt(cur); break }
@@ -599,8 +599,8 @@ const results = await pipeline(
   if (!x || x.error || !x.report || !x.report.mrs.length || (x.resumed && skips(a, 'tracker'))) return x
   const deferred = (x.report.deferred || []).filter((d) => !d.ownerDecided && d.kind !== 'people')
   const why = x.blocked || (x.budgetStopped ? 'run budget reached: continues in the next run' : '') || (deferred.length ? `deferred items: ${deferred.map((d) => d.id).join(', ')}` : x.stopped ? 'agent stopped' : '')
-  if (why) say(a, `tracker task registered with its promotion HELD (${why}): release with bossy.ps1 track add -Task <id> -HoldPromotion ''`)
-  const tr = await runStep((a.tasks ? a.tasks.map((t) => `-Task ${t}`) : ['-Discover']).map((t) => `& ${ORCH} track add ${t} -Mrs '${urls(x.report.mrs, ',')}'${why ? ` -HoldPromotion '${why.replace(/'/g, '').slice(0, 200)}'` : AREA_TASK[a.id] ? ` -HoldPromotion ''` : ''}${DV(a) ? ' -OnMerged closed' : ''}${AREA_TASK[a.id] ? ` -Area ${a.id}` : ''}`).join('; '), `track:${a.id}`, 'Fix', { ok: 'when it exits 0', whole: true })
+  if (why) say(a, `tracker task registered with its promotion HELD (${why}): release with bossy.py track add -Task <id> -HoldPromotion ''`)
+  const tr = await runStep((a.tasks ? a.tasks.map((t) => `-Task ${t}`) : ['-Discover']).map((t) => `python -X utf8 ${ORCH} track add ${t} -Mrs '${urls(x.report.mrs, ',')}'${why ? ` -HoldPromotion '${why.replace(/'/g, '').slice(0, 200)}'` : AREA_TASK[a.id] ? ` -HoldPromotion ''` : ''}${DV(a) ? ' -OnMerged closed' : ''}${AREA_TASK[a.id] ? ` -Area ${a.id}` : ''}`).join('; '), `track:${a.id}`, 'Fix', { ok: 'when it exits 0', whole: true })
   if (!tr || !tr.ok) say(a, `WARNING tracker task not registered (${tr ? tr.output : 'agent returned nothing'})`)
   return why ? { ...x, trackHeld: why } : x
  },
@@ -611,7 +611,7 @@ async function ciGate(a, r) {
  if (!r.mrs.some((m) => !m.merged)) return []
  const ci = await agent(ciPrompt(r, a), { label: `ci:${a.id}`, phase: 'Review', schema: CI_SCHEMA, agentType: 'steppy', model: MODELS.ci || MODELS.step, effort: 'low' })
  if (!ci) say(a, `WARNING CI gate: no answer; merge-when-green still waits for the pipelines`)
- return ls(ci && ci.findings)   // crafty.ps1 pipes -Findings: failed pipelines as blocking findings
+ return ls(ci && ci.findings)   // crafty.py pipes -Findings: failed pipelines as blocking findings
 }
 // soft findings -> MR Follow-ups
 async function followUps(a, r, soft) {
@@ -624,7 +624,7 @@ async function followUps(a, r, soft) {
 <<<JSON
 ${JSON.stringify(soft)}
 JSON>>>
-2. Run in PowerShell: python -X utf8 ${DT} followups ${file} ${urls(mrs, ' ')}
+2. Run in Bash: python -X utf8 ${DT} followups ${file} ${urls(mrs, ' ')}
 Return ok=true when it exits 0, output = its full output.`, { ...SO(`followups:${a.id}`, 'Fix'), agentType: 'devy' })
  if (!st || !st.ok) { say(a, `WARNING Follow-ups not written (${st ? st.output : 'the step returned nothing'}): add them by hand`); return soft.map((f) => ({ ...f, written: false })) }
  return soft
@@ -668,18 +668,18 @@ async function debateOrAsk(a, d, ph, plain) {
  const did = (s) => (((s && s.output) || '').match(/DECISION (\S+)/) || [])[1] || '', DOK = { ok: 'when it prints DECISION <id>' }
  const dm = stepOf('steps.buildy.debate', a, 'once')
  if (!plain && (d.owner || dm === 'always' || (dm === 'once' && !DEB.used++)) && await gate(ph)) {
-  const mod = await agent(`Kind debate: & ${ORCH} debate start -Run ${RUN} -Agent ${a.id} ${arg} -Why '${d.trigger}'${d.owner ? ' -Owner' : ''}, then moderate the file it prints
+  const mod = await agent(`Kind debate: python -X utf8 ${ORCH} debate start -Run ${RUN} -Agent ${a.id} ${arg} -Why '${d.trigger}'${d.owner ? ' -Owner' : ''}, then moderate the file it prints
 as your agent definition says (advocate models: ${DM.join(', ') || MODELS.debate}); output = that file.${PATHS}`, { label: `debate:${a.id}`, phase: ph, schema: OK_SCHEMA, agentType: 'rechy', ...pick('debate') })
-  const id = did(mod && mod.ok && await runStep(`& ${ORCH} debate ask -File '${mod.output}'`, `debate-ask:${a.id}`, ph, DOK))
+  const id = did(mod && mod.ok && await runStep(`python -X utf8 ${ORCH} debate ask -File '${mod.output}'`, `debate-ask:${a.id}`, ph, DOK))
   say(a, `debate (${d.trigger}) on ${d.item}: ${id ? `decision ${id}` : 'failed, plain ask'}`)
   if (id) return id
  }
- return did(await runStep(`& ${ORCH} decide ask -Run ${RUN} -Agent ${a.id} -Context "${cl(d.why || `${d.trigger || 'a review'} left 2 valid paths`, 200)}" ${arg}${d.recommend ? ` -Recommend ${d.recommend}` : ''}`, `decide:${a.id}`, ph, DOK))
+ return did(await runStep(`python -X utf8 ${ORCH} decide ask -Run ${RUN} -Agent ${a.id} -Context "${cl(d.why || `${d.trigger || 'a review'} left 2 valid paths`, 200)}" ${arg}${d.recommend ? ` -Recommend ${d.recommend}` : ''}`, `decide:${a.id}`, ph, DOK))
 }
 // producers open: consumers wait
 async function waitMerged(wait, label, tries = WAIT_SLICES) {
  for (let t = 0; t < tries && wait.length; t++) {
-  const w = await runStep(`& ${DEV} pipes -Mrs ${urls(wait, ',')} -MaxMinutes 9 -UntilMerged`, label, 'Fix', { ok: 'when it prints JSON', slow: true, whole: true })
+  const w = await runStep(`python -X utf8 ${DEV} pipes -Mrs ${urls(wait, ',')} -MaxMinutes 9 -UntilMerged`, label, 'Fix', { ok: 'when it prints JSON', slow: true, whole: true })
   let st
   try { st = JSON.parse((w && w.output) || '').mrs || [] } catch (e) { break }
   for (const s of st) if (s.status === 'merged') MERGED_SEEN.add(nu(s.mr))
@@ -704,9 +704,9 @@ async function ship(a, x) {
  const open = toShip(x.report), cons = open.filter(isConsumer)
  const pairs = cons.flatMap((c) => open.filter(isProducer).map((p) => `${c.url}>${p.url}`))
  if (pairs.length) {
-  const reg = await runStep(`& ${ORCH} track add -Task <task id: the MR title after the tracker tag, else the branch> -Mrs '${(cons[0] || open[0]).url}' -MergeAfter '${pairs.join(',')}'`,
+  const reg = await runStep(`python -X utf8 ${ORCH} track add -Task <task id: the MR title after the tracker tag, else the branch> -Mrs '${(cons[0] || open[0]).url}' -MergeAfter '${pairs.join(',')}'`,
    `order:${a.id}`, 'Fix', { ok: 'when its last line lists "merge-after:"' })
-  if (!reg || !reg.ok || !/merge-after:/.test(reg.output)) return { ...x, mergeOrderHeld: true, shipFindings: [BLOCK(open, `Merge order not registered (${reg ? reg.output : 'the step returned nothing'}): nothing merged.`, `bossy.ps1 track add -Task <id> -MergeAfter '${pairs.join(',')}', then devtools.py merge`)] }
+  if (!reg || !reg.ok || !/merge-after:/.test(reg.output)) return { ...x, mergeOrderHeld: true, shipFindings: [BLOCK(open, `Merge order not registered (${reg ? reg.output : 'the step returned nothing'}): nothing merged.`, `bossy.py track add -Task <id> -MergeAfter '${pairs.join(',')}', then devtools.py merge`)] }
  }
  const go = async () => { const s = await agent(shipPrompt(a, x.report), { label: `ship:${a.id}`, phase: 'Fix', schema: REPORT, agentType: 'devy', ...pick('ship'), effort: 'low' })
   if (s) await waitMerged(s.mrs.filter((m) => m.mergeState === 'SCHEDULED' && isSerial(m)), `merge-wait:${a.id}`, 7)
@@ -716,8 +716,8 @@ async function ship(a, x) {
  const state = new Map(r3.mrs.map((m) => [nu(m.url), m.mergeState || (m.merged ? 'MERGED' : 'OPEN')]))
  const mrs = uniqMr(x.report.mrs).map((m) => { const s = m.merged ? 'MERGED' : (state.get(nu(m.url)) || m.mergeState || 'OPEN'); return { ...m, mergeState: s, merged: s === 'MERGED' } })
  const conflicts = mrs.filter((m) => m.mergeState === 'CONFLICT').map((m) => BLOCK([m], `Merge conflict outside append-only files: ${r3.summary}`.slice(0, 1500), 'wt sync, resolve by hand, re-check, push --force-with-lease, devtools.py merge again.'))
- const NEXT = { 'WAIT': 'devtools.py merge again later (or bossy.ps1 track run once the producer merged)',
-  'PIPELINE_FAILED': 'reproduce the failing job through the gate (crafty.ps1 check), fix, push, merge again (a /buildy fix round)',
+ const NEXT = { 'WAIT': 'devtools.py merge again later (or bossy.py track run once the producer merged)',
+  'PIPELINE_FAILED': 'reproduce the failing job through the gate (crafty.py check), fix, push, merge again (a /buildy fix round)',
   'NOT_MERGED': 'read the MR state (approvals, draft, permissions), then devtools.py merge again or by hand', 'OPEN': 'devtools.py merge again' }
  for (const m of mrs.filter((m) => !isHeld(m) && m.mergeState in NEXT)) {
   conflicts.push({ mr: m.url, file: '-', severity: 'blocking', problem: `Not merged (${m.mergeState}): ${r3.summary}`.slice(0, 1500), fix: NEXT[m.mergeState] })
@@ -758,13 +758,13 @@ for (const g of outcome.testerGuides) if (g.docsExempt) log(`${g.agent}: ${g.gui
 phase('Deploy')
 const shipped = stepOf('steps.buildy.deployBatch', null, 'on') === 'off' ? (log('deploy batch: off (steps.buildy.deployBatch): a person names the MRs in deploy <env>'), []) : out.flatMap((x) => (x.report && x.resumed !== 'done' && !DV(x) ? x.report.mrs.filter((m) => m.merged || m.mergeState === 'SCHEDULED').map((m) => m.url) : []))
 const dp = shipped.length ? await runStep(`# record the merged MRs as pending only: this step deploys nothing and asks nobody
-if (Test-Path '${KIT}/skills/bossy/adapters/deploys.ps1') { & ${ORCH} deploy request -Mrs ${shipped.join(',')} -Run ${RUN} -Note "buildy ${RUN}" -Json -Quiet } else { 'NO-DEPLOYS' }`,
+if [ -f '${KIT}/skills/bossy/lib/deploys.py' ]; then python -X utf8 ${ORCH} deploy request -Mrs ${shipped.join(',')} -Run ${RUN} -Note "buildy ${RUN}" -Json -Quiet; else echo NO-DEPLOYS; fi`,
  'deploy-batch', 'Deploy', { whole: true }) : null
 if (dp && /NO-DEPLOYS/.test(dp.output || '')) log('deploy batch skipped: no deploys adapter in this kit (merged work waits for a person)')
 else if (shipped.length) {
  try { outcome.deployBatch = JSON.parse((dp && dp.output) || '[]') } catch (e) { outcome.deployBatch = { raw: dp ? dp.output : 'deploy-batch agent returned nothing' } }
  const ask = Array.isArray(outcome.deployBatch) && outcome.deployBatch.some((p) => p && p.trigger === 'ask')
- log(ask ? `DEPLOY ASK: ${shipped.length} MR(s) merged; the coordinator asks the owner once per env (bossy.ps1 deploy plan)`
+ log(ask ? `DEPLOY ASK: ${shipped.length} MR(s) merged; the coordinator asks the owner once per env (bossy.py deploy plan)`
   : `DEPLOY BATCH: ${shipped.length} MR(s) merged; they wait for a person's "deploy <env>" (nobody asks)`)
 }
 
@@ -773,10 +773,10 @@ phase('Learn')
 const retroDue = (o) => { log('RETRO DUE: run /tidy once no other workflow of this session runs'); return { ...o, retroDue: true } }
 const eventful = out.some((x) => x.error || x.blocked || x.fixed !== undefined || cnt(x.findings) || (x.report && x.report.deferred.length)) || outcome.openFindings.length > 0 || decisions.length > 0 || envFixes.length > 0
 if (LEARN === false || (LEARN === 'auto' && !eventful)) {
- await runStep(`& ${ORCH} cleanup -Quiet -WorktreeIdleHours 0`, 'cleanup', 'Learn')
+ await runStep(`python -X utf8 ${ORCH} cleanup -Quiet -WorktreeIdleHours 0`, 'cleanup', 'Learn')
  return retroDue(outcome)
 }
-const learned = await agent(`Kind retro (learn step): this /buildy run's signals (skills crafty | envy | other), as your agent definition says; cleanup: & ${ORCH} cleanup -WorktreeIdleHours 0 (say what it freed).${PATHS}
+const learned = await agent(`Kind retro (learn step): this /buildy run's signals (skills crafty | envy | other), as your agent definition says; cleanup: python -X utf8 ${ORCH} cleanup -WorktreeIdleHours 0 (say what it freed).${PATHS}
 Outcome (JSON):
 ${JSON.stringify(outcome).slice(0, 60000)}`, { label: 'learn', phase: 'Learn', schema: LEARN_SCHEMA, agentType: 'kitty', ...pick('learn'), effort: 'low' })
 if (learned) log(`learn: ${learned.signals} signal(s)`)

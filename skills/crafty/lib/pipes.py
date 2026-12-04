@@ -1,0 +1,130 @@
+"""crafty pipes: wait for MR / PR pipelines, print one JSON line (port of crafty.py Invoke-Pipes).
+No -Mrs: a wt worktree's open MRs of its branch, else the open MRs of tracked tasks (-Run: its wave); -Branch: a deploy branch's newest run.
+Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] [-Run <run>] [-Repo <r> -Branch <b> [-Sha <sha>]] [-Findings]
+Exit codes: 0 printed · 2 usage (no MR found).
+Sections: L16 state · L56 pipes
+"""
+import json, os, os.path as osp, re, sys, time
+
+from _kit import cli, config, host, jsonio, proc
+from _kit import params
+from crafty.lib.process_gates import wait_backoff
+
+BUSY = ('created', 'pending', 'running', 'waiting_for_resource', 'preparing', 'scheduled', 'no-pipeline', 'unknown')
+
+
+# ---- state: one MR (or branch:<repo>@<branch>) -> {mr, status[, job, error]}
+def pipe_failure(o, rq, pid):
+    """Get-PipeFailure: a failed pipeline's failed job and the last 8 error lines of its log."""
+    if o.get('status') == 'failed' and pid:
+        job = next((j for j in host.invoke('ci.jobs', {**rq, 'id': pid}) or [] if 'failed' in (str(j.get('status')), str(j.get('state')))), None)
+        if job:
+            o['job'] = job.get('name')
+            trace = [re.sub(r'^\S+Z \d+O ', '', re.sub(r'\x1b\[[0-9;]*m', '', x)) for x in str(host.invoke('ci.log', {**rq, 'id': job.get('id')}) or '').split('\n')]
+            o['error'] = '\n'.join([x for x in trace if re.search(r'(?i)error|fail|invalid|exception|\[ERROR\]', x)][-8:])
+    return o
+
+
+def pipe_state(url, sha='', until_merged=False, no_mr_ci=()):
+    """State: the host's word normalised; no head pipeline -> no-ci (no CI config) or no-pipeline (may start)."""
+    m = re.match(r'^branch:(.+)@([^@]+)$', str(url))
+    if m:
+        rq = {'repo': host.host_project(m[1], raw=True)}
+        runs = host.invoke('ci.runs', {**rq, 'ref': m[2], 'per_page': 10 if sha else 1}, no_memo=True) or []
+        bp = next((r for r in runs if r and (not sha or str(r.get('sha') or '').startswith(sha))), None)
+        if not bp:
+            return {'mr': url, 'status': 'no-pipeline'}
+        return pipe_failure({'mr': url, 'status': str(bp.get('state') or '')}, rq, bp.get('id'))
+    u = host.mr_url_parts(url)
+    if not u:
+        return {'mr': url, 'status': 'bad-url'}
+    if u['type'] == 'gitlab' and (h := re.match(r'^https?://([^/]+)/', str(url))):
+        os.environ['GITLAB_HOST'] = h[1]   # else glab asks gitlab.com
+    mr = host.invoke('mr.get', u, no_memo=True)
+    if not mr:
+        return {'mr': url, 'status': 'unknown'}
+    if mr.get('state') == 'merged' or (until_merged and mr.get('state') == 'closed'):
+        return {'mr': url, 'status': mr['state']}
+    p = mr.get('head_pipeline')
+    if not p:
+        no_ci = any(f"/{u['repo']}".lower().endswith(f'/{x}') for x in no_mr_ci) or \
+            host.invoke('ci.config', {'repo': u['repo'], 'ref': mr.get('target_branch'), 'type': u['type']}) is False
+        return {'mr': url, 'status': 'no-ci' if no_ci else 'no-pipeline'}
+    return pipe_failure({'mr': url, 'status': p.get('status')}, {'repo': u['repo'], 'type': u['type']}, p.get('id'))
+
+
+# ---- pipes: poll until none busy, the time is up or (-UntilMerged) one never merges
+def _git(*a):
+    return proc.git('', *a, timeout=30).out.strip()
+
+
+@cli.aliases(mrs=['Mr'])
+def pipes(*, mrs: list = None, max_minutes: int = None, until_merged: bool = False, run='', repo='', branch='', sha='', findings: bool = False):
+    """Invoke-Pipes (max_minutes None = 8, a -Branch wait deploy.pipelineWaitMinutes)."""
+    mrs = [x for x in (mrs or []) if x]
+    if branch:   # retro 1508: opsy waits on a deploy branch
+        if not repo:
+            cli.stop('pipes: -Branch needs -Repo <repo> (a deploy branch: its newest pipeline)')
+        mrs = [f'branch:{repo}@{branch}']
+    if max_minutes is None:
+        max_minutes = int(params.num('deploy.pipelineWaitMinutes')) if branch else 8
+    if not mrs:   # a wt worktree: its branch's open MRs; else the tracked tasks' (-Run: its)
+        top = _git('rev-parse', '--show-toplevel')
+        gd = _git('-C', top, 'rev-parse', '--absolute-git-dir') if top else ''
+        tf = osp.join(gd, 'claude-target') if gd else ''
+        target = (jsonio.read_text(tf) or '').splitlines()[0].strip() if tf and osp.isfile(tf) else ''
+        if not target:
+            refs = []
+            for t in ((jsonio.read_tracking() or {}).get('tasks') or {}).values():
+                if t.get('done') or (run and str(t.get('wave') or '') != run):
+                    continue
+                refs += [r for r in (t.get('mrs') or []) if re.match(r'^[\w./-]+!\d+$', str(r)) and r not in refs]
+            for r in refs:
+                rr, n = str(r).split('!', 1)
+                a = {'repo': host.host_project(rr, raw=True), 'n': n}
+                if str((host.invoke('mr.get', a) or {}).get('state') or '') == 'opened' and (url := host.invoke('mr.url', a)):
+                    mrs.append(url)
+            if not mrs:
+                cli.stop(f"pipes: missing -Mrs (not in a crafty.py wt worktree, no open MR in tracking{f' for run {run}' if run else ''}). "
+                         'Usage: pipes -Mrs <repo!iid>,... (or MR urls) [-Run <run>] [-MaxMinutes 8] [-UntilMerged]')
+            print(f"pipes: -Mrs {','.join(mrs)} (open tracked MRs{f' of run {run}' if run else ''})", file=sys.stderr)
+        else:
+            wb = _git('-C', top, 'branch', '--show-current')
+            if not wb:
+                cli.stop('pipes: the worktree has a detached HEAD: pass -Mrs <repo!iid>,...')
+            mrs = [m.get('web_url') for m in host.merged_mrs(top, wb, target, 'opened') or [] if m.get('source_branch') == wb and m.get('web_url')]
+            if not mrs:
+                cli.stop(f'pipes: no open MR for {wb} -> {target} (open it, or pass -Mrs <repo!iid>,...)')
+            print(f"pipes: -Mrs {','.join(mrs)} (open MRs of {wb})", file=sys.stderr)
+    lst = []
+    for x in [y for m in mrs for y in re.split(r'\s*,\s*', str(m)) if y]:   # repo!iid -> its url (retro 2026-11-20)
+        m = re.match(r'^([\w./-]+)!(\d+)$', x)
+        lst.append((host.invoke('mr.url', {'repo': host.host_project(m[1], raw=True), 'n': m[2]}) or x) if m else x)
+    no_mr_ci = [str(n).lower() for r in (config.value('repos', []) or []) if isinstance(r, dict) and (r.get('ci') or {}).get('mrPipelines') is False
+                for n in [r.get('name')] + list(r.get('aliases') or []) if n]
+    end = time.time() + max_minutes * 60
+    bk, pz = {}, ''
+    states = [pipe_state(u, sha, until_merged, no_mr_ci) for u in lst]
+    while True:
+        busy = [s for s in states if s['status'] in BUSY or (until_merged and s['status'] not in ('merged', 'failed', 'canceled', 'closed', 'bad-url'))]
+        pq = ' '.join(f"{re.sub('^branch:', '', s['mr'])} {s['status']}" for s in states)
+        if pq != pz:
+            print(f"pipes {time.strftime('%H:%M:%S')} {pq}", file=sys.stderr)
+            pz = pq
+        if not busy or time.time() > end or (until_merged and any(s['status'] in ('failed', 'canceled', 'closed', 'bad-url') for s in states)):
+            break   # one will never merge: stop now
+        wait_backoff(bk, ' '.join(str(s['status']) for s in states), 30, end)
+        states = [pipe_state(s['mr'], sha, until_merged, no_mr_ci) if s['status'] not in ('merged', 'closed', 'bad-url') else s for s in states]
+    if busy:
+        print(f"pipes: still {' '.join(str(s['status']) for s in busy)} after {max_minutes} min: run it again", file=sys.stderr)
+    if findings:   # the workflow's fix round reads these as they are
+        fs = []
+        for s in [s for s in states if s['status'] == 'failed']:
+            jn = s.get('job') or '?'
+            fs.append({'mr': s['mr'], 'file': f'CI job {jn}', 'severity': 'blocking',
+                       'problem': f"The MR pipeline failed in job {jn}:\n{s.get('error') or '(no error text captured)'}",
+                       'fix': 'Reproduce the failing job locally through the gate (crafty.py check), fix the cause, push, green pipeline.'})
+        print(json.dumps({'done': not busy, 'findings': fs}, separators=(',', ':'), ensure_ascii=False))
+        return 0
+    print(json.dumps({'done': not busy, 'mrs': states}, separators=(',', ':'), ensure_ascii=False))
+    return 0

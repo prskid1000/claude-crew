@@ -1,12 +1,12 @@
 #!/bin/sh
-# Kit pre-commit gate (enabled by bossy.ps1 setup): impact gate (a kit/* branch: every staged file in a kitbag.py flow --impact receipt), lint.
+# Kit pre-commit gate (enabled by bossy.py setup): impact gate (a kit/* branch: every staged file in a kitbag.py flow --impact receipt), lint.
 # Agents' Character blocks and tools lines (kitbag.py tools --write) are regenerated when a staged agent or the manifest changes
 # them. No tests: the agent runs them first.
 # Pre-commit blocks only on kitbag.py lint problems (unreached files, budgets: trim first,
-# then kitbag.py budget raise, file cap, conventions). Logic: skills/bossy/bossy.ps1 precommit. Exit 1 = blocked.
+# then kitbag.py budget raise, file cap, conventions). Logic: skills/bossy/bossy.py precommit. Exit 1 = blocked.
 root="$(git rev-parse --show-toplevel)"
-if command -v pwsh >/dev/null 2>&1; then
-  exec pwsh -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$root/skills/bossy/bossy.ps1" precommit
+if command -v python >/dev/null 2>&1; then
+  exec python -X utf8 "$root/skills/bossy/bossy.py" precommit
 fi
-echo "pre-commit: pwsh 7 is not installed, so the kit's graph / lint checks cannot run. Install pwsh, then commit again." >&2
+echo "pre-commit: Python 3 is not installed, so the kit's graph / lint checks cannot run. Install Python 3, then commit again." >&2
 exit 1

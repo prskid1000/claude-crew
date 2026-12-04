@@ -1,20 +1,26 @@
 """tick.py: the OS timer's one command (owner 2026-12-03, kit-tick): no Claude Code process and no live run -> the dashboard
-server stops and the tick exits in about a second without loading bossy; else the server is started when its port is dead and
-`bossy.ps1 heartbeat tick` runs unchanged (paused skip, step-aside, supervise -AutoFix -Brief).
+server stops and the tick exits in about a second; else the server is started when its port is dead and the sweep runs in this
+process (bossy.lib.supervise.tick_sweep: paused skip, step-aside, the essential tier every tick, the heavy tier every
+supervise.fullSweepMinutes; due ACT lines -> the wake file). No child process.
 
-  python -X utf8 skills/bossy/tick.py           # the scheduled task (bossy.ps1 heartbeat install points at it)
-  python -X utf8 skills/bossy/tick.py --plan    # what this tick would do (JSON), nothing run
+  python -X utf8 skills/bossy/tick.py                     # the scheduled task (bossy heartbeat install points at it)
+  python -X utf8 skills/bossy/tick.py --plan              # what this tick would do (JSON), nothing run
+  python -X utf8 skills/bossy/tick.py --wait [--since N] [--max-seconds S]   # the session's waiter: exits with the due ACT lines
 
-Inputs: idle.beatMinutes, board.rowHours, supervise.osTimerLimitMinutes; KIT_TICK_CLAUDE=0|1 (tests: the process check's answer).
-Outputs: the heartbeat tick's line; idle: <state>/programs/os-timer.json lastTick + result.
-Exit codes: 0 ok · 1 the heartbeat tick failed or timed out · 2 usage error.
-Sections: L20 state · L43 live · L111 tick
+Inputs: idle.beatMinutes, board.rowHours, supervise.fullSweepMinutes; KIT_TICK_CLAUDE=0|1 (tests: the process check's answer).
+Outputs: the sweep's last line; idle: <state>/programs/os-timer.json lastTick + result; --wait: the ACT lines + 'WAKE seq <n>: ...'.
+Exit codes: 0 ok · 1 the sweep failed · 2 usage error.
+Sections: L26 state · L52 live · L130 tick
 """
-import datetime, json, os, shutil, subprocess, sys, time
+import datetime, json, os, subprocess, sys, time
 import os.path as osp
 
-sys.path.insert(0, osp.dirname(osp.abspath(__file__)))
-import kitbag as kb   # paths, params, the serve plugin; bossy.ps1 loads only when the kit is live
+HERE = osp.dirname(osp.abspath(__file__))
+sys.path[:] = [p for p in sys.path if osp.normcase(osp.abspath(p or '.')) != osp.normcase(HERE)]   # bossy/ first would make 'bossy' its bossy.py
+sys.path.insert(0, osp.dirname(HERE))   # skills/: _kit + bossy.lib (the in-process sweep)
+import bossy.lib   # noqa: E402  the namespace package, bound before kitbag's folder joins the path
+sys.path.append(HERE)
+import kitbag as kb   # noqa: E402  paths, params, the serve plugin
 
 
 # ---- state: small JSON files
@@ -37,18 +43,26 @@ def ts(s):
 
 
 def param(key):
-    return float(kb.kit_param(key) or 0)
+    try:
+        return float(kb.kit_param(key) or 0)
+    except (KeyError, ValueError, TypeError):   # a key not in params.registry.json yet: the caller's default
+        return 0.0
 
 
 # ---- live: a Claude Code process, a live session row, board agent, open run or running deploy watch
-def pid_alive(pid):
+def pid_alive(pid, start=None):
+    """The pid runs and, given its stored start (holderStart), started within 2 s of it: a reused PID is not the holder."""
     try:
         pid = int(pid)
     except (TypeError, ValueError):
         return False
     try:
         import psutil
-        return psutil.pid_exists(pid)
+        try:
+            p = psutil.Process(pid)
+            return not start or abs(p.create_time() - ts(start)) < 2
+        except psutil.Error:
+            return False
     except ImportError:
         pass
     if os.name == 'nt':
@@ -65,6 +79,11 @@ def pid_alive(pid):
         return True
     except OSError:
         return False
+
+
+def holder_alive(r):
+    """A board row's process: holderPid + holderStart, else pid + pidStart (rows from before holders)."""
+    return pid_alive(r['holderPid'], r.get('holderStart')) if r.get('holderPid') else pid_alive(r.get('pid'), r.get('pidStart'))
 
 
 def claude_running():
@@ -93,10 +112,10 @@ def live_reason(now):
     """Why the kit is live ('' = idle): the process check, then session rows, the board, open runs and deploy watches."""
     if claude_running():
         return 'Claude Code running'
-    if any(pid_alive(r.get('holderPid')) for r in json_rows('live-sessions')):
+    if any(pid_alive(r.get('holderPid'), r.get('holderStart')) for r in json_rows('live-sessions')):
         return 'a live session'   # a Claude Code under another process name (node)
     bm, rh = 60 * param('idle.beatMinutes'), 3600 * param('board.rowHours')
-    if any(r.get('paused') or (r.get('status') not in ('left', 'crashed') and (pid_alive(r.get('holderPid') or r.get('pid')) or now - ts(r.get('beat')) < bm)) for r in json_rows('board')):
+    if any(r.get('paused') or (r.get('status') not in ('left', 'crashed') and (holder_alive(r) or now - ts(r.get('beat')) < bm)) for r in json_rows('board')):
         return 'a live board agent'
     if any(not r.get('completed') and (r.get('paused') or now - ts(r.get('at')) < rh) for r in json_rows('launches')):
         return 'an open run'
@@ -109,9 +128,24 @@ def live_reason(now):
 
 
 # ---- tick: the scheduled task's run
+def tiers_due(now):
+    from bossy.lib import supervise_tick as tk
+    st = read_json(kb.kit_path('supervise-state'), {}) or {}
+    return list(tk.due_tiers(st, now, param('supervise.fullSweepMinutes') or 20))
+
+
 def plan(now):
     why = live_reason(now)
-    return {'live': bool(why), 'why': why or 'no Claude Code, no live run', 'calls': [['heartbeat', 'tick']] if why else []}
+    return {'live': bool(why), 'why': why or 'no Claude Code, no live run', 'calls': [['sweep', *tiers_due(now)]] if why else []}
+
+
+def write_result(result):
+    sf = osp.join(kb.kit_path('programs', create=True), 'os-timer.json')
+    st = read_json(sf, {}) or {}
+    st.update(lastTick=kb.kit_stamp(), result=result)
+    with open(sf + '.tmp', 'w', encoding='utf-8') as fh:
+        json.dump(st, fh, indent=1)
+    os.replace(sf + '.tmp', sf)
 
 
 def tick():
@@ -119,25 +153,21 @@ def tick():
     try:
         p = plan(now)
     except Exception as e:   # a failed check never stops the kit
-        p = {'live': True, 'why': f'check failed: {e}', 'calls': [['heartbeat', 'tick']]}
+        p = {'live': True, 'why': f'check failed: {e}', 'calls': [['sweep']]}
     if not p['live']:
         stopped = serve.stop()   # nobody to show it to (owner 2026-12-03)
-        sf = osp.join(kb.kit_path('programs', create=True), 'os-timer.json')
-        st = read_json(sf, {}) or {}
-        st.update(lastTick=kb.kit_stamp(), result=f"idle: {p['why']}{'; dashboard server stopped' if stopped else ''}")
-        with open(sf + '.tmp', 'w', encoding='utf-8') as fh:
-            json.dump(st, fh, indent=1)
-        os.replace(sf + '.tmp', sf)
-        return st['result'], 0
+        res = f"idle: {p['why']}{'; dashboard server stopped' if stopped else ''}"
+        write_result(res)
+        return res, 0
     if not serve.server_url():
         serve.start(wait=False)
-    sec = max(60, int(60 * (param('supervise.osTimerLimitMinutes') or 10) - 10))   # inside the task's limit; the tick's own child ends at limit - 30 s
-    cmd = [shutil.which('pwsh') or 'pwsh', '-NoProfile', '-NonInteractive', '-File', osp.join(kb.KIT_DIR, 'skills', 'bossy', 'bossy.ps1'), 'heartbeat', 'tick']
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=sec, creationflags=0x08000000 if os.name == 'nt' else 0)
-    except subprocess.TimeoutExpired:
-        return f'timed out after {sec} s: bossy.ps1 heartbeat tick', 1
-    return ([x for x in r.stdout.splitlines() if x.strip()] or [f'exit {r.returncode}'])[-1], 1 if r.returncode else 0
+    try:   # in-process (owner 2026-12-04): one python start per tick, both tiers in it when both are due
+        from bossy.lib import supervise
+        res, code = supervise.tick_sweep(now)
+    except Exception as e:
+        res, code = f'exit 1: sweep failed: {type(e).__name__}: {e}', 1
+    write_result(res)
+    return res, code
 
 
 # ---- main
@@ -145,6 +175,13 @@ def main(argv):
     if argv == ['--plan']:
         print(json.dumps(plan(time.time())))
         return 0
+    if argv[:1] == ['--wait']:
+        opts = dict(zip(argv[1::2], argv[2::2]))
+        if len(argv) % 2 == 0 or set(opts) - {'--since', '--max-seconds'}:
+            print(__doc__.split('\n\n')[1], file=sys.stderr)
+            return 2
+        from bossy.lib import supervise_tick as tk
+        return tk.wait(since=opts.get('--since'), max_seconds=float(opts.get('--max-seconds') or 12 * 3600))
     if argv:
         print(__doc__.split('\n\n')[1], file=sys.stderr)
         return 2

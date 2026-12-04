@@ -1,0 +1,456 @@
+"""Status rows: one per agent and workflow run, from files only; no LLM, no network: bossy status /
+supervise / board. Transcript adapters: vendors/transcript_claude.py, vendors/transcript_none.py (adapters.load imports them;
+transcript_tail here is their reader). Times are naive local datetimes.
+Workflow folders are path strings. Each def names its old function.
+Sections: L17 times · L63 workflows · L182 files · L252 transcripts · L355 cells
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
+import datetime, fnmatch, glob, json, os, re, time
+import os.path as osp
+
+from . import adapters
+from .markdown import s_
+
+_JSON_MEMO = None   # $script:KitJsonMemo: on during one sweep (sweep_memo)
+_LIVE = {}          # Get-KitLiveCached: 15 s per key
+
+
+# ---- times: datetime reads
+def _dt(v):
+    """[datetime]$v as a naive local datetime; None when empty or unreadable."""
+    if v is None or v == '':
+        return None
+    if isinstance(v, datetime.datetime):
+        return v.astimezone().replace(tzinfo=None) if v.tzinfo else v
+    if isinstance(v, (int, float)):
+        return datetime.datetime.fromtimestamp(v)
+    try:
+        t = datetime.datetime.fromisoformat(str(v).strip().replace('Z', '+00:00'))
+    except ValueError:
+        return None
+    return t.astimezone().replace(tzinfo=None) if t.tzinfo else t
+
+
+def _now(now=None):
+    return _dt(now) or datetime.datetime.now()
+
+
+def _ctime(p):
+    try:
+        return datetime.datetime.fromtimestamp(os.stat(p).st_birthtime if hasattr(os.stat_result, 'st_birthtime') else osp.getctime(p))
+    except OSError:
+        return None
+
+
+def _mtime(p):
+    try:
+        return datetime.datetime.fromtimestamp(osp.getmtime(p))
+    except OSError:
+        return None
+
+
+def _live_cached(k, fn):
+    c = _LIVE.get(k)
+    if not c or time.time() - c[0] > 15:
+        c = _LIVE[k] = (time.time(), fn())
+    return c[1]
+
+
+def _stuck_min():
+    from .params import param
+    return float(param('supervise.stuckMinutes'))
+
+
+# ---- workflows: runs under <Claude project dir>/<session>/subagents/workflows/<run>
+def workflow_dirs(session=''):
+    """Get-KitWorkflowDirs: workflow run folders (paths) of every session, or of one."""
+    r = adapters.invoke('transcript', 'claude', 'root') or {}
+    out = []
+    for root in [r.get('dir')] if r.get('dir') else []:
+        for s in sorted(os.listdir(root), key=str.lower) if osp.isdir(root) else []:
+            if osp.isdir(osp.join(root, s)) and (not session or s.lower() == session.lower()):
+                w = osp.join(root, s, 'subagents', 'workflows')
+                out += [osp.join(w, x) for x in (sorted(os.listdir(w), key=str.lower) if osp.isdir(w) else []) if osp.isdir(osp.join(w, x))]
+    return out
+
+
+def workflow_records(d, events=None, launches=None):
+    """Get-KitWorkflowRecords: launch records by run id or wfDir, plus the record-args step's "RECORDED <leaf> <run> (fnv <h>)"
+    within 30 min of the folder's creation."""
+    name, launches = osp.basename(str(d)).lower(), launches or []
+    out = [l for l in launches if s_(l.get('runId')).lower() == name or (l.get('wfDir') and osp.basename(str(l['wfDir'])).lower() == name)]
+    m = next((x for x in (re.search(r'RECORDED (\S+) (\S+) \(fnv (\w+)\)', s_((e.get('result') or {}).get('output')))
+                          for e in events or [] if e.get('type') == 'result') if x), None)
+    if m:
+        c = _ctime(d)
+        for l in launches:
+            at = _dt(l.get('at'))
+            if (s_(l.get('fnv')).lower() == m.group(3).lower() and s_(l.get('run')).lower() == m.group(2).lower()
+                    and osp.basename(s_(l.get('script'))).lower() == m.group(1).lower() and at and c and abs((at - c).total_seconds()) / 60 <= 30):
+                out.append(l)
+                break
+    return out
+
+
+def _run_live(d, records):
+    """Test-KitRunLive (bossy lib/supervise_resources.py): a holder lives or the folder was written within stuckMinutes."""
+    from .leases import holder_alive
+    if any(r and holder_alive(r) is True for r in records or []):
+        return True
+    q = time.time() - 60 * _stuck_min()
+    return bool(d) and any(osp.getmtime(f) > q for f in glob.glob(osp.join(glob.escape(str(d)), '*.jsonl')))
+
+
+def workflow_stop(d, records=None):
+    """Get-KitWorkflowStop: no end marker: 'completed', 'session gone' (quiet and every holder gone) or None."""
+    from .leases import holder_alive
+    records = records or []
+    if any(r.get('completed') for r in records):
+        return 'completed'
+    if _run_live(d, records):
+        return None
+    h = [r for r in records if r.get('holderPid')]
+    if h:
+        return None if any(holder_alive(r) is not False for r in h) else 'session gone'
+    cs, c = claude_starts(), _ctime(d)
+    if not records and cs and c and not any(x <= c for x in cs):
+        return 'session gone'   # no Claude process found: unknown
+    return None
+
+
+def workflow_last_write(d):
+    """Get-KitWorkflowLastWrite: the folder's newest *.jsonl write, else its creation time."""
+    ts = [_mtime(f) for f in glob.glob(osp.join(glob.escape(str(d)), '*.jsonl')) if osp.isfile(f)]
+    ts = [t for t in ts if t]
+    return max(ts) if ts else _ctime(d)
+
+
+def recent_workflow_dirs(session='', hours=48, max_=12):
+    """Get-KitRecentWorkflowDirs: folders written within hours, newest write last (paths)."""
+    cut = datetime.datetime.now() - datetime.timedelta(hours=hours)
+    got = []
+    for d in workflow_dirs(session):
+        if (_mtime(d) or cut) > cut - datetime.timedelta(days=7):
+            lw = workflow_last_write(d)
+            if lw and lw > cut:
+                got.append((lw, d))
+    return [d for _, d in sorted(got, key=lambda x: x[0])][-max_:] if max_ > 0 else []
+
+
+def _open_steps(events):
+    ev = events or []
+    return journal_running([e for e in ev if e.get('type') == 'started'], [e.get('agentId') for e in ev if e.get('type') == 'result'])
+
+
+def run_state(d, records=None, events=None, now=None):
+    """Get-KitRunState: ended | paused | stopped | running | stuck | stale."""
+    ev, records, now = events or [], records or [], _now(now)
+    if any(e.get('type') in ('finished', 'completed', 'done') for e in ev) or any(r.get('completed') for r in records):
+        return 'ended'
+    if any(r.get('paused') for r in records):
+        return 'paused'
+    if workflow_stop(d, records):
+        return 'stopped'
+    lw = workflow_last_write(d)
+    q, sm = ((now - lw).total_seconds() / 60 if lw else float('inf')), _stuck_min()
+    op = len(_open_steps(ev))
+    st = [e for e in ev if e.get('type') == 'started']
+    if not op and ev and ev[-1].get('type') == 'result' and st and s_(st[-1].get('phase')).lower() == 'learn':
+        return 'ended'   # the harness writes no end event: Learn is the last phase
+    return 'running' if q < sm else 'stuck' if op and q < 3 * sm else 'stale'
+
+
+def run_closeable(d, records=None, events=None, now=None):
+    """Test-KitRunCloseable: a stale run with no open step and no live session, or quiet 6x stuckMinutes."""
+    from .leases import holder_alive
+    now = _now(now)
+    if run_state(d, records, events, now) != 'stale' or _open_steps(events):
+        return False
+    lw = workflow_last_write(d)
+    return not any(r and holder_alive(r) is True for r in records or []) or (lw is not None and (now - lw).total_seconds() / 60 >= 6 * _stuck_min())
+
+
+def claude_starts():
+    """Get-KitClaudeStarts: start times of claude* processes."""
+    import psutil
+    out = []
+    for p in psutil.process_iter(['name', 'create_time']):
+        if re.match(r'^claude', re.sub(r'\.exe$', '', p.info.get('name') or '', flags=re.I), re.I) and p.info.get('create_time'):
+            out.append(datetime.datetime.fromtimestamp(p.info['create_time']))
+    return out
+
+
+# ---- files: JSON folders, sweep memo, journals
+def read_json_files(d, filter_='*.json', max_age_hours=0):
+    """Read-KitJsonFiles: each file's JSON (a broken one skipped) with 'file' = its path; max_age_hours: written within it.
+    During a sweep (sweep_memo) a file is parsed again only when its time or size changed; callers get copies."""
+    if not d or not osp.isdir(d):
+        return []
+    mk = f"{d}|{filter_}{f'|{max_age_hours}' if max_age_hours else ''}"
+    was = _JSON_MEMO.get(mk) if _JSON_MEMO is not None else None
+    now = {} if _JSON_MEMO is not None else None
+    old = time.time() - max_age_hours * 3600 if max_age_hours else None
+    out = []
+    for n in sorted(os.listdir(d), key=str.lower):
+        f = osp.join(d, n)
+        if not fnmatch.fnmatch(n.lower(), filter_.lower()) or not osp.isfile(f):
+            continue
+        st = os.stat(f)
+        if old is not None and st.st_mtime <= old:
+            continue
+        m = was.get(f) if was else None
+        if not (m and m['t'] == st.st_mtime_ns and m['n'] == st.st_size):
+            try:
+                with open(f, encoding='utf-8-sig', errors='replace') as fh:
+                    o = json.loads(fh.read().strip() or 'null')
+            except (OSError, ValueError):
+                continue
+            if not o and not isinstance(o, dict):
+                continue
+            if isinstance(o, dict):
+                o['file'] = f
+            m = {'t': st.st_mtime_ns, 'n': st.st_size, 'o': o}
+        if now is not None:
+            now[f] = m
+            out.append(dict(m['o']) if isinstance(m['o'], dict) else list(m['o']) if isinstance(m['o'], list) else m['o'])
+        else:
+            out.append(m['o'])
+    if _JSON_MEMO is not None:
+        _JSON_MEMO[mk] = now   # only this listing's files: deleted ones drop out
+    return out
+
+
+def sweep_memo():
+    """Start-KitSweepMemo: one supervise sweep reuses parsed JSON files and one process snapshot (os_.PROC_MEMO)."""
+    global _JSON_MEMO
+    from . import os_
+    _JSON_MEMO = {}
+    os_.PROC_MEMO = {}
+
+
+def journal_running(started, done_ids):
+    """Get-JournalRunning: started steps with no result and no later start of the same item or label."""
+    done = {s_(x).lower() for x in done_ids or []}
+
+    def item(label):
+        return s_(label).split(':', 1)[-1].split('@')[0].lower()
+    last_done, last_start = {}, {}
+    for i, s in enumerate(started or []):
+        if s_(s.get('agentId')).lower() in done:
+            last_done[item(s.get('label'))] = i
+        last_start[s_(s.get('label')).lower()] = i
+    return [s for i, s in enumerate(started or []) if s_(s.get('agentId')).lower() not in done and not (last_done.get(item(s.get('label')), -1) > i)
+            and last_start.get(s_(s.get('label')).lower()) == i]
+
+
+def label_names(l):
+    """LabelNames: a workflow label -> the board names its agent may use (X1, X1-review, review-X1)."""
+    p = s_(l).split(':')
+    n = p[-1].split('@')[0]
+    return [n] + ([f'{n}-{p[0]}', f'{p[0]}-{n}'] if len(p) > 1 else [])
+
+
+# ---- transcripts: tails, liveness (adapters: vendors/transcript_*.py)
+def transcript_tail(file, want, each=None):
+    """Read-KitTranscriptTail: the last 512 KB, newest line first; each(o, s) returns True when done -> s (None: no file)."""
+    if not file or not osp.isfile(file):
+        return None
+    fp = osp.abspath(file)
+    size = osp.getsize(fp)
+    with open(fp, 'rb') as fh:
+        n = min(size, 512 * 1024)
+        fh.seek(size - n)
+        raw = fh.read(n).decode('utf-8', errors='replace')
+    s = {'file': fp, 'at': _mtime(fp), 'tool': '', 'what': '', 'say': '', 'ended': None, 'killed': False, 'version': '', 'outs': [], 'raw': raw}
+    lines = re.split(r'\r?\n', raw)[1 if n < size else 0:]   # the first line of a cut tail is partial
+    for line in reversed(lines):
+        if not re.search(want, line, re.I):
+            continue
+        try:
+            o = json.loads(line)
+        except ValueError:
+            o = None
+        if o and each and each(o, s):
+            break
+    return s
+
+
+def session_start_text(text, hook=None, context=''):
+    """Format-KitSessionStart: SessionStart hook JSON (additionalContext; systemMessage = text); context first; None when empty."""
+    al = '\n\n'.join(x for x in (context, text) if x)
+    if not al:
+        return None
+    o = {'hookSpecificOutput': {'hookEventName': 'SessionStart', 'additionalContext': al}}
+    if text:
+        o['systemMessage'] = text
+    return json.dumps(o, ensure_ascii=False, separators=(',', ':'))
+
+
+def transcript_kind(tool):
+    """Get-KitTranscriptKind: '' -> claude; a registered transcript adapter; else none."""
+    return 'claude' if not tool else tool if adapters.load('transcript', tool) else 'none'
+
+
+def _tail_cached(kind, file):
+    try:
+        from crafty.lib.supervise_report import tail_cached
+        return tail_cached(kind, file)
+    except (ImportError, AttributeError):
+        return adapters.invoke('transcript', kind, 'last', {'file': file}) if file else None
+
+
+def last_activity(tx, entry=None, tool=''):
+    """Get-KitLastActivity: the newest board beat or transcript (+ task output) write; None when neither."""
+    t = None
+    if tx and osp.isfile(tx):
+        fp = osp.abspath(tx)
+        t = _live_cached(f'tx:{fp}', lambda: _tail_cached(transcript_kind(tool), tx))
+    ts = [d for d in (_dt(x) for x in ((t or {}).get('at'), (entry or {}).get('beat'))) if d is not None]
+    return max(ts) if ts else None
+
+
+def set_status_state(r, now=None, stuck_min=0):
+    """Set-KitStatusState: STOPPED · FINISHED · WAITING · ACTIVE (progress within stuck_min) · STUCK; sets state, since, next -> r."""
+    now, last = _now(now), _dt(r.get('last'))
+    s = ('STOPPED' if r.get('stopped') else 'FINISHED' if r.get('done') else 'WAITING' if r.get('wait')
+         else 'ACTIVE' if last and (now - last).total_seconds() / 60 < stuck_min else 'STUCK')
+    rc = 'bossy.py recover' + (f" -Run {r['run']}" if r.get('run') else '')
+    r['state'] = s
+    r['since'] = {'ACTIVE': r.get('started'), 'WAITING': r.get('waitAt'), 'STUCK': r.get('last')}.get(s, r.get('ended'))
+    r['next'] = {'WAITING': r.get('waitNext'), 'STUCK': f'read its transcript tail; resume it or {rc}', 'STOPPED': rc}.get(s, r.get('next'))
+    return r
+
+
+def live_transcripts(now=None, minutes=0, kind='claude'):
+    """Get-KitLiveTranscripts: agent transcript files written within minutes; the session-folder walk is cached 60 s."""
+    from .jsonio import read_json, write_atomic
+    from .paths import kit_path, kit_stamp
+    now = _now(now)
+    r = adapters.invoke('transcript', 'claude' if kind == '*' else kind, 'root')
+    if not r or not r.get('dir') or not osp.exists(r['dir']):
+        return []
+    cf = kit_path('transcript-dirs', create=True)
+    c = read_json(cf, {}) or {}
+    c = c if isinstance(c, dict) else {}
+    hit = c.get(r['dir'])
+    at = _dt(hit.get('at')) if isinstance(hit, dict) else None
+    if at and (datetime.datetime.now() - at).total_seconds() < 60:
+        dirs = list(hit.get('dirs') or [])
+    else:
+        dirs = [p for p in glob.glob(osp.join(glob.escape(r['dir']), r.get('sub') or osp.join('*', 'subagents'))) if osp.isdir(p)]
+        c[r['dir']] = {'at': kit_stamp(), 'dirs': dirs}
+        try:
+            write_atomic(cf, json.dumps(c, ensure_ascii=False, separators=(',', ':')))
+        except OSError:
+            pass
+    cut = (now - datetime.timedelta(minutes=minutes)).timestamp()
+    out = []
+    for sd in dirs:
+        for n in sorted(os.listdir(sd), key=str.lower) if osp.isdir(sd) else []:
+            f = osp.join(sd, n)
+            if fnmatch.fnmatch(n.lower(), r.get('filter', '*').lower()) and osp.isfile(f) and osp.getmtime(f) > cut:
+                out.append(f)
+    return out
+
+
+# ---- cells: the status table (Claude Code wraps cells only at spaces and draws cards when a word does not fit)
+def _to16(s):
+    """Astral chars as surrogate pairs: lengths and cuts count UTF-16 units like .NET strings."""
+    return ''.join(c if ord(c) < 0x10000 else chr(0xD800 + ((ord(c) - 0x10000) >> 10)) + chr(0xDC00 + ((ord(c) - 0x10000) & 0x3FF)) for c in s)
+
+
+def _from16(s):
+    return s.encode('utf-16-le', 'surrogatepass').decode('utf-16-le', 'replace')
+
+
+def _hi(ch):
+    return '\ud800' <= ch <= '\udbff'
+
+
+def cell(text, max_=12, exact=False):
+    """Format-KitCell: words over max_ chars split at - _ . : , ; / \\ = or camelCase, then hard; pipes escaped."""
+    t = re.sub(r'[\r\n]+', ' ', s_(text))
+    if not exact:
+        t = re.sub(r'\b20\d\d-\d\d-\d\d-(?=\S)', '', re.sub(r'\bwf_([0-9a-f]{8})[0-9a-f-]*', r'\1', t, flags=re.I))
+    t = _to16(re.sub(r'(\\*)\|', lambda m: m.group(1) * 2 + '\\|', t))   # escaped before the split; never split inside \|
+    out = []
+    for w in [x for x in re.split(r'\s+', t) if x]:
+        if len(w) <= max_ or re.match(r'^-[A-Za-z]+$', w):   # a split -Parameter is a broken command
+            out.append(w)
+            continue
+        cur = ''
+        for p in re.split(r'(?<=[-_.:,;/\\=])(?!\\*\|)(?=.)|(?<=[a-z])(?=[A-Z])', w):
+            if cur and len(cur + p) > max_:
+                out.append(cur)
+                cur = ''
+            cur += p
+            while len(cur) > max_:
+                c = max_
+                while c > 1 and cur[c - 1] == '\\' and re.match(r'^\\*\|', cur[c:]):
+                    c -= 1
+                if c > 1 and _hi(cur[c - 1]):
+                    c -= 1   # never half an emoji
+                out.append(cur[:c])
+                cur = cur[c:]
+        if cur:
+            out.append(cur)
+    return _from16(' '.join(out))
+
+
+def limit_words(text, max_, tail='…'):
+    """Limit-KitWords: at most max_ words; cut: the first max_-1 words + tail."""
+    ws = [w for w in re.split(r'\s+', s_(text)) if w]
+    return ' '.join(ws) if len(ws) <= max_ else f"{' '.join(ws[:max(0, max_ - 1)])} {tail}"
+
+
+def limit_cell(text, max_=80):
+    """Limit-KitCell: a cell over max_ chars cut at a clause end, else a word + ' …'; a kit script by its name."""
+    t = re.sub(r'(?:&\s*|\bpython3?(?:\.exe)?\s+-X\s+utf8\s+)\S*[\\/](\w+\.py)\b', r'\1', re.sub(r'\s+', ' ', s_(text)), flags=re.I).strip()
+    t16 = _to16(t)
+    if max_ <= 0 or len(t16) <= max_:
+        return t
+    c = t16[:max_]
+    cl = [m for m in re.finditer(r'[;:.](?=\s)|\s\(', c) if m.start() >= 12]
+    if cl:
+        return _from16(t16[:cl[-1].start()].rstrip())
+    c = t16[:max(0, max_ - 2)]
+    if c and _hi(c[-1]):
+        c = c[:-1]
+    sp = c.rfind(' ')
+    return f"{_from16(c[:sp if sp > 0 else len(c)].rstrip(' ,;:-'))} …"
+
+
+def status_table(rows, now=None, versions=None, cap=0):
+    """Format-KitStatusTable: the markdown table, worst states first (lines joined by newline)."""
+    out = ['| Agent | Task / run | State | Since | Last progress | Next |', '|---|---|---|---|---|---|']
+    out += [f"| {c['agent']} | {c['task']} | {c['state']} | {c['since']} | {c['last']} | {c['next']} |" for c in status_cells(rows, now, cap)]
+    if versions:
+        out.append(f"transcripts read: {', '.join(sorted(s_(v) for v in versions.values()))}")
+    return '\n'.join(out)
+
+
+def status_cells(rows, now=None, cap=0):
+    """Get-KitStatusCells: the status table's cells, cut and escaped (formats/supervise-report.json)."""
+    now, rows = _now(now), rows or []
+
+    def cut(t):
+        return cell(limit_cell(t, cap))
+
+    def hm(t):
+        d = _dt(t)
+        return d.strftime('%H:%M') if d else '—'
+    rank = {'STUCK': 0, 'STOPPED': 1, 'WAITING': 2, 'ACTIVE': 3, 'FINISHED': 4}
+    out = []
+    for r in sorted(rows, key=lambda r: (rank.get(r.get('state'), -1), s_(r.get('name')).lower())):
+        st, last = r.get('state'), _dt(r.get('last'))
+        left = r.get('left')
+        steps = f" ({left} step{'s' if left != 1 else ''} left)" if left else ''
+        sc = (f'ACTIVE{steps}' if st == 'ACTIVE'
+              else f"WAITING: {s_(r.get('wait'))}" if st == 'WAITING' else f"FINISHED: {s_(r.get('done'))}" if st == 'FINISHED'
+              else f"STUCK ({f'{int(round((now - last).total_seconds() / 60))} min' if last else 'no progress seen'})" if st == 'STUCK'
+              else f"STOPPED ({s_(r.get('stopped'))})")
+        out.append({'agent': cut(r.get('name')), 'task': cut(r.get('task')), 'state': cut(sc), 'since': hm(r.get('since')),
+                    'next': cut(r.get('next')) if r.get('next') else '—',
+                    'last': hm(r.get('last')) + (' ' + limit_cell(cell(r.get('doing')), cap - 6 if cap else 0) if r.get('doing') else '')})
+    if not rows:
+        out.append({'agent': '—', 'task': 'nothing running', 'state': '—', 'since': '—', 'last': '—', 'next': '—'})
+    return out

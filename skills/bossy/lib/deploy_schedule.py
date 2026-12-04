@@ -1,0 +1,460 @@
+"""deploy_schedule: bossy.py deploy schedule / watch (lib/deploys.py "schedule"). The deploy's shape (single | parallel | serial |
+staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
+migrations), deploy.schedule limits; saved deploys/schedule-<env>.json. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
+Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running · 2 usage.
+Sections: L13 timing · L94 shape · L191 migrations · L248 schedule · L350 watch"""
+import datetime, json, os.path as osp, re, sys, time
+
+from _kit import config, host, jsonio, log, params, paths, proc
+from bossy.lib import util
+from bossy.lib.deploys import _dk, _pg, _c, _ls, _repos
+
+
+# ---- timing: past runs of a deploy row
+def offset(v):
+    """ConvertTo-KitOffset: a host or log time -> aware datetime; None when unreadable."""
+    return util.parse_at(v)
+
+
+def minutes(a, b):
+    x, y = offset(a), offset(b)
+    return round((y - x).total_seconds() / 60, 1) if x and y else None
+
+
+def _iso(v):
+    t = offset(v)
+    return t.isoformat() if t else ''
+
+
+def run_split(project, run, row):
+    """Get-KitRunSplit: one finished run's total, build (to the last non-deploy job) and deploy minutes."""
+    tot = minutes(run.get('created_at'), run.get('updated_at'))
+    rx = str(config.setting('deploy.schedule.deployJobRx', '(?i)deploy|release|rollout'))
+    try:
+        jobs = [j for j in (host.invoke('ci.jobs', {'repo': project, 'id': run.get('id')}) or []) if j and j.get('finished_at')]
+    except Exception:
+        jobs = []
+    import fnmatch
+    ends = sorted(t for t in (offset(j.get('finished_at')) for j in jobs
+                              if (not fnmatch.fnmatchcase(str(j.get('name')).lower(), str(row.get('job')).lower()) if row.get('job') else not re.search(rx, f"{j.get('name')} {j.get('stage')}"))) if t)
+    b = minutes(run.get('created_at'), ends[-1]) if ends and len(jobs) > 1 else None
+    return {'at': _iso(run.get('created_at')), 'sha': str(run.get('sha') or ''), 'total': tot, 'build': b, 'deploy': round(tot - b, 1) if b is not None and tot is not None else None}
+
+
+def history(repo, row, runs=None):
+    """Get-KitDeployHistory: the host's green runs on the deploy branch (cached), then the kit's timing records; newest first."""
+    runs = runs or int(util.fparam('deploy.schedule.historyRuns'))
+    out, seen = [], set()
+    if row.get('branch') and _dk('deploy_kind')(row) in ('ci-job', 'branch-mr'):
+        cf = osp.join(paths.kit_path('cache', create=True), 'deploy-timings.json')
+        cache = jsonio.read_json(cf) if osp.exists(cf) else None
+        cache = cache if isinstance(cache, dict) else {}
+        p, n0 = host.host_project(repo, raw=True), len(cache)
+        try:
+            rs = [r for r in (host.invoke('ci.runs', {'repo': p, 'ref': row['branch'], 'per_page': 2 * runs}) or []) if r and host.ci_state(str(r.get('status'))) == 'success'][:runs]
+        except Exception:
+            rs = []
+        for r in rs:
+            key = f"{repo}|{row['branch']}|{row.get('job')}|{r.get('id')}"
+            if key not in cache:
+                cache[key] = run_split(p, r, row)
+            x = cache[key]
+            if x.get('total') is not None:
+                out.append({**x, 'at': _iso(x.get('at')), 'src': 'host'})
+                seen.add(str(x.get('sha')))
+        if len(cache) != n0:
+            keep = dict(sorted(cache.items(), key=lambda kv: offset(kv[1].get('at')) or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc), reverse=True)[:500])
+            try:
+                jsonio.write_atomic(cf, json.dumps(keep, separators=(',', ':')))
+            except OSError:
+                pass
+    since = util.now() - datetime.timedelta(days=util.fparam('deploy.schedule.historyDays'))
+    for t in log.read_log(['deploy-log'], since):
+        if t.get('event') == 'timing' and str(t.get('repo')) == repo and str(t.get('target')) == str(row.get('target')) and t.get('status') == 'success' and str(t.get('sha')) not in seen:
+            out.append({'at': _iso(t.get('at')), 'sha': str(t.get('sha')), 'total': t.get('totalMin'), 'build': t.get('buildMin'), 'deploy': t.get('deployMin'), 'src': 'log'})
+    out.sort(key=lambda x: offset(x['at']) or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc), reverse=True)
+    return out[:runs]
+
+
+def timing(repo, row, runs=None):
+    """Get-KitDeployTiming: p50 / p90 / fastest of a row's history; n 0 = no timing."""
+    h = history(repo, row, runs)
+
+    def q(f, p):
+        v = [float(x[f]) for x in h if x.get(f) is not None]
+        return params.quantile(v, p) if v else None
+    tot = [float(x['total']) for x in h if x.get('total') is not None]
+    srcs = {}
+    for x in h:
+        srcs[x['src']] = srcs.get(x['src'], 0) + 1
+    return {'n': len(tot), 'p50': q('total', 0.5), 'p90': q('total', 0.9), 'min': min(tot) if tot else None, 'build': q('build', 0.5), 'deploy': q('deploy', 0.5),
+            'basis': f"{len(tot)} run(s): {', '.join(f'{v} {k}' for k, v in srcs.items())}" if tot else 'no history'}
+
+
+# ---- shape: gates, predicted start / finish, stages
+def shape(items, mode='auto', max_parallel=0, margin=2.0):
+    """Get-KitDeployShape (items changed in place: gates, start, finish)."""
+    names = [i['name'] for i in items]
+    by = {i['name']: i for i in items}
+    why = []
+    for i in items:
+        i['strict'] = [x for x in i['strict'] if x in names and x != i['name']]
+        i['after'] = [] if mode == 'parallel' else [x for x in i['after'] if x in names and x != i['name'] and x not in i['strict']]
+    order, left = [], list(items)
+    while left:
+        ln = {x['name'] for x in left}
+        nx = next((c for c in left if not [d for d in c['after'] + c['strict'] if d in ln]), None)
+        if not nx:
+            nx = left[0]
+            why.append(f"cycle among {', '.join(x['name'] for x in left)}: input order")
+        order.append(nx)
+        left.remove(nx)
+    prev = None
+    for i in order:
+        i['gates'], s, unk = [], 0.0, False
+        deps = [{'on': x, 'k': 'left'} for x in i['after']] + [{'on': x, 'k': 'left90'} for x in i['strict']]
+        if mode == 'serial' and prev:
+            deps = [{'on': prev['name'], 'k': 'live'}]
+        for e in deps:
+            d = by[e['on']]
+            lead = i['p50'] if e['k'] == 'left' else i['min'] if e['k'] == 'left90' else None
+            lead = round(lead - margin, 1) if lead is not None else None
+            span = d['p90'] if e['k'] == 'left90' else d['p50']
+            if e['k'] != 'live' and (lead is None or lead <= 0 or span is None):
+                e['k'] = 'live'
+            i['gates'].append({'on': e['on'], 'kind': e['k'], 'lead': lead if e['k'] != 'live' else None})
+            if d.get('start') is None or d.get('finish') is None:
+                unk = True
+            else:
+                s = max(s, d['finish'] if e['k'] == 'live' else max(d['start'], d['start'] + span - lead))
+            reason = (i.get('why') or {}).get(e['on'])
+            rs = f"{i['name']} after {e['on']}{f' ({reason})' if reason else ''}: "
+            if e['k'] == 'live':
+                txt = 'serial mode' if mode == 'serial' else 'no timing history: starts once it is live' if span is None or i['p50'] is None else 'starts once it is live'
+            elif e['k'] == 'left':
+                txt = f"starts when {e['on']} has <= {_f(lead)} min left (p50 {_f(d['p50'])} / {_f(i['p50'])}, margin {_f(margin)}): finishes at or just after it"
+            else:
+                txt = f"strict: starts when {e['on']} has <= {_f(lead)} min left on its p90 ({_f(d['p90'])}): never live before it"
+            why.append(rs + txt)
+        for _ in range(len(items)):
+            if unk:
+                break
+            on = [x for x in order if x is not i and x.get('start') is not None and (x.get('finish') is None or (x['start'] <= s and x['finish'] > s)) and order.index(x) < order.index(i)]
+            lk = [x for x in on if i.get('lock') and x.get('lock') == i['lock']]
+            full = max_parallel > 0 and len(on) >= max_parallel
+            if not lk and not full:
+                break
+            bl = sorted(lk or on, key=lambda x: float('inf') if x.get('finish') is None else x['finish'])[0]
+            hold_by = f"lock {i['lock']} (one at a time)" if lk else f'maxParallel {max_parallel}'
+            why.append(f"{i['name']} waits for {bl['name']}: {hold_by}")
+            if bl.get('finish') is None:
+                unk = True
+            else:
+                s = bl['finish']
+        dep_on = {e['on'] for e in deps}
+        i['start'] = None if unk or [x for x in order if x is not i and x['name'] in dep_on and x.get('start') is None] else round(s, 1)
+        i['finish'] = round(i['start'] + i['p50'], 1) if i['start'] is not None and i['p50'] is not None else None
+        prev = i
+    stages, end_at = [], -1.0
+    for i in sorted(order, key=lambda x: (x.get('start') is None, x.get('start') or 0)):
+        fe = float('inf') if i.get('finish') is None else i['finish']
+        if i.get('start') is not None and stages and i['start'] < end_at:
+            stages[-1].append(i['name'])
+            end_at = max(end_at, fe)
+        else:
+            stages.append([i['name']])
+            end_at = fe
+    sh = ('single' if len(order) <= 1 else 'serial' if len(stages) == len(order) else 'parallel' if len(stages) == 1 and not [x for x in order if x.get('start') != 0]
+          else 'staggered' if len(stages) == 1 else 'mixed')
+    fin = [x.get('finish') for x in order]
+    p50s = [x.get('p50') for x in order]
+    return {'shape': sh, 'mode': mode, 'stages': stages, 'finish': max(fin) if None not in fin and fin else None,
+            'serial': sum(p50s) if None not in p50s else None, 'why': why, 'items': order}
+
+
+def gate_ok(gate, dep, now):
+    """Test-KitDeployGate: <dep> live, or its predicted time left <= lead (past its p90: wait for live)."""
+    if dep.get('status') == 'success':
+        return {'ok': True, 'text': f"{dep['name']} is live"}
+    if dep.get('status') != 'running' or gate['kind'] == 'live':
+        return {'ok': False, 'text': f"waits for {dep['name']} live ({dep.get('status')})"}
+    el = minutes(dep.get('startedAt'), now)
+    span = dep.get('p90') if gate['kind'] == 'left90' else dep.get('p50')
+    if el is not None and span is not None and el > span:
+        span = dep.get('p90')
+    if el is None or span is None or el > span:
+        return {'ok': False, 'text': f"REPLAN {dep['name']} runs {el} min, past its p90 {dep.get('p90')}: waits for it live"}
+    rem = round(span - el, 1)
+    return {'ok': rem <= gate['lead'], 'text': f"{dep['name']} has ~{rem} min left (start at <= {gate['lead']})"}
+
+
+# ---- migrations: breaking | additive | '' between the deploy branch's tree and the source's
+_BRK = (r"(?i)\b(dropColumn|dropTable|dropView|renameColumn|renameTable|renameView|modifyDataType|addNotNullConstraint|mergeColumns|dropPrimaryKey|"
+        r"dropForeignKeyConstraint)\b|\bDROP\s+(TABLE|COLUMN|VIEW|FOREIGN|CONSTRAINT)\b|\bRENAME\s+(TABLE|COLUMN|TO)\b|\bRENAME\s+\w+\s+TO\b|"
+        r"\bALTER\s+TABLE\b.*\b(DROP|MODIFY|CHANGE)\b|^\s*(MODIFY|CHANGE|RENAME|ALTER\s+COLUMN)\s+\S|^\s*DROP\s+(?!INDEX\b)\S|\bALTER\s+COLUMN\b.*\bTYPE\b|"
+        r"\bSET\s+NOT\s+NULL\b|\bTRUNCATE\b|\bDELETE\s+FROM\b|^\s*<delete\b|^\s*-\s*delete:")
+
+
+def migration_kind(checkout, branch, src):
+    """Get-KitMigrationKind -> {kind, files, hit, note}."""
+    def res(k, f, h, n):
+        return {'kind': k, 'files': list(f), 'hit': h, 'note': n}
+    if not checkout or not branch or not src or not osp.exists(checkout):
+        return res('', [], '', '')
+    host.git_fetch(checkout, 30, [x for x in (branch, src[7:] if src.startswith('origin/') else '') if x])
+    if not src.startswith('origin/') and util.git('cat-file', '-e', f'{src}^{{commit}}', cwd=checkout).code:
+        return res('', [], '', f'pin {src} not in this checkout')
+    rng = [f'origin/{branch}', src]
+    path_rx = str(config.setting('deploy.schedule.migrationPathRx', r'(?i)(^|/)(db|migrations?|changelogs?)(/|\.|$)|changelog[^/]*\.(xml|ya?ml|sql|json)$'))
+    r = util.git('-c', 'core.quotepath=off', 'diff', '--no-renames', '--name-only', '--diff-filter=AM', *rng, cwd=checkout)
+    if r.code:
+        return res('', [], '', f"git diff {' '.join(rng)} failed")
+    src1 = util.git('-c', 'core.quotepath=off', 'diff', '--no-renames', '--name-only', '--diff-filter=AM', f'origin/{branch}...{src}', cwd=checkout).out.splitlines()
+    fs = [f for f in r.out.splitlines() if re.search(path_rx, f) and not re.search(r'(^|/)U\d+[_.]', f) and f in src1]
+    if not fs:
+        return res('', [], '', '')
+    unk = [f for f in fs if not re.search(r'\.(xml|ya?ml|sql|json)$', f)]
+    if unk:
+        return res('breaking', fs, f'{unk[0]} (not read: code)', '')
+    brk = str(config.setting('deploy.schedule.breakingMigrationRx', _BRK))
+    in_rb, rb_ind, hit = False, -1, ''
+    for l in util.git('-c', 'core.quotepath=off', 'diff', '--no-renames', '-U0', *rng, '--', *fs, cwd=checkout).out.splitlines():
+        if l.startswith('+++ '):
+            in_rb, rb_ind = False, -1
+            continue
+        if not l.startswith('+'):
+            continue
+        t = l[1:]
+        ind = len(t) - len(t.lstrip())
+        if rb_ind >= 0 and t.strip() and (ind < rb_ind or (ind == rb_ind and not t.lstrip().startswith('-'))):
+            rb_ind = -1
+        if re.match(r'^\s*-?\s*rollback:\s*$', t):
+            rb_ind = ind
+            continue
+        if re.search(r'(?i)<rollback\b', t) and not re.search(r'(?i)</rollback>|/>\s*$', t):
+            in_rb = True
+            continue
+        if in_rb:
+            if re.search(r'(?i)</rollback>', t):
+                in_rb = False
+            continue
+        if rb_ind >= 0 or re.match(r'^\s*--\s*rollback\b', t) or re.search(r'(?i)<rollback\b', t):
+            continue
+        if not hit and re.search(brk, t):
+            hit = t.strip()
+    return res('breaking' if hit else 'additive', fs, hit, '')
+
+
+# ---- schedule: items of the envs -> the shape, saved for deploy watch
+def _f(v):
+    """A number as text: whole floats without '.0' (6.0 -> 6); None -> '?'."""
+    return '?' if v is None else f'{v:g}' if isinstance(v, float) else str(v)
+
+
+def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
+    """Invoke-DeploySchedule."""
+    mode = mode or str(config.setting('deploy.schedule.mode', 'auto') or 'auto')
+    if mode not in ('auto', 'parallel', 'serial'):
+        print(f'deploy schedule: mode {mode} unknown (auto | parallel | serial)')
+        return 2
+    from bossy.lib.deploy_merge import decision_pin
+    try:
+        sp = decision_pin(decision) or {}
+    except ValueError as e:
+        print(f'deploy schedule: {e}; nothing scheduled')
+        return 2
+    covers = _pg('deploy_pin_covers') if sp else None
+    sp_out = [m for m in mrs if m and sp and not covers(sp, str(m))]
+    if sp_out or (sp.get('pinned') and not sp.get('commit') and not mrs):
+        print(f"deploy schedule: word {decision} is pinned{', does not cover ' + ', '.join(sp_out) if sp_out else ': pass -Mrs <the refs it covers>'}; nothing scheduled")
+        return 2
+    mr_of = {}
+    for m in mrs:
+        c = _c(m)
+        mr_of.setdefault(c.split('!')[0].split('/')[-1], []).append(c)
+    want = list(dict.fromkeys(list(mr_of) + [host.repo_name(x) for x in repo_names]))
+    edges = {}
+    for v, k in [(x, 'after') for x in after] + [(x, 'strict') for x in strict]:
+        c, _, p = str(v).partition('=')
+        if not p:
+            print(f'deploy schedule: -{k} takes <consumer>=<producer> ({v})')
+            return 2
+        edges[f'{host.repo_name(c)}|{host.repo_name(p)}'] = k
+    items = []
+    for rp in _repos():
+        if want and str(rp.get('name')) not in want:
+            continue
+        for d in [d for d in _ls(rp.get('deploys')) if str(d.get('target')) in envs]:
+            t = timing(str(rp['name']), d)
+            items.append({'name': f"{rp['name']}@{d['target']}" if len(envs) > 1 else str(rp['name']), 'repo': str(rp['name']), 'target': str(d['target']),
+                          'branch': str(d.get('branch') or ''), 'from': str((_ls(d.get('from')) or [rp.get('target') or ''])[0]), 'checkout': str(rp.get('checkout') or ''),
+                          'kind': _dk('deploy_kind')(d), 'role': str(rp.get('role') or ''), 'rowAfter': _ls(d.get('after')), 'lock': str(d.get('lock') or ''),
+                          'mrs': mr_of.get(str(rp['name']), []), 'n': t['n'], 'p50': t['p50'], 'p90': t['p90'], 'min': t['min'], 'build': t['build'], 'deploy': t['deploy'],
+                          'basis': t['basis'], 'job': str(d.get('job') or ''), 'after': [], 'strict': [], 'why': {}, 'status': 'pending'})
+    if not items:
+        print(f"deploy schedule: nothing to deploy to {', '.join(envs)}{' for ' + ', '.join(want) if want else ''} (repos[].deploys targets)")
+        return 2
+    for i in items:
+        for j in [j for j in items if j is not i and j['target'] == i['target']]:
+            k = edges.get(f"{i['repo']}|{j['repo']}")
+            if k == 'strict':
+                i['strict'].append(j['name'])
+                i['why'][j['name']] = '-Strict'
+            elif k:
+                i['after'].append(j['name'])
+                i['why'][j['name']] = '-After'
+            elif j['repo'] in i['rowAfter']:
+                i['after'].append(j['name'])
+                i['why'][j['name']] = 'deploys[].after'
+            elif i['role'] == 'consumer' and j['role'] == 'producer':
+                i['after'].append(j['name'])
+                i['why'][j['name']] = 'repos[].role producer -> consumer'
+    for j in [j for j in items if any(j['name'] in i['after'] for i in items)]:
+        mk = migration_kind(j['checkout'], j['branch'], sp.get('commit') or (f"origin/{j['from']}" if j['from'] else ''))
+        for i in [i for i in items if j['name'] in i['after']]:
+            if mk['kind'] == 'breaking':
+                i['after'] = [x for x in i['after'] if x != j['name']]
+                i['strict'].append(j['name'])
+                i['why'][j['name']] = f"breaking migration: {mk['hit']}"
+            elif mk['kind']:
+                i['why'][j['name']] = i['why'].get(j['name'], '') + f"; additive migrations ({len(mk['files'])} file(s)): not strict"
+            elif mk['note']:
+                i['why'][j['name']] = i['why'].get(j['name'], '') + f"; migrations unknown ({mk['note']}): -Strict when breaking"
+    mp = int(util.fparam('deploy.schedule.maxParallel'))
+    sh = shape(items, mode, mp, util.fparam('deploy.schedule.marginMinutes'))
+    f = osp.join(paths.kit_path('deploys', create=True), f"schedule-{paths.slug('-'.join(envs))}.json")
+    old = jsonio.read_json(f) if osp.exists(f) else None
+    busy = [x['name'] for x in _ls((old or {}).get('items')) if x.get('status') == 'running']
+    if busy:
+        print(f"deploy schedule: {', '.join(busy)} still running in {osp.basename(f)}: deploy watch -Env {','.join(envs)} until they finish (a new schedule would drop their state)")
+        return 1
+    doc = {'envs': envs, 'at': util.now().astimezone().isoformat(), 'decision': decision, 'pin': str(sp.get('commit') or ''), 'maxParallel': mp, **sh}
+    jsonio.write_atomic(f, json.dumps(doc, separators=(',', ':'), default=str))
+    if json_:
+        print(json.dumps(doc, indent=2, default=str))
+        return
+    fin = f"+{_f(sh['finish'])} min" if sh['finish'] is not None else 'unknown (no history for a gated target)'
+    sv = f" (serial +{_f(sh['serial'])}, saves {_f(round(sh['serial'] - sh['finish'], 1))})" if sh['serial'] is not None and sh['finish'] is not None and sh['serial'] > sh['finish'] else ''
+    print(f"SHAPE {sh['shape']} (mode {mode}): {', then '.join(' + '.join(s) for s in sh['stages'])} · predicted finish {fin}{sv}")
+    for i in sh['items']:
+        g = [f"{x['on']} live" if x['kind'] == 'live' else f"{x['on']} has <= {_f(x['lead'])} min left{' (p90)' if x['kind'] == 'left90' else ''}" for x in i['gates']]
+        st = 'now' if i['start'] == 0 and not g else f"+{_f(i['start'])}" if i['start'] is not None else 'on its gate'
+        bd = f" (build {_f(i['build'])}, deploy {_f(i['deploy'])})" if i['build'] is not None else ''
+        print(f"  {i['name']} -> {i['target']}: start {st} · finish {'+' + _f(i['finish']) if i['finish'] is not None else '?'} · p50 {_f(i['p50'])} / p90 {_f(i['p90'])} min{bd} · basis {i['basis']}"
+              f"{' · gate: ' + ', '.join(g) if g else ''}{' · lock ' + i['lock'] if i['lock'] else ''}")
+    for w in sh['why']:
+        print(f'WHY  {w}')
+    print(f"Next: deploy each 'start now' target (deploy merge / deploy run), then bossy.py deploy watch -Env {','.join(envs)} -Started <name>=<merge sha>,.. in the background: one loop polls them all, prints START / DONE / FAILED and ends itself (schedule {osp.basename(f)})")
+
+
+# ---- watch: the saved schedule's started pipelines polled in one bounded loop
+def watch(envs, started, finished, wait_minutes, json_=False):
+    """Invoke-DeployWatch."""
+    f = osp.join(paths.kit_path('deploys', create=True), f"schedule-{paths.slug('-'.join(envs))}.json")
+    doc = jsonio.read_json(f) if osp.exists(f) else None
+    if not doc:
+        print(f"deploy watch: no schedule for {', '.join(envs)}: run bossy.py deploy schedule -Env {','.join(envs)} first")
+        return 2
+    by = {i['name']: i for i in doc['items']}
+    ci = ('ci-job', 'branch-mr')
+    for v0, run_ in [(x, True) for x in started] + [(x, False) for x in finished]:
+        n, _, v = str(v0).partition('=')
+        i = by.get(n)
+        if not i:
+            print(f"deploy watch: {n} is not in the schedule ({', '.join(by)})")
+            return 2
+        if run_ and not v.strip() and i.get('branch') and i.get('kind') in ci:
+            print(f'deploy watch: -Started {n} needs =<merge sha> (a CI target is matched by its sha)')
+            return 2
+        if not run_ and v not in ('success', 'failed'):
+            print(f'deploy watch: -Finished {n}={v}: use success or failed')
+            return 2
+        if run_:
+            if i.get('status') == 'pending':
+                i.update(status='running', sha=v, startedAt=util.now().astimezone().isoformat())
+        else:
+            i.update(status=v, finishedAt=util.now().astimezone().isoformat(), recorded=False)
+    out, end, bk, pz = [], time.time() + wait_minutes * 60, {}, ''
+
+    def held(bad):
+        for x in doc['items']:
+            if x.get('status') == 'pending' and any(g['on'] == bad for g in x.get('gates') or []):
+                x['status'] = 'held'
+                out.append(f"HELD {x['name']}: its producer {bad} failed (never started past it)")
+                held(x['name'])
+    go, polls = [], 0
+    while polls == 0 or time.time() <= end:   # do-while: one poll even at -WaitMinutes 0
+        polls += 1
+        for i in [i for i in doc['items'] if i.get('status') == 'running' and i.get('branch') and i.get('kind') in ci]:
+            p = host.host_project(i['repo'], raw=True)
+            try:
+                rs = [r for r in (host.invoke('ci.runs', {'repo': p, 'ref': i['branch'], 'per_page': 10}, no_memo=True) or []) if r and (not i.get('sha') or str(r.get('sha')).startswith(str(i['sha'])))]
+            except Exception:
+                rs = []
+            r = rs[0] if rs else None
+            st = host.ci_state(str(r.get('status'))) if r else 'pending'
+            if st in ('success', 'failed', 'canceled'):
+                i.update(status='success' if st == 'success' else 'failed', finishedAt=_iso(r.get('updated_at')), run=r, recorded=False)
+        for i in [i for i in doc['items'] if i.get('status') in ('success', 'failed') and i.get('recorded') is False]:
+            sp = run_split(host.host_project(i['repo'], raw=True), i['run'], {'job': i.get('job')}) if i.get('run') else {'total': minutes(i.get('startedAt'), i.get('finishedAt'))}
+            tot = sp['total'] if i.get('run') and sp.get('total') is not None else minutes(i.get('startedAt'), i.get('finishedAt'))
+            log.write_log('deploy-log', 'timing', {'target': i['target'], 'repo': i['repo'], 'sha': i.get('sha'), 'status': i['status'], 'startedAt': i.get('startedAt'),
+                                                   'totalMin': tot, 'buildMin': sp.get('build'), 'deployMin': sp.get('deploy'), 'predictedMin': i.get('p50'), 'p90Min': i.get('p90')})
+            i['recorded'], i['actual'] = True, tot
+            i.pop('run', None)
+            if i['status'] == 'success' and tot is not None:
+                try:
+                    params.add_obs('deploy.pipelineWaitMinutes', float(tot))
+                    if i.get('p50') is not None:
+                        params.add_obs('deploy.schedule.marginMinutes', max(0.0, float(tot) - float(i['p50'])))
+                except Exception:
+                    pass
+            vs = (f"predicted {_f(i['p50'])}, p90 {_f(i['p90'])}: {'slower than p90' if tot > i['p90'] else 'faster' if tot < i['p50'] else 'on time'}"
+                  if i.get('p50') is not None and i.get('p90') is not None and tot is not None else 'no prediction')
+            if i['status'] == 'success':
+                out.append(f"DONE {i['name']} -> {i['target']} in {_f(tot)} min ({vs}): verify it now (opsy step 5); the others go on")
+            else:
+                out.append(f"FAILED {i['name']} -> {i['target']}{f' after {_f(tot)} min' if tot else ''}: opsy step 6 for this target only; the others go on")
+                held(i['name'])
+        run_l, go = [i for i in doc['items'] if i.get('status') == 'running'], []
+        for i in [i for i in doc['items'] if i.get('status') == 'pending']:
+            res = [gate_ok(g, by[g['on']], util.now()) for g in i.get('gates') or []]
+            lk = [x for x in run_l + go if i.get('lock') and x.get('lock') == i['lock']]
+            full = (doc.get('maxParallel') or 0) > 0 and len(run_l) + len(go) >= doc['maxParallel']
+            i['wait'] = '; '.join([r['text'] for r in res] + ([f"lock {i['lock']} held by {lk[0]['name']}"] if lk else []) + ([f"maxParallel {doc['maxParallel']}"] if full else []))
+            if not [r for r in res if not r['ok']] and not lk and not full:
+                go.append(i)
+        pq = ' '.join(f"{x['name']} {x.get('status')}" for x in doc['items'])
+        if pq != pz:
+            print(f"watch {time.strftime('%H:%M:%S')} {pq}", file=sys.stderr)
+            pz = pq
+        live = [x for x in run_l if x.get('branch') and x.get('kind') in ci]
+        if go or not live or out or time.time() > end:
+            break
+        _pg('wait_backoff')(bk, pq, 30, datetime.datetime.fromtimestamp(end))
+    for i in go:
+        how = (f"merge -Repo {i['checkout']} -To {i['target']} -Mr{' -Commit ' + doc['pin'] if doc.get('pin') else ''}" if i.get('kind') in ci else f"run -To {i['target']} -Repo {i['repo']}")
+        out.append(f"START {i['name']} -> {i['target']} now ({i.get('wait') or 'no gate'}): bossy.py deploy {how}{' -Mrs ' + ','.join(i['mrs']) if i.get('mrs') else ''}"
+                   f"{' -Decision ' + doc['decision'] if doc.get('decision') else ''}; then deploy watch -Env {','.join(envs)} -Started {i['name']}=<merge sha>")
+    for i in [i for i in doc['items'] if i.get('status') == 'pending' and i not in go]:
+        out.append(f"WAIT {i['name']}: {i.get('wait')}")
+    for i in [i for i in doc['items'] if i.get('status') == 'running' and not (i.get('branch') and i.get('kind') in ci)]:
+        out.append(f"RUNNING {i['name']}: no CI run to poll ({i.get('kind')}): deploy watch -Finished {i['name']}=success|failed once it returns")
+    rank = {'pending': 0, 'running': 1, 'success': 2, 'failed': 2, 'held': 2}
+    with jsonio.locked(f):
+        disk = jsonio.read_json(f) or {}
+        for d in _ls(disk.get('items')):
+            mine = by.get(d.get('name'))
+            if mine and rank.get(str(d.get('status')), 0) > rank.get(str(mine.get('status')), 0):
+                mine.update(d)
+        jsonio.write_atomic(f, json.dumps(doc, separators=(',', ':'), default=str))
+    cnt = {}
+    for x in doc['items']:
+        cnt[x.get('status')] = cnt.get(x.get('status'), 0) + 1
+    open_ = [x for x in doc['items'] if x.get('status') in ('pending', 'running')]
+    if json_:
+        print(json.dumps({'done': not open_, 'lines': out, 'items': [{'name': x['name'], 'status': x.get('status'), 'actual': x.get('actual'), 'p50': x.get('p50')} for x in doc['items']]}, separators=(',', ':')))
+        return
+    for l in out:
+        print(l)
+    print(f"watch: {', '.join(f'{v} {k}' for k, v in cnt.items())}{' · Next: act on the lines above, then deploy watch again (same -Env)' if open_ else ' · all finished'}")

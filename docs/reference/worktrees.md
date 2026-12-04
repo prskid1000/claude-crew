@@ -2,18 +2,18 @@
 Reference behind the [README](../../README.md).
 
 ## Worktrees and lanes
-- **Pool slots** (`crafty.ps1 wt lease`): per repo, folder `<bird>-<repo>`, shown `<repo>·<Bird>` (`nn`: `slot-<nn>-<repo>`);
+- **Pool slots** (`crafty.py wt lease`): per repo, folder `<bird>-<repo>`, shown `<repo>·<Bird>` (`nn`: `slot-<nn>-<repo>`);
   agents lease one per branch and release it; a free slot sits detached at `origin/<target>`, never on a stale branch; warm free
   slots: 7-day p90 + 1 (`pool.warm` first).
 - **Lanes** (envy; ids `localEnv.laneIds`: `skills/envy/reference.md` "Names"): `nn` lane `lane-<nn>`, worktrees
   `lane-<nn>-<repo>` on local branch `lane/<nn>`; `bird` `<product>-<bird>`, `lane-<product>-<bird>-<repo>`,
   `lane/<product>-<bird>`; never pushed: the target + task branches merged as layers. Older names (`localenv-<env>-<repo>`,
-  `localenv/<env>`; nn: the bird ones) move when the lane is idle (`envy.ps1 lanes -Migrate [-DryRun]`; supervise each sweep,
+  `localenv/<env>`; nn: the bird ones) move when the lane is idle (`envy.py lanes -Migrate [-DryRun]`; supervise each sweep,
   `-LanesOnly`), which also removes clean worktrees of `localenv/*` branches no lane owns, deletes `[gone]` branches merged into
   the target and backups fully on origin, and lists the rest.
 - **One lane name:** output shows `<product>·<Bird>`; state and logs keep the id (older ids group as today's); `-Env` takes
   either (ui-check: LANE-ID).
-- **Lanes in sync** (`wt pool -Sync` -> `envy.ps1 lanes -Sync`): an idle lane is rebuilt as a build would (`origin/<target>` +
+- **Lanes in sync** (`wt pool -Sync` -> `envy.py lanes -Sync`): an idle lane is rebuilt as a build would (`origin/<target>` +
   open layers + prepare; merged layers dropped; a conflict: left as it was, listed); `lane/*` track no upstream; Branches tile:
   `base @ <sha> · behind N · test merges N`.
 
@@ -32,10 +32,10 @@ A store is one installed copy of a repo's dependencies that every worktree of a 
   that has it); `repos[].linkFrom` = the store of `repos[].target` (older form, still read). No entry: the main checkout.
 - **Make one:** `git worktree add --detach <store> origin/<target>` + a frozen-lockfile install; then the config entry.
 - **In use or orphan:** a store is in use while a config entry names it or a worktree links into it. Only a store with
-  neither is an orphan. Read both before any delete proposal, and list them in it: `bossy.ps1 storage -Folders` prints
+  neither is an orphan. Read both before any delete proposal, and list them in it: `bossy.py storage -Folders` prints
   `DEP STORE <path>: named by <keys>; <n> worktree link(s)` per store.
 - **Checks:** supervise `DEP SOURCE MISSING` (a named store not on disk) and `DEP STORE UNNAMED` (a `_deps-*` folder no
-  config names; `envy.ps1 doctor` WARN too); `kitbag.py audit config` `CONFIG-DEPNAME` (a name off the standard);
+  config names; `envy.py doctor` WARN too); `kitbag.py audit config` `CONFIG-DEPNAME` (a name off the standard);
   `wt remove` and cleanup keep a store in use.
 - **Rename** (only when no run is live): `git worktree move <old> <new>` (a plain folder: rename it), the config entry; a slot
   relinks at its next `wt lease`, a lane at its next refresh (links dangle until then). Same volume: no file is rewritten,

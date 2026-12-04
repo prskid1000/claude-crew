@@ -1,6 +1,6 @@
 {
  "kind": "lead-notes",
- "doc": "A test-only run's lead notes skeleton (local file): the selection result, prerequisites per item, the tasks left out, the Answers heading lead-notes add appends under (read back: keep its text). Writer: pokey.ps1 prepare.",
+ "doc": "A test-only run's lead notes skeleton (local file): the selection result, prerequisites per item, the tasks left out, the Answers heading lead-notes add appends under (read back: keep its text). Writer: pokey.py prepare.",
  "title": "Lead notes: {{name}}",
  "end": "\n\n",
  "fields": {

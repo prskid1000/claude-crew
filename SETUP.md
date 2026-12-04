@@ -1,17 +1,17 @@
 # Setup: from cloned repos to a working kit
-Run `bossy.ps1 setup -Check` first: it audits this machine per layer from `kit.local.json` (PASS / MISSING / WARN / MANUAL, the fix beside
+Run `bossy.py setup -Check` first: it audits this machine per layer from `kit.local.json` (PASS / MISSING / WARN / MANUAL, the fix beside
 each), exits with the MISSING count and never installs or logs in. `kitty` (kinds setup, recover) starts from it, works the missing
 layers in order and asks the owner only for the manual steps (logins, UAC clicks, passphrases). Every check id below is tested against the script.
 
 ## New teammate (one command, then the manual list)
-1. Install git, pwsh 7, Python 3.8+, Node 18+, Claude Code (layer 1); clone the kit: `git clone <kit repo> <workspace>/.claude`.
+1. Install git, Python 3.8+, Claude Code (layer 1); clone the kit: `git clone <kit repo> <workspace>/.claude`.
 2. Get the owner's `kit.local.json` or an encrypted backup (`backup-local`); never a login file.
-3. `pwsh -File <kit>/skills/bossy/bossy.ps1 setup -Onboard -Template <file> [-Preset machine16|24|32|64] [-Root <repos dir>]`
+3. `python -X utf8 <kit>/skills/bossy/bossy.py setup -Onboard -Template <file> [-Preset machine16|24|32|64] [-Root <repos dir>]`
    = `setup -WriteLocal`, then `-FromTemplate -Apply` (org config kept, paths and counts for this machine, owner-only items dropped
    and listed, secrets blanked, login stub with names only), then `setup -Check`.
 4. Do what stays: log in (`glab auth login` ...), fill `skills/pokey/targets.local.json`, `npm ci --prefix skills/pokey`, clone the repos, a UAC
    click only when the container engine's service is stopped ("Container engine"), `setup -Services -Apply`, tenant restore (~1 GB per lane, once), the heartbeat cron.
-5. `setup -Check` again until MISSING is 0; the first idle `bossy.ps1 supervise -AutoFix` runs the essential kit tests (log
+5. `setup -Check` again until MISSING is 0; the first idle `bossy.py supervise -AutoFix` runs the essential kit tests (log
    `kit-tests-full.txt`).
 
 ## Layers (checks)
@@ -23,22 +23,22 @@ layers in order and asks the owner only for the manual steps (logins, UAC clicks
 | | L0.rules | `rules/org/`, `rules/*.local.md` | org rules (from the org layer), personal and standing rules |
 | | L0.localOnly | every `localOnly` path | org-only skills and rules |
 | | L0.state | `.state/learning.jsonl` | lessons, decisions, outcomes, params; empty on a new machine |
-| 1 base tools | L1.git, L1.pwsh, L1.python, L1.node | git, pwsh 7, Python 3.8+ (real `python.exe` first on PATH), Node 18+ | `winget install` / `brew install` line printed |
+| 1 base tools | L1.git, L1.python | git, Python 3.8+ (real `python.exe` first on PATH; packages: cryptography, playwright, Pillow, pywin32 on Windows) | `winget install` / `brew install` line printed |
 | | L1.claude, L1.ffmpeg, L1.jq | Claude Code CLI, ffmpeg (evidence video), jq | optional: WARN |
 | 2 CLIs, logins | L2.host, L2.hostauth | the git host's CLI and its login | MANUAL `<cli> auth login` |
 | | `setup.checks` | the org's CLIs (tracker, gws, aws, nrql ...): `{layer, name, what, verify, fix, optional}` | ids `L<layer>.<name>` |
-| 3 wiring | L3.hooks, L3.settings, L3.allow | `core.hooksPath`, `settings.json` hooks, `settings.local.json` | `bossy.ps1 setup` |
+| 3 wiring | L3.hooks, L3.settings, L3.allow | `core.hooksPath`, `settings.json` hooks, `settings.local.json` | `bossy.py setup` |
 | | L3.mcp | `setup.mcp` server names in `.mcp.json` / `~/.claude.json` | `claude mcp add <name> ...` |
 | 4 repos, toolchains | L4.repo, L4.pokey | each `repos[].checkout` is a clone; `skills/pokey` packages current | `git clone`, `npm ci --prefix skills/pokey`; JDK, Maven, Expo, venvs: `setup.checks`; shared installs `_deps-<repo>-<target>`: docs/reference/worktrees.md "Dependency stores" |
 | 5 local env | L5.runtime | `runtimes.*.isUp` (container engine, WSL) | WARN: a lease starts it; MANUAL only while `needsOwnerClickIf` answers |
 | | L5.size, L5.browser, L5.cacheTask | counts fit RAM, browser policies, the cache-flush task | `setup -Size -Apply`, `setup -BrowserPolicy` |
 | | L5.service, L5.services | the services inventory below, re-detected every run | `setup -Services -Apply` |
-| | L5.env | lane services, tenant restore, masking | MANUAL `envy.ps1 up`, `doctor`, `restore` |
-| 6 phones | L6.sdk, L6.swarm, L6.avd | `adb`, `swarm.config.json`, AVDs from `devices.avd` | `phoney.ps1 avd create` |
+| | L5.env | lane services, tenant restore, masking | MANUAL `envy.py up`, `doctor`, `restore` |
+| 6 phones | L6.sdk, L6.swarm, L6.avd | `adb`, `swarm.config.json`, AVDs from `devices.avd` | `phoney.py avd create` |
 | 7 optional | L7.service | `media.stt`, `models.local` servers answer | optional; off on small machines |
 | 8 verify | L8.tests, L8.heartbeat | tests, lint, parity; the session cron | MANUAL, commands printed |
 
-**Container engine** (`runtimes.<docker|podman|colima>`; leased, started, stopped by `crafty.ps1 runtime`): `isUp` = `<engine> info`.
+**Container engine** (`runtimes.<docker|podman|colima>`; leased, started, stopped by `crafty.py runtime`): `isUp` = `<engine> info`.
 Windows Docker Desktop runs on the services `com.docker.service` (starting it raises UAC), `WSLService`, `vmcompute`, `hns`, then
 the `docker-desktop` WSL distro: with the services running, `docker desktop start` brings the engine up without a prompt
 (`up`); `needsOwnerClickIf` = a probe that answers only while `com.docker.service` is stopped. Podman: `podman machine start`
@@ -79,10 +79,10 @@ port, version and `ramGB`. Found: listening ports (and their process), running W
 | docker | none found, or a version the lane cannot use | the kit's own container on its port |
 | conflict | the port belongs to another program | the next free port (not another lane's, not a kind's default) goes into `services[].port` on `-Apply` |
 Never stopped, reconfigured or deleted; a lane writes only its own new schema. Low RAM: reuse beats a container (the table says
-so). `-Apply` records the decisions in `.state/setup-services.json`, writes the chosen ports (a MySQL service: `db.host` / `db.port`) into `kit.local.json` (backup `.bak`), then runs `envy.ps1 doctor` on those lanes: a port FAIL puts the old file back (exit 1). `setup -Check` re-detects each run and flags a reused service that moved or went.
+so). `-Apply` records the decisions in `.state/setup-services.json`, writes the chosen ports (a MySQL service: `db.host` / `db.port`) into `kit.local.json` (backup `.bak`), then runs `envy.py doctor` on those lanes: a port FAIL puts the old file back (exit 1). `setup -Check` re-detects each run and flags a reused service that moved or went.
 
 ## Org layer
-A private org repo at `<kit>/org` (git-ignored; `org.repo`, else a kit remote's `<url>-org`): `bossy.ps1 setup` clones / pulls it
+A private org repo at `<kit>/org` (git-ignored; `org.repo`, else a kit remote's `<url>-org`): `bossy.py setup` clones / pulls it
 and writes `rules/org/`; health says when it is missing, behind or unpushed. It holds `kit.org.json` (settings), `rules/*.md`,
 `ROLES.md` (`learn -Read`), `LESSONS.md` (`learn` writes org lessons there: commit + push), `projects/<p>.md` (module audits),
 `skills/<name>/` (setup links each to `skills/<name>`: a junction on Windows, a symlink elsewhere, git-excluded; a folder already

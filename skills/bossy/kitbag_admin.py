@@ -13,14 +13,14 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23 helpers · L64 setup · L174 config · L422 recover · L567 release · L618 cost · L728 scan · L858 faults ·
-  L1097 popups · L1218 characters · L1253 tools · L1395 org layer
+Sections: L23 helpers · L62 setup · L172 config · L420 recover · L565 release · L616 cost · L726 scan · L810 faults ·
+  L1049 popups · L1170 characters · L1205 tools · L1347 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
 import os.path as osp
 
-# ---- helpers: example config, pwsh, the live kit
+# ---- helpers: example config, child python, the live kit
 OWN = KIT_DIR
 # (example file or localFiles entry, local file, what it holds): kit.example.json, each of its localFiles, phoney's lanes file (no example)
 def _pairs():
@@ -43,11 +43,9 @@ def example_of(ex_rel):
 SAFE_DEFAULTS = {'cleanup.maxBrowserProfiles', 'supervise.ramActPct', 'supervise.minDiskFreeGB',
     'build.mavenOffline', 'gate.heapMinGB'}
 PLACEHOLDER = re.compile(r'<[^>]+>|/path/to|example\.(com|app)|your[- ]', re.I)
-def pwsh(script, *a, timeout=120, stdin='', param=''):
-    exe = shutil.which('pwsh')
-    if not exe:
-        return 127, '', 'pwsh 7 not on PATH'
-    return run([exe, '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script, *a], timeout=timeout, stdin=stdin, param=param)
+def kit_run(script, *a, timeout=120, stdin='', param=''):
+    """A kit entry (.py) in a child python."""
+    return run([py(), '-X', 'utf8', script, *a], timeout=timeout, stdin=stdin, param=param)
 
 def py():
     return sys.executable or shutil.which('python3') or shutil.which('python')
@@ -66,7 +64,7 @@ def cmd_setup(kit, fix):
     if not osp.isdir(osp.join(kit, '.git')) and not osp.isfile(osp.join(kit, '.git')):
         out('ACT', 'SETUP-CLONE', kit, 'not a git clone of the kit repo', 'README "Quick start": git clone <kit repo> <workspace>/.claude')
         return
-    setup_ps = osp.join(kit, 'skills', 'bossy', 'bossy.ps1')
+    setup_ps = osp.join(kit, 'skills', 'bossy', 'bossy.py')
     need_setup = []
     rc, hp, _ = git(kit, 'config', 'core.hooksPath')
     if hp != '.githooks':
@@ -90,21 +88,21 @@ def cmd_setup(kit, fix):
     for n in ('work', 'cache', 'logs'):
         if not osp.isdir(kit_path(n, kit=kit)):
             need_setup.append(f'runtime folder {n}/ missing')
-    pf = kit_path('kit-protect', kit=kit)   # bossy.ps1 setup records the kit origin's main branch protection
+    pf = kit_path('kit-protect', kit=kit)   # bossy.py setup records the kit origin's main branch protection
     st = [x for x in open(pf, encoding='utf-8', errors='replace').read().split('\n') if x.strip()] if osp.isfile(pf) else []
     bad = [x for x in st if not re.match(r'^\S+ (ok|set|skip)', x)] if st else ['unchecked']
     if bad:
         need_setup.append('origin main protection: ' + ', '.join(bad))
     if need_setup:
         if fix:
-            rc, o, e = pwsh(setup_ps, 'setup', timeout=kit_param('audit.stepTimeoutSec'), param='audit.stepTimeoutSec')
-            out('FIX' if rc == 0 else 'ACT', 'SETUP-INSTALL', 'bossy.ps1 setup', '; '.join(need_setup) + ('' if rc == 0 else f' (bossy.ps1 setup failed: {e[:200]})'))
+            rc, o, e = kit_run(setup_ps, 'setup', timeout=kit_param('audit.stepTimeoutSec'), param='audit.stepTimeoutSec')
+            out('FIX' if rc == 0 else 'ACT', 'SETUP-INSTALL', 'bossy.py setup', '; '.join(need_setup) + ('' if rc == 0 else f' (bossy.py setup failed: {e[:200]})'))
         else:
-            out('ACT', 'SETUP-INSTALL', kit, '; '.join(need_setup), f'pwsh -File {setup_ps} setup')
+            out('ACT', 'SETUP-INSTALL', kit, '; '.join(need_setup), f'python -X utf8 {setup_ps} setup')
     for ex_rel, loc_rel, what in PAIRS:
         if not osp.isfile(osp.join(kit, loc_rel)):
             lvl = 'ASK' if loc_rel.endswith('kit.local.json') else 'INFO'
-            out(lvl, 'SETUP-CONFIG', loc_rel, f'missing ({what})', 'bossy.ps1 setup -WriteLocal, then fill it (the config step lists the keys)')
+            out(lvl, 'SETUP-CONFIG', loc_rel, f'missing ({what})', 'bossy.py setup -WriteLocal, then fill it (the config step lists the keys)')
     # hooks: scripts exist; sync SessionStart ones run clean, fast, valid JSON or nothing
     sj, err = load_json(osp.join(kit, 'settings.json'))
     if err:
@@ -114,7 +112,7 @@ def cmd_setup(kit, fix):
         for b in blocks:
             for h in b.get('hooks', []):
                 blob = ' '.join([h.get('command', '')] + list(h.get('args', [])))
-                m = re.search(r'\.claude[\\/]([\w./\\-]+\.ps1)', blob)
+                m = re.search(r'\.claude[\\/]([\w./\\-]+\.py)', blob)
                 if not m:
                     continue
                 rel = m.group(1).replace('\\', '/')
@@ -125,9 +123,9 @@ def cmd_setup(kit, fix):
                 if event != 'SessionStart' or h.get('async'):
                     continue
                 hargs = list(h.get('args', []))
-                extra = hargs[hargs.index('-File') + 2:] if '-File' in hargs else []   # verb + flags after the script path
+                extra = next((hargs[i + 1:] for i, x in enumerate(hargs) if x.endswith('.py')), [])   # verb + flags after the script path
                 t0 = time.time()
-                rc, o, e = pwsh(path, *extra, timeout=int(h.get('timeout', 10)) + 5, stdin='{"source":"startup"}')
+                rc, o, e = kit_run(path, *extra, timeout=int(h.get('timeout', 10)) + 5, stdin='{"source":"startup"}')
                 dt = time.time() - t0
                 if rc != 0:
                     out('ACT', 'SETUP-HOOK-FAIL', rel, f'SessionStart hook exit {rc}: {(e or o)[:200]}')
@@ -142,13 +140,13 @@ def cmd_setup(kit, fix):
     if osp.isfile(sl) and load_json(sl)[1]:
         out('ACT', 'SETUP-CONFIG', 'settings.local.json', load_json(sl)[1])
     # CLIs: present and logged in (never log in)
-    for exe in ('git', 'pwsh', 'node'):
+    for exe in ('git', 'node'):
         if not shutil.which(exe):
             out('ACT', 'SETUP-CLI', exe, 'not on PATH (the kit needs it)')
     tt = (os.environ.get('KIT_TRACKER_TYPE') or get(cfg, 'tracker.type') or 'none').lower()
-    # registry: tracker + git-host adapters: crafty/adapters/<vendor>.ps1 headers (CLIs, env vars)
+    # registry: tracker + git-host adapters: _kit/vendors/<vendor>.py headers (CLIs, env vars)
     need = {'clickup': ['clickup'], 'github': ['gh'], 'gitlab': ['glab'], 'jira': [], 'none': []}.get(tt, [])
-    # as lib.ps1 Get-HostKind: by name only, no vendor default (unknown: the config step asks for gitHostType)
+    # as _kit.host: by name only, no vendor default (unknown: the config step asks for gitHostType)
     hk = get(cfg, 'gitHostType') or next((k for k, rx in (('github', 'github'), ('bitbucket', 'bitbucket'), ('azure', r'dev\.azure|visualstudio'), ('gitea', 'gitea|forgejo|codeberg'), ('gitlab', 'gitlab')) if re.search(rx, str(get(cfg, 'gitHost') or ''))), '')
     host_cli = {'github': 'gh', 'gitlab': 'glab'}.get(hk)   # REST hosts need a token, no CLI
     for v in {'bitbucket': ['BITBUCKET_TOKEN'], 'azure': ['AZURE_DEVOPS_EXT_PAT'], 'gitea': ['GITEA_TOKEN']}.get(hk, []):
@@ -179,7 +177,7 @@ def cmd_config(kit, fill, ack=False):
         loc, err = load_json(osp.join(kit, loc_rel))
         if err == 'missing':
             if loc_rel.endswith('kit.local.json'):
-                out('ASK', 'CONFIG-FILE', loc_rel, f'missing ({what})', 'bossy.ps1 setup -WriteLocal; the lead fills org values')
+                out('ASK', 'CONFIG-FILE', loc_rel, f'missing ({what})', 'bossy.py setup -WriteLocal; the lead fills org values')
             continue
         if err:
             out('ACT', 'CONFIG-FILE', loc_rel, err)
@@ -287,16 +285,16 @@ def caps_rules(kit, c, ack=False):
         with open(bf, 'w', encoding='utf-8') as fh:
             json.dump({k: x for k, x in caps.items()}, fh, indent=1)
 
-# deploy kinds = the registry (Register-KitAdapter 'deploy-kind' <name> in skills/*/adapters/*.ps1); a row's kind as Get-KitDeployKind
+# deploy kinds = the registry (adapters.register('deploy-kind', <name>) in skills/**/*.py); a row's kind as _kit deploy_kind
 def _deploy_kinds():
     ks = []
-    for f in sorted(glob.glob(osp.join(OWN, 'skills', '*', 'adapters', '*.ps1'))):
-        ks += [k for k in re.findall(r"Register-KitAdapter 'deploy-kind' '([\w-]+)'", read(f)) if k not in ks]
+    for f in sorted(glob.glob(osp.join(OWN, 'skills', '**', '*.py'), recursive=True)):
+        ks += [k for k in re.findall(r"register\(\s*'deploy-kind',\s*'([\w-]+)'", read(f)) if k not in ks]
     return ks
 def deploy_kind(d):
     if d.get('kind'):
         return str(d['kind'])
-    # registry: deploy kinds: pokey/adapters/deployed-checks.ps1 (kind deploy-kind)
+    # registry: deploy kinds: pokey/lib/deployed.py (kind deploy-kind)
     return next((k for k in ('laneApk', 'ssh', 'tag', 'probe', 'manual', 'awsStack', 'command') if d.get(k)), 'ci-job' if d.get('branch') else '')
 
 def config_rules(kit, c):
@@ -339,11 +337,11 @@ def config_rules(kit, c):
             out('ACT', 'CONFIG-VALUE', f'{w}.checkout', 'folder does not exist on this machine')
         for k in ('linkFrom',):
             if r.get(k) and not osp.isdir(osp.expanduser(str(r[k]))):
-                out('ACT', 'CONFIG-VALUE', f'{w}.{k}', 'folder does not exist (wt.ps1 new fails)')
+                out('ACT', 'CONFIG-VALUE', f'{w}.{k}', 'folder does not exist (crafty.py wt new fails)')
         for t, ds in (r.get('linkFromByTarget') or {}).items():
             for d in (ds if isinstance(ds, list) else [ds]):   # a path or a list of dep stores
                 if d and not osp.isdir(osp.expanduser(str(d))):
-                    out('ACT', 'CONFIG-VALUE', f'{w}.linkFromByTarget.{t}', 'folder does not exist (wt.ps1 new fails)')
+                    out('ACT', 'CONFIG-VALUE', f'{w}.linkFromByTarget.{t}', 'folder does not exist (crafty.py wt new fails)')
                 std = f"_deps-{r.get('name')}-{str(t).replace('/', '-')}"   # one name per store (docs/reference/worktrees.md "Dependency stores")
                 leaf = osp.basename(str(d or '').replace('\\', '/').rstrip('/'))
                 if d and leaf != std and not leaf.startswith(std + '-'):
@@ -386,7 +384,7 @@ def config_rules(kit, c):
         if len(who) > 1:
             out('ACT', 'CONFIG-VALUE', f'kit.local.json localEnv port {p}', f'used by {len(who)} services (ports must be unique across envs)')
 
-BIRDS = ('falcon', 'kestrel', 'osprey', 'heron', 'merlin', 'harrier', 'kite', 'swift', 'raven', 'wren', 'egret', 'ibis', 'lark', 'owl', 'petrel', 'robin', 'shrike', 'tern', 'finch', 'plover')   # wt-pool.ps1 KitBirds
+BIRDS = ('falcon', 'kestrel', 'osprey', 'heron', 'merlin', 'harrier', 'kite', 'swift', 'raven', 'wren', 'egret', 'ibis', 'lark', 'owl', 'petrel', 'robin', 'shrike', 'tern', 'finch', 'plover')   # lib/wt_pool.py KitBirds
 
 
 def targets_rules(t):
@@ -397,7 +395,7 @@ def targets_rules(t):
         out('ACT', 'CONFIG-VALUE', 'targets.local.json default', 'names no entry of targets')
     birds = {str(b).lower() for b in cfg_at(resolve_config(config_layers(KIT_DIR)), 'pool.names') or BIRDS}
     for n, v in tg.items():
-        # a local env lane entry <base>-<bird> / <base><k>: URLs on its lane's ports and the base's logins (pokey.ps1 Resolve-PokeyTarget)
+        # a local env lane entry <base>-<bird> / <base><k>: URLs on its lane's ports and the base's logins (pokey.py Resolve-PokeyTarget)
         lb = (lambda m: m if m and m.group(2) in birds else None)(re.match(r'^(.+)-([a-z]+)$', n)) or re.match(r'^(.+?)(\d+)$', n)
         if lb and not (v or {}).get('web') and not (v or {}).get('api') and ((tg.get(lb.group(1)) or {}).get('web') or (tg.get(lb.group(1)) or {}).get('api')):
             continue
@@ -468,10 +466,10 @@ def cmd_recover(kit, fix):
         idle_h = (time.time() - max((osp.getmtime(osp.join(path, f)) for f in os.listdir(path)), default=0)) / 3600 if osp.isdir(path) else 99
         if rc_m == 0 and not wd.strip():
             if fix and idle_h > 2:
-                rc, _, e = pwsh(osp.join(kit, 'skills', 'crafty', 'crafty.ps1'), 'wt', 'remove', '-Dir', path)   # unlinks junctions first, deletes the merged branch
+                rc, _, e = kit_run(osp.join(kit, 'skills', 'crafty', 'crafty.py'), 'wt', 'remove', '-Dir', path)   # unlinks junctions first, deletes the merged branch
                 out('FIX' if rc == 0 else 'ACT', 'RECOVER-WORKTREE', path, f'kit worktree of finished branch {br} removed' + ('' if rc == 0 else f' failed: {e[:120]}'))
             elif idle_h > 2:
-                out('ACT', 'RECOVER-WORKTREE', path, f'kit branch {br} has nothing beyond origin/main (merged or never used) and the worktree is clean (idle {idle_h:.0f} h)', f'pwsh -File {osp.join(kit, "skills", "crafty", "crafty.ps1")} wt remove -Dir {path}')
+                out('ACT', 'RECOVER-WORKTREE', path, f'kit branch {br} has nothing beyond origin/main (merged or never used) and the worktree is clean (idle {idle_h:.0f} h)', f'python -X utf8 {osp.join(kit, "skills", "crafty", "crafty.py")} wt remove -Dir {path}')
             else:
                 out('INFO', 'RECOVER-WORKTREE', path, f'kit branch {br} has nothing new for origin/main, but the worktree was touched {idle_h * 60:.0f} min ago (in use?): leave it')
         else:
@@ -511,7 +509,7 @@ def cmd_recover(kit, fix):
         elif not r.get('completed'):
             age = (time.time() - osp.getmtime(osp.join(ld, f))) / 3600
             out('WARN', 'RECOVER-LAUNCH', r.get('runId', f), f'workflow launch with no completion, {age:.0f} h old ({osp.basename(str(r.get("script", "")))})',
-             'still running in a live session? leave it; dead -> resume (bossy E3) or bossy.ps1 launch -Done -RunId <id>')
+             'still running in a live session? leave it; dead -> resume (bossy E3) or bossy.py launch -Done -RunId <id>')
     bd = kit_path('board', kit=kit)
     for f in sorted(os.listdir(bd)) if osp.isdir(bd) else []:
         p = osp.join(bd, f)
@@ -532,7 +530,7 @@ def cmd_recover(kit, fix):
                 out('FIX', 'RECOVER-BOARD', f, f'stale board entry {e.get("agent")} ({e.get("run")}) marked left ({age_h:.0f} h without a heartbeat)')
             else:
                 out('WARN', 'RECOVER-BOARD', f, f'board entry {e.get("agent")} ({e.get("run")}) has no heartbeat for {age_h:.1f} h',
-                 'bossy.ps1 supervise -AutoFix closes finished workflow agents; > 12 h: kitbag.py audit recover --fix marks it left')
+                 'bossy.py supervise -AutoFix closes finished workflow agents; > 12 h: kitbag.py audit recover --fix marks it left')
     for root in (cfg or {}).get('worktreeRoots') or []:
         root = osp.expanduser(str(root))
         for d in sorted(os.listdir(root)) if osp.isdir(root) else []:
@@ -542,26 +540,26 @@ def cmd_recover(kit, fix):
                 if not osp.isdir(gd):
                     out('ACT', 'RECOVER-ORPHAN', osp.join(root, d), 'worktree folder whose repo record is gone (git cannot see or clean it)',
                      'check it holds nothing unpushed, then the lead deletes the folder; run git worktree prune in its repo')
-    cl = osp.join(kit, 'skills', 'bossy', 'bossy.ps1')
-    rc, o, e = pwsh(cl, 'cleanup', *(['-Quiet'] if fix else ['-DryRun']), timeout=kit_param('audit.cleanupTimeoutSec'), param='audit.cleanupTimeoutSec')   # without the verb: usage, exit 2
+    cl = osp.join(kit, 'skills', 'bossy', 'bossy.py')
+    rc, o, e = kit_run(cl, 'cleanup', *(['-Quiet'] if fix else ['-DryRun']), timeout=kit_param('audit.cleanupTimeoutSec'), param='audit.cleanupTimeoutSec')   # without the verb: usage, exit 2
     if rc == 124:
-        out('WARN', 'RECOVER-CLEANUP', 'bossy.ps1 cleanup', 'did not finish within 5 min (git host lookups for many branches?): run it by hand with -DryRun')
+        out('WARN', 'RECOVER-CLEANUP', 'bossy.py cleanup', 'did not finish within 5 min (git host lookups for many branches?): run it by hand with -DryRun')
     elif rc != 0:
-        out('ACT', 'RECOVER-CLEANUP', 'bossy.ps1 cleanup', f'exit {rc}: {(e or o)[:200]}')
+        out('ACT', 'RECOVER-CLEANUP', 'bossy.py cleanup', f'exit {rc}: {(e or o)[:200]}')
     elif o and not fix:
-        out('INFO', 'RECOVER-CLEANUP', 'bossy.ps1 cleanup -DryRun', f'{len(o.splitlines())} line(s) of clutter it would remove (--fix runs it; safe: it skips anything in use)')
+        out('INFO', 'RECOVER-CLEANUP', 'bossy.py cleanup -DryRun', f'{len(o.splitlines())} line(s) of clutter it would remove (--fix runs it; safe: it skips anything in use)')
     elif fix:
-        out('FIX', 'RECOVER-CLEANUP', 'bossy.ps1 cleanup', 'ran (bossy.ps1 audit -Since 1h shows what it freed)')
+        out('FIX', 'RECOVER-CLEANUP', 'bossy.py cleanup', 'ran (bossy.py audit -Since 1h shows what it freed)')
     rt = kit_path('runtime', kit=kit)
     size = 0
-    for d, _, fs in os.walk(rt):
+    for d, _, fs in os.walk(rt):   # walk-ok: audit recover sizes the whole runtime once, on request
         for f in fs:
             try:
                 size += osp.getsize(osp.join(d, f))
             except OSError:
                 pass
     if size > 5 * 1024 ** 3:
-        out('WARN', 'RECOVER-RUNTIME', rt, f'runtime holds {size / 1024 ** 3:.1f} GB', 'find the folder that grows; add a prune rule to bossy.ps1 cleanup')
+        out('WARN', 'RECOVER-RUNTIME', rt, f'runtime holds {size / 1024 ** 3:.1f} GB', 'find the folder that grows; add a prune rule to bossy.py cleanup')
 
 
 # ---- release: next SemVer + notes from Conventional Commits
@@ -596,7 +594,7 @@ def cmd_release(a):
         if items:
             notes += [f'## {g}', *items, '']
     if retired:
-        notes += ['## Retired lessons (bossy.ps1 learn -History)', *[f'- {x[2:]}' for x in retired[:200]], '']
+        notes += ['## Retired lessons (bossy.py learn -History)', *[f'- {x[2:]}' for x in retired[:200]], '']
     text = '\n'.join(notes)
     print(text)
     if '--tag' in a or '--publish' in a:
@@ -686,7 +684,7 @@ def workflow_calls(kit):
     if not node:
         return []
     with tempfile.TemporaryDirectory() as tmp:
-        src = osp.join(tmp, 'cost.mjs')
+        src = osp.join(tmp, 'cost.mjs')   # ref-ok: a temp node ES module that renders the workflows
         with open(src, 'w', encoding='utf-8') as fh:
             fh.write(COST_MJS)
         rc, o, e = run([node, src, kit], timeout=kit_param('audit.stepTimeoutSec'), param='audit.stepTimeoutSec')
@@ -726,7 +724,6 @@ def cmd_cost(a):
     return 0
 
 # ---- scan: consistency and script pitfall candidates for agents/kitty.md step 4 (the agent proves each; moved from kitbag.py)
-LIBS = ('lib.ps1',)   # dot-sourced: an exit there ends the caller
 def config_doc_keys(kit):
     doc = section(read(osp.join(kit, CONF_DOC)), 'Configuration') or ''
     keys = set(re.findall(r'`([A-Za-z][\w]*(?:\.[\w]+)*)', doc))
@@ -748,7 +745,7 @@ def script_config_keys(kit, files):
     pats = [re.compile(r"Get-Kit(?:Setting|Value)\s+'([\w.]+)'"), re.compile(r"""(?<!\w)CFG\.get\(\s*['"](\w+)"""),
       re.compile(r"""(?<!\w)CFG\[['"](\w+)"""), re.compile(r'\$cfg\.(\w+)')]
     for f in files:
-        if not f.endswith(('.ps1', '.py')) or f.endswith('kitbag.py') or f.startswith('tests/'):   # tests read made-up keys
+        if not f.endswith('.py') or f.endswith('kitbag.py') or f.startswith('tests/'):   # tests read made-up keys
             continue
         text = read(osp.join(kit, f))
         use = pats if re.search(r"""Join-Path[^\n]*kit\.local\.json['"]""", text) else pats[:3]   # $cfg.<key> only where kit.local.json is loaded (layer-ok: a pattern)
@@ -778,8 +775,8 @@ def cmd_scan(kit):
             sk = re.search(r'skills/([\w-]+)/SKILL\.md', texts[f])
             if tools and sk:
                 st, tl = read(osp.join(kit, f'skills/{sk.group(1)}/SKILL.md')), tools.group(1)
-                if re.search(r'\.ps1\b', st) and not re.search(r'\b(Bash|PowerShell)\b', tl):
-                    out('ACT', 'AGENT-TOOLS', f, f'its skill {sk.group(1)} runs scripts, but tools ({tl}) has neither Bash nor PowerShell')
+                if re.search(r'\.py\b', st) and not re.search(r'\bBash\b', tl):
+                    out('ACT', 'AGENT-TOOLS', f, f'its skill {sk.group(1)} runs scripts, but tools ({tl}) has no Bash')
                 if re.search(r'\b(Edit|Write)\b', st) and 'never edits' not in texts[f].lower() and not re.search(r'\b(Edit|Write)\b', tl) and 'read-only' not in texts[f].lower():
                     out('WARN', 'AGENT-TOOLS', f, f'its skill mentions editing files, tools ({tl}) cannot edit')
     # config: example keys documented, documented keys read
@@ -788,7 +785,7 @@ def cmd_scan(kit):
     for p in key_paths(ex or {}):
         if '.' in p and not any(p.startswith(m + '.') for m in USER_MAPS) and p not in documented and f'`{p}' not in doc and not under_documented(p, documented):
             out('ACT', 'CONFIG-UNDOC', f'kit.example.json {p}', 'not documented in docs/reference/configuration.md')
-    code = '\n'.join(t for f, t in texts.items() if f.endswith(('.ps1', '.py', '.mjs', '.js')))
+    code = '\n'.join(t for f, t in texts.items() if f.endswith(('.py', '.js')))
     for key in sorted(set(re.findall(r'^\| `([A-Za-z][\w.]*)`', doc.split('### Tracker')[0], re.M))):
         if not re.search(r'[\'".]' + re.escape(key.split('.')[-1]) + r'\b', code):
             out('WARN', 'CONFIG-UNUSED', f'docs/reference/configuration.md {key}', 'documented, but no script seems to read it (dead key, or read under another name?)')
@@ -799,78 +796,33 @@ def cmd_scan(kit):
         elif ex is not None and top not in ex:
             out('WARN', 'CONFIG-EXAMPLE', where, f'"{top}" is documented but missing from kit.example.json')
     for f, t in texts.items():
-        if not f.startswith('examples/') and f.endswith(('.ps1', '.py', '.js', '.mjs', '.md', '.json')):
+        if not f.startswith('examples/') and f.endswith(('.py', '.js', '.md', '.json')):
             for ln, line in enumerate(t.split('\n'), 1):
                 if re.search(r'(?<![\w/])[A-Za-z]:[\\/](?:Users|Codebase|src|work|Projects)\b|/home/\w+/|/Users/\w+/', line) and not re.search(r'e\.g\.|example|<|//|^\s*#|Windows:', line):
                     out('WARN', 'GENERIC-PATH', f'{f}:{ln}', 'absolute machine path: config key or derived path instead?')
-        if f.endswith('.ps1'):
-            ps_pitfalls(f, t)
-        elif f.endswith('.py'):
+        if f.endswith('.py'):
             for ln, line in enumerate(t.split('\n'), 1):
                 if re.match(r'\s*except\s*:', line):
                     out('WARN', 'PY-BARE-EXCEPT', f'{f}:{ln}', 'bare except: hides real errors (KeyboardInterrupt too)')
                 if re.search(r'(?<![\w.])open\(', line) and 'encoding' not in line and not re.search(r"""['"][rwax+]*b[rwax+]*['"]""", line):
                     out('WARN', 'PY-ENCODING', f'{f}:{ln}', 'open() without encoding= reads cp1252 on Windows')
-    doc_flags(texts)
-
-def ps_pitfalls(f, t):
-    code = strip_ps_comments(t)
-    lines = code.split('\n')
-    for lb, b, a, la in ps_case(t):   # the second spelling overwrites the first
-        out('WARN', 'PS-CASE', f'{f}:{lb}', f'${b} (line {lb}) is the same variable as ${a} (line {la}): PowerShell names are case-insensitive')
-    for ln, line in enumerate(lines, 1):
-        m = re.search(r'\$(\w+)\s*=(?![=~])', line)
-        if m and m.group(1).lower() in AUTOMATIC - {'lastexitcode'} and not re.search(r'\[(ref)\]', line):
-            out('WARN', 'PS-AUTOVAR', f'{f}:{ln}', f'assigns automatic variable ${m.group(1)} (silently overwritten / ignored)')
-        if re.search(r'\.Substring\(\s*[^,()]+,\s*\d+\s*\)', line) and not re.search(r'Min\(|\.Length\s*-g[te]|-g[te]\s*\d|ToString\(|GetBytes|Guid', line):
-            out('WARN', 'PS-SUBSTRING', f'{f}:{ln}', '.Substring(i, n) with a fixed n and no length guard on the line: throws on short strings')
-        if osp.basename(f) in LIBS and re.match(r'\s*exit\b', line):
-            out('WARN', 'PS-LIB-EXIT', f'{f}:{ln}', 'exit in a dot-sourced library ends the CALLER')
-    pm = re.search(r'(?is)^\s*param\s*\((.*?)\)\s*$', code, re.M)
-    if pm:
-        for m in re.finditer(r'\[string\[\]\]\s*\$(\w+)', pm.group(1)):
-            v = m.group(1)
-            if not re.search(r'Split-KitList[^\n]*\$' + v + r'\b|\$' + v + r'\b[^\n]*-split', code, re.I):
-                out('WARN', 'PS-FILE-ARRAY', f, f'[string[]]${v}: `pwsh -File` passes "a,b" as ONE string; use Split-KitList')
-        for m in re.finditer(r'\$(input|args|host|error|matches|pid|home)\b', pm.group(1), re.I):
-            out('ACT', 'PS-AUTOVAR', f, f'parameter ${m.group(1)} shadows an automatic variable')
-
-def doc_flags(texts):
-    """`<script>.ps1 -Flag` in Markdown where the script has no such parameter (docs that contradict scripts)."""
-    params = {}
-    for f, t in texts.items():
-        if f.endswith('.ps1'):   # any verb's param block taking the flag counts
-            for m in re.finditer(r'(?is)\bparam\s*\((.*?)\)\s*\n', strip_ps_comments(t)):
-                ps = {x.lower() for x in re.findall(r'\$(\w+)', m.group(1))} | {x.lower() for x in re.findall(r"Alias\('([^']+)'", m.group(1))}
-                params.setdefault(osp.basename(f), set()).update(ps)
-    for f, t in texts.items():
-        if not f.endswith('.md') or f.endswith('LESSONS.md'):
-            continue
-        for ln, line in enumerate(t.split('\n'), 1):
-            for span in re.findall(r'`([^`]+)`', line):
-                for m in re.finditer(r'([\w-]+\.ps1)((?:\s+[^\s|;]+)*)', span):
-                    s = m.group(1)
-                    for flag in re.findall(r'(?<![\w-])-([A-Za-z]\w+)', m.group(2)) if s in params else []:
-                        fl = flag.lower()
-                        if fl not in ('file', 'noprofile', 'command', 'whatif', 'verbose', 'erroraction') and not any(p.startswith(fl) for p in params[s]):
-                            out('WARN', 'DOC-FLAG', f'{f}:{ln}', f'`{s} -{flag}`: {s} has no such parameter')
 
 # ---- faults: agents' failed commands -> signatures -> recurring script-fault items (owner 2026-11-25; supervise FAULTS ACT)
 # (class, output rx, command rx, prevention, since): first match wins; a prevention shipped on `since`; a hit after it = a leak
-FAULT_GUARD = 'guard (crafty adapters/guard-scripts.ps1): '
+FAULT_GUARD = 'guard (crafty lib/guard_scripts.py): '
 FAULT_KIT = r'\b(crafty|bossy|pokey|envy|phoney|reversy|devtools|kitbag\w*|browser|video)\.(ps1|py|mjs)\b'   # a kit verb in the command
 FAULT_CLASSES = [
-    ('ps-case-clash', None, None, FAULT_GUARD + 'a work/agents .ps1 with $a and $A in one scope is denied at Write / Edit and before it runs', '2026-11-25'),
-    ('tool-missing', r'No such tool available: \w+', None, 'accepted: this agent type has no PowerShell tool and no hook sees a missing tool; AGENTS.md "Multi-agent work" names the fallback (pwsh -NoProfile -File <x.ps1> from Bash)', ''),
+    ('ps-case-clash', None, None, FAULT_GUARD + 'a work/agents .ps1 with $a and $A in one scope is denied at Write / Edit and before it runs', '2026-11-25'),   # ref-ok: classifies agents' past shell faults (history text)
+    ('tool-missing', r'No such tool available: \w+', None, 'accepted: this agent type has no PowerShell tool and no hook sees a missing tool; AGENTS.md "Multi-agent work" names the fallback (python -X utf8 <x.ps1> from Bash)', ''),   # ref-ok: classifies agents' past shell faults (history text)
     ('py-shim-quote', r'goto :error|was unexpected at this time', None,FAULT_GUARD + 'bare python -c code with a newline, \\" or an unquoted & | < > ^ ( ) % through a .bat shim: write a .py', '2026-11-27'),
     ('msys-path', r'[A-Za-z]:[\\/]Program Files[\\/]Git[\\/](?!(bin|cmd|usr|mingw64|etc)\b)\w', None, FAULT_GUARD + 'a Git Bash /x argument to a Windows program (git too) runs with MSYS_NO_PATHCONV=1 (rewritten): a leading /x, =/x, "/x inside a pattern', '2026-12-02'),
     ('java-escape', r'illegal escape character', None, 'accepted: guard rule retired 2026-11-27 (0 hits in 30 d): javac names the illegal escape and its line', ''),
-    ('wrapper-path', r"(mvnw|gradlew)(\.cmd|\.bat)?['\"]?:? (No such file|not found|is not recognized|command not found)|there is no POM in this directory", None, 'accepted: guard rule retired 2026-11-27 (0 hits in 30 d): the shell says the wrapper is not found; run it from the module root or crafty.ps1 check -Dir', ''),
+    ('wrapper-path', r"(mvnw|gradlew)(\.cmd|\.bat)?['\"]?:? (No such file|not found|is not recognized|command not found)|there is no POM in this directory", None, 'accepted: guard rule retired 2026-11-27 (0 hits in 30 d): the shell says the wrapper is not found; run it from the module root or crafty.py check -Dir', ''),
     ('sh-quote', r'unexpected EOF while looking for matching|syntax error near unexpected token|syntax error: unexpected end of file', None, FAULT_GUARD + 'bash -n before every Bash call; what breaks after bash -n passed: a command over guard.bashMaxChars, $\'\\r\' inside $(...)', '2026-12-01'),
-    ('ps-parse', r'ParserError|Unexpected token|Missing closing|string is missing the terminator|Missing expression', None, FAULT_GUARD + 'bash pwsh -Command payloads parsed first, a double-quoted one after Bash fills its $names; backticks in one; pwsh -File <work/agents .ps1> and a heredoc-written .ps1 parsed before they run (a PowerShell tool call reports its own parse error)', '2026-12-01'),
-    ('state-moved', r'[\\/]\.state[\\/]+tracking\.json', None, 'accepted: guard rule retired 2026-11-27 (0 hits in 30 d): the one-off tracking.json move is done; tasks/<id>.json, bossy.ps1 track show', ''),
+    ('ps-parse', r'ParserError|Unexpected token|Missing closing|string is missing the terminator|Missing expression', None, FAULT_GUARD + 'bash pwsh -Command payloads parsed first, a double-quoted one after Bash fills its $names; backticks in one; python -X utf8 <work/agents .ps1> and a heredoc-written .ps1 parsed before they run (a PowerShell tool call reports its own parse error)', '2026-12-01'),   # ref-ok: classifies agents' past shell faults (history text)
+    ('state-moved', r'[\\/]\.state[\\/]+tracking\.json', None, 'accepted: guard rule retired 2026-11-27 (0 hits in 30 d): the one-off tracking.json move is done; tasks/<id>.json, bossy.py track show', ''),
     ('posix-path', r"No such file or directory: '/(tmp|[A-Za-z])/", None, FAULT_GUARD + 'a /tmp path inside python or node code (a /c/... from a $(...) expansion: not seen)', '2026-11-25'),   # arch-ok: matches agents' /tmp, writes none
-    ('py-shell-source', r'SyntaxError: (unterminated string literal|unexpected character after line continuation)|re\.(PatternError|error): (unterminated character set|bad escape)', None, FAULT_GUARD + 'python -c inside pwsh -Command, sed -i with escaped backslashes on a .py, \\\\ the Bash tool halves (heredoc, \'...\', unquoted, \\\\\\\\ in "..." around python \'...\')', '2026-12-03'),
+    ('py-shell-source', r'SyntaxError: (unterminated string literal|unexpected character after line continuation)|re\.(PatternError|error): (unterminated character set|bad escape)', None, FAULT_GUARD + 'python -c inside pwsh -Command, sed -i with escaped backslashes on a .py, \\\\ the Bash tool halves (heredoc, \'...\', unquoted, \\\\\\\\ in "..." around python \'...\')', '2026-12-03'),   # ref-ok: classifies agents' past shell faults (history text)
     ('decide-wait-timeout', r'^Terminated\b', r'\bdecide\s+wait\b', FAULT_GUARD + 'a shell timeout around decide wait; its default -MaxMinutes 4 stays inside the 5 min prompt cache', '2026-11-25'),
     ('shell-timeout', r'^Terminated\b', r'(^|[;&|(]\s*)timeout\s', 'accepted: the caller\'s own shell timeout ended its own script (the limit it chose; crafty SKILL.md: the tool timeout or run_in_background)', ''),
     ('replace-miss', r'^Exception:( miss)?\s*$', r'ReadAllText', 'accepted: the caller\'s scripted replace stopped on its own miss check, nothing written (the Edit tool reports a miss itself)', ''),
@@ -878,7 +830,7 @@ FAULT_CLASSES = [
     ('board-msg-sender', r'^usage: board msg', FAULT_KIT, 'script: board msg takes the sender from -Session or KIT_AGENT / CLAUDE_AGENT; the SendMessage deny names -Agent', '2026-11-25'),
     ('prose-refused', r'refused: \d+ prose finding', None, 'accepted: a kit prose check refusing by design (wt commit, mr, tracker): its line names the fix (rewrite, same facts, or -ProseOk <why>)', ''),
     ('kit-usage', r'^usage:', FAULT_KIT, '', ''),
-    ('kit-verb', r'.', FAULT_KIT, 'accepted: a kit verb refusing by design (calls.jsonl rc; friction: bossy.ps1 learn)', ''),
+    ('kit-verb', r'.', FAULT_KIT, 'accepted: a kit verb refusing by design (calls.jsonl rc; friction: bossy.py learn)', ''),
     ('own-assert', r'^AssertionError\b', None, 'accepted: the caller\'s own assert stopped its script (a scripted replace\'s miss check, nothing written); base-tools (2026-12-01) sends edits to the Edit tool', ''),
     ('own-script-check', r'^Error: (?!Cannot find module|ENOENT|EACCES|spawn )', r'work[\\/]agents[\\/].*\bnode\s+\S+\.m?js\b|\bnode\s+\S*work[\\/]agents[\\/]\S+\.m?js\b', 'accepted: an agent\'s own node script (in its work/agents folder) threw its own check (a login or capture it expected), nothing the kit runs', ''),
     ('file-locked', r'being used by another process|Device or resource busy|Text file busy', None, '', ''),
@@ -888,7 +840,7 @@ FAULT_CLASSES = [
     ('probe', r'^(ls|cat|grep|head|tail|wc|find|stat|cd|du|file|diff|cmp|sed|rg):', None, 'accepted: a look at a path that is not there (no fix)', ''),
     ('path-missing', r'No such file or directory|Cannot find path|does not exist|cannot find the (file|path)|FileNotFoundError', None, FAULT_GUARD + 'cd / git -C to a missing absolute folder (unless its own 2>/dev/null or ||) names the nearest parent\'s folders; python -c opening a missing literal file (open(\'x\'), for f in [\'x\']) names the near files', '2026-12-03'),
     ('py-exception', r'^Traceback|^[\w.]+(Error|Exception): ', None, '', ''),
-    ('ps-quote', r'.', r"\bpwsh\b[^\n]*-Command\s+'[^']*[^']''[^']", FAULT_GUARD + "'' inside a single-quoted Bash word (PowerShell's escaped quote) vanishes in Bash: denied, the message names '\\'' or a .ps1", '2026-12-02'),   # last: any more specific class wins
+    ('ps-quote', r'.', r"\bpwsh\b[^\n]*-Command\s+'[^']*[^']''[^']", FAULT_GUARD + "'' inside a single-quoted Bash word (PowerShell's escaped quote) vanishes in Bash: denied, the message names '\\'' or a .ps1", '2026-12-02'),   # last: any more specific class wins; ref-ok: classifies agents' past shell faults
 ]
 FAULT_KNOWN = re.compile('|'.join(c[1] for c in FAULT_CLASSES[2:6]))   # error text that marks a fault even under exit 0 (a pipe hides it)
 FAULT_READ = re.compile(r'^\s*(cd\s+\S+\s*(&&|;)\s*)?(cat|grep|rg|sed|head|tail|less|git\s+(show|diff|log|grep)|Get-Content|Select-String)\b|.*\blearn\b[^|;&\n]*\s-(Read|Show|History|Stats)\b(?!.*(;|&&))')   # learn prints lessons that quote fault text
@@ -921,7 +873,7 @@ def fault_line(text):
 
 def fault_class(cmd, text):
     """(class, prevention, since) of one failed command."""
-    for m in re.finditer(r'[^\s\'";|&]+\.ps1\b', cmd or ''):
+    for m in re.finditer(r'[^\s\'";|&]+\.ps1\b', cmd or ''):   # ref-ok: an agent's own old script in a past command
         p = re.sub(r'^/([A-Za-z])/', r'\1:/', m.group(0).replace('\\', '/'))
         if '/work/agents/' in p and osp.isfile(p) and ps_case(read(p)):
             return FAULT_CLASSES[0][0], FAULT_CLASSES[0][3], FAULT_CLASSES[0][4]
@@ -932,7 +884,7 @@ def fault_class(cmd, text):
     return 'exit', '', ''
 
 def fault_roots():
-    """(harness, root, glob) of the Claude Code transcript tree (lib.ps1 transcript adapter; KIT_TRANSCRIPTS overrides)."""
+    """(harness, root, glob) of the Claude Code transcript tree (_kit.vendors transcript adapter; KIT_TRANSCRIPTS overrides)."""
     home, ws = osp.expanduser('~'), osp.dirname(main_clone(KIT_DIR))
     return [('claude', os.environ.get('KIT_TRANSCRIPTS') or osp.join(home, '.claude', 'projects', re.sub(r'[^A-Za-z0-9]', '-', ws)), '**/*.jsonl')]
 
@@ -1379,7 +1331,7 @@ def cmd_tools(a):
     use, rows = tool_use(days), []
     for r in manifest(KIT_DIR).get('agents') or {}:
         allow = (role_tools(r, KIT_DIR, True) or '').split(', ')
-        got = {t: n for t, n in use.get(r, {}).items() if t not in HARNESS_TOOLS and re.match(r'^(mcp__[\w-]+|[A-Z]\w*)$', t)}   # no invented names (bash, pwsh)
+        got = {t: n for t, n in use.get(r, {}).items() if t not in HARNESS_TOOLS and re.match(r'^(mcp__[\w-]+|[A-Z]\w*)$', t)}   # no invented names (lowercase shell names)
         ok = lambda t: t in allow or any(t.startswith(g + '__') for g in allow if g.startswith('mcp__'))
         rows.append({'role': r, 'allow': allow, 'calls': sum(got.values()), 'unused': [t for t in allow if not any(u == t or u.startswith(t + '__') for u in got)],
           'denied': {t: n for t, n in got.items() if not ok(t)}})

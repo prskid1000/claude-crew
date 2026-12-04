@@ -1,4 +1,4 @@
-# Usage: dot-sourced by lib.ps1 from adapters/. Exit codes: none here (its verbs exit through lib.ps1).
+# Usage: loaded by devtools.py from adapters/. Exit codes: none here (its verbs exit through devtools.py).
 """Report adapter confluence: reports.type confluence = a page via REST. Env CONFLUENCE_URL (wiki base), CONFLUENCE_TOKEN (bearer;
 + CONFLUENCE_EMAIL: basic); reports.space, reports.parent (page id). Readers = the space / parent page permissions.
 Sections: L10 rest · L35 publish · L46 evidence · L79 selftest

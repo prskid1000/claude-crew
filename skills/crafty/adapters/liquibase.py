@@ -1,5 +1,5 @@
-# Usage: dot-sourced by lib.ps1 from adapters/. Exit codes: none here (its verbs exit through lib.ps1).
-"""Liquibase plugin: `devtools.py lbcheck <master.xml> [since]`, the Liquibase sanity check `crafty.ps1 check -Step migrations` runs
+# Usage: loaded by devtools.py from adapters/. Exit codes: none here (its verbs exit through devtools.py).
+"""Liquibase plugin: `devtools.py lbcheck <master.xml> [since]`, the Liquibase sanity check `crafty.py check -Step migrations` runs
 for a repo without its own `repos[].migrations.check`. Loaded by devtools.py from skills/crafty/adapters/.
 Sections: L8 lbcheck · L105 keepboth"""
 import os, re, sys
@@ -36,13 +36,13 @@ def lb_rules():
 
 
 def lbcheck(argv):
-    """Liquibase sanity check (crafty.ps1 check): replays master.xml's includes; flags (migrations.lbcheck, lb_rules) create / add
+    """Liquibase sanity check (crafty.py check): replays master.xml's includes; flags (migrations.lbcheck, lb_rules) create / add
 of an existing table / column without <preConditions>; requireRollback: schema changeSets without <rollback> (beyond auto-rollback
 types), not-reversible ones with an empty one; tagDatabaseAlone: a <tagDatabase> changeSet with anything beside it.
 Reports files whose stampPattern stamp >= since, or whose path ends with one in env LBCHECK_CHANGED ('|', repo-relative), or all
 when since is 0; prints issues + 'ISSUES <n>', exit 1 if n."""
     if not argv or argv[0] in ('-h', '--help'):
-        print('python devtools.py lbcheck <master.xml> [since]   Liquibase sanity check (run by crafty.ps1 check -Step migrations)')
+        print('python devtools.py lbcheck <master.xml> [since]   Liquibase sanity check (run by crafty.py check -Step migrations)')
         return 0 if argv else 2
     sys.stdout.reconfigure(encoding='utf-8')
     master, since = os.path.abspath(argv[0]), argv[1] if len(argv) > 1 else '0'

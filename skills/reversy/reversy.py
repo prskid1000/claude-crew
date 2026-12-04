@@ -1,5 +1,5 @@
 """reversy.py: clean-room reverse engineering of shipped apps and binaries without source: one capped summary per verb, a
-cached index that find / show read, evidence records. Run from pwsh 7:
+cached index that find / show read, evidence records.
   python -X utf8 <kit>/skills/reversy/reversy.py <verb> <target> [options] [--agent <id>] [--page n] [--again]
 Verbs: binary <exe|dll|so|elf|raw> [--quick] [--timeout s]   PE/ELF facts, Go / Rust / PE resources, Ghidra index of every function
   managed <.NET dll|exe>   CLI metadata: types, methods, P/Invoke, user strings (show <Type> = ilspycmd source)

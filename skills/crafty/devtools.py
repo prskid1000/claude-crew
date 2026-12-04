@@ -1,5 +1,5 @@
 """devtools.py: tracker / git-host / docs helpers for agents (crafty steps 6-7). Host and project come from the worktree's
-`origin` remote, the MR target from its crafty.ps1 wt record. Tracker reads and status changes: crafty.ps1 tracker.
+`origin` remote, the MR target from its crafty.py wt record. Tracker reads and status changes: crafty.py tracker.
 
  python -X utf8 devtools.py finish <taskId> <testing.md|url|-> [review] [--ai <ai.md|url>] [--prose-ok "<why>"] [--quality-ok "<why>"]   the docs given
   (process.gates.finish builtin:testingDocs: process.docs) by key after the local loop PASS, the links block, status;
@@ -11,9 +11,9 @@
   --check: only the gates, before the push; target: wt record, else repos[].targets of the changed paths (two lines: refused)
  python -X utf8 devtools.py spec write|link|gaps|show <task|subject> ...   the task's or a subject's spec doc (versioned; finish refuses S-ids no case cites); spec --help: the JSON fields
  python -X utf8 devtools.py render <kind> <spec.json> [<out file>]   an artefact rendered from its spec (kinds: mr-title mr-body commit
-  final-report retro wave-brief; crafty.ps1 wt commit -Spec)
+  final-report retro wave-brief; crafty.py wt commit -Spec)
   mr: a text over its prose limits is refused (exit 1); --prose-ok keeps a format the brief fixes; code over docs.<kind>.code: --code-ok "<owner's words>"
- finish / mr / doc --key <task>:testing-*: the prior-work gate (crafty.ps1 prior -Task <id> first); --override "<why>" passes, logged
+ finish / mr / doc --key <task>:testing-*: the prior-work gate (crafty.py prior -Task <id> first); --override "<why>" passes, logged
  python -X utf8 devtools.py followups <findings.json> <mr url> ...   non-blocking review findings -> each MR's "## Follow-ups"
  mr / merge [--scope "<glob>,.."] [--scope-ok <decision id>]: a diff outside the area (--scope, else the wt lease / new -Scope record)
   is refused naming the files; --scope-ok = a person's decide record -Gate scope -Item <branch>, logged
@@ -31,7 +31,7 @@
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L48 config · L87 run · L175 tracker · L365 process · L594 git host · L667 scope · L774 MR · L1002 merge · L1337 docs ·
   L1578 publish · L2152 render · L2807 spec · L3356 plugins · L3370 selftest · L4116 CLI
-Config (..\\kit.local.json): "tracker" (crafty.ps1 tracker, default none), "reports" + "driveParent" (doc / evidence:
+Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 CLIs: shutil.which.
 """
@@ -40,21 +40,21 @@ from datetime import datetime, timezone
 
 KIT = os.path.dirname(os.path.abspath(__file__))  # crafty skill folder
 KIT_DIR = os.path.dirname(os.path.dirname(KIT))   # the kit (.claude)
-os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # git probes never rewrite a repo's index (lib.ps1, kitbag.py too)
+os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # git probes never rewrite a repo's index (_kit, kitbag.py too)
 sys.path.insert(0, os.path.join(KIT_DIR, 'skills', 'bossy'))
 from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, step, plugin, resolve_config, config_layers, run as kit_run, param_obs   # shared
 
 
 # ---- config: the settings layers (a kit worktree reads the main clone's), report adapters, plugin verbs
 CFG = resolve_config(config_layers(KIT_DIR))   # org < personal < machine (SETUP.md "Org layer")
-try:   # vocab.json: the built-in vocabulary lib.ps1 reads too (statuses, tracker vendors, testing docs)
+try:   # vocab.json: the built-in vocabulary _kit reads too (statuses, tracker vendors, testing docs)
     VOCAB = json.load(open(os.path.join(KIT, 'vocab.json'), encoding='utf-8'))
 except Exception:
     VOCAB = {}
 
 
 def cfg(path, default=None):
-    """kit.local.json value at a dotted path; missing / None / '' -> default (lib.ps1 Get-KitSetting)."""
+    """kit.local.json value at a dotted path; missing / None / '' -> default (_kit.config.setting)."""
     cur = CFG
     for p in path.split('.'):
         if not isinstance(cur, dict) or p not in cur:
@@ -172,14 +172,14 @@ def _body(arg):
     raise SystemExit(f'file not found: {arg} - write it first (nothing was created)')
 
 
-# ---- tracker: crafty.ps1 tracker
-DEV = os.path.join(KIT, 'crafty.ps1')
-PWSH = shutil.which('pwsh') or shutil.which('powershell')
+# ---- tracker: crafty.py tracker
+DEV = os.path.join(KIT, 'crafty.py')
+PY = [sys.executable or 'python', '-X', 'utf8']   # kit entries run in a child python
 TRACKER_TYPE = (os.environ.get('KIT_TRACKER_TYPE') or (CFG.get('tracker') or {}).get('type') or 'none').lower()
 
 
 def _tracker(*args):
-    """crafty.ps1 tracker <verb>; long texts go via a temp file."""
+    """crafty.py tracker <verb>; long texts go via a temp file."""
     tmp = []
     try:
         argv = []
@@ -193,7 +193,7 @@ def _tracker(*args):
                 x = p
             argv.append(x)
         w = bool(argv) and argv[0] in ('status', 'comment', 'describe', 'create', 'rename', 'parent', 'attach', 'update')
-        return _run([PWSH, '-NoProfile', '-NonInteractive', '-File', DEV, 'tracker', *argv], check=w, write=w)
+        return _run([*PY, DEV, 'tracker', *argv], check=w, write=w)
     finally:
         for p in tmp:
             with contextlib.suppress(OSError):
@@ -252,7 +252,7 @@ TAG = cfg('tracker.branchTag') or vendor().get('branchTag') or ''
 
 
 def branch_rx():
-    """lib.ps1 Get-KitTaskTagRx: tracker.branchRx, else branchTag, else the vendor's branchRx / idPattern ('' = none); group id."""
+    """_kit.tracker.task_tag_rx: tracker.branchRx, else branchTag, else the vendor's branchRx / idPattern ('' = none); group id."""
     v = vendor()
     rx = cfg('tracker.branchRx') or (rf'(?i){re.escape(TAG)}(?<id>[A-Za-z0-9]+)' if TAG else v.get('branchRx') or
                                      (rf'(?<![A-Za-z0-9])(?<id>{v["idPattern"]})(?![A-Za-z0-9])' if v.get('idPattern') else ''))
@@ -268,17 +268,17 @@ def statuses():
 
 
 def prior_gate(task, repo, what):
-    """Check before create (crafty.ps1 prior; lib.ps1 Assert-KitPrior: the same gate): prior ran within prior.validHours,
+    """Check before create (crafty.py prior; _kit.tracker.assert_prior: the same gate): prior ran within prior.validHours,
     nothing for this repo (or a duplicate task); the task's own tagged work (wave branches, commits, MRs): INFO; --override passes, logged."""
     if not task:
         return
     p = (state_read(os.path.join(kit_path('tasks'), re.sub(r'[^\w.-]', '_', task) + '.json')) or {}).get('prior') or {}
-    try:   # validUntil: crafty.ps1 prior stores it (prior.validHours)
+    try:   # validUntil: crafty.py prior stores it (prior.validHours)
         fresh = datetime.now().astimezone() < datetime.fromisoformat(p['validUntil']).astimezone()
     except (KeyError, TypeError, ValueError):
         fresh = False
     if not fresh and not OVERRIDE:
-        raise SystemExit(f'{what} refused: run crafty.ps1 prior -Task {task} first (check before create)')
+        raise SystemExit(f'{what} refused: run crafty.py prior -Task {task} first (check before create)')
     leaf = lambda r: re.split(r'[\\/]', r or '')[-1]
     hit, paired, known = [], [], (read_tracking().get('tasks') or {})
     for f in p.get('found') or []:
@@ -297,7 +297,7 @@ def prior_gate(task, repo, what):
     if hit:
         kitlog('calls', 'prior-refused', {'task': task, 'what': what, 'found': f"{hit[0].get('kind')} {hit[0].get('ref')}"})
         raise SystemExit(f"{what} refused: already exists: {'; '.join(f'{h.get("kind")} {h.get("ref")} {h.get("title")}' for h in hit)}: "
-                         f"reuse it (a task: extend it with crafty.ps1 tracker scope -Task <id> -Add '<item>'), or --override '<reason>'")
+                         f"reuse it (a task: extend it with crafty.py tracker scope -Task <id> -Add '<item>'), or --override '<reason>'")
 
 
 def doc_prior(key):
@@ -362,7 +362,7 @@ def set_status(tid, status):
     return _tracker('status', tid, status)
 
 
-# ---- process: gates + testing docs (lib.ps1 Test-KitProcessGate is the twin; docs/reference/configuration.md process)
+# ---- process: gates + testing docs (crafty lib/process_gates.py is the twin; docs/reference/configuration.md process)
 def docs():
     """process.docs (an empty list = none), else vocab.json docs -> [{key, label, mrLabel, linkRx, headerRx, required}]."""
     pc = CFG.get('process') if isinstance(CFG.get('process'), dict) else {}
@@ -471,7 +471,7 @@ def _finish_strict(p):
     if not (guide and os.path.isfile(guide)):   # a URL or no human doc: the local-loop gate still holds
         ok, ev = local_pass(tid)
         if not ok:
-            return False, f'the local test loop is {"at " + repr(ev) if ev else "not recorded"}, not PASS (crafty.ps1 checkpoint -Step loop -Item {tid} -Evidence "round <n> PASS")'
+            return False, f'the local test loop is {"at " + repr(ev) if ev else "not recorded"}, not PASS (crafty.py checkpoint -Step loop -Item {tid} -Evidence "round <n> PASS")'
     t, ts = p['t'], p['ts']
     rd = lambda f: open(f, encoding='utf-8').read()
     rounds = _pub_read(f'{tid}:testing-ai').get('rounds') or []
@@ -520,7 +520,7 @@ def finish(tid, guide, status='review', ai=None):
         raise SystemExit(f'finish {tid}: no AI testing doc (--ai <ai.md|url>, templates.md "Test cases"); process.docs requires it on every task. Nothing was written.')
     t, ts = task(tid), state_read(task_file(tid[len(TAG):] if TAG and tid.startswith(TAG) else tid)) or {}   # state keys carry no tag
     if why := view_failed(tid, t):   # was a silent skip of the links block
-        raise SystemExit(f'finish {tid}: {why}; check tracker auth (crafty.ps1 tracker view {tid}; never log in headlessly), then finish again. Nothing was written.')
+        raise SystemExit(f'finish {tid}: {why}; check tracker auth (crafty.py tracker view {tid}; never log in headlessly), then finish again. Nothing was written.')
     ok, why, how = process_gate('finish', {'task': tid, 'guide': guide, 'ai': ai, 'status': status, 't': t, 'ts': ts})
     if not ok:
         raise SystemExit(f'finish {tid}: {why}{"" if how.startswith("builtin:") else f" (process.gates.finish {how})"}. Nothing was written.')
@@ -533,7 +533,7 @@ def finish(tid, guide, status='review', ai=None):
     guide_url = _doc_url(tid, 'testing-doc', guide) if guide else ''
     md = t.get('description') or ''
     new = links_block(md, {**spec_link(tid), 'testing-doc': guide_url, 'testing-ai': ai_url})   # the Spec line stays
-    given = {k: u for k, u in (('testing-doc', guide_url), ('testing-ai', ai_url)) if u}   # by doc key (crafty.ps1 Get-KitSpecDocUrl)
+    given = {k: u for k, u in (('testing-doc', guide_url), ('testing-ai', ai_url)) if u}   # by doc key (crafty.py Get-KitSpecDocUrl)
     # failed lookup: describing would wipe the description
     if ts.get('spec') and given and all(re.match(r'https?://', u) for u in given.values()):   # a spec-rendered task refuses describe: the links go into its spec
         _tracker('update', tid, '-Spec', json.dumps({'docs': given, **({'proseOk': PROSE_OK} if PROSE_OK else {})}) + '\n')   # \n: via a file, quotes kept
@@ -558,18 +558,18 @@ def finish(tid, guide, status='review', ai=None):
         for ref, st, ok in mst:   # each MR with its tester guide state; no MR tracked = a no-MR outcome
             print(f'[finish] MR {ref} ({st}): tester guide {"linked" if ok else "MISSING"}', file=sys.stderr)
         if read_ok and not mst:
-            print(f'[finish] {tid}: no MR tracked (bossy.ps1 track add -Task {tid} -Mrs <repo>!<n> before merge)', file=sys.stderr)
+            print(f'[finish] {tid}: no MR tracked (bossy.py track add -Task {tid} -Mrs <repo>!<n> before merge)', file=sys.stderr)
         if miss := [ref for ref, st, ok in mst if not ok and st == 'opened']:
             raise SystemExit(f'finish {tid}: open MR(s) {", ".join(miss)} have no tester guide line after the update (a doc not published, or the host refused it): add the testing doc'
                              f' lines (devtools.py mr), then finish again. The docs are written; the status was not moved.')
-    cs = statuses()   # the same list lib.ps1 reads
+    cs = statuses()   # the same list _kit reads
     past = [str(n).lower() for k in ('promoted', 'inTest', 'closed') for n in cs.get(k) or []]
     if str(t.get('status', '')).strip().lower() in past:   # a fix round after the merge: links and comment only
         print(f'[finish] {tid} is {t.get("status")}: status kept (never backwards)', file=sys.stderr)
     else:
         try:
             set_status(tid, status)
-        except SystemExit as e:   # a parent with open subtasks follows them (lib.ps1 Set-TrackerStatus SKIPPED): docs and comment stand
+        except SystemExit as e:   # a parent with open subtasks follows them (_kit tracker status SKIPPED): docs and comment stand
             if 'SKIPPED' not in str(e):
                 raise
             print(f'[finish] {tid}: status kept: {str(e).split("SKIPPED:", 1)[1].strip().splitlines()[0]}', file=sys.stderr)
@@ -578,21 +578,21 @@ def finish(tid, guide, status='review', ai=None):
 
 
 def track_now(tid):
-    """bossy.ps1 track run -Task for an open tracked task: promoted now (all merged, docs linked), not on a supervise sweep."""
+    """bossy.py track run -Task for an open tracked task: promoted now (all merged, docs linked), not on a supervise sweep."""
     if tid and not (((read_tracking().get('tasks') or {}).get(tid) or {'done': 1}).get('done')):
-        print(_run([PWSH, '-NoProfile', '-NonInteractive', '-File', os.path.join(KIT_DIR, 'skills', 'bossy', 'bossy.ps1'), 'track', 'run', '-Task', tid], write=True, sec=180), file=sys.stderr)
+        print(_run([*PY, os.path.join(KIT_DIR, 'skills', 'bossy', 'bossy.py'), 'track', 'run', '-Task', tid], write=True, sec=180), file=sys.stderr)
 
 
 def link_mrs(tid):
-    """bossy.ps1 track links -Task: the task's tracked MRs into its description's links block (any tracker; no MR tracked: nothing)."""
+    """bossy.py track links -Task: the task's tracked MRs into its description's links block (any tracker; no MR tracked: nothing)."""
     tid = tid[len(TAG):] if tid and TAG and tid.startswith(TAG) else tid   # tracking keys carry no tag
     if tid and ((read_tracking().get('tasks') or {}).get(tid) or {}).get('mrs'):
-        if out := _run([PWSH, '-NoProfile', '-NonInteractive', '-File', os.path.join(KIT_DIR, 'skills', 'bossy', 'bossy.ps1'), 'track', 'links', '-Task', tid], write=True, sec=120):
+        if out := _run([*PY, os.path.join(KIT_DIR, 'skills', 'bossy', 'bossy.py'), 'track', 'links', '-Task', tid], write=True, sec=120):
             print(out, file=sys.stderr)
 
 
-# ---- git host: lib.ps1 git-host adapters via crafty.ps1 host
-GITLAB_HOST = CFG.get('gitHost') or ''   # unset: gitHostType names any origin host (as lib.ps1)
+# ---- git host: _kit.host adapters via crafty.py host
+GITLAB_HOST = CFG.get('gitHost') or ''   # unset: gitHostType names any origin host (as _kit.host)
 GITHUB_HOST = CFG.get('githubHost') or 'github.com'   # arch-ok: github's public host name, not a choice
 if CFG.get('gitHost') and not os.environ.get('GITLAB_HOST'):   # else glab api outside a checkout hits gitlab.com
     os.environ['GITLAB_HOST'] = CFG['gitHost']
@@ -610,13 +610,13 @@ def mr_word(host=None):
 
 
 def host_kind(host):
-    """Adapter name of a host (as lib.ps1 Get-HostKind)."""
+    """Adapter name of a host (as _kit.host)."""
     # gitHost unset: gitHostType names any origin host
     if CFG.get('gitHostType') and (host == GITLAB_HOST or (not CFG.get('gitHost') and host != GITHUB_HOST)):
         return CFG['gitHostType']
     if host == GITHUB_HOST:
         return 'github'
-    # registry: git-host adapters: lib.ps1 Get-HostKind (same detection)
+    # registry: git-host adapters: _kit.host (same detection)
     return next((k for k, rx in (('github', 'github'), ('bitbucket', 'bitbucket'), ('azure', r'dev\.azure\.com|visualstudio\.com'),
                   ('gitea', 'gitea|forgejo|codeberg'), ('gitlab', 'gitlab')) if re.search(rx, host or '')), '')   # unknown: '' (no vendor guess)
 
@@ -633,12 +633,12 @@ def remote(worktree):
 
 
 def _host(verb, **a):
-    """One git-host / ci verb via crafty.ps1 host; JSON from the last line (ci.log: text); unknown = {'raw': output}."""
+    """One git-host / ci verb via crafty.py host; JSON from the last line (ci.log: text); unknown = {'raw': output}."""
     fd, p = tempfile.mkstemp(suffix='.json')
     with os.fdopen(fd, 'w', encoding='utf-8') as fh:
         json.dump(a, fh)
     try:
-        out = _run([PWSH, '-NoProfile', '-NonInteractive', '-File', DEV, 'host', verb, '@' + p], write=verb in ('mr.create', 'mr.update', 'mr.merge', 'mr.unauto', 'mr.labels'))
+        out = _run([*PY, DEV, 'host', verb, '@' + p], write=verb in ('mr.create', 'mr.update', 'mr.merge', 'mr.unauto', 'mr.labels'))
     finally:
         os.remove(p)
     if verb == 'ci.log':
@@ -655,7 +655,7 @@ def _mr_api(host, proj, iid):
 
 
 def wt_record(worktree, key):
-    """A crafty.ps1 wt lease / new record (<git dir>/claude-<key>) as its lines; None when absent."""
+    """A crafty.py wt lease / new record (<git dir>/claude-<key>) as its lines; None when absent."""
     gd = _run(['git', '-C', worktree, 'rev-parse', '--git-dir'])
     f = os.path.join(gd if os.path.isabs(gd) else os.path.join(worktree, gd), f'claude-{key}')
     if os.path.exists(f):
@@ -664,7 +664,7 @@ def wt_record(worktree, key):
     return None
 
 
-# ---- scope: an area's path globs (brief agents[].paths); a diff outside them is refused (lib.ps1 Get-KitScopeOutside: same rule)
+# ---- scope: an area's path globs (brief agents[].paths); a diff outside them is refused (crafty lib/scope.py: same rule)
 def glob_rx(g):
     """A repo-relative area glob as a regex: ** any folders, * and ? within one name, {a,b} either, a trailing / = everything below;
     case-sensitive like git paths (crafty ConvertTo-KitGlobRx: the same rule)."""
@@ -714,15 +714,15 @@ def scope_refusal(files, globs, branch, ref='', what='mr'):
     if not out:
         return ''
     # --scope-ok <id>, else a scope word recorded for this branch / MR (K73)
-    orch = os.path.join(KIT_DIR, 'skills', 'bossy', 'bossy.ps1')
+    orch = os.path.join(KIT_DIR, 'skills', 'bossy', 'bossy.py')
     for k in [['-Item', branch]] + ([['-Mrs', ref]] if ref else []):
-        word = _run([PWSH, '-NoProfile', '-NonInteractive', '-File', orch, 'decide', 'check', *(['-Id', SCOPE_OK] if SCOPE_OK else []), '-Gate', 'scope', '-MaxHours', '720', *k], write=False)
+        word = _run([*PY, orch, 'decide', 'check', *(['-Id', SCOPE_OK] if SCOPE_OK else []), '-Gate', 'scope', '-MaxHours', '720', *k], write=False)
         if word.startswith('WORD '):
             kitlog('calls', 'scope-override', {'what': what, 'branch': branch, 'mr': ref, 'decision': SCOPE_OK or (word.split() + ['', ''])[1], 'outside': out[:20]})
             return ''
     return (f'{what} refused: {len(out)} file(s) outside the area ({", ".join(globs)}): {", ".join(out[:12])}{" ..." if len(out) > 12 else ""}.'
             f' Revert them (a product bug in a test-only area: pin today\'s behaviour, decide ask); an owner-approved exception:'
-            f' bossy.ps1 decide record -Gate scope -Item {branch} ..., then --scope-ok <id>')
+            f' bossy.py decide record -Gate scope -Item {branch} ..., then --scope-ok <id>')
 
 
 def scope_note(url, globs, branch):
@@ -741,7 +741,7 @@ def resolve_target(r, paths):
 
 
 def target_of(worktree):
-    """MR target: the worktree's record (crafty.ps1 wt lease / new), else kit.local.json repos[].target, else origin/HEAD.
+    """MR target: the worktree's record (crafty.py wt lease / new), else kit.local.json repos[].target, else origin/HEAD.
     A fallback is printed (stderr) with its source; None when all three are missing."""
     rec = wt_record(worktree, 'target')
     if rec is not None:
@@ -1002,7 +1002,7 @@ def followups(findings, url):
 # ---- merge: merge now or arm merge-when-green; producers first
 def _remember_automerge(ref):
     """GitLab drops merge-when-green on a new push (e.g. a rebase): record the intent in .state/automerge.json (under the
-    tracking lock, lib.ps1 Update-KitTracking); bossy.ps1 track run re-arms it every supervise round until the MR merges."""
+    tracking lock, _kit.jsonio.update_tracking); bossy.py track run re-arms it every supervise round until the MR merges."""
     path = kit_path('automerge')
     try:
         with locked(os.path.join(kit_path('tasks', create=True), '_tracking')):
@@ -1014,7 +1014,7 @@ def _remember_automerge(ref):
 
 
 MERGE_WORDS = ('MERGED', 'SCHEDULED', 'WAIT', 'CONFLICT', 'PIPELINE_FAILED', 'NOT_MERGED')
-RESOLVE = 'crafty.ps1 wt sync, resolve, re-check, push --force-with-lease to YOUR branch, then run merge again'
+RESOLVE = 'crafty.py wt sync, resolve, re-check, push --force-with-lease to YOUR branch, then run merge again'
 def no_doc_rx():
     """'<first required doc's mrLabel>: none' on one line ('none yet, link below' passes); None when no doc is required."""
     d = next((x for x in docs() if x['required']), None)
@@ -1063,7 +1063,7 @@ def _final(H, iid, put, st, proj):
     hp = (m.get('head_pipeline') or {}).get('status')
     if m.get('state') == 'merged':
         return f'merged !{iid}\nMERGED'
-    if m.get('merge_when_pipeline_succeeds') or put.get('merge_when_pipeline_succeeds') or put.get('auto_merge') == 'kit':   # kit: emulated (bossy.ps1 track run)
+    if m.get('merge_when_pipeline_succeeds') or put.get('merge_when_pipeline_succeeds') or put.get('auto_merge') == 'kit':   # kit: emulated (bossy.py track run)
         _remember_automerge(f'{proj}!{iid}')
         return f'scheduled: !{iid} merges automatically when the pipeline ({st}) succeeds\nSCHEDULED'
     if m.get('has_conflicts') or m.get('detailed_merge_status') == 'conflict':
@@ -1076,7 +1076,7 @@ def _final(H, iid, put, st, proj):
 
 
 def _norm_ref(ref):
-    """'web!12', quoted ref, MR/PR URL or alias -> (repo, iid) as bossy.ps1 track stores them."""
+    """'web!12', quoted ref, MR/PR URL or alias -> (repo, iid) as bossy.py track stores them."""
     r = str(ref or '').strip().strip('\'"')
     group = host_group()
     m = re.search(r'://[^/]+/(?P<p>[\w./-]+?)/(?:-/merge_requests|pulls?|pull-requests|pullrequest)/(?P<i>\d+)', r)
@@ -1103,7 +1103,7 @@ def _same_repo(repo, proj):
 
 
 def _host_mr_state(host, proj, repo, iid):
-    """State of <repo>!<iid> ('' = unknown), path resolved like bossy.ps1 track."""
+    """State of <repo>!<iid> ('' = unknown), path resolved like bossy.py track."""
     if '/' in repo:
         path = repo
     else:
@@ -1245,8 +1245,8 @@ def _auto_merge(worktree, iid, max_wait):
     if waiting:
         lines =[f'waiting for producer {ref} ({st}; task {tid}): {proj}!{iid} merges only after it' for ref, st, tid in waiting]
         if any(st == 'closed' for _, st, _ in waiting):
-            return '\n'.join(lines) + '\nproducer MR closed: fix the merge order (bossy.ps1 track mergeAfter) with the coordinator\nNOT_MERGED'
-        return '\n'.join(lines) + '\nnot merged now: bossy.ps1 track run (supervise) merges it once the producer merged\nWAIT'
+            return '\n'.join(lines) + '\nproducer MR closed: fix the merge order (bossy.py track mergeAfter) with the coordinator\nNOT_MERGED'
+        return '\n'.join(lines) + '\nnot merged now: bossy.py track run (supervise) merges it once the producer merged\nWAIT'
     H = _mr_api(host, proj, iid)
     for i in range(2):   # one retry: a blip must not cost an agent round
         raw = H('mr.get')
@@ -1628,7 +1628,7 @@ def _at_time(step):
 
 
 def local_pass(task):
-    """Newest `crafty.ps1 checkpoint -Step loop -Item <task>` evidence of any agent: (True|False|None, evidence), the step in .last;
+    """Newest `crafty.py checkpoint -Step loop -Item <task>` evidence of any agent: (True|False|None, evidence), the step in .last;
     an item sharing a tracked MR with the task counts (retro 1124)."""
     last, tr = None, read_tracking().get('tasks') or {}
     mrs = set((tr.get(task) or {}).get('mrs') or [])
@@ -1766,7 +1766,7 @@ def sample_run_doc(tmp):
 
 NO_RUN = re.compile(r'(?is)\s*(|[—–-]|(n/?a|not[ _]tested([ _]local)?|untested|out[ _]of[ _]scope|skip(ped)?|pending|blocked)\b.*)')
 EVIDENCE_LINK = re.compile(r'(?i)https?://|!\[|<img\b')
-# a waiver, not data; same regex: pokey.ps1 $preEx
+# a waiver, not data; same regex: pokey.py $preEx
 PRE_EXISTING = re.compile(r'(?i)\b(known|ignored?|waived?|accepted|not (our|my|this)|out of scope)\b.{0,40}pre-?existing|pre-?existing\b.{0,30}\b(bug|defect|issue|'
                           r'failure|error|overlap|problem|broken|behaviou?r)|\b(unrelated to|not caused by) (this|the) (change|task)\b')
 RAN = re.compile(r'(?i)^[\W_]*(pass|not[ _]tested[ _]local)')   # a Result that ran (markup allowed)
@@ -1834,7 +1834,7 @@ def case_gaps(ai_md, human_md=None, task_md='', prior=(), where='testing-ai', hu
             cases = [r[0] for r in (rows if prior else rows + earlier) if r[0] and ui(' | '.join(r))]
             line = ', '.join(('f' if k == 'fontScales' else '') + norm(v) for k, v in want)
             out.append(f'UI cases miss qa.matrix value(s) {", ".join(miss)} (case(s) {", ".join(cases) or "with screenshots"}): run each'
-                       f' per variant (browser.mjs matrix()), then add this line under the cases table: "Matrix: {line}"')
+                       f' per variant (lib/browser.py matrix()), then add this line under the cases table: "Matrix: {line}"')
         elif miss:
             old[f'are UI cases missing qa.matrix value(s) {", ".join(miss)}'] = [r[0] for r in earlier if ui(' | '.join(r))]
     _warn_earlier(where, old)
@@ -1948,7 +1948,7 @@ def _check_doc(kind, scope, path, body, prior=()):
     ok, ev = local_pass(scope)
     if not ok:
         raise SystemExit(f'{kind} of {scope} refused: its local test loop is {"at " + repr(ev) if ev else "not recorded"}, not PASS.'
-                         f' Run the loop until every case passes, then `crafty.ps1 checkpoint -Step loop -Item {scope} -Evidence "round <n> PASS"`.'
+                         f' Run the loop until every case passes, then `crafty.py checkpoint -Step loop -Item {scope} -Evidence "round <n> PASS"`.'
                          ' Nothing was published.')
 
 
@@ -2595,7 +2595,7 @@ _MR_URLS = {}
 
 def mr_link(ref):
     """repo!iid -> [repo!iid](full MR URL) via the git-host adapter's mr.url (owner: comments and MR bodies link full URLs,
-    never a bare ref); no URL (unknown repo, no host): the ref as is. lib.ps1 Format-KitMrLink, the same."""
+    never a bare ref); no URL (unknown repo, no host): the ref as is. _kit.host.format_mr_link, the same."""
     r = _norm_ref(ref)
     if not r:
         return str(ref)
@@ -2727,7 +2727,7 @@ def wave_order(s):
 
 
 def order_tasks(s):
-    """<brief>.order.json for `crafty.ps1 tracker order <parent> -Apply`: per area task its wave label (naming on: tag wave-<n>) and the tasks it waits on
+    """<brief>.order.json for `crafty.py tracker order <parent> -Apply`: per area task its wave label (naming on: tag wave-<n>) and the tasks it waits on
     (an area sharing its task with another: skipped, its subtask gets links once made)."""
     waves, waits = wave_order(s)
     tk = {a['id']: a.get('task') or s.get('task') or '' for a in s['agents']}
@@ -2869,7 +2869,7 @@ SPEC_FIELDS = """spec JSON (devtools.py spec write; merged into the stored spec:
  objects: the parts spec template names. Old fields (goal, nonGoals, options, approach, impact, contracts, diagrams, edges,
  repro.rootCause) map onto these on read.
 Interview (briefy, the architect; people are the business owners): spec questions <key> prints every open section and part as one
- question; batch them to the owner (bossy.ps1 decide ask, via the coordinator), never guess; write each answer back (or n/a + why).
+ question; batch them to the owner (bossy.py decide ask, via the coordinator), never guess; write each answer back (or n/a + why).
 Diagram images: spec setup (once per machine: mmdc pinned into <runtime>/tools); without it the Mermaid source block stays."""
 
 
@@ -3803,7 +3803,7 @@ def _publish_selftest(expect, refused):
         expect('evidence upload: secret JSON keys and password=... text are redacted in place, other values (an email) stay',
                json.loads(open(ev1, encoding='utf-8').read()) == {'request': {'body': {'login': 'qa', 'newPassword': '[redacted]'}}, 'mail': 'a@b.example'} and 'Pw-1234567' not in open(ev2, encoding='utf-8').read())
         with contextlib.redirect_stderr(io.StringIO()) as fe:
-            refused('doc --key: the first publish of a task doc needs a fresh prior', lambda: doc_prior('T79:testing-ai'), 'run crafty.ps1 prior -Task T79')
+            refused('doc --key: the first publish of a task doc needs a fresh prior', lambda: doc_prior('T79:testing-ai'), 'run crafty.py prior -Task T79')
             _pub_update('T79:testing-ai', url='https://x/d79'); doc_prior('T79:testing-ai')
         expect('doc --key: the task\'s own published doc updates in place (no prior gate)', 'updates its published doc in place' in fe.getvalue())
         g['CFG'] = {**CFG, 'qa': {'notLocal': [{'name': 'help service', 'match': r'/help\b'}], 'matrix': {'viewports': ['1280x720']}}}
@@ -3969,7 +3969,7 @@ def _publish_selftest(expect, refused):
         finish('T9', human, ai=a2p)
         expect('finish on a promoted task: docs, status never moved back', not [a for a in calls if a[0] == 'status'])
         g0, st['s'] = g['_tracker'], 'in progress'
-        def _skip(*a):   # a parent with open subtasks: crafty.ps1 tracker status exits 1 with SKIPPED
+        def _skip(*a):   # a parent with open subtasks: crafty.py tracker status exits 1 with SKIPPED
             if a[0] == 'status':
                 raise SystemExit('failed (exit 1): tracker status T9\ntracker: SKIPPED: T9 not set to review: it follows its 2 open subtask(s)')
             return g0(*a)
@@ -4000,7 +4000,7 @@ def _publish_selftest(expect, refused):
             with contextlib.redirect_stderr(io.StringIO()) as fe:
                 finish('T9', human, ai=a2p)
             calls.clear()
-            refused('finish: an unreadable task (401 twice) -> one line naming the auth check, nothing written', lambda: finish('T8', human, ai=a2p), 'check tracker auth (crafty.ps1 tracker view T8')
+            refused('finish: an unreadable task (401 twice) -> one line naming the auth check, nothing written', lambda: finish('T8', human, ai=a2p), 'check tracker auth (crafty.py tracker view T8')
         finally:
             g.update(sv); task_index('T9', lambda x: x.pop('cases', None))
         expect(f'finish: a cases "tasks" word that is no task (401) -> one retry, one skip line, finish goes on ({views})',

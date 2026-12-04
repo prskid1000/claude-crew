@@ -1,6 +1,6 @@
 {
  "kind": "status-comment",
- "doc": "One-line kit comments on a status event (doc-formats 7): ci-pass = a CI-only task closed on its passing job (supervise, edits the qa-result comment); no-failed-status = a failed test on a board with no failedTesting status (pokey.ps1 finalize).",
+ "doc": "One-line kit comments on a status event (doc-formats 7): ci-pass = a CI-only task closed on its passing job (supervise, edits the qa-result comment); no-failed-status = a failed test on a board with no failedTesting status (pokey.py finalize).",
  "fields": {
   "event": { "type": "enum", "enum": ["ci-pass", "no-failed-status"], "required": true },
   "job": { "type": "string" }, "branch": { "type": "string" }, "mrs": { "type": "list" }, "url": { "type": "string" }

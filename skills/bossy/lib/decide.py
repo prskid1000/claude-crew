@@ -1,0 +1,382 @@
+"""decide (port of bossy.py Invoke-Decide): decision pauses; only the asking item waits. Actions: ask, list, answer, wait,
+watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
+Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision · 2 usage.
+Sections: L18 helpers · L78 ask · L124 list · L147 answer · L206 wait · L225 record · L250 check · L344 verb"""
+import os, re, sys, time
+import os.path as osp
+from typing import Literal
+
+from _kit import cli, config, decisions, jsonio, log, paths
+from bossy.lib import util
+
+GATES = ('deploy', 'merge', 'premerge', 'close', 'rollback', 'secret', 'data', 'scope', 'proof', 'other')
+OUT = 'bossy.lib.outcomes'          # area supervise: lib/outcomes.py
+PG = 'crafty.lib.process_gates'     # area crafty: lib/process_gates.py
+TI = 'crafty.lib.task_items'        # area crafty: lib/task_items.py
+
+
+# ---- helpers: records, notes, publish
+def _opt(target):
+    """A function another area may not have ported yet (the ps1 guards it with Get-Command): None then."""
+    try:
+        return util.need(target)
+    except NotImplementedError:
+        return None
+
+
+def _crew_rx():
+    names = ['coordinator'] + sorted(osp.splitext(f)[0] for f in os.listdir(osp.join(paths.KIT_DIR, 'agents')) if f.endswith('.md')) \
+        if osp.isdir(osp.join(paths.KIT_DIR, 'agents')) else ['coordinator']
+    return rf"(?i)^({'|'.join(re.escape(n) for n in names)})([-_ :]|$)"
+
+
+def _get(d, i):
+    return jsonio.read_json(osp.join(d, f'{i}.json')) if i else None
+
+
+def _save(d, o):
+    """$save: scope keys, locked write (v2), the decisions-log line (no at / schemaVersion / updated / holder)."""
+    ask = _opt(f'{OUT}:add_scope_keys')
+    if ask:
+        ask(o)
+    f = osp.join(d, f"{o['id']}.json")
+    with jsonio.locked(f):
+        jsonio.write_state(f, o, 2)
+    log.write_log('decisions-log', o.get('status', ''), {k: v for k, v in o.items() if k not in ('at', 'schemaVersion', 'updated', 'holder')})
+
+
+def _note(file, text):
+    if file and osp.isdir(osp.dirname(file) or '.'):
+        with open(file, 'a', encoding='utf-8') as fh:
+            fh.write(f'\n{text}\n')
+
+
+def _pub(t, named, no_publish, link):
+    if t and not no_publish and (named or osp.exists(paths.task_file(t))):
+        try:
+            util.need(f'{OUT}:publish_decisions')(t, link)
+        except Exception as e:
+            print(f'WARNING: Decisions checklist of {t} not updated (decide publish -Task {t} retries): {e}', file=sys.stderr)
+
+
+def _all(d):
+    fs = sorted((osp.join(d, f) for f in os.listdir(d) if f.endswith('.json')), key=osp.getmtime) if osp.isdir(d) else []
+    return [o for o in (jsonio.read_json(f) for f in fs) if isinstance(o, dict)]
+
+
+def _text(x):
+    return '\n'.join(x) if isinstance(x, (list, tuple)) else str(x or '')
+
+
+def _track_decision(task, did):
+    def ch(t):
+        if t['tasks'].get(task):
+            t['tasks'][task]['decisions'] = list(dict.fromkeys(list(t['tasks'][task].get('decisions') or []) + [did]))
+    jsonio.update_tracking(ch)
+
+
+# ---- ask: a pending decision (or ENV-FIX); a standing rule may answer it at once
+def _ask(d, a):
+    if not (a['agent'] and a['question']):
+        print('usage: decide ask -Run <run> -Agent <id> -Item <item> -Context "today: <what happens now>" -Question "<q>" -Options "A: <label> — <its effect>","B: .." -Recommend A [-Fyi] [-Contracts <file>]')
+        return 2
+    parts = [p.strip() for o in a['options'] for p in re.split(r',(?=\s*[A-Za-z0-9]+\s*:)', str(o)) if p.strip()]
+    opts = decisions.choices(parts, a['recommend'])
+    gap = util.need(f'{OUT}:get_ask_gap')(a['kind'], a['context'], a['question'], opts, a['recommend'], ' '.join(a['options']), a['diagnostic'], d)
+    if gap:
+        util.emit(gap)
+        return 2
+    q = a['question'] + (f" (checked: {a['diagnostic']})" if a['diagnostic'] else '')
+    ctx = re.sub(r'^today\s*:\s*', '', a['context'].strip(), flags=re.I).rstrip('.') if a['context'] else ''
+    shown = (f'Today: {ctx}. ' if a['context'] else '') + q.strip() + (f" Not sure? The default is {a['recommend']}." if a['kind'] == 'decision' and a['recommend'] and not a['fyi'] else '')
+    task = util.norm_task(a['task']) if a['task'] else (util.norm_task(a['item']) if a['item'] and util.norm_task(a['item']) else '')
+    o = {'id': util.need(f'{TI}:new_name')('envfix' if a['kind'] == 'envfix' else 'dec', q, d, cap=16), 'kind': a['kind'], 'run': a['run'],
+         'agent': a['agent'], 'item': a['item'], 'question': q, 'options': opts, 'recommend': a['recommend'], 'blocking': not a['fyi'],
+         'contracts': a['contracts'], 'status': 'pending', 'at': paths.kit_stamp(), 'task': task, 'mrs': [util.mr_ref(m) for m in config.split_list(a['mrs'])],
+         'commit': a['commit'], 'parentId': a['parent_id'], 'gate': a['gate'] if a['gate'] in GATES else None}
+    sra = _opt(f'{OUT}:get_standing_rule_answer')
+    sr = sra(dict(o), a['rule'], a['context']) if sra else None
+    if sr:
+        o.update(status='answered', answer=sr[0], by=f'standing rule {sr[1]}', source='rule', answeredAt=o['at'])
+    o['question'], o['ask'] = shown, q   # standing rules match the bare ask
+    _save(d, o)
+    if task:
+        _track_decision(task, o['id'])
+    if a['kind'] == 'envfix':
+        _note(a['contracts'], f"## ENV-FIX NEEDED {o['id']} ({a['agent']}, item {a['item']}){f' [Task: {task}]' if task else ''}\n{q}\nDone: pending (the coordinator appends it below)")
+        print(f"ENV-FIX {o['id']} pending: the coordinator fixes the local env; item {a['item']} waits. Wait: bossy.py decide wait -Id {o['id']}")
+        return 0
+    if sr:
+        _note(a['contracts'], f"DECISION {o['id']} ANSWERED by standing rule {sr[1]}: {sr[0]}")
+        print(f"DECISION {o['id']} ANSWERED by standing rule {sr[1]}: {sr[0]} (the owner revokes: decide rules -Revoke {sr[1]}). Wait: bossy.py decide wait -Id {o['id']}")
+        _pub(task, False, a['no_publish'], a['link'])
+        return 0
+    txt = _text(decisions.decision_text(o))
+    from _kit import os_
+    os_.prose_check('decision-request', txt)
+    _note(a['contracts'], txt)
+    it = a['item']
+    print(f"DECISION {o['id']} pending: {f'FYI, item {it} goes on' if a['fyi'] else f'item {it} stops (needs decision); continue your other items'}. Wait: bossy.py decide wait -Id {o['id']}")
+    _pub(task, False, a['no_publish'], a['link'])   # its open item; the DECISION line stays last
+    return 0
+
+
+# ---- list: all, -Pending, -Ask (the AskUserQuestion payload), -Fyi
+def _list(d, a):
+    al = [o for o in _all(d) if not (a['pending'] or a['ask'] or a['fyi']) or o.get('status') == 'pending']
+    if a['ask'] or a['fyi']:
+        al = [o for o in al if o.get('kind') != 'envfix' and (o.get('blocking') is False) == bool(a['fyi'])]
+    if a['ask']:
+        if a['json']:
+            print(jsonio.dumps(decisions.ask_payload(al, a['max'])))
+        else:
+            for o in al[:a['max']]:
+                print(_text(decisions.decision_text(o)))
+                print('')
+        return 0
+    if a['fyi']:
+        util.emit(decisions.fyi_list(al) if al else None)
+        return 0
+    if a['json']:
+        print(jsonio.dumps(al))
+        return 0
+    util.emit(decisions.decision_list(al, 'log'))   # formats/decision-list.json; none: 'no decisions'
+    return 0
+
+
+# ---- answer: a person's (or a fixer's) answer; a scope pick records the scope word
+def _answer(d, a, crew):
+    i = a['id']
+    o = _get(d, i)
+    if not o:
+        print(f'no decision {i}')
+        return 1
+    ans, by = a['answer'], a['by']
+    if not ans:
+        print('usage: decide answer -Id <id> -Answer "<words>" [-Supersedes <ids>] [-Link <plan url>] [-NoPublish]')
+        return 2
+    if o.get('kind') == 'envfix' and re.match(r'^\s*\w\s*[:.)]?\s*$', ans):
+        print(f"refused: {i} is an ENV-FIX (no options): -By <fixer> -Answer 'done: <what>'")
+        return 2
+    o.update(status='answered', answer=ans, by=by, answeredAt=paths.kit_stamp())
+    if a['rationale']:
+        o['rationale'] = a['rationale']
+    if a['sup_ids']:
+        o['supersedes'] = a['sup_ids']
+    _save(d, o)
+    rn = a['rationale']
+    _note(o.get('contracts'), f"DECISION {i} ANSWERED by {by}: {ans}{f' (Rationale: {rn})' if rn else ''}")
+    print(f"answered {i} ({o.get('agent') or ''}, item {o.get('item') or ''}): {ans}")
+    opts = o.get('options') or []
+    labels = ' '.join(str(x.get('label') or '') for x in opts if isinstance(x, dict))
+    is_scope = o.get('gate') == 'scope' or bool(re.search(r'\boutside\b[^.?]{0,60}\b(area|paths?|scope)\b|\bscope[- ]?(ok|word|record)\b', f"{o.get('question') or ''} {labels}", re.I))
+    m = re.search(r'-Gate scope -Item\s+(\S+)', str(o.get('question') or ''), re.I)
+    sc_item = m.group(1).rstrip('.,;)') if m else (str(o.get('item') or '') if is_scope else '')
+    sc_br = list(util.need(f'{OUT}:get_agent_branches')(o.get('agent') or '', o.get('run') or '') or []) if (sc_item or is_scope) else []
+    if not sc_item and sc_br:
+        sc_item = sc_br[0]
+    pick = next((x for x in opts if isinstance(x, dict) and re.match(rf"^\s*{re.escape(str(x.get('key') or ''))}(\s*[:.)(—-]|\s*$)", ans, re.I)), None)
+    said = str(pick.get('label') or '') if pick else ans
+    if sc_item and not re.search(crew, by):
+        deny = r"(?i)\b(split|hold|revert|separate|no|not|don'?t|deny|reject|refuse|never|keep|drop|skip|remove|exclude|decline|undo|without|narrow)\b"
+        as_is = bool(pick) and bool(re.search(r'\bmerge\b.{0,30}\bas is\b', str(pick.get('description') or ''), re.I))
+        yes = re.search(r'(?i)\b(record|approve|allow|widen|yes|ok|add|update|include|accept|change|extend)\b', said) or as_is
+        if not re.search(deny, said) and ((yes and (pick or not re.search(deny, ans))) or (re.search(r'(?i)\bscope[- ]?ok\b', ans) and not re.search(deny, ans))):
+            now = paths.kit_stamp()
+            sc = {'id': util.need(f'{TI}:new_name')('dec', f'scope {sc_item}', d, cap=16), 'kind': 'decision', 'run': o.get('run'), 'agent': 'coordinator',
+                  'item': sc_item, 'gate': 'scope', 'question': o.get('question'), 'options': [], 'blocking': False, 'status': 'answered', 'at': now,
+                  'task': str(o.get('task') or ''), 'mrs': list(o.get('mrs') or []), 'branches': sc_br, 'answer': ans, 'by': by, 'source': 'chat',
+                  'answeredAt': now, 'supersedes': [], 'parentId': i}
+            _save(d, sc)
+            o['scopeId'] = sc['id']
+            _save(d, o)
+            _note(o.get('contracts'), f"DECISION {i} SCOPE WORD {sc['id']} ({sc_item})")
+            print(f"SCOPE RECORDED {sc['id']} (scope {sc_item}, from {i}): pass it to the agent (wt commit -ScopeOk {sc['id']})")
+        else:
+            print(f'scope ask {i} answered without a record / approve pick: no scope word (decide record -Gate scope -Item {sc_item} when the owner allows it)')
+    if o.get('item') == 'standing-rules' and not re.search(crew, by):
+        ssa = _opt(f'{OUT}:set_standing_rule_answer')
+        if ssa:
+            util.emit(ssa(i, ans, by))   # approved -> rules/standing-rules.local.md
+    if o.get('kind') != 'envfix':
+        _pub(str(o.get('task') or ''), False, a['no_publish'], a['link'])   # a known task only
+    return 0
+
+
+# ---- wait: poll the record (3 s) up to -MaxMinutes
+def _wait(d, a):
+    until = time.time() + a['max_minutes'] * 60
+    while True:
+        o = _get(d, a['id'])
+        if not o:
+            print(f"no decision {a['id']}")
+            return 1
+        if o.get('status') == 'answered':
+            rn, sid = o.get('rationale'), o.get('scopeId')
+            print(f"ANSWERED {a['id']}: {o.get('answer')}{f' [Rationale: {rn}]' if rn else ''}{f' [scope word: wt commit -ScopeOk {sid}]' if sid else ''}")
+            return 0
+        if time.time() >= until:
+            print(f"PENDING {a['id']} (no answer within {a['max_minutes']} min; wait again)")
+            return 1
+        ms = os.environ.get('KIT_POLL_MS')   # the tests' fake clock
+        time.sleep(int(ms) / 1000 if ms else 3)
+
+
+# ---- record: the coordinator records a person's word (gate, item, verbatim answer, source)
+def _record(d, a, crew):
+    g, item, q, ans, src, by = a['gate'], a['item'], a['question'], a['answer'], a['source'], a['by']
+    if not (g in GATES and item and q and ans and src):
+        print(f"usage: decide record -Gate {'|'.join(GATES)} -Item <env|task|MR> -Question <q> -Answer <pick, verbatim> -Source askuser|chat [-By <person>] [-Mrs | -Commit] [-Task] [-Supersedes <ids>] [-NoPublish]")
+        return 2
+    if re.search(crew, by) or (a['agent'] and a['agent'] != 'coordinator'):
+        print(f'refused: -By names the person who gave the word, never an agent or the coordinator ({by}): omit -By (default owner) or name the person; the coordinator runs it without -Agent')
+        return 2
+    rx = util.task_tag_rx()
+    task = util.norm_task(a['task']) if a['task'] else (util.norm_task(item) if rx and re.search(rx, item) else '')
+    now = paths.kit_stamp()
+    o = {'id': util.need(f'{TI}:new_name')('dec', q, d, cap=16), 'kind': 'decision', 'run': a['run'], 'agent': 'coordinator', 'item': item, 'gate': g,
+         'question': q, 'options': [], 'blocking': False, 'contracts': a['contracts'], 'status': 'answered', 'at': now, 'task': task,
+         'mrs': [util.mr_ref(m) for m in config.split_list(a['mrs'])], 'answer': ans, 'by': by, 'source': src, 'answeredAt': now,
+         'supersedes': a['sup_ids'], 'commit': a['commit']}
+    _save(d, o)
+    if task:
+        _track_decision(task, o['id'])
+    _note(a['contracts'], f"DECISION {o['id']} RECORDED ({g} {item}) by {by} via {src}: {ans}")
+    print(f'RECORDED {o["id"]} ({g} {item}): "{ans}" by {by} via {src} at {now}. Pass the id to the agent (decide check -Id)')
+    _pub(task, bool(a['task']), a['no_publish'], a['link'])
+    return 0
+
+
+# ---- check: a person's word for a gate (-Id, or -Gate + -Item / -Mrs); -Use spends it once
+def _check(d, a, crew):
+    i, mrs_in, commit, agent = a['id'], a['mrs'], a['commit'], a['agent']
+    if not (i or (a['gate'] and (a['item'] or mrs_in))):
+        print('usage: decide check (-Id <id> [-Item <env|task|mr>,..] [-Gate <g>,..] | -Gate <gate> (-Item <env|task> | -Mrs <refs>)) [-Commit] [-MaxHours 12] [-Use -Agent <id>]   (with -Id a non-gate -Gate such as ask is ignored)')
+        return 2
+    want_mrs = [util.mr_ref(m) for m in config.split_list(mrs_in)]
+    items, gates = config.split_list([a['item']]), config.split_list([a['gate']])
+    want_tasks = [t for t in (util.norm_task(x) for x in items) if t]
+    item_refs = [util.mr_ref(x) for x in items if re.search(r'!\d+$', x)]
+    imap = list(util.need(f'{OUT}:get_item_task_map')() or []) if items else []   # a run item <-> its task: one answer counts for both
+    since = util.now().timestamp() - a['max_hours'] * 3600
+    why = []
+    answered = [o for o in reversed(_all(d)) if o.get('status') == 'answered' and o.get('kind') != 'envfix']
+    rec_list = util.need(f'{PG}:rec_list')
+    kit_ask = len([g for g in gates if g in GATES])   # the split list, never the raw -Gate string ('deploy,')
+
+    def ok(rec):
+        rl = rec_list(rec) or {}
+        rec_refs = list(rl.get('refs') or [])
+        list_ok = len([x for x in items if util.has(x, rl.get('list') or [])]) + len([x for x in item_refs if util.has(x, rec_refs)]) > 0
+        runs = [rec.get('run'), '*']
+        rec_tasks = [t for e in imap if util.has(e.get('run'), runs) and ((e.get('agent') and str(e['agent']).lower() == str(rec.get('agent') or '').lower())
+                                                                          or util.has(rec.get('item'), e.get('items') or [])) for t in (e.get('tasks') or [])]
+        their = [t for e in imap if util.has(e.get('run'), runs) and (util.has(e.get('agent'), items) or any(util.has(x, items) for x in (e.get('items') or [])))
+                 for t in (e.get('tasks') or [])]
+        rt, ri = str(rec.get('task') or ''), str(rec.get('item') or '')
+        item_ok = (not items or util.has(rec.get('item'), items) or list_ok or (rt and util.has(rt, want_tasks)) or any(util.has(t, want_tasks) for t in rec_tasks)
+                   or (rt and util.has(rt, their)) or any(x and util.has(x, items) for x in list(rec.get('mrs') or []) + list(rec.get('branches') or []))
+                   or (rec.get('gate') == 'scope' and any(any(len(s) >= 6 and util.has(s, re.split(r'[/_.-]', x)) for s in (rt, ri)) for x in items)))
+        rm = list(rec.get('mrs') or [])
+        mr_ok = not want_mrs or not [m for m in want_mrs if not util.has(m, rm + rec_refs)] or (rec.get('gate') == 'deploy' and not rm and ri and util.has(ri, items))
+        if i:
+            gate_ok = str(rec.get('id') or '').lower() == i.lower() and bool(rec.get('gate') or a['item'] or want_mrs or ((ri or rt) and not kit_ask)) and \
+                (util.has(rec.get('gate'), gates) if len(gates) > 1 else (not rec.get('gate') or not kit_ask or str(rec.get('gate')).lower() == gates[0].lower()))
+        else:
+            gate_ok = util.has(rec.get('gate'), gates)
+        return gate_ok and item_ok and mr_ok
+
+    for dd in [r for r in answered if ok(r)]:
+        sens = _opt(f'{OUT}:test_rule_sensitive')
+        rule_word = dd.get('source') == 'rule' and gates and not [g for g in gates if g not in ('proof', 'scope')] and \
+            not (sens(str(dd.get('gate') or ''), f"{dd.get('question') or ''} {dd.get('ask') or ''}") if sens else True)
+        if re.search(crew, str(dd.get('by') or '')) or (dd.get('source') == 'rule' and not rule_word):
+            why.append(f"{dd['id']} answered by {dd.get('by')}, no person")
+            continue
+        wb = util.need(f'{PG}:word_block')(dd, want_mrs, commit, since, agent)
+        if wb:
+            why += [wb] if isinstance(wb, str) else list(wb)
+            continue
+        at = util.parse_at(dd.get('answeredAt'))
+        if not at or at.timestamp() < since:
+            why.append(f"{dd['id']} older than {a['max_hours']} h")
+            continue
+        if a['use']:   # under the record's lock: two agents never both use one word
+            df, used_by = osp.join(d, f"{dd['id']}.json"), agent or 'unknown'
+            with jsonio.locked(df):
+                cur = jsonio.read_json(df) or {}
+                won = cur if cur.get('usedAt') else None
+                if not won:
+                    cur.update(usedAt=paths.kit_stamp(), usedBy=used_by)
+                    jsonio.write_state(df, cur, 2)
+            if won and not (agent and str(won.get('usedBy')) == agent):
+                why.append(f"{dd['id']} already used by {won.get('usedBy')} at {won.get('usedAt')}")
+                continue
+            if not won:
+                log.write_log('decisions-log', 'used', {'id': dd['id'], 'gate': dd.get('gate'), 'usedBy': used_by})   # reuse: no new use
+        mr_s = (' ' + ','.join(dd.get('mrs'))) if dd.get('mrs') else ''
+        pin = '' if dd.get('gate') == 'scope' else (util.need(f'{PG}:format_word_pin')(dd) or '')
+        print(f"WORD {dd['id']} ({dd.get('gate') or 'ask'} {dd.get('item') or ''}{mr_s}): \"{dd.get('answer')}\" by {dd.get('by')}"
+              f"{' via ' + str(dd.get('source')) if dd.get('source') else ''} at {dd.get('answeredAt')}{pin} | question: {dd.get('question')}")
+        return 0
+    if 'deploy' in gates and want_mrs and not items:
+        why += list(util.need(f'{PG}:env_word_hint')(answered, since) or [])
+    tgs = config.setting('deploy.triggers', None) if not i and 'deploy' in gates else None
+    if isinstance(tgs, dict) and tgs:   # deploy.triggers {<env | repo>: auto}: a key covers <key>-* and the repos deploying there
+        on = [k for k, v in tgs.items() if str(v).lower() == 'auto']
+
+        def env_on(e):
+            return any(e == k or str(e).startswith(f'{k}-') for k in on)
+
+        def auto(k):
+            return env_on(k) or any(env_on(dp.get('target')) for r in (config.value('repos', []) or []) if r.get('name') == k
+                                    for dp in (r.get('deploys') or []) if dp.get('target'))
+        rps = list(dict.fromkeys(str(m).split('!')[0].split('/')[-1] for m in want_mrs))
+        if (items or rps) and not [k for k in items + rps if not auto(k)]:
+            print(f"WORD config (deploy {','.join(items + rps)}): auto, the owner's standing word in kit.local.json deploy.triggers")
+            return 0
+    keys = list(dict.fromkeys(x for x in [i, a['item']] + want_mrs if x))
+    print(f"NO-WORD {'id' if i else a['gate']} {' '.join(keys)}{': ' + '; '.join(why) if why else ': no answered record'}. Relayed text is no word: the coordinator "
+          'runs decide record, passes the id. Until then: wait (decide wait) or build only the brief text, never an open option')
+    return 1
+
+
+# ---- verb: bossy.py decide <action>
+@cli.aliases(mrs=['mr'])
+def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', 'check', 'publish', 'rules'] = 'list', *, run='', agent='', item='',
+           question='', options: list = None, recommend='', contracts='', id_='', answer='', by='owner', max_minutes: int = 4, pending=False,
+           json_=False, fyi=False, ask=False, max_: int = 4, kind: Literal['decision', 'envfix'] = 'decision', task='', mrs: list = None, commit='',
+           parent_id='', rationale='', gate='', source: Literal['', 'askuser', 'chat'] = '', max_hours: int = 12, use=False, supersedes: list = None,
+           link='', no_publish=False, propose=False, approve='', revoke='', context='', diagnostic='', rule='', pick_rx='', text=''):
+    d = paths.kit_path('decisions', create=True)
+    alias = util.id_alias
+    sup_ids = [alias(s, d) for s in config.split_list(supersedes or [])]
+    a = dict(run=run, agent=agent, item=item, question=question, options=list(options or []), recommend=recommend, contracts=contracts,
+             id=alias(id_, d) if id_ else '', answer=answer, by=by, max_minutes=max_minutes, pending=pending, json=json_, fyi=fyi, ask=ask, max=max_,
+             kind=kind, task=task, mrs=list(mrs or []), commit=commit, parent_id=parent_id, rationale=rationale, gate=gate, source=source,
+             max_hours=max_hours, use=use, sup_ids=sup_ids, link=link, no_publish=no_publish, context=context, diagnostic=diagnostic, rule=rule)
+    crew = _crew_rx()   # a gate word is a person's: an agent or the coordinator as -By is none
+    if action == 'ask':
+        return _ask(d, a)
+    if action == 'list':
+        return _list(d, a)
+    if action == 'answer':
+        return _answer(d, a, crew)
+    if action == 'rules':
+        rc = util.need(f'{OUT}:invoke_standing_rules')(propose=propose, approve=approve, revoke=revoke, by=by, json_=json_, rule=rule, pick=pick_rx, text=text)
+        return rc if isinstance(rc, int) else util.emit(rc)   # it prints its lines and returns the exit code
+    if action == 'publish':
+        pt = util.norm_task(task)
+        if not pt:
+            print('usage: decide publish -Task <id> [-Link <plan / brief url>]   (the Decisions checklist of the task, items updated in place)')
+            return 2
+        pr = util.need(f'{OUT}:publish_decisions')(pt, link)
+        util.emit(pr)
+        return 1 if re.match(r'^(SKIP|NONE) ', _text(pr)) else 0
+    if action == 'wait':
+        return _wait(d, a)
+    if action == 'watch':
+        return util.emit(util.need(f'{PG}:watch_decisions')(d, max_minutes))   # lib/process_gates.py
+    if action == 'record':
+        return _record(d, a, crew)
+    return _check(d, a, crew)

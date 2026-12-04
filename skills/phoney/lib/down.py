@@ -1,0 +1,49 @@
+"""phoney down: phoney.py L736-764 (Invoke-Down: stop lanes, reverses removed, lib/browser.py headless browsers killed).
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
+Sections: L15 down"""
+import re
+
+from _kit import cli
+from _kit.config import split_list
+
+from .common import as_list, exe, free_gb, lease_log, num, say, stop_proc, sys_procs, throws, wait_poll
+from .config import emu_procs, lane_serial, resolve_lane, swarm_config
+
+_BROWSERS = r'(?i)^(chrome|msedge|chromium(-browser)?|chrome-headless-shell|headless_shell|google chrome|microsoft edge|firefox|MiniBrowser|WebKitWebProcess)(\.exe)?$'
+
+
+# ---- down: emu kill, verified; a snapshot is saved only without -no-snapshot-save
+@cli.aliases(lanes=['Lane'])
+@throws('Down')
+def down(*, lanes: list = None, keep_browsers: bool = False):
+    """Invoke-Down: -Lanes (default all), -KeepBrowsers."""
+    lanes = [resolve_lane(x) for x in split_list(as_list(lanes)) if x]
+    c = swarm_config()
+    adb = c['adb']
+    for l in [x for x in c['lanes'] if not lanes or x.get('name') in lanes]:
+        serial, name = lane_serial(l), l.get('name')
+        if any(re.match(rf'^{serial}\s+device', x) for x in exe(adb, ['devices'])):
+            say(*exe(adb, ['-s', serial, 'reverse', '--remove-all']))
+            exe(adb, ['-s', serial, 'emu', 'kill'])
+            # `emu kill` may be ignored: verify, then force-stop
+            listed = lambda: any(re.match(rf'^{serial}\s', x) for x in exe(adb, ['devices']))
+            i = 0
+            while i < 45 and listed():
+                wait_poll(2)
+                i += 1
+            if listed():
+                for p in emu_procs(l.get('port')):
+                    stop_proc(p.Id)
+                wait_poll(3)
+                say(f"{name} ({serial}) did not stop on request: process killed{' - STILL LISTED, check by hand' if listed() else ''}")
+            else:
+                say(f'{name} ({serial}) stopped')
+            lease_log('down', 'lane', name)
+        else:
+            say(f'{name} not running')
+    if not keep_browsers:
+        hc = [p for p in sys_procs(_BROWSERS) if re.search(r'(?i)--?headless|-juggler', p.CommandLine or '') and re.search('(?i)chrome-profiles', p.CommandLine or '')]
+        for p in hc:
+            stop_proc(p.Id)
+        say(f'killed {len(hc)} headless test browser processes')
+    say(f'free RAM now {num(free_gb())} GB')

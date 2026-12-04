@@ -1,5 +1,5 @@
 """video.py: the whole video flow in one script: tester evidence links (videos, recordings, screenshots)
--> a cheap time-indexed text index + frames on demand; the vidy agent reads the keyframes and writes them back. pokey.ps1 evidence
+-> a cheap time-indexed text index + frames on demand; the vidy agent reads the keyframes and writes them back. pokey.py evidence
 <verb> passes its arguments here (-Name or --name, any case):
   fetch <link> [--refresh] [--json]                                   link -> local file + sidecars (one lock per video)
   index <link> [--refresh] [--wait-minutes 30] [--lock-minutes 90] [--no-transcript] [--agent a] [--json]
@@ -15,7 +15,7 @@
                                                   the detector gate: synthetic clips + crf-36 variants + the cached corpus
   Stages alone: select <link> · detect|transcribe|vision|build <key> · needs <key> transcribe · window <start> <end>
   --duration <s> [--at t --window s] (tests) · paths <key>.
-In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, node (adapters/media-grab.mjs: headless grabs), gws,
+In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
 Sections: L33 config · L164 fetchers · L419 probe · L438 detect · L1695 transcribe · L1815 vision · L1918 index · L2040 read ·
@@ -67,10 +67,10 @@ def kit_config(kit=None):
     return resolve_config(config_layers(kit or KIT))
 
 def model_override(models, now=None):
-    """models.override {model, until} while live (usage.ps1 Get-KitModelOverride; KIT_NOW: the tests' clock), else ''."""
+    """models.override {model, until} while live (lib/usage.py Get-KitModelOverride; KIT_NOW: the tests' clock), else ''."""
     from datetime import datetime
     ov = models.get('override') if isinstance(models, dict) else None
-    if not isinstance(ov, dict) or not re.match(r'\d{4}-\d\d-\d\d', str(ov.get('until') or '')):   # ISO only, as usage.ps1
+    if not isinstance(ov, dict) or not re.match(r'\d{4}-\d\d-\d\d', str(ov.get('until') or '')):   # ISO only, as lib/usage.py
         return ''
     try:
         end, at = datetime.fromisoformat(str(ov.get('until') or '')).astimezone(), datetime.fromisoformat(now or os.environ.get('KIT_NOW') or datetime.now().isoformat()).astimezone()
@@ -242,10 +242,10 @@ def ytdlp(url, out_dir, extra=()):
     return osp.join(out_dir, sorted(vids, key=lambda f: -osp.getsize(osp.join(out_dir, f)))[0]), None
 
 def node_grab(*args):
-    js, node = osp.join(HERE, 'adapters', 'media-grab.mjs'), tool('node')
-    if not node or not osp.isfile(js):
-        return {'error': 'node or adapters/media-grab.mjs missing'}
-    r = run([node, js, *args], timeout=120, cwd=HERE)
+    py = osp.join(HERE, 'lib', 'media_grab.py')   # Python + Playwright (never node: a .py)
+    if not osp.isfile(py):
+        return {'error': 'lib/media_grab.py missing'}
+    r = run([sys.executable, '-X', 'utf8', py, *args], timeout=120, cwd=HERE)
     try:
         return json.loads((r.stdout or '').strip().splitlines()[-1])
     except (ValueError, IndexError):
@@ -1496,7 +1496,7 @@ def fill(kept, resample, masks, value, covered, p, mu_tol, held=()):
     return out
 
 def load_sidecar(fj, dur):
-    """A sidecar action log next to the media (pokey browser.mjs record(), phoney.ps1 events): [{t, action, target, box, text}]
+    """A sidecar action log next to the media (pokey lib/browser.py record(), phoney.py events): [{t, action, target, box, text}]
     with t in seconds from the recording start (`start` epoch ms, else the file time minus the duration)."""
     sp = (fj.get('sidecars') or {}).get('events')
     j = load_json(sp) if sp else None
@@ -1851,7 +1851,7 @@ def frames(key, segment=None):
     ix = ix_dir(key)
     vi = load_json(osp.join(ix, 'vision.json') if ix else '')
     if vi is None:
-        raise FileNotFoundError(f'no index for {key}: run pokey.ps1 evidence index <link> first')
+        raise FileNotFoundError(f'no index for {key}: run pokey.py evidence index <link> first')
     pend, c = vi.get('pending') or [], CFG['vidy']
     nseg, bat = int(vi.get('segments') or 1), max(1, int(c['batch']))
     lines = [f"# {key}: {len(pend)} keyframes unread, {len(vi.get('items', []))} read · {nseg} segment(s) · the detector's {vi.get('maxFrames', len(pend))} keyframes"
@@ -1861,7 +1861,7 @@ def frames(key, segment=None):
     if same:
         lines.append(f"no image (same screen as its base): {', '.join(same)}")
     if nseg > 1 and segment is None:
-        lines.append(f'segments: one vidy per segment (pokey.ps1 evidence frames {key} -Segment <n>), then one merge of the timeline and answer')
+        lines.append(f'segments: one vidy per segment (pokey.py evidence frames {key} -Segment <n>), then one merge of the timeline and answer')
     for sg in ([int(segment)] if segment else range(1, nseg + 1)):
         mine = [x for x in pend if int(x.get('segment') or 1) == sg]
         if nseg > 1:
@@ -1869,14 +1869,14 @@ def frames(key, segment=None):
         for n in range(0, len(mine), bat):
             lines.append(f'batch {n // bat + 1}:')
             lines += [f"{'+'.join(x.get('refs') or [x['ref']])} {mmss(x['t'])}{' crops on ' + x['base'] if x.get('base') else ''}: {x['file']}" for x in mine[n:n + bat]]
-    lines.append(f"items: {osp.join(ix, 'vision-items' + (f'-s{segment}' if segment else '') + '.json')} -> pokey.ps1 evidence write-vision {key} -File <items>")
+    lines.append(f"items: {osp.join(ix, 'vision-items' + (f'-s{segment}' if segment else '') + '.json')} -> pokey.py evidence write-vision {key} -File <items>")
     return lines
 
 def write_vision(key, items_file, model=None, tokens=None):
     ix = ix_dir(key)
     old = load_json(osp.join(ix, 'vision.json') if ix else '')
     if old is None:
-        raise FileNotFoundError(f'no index for {key}: run pokey.ps1 evidence index <link> first')
+        raise FileNotFoundError(f'no index for {key}: run pokey.py evidence index <link> first')
     rows = load_json(items_file)
     rows = rows.get('items') if isinstance(rows, dict) else rows
     if not isinstance(rows, list) or not rows:
@@ -1992,9 +1992,9 @@ def build(key):
             f"link: {fj.get('link', '')}" + (f' · {mtxt}' if mtxt else ''),
             f"events: {', '.join(f'{k} {v}' for k, v in (det.get('counts') or {}).items()) or 'none'}{' · ignored: ' + str(len(det['tickers'])) + ' ticking cells (a clock)' if det.get('tickers') else ''} (click? = guessed from the pointer; boxes and points are fractions of the frame)",
             f"speech: {tr.get('source')}{' (' + tr['reason'] + ')' if tr.get('reason') else ''} · screen text: {len(vi.get('items', []))} frames" +
-            (f" (vidy {vi.get('model')})" if vi.get('by') == 'vidy' else '') + (f" · {len(pend)} keyframes unread: run vidy (pokey.ps1 evidence frames {key}; paths under {ix})" if pend else
+            (f" (vidy {vi.get('model')})" if vi.get('by') == 'vidy' else '') + (f" · {len(pend)} keyframes unread: run vidy (pokey.py evidence frames {key}; paths under {ix})" if pend else
             (f" ({vi['reason']})" if vi.get('reason') and not vi.get('items') else '')),
-            f"read: pokey.ps1 evidence read-chunk {key} <start> <end> | -At <m:ss> -Window <s> | -AroundError", '']
+            f"read: pokey.py evidence read-chunk {key} <start> <end> | -At <m:ss> -Window <s> | -AroundError", '']
     def row(c):
         r = [f"## {c['id']} {mmss(c['start'])}-{mmss(c['end'])}{' [error: ' + ', '.join(c['flags']) + ']' if c['flags'] else ''}"]
         if c['say']:
@@ -2070,7 +2070,7 @@ def read(key, start=None, end=None, at=None, win=None, around_error=False, frame
     kd, ix = key_dir(key), ix_dir(key)
     fj, ixj = load_json(osp.join(kd, 'fetch.json')), load_json(osp.join(ix, 'index.json') if ix else '')
     if not fj or not ixj:
-        raise FileNotFoundError(f'no index for {key}: run pokey.ps1 evidence index <link> first')
+        raise FileNotFoundError(f'no index for {key}: run pokey.py evidence index <link> first')
     det = load_json(osp.join(ix, 'detect.json')) or {'events': []}
     tr = load_json(osp.join(ix, 'transcribe.json')) or {'segments': []}
     vi = load_json(osp.join(ix, 'vision.json')) or {'items': []}
@@ -2544,7 +2544,7 @@ def bench(names=None, crf36=True, corpus=True, only=None, record=False):
             continue
         lab = load_json(e.get('labels') or '', {}) or {}
         if e.get('media') == 'evicted':
-            res['corpus'][key] = {'skipped': f"media evicted (newest media.corpus.keep kept); re-fetch: pokey.ps1 evidence index {e.get('link')}"}
+            res['corpus'][key] = {'skipped': f"media evicted (newest media.corpus.keep kept); re-fetch: pokey.py evidence index {e.get('link')}"}
             continue
         if not osp.isfile(e.get('file') or '') or not lab.get('states'):
             res['corpus'][key] = {'skipped': 'media or labels not cached here'}
@@ -2685,7 +2685,7 @@ def verify(key, tokens=None):
     kd = key_dir(key)
     fj = load_json(osp.join(kd, 'fetch.json'))
     if not fj or fj.get('kind') != 'video':
-        raise FileNotFoundError(f'no indexed video for {key}: run pokey.ps1 evidence index <link> first')
+        raise FileNotFoundError(f'no indexed video for {key}: run pokey.py evidence index <link> first')
     info = probe(fj['file'])
     r = keyframes(fj['file'], info['width'], info['height'], info['duration'])
     t1 = time.time()
@@ -2736,7 +2736,7 @@ def tune(max_evals=12, space=None, names=None):
     log('media-tune', {'evals': n, 'applied': bool(full), 'recall': round(bs[1], 3)})
     if full:
         out.append(f'APPLIED {json.dumps(best)}: {media_state("params.json")} (every corpus clip at recall 1.0, gates pass, {n} trials)')
-        run([tool('pwsh') or 'pwsh', '-NoProfile', '-File', osp.join(KIT, 'skills', 'bossy', 'bossy.ps1'), 'learn', '-Skill', 'vidy', '-Kind', 'win', '-Text',
+        run([sys.executable, '-X', 'utf8', osp.join(KIT, 'skills', 'bossy', 'bossy.py'), 'learn', '-Skill', 'vidy', '-Kind', 'win', '-Text',
              f'video.py tune applied {json.dumps(best)} after {n} trials: corpus recall 1.0'], timeout=60)
     else:
         left = {k: v['missed'] for k, v in br['corpus'].items() if v.get('missed')}
@@ -2751,7 +2751,7 @@ def feedback(key, items_file):
     kd, ix = key_dir(key), ix_dir(key)
     fj = load_json(osp.join(kd, 'fetch.json'))
     if not fj or not ix:
-        raise FileNotFoundError(f'no index for {key}: run pokey.ps1 evidence index <link> first')
+        raise FileNotFoundError(f'no index for {key}: run pokey.py evidence index <link> first')
     j = load_json(items_file)
     if not isinstance(j, dict) or not isinstance(j.get('states'), list) or not j['states']:
         raise ValueError(f'{items_file}: {{states: [[t0, t1, what]], findings: [...]}} is required (states = every distinct screen)')
@@ -2800,7 +2800,7 @@ def feedback(key, items_file):
            + (f' · labelling {tok} tokens' + (f' > media.vidy.labelTokens {cap}' if tok > cap else '') if tok else '')]
     out.append(f'corpus: {key} {e["status"]} · {corpus_file()}' + (f" · media evicted: {', '.join(gone)}" if gone else ''))
     out.append('perfect: nothing more for this video' if not found else
-               f'TUNE {key}: spawn kitty (kind fix): video.py bench --key {key} until recall 1.0 on it, then a full bench (no clip drops); push; then pokey.ps1 evidence index {fj.get("link")} -Refresh and a vidy re-check of the missed windows')
+               f'TUNE {key}: spawn kitty (kind fix): video.py bench --key {key} until recall 1.0 on it, then a full bench (no clip drops); push; then pokey.py evidence index {fj.get("link")} -Refresh and a vidy re-check of the missed windows')
     return out
 
 # ---- verbs: fetch, index, status under one lock per video and the local-stt lease (OS locks: a dead holder frees them)
@@ -2844,10 +2844,10 @@ def log(event, fields):
         pass
 
 def stt_stage(key, wait_min, agent):
-    """transcribe on the local STT server: pokey.ps1 evidence stt holds the local-stt lease (video.ps1) and the memory gate."""
+    """transcribe on the local STT server: pokey.py evidence stt holds the local-stt lease (lib/video.py) and the memory gate."""
     if not needs(key, 'transcribe'):
         return stage(key, 'transcribe')
-    r = run([tool('pwsh') or 'pwsh', '-NoProfile', '-File', osp.join(KIT, 'skills', 'pokey', 'pokey.ps1'), 'evidence', 'stt', key, '-WaitMinutes', f'{wait_min:g}',
+    r = run([sys.executable, '-X', 'utf8', osp.join(KIT, 'skills', 'pokey', 'pokey.py'), 'evidence', 'stt', key, '-WaitMinutes', f'{wait_min:g}',
              '-Agent', agent] + (['-Refresh'] if '--refresh' in sys.argv else []), timeout=int(wait_min * 60) + 3600)
     for line in (r.stdout or '').splitlines():
         if line.startswith(('waiting for local AI', 'media transcribe:')):
@@ -2855,7 +2855,7 @@ def stt_stage(key, wait_min, agent):
     try:
         return json.loads((r.stdout or '').strip().splitlines()[-1])
     except (ValueError, IndexError):
-        return {'degraded': True, 'reason': f"FAILED: pokey.ps1 evidence stt (exit {r.returncode}): {(r.stderr or r.stdout or '').strip()[-200:]}"}
+        return {'degraded': True, 'reason': f"FAILED: pokey.py evidence stt (exit {r.returncode}): {(r.stderr or r.stdout or '').strip()[-200:]}"}
 
 def busy(key, minutes):
     return os_lock(key_dir(key) + '.lock', minutes * 60, f'media: another agent is processing this video ({key}); waiting, then reusing its index')
@@ -2940,7 +2940,7 @@ def v_status(ref):
     return 0
 
 def evidence_dir(item, agent):
-    r = run([tool('pwsh') or 'pwsh', '-NoProfile', '-File', osp.join(KIT, 'skills', 'crafty', 'crafty.ps1'), 'dir', '-Kind', 'evidence', '-Item', item, '-Agent', agent], timeout=60)
+    r = run([sys.executable, '-X', 'utf8', osp.join(KIT, 'skills', 'crafty', 'crafty.py'), 'dir', '-Kind', 'evidence', '-Item', item, '-Agent', agent], timeout=60)
     return (r.stdout or '').strip().splitlines()[-1] if not r.returncode and (r.stdout or '').strip() else None
 
 class Busy(Exception):
@@ -2982,7 +2982,7 @@ def stage(key, name):
             **({'items': len(res.get('items', []))} if name == 'vision' else {})}
 
 def needs(key, name):
-    """Does transcribe call the local STT server (so pokey.ps1 takes its lease + gate first)? Cached, sidecar or off -> no."""
+    """Does transcribe call the local STT server (so pokey.py takes its lease + gate first)? Cached, sidecar or off -> no."""
     if name != 'transcribe':
         return False
     kd, ix = key_dir(key), ix_dir(key)
@@ -3009,7 +3009,7 @@ VALUED = ('--key', '--names', '--max-evals', '--space', '--at', '--window', '--f
           '--wait-minutes', '--lock-minutes')
 
 def norm_argv(argv):
-    """pokey.ps1 evidence passes PowerShell-style switches: -WaitMinutes 5 -> --wait-minutes 5 (any case)."""
+    """pokey.py evidence passes kit-style switches: -WaitMinutes 5 -> --wait-minutes 5 (any case)."""
     out = []
     for x in argv:
         if re.fullmatch(r'-{1,2}[A-Za-z][A-Za-z-]*', x):

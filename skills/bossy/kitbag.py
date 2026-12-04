@@ -26,9 +26,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L44 coverage · L62 paths · L159 state · L207 the one name normaliser (owner 2026-11-25) · L386 kitlog · L515 load ·
-  L1086 lint · L1513 lint command · L1828 audit · L1981 registry · L2042 runOn · L2101 tools · L2189 parity · L2902 arch lint ·
-  L3229 prose · L3336 code · L3528 sections · L3660 budget · L3681 migrate · L3894 plugins · L4063 state lint · L4251 main
+Sections: L44 coverage · L62 paths · L71 state · L119 the one name normaliser (owner 2026-11-25) · L298 kitlog · L427 load ·
+  L1005 lint · L1414 lint command · L1701 audit · L1830 registry · L1891 runOn · L1950 tools · L2038 parity · L2734 arch lint ·
+  L2970 prose · L3077 code · L3269 sections · L3393 budget · L3414 migrate · L3662 plugins · L3831 state lint · L4019 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -37,8 +37,8 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set, Tuple
 
 KIT_DIR = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))   # 3 levels up: <kit>
-os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # git probes (status, diff) never rewrite a repo's index (lib.ps1 sets it too)
-if not os.environ.get('GIT_CONFIG_COUNT'):   # no auto maintenance per kit fetch / commit (lib.ps1 sets it too)
+os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # git probes (status, diff) never rewrite a repo's index (_kit sets it too)
+if not os.environ.get('GIT_CONFIG_COUNT'):   # no auto maintenance per kit fetch / commit (_kit sets it too)
     os.environ.update({'GIT_CONFIG_COUNT': '1', 'GIT_CONFIG_KEY_0': 'maintenance.auto', 'GIT_CONFIG_VALUE_0': 'false'})
 
 # ---- coverage: the python capture of the wide kit-tests runs
@@ -59,104 +59,16 @@ def _cov_hook(d, seg, seen):
 if os.environ.get('KIT_COV_DIR') and hasattr(sys, 'monitoring'):
     _cov_hook(os.environ['KIT_COV_DIR'], os.environ.get('KIT_COV_SEG', ''), {(osp.abspath(__file__), '<module>')})   # this file's top runs before the hook
 
-# ---- paths: kit.example.json _paths
-with open(osp.join(KIT_DIR, 'skills', 'crafty', 'kit.example.json'), encoding='utf-8') as _f:
-    MAP = json.load(_f)['_paths']
-
-def kit_stamp(kind='stored', t=None):
-    """One time format per use (lib.ps1 Get-KitStamp): stored UTC ISO ms · file UTC yyyyMMdd-HHmmss · day yyyyMMdd · display local yyyy-MM-dd HH:mm."""
-    t = t or datetime.datetime.now(datetime.timezone.utc)
-    u = t.astimezone(datetime.timezone.utc)
-    return {'stored': u.strftime('%Y-%m-%dT%H:%M:%S.') + f'{u.microsecond // 1000:03d}Z', 'file': u.strftime('%Y%m%d-%H%M%S'),
-            'day': u.strftime('%Y%m%d'), 'display': t.astimezone().strftime('%Y-%m-%d %H:%M')}[kind]
-
-def runtime_dir(kit=None):
-    k, rt = kit or KIT_DIR, os.environ.get('CLAUDE_RUNTIME') or MAP['runtimeDir']   # a relative one: from the kit, never the cwd;
-    return osp.join(osp.dirname(osp.normpath(k)) if re.split(r'[\\/]', rt)[0] == osp.basename(osp.normpath(k)) else k, rt)   # '<kit name>/..': the workspace's
-
-def kit_path(name, create=False, kit=None):
-    """Absolute path of a named runtime or durable entry. kit= resolves it for another kit folder (kit-lint on a clone)."""
-    if name == 'runtime':
-        p, is_dir = runtime_dir(kit), True
-    elif name in MAP['runtime']:
-        rel = MAP['runtime'][name]
-        p, is_dir = osp.join(runtime_dir(kit), rel.rstrip('/')), rel.endswith('/')
-    elif name in MAP['durable']:
-        rel = MAP['durable'][name]
-        p, is_dir = osp.join(kit or KIT_DIR, MAP['stateDir'], rel.rstrip('/')), rel.endswith('/')
-    else:
-        raise KeyError(f'kit_path: unknown name {name!r} (see skills/crafty/kit.example.json _paths)')
-    p = osp.normpath(p)
-    if create:
-        os.makedirs(p if is_dir else osp.dirname(p), exist_ok=True)
-    return p
+# ---- paths: kit.example.json _paths (_kit.paths, _kit.locks: one copy)
+if osp.join(KIT_DIR, 'skills') not in sys.path:
+    sys.path.insert(0, osp.join(KIT_DIR, 'skills'))
+from _kit.locks import _lock_byte, locked   # noqa: E402,F401  (devtools.py imports locked from here)
+from _kit.paths import MAP, kit_path, kit_stamp, runtime_dir   # noqa: E402,F401
 
 with contextlib.suppress(OSError):   # a read-only kit keeps the OS default rather than failing every import
     tempfile.tempdir = kit_path('tmp', create=True)   # every tempfile.* call of a kit script (it imports kitbag): <runtime>/tmp, never the OS temp
 
-def _lock_byte(fd, on=True):
-    """Lock (or unlock) byte 0 of an open lock file, never blocking; OSError when another process holds it."""
-    if os.name == 'nt':
-        import msvcrt
-        os.lseek(fd, 0, os.SEEK_SET)
-        msvcrt.locking(fd, msvcrt.LK_NBLCK if on else msvcrt.LK_UNLCK, 1)
-    else:
-        import fcntl
-        fcntl.lockf(fd, (fcntl.LOCK_EX | fcntl.LOCK_NB) if on else fcntl.LOCK_UN, 1, 0)
-
-
-@contextlib.contextmanager
-def locked(path, stale=120):
-    """A lock file beside path for one writer at a time (devtools.py imports it), kept between uses (no create / delete per
-    update): held = byte 0 locked (lib.ps1 Invoke-KitLocked locks the same byte), freed by the OS when the holder dies.
-    macOS (lib.ps1 has no byte lock there): created new, removed after, a dead writer's stale lock taken over."""
-    lock = path + '.lock'
-    fd, end = None, time.time() + stale + 10
-    if sys.platform != 'darwin':
-        while fd is None:
-            try:
-                fd = os.open(lock, os.O_RDWR | os.O_CREAT)
-                _lock_byte(fd)
-            except OSError:   # held, or a pre-change holder (share none) refuses the open
-                if fd is not None:
-                    os.close(fd)
-                    fd = None
-                if time.time() > end:   # never run unlocked (that lost concurrent writes)
-                    raise TimeoutError(f'could not lock {path} within {stale + 10} s ({lock} is held)') from None
-                time.sleep(0.1)
-        try:
-            yield
-        finally:
-            with contextlib.suppress(OSError):
-                _lock_byte(fd, False)
-            os.close(fd)
-            if os.name == 'nt' and not osp.exists(path):   # its file went: the lock too (an open handle keeps it; POSIX would unlink a held one)
-                with contextlib.suppress(OSError):
-                    os.remove(lock)
-        return
-    while fd is None:
-        try:
-            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-        except FileExistsError:
-            try:
-                if time.time() - osp.getmtime(lock) > stale:
-                    os.remove(lock)
-                    continue
-            except OSError:
-                pass
-            if time.time() > end:   # never run unlocked (that lost concurrent writes)
-                raise TimeoutError(f'could not lock {path} within {stale + 10} s ({lock} is held)')
-            time.sleep(0.1)
-    try:
-        yield
-    finally:
-        os.close(fd)
-        try:
-            os.remove(lock)
-        except OSError:
-            pass
-
-# ---- state: skills/bossy/STATE.md (lib.ps1 Read-/Write-KitState, Update-KitTaskIndex, Read-KitTracking)
+# ---- state: skills/bossy/STATE.md (Read-/Write-KitState, Update-KitTaskIndex, Read-KitTracking)
 def state_read(path):
     """A state file's object; None when missing or unreadable (tolerant reader: state-lint flags the bad file)."""
     try:
@@ -383,7 +295,7 @@ def read_tracking(legacy=None):
     t['automerge'].update((state_read(kit_path('automerge')) or {}).get('refs') or {})
     return t
 
-# ---- kitlog: every log line (_paths.log; lib.ps1 Write-KitLog writes the same lines)
+# ---- kitlog: every log line (_paths.log; _kit.log.write_log writes the same lines)
 LOG = MAP['log']
 _MASKS = [(re.compile(p, re.I), re.sub(r'\$(\d)', r'\\g<\1>', r)) for p, r in LOG['mask']]   # case-insensitive, as .NET -replace
 
@@ -443,7 +355,7 @@ def kitlog(stream, event='', fields=None, who=None):
         pass
 
 def clock_of(script, argv, task_of=None):
-    """crafty adapters/task-items.ps1 Get-KitClockPhase (task clock): a verb in crafty/vocab.json clockPhases -> {phase, task?}; the
+    """crafty lib/task_items.py Get-KitClockPhase (task clock): a verb in crafty/vocab.json clockPhases -> {phase, task?}; the
     task: a worktree argument's branch, a branch argument (task_of) or a tracked task id argument; a dry run (--check, --dry-run): none."""
     m = (load_json(osp.join(KIT_DIR, 'skills', 'crafty', 'vocab.json'))[0] or {}).get('clockPhases') or {}
     ph = argv and not {'--check', '--dry-run'} & set(argv) and (m.get(f'{script} {" ".join(argv[:2])}') or m.get(f'{script} {argv[0]}'))
@@ -671,9 +583,10 @@ def budget_type(f, files=None):
     return ext if ext in BUDGETS else None
 # files allowed raw runtime paths (lint RUNTIME-RAW)
 PATHS_JSON = 'skills/crafty/kit.example.json'
-PATH_HELPERS = {PATHS_JSON, 'skills/crafty/lib.ps1', 'skills/crafty/devtools.py', 'skills/pokey/browser.mjs', 'skills/bossy/kitbag.py', 'skills/crafty/spec.mjs',
-                'skills/bossy/ctx_hook.mjs'}   # a per-call hook: no helper import (browser.mjs loads puppeteer)
-TEXT_EXT = ('.md', '.ps1', '.psm1', '.py', '.js', '.mjs', '.json', '.html', '.txt', '.sh', '.yml', '.yaml', '.ini')
+RESULTS_PY = 'skills/pokey/lib/results.py'   # RESULT_ROW_KEYS: the rows pokey results patch takes
+PATH_HELPERS = {PATHS_JSON, 'skills/crafty/devtools.py', 'skills/pokey/lib/browser.py', 'skills/bossy/kitbag.py', 'skills/crafty/spec.py',
+                'skills/bossy/ctx_hook.py', 'skills/_kit/paths.py'}   # a per-call hook: no helper import (lib/browser.py loads puppeteer)
+TEXT_EXT = ('.md', '.py', '.js', '.json', '.html', '.txt', '.sh', '.yml', '.yaml', '.ini')
 JUNK_EXT = ('.apk', '.aab', '.log', '.zip', '.tmp')
 RESERVED = {'nul', 'con', 'prn', 'aux'}
 BLOCKS = ('Load when', 'Not when', 'Hands off to', 'Files')
@@ -784,11 +697,14 @@ def main_clone(d):
     return _MAIN_CLONE[key]
 
 def stray_live(d, minutes=60, cap=2000):
-    """True when a file under d changed in the last `minutes` (a bounded walk: at most `cap` files)."""
+    """True when a file or folder under d changed in the last `minutes` (a bounded walk: at most `cap` files)."""
     if stray_link(d):
         return False   # a junction into the kit runtime: its fresh files are the kit's own writes (a stuck WARN, 2026-11-23)
     cut, n = time.time() - minutes * 60, 0
     for root, _, files in os.walk(d):
+        with contextlib.suppress(OSError):
+            if os.path.getmtime(root) > cut:
+                return True   # a live run's fresh, still empty cache/ or tmp/ (blocked unrelated commits, 2026-12-04)
         for f in files:
             n += 1
             with contextlib.suppress(OSError):
@@ -819,7 +735,8 @@ def stray_runtimes(kit):
     ws, rt, out = osp.dirname(osp.normpath(main)), MAP['runtimeDir'], []
     level = [ws]
     for depth in range(3):
-        out += [osp.join(d, rt) for d in level if osp.isdir(osp.join(d, rt)) and not osp.isfile(osp.join(d, 'skills', 'crafty', 'crafty.ps1'))]
+        out += [osp.join(d, rt) for d in level if osp.isdir(osp.join(d, rt)) and not any(   # a kit checkout (ps1 or py entry)
+            osp.isfile(osp.join(d, 'skills', 'crafty', n)) for n in ('crafty.py', 'crafty.py', 'kit.example.json'))]
         nxt = []
         for d in level if depth < 2 else []:
             with contextlib.suppress(OSError):
@@ -880,13 +797,13 @@ def load(kit):
         k.local_only = [p.replace('\\', '/').rstrip('/') for p in cfg.get('localOnly', [])]
     except ValueError:
         k.local_only = []
-    osk = osp.join(org_dir(k.dir), 'skills')   # org skills: linked into skills/ by setup (kit-admin.ps1 Update-KitOrgSkills), never published
+    osk = osp.join(org_dir(k.dir), 'skills')   # org skills: linked into skills/ by setup (lib/kit_admin.py Update-KitOrgSkills), never published
     k.org_skills = sorted(n for n in (os.listdir(osk) if osp.isdir(osk) else []) if osp.isfile(osp.join(osk, n, 'SKILL.md')))
     tracked = git(k.dir, 'ls-files', '--', *[f'skills/{n}' for n in k.org_skills], timeout=20)[1].splitlines() if k.org_skills else []
     k.local_only += [f'skills/{n}' for n in k.org_skills if f'skills/{n}' not in k.local_only and not any(t.startswith(f'skills/{n}/') for t in tracked)]   # a kit-tracked skill of that name stays public
     # published files + local overlay (local skills, project profiles); not configs, state, shims, other git-excluded strays
     gi = git_ignored(k.dir, k.all)
-    k.files = sorted(f for f in k.all if f in k.local_rules or not (ignored(f) or (f in gi and not is_overlay(k, f))))
+    k.files = sorted(f for f in k.all if (f in k.local_rules or not (ignored(f) or (f in gi and not is_overlay(k, f)))))
     k.fileset = set(k.files)
     k.skills = sorted({f.split('/')[1] for f in k.files if re.match(r'skills/[^/]+/SKILL\.md$', f)})
     k.agents = {f[7:-3]: f for f in k.files if re.match(r'agents/[^/]+\.md$', f)}
@@ -958,7 +875,7 @@ def file_kind(f, texts, hook_targets):
         return 'reference'
     if '.example.' in b or b.endswith('.local.json'):
         return 'config'
-    if f.endswith(('.ps1', '.psm1', '.py', '.js', '.mjs', '.sh')):
+    if f.endswith(('.py', '.js', '.sh')):
         return 'script'
     return 'other'
 
@@ -1021,7 +938,7 @@ def graph(k):
                 add(f'skills/{s}/SKILL.md', h, 'index')
     if 'CLAUDE.md' in nodes and 'AGENTS.md' in nodes:
         add('CLAUDE.md', 'AGENTS.md', 'import')
-    if 'CLAUDE.md' in nodes and 'ROUTER.md' in nodes:   # the main session's SessionStart (bossy.ps1 health) adds it
+    if 'CLAUDE.md' in nodes and 'ROUTER.md' in nodes:   # the main session's SessionStart (bossy.py health) adds it
         add('CLAUDE.md', 'ROUTER.md', 'import')
     router_file = next(f for f in ('ROUTER.md', 'AGENTS.md', 'CLAUDE.md') if f in nodes or f == 'CLAUDE.md')
     for cells in table_rows(k.router or ''):
@@ -1035,7 +952,7 @@ def graph(k):
         for a, p in k.agents.items():
             if '`' + a + '`' in target:
                 add(router_file, p, 'route')
-    path_rx = re.compile(r'[\w./\\<>*{}$-]*?([\w.-]+\.(?:md|ps1|psm1|py|js|mjs|json|html|txt|sh|ini))\b')
+    path_rx = re.compile(r'[\w./\\<>*{}$-]*?([\w.-]+\.(?:md|py|js|json|html|txt|sh|ini))\b')
     for src, text in texts.items():
         sdir = osp.dirname(src)
         for m in path_rx.finditer(text):
@@ -1057,9 +974,11 @@ def graph(k):
     for tgt in hook_targets:
         if 'settings.json' in nodes:
             edges[('settings.json', tgt)] = 'hook'
-    for f in nodes:   # tests/kit-tests.ps1 runs every tests/*.tests.ps1 (a glob, no names)
-        if re.match(r'tests/[^/]+\.tests\.ps1$', f):
-            add('tests/kit-tests.ps1', f, 'calls')
+    for f in nodes:   # tests/kit_tests.py runs every tests/py/<area>/test_*.py (a glob, no names)
+        if re.match(r'tests/py/[^/]+/test_[^/]+\.py$', f):
+            add('tests/kit_tests.py', f, 'calls')
+        elif re.match(r'skills/_kit/vendors/[^/]+\.py$', f):   # adapters.load imports a vendor by kind + name (no literal path)
+            add('skills/_kit/adapters.py', f, 'calls')
         elif (m := BUNDLE_SRC.match(f)):   # a workflow's sources: its bundle is built from them (kitbag.py bundle)
             add(f'workflows/{m.group(1)}.js', f, 'index')
     entries = [f for f in ('CLAUDE.md',) if f in nodes] or [f for f, n in nodes.items() if n['kind'] == 'root']   # ONE root
@@ -1217,7 +1136,7 @@ def lint(k, g=None, org_terms=None):
             if osp.basename(t).startswith('.'):
                 continue
             if '/' not in t:
-                if t.endswith(('.ps1', '.py', '.mjs')) and t not in basenames:
+                if t.endswith('.py') and t not in basenames:
                     bad('REF-DANGLING', f, f'{t}: no such kit script')
                 continue
             cands = [t, osp.normpath(osp.join(fdir, t)).replace('\\', '/'), 'skills/' + t]
@@ -1239,13 +1158,13 @@ def lint(k, g=None, org_terms=None):
     for why in artefact_lint(k.dir, {osp.basename(x) for x in k.files}):
         bad('ARTEFACT', STATE_DOC, why)
     sch = re.search(r'(?s)const CHECKS_SCHEMA = \{.*?checks: \{.*?properties: \{(.*?)\n {4}\},\n {4}required', k.texts.get('workflows/testy.js', ''))
-    rk = re.search(r"\$script:ResultRowKeys = ([^\n]+)", k.texts.get('skills/pokey/pokey.ps1', ''))
-    if sch and rk:   # pokey.ps1 results patch refuses keys the tester schema lacks
+    rk = re.search(r"(?s)^RESULT_ROW_KEYS = \((.*?)\)", k.texts.get(RESULTS_PY, ''), re.M)
+    if sch and rk:   # pokey.py results patch refuses keys the tester schema lacks
         lost = sorted(set(re.findall(r'(?m)^ {5}(\w+):', sch.group(1))) - set(re.findall(r"'(\w+)'", rk.group(1))))
         if lost:
-            bad('RESULT-KEYS', 'skills/pokey/pokey.ps1', f'$script:ResultRowKeys lacks testy.js CHECKS_SCHEMA row key(s) {", ".join(lost)}')
-    elif k.texts.get('workflows/testy.js') and k.texts.get('skills/pokey/pokey.ps1'):
-        bad('RESULT-KEYS', 'workflows/testy.js', 'CHECKS_SCHEMA rows or pokey.ps1 $script:ResultRowKeys not found (the results row schema)')
+            bad('RESULT-KEYS', RESULTS_PY, f'RESULT_ROW_KEYS lacks testy.js CHECKS_SCHEMA row key(s) {", ".join(lost)}')
+    elif k.texts.get('workflows/testy.js') and k.texts.get(RESULTS_PY):
+        bad('RESULT-KEYS', 'workflows/testy.js', f'CHECKS_SCHEMA rows or {RESULTS_PY} RESULT_ROW_KEYS not found (the results row schema)')
     for d in stray_runtimes(k.dir):
         if stray_live(d):   # a live run still writes there: never block an unrelated commit; counted once it is idle
             print(f'WARN RUNTIME-STRAY {d}: a live run writes there (changed in the last hour): move it once that run ends', file=sys.stderr)
@@ -1255,7 +1174,7 @@ def lint(k, g=None, org_terms=None):
                   'then delete the link only (rmdir, never its content)', file=sys.stderr)
             continue
         bad('RUNTIME-STRAY', d, f'a {MAP["runtimeDir"]} outside the kit (a relative path from the wrong folder; the guard denies new ones): '
-            f'move what is needed under <kit>/{MAP["runtimeDir"]} (crafty.ps1 dir), then delete it')
+            f'move what is needed under <kit>/{MAP["runtimeDir"]} (crafty.py dir), then delete it')
     # ---- file caps, per group
     counted = counted_files(k.dir) or list(k.files)
     plumbing = [x for x in counted if x.startswith(PLUMBING)]
@@ -1311,23 +1230,17 @@ def lint(k, g=None, org_terms=None):
                 bad('YAML', f, f'line {ln}: {why}')
     # ---- script headers: usage + exit codes up top
     for f in counted:
-        if not f.endswith(('.ps1', '.py', '.mjs')):
+        if not f.endswith('.py'):
             continue
         head = '\n'.join(k.texts.get(f, '').splitlines()[:40])
-        if not re.search(r'Exit codes?:', head, re.I) or not re.search(r'usage|verbs?:|\bpython\b|\bpwsh\b|^\s*[#/]*\s*&\s', head, re.I | re.M):
+        if not re.search(r'Exit codes?:', head, re.I) or not re.search(r'usage|verbs?:|\bpython\b', head, re.I | re.M):
             bad('SCRIPT-HEADER', f, 'no header block with usage and "Exit codes:" in the first 40 lines (kit-admin.md "Script header")')
     # ---- section maps: "Sections:" line vs markers; every function and verb in a section
-    # Windows PowerShell 5 misreads BOM-less UTF-8 and pwsh 7 syntax: the line stops it with a clear message
-    for f in [x for x in counted if x.endswith('.ps1')]:
-        if not re.search(r'^#requires\s+-version\s+7', read(osp.join(k.dir, f)), re.I | re.M):
-            bad('PS-VERSION', f, 'no "#Requires -Version 7" line (Windows PowerShell 5 cannot run kit scripts)')
     for f in sec_files(list(counted)):
         for c, w, m in sec_check(f, read(osp.join(k.dir, f)))[0]:
             bad(c, w, m)
     # ---- nothing opens on the desktop without --open / -Open
     rx_open = {'.py': r'os\.startfile\(|webbrowser\.open|\[\s*[\'"](?:xdg-open|open)[\'"]',
-       '.ps1': r'^\s*(?:Invoke-Item|ii)\s|Start-Process\s+(?:-FilePath\s+)?[\'"]?(?:https?://|[^\s\'"]+\.(?:html?|md|pdf|png|jpe?g|txt|csv|log)\b)|\bcmd(?:\.exe)?\s+/c\s+start\b|^\s*(?:start|explorer(?:\.exe)?)\s+\S',
-       '.mjs': r'\bexec(?:Sync)?\(\s*[\'"`](?:start|open|xdg-open)\s|\bimport\s.*[\'"]open[\'"]',
        '.js': r'\bexec(?:Sync)?\(\s*[\'"`](?:start|open|xdg-open)\s'}
     for f in counted:
         ext = osp.splitext(f)[1]
@@ -1341,11 +1254,9 @@ def lint(k, g=None, org_terms=None):
                 bad('DESKTOP-OPEN', f'{f}:{i + 1}', 'opens a file, browser or app on the desktop without an explicit --open / -Open flag (kit-admin.md "Shapes")')
     # ---- a shell started without a hidden window opens a console on the owner's screen
     # (Windows Terminal hosts every new visible console); a detached child, or a scheduled task's action, has no console to inherit
-    rx_win = {'.ps1': (r'Start-Process\s+(?:-FilePath\s+)?(?:\S*(?:pwsh|powershell|cmd)|\$\w+)|New-ScheduledTaskAction\b|\bschtasks(?:\.exe)?\s+/create\b',
-                       r'WindowStyle|NoNewWindow|@\w*hid|--headless|-Verb\s+RunAs'),
-              '.py': (r'creationflags\s*=.*(?:DETACHED_PROCESS|CREATE_NEW_CONSOLE)|\bstart_new_session\s*=\s*True', r'CREATE_NO_WINDOW|STARTF_USESHOWWINDOW'),   # arch-ok: flag names
-              # node: detached = no console on Windows (windowsHide no help: its console children got windows) -> spawnHidden
-              '.mjs': (r'\bdetached:\s*true', r"platform\s*!==\s*'win32'|hidden-ok"), '.js': (r'\bdetached:\s*true', r"platform\s*!==\s*'win32'|hidden-ok")}   # arch-ok: Windows window flags
+    rx_win = {'.py': (r'creationflags\s*=.*(?:DETACHED_PROCESS|CREATE_NEW_CONSOLE)|\bstart_new_session\s*=\s*True', r'CREATE_NO_WINDOW|STARTF_USESHOWWINDOW'),   # arch-ok: flag names
+              # node: detached = no console on Windows (windowsHide no help: its console children got windows)
+              '.js': (r'\bdetached:\s*true', r"platform\s*!==\s*'win32'|hidden-ok")}   # arch-ok: Windows window flags
     for f in counted:
         ext = osp.splitext(f)[1]
         if ext not in rx_win:
@@ -1354,31 +1265,32 @@ def lint(k, g=None, org_terms=None):
         for i, line in enumerate(ls):
             if re.search(rx_win[ext][0], line, re.I) and not re.match(r"\s*(#|//|@\(\s*')", line) \
                     and not re.search(rx_win[ext][1], '\n'.join(ls[max(0, i - 2):i + 1]), re.I):   # a splat or flags set up to 2 lines above
-                bad('HIDDEN-WINDOW', f'{f}:{i + 1}', 'starts a program without a hidden window (-WindowStyle Hidden / -NoNewWindow, CREATE_NO_WINDOW, node: engine-playwright.mjs spawnHidden, a scheduled task via conhost --headless): a console window opens on the desktop')   # arch-ok: message text
+                bad('HIDDEN-WINDOW', f'{f}:{i + 1}', 'starts a program without a hidden window (-WindowStyle Hidden / -NoNewWindow, CREATE_NO_WINDOW, node: lib/engine_playwright.py spawnHidden, a scheduled task via conhost --headless): a console window opens on the desktop')   # arch-ok: message text
     # ---- waste guards (2026-11-18 audit): a short fixed sleep in a loop that calls the host, ssh or re-reads files polls
     # forever at full rate; a bossy -Recurse over the runtime trees walks ~140k files per sweep
-    rx_call = r'Invoke-HostVerb|Invoke-BoundedSsh|\bssh\b|\bglab\b|\bgh\s|ConvertFrom-Json|Get-Content'
+    rx_call = r'host_verb|bounded_ssh|\bssh\b|\bglab\b|\bgh\b|json\.loads?\(|read_json\(|read_text\('
     for f in counted:
-        if not f.endswith('.ps1') or f.startswith('tests/'):
+        if not f.endswith('.py') or f.startswith('tests/'):
             continue
         ls = k.texts.get(f, '').splitlines()
         for i, line in enumerate(ls):
             if re.match(r'\s*#', line):
                 continue
-            m = re.search(r'Start-Sleep\s+(?:-Seconds\s+)?(\d+)\b(?!\s*\))|Wait-KitPoll\s+(\d+)', line)
+            m = re.search(r'\btime\.sleep\((\d+)\)|\bpoll_wait\((\d+)\)', line)
             if m and int(m.group(1) or m.group(2)) <= 60:
                 win = '\n'.join(ls[max(0, i - 8):i + 1])
-                if re.search(r'\b(while|do|for|foreach)\b', win) and re.search(rx_call, win) and not re.search(r'poll\.maxSec|backoff|poll-ok|\*\s*2\b|Pow\(', win, re.I):
+                if re.search(r'\b(while|for)\b', win) and re.search(rx_call, win) and not re.search(r'poll\.maxSec|backoff|poll-ok|\*\s*2\b|\*\*', win, re.I):
                     bad('POLL-BACKOFF', f'{f}:{i + 1}', 'a fixed short sleep in a loop that calls the host, ssh or re-reads a file: back off (double up to poll.maxSec, reset on a change) or mark the loop "# poll-ok: <why>"')
-            if f.startswith('skills/bossy/') and re.search(r'Get-ChildItem\b.*-Recurse\b', line) and not re.search(r'-Depth\b|walk-ok', line) \
-                    and re.search(r'qa-runs|\bwork\b|\bcache\b|\blanes\b|\baudit\b|Get-KitRuntime|\$rt\b', line):
-                bad('DEEP-WALK', f'{f}:{i + 1}', 'a -Recurse walk over the runtime trees without -Depth: name the depth (Get-KitQaRunFiles for qa-runs) or mark the line "# walk-ok: <why>"')
+            if f.startswith('skills/bossy/') and re.search(r'\bos\.walk\(', line) and not re.search(r'walk-ok|dn\[:\]', '\n'.join(ls[i:i + 4])) \
+                    and re.search(r'qa-runs|\bwork\b|\bcache\b|\blanes\b|\baudit\b|kit_path\(|\brt\b', line):
+                bad('DEEP-WALK', f'{f}:{i + 1}', 'an os.walk over the runtime trees with no depth bound: bound it (the qa-runs file helper) or mark the line "# walk-ok: <why>"')
     # ---- every lease or hold is written with its holder (docs/reference/leases.md)
     for f in counted:
-        if f.endswith('.ps1') and not f.startswith('tests/'):
-            for i, line in enumerate(k.texts.get(f, '').splitlines()):
-                if re.search(r'\.(leases|holds)\[[^\]]+\]\s*=\s*@\{', line) and 'New-KitLease' not in line:
-                    bad('LEASE-HOLDER', f'{f}:{i + 1}', 'a lease or hold written without New-KitLease: nothing would free it (docs/reference/leases.md)')
+        if f.endswith('.py') and not f.startswith('tests/'):
+            ls = k.texts.get(f, '').splitlines()
+            for i, line in enumerate(ls):
+                if re.search(r"""\[['"](leases|holds)['"]\]\[[^\]]+\]\s*=\s*\{""", line) and not re.search(r'new_(?:kit_)?lease|holder', '\n'.join(ls[i:i + 6])):
+                    bad('LEASE-HOLDER', f'{f}:{i + 1}', 'a lease or hold written without _kit.leases.new_lease: nothing would free it (docs/reference/leases.md)')
     # ---- writing standards: kit files, lessons, History lines
     try:
         wkinds, wbanned = writing_standards(k.dir)
@@ -1403,7 +1315,7 @@ def lint(k, g=None, org_terms=None):
     for m in re.finditer(r'^## (?!History)(\S+)\n(.*?)(?=^## |\Z)', lt, re.S | re.M):
         n = len([l for l in m.group(2).splitlines() if l.startswith('- ')])
         if n > 40:
-            bad('LESSONS-CAP', f'LESSONS.md ## {m.group(1)}', f'{n} lessons (cap 40): bossy.ps1 learn -Skill {m.group(1)} -Trim (forgets the lowest-scored: kitbag.py forget)')
+            bad('LESSONS-CAP', f'LESSONS.md ## {m.group(1)}', f'{n} lessons (cap 40): bossy.py learn -Skill {m.group(1)} -Trim (forgets the lowest-scored: kitbag.py forget)')
         for l in m.group(2).splitlines():   # learn -When -Do -Why renders it
             if l.startswith('- ') and m.group(1) != 'Decisions' and not LESSON_SHAPE.match(l):
                 bad('LESSON-SHAPE', f'LESSONS.md ## {m.group(1)}', f'not "- <when> -> <do> (<why>)": {l[:80]}')
@@ -1418,7 +1330,7 @@ def lint(k, g=None, org_terms=None):
      (re.compile(r'\$KitConf\.Runtime\b'), 'joins onto $KitConf.Runtime'),
      (re.compile(r'\$\{RT\}/'), 'builds ${RT}/<sub> by hand')]
     for f in k.files:
-        if f in PATH_HELPERS or not f.endswith(('.ps1', '.py', '.mjs', '.js')):
+        if f in PATH_HELPERS or not f.endswith(('.py', '.js')):
             continue
         for ln, line in enumerate(k.texts.get(f, '').splitlines(), 1):
             if re.match(r'\s*const rp = ', line):
@@ -1431,10 +1343,10 @@ def lint(k, g=None, org_terms=None):
     app = re.compile(r'Add-Content|Out-File\b[^|\n]*-Append|AppendAllText|appendFile|\bopen\([^)]*[\'"]a[\'"]|(?<!>)>>(?!>)')
     tgt = re.compile(r'\.jsonl\b|\.log\b|[\w-]-log\b|\bsignals\b', re.I)
     for f in k.files:
-        if f.endswith(('.ps1', '.py', '.mjs', '.js')) and not f.startswith('tests/'):
+        if f.endswith(('.py', '.js')) and not f.startswith('tests/'):
             for ln, line in enumerate(k.texts.get(f, '').splitlines(), 1):
                 if app.search(line) and tgt.search(line):
-                    bad('LOG-DIRECT', f'{f}:{ln}', 'appends a log line by hand: Write-KitLog <stream> (lib.ps1) / kitlog() (kitbag.py), streams in kit.example.json _paths.log')
+                    bad('LOG-DIRECT', f'{f}:{ln}', 'appends a log line by hand: _kit.log / kitlog() (kitbag.py), streams in kit.example.json _paths.log')
     if pmap:
         for w, p in k.workflows.items():
             m = re.search(r'^const KP = (\{.*\})\s*$', k.texts.get(p, ''), re.M)
@@ -1475,17 +1387,6 @@ def lint(k, g=None, org_terms=None):
     for c, w, m in arch_lint(k):   # the rest print as WARN (cmd_lint)
         if c in ARCH_COUNTED or c == 'ARCH-VOCAB':
             bad(c, w, m)
-    # ---- PS-CASE on the .ps1 files changed vs origin/main (audit scan: every file, as a WARN)
-    rc, o, _ = git(k.dir, 'diff', '--name-only', 'origin/main', '--')
-    for f in (o.splitlines() if rc == 0 else []):
-        if f.endswith('.ps1') and osp.isfile(osp.join(k.dir, f)):
-            for lb, b, a, la in ps_case(k.texts.get(f) or read(osp.join(k.dir, f))):
-                bad('PS-CASE', f'{f}:{lb}', f'${b} is the same variable as ${a} (line {la}) in this function: rename one')
-    # ---- PS-MATH-INT: [math]::Min/Max with an int literal first binds the Int32 overload: Max(0, 1.5) = 2 (K57)
-    for f in k.files:
-        if f.endswith('.ps1') and f.startswith('skills/'):   # tests/ hold fixtures in strings
-            for ln, arg in ps_math_int(k.texts.get(f) or read(osp.join(k.dir, f))):
-                bad('PS-MATH-INT', f'{f}:{ln}', f'[math]::Min/Max(<int>, {arg[:40]}) rounds a double side: write the literal as a double (0.0)')
     # ---- org terms (published files + README/docs/examples)
     if org_terms:
         scan = [(f, k.texts.get(f) or read(osp.join(k.dir, f))) for f in k.files if not is_overlay(k, f)]
@@ -1597,7 +1498,7 @@ def ui_check_stamp(kit=None):
     return osp.join(kit_path('shots', kit=kit), 'ui-check', 'stamp.json')
 
 def ui_check_warns(kit):
-    """WARN UI-CHECK: a changed page generator (a script holding UI_MARK; spec.mjs only seeds a test DOM) newer than the last passing ui-check."""
+    """WARN UI-CHECK: a changed page generator (a script holding UI_MARK; spec.py only seeds a test DOM) newer than the last passing ui-check."""
     code, out, _ = git(kit, 'diff', 'HEAD', '--name-only')
     if code:
         return []
@@ -1606,22 +1507,16 @@ def ui_check_warns(kit):
     hits = []
     for rel in out.splitlines():
         p = osp.join(kit, rel)
-        if rel.endswith(('.ps1', '.py', '.mjs', '.js')) and not rel.startswith('tests/') and rel != 'skills/crafty/spec.mjs' and osp.isfile(p) and osp.getmtime(p) > since:
+        if rel.endswith(('.py', '.js')) and not rel.startswith('tests/') and rel != 'skills/crafty/spec.py' and osp.isfile(p) and osp.getmtime(p) > since:
             with open(p, encoding='utf-8', errors='replace') as fh:
                 if UI_MARK in fh.read().lower():
                     hits.append(rel)
     return [('UI-CHECK', r, 'page generator changed since the last passing ui-check -> kitbag.py ui-check <its page>, read the 3 shots, then commit') for r in hits]
 
-# node, cwd skills/pokey (its puppeteer-core): per width x theme x state (selectors clicked in order, fresh storage): a full-page shot
-# and height as loaded, then every <details> open: a second shot (-open) + the text that is clipped (ellipsis, line-clamp, clip-path, hidden overflow; wider than its box outside a scroll
-# box) or squeezed (a few letters a line)
-PAGE_JS = r'''import puppeteer from 'puppeteer-core'
-import { pathToFileURL } from 'node:url'
-import { mkdtempSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
-const [bm, file, ws, st, out, stem] = process.argv.slice(1), { CHROME, QUIET_ARGS, kitPath } = await import(bm)
-const { quietProfile } = await import(new URL('adapters/engine-playwright.mjs', bm))
-const ud = quietProfile(mkdtempSync(join(kitPath('tmp', { create: true }), 'ui-check-')))   // seeded prefs: no model downloads
+# the in-page checks, set as window.__uic on every load; pokey/lib/ui_checks.py page_check drives them (Playwright) per width x theme x
+# state (selectors clicked in order, fresh storage): a full-page shot and height as loaded, then every <details> open: a second shot
+# (-open) + the text that is clipped (ellipsis, line-clamp, clip-path, hidden overflow; wider than its box outside a scroll box) or squeezed
+PAGE_JS = r'''(() => {
 // every <details> open; resolves once each one's own toggle event ran (a page re-lays out on toggle: its capture and earlier listeners
 // run first); one the page closed again or removed is not waited for
 const openAll = () => new Promise((done) => { const wait = new Set([...document.querySelectorAll('details')].filter((d) => !d.open)); if (!wait.size) return done()
@@ -1734,32 +1629,8 @@ const links = () => [...document.querySelectorAll('a[href]')].flatMap((a) => {
   if (h.startsWith('#') || app || a.hasAttribute('data-dw') || (web && a.target === '_blank')) return []
   return [{ el: 'link', why: web ? 'a web link opens in this tab: target=_blank' : 'a link to a kit page navigates away: open it in the page drawer (data-dw)', text: `${a.textContent.trim().slice(0, 40)} -> ${h.slice(0, 80)}` }]
 })
-if (!CHROME) throw new Error('no Chrome or Edge found (set CHROME_PATH)')
-const b = await puppeteer.launch({ executablePath: CHROME, headless: true, userDataDir: ud, args: [...QUIET_ARGS, '--disk-cache-size=1'] }), res = []
-// one tab for every state, its storage cleared before each load: a new context per state spawned a renderer each (48 for the kit
-// map) and under a full test run one never answered (ProtocolError: Network.enable timed out after 180 s)
-const page = (await b.pages())[0] || await b.newPage(), href = /^http:\/\/127\.0\.0\.1:/.test(file) ? file : pathToFileURL(file).href
-try {
-  for (const width of ws.split(',').map(Number)) for (const theme of ['light', 'dark']) for (const [si, clicks] of JSON.parse(st).entries()) {
-    const clipped = [], touch = width < 600   // a phone width: touch emulation (pointer: coarse) and taps
-    await page.setViewport({ width, height: touch ? 844 : 900, hasTouch: touch })   // no isMobile: a page without a viewport meta would lay out at 980 px
-    await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: theme }])   // its own line: in the comment above it never ran (both shots one theme)
-    await page.goto(href, { waitUntil: 'load' }); await page.evaluate(() => { try { localStorage.clear(); sessionStorage.clear() } catch { } })   // fresh storage, then the page as a first visit
-    await page.goto(href, { waitUntil: 'load' })
-    for (const sel of clicks) await (touch ? page.tap(sel) : page.click(sel)).catch((e) => clipped.push({ el: sel, why: `${touch ? 'tap' : 'click'} failed: ${e.message}`, text: '' }))
-    const rest = async (when) => { if (await page.evaluate(settle)) clipped.push({ el: 'page', why: `never settled ${when}: an animation or window.uiBusy() still running after 600 frames`, text: '' }) }
-    await rest('as loaded or clicked')
-    const base = `${out}/${stem}-${width}-${theme}${si ? '-s' + si : ''}`, height = await page.evaluate(() => document.documentElement.scrollHeight)
-    await page.screenshot({ path: `${base}.png`, fullPage: true })   // as the owner sees it: the page's own open / closed defaults
-    const hs = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth); if (hs > 1) clipped.push({ el: 'page', why: `horizontal page scroll ${hs} px (a wide table scrolls in its own box)`, text: '' })
-    clipped.push(...await page.evaluate(layout), ...await page.evaluate(rows), ...await page.evaluate(svgs), ...await page.evaluate(cols), ...await page.evaluate(stray), ...(si ? [] : await page.evaluate(links)))
-    await page.evaluate(openAll); await rest('with every details open')
-    clipped.push(...await page.evaluate(scan), ...await page.evaluate(fit), ...await page.evaluate(() => typeof window.uiChecks === 'function' ? window.uiChecks() : []))   // a page's own checks: [{el, why, text}]
-    await page.screenshot({ path: `${base}-open.png`, fullPage: true })   // every <details> open: what the clip scan read
-    res.push({ width, theme, state: clicks.join(' > ') || 'loaded', shot: `${base}.png`, height, clipped })
-  }
-} finally { await b.close(); rmSync(ud, { recursive: true, force: true, maxRetries: 5 }) }
-console.log(JSON.stringify(res))'''
+window.__uic = { openAll, settle, scan, layout, fit, cols, stray, rows, svgs, links }
+})()'''
 
 def lane_ids_shown(page, kit=None):
     """K55: bare lane ids in a page's shown text (<product><k> as a word, k >= 2; a base <product> before " · " or after "env " /
@@ -1790,19 +1661,21 @@ def cmd_ui_check(a):
         print('usage: kitbag.py ui-check <page.html> [--widths 1920,1366,900,390] [--click "<selector>,<selector>;<selector>"]', file=sys.stderr)
         return 2
     if flags.get('--click') and stdout_is_file():   # an unquoted 'a > b' made the shell write stdout to a file named b (a stray 'summary')
-        print('kitbag ui-check: stdout goes to a file: an unquoted ">" in --click redirects it; quote the selector or run it from pwsh '
+        print('kitbag ui-check: stdout goes to a file: an unquoted ">" in --click redirects it; quote the selector '
               '(to keep a log on purpose: pipe through tee)', file=sys.stderr)
         return 2
     states = [[]] + [[x.strip() for x in s.split(',') if x.strip()] for s in str(flags.get('--click') or '').split(';') if s.strip()]
-    pokey, shots = osp.join(KIT_DIR, 'skills', 'pokey'), osp.join(kit_path('shots', create=True), 'ui-check')
+    shots = osp.join(kit_path('shots', create=True), 'ui-check')
     os.makedirs(shots, exist_ok=True)
     stem = 'served' if url else re.sub(r'\.html?$', '', osp.basename(rest[0]), flags=re.I)
-    code, out, err = run(['node', '--input-type=module', '-e', PAGE_JS, Path(pokey, 'browser.mjs').as_uri(), rest[0] if url else osp.abspath(rest[0]), widths,
-                          json.dumps(states), shots, stem], cwd=pokey, timeout=kit_param('uiCheck.timeoutSec'), param='uiCheck.timeoutSec')
+    job = {'fns': PAGE_JS, 'href': rest[0] if url else Path(osp.abspath(rest[0])).as_uri(), 'widths': [int(w) for w in widths.split(',')],
+           'states': states, 'out': shots.replace('\\', '/'), 'stem': stem}
+    code, out, err = run([sys.executable, '-X', 'utf8', '-m', 'pokey.lib.ui_checks', 'page-check'], cwd=osp.join(KIT_DIR, 'skills'),
+                         timeout=kit_param('uiCheck.timeoutSec'), param='uiCheck.timeoutSec', stdin=json.dumps(job))
     try:
         res = json.loads(out.splitlines()[-1])
     except (ValueError, IndexError):
-        why = next((ln.strip() for ln in (err or out).splitlines() if re.match(r'\s*\w*(Error|Exception)\b', ln)), '')   # node prints the stack's file line first
+        why = next((ln.strip() for ln in reversed((err or out).splitlines()) if re.match(r'\s*[\w.]*(Error|Exception)\b', ln)), '')   # a traceback ends in its error line
         print(f'kitbag ui-check: the headless render failed (exit {code}): {why}\n{err or out}', file=sys.stderr)
         return 2
     bad = 0
@@ -1900,30 +1773,6 @@ def tracked(kit):
 def strip_ps_comments(text):
     text = re.sub(r'<#.*?#>', lambda m: '\n' * m.group(0).count('\n'), text, flags=re.S)
     return '\n'.join(re.sub(r'(^|\s)#(?![>{]).*$', r'\1', l) if not re.search(r"""['"][^'"]*#""", l) else l for l in text.split('\n'))
-
-MATH_DBL = re.compile(r'/|\d\.\d|\[double\]|\.Total\w*|\w+GB\b|Get-Kit(Param|Setting|BeatMinutes)\b|\(Left\)|\[math\]::(Pow|Sqrt)\b|\[math\]::Round\([^()]*,\s*[1-9]')
-
-def ps_math_int(t):
-    """[math]::Min/Max(<int literal>, <a side that may be a double>): [(line, second argument)] (here-strings and comments skipped)."""
-    code = re.sub(r"""@'[ \t]*\r?\n.*?\r?\n[ \t]*'@|@"[ \t]*\r?\n.*?\r?\n[ \t]*"@""", lambda m: '\n' * m.group(0).count('\n'), strip_ps_comments(t), flags=re.S)   # here-strings only: 'x@' in a line is none
-    out = []
-    for m in re.finditer(r'\[math\]::(?:Min|Max)\(\s*-?\d+\s*,', code, re.I):
-        i, depth = m.end(), 1
-        while i < len(code) and depth:
-            depth += {'(': 1, ')': -1}.get(code[i], 0)
-            i += 1
-        arg = code[m.end():i - 1].strip()
-        bare = re.sub(r""""(?:[^"`]|`.)*"|'[^']*'""", "''", arg)
-        whole = re.match(r'\[math\]::(?:Ceiling|Floor|Round|Truncate)\(', bare, re.I)   # a whole number: the Int32 overload is exact
-        if whole:
-            j, d = whole.end(), 1
-            while j < len(bare) and d:
-                d += {'(': 1, ')': -1}.get(bare[j], 0)
-                j += 1
-                whole = whole if d != 1 or bare[j - 1] != ',' else None   # Round(x, 1): digits stay
-        if MATH_DBL.search(bare) and not re.match(r'\[(?:int|long)\]', bare, re.I) and not (whole and j == len(bare)):
-            out.append((code.count('\n', 0, m.start()) + 1, arg))
-    return out
 
 def ps_case(t):
     """One variable assigned under two spellings ($L, $l) in one function (or the script body): [(line, b, a, line_a)]."""
@@ -2076,9 +1925,9 @@ def runon_lint(k, man, bad):
     except ValueError:
         return
     for u in sorted(set(ro) - set(units)):
-        bad('RUNON', PATHS_JSON, f'models.runOn "{u}" is no run unit (crafty.ps1 local bench runon lists them): a typo, or register it in _manifest')
+        bad('RUNON', PATHS_JSON, f'models.runOn "{u}" is no run unit (crafty.py local bench runon lists them): a typo, or register it in _manifest')
     for u in [x for x in units if x not in ro]:
-        bad('RUNON', PATHS_JSON, f'models.runOn misses unit "{u}" ({units[u]["by"]}): crafty.ps1 local bench runon -Write <file> adds it as cloud')
+        bad('RUNON', PATHS_JSON, f'models.runOn misses unit "{u}" ({units[u]["by"]}): crafty.py local bench runon -Write <file> adds it as cloud')
     for u, v in ro.items():
         on = v.get('on') if isinstance(v, dict) else v
         if on not in ('cloud', 'local'):
@@ -2139,7 +1988,7 @@ def tools_named(line):
     if re.match(r'^(name|description|tools|disallowedTools|model):', line):
         return []
     out = ['Agent'] if re.search(r'\bspawns?\b|\bAgent tool\b', line) and not re.search(r'cannot spawn|No Agent tool', line) else []
-    out += [m for m in re.findall(r'\b(Read|Write|Edit|Bash|PowerShell|Glob|Grep) tool\b', line)]
+    out += [m for m in re.findall(r'\b(Read|Write|Edit|Bash|PowerShell|Glob|Grep) tool\b', line)]   # ref-ok: a Claude Code tool name (a step naming it needs the grant)
     out += [w.split(' ')[0].rstrip('(') for w in TOOL_WORDS if re.search(r'\b' + re.escape(w) + (r'\b' if w[-1].isalnum() else ''), line)]
     return out + re.findall(r'\bmcp__[\w-]+', line)
 
@@ -2188,11 +2037,11 @@ def yaml_problems(text):
 
 # ---- parity: every adapter x its family's verbs (AGENTS.md "Parity", skills/crafty/parity.json)
 # a registration: Register-KitAdapter <kind> <name> <@{...} | $var[.Clone()]> (ps1) or ADAPTERS['<kind>']['<name>'] = {...} (py)
-AD_REG = re.compile(r"""Register-KitAdapter\s+'?([\w-]+)'?\s+'?([\w-]+)'?|ADAPTERS(?:\[['"]([\w-]+)['"]\]|\.setdefault\(['"]([\w-]+)['"],\s*\{\}\))\[['"]([\w-]+)['"]\]\s*=""")
+AD_REG = re.compile(r"""\bregister\(\s*['"]([\w-]+)['"],\s*['"]([\w-]+)['"],\s*|ADAPTERS(?:\[['"]([\w-]+)['"]\]|\.setdefault\(['"]([\w-]+)['"],\s*\{\}\))\[['"]([\w-]+)['"]\]\s*=""")
 AD_KEY = re.compile(r"""(['"]?)([\w.*-]+)\1\s*(=(?!=)|:)""")   # a key of an adapter's hashtable / dict
 AD_DELEGATE = re.compile(r"""\$KitAdapters(?:\.([\w-]+)|\[['"]([\w-]+)['"]\])(?:\.([\w-]+)|\[['"]([\w-]+)['"]\])""")   # '*' = another adapter's verbs
 ktext = lambda k, rel: k.texts.get(rel) or read(osp.join(k.dir, rel))   # settings.json: not in every k.texts
-AD_EXT, AD_COMMENT = ('.ps1', '.py', '.mjs'), r'(?m)^[ \t]*(#|//).*$'   # .mjs: ADAPTERS['<kind>']['<name>'] = {...} (browser.mjs)
+AD_EXT, AD_COMMENT = ('.py',), r'(?m)^[ \t]*(#|//).*$'   # adapters.register(kind, name, {...}) or ADAPTERS['<kind>']['<name>'] = {...} (lib/browser.py)
 kebab = lambda v: re.sub('([A-Z])', r'-\1', v).lower()   # Test-KitCap: cap commentEdit = verb comment-edit
 # a verb whose whole body only refuses: { [param(..)] throw 'UNSUPPORTED ..' | '..not supported' } (ps1), lambda ..: sys.exit / raise (py)
 AD_STUB = re.compile(r"""(?:\{\s*(?:param\([^)]*\)\s*;?\s*)?throw|lambda[^:\n]*:\s*(?:sys\.exit|raise\s+\w+)\()\s*\(?\s*[f$]?['"][^'"\n]*(?:UNSUPPORTED|not supported)[^\n]*""", re.I)
@@ -2273,15 +2122,19 @@ def _braced(t, i, py=False):
         x += 1
     return t[j:] if j >= 0 else ''
 
-def _var_code(t, name, before, depth=0):
-    """$name's hashtable before offset `before`: its @{...}, through .Clone() chains, plus later $name.<key> = sets."""
-    defs = list(re.finditer(r'\$' + name + r'\s*=\s*', t[:before]))
+PY_VAR = r'(?:dict\(\s*)?([A-Za-z_]\w*)\b(?!\s*\()'   # register(kind, name, VERBS) / dict(VERBS, caps=...): a named dict
+
+
+def _py_var_code(t, name, before, depth=0):
+    """The dict `name` holds before offset `before` (NAME = {...}; NAME = dict(OTHER, ...) follows OTHER), plus later NAME['key'] = sets."""
+    defs = list(re.finditer(r'(?m)^[ \t]*' + name + r'\s*=\s*', t[:before]))
     if not defs or depth > 3:
         return ''
     d = defs[-1]
-    c = re.match(r'\$(\w+)\.Clone\(\)', t[d.end():])
-    base = _var_code(t, c.group(1), d.start(), depth + 1) if c else _braced(t, d.end())
-    return base + '\n' + '\n'.join(x.group(0) for x in re.finditer(r'\$' + name + r'\.\w+\s*=\s*[^;\n]+', t[d.end():before]))
+    c = None if t[d.end():d.end() + 1] == '{' else re.match(PY_VAR, t[d.end():])
+    base = _py_var_code(t, c.group(1), d.start(), depth + 1) if c else _braced(t, d.end(), True)
+    sets = re.findall(r"""\b%s\[['"]([\w.-]+)['"]\]""" % re.escape(name), t[d.end():before])
+    return base[:-1] + ''.join(f", '{x}': None" for x in sets) + '}' if sets and base.endswith('}') else base
 
 def _top_keys(b, py=False):
     """{key: its value is code} at brace depth 1 of an adapter's hashtable / dict (scriptblock bodies, nested tables, strings and
@@ -2289,7 +2142,7 @@ def _top_keys(b, py=False):
     out, d, i, last = {}, 0, 0, ''
     while i < len(b):
         c = b[i]
-        if d == 1 and last in ('{', ';', ',', '\n') and (m := AD_KEY.match(b, i)):
+        if d == 1 and last in ('{', ';', ',', '\n') and (m := AD_KEY.match(b, i)) and (not py or (m.group(1) and m.group(3) == ':')):   # py: 'key': only (lambda a, v: is no key)
             nx = b[m.end():m.end() + 40].lstrip()
             out[m.group(2)] = nx[:1] == '{' if m.group(3) == '=' else bool(re.match(r'lambda|[A-Za-z_]', nx))
             i, last = m.end(), '='
@@ -2312,7 +2165,7 @@ def _top_keys(b, py=False):
     return out
 
 def adapter_code(k, kind):
-    """{name: (code, file)} of every registration of `kind` in the kit's tracked skills/**/*.ps1|py (local overlays and
+    """{name: (code, file)} of every registration of `kind` in the kit's tracked skills/**/*.py (local overlays and
     comment lines excluded)."""
     out = {}
     for f, t in k.texts.items():
@@ -2323,8 +2176,13 @@ def adapter_code(k, kind):
             kn, n = (m.group(1), m.group(2)) if m.group(1) else (m.group(3) or m.group(4), m.group(5))
             if kn != kind:
                 continue
-            v = re.match(r'\s+\$(\w+)', t[m.end():])
-            b = _var_code(t, v.group(1), m.start()) if v else _braced(t, m.end(), not f.endswith('.ps1'))
+            v = re.match(PY_VAR, t[m.end():])
+            b = _py_var_code(t, v.group(1), m.start()) if v else _braced(t, m.end(), True)
+            dc = re.match(r"""\{\s*\w+\s*:\s*(\w+)\s+for\s+\w+\s+in\s+(\w+)(?:\s+if\s+\w+\s+not\s+in\s+\(([^)]*)\))?\s*\}$""", b)
+            if dc:   # {v: FN for v in NAMES [if v not in (...)]}: the keys of the NAMES literal
+                lst = re.search(r'(?m)^%s\s*=\s*[(\[]([^)\]]*)' % dc.group(2), t)
+                skip = set(re.findall(r"""['"]([\w.-]+)['"]""", dc.group(3) or ''))
+                b = '{' + ', '.join(f"'{x}': {dc.group(1)}" for x in re.findall(r"""['"]([\w.-]+)['"]""", lst.group(1) if lst else '') if x not in skip) + '}'
             out[n] = (out.get(n, ('', f))[0] + b, f)
     return out
 
@@ -2367,11 +2225,12 @@ def adapter_matrix(k, fam, a, bad=None):
             bad('PARITY', PARITY_JSON, f'{fam}/{n}: registered, but no Register-KitAdapter / ADAPTERS entry registers it')
             continue
         b, f = code[n]
-        cm = re.search(r"""['"]?caps['"]?\s*=\s*""", b)
-        ct = _braced(b, cm.end()) if cm else ''
-        cs = dict((x, y == 'true') for x, y in re.findall(r'(\w+)\s*=\s*\$(true|false)', ct)) if re.match(r'\s*@', b[cm.end():] if cm else '') else None
-        body = b.replace(ct, '') if ct else b
-        tops = _top_keys(body, not f.endswith('.ps1'))
+        cm = re.search(r"""['"]caps['"]\s*:\s*""", b)
+        lit = bool(cm) and b[cm.end():cm.end() + 1] == '{'   # 'caps': {...} literal; else a function (what the org's commands configure)
+        ct = _braced(b, cm.end(), True) if lit else (re.match(r'[\w.]*', b[cm.end():]).group(0) or 'fn' if cm else '')
+        cs = dict((x, y == 'True') for x, y in re.findall(r"""['"](\w+)['"]\s*:\s*(True|False)""", ct)) if lit else None
+        body = b.replace(ct, '') if lit else b
+        tops = _top_keys(body, True)
         star = '*' in tops
         dl = AD_DELEGATE.search(body) if star else None
         if dl and (dl.group(1) or dl.group(2)) == fam:
@@ -2379,8 +2238,8 @@ def adapter_matrix(k, fam, a, bad=None):
         has = lambda v: v in tops
         def state(v):
             if v in ck:   # bool keys: the last assignment wins (a Clone's override); others: present
-                vals = [re.findall(rf'\b{re.escape(x)}\s*=\s*\$(true|false)', b) or ([None] if has(x) else []) for x in ck[v].split()]
-                return 'native' if any(x and (x[-1] in (None, 'true')) for x in vals) else None
+                vals = [re.findall(rf"""['"]{re.escape(x)}['"]\s*:\s*(True|False)\b""", b) or ([None] if has(x) else []) for x in ck[v].split()]
+                return 'native' if any(x and (x[-1] in (None, 'True')) for x in vals) else None
             if cs is not None and v in cs:
                 return 'native' if cs[v] else None
             if ct and cs is None and v in caps:
@@ -2388,7 +2247,7 @@ def adapter_matrix(k, fam, a, bad=None):
             if has(v) or has(kebab(v)):
                 return None if any(AD_STUB.match(body, m.end()) for x in (v, kebab(v))
                                    for m in re.finditer(r"""(['"]?)%s\1\s*[=:]\s*""" % re.escape(x), body)) else 'native'   # throws UNSUPPORTED only: no verb
-            return ('config' if 'Invoke-KitCommand' in body else 'native') if star else None
+            return ('config' if re.search(r'\brun_command\b|\b_cmd\b', body) else 'native') if star else None
         row = {}
         for v in allv:
             s = state(v)
@@ -2576,18 +2435,12 @@ def registry_lint(k, bad):
                 ln = src.count('\n', 0, m.start()) + 1
                 bad('AGENT-TYPE', f'{p}:{ln}', f'agent() without a crew agentType ({at.group(1) if at else "none: a general-purpose agent"}); use one of {sorted(crew)}')
     olds = man.get('renamed') or {}
-    live = {osp.basename(x) for x in k.files}   # a live joined name (guard-<old>.ps1) is no old one
-    # FILE-RENAMES: a kebab-case .ps1 / .mjs's snake_case form (dotted, regex-escaped, or adapters/<stem>) is its old name, no manifest row each
-    snake = {b.replace('-', '_'): b for b in live if '-' in b and b.endswith(('.ps1', '.mjs')) and b.replace('-', '_') not in live}
-    def snake_rx(o):
-        st, ext = (re.escape(x) for x in osp.splitext(o))
-        return re.compile(rf'(?<![\w.-]){st}(?:\\?{ext}(?![\w-])|(?<=adapters/{st})(?![\w.-]))')
+    live = {osp.basename(x) for x in k.files}   # a live joined name (guard-<old>.py) is no old one
     # the literal each regex needs: a substring test skips the scan (22 s of a 54 s lint without it)
-    pats = [(o, old_name_rx(o), o) for o in olds] + [(o, snake_rx(o), osp.splitext(o)[0]) for o in snake]
-    olds = {**olds, **snake}
+    pats = [(o, old_name_rx(o), o) for o in olds]
     for f in k.files:
-        if '.local.' in f or any(f == x or f.startswith(x + '/') for x in k.local_only):
-            continue
+        if '.local.' in f or f == 'docs/reference/py-port-map.json' or any(f == x or f.startswith(x + '/') for x in k.local_only):
+            continue   # the port map names every old source on purpose
         t = k.texts.get(f) or ''
         if f == PATHS_JSON:
             t = re.sub(r'"(renamed|moved)":\s*\{[^}]*\}', '', t)   # the migration notes themselves
@@ -2609,7 +2462,7 @@ def registry_lint(k, bad):
 # js regex, TODO-PARAM) ratchet down from _literals
 PARAMS_JSON = 'skills/bossy/params.registry.json'
 PARAM_HOWS = {'quantile', 'peak', 'ewma', 'aimd', 'config'}
-PARAM_WINDOWS = {'structural': 60, 'timing': 14, 'counter': 7}   # observation window, days (lib.ps1 Get-KitParamSpec: the same)
+PARAM_WINDOWS = {'structural': 60, 'timing': 14, 'counter': 7}   # observation window, days (_kit.params.spec: the same)
 PARAM_TIERS = set(PARAM_WINDOWS) | {'behaviour'}   # behaviour: owner-set, never learned
 PARAM_SRCS = {'elapsed', 'gap', 'age', 'peak', 'count', 'share', 'spend'}
 # config fixed=<why> (owner 2026-12-03 "learn from data"): why a tunable stays owner-set; the settings "How it's learned" line
@@ -2617,20 +2470,7 @@ PARAM_FIXED = {'safety': 'an owner safety limit: no measurement may loosen it',
                'external': 'matches an outside limit (a tool or cache timeout), not a kit measurement',
                'target': 'an owner target: actual times would only mirror today\'s pace (unfinished work never reports)',
                'onesided': 'its only signal sees one side of the value (longer gaps end the measured thing)'}
-PARAM_SITE = re.compile(r"(Get-KitParam|&\s*\$gp|kitParam\(|kit_param\(|param_obs\(|Add-KitParamObs|Add-KitParamElapsed)\s*'([\w.]+)'(?:,?\s+(-?\d+(?:\.\d+)?)\b(?![.\w]))?")
-PS_LITERALS = r'''$ErrorActionPreference = 'SilentlyContinue'; $L = 'System.Management.Automation.Language'
-$num = { param($a) $v = $null; if ($a -is "$L.ConstantExpressionAst" -and $a.Value -is [ValueType] -and $a.Value -isnot [bool]) { $v = [double]$a.Value } elseif ($a -is "$L.UnaryExpressionAst" -and $a.Child -is "$L.ConstantExpressionAst" -and $a.Child.Value -is [ValueType]) { $v = [double]$a.Child.Value }; $null -ne $v -and [math]::Abs($v) -gt 1 }
-$pred = { param($n)
-  if ($n -is "$L.CommandAst") { $el = @($n.CommandElements)
-    if ($n.GetCommandName() -in 'Get-KitSetting', 'Get-KitValue', 'Opt', 'Start-Sleep') { return [bool]@($el | Select-Object -Skip 1 | Where-Object { & $num $_ }).Count }
-    for ($i = 1; $i -lt $el.Count - 1; $i++) { if ($el[$i] -is "$L.CommandParameterAst" -and $el[$i].ParameterName -match '(?i)^(TimeoutSec|Seconds|Minutes|Milliseconds|\w+TimeoutSeconds)$' -and (& $num $el[$i + 1])) { return $true } }
-    return $false }
-  if ($n -is "$L.MemberExpressionAst" -and $null -ne $n.Arguments -and "$($n.Member)" -match '^(Add|From)(Milliseconds|Seconds|Minutes|Hours|Days)$|^(WaitOne|WaitForExit)$') { return [bool]@($n.Arguments | Where-Object { & $num $_ }).Count }
-  if ($n -is "$L.BinaryExpressionAst" -and "$($n.Operator)" -match '^I?(gt|ge|lt|le)$') { foreach ($s in @(@($n.Left, $n.Right), @($n.Right, $n.Left))) { if ($s[0] -is "$L.MemberExpressionAst" -and "$($s[0].Member)" -match '^Total(Milliseconds|Seconds|Minutes|Hours|Days)$' -and (& $num $s[1])) { return $true } } }
-  $false }
-$out = @(foreach ($f in $env:KIT_LIT_FILES -split '\|') { $tk = $null; $er = $null; $ast = [System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$tk, [ref]$er)
-  foreach ($h in @($ast.FindAll($pred, $true))) { @{ file = $f; line = $h.Extent.StartLineNumber } } })
-ConvertTo-Json -InputObject $out -Compress'''
+PARAM_SITE = re.compile(r"(Get-KitParam|&\s*\$gp|kitParam\(|kit_param\(|param_obs\(|Add-KitParamObs|Add-KitParamElapsed|(?<!\w)(?:param|fparam|_p|num|pnum)\()\s*'([\w.]+)'(?:,?\s+(-?\d+(?:\.\d+)?)\b(?![.\w]))?")
 
 def param_spec(s):
     """A registry entry as a dict: the shorthand '<how> k=v ...' or an object (kind config / learn)."""
@@ -2640,7 +2480,7 @@ def param_spec(s):
     return dict([('how', w[0] if w else '')] + [tuple((x.split('=', 1) + [''])[:2]) for x in w[1:]])
 
 def param_hot():
-    """lib.ps1 Read-KitParamHot's small copy of the param state when built from the state as it is now (src = write time in .NET ticks | size), else None."""
+    """_kit.params.hot's small copy of the param state when built from the state as it is now (src = write time in .NET ticks | size), else None."""
     try:
         s = os.stat(kit_path('param-state'))
         h = load_json(osp.join(kit_path('cache'), 'params-hot.json'))[0] or {}
@@ -2650,7 +2490,7 @@ def param_hot():
 
 
 def kit_param(key):
-    """A param as lib.ps1 Get-KitParam (no context): KIT_PARAM_<KEY>, a settings-layer pin, a param pin, learned (params.learning on), else the registry default."""
+    """A param as _kit.params.param (no context): KIT_PARAM_<KEY>, a settings-layer pin, a param pin, learned (params.learning on), else the registry default."""
     cfg = local_config(KIT_DIR, 'kit.local.json')
     pin = os.environ.get('KIT_PARAM_' + re.sub(r'\W', '_', key).upper()) or next((v for v in config_values(cfg, key) if isinstance(v, (int, float, str)) and v != ''), None)
     if pin is None:
@@ -2664,7 +2504,7 @@ PARAM_UNITS = {'ms': 1000, 's': 1, 'min': 1 / 60, 'h': 1 / 3600}   # per second
 
 
 def param_obs(key, value, ctx='', result='ok', unit=''):
-    """lib.ps1 Add-KitParamObs for python sites: one params obs line (learned keys only; params.learning off: none); unit='s': value in
+    """_kit.params.add_obs for python sites: one params obs line (learned keys only; params.learning off: none); unit='s': value in
     seconds, stored in the key's unit; never raises."""
     try:
         sp = param_spec(((load_json(osp.join(KIT_DIR, PARAMS_JSON))[0] or {}).get('params') or {}).get(key, 'config'))
@@ -2685,7 +2525,7 @@ def _dot(o, path):
 
 
 def step_resolve(key, reg, conf, ctx=None):
-    """One key through its layers (steps.registry.json _readme; process-gates.ps1 Resolve-KitStep: same vectors)."""
+    """One key through its layers (steps.registry.json _readme; lib/process_gates.py Resolve-KitStep: same vectors)."""
     e, ctx = (reg or {}).get(key), ctx or {}
     if not e:
         return {'value': None, 'source': 'unregistered', 'class': '', 'refused': False, 'replacement': ''}
@@ -2772,7 +2612,7 @@ def steps_lint(k, bad):
         if not any(key in (k.texts.get(f) or '') or fam.search(k.texts.get(f) or '') or (gen != key and gen in (k.texts.get(f) or '')) or (e.get('alias') and e['alias'] in (k.texts.get(f) or '')) for f in e.get('reads') or []):
             bad('STEP-UNREAD', STEPS_JSON, f'{key}: no file in its reads names it: wire it or drop the entry')
     for f in k.files:
-        t = (k.texts.get(f) or '') if f.endswith(('.ps1', '.py', '.mjs', '.js')) and not f.startswith('tests/') else ''
+        t = (k.texts.get(f) or '') if f.endswith(('.py', '.js')) and not f.startswith('tests/') else ''
         for m in STEP_SITE.finditer(t):
             if m.group(1) not in steps:
                 bad('STEP-UNREG', f'{f}:{t.count(chr(10), 0, m.start()) + 1}', f'{m.group(1)} is read here but not in {STEPS_JSON}: register it')
@@ -2813,17 +2653,19 @@ def params_lint(k, bad):
         elif sp.get('cap') and sp.get('default') and float(sp['cap']) < float(sp['default']):
             bad('PARAM-REG', PARAMS_JSON, f'{key}: cap={sp["cap"]} under its default={sp["default"]}')
     for f in k.files:
-        t = (k.texts.get(f) or '') if f.endswith(('.ps1', '.py', '.mjs', '.js')) and not f.startswith('tests/') else ''
+        t = (k.texts.get(f) or '') if f.endswith(('.py', '.js')) and not f.startswith('tests/') else ''
         for m in PARAM_SITE.finditer(t):
             key, lit, where = m.group(2), m.group(3), f'{f}:{t.count(chr(10), 0, m.start()) + 1}'
-            if key not in params:
+            if key in (reg.get('_renamed') or {}):
+                bad('PARAM-UNREG', where, f'{key} was merged into {reg["_renamed"][key]}: read that')
+            elif key not in params:
                 bad('PARAM-UNREG', where, f'{key} is read here but not in {PARAMS_JSON}: register it (how, default, unit)')
             elif lit is not None and not m.group(1).startswith(('Add-KitParam', 'param_obs')) and 'default' in param_spec(params[key]) and float(lit) != float(param_spec(params[key])['default']):
                 bad('PARAM-DEFAULT', where, f'{key}: {lit} here, default={param_spec(params[key])["default"]} in the registry: drop the literal')
 
 def literal_sites(k):
     """{file: sorted line numbers} of tunable literals in the core's code files (registered keys read through Get-KitParam are none)."""
-    files = [f for f in k.files if f.endswith(('.ps1', '.py', '.mjs', '.js')) and not f.startswith(('tests/', '.githooks/')) and not is_bundle(f, k.files)]   # a bundle's literals: its sources'
+    files = [f for f in k.files if f.endswith(('.py', '.js')) and not f.startswith(('tests/', '.githooks/')) and not is_bundle(f, k.files)]   # a bundle's literals: its sources'
     hits = defaultdict(set)
     for f in files:
         t = k.texts.get(f) or ''
@@ -2841,30 +2683,20 @@ def literal_sites(k):
                     fn = n.func.attr if isinstance(n.func, ast.Attribute) else getattr(n.func, 'id', '')
                     if any(num(kw.value) and re.match(r'(timeout|stale|seconds|minutes|hours|days)$', kw.arg or '') for kw in n.keywords) or (fn in ('sleep', 'timedelta') and any(map(num, n.args))):
                         hits[f].add(n.lineno)
-        elif f.endswith(('.js', '.mjs')):
+        elif f.endswith('.js'):
             code = js_code(t)
             for m in re.finditer(r'\b(?:timeout|\w+(?:Ms|Sec|Seconds|Minutes))\s*[:=]\s*\d{2,}|setTimeout\([^;]*?,\s*\d{2,}\s*\)', code):
                 hits[f].add(code.count('\n', 0, m.start()) + 1)
-    ps = [osp.join(k.dir, f) for f in files if f.endswith('.ps1')]
-    pw = shutil.which('pwsh')
-    if ps and pw:
-        import base64
-        argv = [pw, '-NoProfile', '-NonInteractive', '-EncodedCommand', base64.b64encode(PS_LITERALS.encode('utf-16-le')).decode()]
-        try:
-            for h in pwsh_scan(argv, PS_LITERALS, 'KIT_LIT_FILES', ps):
-                hits[osp.relpath(h['file'], k.dir).replace('\\', '/')].add(int(h['line']))
-        except (ValueError, KeyError, TypeError):
-            pass
     return {f: sorted(v) for f, v in hits.items() if v}
 
-OBS_SITE = re.compile(r'''(?:Add-KitParam(?:Obs|Elapsed)\s+|param_obs\(f?|\bparamObs\(|\bparam=)["']([\w.]+?)(\$|\{|["'])''')   # paramObs: a node hook's (guard_client.mjs)
+OBS_SITE = re.compile(r'''(?:Add-KitParam(?:Obs|Elapsed)\s+|param_obs\(f?|\bparamObs\(|\bparam=)["']([\w.]+?)(\$|\{|["'])''')   # paramObs: a node hook's (guard_client.py)
 
 
 def param_unmeasured(k=None, texts=None):
     """Learned registry keys no code observes (Add-KitParamObs '<key>' / param_obs('<key>'), or a built family "<prefix>.$x"): collecting."""
     keys, fams = set(), set()
     for f, t in (texts if texts is not None else k.texts).items():
-        if f.endswith(('.ps1', '.py', '.mjs')) and not f.startswith('tests/'):
+        if f.endswith('.py') and not f.startswith('tests/'):
             for m in OBS_SITE.finditer(t or ''):
                 (fams if m.group(2) in '${' else keys).add(m.group(1))
     params = (load_json(osp.join(k.dir if k else KIT_DIR, PARAMS_JSON))[0] or {}).get('params') or {}
@@ -2903,7 +2735,7 @@ def literal_warns(k, ratchet=False):
 VOCAB_JSON = 'skills/bossy/lint-vocab.json'
 ARCH_COUNTED = {'ARCH-DEAD-KEY', 'ARCH-DEFAULT', 'ARCH-VENDOR-API', 'ARCH-PLATFORM', 'ARCH-LESSON', 'LESSONS-ORG', 'ARCH-SBLOG', 'ARCH-TEMP', 'SERVE-SECTION'}
 SERVE_SOURCES = re.compile(r"""_jsons\(\s*['"](board|qa-seats|launches|decisions|deploys)|kit_path\(\s*['"](board|qa-seats|launches|decisions|deploys|usage-cache|supervise-state)['"]|usage-cache|usage\.result|board_live|\[['"]stats['"]\]|get\(['"]stats['"]\)""")   # SERVE-SECTION   # counted; ARCH-ENUM stays WARN (vendor dispatch tables name vendors)
-CODE_EXT = ('.ps1', '.py', '.js', '.mjs')
+CODE_EXT = ('.py', '.js')
 
 def word_rx(words):
     """Whole-word, case-insensitive alternation; a word ending in punctuation (CU-, [Unit Test]) needs no trailing boundary."""
@@ -2924,10 +2756,8 @@ def code_line(line, cm):
 
 def arch_lines(f, text):
     """[(line no, code without comment, raw line)] minus lines with `arch-ok: <why>` and lines inside legacy-defaults:start / :end."""
-    cm = {'.ps1': '#', '.py': '#'}.get(osp.splitext(f)[1], '//')
-    if f.endswith('.ps1'):
-        text = re.sub(r'<#.*?#>', lambda m: '\n' * m.group(0).count('\n'), text, flags=re.S)
-    elif f.endswith('.py'):   # docstrings (a string alone as a statement) are prose, not calls
+    cm = '#' if f.endswith('.py') else '//'
+    if f.endswith('.py'):   # docstrings (a string alone as a statement) are prose, not calls
         import tokenize
         ls, prev = text.split('\n'), tokenize.NEWLINE
         try:
@@ -2968,8 +2798,7 @@ def default_expr(s):
             return s[:i]
     return s
 
-DEFAULT_RX = {'.ps1': (re.compile(r"Get-KitSetting\s+['\"]([\w.]+)['\"]\s+"), re.compile(r'')),   # (config read, default lead-in)
-  '.py': (re.compile(r"""\.get\(\s*['"]([\w.]+)['"]\s*"""), re.compile(r',\s*|\)\s*or\s+')),   # lines that name a *CFG only
+DEFAULT_RX = {'.py': (re.compile(r"""\.get\(\s*['"]([\w.]+)['"]\s*"""), re.compile(r',\s*|\)\s*or\s+')),   # (config read, default lead-in); lines that name a *CFG only
   '.js': (re.compile(r"\b(?:cfg|conf|config|kitConf|CFG)\w*(?:\?\.|\.)([\w?.]+)\s*"), re.compile(r'(?:\|\||\?\?)\s*'))}
 
 def arch_lint(k):
@@ -2994,7 +2823,7 @@ def arch_lint(k):
     # ARCH-DEFAULT: a config key's default literal names a vendor, stack, status, env or org marker
     drx = [rx_of[n] for n, x in fams.items() if x.get('default') and rx_of[n]]
     for f in [f for f in code if not named(f)]:
-        rx, lead = DEFAULT_RX.get('.js' if f.endswith('.mjs') else osp.splitext(f)[1])
+        rx, lead = DEFAULT_RX.get(osp.splitext(f)[1])
         for n, c, _ in lines[f]:
             for m in (rx.finditer(c) if not f.endswith('.py') or re.search(r'\w*CFG\b', c) else ()):
                 if m.group(1).isupper() or not (t := lead.match(c, m.end())):   # upper case: an env var, not a config key
@@ -3030,12 +2859,12 @@ def arch_lint(k):
             if not selftest.match(c) and (h := next((m for r in vrx if (m := r.search(c))), None)):
                 call = h.group(0).strip(' \t;|({=&\'"')[:40]
                 probs.append(('ARCH-VENDOR-API', f'{f}:{n}', f'vendor call "{call}": move it to an adapter verb '
-                              '(skills/<skill>/adapters/<vendor>.ps1|py) and call the verb'))
+                              '(skills/<skill>/adapters/<vendor>.py) and call the verb'))
     # ARCH-PLATFORM: a Windows-only call needs a platform check on its line, an enclosing block header or an earlier early-exit
     plat = voc.get('platform') or {}
     prx, grd = [re.compile(p, re.I) for p in plat.get('calls') or []], re.compile(plat.get('guard') or r'(?!)')
     trx = [re.compile(p, re.I) for p in plat.get('tests') or []]   # tests run on every OS too (a macOS run died on -WindowStyle); lint-* hold fixtures
-    tcode = [f for f in k.files if re.match(r'tests/(?!lint-).*\.ps1$', f)]
+    tcode = [f for f in k.files if re.match(r'tests/py/.*\.py$', f)]
     for f in [f for f in code + tcode if not re.search(r'(?i)windows|win32|schtasks', osp.basename(f))]:   # arch-ok: platform-named files
         ls, rxs = (lines[f], prx) if f in lines else (arch_lines(f, k.texts.get(f) or read(osp.join(k.dir, f))), trx)
         for i, (n, c, _) in enumerate(ls):
@@ -3051,7 +2880,7 @@ def arch_lint(k):
         for n, c, _ in lines[f]:
             h = None if selftest.match(c) else next((m for r in trx if (m := r.search(c))), None) or (pyt.search(c) if f.endswith('.py') and not kb else None)
             if h:
-                probs.append(('ARCH-TEMP', f'{f}:{n}', f'OS temp "{h.group(0)[:30]}": Get-KitTemp / New-KitTempFile (lib.ps1), kitPath(\'tmp\') (node), '
+                probs.append(('ARCH-TEMP', f'{f}:{n}', f'OS temp "{h.group(0)[:30]}": _kit.paths tmp helpers, kitPath(\'tmp\') (node), '
                               'import kitbag (python tempfile then lands in <runtime>/tmp); an external tool\'s own temp: `arch-ok: <why>` on the line'))
     # ARCH-LESSON: tracked rules name a vendor or stack -> a rules/*.local.md; LESSONS-ORG: LESSONS.md holds kit lessons only:
     # a vendor / stack / runner word, an org-shaped name (lessonOrg) or a kit.local.json orgTerm -> LESSONS.local.md
@@ -3065,91 +2894,15 @@ def arch_lint(k):
     for n, c, _ in (arch_lines('LESSONS.md', k.texts.get('LESSONS.md') or '') if 'LESSONS.md' in base else []):
         if hits := [r for r in orx if r and r.search(c)]:
             probs.append(('LESSONS-ORG', f'LESSONS.md:{n}', f'{len(hits)} org / vendor / stack pattern(s): a kit lesson only; this one goes in LESSONS.local.md '
-                          '(bossy.ps1 learn routes it there; never quoted here: an org term may be the hit)'))
-    # ARCH-SBLOG: pwsh 7 writes a script's whole text to the event log (4104) on every load when it holds a flagged word (any
-    # case, comments too) or a $o.$name member; the kit's .ps1 load on every tool call (guard hook)
-    sb = voc.get('sbLog') or {}
-    ex = tuple(sb.get('exempt') or ['\0'])
-    sbf = [f for f in code if f.endswith('.ps1') and f.startswith('skills/') and not f.startswith(ex)]
-    cdx = re.compile(sb['cdxml'], re.I) if sb.get('cdxml') else None
-    pys = [(f, n, s) for f in code if f.endswith('.py') and f.startswith('skills/') and not f.startswith(ex) for n, s in sblog_inline(k.texts.get(f) or read(osp.join(k.dir, f)))]
-    for f, n0, t in [(f, 1, k.texts.get(f) or read(osp.join(k.dir, f))) for f in sbf] + pys:
-        where = 'this whole script' if n0 == 1 and f.endswith('.ps1') else 'this inline -Command text'
-        for w in sb.get('words') or []:
-            if (i := t.lower().find(w.lower())) >= 0:
-                probs.append(('ARCH-SBLOG', f'{f}:{n0 + t.count(chr(10), 0, i)}', f'"{w}": pwsh logs {where} on every load: '
-                              'a non-flagged equivalent, or the call in skills/crafty/flagged.ps1'))
-        if cdx and (m := cdx.search(t)):
-            probs.append(('ARCH-SBLOG', f'{f}:{n0 + t.count(chr(10), 0, m.start())}', f'"{m.group(0)}": a cdxml module cmdlet; pwsh logs its generated module '
-                          'code in every process that loads it: netstat / .NET sockets, or run it only off the hot path'))
-    for f, n, src in sblog_members(k, sbf):
-        probs.append(('ARCH-SBLOG', f'{f}:{n}', f'{src}: a dynamic member makes pwsh log this whole script on every load: Get-KitMember / Set-KitMember'))
-    # SERVE-SECTION (owner 2026-12-03, one code path): the local server reads no section source; bossy.ps1 supervise -Collect builds each
+                          '(bossy.py learn routes it there; never quoted here: an org term may be the hit)'))
+    # SERVE-SECTION (owner 2026-12-03, one code path): the local server reads no section source; bossy.py supervise -Collect builds each
     sv = 'skills/bossy/kitbag_serve.py'
     for n, c in enumerate((k.texts.get(sv) or read(osp.join(k.dir, sv)) or '').splitlines() if sv in code else [], 1):
         if m := SERVE_SOURCES.search(c):
-            probs.append(('SERVE-SECTION', f'{sv}:{n}', f'"{m.group(0)}": a section source read by the server: gather it in the sweep\'s collectors (bossy.ps1 supervise -Collect)'))
+            probs.append(('SERVE-SECTION', f'{sv}:{n}', f'"{m.group(0)}": a section source read by the server: gather it in the sweep\'s collectors (bossy.py supervise -Collect)'))
     # ARCH-DEAD-KEY: a key kit.example.json documents (sample or _doc) that no script reads
     probs += dead_keys(k)
     return probs
-
-PS_MEMBERS = r'''$out = @(foreach ($f in $env:KIT_SB_FILES -split '\|') { $tk = $null; $er = $null; $ast = [System.Management.Automation.Language.Parser]::ParseFile($f, [ref]$tk, [ref]$er)
-  foreach ($h in @($ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.MemberExpressionAst] -and $n.Member -isnot [System.Management.Automation.Language.StringConstantExpressionAst] }, $true))) {
-    @{ file = $f; line = $h.Extent.StartLineNumber; src = ($h.Extent.Text -split "`n")[0].Substring(0, [Math]::Min(40, ($h.Extent.Text -split "`n")[0].Length)) } } })
-ConvertTo-Json -InputObject $out -Compress'''
-
-def sblog_inline(t):
-    """[(line, text)] of pwsh script text a .py hands to -Command / -EncodedCommand: a literal or a module constant it names."""
-    try:
-        tree = ast.parse(t)
-    except SyntaxError:
-        return []
-    consts = {n.targets[0].id: n.value for n in tree.body if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
-              and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)}
-    out = {}
-    for n in ast.walk(tree):
-        for a, b in zip(getattr(n, 'elts', []) if isinstance(n, (ast.List, ast.Tuple)) else [], (getattr(n, 'elts', None) or [None])[1:]):
-            if isinstance(a, ast.Constant) and str(a.value).lower() in {'-command', '-encodedcommand'}:
-                codec = {id(y) for z in ast.walk(b) if isinstance(z, ast.Call) and getattr(z.func, 'attr', '') in ('encode', 'decode') for y in z.args}   # 'utf-16-le'
-                for x in ast.walk(b):
-                    c = consts.get(x.id) if isinstance(x, ast.Name) else x if isinstance(x, ast.Constant) and isinstance(x.value, str) and id(x) not in codec else None
-                    if c is not None:
-                        out[(c.lineno, c.col_offset)] = c.value   # several pieces can share a line (f-string parts, 'a' + 'b')
-    return [(p[0], v) for p, v in sorted(out.items())]
-
-def pwsh_scan(argv, script, env_name, paths):
-    """[hit dicts with 'file'] of argv (pwsh running the AST script, built at the call site: SBLOG reads it there) over paths
-    ('|'-joined in env_name); per file cached by path + mtime + size + script (<runtime>/cache/lint-pwsh-ast.json): only changed
-    files are parsed (11 s of every lint before)."""
-    import hashlib
-    cf = osp.join(kit_path('cache', create=True), 'lint-pwsh-ast.json')
-    sk = hashlib.sha1(script.encode('utf-8')).hexdigest()[:12]
-    try:
-        with open(cf, encoding='utf-8') as fh:
-            cache = json.load(fh)
-    except (OSError, ValueError):
-        cache = {}
-    stamp = lambda p: [os.stat(p).st_mtime_ns, os.stat(p).st_size] if osp.exists(p) else None
-    key = lambda p: f'{sk}|{osp.normcase(osp.abspath(p))}'
-    todo = [p for p in paths if (cache.get(key(p)) or {}).get('at') != stamp(p)]
-    if todo:
-        was = {p: stamp(p) for p in todo}   # before the scan: an edit during it is scanned next time
-        r = subprocess.run(argv, capture_output=True, text=True, encoding='utf-8', timeout=120, env=dict(os.environ, **{env_name: '|'.join(todo)}))
-        try:
-            got = json.loads(r.stdout) if not r.returncode and (r.stdout or '').strip() else None   # the scripts print [] at least
-        except ValueError:
-            got = None
-        if got is None:
-            return []   # a failed scan is never cached
-        got = [got] if isinstance(got, dict) else got
-        by = defaultdict(list)
-        for h in got:
-            by[osp.normcase(osp.abspath(h.get('file', '')))].append(h)
-        for p in todo:
-            cache[key(p)] = {'at': was[p], 'hits': by.get(osp.normcase(osp.abspath(p)), [])}
-        cache = {ck: cv for ck, cv in cache.items() if osp.exists(ck.split('|', 1)[1])}   # removed worktrees drop out
-        save_json_atomic(cf, cache)
-    return [dict(h, file=p) for p in paths for h in (cache.get(key(p)) or {}).get('hits', [])]
 
 def save_json_atomic(path, obj):
     """Write via a pid-named temp file + replace (concurrent lints share the cache); a failure leaves the old file."""
@@ -3163,18 +2916,6 @@ def save_json_atomic(path, obj):
     finally:
         with contextlib.suppress(OSError):
             os.remove(tmp)
-
-def sblog_members(k, files):
-    """[(file, line, text)] of member accesses with a computed name ($o.$k, $o.($x), $o."$k", [t]::$m): pwsh's own parser (none without pwsh)."""
-    pw = shutil.which('pwsh')
-    if not files or not pw:
-        return []
-    import base64
-    argv = [pw, '-NoProfile', '-NonInteractive', '-EncodedCommand', base64.b64encode(PS_MEMBERS.encode('utf-16-le')).decode()]
-    try:
-        return [(osp.relpath(h['file'], k.dir).replace('\\', '/'), int(h['line']), h['src']) for h in pwsh_scan(argv, PS_MEMBERS, 'KIT_SB_FILES', [osp.join(k.dir, f) for f in files])]
-    except (KeyError, TypeError, ValueError):
-        return []
 
 def arch_guarded(f, ls, i, grd):
     """A platform check on an enclosing block header (braces; py: indentation) or an early exit before line i, within its function."""
@@ -3230,7 +2971,7 @@ def _sub_file(kit, rel, fn):   # kitbag_scaffold.py and kitbag_admin.py edit kit
 REQ_RX = {'link': r'https?://\S+|\b[\w.-]+[!#]\d+\b|\b(?:MR|PR)\s*!?#?\d+',
   'id': r'\b[A-Z][A-Z0-9]*-\d+\b|#\d+\b|\b[A-Z]\d+\b|\b[0-9a-z]{7,}\b|\b[A-Z]{2,}-[A-Za-z0-9]+',   # any tracker tag + id
   'path': r'[\w./-]+\.(?:md|ps1|py|mjs|js|ts|json|java|xml|ya?ml|cs|go|rs|kt|sql|html?)\b(?::\d+)?|<kit>/\S+',
-  'cmd': r'`[^`]*\b(?:pwsh|python|node|git|crafty\.ps1|bossy\.ps1|pokey\.ps1|phoney\.ps1|envy\.ps1|kitbag\.py|devtools\.py|npm|&)\b[^`]*`',
+  'cmd': r'`[^`]*\b(?:pwsh|python|node|git|crafty\.py|bossy\.py|pokey\.py|phoney\.py|envy\.py|kitbag\.py|devtools\.py|npm|&)\b[^`]*`',   # ref-ok: a product's shell command in a text is still code
   'evidence': r'\.(?:png|jpe?g|json|log|txt|html?)\b|https?://\S+',
   'expected': r'(?i)\bexpected\b', 'options': r'(?m)^\s*[-*|]?\s*(?:Option\s+)?A(?:[:)]|\s+(?:\||\())', 'recommended': r'(?i)\brecommended\b',
   'verdict': r'\b(?:PASS|FAIL|BLOCKED|PASS_WITH_NOTE|NOT_TESTED)\b', 'today': r'(?m)^[^\w\n]*Today:[^\w\n]*\w',   # owner 2026-11-25: understand first
@@ -3326,7 +3067,7 @@ def prose_check(kind, text, spec, banned):
         mm = env_change_rx().search(flat)
         if mm:
             out.append(f'env change "{mm.group(0).strip()[:60]}": a tester never toggles env config or restarts a deployed env; a feature whose '
-                       'env switch is off there is NOT_TESTED (tool-down) + bossy.ps1 decide ask')
+                       'env switch is off there is NOT_TESTED (tool-down) + bossy.py decide ask')
     if re.match(r'(task|comment)-|decisions$', kind):   # tracker texts: a reader has no access to this machine
         mm = LOCAL_PATH_RX.search(re.sub(r'https?://\S+', ' ', flat))
         if mm:
@@ -3356,7 +3097,7 @@ def code_findings(kind, text, target=None):
     if val not in CODE_MAX:
         return []
     t = re.sub(r'<!--.*?-->', '', str(text or '').replace('\r\n', '\n'), flags=re.S)
-    where, hint = f'{kind}{"/" + target if target else ""}', 'attach it (crafty.ps1 tracker attach <task> <file>) and link'
+    where, hint = f'{kind}{"/" + target if target else ""}', 'attach it (crafty.py tracker attach <task> <file>) and link'
     dg = re.compile(r'(?ms)^\s*(```|~~~)\s*(?:mermaid|dot|graphviz)\b.*?^\s*\1[^\n]*$')   # docs.diagram: raw only where the target renders it
     raw = step('docs.diagram') == 'source' or ((target == 'mr' or kind.startswith('mr-')) and re.search(r'gitlab|github', ' '.join(str(local_config(KIT_DIR, 'kit.local.json').get(x) or '') for x in ('gitHostType', 'gitHost'))) is not None)
     out = [] if raw or not dg.search(t) else [f'code {val} ({where}): a diagram source: render it (kitbag.py doc diagram <file>), attach the image and link it']
@@ -3368,7 +3109,7 @@ def code_findings(kind, text, target=None):
     if n >= CODE_MAX[val]:
         out.append(f'code {val} ({where}): {n} code-looking line(s) (SQL, `;` ends, braces, deep indents): {hint}')
     for sp in re.findall(r'`([^`\n]+)`', '\n'.join(lines)):
-        codey = CODE_LINE.match(sp) or re.search(r'[;{}=$]|^\s*(?:&|pwsh|python|node|git|npm|npx|curl|java|mvn|gradle|docker)\b', sp)   # a quoted sentence is no code
+        codey = CODE_LINE.match(sp) or re.search(r'[;{}=$]|^\s*(?:&|pwsh|python|node|git|npm|npx|curl|java|mvn|gradle|docker)\b', sp)   # a quoted sentence is no code; ref-ok: a product's shell command is code
         if (len(sp) > 80 and codey) or (val == 'none' and CODE_LINE.match(sp)):
             out.append(f'code {val} ({where}): inline `{sp[:40]}`: {f"{len(sp)} chars (names, one-line commands <= 80)" if len(sp) > 80 else "a statement, not a name"}: {hint}')
     return out
@@ -3492,7 +3233,7 @@ def notes_fit(path, evdir, code):
 
 def cmd_prose(a):
     """kitbag.py prose --kind <kind> <file | -> [--json] [--target <t>] [--code-only] | --kinds; result-note <results.json> --fit <evidence dir> --code <CODE>: notes_fit first.
-    --target (tracker, mr, ...): the code rule of an unlisted kind; --code-only: docs.<kind>.code findings alone (lib.ps1 Assert-KitCode)."""
+    --target (tracker, mr, ...): the code rule of an unlisted kind; --code-only: docs.<kind>.code findings alone (the code-rule assert)."""
     kinds, banned = writing_standards(KIT_DIR)
     flags, files = parse_opts(a, {'--kind', '--fit', '--code', '--target'})
     if '--kinds' in flags:
@@ -3527,8 +3268,8 @@ def cmd_prose(a):
 
 # ---- sections: the "Sections:" map in a script's first 40 lines vs its `<comment> ---- <name>: <what>` markers
 SEC_MIN, SEC_BIG, SEC_WIDTH = 8000, 600, 130   # bytes (~2,000 tokens) that need a map; lines of a big section (audit WARN); map width
-SEC_CM = {'.ps1': '#', '.py': '#', '.js': '//', '.mjs': '//'}
-SEC_FN = {'.ps1': r'function\s+([\w-]+)', '.py': r'(?:async\s+)?(?:def|class)\s+(\w+)',
+SEC_CM = {'.py': '#', '.js': '//'}
+SEC_FN = {'.py': r'(?:async\s+)?(?:def|class)\s+(\w+)',
   '.js': r'(?:export\s+)?(?:async\s+)?function\s*\*?\s*(\w+)|(?:export\s+)?const\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>'}   # column 0 only
 SEC_INDIRECT = re.compile(r'Assert-Kit\w+|Get-Command|Invoke-KitVerb')   # a handler looked up by name (an adapter's function)
 
@@ -3567,17 +3308,9 @@ def sec_render(pre, ents, tail=''):
     return out
 
 def sec_verbs(ext, lines):
-    """[(verb, its dispatch code, line)]: arms of the last `switch ($__verb)` (ps1); COMMANDS or `cmd == '<verb>':` arms (py)."""
+    """[(verb, its dispatch code, line)]: COMMANDS or `cmd == '<verb>':` arms (py)."""
     arms = []
-    if ext == '.ps1':
-        top = max([i for i, l in enumerate(lines) if re.match(r'\s*switch \(\$__verb\)', l)], default=-1)
-        arms = [(i, m.group(1), m.group(0)[:-len(m.group(0).lstrip())]) for i, l in enumerate(lines)
-                if top >= 0 and i > top and (m := re.match(r"\s+'([\w-]+)'\s*\{", l))]
-        arms = [(i, v) for i, v, ind in arms if ind == arms[0][2]]
-        if arms:   # the last arm ends at the switch's closing brace
-            ind = len(lines[arms[0][0]]) - len(lines[arms[0][0]].lstrip())
-            arms.append((next((i for i in range(arms[-1][0] + 1, len(lines)) if re.match(r'\s{0,%d}\}' % (ind - 1), lines[i])), len(lines)), ''))
-    elif ext == '.py':
+    if ext == '.py':
         for i, l in enumerate(lines):
             if l.startswith('COMMANDS = {'):
                 return [(v, h, i + 1) for v, h in re.findall(r"'([\w-]+)': (\w+)", l)]
@@ -3716,7 +3449,7 @@ def retire_ports(kit):
     return out + ['ports-deployed.json: removed']
 
 def person_id(kit=KIT_DIR):
-    """The person this kit acts for (outcomes.ps1 Get-KitPersonId): tracker.owner, else the kit's git user.email, else the OS user."""
+    """The person this kit acts for (lib/outcomes.py Get-KitPersonId): tracker.owner, else the kit's git user.email, else the OS user."""
     p = str((local_config(kit, 'kit.local.json').get('tracker') or {}).get('owner') or '')
     if not p:
         rc, out, _ = git(kit, 'config', 'user.email', timeout=10)
@@ -3804,6 +3537,9 @@ def cmd_migrate(a):
             print(f'kitbag migrate: {bad}: configVersion unchanged (run it again)', file=sys.stderr)
             return 1
         done += [f'skills/crafty/kit.local.json: "{k}" set to the pre-{CONFIG_VERSION} default' for k in added]
+    for fname in ('kit.local.json', PERSONAL_JSON):
+        p = local_config_path(kit, fname)
+        done += [f'{fname}: "{o}" renamed to "{n}"' for o, n in (rename_keys(p) if p and osp.isfile(p) else [])]
     for x in done:
         print(f'kitbag migrate: {x}')
     return 0
@@ -3849,6 +3585,38 @@ def legacy_rows(path, since):
             for k, v in {**(LEGACY_DEFAULTS.get(ver) or {}), **(extra.get(str(ver)) if isinstance(extra.get(str(ver)), dict) else {})}.items():
                 rows.setdefault(k, v)   # a key two versions changed: the oldest default is the file's
     return None, list(rows.items())
+
+def rename_keys(path):
+    """[(old, new)] moved in a layer file: a merged setting's old name (params.registry.json _renamed) -> its new one; a set new key wins."""
+    cfg, err = load_json(path)
+    ren = (load_json(osp.join(KIT_DIR, PARAMS_JSON))[0] or {}).get('_renamed') or {}
+    if err or not isinstance(cfg, dict) or not ren:
+        return []
+    moved = []
+    for old, new in ren.items():
+        *op, ol = old.split('.')
+        par = _dot(cfg, '.'.join(op)) if op else cfg
+        *np_, nl = new.split('.')
+        if not isinstance(par, dict) or ol not in par or not all(isinstance(_dot(cfg, '.'.join(np_[:i + 1])), (dict, type(None))) for i in range(len(np_))):
+            continue   # nothing to move, or a scalar where the new key's object is due: left for SET-RENAMED
+        if _dot(cfg, new) is not None and _dot(cfg, new) != par[ol]:
+            continue   # both set, different: never dropped; SET-RENAMED stays
+        v, cur = par.pop(ol), cfg
+        for part in np_:
+            cur = cur.setdefault(part, {})
+        cur.setdefault(nl, v)
+        for i in range(len(op), 0, -1):   # an emptied old section goes too
+            up = _dot(cfg, '.'.join(op[:i - 1])) if i > 1 else cfg
+            if isinstance(up, dict) and up.get(op[i - 1]) == {}:
+                up.pop(op[i - 1])
+        moved.append((old, new))
+    if moved:
+        text = read(path)
+        indent = len(re.search(r'\n( *)"', text).group(1)) if re.search(r'\n( *)"', text) else 2
+        with open(path + '.tmp', 'w', encoding='utf-8', newline='\n') as fh:
+            fh.write(json.dumps(cfg, indent=indent, ensure_ascii=False) + '\n')
+        os.replace(path + '.tmp', path)
+    return moved
 
 def migrate_config(path):
     """(error, [dotted keys added]): the legacy rows of each version above the file's configVersion; keys it sets win."""
@@ -3919,7 +3687,7 @@ def local_config_path(kit, fname):
                 return osp.join(base, 'skills', d, fname)
     return None
 
-ORG_PERSONAL = ('tracker.owner', 'memory', 'guard.writeRoots', 'setup.ownerOnly', 'deploy.ssh.key')   # person-keyed: never from the org layer (lib.ps1 KitOrgPersonal)
+ORG_PERSONAL = ('tracker.owner', 'memory', 'guard.writeRoots', 'setup.ownerOnly', 'deploy.ssh.key')   # person-keyed: never from the org layer (_kit.config, the same list)
 
 def org_dir(kit):
     """The org layer (SETUP.md "Org layer"): KIT_ORG_DIR, else <kit>/org, else the main clone's."""
@@ -3929,7 +3697,7 @@ def org_dir(kit):
     return own if osp.isdir(own) or not osp.isfile(osp.join(kit, '.git')) else osp.join(main_clone(kit), 'org')
 
 def merge_config(base, over):
-    """lib.ps1 Merge-KitConfig: objects per key, lists of named objects per name, else over wins."""
+    """_kit.config.merge_config: objects per key, lists of named objects per name, else over wins."""
     if base is None:
         return over
     if over is None:
@@ -3968,7 +3736,7 @@ def cfg_at(o, key):
     return o
 
 def config_layers(kit):
-    """[(layer, values)], last wins (lib.ps1 Resolve-KitConfig): org < personal (kit.personal.local.json) < machine (kit.local.json)."""
+    """[(layer, values)], last wins (_kit.config.resolve_config): org < personal (kit.personal.local.json) < machine (kit.local.json)."""
     def raw(fname):
         p = local_config_path(kit, fname)
         v = (load_json(p)[0] or {}) if p else {}
@@ -4151,7 +3919,7 @@ def todo_cmd(a):
 
 def artefact_files(since_min=0):
     """Drift guard on run files: a .md / .json in a shared place no Artefacts / Inventory row lists = BAD; agent scratch of no
-    listed shape and loose files in work/ itself = WARN (crafty.ps1 dir gives an agent's place)."""
+    listed shape and loose files in work/ itself = WARN (crafty.py dir gives an agent's place)."""
     rt, now, out = runtime_dir(), time.time(), []
     rows = [(g, s) for _, _, g, s in artefacts() if g]
     for n, spec in state_schemas().items():   # Inventory dirs: their own files
@@ -4165,7 +3933,7 @@ def artefact_files(since_min=0):
                 continue
             rel = f.relative_to(rt).as_posix()
             if pat == 'work/*':
-                out.append(('WARN', 'artefacts', rel, 'loose file in work/: an agent\'s files go where crafty.ps1 dir -Agent <id> says'))
+                out.append(('WARN', 'artefacts', rel, 'loose file in work/: an agent\'s files go where crafty.py dir -Agent <id> says'))
                 continue
             hits = [(g, s) for g, s in rows if fnmatch.fnmatch(rel, g)]
             top = max((len(g) for g, _ in hits), default=0)   # the most specific place decides (docs/*-ai.md before docs/*)

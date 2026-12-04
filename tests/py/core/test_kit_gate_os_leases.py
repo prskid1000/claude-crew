@@ -1,0 +1,227 @@
+"""_kit.gate, _kit.os_, _kit.leases (_kit OS, gate, GPU, locks, leases) + the skeleton's config / jsonio / paths helpers.
+Usage: python -X utf8 -m pytest (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
+import datetime as dt
+import json
+import os
+import os.path as osp
+import sys
+
+import pytest
+
+from _kit import config, gate, jsonio, leases, os_, paths
+
+DEAD = 2 ** 22 + 7   # a pid no process holds here
+
+
+def test_gate_pure_and_tickets(monkeypatch):
+    assert gate.gate_start_ok(10, 8, 0, 32) and not gate.gate_start_ok(4, 8, 5, 32) and gate.gate_start_ok(4, 8, 25, 32)
+    assert not gate.gate_start_ok(2, 8, 25, 32)   # the hard floor max(3 GB, 5 %)
+    assert gate.gate_ahead([{'sec': 90}, {'sec': 40}, {'sec': 600}], 2) == 3 and gate.gate_ahead([], 0) == 0
+    monkeypatch.delenv('KIT_PRIORITY', raising=False)
+    monkeypatch.delenv('KIT_GATE_SINCE', raising=False)
+    assert gate.gate_ticket('local-ai', 'x')['prio'] == 2 and gate.gate_ticket('build', 'x #qa-seat')['prio'] == 1
+    t = gate.gate_ticket('build', 'mvn', -1)
+    assert t['prio'] == 0 and t['sec'] == 600 and t['since'].endswith('Z')
+    monkeypatch.setenv('KIT_PRIORITY', 'high')
+    assert gate.gate_ticket('build', 'x', 30) == dict(t, prio=-1, sec=30, since=gate.gate_ticket('build', 'x', 30)['since'])
+    monkeypatch.setattr(gate, 'high_agents', lambda: ['boss'])
+    now = dt.datetime(2026, 12, 4, 12, tzinfo=dt.timezone.utc)
+    old = (now - dt.timedelta(minutes=30)).isoformat()
+    tk = [{'id': 'a', 'prio': 1, 'owner': 'x', 'sec': 10, 'since': now.isoformat()}, {'id': 'b', 'prio': 1, 'owner': 'boss', 'sec': 99, 'since': now.isoformat()},
+          {'id': 'c', 'prio': 2, 'owner': 'y', 'sec': 5, 'since': old}, {'id': 'd', 'prio': 2, 'owner': 'z', 'sec': 5, 'since': now.isoformat()}]
+    assert [x['id'] for x in gate.gate_order(tk, {'x': 0}, now)] == ['b', 'a', 'c', 'd']
+    assert gate.is_high('boss') is False or gate.high_agents() == ['boss']
+    m = gate.sys_mem()
+    assert {'TotalGB', 'AvailGB', 'FreeGB'} <= set(m) and m['TotalGB'] > 0 and gate.gate_avail_gb(m) > 0 and gate.free_gb() > 0
+
+
+def test_gate_locks_and_gpu_state(kit_env):
+    assert gate.gate_ledger() == paths.kit_path('build-gate') and gate.lock_file() == paths.kit_path('locks')
+    me = {'lock': 'db', 'holder': 'me', 'pid': os.getpid(), 'at': paths.kit_stamp()}
+    gone = {'lock': 'old', 'holder': 'ghost', 'pid': DEAD, 'at': paths.kit_stamp()}
+    assert gate.lock_holder_ok(me) and not gate.lock_holder_ok(gone) and gate.lock_holder_ok({'holder': 'nopid'})
+    jsonio.write_atomic(gate.lock_file(), json.dumps({'held': {'db': me, 'old': gone}, 'waiting': [gone, me]}))
+    st = gate.lock_state()
+    assert list(st['held']) == ['db'] and st['waiting'] == [me]
+    gate.save_lock_state(st)
+    assert list(jsonio.read_json(gate.lock_file())['held']) == ['db'] and 'lock|old' in leases.lease_last()
+    gate.remove_lock('db')
+    assert jsonio.read_json(gate.lock_file())['held'] == {} and 'lock|db' in leases.lease_last()
+    f = gate.gpu_file()
+    jsonio.write_atomic(f, json.dumps({'leases': [{'kind': 'emu', 'holder': 'a', 'pid': os.getpid()}, {'kind': 'emu', 'holder': 'b', 'pid': DEAD}], 'waiting': [None]}))
+    s = gate.gpu_state()
+    assert [x['holder'] for x in s['leases']] == ['a'] and s['waiting'] == []
+    gate.save_gpu_state(f, s)
+    assert len(jsonio.read_json(f)['leases']) == 1 and gate.gpu_holders(s) == []   # gpu.exclusive unset: none
+
+
+def test_os_files_links_memo_procs(kit_env, tmp_path):
+    assert os_.exe_name('git') == ('git.exe' if os.name == 'nt' else 'git')
+    t = os_.new_temp_file('.md')
+    assert osp.isfile(t) and t.startswith(os_.temp_dir()) and t.endswith('.md')
+    src, dst, peer = tmp_path / 's.txt', tmp_path / 'd.txt', tmp_path / 'p.txt'
+    src.write_text('hello', encoding='utf-8')
+    assert os_.copy_file(str(src), str(dst)) == 'copied' and os_.copy_file(str(src), str(dst)) == 'same'
+    peer.write_text('hello', encoding='utf-8')
+    os.remove(dst)
+    assert os_.copy_file(str(src), str(dst), [str(peer)]) in ('linked', 'copied') and dst.read_text(encoding='utf-8') == 'hello'
+    (tmp_path / 'tgt').mkdir()
+    (tmp_path / 'tgt' / 'f').write_text('x', encoding='utf-8')
+    (tmp_path / 'tree').mkdir()
+    ln = str(tmp_path / 'tree' / 'ln')
+    os_.dir_link(ln, str(tmp_path / 'tgt'))
+    assert osp.isfile(osp.join(ln, 'f')) and os_.dir_links(str(tmp_path / 'tree')) == [ln]
+    os_.remove_dir_link(ln)
+    assert not osp.lexists(ln) and (tmp_path / 'tgt' / 'f').exists()   # the target's content stays
+    cache, calls = {}, []
+    get = lambda: calls.append(1) or 5   # noqa: E731
+    assert os_.memo(cache, 'k', 60, get) == 5 and os_.memo(cache, 'k', 60, get) == 5 and len(calls) == 1
+    assert os_.memo(cache, 'n', 60, lambda: None) is None and 'n' not in cache
+    snap = {'procs': {1: 1 << 30, 2: 1 << 30, 3: 1 << 29}, 'kids': {1: [2], 2: [3, 1]}, 'names': {}}
+    assert os_.tree_gb(1, snap) == 2.5   # a loop back to the root counts once
+    s = os_.proc_snap()
+    assert os.getpid() in s['procs'] and os_.sys_procs(no_command_line=True)
+    if os.name == 'nt':
+        assert all({'LocalPort', 'State', 'OwningProcess'} <= set(r) for r in os_.tcp_rows())
+    assert os_.resolve_tool('no-such-tool-xyz', 'python', 'python3') and os_.resolve_tool('no-such-tool-xyz') is None
+
+
+def test_os_spend_prose_auth_mark(kit_env, tmp_path, monkeypatch, capsys):
+    tx = tmp_path / 't.jsonl'
+    tx.write_text('\n'.join([json.dumps({'message': {'model': 'm1', 'usage': {'input_tokens': 10, 'output_tokens': 5, 'cache_read_input_tokens': 100}}}),
+                             json.dumps({'type': 'user'})]) + '\n', encoding='utf-8')
+    assert os_.spend(str(tx)) == {'spend': 115, 'model': 'm1'} and os_.spend(str(tmp_path / 'none')) is None
+    tx.write_text('{"type":"user","text":"' + 'a' * 400 + '"}\n', encoding='utf-8')
+    assert os_.spend(str(tx))['estimated']
+    assert os_.prose_check('commit', 'some text', warn_skip=True) == [] and 'not checked' in capsys.readouterr().err   # temp kit: no kitbag.py
+    monkeypatch.setenv('KIT_T_TOKEN', 'abc')
+    assert os_.auth('KIT_T_TOKEN') == {'Authorization': 'Bearer abc'} and os_.auth('KIT_T_TOKEN', 'token') == {'Authorization': 'token abc'}
+    assert os_.auth('KIT_T_TOKEN', 'basic') == {'Authorization': 'Basic OmFiYw=='} and os_.auth('KIT_T_NONE') == {}
+    monkeypatch.setenv('KIT_RUN', 'r1')
+    monkeypatch.setenv('KIT_AGENT', 'a b')
+    m = os_.test_mark()
+    assert m['id'] == 'r1/a-b' and m['headers'] == {'X-Kit-Test': 'r1/a-b'} and '(r1/a-b)' in m['ua']
+
+
+def test_leases_log_beats_pauses(kit_env, monkeypatch):
+    assert leases.holder_alive({}) is None and leases.holder_alive({'holderPid': os.getpid()}) is True
+    assert leases.pause_covers({'run': 'r1'}, 'r1') and not leases.pause_covers({'run': 'r1'}, 'r2')
+    assert leases.pause_covers({'run': '*'}, 'p1') and not leases.pause_covers({'run': '*', 'released': ['p1']}, 'p1')
+    assert not leases.pause_covers({'run': '*', 'kind': 'product'}, 'kitty-x') and not leases.pause_covers({'run': '*', 'kind': 'kit'}, 'p1')
+    assert isinstance(leases.boot_time(), dt.datetime) and leases.supervise_owner('s1') == 's1'
+    monkeypatch.setenv('KIT_RUN', 'run-1')
+    l = leases.new_lease('ag', 'sess', owner_minutes=5, pid=os.getpid())
+    assert l['agent'] == 'ag' and l['owner'] and l['run'] == 'run-1' and l['pid'] == os.getpid() and leases.live(l) is True
+    past = dict(l, until=paths.kit_stamp('stored', dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=1)))
+    assert leases.live(past) is False and leases.update_lease(past) is False
+    with leases.lease_reason('reclaim: test'):
+        leases.write_lease_log('release', 'env', 'db', {'agent': 'ag', 'at': '2026-12-04T10:00:00.000Z'})
+    assert 'KIT_LEASE_REASON' not in os.environ
+    last = leases.lease_last()['env|db']
+    assert last['event'] == 'reclaim' and leases.format_lease_last(last).endswith('by ag (reclaim: test)') and leases.format_lease_last(None) == 'never'
+    leases.release_lease('ag', {'at': '2026-12-04T10:00:00Z', 'quiet': 3, 'grace': 10})
+    assert jsonio.read_json(paths.kit_path('param-state'))['released']['ag']['grace'] == 10
+    leases.lease_back('ag')
+    assert 'ag' not in jsonio.read_json(paths.kit_path('param-state'))['released']
+    assert leases.beat_minutes() > 0 and 'supervise -AutoFix -Brief' in leases.beat_prompt()
+    assert leases.beat_prompt().startswith('Run python -X utf8 ') and 'bossy.py supervise' in leases.beat_prompt()   # a python launcher, no call operator
+    nb = leases.next_beat
+    assert nb(15, 15, 1, 0, False, 0, 2, 1, 1) == {'min': 5, 'why': 'fast pace: 1 new ACT'}
+    assert nb(15, 15, 0, 2, False, 0, 2, 1, 1)['why'] == 'fast pace: 2 new ENV-FIX'
+    assert nb(15, 16, 0, 0, True, 0, 2, 1, 1) == {'min': 8, 'why': 'quick pace: storage anomaly'}
+    assert nb(15, 15, 0, 0, False, 0, 0, 0, 0) == {'min': 30, 'why': 'slow pace: nothing runs'}
+    assert nb(15, 15, 0, 0, False, 0, 2, 0, 1)['why'] == 'slow pace: every agent idle'
+    assert nb(15, 15, 0, 0, False, 0, 2, 1, 1) == {'min': 15, 'why': 'normal pace'}
+    assert nb(25, 15, 0, 0, False, 0, 2, 1, 1) == {'min': 20, 'why': 'easing back to 15 min'}
+    assert leases.live_cached('k', lambda: 1) == 1 and leases.live_cached('k', lambda: 2) == 1
+
+
+def test_skeleton_config_jsonio_paths(kit_env):
+    assert paths.fnv('abc é') == 'e7f29488' and paths.hash_text('x') == '2D711642B726B04401627CA9FBAC32F5C8530FB1903CC4DB02258717921A4881'
+    assert paths.task_id_ok('CU-1') and not paths.task_id_ok('--help') and not paths.task_id_ok(' x')
+    o = {}
+    config.set_cfg_at(o, 'a.b.c', 1)
+    assert config.cfg_at(o, 'a.b.c') == 1 and config.cfg_at(o, 'a.x.c') is None
+    config.set_cfg_at(o, 'a.b.c', None)
+    assert o == {'a': {'b': {}}} and config._empty('') and config._empty([]) and not config._empty(0) and not config._empty(False)
+    assert config.merge_config({'r': [{'name': 'x', 'a': 1}], 'k': 1}, {'r': [{'name': 'x', 'b': 2}, {'name': 'y'}]}) == {'r': [{'name': 'x', 'a': 1, 'b': 2}, {'name': 'y'}], 'k': 1}
+    assert config.resolve_config({'t': 1, '_locks': {'t': True}}, None, {'t': 2, 'u': 3}) == {'t': 1, '_locks': {'t': True}, 'u': 3}
+    assert config.split_list(["'a b', 'c'", 'd,e']) == ['a b', 'c', 'd', 'e']
+    with open(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'tracker': {'type': 'local'}, 'guard': {'envChangeCommands': ['kubectl apply']}}, fh)
+    config.reload()
+    assert dict(config.layers())['machine']['tracker']['type'] == 'local' and config.setting('tracker.type') == 'local'
+    assert isinstance(config.vocab(osp.dirname(osp.dirname(osp.dirname(osp.abspath(config.__file__))))), dict)
+    assert 'kubectl apply' in jsonio.env_change_rx()
+    f = osp.join(kit_env, 'x.json')
+    open(f, 'w').close()
+    assert jsonio.bak_name(f) == f + '.bak'
+    open(f + '.bak', 'w').close()
+    jsonio.bak_name(f)
+    assert osp.exists(f + '.bak.prev') and not osp.exists(f + '.bak')
+    jsonio.update_tracking(lambda t: t['tasks'].update({'T1': {'mrs': ['r!1']}, 'T2': {}}))
+    jsonio.set_task_fields('T1', {'state': 'done'})
+    t = jsonio.read_tracking()
+    assert t['tasks']['T1'] == {'mrs': ['r!1'], 'state': 'done'} and 'T2' in t['tasks']
+    assert not jsonio.remove_gone_task('T2', 'timeout') and jsonio.remove_gone_task('T2', 'HTTP 404: task not found')
+    assert 'T2' not in jsonio.read_tracking()['tasks'] and jsonio.read_state(paths.task_file('T2'))['task'] == 'T2'   # docs stay
+    with pytest.raises(ValueError):
+        jsonio.update_task_index('-x', lambda x: None)
+    assert sys.version_info >= (3, 8)
+
+
+def test_sweep_memo_serves_one_process_scan(kit_env, monkeypatch):
+    from _kit import status
+    from _kit.proc import ExeResult
+    scans = []
+    monkeypatch.setattr(os_, 'IS_WINDOWS', False)   # the ps path: count scans through run_exe
+    monkeypatch.setattr(os_, 'run_exe', lambda exe, a, t=30: scans.append(a) or ExeResult(
+        0, '  7 node\n  8 python' if len(a) == 5 else '  7 1 100 01:00 node app.js\n  8 1 200 01:00 python x.py', ''))
+    monkeypatch.setattr(os_, 'PROC_MEMO', None)
+    monkeypatch.setattr(status, '_JSON_MEMO', None)
+    os_.sys_procs(), os_.sys_procs()
+    assert len(scans) == 4   # no memo: each call scans (names + rows)
+    scans.clear()
+    status.sweep_memo()   # Start-KitSweepMemo: one snapshot for the whole sweep
+    assert os_.PROC_MEMO == {} and status._JSON_MEMO == {}
+    assert [p['Id'] for p in os_.sys_procs('node', no_command_line=True)] == [7] and [p['Name'] for p in os_.sys_procs()] == ['node', 'python']
+    assert len(scans) == 2 and os_.PROC_MEMO['all'][0]['CommandLine'] == 'node app.js'   # a memo scan always has command lines
+    os_.stop_process(DEAD)   # a kill drops the snapshot: the next call scans again
+    os_.sys_procs()
+    assert len(scans) == 4
+
+
+def test_os_flagged_verbs(kit_env, tmp_path, monkeypatch):
+    src, to = tmp_path / 'rel', tmp_path / 'apps' / 'v1'
+    (src / 'sub').mkdir(parents=True)
+    (src / 'a.dll').write_bytes(b'A')
+    (src / 'sub' / 'b.dll').write_bytes(b'A')
+    (src / 'app.aot').write_bytes(b'X')
+    os_.link_files(str(src), str(to))
+    libs = json.loads((to / '.libs.json').read_text(encoding='utf-8'))
+    h = os_._sha1(str(src / 'a.dll')).upper()
+    assert libs['a.dll'] == libs[osp.join('sub', 'b.dll')] == h and len(libs) == 3   # one stored copy per content hash
+    assert (tmp_path / 'apps' / '_lib' / f'{h}.dll').read_bytes() == b'A' and (to / 'sub' / 'b.dll').read_bytes() == b'A'
+    os_.link_files(str(src), str(tmp_path / 'rel2'), release=True)
+    assert not (tmp_path / 'rel2' / 'app.aot').exists() and (tmp_path / 'rel2' / 'sub' / 'b.dll').read_bytes() == b'A'
+    assert not (tmp_path / 'rel2' / '.libs.json').exists()
+    z, s, back = tmp_path / 'b.zip', tmp_path / 'b.kcb', tmp_path / 'back.zip'
+    z.write_bytes(b'zip bytes' * 50)
+    pytest.importorskip('cryptography')
+    monkeypatch.delenv('KIT_BACKUP_PASSPHRASE', raising=False)
+    with pytest.raises(ValueError, match='no passphrase'):
+        os_.seal(str(z), str(s))
+    monkeypatch.setenv('KIT_BACKUP_PASSPHRASE', 'pw one')
+    os_.seal(str(z), str(s))
+    b = s.read_bytes()
+    assert b[:4] == b'KCB1' and len(b) == 48 + 450
+    os_.unseal(str(s), str(back))
+    assert back.read_bytes() == z.read_bytes()
+    monkeypatch.setenv('KIT_BACKUP_PASSPHRASE', 'wrong')
+    with pytest.raises(ValueError, match='wrong passphrase'):
+        os_.unseal(str(s), str(back))
+    with pytest.raises(ValueError, match='KCB1'):
+        os_.unseal(str(z), str(back))
+    assert os_.unsafe_flag('Claude') == '--dangerously-skip-permissions' and os_.unsafe_flag('x') == ''
+    ips = os_.lan_ipv4()
+    assert isinstance(ips, list) and not any(i.startswith('127.') for i in ips)

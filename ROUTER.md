@@ -1,5 +1,5 @@
 # Router (main session only)
-The main session classifies every request here. SessionStart `bossy.ps1 health` puts this file in its context; not
+The main session classifies every request here. SessionStart `bossy.py health` puts this file in its context; not
 in context -> Read it before acting. Spawned agents skip it: their prompt names the job.
 
 ## Router
@@ -34,8 +34,8 @@ the **Target**. A mixed request is split and each part routed on its own.
 - **Spec first** (`steps.buildy.spec: spec-first`; default `current`: AGENTS.md Dev flow): every coding task (R5 and R6) gets a
   `briefy` spec before any devy work or code edit (`by-size`: features, migrations and cross-repo changes only; the rest as
   `current`); devy writes the testing-goals doc and the human testing doc after the code. A
-  product decision (user-visible behaviour the task does not state, or several valid ones) -> `bossy.ps1 decide ask` first.
+  product decision (user-visible behaviour the task does not state, or several valid ones) -> `bossy.py decide ask` first.
 - **MR only** (`steps.buildy.merge: mr-only`; default `auto`: merged after review, CI and the local loop): no agent merges an
   MR, in any repo or branch (guard denies CLI and REST merges; opsy's deploy MRs pass); task at `review`, MR link commented; a person
-  merges, `bossy.ps1 track run` sets `promoted`. Guard gap: REST merges by other HTTP clients than glab / gh / curl.
+  merges, `bossy.py track run` sets `promoted`. Guard gap: REST merges by other HTTP clients than glab / gh / curl.
 - `steppy`: spawned only by /buildy, /testy and /tidy for one `STEP:` prompt (a kit command, a launch record); never routed.

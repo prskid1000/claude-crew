@@ -1,0 +1,20 @@
+"""crafty dir (crafty.py Invoke-Dir): an agent's own folder (created) or a file path in it; the porters' reference verb.
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
+import os
+import os.path as osp
+from typing import Literal
+
+from _kit.paths import kit_path, slug
+
+
+def dir_(*, agent='', item='', kind: Literal['scratch', 'evidence'] = 'scratch', name=''):
+    if not (item if kind == 'evidence' else agent):
+        print('usage: crafty.py dir -Agent <id> [-Item <task>] [-Name <file>] | -Kind evidence -Item <task> [-Agent <id>] [-Name <file>]')
+        return 2
+    d = osp.join(kit_path('evidence'), slug(item)) if kind == 'evidence' else osp.join(kit_path('agents'), slug(agent), slug(item) if item else '')
+    os.makedirs(d, exist_ok=True)
+    if name:
+        print(osp.join(d, (f'{slug(agent)}-' if kind == 'evidence' and agent else '') + slug(name)))
+    else:
+        print(d.rstrip('\\/'))
+    return 0

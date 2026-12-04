@@ -1,6 +1,6 @@
 {
  "kind": "commit",
- "doc": "Commit message: the subject (a keyed task: naming; else this format, or the legacy commitFormat), a bullet per change, the spec ids, trailers after a blank line. Writer: devtools.py render commit (crafty.ps1 wt commit).",
+ "doc": "Commit message: the subject (a keyed task: naming; else this format, or the legacy commitFormat), a bullet per change, the spec ids, trailers after a blank line. Writer: devtools.py render commit (crafty.py wt commit).",
  "end": "\n",
  "fields": {
   "subject": { "type": "string" }, "legacy": { "type": "bool" }, "type": { "type": "string" }, "scope": { "type": "string" }, "change": { "type": "text", "max": 15 }, "task": { "type": "string" }, "key": { "type": "string" },

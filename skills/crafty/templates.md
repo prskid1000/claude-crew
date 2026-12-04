@@ -4,8 +4,8 @@ Copy a section, fill `<...>`; which step fills which: the skill's Files index.
 
 ## Writing standards (every artefact the kit reads or writes)
 Rules: AGENTS.md "Writing"; every limit is a ceiling. `skills/bossy/kitbag.py prose --kind <kind> <file>` measures a text (exit 1 =
-findings); the generators (`devtools.py mr/comment/finish`, `crafty.ps1 wt commit`, `bossy.ps1 bugbrief/decide`,
-`pokey.ps1 finalize`) run it, print findings, never truncate; fix by rewriting. Listed `##` sections: always,
+findings); the generators (`devtools.py mr/comment/finish`, `crafty.py wt commit`, `bossy.py bugbrief/decide`,
+`pokey.py finalize`) run it, print findings, never truncate; fix by rewriting. Listed `##` sections: always,
 in order, never empty or bare "none": `n/a — <why>` (`doc` / `finish` refuse a doc without).
 Limits: `Nw` words · `Nl` lines · `Nch` line width · `Nsw` words per sentence · `Nb` bullets · `each:` per `##` section ·
 `<Section>:` that section (`_` for a space) · `prose:` without table rows (cells: their own kind) and image lines. Required facts: `link` URL / MR / PR ref · `id` task or check id · `path` file or `file:line` ·
@@ -17,7 +17,7 @@ Banned everywhere: greetings, thanks · "I hope" · "please note" · "it is wort
 Markdown: commands, paths, class names, config keys and ids in `backticks` (monospace; nothing else is guessed); labels
 `**Label:**`; links `[text](url)`; a blank line between blocks. Code (`docs.<kind>.code`: none · ref = names and one-line
 commands <= 80 chars in backticks · block): tracker texts and human docs none, MR and chat ref, briefs, AI docs, specs, runbooks
-block; code goes to the repo or `crafty.ps1 tracker attach`, linked; a diagram: `kitbag.py doc diagram`, the image linked.
+block; code goes to the repo or `crafty.py tracker attach`, linked; a diagram: `kitbag.py doc diagram`, the image linked.
 
 | Kind | Purpose | Format (sections in order) | Limits | Required facts |
 |---|---|---|---|---|
@@ -42,7 +42,7 @@ block; code goes to the repo or `crafty.ps1 tracker attach`, linked; a diagram: 
 | merge-commit | a merge commit (deploy merge, target into a branch) | subject naming both branches; blank line; why | 12l 100ch | — |
 | task-name | tracker task name (`tracker create`: `naming make title`) | `<outcome>`, plain words (dec-60: Code, Area, Product in the description's kit table; `naming.titleKind: prefix`: `[Kind] <outcome>`); kind, broad area, product: one tag each (`naming tags`); DUP-WORDS | 1l 100ch | — |
 | task-description | tracker task text (`tracker create -Spec`; Items, doc links, the kit table uncounted) | Problem, Goal, Items, Acceptance, Links | 200w each:6b | link |
-| qa-result | QA result comment (`pokey.ps1 finalize`) | one line: icon, env, date, pass of n, fails, untested, [Bug], evidence | 1l 120w | — |
+| qa-result | QA result comment (`pokey.py finalize`) | one line: icon, env, date, pass of n, fails, untested, [Bug], evidence | 1l 120w | — |
 | watch-<env> | watchy's comment on a known signature (fill `watch-comment`) | counts vs baseline, window, sample, query | 8l 120w | evidence |
 | milestone | parent task milestone (`track rollup`) | `All <n> subtasks merged / deployed to <env> / closed`, the detail's place | 1l 30w | — |
 | decisions | a task's Decisions checklist | `decide publish`: `<id> · <question> → <answer> · <by> <MM-dd>`, open unresolved | 80l 600ch | — |
@@ -70,12 +70,12 @@ one that only serves the dev env (every default unchanged): `kind: dev-env` (cra
 **Debate** (launch arg `agents[].debate: { item, question, options: ["A: ..", "B: .."] }`, one per run; `owner: true` only
 when the owner asked for it): 2 valid designs that differ in user-visible behaviour, cost or risk, or a risky change
 (migration, money / pricing, auth, a cross-repo contract) with a real choice; a test that can answer it -> a goal, no debate.
-**Tasks** (new ones only): `crafty.ps1 tracker create -Spec <json>` each (fill `task` with `kitbag.py doc fill`; schema: `doc schema task`; items = its item table
+**Tasks** (new ones only): `crafty.py tracker create -Spec <json>` each (fill `task` with `kitbag.py doc fill`; schema: `doc schema task`; items = its item table
 rows, `desc` = Title plus ports; links = full URLs, never a local path); 2+ related: the parent first, the rest with its
 `parent` (another list: an Items link); flat ones:
 `tracker group -Parent <p> -Tasks <ids>`; the item table `items.md` (`ID | Area | Title`, optional Sev, Ports) beside
-the brief with `{ agents: [{ id: <Area>, task }] }` in a `.json`, then `bossy.ps1 track rollup -Task <parent> -From
-<brief dir>` and `crafty.ps1 tracker order <parent> -Apply <brief>.order.json`
+the brief with `{ agents: [{ id: <Area>, task }] }` in a `.json`, then `bossy.py track rollup -Task <parent> -From
+<brief dir>` and `crafty.py tracker order <parent> -Apply <brief>.order.json`
 (waits-on links + wave-<n> tags; titles stay clean).
 **Data `task`** = the tracker task the areas build (`agents[].task` when they differ): 2+ areas on one task get a subtask each
 at launch (`AREA TASK` lines); one item, one area or a bug under a bug: the task itself, no subtask (`tracker create` answers
@@ -85,7 +85,7 @@ at launch (`AREA TASK` lines); one item, one area or a bug under a bug: the task
 `.args.json` (render writes it; unknown keys refused): `brief` (required), `agents[]` (the spec's, no repos / services;
 migrationRange -> `migrations`, startAfter -> `dependsOn` / `note`; + kind, branch(es); debate: { item, question, options: [A, B], owner }), `mode`
 (feature | bugfix | resume), `mandate`, `task`, `openQuestions`, `holdMerge`, `kitDir`, `label`, `debateModels`, `resume` +
-`config` (`bossy.ps1 recover`), `complex`, `phases`, `learn` (+ `'auto'`), `batch`, `runtimeDir`, `run`, `argsFile`, `steps`
+`config` (`bossy.py recover`), `complex`, `phases`, `learn` (+ `'auto'`), `batch`, `runtimeDir`, `run`, `argsFile`, `steps`
 (class b: + `stepsDecision`; c: refused).
 Returns: outcome, `{ resumedDone }` / `{ refused, batch | taskGaps, next }` / `{ spikeOpen, next }`.
 
@@ -97,9 +97,9 @@ subject with no diagram (or `n/a — <why>`). A `change` line -> v<n+1>, a chang
 tasks; a draft spec refuses the wave brief.
 
 ## Bug-fix brief
-`bossy.ps1 bugbrief -Task <id>` writes it (failed checks, evidence, repos), added to the wave brief:
+`bossy.py bugbrief -Task <id>` writes it (failed checks, evidence, repos), added to the wave brief:
 ```markdown
-1. Read the bug: crafty.ps1 tracker view <id> + comments (the QA comment lists failed and untested checks).
+1. Read the bug: crafty.py tracker view <id> + comments (the QA comment lists failed and untested checks).
 2. Investigate before any edit (crafty step 2): reproduce LOCALLY (envy "Debug locally" -> `repro` case; not reproducible
    locally -> say why, reproduce on the test env) -> the impact map.
 3. Classify each check: real bug (root cause + regression test red before, green after) · stale deploy (name the missing commit)
@@ -109,7 +109,7 @@ tasks; a draft spec refuses the wave brief.
 ```
 
 ## Resume brief
-Rendered, never hand-written: `bossy.ps1 recover` (crash) or, at a budget HANDOFF, `crafty.ps1 checkpoint -Agent <id> -Run <run>
+Rendered, never hand-written: `bossy.py recover` (crash) or, at a budget HANDOFF, `crafty.py checkpoint -Agent <id> -Run <run>
 -Step <last done> -Next <step> -Notes '<one line>' -Brief <the path HANDOFF names>`. The next agent joins with the same id + `-Resume` (TAKEOVER), then
 `wt lease -Branch <b>` + `wt status`, reads the task and its MRs; files changing under it: stop, report.
 `<run>.resume.md`: per area, done (skip) / missing (run) steps.
@@ -126,7 +126,7 @@ Rules (what the gates judge): `testing.md` "Impact map", "Proof", "Test cases".
 ## MR spec (title, body, commit)
 Fill `mr-body` with `kitbag.py doc fill`; schema: `doc schema mr-body`: one spec renders the MR title (`mrTitleFormat`), body
 (How tested is a table) and the commit (`commitFormat` subject + change bullets + trailers):
-`devtools.py mr <wt> --spec mr.json`, `crafty.ps1 wt commit -Dir <wt> -Spec mr.json`; `devtools.py render mr-title|mr-body|commit
+`devtools.py mr <wt> --spec mr.json`, `crafty.py wt commit -Dir <wt> -Spec mr.json`; `devtools.py render mr-title|mr-body|commit
 mr.json` reads it first. Local env row: the loop checkpoint (`checkpoint -Step loop -Evidence`) unless `localEnv`; testing doc
 lines: `devtools.py finish` (`builtin:testingDocs`: merge refuses without). `devtools.py mr` refuses over the caps (the table above).
 
@@ -135,7 +135,7 @@ MR and task refs in a comment or MR body: full URLs (MR: `[repo!n](<url>)`, host
 edited (QA result: MR URLs in Items; doc links: crafty "Tracker").
 
 ## Decision request
-`bossy.ps1 decide ask` writes it to the contracts file (`formats/decision-request.json`: DECISION NEEDED head, Question,
+`bossy.py decide ask` writes it to the contracts file (`formats/decision-request.json`: DECISION NEEDED head, Question,
 Blocking, Option / Choice / Trade-off table, Recommended, Answer); structured options feed the question tools (bossy E4).
 
 ## Final reports (one JSON shape per crew member, <= 200 words)

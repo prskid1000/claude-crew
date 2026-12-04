@@ -11,20 +11,20 @@ carries repos[].commitMarker) · EOL (a file
 whose diff is mostly line endings) · SCOPE (files outside the area globs) · LOOP (a local loop PASS whose head is the MR head, or only
 docs changed since) · PROOF (devtools.py proof <task> gaps) · BEHIND (target commits missing or a conflict; policy default off) ·
 ID-COMMENT (added comments, log messages, changelog lines matching mr.commentIds; unset: none) · BODY-LINES (each mr.requiredLines regex
-has a body line; unset: none) · SECRET (gitleaks, else key patterns) · LINT (lint_changed.mjs on changed lines + typecheck); a check in
+has a body line; unset: none) · SECRET (gitleaks, else key patterns) · LINT (lint_changed.py on changed lines + typecheck); a check in
 repos[].ownChecks (the repo's own commit hook) is skipped. --staged: SECRET + ID-COMMENT on the staged diff (wt commit). devtools.py
 finish runs SECRET, ID-COMMENT, LINT on its loop checkpoint's worktree.
 --kind dev-env (crafty ship.md "Dev-env change"; also read from the task's track record, onMerged closed): DOCS and PROOF off, DEFAULTS
 on (a removed line of a code / config file with a string, number, flag or name its hunk's added code no longer holds = a changed
 default: no dev-env change; a heuristic that fails closed: a rename or a refactor is flagged too).
 Dev-env change, the steps (a new key or an env override whose unset path is today's value; instead of finish, plain track add, deploy request):
-  crafty.ps1 tracker create -Spec <json> (kind Chore); crafty.ps1 tracker tags <task> kind=chore flow=dev-env
-  crafty.ps1 checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir <wt> -Evidence "round 1 PASS: <the env run that used it>"
-  devtools.py mr <wt> --spec mr.json; bossy.ps1 track add -Task <task> -Mrs <repo>!<iid> -OnMerged closed   (closed once merged, never promoted)
-  crafty.ps1 tracker status <task> review
+  crafty.py tracker create -Spec <json> (kind Chore); crafty.py tracker tags <task> kind=chore flow=dev-env
+  crafty.py checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir <wt> -Evidence "round 1 PASS: <the env run that used it>"
+  devtools.py mr <wt> --spec mr.json; bossy.py track add -Task <task> -Mrs <repo>!<iid> -OnMerged closed   (closed once merged, never promoted)
+  crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L37 rules · L324 diff checks · L498 context · L660 verb · L712 selftest · L862 areas"""
+Sections: L37 rules · L324 diff checks · L498 context · L658 verb · L710 selftest · L860 areas"""
 import contextlib, io, json, os, re, subprocess, sys
 
 DT = None
@@ -133,7 +133,7 @@ def r_commits(c):
     for sha, msg, found in c.get('commits') or []:
         subj = msg.split('\n', 1)[0]
         if WIP.search(subj):
-            out.append(('COMMITS', f'{sha[:10]} "{subj[:60]}" is a WIP commit', 'squash it into a real commit (crafty.ps1 wt commit), push'))
+            out.append(('COMMITS', f'{sha[:10]} "{subj[:60]}" is a WIP commit', 'squash it into a real commit (crafty.py wt commit), push'))
         out += [('COMMITS', f'{sha[:10]}: {f}', 'reword it (amend the head, push --force-with-lease: your own branch only)') for f in found]
     if c.get('marker') and c.get('headMsg') and c['marker'] not in c['headMsg']:   # CI fails a head the repo's commit hook did not mark
         out.append(('COMMITS', f'the head commit lacks repos[].commitMarker "{c["marker"]}" (its commit hook did not run)',
@@ -149,7 +149,7 @@ def repo_style(commits, style):
     if not style:
         return commits
     try:
-        ok = re.compile(DT.py_rx(style) if DT else style, re.I).search   # parity: wt commit's PowerShell -match ignores case
+        ok = re.compile(DT.py_rx(style) if DT else style, re.I).search   # parity: wt commit's match ignores case
     except re.error:
         return [(s, m, f + [f'repos[].commitStyle {style!r} is no valid regex']) for s, m, f in commits]
     return [(s, m, [x for x in f if x != CONV] + ([] if ok(m.split('\n', 1)[0]) else [f'subject misses repos[].commitStyle {style!r}'])) for s, m, f in commits]
@@ -169,7 +169,7 @@ def r_loop(c):
     ok, head, mr_head, since = c.get('loopOk'), c.get('loopHead') or '', c.get('head') or '', c.get('sinceLoop')
     if not c.get('task'):   # no task branch: no loop to find
         return []
-    redo = 'run the loop, then crafty.ps1 checkpoint -Step loop -Item <task> -Dir <wt> -Evidence "round <n> PASS"'
+    redo = 'run the loop, then crafty.py checkpoint -Step loop -Item <task> -Dir <wt> -Evidence "round <n> PASS"'
     if ok is None:
         return [('LOOP', 'no local loop checkpoint for this task', redo)]
     if not ok:
@@ -280,7 +280,7 @@ def r_defaults(c):
 
 def r_behind(c):
     """BEHIND: target commits missing from the branch, or a conflict with the target (default off; an org switches it on)."""
-    sync = 'crafty.ps1 wt sync -Dir <wt>, re-run the checks, push --force-with-lease (your own branch)'
+    sync = 'crafty.py wt sync -Dir <wt>, re-run the checks, push --force-with-lease (your own branch)'
     out = [('BEHIND', f'{c["behind"]} commit(s) of the target are not in the branch', sync)] if c.get('behind') else []
     out += [('BEHIND', f'not checked: {c["behindErr"]}', 'git fetch origin <target>, update git to 2.38+, re-run precheck')] if c.get('behindErr') else []
     return out + ([('BEHIND', f'the branch conflicts with its target: {", ".join(c["conflicts"][:5])}', 'resolve them in ' + sync)] if c.get('conflicts') else [])
@@ -373,7 +373,7 @@ def r_secret(c):
 
 
 def lint_facts(gdir, base, head, own=None):
-    """(findings, why not run): changed-line lint (lint_changed.mjs; files the repo's own hook lints skipped) and the typecheck (crafty.ps1
+    """(findings, why not run): changed-line lint (lint_changed.py; files the repo's own hook lints skipped) and the typecheck (crafty.py
     check -Step typecheck, memory-gated) of a worktree at head; the package folder of each changed .ts file is one typecheck."""
     import shutil
     if not gdir or git(gdir, 'rev-parse', 'HEAD').strip() != git(gdir, 'rev-parse', head).strip():
@@ -384,9 +384,9 @@ def lint_facts(gdir, base, head, own=None):
         changed = git(gdir, 'diff', '--name-only', '--diff-filter=ACMR', f'{base}...{head}').splitlines()
         mine = [f for f in changed if not covered(own or {}, 'lint', f)]
         if mine:
-            r = run(['node', os.path.join(kit, 'skills', 'crafty', 'lint_changed.mjs'), '--dir', gdir, '--base', base, *mine], 900)
+            r = run([sys.executable, '-X', 'utf8', os.path.join(kit, 'skills', 'crafty', 'lint_changed.py'), '--dir', gdir, '--base', base, *mine], 900)
             out += [ln[5:] for ln in r.stdout.splitlines() if ln.startswith('LINT ')][:10] if r.returncode == 1 else []
-            why += [r.stdout.strip()[-200:] or f'lint_changed.mjs exit {r.returncode}'] if r.returncode not in (0, 1) else []
+            why += [r.stdout.strip()[-200:] or f'lint_changed.py exit {r.returncode}'] if r.returncode not in (0, 1) else []
         ts = [f for f in changed if re.search(r'\.(ts|tsx|mts|cts)$', f)]
         pk = []
         for f in ts:
@@ -406,7 +406,7 @@ def lint_facts(gdir, base, head, own=None):
         for d in pk[:3]:
             k, res = f'{os.path.normcase(d)}|{state}', None
             if (res := memo.get(k)) is None:
-                r = run([shutil.which('pwsh') or 'pwsh', '-NoProfile', '-File', os.path.join(kit, 'skills', 'crafty', 'crafty.ps1'), 'check', '-Step', 'typecheck', '-Dir', d], 3600)
+                r = run([sys.executable, '-X', 'utf8', os.path.join(kit, 'skills', 'crafty', 'crafty.py'), 'check', '-Step', 'typecheck', '-Dir', d], 3600)
                 errs = [x.strip() for x in r.stdout.splitlines() if re.search(r'error TS\d+|\[check\].*(FAIL|UNRUN)', x)] or [r.stdout.strip()[-200:]]
                 res = errs[:5] if r.returncode and 'has no \'typecheck\' step' not in r.stdout else []
                 if not any('UNRUN' in e for e in res):   # a run the gate stopped is no result
@@ -422,7 +422,7 @@ def lint_facts(gdir, base, head, own=None):
 
 def r_lint(c):
     hits = c.get('lintHits') or []
-    return ([('LINT', f'not run: {c["lintErr"]}', 're-run precheck when RAM is free (crafty.ps1 gate holds it), or fix the tool')] if c.get('lintErr') else []) + \
+    return ([('LINT', f'not run: {c["lintErr"]}', 're-run precheck when RAM is free (crafty.py gate holds it), or fix the tool')] if c.get('lintErr') else []) + \
         ([('LINT', f'{len(hits)} finding(s) on changed lines or in the typecheck: ' + ' · '.join(hits[:5]),
            'fix them (old findings outside your lines never count); a lint suppression carries its reason')] if hits else [])
 
@@ -468,7 +468,7 @@ def diff_facts(gdir, base, head, repo=''):
 
 
 def staged_cmd(wt):
-    """precheck --staged --dir <wt>: SECRET and ID-COMMENT on the staged diff (crafty.ps1 wt commit, before git commit)."""
+    """precheck --staged --dir <wt>: SECRET and ID-COMMENT on the staged diff (crafty.py wt commit, before git commit)."""
     c = diff_facts(wt, '', 'STAGED')
     return r_secret(c) + r_id_comment(c)
 
@@ -504,11 +504,9 @@ def _std():
 
 def git(gdir, *a):
     """git's stdout; '' when it fails (devtools.py _run mixes stderr in: 'fatal: ...' read as file names)."""
-    try:
-        r = subprocess.run(['git', '-C', gdir, '-c', 'core.quotepath=false', *a], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=120)
-    except (OSError, subprocess.SubprocessError):
-        return ''
-    return r.stdout if r.returncode == 0 else ''
+    from _kit import proc   # on sys.path: devtools imports kitbag first
+    r = proc.git(gdir, '-c', 'core.quotepath=false', *a)
+    return r.out if r.code == 0 else ''
 
 
 def merge_conflicts(gdir, base, head):
@@ -668,7 +666,7 @@ def precheck_cmd(argv):
     if kind not in KIND_OFF and '--kind' in argv:
         print(f'precheck: --kind {kind!r} is no kind ({", ".join(KIND_OFF)})', file=sys.stderr)
         return 2
-    if '--staged' in argv:   # crafty.ps1 wt commit: the staged diff, before git commit
+    if '--staged' in argv:   # crafty.py wt commit: the staged diff, before git commit
         if not opt('--dir'):
             print('precheck --staged needs --dir <wt>', file=sys.stderr)
             return 2
@@ -859,7 +857,7 @@ def selftest():
     return 0 if all(res) else 1
 
 
-# ---- areas: devtools.py render wave-brief refuses a brief's area ids and a split whose areas should be one (tests/task-clock.tests.ps1)
+# ---- areas: devtools.py render wave-brief refuses a brief's area ids and a split whose areas should be one (tests/py/bossy_tests/test_task_clock.py)
 def area_gaps(s):
     """A numbered area-<AREA>[-n] id (owner 2026-11-24: ids say what they cover). The split (owner 2026-11-25: each MR costs pipelines
     and builds; split only into disjoint files that run in parallel, else one item and one MR per repo per task): two areas sharing a

@@ -1,0 +1,62 @@
+"""scheduler_windows: adapter scheduler/windows of the OS heartbeat (os_timer.py; lib/os_timer.py used ScheduledTasks): Task Scheduler through
+schtasks.exe + a task XML: this user while logged on; conhost --headless (no console flash); runs on battery, catches up after sleep, one instance.
+Usage: os_timer imports it (registers itself). Exit codes: none (library)."""
+import contextlib, datetime, os, os.path as osp, re
+from xml.sax.saxutils import escape
+
+from _kit import adapters, paths
+from bossy.lib import util
+
+
+def _cmd(args):
+    from bossy.lib import os_timer
+    return os_timer.sched_cmd('schtasks', args)   # tests replace sched_cmd: no real scheduling
+
+
+def task_xml(a):
+    start = (datetime.datetime.now() + datetime.timedelta(minutes=1)).strftime('%Y-%m-%dT%H:%M:%S')
+    lim = int(util.fparam('supervise.osTimerLimitMinutes'))
+    con = osp.join(os.environ.get('SystemRoot', r'C:\Windows'), 'System32', 'conhost.exe')
+    return f'''<?xml version="1.0" encoding="UTF-16"?>
+<Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+  <RegistrationInfo><Description>claude-crew: tick.py -> bossy heartbeat tick (supervise.osTimer)</Description></RegistrationInfo>
+  <Triggers><TimeTrigger><StartBoundary>{start}</StartBoundary><Enabled>true</Enabled><Repetition><Interval>PT{a['minutes']}M</Interval></Repetition></TimeTrigger></Triggers>
+  <Principals><Principal id="Author"><LogonType>InteractiveToken</LogonType><RunLevel>LeastPrivilege</RunLevel></Principal></Principals>
+  <Settings><MultipleInstancesPolicy>IgnoreNew</MultipleInstancesPolicy><DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries><StartWhenAvailable>true</StartWhenAvailable><ExecutionTimeLimit>PT{lim}M</ExecutionTimeLimit><Enabled>true</Enabled></Settings>
+  <Actions Context="Author"><Exec><Command>{escape(con)}</Command><Arguments>{escape(f'--headless "{a["exe"]}" {a["tick"]}')}</Arguments></Exec></Actions>
+</Task>'''
+
+
+def install(a, verb=None):
+    f = osp.join(paths.kit_path('tmp', create=True), f"{a['name']}.xml")
+    with open(f, 'w', encoding='utf-16') as fh:
+        fh.write(task_xml(a))
+    try:
+        r = _cmd(['/Create', '/F', '/TN', a['name'], '/XML', f])
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(f)
+    if r['code']:
+        raise RuntimeError(f"task create exit {r['code']}: {r['out']}")
+
+
+def uninstall(a, verb=None):
+    if _cmd(['/Query', '/TN', a['name']])['code'] == 0:
+        r = _cmd(['/Delete', '/F', '/TN', a['name']])
+        if r['code']:
+            raise RuntimeError(f"task delete exit {r['code']}: {r['out']}")
+
+
+def status(a, verb=None):
+    r = _cmd(['/Query', '/TN', a['name'], '/V', '/FO', 'LIST'])
+    if r['code']:
+        return {'installed': False}
+    kv = dict(re.findall(r'(?m)^([^:\r\n]+):\s*(.*?)\s*$', r['out']))
+    m = re.search(r'<Interval>PT(?:(\d+)H)?(?:(\d+)M)?</Interval>', _cmd(['/Query', '/TN', a['name'], '/XML'])['out'])
+    last = util.parse_at(kv.get('Last Run Time'))
+    return {'installed': True, 'state': kv.get('Status', ''), 'lastRun': last if last and last.year > 2000 else None, 'lastResult': kv.get('Last Result'),
+            'nextRun': util.parse_at(kv.get('Next Run Time')), 'every': 60 * int(m.group(1) or 0) + int(m.group(2) or 0) if m else None}
+
+
+adapters.register('scheduler', 'windows', {'install': install, 'uninstall': uninstall, 'status': status})

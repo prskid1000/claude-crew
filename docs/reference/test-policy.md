@@ -9,7 +9,7 @@ the kit is its first user. Code: `skills/bossy/kitbag_tests.py`; dry run: `kitba
 
 ## Data
 - **Results:** each run of a test group writes one row per group (seconds, each test's pass / fail, the tree) to
-  `<state>/kit-tests/history.jsonl` (kit: `tests/kit-tests.ps1` -> `kitbag.py tests record`).
+  `<state>/kit-tests/history.jsonl` (kit: `tests/kit_tests.py` -> `kitbag.py tests record`).
 - **Coverage map:** per test, the units it ran (`<file>#<function>`; `#(main)` = top-level code), in
   `<state>/kit-tests/coverage-<project>.json`. Built in the wide runs only (weekly full, idle essential; `KIT_TESTS_COVERAGE=1`
   for an `-Area` run), never per change; a partial run replaces only its groups' tests.
@@ -18,7 +18,6 @@ the kit is its first user. Code: `skills/bossy/kitbag_tests.py`; dry run: `kitba
 ## Adapters (family `test-coverage`, `skills/crafty/parity.json`)
 | Name | Code | Capture | Cost |
 |---|---|---|---|
-| `pwsh` | PowerShell | `tests/harness.ps1`: a line breakpoint on each function's first statement; real child pwsh processes are not traced | ~0.4 s per kit copy, ~40 us per hit |
 | `python` | Python | `kitbag.py`: `sys.monitoring` PY_START, once per function | near zero |
 | `node` | JS | `NODE_V8_COVERAGE` per check | one JSON per process |
 | `jacoco` | JVM | slot: one JaCoCo XML report per test (a session dump per test) | one agent run + one report per test |

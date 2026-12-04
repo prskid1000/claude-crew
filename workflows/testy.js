@@ -3,7 +3,7 @@ export const meta = {
  description: 'Any test run (tracker selection, smoke after a deploy, regression sweep, retest; local or a test env) by checky lead / test / verify: test deployed tasks against their human testing docs (a pool per test lane, device lanes), audit notes, verify failures, publish the report, apply the result rule (closed / failedTesting / one [Bug] per ask)',
  whenToUse: 'Deployed tasks on a test environment, each with a human testing doc, are to be tested by agents',
  phases: [
-  { title: 'Prepare', detail: 'args.select only: pokey.ps1 prepare (L1 selection) writes run.json + lead-notes.md; tasks not live are left out' },
+  { title: 'Prepare', detail: 'args.select only: pokey.py prepare (L1 selection) writes run.json + lead-notes.md; tasks not live are left out' },
   { title: 'Test', detail: 'one checky (role test) per guide: a pool per qa.lanes lane in parallel, device lanes one guide per device' },
   { title: 'Verify', detail: 'checky verify: note audit, stronger retry of NOT_TESTED, ENV-FIX cycles for local items, independent re-test of every FAIL' },
   { title: 'Close', detail: 'checky lead: report (Google Doc or Markdown) + tracker comment + result rule: closed / failedTesting / [Bug] per ask' },
@@ -11,11 +11,12 @@ export const meta = {
  ],
 }
 
-// Sections: L16 args · L82 record-args · L103 prepare · L137 config · L165 prompts · L254 local · L282 app · L312 test-prompt ·
-//   L365 verify · L427 run-item · L606 pool · L628 budget · L679 run · L736 learn
+// Sections: L16 args · L83 record-args · L104 prepare · L138 config · L163 prompts · L252 local · L280 app · L310 test-prompt ·
+//   L363 verify · L425 run-item · L604 pool · L626 budget · L677 run · L732 learn
 // ---- args: the run's input
 // args: skills/pokey/lead.md "testy.js args"
 // kit paths by name = skills/crafty/kit.example.json _paths (lint RUNTIME-MAP)
+const PY = 'python -X utf8'
 const KP = {"runtime": {"launches": "work/launches/", "qa-runs": "work/qa-runs/"}, "durable": {"tasks": "tasks/"}}
 const say = (it, s) => log(`${it.code}: ${s}`)
 const _S = { type: 'string' }, _B = { type: 'boolean' }, _I = { type: 'integer' }, _SA = { type: 'array', items: _S }, dsc = (d, t = _S) => ({ ...t, description: d }), FINAL_SCHEMA = { type: 'object', properties: { ok: _B, output: _S }, required: ['ok', 'output'] }
@@ -34,7 +35,7 @@ const LIMIT = /\b(weekly|usage|session|daily) limit\b|usage_limit_reached/i, age
 let RELAUNCH = 2   // dead: no result, a throw, no checks (owner 2026-12-03)
 const dead = (r, o) => r == null || (/^([\w-]*test|handoff):/.test(o.label) && !r.skipped && !r.handoff && !(r.checks || []).length)
 try { agent = async (p, o = {}) => { let r = null; const t = TRY2.test(o.label) ? RELAUNCH : 0; for (let n = 0; n <= t && dead(r, o); n++) { if (n) log(`RETRY ${o.label} (${n}/${t})`)
- r = await agentUp(n ? `RELAUNCH ${n} of ${t}: the last try died or had no checks: & ${K0}/skills/crafty/crafty.ps1 checkpoint -Agent <your RUN-ID> -Read first; wait in the foreground.\n${p}` : p, n ? { ...o, label: `${o.label}~retry${n}` } : o).catch((e) => { if (n === t || LIMIT.test(String(e.message || e))) throw e; return null }) } return dead(r, o) ? null : r } } catch { log('WARNING: no retry') }
+ r = await agentUp(n ? `RELAUNCH ${n} of ${t}: the last try died or had no checks: ${PY} ${K0}/skills/crafty/crafty.py checkpoint -Agent <your RUN-ID> -Read first; wait in the foreground.\n${p}` : p, n ? { ...o, label: `${o.label}~retry${n}` } : o).catch((e) => { if (n === t || LIMIT.test(String(e.message || e))) throw e; return null }) } return dead(r, o) ? null : r } } catch { log('WARNING: no retry') }
 const ARGS0 = args || {}   // recorded as given: a resume needs them byte-exact
 let R = ARGS0
 // an unknown arg is refused, never dropped: forms 1-3 + run.json keys (STATE.md qa-runs:run)
@@ -80,7 +81,7 @@ function takeSteps(c) {
  AUDIT = sv('steps.testy.noteAudit', 'on') !== 'off'; STRONG = MT.retest !== '' && sv('steps.testy.strongRetry', 'on') !== 'off'   // models.retest '' = off; inherit = the session model
 }
 // ---- record-args: the launch record (a resume needs it byte-exact)
-// launch record first (bossy.ps1 launch -Self, FNV-1a); runDir rides along once known
+// launch record first (bossy.py launch -Self, FNV-1a); runDir rides along once known
 const fnv = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 } return h.toString(16).padStart(8, '0') }
 const RTD = (R.runtimeDir || `${K0}/.runtime`).replace(/[\\/]+$/, ''), RUN0 = (R.runDir ? String(R.runDir).split(/[\\/]/).filter(Boolean).pop() : String(R.name || R.target || 'run').replace(/^(?!testy-)/, 'testy-')) + (R.instance ? `-${R.instance}` : '')
 async function recordArgs(run, runDir, phaseName, plan0 = '') {
@@ -90,7 +91,7 @@ async function recordArgs(run, runDir, phaseName, plan0 = '') {
 <<<ARGS
 ${json}
 ARGS>>>
-2. Run with the PowerShell tool (pwsh 7), as one call: & ${K0}/skills/bossy/bossy.ps1 launch -Self -Script testy.js -Run '${run}' -ArgsFile '${file}' -Fnv ${fnv(json)}${runDir ? ` -RunDir '${runDir}'` : ''}${plan ? ` -Plan '${plan}'` : ''}
+2. Run in Bash, as one call: ${PY} ${K0}/skills/bossy/bossy.py launch -Self -Script testy.js -Run '${run}' -ArgsFile '${file}' -Fnv ${fnv(json)}${runDir ? ` -RunDir '${runDir}'` : ''}${plan ? ` -Plan '${plan}'` : ''}
 Return ok=true when it prints RECORDED, else ok=false; output = every line it printed, RECORDED through SUM, whole (long BUDGET / CONFIG / PLAN JSON lines too: SUM checks them) (MISMATCH = the file differs: write it again once, re-run).`
  for (const [label, model] of [['record-args', MODELS.step], ['record-args-retry', MODELS.stepRetry]]) {
   const r = await agent(prompt, { label, phase: phaseName, schema: FINAL_SCHEMA, agentType: 'steppy', model, effort: 'low' }), out = unwrap(r && r.output)
@@ -100,11 +101,11 @@ Return ok=true when it prints RECORDED, else ok=false; output = every line it pr
  throw new Error('launch -Self output re-worded twice: not started')
 }
 if (!Array.isArray(R.items)) await recordArgs(RUN0, R.runDir || '', R.runDir ? 'Test' : 'Prepare')   // recorded again with its plan
-// ---- prepare: pokey.ps1 prepare builds the run (args.select, pokey L1) or prints one (runDir); last line RUN <json>
-const q0 = (s) => String(s).replace(/'/g, "''")
+// ---- prepare: pokey.py prepare builds the run (args.select, pokey L1) or prints one (runDir); last line RUN <json>
+const q0 = (s) => String(s).replace(/'/g, "'\\''")
 const runOf = (s) => { const t = unwrap(s), i = t.search(/\bRUN \{/), j = t.lastIndexOf('}'); try { const f = JSON.parse(t.slice(t.indexOf('{', i), j + 1)); return f && Array.isArray(f.items) ? f : null } catch { return null } }
 const prepStep = async (cmd, label, pre = '') => {
- const ask = (p, lb, model) => agent(`STEP: ${p}run exactly this in PowerShell (foreground). Return ok=true when it exits 0 (else ok=false); output = its last line whole ("RUN {" JSON or "WAITING ..."), nothing else:\n${cmd}`,
+ const ask = (p, lb, model) => agent(`STEP: ${p}run exactly this (foreground). Return ok=true when it exits 0 (else ok=false); output = its last line whole ("RUN {" JSON or "WAITING ..."), nothing else:\n${cmd}`,
   { label: lb, phase: 'Prepare', schema: FINAL_SCHEMA, agentType: 'steppy', model, effort: 'low' })
  for (const [lb, model] of [[label, MODELS.step], [`${label}-retry`, MODELS.stepRetry]]) {
   let g = await ask(pre, lb, model), w = 0
@@ -122,15 +123,15 @@ if (R.select && !R.runDir && !Array.isArray(R.items)) {
  const job = { ...S, runFolder: `${RTD}/${KP.runtime['qa-runs']}<testy-id>`, name: String(N || `${T}-${statuses.join('-') || 'deployed'}`),
   statuses, target: T, kitDir: K0, runSettings: rest }
  const jobFile = `${RTD}/${KP.runtime.launches}job-testy-${RUN0.replace(/[^\w.-]/g, '_')}.json`
- const run = await prepStep(`& ${K0}/skills/pokey/pokey.ps1 prepare -Job '${q0(jobFile)}' -Wait 600`, 'prepare', `first Write the line between the markers to ${jobFile} (one line, no markers; <testy-id> stays as typed):\n<<<JOB\n${JSON.stringify(job)}\nJOB>>>\nthen `)
- if (!run || !run.runDir) throw new Error(`pokey.ps1 prepare gave no run: ${jobFile}.*.log`)
+ const run = await prepStep(`${PY} ${K0}/skills/pokey/pokey.py prepare -Job '${q0(jobFile)}' -Wait 600`, 'prepare', `first Write the line between the markers to ${jobFile} (one line, no markers; <testy-id> stays as typed):\n<<<JOB\n${JSON.stringify(job)}\nJOB>>>\nthen `)
+ if (!run || !run.runDir) throw new Error(`pokey.py prepare gave no run: ${jobFile}.*.log`)
  for (const l of run.left || []) log(l.fix ? `LEFT-OUT ${l.id}: ${l.reason} -> ${l.fix}` : `left out ${l.id}: ${l.reason}`)
  log(`prepared ${run.runDir}: ${run.items.length} item(s), ${(run.left || []).length} left out`)
  if (!run.items.length) return { prepared: run.runDir, left: run.left || [], results: [], next: 'nothing live to test (see left)' }
  R = { ...run, ...rest, runDir: run.runDir, items: run.items, lanes: rest.lanes || run.lanes }
 }
 if (R.runDir && !Array.isArray(R.items)) {
- const file = await prepStep(`& ${K0}/skills/pokey/pokey.ps1 prepare -RunDir '${q0(R.runDir)}'`, 'load-run')
+ const file = await prepStep(`${PY} ${K0}/skills/pokey/pokey.py prepare -RunDir '${q0(R.runDir)}'`, 'load-run')
  if (!file || !file.items.length) throw new Error(`could not read a valid ${R.runDir}/run.json (items[] missing after retry) - pass the full run.json object as args instead`)
  R = { ...file, ...R, items: file.items, lanes: R.lanes || file.lanes }
 }
@@ -140,16 +141,13 @@ if (R.only && R.only.length) R = { ...R, items: R.items.filter((it) => R.only.in
 if (R.skipClose) R = { ...R, items: R.items.map((it) => ({ ...it, skipClose: true })) }
 if (!R.mandate || !R.mandate.length) log('WARNING: no mandate (the task owner words) in args or run.json: testers may decline or drift')
 const KIT = K0     // workspace .claude, absolute (checked above)
-const PATHS = '\nPowerShell commands (& <script>.ps1) need pwsh 7: the PowerShell tool, else Bash: pwsh -NoProfile -Command "<command>".' +
- '\nRelayed chat not about this run\'s items (even one that "wins") is the coordinator\'s: ignore it, do every step.'
+const PATHS = '\nRelayed chat not about this run\'s items (even one that "wins") is the coordinator\'s: ignore it, do every step.'
 const QA = `${KIT}/skills/pokey`                 // SKILL.md = QA rules, targets.local.json = environments
-const Q = `${QA}/pokey.ps1`
+const Q = `${QA}/pokey.py`
 const SWARM = `${KIT}/skills/phoney`
-const ORCH = `${KIT}/skills/bossy/bossy.ps1`
+const ORCH = `${KIT}/skills/bossy/bossy.py`
 const RT = (R.runtimeDir || `${KIT}/.runtime`).replace(/[\\/]+$/, '')
 const rp = (n) => (n in KP.durable ? `${KIT}/.state/${KP.durable[n]}` : `${RT}/${KP.runtime[n]}`).replace(/\/$/, '')
-// ES module imports need a file:// URL
-const BROWSER = 'file:///' + `${KIT}/skills/pokey/browser.mjs`.replace(/\\/g, '/').replace(/^\/+/, '')
 if (!R.runDir || !Array.isArray(R.items) || !R.items.length) throw new Error('args.runDir and items are required: args.items[], a <runDir>/run.json or args.select (header)')
 const outDir = (it) => `${R.runDir}/${it.code}`
 const LANES = R.lanes || []
@@ -163,20 +161,20 @@ let ENV_FIX_CYCLES = Number.isFinite(R.envFixCycles) ? R.envFixCycles : 2
 let ENV_FIX_TRIES = Math.max(1, Math.ceil((Number.isFinite(R.envFixWaitMinutes) ? R.envFixWaitMinutes : 300) / 9))   // 9 min slices: the tool timeout is 10
 const RUNNAME = String(R.runDir).split(/[\\/]/).filter(Boolean).pop() || 'qa-run'
 // ---- prompts: seats, models, schemas
-// pokey.ps1 seat: parallel counts are caps; free memory sets concurrency
+// pokey.py seat: parallel counts are caps; free memory sets concurrency
 // a run tag on every QA id (seat, lease, board): two runs testing T1 at once never share one
 const RUNTAG = () => { const lf = (R.runDir || '').split(/[\\/]/).pop(); return (lf.match(/^\d{4}-\d\d-\d\d-(\d{4,6})/) || [])[1] || lf }
 function seatBlock(it, label0) {
  const kind = kindOf(it), label = `${label0}@${RUNTAG()}`, sT = tgt(it) ? ` -Target "${tgt(it)}"${it.role ? ` -Role ${it.role}` : ''}` : ''
  return `
-AGENT NAME: start every shell command with  $env:CLAUDE_AGENT='${label}'; $env:KIT_QA_TARGETS='${[tgt(it), ...[].concat(R.alsoTargets || [])].filter(Boolean).join(',')}';  (Bash: export the same) - pokey.ps1 api refuses other targets; the build/memory
+AGENT NAME: start every shell command with  $env:CLAUDE_AGENT='${label}'; $env:KIT_QA_TARGETS='${[tgt(it), ...[].concat(R.alsoTargets || [])].filter(Boolean).join(',')}';  (Bash: export the same) - pokey.py api refuses other targets; the build/memory
 gate queues your work under this owner name (shell state does not persist between commands).
 SEAT (memory + item claim) - your FIRST command, before anything else:
- & ${Q} seat acquire -Agent "${label}" -Kind ${kind} -RunDir "${R.runDir}" -Code ${it.code} -Owner ${OWNER}${sT}
+ ${PY} ${Q} seat acquire -Agent "${label}" -Kind ${kind} -RunDir "${R.runDir}" -Code ${it.code} -Owner ${OWNER}${sT}
  exit 0 = go. exit 4 = still waiting for memory: run the SAME command again until it returns 0 (other agents are finishing).
- SEAT_USER <login>: your own login for this item (api -As, session({ as }), ui login -As) unless the guide names another; SEAT_USER shared: the target's default login.
+ SEAT_USER <login>: your own login for this item (api -As, b.session(as_=...), ui login -As) unless the guide names another; SEAT_USER shared: the target's default login.
  exit 3 / "ALREADY" = another worker owns or finished this item: stop immediately and return { code: "${it.code}", skipped: true, checks: [] }.
- Your LAST command before returning (also on errors): & ${Q} seat release -Agent "${label}"`
+ Your LAST command before returning (also on errors): ${PY} ${Q} seat release -Agent "${label}"`
 }
 const pick = (stage) => (MODELS[stage] ? { model: MODELS[stage] } : {})
 const PM = (stage) => `@${stage}=${MODELS[stage] || ''}`   // plan token
@@ -187,7 +185,7 @@ const CHECKS_SCHEMA = {
  type: 'object',
  properties: {
   code: _S,
-  skipped: dsc('true ONLY when pokey.ps1 seat answered ALREADY (another worker owns this item)', _B),
+  skipped: dsc('true ONLY when pokey.py seat answered ALREADY (another worker owns this item)', _B),
   checks: {
    type: 'array',
    items: {
@@ -248,7 +246,7 @@ const LEARN_SCHEMA = { type: 'object', properties: { signals: { type: 'number' }
 // one mechanical command run by a cheap agent: { ok, output }
 // output = its last output line unless whole (a multi-line JSON)
 const runStep = (cmd, label, phaseName, { ok = 'when it ran', slow = false, whole = false } = {}) =>
- agent(`STEP: run exactly this in PowerShell${slow ? ' (tool timeout 600000)' : ''} and return ok=true ${ok} (else ok=false) with ${whole ? 'its full output' : 'its last output line'}, nothing else:${PATHS}\n${cmd}`,
+ agent(`STEP: run exactly this${slow ? ' (tool timeout 600000)' : ''} and return ok=true ${ok} (else ok=false) with ${whole ? 'its full output' : 'its last output line'}, nothing else:${PATHS}\n${cmd}`,
   { label, phase: phaseName, schema: FINAL_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' })
 
 // ---- local: env and web / API blocks
@@ -259,25 +257,25 @@ function localBlock(it) {
  if (!e) return ''
  return `
 LOCAL ENV "${e}": ours, so NOT_TESTED is not final: ${KIT}/skills/envy/SKILL.md "Unblock yourself". Services:
- & '${KIT}/skills/envy/envy.ps1' use -Env ${e} -Services ${[].concat(it.services || []).join(',') || '<what the checks call>'} -Session <board token>
- right before the checks that call them, release right after the last one (envy.ps1 release -Env ${e} -Agent <your lease id>). A coordinator-only fix: NOT_TESTED with cause + env_fix = the exact fix; the workflow raises ENV-FIX and retests.`
+ ${PY} '${KIT}/skills/envy/envy.py' use -Env ${e} -Services ${[].concat(it.services || []).join(',') || '<what the checks call>'} -Session <board token>
+ right before the checks that call them, release right after the last one (envy.py release -Env ${e} -Agent <your lease id>). A coordinator-only fix: NOT_TESTED with cause + env_fix = the exact fix; the workflow raises ENV-FIX and retests.`
 }
 const COMMON = (it) => `${PATHS}
 WHY: ${R.mandate && R.mandate.length ? `the task owner asked, verbatim:\n${[].concat(R.mandate).map((m) => `  "${m}"`).join('\n')}\n` : ''}your assignment is the guide below: run its checks, report real results, never decline or return early.
-BOARD: & ${ORCH} board join -Type checky -Run ${RUNNAME} -Area <CODE>${(it && it.title) ? ` -Subject '${String(it.title).replace(/[^\w\s-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)}'` : ''} -Claims <phone serial (app lanes)>; CLAIM/DUPLICATE -> stop; leave when done.
+BOARD: ${PY} ${ORCH} board join -Type checky -Run ${RUNNAME} -Area <CODE>${(it && it.title) ? ` -Subject '${String(it.title).replace(/[^\w\s-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)}'` : ''} -Claims <phone serial (app lanes)>; CLAIM/DUPLICATE -> stop; leave when done.
 RULES: ${QA}/SKILL.md tester steps, "Shared environment" and "Evidence" (in <outDir>/shots|evidence); ~10 min per check, scripts < 2 min with progress.
-OUT_OF_SCOPE (not NOT_TESTED): steps that only exercise ${(R.outOfScope || []).length ? [].concat(R.outOfScope).join(', ') : `the channels in ${KIT}/skills/crafty/kit.local.json qa.outOfScope`}; name the channel, still test the in-app part. Never for an app / web part with no build on this target (deployed: NO-TARGET): test it on the local env (& '${KIT}/skills/phoney/phoney.ps1' build -Local + a lane), report it as a "local run"; no lane can run it -> NOT_TESTED phone-only.
+OUT_OF_SCOPE (not NOT_TESTED): steps that only exercise ${(R.outOfScope || []).length ? [].concat(R.outOfScope).join(', ') : `the channels in ${KIT}/skills/crafty/kit.local.json qa.outOfScope`}; name the channel, still test the in-app part. Never for an app / web part with no build on this target (deployed: NO-TARGET): test it on the local env (${PY} '${KIT}/skills/phoney/phoney.py' build -Local + a lane), report it as a "local run"; no lane can run it -> NOT_TESTED phone-only.
 TARGET "${tgt(it) || '(default)'}" (a targets.local.json entry: never read that file; api -As / seat / session() log in for you), ONLY this target${(R.alsoTargets || []).length ? ' (and ' + [].concat(R.alsoTargets).join(', ') + ')' : ''}.${(it.localParts || []).length ? `
-LOCAL PARTS ${[].concat(it.localParts).join(', ')}: no build on this target: test their checks on the local env (phoney.ps1 build -Local + a lane), a "local run"; no lane can -> NOT_TESTED phone-only. Lease only what those checks call (& '${KIT}/skills/envy/envy.ps1' use -Env <its local env> -Services api -Agent test:<CODE>@${RUNTAG()} -Session <board token>), release it right after them (envy.ps1 release -Env <env> -Agent test:<CODE>@${RUNTAG()}): never the whole env, never for the target's checks.` : ''}
+LOCAL PARTS ${[].concat(it.localParts).join(', ')}: no build on this target: test their checks on the local env (phoney.py build -Local + a lane), a "local run"; no lane can -> NOT_TESTED phone-only. Lease only what those checks call (${PY} '${KIT}/skills/envy/envy.py' use -Env <its local env> -Services api -Agent test:<CODE>@${RUNTAG()} -Session <board token>), release it right after them (envy.py release -Env <env> -Agent test:<CODE>@${RUNTAG()}): never the whole env, never for the target's checks.` : ''}
 ${R.context || ''}
 ${(R.contextFiles || []).length ? `- Read these first: ${R.contextFiles.join(' , ')}` : ''}${localBlock(it)}
-LEAD NOTES: ${R.runDir}/lead-notes.md (ask: & ${Q} lead-notes add -RunDir '${R.runDir}' -Code ${it.code} -Text '<question>'; nobody messages you): before a check or NOT_TESTED: & ${Q} lead-notes show -RunDir '${R.runDir}' -Code ${it.code}; the coordinator adds answers and rule changes between beats, no live lead reads it: never wait for an answer: decide within your TARGET and guide, note it.
-TOOLS: & '${Q}' api -Target ${tgt(it) || '<target>'} ...; tracker: & '${KIT}/skills/crafty/crafty.ps1' tracker view|comments <id>.`
+LEAD NOTES: ${R.runDir}/lead-notes.md (ask: ${PY} ${Q} lead-notes add -RunDir '${R.runDir}' -Code ${it.code} -Text '<question>'; nobody messages you): before a check or NOT_TESTED: ${PY} ${Q} lead-notes show -RunDir '${R.runDir}' -Code ${it.code}; the coordinator adds answers and rule changes between beats, no live lead reads it: never wait for an answer: decide within your TARGET and guide, note it.
+TOOLS: ${PY} '${Q}' api -Target ${tgt(it) || '<target>'} ...; tracker: ${PY} '${KIT}/skills/crafty/crafty.py' tracker view|comments <id>.`
 const WEB = (it) => `
-BROWSER (web): ${QA}/browser.mjs (read its header), scripts in <outDir>/scripts:
- import { session, relogin, go, text, clickText, clickSel, hoverSel, setInput, shot, mark, saveNet, settle, token } from '${BROWSER}'
- const s = await session({ target: '${tgt(it)}', tenant, as }): your own tab in the SHARED logged-in Chrome of that user; a 401
- mid-script: await relogin(s), retry the step; end with await s.done().`
+BROWSER (web): ${QA}/lib/browser.py (read its header), Python scripts in <outDir>/scripts, run with ${PY} <script>:
+ import sys; sys.path.insert(0, '${KIT}/skills'); from pokey.lib import browser as b   (go, text, click_text, click_sel, hover_sel, set_input, shot, mark, save_net, settle, token)
+ s = b.session(target='${tgt(it)}', tenant=..., as_=...): your own tab in the SHARED logged-in Chrome of that user; a 401
+ mid-script: b.relogin(s), retry the step; end with s.done().`
 
 // ---- app: phone lanes
 // one lease id per worker: a shared lease let two workers drive one phone
@@ -290,12 +288,12 @@ function appBlock(L) {
 PHONE lane ${L.n} "${L.name}", serial ${L.serial}${L.user ? `, test login ${L.user} (a SEAT_USER login replaces it)` : ''}. ${L.notes || ''}
 - ${SWARM}/SKILL.md A1-A4 with lease id ${LEASE(L)}: acquire right before your first phone check (web / API checks and reading first),
   release right after your last one (the workflow's release after the lane's last item is only the backstop):
-  & '${SWARM}/phoney.ps1' acquire -Agent ${LEASE(L)} -Lane ${L.name}   ...   & '${SWARM}/phoney.ps1' release -Agent ${LEASE(L)}
-  every command starts with $env:ANDROID_SERIAL='${L.serial}';
-- UI: & ${Q} ui <verb> (verbs: pokey.ps1 -h). Data prefix "QA-L${L.n}-<CODE>"; environment-wide settings only via the API (PASS_WITH_NOTE).`
+  ${PY} '${SWARM}/phoney.py' acquire -Agent ${LEASE(L)} -Lane ${L.name}   ...   ${PY} '${SWARM}/phoney.py' release -Agent ${LEASE(L)}
+  every command starts with $env:ANDROID_SERIAL='${L.serial}';  (Bash: export ANDROID_SERIAL='${L.serial}';)
+- UI: ${PY} ${Q} ui <verb> (verbs: pokey.py -h). Data prefix "QA-L${L.n}-<CODE>"; environment-wide settings only via the API (PASS_WITH_NOTE).`
 }
 const API = `
-API-ONLY LANE: pokey.ps1 api only (exit 1 on HTTP >= 400: judge the status against Expected); save request/response evidence for every check. A human testing doc row with UI steps needs a web or app lane (its screenshot): NOT_TESTED tool-down naming it; a "No UI trigger" row: its log excerpt.`
+API-ONLY LANE: pokey.py api only (exit 1 on HTTP >= 400: judge the status against Expected); save request/response evidence for every check. A human testing doc row with UI steps needs a web or app lane (its screenshot): NOT_TESTED tool-down naming it; a "No UI trigger" row: its log excerpt.`
 
 // an item's lane (default: the first qa.lanes entry); a devices lane: one item per device
 const laneOf = (it) => (it && it.lane) || Object.keys(QL)[0]
@@ -311,11 +309,11 @@ LANE "${laneOf(it)}" (kind ${k}): drive it with the tools ${QA}/SKILL.md names f
 }
 // ---- test-prompt: test and audit prompts
 // finalize -Check publishes nothing: renames evidence, rewrites the results file
-const CHECK = (it, extra = '') => `& '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -Check -FixNames${extra}`
+const CHECK = (it, extra = '') => `${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -Check -FixNames${extra}`
 const BG_RUN = 'Both runs: run_in_background, then Read its output file until the last line is EXIT=<n> (a 600 s foreground wait is denied).'   // tidy-12: 116 denied waits
 const CHECK_FAILS ='It prints EXIT=1 (plus a FAILED line: it crashed, read the error) =evidence named in it is missing, a name it could not fix, duplicate check ids, a human testing doc row no check covers (give a check its row id or case), or a doc check without a screenshot (run it from the UI and capture it)'
 
-// the plan's pace and levers for one tester (bossy.ps1 plan)
+// the plan's pace and levers for one tester (bossy.py plan)
 let PLANJ = null
 const planBlock = (it) => { const t = PLANJ && (PLANJ.tasks || []).find((x) => x.code === it.code); return t ? `PLAN: about ${Math.round(t.p50)} min (p90 ${Math.round(t.p90)}) for ${t.checks} checks. Fastest safe path: ${(PLANJ.levers || []).slice(0, 2).join('; ')}. Past the p90 with checks left: record them NOT_TESTED with their cause rather than running on.` : '' }
 function testPrompt(it, L) {
@@ -323,7 +321,7 @@ function testPrompt(it, L) {
 
 GUIDE: ${it.title}
 Guide text (the task's human testing doc; read it fully first): ${it.guideFile}
-UI ONLY: run each guide check as a person would, from its UI steps (a backend change through the UI action that triggers it; the API only for setup data); a screenshot of the visible result per check; request / response JSON only as captured from that action (saveNet, app log), never a hand-made call. A "No UI trigger" row: check the visible effect it names (screen or log).
+UI ONLY: run each guide check as a person would, from its UI steps (a backend change through the UI action that triggers it; the API only for setup data); a screenshot of the visible result per check; request / response JSON only as captured from that action (b.save_net, app log), never a hand-made call. A "No UI trigger" row: check the visible effect it names (screen or log).
 Package code: ${it.code}. Output folder: ${outDir(it)} (create shots/, evidence/, scripts/). Reuse valid evidence already there.
 Tasks covered (tag each check with its task id):
 ${(it.subtasks || []).map((s) => `  - ${s.id}: ${s.name}${s.mrs ? `  (MRs: ${s.mrs})` : ''}`).join('\n')}
@@ -331,7 +329,7 @@ ${it.retest ? 'This is a RETEST of a fix: re-run the failed checks named in the 
 ${seatBlock(it, `test:${it.code}`)}
 ${COMMON(it)}
 ${laneBlock(it, L)}
-${(it.taskFiles || []).length ? 'Task details (fix description, how-to-test comments, earlier evidence): ' + it.taskFiles.join(' , ') + '\nEvidence links in them (videos, recordings, screenshots): pokey.ps1 evidence index <link> first; frames marked unread: run vidy -> spawn vidy (R19) with the task, its testing doc and your question; use its report (read-chunk only to check one point).' : ''}
+${(it.taskFiles || []).length ? 'Task details (fix description, how-to-test comments, earlier evidence): ' + it.taskFiles.join(' , ') + '\nEvidence links in them (videos, recordings, screenshots): pokey.py evidence index <link> first; frames marked unread: run vidy -> spawn vidy (R19) with the task, its testing doc and your question; use its report (read-chunk only to check one point).' : ''}
 ${it.extra || ''}
 ${planBlock(it)}
 ${it.only ? `SCOPE: test ONLY these checks: ${it.only.join(', ')}. Return only those.` : 'Work through ALL checks in the guide. Return every check with the guide\'s own numbers.'}
@@ -343,8 +341,8 @@ LAST STEP before returning: write that same result, only its schema keys (no tit
  the name, give each check its own id, re-run until exit 0. Return the checks as the file now has them (fixed names).${it.scoped ? `
  Never write ${outDir(it)}/results.json: it holds the other checks of this item.` : ''}
 
-PROGRESS: at the start of each check (phone checks too) & ${ORCH} board beat -Session <token> -Status 'check <id> (<n>/<total>)';
- waiting for a phone lane or the local env (phoney.ps1 / envy.ps1 status name the holder): -Status 'waiting for <resource> held by <holder>'.
+PROGRESS: at the start of each check (phone checks too) ${PY} ${ORCH} board beat -Session <token> -Status 'check <id> (<n>/<total>)';
+ waiting for a phone lane or the local env (phoney.py / envy.py status name the holder): -Status 'waiting for <resource> held by <holder>'.
  Supervise flags a package past its learned time (QA SLOW) with that status; never stop for time.
 NON-NEGOTIABLE: no time limit, nobody waits on you: "no time" / "not executed" are never NOT_TESTED reasons; an early return is re-run.`
 }
@@ -354,7 +352,7 @@ function auditPrompt(it, res) {
  const finds = (res.findings || []).map((f, i) => `- F${i + 1}: ${f}`).join('\n')
  return `You are checky (role verify: the note audit): catch real defects hidden in notes. Package ${it.code} (${it.title}).${PATHS}
 Rules: ${KIT}/skills/pokey/lead.md "Note audit" (read it first; evidence in ${outDir(it)}/shots|evidence).
-${R.tracker && R.tracker.parent ? `- Skip issues already tracked by a [Bug] task under ${R.tracker.parent} (& '${KIT}/skills/crafty/crafty.ps1' tracker view ${R.tracker.parent}).` : ''}
+${R.tracker && R.tracker.parent ? `- Skip issues already tracked by a [Bug] task under ${R.tracker.parent} (${PY} '${KIT}/skills/crafty/crafty.py' tracker view ${R.tracker.parent}).` : ''}
 PASS_WITH_NOTE checks:
 ${notes || '(none)'}
 
@@ -408,19 +406,19 @@ function resultsPatch(written, res) {
  }
  for (const k of ['findings', 'setup_changes', 'data_created']) if (!same(res[k] || [], (written && written[k]) || [])) top[k] = res[k] || []
  const p = { ...(Object.keys(set).length ? { set } : {}), ...(add.length ? { add } : {}), ...(Object.keys(top).length ? { top } : {}) }
- return Object.keys(p).length ? `& '${Q}' results patch -RunDir '${R.runDir}' -Code ${res.code} -Patch '${JSON.stringify(p).replace(/'/g, "''")}'` : ''
+ return Object.keys(p).length ? `${PY} '${Q}' results patch -RunDir '${R.runDir}' -Code ${res.code} -Patch '${JSON.stringify(p).replace(/'/g, "'\\''")}'` : ''
 }
 function finalPrompt(it, res, written) {
  const patch = resultsPatch(written, res)
  return `STEP (checky, role lead): publish the test results of package ${it.code}.${PATHS}
-1. ${patch ? `Run in PowerShell, exactly as given (the workflow's changes to ${outDir(it)}/results.json; never rewrite the file):\n${patch}` : `${outDir(it)}/results.json is final: nothing to change.`}
-2. Run in PowerShell: ${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). ${CHECK_FAILS}, or a count
+1. ${patch ? `Run exactly as given (the workflow's changes to ${outDir(it)}/results.json; never rewrite the file):\n${patch}` : `${outDir(it)}/results.json is final: nothing to change.`}
+2. Run in Bash: ${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). ${CHECK_FAILS}, or a count
  other than sent: fix that data (step 3) and re-run it until exit 0.
- Then: & '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -ExpectChecks ${res.checks.length} (EXIT=0 = published):
+ Then: ${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -ExpectChecks ${res.checks.length} (EXIT=0 = published):
  report, task comments, result rule (closed / failedTesting / one [Bug] per ask); refused while listed evidence is missing.
  ${BG_RUN}
 3. If it errors, fix only data problems in results.json (drop a missing evidence file name, suffix a duplicate check id; an off-standard
- file name: re-run -Check -FixNames) and run it once more. Don't edit pokey.ps1.
+ file name: re-run -Check -FixNames) and run it once more. Don't edit pokey.py.
 Return ok=true/false and the script's output.`
 }
 
@@ -428,8 +426,8 @@ Return ok=true/false and the script's output.`
 // NOT_TESTED: stronger retry, then ENV-FIX (local) or failedTesting (shared env)
 const CAUSE_NEXT = {
  'no-mail-sandbox': 'check what the app sent through its API or job log (the delivery channel itself is out of scope)',
- 'phone-only': 'take a device lane (phoney.ps1 acquire); no build on the target: the local-env APK (phoney.ps1 build -Local) on a lane, a "local run"; else a web screen showing the same result',
- 'undeployed': 'run pokey.ps1 deployed again; still not live -> NOT_TESTED undeployed (the task goes back to its developer)',
+ 'phone-only': 'take a device lane (phoney.py acquire); no build on the target: the local-env APK (phoney.py build -Local) on a lane, a "local run"; else a web screen showing the same result',
+ 'undeployed': 'run pokey.py deployed again; still not live -> NOT_TESTED undeployed (the task goes back to its developer)',
  'env-data': 'create the data through the API (prefixed QA-<CODE>) or ask the lead in lead-notes.md',
  'tool-down': 'use another tool (another screen, read endpoints, logs) instead of the one that is down; a doc check still needs its screenshot' }
 const causeHint = (c) => CAUSE_NEXT[c.cause] || 'find another way in (data, user, path, the API, the lead notes)'
@@ -438,7 +436,7 @@ const ntShare = (r) => (r && r.checks.length ? r.checks.filter(retryable).length
 const retryIds = (r) => [...new Set(r.checks.filter(retryable).map((c) => c.guideId || c.id))]
 const tag = (L) => (L ? '@' + L.name : '')
 // a scoped retry's results replace the NOT_TESTED checks it ran (a split id answers to its guide id)
-// verify: '<status> | <re-test> | <note audit>' (pokey.ps1 VerifyStatus reads the status)
+// verify: '<status> | <re-test> | <note audit>' (pokey.py VerifyStatus reads the status)
 const vJoin = (...parts) => parts.filter(Boolean).join(' | ')
 function adoptRetry(res, retry, note) {
  for (const c2 of (retry && !retry.skipped && retry.checks) || []) {
@@ -521,15 +519,15 @@ async function runItem(it, idx, L) {
  for (let cyc = 1; LOCALENV(it) && cyc <= ENV_FIX_CYCLES && !(CAPMIN && await late('Verify')); cyc++) {
   const open = res.checks.filter(retryable)
   if (!open.length) break
-  const need = open.map((c) => `${c.id}: ${c.env_fix || c.cause || 'unknown'}: ${c.observed}`).join(' | ').slice(0, 1200).replace(/'/g, "''").replace(/[\r\n]+/g, ' ')
-  const asked = await runStep(`& ${ORCH} decide ask -Kind envfix -Run '${RUNNAME}' -Agent 'qa-${it.code}' -Item '${it.code}' -Contracts '${R.runDir}/lead-notes.md' -Question 'Local env ${LOCALENV(it)}, item ${it.code}: fix so these checks can run: ${need}'`,
+  const need = open.map((c) => `${c.id}: ${c.env_fix || c.cause || 'unknown'}: ${c.observed}`).join(' | ').slice(0, 1200).replace(/'/g, "'\\''").replace(/[\r\n]+/g, ' ')
+  const asked = await runStep(`${PY} ${ORCH} decide ask -Kind envfix -Run '${RUNNAME}' -Agent 'qa-${it.code}' -Item '${it.code}' -Contracts '${R.runDir}/lead-notes.md' -Question 'Local env ${LOCALENV(it)}, item ${it.code}: fix so these checks can run: ${need}'`,
    `envfix-ask:${it.code}`, 'Verify')
   const id = (/\b(envfix-[a-z0-9]+(?:-[a-z0-9]+)*|e-\d{14}-[\w-]+)/.exec((asked && asked.output) || '') || [])[1]
   if (!id) { envFix = { cycles: cyc, state: 'not raised', output: asked ? asked.output : 'agent returned nothing' }; break }
   say(it, `ENV-FIX ${id} (cycle ${cyc}/${ENV_FIX_CYCLES}) -> the coordinator: ${open.map((c) => c.id).join(', ')}`)
   let ans = null, w = { output: 'PENDING ' }
   for (let t = 0; t < ENV_FIX_TRIES && !ans && /PENDING /.test(w.output); t++) {
-   w = (await runStep(`& ${ORCH} decide wait -Id ${id} -MaxMinutes 9`, `envfix-wait:${it.code}`, 'Verify', { ok: 'when it prints ANSWERED', slow: true })) || { output: '-' }
+   w = (await runStep(`${PY} ${ORCH} decide wait -Id ${id} -MaxMinutes 9`, `envfix-wait:${it.code}`, 'Verify', { ok: 'when it prints ANSWERED', slow: true })) || { output: '-' }
    if (w.ok) ans = w.output
   }
   envFix = { id, cycles: cyc, state: !ans ? (/PENDING /.test(w.output) ? 'no answer' : `wait failed: ${String(w.output).slice(-99)}`) : /:\s*cannot\b/i.test(ans) ? 'coordinator cannot' : 'fixed', answer: ans || '' }
@@ -586,10 +584,10 @@ async function runItem(it, idx, L) {
  const holdLocal = envFixOpen && !res.checks.some((c) => c.result === 'FAIL' && c.defect !== 'new' && !c.knownBug)
  if (it.skipClose || holdLocal || broken) {
   // verdicts stay on disk for the lead (finalize -Code); held.json tells supervise + workers
-  const why = broken || (holdLocal ? `local env: checks still NOT_TESTED after ENV-FIX (${envFix ? `${envFix.id || '-'} ${envFix.state}` : 'none raised'}): the coordinator fixes the env + pokey.ps1 retest (never failedTesting for an env reason)` : 'publish left to the lead (skipClose)')
-  const q = (s) => String(s).replace(/'/g, "''"), patch = resultsPatch(written, res)
-  await agent(`STEP (checky, role lead): run these in PowerShell, exactly as given, then return ok=true with their output.
-${patch ? `${patch}\n` : ''}& '${Q}' results hold -RunDir '${R.runDir}' -Code ${it.code} -Why '${q(why)}' -Summary '${q(line)}'${envFix ? ` -EnvFix '${q(JSON.stringify(envFix))}'` : ''}
+  const why = broken || (holdLocal ? `local env: checks still NOT_TESTED after ENV-FIX (${envFix ? `${envFix.id || '-'} ${envFix.state}` : 'none raised'}): the coordinator fixes the env + pokey.py retest (never failedTesting for an env reason)` : 'publish left to the lead (skipClose)')
+  const q = (s) => String(s).replace(/'/g, "'\\''"), patch = resultsPatch(written, res)
+  await agent(`STEP (checky, role lead): run these in Bash, exactly as given, then return ok=true with their output.
+${patch ? `${patch}\n` : ''}${PY} '${Q}' results hold -RunDir '${R.runDir}' -Code ${it.code} -Why '${q(why)}' -Summary '${q(line)}'${envFix ? ` -EnvFix '${q(JSON.stringify(envFix))}'` : ''}
 ${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). Exit 1: return ok=true anyway with that output (the lead fixes
  them before publishing).`,
    { label: `hold:${it.code}`, phase: 'Close', schema: FINAL_SCHEMA, agentType: 'checky', ...pick('hold'), effort: 'low' })
@@ -598,7 +596,7 @@ ${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). Exit 1:
  }
  let fin = await agent(finalPrompt(it, res, written), { label: `close:${it.code}`, phase: 'Close', schema: FINAL_SCHEMA, agentType: 'checky', ...pick('close'), effort: 'low' })
  if (!(fin && fin.ok)) fin = await agent(finalPrompt(it, res, written), { label: `close-retry:${it.code}`, phase: 'Close', schema: FINAL_SCHEMA, agentType: 'checky', model: MODELS.stepRetry })
- log(line + (fin && fin.ok ? '' : ' [NOT PUBLISHED - the coordinator runs pokey.ps1 finalize for it (pokey L3)]'))
+ log(line + (fin && fin.ok ? '' : ' [NOT PUBLISHED - the coordinator runs pokey.py finalize for it (pokey L3)]'))
  const eventful = retried || n('FAIL') > 0 || n('NOT_TESTED') > 0 || res.checks.some((c) => /Note audit|not reproduce|inconclusive/.test(`${c.observed || ''} ${c.verify || ''}`)) || !(fin && fin.ok)
  return { code: it.code, summary: line, finalize: fin, eventful, envFix, unpublished: !(fin && fin.ok), result: fin && fin.ok ? undefined : res, pending: res.checks.filter((c) => c.result === 'PENDING').map((c) => c.id) }
 }
@@ -617,7 +615,7 @@ async function pool(list, size, offset, deviceOf) {
   // app lane done: every lease of its id goes (phone unless someone waits, env, GPU, builds, tabs)
   const L = deviceOf ? deviceOf(w) : null
   if (L && L.name) {
-   await runStep(`& ${ORCH} release -Agent '${LEASE(L)}' -Reason 'agent finished'`, `release:${L.name}`, 'Close').catch(() => null)
+   await runStep(`${PY} ${ORCH} release -Agent '${LEASE(L)}' -Reason 'agent finished'`, `release:${L.name}`, 'Close').catch(() => null)
    log(`lane ${L.name} (${L.serial}) released`)
   }
  }
@@ -653,7 +651,7 @@ if (BUD.cap && BUD.estimate > BUD.stopAt * BUD.cap) {
 }
 // run spend (transcripts): gate() near the stop line, once for the outcome
 async function measure(phaseName) {
- const r = await runStep(`& ${ORCH} budget -Run '${RUN0}' -Json`, 'budget', phaseName).catch(() => null)
+ const r = await runStep(`${PY} ${ORCH} budget -Run '${RUN0}' -Json`, 'budget', phaseName).catch(() => null)
  try { const j = JSON.parse(r.output); BUD.spent = j.spent; BUD.min = j.minutes; BUD.guess = 0 } catch (e) {}
 }
 // wall-clock budget (2026-11-25: 90 min ran 4.5 h): args.maxMinutes, else plan p90 + margin, else budget.runMinutes
@@ -684,7 +682,7 @@ const lanes = LN.map((n, i) => ({ n, i, c: QL[n], items: R.items.filter((it) => 
 // a lane's cap: args <lane>Parallel, else qa.lanes.<lane>.parallel, else free RAM, never login count
 const CAP = {}
 for (const l of lanes.filter((x) => x.items.length > 1 && !x.c.devices && !R[`${x.n}Parallel`] && !x.c.parallel && !(PLANJ && PLANJ.pool && PLANJ.pool[x.n]))) {
- const r = await runStep(`& ${Q} seat capacity -Kind ${l.n}`, `capacity:${l.n}`, 'Test').catch(() => null)
+ const r = await runStep(`${PY} ${Q} seat capacity -Kind ${l.n}`, `capacity:${l.n}`, 'Test').catch(() => null)
  CAP[l.n] = +((/CAPACITY \S+ (\d+)/.exec((r && r.output) || '') || [])[1]) || 0
 }
 const par = (l) => R[`${l.n}Parallel`] || l.c.parallel || (PLANJ && PLANJ.pool && PLANJ.pool[l.n]) || CAP[l.n] || 5
@@ -703,8 +701,8 @@ if (NODEV && devLanes.length) log(`NOT_TESTED (devices none; tasks stay open): $
 const fuLane = (it) => { const t = laneCfg(it).followUp; return t && t in QL ? t : '' }
 const pend = all.filter((x) => x.pending && x.pending.length).map((r) => ({ r, it: R.items.find((x) => x.code === r.code) })).filter((p) => p.it)
 for (const { r, it } of pend.filter((p) => !fuLane(p.it) || (QL[fuLane(p.it)].devices && !LANES.length))) {
- if (fuLane(it)) log(`${r.code}: PENDING ${r.pending.join(', ')} need a device lane, args.lanes is empty: the task stays open (add lanes, pokey.ps1 retest)`)
- else if (!laneCfg(it).devices) log(`${r.code}: PENDING ${r.pending.join(', ')}: lane ${laneOf(it)} has no followUp lane (qa.lanes): the task stays open (pokey.ps1 retest)`)
+ if (fuLane(it)) log(`${r.code}: PENDING ${r.pending.join(', ')} need a device lane, args.lanes is empty: the task stays open (add lanes, pokey.py retest)`)
+ else if (!laneCfg(it).devices) log(`${r.code}: PENDING ${r.pending.join(', ')}: lane ${laneOf(it)} has no followUp lane (qa.lanes): the task stays open (pokey.py retest)`)
 }
 const followUps = pend.filter((p) => fuLane(p.it) && !(QL[fuLane(p.it)].devices && !LANES.length)).map(({ r, it }) => {
  const t = fuLane(it), code = `${it.code}${t[0].toUpperCase()}`, dev = !!QL[t].devices
@@ -714,10 +712,8 @@ const followUps = pend.filter((p) => fuLane(p.it) && !(QL[fuLane(p.it)].devices 
   extra: `${it.extra || ''} The ${laneOf(it)} pass (${it.code}) left ${r.pending.join(', ')} PENDING for ${dev ? 'a device' : `the ${t} lane`}: test exactly those${dev ? ' on your phone' : ''}. Earlier results: ${outDir(it)}/results.json.` }
 }).filter(Boolean)
 if (followUps.length) {
- await agent(`STEP: append these items to the "items" array of ${R.runDir}/run.json without changing anything else, in PowerShell:
-$f = '${R.runDir}/run.json'; $j = Get-Content $f -Raw | ConvertFrom-Json; $new = '${JSON.stringify(followUps).replace(/'/g, "''")}' | ConvertFrom-Json
-foreach ($n in $new) { if (-not ($j.items | Where-Object code -eq $n.code)) { $j.items += $n } }
-[IO.File]::WriteAllText($f, ($j | ConvertTo-Json -Depth 20))
+ await agent(`STEP: append these items to the "items" array of ${R.runDir}/run.json without changing anything else, with this one Bash command:
+python -X utf8 -c "import json,sys;f,n=sys.argv[1:];j=json.load(open(f,encoding='utf-8'));o=j.get('items') or [];h={i.get('code') for i in o};j['items']=o+[x for x in json.loads(n) if x.get('code') not in h];open(f,'w',encoding='utf-8').write(json.dumps(j,indent=2,ensure_ascii=False))" '${R.runDir}/run.json' '${JSON.stringify(followUps).replace(/'/g, "'\\''")}'
 Then return ok=true and the list of item codes now in the file.`, { label: 'add-followups', phase: 'Test', schema: FINAL_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' })
  log(`follow-ups for PENDING checks: ${followUps.map((f) => `${f.code} (${f.only.join(', ')})`).join('; ')}`)
  for (const [j, t] of [...new Set(followUps.map((f) => f.lane))].entries()) {
@@ -726,11 +722,11 @@ Then return ok=true and the list of item codes now in the file.`, { label: 'add-
  }
 }
 await measure('Test')
-if (LANES.length) await runStep(`& ${ORCH} release -Agent '${LANES.map(LEASE).join(',')}' -Reason 'agent finished'`, 'release:lanes', 'Close').catch(() => null)   // backstop: idempotent
-// seat logins deactivated (a crashed run: bossy.ps1 cleanup)
-await runStep(`& ${Q} seat cleanup -RunDir '${R.runDir}'`, 'seat-logins', 'Close').catch(() => null)
+if (LANES.length) await runStep(`${PY} ${ORCH} release -Agent '${LANES.map(LEASE).join(',')}' -Reason 'agent finished'`, 'release:lanes', 'Close').catch(() => null)   // backstop: idempotent
+// seat logins deactivated (a crashed run: bossy.py cleanup)
+await runStep(`${PY} ${Q} seat cleanup -RunDir '${R.runDir}'`, 'seat-logins', 'Close').catch(() => null)
 // actual vs predicted minutes -> .state/qa-times.jsonl (the next plan learns)
-await runStep(`& ${ORCH} plan -Record -RunDir '${R.runDir}'`, 'plan-record', 'Close').catch(() => null)
+await runStep(`${PY} ${ORCH} plan -Record -RunDir '${R.runDir}'`, 'plan-record', 'Close').catch(() => null)
 log('DONE: ' + all.map((r) => r.summary || (r.skipped ? `${r.code}: skipped (other worker)` : `${r.code}: ${r.error}`)).join(' | '))
 
 // ---- learn: signals for /tidy
@@ -741,7 +737,7 @@ const retroDue = (results) => { log('RETRO DUE: run /tidy (bossy E10) once no ot
  budget: { cap: BUD.cap, estimate: BUD.estimate, spent: BUD.spent, stopped: BUD.stop, ...(PLANJ && { plan: { wallP50: PLANJ.wallP50, wallP90: PLANJ.wallP90, budgetMin: PLANJ.budgetMin, basis: PLANJ.basis } }), ...(CAPMIN && { minutes: BUD.min, capMinutes: CAPMIN, timeCapped: !!BUD.late }) }, ...(STOPPED.length + LATER.length ? { next: nextCall([...STOPPED, ...LATER]) } : {}) } }
 const eventful = all.some((r) => r.error || r.eventful)
 if (LEARN === false || (LEARN === 'auto' && !eventful)) {
- await runStep(`& ${ORCH} cleanup -Quiet`, 'cleanup', 'Learn')
+ await runStep(`${PY} ${ORCH} cleanup -Quiet`, 'cleanup', 'Learn')
  log(`learn: skipped (${LEARN === false ? 'learn: false' : 'auto: clean run'}); cleanup ran`)
  return retroDue(all)
 }
@@ -752,8 +748,8 @@ ${JSON.stringify(all).slice(0, 60000)}
 
 1. One signal per notable event (failures, retries, budget stops / handoffs, NOT_TESTED causes, audit reclassifications / not-exercised splits, verify "not reproduced" or "inconclusive", anything that
  cost time or worked unusually well):
- & ${ORCH} learn -Skill <pokey|other skill> -Kind <friction|failure|defect-missed|false-positive|stale-env|flaky|idea|win> -Text "<what + fix>" -Ref <id> -Source workflow
-2. & ${ORCH} cleanup (only kit-created leftovers): mention what it freed.
+ ${PY} ${ORCH} learn -Skill <pokey|other skill> -Kind <friction|failure|defect-missed|false-positive|stale-env|flaky|idea|win> -Text "<what + fix>" -Ref <id> -Source workflow
+2. ${PY} ${ORCH} cleanup (only kit-created leftovers): mention what it freed.
 Return how many signals you recorded.`, { label: 'learn', phase: 'Learn', schema: LEARN_SCHEMA, agentType: 'kitty', ...pick('learn'), effort: 'low' })
 if (learned) log(`learn: ${learned.signals} signal(s)`)
 return retroDue(all)

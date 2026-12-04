@@ -1,0 +1,595 @@
+"""Maven reactor walk, container-engine check and Java incremental compile (port of crafty/lib/container_tests.py).
+Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_inc_*) and crafty check steps.
+Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
+state: {main_skip, java_inc}} (Invoke-Check's $st, $Tests, $AllTests, $Show, $Force, script vars).
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN).
+Sections: L15 poms · L157 reactor · L217 engine · L319 java incremental
+"""
+import contextlib, datetime as dt, fnmatch, hashlib, importlib, os, re
+import os.path as osp
+import xml.etree.ElementTree as ET
+
+from _kit.proc import run_exe, which
+
+
+# ---- poms: reactor walk shared with envy lane builds
+def _local(tag):
+    return tag.rsplit('}', 1)[-1]
+
+
+def _kid(el, name):
+    if el is None:
+        return None
+    return next((c for c in el if _local(c.tag) == name), None)
+
+
+def _kids(el, outer, name):
+    o = _kid(el, outer)
+    return [] if o is None else [c for c in o if _local(c.tag) == name]
+
+
+def _txt(el, name):
+    c = _kid(el, name)
+    return (c.text or '').strip() if c is not None and c.text else ''
+
+
+def pom_info(pom):
+    """Get-KitPomInfo: {dir, key, g, a, v, pk, deps ['<groupId>|<artifactId>'], mods}; None when unreadable."""
+    try:
+        x = ET.parse(pom).getroot()
+    except (OSError, ET.ParseError):
+        return None
+    if _local(x.tag) != 'project':
+        return None
+    par = _kid(x, 'parent')
+    deps = [f"{_txt(d, 'groupId')}|{_txt(d, 'artifactId')}" for d in _kids(x, 'dependencies', 'dependency')]
+    mods = [(m.text or '').strip() for m in _kids(x, 'modules', 'module') if (m.text or '').strip()]
+    return {'dir': osp.dirname(pom), 'key': _txt(x, 'artifactId'), 'g': _txt(x, 'groupId') or _txt(par, 'groupId'),
+            'a': _txt(x, 'artifactId'), 'v': _txt(x, 'version') or _txt(par, 'version'), 'pk': _txt(x, 'packaging'), 'deps': deps, 'mods': mods}
+
+
+def _read(f):
+    try:
+        with open(f, encoding='utf-8', errors='replace') as h:
+            return h.read()
+    except OSError:
+        return ''
+
+
+def _up(d):
+    p = osp.dirname(d)
+    return '' if p == d else p
+
+
+def reactor_poms(d):
+    """Get-KitReactorPoms: the topmost aggregator above module folder d (up to the git root) -> {root, all: artifactId -> pom info}."""
+    root, cur, al = None, _up(d), {}
+    for _ in range(12):
+        if not cur:
+            break
+        pf = osp.join(cur, 'pom.xml')
+        if osp.exists(pf) and '<modules>' in _read(pf):
+            root = cur
+        if osp.exists(osp.join(cur, '.git')):
+            break
+        cur = _up(cur)
+    q = [root] if root else []
+    while q and len(al) < 400:
+        p = pom_info(osp.join(q.pop(0), 'pom.xml'))
+        if not p or al.get(p['key']):
+            continue
+        al[p['key']] = p
+        for m in p['mods']:
+            md = osp.join(p['dir'], m)
+            if osp.exists(osp.join(md, 'pom.xml')):
+                q.append(md)
+    return {'root': root, 'all': al}
+
+
+def reactor_needs(mine, al):
+    """Get-KitReactorNeeds: the modules of al that mine depends on (transitively) -> artifactId -> pom info."""
+    need, todo = {}, list((mine or {}).get('deps') or [])
+    while todo:
+        dg, _, k = todo.pop(0).partition('|')
+        # an outside library sharing a module's artifactId (core, api) has another literal groupId: not a reactor module
+        if need.get(k) or not al.get(k) or (dg and not dg.startswith('$') and dg != al[k]['g']):
+            continue
+        need[k] = al[k]
+        todo.extend(al[k]['deps'])
+    return need
+
+
+def reactor_between(need, mods):
+    """Get-KitReactorBetween: keys of need in mods (same folder) or depending, within need, on one."""
+    keep = {}
+
+    def visit(k):
+        if k in keep:
+            return keep[k]
+        keep[k] = False
+        v = bool(mods.get(k)) and mods[k]['dir'] == need[k]['dir']
+        for dk in [x.partition('|')[2] for x in need[k]['deps']]:
+            if need.get(dk) and visit(dk):
+                v = True
+        keep[k] = bool(v)
+        return keep[k]
+    return [k for k in list(need) if visit(k)]
+
+
+def _mtime(f):
+    with contextlib.suppress(OSError):
+        return os.stat(f).st_mtime
+    return None
+
+
+def reactor_stale(need, wt=''):
+    """Get-KitReactorStale: need modules with no local-repo artefact or a pom / src/main file newer than it; wt: its last commit time."""
+    repo = os.environ.get('MAVEN_REPO_LOCAL') or osp.join(osp.expanduser('~'), '.m2', 'repository')
+    stale = {}
+    for p in need.values():
+        if not p['v'] or '$' in p['v']:
+            continue   # a ${revision} version: its artefact path is unknown here
+        art = osp.join(repo, f"{p['g'].replace('.', '/')}/{p['a']}/{p['v']}/{p['a']}-{p['v']}.{'pom' if p['pk'] == 'pom' else 'jar'}")
+        jar = _mtime(art)
+        if wt:
+            ct = run_exe('git', ['-C', wt, 'log', '-1', '--format=%ct', '--', p['dir']]).out.strip()
+            src = float(ct) if ct.isdigit() else None
+        else:
+            ts = [_mtime(osp.join(p['dir'], 'pom.xml'))]
+            for r, _, fs in os.walk(osp.join(p['dir'], 'src', 'main')):
+                ts += [_mtime(osp.join(r, f)) for f in fs]
+            ts = [t for t in ts if t is not None]
+            src = max(ts) if ts else None
+        if jar is None or (src and src > jar):
+            stale[p['key']] = p
+    return stale
+
+
+TOOL_RX = re.compile(r'((?:^|&&|\|\||;|\||\()\s*(?:call\s+)?(?:cmd(?:\.exe)?\s+/[cs]\s+)?(?:"[^"]*[\\/]|"|[^\s"&|;()]*[\\/])?)'
+                     r'(mvnw|mvnd|mvn|gradlew|gradle)(\.cmd|\.bat)?"?(?=[\s)]|$)')
+
+
+def add_tool_flags(cmd, flags):
+    """Add-ToolFlags: flags after every mvn / mvnw / mvnd / gradle(w) that starts a command step."""
+    return TOOL_RX.sub(lambda m: f'{m.group(0)} {flags}', cmd)
+
+
+# ---- reactor: a Maven test step's cmd + '-f <aggregator> -pl :<module> -am' over the stale reactor deps and those between
+def _stamps(fn):
+    """lib/check_stamps.py helpers (crafty.lib.check_stamps), None until ported."""
+    with contextlib.suppress(ImportError, AttributeError):
+        return getattr(importlib.import_module('crafty.lib.check_stamps'), fn)
+    return None
+
+
+def add_reactor_test_flags(cmd, ck):
+    """Add-KitReactorTestFlags: the step's command, built in one reactor with its stale deps (never installed)."""
+    stt = ck.setdefault('state', {})
+    stt['main_skip'] = stt['java_inc'] = None   # armed per step: a non-Maven step records nothing
+    d = ck['dir']
+    me = osp.join(d, 'pom.xml')
+    if ck.get('show') or not re.search(r'\b(mvn|mvnw|mvnd)\b', cmd) or not osp.exists(me):
+        return cmd
+
+    def inc():
+        f = _stamps('java_inc_check')
+        return f(d, cmd, force=bool(ck.get('force')), ck=ck) if f else cmd
+
+    def plain():
+        f = _stamps('main_skip')
+        ms = f(d, cmd, force=bool(ck.get('force')), ck=ck) if f else None
+        if ms:
+            print(f'[check] main sources unchanged since target/classes was compiled: {ms} (no recompile; -Force compiles)')
+            return add_tool_flags(cmd, ms)
+        return inc()
+    rp = reactor_poms(d)
+    root = rp['root']
+    mine = pom_info(me) if root else None
+    if not mine:
+        return plain()
+    need = reactor_needs(mine, rp['all'])
+    stale = reactor_stale(need)
+    if not stale:
+        return plain()
+    with contextlib.suppress(OSError):
+        os.remove(osp.join(d, 'target', 'kit-main.key'))   # this run compiles main: check-stamps main skip
+    stale_rel = ', '.join(sorted(osp.relpath(p['dir'], root).replace('\\', '/') for p in stale.values()))
+    if re.search(r'(^|\s)(-pl|--projects|-f|--file)(\s|=|$)', cmd):
+        print(f'[check] reactor module(s) newer than their local-repo artefact: {stale_rel}; the test command has its own -pl / -f, '
+              'so the tests see the stale local-repo jars: add them to its -pl with -am')
+        return cmd
+    out = osp.join(root, 'target')
+    os.makedirs(out, exist_ok=True)
+    f = osp.join(out, f"crafty-reactor-{mine['a']}.xml")
+    use = sorted({osp.relpath(x, out).replace('\\', '/') for x in [need[k]['dir'] for k in reactor_between(need, stale)] + [mine['dir']]})
+    with open(f, 'w', encoding='utf-8', newline='\r\n' if os.name == 'nt' else '\n') as h:
+        h.write('<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>crafty</groupId>'
+                f"<artifactId>reactor-{mine['a']}</artifactId><version>0</version><packaging>pom</packaging><modules>"
+                + ''.join(f'<module>{u}</module>' for u in use) + '</modules></project>\n')
+    nf = '' if re.search(r'-D(it\.)?test=\S', cmd) else '; no test filter: their own suites run too'
+    print(f'[check] reactor module(s) newer than their local-repo artefact: {stale_rel}: built in one reactor with the tests, never installed{nf}')
+    ic = inc()
+    if stt.get('java_inc'):
+        stt['java_inc']['reactor'] = True   # its exit code alone says this module compiled
+    return add_tool_flags(ic, f'-f "{f}" -pl :{mine["a"]} -am -Dsurefire.failIfNoSpecifiedTests=false -Dit.failIfNoSpecifiedTests=false')
+
+
+# ---- engine: a container engine answers before Testcontainers tests (a configured runtime is leased)
+def jvm_test_prep(ck):
+    """Invoke-KitJvmTestPrep."""
+    return test_docker_for_container_tests(ck)
+
+
+def exit_container_local(only_container, ck):
+    """Exit-KitContainerLocal: tests.containerWhen {"<repo>/<module>" glob: [path globs]}: no persistence change -> NOT RUN (exit 0)."""
+    from _kit.config import setting
+    from crafty.lib.scope import glob_rx
+    cw = setting('tests.containerWhen', None)
+    if ck.get('force') or ck.get('show') or not cw:
+        return
+    repo = ck['repo']() if callable(ck.get('repo')) else (ck.get('repo') or {})
+    top = repo.get('top')
+    if not top:
+        return
+    name = (repo.get('conf') or {}).get('name') or osp.basename(str(top))
+    key = f"{name}/{osp.relpath(ck['dir'], top).replace(chr(92), '/')}".rstrip('/.')
+    globs = []
+    for k, v in (cw.items() if isinstance(cw, dict) else []):
+        if re.search(glob_rx(k), key, re.I):
+            globs += v if isinstance(v, list) else [v]
+    if not globs:
+        return
+    rxs = [re.compile(glob_rx(g), re.I) for g in globs]
+    changed = ck['changed']() if callable(ck.get('changed')) else (ck.get('changed') or [])
+    hit = [r for r in (osp.relpath(f, top).replace('\\', '/') for f in changed) if any(x.search(r) for x in rxs)]
+    if hit:
+        print(f'[check] container tests run here: the diff touches persistence ({hit[0]})')
+        return
+    if not only_container:
+        print(f"[check] container tests named with unit tests: no persistence change (tests.containerWhen '{key}'): name the unit tests alone, CI runs the rest")
+        return
+    print(f"[check] NOT RUN: container / integration tests left to CI: the diff touches no persistence path (tests.containerWhen '{key}'). "
+          'Not a pass: a brief, decision or failing test that names them -> -Force runs them here (the engine is leased and started)')
+    raise SystemExit(0)
+
+
+def _src_named(roots, n):
+    exts = ('.java', '.kt', '.py', '.ts', '.js', '.go', '.cs')
+    for r in roots:
+        for dp, _, fs in os.walk(r):
+            for f in fs:
+                if any(fnmatch.fnmatch(f, p) for e in exts for p in (f'{n}{e}', f'{n}.*{e}')):
+                    return osp.join(dp, f)
+    return None
+
+
+def test_docker_for_container_tests(ck):
+    """Test-DockerForContainerTests: 0 = no container test or an engine answers; 4 = none answers."""
+    from _kit.config import setting
+    d = ck['dir']
+    names = [re.split(r'\.', t.split('#')[0])[-1] for t in re.split(r'[,\s]+', ck.get('tests') or '') if t]
+    need = any(re.search(r'(Container|IT)(Test)?$', n) for n in names)
+    if not need:
+        bfs = [osp.join(d, f) for f in ('pom.xml', 'build.gradle', 'build.gradle.kts', 'package.json', 'pyproject.toml', 'requirements.txt', 'go.mod')]
+        with contextlib.suppress(OSError):
+            bfs += sorted(osp.join(d, f) for f in os.listdir(d) if f.lower().endswith('.csproj') and osp.isfile(osp.join(d, f)))
+        bf = next((f for f in bfs if osp.exists(f)), None)
+        if bf and 'testcontainers' in _read(bf).lower():
+            if ck.get('all_tests') and not names:
+                need = True
+            else:
+                roots = [osp.join(d, r) for r in ('src/test', 'src/integrationTest', 'test', 'tests', '__tests__') if osp.exists(osp.join(d, r))]
+                for n in names:
+                    src = _src_named(roots, n)
+                    if src and re.search(r'(?i)@Testcontainers|@Container\b|testcontainers|extends\s+\w*Container\w*Test\b', _read(src)):
+                        need = True
+                        break
+    if not need:
+        return 0
+    exit_container_local(bool(names) and not any(not re.search(r'(Container|IT)(Test)?$', n) for n in names), ck)   # -AllTests: the unit tests run
+    why = 'neither docker nor podman is on PATH'
+    use_rt = None
+    with contextlib.suppress(ImportError, AttributeError):
+        use_rt = importlib.import_module('crafty.lib.runtimes').use_runtime
+    for x in ('docker', 'podman'):
+        if use_rt and setting(f'runtimes.{x}.isUp', ''):   # a configured runtime: leased (started when down)
+            try:
+                u = str(use_rt(x, os.environ.get('CLAUDE_AGENT') or 'main'))
+            except Exception as ex:   # noqa: BLE001 (the ps1 catch prints the error text)
+                u = str(ex)
+            if re.search(r': (running|started)', u):
+                print(f'[check] container tests: {u} (release when done: crafty.py runtime release -Name {x})')
+                return 0
+            why = u
+            continue
+        if not which(x):
+            continue
+        r = run_exe(x, ['info'], 5)
+        if not r.code:
+            print(f'[check] container tests: {x} is running')
+            return 0
+        why = f"{x} info failed: {next((ln for ln in (r.err or '').split(chr(10)) if ln.strip()), '')}"
+    print(f'[check] container tests need a container engine, and none answers ({why}).')
+    print("[check] Start it: crafty.py runtime use -Name <docker|podman> (a kit.local.json runtimes entry: leases and starts it; an owner click it "
+          "waits on is a hold, never left to CI), else Docker Desktop (docker desktop start) / podman machine start / colima start; re-run once "
+          "'<engine> info' answers. A test failing on a down engine is no code failure.")
+    return 4
+
+
+# ---- java incremental: the changed-sources compile shared by envy lane builds and check steps (check_stamps)
+def java_inc_opts(s):
+    """Get-JavaIncOpts: repos[].javaIncremental (true or an object) -> {fullEvery, maxFiles, fullWhen, alwaysWith, mergeIndex}."""
+    o = (s or {}).get('javaIncremental') if isinstance(s, dict) else getattr(s, 'javaIncremental', None)
+    o = o if isinstance(o, dict) else {}
+    return {'fullEvery': int(o.get('fullEvery') or 10), 'maxFiles': int(o.get('maxFiles') or 2000), 'fullWhen': str(o.get('fullWhen') or ''),
+            'alwaysWith': str(o['alwaysWith'] if o.get('alwaysWith') is not None else '@Mapper([^A-Za-z0-9_]|$)'),
+            'mergeIndex': str(o['mergeIndex'] if o.get('mergeIndex') is not None else 'entity/index')}
+
+
+def java_index_snap(root):
+    """Get-JavaIndexSnap: file name -> {text, t} of an index folder."""
+    h = {}
+    if osp.isdir(root):
+        for e in os.scandir(root):
+            if e.is_file():
+                h[e.name] = {'text': _read(e.path), 't': e.stat().st_mtime_ns}
+    return h
+
+
+def merge_java_index(p):
+    """Merge-JavaIndex: the processor wrote only what this compile saw; merge back the old entries of types it did not see."""
+    idx = p.get('idx')
+    if not idx or not osp.exists(idx):
+        return
+    now, snap = java_index_snap(idx), p.get('snap') or {}
+    wrote = [k for k in now if not snap.get(k) or snap[k]['t'] != now[k]['t']]
+    wrote_l = {w.lower() for w in wrote}
+    seen = {t for w in wrote if w.startswith('.') for t in now[w]['text'].split()}
+    fq = {str(x).lower() for x in p.get('fqns') or []}
+    for name in list(snap):
+        f, old = osp.join(idx, name), snap[name]['text']
+        if name.startswith('.'):
+            keep = list(dict.fromkeys([t for t in old.split() if t not in seen] + (now[name]['text'].split() if name.lower() in wrote_l else [])))
+            txt = ''.join(f'{t} ' for t in sorted(keep))
+            if not keep:
+                with contextlib.suppress(OSError):
+                    os.remove(f)
+            elif txt != (now.get(name) or {}).get('text', ''):
+                with open(f, 'w', encoding='utf-8', newline='') as h:
+                    h.write(txt)
+        elif name.lower() not in wrote_l and old.strip().lower() in fq:
+            with contextlib.suppress(OSError):
+                os.remove(f)
+
+
+def _git_lines(wt, *a):
+    r = run_exe('git', ['-C', wt, '-c', 'core.quotepath=off', *a], 120)
+    return [x for x in r.out.splitlines() if x] if r.code == 0 else []
+
+
+def _leaf(f):
+    return osp.splitext(osp.basename(f))[0]
+
+
+def java_dependants(wt, src, changed, always, cls, io=None, base=None):
+    """Get-JavaDependants: changed sources + every source naming one, a subclass (transitively), its metamodel, a class-file user, alwaysWith."""
+    from _kit.paths import kit_path
+    base = base or src
+    names, hier = {_leaf(c) for c in changed}, list(changed)
+    pf = osp.join(kit_path('localenv', create=True), f'javainc-{os.getpid()}.txt')
+    w = '[^A-Za-z0-9_$]'
+
+    def grep(pat, how):
+        with open(pf, 'w', encoding='utf-8', newline='') as h:
+            h.write('\n'.join(pat) + '\n')
+        return _git_lines(wt, 'grep', '-l', *how, '-f', pf, '--', src)
+    try:
+        todo = list(names)
+        for _ in range(10):
+            if not todo:
+                break
+            tx = re.compile(f"(extends|implements)[^{{]*{w}({'|'.join(re.escape(t) for t in todo)})({w}|$)")
+            sub = []
+            for f in grep(todo, ['-w', '-F']):
+                if tx.search(_read(osp.join(wt, f))) and _leaf(f) not in names:
+                    names.add(_leaf(f))
+                    sub.append(f)
+            hier += sub
+            todo = [_leaf(f) for f in sub]
+        if io is not None:
+            io['hier'] = list(hier)
+        out = list(changed) + grep(list(names) + [f'{n}_' for n in names], ['-w', '-F'])
+        if cls and osp.exists(cls):
+            ints = [re.escape(re.sub(r'\.java$', '', h[len(src if h.startswith(f'{src}/') else base) + 1:])) for h in hier]
+            rx = re.compile(f"({'|'.join(ints)})_?(?![A-Za-z0-9_])")
+            for dp, _, fs in os.walk(cls):
+                for fn in fs:
+                    if not fn.endswith('.class'):
+                        continue
+                    fp = osp.join(dp, fn)
+                    with open(fp, 'rb') as h:
+                        if rx.search(h.read().decode('latin-1')):
+                            sf = f'{src}/' + re.sub(r'(\$.*)?\.class$', '', osp.relpath(fp, cls).replace('\\', '/')) + '.java'
+                            if osp.exists(osp.join(wt, sf)):
+                                out.append(sf)   # processor output (XImpl, X_) has no source: its source regenerates it
+        if always:
+            out += grep([always], ['-E'])
+        return list(dict.fromkeys(out))
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(pf)
+
+
+def remove_java_classes(wt, d, src, files, generated=False, roots=('target/classes', 'target/generated-sources/annotations')):
+    """Remove-JavaClasses: the classes of these sources (X.class, X$*.class); generated: X_, XImpl too."""
+    for f in files:
+        pkg, x = osp.dirname(f[len(src) + 1:]), _leaf(f)
+        pats = [f'{x}.class', f'{x}$*.class'] + ([f'{x}_.class', f'{x}_$*.class', f'{x}Impl.class', f'{x}_.java', f'{x}Impl.java'] if generated else [])
+        for r in [osp.join(d, rt, pkg) for rt in ([roots] if isinstance(roots, str) else roots)]:
+            if not osp.isdir(r):
+                continue
+            for e in os.scandir(r):
+                if e.is_file() and any(fnmatch.fnmatch(e.name, pt) for pt in pats):
+                    with contextlib.suppress(OSError):
+                        os.remove(e.path)
+
+
+def reset_java_inc_status(d, tests=False):
+    """Reset-JavaIncStatus: a full run = a clean compile (no recorded inputs, no class or processor file left)."""
+    import shutil
+    if osp.exists(osp.join(d, 'target')):
+        with open(osp.join(d, 'target', 'javainc-full.pending'), 'w'):
+            pass   # a good build removes it
+    mcp = osp.join(d, 'target', 'maven-status', 'maven-compiler-plugin')
+    for x in [osp.join(mcp, 'compile'), osp.join(d, 'target', 'generated-sources', 'annotations')] + ([osp.join(mcp, 'testCompile')] if tests else []):
+        shutil.rmtree(x, ignore_errors=True)
+    for c in [osp.join(d, 'target', 'classes')] + ([osp.join(d, 'target', 'test-classes')] if tests else []):
+        for dp, _, fs in os.walk(c):
+            for f in fs:
+                if f.endswith('.class'):
+                    with contextlib.suppress(OSError):
+                        os.remove(osp.join(dp, f))
+
+
+def java_inc_sums(d):
+    """Get-JavaIncSums: relative path -> MD5 (upper hex) of every class file and processor resource (not .java)."""
+    h = {}
+    for r in ('target/classes', 'target/generated-sources/annotations'):
+        root = osp.join(d, r)
+        for dp, _, fs in os.walk(root):
+            for f in fs:
+                ext = osp.splitext(f)[1].lower()
+                if (r == 'target/classes' and ext != '.class') or ext == '.java':
+                    continue
+                fp = osp.join(dp, f)
+                with open(fp, 'rb') as fh:
+                    h[f'{r}/{osp.relpath(fp, root)}'] = hashlib.md5(fh.read()).hexdigest().upper()
+    return h
+
+
+def java_inc_scope(wt, d):
+    """Get-JavaIncScope: repo-relative folders whose files feed module d's compile; None = every path counts."""
+    rp, mine = reactor_poms(d), pom_info(osp.join(d, 'pom.xml'))
+    if not rp['root'] or not mine:
+        return None
+    return [osp.relpath(x, wt).replace('\\', '/') for x in [d] + [p['dir'] for p in reactor_needs(mine, rp['all']).values()]]
+
+
+def _touch(wt, fs):
+    t = dt.datetime.now().timestamp()
+    for f in dict.fromkeys(fs):
+        with contextlib.suppress(OSError):
+            os.utime(osp.join(wt, f), (t, t))
+
+
+def java_inc_plan(wt, d, cmd, o, rec, deps, with_tests=False):
+    """Get-KitJavaIncPlan: {mode incremental | verify | full, cmd, base, why, head, n, touched, ...} of module d in worktree wt."""
+    rec = rec or {}
+    rel = osp.relpath(d, wt).replace('\\', '/')
+    src = 'src/main/java' if rel == '.' else f'{rel}/src/main/java'
+    tsrc = re.sub(r'main/java$', 'test/java', src)
+    p = {'base': cmd, 'cmd': cmd, 'mode': 'full', 'why': '', 'head': run_exe('git', ['-C', wt, 'rev-parse', 'HEAD']).out.strip(),
+         'n': int(rec.get('n') or 0), 'phase': 1, 'dir': d, 'wt': wt, 'src': src, 'touched': 0, 'tests': 0}
+    if with_tests:
+        p['tsrc'] = tsrc
+
+    def full(why):
+        p.update(mode='full', cmd=cmd, why=why)
+        reset_java_inc_status(d, tests=with_tests)
+        return p
+    cls = osp.join(d, 'target', 'classes')
+    if osp.exists(osp.join(d, 'target', 'javainc-full.pending')):
+        return full('last full run unfinished')   # killed or failed after its clean
+    if not rec.get('sha') or not osp.exists(cls) or not any(f.endswith('.class') for _, _, fs in os.walk(cls) for f in fs):
+        return full('no baseline build')
+    if run_exe('git', ['-C', wt, 'cat-file', '-e', f"{rec['sha']}^{{commit}}"]).code:
+        return full('baseline commit gone')
+    if rec.get('deps') and rec['deps'] != deps:
+        return full('a dependency jar changed')   # stale mode skips Maven's own dependency check
+    java, java_t, far, gone, gone_t = [], [], [], [], []
+    scope = java_inc_scope(wt, d)
+
+    def feeds(f):
+        fd = osp.dirname(f).replace('\\', '/')
+        return not scope or f.startswith('.mvn/') or any(s == '.' or f.startswith(f'{s}/') or not fd or f'{s}/'.startswith(f'{fd}/') for s in scope)
+    for row in _git_lines(wt, 'diff', '--name-status', '--no-renames', rec['sha']):
+        how, _, f = row.partition('\t')
+        if not feeds(f):
+            continue
+        if re.search(r'(^|/)src/test/', f):
+            if with_tests and f.startswith(f'{tsrc}/') and f.endswith('.java'):
+                (gone_t if how == 'D' else java_t).append(f)
+            continue
+        if re.search(r'(^|/)(pom\.xml|lombok\.config|\.mvn/.+|src/main/(?!resources/|java/).+)$', f):
+            return full(f'build input changed: {f}')   # .proto and other generated-source inputs
+        if not f.endswith('.java'):
+            continue
+        if not f.startswith(f'{src}/'):
+            far.append(f)
+            continue
+        (gone if how == 'D' else java).append(f)
+    for f in [x for x in rec.get('dirty') or [] if x and x not in java and x not in java_t and x not in far]:   # last build's uncommitted edits
+        here = osp.exists(osp.join(wt, f))
+        if f.startswith(f'{src}/'):
+            (java if here else gone).append(f)
+        elif f.startswith(f'{tsrc}/'):
+            if not here:
+                gone_t.append(f)
+            elif with_tests:
+                java_t.append(f)
+        elif not re.search(r'(^|/)src/test/', f):
+            far.append(f)
+    sums = rec.get('sums')
+    if with_tests and sums is not None:   # a new untracked source in a module this one depends on is a change too
+        far += [x for x in _git_lines(wt, 'ls-files', '--others', '--exclude-standard', '--', *(scope if scope is not None else ['.']))
+                if x.endswith('.java') and not re.search(r'(^|/)src/test/', x) and not x.startswith(f'{src}/') and x not in far]
+    had = [x for x in java + java_t + far if sums and sums.get(x) and osp.exists(osp.join(wt, x))]
+    if had:   # an uncommitted edit the last build compiled is not a change
+        hs = _git_lines(wt, 'hash-object', '--no-filters', '--', *had)
+        if len(hs) == len(had):
+            same = {had[i] for i in range(len(had)) if hs[i] == sums[had[i]]}
+            java, java_t, far = [x for x in java if x not in same], [x for x in java_t if x not in same], [x for x in far if x not in same]
+    if far:
+        return full(f'source outside the module: {far[0]}')
+    if gone_t:
+        remove_java_classes(wt, d, tsrc, gone_t, roots='target/test-classes')   # a deleted test would still run from its class
+    if gone:
+        remove_java_classes(wt, d, src, gone, generated=True)
+        return full(f'{len(gone)} deleted source(s)')
+    p['mode'] = 'verify' if p['n'] + 1 >= o['fullEvery'] else 'incremental'
+    p['cmd'] = add_tool_flags(cmd, '-Dmaven.compiler.useIncrementalCompilation=false')
+    tc = osp.join(d, 'target', 'test-classes')
+    tset = [x for x in java_dependants(wt, tsrc, java_t, '', tc) if x.startswith(f'{tsrc}/')] if java_t else []
+
+    def touch(fs):
+        _touch(wt, fs)   # stale = newer than its class
+        p['tests'] = len(set(tset))
+
+    def says():
+        return f", {p['tests']} test source(s)" if p['tests'] else ''
+    if not java:
+        if java_t:
+            remove_java_classes(wt, d, tsrc, java_t, roots='target/test-classes')
+        touch(tset)
+        p['why'] = f'no main source changed{says()}'
+        return p
+    io = {}
+    st = java_dependants(wt, src, java, o['alwaysWith'], cls, io=io)
+    if len(st) > o['maxFiles']:
+        return full(f"{len(st)} sources to compile (maxFiles {o['maxFiles']})")
+    hit = next((x for x in st if re.search(o['fullWhen'], _read(osp.join(wt, x)))), None) if o.get('fullWhen') else None
+    if hit:
+        return full(f'fullWhen matches {hit}')
+    remove_java_classes(wt, d, src, java)
+    if java_t:
+        remove_java_classes(wt, d, tsrc, java_t, roots='target/test-classes')
+    if o.get('mergeIndex'):
+        p['idx'] = osp.join(d, f"target/generated-sources/annotations/{o['mergeIndex']}")
+        p['snap'] = java_index_snap(p['idx'])
+        p['fqns'] = [re.sub(r'\.java$', '', x[len(src) + 1:]).replace('/', '.') for x in st]
+    if with_tests and osp.exists(osp.join(wt, tsrc)):   # tests naming a changed class or a subclass compile again
+        tset += [x for x in java_dependants(wt, tsrc, io.get('hier') or [], '', tc, base=src) if x.startswith(f'{tsrc}/')]
+    touch(st + tset)
+    p['touched'] = len(st)
+    p['why'] = f'{len(java)} changed, {len(st)} compiled{says()}'
+    return p

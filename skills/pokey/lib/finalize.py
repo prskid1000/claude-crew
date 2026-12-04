@@ -1,0 +1,987 @@
+"""pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, [Bug] tasks, indexes);
+re-run safe (pokey.py L773-1314). Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
+Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage.
+Sections: L16 helpers · L84 evidence · L134 guards · L250 check · L519 publish"""
+import contextlib, datetime as dt, getpass, io, json, os, os.path as osp, re, shutil, sys, time
+
+from _kit import cli, paths
+from _kit.cli import aliases
+from _kit.jsonio import dumps, read_json, read_text, write_atomic
+from pokey.lib.report import EVIDENCE_EXT, EVIDENCE_NAME, note_full, ps as s, report_html, report_md, task_link, verify_file, verify_status
+
+POKEY_PY = osp.join(paths.SKILLS, 'pokey', 'pokey.py')
+CODE_EXT = r'\.(mjs|cjs|js|jsx|ts|tsx|java|kt|ps1|py|sh)$|\s'
+
+
+# ---- helpers: former-shell-shaped values, warnings, kit commands, named locks
+def L(v):
+    """@($x): None -> [], a list as is, else [it]."""
+    return [] if v is None else v if isinstance(v, list) else [v]
+
+
+def eq(a, b):
+    """former-shell -eq on two strings: case-insensitive."""
+    return s(a).lower() == s(b).lower()
+
+
+def warn(msg):
+    print(f'WARNING: {msg}', file=sys.stderr)
+    sys.stderr.flush()
+
+
+def say(*lines):
+    for x in lines:
+        print(x)
+    sys.stdout.flush()
+
+
+def py_run(script, *args, timeout=900):
+    """& (Get-Python) -X utf8 <kit script> args -> (rc, stdout lines, stderr lines)."""
+    from _kit.proc import python_exe, run_exe
+    r = run_exe(python_exe(), ['-X', 'utf8', script, *map(str, args)], timeout=timeout)
+    return r.code, (r.out or '').splitlines(), (r.err or '').splitlines()
+
+
+def tool(name):
+    return osp.join(paths.SKILLS, *{'devtools': ('crafty', 'devtools.py'), 'kitbag': ('bossy', 'kitbag.py')}[name])
+
+
+def take_lock(name, key):
+    """[Threading.Mutex] Global\\<name> (the one pokey.py takes; Windows), else a file lock; waits <key> s -> release fn | None."""
+    from _kit.params import add_elapsed, param
+    sec, t0, rel = float(param(key) or 60), time.monotonic(), None
+    if os.name == 'nt':
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL('kernel32', use_last_error=True)
+        k32.CreateMutexW.restype = wintypes.HANDLE
+        k32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        h = k32.CreateMutexW(None, False, 'Global\\' + name)
+        if k32.WaitForSingleObject(h, int(sec * 1000)) in (0, 0x80):   # WAIT_ABANDONED: ours now
+            rel = lambda: (k32.ReleaseMutex(wintypes.HANDLE(h)), k32.CloseHandle(wintypes.HANDLE(h)))
+        else:
+            k32.CloseHandle(wintypes.HANDLE(h))
+    else:
+        from _kit.jsonio import locked
+        cm = locked(osp.join(paths.kit_path('cache', create=True), name), stale=max(sec - 10, 1))
+        with contextlib.suppress(TimeoutError):
+            cm.__enter__()
+            rel = lambda: cm.__exit__(None, None, None)
+    el = time.monotonic() - t0
+    if not rel or el >= 1:   # an uncontended lock says nothing
+        add_elapsed(key, el, failed=not rel)
+    return rel
+
+
+def when(v):
+    """[datetimeoffset] of an ISO stamp (naive = local) | None."""
+    with contextlib.suppress(Exception):
+        t = v if isinstance(v, dt.datetime) else dt.datetime.fromisoformat(str(v).replace('Z', '+00:00'))
+        return t if t.tzinfo else t.astimezone()
+    return None
+
+
+# ---- evidence: copy cited files in, verify files, renames, the file list
+def _gather(d, run_dir, code, res, check, results):
+    """Evidence lists cleaned and found -> (v_text, v_changed, lost, renamed, remap, files)."""
+    v_text = {}
+    for c in L(res.get('checks')):
+        if vf := verify_file(code, c):
+            v_text[vf] = f"{s(c.get('id'))} — {s(c.get('screen'))}: independent re-test and note audit\n\n" + '\n\n'.join(s(c.get('verify')).split(' | ')) + '\n'
+    v_changed = []
+    if not check:   # re-uploaded in step 1
+        os.makedirs(f'{d}/evidence', exist_ok=True)
+        for vf, t in v_text.items():
+            p = f'{d}/evidence/{vf}'
+            if osp.exists(p) and (read_text(p) or '') != t:
+                v_changed.append(vf)
+            with open(p, 'w', encoding='utf-8', newline='') as h:
+                h.write(t)
+    lost, remap = [], {}
+    ren = read_json(f'{d}/evidence-renames.json')
+    renamed = {str(k): s(v) for k, v in ren.items()} if isinstance(ren, dict) else {}
+    ren_ci = {k.lower(): v for k, v in renamed.items()}
+    have = lambda n: osp.exists(f'{d}/shots/{n}') or osp.exists(f'{d}/evidence/{n}')
+    for c in L(res.get('checks')):
+        ev = []
+        for e in L(c.get('evidence')):
+            if not e or re.search(CODE_EXT, s(e), re.I):
+                continue
+            e = s(e)
+            leaf = re.split(r'[\\/]', e)[-1]
+            nw = ren_ci.get(leaf.lower())
+            if nw and not have(leaf) and have(nw):
+                remap[leaf], leaf = nw, nw
+            if not have(leaf):
+                src = e if osp.isabs(e) and osp.exists(e) else osp.join(d, e) if osp.exists(osp.join(d, e)) else next(
+                    (osp.join(r, f) for r, _, fs in os.walk(run_dir) for f in fs if f.lower() == leaf.lower()), None)
+                if not src:
+                    lost.append((c, leaf))
+                elif not check:
+                    shutil.copyfile(src, f'{d}/evidence/{leaf}')
+            ev.append(leaf)
+        c['evidence'] = list(dict.fromkeys(ev))
+    files = []
+    for sub in ('shots', 'evidence'):
+        p = f'{d}/{sub}'
+        for n in sorted(os.listdir(p)) if osp.isdir(p) else []:
+            fp = osp.join(p, n)
+            if osp.isfile(fp) and not n.lower().startswith('tmp') and re.match(EVIDENCE_EXT, osp.splitext(n)[1], re.I):
+                files.append({'name': n, 'path': osp.abspath(fp), 'dir': sub, 'size': osp.getsize(fp)})
+    return v_text, v_changed, lost, renamed, remap, files
+
+
+# ---- guards: prose, known bugs, human doc gaps, screenshots
+def _quiet(fn, *a, **k):
+    with contextlib.redirect_stderr(io.StringIO()):   # 3>$null
+        return fn(*a, **k)
+
+
+def _prose(x, files, v_text):
+    from _kit.os_ import prose_check
+    lm = {'folderLink': x['d'], 'files': {n: {'link': n} for n in [f['name'] for f in files] + list(v_text) if n}}
+    md = report_md(x['title'], x['code'], x['item'], x['res'], lm, x['run'], '-', x['date'], None, d=x['d'])
+    # link lists are not prose; the H1 = the lead's run title: a tester cannot fix it; tracker task names are quoted
+    mp = md.split('\n## Evidence index')[0] + '\n## Evidence index\nn/a — a file list, not prose'
+    mp = re.sub(r'\A# [^\n]*', '', re.sub(r'(?m)^\*\*Evidence:\*\* .*$', '', mp))
+    for tn in [re.sub(r'\r?\n', ' ', s(st.get('name')).replace('|', '\\|')).strip() for st in L(x['item'].get('subtasks'))]:
+        if tn:
+            mp = mp.replace(f'| {tn} |', '| |')
+    return list(_quiet(prose_check, 'result-note', path=osp.join(x['d'], x['results']))) + list(_quiet(prose_check, 'qa-report', text=mp))
+
+
+def _prose_run(run_dir):
+    from _kit.os_ import prose_check
+    return [f for pf in (f'{run_dir}/run.json', f'{run_dir}/bugs.json') if osp.exists(pf) for f in _quiet(prose_check, 'result-note', path=pf)]
+
+
+def _known_bad(item, checks):
+    """knownBug: a FAIL already tracked by another OPEN task (an untracked defect must never close a task)."""
+    from _kit import tracker
+    tested = [s(st.get('id')).strip().lstrip('#').lower() for st in L(item.get('subtasks'))]
+    out = []
+    for c in checks:
+        kb = s(c.get('knownBug')).strip()
+        if not kb:
+            continue
+        try:
+            kt = tracker.get_task(kb) or {}
+        except Exception:
+            kt = {}
+        cid = s(c.get('id'))
+        if not eq(c.get('result'), 'FAIL'):
+            out.append(f"{cid}: knownBug {kb} on a {s(c.get('result'))} check (FAIL only)")
+        elif eq(c.get('defect'), 'own'):
+            out.append(f'{cid}: knownBug {kb} with defect own (pick one)')
+        elif kb.lstrip('#').lower() in tested:
+            out.append(f'{cid}: knownBug {kb} is a tested task (its own failure: defect own)')
+        elif not s(kt.get('name')).strip():
+            out.append(f'{cid}: knownBug {kb} not found in the tracker')
+        elif tracker.status_is(s(kt.get('status')), 'closed') or eq(kt.get('status'), 'closed'):
+            out.append(f'{cid}: knownBug {kb} is closed (reopen it, or defect new)')
+    return out
+
+
+def _doc_gaps(x):
+    """Human doc rows neither this run nor an earlier published run covers (devtools.py docgaps)."""
+    if not x['h_doc']:
+        return []
+    from _kit.os_ import new_temp_file
+    extra = []
+    if x['results'] != 'results.json' and osp.exists(osp.join(x['d'], 'results.json')):   # a scoped retry: results.json covers the rest
+        extra = L((read_json(osp.join(x['d'], 'results.json')) or {}).get('checks'))
+    gc = {}
+    for c in L(x['res'].get('checks')) + extra:
+        if isinstance(c, dict) and s(c.get('id')).lower() not in {k.lower() for k in gc}:
+            gc[s(c.get('id'))] = {'result': s(c.get('result')), 'case': s(c.get('case')), 'screen': s(c.get('screen'))}
+    gf = new_temp_file('.json')
+    with open(gf, 'w', encoding='utf-8') as h:
+        json.dump(gc, h, ensure_ascii=False)
+    try:
+        rc, out, err = py_run(tool('devtools'), 'docgaps', '--key', f"{x['pub_key']}:testing-doc", '--run', gf, '--run-id', x['run_key'])
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(gf)
+    if rc:
+        raise RuntimeError(f"devtools.py docgaps failed (exit {rc}): {' | '.join((out + err)[-3:])}")
+    return [ln.strip() for ln in out if ln.strip()]
+
+
+def _no_shot(x):
+    """Human doc checks run from the UI need a screenshot each; a 'No UI trigger' row may take a .log; JSON alone = API-only."""
+    if not x['h_doc']:
+        return []
+    rec = read_json(x['h_doc_file'])
+    rounds = L(rec.get('rounds')) if isinstance(rec, dict) else []
+    body = s(rounds[-1].get('body')) if rounds and isinstance(rounds[-1], dict) else ''
+    rows, no_ui, in_cases = set(), set(), False
+    for ln in re.split(r'\r?\n', body):
+        if not re.match(r'^\s*\|', ln):
+            in_cases = False
+            continue
+        if re.match(r'^\s*\|\s*#\s*\|', ln) and re.search(r'\|\s*Result\s*\|', ln, re.I):
+            in_cases = True
+            continue
+        if in_cases and (m := re.match(r'^\s*\|\s*([^|\s]+)\s*\|(.*)', ln)) and not re.match(r'^[-:]+$', m.group(1)):
+            rows.add(m.group(1).lower())
+            if re.match(r'^\s*\**No UI trigger', m.group(2), re.I):
+                no_ui.add(m.group(1).lower())
+    out = []
+    for c in L(x['res'].get('checks')):
+        if s(c.get('result')).upper() not in ('PASS', 'PASS_WITH_NOTE', 'FAIL'):
+            continue
+        ev = [s(e) for e in L(c.get('evidence')) if e]
+        if [e for e in ev if re.search(r'\.(png|jpe?g)$', e, re.I)]:
+            continue
+        sm = re.match(r'^\s*([A-Za-z]*\d+[a-z]?)\b', s(c.get('screen')), re.I)
+        sc = [r.lower() for r in [s(c.get('id'))] + re.split(r'[\s,;]+', s(c.get('case'))) + ([sm.group(1)] if sm else []) if r]
+        if not [r for r in sc if r in rows]:
+            continue
+        if [r for r in sc if r in no_ui] and [e for e in ev if re.search(r'\.log$', e, re.I)]:
+            continue
+        out.append(s(c.get('id')) + (' (API-only evidence: run it from the UI, keep the JSON that action caused as extra)' if [e for e in ev if re.search(r'\.json$', e, re.I)] else ''))
+    return out
+
+
+GAP_WHY = ('human testing doc row(s) neither this run nor an earlier published run covers (each row\'s Result / Evidence comes from the checks with its id, '
+           '"case": "<row id>" or a screen starting with it): give those checks the row id, or add a NOT_TESTED check per row with why')
+
+
+# ---- check: -Check / -FixNames (names, notes, scope, screenshots, doc rows, prose, upload dry run)
+def _standard_namer(code, checks, files):
+    ids = sorted(dict.fromkeys(s(c.get('id')) for c in checks if s(c.get('id'))), key=len, reverse=True)
+    ref_by = {}
+    for c in checks:
+        for e in L(c.get('evidence')):
+            if e and s(e) not in ref_by:
+                ref_by[s(e)] = s(c.get('id'))
+    taken = {f['name'].lower() for f in files}
+
+    def name(n):
+        ext, stem = osp.splitext(n)[1].lower(), osp.splitext(n)[0]
+        stem = re.sub(rf'(?i)^{re.escape(code)}(?=$|[^A-Za-z0-9])[-_. ]*', '', stem, count=1)
+        cid = None
+        for i in ids:
+            if re.match(rf'(?i)^{re.escape(i)}(?=$|[^A-Za-z0-9])', stem):
+                cid, stem = i, stem[len(i):]
+                break
+        cid = cid or ref_by.get(n) or None
+        if not cid and (m := re.match(r'^([A-Za-z]{1,3}\d+[a-z]?)(?=[-_. ]|$)', stem, re.I)):   # an uncited file of a check id no longer in results
+            cid, stem = m.group(1), stem[len(m.group(1)):]
+        verify = bool(re.search(r'(?i)(^|[^a-z])verify([^a-z]|$)', stem))
+        stem = re.sub(r'(?i)(^|[^a-z])verify(?=[^a-z]|$)', r'\1', stem)
+        nn = -1
+        if m := re.search(r'(?<![A-Za-z0-9])(\d{1,2})m?(?![A-Za-z0-9])', stem):
+            nn, stem = int(m.group(1)), stem[:m.start()] + stem[m.end():]
+        what = re.sub(r'[^a-z0-9]+', '-', stem.lower()).strip('-') or ('screen' if re.match(r'^\.(jpe?g|png)$', ext) else 'evidence')
+        vs = '_verify' if verify else ''
+
+        def make(k):
+            c1 = f'{code}-{cid}{vs}_{k:02d}_{what}{ext}' if cid else None
+            return c1 if c1 and re.match(EVIDENCE_NAME, c1, re.I) else f'{code}-{k:02d}-{what}{ext}'   # else the setup form
+        if nn < 0:   # no number: next free one
+            pre = (f'{code}-{cid}{vs}_' if cid else f'{code}-').lower()
+            used = [int(m.group(1)) for t in taken if t.startswith(pre) and (m := re.match(r'^(\d{2})m?[_-]', t[len(pre):]))]
+            nn = max(used) + 1 if used else 1 if cid else 0
+        k = nn
+        cand = make(k)
+        while (cand.lower() in taken or not re.match(EVIDENCE_NAME, cand, re.I)) and k < 99:
+            k += 1
+            cand = make(k)
+        if not re.match(EVIDENCE_NAME, cand, re.I) or cand.lower() in taken:
+            return None
+        taken.add(cand.lower())
+        return cand
+    return name
+
+
+def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list):
+    """The -Check branch: prints its findings -> exit code (publish after a clean -FixNames)."""
+    from _kit.config import setting
+    d, code, res, results, run = x['d'], x['code'], x['res'], x['results'], x['run']
+    checks = L(res.get('checks'))
+    cited = {s(e): s(c.get('id')) for c in checks for e in L(c.get('evidence')) if e}
+    empty = [f for f in files if f['size'] == 0 and f['name'] in cited]   # 0 bytes = failed capture: report, never rename
+    empty_names = {f['name'] for f in empty}
+    if results != 'results.json':
+        bad_names = [b for b in bad_names if b in cited]
+    namer = _standard_namer(code, checks, files)
+    suggest = {b: None if b in empty_names else namer(b) for b in bad_names}
+    if a['fix_names'] and (suggest or remap):
+        rf = osp.join(d, results)
+        raw = read_text(rf) or ''
+        retag = lambda t, old, new: re.sub(r'(?<![\w.-])' + re.escape(old) + r'(?![\w-]|\.\w)', lambda _: new, t, flags=re.I)   # any case
+        for o, n in remap.items():
+            raw = retag(raw, o, n)
+            say(f'  {results}: {o} -> {n} (renamed by an earlier -FixNames)')
+        for b in list(suggest):
+            new = suggest[b]
+            if not new:
+                continue
+            f = next(f for f in files if f['name'].lower() == b.lower())
+            os.rename(f['path'], osp.join(osp.dirname(f['path']), new))
+            raw = retag(raw, b, new)
+            renamed[b] = new
+            say(f"  renamed {f['dir']}/{b} -> {f['dir']}/{new}")
+            del suggest[b]
+        with open(rf, 'w', encoding='utf-8', newline='') as h:
+            h.write(raw)
+        write_atomic(f'{d}/evidence-renames.json', json.dumps(renamed, indent=2, ensure_ascii=False))
+        bad_names = list(suggest)
+    seen = {}
+    for c in checks:
+        if c.get('id'):
+            k = s(c['id']).lower()
+            seen.setdefault(k, [s(c['id']), 0])[1] += 1
+    dups = [f'{n} (x{k})' for n, k in seen.values() if k > 1]
+    fail = False
+    if lost_list:
+        fail = True
+        say(f'{code} evidence check: {len(lost_list)} file(s) listed in results.json but missing:', *(f'  {t}' for t in lost_list))
+    can_fix = len([v for v in suggest.values() if v])
+    rd = x['run_dir'].replace("'", "''")
+    check_cmd = (f"python -X utf8 '{POKEY_PY}' finalize -RunDir '{rd}' -Code {code} -Check" + (' -FixNames' if can_fix else '') +
+                 (f" -ExpectChecks {a['expect_checks']}" if a['expect_checks'] >= 0 else '') + (f' -Results {results}' if results != 'results.json' else ''))
+    if bad_names:   # a name -FixNames renames blocks until renamed; one it cannot rename is a WARN
+        fail = fail or bool(can_fix)
+        say(f"{code} evidence check{'' if can_fix else ' WARN'}: {len(bad_names)} off-standard name(s) (pokey SKILL.md Evidence):")
+        say(*(f"  {b} -> {suggest.get(b) or ('(empty file: not renamed, see below)' if b in empty_names else '(no suggestion: rename by hand)')}" for b in bad_names))
+        if can_fix:
+            say(f'  rename them all with: {check_cmd}')
+    if empty:
+        fail = True
+        say(f'{code} evidence check: {len(empty)} empty file(s) cited (0 bytes: the capture failed; re-capture or drop them from results.json; -FixNames leaves them):',
+            *(f"  {cited[f['name']]}: {f['dir']}/{f['name']}" for f in empty))
+    if dups:
+        fail = True
+        say(f"{code} evidence check: duplicate check id(s) in results.json (merge or renumber them): {', '.join(dups)}")
+    no_class = [s(c.get('id')) for c in checks if eq(c.get('result'), 'PASS_WITH_NOTE') and not (c.get('verify') and not re.match(r'^Note audit', s(c.get('verify')), re.I))
+                and not re.match(r'^\s*\([a-d]\)\s', s(c.get('observed')), re.I)]   # a classless note hides defects (re-tests exempt)
+    if no_class:
+        fail = True
+        say(f"{code} note check: PASS_WITH_NOTE without its class (observed starts with '(a|b|c|d) <why>', pokey SKILL.md step 5; else FAIL): {', '.join(no_class)}")
+    pre_rx = (r'(?i)\b(known|ignored?|waived?|accepted|not (our|my|this)|out of scope)\b.{0,40}pre-?existing|pre-?existing\b.{0,30}\b(bug|defect|issue|failure|error|overlap|'
+              r'problem|broken|behaviou?r)|\b(unrelated to|not caused by) (this|the) (change|task)\b')
+    pre_ex = [s(c.get('id')) for c in checks if re.match(r'^PASS', s(c.get('result')), re.I) and re.search(pre_rx, note_full(d, c, 'observed'))]
+    if pre_ex:
+        fail = True
+        say(f"{code} pre-existing check: a check of the doc is the task's own: a defect in it is FAIL (defect own; outside the change: new), never waived as pre-existing: {', '.join(pre_ex)}")
+    kb_bad = _known_bad(x['item'], checks)
+    if kb_bad:
+        fail = True
+        say(f"{code} known-bug check: {'; '.join(kb_bad)}")
+    # OUT_OF_SCOPE only for a qa.outOfScope channel (run.json outOfScope wins), named in the check
+    oos_ch = [s(v).strip() for v in L(run['outOfScope'] if run.get('outOfScope') is not None else setting('qa.outOfScope', [])) if s(v).strip()]
+    oos_bad = [s(c.get('id')) for c in checks if eq(c.get('result'), 'OUT_OF_SCOPE') and not [ch for ch in oos_ch if re.search(
+        rf'(?i)\b{re.escape(ch)}\b', f"{s(c.get('screen'))} {note_full(d, c, 'what_was_done')} {note_full(d, c, 'observed')}")]]
+    if oos_bad:
+        fail = True
+        say(f"{code} scope check: OUT_OF_SCOPE is only for a qa.outOfScope channel ({', '.join(oos_ch) if oos_ch else 'none set'}), named in the check: {', '.join(oos_bad)}. "
+            'A part with no build on the target: test it on the local env (phoney.py build -Local + a lane, a "local run"); no lane can run it -> NOT_TESTED phone-only (the owner decides)')
+    shot_bad = _no_shot(x)
+    if shot_bad:
+        fail = True
+        say(f"{code} screenshot check: human testing doc check(s) without a screenshot of the visible result (pokey SKILL.md Evidence: run each from the UI; JSON is extra, never instead): {', '.join(shot_bad)}")
+    gaps = _doc_gaps(x)
+    if gaps:
+        fail = fail or not x['doc_sib']
+        say(f"{code} doc check{' WARN (a sibling item tests the same task)' if x['doc_sib'] else ''}: {', '.join(gaps)}: {GAP_WHY}")
+    if bad_types:
+        fail = True
+        sup = re.sub(r'^\^\\\.\(|\)\$$', '', EVIDENCE_EXT).replace('|', ' ')
+        say(f'{code} evidence check: {len(bad_types)} file(s) listed but unsupported type (never published; supported: {sup}):', *(f'  {t}' for t in bad_types))
+    pr = _prose(x, files, v_text)
+    if pr:
+        fail = True
+        say(f'{x["pr_why"]}:', *(f'  {t}' for t in pr))
+    pr_run = _prose_run(x['run_dir'])
+    if pr_run:
+        say(f'{code} prose WARN (run.json / bugs.json, shared by every package: fix there; does not hold this close):', *(f'  {t}' for t in pr_run))
+    # the publish's upload launch, dry: a title the launcher or a CLI shim mangles fails here, not after the checks (retro tidy-6)
+    up_title = f"{x['title']} {code} - Test Results ({x['date']})"
+    up_rc, up_out, up_err = py_run(tool('devtools'), 'doc', up_title, osp.join(d, results), '--type', x['rtype'], '--dry-run')
+    up_all = up_out + up_err
+    try:
+        up_got = json.loads([ln for ln in up_all if ln.startswith('{')][-1]).get('title')
+    except (IndexError, ValueError, AttributeError):
+        up_got = None
+    if up_rc or up_got != up_title:
+        fail = True
+        why = f"title arrived as '{up_got}', sent '{up_title}'" if not up_rc and up_got is not None else ' | '.join(up_all[-3:])
+        say(f"{code} upload check ({x['rtype']} dry run, exit {up_rc}): {why} - fix run.json title or the CLI, then re-run")
+    if fail:
+        fix_text = pr or no_class or pre_ex or dups or kb_bad or oos_bad or (gaps and not x['doc_sib'])
+        say(f"next: {f'fix the text above in {results}' + (' (renamed files already in it)' if renamed else '') + ', then ' if fix_text else ''}ONE run: {check_cmd}", 'EXIT=1')
+        return 1
+    say(f"{code} evidence check: OK ({len(files)} files, standard names, supported types, none empty, unique check ids, note classes, prose"
+        f"{', every human doc row covered, each with a screenshot' if x['h_doc'] else ''})")
+    if a['publish_after']:
+        return finalize(run_dir=x['run_dir'], code=code, no_tracker=a['no_tracker'], force=a['force'], expect_checks=a['expect_checks'], report=a['report'], date=x['date'])
+    say('EXIT=0')
+    return 0
+
+
+# ---- entry
+@aliases(code=['Item'])
+def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_names=False, expect_checks: int = -1, results='results.json', report='', date=''):
+    """Invoke-Finalize: publish one package; -Check: the evidence and text checks only (EXIT=<n>); -FixNames: + renames, then publish."""
+    from _kit.config import conf
+    from pokey.lib.results import use_retry_results
+    cli.ON_ERROR = lambda e: say('EXIT=1')   # a crash exits 1, EXIT=1 first
+    date = date or dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%d')
+    if results != 'results.json' and not check:
+        raise RuntimeError('-Results works only with -Check (publishing reads results.json)')
+    publish_after = fix_names and not check   # -FixNames alone: publish after a clean rename
+    check = check or fix_names
+    rtype = report or conf().report_type
+    if not osp.isdir(run_dir):
+        raise RuntimeError(f"Cannot find path '{osp.abspath(run_dir)}' because it does not exist.")
+    run_dir = osp.abspath(run_dir)
+    run = read_json(f'{run_dir}/run.json')
+    if not isinstance(run, dict):
+        raise RuntimeError(f'no readable run.json in {run_dir}')
+    item = next((i for i in L(run.get('items')) if isinstance(i, dict) and s(i.get('code')) == code), None)
+    if not item:
+        raise RuntimeError(f'no item {code} in {run_dir}/run.json')
+    d, leaf = f'{run_dir}/{code}', osp.basename(run_dir)
+    subs = L(item.get('subtasks'))
+    pub_key = s(subs[0].get('id')) if len(subs) == 1 else f'{leaf}-{code}'   # one report per task, else per run item
+    h_doc_file = osp.join(paths.kit_path('published'), re.sub(r'[^\w.-]+', '_', pub_key) + '_testing-doc.json')
+    if results == 'results.json':
+        use_retry_results(d)
+    if fix_names:   # notes over the result-note cap keep their first words, the full text becomes an evidence file (kitbag.py notes_fit)
+        _, fo, _ = py_run(tool('kitbag'), 'prose', '--kind', 'result-note', osp.join(d, results), '--fit', f'{d}/evidence', '--code', code)
+        say(*(f'  {ln}' for ln in fo if ln.startswith('FIT ')))
+    res = read_json(osp.join(d, results))
+    if not isinstance(res, dict):
+        raise RuntimeError(f'{code}: {results} is missing or not JSON in {d}')
+    if expect_checks >= 0 and len(L(res.get('checks'))) != expect_checks:
+        m = (f"{code}: {results} has {len(L(res.get('checks')))} check(s), the workflow sent {expect_checks} - a truncated copy; nothing published. "
+             'Write the JSON again, complete.')
+        if check:
+            say(m, 'EXIT=1')
+            return 1
+        raise RuntimeError(m)
+    v_text, v_changed, lost, renamed, remap, files = _gather(d, run_dir, code, res, check, results)
+    bad_names = [f['name'] for f in files if not re.match(EVIDENCE_NAME, f['name'], re.I) and f['name'] not in v_text]
+    if bad_names and not check:
+        warn(f"evidence names not following the standard (published anyway): {', '.join(bad_names)}")
+    bad_types = list(dict.fromkeys(f"{s(c.get('id'))}: {s(e)}" for c in L(res.get('checks')) for e in L(c.get('evidence'))
+                                   if e and not re.match(EVIDENCE_EXT, osp.splitext(s(e))[1], re.I)))
+    if bad_types and not check:
+        warn(f"evidence listed but of an unsupported type (not published): {'; '.join(bad_types)}")
+    lost_list = [f"{s(c.get('id'))}: {n}" for c, n in lost]
+    st_ids = [s(st.get('id')) for st in subs]
+    x = {'d': d, 'code': code, 'item': item, 'res': res, 'run': run, 'run_dir': run_dir, 'results': results, 'date': date, 'rtype': rtype,
+         'title': s(run.get('title')) or leaf, 'h_doc': osp.exists(h_doc_file), 'h_doc_file': h_doc_file, 'pub_key': pub_key, 'run_key': f'{leaf}-{code}',
+         'pr_why': f'{code} prose check: shorten the named field (file, path) (crafty/templates.md "Writing standards")',
+         'doc_sib': any(s(i.get('code')) != code and [t for t in L(i.get('subtasks')) if s(t.get('id')) in st_ids] for i in L(run.get('items')) if isinstance(i, dict))}
+    if check:
+        a = {'fix_names': fix_names, 'publish_after': publish_after, 'expect_checks': expect_checks, 'no_tracker': no_tracker, 'force': force, 'report': report}
+        return _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
+    if lost_list:
+        raise RuntimeError(f"{code}: {len(lost_list)} evidence file(s) listed in results.json are missing - nothing was published: {'; '.join(lost_list)}. Save them or fix results.json, then re-run.")
+    pr = _prose(x, files, v_text)
+    if pr:
+        raise RuntimeError(f"{x['pr_why']}, then re-run - nothing was published: {'; '.join(pr)}")
+    kb_bad = _known_bad(item, L(res.get('checks')))
+    if kb_bad:
+        raise RuntimeError(f"{code} known-bug check: {'; '.join(kb_bad)} - nothing was published. Fix knownBug in results.json (or drop it: defect own / new), then re-run.")
+    gaps = _doc_gaps(x)
+    if gaps and not x['doc_sib']:
+        raise RuntimeError(f"{code} doc check: {', '.join(gaps)}: {GAP_WHY} - nothing was published.")
+    if gaps:
+        warn(f"{code} doc check: {', '.join(gaps)} stay empty until a sibling item of the task covers them")
+    from pokey.lib.common import add_qa_parent
+    tr = run.get('tracker') if isinstance(run.get('tracker'), dict) else {}
+    if tr.get('parent'):   # supervise reads it for new [Bug] tasks (30 d)
+        try:
+            add_qa_parent(s(tr['parent']))
+        except Exception as e:
+            warn(f'QA parents index: {e}')
+    here = os.getcwd()
+    os.chdir(run_dir)   # tracker CLIs run inside the run folder
+    try:
+        out = _publish(x, files, v_changed, tr, no_tracker, force)
+    finally:
+        os.chdir(here)
+    say(f"{code} report ({rtype}): {out['doc']}")
+    for r in out['subtasks']:
+        fb = f" (set {r['statusFallback']})" if r.get('statusFallback') else ''
+        state = ('closed' if r.get('closed') else f'failed testing{fb}' if r.get('failedTesting')
+                 else f"open (waiting for {', '.join(map(s, L(r.get('waitingFor'))))})" if r.get('waitingFor') else f"open ({s(r.get('keptOpen'))})")
+        say(f"  {s(r.get('id'))}: {s(r.get('pass'))}/{s(r.get('total'))} pass, failed {s(r.get('fail'))}, new defects {int(r.get('newDefects') or 0)}, known {len(L(r.get('known')))}, "
+            f"not tested {s(r.get('notTested'))}, out of scope {int(r.get('outOfScope') or 0)}, pending {s(r.get('pending'))}, bug {s(r.get('bug'))}, {state}")
+    say('EXIT=0')
+    return 0
+
+
+# ---- publish: 1 evidence upload, 2 report, 3 tracker per subtask (result rule, SKILL.md step 5), 4 indexes
+def _publish(x, files, v_changed, tr, no_tracker, force):
+    from _kit import tracker
+    from _kit.config import conf, setting, vocab
+    from _kit.jsonio import locked, read_state, update_task_index, write_state
+    from _kit.markdown import md_link
+    from _kit.os_ import new_temp_file
+    from _kit.markdown import format_doc
+    from pokey.lib.common import kind_prefix, kit_cmd, mem, task_doc_link
+    d, code, item, res, run, run_dir, rtype, title, date = (x[k] for k in ('d', 'code', 'item', 'res', 'run', 'run_dir', 'rtype', 'title', 'date'))
+    leaf, run_key, tt = osp.basename(run_dir), x['run_key'], conf().tracker_type
+    fin = f'{d}/finalize.json'
+    prev = read_json(fin) if osp.exists(fin) and not force else None
+    prev = prev if isinstance(prev, dict) else {}
+    tester = s(run.get('tester')) or getpass.getuser()
+    target = s(item.get('target') or run.get('target'))
+
+    def try_say(fn, what):
+        try:
+            return fn()
+        except Exception as e:
+            warn(f'tracker ({tt}): {what} failed: {e}')
+            return None
+    # 1. evidence: report type host (gdocs: Drive) or the run folder; folder per run item, never the task's dev-loop folder
+    map_ = {'folderId': prev.get('folderId'), 'folderLink': prev.get('folderLink'), 'files': {}, 'local': False, 'label': None}
+    if prev.get('folderId'):
+        map_['files'] = {k: v for k, v in (prev.get('files') or {}).items() if k not in v_changed}
+    ea = ['evidence', f'{title} {code} - test evidence ({date})', '--type', rtype, '--key', f'{run_key}:evidence']
+    ea += ['--parent', s(run['driveParent'])] if run.get('driveParent') else []
+    ea += ['--folder', s(prev['folderId'])] if prev.get('folderId') else []
+    lf = new_temp_file('.txt')   # 80+ long paths broke the command-line limit
+    with open(lf, 'w', encoding='utf-8') as h:
+        h.write(''.join(f['path'] + '\n' for f in files if not map_['files'].get(f['name'])))
+    try:
+        ev_rc, ev, ev_err = py_run(tool('devtools'), *ea, '--files-from', lf)
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(lf)
+    for ln in ev_err:
+        print(ln, file=sys.stderr)
+    if ev_rc:
+        raise RuntimeError(f"evidence upload ({rtype}) failed (exit {ev_rc}): {' | '.join((ev_err + ev)[-4:])} - nothing was published")
+    try:
+        evj = json.loads('\n'.join(ev))
+    except ValueError:
+        evj = None
+    evj = evj if isinstance(evj, dict) else {}
+    if evj.get('folderId'):
+        map_.update(folderId=evj['folderId'], label=evj.get('label'))
+        if evj.get('folderLink'):
+            map_['folderLink'] = evj['folderLink']
+        map_['files'].update(evj.get('files') or {})
+    else:
+        map_ = {'folderId': None, 'folderLink': d, 'files': {f['name']: {'id': None, 'link': f"{f['dir']}/{f['name']}", 'path': f['path']} for f in files},
+                'local': True, 'label': 'Run folder'}
+    # 2. report
+    checks = L(res.get('checks'))
+    cnt = lambda arr, k: len([c for c in arr if eq(c.get('result'), k)])
+    guide_url = (item.get('guideUrl') or (f"https://docs.google.com/document/d/{item['guideId']}/edit" if item.get('guideId') and rtype == 'gdocs' else None)
+                 or item.get('guideFile') or None)
+    missing = [f"{s(c.get('id'))}: {s(e)}" for c in checks for e in L(c.get('evidence')) if e and not map_['files'].get(s(e)) and re.match(EVIDENCE_EXT, osp.splitext(s(e))[1], re.I)]
+    if missing:
+        raise RuntimeError(f"{code}: {len(missing)} evidence file(s) cited but not uploaded - nothing was published: {'; '.join(missing)}. Check the upload output above, then re-run.")
+    with open(f'{d}/report.html', 'w', encoding='utf-8', newline='') as h:
+        h.write(s(report_html(title, code, item, res, map_, run, tester, date, guide_url)) + '\n')
+    cells = {}
+    md = report_md(title, code, item, res, map_, run, tester, date, guide_url, cells=cells, d=d)
+    with open(f'{d}/report.md', 'w', encoding='utf-8', newline='') as h:
+        h.write(md + '\n')
+    pd = s(prev.get('doc'))
+    if re.match(r'^https?://', pd, re.I) and '/d//' not in pd and s(prev.get('report')) in ('', rtype):
+        doc_url = pd   # a re-run keeps the posted report
+    else:   # human testing doc: per-row results + '<env> run'; else the report by key
+        if x['h_doc']:
+            with open(f'{d}/cells.json', 'w', encoding='utf-8') as h:
+                json.dump(cells, h, indent=2, ensure_ascii=False)
+            pa = [f'{d}/report.md', '--key', f"{x['pub_key']}:testing-doc", '--run', f'{d}/cells.json', '--run-id', run_key]
+        else:
+            pa = [f"{d}/report.{'html' if rtype == 'gdocs' else 'md'}", '--key', f"{x['pub_key']}:qa-report"]
+        rc, o, oe = py_run(tool('devtools'), 'doc', f'{title} {code} - Test Results ({date})', pa[0], map_['folderId'] or d, '--type', rtype, *pa[1:], '--label', target)
+        ot = ' '.join(o + oe)
+        if not rc and o:
+            doc_url = o[-1].strip()
+        elif m := re.search(r'(\S+) was uploaded but not shared', ot):
+            warn(ot)
+            doc_url = m.group(1)
+        elif re.match(r'^https?://', pd, re.I):
+            warn(f'report publish ({rtype}) failed - keeping the previous report {pd}: {ot}')
+            doc_url = pd
+        else:
+            raise RuntimeError(f'report publish ({rtype}) failed and there is no previous report (nothing was posted to the tracker): {ot}')
+    report_file = None if re.match(r'^https?://', doc_url, re.I) else doc_url   # a kept file is attached to the task
+    # 3. tracker per subtask
+    out = {'report': rtype, 'folderId': map_['folderId'], 'folderLink': map_['folderLink'], 'files': map_['files'], 'doc': doc_url, 'subtasks': [], 'watch': []}
+    close_status = tr.get('closeStatus') or 'closed'
+    is_local = s(item.get('localEnv') or run.get('localEnv'))
+    bug_list = s(tr.get('list')) or s(setting('tracker.list', ''))
+    can_create = bool(bug_list) or tt == 'none' or bool(mem(mem((vocab() or {}).get('trackers'), tt), 'listless'))
+    nd_rx = s(setting('qa.newDefectIdRx', ''))
+    nt_hold = [s(v) for v in L(setting('qa.holdCauses', [])) if v]
+    known_bug = lambda c: bool(s(c.get('knownBug')).strip())
+
+    def new_defect(c):
+        if known_bug(c):
+            return False
+        if s(c.get('defect')).lower() in ('new', 'own'):
+            return s(c.get('defect')).lower() == 'new'
+        return bool(nd_rx) and bool(re.search(nd_rx, s(c.get('id')), re.I))
+
+    def unproven(c):   # a new defect with an inconclusive verify and no request named: a WATCH note, never a [Bug]
+        return bool(re.match(r'^inconclusive\b', verify_status(c.get('verify')), re.I)) and not re.search(
+            r'\b(?:GET|POST|PUT|PATCH|DELETE)\s+(?:https?:|/)|https?://\S|(?:^|[\s(`\'"])/[\w.{}:-]+/', f"{s(c.get('what_was_done'))} {s(c.get('observed'))}")
+
+    def format_check(c):   # bossy.py bugbrief parses '### <id> — <screen>' + '**Saw:**'
+        ev = ', '.join(f"[{s(e)}]({map_['files'][s(e)].get('link')})" if isinstance(map_['files'].get(s(e)), dict) else s(e) for e in L(c.get('evidence')) if e)
+        cause = f" (cause: {s(c.get('cause'))})" if c.get('cause') else ''
+        return (f"### {s(c.get('id'))} — {s(c.get('screen'))}{' (flaky)' if c.get('flaky') else ''}\n**Steps:** {s(c.get('what_was_done'))}\n\n**Saw:** {s(c.get('observed'))}{cause}\n\n"
+                f"**Independent re-test:** {s(c.get('verify')) if c.get('verify') else 'not re-tested'}\n\n**Evidence:** {ev or 'none'}\n")
+
+    def sibling_hold(tid):   # last item on a shared task decides; a retest supersedes the FAILs its only list names (K68r)
+        h = {'fail': 0, 'notTested': 0, 'notTestedHold': 0, 'bugError': None, 'pending': 0}
+        only = [s(v) for v in L(item.get('only')) if v]
+        for c in [s(i.get('code')) for i in L(run.get('items')) if s(i.get('code')) != code]:
+            fr = read_json(f'{run_dir}/{c}/finalize.json')
+            r = next((t for t in L((fr or {}).get('subtasks')) if eq(t.get('id'), tid) and not t.get('noTracker')), None) if isinstance(fr, dict) else None
+            if not r:
+                continue
+            sup = bool(item.get('retest')) and not any(i.get('retest') for i in L(run.get('items')) if s(i.get('code')) == c)
+            h['fail'] += int(r.get('fail') or 0) if not sup else len([f for f in L(r.get('failIds')) if s(f) not in only]) if r.get('failIds') is not None and only else 0
+            if sup:
+                continue
+            for k in ('notTested', 'notTestedHold', 'pending'):
+                h[k] += int(r.get(k) or 0)
+            if r.get('bugError'):
+                h['bugError'] = f"{c}: {r['bugError']}"
+        return h
+    ask_cache = {}
+
+    def get_ask(st):   # ask = tracker parent, else run.json, else top level
+        if st['id'] not in ask_cache:
+            try:
+                pid_ = s((tracker.get_task(st['id']) or {}).get('parent'))
+            except Exception:
+                pid_ = ''
+            pid_ = pid_ or s(tr.get('parent'))
+            try:
+                pname = s((tracker.get_task(pid_) or {}).get('name')) if pid_ else ''
+            except Exception:
+                pname = ''
+            ask_cache[st['id']] = {'id': pid_, 'name': pname}
+        return ask_cache[st['id']]
+
+    def add_new_defects(st, defects):   # one [Bug] per ask and run (bugs.json, mutex); edits only its own
+        mode = s(setting('process.qaResult.newDefect', 'collector'))
+        if mode == 'none':
+            return {'id': None, 'none': True}
+        ask = get_ask(st)
+        key = ask['id'] or '-'
+        if mode == 'per-defect':
+            return add_each(st, defects, ask)
+        rel = take_lock('kit-bugs-' + paths.hash_text(run_dir.lower())[:16], 'qa.bugsLockSec')
+        if not rel:
+            from _kit.params import param
+            raise RuntimeError(f"bugs.json of {run_dir} is locked by another finalize for {param('qa.bugsLockSec')} s (qa.bugsLockSec): re-run finalize -Code {code}")
+        try:
+            f = f'{run_dir}/bugs.json'
+            groups = dict((read_json(f) or {}).get('groups') or {}) if osp.exists(f) else {}
+            sg = groups.get(key) or {'id': None, 'url': None, 'entries': []}
+            entries = [e for e in L(sg.get('entries')) if e and not (s(e.get('code')) == code and s(e.get('task')) == s(st['id']))]
+            tl = task_link(st['id'])
+            sn, sid = s(st.get('name')), s(st.get('id'))
+            grp = f"New defects while testing {f'[{sn}]({tl})' if tl else f'{sn} ({sid})'}, package `{code}`"
+            entries.append({'code': code, 'task': st['id'], 'taskName': st.get('name'),
+                            'defects': [{'label': f"{code} {s(c.get('id'))}", 'sig': tracker.defect_sigs(c), 'md': format_check(c), 'group': grp} for c in defects]})
+            ds = [dd for e in entries for dd in (L(e.get('defects')) if e.get('defects') else [{'label': e.get('code'), 'sig': [], 'md': e['md'], 'group': ''}] if e.get('md') else [])]
+            md_all = '\n'.join(s(dd.get('md')) for dd in ds)
+            n = len(re.findall(r'(?m)^### ', md_all))
+            # '<prefix> <product> — <first defect> (+N more)': product = the part before ' — ' of a tested task, the ask or the run title
+            pn = [re.sub(r'^\s*(?:[\w.-]+:\s*)?\[[^\]]*\]\s*', '', s(v)) for v in [e.get('taskName') for e in entries] + [ask['name'], title] if v]
+            p_ask = re.sub(r'^\s*\[[^\]]*\]\s*', '', ask['name'] or title)
+            prod = re.split(r' [—-] ', ([v for v in pn if re.search(r' [—-] ', v)] + [p_ask])[0], maxsplit=1)[0].strip()
+            fm = re.search(r'(?m)^### \S+ — (.+?)(?: \(flaky\))?\r?$', md_all)
+            name = f"{kind_prefix('bug')} {prod} — {fm.group(1) if fm else 'new defects'}" + (f' (+{n - 1} more)' if n > 1 else '')
+            head = (f"QA run **{title}** on `{target}` ({date}) found defects outside the tested tasks' changes.\n\n- **Results report:** {md_link(doc_url)}"
+                    + (f'\n- **Tester guide** (check ids refer to it): {md_link(guide_url)}' if guide_url else ''))
+            bt = {}
+            if sg.get('id'):
+                tracker.clear_memo(sg['id'])
+                with contextlib.suppress(Exception):
+                    bt = tracker.get_task(sg['id']) or {}
+            cur = s(bt.get('name'))
+            mine = bool(sg.get('id') and not sg.get('adopted') and ((sg.get('name') and cur == sg.get('name')) or s(bt.get('description')).startswith(f'QA run **{title}**')))
+            r = tracker.add_ask_bug(ask['id'], f'qa-{leaf}', name, head, ds, list_id=bug_list, assignee=s(tr.get('owner')), task_id=s(sg.get('id')), mine=mine) or {}
+            if not r.get('id'):
+                return None
+            if r.get('action') != 'updated':
+                sg['adopted'] = r.get('action') == 'appended'   # another source's task: never renamed
+            elif not sg.get('adopted'):   # a hand-changed name stays
+                if not sg.get('name') or not cur or cur == sg.get('name'):
+                    tracker.set_name(r['id'], name)
+                else:
+                    name = cur
+            sg.update(id=r['id'], url=r.get('url') or task_link(r['id']), entries=entries, name=name)
+            groups[key] = sg
+            with open(f, 'w', encoding='utf-8') as h:
+                h.write(dumps({'groups': groups}) + '\n')
+            return {'id': sg['id'], 'url': sg['url']}
+        finally:
+            rel()
+
+    def add_each(st, defects, ask):   # per-defect: one [Bug] each, key ask + signature; <run>/bugs-each.json maps keys to ids
+        f = f'{run_dir}/bugs-each.json'
+        with locked(f):
+            m = read_json(f) if osp.exists(f) else {}
+            m = m if isinstance(m, dict) else {}
+            ids = []
+            for c in defects:
+                sg, md = tracker.defect_sigs(c), format_check(c)
+                k = 'qa-' + paths.hash_text(f"{ask['id']}|{sg[0] if sg else md}")[:12]
+                t = re.search(r'(?m)^### \S+ — (.+?)(?: \(flaky\))?\r?$', md)
+                bn = t.group(1) if t else f"{code} {s(c.get('id'))}"
+                r = tracker.add_ask_bug(ask['id'], k, f"{kind_prefix('bug')} {bn}", f'QA run **{title}** ({date}): {md_link(doc_url)}',
+                                        [{'label': f"{code} {s(c.get('id'))}", 'sig': sg, 'md': md, 'group': ''}], list_id=bug_list, assignee=s(tr.get('owner')),
+                                        task_id=s(m.get(k)), mine=bool(m.get(k)), single=True) or {}
+                if r.get('id'):
+                    m[k] = r['id']
+                    ids.append(s(r['id']))
+            with open(f, 'w', encoding='utf-8') as h:
+                h.write(dumps(m) + '\n')
+            return {'id': ', '.join(dict.fromkeys(ids))} if ids else None
+
+    def set_failed_testing(rec, st):   # process.qaResult.fail: role (default) | reopen (inProgress) | none (status kept)
+        qf = s(setting('process.qaResult.fail', 'role'))
+        if qf == 'none':
+            rec['keptOpen'] = 'process.qaResult.fail none: status kept'
+            return
+        if qf == 'reopen':
+            ok = try_say(lambda: tracker.set_status(st['id'], 'inProgress', 'failed testing') or True, f"set {st['id']} inProgress (process.qaResult.fail reopen)")
+            if ok is not None:
+                rec.update(failedTesting=True, statusFallback='inProgress')
+            else:
+                rec['keptOpen'] = 'the tracker refused inProgress (see warning)'
+            return
+        sr = try_say(lambda: s(tracker.set_status(st['id'], 'failedTesting')), f"set {st['id']} failedTesting")
+        if s(sr).startswith('SKIPPED') and 'has no failedTesting status' not in s(sr):
+            rec['keptOpen'] = s(sr)[9:]   # not a role transition from where it is now
+            return
+        ok = True if sr is not None and 'has no failedTesting status' not in sr else None
+        if ok:   # a parent and its subtasks follow one result (owner, 2026-11-19)
+            try:
+                tracker.clear_memo(st['id'])
+                kids = L((tracker.get_task(st['id']) or {}).get('subtasks'))
+            except Exception:
+                kids = []
+            for kid in kids:
+                if kid.get('id') and tracker.status_is(s(kid.get('status')), ['promoted', 'inTest']):
+                    try_say(lambda: tracker.set_status(kid['id'], 'failedTesting') or True, f"set subtask {kid['id']} failedTesting (its parent {st['id']} failed testing)")
+        else:
+            ok = try_say(lambda: tracker.set_status(st['id'], 'inProgress', 'failed testing, no failedTesting status') or True, f"set {st['id']} inProgress (fallback: no failedTesting status)")
+            if ok is not None:
+                rec['statusFallback'] = 'inProgress'
+                try_say(lambda: tracker.add_comment(st['id'], format_doc('status-comment', {'event': 'no-failed-status'})), f"comment on {st['id']}")
+        if ok is not None:
+            rec['failedTesting'] = True
+        else:
+            rec['keptOpen'] = 'the tracker refused the failedTesting status (see warning)'
+
+    def late_merges(st):   # the task's MRs merged after this item started and not deployed to its target before then
+        from _kit import host
+        from _kit.jsonio import read_tracking
+        from _kit.log import read_log
+        m = re.match(r'^(\d{4}-\d{2}-\d{2}-\d{6})', leaf)
+        t0 = dt.datetime.strptime(m.group(1), '%Y-%m-%d-%H%M%S').astimezone() if m else when((read_json(f'{run_dir}/run.json') or {}).get('started'))
+        i0 = when(item.get('added')) if item.get('added') else min((dt.datetime.fromtimestamp(osp.getmtime(osp.join(r, f))).astimezone()
+                                                                  for r, _, fs in os.walk(f'{d}/evidence') for f in fs), default=None)
+        if i0 and (not t0 or i0 > t0):
+            t0 = i0
+        if not t0:
+            return []
+        strip = lambda v: re.sub(r'^.*/(?=[\w.-]+!\d+$)', '', s(v))
+        covered = {strip(v) for o in read_log(['deploy-log'], dt.datetime(1970, 1, 2, tzinfo=dt.timezone.utc))
+                   if o.get('event') == 'record' and s(o.get('target')) == target and (when(o.get('at')) or t0) < t0
+                   for mm in L(o.get('mrs')) for v in re.split(r'[,\s]+', s(mm)) if v}
+        trk = ((read_tracking().get('tasks') or {}).get(s(st['id'])) or {})
+        refs = list(dict.fromkeys(v for v in re.split(r'[,\s]+', s(st.get('mrs'))) + [s(v) for v in L(trk.get('mrs'))] if re.match(r'^[\w./-]+!\d+$', v)))
+        late = []
+        for ref in [r for r in refs if strip(r) not in covered]:
+            rp, iid = ref.split('!', 1)
+            if '/' not in rp and conf().git_host_group:
+                rp = f'{conf().git_host_group}/{rp}'
+            try:
+                mr = host.invoke('mr.get', {'repo': rp, 'n': iid}) or {}
+            except Exception:
+                mr = {}
+            ma = when(mr.get('merged_at')) if isinstance(mr, dict) and mr.get('merged_at') else None
+            if ma and ma > t0:
+                late.append(ref)
+        return late
+
+    def resolve_outcome(rec, st, pend):
+        others = [s(i.get('code')) for i in L(run.get('items')) if s(i.get('code')) != code and [t for t in L(i.get('subtasks')) if eq(t.get('id'), st['id'])]
+                  and not osp.exists(f"{run_dir}/{s(i.get('code'))}/finalize.json")]
+        if others:
+            rec['waitingFor'] = others
+            return
+        if rec.get('late'):   # owner, 2026-11-19
+            rec['keptOpen'] = f"status unchanged: {', '.join(rec['late'])} merged after this run started (a newer fix round): retest after their deploy"
+            return
+        if pend and not rec['fail']:   # an own FAIL decides now
+            rec['keptOpen'] = f'{pend} check(s) pending in another lane'
+            return
+        if not rec['total']:   # 0 of 0 is not a pass
+            rec['keptOpen'] = 'no check carries this task id (subtask_id)'
+            return
+        sib = sibling_hold(st['id'])
+        if sib['pending'] and not (rec['fail'] + sib['fail']):
+            rec['keptOpen'] = f"{sib['pending']} check(s) of a sibling item pending in another lane"
+            return
+        if is_local and not (rec['fail'] + sib['fail']) and (rec['notTested'] + sib['notTested']):   # local env: untested = ENV-FIX
+            rec['keptOpen'] = f"local env {is_local}: {rec['notTested'] + sib['notTested']} check(s) not tested: ENV-FIX + pokey.py retest"
+            return
+        if not (rec['fail'] + sib['fail'] + sib['notTested']) and rec['undeployed'] and rec['undeployed'] == rec['notTested']:   # every MR N/A here: another product
+            from pokey.lib.prepare import deployed_rows, other_target
+            st_mrs = [v for v in re.split(r'[,\s]+', s(st.get('mrs'))) if re.match(r'^[\w./-]+!\d+$', v)]
+            if st_mrs and other_target(deployed_rows(st_mrs, target)):
+                rec['keptOpen'] = f"other product / target: {', '.join(st_mrs)} N/A on {target} (not undeployed): test it on its own target"
+                return
+        hold = int(rec['notTestedHold']) + int(sib['notTestedHold'])   # owner decides (close / retest)
+        if rec['fail'] + sib['fail'] + rec['notTested'] + sib['notTested'] - hold:
+            set_failed_testing(rec, st)
+            return
+        if hold:
+            causes = ', '.join(nt_hold)
+            rec['keptOpen'] = f'{hold} check(s) not tested for a cause no developer can fix ({causes}): status kept, the owner decides'
+            rec['decision'] = try_say(lambda: ' '.join(kit_cmd(
+                'bossy', 'decide', 'ask', '-Run', leaf, '-Agent', f'qa-{code}', '-Item', st['id'], '-Task', st['id'],
+                '-Question', f"{st['id']}: {hold} check(s) not tested ({' / '.join(nt_hold)} causes; report {doc_url}). Close it or retest?",
+                '-Options', 'A: close it — testers see it done; the untested checks stay unproven', 'B: keep it open for a retest — it stays in test until a run covers those checks',
+                '-Recommend', 'B', '-Context', f"the agent run could not test every check of {st['id']}; the rest passed")[1]), f"ask the owner about {st['id']}")
+            return
+        if orphans:   # never dropped
+            rec['keptOpen'] = f"{len(orphans)} check(s) name no subtask of this item ({', '.join(dict.fromkeys(s(c.get('subtask_id')) for c in orphans))}): fix their subtask_id, finalize again"
+            return
+        if rec.get('bugError') or sib['bugError']:   # never close while a defect is untracked
+            rec['keptOpen'] = f"new defects have no [Bug] task ({rec.get('bugError') or sib['bugError']})"
+            return
+        cs = try_say(lambda: s(tracker.set_status(st['id'], close_status)), f"close {st['id']}")
+        if s(cs).startswith('SKIPPED'):
+            rec.update(ownPassed=True, keptOpen=f'own checks passed; it closes with its last open subtask (rollup): {cs}')
+        elif cs is not None:
+            rec['closed'] = True
+        else:
+            rec['keptOpen'] = 'the tracker refused the close (see warning)'
+
+    rel = take_lock('kit-finalize-' + paths.hash_text(run_dir.lower())[:16], 'qa.finalizeLockSec')   # one tracker step per run (siblings deadlocked)
+    if not rel:
+        from _kit.params import param
+        raise RuntimeError(f"another finalize of {run_dir} held the tracker step for {param('qa.finalizeLockSec')} s (qa.finalizeLockSec): re-run finalize -Code {code}")
+    save = lambda: write_atomic(fin, dumps(out))
+    try:
+        subs = L(item.get('subtasks'))
+        dups = item.get('dups') if isinstance(item.get('dups'), dict) else {}
+        known = [s(t.get('id')).lower() for t in subs] + [s(v).lower() for v in dups.values()]
+        orphans = [c for c in checks if c.get('subtask_id') and s(c['subtask_id']).lower() not in known and not eq(c.get('result'), 'PASS')] if len(subs) > 1 else []
+        for st in subs:
+            mine = [c for c in checks if eq(c.get('subtask_id'), st.get('id'))]
+            if not mine and len(subs) == 1:
+                mine = checks
+            dup_of = s(mem(dups, s(st.get('id'))))   # run.json dups share the primary's checks
+            if not mine and dup_of:
+                mine = [c for c in checks if eq(c.get('subtask_id'), dup_of)]
+            all_fails = [c for c in mine if eq(c.get('result'), 'FAIL')]
+            known_fails = [c for c in all_fails if known_bug(c)]
+            news = [c for c in all_fails if new_defect(c)]
+            unp = [c for c in news if unproven(c)]
+            news = [c for c in news if not unproven(c)]
+            own = [c for c in all_fails if not new_defect(c) and not known_bug(c)]
+            nt_checks = [c for c in mine if eq(c.get('result'), 'NOT_TESTED')]
+            nt, pend = len(nt_checks), cnt(mine, 'PENDING')
+            pass_, oos = cnt(mine, 'PASS') + cnt(mine, 'PASS_WITH_NOTE'), cnt(mine, 'OUT_OF_SCOPE')
+            rec = {'id': st.get('id'), 'pass': pass_, 'total': len(mine), 'fail': len(own), 'newDefects': len(news),
+                   'known': [f"{s(c.get('id'))} -> {s(c.get('knownBug')).strip()}" for c in known_fails], 'notTested': nt, 'outOfScope': oos, 'pending': pend,
+                   'bug': None, 'closed': False, 'failedTesting': False, 'notTestedHold': len([c for c in nt_checks if s(c.get('cause')) in nt_hold]),
+                   'undeployed': len([c for c in nt_checks if s(c.get('cause')) == 'undeployed']), 'unproven': [c.get('id') for c in unp], 'failIds': [c.get('id') for c in own]}
+            for u in unp:   # supervise reads watch: one WATCH + a watchy triage per unproven finding
+                out['watch'].append({'id': u.get('id'), 'task': st.get('id'), 'screen': u.get('screen'), 'env': target, 'observed': u.get('observed')})
+            prev_rec = next((t for t in L(prev.get('subtasks')) if eq(t.get('id'), st.get('id'))), None) if prev else None
+            if no_tracker:
+                if prev_rec and not prev_rec.get('noTracker'):   # a dry run never overwrites a posted record
+                    out['subtasks'].append(prev_rec)
+                    continue
+                rec['noTracker'] = True
+                out['subtasks'].append(rec)
+                continue
+            if prev_rec and (prev_rec.get('noTracker') or prev_rec.get('commentFailed')):   # failed comment: post again
+                prev_rec = None
+            if prev_rec and (prev_rec.get('closed') or prev_rec.get('failedTesting')):   # keep the first run's record
+                out['subtasks'].append(prev_rec)
+                continue
+            rec['late'] = late_merges(st)
+            if prev_rec:   # sibling re-run: re-resolve only
+                rec['bug'] = prev_rec.get('bug')
+                rec['bugError'] = prev_rec.get('bugError') or ('new defects have no [Bug] task' if news and not rec['bug'] else None)
+                out['subtasks'].append(rec)
+                resolve_outcome(rec, st, pend)
+                save()
+                continue
+            icon = '❌' if all_fails else '⚠️' if nt or pend else '✅'
+            ids = lambda xs: [s(c.get('id')) for c in xs]   # formats/qa-result.json: one line; details live in the doc
+            qa = {'icon': icon, 'retest': bool(item.get('retest')), 'env': target, 'date': date, 'pass': pass_, 'total': len(mine) - oos, 'fails': ids(own),
+                  'untested': ids(nt_checks) if nt else [], 'oos': oos or '', 'unproven': ids(unp), 'pend': pend or '', 'late': [s(v) for v in rec['late']],
+                  'known': [f"{s(c.get('id'))} ({s(c.get('knownBug')).strip()})" for c in known_fails]}
+            if news and can_create:
+                b = try_say(lambda: add_new_defects(st, news), 'record the new defects in the [Bug] task') or {}
+                if b.get('none'):
+                    qa.update(defects=ids(news), kept=True)
+                elif b.get('id'):
+                    rec['bug'] = b['id']
+                    qa.update(defects=ids(news), bug=s(b['id']))   # one link: the report
+                else:
+                    rec['bugError'] = '[Bug] task could not be created'
+                    warn(f"{st.get('id')}: could not create the [Bug] task for {', '.join(ids(news))}")
+            elif news:
+                rec['bugError'] = 'no bug list configured'
+                warn(f"{st.get('id')}: no tracker list for bug tasks (tracker.list) - task kept open")
+            if x['h_doc'] and task_doc_link(st.get('id')) is True:   # testing doc links live only in the description
+                qa['inDoc'] = True
+            else:
+                qa['doc'] = doc_url
+            try:
+                text = format_doc('qa-result', qa)
+            except Exception as e:   # one bad format never stops the other subtasks
+                warn(f"{st.get('id')}: qa-result format failed: {e}")
+                text = f"{icon} {pass_} of {len(mine) - oos} checks pass. Screenshots and evidence: {doc_url}"
+            if report_file:
+                posted = try_say(lambda: tracker.add_attachment(st['id'], report_file, text) or True, f"post the report on {st.get('id')}")
+            else:   # edits the last result comment
+                posted = try_say(lambda: tracker.set_kit_comment(st['id'], 'qa-result', text) or True, f"comment on {st.get('id')}")
+            out['subtasks'].append(rec)
+            if not posted:   # comment failed: post next run
+                rec.update(commentFailed=True, keptOpen='the results comment was not posted (see warning): re-run finalize')
+                save()
+                continue
+            save()
+            resolve_outcome(rec, st, pend)
+            save()
+        save()
+        # 4. indexes (STATE.md) spare re-reading tracker / run folder
+        for r in [r for r in out['subtasks'] if r.get('id')]:
+            er = {'env': target, 'run': leaf, 'code': code, 'pass': int(r.get('pass') or 0), 'fail': int(r.get('fail') or 0), 'notTested': int(r.get('notTested') or 0),
+                  'failIds': L(r.get('failIds')), 'bug': s(r.get('bug')), 'doc': doc_url, 'at': paths.kit_stamp()}
+            try:
+                update_task_index(s(r['id']), lambda t, er=er: t.update(envRuns=[e for e in L(t.get('envRuns')) if not (e.get('run') == leaf and e.get('code') == code)] + [er]))
+            except Exception as e:
+                warn(f"task index {r['id']}: {e}")
+        rix = osp.join(run_dir, 'index.json')
+        try:
+            with locked(rix):
+                ri = read_state(rix) or {'run': leaf, 'env': target, 'items': {}}
+                if not isinstance(ri.get('items'), dict):
+                    ri['items'] = {}
+                ri['items'][code] = {'tasks': [r.get('id') for r in out['subtasks']], 'doc': doc_url, 'pubKey': x['pub_key'],
+                                     'pass': sum(int(r.get('pass') or 0) for r in out['subtasks']), 'fail': sum(int(r.get('fail') or 0) for r in out['subtasks']), 'at': paths.kit_stamp()}
+                write_state(rix, ri)
+        except Exception as e:
+            warn(f'run index {rix}: {e}')
+    finally:
+        rel()
+    return out

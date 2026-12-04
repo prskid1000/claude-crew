@@ -1,0 +1,2537 @@
+"""Outcomes (port of bossy/lib/outcomes.py): result signals for the learning loop: per-task outcome rows (.state/outcomes.jsonl,
+one row per state change), their summary (tidy prep digest, dashboard Delivery band), owner decision patterns -> standing rule
+proposals (approved rules answer matching decide asks; never deploy, data, prod or customer-visible), retro due, the tidy verb body,
+collisions, decision records, run end, decision loops, launch tasks, the param verb body, CI-raised tasks, planned areas, QA days.
+Usage: library of bossy.py verbs: tidy (invoke_tidy), decide rules (invoke_standing_rules), decide ask (ask_gap, standing_rule_answer,
+set_standing_rule_answer), param (invoke_param_verb), launch -Done / -Self / -Tasks / -Check (complete_launch_done, launch_task_steps,
+launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
+planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
+Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
+Sections: L20 helpers · L124 outcomes · L426 summary · L785 patterns · L903 rules · L1206 retro due · L1235 tidy ·
+  L1543 collisions · L1575 decisions · L1662 run end · L1841 decision loops · L2202 params · L2311 ci tasks · L2425 planned ·
+  L2493 qa
+"""
+import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
+import os.path as osp
+
+from _kit import cli, config, jsonio, log, paths, proc
+from bossy.lib import util
+
+# ---- helpers: time, parsing, cross-area calls
+MIN = datetime.datetime(1970, 1, 2, tzinfo=datetime.timezone.utc)   # [datetime]::MinValue (a log read from the start)
+UTC = datetime.timezone.utc
+
+
+def _at(v):
+    return util.parse_at(v)
+
+
+def _opt(target, call=None):
+    """$opt / Get-Command: a function of another area's module, or None when it is not ported yet."""
+    try:
+        return util.need(target)
+    except NotImplementedError:
+        return None
+
+
+def _warn(msg):
+    print(f'WARNING: {msg}', file=sys.stderr)
+
+
+def _out(lines):
+    for x in lines if isinstance(lines, (list, tuple)) else [lines]:
+        if x is not None:
+            print(x)
+
+
+def _s(v):
+    """A value as text (None -> '', True -> 'True', 2.0 -> '2', lists space-joined)."""
+    if v is None:
+        return ''
+    if isinstance(v, bool):
+        return 'True' if v else 'False'
+    if isinstance(v, float):
+        return str(int(v)) if v.is_integer() else str(v)
+    if isinstance(v, (list, tuple)):
+        return ' '.join(_s(x) for x in v)
+    return str(v)
+
+
+def _list(v):
+    """@($x | Where-Object { $_ }): a list without empties."""
+    if v is None:
+        return []
+    if not isinstance(v, (list, tuple, set)):
+        v = [v]
+    return [x for x in v if x or isinstance(x, dict)]   # an empty dict counts as a value
+
+
+def _int(v):
+    try:
+        return int(float(v))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _fl(v):
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def _uniq(xs):
+    out = []
+    for x in xs:
+        if x not in out:
+            out.append(x)
+    return out
+
+
+def _lower_median(v):
+    s = sorted(v)
+    return s[(len(s) - 1) // 2] if s else None
+
+
+def _core(mod, name):
+    return util._core(mod, name)
+
+
+def _repo_name(n):
+    """Get-KitRepoName: alias / path -> repos[] name (core host.repo_name; identity until it lands)."""
+    fn = _core('host', 'repo_name')
+    return fn(n) if fn else n
+
+
+def _add_obs(key, value, context='', result='ok'):
+    fn = _core('params', 'add_obs')
+    if fn:
+        fn(key, value, context, result)
+
+
+def _stamp(t=None):
+    return paths.kit_stamp('stored', t) if t is not None else paths.kit_stamp()
+
+
+def _json_files(name, pattern='*.json', max_age_hours=0):
+    return util.read_json_files(paths.kit_path(name), pattern, max_age_hours)
+
+
+def _compact(o):
+    return json.dumps(o, ensure_ascii=False, separators=(',', ':'), default=str)
+
+
+# ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
+OUTCOME_KEYS = ['kind', 'parent', 'area', 'agents', 'stage', 'mrs', 'qaRuns', 'qaFirstPass', 'qaFails', 'bugs', 'cameBack', 'backWhy', 'backChecks',
+                'localRounds', 'reviewFix', 'decisions', 'hPromoted', 'hStart', 'hClosed', 'spend', 'doneAt', 'closedAt', 'backAt', 'startAt']
+
+
+def outcome_iso(at):
+    """ConvertTo-KitOutcomeIso: UTC text 'yyyy-MM-ddTHH:mm:ssZ' (sorts and compares as a string); None when empty or bad."""
+    t = _at(at)
+    return t.astimezone(UTC).strftime('%Y-%m-%dT%H:%M:%SZ') if t else None
+
+
+def outcome_hours(frm, to):
+    """Get-KitOutcomeHours."""
+    a, b = _at(frm), _at(to)
+    return round((b - a).total_seconds() / 3600, 1) if a and b else None
+
+
+def bug_name(name):
+    """Test-KitBugName (crafty task-items): the kind prefix for bug (tracker.kindPrefixes / tracker.bugPrefix) or '[Bug]'."""
+    fn = _opt('crafty.lib.task_items:bug_name')
+    if fn:
+        return fn(name)
+    kp = config.setting('tracker.kindPrefixes') or {}
+    p = next((str(v) for k, v in (kp.items() if isinstance(kp, dict) else []) if k.lower() == 'bug'), '') or str(config.setting('tracker.bugPrefix', '[Bug]') or '[Bug]')
+    n = re.sub(r'^[A-Z]{2,6}-[A-Z]{2,6}-\d{2,}(?:\.\d+)?\s+', '', str(name or '').lstrip())
+    return bool(p and n.lower().startswith(p.lower())) or bool(re.match(r'^\W*Bug\]', n))
+
+
+def owner_answers():
+    """Get-KitOwnerAnswers: a person's answer, not an agent's, a standing rule's or a superseded one."""
+    crew = ['coordinator'] + sorted(osp.splitext(f)[0] for f in os.listdir(osp.join(paths.KIT_DIR, 'agents')) if f.endswith('.md')) if osp.isdir(osp.join(paths.KIT_DIR, 'agents')) else ['coordinator']
+    crew_rx = re.compile(r'(?i)^(' + '|'.join(re.escape(c) for c in crew) + r')([-_ :]|$)')
+    last = {}
+    for r in log.read_log(['decisions-log'], MIN):
+        if r.get('id') and r.get('event') == 'answered':
+            last[str(r['id'])] = r
+    gone = [s for v in last.values() for s in _list(v.get('supersedes'))]
+    return [v for v in last.values() if v.get('kind') != 'envfix' and v.get('item') != 'standing-rules' and v.get('answer') and not crew_rx.search(_s(v.get('by')))
+            and _s(v.get('source')) != 'rule' and not re.match(r'^standing rule', _s(v.get('by'))) and v.get('id') not in gone]
+
+
+def _args_raw(l):
+    return f"{_s(l.get('argsRaw'))}{'' if l.get('argsRaw') else _compact(l.get('args'))}"
+
+
+def workflow_run_names(u=None):
+    """Get-KitWorkflowRunNames: every name a workflow's board agents join with: launch record run, its transcript folder, its QA
+    runDir (checky rows); usage runs and ids (launch records age out (72 h) before board rows)."""
+    if not u:
+        fn = _opt('bossy.lib.usage:read_usage_result')
+        if fn:
+            try:
+                u = fn()
+            except Exception:
+                u = None
+    leaf = lambda p: osp.basename(str(p).rstrip('\\/')) if p else ''
+    wf = {}
+    for l in _json_files('launches', 'self-*.json'):
+        for n in (_s(l.get('run')), leaf(l.get('wfDir')), leaf(l.get('runDir')), leaf((l.get('args') or {}).get('runDir') if isinstance(l.get('args'), dict) else None)):
+            if n:
+                wf[n] = 1
+    for r in _list((u or {}).get('runs') if isinstance(u, dict) else None):
+        for n in [r.get('run'), r.get('id')] + _list(r.get('ids')):
+            if n:
+                wf[str(n)] = 1
+    return wf
+
+
+def outcome_context():
+    """Get-KitOutcomeContext: task index, [Bug] children, goals-doc rounds, wave reports, owner answers, launches, board spend."""
+    c = {'ix': {}, 'agents': {}, 'local': {}, 'review': {}, 'bugs': {}, 'decisions': {}, 'spend': {}, 'startAt': {}, 'goals': {}}
+    for x in _json_files('tasks'):
+        if x.get('task'):
+            c['ix'][str(x['task'])] = x
+    # [Bug] tasks under a task (its count; never its came-back: owner 2026-11-26, a new defect is not the task failing)
+    for x in c['ix'].values():
+        sp = x.get('spec') or {}
+        if x.get('parent') and (re.search(r'(?i)bug', _s(sp.get('kind'))) or bug_name(_s(sp.get('title'))) or 'bug' in _list(x.get('tags'))):
+            c['bugs'].setdefault(str(x['parent']), []).append(str(x['task']))
+    # local rounds = the Rows of the goals doc's Rounds table (devtools.py ROUNDS_TABLE), its newest published version
+    rx = re.compile(r'(?im)^\|\s*Round\s*\|\s*Date\s*\|\s*Cases run\s*\|\s*Result\s*\|\s*Bugs found\s*\|\s*Fix commit\s*\|\s*Retest\s*\|[^\n]*\n\|[-:| ]+\|[ \t]*\n?((?:\|[^\n]*\n?)*)')
+    pub = paths.kit_path('published')
+    for t in c['ix']:
+        pf = osp.join(pub, re.sub(r'[^\w.-]+', '_', t) + '_testing-ai.json')
+        if osp.isfile(pf):
+            try:
+                b = _s(((jsonio.read_json(pf) or {}).get('rounds') or [{}])[-1].get('body'))
+                m = rx.search(b)
+                if m:
+                    c['goals'][t] = len([l for l in re.split(r'\r?\n', m.group(1)) if l.strip()])
+            except Exception:
+                pass
+    for w in _json_files('waves'):
+        ag = w.get('agents') if isinstance(w.get('agents'), dict) else {}
+        for name, v in ag.items():
+            v = v if isinstance(v, dict) else {}
+            for t in _list(v.get('done')):
+                t = str(t)
+                c['agents'][t] = _uniq([a for a in c['agents'].get(t, []) + [name] if a])
+                c['local'][t] = c['local'].get(t, 0) + _int(v.get('localRounds'))
+                c['review'][t] = c['review'].get(t, 0) + int(bool(v.get('fixedRound')))
+    for d in owner_answers():
+        if d.get('task'):
+            c['decisions'][str(d['task'])] = c['decisions'].get(str(d['task']), 0) + 1
+    ids = list(c['ix'])
+    selfs = _json_files('launches', 'self-*.json')
+    for l in (l for l in selfs if l.get('at') and re.search('buildy', _s(l.get('script')))):   # agent start: the first build run naming the task
+        raw, la = _args_raw(l), outcome_iso(l.get('at'))
+        for t in (t for t in ids if t in raw):
+            if not c['startAt'].get(t) or (la and la < c['startAt'][t]):
+                c['startAt'][t] = la
+    for l in (l for l in selfs if _fl(l.get('spent')) > 0):   # a run's spend split over the tasks its args name
+        raw = _args_raw(l)
+        hit = [t for t in ids if t in raw]
+        for t in hit:
+            c['spend'][t] = c['spend'].get(t, 0.0) + _fl(l.get('spent')) / len(hit)
+    # agents outside a workflow (owner 2026-11-27): a devy's join = the task's agent start, each row's spend split over its items' tasks
+    wf_run = workflow_run_names()
+    for b in _json_files('board'):
+        if not (b.get('items') and b.get('joined') and _s(b.get('run')) not in wf_run and not re.search(r'[\\/]workflows[\\/]', _s(b.get('transcript')))):
+            continue
+        hit = [t for t in ids if t in _s(b.get('items'))]
+        bj = outcome_iso(b.get('joined'))
+        for t in hit:
+            c['spend'][t] = c['spend'].get(t, 0.0) + _fl(b.get('spend')) / len(hit)
+            if _s(b.get('type')) == 'devy' and (not c['startAt'].get(t) or (bj and bj < c['startAt'][t])):
+                c['startAt'][t] = bj
+    return c
+
+
+def _clean(r):
+    return bool(r) and _int(r.get('fail')) == 0 and _int(r.get('notTested')) == 0 and _int(r.get('pass')) > 0
+
+
+def task_outcome(ix, ctx):
+    """Get-KitTaskOutcome: one task's outcome row (ordered keys as the ps1)."""
+    t = _s(ix.get('task'))
+    tr = ix.get('track') or {}
+    runs = _list(ix.get('envRuns'))
+    last = runs[-1] if runs else None
+    # came back = its own checks failed in QA (envRuns fail: pokey finalize counts own defects only), else reopened (MRs after promoted)
+    own = [r for r in runs if _int(r.get('fail')) > 0]
+    fails = len(own)
+    why = 'qa' if fails else ('reopened' if tr.get('reopenedAt') else '')
+    bugs = len(_uniq([b for b in [str(x) for x in ctx['bugs'].get(t, [])] + [_s(r.get('bug')) for r in runs] if b]))
+    mrs = _list(tr.get('mrs'))
+    if last:
+        stage = 'failedTesting' if _int(last.get('fail')) else ('passed' if _clean(last) else 'untested')
+    elif _list(tr.get('liveOn')):
+        stage = 'deployed'
+    elif tr.get('done'):
+        stage = 'promoted'
+    elif mrs:
+        stage = 'review'
+    else:
+        stage = 'open'
+    created = outcome_iso(tr.get('created'))
+    starts = sorted(x for x in [ctx['startAt'].get(t), created] if x)
+    return {
+        'task': t, 'kind': _s((ix.get('spec') or {}).get('kind')), 'parent': _s(ix.get('parent')),
+        'area': ','.join(sorted(set(_repo_name(re.split(r'[!#]', str(m))[0].split('/')[-1]) for m in mrs))),
+        'agents': _list(ctx['agents'].get(t)), 'stage': stage, 'mrs': len(mrs), 'qaRuns': len(runs),
+        'qaFirstPass': _clean(runs[0]) if runs else None, 'qaFails': fails, 'bugs': bugs,
+        'cameBack': bool(why), 'backWhy': why, 'backChecks': ','.join(_uniq([str(i) for r in own for i in _list(r.get('failIds'))])),
+        'localRounds': max(_int(ctx['local'].get(t)), _int(ctx['goals'].get(t))), 'reviewFix': _int(ctx['review'].get(t)),
+        'decisions': _int(ctx['decisions'].get(t)), 'hPromoted': outcome_hours(tr.get('created'), tr.get('doneAt')) if tr.get('done') else None,
+        'hStart': outcome_hours(starts[0] if starts else None, tr.get('doneAt')) if tr.get('done') else None,   # agent start -> promoted
+        'hClosed': outcome_hours(tr.get('created'), last.get('at')) if stage == 'passed' else None, 'spend': int(round(_fl(ctx['spend'].get(t)))),
+        'doneAt': outcome_iso(tr.get('doneAt')) if tr.get('done') else None, 'closedAt': outcome_iso(last.get('at')) if stage == 'passed' else None,
+        'backAt': (sorted(x for x in [outcome_iso(tr.get('reopenedAt'))] + [outcome_iso(r.get('at')) for r in runs if _int(r.get('fail')) > 0] if x) or [None])[0],
+        'startAt': (sorted(x for x in [ctx['startAt'].get(t), created] + [outcome_iso(r.get('at')) for r in runs] if x) or [None])[0],
+        'seen': _stamp(_at(ix.get('updated'))) if ix.get('updated') and _at(ix.get('updated')) else None,   # the task's last change; not in the signature
+    }
+
+
+def read_outcome_rows():
+    """Read-KitOutcomeRows."""
+    f = paths.kit_path('outcomes')
+    out = []
+    if osp.isfile(f):
+        with open(f, encoding='utf-8', errors='replace') as fh:
+            for l in fh:
+                try:
+                    out.append(json.loads(l))
+                except ValueError:
+                    pass
+    return [r for r in out if isinstance(r, dict)]
+
+
+def _sigval(v):
+    if isinstance(v, (list, tuple)):
+        return ','.join(_sigval(x) for x in v)
+    if isinstance(v, datetime.datetime):
+        return outcome_iso(v) or ''
+    return _s(v)
+
+
+def _sig(o):
+    return '|'.join(_sigval(o.get(k)) for k in OUTCOME_KEYS)
+
+
+def update_outcomes(all_=False):
+    """Update-KitOutcomes: rows changed since the last sweep (all_: every task); cumulative fields never shrink -> rows written."""
+    t0 = util.now()
+    stamp_file = paths.kit_path('outcomes-sweep', create=True)
+    stamp = None
+    if not all_ and osp.isfile(stamp_file):
+        stamp = _at((jsonio.read_text(stamp_file) or '').strip())
+    if stamp:
+        st = stamp.timestamp()
+        fresh = lambda n, pat: sum(1 for f in glob.glob(osp.join(glob.escape(paths.kit_path(n)), pat)) if osp.isfile(f) and osp.getmtime(f) > st)
+        left = sum(1 for f in glob.glob(osp.join(glob.escape(paths.kit_path('board')), '*.json')) if osp.getmtime(f) > st and re.search(r'"status":\s*"left"', jsonio.read_text(f) or ''))
+        if not (fresh('tasks', '*.json') + fresh('waves', '*.json') + fresh('launches', 'self-*.json') + left):
+            jsonio.write_atomic(stamp_file, _stamp(t0) + '\n')
+            return 0
+    ctx = outcome_context()
+    n = 0
+    with jsonio.locked(paths.kit_path('outcomes', create=True)):   # supervise and tidy prep: one sweep at a time, else duplicate rows
+        prev = {str(r['task']): r for r in read_outcome_rows() if r.get('task')}
+        for ix in ctx['ix'].values():
+            row = task_outcome(ix, ctx)
+            p = prev.get(row['task'])
+            if p:
+                for k in ('localRounds', 'reviewFix', 'decisions', 'spend'):
+                    row[k] = max(_int(row[k]), _int(p.get(k)))
+                row['agents'] = _uniq([a for a in _list(p.get('agents')) + _list(row['agents']) if a])
+                ps = outcome_iso(p.get('startAt'))
+                if ps and (not row['startAt'] or ps < row['startAt']):   # a start never moves later (its launch file ages out)
+                    row['startAt'] = ps
+                    if row['hStart'] is not None and row['doneAt']:   # nor do its hours shrink (13.8 h read 0.2 h, 2026-12-02)
+                        row['hStart'] = max(_fl(row['hStart']), _fl(outcome_hours(row['startAt'], row['doneAt'])))
+            if p and _sig(p) == _sig(row):
+                continue
+            log.write_log('outcomes', 'state', row)
+            n += 1
+    jsonio.write_atomic(stamp_file, _stamp(t0) + '\n')
+    return n
+
+
+def supervise_flags_outcomes(auto_fix=False, sw=None):
+    """Get-KitSuperviseFlagsOutcomes (hook): every 30 min (sweep 'outcomes' cadence), only when a task, wave or launch file changed."""
+    if sw is not None and hasattr(sw, 'within') and not sw.within('outcomes'):
+        return []
+    out = []
+    try:
+        update_outcomes()
+    except Exception as e:
+        out.append({'level': 'WATCH', 'what': f'outcomes sweep failed: {e}', 'action': 'bossy.py tidy prep reruns it; else a kitty (kind fix)'})
+    return out + mr_spread_flags()
+
+
+def mr_spread_flags():
+    """Get-KitMrSpreadFlags: an open task's first MR per repo opened more than track.mrSpreadMinutes apart -> one WATCH per task;
+    open times cached per ref (one mr.get each, at most 10 new per sweep)."""
+    from _kit import host
+    cf = osp.join(paths.kit_path('cache', create=True), 'mr-opened.json')
+    op = jsonio.read_json(cf, {}) if osp.isfile(cf) else {}
+    op = op if isinstance(op, dict) else {}
+    op['flagged'] = _list(op.get('flagged'))
+    lim = util.fparam('track.mrSpreadMinutes')
+    new, out = 0, []
+    for o in [o for o in (jsonio.read_tracking().get('tasks') or {}).values() if o and not o.get('done') and _s(o.get('task')) not in op['flagged'] and len(_list(o.get('mrs'))) >= 2]:
+        first, cut, new0 = {}, False, new
+        by_repo = {}
+        for r in _list(o.get('mrs')):
+            if re.match(r'^[\w./-]+!\d+$', str(r)):
+                by_repo.setdefault(str(r).split('!')[0], []).append(str(r))
+        for ref in [sorted(g, key=lambda x: int(x.split('!')[1]))[0] for g in by_repo.values()]:   # a repo's lowest iid is its first MR
+            rp, n = ref.split('!', 1)
+            if ref not in op:
+                if new >= 10:
+                    cut = True
+                    continue
+                new += 1
+                try:
+                    m = host.invoke('mr.get', {'repo': host.host_project(rp, raw=True), 'n': n})
+                except Exception:
+                    m = None
+                if not (m or {}).get('created_at'):
+                    continue
+                op[ref] = outcome_iso(m['created_at'])
+            ra = _at(op[ref])
+            rn = rp.split('/')[-1]
+            if ra and (rn not in first or ra < first[rn]):
+                first[rn] = ra
+        at = sorted(first.values())
+        if not cut and new > new0 and len(at) >= 2:   # once per new MR open time, not every sweep
+            try:
+                _add_obs('track.mrSpreadMinutes', (at[-1] - at[0]).total_seconds() / 60)
+            except Exception:
+                pass
+        if not cut and len(at) >= 2:
+            sp = round((at[-1] - at[0]).total_seconds() / 60)
+            if sp > lim:
+                op['flagged'] = op['flagged'] + [_s(o.get('task'))]
+                out.append({'level': 'WATCH', 'what': f"MR-SPREAD {_s(o.get('task'))}: its repos' first MRs opened {sp} min apart (over {_s(lim)}; {', '.join(sorted(first))})",
+                            'action': 'devy opens every MR of a task together and merges each, producers first, once green (crafty ship.md); retro: why the late MR'})
+    if new or op['flagged']:
+        jsonio.write_atomic(cf, _compact(op))
+    return out
+
+
+# ---- summary: worst areas, repeat causes, most fix rounds (tidy prep digest, dashboard)
+OUTCOME_BUCKETS = {'r0': 'passed, 0 fix rounds', 'r1': 'passed, 1 round', 'r2': 'passed, 2 rounds', 'r3': 'passed, 3+ rounds',
+                   'rna': 'passed, rounds not recorded', 'back': 'came back', 'wait': 'not tested yet'}   # the bar's segment order
+
+
+def outcome_rounds(r):
+    """Test-KitOutcomeRounds: rounds recorded (a wave report names the task, or its goals doc has a Rounds table)."""
+    return bool(_list(r.get('agents'))) or _int(r.get('localRounds')) >= 1
+
+
+def outcome_bucket(r):
+    """Get-KitOutcomeBucket."""
+    if r.get('cameBack'):
+        return 'back'
+    if _s(r.get('stage')) != 'passed':
+        return 'wait'
+    if not outcome_rounds(r):
+        return 'rna'
+    n = max(0, _int(r.get('localRounds')) - 1) + _int(r.get('reviewFix'))
+    return 'r3' if n >= 3 else f'r{n}'
+
+
+def _rounds(r):
+    return max(0, _int(r.get('localRounds')) - 1) + _int(r.get('reviewFix'))
+
+
+def _kpi(ts):
+    q = [t for t in ts if t['qa']]
+    bq = [t for t in ts if t['qa'] or t['back']]
+    rd = [float(t['rounds']) for t in ts if t['rounds'] is not None]
+    h = [float(t['hPromoted']) for t in ts if t['hPromoted'] is not None]
+    hs = [float(t['hStart']) for t in ts if t['hStart'] is not None]
+    h1 = [float(t['hPromoted']) for t in ts if t['hPromoted'] is not None and t['nMr'] <= 1]
+    hm = [float(t['hPromoted']) for t in ts if t['hPromoted'] is not None and t['nMr'] > 1]
+    fp, bk = len([t for t in q if t['firstPass']]), len([t for t in bq if t['back']])
+    return {'first': round(100 * fp / len(q)) if q else None, 'firstOf': f'{fp}/{len(q)}', 'back': round(100 * bk / len(bq)) if bq else None,
+            'backOf': f'{bk}/{len(bq)}', 'firstN': len(q), 'backN': len(bq), 'rounds': _lower_median(rd), 'roundsOf': len(rd), 'hours': _lower_median(h),
+            'hoursOf': len(h), 'start': _lower_median(hs), 'startOf': len(hs), 'one': _lower_median(h1), 'oneOf': len(h1), 'multi': _lower_median(hm), 'multiOf': len(hm)}
+
+
+def outcome_stats(days=None, stats_from=None):
+    """Get-KitOutcomeStats: the window's rows, per area / agent, repeat causes, the dashboard's tasks / repos / KPIs / stageDays."""
+    days = int(days if days is not None else util.fparam('outcomes.days'))
+    now = util.now()
+    since = now - datetime.timedelta(days=days)
+    sf = stats_from if stats_from and stats_from > MIN else None
+    if sf and sf > since:
+        since = sf
+    last, all_rows = {}, read_outcome_rows()
+    for r in all_rows:
+        w = r.get('seen') or r.get('at')
+        if r.get('task'):
+            if w and _at(w) and _at(w) >= since:
+                last[str(r['task'])] = r
+            else:
+                last.pop(str(r['task']), None)
+    # status per past day (owner 2026-11-25): the rows replayed to each day's end, the same window rule
+    stage_days, as_of, ri = {}, {}, 0
+    by_at = sorted([r for r in all_rows if r.get('task') and _at(r.get('at'))], key=lambda r: _at(r['at']))
+    if by_at:
+        today = datetime.datetime.now().astimezone().replace(hour=0, minute=0, second=0, microsecond=0)
+        for back in range(max(2, int(util.fparam('supervise.statsDays'))) - 1, 0, -1):
+            day_end = today + datetime.timedelta(days=1 - back)
+            if day_end <= _at(by_at[0]['at']) or (sf and day_end <= sf):
+                continue
+            while ri < len(by_at) and _at(by_at[ri]['at']) < day_end:
+                as_of[str(by_at[ri]['task'])] = by_at[ri]
+                ri += 1
+            win_from = day_end - datetime.timedelta(days=days)
+            if sf and sf > win_from:
+                win_from = sf
+            stage_days[(day_end - datetime.timedelta(days=1)).strftime('%Y-%m-%d')] = [
+                {'id': _s(x.get('task')), 'stage': _s(x.get('stage'))} for x in as_of.values() if (_at(x.get('seen') or x.get('at')) or MIN) >= win_from]
+    rows = list(last.values())
+    for r in rows:   # rows written before alias names
+        r['area'] = ','.join(sorted(set(_repo_name(a) for a in _s(r.get('area')).split(',') if a)))
+    qa = [r for r in rows if _int(r.get('qaRuns')) > 0]
+    hp = sorted(float(r['hPromoted']) for r in rows if r.get('hPromoted') is not None)
+    groups = {}
+    for r in rows:
+        for a in [a for a in _s(r.get('area')).split(',') if a]:
+            groups.setdefault(a, []).append(r)
+    areas = []
+    for a, g in groups.items():
+        gq = [r for r in g if _int(r.get('qaRuns')) > 0]
+        x = {'area': a, 'n': len(g), 'qaN': len(gq), 'firstPass': len([r for r in gq if r.get('qaFirstPass')]), 'cameBack': len([r for r in g if r.get('cameBack')]),
+             'rounds': sum(_rounds(r) for r in g), 'spend': sum(_int(r.get('spend')) for r in g)}
+        x['score'] = 2 * x['cameBack'] + (x['qaN'] - x['firstPass']) + x['rounds']
+        areas.append(x)
+    areas.sort(key=lambda x: (-x['score'], x['area'].lower()))
+    ag = {}
+    for r in rows:
+        for a in _list(r.get('agents')):
+            ag.setdefault(str(a), []).append(_rounds(r))
+    agents = sorted([{'agent': a, 'tasks': len(v), 'rounds': sum(v)} for a, v in ag.items() if sum(v)], key=lambda x: (-x['rounds'], x['agent'].lower()))
+    why = []
+    for w in _json_files('waves'):
+        if not (w.get('at') and _at(w['at']) and _at(w['at']) >= since):
+            continue
+        for name, v in (w.get('agents') or {}).items() if isinstance(w.get('agents'), dict) else []:
+            for d in [d for d in _list((v or {}).get('deferred')) if isinstance(d, dict) and d.get('reason')]:
+                why.append({'skill': 'outcome', 'kind': _s(d.get('kind')), 'text': _s(d.get('reason')), 'ref': f"{_s(w.get('run'))}/{name}"})
+    causes = sorted([g for g in signal_groups(why, [], util.fparam('similarity.wordOverlap', None, 'cause')) if g['n'] >= 2], key=lambda g: -g['n'])
+    # dashboard: one bucket per task, a stacked bar per repo, KPIs with weekly points (the task's promoted day, else its last change)
+    tasks = []
+    for r in rows:
+        w0 = next((x for x in (r.get('doneAt'), r.get('seen'), r.get('at')) if x), None)
+        sa = outcome_iso(r.get('startAt')) if r.get('startAt') else (outcome_iso(_at(r['doneAt']) - datetime.timedelta(hours=_fl(r['hStart'])))
+                                                                    if r.get('doneAt') and r.get('hStart') is not None and _at(r['doneAt']) else None)   # a row from before the field
+        tasks.append({'id': _s(r.get('task')), 'repos': [a for a in _s(r.get('area')).split(',') if a], 'bucket': outcome_bucket(r),
+                      'rounds': _rounds(r) if outcome_rounds(r) else None, 'week': int(math.floor((now - (_at(w0) or now)).total_seconds() / 86400 / 7)),
+                      'at': outcome_iso(w0), 'closedAt': outcome_iso(r.get('closedAt')), 'backAt': outcome_iso(r.get('backAt')), 'firstPass': bool(r.get('qaFirstPass')),
+                      'qa': _int(r.get('qaRuns')) > 0, 'back': bool(r.get('cameBack')), 'why': _s(r.get('backWhy')), 'backChecks': _s(r.get('backChecks')),
+                      'hPromoted': r.get('hPromoted'), 'hStart': r.get('hStart'), 'nMr': _int(r.get('mrs')), 'stage': _s(r.get('stage')), 'startAt': sa})
+    rg = {}
+    for t in tasks:
+        for rp in t['repos']:
+            rg.setdefault(rp, []).append(t)
+    repos = sorted([{'repo': rp, 'n': len(g), 'tested': len([t for t in g if t['bucket'] != 'wait']),
+                     'buckets': {k: [t['id'] for t in g if t['bucket'] == k] for k in OUTCOME_BUCKETS}} for rp, g in rg.items()], key=lambda x: (-x['n'], x['repo'].lower()))
+    weeks = int(math.ceil(days / 7))
+    # after a stats reset the KPIs count only tasks started since it (owner 2026-11-26); the lists and the heatmap keep every task
+    kt = [t for t in tasks if t['startAt'] and _at(t['startAt']) >= sf] if sf else tasks
+    return {'days': days, 'n': len(rows), 'qaN': len(qa), 'firstPass': len([r for r in qa if r.get('qaFirstPass')]), 'cameBack': len([r for r in rows if r.get('cameBack')]),
+            'p50Promoted': hp[(len(hp) - 1) // 2] if hp else None, 'areas': areas, 'agents': agents, 'causes': causes, 'tasks': tasks, 'repos': repos,
+            'stageDays': stage_days, 'kpi': _kpi(kt), 'kpiSince': sf, 'weekly': [_kpi([t for t in kt if t['week'] == w]) for w in range(weeks - 1, -1, -1)]}
+
+
+def run_qa(run, ix):
+    """Get-KitRunQa: a test run's QA outcome from the task index: env runs named <date>[-<time>]-<name>, else its tasks' env runs in its window."""
+    frm = _at(run.get('started'))
+    to = _at(run.get('at'))
+    to = to + datetime.timedelta(minutes=util.fparam('outcomes.runWindowMinutes')) if to else None
+    hit = []
+    for x in _list(ix):
+        for er in _list(x.get('envRuns')):
+            named = bool(run.get('qaName')) and re.match(rf"^\d{{4}}-\d\d-\d\d(-\d{{6}})?-{re.escape(_s(run.get('qaName')))}$", _s(er.get('run')))
+            ea = _at(er.get('at'))
+            in_win = _s(x.get('task')) in [str(t) for t in _list(run.get('tasks'))] and frm and ea and frm <= ea <= to
+            if named or in_win:
+                hit.append({'task': _s(x.get('task')), 'pass': _int(er.get('pass')), 'fail': _int(er.get('fail')), 'nt': _int(er.get('notTested'))})
+    if not hit:
+        return None
+    return {'pass': sum(h['pass'] for h in hit), 'fail': sum(h['fail'] for h in hit), 'nt': sum(h['nt'] for h in hit),
+            'closed': _uniq([h['task'] for h in hit if not h['fail'] and not h['nt'] and h['pass']]), 'failed': _uniq([h['task'] for h in hit if h['fail']]),
+            'untested': _uniq([h['task'] for h in hit if not h['fail'] and h['nt']])}
+
+
+def format_delivery_html(s, up, more=(), blocks='', clock=None, h=None):
+    """Format-KitDeliveryHtml: the dashboard's Trends band (tiles, ONE day heatmap in row groups, blocks, the task list).
+    h = the page's helpers the ps1 took by dynamic scope (supervise_resources Write-KitSuperviseHtml): h.e (escape), h.n1 (number),
+    h.fold(id, title, summary, body, open, tag, cls), h.task_a(id), h.at (now), h.tiles(list), h.day_heat(rows, days, head),
+    h.legend(text, tip), h.split_legend(); clock = Get-KitTaskClock rows (task_clock.task_clock)."""
+    from bossy.lib import task_clock as tcm
+    if clock is None:
+        try:
+            clock = tcm.task_clock(h.at)
+        except Exception:
+            clock = None
+    if not s:
+        s = {'kpi': {}, 'tasks': [], 'repos': []}   # no outcome stats yet: the rest still shows
+    up = up or {}
+    bk = OUTCOME_BUCKETS
+    tone = {'r0': 'sage', 'r1': 'slate', 'r2': 'watch', 'r3': 'plum', 'rna': 'pale', 'back': 'act', 'wait': 'none'}
+    e, n1, at = h.e, h.n1, h.at
+    since = _at(s.get('kpiSince')) if s.get('kpiSince') else None
+    stasks = list(s.get('tasks') or [])
+
+    reset = f"; tasks started since the stats reset ({since.astimezone().strftime('%m-%d %H:%M')})" if since else ''
+
+    def tile(label, v, u, sub, n, shown=''):
+        few = f'; n {n} is under 5: too few to read' if n < 5 else ''
+        return {'v': n1(v) if v is not None else '—', 'u': u if v is not None else None, 'l': shown or f'{label} · n {n}', 't': 'few' if n < 5 else None,
+                'tip': f'{label}: {sub}{reset}{few}'}
+    k = s.get('kpi') or {}
+    wy_n = lambda w, ts: len([t for t in ts if t.get('back') and _s(t.get('why')) == w])
+
+    def wy_of(ts):
+        nr = wy_n('', ts)
+        return f"own QA checks failed {wy_n('qa', ts)} · reopened (MRs after promoted) {wy_n('reopened', ts)}{f' · reason not recorded {nr}' if nr else ''}"
+    wy_split = wy_of(stasks)
+    wy_tile = wy_of([t for t in stasks if t.get('startAt') and _at(t['startAt']) >= since]) if since else wy_split
+    g = lambda key: k.get(key)
+    kt = [tile('QA first pass', g('first'), '%', f"{_s(g('firstOf'))} tasks QA'd clean on the first run", _int(g('firstN'))),
+          tile('came back', g('back'), '%', f"{_s(g('backOf'))} tasks: {wy_tile} (a [Bug] under a task never counts)", _int(g('backN')),
+               f"came back · {_s(g('backOf')).replace('/', ' of ')} {'started since reset' if since else 'tasks'}"),
+          tile('median fix rounds', g('rounds'), '', f"over {_s(g('roundsOf'))} tasks with recorded rounds (a wave report, or the goals doc's Rounds table for an agent outside a workflow)", _int(g('roundsOf'))),
+          tile('agent start to promoted, p50', g('start'), ' h', f"over {_s(g('startOf'))} promoted tasks (start: the first build run naming the task, else its first MR)", _int(g('startOf'))),
+          tile('first MR to promoted, p50', g('hours'), ' h', f"over {_s(g('hoursOf'))} promoted tasks (first MR: the task's first track add)", _int(g('hoursOf'))),
+          tile('tasks with 1 MR to promoted, p50', g('one'), ' h', f"first MR to promoted over {_s(g('oneOf'))} tasks with one MR", _int(g('oneOf'))),
+          tile('tasks with 2+ MRs to promoted, p50', g('multi'), ' h', f"first MR to promoted over {_s(g('multiOf'))} tasks with 2+ MRs", _int(g('multiOf')))]
+    tiles_html = re.sub(r'^<div class=tls>|</div>$', '', h.tiles(kt))
+    tiles = f"<div class=tls data-mk=trend-tiles>{tiles_html}{_s(up.get('tpm'))}{_s(up.get('tiles'))}</div>{_s(up.get('ocList'))}"
+    dy = _list(up.get('days'))
+
+    def day_of(iso):
+        t = _at(iso) if iso else None
+        return t.astimezone().strftime('%Y-%m-%d') if t else ''
+    closed, back = {}, {}
+    for t in stasks:
+        c = day_of(t.get('closedAt'))
+        if c:
+            closed.setdefault(c, []).append(t['id'])
+        b = day_of(t.get('backAt'))
+        if b:
+            back.setdefault(b, []).append(t['id'])
+    no_mr = len([t for t in stasks if not t.get('repos')])
+    flight = {'open': ('in progress', ''), 'review': ('review', ''), 'promoted': ('promoted', 'ws'), 'intest': ('in test', 'fh l-watch'), 'failedTesting': ('failed testing', 'fh l-act')}
+    st_of = lambda st: 'intest' if st in ('deployed', 'untested') else (st if st in flight else '')   # passed: done, not in flight
+    fl = [{'id': t['id'], 'b': st_of(t.get('stage'))} for t in stasks if st_of(t.get('stage'))]
+    mrs = [m for m in _list(up.get('mrs')) if m.get('ref')]
+    dk = [_s(d.get('day')) for d in dy] or [(at - datetime.timedelta(days=i)).strftime('%Y-%m-%d') for i in range(6, -1, -1)]
+    nd = len(dk)
+
+    def align(r):   # a $More row's values by its own dates (d), onto this map's days
+        if not r.get('d'):
+            return r
+        r2 = dict(r)
+        ix = {str(d): i for i, d in enumerate(r['d'])}
+        for fk in ('v', 'tips', 'so', 'tx', 'dt', 'sb'):
+            if r.get(fk):
+                r2[fk] = [r[fk][ix[d]] if d in ix and ix[d] < len(r[fk]) else None for d in dk]
+        return r2
+    repo_of = lambda ref: re.split(r'[!#]', str(ref))[0]
+    lead_all = _lower_median([float(m['lead']) for m in mrs if m.get('lead') is not None])
+
+    def id_list(l):
+        l1 = [x for x in l if x]
+        return f"{', '.join(str(x) for x in l1[:8])}{f' +{len(l1) - 8}' if len(l1) > 8 else ''}"
+    day_card = ''
+    if nd:
+        repo_rows = []
+        names = _uniq([n for n in [_s(r.get('name')) for r in _list(config.value('repos', []))] + [repo_of(m['ref']) for m in mrs] if n])
+        for rn in names:
+            per = [[m for m in mrs if repo_of(m['ref']) == rn and _s(m.get('day')) == d] for d in dk]
+            tot = sum(len(p) for p in per)
+            bk_r = [{'d': day_of(t['backAt']), 'id': t['id']} for t in stasks if rn in t.get('repos', []) and t.get('backAt')]
+            lr = _lower_median([float(m['lead']) for m in mrs if repo_of(m['ref']) == rn and m.get('lead') is not None])
+            tips = []
+            for i in range(nd):
+                m0 = per[i]
+                lt = _lower_median([float(m['lead']) for m in m0 if m.get('lead') is not None])
+                b0 = [x['id'] for x in bk_r if x['d'] == dk[i]]
+                ids0 = f": {id_list([m['ref'] for m in m0])}" if m0 else ''
+                lt0 = f' · lead time p50 {n1(lt)} h' if lt is not None else ''
+                bk0 = f' · came back: {id_list(b0)}' if b0 else ''
+                tips.append(f'{len(m0)} MR(s) merged{ids0}{lt0}{bk0}')
+            repo_rows.append({'n': rn, 'id': True, 'mk': f'mrs-day-{rn}', 'cls': 'fh l-mr', 't': str(tot),
+                              'title': f"{rn}: {tot} MR(s) merged in {nd} days{f' · lead time p50 {n1(lr)} h (open -> merged)' if lr is not None else ''}",
+                              'v': [float(len(p)) for p in per], 'tips': tips})
+        day_runs = up.get('dayRuns') or {}
+        runs_of = lambda d: [x.get('label') if _s(x.get('label')).strip() else x.get('run') for x in _list(day_runs.get(d) if isinstance(day_runs, dict) else None)]
+        fv_of = lambda p: [f'{p}{d}' for d in dk]   # a closed / came-back cell filters the tasks, a runs cell the runs
+
+        def sum_row(n, cls, what, lists, ft, fv):
+            cs = [len([x for x in l if x]) for l in lists]
+            return {'n': n, 'mk': f"{n.replace(' ', '-')}-day", 'cls': cls, 'ft': ft, 'fv': fv, 'v': [float(c) for c in cs], 't': str(sum(cs)),
+                    'tips': [f"{cs[i]} {what}{f': {id_list(lists[i])} · click: list them' if cs[i] else ''}" for i in range(nd)]}
+        sum_rows = [sum_row('tasks closed', '', 'closed', [closed.get(d, []) for d in dk], '#oc-tasks', fv_of('dc')),
+                    sum_row('came back', 'fh l-act', 'came back', [back.get(d, []) for d in dk], '#oc-tasks', fv_of('db')),
+                    sum_row('runs started', 'fh l-fixed', 'run(s) started', [runs_of(d) for d in dk], '#sec-runs', fv_of('d'))]
+        # tasks by outcome (owner 2026-11-24): a row per bucket, a cell = its tasks whose last change (came back: that day) fell on the day
+        t_day = lambda t: day_of(t['backAt'] if t['bucket'] == 'back' and t.get('backAt') else t.get('at'))
+        ob_cls = {'back': 'fh l-act', 'wait': ''}
+        repo_tx = lambda t: ', '.join(t['repos']) if t.get('repos') else 'no MR'
+        ob_rows = []
+        for kk in bk:
+            ts = [t for t in stasks if t['bucket'] == kk]
+            per = [[t for t in ts if t_day(t) == d] for d in dk]
+            cnt = {}
+            for t in ts:
+                for x in (t['repos'] or ['no MR']):
+                    cnt[x] = cnt.get(x, 0) + 1
+            rc = [f'{n} {c}' for n, c in sorted(cnt.items(), key=lambda x: (-x[1], x[0].lower()))]
+            per_repo = f", per repo: {', '.join(rc)}" if rc else ''
+            ob_tips = [f"{len(l)} task(s): {id_list([t0['id'] + f' ({repo_tx(t0)})' for t0 in l])} · click: list them" if l else f'{len(l)} task(s)' for l in per]
+            ob_rows.append({'n': bk[kk], 'sub': ' · '.join(rc), 'mk': f'tasks-{kk}-day', 'cls': ob_cls.get(kk, 'ws'), 't': str(len(ts)), 'ft': '#oc-tasks', 'fv': [f'o{kk}{d}' for d in dk],
+                            'title': f"{bk[kk]}: {len(ts)} task(s) in {s.get('days') or '?'} days (right column){per_repo} · a cell: those whose last change fell on that day",
+                            'v': [float(len(p)) for p in per], 'tips': ob_tips})
+        # work in flight (owner 2026-11-25): a past day = its tasks at that day's end (stageDays), today = now; only today's cell filters
+        sd = s.get('stageDays') if isinstance(s.get('stageDays'), dict) else {}
+        f_rows = []
+        for kk, (fname, fcls) in flight.items():
+            ids = [x['id'] for x in fl if x['b'] == kk]
+            per = [ids if i == nd - 1 else ([x.get('id') for x in _list(sd[dk[i]]) if st_of(_s(x.get('stage'))) == kk] if dk[i] in sd else None) for i in range(nd)]
+            tips = []
+            for i in range(nd):
+                l = [x for x in (per[i] or []) if x]
+                if per[i] is None:
+                    tips.append('no status record')
+                elif i == nd - 1:
+                    tips.append(f"{len(l)} task(s) now{f': {id_list(l)} · click: list them' if l else ''}")
+                else:
+                    tips.append(f"{len(l)} task(s) at the day's end{f': {id_list(l)}' if l else ''}")
+            f_rows.append({'n': fname, 'mk': f'flight-{kk}', 'cls': fcls, 't': str(len(ids)), 'ft': '#oc-tasks', 'fv': [f'st:{kk}' if i == nd - 1 else '' for i in range(nd)],
+                           'title': f"{fname}: {len(ids)} task(s) now (right column) · a past day: its tasks at the day's end",
+                           'v': [None if per[i] is None else float(len(per[i])) for i in range(nd)], 'tips': tips})
+        mr_tx = [f"{r['n']} {r['t']}" for r in sorted([r for r in repo_rows if _int(r['t'])], key=lambda r: (-_int(r['t']), r['n'].lower()))]
+        ck_line = tcm.clock_line(clock) if _list(clock) else ''
+        mr_part = f" ({' · '.join(mr_tx)})" if mr_tx else ''
+        ck_part = f' · {ck_line}' if ck_line else ''
+        dl_ex = f"{len(mrs)} MRs merged{mr_part} · {sum_rows[0]['t']} tasks closed · {sum_rows[1]['t']} came-back events in {nd} d{ck_part}"
+        ob_n = lambda ks: len([t for t in stasks if t['bucket'] in ks])
+        kfirst = k.get('first')
+        ob_ex = f"passed {ob_n(('r0', 'r1', 'r2', 'r3', 'rna'))} · came back {ob_n(('back',))} of {len(stasks)} tasks{f' ({wy_split})' if ob_n(('back',)) else ''} · not tested yet {ob_n(('wait',))}{f' · QA first pass {kfirst}%' if kfirst is not None else ''}"
+        # test checks join the outcome group (owner 2026-11-26): their header's line after the outcomes', their rows under it
+        more = [m for m in (more or []) if m]
+        qa_h = next((m for m in more if m.get('g') == 'qa' and m.get('hd')), None)
+        more = [m for m in more if not (m.get('g') == 'qa' and m.get('hd'))]
+        grp = lambda gname, hd, cn, ex='': {'hd': hd, 'g': gname, 'cn': cn, 'ex': ex}
+        qa_ex = f" &#183; {e(_s(qa_h.get('cn')) + ' checks')} {_s(qa_h.get('ex'))}" if qa_h else ''
+        all_rows = ([grp('mr', 'Delivery', '', e(dl_ex))] + repo_rows + sum_rows + f_rows
+                    + [grp('out', 'Outcomes and test checks' if qa_h else 'Tasks by outcome', len(stasks), f'{e(ob_ex)}{qa_ex}')] + ob_rows + [align(m) for m in more])
+        legend = h.legend(f'outlined = today · {h.split_legend()}', "a cell = that day's value, shaded by the row's peak · the right column: 7 days (sum, or as the row's tooltip says) · a group header folds its rows · a click on a task row's cell or runs started filters the tasks and runs · est. cost and tokens: a tile per type, each shaded by its own 7-day peak; a narrow cell shows the total over a bar · hover a cell for every value and its cost")
+        day_card = h.fold('dl-days', 'Per day', f"{len(mrs)} MRs{f' · lead time p50 {n1(lead_all)} h' if lead_all is not None else ''}",
+                          f"{h.day_heat(all_rows, dk, 'series · day')}{legend}{f'<p class=m>{no_mr} task(s) without an MR (outcome rows: no MR)</p>' if no_mr else ''}",
+                          open=True, tag='h4', cls='sub st uc dlr')
+    # the tasks behind a click; a task with a clock: its clock on the row, a clocked task with no outcome record lists under in progress
+    ck = {_s(c.get('task')): c for c in _list(clock)}
+
+    def ck_of(i):
+        c0 = ck.pop(str(i), None)
+        return tcm.format_cell(c0, True) if c0 else ''
+    rows = []
+    for t in stasks:
+        fk = _uniq([x for x in [f'dc{day_of(t.get("closedAt"))}' if day_of(t.get('closedAt')) else '', f'db{day_of(t.get("backAt"))}' if day_of(t.get('backAt')) else '',
+                                (lambda od: f"o{t['bucket']}{od}" if od else '')(day_of(t['backAt'] if t['bucket'] == 'back' and t.get('backAt') else t.get('at'))),
+                                f"st:{st_of(t.get('stage'))}" if st_of(t.get('stage')) else ''] if x])
+        if fk:
+            why = ''
+            if t.get('back'):
+                why = ' · came back: ' + (f"own checks{' ' + t['backChecks'] if t.get('backChecks') else ''} failed" if t.get('why') == 'qa' else ('reopened' if t.get('why') else 'reason not recorded'))
+            rows.append(f"<li data-fk='{e(' '.join(fk))}'>{h.task_a(t['id'])}<span class='chip ob-{tone[t['bucket']]}'>{e(bk[t['bucket']])}</span><span class=m>{e(', '.join(t.get('repos') or []) + why)}</span>{ck_of(t['id'])}</li>")
+    for c in sorted([c for c in ck.values() if not c.get('done')], key=lambda c: -_fl(c.get('min'))):
+        rows.append(f"<li data-fk='st:open'>{h.task_a(c.get('task'))}{tcm.format_cell(c, True)}</li>")
+    lst = f"<div id=oc-tasks class='ftl uc'><p class=fclr hidden>Tasks: <b></b> <button type=button>Clear</button></p><ul class=otl>{''.join(rows)}</ul></div>"
+    return f'{tiles}{day_card}{blocks or ""}{lst}'
+
+
+def outcome_lines(days=None):
+    """Get-KitOutcomeLines: the tidy digest's Outcomes part."""
+    days = int(days if days is not None else util.fparam('outcomes.days'))
+    s = outcome_stats(days)
+    if not s['n']:
+        return []
+
+    def cut(x, m=120):
+        x = re.sub(r'\s+', ' ', _s(x))
+        return x[:m - 3] + '...' if len(x) > m else x
+    p50 = f", p50 {_s(s['p50Promoted'])} h to promoted" if s['p50Promoted'] is not None else ''
+    out = [f"{s['n']} task(s) in {days} d: QA first pass {s['firstPass']}/{s['qaN']}, came back {s['cameBack']} (own QA checks failed, or reopened){p50}"]
+    out += [f"area {a['area']}: {a['n']} task(s), first pass {a['firstPass']}/{a['qaN']}, came back {a['cameBack']}, fix rounds {a['rounds']}" for a in [a for a in s['areas'] if a['score']][:5]]
+    out += [f"agent {a['agent']}: {a['rounds']} fix round(s) over {a['tasks']} task(s)" for a in s['agents'][:5]]
+    for g in s['causes'][:5]:
+        refs = f" ({', '.join(_s(r) for r in g['refs'][:3])})" if g['refs'] else ''
+        out.append(f"cause {g['n']}x: {cut(g['text'])}{refs}")
+    return out
+
+
+# ---- patterns: one topic, the same owner choice 3+ times, no contrary answer -> a standing rule proposal
+RULE_NEVER_GATES = ['deploy', 'rollback', 'secret', 'data', 'close', 'merge', 'premerge']
+TIDY_COMMON = 'that this with from then when what they have were been into only also than after which there does fixed'.split(' ')
+_NEVER_RX = None
+
+
+def rule_never_rx():
+    """$KitRuleNeverRx: words a question never gets a standing rule for (the kit's hard rule) + decide.neverAuto (an org's regex words)."""
+    global _NEVER_RX
+    if _NEVER_RX is None:
+        extra = []
+        for x in _list(config.setting('decide.neverAuto', [])):
+            try:
+                re.compile(x)
+                extra.append(x)
+            except re.error:
+                _warn(f"decide.neverAuto '{x}' is no regex: skipped")
+        words = ['prod(?!uct)\\w*', 'deploy\\w*', 'release', 'rollback', 'secret\\w*', 'credential\\w*', 'customer\\w*', 'client[- ]facing', '\\w+[- ](visible|facing)',
+                 'tenant\\w*', 'migrat\\w*', 'backfill\\w*', 'delete\\w*', 'drop', 'truncate', 'purge', 'data'] + extra
+        _NEVER_RX = re.compile(r'(?i)\b(' + '|'.join(words) + r')\b')
+    return _NEVER_RX
+
+
+def word_set(text):
+    """Get-KitWordSet (core markdown.word_set once filled)."""
+    fn = _core('markdown', 'word_set')
+    if fn:
+        return set(fn(text))
+    return {m for m in re.findall(r'[a-z][a-z0-9_-]{3,}', _s(text).lower()) if m not in TIDY_COMMON}
+
+
+def overlap(a, b):
+    """Get-KitOverlap: Jaccard."""
+    fn = _core('markdown', 'overlap')
+    if fn:
+        return fn(a, b)
+    if not a or not b:
+        return 0
+    i = len([w for w in a if w in b])
+    return i / (len(a) + len(b) - i)
+
+
+def topic_words(question):
+    """Get-KitTopicWords."""
+    q = re.sub(r'\([^)]*\)', ' ', _s(question))
+    q = re.sub(r'\b[A-Za-z]+-\d+[a-z]?\b', ' ', q)
+    q = re.sub(r'\b[0-9a-z_]*\d[0-9a-z_]*\b', ' ', q)
+    return word_set(q)
+
+
+def choice_words(answer):
+    """Get-KitChoiceWords: choice words keep short ones (no, keep, all): polarity matters."""
+    s = _s(answer).lower()
+    s = re.sub(r'\(recommended\)', ' ', s)
+    s = re.sub(r'\((owner|by|via|standing)[^)]*\)', ' ', s)
+    s = re.sub(r'^\s*[a-z0-9]{1,2}\s*[:.)]\s+', '', s)
+    s = re.sub(r'\b(?:[de]-\d{14}\S*|(?:dec|envfix|debate)-[a-z0-9]+(?:-[a-z0-9]+)*)', ' ', s)
+    s = re.sub(r"\b(don|doesn|didn|won|can|shouldn|wouldn|isn|aren|couldn)['’]?t\b|\bcannot\b", ' not ', s)
+    stop = {'the', 'an', 'of', 'to', 'on', 'in', 'for', 'and', 'or', 'as', 'is', 'it', 'be', 'by', 'at', 'its'}
+    return {m for m in re.findall(r'[a-z][a-z0-9-]+', s) if m not in stop}
+
+
+def to_word_set(words):
+    """ConvertTo-KitWordSet."""
+    return {str(x) for x in _list(words)}
+
+
+def same_choice(a, b, min_=None):
+    """Test-KitSameChoice: the shorter answer's words sit in the longer one and both say no, or neither does."""
+    min_ = util.fparam('similarity.wordOverlap', None, 'sameChoice') if min_ is None else min_
+    if not a or not b:
+        return False
+    neg = lambda s: any(x in ('no', 'not', 'never', 'none', 'without', 'dont', 'cant', 'wont', 'nothing', 'neither', 'skip') for x in s)
+    if neg(a) != neg(b):
+        return False
+    return len([x for x in a if x in b]) / min(len(a), len(b)) >= min_
+
+
+def rule_sensitive(gate, question):
+    """Test-KitRuleSensitive."""
+    return gate in RULE_NEVER_GATES or bool(rule_never_rx().search(_s(question)))
+
+
+def _q(d):
+    return _s(d.get('ask') or d.get('question'))
+
+
+def decision_patterns(min_=None, topic=None, same=None):
+    """Get-KitDecisionPatterns."""
+    min_ = int(util.fparam('decide.patternMin')) if min_ is None else min_
+    topic = util.fparam('similarity.wordOverlap', None, 'topic') if topic is None else topic
+    same = util.fparam('similarity.wordOverlap', None, 'sameChoice') if same is None else same
+    groups = []
+    for d in sorted(owner_answers(), key=lambda d: _at(d.get('at')) or MIN):
+        w = topic_words(_q(d))   # ask: the bare question (no plain-words context)
+        if len(w) < 2:
+            continue
+        hit = next((g for g in groups if g['gate'] == _s(d.get('gate')) and any(overlap(x, w) >= topic for x in g['words'])), None)
+        if hit:
+            hit['items'].append(d)
+            hit['words'].append(w)
+        else:
+            groups.append({'gate': _s(d.get('gate')), 'items': [d], 'words': [w]})
+    out = []
+    for g in groups:
+        if len(g['items']) < min_:
+            continue
+        ref = g['items'][-1]
+        rw = choice_words(ref.get('answer'))
+        agree = [x for x in g['items'] if same_choice(choice_words(x.get('answer')), rw, same)]
+        if len(agree) < min_ or len(agree) != len(g['items']):   # one contrary answer: no pattern
+            continue
+        rq = _q(ref)
+        out.append({'gate': g['gate'], 'question': rq, 'answer': _s(ref.get('answer')), 'evidence': [x.get('id') for x in g['items']], 'words': sorted(topic_words(rq)),
+                    'auto': not any(rule_sensitive(_s(x.get('gate')), _q(x)) for x in g['items'])})
+    return out
+
+
+# ---- rules: proposals, the owner's approval (one decide ask), rules/standing-rules.local.md, auto-answers
+def read_standing_rules():
+    """Read-KitStandingRules."""
+    return [r for r in ((jsonio.read_state(paths.kit_path('standing-rules')) or {}).get('rules') or []) if r]
+
+
+def person_id():
+    """Get-KitPersonId: tracker.owner, else the kit's git user.email, else the OS user (kitbag.py person_id: the same)."""
+    p = _s(config.setting('tracker.owner', ''))
+    if not p:
+        try:
+            p = (proc.run_exe('git', ['-C', paths.KIT_DIR, 'config', 'user.email'], timeout=20).out or '').strip()
+        except Exception:
+            p = ''
+    if not p:
+        p = getpass.getuser()
+    return p.lower()
+
+
+def standing_rules_data(ok):
+    """ConvertTo-KitStandingRulesData."""
+    return {'rules': [{'id': _s(r.get('id')), 'text': _s(r.get('text')), 'question': _s(r.get('question')), 'answer': _s(r.get('answer')), 'guidance': not r.get('auto'),
+                       'pick': _s(r.get('pick')), 'evidence': [_s(x) for x in _list(r.get('evidence'))], 'approved': _s(r.get('approvedAt'))[:10], 'by': _s(r.get('approvedBy'))} for r in ok]}
+
+
+def save_standing_rules(rules):
+    """Save-KitStandingRules: the state file + rules/standing-rules.local.md (approved rules of this person only)."""
+    jsonio.write_state(paths.kit_path('standing-rules', create=True), {'rules': list(rules)}, 1)
+    me = person_id()
+    md = osp.join(paths.KIT_DIR, 'rules', 'standing-rules.local.md')
+    ok = [r for r in rules if r.get('status') == 'approved' and (not r.get('person') or _s(r.get('person')) == me)]
+    if not ok:
+        if osp.exists(md):
+            os.remove(md)
+        return
+    os.makedirs(osp.dirname(md), exist_ok=True)
+    from _kit import markdown
+    with open(md, 'w', encoding='utf-8', newline='') as fh:   # formats/standing-rules.json
+        fh.write(markdown.format_doc('standing-rules', standing_rules_data(ok)))
+
+
+def find_standing_rule(rules, gate, words, min_=None):
+    """Find-KitStandingRule."""
+    min_ = util.fparam('similarity.wordOverlap', None, 'ruleMatch') if min_ is None else min_
+    sc = [(r, overlap(to_word_set(r.get('words')), words)) for r in rules if _s(r.get('gate')) == gate]
+    sc = sorted([x for x in sc if x[1] >= min_], key=lambda x: -x[1])
+    return sc[0][0] if sc else None
+
+
+def set_standing_rule_answer(ask_id, answer, by):
+    """Set-KitStandingRuleAnswer: "A" / "all" = every rule of the ask; else the ids it names; the rest of the ask -> rejected."""
+    f = paths.kit_path('standing-rules', create=True)
+    with jsonio.locked(f):
+        rules = read_standing_rules()
+        mine = [r for r in rules if r.get('askId') == ask_id and r.get('status') == 'proposed']
+        if not mine:
+            return
+        named = [r['id'] for r in mine if re.search(rf"(?<![\w-]){re.escape(_s(r.get('id')))}(?![\w-])", _s(answer))]
+        if re.search(r'(?i)\b(except|but not|excluding)\b', _s(answer)):   # unclear pick: the next prep asks again
+            for r in mine:
+                r['askId'] = ''
+            save_standing_rules(rules)
+            return
+        all_ = not named and re.search(r'(?i)^\s*(a\s*([:.)]|$)|approve all\b|all\b|yes\b)', _s(answer))
+        for r in mine:
+            if all_ or r['id'] in named:
+                r.update(status='approved', approvedAt=_stamp(), approvedBy=by, person=person_id())
+            else:
+                r['status'] = 'rejected'
+        save_standing_rules(rules)
+
+
+def env_blame_gap(text, diagnostic, d):
+    """Get-KitEnvBlameGap: an ask that blames a lane or the env for what it cannot do -> the refusal text; '' = may be asked."""
+    env_word = r'(?:lanes?|emulators?|simulators?|avds?|local env(?:ironment)?)'
+    cant = r"(?:can(?:no|['’])?t|can not|unable to|does(?: not|n['’]t) (?:support|work)|not supported|unsupported|not possible|impossible|no way to|could(?: not|n['’]t)|won['’]t|will not|fails? to|failed to|not able to|not available)"
+    m = re.search(rf'(?i)\b{env_word}(?:\s+[\w-]+){{0,3}}?\s+{cant}\b|\b{cant}\b[^.;:]{{0,60}}\b(?:on|in|by|with) (?:the |a |an |this |our |any )?(?:[\w-]+ )?{env_word}\b(?=\s*(?:[,.:;?!)]|$))', _s(text))
+    if not m:   # "in the lane list" is product talk
+        return ''
+    blame = m.group(0)
+    fix_ids = [x.lower() for x in re.findall(r'(?i)\benvfix-[a-z0-9-]+', _s(diagnostic)) if osp.exists(osp.join(d, f'{x.lower()}.json'))]
+    if len(_s(diagnostic).split()) >= 6 and fix_ids:
+        return ''
+    return (f'decide ask refused: it blames the env ("{blame}"). An env failure is an ENV-FIX first, never a waiver: 1. check it (phoney.py status: caps and play on / off, '
+            'the package state, the config, the device log); 2. bossy.py decide ask -Kind envfix -Question "<what fails + what you checked>" (kitty fixes it); 3. still a limit: '
+            'ask again with -Diagnostic "<what was checked and found>; <that ENV-FIX id>". Not about the env: reword the question. Nothing was asked.')
+
+
+def ask_gap(kind, context, question, opts, recommend, option_text, diagnostic, d):
+    """Get-KitAskGap: decide ask's refusal text ('' = it may be asked). Owner 2026-11-23: today + why, each option's effect, a pick."""
+    if kind != 'decision':
+        return ''
+    opts = _list(opts)
+    miss = []
+    if not context and len(_s(question).split(' ')) < 15:
+        miss.append('-Context "today: <what happens now, a short example>; why it comes up"')
+    if len(opts) < 2:
+        miss.append('two or more -Options')
+    if any(not o.get('description') and len(_s(o.get('label')).split()) < 6 for o in opts):
+        miss.append('each option "<key>: <label> — <its effect on users / business / cost / risk, plain words>"')
+    if not recommend:
+        miss.append('-Recommend <key> (the default when the owner is not sure)')
+    if miss:
+        return f"decide ask refused: missing {'; '.join(miss)}. Plain words; a technical term gets a one-line explanation. Nothing was asked."
+    return env_blame_gap(f'{context} {question} {option_text}', diagnostic, d)
+
+
+def standing_rule_answer(ask, rule_id='', context=''):
+    """Get-KitStandingRuleAnswer: a pending ask matching an approved, auto rule -> (answer text, rule id); None = ask the owner."""
+    if ask.get('kind') != 'decision' or ask.get('item') == 'standing-rules':
+        return None
+    qc = f"{_s(ask.get('question'))} {context}"
+    if rule_sensitive(_s(ask.get('gate')), qc):   # a named rule that stays silent says why
+        if rule_id:
+            sw = f"gate {ask.get('gate')}" if _s(ask.get('gate')) in RULE_NEVER_GATES else f"the word '{rule_never_rx().search(qc).group(0)}'"
+            _warn(f'-Rule {rule_id}: {sw} makes this a deploy / prod / data / customer-visible ask, never answered by a rule: asking the owner')
+        return None
+    me = person_id()
+    auto = [r for r in read_standing_rules() if r.get('status') == 'approved' and r.get('auto') and (not r.get('person') or _s(r.get('person')) == me)
+            and not rule_sensitive(_s(r.get('gate')), _s(r.get('question')))]   # another person's rule never answers here
+    if rule_id and not any(r.get('id') == rule_id for r in auto):
+        _warn(f'-Rule {rule_id} is no approved auto rule (decide rules lists them; guidance rules are never auto-answered)')
+        return None
+    aw = topic_words(ask.get('question'))
+    mn = util.fparam('similarity.wordOverlap', None, 'ruleMatch')
+    neg = r'(?i)\b(not|never|stop|don.?t|no longer)\b'
+    cands = []
+    for r in auto:
+        if rule_id and r.get('id') != rule_id or (_s(ask.get('gate')) and _s(r.get('gate')) != _s(ask.get('gate'))):
+            continue
+        rw = to_word_set(r.get('words'))
+        inn = len([w for w in rw if w in aw])
+        cov = inn / len(rw) if len(rw) >= 5 else 0
+        ov = overlap(rw, aw)
+        ng = bool(re.search(neg, _s(ask.get('question')))) and not re.search(neg, _s(r.get('question')))
+        if ng:
+            cov = ov = 0
+        sg = bool(_s(r.get('gate'))) and _s(ask.get('gate')) == _s(r.get('gate'))
+        ok = (cov >= 0.5 or ov >= mn or (sg and bool(_s(r.get('pick'))) and not ng and bool(_list(ask.get('options'))))) if rule_id else False
+        sc = max(ov, cov)
+        if sc >= mn or ok:
+            cands.append((r, sc))
+    cands.sort(key=lambda x: -x[1])
+    if not cands:
+        if rule_id:
+            rg = _s(next((r for r in auto if r.get('id') == rule_id), {}).get('gate'))
+            _warn(f"-Rule {rule_id}: the question shares too few words with the rule's (decide rules shows it){f'; an ask of its gate passes -Gate {rg}' if rg and _s(ask.get('gate')) != rg else ''}; asking the owner")
+        return None
+    r = cands[0][0]
+    rw = choice_words(r.get('answer'))
+    opts = _list(ask.get('options'))
+    if not opts:
+        return f"{_s(r.get('answer'))} (standing rule {r['id']})", r['id']
+    fit = []
+    for o in opts:
+        hd = re.split(r' - | — |;', _s(o.get('label')))[0]
+        ow = choice_words(hd)
+        ok = (bool(re.search(r['pick'], hd)) and not re.search(r'(?i)^\W*(no|not|never|don.?t|skip|cancel)', hd)) if r.get('pick') else same_choice(ow, rw)
+        if ok:
+            fit.append((o, overlap(ow, rw)))
+    fit.sort(key=lambda x: -x[1])
+    if not (fit and (len(fit) == 1 or fit[0][1] > fit[1][1])):
+        _warn(f"standing rule {r['id']} matches but {'two options fit' if fit else 'no option makes its choice'} (the coordinator sets it: decide rules -Rule {r['id']} -PickRx '<regex of the wanted option label>')")
+        return None
+    with jsonio.locked(paths.kit_path('standing-rules')):
+        rules = read_standing_rules()
+        for x in rules:
+            if x.get('id') == r['id']:
+                x['used'] = _int(x.get('used')) + 1
+        save_standing_rules(rules)
+    return f"{_s(fit[0][0].get('key'))}: {_s(fit[0][0].get('label'))} (standing rule {r['id']})", r['id']
+
+
+def format_rules_ask(open_, max_words=70):
+    """Format-KitRulesAsk: the ask's question under the decision-request cap: cut quotes, then list the rest by id."""
+    def cut(s, n):
+        ws = _s(s).split()
+        return ' '.join(ws[:n]) + '...' if len(ws) > n else ' '.join(ws)
+    each = [f"{r['id']}: \"{cut(r.get('question'), 10)}\" -> \"{cut(r.get('answer'), 6)}\"{'' if r.get('auto') else ' [guidance]'} ({len(_list(r.get('evidence')))}x)" for r in open_]
+    q = ''
+    for n in range(len(each), 0, -1):
+        rest = [r['id'] for r in open_[n:]]
+        q = ('Standing rules from repeated answers (approve once; decide ask then answers matching questions, logged, revocable): ' + ' · '.join(each[:n])
+             + (f" · also {', '.join(rest)} (decide rules)" if rest else ''))
+        if len(q.split()) <= max_words:
+            break
+    return q
+
+
+_CREW_BY = r'^(coordinator|devy|checky|revy|kitty|briefy|rechy|datay|opsy|watchy|vidy|steppy)'
+
+
+def _new_name(kind, text, cap=20):
+    """New-KitName (crafty task-items, area crafty)."""
+    return util.need('crafty.lib.task_items:new_name')(kind, text, cap=cap)
+
+
+def _decide_ask(args):
+    """Invoke-Decide ask (bossy.py decide, area bossy) as a child: its stdout lines."""
+    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.SKILLS, 'bossy', 'bossy.py'), 'decide', 'ask'] + args, timeout=120)
+    return (r.out or '').splitlines()
+
+
+def invoke_standing_rules(propose=False, approve='', revoke='', by='owner', json_=False, rule='', pick='', text=''):
+    """Invoke-KitStandingRules (bossy.py decide rules): prints its lines, returns the exit code."""
+    f = paths.kit_path('standing-rules', create=True)
+    show = lambda r: f'"{r["text"]}" (owner words)' if r.get('text') else f'asked "{_s(r.get("question"))}" -> "{_s(r.get("answer"))}"'
+    if text:   # owner 2026-11-30: a free-text rule (owner words): approved, guidance only (never auto-answers)
+        if re.match(_CREW_BY, by):
+            print("REFUSED: a standing rule is the owner's words: use -By owner (the coordinator relays them)")
+            return 1
+        with jsonio.locked(f):
+            rules = read_standing_rules()
+            tr = {'id': _new_name('rule', text, 20), 'status': 'approved', 'gate': '', 'question': '', 'answer': '', 'text': text, 'evidence': [], 'words': [], 'auto': False,
+                  'approvedAt': _stamp(), 'approvedBy': by}
+            rules.append(tr)
+            save_standing_rules(rules)
+        print(f"APPROVED {tr['id']}: {show(tr)} (revoke: decide rules -Revoke {tr['id']})")
+        return 0
+    if rule and pick:   # the regex an option label must match for this rule's choice
+        if re.match(_CREW_BY, by):
+            print("REFUSED: a pick is the owner's (or the coordinator relaying one): use -By owner")
+            return 1
+        try:
+            re.compile(pick)
+        except re.error:
+            print(f'{pick} is no regex')
+            return 2
+        with jsonio.locked(f):
+            rules = read_standing_rules()
+            hit = [r for r in rules if r.get('id') == rule]
+            for r in hit:
+                r['pick'] = pick
+            if hit:
+                save_standing_rules(rules)
+        if not hit:
+            print(f'no standing rule {rule}')
+            return 1
+        print(f'PICK {rule}: {pick}')
+        return 0
+    if revoke or approve:
+        ids = config.split_list([x for x in (revoke, approve) if x])
+        with jsonio.locked(f):
+            rules = read_standing_rules()
+            hit = [r for r in rules if r.get('id') in ids or (approve == 'all' and r.get('status') == 'proposed')]
+            for r in hit:
+                if revoke:
+                    r.update(status='revoked', revokedAt=_stamp())
+                else:
+                    r.update(status='approved', approvedAt=_stamp(), approvedBy=by)
+            if hit:
+                save_standing_rules(rules)
+        if not hit:
+            print(f"no standing rule {', '.join(ids)}")
+            return 1
+        _out([f"{r['status'].upper()} {r['id']}: {show(r)}" for r in hit])
+        return 0
+    if propose:
+        with jsonio.locked(f):
+            rules, added = read_standing_rules(), []
+            for p in decision_patterns():
+                have = find_standing_rule(rules, p['gate'], to_word_set(p['words']))
+                if have:   # rejected / revoked stay so: the owner re-opens with -Approve
+                    have['evidence'] = _uniq(_list(have.get('evidence')) + _list(p['evidence']))
+                    continue
+                r = {'id': _new_name('rule', p['question'], 20), 'status': 'proposed', 'gate': p['gate'], 'question': p['question'], 'answer': p['answer'],
+                     'evidence': list(p['evidence']), 'words': list(p['words']), 'auto': p['auto'], 'proposedAt': _stamp(), 'askId': ''}
+                rules.append(r)
+                added.append(r)
+            save_standing_rules(rules)
+        open_ = [r for r in read_standing_rules() if r.get('status') == 'proposed' and not r.get('askId')]
+        if open_ and not [d for d in _json_files('decisions') if d.get('item') == 'standing-rules' and d.get('status') == 'pending']:
+            q = format_rules_ask(open_)
+            ask = _decide_ask(['-Run', 'tidy', '-Agent', 'coordinator', '-Item', 'standing-rules', '-Context', 'you answered these questions the same way 3+ times', '-Question', q,
+                               '-Options', 'A: approve all — each answers its future matches', 'B: approve none — keep asking', 'C: approve only the sr- ids I name — the rest stay asked',
+                               '-Recommend', 'A', '-NoPublish'])
+            m = re.search(r'DECISION (\S+)', ' '.join(ask))
+            ask_id = m.group(1) if m else ''
+            if ask_id:
+                with jsonio.locked(f):
+                    rules = read_standing_rules()
+                    for r in rules:
+                        if r.get('id') in [o['id'] for o in open_]:
+                            r['askId'] = ask_id
+                    save_standing_rules(rules)
+            print(f"PROPOSED {len(open_)} standing rule(s) ({', '.join(o['id'] for o in open_)}): ask {ask_id}")
+        elif added:
+            print(f'PROPOSED {len(added)} standing rule(s): they join the next ask (one is pending)')
+        return 0
+    all_ = read_standing_rules()
+    if json_:
+        print(json.dumps(all_, ensure_ascii=False, indent=2))
+        return 0
+    if not all_:
+        print('no standing rules (decide rules -Propose finds patterns)')
+        return 0
+    for r in all_:
+        gate = f" [{r['gate']}]" if r.get('gate') else ''
+        used = f" | used {r['used']}x" if r.get('used') else ''
+        print(f"{_s(r.get('status')).upper()} {r.get('id')}{gate}: {show(r)}{'' if r.get('auto') else ' (guidance)'} | evidence {', '.join(_s(x) for x in _list(r.get('evidence')))}{used}")
+    return 0
+
+
+# ---- retro due: one rule for health, supervise and report
+def retro_since():
+    """Get-KitRetroSince."""
+    m = paths.kit_path('last-retro')
+    return (_at((jsonio.read_text(m) or '').strip()) or MIN) if osp.isfile(m) else MIN
+
+
+def _signal_lines():
+    f = paths.kit_path('signals')
+    if not osp.isfile(f):
+        return []
+    with open(f, encoding='utf-8', errors='replace') as fh:
+        return fh.read().splitlines()
+
+
+def retro_due(run_finished=False):
+    """Get-KitRetroDue: signals since the last retro after a finished run, or retro.dueSignals of them without one; guard blocks shown."""
+    since = retro_since()
+    n = 0
+    for l in _signal_lines():
+        m = re.search(r'"at":"([^"]+)"', l)
+        if '"kind":"retired"' not in l and m and (_at(m.group(1)) or MIN) > since:
+            n += 1
+    g = len([r for r in log.read_log(['guard'], since) if r.get('event') == 'deny'])
+    if n >= int(util.fparam('retro.dueSignals')) or (run_finished and n):
+        return f'{n} signal(s) + {g} guard block(s) since the last retro'
+    return None
+
+
+# ---- tidy: /tidy script step (digest + upkeep) and retro stamp
+def _cut(s, n=140):
+    s = re.sub(r'\s+', ' ', _s(s))
+    return s[:n - 3] + '...' if len(s) > n else s
+
+
+@cli.aliases(prep_run=['Run'])
+def invoke_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=False):
+    """Invoke-Tidy (bossy.py tidy prep | done): prints its lines, returns the exit code."""
+    if action == 'done':   # signals up to the prep time count as reviewed
+        t = _at(at)
+        if not t:
+            print('usage: tidy done -At <time>')
+            return 2
+        m = paths.kit_path('last-retro', create=True)
+        if not dry_run:
+            with open(m, 'w', encoding='utf-8') as fh:
+                fh.write(_stamp(t) + '\n')
+            if osp.exists(m + '.start'):   # .start: the old workflow's marker
+                os.remove(m + '.start')
+        print(f"last retro = {t.astimezone().strftime('%Y-%m-%dT%H:%M:%S')}")
+        return 0
+    if action != 'prep':
+        print('usage: tidy prep [-DryRun] [-Json] [-Detach -Run <run>] | tidy done -At <time> [-DryRun]')
+        return 2
+    if prep_run and not re.match(r'^[\w.-]+$', prep_run):
+        print('usage: tidy prep -Detach -Run <run> (letters, digits, . _ -)')
+        return 2
+    pf = osp.join(paths.kit_path('retros', create=True), f'prep-{prep_run}') if prep_run else ''   # <run>.json: the result line
+    if detach:   # a workflow step: prep takes 2-4 min, one call is capped (guard.fgTimeoutMaxSec)
+        if not prep_run:
+            print('usage: tidy prep -Detach -Run <run>')
+            return 2
+        lk = osp.join(paths.kit_path('retros'), 'prep.lock')   # one prep at a time, any run
+
+        def holder():
+            lo = jsonio.read_json(lk)
+            return lo if isinstance(lo, dict) and lo.get('pid') and proc.pid_alive(lo['pid'], lo.get('start') or None) else None
+        if not osp.exists(pf + '.json') and not holder():
+            a = [proc.python_exe(), '-X', 'utf8', osp.join(paths.SKILLS, 'bossy', 'bossy.py'), 'tidy', 'prep', '-Json', '-Run', prep_run] + (['-DryRun'] if dry_run else [])
+            fl = (subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP) if os.name == 'nt' else 0
+            pp = subprocess.Popen(a, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=fl, start_new_session=os.name != 'nt')
+            jsonio.write_atomic(lk, _compact({'pid': pp.pid, 'start': proc.pid_start(pp.pid), 'run': prep_run}))
+        until = time.time() + util.fparam('guard.fgTimeoutMaxSec') - 30   # returns under the cap: the step reruns it
+        while not osp.exists(pf + '.json') and holder() and time.time() < until:
+            time.sleep(2)   # poll-ok: a local file, bounded under the cap
+        if osp.exists(pf + '.json'):
+            print((jsonio.read_text(pf + '.json') or '').strip())
+            return 0
+        lh = holder()
+        lr = _s((jsonio.read_json(lk) or {}).get('run')) if osp.exists(lk) else ''
+        if lh or (lr and lr != prep_run):   # another run's prep ended: the next call starts this one
+            print(f"WAIT tidy prep {lh.get('run') if lh else prep_run} running: run the same command again")
+            return 0
+        cli.stop(f'tidy prep {prep_run} ended without a result: run bossy.py tidy prep by hand (its error: bossy.py audit -Since 1h)', 1)
+    t0 = util.now()
+    since = retro_since()
+    win_days = util.fparam('tidy.windowDays')
+    frm = since if since > t0 - datetime.timedelta(days=win_days) else t0 - datetime.timedelta(days=win_days)
+    if not dry_run and since > MIN:   # how far back this prep needs: the last retro's age
+        try:
+            _add_obs('tidy.windowDays', (t0 - since).total_seconds() / 86400)
+        except Exception:
+            pass
+    steps = []
+    kitbag = osp.join(paths.SKILLS, 'bossy', 'kitbag.py')
+
+    def run(name, body):
+        s0, st = time.time(), 'ok'
+        try:
+            o = []
+            for x in body() or []:
+                x = f"{x.get('level')} {x.get('what')}" if isinstance(x, dict) and x.get('what') else _s(x)
+                if x.strip():
+                    o.append(x)
+        except Exception as ex:
+            st, o = 'failed', [str(ex)]
+        if o and o[0].startswith('skip:'):
+            st = 'skip'
+        steps.append({'step': name, 'state': st, 'sec': round(time.time() - s0, 1), 'out': o[-12:]})
+
+    def py(a):
+        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', kitbag] + a, timeout=600)
+        o = ((r.out or '') + (r.err or '')).splitlines()
+        if r.code:
+            raise RuntimeError(f"kitbag {' '.join(a[:2])} rc {r.code}: {o[-1] if o else ''}")
+        return o
+
+    def opt(target, call):
+        fn = _opt(target)
+        return call(fn) if fn else [f"skip: {target.split(':')[-1]} not in this kit yet"]   # function from another kit change
+
+    def learn():
+        fn = _core('params', 'learn')
+        return ['skip: dry run'] if dry_run else (_list(fn()) if fn else ['skip: Invoke-ParamLearn not in this kit yet'])
+
+    def prune():
+        r = proc.run_exe('git', ['-C', paths.KIT_DIR, 'worktree', 'prune', '-v'] + (['-n'] if dry_run else []), timeout=120)
+        if r.code:
+            raise RuntimeError('git worktree prune failed')
+        return ((r.out or '') + (r.err or '')).splitlines()
+
+    def lint():
+        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', kitbag, 'lint', '--warn', '--no-flow'], timeout=600)
+        l = ((r.out or '') + (r.err or '')).splitlines()
+        return [x for x in l if x.startswith('kitbag lint:')] + [x for x in l if not x.startswith('kitbag lint:')][:10]   # count first
+    run('param learn', learn)
+    run('cleanup', lambda: opt('bossy.lib.cleanup:cleanup', lambda fn: _list(fn(dry_run=dry_run))[:6]))
+    run('worktree prune', prune)
+    run('outcomes', lambda: ['skip: dry run'] if dry_run else [f'{update_outcomes()} new row(s)'])
+    run('standing rules', lambda: ['skip: dry run'] if dry_run else _capture(lambda: invoke_standing_rules(propose=True)))
+    run('lint', lint)
+    try:
+        pn = [x for x in py(['parity', 'next', '--n', '3']) if not x.startswith('parity next:')]   # parity proposals (owner 2026-11-24)
+    except Exception:
+        pn = []
+    sig = []
+    for l in _signal_lines():
+        try:
+            sig.append(json.loads(l))
+        except ValueError:
+            pass
+    new = [x for x in sig if x.get('kind') != 'retired' and (_at(x.get('at')) or MIN) > since]
+    lessons = []
+    for fp in (osp.join(paths.KIT_DIR, 'LESSONS.md'), osp.join(paths.KIT_DIR, 'LESSONS.local.md')):
+        sk = ''
+        for l in (jsonio.read_text(fp) or '').replace('\r', '').split('\n') if osp.isfile(fp) else []:
+            m = re.match(r'^## (.+)$', l)
+            if m:
+                sk = m.group(1).strip()
+                continue
+            m = re.match(r'^- (.+)$', l)
+            if m and sk:
+                lessons.append({'skill': sk, 'text': m.group(1)})
+    groups = sorted(signal_groups(new, lessons), key=lambda g: -g['n'])
+    retired = [{'skill': x.get('skill'), 'text': x.get('text'), 'words': word_set(x.get('text'))} for x in sig if x.get('kind') == 'retired']
+    reg_sim = util.fparam('similarity.wordOverlap', None, 'regression')
+    back = []
+    for x in new:
+        w = word_set(x.get('text'))
+        r = next((r for r in retired if r['skill'] == x.get('skill') and overlap(r['words'], w) >= reg_sim), None)
+        if r:
+            back.append(f"{x.get('skill')}: {_cut(x.get('text'), 100)} <- retired: {_cut(r['text'], 100)}")
+    lg = [r for r in log.read_log(None, frm) if (_at(r.get('at')) or MIN) > since]
+    by = lambda s, ev: [r for r in lg if r.get('stream') == s and re.search(ev, _s(r.get('event')))]
+    deny = by('guard', '^deny$')
+    errs = [r for r in lg if r.get('stream') == 'calls' and _s(r.get('rc')) != '3' and (r.get('event') == 'error' or _s(r.get('rc')) == '2' or (r.get('event') == 'end' and r.get('error')))]
+    bld = by('builds', '^end$')
+    env_f = by('env', 'fail')
+    runs = sorted([r for r in _json_files('launches', 'self-*.json') if r.get('at') and (_at(r['at']) or MIN) > since], key=lambda r: _at(r['at']))
+    br_fn = _opt('bossy.lib.usage:board_runs')
+    b_runs = sorted([r for r in (_list(br_fn(since, all_=True, no_label=True)) if br_fn else []) if (_at(r.get('started')) or MIN) > since], key=lambda r: _at(r.get('started')))   # runs outside a workflow
+    qd = paths.kit_path('qa-runs')
+    qa = [osp.join(qd, x) for x in sorted(os.listdir(qd)) if osp.isdir(osp.join(qd, x)) and osp.getmtime(osp.join(qd, x)) > since.timestamp()] if osp.isdir(qd) else []
+    lint_out = ' '.join(next((s['out'] for s in steps if s['step'] == 'lint'), []))
+    m = re.search(r'(\d+) problem', lint_out)
+    lp = int(m.group(1)) if m else 0
+    oc = outcome_lines()
+    if dry_run:
+        srs = [f"candidate: asked \"{_cut(p['question'])}\" -> \"{_cut(p['answer'], 90)}\" ({', '.join(_s(x) for x in p['evidence'])})" for p in decision_patterns()]
+    else:
+        srs = [f"{r['id']} (ask {_s(r.get('askId'))}): asked \"{_cut(r.get('question'))}\" -> \"{_cut(r.get('answer'), 90)}\"" for r in read_standing_rules() if r.get('status') == 'proposed']
+    failed = [s for s in steps if s['state'] == 'failed']
+    work = len(new) + len(deny) + len(errs) + len(back) + lp + len(failed) + len([x for x in oc if x.startswith('cause ')]) + len(srs)
+    mn = util.fparam('tidy.judgeMinutes')
+    def hit(g):
+        refs = f" refs {','.join(_s(r) for r in g['refs'])}" if g['refs'] else ''
+        les = f" -> lesson ({_s(g['score'])}): {_cut(g['lesson'], 90)}" if g.get('lesson') else ''
+        return f"{_cut(g['text'])}{refs}{les}"
+
+    def top(items, key, mx=10):
+        cnt = {}
+        for x in items:
+            k = key(x)
+            cnt[k] = cnt.get(k, 0) + 1
+        return [f'{c}x {k}' for k, c in sorted(cnt.items(), key=lambda kv: -kv[1])[:mx]]
+    d = []
+
+    def part(title, lines):
+        if lines:
+            d.extend(['', f'## {title}'] + [f'- {x}' for x in lines])
+    d.append(f"# tidy digest {t0.astimezone().strftime('%Y-%m-%d %H:%M')}")
+    since_tx = f"never; logs from {frm.astimezone().strftime('%Y-%m-%d')}" if since == MIN else since.astimezone().strftime('%Y-%m-%d %H:%M')
+    d.append(f'Since the last retro ({since_tx}): '
+             f'{len(new)} signal(s), {len(deny)} guard block(s), {len(errs)} script error(s), {len(runs) + len(b_runs)} run(s) ({len(b_runs)} outside a workflow), {len(qa)} QA run(s).')
+    part('Signal groups (2+ = lesson candidate; a matched lesson = bump it)', [f"{g['n']}x {g['skill']} [{g['kinds']}] {hit(g)}" for g in groups if g['n'] >= 2][:25])
+    part('Single signals', [f"{g['skill']} [{g['kinds']}] {hit(g)}" for g in groups if g['n'] < 2][:30])
+    part('Retired lessons seen again (regression candidates)', back[:10])
+    part('Outcomes, 30 days (worst areas, most fix rounds, repeat causes: lesson or rule candidates)', oc)
+    part('Standing rules proposed (owner answers repeated 3+ times; the owner approves in one decide ask)', srs)
+    part('Parity next (proposals; a parity kitty closes them: supervise PARITY)', pn)
+    part('Guard blocks', top(deny, lambda x: _cut(x.get('why'), 110)))
+    wt = _opt('bossy.lib.supervise_resources:wasted_trips')
+    part('Wasted round trips per agent (guard denies)', _list(wt(deny, [], 10)) if deny and wt else [])
+    err_tx = lambda x: _cut(x.get('error'), 90) if x.get('error') else f"exit {_s(x.get('rc'))}, message on stderr only (not a crash)"
+    part('Script errors (crash or usage)', top(errs, lambda x: f"{_s(x.get('script'))} {_s(x.get('verb'))}: {err_tx(x)}"))
+    bk = {}
+    for b in bld:
+        bk.setdefault(_s(b.get('kind')), []).append(b)
+    bl = []
+    for kname, g in bk.items():
+        q = sorted(_fl(x.get('sec')) for x in g)
+        ws = [_fl(x.get('waitSec')) for x in g if x.get('waitSec') is not None]
+        pk = [_fl(x.get('peakGB')) for x in g if x.get('peakGB') is not None]
+        bl.append(f"{kname}: {len(g)}, {len([x for x in g if _s(x.get('code')) != '0'])} failed, p50 {_s(q[(len(q) - 1) // 2])} s, max {_s(q[-1])} s, wait max {_s(max(ws)) if ws else ''} s, peak max {_s(max(pk)) if pk else ''} GB")
+    part('Builds per kind (gate)', bl)
+    part('Local env failures', top(env_f, lambda x: f"{_s(x.get('event'))} {_s(x.get('env'))} {_s(x.get('service'))}".strip(), 8))
+    gap = _opt('crafty.lib.process_gates:qa_run_gap')
+    part('Runs since', [f"{r.get('run')} ({osp.basename(_s(r.get('script')))}) spent {_int(r.get('spent'))} of {_int(r.get('cap'))}" for r in runs[-15:]]
+         + [f"{r.get('run')} ({r.get('kind')}, {_s(r.get('agents'))} agent(s), no workflow) spent {_s(r.get('spend'))}" for r in b_runs[-15:]]
+         + [f"QA {osp.basename(x)}{_s(gap(x)) if gap else ''}" for x in qa[-10:]])
+    ha = _opt('bossy.lib.kit_admin:health_lines_audit')   # Get-KitHealthLinesAudit only (area bossy)
+    audit = _list(ha()) if ha else []
+    part('Upkeep (no LLM)', [f"{s['step']}: {s['state']} ({_s(s['sec'])} s){': ' + _cut(' | '.join(s['out']), 400) if s['out'] else ''}" for s in steps] + audit)
+    nn = _opt('crafty.lib.task_items:new_name')
+    rd = paths.kit_path('retros', create=True)
+    file = osp.join(rd, f"{nn('digest', '', d=rd) if nn else 'digest-' + t0.strftime('%Y%m%d%H%M%S')}.md")   # digest, a tie digest-2
+    with open(file, 'w', encoding='utf-8', newline='') as fh:
+        fh.write('\n'.join(d) + '\n')
+    stamped = not work and not dry_run and not failed
+    if stamped:   # nothing to judge
+        _capture(lambda: invoke_tidy('done', at=_stamp(t0)))
+    o = {'digest': file, 'at': _stamp(t0), 'work': work, 'groups': len([g for g in groups if g['n'] >= 2]), 'minutes': util._num(mn), 'stamped': stamped, 'parity': pn,
+         'sec': round((util.now() - t0).total_seconds(), 1), 'steps': [f"{s['step']} {s['state']} {_s(s['sec'])}s" for s in steps]}
+    if pf:   # -Detach reads it
+        jsonio.write_atomic(pf + '.json', _compact(o))
+    if json_:
+        print(_compact(o))
+        return 0
+    _out([f'DIGEST {file}', f"AT {o['at']}", f"WORK {work} ({o['groups']} group(s) of 2+){'; nothing to judge: last retro stamped' if stamped else ''}", f'MINUTES {_s(mn)}']
+         + [f'  {x}' for x in o['steps']])
+    return 0
+
+
+def _capture(fn):
+    """A verb body's printed lines (the ps1 captured a function's output)."""
+    import contextlib, io
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        fn()
+    return [x for x in buf.getvalue().splitlines() if x]
+
+
+def signal_groups(signals, lessons, min_=None):
+    """Get-KitSignalGroups: signals of one skill joined when any two overlap >= min; each group with its closest lesson."""
+    min_ = util.fparam('similarity.wordOverlap', None, 'group') if min_ is None else min_
+    groups = []
+    for s in signals:
+        w = word_set(s.get('text'))
+        hit = next((g for g in groups if g['skill'] == s.get('skill') and any(overlap(x, w) >= min_ for x in g['words'])), None)
+        if hit:
+            hit['items'].append(s)
+            hit['words'].append(w)
+        else:
+            groups.append({'skill': s.get('skill'), 'items': [s], 'words': [w]})
+    out = []
+    for g in groups:
+        best, bs = None, 0
+        for l in [l for l in lessons if l.get('skill') == g['skill']]:
+            lw = word_set(l.get('text'))
+            sc = max(overlap(x, lw) for x in g['words'])
+            if sc > bs:
+                bs, best = sc, l
+        out.append({'skill': g['skill'], 'n': len(g['items']), 'kinds': ','.join(_uniq([_s(x.get('kind')) for x in g['items']])), 'text': g['items'][0].get('text'),
+                    'refs': _uniq([x.get('ref') for x in g['items'] if x.get('ref')]), 'lesson': best.get('text') if best and bs >= min_ else None, 'score': round(bs, 2)})
+    return out
+
+
+def orphan_qa_items(hours=48):
+    """Get-OrphanQaItems: QA run items with results but no finalize / held, not worked by a live launch or this session's board rows."""
+    from bossy.lib import sessions
+    live = set()
+    for l in _json_files('launches'):
+        if not l.get('completed') and util.holder_alive(l) is not False:
+            rd = _s(l.get('runDir') or ((l.get('args') or {}).get('runDir') if isinstance(l.get('args'), dict) else ''))
+            if rd:
+                live.add(osp.basename(rd))
+    rows, rh = None, util.fparam('board.rowHours')
+    qd = paths.kit_path('qa-runs')
+    cut = time.time() - hours * 3600
+    out = []
+    for name in sorted(os.listdir(qd)) if osp.isdir(qd) else []:
+        dd = osp.join(qd, name)
+        if not osp.isdir(dd) or osp.getmtime(dd) <= cut or name in live:
+            continue
+        codes, fails = [], []
+        rj = jsonio.read_json(osp.join(dd, 'run.json')) or {}
+        for it in _list(rj.get('items') if isinstance(rj, dict) else None):
+            c = _s(it.get('code'))
+            idir = osp.join(dd, c)
+            if not c or not osp.exists(osp.join(idir, 'results.json')) or osp.exists(osp.join(idir, 'finalize.json')) or osp.exists(osp.join(idir, 'held.json')):
+                continue
+            codes.append(c)
+            res = jsonio.read_json(osp.join(idir, 'results.json')) or {}
+            if any(x.get('result') == 'FAIL' and not x.get('verify') for x in _list(res.get('checks'))):
+                fails.append(c)
+        if not codes:
+            continue
+        if rows is None:   # agents a live session runs without a workflow: its own = still worked; another's = owned there
+            rows = [r for r in _json_files('board', '*.json', rh) if r.get('status') not in ('left', 'crashed') and r.get('run') and r.get('beat')
+                    and (util.minutes_since(r['beat']) or 1e9) / 60 < rh and util.holder_alive(r) is True]
+        wk = [r for r in rows if _s(r.get('run')) in (name, _s(rj.get('name')))]
+        if any(sessions.is_mine(r) for r in wk):
+            continue
+        out.append({'run': name, 'dir': dd, 'codes': codes, 'fails': fails, 'owner': sessions.session_label(wk[0]) if wk else None})
+    return out
+
+
+# ---- collisions: a step result that reports a collision / halt, open until a later run delivers its area (supervise)
+def test_collision(text):
+    """Test-KitCollision ('another agent' alone appears in normal fix reports: false ACT)."""
+    return bool(re.search(r'(?i)duplicate (agent|copy|writer|instance|session)|\b(agents?|cop(y|ies)|writers?|sessions?) collid|collid\w* with (an)?other (agent|writer|session)|two (agents|writers|sessions) (on|in|editing|writing) the same|another (agent|writer|session) (is|was) (also )?(editing|writing|running) (in |on )?(the same|this|my)|(halted|stopped editing)\b.{0,60}\b(another|other|duplicate|second) (agent|writer|session)', _s(text)))
+
+
+def area_key(label):
+    """Get-KitAreaKey: build:area-ASK-3, fix:ASK-3@2 and resume:ASK-3 share ASK-3."""
+    return re.sub(r'^area-', '', re.sub(r'@.*$', '', _s(label).split(':')[-1]))
+
+
+def select_open_collisions(collisions, delivered_at):
+    """Select-KitOpenCollisions: no later run (created after) delivered MRs for that area."""
+    return [c for c in collisions if not (delivered_at.get(area_key(c.get('label'))) and _at(delivered_at[area_key(c.get('label'))]) and _at(c.get('created'))
+                                          and _at(delivered_at[area_key(c.get('label'))]) > _at(c.get('created')))]
+
+
+def track_add_per_task(refs, bound):
+    """Invoke-KitTrackAddPerTask: track add without -Task, MRs titled for 2+ tasks: one add per task; an MR naming no task -> NOTE."""
+    task_of_mr = util.need('bossy.lib.track:task_of_mr')
+    invoke_track = util.need('bossy.lib.track:invoke_track')
+    by = {r: task_of_mr(r) for r in refs}
+    out = []
+    un = [r for r in refs if not by[r]]
+    if un:
+        out.append(f"NOTE: {', '.join(un)} name(s) no task in title or branch: not registered (track add -Task <id> -Mrs ...)")
+    sp = {k: v for k, v in bound.items() if k not in ('Mrs', 'Task', 'Action')}
+    for t in _uniq([t for t in by.values() if t]):
+        out += _list(invoke_track('add', task=t, mrs=[r for r in refs if by[r] == t], **sp))
+    return out
+
+
+# ---- decisions: the Decisions checklist, scope-word branches
+def item_task_map():
+    """Get-KitItemTaskMap: run item <-> task: every launched brief's agents; a task's own item ids (any run)."""
+    rows = []
+    for f in _json_files('launches'):
+        ba = f.get('args') if f.get('args') else f
+        for ag in _list(ba.get('agents') if isinstance(ba, dict) else None):
+            if not _s(ag.get('id')):
+                continue
+            ts = _uniq([x for x in [util.norm_task(_s(ag.get('task')))] + util.item_tasks(_s(ag.get('items'))) if x])
+            if ts:
+                rows.append({'run': _s(ba.get('run')), 'agent': _s(ag.get('id')), 'items': [x for x in re.split(r'[\s,;]+', _s(ag.get('items'))) if x], 'tasks': ts})
+    own = {}
+    for x in _json_files('tasks'):
+        if x.get('task'):
+            for i in _list(x.get('itemIds')):
+                own.setdefault(str(i), []).append({'t': _s(x['task']), 'real': bool((x.get('spec') or {}).get('title'))})
+    for i, v in own.items():
+        o1 = [o for o in v if o['real']]
+        if len(o1) != 1:
+            o1 = v
+        if len(o1) == 1:
+            rows.append({'run': '*', 'agent': '', 'items': [i], 'tasks': [o1[0]['t']]})
+    return rows
+
+
+def publish_decisions(task, link=''):
+    """Publish-KitDecisions: the task's Decisions checklist (Format-KitDecisionItems), no comment."""
+    from _kit import decisions, tracker
+    rows = _list(decisions.task_rows(task))
+    if not rows:
+        return f'NONE {task}: no decision records for it (decide ask / record -Task)'
+    try:
+        tt = tracker.get_task(task)
+    except Exception:
+        tt = None
+    if not (tt or {}).get('name'):   # -Item A2 resolves to task A2
+        return f'SKIP {task}: no readable tracker task (an item code?): nothing published'
+    if not link:
+        link = _s(((jsonio.read_state(paths.task_file(task)) or {}).get('decisions') or {}).get('link'))
+    items = _list(decisions.decision_items(rows, link, task))
+    pc = _core('os_', 'prose_check')
+    if pc:   # warnings only: the records are the facts
+        pc('decisions', text='\n'.join(_s(i.get('text')) for i in items))
+    r = util.need('crafty.lib.task_items:set_task_checklist')(task, 'Decisions', items)
+    jsonio.update_task_index(task, lambda x: x.update(decisions={'rows': rows, 'link': link, 'publishedAt': _stamp()}))
+    ok = len([i for i in items if i.get('done') and not re.search(r' → superseded by |^plan · ', _s(i.get('text')))])
+    return f"PUBLISHED decisions of {task} ({ok} in force, {len([i for i in items if not i.get('done')])} open): {_s(r) if _s(r) else 'checklist updated'}"
+
+
+def _branch_of(d):
+    r = proc.run_exe('git', ['-C', d, 'branch', '--show-current'], timeout=20)
+    return (r.out or '').strip()
+
+
+def add_scope_keys(rec):
+    """Add-ScopeKeys: a person's scope word names an item: the record also takes the item's area branches and their MRs (in place)."""
+    if _s(rec.get('gate')) != 'scope' or _s(rec.get('source')) not in ('askuser', 'chat') or not rec.get('item') or _list(rec.get('branches')):
+        return
+    it = _s(rec.get('item'))
+    bd = [b for b in _json_files('board') if b and (not rec.get('run') or _s(b.get('run')) == _s(rec.get('run')))]
+    alive = bool(rec.get('run')) and any(_s(b.get('status')) != 'left' for b in bd)   # a run with no live agent: its names may be another run's now
+    on = [b for b in bd if (alive or _s(b.get('status')) != 'left') and it in re.split(r'[\s,]+', _s(b.get('items')))]
+    areas = _uniq([x for b in on for x in (_s(b.get('area')), _s(b.get('agent'))) if x])
+    if not areas:
+        return
+    slots = [s for s in _json_files('wt-slots') if s and not s.get('parked')]
+    foreign = [_s(s.get('path')).replace('\\', '/') for s in slots if s.get('agent') not in areas]
+    br = _uniq([x for x in [s.get('branch') for s in slots if s.get('agent') in areas]
+                + [_branch_of(w) for b in on if _s(b.get('status')) != 'left' for w in _list(b.get('worktrees')) if str(w).replace('\\', '/') not in foreign and osp.exists(w)] if x])
+    if not br:
+        return
+    cut = util.now() - datetime.timedelta(days=30)
+    mrs = _uniq([x for x in _list(rec.get('mrs')) + [r.get('mr') for r in log.read_log(['scope-log'], cut) if r.get('event') == 'area' and r.get('branch') in br] if x])
+    rec['branches'] = br
+    rec['mrs'] = mrs
+
+
+def agent_branches(agent, run=''):
+    """Get-KitAgentBranches: an agent's branches (its leased pool slots, its checkpoint worktrees)."""
+    if not agent:
+        return []
+    ck = util.checkpoint(agent, run) or {}
+    return _uniq([x for x in [s.get('branch') for s in _json_files('wt-slots') if s.get('agent') == agent and not s.get('parked')]
+                  + [_branch_of(w) for w in _list(ck.get('worktrees')) if osp.exists(w)] if x])
+
+
+# ---- run end: a closed run's board rows and leases, launch -Done, the launch -Self SUM
+def _launch_run_name(a):
+    fn = _opt('bossy.lib.launch:launch_run_name')
+    return _s(fn(a)) if fn else ''
+
+
+def close_run_rows(files, rows=False, by='launch -Done'):
+    """Close-KitRunRows: the rows of a closed run's names are left and, without rows, their leases released -> lines."""
+    from _kit import status
+    recs = []
+    for lf in [f for f in files if f and osp.exists(f)]:
+        r = jsonio.read_json(lf)
+        if isinstance(r, dict):
+            r['file'] = lf
+            recs.append(r)
+
+    def names_of(r):
+        a = r.get('args') if isinstance(r.get('args'), dict) else {}
+        return _uniq([x for x in [_s(r.get('run')), _launch_run_name(r.get('args'))] + [osp.basename(_s(p).rstrip('\\/')) for p in (r.get('runDir'), a.get('runDir')) if p] if x])
+    names = _uniq([n for r in recs for n in names_of(r)])
+    if not names:
+        return []
+    wfs = _list(status.workflow_dirs())
+    dir_of = lambda r: _s(r.get('wfDir')) if r.get('wfDir') else (next((w for w in wfs if osp.basename(_s(w)) == _s(r.get('runId'))), '') if r.get('runId') else '')
+    run_live = _opt('bossy.lib.supervise_resources:run_live')
+    busy = []
+    for l in _json_files('launches'):
+        if l.get('script') and not l.get('completed') and l.get('_file') not in [r['file'] for r in recs]:
+            d = dir_of(l)
+            if (run_live(d, []) if run_live else False) if d else util.holder_alive(l) is True:
+                busy += names_of(l)
+    ends = [status.workflow_last_write(d) for d in [dir_of(r) for r in recs] if d and osp.exists(d)]
+    end = _at(max(ends)) + datetime.timedelta(minutes=2) if ends else None
+    allb = _json_files('board')
+    bm = util.fparam('idle.beatMinutes')
+    cut = end or util.now() - datetime.timedelta(minutes=bm)
+    past = lambda t: not t or (_at(t) or MIN) <= cut
+    fresh = time.time() - bm * 60   # an agent still writing its transcript works: kept
+    working = lambda r: bool(_s(r.get('transcript'))) and osp.exists(_s(r.get('transcript'))) and osp.getmtime(_s(r.get('transcript'))) > fresh
+    gone = [e for e in allb if e.get('status') != 'left' and _s(e.get('run')) in names and _s(e.get('run')) not in busy and _s(e.get('type')) != 'coordinator'
+            and past(e.get('beat')) and (not end or past(e.get('joined'))) and not working(e)]
+    if not gone:
+        return []
+
+    def leave(x):
+        x.update(status='left', finished=_stamp(), closedBy=by)
+        return x
+    for e in gone:
+        util.update_entry(e['_file'], leave)
+    out = [f"board: {len(gone)} row(s) of the closed run left ({', '.join(_s(e.get('agent')) + ' [' + _s(e.get('run')) + ']' for e in gone)})"]
+    if rows:
+        return out
+    gs = [e.get('session') for e in gone]
+    ids = [ag for ag in _uniq([e.get('agent') for e in gone]) if not any(x.get('agent') == ag and x.get('status') != 'left' and x.get('session') not in gs for x in allb)]
+    stop_left = _opt('bossy.lib.supervise_resources:stop_left_shells')
+    for e in gone:
+        try:
+            if stop_left:
+                stop_left(e)
+        except Exception:
+            pass
+    if ids:
+        rpw = _opt('crafty.lib.wt_pool:remove_pool_waits')
+        for ag in ids:
+            if rpw:
+                rpw(ag)
+        rel = util.need('bossy.lib.supervise_resources:release_agent')
+        out += _list(rel(agent=ids, reason=f'run closed ({by})'))
+    return out
+
+
+def close_finished_runs_rows():
+    """Close-KitFinishedRunsRows (hook close_finished_runs): rows of runs completed in the last 2 h; rows only, no output."""
+    try:
+        since = util.now() - datetime.timedelta(hours=2)
+        close_run_rows([l['_file'] for l in _json_files('launches') if l.get('script') and l.get('completed') and (_at(l['completed']) or MIN) > since], rows=True, by='run finished')
+    except Exception:
+        pass
+    return None
+
+
+def leave_miss(session, agent, run, force, rows, stale_min):
+    """Get-KitLeaveMiss: board leave found no row to leave: {code, text}."""
+    own = sorted([r for r in rows if agent and not session and r.get('agent') == agent and (not run or r.get('run') == run)], key=lambda r: _s(r.get('beat')))
+    opn = [r for r in own if r.get('status') != 'left']
+    if opn:
+        return {'code': 1, 'text': f"board leave -Force: {agent} ({opn[-1].get('session')}) beat {int(util.minutes_since(opn[-1].get('beat')) or 0)} min ago in a live session: kept (-Force leaves a row quiet for {_s(stale_min)} min or whose session process is gone; a stopped run: bossy.py launch -Done -RunId <id> leaves its rows)"}
+    if own:
+        r = own[-1]
+        why = next((w for w in ('crashed', 'finished', 'takenOverAt', 'paused', 'stopped') if r.get(w)), '')
+        why_tx = ', ' + re.sub('At$', '', why) if why else ''
+        by_tx = f" by {r['closedBy']}" if r.get('closedBy') else ''
+        return {'code': 0, 'text': f"board leave: {agent} already left ({r.get('session')}{why_tx}{by_tx}, last beat {util.hhmm(r.get('beat'))}): nothing to do"}
+    return {'code': 1, 'text': f"board leave: unknown session '{session}' (nothing left; token lost: -Agent [-Run]; a gone row: -Force)"}
+
+
+def leave_check(row_file):
+    """Get-KitLeaveCheck: board leave while the row's agent has a gated check running -> the refusal text, else None."""
+    from _kit import gate
+    lr = jsonio.read_json(row_file) or {}
+    gl = gate.gate_ledger()
+    ck = []
+    for d in (gl, osp.join(gl, 'queue')):
+        for gf in sorted(glob.glob(osp.join(glob.escape(d), '*.json'))) if osp.isdir(d) else []:
+            g = jsonio.read_json(gf) or {}
+            if isinstance(g, dict) and g.get('pid') and lr.get('agent') and _s(g.get('owner')) == _s(lr.get('agent')) and proc.pid_alive(g['pid'], g.get('start') or None):
+                ck.append(g)
+    if ck:
+        each = '; '.join(f"{_s(g.get('kind'))} pid {g['pid']}" + (f" in {g['dir']}" if g.get('dir') else '') for g in ck)
+        return (f'refused: your check still runs ({each}): '
+                'leaving now loses its Monitor and its result. Wait for it (keep the Monitor), then leave or hand off; -Force leaves anyway')
+    return None
+
+
+def complete_launch_done(hit, files):
+    """Complete-KitLaunchDone: stop-learn, the records completed, the run's rows closed (lines to stderr as Write-Host [launch])."""
+    say = lambda s: print(f'[launch] {s}', file=sys.stderr)
+    sl = _opt('bossy.lib.supervise_resources:stop_learn')
+    for h in hit:
+        for x in (_list(sl(h, 'launch -Done')) if sl else []):
+            say(x)
+    for rid in _uniq([_s(h.get('runId')) for h in hit if not h.get('completed') and h.get('runId')]):   # once per run
+        add_relaunch_obs(rid)
+    for x in files:
+        with jsonio.locked(x):
+            r = jsonio.read_json(x) or {}
+            r['completed'] = _stamp()
+            jsonio.write_state(x, r)
+    say(f"marked completed: {', '.join(osp.basename(f) for f in files)}")
+    try:
+        for x in close_run_rows(files):
+            say(x)
+    except Exception as ex:
+        say(f'board rows not closed: {ex}')
+
+
+def add_relaunch_obs(run_id):
+    """Add-KitRelaunchObs: workflows.relaunchTries' observation: the most relaunches one step needed; a last try without result = timeout."""
+    from _kit import status
+    wd = next((d for d in _list(status.workflow_dirs()) if osp.basename(_s(d)) == run_id), None) if run_id else None
+    j = osp.join(_s(wd), 'journal.jsonl') if wd else ''
+    if not j or not osp.isfile(j):
+        return
+    ev = []
+    with open(j, encoding='utf-8', errors='replace') as fh:
+        for l in fh:
+            try:
+                ev.append(json.loads(l))
+            except ValueError:
+                pass
+    got = [e.get('agentId') for e in ev if e.get('type') == 'result']
+    by = {}
+    for s in [e for e in ev if e.get('type') == 'started']:
+        by.setdefault(re.sub(r'~retry\d+$|@redo\d*$', '', _s(s.get('label'))), []).append(s)
+    n, cut = 0, False
+    for b, ss in by.items():
+        re_n = len([s for s in ss if re.search(r'(~retry\d+|@redo\d*)$', _s(s.get('label')))])
+        n = max(n, re_n)
+        if re_n and ss[-1].get('agentId') not in got:
+            cut = True
+    _add_obs('workflows.relaunchTries', n, '', 'timeout' if cut else 'ok')
+
+
+def format_launch_lines(lines):
+    """Format-KitLaunchLines: one line each, no trailing blank, ASCII only (a relay re-types other characters)."""
+    out = []
+    for x in lines:
+        for l in re.split(r'\r?\n', _s(x)):
+            l = re.sub(r'[^\x20-\x7E]', '?', l).rstrip()
+            if l:
+                out.append(l)
+    return out
+
+
+def launch_sum(lines):
+    """Get-KitLaunchSum: SUM = the fnv of every BUDGET / CONFIG / TASKS / AREA TASK line (buildy.js / testy.js recOk hash the same)."""
+    return f"SUM {paths.fnv(chr(10).join(l for l in lines if re.match(r'^(BUDGET|CONFIG|TASKS|AREA TASK)', l)))}"
+
+
+# ---- decision loops: an area whose last report repeats a decision it reported before (supervise)
+def decision_loops(events, d):
+    """Get-KitDecisionLoops: d = the workflow run folder; rows {label, created, what, action, cols}."""
+    from _kit import status
+    lw = _at(status.workflow_last_write(d))
+    if not lw or (util.now() - lw).total_seconds() / 3600 >= 24:
+        return []
+    lab, by = {}, {}
+    st = [e for e in events if e.get('type') == 'started']
+    res = [e for e in events if e.get('type') == 'result']
+    for s in st:
+        lab[s.get('agentId')] = re.sub(r'~retry\d+$|-retry(?=:|$)|@redo\d*$', '', _s(s.get('label')))
+    for r in res:
+        l = lab.get(r.get('agentId'))
+        if not re.match(r'^(?!ship:)[\w-]+:.', _s(l)) or (r.get('result') or {}).get('needsDecision') is None:
+            continue
+        by.setdefault(area_key(l), []).append({'label': l, 'result': r.get('result') or {}})
+    live = [area_key(lab.get(x.get('agentId'))) for x in _list(status.journal_running(st, [r.get('agentId') for r in res]))]   # a step still runs
+    created = datetime.datetime.fromtimestamp(osp.getctime(d)).astimezone()
+    name = osp.basename(d.rstrip('\\/'))
+    nd = lambda r: _list(r['result'].get('needsDecision'))
+    out = []
+    for ak, rep in by.items():
+        if len(rep) < 2 or ak in live:
+            continue
+        seen = [_s(x.get('decisionId')) for r in rep[:-1] for x in nd(r) if _s(x.get('decisionId'))]
+        again = [x for x in nd(rep[-1]) if _s(x.get('decisionId')) in seen]
+        if not again:
+            continue
+        ids = _uniq([_s(x.get('decisionId')) for x in again])
+        q = re.sub(r'\s+', ' ', _s(again[0].get('question'))).strip()
+        if len(q) > 300:
+            q = q[:297] + '...'
+        if len([x for x in _json_files('decisions') if _s(x.get('id')) in ids and x.get('answeredAt') and (_at(x['answeredAt']) or MIN) > lw]) >= len(ids):
+            continue
+        n = 1 + len([r for r in rep[:-1] if ids[0] in [_s(x.get('decisionId')) for x in nd(r)]])
+        out.append({'label': rep[-1]['label'], 'created': created,
+                    'what': f"area {ak} of run {name} ended on decision {', '.join(ids)}, reported {n} times ({', '.join(_uniq([_s(x.get('item')) for x in again]))}): {q}",
+                    'action': f'bossy.py decide list: answer {ids[0]} with the option named (decide answer -Id {ids[0]}); answered already: the answer never reached the agent. Then relaunch the area (buildy mode resume) with the answer in its resume brief.',
+                    'cols': {'kind': 'DECISION LOOP', 'who': f'{ak} ({name})', 'problem': f"ended on decision {', '.join(ids)} it reported {n} times"}})
+    return out
+
+
+# ---- launch tasks (launch -Self / -Tasks / -Check)
+def _ti(name):
+    return util.need(f'crafty.lib.task_items:{name}')
+
+
+def test_launch_tasks(a, file='', run_name=''):
+    """Test-KitLaunchTasks: one "TASKS REFUSED" line per gap; file (-Check) writes nothing and returns (lines, exit code)."""
+    from _kit import tracker
+    if file:
+        a = jsonio.read_json(file)
+        if not isinstance(a, dict):
+            return ['usage: launch -Check -ArgsFile <buildy args .json>'], 2
+    mode_bad = [f"TASKS REFUSED args: mode '{a['mode']}': buildy.js takes feature, bugfix or resume (re-render: devtools.py render wave-brief)"] if a.get('mode') and _s(a['mode']) not in ('feature', 'bugfix', 'resume') else []
+    ids = _uniq([x for x in [util.norm_task(t) for g in _list(a.get('agents')) for t in [_s(g.get('task'))] + util.item_tasks(_s(g.get('items')))] if x])[:20]
+    bd = osp.dirname(_s(a.get('brief'))) if a.get('brief') else ''
+    roll, items_fn, tri_fn = _opt('bossy.lib.task_rollup:task_rollup'), _opt('bossy.lib.task_rollup:update_task_items'), _opt('bossy.lib.task_rollup:read_triage')
+    par, read, out = {}, 0, []
+    for i in ids:
+        try:
+            t = tracker.get_task(i)
+        except Exception:
+            t = None
+        if not (t or {}).get('name'):
+            continue
+        read += 1
+        p = _s(t.get('parent'))
+        il = _ti('items_label')()
+        gap = [g for g in _list(_ti('task_text_gaps')(t['name'], t.get('description'), subtask=True, bug=_ti('bug_task')(t))) if p or g in ('a description', il)]   # the owner's own task: Items only
+        if (jsonio.read_state(paths.task_file(i)) or {}).get('itemsSig'):   # a kit checklist
+            gap = [g for g in gap if g != il]
+        if gap:
+            lg = _ti('resolve_legacy_gap')(i, t, gap, file)
+            if lg.get('line'):
+                out.append(lg['line'])
+            gap, t = _list(lg.get('gap')), lg.get('t') or t
+        if gap:
+            out.append(f"TASKS REFUSED {i}: its description lacks {', '.join(gap)} (templates.md task-description): "
+                       + (f"crafty.py tracker update {i} -Spec <json> (crafty.py 'task spec')" if p else f"crafty.py tracker scope -Task {i} -Add '**{il}:** <ids>' (the owner's text stays)"))
+        elif items_fn and not file:
+            try:
+                out += _list(items_fn(i, t))
+            except Exception as ex:
+                out.append(f'ITEMS {i} failed: {str(ex).splitlines()[0] if str(ex) else ""}')
+        if not p or p in par:
+            continue
+        try:
+            pt = tracker.get_task(p)
+        except Exception:
+            pt = None
+        par[p] = 1
+        if not (pt or {}).get('name') or '<!-- kit:delivery -->' in _s(pt.get('description')):
+            continue
+        if roll and tri_fn and not file and bd and _list((tri_fn(bd) or {}).get('rows')):
+            roll(task=p, frm=bd, quiet=True)
+            tracker.clear_memo(p)
+            if '<!-- kit:delivery -->' in _s((tracker.get_task(p) or {}).get('description')):
+                continue
+        out.append(f'TASKS REFUSED {i}: parent {p} has no delivery section: bossy.py track rollup -Task {p} -From <brief dir with an item table (ID, Area columns)>')
+    if ids and not read:
+        out.append(f'TASKS UNKNOWN: none of {len(ids)} item task(s) read from the tracker: not checked')
+    from bossy.lib import sessions
+    claims = sessions.task_claims(run_name or _launch_run_name(a)) or {}   # any session's live run: one run per task
+    out = [f'TASKS REFUSED {i}: {claims[i]} works on it now: add the work to that run (bossy E8), never launch it twice' for i in ids if claims.get(i)] + out + mode_bad
+    if not file:
+        return out, 0
+    if any(l.startswith('TASKS REFUSED') for l in out):
+        return out, 1
+    return out + [f"TASKS ok: {len(_list(a.get('agents')))} area(s)"], 0
+
+
+def launch_task_steps(a, run_name, rec_file):
+    """Invoke-KitLaunchTaskSteps: the task check (not on a resume), then the area subtasks when nothing was refused."""
+    tk = []
+    if _s(a.get('mode')) != 'resume':
+        try:
+            tk = test_launch_tasks(a, run_name=run_name)[0]
+        except Exception as ex:
+            tk = [f'TASKS UNKNOWN: {ex}']
+    if not any(re.match('^TASKS REFUSED', l) for l in tk):
+        try:
+            tk += new_area_tasks(a, run_name, rec_file)
+        except Exception as ex:
+            tk.append(f'AREA TASKS UNKNOWN: {ex}')
+    return tk
+
+
+def _set_area_task(t, mapping):
+    def ch(x):
+        am = dict(x['areaTasks']) if isinstance(x.get('areaTasks'), dict) else {}
+        am.update(mapping)
+        x['areaTasks'] = am
+    jsonio.update_task_index(t, ch)
+
+
+def new_area_tasks(a, run_name, rec_file):
+    """New-KitAreaTasks: 2+ areas on one task: one subtask per area, made once; prints "AREA TASK <area> <id>"; area-tasks.json."""
+    from _kit import tracker
+    by = {}
+    for g in [g for g in _list(a.get('agents')) if g.get('id')]:
+        t = util.norm_task(_s(g.get('task') or a.get('task')))
+        if t:
+            by.setdefault(t, []).append(g)
+    bd = osp.dirname(_s(a.get('brief'))) if a.get('brief') else ''
+    tri = _opt('bossy.lib.task_rollup:read_triage')
+    rows = _list((tri(bd) or {}).get('rows')) if bd and tri else []
+    rc = {}
+    brief = _s(a.get('brief'))
+    if brief and osp.exists(brief):
+        tables = util.need('bossy.lib.task_rollup:md_tables')(jsonio.read_text(brief) or '')
+        for tb in tables:
+            if 'agent' in tb.get('head', []) and 'repos' in tb.get('head', []):
+                for r in tb.get('rows', []):
+                    rc[_s(r.get('agent'))] = ', '.join(x.split('@')[0] for x in re.split(r'[,\s]+', _s(r.get('repos'))) if x.split('@')[0])
+    mp, out = {}, []
+    for t, gs in by.items():
+        if len(gs) < 2:
+            continue
+        pt = tracker.get_task(t) or {}
+        if not pt.get('name'):
+            out.append(f'AREA TASKS UNKNOWN {t}: not read from the tracker')
+            continue
+        known = (jsonio.read_state(paths.task_file(t)) or {}).get('areaTasks') or {}
+        nk = _ti('name_kind')(_s(pt.get('name')))
+        nm = nk.get('rest', '')
+        kind = 'Bug' if _ti('bug_task')(pt) else nk.get('kind')
+        h1 = ''
+        if brief and osp.exists(brief):   # "# Wave brief: <name> <id>, <date>"
+            head = next((l for l in (jsonio.read_text(brief) or '').splitlines()[:3] if re.match(r'^#\s', l)), '')
+            h1 = re.sub(r',?\s*\d{4}-\d{2}-\d{2}\s*$', '', re.sub(re.escape(t), '', re.sub(r'^#\s*(?:[\w -]*brief:\s*)?', '', head), flags=re.I))
+        prod = re.split(r' [—-] ', nm, 1)[0].strip() if re.search(r' [—-] ', nm) else (h1.strip() if h1.strip() else re.sub(r'\s*\([^)]*\)\s*$', '', nm).strip())
+        url = _s(pt.get('url')) or tracker.url(t)
+        for g in gs:
+            gid = _s(g.get('id'))
+            sid = _s(known.get(gid)) if isinstance(known, dict) else ''
+            if sid:
+                try:
+                    nm2 = _s((tracker.get_task(sid) or {}).get('name'))
+                except Exception:
+                    nm2 = ''
+                if nm2:
+                    mp[gid] = sid
+                    out.append(f'AREA TASK {gid} {sid} (kept)')
+                    continue
+            area = re.split(r'[,;(]', _s(g.get('area')))[0].strip()
+            if len(area) > 60:
+                area = area[:60].strip()
+            its = [x for x in re.split(r'[,\s]+', _s(g.get('items'))) if x]
+            rp = rc.get(gid, '')
+            ttl = f"{prod} — {gid} {area}{f' ({rp})' if rp else ''}"
+            fnd = find_area_task(pt, gid, ttl)   # the index lost it: reuse, never a second subtask
+            if fnd:
+                mp[gid] = fnd
+                out.append(f'AREA TASK {gid} {fnd} (found)')
+                _set_area_task(t, {gid: fnd})
+                continue
+            spec = {'kind': kind, 'title': ttl, 'parent': t, 'code': gid, 'assignee': _s((_list(pt.get('assignees')) or [''])[0]), 'newTask': f'area {gid} of run {run_name}',
+                    'problem': f"Area {gid} of {url}: {_s(g.get('area'))}", 'goal': f"Deliver items {', '.join(its)} (area {gid}) of the parent task.",
+                    'items': [{'code': i, 'desc': next((_s(r.get('title')) for r in rows if _s(r.get('id')) == i), '') or area} for i in its],
+                    'acceptance': [f"Items {', '.join(its)} meet the parent task's acceptance, tested on the local env."], 'links': [url], 'proseOk': 'rendered from the brief'}
+            sf2 = osp.join(paths.kit_path('tmp', create=True), f'area-task-{gid}-{os.getpid()}.json')
+            with open(sf2, 'w', encoding='utf-8') as fh:
+                json.dump(spec, fh, ensure_ascii=False, indent=2)
+            j, o = None, ''
+            for _try in (1, 2):
+                r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.SKILLS, 'crafty', 'crafty.py'), 'tracker', 'create', '-Spec', sf2, '-Force'], timeout=300)
+                o = (r.out or '') + (r.err or '')
+                try:
+                    j = json.loads(o[o.index('{'):])
+                except ValueError:
+                    j = None
+                if not (j or {}).get('id'):
+                    fnd = find_area_task(pt, gid, ttl)
+                    if fnd:   # it landed, its output did not
+                        j = {'id': fnd, 'url': tracker.url(fnd)}
+                if (j or {}).get('id') or not re.search(r'HTTP 4\d\d', o) or 'checklist' in o:
+                    break
+            if osp.exists(sf2):
+                os.remove(sf2)
+            if not (j or {}).get('id'):
+                out.append(f"AREA TASK {gid} FAILED: {([l for l in o.split(chr(10)) if l.strip()] or [''])[-1]}")
+                continue
+            mp[gid] = _s(j['id'])
+            out.append(f"AREA TASK {gid} {j['id']} {_s(j.get('url'))}")
+            _set_area_task(t, {gid: _s(j['id'])})   # kept at once: a killed run's rerun reuses it
+        _set_area_task(t, dict(mp))
+    if not mp:
+        return out
+    if bd and osp.isdir(bd):
+        jsonio.write_atomic(osp.join(bd, 'area-tasks.json'), json.dumps({'agents': [{'id': k, 'task': v} for k, v in mp.items()]}, ensure_ascii=False, indent=2))
+    if rec_file and osp.exists(rec_file):
+        r = jsonio.read_state(rec_file) or {}
+        r['areaTasks'] = mp
+        jsonio.write_state(rec_file, r)
+    return out
+
+
+def area_subtask(task, area=''):
+    """Get-KitAreaSubtask: the area subtask of task for area (else the calling agent's board area, CLAUDE_AGENT); '' = none."""
+    am = (jsonio.read_state(paths.task_file(task)) or {}).get('areaTasks')
+    if not am:
+        return ''
+    if not area and os.environ.get('CLAUDE_AGENT'):
+        rows = sorted([b for b in _json_files('board') if b.get('agent') == os.environ['CLAUDE_AGENT']], key=lambda b: _s(b.get('joined')), reverse=True)
+        area = _s(rows[0].get('area')) if rows else ''
+    sid = _s(am.get(area)) if area and isinstance(am, dict) else ''
+    return sid if sid and sid != task else ''
+
+
+def add_area_subtask_track(task, area, refs, bound):
+    """Add-KitAreaSubtaskTrack: the item's area subtask gets the same MRs (its Items tick, it promotes with them)."""
+    sub = area_subtask(task, area)
+    if not sub:
+        return []
+    ax = {'task': sub, 'mrs': ','.join(refs), 'quiet': bool(bound.get('Quiet')), 'detail': bool(bound.get('Detail'))}
+    for pk in ('OnMerged', 'HoldPromotion'):
+        if pk in bound:
+            ax[pk[0].lower() + pk[1:]] = bound[pk]
+    try:
+        _ti('resolve_tracker_id')(sub)
+        err = ''
+    except Exception as ex:
+        err = str(ex)
+    if err:
+        return [f'WARNING area subtask {sub} not tracked (the item is): {err}']
+    return _list(util.need('bossy.lib.track:invoke_track')('add', **ax))
+
+
+def supervise_flags_area_tasks(auto_fix=False):
+    """Get-KitSuperviseFlagsAreaTasks (hook): ACT: an area subtask left open while its parent's tracked MRs all merged."""
+    tr = jsonio.read_tracking()
+    tasks = tr.get('tasks') or {}
+    out = []
+    for p in [p for p in tasks.values() if p.get('done') and p.get('doneAt') and (util.minutes_since(p['doneAt']) or 1e9) / 1440 < 14]:
+        am = (jsonio.read_state(paths.task_file(p['task'])) or {}).get('areaTasks')
+        if not am:
+            continue
+        for an, sid in am.items():
+            sid = _s(sid)
+            if not sid or sid == p['task'] or tasks.get(sid):
+                continue
+            mine = [m for m in area_mrs(an) if m in _list(p.get('mrs'))]   # only an area a run delivered, its own MRs
+            if not mine:
+                continue
+            out.append({'level': 'ACT', 'what': f"AREA TASK {sid} (area {an} of {p['task']}) open: its area's MRs merged, the subtask never tracked", 'kind': 'AREA TASK', 'who': 'tracker',
+                        'action': f"& {osp.join(paths.SKILLS, 'bossy', 'bossy.py')} track add -Task {p['task']} -Area {an} -Mrs '{','.join(mine)}' (the subtask gets the MRs: Items tick, it promotes)",
+                        'problem': f'area subtask {sid} not tracked', 'next': f"track add -Task {p['task']} -Area {an}"})
+    return out
+
+
+def area_mrs(area):
+    """Get-KitAreaMrs: the MR refs a wave file records for area (agents.<area>.mrs), normalised like tracking (repo!iid)."""
+    out = []
+    wd = paths.kit_path('waves')
+    for f in sorted(glob.glob(osp.join(glob.escape(wd), '*.json'))) if osp.isdir(wd) else []:
+        w = jsonio.read_state(f) or {}
+        ag = (w.get('agents') or {}).get(area) if isinstance(w.get('agents'), dict) else None
+        for m in _list((ag or {}).get('mrs') if isinstance(ag, dict) else None):
+            u = _s(m.get('url')) if isinstance(m, dict) else _s(m)
+            mm = re.search(r'([^/]+)/-/merge_requests/(\d+)', u)
+            if mm:
+                out.append(f'{mm.group(1)}!{mm.group(2)}')
+            elif u:
+                out.append(u)
+    return _uniq(out)
+
+
+def find_area_task(pt, id_, title):
+    """Find-KitAreaTask: an existing area subtask of pt (or its own parent) for area id_: a stored task file with spec.code id_, else a
+    subtask named exactly title or carrying the area marker "— <id> " with "Area <id> of" in its text."""
+    from _kit import tracker
+    par = [x for x in (_s(pt.get('id')), _s(pt.get('parent'))) if x and x != '-']
+
+    def live(s):
+        try:
+            return _s((tracker.get_task(s) or {}).get('name'))
+        except Exception:
+            return ''
+    td = paths.kit_path('tasks')
+    fs = sorted(glob.glob(osp.join(glob.escape(td), '*.json')), key=osp.getmtime, reverse=True) if osp.isdir(td) else []
+    for f in fs:
+        if f'"{id_}"' not in (jsonio.read_text(f) or ''):
+            continue
+        x = jsonio.read_state(f) or {}
+        if _s((x.get('spec') or {}).get('code')) == id_ and _s((x.get('spec') or {}).get('parent')) == _s(pt.get('id')) and live(osp.splitext(osp.basename(f))[0]):
+            return osp.splitext(osp.basename(f))[0]
+    mark = f'— {id_} '
+    nk = _ti('name_kind')
+    for p in par:
+        tracker.clear_memo(p)   # a sibling area made in this launch is not in an older read
+        subs = [s for s in _list((tracker.get_task(p) or {}).get('subtasks')) if s.get('id') and _s(s['id']) != _s(pt.get('id'))]
+        pu = _s(pt.get('url')) or tracker.url(_s(pt.get('id')))
+        desc = lambda s: _s((tracker.get_task(s['id']) or {}).get('description'))
+        hit = [s for s in subs if nk(_s(s.get('name'))).get('rest') == title and (p == _s(pt.get('id')) or f'Area {id_} of {pu}' in desc(s))]
+        hit += [s for s in subs if p == _s(pt.get('id')) and mark in f"{_s(s.get('name'))} " and re.search(f'Area {re.escape(id_)} of', desc(s))]
+        opn = [s for s in hit if not tracker.status_is(_s(s.get('status')), 'closed')]
+        one = (opn + hit or [None])[0]
+        if one:
+            return _s(one['id'])
+    return None
+
+
+def launch_tasks_verb(run='', args_file='', d=''):
+    """Invoke-KitLaunchTasksVerb (launch -Tasks): prints the lines + SUM; returns the exit code."""
+    if not (run and args_file):
+        print('usage: launch -Tasks -Run <run> -ArgsFile <buildy args .json>')
+        return 2
+    with open(osp.abspath(args_file), encoding='utf-8') as fh:
+        raw = fh.read().lstrip('﻿').rstrip('\r\n')
+    a = json.loads(raw)
+    sf = util.need('bossy.lib.launch:self_launch_file')('buildy.js', run, paths.fnv(raw))
+    if not osp.exists(sf):
+        print(f'MISSING: no record {sf} (launch -Self first)')
+        return 1
+    ln = format_launch_lines(launch_task_steps(a, run, sf)) + ['TASKS DONE']
+    _out(ln + [launch_sum(ln)])
+    return 0
+
+
+# ---- params: the bossy.py param verbs (audited in history and params-changes.jsonl)
+def invoke_param_verb(action, key='', value='', context='', json_=False):
+    """Invoke-KitParamVerb: history | show | pin | unpin | approve | freeze | reset -> lines or a JSON text (the verb prints them)."""
+    from _kit import params
+    st = params.read_params()
+    reg = list(params.keys())
+    hm = lambda t: _at(t).astimezone().strftime('%m-%d %H:%M') if t and _at(t) else ''
+    if action == 'history':
+        h = [x for x in _list(st.get('history')) if not key or x.get('key') == key][-30:]
+        if json_:
+            return _compact(h)
+        return [f"{_at(x['at']).astimezone().strftime('%Y-%m-%d %H:%M')} {x.get('key')} [{x.get('ctx')}] {_s(x['from']) if x.get('from') is not None else 'default'} -> {_s(x['to']) if x.get('to') is not None else 'default'}: {_s(x.get('why'))}" for x in h]
+    if action == 'show':
+        rows = []
+        bk = st.get('byKey') or {}
+        for k in [k for k in reg if not key or k == key]:
+            sp = params.spec(k)
+            cs = [c for c in (bk.get(k) or {}) if not context or c == context]
+            if not cs:
+                rv = params.resolve(k, sp.get('default'), context, st)
+                rows.append({'key': k, 'ctx': '_', 'how': sp.get('spec'), 'default': sp.get('default'), 'effective': rv[0], 'source': rv[1], 'n': 0, 'win': sp.get('win'),
+                             'range': '..'.join(_s(x) for x in params.clamp(sp, _fl(sp.get('default')))) if sp.get('how') != 'config' else None,
+                             'state': 'config' if sp.get('how') == 'config' else ('pinned' if _s(rv[1]).startswith('pin') else 'collecting')})
+                continue
+            for c in cs:
+                e = bk[k][c]
+                rv = params.resolve(k, e.get('d'), c if c != '_' else '', st)
+                q = (st.get('queue') or {}).get(f'{k}|{c}')
+                cad = e.get('cad') if isinstance(e.get('cad'), dict) else {}
+                nr = sorted(x for x in [_at(e['changed']) + datetime.timedelta(days=1) if e.get('changed') and _at(e['changed']) else None, _at(e.get('hold')), _at(params.now())] if x)
+                frozen = _at(e.get('frozen'))
+                state = ('pinned' if _s(rv[1]).startswith('pin') or rv[1] == 'env' else 'frozen' if frozen and frozen > _at(params.now()) else 'live' if rv[1] == 'learned'
+                         else 'shadow' if e.get('rec') is not None else 'default')
+                bl = e.get('byLoad') if isinstance(e.get('byLoad'), dict) else {}
+                rows.append({'key': k, 'ctx': c, 'how': sp.get('spec'), 'default': e.get('d'), 'learned': e.get('rec'), 'effective': rv[0], 'source': rv[1], 'n': _int(e.get('n')),
+                             'conf': e.get('conf'), 'p50': e.get('p50'), 'p90': e.get('p90'), 'max': e.get('max'), 'clamp': bool(e.get('clamp')), 'win': sp.get('win'),
+                             'range': '..'.join(_s(x) for x in params.clamp(sp, _fl(e['d']))) if e.get('d') else None, 'changed': e.get('changed'), 'dir': e.get('dir'),
+                             'why': e.get('why'), 'note': e.get('note'), 'frozen': e.get('frozen'), 'nextRisky': nr[-1].isoformat() if nr else None,
+                             'obsNeeded': max(0, 5 - _int(e.get('fresh'))),
+                             'shadowLeft': max(0, math.ceil(_fl(config.setting('params.shadowDays', 14)) - ((_at(params.now()) - (_at(e.get('since')) or _at(params.now()))).total_seconds() / 86400))),
+                             'cadence': cad.get('min'), 'due': cad.get('due'), 'trigger': f"queued: {','.join(_s(x) for x in _list(q.get('why')))}" if q else re.sub(r' \S+$', '', _s(cad.get('lastTrig'))),
+                             'byLoad': bl, 'loadP90': ', '.join(f"{x} {_s((bl[x] or {}).get('p90'))}" for x in sorted(bl)), 'state': state})
+        if json_:
+            return _compact(rows)
+        when = ['What learns when (a pass every 15 min; a key is evaluated when due):', '| Trigger | Effect |', '|---|---|', '| fail: timeout, OOM, short | one step to the safe side now; evaluated within 15 min |',
+                '| new context or rule, drift, load bucket change, wake, reboot, deploy | evaluated within 15 min; its cadence back to 15 min |',
+                '| an hour of new data, 5 new observations, its cadence due | evaluated (cadence 15 min, x2 per 3 stable passes, max 1 d) |', '| how config | never learned: its default or a kit.local.json pin |', ''] if not key else []
+        out = []
+        for r in rows:
+            if not r['n'] and r.get('learned') is None:
+                ctx = f" [{r['ctx']}]" if r['ctx'] and r['ctx'] != '_' else ''
+                how = f": {_s(r['how'])}, window {_s(r['win'])} d, clamp {_s(r['range'])}" if not re.match('^config', _s(r['how'])) else ''
+                out.append(f"{r['key']}{ctx}: {_s(r['effective'])} ({_s(r['source'])}; {r['state']}{how})")
+            else:
+                s = f"{r['key']} [{r['ctx']}]: {_s(r['effective'])} ({_s(r['source'])}); {r['state']}; default {_s(r['default'])}, learned {_s(r['learned']) if r.get('learned') is not None else '-'}"
+                s += f", shadow {r['shadowLeft']} d left" if r.get('shadowLeft') else ''
+                s += f"; n {r['n']} conf {_s(r['conf'])} p50 {_s(r['p50'])} p90 {_s(r['p90'])} max {_s(r['max'])}" if r['n'] else ''
+                s += ' (clamped)' if r.get('clamp') else ''
+                s += f"; frozen to {_at(r['frozen']).astimezone().strftime('%m-%d')}" if r.get('frozen') and _at(r['frozen']) else ''
+                s += f"; last change {hm(r['changed'])} {_s(r['dir'])}: {_s(r['why'])}" if r.get('changed') else ''
+                s += f"; {_s(r['note'])}" if r.get('note') else ''
+                obs = f" + {r['obsNeeded']} obs" if r['obsNeeded'] else ''
+                s += f"; next risky step from {hm(r['nextRisky'])}{obs}" if r.get('nextRisky') is not None else ''
+                p90 = f"; p90 by load: {r['loadP90']}" if r['loadP90'] else ''
+                s += f"; cadence {_s(r['cadence'])} min, due {hm(r['due'])}, trigger {_s(r['trigger'])}{p90}"
+                out.append(s)
+        return when + out
+    if key not in reg:
+        return f"ERROR unknown param '{key}' (skills/bossy/params.registry.json: {', '.join(reg)})"
+    if action == 'pin' and not re.match(r'^-?[\d.]+$', _s(value)):
+        return 'ERROR param pin <key> <number> [-Context <ctx>]'
+    file = paths.kit_path('param-state', create=True)
+    ck, cx = f'{key}|{context}', context or '_'
+    with jsonio.locked(file):
+        s = params.read_params(strict=True)
+        for n in ('byKey', 'pins', 'approved'):
+            if not s.get(n):
+                s[n] = {}
+        kk = s['byKey'].get(key) or {}
+        es = [e for e in ([kk.get(cx)] if context else list(kk.values())) if e]   # no -Context: every context of the key
+        stamp_now = _stamp(_at(params.now()))
+        if action == 'pin':
+            s['pins'][ck] = {'value': float(value), 'at': stamp_now}
+        elif action == 'unpin':
+            s['pins'].pop(ck, None)
+        elif action == 'approve':
+            s['approved'][ck] = stamp_now
+            for e in es:
+                e['ask'] = None
+        elif action == 'freeze':
+            for e in es:
+                e['frozen'] = _stamp(_at(params.now()) + datetime.timedelta(days=3652))
+        elif action == 'reset' and s['byKey'].get(key):
+            if context:
+                s['byKey'][key].pop(cx, None)
+            else:
+                s['byKey'].pop(key, None)
+        for e in es:   # an owner's verb: evaluated at the next pass
+            e['evalAt'] = None
+            if isinstance(e.get('cad'), dict):
+                e['cad']['due'] = None
+        why = f"{action} by {log.who().get('agent') or ''}"
+        to = float(value) if action == 'pin' else None
+        s['history'] = (_list(s.get('history')) + [{'at': stamp_now, 'key': key, 'ctx': cx, 'from': None, 'to': to, 'why': why}])[-200:]
+        jsonio.write_atomic(file, _compact(s))
+        params.write_change(key, cx, None, to, why)
+    return f"param {key}{f' [{context}]' if context else ''}: {action}{f' {value}' if action == 'pin' else ''} done"
+
+
+# ---- ci tasks: test-only tasks a CI job raised, closed by bossy.py track run once that job passes again
+def ci_word(w):
+    """__CiWord: a vendor's job / run status -> success | skipped | canceled | failed | manual | scheduled | pending | running."""
+    fn = _core('host', 'ci_state')
+    if fn:
+        return fn(w)
+    w = _s(w).lower()
+    for rx, v in ((r'^(success|successful|succeeded|neutral|passed)$', 'success'), (r'^(skipped|not_built|not_executed)$', 'skipped'), (r'^(cancel+ed|aborted|stopped)$', 'canceled'),
+                  (r'^(fail|failure|failed|error|errored|broken|infrastructure_fail|timed_out|action_required|startup_failure|unstable|partiallysucceeded)$', 'failed'),
+                  (r'^(manual|paused|blocked|waiting)$', 'manual'), (r'^scheduled$', 'scheduled'), (r'^(pending|queued|created|notstarted|postponed)$', 'pending')):
+        if re.match(rx, w):
+            return v
+    return 'running'
+
+
+def ci_task(task):
+    """Get-KitCiTask: a test-only task raised by a CI job (tracker.ciTaskPattern on its name) -> {url, job, jobName, run, branch} | None."""
+    from _kit import host, tracker
+    rx = _s(config.setting('tracker.ciTaskPattern', ''))   # none = off
+    if not rx:
+        return None
+    try:
+        tt = tracker.get_task(task)
+    except Exception:
+        tt = None
+    if not re.search(rx, _s((tt or {}).get('name'))):
+        return None
+    d = re.sub(r'\\(?=[_*])', '', _s(tt.get('description')))
+    ju = host.invoke('ci.parseUrl', {'text': d}) or {}   # the CI adapter reads its own job / run URLs
+    bm = re.search(r'(?im)^\W*Branch\W*:\W*(?P<b>[\w./-]+)', d)
+    jn = ''
+    if not _s(ju.get('job')):   # a pipeline link + a job name ("job `unit-test`"), no job URL
+        js = re.findall(r'(?i)\bjob\s+[`\'"](?P<j>[\w.:-]{3,})[`\'"]', d)
+        jn = js[-1] if js else ''
+    return {'url': _s(ju.get('url')), 'job': _s(ju.get('job')), 'jobName': jn, 'run': _s(ju.get('run')), 'branch': bm.group('b') if bm else ''}
+
+
+def _proj_path(repo):
+    """ProjPath (bossy.py): 'group/name', or the GitLab group + name, else None."""
+    if '/' in repo:
+        return repo
+    g = getattr(config.conf(), 'gitlab_group', '') or ''
+    return f'{g}/{repo}' if g else None
+
+
+def ci_task_job(ci, mrs):
+    """Test-KitCiTaskJob: pass = a newer run of the same job on the branch whose commit holds every merged MR of the job's repo."""
+    from _kit import host
+    if not ((ci.get('job') or ci.get('jobName')) and ci.get('run') and ci.get('branch')):
+        return {'state': 'bad', 'why': 'its description names no Job (URL or name), Pipeline or Branch'}
+    refs = []
+    for m in mrs:
+        if re.match(r'^[^!]+!\d+$', _s(m)):
+            r, n = _s(m).split('!')
+            p = _proj_path(r)
+            if p:
+                refs.append({'repo': p, 'n': n})
+    repo = next((r['repo'] for r in refs if f"/{r['repo']}/" in ci.get('url', '')), None) or (refs[0]['repo'] if refs else None)
+    if not repo:
+        return {'state': 'bad', 'why': 'no MR ref to find its repo'}
+    name = _s(ci.get('jobName')) or next((_s(j.get('name')) for j in _list(host.invoke('ci.jobs', {'repo': repo, 'id': ci['run']})) if _s(j.get('id')) == ci['job']), '')
+    if not name:
+        return {'state': 'bad', 'why': f"job {ci['job']} not found in run {ci['run']} of {repo}"}
+    mine = [r for r in refs if r['repo'] == repo]
+    shas = []
+    for x in mine:
+        m = host.invoke('mr.get', {'repo': repo, 'n': x['n']}) or {}
+        shas.append(next((v for v in (m.get('merge_commit_sha'), m.get('squash_commit_sha'), m.get('sha')) if v), None))
+    if any(not s for s in shas) or len(shas) != len(mine):
+        return {'state': 'bad', 'why': f'an MR of {repo} unreadable (no merge commit)'}
+    runs = _list(host.invoke('ci.runs', {'repo': repo, 'ref': ci['branch']}))
+    t0 = next((r for r in runs if _s(r.get('id')) == _s(ci['run'])), {})
+    num = re.match(r'^\d+$', _s(ci['run'])) and not any(not re.match(r'^\d+$', _s(r.get('id'))) for r in runs)   # else uuids, <branch>#<n>: by created_at
+    if num:
+        cand = sorted([r for r in runs if int(r['id']) > int(ci['run'])], key=lambda r: int(r['id']), reverse=True)
+    else:
+        cand = sorted([r for r in runs if _s(r.get('id')) != _s(ci['run']) and (not t0.get('created_at') or (_at(r.get('created_at')) or MIN) > _at(t0['created_at']))],
+                      key=lambda r: _s(r.get('created_at')), reverse=True)
+    for run in cand:
+        if any(_s((host.invoke('repo.base', {'repo': repo, 'a': s, 'b': run.get('sha')}) or {}).get('id')) != s for s in shas):   # the fix not in this commit yet
+            continue
+        jb = next((j for j in _list(host.invoke('ci.jobs', {'repo': repo, 'id': run.get('id')})) if j.get('name') == name), None)
+        if not jb or ci_word(_s(jb.get('status'))) in ('skipped', 'manual'):   # not run there: an older run decides
+            continue
+        url = _s(jb.get('web_url')) or _s(jb.get('url')) or _s(ci.get('url'))
+        w = ci_word(_s(jb.get('status')))
+        if w == 'success':
+            return {'state': 'pass', 'name': name, 'url': url}
+        if w in ('failed', 'canceled'):
+            return {'state': 'fail', 'why': f"CI job {name} {jb.get('status')} again on {ci['branch']} with the fix in: {url}"}
+        return {'state': 'wait', 'why': f"CI job {name} {jb.get('status')} on {ci['branch']}: {url}"}
+    return {'state': 'wait', 'why': f"no run of CI job {name} on {ci['branch']} with {', '.join(mrs)} in yet"}
+
+
+def close_ci_task(task, ci, mrs):
+    """Close-KitCiTask: its job passed: closed + ONE QA comment (qa-result, edited in place) linking the passing job."""
+    from _kit import host, tracker
+    from _kit import markdown
+    cj = ci_task_job(ci, mrs)
+    if cj['state'] != 'pass':
+        return {'state': cj['state'], 'why': f"CI task not closed: {cj['why']}"}
+    try:
+        if _s(tracker.set_status(task, 'closed')).startswith('SKIPPED'):
+            return {'state': 'wait', 'why': 'CI task not closed: it follows its open subtasks'}
+    except Exception as ex:
+        return {'state': 'error', 'why': f"could not set status 'closed' (retried next run): {ex}"}
+    try:   # formats/status-comment.json
+        tracker.set_kit_comment(task, 'qa-result', markdown.format_doc('status-comment', {'event': 'ci-pass', 'job': _s(cj['name']), 'branch': _s(ci['branch']),
+                                                                                      'mrs': [_s(host.format_mr_link(m)) for m in mrs], 'url': _s(cj['url'])}))
+    except Exception as ex:
+        _warn(f'QA comment of {task} not written: {ex}')
+    return {'state': 'closed', 'why': f"all {len(mrs)} MRs merged, CI job {cj['name']} passed on {ci['branch']} -> closed"}
+
+
+# ---- planned: launched areas (track.planHours) no wave lists done
+_PLAN = {'recs': None, 'done': {}, 'stale': {}}
+
+
+def _norm_ref(r):
+    fn = _opt('bossy.lib.track:norm_ref')
+    return fn(r) if fn else _s(r).strip().strip('\'"')
+
+
+def planned_areas(task_id, since=None, merged=False):
+    """Get-KitPlannedAreas: area ids launched for task_id no wave lists done. merged: an area whose agent left for good = delivered;
+    never joined, run ended -> plan_stale()[id] = run."""
+    task_id = util.norm_task(task_id)
+    _PLAN['stale'] = {}
+
+    def area_gone(pr, i):
+        if not merged:
+            return False
+        rows = [b for b in _json_files('board') if b.get('run') == pr.get('run') and b.get('agent') in (i, f'devy-{i}')]   # devy joins as devy-<area>
+        live = [b for b in rows if b.get('status') not in ('left', 'crashed') and util.holder_alive(b) is not False]
+        if not live and any(b.get('status') == 'left' and not (b.get('handoffBrief') or b.get('crashed') or b.get('paused') or b.get('takenOverBy')) for b in rows):
+            return True
+        if not live and pr.get('completed'):
+            _PLAN['stale'][i] = _s(pr.get('run'))
+        return False
+    if _PLAN['recs'] is None:
+        ph = util.fparam('track.planHours')
+        _PLAN['recs'] = [r for r in _json_files('launches', 'self-*.json') if r.get('at') and (util.minutes_since(r['at']) or 1e9) / 60 < ph]
+        _PLAN['done'] = {}
+        starts = sorted(_at(r['at']) for r in _PLAN['recs'] if _at(r['at']))
+        wd = paths.kit_path('waves')
+        if starts and osp.isdir(wd):   # waves written since the oldest launch
+            for wf in glob.glob(osp.join(glob.escape(wd), '*.json')):
+                if osp.getmtime(wf) < starts[0].timestamp():
+                    continue
+                wr = jsonio.read_json(wf) or {}
+                for an, av in (wr.get('agents') or {}).items() if isinstance(wr.get('agents'), dict) else []:
+                    av = av if isinstance(av, dict) else {}
+                    if _list(av.get('done')):
+                        for wm in _list(av.get('mrs')):
+                            _PLAN['done'][f"{an}|{_norm_ref(_s(wm.get('url') if isinstance(wm, dict) else wm))}"] = 1
+                    for dk in [x for x in re.split(r'[,\s]+', ' '.join(_s(x) for x in _list(av.get('done')))) if x]:
+                        _PLAN['done'][f'{an}|{util.norm_task(dk)}'] = 1
+    out = []
+    tr_mrs = None
+    for pr in _PLAN['recs']:
+        if since and (_at(pr.get('at')) or MIN) <= (_at(since) or MIN):
+            continue
+        a = pr.get('args') if isinstance(pr.get('args'), dict) else {}
+        for pa in [x for x in _list(a.get('agents')) if x.get('id') and x.get('items')]:
+            pid = _s(pa['id'])
+            pat = util.norm_task(_s((pr.get('areaTasks') or {}).get(pid)) if isinstance(pr.get('areaTasks'), dict) else '')   # an area subtask: its area counts as planned
+            if pat and pat == task_id:
+                if tr_mrs is None:
+                    tr_mrs = _list(((jsonio.read_tracking().get('tasks') or {}).get(task_id) or {}).get('mrs'))
+                if not any(_PLAN['done'].get(f'{pid}|{_norm_ref(m)}') for m in tr_mrs) and not area_gone(pr, pid):   # delivered: a wave lists it done with one of its MRs
+                    out.append(pid)
+                continue
+            if task_id in [util.norm_task(x) for x in re.split(r'[,\s]+', _s(pa.get('items')))] and not _PLAN['done'].get(f'{pid}|{task_id}') and not area_gone(pr, pid):
+                out.append(pid)
+    return _uniq(out)
+
+
+def plan_stale():
+    """$script:planStale after planned_areas(merged=True): area id -> its ended run."""
+    return dict(_PLAN['stale'])
+
+
+# ---- qa: checks per day from the QA runs' results.json (7 days): PASS / FAIL / NOT_TESTED / OUT_OF_SCOPE, NOT_TESTED causes
+QA_CAUSES = ['env-data', 'phone-only', 'tool-down', 'no-mail-sandbox', 'undeployed']   # testy.js CHECKS_SCHEMA cause; anything else: other
+
+
+def qa_days(now=None, days=7, stats_from=None):
+    """Get-KitQaDays: {days: [{day, pass, fail, nt, oos, runs}], causes: {cause: n}}."""
+    now = (now or datetime.datetime.now()).astimezone()
+    frm = now.replace(hour=0, minute=0, second=0, microsecond=0) - datetime.timedelta(days=days - 1)
+    if stats_from and stats_from > frm:
+        frm = stats_from
+    by_day = {(now - datetime.timedelta(days=i)).strftime('%Y-%m-%d'): {} for i in range(days - 1, -1, -1)}
+    causes = {c: 0 for c in QA_CAUSES + ['other']}
+    qd = paths.kit_path('qa-runs')
+    # <qa-runs>/<run>/<item>/results.json, dated by its own at (a retest rewrites it), else its last write
+    for f in sorted(glob.glob(osp.join(glob.escape(qd), '*', '*', 'results.json')) + glob.glob(osp.join(glob.escape(qd), '*', 'results.json'))) if osp.isdir(qd) else []:
+        if osp.getmtime(f) < frm.timestamp():
+            continue
+        res = jsonio.read_json(f)
+        if not isinstance(res, dict):
+            continue
+        rt = datetime.datetime.fromtimestamp(osp.getmtime(f)).astimezone()
+        if res.get('at') and _at(res['at']):
+            rt = _at(res['at']).astimezone()
+        if rt < frm:
+            continue
+        dk = rt.strftime('%Y-%m-%d')
+        run = osp.basename(osp.dirname(osp.dirname(f)))
+        if dk not in by_day:
+            continue
+        r = by_day[dk].setdefault(run, {'run': run, 'items': 0, 'pass': 0, 'fail': 0, 'nt': 0, 'oos': 0})
+        r['items'] += 1
+        for c in _list(res.get('checks')):
+            v = _s(c.get('result'))
+            if v.startswith('PASS'):
+                r['pass'] += 1
+            elif v == 'FAIL':
+                r['fail'] += 1
+            elif v == 'OUT_OF_SCOPE':
+                r['oos'] += 1
+            elif v == 'NOT_TESTED':
+                r['nt'] += 1
+                causes[_s(c.get('cause')) if _s(c.get('cause')) in QA_CAUSES else 'other'] += 1
+    sm = lambda rs, k: sum(x[k] for x in rs)
+    return {'days': [{'day': d, 'pass': sm(list(rs.values()), 'pass'), 'fail': sm(list(rs.values()), 'fail'), 'nt': sm(list(rs.values()), 'nt'), 'oos': sm(list(rs.values()), 'oos'),
+                      'runs': list(rs.values())} for d, rs in by_day.items()], 'causes': causes}

@@ -2,14 +2,14 @@
 Reference behind the [README](../../README.md).
 
 ## Heartbeat and its output
-- Ask the main session; the Router launches the rest. The heartbeat (`bossy.ps1 supervise -AutoFix -Brief`: a recurring durable
-  session cron, plus the opt-in OS timer `bossy.ps1 heartbeat install|uninstall|status` that ticks every
+- Ask the main session; the Router launches the rest. The heartbeat (`bossy.py supervise -AutoFix -Brief`: a recurring durable
+  session cron, plus the opt-in OS timer `bossy.py heartbeat install|uninstall|status` that ticks every
   `supervise.osTimerTickMinutes` (5) with `skills/bossy/tick.py`: no Claude Code and no live run -> the dashboard server stops,
-  no pwsh; else it runs once the last sweep is a beat old (a session skips one under half a beat), `adapters/os-timer.ps1`) writes the dashboard (below; alone: `bossy.ps1 status [-Watch]`). Its stdout (`supervise.output`):
+  else it runs once the last sweep is a beat old (a session skips one under half a beat), `lib/os_timer.py`) writes the dashboard (below; alone: `bossy.py status [-Watch]`). Its stdout (`supervise.output`):
   `html` (default) = the page link `http://127.0.0.1:<dashboard.port>/`, one line per ACT / WATCH and auto-fix, a count line;
-  `chat` = the tables; `both`. `supervise.publish` (unset = off): a pwsh command run detached after each write,
+  `chat` = the tables; `both`. `supervise.publish` (unset = off): a command run detached after each write,
   `$env:KIT_SUPERVISE_HTML` = the shell, `$env:KIT_SUPERVISE_RUNS` = its run pages folder (the bytes never pass through the
-  model). After a restart: `bossy.ps1 resume -All`. Every script prints its usage without arguments.
+  model). After a restart: `bossy.py resume -All`. Every script prints its usage without arguments.
 
 ## Live supervisor dashboard
 <p align="center"><img src="../../assets/dashboard-dark.png" alt="supervisor dashboard, dark theme, sample data" width="900"></p>
@@ -67,7 +67,7 @@ hidden; tone-coloured text is mixed toward the foreground (WCAG AA in both theme
   build-min / failed (red chip) / wait avg / peak; then the top other processes (10%+) folded; shells: their own section;
 
 ## Trends and context
-- trends (7 calendar days ending today; usage: `bossy.ps1 budget -Usage` reads the transcripts incrementally, `_paths`
+- trends (7 calendar days ending today; usage: `bossy.py budget -Usage` reads the transcripts incrementally, `_paths`
   `usage-cache` + `.cold.json`; `budget.prices` per model; delivery: `.state/outcomes.jsonl`): one tile strip (QA first pass %,
   came back %, median fix rounds, p50 hours to promoted (from agent start, first MR; 1 vs 2+ MRs), output tokens per merged MR,
   review + fix share, a tile per step outcome but pass: a tap opens its steps, stopped and waited longest first);
@@ -99,7 +99,7 @@ hidden; tone-coloured text is mixed toward the foreground (WCAG AA in both theme
 one fixed port, `dashboard.port` (default 47831; a taken port: `serve status` says DOWN, set another). The kit keeps it up (owner
 2026-12-03: no idle stop of its own; only `tick.py` stops it via `serve stop`, when nothing is live): SessionStart `health`, the OS timer tick and each `supervise -AutoFix` start it when
 down (`Start-KitDashServer`, `kitbag.py serve ensure`); it restarts itself when its code (`skills/bossy/kitbag*.py`) or
-`dashboard.port` changes; by hand: `bossy.ps1 serve [status]`. Kit links use its URL.
+`dashboard.port` changes; by hand: `kitbag.py serve [status]`. Kit links use its URL.
 Access: peer 127.0.0.1, Host `127.0.0.1:<port>` or `localhost:<port>`, an Origin of that origin; a changing POST carries the
 page's signed edits doc (`kitbag_settings.py` check_edit_file). Routes: `GET /` (the shell), `GET /<file>` (under the report
 folder), `GET /health`, `GET /api/live`, `POST /api/settings`. State: `<runtime>/cache/dash-server.json`; no request log.
@@ -115,7 +115,7 @@ folder), `GET /health`, `GET /api/live`, `POST /api/settings`. State: `<runtime>
   SERVE-SECTION). Server down: the page keeps its data, polls back off (x2, at most x10).
 - **Add a route:** `kitbag_serve.py` (or a plugin via `plugin('serve')`): `@route('GET'|'POST', '/api/<name>')` on
   `def h(req, path, body)` returning `(code, content type, bytes | str | dict)`; a changing POST checks a signed doc as
-  `_settings` does; a test in `tests/supervise-flags.tests.ps1` "dashboard server".
+  `_settings` does; a test in `tests/py/supervise/test_supervise_flags.py` "dashboard server".
 
 ## Layout rule and ui-check
 Inline CSS, JS and SVG; no request leaves the machine (only the local server's routes); every data value is HTML-escaped.

@@ -1,0 +1,124 @@
+"""runner: tests/kit_tests.py (the port of tests/kit_tests.py): area names, rule-full-near refusal, junit tables, the failed-area log
+(carry-in kit-testplan-flaky-2: <runtime>/logs/kit-tests-fail, newest 20), receipts, and one end-to-end run on a throw-away kit.
+Usage: python -X utf8 -m pytest tests/py/runner. Exit codes: pytest's."""
+import importlib.util, json, os, re, shutil, subprocess, sys, time
+import os.path as osp
+from pathlib import Path
+
+import pytest
+
+from conftest import SRC, clean_env
+
+
+@pytest.fixture(scope='module')
+def kt():
+    spec = importlib.util.spec_from_file_location('kit_tests_runner', osp.join(SRC, 'tests', 'kit_tests.py'))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m
+
+
+def test_area_names_from_files_classnames_and_node_ids(kt, tmp_path):
+    (tmp_path / 'crafty').mkdir()
+    (tmp_path / 'crafty' / 'test_crafty_check.py').write_text('')
+    (tmp_path / 'refs').mkdir()
+    (tmp_path / 'refs' / 'test_tools.py').write_text('')
+    assert kt.area_files(str(tmp_path)) == {'crafty-check': ['tests/py/crafty/test_crafty_check.py'], 'tools': ['tests/py/refs/test_tools.py']}
+    assert kt.area_of('tests.py.crafty.test_crafty_check') == 'crafty-check'
+    assert kt.area_of('tests/py/refs/test_tools.py::test_x[a]') == 'tools' and kt.area_of('tests.py.refs.test_tools.TestK') == 'tools'
+
+
+def test_wide_runs_refused_without_kit_tests_wide(kt):
+    """rule-full-near (owner 2026-12-01): --full, --set, a marker run and an area list over kitTests.maxAreas need KIT_TESTS_WIDE=1."""
+    assert 'refused (rule-full-near)' in kt.refuse_wide(True, '', 0, False, env={})
+    assert 'refused (rule-full-near)' in kt.refuse_wide(False, 'essential', 0, False, env={})
+    assert 'refused (rule-full-near)' in kt.refuse_wide(False, '', 0, True, env={})
+    assert 'refused (rule-full-near)' in kt.refuse_wide(False, '', 99, False, env={})
+    assert kt.refuse_wide(True, '', 0, False, env={'KIT_TESTS_WIDE': '1'}) == '' and kt.refuse_wide(False, '', 2, False, env={}) == ''
+
+
+def test_junit_tables_and_pending(kt, tmp_path):
+    x = tmp_path / 'j.xml'
+    x.write_text('<testsuites><testsuite>'
+                 '<testcase classname="tests.py.refs.test_tools" name="test_a" time="1.5"/>'
+                 '<testcase classname="tests.py.refs.test_tools" name="test_b" time="0.5"><failure message="boom">trace</failure></testcase>'
+                 '<testcase classname="tests.py.refs.test_tools" name="test_c" time="0"><skipped type="pytest.xfail" message="awaiting core porter"/></testcase>'
+                 '</testsuite></testsuites>', encoding='utf-8')
+    a = kt.parse_junit(str(x))['tools']
+    assert (a['pass'], a['fail'], a['pending'], round(a['s'], 1)) == (1, 1, 1, 2.0) and a['out'][0].startswith('FAIL test_b') and a['checks'][1] == (0.5, 'F', 'test_b')
+
+
+def test_failed_area_log_header_rows_and_prune(kt, tmp_path):
+    """carry-in kit-testplan-flaky-2: a failed area keeps <area>-<yyyyMMdd-HHmmss>-<pid>.txt: header (seconds, RAM, slot), holders, rows, output; newest 20 stay."""
+    d = tmp_path / 'kit-tests-fail'
+    d.mkdir()
+    for i in range(1, 22):
+        p = d / f'old-{i}.txt'
+        p.write_text('x')
+        t = time.time() - i * 86400
+        os.utime(p, (t, t))
+    info = {'s': 3.2, 'fail': 1, 'checks': [(1.0, 'P', 'ok one'), (2.2, 'F', 'boom')], 'out': ['FAIL boom\ntrace']}
+    path = kt.write_fail_log(str(d), 'c', info, {'seconds': 9, 'tree': 'abc', 'slot': 2, 'par': 3, 'ram_start': 41.5, 'ram_end': None, 'holders': ['run.lock.2.holder: pid 1']})
+    assert re.fullmatch(r'c-\d{8}-\d{6}-\d+\.txt', osp.basename(path)) and len(list(d.iterdir())) == 20 and not (d / 'old-21.txt').exists()
+    body = Path(path).read_text(encoding='utf-8')
+    assert re.match(r'(?s)area c: exit 1, 3 s of a 9 s run, tree abc, slot 2 of 3, RAM 41% at start / not measured at end.*slot holders:\nrun\.lock\.2\.holder: pid 1\n'
+                    r'seconds, result, check:\n1\.0\tP\tok one\n2\.2\tF\tboom\noutput:\nFAIL boom', body)
+    assert 'no slot' in Path(kt.write_fail_log(str(d), 'c', info, {'seconds': 1})).read_text(encoding='utf-8')
+
+
+def test_failed_area_log_write_error_is_a_line_never_a_failure(kt, tmp_path):
+    blocker = tmp_path / 'file'
+    blocker.write_text('x')
+    msg = kt.write_fail_log(str(blocker / 'sub'), 'c', {'s': 1, 'fail': 1, 'checks': [], 'out': []}, {'seconds': 1})
+    assert msg.startswith('failed area log not written: ')
+
+
+def test_receipt_keeps_the_newest_500_rows(kt, tmp_path):
+    for i in range(3):
+        kt.write_receipt(str(tmp_path), 'tree' + str(i), True, 'main', {'a': 'pass'}, keep=2)
+    rows = [json.loads(x) for x in (tmp_path / 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()]
+    assert [r['tree'] for r in rows] == ['tree1', 'tree2'] and rows[0]['areas'] == {'a': 'pass'}
+
+
+@pytest.fixture(scope='module')
+def mini_kit(tmp_path_factory):
+    """A throw-away kit with the runner, _kit and two areas: g (green) and c (fails); a git repo so the receipt has a tree."""
+    base = tmp_path_factory.mktemp('rk') / '.claude'
+    for rel in ('tests/kit_tests.py', 'tests/py/mysqld.py', 'tests/py/helpers.py', 'tests/py/conftest.py', 'tests/py/pytest.ini', 'skills/crafty/kit.example.json'):
+        os.makedirs(osp.dirname(base / rel), exist_ok=True)
+        shutil.copyfile(osp.join(SRC, rel), base / rel)
+    shutil.copytree(osp.join(SRC, 'skills', '_kit'), base / 'skills' / '_kit', ignore=shutil.ignore_patterns('__pycache__'))
+    (base / 'tests' / 'py' / 'crafty').mkdir()
+    (base / 'tests' / 'py' / 'crafty' / 'test_g.py').write_text('def test_ok():\n    assert True\n', encoding='utf-8')
+    (base / 'tests' / 'py' / 'crafty' / 'test_c.py').write_text('def test_boom():\n    assert False, "boom"\n', encoding='utf-8')
+    for a in (['init', '-q', '-b', 'main'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'base']):
+        subprocess.run(['git', '-C', str(base), *a], check=True, capture_output=True)
+    return str(base)
+
+
+def _run(mini_kit, tmp_path, *args):
+    env = clean_env(str(tmp_path / 'home'), {'KIT_TESTS_WORKERS': '0', 'KIT_TESTS_QUEUE_MINUTES': '1'})
+    env.pop('KIT_TESTS_RUNNER', None)
+    return subprocess.run([sys.executable, '-X', 'utf8', osp.join(mini_kit, 'tests', 'kit_tests.py'), *args], capture_output=True, text=True, encoding='utf-8',
+                          cwd=mini_kit, env=env, timeout=170)
+
+
+@pytest.mark.slow
+def test_end_to_end_green_writes_no_fail_log_red_keeps_one(mini_kit, tmp_path):
+    fail_dir = osp.join(mini_kit, '.runtime', 'logs', 'kit-tests-fail')
+    green = _run(mini_kit, tmp_path, '--area', 'g')
+    assert green.returncode == 0, green.stdout + green.stderr
+    assert re.search(r'(?m)^== g \(\d+ s\): 1 passed$', green.stdout) and '0 failure(s) in 1 area(s)' in green.stdout and not osp.exists(fail_dir)
+    red = _run(mini_kit, tmp_path, '--area', 'c')
+    assert red.returncode == 1, red.stdout + red.stderr
+    logs = [f for f in os.listdir(fail_dir) if re.fullmatch(r'c-\d{8}-\d{6}-\d+\.txt', f)]
+    assert len(logs) == 1 and 'failed area log: ' in red.stdout and '[c] test_boom' in red.stdout
+    body = Path(fail_dir, logs[0]).read_text(encoding='utf-8')
+    assert re.match(r'area c: exit 1, \d+ s of a \d+ s run, .*RAM (\d+%|not measured) at start / (\d+%|not measured) at end', body) and 'FAIL test_boom' in body
+    receipts = [json.loads(x) for x in Path(mini_kit, '.runtime', 'logs', 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()]
+    assert receipts[-1]['areas'] == {'c': 'fail'} and receipts[0]['areas'] == {'g': 'pass'}
+
+
+def test_end_to_end_wide_refused_exit_2(mini_kit, tmp_path):
+    r = _run(mini_kit, tmp_path, '--full')
+    assert r.returncode == 2 and 'refused (rule-full-near)' in r.stdout

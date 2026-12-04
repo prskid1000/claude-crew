@@ -1,6 +1,6 @@
 """runtime: captures and live processes: pcap summaries, a read-only SQLite snapshot, frida in its own process.
 Usage: python -X utf8 <kit>/skills/reversy/reversy.py runtime pcap <file> | sqlite <db> [--table t] | procs |
-  frida <pid|name> --script <hook.js> [--seconds n]   (browsers: CDP through <kit>/skills/pokey/browser.mjs, not here)
+  frida <pid|name> --script <hook.js> [--seconds n]   (browsers: CDP through <kit>/skills/pokey/lib/browser.py, not here)
 pcap: our reader (pcap + pcapng: endpoints, DNS names, TLS SNI); tshark adds its protocol table when installed.
 Exit codes: as reversy.py.
 Sections: L16 args · L24 pcap · L113 sqlite · L135 frida · L154 run

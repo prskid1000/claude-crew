@@ -1,0 +1,55 @@
+"""crafty wt_pool lane names (port of lib/wt_pool.py Get-KitLaneMap / Alias / Names, ConvertTo-KitLaneId / Text) on fixture settings.
+Usage: pytest tests/py/crafty/test_lane_names.py. Exit codes: pytest's."""
+import os.path as osp
+import sys
+
+import pytest
+
+sys.path.insert(0, osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'skills'))
+from _kit import config  # noqa: E402
+from crafty.lib import wt_pool as P  # noqa: E402
+
+
+def _cfg(monkeypatch, scheme, envs):
+    vals = {'localEnv.laneIds': scheme, 'localEnv.envs': envs}
+    real = config.setting
+    monkeypatch.setattr(config, 'setting', lambda k, d=None: vals[k] if k in vals else real(k, d))
+    P._LANE_RX.clear()
+
+
+@pytest.fixture
+def nn(monkeypatch):
+    _cfg(monkeypatch, 'nn', {'shop': {'lanes': {'max': 2}}, 'crm': {}})
+
+
+def test_nn_map_alias_id(nn):
+    assert [r['id'] for r in P.lane_map()] == ['lane-01', 'lane-02', 'lane-11']
+    assert P.lane_names() == ['lane-01', 'lane-02', 'lane-11']
+    al = P.lane_alias()
+    assert al['shop2'] == 'lane-02' and al['shop-kestrel'] == 'lane-02' and al['crm'] == 'lane-11'
+    assert P.lane_id('shop2 · api') == 'lane-02 · api'
+    assert P.lane_id('lane shop') == 'lane lane-01'
+    assert P.lane_id('other · api') == 'other · api'
+    assert P.pool_label('env', 'lane-02') == 'shop·Kestrel'
+    assert P.lane_branch('lane-02') == 'lane/02'
+    assert P.from_lane_label('shop·Kestrel') == 'lane-02'
+
+
+def test_nn_lane_text(nn):
+    assert P.lane_text('shop2 · api down') == 'shop·Kestrel · api down'
+    assert P.lane_text('lane-02 · api') == 'shop·Kestrel · api'
+    assert P.lane_text('phone lane-02 · x') == 'phone lane-02 · x'
+    assert P.lane_text('env shop is up') == 'env shop·Falcon is up'
+    assert P.lane_text('shopping') == 'shopping'
+
+
+def test_bird_and_plain(monkeypatch):
+    _cfg(monkeypatch, 'bird', {'shop': {'lanes': {'max': 2}}})
+    assert P.lane_names() == ['shop-falcon', 'shop-kestrel']
+    assert P.lane_alias() == {'shop': 'shop-falcon', 'shop2': 'shop-kestrel'}
+    assert P.lane_id('shop2 · db') == 'shop-kestrel · db'
+    _cfg(monkeypatch, '', {'shop': {'lanes': {'max': 3}}})
+    assert P.lane_names() == ['shop', 'shop2', 'shop3']
+    assert P.lane_alias() == {} and P.lane_id('shop2') == 'shop2'
+    assert P.lane_text('shop3 · api') == 'shop·Osprey · api'
+    assert P.lane_branch('shop2') == 'lane/shop-kestrel'

@@ -83,7 +83,7 @@ def name_problem(kind, name, cfg=None, key=''):
     if kind in ('run', 'id', 'agent') and (pm := re.search(r'-(0\d+)(?=-|$)', name) or re.match(r'^[a-z]+(?:-[a-z]+)*-(\d{4,})$', name)):
         return f'PADDED: {pm[1]!r} is a padded counter; name it by what it is, a number only to break a tie ({EXAMPLES[kind]}; an old id still resolves)'
     if kind == 'title' and re.match(r'[A-Z]{2,6}-[A-Z]{2,6}-\d', name):
-        return "KEY-IN-TITLE: the key lives in the description's kit table (dec-60); fix: crafty.ps1 tracker retag <ids> -DryRun, then apply"
+        return "KEY-IN-TITLE: the key lives in the description's kit table (dec-60); fix: crafty.py tracker retag <ids> -DryRun, then apply"
     if kind == 'area' and re.match(r'^area-[A-Z]', name):
         return f'NUMBERED: {name!r} is a code + counter; name the area by what it covers ({EXAMPLES[kind]})'
     if kind in ('run', 'agent', 'area') and len(re.sub(r'-\d+$', '', name)) > 16:   # owner: ~12, 16 at most, a tie suffix aside
@@ -366,7 +366,7 @@ META_RX = re.compile(r'\\?<!-- kit:meta -->(.*?)\\?<!-- /kit:meta -->', re.S)   
 
 
 def meta_read(desc):
-    """dec-60: a description's kit table as {key (row Code), area, product, parent, run, ...} (the last table wins; task-items.ps1
+    """dec-60: a description's kit table as {key (row Code), area, product, parent, run, ...} (the last table wins; lib/task_items.py
     Get-KitTaskMeta / Set-KitTaskMeta; Markdown and Jira wiki rows)."""
     ms = META_RX.findall(str(desc or '').replace('\r\n', '\n'))
     rows = [m for ln in re.sub(r'\\(?=[\W_])', '', ms[-1]).split('\n') if (m := re.match(r'^\s*\|\|?\s*([^|]+?)\s*\|\|?\s*([^|]*?)\s*\|\|?\s*$', ln))] if ms else []
@@ -405,7 +405,7 @@ def live_names(kit=None):
 def tag_scan(cfg):
     """[(kind 'tags', task name, where, why)]: a task whose tags the kit recorded (task index: the kit tagged it) 
 
-    kind / product tag or keep an area / wave tag; fix: crafty.ps1 tracker retag <ids> [-DryRun] (supervise WATCH TAGS)."""
+    kind / product tag or keep an area / wave tag; fix: crafty.py tracker retag <ids> [-DryRun] (supervise WATCH TAGS)."""
     out, tr, d = [], (read_tracking() or {}).get('tasks') or {}, kit_path('tasks')
     if not {'kind', 'area', 'product'} & set(tag_groups(cfg)):   # tagging off (steps.tags.*): no tag rule to check
         return out
@@ -453,7 +453,7 @@ def plan_rows(plan, cfg):
                 bad.append(f'naming.titleStrip {rx!r}: {e}')
         title = make('title', {'key': key, 'type': ty, 'outcome': re.sub(r'\s{2,}', ' ', outcome)}, cfg) + (' ' + tail.strip() if tail.strip() else '')
         bad += [f'new title {w}' for w in [name_problem('title', title, cfg, key)] if w]
-        meta = {'key': key, 'area': tag_value('area', key.split('-')[1], cfg), 'product': tag_value('product', key.split('-')[0], cfg)}   # task-items.ps1 New-KitKeyMeta
+        meta = {'key': key, 'area': tag_value('area', key.split('-')[1], cfg), 'product': tag_value('product', key.split('-')[0], cfg)}   # lib/task_items.py New-KitKeyMeta
         wave = next((m[1] for h in live if (m := re.match(r'(?i)wave\b.*?(\d+)\s*$', str(h)))), '') or it.get('wave') or ''   # a live label, else the kit's order record
         try:
             tg = tags({'key': key, 'kind': ty, **({'level': it['level']} if it.get('level') else {})}, live, cfg)
@@ -502,7 +502,7 @@ def cmd_naming(rest):
             return 1
         print(n)
         return 0
-    if verb == 'tags':   # JSON for the adapters (task-items.ps1 Set-KitTaskTags, devtools.py doc / MR labels)
+    if verb == 'tags':   # JSON for the adapters (lib/task_items.py Set-KitTaskTags, devtools.py doc / MR labels)
         hv = rest[rest.index('--have') + 1] if '--have' in rest and rest.index('--have') + 1 < len(rest) else ''
         try:
             print(json.dumps(tags(dict(x.split('=', 1) for x in a[1:] if '=' in x), [h for h in hv.split(',') if h.strip()], cfg), ensure_ascii=False))
@@ -551,8 +551,8 @@ def cmd_naming(rest):
     return 2
 
 
-FILE_RX = {'.py': r'^[a-z][a-z0-9_]*\.py$', '.ps1': r'^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.(?:tests|local))?\.ps1$',
-           '.mjs': r'^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.local)?\.mjs$', '.js': r'^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.local)?\.js$'}   # adapters/*.local.ps1: org overlays
+FILE_RX = {'.py': r'^[a-z][a-z0-9_]*\.py$', 
+           '.js': r'^[a-z][a-z0-9]*(?:-[a-z0-9]+)*(?:\.local)?\.js$'}   # adapters/*.local.py: org overlays
 BAK_RX = re.compile(r'\.(?:bak|bad|orig|old|stale)(?:[-.]|$)', re.I)
 PAD_RX = re.compile(r"""-(?:\{[^{}]*:0\d+d\}|\{\d+:(?:0{2,}|D\d)\}|\$\(Get-Date -Format '[yMdHms]{6,}'\))""")   # padded or dated after a dash
 NUM_RX = re.compile(r'\bNew-KitId\s+[-$(\w]|\bnext_id\(')   # NAME-NUMBER: a made counter name
@@ -591,7 +591,7 @@ def lint_hook(k, problems, flags):
     ex = hook_entry_names(k.dir, set(kf))
     problems += [('NAME-FILE', f, f'{osp.basename(f)}: {"snake_case" if f.endswith(".py") else "kebab-case"} for {osp.splitext(f)[1]} files')
                  for f in kf if re.match(r'(?:skills|workflows|tests)/', f) and osp.splitext(f)[1] in FILE_RX
-                 and not re.match(FILE_RX[osp.splitext(f)[1]], osp.basename(f)) and osp.basename(f) not in ex]
+                 and not re.match(FILE_RX[osp.splitext(f)[1]], osp.basename(f)) and osp.basename(f) not in ex and osp.basename(f) != '__init__.py']   # a package's init: Python's own name
     for f in (f for f in kf if re.match(r'(?:skills|workflows)/(?!pokey/)', f) and osp.splitext(f)[1] in FILE_RX):   # pokey: evidence names keep <CODE>-<check>_<nn>
         try:
             lines = open(osp.join(k.dir, f), encoding='utf-8', errors='replace').read().splitlines()

@@ -176,7 +176,7 @@ PROPS = ('ro.product.manufacturer', 'ro.product.brand', 'ro.product.model', 'ro.
 def device(a, out):
     serial = os.environ.get('ANDROID_SERIAL')
     if not serial:
-        out.add('reversy android device: set ANDROID_SERIAL to the phone your phoney.ps1 acquire lease gave you (never another one)')
+        out.add('reversy android device: set ANDROID_SERIAL to the phone your phoney.py acquire lease gave you (never another one)')
         return 2
     adb = lib.tool('adb')
     sh = lambda *c, t=60: lib.run([adb, '-s', serial, *c], timeout=t)

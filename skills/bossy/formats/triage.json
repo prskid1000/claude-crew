@@ -1,6 +1,6 @@
 {
  "kind": "triage",
- "doc": "A parent's triage section (between kit:triage markers): counts, severity x verdict, the items not in this wave. Writer: bossy.ps1 track rollup (task-rollup.ps1 ConvertTo-KitTriageData); the verdict codes stay internal.",
+ "doc": "A parent's triage section (between kit:triage markers): counts, severity x verdict, the items not in this wave. Writer: bossy.py track rollup (lib/task_rollup.py ConvertTo-KitTriageData); the verdict codes stay internal.",
  "fields": {
   "total": { "type": "number" }, "summary": { "type": "list" },
   "counts": { "type": "list", "of": { "sev": { "type": "string" }, "fix": { "type": "scalar" }, "defer": { "type": "scalar" }, "duplicate": { "type": "scalar" }, "already": { "type": "scalar" }, "all": { "type": "scalar" } } },

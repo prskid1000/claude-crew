@@ -1,6 +1,6 @@
 {
  "kind": "supervise-report",
- "doc": "The supervise report (templates.md kit-report): chat body (status, flags, RAM, resources, shells; cells arrive cut and escaped) and, with full, the report file (whole cells, all flags, sweep). Writer: supervise-report.ps1 Format-KitReport / Write-KitSuperviseReport.",
+ "doc": "The supervise report (templates.md kit-report): chat body (status, flags, RAM, resources, shells; cells arrive cut and escaped) and, with full, the report file (whole cells, all flags, sweep). Writer: lib/supervise_report.py Format-KitReport / Write-KitSuperviseReport.",
  "fields": {
   "full": { "type": "bool" }, "at": { "type": "string" }, "act": { "type": "number" }, "watch": { "type": "number" }, "live": { "type": "number" }, "next": { "type": "string" }, "versions": { "type": "list" },
   "status": { "type": "list", "of": { "agent": { "type": "string" }, "task": { "type": "string" }, "state": { "type": "string" }, "since": { "type": "string" }, "last": { "type": "text" }, "next": { "type": "text" } } },

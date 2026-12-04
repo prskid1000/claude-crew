@@ -1,8 +1,9 @@
 # Tests (crafty Rules > Tests)
 Read by devy at steps 2 and 4-5 and revy (kinds mr, kit, config). Any stack; reviewers check them; CI may skip tests, the dev loop guards.
 
-- **Ship:** unit tests for new/changed logic; a regression test per fixed bug (red before, green after); integration/API tests
-  for endpoints touched; UI/component tests for screens touched where the stack supports it.
+- **Ship:** unit tests for new/changed code-level logic; a regression test per fixed logic bug (red before, green after);
+  integration/API tests for endpoints touched; no new tests for UI-only changes, prose, config, docs or wiring (owner
+  2026-12-04; their proof: build, lint, screenshots, the local loop).
 - **Shape:** arrange / act / assert; one behaviour per test; names `should_<behaviour>_when_<condition>` (or the repo's style);
   no sleeps or real clocks (fixed clock); no shared mutable state; deterministic builders / fixtures; mocks only at
   boundaries; no network unless tagged integration. Every assertion runs: a list is asserted non-empty before a loop over
@@ -10,8 +11,8 @@ Read by devy at steps 2 and 4-5 and revy (kinds mr, kit, config). Any stack; rev
   never counted. Shared env or tenant: unique ids from one helper (no random, no real clock); assert only records the
   test made; settings and cleanup in before/after hooks registered before the mutation; cleanup accepts 2xx/404 only,
   the MR lists leftovers.
-- **Place:** next to the repo's existing tests (its convention wins; `crafty.ps1 stack` shows the runner; a web project without a
-  unit-test target: `skills/crafty/spec.mjs` when `tests.fallbackRunner` is `spec`; `kit.local.json` `tests.<stack>.testFor` maps a source name to its test names for
+- **Place:** next to the repo's existing tests (its convention wins; `crafty.py stack` shows the runner; a web project without a
+  unit-test target: `skills/crafty/spec.py` when `tests.fallbackRunner` is `spec`; `kit.local.json` `tests.<stack>.testFor` maps a source name to its test names for
   `-Touched`). node-spec cannot bundle code needing framework DI or a linker (forms, router, store, injectable services):
   move the logic into a pure helper the component calls, spec that helper (never a local copy), list the wiring as a live check.
 - **Run:** `check -Step test -Tests <new tests> -Touched` once, after all code is written, before the push; never `-AllTests`
@@ -49,7 +50,7 @@ entry, `--replace` starts over); a task open when `qa.preflight` is first set de
 
 ## Proof (`devtools.py proof <task>`; finish and a non-Draft `mr` refuse a gap)
 Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `job` (no UI trigger) · `ai` (model output).
-- **ui:** a PASS case with a screenshot, video or trace of the human doc's exact steps at the testers' screen (`browser.mjs
+- **ui:** a PASS case with a screenshot, video or trace of the human doc's exact steps at the testers' screen (`lib/browser.py
   testerScreen()`, `qa.testerViewport`; `mobile: true`: the mobile one, a phone lane `viewport=device:<lane>`), the app's global
   widgets on (chat, banners, help) and `hitTest()` on each control touched: `cases result <task> <id> PASS <shot>=<link>
   viewport=1366x768 hit=PASS`; a task with MRs in 2+ repos: one lane runs every branch through it, `repos=<a>,<b>` (owner
@@ -67,7 +68,7 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
 - **Local loop in a /buildy wave** (devy step 5): lease ONLY the services your items declare (brief "Services") with
   -Session <board token>; rounds until 0 open bugs and every goal PASS (a qa.notLocal path: NOT_TESTED_LOCAL naming the
   stub, passed for api / job goals; a ui goal needs `preverify` or `waiver`), each republishing the AI doc with its Rounds
-  row (crafty step 4). A down container engine is no gap: `crafty.ps1 runtime use -Name docker` starts it; `NOT RUN ...
+  row (crafty step 4). A down container engine is no gap: `crafty.py runtime use -Name docker` starts it; `NOT RUN ...
   left to CI` is no pass: a container test your brief or decision names runs with `-Force`. ENV GAP (engine start failed
   or the owner's click timed out, empty local index, a model limit; no ENV-FIX closes it): its tests run in the MR
   pipeline: NOT_TESTED_LOCAL + pipeline link in the AI doc; localTest FAIL + envGap true (merged on green CI). A product
@@ -83,6 +84,6 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
   concurrency, nearby features, impact edges), each human check run by a case naming it (`check`); a bug fix: a `repro` case
   (`process.gates.bugFix` `builtin:reproRow`: merge refuses without); UI cases at the variants the diff needs (`devtools.py
   matrix-scope <task> --dir <wt>`: layout / style / a new screen = all of `qa.matrix`, else `qa.matrixRun.reduced`: tester web
-  + mobile + one locale), run at once (pokey `matrix.mjs`), its line in `matrix`; a
+  + mobile + one locale), run at once (pokey `lib/matrix.py`), its line in `matrix`; a
   failing case is FAIL, never "pre-existing"; a `qa.notLocal` stub path NOT_TESTED_LOCAL, never PASS; a result needs an
   evidence link (screenshot, request / response JSON, run output: `devtools.py evidence`).

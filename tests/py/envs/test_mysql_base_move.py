@@ -1,0 +1,451 @@
+"""mysql-base-move: envy/lib/mysql_base_move.py (lane ini, the kit.local.json edit, dry run and refusals, -Rename / -Rollback, -Ids nn),
+envy lane ids (laneIds bird / nn) and the lane standard rows, tests/py/mysqld.py (the one test mysqld: lock takeover, holder exit, strays).
+Port of tests/py/envs/test_mysql_base_move.py. Usage: python -X utf8 -m pytest tests/py/envs/test_mysql_base_move.py. Exit codes: pytest's."""
+import glob, json, os, re, socket, subprocess, sys, time
+import os.path as osp
+
+import pytest
+
+from conftest import SRC, copy_kit
+from helpers import entry, get_json, set_json
+
+TPL = ['[client]', 'port=3317', '[mysqld]', 'sync_binlog=0', 'innodb_doublewrite=OFF', 'port=3317', 'datadir=D:/x/mysql-docs2', 'innodb_buffer_pool_size=1G',
+       'log-bin=binlog', 'slow-query-log=1', 'innodb_flush_log_at_trx_commit=1', 'innodb_file_per_table=1', 'innodb_io_capacity=2000', 'innodb-io-capacity-max=4000',
+       'innodb_io_capacity_max=4000', 'innodb-adaptive-flushing=1']
+
+
+def lane(n):
+    return {'name': 'mysql', 'external': False, 'port': n, 'start': '"mysqld" --defaults-file="D:/s/lanes/mysql-shop{lane}.ini"',
+            'init': {'cmd': 'python -X utf8 lane.py -Port {port} -Dir "D:/s/lanes/mysql-shop{lane}"', 'creates': 'D:/s/lanes/mysql-shop{lane}/lane-ready.txt'}}
+
+
+def base_cfg():
+    """A base + lane layout like an org's: shop / docs with lanes, an external mysql default, search data on C:."""
+    return {'localEnv': {'lanes': {}, 'defaults': {'services': [{'name': 'mysql', 'external': True, 'port': 3306}],
+                                                   'db': {'engine': 'mysql', 'port': 3306, 'user': 'root', 'expect': {'innodb_buffer_pool_size': '2G'}}},
+                         'envs': {'shop': {'lanes': {'max': 2}, 'services': [{'name': 'api', 'port': 8443}, {'name': 'search', 'port': 9200,
+                                           'start': 'os.bat -Epath.data=C:/os/rdata{suffix}{lane} -Epath.logs=C:/os/logs-shop{suffix}{lane}'}],
+                                           'env': {'SHOP_DbPort': '{port:mysql}'}},
+                                  'shop2': {'services': [lane(3307)]},
+                                  'docs': {'lanes': {'max': 2}, 'services': [{'name': 'api', 'port': 5000}, {'name': 'search', 'port': 9201,
+                                           'start': 'os.bat -Epath.data=C:/os/rdata{suffix}{lane} -Epath.logs=C:/os/logs-docs{suffix}{lane}'}]},
+                                  'docs2': {'services': [lane(3317)]}}}}
+
+
+@pytest.fixture
+def envy_conf(kit_conf, monkeypatch):
+    """envy_conf(cfg) -> envy.lib.config with the temp kit's kit.local.json = cfg and envy's resolved localEnv reset."""
+    from envy.lib import config as ec
+
+    def put(cfg, sys_drive='C:'):
+        kit_conf(cfg)
+        monkeypatch.setattr(ec, '_LE', None)
+        ec.ENV_ALIAS.clear()
+        monkeypatch.setenv('SystemDrive', sys_drive)
+        return ec
+    return put
+
+
+def rows(*envs):
+    from envy.lib import lane_standard
+    return [r['what'] for e in envs for r in lane_standard.get_lane_standard_rows(e)]
+
+
+def mysql_svc(ec, n):
+    return next(s for s in ec.le()['envs'][n]['services'] if s['name'] == 'mysql')
+
+
+@pytest.fixture(scope='module')
+def mk(tmp_path_factory):
+    """A kit copy (skills/) to run mysql_base_move.py from, its test home beside it."""
+    base = tmp_path_factory.mktemp('mbm')
+    k = copy_kit(str(base / '.claude'), ['skills/'])
+    os.makedirs(base / 'home', exist_ok=True)
+    return k
+
+
+def mbm(k, *args):
+    return entry(k, 'envy', *args, script='lib/mysql_base_move.py')
+
+
+def test_new_base_ini():
+    from envy.lib.mysql_base_move import new_base_ini
+    assert ' '.join(new_base_ini(TPL, 3316, 'D:/x/mysql-docs')) == (
+        '[client] port=3316 [mysqld] innodb_doublewrite=OFF innodb_flush_log_at_trx_commit=2 general_log=0 slow_query_log=0 innodb_redo_log_capacity=64M '
+        'binlog_row_metadata=FULL innodb_file_per_table=OFF innodb_adaptive_flushing=OFF innodb_io_capacity=100 innodb_io_capacity_max=200 sync_binlog=0 '
+        'port=3316 datadir=D:/x/mysql-docs innodb_buffer_pool_size=1G log-bin=binlog')
+
+
+def test_apply_writes_only_what_is_kept():
+    with open(osp.join(SRC, 'skills', 'envy', 'lib', 'mysql_base_move.py'), encoding='utf-8') as fh:
+        t = fh.read()
+    assert "'--initialize-insecure'" in t and "'--single-transaction', '--no-tablespaces', '--routines', '--triggers', '--events'" in t
+    assert not re.search('CLONE LOCAL|DROP DATABASE|INSTALL PLUGIN', t)
+    assert "'--skip-log-bin', '--innodb-file-per-table=ON'" in t
+
+
+def test_lane_standard_before(envy_conf):
+    envy_conf(base_cfg())
+    before = rows('shop', 'docs')
+    assert len(before) == 10, before
+    assert len([r for r in before if re.match(r'^service search of (shop|docs): \{suffix\} is no envy placeholder', r)]) == 2
+    assert len([r for r in before if 'external' in r]) == 2 and len([r for r in before if 'on the system drive C:' in r]) == 4
+    assert len([r for r in before if 'shares path.data' in r]) == 2
+    envy_conf(base_cfg(), sys_drive='Q:')   # the drive rule follows the OS system drive: another one flags no C:/ path
+    assert not [r for r in rows('docs') if 'system drive' in r]
+
+
+@pytest.fixture
+def edited(envy_conf, monkeypatch):
+    """The config edit for shop:3305 + docs:3316 (donor 3306, lanes D:/s/lanes) and baseMove, loaded by envy: (changed rows, cfg, envy config)."""
+    from envy.lib import mysql_base_move as m
+    monkeypatch.setattr(m, 'SYS_DRIVE', 'C:')
+    cfg = base_cfg()
+    changed = m.update_base_move_config(cfg, ['shop:3305', 'docs:3316'], 3306, 'D:/s/lanes', m.DEFAULT_BIRDS)
+    cfg['localEnv']['baseMove'] = {'targets': ['shop:3305', 'docs:3316'], 'donorPort': 3306, 'verifyPort': 3399, 'service': 'MySQL80',
+                                   'adminSchema': '{env}_admin', 'registryTable': 'reg', 'poolTable': 'db_pool'}
+    return changed, cfg, envy_conf(cfg)
+
+
+def test_config_edit_ports(edited):
+    from envy.lib import lane_standard
+    _, _, ec = edited
+    E = ec.le()['envs']
+    got = {n: (mysql_svc(ec, n)['port'], E[n]['db']['port']) for n in ('shop-falcon', 'docs-falcon', 'shop-kestrel', 'docs-kestrel')}
+    assert got == {'shop-falcon': (3305, 3305), 'docs-falcon': (3316, 3316), 'shop-kestrel': (3307, 3307), 'docs-kestrel': (3317, 3317)}
+    assert mysql_svc(ec, 'shop-falcon')['external'] is False and lane_standard.test_port_clash() == []
+    assert '-DonorPort 3316' in mysql_svc(ec, 'docs-kestrel')['init']['cmd']
+    assert '-Port {port} -DonorPort 3306 -Dir "D:/s/lanes/mysql-docs-falcon"' in mysql_svc(ec, 'docs-falcon')['init']['cmd']
+    assert E['docs-falcon']['db']['expect']['innodb_buffer_pool_size'] == '1G' and re.search(r'mysql-docs-falcon\.ini', mysql_svc(ec, 'docs-falcon')['start'])
+
+
+def test_config_edit_rows_and_after(edited):
+    changed, cfg, ec = edited
+    assert len(changed) == 9, changed
+    assert 'D:/s/lanes' in cfg['storage']['watch']
+    assert rows('shop-falcon', 'docs-falcon', 'shop-kestrel', 'docs-kestrel') == []
+    search = next(s for s in ec.le()['envs']['shop-falcon']['services'] if s['name'] == 'search')
+    assert search['start'] == 'os.bat -Epath.data=D:/s/lanes/search-shop-falcon/data -Epath.logs=D:/s/lanes/search-shop-falcon/logs'
+
+
+@pytest.fixture(scope='module')
+def moved(mk):
+    """The edited config file (as test_config_edit writes it) and a lanes dir with an existing target dir + a template ini."""
+    from envy.lib import mysql_base_move as m
+    kd = osp.dirname(mk)
+    cfg = base_cfg()
+    saved = m.SYS_DRIVE
+    m.SYS_DRIVE = 'C:'
+    try:
+        m.update_base_move_config(cfg, ['shop:3305', 'docs:3316'], 3306, 'D:/s/lanes', m.DEFAULT_BIRDS)
+    finally:
+        m.SYS_DRIVE = saved
+    cfg['localEnv']['baseMove'] = {'targets': ['shop:3305', 'docs:3316'], 'donorPort': 3306, 'verifyPort': 3399, 'service': 'MySQL80',
+                                   'adminSchema': '{env}_admin', 'registryTable': 'reg', 'poolTable': 'db_pool'}
+    cf = set_json(osp.join(kd, 'cfg.local.json'), cfg)
+    ld = osp.join(kd, 'lanes').replace('\\', '/')
+    os.makedirs(f'{ld}/mysql-shop-falcon', exist_ok=True)
+    with open(f'{ld}/mysql-docs2.ini', 'w', encoding='utf-8') as fh:
+        fh.write('\n'.join(TPL))
+    return kd, cf, ld
+
+
+def test_config_apply_backup(mk, moved):
+    kd, cf, _ = moved
+    cc = osp.join(kd, 'cfg-copy.json')
+    with open(cf, encoding='utf-8') as a, open(cc, 'w', encoding='utf-8') as b:
+        b.write(a.read())
+    r = mbm(mk, '-Config', '-Apply', '-ConfigFile', cc)
+    assert 'written:' in r.out and osp.isfile(cc + '.bak') and not glob.glob(cc + '.bak-*'), r.out
+
+
+def test_dry_run(mk, moved):
+    _, cf, ld = moved
+    out = mbm(mk, '-Lanes', ld, '-Bin', ld, '-ConfigFile', cf).out
+    assert 'shop: copy its schemas :3306 ->' in out and re.search(r'\w+_admin\.db_pool -> :3316', out) and 'mysql-shop-falcon exists' in out, out
+    assert re.search(r'missing .*mysqld(\.exe)?', out) and 'net stop MySQL80' in out
+    assert not osp.exists(f'{ld}/mysql-docs') and not osp.exists(f'{ld}/mysql-docs.ini')
+
+
+def test_apply_and_only_refused(mk, moved):
+    _, cf, ld = moved
+    assert mbm(mk, '-Lanes', ld, '-Bin', ld, '-ConfigFile', cf, '-Apply').returncode == 1
+    assert '-Only is a trial: pass a scratch -Lanes' in mbm(mk, '-Bin', ld, '-ConfigFile', cf, '-IniFrom', f'{ld}/mysql-docs2.ini', '-Only', 'testtenant').out
+
+
+def test_no_basemove_config(mk, moved):
+    kd, _, ld = moved
+    c0 = set_json(osp.join(kd, 'bare.local.json'), {})
+    bare = mbm(mk, '-Lanes', ld, '-Bin', ld, '-ConfigFile', c0).out
+    for want in ('no targets: pass -Targets', 'no donor / verify port', 'no kept-schema source', 'service: none named'):
+        assert want in bare, bare
+    assert not re.search('MySQL80|shop:|docs:', bare)
+    r = mbm(mk, '-Config', '-ConfigFile', c0)
+    assert 'REFUSED: no targets' in r.out and r.returncode == 1
+
+
+def test_lane_ids_bird(envy_conf, capsys):
+    from envy.lib import kitlib, verbs
+    ec = envy_conf({'localEnv': {'laneIds': 'bird', 'envs': {'shop': {'lanes': {'max': 3}, 'services': [{'name': 'api', 'port': 8443}], 'env': {'P': '{port:api}'}},
+                                                             'shop2': {'env': {'OLDKEY': 'yes'}}, 'shop-osprey': {'env': {'NEWKEY': 'yes'}}}}})
+    ids = ec.env_names()
+    assert ids == ['shop-falcon', 'shop-kestrel', 'shop-osprey']
+    assert [ec.get_env_cfg(i)['services'][0]['port'] for i in ids] == [8443, 8543, 8643] and [ec.get_env_cfg(i)['lane'] for i in ids] == [1, 2, 3]
+    E = ec.le()['envs']
+    assert E['shop-kestrel']['env']['OLDKEY'] == 'yes' and E['shop-osprey']['env']['NEWKEY'] == 'yes'
+    capsys.readouterr()
+    ec.get_env_cfg('shop2')
+    assert len([l for l in capsys.readouterr().err.splitlines() if 'old lane id' in l]) == 1
+    assert ec.resolve_env_alias('shop') == 'shop-falcon'
+    assert kitlib.pool_label('env', 'shop-kestrel') == 'shop·Kestrel' and kitlib.lane_slug('shop-osprey') == 'shop-osprey'
+    assert verbs._lane_names() == ['shop-falcon', 'shop-kestrel', 'shop-osprey']
+    assert rows('shop-falcon')[0].startswith('lane standard: old lane id envs.shop2')
+
+
+def test_lane_ids_nn(envy_conf, capsys):
+    ec = envy_conf({'localEnv': {'laneIds': 'nn', 'envs': {'shop': {'lanes': {'max': 3}, 'services': [{'name': 'api', 'port': 8443}]},
+                                                           'shop-kestrel': {'env': {'BK': 'yes'}}, 'desk': {'services': [{'name': 'api', 'port': 9443}]}}}})
+    ids = ec.env_names()
+    assert ids == ['lane-01', 'lane-02', 'lane-03', 'lane-11']
+    assert [ec.get_env_cfg(i)['services'][0]['port'] for i in ids] == [8443, 8543, 8643, 9443]
+    assert ec.le()['envs']['lane-02']['env']['BK'] == 'yes'
+    assert (ec.resolve_env_alias('shop-kestrel'), ec.resolve_env_alias('desk')) == ('lane-02', 'lane-11')
+    capsys.readouterr()
+    ec.get_env_cfg('shop2')
+    assert len([l for l in capsys.readouterr().err.splitlines() if 'old lane id' in l]) == 1
+    assert any(re.search(r'old lane id envs\.shop-kestrel: rename the key to lane-02', r) for r in rows('lane-01'))
+
+
+def test_no_old_lane_ids():
+    files = [f for f in glob.glob(osp.join(SRC, 'skills', 'envy', '**', '*.py'), recursive=True) if osp.basename(f) != 'mysql_base_move.py']
+    files += glob.glob(osp.join(SRC, 'skills', 'bossy', '**', 'localenv*.py'), recursive=True)
+    rx = re.compile(r'["\'/\-](shop|docs)[2-9]\b|\b(shop|docs)[2-9][-/.\\"\']')
+    old = []
+    for f in files:
+        with open(f, encoding='utf-8') as fh:
+            old += [f'{osp.basename(f)}:{i}' for i, l in enumerate(fh, 1) if rx.search(l) and not l.lstrip().startswith('#')]
+    assert not old, old
+
+
+def free_port():
+    with socket.socket() as s:
+        s.bind(('127.0.0.1', 0))
+        return s.getsockname()[1]
+
+
+def write(p, text='x'):
+    os.makedirs(osp.dirname(p), exist_ok=True)
+    with open(p, 'w', encoding='utf-8') as fh:
+        fh.write(text)
+
+
+def target_keys(pf):
+    return ','.join(get_json(pf)['targets'])
+
+
+@pytest.fixture(scope='module')
+def ren(mk):
+    """The -Rename layout: an old-id lane (shop2) with its mysql dir + ini, state, run dir, cmd, log and lane env file; pokey targets."""
+    kd = osp.join(osp.dirname(mk), 'ren')
+    p = free_port()   # a live lane on its port refuses the rename
+    rt, ln = f'{kd}/rt'.replace('\\', '/'), f'{kd}/st/lanes'.replace('\\', '/')
+    wl, lg = f'{rt}/work/localenv', f'{rt}/logs/localenv'
+    for d in (f'{ln}/mysql-shop2', f'{wl}/run/shop2/api', lg, f'{wl}/tmp'):
+        os.makedirs(d, exist_ok=True)
+    write(f'{ln}/mysql-shop2.ini', f'datadir={ln}/mysql-shop2\nport={p}')
+    write(f'{ln}/mysql-shop2/lane-ready.txt', f'cloned; ini {ln}/mysql-shop2.ini')
+    write(f'{wl}/shop2.json', '{}')
+    write(f'{wl}/run/shop2-api.cmd')
+    write(f'{lg}/shop2-api.log')
+    write(f'{kd}/st/shop2.env', 'A=1')
+    write(f'{kd}/st/shop.env', 'A=1')
+    rc = set_json(f'{kd}/rename.json', {'localEnv': {'envs': {'shop': {'lanes': {'max': 2}, 'services': [{'name': 'api'}]},
+                                                              'shop2': {'services': [{'name': 'mysql', 'port': p, 'start': 'mysqld --defaults-file=x'}]}}}})
+    pf = set_json(f'{kd}/targets.local.json', {'targets': {'local-shop': {'api': 'http://x:8443'}, 'local-shop2': {'api': 'http://x:8543'}, 'other': {'api': 'y'}}})
+    a = ['-Lanes', ln, '-Runtime', rt, '-PokeyFile', pf]
+    return {'kd': kd, 'p': p, 'ln': ln, 'wl': wl, 'lg': lg, 'rc': rc, 'pf': pf, 'a': a, 'before': target_keys(pf)}
+
+
+def test_rename_apply_rollback(mk, ren):
+    R = ren
+    ln, wl, lg, kd = R['ln'], R['wl'], R['lg'], R['kd']
+    rn = mbm(mk, '-Rename', *R['a'], '-ConfigFile', R['rc']).out
+    for rx in (r'mysql-shop2 -> .*mysql-shop-kestrel', r'shop-kestrel\.json', r'shop-kestrel-api\.cmd', r'shop-kestrel-api\.log', r'shop-kestrel\.env'):
+        assert re.search(rx, rn), (rx, rn)
+    assert osp.exists(f'{ln}/mysql-shop2') and not osp.exists(f'{wl}/shop-kestrel.json')
+    r = mbm(mk, '-Rename', '-Apply', *R['a'], '-ConfigFile', R['rc'])
+    assert target_keys(R['pf']) == R['before'].replace('local-shop2', 'local-shop-kestrel'), r.out
+    with open(f'{ln}/mysql-shop-kestrel.ini', encoding='utf-8') as fh:
+        assert re.search(r'datadir=.*mysql-shop-kestrel', fh.read())
+    with open(f'{ln}/mysql-shop-kestrel/lane-ready.txt', encoding='utf-8') as fh:
+        assert 'mysql-shop-kestrel.ini' in fh.read()
+    for p in (f'{wl}/shop-kestrel.json', f'{wl}/run/shop-kestrel/api', f'{wl}/run/shop-kestrel-api.cmd', f'{lg}/shop-kestrel-api.log', f'{kd}/st/shop-kestrel.env',
+              f'{kd}/st/shop.env'):
+        assert osp.exists(p), p
+    assert not osp.exists(f'{ln}/mysql-shop2')
+    mbm(mk, '-Rename', '-Rollback', *R['a'], '-ConfigFile', R['rc'])
+    assert target_keys(R['pf']) == R['before']
+
+
+def test_rename_rerun_bird(mk, ren):
+    R = ren
+    ln, wl, lg, kd = R['ln'], R['wl'], R['lg'], R['kd']
+    rb = set_json(f'{kd}/rename-bird.json', {'localEnv': {'laneIds': 'bird', 'envs': {'shop': {'lanes': {'max': 2}, 'services': [{'name': 'api'}]},
+                                                                                       'shop-kestrel': {'services': [{'name': 'mysql', 'port': R['p'], 'start': 'x'}]}}}})
+    r = mbm(mk, '-Rename', *R['a'], '-ConfigFile', rb)
+    assert r.returncode == 0 and not re.search('null array|kestrel-falcon|falcon-falcon|Traceback', r.out), r.out
+    assert osp.exists(f'{ln}/mysql-shop2/lane-ready.txt')
+    with open(f'{ln}/mysql-shop2.ini', encoding='utf-8') as fh:
+        assert re.search(r'datadir=.*mysql-shop2', fh.read())
+    for p in (f'{wl}/shop2.json', f'{wl}/run/shop2-api.cmd', f'{lg}/shop2-api.log', f'{kd}/st/shop2.env'):
+        assert osp.exists(p), p
+    assert not osp.exists(f'{wl}/shop-kestrel.json')
+
+
+@pytest.fixture(scope='module')
+def nn(mk, ren):
+    """Bird-named files of the nn rename (shop-kestrel, desk-falcon) and its bird config."""
+    R = ren
+    ln, wl, lg, kd = R['ln'], R['wl'], R['lg'], R['kd']
+    os.makedirs(f'{ln}/mysql-shop-kestrel', exist_ok=True)
+    for f in (f'{wl}/shop-kestrel.json', f'{wl}/desk-falcon.json', f'{wl}/run/shop-kestrel-api.cmd', f'{lg}/shop-kestrel-api.log', f'{kd}/st/shop-kestrel.env'):
+        write(f)
+    return set_json(f'{kd}/rename-nn.json', {'localEnv': {'laneIds': 'bird', 'envs': {'shop': {'lanes': {'max': 2}}, 'shop-kestrel': {'env': {'K': 'v'}},
+                                                                                       'desk': {'lanes': {'max': 1}}}}})
+
+
+def test_rename_ids_nn(mk, ren, nn, kit_conf):
+    from envy.lib import verbs
+    R = ren
+    ln, wl, lg, kd = R['ln'], R['wl'], R['lg'], R['kd']
+    dry = mbm(mk, '-Rename', '-Ids', 'nn', *R['a'], '-ConfigFile', nn).out
+    assert re.search(r'laneIds nn, envs\.shop-kestrel -> envs\.lane-02', dry) and re.search(r'shop-kestrel\.json -> .*lane-02\.json', dry), dry
+    mbm(mk, '-Rename', '-Ids', 'nn', '-Apply', *R['a'], '-ConfigFile', nn)
+    for p in (f'{wl}/lane-02.json', f'{wl}/lane-11.json', f'{wl}/run/lane-02-api.cmd', f'{lg}/lane-02-api.log', f'{kd}/st/lane-02.env', f'{ln}/mysql-shop-kestrel'):
+        assert osp.exists(p), p
+    cfg = get_json(nn)
+    assert cfg['localEnv']['laneIds'] == 'nn' and cfg['localEnv']['envs']['lane-02']['env']['K'] == 'v'
+    kit_conf(cfg)
+    assert verbs._lane_names() == ['lane-01', 'lane-02', 'lane-11']
+    mbm(mk, '-Rename', '-Rollback', *R['a'], '-ConfigFile', nn)
+    assert osp.exists(f'{wl}/shop-kestrel.json') and osp.exists(f'{wl}/desk-falcon.json') and not osp.exists(f'{wl}/lane-02.json')
+    assert get_json(nn)['localEnv']['laneIds'] == 'bird'
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='an open file blocks a move only on Windows')
+def test_rename_fails_midway(mk, ren, nn):
+    R = ren
+    wl, lg, ln = R['wl'], R['lg'], R['ln']
+    with open(f'{lg}/shop-kestrel-api.log', 'a', encoding='utf-8'):   # a locked log: the move throws midway
+        r = mbm(mk, '-Rename', '-Ids', 'nn', '-Apply', *R['a'], '-ConfigFile', nn)
+    mid = osp.exists(f'{wl}/lane-02.json') and osp.exists(f'{ln}/rename-journal.json') and get_json(nn)['localEnv']['laneIds'] == 'bird'
+    mbm(mk, '-Rename', '-Rollback', *R['a'], '-ConfigFile', nn)
+    assert r.returncode != 0 and mid, r.out
+    assert osp.exists(f'{wl}/shop-kestrel.json') and not osp.exists(f'{wl}/lane-02.json')
+
+
+# ---- tests/py/mysqld.py (the one kit-test mysqld; tests/py/mysqld.py before)
+HOLD = '''import sys, time, datetime
+sys.path.insert(0, sys.argv[1]); import mysqld
+d, run, age = sys.argv[2], sys.argv[3], float(sys.argv[4])
+l = mysqld.enter_lock(d, 0)
+s = mysqld.read_state(d); s['lock']['run'] = s['lock']['holder'] if run == 'self' else run
+s['lock']['at'] = (datetime.datetime.now().astimezone() - datetime.timedelta(minutes=age)).isoformat(); mysqld.save_state(d, s)
+open(d + '/held', 'w').close(); time.sleep(60)
+'''
+
+
+def test_mysqld_lock_takeover(tmp_path, capsys):
+    import mysqld
+    got = []
+    for run, age, wait in (('1:1', 0, 0.5), ('self', 20, 0.05)):
+        d = tmp_path / f'lock-{len(got)}'
+        d.mkdir()
+        hp = subprocess.Popen([sys.executable, '-X', 'utf8', '-c', HOLD, osp.join(SRC, 'tests', 'py'), str(d), run, str(age)])
+        try:
+            for _ in range(100):
+                if (d / 'held').exists():
+                    break
+                time.sleep(0.2)
+            try:
+                mysqld.enter_lock(str(d), wait).release()
+                res = 'got'
+            except RuntimeError as e:
+                res = f'threw {e}'
+            got.append(capsys.readouterr().err.strip() + ' / ' + res)
+        finally:
+            hp.kill()
+            hp.wait(10)
+    assert re.search(r'outlived its run 1:1: ended, lock taken over .*/ got$', got[0], re.S), got
+    assert re.search(r'WATCH test mysqld lock held 2\d min by \d+:\d+ .* / threw .*held 0\.05 min by \d+:\d+', got[1], re.S), got
+
+
+def test_mysqld_exit_holder(tmp_path):
+    import mysqld
+    import psutil
+    d = str(tmp_path)
+    me, par = mysqld.proc_stamp(os.getpid()), mysqld.proc_stamp(psutil.Process().ppid())
+    own = []
+    for o in (me, par):
+        mysqld.save_state(d, {'server': '1:1', 'port': 1, 'key': 'k', 'data': 'd', 'holders': [me, par], 'owner': o, 'starts': []})
+        mysqld.exit_holder(d, os.getpid())
+        s = mysqld.read_state(d)
+        own.append(f"{s['server'] or ''}|{','.join(s['holders'])}")
+    keys = set(s)
+    mysqld.save_state(d, {'server': '1:1', 'port': 1, 'key': 'k', 'data': 'd', 'holders': [par], 'owner': par, 'starts': []})
+    held, t0 = mysqld.enter_lock(d, 0), time.time()
+    try:
+        mysqld.exit_holder(d, os.getpid())
+    finally:
+        held.release()
+    own.append(f"{mysqld.read_state(d)['server']}|{int(time.time() - t0)} s")
+    mysqld.save_state(d, {'server': '1:1', 'port': 1, 'key': 'k', 'data': 'd', 'holders': [me], 'owner': me, 'starts': []})
+    held, t0 = mysqld.enter_lock(d, 0), time.time()   # the starter's end waits wait_minutes for a lock another suite holds, then returns
+    try:
+        mysqld.exit_holder(d, os.getpid(), wait_minutes=0.02)
+    finally:
+        held.release()
+    own.append(f"{mysqld.read_state(d)['server']}|{time.time() - t0 < 30}")
+    with open(osp.join(SRC, 'skills', 'bossy', 'STATE.md'), encoding='utf-8') as fh:
+        row = re.search(r'`kit-tests-db` \|[^|]+\| `json v\d+: ([^`]+)`', fh.read()).group(1).split(' ')
+    assert own == [f'|{par}', f'1:1|{par}', '1:1|0 s', '1:1|True'], own
+    assert len(row) >= 3 and not [k for k in row if k not in keys], (row, keys)
+
+
+def test_mysqld_nested_home(tmp_path, monkeypatch):
+    import mysqld
+    outer = mysqld.test_mysql_home()
+    nest = tmp_path / 'nest'
+    (nest / 'skills' / 'crafty').mkdir(parents=True)
+    subprocess.run(['git', '-C', str(nest), 'init', '-q'], check=True)
+    with open(osp.join(SRC, 'skills', 'crafty', 'kit.example.json'), 'rb') as a, open(nest / 'skills' / 'crafty' / 'kit.example.json', 'wb') as b:
+        b.write(a.read())
+    monkeypatch.setenv('KIT_TEST_MYSQL_HOME', outer)
+    got = mysqld.test_mysql_home(str(nest))
+    assert got == outer and not got.startswith(str(nest))
+
+
+class _P:
+    def __init__(self, pid, ppid, cmd):
+        self.info = {'pid': pid, 'ppid': ppid, 'name': 'mysqld.exe', 'cmdline': cmd.split(' ')}
+
+
+def test_mysqld_one_holder_and_strays(tmp_path, monkeypatch):
+    import mysqld
+    import psutil
+    held = mysqld.enter_lock(str(tmp_path), 0)
+    try:
+        mysqld.enter_lock(str(tmp_path), 0).release()
+        second = 'got it'
+    except RuntimeError:
+        second = 'refused'
+    finally:
+        held.release()
+    rt = get_json(osp.join(SRC, 'skills', 'crafty', 'kit.example.json'))['_paths']['runtimeDir']
+    fakes = [_P(10, 1, '"mysqld.exe" --no-defaults "--datadir=D:\\k\\.state\\kit-tests\\mysql" --port=1'),
+             _P(11, 10, 'mysqld.exe --no-defaults --datadir=D:\\k\\.state\\kit-tests\\mysql'),
+             _P(20, 2, f'mysqld.exe --no-defaults "--datadir=D:\\w\\{rt}\\work\\tests\\mysqld-77" --port=2'),
+             _P(30, 3, 'mysqld.exe --defaults-file=C:\\ProgramData\\my.ini')]
+    monkeypatch.setattr(psutil, 'process_iter', lambda attrs=None: iter(fakes))
+    st = mysqld.strays('10:5')
+    assert second == 'refused' and len(st) == 1 and re.match(r'^20 .*mysqld-77$', st[0]), st

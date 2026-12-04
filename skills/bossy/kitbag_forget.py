@@ -24,7 +24,7 @@ OWNER = re.compile(r'(?i)\(owner\b|\bowner,? \d{4}-\d\d-\d\d|\bowner decid')
 GEN = re.compile(r'(?i)^\s*(?:<!--|generated (?:by|with)\b|co-authored-by:|\W{0,3}\s*generated with\b)')
 HIT = re.compile(r'\((\d+)\s*[x×](?:\)|[:;,])')   # "(5×)" and "(5x: what happened)"; the last one counts
 FENCE = '~~~~~~ forget'
-CODE_EXT = ('.py', '.ps1', '.psm1', '.js', '.mjs')
+CODE_EXT = ('.py', '.js')
 
 # ---- model: target kind, measure, cap
 def _now(flags):
@@ -369,7 +369,7 @@ def _batch(p, xs, now):
                 'items': [{'text': x['text'], 'why': x['why'], 'label': x['label']} for x in xs]})
     names = ', '.join(x['label'] for x in xs)[:200]
     who = kit_who().get('agent') or 'kitty'
-    print(f'BATCH {b}: {len(xs)} feature(s) wait for the owner. Ask once: & <kit>/skills/bossy/bossy.ps1 decide ask -Agent {who} -Item forget-{b} '
+    print(f'BATCH {b}: {len(xs)} feature(s) wait for the owner. Ask once: python -X utf8 <kit>/skills/bossy/bossy.py decide ask -Agent {who} -Item forget-{b} '
           f'-Context "{p["rel"] or p["path"]} is over its cap; no call site uses them" -Question "Forget {len(xs)} unused feature(s): {names}?" '
           '-Options "yes: forget them — archived and restorable, the file gets room","no: keep them — the file stays over its cap" -Recommend yes')
     print(f'then: python -X utf8 <kit>/skills/bossy/kitbag.py forget --confirm {b} --decision <id>')

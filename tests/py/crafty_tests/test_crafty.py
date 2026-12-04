@@ -1,0 +1,460 @@
+"""crafty: crafty.py wt / check / gate / guard adapter notes / pipes / checkpoint, lib helpers (_kit), settings commit.precommitStrict.
+Port of tests/py/crafty_tests/test_crafty.py. Usage: python -X utf8 tests/kit_tests.py --area crafty. Exit codes: pytest's.
+A verb crafty.py has not landed xfails through helpers.entry; a _kit contract stub through kitfn."""
+import datetime, json, os, re, subprocess, sys, time
+import os.path as osp
+
+import pytest
+
+from conftest import copy_kit
+from helpers import entry, get_json, git, kitfn, save_git_repo, set_json
+
+
+@pytest.fixture(scope='module')
+def mkit(tmp_path_factory):
+    base = tmp_path_factory.mktemp('crafty')
+    k = copy_kit(str(base / '.claude'), ['skills/', 'ROUTER.md', 'AGENTS.md'])
+    os.makedirs(base / 'home', exist_ok=True)
+    return k
+
+
+def local_cfg(kit, obj):
+    """skills/crafty/kit.local.json of the test kit (None removes it)."""
+    p = osp.join(kit, 'skills', 'crafty', 'kit.local.json')
+    if obj is None:
+        if osp.exists(p):
+            os.remove(p)
+    else:
+        set_json(p, obj)
+    return p
+
+
+def crafty(kit, *a, **kw):
+    return entry(kit, 'crafty', *a, **kw)
+
+
+# ---- guard: a push to a deploy branch
+def test_guard_deploy_branch(mkit, tmp_path):
+    od = tmp_path / 'ondeploy'
+    git(tmp_path, 'init', '-q', '-b', 'stage/app', str(od))
+    local_cfg(mkit, {'repos': [{'name': 'app', 'target': 'main', 'deploys': [{'target': 'st', 'branch': 'stage/app'}, {'target': 'trunk', 'branch': 'main'}]}]})
+    try:
+        cmds = ['git push origin HEAD:stage/app', 'git -C x push -u origin HEAD:refs/heads/stage/app', f'git -C "{od}" push origin HEAD', f'git -C "{od}" push',
+                'git push origin HEAD:deploy/st-202611101200', 'git push origin HEAD:main', f'git -C "{od}/push/x" status', 'git commit -m "never git push origin HEAD:stage/app"']
+        got = [str('is a deploy branch' in crafty(mkit, 'guard', '-Json', json.dumps({'tool_name': 'Bash', 'cwd': str(od), 'tool_input': {'command': c}})).out)
+               for c in cmds]
+    finally:
+        local_cfg(mkit, None)
+    assert ' '.join(got) == 'True True True True False False False False'
+
+
+# ---- wt commit / remove / sync (CLAUDE_WT_ROOT = <tmp>/git/wt)
+@pytest.fixture(scope='module')
+def outer(tmp_path_factory):
+    r = tmp_path_factory.mktemp('git')
+    (r / 'outer' / 'inner').mkdir(parents=True)
+    git(r / 'outer', 'init', '-q', '-b', 'main')
+    git(r / 'outer', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'init')
+    (r / 'outer' / 'stray.txt').write_text('x\n')
+    (r / 'outer' / 'inner' / 'a.txt').write_text('y\n')
+    return r
+
+
+def wt(mkit, r, *a, **kw):
+    return crafty(mkit, 'wt', *a, env={'CLAUDE_WT_ROOT': str(r / 'wt')}, **kw)
+
+
+def test_wt_commit_subfolder(mkit, outer):
+    p = wt(mkit, outer, 'commit', '-Dir', outer / 'outer' / 'inner', '-Message', 'm')
+    assert p.returncode != 0 and 'not the top of a git worktree' in re.sub(r'\s+', ' ', p.out)
+    assert not git(outer / 'outer', 'diff', '--cached', '--name-only').stdout.strip()
+
+
+def test_wt_commit_message_file(mkit, outer):
+    (outer / 'msg.txt').write_text('feat: from file\n')
+    p = wt(mkit, outer, 'commit', '-MessageFile', outer / 'msg.txt', cwd=outer / 'outer')
+    assert p.returncode == 0 and git(outer / 'outer', 'log', '-1', '--format=%s').stdout.strip() == 'feat: from file'
+
+
+def test_wt_commit_prose(mkit, outer):
+    o = outer / 'outer'
+    (o / 'z.txt').write_text('z\n')
+    lm = 'feat: ' + 'long subject ' * 8
+    p = wt(mkit, outer, 'commit', '-Dir', o, '-Message', lm)
+    subj = git(o, 'log', '-1', '--format=%s').stdout.strip()
+    pk = wt(mkit, outer, 'commit', '-Dir', o, '-Message', lm, '-ProseOk', 'test').returncode
+    (o / 'w.txt').write_text('w\n')
+    pk += wt(mkit, outer, 'commit', '-Dir', o, '-Message', 'wip: ' + 'pause ' * 20).returncode
+    pk += wt(mkit, outer, 'commit', '-Dir', o, '-Message', 'chore: deploy marker', '-AllowEmpty').returncode
+    assert p.returncode == 1 and re.search(r'(?s)commit refused: \d+ prose.*line 1 is \d+ chars', p.stderr) and subj == 'feat: from file' and pk == 0
+    assert git(o, 'log', '-3', '--format=%s').stdout.splitlines()[2] == lm.strip()
+
+
+def test_wt_commit_paths(mkit, outer):
+    o = outer / 'outer'
+    (o / 'g1.txt').write_text('g1\n')
+    (o / 'g2.txt').write_text('g2\n')
+    gc = wt(mkit, outer, 'commit', '-Dir', o, '-Message', 'chore: group one', '-Paths', 'g1.txt').returncode
+    assert gc == 0 and git(o, 'show', '--name-only', '--format=', 'HEAD').stdout.strip() == 'g1.txt'
+    assert re.search(r'\?\? g2\.txt', git(o, 'status', '--porcelain', 'g2.txt').stdout)
+    wt(mkit, outer, 'commit', '-Dir', o, '-Message', 'chore: group two', '-Paths', 'g2.txt')
+
+
+def test_wt_commit_secret_and_env(mkit, outer):
+    o = outer / 'outer'
+    (o / 'sk.txt').write_text('aws = ' + 'AKIA' + 'ABCDEFGHIJKLMNOP\n')   # split: the kit's own secret scan reads this file
+    s = wt(mkit, outer, 'commit', '-Dir', o, '-Message', 'chore: add the aws settings', '-Paths', 'sk.txt')
+    os.remove(o / 'sk.txt')
+    git(o, 'reset', '-q', '--', 'sk.txt', check=False)
+    hk = o / '.git' / 'hooks' / 'pre-commit'
+    hk.parent.mkdir(parents=True, exist_ok=True)
+    hk.write_text(f'#!/bin/sh\necho "$KIT_T_STRICT" > \'{outer.as_posix()}/strict.txt\'', newline='\n')
+    local_cfg(mkit, {'commit': {'env': {'KIT_T_STRICT': '1'}}})
+    (o / 'e.txt').write_text('e\n')
+    try:
+        ec = wt(mkit, outer, 'commit', '-Dir', o, '-Message', 'chore: env for the hooks', '-Paths', 'e.txt').returncode
+    finally:
+        local_cfg(mkit, None)
+        os.remove(hk)
+    so = ' '.join(s.out.split())
+    assert s.returncode == 1 and re.search(r'SECRET: 1 added line.*sk\.txt:1 (AWS key|gitleaks aws)', so) and 'AKIAABCD' not in so
+    assert git(o, 'log', '-1', '--format=%s').stdout.strip() == 'chore: env for the hooks' and ec == 0
+    assert (outer / 'strict.txt').read_text().strip() == '1'
+
+
+def test_precommit_strict(mkit, outer, monkeypatch):
+    line = kitfn('crafty.lib.process_gates', 'precommit_strict_line', 'crafty')
+    flag = kitfn('crafty.lib.process_gates', 'supervise_flags_precommit_strict', 'crafty')
+    o = outer / 'outer'
+    hk = o / '.git' / 'hooks' / 'pre-commit'
+    hk.write_text(f'#!/bin/sh\necho "[$KIT_T_PS]" >> \'{outer.as_posix()}/ps.txt\'', newline='\n')
+    import _kit.config, _kit.paths
+    psl = []
+    monkeypatch.setattr(_kit.paths, 'KIT_DIR', str(mkit))   # the in-process line / flag read the test kit's config and cache
+    try:
+        for pt in ('kit-no-such-tool-9', 'git'):
+            local_cfg(mkit, {'commit': {'precommitStrict': {'env': 'KIT_T_PS', 'needs': [{'tool': pt, 'install': 'get it'}]}}})
+            _kit.config.reload()
+            psl.append(f"{line() or ''} {(list(flag()) or [{}])[0].get('level', '')}")
+            (o / 'p.txt').write_text(f'p{pt}\n')
+            wt(mkit, outer, 'commit', '-Dir', o, '-Message', f'chore: strict gate {pt}', '-Paths', 'p.txt')
+    finally:
+        local_cfg(mkit, None)
+        _kit.config.reload()
+        os.remove(hk)
+    pss = (outer / 'ps.txt').read_text().splitlines()
+    assert re.search('PRECOMMIT-STRICT off: kit-no-such-tool-9 does not run.*install: get it', psl[0]) and psl[0].endswith('ACT')
+    assert psl[1].strip() == '' and pss[:2] == ['[]', '[1]']
+
+
+def test_settings_precommit_strict(mkit):
+    kb = lambda *a: entry(mkit, 'bossy', 'settings', *a, script='kitbag.py')
+    a = kb('set', 'commit.precommitStrict', '{"on": false}', '--layer', 'personal')
+    e = kb('explain', 'commit.precommitStrict')
+    b = kb('set', 'commit.precommitStrict', '7', '--layer', 'personal')
+    r = kb('reset', 'commit.precommitStrict')
+    with open(osp.join(mkit, 'skills', 'crafty', 'kit.example.json'), encoding='utf-8') as fh:
+        keys = ','.join(json.load(fh)['commit']['precommitStrict'])
+    assert a.returncode == 0 and '{"on": false} from personal' in ' '.join(e.out.split()) and b.returncode != 0 and r.returncode == 0 and keys == 'env', (a.out, e.out, b.out, r.out)
+
+
+@pytest.fixture(scope='module')
+def worktrees(mkit, outer):
+    """a, ab, c-1, c-2 worktrees of outer under <git>/wt (module order: the remove checks run after the commit ones)."""
+    for n in ('a', 'ab', 'c-1', 'c-2'):
+        git(outer / 'outer', 'worktree', 'add', '-q', '-b', n, str(outer / 'wt' / f'{n}-outer'), check=False)
+    return outer
+
+
+def test_wt_remove_name(mkit, worktrees):
+    r = worktrees
+    bad = [wt(mkit, r, 'remove', *a, '-Force', cwd=r / 'outer').returncode for a in ([], ['-Dir', r / 'outer'], ['-Name', 'zz'], ['-Name', 'c'])]
+    code = wt(mkit, r, 'remove', '-Name', 'a', cwd=r / 'outer').returncode
+    assert 0 not in bad and code == 0 and not (r / 'wt' / 'a-outer').exists()
+    assert all((r / 'wt' / f'{n}-outer').exists() for n in ('ab', 'c-1', 'c-2')) and (r / 'outer' / '.git').exists()
+
+
+def test_wt_remove_unexpanded(mkit, worktrees):
+    p = wt(mkit, worktrees, 'remove', '-Dir', f'{worktrees}/$n')
+    assert p.returncode and re.search(r'unexpanded variable \(\$n\)', p.out)
+
+
+def _git_dir(w):
+    return git(w, 'rev-parse', '--absolute-git-dir').stdout.strip()
+
+
+def test_wt_remove_corrupt_index(mkit, worktrees):
+    r = worktrees
+    for n in ('ci', 'cu'):
+        w = r / 'wt' / n
+        git(r / 'outer', 'worktree', 'add', '-q', '-b', n, str(w), check=False)
+        with open(osp.join(_git_dir(w), 'index'), 'wb') as fh:
+            fh.write(bytes(64))
+    (r / 'wt' / 'cu' / 'u.txt').write_text('u\n')
+    ci, cu = (wt(mkit, r, 'remove', '-Dir', r / 'wt' / n) for n in ('ci', 'cu'))
+    assert 'rebuilt the corrupt index' in ci.out and ci.returncode == 0 and not (r / 'wt' / 'ci').exists()
+    assert 'u.txt' in cu.out and cu.returncode >= 1 and (r / 'wt' / 'cu' / 'u.txt').exists()
+
+
+def test_wt_remove_why_sync(mkit, worktrees):
+    r = worktrees
+    w = r / 'wt' / 'ab-outer'
+    git(r / 'outer', 'worktree', 'lock', str(r / 'wt' / 'c-1-outer'))
+    with open(osp.join(_git_dir(w), 'claude-target'), 'w') as fh:
+        fh.write('main\n')
+    (w / 'stray.txt').write_text('y\n')
+    ws = ' '.join(wt(mkit, r, *a).out for a in (['remove', '-Dir', r / 'wt' / 'c-1-outer', '-Force'], ['sync', '-Dir', w], ['sync', '-Dir', r / 'wt']))
+    ws = re.sub(r'\s*\r?\n\s*\|?\s*', ' ', ws)
+    assert re.search('remove failed.*locked', ws) and re.search(r"wt commit -Dir .*ab-outer -Message 'wip: ", ws) and re.search('holds worktrees.*-outer', ws), ws
+
+
+def test_wt_sync_regenerate(mkit, tmp_path):
+    g, bare = tmp_path / 'gen', tmp_path / 'fix.git'
+    git(tmp_path, 'init', '-q', '--bare', str(bare))
+    git(tmp_path, 'clone', '-q', str(bare), str(g), check=False)
+    (g / '.gitattributes').write_text('gen.bin binary\n')
+    (g / 'gen.bin').write_text('base\n')
+    save_git_repo(g, 'base')
+    git(g, 'push', '-q', 'origin', 'HEAD:main')
+    git(g, 'checkout', '-q', '-b', 'f')
+    (g / 'gen.bin').write_text('mine\n')
+    (g / 'a.txt').write_text('a\n')
+    save_git_repo(g, 'mine')
+    (g / 'gen.bin').write_text('m2\n')
+    save_git_repo(g, 'stamp')
+    git(g, 'push', '-q', 'origin', 'f')
+    git(g, 'checkout', '-q', 'main')
+    (g / 'gen.bin').write_text('theirs\n')
+    save_git_repo(g, 'theirs')
+    git(g, 'push', '-q', 'origin', 'main')
+    git(g, 'checkout', '-q', 'f')
+    (g / '.git' / 'claude-target').write_text('main\n')
+    sy = []
+    try:
+        for cmd in ('node -e process.exit(3)', 'node -e "require(\'fs\').writeFileSync(\'gen.bin\', \'regen {mr} {target}\')"'):
+            local_cfg(mkit, {'repos': [{'name': 'fix', 'regenerate': [{'path': '*.bin', 'run': cmd}]}]})
+            p = crafty(mkit, 'wt', 'sync', '-Dir', g, '-Mrs', '!7')
+            sy.append(f"{p.out} rc={p.returncode} mid={(g / '.git' / 'rebase-merge').exists()}")
+            git(g, 'rebase', '--abort', check=False)
+    finally:
+        local_cfg(mkit, None)
+    assert re.search('(?s)regenerate failed.*REBASE CONFLICT.*rc=1 mid=True', sy[0]) and re.search(r'(?s)regenerated gen\.bin.*pushed f.*rc=0', sy[1])
+    assert (g / 'gen.bin').read_text().strip() == 'regen 7 main' and git(g, 'rev-list', '--count', 'origin/main..origin/f').stdout.strip() == '1'
+    assert 'a.txt' in git(g, 'show', '--stat', '--format=', 'origin/f').stdout
+
+
+def test_wt_usage_pipes_checkpoint(mkit, outer, tmp_path):
+    wm = wt(mkit, outer, 'commit', '-Dir', outer / 'outer').out
+    local_cfg(mkit, {'repos': [{'name': 'shop', 'checkout': str(outer / 'outer')}]})
+    try:
+        wn = [wt(mkit, outer, 'new', '-Repo', rn, '-Branch', 'b9', '-Target', 'main', '-Name', 'n9').out for rn in ('nosuch', 'shop')]
+    finally:
+        local_cfg(mkit, None)
+    pu = crafty(mkit, 'pipes', cwd=tmp_path)
+    crafty(mkit, 'checkpoint', '-Agent', 'c9', '-Step', 'build')
+    cr = get_json(osp.join(mkit, '.runtime', 'work', 'agents', 'c9', 'resume-adhoc-c9.json'))
+    calls = [json.loads(x) for x in open(osp.join(mkit, '.runtime', 'logs', 'calls.jsonl'), encoding='utf-8') if '"pipes"' in x]
+    assert '-MessageFile <file>' in wm and 'no repo nosuch' in wn[0] and 'no repo' not in wn[1]
+    assert pu.returncode == 2 and 'Usage: pipes -Mrs' in pu.out and 'Usage: pipes' in str(calls[-1].get('error')) and cr['run'] == 'adhoc-c9'
+
+
+def test_observations_step_hours(mkit, tmp_path):
+    bash_parse = kitfn('crafty.lib.guard', 'bash_parse', 'crafty')
+    s8 = datetime.datetime(2026, 12, 3, 10, 0, 0).astimezone()
+    b8 = osp.join(mkit, '.state', 'board', 'c8.json')
+    set_json(b8, {'agent': 'c8', 'joined': (s8 - datetime.timedelta(hours=3)).isoformat(), 'beat': s8.isoformat(), 'status': 'working'})
+    for h, step, brief in ((0, 'commit', ''), (3, 'mr', str(tmp_path / 'h8.md')), (4, 'ci', '')):
+        if h == 4:
+            set_json(b8, {'agent': 'c8', 'joined': (s8 - datetime.timedelta(hours=3)).isoformat(), 'status': 'left'})
+        crafty(mkit, 'checkpoint', '-Agent', 'c8', '-Run', 'r8', '-Step', step, *(['-Brief', brief] if brief else []),
+               env={'KIT_NOW': (s8 + datetime.timedelta(hours=h)).isoformat(), 'KIT_PARAM_BUDGET_STEPHOURS': '2'})
+    os.environ['KIT_PARAM_GUARD_BASHPARSEMS'] = '1'
+    try:
+        p8 = bash_parse('echo "x')
+    finally:
+        os.environ.pop('KIT_PARAM_GUARD_BASHPARSEMS')
+    rows = [json.loads(x) for x in open(osp.join(mkit, '.runtime', 'logs', 'params.jsonl'), encoding='utf-8')]
+    obs = ','.join(f"{x['key']}={round(float(x['v']), 1):g}/{x['r']}" for x in rows if x.get('key') in ('budget.stepHours', 'guard.bashParseMs'))
+    assert re.fullmatch(r'budget\.stepHours=3/ok,budget\.stepHours=3/timeout,guard\.bashParseMs=[\d.]+/timeout', obs) and not p8, obs
+
+
+# ---- gate / check
+def test_gate_runs(mkit, tmp_path):
+    sd = tmp_path / 'stack-only'
+    sd.mkdir()
+    (sd / '.claude-stack.json').write_text('{ "stack": "custom", "commands": { "compile": "echo ok" } }')
+    out = crafty(mkit, 'gate', '-Dir', sd, '-Cmd', 'echo gradlew build').out
+    assert re.search('(?m)^gradlew build', out) and 'jvmargs' not in out
+
+
+def test_check_exclusive_tests(mkit, tmp_path):
+    """Two ADb runs share lock db (serial: 'sese'), C runs free, a 0.03 min wait cap = exit 3 naming the holder, a dead holder dropped."""
+    lock_state = kitfn('_kit.gate', 'lock_state', 'core')
+    lr = tmp_path / 'lock-repo'
+    (lr / 'api').mkdir(parents=True)
+    log_ = tmp_path / 'lock.log'
+    (lr / 'api' / '.claude-stack.json').write_text('{ "stack": "custom", "commands": { "test": "node t.js {tests}" } }')
+    (lr / 'api' / 't.js').write_text('const f=require("fs"),a=w=>f.appendFileSync(process.env.LOCK_LOG,w);a("s");setTimeout(()=>a("e"),1500)')
+    (lr / 'api' / 'ADb.java').write_text('BaseDb\n')
+    (lr / 'api' / 'C.java').write_text('C\n')
+    save_git_repo(lr, 'i')
+    local_cfg(mkit, {'repos': [{'name': 'lr', 'checkout': str(lr), 'exclusiveTests': [{'dir': 'api', 'match': 'BaseDb', 'lock': 'db'}]}]})
+    from conftest import clean_env
+    env = clean_env(osp.join(osp.dirname(mkit), 'home'), {'LOCK_LOG': str(log_), 'KIT_PARAM_GATE_WAITMINUTES': '5'})
+    cp = lambda t: subprocess.Popen([sys.executable, '-X', 'utf8', osp.join(mkit, 'skills', 'crafty', 'crafty.py'), 'check', '-Dir', str(lr / 'api'),
+                                     '-Step', 'test', '-Tests', t, '-Force'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
+    try:
+        p1, p2 = cp('ADb'), cp('ADb#m')
+        o1, o2 = p1.communicate(timeout=100)[0], p2.communicate(timeout=100)[0]
+        if 'not ported yet' in o1:
+            pytest.xfail('awaiting crafty porter: crafty.py check')
+        assert log_.read_text() == 'sese' and p1.returncode + p2.returncode == 0 and 'waiting for lock db held by' in o1 + o2
+        assert lock_state() is not None
+    finally:
+        local_cfg(mkit, None)
+
+
+@pytest.mark.parametrize('case', ['cache', 'commit', 'keep', 'starved', 'kinds', 'histcmd', 'pkgkind', 'ctrgb'])
+def test_gate_helpers(case, tmp_path, fake_exe):
+    """The old Expect-Each 'gate: #'; crafty.lib.gate on wip/kit/py-port-crafty."""
+    if case == 'kinds':
+        kind = kitfn('crafty.lib.gate', 'gate_kind', 'crafty')
+        cmds = ['py -m unittest', 'py t/test_a.py', 'echo running tests', 'ng test', 'mvn package -DskipTests', 'mvn verify',
+                'npx tsc --noEmit -p cypress/tsconfig.json', 'npx cypress run', 'docker compose -f a.yml up -d', 'npx playwright test']
+        assert ','.join(kind(c) for c in cmds) == 'python,python,other,ng-test,maven,maven-test,typecheck,cypress,docker,e2e'
+    elif case == 'pkgkind':
+        kind, ctr = kitfn('crafty.lib.gate', 'gate_kind', 'crafty'), kitfn('crafty.lib.gate', 'has_containers', 'crafty')
+        pk, pm, none = tmp_path / 'gate-pkg', tmp_path / 'gate-pom' / 'mod', tmp_path / 'gate-none'
+        for d in (pk, pm, none):
+            d.mkdir(parents=True)
+        (pk / 'package.json').write_text('{"scripts":{"test:api":"cypress run --spec x","test":"jest"},"devDependencies":{"@testcontainers/mysql":"1"}}')
+        (pm / 'pom.xml').write_text('<artifactId>testcontainers</artifactId>')
+        assert kind('yarn test:api', str(pk)) == 'cypress' and kind('yarn test', str(pk)) == 'js-test'
+        assert ctr(str(pk)) and ctr(str(pm.parent)) and not ctr(str(none))
+    elif case == 'ctrgb':
+        gb = kitfn('crafty.lib.gate', 'container_gb', 'crafty')
+        fake_exe('docker', lambda a, i: '1.5GiB / 15GiB\n512MiB / 15GiB\n0B / 0B')
+        assert gb() == 2
+    elif case == 'histcmd':
+        hc = kitfn('crafty.lib.gate', 'hist_cmd', 'crafty')
+        assert hc(r'mvn -f C:\w\a\p.xml', 'C:/W/a') == r'mvn -f .\p.xml' and len(hc('x' * 200, r'C:\w')) == 120
+    elif case in ('cache', 'commit'):
+        av = kitfn('_kit.gate', 'gate_avail_gb', 'core')
+        if case == 'cache':
+            assert av({'AvailGB': 13.6, 'CacheGB': 21, 'TotalGB': 64, 'CommitGB': 0}) == pytest.approx(24.1)   # sys_mem() always has all four keys
+        else:   # commit over gate.commitRatio (0.95) x RAM counts as used
+            assert av({'AvailGB': 13.6, 'CacheGB': 21, 'TotalGB': 64, 'CommitGB': 70.8}) == pytest.approx(14.1)
+            assert av({'AvailGB': 13.6, 'CacheGB': 21, 'TotalGB': 64, 'CommitGB': 40}) == pytest.approx(24.1)
+    else:
+        ok = kitfn('_kit.gate', 'gate_start_ok', 'core')
+        if case == 'keep':
+            assert ok(11, 10, 0, 64) and not ok(9, 10, 5, 64)
+        else:   # the queue head starts after 20 min above a 5% floor
+            assert ok(4, 10, 25, 64) and not ok(2, 10, 25, 64)
+
+
+def test_guard_adapter_note(tmp_path):
+    k = copy_kit(str(tmp_path / '.claude'), ['skills/', 'AGENTS.md'])
+    os.makedirs(tmp_path / 'home', exist_ok=True)
+    na = osp.join(k, 'skills', 'crafty', 'adapters', 'note_test.py')
+    with open(na, 'w', encoding='utf-8') as fh:   # the Python adapter shape (_kit.adapters.register)
+        fh.write("from _kit import adapters\nadapters.register('guard', 'note', {'check': lambda a: {'note': 'lease noted'} if 'notecmd' in a.get('cmd', '') else None})\n")
+    gn = entry(k, 'crafty', 'guard', '-Json', '{"tool_name":"Bash","tool_input":{"command":"notecmd x"}}').out
+    assert '"additionalContext":"lease noted"' in gn.replace(' ', '') and 'permissionDecision' not in gn
+
+
+# ---- lib
+def test_lib_linked_worktree(git_kit, monkeypatch, tmp_path):
+    import _kit.config, _kit.paths
+    fetch = kitfn('_kit.host', 'git_fetch', 'core')
+    main = git_kit()
+    set_json(osp.join(main, 'skills', 'crafty', 'kit.local.json'), {'tracker': {'type': 'jira'}, 'zz': [{'p': 'q'}]})
+    lw = tmp_path / 'main kit wt' / '.claude'
+    git(main, 'worktree', 'add', '-q', '-b', 'lw', str(lw))
+    monkeypatch.setattr(_kit.paths, 'KIT_DIR', str(lw))
+    _kit.config.reload()
+    try:
+        assert _kit.config.setting('tracker.type', 'none') == 'jira'
+        zz = _kit.config.setting('zz', 'dflt')
+        assert isinstance(zz, list) and zz[0]['p'] == 'q'
+        assert fetch(str(lw), timeout=20) is False   # no reachable origin: a warning, False
+    finally:
+        _kit.config.reload()
+
+
+def test_read_json_files_max_age(tmp_path):
+    rd = kitfn('_kit.status', 'read_json_files', 'core')
+    (tmp_path / 'old.json').write_text('{"id":"old"}')
+    (tmp_path / 'new.json').write_text('{"id":"new"}')
+    t = time.time() - 9 * 3600
+    os.utime(tmp_path / 'old.json', (t, t))
+    assert [x['id'] for x in rd(str(tmp_path), '*.json', 6)] == ['new'] and sorted(x['id'] for x in rd(str(tmp_path))) == ['new', 'old']
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='Linux / macOS only')
+def test_posix(tmp_path):
+    mem, procs = kitfn('_kit.gate', 'sys_mem', 'core'), kitfn('_kit.os_', 'sys_procs', 'core')
+    link, links = kitfn('_kit.os_', 'dir_link', 'core'), kitfn('_kit.os_', 'dir_links', 'core')
+    m = mem()
+    link(str(tmp_path / 'l'), str(tmp_path))
+    assert m['totalGB'] > 0 and m['availGB'] > 0 and len([p for p in procs() if p['pid'] == os.getpid()]) == 1 and len(links(str(tmp_path), 1)) == 1
+
+
+def test_git_fetch_not_memoized(tmp_path):
+    fetch = kitfn('_kit.host', 'git_fetch', 'core')
+    d = tmp_path / 'gf'
+    git(tmp_path, 'init', '-q', str(d))
+    git(d, 'remote', 'add', 'origin', f'{d}-o.git')
+    first = fetch(str(d), 10)
+    git(tmp_path, 'init', '-q', '--bare', f'{d}-o.git')
+    assert (first, fetch(str(d), 10)) == (False, True)
+
+
+@pytest.mark.skipif(os.name != 'nt', reason='Windows only')
+def test_kill_tree_child_first(tmp_path):
+    import psutil
+    from _kit import proc
+    root = subprocess.Popen([sys.executable, '-c', 'import subprocess,sys; subprocess.run([sys.executable, "-c", "import time; time.sleep(60)"])'],
+                            creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+    for _ in range(150):
+        kids = psutil.Process(root.pid).children()
+        if kids:
+            break
+        time.sleep(0.2)
+    child = kids[0]
+    proc.kill_tree(root.pid)
+    root.wait(10)
+    gone, alive = psutil.wait_procs([child], timeout=10)
+    assert root.poll() is not None and not alive
+
+
+def test_tree_gb_cycle():
+    tree = kitfn('_kit.os_', 'tree_gb', 'core')
+    gb = 1024 ** 3
+    sn = {'procs': {0: gb, 100: gb, 200: 2 * gb}, 'kids': {0: [0, 100], 100: [200], 200: [100]}}
+    assert (tree(100, sn), tree(0, sn)) == (3, 4)
+
+
+def test_wt_push_hint(mkit):
+    p = crafty(mkit, 'wt', 'push')
+    assert p.returncode == 2 and 'wt sync -Dir <wt>, then git -C <wt> push' in p.out
+
+
+def test_tracker_flags_golden(kit_env, capsys):
+    """Golden before the cli.parse move: the refusal line + exit 2; one token per valued flag (the legacy binding)."""
+    from crafty.lib import tracker_verb
+    assert tracker_verb._tracker(['view', '86x', '-Bogus']) == 2
+    assert capsys.readouterr().out.startswith('tracker: unknown option -Bogus (options: -Spec -Area -Product ')
+    assert tracker_verb._parse(['view', '-Type', 'jira', '86x', '-DryRun']) == (['view', '86x'], {'Type': 'jira', 'DryRun': True}, '')
+    assert tracker_verb._parse(['view', '-Text'])[2] == '-Text'   # a valued flag without a value is refused
+
+
+def test_video_stt_flags_golden(kit_env, monkeypatch):
+    """Golden before the cli.parse move: stt <key> [-WaitMinutes n] [-Agent a] [-Refresh]; one token per value."""
+    from crafty.lib import video
+    seen = []
+    monkeypatch.setattr(video, 'video_stt', lambda *a: seen.append(a) or {})
+    assert video.evidence('stt', 'k1', '-waitminutes', '5', '-Agent', 'a1', '-Refresh') == '{}'
+    assert video.evidence('stt', 'k2') == '{}'
+    assert seen == [('k1', 5.0, 'a1', True), ('k2', 30.0, os.environ.get('CLAUDE_AGENT') or 'main', False)]
+    assert video.evidence('stt', '') == 2

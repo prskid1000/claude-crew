@@ -1,11 +1,11 @@
 """kitbag_tests.py (plugin): the kit test history (owner 2026-12-03) - each kit-tests run's per-check results, stability, the stable tier.
 
-  python -X utf8 skills/bossy/kitbag.py tests record [-]   # stdin: one tests/kit-tests.ps1 run (JSON: at tree kind areas[a s x c[n s r]])
+  python -X utf8 skills/bossy/kitbag.py tests record [-]   # stdin: one tests/kit_tests.py run (JSON: at tree kind areas[a s x c[n s r]])
   python -X utf8 skills/bossy/kitbag.py tests record --import   # once: seed area rows from <logs>/kit-tests-areas.jsonl + kit-tests-*.txt
   python -X utf8 skills/bossy/kitbag.py tests stats [--json]   # areas and checks: stable / flaky / failing / young / active, seconds each
   python -X utf8 skills/bossy/kitbag.py tests audit [--out <file.md>] [--commits 30] [--json]   # duplicates, dead-code tests, slowest, pick time with the tier
   python -X utf8 skills/bossy/kitbag.py tests policy [--project <p>] [--dir <repo>] [--base <ref>] [--json]   # dry run: what tests.policy selects and flags
-  python -X utf8 skills/bossy/kitbag.py tests coverage --build <raw dir> [--tree <id>] | --on   # the per-check coverage map of a wide run (kit-tests.ps1)
+  python -X utf8 skills/bossy/kitbag.py tests coverage --build <raw dir> [--tree <id>] | --on   # the per-check coverage map of a wide run (kit_tests.py)
 Policy (docs/reference/test-policy.md): tests.policy.<project>; map <state>/kit-tests/coverage-<project>.json; adapters test-coverage.
 Store: <main clone>/.state/kit-tests/history.jsonl (_paths kit-tests-history, STATE.md): one row per area run {at, tr (tree, 12),
 k (pick|area|set|full|import), a, s (seconds), x (1 = the area failed), c ("<id>:<tenths>[!]" per check, ! = FAIL), n (names of new ids)}.
@@ -15,7 +15,7 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, an Expect citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L24 store · L125 stability · L323 record · L414 audit · L573 policy
+Sections: L24 store · L125 stability · L324 record · L415 audit · L574 policy
 """
 import contextlib, datetime, hashlib, json, os, re, statistics, sys
 import os.path as osp
@@ -24,13 +24,13 @@ from collections import defaultdict
 # ---- store: the one append-only file in the main clone's .state
 OWNER_RX = re.compile(r'(?i)\bowner\b|hard rule|\brule-[a-z]|standing rule')   # an Expect line citing an owner or hard rule
 GUARD_RX = re.compile(r'''(?im)^\s*Expect\s+["'][^"'\n]*\bguard\b''')   # a guard check in an area of another name
-CODE_EXT = ('.ps1', '.psm1', '.py', '.mjs', '.js', '.sh')
+CODE_EXT = ('.py', '.js', '.sh')
 
 def store_path(kit=None):
     return kit_path('kit-tests-history', kit=main_clone(kit or KIT_DIR))
 
 def norm(name):
-    return re.sub(r'\s+', ' ', str(name).strip().lower())   # kit-tests.ps1 TEST-DUP: case and spaces ignored
+    return re.sub(r'\s+', ' ', str(name).strip().lower())   # case and spaces ignored
 
 def stem(name):
     """A check's name without its run values: the trailing (...) group, or an unclosed one (a stored name cut at 200 chars).
@@ -201,12 +201,13 @@ def by_day(by_a, by_c, w, now, ca=None):
     return out, week
 
 def area_files(kit):
-    """{area: its tests/<area>.tests.ps1 text}."""
-    d, out = osp.join(kit, 'tests'), {}
-    for f in sorted(os.listdir(d)) if osp.isdir(d) else []:
-        if f.endswith('.tests.ps1'):
-            with open(osp.join(d, f), encoding='utf-8-sig', errors='replace') as fh:
-                out[f[:-10]] = fh.read()
+    """{area: its tests/py/<marker>/test_<area>.py text} (area: _ as -)."""
+    d, out = osp.join(kit, 'tests', 'py'), {}
+    for m in sorted(os.listdir(d)) if osp.isdir(d) else []:
+        for f in sorted(os.listdir(osp.join(d, m))) if osp.isdir(osp.join(d, m)) else []:
+            if f.startswith('test_') and f.endswith('.py'):
+                with open(osp.join(d, m, f), encoding='utf-8-sig', errors='replace') as fh:
+                    out[f[5:-3].replace('_', '-')] = fh.read()
     return out
 
 def kit_files(kit):
@@ -444,10 +445,10 @@ def dead_refs(kit, texts):
     files = set(kit_files(kit))
     defs = set()
     for f in files:
-        if f.endswith(('.ps1', '.psm1')):
+        if f.endswith('.py'):
             try:
                 with open(osp.join(kit, f), encoding='utf-8-sig', errors='replace') as fh:
-                    defs |= set(re.findall(r'(?i)\bfunction\s+(?:script:|global:)?([\w-]+)', fh.read()))
+                    defs |= set(re.findall(r'(?m)^\s*def\s+(\w+)', fh.read()))
             except OSError:
                 pass
     for t in texts.values():   # stubs a test writes (a fake adapter in a string) are its own, not deleted code
@@ -521,7 +522,7 @@ def audit(kit, flags):
     pick.update({'logged': len(real), 'loggedAreas': round(statistics.fmean([len(v) for v in real]), 1) if real else 0,
                  'loggedSeconds': round(statistics.fmean([cost(v) for v in real]), 1) if real else 0,
                  'loggedWall': round(statistics.fmean([wall(v) for v in real]), 1) if real else 0})
-    with contextlib.suppress(OSError), open(osp.join(kit, 'tests', 'kit-tests.ps1'), encoding='utf-8-sig') as fh:   # the essential set: every area not in $extended
+    with contextlib.suppress(OSError), open(osp.join(kit, 'tests', 'kit_tests.py'), encoding='utf-8-sig') as fh:   # the essential set: every area not in $extended
         m = re.search(r"(?m)^\$extended = @\(([^)]*)\)", fh.read())
         ess = sorted(a for a in texts if a not in re.findall(r"'([\w-]+)'", m.group(1) if m else ''))
         pick.update({'essAreas': len(ess), 'essSeconds': round(cost(ess)), 'essAfterAreas': len([a for a in ess if a not in tier]),
@@ -579,17 +580,6 @@ def _lines(d, rx):
             with open(osp.join(d, f), encoding='utf-8', errors='replace') as fh:
                 yield from (ln.rstrip('\n').split('\t') for ln in fh if ln.strip())
 
-def read_pwsh(d):
-    """harness.ps1 hits "<seg> <path> <line> <col>" + ps-units.json [{f, n, l, c}] (kit-tests.ps1)."""
-    units = {(u['f'], int(u['l']), int(u['c'])): u['n'] for u in load_json(osp.join(d, 'ps-units.json'))[0] or []}
-    by_f = {}
-    for f, l, c in units:
-        by_f.setdefault(f.lower(), f)
-    for seg, p, l, c in (x for x in _lines(d, r'ps-.*\.tsv$') if len(x) == 4):
-        f = rel_of(p, by_f)
-        if f and (f, int(l), int(c)) in units:
-            yield seg, f, units[(f, int(l), int(c))]
-
 def read_python(d):
     """kitbag.py's sys.monitoring hook: "<seg> <path> <function>" per process (<module> = top-level code)."""
     for seg, p, n in (x for x in _lines(d, r'py-.*\.tsv$') if len(x) == 3):
@@ -629,7 +619,6 @@ def read_istanbul(d):
                 if n:
                     yield osp.splitext(f)[0], p, (((c.get('fnMap') or {}).get(k) or {}).get('name') or '(main)')
 
-ADAPTERS.setdefault('test-coverage', {})['pwsh'] = {'read': read_pwsh, 'capture': 'tests/harness.ps1 line breakpoints'}
 ADAPTERS.setdefault('test-coverage', {})['python'] = {'read': read_python, 'capture': 'kitbag.py sys.monitoring'}
 ADAPTERS.setdefault('test-coverage', {})['node'] = {'read': read_node, 'capture': 'NODE_V8_COVERAGE'}
 ADAPTERS.setdefault('test-coverage', {})['jacoco'] = {'read': read_jacoco, 'capture': 'slot: a JaCoCo session per test'}
@@ -733,7 +722,7 @@ def changed_units(kit, data, path, mb):
         out[u] = out.get(u, 0) + 1
     return out
 
-AREA_F = re.compile(r'tests/[\w.-]+\.tests\.ps1$')
+AREA_F = re.compile(r'tests/py/\w+/test_(\w+)\.py$')
 _GUARD = {}
 
 def guard_areas(kit):
@@ -752,12 +741,12 @@ def cover_pick(kit, data, texts, path, mb, cap, whole=()):
     cu = changed_units(kit, data, path, mb)
     if not cu or any(u not in m['by'] for u in cu):
         return None
-    hit = sorted({m['area'][i] for u in cu for i in m['by'][u]} & {f[6:-10] for f in texts if AREA_F.match(f)})
-    named = set(plugin('flow').named_areas(texts, path))   # coverage drops only graph-only areas (a child pwsh run is not traced)
+    hit = sorted({m['area'][i] for u in cu for i in m['by'][u]} & {AREA_F.match(f).group(1).replace('_', '-') for f in texts if AREA_F.match(f)})
+    named = set(plugin('flow').named_areas(texts, path))   # coverage drops only graph-only areas (a child process run is not traced)
     un = sorted(set(whole) - set(m['area'].values()))
     if not hit or len(hit) > cap or len(un) > cap:   # nothing ran it / a hub / most areas never captured: the name / graph pick
         return None
-    g = sorted((named | set(whole)) & guard_areas(kit))   # guards never drop out: a guard the graph reaches stays (child pwsh runs are not traced)
+    g = sorted((named | set(whole)) & guard_areas(kit))   # guards never drop out: a guard the graph reaches stays (child process runs are not traced)
     return sorted(set(hit) | named | set(un) | set(g)), [f"{path}: coverage: {len(cu)} changed part(s) run by {len(hit)} area(s)"
                                                  + (f'; guards {",".join(g)}' if g else '') + (f'; not in the map {",".join(un)}' if un else '')]
 
@@ -928,7 +917,7 @@ def cmd_tests(a):
         return audit(KIT_DIR, flags)
     if verb == 'policy':
         return cmd_policy(flags)
-    if verb == 'coverage':   # kit-tests.ps1 after a wide run: --build <raw dir> [--tree <id>]; --on: exit 0 when the kit's policy captures
+    if verb == 'coverage':   # kit_tests.py after a wide run: --build <raw dir> [--tree <id>]; --on: exit 0 when the kit's policy captures
         if flags.get('--on'):
             return 0 if policy('kit')['on'] and policy('kit')['coverage'] else 1
         if not isinstance(flags.get('--build'), str):

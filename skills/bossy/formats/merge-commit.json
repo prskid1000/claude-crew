@@ -1,6 +1,6 @@
 {
  "kind": "merge-commit",
- "doc": "The deploy merge commit (deploy branch <- the main line). Writer: bossy.ps1 deploy merge (deploy-merge.ps1); the legacy deploy.commitTemplate / deploys[].commitTemplate wins when set.",
+ "doc": "The deploy merge commit (deploy branch <- the main line). Writer: bossy.py deploy merge (lib/deploy_merge.py); the legacy deploy.commitTemplate / deploys[].commitTemplate wins when set.",
  "fields": { "from": { "type": "string", "required": true }, "to": { "type": "string", "required": true }, "env": { "type": "string" }, "conflicts": { "type": "bool" } },
  "blocks": [
   { "id": "subject", "type": "text", "gate": true, "text": "chore(deploy): merge {{from}} into {{to}}" },

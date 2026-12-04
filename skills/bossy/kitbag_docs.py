@@ -8,7 +8,7 @@ the engine renders it (owner 2026-12-01: generic formats, continuous detail, ski
   python -X utf8 skills/bossy/kitbag.py doc diagram <src.mmd | src.dot> [--out <png>]   # docs.diagram image: the source rendered (docs.diagramCommands), then attach + link
   python -X utf8 skills/bossy/kitbag.py doc read <kind> <file> [--fields a,b]   # the data a rendered doc carries (its kit:data marker) as JSON
   python -X utf8 skills/bossy/kitbag.py doc check [--update]   # every definition valid; every fixture renders to its goldens (formats/tests/<kind>.json)
-  python -X utf8 skills/bossy/kitbag.py doc batch --data <json [{kind, data, detail}]>   # code callers (lib.ps1 Format-KitDoc): a JSON list of texts
+  python -X utf8 skills/bossy/kitbag.py doc batch --data <json [{kind, data, detail}]>   # code callers (_kit.decisions._doc): a JSON list of texts
   python -X utf8 skills/bossy/kitbag.py doc testplan --data <json> [--strategy regression|scenario|full|smoke] [--detail n]   # the checks to run + coverage
       data: kind, items [{id, area, flow, target, risks, edge}], repro {target}, impact [{target, direct}], prior [{target, failures}], risks, smoke
 
@@ -629,7 +629,7 @@ def diagram(src, out=None):
 
 
 DESTINATIONS = {   # built-in adapters: the kit's own writers
-    'tracker-comment': ['pwsh', '-NoProfile', '-File', '{{kit}}/skills/crafty/crafty.ps1', 'tracker', 'comment', '{{id}}', '{{file}}', '-Kind', '{{kind}}'],
+    'tracker-comment': ['python', '-X', 'utf8', '{{kit}}/skills/crafty/crafty.py', 'tracker', 'comment', '{{id}}', '{{file}}', '-Kind', '{{kind}}'],
     'gdoc': [sys.executable, '-X', 'utf8', '{{kit}}/skills/crafty/devtools.py', 'doc', '--key', '{{id}}:{{kind}}', '{{file}}'],
 }
 
@@ -647,7 +647,7 @@ def cmd_doc(argv):
         return 0
     if verb == 'diagram':
         return diagram(rest[0], _opt(rest, '--out')) if rest else 2
-    if verb == 'batch':   # code callers (pwsh): [{kind, data, detail}] -> JSON texts, one process; data computed by code, not validated
+    if verb == 'batch':   # code callers: [{kind, data, detail}] -> JSON texts, one process; data computed by code, not validated
         jobs = json.load(open(_opt(rest, '--data'), encoding='utf-8-sig'))
         print(json.dumps([render(j['kind'], j.get('data') or {}, j.get('as') or 'markdown', j.get('detail'), j.get('level')) for j in (jobs if isinstance(jobs, list) else [jobs])]))
         return 0
