@@ -1,0 +1,354 @@
+"""tools: crew tool allowlists, the kittools git filter, MCP lines, Character blocks (kitbag.py tools), adapter parity.
+Usage: python -X utf8 -m pytest kitlib/tests/refs/test_tools.py. Exit codes: pytest's.
+The parity cases read the adapters' source text (today the old script adapters; area refs re-aims kitbag's adapter_lint to the .py ones)."""
+import hashlib, importlib.util, io, json, os, re, subprocess, sys
+import os.path as osp
+from pathlib import Path
+
+import pytest
+
+from conftest import SRC, copy_kit
+from helpers import git
+
+
+def _load(name, path, shared=None):
+    spec = importlib.util.spec_from_file_location(name, path)
+    m = importlib.util.module_from_spec(spec)
+    m.__dict__.update(shared or {})
+    spec.loader.exec_module(m)
+    return m
+
+
+@pytest.fixture(scope='module')
+def mods():
+    """kitbag.py and kitbag_admin.py loaded together (the admin module shares kitbag's names)."""
+    sys.path.insert(0, osp.join(SRC, 'kitlib', 'bossy'))
+    kt = _load('kitbag_t', osp.join(SRC, 'kitlib', 'bossy', 'kitbag.py'))
+    pt = _load('kitbag_admin_t', osp.join(SRC, 'kitlib', 'bossy', 'kitbag_admin.py'), {n: v for n, v in vars(kt).items() if not n.startswith('__')})
+    return kt, pt
+
+
+class Pipe:
+    def __init__(self, b=b''):
+        self.buffer = io.BytesIO(b)
+
+
+@pytest.fixture
+def role_kit(tmp_path, mods, monkeypatch):
+    kt, pt = mods
+    tk = tmp_path / 'tw' / '.claude'
+    (tk / 'kitlib' / 'crafty').mkdir(parents=True)
+    (tk / 'agents').mkdir()
+    (tk / 'kitlib' / 'crafty' / 'kit.example.json').write_text(json.dumps({'_manifest': {'toolSets': {'crew': 'Read, Bash'}, 'agents': {
+        'da': {'tools': 'crew, Agent'}, 'rv': {'tools': 'Read, Grep'}}}}), encoding='utf-8')
+    grants = {'tools': {'roles': {'da': ['mcp__db', 'Read']}, 'mainOnly': ['quiet']}}
+    monkeypatch.setattr(kt, 'local_config', lambda k, f: grants)
+    return tk, grants
+
+
+def test_crew_tool_allowlists(tmp_path, mods, role_kit, monkeypatch):
+    kt, pt = mods
+    tk, grants = role_kit
+    src_t = '---\r\nname: da\r\ndescription: "d"\r\ndisallowedTools: Skill, Workflow\r\nmodel: sonnet\r\n---\r\nspawn `vidy` with it\r\n'
+    live = kt.set_tools_line(src_t, kt.role_tools('da', str(tk), True))
+    assert kt.role_tools('da', str(tk)) == 'Read, Bash, Agent'
+    assert live == src_t.replace('disallowedTools: Skill, Workflow', 'tools: Read, Bash, Agent, mcp__db')
+    assert kt.role_tools('nope', str(tk)) is None and kt.tools_live(str(tk)) and not kt.tools_live(str(tmp_path / 'tw' / 'x-.claude'))
+    assert kt.set_tools_line('---\nname: rv\n---\nb', 'Read') == '---\nname: rv\ntools: Read\n---\nb'
+
+    def run_filter(mode, text):
+        old = (sys.stdin, sys.stdout)
+        monkeypatch.setattr(pt, 'KIT_DIR', str(tk))
+        sys.stdin, sys.stdout = Pipe(text.encode('utf-8')), Pipe()
+        try:
+            pt.tools_filter(mode, 'agents/da.md')
+            return sys.stdout.buffer.getvalue().decode('utf-8')
+        finally:
+            sys.stdin, sys.stdout = old
+    assert run_filter('clean', live) == src_t.replace('disallowedTools: Skill, Workflow', 'tools: Read, Bash, Agent')
+    assert run_filter('smudge', src_t) == live and run_filter('clean', 'no front matter\n') == 'no front matter\n'
+    monkeypatch.setattr(pt, 'role_tools', lambda *x: 1 / 0)   # a failing clean still drops the mcp__ grants (fail closed)
+    assert run_filter('clean', live) == live.replace(', mcp__db', '') and run_filter('smudge', live) == live
+    monkeypatch.undo()
+    monkeypatch.setattr(kt, 'local_config', lambda k, f: grants)
+    grants['tools']['roles']['da'].append('x\r\ntools: Bash')   # a grant with a line break: dropped
+    assert kt.role_tools('da', str(tk), True) == 'Read, Bash, Agent, mcp__db'
+    assert kt.tools_named('spawn `vidy` (R19)') == ['Agent'] and kt.tools_named('a vidy that cannot spawn reads') == []
+    assert kt.tools_named('WebSearch then the Edit tool, mcp__db__run_sql') == ['Edit', 'WebSearch', 'mcp__db__run_sql']
+    assert kt.tools_named('Monitoring the env') == [] and kt.tools_named('tools: WebFetch') == []
+    home = tmp_path / 'home'
+    (home / '.claude' / 'plugins' / 'cache' / 'p1' / '.claude-plugin').mkdir(parents=True)
+    (home / '.claude.json').write_text(json.dumps({'mcpServers': {'db': {}, 'heavy': {}, 'quiet': {}}, 'projects': {str(tk.parent).replace('\\', '/'): {
+        'mcpServers': {'local1': {}}, 'disabledMcpServers': ['heavy', 'plugin:off:srv']}}}), encoding='utf-8')
+    (home / '.claude' / 'plugins' / 'cache' / 'p1' / '.claude-plugin' / 'plugin.json').write_text(json.dumps({'mcpServers': {'devtools': {}}}), encoding='utf-8')
+    (home / 'p2' / '.claude-plugin').mkdir(parents=True)
+    (home / 'p2' / '.claude-plugin' / 'plugin.json').write_text(json.dumps({'mcpServers': './.mcp.json'}), encoding='utf-8')
+    (home / '.claude' / 'settings.json').write_text(json.dumps({'enabledPlugins': {'browse@m': True, 'off@m': True, 'unused@m': False, 'str@m': True}}), encoding='utf-8')
+    (home / '.claude' / 'plugins' / 'installed_plugins.json').write_text(json.dumps({'plugins': {
+        'browse@m': [{'installPath': str(home / '.claude' / 'plugins' / 'cache' / 'p1')}], 'off@m': [{'installPath': str(home / 'none')}],
+        'str@m': [{'installPath': str(home / 'p2')}]}}), encoding='utf-8')
+    (tk.parent / '.mcp.json').write_text(json.dumps({'mcpServers': {'shared': {}}}), encoding='utf-8')
+    monkeypatch.setattr(pt, 'KIT_DIR', str(tk))
+    monkeypatch.setattr(pt, 'local_config', kt.local_config)
+    line = pt.mcp_line(home, tk.parent)
+    assert pt.mcp_servers(home, tk.parent) == ['db', 'local1', 'plugin_browse_devtools', 'quiet', 'shared']
+    assert all(s in line for s in ('local1', 'plugin_browse_devtools', 'shared')) and 'quiet' not in line and ' db' not in line
+    ml = 'Checking MCP server health…\n\nplugin:dev-mcp:devtools: npx dev-mcp@1 - ✗ Failed to connect\ndb: py db.py - ✔ Connected\n'
+    fl = pt.mcp_failed(lambda: ml)   # a server that fails to connect is named; connected ones and no CLI output: no line
+    assert 'plugin:dev-mcp:devtools failed to connect' in fl and ' db' not in fl
+    assert pt.mcp_failed(lambda: 'db: x - ✔ Connected\n') == '' and pt.mcp_failed(lambda: '') == ''
+
+
+def _par(kit, man, mods):
+    kt, _ = mods
+    probs = []
+    kt.adapter_lint(kit, man, lambda *x: probs.append(x[2]))
+    return probs
+
+
+@pytest.fixture(scope='module')
+def parity(mods):
+    kt, _ = mods
+    kp = kt.load(kt.KIT_DIR)
+    return kp, kt.manifest(kp.dir)
+
+
+def test_parity_kit(mods, parity):
+    p0 = _par(*parity, mods)
+    assert not p0, p0[:3]
+
+
+def test_parity_sibling(mods):
+    kt, _ = mods
+    kp = kt.load(kt.KIT_DIR)
+    man = kt.manifest(kp.dir)
+    gh = 'kitlib/_kit/vendors/host_github.py'
+    kp.texts[gh] = kp.texts[gh].replace("adapters.register('tracker', 'github', {", "adapters.register('tracker', 'github', {\n    'tag-add': lambda a, v: 'x',", 1)
+    p1 = _par(kp, man, mods)
+    fam = json.loads(json.dumps(man))
+    fam['adapters']['tracker']['caps'] += ' tagAdd'
+    p2 = _par(kp, fam, mods)
+    fam['adapters']['tracker']['fallback']['tagAdd'] = 'a Tags line'
+    p3 = _par(kp, fam, mods)
+    assert any('tracker/github: verb tag-add is in no family list' in x for x in p1)
+    assert sum('/tagAdd: an optional verb' in x for x in p2) == 8 and not any('tagAdd' in x for x in p3)
+
+
+def test_parity_gaps(mods):
+    kt, _ = mods
+    kp = kt.load(kt.KIT_DIR)
+    fam = json.loads(json.dumps(kt.manifest(kp.dir)))
+    fam['adapters']['tracker']['caps'] += ' tagAdd'
+    fam['adapters']['tracker']['fallback']['tagAdd'] = 'a Tags line'
+    fam['adapters']['tracker']['gaps'] = {'clickup/view': 'x', 'nosuch/view': 'y'}
+    p3 = _par(kp, fam, mods)
+    assert any('clickup/view: declared gap' in x for x in p3) and any('nosuch/view' in x for x in p3)
+
+
+def test_parity_nested(mods):
+    kt, _ = mods
+    kq = kt.load(kt.KIT_DIR)
+    ln = 'kitlib/_kit/vendors/tracker_linear.py'   # a verb renamed in the register table while other 'status' keys stay
+    kq.texts[ln] = kq.texts[ln].replace("'status': status,", "'status-x': status,", 1)
+    assert any('tracker/linear/status: a required verb' in x for x in _par(kq, kt.manifest(kq.dir), mods))
+
+
+def test_parity_strings(mods):
+    kt, _ = mods
+    rb = "Register-KitAdapter 'x' 'y' @{ list = { $a -match '@\\{' }   # it's\n  view = { <# it's { #> \"$(\"a}\" + 'b')\" }; edit = { 1 } }"
+    pb = "ADAPTERS['x']['y'] = {'list': lambda a: re.match('\\'{', a),  # don't\n 'view': lambda a: 1}"
+    assert sorted(kt._top_keys(kt._braced(rb, 0))) == ['edit', 'list', 'view']
+    assert sorted(kt._top_keys(kt._braced(pb, 0, True), True)) == ['list', 'view']
+
+
+def test_parity_from_code(mods):
+    kt, _ = mods
+    kc = kt.load(kt.KIT_DIR)
+    man = kt.manifest(kc.dir)
+    tl = 'kitlib/_kit/vendors/tracker_local.py'   # an undeclared adapter, a stub verb, a new called verb
+    kc.texts[tl] += ("\nadapters.register('tracker', 'fakey', {'view': lambda a, v: 'x', 'url': lambda a, v: sys.exit('UNSUPPORTED tracker/fakey/url')})\n"
+                     "def get_frob():\n    t = ADAPTERS['tracker']['local']\n    return t['frobnicate']({}, 'frobnicate')\n")
+    pc = _par(kc, man, mods)
+    fb2 = json.loads(json.dumps(man))
+    fb2['adapters']['report']['fallback'] = {'publish': 'a kept file'}
+    pf = _par(kt.load(kt.KIT_DIR), fb2, mods)
+    assert any('tracker/fakey: registered in code' in x for x in pc)
+    assert any('tracker/fakey/url: a required verb' in x for x in pc)
+    assert any('tracker/fakey/status: a required verb' in x for x in pc)
+    assert any('tracker: verb frobnicate is called (kitlib/_kit/vendors/tracker_local.py:' in x for x in pc)
+    assert sum('/frobnicate: an optional verb' in x for x in pc) >= 8
+    assert any('fallback "publish" is used by no adapter' in x for x in pf)
+
+
+def test_parity_next(mods):
+    kt, _ = mods
+    kn = kt.load(kt.KIT_DIR)
+    m0 = json.loads(json.dumps(kt.manifest(kn.dir)))
+    for a in m0['adapters'].values():   # the registry's own gaps and accepted cells out: every fallback cell open
+        if isinstance(a, dict):
+            a.pop('accepted', None)
+            a['gaps'] = {g: w for g, w in (a.get('gaps') or {}).items() if not g.endswith('/checklist')}
+    nx = kt.parity_next(kn, m0, {'tracker': {'type': 'linear'}})
+    cells = [(f, n, v) for _, f, n, v, s, _ in nx]
+    fn = json.loads(json.dumps(m0))
+    fn['adapters']['tracker']['gaps'] = {'jira/checklist': 'no such feature: https://example.org/doc no checklist API'}
+    fn['adapters']['tracker']['accepted'] = {'youtrack/checklist': 'description markdown is its checklist'}
+    nf = [(f, n, v) for _, f, n, v, s, _ in kt.parity_next(kn, fn, {})]
+    fn['adapters']['tracker']['gaps'] = {'jira/checklist': 'no such feature (no link)'}
+    fn['adapters']['tracker']['accepted'] = {'clickup/checklist': 'x', 'linear/checklist': ' '}
+    p8 = _par(kn, fn, mods)
+    n_lin = sum(1 for f, n, v in cells if (f, n) == ('tracker', 'linear'))   # every org cell first (checklist, tagPrune), none later
+    assert n_lin > 0 and all(c[:2] == ('tracker', 'linear') for c in cells[:n_lin])
+    assert not [c for c in cells if c[1] == 'none'] and all(s in ('fallback', 'gap') for *_, s, _ in nx)
+    assert ('tracker', 'jira', 'checklist') in cells and ('tracker', 'jira', 'checklist') not in nf
+    assert ('tracker', 'youtrack', 'checklist') in cells and ('tracker', 'youtrack', 'checklist') not in nf and ('tracker', 'linear', 'checklist') in nf
+    assert any('says no such feature without its doc link' in x for x in p8)
+    assert any('accepted "clickup/checklist": clickup/checklist is native' in x for x in p8) and any('accepted "linear/checklist" has no reason' in x for x in p8)
+
+
+def test_migrate_retires_port_copies(tmp_path, mods):
+    kt, _ = mods
+    rw = tmp_path / 'rw'
+    rk = rw / '.claude'
+    (rk / '.state').mkdir(parents=True)
+    (rw / '.agents' / 'agents').mkdir(parents=True)
+    (rw / 'X.md').write_text('gen', encoding='utf-8')
+    (rw / '.agents' / 'agents' / 'a.md').write_text('gen2', encoding='utf-8')
+    (rw / 'K.md').write_text('mine', encoding='utf-8')
+    sha = lambda s: hashlib.sha256(s.encode()).hexdigest()
+    (rk / '.state' / 'ports-deployed.json').write_text(json.dumps({'files': {'X.md': sha('gen'), '.agents/agents/a.md': sha('gen2'), 'K.md': sha('other'), '../out.md': sha('x')}}), encoding='utf-8')
+    said = kt.retire_ports(str(rk))
+    again = kt.retire_ports(str(rk))
+    assert not (rw / 'X.md').exists() and not (rw / '.agents').exists() and (rw / 'K.md').exists() and not (rk / '.state' / 'ports-deployed.json').exists()
+    assert any('K.md: kept' in x for x in said) and again == [] and kt.retire_ports(str(tmp_path / 'tw' / 'x-claude')) == []
+
+
+def _kitbag(kit, *args):
+    return subprocess.run([sys.executable, '-X', 'utf8', osp.join(kit, 'kitlib', 'bossy', 'kitbag.py'), *args], capture_output=True, text=True, encoding='utf-8', cwd=kit)
+
+
+def test_tools_write_idempotent(kit):
+    copy_kit(kit, ['agents/'])
+    ag = osp.join(kit, 'agents', 'revy.md')
+    before = Path(ag).read_bytes().decode('utf-8')
+    r = _kitbag(kit, 'tools', '--write')
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert Path(ag).read_bytes().decode('utf-8') == before
+    import re
+    Path(ag).write_bytes(re.sub(r'\*\*Character:\*\* traits: [^·]+', '**Character:** traits: drifted ', before).encode('utf-8'))
+    _kitbag(kit, 'tools', '--write')
+    assert Path(ag).read_bytes().decode('utf-8') == before
+
+
+def test_precommit_stages_regenerated_tools(git_kit, fake_exe, monkeypatch):
+    """pre-commit in-process on a git kit: `tools --write` and git run real; its whole-kit lint is faked (its call asserted; lint's own
+    run: scaffold test_bundle)."""
+    import importlib, _kit.paths, _kit.proc
+    monkeypatch.setattr(sys, 'path', [p for p in sys.path if osp.basename(p.rstrip('\\/')) != 'bossy'])   # mods put skills/bossy first: bossy.py
+    if not hasattr(sys.modules.get('bossy'), '__path__'):   # would shadow the bossy package
+        monkeypatch.delitem(sys.modules, 'bossy', raising=False)
+    kit_admin = importlib.import_module('bossy.lib.kit_admin')
+    kc = git_kit()
+    mfx = osp.join(kc, 'kitlib', 'crafty', 'kit.example.json')
+    mj = json.loads(Path(mfx).read_text(encoding='utf-8'))
+    mj['_manifest']['agents']['devy']['tools'] += ', NotebookEdit'   # a tool devy lacks (WebFetch it had: the check passed unstaged)
+    mj['_manifest']['agents']['revy']['tools'] += ', NotebookEdit'
+    Path(mfx).write_text(json.dumps(mj, indent=2), encoding='utf-8')
+    git(kc, 'add', '--', mfx)
+    with open(osp.join(kc, 'agents', 'revy.md'), 'a', encoding='utf-8') as fh:
+        fh.write('person edit\n')
+    linted = []
+
+    def python(args, stdin):
+        if 'lint' not in args:
+            return _kit.proc.run_exe.kit_real(sys.executable, args, timeout=300)
+        linted.append(args)
+        Path(args[args.index('--json') + 1]).write_text('[]', encoding='utf-8')   # no problems
+        return 0, '', ''
+    fake_exe(re.sub(r'(?i)\.exe$', '', osp.basename(_kit.proc.python_exe())), python)
+    monkeypatch.setattr(_kit.paths, 'KIT_DIR', kc)
+    assert kit_admin.precommit() == 0 and linted and '--no-flow' in linted[0]
+    staged = git(kc, 'show', ':agents/devy.md').stdout
+    assert any(ln.startswith('tools:') and 'NotebookEdit' in ln for ln in staged.splitlines())
+    assert 'agents/revy.md' not in git(kc, 'diff', '--cached', '--name-only').stdout.split()
+    assert 'person edit' in Path(kc, 'agents', 'revy.md').read_text(encoding='utf-8')
+
+
+def test_kittools_filter_in_a_repo(tmp_path):
+    tg = tmp_path / 'tg' / 'ws' / '.claude'
+    for sub in ('kitlib/bossy', 'kitlib/crafty', 'skills/crafty', 'agents'):
+        (tg / sub).mkdir(parents=True)
+    import glob, shutil
+    for f in glob.glob(osp.join(SRC, 'kitlib', 'bossy', '*.py')) + glob.glob(osp.join(SRC, 'kitlib', 'bossy', '*.json')):
+        shutil.copyfile(f, tg / 'kitlib' / 'bossy' / osp.basename(f))
+    shutil.copytree(osp.join(SRC, 'kitlib', '_kit'), tg / 'kitlib' / '_kit', ignore=shutil.ignore_patterns('__pycache__'))   # kitbag.py imports _kit
+    shutil.copyfile(osp.join(SRC, 'kitlib', 'crafty', 'kit.example.json'), tg / 'kitlib' / 'crafty' / 'kit.example.json')
+    shutil.copyfile(osp.join(SRC, 'agents', 'devy.md'), tg / 'agents' / 'devy.md')
+    shutil.copyfile(osp.join(SRC, '.gitattributes'), tg / '.gitattributes')
+    (tg / 'AGENTS.md').write_text('x')
+    (tg / '.gitignore').write_text('\n'.join(['*.local.*', '.' + 'runtime/', '.state/', '__pycache__/', '']))
+    git(tg, 'init', '-q', '-b', 'main')
+    git(tg, 'add', '-A')
+    git(tg, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init')
+    (tg / 'skills' / 'crafty' / 'kit.local.json').write_text('{"tools": {"roles": {"devy": ["mcp__db"]}}}')
+    _kitbag(str(tg), 'tools', '--deploy')
+    line = lambda text: next(ln for ln in text.splitlines() if ln.startswith('tools:'))
+    rendered = line((tg / 'agents' / 'devy.md').read_text(encoding='utf-8'))
+    status = git(tg, 'status', '--porcelain').stdout.strip()
+    committed = line(git(tg, 'show', 'HEAD:agents/devy.md').stdout)
+    (tg / 'agents' / 'devy.md').unlink()
+    git(tg, 'checkout', '--', 'agents/devy.md')
+    out = line((tg / 'agents' / 'devy.md').read_text(encoding='utf-8'))
+    status += git(tg, 'status', '--porcelain').stdout.strip()
+    assert rendered.endswith(', mcp__db') and out == rendered and 'mcp__db' not in committed and not status
+
+
+def test_copy_source_drops_rendered_grants():
+    """conftest.copy_kit applies clean_agent_text: a live clone's rendered grants (kittools smudge) never reach a test copy."""
+    from conftest import clean_agent_text
+    src = '---\r\ntools: Read, Bash, mcp__db, mcp__x-y\r\nmodel: opus\r\n---\r\n'
+    assert clean_agent_text(src) == '---\r\ntools: Read, Bash\r\nmodel: opus\r\n---\r\n'
+
+
+@pytest.mark.real   # the git hook entry as git calls it
+def test_switch_hooks_and_tools_are_python(tmp_path):
+    """The switch: every settings.json hook and .githooks gate runs python; no crew tools line grants the old shell tool. The pre-push run
+    gets the test env (an empty org layer: no org terms, so no whole-kit org-term lint: 77 s of the caller's own terms before)."""
+    from conftest import clean_env
+    hooks = json.loads(Path(SRC, 'settings.json').read_text(encoding='utf-8'))['hooks']
+    cmds = [h for ev in ('SessionStart', 'PreToolUse', 'PostToolUse') for blk in hooks.get(ev, []) for h in blk['hooks']]
+    assert cmds and all(h['command'] == 'python' and h['args'][:2] == ['-X', 'utf8'] and h['args'][2].endswith('.py') for h in cmds)
+    for g in ('pre-commit', 'pre-push', 'post-merge'):
+        t = Path(SRC, '.githooks', g).read_text(encoding='utf-8')
+        assert 'bossy.py' in t or 'kitbag.py' in t, g
+    r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(SRC, 'kitlib', 'bossy', 'bossy.py'), 'prepush', 'origin', 'https://h/x'], input='',
+                       capture_output=True, text=True, encoding='utf-8', cwd=SRC, env=clean_env(str(tmp_path / 'home')))
+    assert r.returncode == 0 and 'Traceback' not in r.stderr, r.stderr   # the pre-push hook passes git's <remote> <url>
+    tools = [ln for f in Path(SRC, 'agents').glob('*.md') for ln in f.read_text(encoding='utf-8').splitlines() if ln.startswith('tools:')]
+    assert tools and not [t for t in tools if ' PowerShell' in t]   # ref-ok: the check that the tool is gone
+
+
+def test_hidden_window_hits(mods):
+    """HIDDEN-WINDOW: a detached spawn, per-call window flags, os.system, a spawning file without _kit, a node child without
+    windowsHide hit; proc.spawn_hidden and a plain subprocess call under _kit miss (owner 2026-12-04/05 popups)."""
+    hits = lambda *ls, ext='.py', path='skills/x.py': [n for n, _ in mods[0].hidden_window_hits(ext, [*ls, 'from _kit import proc'], path)]
+    assert hits("p = subprocess.Popen(a, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW)") == [1, 1]   # hidden-ok
+    assert hits("fl = 0x00000008 | 0x00000200   # x") == [1]   # hidden-ok
+    assert hits("p = Popen(a, creationflags=DETACHED_PROCESS)", path='kitlib/tests/t.py') == [1]   # hidden-ok
+    assert hits("p = subprocess.Popen(a,", "  creationflags=NO_WINDOW)") == [2]   # hidden-ok
+    assert hits("p = subprocess.Popen(a, start_new_session=True)") == [1]   # hidden-ok
+    assert hits("p = subprocess.Popen(a, creationflags=NO_WINDOW)", path='kitlib/tests/t.py') == []   # hidden-ok
+    assert hits("p = subprocess.Popen(a, creationflags=NO_WINDOW)", path='kitlib/_kit/proc.py') == []   # hidden-ok
+    assert hits("os.system('dir')") == [1] and hits("os.spawnv(os.P_NOWAIT, exe, [exe])") == [1]   # hidden-ok
+    assert hits("kw['creationflags'] = 0x08") == [1, 1] and hits("f = getattr(subprocess, 'DETACHED_PROCESS', 0)") == [1]   # hidden-ok
+    assert [n for n, _ in mods[0].hidden_window_hits('.py', ['import subprocess', '# _kit gap', 'subprocess.run(a)'], 'skills/x.py')] == [3]
+    assert hits("0x08: ('Param', ['2'])") == [] and hits("r = subprocess.run(['git', 'status'], capture_output=True)") == []
+    assert hits("proc.spawn_hidden([proc.python_exe(), 'a.py'], stdout=PIPE)", "# subprocess.DETACHED_PROCESS") == []   # hidden-ok
+    assert [n for n, _ in mods[0].hidden_window_hits('.py', ['import subprocess', 'subprocess.run(a)'], 'skills/x.py')] == [2]
+    js = lambda *ls: hits("import { spawn } from 'node:child_process'", *ls, ext='.mjs', path='skills/x.mjs')   # ref-ok: node test input
+    assert js("spawn('git', ['status'])") == [2] and js("spawn('git', ['status'], {", "  windowsHide: true })") == []
+    assert js("const m = /x/.exec(s)") == [] and js("cp.spawn(a, { detached: true, windowsHide: true })") == [2]   # hidden-ok
+    sys.path.insert(0, osp.join(SRC, 'kitlib'))
+    from _kit import proc
+    fl = proc.hidden_flags(extra=0x40)
+    assert fl == (0x08000000 | 0x200 | 0x40 if os.name == 'nt' else 0) and not fl & 0x08   # never DETACHED_PROCESS; hidden-ok

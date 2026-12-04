@@ -11,23 +11,23 @@ description: "Load when: you write, fix, test or ship code in a repo of this wor
 | File | Read / run at |
 |---|---|
 | `<kit>/LESSONS.md` | step 0 (`bossy.py learn -Read -Skill crafty`) |
-| `templates.md` | "Writing standards" whenever you write; steps 4 and 6, D1 |
-| `testing.md` | steps 2, 4-5 (impact map, proof per channel, tests: what, how, where, when) |
-| `ship.md` | steps 6-9 (MR, docs, tracker, merge, deploy batch; rules Ship, Tracker, Publish) |
+| `references/templates.md` | "Writing standards" whenever you write; steps 4 and 6, D1 |
+| `references/testing.md` | steps 2, 4-5 (impact map, proof per channel, tests: what, how, where, when) |
+| `references/ship.md` | steps 6-9 (MR, docs, tracker, merge, deploy batch; rules Ship, Tracker, Publish) |
 | `crafty.py` (`lib/*.py`) | steps 1-5, CI wait (`pipes`), the PreToolUse hook (`guard`) |
 | `guard_client.py`, `guard_server.py`, `kit_config.py`, `../_kit/*.py`, `adapters/*` | loaded by kit scripts (warm guard: SETUP.md "Wiring"); never by hand |
 | `lint_changed.py` | PostToolUse hook: lint on the lines you just changed comes back at once; precheck LINT; never by hand |
 | `devtools.py` | steps 6-7, rebase conflicts (`keepboth`) |
 | `spec.py` | step 4: `check -Step test` runs it for a web project with no unit-test target |
 | `spec.mjs` | step 4: spec.py runs it under node (ref-ok: stays JS, owner 2026-12-04) |
-| `module-audit.md` | `revy` kind module (`devtools.py findings`) |
-| `kit.example.json`, `configuration.md` | setup (`bossy.py setup -WriteLocal`); every key's row: `configuration.md`; `_paths`: every state path |
+| `<kit>/skills/revy/references/module-audit.md` | `revy` kind module (`devtools.py findings`) |
+| `kit.example.json`, `references/configuration.md` | setup (`bossy.py setup -WriteLocal`); every key's row: `references/configuration.md`; `_paths`: every state path |
 | `parity.json` | a new adapter verb (kit-admin.md "Parity"; `kitbag.py parity`) |
 | `vocab.json` | built-in defaults (statuses, tracker vendor ids and links, testing docs); config overrides them |
 
 ## Steps (every devy; your brief wins where it differs)
 ```bash
-D=<kit>/skills/crafty/crafty.py; O=<kit>/skills/bossy/bossy.py; L=<kit>/skills/envy/envy.py; P=<kit>/skills/crafty/devtools.py
+D=<kit>/kitlib/crafty/crafty.py; O=<kit>/kitlib/bossy/bossy.py; L=<kit>/kitlib/envy/envy.py; P=<kit>/kitlib/crafty/devtools.py
 python -X utf8 $O learn -Read -Skill crafty -Phase <code|local|ship: your PHASE> -Project <repos>   # 0. lessons (no PHASE: no -Phase)
 python -X utf8 $D prior -Task <id> -Repo <repo>   # 0. FOUND: stop, tell the coordinator
 python -X utf8 $O board join -Type <role> -Run <run> -Area "<area>" -Items "<ids>" -Claims <worktrees> -Contracts <brief>.contracts.md

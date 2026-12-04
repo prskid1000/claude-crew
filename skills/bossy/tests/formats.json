@@ -1,0 +1,3547 @@
+{
+ "bug-brief": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "minimal": {
+    "notHere": [],
+    "slug": "b-t1",
+    "runDir": "",
+    "range": "",
+    "hints": [],
+    "ids": "T1",
+    "agent": "B-T1",
+    "task": "T1",
+    "url": "https://t/1",
+    "app": false,
+    "kit": "X:/kit",
+    "repos": [
+     {
+      "repo": "api",
+      "deps": "`D:/r/api` (-LinkFrom)",
+      "checkout": "D:/r/api",
+      "line": "`main`"
+     }
+    ],
+    "guide": "",
+    "origMrs": [],
+    "branch": "fix/T1-<slug>",
+    "mig": false,
+    "checks": [
+     {
+      "screen": "Login",
+      "id": "T1",
+      "saw": "a 500"
+     }
+    ],
+    "name": "Login fails",
+    "runName": "bugfix-T1",
+    "own": {
+     "agent": "B-T1"
+    }
+   },
+   "full": {
+    "notHere": [
+     {
+      "why": "other repo",
+      "id": "C3"
+     },
+     {
+      "why": "outside -Only",
+      "id": "C4"
+     }
+    ],
+    "slug": "b-t2",
+    "runDir": "X:/qa/run-1/T2",
+    "range": "0400-0409",
+    "hints": [
+     "look at `Cart.java`",
+     "two"
+    ],
+    "ids": "C1, C2",
+    "agent": "B-T2",
+    "task": "T2",
+    "url": "https://t/2",
+    "app": true,
+    "kit": "X:/kit",
+    "repos": [
+     {
+      "repo": "api",
+      "deps": "`D:/r/api` (-LinkFrom)",
+      "checkout": "D:/r/api",
+      "line": "`main`"
+     },
+     {
+      "repo": "web",
+      "deps": "main checkout",
+      "checkout": "D:/r/web",
+      "line": "`main` by default, else `rel` for a/*, b/*; (pin one: -Repos <repo>@<branch>)"
+     }
+    ],
+    "guide": "X:\\qa\\run-1/guides/T2.txt",
+    "origMrs": [
+     "api!4 -> `feat/x`",
+     "web!9 -> `feat/y`"
+    ],
+    "branch": "bug/kit-T2-<slug>",
+    "mig": true,
+    "checks": [
+     {
+      "screen": "Cart",
+      "id": "C1",
+      "saw": "total 0 | not 5"
+     },
+     {
+      "screen": "Pay",
+      "id": "C2",
+      "saw": "back\\slash"
+     }
+    ],
+    "name": "Cart | totals",
+    "runName": "bugfix-T2",
+    "own": {
+     "agent": "B-T2"
+    }
+   },
+   "migNoRange": {
+    "notHere": [],
+    "slug": "a",
+    "runDir": "",
+    "range": "",
+    "hints": [
+     "only a hint"
+    ],
+    "ids": "T3",
+    "agent": "A",
+    "task": "T3",
+    "url": "u",
+    "app": false,
+    "kit": "X:/kit",
+    "repos": [
+     {
+      "repo": "web",
+      "deps": "main checkout",
+      "checkout": "D:/r/web",
+      "line": "`main` by default, else `rel` for a/*, b/*; (pin one: -Repos <repo>@<branch>)"
+     }
+    ],
+    "guide": "",
+    "origMrs": [],
+    "branch": "fix/T3-<slug>",
+    "mig": true,
+    "checks": [
+     {
+      "screen": "s",
+      "id": "T3",
+      "saw": ""
+     }
+    ],
+    "name": "n",
+    "runName": "bugfix-T3",
+    "own": {
+     "agent": "A"
+    }
+   }
+  },
+  "golden": {
+   "minimal@10:markdown": "# Bug-fix brief: Login fails\n\nFollow `X:/kit/skills/crafty/references/templates.md` \"Bug-fix brief\", `X:/kit/skills/crafty/SKILL.md` and `X:/kit/skills/envy/SKILL.md` \"Debug locally\".\nThis brief wins where they differ.\n\nTask: https://t/1 — checks T1 to fix. **Reproduce each check on the local env FIRST** (template steps 1-4).\nEvidence: the results doc linked in the task.\n\n\n## Failed checks\n- **T1** — Login: a 500\n\nFix every check above (root cause + test) or prove it stale/expected with evidence. Fix only these checks. A check you cannot\nfix here (another area or repo) needs a follow-up tracker task (cause, proposed fix) linked in a comment on T1 before your MR is done.\nProduct calls: the reference behaviour or a recorded decision, named. Additive only: users the fix does not target see no change\n(crash/500/data-loss fixes may apply to everyone: list them under \"Kept for everyone\").\n\n## Repos\n| Repo | Main checkout | Target | Link deps from |\n|---|---|---|---|\n| api | `D:/r/api` | `main` | `D:/r/api` (-LinkFrom) |\n\n## Ownership\n| Agent | Bug task | Items |\n|---|---|---|\n| B-T1 | T1 | T1 |\n\nBranches `fix/T1-<slug>`; worktree prefix `b-t1`; board run `bugfix-T1`. Tracker (`X:/kit/kitlib/crafty/crafty.py tracker`):\nin progress → review (bossy.py track sets promoted when all merge). The workflow merges after review: do NOT merge yourself.\nRegister: `X:/kit/kitlib/bossy/bossy.py track add -Task T1 -Discover`.\n",
+   "minimal@50:markdown": "# Bug-fix brief: Login fails\n\nFollow `X:/kit/skills/crafty/references/templates.md` \"Bug-fix brief\", `X:/kit/skills/crafty/SKILL.md` and `X:/kit/skills/envy/SKILL.md` \"Debug locally\".\nThis brief wins where they differ.\n\nTask: https://t/1 — checks T1 to fix. **Reproduce each check on the local env FIRST** (template steps 1-4).\nEvidence: the results doc linked in the task.\n\n\n## Failed checks\n- **T1** — Login: a 500\n\nFix every check above (root cause + test) or prove it stale/expected with evidence. Fix only these checks. A check you cannot\nfix here (another area or repo) needs a follow-up tracker task (cause, proposed fix) linked in a comment on T1 before your MR is done.\nProduct calls: the reference behaviour or a recorded decision, named. Additive only: users the fix does not target see no change\n(crash/500/data-loss fixes may apply to everyone: list them under \"Kept for everyone\").\n\n## Repos\n| Repo | Main checkout | Target | Link deps from |\n|---|---|---|---|\n| api | `D:/r/api` | `main` | `D:/r/api` (-LinkFrom) |\n\n## Ownership\n| Agent | Bug task | Items |\n|---|---|---|\n| B-T1 | T1 | T1 |\n\nBranches `fix/T1-<slug>`; worktree prefix `b-t1`; board run `bugfix-T1`. Tracker (`X:/kit/kitlib/crafty/crafty.py tracker`):\nin progress → review (bossy.py track sets promoted when all merge). The workflow merges after review: do NOT merge yourself.\nRegister: `X:/kit/kitlib/bossy/bossy.py track add -Task T1 -Discover`.\n",
+   "minimal@90:markdown": "# Bug-fix brief: Login fails\n\nFollow `X:/kit/skills/crafty/references/templates.md` \"Bug-fix brief\", `X:/kit/skills/crafty/SKILL.md` and `X:/kit/skills/envy/SKILL.md` \"Debug locally\".\nThis brief wins where they differ.\n\nTask: https://t/1 — checks T1 to fix. **Reproduce each check on the local env FIRST** (template steps 1-4).\nEvidence: the results doc linked in the task.\n\n\n## Failed checks\n- **T1** — Login: a 500\n\nFix every check above (root cause + test) or prove it stale/expected with evidence. Fix only these checks. A check you cannot\nfix here (another area or repo) needs a follow-up tracker task (cause, proposed fix) linked in a comment on T1 before your MR is done.\nProduct calls: the reference behaviour or a recorded decision, named. Additive only: users the fix does not target see no change\n(crash/500/data-loss fixes may apply to everyone: list them under \"Kept for everyone\").\n\n## Repos\n| Repo | Main checkout | Target | Link deps from |\n|---|---|---|---|\n| api | `D:/r/api` | `main` | `D:/r/api` (-LinkFrom) |\n\n## Ownership\n| Agent | Bug task | Items |\n|---|---|---|\n| B-T1 | T1 | T1 |\n\nBranches `fix/T1-<slug>`; worktree prefix `b-t1`; board run `bugfix-T1`. Tracker (`X:/kit/kitlib/crafty/crafty.py tracker`):\nin progress → review (bossy.py track sets promoted when all merge). The workflow merges after review: do NOT merge yourself.\nRegister: `X:/kit/kitlib/bossy/bossy.py track add -Task T1 -Discover`.\n",
+   "full@10:markdown": "# Bug-fix brief: Cart | totals\n\nFollow `X:/kit/skills/crafty/references/templates.md` \"Bug-fix brief\", `X:/kit/skills/crafty/SKILL.md` and `X:/kit/skills/envy/SKILL.md` \"Debug locally\".\nThis brief wins where they differ.\n\nTask: https://t/2 — checks C1, C2 to fix. **Reproduce each check on the local env FIRST** (template steps 1-4).\nEvidence + exported guide: `X:/qa/run-1/T2/` and `X:\\qa\\run-1/guides/T2.txt`.\nOriginal ask's MRs: api!4 -> `feat/x`, web!9 -> `feat/y`.\n\n## Failed checks\n- **C1** — Cart: total 0 | not 5\n- **C2** — Pay: back\\slash\n\n## Not yours (coordinator)\n- **C3** — other repo\n- **C4** — outside -Only\n\n## Coordinator notes\n- look at `Cart.java`\n- two\n\nFix every check above (root cause + test) or prove it stale/expected with evidence. Fix only these checks. A check you cannot\nfix here (another area or repo) needs a follow-up tracker task (cause, proposed fix) linked in a comment on T2 before your MR is done.\nProduct calls: the reference behaviour or a recorded decision, named. Additive only: users the fix does not target see no change\n(crash/500/data-loss fixes may apply to everyone: list them under \"Kept for everyone\").\n\n## Repos\n| Repo | Main checkout | Target | Link deps from |\n|---|---|---|---|\n| api | `D:/r/api` | `main` | `D:/r/api` (-LinkFrom) |\n| web | `D:/r/web` | `main` by default, else `rel` for a/*, b/*; (pin one: -Repos <repo>@<branch>) | main checkout |\n\n## Ownership\n| Agent | Bug task | Items | Migration range |\n|---|---|---|---|\n| B-T2 | T2 | C1, C2 | 0400-0409 |\n\nBranches `bug/kit-T2-<slug>`; worktree prefix `b-t2`; board run `bugfix-T2`. Tracker (`X:/kit/kitlib/crafty/crafty.py tracker`):\nin progress → review (bossy.py track sets promoted when all merge). The workflow merges after review: do NOT merge yourself.\nRegister: `X:/kit/kitlib/bossy/bossy.py track add -Task T2 -Discover`.\nPhones (app bugs): the local-env APK (`phoney.py build -Local`, `phoney.py acquire -Agent B-T2 -Apk local`); release it when done.",
+   "full@50:markdown": "# Bug-fix brief: Cart | totals\n\nFollow `X:/kit/skills/crafty/references/templates.md` \"Bug-fix brief\", `X:/kit/skills/crafty/SKILL.md` and `X:/kit/skills/envy/SKILL.md` \"Debug locally\".\nThis brief wins where they differ.\n\nTask: https://t/2 — checks C1, C2 to fix. **Reproduce each check on the local env FIRST** (template steps 1-4).\nEvidence + exported guide: `X:/qa/run-1/T2/` and `X:\\qa\\run-1/guides/T2.txt`.\nOriginal ask's MRs: api!4 -> `feat/x`, web!9 -> `feat/y`.\n\n## Failed checks\n- **C1** — Cart: total 0 | not 5\n- **C2** — Pay: back\\slash\n\n## Not yours (coordinator)\n- **C3** — other repo\n- **C4** — outside -Only\n\n## Coordinator notes\n- look at `Cart.java`\n- two\n\nFix every check above (root cause + test) or prove it stale/expected with evidence. Fix only these checks. A check you cannot\nfix here (another area or repo) needs a follow-up tracker task (cause, proposed fix) linked in a comment on T2 before your MR is done.\nProduct calls: the reference behaviour or a recorded decision, named. Additive only: users the fix does not target see no change\n(crash/500/data-loss fixes may apply to everyone: list them under \"Kept for everyone\").\n\n## Repos\n| Repo | Main checkout | Target | Link deps from |\n|---|---|---|---|\n| api | `D:/r/api` | `main` | `D:/r/api` (-LinkFrom) |\n| web | `D:/r/web` | `main` by default, else `rel` for a/*, b/*; (pin one: -Repos <repo>@<branch>) | main checkout |\n\n## Ownership\n| Agent | Bug task | Items | Migration range |\n|---|---|---|---|\n| B-T2 | T2 | C1, C2 | 0400-0409 |\n\nBranches `bug/kit-T2-<slug>`; worktree prefix `b-t2`; board run `bugfix-T2`. Tracker (`X:/kit/kitlib/crafty/crafty.py tracker`):\nin progress → review (bossy.py track sets promoted when all merge). The workflow merges after review: do NOT merge yourself.\nRegister: `X:/kit/kitlib/bossy/bossy.py track add -Task T2 -Discover`.\nPhones (app bugs): the local-env APK (`phoney.py build -Local`, `phoney.py acquire -Agent B-T2 -Apk local`); release it when done.",
+   "full@90:markdown": "# Bug-fix brief: Cart | totals\n\nFollow `X:/kit/skills/crafty/references/templates.md` \"Bug-fix brief\", `X:/kit/skills/crafty/SKILL.md` and `X:/kit/skills/envy/SKILL.md` \"Debug locally\".\nThis brief wins where they differ.\n\nTask: https://t/2 — checks C1, C2 to fix. **Reproduce each check on the local env FIRST** (template steps 1-4).\nEvidence + exported guide: `X:/qa/run-1/T2/` and `X:\\qa\\run-1/guides/T2.txt`.\nOriginal ask's MRs: api!4 -> `feat/x`, web!9 -> `feat/y`.\n\n## Failed checks\n- **C1** — Cart: total 0 | not 5\n- **C2** — Pay: back\\slash\n\n## Not yours (coordinator)\n- **C3** — other repo\n- **C4** — outside -Only\n\n## Coordinator notes\n- look at `Cart.java`\n- two\n\nFix every check above (root cause + test) or prove it stale/expected with evidence. Fix only these checks. A check you cannot\nfix here (another area or repo) needs a follow-up tracker task (cause, proposed fix) linked in a comment on T2 before your MR is done.\nProduct calls: the reference behaviour or a recorded decision, named. Additive only: users the fix does not target see no change\n(crash/500/data-loss fixes may apply to everyone: list them under \"Kept for everyone\").\n\n## Repos\n| Repo | Main checkout | Target | Link deps from |\n|---|---|---|---|\n| api | `D:/r/api` | `main` | `D:/r/api` (-LinkFrom) |\n| web | `D:/r/web` | `main` by default, else `rel` for a/*, b/*; (pin one: -Repos <repo>@<branch>) | main checkout |\n\n## Ownership\n| Agent | Bug task | Items | Migration range |\n|---|---|---|---|\n| B-T2 | T2 | C1, C2 | 0400-0409 |\n\nBranches `bug/kit-T2-<slug>`; worktree prefix `b-t2`; board run `bugfix-T2`. Tracker (`X:/kit/kitlib/crafty/crafty.py tracker`):\nin progress → review (bossy.py track sets promoted when all merge). The workflow merges after review: do NOT merge yourself.\nRegister: `X:/kit/kitlib/bossy/bossy.py track add -Task T2 -Discover`.\nPhones (app bugs): the local-env APK (`phoney.py build -Local`, `phoney.py acquire -Agent B-T2 -Apk local`); release it when done.",
+   "migNoRange@10:markdown": "# Bug-fix brief: n\n\nFollow `X:/kit/skills/crafty/references/templates.md` \"Bug-fix brief\", `X:/kit/skills/crafty/SKILL.md` and `X:/kit/skills/envy/SKILL.md` \"Debug locally\".\nThis brief wins where they differ.\n\nTask: u — checks T3 to fix. **Reproduce each check on the local env FIRST** (template steps 1-4).\nEvidence: the results doc linked in the task.\n\n\n## Failed checks\n- **T3** — s: \n\n## Coordinator notes\n- only a hint\n\nFix every check above (root cause + test) or prove it stale/expected with evidence. Fix only these checks. A check you cannot\nfix here (another area or repo) needs a follow-up tracker task (cause, proposed fix) linked in a comment on T3 before your MR is done.\nProduct calls: the reference behaviour or a recorded decision, named. Additive only: users the fix does not target see no change\n(crash/500/data-loss fixes may apply to everyone: list them under \"Kept for everyone\").\n\n## Repos\n| Repo | Main checkout | Target | Link deps from |\n|---|---|---|---|\n| web | `D:/r/web` | `main` by default, else `rel` for a/*, b/*; (pin one: -Repos <repo>@<branch>) | main checkout |\n\n## Ownership\n| Agent | Bug task | Items | Migration range |\n|---|---|---|---|\n| A | T3 | T3 | ask the coordinator if you need one |\n\nBranches `fix/T3-<slug>`; worktree prefix `a`; board run `bugfix-T3`. Tracker (`X:/kit/kitlib/crafty/crafty.py tracker`):\nin progress → review (bossy.py track sets promoted when all merge). The workflow merges after review: do NOT merge yourself.\nRegister: `X:/kit/kitlib/bossy/bossy.py track add -Task T3 -Discover`.\n",
+   "migNoRange@50:markdown": "# Bug-fix brief: n\n\nFollow `X:/kit/skills/crafty/references/templates.md` \"Bug-fix brief\", `X:/kit/skills/crafty/SKILL.md` and `X:/kit/skills/envy/SKILL.md` \"Debug locally\".\nThis brief wins where they differ.\n\nTask: u — checks T3 to fix. **Reproduce each check on the local env FIRST** (template steps 1-4).\nEvidence: the results doc linked in the task.\n\n\n## Failed checks\n- **T3** — s: \n\n## Coordinator notes\n- only a hint\n\nFix every check above (root cause + test) or prove it stale/expected with evidence. Fix only these checks. A check you cannot\nfix here (another area or repo) needs a follow-up tracker task (cause, proposed fix) linked in a comment on T3 before your MR is done.\nProduct calls: the reference behaviour or a recorded decision, named. Additive only: users the fix does not target see no change\n(crash/500/data-loss fixes may apply to everyone: list them under \"Kept for everyone\").\n\n## Repos\n| Repo | Main checkout | Target | Link deps from |\n|---|---|---|---|\n| web | `D:/r/web` | `main` by default, else `rel` for a/*, b/*; (pin one: -Repos <repo>@<branch>) | main checkout |\n\n## Ownership\n| Agent | Bug task | Items | Migration range |\n|---|---|---|---|\n| A | T3 | T3 | ask the coordinator if you need one |\n\nBranches `fix/T3-<slug>`; worktree prefix `a`; board run `bugfix-T3`. Tracker (`X:/kit/kitlib/crafty/crafty.py tracker`):\nin progress → review (bossy.py track sets promoted when all merge). The workflow merges after review: do NOT merge yourself.\nRegister: `X:/kit/kitlib/bossy/bossy.py track add -Task T3 -Discover`.\n",
+   "migNoRange@90:markdown": "# Bug-fix brief: n\n\nFollow `X:/kit/skills/crafty/references/templates.md` \"Bug-fix brief\", `X:/kit/skills/crafty/SKILL.md` and `X:/kit/skills/envy/SKILL.md` \"Debug locally\".\nThis brief wins where they differ.\n\nTask: u — checks T3 to fix. **Reproduce each check on the local env FIRST** (template steps 1-4).\nEvidence: the results doc linked in the task.\n\n\n## Failed checks\n- **T3** — s: \n\n## Coordinator notes\n- only a hint\n\nFix every check above (root cause + test) or prove it stale/expected with evidence. Fix only these checks. A check you cannot\nfix here (another area or repo) needs a follow-up tracker task (cause, proposed fix) linked in a comment on T3 before your MR is done.\nProduct calls: the reference behaviour or a recorded decision, named. Additive only: users the fix does not target see no change\n(crash/500/data-loss fixes may apply to everyone: list them under \"Kept for everyone\").\n\n## Repos\n| Repo | Main checkout | Target | Link deps from |\n|---|---|---|---|\n| web | `D:/r/web` | `main` by default, else `rel` for a/*, b/*; (pin one: -Repos <repo>@<branch>) | main checkout |\n\n## Ownership\n| Agent | Bug task | Items | Migration range |\n|---|---|---|---|\n| A | T3 | T3 | ask the coordinator if you need one |\n\nBranches `fix/T3-<slug>`; worktree prefix `a`; board run `bugfix-T3`. Tracker (`X:/kit/kitlib/crafty/crafty.py tracker`):\nin progress → review (bossy.py track sets promoted when all merge). The workflow merges after review: do NOT merge yourself.\nRegister: `X:/kit/kitlib/bossy/bossy.py track add -Task T3 -Discover`.\n"
+  }
+ },
+ "bug-section": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "allowBareHeadings": true,
+  "data": {
+   "minimal": {
+    "key": "qa-run-1",
+    "head": [],
+    "dups": [],
+    "groups": [
+     {
+      "group": "",
+      "defects": [
+       "### T1 — Orders\nboom"
+      ]
+     }
+    ]
+   },
+   "full": {
+    "key": "qa-testy-4_T1",
+    "head": [
+     "QA run **testy-4** (2026-12-01): https://d/1",
+     "second | head"
+    ],
+    "dups": [
+     "T5 (`sig one`)",
+     "T6 (`x`)"
+    ],
+    "groups": [
+     {
+      "group": "Orders",
+      "defects": [
+       "### A\nsaw a",
+       "### B\nsaw b"
+      ]
+     },
+     {
+      "group": "",
+      "defects": [
+       "### C\nsaw c"
+      ]
+     },
+     {
+      "group": "Plan",
+      "defects": [
+       "### D \\ back"
+      ]
+     }
+    ]
+   }
+  },
+  "golden": {
+   "minimal@10:markdown": "Source: qa-run-1 [kit:bug:qa-run-1]\n\n### T1 — Orders\nboom",
+   "minimal@50:markdown": "Source: qa-run-1 [kit:bug:qa-run-1]\n\n### T1 — Orders\nboom",
+   "minimal@90:markdown": "Source: qa-run-1 [kit:bug:qa-run-1]\n\n### T1 — Orders\nboom",
+   "full@10:markdown": "Source: qa-testy-4_T1 [kit:bug:qa-testy-4_T1]\n\nQA run **testy-4** (2026-12-01): https://d/1\n\nsecond | head\n\n## Orders\n\n### A\nsaw a\n\n### B\nsaw b\n\n### C\nsaw c\n\n## Plan\n\n### D \\ back\n\n**Duplicates** (already in this task, not added again): T5 (`sig one`); T6 (`x`)",
+   "full@50:markdown": "Source: qa-testy-4_T1 [kit:bug:qa-testy-4_T1]\n\nQA run **testy-4** (2026-12-01): https://d/1\n\nsecond | head\n\n## Orders\n\n### A\nsaw a\n\n### B\nsaw b\n\n### C\nsaw c\n\n## Plan\n\n### D \\ back\n\n**Duplicates** (already in this task, not added again): T5 (`sig one`); T6 (`x`)",
+   "full@90:markdown": "Source: qa-testy-4_T1 [kit:bug:qa-testy-4_T1]\n\nQA run **testy-4** (2026-12-01): https://d/1\n\nsecond | head\n\n## Orders\n\n### A\nsaw a\n\n### B\nsaw b\n\n### C\nsaw c\n\n## Plan\n\n### D \\ back\n\n**Duplicates** (already in this task, not added again): T5 (`sig one`); T6 (`x`)"
+  }
+ },
+ "cases-ai": {
+  "points": [
+   50
+  ],
+  "data": {
+   "full": {
+    "head": "T1 Orders | sort",
+    "setup": "seed 2 orders",
+    "matrix": "chrome · edge",
+    "cases": [
+     {
+      "id": "A1 (C1)",
+      "type": "ui",
+      "steps": "s",
+      "expected": "e",
+      "result": "PASS",
+      "evidence": "![A1](https://x/a.png) · [log](https://d/view)"
+     },
+     {
+      "id": "A2",
+      "type": "api",
+      "steps": "GET /x",
+      "expected": "200 [S2]",
+      "result": "FAIL: 500",
+      "evidence": ""
+     }
+    ],
+    "rounds": [
+     {
+      "round": 1,
+      "date": "2026-12-01",
+      "cases": "A1 A2",
+      "result": "1 FAIL",
+      "bugs": "A2: 500",
+      "fix": "abc",
+      "retest": "r2"
+     }
+    ]
+   },
+   "minimal": {
+    "head": "T1 t",
+    "setup": "",
+    "matrix": "",
+    "cases": [],
+    "rounds": []
+   }
+  },
+  "golden": {
+   "full@50:markdown": "# Testing doc (AI): T1 Orders | sort\n\nSetup and cleanup: seed 2 orders.\n\nCases:\n\n| # | Type | Steps / API call + payload | Expected | Result | Evidence |\n|---|---|---|---|---|---|\n| A1 (C1) | ui | s | e | PASS | ![A1](https://x/a.png) · [log](https://d/view) |\n| A2 | api | GET /x | 200 [S2] | FAIL: 500 |  |\n\nMatrix: chrome · edge\n\nRounds (one per round, appended):\n\n| Round | Date | Cases run | Result | Bugs found | Fix commit | Retest |\n|---|---|---|---|---|---|---|\n| 1 | 2026-12-01 | A1 A2 | 1 FAIL | A2: 500 | abc | r2 |\n",
+   "minimal@50:markdown": "# Testing doc (AI): T1 t\n\nSetup and cleanup: n/a — no setup.\n\nCases:\n\n| # | Type | Steps / API call + payload | Expected | Result | Evidence |\n|---|---|---|---|---|---|\n\nMatrix: n/a — no qa.matrix variant\n\nRounds (one per round, appended):\n\n| Round | Date | Cases run | Result | Bugs found | Fix commit | Retest |\n|---|---|---|---|---|---|---|\n"
+  }
+ },
+ "cases-goals": {
+  "points": [
+   50
+  ],
+  "data": {
+   "full": {
+    "head": "T1 Orders | sort",
+    "change": "sort orders",
+    "repos": "api · web",
+    "env": "local r3",
+    "services": "api · mysql",
+    "goals": [
+     {
+      "id": "G1 (C1)",
+      "goal": "newest first [S1]",
+      "how": "UI: Open Orders | click Date · A1",
+      "rule": "newest first",
+      "result": "PASS"
+     },
+     {
+      "id": "G2 (C2)",
+      "goal": "no error",
+      "how": "UI: open log",
+      "rule": "no error",
+      "result": ""
+     },
+     {
+      "id": "Q1",
+      "goal": "under 2 s",
+      "how": "timer",
+      "rule": "< 2 s",
+      "result": ""
+     }
+    ],
+    "plan": [
+     "unit: OrderSortTest"
+    ],
+    "data": "two orders\nwith dates",
+    "repro": "",
+    "rounds": [
+     {
+      "round": 1,
+      "bugs": "A2: 500",
+      "fix": "abc"
+     }
+    ]
+   },
+   "minimal": {
+    "head": "T1 t",
+    "change": "",
+    "repos": "",
+    "env": "none",
+    "services": "none",
+    "goals": [
+     {
+      "id": "G1 (C1)",
+      "goal": "see",
+      "how": "UI: click",
+      "rule": "see",
+      "result": ""
+     }
+    ],
+    "plan": [],
+    "data": "",
+    "repro": "",
+    "rounds": []
+   },
+   "strategy": {
+    "head": "T3 Login fix",
+    "change": "",
+    "repos": "",
+    "env": "none",
+    "services": "none",
+    "goals": [
+     {
+      "id": "G1 (C1)",
+      "goal": "home page",
+      "how": "UI: log in",
+      "rule": "home page",
+      "result": ""
+     }
+    ],
+    "plan": [],
+    "data": "",
+    "repro": "",
+    "strategy": {
+     "strategy": "regression",
+     "detail": 6.0,
+     "checks": [
+      {
+       "id": "R1",
+       "type": "repro",
+       "covers": [
+        "A1"
+       ],
+       "target": "/login",
+       "why": "the reported failure is fixed (its repro steps)"
+      },
+      {
+       "id": "N2",
+       "type": "neighbour",
+       "covers": [],
+       "target": "login screen",
+       "why": "a direct neighbour of the changed code"
+      }
+     ],
+     "coverage": {
+      "A1": [
+       "R1"
+      ]
+     },
+     "skipped": [
+      {
+       "what": "token api",
+       "why": "regression: beyond the neighbour cap"
+      }
+     ]
+    },
+    "rounds": []
+   }
+  },
+  "golden": {
+   "full@50:markdown": "# Testing goals: T1 Orders | sort\n\nChange: sort orders. Repos/MRs: api · web. Local env: local r3, services api · mysql.\n\n## Goals (what must be true)\n\nBefore merge (each human check; Q = a stated quality, measured):\n\n| # | Goal | How checked | Pass rule | Result |\n|---|---|---|---|---|\n| G1 (C1) | newest first [S1] | UI: Open Orders \\| click Date · A1 | newest first | PASS |\n| G2 (C2) | no error | UI: open log | no error |  |\n| Q1 | under 2 s | timer | < 2 s |  |\n\n## Test plan (automated)\n\n- unit: OrderSortTest\n\n## Data needed\n\ntwo orders\nwith dates\n\n## Reproduction (bugs)\n\nn/a — not a bug\n\n## Rounds\n\n| Round | What failed | Fix |\n|---|---|---|\n| 1 | A2: 500 | abc |\n",
+   "minimal@50:markdown": "# Testing goals: T1 t\n\nChange: . Repos/MRs: . Local env: none, services none.\n\n## Goals (what must be true)\n\nBefore merge (each human check; Q = a stated quality, measured):\n\n| # | Goal | How checked | Pass rule | Result |\n|---|---|---|---|---|\n| G1 (C1) | see | UI: click | see |  |\n\n## Test plan (automated)\n\nn/a — no automated test planned\n\n## Data needed\n\nn/a — no test data needed\n\n## Reproduction (bugs)\n\nn/a — not a bug\n\n## Rounds\n\n| Round | What failed | Fix |\n|---|---|---|\n",
+   "strategy@50:markdown": "# Testing goals: T3 Login fix\n\nChange: . Repos/MRs: . Local env: none, services none.\n\n## Goals (what must be true)\n\nBefore merge (each human check; Q = a stated quality, measured):\n\n| # | Goal | How checked | Pass rule | Result |\n|---|---|---|---|---|\n| G1 (C1) | home page | UI: log in | home page |  |\n\n## Test strategy: regression\n\n| Check | Type | Covers | Target | Why |\n|---|---|---|---|---|\n| R1 | repro | A1 | /login | the reported failure is fixed (its repro steps) |\n| N2 | neighbour |  | login screen | a direct neighbour of the changed code |\n\nNot tested by rule:\n- token api: regression: beyond the neighbour cap\n\n## Test plan (automated)\n\nn/a — no automated test planned\n\n## Data needed\n\nn/a — no test data needed\n\n## Reproduction (bugs)\n\nn/a — not a bug\n\n## Rounds\n\n| Round | What failed | Fix |\n|---|---|---|\n"
+  }
+ },
+ "cases-human": {
+  "points": [
+   50
+  ],
+  "data": {
+   "full": {
+    "title": "Orders | sort",
+    "info": [
+     {
+      "k": "Tasks",
+      "v": "T1, T2"
+     },
+     {
+      "k": "Environment",
+      "v": "stage"
+     },
+     {
+      "k": "Logins",
+      "v": "qa user"
+     },
+     {
+      "k": "Test data",
+      "v": "order 5"
+     }
+    ],
+    "changed": "Orders now sort by date.",
+    "switches": [
+     {
+      "setting": "sortFlag",
+      "where": "admin",
+      "value": "on"
+     }
+    ],
+    "uiOnly": true,
+    "cols": [
+     "#",
+     "UI steps",
+     "Expected on screen",
+     "Screenshot",
+     "Extra evidence",
+     "Result"
+    ],
+    "areas": [
+     {
+      "name": "Orders",
+      "rows": [
+       [
+        "C1",
+        "Open Orders | click Date",
+        "newest first [S1]",
+        "",
+        "",
+        ""
+       ]
+      ]
+     },
+     {
+      "name": "Checks",
+      "rows": [
+       [
+        "C2",
+        "**No UI trigger** (backend only): open log",
+        "no error",
+        "",
+        "",
+        ""
+       ]
+      ]
+     }
+    ],
+    "oos": [
+     {
+      "item": "export",
+      "why": "not touched"
+     }
+    ]
+   },
+   "minimal": {
+    "title": "t",
+    "info": [
+     {
+      "k": "Tasks",
+      "v": "T1"
+     },
+     {
+      "k": "Environment",
+      "v": ""
+     },
+     {
+      "k": "Logins",
+      "v": ""
+     },
+     {
+      "k": "Test data",
+      "v": ""
+     }
+    ],
+    "changed": "x",
+    "switches": [],
+    "uiOnly": true,
+    "cols": [
+     "#",
+     "UI steps",
+     "Expected on screen",
+     "Screenshot",
+     "Extra evidence",
+     "Result"
+    ],
+    "areas": [
+     {
+      "name": "Checks",
+      "rows": [
+       [
+        "C1",
+        "click",
+        "see",
+        "",
+        "",
+        ""
+       ]
+      ]
+     }
+    ],
+    "oos": []
+   }
+  },
+  "golden": {
+   "full@50:markdown": "# Testing: Orders | sort\n\n|  |  |\n|---|---|\n| Tasks | T1, T2 |\n| Environment | stage |\n| Logins | qa user |\n| Test data | order 5 |\n\n## What changed\n\nOrders now sort by date.\n\n## Before you start / Feature switches\n\nSet these first, restore them after:\n\n| Setting | Where | Value |\n|---|---|---|\n| sortFlag | admin | on |\n\n## Checks\n\nDo each check in the app as a user would; a screenshot of what you see, every check; network or log JSON from that action only as extra evidence. \"No UI trigger\": check the visible effect it names.\n\nOrders:\n\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n|---|---|---|---|---|---|\n| C1 | Open Orders \\| click Date | newest first [S1] |  |  |  |\n\nChecks:\n\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n|---|---|---|---|---|---|\n| C2 | **No UI trigger** (backend only): open log | no error |  |  |  |\n\n## Out of scope\n\n| Item | Why |\n|---|---|\n| export | not touched |\n\n## Result (testers)\n\nAll checks pass -> close the task. A check of this change fails or could not be tested -> failedTesting with the check ids and why. A defect outside this change -> one [Bug] task under the original ask.\n",
+   "minimal@50:markdown": "# Testing: t\n\n|  |  |\n|---|---|\n| Tasks | T1 |\n| Environment |  |\n| Logins |  |\n| Test data |  |\n\n## What changed\n\nx\n\n## Before you start / Feature switches\n\nn/a — no feature switch to set\n\n## Checks\n\nDo each check in the app as a user would; a screenshot of what you see, every check; network or log JSON from that action only as extra evidence. \"No UI trigger\": check the visible effect it names.\n\nChecks:\n\n| # | UI steps | Expected on screen | Screenshot | Extra evidence | Result |\n|---|---|---|---|---|---|\n| C1 | click | see |  |  |  |\n\n## Out of scope\n\nn/a — nothing left out\n\n## Result (testers)\n\nAll checks pass -> close the task. A check of this change fails or could not be tested -> failedTesting with the check ids and why. A defect outside this change -> one [Bug] task under the original ask.\n"
+  }
+ },
+ "commit": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "minimal": {
+    "tag": "",
+    "type": "fix",
+    "change": "stop crash",
+    "subject": "",
+    "body": [],
+    "trailers": []
+   },
+   "full": {
+    "tag": "",
+    "type": "feat",
+    "scope": "orders",
+    "change": "group | window",
+    "subject": "",
+    "body": [
+     {
+      "text": "adds a | b",
+      "technical": "Foo.bar()"
+     },
+     {
+      "text": "line\nbreak \\ x"
+     },
+     {
+      "spec": "S1, S2"
+     }
+    ],
+    "trailers": [
+     "Co-Authored-By: A <a@b>"
+    ]
+   },
+   "spec-only": {
+    "tag": "",
+    "type": "chore",
+    "change": "x",
+    "subject": "",
+    "body": [
+     {
+      "spec": "S3, S4"
+     }
+    ],
+    "trailers": []
+   }
+  },
+  "golden": {
+   "minimal@10:markdown": "fix: stop crash\n",
+   "minimal@50:markdown": "fix: stop crash\n",
+   "minimal@90:markdown": "fix: stop crash\n",
+   "full@10:markdown": "feat(orders): group | window\n\n- adds a | b (`Foo.bar()`)\n- line\nbreak \\ x\n- Spec: S1, S2\n\nCo-Authored-By: A <a@b>\n",
+   "full@50:markdown": "feat(orders): group | window\n\n- adds a | b (`Foo.bar()`)\n- line\nbreak \\ x\n- Spec: S1, S2\n\nCo-Authored-By: A <a@b>\n",
+   "full@90:markdown": "feat(orders): group | window\n\n- adds a | b (`Foo.bar()`)\n- line\nbreak \\ x\n- Spec: S1, S2\n\nCo-Authored-By: A <a@b>\n",
+   "spec-only@10:markdown": "chore: x\n\n- Spec: S3, S4\n",
+   "spec-only@50:markdown": "chore: x\n\n- Spec: S3, S4\n",
+   "spec-only@90:markdown": "chore: x\n\n- Spec: S3, S4\n"
+  }
+ },
+ "contracts": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "none": {
+    "name": "w1",
+    "contracts": []
+   },
+   "two": {
+    "name": "w2",
+    "contracts": [
+     [
+      "GET /orders | x",
+      "endpoint",
+      "api-sort",
+      "web-sort",
+      "api first",
+      "yes"
+     ],
+     [
+      "dto.a",
+      "",
+      "",
+      "",
+      "",
+      "no"
+     ]
+    ]
+   }
+  },
+  "golden": {
+   "none@10:markdown": "# Contracts: w1\nn/a — nothing crosses areas\n## Rule changes during the wave (newest last)\nn/a — none yet (appended during the wave)\n",
+   "none@50:markdown": "# Contracts: w1\nn/a — nothing crosses areas\n## Rule changes during the wave (newest last)\nn/a — none yet (appended during the wave)\n",
+   "none@90:markdown": "# Contracts: w1\nn/a — nothing crosses areas\n## Rule changes during the wave (newest last)\nn/a — none yet (appended during the wave)\n",
+   "two@10:markdown": "# Contracts: w2\n| Field / endpoint | Type | Producer | Consumers | Merge / deploy order | Backward-compatible |\n|---|---|---|---|---|---|\n| GET /orders \\| x | endpoint | api-sort | web-sort | api first | yes |\n| dto.a |  |  |  |  | no |\n## Rule changes during the wave (newest last)\nn/a — none yet (appended during the wave)\n",
+   "two@50:markdown": "# Contracts: w2\n| Field / endpoint | Type | Producer | Consumers | Merge / deploy order | Backward-compatible |\n|---|---|---|---|---|---|\n| GET /orders \\| x | endpoint | api-sort | web-sort | api first | yes |\n| dto.a |  |  |  |  | no |\n## Rule changes during the wave (newest last)\nn/a — none yet (appended during the wave)\n",
+   "two@90:markdown": "# Contracts: w2\n| Field / endpoint | Type | Producer | Consumers | Merge / deploy order | Backward-compatible |\n|---|---|---|---|---|---|\n| GET /orders \\| x | endpoint | api-sort | web-sort | api first | yes |\n| dto.a |  |  |  |  | no |\n## Rule changes during the wave (newest last)\nn/a — none yet (appended during the wave)\n"
+  }
+ },
+ "decision-item": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "superseded": {
+    "question": "Where?",
+    "day": "11-10",
+    "id": "0001",
+    "newer": "0002",
+    "answer": "A",
+    "by": "owner",
+    "state": "superseded"
+   },
+   "answered": {
+    "question": "Cache | or not?",
+    "day": "11-11",
+    "id": "0002",
+    "newer": "",
+    "answer": "B, supersedes dec-0001",
+    "by": "lead",
+    "state": "answered"
+   },
+   "open": {
+    "question": "Close it?",
+    "day": "11-12",
+    "id": "close-parent",
+    "newer": "",
+    "answer": "",
+    "by": "owner",
+    "state": "open"
+   },
+   "plan": {
+    "link": "https://d/plan",
+    "state": "plan"
+   }
+  },
+  "golden": {
+   "superseded@10:markdown": "0001 · Where? → superseded by 0002",
+   "superseded@50:markdown": "0001 · Where? → superseded by 0002",
+   "superseded@90:markdown": "0001 · Where? → superseded by 0002",
+   "answered@10:markdown": "0002 · Cache | or not? → B, supersedes dec-0001 · lead 11-11",
+   "answered@50:markdown": "0002 · Cache | or not? → B, supersedes dec-0001 · lead 11-11",
+   "answered@90:markdown": "0002 · Cache | or not? → B, supersedes dec-0001 · lead 11-11",
+   "open@10:markdown": "close-parent · Close it? → open · asked 11-12",
+   "open@50:markdown": "close-parent · Close it? → open · asked 11-12",
+   "open@90:markdown": "close-parent · Close it? → open · asked 11-12",
+   "plan@10:markdown": "plan · https://d/plan",
+   "plan@50:markdown": "plan · https://d/plan",
+   "plan@90:markdown": "plan · https://d/plan"
+  }
+ },
+ "decision-list": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "log-full": {
+    "decisions": [
+     {
+      "question": "Split or keep?",
+      "id": "dec-a",
+      "options": [
+       {
+        "recommended": true,
+        "key": "B",
+        "label": "keep"
+       },
+       {
+        "recommended": false,
+        "key": "A",
+        "label": "split"
+       }
+      ],
+      "answer": "",
+      "agent": "devy-1",
+      "rationale": "",
+      "item": "I1",
+      "task": "T9",
+      "recommend": "B",
+      "n": 1,
+      "run": "buildy-x",
+      "state": "PENDING"
+     },
+     {
+      "question": "Approve?",
+      "id": "dec-b",
+      "options": [
+       {
+        "recommended": true,
+        "key": "A",
+        "label": "yes"
+       },
+       {
+        "recommended": false,
+        "key": "B",
+        "label": "no"
+       }
+      ],
+      "answer": "A",
+      "agent": "coordinator",
+      "rationale": "owner said so",
+      "item": "rules",
+      "task": "",
+      "recommend": "A",
+      "n": 2,
+      "run": "tidy",
+      "state": "ANSWERED"
+     },
+     {
+      "question": "Fix the env?",
+      "id": "dec-c",
+      "options": [],
+      "answer": "",
+      "agent": "a",
+      "rationale": "",
+      "item": "x",
+      "task": "",
+      "recommend": "",
+      "n": 3,
+      "run": "r",
+      "state": "PENDING"
+     }
+    ],
+    "style": "log"
+   },
+   "fyi-full": {
+    "decisions": [
+     {
+      "question": "Split or keep?",
+      "id": "dec-a",
+      "options": [
+       {
+        "recommended": true,
+        "key": "B",
+        "label": "keep"
+       },
+       {
+        "recommended": false,
+        "key": "A",
+        "label": "split"
+       }
+      ],
+      "answer": "",
+      "agent": "devy-1",
+      "rationale": "",
+      "item": "I1",
+      "task": "T9",
+      "recommend": "B",
+      "n": 1,
+      "run": "buildy-x",
+      "state": "PENDING"
+     },
+     {
+      "question": "Approve?",
+      "id": "dec-b",
+      "options": [
+       {
+        "recommended": true,
+        "key": "A",
+        "label": "yes"
+       },
+       {
+        "recommended": false,
+        "key": "B",
+        "label": "no"
+       }
+      ],
+      "answer": "A",
+      "agent": "coordinator",
+      "rationale": "owner said so",
+      "item": "rules",
+      "task": "",
+      "recommend": "A",
+      "n": 2,
+      "run": "tidy",
+      "state": "ANSWERED"
+     },
+     {
+      "question": "Fix the env?",
+      "id": "dec-c",
+      "options": [],
+      "answer": "",
+      "agent": "a",
+      "rationale": "",
+      "item": "x",
+      "task": "",
+      "recommend": "",
+      "n": 3,
+      "run": "r",
+      "state": "PENDING"
+     }
+    ],
+    "style": "fyi"
+   },
+   "log-none": {
+    "decisions": [],
+    "style": "log"
+   },
+   "fyi-none": {
+    "decisions": [],
+    "style": "fyi"
+   }
+  },
+  "golden": {
+   "log-full@10:markdown": "PENDING dec-a buildy-x/devy-1 item I1 [Task: T9]: Split or keep? | options: B: keep ; A: split | recommended: B\nANSWERED dec-b tidy/coordinator item rules: Approve? | options: A: yes ; B: no | recommended: A | answer: A | rationale: owner said so\nPENDING dec-c r/a item x: Fix the env? | options: ",
+   "log-full@50:markdown": "PENDING dec-a buildy-x/devy-1 item I1 [Task: T9]: Split or keep? | options: B: keep ; A: split | recommended: B\nANSWERED dec-b tidy/coordinator item rules: Approve? | options: A: yes ; B: no | recommended: A | answer: A | rationale: owner said so\nPENDING dec-c r/a item x: Fix the env? | options: ",
+   "log-full@90:markdown": "PENDING dec-a buildy-x/devy-1 item I1 [Task: T9]: Split or keep? | options: B: keep ; A: split | recommended: B\nANSWERED dec-b tidy/coordinator item rules: Approve? | options: A: yes ; B: no | recommended: A | answer: A | rationale: owner said so\nPENDING dec-c r/a item x: Fix the env? | options: ",
+   "fyi-full@10:markdown": "1. Split or keep? (`dec-a`): B keep (recommended) · A split\n2. Approve? (`dec-b`): A yes (recommended) · B no\n3. Fix the env? (`dec-c`): ",
+   "fyi-full@50:markdown": "1. Split or keep? (`dec-a`): B keep (recommended) · A split\n2. Approve? (`dec-b`): A yes (recommended) · B no\n3. Fix the env? (`dec-c`): ",
+   "fyi-full@90:markdown": "1. Split or keep? (`dec-a`): B keep (recommended) · A split\n2. Approve? (`dec-b`): A yes (recommended) · B no\n3. Fix the env? (`dec-c`): ",
+   "log-none@10:markdown": "no decisions",
+   "log-none@50:markdown": "no decisions",
+   "log-none@90:markdown": "no decisions",
+   "fyi-none@10:markdown": "",
+   "fyi-none@50:markdown": "",
+   "fyi-none@90:markdown": ""
+  }
+ },
+ "decision-request": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "minimal": {
+    "fyi": false,
+    "agent": "devy-1",
+    "options": [
+     {
+      "tradeoff": "cheap",
+      "label": "one",
+      "key": "A"
+     },
+     {
+      "tradeoff": "—",
+      "label": "two",
+      "key": "B"
+     }
+    ],
+    "task": "",
+    "recommend": "",
+    "id": "dec-a",
+    "item": "A1",
+    "mrs": [],
+    "question": "Which?"
+   },
+   "full": {
+    "fyi": true,
+    "agent": "devy-2",
+    "options": [
+     {
+      "tradeoff": "back\\slash",
+      "label": "New line",
+      "key": "B (recommended)"
+     },
+     {
+      "tradeoff": "—",
+      "label": "Keep \\| as is",
+      "key": "A"
+     }
+    ],
+    "task": "T9",
+    "recommend": "B, safer",
+    "id": "dec-b",
+    "item": "B2",
+    "mrs": [
+     "api!4",
+     "web!9"
+    ],
+    "question": "Today: x | y\nnext"
+   },
+   "blocking": {
+    "fyi": false,
+    "agent": "a",
+    "options": [],
+    "task": "",
+    "recommend": "A",
+    "id": "dec-c",
+    "item": "i",
+    "mrs": [],
+    "question": "q"
+   }
+  },
+  "golden": {
+   "minimal@10:markdown": "## DECISION NEEDED dec-a (devy-1, item A1)\n**Question:** Which?\n**Blocking:** yes: item A1 waits\n\n| Option | Choice | Trade-off |\n|---|---|---|\n| A | one | cheap |\n| B | two | — |\n\n**Recommended:** none\n**Answer:** pending (the coordinator appends it below)",
+   "minimal@50:markdown": "## DECISION NEEDED dec-a (devy-1, item A1)\n**Question:** Which?\n**Blocking:** yes: item A1 waits\n\n| Option | Choice | Trade-off |\n|---|---|---|\n| A | one | cheap |\n| B | two | — |\n\n**Recommended:** none\n**Answer:** pending (the coordinator appends it below)",
+   "minimal@90:markdown": "## DECISION NEEDED dec-a (devy-1, item A1)\n**Question:** Which?\n**Blocking:** yes: item A1 waits\n\n| Option | Choice | Trade-off |\n|---|---|---|\n| A | one | cheap |\n| B | two | — |\n\n**Recommended:** none\n**Answer:** pending (the coordinator appends it below)",
+   "full@10:markdown": "## DECISION NEEDED dec-b (devy-2, item B2) [Task: T9] [MRs: api!4, web!9]\n**Question:** Today: x | y\nnext\n**Blocking:** no (FYI): the item goes on\n\n| Option | Choice | Trade-off |\n|---|---|---|\n| B (recommended) | New line | back\\slash |\n| A | Keep \\| as is | — |\n\n**Recommended:** B, safer\n**Answer:** pending (the coordinator appends it below)",
+   "full@50:markdown": "## DECISION NEEDED dec-b (devy-2, item B2) [Task: T9] [MRs: api!4, web!9]\n**Question:** Today: x | y\nnext\n**Blocking:** no (FYI): the item goes on\n\n| Option | Choice | Trade-off |\n|---|---|---|\n| B (recommended) | New line | back\\slash |\n| A | Keep \\| as is | — |\n\n**Recommended:** B, safer\n**Answer:** pending (the coordinator appends it below)",
+   "full@90:markdown": "## DECISION NEEDED dec-b (devy-2, item B2) [Task: T9] [MRs: api!4, web!9]\n**Question:** Today: x | y\nnext\n**Blocking:** no (FYI): the item goes on\n\n| Option | Choice | Trade-off |\n|---|---|---|\n| B (recommended) | New line | back\\slash |\n| A | Keep \\| as is | — |\n\n**Recommended:** B, safer\n**Answer:** pending (the coordinator appends it below)",
+   "blocking@10:markdown": "## DECISION NEEDED dec-c (a, item i)\n**Question:** q\n**Blocking:** yes: item i waits\n\n| Option | Choice | Trade-off |\n|---|---|---|\n\n**Recommended:** A\n**Answer:** pending (the coordinator appends it below)",
+   "blocking@50:markdown": "## DECISION NEEDED dec-c (a, item i)\n**Question:** q\n**Blocking:** yes: item i waits\n\n| Option | Choice | Trade-off |\n|---|---|---|\n\n**Recommended:** A\n**Answer:** pending (the coordinator appends it below)",
+   "blocking@90:markdown": "## DECISION NEEDED dec-c (a, item i)\n**Question:** q\n**Blocking:** yes: item i waits\n\n| Option | Choice | Trade-off |\n|---|---|---|\n\n**Recommended:** A\n**Answer:** pending (the coordinator appends it below)"
+  }
+ },
+ "delivery": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "own": {
+    "next": "merge: 1 task(s) not merged",
+    "merged": 0,
+    "closed": 0,
+    "unit": "Task",
+    "note": "",
+    "total": 1,
+    "inTest": 0,
+    "groups": [
+     {
+      "rows": [
+       {
+        "items": "—",
+        "status": "open",
+        "name": "[Fix](https://t/T1)",
+        "sev": "—",
+        "mrs": "[!5](https://g/5) open",
+        "ids": "—"
+       }
+      ],
+      "label": "api"
+     }
+    ],
+    "envs": []
+   },
+   "full": {
+    "next": "merge: 1 subtask(s) not merged",
+    "merged": 2,
+    "closed": 1,
+    "unit": "Subtask",
+    "note": "parent closed",
+    "total": 3,
+    "inTest": 1,
+    "groups": [
+     {
+      "rows": [
+       {
+        "items": "1/1",
+        "status": "closed",
+        "name": "[Done one](https://t/S3)",
+        "sev": "1 weird",
+        "mrs": "[!9](https://g/9) merged · stage, prod",
+        "ids": "B-1"
+       },
+       {
+        "items": "1/2",
+        "status": "in test",
+        "name": "[HS · Store / x](https://t/S1)",
+        "sev": "1C/1H",
+        "mrs": "[!7](https://g/7) merged · stage<br>!8 web merged",
+        "ids": "A-1, A-2"
+       }
+      ],
+      "label": "api"
+     },
+     {
+      "rows": [
+       {
+        "items": "—",
+        "status": "open",
+        "name": "[Chat](https://t/S2)",
+        "sev": "—",
+        "mrs": "—",
+        "ids": "—"
+       }
+      ],
+      "label": "web"
+     }
+    ],
+    "envs": [
+     "prod (1)",
+     "stage (2)"
+    ]
+   },
+   "none": {
+    "next": "1 merged, not deployed",
+    "merged": 1,
+    "closed": 0,
+    "unit": "Subtask",
+    "note": "",
+    "total": 1,
+    "inTest": 0,
+    "groups": [
+     {
+      "rows": [
+       {
+        "items": "—",
+        "status": "open",
+        "name": "[Only](https://t/S1)",
+        "sev": "—",
+        "mrs": "—",
+        "ids": "—"
+       }
+      ],
+      "label": "api"
+     }
+    ],
+    "envs": []
+   }
+  },
+  "golden": {
+   "own@10:markdown": "**Delivery status**: 0 of 1 merged · deployed: none · 0 in test · 0 closed · next: merge: 1 task(s) not merged\n\n**api**\n\n| Task | Status | MRs | Items | Severity | Item ids |\n|---|---|---|---|---|---|\n| [Fix](https://t/T1) | open | [!5](https://g/5) open | — | — | — |",
+   "own@50:markdown": "**Delivery status**: 0 of 1 merged · deployed: none · 0 in test · 0 closed · next: merge: 1 task(s) not merged\n\n**api**\n\n| Task | Status | MRs | Items | Severity | Item ids |\n|---|---|---|---|---|---|\n| [Fix](https://t/T1) | open | [!5](https://g/5) open | — | — | — |",
+   "own@90:markdown": "**Delivery status**: 0 of 1 merged · deployed: none · 0 in test · 0 closed · next: merge: 1 task(s) not merged\n\n**api**\n\n| Task | Status | MRs | Items | Severity | Item ids |\n|---|---|---|---|---|---|\n| [Fix](https://t/T1) | open | [!5](https://g/5) open | — | — | — |",
+   "full@10:markdown": "**Delivery status**: 2 of 3 merged · deployed: prod (1), stage (2) · 1 in test · 1 closed · next: merge: 1 subtask(s) not merged · parent closed\n\n**api**\n\n| Subtask | Status | MRs | Items | Severity | Item ids |\n|---|---|---|---|---|---|\n| [Done one](https://t/S3) | closed | [!9](https://g/9) merged · stage, prod | 1/1 | 1 weird | B-1 |\n| [HS · Store / x](https://t/S1) | in test | [!7](https://g/7) merged · stage<br>!8 web merged | 1/2 | 1C/1H | A-1, A-2 |\n\n**web**\n\n| Subtask | Status | MRs | Items | Severity | Item ids |\n|---|---|---|---|---|---|\n| [Chat](https://t/S2) | open | — | — | — | — |",
+   "full@50:markdown": "**Delivery status**: 2 of 3 merged · deployed: prod (1), stage (2) · 1 in test · 1 closed · next: merge: 1 subtask(s) not merged · parent closed\n\n**api**\n\n| Subtask | Status | MRs | Items | Severity | Item ids |\n|---|---|---|---|---|---|\n| [Done one](https://t/S3) | closed | [!9](https://g/9) merged · stage, prod | 1/1 | 1 weird | B-1 |\n| [HS · Store / x](https://t/S1) | in test | [!7](https://g/7) merged · stage<br>!8 web merged | 1/2 | 1C/1H | A-1, A-2 |\n\n**web**\n\n| Subtask | Status | MRs | Items | Severity | Item ids |\n|---|---|---|---|---|---|\n| [Chat](https://t/S2) | open | — | — | — | — |",
+   "full@90:markdown": "**Delivery status**: 2 of 3 merged · deployed: prod (1), stage (2) · 1 in test · 1 closed · next: merge: 1 subtask(s) not merged · parent closed\n\n**api**\n\n| Subtask | Status | MRs | Items | Severity | Item ids |\n|---|---|---|---|---|---|\n| [Done one](https://t/S3) | closed | [!9](https://g/9) merged · stage, prod | 1/1 | 1 weird | B-1 |\n| [HS · Store / x](https://t/S1) | in test | [!7](https://g/7) merged · stage<br>!8 web merged | 1/2 | 1C/1H | A-1, A-2 |\n\n**web**\n\n| Subtask | Status | MRs | Items | Severity | Item ids |\n|---|---|---|---|---|---|\n| [Chat](https://t/S2) | open | — | — | — | — |",
+   "none@10:markdown": "**Delivery status**: 1 of 1 merged · deployed: none · 0 in test · 0 closed · next: 1 merged, not deployed\n\n**api**\n\n| Subtask | Status | MRs | Items | Severity | Item ids |\n|---|---|---|---|---|---|\n| [Only](https://t/S1) | open | — | — | — | — |",
+   "none@50:markdown": "**Delivery status**: 1 of 1 merged · deployed: none · 0 in test · 0 closed · next: 1 merged, not deployed\n\n**api**\n\n| Subtask | Status | MRs | Items | Severity | Item ids |\n|---|---|---|---|---|---|\n| [Only](https://t/S1) | open | — | — | — | — |",
+   "none@90:markdown": "**Delivery status**: 1 of 1 merged · deployed: none · 0 in test · 0 closed · next: 1 merged, not deployed\n\n**api**\n\n| Subtask | Status | MRs | Items | Severity | Item ids |\n|---|---|---|---|---|---|\n| [Only](https://t/S1) | open | — | — | — | — |"
+  }
+ },
+ "deploy-plan": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "none": {
+    "plan": [],
+    "hostErr": ""
+   },
+   "mixed": {
+    "plan": [
+     {
+      "target": "stage",
+      "status": "READY",
+      "mrs": [
+       {
+        "detail": "not on stage",
+        "files": "7",
+        "globs": [
+         "src/**",
+         "tests/**"
+        ],
+        "test": "2",
+        "mr": "api!4",
+        "outOfArea": [
+         "x/y.ps1",
+         "z.md"
+        ],
+        "nSource": "2",
+        "state": "NOT-DEPLOYED",
+        "ms": "merged 2026-11-30T10:00:00+01:00",
+        "task": "T1",
+        "why": "task T1 merged"
+       },
+       {
+        "detail": "not on stage",
+        "files": "",
+        "globs": [
+         ""
+        ],
+        "test": "",
+        "mr": "web!9",
+        "outOfArea": [],
+        "nSource": "1",
+        "state": "NOT-DEPLOYED",
+        "ms": "",
+        "task": "",
+        "why": ""
+       }
+      ],
+      "lastSource": "CI",
+      "windowHours": "4",
+      "why": "",
+      "lastAt": "2026-11-30 09:15",
+      "nextAt": ""
+     },
+     {
+      "target": "qa",
+      "status": "WAIT",
+      "mrs": [
+       {
+        "detail": "not on stage",
+        "files": "",
+        "globs": [
+         ""
+        ],
+        "test": "",
+        "mr": "api!5",
+        "outOfArea": [],
+        "nSource": "1",
+        "state": "NOT-DEPLOYED",
+        "ms": "yesterday",
+        "task": "",
+        "why": "task T1 merged"
+       }
+      ],
+      "lastSource": "CI",
+      "windowHours": "2.5",
+      "why": "",
+      "lastAt": "2026-11-30 09:15",
+      "nextAt": "2026-12-01 13:15"
+     },
+     {
+      "target": "uat",
+      "status": "ASK",
+      "mrs": [],
+      "lastSource": "CI",
+      "windowHours": "4",
+      "why": "",
+      "lastAt": "",
+      "nextAt": ""
+     },
+     {
+      "target": "dev",
+      "status": "UNKNOWN",
+      "mrs": [],
+      "lastSource": "CI",
+      "windowHours": "4",
+      "why": "api!6: timed out; web!1: 500",
+      "lastAt": "2026-11-30 09:15",
+      "nextAt": ""
+     },
+     {
+      "target": "perf",
+      "status": "DEPLOYING",
+      "mrs": [],
+      "lastSource": "CI",
+      "windowHours": "4",
+      "why": "",
+      "lastAt": "2026-11-30 09:15",
+      "nextAt": ""
+     },
+     {
+      "target": "demo",
+      "status": "NOTHING",
+      "mrs": [],
+      "lastSource": "CI",
+      "windowHours": "4",
+      "why": "",
+      "lastAt": "",
+      "nextAt": ""
+     }
+    ],
+    "hostErr": "glab: 401 | auth"
+   }
+  },
+  "golden": {
+   "none@10:markdown": "no test deploy targets in kit.local.json repos[].deploys",
+   "none@50:markdown": "no test deploy targets in kit.local.json repos[].deploys",
+   "none@90:markdown": "no test deploy targets in kit.local.json repos[].deploys",
+   "mixed@10:markdown": "DEPLOY stage: READY: waits for a person's 'deploy stage' (deploy.trigger owner: nobody asks) | last 2026-11-30 09:15 (CI)\n  - api!4 task T1 merged 2026-11-30T10:00:00+01:00, NOT-DEPLOYED: not on stage [task T1 merged] · 7 file(s): 2 source, 2 test\n    OUT-OF-AREA: api!4 changes 2 file(s) outside its area (src/**, tests/**): x/y.ps1, z.md\n  - web!9 NOT-DEPLOYED: not on stage []\nDEPLOY qa: WAIT until 2026-12-01 13:15 (one deploy per 2.5 h) | last 2026-11-30 09:15 (CI)\n  - api!5 yesterday, NOT-DEPLOYED: not on stage [task T1 merged]\nDEPLOY uat: ASK: ask the owner ONCE with this batch | last unknown\nDEPLOY dev: UNKNOWN: the deploy check failed: api!6: timed out; web!1: 500 (plan again) | last 2026-11-30 09:15 (CI)\nDEPLOY perf: DEPLOYING: a deploy pipeline runs now (wait, then plan again) | last 2026-11-30 09:15 (CI)\nDEPLOY demo: NOTHING | last unknown\nlast deploy unknown: glab: 401 | auth",
+   "mixed@50:markdown": "DEPLOY stage: READY: waits for a person's 'deploy stage' (deploy.trigger owner: nobody asks) | last 2026-11-30 09:15 (CI)\n  - api!4 task T1 merged 2026-11-30T10:00:00+01:00, NOT-DEPLOYED: not on stage [task T1 merged] · 7 file(s): 2 source, 2 test\n    OUT-OF-AREA: api!4 changes 2 file(s) outside its area (src/**, tests/**): x/y.ps1, z.md\n  - web!9 NOT-DEPLOYED: not on stage []\nDEPLOY qa: WAIT until 2026-12-01 13:15 (one deploy per 2.5 h) | last 2026-11-30 09:15 (CI)\n  - api!5 yesterday, NOT-DEPLOYED: not on stage [task T1 merged]\nDEPLOY uat: ASK: ask the owner ONCE with this batch | last unknown\nDEPLOY dev: UNKNOWN: the deploy check failed: api!6: timed out; web!1: 500 (plan again) | last 2026-11-30 09:15 (CI)\nDEPLOY perf: DEPLOYING: a deploy pipeline runs now (wait, then plan again) | last 2026-11-30 09:15 (CI)\nDEPLOY demo: NOTHING | last unknown\nlast deploy unknown: glab: 401 | auth",
+   "mixed@90:markdown": "DEPLOY stage: READY: waits for a person's 'deploy stage' (deploy.trigger owner: nobody asks) | last 2026-11-30 09:15 (CI)\n  - api!4 task T1 merged 2026-11-30T10:00:00+01:00, NOT-DEPLOYED: not on stage [task T1 merged] · 7 file(s): 2 source, 2 test\n    OUT-OF-AREA: api!4 changes 2 file(s) outside its area (src/**, tests/**): x/y.ps1, z.md\n  - web!9 NOT-DEPLOYED: not on stage []\nDEPLOY qa: WAIT until 2026-12-01 13:15 (one deploy per 2.5 h) | last 2026-11-30 09:15 (CI)\n  - api!5 yesterday, NOT-DEPLOYED: not on stage [task T1 merged]\nDEPLOY uat: ASK: ask the owner ONCE with this batch | last unknown\nDEPLOY dev: UNKNOWN: the deploy check failed: api!6: timed out; web!1: 500 (plan again) | last 2026-11-30 09:15 (CI)\nDEPLOY perf: DEPLOYING: a deploy pipeline runs now (wait, then plan again) | last 2026-11-30 09:15 (CI)\nDEPLOY demo: NOTHING | last unknown\nlast deploy unknown: glab: 401 | auth"
+  }
+ },
+ "final-report": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "devy": {
+    "head": "**devy** X1",
+    "rows": [
+     {
+      "key": "mrs",
+      "value": "url https://g/5 state MERGED"
+     },
+     {
+      "key": "done",
+      "value": "A1 · A2"
+     },
+     {
+      "key": "extra",
+      "value": "a 1"
+     }
+    ]
+   },
+   "any": {
+    "head": "**agent**",
+    "rows": [
+     {
+      "key": "result",
+      "value": "ok | done"
+     },
+     {
+      "key": "next",
+      "value": "none"
+     }
+    ]
+   },
+   "kitty": {
+    "head": "**kitty**",
+    "rows": [
+     {
+      "key": "branch",
+      "value": "kit/x"
+     },
+     {
+      "key": "commits",
+      "value": "abc"
+     },
+     {
+      "key": "report",
+      "value": "r.md"
+     }
+    ]
+   }
+  },
+  "golden": {
+   "devy@10:markdown": "**devy** X1\n**mrs:** url https://g/5 state MERGED\n**done:** A1 · A2\n**extra:** a 1\n",
+   "devy@50:markdown": "**devy** X1\n**mrs:** url https://g/5 state MERGED\n**done:** A1 · A2\n**extra:** a 1\n",
+   "devy@90:markdown": "**devy** X1\n**mrs:** url https://g/5 state MERGED\n**done:** A1 · A2\n**extra:** a 1\n",
+   "any@10:markdown": "**agent**\n**result:** ok | done\n**next:** none\n",
+   "any@50:markdown": "**agent**\n**result:** ok | done\n**next:** none\n",
+   "any@90:markdown": "**agent**\n**result:** ok | done\n**next:** none\n",
+   "kitty@10:markdown": "**kitty**\n**branch:** kit/x\n**commits:** abc\n**report:** r.md\n",
+   "kitty@50:markdown": "**kitty**\n**branch:** kit/x\n**commits:** abc\n**report:** r.md\n",
+   "kitty@90:markdown": "**kitty**\n**branch:** kit/x\n**commits:** abc\n**report:** r.md\n"
+  }
+ },
+ "howto-comment": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "two": {
+    "steps": [
+     "Open the cart",
+     "Pay with a | pipe"
+    ]
+   },
+   "one": {
+    "steps": [
+     "Run the report"
+    ]
+   }
+  },
+  "golden": {
+   "two@10:markdown": "How to test (from the dev agent's report; run after the next deploy of the MRs in the Items checklist):\n- Open the cart\n- Pay with a | pipe",
+   "two@50:markdown": "How to test (from the dev agent's report; run after the next deploy of the MRs in the Items checklist):\n- Open the cart\n- Pay with a | pipe",
+   "two@90:markdown": "How to test (from the dev agent's report; run after the next deploy of the MRs in the Items checklist):\n- Open the cart\n- Pay with a | pipe",
+   "one@10:markdown": "How to test (from the dev agent's report; run after the next deploy of the MRs in the Items checklist):\n- Run the report",
+   "one@50:markdown": "How to test (from the dev agent's report; run after the next deploy of the MRs in the Items checklist):\n- Run the report",
+   "one@90:markdown": "How to test (from the dev agent's report; run after the next deploy of the MRs in the Items checklist):\n- Run the report"
+  }
+ },
+ "kit-report": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "minimal": {
+    "title": "Kit audit 2026-12-01",
+    "result": "0 findings."
+   },
+   "full": {
+    "title": "Kit audit | weekly",
+    "result": "3 fixed, 1 proposed, 0 ask.",
+    "sections": [
+     {
+      "head": "Fixed",
+      "items": [
+       "lib.ps1:12 a `|` cell",
+       "two"
+      ]
+     },
+     {
+      "head": "Proposed",
+      "body": "One edit:\nsee below."
+     },
+     {
+      "head": "Next",
+      "body": "n/a — nothing open"
+     }
+    ]
+   }
+  },
+  "golden": {
+   "minimal@10:markdown": "# Kit audit 2026-12-01\n\n**Result:** 0 findings.\n",
+   "minimal@50:markdown": "# Kit audit 2026-12-01\n\n**Result:** 0 findings.\n",
+   "minimal@90:markdown": "# Kit audit 2026-12-01\n\n**Result:** 0 findings.\n",
+   "full@10:markdown": "# Kit audit | weekly\n\n**Result:** 3 fixed, 1 proposed, 0 ask.\n\n## Fixed\n\n- lib.ps1:12 a `|` cell\n- two\n\n## Proposed\n\nOne edit:\nsee below.\n\n## Next\n\nn/a — nothing open\n",
+   "full@50:markdown": "# Kit audit | weekly\n\n**Result:** 3 fixed, 1 proposed, 0 ask.\n\n## Fixed\n\n- lib.ps1:12 a `|` cell\n- two\n\n## Proposed\n\nOne edit:\nsee below.\n\n## Next\n\nn/a — nothing open\n",
+   "full@90:markdown": "# Kit audit | weekly\n\n**Result:** 3 fixed, 1 proposed, 0 ask.\n\n## Fixed\n\n- lib.ps1:12 a `|` cell\n- two\n\n## Proposed\n\nOne edit:\nsee below.\n\n## Next\n\nn/a — nothing open\n"
+  }
+ },
+ "lead-notes": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "allowBareHeadings": true,
+  "data": {
+   "empty": {
+    "out": 0,
+    "offList": "0",
+    "name": "testy-1",
+    "lists": "1",
+    "items": [],
+    "left": [],
+    "target": "stage",
+    "of": 2,
+    "in": 0,
+    "statuses": "in test"
+   },
+   "full": {
+    "out": 1,
+    "offList": "1",
+    "name": "testy-2",
+    "lists": "2",
+    "items": [
+     {
+      "item": "T1 Orders \\| sort x",
+      "state": "envy.py status -Env r3: every MR commit running?"
+     },
+     {
+      "item": "T2 B",
+      "state": "to check"
+     }
+    ],
+    "left": [
+     {
+      "reason": "not deployed \\| yet",
+      "task": "T9 Gone"
+     }
+    ],
+    "target": "stage",
+    "of": 3,
+    "in": 2,
+    "statuses": "in test / for test"
+   }
+  },
+  "golden": {
+   "empty@10:markdown": "# Lead notes: testy-1\n**Result:** 0 in, 0 left out of 2 in test task(s) on stage (lists 1, tracked off-list 0)\n\n## Prerequisites\n\n| Item | Flags / accounts / data ids | State |\n|---|---|---|\n\n## Left out\n\n| Task | Reason |\n|---|---|\n\n## Answers (newest last)\n\n",
+   "empty@50:markdown": "# Lead notes: testy-1\n**Result:** 0 in, 0 left out of 2 in test task(s) on stage (lists 1, tracked off-list 0)\n\n## Prerequisites\n\n| Item | Flags / accounts / data ids | State |\n|---|---|---|\n\n## Left out\n\n| Task | Reason |\n|---|---|\n\n## Answers (newest last)\n\n",
+   "empty@90:markdown": "# Lead notes: testy-1\n**Result:** 0 in, 0 left out of 2 in test task(s) on stage (lists 1, tracked off-list 0)\n\n## Prerequisites\n\n| Item | Flags / accounts / data ids | State |\n|---|---|---|\n\n## Left out\n\n| Task | Reason |\n|---|---|\n\n## Answers (newest last)\n\n",
+   "full@10:markdown": "# Lead notes: testy-2\n**Result:** 2 in, 1 left out of 3 in test / for test task(s) on stage (lists 2, tracked off-list 1)\n\n## Prerequisites\n\n| Item | Flags / accounts / data ids | State |\n|---|---|---|\n| T1 Orders \\| sort x | from the guide | envy.py status -Env r3: every MR commit running? |\n| T2 B | from the guide | to check |\n\n## Left out\n\n| Task | Reason |\n|---|---|\n| T9 Gone | not deployed \\| yet |\n\n## Answers (newest last)\n\n",
+   "full@50:markdown": "# Lead notes: testy-2\n**Result:** 2 in, 1 left out of 3 in test / for test task(s) on stage (lists 2, tracked off-list 1)\n\n## Prerequisites\n\n| Item | Flags / accounts / data ids | State |\n|---|---|---|\n| T1 Orders \\| sort x | from the guide | envy.py status -Env r3: every MR commit running? |\n| T2 B | from the guide | to check |\n\n## Left out\n\n| Task | Reason |\n|---|---|\n| T9 Gone | not deployed \\| yet |\n\n## Answers (newest last)\n\n",
+   "full@90:markdown": "# Lead notes: testy-2\n**Result:** 2 in, 1 left out of 3 in test / for test task(s) on stage (lists 2, tracked off-list 1)\n\n## Prerequisites\n\n| Item | Flags / accounts / data ids | State |\n|---|---|---|\n| T1 Orders \\| sort x | from the guide | envy.py status -Env r3: every MR commit running? |\n| T2 B | from the guide | to check |\n\n## Left out\n\n| Task | Reason |\n|---|---|\n| T9 Gone | not deployed \\| yet |\n\n## Answers (newest last)\n\n"
+  }
+ },
+ "merge-commit": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "plain": {
+    "from": "main",
+    "to": "deploy/stage",
+    "env": "stage",
+    "conflicts": false
+   },
+   "conflicts": {
+    "from": "main",
+    "to": "release | x",
+    "env": "",
+    "conflicts": true
+   }
+  },
+  "golden": {
+   "plain@10:markdown": "chore(deploy): merge main into deploy/stage",
+   "plain@50:markdown": "chore(deploy): merge main into deploy/stage",
+   "plain@90:markdown": "chore(deploy): merge main into deploy/stage",
+   "conflicts@10:markdown": "chore(deploy): merge main into release | x\n\nAdd/add conflicts (old squash merge): took the source's version over each older deploy copy.",
+   "conflicts@50:markdown": "chore(deploy): merge main into release | x\n\nAdd/add conflicts (old squash merge): took the source's version over each older deploy copy.",
+   "conflicts@90:markdown": "chore(deploy): merge main into release | x\n\nAdd/add conflicts (old squash merge): took the source's version over each older deploy copy."
+  }
+ },
+ "milestone": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "merged": {
+    "event": "merged",
+    "n": 3
+   },
+   "deployed": {
+    "event": "deployed",
+    "env": "stage",
+    "n": 3
+   },
+   "closed": {
+    "event": "closed",
+    "n": 2
+   },
+   "parent": {
+    "event": "parent-closed",
+    "subtasks": [
+     "[Store / x](https://t/S1)",
+     "Chat more (S2)"
+    ],
+    "n": 2
+   }
+  },
+  "golden": {
+   "merged@10:markdown": "All 3 subtasks merged: delivery status in the description.",
+   "merged@50:markdown": "All 3 subtasks merged: delivery status in the description.",
+   "merged@90:markdown": "All 3 subtasks merged: delivery status in the description.",
+   "deployed@10:markdown": "All 3 subtasks deployed to stage: delivery status in the description.",
+   "deployed@50:markdown": "All 3 subtasks deployed to stage: delivery status in the description.",
+   "deployed@90:markdown": "All 3 subtasks deployed to stage: delivery status in the description.",
+   "closed@10:markdown": "All 2 subtasks closed.",
+   "closed@50:markdown": "All 2 subtasks closed.",
+   "closed@90:markdown": "All 2 subtasks closed.",
+   "parent@10:markdown": "All 2 subtasks closed: parent closed.\n- [Store / x](https://t/S1)\n- Chat more (S2)",
+   "parent@50:markdown": "All 2 subtasks closed: parent closed.\n- [Store / x](https://t/S1)\n- Chat more (S2)",
+   "parent@90:markdown": "All 2 subtasks closed: parent closed.\n- [Store / x](https://t/S1)\n- Chat more (S2)"
+  }
+ },
+ "mr-body": {
+  "points": [
+   50
+  ],
+  "data": {
+   "minimal": {
+    "task": "",
+    "url": "",
+    "summary": "Stops the crash.",
+    "changes": [],
+    "tested": [
+     {
+      "check": "Checks",
+      "result": "none"
+     },
+     {
+      "check": "Local env",
+      "result": "none"
+     },
+     {
+      "check": "Not run",
+      "result": "nothing"
+     },
+     {
+      "check": "UI",
+      "result": "not a UI change"
+     },
+     {
+      "check": "Pure logic",
+      "result": "none"
+     },
+     {
+      "check": "Regression",
+      "result": "not a fix"
+     }
+    ],
+    "risks": [
+     {
+      "kind": "limits",
+      "value": ""
+     },
+     {
+      "kind": "after",
+      "value": ""
+     }
+    ],
+    "mrWord": "MR",
+    "siblings": [],
+    "specIds": [],
+    "ver": ""
+   },
+   "full": {
+    "task": "T-1",
+    "url": "https://t/1",
+    "summary": "Adds | export",
+    "changes": [
+     {
+      "text": "one",
+      "technical": "A.b()"
+     },
+     {
+      "text": "two\nlines"
+     }
+    ],
+    "tested": [
+     {
+      "check": "Checks",
+      "result": "unit ✅ · lint ❌ FAIL 2"
+     },
+     {
+      "check": "Local env",
+      "result": "local: run 3 PASS"
+     },
+     {
+      "check": "Not run",
+      "result": "e2e"
+     },
+     {
+      "check": "UI",
+      "result": "screens"
+     },
+     {
+      "check": "Pure logic",
+      "result": "calc"
+     },
+     {
+      "check": "Regression",
+      "result": "T5"
+     }
+    ],
+    "risks": [
+     {
+      "text": "cache | stale"
+     },
+     {
+      "kind": "limits",
+      "value": "max 10"
+     },
+     {
+      "kind": "after",
+      "value": "flag on"
+     }
+    ],
+    "mrWord": "MR",
+    "siblings": [
+     "web!7",
+     "see api!8"
+    ],
+    "specIds": [
+     "S1",
+     "S2"
+    ],
+    "ver": ""
+   },
+   "task-nourl": {
+    "task": "T-2",
+    "url": "https://t/2",
+    "summary": "x",
+    "changes": [],
+    "tested": [
+     {
+      "check": "Checks",
+      "result": "none"
+     },
+     {
+      "check": "Local env",
+      "result": "none"
+     },
+     {
+      "check": "Not run",
+      "result": "nothing"
+     },
+     {
+      "check": "UI",
+      "result": "not a UI change"
+     },
+     {
+      "check": "Pure logic",
+      "result": "none"
+     },
+     {
+      "check": "Regression",
+      "result": "not a fix"
+     }
+    ],
+    "risks": [
+     {
+      "kind": "limits",
+      "value": ""
+     },
+     {
+      "kind": "after",
+      "value": ""
+     }
+    ],
+    "mrWord": "MR",
+    "siblings": [],
+    "specIds": [
+     "S9"
+    ],
+    "ver": ""
+   }
+  },
+  "golden": {
+   "minimal@50:markdown": "## Summary\n\nStops the crash.\n\n## Changes\n\nn/a — the spec lists no change\n\n## How tested\n\n| Check | Result |\n|---|---|\n| Checks | none |\n| Local env | none |\n| Not run | nothing |\n| UI | not a UI change |\n| Pure logic | none |\n| Regression | not a fix |\n\n## Risks\n\n- **Behaviour limits:** none\n- **Needs after deploy:** none\n\n## Links\n\n- **Sibling MRs:** none\n",
+   "full@50:markdown": "## Summary\n\n[T-1](https://t/1) — Adds | export\n\n## Changes\n\n- one · **Technical:** `A.b()`\n- two\nlines\n\n## How tested\n\n| Check | Result |\n|---|---|\n| Checks | unit ✅ · lint ❌ FAIL 2 |\n| Local env | local: run 3 PASS |\n| Not run | e2e |\n| UI | screens |\n| Pure logic | calc |\n| Regression | T5 |\n\n## Risks\n\n- cache | stale\n- **Behaviour limits:** max 10\n- **Needs after deploy:** flag on\n\n## Links\n\n- **Sibling MRs:** web!7, see api!8 (merge order: producers first) · **Spec S-ids:** S1, S2\n",
+   "task-nourl@50:markdown": "## Summary\n\n[T-2](https://t/2) — x\n\n## Changes\n\nn/a — the spec lists no change\n\n## How tested\n\n| Check | Result |\n|---|---|\n| Checks | none |\n| Local env | none |\n| Not run | nothing |\n| UI | not a UI change |\n| Pure logic | none |\n| Regression | not a fix |\n\n## Risks\n\n- **Behaviour limits:** none\n- **Needs after deploy:** none\n\n## Links\n\n- **Sibling MRs:** none · **Spec S-ids:** S9\n"
+  }
+ },
+ "mr-title": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "full": {
+    "tag": "",
+    "type": "fix",
+    "scope": "orders",
+    "change": "group window keeps | order",
+    "task": "CU-1"
+   },
+   "noscope": {
+    "tag": "",
+    "type": "feat",
+    "change": "add export"
+   },
+   "bare": {
+    "tag": "",
+    "type": "chore",
+    "change": "bump \\ deps (x)"
+   }
+  },
+  "golden": {
+   "full@10:markdown": "fix(orders): group window keeps | order (CU-1)",
+   "full@50:markdown": "fix(orders): group window keeps | order (CU-1)",
+   "full@90:markdown": "fix(orders): group window keeps | order (CU-1)",
+   "noscope@10:markdown": "feat: add export",
+   "noscope@50:markdown": "feat: add export",
+   "noscope@90:markdown": "feat: add export",
+   "bare@10:markdown": "chore: bump \\ deps (x)",
+   "bare@50:markdown": "chore: bump \\ deps (x)",
+   "bare@90:markdown": "chore: bump \\ deps (x)"
+  }
+ },
+ "owner-message": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "min": {
+    "result": "Run r12 merged 3 of 3 MRs; nothing waits on you."
+   },
+   "full": {
+    "result": "Run r12: 2 of 3 MRs merged, 1 waits on your decision.",
+    "facts": [
+     "web!41 merged, CI green",
+     "api!88 merged, local loop PASS",
+     "api!90 open: two valid fixes"
+    ],
+    "ask": "api!90: A keep the old date format, B switch to ISO (recommended: B, one parser).",
+    "next": "devy finishes api!90 after your answer.",
+    "links": [
+     "[api!90](https://git.example/api/-/merge_requests/90)",
+     "[T-12](https://tracker.example/t/T-12)"
+    ]
+   }
+  },
+  "golden": {
+   "min@10:markdown": "Run r12 merged 3 of 3 MRs; nothing waits on you.",
+   "min@50:markdown": "Run r12 merged 3 of 3 MRs; nothing waits on you.",
+   "min@90:markdown": "Run r12 merged 3 of 3 MRs; nothing waits on you.",
+   "full@10:markdown": "Run r12: 2 of 3 MRs merged, 1 waits on your decision.\n\n- web!41 merged, CI green\n- api!88 merged, local loop PASS\n- api!90 open: two valid fixes\n\n**Ask:** api!90: A keep the old date format, B switch to ISO (recommended: B, one parser).\n**Next:** devy finishes api!90 after your answer.",
+   "full@50:markdown": "Run r12: 2 of 3 MRs merged, 1 waits on your decision.\n\n- web!41 merged, CI green\n- api!88 merged, local loop PASS\n- api!90 open: two valid fixes\n\n**Ask:** api!90: A keep the old date format, B switch to ISO (recommended: B, one parser).\n**Next:** devy finishes api!90 after your answer.\n\n[api!90](https://git.example/api/-/merge_requests/90) · [T-12](https://tracker.example/t/T-12)",
+   "full@90:markdown": "Run r12: 2 of 3 MRs merged, 1 waits on your decision.\n\n- web!41 merged, CI green\n- api!88 merged, local loop PASS\n- api!90 open: two valid fixes\n\n**Ask:** api!90: A keep the old date format, B switch to ISO (recommended: B, one parser).\n**Next:** devy finishes api!90 after your answer.\n\n[api!90](https://git.example/api/-/merge_requests/90) · [T-12](https://tracker.example/t/T-12)"
+  }
+ },
+ "qa-report": {
+  "points": [
+   50
+  ],
+  "allowBareHeadings": true,
+  "data": {
+   "minimal": {
+    "fail": 0,
+    "setup": [],
+    "date": "2026-12-01",
+    "oos": 0,
+    "code": "T2",
+    "pass": 1,
+    "pend": 0,
+    "nt": 0,
+    "note": 0,
+    "results": [
+     {
+      "ev": "",
+      "saw": "ok",
+      "check": "**C1** Orders",
+      "result": "PASS"
+     }
+    ],
+    "notes": [],
+    "title": "Run 1",
+    "total": 1,
+    "tasks": [
+     {
+      "fail": 0,
+      "nt": 0,
+      "status": "passed",
+      "pass": 1,
+      "name": "One"
+     }
+    ],
+    "evidence": [],
+    "info": [
+     {
+      "k": "Scope",
+      "v": "One"
+     },
+     {
+      "k": "Environment",
+      "v": ""
+     },
+     {
+      "k": "Tested by",
+      "v": "qa with Claude Code · 2026-12-01"
+     },
+     {
+      "k": "Evidence",
+      "v": " · 0 files"
+     }
+    ],
+    "fails": [],
+    "verdict": "All checks passed"
+   },
+   "full": {
+    "fail": 2,
+    "setup": [
+     "flag on",
+     "order 7"
+    ],
+    "date": "2026-12-01",
+    "oos": 0,
+    "code": "T2",
+    "pass": 2,
+    "pend": 0,
+    "nt": 1,
+    "note": 1,
+    "results": [
+     {
+      "ev": "",
+      "saw": "fine line",
+      "check": "**C1** Orders",
+      "result": "PASS"
+     },
+     {
+      "ev": "![C2: A](https://drive/a%20b \"260\")",
+      "saw": "[details](#c2--orders)",
+      "check": "**C2** Orders",
+      "result": "**FAIL** (known: [B-1](https://t/B-1)) (re-test: FAIL reproduced twice)"
+     },
+     {
+      "ev": "",
+      "saw": "no data vs need",
+      "check": "**C3** Orders",
+      "result": "NOT TESTED"
+     },
+     {
+      "ev": "",
+      "saw": "ok",
+      "check": "**C4** Orders",
+      "result": "PASS (note) (re-test: Note audit · the note holds)"
+     },
+     {
+      "ev": "",
+      "saw": "[details](#c5--orders)",
+      "check": "**C5** Orders",
+      "result": "**FAIL**"
+     }
+    ],
+    "notes": [
+     "**C4** re-test / note audit: Note audit · the note holds",
+     "a \\| finding"
+    ],
+    "title": "Run 1",
+    "total": 5,
+    "tasks": [
+     {
+      "fail": 1,
+      "nt": 1,
+      "status": "partly tested",
+      "pass": 2,
+      "name": "Sort"
+     },
+     {
+      "fail": 1,
+      "nt": 0,
+      "status": "failed",
+      "pass": 0,
+      "name": "Other"
+     }
+    ],
+    "evidence": [
+     {
+      "file": "[T2-C2_01_a.png](https://drive/a%20b)",
+      "check": "C2",
+      "shows": "A"
+     }
+    ],
+    "info": [
+     {
+      "k": "Scope",
+      "v": "[Orders \\| sort](https://g/1) (tester guide)"
+     },
+     {
+      "k": "Tasks",
+      "v": "[S1](https://t/S1) · 2 MRs<br>[S2](https://t/S2)"
+     },
+     {
+      "k": "Environment",
+      "v": "stage<br>tenant \\| x"
+     },
+     {
+      "k": "Tested by",
+      "v": "qa with Claude Code · 2026-12-01"
+     },
+     {
+      "k": "Evidence",
+      "v": "https://drive/f · 1 files"
+     }
+    ],
+    "fails": [
+     {
+      "known": "B-1",
+      "knownUrl": "https://t/B-1",
+      "verify": "FAIL reproduced twice",
+      "saw": "boom | x",
+      "steps": "open | click",
+      "id": "C2",
+      "screen": "Orders"
+     },
+     {
+      "known": "",
+      "knownUrl": "",
+      "verify": "",
+      "saw": "bad",
+      "steps": "open | click",
+      "id": "C5",
+      "screen": "Orders"
+     }
+    ],
+    "verdict": "Failures found"
+   }
+  },
+  "golden": {
+   "minimal@50:markdown": "# Run 1 — T2\n\nTest results · 2026-12-01 · **All checks passed**\n\nPASS 1 (with note 0) · FAIL 0 · NOT TESTED 0 · PENDING 0 · OUT OF SCOPE 0 · total 1\n\n| | |\n|---|---|\n| Scope | One |\n| Environment |  |\n| Tested by | qa with Claude Code · 2026-12-01 |\n| Evidence |  · 0 files |\n\n## Tasks\n\nResult per task:\n\n| Task | Pass | Fail | Not tested | Status |\n|---|---|---|---|---|\n| One | 1 | 0 | 0 | passed |\n\n## Results\n\nEach check, its evidence inline:\n\n| Check | Result | Observed | Evidence |\n|---|---|---|---|\n| **C1** Orders | PASS | ok |  |\n\n## Failures in detail\n\nn/a — no check failed\n\n## Notes\n\nn/a — no re-test note or finding\n\n## Setup changes and test data\n\nn/a — no setup change, no test data created\n\n## Evidence index\n\nn/a — no evidence file hosted\n\n_Generated by the Claude Code QA kit. Defects are always FAIL; every FAIL is re-tested independently before a bug task is raised._",
+   "full@50:markdown": "# Run 1 — T2\n\nTest results · 2026-12-01 · **Failures found**\n\nPASS 2 (with note 1) · FAIL 2 · NOT TESTED 1 · PENDING 0 · OUT OF SCOPE 0 · total 5\n\n| | |\n|---|---|\n| Scope | [Orders \\| sort](https://g/1) (tester guide) |\n| Tasks | [S1](https://t/S1) · 2 MRs<br>[S2](https://t/S2) |\n| Environment | stage<br>tenant \\| x |\n| Tested by | qa with Claude Code · 2026-12-01 |\n| Evidence | https://drive/f · 1 files |\n\n## Tasks\n\nResult per task:\n\n| Task | Pass | Fail | Not tested | Status |\n|---|---|---|---|---|\n| Sort | 2 | 1 | 1 | partly tested |\n| Other | 0 | 1 | 0 | failed |\n\n## Results\n\nEach check, its evidence inline:\n\n| Check | Result | Observed | Evidence |\n|---|---|---|---|\n| **C1** Orders | PASS | fine line |  |\n| **C2** Orders | **FAIL** (known: [B-1](https://t/B-1)) (re-test: FAIL reproduced twice) | [details](#c2--orders) | ![C2: A](https://drive/a%20b \"260\") |\n| **C3** Orders | NOT TESTED | no data vs need |  |\n| **C4** Orders | PASS (note) (re-test: Note audit · the note holds) | ok |  |\n| **C5** Orders | **FAIL** | [details](#c5--orders) |  |\n\n## Failures in detail\n\n### C2 — Orders\n**Steps:** open | click\n\n**Saw:** boom | x\n\n**Known defect:** tracked in [B-1](https://t/B-1); no new [Bug]\n\n**Independent re-test:** FAIL reproduced twice\n\n### C5 — Orders\n**Steps:** open | click\n\n**Saw:** bad\n\n## Notes\n\n- **C4** re-test / note audit: Note audit · the note holds\n- a \\| finding\n\n## Setup changes and test data\n\n- flag on\n- order 7\n\n## Evidence index\n\n| File | Check | Shows |\n|---|---|---|\n| [T2-C2_01_a.png](https://drive/a%20b) | C2 | A |\n\n_Generated by the Claude Code QA kit. Defects are always FAIL; every FAIL is re-tested independently before a bug task is raised._"
+  }
+ },
+ "qa-result": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "pass": {
+    "pend": "",
+    "env": "stage",
+    "late": [],
+    "untested": [],
+    "pass": 3,
+    "unproven": [],
+    "oos": "",
+    "known": [],
+    "icon": "✅",
+    "retest": false,
+    "date": "2026-12-01",
+    "total": 3,
+    "inDoc": true,
+    "fails": []
+   },
+   "retest": {
+    "pend": 2,
+    "env": "qa | env",
+    "late": [
+     "api!5"
+    ],
+    "untested": [
+     "T2"
+    ],
+    "pass": 1,
+    "unproven": [],
+    "oos": 1,
+    "known": [],
+    "icon": "⚠️",
+    "doc": "https://d/1",
+    "retest": true,
+    "date": "2026-12-01",
+    "total": 3,
+    "fails": []
+   },
+   "fail": {
+    "pend": "",
+    "env": "local",
+    "late": [],
+    "untested": [],
+    "pass": 0,
+    "unproven": [
+     "U1"
+    ],
+    "oos": "",
+    "known": [
+     "T3 (BUG-1)"
+    ],
+    "icon": "❌",
+    "doc": "",
+    "defects": [
+     "N1"
+    ],
+    "bug": "B-9",
+    "retest": false,
+    "date": "2026-12-01",
+    "total": 2,
+    "fails": [
+     "T1",
+     "T2"
+    ]
+   },
+   "kept": {
+    "pend": "",
+    "env": "local",
+    "late": [],
+    "untested": [],
+    "pass": 0,
+    "unproven": [],
+    "oos": "",
+    "known": [],
+    "icon": "❌",
+    "kept": true,
+    "defects": [
+     "N1",
+     "N2"
+    ],
+    "retest": false,
+    "date": "2026-12-01",
+    "total": 1,
+    "inDoc": true,
+    "fails": [
+     "T1"
+    ]
+   }
+  },
+  "golden": {
+   "pass@10:markdown": "✅ Test results (stage, 2026-12-01): 3 of 3 checks pass. Screenshots and evidence: the human testing doc in the description",
+   "pass@50:markdown": "✅ Test results (stage, 2026-12-01): 3 of 3 checks pass. Screenshots and evidence: the human testing doc in the description",
+   "pass@90:markdown": "✅ Test results (stage, 2026-12-01): 3 of 3 checks pass. Screenshots and evidence: the human testing doc in the description",
+   "retest@10:markdown": "⚠️ Retest of the fix (2026-12-01): 1 of 3 checks pass, 1 not tested (T2), 1 out of scope. 2 check(s) are tested next in another lane. Status unchanged: api!5 merged after this run started; retest after their deploy. Screenshots and evidence: https://d/1",
+   "retest@50:markdown": "⚠️ Retest of the fix (2026-12-01): 1 of 3 checks pass, 1 not tested (T2), 1 out of scope. 2 check(s) are tested next in another lane. Status unchanged: api!5 merged after this run started; retest after their deploy. Screenshots and evidence: https://d/1",
+   "retest@90:markdown": "⚠️ Retest of the fix (2026-12-01): 1 of 3 checks pass, 1 not tested (T2), 1 out of scope. 2 check(s) are tested next in another lane. Status unchanged: api!5 merged after this run started; retest after their deploy. Screenshots and evidence: https://d/1",
+   "fail@10:markdown": "❌ Test results (local, 2026-12-01): 0 of 2 checks pass, 2 of this task's checks failed (T1, T2), 1 unproven finding(s) (U1: verify inconclusive, no request named) left to a monitoring triage, no [Bug]. New defects (N1) moved to [Bug] task B-9. Known defects seen again: T3 (BUG-1). Screenshots and evidence: ",
+   "fail@50:markdown": "❌ Test results (local, 2026-12-01): 0 of 2 checks pass, 2 of this task's checks failed (T1, T2), 1 unproven finding(s) (U1: verify inconclusive, no request named) left to a monitoring triage, no [Bug]. New defects (N1) moved to [Bug] task B-9. Known defects seen again: T3 (BUG-1). Screenshots and evidence: ",
+   "fail@90:markdown": "❌ Test results (local, 2026-12-01): 0 of 2 checks pass, 2 of this task's checks failed (T1, T2), 1 unproven finding(s) (U1: verify inconclusive, no request named) left to a monitoring triage, no [Bug]. New defects (N1) moved to [Bug] task B-9. Known defects seen again: T3 (BUG-1). Screenshots and evidence: ",
+   "kept@10:markdown": "❌ Test results (local, 2026-12-01): 0 of 1 checks pass, 1 of this task's checks failed (T1). New defects (N1, N2) stay in the results report (process.qaResult.newDefect none). Screenshots and evidence: the human testing doc in the description",
+   "kept@50:markdown": "❌ Test results (local, 2026-12-01): 0 of 1 checks pass, 1 of this task's checks failed (T1). New defects (N1, N2) stay in the results report (process.qaResult.newDefect none). Screenshots and evidence: the human testing doc in the description",
+   "kept@90:markdown": "❌ Test results (local, 2026-12-01): 0 of 1 checks pass, 1 of this task's checks failed (T1). New defects (N1, N2) stay in the results report (process.qaResult.newDefect none). Screenshots and evidence: the human testing doc in the description"
+  }
+ },
+ "resume-brief": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "first": {
+    "run": "kitty-x",
+    "olderSteps": [],
+    "decisions": [],
+    "worktrees": [
+     "D:/wt/a"
+    ],
+    "leases": [],
+    "older": "",
+    "agent": "kitty-1",
+    "notesOld": false,
+    "next": "commit",
+    "notes": [],
+    "steps": [
+     {
+      "at": "2026-12-01 10:00",
+      "head": "abc1234",
+      "item": "T1",
+      "step": "s1",
+      "evidence": "ev \\| 1"
+     }
+    ],
+    "label": "Checkpoint",
+    "updated": "2026-12-01T10:00:00.000Z"
+   },
+   "long": {
+    "run": "r2",
+    "olderSteps": [
+     "s1",
+     "s2",
+     "s3"
+    ],
+    "decisions": [
+     "dec-1"
+    ],
+    "worktrees": [
+     "D:/wt/a",
+     "D:/wt/b"
+    ],
+    "leases": [
+     "web",
+     "db"
+    ],
+    "older": 3,
+    "agent": "devy-2",
+    "notesOld": true,
+    "next": "the next check",
+    "notes": [
+     "12-01 10:03 note 3 | pipe",
+     "12-01 10:04 note 4 | pipe",
+     "12-01 10:05 note 5 | pipe",
+     "12-01 10:06 note 6 | pipe",
+     "12-01 10:07 note 7 | pipe",
+     "12-01 10:08 note 8 | pipe"
+    ],
+    "steps": [
+     {
+      "at": "2026-12-01 09:30",
+      "head": "—",
+      "item": "T4",
+      "step": "s4",
+      "evidence": "—"
+     },
+     {
+      "at": "2026-12-01 09:30",
+      "head": "abc1234",
+      "item": "T5",
+      "step": "s5",
+      "evidence": "ev \\| 5"
+     },
+     {
+      "at": "2026-12-01 09:30",
+      "head": "—",
+      "item": "—",
+      "step": "s6",
+      "evidence": "—"
+     },
+     {
+      "at": "2026-12-01 09:30",
+      "head": "abc1234",
+      "item": "T7",
+      "step": "s7",
+      "evidence": "ev \\| 7"
+     },
+     {
+      "at": "2026-12-01 09:30",
+      "head": "—",
+      "item": "T8",
+      "step": "s8",
+      "evidence": "—"
+     },
+     {
+      "at": "2026-12-01 09:30",
+      "head": "abc1234",
+      "item": "—",
+      "step": "s9",
+      "evidence": "ev \\| 9"
+     },
+     {
+      "at": "2026-12-01 09:30",
+      "head": "—",
+      "item": "T10",
+      "step": "s10",
+      "evidence": "—"
+     },
+     {
+      "at": "2026-12-01 09:30",
+      "head": "abc1234",
+      "item": "T11",
+      "step": "s11",
+      "evidence": "ev \\| 11"
+     }
+    ],
+    "label": "Resume brief",
+    "updated": "u"
+   },
+   "short": {
+    "run": "",
+    "olderSteps": [],
+    "decisions": [],
+    "worktrees": [
+     ""
+    ],
+    "leases": [
+     ""
+    ],
+    "older": "",
+    "agent": "a",
+    "notesOld": false,
+    "next": "none",
+    "notes": [
+     "one"
+    ],
+    "steps": [
+     {
+      "at": "short",
+      "head": "—",
+      "item": "T2",
+      "step": "s2",
+      "evidence": "—"
+     }
+    ],
+    "label": "Resume brief",
+    "updated": "x"
+   }
+  },
+  "golden": {
+   "first@10:markdown": "# Checkpoint: kitty-1 (run `kitty-x`)\n**Result:** Next: commit (start here; the steps below are done: verify, never redo) · 2026-12-01T10:00:00.000Z\n\n## Done\n\n| At | Step | Item | Evidence | Head |\n|---|---|---|---|---|\n| 2026-12-01 10:00 | s1 | T1 | ev \\| 1 | abc1234 |\n\n## Open\n\n**Worktrees:** D:/wt/a\n**Leases:** \n**Decisions pending:** ",
+   "first@50:markdown": "# Checkpoint: kitty-1 (run `kitty-x`)\n**Result:** Next: commit (start here; the steps below are done: verify, never redo) · 2026-12-01T10:00:00.000Z\n\n## Done\n\n| At | Step | Item | Evidence | Head |\n|---|---|---|---|---|\n| 2026-12-01 10:00 | s1 | T1 | ev \\| 1 | abc1234 |\n\n## Open\n\n**Worktrees:** D:/wt/a\n**Leases:** \n**Decisions pending:** ",
+   "first@90:markdown": "# Checkpoint: kitty-1 (run `kitty-x`)\n**Result:** Next: commit (start here; the steps below are done: verify, never redo) · 2026-12-01T10:00:00.000Z\n\n## Done\n\n| At | Step | Item | Evidence | Head |\n|---|---|---|---|---|\n| 2026-12-01 10:00 | s1 | T1 | ev \\| 1 | abc1234 |\n\n## Open\n\n**Worktrees:** D:/wt/a\n**Leases:** \n**Decisions pending:** ",
+   "long@10:markdown": "# Resume brief: devy-2 (run `r2`)\n**Result:** Next: the next check (start here; the steps below are done: verify, never redo) · u\n\n## Done (last 8; 3 earlier: s1, s2, s3)\n\n| At | Step | Item | Evidence | Head |\n|---|---|---|---|---|\n| 2026-12-01 09:30 | s4 | T4 | — | — |\n| 2026-12-01 09:30 | s5 | T5 | ev \\| 5 | abc1234 |\n| 2026-12-01 09:30 | s6 | — | — | — |\n| 2026-12-01 09:30 | s7 | T7 | ev \\| 7 | abc1234 |\n| 2026-12-01 09:30 | s8 | T8 | — | — |\n| 2026-12-01 09:30 | s9 | — | ev \\| 9 | abc1234 |\n| 2026-12-01 09:30 | s10 | T10 | — | — |\n| 2026-12-01 09:30 | s11 | T11 | ev \\| 11 | abc1234 |\n\n## Open\n\n**Worktrees:** D:/wt/a, D:/wt/b\n**Leases:** web, db\n**Decisions pending:** dec-1\n\n## Notes (last 6)\n\n- 12-01 10:03 note 3 | pipe\n- 12-01 10:04 note 4 | pipe\n- 12-01 10:05 note 5 | pipe\n- 12-01 10:06 note 6 | pipe\n- 12-01 10:07 note 7 | pipe\n- 12-01 10:08 note 8 | pipe",
+   "long@50:markdown": "# Resume brief: devy-2 (run `r2`)\n**Result:** Next: the next check (start here; the steps below are done: verify, never redo) · u\n\n## Done (last 8; 3 earlier: s1, s2, s3)\n\n| At | Step | Item | Evidence | Head |\n|---|---|---|---|---|\n| 2026-12-01 09:30 | s4 | T4 | — | — |\n| 2026-12-01 09:30 | s5 | T5 | ev \\| 5 | abc1234 |\n| 2026-12-01 09:30 | s6 | — | — | — |\n| 2026-12-01 09:30 | s7 | T7 | ev \\| 7 | abc1234 |\n| 2026-12-01 09:30 | s8 | T8 | — | — |\n| 2026-12-01 09:30 | s9 | — | ev \\| 9 | abc1234 |\n| 2026-12-01 09:30 | s10 | T10 | — | — |\n| 2026-12-01 09:30 | s11 | T11 | ev \\| 11 | abc1234 |\n\n## Open\n\n**Worktrees:** D:/wt/a, D:/wt/b\n**Leases:** web, db\n**Decisions pending:** dec-1\n\n## Notes (last 6)\n\n- 12-01 10:03 note 3 | pipe\n- 12-01 10:04 note 4 | pipe\n- 12-01 10:05 note 5 | pipe\n- 12-01 10:06 note 6 | pipe\n- 12-01 10:07 note 7 | pipe\n- 12-01 10:08 note 8 | pipe",
+   "long@90:markdown": "# Resume brief: devy-2 (run `r2`)\n**Result:** Next: the next check (start here; the steps below are done: verify, never redo) · u\n\n## Done (last 8; 3 earlier: s1, s2, s3)\n\n| At | Step | Item | Evidence | Head |\n|---|---|---|---|---|\n| 2026-12-01 09:30 | s4 | T4 | — | — |\n| 2026-12-01 09:30 | s5 | T5 | ev \\| 5 | abc1234 |\n| 2026-12-01 09:30 | s6 | — | — | — |\n| 2026-12-01 09:30 | s7 | T7 | ev \\| 7 | abc1234 |\n| 2026-12-01 09:30 | s8 | T8 | — | — |\n| 2026-12-01 09:30 | s9 | — | ev \\| 9 | abc1234 |\n| 2026-12-01 09:30 | s10 | T10 | — | — |\n| 2026-12-01 09:30 | s11 | T11 | ev \\| 11 | abc1234 |\n\n## Open\n\n**Worktrees:** D:/wt/a, D:/wt/b\n**Leases:** web, db\n**Decisions pending:** dec-1\n\n## Notes (last 6)\n\n- 12-01 10:03 note 3 | pipe\n- 12-01 10:04 note 4 | pipe\n- 12-01 10:05 note 5 | pipe\n- 12-01 10:06 note 6 | pipe\n- 12-01 10:07 note 7 | pipe\n- 12-01 10:08 note 8 | pipe",
+   "short@10:markdown": "# Resume brief: a (run ``)\n**Result:** Next: none (start here; the steps below are done: verify, never redo) · x\n\n## Done\n\n| At | Step | Item | Evidence | Head |\n|---|---|---|---|---|\n| short | s2 | T2 | — | — |\n\n## Open\n\n**Worktrees:** \n**Leases:** \n**Decisions pending:** \n\n## Notes\n\n- one",
+   "short@50:markdown": "# Resume brief: a (run ``)\n**Result:** Next: none (start here; the steps below are done: verify, never redo) · x\n\n## Done\n\n| At | Step | Item | Evidence | Head |\n|---|---|---|---|---|\n| short | s2 | T2 | — | — |\n\n## Open\n\n**Worktrees:** \n**Leases:** \n**Decisions pending:** \n\n## Notes\n\n- one",
+   "short@90:markdown": "# Resume brief: a (run ``)\n**Result:** Next: none (start here; the steps below are done: verify, never redo) · x\n\n## Done\n\n| At | Step | Item | Evidence | Head |\n|---|---|---|---|---|\n| short | s2 | T2 | — | — |\n\n## Open\n\n**Worktrees:** \n**Leases:** \n**Decisions pending:** \n\n## Notes\n\n- one"
+  }
+ },
+ "retro": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "minimal": {
+    "date": "2026-12-01"
+   },
+   "full": {
+    "date": "2026-12-01",
+    "applied": [
+     {
+      "change": "cap a | b\nnext",
+      "file": "D:\\work\\x.ps1",
+      "count": 3
+     },
+     {
+      "change": "two",
+      "file": "a.md",
+      "count": "1"
+     }
+    ],
+    "proposed": [
+     {
+      "proposal": "p",
+      "edit": "e"
+     }
+    ],
+    "rejected": [
+     {
+      "signal": "s",
+      "why": "w"
+     }
+    ],
+    "lint": "0 problems"
+   }
+  },
+  "golden": {
+   "minimal@10:markdown": "# Retro 2026-12-01\n\n**Result:** 0 applied · 0 awaiting approval · 0 rejected\n\n## Changed\n\nn/a — nothing changed\n\n## Awaiting approval\n\nn/a — nothing awaiting approval\n\n## Rejected\n\nn/a — nothing rejected\n",
+   "minimal@50:markdown": "# Retro 2026-12-01\n\n**Result:** 0 applied · 0 awaiting approval · 0 rejected\n\n## Changed\n\nn/a — nothing changed\n\n## Awaiting approval\n\nn/a — nothing awaiting approval\n\n## Rejected\n\nn/a — nothing rejected\n",
+   "minimal@90:markdown": "# Retro 2026-12-01\n\n**Result:** 0 applied · 0 awaiting approval · 0 rejected\n\n## Changed\n\nn/a — nothing changed\n\n## Awaiting approval\n\nn/a — nothing awaiting approval\n\n## Rejected\n\nn/a — nothing rejected\n",
+   "full@10:markdown": "# Retro 2026-12-01\n\n**Result:** 2 applied · 1 awaiting approval · 1 rejected\n\n## Changed\n\n| Change | File | Digest count |\n|---|---|---|\n| cap a \\| b next | D:\\work\\x.ps1 | 3 |\n| two | a.md | 1 |\n\n## Awaiting approval\n\n| Proposal | Exact edit |\n|---|---|\n| p | e |\n\n## Rejected\n\n| Signal | Why |\n|---|---|\n| s | w |\n\n**Lint:** 0 problems\n",
+   "full@50:markdown": "# Retro 2026-12-01\n\n**Result:** 2 applied · 1 awaiting approval · 1 rejected\n\n## Changed\n\n| Change | File | Digest count |\n|---|---|---|\n| cap a \\| b next | D:\\work\\x.ps1 | 3 |\n| two | a.md | 1 |\n\n## Awaiting approval\n\n| Proposal | Exact edit |\n|---|---|\n| p | e |\n\n## Rejected\n\n| Signal | Why |\n|---|---|\n| s | w |\n\n**Lint:** 0 problems\n",
+   "full@90:markdown": "# Retro 2026-12-01\n\n**Result:** 2 applied · 1 awaiting approval · 1 rejected\n\n## Changed\n\n| Change | File | Digest count |\n|---|---|---|\n| cap a \\| b next | D:\\work\\x.ps1 | 3 |\n| two | a.md | 1 |\n\n## Awaiting approval\n\n| Proposal | Exact edit |\n|---|---|\n| p | e |\n\n## Rejected\n\n| Signal | Why |\n|---|---|\n| s | w |\n\n**Lint:** 0 problems\n"
+  }
+ },
+ "runbook": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "allowBareHeadings": true,
+  "data": {
+   "min": {
+    "title": "Restart the worker",
+    "purpose": "Bring the queue worker back after a stuck job.",
+    "steps": [
+     "`systemctl restart worker`"
+    ],
+    "verify": [
+     "`systemctl is-active worker` prints active"
+    ],
+    "noRollback": "a restart changes no data"
+   },
+   "full": {
+    "title": "Deploy the API to staging",
+    "purpose": "Ship the merged main line to staging.",
+    "preconditions": [
+     "pipeline green on main",
+     "the owner's deploy word"
+    ],
+    "steps": [
+     "`git push origin main:staging`",
+     "wait for the deploy job"
+    ],
+    "verify": [
+     "`curl -s https://stage/health` returns ok"
+    ],
+    "rollback": [
+     "`git push --force-with-lease origin <previous>:staging`"
+    ],
+    "notes": [
+     "the cache warms in about 2 minutes"
+    ]
+   }
+  },
+  "golden": {
+   "min@10:markdown": "# Restart the worker\n\n## Purpose\nBring the queue worker back after a stuck job.\n\n## Steps\n1. `systemctl restart worker`\n\n## Verify\n- `systemctl is-active worker` prints active\n\n## Rollback\nn/a — a restart changes no data\n",
+   "min@50:markdown": "# Restart the worker\n\n## Purpose\nBring the queue worker back after a stuck job.\n\n## Steps\n1. `systemctl restart worker`\n\n## Verify\n- `systemctl is-active worker` prints active\n\n## Rollback\nn/a — a restart changes no data\n",
+   "min@90:markdown": "# Restart the worker\n\n## Purpose\nBring the queue worker back after a stuck job.\n\n## Steps\n1. `systemctl restart worker`\n\n## Verify\n- `systemctl is-active worker` prints active\n\n## Rollback\nn/a — a restart changes no data\n",
+   "full@10:markdown": "# Deploy the API to staging\n\n## Purpose\nShip the merged main line to staging.\n\n## Preconditions\n- pipeline green on main\n- the owner's deploy word\n\n## Steps\n1. `git push origin main:staging`\n1. wait for the deploy job\n\n## Verify\n- `curl -s https://stage/health` returns ok\n\n## Rollback\n- `git push --force-with-lease origin <previous>:staging`\n",
+   "full@50:markdown": "# Deploy the API to staging\n\n## Purpose\nShip the merged main line to staging.\n\n## Preconditions\n- pipeline green on main\n- the owner's deploy word\n\n## Steps\n1. `git push origin main:staging`\n1. wait for the deploy job\n\n## Verify\n- `curl -s https://stage/health` returns ok\n\n## Rollback\n- `git push --force-with-lease origin <previous>:staging`\n\n## Notes\n- the cache warms in about 2 minutes\n",
+   "full@90:markdown": "# Deploy the API to staging\n\n## Purpose\nShip the merged main line to staging.\n\n## Preconditions\n- pipeline green on main\n- the owner's deploy word\n\n## Steps\n1. `git push origin main:staging`\n1. wait for the deploy job\n\n## Verify\n- `curl -s https://stage/health` returns ok\n\n## Rollback\n- `git push --force-with-lease origin <previous>:staging`\n\n## Notes\n- the cache warms in about 2 minutes\n"
+  }
+ },
+ "spec": {
+  "points": [
+   50
+  ],
+  "allowBareHeadings": true,
+  "data": {
+   "feature": {
+    "key": "T7",
+    "ver": "2",
+    "title": "Orders sort",
+    "info": [
+     [
+      "Kind",
+      "feature"
+     ],
+     [
+      "Status",
+      "draft · 10 open question(s)"
+     ],
+     [
+      "Version",
+      "v2 · 2026-12-01 · owner"
+     ],
+     [
+      "Tasks",
+      "T7, T8"
+     ]
+    ],
+    "sections": [
+     {
+      "head": "## Summary",
+      "body": "Orders sort by date."
+     },
+     {
+      "head": "## Problem and evidence",
+      "body": "n/a — small change"
+     },
+     {
+      "head": "## Success metrics",
+      "body": "**Open** (number, target, by when): How will you know it worked? Which number moves, by how much, by when?"
+     },
+     {
+      "head": "## Scope, no-gos and appetite",
+      "body": "**Open** (in, out, the time budget): What must be in the first version? What are we not doing? How much time is it worth?"
+     },
+     {
+      "head": "## Users and flows",
+      "body": "**Open** (who, step by step): Who uses it? Walk me through what they do, start to finish."
+     },
+     {
+      "head": "## Behaviour rules",
+      "body": "One testable rule per S-id; test cases, commits, MRs and QA results cite it.\n\n| S-id | Rule | Acceptance |\n|---|---|---|\n| S1 | newest first | list \\| sorted |\n| S2 (removed) | **open** | **open** |\n\n**Edge cases** (under their rule)\n\n- empty list\n- same date (S1)"
+     },
+     {
+      "head": "## Algorithm",
+      "body": "**Open** (the core logic in plain steps: inputs, steps and branches, outputs, limits, failures; enough to build it without the code (n/a only for a pure UI or text change)): What goes in and what comes out? What are the steps, and where does it branch? What are the limits, and what happens when a step fails?"
+     },
+     {
+      "head": "## Design",
+      "body": "**Open** (approach, impacted modules, contracts, at least one diagram chosen by need: C4 context / container (structure), sequence (interactions), state (lifecycles), flowchart (the algorithm), ER (data)): Does this picture match how you see it working?"
+     },
+     {
+      "head": "## UI screens and states",
+      "body": "**Open** (screens; empty / loading / error / success; the theme rule): Which screens change? What does the user see when nothing is there, while it loads, or when it fails?"
+     },
+     {
+      "head": "## Cross-cutting",
+      "body": "**Open** (one line each or \"none\": security and privacy, permissions, performance budget, observability, accessibility, i18n, cost, backward compatibility): Who must not see this? How fast must it feel? Any language or accessibility need?"
+     },
+     {
+      "head": "## Risks and rabbit holes",
+      "body": "- slow\n- index · mitigation: add one"
+     },
+     {
+      "head": "## Rollout",
+      "body": "**Open** (flag, migration / backfill, rollback, who is told (bug: the hotfix path)): Everyone at once or a few customers first? If it goes wrong, what do we switch back?"
+     },
+     {
+      "head": "## Acceptance and test strategy",
+      "body": "**Open** (each S-id -> test layer and env): Which test, on which env, proves each rule?"
+     },
+     {
+      "head": "## Dependencies",
+      "body": "**Open** (other teams, vendors, tasks): Do we wait on anyone else?"
+     },
+     {
+      "head": "## Decisions",
+      "body": "**Which field?** (D1) · drivers: — · chosen: created · why: — · confirm-by: —\n\n| Option | What | Pros | Cons |\n|---|---|---|---|\n| A | created |  |  |"
+     },
+     {
+      "head": "## Open questions",
+      "body": "- Success metrics (number, target, by when): How will you know it worked? Which number moves, by how much, by when?\n- Scope, no-gos and appetite (in, out, the time budget): What must be in the first version? What are we not doing? How much time is it worth?\n- Users and flows (who, step by step): Who uses it? Walk me through what they do, start to finish.\n- Algorithm (the core logic in plain steps: inputs, steps and branches, outputs, limits, failures; enough to build it without the code (n/a only for a pure UI or text change)): What goes in and what comes out? What are the steps, and where does it branch? What are the limits, and what happens when a step fails?\n- Design (approach, impacted modules, contracts, at least one diagram chosen by need: C4 context / container (structure), sequence (interactions), state (lifecycles), flowchart (the algorithm), ER (data)): Does this picture match how you see it working?\n- UI screens and states (screens; empty / loading / error / success; the theme rule): Which screens change? What does the user see when nothing is there, while it loads, or when it fails?\n- Cross-cutting (one line each or \"none\": security and privacy, permissions, performance budget, observability, accessibility, i18n, cost, backward compatibility): Who must not see this? How fast must it feel? Any language or accessibility need?\n- Rollout (flag, migration / backfill, rollback, who is told (bug: the hotfix path)): Everyone at once or a few customers first? If it goes wrong, what do we switch back?\n- Acceptance and test strategy (each S-id -> test layer and env): Which test, on which env, proves each rule?\n- Dependencies (other teams, vendors, tasks): Do we wait on anyone else?"
+     },
+     {
+      "head": "## Carried from the earlier template",
+      "body": "- **Old field:** kept text"
+     }
+    ],
+    "log": [
+     [
+      "v1",
+      "2026-11-30",
+      "briefy",
+      "first",
+      "S1"
+     ],
+     [
+      "v2",
+      "2026-12-01",
+      "owner",
+      "retest | x",
+      "—"
+     ]
+    ]
+   },
+   "bug": {
+    "key": "T7",
+    "ver": "2",
+    "title": "Login fails",
+    "info": [
+     [
+      "Kind",
+      "bug"
+     ],
+     [
+      "Status",
+      "draft · 11 open question(s)"
+     ],
+     [
+      "Version",
+      "v2 · 2026-11-30 · briefy"
+     ],
+     [
+      "Tasks",
+      "none (standing subject spec)"
+     ]
+    ],
+    "sections": [
+     {
+      "head": "## Summary",
+      "body": "Login 500s."
+     },
+     {
+      "head": "## Impact",
+      "body": "**Open** (who is hit, how many, since when, severity, workaround): Who is hit and how badly? Since when? Is there a workaround?"
+     },
+     {
+      "head": "## Reproduce",
+      "body": "**Open** (steps, env / build, frequency, expected, actual, evidence): What did you do, what did you expect, what happened? Every time?"
+     },
+     {
+      "head": "## Regression range",
+      "body": "**Open** (last good version or date, first bad): Did it ever work? When did it stop?"
+     },
+     {
+      "head": "## Root cause",
+      "body": "**Open** (trigger vs root cause, the 5-whys chain): What set it off, and why could that happen at all?"
+     },
+     {
+      "head": "## Fix and rules",
+      "body": "**Open** (how it is fixed; the S-ids it must hold below): What is the right behaviour, exactly?"
+     },
+     {
+      "head": "### Rules",
+      "body": "**Open** (the S-ids the fix holds (new or existing)): Which rule did it break, and which new rule keeps it fixed?"
+     },
+     {
+      "head": "### Fix algorithm",
+      "body": "**Open** (the corrected logic in plain steps: inputs, steps and branches, outputs, limits, failures): Step by step, what must the code now do?"
+     },
+     {
+      "head": "## Detection gap",
+      "body": "**Open** (why tests or monitoring missed it, the regression test added): Why did no test or alert catch it?"
+     },
+     {
+      "head": "## Data repair",
+      "body": "**Open** (rows to fix, backfill, customers to tell): Was any data saved wrong that we must fix?"
+     },
+     {
+      "head": "## Rollout",
+      "body": "**Open** (flag, migration / backfill, rollback, who is told (bug: the hotfix path)): Everyone at once or a few customers first? If it goes wrong, what do we switch back?"
+     },
+     {
+      "head": "## Decisions",
+      "body": "**Open** (one row per choice (MADR): drivers, options, chosen, why, confirm-by): Which ways could we do this? What matters most when choosing? How will we know the choice held?"
+     },
+     {
+      "head": "## Open questions",
+      "body": "- Impact (who is hit, how many, since when, severity, workaround): Who is hit and how badly? Since when? Is there a workaround?\n- Reproduce (steps, env / build, frequency, expected, actual, evidence): What did you do, what did you expect, what happened? Every time?\n- Regression range (last good version or date, first bad): Did it ever work? When did it stop?\n- Root cause (trigger vs root cause, the 5-whys chain): What set it off, and why could that happen at all?\n- Fix and rules (how it is fixed; the S-ids it must hold below): What is the right behaviour, exactly?\n- Rules (the S-ids the fix holds (new or existing)): Which rule did it break, and which new rule keeps it fixed?\n- Fix algorithm (the corrected logic in plain steps: inputs, steps and branches, outputs, limits, failures): Step by step, what must the code now do?\n- Detection gap (why tests or monitoring missed it, the regression test added): Why did no test or alert catch it?\n- Data repair (rows to fix, backfill, customers to tell): Was any data saved wrong that we must fix?\n- Rollout (flag, migration / backfill, rollback, who is told (bug: the hotfix path)): Everyone at once or a few customers first? If it goes wrong, what do we switch back?\n- Decisions (one row per choice (MADR): drivers, options, chosen, why, confirm-by): Which ways could we do this? What matters most when choosing? How will we know the choice held?"
+     }
+    ],
+    "log": [
+     [
+      "v1",
+      "2026-11-30",
+      "briefy",
+      "first",
+      "S1"
+     ]
+    ]
+   },
+   "subject": {
+    "key": "T7",
+    "ver": "2",
+    "title": "Billing",
+    "info": [
+     [
+      "Kind",
+      "subject"
+     ],
+     [
+      "Status",
+      "draft · 11 open question(s)"
+     ],
+     [
+      "Version",
+      "v2 · 2026-11-30 · briefy"
+     ],
+     [
+      "Tasks",
+      "none (standing subject spec)"
+     ]
+    ],
+    "sections": [
+     {
+      "head": "## Summary",
+      "body": "**Open** (one line: what changes, for whom (bug: ~10 words)): In one sentence, what will be different for users?"
+     },
+     {
+      "head": "## Purpose and boundary",
+      "body": "**Open** (what the subject covers, where it stops): What is this part of the product for? Where does it stop?"
+     },
+     {
+      "head": "## Glossary",
+      "body": "**Open** (domain terms, one line each): Which words do your users use that we must use the same way?"
+     },
+     {
+      "head": "## Actors and flows",
+      "body": "**Open** (roles and their main flows): Who touches it, and what does each one do?"
+     },
+     {
+      "head": "## Behaviour rules",
+      "body": "**Open** (S1..Sn, one testable rule each with Given / When / Then; edge cases under their rule): What must always happen? What when it is empty, too big, not allowed or done twice?"
+     },
+     {
+      "head": "## Algorithm",
+      "body": "**Open** (the core logic in plain steps: inputs, steps and branches, outputs, limits, failures; enough to build it without the code (n/a only for a pure UI or text change)): What goes in and what comes out? What are the steps, and where does it branch? What are the limits, and what happens when a step fails?"
+     },
+     {
+      "head": "## Data model and states",
+      "body": "**Open** (entities, a state-machine diagram, invariants): What states can it be in? What must never happen?"
+     },
+     {
+      "head": "## Interfaces",
+      "body": "**Open** (APIs, jobs, integrations (contracts file rows)): Which screens, systems or jobs talk to it?"
+     },
+     {
+      "head": "## Quality scenarios",
+      "body": "**Open** (performance, security, availability as concrete scenarios): How many, how fast, who may see what?"
+     },
+     {
+      "head": "## Risks and tech debt",
+      "body": "**Open** (known weak spots): Which parts break often or are hard to change?"
+     },
+     {
+      "head": "## Decisions",
+      "body": "**Open** (one row per choice (MADR): drivers, options, chosen, why, confirm-by): Which ways could we do this? What matters most when choosing? How will we know the choice held?"
+     },
+     {
+      "head": "## Open questions",
+      "body": "- Summary (one line: what changes, for whom (bug: ~10 words)): In one sentence, what will be different for users?\n- Purpose and boundary (what the subject covers, where it stops): What is this part of the product for? Where does it stop?\n- Glossary (domain terms, one line each): Which words do your users use that we must use the same way?\n- Actors and flows (roles and their main flows): Who touches it, and what does each one do?\n- Behaviour rules (S1..Sn, one testable rule each with Given / When / Then; edge cases under their rule): What must always happen? What when it is empty, too big, not allowed or done twice?\n- Algorithm (the core logic in plain steps: inputs, steps and branches, outputs, limits, failures; enough to build it without the code (n/a only for a pure UI or text change)): What goes in and what comes out? What are the steps, and where does it branch? What are the limits, and what happens when a step fails?\n- Data model and states (entities, a state-machine diagram, invariants): What states can it be in? What must never happen?\n- Interfaces (APIs, jobs, integrations (contracts file rows)): Which screens, systems or jobs talk to it?\n- Quality scenarios (performance, security, availability as concrete scenarios): How many, how fast, who may see what?\n- Risks and tech debt (known weak spots): Which parts break often or are hard to change?\n- Decisions (one row per choice (MADR): drivers, options, chosen, why, confirm-by): Which ways could we do this? What matters most when choosing? How will we know the choice held?"
+     }
+    ],
+    "log": [
+     [
+      "v1",
+      "2026-11-30",
+      "briefy",
+      "first",
+      "S1"
+     ]
+    ]
+   }
+  },
+  "golden": {
+   "feature@50:markdown": "# T7 Spec v2 — Orders sort\n\n|  |  |\n|---|---|\n| Kind | feature |\n| Status | draft · 10 open question(s) |\n| Version | v2 · 2026-12-01 · owner |\n| Tasks | T7, T8 |\n\n## Summary\n\nOrders sort by date.\n\n## Problem and evidence\n\nn/a — small change\n\n## Success metrics\n\n**Open** (number, target, by when): How will you know it worked? Which number moves, by how much, by when?\n\n## Scope, no-gos and appetite\n\n**Open** (in, out, the time budget): What must be in the first version? What are we not doing? How much time is it worth?\n\n## Users and flows\n\n**Open** (who, step by step): Who uses it? Walk me through what they do, start to finish.\n\n## Behaviour rules\n\nOne testable rule per S-id; test cases, commits, MRs and QA results cite it.\n\n| S-id | Rule | Acceptance |\n|---|---|---|\n| S1 | newest first | list \\| sorted |\n| S2 (removed) | **open** | **open** |\n\n**Edge cases** (under their rule)\n\n- empty list\n- same date (S1)\n\n## Algorithm\n\n**Open** (the core logic in plain steps: inputs, steps and branches, outputs, limits, failures; enough to build it without the code (n/a only for a pure UI or text change)): What goes in and what comes out? What are the steps, and where does it branch? What are the limits, and what happens when a step fails?\n\n## Design\n\n**Open** (approach, impacted modules, contracts, at least one diagram chosen by need: C4 context / container (structure), sequence (interactions), state (lifecycles), flowchart (the algorithm), ER (data)): Does this picture match how you see it working?\n\n## UI screens and states\n\n**Open** (screens; empty / loading / error / success; the theme rule): Which screens change? What does the user see when nothing is there, while it loads, or when it fails?\n\n## Cross-cutting\n\n**Open** (one line each or \"none\": security and privacy, permissions, performance budget, observability, accessibility, i18n, cost, backward compatibility): Who must not see this? How fast must it feel? Any language or accessibility need?\n\n## Risks and rabbit holes\n\n- slow\n- index · mitigation: add one\n\n## Rollout\n\n**Open** (flag, migration / backfill, rollback, who is told (bug: the hotfix path)): Everyone at once or a few customers first? If it goes wrong, what do we switch back?\n\n## Acceptance and test strategy\n\n**Open** (each S-id -> test layer and env): Which test, on which env, proves each rule?\n\n## Dependencies\n\n**Open** (other teams, vendors, tasks): Do we wait on anyone else?\n\n## Decisions\n\n**Which field?** (D1) · drivers: — · chosen: created · why: — · confirm-by: —\n\n| Option | What | Pros | Cons |\n|---|---|---|---|\n| A | created |  |  |\n\n## Open questions\n\n- Success metrics (number, target, by when): How will you know it worked? Which number moves, by how much, by when?\n- Scope, no-gos and appetite (in, out, the time budget): What must be in the first version? What are we not doing? How much time is it worth?\n- Users and flows (who, step by step): Who uses it? Walk me through what they do, start to finish.\n- Algorithm (the core logic in plain steps: inputs, steps and branches, outputs, limits, failures; enough to build it without the code (n/a only for a pure UI or text change)): What goes in and what comes out? What are the steps, and where does it branch? What are the limits, and what happens when a step fails?\n- Design (approach, impacted modules, contracts, at least one diagram chosen by need: C4 context / container (structure), sequence (interactions), state (lifecycles), flowchart (the algorithm), ER (data)): Does this picture match how you see it working?\n- UI screens and states (screens; empty / loading / error / success; the theme rule): Which screens change? What does the user see when nothing is there, while it loads, or when it fails?\n- Cross-cutting (one line each or \"none\": security and privacy, permissions, performance budget, observability, accessibility, i18n, cost, backward compatibility): Who must not see this? How fast must it feel? Any language or accessibility need?\n- Rollout (flag, migration / backfill, rollback, who is told (bug: the hotfix path)): Everyone at once or a few customers first? If it goes wrong, what do we switch back?\n- Acceptance and test strategy (each S-id -> test layer and env): Which test, on which env, proves each rule?\n- Dependencies (other teams, vendors, tasks): Do we wait on anyone else?\n\n## Carried from the earlier template\n\n- **Old field:** kept text\n\n## Change log\n\n| Version | Date | By | What changed | S-ids |\n|---|---|---|---|---|\n| v1 | 2026-11-30 | briefy | first | S1 |\n| v2 | 2026-12-01 | owner | retest \\| x | — |\n",
+   "bug@50:markdown": "# T7 Spec v2 — Login fails\n\n|  |  |\n|---|---|\n| Kind | bug |\n| Status | draft · 11 open question(s) |\n| Version | v2 · 2026-11-30 · briefy |\n| Tasks | none (standing subject spec) |\n\n## Summary\n\nLogin 500s.\n\n## Impact\n\n**Open** (who is hit, how many, since when, severity, workaround): Who is hit and how badly? Since when? Is there a workaround?\n\n## Reproduce\n\n**Open** (steps, env / build, frequency, expected, actual, evidence): What did you do, what did you expect, what happened? Every time?\n\n## Regression range\n\n**Open** (last good version or date, first bad): Did it ever work? When did it stop?\n\n## Root cause\n\n**Open** (trigger vs root cause, the 5-whys chain): What set it off, and why could that happen at all?\n\n## Fix and rules\n\n**Open** (how it is fixed; the S-ids it must hold below): What is the right behaviour, exactly?\n\n### Rules\n\n**Open** (the S-ids the fix holds (new or existing)): Which rule did it break, and which new rule keeps it fixed?\n\n### Fix algorithm\n\n**Open** (the corrected logic in plain steps: inputs, steps and branches, outputs, limits, failures): Step by step, what must the code now do?\n\n## Detection gap\n\n**Open** (why tests or monitoring missed it, the regression test added): Why did no test or alert catch it?\n\n## Data repair\n\n**Open** (rows to fix, backfill, customers to tell): Was any data saved wrong that we must fix?\n\n## Rollout\n\n**Open** (flag, migration / backfill, rollback, who is told (bug: the hotfix path)): Everyone at once or a few customers first? If it goes wrong, what do we switch back?\n\n## Decisions\n\n**Open** (one row per choice (MADR): drivers, options, chosen, why, confirm-by): Which ways could we do this? What matters most when choosing? How will we know the choice held?\n\n## Open questions\n\n- Impact (who is hit, how many, since when, severity, workaround): Who is hit and how badly? Since when? Is there a workaround?\n- Reproduce (steps, env / build, frequency, expected, actual, evidence): What did you do, what did you expect, what happened? Every time?\n- Regression range (last good version or date, first bad): Did it ever work? When did it stop?\n- Root cause (trigger vs root cause, the 5-whys chain): What set it off, and why could that happen at all?\n- Fix and rules (how it is fixed; the S-ids it must hold below): What is the right behaviour, exactly?\n- Rules (the S-ids the fix holds (new or existing)): Which rule did it break, and which new rule keeps it fixed?\n- Fix algorithm (the corrected logic in plain steps: inputs, steps and branches, outputs, limits, failures): Step by step, what must the code now do?\n- Detection gap (why tests or monitoring missed it, the regression test added): Why did no test or alert catch it?\n- Data repair (rows to fix, backfill, customers to tell): Was any data saved wrong that we must fix?\n- Rollout (flag, migration / backfill, rollback, who is told (bug: the hotfix path)): Everyone at once or a few customers first? If it goes wrong, what do we switch back?\n- Decisions (one row per choice (MADR): drivers, options, chosen, why, confirm-by): Which ways could we do this? What matters most when choosing? How will we know the choice held?\n\n## Change log\n\n| Version | Date | By | What changed | S-ids |\n|---|---|---|---|---|\n| v1 | 2026-11-30 | briefy | first | S1 |\n",
+   "subject@50:markdown": "# T7 Spec v2 — Billing\n\n|  |  |\n|---|---|\n| Kind | subject |\n| Status | draft · 11 open question(s) |\n| Version | v2 · 2026-11-30 · briefy |\n| Tasks | none (standing subject spec) |\n\n## Summary\n\n**Open** (one line: what changes, for whom (bug: ~10 words)): In one sentence, what will be different for users?\n\n## Purpose and boundary\n\n**Open** (what the subject covers, where it stops): What is this part of the product for? Where does it stop?\n\n## Glossary\n\n**Open** (domain terms, one line each): Which words do your users use that we must use the same way?\n\n## Actors and flows\n\n**Open** (roles and their main flows): Who touches it, and what does each one do?\n\n## Behaviour rules\n\n**Open** (S1..Sn, one testable rule each with Given / When / Then; edge cases under their rule): What must always happen? What when it is empty, too big, not allowed or done twice?\n\n## Algorithm\n\n**Open** (the core logic in plain steps: inputs, steps and branches, outputs, limits, failures; enough to build it without the code (n/a only for a pure UI or text change)): What goes in and what comes out? What are the steps, and where does it branch? What are the limits, and what happens when a step fails?\n\n## Data model and states\n\n**Open** (entities, a state-machine diagram, invariants): What states can it be in? What must never happen?\n\n## Interfaces\n\n**Open** (APIs, jobs, integrations (contracts file rows)): Which screens, systems or jobs talk to it?\n\n## Quality scenarios\n\n**Open** (performance, security, availability as concrete scenarios): How many, how fast, who may see what?\n\n## Risks and tech debt\n\n**Open** (known weak spots): Which parts break often or are hard to change?\n\n## Decisions\n\n**Open** (one row per choice (MADR): drivers, options, chosen, why, confirm-by): Which ways could we do this? What matters most when choosing? How will we know the choice held?\n\n## Open questions\n\n- Summary (one line: what changes, for whom (bug: ~10 words)): In one sentence, what will be different for users?\n- Purpose and boundary (what the subject covers, where it stops): What is this part of the product for? Where does it stop?\n- Glossary (domain terms, one line each): Which words do your users use that we must use the same way?\n- Actors and flows (roles and their main flows): Who touches it, and what does each one do?\n- Behaviour rules (S1..Sn, one testable rule each with Given / When / Then; edge cases under their rule): What must always happen? What when it is empty, too big, not allowed or done twice?\n- Algorithm (the core logic in plain steps: inputs, steps and branches, outputs, limits, failures; enough to build it without the code (n/a only for a pure UI or text change)): What goes in and what comes out? What are the steps, and where does it branch? What are the limits, and what happens when a step fails?\n- Data model and states (entities, a state-machine diagram, invariants): What states can it be in? What must never happen?\n- Interfaces (APIs, jobs, integrations (contracts file rows)): Which screens, systems or jobs talk to it?\n- Quality scenarios (performance, security, availability as concrete scenarios): How many, how fast, who may see what?\n- Risks and tech debt (known weak spots): Which parts break often or are hard to change?\n- Decisions (one row per choice (MADR): drivers, options, chosen, why, confirm-by): Which ways could we do this? What matters most when choosing? How will we know the choice held?\n\n## Change log\n\n| Version | Date | By | What changed | S-ids |\n|---|---|---|---|---|\n| v1 | 2026-11-30 | briefy | first | S1 |\n"
+  }
+ },
+ "standing-rules": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "mixed": {
+    "rules": [
+     {
+      "id": "rule-a",
+      "guidance": false,
+      "text": "",
+      "answer": "Yes, waive all",
+      "approved": "11/27/2026",
+      "by": "owner",
+      "question": "Waive the screen checks?",
+      "evidence": [
+       "dec-1",
+       "dec-2"
+      ],
+      "pick": ""
+     },
+     {
+      "id": "rule-b",
+      "guidance": false,
+      "text": "",
+      "answer": "promote | merge",
+      "approved": "2026-11-27",
+      "by": "owner",
+      "question": "Review-only finish?",
+      "evidence": [
+       "dec-3"
+      ],
+      "pick": "(?i)^(yes|A:)"
+     },
+     {
+      "id": "rule-c",
+      "guidance": true,
+      "text": "",
+      "answer": "A: yes",
+      "approved": "11/27/2026",
+      "by": "owner",
+      "question": "Set the domain settings on staging?",
+      "evidence": [
+       "dec-4",
+       "dec-5",
+       "dec-6"
+      ],
+      "pick": ""
+     },
+     {
+      "id": "rule-d",
+      "guidance": true,
+      "text": "Group work by area: one agent and one MR per repo.",
+      "answer": "",
+      "approved": "2026-12-01",
+      "by": "owner",
+      "question": "",
+      "evidence": [],
+      "pick": ""
+     }
+    ]
+   },
+   "one": {
+    "rules": [
+     {
+      "id": "rule-g",
+      "guidance": true,
+      "text": "",
+      "answer": "B",
+      "approved": "2026",
+      "by": "me",
+      "question": "Deploy?",
+      "evidence": [],
+      "pick": "B"
+     }
+    ]
+   }
+  },
+  "golden": {
+   "mixed@10:markdown": "# Standing rules (owner-approved; written by bossy.py decide rules, never by hand)\nA question that matches one is answered by it: say \"standing rule <id>\". `decide ask` answers matching asks itself, except deploy, data, prod and customer-visible ones (marked guidance). Revoke: `bossy.py decide rules -Revoke <id>`.\n\n- rule-a: asked \"Waive the screen checks?\" -> \"Yes, waive all\" (approved 11/27/2026)\n- rule-b: asked \"Review-only finish?\" -> \"promote | merge\" (pick (?i)^(yes|A:)) (approved 2026-11-27)\n- rule-c: asked \"Set the domain settings on staging?\" -> \"A: yes\" (guidance: never auto-answered) (approved 11/27/2026)\n- rule-d: \"Group work by area: one agent and one MR per repo.\" (owner words, 2026-12-01)\n",
+   "mixed@50:markdown": "# Standing rules (owner-approved; written by bossy.py decide rules, never by hand)\nA question that matches one is answered by it: say \"standing rule <id>\". `decide ask` answers matching asks itself, except deploy, data, prod and customer-visible ones (marked guidance). Revoke: `bossy.py decide rules -Revoke <id>`.\n\n- rule-a: asked \"Waive the screen checks?\" -> \"Yes, waive all\" (approved 11/27/2026)\n- rule-b: asked \"Review-only finish?\" -> \"promote | merge\" (pick (?i)^(yes|A:)) (approved 2026-11-27)\n- rule-c: asked \"Set the domain settings on staging?\" -> \"A: yes\" (guidance: never auto-answered) (approved 11/27/2026)\n- rule-d: \"Group work by area: one agent and one MR per repo.\" (owner words, 2026-12-01)\n",
+   "mixed@90:markdown": "# Standing rules (owner-approved; written by bossy.py decide rules, never by hand)\nA question that matches one is answered by it: say \"standing rule <id>\". `decide ask` answers matching asks itself, except deploy, data, prod and customer-visible ones (marked guidance). Revoke: `bossy.py decide rules -Revoke <id>`.\n\n- rule-a: asked \"Waive the screen checks?\" -> \"Yes, waive all\" (approved 11/27/2026)\n- rule-b: asked \"Review-only finish?\" -> \"promote | merge\" (pick (?i)^(yes|A:)) (approved 2026-11-27)\n- rule-c: asked \"Set the domain settings on staging?\" -> \"A: yes\" (guidance: never auto-answered) (approved 11/27/2026)\n- rule-d: \"Group work by area: one agent and one MR per repo.\" (owner words, 2026-12-01)\n",
+   "one@10:markdown": "# Standing rules (owner-approved; written by bossy.py decide rules, never by hand)\nA question that matches one is answered by it: say \"standing rule <id>\". `decide ask` answers matching asks itself, except deploy, data, prod and customer-visible ones (marked guidance). Revoke: `bossy.py decide rules -Revoke <id>`.\n\n- rule-g: asked \"Deploy?\" -> \"B\" (guidance: never auto-answered) (pick B) (approved 2026)\n",
+   "one@50:markdown": "# Standing rules (owner-approved; written by bossy.py decide rules, never by hand)\nA question that matches one is answered by it: say \"standing rule <id>\". `decide ask` answers matching asks itself, except deploy, data, prod and customer-visible ones (marked guidance). Revoke: `bossy.py decide rules -Revoke <id>`.\n\n- rule-g: asked \"Deploy?\" -> \"B\" (guidance: never auto-answered) (pick B) (approved 2026)\n",
+   "one@90:markdown": "# Standing rules (owner-approved; written by bossy.py decide rules, never by hand)\nA question that matches one is answered by it: say \"standing rule <id>\". `decide ask` answers matching asks itself, except deploy, data, prod and customer-visible ones (marked guidance). Revoke: `bossy.py decide rules -Revoke <id>`.\n\n- rule-g: asked \"Deploy?\" -> \"B\" (guidance: never auto-answered) (pick B) (approved 2026)\n"
+  }
+ },
+ "status-comment": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "ci": {
+    "event": "ci-pass",
+    "job": "e2e",
+    "branch": "main",
+    "mrs": [
+     "[shop!12](https://h/shop/-/merge_requests/12)",
+     "api!3"
+    ],
+    "url": "https://h/ci/jobs/9"
+   },
+   "nostatus": {
+    "event": "no-failed-status"
+   }
+  },
+  "golden": {
+   "ci@10:markdown": "QA: PASS · CI job e2e passed on main with [shop!12](https://h/shop/-/merge_requests/12), api!3 merged: https://h/ci/jobs/9",
+   "ci@50:markdown": "QA: PASS · CI job e2e passed on main with [shop!12](https://h/shop/-/merge_requests/12), api!3 merged: https://h/ci/jobs/9",
+   "ci@90:markdown": "QA: PASS · CI job e2e passed on main with [shop!12](https://h/shop/-/merge_requests/12), api!3 merged: https://h/ci/jobs/9",
+   "nostatus@10:markdown": "Failed testing (this board has no 'failedTesting' status: map one in kit.local.json tracker.statusMap.<list>.failedTesting): moved back to in progress.",
+   "nostatus@50:markdown": "Failed testing (this board has no 'failedTesting' status: map one in kit.local.json tracker.statusMap.<list>.failedTesting): moved back to in progress.",
+   "nostatus@90:markdown": "Failed testing (this board has no 'failedTesting' status: map one in kit.local.json tracker.statusMap.<list>.failedTesting): moved back to in progress."
+  }
+ },
+ "supervise-report": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "empty": {
+    "low": true,
+    "used": "12.8",
+    "total": "16",
+    "status": [
+     {
+      "task": "nothing running",
+      "state": "—",
+      "next": "—",
+      "agent": "—",
+      "since": "—",
+      "last": "—"
+     }
+    ],
+    "shells": [],
+    "resHead": [
+     "Resource",
+     "Used by",
+     "RAM"
+    ],
+    "flags": [],
+    "res": [],
+    "keepFree": "4",
+    "free": "3.2"
+   },
+   "busy": {
+    "low": false,
+    "used": "12",
+    "total": "32",
+    "status": [
+     {
+      "task": "task revy-3 \\| run",
+      "state": "STUCK (5 min)",
+      "next": "review",
+      "agent": "revy-3",
+      "since": "09:10",
+      "last": "09:55"
+     },
+     {
+      "task": "task opsy-5 \\| run",
+      "state": "STOPPED (crash)",
+      "next": "review",
+      "agent": "opsy-5",
+      "since": "09:10",
+      "last": "09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now"
+     },
+     {
+      "task": "task checky-2 \\| run",
+      "state": "WAITING: decision dec-3",
+      "next": "—",
+      "agent": "checky-2",
+      "since": "09:10",
+      "last": "— editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now"
+     },
+     {
+      "task": "task devy-1 \\| run",
+      "state": "ACTIVE (2 steps left)",
+      "next": "review",
+      "agent": "devy-1",
+      "since": "09:10",
+      "last": "09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now"
+     },
+     {
+      "task": "task kitty-4 \\| run",
+      "state": "FINISHED: merged",
+      "next": "review",
+      "agent": "kitty-4",
+      "since": "—",
+      "last": "09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now"
+     }
+    ],
+    "shells": [
+     {
+      "age": "90 min",
+      "state": "idle",
+      "next": "kill it",
+      "shell": "npm run dev 3 \\| tee",
+      "owner": "devy-3"
+     },
+     {
+      "age": "30 min",
+      "state": "running",
+      "next": "kill it",
+      "shell": "npm run dev 1 \\| tee",
+      "owner": "devy-1"
+     }
+    ],
+    "resHead": [
+     "Resource",
+     "Used by",
+     "RAM",
+     "Resource",
+     "Used by",
+     "RAM"
+    ],
+    "flags": [
+     {
+      "flag": "DECISION",
+      "step": "answer it",
+      "level": "ACT",
+      "age": "—",
+      "who": "checky-2",
+      "problem": "dec-3 \\| waits"
+     },
+     {
+      "flag": "TASK CLOCK",
+      "step": "look",
+      "level": "WATCH",
+      "age": "—",
+      "who": "devy-1",
+      "problem": "devy-1: 81 min"
+     },
+     {
+      "flag": "—",
+      "step": "—",
+      "level": "INFO",
+      "age": "—",
+      "who": "—",
+      "problem": "stage: 2 MRs ready"
+     }
+    ],
+    "res": [
+     [
+      "service- number-5 …",
+      "devy-5",
+      "6.2",
+      "service- number-4 …",
+      "",
+      "4.9"
+     ],
+     [
+      "service- number-2 …",
+      "",
+      "2.5",
+      "service- number-1 …",
+      "devy-1",
+      "1.2"
+     ],
+     [
+      "service- number-3 …",
+      "devy-3",
+      "",
+      "",
+      "",
+      ""
+     ]
+    ],
+    "keepFree": "4",
+    "free": "20"
+   },
+   "fullEmpty": {
+    "agents": [],
+    "total": "16",
+    "shells": [],
+    "resHead": [
+     "Resource",
+     "Used by",
+     "RAM"
+    ],
+    "used": "12.8",
+    "versions": [],
+    "free": "3.2",
+    "full": true,
+    "keepFree": "4",
+    "flags": [],
+    "act": 0,
+    "sweep": [
+     "sweep: 12 s",
+     "kit: lint ok"
+    ],
+    "finished": [],
+    "watch": 0,
+    "res": [],
+    "next": "NEXT 5 min (calm)",
+    "live": 0,
+    "at": "2026-12-01 10:00",
+    "allFlags": [],
+    "resFull": [],
+    "status": [
+     {
+      "task": "nothing running",
+      "state": "—",
+      "next": "—",
+      "agent": "—",
+      "since": "—",
+      "last": "—"
+     }
+    ],
+    "low": true,
+    "shellsFull": []
+   },
+   "fullBusy": {
+    "agents": [
+     {
+      "state": "ACTIVE",
+      "task": "task devy-1 \\| run",
+      "next": "review",
+      "doing": "editing a very-long-path/that/needs/breaking/into/parts.ps1 now",
+      "name": "devy-1"
+     },
+     {
+      "state": "WAITING decision dec-3",
+      "task": "task checky-2 \\| run",
+      "next": "—",
+      "doing": "editing a very-long-path/that/needs/breaking/into/parts.ps1 now",
+      "name": "checky-2"
+     },
+     {
+      "state": "STUCK",
+      "task": "task revy-3 \\| run",
+      "next": "review",
+      "doing": "—",
+      "name": "revy-3"
+     },
+     {
+      "state": "STOPPED crash",
+      "task": "task opsy-5 \\| run",
+      "next": "review",
+      "doing": "editing a very-long-path/that/needs/breaking/into/parts.ps1 now",
+      "name": "opsy-5"
+     }
+    ],
+    "total": "32",
+    "shells": [
+     {
+      "age": "90 min",
+      "state": "idle",
+      "next": "kill it",
+      "shell": "npm run dev 3 \\| tee",
+      "owner": "devy-3"
+     },
+     {
+      "age": "30 min",
+      "state": "running",
+      "next": "kill it",
+      "shell": "npm run dev 1 \\| tee",
+      "owner": "devy-1"
+     }
+    ],
+    "resHead": [
+     "Resource",
+     "Used by",
+     "RAM",
+     "Resource",
+     "Used by",
+     "RAM"
+    ],
+    "used": "12",
+    "versions": [
+     "2.0.9",
+     "2.1.0"
+    ],
+    "free": "20",
+    "full": true,
+    "keepFree": "4",
+    "flags": [
+     {
+      "flag": "DECISION",
+      "step": "answer it",
+      "level": "ACT",
+      "age": "—",
+      "who": "checky-2",
+      "problem": "dec-3 \\| waits"
+     },
+     {
+      "flag": "TASK CLOCK",
+      "step": "look",
+      "level": "WATCH",
+      "age": "—",
+      "who": "devy-1",
+      "problem": "devy-1: 81 min"
+     },
+     {
+      "flag": "—",
+      "step": "—",
+      "level": "INFO",
+      "age": "—",
+      "who": "—",
+      "problem": "stage: 2 MRs ready"
+     }
+    ],
+    "act": 1,
+    "sweep": [
+     "sweep: 12 s",
+     "kit: lint ok"
+    ],
+    "finished": [
+     {
+      "state": "FINISHED merged",
+      "task": "task kitty-4 \\| run",
+      "next": "review",
+      "doing": "editing a very-long-path/that/needs/breaking/into/parts.ps1 now",
+      "name": "kitty-4"
+     }
+    ],
+    "watch": 1,
+    "res": [
+     [
+      "service- number-5 …",
+      "devy-5",
+      "6.2",
+      "service- number-4 …",
+      "",
+      "4.9"
+     ],
+     [
+      "service- number-2 …",
+      "",
+      "2.5",
+      "service- number-1 …",
+      "devy-1",
+      "1.2"
+     ],
+     [
+      "service- number-3 …",
+      "devy-3",
+      "",
+      "",
+      "",
+      ""
+     ]
+    ],
+    "next": "NEXT 5 min (calm)",
+    "live": 4,
+    "at": "2026-12-01 10:00",
+    "allFlags": [
+     {
+      "action": "look",
+      "level": "WATCH",
+      "flag": "TASK CLOCK devy-1: 81 min"
+     },
+     {
+      "action": "answer it",
+      "level": "ACT",
+      "flag": "DECISION dec-3 \\| waits"
+     },
+     {
+      "action": "—",
+      "level": "INFO",
+      "flag": "auto-fixed: x"
+     },
+     {
+      "action": "—",
+      "level": "INFO",
+      "flag": "stage: 2 MRs ready"
+     }
+    ],
+    "resFull": [
+     {
+      "holder": "devy-1",
+      "name": "service-number-1-with-a-long-name",
+      "gb": "1.234"
+     },
+     {
+      "holder": "—",
+      "name": "service-number-2-with-a-long-name",
+      "gb": "2.468"
+     },
+     {
+      "holder": "devy-3",
+      "name": "service-number-3-with-a-long-name",
+      "gb": "0"
+     },
+     {
+      "holder": "—",
+      "name": "service-number-4-with-a-long-name",
+      "gb": "4.936"
+     },
+     {
+      "holder": "devy-5",
+      "name": "service-number-5-with-a-long-name",
+      "gb": "6.17"
+     }
+    ],
+    "status": [
+     {
+      "task": "task revy-3 \\| run",
+      "state": "STUCK (5 min)",
+      "next": "review",
+      "agent": "revy-3",
+      "since": "09:10",
+      "last": "09:55"
+     },
+     {
+      "task": "task opsy-5 \\| run",
+      "state": "STOPPED (crash)",
+      "next": "review",
+      "agent": "opsy-5",
+      "since": "09:10",
+      "last": "09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now"
+     },
+     {
+      "task": "task checky-2 \\| run",
+      "state": "WAITING: decision dec-3",
+      "next": "—",
+      "agent": "checky-2",
+      "since": "09:10",
+      "last": "— editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now"
+     },
+     {
+      "task": "task devy-1 \\| run",
+      "state": "ACTIVE (2 steps left)",
+      "next": "review",
+      "agent": "devy-1",
+      "since": "09:10",
+      "last": "09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now"
+     },
+     {
+      "task": "task kitty-4 \\| run",
+      "state": "FINISHED: merged",
+      "next": "review",
+      "agent": "kitty-4",
+      "since": "—",
+      "last": "09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now"
+     }
+    ],
+    "low": false,
+    "shellsFull": [
+     {
+      "dir": "D:/x",
+      "last": "ready \\| ok",
+      "cmd": "npm run dev \\n line2",
+      "quiet": "5",
+      "age": "30",
+      "next": "kill it",
+      "state": "running",
+      "owner": "devy-1",
+      "pid": "101"
+     },
+     {
+      "dir": "D:/x",
+      "last": "ready \\| ok",
+      "cmd": "npm run dev \\n line2",
+      "quiet": "5",
+      "age": "90",
+      "next": "kill it",
+      "state": "idle",
+      "owner": "devy-3",
+      "pid": "103"
+     }
+    ]
+   }
+  },
+  "golden": {
+   "empty@10:markdown": "| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| — | nothing running | — | — | — | — |\n\n**RAM** 12.8 / 16 GB used, 3.2 GB free (below the floor 4 GB)\n",
+   "empty@50:markdown": "| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| — | nothing running | — | — | — | — |\n\n**RAM** 12.8 / 16 GB used, 3.2 GB free (below the floor 4 GB)\n",
+   "empty@90:markdown": "| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| — | nothing running | — | — | — | — |\n\n**RAM** 12.8 / 16 GB used, 3.2 GB free (below the floor 4 GB)\n",
+   "busy@10:markdown": "| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| revy-3 | task revy-3 \\| run | STUCK (5 min) | 09:10 | 09:55 | review |\n| opsy-5 | task opsy-5 \\| run | STOPPED (crash) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| checky-2 | task checky-2 \\| run | WAITING: decision dec-3 | 09:10 | — editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | — |\n| devy-1 | task devy-1 \\| run | ACTIVE (2 steps left) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| kitty-4 | task kitty-4 \\| run | FINISHED: merged | — | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n\n| Level | Flag | Who / item | Age | Problem | Next step |\n|---|---|---|---|---|---|\n| ACT | DECISION | checky-2 | — | dec-3 \\| waits | answer it |\n| WATCH | TASK CLOCK | devy-1 | — | devy-1: 81 min | look |\n| INFO | — | — | — | stage: 2 MRs ready | — |\n\n**RAM** 12 / 32 GB used, 20 GB free\n\n| Resource | Used by | RAM | Resource | Used by | RAM |\n|---|---|---|---|---|---|\n| service- number-5 … | devy-5 | 6.2 | service- number-4 … |  | 4.9 |\n| service- number-2 … |  | 2.5 | service- number-1 … | devy-1 | 1.2 |\n| service- number-3 … | devy-3 |  |  |  |  |\n\n| Shell | Owner | Age | State | Next |\n|---|---|---|---|---|\n| npm run dev 3 \\| tee | devy-3 | 90 min | idle | kill it |\n| npm run dev 1 \\| tee | devy-1 | 30 min | running | kill it |\n",
+   "busy@50:markdown": "| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| revy-3 | task revy-3 \\| run | STUCK (5 min) | 09:10 | 09:55 | review |\n| opsy-5 | task opsy-5 \\| run | STOPPED (crash) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| checky-2 | task checky-2 \\| run | WAITING: decision dec-3 | 09:10 | — editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | — |\n| devy-1 | task devy-1 \\| run | ACTIVE (2 steps left) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| kitty-4 | task kitty-4 \\| run | FINISHED: merged | — | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n\n| Level | Flag | Who / item | Age | Problem | Next step |\n|---|---|---|---|---|---|\n| ACT | DECISION | checky-2 | — | dec-3 \\| waits | answer it |\n| WATCH | TASK CLOCK | devy-1 | — | devy-1: 81 min | look |\n| INFO | — | — | — | stage: 2 MRs ready | — |\n\n**RAM** 12 / 32 GB used, 20 GB free\n\n| Resource | Used by | RAM | Resource | Used by | RAM |\n|---|---|---|---|---|---|\n| service- number-5 … | devy-5 | 6.2 | service- number-4 … |  | 4.9 |\n| service- number-2 … |  | 2.5 | service- number-1 … | devy-1 | 1.2 |\n| service- number-3 … | devy-3 |  |  |  |  |\n\n| Shell | Owner | Age | State | Next |\n|---|---|---|---|---|\n| npm run dev 3 \\| tee | devy-3 | 90 min | idle | kill it |\n| npm run dev 1 \\| tee | devy-1 | 30 min | running | kill it |\n",
+   "busy@90:markdown": "| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| revy-3 | task revy-3 \\| run | STUCK (5 min) | 09:10 | 09:55 | review |\n| opsy-5 | task opsy-5 \\| run | STOPPED (crash) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| checky-2 | task checky-2 \\| run | WAITING: decision dec-3 | 09:10 | — editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | — |\n| devy-1 | task devy-1 \\| run | ACTIVE (2 steps left) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| kitty-4 | task kitty-4 \\| run | FINISHED: merged | — | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n\n| Level | Flag | Who / item | Age | Problem | Next step |\n|---|---|---|---|---|---|\n| ACT | DECISION | checky-2 | — | dec-3 \\| waits | answer it |\n| WATCH | TASK CLOCK | devy-1 | — | devy-1: 81 min | look |\n| INFO | — | — | — | stage: 2 MRs ready | — |\n\n**RAM** 12 / 32 GB used, 20 GB free\n\n| Resource | Used by | RAM | Resource | Used by | RAM |\n|---|---|---|---|---|---|\n| service- number-5 … | devy-5 | 6.2 | service- number-4 … |  | 4.9 |\n| service- number-2 … |  | 2.5 | service- number-1 … | devy-1 | 1.2 |\n| service- number-3 … | devy-3 |  |  |  |  |\n\n| Shell | Owner | Age | State | Next |\n|---|---|---|---|---|\n| npm run dev 3 \\| tee | devy-3 | 90 min | idle | kill it |\n| npm run dev 1 \\| tee | devy-1 | 30 min | running | kill it |\n",
+   "fullEmpty@10:markdown": "# Supervise report 2026-12-01 10:00\n**Result:** 0 ACT · 0 WATCH · 0 live · NEXT 5 min (calm)\n\n| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| — | nothing running | — | — | — | — |\n\n**RAM** 12.8 / 16 GB used, 3.2 GB free (below the floor 4 GB)\n\n\n## Agents (whole cells)\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n\n## Finished today\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n\n## All flags\n\n| Level | Flag | Action |\n|---|---|---|\n\n## Resources\n\n| Resource | Holder | GB |\n|---|---|---|\n\n## Shells (whole commands)\n\n| PID | Owner | Age min | State | Quiet min | Dir | Command | Last line | Next |\n|---|---|---|---|---|---|---|---|---|\n\n## Sweep\n\n| Sweep output |\n|---|\n| sweep: 12 s |\n| kit: lint ok |",
+   "fullEmpty@50:markdown": "# Supervise report 2026-12-01 10:00\n**Result:** 0 ACT · 0 WATCH · 0 live · NEXT 5 min (calm)\n\n| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| — | nothing running | — | — | — | — |\n\n**RAM** 12.8 / 16 GB used, 3.2 GB free (below the floor 4 GB)\n\n\n## Agents (whole cells)\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n\n## Finished today\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n\n## All flags\n\n| Level | Flag | Action |\n|---|---|---|\n\n## Resources\n\n| Resource | Holder | GB |\n|---|---|---|\n\n## Shells (whole commands)\n\n| PID | Owner | Age min | State | Quiet min | Dir | Command | Last line | Next |\n|---|---|---|---|---|---|---|---|---|\n\n## Sweep\n\n| Sweep output |\n|---|\n| sweep: 12 s |\n| kit: lint ok |",
+   "fullEmpty@90:markdown": "# Supervise report 2026-12-01 10:00\n**Result:** 0 ACT · 0 WATCH · 0 live · NEXT 5 min (calm)\n\n| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| — | nothing running | — | — | — | — |\n\n**RAM** 12.8 / 16 GB used, 3.2 GB free (below the floor 4 GB)\n\n\n## Agents (whole cells)\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n\n## Finished today\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n\n## All flags\n\n| Level | Flag | Action |\n|---|---|---|\n\n## Resources\n\n| Resource | Holder | GB |\n|---|---|---|\n\n## Shells (whole commands)\n\n| PID | Owner | Age min | State | Quiet min | Dir | Command | Last line | Next |\n|---|---|---|---|---|---|---|---|---|\n\n## Sweep\n\n| Sweep output |\n|---|\n| sweep: 12 s |\n| kit: lint ok |",
+   "fullBusy@10:markdown": "# Supervise report 2026-12-01 10:00\n**Result:** 1 ACT · 1 WATCH · 4 live · NEXT 5 min (calm) · transcripts: 2.0.9, 2.1.0\n\n| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| revy-3 | task revy-3 \\| run | STUCK (5 min) | 09:10 | 09:55 | review |\n| opsy-5 | task opsy-5 \\| run | STOPPED (crash) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| checky-2 | task checky-2 \\| run | WAITING: decision dec-3 | 09:10 | — editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | — |\n| devy-1 | task devy-1 \\| run | ACTIVE (2 steps left) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| kitty-4 | task kitty-4 \\| run | FINISHED: merged | — | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n\n| Level | Flag | Who / item | Age | Problem | Next step |\n|---|---|---|---|---|---|\n| ACT | DECISION | checky-2 | — | dec-3 \\| waits | answer it |\n| WATCH | TASK CLOCK | devy-1 | — | devy-1: 81 min | look |\n| INFO | — | — | — | stage: 2 MRs ready | — |\n\n**RAM** 12 / 32 GB used, 20 GB free\n\n| Resource | Used by | RAM | Resource | Used by | RAM |\n|---|---|---|---|---|---|\n| service- number-5 … | devy-5 | 6.2 | service- number-4 … |  | 4.9 |\n| service- number-2 … |  | 2.5 | service- number-1 … | devy-1 | 1.2 |\n| service- number-3 … | devy-3 |  |  |  |  |\n\n| Shell | Owner | Age | State | Next |\n|---|---|---|---|---|\n| npm run dev 3 \\| tee | devy-3 | 90 min | idle | kill it |\n| npm run dev 1 \\| tee | devy-1 | 30 min | running | kill it |\n\n\n## Agents (whole cells)\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n| devy-1 | task devy-1 \\| run | ACTIVE | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | review |\n| checky-2 | task checky-2 \\| run | WAITING decision dec-3 | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | — |\n| revy-3 | task revy-3 \\| run | STUCK | — | review |\n| opsy-5 | task opsy-5 \\| run | STOPPED crash | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | review |\n\n## Finished today\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n| kitty-4 | task kitty-4 \\| run | FINISHED merged | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | review |\n\n## All flags\n\n| Level | Flag | Action |\n|---|---|---|\n| WATCH | TASK CLOCK devy-1: 81 min | look |\n| ACT | DECISION dec-3 \\| waits | answer it |\n| INFO | auto-fixed: x | — |\n| INFO | stage: 2 MRs ready | — |\n\n## Resources\n\n| Resource | Holder | GB |\n|---|---|---|\n| service-number-1-with-a-long-name | devy-1 | 1.234 |\n| service-number-2-with-a-long-name | — | 2.468 |\n| service-number-3-with-a-long-name | devy-3 | 0 |\n| service-number-4-with-a-long-name | — | 4.936 |\n| service-number-5-with-a-long-name | devy-5 | 6.17 |\n\n## Shells (whole commands)\n\n| PID | Owner | Age min | State | Quiet min | Dir | Command | Last line | Next |\n|---|---|---|---|---|---|---|---|---|\n| 101 | devy-1 | 30 | running | 5 | D:/x | npm run dev \\n line2 | ready \\| ok | kill it |\n| 103 | devy-3 | 90 | idle | 5 | D:/x | npm run dev \\n line2 | ready \\| ok | kill it |\n\n## Sweep\n\n| Sweep output |\n|---|\n| sweep: 12 s |\n| kit: lint ok |",
+   "fullBusy@50:markdown": "# Supervise report 2026-12-01 10:00\n**Result:** 1 ACT · 1 WATCH · 4 live · NEXT 5 min (calm) · transcripts: 2.0.9, 2.1.0\n\n| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| revy-3 | task revy-3 \\| run | STUCK (5 min) | 09:10 | 09:55 | review |\n| opsy-5 | task opsy-5 \\| run | STOPPED (crash) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| checky-2 | task checky-2 \\| run | WAITING: decision dec-3 | 09:10 | — editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | — |\n| devy-1 | task devy-1 \\| run | ACTIVE (2 steps left) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| kitty-4 | task kitty-4 \\| run | FINISHED: merged | — | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n\n| Level | Flag | Who / item | Age | Problem | Next step |\n|---|---|---|---|---|---|\n| ACT | DECISION | checky-2 | — | dec-3 \\| waits | answer it |\n| WATCH | TASK CLOCK | devy-1 | — | devy-1: 81 min | look |\n| INFO | — | — | — | stage: 2 MRs ready | — |\n\n**RAM** 12 / 32 GB used, 20 GB free\n\n| Resource | Used by | RAM | Resource | Used by | RAM |\n|---|---|---|---|---|---|\n| service- number-5 … | devy-5 | 6.2 | service- number-4 … |  | 4.9 |\n| service- number-2 … |  | 2.5 | service- number-1 … | devy-1 | 1.2 |\n| service- number-3 … | devy-3 |  |  |  |  |\n\n| Shell | Owner | Age | State | Next |\n|---|---|---|---|---|\n| npm run dev 3 \\| tee | devy-3 | 90 min | idle | kill it |\n| npm run dev 1 \\| tee | devy-1 | 30 min | running | kill it |\n\n\n## Agents (whole cells)\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n| devy-1 | task devy-1 \\| run | ACTIVE | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | review |\n| checky-2 | task checky-2 \\| run | WAITING decision dec-3 | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | — |\n| revy-3 | task revy-3 \\| run | STUCK | — | review |\n| opsy-5 | task opsy-5 \\| run | STOPPED crash | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | review |\n\n## Finished today\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n| kitty-4 | task kitty-4 \\| run | FINISHED merged | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | review |\n\n## All flags\n\n| Level | Flag | Action |\n|---|---|---|\n| WATCH | TASK CLOCK devy-1: 81 min | look |\n| ACT | DECISION dec-3 \\| waits | answer it |\n| INFO | auto-fixed: x | — |\n| INFO | stage: 2 MRs ready | — |\n\n## Resources\n\n| Resource | Holder | GB |\n|---|---|---|\n| service-number-1-with-a-long-name | devy-1 | 1.234 |\n| service-number-2-with-a-long-name | — | 2.468 |\n| service-number-3-with-a-long-name | devy-3 | 0 |\n| service-number-4-with-a-long-name | — | 4.936 |\n| service-number-5-with-a-long-name | devy-5 | 6.17 |\n\n## Shells (whole commands)\n\n| PID | Owner | Age min | State | Quiet min | Dir | Command | Last line | Next |\n|---|---|---|---|---|---|---|---|---|\n| 101 | devy-1 | 30 | running | 5 | D:/x | npm run dev \\n line2 | ready \\| ok | kill it |\n| 103 | devy-3 | 90 | idle | 5 | D:/x | npm run dev \\n line2 | ready \\| ok | kill it |\n\n## Sweep\n\n| Sweep output |\n|---|\n| sweep: 12 s |\n| kit: lint ok |",
+   "fullBusy@90:markdown": "# Supervise report 2026-12-01 10:00\n**Result:** 1 ACT · 1 WATCH · 4 live · NEXT 5 min (calm) · transcripts: 2.0.9, 2.1.0\n\n| Agent | Task / run | State | Since | Last progress | Next |\n|---|---|---|---|---|---|\n| revy-3 | task revy-3 \\| run | STUCK (5 min) | 09:10 | 09:55 | review |\n| opsy-5 | task opsy-5 \\| run | STOPPED (crash) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| checky-2 | task checky-2 \\| run | WAITING: decision dec-3 | 09:10 | — editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | — |\n| devy-1 | task devy-1 \\| run | ACTIVE (2 steps left) | 09:10 | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n| kitty-4 | task kitty-4 \\| run | FINISHED: merged | — | 09:55 editing a very-long- path/that/ needs/ breaking/ into/parts. ps1 now | review |\n\n| Level | Flag | Who / item | Age | Problem | Next step |\n|---|---|---|---|---|---|\n| ACT | DECISION | checky-2 | — | dec-3 \\| waits | answer it |\n| WATCH | TASK CLOCK | devy-1 | — | devy-1: 81 min | look |\n| INFO | — | — | — | stage: 2 MRs ready | — |\n\n**RAM** 12 / 32 GB used, 20 GB free\n\n| Resource | Used by | RAM | Resource | Used by | RAM |\n|---|---|---|---|---|---|\n| service- number-5 … | devy-5 | 6.2 | service- number-4 … |  | 4.9 |\n| service- number-2 … |  | 2.5 | service- number-1 … | devy-1 | 1.2 |\n| service- number-3 … | devy-3 |  |  |  |  |\n\n| Shell | Owner | Age | State | Next |\n|---|---|---|---|---|\n| npm run dev 3 \\| tee | devy-3 | 90 min | idle | kill it |\n| npm run dev 1 \\| tee | devy-1 | 30 min | running | kill it |\n\n\n## Agents (whole cells)\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n| devy-1 | task devy-1 \\| run | ACTIVE | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | review |\n| checky-2 | task checky-2 \\| run | WAITING decision dec-3 | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | — |\n| revy-3 | task revy-3 \\| run | STUCK | — | review |\n| opsy-5 | task opsy-5 \\| run | STOPPED crash | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | review |\n\n## Finished today\n\n| Agent | Task | State | Doing | Next |\n|---|---|---|---|---|\n| kitty-4 | task kitty-4 \\| run | FINISHED merged | editing a very-long-path/that/needs/breaking/into/parts.ps1 now | review |\n\n## All flags\n\n| Level | Flag | Action |\n|---|---|---|\n| WATCH | TASK CLOCK devy-1: 81 min | look |\n| ACT | DECISION dec-3 \\| waits | answer it |\n| INFO | auto-fixed: x | — |\n| INFO | stage: 2 MRs ready | — |\n\n## Resources\n\n| Resource | Holder | GB |\n|---|---|---|\n| service-number-1-with-a-long-name | devy-1 | 1.234 |\n| service-number-2-with-a-long-name | — | 2.468 |\n| service-number-3-with-a-long-name | devy-3 | 0 |\n| service-number-4-with-a-long-name | — | 4.936 |\n| service-number-5-with-a-long-name | devy-5 | 6.17 |\n\n## Shells (whole commands)\n\n| PID | Owner | Age min | State | Quiet min | Dir | Command | Last line | Next |\n|---|---|---|---|---|---|---|---|---|\n| 101 | devy-1 | 30 | running | 5 | D:/x | npm run dev \\n line2 | ready \\| ok | kill it |\n| 103 | devy-3 | 90 | idle | 5 | D:/x | npm run dev \\n line2 | ready \\| ok | kill it |\n\n## Sweep\n\n| Sweep output |\n|---|\n| sweep: 12 s |\n| kit: lint ok |"
+  }
+ },
+ "task": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "minimal": {
+    "goal": "",
+    "labels": {
+     "goal": "Goal",
+     "problem": "Problem",
+     "links": "Links",
+     "acceptance": "Acceptance",
+     "items": "Items"
+    },
+    "items": [],
+    "links": [],
+    "problem": "Login fails.",
+    "docs": [],
+    "acceptance": []
+   },
+   "full": {
+    "goal": "g.",
+    "labels": {
+     "goal": "Goal",
+     "problem": "Problem",
+     "links": "Links",
+     "acceptance": "Acceptance",
+     "items": "Items"
+    },
+    "items": [
+     "A1 · first x",
+     "A2 · two / three",
+     "S1 · sub"
+    ],
+    "links": [
+     "https://t/1",
+     "[Spec](https://t/2)",
+     "[https://t/3](https://t/3)"
+    ],
+    "problem": "p | pipe \\ back",
+    "docs": [
+     {
+      "url": "https://d/h",
+      "label": "Testing doc (human)"
+     },
+     {
+      "url": "https://d/a",
+      "label": "Testing doc (AI)"
+     }
+    ],
+    "acceptance": [
+     "works",
+     "line\\one"
+    ]
+   },
+   "edge": {
+    "goal": "",
+    "labels": {
+     "goal": "Goal",
+     "problem": "Problem",
+     "links": "Links",
+     "acceptance": "Acceptance",
+     "items": "Items"
+    },
+    "items": [],
+    "links": [],
+    "problem": "multi\nline",
+    "docs": [
+     {
+      "url": "https://d/legacy",
+      "label": "Testing doc (human)"
+     }
+    ],
+    "acceptance": [
+     "a"
+    ]
+   }
+  },
+  "golden": {
+   "minimal@10:markdown": "**Problem:** Login fails.",
+   "minimal@50:markdown": "**Problem:** Login fails.",
+   "minimal@90:markdown": "**Problem:** Login fails.",
+   "full@10:markdown": "**Testing doc (human):** [open](https://d/h)\n\n**Testing doc (AI):** [open](https://d/a)\n\n**Problem:** p | pipe \\ back\n\n**Goal:** g.\n\n**Items:**\n- A1 · first x\n- A2 · two / three\n- S1 · sub\n\n**Acceptance:**\n- works\n- line\\one\n\n**Links:** https://t/1 · [Spec](https://t/2) · [https://t/3](https://t/3)",
+   "full@50:markdown": "**Testing doc (human):** [open](https://d/h)\n\n**Testing doc (AI):** [open](https://d/a)\n\n**Problem:** p | pipe \\ back\n\n**Goal:** g.\n\n**Items:**\n- A1 · first x\n- A2 · two / three\n- S1 · sub\n\n**Acceptance:**\n- works\n- line\\one\n\n**Links:** https://t/1 · [Spec](https://t/2) · [https://t/3](https://t/3)",
+   "full@90:markdown": "**Testing doc (human):** [open](https://d/h)\n\n**Testing doc (AI):** [open](https://d/a)\n\n**Problem:** p | pipe \\ back\n\n**Goal:** g.\n\n**Items:**\n- A1 · first x\n- A2 · two / three\n- S1 · sub\n\n**Acceptance:**\n- works\n- line\\one\n\n**Links:** https://t/1 · [Spec](https://t/2) · [https://t/3](https://t/3)",
+   "edge@10:markdown": "**Testing doc (human):** [open](https://d/legacy)\n\n**Problem:** multi\nline\n\n**Acceptance:**\n- a",
+   "edge@50:markdown": "**Testing doc (human):** [open](https://d/legacy)\n\n**Problem:** multi\nline\n\n**Acceptance:**\n- a",
+   "edge@90:markdown": "**Testing doc (human):** [open](https://d/legacy)\n\n**Problem:** multi\nline\n\n**Acceptance:**\n- a"
+  }
+ },
+ "triage": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "fixonly": {
+    "out": [],
+    "summary": [
+     "1 fix"
+    ],
+    "counts": [
+     {
+      "fix": 1,
+      "all": "1",
+      "already": 0,
+      "defer": 0,
+      "duplicate": 0,
+      "sev": "high"
+     },
+     {
+      "fix": 1,
+      "all": "**1**",
+      "already": 0,
+      "defer": 0,
+      "duplicate": 0,
+      "sev": "**Total**"
+     }
+    ],
+    "total": 1
+   },
+   "full": {
+    "out": [
+     {
+      "id": "A-2",
+      "reason": "two / pipe (decision dec-9)",
+      "sev": "high",
+      "verdict": "deferred"
+     },
+     {
+      "id": "A-3",
+      "reason": "three",
+      "sev": "high",
+      "verdict": "duplicate of A-1"
+     }
+    ],
+    "summary": [
+     "2 fix",
+     "1 defer",
+     "1 duplicate",
+     "1 already fixed"
+    ],
+    "counts": [
+     {
+      "fix": 1,
+      "all": "1",
+      "already": 0,
+      "defer": 0,
+      "duplicate": 0,
+      "sev": "critical"
+     },
+     {
+      "fix": 0,
+      "all": "2",
+      "already": 0,
+      "defer": 1,
+      "duplicate": 1,
+      "sev": "high"
+     },
+     {
+      "fix": 0,
+      "all": "1",
+      "already": 1,
+      "defer": 0,
+      "duplicate": 0,
+      "sev": "low"
+     },
+     {
+      "fix": 1,
+      "all": "1",
+      "already": 0,
+      "defer": 0,
+      "duplicate": 0,
+      "sev": "odd"
+     },
+     {
+      "fix": 2,
+      "all": "**5**",
+      "already": 1,
+      "defer": 1,
+      "duplicate": 1,
+      "sev": "**Total**"
+     }
+    ],
+    "total": 5
+   }
+  },
+  "golden": {
+   "fixonly@10:markdown": "**Triage**: 1 = 1 fix\n\n| Severity | fix | defer | duplicate | already fixed | Total |\n|---|---|---|---|---|---|\n| high | 1 | 0 | 0 | 0 | 1 |\n| **Total** | 1 | 0 | 0 | 0 | **1** |",
+   "fixonly@50:markdown": "**Triage**: 1 = 1 fix\n\n| Severity | fix | defer | duplicate | already fixed | Total |\n|---|---|---|---|---|---|\n| high | 1 | 0 | 0 | 0 | 1 |\n| **Total** | 1 | 0 | 0 | 0 | **1** |",
+   "fixonly@90:markdown": "**Triage**: 1 = 1 fix\n\n| Severity | fix | defer | duplicate | already fixed | Total |\n|---|---|---|---|---|---|\n| high | 1 | 0 | 0 | 0 | 1 |\n| **Total** | 1 | 0 | 0 | 0 | **1** |",
+   "full@10:markdown": "**Triage**: 5 = 2 fix · 1 defer · 1 duplicate · 1 already fixed\n\n| Severity | fix | defer | duplicate | already fixed | Total |\n|---|---|---|---|---|---|\n| critical | 1 | 0 | 0 | 0 | 1 |\n| high | 0 | 1 | 1 | 0 | 2 |\n| low | 0 | 0 | 0 | 1 | 1 |\n| odd | 1 | 0 | 0 | 0 | 1 |\n| **Total** | 2 | 1 | 1 | 1 | **5** |\n\n**Not in this wave**\n\n| Id | Severity | Verdict | Reason |\n|---|---|---|---|\n| A-2 | high | deferred | two / pipe (decision dec-9) |\n| A-3 | high | duplicate of A-1 | three |",
+   "full@50:markdown": "**Triage**: 5 = 2 fix · 1 defer · 1 duplicate · 1 already fixed\n\n| Severity | fix | defer | duplicate | already fixed | Total |\n|---|---|---|---|---|---|\n| critical | 1 | 0 | 0 | 0 | 1 |\n| high | 0 | 1 | 1 | 0 | 2 |\n| low | 0 | 0 | 0 | 1 | 1 |\n| odd | 1 | 0 | 0 | 0 | 1 |\n| **Total** | 2 | 1 | 1 | 1 | **5** |\n\n**Not in this wave**\n\n| Id | Severity | Verdict | Reason |\n|---|---|---|---|\n| A-2 | high | deferred | two / pipe (decision dec-9) |\n| A-3 | high | duplicate of A-1 | three |",
+   "full@90:markdown": "**Triage**: 5 = 2 fix · 1 defer · 1 duplicate · 1 already fixed\n\n| Severity | fix | defer | duplicate | already fixed | Total |\n|---|---|---|---|---|---|\n| critical | 1 | 0 | 0 | 0 | 1 |\n| high | 0 | 1 | 1 | 0 | 2 |\n| low | 0 | 0 | 0 | 1 | 1 |\n| odd | 1 | 0 | 0 | 0 | 1 |\n| **Total** | 2 | 1 | 1 | 1 | **5** |\n\n**Not in this wave**\n\n| Id | Severity | Verdict | Reason |\n|---|---|---|---|\n| A-2 | high | deferred | two / pipe (decision dec-9) |\n| A-3 | high | duplicate of A-1 | three |"
+  }
+ },
+ "watch-comment": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "min": {
+    "env": "stage",
+    "signature": "timeout | gateway",
+    "count": 30,
+    "window": "10:00-10:15"
+   },
+   "full": {
+    "env": "prod",
+    "signature": "NullPointer in OrderService.total",
+    "count": 12,
+    "before": 0,
+    "window": "2026-12-01 10:00-12:00",
+    "sample": "at OrderService.java:88",
+    "query": "https://logs/q/saved-1",
+    "evidence": "https://logs/q/1"
+   }
+  },
+  "golden": {
+   "min@10:markdown": "**timeout | gateway** on stage: 30 in 10:00-10:15",
+   "min@50:markdown": "**timeout | gateway** on stage: 30 in 10:00-10:15",
+   "min@90:markdown": "**timeout | gateway** on stage: 30 in 10:00-10:15",
+   "full@10:markdown": "**NullPointer in OrderService.total** on prod: 12 in 2026-12-01 10:00-12:00 (baseline 0)\nSample: at OrderService.java:88\nQuery: https://logs/q/saved-1\nEvidence: https://logs/q/1",
+   "full@50:markdown": "**NullPointer in OrderService.total** on prod: 12 in 2026-12-01 10:00-12:00 (baseline 0)\nSample: at OrderService.java:88\nQuery: https://logs/q/saved-1\nEvidence: https://logs/q/1",
+   "full@90:markdown": "**NullPointer in OrderService.total** on prod: 12 in 2026-12-01 10:00-12:00 (baseline 0)\nSample: at OrderService.java:88\nQuery: https://logs/q/saved-1\nEvidence: https://logs/q/1"
+  }
+ },
+ "watch-report": {
+  "points": [
+   10,
+   50,
+   90
+  ],
+  "data": {
+   "quiet": {
+    "env": "stage",
+    "kind": "window",
+    "window": "10:00-10:15",
+    "result": "0 new signatures."
+   },
+   "busy": {
+    "env": "prod",
+    "kind": "sweep",
+    "window": "2026-11-30 00:00 - 2026-12-01 00:00",
+    "baseline": "the 24 h before",
+    "result": "1 new, 1 up: 1 [Bug] opened.",
+    "sources": [
+     {
+      "name": "logs",
+      "query": "level:error | count by message"
+     },
+     {
+      "name": "monitoring",
+      "query": "SELECT count(*) FROM errors"
+     }
+    ],
+    "signatures": [
+     {
+      "signature": "NullPointer in OrderService.total",
+      "state": "new",
+      "count": 12,
+      "before": 0,
+      "sample": "at OrderService.java:88",
+      "task": "T42"
+     },
+     {
+      "signature": "timeout | gateway",
+      "state": "up",
+      "count": 30,
+      "before": 9,
+      "sample": "504 from /api/pay"
+     }
+    ],
+    "actions": [
+     "[Bug] T42 opened (new signature)",
+     "comment on T7: timeout up 9 -> 30"
+    ]
+   }
+  },
+  "golden": {
+   "quiet@10:markdown": "# Watch stage window: 10:00-10:15\n\n**Result:** 0 new signatures.\n\n**Window:** 10:00-10:15\n\n## Signatures\nn/a — no errors in the window\n\n## Actions\nn/a — nothing new\n",
+   "quiet@50:markdown": "# Watch stage window: 10:00-10:15\n\n**Result:** 0 new signatures.\n\n**Window:** 10:00-10:15\n\n## Signatures\nn/a — no errors in the window\n\n## Actions\nn/a — nothing new\n",
+   "quiet@90:markdown": "# Watch stage window: 10:00-10:15\n\n**Result:** 0 new signatures.\n\n**Window:** 10:00-10:15\n\n## Signatures\nn/a — no errors in the window\n\n## Actions\nn/a — nothing new\n",
+   "busy@10:markdown": "# Watch prod sweep: 2026-11-30 00:00 - 2026-12-01 00:00\n\n**Result:** 1 new, 1 up: 1 [Bug] opened.\n\n**Window:** 2026-11-30 00:00 - 2026-12-01 00:00\n**Baseline:** the 24 h before\n\n## Sources\n| Source | Query |\n|---|---|\n| logs | level:error \\| count by message |\n| monitoring | SELECT count(*) FROM errors |\n\n## Signatures\n| Signature | State | Count | Before | Sample | Task |\n|---|---|---|---|---|---|\n| NullPointer in OrderService.total | new | 12 | 0 | at OrderService.java:88 | T42 |\n| timeout \\| gateway | up | 30 | 9 | 504 from /api/pay |  |\n\n## Actions\n- [Bug] T42 opened (new signature)\n- comment on T7: timeout up 9 -> 30\n",
+   "busy@50:markdown": "# Watch prod sweep: 2026-11-30 00:00 - 2026-12-01 00:00\n\n**Result:** 1 new, 1 up: 1 [Bug] opened.\n\n**Window:** 2026-11-30 00:00 - 2026-12-01 00:00\n**Baseline:** the 24 h before\n\n## Sources\n| Source | Query |\n|---|---|\n| logs | level:error \\| count by message |\n| monitoring | SELECT count(*) FROM errors |\n\n## Signatures\n| Signature | State | Count | Before | Sample | Task |\n|---|---|---|---|---|---|\n| NullPointer in OrderService.total | new | 12 | 0 | at OrderService.java:88 | T42 |\n| timeout \\| gateway | up | 30 | 9 | 504 from /api/pay |  |\n\n## Actions\n- [Bug] T42 opened (new signature)\n- comment on T7: timeout up 9 -> 30\n",
+   "busy@90:markdown": "# Watch prod sweep: 2026-11-30 00:00 - 2026-12-01 00:00\n\n**Result:** 1 new, 1 up: 1 [Bug] opened.\n\n**Window:** 2026-11-30 00:00 - 2026-12-01 00:00\n**Baseline:** the 24 h before\n\n## Sources\n| Source | Query |\n|---|---|\n| logs | level:error \\| count by message |\n| monitoring | SELECT count(*) FROM errors |\n\n## Signatures\n| Signature | State | Count | Before | Sample | Task |\n|---|---|---|---|---|---|\n| NullPointer in OrderService.total | new | 12 | 0 | at OrderService.java:88 | T42 |\n| timeout \\| gateway | up | 30 | 9 | 504 from /api/pay |  |\n\n## Actions\n- [Bug] T42 opened (new signature)\n- comment on T7: timeout up 9 -> 30\n"
+  }
+ },
+ "wave-brief": {
+  "points": [
+   50
+  ],
+  "data": {
+   "minimal": {
+    "name": "w1",
+    "date": "2026-12-01",
+    "kitDir": "<kit>",
+    "today": [
+     "**Today:** —"
+    ],
+    "items": "—",
+    "decisions": "none",
+    "localEnv": "none",
+    "testEnv": "—",
+    "repos": [],
+    "agents": [
+     [
+      "solo-area",
+      "X1",
+      "",
+      "any",
+      "",
+      "",
+      "",
+      "no"
+     ]
+    ],
+    "overlaps": "none",
+    "contractsFile": "w1.contracts.md",
+    "crossing": 0,
+    "branch": "f/<tag><task>-<slug>",
+    "tracker": "—",
+    "limits": [
+     "**MR limits** (`devtools.py mr` refuses over them; `devtools.py mr <worktree> --spec <mr.json> --check` first: the same gates,",
+     "nothing opened): mr-title: keyed task: `<type>(<scope>): <change> [<KEY>]`; else `mrTitleFormat`, default `<type>(<scope>):",
+     "<change> (<task id>)` · limits 1l 90ch; mr-body: ## Summary, ## Changes, ## How tested, ## Risks, ## Links · limits 260w each:3b",
+     "Links:9b Summary:40w"
+    ],
+    "order": [
+     [
+      "1",
+      "solo-area",
+      "—",
+      "—"
+     ]
+    ],
+    "questions": []
+   },
+   "full": {
+    "name": "orders-wave",
+    "date": "2026-12-01",
+    "kitDir": "D:/kit",
+    "today": [
+     "**Today:** Orders sort by id today; long words long words long words long words long words long words long words long words long",
+     "words long words long words long words long words long words long words long words long words long words long words long words"
+    ],
+    "items": "A1-A3",
+    "decisions": "dec-1",
+    "localEnv": "r3",
+    "testEnv": "stage",
+    "repos": [
+     [
+      "web",
+      "D:/web",
+      "main",
+      "",
+      ""
+     ]
+    ],
+    "agents": [
+     [
+      "orders-sort",
+      "A1, A2",
+      "orders | list",
+      "`web/src/orders/**`",
+      "web",
+      "",
+      "",
+      "yes: two screens"
+     ],
+     [
+      "api-sort",
+      "A3",
+      "api",
+      "any",
+      "api",
+      "0101-0105",
+      "mysql",
+      "no"
+     ]
+    ],
+    "overlaps": "none",
+    "contractsFile": "orders-wave.contracts.md",
+    "crossing": 1,
+    "specsOn": true,
+    "specs": "",
+    "branch": "f/T1-sort",
+    "tracker": "list 5",
+    "limits": [
+     "**MR limits** (`devtools.py mr` refuses over them; `devtools.py mr <worktree> --spec <mr.json> --check` first: the same gates,",
+     "nothing opened): mr-title: keyed task: `<type>(<scope>): <change> [<KEY>]`; else `mrTitleFormat`, default `<type>(<scope>):",
+     "<change> (<task id>)` · limits 1l 90ch; mr-body: ## Summary, ## Changes, ## How tested, ## Risks, ## Links · limits 260w each:3b",
+     "Links:9b Summary:40w"
+    ],
+    "order": [
+     [
+      "cycle",
+      "orders-sort, api-sort",
+      "T1, T2",
+      "api-sort, orders-sort"
+     ]
+    ],
+    "questions": [
+     "Which index? · blocks — · answers: rechy",
+     "Paging? · blocks api-sort · answers: owner"
+    ]
+   }
+  },
+  "golden": {
+   "minimal@50:markdown": "# Wave brief: w1, 2026-12-01\n**Read first:** `<kit>/skills/crafty/SKILL.md`; this brief wins where they differ.\n**Today:** —\n**Items:** — · **Decisions:** none; final, don't re-ask (a NEW choice -> crafty D1).\n**User-visible change** the items do not ask for -> `bossy.py decide ask` first (crafty D1); that item waits.\n**Local env:** none · **Test env after deploy:** — (never production).\n## Repos\n| Repo | Main checkout | Target | Link deps from | Migrations |\n|---|---|---|---|---|\n## Agents\n| Agent | Items | Area (screens / packages / files) | Paths (enforced) | Repos | Migration range | Services (leased, nothing else) | Complex? |\n|---|---|---|---|---|---|---|---|\n| solo-area | X1 |  | any |  |  |  | no |\n\n**Overlaps:** none · **Contracts:** `w1.contracts.md` (0 crossing)\n**Branch:** `f/<tag><task>-<slug>`, pool slots leased as the agent id · **Tracker:** —.\n**MR limits** (`devtools.py mr` refuses over them; `devtools.py mr <worktree> --spec <mr.json> --check` first: the same gates,\nnothing opened): mr-title: keyed task: `<type>(<scope>): <change> [<KEY>]`; else `mrTitleFormat`, default `<type>(<scope>):\n<change> (<task id>)` · limits 1l 90ch; mr-body: ## Summary, ## Changes, ## How tested, ## Risks, ## Links · limits 260w each:3b\nLinks:9b Summary:40w\nRule changes during the wave are appended below and to the contracts file: re-read both before every push.\n\n## Order (waves: a row runs in parallel; `crafty.py tracker order <parent> -Apply <brief>.order.json` links the tasks)\n| Wave | Areas (parallel) | Tasks | Waits on |\n|---|---|---|---|\n| 1 | solo-area | — | — |\n## openQuestions\nn/a — no open question\n## Findings (rechy)\nn/a — no spike yet (the Spike phase appends here)\n## Rule changes during the wave (newest last)\nn/a — none yet (appended during the wave)\n",
+   "full@50:markdown": "# Wave brief: orders-wave, 2026-12-01\n**Read first:** `D:/kit/skills/crafty/SKILL.md`; this brief wins where they differ.\n**Today:** Orders sort by id today; long words long words long words long words long words long words long words long words long\nwords long words long words long words long words long words long words long words long words long words long words long words\n**Items:** A1-A3 · **Decisions:** dec-1; final, don't re-ask (a NEW choice -> crafty D1).\n**User-visible change** the items do not ask for -> `bossy.py decide ask` first (crafty D1); that item waits.\n**Local env:** r3 · **Test env after deploy:** stage (never production).\n## Repos\n| Repo | Main checkout | Target | Link deps from | Migrations |\n|---|---|---|---|---|\n| web | D:/web | main |  |  |\n## Agents\n| Agent | Items | Area (screens / packages / files) | Paths (enforced) | Repos | Migration range | Services (leased, nothing else) | Complex? |\n|---|---|---|---|---|---|---|---|\n| orders-sort | A1, A2 | orders \\| list | `web/src/orders/**` | web |  |  | yes: two screens |\n| api-sort | A3 | api | any | api | 0101-0105 | mysql | no |\n\n**Overlaps:** none · **Contracts:** `orders-wave.contracts.md` (1 crossing)\n**Specs** (build against their S-ids; `devtools.py spec show <task>`): \n**Branch:** `f/T1-sort`, pool slots leased as the agent id · **Tracker:** list 5.\n**MR limits** (`devtools.py mr` refuses over them; `devtools.py mr <worktree> --spec <mr.json> --check` first: the same gates,\nnothing opened): mr-title: keyed task: `<type>(<scope>): <change> [<KEY>]`; else `mrTitleFormat`, default `<type>(<scope>):\n<change> (<task id>)` · limits 1l 90ch; mr-body: ## Summary, ## Changes, ## How tested, ## Risks, ## Links · limits 260w each:3b\nLinks:9b Summary:40w\nRule changes during the wave are appended below and to the contracts file: re-read both before every push.\n\n## Order (waves: a row runs in parallel; `crafty.py tracker order <parent> -Apply <brief>.order.json` links the tasks)\n| Wave | Areas (parallel) | Tasks | Waits on |\n|---|---|---|---|\n| cycle | orders-sort, api-sort | T1, T2 | api-sort, orders-sort |\n## openQuestions\nWhich index? · blocks — · answers: rechy\nPaging? · blocks api-sort · answers: owner\n## Findings (rechy)\nn/a — no spike yet (the Spike phase appends here)\n## Rule changes during the wave (newest last)\nn/a — none yet (appended during the wave)\n"
+  }
+ }
+}

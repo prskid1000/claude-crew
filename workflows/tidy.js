@@ -22,7 +22,7 @@ const badArgs = Object.keys(A).filter((k) => !['applyScripts', 'kitDir', 'runtim
 if (badArgs.length) throw new Error(`tidy.js args refused: unknown ${badArgs.join(', ')}`)
 const C = (A.kitDir || '.claude').replace(/[\\/]+$/, '')
 const RT = (A.runtimeDir || `${C}/.runtime`).replace(/[\\/]+$/, '')
-// kit paths by name: the same names and values as skills/crafty/kit.example.json _paths (kit-lint RUNTIME-MAP keeps them equal)
+// kit paths by name: the same names and values as kitlib/crafty/kit.example.json _paths (kit-lint RUNTIME-MAP keeps them equal)
 const KP = {"runtime": {"retros": "logs/retros/", "launches": "work/launches/"}, "durable": {}}
 const rp = (n) => (n in KP.durable ? `${C}/.state/${KP.durable[n]}` : `${RT}/${KP.runtime[n]}`).replace(/\/$/, '')
 // ---- prep: the launch record (a resume needs the args byte-exact) + the script step
@@ -47,9 +47,9 @@ for (const [label, model] of [['prep', A.model || 'haiku'], ['prep-retry', A.mod
 <<<ARGS
 ${AJ}
 ARGS>>>
-2. run = the line python -X utf8 ${C}/skills/bossy/kitbag.py naming next name tidy prints (tidy; a tie tidy-2). Run in Bash: python -X utf8 ${C}/skills/bossy/bossy.py launch -Self -Script tidy.js -Run '<run>' -ArgsFile '${AF}' -Fnv ${fnv(AJ)} -Plan 'step/${A.model || 'haiku'}:1,kitty/:1'
+2. run = the line python -X utf8 ${C}/kitlib/bossy/kitbag.py naming next name tidy prints (tidy; a tie tidy-2). Run in Bash: python -X utf8 ${C}/kitlib/bossy/bossy.py launch -Self -Script tidy.js -Run '<run>' -ArgsFile '${AF}' -Fnv ${fnv(AJ)} -Plan 'step/${A.model || 'haiku'}:1,kitty/:1'
  (MISMATCH = the file differs: write it again once, re-run.) record = its full output.
-3. Run in Bash, foreground, default timeout: python -X utf8 ${C}/skills/bossy/bossy.py tidy prep -Json -Detach -Run '<run>'
+3. Run in Bash, foreground, default timeout: python -X utf8 ${C}/kitlib/bossy/bossy.py tidy prep -Json -Detach -Run '<run>'
  It returns within 90 s; while it prints WAIT, run the same command again (up to 8 times).
  prep = its last output line (one line of JSON), verbatim.
 Return ok=true when step 3 printed the JSON line.`, { label, phase: 'Prep', schema: STEP, agentType: 'steppy', ...(label !== 'prep' && { agentType: 'kitty' }), model, effort: 'low' }).catch((e) => log(`${label}: ${String(e.message || e).slice(0, 200)}`))   // a throw (no steppy here): the kitty retry runs
@@ -75,11 +75,11 @@ const RESULT = {
 const JP = `Kind retro (judge): you maintain the kit (${C}). The script step did the counting and the upkeep; you only judge.${PATHS}${A.mandate && [].concat(A.mandate).length ? `\nWHY: the owner asked, verbatim:\n${[].concat(A.mandate).map((m) => `  "${m}"`).join('\n')}` : ''}
 Time box: ${P.minutes || 3} min. Read ${P.digest} (nothing else unless a line needs its source to decide).
 
-0. Worktree (${C} is the live clone: a changed tracked file there blocks the coordinator's pull): python -X utf8 ${C}/skills/crafty/crafty.py wt new -Repo ${C} -Branch kit/${RUN} -Target main -Name ${RUN}; W = its dir. Steps 1-3 and 5 use W's copies (W/skills/bossy/bossy.py learn, W/skills/bossy/kitbag.py, edits in W), never ${C}'s.
-1. Lessons (python -X utf8 W/skills/bossy/bossy.py learn): a "Signal groups" line with "-> lesson" = -Skill <s> -Bump "<words of that lesson>";
+0. Worktree (${C} is the live clone: a changed tracked file there blocks the coordinator's pull): python -X utf8 ${C}/kitlib/crafty/crafty.py wt new -Repo ${C} -Branch kit/${RUN} -Target main -Name ${RUN}; W = its dir. Steps 1-3 and 5 use W's copies (W/kitlib/bossy/bossy.py learn, W/kitlib/bossy/kitbag.py, edits in W), never ${C}'s.
+1. Lessons (python -X utf8 W/kitlib/bossy/bossy.py learn): a "Signal groups" line with "-> lesson" = -Skill <s> -Bump "<words of that lesson>";
  a group without one = -Skill <s> -When "<situation>" -Do "<how to avoid it>" -Why "<the cost seen>" (one line <= 50 words) (org-, project- or vendor-specific (names a product, host, tracker, DB or tool our config picks): add -Project <name>, it goes to LESSONS.local.md);
  a single signal only when it is a clear win or a hard failure; a "seen again" line = a regression: list it as a script-change proposal.
- Then -Skill <s> -Trim for every skill you touched (never delete lessons by hand), then python -X utf8 W/skills/bossy/kitbag.py forget --target over-cap --apply
+ Then -Skill <s> -Trim for every skill you touched (never delete lessons by hand), then python -X utf8 W/kitlib/bossy/kitbag.py forget --target over-cap --apply
  (forget on cap: content is cut and archived; a BATCH line = features: run its decide ask once, never remove them yourself).
 2. Rules: a lesson at (3×) or more and still true -> a short rule in its SKILL.md or rules/*.md, then learn -Skill <s> -Fixed "<words>".
  "Outcomes" lines (results, not friction): a repeat cause or an area / agent with most fix rounds -> a lesson (-Skill of the step that failed) or a rule edit for the brief or check that would have caught it.
@@ -88,9 +88,9 @@ Time box: ${P.minutes || 3} min. Read ${P.digest} (nothing else unless a line ne
 3. Scripts, defaults, templates (guard blocks, script errors, slow builds, failed upkeep steps): ${A.applyScripts ? 'apply the smallest fix, py_compile every changed .py and node --check every changed .js; revert one that breaks.' : 'list each with the exact edit (file, function, new value); do not apply.'}
 4. The report is rendered, never hand-written: write retro.json { "date", "applied": [{ "change", "file", "count" }], "proposed":
  [{ "proposal", "edit" }], "rejected": [{ "signal", "why" }], "lint" } (ids, paths, commands in backticks), then python -X utf8
- ${C}/skills/crafty/devtools.py render retro retro.json ${rp('retros')}/${RUN}.md.
-5. python -X utf8 W/skills/bossy/kitbag.py lint: fix what your edits broke; list the rest in the report. Ship W: python -X utf8 ${C}/skills/crafty/crafty.py wt commit -Dir W, git -C W rebase origin/main, git -C W push origin HEAD:main (fast-forward only), python -X utf8 ${C}/skills/crafty/crafty.py wt remove -Dir W; a refused push goes in the report, never into ${C}.
-6. python -X utf8 ${C}/skills/bossy/bossy.py tidy done -At '${P.at}' (marks these signals reviewed).
+ ${C}/kitlib/crafty/devtools.py render retro retro.json ${rp('retros')}/${RUN}.md.
+5. python -X utf8 W/kitlib/bossy/kitbag.py lint: fix what your edits broke; list the rest in the report. Ship W: python -X utf8 ${C}/kitlib/crafty/crafty.py wt commit -Dir W, git -C W rebase origin/main, git -C W push origin HEAD:main (fast-forward only), python -X utf8 ${C}/kitlib/crafty/crafty.py wt remove -Dir W; a refused push goes in the report, never into ${C}.
+6. python -X utf8 ${C}/kitlib/bossy/bossy.py tidy done -At '${P.at}' (marks these signals reviewed).
 Return the lists and the report path.`
 // dead = no result, a throw or a hollow one (nothing listed, no report path, or pending words; owner 2026-12-03): relaunched up to
 // RELAUNCH times (CONFIG relaunchTries = params workflows.relaunchTries), each checking what is done first: never a second worktree, edit or push
@@ -99,7 +99,7 @@ const hollow = (r) => !!r && ['applied', 'proposedForApproval', 'rejected'].ever
 let res = null
 for (let n = 0; n <= RELAUNCH; n++) {
  if (n) { log(`apply: relaunch ${n}/${RELAUNCH} (${res ? 'hollow report' : 'no report'})`); if (typeof setTimeout === 'function') await new Promise((ok) => setTimeout(ok, 20000)) }
- res = await agentOn(n ? `RELAUNCH ${n} of ${RELAUNCH}: no report came back (or an empty one). First find what is done: python -X utf8 ${C}/skills/crafty/crafty.py checkpoint -Agent <your RUN-ID> -Read; origin wip/kit/${RUN} (the last WIP snapshot); ${rp('retros')}/${RUN}.md exists -> return its lists, edit nothing, run step 6 if its signals are not marked reviewed; a kit/${RUN} worktree (git -C ${C} worktree list) -> continue in it, never a second; a pushed commit is never redone. Wait in the foreground; never end your turn while a wait runs.\n${JP}` : JP,
+ res = await agentOn(n ? `RELAUNCH ${n} of ${RELAUNCH}: no report came back (or an empty one). First find what is done: python -X utf8 ${C}/kitlib/crafty/crafty.py checkpoint -Agent <your RUN-ID> -Read; origin wip/kit/${RUN} (the last WIP snapshot); ${rp('retros')}/${RUN}.md exists -> return its lists, edit nothing, run step 6 if its signals are not marked reviewed; a kit/${RUN} worktree (git -C ${C} worktree list) -> continue in it, never a second; a pushed commit is never redone. Wait in the foreground; never end your turn while a wait runs.\n${JP}` : JP,
   { label: n ? `apply@redo${n > 1 ? n : ''}` : 'apply', phase: 'Judge', schema: RESULT, agentType: 'kitty', model: A.model || 'sonnet' }).catch((e) => (log(`apply: ${String(e.message || e).slice(0, 160)}`), null))   // kitty kind retro: sonnet (bossy K1)
  if (res && !hollow(res)) break
  if (n === RELAUNCH) res = null }

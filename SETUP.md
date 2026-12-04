@@ -6,10 +6,10 @@ layers in order and asks the owner only for the manual steps (logins, UAC clicks
 ## New teammate (one command, then the manual list)
 1. Install git, Python 3.8+, Claude Code (layer 1); clone the kit: `git clone <kit repo> <workspace>/.claude`.
 2. Get the owner's `kit.local.json` or an encrypted backup (`backup-local`); never a login file.
-3. `python -X utf8 <kit>/skills/bossy/bossy.py setup -Onboard -Template <file> [-Preset machine16|24|32|64] [-Root <repos dir>]`
+3. `python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Onboard -Template <file> [-Preset machine16|24|32|64] [-Root <repos dir>]`
    = `setup -WriteLocal`, then `-FromTemplate -Apply` (org config kept, paths and counts for this machine, owner-only items dropped
    and listed, secrets blanked, login stub with names only), then `setup -Check`.
-4. Do what stays: log in (`glab auth login` ...), fill `skills/pokey/targets.local.json`, `npm ci --prefix skills/pokey`, clone the repos, a UAC
+4. Do what stays: log in (`glab auth login` ...), fill `skills/pokey/targets.local.json`, `npm ci --prefix kitlib/pokey`, clone the repos, a UAC
    click only when the container engine's service is stopped ("Container engine"), `setup -Services -Apply`, tenant restore (~1 GB per lane, once), the heartbeat cron.
 5. `setup -Check` again until MISSING is 0; the first idle `bossy.py supervise -AutoFix` runs the essential kit tests (log
    `kit-tests-full.txt`).
@@ -29,7 +29,7 @@ layers in order and asks the owner only for the manual steps (logins, UAC clicks
 | | `setup.checks` | the org's CLIs (tracker, gws, aws, nrql ...): `{layer, name, what, verify, fix, optional}` | ids `L<layer>.<name>` |
 | 3 wiring | L3.hooks, L3.settings, L3.allow | `core.hooksPath`, `settings.json` hooks, `settings.local.json` | `bossy.py setup` |
 | | L3.mcp | `setup.mcp` server names in `.mcp.json` / `~/.claude.json` | `claude mcp add <name> ...` |
-| 4 repos, toolchains | L4.repo, L4.pokey | each `repos[].checkout` is a clone; `skills/pokey` packages current | `git clone`, `npm ci --prefix skills/pokey`; JDK, Maven, Expo, venvs: `setup.checks`; shared installs `_deps-<repo>-<target>`: crafty SKILL.md "Dependency stores" |
+| 4 repos, toolchains | L4.repo, L4.pokey | each `repos[].checkout` is a clone; `kitlib/pokey` packages current | `git clone`, `npm ci --prefix kitlib/pokey`; JDK, Maven, Expo, venvs: `setup.checks`; shared installs `_deps-<repo>-<target>`: crafty SKILL.md "Dependency stores" |
 | 5 local env | L5.runtime | `runtimes.*.isUp` (container engine, WSL) | WARN: a lease starts it; MANUAL only while `needsOwnerClickIf` answers |
 | | L5.size, L5.browser, L5.cacheTask | counts fit RAM, browser policies, the cache-flush task | `setup -Size -Apply`, `setup -BrowserPolicy` |
 | | L5.service, L5.services | the services inventory below, re-detected every run | `setup -Services -Apply` |

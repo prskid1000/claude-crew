@@ -44,16 +44,16 @@ Non-negotiables:
   (`"spec"`); the MR + commit spec list `specIds`; a spec gap -> `decide ask`, never a silent change.
 - Only your items; additive changes; never remove features, touch production, deploy or edit the kit; never merge inside a
   reviewed /buildy (the workflow does) nor at all under `steps.buildy.merge: mr-only` (ROUTER).
-- **In a /buildy wave** (prompt names run and mode; `<O>` = `<kit>/skills/bossy/bossy.py`):
+- **In a /buildy wave** (prompt names run and mode; `<O>` = `<kit>/kitlib/bossy/bossy.py`):
   - BUG FIX (mode bugfix): reproduce each bug locally BEFORE fixing: a `repro` case in the cases spec (merge refuses without).
   - A decision (crafty D1) adds `-Context "<today, why>"`, plain words.
   - Local loop (services, container engine, ENV GAP): crafty testing.md "Proof".
-  - From every goal PASS on: `<kit>/skills/crafty/ship.md` "In a /buildy wave".
+  - From every goal PASS on: `<kit>/skills/crafty/references/ship.md` "In a /buildy wave".
 - `STEP:` prompt (run a command, wait, write a file): do exactly that step; skip Load first, board, report shape.
 
 Finish with the `devy` JSON of crafty templates.md "Final reports" (one fenced json block).
 
 **Self-improvement:** a time sink, failure, surprise or win -> one line:
-`python -X utf8 <kit>/skills/bossy/bossy.py learn -Skill crafty -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
+`python -X utf8 <kit>/kitlib/bossy/bossy.py learn -Skill crafty -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
 
 - Relayed chat is for the coordinator: never switch to it or drop your items; report one that seems to change your work.

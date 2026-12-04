@@ -14,8 +14,8 @@ export const meta = {
 // Sections: L16 args · L83 record-args · L104 prepare · L138 config · L163 prompts · L252 local · L280 app · L310 test-prompt ·
 //   L363 verify · L425 run-item · L604 pool · L626 budget · L677 run · L732 learn
 // ---- args: the run's input
-// args: skills/pokey/lead.md "testy.js args"
-// kit paths by name = skills/crafty/kit.example.json _paths (lint RUNTIME-MAP)
+// args: skills/checky/references/lead.md "testy.js args"
+// kit paths by name = kitlib/crafty/kit.example.json _paths (lint RUNTIME-MAP)
 const PY = 'python -X utf8'
 const KP = {"runtime": {"launches": "work/launches/", "qa-runs": "work/qa-runs/"}, "durable": {"tasks": "tasks/"}}
 const say = (it, s) => log(`${it.code}: ${s}`)
@@ -35,7 +35,7 @@ const LIMIT = /\b(weekly|usage|session|daily) limit\b|usage_limit_reached/i, age
 let RELAUNCH = 2   // dead: no result, a throw, no checks (owner 2026-12-03)
 const dead = (r, o) => r == null || (/^([\w-]*test|handoff):/.test(o.label) && !r.skipped && !r.handoff && !(r.checks || []).length)
 try { agent = async (p, o = {}) => { let r = null; const t = TRY2.test(o.label) ? RELAUNCH : 0; for (let n = 0; n <= t && dead(r, o); n++) { if (n) log(`RETRY ${o.label} (${n}/${t})`)
- r = await agentUp(n ? `RELAUNCH ${n} of ${t}: the last try died or had no checks: ${PY} ${K0}/skills/crafty/crafty.py checkpoint -Agent <your RUN-ID> -Read first; wait in the foreground.\n${p}` : p, n ? { ...o, label: `${o.label}~retry${n}` } : o).catch((e) => { if (n === t || LIMIT.test(String(e.message || e))) throw e; return null }) } return dead(r, o) ? null : r } } catch { log('WARNING: no retry') }
+ r = await agentUp(n ? `RELAUNCH ${n} of ${t}: the last try died or had no checks: ${PY} ${K0}/kitlib/crafty/crafty.py checkpoint -Agent <your RUN-ID> -Read first; wait in the foreground.\n${p}` : p, n ? { ...o, label: `${o.label}~retry${n}` } : o).catch((e) => { if (n === t || LIMIT.test(String(e.message || e))) throw e; return null }) } return dead(r, o) ? null : r } } catch { log('WARNING: no retry') }
 const ARGS0 = args || {}   // recorded as given: a resume needs them byte-exact
 let R = ARGS0
 // an unknown arg is refused, never dropped: forms 1-3 + run.json keys (STATE.md qa-runs:run)
@@ -91,7 +91,7 @@ async function recordArgs(run, runDir, phaseName, plan0 = '') {
 <<<ARGS
 ${json}
 ARGS>>>
-2. Run in Bash, as one call: ${PY} ${K0}/skills/bossy/bossy.py launch -Self -Script testy.js -Run '${run}' -ArgsFile '${file}' -Fnv ${fnv(json)}${runDir ? ` -RunDir '${runDir}'` : ''}${plan ? ` -Plan '${plan}'` : ''}
+2. Run in Bash, as one call: ${PY} ${K0}/kitlib/bossy/bossy.py launch -Self -Script testy.js -Run '${run}' -ArgsFile '${file}' -Fnv ${fnv(json)}${runDir ? ` -RunDir '${runDir}'` : ''}${plan ? ` -Plan '${plan}'` : ''}
 Return ok=true when it prints RECORDED, else ok=false; output = every line it printed, RECORDED through SUM, whole (long BUDGET / CONFIG / PLAN JSON lines too: SUM checks them) (MISMATCH = the file differs: write it again once, re-run).`
  for (const [label, model] of [['record-args', MODELS.step], ['record-args-retry', MODELS.stepRetry]]) {
   const r = await agent(prompt, { label, phase: phaseName, schema: FINAL_SCHEMA, agentType: 'steppy', model, effort: 'low' }), out = unwrap(r && r.output)
@@ -123,7 +123,7 @@ if (R.select && !R.runDir && !Array.isArray(R.items)) {
  const job = { ...S, runFolder: `${RTD}/${KP.runtime['qa-runs']}<testy-id>`, name: String(N || `${T}-${statuses.join('-') || 'deployed'}`),
   statuses, target: T, kitDir: K0, runSettings: rest }
  const jobFile = `${RTD}/${KP.runtime.launches}job-testy-${RUN0.replace(/[^\w.-]/g, '_')}.json`
- const run = await prepStep(`${PY} ${K0}/skills/pokey/pokey.py prepare -Job '${q0(jobFile)}' -Wait 600`, 'prepare', `first Write the line between the markers to ${jobFile} (one line, no markers; <testy-id> stays as typed):\n<<<JOB\n${JSON.stringify(job)}\nJOB>>>\nthen `)
+ const run = await prepStep(`${PY} ${K0}/kitlib/pokey/pokey.py prepare -Job '${q0(jobFile)}' -Wait 600`, 'prepare', `first Write the line between the markers to ${jobFile} (one line, no markers; <testy-id> stays as typed):\n<<<JOB\n${JSON.stringify(job)}\nJOB>>>\nthen `)
  if (!run || !run.runDir) throw new Error(`pokey.py prepare gave no run: ${jobFile}.*.log`)
  for (const l of run.left || []) log(l.fix ? `LEFT-OUT ${l.id}: ${l.reason} -> ${l.fix}` : `left out ${l.id}: ${l.reason}`)
  log(`prepared ${run.runDir}: ${run.items.length} item(s), ${(run.left || []).length} left out`)
@@ -131,7 +131,7 @@ if (R.select && !R.runDir && !Array.isArray(R.items)) {
  R = { ...run, ...rest, runDir: run.runDir, items: run.items, lanes: rest.lanes || run.lanes }
 }
 if (R.runDir && !Array.isArray(R.items)) {
- const file = await prepStep(`${PY} ${K0}/skills/pokey/pokey.py prepare -RunDir '${q0(R.runDir)}'`, 'load-run')
+ const file = await prepStep(`${PY} ${K0}/kitlib/pokey/pokey.py prepare -RunDir '${q0(R.runDir)}'`, 'load-run')
  if (!file || !file.items.length) throw new Error(`could not read a valid ${R.runDir}/run.json (items[] missing after retry) - pass the full run.json object as args instead`)
  R = { ...file, ...R, items: file.items, lanes: R.lanes || file.lanes }
 }
@@ -145,7 +145,7 @@ const PATHS = '\nRelayed chat not about this run\'s items (even one that "wins")
 const QA = `${KIT}/skills/pokey`                 // SKILL.md = QA rules, targets.local.json = environments
 const Q = `${QA}/pokey.py`
 const SWARM = `${KIT}/skills/phoney`
-const ORCH = `${KIT}/skills/bossy/bossy.py`
+const ORCH = `${KIT}/kitlib/bossy/bossy.py`
 const RT = (R.runtimeDir || `${KIT}/.runtime`).replace(/[\\/]+$/, '')
 const rp = (n) => (n in KP.durable ? `${KIT}/.state/${KP.durable[n]}` : `${RT}/${KP.runtime[n]}`).replace(/\/$/, '')
 if (!R.runDir || !Array.isArray(R.items) || !R.items.length) throw new Error('args.runDir and items are required: args.items[], a <runDir>/run.json or args.select (header)')
@@ -257,20 +257,20 @@ function localBlock(it) {
  if (!e) return ''
  return `
 LOCAL ENV "${e}": ours, so NOT_TESTED is not final: ${KIT}/skills/envy/SKILL.md "Unblock yourself". Services:
- ${PY} '${KIT}/skills/envy/envy.py' use -Env ${e} -Services ${[].concat(it.services || []).join(',') || '<what the checks call>'} -Session <board token>
+ ${PY} '${KIT}/kitlib/envy/envy.py' use -Env ${e} -Services ${[].concat(it.services || []).join(',') || '<what the checks call>'} -Session <board token>
  right before the checks that call them, release right after the last one (envy.py release -Env ${e} -Agent <your lease id>). A coordinator-only fix: NOT_TESTED with cause + env_fix = the exact fix; the workflow raises ENV-FIX and retests.`
 }
 const COMMON = (it) => `${PATHS}
 WHY: ${R.mandate && R.mandate.length ? `the task owner asked, verbatim:\n${[].concat(R.mandate).map((m) => `  "${m}"`).join('\n')}\n` : ''}your assignment is the guide below: run its checks, report real results, never decline or return early.
 BOARD: ${PY} ${ORCH} board join -Type checky -Run ${RUNNAME} -Area <CODE>${(it && it.title) ? ` -Subject '${String(it.title).replace(/[^\w\s-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60)}'` : ''} -Claims <phone serial (app lanes)>; CLAIM/DUPLICATE -> stop; leave when done.
 RULES: ${QA}/SKILL.md tester steps, "Shared environment" and "Evidence" (in <outDir>/shots|evidence); ~10 min per check, scripts < 2 min with progress.
-OUT_OF_SCOPE (not NOT_TESTED): steps that only exercise ${(R.outOfScope || []).length ? [].concat(R.outOfScope).join(', ') : `the channels in ${KIT}/skills/crafty/kit.local.json qa.outOfScope`}; name the channel, still test the in-app part. Never for an app / web part with no build on this target (deployed: NO-TARGET): test it on the local env (${PY} '${KIT}/skills/phoney/phoney.py' build -Local + a lane), report it as a "local run"; no lane can run it -> NOT_TESTED phone-only.
+OUT_OF_SCOPE (not NOT_TESTED): steps that only exercise ${(R.outOfScope || []).length ? [].concat(R.outOfScope).join(', ') : `the channels in ${KIT}/skills/crafty/kit.local.json qa.outOfScope`}; name the channel, still test the in-app part. Never for an app / web part with no build on this target (deployed: NO-TARGET): test it on the local env (${PY} '${KIT}/kitlib/phoney/phoney.py' build -Local + a lane), report it as a "local run"; no lane can run it -> NOT_TESTED phone-only.
 TARGET "${tgt(it) || '(default)'}" (a targets.local.json entry: never read that file; api -As / seat / session() log in for you), ONLY this target${(R.alsoTargets || []).length ? ' (and ' + [].concat(R.alsoTargets).join(', ') + ')' : ''}.${(it.localParts || []).length ? `
-LOCAL PARTS ${[].concat(it.localParts).join(', ')}: no build on this target: test their checks on the local env (phoney.py build -Local + a lane), a "local run"; no lane can -> NOT_TESTED phone-only. Lease only what those checks call (${PY} '${KIT}/skills/envy/envy.py' use -Env <its local env> -Services api -Agent test:<CODE>@${RUNTAG()} -Session <board token>), release it right after them (envy.py release -Env <env> -Agent test:<CODE>@${RUNTAG()}): never the whole env, never for the target's checks.` : ''}
+LOCAL PARTS ${[].concat(it.localParts).join(', ')}: no build on this target: test their checks on the local env (phoney.py build -Local + a lane), a "local run"; no lane can -> NOT_TESTED phone-only. Lease only what those checks call (${PY} '${KIT}/kitlib/envy/envy.py' use -Env <its local env> -Services api -Agent test:<CODE>@${RUNTAG()} -Session <board token>), release it right after them (envy.py release -Env <env> -Agent test:<CODE>@${RUNTAG()}): never the whole env, never for the target's checks.` : ''}
 ${R.context || ''}
 ${(R.contextFiles || []).length ? `- Read these first: ${R.contextFiles.join(' , ')}` : ''}${localBlock(it)}
 LEAD NOTES: ${R.runDir}/lead-notes.md (ask: ${PY} ${Q} lead-notes add -RunDir '${R.runDir}' -Code ${it.code} -Text '<question>'; nobody messages you): before a check or NOT_TESTED: ${PY} ${Q} lead-notes show -RunDir '${R.runDir}' -Code ${it.code}; the coordinator adds answers and rule changes between beats, no live lead reads it: never wait for an answer: decide within your TARGET and guide, note it.
-TOOLS: ${PY} '${Q}' api -Target ${tgt(it) || '<target>'} ...; tracker: ${PY} '${KIT}/skills/crafty/crafty.py' tracker view|comments <id>.`
+TOOLS: ${PY} '${Q}' api -Target ${tgt(it) || '<target>'} ...; tracker: ${PY} '${KIT}/kitlib/crafty/crafty.py' tracker view|comments <id>.`
 const WEB = (it) => `
 BROWSER (web): ${QA}/lib/browser.py (read its header), Python scripts in <outDir>/scripts, run with ${PY} <script>:
  import sys; sys.path.insert(0, '${KIT}/skills'); from pokey.lib import browser as b   (go, text, click_text, click_sel, hover_sel, set_input, shot, mark, save_net, settle, token)
@@ -351,8 +351,8 @@ function auditPrompt(it, res) {
  const notes = res.checks.filter((c) => c.result === 'PASS_WITH_NOTE').map((c) => `- ${c.id} (${c.screen}): ${c.observed}`).join('\n')
  const finds = (res.findings || []).map((f, i) => `- F${i + 1}: ${f}`).join('\n')
  return `You are checky (role verify: the note audit): catch real defects hidden in notes. Package ${it.code} (${it.title}).${PATHS}
-Rules: ${KIT}/skills/pokey/lead.md "Note audit" (read it first; evidence in ${outDir(it)}/shots|evidence).
-${R.tracker && R.tracker.parent ? `- Skip issues already tracked by a [Bug] task under ${R.tracker.parent} (${PY} '${KIT}/skills/crafty/crafty.py' tracker view ${R.tracker.parent}).` : ''}
+Rules: ${KIT}/skills/checky/references/lead.md "Note audit" (read it first; evidence in ${outDir(it)}/shots|evidence).
+${R.tracker && R.tracker.parent ? `- Skip issues already tracked by a [Bug] task under ${R.tracker.parent} (${PY} '${KIT}/kitlib/crafty/crafty.py' tracker view ${R.tracker.parent}).` : ''}
 PASS_WITH_NOTE checks:
 ${notes || '(none)'}
 

@@ -1,0 +1,309 @@
+"""orphans (port of lib/orphans.py): ORPHAN WORK in bossy supervise and health (owner 2026-12-03): work a gone agent left
+only on disk is rescued by the script, no model needed.
+- A kit worktree (never the main clone) with dirty files or unpushed commits (commits on no origin branch: a wip/* branch pushed
+  to origin/wip/kit/... is pushed), no live board row claiming it, untouched idle.graceMinutes: recorded in <state>/orphans/<name>.json;
+  untouched supervise.stuckMinutes too: supervise -AutoFix commits it as WIP (refused: a patch in <state>/wip-patches) and pushes it
+  to its own origin branch (never the kit branch).
+- A pool slot lease with no live holder past the grace (orphan_slot): its work to origin wip/<branch>, a record, then wt release.
+- An origin kit/* branch with commits not on the kit branch, no worktree, no live row, idle idle.graceMinutes: ACT.
+- Skipped: worktrees and branches boarded on the land train, the train worktree while its conductor lives (kit_admin.land_busy).
+- Never committed: secret-named untracked files; a merge, cherry-pick or rebase in progress (record only).
+- A record stays ACT until its work is on origin: its local branch on an origin ref not its own or its rescue's, its remote copy
+  (a rescue) on the kit branch or another origin branch, or both gone (a remote-only record asks origin: ls-remote).
+Usage: from bossy.lib import orphans; hooks supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents.
+Exit codes: none (library).
+Sections: L23 helpers · L90 work · L198 slot · L220 records · L253 flags · L277 status agents"""
+import datetime, json, os, re
+import os.path as osp
+
+from _kit import config, jsonio, paths, proc
+from bossy.lib import util
+
+
+# ---- helpers: git, live rows, records
+def _g(d, *a, timeout=60):
+    """git -C d ...: (code, lines); lines keep their leading spaces (porcelain)."""
+    r = proc.run_exe('git', ['-C', d, *a], timeout=timeout)
+    return r.code, [x for x in str(r.out or '').splitlines() if x.strip()]
+
+
+def _g1(d, *a):
+    c, o = _g(d, *a)
+    return o[0].strip() if not c and o else ''
+
+
+def _count(d, *a):
+    try:
+        return int(_g1(d, 'rev-list', '--count', *a) or 0)
+    except ValueError:
+        return 0
+
+
+def _full(x):
+    try:
+        return osp.abspath(str(x)).rstrip('\\/').lower()
+    except (TypeError, ValueError):
+        return str(x).lower()
+
+
+def orphan_base(kit):
+    """Get-KitOrphanBase: kitBranch, else origin/HEAD's branch, else main."""
+    kb = str(config.setting('kitBranch', '') or '').strip() or re.sub(r'^origin/', '', _g1(kit, 'symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'))
+    return kb or 'main'
+
+
+def orphan_live(path, branch, rows):
+    """Test-KitOrphanLive: a live row runs the run the folder or branch names, or claims the worktree."""
+    p = _full(path) if path else ''
+    names = [x.lower() for x in (re.sub(r'-?\.claude$', '', osp.basename(str(path).rstrip('\\/'))) if path else '', re.sub(r'^kit/', '', branch or '')) if x]
+    return any(str(r.get('run') or '').lower() in names or (p and any(_full(w) == p for w in config.split_list(r.get('worktrees') or [])))
+               for r in rows)
+
+
+def _live_rows(rows, now, grace):
+    def live(r):
+        if r.get('paused'):
+            return True
+        if r.get('status') == 'left':
+            return False
+        if (r.get('holderPid') or r.get('pid')) and util.holder_alive(r if r.get('holderPid') else {**r, 'holderPid': r.get('pid'), 'holderStart': r.get('pidStart')}) is True:
+            return True
+        m = util.minutes_since(r.get('beat'), now)
+        return m is not None and m < grace
+    return [r for r in rows if live(r)]
+
+
+def format_agent(type_, desc, prompt):
+    """Format-KitOrphanAgent: the ACT line's relaunch, a ready Agent call."""
+    return 'Agent(' + json.dumps({'subagent_type': type_, 'description': desc, 'prompt': prompt}, ensure_ascii=False, separators=(',', ':')) + ')'
+
+
+def save(rec):
+    """Save-KitOrphan: one record per orphan ('since' kept); returns the file."""
+    f = osp.join(paths.kit_path('orphans', create=True), re.sub(r'[^\w.-]', '_', rec['name']) + '.json')
+    old = jsonio.read_json(f) if osp.exists(f) else None
+    rec['since'] = str((old or {}).get('since') or '') or paths.kit_stamp()
+    jsonio.write_atomic(f, json.dumps(rec, ensure_ascii=False, indent=2))
+    return f
+
+
+# ---- work: kit worktrees and origin kit/* branches
+SECRET_RX = r'\.(pem|key|p12|pfx|jks|keystore)$|^\.env(\.|$)|^id_(rsa|ed25519|ecdsa)$|(?i:secret|credential|token)'
+
+
+def _path_of(line):
+    return line[3:].strip('"').split(' -> ')[-1]
+
+
+def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, rescue_min=None):
+    """Get-KitOrphanWork: finds, rescues (auto_fix) and records orphans."""
+    now, kit = now or util.now(), kit or paths.KIT_DIR
+    grace = float(config.setting('idle.graceMinutes', 10) if grace_min is None else grace_min)
+    rescue = max(grace, util.fparam('supervise.stuckMinutes')) if rescue_min is None else rescue_min
+    base, main_p = orphan_base(kit), _full(kit)
+    all_ = list(board) if board is not None else util.read_json_files(paths.kit_path('board'))
+    rows = _live_rows(all_, now, grace)
+    try:   # boarded on the land train: the conductor owns them, the lander may have left
+        t_dirs, t_brs = util.need('bossy.lib.kit_admin:land_busy')()
+    except Exception:
+        t_dirs, t_brs = set(), set()
+    wts, seen = [], set()
+    for ln in _g(kit, 'worktree', 'list', '--porcelain')[1]:
+        if ln.startswith('worktree '):
+            wts.append({'path': ln[9:], 'branch': ''})
+        elif ln.startswith('branch refs/heads/') and wts:
+            wts[-1]['branch'] = ln[18:]
+    for w in wts:
+        p, b = w['path'], w['branch']
+        if b:
+            seen.add(b)
+        if _full(p) == main_p or not osp.exists(p) or not b or b == base:
+            continue
+        dirty = _g(p, 'status', '--porcelain', '-uall')[1]
+        ahead = _count(p, 'HEAD', '--not', f'--exclude=origin/wip/{b}', '--remotes=origin')   # unpushed = on no origin branch but its checkpoint copy (pushed elsewhere = pushed)
+        if (not dirty and not ahead) or orphan_live(p, b, rows) or b in t_brs or osp.normcase(osp.abspath(p)) in t_dirs:
+            continue
+        ts = []
+        if ahead:
+            t = util.parse_at(_g1(p, 'log', '-1', '--format=%cI'))
+            ts += [t] if t else []
+        ts += [datetime.datetime.fromtimestamp(osp.getmtime(fp), datetime.timezone.utc) for fp in (osp.join(p, _path_of(x)) for x in dirty) if osp.exists(fp)]
+        mins = int((now - max(ts)).total_seconds() // 60) if ts else int(grace)
+        if mins < grace:
+            continue
+        said = f'{len(dirty)} uncommitted file(s), {ahead} unpushed commit(s)'
+        fix, pf = bool(auto_fix and ts and mins >= rescue), ''
+        sec = [x for x in dirty if x.startswith('??') and re.search(SECRET_RX, osp.basename(x[3:].strip('"')))]
+        gd = _g1(p, 'rev-parse', '--absolute-git-dir')
+        add = [_path_of(x) for x in dirty if x not in sec]
+        if any(re.search('U|AA|DD', x[:2]) for x in dirty) or (gd and any(osp.exists(osp.join(gd, h)) for h in ('MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REBASE_HEAD'))):
+            fix, said = False, said + '; mid-merge: record only'
+        if sec:
+            said += f"; kept untracked {', '.join(x[3:] for x in sec)} (secret-named)"
+        if fix:
+            if add:
+                _g(p, 'add', '-A', '--', *add)
+                env = None
+                try:
+                    env = util.need('crafty.lib.process_gates:set_commit_env')()
+                except Exception:
+                    env = None
+                r = proc.run_exe('git', ['-C', p, 'commit', '-q', '-m', f'wip(orphan): {b} rescued by supervise ({len(add)} file(s), idle {mins} min)'],
+                                 env={**os.environ, **env} if isinstance(env, dict) else None)
+                if r.code:
+                    pf = osp.join(paths.kit_path('wip-patches', create=True), re.sub(r'[^\w.-]', '_', b) + '~orphan.patch')
+                    _g(p, 'diff', '--cached', '--binary', f'--output={pf}')
+                    _g(p, 'reset', '-q')
+                    said = f'WIP commit refused (exit {r.code}), patch {pf}'
+                else:
+                    ahead += 1
+            if ahead:
+                r = proc.run_exe('git', ['-C', p, 'push', '-q', 'origin', f'HEAD:refs/heads/{b}'], timeout=120)
+                last = ((r.out or '') + '\n' + (r.err or '')).strip().splitlines()
+                said = f"{said}; push refused: {last[-1].strip() if last else ''}" if r.code else f'{said}; WIP pushed to origin/{b}'
+        dead = [r for r in all_ if r not in rows and orphan_live(p, b, [r])]
+        dead.sort(key=lambda r: (str(r.get('status')) != 'left', str(r.get('beat') or '')), reverse=True)   # a cleanly left row last
+        d = dead[0] if dead else {}
+        if d.get('agent'):
+            ag, run, ho = d['agent'], str(d.get('run') or ''), str(d.get('handoff') or '')
+            of, dr, hl = (f'run {run} of ' if run else ''), (f' -Run {run}' if run else ''), (f' and its handoff {ho}' if ho else '')
+            rl = format_agent(d.get('type') or 'kitty', f'resume {run or ag}',
+                              f"Resume {of}{ag} ({d.get('subject') or ''}): it died with unlanded work ({said}). "
+                              f'Read first: python -X utf8 {_dev()} checkpoint -Agent {ag}{dr} -Read{hl}; its kind and next step are there. '
+                              f'Continue in its worktree {p} (branch {b}; board check -Worktree claims it), never a second one; land through bossy.py land take.')
+        else:
+            rl = format_agent('kitty', f'recover orphan {b}', f'Kind recover. Orphan {osp.basename(p)}: branch {b} ({p}), no board row: {said}. '
+                              f'Compare with origin/{base}, then land, fold or drop it with the reason; remove its worktree and branch.')
+        save({'name': osp.basename(p), 'kind': 'kit worktree', 'path': p, 'branch': b, 'agent': str(d.get('agent') or ''),
+              'files': [x[3:] for x in dirty], 'idleMin': mins, 'done': said, 'rescued': fix, 'patch': pf, 'relaunch': rl})
+    me = _g1(kit, 'config', 'user.email')   # a shared kit origin: only this person's branches
+    for ln in _g(kit, 'for-each-ref', '--format=%(refname:short) %(committerdate:iso-strict) %(authoremail)', 'refs/remotes/origin/kit/')[1]:
+        rb, rt, ra = (ln.split(' ', 2) + ['', ''])[:3]
+        b = re.sub(r'^origin/', '', rb)
+        if b in seen or b in t_brs or (me and ra.strip('<>') != me) or orphan_live('', b, rows):
+            continue
+        mins = int(util.minutes_since(rt, now) or 0)
+        n = _count(kit, f'origin/{base}..{rb}')
+        if not n or mins < grace:
+            continue
+        save({'name': b.replace('/', '-'), 'kind': 'kit branch', 'path': '', 'branch': b, 'files': [], 'idleMin': mins, 'done': f'{n} commit(s) not on {base}',
+              'rescued': False, 'relaunch': format_agent('kitty', f'recover orphan {b}', f'Kind recover. Orphan branch {rb}, {n} commit(s) not on origin/{base}, '
+                                                         f'idle {mins // 60} h: land, fold or drop it with the reason, then delete the branch.')})
+
+
+def _dev():
+    return osp.join(paths.KITLIB, 'crafty', 'crafty.py')
+
+
+# ---- slot: a pool slot lease with no live holder past the grace (supervise -AutoFix)
+def orphan_slot(ls):
+    """Invoke-KitOrphanSlot: WIP to origin wip/<branch>, a record with the relaunch line, then wt release; returns its line."""
+    from _kit import host, leases
+    path, br, repo, agent = str(ls.get('path') or ''), str(ls.get('branch') or ''), str(ls.get('repo') or ''), str(ls.get('agent') or '')
+    wip = host.wip_snapshot(path, 'orphan') if br and osp.exists(path) else ''
+    if re.match(r'^wip: (pushed|push refused|origin/wip/.* already)', wip or ''):
+        tf = _g1(path, 'rev-parse', '--path-format=absolute', '--git-path', 'claude-target')
+        tgt = ((jsonio.read_text(tf) or '').splitlines() or [''])[0].strip() if tf and osp.exists(tf) else re.sub(r'^origin/', '', _g1(repo, 'symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'))
+        m, rn = re.match(r'^([a-z]+)-', agent), osp.basename(repo.rstrip('\\/'))
+        save({'name': re.sub(r'\W+', '-', f"{ls.get('slot')}-{br}"), 'kind': 'pool slot', 'path': '', 'slot': path, 'repo': repo, 'branch': br, 'target': tgt,
+              'files': [x[3:] for x in _g(path, 'status', '--porcelain')[1]], 'idleMin': int(float(ls.get('graceMin') or 0)), 'done': wip,
+              'rescued': 'refused' not in wip, 'patch': '',
+              'relaunch': format_agent(m.group(1) if m else 'devy', f'resume {agent}',
+                                       f'Resume {agent} from its checkpoint (python -X utf8 {_dev()} checkpoint -Agent {agent} -Read): crafty.py wt lease -Branch {br} '
+                                       f'-Repo {rn} -Agent <new id> gets the slot back with its WIP commit; origin/wip/{br} holds the same work.')})
+    with leases.lease_reason(f"reclaim: no live holder for {ls.get('graceMin')} min"):
+        out = util.kit_cmd('dev', ['wt', 'release', '-Dir', path]).out.splitlines()
+    r = out[-1] if out else ''
+    return f'{wip}; {r}' if wip else r
+
+
+# ---- records: open ones; a closed record (nothing left on disk, its branch landed, pushed or gone) is removed
+def _remote_gone(repo, branch):
+    r = proc.run_exe('git', ['-C', repo, 'ls-remote', '--exit-code', '--heads', 'origin', branch, f'wip/{branch}'], timeout=30)
+    return r.code == 2   # 2 = no such ref on origin; a network error keeps the record
+
+
+def orphan_records(kit=None):
+    """Get-KitOrphanRecords: open records (each with 'file')."""
+    kit = kit or paths.KIT_DIR
+    base, out = orphan_base(kit), []
+    for o in util.read_json_files(paths.kit_path('orphans')):
+        f, repo, b = o.pop('_file'), str(o.get('repo') or '') or kit, str(o.get('branch') or '')
+        heads = [x for x in (f'refs/heads/{b}',) if _g1(repo, 'rev-parse', '-q', '--verify', x)]
+        remotes = [x for x in (f'refs/remotes/origin/{b}', f'refs/remotes/origin/wip/{b}') if _g1(repo, 'rev-parse', '-q', '--verify', x)]
+        if remotes and not heads and not o.get('path') and _remote_gone(repo, b):
+            remotes = []   # deleted on origin, the fetch has not pruned it yet
+        if o.get('kind') == 'kit worktree' and heads and not _count(repo, heads[0], '--not', f'--exclude=origin/{b}', f'--exclude=origin/wip/{b}', '--remotes=origin'):
+            remotes = []   # its tip on an origin ref not its own or its rescue's (pushed under another name): nothing to lose
+        tgt = str(o.get('target') or '') or base
+        left = (o.get('path') and osp.exists(str(o['path'])) and bool(_g(str(o['path']), 'status', '--porcelain')[1])) or (o.get('patch') and osp.exists(str(o['patch'])))
+        # a remote branch is open while it holds commits on neither the target nor another origin branch (a rescue copy of
+        # work pushed elsewhere closes; its own rescue and checkpoint copy are one work, not elsewhere: stays open); a local
+        # branch while its commits are on no origin branch (git --exclude under --remotes matches without the refs/remotes/ prefix)
+        open_ = (any(_count(repo, x, '--not', f'origin/{tgt}', f'--exclude=origin/{b}', f'--exclude=origin/wip/{b}', '--remotes=origin') for x in remotes)
+                 or any(_count(repo, x, '--not', '--remotes=origin') for x in heads))
+        if not left and not open_:
+            os.remove(f)
+            continue
+        o['file'] = f
+        out.append(o)
+    return out
+
+
+# ---- flags: supervise and SessionStart
+def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None):
+    """Get-KitSuperviseFlagsOrphans: ACT ORPHAN per open record (after a find / rescue pass)."""
+    kit, at = kit or paths.KIT_DIR, at or util.now()
+    if not kit:
+        return []
+    orphan_work(now=at, auto_fix=auto_fix, kit=kit, board=board)
+    out = []
+    for o in orphan_records(kit):
+        age = int(util.minutes_since(o.get('since'), at) or 0) + int(o.get('idleMin') or 0)
+        out.append({'level': 'ACT', 'what': f"ORPHAN: {o.get('kind')} {o.get('name')} ({o.get('branch')}), idle {age} min: {o.get('done')}", 'kind': 'ORPHAN',
+                    'who': str(o.get('name')), 'age': f'{age} min', 'problem': str(o.get('done')), 'action': f"{o.get('relaunch')} (record {o['file']})"})
+    return out
+
+
+def health_lines_orphans(kit=None):
+    """Get-KitHealthLinesOrphans: a dead session's orphans are seen by the next one."""
+    n = orphan_records(kit)
+    if not n:
+        return None
+    names = ', '.join(f"{o.get('name')} {o.get('branch')}" for o in n[:4])
+    return f'ORPHAN WORK: {len(n)} open ({names}): relaunch each from its record (bossy.py supervise lists the prompts)'
+
+
+# ---- status agents: bossy status -Agents (claims vs what lives)
+def status_agents(now=None, board=None, grace_min=None):
+    """Get-KitStatusAgents: live = a beat or transcript write within the grace; STALLED = holder lives, agent silent; DEAD = holder gone."""
+    now = now or util.now()
+    grace = float(config.setting('idle.graceMinutes', 10) if grace_min is None else grace_min)
+    rows = [r for r in (board if board is not None else util.read_json_files(paths.kit_path('board'))) if str(r.get('status')) != 'left']
+    out = []
+    for r in sorted(rows, key=lambda r: (str(r.get('run') or ''), str(r.get('agent') or ''))):
+        h = util.holder_alive(r if r.get('holderPid') else {**r, 'holderPid': r.get('pid'), 'holderStart': r.get('pidStart')}) if (r.get('holderPid') or r.get('pid')) else None
+        bm = util.minutes_since(r.get('beat'), now)
+        bm = int(bm) if bm is not None else None
+        tx = str(r.get('transcript') or '')
+        tm = int((now.timestamp() - osp.getmtime(tx)) // 60) if tx and osp.exists(tx) else None
+        st = ('paused' if r.get('paused') else 'live' if any(x is not None and x < grace for x in (bm, tm)) else 'STALLED' if h is True
+              else 'DEAD' if h is False or bm is not None else 'unknown')
+        out.append({'agent': str(r.get('agent') or ''), 'run': str(r.get('run') or ''), 'claims': str(r.get('status') or ''), 'state': st,
+                    'holder': '?' if h is None else 'alive' if h else 'gone', 'beatMin': bm, 'transcriptMin': tm,
+                    'worktrees': ', '.join(config.split_list(r.get('worktrees') or []))})
+    return out
+
+
+def format_status_agents(rows):
+    """Format-KitStatusAgents."""
+    if not rows:
+        return ['agents: no board row claims to run']
+    fmt = '{:<28} {:<24} {:<8} {:<7} {:<6} {}'
+    out = [fmt.format('agent', 'run', 'state', 'holder', 'beat', 'transcript')]
+    out += [fmt.format(x['agent'], x['run'], x['state'], x['holder'], f"{x['beatMin']}m" if x['beatMin'] is not None else '-',
+                       f"{x['transcriptMin']}m" if x['transcriptMin'] is not None else '-') for x in rows]
+    bad = [x for x in rows if x['state'] in ('DEAD', 'STALLED')]
+    if bad:
+        out.append(f'{len(bad)} claim to run but are silent: bossy.py supervise rescues their work (ORPHAN) and prints the relaunch')
+    return out

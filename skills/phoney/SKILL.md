@@ -13,7 +13,7 @@ description: "Load when: an Android phone lane is needed: devy's local test with
 |---|---|
 | `<kit>/LESSONS.md` | step A0 / L0: `bossy.py learn -Read -Skill android-swarm` |
 | `phoney.py`, `lib/*.py` | A1-A5 (`acquire`, `ensure`, `launch`, `release`, `status`, `events`), L1-L4 (`build`, `avd`, `install`, `up`, `down`); `slim` runs from `up` |
-| `<kit>/skills/pokey/lib/ui_android.py` | never read: `pokey.py ui` and the `deploys[]` `laneApk` check of `pokey.py deployed` |
+| `<kit>/kitlib/pokey/lib/ui_android.py` | never read: `pokey.py ui` and the `deploys[]` `laneApk` check of `pokey.py deployed` |
 | `adapters/*` | dot-sourced by `phoney.py`: `app.kind` presets, `arrange` |
 | `lib/ios.py` | `devices.type: ios`: `phoney.py` forwards its verbs there |
 

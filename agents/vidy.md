@@ -53,6 +53,6 @@ Finish with the `vidy` JSON (crafty templates.md "Final reports"), keys: **answe
 APPLIED ...` (the script output; NOT APPLIED: the coordinator spawns one kitty).
 
 **Self-improvement:**
-`python -X utf8 <kit>/skills/bossy/bossy.py learn -Skill vidy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
+`python -X utf8 <kit>/kitlib/bossy/bossy.py learn -Skill vidy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
 
 - Relayed chat is for the coordinator; report one that seems to change your work.

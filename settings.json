@@ -10,7 +10,10 @@
    "PowerShell(python3 *.claude/skills/*)",
    "Bash(python3 *.claude/skills/*)",
    "Bash(python *.claude/skills/*)",
-   "Bash(python *.claude/tests/*)",
+   "Bash(python *.claude/kitlib/*)",
+   "Bash(python3 *.claude/kitlib/*)",
+   "PowerShell(python3 *.claude/kitlib/*)",
+   "PowerShell(python *.claude/kitlib/*)",
    "PowerShell(git status*)",
    "PowerShell(git log*)",
    "PowerShell(git diff*)",
@@ -45,20 +48,20 @@
      {
       "type": "command",
       "command": "python",
-      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/skills/bossy/bossy.py", "health"],
+      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/bossy.py", "health"],
       "timeout": 15
      },
      {
       "type": "command",
       "command": "python",
-      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/skills/bossy/bossy.py", "cleanup", "-IfDue", "-Quiet"],
+      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/bossy.py", "cleanup", "-IfDue", "-Quiet"],
       "timeout": 600,
       "async": true
      },
      {
       "type": "command",
       "command": "python",
-      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/skills/bossy/bossy.py", "health", "-Fetch"],
+      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/bossy.py", "health", "-Fetch"],
       "timeout": 120,
       "async": true
      }
@@ -72,7 +75,7 @@
      {
       "type": "command",
       "command": "python",
-      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/skills/crafty/guard_client.py"],
+      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/crafty/guard_client.py"],
       "timeout": 30
      }
     ]
@@ -83,7 +86,7 @@
      {
       "type": "command",
       "command": "python",
-      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/skills/bossy/bossy.py", "guard-sendmessage"],
+      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/bossy.py", "guard-sendmessage"],
       "timeout": 10
      }
     ]
@@ -96,7 +99,7 @@
      {
       "type": "command",
       "command": "python",
-      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/skills/crafty/lint_changed.py"],
+      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/crafty/lint_changed.py"],
       "timeout": 60
      }
     ]
@@ -106,7 +109,7 @@
      {
       "type": "command",
       "command": "python",
-      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/skills/bossy/ctx_hook.py"],
+      "args": ["-X", "utf8", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/ctx_hook.py"],
       "timeout": 5
      }
     ]

@@ -1,0 +1,302 @@
+"""lint_changed.py: the repo's own linters, findings on changed lines only (reviewdog-style: old findings in a touched file never count).
+Port of lint_changed.py.
+Usage: python -X utf8 <kit>/kitlib/crafty/lint_changed.py < PostToolUse hook input (settings.json, Edit|Write|MultiEdit: the edited file vs HEAD)
+       python -X utf8 <kit>/kitlib/crafty/lint_changed.py --dir <worktree> --base <ref> [file ...]   (precheck LINT: the branch since its merge-base)
+Tools: eslint from the repo's node_modules (JSON, warnings count); hook only: prettier parse errors (exit 2; unformatted is the commit
+hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo paths; output lines <path>:<line>[:col] <message>).
+Skipped: the kit, a main checkout (linked worktrees only), steps.policy.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
+Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed).
+Sections: L18 context · L114 changed · L139 tools · L247 main
+"""
+import json, os, re, subprocess, sys, time
+import os.path as osp
+
+import kit_config
+sys.path.append(osp.dirname(osp.dirname(osp.abspath(__file__))))   # <kit>/skills
+import _kit   # noqa: E402,F401  (its import hides every child's window)
+
+# ---- context: the kit, its config, the worktree of a file
+KIT = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
+CFG = kit_config.kit_config(KIT)
+WIN = os.name == 'nt'
+JS = re.compile(r'(?i)\.(js|jsx|ts|tsx|mjs|cjs|mts|cts|vue)$')
+PRETTY = re.compile(r'(?i)\.(js|jsx|ts|tsx|mjs|cjs|vue|html|css|scss|less|json|ya?ml)$')
+
+
+def _read_json(f):
+    try:
+        with open(f, encoding='utf-8-sig') as h:
+            return json.load(h)
+    except (OSError, ValueError):
+        return None
+
+
+def key(p):
+    return (p.lower() if WIN else p).replace('\\', '/')
+
+
+def git(d, args):
+    try:
+        r = subprocess.run(['git', '-C', d, '-c', 'core.quotepath=false', *args], capture_output=True, timeout=60)
+    except (OSError, subprocess.TimeoutExpired):
+        return ''
+    return r.stdout.decode('utf-8', 'replace') if r.returncode == 0 else ''
+
+
+def top_of(d):
+    """{root, linked}: a worktree's .git file points into .../worktrees/<name> (a submodule's main checkout: .../modules/<name>)."""
+    while True:
+        g = osp.join(d, '.git')
+        if osp.exists(g):
+            linked = False
+            if osp.isfile(g):
+                with open(g, encoding='utf-8', errors='replace') as h:
+                    linked = bool(re.search(r'[\\/]worktrees[\\/]', h.read()))
+            return {'root': d, 'linked': linked}
+        if osp.dirname(d) == d:
+            return None
+        d = osp.dirname(d)
+
+
+def is_kit(root):
+    return any(osp.exists(osp.join(root, r, 'bossy', 'kitbag.py')) for r in ('kitlib', 'skills'))   # before or after the kitlib split
+
+
+def _mem_gb():
+    """(free, total) GB: psutil when installed, else the Windows API, else /proc/meminfo."""
+    try:
+        import psutil
+        v = psutil.virtual_memory()
+        return v.available / 2 ** 30, v.total / 2 ** 30
+    except ImportError:
+        pass
+    if os.name == 'nt':
+        import ctypes
+
+        class MS(ctypes.Structure):
+            _fields_ = [('dwLength', ctypes.c_ulong), ('dwMemoryLoad', ctypes.c_ulong)] + [(n, ctypes.c_ulonglong) for n in (
+                'ullTotalPhys', 'ullAvailPhys', 'ullTotalPageFile', 'ullAvailPageFile', 'ullTotalVirtual', 'ullAvailVirtual', 'ullAvailExtendedVirtual')]
+        m = MS()
+        m.dwLength = ctypes.sizeof(MS)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(m))
+        return m.ullAvailPhys / 2 ** 30, m.ullTotalPhys / 2 ** 30
+    with open('/proc/meminfo') as h:
+        kv = {ln.split(':')[0]: int(ln.split()[1]) for ln in h if ':' in ln}
+    return kv.get('MemAvailable', 0) / 2 ** 20, kv.get('MemTotal', 0) / 2 ** 20
+
+
+def roomy():
+    free, total = _mem_gb()
+    keep = (CFG.get('gate') or {}).get('keepFreeGB')
+    return free >= (keep if isinstance(keep, (int, float)) and not isinstance(keep, bool) else max(6, total * 0.15)) + 1
+
+
+def repo_row(root):
+    """repos[] row of the worktree's main checkout (name, alias or checkout folder)."""
+    rows = [r for r in CFG.get('repos') or [] if isinstance(r, dict) and r.get('lint')]
+    if not rows:
+        return None
+    cd = osp.normpath(osp.join(root, git(root, ['rev-parse', '--git-common-dir']).strip() or '.git'))
+    main = osp.basename(cd if re.search(r'[\\/]\.git[\\/]modules[\\/]', cd) else osp.dirname(cd)).lower()
+    for r in rows:
+        names = [r.get('name'), *(r.get('aliases') or []), r.get('checkout') and osp.basename(r['checkout'])]
+        if main in [str(x).lower() for x in names if x]:
+            return r
+    return None
+
+
+def glob_rx(g):
+    s = re.sub(r'[.+^${}()|\[\]\\]', lambda m: '\\' + m.group(0), g)
+    s = s.replace('**/', '\0').replace('**', '.*').replace('*', '[^/]*').replace('?', '[^/]').replace('\0', '(?:.*/)?')
+    return re.compile('^' + s + '$')
+
+
+# ---- changed: line numbers each file adds or changes vs base, as the file is on disk ('all': a new untracked file)
+def changed_lines(root, base, rels):
+    out, cur = {}, None
+    for ln in git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', base, '--', *rels]).split('\n'):
+        if ln.startswith('+++ '):
+            cur = key(ln[6:]) if ln.startswith('+++ b/') else None
+            if cur:
+                out[cur] = set()
+            continue
+        h = re.match(r'^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@', ln)
+        if h and cur:
+            a = int(h.group(1))
+            out[cur].update(range(a, a + (1 if h.group(2) is None else int(h.group(2)))))
+    tracked = {key(x) for x in git(root, ['ls-files', '--', *rels]).split('\n') if x}
+    for f in rels:
+        if key(f) not in tracked:
+            out[key(f)] = 'all'
+    return out
+
+
+def on_changed(changed, rel, line):
+    s = changed.get(key(rel))
+    return s == 'all' or (isinstance(s, set) and line in s)
+
+
+# ---- tools: each returns [{file (repo path), line, msg, always}] ('always': a parse error, wherever it is)
+def pkg_bin(frm, root, pkg, name=None):
+    d = frm
+    while True:
+        j = _read_json(osp.join(d, 'node_modules', pkg, 'package.json'))
+        b = j and (j.get('bin') if isinstance(j.get('bin'), str) else (j.get('bin') or {}).get(name or pkg))
+        if b:
+            return {'bin': osp.join(d, 'node_modules', pkg, b), 'cwd': d}
+        if key(d) == key(root) or osp.dirname(d) == d:
+            return None
+        d = osp.dirname(d)
+
+
+def run(args, cwd, ms):
+    """-> (status | None, stdout, stderr, error)."""
+    try:
+        r = subprocess.run(args, cwd=cwd, capture_output=True, timeout=ms / 1000)
+        return r.returncode, r.stdout.decode('utf-8', 'replace'), r.stderr.decode('utf-8', 'replace'), None
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return None, '', '', e
+
+
+def by_package(root, rels, pkg):
+    """Files grouped by the package folder that holds the tool."""
+    groups = {}
+    for f in rels:
+        t = pkg_bin(osp.dirname(osp.join(root, f)), root, pkg)
+        if t:
+            groups.setdefault(t['bin'], {**t, 'files': []})['files'].append(f)
+    return list(groups.values())
+
+
+def flat_cfg_dir(root, rel, dflt):
+    """eslint 9 reads eslint.config.* from its cwd only: the file's package folder, not the folder of a shared root install."""
+    d = osp.dirname(osp.join(root, rel))
+    while True:
+        if any(osp.exists(osp.join(d, f'eslint.config.{x}')) for x in ('js', 'mjs', 'cjs', 'ts')):
+            return d
+        if key(d) == key(root) or osp.dirname(d) == d:
+            return dflt
+        d = osp.dirname(d)
+
+
+def eslint(root, rels, ms):
+    out, node = [], 'node'
+    for pg in by_package(root, [f for f in rels if JS.search(f)], 'eslint'):
+        cwds = {}
+        for f in pg['files']:
+            cwds.setdefault(flat_cfg_dir(root, f, pg['cwd']), []).append(f)
+        for cwd, files in cwds.items():
+            st, so, se, err = run([node, pg['bin'], '-f', 'json', *[osp.join(root, f) for f in files]], cwd, ms)
+            try:
+                rep = json.loads(so)
+            except ValueError:
+                first = str(se or err or '').strip().split('\n')[0]
+                out.append({'file': files[0], 'line': 0, 'msg': f'eslint did not run (exit {st}): {first}', 'always': True, 'crash': True})
+                continue
+            for f in rep:
+                for m in f.get('messages') or []:
+                    if not m.get('ruleId') and not m.get('fatal') and re.search(r'(?i)ignore', str(m.get('message'))):
+                        continue   # "File ignored": no finding
+                    out.append({'file': osp.relpath(f['filePath'], root), 'line': m.get('line') or 0, 'always': bool(m.get('fatal')),
+                                'msg': f"{'error' if m.get('severity') == 2 else 'warning'} {m.get('message')}{' (' + m['ruleId'] + ')' if m.get('ruleId') else ''}"})
+    return out
+
+
+def prettier(root, rels, ms):
+    """Exit 2 = it could not parse the file; exit 1 (unformatted) is the commit hook's."""
+    out = []
+    for g in by_package(root, [f for f in rels if PRETTY.search(f)], 'prettier'):
+        for f in g['files']:
+            st, _so, se, _err = run(['node', g['bin'], '--check', osp.join(root, f)], g['cwd'], ms)
+            if st == 2:
+                line = next((x for x in se.split('\n') if re.search(r'(?i)error', x)), 'parse error')
+                out.append({'file': f, 'line': 0, 'msg': f'prettier: {line}'.strip(), 'always': True})
+    return out
+
+
+LINE = re.compile(r'^\s*(?:\[\w+\]\s*)?((?:[A-Za-z]:)?[^:\s()][^:()]*?)(?::|\()(\d+)(?:[:,]\d+)?\)?:?\s*(.*)$')
+
+
+def custom(root, rels, row, ms):
+    """repos[].lint: any linter whose output names <path>:<line>."""
+    out = []
+    for lt in (row or {}).get('lint') or []:
+        files = [f for f in rels if glob_rx(lt.get('glob') or '**').match(f.replace('\\', '/'))]
+        if not files or not lt.get('run'):
+            continue
+        try:
+            r = subprocess.run(str(lt['run']).replace('{files}', ' '.join(f'"{f}"' for f in files)), cwd=root, shell=True, capture_output=True,
+                               timeout=ms / 1000)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            out.append({'file': files[0], 'line': 0, 'msg': f"repos[].lint {lt['run'].split(' ')[0]} did not run: {e}", 'always': True, 'crash': True})
+            continue
+        for ln in (r.stdout.decode('utf-8', 'replace') + '\n' + r.stderr.decode('utf-8', 'replace')).split('\n'):
+            m = LINE.match(ln.rstrip('\r'))
+            if m and not re.fullmatch(r'(?i)https?', m.group(1)):
+                out.append({'file': osp.relpath(osp.normpath(osp.join(root, m.group(1).strip())), root), 'line': int(m.group(2)), 'msg': m.group(3).strip()})
+    return out
+
+
+def lint(root, rels, base, hook):
+    ms = 25000 if hook else 300000
+    row, changed = repo_row(root), changed_lines(root, base, rels)
+    found = eslint(root, rels, ms) + (prettier(root, rels, ms) if hook else []) + custom(root, rels, row, ms)
+    return [{**f, 'file': f['file'].replace('\\', '/')} for f in found if f.get('always') or on_changed(changed, f['file'], f['line'])]
+
+
+# ---- main: hook input on stdin, or --dir/--base
+def main(argv):
+    def opt(k):
+        return argv[argv.index(k) + 1] if k in argv and argv.index(k) + 1 < len(argv) else ''
+    if ((CFG.get('steps') or {}).get('policy') or {}).get('precheck', {}).get('LINT') == 'off':
+        return 0
+    if opt('--dir'):
+        d = osp.abspath(opt('--dir'))
+        top = top_of(d)
+        if not top or not opt('--base'):
+            print('usage: lint_changed.py --dir <worktree> --base <ref> [file ...]', file=sys.stderr)
+            return 2
+        i = 0
+        while not roomy():
+            if i >= 12:
+                print('LINT not run: RAM under gate.keepFreeGB for 2 min')
+                return 3
+            time.sleep(10)
+            i += 1
+        mb = git(top['root'], ['merge-base', opt('--base'), 'HEAD']).strip() or opt('--base')
+        named = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in ('--dir', '--base'))]
+        rels = named or [x for x in git(top['root'], ['diff', '--name-only', '--diff-filter=ACMR', mb]).split('\n') + git(top['root'], ['ls-files', '-o', '--exclude-standard']).split('\n') if x]
+        found = lint(top['root'], rels, mb, False) if rels else []
+        for f in found:
+            print(f"LINT {f['file']}:{f['line']} {f['msg']}")
+        return 3 if found and all(f.get('crash') for f in found) else 1 if found else 0
+    try:
+        j = json.loads(sys.stdin.buffer.read().decode('utf-8') or '{}')
+    except ValueError:
+        return 0
+    ti = j.get('tool_input') or {}
+    fp = ti.get('file_path') or ti.get('notebook_path')
+    if not re.fullmatch(r'Edit|Write|MultiEdit', str(j.get('tool_name') or '')) or not fp:
+        return 0
+    file = osp.normpath(osp.join(j.get('cwd') or os.getcwd(), fp))
+    top = top_of(osp.dirname(file)) if osp.exists(file) else None
+    if not top or not top['linked'] or is_kit(top['root']) or not roomy():
+        return 0
+    if not JS.search(file) and not PRETTY.search(file) and not any(isinstance(r, dict) and r.get('lint') for r in CFG.get('repos') or []):
+        return 0
+    found_all = lint(top['root'], [osp.relpath(file, top['root']).replace('\\', '/')], 'HEAD', True)
+    found = [f for f in found_all if not f.get('crash')]
+    for f in found_all:
+        if f.get('crash'):
+            print(f"lint_changed: {f['msg']}", file=sys.stderr)   # a tool fault is no finding of the edit
+    if found:
+        lines = '\n'.join(f"{f['file']}:{f['line']} {f['msg']}" for f in found[:15])
+        more = f'\n+ {len(found) - 15} more' if len(found) > 15 else ''
+        print(json.dumps({'decision': 'block', 'reason': f"lint_changed: {len(found)} finding(s) on the lines you changed (the repo's own linters; fix them now, "
+                                                         f'precheck LINT refuses them later):\n{lines}{more}'}, ensure_ascii=False, separators=(',', ':')))
+    return 0
+
+
+if __name__ == '__main__':
+    sys.stdout.reconfigure(encoding='utf-8')
+    sys.exit(main(sys.argv[1:]))

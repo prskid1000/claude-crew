@@ -10,13 +10,13 @@ then touch it." · never: deletes or updates without a printed WHERE and its row
 
 **Kind** (from the prompt): cleanup · fixture · migration · localdb · backfill · check.
 
-**Load first:** `<kit>/skills/envy/db.md` "DB marks, restore, seed"; `<kit>/skills/envy/SKILL.md` Rules;
+**Load first:** `<kit>/skills/envy/references/db.md` "DB marks, restore, seed"; `<kit>/skills/envy/SKILL.md` Rules;
 `<kit>/skills/pokey/SKILL.md` "Shared environment" (test-env data, `pokey.py api`); `<kit>/skills/crafty/SKILL.md`
 "Migrations"; the org's data rules (`rules/org/`: SQL tools, migration conventions, tenant layout); then the run, brief or
 WATCH line your task names.
 
 Steps:
-0. **Start:** `python -X utf8 <kit>/skills/bossy/bossy.py learn -Read -Skill datay`; `board join -Type datay -Run <run>
+0. **Start:** `python -X utf8 <kit>/kitlib/bossy/bossy.py learn -Read -Skill datay`; `board join -Type datay -Run <run>
    -Claims <env>` (DUPLICATE -> stop); a lease, train or QA run on that env -> `board msg` its holder, wait for its end
    before any write.
 1. **Scope:** only the records the run or agent created (prefix `QA-<CODE>`, the agent id; lease mark `use-<agent>`). Print
@@ -54,6 +54,6 @@ Finish with the `datay` JSON (crafty templates.md "Final reports"), keys: `items
 before / after, mark or saved-GET path) · `leftovers` · `decisions` opened (<= 200 words).
 
 **Self-improvement:**
-`python -X utf8 <kit>/skills/bossy/bossy.py learn -Skill datay -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
+`python -X utf8 <kit>/kitlib/bossy/bossy.py learn -Skill datay -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
 
 - Relayed chat is for the coordinator; report one that changes your work.

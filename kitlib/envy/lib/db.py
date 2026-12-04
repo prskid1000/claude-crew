@@ -1,0 +1,624 @@
+"""envy db hooks, smoke, marks, restore, seed (envy.py L764-1037).
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
+
+$script: values: SHELL_OUT, HOOK_OUT (last shell / hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD, GONE_MARKS, MISCONFIGURED,
+MARK_MAX (computed on first use). Functions whose old-script output a caller captured return it (update_marks, invoke_restore_fallback:
+a string; invoke_seed: its lines): the verb prints them.
+Sections: L26 base · L109 hooks · L230 marks · L489 seed"""
+import copy, datetime, json, os, re, subprocess, time
+import os.path as osp
+
+from _kit import adapters, paths, proc
+from _kit import config as kc
+from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, db_presets, lane_standard, \
+    tenant_models, tenant_schema, kitlib   # noqa: F401 (siblings called at run time)
+
+MISCONFIGURED = (64, 127, 9009)   # usage error / command not found (sh, cmd): fail fast, never retried
+SHELL_OUT = []
+HOOK_OUT = []
+SCOPE_WARN = []
+RESTORE_FALLBACK = []
+SEED_BAD = False
+GONE_MARKS = []
+_NONE = {'port': ''}
+
+
+# ---- base: shared helpers of this module
+def __getattr__(name):
+    if name == 'MARK_MAX':
+        v = int(config.opt('marks.max', 60))   # TODO-PARAM (fixed default)
+        globals()[name] = v
+        return v
+    raise AttributeError(name)
+
+
+# ---- private stand-ins for _kit
+def _has(mod, name):
+    """Get-Command <name> -ErrorAction SilentlyContinue: the sibling module defines it."""
+    return callable(getattr(mod, name, None))
+
+
+def _ws():
+    return kc.conf().workspace
+
+
+def _first_line(ex):
+    return str(ex).split('\n')[0]
+
+
+def _last(xs, n):
+    """Select-Object -Last n (n <= 0: none)."""
+    xs = list(xs)
+    return xs[-n:] if n > 0 else []
+
+
+def _num(v):
+    """A former-shell double as text: a whole one without '.0'."""
+    return str(int(v)) if isinstance(v, float) and v.is_integer() else str(v)
+
+
+def _add_content(log, lines):
+    with open(log, 'a', encoding='utf-8') as fh:
+        fh.write(''.join(f'{x}\n' for x in lines))
+
+
+def _shell_exe(cmd, timeout):
+    """Invoke-KitExe 'cmd.exe' -Raw '/d /s /c "<cmd>"' (Windows: the line as typed, no argv quoting) or /bin/sh -c; tree killed on timeout."""
+    if os.name == 'nt':
+        args = f'cmd.exe /d /s /c "{cmd}"'
+    else:
+        args = ['/bin/sh', '-c', cmd]
+    try:
+        p = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace')
+    except OSError as ex:
+        return proc.ExeResult(127, '', str(ex))
+    try:
+        out, err = p.communicate(timeout=timeout)
+        return proc.ExeResult(p.returncode, (out or '').rstrip('\r\n'), (err or '').rstrip('\r\n'))
+    except subprocess.TimeoutExpired:
+        proc.kill_tree(p.pid)
+        out, err = p.communicate()
+        return proc.ExeResult(-1, (out or '').rstrip('\r\n'), (err or '').rstrip('\r\n'), True)
+
+
+def _new_kit_name(kind, topic='', cap=12):
+    """New-KitName (crafty/lib/task_items.py): kitbag.py naming next name <kind> <topic> --cap <cap>."""
+    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'naming', 'next', 'name', kind, topic, '--cap', cap], 60)
+    o = [x for x in ((r.out or '') + '\n' + (r.err or '')).splitlines() if x.strip()]
+    if r.code:
+        raise RuntimeError(f"kitbag.py naming next name {kind} {topic} --cap {cap}: {' '.join(o)}")
+    nid = (o[-1] if o else '').strip()
+    if not re.match('^' + re.escape(kind) + r'(?:-[a-z0-9]+)*$', nid, re.I):
+        raise RuntimeError(f"kitbag.py naming next name {kind} gave '{nid}'")
+    return nid
+
+
+def _at_key(m):
+    """Sort-Object { [datetime]$_.at }."""
+    s = str(m.get('at') or '')
+    try:
+        return datetime.datetime.fromisoformat(s.replace('Z', '+00:00')).timestamp()
+    except ValueError:
+        return 0.0
+
+
+def _x(v):
+    return [x for x in (v if isinstance(v, list) else [v]) if x]
+
+
+# ---- hooks: db query / exec / rollback / applied / tag, smoke checks; db.timeoutSec = seconds for every hook or { <hook>: seconds }
+def invoke_shell(cmd, log, vars_=None, timeout_sec=1800):
+    """A shell command, time-bounded (tree killed), output appended to log and kept in SHELL_OUT; -1 = timed out."""
+    global SHELL_OUT
+    with config.with_env(vars_ or {}):
+        r = _shell_exe(cmd, timeout_sec)
+    SHELL_OUT = [ln for x in (r.out, r.err) if x for ln in re.split(r'\r?\n', str(x))]
+    if r.timed_out:
+        SHELL_OUT.append(f'== timed out after {timeout_sec} s (killed)')
+    if SHELL_OUT:
+        _add_content(log, SHELL_OUT)
+    pat = re.compile(r"^'[^']+' is not recognized as an internal or external command|^(/bin/)?(ba)?sh: (line )?\d*:? ?.+: (command )?not found$", re.I)
+    if r.code > 0 and any(pat.search(x) for x in SHELL_OUT):   # cmd /c says 1
+        return 127
+    return r.code
+
+
+def get_shell_why(code_):
+    if code_ == -1:
+        return 'timed out'
+    if code_ in MISCONFIGURED:
+        return f'misconfigured (exit {code_}: command not found or bad usage; envy.py doctor)'
+    return f'exit {code_}'
+
+
+def hook_timeout(e, name):
+    t = (config.get_env_cfg(e).get('db') or {}).get('timeoutSec')
+    if isinstance(t, dict):
+        t = t.get(name)
+    if t:
+        return int(t)
+    return 120 if name in ('query', 'tag') else 300 if name == 'applied' else 1800   # TODO-PARAM (fixed default)
+
+
+def get_hook_cmd(e, name, vars_=None):
+    d = config.get_env_cfg(e).get('db') or {}
+    cmd = config.expand_placeholders(str(d[name]), e, _NONE, _ws(), '') if d.get(name) else None
+    if not cmd:
+        return None
+    for k, v in (vars_ or {}).items():
+        cmd = cmd.replace('{' + k + '}', '' if v is None else str(v))
+    return cmd
+
+
+def invoke_hook(e, name, vars_=None):
+    """The env's db.<name> hook (no query hook: the engine's sql verb) -> None = ok, else the error line."""
+    global HOOK_OUT
+    vars_ = vars_ or {}
+    cmd = get_hook_cmd(e, name, vars_)
+    if not cmd and name == 'query' and _has(db_presets, 'invoke_db_query_verb') and callable((db_presets.get_db_engine(e) or {}).get('sql')):
+        return db_presets.invoke_db_query_verb(e, str(vars_.get('sql') or ''))
+    if not cmd:
+        return f'no db.{name} hook configured'
+    log = config.log_file(e, 'db')
+    _add_content(log, [f'== {config.now()} {name} : {cmd}'])
+    hv = config.env_vars(e, {})
+    if 'KIT_DB_URI' in cmd:   # mongosh: db.uri off argv
+        hv['KIT_DB_URI'] = str((config.get_env_cfg(e).get('db') or {}).get('uri') or '')
+    code_ = invoke_shell(cmd, log, hv, hook_timeout(e, name))
+    HOOK_OUT = list(SHELL_OUT)
+    config.event(e, f'db-{name}', {'code': code_, 'vars': vars_})
+    if code_:
+        return f"db.{name} failed ({get_shell_why(code_)}): {' | '.join(_last(HOOK_OUT, 8))}"
+    return None
+
+
+def _smoke_x(t, e, lv):
+    """login text: placeholders, then ${VAR} from the env file."""
+    return re.sub(r'\$\{(\w+)\}', lambda m: str(lv.get(m.group(1)) or ''), config.expand_placeholders(str(t), e, _NONE, _ws(), '') or '')
+
+
+def test_smoke(e):
+    """The env's smoke checks (url / login / cmd), each retried every 5 s until its timeoutSec -> None or '<name>: <why>'."""
+    for c in _x(config.get_env_cfg(e).get('smoke')):
+        if c.get('service') and not procs.healthy(e, config.svc(e, c['service'])):
+            continue   # skip while its service is idle
+        until = time.monotonic() + float(c.get('timeoutSec') or 60)
+        why, final = 'not run', False
+        while True:
+            if c.get('url'):
+                u = config.expand_placeholders(str(c['url']), e, _NONE, _ws(), '')
+                want = str(c['status']) if c.get('status') else r'^[23]\d\d$|^401$|^403$'
+                try:
+                    st, _ = db_engines._http('GET', u, timeout=30, raise_errors=False)
+                    why = None if re.search(want, str(st), re.I) else f'{u} returned {st}'
+                except Exception as ex:
+                    why = f'{u} : {ex}'
+            elif c.get('login'):   # POST login.body (${VAR}: env file) to login.url: a token in the reply passes; login.get: GET with it
+                lg = c['login']
+                lv = config.env_vars(e, {})
+                body = {k: (_smoke_x(v, e, lv) if isinstance(v, str) else v) for k, v in (lg.get('body') or {}).items()}
+                u = _smoke_x(lg.get('url'), e, lv)
+                try:
+                    _, r = db_engines._http('POST', u, body, timeout=30)
+                    r = r if isinstance(r, dict) else {}
+                    cand = [r.get(lg['token'])] if lg.get('token') else [r.get('id_token'), r.get('access_token'), r.get('token')]
+                    tok = next((x for x in cand if x), None)
+                    why = f'{u} : login returned no token' if not tok else None
+                    if tok and lg.get('get'):
+                        db_engines._http('GET', _smoke_x(lg['get'], e, lv), timeout=30, headers={'Authorization': f'Bearer {tok}'})
+                except Exception as ex:
+                    why = f'{u} : {ex}'
+            elif c.get('cmd'):
+                cmd = config.expand_placeholders(str(c['cmd']), e, _NONE, _ws(), '')
+                slog = config.log_file(e, 'smoke')
+                try:
+                    os.remove(slog)
+                except OSError:
+                    pass
+                code_ = invoke_shell(cmd, slog, config.env_vars(e, {}), int(max(5.0, until - time.monotonic())))
+                final = code_ in MISCONFIGURED
+                why = f"{get_shell_why(code_)} : {' | '.join(_last([x for x in SHELL_OUT if str(x).strip()], 3))}" if code_ else None
+            if not why or final or time.monotonic() > until:
+                break
+            time.sleep(5)
+        if why:
+            config.event(e, 'smoke-failed', {'check': c.get('name'), 'why': why})
+            return f"{c.get('name')}: {why}"
+    return None
+
+
+# ---- marks: a named binlog position + the code live then (zero bytes); restore = the row changes after it flashed back, the
+# migrations recorded after it rolled back, its code started (db.engine mysql / mariadb: lib/db_presets.py)
+def marks_on(e):
+    return _has(db_presets, 'test_db_marks') and bool(db_presets.test_db_marks(e) or snap_on(e))
+
+
+def snap_on(e):
+    return _has(db_presets, 'test_db_snap') and bool(db_presets.test_db_snap(e))
+
+
+def get_data_scopes(e):
+    """The env's data scopes: db.schemas + db.schemasQuery rows, else db.name; + the tenant model's scopes verb."""
+    c = config.get_env_cfg(e)
+    d = c.get('db') or {}
+    s = [str(x) for x in _x(d.get('schemas'))]
+    if d.get('schemasQuery'):
+        s += [r[0] for r in db_presets.invoke_db_sql(e, str(d['schemasQuery']))]
+    if not s and d.get('name'):
+        s = [str(d['name'])]
+    m = str((c.get('tenants') or {}).get('model') or '').lower()
+    ad = adapters.ADAPTERS.get('tenant-model', {}).get(m) if m else None
+    if ad and callable(ad.get('scopes')):
+        r = ad['scopes']({'e': e}, 'scopes')
+        s += r if isinstance(r, list) else [r]
+    return list(dict.fromkeys(x for x in s if x))
+
+
+def env_schemas(e):
+    return get_data_scopes(e)
+
+
+def get_mark_scopes(e, m):
+    """A restore's scopes: the mark's own that still exist, else today's; a scope gone or made since: a SCOPE_WARN line, never a refusal."""
+    global SCOPE_WARN
+    now = get_data_scopes(e)
+    SCOPE_WARN = []
+    ms = _x(m.get('schemas'))
+    if not ms:
+        return now
+    gone = [x for x in ms if x not in now]
+    reg = code.get_registry_scope(e)
+    if gone and reg and reg in ms:
+        SCOPE_WARN.append(f"scope(s) {', '.join(gone)} of mark {m.get('name')} are gone since: their {reg} rows come back without their data (re-import them, or drop them again)")
+    new = [x for x in now if x not in ms]
+    if new:
+        SCOPE_WARN.append(f"scope(s) {', '.join(new)} made after mark {m.get('name')}: left as they are" + (f' (their {reg} rows go: the tenant verb list shows them)' if reg else ''))
+    return [x for x in ms if x not in gone]
+
+
+def test_restore_scopes(e, schemas):
+    """restore -Schemas without the registry scope: that tenant's registry rows stay as they are now (a SCOPE_WARN line)."""
+    global SCOPE_WARN
+    reg = code.get_registry_scope(e)
+    SCOPE_WARN = []
+    schemas = list(schemas or [])
+    if reg and reg not in schemas and [x for x in schemas if x != reg] and reg in get_data_scopes(e):
+        SCOPE_WARN.append(f"restore -Schemas {','.join(schemas)} leaves out the registry scope {reg}: their registry rows stay as they are now (add {reg} to restore them too)")
+    return schemas
+
+
+# the env's own DB service (a service it runs on db.port, e.g. a lane's copy); down = nothing writes: marks wait, watchdog rests
+def db_svc(e):
+    p = (config.get_env_cfg(e).get('db') or {}).get('port')
+    if p:
+        return next((s for s in config.env_services(e) if config.managed(s) and _num(s.get('port') if s.get('port') is not None else '') == _num(p)), None)
+    return None
+
+
+def db_svc_down(e):
+    d = db_svc(e)
+    return bool(d and not procs.test_port_listening(int(d['port'])))
+
+
+def db_port_down(e):
+    """A local db.port nothing listens on -> the fix line, never the client's raw ERROR 2003."""
+    dc = config.get_env_cfg(e).get('db') or {}
+    if not dc.get('port') or (dc.get('host') and str(dc['host']) not in ('127.0.0.1', 'localhost', '::1')) or procs.test_port_listening(int(dc['port'])):
+        return None
+    ds = db_svc(e)
+    return f"[{e}] nothing listens on the env DB port {_num(dc['port'])} (db.port). Fix: envy.py up -Env {e} -Services {ds['name'] if ds else '<db service>'} (owner), or fix db.port"
+
+
+def new_mark(e, name, kind, repos=None, release=-1):
+    """kind: release | use | owner | baseline; repos = the code it stands for (default: the live release) -> the mark's name."""
+    if not marks_on(e):
+        return None
+    name = paths.slug(name)
+    if db_svc_down(e):   # taken when that service starts, before anything else connects (Start-SvcOnce)
+        def pend(x):
+            x['pendingMarks'] = [p for p in _x(x.get('pendingMarks')) if p.get('name') != name] + [{'name': name, 'kind': kind, 'repos': repos, 'release': release}]
+        state.update_state(e, pend)
+        return name
+    try:
+        sch = list(get_data_scopes(e))
+    except Exception:
+        sch = []
+    if _has(db_presets, 'test_cascade_guard') and db_presets.test_cascade_guard(e):   # a scope no earlier mark had: its triggers before the position
+        last = next(iter(_last([m for m in _x(state.read_state(e).get('marks')) if _x(m.get('schemas'))], 1)), None)
+        if last and [x for x in sch if x not in _x(last.get('schemas'))]:
+            try:
+                db_presets.install_db_guard(e)
+            except Exception as ex:
+                kitlib.warn(f'[{e}] mark {name}: cascade guard not reinstalled for the new scope(s): {_first_line(ex)}')
+    pos = db_presets.get_db_pos(e)
+    if snap_on(e):
+        db_presets.add_db_snap(e, pos, sch)
+
+    def put(x):
+        rel = x.get('release') or {}
+        cd = repos if repos else rel.get('repos')
+        m = {'name': name, 'kind': kind, 'at': config.now(), 'pos': pos, 'schemas': sch,
+             'release': release if release >= 0 else int(rel.get('n') or 0), 'repos': json.loads(json.dumps(cd, default=str))}
+        al = [y for y in _x(x.get('marks')) if y.get('name') != name] + [m]
+        x['marks'] = sorted(_last([y for y in al if y.get('kind') != 'baseline'], db.MARK_MAX) + _last([y for y in al if y.get('kind') == 'baseline'], 2), key=_at_key)
+    state.update_state(e, put)
+    config.event(e, 'mark', {'name': name, 'kind': kind, 'pos': pos})
+    return name
+
+
+def _pos_file(p):
+    return re.split(r':(?=\d+$)', str(p))[0]
+
+
+def update_marks(e):
+    """Daily: marks whose binlog file is gone expire; the binlog retention kept for status and doctor -> the status line."""
+    if not marks_on(e):
+        return None
+    if snap_on(e):
+        return db_presets.update_snap_marks(e)
+    logs = list(db_presets.get_db_binlogs(e) or [])
+    sec = float(db_presets.invoke_db_sql(e, "SHOW GLOBAL VARIABLES LIKE 'binlog_expire_logs_seconds'")[0][1])
+    o = {'gone': []}
+
+    def upd(x):
+        o['gone'] = [m for m in _x(x.get('marks')) if _pos_file(m.get('pos')) not in logs]
+        names = [m.get('name') for m in o['gone']]
+        if o['gone']:
+            x['expiredMarks'] = _last([n for n in _x(x.get('expiredMarks')) + names if n], 10)
+            x['marks'] = [m for m in _x(x.get('marks')) if m.get('name') not in names]
+        x['undone'] = [u for u in _x(x.get('undone')) if _pos_file((str(u).split('~') + [''])[1]) in logs]
+        x['binlog'] = {'days': round(sec / 86400, 1),'oldest': logs[0] if logs else None, 'checkedAt': config.now()}
+    state.update_state(e, upd)
+    gone = ', '.join(str(m.get('name')) for m in o['gone'])
+    return (f"[{e}] marks: {len(_x(state.read_state(e).get('marks')))} kept" + (f', expired (binlog gone): {gone}' if o['gone'] else '')
+            + f'; the binlog keeps {_num(round(sec / 86400, 1))} d')
+
+
+def find_mark(st, mark, release):
+    n = paths.slug(mark) if mark else f'release-{release}'
+    m = next((x for x in _x(st.get('marks')) if x.get('name') == n), None)
+    if not m:
+        why = (' (expired: its binlog is gone)' if n in _x(st.get('expiredMarks'))
+               else ' yet: queued until the DB service starts (nothing changed since)' if n in [p.get('name') for p in _x(st.get('pendingMarks'))] else '')
+        raise RuntimeError(f"no mark {n}{why} - marks: {', '.join(str(x.get('name')) for x in _x(st.get('marks')))}")
+    return m
+
+
+def _qt(t):
+    """'a.b' -> `a`.`b` (backticks round each part)."""
+    return '`' + '`.`'.join(str(t).split('.', 1)) + '`'
+
+
+# a restore's DB part (writers stopped): [db.rollback] renames, structure, created tables dropped, objects, row flashback; inexact
+# tables -> RESTORE_FALLBACK (seeded); range recorded undone, its marks dropped (unless no row written); None = ok
+def invoke_restore_db(e, m, schemas, plan, use_tool=False):
+    global RESTORE_FALLBACK, GONE_MARKS
+    if snap_on(e):
+        return db_presets.invoke_snap_restore_db(e, m, schemas)
+    st = state.read_state(e)
+    dc = config.get_env_cfg(e).get('db') or {}
+    plan = plan or {}
+    RESTORE_FALLBACK = _x(plan.get('fallback'))
+    no_rows = True   # until the row flashback runs
+    schemas = list(schemas or [])
+    if not schemas:
+        return 'restore has no schemas'
+    inl = ', '.join("'" + str(s).replace("'", "''") + "'" for s in schemas)
+    ev = list(db_presets.invoke_db_sql(e, f"SELECT EVENT_SCHEMA, EVENT_NAME FROM information_schema.EVENTS WHERE STATUS = 'ENABLED' AND EVENT_SCHEMA IN ({inl})") or [])
+    try:
+        for x in ev:   # no writer while it runs; a failed one: the finally enables them all again
+            db_presets.invoke_db_sql(e, f'ALTER EVENT `{x[0]}`.`{x[1]}` DISABLE')
+        if use_tool or str(dc.get('restoreVia') or '') == 'tool-then-kit':
+            if not dc.get('rollback'):
+                return 'restoreVia tool-then-kit needs db.rollback'
+            if code.test_mig_tool_rollback(e):
+                err = code.invoke_mig_tag_rollback(e, 'rollback', f"release-{m.get('release')}")
+            else:
+                err = invoke_hook(e, 'rollback', {'mark': m.get('name'), 'release': str(m.get('release')), 'tag': f"release-{m.get('release')}"})
+            if err:
+                return (f'db.rollback failed part way (the DB is partly rolled back; restore again or seed): {err}' if re.search('; PARTLY: ', str(err), re.I)
+                        else f'db.rollback failed, the DB is unchanged by the kit: {err}')
+        for r in _x(plan.get('renames')):
+            try:
+                db_presets.invoke_db_sql(e, f"RENAME TABLE {_qt(r.get('to'))} TO `{r.get('schema')}`.`{r.get('table')}`")
+            except Exception:
+                pass
+        for s in _x(plan.get('steps')):
+            j = db_presets.invoke_db_fb(e, 'structure', ['--dir', s.get('dir'), '--tables', ','.join(_x(s.get('tables'))), '--apply']) or {}
+            RESTORE_FALLBACK += _x(j.get('fallback'))
+            if j.get('error') or not j.get('verified'):
+                return f"structure back to mark {s.get('mark')} failed: {j['error'] if j.get('error') else 'still differs: ' + ', '.join(_x(j.get('differs')))}"
+        # one session, FK checks off: post-mark tables reference each other (mysql 3730)
+        drop_list = ', '.join(_qt(d) for d in _x(plan.get('drops')))
+        if drop_list:
+            db_presets.invoke_db_sql(e, f'SET FOREIGN_KEY_CHECKS = 0; DROP TABLE IF EXISTS {drop_list}; SET FOREIGN_KEY_CHECKS = 1')
+        for k in _x(plan.get('objectDrops')):
+            t, n = (str(k).split(':', 1) + [''])[:2]
+            db_presets.invoke_db_sql(e, f'DROP {t} IF EXISTS {_qt(n)}')
+        for o in _x(plan.get('objects')):
+            db_presets.invoke_db_fb(e, 'objects', ['--dir', o.get('dir'), '--names', ','.join(_x(o.get('names'))), '--apply'], True)
+        ex = [f.get('table') for f in RESTORE_FALLBACK]
+        pre_fb = db_presets.get_db_pos(e)
+        try:
+            fb = db_presets.invoke_db_flashback(e, m.get('pos'), plan.get('to'), schemas, _x(st.get('undone')), ex, True) or {}
+        except Exception as x:
+            no_rows = db_presets.get_db_pos(e) == pre_fb
+            return f'row flashback failed: {_first_line(x)}'
+        RESTORE_FALLBACK += [f for f in _x(fb.get('fallback')) if f.get('table') not in ex]
+        if _x(fb.get('refused')):
+            return f"row flashback refused: {'; '.join(str(r) for r in _x(fb.get('refused'))[:3])}"
+        if not fb.get('applied'):
+            return f"row flashback failed: {fb.get('error') if fb.get('error') is not None else ''}"
+        no_rows = False   # recorded undone only now: a failed flashback recorded it and the next restore skipped the range
+    finally:
+        for x in ev:
+            try:
+                db_presets.invoke_db_sql(e, f'ALTER EVENT `{x[0]}`.`{x[1]}` ENABLE')
+            except Exception:
+                pass
+        end = db_presets.get_db_pos(e)
+        # a flashback that wrote no row: not recorded undone (the next restore would skip them)
+        if not no_rows:
+            def rec(x):
+                global GONE_MARKS
+                x['undone'] = _x(x.get('undone')) + [f"{m.get('pos')}~{end}"]
+                GONE_MARKS = [y.get('name') for y in _x(x.get('marks')) if db_presets.test_db_pos_before(m.get('pos'), y.get('pos'))]
+                x['marks'] = [y for y in _x(x.get('marks')) if y.get('name') not in GONE_MARKS]
+            state.update_state(e, rec)
+            code.remove_mark_slices(e, GONE_MARKS)
+        config.event(e, 'restore-db', {'mark': m.get('name'), 'end': end, 'fallback': [f.get('table') for f in RESTORE_FALLBACK], 'recorded': not no_rows})
+    return None
+
+
+def invoke_restore_fallback(e):
+    """The tables a restore could not bring back exactly: the seed items that name them, else the whole seed -> a note (None: none)."""
+    global SEED_BAD
+    t = list(dict.fromkeys(f.get('table') for f in RESTORE_FALLBACK))
+    if not t:
+        return None
+    SEED_BAD = False
+    try:
+        out = list(invoke_seed(e, tables=t))
+    except Exception as ex:
+        out = [f'seed failed: {_first_line(ex)}']
+        SEED_BAD = True
+    items = '; '.join(f"{f.get('table')} ({f.get('why')})" for f in RESTORE_FALLBACK)
+    return f"fallback (not restored exactly, seeded): {items} -> seed {'NOT green' if SEED_BAD else 'green'}: {out[0] if out else ''}"
+
+
+# ---- seed: the env's baseline data (envs.<env>.seed; items format: envy db.md "seed")
+def seed_file(e):
+    c = config.get_env_cfg(e)
+    if c.get('seed'):
+        return config.expand_placeholders(str(c['seed']), e, _NONE, _ws(), '')
+    return osp.join(paths.kit_path('localenv-env'), f"{c.get('group')}.seed.json")   # lanes share their envs fixtures
+
+
+def test_seed_item(e, it):
+    """-> {state: ok | missing | drift (the value differs from expect) | error, got}."""
+    log = config.log_file(e, 'seed')
+    ck = it.get('check') or {}
+    if ck.get('cmd'):
+        code_ = invoke_shell(config.expand_placeholders(str(ck['cmd']), e, _NONE, _ws(), ''), log, config.env_vars(e, {}), 120)
+        return {'state': {0: 'ok', 1: 'missing'}.get(code_, 'error'), 'got': f'exit {code_}'}
+    if not ck.get('sql'):
+        return {'state': 'error', 'got': 'no check'}
+    err = invoke_hook(e, 'query', {'sql': str(ck['sql'])})
+    if err:
+        return {'state': 'error', 'got': err}
+    v = str(next((x for x in HOOK_OUT if str(x).strip()), '')).strip()
+    want = str(ck['expect']) if ck.get('expect') else r'^[1-9]\d*$'
+    return {'state': 'missing' if not v or v == '0' else 'drift' if not re.search(want, v, re.I) else 'ok', 'got': v}
+
+
+def get_seed_skip_why(it, r):
+    """Why seed skips a create (drift needs create.upsert: an insert adds rows); None = it runs."""
+    cr = it.get('create') or {}
+    if r.get('state') == 'blocked':
+        return f"{r.get('got')} first"
+    if r.get('state') == 'error':
+        return f"check failed: {r.get('got')}"
+    if not cr.get('cmd'):
+        return 'no create.cmd'
+    if r.get('state') != 'drift':
+        return None
+    if not cr.get('upsert'):
+        return 'create.upsert not set'
+    mt = re.match(r'^\^(\d+)\$$', str((it.get('check') or {}).get('expect') or ''))
+    try:
+        got = int(str(r.get('got')).strip())
+    except ValueError:
+        got = None
+    if mt and got is not None and int(mt.group(1)) < got:
+        return f"has {r.get('got')}, expects {mt.group(1)}: remove extras by hand"
+    return None
+
+
+def get_missing_routines(e):
+    """The tool's missingRoutines verb: routines a scope's applied migrations made that it lacks -> [{schema; names; files}]."""
+    tool = code.get_mig_tool(e)
+    if code.test_mig_verb(tool, 'missingRoutines'):
+        return code.invoke_mig_verb(tool, 'missingRoutines', {'e': e})
+    return None
+
+
+def reset_missing_routines(e, s):
+    """rerunRoutines: a scope's missing routines made pending -> notes."""
+    tool = code.get_mig_tool(e)
+    if code.test_mig_verb(tool, 'rerunRoutines'):
+        return code.invoke_mig_verb(tool, 'rerunRoutines', {'e': e, 'schema': s})
+    return None
+
+
+def invoke_seed(e, check=False, tables=None):
+    """Seed check / create -> its output lines. tables (a restore's fallback): the items naming one (schema.table or table) + their needs."""
+    global SEED_BAD
+    f = seed_file(e)
+    if not osp.exists(f):
+        raise RuntimeError(f'[{e}] no seed file {f} (envs.{e}.seed)')
+    with open(f, encoding='utf-8-sig') as fh:
+        items = _x((json.load(fh) or {}).get('items'))
+    tables = list(tables or [])
+    if tables:
+        short = [t.split('.', 1)[-1] for t in tables]
+        pick = [i.get('name') for i in items if [t for t in _x(i.get('tables')) if t in tables or t in short]]
+        for _ in range(10):   # TODO-PARAM (fixed default)
+            pick = list(dict.fromkeys(x for x in pick + [n for i in items if i.get('name') in pick for n in _x(i.get('needs'))] if x))
+        if pick:
+            items = [i for i in items if i.get('name') in pick]
+    res, lines, skipped = {}, [], []
+    for it in items:
+        blocked = [n for n in _x(it.get('needs')) if res.get(n) != 'ok']
+        r = {'state': 'blocked', 'got': f"needs {', '.join(blocked)}"} if blocked else test_seed_item(e, it)
+        why = get_seed_skip_why(it, r) if not check and r['state'] != 'ok' else None
+        cr = it.get('create') or {}
+        if not check and r['state'] in ('missing', 'drift') and not why:
+            code_ = invoke_shell(config.expand_placeholders(str(cr.get('cmd')), e, _NONE, _ws(), ''), config.log_file(e, 'seed'), config.env_vars(e, {}), 600)
+            if code_:
+                r = {'state': 'error', 'got': f"create {get_shell_why(code_)}: {' | '.join(_last(SHELL_OUT, 2))}"}
+            else:
+                r = test_seed_item(e, it)
+                r['created'] = True
+            if r['state'] != 'ok':
+                why = f"create ran, still {r['state']}: {r['got']}{shared_builds.get_seed_down_hint(e) or ''}"
+        res[str(it.get('name'))] = r['state']
+        if why:
+            skipped.append(f"{it.get('name')} ({why})")
+        if r['state'] == 'ok':
+            tail = ' (created)' if r.get('created') else ''
+        else:
+            how = f"; how: {it['how']}" if it.get('how') and r['state'] != 'blocked' and (why or (r['state'] == 'missing' and not cr.get('cmd'))) else ''
+            tail = f" - {why if why else r['got']}{how}"
+        lines.append(f"  {r['state'].upper():<8} {it.get('name')}{tail}")
+    if not tables:
+        try:
+            gs = _x(get_missing_routines(e))
+        except Exception as ex:
+            res['routines'] = 'error'
+            items.append({'name': 'routines'})
+            lines.append(f'  ERROR    routines - {_first_line(ex)}')
+            gs = []
+        for g in gs:
+            if not g.get('schema'):
+                continue
+            res[f"routines:{g['schema']}"] = 'drift'
+            items.append({'name': f"routines:{g['schema']}"})
+            lines.append(f"  DRIFT    routines:{g['schema']} - {', '.join(_x(g.get('names')))} missing, DATABASECHANGELOG says {', '.join(_x(g.get('files')))} ran; how: delete those rows in {g['schema']}, reset its migration skip marker (restore.after) and restart the service")
+    bad = [k for k in res if res[k] != 'ok']
+    if not tables:
+        def put(x):
+            x['seed'] = {'at': config.now(), 'ok': not bad, 'missing': [k for k in bad if res[k] in ('missing', 'blocked')],
+                         'drift': [k for k in bad if res[k] in ('drift', 'error')]}
+        state.update_state(e, put)
+    config.event(e, 'seed', {'check': bool(check), 'bad': bad})
+    out = [f"[{e}] seed{' -Check' if check else ''}" + (f" ({len(items)} item(s) for {', '.join(tables)})" if tables else '') + f': {len(items) - len(bad)}/{len(items)} ok ({f})']
+    out += lines
+    if skipped:
+        out.append(f"[{e}] seed could not create {len(skipped)}: {'; '.join(skipped)}")
+    if not bad and not check and not tables:
+        n = new_mark(e, _new_kit_name('baseline', e), 'baseline', None)
+        if n:
+            out.append(f'[{e}] mark {n}: restore -Mark {n} brings the env back to this seed')
+    if bad:
+        SEED_BAD = True
+    return out

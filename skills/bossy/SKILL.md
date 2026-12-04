@@ -14,20 +14,20 @@ description: "Load when: you are the main session routed here: launching or supe
 |---|---|
 | `<kit>/LESSONS.md` | step 0: `bossy.py learn -Read -Skill bossy` |
 | `bossy.py`, `tick.py`, `ctx_hook.py` | every event row; hooks: SessionStart `health`, SendMessage `guard-sendmessage`, PostToolUse `ctx_hook.py`, `.githooks` `prepush` / `precommit` |
-| `STATE.md` | a script's state file changes; an agent needs a task's doc / comment / MR / env-run links |
-| `params.registry.json`, `steps.registry.json`, `settings.desc.json` | a tunable (`param show`), step or its description changes |
+| `references/state.md` | a state file changes, task links |
+| `*.registry.json`, `settings.desc.json`, `py-port-map.json` | a tunable (`param show`), step or its description changes |
 | `lib/*` | bossy's code |
 | `<kit>/.githooks/pre-commit`, `<kit>/.githooks/pre-push`, `<kit>/.githooks/post-merge`, `<kit>/.githooks/post-rewrite` | K3: run by git (`bossy.py setup` sets core.hooksPath) |
-| `kitbag.py` (+ its `kitbag_*.py`, `lint-vocab.json`, `py-port-map.json`), `formats/*.json`, `formats/tests/*.json`, `<kit>/README.md`, `<kit>/tests/kit_tests.py` | K1-K3 (`kitty`) |
-| `kit-admin.md`, `<kit>/SETUP.md` | K1-K3: `kitty` step 0, `revy` kind kit; SETUP.md: `kitty` setup |
-| `deploys.md` | E5: `opsy` deploy steps |
+| `kitbag.py` (+ its `kitbag_*.py`, `lint-vocab.json`, `py-port-map.json`), `<kit>/skills/bossy/assets/formats.json`, `tests/formats.json`, `<kit>/README.md`, `<kit>/kitlib/tests/kit_tests.py` | K1-K3 |
+| `<kit>/skills/kitty/references/kit-admin.md`, `<kit>/SETUP.md` | K1-K3: `kitty` step 0, `revy` kind kit; SETUP.md: setup |
+| `<kit>/skills/opsy/references/deploys.md` | E5: `opsy` deploy steps |
 
 ## One orchestration model (both flows)
-State every run shares (STATE.md): launch record (`bossy.py launch`), agent board (`board`), tracking (`track`),
+State every run shares (references/state.md): launch record (`bossy.py launch`), agent board (`board`), tracking (`track`),
 decisions (`decide`), contracts (`<brief>.contracts.md` or `<runDir>/lead-notes.md`), the run report (`report -Run <id>`), agent
 checkpoints (`crafty.py checkpoint`), your own program state (`bossy.py program set|get`). Both
 workflows return `{ agents|results, deployBatch?, decisions?, retroDue }`.
-What happened when, who called what: `bossy.py audit -Run <run|wf id> | -Agent <id> | -Task <id> [-Since 2h]` (never
+Who called what, when: `bossy.py audit -Run <run|wf id> | -Agent <id> | -Task <id> [-Since 2h]` (never
 read journals). Tunables learn live
 (supervise -AutoFix). /testy: `plan` first, relay its PLAN line;
 never a fixed cap or `maxMinutes`. Launch by path:
@@ -35,10 +35,10 @@ never a fixed cap or `maxMinutes`. Launch by path:
 
 **Dev flow** (/buildy = `devy` -> `revy` -> CI -> merge -> `devy` (doc, tracker), or one `devy`, or you on a small change;
 steps: AGENTS.md "The two flows"): merged work waits for a person's deploy word (`deploy.trigger`) -> E5.
-Your own small or urgent fix (R6) still goes through a task (existing or new): `devtools.py mr`, `track add` before the merge;
+Your own small or urgent fix (R6) still needs a task (existing or new): `devtools.py mr`, `track add` before the merge;
 a new task (merged MRs too): `crafty.py tracker create -Spec`, never free text.
 
-Only these dev paths need you (the workflow handles the rest: `workflows/buildy.js`):
+Only these dev paths need you (`workflows/buildy.js` handles the rest):
 
 | Dev path | You do |
 |---|---|
@@ -48,7 +48,7 @@ Only these dev paths need you (the workflow handles the rest: `workflows/buildy.
 | dispute / debate (`buildy.js`; `rechy` kind debate) | E4; the owner asks one: `rechy` kind debate (`debate start -Owner`), then `debate ask` |
 | stopped / restarted (launch record without completion) | E3 |
 
-**Test-only flow** (/testy) and T1-T4: `<kit>/skills/pokey/lead.md` "Coordinator".
+**Test-only flow** (/testy) and T1-T4: `skills/checky/references/lead.md` "Coordinator".
 
 ## Steps (you = the coordinator)
 0. `bossy.py learn -Read -Skill bossy`. Project facts: the brief, run.json, memory, the repo's CLAUDE.md. Several coordinators
@@ -75,7 +75,7 @@ Only these dev paths need you (the workflow handles the rest: `workflows/buildy.
 | E2 | supervise prints ACT / WATCH | do the printed action, WATCH too, no ask (stale board rows: cross-check; error spikes: QA 4xx ignore, 5xx / startup / connection act; close finished runs; finish merge-wait, tracker steps; setup-data build failures -> `datay` kind fixture); owner: real decisions only (E4); leave healthy agents alone; answered or false: `supervise -Ack '<flag or cell text>' -Reason '<why>'` (24 h; MRs, error signatures: kept). Seen 2+ rounds or context waste: root fix (`param`, config; script: `kitty`) |
 | E3 | Agents/workflow stopped (crash, limits, restart, power loss), budget handoff, or the owner pauses (power off, offline) | pause: `bossy.py pause -All` (or `-Run <run>`, `-Reason`), then `pause -Status` until "safe to power off"; machine stays on: stop runs (then `board leave -Run <run> -Status stopped`) and heartbeat. Back or after a crash: `bossy.py resume -All` (network first; then `recover`'s `Workflow({ scriptPath, resumeFromRunId, args })`, refused -> its RELAUNCH line (`mode: 'resume'`, per-area `resume` skip list from host + tracker: done steps skipped, all done = no agent); unpublished QA -> `pokey.py finalize` lines); then E1. You stopped it: `launch -Done -RunId <id>` |
 | E4 | DECISION <id> (supervise, decisions, debates) · ENV-FIX <id> (local-env fix for kitty/coordinator; `envFixes`) | deploys.md "Before an ask"; DECISION blocking: the one question-tool call its flag names; FYI: a numbered list (`decide list -Fyi`), owner answers "1 A, 2 B"; then `decide answer -Id <id> -Answer '<choice>'` per id; a debate: its table first; close ask (every subtask closed): `A` closes the parent. ENV-FIX: you or `kitty` (kind env) fix (config, paths, hung train, service starts only from live lease; shared DB data: `datay` kind localdb); fixer answers `decide answer -Id <id> -By kitty -Answer 'done: <what>'`; never ask owner. Item resumes; held after cycles: fix + `pokey.py retest` |
-| E5 | A person says `deploy <env>`, or supervise DEPLOY ASK | at once, no question back: one `opsy` per env (kind deploy, the `decide record` id of their words (`full` kept) or pick; `<kit>/skills/bossy/deploys.md`); its `watch` -> E15; then in test: testers, or /testy on request |
+| E5 | A person says `deploy <env>`, or supervise DEPLOY ASK | at once, no question back: one `opsy` per env (kind deploy, the `decide record` id of their words (`full` kept) or pick; `skills/opsy/references/deploys.md`); its `watch` -> E15; then in test: testers, or /testy on request |
 | E6 | failedTesting / new [Bug] tasks; LEFT-OUT, IN TEST UNTESTED: its fix at once, then /testy | `bossy.py bugbrief -Task <id> -Agent B-<code> -Repos <r> [-Only <ids>] [-Skip ...]` per task, then ONE /buildy `mode: 'bugfix'` for all (no subtask; reproduce locally first; fix: an AI doc round, retest: an "<env> run" section); fixed in another wave: `track route -From <id> -To <task or run>` (merged -> promoted); unlinked: `-Ack` needs a decision id or MR (2 h) |
 | E7 | A workflow finished (notification) | `launch -Done -RunId <id>`; `report -Run <id>`; `next` (budget stop, batch, refusal; `spikeOpen`: answer its questions first) -> launch it; `afterMerge.next` once its `waitFor` merged; MR states from report; open findings -> follow-up wave; `deployBatch` waits for a person (E5); test data the run left -> `datay` kind cleanup; then E10 |
 | E8 | The owner changes a rule or scope mid-run | `briefy` kind rule-change: appends to brief AND contracts file (QA: `lead-notes.md`), `board msg` to each agent it touches; agents re-read before every push / check |

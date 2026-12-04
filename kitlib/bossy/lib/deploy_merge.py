@@ -1,0 +1,438 @@
+"""deploy_merge: bossy.py deploy merge (lib/deploy_merge.py). Merges the main line into a deploy branch through a deploy MR (-Mr:
+deploy/<env> pushed, reused per env; MR per deploy.mergeMethod, merged on green), or tags it (deploys[].tag, {n} = the deployed head's sha7;
+-Push pushes the tag). A deploy branch itself is never pushed to. Owner 2026-11-24: no date or counter in a ref.
+Fixes over the ps1: the MR title comes from the commit subject on every path (the resume path crashed on an unset template, 2026-12-04:
+shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -ProseOk passes through to wt commit.
+Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed · 2 usage or UNRESOLVED.
+Sections: L14 helpers · L71 merge · L319 mr · L415 resume"""
+import datetime, glob, os.path as osp, re, time
+
+from _kit import config, host as khost, jsonio, log, paths
+from bossy.lib import util
+
+
+# ---- helpers: pins, texts
+def decision_pin(id_):
+    """Get-KitDecisionPin: the decision record, else its answered log line; none -> ValueError (fail closed); no id -> None."""
+    if not id_:
+        return None
+    f = osp.join(paths.kit_path('decisions'), f'{id_}.json')
+    d = jsonio.read_json(f) if osp.exists(f) else None
+    if d is None:
+        rows = [r for r in log.read_log(['decisions-log'], datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc))
+                if r.get('event') == 'answered' and r.get('id') == id_]
+        d = rows[-1] if rows else None
+    if not d:
+        raise ValueError(f'decision {id_} not found: its pin cannot be checked')
+    return util.need('crafty.lib.process_gates:deploy_word_pin')(d)
+
+
+def subject(dep, from_, to, env):
+    """The commit subject: the legacy commitTemplate ({from} {to} {env}) when set, else formats/merge-commit.json's subject."""
+    ct = str(dep.get('commitTemplate') or config.setting('deploy.commitTemplate', '') or '')
+    if ct:
+        return ct.replace('{from}', from_).replace('{to}', to).replace('{env}', env), ct
+    return f'chore(deploy): merge {from_} into {to}', ''
+
+
+def commit_message(dep, from_, to, env, conflicts):
+    s, ct = subject(dep, from_, to, env)
+    if ct:   # <= 100 chars a line (prose commit)
+        return s + ('\n\nAdd/add conflicts (old squash merge): took the source\'s version over each older deploy copy.' if conflicts else '')
+    return util.need('_kit.markdown:format_doc')('merge-commit', {'from': from_, 'to': to, 'env': env, 'conflicts': bool(conflicts)})
+
+
+def mr_title(dep, from_, to, env):
+    """The deploy MR title: the commit subject's first line, 'merge ' dropped before '<x> into', + ' (<env>)'; every path (resume too)."""
+    s = (subject(dep, from_, to, env)[0].splitlines() or [f'{from_} into {to}'])[0]
+    return re.sub(r'\bmerge (?=\S+ into)', '', s) + f' ({env})'
+
+
+def commit_args(wt, msg, prose_ok=''):
+    """crafty wt commit's argv: -ProseOk and its reason are two words, never glued onto -Message (main f561c53c)."""
+    return ['wt', 'commit', '-Dir', wt, '-NoStage', '-Message', msg] + (['-ProseOk', str(prose_ok)] if prose_ok else [])
+
+
+def _ok(r):
+    return r.code == 0
+
+
+def _rev(repo, ref):
+    return util.git('rev-parse', '-q', '--verify', f'{ref}^{{commit}}', cwd=repo).out.strip()
+
+
+def _same_path(a, b):
+    try:
+        return osp.normcase(osp.realpath(a)).rstrip('\\/') == osp.normcase(osp.realpath(b)).rstrip('\\/')
+    except (TypeError, ValueError):
+        return False
+
+
+# ---- merge: tag or trunk, the merge in a worktree
+def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=False, mr=False, mrs: list = None, decision='',
+                 wait_minutes: int = 8, history: int = 300, agent='', prose_ok=''):
+    mrs = config.split_list(mrs or [])
+    repos = [r for r in (config.value('repos', []) or []) if isinstance(r, dict)]
+    rc = next((r for r in repos if r.get('checkout') and _same_path(r['checkout'], repo)), None)
+
+    def hit(r):
+        return [d for d in (r or {}).get('deploys') or [] if (d.get('target') == to or d.get('branch') == to) and (not branch or d.get('branch') == branch)]
+    if not rc:   # -Repo a worktree or another clone: the one repo whose deploys name -To
+        cand = [r for r in repos if hit(r)]
+        if len(cand) > 1:
+            print(f"deploy merge: -To {to} names deploys of {', '.join(r.get('name', '') for r in cand)}: pass -Repo <that repo's checkout>; nothing merged")
+            return 2
+        rc = cand[0] if cand else {}
+    deps = hit(rc)
+    if len(deps) > 1:
+        print(f"deploy merge: -To {to} names {len(deps)} deploys of {rc.get('name')} (branches {', '.join(str(d.get('branch')) for d in deps)}): pass -To {to} -Branch <one of those branches>; nothing merged")
+        return 2
+    dep = deps[0] if deps else {}
+    if dep.get('target') == to and not dep.get('branch') and not dep.get('tag'):
+        print(f'deploy merge: deploys[] target {to} has no branch (kit.local.json repos[].deploys[].branch = the branch its CI deploys from): add it or pass -To <branch>; nothing merged')
+        return 2
+    if not from_:
+        f0 = dep.get('from')
+        from_ = (f0[0] if isinstance(f0, list) and f0 else f0) or ''   # deploys[].from: one repo, two products on different main lines
+        if not from_:
+            ml = list(khost.main_lines(str(rc.get('name') or '')) or []) if rc else []
+            tb = str(dep.get('branch') or to)
+            if len(ml) > 1 and tb in ml:
+                from_ = tb
+            elif len(ml) > 1:
+                print(f"deploy merge: {rc.get('name')} has {len(ml)} main lines ({', '.join(ml)}): set repos[].deploys[].from for -To {to} or pass -From <branch>; nothing merged")
+                return 2
+            from_ = from_ or str(rc.get('target') or '')
+        if not from_:
+            h = util.git('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD', cwd=repo).out.strip()
+            from_ = re.sub(r'^origin/', '', h).strip()
+        if not from_:
+            print('deploy merge: no source branch: pass -From <branch> or set repos[].target (origin/HEAD unknown); nothing merged')
+            return 2
+        print(f'source branch: {from_}')
+    src, pin = f'origin/{from_}', ''
+    if commit:   # -Commit: deploy one main-line commit, never a hand-pushed pin branch (retro 2026-11-25)
+        util.git('fetch', '-q', 'origin', from_, cwd=repo)
+        pin = _rev(repo, commit)
+        if not pin:
+            print(f'deploy merge -Commit {commit}: no such commit in {repo} (fetch it first); nothing merged')
+            return 2
+        if not _ok(util.git('merge-base', '--is-ancestor', pin, f'origin/{from_}', cwd=repo)):
+            print(f'deploy merge -Commit {commit} is not on origin/{from_}: only a commit of the source branch deploys; nothing merged')
+            return 2
+        src = pin
+        print(f'pinned: {pin[:8]} of {from_}')
+    # a pinned word deploys only its pin (owner 2026-11-25): a commit at or before its commit, only its MRs
+    try:
+        wp = decision_pin(decision) or {}
+    except (ValueError, NotImplementedError) as e:
+        print(f'deploy merge: {e}; nothing merged')
+        return 2
+    if wp.get('commit'):
+        wc = _rev(repo, wp['commit'])
+        bad = not wc or not pin or not _ok(util.git('merge-base', '--is-ancestor', pin, wc, cwd=repo))
+        if bad:
+            print(f"deploy merge: word {decision} is pinned at {wp['commit']}{', not a commit of ' + repo if not wc else ': pass -Commit <it or an older commit>'}; nothing merged")
+            return 2
+    covers = util.need('crafty.lib.process_gates:deploy_pin_covers') if wp else None
+    wo = [m for m in mrs if wp and not covers(wp, m)]
+    if wp.get('pinned') and not wp.get('commit') and (not pin or not mrs):
+        print(f"deploy merge: word {decision} is pinned to MRs ({', '.join(wp.get('mrs') or [])}): pass -Mrs and -Commit (the newest commit they need); nothing merged")
+        return 2
+    if wo:
+        pinned = list(wp.get('mrs') or []) + [f'not {x}' for x in wp.get('not') or []]
+        print(f"deploy merge: word {decision} does not cover {', '.join(wo)} (its pin: {', '.join(pinned)}); nothing merged")
+        return 2
+    # the word is used here, at the first merge, never at opsy's pre-check; -Agent: its re-runs and later targets pass
+    if decision:
+        w_env = str(dep.get('target') or to)
+        wd = util.kit_cmd('orch', ['decide', 'check', '-Id', decision, '-Gate', 'deploy', '-Item', w_env] + (['-Use', '-Agent', agent] if agent else [])).out.strip()
+        if not wd.startswith('WORD '):
+            print(f"REFUSED deploy merge -To {w_env}: no person's deploy word to use ({' '.join(wd.split())}); nothing merged")
+            return 1
+    if dep.get('tag'):
+        return _tag(repo, dep, from_, src, to, push)
+    env_name = str(dep.get('target') or to)
+    if dep.get('branch'):
+        to = str(dep['branch'])
+    if to == from_:
+        print(f'trunk: {to} deploys from itself, nothing to merge (deploy record, pokey.py deployed)')
+        return 0
+    bp = str(dep.get('branchPrefix') or config.setting('deploy.branchPrefix', 'deploy/'))
+    dmm = str(dep.get('mergeMethod') or config.setting('deploy.mergeMethod', 'merge'))
+    dmm_text = 'a merge commit, squash off' if dmm == 'merge' else f'merge method {dmm}'
+    # one repo, two deploy branches in one env (two UIs): the branch joins the slug
+    two = len([d for d in rc.get('deploys') or [] if d.get('target') == env_name]) > 1
+    env_slug = re.sub(r'[^\w]+', '-', env_name + (f'-{to}' if two else ''))
+    if push:
+        print(f'REFUSED: deploy merge -Push would push straight to {to} (a deploy branch). It changes only through a deploy MR: re-run with -Mr (pushes {bp}{env_slug}, opens the MR ({dmm_text}), merges on a green pipeline).')
+        return 2
+    ha, open_ = {}, None
+    if mr:   # host project + adapter from the origin URL (else repos[].name and gitHostType)
+        host_repo, host_type = khost.host_project(str(rc.get('name') or ''), raw=True), khost.host_type()
+        url0 = util.git('remote', 'get-url', 'origin', cwd=repo).out.strip()
+        m = re.match(r'^(?:https?://(?:[^@/]+@)?(?P<h>[^/]+)/|[^@]+@(?P<h2>[^:]+):)(?P<p>.+?)(?:\.git)?/?$', url0)
+        if m:
+            hn = m.group('h') or m.group('h2')
+            host_repo = re.sub(r'^v3/', '', m.group('p').replace('/_git/', '/'))
+            if hn != config.conf().git_host:
+                host_type = khost.host_kind(hn)
+            if host_type == 'gitlab':
+                import os
+                os.environ['GITLAB_HOST'] = hn
+        ha = {'repo': host_repo, 'type': host_type}
+        # a re-run after a cut wait (2026-11-23 !651): the open deploy MR of this env resumes, no second branch or MR
+        try:
+            listed = list(khost.invoke('mr.list', {**ha, 'state': 'opened', 'target_branch': to, 'per_page': 50}, no_memo=True) or [])
+        except Exception as e:   # noqa: BLE001 (any host failure: nothing done)
+            print(f'deploy merge: open deploy MRs unreadable ({e}): nothing done, run it again')
+            return 1
+        rx = '^' + re.escape(bp + env_slug) + r'(?:-(?:\d{8}-\d{6}|\d{4,}))?$'
+        mine = [x for x in listed if x and re.match(rx, str(x.get('source_branch') or '')) and str(x.get('target_branch')) == to]
+        open_ = max(mine, key=lambda x: int(x.get('iid') or 0)) if mine else None
+    ctx = dict(repo=repo, rc=rc, dep=dep, from_=from_, to=to, src=src, pin=pin, env_name=env_name, env_slug=env_slug, bp=bp, dmm=dmm,
+               dmm_text=dmm_text, ha=ha, mr=mr, mrs=mrs, decision=decision, check=check, history=history, prose_ok=prose_ok,
+               wait_minutes=wait_minutes)
+    if open_:
+        iid, br = str(open_.get('iid')), str(open_.get('source_branch'))
+        util.git('fetch', '-q', 'origin', from_, br, cwd=repo)
+        if not _ok(util.git('merge-base', '--is-ancestor', src, f'origin/{br}', cwd=repo)):
+            print(f"deploy MR !{iid} ({br}) is open but lacks {'the pinned ' + pin[:8] if pin else 'origin/' + from_} (stale): close it, then run this again; nothing merged")
+            return 1
+        if pin and util.git('merge-base', f'origin/{br}', f'origin/{from_}', cwd=repo).out.strip() != pin:
+            print(f'deploy MR !{iid} ({br}) is open with {from_} commits past the pinned {pin[:8]}: close it, then run this again; nothing merged')
+            return 1
+        url = open_.get('web_url') or khost.invoke('mr.url', {**ha, 'n': iid})
+        print(f'deploy MR: {url} ({br} -> {to}; resumed: open from an earlier run)')
+        return _merge_on_green(ctx, iid, url, None, '')
+    return _branch(ctx)
+
+
+def _tag(repo, dep, from_, src, to, push):
+    if not _ok(util.git('fetch', '-q', 'origin', from_, cwd=repo)):   # a stale origin/<From> would ship old code
+        print(f'fetch origin {from_} FAILED (offline or wrong -From): no tag')
+        return 1
+    tag_t = str(dep['tag'])
+    if '{date}' in tag_t:
+        print(f'WARNING: deploys[].tag {tag_t}: {{date}} is retired (no date in a ref name): use {{n}}; it gives the sha7 now')
+    sha7 = util.git('rev-parse', '--short=7', src, cwd=repo).out.strip()
+    tag = tag_t.replace('{n}', sha7).replace('{date}', sha7)   # the same head twice: the same tag
+    had = _rev(repo, f'refs/tags/{tag}')
+    if not had and util.git('ls-remote', '--tags', 'origin', f'refs/tags/{tag}', cwd=repo).out.strip():
+        util.git('fetch', '-q', 'origin', f'refs/tags/{tag}:refs/tags/{tag}', cwd=repo)
+        had = _rev(repo, f'refs/tags/{tag}')
+    if had and had != util.git('rev-parse', src, cwd=repo).out.strip():
+        print(f'tag {tag} exists on another commit: nothing tagged')
+        return 1
+    if not had and not _ok(util.git('tag', '-a', tag, src, '-m', f'deploy {to} {paths.kit_stamp()}', cwd=repo)):
+        print(f'tag {tag} FAILED')
+        return 1
+    if not push:
+        print(f'tagged {tag}: git -C {repo} push origin {tag}')
+        return 0
+    r = util.git('push', 'origin', tag, cwd=repo)
+    util.emit([x for x in (r.out, r.err) if x])
+    if not _ok(r):
+        print(f'push of {tag} FAILED')
+        return 1
+    print(f'pushed {tag}')
+    return 0
+
+
+def _branch(c):
+    """A fresh (or resumed, resolved) merge worktree -> commit -> push + deploy MR (-Mr)."""
+    repo, to, src, from_ = c['repo'], c['to'], c['src'], c['from_']
+    name = 'deploymerge-' + re.sub(r'[^\w]+', '-', to)
+    br = c['bp'] + c['env_slug']
+    old_head = (util.git('ls-remote', '--heads', 'origin', f'refs/heads/{br}', cwd=repo).out.strip().split() or [''])[0]
+    wt = deploy_resolved(repo, br, src, to)
+    if wt.startswith('REFUSED'):
+        print(wt)
+        return 1
+    if wt:
+        print(f'worktree: {wt} (resumed: its committed conflict resolution of {from_})')
+        ahead = util.git('rev-list', '--count', f'origin/{to}..{src}', cwd=wt).out.strip()
+    else:
+        util.git('branch', '-D', br, cwd=repo)   # a stale local copy: wt new starts from origin
+        out = util.kit_cmd('dev', ['wt', 'new', '-Repo', repo, '-Branch', br, '-Target', to, '-Name', name, '-Override', 'deploy merge: a dedicated worktree']).out
+        wt = next((m.group(1).strip() for m in re.finditer(r'(?m)^worktree:\s+(.+)$', out)), '')
+        if not wt:
+            raise RuntimeError(f'crafty.py wt new failed: {out}')
+        print(f'worktree: {wt}')
+        if not _ok(util.git('fetch', '-q', 'origin', from_, to, cwd=wt)):
+            print(f'fetch origin {from_} {to} FAILED (wrong -From/-To or offline); worktree kept: {wt}')
+            return 1
+        util.git('reset', '-q', '--hard', f'origin/{to}', cwd=wt)   # a reused branch restarts at To
+        r = util.git('rev-list', '--count', f'origin/{to}..{src}', cwd=wt)
+        ahead = r.out.strip()
+        if not _ok(r) or not ahead.isdigit():
+            print(f"rev-list origin/{to}..{src} FAILED: '{ahead}'; worktree left at {wt}")
+            return 1
+        if int(ahead) == 0:
+            util.kit_cmd('dev', ['wt', 'remove', '-Dir', wt, '-Force'])
+            util.git('branch', '-D', br, cwd=repo)
+            print(f'nothing to merge: origin/{to} has all of {src} (worktree removed)')
+            return 0
+        mo = util.git('merge', '--no-ff', '--no-commit', src, cwd=wt)
+        util.emit(('\n'.join(x for x in (mo.out, mo.err) if x)).splitlines()[-3:])
+        conf = [x for x in util.git('diff', '--name-only', '--diff-filter=U', cwd=wt).out.splitlines() if x]
+        if not _ok(mo) and not conf:
+            print(f'merge FAILED (not a conflict) in {wt}')
+            return 1
+        left = []
+        for f in conf:
+            theirs = util.git('rev-parse', f'origin/{to}:{f}', cwd=wt)
+            theirs = theirs.out.strip() if _ok(theirs) else ''
+            from_has = _ok(util.git('rev-parse', '-q', '--verify', f'{src}:{f}', cwd=wt))   # modify/delete: no --theirs
+            known = False
+            if theirs and from_has:
+                for cm in util.git('rev-list', '-n', c['history'], src, '--', f, cwd=wt).out.split():
+                    if util.git('rev-parse', f'{cm}:{f}', cwd=wt).out.strip() == theirs:
+                        known = True
+                        break
+            if known:
+                util.git('checkout', '--theirs', '--', f, cwd=wt)
+                util.git('add', '--', f, cwd=wt)
+                print(f'auto: {f} (deploy copy = an older {from_} version -> took {from_})')
+            else:
+                left.append(f)
+        if left:
+            print('UNRESOLVED (deploy branch has its own changes): ')
+            util.emit([f'  {f}' for f in left])
+            print(f'Resolve in {wt} (a devy or a person: git add, crafty.py wt commit -Dir {wt} -NoStage; no push), then hand it back: the same deploy merge command again resumes this worktree, pushes {br} and opens the deploy MR; never push to {to}.')
+            return 2
+        msg = commit_message(c['dep'], from_, to, c['env_name'], conf)
+        r = util.kit_cmd('dev', commit_args(wt, msg, c['prose_ok']))
+        util.emit(r.out.splitlines())
+        if not _ok(r):
+            print(f'commit FAILED (hooks?) in {wt}')
+            return 1
+    if c['check']:
+        r = util.kit_cmd('dev', ['check', '-Dir', osp.join(wt, c['check'])])
+        util.emit(r.out.splitlines())
+        if not _ok(r):
+            print('compile FAILED - not pushing')
+            return 1
+    return _open_mr(c, wt, br, old_head, ahead)
+
+
+# ---- mr: deploy/<env> pushed, the deploy MR opened (deploy.mergeMethod), merged on green
+def _open_mr(c, wt, br, old_head, ahead):
+    to, from_, ha = c['to'], c['from_'], c['ha']
+    if not c['mr']:
+        print(f'ready (nothing pushed): review {wt}; the deploy MR: crafty.py wt remove -Dir {wt}, then the same command with -Mr')
+        return 0
+    util.git('fetch', '-q', 'origin', to, cwd=wt)
+    if not _ok(util.git('merge-base', '--is-ancestor', f'origin/{to}', 'HEAD', cwd=wt)):
+        print(f'origin/{to} moved while merging - re-run')
+        return 1
+    r = util.git('push', '-q', f'--force-with-lease=refs/heads/{br}:{old_head}', 'origin', f'HEAD:refs/heads/{br}', cwd=wt)   # only the head seen above
+    if not _ok(r):
+        print(f'push of {br} FAILED (exit {r.code}): no deploy MR; worktree kept: {wt}')
+        return 1
+    refs = [util.mr_ref(m) for m in c['mrs']]
+    trk = jsonio.read_tracking() or {}
+    tasks = trk.get('tasks') or {}
+    task_ids = sorted(k for k, t in tasks.items() if any(m in refs for m in (t or {}).get('mrs') or []))
+    mw = ((config.vocab().get('mrWord') or {}).get(khost.host_type()) if isinstance(config.vocab().get('mrWord'), dict) else config.vocab().get('mrWord')) or 'MR'
+    body = (f"Deploy {mw}: {from_} into {to} (bossy.py deploy merge; {c['dmm_text']}).\n\n- Env: {c['env_name']}\n- {mw}s: {', '.join(refs) or 'none given'}"
+            f"\n- Tasks: {', '.join(task_ids) or 'none tracked'}\n- Deploy decision: {c['decision'] or 'none given (deploy.trigger rule)'}"
+            f"\n- Commits from {from_}: {ahead}" + (f"\n- Pinned commit: {c['pin']}" if c['pin'] else ''))
+    made = khost.invoke('mr.create', {**ha, 'source': br, 'target': to, 'title': mr_title(c['dep'], from_, to, c['env_name']), 'body': body, 'method': c['dmm']}) or {}
+    iid = str(made.get('iid') or '')
+    if not iid:
+        print(f"deploy MR create FAILED for {br} -> {to} (host {ha.get('type')}, repo {ha.get('repo')}): open it by hand ({c['dmm_text']}); worktree kept: {wt}")
+        return 1
+    url = made.get('web_url') or khost.invoke('mr.url', {**ha, 'n': iid})
+    print(f'deploy MR: {url} ({br} -> {to})')
+    return _merge_on_green(c, iid, url, made, ahead)
+
+
+def _merge_on_green(c, iid, url, made, ahead):
+    to, from_, ha, dmm, rc = c['to'], c['from_'], c['ha'], c['dmm'], c['rc']
+    if made and made.get('squash') is True and dmm != 'squash':   # squash: a GitLab MR field
+        print(f'deploy MR {url} has squash ON (the project forces it?): turn it off, then merge it by hand on green; not merged')
+        return 1
+    no_ci = ((rc.get('ci') or {}).get('mrPipelines')) is False
+    end = time.time() + c['wait_minutes'] * 60
+    bk, cur, st, cs = {}, None, '', 'none'
+    while True:   # wait for its pipeline: success merges, any other end state stops; an unchanged status backs off
+        cur = khost.invoke('mr.get', {**ha, 'n': iid}, no_memo=True)
+        hp = (cur or {}).get('head_pipeline')
+        st = str((hp or {}).get('status') or '')
+        cs = khost.ci_state(st) if hp else 'none'
+        if no_ci or (cur and cur.get('state') != 'opened') or cs in ('success', 'failed', 'canceled') or khost.ci_word(st) in ('skipped', 'manual') or time.time() > end:
+            break
+        util.need('crafty.lib.process_gates:wait_backoff')(bk, st, float(util.param('deploy.mergePollSec')), end)
+    state = (cur or {}).get('state')
+    if state == 'merged':
+        print(f'deploy MR {url} already merged')
+        return 0
+    if state != 'opened':
+        print(f"deploy MR {url} is {state if cur else 'unreadable'}: not merged")
+        return 1
+    if not no_ci and cs != 'success':
+        late = f" after {c['wait_minutes']} min" if time.time() > end else ''
+        tail = '; re-run the same command: it resumes this MR' if cs not in ('failed', 'canceled') else f' (crafty.py pipes -Mrs {url}; merge it on green)'
+        print(f"deploy MR {url} pipeline {st or 'none'}{late}: not merged{tail}")
+        return 1
+    t0 = time.time()
+    done = khost.invoke('mr.merge', {**ha, 'n': iid, 'method': dmm, 'sha': cur.get('sha'), 'deployMr': True}) or {}
+    for i in range(30):   # the host merges asynchronously: 'opened' for some seconds after an accepted merge call
+        if str(done.get('state')) == 'merged':
+            break
+        if i:
+            time.sleep(float(util.param('deploy.mergeSettleSec')))
+        done = khost.invoke('mr.get', {**ha, 'n': iid}, no_memo=True) or {}
+        if done and done.get('state') not in ('opened', 'locked'):
+            break
+    if done.get('state') == 'merged':
+        try:
+            from _kit import params
+            params.add_obs('deploy.mergeSettleSec', time.time() - t0)
+        except Exception:   # noqa: BLE001 (a learned value never fails the merge)
+            pass
+    if done.get('state') != 'merged':
+        print(f"deploy MR {url} merge FAILED (state {done.get('state')}): merge it by hand ({c['dmm_text']})")
+        return 1
+    msha = str(done.get('merge_commit_sha') or done.get('squash_commit_sha') or '')
+    print(f"merged deploy MR {url} into {to} (merge commit{' ' + msha[:8] if msha else ''}{f', {ahead} commits from {from_}' if ahead else ''})")
+    # a deploy schedule names this branch: its one watch loop polls it with the others
+    sched = None
+    for f in glob.glob(osp.join(glob.escape(paths.kit_path('deploys', create=True)), 'schedule-*.json')):
+        d = jsonio.read_json(f)
+        if isinstance(d, dict) and any(i.get('repo') == rc.get('name') and i.get('branch') == to and i.get('status') == 'pending' for i in d.get('items') or []):
+            sched = d
+            break
+    if not no_ci and sched:
+        sn = next(i.get('name') for i in sched['items'] if i.get('repo') == rc.get('name') and i.get('branch') == to)
+        print(f"Next: python -X utf8 {osp.join(paths.KITLIB, 'bossy', 'bossy.py')} deploy watch -Env {','.join(sched.get('envs') or [])} -Started {sn}={msha[:8] or '<merge sha>'} (one loop for the schedule's pipelines; run it in the background)")
+    elif not no_ci:
+        print(f"Next: python -X utf8 {osp.join(paths.KITLIB, 'crafty', 'crafty.py')} pipes -Repo {rc.get('name')} -Branch {to}{' -Sha ' + msha[:8] if msha else ''} (polls the host up to deploy.pipelineWaitMinutes; JSON done + status; run it in the background)")
+    return 0
+
+
+# ---- resume: an UNRESOLVED merge's worktree, resolved and committed by a devy or a person, handed back (2026-12-02)
+def deploy_resolved(repo, br, src, to):
+    """Get-KitDeployResolved: its path when it holds origin/<to> and src, clean; a REFUSED line when its own commits would be lost; '' when none."""
+    p = cur = ''
+    for line in util.git('worktree', 'list', '--porcelain', cwd=repo).out.splitlines():
+        if line.startswith('worktree '):
+            cur = line[9:]
+        elif line == f'branch refs/heads/{br}':
+            p = cur
+            break
+    if not p or not osp.exists(p):
+        return ''
+    util.git('fetch', '-q', 'origin', to, cwd=p)
+    own = util.git('rev-list', '--count', f'origin/{to}..HEAD', cwd=p).out.strip()
+    if own == '0' or not own.isdigit():   # nothing of its own: a fresh start loses nothing
+        return ''
+    if util.git('status', '--porcelain', cwd=p).out.strip():
+        return f'REFUSED deploy merge: {p} ({br}) has uncommitted changes: commit the resolution (crafty.py wt commit -Dir {p} -NoStage) or remove the worktree; nothing merged'
+    has_to = _ok(util.git('merge-base', '--is-ancestor', f'origin/{to}', 'HEAD', cwd=p))
+    has_src = _ok(util.git('merge-base', '--is-ancestor', src, 'HEAD', cwd=p))
+    if not has_to or not has_src:
+        why = f'origin/{to} (it moved: merge it in there)' if not has_to else f'{src} (the source moved: re-run with -Commit <the source commit it merged>)'
+        return f'REFUSED deploy merge: {p} ({br}) holds {own} resolved commit(s) without {why}, or remove the worktree to start over; nothing merged'
+    return p

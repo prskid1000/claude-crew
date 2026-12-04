@@ -1,0 +1,176 @@
+"""_kit.tracker + tracker vendors (_kit "tracker"; tracker vendors): pure helpers, the local store flow, and the
+request each REST vendor builds (net.http recorded, no network).
+Usage: python -X utf8 -m pytest kitlib/tests/core/test_kit_tracker.py (through crafty.py gate). Exit codes: 0 pass · 1 a test failed."""
+import importlib
+import json
+
+import pytest
+
+from _kit import adapters, net
+from _kit import tracker as T
+
+
+@pytest.fixture
+def tr(kit_env, monkeypatch):
+    """A fresh tracker module state of the given type; net.http recorded: tr('jira', answer) -> calls list."""
+    calls = []
+
+    def setup(type_, answer=None, dry=False):
+        T._MEMO.clear()
+        T._ST.update(owner=None, me=None, statuses=None, init=False)
+        monkeypatch.setattr(T, 'DRY', False)
+        T.init(type_, dry_run=dry)
+        for m in ('tracker_jira', 'tracker_azure', 'tracker_linear', 'tracker_youtrack', 'tracker_clickup'):
+            importlib.import_module(f'_kit.vendors.{m}')
+
+        def http(method, uri, body=None, headers=None):
+            calls.append((method, uri, body, dict(headers or {})))
+            return answer(method, uri, body) if answer else None
+        monkeypatch.setattr(net, 'http', http)
+        from _kit.vendors import tracker_rest
+        monkeypatch.setattr(tracker_rest, '_raw', lambda method, uri, body, hd, file, ctype, timeout: http(method, uri, body, dict(hd, **{'Content-Type': ctype})))
+        return calls
+    yield setup
+    T._ST.update(statuses=None, init=False)
+
+
+def test_tracker_pure_and_local_flow(tr, capsys):
+    tr('none')
+    assert T.status_key('') == '' and T.one_line('a\n\n b ') == T.one_line('a b')
+    T._ST['statuses'] = {'inTest': ['in test'], 'review': ['inReview', 'for review']}   # the temp kit has no vocab.json
+    assert [T.status_key(x) for x in ('in-test', 'inReview', 'for review', 'Nope')] == ['inTest', 'review', 'review', 'Nope']   # a role's name -> the role
+    assert T.priority_('1') == T.priority_('1') and T.tr_prio('2') == 'high' and T.tr_short('x' * 200).endswith('...')
+    assert T.bug_norm('Hello World') == T.bug_norm('hello  world ')
+    d = T.set_desc_section('intro', 'kit:items', 'body 1')
+    assert 'body 1' in d and 'intro' in d and 'body 2' in T.set_desc_section(d, 'kit:items', 'body 2') and 'body 1' not in T.set_desc_section(d, 'kit:items', 'body 2')
+    assert T.from_markers(T.to_markers(d)) == d or 'body 1' in T.from_markers(T.to_markers(d))
+    assert T.title_words('Fix the CSV export bug') and T.item_text('t1', 'desc', []) and isinstance(T.status_off('inTest'), bool)
+    assert T.tr_json('noise {"a": 1}') == {'a': 1} and T.tr_ref('o/r#5') == ['o/r', '5'] and T.tr_date('1700000000000') == '2023-11-14T22:13:20'
+    assert T.tr_comment('u', '', 't', 1)['id'] == '1' and T.tr_who(1, 'n') == {'id': '1', 'username': 'n'}
+    i = T.new_task('L1', 'First task', 'some text')['id']   # New-TrackerTask returns the vendor's {id, url}
+    assert i and T.get_task(i, fresh=True)['name'].endswith('First task')
+    T.add_comment(i, 'a note')
+    assert any('a note' in c['text'] for c in T.get_comments(i))
+    T.set_description(i, 'new text')
+    assert 'new text' in T.get_task(i, fresh=True)['description']
+    p = T.new_task('L1', 'Parent task', 'p', new_task='test: a second top task')['id']
+    T.move_task(i, parent=p)
+    assert str(T.get_task(i, fresh=True)['parent'] or '').endswith(str(p))
+    rk = T.resolve_status('inProgress') or T.resolve_status('open')
+    if rk:
+        T.set_status(i, 'inProgress' if T.resolve_status('inProgress') else 'open')
+    T.flush_outbox()
+    assert T.tr_none_all() and capsys.readouterr() is not None
+
+
+def _jira(method, uri, body):
+    if uri.endswith('/transitions') and method == 'GET':
+        return {'transitions': [{'id': '31', 'name': 'Start', 'to': {'name': 'In Progress'}}]}
+    if '/issue/J-1?fields=summary' in uri:
+        return {'key': 'J-1', 'fields': {'summary': 'S', 'status': {'name': 'Open'}, 'project': {'key': 'J'}, 'labels': ['x'], 'subtasks': [],
+                                         'description': {'type': 'doc', 'content': [{'type': 'paragraph', 'content': [{'type': 'text', 'text': 'B', 'marks': [{'type': 'strong'}]}]}]}}}
+    if method == 'POST' and uri.endswith('/issue'):
+        return {'key': 'J-2'}
+    return {}
+
+
+def test_tracker_jira_requests(tr, monkeypatch):
+    monkeypatch.setenv('JIRA_BASE_URL', 'https://j.example/')
+    monkeypatch.setenv('JIRA_EMAIL', 'e@x')
+    monkeypatch.setenv('JIRA_API_TOKEN', 'tok')
+    calls = tr('jira', _jira)
+    from _kit.vendors import tracker_jira as J
+    t = adapters.invoke('tracker', 'jira', 'view', {'id': 'J-1'})
+    assert t['description'] == '**B**' and t['tags'] == ['x'] and t['url'] == 'https://j.example/browse/J-1'
+    assert adapters.invoke('tracker', 'jira', 'status', {'id': 'J-1', 'status': 'in progress'}) == 'status of J-1: in progress'
+    assert calls[-1][:3] == ('POST', 'https://j.example/rest/api/3/issue/J-1/transitions', {'transition': {'id': '31'}})
+    assert calls[-1][3]['Authorization'].startswith('Basic ')
+    assert adapters.invoke('tracker', 'jira', 'create', {'list': 'J', 'name': 'N', 'description': '- a\n- b', 'priority': '2'})['id'] == 'J-2'
+    f = calls[-1][2]['fields']
+    assert f['priority'] == {'name': 'High'} and f['description']['content'][0]['type'] == 'bulletList' and f['issuetype'] == {'name': 'Task'}
+    adapters.invoke('tracker', 'jira', 'labels', {'id': 'J-1', 'add': ['Kit Tag'], 'remove': ['old']})
+    assert calls[-1][2] == {'update': {'labels': [{'add': 'kit-tag'}, {'remove': 'old'}]}}
+    adapters.invoke('tracker', 'jira', 'list', {'list': 'J', 'status': 'Open'})
+    assert 'search/jql?jql=project%20%3D%20%22J%22' in calls[-1][1]
+    assert J.wiki('| a | b |\n|---|---|\n| 1 | x |\n\n**bold** `c`') == '||a||b||\n|1|x|\n*bold* {{c}}'
+    assert J.adf_text(J.adf('| h |\n|---|\n| v |')) == '| h |\n|---|\n| v |\n'
+    T.TYPE = 'jira-server'
+    assert J.jdoc('**x**') == '*x*' and J.auth()['Authorization'].startswith('Basic ')
+    with pytest.raises(RuntimeError):
+        adapters.invoke('tracker', 'jira', 'move', {'id': 'J-1', 'list': 'OTHER'})
+
+
+def test_tracker_azure_requests(tr, monkeypatch):
+    monkeypatch.setenv('AZURE_DEVOPS_EXT_PAT', 'pat')
+    calls = tr('azure', lambda m, u, b: {'id': 7} if m == 'POST' else {'comments': [{'createdBy': {'displayName': 'D'}, 'text': '<b>hi</b> &amp; you', 'id': 3}]})
+    from _kit.vendors import tracker_azure as Z
+    assert adapters.invoke('tracker', 'azure', 'create', {'name': 'N', 'description': 'd', 'list': 'Area', 'priority': '3', 'parent': '5'})['id'] == '7'
+    m, u, b, h = calls[-1]
+    assert m == 'POST' and '/_apis/wit/workitems/$Task?api-version=7.1' in u and h['Authorization'].startswith('Basic ')
+    assert {'op': 'add', 'path': '/fields/Microsoft.VSTS.Common.Priority', 'value': 3} in b and b[-1]['value']['rel'] == 'System.LinkTypes.Hierarchy-Reverse'
+    assert adapters.invoke('tracker', 'azure', 'comments', {'id': '7'})[0]['text'] == '**hi** & you'
+    assert calls[-1][1].endswith('/comments?api-version=7.1-preview.4')
+    assert Z.to_html("- a\n- b\n\nx's") == '<ul><li>a</li><li>b</li></ul><div>x&#39;s</div>'
+    assert Z.un_html(Z.to_html('| a | b |\n|---|---|\n| 1 | 2 |')) == '| a | b |\n|---|---|\n| 1 | 2 |'
+    assert adapters.invoke('tracker', 'azure', 'status', {'id': '7', 'status': 'Done'}) == 'status of 7: Done'
+    assert calls[-1][2] == [{'op': 'add', 'path': '/fields/System.State', 'value': 'Done'}]
+
+
+def _linear(m, u, b):
+    q = b['query']
+    if 'teams' in q:
+        return {'data': {'teams': {'nodes': [{'id': 'T1'}]}}}
+    if 'issueCreate' in q:
+        return {'data': {'issueCreate': {'issue': {'identifier': 'ENG-1', 'url': 'https://linear.app/o/issue/ENG-1'}}}}
+    if 'states' in q:
+        return {'data': {'issue': {'team': {'states': {'nodes': [{'id': 'S1', 'name': 'Done'}]}}}}}
+    return {'data': {'issueUpdate': {'success': True}}}
+
+
+def test_tracker_linear_requests(tr, monkeypatch):
+    monkeypatch.setenv('LINEAR_API_KEY', 'key')
+    calls = tr('linear', _linear)
+    assert adapters.invoke('tracker', 'linear', 'create', {'list': 'ENG', 'name': 'N', 'description': 'd', 'priority': '2'}) == {'id': 'ENG-1', 'url': 'https://linear.app/o/issue/ENG-1'}
+    m, u, b, h = calls[-1]
+    assert u == 'https://api.linear.app/graphql' and h == {'Authorization': 'key'} and b['variables']['in'] == {'teamId': 'T1', 'title': 'N', 'description': 'd', 'priority': 2}
+    assert adapters.invoke('tracker', 'linear', 'status', {'id': 'ENG-1', 'status': 'done'}) == 'status of ENG-1: done'
+    assert calls[-1][2]['variables'] == {'id': 'ENG-1', 'in': {'stateId': 'S1'}}
+    with pytest.raises(RuntimeError):
+        tr('linear', lambda m, u, b: {'errors': [{'message': 'bad'}]})
+        adapters.invoke('tracker', 'linear', 'comment', {'id': 'ENG-1', 'text': 't'})
+
+
+def _yt(m, u, b):
+    if 'admin/projects' in u:
+        return [{'id': '0-1', 'shortName': 'P'}]
+    if u.endswith('issues?fields=idReadable'):
+        return {'idReadable': 'P-1'}
+    return {}
+
+
+def test_tracker_youtrack_requests(tr, monkeypatch):
+    monkeypatch.setenv('YOUTRACK_URL', 'https://yt.example')
+    monkeypatch.setenv('YOUTRACK_TOKEN', 'tok')
+    calls = tr('youtrack', _yt)
+    assert adapters.invoke('tracker', 'youtrack', 'create', {'list': 'P', 'name': 'N', 'description': 'd', 'parent': 'P-0', 'priority': '1'})['id'] == 'P-1'
+    assert calls[-1][:3] == ('POST', 'https://yt.example/api/commands', {'query': 'subtask of P-0 Priority Critical', 'issues': [{'idReadable': 'P-1'}]})
+    assert calls[-1][3]['Accept'] == 'application/json'
+    adapters.invoke('tracker', 'youtrack', 'status', {'id': 'P-1', 'status': 'Fixed'})
+    assert calls[-1][2]['query'] == 'State {Fixed}'
+    adapters.invoke('tracker', 'youtrack', 'list', {'list': 'P', 'status': 'Open'})
+    assert 'issues?query=project%3A%20%7BP%7D%20State%3A%20%7BOpen%7D' in calls[-1][1]
+
+
+def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):
+    tr('clickup', dry=True)
+    assert adapters.invoke('tracker', 'clickup', 'url', {'id': 'abc'}) == 'https://app.clickup.com/t/abc'
+    monkeypatch.setenv('JIRA_BASE_URL', 'https://j.example')
+    T.TYPE = 'jira'
+    assert adapters.invoke('tracker', 'jira', 'create', {'list': 'J', 'name': 'N', 'description': 'd'}) == {'id': '<new>', 'url': ''}
+    out = capsys.readouterr().out
+    assert 'DRYRUN: POST https://j.example/rest/api/3/issue  body=' in out
+    from _kit.vendors import tracker_rest as R
+    assert R.prio_name('3', 'A B C D') == 'C' and R.prio_name('x', 'A') == 'x' and R.base('NOPE_ENV') == '<NOPE_ENV>'
+    rows = R.tag_prune_rows('s', ['a', 'b', 'kit-x'], [], lambda t: 0 if t == 'a' else 1, lambda t: None, keep='kit-')
+    assert [r['result'] for r in rows] == ['would delete', 'skipped (in use)', 'skipped (status label)']
+    print(json.dumps(rows))

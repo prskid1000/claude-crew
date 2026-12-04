@@ -1,0 +1,655 @@
+"""kitbag_serve.py (plugin): the dashboard's local server (owner 2026-12-02, dec-dashboard-2 and -3): Python stdlib only, bound
+to 127.0.0.1 only; a Save on the served dashboard applies at once (kitbag_settings.py apply_post, the sweep's own apply path).
+
+  python -X utf8 kitlib/bossy/kitbag.py serve [start]   # up: its URL; down: starts it detached, waits for it, prints the URL
+  python -X utf8 kitlib/bossy/kitbag.py serve ensure    # the heartbeat's call: up -> its URL; down -> started, no wait (STARTING)
+  python -X utf8 kitlib/bossy/kitbag.py serve status    # UP <url> pid <n> | DOWN (exit 1)
+  python -X utf8 kitlib/bossy/kitbag.py serve stop      # POST /stop with the state key (tick.py's idle stop); exit 1 when down
+  python -X utf8 kitlib/bossy/kitbag.py serve run       # the server in the foreground (start and ensure run this detached)
+
+Core: always up on one fixed port, http://127.0.0.1:<dashboard.port>/ (owner 2026-12-03: no idle stop of its own, no file page;
+only tick.py stops it, when no Claude Code and no run is live): one per
+machine by a lock file, started detached outside the caller's job object by health, the OS timer tick and each -AutoFix sweep
+when down; it restarts itself when its code (kitlib/bossy/kitbag*.py) or dashboard.port changes. The access check (peer
+127.0.0.1, Host 127.0.0.1:<port> or localhost:<port>, an Origin header must be that origin: no DNS rebinding, no other site's
+page), the token check (a POST body is the page's signed edits doc: kitbag_settings.py check_edit_file), routes in ROUTES
+(@route; kit-admin.md "Dashboard"; /api/live and the /events stream: each section file's version, no section
+value computed here), a watcher thread (folder change events: section files -> /events, code -> restart, Runs sources ->
+collector), the collector (a thread: only while a page is open, one gather at a time, bossy.py supervise -Collect: the sweep's own
+collectors, no actions). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port, started, key}
+(key: stop only) and its lock file (once).
+Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
+Sections: L27 core · L105 routes · L241 events · L448 lifecycle
+"""
+import json, os, secrets, subprocess, sys, threading, time
+import os.path as osp
+
+# ---- core: the access check, the request handler, the route table
+ROUTES = {}        # (method, path) -> handler(req, path, body) -> (code, content type, bytes | str | dict); path '*' = any other GET
+MAX_BODY = 1 << 20
+_APPLY = threading.Lock()   # one settings apply at a time (layer files, the edits state)
+
+
+def route(method, path):
+    """Register a handler: @route('GET', '/x') def x(req, path, body): return 200, 'application/json', {...}"""
+    def add(fn):
+        ROUTES[(method, path)] = fn
+        return fn
+    return add
+
+
+def access_problem(peer, host, origin, port):
+    """'' when a request may be served: from this machine, to this server by name (DNS rebinding), from its own page or none."""
+    if peer not in ('127.0.0.1', '::1'):
+        return f'peer {peer}: this machine only'
+    names = {f'127.0.0.1:{port}', f'localhost:{port}'}
+    if host not in names:
+        return f'Host {host!r}: not this server'
+    if origin is not None and origin not in {f'http://{n}' for n in names}:
+        return f'Origin {origin!r}: another site'
+    return ''
+
+
+def _handler():
+    from http.server import BaseHTTPRequestHandler
+
+    class Handler(BaseHTTPRequestHandler):
+        server_version = 'kit-dash'
+
+        def log_message(self, *a):   # no request log: no disk write per request
+            pass
+
+        def _send(self, code, ctype, body, extra=None):
+            if isinstance(body, (dict, list)):
+                body, ctype = json.dumps(body, ensure_ascii=False, default=str).encode('utf-8'), 'application/json'
+            elif isinstance(body, str):
+                body = body.encode('utf-8')
+            self.send_response(code)
+            hd = {'Content-Type': ctype, 'Content-Length': str(len(body)), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', **(extra or {})}
+            for k, v in hd.items():
+                self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _handle(self, method):
+            path = self.path.split('?', 1)[0]
+            why = access_problem(self.client_address[0], self.headers.get('Host', ''), self.headers.get('Origin'), self.server.server_port)
+            if why:
+                return self._send(403, 'text/plain', why)
+            fn = ROUTES.get((method, path)) or (ROUTES.get(('GET', '*')) if method == 'GET' else None)
+            try:
+                n = int(self.headers.get('Content-Length') or 0)
+            except ValueError:
+                n = -1
+            if n < 0:
+                return self._send(400, 'text/plain', 'bad Content-Length')
+            if not fn or n > MAX_BODY:
+                return self._send(404 if not fn else 413, 'text/plain', 'no such route' if not fn else 'body too large')
+            try:
+                res = fn(self, path, self.rfile.read(n) if n else b'')
+                if res is None:   # a stream route wrote its own response
+                    return
+                code, ctype, out, *extra = res
+            except Exception as x:   # one bad request never stops the server
+                code, ctype, out, extra = 500, 'text/plain', f'{type(x).__name__}: {x}'[:300], []
+            self._send(code, ctype, out, extra[0] if extra else None)
+
+        def do_GET(self):
+            self._handle('GET')
+
+        def do_POST(self):
+            self._handle('POST')
+    return Handler
+
+
+# ---- routes: the dashboard, its files, health, settings
+TYPES = {'.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 'text/javascript', '.json': 'application/json',
+         '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon'}
+
+
+def report_dir():
+    return osp.dirname(kit_path('supervise-report'))
+
+
+SHELL = 'supervise-data/index.html'   # the page's shell (lib/dash_live.py Write-KitDashFiles), served at / only
+
+
+@route('GET', '/health')
+def _health(req, path, body):
+    return 200, 'application/json', {'ok': True, 'pid': os.getpid(), 'port': req.server.server_port}
+
+
+@route('GET', '*')
+def _file(req, path, body):
+    """GET / = the dashboard; GET /<rel> = a page or image under the report folder (no '..', known types only); an unchanged
+    file (If-None-Match = its ETag) is a 304: a swap reloads only the section files that changed."""
+    import urllib.parse
+    base = osp.realpath(report_dir())
+    f = osp.realpath(osp.join(base, urllib.parse.unquote(path.lstrip('/')) or SHELL))
+    ext = osp.splitext(f)[1].lower()
+    if not f.startswith(base + os.sep) or ext not in TYPES or not osp.isfile(f):
+        return 404, 'text/plain', 'not found (bossy.py supervise builds the dashboard)'
+    st = os.stat(f)
+    tag = {'ETag': f'"{st.st_mtime_ns:x}-{st.st_size:x}"', 'Cache-Control': 'no-cache'}
+    if req.headers.get('If-None-Match') == tag['ETag']:
+        return 304, TYPES[ext], b'', tag
+    with open(f, 'rb') as fh:
+        return 200, TYPES[ext], fh.read(), tag
+
+
+@route('POST', '/api/settings')
+def _settings(req, path, body):
+    """The page's signed edits doc (the same one a file carries), applied at once: {results: [{key, status, why}]} or {error}."""
+    if 'application/json' not in req.headers.get('Content-Type', ''):
+        return 415, 'text/plain', 'application/json only'
+    try:
+        doc = json.loads(body)
+    except ValueError:
+        return 400, 'application/json', {'error': 'not JSON'}
+    with _APPLY:
+        code, out = plugin('settings').apply_post(doc)
+    return code, 'application/json', out
+
+
+def _epoch(stamp):
+    """An ISO stamp as epoch seconds; None when empty or unparsable."""
+    import datetime
+    try:
+        return datetime.datetime.fromisoformat(str(stamp).replace('Z', '+00:00')).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def _age_s(stamp, now):
+    e = _epoch(stamp)
+    return None if e is None else max(0, int(now - e))
+
+
+_SWEEP_SEEN = {'key': None, 'at': None, 'os': None, 'next': None}
+SECTIONS = ('head', 'flags', 'runs', 'sessions', 'machine', 'trends', 'tuning')   # lib/dash_live.py Write-KitDashFiles' files
+_COLL = {'viewer': 0.0, 'full': 0.0, 'runs': 0.0, 'checked': {}, 'last': ''}
+_GATHER = threading.Lock()   # one gather at a time (single-flight)
+
+
+def _last_sweep_at():
+    """The last sweep's stamp (supervise-report.json 'at'; None when none); read again only when the file changed."""
+    p = osp.join(report_dir(), 'supervise-report.json')
+    try:
+        st = os.stat(p)
+    except OSError:
+        return None
+    if _SWEEP_SEEN['key'] != (st.st_mtime_ns, st.st_size):
+        try:
+            with open(p, encoding='utf-8-sig') as fh:
+                d = json.load(fh)
+            d = d if isinstance(d, dict) else {}
+            _SWEEP_SEEN.update(key=(st.st_mtime_ns, st.st_size), at=d.get('at'), os=d.get('osNext'), next=d.get('next'))
+        except (OSError, ValueError):
+            return None
+    return _SWEEP_SEEN['at']
+
+
+def _later(a, b):
+    """The newer of two ISO stamps (None counts as oldest): a section's 'checked' is never older than the sweep that wrote its file."""
+    ea, eb = _epoch(a), _epoch(b)
+    return b if ea is None or (eb is not None and eb > ea) else a
+
+
+def sweep_info(sw, now):
+    """The newest report's header facts, the one source of the page's header (owner 2026-12-04): at, age, heartbeat limit, osNext and its
+    minutes from at, and stale = older than 2 x the longer of supervise.heartbeatMinutes and the report's own NEXT gap (or no report)."""
+    import re
+    nx = re.search(r'(\d+(?:\.\d+)?)', str(_SWEEP_SEEN['next'] or ''))
+    hb = max(float(kit_param('supervise.heartbeatMinutes') or 0), float(nx.group(1)) if nx else 0) or 15.0
+    age, osn = _age_s(sw, now), _SWEEP_SEEN['os']
+    return {'at': sw, 'age': age, 'hb': hb, 'nextMin': float(nx.group(1)) if nx else None, 'osNext': osn, 'stale': age is None or age > 2 * hb * 60}
+
+
+def section_versions():
+    """{name: [mtime_ns, size]} of each section file (supervise-data/<name>.js): stat only, nothing read."""
+    out, dd = {}, osp.join(report_dir(), 'supervise-data')
+    for n in SECTIONS:
+        try:
+            st = os.stat(osp.join(dd, n + '.js'))
+            out[n] = [st.st_mtime_ns, st.st_size]
+        except OSError:
+            pass
+    return out
+
+
+def live_data(now=None):
+    """Each section file's version and when its data was last gathered (kit-admin.md "Dashboard": a newer file, the page
+    swaps in place). No section value is computed here: the sweep's collectors build each one (owner 2026-12-03, one code path).
+    Reads only, no file written."""
+    now = now or time.time()
+    sw = _last_sweep_at()
+    return {'at': kit_stamp(), 'keepAlive': keep_alive(), 'sweep': sweep_info(sw, now),
+            'sections': section_versions(), 'checked': {n: _later(_COLL['checked'].get(n), sw) for n in SECTIONS}}
+
+
+def keep_alive():
+    return float(kit_param('dashboard.keepAliveSeconds') or 25)
+
+
+@route('GET', '/api/live')
+def _live(req, path, body):
+    _COLL['viewer'] = time.time()   # a script or a page from before /events: the collector gathers while this is recent
+    _WAKE.set()
+    return 200, 'application/json', live_data()
+
+
+# ---- events: a file watcher, the live bus, GET /events (server-sent events; kit-admin.md "Dashboard")
+_BUS = threading.Condition()   # notify_all on a new live version; streams wait on it
+_EV = {'seq': 0, 'ver': None, 'clients': 0}
+_WAKE = threading.Event()      # a Runs source changed or a page opened: the collector's wake
+
+
+class DirWatch:
+    """Change waits on folders (Windows FindFirstChangeNotificationW: a name, size or write change; subtree off). wait(cap) -> the
+    indexes that changed, [] at the cap. Elsewhere, or a folder that cannot be watched: every index at the cap (callers re-read)."""
+
+    def __init__(self, dirs):
+        self.n, self.h = len(dirs), []
+        if os.name != 'nt': return   # noqa: E701 (lint ARCH-PLATFORM reads one line); other OS: timed checks (wait)
+        import ctypes
+        self.k = ctypes.WinDLL('kernel32', use_last_error=True)
+        self.k.FindFirstChangeNotificationW.restype = ctypes.c_void_p
+        self.k.FindNextChangeNotification.argtypes = self.k.FindCloseChangeNotification.argtypes = [ctypes.c_void_p]
+        for d in dirs:
+            os.makedirs(d, exist_ok=True)
+            h = self.k.FindFirstChangeNotificationW(ctypes.c_wchar_p(d), False, 0x1 | 0x8 | 0x10)
+            if not h or h == ctypes.c_void_p(-1).value:
+                self.close()
+                return
+            self.h.append(h)
+        self.arr = (ctypes.c_void_p * self.n)(*self.h)
+
+    def wait(self, cap):
+        if not self.h:
+            time.sleep(cap)
+            return list(range(self.n))
+        r = self.k.WaitForMultipleObjects(self.n, self.arr, False, int(cap * 1000))
+        if 0 <= r < self.n:
+            self.k.FindNextChangeNotification(self.arr[r])
+            return [r]
+        if r != 0x102:   # WAIT_FAILED: timed waits from now on
+            self.close()
+            return list(range(self.n))
+        return []
+
+    def close(self):
+        for h in self.h:
+            self.k.FindCloseChangeNotification(h)
+        self.h = []
+
+
+def publish():
+    """A new live version (section files, the report's stamp) -> its seq up, every stream wakes; True when it changed."""
+    try:
+        st = os.stat(osp.join(report_dir(), 'supervise-report.json'))
+        rep = [st.st_mtime_ns, st.st_size]
+    except OSError:
+        rep = None
+    ver = (json.dumps(section_versions(), sort_keys=True), rep)
+    with _BUS:
+        if ver == _EV['ver']:
+            return False
+        _EV['ver'], _EV['seq'] = ver, _EV['seq'] + 1
+        _BUS.notify_all()
+    return True
+
+
+def viewers(now=None):
+    """Open /events streams, plus 1 for an /api/live read within 2 x dashboard.keepAliveSeconds."""
+    return _EV['clients'] + (((now or time.time()) - _COLL['viewer']) <= 2 * keep_alive())
+
+
+@route('GET', '/events')
+def _events(req, path, body):
+    """The page's live stream: an unnamed event (live_data) at once and on each new live version, a `ping` event every
+    dashboard.keepAliveSeconds when none; ends when the page goes or the server stops."""
+    req.close_connection = True
+    req.send_response(200)
+    for k, v in {'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}.items():
+        req.send_header(k, v)
+    req.end_headers()
+    seen, ka = -1, keep_alive()
+    with _BUS:
+        _EV['clients'] += 1
+    _WAKE.set()   # a page opened: Runs gathers now
+    try:
+        req.wfile.write(b'retry: 3000\n\n')
+        while not getattr(req.server, 'done', False):   # flow: as long as the page stays; a failed write or srv.done ends it
+            with _BUS:
+                _BUS.wait_for(lambda: _EV['seq'] != seen or getattr(req.server, 'done', False), ka)
+                seq = _EV['seq']
+            if getattr(req.server, 'done', False):
+                break
+            msg = f'id: {seq}\ndata: {json.dumps(live_data(), ensure_ascii=False, default=str)}\n\n' if seq != seen else 'event: ping\ndata: 1\n\n'
+            req.wfile.write(msg.encode('utf-8'))
+            req.wfile.flush()
+            seen = seq
+    except (OSError, ValueError):   # the page went
+        pass
+    finally:
+        with _BUS:
+            _EV['clients'] -= 1
+    return None
+
+
+def _run_collect(args, timeout):
+    """bossy.py supervise -Collect <args> (no window): its exit code."""
+    cmd = [sys.executable, '-X', 'utf8', osp.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py'), 'supervise', '-Collect', *args]
+    try:
+        return subprocess.run(cmd, capture_output=True, timeout=timeout, cwd=KIT_DIR).returncode   # no window: _kit's hidden default
+    except (OSError, subprocess.TimeoutExpired):
+        return 1
+
+
+def _intervals():
+    return float(kit_param('dashboard.collectSeconds') or 300), float(kit_param('dashboard.sectionSeconds') or 30)
+
+
+def full_due(now):
+    """When a full gather is due: dashboard.collectSeconds after the newer of the last sweep and the last full gather."""
+    return max(_COLL['full'], _epoch(_last_sweep_at()) or 0) + _intervals()[0]
+
+
+def collect_tick(now=None, run=None, dirty=True):
+    """One collector step (owner 2026-12-03): no viewer (viewers()) -> nothing; a gather running -> nothing; full_due passed -> a full
+    gather; else a Runs source changed (dirty) and dashboard.sectionSeconds passed since the last Runs gather -> the Runs section.
+    Both intervals are learned from each gather's time. Returns 'full', 'runs' or ''."""
+    now = now or time.time()
+    if viewers(now) < 1 or not _GATHER.acquire(blocking=False):
+        return ''
+    try:
+        cs, ss = _intervals()
+        if now >= full_due(now):
+            kind, args, key, limit = 'full', ['-Brief'], 'dashboard.collectSeconds', 600
+        elif dirty and now - _COLL['runs'] >= ss:
+            kind, args, key, limit = 'runs', ['-Sections', 'runs'], 'dashboard.sectionSeconds', 120
+        else:
+            return ''
+        t0 = time.time()
+        code = (run or _run_collect)(args, limit)
+        _COLL['runs'] = _COLL[kind] = time.time()   # a full gather renders Runs too
+        if code == 0:
+            param_obs(key, time.time() - t0, unit='s')
+            stamp = kit_stamp()
+            _COLL['checked'].update({n: stamp for n in (SECTIONS if kind == 'full' else ('runs',))})
+        _COLL['last'] = f'{kind} exit {code}'
+        return kind
+    finally:
+        _GATHER.release()
+
+
+def collector(srv):   # flow: runs for the server's life (owner 2026-12-03: always up); srv.done ends it
+    """The collector thread: sleeps until _WAKE (a Runs source changed, a page opened) or the next due gather (Runs debounce while
+    dirty, full_due while a page is open; none: dashboard.collectSeconds); a failed tick never ends it."""
+    dirty = True
+    while not getattr(srv, 'done', False):   # flow: runs for the server's life; srv.done ends it
+        now, (cs, ss) = time.time(), _intervals()
+        due = [full_due(now)] if viewers(now) else []
+        if dirty and due:
+            due.append(_COLL['runs'] + ss)
+        if _WAKE.wait(min(cs, max(1.0, min(due, default=now + cs) - now))):
+            _WAKE.clear()
+            dirty = True
+        if getattr(srv, 'done', False):   # shutdown or restart: no gather beside the next server's
+            break
+        try:
+            if collect_tick(dirty=dirty):
+                dirty = False
+        except Exception:
+            pass
+
+
+def watcher(srv, cap=60.0):   # flow: runs for the server's life (owner 2026-12-03: always up); srv.done or a restart ends it
+    """The server's file events: the section files -> publish (the pages' live event); the code folder -> stale (restart); the Runs
+    sources (lib/dash_live.py runs_sources) -> the collector. Each check also runs at the cap (dashboard.port lives outside them)."""
+    code = osp.join(KIT_DIR, 'kitlib', 'bossy')
+    try:
+        from bossy.lib.dash_live import runs_sources
+        runs = runs_sources()
+    except Exception:
+        runs = []
+    try:
+        dw = DirWatch([osp.join(report_dir(), 'supervise-data'), code, *runs])
+    except OSError:   # a folder that cannot be made: timed checks
+        dw = DirWatch([])
+        dw.n = 3
+    try:
+        while not getattr(srv, 'done', False):   # flow: runs for the server's life; srv.done or a restart ends it
+            try:
+                hit = dw.wait(cap)
+                if 0 in hit or not hit:
+                    time.sleep(0.3 if hit else 0)   # a gather writes several files: one event for all
+                    publish()
+                if any(i >= 2 for i in hit):
+                    _WAKE.set()
+                if (1 in hit or not hit) and (why := stale(srv)):
+                    srv.restart = why
+                    srv.shutdown()
+                    return
+            except Exception:   # a failed check never ends the thread
+                continue
+    finally:
+        dw.close()
+
+
+@route('POST', '/stop')
+def _stop(req, path, body):
+    if not secrets.compare_digest(req.headers.get('X-Kit-Key', ''), req.server.key):
+        return 403, 'text/plain', 'no key'
+    threading.Thread(target=req.server.shutdown, daemon=True).start()
+    return 200, 'application/json', {'stopped': True}
+
+
+# ---- lifecycle: state, start detached, run for good, restart on a code or port change
+def _state_file():
+    return osp.join(kit_path('cache'), 'dash-server.json')
+
+
+def _state():
+    try:
+        with open(_state_file(), encoding='utf-8') as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return {}
+
+
+def _ask(st, method, path, timeout, headers=None):
+    import http.client
+    c = http.client.HTTPConnection('127.0.0.1', int(st['port']), timeout=timeout)
+    c.request(method, path, headers=headers or {})
+    r = c.getresponse()
+    return r.status, r.read()
+
+
+def _alive(st, timeout=1.0):
+    """True when the state's server answers /health with its own pid (a reused port or a dead pid: no)."""
+    try:
+        code, b = _ask(st, 'GET', '/health', timeout)
+        return code == 200 and json.loads(b).get('pid') == st.get('pid')
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def server_url():
+    """The server's URL when it answers, else ''."""
+    st = _state()
+    return f'http://127.0.0.1:{st["port"]}/' if st.get('port') and _alive(st, 0.5) else ''
+
+
+def port_param():
+    return int(kit_param('dashboard.port'))
+
+
+def code_mtime():
+    """The newest mtime of the server's code (kitlib/bossy/kitbag*.py): a pull that changes it restarts the server."""
+    d = osp.join(KIT_DIR, 'kitlib', 'bossy')
+    return max((os.stat(osp.join(d, n)).st_mtime for n in os.listdir(d) if n.startswith('kitbag') and n.endswith('.py')), default=0.0)
+
+
+def stale(srv):
+    """Why a running server must restart ('' = it need not): its code changed on disk, or dashboard.port moved (a fixed server)."""
+    if code_mtime() > srv.code + 1:
+        return 'code changed'
+    return f'dashboard.port {port_param()}' if srv.fixed and port_param() != srv.server_port else ''
+
+
+def make_server(port=None):
+    """The bound server (127.0.0.1, the given port; None: dashboard.port), not yet serving; a taken port raises OSError."""
+    import socket
+    from http.server import ThreadingHTTPServer
+
+    class Excl(ThreadingHTTPServer):   # Windows SO_REUSEADDR shares a busy port: bind it exclusively, so a taken port fails over
+        allow_reuse_address = os.name != 'nt'
+
+        def server_bind(self):
+            if os.name == 'nt':
+                self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            super().server_bind()
+    srv = Excl(('127.0.0.1', port_param() if port is None else int(port)), _handler())
+    srv.daemon_threads, srv.fixed, srv.code, srv.restart, srv.key = True, port is None, code_mtime(), '', secrets.token_hex(16)
+    return srv
+
+
+def server_lock():
+    """The one-per-machine lock (<cache>/dash-server.lock, held while serving; the OS frees it when the process ends): its open file,
+    or None when another server holds it."""
+    p = _state_file()[:-len('.json')] + '.lock'
+    os.makedirs(osp.dirname(p), exist_ok=True)
+    fh = open(p, 'a+b')
+    try:
+        if os.name == 'nt':
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fh
+    except OSError:
+        fh.close()
+        return None
+
+
+def serve(srv, state=True, collect=None, tick=60.0):
+    """Serve until stale(srv) says why (checked on a code-folder event and every tick seconds; srv.restart = why) or srv.shutdown(); the state file is written
+    at start, removed at the end; collect (default: state) runs the collector thread."""
+    p = _state_file()
+    if state:
+        os.makedirs(osp.dirname(p), exist_ok=True)
+        try:
+            os.remove(p[:-len('.json')] + '.err')   # bound: the last failed start is over
+        except OSError:
+            pass
+        with open(p + '.tmp', 'w', encoding='utf-8') as fh:
+            json.dump({'pid': os.getpid(), 'port': srv.server_port, 'started': kit_stamp(), 'key': srv.key}, fh)
+        os.replace(p + '.tmp', p)
+
+    threading.Thread(target=watcher, args=(srv, tick), daemon=True).start()
+    if state if collect is None else collect:
+        threading.Thread(target=collector, args=(srv,), daemon=True).start()
+    try:
+        srv.serve_forever(poll_interval=0.5)
+    finally:
+        srv.done = True
+        with _BUS:
+            _BUS.notify_all()   # open streams end
+        _WAKE.set()
+        srv.server_close()
+        if state and _state().get('pid') == os.getpid():
+            try:
+                os.remove(p)
+            except OSError:
+                pass
+
+
+def spawn():
+    """Start `serve run` detached: outside the caller's job object (an agent's shell kills its children), no window."""
+    if os.environ.get('KIT_SERVE') == '0':   # the test harness: no server per test kit
+        return
+    cmd = [sys.executable, '-X', 'utf8', osp.join(KIT_DIR, 'kitlib', 'bossy', 'kitbag.py'), 'serve', 'run']
+    quiet = {'stdin': subprocess.DEVNULL, 'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL, 'cwd': KIT_DIR}
+    from _kit import proc
+    if os.name != 'nt':   # POSIX: its own session, no console window
+        proc.spawn_hidden(cmd, **quiet)
+        return
+    try:   # hidden console + CREATE_BREAKAWAY_FROM_JOB
+        proc.spawn_hidden(cmd, extra=0x01000000, close_fds=True, **quiet)
+    except OSError:   # the job forbids breakaway: WMI starts it outside (guard_client.py plain())
+        cl = subprocess.list2cmdline(cmd).replace("'", "''")
+        ps = ("$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }; $null = Invoke-CimMethod "
+              f"-ClassName Win32_Process -MethodName Create -Arguments @{{ CommandLine = '{cl}'; CurrentDirectory = '{KIT_DIR}'; ProcessStartupInformation = $si }}")
+        subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', ps], capture_output=True, timeout=60)   # ref-ok: the built-in Windows shell for one WMI call
+
+
+def start(wait=True, seconds=15):
+    """The URL: an answering server's, else one started (wait: until it answers; no wait: 'STARTING')."""
+    url = server_url()
+    if url:
+        return url
+    spawn()
+    if not wait:
+        return 'STARTING'
+    end = time.time() + seconds
+    while time.time() < end:
+        url = server_url()
+        if url:
+            return url
+        time.sleep(0.25)
+    return ''
+
+
+def stop():   # tick.py (no Claude Code, no live run): an explicit stop, never an idle one
+    st = _state()
+    if not (st.get('port') and _alive(st, 0.5)):
+        return False
+    try:
+        return _ask(st, 'POST', '/stop', 3, {'X-Kit-Key': str(st.get('key') or '')})[0] == 200
+    except OSError:
+        return False
+
+
+# ---- CLI
+def cmd_serve(argv):
+    verb = argv[0] if argv else 'start'
+    if verb in ('start', 'ensure'):
+        url = start(wait=verb == 'start')
+        print(url or 'DOWN: the server did not answer within 15 s (run kitbag.py serve run to see why)')
+        return 0 if url else 1
+    if verb == 'status':
+        st, url = _state(), server_url()
+        print(f'UP {url} pid {st.get("pid")}' if url else 'DOWN (the kit starts it: health, the OS timer tick, each -AutoFix sweep)')
+        return 0 if url else 1
+    if verb == 'stop':
+        ok = stop()
+        print('stopped' if ok else 'DOWN: nothing to stop')
+        return 0 if ok else 1
+    if verb == 'run':
+        lock = server_lock()   # two starts at once (health, the OS timer): the second one ends here
+        if lock is None or server_url():
+            print(f'UP {server_url() or "(another server is starting)"} (one per machine)')
+            return 0
+        try:
+            srv = make_server()
+        except OSError as x:
+            lock.close()
+            why = f'port {port_param()} taken ({x}); set dashboard.port to a free one'
+            with open(_state_file()[:-len('.json')] + '.err', 'w', encoding='utf-8') as fh:   # Start-KitDashServer flags it (a detached run prints to no one)
+                fh.write(why)
+            print(f'DOWN: {why}')
+            return 1
+        serve(srv)
+        lock.close()
+        if srv.restart:   # its code or port changed: a fresh process takes over (the lock and the port are free now)
+            spawn()
+        return 0
+    print(__doc__.split('\n\n')[1], file=sys.stderr)
+    return 2
+
+
+COMMANDS = {'serve': cmd_serve}
+ARGS = {'serve': (set(), set(), False)}

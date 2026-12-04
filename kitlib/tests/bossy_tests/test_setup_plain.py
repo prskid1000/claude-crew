@@ -1,0 +1,47 @@
+"""bossy setup without -Check / -Size / ... (port of bossy.py Invoke-Setup, bossy/lib/setup.py) on a temp kit; no real setup, no host calls.
+Usage: pytest kitlib/tests/bossy_tests/test_setup_plain.py. Exit codes: pytest's."""
+import json
+import os.path as osp
+import subprocess
+
+import pytest
+
+
+@pytest.mark.real   # the area's smoke: bossy.py setup as a child process on a kit copy
+def test_plain_setup_not_a_clone(run, kit):
+    r = run('bossy', 'setup')
+    assert r.returncode == 0, r.stderr
+    assert 'is not a git clone' in r.stderr
+    assert 'to do: skills/crafty/kit.local.json is missing' in r.stdout
+    assert r.stdout.rstrip().endswith('kit ready.')
+    assert not osp.exists(osp.join(kit, 'skills', 'crafty', 'kit.local.json'))
+
+
+def test_write_local_and_quiet(run, kit):
+    r = run('bossy', 'setup', '-WriteLocal', '-Quiet')
+    assert r.returncode == 0 and r.stdout == '', r.stdout + r.stderr
+    cfg = json.loads(open(osp.join(kit, 'skills', 'crafty', 'kit.local.json'), encoding='utf-8').read())
+    assert '_manifest' not in cfg and 'localFiles' not in cfg
+
+
+def test_allow_keeps_own_entries(run, kit):
+    sl = osp.join(kit, 'settings.local.json')
+    with open(sl, 'w', encoding='utf-8') as fh:
+        json.dump({'permissions': {'allow': ['Bash(own *)']}}, fh)
+    r = run('bossy', 'setup', '-Allow')
+    assert r.returncode == 0, r.stderr
+    allow = json.loads(open(sl, encoding='utf-8').read())['permissions']['allow']
+    assert allow[0] == 'Bash(own *)' and len(allow) > 1
+    assert run('bossy', 'setup', '-Allow').stdout == ''   # unchanged: no line
+
+
+def test_exclude_block(run, kit):
+    subprocess.run(['git', '-C', kit, 'init', '-q'], check=True, capture_output=True)
+    with open(osp.join(kit, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'localOnly': ['skills/secret', 'rules\\x.md']}, fh)
+    r = run('bossy', 'setup', '-Exclude')
+    assert r.returncode == 0, r.stderr
+    assert 'excluded 2 localOnly path(s)' in r.stdout
+    ex = open(osp.join(kit, '.git', 'info', 'exclude'), encoding='utf-8').read()
+    assert '/skills/secret\n/rules/x.md\n# <<< kit localOnly' in ex
+    assert 'excluded' not in run('bossy', 'setup', '-Exclude').stdout   # second run: same file

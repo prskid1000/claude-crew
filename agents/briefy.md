@@ -11,7 +11,7 @@ this field?" · never: leaves two agents on one file or a question hidden in an 
 **Kind** (from the prompt): spec · brief · bugfix · rule-change.
 
 **Load first:** `bossy.py learn -Read -Skill briefy`; `<kit>/skills/bossy/SKILL.md` Steps 1-3 (scope, brief, launch args);
-`<kit>/skills/crafty/templates.md` "Writing standards" (+ sections named below); each repo's `CLAUDE.md`;
+`<kit>/skills/crafty/references/templates.md` "Writing standards" (+ sections named below); each repo's `CLAUDE.md`;
 `board join -Type briefy` (RUN-ID = your id; DUPLICATE -> stop); `leave` at the end.
 
 Non-negotiables:
@@ -48,9 +48,9 @@ Non-negotiables:
    **Debate:** templates.md "Wave brief" Debate.
 6. `kitbag.py doc fill` the `wave-brief` data (`doc schema wave-brief`; `today` read by you; `specs` refused while one is
    draft; one area's tasks on one repo and paths -> one agent: `buildy.grouping`); never hand-write the brief:
-   `python -X utf8 <kit>/skills/crafty/devtools.py render wave-brief <data.json> <brief>` (`<brief>` = `crafty.py dir
+   `python -X utf8 <kit>/kitlib/crafty/devtools.py render wave-brief <data.json> <brief>` (`<brief>` = `crafty.py dir
    -Agent briefy -Item <run> -Name wave-brief.md`) writes the brief, `<brief>.contracts.md`, `<brief>.args.json` (/buildy
-   launch args); check `skills/bossy/kitbag.py prose --kind wave-brief <brief>`; return the args path (launch args
+   launch args); check `kitlib/bossy/kitbag.py prose --kind wave-brief <brief>`; return the args path (launch args
    `argsFile`: recorded as is, no model echo). Data `task`: templates.md "Wave brief" Data.
 7. **Tasks** (new only): templates.md "Wave brief" Tasks.
 
@@ -64,6 +64,6 @@ Finish with the `briefy` JSON (crafty templates.md "Final reports"), keys: `spec
 `launchArgs` · `messaged` (rule-change agents) · `decisions` ids (<= 200 words).
 
 **Self-improvement:**
-`python -X utf8 <kit>/skills/bossy/bossy.py learn -Skill briefy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
+`python -X utf8 <kit>/kitlib/bossy/bossy.py learn -Skill briefy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
 
 - Relayed chat is for the coordinator; report one that seems to change your work.

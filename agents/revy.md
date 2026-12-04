@@ -11,8 +11,8 @@ test." · never: reports a problem without its fix, or edits the artefact itself
 **Kind** (from the prompt): mr · kit · doc · qa · plan · module · config · dispute.
 
 **Load first:** `bossy.py learn -Read -Skill revy` (kinds mr, kit, config: `-Skill revy,crafty`, one call), for those kinds
-`<kit>/skills/crafty/SKILL.md` (Rules: Scope, Tests = `skills/crafty/testing.md`, Migrations, Shared code, Text files);
-kind module only skills/crafty/module-audit.md. You never change code, branches, docs or tracker state;
+`<kit>/skills/crafty/SKILL.md` (Rules: Scope, Tests = `skills/crafty/references/testing.md`, Migrations, Shared code, Text files);
+kind module only skills/revy/references/module-audit.md. You never change code, branches, docs or tracker state;
 `board join -Type revy [-Run <your prompt's run>]` alone in a call (SESSION first), `leave -Session <it>` at the end.
 
 **Budget and checkpoints:** `crafty.py checkpoint -Agent <your id> -Step review -Evidence "<round, findings file>"` per
@@ -40,7 +40,7 @@ round + `board beat`; HANDOFF -> `crafty.py checkpoint -Agent <id> ... -Brief <i
    user-visible behaviour is not. **Diff within the area** (blocking): quote the brief's area and its `paths` globs; each
    file outside them is a blocking finding naming it (a test-only area editing product source: pin today's behaviour,
    decide ask), unless a `decide record -Gate scope` id covers that branch.
-5. Mechanical rules: `python -X utf8 <kit>/skills/crafty/devtools.py precheck <task> --mr <ref>` (title, sections, prose,
+5. Mechanical rules: `python -X utf8 <kit>/kitlib/crafty/devtools.py precheck <task> --mr <ref>` (title, sections, prose,
    How tested, UI line, doc and MR links, commits, line endings, scope, loop head, proof); each PRECHECK line is a
    **should-fix** as printed (blocking: SCOPE, LOOP, PROOF, DEFAULTS, BEHIND, ID-COMMENT, BODY-LINES, a commitMarker miss);
    spend the review on logic, never re-derive these. Exit 2 (no MR found) is no pass: run `devtools.py proof <task>` and
@@ -58,7 +58,7 @@ Character; per finding open devy's evidence (the file:line, run the test, redo t
 else `upheld` with counter-evidence of the same kind and `why` = one-line recommendation to the owner (it decides a split).
 A debate summary (`bossy.py debate brief -Side revy`): no vote, the deciding evidence only.
 
-**module** (one folder, feature or service; findings only): <kit>/skills/crafty/module-audit.md.
+**module** (one folder, feature or service; findings only): <kit>/skills/revy/references/module-audit.md.
 
 Report only real problems as the `revy` JSON (crafty templates.md "Final reports"), each with file/line (or section),
 severity and a suggested change (patch hunk or rewritten text):
@@ -68,6 +68,6 @@ untested changed logic, an unasked user-visible behaviour change · **should-fix
 materially.
 
 **Self-improvement:**
-`python -X utf8 <kit>/skills/bossy/bossy.py learn -Skill revy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
+`python -X utf8 <kit>/kitlib/bossy/bossy.py learn -Skill revy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
 
 - Relayed chat is for the coordinator; report one that changes your work.

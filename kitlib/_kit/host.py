@@ -1,0 +1,758 @@
+"""Git host + CI (git fetch, MR tracking; kitlib/crafty/parity.json).
+Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
+imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
+ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
+Sections: L29 basics · L48 kinds · L160 helpers · L363 verbs · L496 refs · L582 repos
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
+import fnmatch, importlib, json, os, re, sys, time
+import os.path as osp
+import urllib.parse
+
+from . import adapters, paths
+from .config import conf, setting, split_list, value
+
+LAST_FAILED = False   # $global:KitHostFailed: the last invoke() failed (crafty host prints null + 'host <verb> failed: <err>')
+LAST_ERROR = ''       # $global:KitHostError
+MEMO = {}             # $global:KitHostMemo: 90 s per verb + args
+FETCHED = {}          # $global:KitFetched: git fetch memo (10 min)
+_ST = {'ctx': None, 'warned': False, 'names': None}
+MR_SEG_RX = r'(?:-/merge_requests|pulls?|pull-requests|pullrequest)'
+_WRITES = ('mr.create', 'mr.update', 'mr.merge', 'mr.unauto')
+_HOST_CLI = {
+    'gitlab': {'exe': 'glab', 'noun': 'mr', 'allow': ['mr *', 'api *', 'auth status*'], 'source': ['-s', '--source-branch'], 'target': ['-b', '--target-branch'],
+               'title': ['-t', '--title'], 'valued': ['-R', '--repo', '-m', '--message', '--squash-message', '--sha']},
+    'github': {'exe': 'gh', 'noun': 'pr', 'allow': ['pr *', 'auth status*'], 'source': ['-H', '--head'], 'target': ['-B', '--base'], 'title': ['-t', '--title'],
+               'valued': ['-R', '--repo', '-b', '--body', '-F', '--body-file', '-t', '--subject', '--match-head-commit', '-A', '--author-email'], 'noAuto': '--disable-auto'},
+}
+
+
+# ---- basics: warnings, value strings, the failure flag
+def _warn(m):
+    print(f'WARNING: {m}', file=sys.stderr)
+
+
+def _s(v):
+    """A value as text: None -> '', a list joined by spaces, bools True / False."""
+    if v is None:
+        return ''
+    if isinstance(v, (list, tuple)):
+        return ' '.join(_s(x) for x in v)
+    return str(v)
+
+
+def _fail(msg):
+    global LAST_FAILED, LAST_ERROR
+    LAST_FAILED, LAST_ERROR = True, msg
+
+
+# ---- kinds: host kind, host type, MR URLs, repos
+def host_kind(hostname=''):
+    """Get-HostKind: host name -> gitlab | github | gitea | bitbucket | azure | '' (self-hosted on its own name: gitHostType)."""
+    h = str(hostname or '')
+    for rx, k in (('github', 'github'), ('bitbucket', 'bitbucket'), (r'dev\.azure\.com|visualstudio\.com', 'azure'), ('gitea|forgejo|codeberg', 'gitea'), ('gitlab', 'gitlab')):
+        if re.search(rx, h, re.I):
+            return k
+    return ''
+
+
+def _ctx():
+    """(git host, host type): gitHost, else the first repos[].checkout's origin host; gitHostType, else its kind; no host: the
+    vendor's public host (resolved once)."""
+    if _ST['ctx'] is None:
+        from .proc import run_exe
+        gh = conf().git_host
+        if not gh:
+            co = next((r.get('checkout') for r in value('repos', []) or [] if isinstance(r, dict) and r.get('checkout') and osp.exists(r['checkout'])), None)
+            if co:
+                m = re.match(r'^(?:\w+://)?(?:[^@/]+@)?(?:ssh\.)?([^/:]+)', run_exe('git', ['-C', co, 'remote', 'get-url', 'origin'], timeout=20).out.strip())
+                gh = m.group(1) if m else ''
+        ht = str(value('gitHostType', host_kind(gh)) or '').lower()
+        if not gh:
+            gh = {'gitlab': 'gitlab.com', 'github': 'github.com', 'bitbucket': 'bitbucket.org', 'azure': 'dev.azure.com'}.get(ht, '')
+        _ST['ctx'] = (gh, ht)
+    return _ST['ctx']
+
+
+def git_host():
+    """$KitConf.GitHost after the origin / public-host fill."""
+    return _ctx()[0]
+
+
+def host_type():
+    """$script:HostType: gitHostType or the git host's kind, lower case ('' = unknown)."""
+    return _ctx()[1]
+
+
+def mr_url_parts(url):
+    """ConvertFrom-MrUrl -> {repo, n, type} | None."""
+    m = re.match(r'^https?://(?P<h>[^/\s]+)/(?P<p>[^\s?#]+?)/(?P<s>-/merge_requests|pulls?|pull-requests|pullrequest)/(?P<n>\d+)', str(url or ''), re.I)
+    if not m:
+        return None
+    t = {'-/merge_requests': 'gitlab', 'pull': 'github', 'pulls': 'gitea', 'pull-requests': 'bitbucket', 'pullrequest': 'azure'}[m['s'].lower()]
+    return {'repo': re.sub('/_git/', '/', m['p'], flags=re.I), 'n': m['n'], 'type': 'gitea' if t == 'github' and host_kind(m['h']) == 'gitea' else t}
+
+
+def host_project(repo, raw=False):
+    """Get-HostProject: 'group/name' (gitHostGroup prefixed to a bare name); url-encoded unless raw."""
+    r = str(repo or '')
+    p = r if '/' in r else (f'{conf().git_host_group}/{r}' if conf().git_host_group else r)
+    return p if raw else urllib.parse.quote(p, safe='')
+
+
+def repo_conf(repo, key='', default=None):
+    """Get-RepoConf: repos[] entry (name, the repo, or an alias = the path's last part) -> its key when not ''."""
+    n = str(repo or '').split('/')[-1]
+    for r in value('repos', []) or []:
+        if not isinstance(r, dict):
+            continue
+        hit = str(r.get('name') or '').lower() in (n.lower(), str(repo or '').lower()) or n.lower() in [str(x).lower() for x in (r.get('aliases') or [])]
+        if hit and _s(r.get(key)) != '':
+            return r.get(key)
+    return default
+
+
+def main_lines(repo):
+    """Get-KitMainLines: repos[].target + repos[].targets[].branch, unique."""
+    t = repo_conf(repo, 'targets', []) or []
+    out = [repo_conf(repo, 'target', '')] + [x.get('branch') for x in (t if isinstance(t, list) else [t]) if isinstance(x, dict)]
+    return list(dict.fromkeys(str(x) for x in out if x))
+
+
+def resolve_target(repo, paths_=()):
+    """Resolve-KitTarget: the main line for the paths a change touches (unmatched paths do not vote; two lines raise)."""
+    ts = repo_conf(repo, 'targets', []) or []
+    ts = ts if isinstance(ts, list) else [ts]
+    d = _s(repo_conf(repo, 'target', ''))
+    hit = set()
+    for p in split_list(list(paths_) if isinstance(paths_, (list, tuple)) else [paths_], r'[,\r\n]+'):
+        q = re.sub(r'^\./', '', str(p).replace('\\', '/'))
+        m = next((t for t in ts if isinstance(t, dict) and any(fnmatch.fnmatchcase(q.lower(), str(g).lower()) for g in (t.get('paths') or []))), None)
+        if m:
+            hit.add(_s(m.get('branch')))
+    hit = sorted(hit, key=str.lower)
+    if len(hit) > 1:
+        raise ValueError(f"main lines: this change touches {' and '.join(hit)} (repos[].targets of {repo}): split it into one change per main line")
+    return hit[0] if hit else d
+
+
+def ci_type(repo, host_t=None):
+    """Get-KitCiType: repos[].ci (a type or {type}); external -> ci.type; host -> the git host type."""
+    rc = repo_conf(repo, 'ci', 'host')
+    c = str(rc if isinstance(rc, str) else (rc.get('type') if isinstance(rc, dict) and rc.get('type') else 'host')).lower()
+    if c == 'external':
+        c = str(setting('ci.type', 'host')).lower()
+    return (host_type() if host_t is None else host_t) if c == 'host' else c
+
+
+def repo_name(name):
+    """Get-KitRepoName: a repo alias or host path leaf -> the repos[] name; unknown: as given."""
+    if _ST['names'] is None:
+        _ST['names'] = {}
+        for rp in value('repos', []) or []:
+            if isinstance(rp, dict):
+                for n in [rp.get('name')] + list(rp.get('aliases') or []):
+                    if n:
+                        _ST['names'][str(n).lower()] = str(rp.get('name'))
+    k = str(name or '').strip()
+    return _ST['names'].get(k.lower(), k)
+
+
+# ---- helpers: shared by the vendors (old __Host*, __Ci*, __Mr)
+def host_json(out):
+    """__HostJson: CLI output -> parsed JSON; None when blank or invalid."""
+    t = '\n'.join(_s(x) for x in out) if isinstance(out, (list, tuple)) else _s(out)
+    if not t.strip():
+        return None
+    try:
+        return json.loads(t)
+    except ValueError:
+        return None
+
+
+def enc(s):
+    """__Enc: [uri]::EscapeDataString."""
+    return urllib.parse.quote(_s(s), safe='')
+
+
+def delete_branch(a):
+    """__Del: repos[].deleteBranch (default true)."""
+    return bool(repo_conf((a or {}).get('repo'), 'deleteBranch', True))
+
+
+def query(q):
+    """__Query: 'a=1&b=2' -> dict (unescaped)."""
+    h = {}
+    for kv in [x for x in str(q or '').split('&') if x]:
+        k, _, v = kv.partition('=')
+        h[urllib.parse.unquote(k)] = urllib.parse.unquote(v)
+    return h
+
+
+def host_set(key, default=None):
+    """__HostSet: gitHostApi.<key>."""
+    return setting(f'gitHostApi.{key}', default)
+
+
+def cli(exe, path, method='GET', fields=None, json_=False, res=False):
+    """__Cli: '<exe> api <path>' (gh / glab) through net.retry + net.net_exe; res: the ExeResult; exe missing: None; a failure:
+    LAST_FAILED / LAST_ERROR, None; .../trace and .../logs: raw text, else parsed JSON."""
+    from . import net, proc
+    from .os_ import new_temp_file
+    if not proc.which(exe):
+        return None
+    a, f = ['api'] + (['-X', method] if method != 'GET' else []) + [path], None
+    fields = fields or {}
+    if json_:
+        f = new_temp_file('.json')
+        with open(f, 'w', encoding='utf-8') as fh:
+            fh.write(json.dumps(fields, separators=(',', ':'), ensure_ascii=False, default=str))
+        a += ['-H', 'Content-Type: application/json', '--input', f]
+    else:
+        for k, v in fields.items():
+            a += ['-f', f'{k}={_s(v)}']
+    try:
+        r = net.retry(lambda: net.net_exe(exe, a), connect=method != 'GET')
+    finally:
+        if f:
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+    if res:
+        return r
+    if r.code:
+        _fail(f'{exe} api {path}: exit {r.code}: {f"{r.err} {r.out}".strip()}')
+        if r.timed_out or net.transient(r.err):
+            _warn(f'githost: {exe} api {path} failed on the network: {r.err}')
+        return None
+    if re.search(r'/(trace|logs)$', path):
+        return r.out
+    return host_json(r.out)
+
+
+def rest(base, env, auth, method, path, body=None, probe=False):
+    """__Rest (gitea, bitbucket, azure): gitHostApi.url (default base) + path with the token of env gitHostApi.tokenEnv (default
+    env); auth auto = basic for 'user:secret', else bearer; probe: True (2xx) | False (404) | None."""
+    from . import net
+    from .os_ import auth as kit_auth
+    u = f"{host_set('url', base)}/{path}"
+    te = str(host_set('tokenEnv', env))
+    h = kit_auth(te, ('basic' if ':' in os.environ.get(te, '') else 'bearer') if auth == 'auto' else auth)
+    if not probe:
+        return net.http(method, u, body, h)
+    import urllib.error, urllib.request
+    try:
+        with urllib.request.urlopen(urllib.request.Request(u, headers=h, method=method), timeout=net.net_timeout()):
+            return True
+    except urllib.error.HTTPError as e:
+        return False if e.code == 404 else None
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+
+
+def protect_fail(repo):
+    """__ProtectFail: branch.protect's answer from the failed call's HTTP status."""
+    from . import net
+    c = getattr(net, 'HTTP_CODE', 0)
+    return f'skip: no admin rights on {repo}' if c == 403 else f"failed: http {c if c else 'no answer'}"
+
+
+def diff_file(new, old=None):
+    """__DiffFile: {new_path, old_path}."""
+    return {'new_path': _s(new), 'old_path': _s(old if old else new)}
+
+
+def files(fs):
+    """__Files: GitHub-shaped files -> [{new_path, old_path}]."""
+    return [{'new_path': f.get('filename'), 'old_path': f.get('previous_filename') or f.get('filename')} for f in (fs or []) if isinstance(f, dict)]
+
+
+def ci_word(w):
+    """__CiWord: a vendor CI word -> success | skipped | canceled | failed | manual | scheduled | pending | running."""
+    w = _s(w)
+    for rx, k in ((r'^(success|successful|succeeded|neutral|passed)$', 'success'), (r'^(skipped|not_built|not_executed)$', 'skipped'),
+                  (r'^(cancel+ed|aborted|stopped)$', 'canceled'),
+                  (r'^(fail|failure|failed|error|errored|broken|infrastructure_fail|timed_out|action_required|startup_failure|unstable|partiallysucceeded)$', 'failed'),
+                  (r'^(manual|paused|blocked|waiting)$', 'manual'), (r'^scheduled$', 'scheduled'), (r'^(pending|queued|created|notstarted|postponed)$', 'pending')):
+        if re.search(rx, w, re.I):
+            return k
+    return 'running'
+
+
+def ci_roll(s):
+    """__CiRoll: many CI words -> one (failed > canceled > running > pending > manual > scheduled > success > skipped); None."""
+    s = [x for x in (s or []) if x]
+    if not s:
+        return None
+    for w in ('failed', 'canceled', 'running', 'pending', 'manual', 'scheduled'):
+        if w in s:
+            return w
+    return 'success' if 'success' in s else 'skipped'
+
+
+def ci_run(id_, sha, status, created_at=None, updated_at=None, url=None):
+    """__CiRun."""
+    o = {'id': id_, 'sha': sha, 'created_at': created_at, 'updated_at': updated_at if updated_at else created_at, 'status': status}
+    if url:
+        o['url'] = url
+    return o
+
+
+def ci_job(id_, name, status, finished_at=None):
+    """__CiJob."""
+    o = {'id': id_, 'name': name, 'status': status}
+    if finished_at:
+        o['finished_at'] = finished_at
+    return o
+
+
+def ci_stat(id_, status):
+    """__CiStat: {id, status}; no status: None."""
+    return {'id': id_, 'status': status} if status else None
+
+
+def commit_obj(sha, date=None):
+    """__CommitObj: {id, committed_date?}; no sha: None."""
+    if not sha:
+        return None
+    o = {'id': sha}
+    if date:
+        o['committed_date'] = date
+    return o
+
+
+def mr_obj(h):
+    """__Mr: the kit's MR shape filled from h."""
+    o = {'iid': None, 'title': '', 'state': '', 'source_branch': '', 'target_branch': '', 'sha': '', 'merge_commit_sha': None, 'squash_commit_sha': None,
+         'merged_at': None, 'created_at': None, 'updated_at': None, 'draft': False, 'has_conflicts': False, 'detailed_merge_status': '',
+         'merge_when_pipeline_succeeds': False, 'web_url': '', 'head_pipeline': None}
+    o.update(h)
+    return o
+
+
+def gh_mr(p):
+    """__GhMr: a GitHub-shaped PR (github, gitea) -> mr_obj; None without a number."""
+    if not isinstance(p, dict) or not p.get('number'):
+        return None
+    hd, bs = p.get('head') or {}, p.get('base') or {}
+    state = 'merged' if p.get('merged_at') or p.get('merged') else ('opened' if p.get('state') == 'open' else 'closed')
+    return mr_obj({'iid': p['number'], 'title': p.get('title'), 'state': state, 'source_branch': hd.get('ref'), 'target_branch': bs.get('ref'), 'sha': hd.get('sha'),
+                   'merge_commit_sha': p.get('merge_commit_sha'), 'merged_at': p.get('merged_at'), 'created_at': p.get('created_at'), 'updated_at': p.get('updated_at'),
+                   'draft': bool(p.get('draft')), 'has_conflicts': p.get('mergeable') is False,
+                   'detailed_merge_status': 'conflict' if p.get('mergeable_state') == 'dirty' or p.get('mergeable') is False else _s(p.get('mergeable_state')),
+                   'merge_when_pipeline_succeeds': bool(p.get('auto_merge')), 'web_url': p.get('html_url'), 'author': (p.get('user') or {}).get('login'),
+                   'description': _s(p.get('body'))})
+
+
+def ci_state(word):
+    """ConvertTo-KitCiState: a CI word -> running | success | failed | canceled | pending | none."""
+    if not _s(word).strip():
+        return 'none'
+    w = ci_word(word)
+    return w if w in ('success', 'failed', 'canceled', 'running') else ('none' if w == 'skipped' else 'pending')
+
+
+def _host_state(o):
+    """__HostState: each dict with a status gets its state."""
+    for x in (o if isinstance(o, list) else [o]):
+        if isinstance(x, dict) and 'status' in x:
+            x['state'] = ci_state(_s(x['status']))
+    return o
+
+
+# ---- verbs: vendor loading, invoke, CI failure, API shim
+adapters.register('git-host', 'command', {'*': lambda a, v: __import__('_kit.net', fromlist=['run_command']).run_command('git-host', host_set('commands', None), v, a)})
+adapters.register('ci', 'command', {'*': lambda a, v: __import__('_kit.net', fromlist=['run_command']).run_command('ci', setting('ci.commands', None), v, a)})
+adapters.register('ci', 'none', {'runs': lambda a, v: [], 'jobs': lambda a, v: [], 'log': lambda a, v: '', 'status': lambda a, v: None, 'config': lambda a, v: False,
+                                 'failure': lambda a, v: None, 'parseUrl': lambda a, v: {}})
+
+
+def vendor(kind, name):
+    """The vendor module registering kind / name (adapters.load) imported once -> its verbs dict | None."""
+    adapters.load(kind, name)
+    return adapters.ADAPTERS.get(kind, {}).get(name)
+
+
+def _crafty(fn):
+    """A crafty-port function (process gates, task items) by name; None until that area lands."""
+    for m in ('crafty.lib.process_gates', 'crafty.lib.task_items'):
+        try:
+            f = getattr(importlib.import_module(m), fn, None)
+        except ImportError:
+            continue
+        if callable(f):
+            return f
+    return None
+
+
+def invoke(verb, a=None, no_memo=False):
+    """Invoke-HostVerb: a git-host verb (mr.get, ...) or ci.<verb> of the configured / given type; memo 90 s (writes clear it);
+    no host known: None, one warning, LAST_FAILED. a: {repo, n, type?, ...} (mr.merge / mr.create get method; a is changed).
+    LAST_FAILED / LAST_ERROR are reset first, so they always describe this call (callers need not reset them)."""
+    global LAST_FAILED, LAST_ERROR
+    LAST_FAILED, LAST_ERROR = False, ''
+    a = a if a is not None else {}
+    t = _s(a.get('type') or host_type()).lower()
+    ci = ci_type(a.get('repo'), t) if t else str(setting('ci.type', '')).lower()
+    if not (ci if verb.lower().startswith('ci.') else t):
+        if not _ST['warned']:
+            _ST['warned'] = True
+            _warn('githost: unknown git host: set gitHostType (gitlab | github | bitbucket | gitea | azure | command) in kit.local.json')
+        LAST_FAILED = True
+        return None
+    if verb == 'mr.merge':
+        f = _crafty('assert_merge_allowed')
+        if f:
+            f(a)
+    if verb in ('mr.merge', 'mr.create') and not a.get('method'):
+        a['method'] = _s(repo_conf(a.get('repo'), 'mergeMethod', 'squash'))
+    kind, name, v2 = ('ci', ci, verb[3:]) if verb.lower().startswith('ci.') else ('git-host', t, verb)
+    mk = f"{name}|{verb}|{'&'.join(f'{k}={_s(a[k])}' for k in sorted(a, key=str.lower))}"
+    if verb in _WRITES:
+        MEMO.clear()
+    elif not no_memo:
+        c = MEMO.get(mk)
+        if c and time.time() - c['at'] < 90 and c['v'] is not None:
+            return c['v']
+    ad = vendor(kind, name)
+    if verb == 'ci.failure' and ad and 'failure' not in ad:
+        v = ci_failure(a)
+    elif verb == 'mr.parseRef' and ad and 'mr.parseRef' not in ad:
+        v = parse_mr_ref(_s(a.get('ref')))
+    else:
+        v = adapters.invoke(kind, name, v2, a)
+    if verb == 'mr.get' and isinstance(v, dict) and v.get('state') == 'opened' and (t != 'gitlab' or ci != 'gitlab'):
+        v['head_pipeline'] = invoke('ci.status', {'type': t, 'repo': a.get('repo'), 'sha': v.get('sha'), 'ref': v.get('source_branch'), 'n': a.get('n')}, no_memo)
+    if verb in ('ci.runs', 'ci.jobs', 'ci.status'):
+        _host_state(v)
+    elif verb in ('mr.get', 'mr.list'):
+        for m in (v if isinstance(v, list) else [v]):
+            if isinstance(m, dict) and m.get('head_pipeline'):
+                _host_state(m['head_pipeline'])
+    if verb not in _WRITES and v is not None:
+        MEMO[mk] = {'at': time.time(), 'v': v}
+    return v
+
+
+def ci_failure(a, job=None):
+    """Get-KitCiFailure: run a['id']'s first failed job (job: the one a vendor's failure verb picked) + its log excerpt."""
+    h = {'repo': a.get('repo'), 'type': a.get('type')}
+    j = job
+    if not j:
+        j = next((x for x in (invoke('ci.jobs', dict(h, id=a.get('id'))) or []) if x and ci_state(_s(x.get('status'))) == 'failed'), None)
+    if not j:
+        return None
+    log = re.sub(r'\x1b\[[0-9;]*m', '', _s(invoke('ci.log', dict(h, id=j.get('id'))))).split('\n')
+    exc = [x for x in log if re.search(r'(?i)error|fail|invalid|exception', x)][-8:]
+    u = j.get('web_url') if j.get('web_url') is not None else j.get('url')
+    return {'job': _s(j.get('name')), 'id': j.get('id'), 'url': _s(u), 'reason': _s(j.get('reason') if j.get('reason') is not None else 'unknown'),
+            'raw': _s(j.get('failure_reason')), 'excerpt': '\n'.join(exc)}
+
+
+def api(path, method='GET', fields=None, no_memo=False):
+    """Invoke-HostApi: LEGACY shim, a GitLab REST path -> a host verb (crafty scope still calls it)."""
+    fields = fields or {}
+    m = re.match(r'^projects/(?P<p>[^/?]+)/?(?P<rest>[^?]*)\??(?P<q>.*)$', str(path))
+    if not m:
+        _warn(f'githost: no verb for {path}')
+        return None
+    a = query(m['q'])
+    a['repo'] = urllib.parse.unquote(m['p'])
+    rest_, v = m['rest'], None
+    if x := re.match(r'^merge_requests/(\d+)/?(\w*)$', rest_):
+        a['n'] = x.group(1)
+        v = {'': 'mr.get', 'changes': 'mr.changes', 'merge': 'mr.merge', 'cancel_merge_when_pipeline_succeeds': 'mr.unauto'}.get(x.group(2))
+    elif re.match(r'^merge_requests$', rest_):
+        v = 'mr.list'
+    elif re.match(r'^repository/merge_base$', rest_):
+        r = [urllib.parse.unquote(g) for g in re.findall(r'refs\[\]=([^&]+)', str(path))]
+        if len(r) >= 2:
+            a['a'], a['b'] = r[0], r[1]
+            v = 'repo.base'
+    elif x := re.match(r'^repository/commits/(.+)$', rest_):
+        a['ref'] = urllib.parse.unquote(x.group(1))
+        v = 'repo.commit'
+    elif re.match(r'^repository/compare$', rest_):
+        v = 'repo.compare'
+    elif re.match(r'^pipelines$', rest_):
+        v = 'ci.runs'
+    elif x := re.match(r'^pipelines/(\d+)/jobs$', rest_):
+        a['id'] = x.group(1)
+        v = 'ci.jobs'
+    elif x := re.match(r'^jobs/(\d+)/trace$', rest_):
+        a['id'] = x.group(1)
+        v = 'ci.log'
+    if v == 'mr.merge':
+        if fields.get('squash'):
+            a['method'] = 'squash' if fields['squash'] == 'true' else 'merge'
+        a['sha'] = fields.get('sha')
+        a['auto'] = _s(fields.get('merge_when_pipeline_succeeds')).lower() == 'true'
+    if not v:
+        _warn(f'githost: no verb for {path}')
+        return None
+    return invoke(v, a, no_memo)
+
+
+# ---- refs: MR refs, links, keys, CLIs
+def parse_mr_ref(ref):
+    """ConvertFrom-KitMrRef: an MR URL or [<group>/]<repo>!<n> (or #n) -> {repo, n, type} | None (an alias names its repo)."""
+    r = _s(ref).strip()
+    u = mr_url_parts(r)
+    if u:
+        return u
+    m = re.match(r'^(?P<repo>[\w./-]+)[!#](?P<n>\d+)$', r)
+    if m:
+        rp = m['repo']
+        return {'repo': host_project(rp if '/' in rp else repo_name(rp), raw=True), 'n': m['n'], 'type': host_type()}
+    return None
+
+
+def short_ref(a, pattern, type_):
+    """ConvertFrom-KitMrShortRef: a vendor's short MR ref (pattern with a (?P<n>) group, e.g. GitLab !7) in a['repo']."""
+    r = _s(a.get('ref')).strip()
+    m = re.search(pattern.replace('(?<n>', '(?P<n>'), r, re.I)
+    if not m:
+        return parse_mr_ref(r)
+    if a.get('repo'):
+        rp = _s(a['repo'])
+        return {'repo': host_project(rp if '/' in rp else repo_name(rp), raw=True), 'n': m['n'], 'type': type_}
+    return None
+
+
+def _mr_url(p):
+    try:
+        return _s(invoke('mr.url', {'repo': p['repo'], 'n': p['n']})).strip()
+    except Exception:
+        return ''
+
+
+def format_mr_link(ref):
+    """Format-KitMrLink: an MR ref or URL -> [repo!n](full URL); no URL: the ref as is."""
+    r = _s(ref).strip()
+    p = parse_mr_ref(r)
+    if not p:
+        return r
+    isurl = bool(re.match(r'^https?://', r, re.I))
+    u = r if isurl else _mr_url(p)
+    if not re.match(r'^https?://[^/\s]+/\S+$', u, re.I):
+        return r
+    return f"[{p['repo'].split('/')[-1] + '!' + _s(p['n']) if isurl else r}]({u})"
+
+
+def mr_link(ref):
+    """Get-KitMrLink: MR ref / URL -> {text: <repo>!<n> | <repo>#<n> | ref, url} (no web URL: url '')."""
+    r = _s(ref).strip()
+    p = parse_mr_ref(r)
+    if not p:
+        return {'text': r, 'url': ''}
+    u = r if re.match(r'^https?://', r, re.I) else _mr_url(p)
+    sep = '!' if _s(p.get('type')).lower() in ('gitlab', 'azure') else '#'
+    return {'text': f"{repo_name(_s(p['repo']).split('/')[-1])}{sep}{p['n']}", 'url': u if re.match(r'^https?://[^/\s]+/\S+$', u, re.I) else ''}
+
+
+def task_link(task_id):
+    """Get-KitTaskLink: {text: id, url (tracker URL or '')}."""
+    i = _s(task_id).strip()
+    u = ''
+    if i:
+        try:
+            from . import tracker
+            u = _s(tracker.url(i)).strip()
+        except Exception:
+            u = ''
+    return {'text': i, 'url': u if re.match(r'^https?://[^/\s]+/\S+$', u, re.I) else ''}
+
+
+def mr_keys(mrs):
+    """ConvertTo-KitMrKeys: refs / URLs (lists or comma / space joined) -> ['repo!iid'] lower case, repos by their repos[] name."""
+    out = []
+    for x in [y for m in (mrs if isinstance(mrs, (list, tuple)) else [mrs]) for y in re.split(r'[,;\s]+', _s(m)) if y]:
+        u = mr_url_parts(x)
+        r = f"{u['repo'].split('/')[-1]}!{u['n']}" if u else re.sub(r'^[\w./-]+/(?=[\w.-]+![0-9]+$)', '', x)
+        m = re.match(r'^(?P<r>.+?)!(?P<n>\d+)$', r)
+        out.append(f"{repo_name(m['r'])}!{m['n']}".lower() if m else r.lower())
+    return out
+
+
+def host_cli():
+    """Get-KitHostCli: the MR CLIs the guard and setup -Allow read (+ gitHostApi.hostCli)."""
+    return [dict(v) for v in _HOST_CLI.values()] + [dict(x) for x in (host_set('hostCli', []) or []) if isinstance(x, dict) and x.get('exe')]
+
+
+# ---- repos: merged MRs, ignores, user, protection, deploy MRs, WIP, sweep, fetch
+def merged_mrs(d, branch='', target='', state='merged', iid=''):
+    """Get-MergedMrs: from the host (a squash merge's tip is never in the target): the origin's MRs of branch [into target]
+    in state; iid: that MR in that state."""
+    from .proc import run_exe
+    url = run_exe('git', ['-C', d, 'remote', 'get-url', 'origin'], timeout=20).out.strip()
+    m = re.match(r'^(?:https?://(?:[^@/]+@)?(?P<h1>[^/]+)/|[^@]+@(?P<h2>[^:]+):)(?P<path>.+?)(?:\.git)?/?$', url, re.I)
+    if not m:
+        return []
+    hn = m['h1'] or m['h2']
+    path = re.sub(r'^v3/', '', re.sub('/_git/', '/', m['path'], flags=re.I), flags=re.I)
+    type_ = host_type() if hn == git_host() else host_kind(hn)
+    if type_ == 'gitlab':
+        os.environ['GITLAB_HOST'] = hn
+    if iid:
+        v = invoke('mr.get', {'repo': path, 'type': type_, 'n': iid})
+        return [x for x in (v if isinstance(v, list) else [v]) if x and x.get('state') == state]
+    q = {'repo': path, 'type': type_, 'source_branch': branch, 'state': state, 'per_page': 20}
+    if target:
+        q['target_branch'] = target
+    v = invoke('mr.list', q)
+    return [x for x in (v if isinstance(v, list) else [v]) if x and (not target or x.get('target_branch') == target)]
+
+
+def mr_ignore(mrs, reason):
+    """Add-KitMrIgnore (bossy track ignore): MRs the untracked-MR watch skips -> the printed lines."""
+    from .cli import stop
+    from .jsonio import locked, read_state, write_state
+    mrs = list(mrs or []) if isinstance(mrs, (list, tuple)) else [mrs]
+    if not (mrs and reason):
+        stop("usage: bossy.py track ignore -Mrs '<repo>!<iid>' -Reason '<why>'")
+    f = paths.kit_path('mr-ignore', create=True)
+    with locked(f):
+        m = dict((read_state(f) or {}).get('mrs') or {})
+        for r in mrs:
+            m[r] = {'reason': reason, 'at': paths.kit_stamp()}
+        write_state(f, {'mrs': m})
+    return [f'ignored {r} ({reason}): the untracked-MR watch skips it' for r in mrs]
+
+
+def host_user():
+    """Get-KitHostUser: this machine's host login (verb whoami); '' = unknown."""
+    try:
+        return _s(invoke('whoami', {}, no_memo=True))
+    except Exception:
+        return ''
+
+
+def _net_escape(s):
+    """[regex]::Escape: \\ * + ? | { [ ( ) ^ $ . # and white space."""
+    return re.sub(r'([\\*+?|{\[()^$.#\s])', lambda m: {'\t': r'\t', '\n': r'\n', '\r': r'\r', '\f': r'\f', ' ': r'\ '}.get(m.group(1), '\\' + m.group(1)), s)
+
+
+def protected_branches(rx=False, any_='.+'):
+    """Get-KitProtectedBranches: protectedBranchesBase (mode replace: none) + protectedBranches globs; rx: one alternation, * = any_."""
+    base = [] if setting('protectedBranchesMode', '') == 'replace' else list(setting('protectedBranchesBase', ['main', 'master', 'develop', 'release/*']) or [])
+    al = list(dict.fromkeys(_s(x) for x in base + list(conf().protected_branches or []) if x))
+    return '|'.join(_net_escape(x).replace(r'\*', any_) for x in al) if rx else al
+
+
+def deploy_mr(repo, source, target):
+    """Test-KitDeployMr: a protected or deploy/* source, or a repos[].deploys[].branch target other than the main lines."""
+    prx = protected_branches(rx=True)
+    if re.match('^(?:deploy/.+' + (f'|{prx}' if prx else '') + ')$', _s(source), re.I):
+        return True
+    r = next((x for x in value('repos', []) or [] if isinstance(x, dict) and x.get('name') == _s(repo).split('/')[-1]), None)
+    if not (target and r):
+        return False
+    ml = main_lines(r['name'])
+    return target in [d.get('branch') for d in (r.get('deploys') or []) if isinstance(d, dict) and d.get('branch') and d.get('branch') not in ml]
+
+
+def wip_snapshot(d, why='checkpoint'):
+    """Push-KitWipSnapshot (owner 2026-12-03): the worktree (no secret-named file) as a commit on HEAD via a temp index ->
+    origin wip/<branch>; returns its one 'wip: ...' line."""
+    from .proc import run_exe
+
+    def g(*args, env=None):
+        return run_exe('git', ['-C', d, *args], timeout=120, env=env).out.strip()
+    br = g('branch', '--show-current')
+    wip = br.startswith('wip/') and not br.startswith('wip/py-port-')   # porters' local wip/py-port-* branches are work branches
+    if not br or wip or f'origin/{br}' == g('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'):
+        return 'wip: not a work branch'
+    idx = g('rev-parse', '--path-format=absolute', '--git-path', 'index')
+    ti, tree = f'{idx}.wip-{os.getpid()}', ''
+    try:
+        import shutil
+        shutil.copyfile(idx, ti)
+        env = dict(os.environ, GIT_INDEX_FILE=ti)
+        run_exe('git', ['-C', d, 'add', '-A'], timeout=300, env=env)
+        added = run_exe('git', ['-C', d, '-c', 'core.quotepath=off', 'diff', '--cached', '--name-only', '--no-renames', '--diff-filter=A'], timeout=120, env=env).out.splitlines()
+        sec = [x for x in added if re.search(r'\.(pem|key|p12|pfx|jks|keystore)$|^\.env(\.|$)|^id_(rsa|ed25519|ecdsa)$', osp.basename(x), re.I)
+               or re.search(r'(?i)secret|credential|token', osp.basename(x))]
+        if sec:
+            run_exe('git', ['-C', d, 'rm', '-q', '--cached', '--', *sec], timeout=120, env=env)
+        tree = g('write-tree', env=env)
+    except OSError:
+        pass
+    finally:
+        try:
+            os.remove(ti)
+        except OSError:
+            pass
+    head = g('rev-parse', '-q', '--verify', 'HEAD')
+    if not tree or not head:
+        return 'wip: no snapshot (git failed)'
+    same = tree == g('rev-parse', f'{head}^{{tree}}')
+    if same and g('rev-parse', '-q', '--verify', f'refs/remotes/origin/{br}') == head:
+        return f'wip: nothing beyond origin/{br}'
+    at = g('rev-parse', '-q', '--verify', f'refs/remotes/origin/wip/{br}')
+    if at and tree == g('rev-parse', f'{at}^{{tree}}') and head in (at, g('rev-parse', f'{at}^')):
+        return f'wip: origin/wip/{br} already at {at[:8]}'
+    sha = head if same else g('commit-tree', tree, '-p', head, '-m', f'wip({why}): {br}')
+    skip = ['-o', 'ci.skip'] if host_kind(g('remote', 'get-url', 'origin')) == 'gitlab' else []
+    r = run_exe('git', ['-C', d, 'push', '-q', *skip, 'origin', f'+{sha}:refs/heads/wip/{br}'], timeout=300)
+    if r.code:
+        po = [x for x in f'{r.out}\n{r.err}'.splitlines() if x.strip()]
+        first = next((x for x in po if re.match(r'^(fatal|error|remote: error|! \[)', x)), po[-1] if po else '')
+        return f'wip: push refused: {first.strip()}'
+    return f'wip: pushed origin/wip/{br} {sha[:8]}'
+
+
+def repo_sweep():
+    """Get-KitRepoSweep: the last cleanup's counts per repo; at = the file time (None when missing)."""
+    import datetime as dt
+    from .jsonio import read_json
+    rf = paths.kit_path('repo-sweep')
+    if not osp.exists(rf):
+        return None
+    o = read_json(rf)
+    if not isinstance(o, dict):
+        return None
+    o['at'] = paths.kit_stamp('stored', dt.datetime.fromtimestamp(osp.getmtime(rf)).astimezone())
+    return o
+
+
+def mr_tracked(repo, iid, tracking=None):
+    """Test-KitMrTracked: repo!iid in some task's track (repos match on the last path segment, via repoAliases)."""
+    from .jsonio import read_tracking
+    tracking = tracking or read_tracking()
+    al = {str(k).lower(): str(v) for k, v in (conf().repo_aliases or {}).items()}
+
+    def names(r):
+        last = _s(r).rstrip('/').split('/')[-1].lower()
+        return [last] + ([al[last].split('/')[-1].lower()] if al.get(last) else [])
+    want = names(repo)
+    for x in (tracking.get('tasks') or {}).values():
+        for r in ((x or {}).get('mrs') or []) if isinstance(x, dict) else []:
+            r = _s(r).strip()
+            u = mr_url_parts(r)
+            if u:
+                r = f"{u['repo']}!{u['n']}"
+            m = re.match(r'^(?P<r>[\w./-]+)!(?P<i>\d+)$', r)
+            if m and m['i'] == _s(iid) and (not repo or any(n in want for n in names(m['r']))):
+                return True
+    return False
+
+
+def git_fetch(d, timeout=60, refs=()):
+    """Invoke-GitFetch: git fetch -q --prune origin [refs], memoized 10 min per common dir + refs (a failure is not memoized)."""
+    from .proc import run_exe
+    common = paths.common_dir(d)
+    if not common:
+        return False
+    key = f"{common}|{','.join(refs)}"
+    c = FETCHED.get(key)
+    if c and time.time() - c < 600:
+        return True
+    r = run_exe('git', ['-C', d, 'fetch', '-q', '--prune', 'origin', *[x for x in refs if x]], timeout=timeout)
+    if r.timed_out:
+        _warn(f'git fetch in {d} timed out after {timeout} s (skipped)')
+    elif r.code:
+        _warn(f"git fetch in {d} failed (exit {r.code}): {(r.err.strip().splitlines() or [''])[-1]}")
+    if not r.timed_out and r.code == 0:
+        FETCHED[key] = time.time()
+        return True
+    return False

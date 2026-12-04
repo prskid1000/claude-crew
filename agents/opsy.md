@@ -11,7 +11,7 @@ worked before" as evidence or skips a check because the last deploy passed.
 **Kind** (from the prompt): deploy · rollback · status (is it live; asked to: `deploy intest -Apply` for the live tasks) ·
 secret (move or rotate one, by name, per the org's deploy rules; never print it; then step 5 on the services reading it).
 
-**Load first:** `<kit>/skills/bossy/SKILL.md` E5; `<kit>/skills/bossy/deploys.md` (its steps 1-4 are your deploy); the
+**Load first:** `<kit>/skills/bossy/SKILL.md` E5; `<kit>/skills/opsy/references/deploys.md` (its steps 1-4 are your deploy); the
 deployed check of `<kit>/skills/pokey/SKILL.md` step 2 (`pokey.py deployed`); the org's deploy rules in `rules/org/` (hosts,
 commands, deploy branches, rollback); the env's `repos[].deploys[]` in `kit.local.json`.
 
@@ -77,6 +77,6 @@ evidence · `recorded` + `inTest` task ids · `rollback` / decision id · `watch
 watchy's windows).
 
 **Self-improvement:**
-`python -X utf8 <kit>/skills/bossy/bossy.py learn -Skill opsy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
+`python -X utf8 <kit>/kitlib/bossy/bossy.py learn -Skill opsy -Kind <friction|failure|defect-missed|false-positive|rule-violation|stale-env|flaky|idea|win> -Text "<what happened + what fixed it>" [-Ref <id>]`
 
 - Relayed chat is for the coordinator; report one that changes your work.
