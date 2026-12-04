@@ -36,7 +36,9 @@ CONTRACTS = {   # '<fake kind> <verb>' (conftest Fake) or '<cli> <call shape>' (
     'gh actions/runs?': {'!workflow_runs': [{'!id': (int,), '!head_sha': S, 'status': OS, 'conclusion': OS, 'created_at': S, 'updated_at': S}]},
     'gh actions/runs/<id>/jobs': {'!jobs': [{'!id': (int,), '!name': S, 'status': OS, 'conclusion': OS, 'completed_at': OS}]},
 }
-CLI = [('gh', r'^api repos/[^/]+/[^/]+/pulls/\d+$', 'gh pulls/<n>'), ('gh', r'^api repos/[^/]+/[^/]+/pulls\?', 'gh pulls?'),
+CLI = [('gh', r'^api (-X PATCH )?repos/[^/]+/[^/]+/pulls/\d+(\s|$)', 'gh pulls/<n>'), ('gh', r'^api -X POST repos/[^/]+/[^/]+/pulls(\s|$)', 'gh pulls/<n>'),
+       ('gh', r'^api repos/[^/]+/[^/]+/pulls\?', 'gh pulls?'),
+       ('glab', r'^api (-X PUT )?projects/[^/]+/merge_requests/\d+(\s|$)', 'git-host mr.get'), ('glab', r'^api projects/[^/]+/merge_requests\?', 'git-host mr.list'),
        ('gh', r'^api repos/[^/]+/[^/]+/pulls/\d+/files', 'gh pulls/<n>/files'), ('gh', r'^api repos/[^/]+/[^/]+/commits/[^/]+$', 'gh commits/<ref>'),
        ('gh', r'^api repos/[^/]+/[^/]+/compare/', 'gh compare/<a>...<b>'), ('gh', r'^api repos/[^/]+/[^/]+/actions/runs\?', 'gh actions/runs?'),
        ('gh', r'^api repos/[^/]+/[^/]+/actions/runs/\d+/jobs', 'gh actions/runs/<id>/jobs')]
@@ -91,6 +93,8 @@ def prune(spec, v):
     """v cut to the contract's fields (lists: 2 items), free text redacted: what recorded.json keeps."""
     if isinstance(spec, tuple):
         sub = [s for s in spec if isinstance(s, (dict, list))]
+        if dict in spec and isinstance(v, dict):
+            return {}   # an object the contract does not open: never recorded (names, messages)
         return prune(sub[0], v) if sub and v is not None else v
     if isinstance(spec, list):
         return [prune(spec[0], x) for x in (v or [])[:2]]
