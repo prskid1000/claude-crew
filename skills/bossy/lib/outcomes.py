@@ -1251,6 +1251,11 @@ def _cut(s, n=140):
     return s[:n - 3] + '...' if len(s) > n else s
 
 
+def digest_file(folder, t0):
+    nn = _opt('crafty.lib.task_items:new_name')
+    return osp.join(folder, f"{nn('digest', '', folder) if nn else 'digest-' + t0.strftime('%Y%m%d%H%M%S')}.md")   # digest, a tie digest-2
+
+
 @cli.aliases(prep_run=['Run'])
 def invoke_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=False):
     """Invoke-Tidy (bossy.py tidy prep | done): prints its lines, returns the exit code."""
@@ -1463,9 +1468,7 @@ def invoke_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detac
     ha = _opt('bossy.lib.kit_admin:health_lines_audit')   # Get-KitHealthLinesAudit only (area bossy)
     audit = _list(ha()) if ha else []
     part('Upkeep (no LLM)', [f"{s['step']}: {s['state']} ({_s(s['sec'])} s){': ' + _cut(' | '.join(s['out']), 400) if s['out'] else ''}" for s in steps] + audit)
-    nn = _opt('crafty.lib.task_items:new_name')
-    rd = paths.kit_path('retros', create=True)
-    file = osp.join(rd, f"{nn('digest', '', d=rd) if nn else 'digest-' + t0.strftime('%Y%m%d%H%M%S')}.md")   # digest, a tie digest-2
+    file = digest_file(paths.kit_path('retros', create=True), t0)
     with open(file, 'w', encoding='utf-8', newline='') as fh:
         fh.write('\n'.join(d) + '\n')
     stamped = not work and not dry_run and not failed
