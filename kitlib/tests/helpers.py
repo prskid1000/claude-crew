@@ -29,9 +29,12 @@ def kitfn(module, name, area='core'):
 def kit_import_path(*parts):
     """kitlib/<parts> first on sys.path (a script folder: kitlib/bossy for kitbag_*.py, kitlib/crafty for guard_server.py); kitlib itself is on
     it already (pytest.ini pythonpath)."""
-    import sys
+    import importlib, sys
     from conftest import SRC
     p = osp.join(SRC, 'kitlib', *parts)
+    for mod in (parts[0], parts[0] + '.lib'):   # the package first: kitlib/crafty on the path would make `crafty` its crafty.py
+        if osp.isdir(osp.join(SRC, 'kitlib', *mod.split('.'))):
+            importlib.import_module(mod)
     if sys.path[:1] != [p]:
         sys.path.insert(0, p)
     return p
