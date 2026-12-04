@@ -193,6 +193,8 @@ c1 = sv.collect_tick(run=R); c2 = sv.collect_tick(run=R); sv._GATHER.acquire(); 
 open(os.path.join(rd, 'supervise-report.json'), 'w').write(json.dumps({'at': '2020-01-01T00:00:00Z'})); c4 = sv.collect_tick(run=R); ck = sv.live_data()['checked']
 sv._COLL['runs'] = 0; ck0 = dict(sv._COLL['checked']); c6 = sv.collect_tick(run=lambda a, t: 3); sk = sv._COLL['checked'] == ck0   # exit 3: skipped, nothing stamped
 sv._COLL['viewer'] = 0; c5 = sv.collect_tick(run=R); print('col:' + '|'.join(map(str, [c0, c1, c2, c3, c4, c5, calls, ck['flags'] != '2020-01-01T00:00:00Z', ck['runs'] == ck['tuning'], c6, sk])))
+sw0 = sv.live_data()['sweep']; open(os.path.join(rd, 'supervise-report.json'), 'w').write(json.dumps({'at': kb.kit_stamp(), 'osNext': kb.kit_stamp(), 'next': 'NEXT 5 min (x)'}))   # owner 2026-12-04: stale = report older than 2 x heartbeat; a section's checked never older than the sweep
+sv._COLL['checked']['head'] = '2020-01-01T00:00:00Z'; sw1 = sv.live_data(); print('stale:' + '|'.join(map(str, [sw0['stale'], sw0['age'] > 3600, sw1['sweep']['stale'], sw1['sweep']['osNext'] is not None, sw1['sweep']['hb'] >= 5, sw1['checked']['head'] == sw1['sweep']['at']])))
 e1 = go('GET', '/supervise-data/runs.js'); c = http.client.HTTPConnection('127.0.0.1', P, timeout=5); c.request('GET', '/supervise-data/runs.js', headers={'Host': f'127.0.0.1:{P}'}); r = c.getresponse(); et = r.getheader('ETag'); r.read()
 print('etag:' + '|'.join(map(str, [e1[0], r.getheader('Cache-Control'), go('GET', '/supervise-data/runs.js', h={'If-None-Match': et})[0], go('GET', '/supervise-data/runs.js', h={'If-None-Match': '"x"'})[0]])))
 import subprocess; print('cli:' + str(subprocess.run([sys.executable, '-X', 'utf8', sys.argv[1] + '/skills/bossy/kitbag.py', 'serve', 'status'], capture_output=True).returncode))
@@ -217,6 +219,7 @@ s4 = sv.make_server(0); print('idle:' + '|'.join(map(str, [up, not t.is_alive(),
 $svOut = @(& $py -X utf8 $svPy $k 2>&1 | ForEach-Object { "$_" })
 Expect "dashboard server: GET / 200 (the shell); foreign Host, foreign Origin, '..', unknown type refused; a signed POST applied at once, its replay and an unsigned one 403; /stop without the state key 403; non-JSON 415; no idle stop, a code change ends it for a restart, a moved dashboard.port too; a remote peer refused; a taken port fails (never another); a negative Content-Length 400 ($($svOut -join ' / '))" ($svOut -contains 'sv:200|403|403|404|404|200|applied|3|403|403|403|415' -and $svOut -contains 'idle:True|True|code changed|dashboard.port 1|False|True' -and $svOut -contains 'x:True|400')
 Expect "dashboard live: /api/live = the sweep's stamp, each section file's version, when each was gathered; POST /api/sweep is gone (404); kitbag.py serve status takes its verb, not a kit folder ($($svOut -match '^(lv|cli):'))" ($svOut -contains "lv:['at', 'checked', 'refresh', 'sections', 'sweep']|True|True|['runs']|True|404" -and $svOut -contains 'cli:1')
+Expect "dashboard stale (owner 2026-12-04): /api/live's sweep says stale for a report older than 2 x heartbeat, fresh for a new one, carries osNext, and a section's checked is never older than the sweep ($($svOut -match '^stale:'))" ($svOut -contains 'stale:True|True|False|True|True|True')
 Expect "dashboard collector (owner 2026-12-03): no page polling = no gather; a fresh sweep: the Runs refresh, then none inside sectionSeconds; one gather at a time; an old sweep: a full gather that stamps every section ($($svOut -match '^col:'))" ($svOut -contains "col:|runs|||full||['-Sections', '-Brief']|True|True|runs|True")
 Expect "dashboard files: no-cache with an ETag; the same ETag back = 304, another = 200 ($($svOut -match '^etag:'))" ($svOut -contains 'etag:200|no-cache|304|200')
 Expect "dashboard fixed port: a taken one ends run with exit 1, says so and leaves the err file health flags; a stale server's run frees the lock and starts a fresh one ($($svOut -match '^(taken|restart):'))" ($svOut -contains 'taken:1|True|True' -and $svOut -contains 'restart:0|1|True|True')
@@ -241,5 +244,18 @@ $up = & { . $O; $global:dsn = 0; function Start-KitDashServer { $global:dsn++; $
   $global:dsr = 'started'; $t1 = Invoke-KitOsBeatTick; $global:dsr = 'not started: x'; $h1 = @(Get-KitHealthLinesDash); $global:dsr = 'up'; $h2 = @(Get-KitHealthLinesDash)
   "up:$global:dsn|$t1|$($h1 -join ';')|$($h2.Count)" }
 Expect "down server: the tick (paused) and health start it, health says so only when it failed; the page's poll backs off 30 s -> 5 min and recovers ($up; $kw)" ($up -eq 'up:3|skipped: paused (t)|dashboard server not started: x|0' -and "$kw" -eq '30000,60000,240000,300000' -and (& { . $O; Get-KitLiveJs }) -match 'fails=0;return kcDraw')
+# the header and the chip (owner 2026-12-04): one poll answer sets updated, next and the chip; an old report says stale + why, a new one live
+$env:KC_JS = (& { . $O; Get-KitLiveJs })
+$khJs = @'
+var mk=function(d,t){return{dataset:d,textContent:t,className:'',title:''}},c=mk({rs:'30'},'As of 11:14'),a=mk({at:'2020-01-01T00:00:00Z',next:'5'}),nx=mk({dn:'9',due:'11:23'}),live=null,set=setTimeout;
+global.window=global;global.document={getElementById:function(i){return{lvs:c,age:a,nx:nx}[i]||null},querySelectorAll:function(){return[]},addEventListener:function(){},hidden:false};
+global.fetch=function(){return Promise.resolve({ok:true,json:function(){return Promise.resolve(live)}})};global.setInterval=function(){};
+function run(l){live=l;return new Promise(function(r){eval(process.env.KC_JS);set(r,30)})}
+var now=Date.now(),iso=function(m){return new Date(now+m*6e4).toISOString()},hm=function(m){var t=new Date(now+m*6e4);return('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2)},o=[];
+run({sweep:{at:iso(-1),hb:5,osNext:iso(8),stale:false},sections:{}}).then(function(){o.push(c.textContent,a.dataset.at==iso(-1)||a.dataset.at.slice(0,16)==iso(-1).slice(0,16),nx.dataset.due==hm(8),Math.round(nx.dataset.dn));
+ return run({sweep:{at:iso(-120),hb:15,osNext:iso(-110),stale:true},sections:{}})}).then(function(){o.push(c.textContent,/server up, last data \d\d:\d\d/.test(c.title),nx.dataset.due==hm(-110));console.log(o.join('|'));process.exit(0)})
+'@
+$kh = node -e $khJs
+Expect "header and chip: a poll sets updated and next from the newest report's sweep (osNext) even with no swap; a report older than 2 x heartbeat shows stale + why (server up, last data HH:MM), a new one live ($kh)" ("$kh" -eq 'live|true|true|9|stale|true|true')
 Remove-TestKit $k
 Complete-Tests

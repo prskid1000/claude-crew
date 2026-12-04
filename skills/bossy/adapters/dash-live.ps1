@@ -120,20 +120,29 @@ function Save-KitDashRowCache($C, [switch]$Full) {
 # ---- live: the served page's poll and in-place swap
 # live page (owner 2026-12-03; docs/reference/dashboard.md "Live"): one /api/live poll at a time while visible; a section file
 # newer than the page's load swaps in place (its unchanged files: 304); each section's .asof = when the server last gathered it
-# (before the first poll: the sweep); server down: the last data stays, polls back off (x2, max x10) and live returns by itself
+# (before the first poll: the sweep); server down: the last data stays, polls back off (x2, max x10) and live returns by itself.
+# owner 2026-12-04: the header (updated, next) follows /api/live's sweep (the newest report) even when a swap waits; the chip says
+# live only when a poll answered within 3 beats of the page AND the newest report is under 2 x heartbeat old, else stale + why;
+# a poll or swap fetch times out (a hung one left busy=1: no poll ever again, the old chip stayed live)
 function Get-KitLiveJs { @'
-(function(){var d=document,c=d.getElementById('lvs'),a=d.getElementById('age');if(!c||!a)return;var t0=window.KC_T0||Date.now(),rs=Math.max(5,+c.dataset.rs||30)*1e3,c0=c.textContent,tm,busy=0,gone=0,fails=0;
-function kcHm(s){var t=new Date(s);return isNaN(t)?'':'as of '+('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2)}
+(function(){var d=document,c=d.getElementById('lvs'),a=d.getElementById('age');if(!c||!a)return;var t0=window.KC_T0||Date.now(),rs=Math.max(5,+c.dataset.rs||30)*1e3,c0=c.textContent,tm,busy=0,gone=0,fails=0,ok=Date.now(),sw=0,pend=0,at0=a.dataset.at,nx=d.getElementById('nx');
+function kcT(s){var t=new Date(s);return ('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2)}
+function kcHm(s){return isNaN(new Date(s))?'':'as of '+kcT(s)}
+function kcState(n,ok,at,hb,rs){return n-ok>3*rs+1e4?'the dashboard server did not answer since '+kcT(ok):n-new Date(at)>2*hb*6e4?'server up, last data '+kcT(at)+' (older than 2 x '+hb+' min heartbeat)':''}
+function kcChip(){if(fails)return;var w=kcState(Date.now(),ok,sw?sw.at:at0,sw?sw.hb:+a.dataset.next||15,rs);c.textContent=w?'stale':pend?'new data':'live';c.className=w||pend?'chip warn':'chip ok';
+ c.title=w?'stale: '+w:pend?'newer data is ready: auto-refresh is off or a field is being edited; reload to show it':'live: a section refreshes in place when the local server gathers new data for it'}
+function kcHead(s){if(!s||!s.at)return;a.dataset.at=s.at;a.dataset.next=s.hb;if(nx&&s.osNext){nx.dataset.dn=(new Date(s.osNext)-new Date(s.at))/6e4;nx.dataset.due=kcT(s.osNext)}if(window.kcU)kcU()}
 function kcAsOf(ck,at){[].forEach.call(d.querySelectorAll('details.sec>summary>.asof'),function(s){var n=s.parentNode.parentNode.id.slice(4);s.textContent=kcHm(ck&&(ck[n]||n=='internals'&&ck.trends)||at)})}
 function kcNewer(sec,t0){for(var n in sec)if(sec[n]&&sec[n][0]/1e6>t0)return n;return ''}
-kcAsOf(null,a.dataset.at);
+kcAsOf(null,at0);setInterval(kcChip,1e4);
 function kcBusy(){return !window.kcAr||!kcAr()||!!d.querySelector('dialog[open],tr.ed')||!!(d.activeElement&&d.activeElement.matches('input,textarea,select'))}
-function kcDraw(j){c.textContent='live';c.className='chip ok';c.title='live: a section refreshes in place when the local server gathers new data for it';kcAsOf(j.checked,a.dataset.at);
- if(kcNewer(j.sections||{},t0)&&!kcBusy())return kcSwap()}
-function kcSwap(){return fetch('/',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){if(kcBusy())return;
+function kcDraw(j){sw=j.sweep||0;ok=Date.now();kcHead(sw);var nw=kcNewer(j.sections||{},t0);pend=!!nw;if(!nw)kcAsOf(j.checked,at0);kcChip();
+ if(nw&&!kcBusy())return kcSwap()}
+function kcSig(){return window.AbortSignal&&AbortSignal.timeout?AbortSignal.timeout(rs):null}
+function kcSwap(){return fetch('/',{cache:'no-store',signal:kcSig()}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){if(kcBusy())return;
   if(window.kcTipOff)kcTipOff();kcKeep();gone=1;for(var i=setTimeout(function(){},0);i>0;i--){clearTimeout(i);clearInterval(i)}d.open();d.write(h);d.close()})}
 function kcDown(){c.textContent=c0;c.className='chip';c.title='the last data: the dashboard server is down (the kit starts it again)'}
 function kcWait(rs,fails){return rs*Math.min(10,Math.pow(2,fails))}
-function kcPoll(){clearTimeout(tm);if(gone||d.hidden||busy)return;busy=1;fetch('/api/live',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(j){fails=0;return kcDraw(j)}).catch(function(){if(!gone){fails++;kcDown()}}).finally(function(){busy=0;if(!gone&&!d.hidden)tm=setTimeout(kcPoll,kcWait(rs,fails))})}
+function kcPoll(){clearTimeout(tm);if(gone||d.hidden||busy)return;busy=1;fetch('/api/live',{cache:'no-store',signal:kcSig()}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(j){fails=0;return kcDraw(j)}).catch(function(){if(!gone){fails++;kcDown()}}).finally(function(){busy=0;if(!gone&&!d.hidden)tm=setTimeout(kcPoll,kcWait(rs,fails))})}
 d.addEventListener('visibilitychange',function(){if(d.hidden)clearTimeout(tm);else kcPoll()});kcPoll()})();
 '@ }
