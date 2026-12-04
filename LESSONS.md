@@ -20,8 +20,11 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - Splitting work into agents -> group by AREA (screens / packages), not item count; overlaps and contracts in the brief; ~15 parallel devy; each area its own file prefix and number range; overlap checks list every path any commit touched (net diffs hid overlaps; the memory gate fits ~15). (2×)
 
 ## crafty
+- an MR is opened or a branch is behind target -> wt sync before precheck and re-check the head sha after any rebase (precheck BEHIND blocked 4 MRs; rate-strip head changed after its green pipeline)
+- waiting with a sleep-only Monitor -> use a Bash run_in_background loop on the output line count, not file size (Monitor returned at once, 89 guard denies)
+- a long build or test run starts in the foreground with timeout > 120 s -> start it with run_in_background, then wait in <=90 s until-loops on its output (guard fgTimeoutMaxSec refused it 300+ times, each a wasted round trip)
 - [local] a lane status shows a service at main <sha> -> check the artifact build time against the merge; redeploy that service if built earlier (3 signals: the artifact predated the merge, the release rebuilt another service)
-- [code|local] a unit spec mocks the client request shape -> assert the shape against the server's reader (field names, multipart keys) or run one lane call before merge (6 signals: spec passed with files doc<i> while server read doc[i].file; 400 found only in the lane)
+- [code|local] a unit spec mocks the client request shape -> assert the shape against the server's reader (field names, multipart keys) or run one lane call before merge (6 signals: spec passed with files doc<i> while server read doc[i].file; 400 found only in the lane) (2×)
 - workflow prompt says a decision ANSWERED -> run decide check first; wait only if PENDING (5x: 8 min wait on a pending ask)
 - wt commit -ScopeOk after an owner answer saying scope ok -> record scope with decide record -Gate scope -Item <branch>; the check reads a record keyed by branch (NO-WORD 2x) (5×)
 - [ship] A shared task doc (one testing-ai key, many wave agents) -> read it first, keep other areas' sections and Rounds rows, patch with Edit or a file (heredoc python collapsed backslash-n; rows lost). (4x)
@@ -41,8 +44,9 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - [code] Optional context, expiry or revert logic -> never gate the main action on optional context; set the terminal state only when the revert completes; read structured data, not regex; anchor expiry to the source timestamp; clear a stored reason with its state (each broke a flow once). (5×)
 
 ## pokey
+- a results patch JSON is over 1500 chars -> Write it to a file under crafty.py dir and pass the file, never inline -Patch (guard refused inline patches 6 times)
 - Background publish/finalize shows no EXIT line -> Run without a pipe, write to a file, read EXIT=0 from it; check the tracker before re-running (silent 15-30 min, publish state unknown (T6, T12, T22)
-- results patch -Check on observed / what_was_done -> keep observed <= 40 words and what_was_done <= 25 before patching (T11 needed a second patch after prose limit failure) (2×)
+- results patch -Check on observed / what_was_done -> keep observed <= 40 words and what_was_done <= 25 before patching (T11 needed a second patch after prose limit failure) (3×)
 - patching results.json with text holding quotes or apostrophes -> write the patch to a file and pass the file, never JSON argv through Bash (T1, T2, T13 lost apostrophes, reworded text, needed second patches)
 - a hung own script needs killing -> kill only your own PID, never taskkill /IM node.exe (killed 3 node processes incl. other testers scripts)
 - a lib/browser.py script is killed by timeout or Stop-Process -> release its tab lease (browser release) before the next session() (tab stays leased; later session() blocks 300 s with all 8 tabs busy)
@@ -50,7 +54,7 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - a run starts and chrome-devtools MCP may be down (CONNECT_TIMEOUT seen in 5 tests) -> health check the MCP once at run start; use skills/pokey/lib/browser.py when it is down (repeated connect failures in T1-T10 though no step needed it)
 - calling pokey.py in command position (stdin heredoc) -> always run python -X utf8 <kit>/skills/pokey/pokey.py <verb>  (guard blocked it in 4 tests and each retry cost a round)
 - pokey.py prepare writes run.json title -> keep the title one short sentence (<=20 words) before finalize -Check; prose gate reads it, a tester cannot fix it (finalize -Check failed prose for every item in 5 signals)
-- a testy run ends via launch -Done -> finish the Learn phase (record signals) before launch -Done (run stopped before Learn 3x: steps and results lost) (3×)
+- a testy run ends via launch -Done -> finish the Learn phase (record signals) before launch -Done (run stopped before Learn 3x: steps and results lost) (4×)
 - calling a kit script (pokey.py prepare, results patch) from Bash -> python -X utf8 <script> <verb> with the JSON in single quotes (the guard denies a script in command position or a heredoc: 13x on 2026-11-19) (3×)
 - results patch carries a row key firstAttempt -> use only keys in testy.js CHECKS_SCHEMA; fold the content into observed (9 refusals and re-runs of patch in one day)
 - finalize -Check -Results results-retry.json on a scoped retry -> check only rows in the retry file; expect docgaps to flag rows it does not cover and publish with the item results.json check instead (3 signals: false doc-check failures on unpublished rows)
@@ -87,7 +91,7 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - A restored snapshot leaves a lane "offline" in adb -> `phoney.py avd reset -Lanes <name> -Level cold` (a warm reset keeps the offline state).
 
 ## kitty
-- rebasing after the impact run when a concurrent tidy pushed LESSONS.md -> rebase before the last test run, or rerun only what the new files touch (2 signals: pre-push refused, the whole 65-area run repeated)
+- rebasing after the impact run when a concurrent tidy pushed LESSONS.md -> rebase before the last test run, or rerun only what the new files touch (2 signals: pre-push refused, the whole 65-area run repeated) (2×)
 - a kit verb that takes over 2 min is a workflow STEP -> detach it (tidy prep -Detach: each call returns under guard.fgTimeoutMaxSec, rerun on WAIT) (tidy-10 and tidy-11 prep died in a capped call; its background shell ended with the agent)
 - running devtools.py selftest -> run it only inside the test kit (kit-tests), never from a kit worktree (it called the real tracker (401) before it was stopped)
 - kit-tests' default pick fails kitbag slots or pokey-visual ui-checks while the machine is loaded -> rerun only the failing areas alone before calling it a regression (2 false FAILs, both green alone)
