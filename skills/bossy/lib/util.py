@@ -1,7 +1,7 @@
 """bossy shared helpers (bossy.py small functions: NormTask, Get-KitItemTasks) and the _kit names bossy code still reads here
 (clock, params, leases, status with the '_file' alias); new code imports _kit directly.
 Usage: from bossy.lib import util. Exit codes: none (library).
-Sections: L19 core · L29 time · L55 files · L86 params · L111 tasks"""
+Sections: L19 core · L29 time · L56 files · L87 params · L112 tasks"""
 import datetime, json, os, re
 import os.path as osp
 
@@ -44,7 +44,8 @@ def need(target):
     import importlib
     mod, _, name = target.partition(':')
     try:
-        fn = getattr(importlib.import_module(mod), name, None)
+        m = importlib.import_module(mod)
+        fn = getattr(m, name, None) or getattr(m, re.sub(r'^(get|test|invoke)_', '', name), None)   # ported defs drop the ps1 verb
     except ImportError:
         fn = None
     if fn is None:

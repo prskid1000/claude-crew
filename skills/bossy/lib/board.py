@@ -143,7 +143,7 @@ def _join(a, d, stale):
         except Exception as e:
             notes.append(re.sub(r'^kitbag\.py naming check run \S+: ', '', str(e)))
     agent = agent or typ
-    mn = _n(f'{US}:get_model_note')()
+    mn = _n(f'{US}:model_note')()
     notes += [mn] if isinstance(mn, str) and mn else list(mn or [])
     pushed = osp.splitext(_n(f'{REP}:inbox_file')(agent))[0] + '.pushed'
     if osp.exists(pushed):
@@ -202,13 +202,13 @@ def _join(a, d, stale):
     me = dict(agent=agent, type=typ or os.environ.get('CLAUDE_AGENT_TYPE', ''), session=tok, run=run, subject=a['subject'], area=area,
               items=','.join(a['items']), worktrees=config.split_list(a['worktrees']), contracts=a['contracts'], status='working',
               joined=joined, beat=paths.kit_stamp('stored', now), pid=os.getpid(), pidStart=proc.pid_start(os.getpid()), **(proc.holder() or {}))
-    bg = _n(f'{US}:get_budget')(tool=a['tool'], model=a['model'], role=me['type']) or {}
+    bg = _n(f'{US}:budget')(tool=a['tool'], model=a['model'], role=me['type']) or {}
     me.update(tool=bg.get('tool'), model=bg.get('model'), budget=bg.get('budget'), handoff=bg.get('handoff'), capBy=bg.get('capBy'), spend=None)
     mf = osp.join(d, f'{tok}.json')
     with jsonio.locked(mf):
         jsonio.write_state(mf, me)
-    lin, heir = _n(f'{US}:test_run_lineage'), _n(f'{US}:test_area_heir')
-    hos = [h for h in (_n(f'{US}:get_handoffs')(1e6, tok) or [])
+    lin, heir = _n(f'{US}:run_lineage'), _n(f'{US}:area_heir')
+    hos = [h for h in (_n(f'{US}:handoffs')(1e6, tok) or [])
            if (h.get('agent') == agent and str(h.get('run') or '') == run) or (str(h.get('run') or '') != run and lin(h, me)) or heir(h, me)]
     if hos:
         ho = max(hos, key=lambda h: util.parse_at(h.get('beat')) or now)
@@ -287,7 +287,7 @@ def _beat(a, d, stale):
     if tf and not sp and not me.get('transcript'):
         _set(f, transcript=tf)
     if sp:
-        budget = _n(f'{US}:get_budget')
+        budget = _n(f'{US}:budget')
         bg = budget(model=sp['model'], role=me.get('type')) if sp.get('model') and sp['model'] != me.get('model') else \
             {k: me.get(k) for k in ('budget', 'handoff', 'model', 'capBy')}
         _set(f, transcript=tf, spend=sp.get('spend'), model=bg.get('model'), budget=bg.get('budget'), handoff=bg.get('handoff'), capBy=bg.get('capBy'))
@@ -295,7 +295,7 @@ def _beat(a, d, stale):
         if bg.get('handoff') and sp.get('spend', 0) >= bg['handoff']:
             ho = sessions.handoff_line(me, s, f"spend {sp.get('spend')} >= {bg['handoff']}")
         else:   # Claude Code: its hook asked first (one record)
-            util.emit(_n(f'{US}:get_ctx_check_line')(tf, sp.get('spend'), (budget(model=bg.get('model'), role=me.get('type')) or {}).get('design')))
+            util.emit(_n(f'{US}:ctx_check_line')(tf, sp.get('spend'), (budget(model=bg.get('model'), role=me.get('type')) or {}).get('design')))
     if not ho and tf:
         ih = sessions.instr_handoff(me, s, tf, f'{f}.cx')
         if str(ih or '').startswith('HANDOFF'):
@@ -313,7 +313,7 @@ def _beat(a, d, stale):
         print(f'MESSAGE (follow it; a rule holds for the rest of your run): {m}')
     pz = util.active_pause(me.get('run') or '')
     if pz:
-        util.emit(_n(f'{SR}:get_pause_line')(pz.get('reason'), s))
+        util.emit(_n(f'{SR}:pause_line')(pz.get('reason'), s))
     w = warnings(me, active(stale))
     if w:
         print('WARNINGS:')
@@ -383,12 +383,12 @@ def _leave(a, d, stale):
         s = _n(f'{REP}:find_caller_session')()
     f = osp.join(d, f'{s}.json')
     if not s or not osp.exists(f):
-        lm = _n(f'{OUT}:get_leave_miss')(s, agent, run, a['force'], every, stale)
+        lm = _n(f'{OUT}:leave_miss')(s, agent, run, a['force'], every, stale)
         util.emit(lm.get('text'))
         return int(lm.get('code') or 0)
     paused, handoff = a['status'] == 'paused', a['handoff']
     if not a['force'] and not paused:
-        ck = _n(f'{OUT}:get_leave_check')(f)
+        ck = _n(f'{OUT}:leave_check')(f)
         if ck:
             util.emit(ck)
             return 1

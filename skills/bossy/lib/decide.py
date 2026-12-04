@@ -82,7 +82,7 @@ def _ask(d, a):
         return 2
     parts = [p.strip() for o in a['options'] for p in re.split(r',(?=\s*[A-Za-z0-9]+\s*:)', str(o)) if p.strip()]
     opts = decisions.choices(parts, a['recommend'])
-    gap = util.need(f'{OUT}:get_ask_gap')(a['kind'], a['context'], a['question'], opts, a['recommend'], ' '.join(a['options']), a['diagnostic'], d)
+    gap = util.need(f'{OUT}:ask_gap')(a['kind'], a['context'], a['question'], opts, a['recommend'], ' '.join(a['options']), a['diagnostic'], d)
     if gap:
         util.emit(gap)
         return 2
@@ -94,7 +94,7 @@ def _ask(d, a):
          'agent': a['agent'], 'item': a['item'], 'question': q, 'options': opts, 'recommend': a['recommend'], 'blocking': not a['fyi'],
          'contracts': a['contracts'], 'status': 'pending', 'at': paths.kit_stamp(), 'task': task, 'mrs': [util.mr_ref(m) for m in config.split_list(a['mrs'])],
          'commit': a['commit'], 'parentId': a['parent_id'], 'gate': a['gate'] if a['gate'] in GATES else None}
-    sra = _opt(f'{OUT}:get_standing_rule_answer')
+    sra = _opt(f'{OUT}:standing_rule_answer')
     sr = sra(dict(o), a['rule'], a['context']) if sra else None
     if sr:
         o.update(status='answered', answer=sr[0], by=f'standing rule {sr[1]}', source='rule', answeredAt=o['at'])
@@ -172,7 +172,7 @@ def _answer(d, a, crew):
     is_scope = o.get('gate') == 'scope' or bool(re.search(r'\boutside\b[^.?]{0,60}\b(area|paths?|scope)\b|\bscope[- ]?(ok|word|record)\b', f"{o.get('question') or ''} {labels}", re.I))
     m = re.search(r'-Gate scope -Item\s+(\S+)', str(o.get('question') or ''), re.I)
     sc_item = m.group(1).rstrip('.,;)') if m else (str(o.get('item') or '') if is_scope else '')
-    sc_br = list(util.need(f'{OUT}:get_agent_branches')(o.get('agent') or '', o.get('run') or '') or []) if (sc_item or is_scope) else []
+    sc_br = list(util.need(f'{OUT}:agent_branches')(o.get('agent') or '', o.get('run') or '') or []) if (sc_item or is_scope) else []
     if not sc_item and sc_br:
         sc_item = sc_br[0]
     pick = next((x for x in opts if isinstance(x, dict) and re.match(rf"^\s*{re.escape(str(x.get('key') or ''))}(\s*[:.)(—-]|\s*$)", ans, re.I)), None)
@@ -257,7 +257,7 @@ def _check(d, a, crew):
     items, gates = config.split_list([a['item']]), config.split_list([a['gate']])
     want_tasks = [t for t in (util.norm_task(x) for x in items) if t]
     item_refs = [util.mr_ref(x) for x in items if re.search(r'!\d+$', x)]
-    imap = list(util.need(f'{OUT}:get_item_task_map')() or []) if items else []   # a run item <-> its task: one answer counts for both
+    imap = list(util.need(f'{OUT}:item_task_map')() or []) if items else []   # a run item <-> its task: one answer counts for both
     since = util.now().timestamp() - a['max_hours'] * 3600
     why = []
     answered = [o for o in reversed(_all(d)) if o.get('status') == 'answered' and o.get('kind') != 'envfix']
@@ -287,7 +287,7 @@ def _check(d, a, crew):
         return gate_ok and item_ok and mr_ok
 
     for dd in [r for r in answered if ok(r)]:
-        sens = _opt(f'{OUT}:test_rule_sensitive')
+        sens = _opt(f'{OUT}:rule_sensitive')
         rule_word = dd.get('source') == 'rule' and gates and not [g for g in gates if g not in ('proof', 'scope')] and \
             not (sens(str(dd.get('gate') or ''), f"{dd.get('question') or ''} {dd.get('ask') or ''}") if sens else True)
         if re.search(crew, str(dd.get('by') or '')) or (dd.get('source') == 'rule' and not rule_word):

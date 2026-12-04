@@ -1638,7 +1638,7 @@ def add_scope_keys(rec):
     areas = _uniq([x for b in on for x in (_s(b.get('area')), _s(b.get('agent'))) if x])
     if not areas:
         return
-    slots = [s for s in _json_files('wt-slots') if s and not s.get('parked')]
+    slots = [s for s in _json_files('wt-slots') if isinstance(s, dict) and not s.get('parked')]
     foreign = [_s(s.get('path')).replace('\\', '/') for s in slots if s.get('agent') not in areas]
     br = _uniq([x for x in [s.get('branch') for s in slots if s.get('agent') in areas]
                 + [_branch_of(w) for b in on if _s(b.get('status')) != 'left' for w in _list(b.get('worktrees')) if str(w).replace('\\', '/') not in foreign and osp.exists(w)] if x])
@@ -1655,7 +1655,7 @@ def agent_branches(agent, run=''):
     if not agent:
         return []
     ck = util.checkpoint(agent, run) or {}
-    return _uniq([x for x in [s.get('branch') for s in _json_files('wt-slots') if s.get('agent') == agent and not s.get('parked')]
+    return _uniq([x for x in [s.get('branch') for s in _json_files('wt-slots') if isinstance(s, dict) and s.get('agent') == agent and not s.get('parked')]
                   + [_branch_of(w) for w in _list(ck.get('worktrees')) if osp.exists(w)] if x])
 
 
