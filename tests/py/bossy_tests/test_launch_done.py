@@ -23,3 +23,9 @@ def test_relaunch_obs_once_per_run(kit_env, tmp_path, monkeypatch):
     outcomes.complete_launch_done(hit, files)
     assert seen == ['wf_a']
     assert all(json.loads(open(f, encoding='utf-8').read()).get('completed') for f in files)
+
+
+def test_tidy_digest_name_takes_the_folder(tmp_path):   # new_name(kind, topic, dir): a `d=` keyword crashed tidy prep
+    import datetime
+    first = outcomes.digest_file(str(tmp_path), datetime.datetime(2026, 12, 5))
+    assert osp.dirname(first) == str(tmp_path) and first.endswith('.md') and 'digest' in osp.basename(first)
