@@ -2,7 +2,7 @@
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
 Sections: L18 helpers · L51 report · L119 flags · L233 board messages · L356 inbox · L376 supervise out · L425 tool what ·
-  L451 tails · L503 transcripts · L611 doing · L656 sweep · L734 status rows
+  L451 tails · L503 transcripts · L611 doing · L656 sweep · L729 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -654,11 +654,6 @@ def next_phase(script, phase):
 
 
 # ---- sweep: sections by learned cost, starved first, promotion always; slow calls in the background
-def _charge(sw, now):
-    if sw['cur']:
-        sw['ran'][sw['cur']] = float(sw['ran'].get(sw['cur']) or 0) + (now - sw['t']).total_seconds()
-
-
 def _entry_argv(script, a):
     """A kit entry's command line: through this python."""
     from _kit.proc import python_exe

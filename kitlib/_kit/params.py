@@ -2,7 +2,7 @@
 observe, learn. State: param-state (one JSON, the learn pass is its one writer), <cache>/params-hot.json (effective values;
 kitbag.py, kit_config.py, lib/browser.py read it too), log streams params (obs, trig) and params-changes.
 Each def names its old function.
-Sections: L22 values · L106 read · L212 observe · L302 math · L442 learn
+Sections: L24 values · L108 read · L214 observe · L304 math · L444 learn
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime as dt, json, math, os, re, socket
 import os.path as osp
@@ -12,7 +12,9 @@ from .config import setting
 from .jsonio import locked, read_json, read_text, write_atomic
 from .log import read_log, write_log
 
-_REG = (read_json(osp.join(paths.KITLIB, 'bossy', 'params.registry.json'), {}) or {}).get('params') or {}
+_REG_ALL = read_json(osp.join(paths.KITLIB, 'bossy', 'params.registry.json'), {}) or {}
+_REG = _REG_ALL.get('params') or {}
+_RENAMED = _REG_ALL.get('_renamed') or {}   # old key -> new key: learned state moves with the setting
 _MEMO = {}
 _URGENT = ('fail', 'newCtx', 'newRule', 'load', 'wake', 'reboot', 'deploy')
 _G = 1.02 / 0.98   # DDSketch: 2% relative accuracy
@@ -627,6 +629,12 @@ def learn(due=False, deadline=None, max_rows=1500):
         for n in ('byKey', 'pins', 'approved', 'queue'):
             if not isinstance(st.get(n), dict):
                 st[n] = {}
+        for old, new in _RENAMED.items():   # a renamed setting keeps its learned value, pins and queue rows
+            if old in st['byKey'] and new not in st['byKey']:
+                st['byKey'][new] = st['byKey'].pop(old)
+            for n in ('pins', 'approved', 'queue'):
+                for k in [k for k in st[n] if k == old or k.startswith(old + '|')]:
+                    st[n].setdefault(new + k[len(old):], st[n].pop(k))
 
         def enq(k, c, why):
             qk = f'{k}|{c}'

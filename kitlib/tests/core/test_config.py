@@ -72,7 +72,7 @@ def test_split_list():
     assert config.split_list(['a,b c', "'x y',\"z\""]) == ['a', 'b', 'c', 'x y', 'z']
 
 
-def test_uniq():
+def test_uniq_keeps_first_seen():
     """First-seen order; ci folds string case; an unhashable item (a dict) is compared by ==."""
     assert config.uniq(['b', 'a', 'b', 'A']) == ['b', 'a', 'A'] and config.uniq(['b', 'a', 'B', 'A'], ci=True) == ['b', 'a']
     assert config.uniq([{'k': 1}, 'x', {'k': 1}, {'k': 2}]) == [{'k': 1}, 'x', {'k': 2}]
