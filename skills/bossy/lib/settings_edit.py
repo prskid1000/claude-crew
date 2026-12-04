@@ -62,7 +62,7 @@ def edit_parts(setx, e=html.escape, prm=()):
     sx_j = None
     if rows:
         keep = ('k', 'v', 'd', 'ly', 't', 'ct', 'b', 'm', 'mn', 'mx', 'u', 'rule')
-        sel = [{k: r.get(k) for k in keep} for r in rows.values() if not r.get('lk') and not r.get('n')]
+        sel = [{k: r.get(k) for k in keep if k in ('k', 'v', 'd') or r.get(k) is not None} for r in rows.values() if not r.get('lk') and not r.get('n')]   # nulls: the editor reads them loosely
         sx_j = json.dumps({'org': str(setx.get('org') or ''), 'edits': setx.get('edits'), 'rows': sel}, separators=(',', ':'), ensure_ascii=False).replace('<', '\\u003c')
     return {'rows': rows, 'f': facets, 'ly': layer, 'prmK': prm_k, 'chips': chips, 'note': f'<script type=application/json id=setx>{sx_j}</script>' if sx_j else None,
             'json': sx_j, 'keys': f'<script type=application/json id=setxk>{sx_k}</script>' if sx_k else None}

@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers stay with the page generator (Write-
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L21 helpers · L140 gate · L251 waits · L339 cpu · L462 writes (owner 2026-11-18 · L1362 flags · L1416 shells ·
-  L1573 parity + faults · L1651 cards · L3038 page assets
+  L1573 parity + faults · L1651 cards · L3039 page assets
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -2583,7 +2583,8 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
                              lambda hv, wsc=wsc: [heat_shade(_div(hv[0], wsc)), heat_num(hv[0])], 'ws')
         q_cells = heat_cells(r['qh'], h0, f'{nm}, minutes waited per hour, last 24 h',
                              lambda hv: f"{rnd(hv[0])} waits · {n1(_ix(hv, 1))} min · longest {n1(_ix(hv, 2))} min{f' · {_ix(hv, 3)}' if ps(_ix(hv, 3)) else ''}")
-        cv_sp = ''.join(f"<span class='gc{' z' if v[ci] in ('0', '—') else ''}' data-mv=c title='{enc(f'{nm}: {re.sub(r' (%|GB)$', '', cols[ci])} {'CPU' if ci < 3 else 'RAM'} {v[ci]} {'%' if ci < 3 else 'GB'}')}'>{v[ci]}</span>" for ci in range(5))
+        no_tip = lambda x: x in ('—', '')   # a no-data cell: its tip would only repeat the row and column
+        cv_sp = ''.join(f"<span class='gc{' z' if v[ci] in ('0', '—') else ''}' data-mv=c" + ('' if no_tip(v[ci]) else f" title='{enc(f'{nm}: {re.sub(r' (%|GB)$', '', cols[ci])} {'CPU' if ci < 3 else 'RAM'} {v[ci]} {'%' if ci < 3 else 'GB'}')}'") + f">{v[ci]}</span>" for ci in range(5))
 
         def wcls(ci, r=r):
             z = ' z' if r['wvals'][ci] in ('0', '—') else ''
@@ -2592,7 +2593,7 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
             if ci == 0 and r['grp'] != 'machine' and dnum(r['wvals'][0]) >= soft:
                 return z + ' warn'
             return z
-        wv_sp = ''.join(f"<span class='gc{wcls(ci)}' data-mv=w title='{enc(f'{nm}: {mc[1][1][ci]} {r['wvals'][ci]} GB')}'>{r['wvals'][ci]}</span>" for ci in range(5))
+        wv_sp = ''.join(f"<span class='gc{wcls(ci)}' data-mv=w" + ('' if no_tip(r['wvals'][ci]) else f" title='{enc(f'{nm}: {mc[1][1][ci]} {r['wvals'][ci]} GB')}'") + f">{r['wvals'][ci]}</span>" for ci in range(5))
         qv_sp = ''.join(f"<span class='gc{' z' if r['qvals'][ci] in ('0', '—', '') else ''}' data-mv=q>{r['qvals'][ci]}</span>" for ci in range(5))
         cls = f"gk{' gl0' if first else ''}{f' {r['tone']}' if r['tone'] else ''}{' orphan' if r['orphan'] else ''}{f' {r['dk']}' if r['dk'] else ''}"
         html = (f"<div{' data-mv=w' if is_disk else ''} class='{cls}'><span class=gn title='{enc(ttl)}'>{enc(nm)}{f'<small>{enc(r['sub'])}</small>' if r['sub'] else ''}"
