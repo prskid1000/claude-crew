@@ -28,7 +28,7 @@ a non-kit dir).
 
 Sections: L44 coverage · L62 paths · L71 state · L119 the one name normaliser (owner 2026-11-25) · L298 kitlog · L427 load ·
   L1005 lint · L1425 lint command · L1712 audit · L1841 registry · L1902 runOn · L1961 tools · L2049 parity · L2745 arch lint ·
-  L2981 prose · L3088 code · L3280 sections · L3404 budget · L3425 migrate · L3673 plugins · L3845 state lint · L4033 main
+  L2981 prose · L3088 code · L3280 sections · L3404 budget · L3425 migrate · L3673 plugins · L3848 state lint · L4036 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -3772,6 +3772,9 @@ def resolve_config(layers):
             node[last] = val
     return eff
 
+MAP_MERGED = ('budget.prices',)   # maps whose reader merges the kit's map under the layers (_kit.config.setting with a dict default)
+
+
 def settings_explain(key, kit=None):
     """kitbag.py settings explain <key>: each layer's value and the winner (kit default = kit.example.json, else its registry)."""
     kit = kit or KIT_DIR
@@ -3790,7 +3793,7 @@ def settings_explain(key, kit=None):
         if lw != 'default':
             rows, won, kd = rows + [(lw, lv)], lw, lv
     val = kd if won in ('kit', 'learned', 'pinned') else cfg_at(resolve_config(layers), key)
-    if isinstance(kd, dict) and isinstance(val, dict) and won not in ('kit', 'learned', 'pinned'):   # a map merges per key over the kit's (_kit.config.setting)
+    if key in MAP_MERGED and isinstance(kd, dict) and isinstance(val, dict) and won not in ('kit', 'learned', 'pinned'):   # its reader passes the kit map as default
         val, won = merge_config(kd, val), f'{won} (merged over kit)'
     return {'key': key, 'layers': [{'layer': n, 'value': v} for n, v in rows], 'winner': won, 'locked': lock,
             'value': val,

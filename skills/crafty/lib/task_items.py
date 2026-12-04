@@ -306,7 +306,7 @@ def new_id(kind, dir='', number=False):
             raise RuntimeError(f"kitbag.py naming next id {kind} gave '{nid}'")
         if not dir or not any(osp.exists(osp.join(dir, c)) for c in (nid, nid + '.json', nid + '.md')):
             return nid[len(kind) + 1:] if number else nid
-    raise RuntimeError(f'New-KitId {kind}: 100 ids taken in {dir}')   # NAME-NUMBER: the maker itself
+    raise RuntimeError(f'new_id {kind}: 100 ids taken in {dir}')   # NAME-NUMBER: the maker itself
 
 
 def resolve_id_alias(id, dir):

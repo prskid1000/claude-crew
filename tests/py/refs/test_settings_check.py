@@ -201,6 +201,15 @@ def test_code_reads_envy_opt_prefix(tmp_path):
     assert got == {'localEnv.ports.base': 'skills/envy/lib/a.py:1', 'localEnv.lanes.max': 'skills/envy/lib/a.py:2'}, got
 
 
+def test_explain_map_merges_over_kit(kit_env):
+    """explain shows a merged map for a key its reader merges (budget.prices), the layer's own value for any other."""
+    set_json(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), {'budget': {'prices': {'fable-5-2': [8, 40, 0.2, 10]}}})
+    sys.path.insert(0, osp.join(SRC, 'skills', 'bossy'))
+    import kitbag
+    r = kitbag.settings_explain('budget.prices', kit_env)
+    assert r['winner'] == 'machine (merged over kit)' and 'opus-5-5' in r['value'] and r['value']['fable-5-2'] == [8, 40, 0.2, 10], r
+
+
 def test_default_drift_and_unit_spellings(tmp_path):
     """SET-DEFAULT: a code fallback off the registry default (0 and `default-ok:` exempt); SET-UNIT: a time key spelt Min / Seconds over the baseline."""
     files = {'skills/x/a.py': "a = param('k.waitSec', 9)\nb = float(fparam('k.waitSec') or 5)\nc = param('k.waitSec') or 0\nd = param('k.waitSec', 9)   # default-ok: test\ne = param('k.other', 3)\n"}
