@@ -27,3 +27,8 @@ def test_command_signer_with_a_pipe_runs_through_the_shell():
 def test_command_signer_missing_program_gives_no_headers():
     h = auth_headers('command', {'cmd': 'no-such-signer-xyz {url}'}, ('u', 'p'), '', 'GET', 'http://h', '', lambda s: s)
     assert h == {}
+
+
+def test_http_module_not_shadowed_by_the_sender():
+    from pokey.lib import api   # login() builds http.cookiejar.CookieJar: a function named http broke it (retro tidy-17)
+    assert api.http.cookiejar.CookieJar and api.send_http('GET', 'http://127.0.0.1:9/', {}, None, '', 2)[0] == 0
