@@ -611,7 +611,7 @@ def warn_hook(k):
     for base in {k.dir, main_clone(k.dir)}:
         for d in sorted(os.listdir(osp.join(base, 'skills'))) if osp.isdir(osp.join(base, 'skills')) else []:
             sd = osp.join(base, 'skills', d)
-            out += [('NAME-BACKUP', f'skills/{d}/{n}', 'one backup form, <file>.bak + <file>.bak.prev (Get-KitBakName); or move it to .state/backups/')
+            out += [('NAME-BACKUP', f'skills/{d}/{n}', 'one backup form, <file>.bak + <file>.bak.prev (jsonio.bak_name); or move it to .state/backups/')
                     for n in sorted(os.listdir(sd)) if BAK_RX.search(n) and not re.search(r'\.bak(?:\.prev|-\d{4,}|-\d{8}-\d{6})?$', n) and osp.isfile(osp.join(sd, n))]
     return out
 

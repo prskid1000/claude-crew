@@ -214,7 +214,7 @@ def shown(b, data, detail, skip=(), add=()):
     return True, ''
 
 
-# ---- render: one walk, two outputs (markdown: tracker, MR, chat, files, gdoc via devtools.py publish; html: dashboard)
+# ---- render: one walk, two outputs (markdown: tracker, MR, chat, files, gdoc via devtools.py doc; html: dashboard)
 def _esc(s):
     """HTML text: escaped, then the inline markdown templates use (**b**, `code`, [label](url))."""
     t = str(s).replace('&', '&amp;').replace('<', '&lt;').replace('>', '&gt;')

@@ -46,7 +46,7 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - patching results.json with text holding quotes or apostrophes -> write the patch to a file and pass the file, never JSON argv through Bash (T1, T2, T13 lost apostrophes, reworded text, needed second patches)
 - a hung own script needs killing -> kill only your own PID, never taskkill /IM node.exe (killed 3 node processes incl. other testers scripts)
 - a lib/browser.py script is killed by timeout or Stop-Process -> release its tab lease (browser release) before the next session() (tab stays leased; later session() blocks 300 s with all 8 tabs busy)
-- run dir is under <kit>/.claude/.runtime and lib/browser.py shot()/saveNet refuse it -> set CLAUDE_RUNTIME to that dir before running lib/browser.py; use crafty.py dir for run files (seen 3x: shot refused, Write guard-denied)
+- run dir is under <kit>/.claude/.runtime and lib/browser.py shot()/save_net refuse it -> set CLAUDE_RUNTIME to that dir before running lib/browser.py; use crafty.py dir for run files (seen 3x: shot refused, Write guard-denied)
 - a run starts and chrome-devtools MCP may be down (CONNECT_TIMEOUT seen in 5 tests) -> health check the MCP once at run start; use skills/pokey/lib/browser.py when it is down (repeated connect failures in T1-T10 though no step needed it)
 - calling pokey.py in command position (stdin heredoc) -> always run python -X utf8 <kit>/skills/pokey/pokey.py <verb>  (guard blocked it in 4 tests and each retry cost a round)
 - pokey.py prepare writes run.json title -> keep the title one short sentence (<=20 words) before finalize -Check; prose gate reads it, a tester cannot fix it (finalize -Check failed prose for every item in 5 signals)
@@ -75,7 +75,7 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - Parallel items toggle a shared env setting -> serialise them; keep one feature-OFF account, made before the run (toggles caused 403s elsewhere). (3×)
 - Capture (timing) checks -> time per screen and page type, wait for pageSize rows before timing, re-run once at low load before FAIL; a capture blocking past its cap is FAIL with the profile saved (load spikes gave false FAILs). (9×)
 - An item is skipped -> write its reason into run.json (skips without a reason were lost). (2×)
-- Library overlays (dropdowns, date pickers, virtual lists) -> hover dropdowns need `hoverSel`, date pickers a cell click, virtual lists the overlay scrolled; paginate and wait for the first row's id to change (overlays render outside the component). (2×)
+- Library overlays (dropdowns, date pickers, virtual lists) -> hover dropdowns need `hover_sel`, date pickers a cell click, virtual lists the overlay scrolled; paginate and wait for the first row's id to change (overlays render outside the component). (2×)
 
 ## envy
 - a helper pipes crafty wt new output to Write-Host -> check the exit code or output of wt new and fail loudly (a refused wt new (missing dep source) went unnoticed)

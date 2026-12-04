@@ -38,14 +38,14 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
 3. **Test each check:** API
    `pokey.py api -Target <t> -As <user> -Method <M> -Path '/...' [-Body '<json>'] [-Save <name> -OutDir <abs dir>]` (exit 1
    on HTTP 0 / >= 400, body still printed);
-   web `lib/browser.py` (`session({ path })`: its screen first; `waitFor(page, text | { selector, gone, url })`, never a fixed
-   sleep; `mark`, `shot`, `sheet` (many shots, one Read); `saveNet`, `hoverSel`; independent checks: parallel node runs): UI
+   web `lib/browser.py` (`session(path=...)`: its screen first; `ui_checks.wait_for(page, text | {selector, gone, url})`, never a
+   fixed sleep; `mark`, `shot`, `sheet` (many shots, one Read); `save_net`, `hover_sel`; independent checks: parallel runs): UI
    checks at each variant the change needs, all at once in one browser
    (`python -X utf8 lib/matrix.py --task <id> --case <id> --script <case.py> --out <dir> --agent <you>`:
    a context per variant, per-variant results + the `Matrix:` line; a narrow variant opens
-   its collapsed nav first: `ui.openNav(page)`; `devtools.py matrix-scope <task> --dir <wt>` first) +
-   `layoutIssues()`; stated qualities measured (`contrast()`, timings);
-   app `pokey.py ui dump|tap|tapid|type|swipe|shot|shotmark|wait|log` (`$env:ANDROID_SERIAL` set);
+   its collapsed nav first: `ui_checks.open_nav(page)`; `devtools.py matrix-scope <task> --dir <wt>` first) +
+   `layout_issues(page)`; stated qualities measured (`contrast()`, timings);
+   app `pokey.py ui dump|tap|tapid|type|swipe|shot|shotmark|wait|log` (`ANDROID_SERIAL=<serial>` on the command);
    e2e: `check -Step e2e`. A human doc row: from the UI only, as its steps say (`api` for setup data only).
    Check id = guide row id; variants (V1, V2): `case: <row id>`; rows covered earlier need no NOT_TESTED filler.
 4. **Evidence** (below): name each file when you save it; mark every FAIL screenshot (`ui shotmark`, `mark()`,
@@ -88,7 +88,7 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
    (`-Check` and publish: `run_in_background`, then Read its output file for the last line `EXIT=<n>`; a 600 s
    foreground wait is denied; it fits an over-cap `observed` / `what_was_done`: first words kept, the full text an
    evidence file the row cites);
-   kill your background shells, `board leave`, release seat / phone, close your tab (`s.done()`, never `killSession`);
+   kill your background shells, `board leave`, release seat / phone, close your tab (`s.done()`, never `kill_session`);
    return the results.
 
 **Result rule** (finalize applies it per task; the same for agents and people):
@@ -111,7 +111,7 @@ lanes: your serial, no `adb kill-server`.
   `<CODE>-<nn>-<what>`, 00 = before the checks, 90+ = cleanup), e.g. `F2-T4_01_before-edit.jpeg`. List only files that exist
   and are not 0 bytes; open each image with Read first.
 - Minimum: a result shot (state change: before + after) per human doc check (`finalize -Check`; "No UI trigger": or a
-  `.log`); JSON only from the UI action (`saveNet`, app log); FAIL: + the failing call JSON or log; verify: own `_verify` files.
+  `.log`); JSON only from the UI action (`save_net`, app log); FAIL: + the failing call JSON or log; verify: own `_verify` files.
 - Redaction: helpers write `[redacted]` for auth headers, cookies, tokens, passwords, secrets, keys; prefer QA-created records,
   mask real customer data.
 

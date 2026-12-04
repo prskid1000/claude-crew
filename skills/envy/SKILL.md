@@ -84,7 +84,7 @@ python -X utf8 $L release -Env <env> -Agent <id>                                
 1. Reproduce BEFORE fixing: lease the services, load the data the bug needs (baseline fixtures), run the reported steps with
    `pokey.py api` / headless browser / a phone lane with the local-env APK.
 2. Read the evidence: `envy.py logs -Env <env> -Service <svc>` (+ `events`), DB state through the org's read-only DB tool's
-   local target (org rules), the network calls (`lib/browser.py` `s.net.failed`, `saveNet`).
+   local target (org rules), the network calls (`lib/browser.py` `s.net['failed']`, `save_net`).
 3. Attach a debugger when the service has a `debugPort` (`envy.py envs` prints it): JVM jdwp, node --inspect, debugpy, ...
 4. Record the reproduction (steps, request/response, log lines, screenshots) in the testing-goals doc under "Reproduction".
 5. Fix, then re-run the SAME reproduction as the first local check; then all goals.

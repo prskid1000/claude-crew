@@ -318,7 +318,8 @@ def test_check_exclusive_tests(mkit, tmp_path):
     (lr / 'api' / 'ADb.java').write_text('BaseDb\n')
     (lr / 'api' / 'C.java').write_text('C\n')
     save_git_repo(lr, 'i')
-    local_cfg(mkit, {'repos': [{'name': 'lr', 'checkout': str(lr), 'exclusiveTests': [{'dir': 'api', 'match': 'BaseDb', 'lock': 'db'}]}]})
+    local_cfg(mkit, {'repos': [{'name': 'lr', 'checkout': str(lr), 'exclusiveTests': [{'dir': 'api', 'match': 'BaseDb', 'lock': 'db'}]}],
+                     'gate': {'keepFreeGB': 0}})   # the lock is under test, not the RAM floor: a busy machine must not queue it past the timeout
     from conftest import clean_env
     env = clean_env(osp.join(osp.dirname(mkit), 'home'), {'LOCK_LOG': str(log_), 'KIT_PARAM_GATE_WAITMINUTES': '5'})
     cp = lambda t: subprocess.Popen([sys.executable, '-X', 'utf8', osp.join(mkit, 'skills', 'crafty', 'crafty.py'), 'check', '-Dir', str(lr / 'api'),

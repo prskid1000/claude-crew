@@ -784,7 +784,7 @@ def supervise_flags_prior(auto_fix=False):
 
 def prior_foreign(entry, briefs):
     """Get-KitPriorForeign: hits not its own (tagged), named in a live launch with it or as a sibling subtask."""
-    tag = str(config.conf().TrackerTag if hasattr(config.conf(), 'TrackerTag') else config.setting('tracker.tag', '') or '')
+    tag = str(config.conf().tracker_tag or '')   # tracker.branchTag (was a TrackerTag attr no conf has: always '')
     has = lambda t, i: bool(re.search(rf'(?i)(?<![A-Za-z0-9]){re.escape(str(i))}(?![A-Za-z0-9])', str(t or '')))
     parent_of = lambda i: str(((jsonio.read_state(paths.task_file(str(i))) or {}).get('spec') or {}).get('parent') or '')
     p0 = parent_of(entry.get('task')) if entry.get('task') else ''

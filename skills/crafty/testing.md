@@ -51,8 +51,8 @@ entry, `--replace` starts over); a task open when `qa.preflight` is first set de
 ## Proof (`devtools.py proof <task>`; finish and a non-Draft `mr` refuse a gap)
 Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `job` (no UI trigger) · `ai` (model output).
 - **ui:** a PASS case with a screenshot, video or trace of the human doc's exact steps at the testers' screen (`lib/browser.py
-  testerScreen()`, `qa.testerViewport`; `mobile: true`: the mobile one, a phone lane `viewport=device:<lane>`), the app's global
-  widgets on (chat, banners, help) and `hitTest()` on each control touched: `cases result <task> <id> PASS <shot>=<link>
+  tester_screen()`, `qa.testerViewport`; `mobile: true`: the mobile one, a phone lane `viewport=device:<lane>`), the app's global
+  widgets on (chat, banners, help) and `ui_checks.hit_test()` on each control touched: `cases result <task> <id> PASS <shot>=<link>
   viewport=1366x768 hit=PASS`; a task with MRs in 2+ repos: one lane runs every branch through it, `repos=<a>,<b>` (owner
   2026-11-26). API JSON, a stub or NOT_TESTED_LOCAL proves no ui goal; not runnable locally: `preverify` = the
   staging run's evidence link, or `waiver` = the owner's decision id.
