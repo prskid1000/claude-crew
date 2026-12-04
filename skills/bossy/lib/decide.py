@@ -1,7 +1,7 @@
 """decide (port of bossy.py Invoke-Decide): decision pauses; only the asking item waits. Actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision · 2 usage.
-Sections: L18 helpers · L79 ask · L125 list · L148 answer · L207 wait · L226 record · L251 check · L345 verb"""
+Sections: L18 helpers · L86 ask · L132 list · L155 answer · L214 wait · L233 record · L258 check · L352 verb"""
 import os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -69,6 +69,13 @@ def _text(x):
     return '\n'.join(x) if isinstance(x, (list, tuple)) else str(x or '')
 
 
+def option_parts(options):
+    """-Options values -> one per option: several values stay whole (a label keeps its commas); one value ("A: ..","B: .." from a
+    shell) splits only before '<key>:'."""
+    vals = [str(o) for o in options or [] if str(o).strip()]
+    return [p.strip() for o in vals for p in (re.split(r',(?=\s*[A-Za-z0-9]+\s*:)', o) if len(vals) == 1 else [o]) if p.strip()]
+
+
 def _track_decision(task, did):
     def ch(t):
         if t['tasks'].get(task):
@@ -79,9 +86,9 @@ def _track_decision(task, did):
 # ---- ask: a pending decision (or ENV-FIX); a standing rule may answer it at once
 def _ask(d, a):
     if not (a['agent'] and a['question']):
-        print('usage: decide ask -Run <run> -Agent <id> -Item <item> -Context "today: <what happens now>" -Question "<q>" -Options "A: <label> — <its effect>","B: .." -Recommend A [-Fyi] [-Contracts <file>]')
+        print('usage: decide ask -Run <run> -Agent <id> -Item <item> -Context "today: <what happens now>" -Question "<q>" -Options "A: <label> — <its effect>" "B: .." -Recommend A [-Fyi] [-Contracts <file>]')
         return 2
-    parts = [p.strip() for o in a['options'] for p in re.split(r',(?=\s*[A-Za-z0-9]+\s*:)', str(o)) if p.strip()]
+    parts = option_parts(a['options'])
     opts = decisions.choices(parts, a['recommend'])
     gap = util.need(f'{OUT}:ask_gap')(a['kind'], a['context'], a['question'], opts, a['recommend'], ' '.join(a['options']), a['diagnostic'], d)
     if gap:
@@ -344,6 +351,7 @@ def _check(d, a, crew):
 
 # ---- verb: bossy.py decide <action>
 @cli.aliases(mrs=['mr'])
+@cli.whole('options')
 def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', 'check', 'publish', 'rules'] = 'list', *, run='', agent='', item='',
            question='', options: list = None, recommend='', contracts='', id_='', answer='', by='owner', max_minutes: int = 4, pending=False,
            json_=False, fyi=False, ask=False, max_: int = 4, kind: Literal['decision', 'envfix'] = 'decision', task='', mrs: list = None, commit='',

@@ -2,11 +2,11 @@
 
 A verb is a function; its parameters are the flags: `def board(sub: Literal['join', 'show'] = '', *, agent='', run='', claims: bool = False,
 mrs: list = None)` takes `board join -Agent a -Run r -Claims -Mrs a,b`. Matching: case-insensitive, `_` ignored (auto_fix = -AutoFix),
-aliases (@aliases), a unique prefix; `-X:v` inline; bool = switch (`-X:$false`, `-X false`); list = every value up to the next flag;
+aliases (@aliases), a unique prefix; `-X:v` inline; bool = switch (`-X:$false`, `-X false`); list = every value up to the next flag, split on ',' (@whole: kept whole);
 a scalar given several words joins them with ' '; `-Run '-hm-1121'` (inner dash or digit, no such flag) is a value; `--` ends flags.
 Exit codes: 0 ok · 1 crash ('<verb> FAILED: ...') · 2 usage (unknown / ambiguous / missing flag, bad set value, stop()) · a verb's int.
 Each call logs calls start / end {pid, args | rc, ms, error} (quiet verbs: none).
-Sections: L18 verbs · L49 parse · L187 run · L253 dispatch"""
+Sections: L18 verbs · L57 parse · L196 run · L262 dispatch"""
 import contextlib, importlib, inspect, os, re, sys, time, types, typing
 
 from . import log
@@ -36,6 +36,14 @@ def aliases(**names):
     """@aliases(run_id=['Id']): extra flag names per parameter."""
     def wrap(fn):
         fn.__kit_aliases__ = {k: [a.lower() for a in v] for k, v in names.items()}
+        return fn
+    return wrap
+
+
+def whole(*names):
+    """@whole('options'): these list flags keep each value whole (a label may hold a comma); others split on ','."""
+    def wrap(fn):
+        fn.__kit_whole__ = set(names)
         return fn
     return wrap
 
@@ -164,7 +172,8 @@ def parse(fn, tokens, verb):
             vals.append(tokens[i])
             i += 1
         if kind == 'list':   # -Mrs a,b and -Mrs a b alike
-            named[p.name] = [x.strip() for v in vals for x in (str(v).split(',') if isinstance(v, str) else [v]) if not isinstance(x, str) or x.strip()]
+            cut = p.name not in getattr(fn, '__kit_whole__', ())
+            named[p.name] = [x.strip() for v in vals for x in (str(v).split(',') if isinstance(v, str) and cut else [v]) if not isinstance(x, str) or x.strip()]
         else:
             named[p.name] = _convert(p, ' '.join(map(str, vals)) if vals else '', verb)
     slots = [p for p in own.values() if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD) and p.name not in named]
