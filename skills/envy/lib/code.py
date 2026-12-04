@@ -555,6 +555,10 @@ def build_repo(e, rn):
                 if m:
                     KILLED = (m.group(1) or '') + (m.group(2) or '')
                 print(f'  {ln}')
+            elif ln.startswith('gate FAILED'):   # the gate crashed before the build ran: its line is the failure tail
+                print(f'  {ln}')
+                with open(lg, 'a', encoding='utf-8') as fh:
+                    fh.write(ln + '\n')
         while run:   # javaIncremental: a failed incremental run -> a full one; a verify run -> a full one to compare
             print(f'[{e}] building {n}: {run}')
             try:

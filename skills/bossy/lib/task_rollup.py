@@ -269,7 +269,7 @@ def delivery_data(rows, note, own=False):
         for r in gr:
             mr = '<br>'.join((f"[!{x['iid']}]({x['url']})" if x.get('url') else f"!{x['iid']}") + (f" {x['repo']}" if x['repo'] != name else '') + f" {x['state']}"
                              + (' · ' + ', '.join(x['envs']) if x.get('envs') else '') for x in r['mrs'])
-            fx = [i for i in r['items'] if i['fix']]
+            fx = [i for i in r['items'] if i.get('fix')]   # the task-level 'held' row (set_item_holds) has no fix key
             sv = sev_counts(fx)
             rs.append({'name': f"[{tracker.one_line((r['area'] + ' · ' if r['area'] else '') + str(r['name']))}]({r['url']})", 'status': tracker.one_line(r['status']),
                        'mrs': mr or '—', 'items': f"{sum(1 for i in fx if i['done'])}/{len(fx)}" if fx else '—', 'sev': sv or '—',
