@@ -12,6 +12,16 @@ KEEP_ENV = ('SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'PATH', 'PATHEXT', 'COMSPEC',
             'PROGRAMDATA', 'PSMODULEPATH', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS', 'LANG', 'PYTHONPATH')
 
 
+def pytest_configure(config):
+    """No test writes into the caller's runtime: CLAUDE_RUNTIME = a session temp folder (fixtures leaked [null] status caches into the live one)."""
+    import tempfile
+    config._kit_runtime = os.environ['CLAUDE_RUNTIME'] = tempfile.mkdtemp(prefix='kit-tests-rt-')
+
+
+def pytest_unconfigure(config):
+    shutil.rmtree(getattr(config, '_kit_runtime', ''), ignore_errors=True)
+
+
 def pytest_collection_modifyitems(items):
     for it in items:
         area = osp.basename(osp.dirname(str(it.fspath))).removesuffix('_tests')   # tests/py/<area>_tests: never a skill's package name

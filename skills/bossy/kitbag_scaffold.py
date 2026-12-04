@@ -9,7 +9,7 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L21 helpers · L77 new · L251 shared · L272 rename · L393 remove · L453 bundle · L500 refs · L669 port lint (audit S6)
+Sections: L21 helpers · L77 new · L251 shared · L272 rename · L393 remove · L453 bundle · L500 refs · L692 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
@@ -543,8 +543,15 @@ def _ref_test_target(kit, name, to, have=None):
 
 def ref_rewrite(kit, m, rel, text, rules=None, have=None):
     """(new text, missing targets) of one file: launchers, then paths, flags, tests (docs/reference/py-port-map.json).
-    have: the file set targets are checked against (--ref trees), else this kit's files."""
-    lau, paths, flg, tst, _, _ = rules or _ref_rules(kit, m)
+    have: the file set targets are checked against (--ref trees), else this kit's files. A line with ref-ok: stays as it is."""
+    rules = rules or _ref_rules(kit, m)
+    if 'ref-ok:' in text:
+        parts, missing = re.split(r'([^\n]*ref-ok:[^\n]*)', text), set()
+        for i in range(0, len(parts), 2):   # odd parts are the kept lines
+            parts[i], miss = ref_rewrite(kit, m, rel, parts[i], rules, have)
+            missing |= miss
+        return ''.join(parts), missing
+    lau, paths, flg, tst, _, _ = rules
     missing = set()
     for rx, to, only in lau:
         if not only or any(fnmatch.fnmatch(rel, g) for g in only):
@@ -574,9 +581,22 @@ def ref_rewrite(kit, m, rel, text, rules=None, have=None):
     return text, missing
 
 
-def ref_files(root, m):
-    """Tracked text files of root the map rewrites (not the sources the switch deletes, not the map)."""
-    return [f for f in tracked(root) if (f.lower().endswith(TEXT_EXT) or f.startswith('.githooks/') or f in ('.gitignore', '.gitattributes') or f.endswith('.svg'))
+def ref_files(root, m, local=False):
+    """Tracked text files of root the map rewrites (not the sources the switch deletes, not the map);
+    local: also the git-ignored ones (*.local.*, localOnly paths) and a nested repo's files (the org layer org/)."""
+    fs = list(tracked(root))
+    if local:
+        ign = _git(root, 'ls-files', '-o', '-i', '--exclude-standard', '--directory').out.splitlines()
+        for f in ign:
+            if f.startswith(('.runtime/', '.state/', '.git/')) or 'node_modules' in f:   # runtime output and history: never rewritten
+                continue
+            if f.endswith('/') and osp.exists(osp.join(root, f, '.git')):
+                fs += [f + x for x in tracked(osp.join(root, f))]
+            elif f.endswith('/'):   # an ignored folder (skills/databases): its own files
+                fs += [f + x for x in sorted(os.listdir(osp.join(root, f))) if osp.isfile(osp.join(root, f, x))]
+            else:
+                fs.append(f)
+    return [f for f in dict.fromkeys(fs) if (f.lower().endswith(TEXT_EXT) or f.startswith('.githooks/') or f in ('.gitignore', '.gitattributes') or f.endswith('.svg'))
             and not any(fnmatch.fnmatch(osp.basename(f), g) or fnmatch.fnmatch(f, g) for g in m.get('skip', []))]
 
 
@@ -588,9 +608,10 @@ def ref_legacy(rel, text, rules):
 
 
 def cmd_refs(a):
-    """refs --dry-run [--ref <rev,...>] | --apply [--root <repo>] [--path <file,...>] [--map <json>] [--json]: rewrite the old launchers
+    """refs --dry-run [--ref <rev,...>] | --apply [--local] [--root <repo>] [--path <file,...>] [--map <json>] [--json]: rewrite the old launchers
     and script paths per the map; prints per file kind the changed lines and files, then UNMAPPED <file>:<line> (what is left) and
-    MISSING <target> (checked in this kit, or in the union of the --ref trees).
+    MISSING <target> (checked in this kit, or in the union of the --ref trees). --dry-run also reads the git-ignored files (*.local.*,
+    localOnly paths, the org layer's repo); --apply rewrites them only with --local (never pushed: the org layer commits its own).
     --apply refuses (exit 1) while a mapped target is missing from this kit. Exit codes: 0 nothing unmapped · 1 unmapped or missing · 2 usage."""
     flags, _ = parse_opts(a, ('--root', '--path', '--map', '--ref'))
     if ('--apply' in flags) == ('--dry-run' in flags) or ('--apply' in flags and '--ref' in flags):
@@ -604,10 +625,11 @@ def cmd_refs(a):
     m = json.loads(read(mp))
     rules = _ref_rules(kit, m)
     root = flags.get('--root') or kit
-    files = [osp.abspath(p) for p in flags['--path'].split(',')] if flags.get('--path') else ref_files(root, m)
+    files = [osp.abspath(p) for p in flags['--path'].split(',')] if flags.get('--path') else ref_files(root, m, '--apply' not in flags or '--local' in flags)
     kinds, unmapped, missing, edits = defaultdict(lambda: [0, 0, 0]), [], set(), []
     hints = {osp.basename(s): h for s, h in (m.get('hints') or {}).items()}
     have = {f for r in flags['--ref'].split(',') for f in _git(kit, 'ls-tree', '-r', '--name-only', r).out.splitlines()} if flags.get('--ref') else None
+    pub = set(tracked(root))   # a git-ignored file's lines are never printed (a *.local.* value may be a secret)
     for f in files:
         p = f if osp.isabs(f) else osp.join(root, f)
         rel = osp.relpath(p, root).replace('\\', '/')
@@ -623,10 +645,11 @@ def cmd_refs(a):
             ch = [(i1 + 1, '\n'.join(ol[i1:i2]), '\n'.join(nl[j1:j2])) for _, i1, i2, j1, j2 in ops]
             k[0] += sum(max(i2 - i1, j2 - j1) for _, i1, i2, j1, j2 in ops)
             k[1] += 1
-            edits.append({'file': rel, 'lines': [{'line': i, 'old': o, 'new': n} for i, o, n in ch]})
+            edits.append({'file': rel, 'lines': [{'line': i, 'old': o if rel in pub else '', 'new': n if rel in pub else ''} for i, o, n in ch]})
         left = ref_legacy(rel, new.replace('\r', ''), rules)
         k[2] += len(left)
-        unmapped += [{'file': rel, 'line': n, 'text': ln.strip()[:200], 'kind': _ref_kind(rel), 'hint': next((h for b, h in hints.items() if b in ln), '')} for n, ln in left]
+        unmapped += [{'file': rel, 'line': n, 'text': ln.strip()[:200] if rel in pub else '(git-ignored: open the file)', 'kind': _ref_kind(rel),
+                      'hint': next((h for b, h in hints.items() if b in ln), '')} for n, ln in left]
     blocked = '--apply' in flags and missing
     if '--apply' in flags and not blocked:
         for e in edits:
@@ -717,8 +740,11 @@ def port_lint(kit, files=None):
 
 
 PORT_LIT = re.compile(r'''['"]((?:_kit|bossy|crafty|pokey|phoney|envy|reversy)(?:\.\w+)+):([a-z_]\w*)['"]''')
-PORT_CONST = re.compile(r'''^([A-Z_][A-Z_0-9]*)\s*=\s*['"]((?:_kit|bossy|crafty|pokey|phoney|envy|reversy)(?:\.\w+)+)['"]''', re.M)
-PORT_FSTR = re.compile(r'''f['"]\{([A-Z_][A-Z_0-9]*)\}:([a-z_]\w*)['"]''')
+PORT_MOD = r'''((?:_kit|bossy|crafty|pokey|phoney|envy|reversy)(?:\.\w+)+)'''
+PORT_CONST = re.compile(rf'''^\s*([A-Za-z_]\w*)\s*=\s*['"]{PORT_MOD}['"]\s*$''', re.M)   # module-level or local
+PORT_FSTR = re.compile(r'''f['"]\{([A-Za-z_]\w*)\}:([a-z_]\w*)['"]''')
+PORT_LOOP = re.compile(rf'''f['"]{PORT_MOD}:\{{(\w+)\}}['"]\)?\s*\)?\s*for\s+(\w+)\s+in\s+\(([^)]*)\)''')   # f'm:{x}' for x in ('a', 'b')
+PORT_WRAP = re.compile(rf'''^def\s+(\w+)\((\w+)\):(?:\n[^\n]*){{1,3}}?need\(f['"]{PORT_MOD}:\{{\2\}}['"]\)''', re.M)   # def _pg(name): ...need(f'm:{name}')
 _PORT_NAMES = {}
 
 
@@ -743,11 +769,19 @@ def _module_names(kit, mod):
 
 def port_targets(kit, f, text):
     """PORT-TARGET: a 'pkg.mod:fn' lookup (util.need, _opt, hooks) whose module has no such name: it raises 'not ported yet' at run time."""
-    consts, out = dict(PORT_CONST.findall(text)), []
+    seen, out = {}, []
+    for c, m in PORT_CONST.findall(text):
+        seen.setdefault(c, set()).add(m)
+    consts = {c: next(iter(ms)) for c, ms in seen.items() if len(ms) == 1}   # one name for two modules: unknown, skipped
+    wraps = {w: re.compile(rf'''(?<![\w.]){re.escape(w)}\(['"]([a-z_]\w*)['"]\)''') for w, _, _ in PORT_WRAP.findall(text)}
+    wrap_mod = {w: m for w, _, m in PORT_WRAP.findall(text)}
     for n, ln in enumerate(text.split('\n'), 1):
         if 'ref-ok:' in ln:
             continue
-        for mod, name in PORT_LIT.findall(ln) + [(consts[c], x) for c, x in PORT_FSTR.findall(ln) if c in consts]:
+        hits = PORT_LIT.findall(ln) + [(consts[c], x) for c, x in PORT_FSTR.findall(ln) if c in consts]
+        hits += [(m, x.strip().strip('\'"')) for m, v, lv, xs in PORT_LOOP.findall(ln) if v == lv for x in xs.split(',') if x.strip()]
+        hits += [(wrap_mod[w], x) for w, rx in wraps.items() for x in rx.findall(ln)]
+        for mod, name in hits:
             names = _module_names(kit, mod)
             if names is not None and name not in names:   # exact: only util.need also tries the name without get_ / test_
                 out.append(('PORT-TARGET', f'{f}:{n}', f'{mod}:{name} is not defined there -> point it at the ported name'))
@@ -782,4 +816,4 @@ def warn_hook(k):
 
 COMMANDS = {'new': cmd_new, 'rename': cmd_rename, 'remove': cmd_remove, 'bundle': cmd_bundle, 'refs': cmd_refs}
 ARGS = {'new': (set(), {'--crew', '--skill'}, False), 'rename': (set(), set(), False), 'remove': (set(), set(), False), 'bundle': ({'--check'}, set(), False),
-        'refs': ({'--apply', '--dry-run', '--json'}, {'--root', '--path', '--map', '--ref'}, False)}
+        'refs': ({'--apply', '--dry-run', '--json', '--local'}, {'--root', '--path', '--map', '--ref'}, False)}

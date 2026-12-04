@@ -3052,7 +3052,7 @@ def start_pause(run='', all_=False, reason='owner pause', wait=10.0, status=Fals
     if wait_given:
         out.append(f'waiting up to {wait} min for each to leave at a checkpoint')
         return out + complete_pause(pf, wait), 0
-    _need(f'{sr}:background')(f'pause-finish {osp.splitext(osp.basename(pf))[0]}', kit_cmd_text('orch'), ['pause', '-Finish', pf, '-Wait', f'{wait:g}'])
+    _need(f'{sr}:background_call')(f'pause-finish {osp.splitext(osp.basename(pf))[0]}', kit_cmd_text('orch'), ['pause', '-Finish', pf, '-Wait', f'{wait:g}'])
     out.append(f'PAUSING: agents stop at their next step boundary (up to {wait:g} min; builds and tests were stopped, a git or MR call finishes first); local env stops after that')
     out.append(f'check: bossy.py pause -Status (says when it is safe to power off); record: {pf}')
     return out, 0

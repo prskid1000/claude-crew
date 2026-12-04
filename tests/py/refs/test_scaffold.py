@@ -106,3 +106,29 @@ def test_port_target_names_a_missing_function(tmp_path):
     Path(tmp_path, 'skills', 'bossy', 'lib', 'usage.py').write_text('X = 1\ndef model_note():\n    pass\n', encoding='utf-8')
     src = "US = 'bossy.lib.usage'\na = need(f'{US}:get_model_note')\nb = need('bossy.lib.usage:model_note')\nc = 'bossy.lib.usage:gone'  # ref-ok: x\n"
     assert [p[1] for p in sc.port_targets(str(tmp_path), 'skills/x.py', src)] == ['skills/x.py:2']
+    # a tuple loop, a local module variable and a def _w(name) wrapper (dash_live, supervise_resources, deploys misses)
+    src = ("def _w(name):\n    return util.need(f'bossy.lib.usage:{name}')\n"
+           "a, b = (need(f'bossy.lib.usage:{x}') for x in ('model_note', 'old_x'))\n"
+           "def f():\n    us = 'bossy.lib.usage'\n    need(f'{us}:old_y')\n    _w('old_z')\n    _w('model_note')\n")
+    assert [p[1] for p in sc.port_targets(str(tmp_path), 'skills/x.py', src)] == ['skills/x.py:3', 'skills/x.py:6', 'skills/x.py:7']
+
+
+def test_refs_rewrite_keeps_ref_ok_lines(tmp_path):
+    """refs --apply: a line carrying ref-ok: is never rewritten (spec.py names spec.mjs on purpose)."""
+    import importlib
+    from conftest import SRC
+    sys.path.insert(0, osp.join(SRC, 'skills', 'bossy'))
+    sc = importlib.import_module('kitbag').plugin('scaffold')
+    rules = ([(re.compile(r'x\.mjs'), 'x.py', None)], [], [], None, None, [])   # ref-ok: test vector
+    new, _ = sc.ref_rewrite(str(tmp_path), {}, 'a.md', 'run x.mjs\r\nkeep x.mjs # ref-ok: js\r\nrun x.mjs\r\n', rules)
+    assert new == 'run x.py\r\nkeep x.mjs # ref-ok: js\r\nrun x.py\r\n'
+    for d in (tmp_path, tmp_path / 'org'):   # local=True: git-ignored files and a nested repo's (the org layer), never runtime output
+        d.mkdir(exist_ok=True)
+        subprocess.run(['git', 'init', '-q', str(d)], check=True)
+    for rel, body in (('.gitignore', '*.local.*\n/org/\n/.state/\n'), ('a.md', 'a'), ('b.local.md', 'b'), ('.state/c.md', 'c'), ('org/r.md', 'r')):
+        Path(tmp_path, rel).parent.mkdir(exist_ok=True)
+        Path(tmp_path, rel).write_text(body, encoding='utf-8')
+    subprocess.run(['git', '-C', str(tmp_path), 'add', '.gitignore', 'a.md'], check=True)
+    subprocess.run(['git', '-C', str(tmp_path / 'org'), 'add', 'r.md'], check=True)
+    assert sc.ref_files(str(tmp_path), {}) == ['.gitignore', 'a.md']
+    assert sorted(sc.ref_files(str(tmp_path), {}, True)) == ['.gitignore', 'a.md', 'b.local.md', 'org/r.md']

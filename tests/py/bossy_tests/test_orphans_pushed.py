@@ -40,3 +40,18 @@ def test_pushed_elsewhere_and_checkpoint_copy(kit_env, tmp_path):
     assert not [r for r in recs if r['branch'] == 'wip/pushed'] and not osp.exists(rf)   # its old record closes
     assert [r['rescued'] for r in recs if r['branch'] == 'kit/ck2'] == [True]
     assert _git(org, 'log', '-1', '--format=%s', 'kit/ck2') == 'c2'
+
+
+def test_closed_run_rows_release_their_agents(kit_env, tmp_path, monkeypatch):
+    """launch -Done: a closed run's board rows are left, then release_agent(agents, reason) frees their leases (it took agent=: a crash)."""
+    from bossy.lib import outcomes
+    lf = tmp_path / 'launch.json'
+    lf.write_text('{"run": "r1"}', encoding='utf-8')
+    row = {'_file': str(tmp_path / 'row.json'), 'agent': 'devy-1', 'run': 'r1', 'type': 'devy', 'status': 'working', 'beat': '2026-01-01T00:00:00Z'}
+    monkeypatch.setattr(outcomes, '_json_files', lambda kind: [row] if kind == 'board' else [])
+    monkeypatch.setattr(outcomes, '_opt', lambda ref: None)
+    monkeypatch.setattr(outcomes.util, 'update_entry', lambda f, fn: fn(dict(row)))
+    got = []
+    monkeypatch.setattr(outcomes.util, 'need', lambda ref: lambda agents, reason='', session='': got.append((ref, agents, reason)) or ['released'])
+    out = outcomes.close_run_rows([str(lf)])
+    assert got == [('bossy.lib.supervise_resources:release_agent', ['devy-1'], 'run closed (launch -Done)')] and out[-1] == 'released'
