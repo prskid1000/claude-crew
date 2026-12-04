@@ -111,7 +111,7 @@ def show_lessons(skill, phase='', project='', max_=-1):
             if not r:
                 continue
             lines = [x for x in L[r[0]:r[1]] if re.match(r'^(##|###|- )', x)]
-            cap = max_ if max_ >= 0 else int(util.param('learn.readCap', 10))
+            cap = max_ if max_ >= 0 else int(util.param('learn.readCap', 5))
             lines = scope(lines, sk, phase, project)
 
             def hits(i):
@@ -120,7 +120,7 @@ def show_lessons(skill, phase='', project='', max_=-1):
             drop = set(sorted((i for i, x in enumerate(lines) if x.startswith('- ')), key=lambda i: (hits(i), i))[cap:])   # equal hits: the section's top stays
             lines = [x for i, x in enumerate(lines) if i not in drop] + \
                 ([f"({len(drop)} more, fewest hits: learn -Read -Skill {sk}{f' -Phase {phase}' if phase else ''} -Max 99)"] if drop else [])
-            if len(lines) > 1:
+            if any(x.startswith(('- ', '(')) for x in lines):   # headings alone carry no lesson
                 out.append(('(local) ' if f.endswith('.local.md') else '' if f == pub else '(org) ') + '\n'.join(lines))
         head, keys, new = '', [], []
         for ol in [x for x in role_rules(sk, phase, project).split('\n') if x]:
