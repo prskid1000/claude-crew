@@ -43,7 +43,7 @@ def test_rule_word_only_for_proof_and_its_item(waiver, check):
 
 
 @pytest.mark.parametrize('args', [('-Rule', 'rule-nope', '-Item', 'area-a'), ('-Item', 'area-a', '-Gate', 'deploy'), ('-Item', 'area-a', '-Gate', 'scope'),
-                                  ('-Item', 'deploy-x'), ()])
+                                  ('-Item', 'area-a', '-Question', 'Waive the deploy proof for area-a?'), ()])
 def test_rule_record_refuses(waiver, args):
     rid, call = waiver
     r = call('record', *(args if '-Rule' in args else ('-Rule', rid, *args)), '-NoPublish')
