@@ -34,6 +34,10 @@ def test_qa_question_only_for_a_held_run(kit_env, monkeypatch):
     fl = list(sr.qa_question_flags(held=lambda run: run == 'testy-parity-3'))
     assert len(fl) == 1 and fl[0]['kind'] == 'QA QUESTION'
     assert list(sr.qa_question_flags()) == []   # default: no board row, no launch record
+    naive = datetime.datetime.now()   # the sweep's sw.dt: naive local (TypeError vs the aware file time)
+    assert len(list(sr.qa_question_flags(naive, held=lambda run: True))) == 1   # hit
+    assert list(sr.qa_question_flags(naive, held=lambda run: False)) == []   # miss
+    list(sr.qa_left_out_flags(naive))
 
 
 def test_no_mrs_reads_one_tracking_record():

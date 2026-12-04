@@ -349,7 +349,7 @@ def qa_question_flags(now=None, held=None):
     """Get-KitQaQuestionFlags: a tester's question in <qa-runs>/<run>/lead-notes.md with no later line of its code, older than
     qa.questionWatchMinutes; only for a run with a live holder (coordinator 2026-12-04: a stopped run's open question reached the
     owner as live); held(run) -> bool, default qa_run_held."""
-    now = now or util.now()
+    now = _dt(now) or util.now()   # the sweep passes a naive local time: aware, like the file times
     held = held or qa_run_held
     seen = {}
     after, win = _p('qa.questionWatchMinutes'), _p('supervise.windowHours')
@@ -383,7 +383,7 @@ def qa_question_flags(now=None, held=None):
 
 def qa_left_out_flags(now=None):
     """Get-KitQaLeftOutFlags: LEFT-OUT tasks with a fix route until a newer run covers them; IN TEST UNTESTED past qa.untestedHours."""
-    now = now or util.now()
+    now = _dt(now) or util.now()
     last = {}
     runs = []
     for rf in _need('crafty.lib.process_gates:qa_run_files')('run.json', 3):
