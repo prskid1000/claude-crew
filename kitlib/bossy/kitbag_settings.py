@@ -4,7 +4,7 @@ settings one", facets and a control per type).
   python -X utf8 kitlib/bossy/kitbag.py settings list [--where <facet>=<v>,<v>]... [--q "<words>"] [--group <g>] [--changed] [--kind <k>] [--repo <r>] [--json]
   python -X utf8 kitlib/bossy/kitbag.py settings facets [--json]   # counts per facet; dead (unread params) and duplicate (two registries) candidates
   python -X utf8 kitlib/bossy/kitbag.py settings explain <key> [--kind k] [--repo r] [--json]   # each layer's value and the winner (any config key)
-  python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED, SET-DEFAULT, SET-UNIT (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
+  python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED, SET-DEFAULT, SET-UNIT, NAME-LEGACY, NAME-DUP-HELPER (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
   python -X utf8 kitlib/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--layer personal|machine|org] [--decision <id>] [--why "<text>"]
   python -X utf8 kitlib/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--layer personal|machine|org] [--why "<text>"]
   python -X utf8 kitlib/bossy/kitbag.py settings dash --json     # the dashboard's Settings data: rows, facets, controls, the page's edit token, edit statuses
@@ -25,11 +25,11 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L42 catalog · L339 audit · L446 naming · L476 noread ·
-  L577 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L631 rows · L769 check · L829 write ·
-  L967 edits
+Sections: L42 catalog · L339 audit · L448 naming · L517 noread ·
+  L618 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L672 rows · L810 check · L870 write ·
+  L1008 edits
 """
-import datetime, json, os, re, sys, time
+import ast, datetime, json, os, re, sys, time
 import os.path as osp
 from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING
@@ -338,8 +338,8 @@ def candidates(kit=None):
 
 # ---- audit: settings check (settings audit 2026-12-02): layer files vs known keys, code reads vs known keys, the one layer reader
 LAYER_READERS = ('kitlib/_kit/config.py', 'kitlib/crafty/kit_config.py', 'kitlib/bossy/kitbag.py')   # the layer resolvers
-LAYER_OPEN = re.compile(r'''Join-Path[^\n]*?kit\.local\.json['"]|(?:osp\.join\(|os\.path\.join\(|\bjoin\()[^\n)]*kit\.local\.json''')   # the file's path built in code
-KEY_READS = (re.compile(r'''Get-Kit(?:Setting|Param|Value)\s+['"]([A-Za-z]\w*(?:\.\w+)+)['"]'''), re.compile(r'''\b(?:kit_param|kitParam|kitPin)\(\s*(?:\w+,\s*)?['"]([A-Za-z]\w*(?:\.\w+)+)['"]'''),
+LAYER_OPEN = re.compile(r'''(?:osp\.join\(|os\.path\.join\(|\bjoin\()[^\n)]*kit\.local\.json''')   # the file's path built in code
+KEY_READS = (re.compile(r'''\b(?:kit_param|kitParam|kitPin)\(\s*(?:\w+,\s*)?['"]([A-Za-z]\w*(?:\.\w+)+)['"]'''),
              re.compile(r'''\b(?:cfg_at|at)\(\s*[\w.()]+,\s*['"]([A-Za-z]\w*(?:\.\w+)+)['"]'''),   # Python readers (audit P2)
              re.compile(r'''(?<!\w)(?:setting|_setting|cfg|step_conf|param|fparam|_p|num|pnum)\(\s*['"]([A-Za-z]\w*(?:\.\w+)+)['"]'''))
 ENVY_OPT = re.compile(r'''(?<![\w])(?:config\.)?opt\(\s*['"]([A-Za-z]\w*(?:\.\w+)+)['"]''')   # envy config.opt(k) reads localEnv.<k>
@@ -439,11 +439,13 @@ def settings_check(kit=None, files=None):
     for key, where in key_readers(kit, [k for k in cat if 'judgement:' not in (desc.get(k) or '')], files).items():
         if not where:
             out.append(('SET-NOREAD', key, 'no code reads it (prose alone leaves it to an agent): read it in a script, drop it, or say "judgement: <why>" in its settings.desc.json line'))
-    out += default_drift(kit, cat, files) + unit_spellings(cat, base=facet_rules(kit).get('unitSpellings'))
+    fr = facet_rules(kit)
+    out += default_drift(kit, cat, files) + unit_spellings(cat, base=fr.get('unitSpellings'))
+    out += legacy_names(kit, files, fr.get('legacyNames')) + dup_helpers(kit, files, fr.get('dupHelpers'))
     return out, und
 
 
-# ---- naming: SET-DEFAULT, SET-UNIT (naming audit 2026-12-04, owner: "audit all settings + variable names ... to make sure corrections")
+# ---- naming: SET-DEFAULT, SET-UNIT, NAME-LEGACY, NAME-DUP-HELPER (naming audit 2026-12-04, owner: "audit all settings + variable names ... to make sure corrections")
 FALLBACK_READ = re.compile(r'''\b(?:param|fparam|num|_p|kit_param|pnum|kitParam)\(\s*['"]([A-Za-z]\w*(?:\.\w+)+)['"]\s*(?:,\s*(-?\d+(?:\.\d+)?)\s*\)|\)\)?\s*or\s+(-?\d+(?:\.\d+)?)\b)''')
 UNIT_ODD = {'Min': 'Minutes', 'Mins': 'Minutes', 'Seconds': 'Sec', 'Secs': 'Sec', 'Hrs': 'Hours'}   # the kit's spelling: Minutes, Sec, Hours, Days, Ms
 
@@ -467,10 +469,49 @@ def default_drift(kit, cat, files=None):
 def unit_spellings(cat, base=None):
     """SET-UNIT: keys whose last word spells a unit another way than the kit (Min / Seconds / Hrs), over the _facets.unitSpellings baseline."""
     odd = sorted(k for k, c in cat.items() for s in UNIT_ODD if k.rsplit('.', 1)[-1].endswith(s) and len(k.rsplit('.', 1)[-1]) > len(s)
-                 and str(c.get('unit') or '') in ('min', 's', 'h', ''))   # a time unit or none given (decide.patternMin: unit count, a minimum)
+                 and str(c.get('unit') or '') in ('min', 's', 'h', ''))   # a time unit or none given (decide.minMatches: unit count, a minimum)
     if base is None or len(odd) <= int(base):
         return []
     return [('SET-UNIT', odd[0], f'{len(odd)} key(s) spell a unit off the kit form (baseline {base}; Minutes, Sec, Hours, Days, Ms): {", ".join(odd)} -> name a new key with the kit form')]
+
+
+LEGACY_NAME = re.compile(r'\b[A-Z][a-z]+(?:[A-Z][a-z]+)?-Kit[A-Z]\w*')   # Get-KitParam, ConvertTo-KitLaneText: the retired shell port's names
+
+
+def _code_files(kit, files):
+    return [f for f in (files if files is not None else tracked(kit)) if f.endswith('.py') and not f.startswith('kitlib/tests/')]
+
+
+def legacy_names(kit, files=None, base=None):
+    """NAME-LEGACY: Verb-KitName words in Python (code, strings, docstrings, comments) over the _facets.legacyNames baseline (ratchet down)."""
+    hits = [(f, ln) for f in _code_files(kit, files) for ln, line in enumerate(read(osp.join(kit, f)).split('\n'), 1) for _ in LEGACY_NAME.finditer(line)]
+    if base is None or len(hits) <= int(base):
+        return []
+    return [('NAME-LEGACY', f'{hits[0][0]}:{hits[0][1]}', f'{len(hits)} shell-port name(s) (Verb-KitName) in Python, baseline {base} -> say the Python name or the job '
+             '(pattern: kitbag_settings.py LEGACY_NAME)')]
+
+
+def dup_helpers(kit, files=None, base=None):
+    """NAME-DUP-HELPER: top-level defs (3+ lines) with the same body (docstring aside) in two or more modules, extra copies over
+    _facets.dupHelpers: import the one in _kit instead."""
+    groups = {}
+    for f in _code_files(kit, files):
+        src = read(osp.join(kit, f))
+        try:
+            tree = ast.parse(src)
+        except SyntaxError:
+            continue
+        for node in tree.body:
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.end_lineno - node.lineno >= 2:
+                body = node.body[1:] if isinstance(node.body[0], ast.Expr) and isinstance(getattr(node.body[0], 'value', None), ast.Constant) else node.body
+                if body:
+                    groups.setdefault(ast.dump(ast.Module(body=body, type_ignores=[])), []).append(f'{f}:{node.lineno} {node.name}')
+    dup = [g for g in groups.values() if len({x.split(':')[0] for x in g}) > 1]
+    extra = sum(len(g) - 1 for g in dup)
+    if base is None or extra <= int(base):
+        return []
+    return [('NAME-DUP-HELPER', dup[0][0].split(' ')[0], f'{extra} copied helper(s), baseline {base}: ' + '; '.join(' = '.join(g) for g in dup[:4])
+             + (' ...' if len(dup) > 4 else '') + ' -> keep one (a _kit module), import it')]
 
 
 # ---- noread: SET-NOREAD (settings audit 2026-12-04, owner: every setting "used in code ... deterministic, not orphaned or given to agent to think")

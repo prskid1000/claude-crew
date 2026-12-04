@@ -86,7 +86,7 @@ def task_id_ok(task):
 
 def task_file(task):
     """Get-KitTaskFile: .state/tasks/<id>.json."""
-    return osp.join(kit_path('tasks'), re.sub(r'[^\w.-]', '_', task) + '.json')
+    return osp.join(kit_path('tasks'), re.sub(r'[^\w.-]', '_', str(task)) + '.json')
 
 
 def checkpoint_file(agent, run='', write=False):

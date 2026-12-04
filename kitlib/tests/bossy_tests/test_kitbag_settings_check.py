@@ -54,7 +54,7 @@ def lint(module_kit):
     os.makedirs(osp.join(module_kit, 'skills', 'extra'), exist_ok=True)
     with open(osp.join(module_kit, 'skills', 'extra', 'bad.py'), 'w', encoding='utf-8') as fh:
         fh.write(BAD)
-    set_json(layer(module_kit, 'machine'), {'gitHost': 'git.test', 'pool': {'sise': 3}, 'supervise': {'briefSeconds': 30}})
+    set_json(layer(module_kit, 'machine'), {'gitHost': 'git.test', 'pool': {'sise': 3}, 'supervise': {'briefSec': 30}})
     reg = osp.join(module_kit, 'kitlib', 'bossy', 'steps.registry.json')   # the test kit holds few readers
     with open(reg, encoding='utf-8') as fh:
         t = fh.read()
@@ -218,3 +218,23 @@ def test_default_drift_and_unit_spellings(tmp_path):
     assert ks.unit_spellings(cat, base=2) == [] and ks.unit_spellings(cat, base=None) == []
     got = ks.unit_spellings(cat, base=1)
     assert len(got) == 1 and 'k.pollSeconds, k.setupMin' in got[0][2], got
+
+
+def test_legacy_names_and_dup_helpers(tmp_path):
+    """NAME-LEGACY: Verb-KitName words in Python over the baseline (tests skipped); NAME-DUP-HELPER: one body in two modules over the baseline."""
+    body = 'def {}(xs):\n    """Doc {}."""\n    out = []\n    for x in xs:\n        out.append(x)\n    return out\n'
+    files = {'kitlib/a.py': body.format('uniq', 1) + '# Get-KitParam reads it\n', 'kitlib/b.py': body.format('_uniq', 2) + 'x = "ConvertTo-KitLaneText"\n',
+             'kitlib/tests/t.py': '# Get-KitParam\n'}
+    for rel, text in files.items():
+        os.makedirs(osp.dirname(osp.join(tmp_path, rel)), exist_ok=True)
+        with open(osp.join(tmp_path, rel), 'w', encoding='utf-8') as fh:
+            fh.write(text)
+    sys.path.insert(0, osp.join(SRC, 'kitlib', 'bossy'))
+    import kitbag
+    ks = kitbag.plugin('settings')
+    assert ks.legacy_names(str(tmp_path), list(files), base=2) == [] and ks.legacy_names(str(tmp_path), list(files), base=None) == []
+    got = ks.legacy_names(str(tmp_path), list(files), base=1)
+    assert len(got) == 1 and got[0][0] == 'NAME-LEGACY' and got[0][2].startswith('2 '), got
+    assert ks.dup_helpers(str(tmp_path), list(files), base=1) == []
+    got = ks.dup_helpers(str(tmp_path), list(files), base=0)
+    assert len(got) == 1 and 'kitlib/a.py:1 uniq = kitlib/b.py:1 _uniq' in got[0][2], got

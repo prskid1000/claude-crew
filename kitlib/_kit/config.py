@@ -152,6 +152,23 @@ def split_list(values, sep=r'[\s,]+'):
     return [x for x in out if x]
 
 
+def uniq(xs, ci=False):
+    """Items in first-seen order, each once (ci: strings case-insensitive); an unhashable item is compared by ==."""
+    seen, slow, out = set(), [], []
+    for x in xs:
+        k = x.lower() if ci and isinstance(x, str) else x
+        try:
+            if k in seen:
+                continue
+            seen.add(k)
+        except TypeError:
+            if k in slow:
+                continue
+            slow.append(k)
+        out.append(x)
+    return out
+
+
 @functools.lru_cache(maxsize=4)
 def vocab(kit=None):
     """$KitVocab: kitlib/crafty/vocab.json (statuses, tracker vendors, envChangeCommands); {} when missing."""

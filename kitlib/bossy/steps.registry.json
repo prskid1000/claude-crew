@@ -1,7 +1,7 @@
 {
- "_readme": "Every step, policy and switch, one entry each; key = its kit.local.json path. Fields: class a (off freely) | b (off with off.say) | c (fixed); default; modes (strictest first) or type number + min / max; strict max | min (numbers); alias + aliasMap; needs (pipeline order); reads (lint STEP-UNREAD); group (Settings panel); doc. Layers, last wins: default (kit.example.json; lint STEP-REG) < org < kit.local.json (alias, then key) < steps.byKind.<kind>.<key> < steps.byRepo.<repo>.<key> < args.steps.<key> (class b: args.stepsDecision) < class c clamp. Resolvers: Get-KitStep, kitbag.py step().",
+ "_readme": "Every step, policy and switch, one entry each; key = its kit.local.json path. Fields: class a (off freely) | b (off with off.say) | c (fixed); default; modes (strictest first) or type number + min / max; strict max | min (numbers); alias + aliasMap; needs (pipeline order); reads (lint STEP-UNREAD); group (Settings panel); doc. Layers, last wins: default (kit.example.json; lint STEP-REG) < org < kit.local.json (alias, then key) < steps.byKind.<kind>.<key> < steps.byRepo.<repo>.<key> < args.steps.<key> (class b: args.stepsDecision) < class c clamp. Resolver: kitbag.py step().",
  "_facets": {
-  "_readme": "Settings facets (owner 2026-12-01; kitbag.py settings, dashboard): each key of this registry, params.registry.json and kit.example.json gets audience + kind from its entry, else the first rule [glob, audience, kind] ('' kind: by unit, key word, type); lint STEP-META. maps: key -> value dicts; ordered: drag-sorted lists; skip: hidden; views: saved filters.",
+  "_readme": "Settings facets (owner 2026-12-01; kitbag.py settings, dashboard): each registry and kit.example.json key gets audience + kind from its entry, else the first rule [glob, audience, kind] ('' kind: by unit, key word, type); lint STEP-META. maps: key -> value dicts; ordered: drag-sorted lists; skip: hidden; views: saved filters.",
   "audiences": ["dev", "qa", "ops", "data", "kit", "tracker", "docs", "models", "machine"],
   "kinds": ["step", "policy", "format", "limit", "timeout", "path", "model", "tag", "flag"],
   "rules": [
@@ -29,7 +29,7 @@
   "maps": ["repoAliases", "naming.products", "gitHostApi.commands", "tracker.statusMap", "qa.seatGB", "qa.testerViewport", "deploy.minIntervalHours", "browsers.chromePolicies",
    "setup", "budget.agentCap", "budget.prices", "budget.estimate", "budget.defaults", "models.tiers", "models.runOn", "tools.roles", "commit.precommitStrict"],
   "ordered": ["worktreeRoots", "tests.maven.testFor"],
-  "skip": ["configVersion", "localFiles"], "undeclared": 0, "unitSpellings": 11,
+  "skip": ["configVersion", "localFiles"], "undeclared": 0, "unitSpellings": 0, "legacyNames": 1490, "dupHelpers": 28,
   "views": { "QA on this machine": { "audience": ["qa"], "layer": ["machine"] }, "org-locked": { "state": ["locked"] }, "changed this week": { "state": ["week"] },
    "dev steps": { "audience": ["dev"], "kind": ["step", "policy"] }, "machine resources": { "audience": ["machine"] } }
  },

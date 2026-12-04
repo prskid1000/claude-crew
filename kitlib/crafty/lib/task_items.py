@@ -2,8 +2,8 @@
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
 Sections: L19 helpers · L66 kinds · L137 the kit table (dec-60) · L225 naming (owner 2026-11-24) · L421 branches ·
-  L477 tags (kitbag.py naming tags) · L770 items · L958 move · L1057 status roles · L1419 task text · L1487 track lines ·
-  L1506 task ids · L1570 order · L1670 files
+  L477 tags (kitbag.py naming tags) · L762 items · L950 move · L1049 status roles · L1411 task text · L1479 track lines ·
+  L1498 task ids · L1562 order · L1662 files
 """
 import contextlib, io, os, os.path as osp, re, sys
 
@@ -499,14 +499,6 @@ def bug_task(t):
         if task_key(tf):
             tg = task_tags(tid, tf)
     return 'bug' in [_s(x).lower() for x in tg]
-
-
-def add_tags(o, tags):
-    """Add-KitTags: an adapter's view gets .tags = its labels minus status labels."""
-    if o:
-        lp = tracker.label_prefix()
-        o['tags'] = [_s(t) for t in (tags or []) if _s(t).strip() and not _s(t).lower().startswith(lp.lower())]
-    return o
 
 
 def set_task_tags(task, parts, soft=False):

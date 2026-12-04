@@ -4,13 +4,14 @@ test-run results, flags per hour, agent shell progress, the statistics reset (bo
 The HTML cards / drawer / popover renderers stay with the page generator (Write-KitSuperviseHtml, supervise_resources).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L21 helpers · L140 gate · L251 waits · L339 cpu · L462 writes (owner 2026-11-18 · L1362 flags · L1418 shells ·
-  L1575 parity + faults · L1653 cards · L3041 page assets
+Sections: L22 helpers · L141 gate · L252 waits · L340 cpu · L463 writes (owner 2026-11-18 · L1335 flags · L1391 shells ·
+  L1548 parity + faults · L1626 cards · L2999 page assets
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
 
 from _kit import config, fmt, jsonio, log, paths, proc
+from _kit.config import uniq as _uniq
 
 IS_WIN = os.name == 'nt'
 GB = 1024 ** 3
@@ -1227,34 +1228,6 @@ def write_view(samples, hist, now, top=8):
 
 
 # ---- data helpers of the page (the HTML card renderers, popover JS / CSS and bands stay with the page generator port)
-def drive_writes(days):
-    """Get-KitDriveWrites: writes.drives {csv, time, drive, gb, names} -> {label: {'yyyy-MM-dd': GB}} for the days asked; {} without one."""
-    c = config.setting('writes.drives', None)
-    c = c if isinstance(c, dict) else {}
-    csv_f, out = str(c.get('csv') or ''), {}
-    if not csv_f or not osp.isfile(csv_f):
-        return out
-    tc, dc, gc, nm = c.get('time') or 'Time', c.get('drive') or 'Drive', c.get('gb') or 'WriteGB', c.get('names') or {}
-    want = set(days)
-    import csv
-    with open(csv_f, encoding='utf-8-sig', errors='replace', newline='') as fh:   # the sampler appends meanwhile
-        for r in csv.DictReader(fh):
-            tv = str(r.get(tc) or '')
-            m = re.match(r'^\d{4}-\d\d-\d\d', tv)
-            d = m.group(0) if m else (dt(tv).strftime('%Y-%m-%d') if dt(tv) else '')
-            if d not in want:
-                continue
-            dv = str(r.get(dc) or '')
-            lb = str(nm.get(dv) or '') if isinstance(nm, dict) else ''
-            lb = lb or dv
-            b = out.setdefault(lb, {})
-            try:
-                b[d] = b.get(d, 0.0) + float(r.get(gc))
-            except (TypeError, ValueError):
-                pass
-    return out
-
-
 def heat_shade(f):
     """Get-KitHeatShade: a share 0..1 -> cell shade % (square root; 0 = blank)."""
     return int(round(25 + 75 * min(1.0, f) ** 0.5)) if f > 0 else 0
@@ -1994,13 +1967,6 @@ def stack_bar(parts, mx, aria, unit='GB'):
     return f"<div class=skb><span class=skw role=img aria-label='{enc(aria)}'>{bar}</span><span class=skl>{leg}</span></div>"
 
 
-def mini_table(cols, rows):
-    """Format-KitMiniTable: first column left, the rest right; a cell = text or {h: html}."""
-    cell = lambda c: f"<td>{c['h']}</td>" if isinstance(c, dict) else f'<td>{enc(c)}</td>'
-    return (f"<table class=mtb><thead><tr>{''.join(f'<th>{enc(c)}</th>' for c in cols)}</tr></thead><tbody>"
-            + ''.join(f"<tr>{''.join(cell(c) for c in (r if isinstance(r, (list, tuple)) else [r]))}</tr>" for r in rows or []) + '</tbody></table>')
-
-
 def machine_top(h, gs, nw, mem_pct, mem_free, total_gb, floor):
     """Format-KitMachineTop: RAM, gate, QA seats, lanes, browsers, agents live, CPU, disk written as tiles + one RAM stacked bar."""
     from bossy.lib import util
@@ -2078,14 +2044,6 @@ def _div(a, b):
 
 def _keys(o):
     return list(o.keys()) if isinstance(o, dict) else []
-
-
-def _uniq(xs):
-    out = []
-    for x in xs:
-        if x not in out:
-            out.append(x)
-    return out
 
 
 def _max0(vs):

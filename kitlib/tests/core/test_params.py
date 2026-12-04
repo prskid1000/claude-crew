@@ -356,9 +356,9 @@ def test_merge_word_overlap(pk, tmp_path, kit_conf):
     from bossy.lib import util
     old = {'topic': 0.5, 'sameChoice': 0.8, 'ruleMatch': 0.5, 'cause': 0.3, 'group': 0.3, 'regression': 0.4}   # the six old registry defaults
     assert {u: util.fparam('similarity.wordOverlap', None, u) for u in old} == old
-    _migrated(tmp_path, kit_conf, {'decide': {'ruleMatch': 0.6, 'patternMin': 3}, 'tidy': {'groupSimilarity': 0.25}})
+    _migrated(tmp_path, kit_conf, {'decide': {'ruleMatch': 0.6, 'minMatches': 3}, 'tidy': {'groupSimilarity': 0.25}})
     assert (util.fparam('similarity.wordOverlap', None, 'ruleMatch'), util.fparam('similarity.wordOverlap', None, 'group'),
-            util.fparam('similarity.wordOverlap', None, 'topic'), pk.param('decide.patternMin')) == (0.6, 0.25, 0.5, 3)
+            util.fparam('similarity.wordOverlap', None, 'topic'), pk.param('decide.minMatches')) == (0.6, 0.25, 0.5, 3)
 
 
 def test_merge_deploy_keep_hours(pk, tmp_path, kit_conf, monkeypatch):

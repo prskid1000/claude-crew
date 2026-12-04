@@ -77,7 +77,7 @@ def plan_rows(now=None):
 
 def plan_rates(rows, model):
     """Get-KitPlanRates: minutes per check by kind: EWMA (p50) and p90 of the past items of that kind (the model's when enough), else defaults."""
-    setup, need, f90, o = _p('plan.setupMin'), int(_p('plan.minHistory')), _p('plan.p90Factor'), {}
+    setup, need, f90, o = _p('plan.setupMinutes'), int(_p('plan.minHistory')), _p('plan.p90Factor'), {}
     for k in KINDS:
         d = _p(f'plan.minPerCheck.{k}')
         rk = sorted([r for r in rows if r.get('dom') == k], key=lambda r: str(r.get('at') or ''))
@@ -137,7 +137,7 @@ def _r(x, n=1):
 
 def test_plan(items, target='', model='', devices=0, capacity=''):
     """Get-KitTestPlan: items [{code, lane, guideFile, model}] -> the plan dict (its 'line' = the PLAN line)."""
-    rows, setup, dc, tasks, cache = plan_rows(), _p('plan.setupMin'), int(_p('plan.defaultChecks')), [], {}
+    rows, setup, dc, tasks, cache = plan_rows(), _p('plan.setupMinutes'), int(_p('plan.defaultChecks')), [], {}
     lanes_cfg = config.setting('qa.lanes', None) or {'web': 1}
     need = int(_p('plan.minHistory'))
     for it in items:
@@ -178,7 +178,7 @@ def test_plan(items, target='', model='', devices=0, capacity=''):
     w50 = _r(w50 * factor)
     w90 = _r(max(w90 * factor, w50))
     mp = _p('plan.marginPct')
-    budget = int(-(-(w90 + max(_p('plan.marginFloorMin'), w90 * mp / 100)) // 1))
+    budget = int(-(-(w90 + max(_p('plan.marginFloorMinutes'), w90 * mp / 100)) // 1))
     dflt = list(dict.fromkeys(k for t in tasks for k in t['defaults']))
     basis = (f'history {len(rows)} items' if len(rows) >= need and not dflt else f"history {len(rows)} items, defaults for {', '.join(dflt)} (too few past checks)" if rows
              else f"defaults (no history): conservative minutes per check, p90 x{util._num(_p('plan.p90Factor'))}")
@@ -285,7 +285,7 @@ def item_obs(g, minutes, pt, clean):
     if not clean or not int(g['checks']):
         return
     dom = sorted(('ui', 'api', 'app'), key=lambda k: -int(g[k]))[0]
-    params.add_obs(f'plan.minPerCheck.{dom}', max(0.05, (minutes - _p('plan.setupMin')) / int(g['checks'])))
+    params.add_obs(f'plan.minPerCheck.{dom}', max(0.05, (minutes - _p('plan.setupMinutes')) / int(g['checks'])))
     if pt and float(pt.get('p50') or 0) > 0:
         params.add_obs('plan.p90Factor', minutes / float(pt['p50']))
 

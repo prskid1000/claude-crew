@@ -71,8 +71,8 @@ def epoch():
 # ---- storage: free space trend, folder scans, rescue (kit.example.json storage)
 def storage_conf():
     """Get-KitStorageConf."""
-    d = {'watch': [], 'sampleSeconds': 60, 'keepDays': 30, 'watchFreeGB': 50, 'actHours': 1, 'factor': 10, 'minRateGBh': 5, 'scanDropGB': 1,
-         'scanCooldownMin': 30, 'scanHours': 24, 'drillGB': 1, 'flatDays': 7, 'holdMinutes': 60}
+    d = {'watch': [], 'sampleSec': 60, 'keepDays': 30, 'watchFreeGB': 50, 'actHours': 1, 'factor': 10, 'minRateGBh': 5, 'scanDropGB': 1,
+         'scanCooldownMinutes': 30, 'scanHours': 24, 'drillGB': 1, 'flatDays': 7, 'holdMinutes': 60}
     for k in list(d):
         d[k] = config.setting(f'storage.{k}', d[k])
     d['actFreeGB'] = float(config.setting('supervise.minDiskFreeGB', 30))
@@ -301,13 +301,13 @@ _DB_Q = None   # $script:KitStorageDbQ: the round's diagnosis reuses the tick's 
 
 
 def storage_tick(force=False):
-    """Invoke-KitStorageTick: one sample a drive per sampleSeconds machine-wide; db temp watchdog -> verdicts."""
+    """One sample a drive per sampleSec machine-wide; db temp watchdog -> verdicts."""
     global _DB_Q
     c, now = storage_conf(), epoch()
     sf = osp.join(paths.kit_path('storage', create=True), 'last-sample.txt')
     with jsonio.locked(sf):
         last = (jsonio.read_text(sf) or '').strip() if osp.exists(sf) else ''
-        go = force or not re.fullmatch(r'\d+', last) or now - int(last) >= float(c['sampleSeconds'])
+        go = force or not re.fullmatch(r'\d+', last) or now - int(last) >= float(c['sampleSec'])
         if go:
             with open(sf, 'w', encoding='utf-8') as fh:
                 fh.write(str(now))
@@ -617,7 +617,7 @@ def storage_round():
         since = mins_since(last) if last else 1e9
         trig = (st.get('trigger') or {}).get(v['drive'])
         rising = bool(trig) and v['rate'] > 1.5 * float(trig)
-        if (v['scan'] and (since >= c['scanCooldownMin'] or rising)) or since >= c['scanHours'] * 60 or ((v['rescue'] or v['anomaly']) and since >= 10):
+        if (v['scan'] and (since >= c['scanCooldownMinutes'] or rising)) or since >= c['scanHours'] * 60 or ((v['rescue'] or v['anomaly']) and since >= 10):
             start_storage_scan(v['drive'])
             set_storage_state(lambda s, v=v: s.setdefault('trigger', {}).__setitem__(v['drive'], v['rate']))
         h = (st.get('rescues') or {}).get(v['drive'])

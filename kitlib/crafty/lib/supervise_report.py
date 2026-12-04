@@ -1,8 +1,8 @@
 """Supervise report helpers (port of crafty/lib/supervise_report.py): -Brief tables, flags, acks, anomalies and the report
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
-Sections: L18 helpers · L51 report · L131 flags · L245 board messages · L368 inbox · L388 supervise out · L437 tool what ·
-  L463 tails · L515 transcripts · L623 doing · L668 sweep · L803 status rows
+Sections: L18 helpers · L51 report · L119 flags · L233 board messages · L356 inbox · L376 supervise out · L425 tool what ·
+  L451 tails · L503 transcripts · L611 doing · L656 sweep · L734 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -49,12 +49,6 @@ def lane_text(text):
 
 
 # ---- report: -Brief, no LLM step; pure on d, so fixtures test it
-def select_brief_rows(rows, now):
-    """Select-KitBriefRows: a FINISHED row shows for supervise.finishedMinutes after it ended."""
-    fm, now = pnum('supervise.finishedMinutes'), _now(now)
-    return [r for r in rows or [] if r.get('state') != 'FINISHED' or not r.get('ended') or (_mins(now, r['ended']) or 0) <= fm]
-
-
 def format_report(d):
     """Format-KitReport: formats/supervise-report.json over report_data -> lines."""
     return format_doc('supervise-report', report_data(d)).split('\n')
@@ -104,12 +98,6 @@ def shell_cells(shells):
         out.append({'shell': cut(s.get('short'), 60), 'owner': cut(s.get('owner'), 40), 'age': f'{_n1(age / 60)} h' if age >= 120 else f"{_ps(s.get('age'))} min",
                     'state': s_(s.get('state')), 'next': cut(s.get('next'), 80)})
     return out
-
-
-def format_shell_table(shells):
-    """Format-KitShellTable: the shell rows as a markdown table (lines; none: [])."""
-    c = shell_cells(shells)
-    return ['| Shell | Owner | Age | State | Next |', '|---|---|---|---|---|'] + [f"| {x['shell']} | {x['owner']} | {x['age']} | {x['state']} | {x['next']} |" for x in c] if c else []
 
 
 def anomalies(c, p):
@@ -666,66 +654,9 @@ def next_phase(script, phase):
 
 
 # ---- sweep: sections by learned cost, starved first, promotion always; slow calls in the background
-def new_sweep(deadline, state):
-    """New-KitSweep: the sweep context; a section runs when its cost fits the time left (supervise.sectionMinutes caps its cadence)."""
-    sw = state.get('sweep') if isinstance(state.get('sweep'), dict) else {}
-    cost = sw.get('cost') if isinstance(sw.get('cost'), dict) and sw.get('v') == 2 else {}   # v2: costs exclude ungated work
-    for k in [k for k in cost if re.match(r'^\S+\.ps1(\s+\S+){3}', k)]:   # old per-job keys in a saved state  # ref-ok: reads keys the old entries wrote
-        cost.pop(k)
-    every = {'cleanup': 30, 'deploy checks': 10, 'stale layers': 15, 'outcomes': 30, 'repo sync': pnum('sync.everyMinutes')}   # one-shot sections only
-    cf = config.setting('supervise.sectionMinutes', None)
-    for k, v in (cf.items() if isinstance(cf, dict) else []):
-        with contextlib.suppress(TypeError, ValueError):
-            every[k] = float(v)
-    return {'deadline': _dt(deadline), 'cost': cost, 'starved': [x for x in _l(sw.get('starved')) if x], 'last': sw.get('last') if isinstance(sw.get('last'), dict) else {},
-            'every': every, 'always': ['tracker checks'], 'ran': {}, 'cur': None, 't': None, 'skipped': [], 'timedOut': []}
-
-
 def _charge(sw, now):
     if sw['cur']:
         sw['ran'][sw['cur']] = float(sw['ran'].get(sw['cur']) or 0) + (now - sw['t']).total_seconds()
-
-
-def start_sweep_phase(sw, name, now=None):
-    """Start-KitSweepPhase: an ungated phase (~name): reported, never charged to the prior section."""
-    now = _now(now)
-    _charge(sw, now)
-    sw['cur'], sw['t'] = f'~{name}', now
-
-
-def sweep_ok(sw, name, now=None):
-    """Test-KitSweep: True when the section runs now (always · starved: up to 10 s past the deadline · else its cost + starved reserve fits)."""
-    now = _now(now)
-    _charge(sw, now)
-    sw['cur'] = None
-    if name not in sw['ran'] and sw['last'].get(name) and (_mins(now, sw['last'][name]) or 0) < float(sw['every'].get(name) or 0):
-        return False
-    left = (sw['deadline'] - now).total_seconds()
-    hold = min(0.5 * left, sum(float(sw['cost'].get(x) or 0) for x in sw['starved'] if x != name and x not in sw['ran']))   # starved reserve at most half
-    c = float(sw['cost'].get(name) or 0)
-    go = True if name in sw['always'] else (left + 10 >= min(c, 5)) if name in sw['starved'] else (left > 0 and left >= c + hold)
-    if go:
-        sw['cur'], sw['t'] = name, now
-    elif name not in sw['skipped']:
-        sw['skipped'].append(name)
-    return go
-
-
-def complete_sweep(sw, state, now=None):
-    """Complete-KitSweep: stores costs (EWMA 0.3) and the starved list, logs calls sweep -> the 'slowest: ...' line."""
-    now = _now(now)
-    _charge(sw, now)
-    sw['cur'] = None
-    for n in [k for k in sw['ran'] if not k.startswith('~')]:
-        c = sw['cost'].get(n)
-        sw['cost'][n] = round(0.7 * float(c) + 0.3 * sw['ran'][n] if c is not None else sw['ran'][n], 2)
-        if sw['every'].get(n):
-            sw['last'][n] = paths.kit_stamp('stored', now.astimezone(dt.timezone.utc))
-    state['sweep'] = {'v': 2, 'cost': sw['cost'], 'last': sw['last'], 'starved': [x for x in sw['skipped'] if x not in sw['ran']]}
-    by = sorted(sw['ran'].items(), key=lambda kv: -kv[1])
-    from _kit.log import write_log
-    write_log('calls', 'sweep', {'secs': {k: round(v, 1) for k, v in by if v >= 0.5}, 'skipped': state['sweep']['starved'], 'timedOut': list(sw['timedOut'])})
-    return f"slowest: {', '.join(f'{k} {v:.1f} s' for k, v in by[:5])}"   # ~ = ungated phase
 
 
 def _entry_argv(script, a):

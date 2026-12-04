@@ -228,7 +228,7 @@ def live_data(now=None):
 
 
 def keep_alive():
-    return float(kit_param('dashboard.keepAliveSeconds') or 25)
+    return float(kit_param('dashboard.keepAliveSec') or 25)
 
 
 @route('GET', '/api/live')
@@ -300,14 +300,14 @@ def publish():
 
 
 def viewers(now=None):
-    """Open /events streams, plus 1 for an /api/live read within 2 x dashboard.keepAliveSeconds."""
+    """Open /events streams, plus 1 for an /api/live read within 2 x dashboard.keepAliveSec."""
     return _EV['clients'] + (((now or time.time()) - _COLL['viewer']) <= 2 * keep_alive())
 
 
 @route('GET', '/events')
 def _events(req, path, body):
     """The page's live stream: an unnamed event (live_data) at once and on each new live version, a `ping` event every
-    dashboard.keepAliveSeconds when none; ends when the page goes or the server stops."""
+    dashboard.keepAliveSec when none; ends when the page goes or the server stops."""
     req.close_connection = True
     req.send_response(200)
     for k, v in {'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}.items():
@@ -347,17 +347,17 @@ def _run_collect(args, timeout):
 
 
 def _intervals():
-    return float(kit_param('dashboard.collectSeconds') or 300), float(kit_param('dashboard.sectionSeconds') or 30)
+    return float(kit_param('dashboard.collectSec') or 300), float(kit_param('dashboard.sectionSec') or 30)
 
 
 def full_due(now):
-    """When a full gather is due: dashboard.collectSeconds after the newer of the last sweep and the last full gather."""
+    """When a full gather is due: dashboard.collectSec after the newer of the last sweep and the last full gather."""
     return max(_COLL['full'], _epoch(_last_sweep_at()) or 0) + _intervals()[0]
 
 
 def collect_tick(now=None, run=None, dirty=True):
     """One collector step (owner 2026-12-03): no viewer (viewers()) -> nothing; a gather running -> nothing; full_due passed -> a full
-    gather; else a Runs source changed (dirty) and dashboard.sectionSeconds passed since the last Runs gather -> the Runs section.
+    gather; else a Runs source changed (dirty) and dashboard.sectionSec passed since the last Runs gather -> the Runs section.
     Both intervals are learned from each gather's time. Returns 'full', 'runs' or ''."""
     now = now or time.time()
     if viewers(now) < 1 or not _GATHER.acquire(blocking=False):
@@ -365,9 +365,9 @@ def collect_tick(now=None, run=None, dirty=True):
     try:
         cs, ss = _intervals()
         if now >= full_due(now):
-            kind, args, key, limit = 'full', ['-Brief'], 'dashboard.collectSeconds', 600
+            kind, args, key, limit = 'full', ['-Brief'], 'dashboard.collectSec', 600
         elif dirty and now - _COLL['runs'] >= ss:
-            kind, args, key, limit = 'runs', ['-Sections', 'runs'], 'dashboard.sectionSeconds', 120
+            kind, args, key, limit = 'runs', ['-Sections', 'runs'], 'dashboard.sectionSec', 120
         else:
             return ''
         t0 = time.time()
@@ -385,7 +385,7 @@ def collect_tick(now=None, run=None, dirty=True):
 
 def collector(srv):   # flow: runs for the server's life (owner 2026-12-03: always up); srv.done ends it
     """The collector thread: sleeps until _WAKE (a Runs source changed, a page opened) or the next due gather (Runs debounce while
-    dirty, full_due while a page is open; none: dashboard.collectSeconds); a failed tick never ends it."""
+    dirty, full_due while a page is open; none: dashboard.collectSec); a failed tick never ends it."""
     dirty = True
     while not getattr(srv, 'done', False):   # flow: runs for the server's life; srv.done ends it
         now, (cs, ss) = time.time(), _intervals()

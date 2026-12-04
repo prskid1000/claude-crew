@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23 helpers · L62 setup · L172 config · L459 recover · L604 release · L655 cost · L765 scan · L849 faults ·
-  L1088 popups · L1209 characters · L1244 tools · L1394 org layer
+Sections: L23 helpers · L62 setup · L172 config · L459 recover · L604 release · L655 cost · L765 scan · L845 faults ·
+  L1084 popups · L1205 characters · L1240 tools · L1390 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -779,21 +779,17 @@ def under_documented(p, documented):
     return any('.'.join(p.split('.')[:i]) in documented for i in range(2, p.count('.') + 1))
 
 def script_config_keys(kit, files):
-    """Top-level kit.local.json keys the scripts read (Get-KitSetting / Get-KitValue / CFG.get / $cfg.<key>)."""
+    """Top-level kit.local.json keys the scripts read (CFG.get / CFG[...])."""
     keys = {}
-    pats = [re.compile(r"Get-Kit(?:Setting|Value)\s+'([\w.]+)'"), re.compile(r"""(?<!\w)CFG\.get\(\s*['"](\w+)"""),
-      re.compile(r"""(?<!\w)CFG\[['"](\w+)"""), re.compile(r'\$cfg\.(\w+)')]
+    pats = [re.compile(r"""(?<!\w)CFG\.get\(\s*['"](\w+)"""), re.compile(r"""(?<!\w)CFG\[['"](\w+)""")]
     for f in files:
         if not f.endswith('.py') or f.endswith('kitbag.py') or f.startswith('kitlib/tests/'):   # tests read made-up keys
             continue
         text = read(osp.join(kit, f))
-        use = pats if re.search(r"""Join-Path[^\n]*kit\.local\.json['"]""", text) else pats[:3]   # $cfg.<key> only where kit.local.json is loaded (layer-ok: a pattern)
-        # CFG / $cfg bound to one section (CFG = ....get('media'), $cfg = Get-KitSetting 'tests.e2e'): its reads are that section's sub-keys
-        py_root = re.search(r"""^CFG\s*=.*\.get\(\s*['"](\w+)['"]\s*\)""", text, re.M)
-        ps_root = re.search(r"\$cfg\s*=\s*Get-Kit(?:Setting|Value)\s+'([\w.]+)'", text)
+        # CFG bound to one section (CFG = ....get('media')): its reads are that section's sub-keys
+        root = re.search(r"""^CFG\s*=.*\.get\(\s*['"](\w+)['"]\s*\)""", text, re.M)
         for ln, line in enumerate(text.split('\n'), 1):
-            for i, rx in enumerate(use):
-                root = (py_root if i in (1, 2) else ps_root if i == 3 else None)
+            for rx in pats:
                 for m in rx.finditer(line):
                     keys.setdefault(f'{root.group(1)}.{m.group(1)}' if root else m.group(1), f'{f}:{ln}')
     return keys

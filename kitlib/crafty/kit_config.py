@@ -20,11 +20,6 @@ def _read_json(f):
         return {}
 
 
-def main_kit(kit):
-    """A worktree (.git is a file): the main clone; else the kit itself."""
-    return _paths.main_clone(kit)
-
-
 merge_cfg = _config.merge_config
 cfg_at = _config.cfg_at
 
@@ -48,11 +43,6 @@ def test_mark(cfg):
     ident = re.sub(r'[^\w./-]', '-', ident)
     header = m.get('header') or ''
     return {'header': header if re.fullmatch(r'[A-Za-z0-9-]+', header) else 'X-Kit-Test', 'id': ident, 'ua': f" {m.get('userAgent') or 'kit-test'} ({ident})"}
-
-
-def kit_pin(kit, key):
-    v = cfg_at(kit_config(kit), key)
-    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
 def param_hot(sf, hf):

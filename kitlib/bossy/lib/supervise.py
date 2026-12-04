@@ -1004,7 +1004,7 @@ def _aside(me, takeover):
         ago = (time.time() - lsa) / 60 if lsa else 1e9
         aside_min = param('supervise.osTimerTickMinutes', 5) - 0.5 if me == 'os-timer' else 0.5 * param('supervise.heartbeatMinutes', 15)
         if me == 'collector':   # a sweep inside the server's interval: nothing to gather
-            aside_min = float(param('dashboard.collectSeconds')) / 60
+            aside_min = float(param('dashboard.collectSec')) / 60
         if not takeover and (other or me in ('os-timer', 'collector')) and ago < aside_min:
             if me not in ('os-timer', 'collector'):   # a session that skips still beats: health OVERDUE reads coordAt
                 st0 = jsonio.read_json(state_file(), {}) or {}
@@ -1119,7 +1119,7 @@ def supervise(*, session='', json_: bool = False, auto_fix: bool = False, brief:
         return 0
     now = time.time()
     st = jsonio.read_json(state_file(), {}) or {}
-    budget = int(config.setting('supervise.briefSeconds', 40) or 40) if brief else 240
+    budget = int(config.setting('supervise.briefSec', 40) or 40) if brief else 240
     os.environ['KIT_NET_TIMEOUT_SEC'], os.environ['KIT_NET_TRIES'] = '20', '2'
     sw = sweep(tk.due_tiers(st, now, param('supervise.fullSweepMinutes', 20), force_full=full), auto_fix=auto_fix, me=me, budget=budget,
                scope='' if me == 'os-timer' else session)

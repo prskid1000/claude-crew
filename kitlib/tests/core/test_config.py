@@ -72,6 +72,12 @@ def test_split_list():
     assert config.split_list(['a,b c', "'x y',\"z\""]) == ['a', 'b', 'c', 'x y', 'z']
 
 
+def test_uniq():
+    """First-seen order; ci folds string case; an unhashable item (a dict) is compared by ==."""
+    assert config.uniq(['b', 'a', 'b', 'A']) == ['b', 'a', 'A'] and config.uniq(['b', 'a', 'B', 'A'], ci=True) == ['b', 'a']
+    assert config.uniq([{'k': 1}, 'x', {'k': 1}, {'k': 2}]) == [{'k': 1}, 'x', {'k': 2}]
+
+
 def test_paths_and_runtime(kit_env, monkeypatch):
     assert paths.kit_path('tasks').startswith(osp.join(kit_env, '.state'))
     assert paths.kit_path('runtime') == osp.join(kit_env, '.runtime')

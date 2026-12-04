@@ -5,11 +5,12 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest; the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) · 2 usage · 3 restart refused: the host stayed busy.
-Sections: L18 helpers · L306 intest · L642 deploy · L704 plan · L1053 run · L1104 restart · L1198 supervise"""
+Sections: L19 helpers · L299 intest · L635 deploy · L697 plan · L1046 run · L1097 restart · L1191 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
 from _kit import adapters, cli, config, host, jsonio, log, params, paths, proc, tracker
+from _kit.config import uniq as _uniq
 from bossy.lib import util
 
 UTC = datetime.timezone.utc
@@ -125,14 +126,6 @@ def mr_target_branch(mr, fx=None):
     if v:
         memo[c] = v
     return v
-
-
-def _uniq(xs):
-    out = []
-    for x in xs:
-        if x not in out:
-            out.append(x)
-    return out
 
 
 def mr_deploy_targets(mr, repos, fx=None, until=None, no_paths=False):
@@ -1153,7 +1146,7 @@ def deploy_restart_ssh(t, d, service='', wait_minutes=20, recheck_seconds=120, u
         end(f"REFUSED deploy restart {t}: no deploys[].ssh.busy (a shell command that prints live work on the host, e.g. running agent turns): set it, or -Ungated when nothing on {s.get('host')} can be cut; nothing restarted", 2)
     end_at = time.time() + wait_minutes * 60
     done, busy_said = [], None
-    sec, key = int(util.fparam('deploy.sshTimeoutSeconds') or 30), _dk('ssh_key')(s)
+    sec, key = int(util.fparam('deploy.sshTimeoutSec') or 30), _dk('ssh_key')(s)
     sq = _dk('sq')
     for _try in range(int(wait_minutes * 60 / max(1, recheck_seconds)) + 2):   # the REFUSED check below ends it first
         left = [v for v in svcs if v not in done]

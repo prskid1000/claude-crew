@@ -2,7 +2,7 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L19 files · L71 processes · L188 spend · L249 links · L399 tools · L457 env · L517 flagged
+Sections: L19 files · L71 processes · L176 spend · L237 links · L387 tools · L445 env · L485 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import base64, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
@@ -69,18 +69,6 @@ def exe_name(name):
 
 
 # ---- processes: CPU, snapshots, rows, TCP, stop
-def sys_cpu():
-    """Get-SysCpu: CPU busy % (non-Windows: 1-min load average per core); None when unknown."""
-    try:
-        if IS_WINDOWS:
-            import psutil
-            return int(psutil.cpu_percent(interval=0.2))
-        la = os.getloadavg()[0]
-        return int(min(100.0, 100 * la / (os.cpu_count() or 1)))
-    except Exception:
-        return None
-
-
 def _ps_elapsed(e):
     """ConvertFrom-PsElapsed: ps etime [[dd-]hh:]mm:ss -> start datetime, None when malformed."""
     if not re.fullmatch(r'(\d+-)?(\d+:){1,2}\d+', e or ''):
@@ -492,26 +480,6 @@ def wt_root_for(repo):
                 return paths.wt_kit_root(c.kit)
             up = osp.dirname(up)
     return root
-
-
-def origin_kind(d=''):
-    """Get-KitOriginKind: the git host kind of a checkout's origin, from .git/config (no git process); None when unknown."""
-    d = d or conf().kit
-    gd = osp.join(d, '.git')
-    try:
-        if osp.isfile(gd):
-            with open(gd, encoding='utf-8') as fh:
-                gd = re.sub(r'[\\/]worktrees[\\/][^\\/]+$', '', re.sub(r'^gitdir:\s*', '', fh.read()).strip())
-        with open(osp.join(gd, 'config'), encoding='utf-8') as fh:
-            cf = fh.read()
-    except OSError:
-        return None
-    m = re.search(r'(?m)^\[remote "origin"\]\s*(?:^\s+\w+ = .*\r?\n)*?^\s+url = (\S+)', cf)
-    h = m and re.match(r'^(?:\w+://)?(?:[^@/]+@)?(?P<h>[^/:\\]{2,})', m.group(1))
-    if not h:
-        return None
-    from .host import host_kind
-    return host_kind(h.group('h'))
 
 
 # ---- flagged: link files, LAN addresses, backup seal, the permission-skip flag (hash: paths.hash_text, cred*: secret_store)

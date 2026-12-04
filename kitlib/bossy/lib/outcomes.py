@@ -7,14 +7,15 @@ set_standing_rule_answer), param (invoke_param_verb), launch -Done / -Self / -Ta
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L20 helpers · L124 outcomes · L426 summary · L785 patterns · L910 rules · L1219 retro due · L1248 tidy ·
-  L1563 collisions · L1595 decisions · L1682 run end · L1861 decision loops · L2222 params · L2331 ci tasks · L2445 planned ·
-  L2513 qa
+Sections: L21 helpers · L117 outcomes · L419 summary · L778 patterns · L903 rules · L1212 retro due · L1241 tidy ·
+  L1556 collisions · L1588 decisions · L1675 run end · L1854 decision loops · L2215 params · L2324 ci tasks · L2438 planned ·
+  L2506 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
 
 from _kit import cli, config, jsonio, log, paths, proc
+from _kit.config import uniq as _uniq
 from bossy.lib import util
 
 # ---- helpers: time, parsing, cross-area calls
@@ -78,14 +79,6 @@ def _fl(v):
         return float(v)
     except (TypeError, ValueError):
         return 0.0
-
-
-def _uniq(xs):
-    out = []
-    for x in xs:
-        if x not in out:
-            out.append(x)
-    return out
 
 
 def _lower_median(v):
@@ -878,7 +871,7 @@ def _q(d):
 
 def decision_patterns(min_=None, topic=None, same=None):
     """Get-KitDecisionPatterns."""
-    min_ = int(util.fparam('decide.patternMin')) if min_ is None else min_
+    min_ = int(util.fparam('decide.minMatches')) if min_ is None else min_
     topic = util.fparam('similarity.wordOverlap', None, 'topic') if topic is None else topic
     same = util.fparam('similarity.wordOverlap', None, 'sameChoice') if same is None else same
     groups = []

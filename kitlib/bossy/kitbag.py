@@ -26,9 +26,9 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L43 coverage · L61 paths · L70 state · L118 the one name normaliser (owner 2026-11-25) · L297 kitlog · L426 load ·
-  L1013 lint · L1440 lint command · L1727 audit · L1856 registry · L1917 runOn · L1976 tools · L2064 parity · L2760 arch lint ·
-  L2996 prose · L3103 code · L3295 sections · L3419 budget · L3440 migrate · L3704 plugins · L3879 state lint · L4067 main"""
+Sections: L43 coverage · L61 paths · L74 state · L122 the one name normaliser (owner 2026-11-25) · L292 kitlog · L411 load ·
+  L998 lint · L1425 lint command · L1712 audit · L1841 registry · L1902 runOn · L1961 tools · L2049 parity · L2745 arch lint ·
+  L2981 prose · L3088 code · L3280 sections · L3404 budget · L3425 migrate · L3689 plugins · L3832 state lint · L4020 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -63,6 +63,10 @@ if osp.join(KIT_DIR, 'kitlib') not in sys.path:
     sys.path.insert(0, osp.join(KIT_DIR, 'kitlib'))
 from _kit.locks import _lock_byte, locked   # noqa: E402,F401  (devtools.py imports locked from here)
 from _kit.paths import MAP, kit_path, kit_stamp, runtime_dir   # noqa: E402,F401
+from _kit.config import ORG_PERSONAL, cfg_at, merge_config, org_dir   # noqa: E402,F401  (one layer reader; kitbag_*.py use them)
+from _kit.jsonio import bak_name   # noqa: E402,F401
+from _kit.log import log_file   # noqa: E402,F401
+from _kit.paths import task_file   # noqa: E402,F401
 
 with contextlib.suppress(OSError):   # a read-only kit keeps the OS default rather than failing every import
     tempfile.tempdir = kit_path('tmp', create=True)   # every tempfile.* call of a kit script (it imports kitbag): <runtime>/tmp, never the OS temp
@@ -243,12 +247,6 @@ def next_name(kind, topic='', folder='', cap=12):
         state_write(f, x)
     return name
 
-def bak_name(path):
-    """<path>.bak, the one before it moved to <path>.bak.prev (owner 2026-11-24: no counter, no date; lib Get-KitBakName)."""
-    if osp.isfile(path + '.bak'):
-        os.replace(path + '.bak', path + '.bak.prev')
-    return path + '.bak'
-
 def board_live(field):
     """{field value} of the board rows not left (board join, kitbag.py naming next id)."""
     d, out = kit_path('board'), set()
@@ -257,9 +255,6 @@ def board_live(field):
         if not err and isinstance(row, dict) and row.get('status') != 'left' and row.get(field):
             out.add(str(row[field]))
     return out
-
-def task_file(task):
-    return osp.join(kit_path('tasks'), re.sub(r'[^\w.-]', '_', str(task)) + '.json')
 
 def task_index(task, change, folder=None):
     """Change .state/tasks/<id>.json (docs.<kind>, comments.<kind>, envRuns, track) under its lock; folder: another tasks/ dir."""
@@ -309,16 +304,6 @@ def mask(v, d=0):
     if isinstance(v, (list, tuple)) and d < 5:
         return [mask(x, d + 1) for x in v]
     return v if v is None or isinstance(v, (bool, int, float)) else mask(str(v))
-
-def log_file(stream, day=None, create=False):
-    if stream not in LOG['streams']:
-        raise KeyError(f'kitlog: unknown stream {stream!r} (kit.example.json _paths.log.streams)')
-    if stream in MAP['durable']:
-        return kit_path(stream, create)
-    p = osp.join(kit_path('audit'), (day or datetime.date.today()).isoformat(), stream + '.jsonl')
-    if create:
-        os.makedirs(osp.dirname(p), exist_ok=True)
-    return p
 
 def kit_who(args=()):
     """run / agent: KIT_RUN / KIT_AGENT, else the board entry claiming a folder among the arguments."""
@@ -3729,33 +3714,6 @@ def local_config_path(kit, fname):
                 return osp.join(base, 'skills', d, fname)
     return None
 
-ORG_PERSONAL = ('tracker.owner', 'memory', 'guard.writeRoots', 'setup.ownerOnly', 'deploy.ssh.key')   # person-keyed: never from the org layer (_kit.config, the same list)
-
-def org_dir(kit):
-    """The org layer (SETUP.md "Org layer"): KIT_ORG_DIR, else <kit>/org, else the main clone's."""
-    if os.environ.get('KIT_ORG_DIR'):
-        return os.environ['KIT_ORG_DIR']
-    own = osp.join(kit, 'org')
-    return own if osp.isdir(own) or not osp.isfile(osp.join(kit, '.git')) else osp.join(main_clone(kit), 'org')
-
-def merge_config(base, over):
-    """_kit.config.merge_config: objects per key, lists of named objects per name, else over wins."""
-    if base is None:
-        return over
-    if over is None:
-        return base
-    if isinstance(base, dict) and isinstance(over, dict):
-        out = dict(base)
-        for k, v in over.items():
-            out[k] = merge_config(out.get(k), v)
-        return out
-    named = lambda l: isinstance(l, list) and l and all(isinstance(x, dict) and x.get('name') for x in l)
-    if named(base) and named(over):
-        out = {}
-        for x in base + over:
-            out[x['name']] = merge_config(out.get(x['name']), x)
-        return list(out.values())
-    return over
 
 def org_config(kit=KIT_DIR):
     """org/kit.org.json without the person-keyed settings; {} when there is no org layer."""
@@ -3771,11 +3729,6 @@ def org_config(kit=KIT_DIR):
         if isinstance(oc.get('_locks'), dict):
             oc['_locks'].pop(key, None)
     return oc
-
-def cfg_at(o, key):
-    for part in key.split('.'):
-        o = o.get(part) if isinstance(o, dict) else None
-    return o
 
 def config_layers(kit):
     """[(layer, values)], last wins (_kit.config.resolve_config): org < personal (kit.personal.local.json) < machine (kit.local.json)."""

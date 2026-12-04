@@ -963,7 +963,7 @@ def get_usage(now=None, days=7, seconds=60.0):
             os.remove(lk)
         with contextlib.suppress(Exception):
             from _kit import params
-            params.add_elapsed('usage.passSeconds', time.time() - t_pass, failed=_PARTIAL[0])
+            params.add_elapsed('usage.passSec', time.time() - t_pass, failed=_PARTIAL[0])
             params.add_obs('usage.lockStaleMinutes', (time.time() - t_pass) / 60)
 
 
@@ -1845,7 +1845,7 @@ def usage(*, context: bool = False, agent='', run='', type_='', since='7d', json
     if not m:
         cli.stop(f"usage -Context: -Since '{since}': <n>m, <n>h or <n>d", 2)
     cut = clock.now() - datetime.timedelta(minutes=float(m.group(1)) * {'m': 1, 'h': 60, 'd': 1440}[m.group(2)])
-    u = get_usage(seconds=fparam('usage.passSeconds')) if refresh else read_usage_result()
+    u = get_usage(seconds=fparam('usage.passSec')) if refresh else read_usage_result()
     if not u:
         print('usage -Context: no usage pass yet (bossy.py budget -Usage, or -Refresh)')
         return 1

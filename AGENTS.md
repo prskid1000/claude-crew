@@ -76,7 +76,7 @@ The main session routes every request by `ROUTER.md` and follows its "Coordinato
   worktrees (`crafty.py wt`), commits with `crafty.py wt commit`; never install into linked `node_modules` / `.venv`; no `git
   stash`, `--no-verify` or ungated builds (guard). Rebase (`wt sync`) before editing, pushing and merging; merge only on a green
   pipeline, producers before consumers.
-- **Waits** (the prompt cache lives 5 min): one call idles <= 270 s (`guard.warmSeconds`): Monitor `timeout_ms` <= 270000
+- **Waits** (the prompt cache lives 5 min): one call idles <= 270 s (`guard.warmSec`): Monitor `timeout_ms` <= 270000
   returns at once: end your turn for its notice, re-arm only on the expiry notice; kit waits (`decide wait`, `envy.py wait`,
   `use`, `deploy`) return within it: rerun them. A workflow step's turn end is its result: never end it on a queued or running
   command; wait in the foreground (a <= 90 s until-loop on its output, Read it, repeat).
