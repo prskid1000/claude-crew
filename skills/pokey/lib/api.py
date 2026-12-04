@@ -121,7 +121,7 @@ def _hmap(pairs):
     return m
 
 
-def http(method, uri, headers, body, ctype, timeout, ctx=None, opener=None, ua=None):
+def send_http(method, uri, headers, body, ctype, timeout, ctx=None, opener=None, ua=None):
     """-> (status, content str | bytes, content-type, header map); no answer: (0, 'ERR <msg>', '', {})."""
     h = dict(headers)
     if ua and not any(k.lower() == 'user-agent' for k in h):
@@ -300,7 +300,7 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
         op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), *([urllib.request.HTTPSHandler(context=ctx)] if ctx else []))
         hd = dict(mark['headers']) if mark else {}
         data = urllib.parse.urlencode({k: '' if v is None else v for k, v in b.items()}) if form else json.dumps(b)
-        code, content, _, _ = http('POST', lu, hd, data, 'application/x-www-form-urlencoded' if form else 'application/json', 60, opener=op,
+        code, content, _, _ = send_http('POST', lu, hd, data, 'application/x-www-form-urlencoded' if form else 'application/json', 60, opener=op,
                                    ua=mark['ua'] if mark else None)
         if code == 0 or code >= 400:
             if refresh or code not in (401, 403):
@@ -355,7 +355,7 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
         if tenant and t.get('tenantHeader'):
             h[t['tenantHeader']] = tenant
         st['sent'] = h
-        return http(method, uri, h, body, content_type, timeout_sec, ctx=ctx, ua=mark['ua'] if mark else None)
+        return send_http(method, uri, h, body, content_type, timeout_sec, ctx=ctx, ua=mark['ua'] if mark else None)
 
     t0 = time.monotonic()
     res = do_call(tok)
