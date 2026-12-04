@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L20 helpers · L124 outcomes · L426 summary · L785 patterns · L910 rules · L1219 retro due · L1248 tidy ·
-  L1561 collisions · L1593 decisions · L1680 run end · L1859 decision loops · L2220 params · L2329 ci tasks · L2443 planned ·
-  L2511 qa
+  L1560 collisions · L1592 decisions · L1679 run end · L1858 decision loops · L2219 params · L2328 ci tasks · L2442 planned ·
+  L2510 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1285,8 +1285,7 @@ def invoke_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detac
             return lo if isinstance(lo, dict) and lo.get('pid') and proc.pid_alive(lo['pid'], lo.get('start') or None) else None
         if not osp.exists(pf + '.json') and not holder():
             a = [proc.python_exe(), '-X', 'utf8', osp.join(paths.SKILLS, 'bossy', 'bossy.py'), 'tidy', 'prep', '-Json', '-Run', prep_run] + (['-DryRun'] if dry_run else [])
-            fl = (subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP) if os.name == 'nt' else 0
-            pp = subprocess.Popen(a, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=fl, start_new_session=os.name != 'nt')
+            pp = proc.spawn_hidden(a, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             jsonio.write_atomic(lk, _compact({'pid': pp.pid, 'start': proc.pid_start(pp.pid), 'run': prep_run}))
         until = time.time() + util.fparam('guard.fgTimeoutMaxSec') - 30   # returns under the cap: the step reruns it
         while not osp.exists(pf + '.json') and holder() and time.time() < until:

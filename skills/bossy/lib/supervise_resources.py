@@ -11,8 +11,8 @@ cards of supervise-stats / usage / task-clock / settings-edit by dynamic scope; 
 dash_live.write_dash_files, which renders once that renderer is ported.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L1003 shells · L1437 page · L2602 release ·
-  L2723 lines · L2764 cleanup · L2899 launch · L3012 pause · L3289 origin · L3331 page assets
+Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L1003 shells · L1437 page · L2598 release ·
+  L2719 lines · L2760 cleanup · L2895 launch · L3008 pause · L3285 origin · L3327 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -1466,11 +1466,7 @@ def dash_link(path=''):
 
 def _spawn_serve():
     kb = osp.join(paths.SKILLS, 'bossy', 'kitbag.py')
-    flags = 0
-    if os.name == 'nt':
-        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW   # no window
-    subprocess.Popen([proc.python_exe(), '-X', 'utf8', kb, 'serve', 'ensure'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True,
-                     creationflags=flags, start_new_session=not IS_WIN)
+    proc.spawn_hidden([proc.python_exe(), '-X', 'utf8', kb, 'serve', 'ensure'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
 
 
 def start_dash_server(spawn=None):

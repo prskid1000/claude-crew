@@ -27,8 +27,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L44 coverage · L62 paths · L71 state · L119 the one name normaliser (owner 2026-11-25) · L298 kitlog · L427 load ·
-  L1005 lint · L1414 lint command · L1701 audit · L1830 registry · L1891 runOn · L1950 tools · L2038 parity · L2734 arch lint ·
-  L2970 prose · L3077 code · L3269 sections · L3393 budget · L3414 migrate · L3662 plugins · L3831 state lint · L4019 main
+  L1005 lint · L1425 lint command · L1712 audit · L1841 registry · L1902 runOn · L1961 tools · L2049 parity · L2745 arch lint ·
+  L2981 prose · L3088 code · L3280 sections · L3404 budget · L3425 migrate · L3673 plugins · L3842 state lint · L4030 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -1023,6 +1023,26 @@ def js_code(src):
         i += 1
     return ''.join(out)
 
+HIDDEN_RX = {   # (hit, its pass up to 2 lines above or in the call's next line); arch-ok: flag names
+    '.py': [(r'(?:\bsubprocess\.|[=|(,]\s*|\bimport\s+[\w, ]*)(?:DETACHED_PROCESS|CREATE_NEW_CONSOLE)\b|\b(?:creationflags|fl|flags)\s*=(?!=).*\b0x0*(?:8|10)\b|\bcreationflags\s*=\s*(?:8|16)\b', None,   # hidden-ok: the rule
+             'DETACHED_PROCESS / CREATE_NEW_CONSOLE voids CREATE_NO_WINDOW (its console children each open a window)'),   # arch-ok: flag names
+            (r'\bstart_new_session\s*=\s*True', r'CREATE_NO_WINDOW|STARTF_USESHOWWINDOW', 'a new session with no hidden-window branch'),   # arch-ok: flag names
+            (r'\bPopen\((?=.*(?:python_exe\(\)|sys\.executable))', r'creationflags\s*=\s*(?!0\b)', 'a Popen of python outside proc.spawn_hidden')],
+    # node: detached = no console on Windows (windowsHide no help: its console children got windows)
+    '.js': [(r'\bdetached:\s*true', r"platform\s*!==\s*'win32'|hidden-ok", 'a detached child on Windows')]}
+
+def hidden_window_hits(ext, ls):
+    """HIDDEN-WINDOW: (line no, why) of each start of a program that can put a console window on the desktop."""
+    out = []
+    for i, line in enumerate(ls):
+        if re.match(r"\s*(#|//|@\(\s*')", line) or 'hidden-ok' in line:
+            continue
+        for hit, ok, why in HIDDEN_RX.get(ext, []):
+            near = '\n'.join(ls[max(0, i - 2):i + 2] if hit.startswith(r'\bPopen') else ls[max(0, i - 2):i + 1])
+            if re.search(hit, line, re.I) and not (ok and re.search(ok, near, re.I)):
+                out.append((i + 1, why))
+    return out
+
 def lint(k, g=None, org_terms=None):
     probs = []
 
@@ -1254,18 +1274,9 @@ def lint(k, g=None, org_terms=None):
                 bad('DESKTOP-OPEN', f'{f}:{i + 1}', 'opens a file, browser or app on the desktop without an explicit --open / -Open flag (kit-admin.md "Shapes")')
     # ---- a shell started without a hidden window opens a console on the owner's screen
     # (Windows Terminal hosts every new visible console); a detached child, or a scheduled task's action, has no console to inherit
-    rx_win = {'.py': (r'creationflags\s*=.*(?:DETACHED_PROCESS|CREATE_NEW_CONSOLE)|\bstart_new_session\s*=\s*True', r'CREATE_NO_WINDOW|STARTF_USESHOWWINDOW'),   # arch-ok: flag names
-              # node: detached = no console on Windows (windowsHide no help: its console children got windows)
-              '.js': (r'\bdetached:\s*true', r"platform\s*!==\s*'win32'|hidden-ok")}   # arch-ok: Windows window flags
     for f in counted:
-        ext = osp.splitext(f)[1]
-        if ext not in rx_win:
-            continue
-        ls = k.texts.get(f, '').splitlines()
-        for i, line in enumerate(ls):
-            if re.search(rx_win[ext][0], line, re.I) and not re.match(r"\s*(#|//|@\(\s*')", line) \
-                    and not re.search(rx_win[ext][1], '\n'.join(ls[max(0, i - 2):i + 1]), re.I):   # a splat or flags set up to 2 lines above
-                bad('HIDDEN-WINDOW', f'{f}:{i + 1}', 'starts a program without a hidden window (-WindowStyle Hidden / -NoNewWindow, CREATE_NO_WINDOW, node: lib/engine_playwright.py spawnHidden, a scheduled task via conhost --headless): a console window opens on the desktop')   # arch-ok: message text
+        for ln, why in hidden_window_hits(osp.splitext(f)[1], k.texts.get(f, '').splitlines()):
+            bad('HIDDEN-WINDOW', f'{f}:{ln}', f'{why}: a console window opens on the desktop (_kit/proc.py spawn_hidden; node: lib/engine_playwright.py spawnHidden; a scheduled task: conhost --headless)')   # arch-ok: message text
     # ---- waste guards (2026-11-18 audit): a short fixed sleep in a loop that calls the host, ssh or re-reads files polls
     # forever at full rate; a bossy -Recurse over the runtime trees walks ~140k files per sweep
     rx_call = r'host_verb|bounded_ssh|\bssh\b|\bglab\b|\bgh\b|json\.loads?\(|read_json\(|read_text\('

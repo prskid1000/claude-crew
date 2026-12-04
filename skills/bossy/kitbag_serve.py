@@ -576,8 +576,9 @@ def spawn():
     if os.name != 'nt':   # POSIX opens no console window (CREATE_NO_WINDOW is the Windows flag below)
         subprocess.Popen(cmd, start_new_session=True, **quiet)
         return
-    try:   # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB
-        subprocess.Popen(cmd, creationflags=0x08 | 0x200 | 0x08000000 | 0x01000000, close_fds=True, **quiet)
+    from _kit import proc
+    try:   # hidden console + CREATE_BREAKAWAY_FROM_JOB
+        proc.spawn_hidden(cmd, extra=0x01000000, close_fds=True, **quiet)
     except OSError:   # the job forbids breakaway: WMI starts it outside (guard_client.py plain())
         cl = subprocess.list2cmdline(cmd).replace("'", "''")
         ps = ("$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ ShowWindow = [uint16]0 }; $null = Invoke-CimMethod "

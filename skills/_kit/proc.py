@@ -1,4 +1,4 @@
-"""Processes (Invoke-KitExe, Resolve-Tool, Get-Python, Get-KitHolder, Get-KitPidStart, Test-KitPid).
+"""Processes (Invoke-KitExe, Resolve-Tool, Get-Python, Get-KitHolder, Get-KitPidStart, Test-KitPid, spawn_hidden).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, os, re, shutil, subprocess, sys
 
@@ -30,6 +30,38 @@ def python_exe():
     return sys.executable or which('python3', 'python') or 'python'
 
 
+NO_WINDOW = subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0
+
+
+def has_console():
+    """Windows: this process has a console its children share (a headless or hidden one too); POSIX: True (no console windows)."""
+    import ctypes
+    return bool(ctypes.windll.kernel32.GetConsoleCP()) if os.name == 'nt' else True
+
+
+def fg_flags():
+    """creationflags of a foreground console child: share our console; none to share -> a hidden one, not a window."""
+    return 0 if has_console() else NO_WINDOW
+
+
+def hidden_flags(group=True, extra=0):
+    """Windows creationflags of a background child: CREATE_NO_WINDOW = a hidden console its console children share. Never
+    DETACHED_PROCESS (or pythonw): it voids CREATE_NO_WINDOW and every console grandchild then opens a visible window."""
+    if os.name != 'nt':
+        return 0
+    return NO_WINDOW | (subprocess.CREATE_NEW_PROCESS_GROUP if group else 0) | extra
+
+
+def spawn_hidden(argv, group=True, extra=0, **kw):
+    """Start a background child with no window -> Popen (Windows: hidden_flags; POSIX: own session when group); the one helper
+    for every kit Popen of python (lint HIDDEN-WINDOW)."""
+    if os.name == 'nt':
+        kw['creationflags'] = hidden_flags(group, extra)
+    else:
+        kw.setdefault('start_new_session', group)
+    return subprocess.Popen(argv, **kw)
+
+
 def run_exe(exe, args=(), timeout=60, cwd=None, stdin=None, env=None, raw=''):
     """Invoke-KitExe: run a program, capture UTF-8 out / err; code 127 when missing, -1 + timed_out on timeout (tree killed).
     raw: the argument string as is (-Raw; Windows command line, else shell-split); stdin: text fed to the child (-In)."""
@@ -43,7 +75,8 @@ def run_exe(exe, args=(), timeout=60, cwd=None, stdin=None, env=None, raw=''):
         argv = [path, *map(str, args)]
     try:
         p = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
-                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace')
+                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', errors='replace',
+                             creationflags=fg_flags())
     except OSError as e:
         return ExeResult(127, '', f'{exe}: {e}')
     try:

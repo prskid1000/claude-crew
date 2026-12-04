@@ -153,7 +153,7 @@ def test_land_kept_while_dir_tests_run(tmp_path):
     from bossy.lib import kit_admin
     (tmp_path / 'tests').mkdir()
     assert not kit_admin.dir_tests_running(str(tmp_path))
-    p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)', str(tmp_path / 'tests' / 'kit_tests.py')])
+    p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)', str(tmp_path / 'tests' / 'kit_tests.py')])   # hidden-ok: the runner's console
     try:
         h = {'graceLeft': 3, 'graceMin': 10}
         assert kit_admin.dir_tests_running(str(tmp_path), h) and h['graceLeft'] is None

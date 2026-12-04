@@ -361,7 +361,7 @@ def test_mysqld_lock_takeover(tmp_path, capsys):
     for run, age, wait in (('1:1', 0, 0.5), ('self', 20, 0.05)):
         d = tmp_path / f'lock-{len(got)}'
         d.mkdir()
-        hp = subprocess.Popen([sys.executable, '-X', 'utf8', '-c', HOLD, osp.join(SRC, 'tests', 'py'), str(d), run, str(age)])
+        hp = subprocess.Popen([sys.executable, '-X', 'utf8', '-c', HOLD, osp.join(SRC, 'tests', 'py'), str(d), run, str(age)])   # hidden-ok: the runner's console
         try:
             for _ in range(100):
                 if (d / 'held').exists():
