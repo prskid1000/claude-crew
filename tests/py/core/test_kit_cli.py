@@ -37,3 +37,11 @@ def test_cli_varargs_on_error_and_usage_line(capsys, monkeypatch):
     assert cli.run_verb('x.py', 'need', need, [], usage='x.py <verb>\n  need go|stop -Agent <a>  does it\n') == 2
     err = capsys.readouterr().err
     assert 'missing -Sub, -Agent. Verbs: go, stop. Usage: need go|stop -Agent <a>  does it' in err
+
+
+def test_dispatch_help_lists_verbs_only_when_usage_names_none(capsys):
+    verbs = {'go': 'm:f', 'old': 'pending:a'}
+    assert cli.dispatch('x.py', verbs, ['--help'], 'x.py: does it\n\ngo on reading\n') == 0
+    assert capsys.readouterr().out.endswith('Verbs: go\n')   # pending verbs left out; a prose line is no verb line
+    cli.dispatch('x.py', verbs, ['--help'], 'x.py: does it\n  go -A\n')
+    assert 'Verbs:' not in capsys.readouterr().out

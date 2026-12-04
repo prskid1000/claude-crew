@@ -276,7 +276,7 @@ def dispatch(script, verbs, argv, usage):
     verb = argv[0] if argv else ''
     if not verb or verb in ('--help', '-h', '-?', '-help', 'help'):
         print(usage.strip('\n'))
-        if not any(re.search(rf'(?m)^\s+{re.escape(v)}\b', usage) for v in verbs):   # a docstring with no verb lines (audit C2)
+        if not any(re.search(rf'(?m)^[ \t]+{re.escape(v)}\b', usage) for v in verbs):   # a docstring with no verb lines (audit C2)
             print(f"Verbs: {', '.join(sorted(v for v, t in verbs.items() if not str(t).startswith(PENDING + ':')))}")
         return 0 if verb else 2
     target = verbs.get(verb.lower())

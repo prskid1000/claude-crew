@@ -332,6 +332,26 @@ def test_untracked_tracked_mr_not_asked(untracked, monkeypatch):
     assert 'a!3' in _what(u['flag'](s, n + dt.timedelta(minutes=2))) and u['chg'] == 2
 
 
+def test_untracked_off_without_tracker(kit_conf, monkeypatch):
+    """tracker.type none: no untracked-MR WATCH, no host call (was a TrackerType attr no conf has: never skipped)."""
+    sec = kitfn('bossy.lib.supervise', 'sec_untracked_mrs', 'supervise')
+    monkeypatch.setitem(sec.__globals__, 'fn', lambda name: pytest.fail(f'called {name}'))
+    kit_conf({'tracker': {'type': 'none'}})
+    sw = type('SW', (), {'state': {}, 'dt': None, 'flags': [], 'within': lambda self, x: True})()
+    assert sec(sw) is None and sw.flags == []
+
+
+def test_prior_foreign_tag(kit_conf):
+    """tracker.branchTag: a tag-prefixed hit of its own task is no PRIOR; another task's is, unless a live brief names both."""
+    pf = kitfn('bossy.lib.supervise_resources', 'prior_foreign', 'supervise')
+    kit_conf({'tracker': {'branchTag': 'CU-'}})
+    own, other = {'task': 'abc1', 'reason': '', 'matched': [{'ref': 'f/CU-abc1-x'}]}, {'ref': 'f/CU-zzz9-y'}
+    assert list(pf(own, [])) == [] and list(pf({**own, 'matched': [other]}, [])) == [other]
+    assert list(pf({**own, 'matched': [other]}, ['wave: abc1 and zzz9'])) == []
+    kit_conf({'tracker': {'branchTag': ''}})
+    assert list(pf({**own, 'matched': [other]}, ['wave: abc1 and zzz9'])) == [other]   # no tag: no task id read from a ref
+
+
 # ---- RT2 (retro 1508): pipes -Repo -Branch reads the branch's newest pipeline and names its failed job; -Branch alone = usage
 def test_pipes_branch(kit_env, monkeypatch, capsys, cli):
     from _kit import host as khost
