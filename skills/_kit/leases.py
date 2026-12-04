@@ -269,8 +269,8 @@ def update_lease(l):
         l['graceMin'] = float(param('idle.graceMinutes'))   # read once: a running grace keeps its value
     left = float(l['graceMin']) - _minutes(now, _dt(l['seen']))
     if left <= 0 and l.get('slot'):   # past the grace: a live successor's board row lists the slot (crafty wt pool)
-        mv = _slot_mover()
-        if mv and mv(l):
+        mv, hd = _slot_mover()
+        if mv and (mv(l) or hd(l)):   # moved to a successor, or its session's board row still beats: never re-leased
             return True
     import math
     l['graceLeft'] = max(0, math.ceil(left))
@@ -281,12 +281,12 @@ def update_lease(l):
 
 
 def _slot_mover():
-    """Move-KitSlotLease (crafty wt pool, area crafty) when that module is ported; None otherwise."""
+    """(Move-KitSlotLease, Get-KitSlotBoardHolder) of crafty wt pool; (None, None) when that module is missing."""
     try:
-        from crafty.lib.wt_pool import move_slot_lease
-        return move_slot_lease
+        from crafty.lib.wt_pool import move_slot_lease, slot_board_holder
+        return move_slot_lease, slot_board_holder
     except ImportError:
-        return None
+        return None, None
 
 
 def release_lease(agent, r):

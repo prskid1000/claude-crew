@@ -136,6 +136,20 @@ def test_leases_log_beats_pauses(kit_env, monkeypatch):
     assert leases.live_cached('k', lambda: 1) == 1 and leases.live_cached('k', lambda: 2) == 1
 
 
+def test_slot_kept_while_its_board_row_beats(kit_env):
+    now = dt.datetime.now(dt.timezone.utc)
+    ago = lambda m: paths.kit_stamp('stored', now - dt.timedelta(minutes=m))   # noqa: E731
+    row = {'agent': 'devy-a', 'session': 'sA', 'status': 'working', 'holderPid': os.getpid(), 'beat': ago(40), 'joined': ago(90)}
+    rf = osp.join(paths.kit_path('board', create=True), 'sA.json')
+    slot = lambda: {'slot': 'repo·Osprey', 'path': 'D:/wt/repo-osprey', 'agent': 'devy-a', 'session': 'sA', 'holderPid': DEAD, 'seen': ago(30), 'graceMin': 10}  # noqa: E731
+    jsonio.write_atomic(rf, json.dumps(row))
+    assert leases.update_lease(slot()) is True   # quiet past the grace, its row not left: never re-leased
+    jsonio.write_atomic(rf, json.dumps(dict(row, beat=ago(26 * 60))))
+    assert leases.update_lease(slot()) is False   # last beat older than board.rowHours
+    jsonio.write_atomic(rf, json.dumps(dict(row, status='left')))
+    assert leases.update_lease(slot()) is False
+
+
 def test_skeleton_config_jsonio_paths(kit_env):
     assert paths.fnv('abc é') == 'e7f29488' and paths.hash_text('x') == '2D711642B726B04401627CA9FBAC32F5C8530FB1903CC4DB02258717921A4881'
     assert paths.task_id_ok('CU-1') and not paths.task_id_ok('--help') and not paths.task_id_ok(' x')

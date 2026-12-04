@@ -6,7 +6,8 @@ One rule (`_kit.leases.update_lease``, lint LEASE-HOLDER) for env services, brow
 slots; only owner holds (`envy.py up -Owner`, phone `manual`) keep minutes, with a reminder.
 - **Worktree slots** (`crafty.py wt lease / release / pool`): a fixed pool per repo (`pool.size`), created lazily, never
   deleted; a released slot keeps its build caches and goes detached, a fair queue when all are leased; a slot belongs to the
-  board session that leased it: another live session's release (the same lease name) keeps it. Names:
+  board session that leased it: another live session's release (the same lease name) keeps it, and while that session's row
+  is not left and beat within `board.rowHours` no grace frees it (`wt lease` names the holder). Names:
   [worktrees.md](worktrees.md).
 - **Local AI**, held by a process: `local-stt` (`skills/pokey/media.md`) one job, RAM via the memory gate; `local-model`
   (`crafty.py local`) `models.local.maxConcurrent` seats.

@@ -2,7 +2,7 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L15 git · L29 slots · L81 worktrees · L124 lanes · L442 names · L645 helpers · L717 branches · L1108 sweep ·
-  L1141 pool · L1266 lease · L1580 release · L1705 sync · L1945 pool verb · L2061 sweep verb · L2286 progress
+  L1141 pool · L1273 lease · L1587 release · L1712 sync · L1952 pool verb · L2068 sweep verb · L2293 progress
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
@@ -1263,6 +1263,13 @@ def live_lease_row(l):
     return r if isinstance(r, dict) and str(r.get('status') or '') != 'left' and not r.get('takenOverBy') and leases.holder_alive(r) is not False else None
 
 
+def slot_board_holder(l):
+    """Get-KitSlotBoardHolder: the live board row (live_lease_row, beat within board.rowHours) holding slot l, else None."""
+    r = live_lease_row(l) if l.get('slot') else None
+    b = clock.parse((r or {}).get('beat') or (r or {}).get('joined'), naive=True)
+    return r if b and (clock.now(naive=True) - b).total_seconds() / 3600 < params.num('board.rowHours') else None
+
+
 # ---- lease: wt lease (o = Invoke-Wt's parameters)
 def prior_named_override(task):
     """Get-KitPriorNamedOverride: a launch-named task whose prior check found only like-titled tasks -> the reason, else ''."""
@@ -1633,7 +1640,7 @@ def wt_release(o):
     me, keep = o.session or lease_session('', 'release'), []   # the caller only: a name match proves nothing here
     for f, x in held:
         hr = live_lease_row(x)
-        if hr and me and str(hr.get('session') or '') != me and not o.force:
+        if hr and not o.force and (str(hr.get('session') or '') != me if me else str(hr.get('agent') or '') != o.agent):   # no caller session: only the holder by name
             print(f"KEPT {x['slot']}: leased by live session {hr.get('session')} ({hr.get('agent')}); its leave releases it (board msg {hr.get('agent')}; -Session <yours> when it is yours)")
             continue
         keep.append((f, x))
