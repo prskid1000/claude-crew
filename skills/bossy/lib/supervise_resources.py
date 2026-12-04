@@ -2338,7 +2338,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     due_at = (at + datetime.timedelta(minutes=num(due_min))).strftime('%H:%M')
     head_sec = (f"<div class=meta><span id=age class=chip title='Last sweep {at.strftime('%Y-%m-%d %H:%M')} (times: UTC{io[-6:]})' data-at='{io}' data-next='{e(next_min)}'></span>"
                 f"<span id=nx title='{e(j.get('next'))}' data-due='{due_at}' data-dn='{e(due_min)}' data-tail='{e(nx_tail)}'>next {due_at}</span>"
-                f"<span id=lvs class=chip data-rs='{rnd(num(ss.param('dashboard.refreshSeconds')))}' title='the last sweep'>as of {at.strftime('%H:%M')}</span></div>"
+                f"<span id=lvs class=chip data-rs='{rnd(num(ss.param('dashboard.keepAliveSeconds')))}' title='the last sweep'>as of {at.strftime('%H:%M')}</span></div>"
                 f"<nav class=jl aria-label='Sections'>{''.join(f'<a href={chr(39)}#sec-{a}{chr(39)}>{b}</a>' for a, b in (('flags', 'Flags'), ('runs', 'Runs'), ('machine', 'Machine'), ('trends', 'Trends'), ('internals', 'Kit internals')))}"
                 f"<span class='chip lv ACT'>{n_act} ACT</span><span class='chip lv WATCH'>{n_watch} WATCH</span></nav><span id=kc-title hidden>{e(title)}</span>{ps(sx_p.get('keys'))}")
     tbar = ("<div class=sp></div>"

@@ -95,7 +95,7 @@ def claude_running():
         return any((n := (p.info['name'] or '').lower()) == 'claude' or n.startswith('claude.exe') for p in psutil.process_iter(['name']))  # self-update renames to claude.exe.old.*
     except ImportError:
         pass
-    cmd = ['tasklist', '/FI', 'IMAGENAME eq claude.exe', '/NH'] if os.name == 'nt' else ['pgrep', '-x', 'claude']
+    cmd = ['tasklist', '/FI', 'IMAGENAME eq claude.exe*', '/NH'] if os.name == 'nt' else ['pgrep', '-x', 'claude']
     try:
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=10)
         return 'claude.exe' in r.stdout.lower() if os.name == 'nt' else r.returncode == 0

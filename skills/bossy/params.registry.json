@@ -3,7 +3,8 @@
  "_renamed": { "board.transcriptRetryMinutes": "supervise.transcriptRetryMinutes", "pool.waitFreshMinutes": "supervise.waitFreshMinutes", "phone.waitFreshMinutes": "supervise.waitFreshMinutes",
   "decide.topicSimilarity": "similarity.wordOverlap.topic", "decide.sameChoice": "similarity.wordOverlap.sameChoice", "decide.ruleMatch": "similarity.wordOverlap.ruleMatch",
   "outcomes.causeSimilarity": "similarity.wordOverlap.cause", "tidy.groupSimilarity": "similarity.wordOverlap.group", "tidy.regressionSimilarity": "similarity.wordOverlap.regression",
-  "deploy.deployedKeepHours": "deploy.keepHours.deployed", "deploy.planKeepHours": "deploy.keepHours.plan" },
+  "deploy.deployedKeepHours": "deploy.keepHours.deployed", "deploy.planKeepHours": "deploy.keepHours.plan",
+  "dashboard.refreshSeconds": "dashboard.keepAliveSeconds" },
  "params": {
   "idle.graceMinutes": "quantile q=.95 k=1.5 tier=timing src=gap default=10 unit=min",
   "localEnv.needGB.jvm": "peak k=1.15 tier=structural src=peak default=3 unit=GB",
@@ -49,7 +50,7 @@
   "gate.kindGB.other": "peak k=1.15 tier=structural src=peak default=2 unit=GB",
   "supervise.heartbeatMinutes": "aimd min=5 safe=down tier=timing src=gap default=15 unit=min",
   "dashboard.port": "config tier=behaviour default=47831",
-  "dashboard.refreshSeconds": "config tier=behaviour default=30 unit=s",
+  "dashboard.keepAliveSeconds": "config tier=behaviour default=25 unit=s",
   "dashboard.collectSeconds": "quantile q=.95 k=10 tier=timing src=elapsed default=300 floor=60 unit=s",
   "dashboard.sectionSeconds": "quantile q=.95 k=10 tier=timing src=elapsed default=30 floor=10 unit=s",
   "budget.estimate": "ewma k=1 min=10 gate=accuracy tier=timing src=spend unit=tokens",
