@@ -74,7 +74,7 @@ def test_crew_tool_allowlists(tmp_path, mods, role_kit, monkeypatch):
 
     def run_filter(mode, text):
         old = (sys.stdin, sys.stdout)
-        monkeypatch.setattr(pt, 'KIT_DIR', str(tk))
+        monkeypatch.chdir(tk)
         sys.stdin, sys.stdout = Pipe(text.encode('utf-8')), Pipe()
         try:
             pt.tools_filter(mode, 'agents/da.md')
@@ -292,7 +292,7 @@ def test_precommit_stages_regenerated_tools(git_kit, fake_exe, monkeypatch):
 
 
 def test_kittools_filter_in_a_repo(tmp_path):
-    tg = tmp_path / 'tg' / 'ws' / '.claude'
+    tg = tmp_path / 't g' / 'ws' / '.claude'   # a space: the quoted filter command
     for sub in ('kitlib/bossy', 'kitlib/crafty', 'skills/crafty', 'agents'):
         (tg / sub).mkdir(parents=True)
     import glob, shutil
@@ -318,7 +318,15 @@ def test_kittools_filter_in_a_repo(tmp_path):
     out = line((tg / 'agents' / 'devy.md').read_text(encoding='utf-8'))
     status += git(tg, 'status', '--porcelain').stdout.strip()
     cmd = git(tg, 'config', '--local', 'filter.kittools.smudge').stdout
-    assert (tg / 'kitlib' / 'bossy').as_posix() in cmd   # absolute: a worktree on an older commit has no kitlib/ in its cwd
+    assert (tg / 'kitlib' / 'bossy').as_posix() in cmd
+    old = tmp_path / 'old-.claude'   # a linked worktree on a commit without kitlib/: the shared filter must still pass its files through
+    git(tg, 'worktree', 'add', '-q', '--orphan', '-b', 'old', str(old))
+    (old / 'agents').mkdir()
+    (old / 'agents' / 'devy.md').write_text('---\nname: devy\n---\nb\n', encoding='utf-8')
+    (old / '.gitattributes').write_text('agents/*.md filter=kittools\n')
+    git(old, 'add', '-A')
+    assert 'filter' not in git(old, 'status', '--porcelain').stderr.lower() and not git(old, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'o').returncode
+    assert not git(old, 'status', '--porcelain').stdout.strip()
     assert rendered.endswith(', mcp__db') and out == rendered and 'mcp__db' not in committed and not status
 
 
