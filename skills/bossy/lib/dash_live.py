@@ -3,7 +3,7 @@
 supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack), the
 shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
 Usage: imported by bossy.lib.supervise (-Collect) and supervise_resources (the report). Exit codes: collect() returns 3 = skipped.
-Sections: L15 collect · L71 json · L153 files · L247 rows · L301 live
+Sections: L15 collect · L77 json · L159 files · L253 rows · L307 live
 """
 import json, os, re
 import os.path as osp
@@ -14,8 +14,14 @@ from bossy.lib import util
 
 # ---- collect: one code path for the sweep and the server's refresh
 def _js(o):
-    """ConvertTo-Json -Compress (one JSON form for the files)."""
-    return json.dumps(o, ensure_ascii=False, separators=(',', ':'))
+    """ConvertTo-Json -Compress (one JSON form for the files); a datetime or date a source hands over is its ISO text."""
+    return json.dumps(o, ensure_ascii=False, separators=(',', ':'), default=_iso)
+
+
+def _iso(v):
+    if hasattr(v, 'isoformat'):   # datetime, date, time: the page's Date() reads ISO
+        return v.isoformat()
+    raise TypeError(f'Object of type {type(v).__name__} is not JSON serializable')
 
 
 def dash_live():
