@@ -39,3 +39,15 @@ def test_sweep_stale_osnext_and_checked(sv):
     lv = sv.live_data()
     assert not lv['sweep']['stale'] and lv['sweep']['osNext'] == now and lv['sweep']['hb'] >= 5
     assert lv['checked']['head'] == lv['sweep']['at']
+
+
+def test_dash_files_take_a_datetime_as_iso(tmp_path):
+    """write_supervise_html's data (dash_live _js, every section file): a datetime a source hands over is ISO, never a crash."""
+    import datetime
+    _kb()
+    from bossy.lib.dash_live import _js, _iso
+    t = datetime.datetime(2026, 12, 4, 15, 39, tzinfo=datetime.timezone.utc)
+    assert json.loads(_js({'at': t, 'day': t.date()})) == {'at': '2026-12-04T15:39:00+00:00', 'day': '2026-12-04'}
+    assert _iso(t.date()) == '2026-12-04'
+    with pytest.raises(TypeError):
+        _js({'x': object()})

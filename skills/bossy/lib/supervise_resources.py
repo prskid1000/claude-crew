@@ -11,8 +11,8 @@ cards of supervise-stats / usage / task-clock / settings-edit by dynamic scope; 
 dash_live.write_dash_files, which renders once that renderer is ported.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L998 shells · L1425 page · L2587 release ·
-  L2708 lines · L2749 cleanup · L2884 launch · L2997 pause · L3274 origin · L3316 page assets
+Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L998 shells · L1425 page · L2590 release ·
+  L2711 lines · L2752 cleanup · L2887 launch · L3000 pause · L3277 origin · L3319 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -1835,6 +1835,9 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
         _need(f'{dl_mod}:write_dash_files')(j, osp.dirname(pj))   # changed files only
         return page
     except Exception as e:
+        import traceback
+        tb = traceback.extract_tb(e.__traceback__)
+        e = f"{e} (at {', '.join(f'{osp.basename(t.filename)}:{t.lineno}' for t in tb[-3:])})"   # the page and WATCH name the failing line
         w = flag('WATCH', f'supervise page failed: {e}', 'Fix skills/bossy/lib/supervise_resources.py write_supervise_html.')
         d['flags'] = list(d.get('flags') or []) + [w]
         if isinstance(flags, list):
@@ -2413,7 +2416,7 @@ def _tuning_html(h, st):
             return ''
         if isinstance(v, (str, int, float, bool)):
             return ps(v)
-        return json.dumps(v, separators=(',', ':'), ensure_ascii=False)
+        return json.dumps(v, separators=(',', ':'), ensure_ascii=False, default=lambda x: x.isoformat() if hasattr(x, 'isoformat') else str(x))
 
     def t_src(s, note, dflt):   # state (· suffix: config) -> words; pinned / frozen / shadow kept
         if re.search(r'· |config|override|local', s, re.I):
