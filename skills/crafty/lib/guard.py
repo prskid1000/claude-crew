@@ -765,10 +765,12 @@ class _Guard:
                 if not _ieq(top, wf) and not osp.exists(_jp(top, '.git')):
                     return f'is in {top}, a folder of the worktree root that is no worktree'
             # only layout folders live at the runtime and work roots (2026-12-04: ~60 agent logs there, no owner, never swept)
-            par = _parent(wf)
-            if not bare and any(_ieq(par, r) for r in (self.rt_full, _jp(self.rt_full, 'work'))) and not osp.isdir(wf) \
-                    and osp.basename(wf).lower() not in {_s(v).rstrip('/').split('/')[-1].lower() for v in (paths.MAP.get('runtime') or {}).values()}:
-                return f'is a loose file at {par} (only kit folders live there)'
+            par, rmap = _parent(wf), paths.MAP.get('runtime') or {}
+            wk, segs = _s(rmap.get('work') or 'work/').strip('/'), [_s(v).strip('/').split('/') for v in rmap.values()]
+            ok = {s[0].lower() for s in segs} if _ieq(par, self.rt_full) else \
+                {s[1].lower() for s in segs if len(s) > 1 and _ieq(s[0], wk)} if _ieq(par, _jp(self.rt_full, wk)) else None
+            if not bare and ok is not None and not osp.isdir(wf) and osp.basename(wf).lower() not in ok:
+                return f'is no kit place at {par} (only kit folders live there)'
         if not bare:
             return self.stray_write(p, base)
         return None
