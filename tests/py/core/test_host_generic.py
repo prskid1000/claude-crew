@@ -106,14 +106,13 @@ def test_gitlab_parse_ref(gl):
     assert '|'.join(map(str, got)) == 'grp/shop|7|gitlab|True|grp/shop|9|gitlab|other/shop'
 
 
-def test_no_git_host(kit_conf, fake_exe, caplog):
+def test_no_git_host(kit_conf, fake_exe, capsys):
     from _kit.config import conf
     kit_conf({'repos': [{'name': 'shop'}]})
     calls = fake_exe('glab', lambda a, s: '')
     fake_exe('gh', lambda a, s: '')
-    with caplog.at_level(logging.WARNING):
-        m = kitfn('_kit.host', 'invoke')('mr.get', {'repo': 'shop', 'n': 1})
-    assert not m and 'unknown git host: set gitHostType' in caplog.text
+    m = kitfn('_kit.host', 'invoke')('mr.get', {'repo': 'shop', 'n': 1})   # _warn prints to stderr
+    assert not m and 'unknown git host: set gitHostType' in capsys.readouterr().err
     assert kitfn('_kit.host', 'host_user')() == '' and conf().git_host == '' and not calls
 
 
