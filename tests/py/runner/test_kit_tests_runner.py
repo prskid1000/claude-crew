@@ -28,6 +28,17 @@ def test_area_names_from_files_classnames_and_node_ids(kt, tmp_path):
     assert kt.area_of('tests/py/refs/test_tools.py::test_x[a]') == 'tools' and kt.area_of('tests.py.refs.test_tools.TestK') == 'tools'
 
 
+def test_real_smokes_of_the_picked_marker_folders_only(kt, tmp_path):
+    """owner 2026-12-04: an area's code change also runs that marker folder's `real` tests (never the picked files twice, never another folder)."""
+    for d, f, src in (('core', 'test_a.py', ''), ('core', 'test_b.py', 'import pytest\n@pytest.mark.real\ndef test_w():\n    pass\ndef test_l():\n    pass\n'),
+                      ('core', 'test_c.py', 'import pytest\npytestmark = [pytest.mark.real]\ndef test_x():\n    pass\n'),
+                      ('refs', 'test_d.py', 'import pytest\n@pytest.mark.real\ndef test_y():\n    pass\n')):
+        (tmp_path / d).mkdir(exist_ok=True)
+        (tmp_path / d / f).write_text(src)
+    assert kt.real_smokes(['tests/py/core/test_a.py'], str(tmp_path)) == {'b': ['tests/py/core/test_b.py::test_w'], 'c': ['tests/py/core/test_c.py']}
+    assert kt.real_smokes(['tests/py/core/test_b.py'], str(tmp_path)) == {'c': ['tests/py/core/test_c.py']}
+
+
 def test_wide_runs_refused_without_kit_tests_wide(kt):
     """rule-full-near (owner 2026-12-01): --full, --set, a marker run and an area list over kitTests.maxAreas need KIT_TESTS_WIDE=1."""
     assert 'refused (rule-full-near)' in kt.refuse_wide(True, '', 0, False, env={})
@@ -111,6 +122,7 @@ def _run(mini_kit, tmp_path, *args):
 
 
 @pytest.mark.slow
+@pytest.mark.real   # the area's smoke: kit_tests.py as git and the gate call it
 def test_end_to_end_green_writes_no_fail_log_red_keeps_one(mini_kit, tmp_path):
     fail_dir = osp.join(mini_kit, '.runtime', 'logs', 'kit-tests-fail')
     green = _run(mini_kit, tmp_path, '--area', 'g')

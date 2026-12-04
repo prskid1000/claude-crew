@@ -183,6 +183,7 @@ def pending(case):
     return isinstance(target, str) and target.startswith('pending:')
 
 
+@pytest.mark.real   # every case runs the new entry as a child process (the area's smoke is the area)
 @pytest.mark.parametrize('case', CASES, ids=[c['id'] for c in CASES])
 def test_compare(case, fixture_kit):
     if pending(case):

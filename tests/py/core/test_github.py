@@ -10,9 +10,12 @@ from helpers import add_deploy_record, kitfn
 
 HOST_ANSWERS = [   # (regex on gh's 2nd arg, stdout); the old script's switch -Regex order
     (r'pulls/7/files', '[{"filename":"a.txt"},{"filename":"b.txt","previous_filename":"old.txt"}]'),
-    (r'pulls/7$', '{"number":7,"state":"open","head":{"ref":"f/x","sha":"abc"},"base":{"ref":"main"},"mergeable":false,"mergeable_state":"dirty"}'),
-    (r'pulls/8$', '{"number":8,"state":"closed","merged_at":"2026-10-15T10:00:00Z","head":{"ref":"f/y"},"base":{"ref":"main"},"merge_commit_sha":"m8"}'),
-    (r'pulls\?state', '[{"number":7,"state":"open","head":{"ref":"f/x"},"base":{"ref":"main"}},{"number":9,"state":"open","head":{"ref":"f/z"},"base":{"ref":"main"}}]'),
+    (r'pulls/7$', '{"number":7,"title":"T7","state":"open","head":{"ref":"f/x","sha":"abc"},"base":{"ref":"main"},"mergeable":false,"mergeable_state":"dirty",'
+                  '"html_url":"https://github.com/o/r/pull/7"}'),   # every field the gh contract needs (tests/py/contracts.py)
+    (r'pulls/8$', '{"number":8,"title":"T8","state":"closed","merged_at":"2026-10-15T10:00:00Z","head":{"ref":"f/y","sha":"y8"},"base":{"ref":"main"},'
+                  '"merge_commit_sha":"m8","html_url":"https://github.com/o/r/pull/8"}'),
+    (r'pulls\?state', '[{"number":7,"title":"T7","state":"open","head":{"ref":"f/x","sha":"abc"},"base":{"ref":"main"},"html_url":"https://github.com/o/r/pull/7"},'
+                      '{"number":9,"title":"T9","state":"open","head":{"ref":"f/z","sha":"z9"},"base":{"ref":"main"},"html_url":"https://github.com/o/r/pull/9"}]'),
     (r'abc/check-runs', '{"check_runs":[{"status":"completed","conclusion":"success"},{"status":"completed","conclusion":"failure","details_url":"https://github.com/o/r/actions/runs/11/job/3"}]}'),
     (r'zzz/status$', '{"statuses":[{"state":"pending","context":"jenkins"}]}'),
     (r'branches/main/protection', '{"allow_force_pushes":{"enabled":false},"allow_deletions":{"enabled":false}}'),

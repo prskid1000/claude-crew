@@ -3,9 +3,10 @@ Markers: a test under tests/py/<area>/ gets the <area> marker (pytest.ini); run 
 Rule (owner 2026-12-04): logic tests are fake: in-process (kit_env, fake_exe, fake_tracker, fake_host, kit_conf), no child process, kit copy,
 git repo or mysqld; `real` tests (@pytest.mark.real) prove the wiring end to end (run / cli / entry, git_kit, mysqld), a few per area.
 Lint TEST-REAL refuses a new test using run / cli / entry / git_kit / mysqld without the mark. Kit copies come from one template per worker
-(kit_template), never from git per test.
+(kit_template), never from git per test. Every fake answer keeps its contract (tests/py/contracts.py: the same check runs on the real
+adapter in core/test_contracts.py).
 Usage: python -X utf8 -m pytest (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
-import os, re, shutil, subprocess, sys
+import json, os, re, shutil, subprocess, sys
 import os.path as osp
 
 import pytest
@@ -171,22 +172,31 @@ class FakeMiss(AssertionError):
 
 class Fake:
     """A fake adapter: records (verb, args) and answers from a dict verb -> value | callable(a); an explicit None answer is allowed.
-    A verb with no answer raises FakeMiss and lands in .misses: the fixture fails the test even when kit code swallowed the error."""
+    A verb with no answer raises FakeMiss, an answer that breaks its contract (tests/py/contracts.py) raises FakeMiss too; both land in
+    .misses: the fixture fails the test even when kit code swallowed the error. ci verbs are 'ci.<verb>'."""
     def __init__(self, kind, answers=None):
         self.kind, self.calls, self.answers, self.misses = kind, [], dict(answers or {}), []
 
-    def verbs(self):
+    def verbs(self, prefix=''):
+        from contracts import check
+
         def any_verb(a, verb):
+            verb = prefix + verb
             self.calls.append((verb, dict(a)))
             if verb not in self.answers:
                 self.misses.append(f'{self.kind} {verb} {dict(a)}')
                 raise FakeMiss(f'fake {self.kind}: no answer for verb {verb!r} (args {dict(a)}): set .answers[{verb!r}]')
             ans = self.answers[verb]
-            return ans(a) if callable(ans) else ans
+            val = ans(a) if callable(ans) else ans
+            bad = check(f'ci {verb[3:]}' if verb.startswith('ci.') else f'{self.kind} {verb}', val)
+            if bad:
+                self.misses += bad
+                raise FakeMiss(f'fake {self.kind}: the {verb!r} answer breaks its contract (tests/py/contracts.py): {bad[:3]}')
+            return val
         return {'*': any_verb}
 
     def check(self):
-        assert not self.misses, f'fake {self.kind} asked for verbs it holds no answer for: {self.misses[:5]}'
+        assert not self.misses, f'fake {self.kind}: verbs without an answer or answers that break their contract: {self.misses[:5]}'
 
 
 @pytest.fixture
@@ -202,10 +212,13 @@ def fake_tracker(kit_env, monkeypatch):
 
 @pytest.fixture
 def fake_host(kit_env, monkeypatch):
-    """gitHost fake: every host / ci verb recorded and answered from .answers; a verb without an answer fails the test."""
-    import _kit.adapters
-    f = Fake('host')
-    monkeypatch.setitem(_kit.adapters.ADAPTERS, 'host', {'fake': f.verbs()})
+    """gitHost fake: gitHostType 'fake'; every git-host verb ('mr.get') and ci verb ('ci.runs') recorded and answered from .answers;
+    a verb without an answer or an answer that breaks its contract fails the test."""
+    import _kit.adapters, _kit.host
+    f = Fake('git-host')
+    monkeypatch.setitem(_kit.adapters.ADAPTERS, 'git-host', {**_kit.adapters.ADAPTERS.get('git-host', {}), 'fake': f.verbs()})
+    monkeypatch.setitem(_kit.adapters.ADAPTERS, 'ci', {**_kit.adapters.ADAPTERS.get('ci', {}), 'fake': f.verbs('ci.')})
+    monkeypatch.setattr(_kit.host, 'host_type', lambda: 'fake')
     yield f
     f.check()
 
@@ -327,9 +340,11 @@ def cli(run):
 @pytest.fixture
 def fake_exe(monkeypatch):
     """fake_exe('gh', answer) -> calls ['gh <args>']: _kit.proc.run_exe of that program returns answer(args, stdin) (str | (code, out, err)
-    | ExeResult); other programs run. Modules that imported run_exe by name get the fake too (the kit runs CLIs only through it)."""
+    | ExeResult); other programs run. Modules that imported run_exe by name get the fake too (the kit runs CLIs only through it).
+    A successful answer to a call a CLI contract covers (tests/py/contracts.py CLI) that breaks it fails the test."""
     import _kit.proc as proc
-    real, fakes, calls = proc.run_exe, {}, []
+    from contracts import check, cli_contract
+    real, fakes, calls, breaks = proc.run_exe, {}, [], []
 
     def fake_run(exe, args=(), timeout=60, cwd=None, stdin=None, env=None):
         name = re.sub(r'\.(exe|cmd|bat|ps1)$', '', osp.basename(str(exe)), flags=re.I).lower()
@@ -338,10 +353,17 @@ def fake_exe(monkeypatch):
         args = [str(a) for a in args]
         calls.append(' '.join([name, *args]))
         r = fakes[name](args, stdin)
-        if isinstance(r, proc.ExeResult):
-            return r
-        code, out, err = r if isinstance(r, tuple) else (0, '' if r is None else str(r), '')
-        return proc.ExeResult(code, out, err)
+        if not isinstance(r, proc.ExeResult):
+            code, out, err = r if isinstance(r, tuple) else (0, '' if r is None else str(r), '')
+            r = proc.ExeResult(code, out, err)
+        contract = cli_contract(name, args)
+        if contract and not r.code:
+            try:
+                bad = check(contract, json.loads(r.out))
+            except ValueError:
+                bad = [f'{contract}: not JSON: {r.out[:60]!r}']
+            breaks.extend(f'{" ".join([name, *args])}: {b}' for b in bad)
+        return r
     fake_run.kit_fake = True   # a module imported mid-test keeps that test's fake: the next test replaces it too
     real = getattr(real, 'kit_real', real)
     fake_run.kit_real = real
@@ -354,7 +376,8 @@ def fake_exe(monkeypatch):
     def add(name, answer):
         fakes[name.lower()] = answer
         return calls
-    return add
+    yield add
+    assert not breaks, f'fake_exe answers break their CLI contract (tests/py/contracts.py; record real ones: contracts.py --record): {breaks[:5]}'
 
 
 @pytest.fixture

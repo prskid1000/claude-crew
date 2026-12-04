@@ -2,6 +2,8 @@
 Exit codes: pytest's."""
 import sys
 
+import pytest
+
 from pokey.lib.api import auth_headers
 
 
@@ -14,6 +16,7 @@ def test_command_signer_keeps_url_and_fills_per_token():
     assert h == {'X-Url': url, 'X-User': 'ann b x', 'X-Body': '{"k":1}'}
 
 
+@pytest.mark.real   # the area's smoke: a real shell pipe into a real signer process
 def test_command_signer_with_a_pipe_runs_through_the_shell():
     code = "import sys;print('X-Sig: '+sys.stdin.read().strip())"
     a = {'cmd': f'echo {{method}} | "{sys.executable}" -c "{code}"'}
