@@ -258,7 +258,7 @@ def test_outbox(kit_env, monkeypatch, check):
 @pytest.fixture
 def untracked(kit_conf, monkeypatch):
     from _kit import host as khost
-    kit_conf({'tracker': {'repos': ['a']}})
+    kit_conf({'trackerRepos': ['a']})
     mrd = dt.datetime.now(dt.timezone.utc).isoformat()
     st = {'chg': 0, 'fail': False}
 
@@ -319,6 +319,18 @@ def test_untracked_ci_answer_kept(untracked):
     s['untrackedMrs']['repos'].pop('a')
     f = u['flag'](s, n + dt.timedelta(minutes=1))
     assert f'{c1}:{u["chg"]}:{"a!3" in _what(f)}' == '2:2:True'
+
+
+def test_untracked_tracked_mr_not_asked(untracked, monkeypatch):
+    from _kit import host as khost
+    u, n, real, on = untracked, untracked['now'], khost.mr_tracked, {'v': True}
+    monkeypatch.setattr(khost, 'mr_tracked', lambda r, i, t=None: (on['v'] and str(i) == '3') or real(r, i, t))
+    s = u['s']()
+    f = u['flag'](s, n)
+    assert (u['chg'], 'a!3' in _what(f), s['untrackedMrs']['repos']['a']['mrs'][2]['ciOnly']) == (1, False, None)
+    on['v'] = False   # untracked since the list: not flagged unasked; its repo is listed and asked next beat
+    assert 'a!3' not in _what(u['flag'](s, n + dt.timedelta(minutes=1))) and 'a' not in s['untrackedMrs']['repos']
+    assert 'a!3' in _what(u['flag'](s, n + dt.timedelta(minutes=2))) and u['chg'] == 2
 
 
 # ---- RT2 (retro 1508): pipes -Repo -Branch reads the branch's newest pipeline and names its failed job; -Branch alone = usage

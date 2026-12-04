@@ -108,7 +108,7 @@ class Sweep:
         left = self.deadline - time.time()
         if name in self.starved:
             go = left > -10
-        elif tk.tier_of(name) != 'heavy':
+        elif name == self.cur or tk.tier_of(name) != 'heavy':   # a step inside the running section: its cost was charged at its start
             go = left > 0
         else:
             hold = sum(float(self.cost.get(x) or 0) for x in self.starved if x not in (name, self.cur) and x not in self.ran and tk.runs(x, self.tiers))
@@ -888,7 +888,6 @@ def sweep(tiers, auto_fix=False, me='', write=True, budget=240, scope=''):
     for name, f in SECTIONS:
         _run(sw, name, f)
     late = [s for s in sw.skipped if s not in sw.ran]
-    state['sweep'] = sw.learn()
     if write:   # the collector's gather is not a sweep
         log.write_log('calls', 'sweep', {'secs': {k: v for k, v in sw.ran.items() if v >= 0.5}, 'skipped': late, 'timedOut': list(sw.timed_out)})
     if late or sw.timed_out:
@@ -916,6 +915,7 @@ def sweep(tiers, auto_fix=False, me='', write=True, budget=240, scope=''):
     sw.line(f"sweep: {int(time.time() - now)} s ({' + '.join(sw.tiers)})")
     if sw.within('dashboard data'):
         _run(sw, 'dashboard data', sec_dashboard)
+    state['sweep'] = sw.learn()   # after the page: a skipped 'dashboard data' is starved too
     if write:
         jsonio.write_atomic(state_file(), jsonio.dumps(state))
         tk.write_wake(sw.wake)
