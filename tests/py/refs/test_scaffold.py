@@ -94,3 +94,15 @@ def test_bundle(kc):
     joined = ''.join(p.read_bytes().decode('utf-8') for p in srcs).replace('\r\n', '\n')
     joined = re.sub(r'\Aconst meta', 'export const meta', joined)   # p1's meta is exported only in the bundle
     assert '// bundle test marker' in bundle and '\r' not in bundle and body == joined and 'export const meta' not in srcs[0].read_text(encoding='utf-8')
+
+
+def test_port_target_names_a_missing_function(tmp_path):
+    """PORT-TARGET: a 'pkg.mod:fn' lookup (literal or f'{CONST}:fn') the module does not define; ref-ok lines skip."""
+    import importlib
+    from conftest import SRC
+    sys.path.insert(0, osp.join(SRC, 'skills', 'bossy'))
+    sc = importlib.import_module('kitbag').plugin('scaffold')
+    Path(tmp_path, 'skills', 'bossy', 'lib').mkdir(parents=True)
+    Path(tmp_path, 'skills', 'bossy', 'lib', 'usage.py').write_text('X = 1\ndef model_note():\n    pass\n', encoding='utf-8')
+    src = "US = 'bossy.lib.usage'\na = need(f'{US}:get_model_note')\nb = need('bossy.lib.usage:model_note')\nc = 'bossy.lib.usage:gone'  # ref-ok: x\n"
+    assert [p[1] for p in sc.port_targets(str(tmp_path), 'skills/x.py', src)] == ['skills/x.py:2']

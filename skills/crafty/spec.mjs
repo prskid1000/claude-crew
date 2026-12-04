@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Runs *.spec.ts / *.test.ts under plain node for web projects with no unit-test target (no Karma/Vitest/Jest/`test` script);
-// crafty.ps1 stack lists it as their test command, crafty.ps1 check -Step test falls back to it (memory gate):
-//   & <kit>/skills/crafty/crafty.ps1 check -Dir <web module> -Step test -Tests "src/app/x.service.spec.ts"
+// crafty.py stack lists it as their test command, crafty.py check -Step test falls back to it (memory gate):
+//   python -X utf8 <kit>/skills/crafty/crafty.py check -Dir <web module> -Step test -Tests "src/app/x.service.spec.ts"
 //   node <kit>/skills/crafty/spec.mjs [--dir <project>] [--tsconfig <file>] [--real-angular] [<spec> ...]
 // Bundled by the project's own esbuild + tsconfig (paths/baseUrl, experimentalDecorators). '@angular/core' -> stub
 // (no-op decorators; EventEmitter/signal/computed work; inject() throws) unless --real-angular or a spec imports
@@ -21,7 +21,7 @@ import { inspect } from 'node:util'
 // ---- kit paths: bundles are named under <runtime>/cache, never written (kit.example.json _paths; runtime = $CLAUDE_RUNTIME, else <kit>/.runtime)
 const KIT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const MAP = JSON.parse(readFileSync(join(KIT, 'skills', 'crafty', 'kit.example.json'), 'utf8'))._paths
-const RTV = process.env.CLAUDE_RUNTIME || MAP.runtimeDir   // relative: from the kit; '<kit name>/..': from the workspace (lib.ps1 Get-KitRuntime)
+const RTV = process.env.CLAUDE_RUNTIME || MAP.runtimeDir   // relative: from the kit; '<kit name>/..': from the workspace (_kit/paths.py runtime_dir)
 const cacheDir = join(resolve(RTV.split(/[\\/]/)[0] === basename(KIT) ? dirname(KIT) : KIT, RTV), MAP.runtime.cache.replace(/\/$/, ''))
 
 // ---- spec shim: jasmine / jest-style globals for pure logic (no TestBed, DOM or fakeAsync): install() sets them, run() runs the
@@ -401,7 +401,7 @@ for (const spec of uniq) {
   if (errs.length > 15) console.log(`  ... +${errs.length - 15} more errors`)
   // the core stub lacks an export the spec needs (Injector, forms ...)
   const missing = [...new Set((e.errors ?? []).map((m) => /No matching export in "ng-stub:@angular\/core" for import "([^"]+)"/.exec(m.text ?? '')?.[1]).filter(Boolean))]
-  if (missing.length && !realAngular) say(`hint: the @angular/core stub has no ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ` (+${missing.length - 5} more)` : ''}: re-run with crafty.ps1 check -Step test -RealAngular (node-spec --real-angular); if that fails with a JIT/linker error, move the logic into a pure helper and spec that`)
+  if (missing.length && !realAngular) say(`hint: the @angular/core stub has no ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? ` (+${missing.length - 5} more)` : ''}: re-run with crafty.py check -Step test -RealAngular (node-spec --real-angular); if that fails with a JIT/linker error, move the logic into a pure helper and spec that`)
   continue
  }
  console.log(`${rel}`)

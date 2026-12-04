@@ -711,6 +711,46 @@ def port_lint(kit, files=None):
             except (SyntaxError, AttributeError, IndexError):
                 continue
             out += [('VERB-PENDING', f, f'{v}: {t} -> port it or drop the verb') for v, t in sorted(verbs.items()) if str(t).startswith('pending:')]
+        if f.startswith('skills/') and f.endswith('.py'):
+            out += port_targets(kit, f, text)
+    return out
+
+
+PORT_LIT = re.compile(r'''['"]((?:_kit|bossy|crafty|pokey|phoney|envy|reversy)(?:\.\w+)+):([a-z_]\w*)['"]''')
+PORT_CONST = re.compile(r'''^([A-Z_][A-Z_0-9]*)\s*=\s*['"]((?:_kit|bossy|crafty|pokey|phoney|envy|reversy)(?:\.\w+)+)['"]''', re.M)
+PORT_FSTR = re.compile(r'''f['"]\{([A-Z_][A-Z_0-9]*)\}:([a-z_]\w*)['"]''')
+_PORT_NAMES = {}
+
+
+def _module_names(kit, mod):
+    """Top-level names a skills/ module defines (defs, classes, assignments, imports); None: no such file."""
+    if mod not in _PORT_NAMES:
+        p = osp.join(kit, 'skills', *mod.split('.')) + '.py'
+        names = None
+        if osp.isfile(p):
+            import ast
+            names = set()
+            for n in ast.parse(read(p)).body:
+                if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    names.add(n.name)
+                elif isinstance(n, (ast.Assign, ast.AnnAssign)):
+                    names |= {t.id for t in (n.targets if isinstance(n, ast.Assign) else [n.target]) if isinstance(t, ast.Name)}
+                elif isinstance(n, (ast.Import, ast.ImportFrom)):
+                    names |= {(a.asname or a.name).split('.')[0] for a in n.names}
+        _PORT_NAMES[mod] = names
+    return _PORT_NAMES[mod]
+
+
+def port_targets(kit, f, text):
+    """PORT-TARGET: a 'pkg.mod:fn' lookup (util.need, _opt, hooks) whose module has no such name: it raises 'not ported yet' at run time."""
+    consts, out = dict(PORT_CONST.findall(text)), []
+    for n, ln in enumerate(text.split('\n'), 1):
+        if 'ref-ok:' in ln:
+            continue
+        for mod, name in PORT_LIT.findall(ln) + [(consts[c], x) for c, x in PORT_FSTR.findall(ln) if c in consts]:
+            names = _module_names(kit, mod)
+            if names is not None and name not in names:   # exact: only util.need also tries the name without get_ / test_
+                out.append(('PORT-TARGET', f'{f}:{n}', f'{mod}:{name} is not defined there -> point it at the ported name'))
     return out
 
 
