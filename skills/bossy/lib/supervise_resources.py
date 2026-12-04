@@ -726,7 +726,7 @@ def supervise_guard_resources(auto_fix=False, sw=None):
             id_new.pop(ir['resource'], None)
             continue
         if q >= quiet_min:
-            out.append(flag('WATCH', f"{ir['resource']} held by {ir['holder']}: no live holder for {q} min", f"bossy.py release -Agent {str(ir['holder']).split(', ')[0]} frees it (docs/reference/leases.md)"))
+            out.append(flag('WATCH', f"{ir['resource']} held by {ir['holder']}: no live holder for {q} min", f"bossy.py release -Agent {str(ir['holder']).split(', ')[0]} frees it"))
     jsonio.write_atomic(idf, json.dumps(id_new, separators=(',', ':')))
     need = max([float(q.get('need') or 0) for q in queue] + [0])
     if need:
@@ -2745,7 +2745,7 @@ def local_env_status():
 
 
 def recover_lines_resources():
-    """Get-KitRecoverLinesResources: env and phone leases with no live holder (docs/reference/leases.md)."""
+    """Get-KitRecoverLinesResources: env and phone leases with no live holder."""
     out = []
     for ev in local_env_status():
         for l in (x for x in list(ev.get('leases') or []) + list(ev.get('holds') or []) if x and x.get('graceLeft') is not None):

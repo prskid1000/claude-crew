@@ -1755,7 +1755,7 @@ def cmd_impact_diff(kit, flags):
         why += w
         down += r['downstream']
     areas = sorted({a for x in fa.values() for a in x})
-    try:   # tests.policy gap check (docs/reference/test-policy.md): changed code lines no check runs or names; the push gate reads it
+    try:   # tests.policy gap check (crafty testing.md Test policy): changed code lines no check runs or names; the push gate reads it
         gap = plugin('tests').diff_gap(kit, data, texts, changed, mb)
     except (OSError, ImportError, AttributeError, KeyError, ValueError, IndexError, TypeError):
         gap = None
@@ -1907,7 +1907,7 @@ def pick_areas(kit, data, texts, path, mb, r=None, stable=None, cover=True):
     graph = [] if is_doc(path) else (r or impact(data, path, 1, texts))['areas']   # a doc's graph reaches most of the suite
     named = set(named_areas(texts, path))
     whole = sorted(set(graph) | named)
-    if cover and not is_doc(path):   # tests.policy kit (docs/reference/test-policy.md): the checks that ran the changed functions + guards
+    if cover and not is_doc(path):   # tests.policy kit (crafty testing.md Test policy): the checks that ran the changed functions + guards
         try:
             cov = plugin('tests').cover_pick(kit, data, texts, path, mb, cap, whole)
         except (OSError, ImportError, AttributeError, KeyError, ValueError, IndexError, TypeError):   # a broken map never narrows a pick

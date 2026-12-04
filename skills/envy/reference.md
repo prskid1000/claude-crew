@@ -7,7 +7,7 @@ For kitty / the coordinator (`localEnv`, owner verbs); any agent puzzled by a NO
 - A layer also leaves when merged, gone from origin, its agent finished (`bossy.py release`) or no live holder past the
   grace (supervise); never a paused or handed-off agent's. An env without lease or hold drops at the next lease (`status`,
   leases.jsonl kind env-layer).
-- A lease keeps services up while its live holder uses them (docs/reference/leases.md; a gated check or lib/browser.py
+- A lease keeps services up while its live holder uses them (a gated check or lib/browser.py
   session counts); unused `leaseIdleMinutes`: released. Only an `-Owner` lease ends at a time.
 - A train waits for leases on its changes `leaseMinutes` (30; a check runs or the lease is in use: `maxLeaseMinutes` 120),
   tells holders ("deploy of <svc> starting, pause"; inbox, `status -Agent` NOTICE), deploys, then "deploy done, re-run your

@@ -29,10 +29,10 @@ or you are the coordinator running / repairing an env.
 ## Model
 - Env = ONE shared running instance of its services (`localEnv.envs.<env>`, any stack; service = a start command in a
   folder; ports unique across envs). Release N = target commit + agent branches merged as **layers** (branch
-  `lane/<product>-<bird>`, never pushed; docs/reference/worktrees.md).
+  `lane/<product>-<bird>`, never pushed; reference.md "Names").
 - **Train**: every deploy queued when it starts = one merge, one gated build, one switch-over; a conflict refuses that
   branch; a failed build bisects to the culprit. **Lease** (`use`): keeps your tested services up; idle past
-  `leaseIdleMinutes`: released (reference.md "Train and leases", docs/reference/leases.md).
+  `leaseIdleMinutes`: released (reference.md "Train and leases").
 - Starts wait for RAM + CPU; idle services stop after the grace. **Lanes**: side-by-side copies `<env>-<bird>` (API target
   `<target>-<bird>`); `deploy` / `use` pick yours (reference.md "Lanes").
 - **DB** (`db.engine` mysql / mariadb): marks, restore, seed baseline; never dumped whole (db.md).

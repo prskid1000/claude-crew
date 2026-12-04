@@ -31,7 +31,7 @@ def get_stack(d):
     ovr = ovr if isinstance(ovr, dict) else None
     if not s and not (ovr or {}).get('stack') and (has(d, 'build.gradle', 'build.gradle.kts', 'settings.gradle*')
                                                    or has(d, '*.sln', '*.csproj', '*.fsproj', 'go.mod', 'Cargo.toml', 'CMakeLists.txt', 'Makefile')):
-        raise LookupError(f'stack: no preset detects {d} (a .claude-stack.json sets one; docs/reference/adapters.md)')
+        raise LookupError(f'stack: no preset detects {d} (a .claude-stack.json sets one; skills/crafty/configuration.md)')
     if not s and not (ovr or {}).get('stack'):   # an override's stack alone counts
         return None
     if ovr:

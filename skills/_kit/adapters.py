@@ -1,4 +1,4 @@
-"""Adapters (Register-/Invoke-KitAdapter, Test-KitCap; docs/reference/adapters.md): kind -> name -> verb -> fn(a, verb).
+"""Adapters (Register-/Invoke-KitAdapter, Test-KitCap; skills/crafty/parity.json): kind -> name -> verb -> fn(a, verb).
 A vendor module (skills/_kit/vendors/<kind>_<name>.py) calls register() at import; load() imports the ones config selects.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import importlib, logging, re
@@ -46,12 +46,12 @@ def invoke(kind, name, verb, a=None):
     load(kind, name)
     ad = ADAPTERS.get(kind, {}).get(name)
     if not ad and name:
-        raise LookupError(f'{kind} {name}: no such adapter (docs/reference/adapters.md)')
+        raise LookupError(f'{kind} {name}: no such adapter (skills/crafty/parity.json)')
     f = (ad or {}).get(verb) or (ad or {}).get('*')
     if not f and ad and ad.get('caps'):
-        raise Unsupported(f'UNSUPPORTED {kind}/{name}/{verb} (check has_cap first, docs/reference/adapters.md)')
+        raise Unsupported(f'UNSUPPORTED {kind}/{name}/{verb} (check has_cap first, skills/crafty/parity.json)')
     if not f:
-        logging.warning('%s (%s): no adapter or verb %s (docs/reference/adapters.md)', kind, name, verb)
+        logging.warning('%s (%s): no adapter or verb %s (skills/crafty/parity.json)', kind, name, verb)
         return None
     return f(a or {}, verb)
 

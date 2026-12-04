@@ -69,7 +69,7 @@ description: "Load when: an Android phone lane is needed: devy's local test with
     snapshot with the store on; a lane made from another image: `-Level recreate`).
   - No Google account, no root: lanes install APKs by `adb install`, never write the system image.
 - L3. Never boot or shut phones yourself: agents lease them, the workflow releases a lane after its last item, `acquire` and
-  `supervise -AutoFix` reclaim leases with no live holder (docs/reference/leases.md), supervise stops idle phones. At most 2
+  `supervise -AutoFix` reclaim leases with no live holder, supervise stops idle phones. At most 2
   app lanes while a web pool or a dev wave runs.
 - L4. A person testing by hand: `phoney.py acquire -Agent manual -Lane <name>` ... `release -Agent manual` (owner hold, 240 min).
 - Linux/macOS: SDK from `$ANDROID_HOME` / `$ANDROID_SDK_ROOT`.

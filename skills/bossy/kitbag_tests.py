@@ -6,7 +6,7 @@
   python -X utf8 skills/bossy/kitbag.py tests audit [--out <file.md>] [--commits 30] [--json]   # duplicates, dead-code tests, slowest, pick time with the tier
   python -X utf8 skills/bossy/kitbag.py tests policy [--project <p>] [--dir <repo>] [--base <ref>] [--json]   # dry run: what tests.policy selects and flags
   python -X utf8 skills/bossy/kitbag.py tests coverage --build <raw dir> [--tree <id>] | --on   # the per-check coverage map of a wide run (kit_tests.py)
-Policy (docs/reference/test-policy.md): tests.policy.<project>; map <state>/kit-tests/coverage-<project>.json; adapters test-coverage.
+Policy (crafty testing.md Test policy): tests.policy.<project>; map <state>/kit-tests/coverage-<project>.json; adapters test-coverage.
 Store: <main clone>/.state/kit-tests/history.jsonl (_paths kit-tests-history, STATE.md): one row per area run {at, tr (tree, 12),
 k (pick|area|set|full|import), a, s (seconds), x (1 = the area failed), c ("<id>:<tenths>[!]" per check, ! = FAIL), n (names of new ids)}.
 Rows older than kitTests.stableDays' ceil lose c and go unless among their area's newest kitTests.stableRuns-ceil rows.
@@ -274,7 +274,7 @@ def stats(kit=None, rows=None, now=None):
                 out['fix'].append({'kind': st, 'area': key if kind == 'areas' else ca.get(key, ''), 'check': '' if kind == 'areas' else names.get(key, key),
                                    'fails': sum(1 for x in win if not x[2]), 'runs': len(win)})
         out[kind] = cls
-    # per-check tier (docs/reference/test-policy.md): a check is tiered when stable; a young one rides on its area's stable record;
+    # per-check tier (crafty testing.md Test policy): a check is tiered when stable; a young one rides on its area's stable record;
     # an area leaves the per-change and essential runs only when every check of its last run is tiered (the runner runs areas)
     last = {}
     for r in sorted(rows, key=lambda r: when(r['at'])):
@@ -576,7 +576,7 @@ def audit_md(r):
         [f'- add a test (uncovered, changed often): {u}' for u in r.get('risky') or []]
     return '\n'.join(L) + '\n'
 
-# ---- policy: tests.policy.<project> (docs/reference/test-policy.md): coverage per test, selection, gap, removal proposals
+# ---- policy: tests.policy.<project> (crafty testing.md Test policy): coverage per test, selection, gap, removal proposals
 ADAPTERS = {}   # test-coverage adapters: read(raw dir) -> (test key, file path, function); a kit key is a check segment "<area>.<n>"
 
 def _lines(d, rx):

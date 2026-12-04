@@ -1,4 +1,4 @@
-"""Tunable parameters (skills/bossy/params.registry.json, docs/reference/params.md): read,
+"""Tunable parameters (skills/bossy/params.registry.json): read,
 observe, learn. State: param-state (one JSON, the learn pass is its one writer), <cache>/params-hot.json (effective values;
 kitbag.py, kit_config.py, lib/browser.py read it too), log streams params (obs, trig) and params-changes.
 Each def names its old function.

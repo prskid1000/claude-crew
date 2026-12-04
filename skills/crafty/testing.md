@@ -19,6 +19,14 @@ Read by devy at steps 2 and 4-5 and revy (kinds mr, kit, config). Any stack; CI 
   rule-full-near: a person runs whole suites). Each testing goal names its test or manual check. E2E: only `check -Step
   e2e` (the diff's specs, each with its reason, for the goals doc; none = e2e NOT_TESTED).
 
+## Test policy (`tests.policy.<project>`; `kitbag.py tests policy|audit`, code `kitbag_tests.py`)
+- On for the kit; a product repo off until the owner says yes (per-test coverage adds CI time). The coverage map is built in
+  wide runs only; without it, tests are picked by name / graph.
+- Push gate COVER-GAP: changed code lines no test runs or names, under `gapTargetPct`; new code needs a covering test.
+- A check green over `kitTests.stableRuns` runs and `stableDays` leaves per-change runs for the weekly full run; one failure
+  ends that. Removals (redundant, dead, long-stable) are an owner proposal list, never automatic; guards and checks citing
+  an owner or hard rule are never tiered or removed.
+
 ## Impact map (crafty step 2, BEFORE any edit; `wt commit` refuses a task branch's code commit without it)
 `impact` in the cases spec (templates.md "Test cases"; one-line fix: a short map); revy checks the diff touches or
 excludes each item:

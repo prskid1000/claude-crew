@@ -5,129 +5,90 @@
 
 # claude-crew
 
-claude-crew is a kit for Claude Code. You talk to one main session, the coordinator. It splits your request and hands each
-part to a crew member: one writes the code, one reviews it, one tests it, one deploys it when a person says so. It works with
-any stack, repo layout, database tool, test env, deploy method and task tracker. Out of the box it assumes none of them (no
-tenants, no web + API + app trio, no testing docs either): each is a built-in or an adapter you switch on in settings.
-Your team's details live in private settings files, never in this repo.
-
-**Who it is for:** developers and teams on Claude Code who want agents to carry a task all the way to tested, merged code,
-while a person stays in charge of deploys.
-
-<p align="center"><img src="assets/dashboard-dark.png"
-  alt="The live dashboard: runs, agents, flags and machine load (sample data)" width="900"></p>
+A kit for Claude Code. You talk to one main session, the coordinator; it routes each request to a crew agent that codes,
+reviews, tests or deploys. Any stack, repo layout, database tool, test env, deploy method and tracker: each is a built-in or an
+adapter you switch on in settings. Your team's details live in private settings files, never in this repo. A person stays in
+charge of deploys.
 
 ## Quick start
-1. Install git, Python 3.8+ (pytest, Playwright), Claude Code and `glab` or `gh`. Optional: your tracker's CLI, `gws`,
-   the Android SDK.
-2. Clone the kit as the `.claude` folder of your workspace, then run setup. It adds git hooks, folders and empty local
-   config files.
+1. Install git, Python 3.8+ (pytest, Playwright), Claude Code and `glab` or `gh`. Optional: your tracker's CLI, `gws`, the
+   Android SDK.
+2. Clone the kit as the `.claude` folder of your workspace and run setup (git hooks, folders, empty local config files):
    ```bash
    git clone https://github.com/prskid1000/claude-crew <workspace>/.claude
    python -X utf8 <workspace>/.claude/skills/bossy/bossy.py setup -WriteLocal
    ```
 3. Fill in `skills/crafty/kit.local.json` (repos, git host, tracker) and `skills/pokey/targets.local.json` (test logins: the
-   only place for passwords). Phones: `swarm.config.json`.
-4. Run `npm install` in `skills/pokey`.
-5. Run `bossy.py setup -Check`: it lists what is missing and how to fix it. A new machine or teammate: [SETUP.md](SETUP.md).
-6. Open Claude Code in the workspace and ask, for example "fix task 123" or "test the deployed tasks".
+   only place for passwords); `npm install` in `skills/pokey`.
+4. `bossy.py setup -Check` lists what is missing and how to fix it. New machine, teammate or org layer: [SETUP.md](SETUP.md).
+5. Open Claude Code in the workspace and ask, e.g. "fix task 123" or "test the deployed tasks".
 
-**What you will see:** the coordinator says who takes the request and starts it. A heartbeat checks the work every few
-minutes and updates the dashboard at **http://127.0.0.1:47831/**: a local server the kit keeps running, on a fixed port
-(change it with the `dashboard.port` setting; the URL becomes `http://127.0.0.1:<port>/`). It shows what runs, flags that
-need you (ACT) and things to keep an eye on (WATCH). Every kit script prints its usage when run with no arguments. Update the kit with
-`git pull` when nothing runs.
+Settings layers (later wins): kit `skills/crafty/kit.example.json` < org `<kit>/org` < personal `*.local.*` < machine
+`kit.local.json`; `kitbag.py settings explain <key>` shows the winner, `kitbag.py settings set <key> <value>` or the dashboard
+changes one. Every script prints its usage with no arguments.
 
-## How work flows
-**Dev flow** (every code change):
-1. You ask for a change. Big work goes to `/buildy`; one small fix is done directly.
-2. A developer agent writes the code in its own git worktree.
-3. It writes down what to test, then tests on your local env until it passes. A bug is reproduced before it is fixed.
-4. A reviewer agent reviews the merge request; the developer fixes the blocking findings, the rest become follow-ups.
-5. Review, CI and local tests pass: the change is merged and the task is "promoted".
-6. A person says `deploy <env>`. Only then the deploy agent ships it, checks it and moves the task to "in test".
-7. Testers close the task, or it fails testing and goes back to step 2.
-
-**Test flow** (deployed tasks, when you ask):
-1. You ask to test tasks on a test env: `/testy`.
-2. A lead tester reads each task's testing doc and plans the checks.
-3. Testers run each check on the web, the API or a phone, with screenshots and logs as proof.
-4. A verifier re-tests every failure.
-5. All pass: the task is closed. A check fails: it goes back to dev. A new defect: one bug task under the original one.
-
-After each run, `/tidy` looks back at what went wrong and the kit fixes it. More: [flows](docs/reference/flows.md).
-
-## The crew
-- **coordinator**: the main session. Routes every request (`ROUTER.md`) and watches the runs.
-- **briefy**: writes the spec and the plan before a build.
-- **devy**: builds and fixes code in any stack, tests it locally, opens merge requests.
-- **revy**: reviews code, docs, plans and kit changes. Never edits.
-- **checky**: tests anything and keeps proof: deployed tasks, one screen, a smoke test after a deploy.
-- **opsy**: runs a deploy from start to end, only on a person's word.
-- **watchy**: watches deployed envs for new errors and files one bug per real issue.
-- **datay**: cleans and fixes test data, reviews database migrations.
-- **rechy**: researches a question before anyone builds or decides.
-- **vidy**: turns a screen recording or screenshot into text and finds where it failed.
-- **kitty**: looks after the kit: fixes, audits, setup, the local env.
-- **steppy**: runs one plain step of a workflow.
-
-Their skills: `bossy` (coordinate), `crafty` (build), `envy` (local env), `phoney` (phones), `pokey` (test), `reversy`
-(reverse engineering). Roles, tools and characters: `skills/crafty/kit.example.json` `_manifest`. Board and disagreements:
-[AGENTS.md](AGENTS.md) "Crew".
-
-## Everyday commands
-| You want to | Say or run |
+## Folder structure
+| Path | Holds |
 |---|---|
-| Build or fix tasks | ask in chat, or `/buildy` |
-| Test deployed tasks | `/testy` |
-| Deploy merged work | say `deploy <env>` |
-| Look back at the last run | `/tidy` |
-| See what runs now | the dashboard, or `bossy.py status -Watch` |
-| Stop safely before a power off | `bossy.py pause -All`, then `bossy.py pause -Status` |
-| Go on after a pause or a crash | `bossy.py resume -All` |
-| Check this machine's setup | `bossy.py setup -Check` |
-| Change settings | the dashboard's Settings section (click a value), or `kitbag.py settings set <key> <value>` |
-| Clean up old files and branches | `bossy.py cleanup -DryRun`, then without `-DryRun` |
-| See the whole kit as a map | `kitbag.py flow --html [out.html]` (default `.runtime/cache/kit-flow.html`) |
+| `CLAUDE.md`, `AGENTS.md` | rules every session and agent loads |
+| `ROUTER.md` | the coordinator's routing table and its own rules |
+| `agents/*.md` | one file per crew agent |
+| `skills/<skill>/` | a skill: `SKILL.md`, its scripts (`<skill>.py`, `lib/`, `adapters/`) and reference docs |
+| `skills/_kit/` | the shared Python library (config, paths, logs, leases, adapters) |
+| `workflows/*.js` | `/buildy`, `/testy`, `/tidy` |
+| `settings.json`, `.githooks/` | Claude Code hooks; git hooks |
+| `tests/` | the kit's own tests (`tests/kit_tests.py`) |
+| `LESSONS.md`, `SETUP.md` | learned lessons; machine and org setup |
+| `.runtime/`, `.state/` | disposable output; durable local state (both git-ignored) |
 
-Scripts live in `skills/<skill>/`. Run them with `python -X utf8`.
-
-## Settings
-Settings come in layers; a later layer wins:
-1. **Kit defaults**: `skills/crafty/kit.example.json`.
-2. **Org**: your team's private repo at `<kit>/org` (`kit.org.json`, rules, roles). It never goes into this kit. The org can
-   lock a key so later layers keep its value.
-3. **Personal**: `kit.personal.local.json`, `rules/*.local.md`, `ROLES.local.md`.
-4. **Machine**: `skills/crafty/kit.local.json`. Paths only your org uses stay out of git (`localOnly`).
-
-Which layer won: `kitbag.py settings explain <key>`; for rules: `kitbag.py rules`.
-Org layer setup: [SETUP.md](SETUP.md#org-layer).
-
-**Change a key:** in the dashboard's Settings section, click a value: a control for its type opens; Save applies it to the
-key's layer at once. Chips filter by layer, audience, kind, class and state. From a
-shell: `kitbag.py settings set <key> <value> [--layer personal|machine|org]`. Every key and its default:
-[configuration](docs/reference/configuration.md).
-
-## Safety in short
-- Deploys start only when a person says so.
-- A guard checks every command an agent runs, fixes what it can and blocks the rest (force pushes, skipped hooks, secrets).
-- Passwords live only in git-ignored local files; a pre-push check blocks org names and local files.
-- Builds wait in one memory queue, so the machine does not run out of RAM.
-- The kit sends no telemetry.
-
-## Where to go next
-| Topic | Read |
+## Crew and skills
+| Agent | Job |
 |---|---|
-| Task specs and status roles | [flows](docs/reference/flows.md) |
-| Agent budgets, models and handoff | [budget](docs/reference/budget.md) |
-| Adding, tiering and removing tests | [test policy](docs/reference/test-policy.md) |
-| Who holds env services, phones, GPU, builds | [leases](docs/reference/leases.md) |
-| Worktree pools and local env lanes | [worktrees](docs/reference/worktrees.md) |
-| Pause, crash and resume | [pause and resume](docs/reference/budget.md#pause-and-resume) |
-| Heartbeat and dashboard | [dashboard](docs/reference/dashboard.md) |
-| Every setting | [configuration](docs/reference/configuration.md) |
-| Trackers, git hosts and other adapters | [adapters](docs/reference/adapters.md) |
-| Files, logs, cleanup and the guard | [safety](docs/reference/safety.md) |
-| Changing the kit, rule examples | [extending](docs/reference/extending.md) |
-| Machine setup and the org layer | [SETUP.md](SETUP.md) |
-| Rules every agent follows | [AGENTS.md](AGENTS.md) |
+| coordinator | the main session: routes every request, runs the heartbeat |
+| briefy | spec and brief before a build |
+| devy | builds and fixes code in a worktree, tests it on the local env, opens MRs |
+| revy | reviews MRs, docs, plans and kit changes (read-only) |
+| checky | tests anything with evidence: deployed tasks, a screen, a smoke after a deploy |
+| opsy | runs one deploy end to end, only on a person's word |
+| watchy | watches deployed envs, one bug per new issue |
+| datay | test data, fixtures, migration data review |
+| rechy | research before building or deciding |
+| vidy | turns a recording or screenshot into text |
+| kitty | the kit itself: fixes, audits, setup, local env |
+| steppy | one mechanical workflow step |
+
+Skills: `bossy` (coordinate), `crafty` (build and ship), `envy` (local env), `phoney` (phones), `pokey` (test),
+`reversy` (reverse engineering).
+
+## Triggers
+- **Router:** the coordinator classifies every request by `ROUTER.md` (first matching row wins) and loads that skill or
+  spawns that agent; big work goes to `/buildy`, one small fix is done directly, QA to `/testy`, kit work to `kitty`.
+- **Hooks** (`settings.json`): SessionStart `bossy.py health` (state, stopped runs, due work) and `cleanup -IfDue`;
+  PreToolUse `guard_client.py` (blocks force pushes, skipped hooks, ungated builds, secrets, stray writes; fixes what it can)
+  and `guard-sendmessage`; PostToolUse `lint_changed.py` on edits and `ctx_hook.py` (context check, `KIT PAUSE`). Git hooks:
+  pre-commit lint, pre-push org-term and local-file checks.
+- **Deploy word** (`deploy.trigger`): only a person's `deploy <env>` starts a deploy (`owner`, default); `ask`: one batched ask
+  per env; `triggers.<repo|env>: auto`: a standing word. Then `opsy` deploys, verifies and moves the tasks to in test.
+
+## Events
+The coordinator handles each event by `skills/bossy/SKILL.md` "Events": a run launched (heartbeat), supervise flags (ACT /
+WATCH), stopped or crashed runs (`bossy.py pause -All`, `resume -All`), decisions (`decide ask`), `deploy <env>`, failed
+testing or a new bug (a bug-fix `/buildy`), a finished run (report, then `/tidy`), a rule change mid-run (`briefy`), kit
+friction (`kitty`), a new repo or stack, a recorded deploy (`watchy` windows).
+
+## Polling
+- **Heartbeat:** while a run is live, one recurring durable session cron runs `bossy.py supervise -AutoFix -Brief` every
+  `supervise.heartbeatMinutes` (15, learned): board, tracking, decisions, recovery, cleanup; prints ACT / WATCH lines.
+- **OS timer** (opt-in, no Claude Code needed): `bossy.py heartbeat install` ticks `tick.py` every
+  `supervise.osTimerTickMinutes` (5); it sweeps once the last sweep is a beat old and stops the dashboard when nothing is live.
+- **Dashboard:** `http://127.0.0.1:47831/` (`dashboard.port`), a local server the kit keeps up; the page polls it for new data.
+  Without a browser: `bossy.py status -Watch`.
+- **Decisions:** a Monitor on `bossy.py decide watch` relays agents' questions at once.
+
+## Contributing
+- Change the kit through `kitty`, or by hand in a kit worktree (`crafty.py wt new -Repo <kit> -Branch kit/<name>`), never in
+  the live clone runs execute. Rules, part shapes and lint codes: `skills/bossy/kit-admin.md`.
+- Before a push: `python -X utf8 skills/bossy/kitbag.py lint` = 0, `tests/kit_tests.py` (the areas the change touches),
+  a `revy` review; Conventional Commits; `main` takes fast-forward pushes only.
+- Keep it generic: no org, product, host or person names (pre-push blocks `orgTerms`); org values go to the org layer.
+- Update an install with `git pull` when nothing runs. The kit sends no telemetry. License: MIT.

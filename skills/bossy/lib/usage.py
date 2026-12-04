@@ -1967,7 +1967,7 @@ def context_flags(steps, now, observe=False):
             wl.append((3, f"context: {nm} past the {_fz(bo['design'])} design window", f"at {_fz(c.get('last'))} (the model holds {_fz(b)}), {asked}: board msg it to answer its CONTEXT-CHECK (continue or hand off)"))
         pw = fparam('usage.context.peakWatch')
         if not dn and b and _f(c.get('last')) > pw * b:
-            wl.append((3, f'context: {nm} over {round(100 * pw)}% of its budget', f"at {_fz(c.get('last'))} of {_fz(b)}: hand it off now (crafty.py checkpoint -Brief, a fresh agent: docs/reference/budget.md); bossy.py usage -Context -Agent <its label>"))
+            wl.append((3, f'context: {nm} over {round(100 * pw)}% of its budget', f"at {_fz(c.get('last'))} of {_fz(b)}: hand it off now (crafty.py checkpoint -Brief, a fresh agent: AGENTS.md Budget); bossy.py usage -Context -Agent <its label>"))
         ic = instr_cap(b)
         kl = _i(c.get('kl')) + ic['start']
         if kl > ic['cap']:

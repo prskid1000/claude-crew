@@ -25,7 +25,7 @@ Steps (evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`):
    branch; per-MR plan and checks skipped; running pipelines and migration order kept).
 2. **Plan:** `bossy.py deploy plan -Env <env> -Json` (test envs; production: the MRs the word names); nothing -> report
    `nothing`, stop.
-3. **Pre-checks** (all, every deploy): no pipeline running on the env's deploy branch (host CLI, docs/reference/adapters.md);
+3. **Pre-checks** (all, every deploy): no pipeline running on the env's deploy branch (host CLI);
    order: producers before consumers (`repos[].role`) plus every "deploy after / before" in MR bodies, briefs and
    `<brief>.contracts.md`; the batch's migrations listed; needed credentials, roles and secrets exist (names only, never a
    value); host reachable; a service restart cuts no live work (the org rules' busy check: busy -> wait, re-check,
