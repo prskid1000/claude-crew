@@ -18,7 +18,7 @@ the collector (a thread: only while a page polls, one gather at a time, bossy.ps
 collectors, no actions). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port, started, key}
 (key: stop only) and its lock file (once).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L26 core · L101 routes · L264 lifecycle
+Sections: L26 core · L101 routes · L287 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -147,15 +147,21 @@ def _settings(req, path, body):
     return code, 'application/json', out
 
 
-def _age_s(stamp, now):
+def _epoch(stamp):
+    """An ISO stamp as epoch seconds; None when empty or unparsable."""
     import datetime
     try:
-        return max(0, int(now - datetime.datetime.fromisoformat(str(stamp).replace('Z', '+00:00')).timestamp()))
+        return datetime.datetime.fromisoformat(str(stamp).replace('Z', '+00:00')).timestamp()
     except (TypeError, ValueError):
         return None
 
 
-_SWEEP_SEEN = {'key': None, 'at': None}
+def _age_s(stamp, now):
+    e = _epoch(stamp)
+    return None if e is None else max(0, int(now - e))
+
+
+_SWEEP_SEEN = {'key': None, 'at': None, 'os': None, 'next': None}
 SECTIONS = ('head', 'flags', 'runs', 'sessions', 'machine', 'shells', 'trends', 'tuning')   # dash-live.ps1 Write-KitDashFiles' files
 _COLL = {'viewer': 0.0, 'full': 0.0, 'runs': 0.0, 'checked': {}, 'last': ''}
 _GATHER = threading.Lock()   # one gather at a time (single-flight)
@@ -172,10 +178,27 @@ def _last_sweep_at():
         try:
             with open(p, encoding='utf-8-sig') as fh:
                 d = json.load(fh)
-            _SWEEP_SEEN.update(key=(st.st_mtime_ns, st.st_size), at=d.get('at') if isinstance(d, dict) else None)
+            d = d if isinstance(d, dict) else {}
+            _SWEEP_SEEN.update(key=(st.st_mtime_ns, st.st_size), at=d.get('at'), os=d.get('osNext'), next=d.get('next'))
         except (OSError, ValueError):
             return None
     return _SWEEP_SEEN['at']
+
+
+def _later(a, b):
+    """The newer of two ISO stamps (None counts as oldest): a section's 'checked' is never older than the sweep that wrote its file."""
+    ea, eb = _epoch(a), _epoch(b)
+    return b if ea is None or (eb is not None and eb > ea) else a
+
+
+def sweep_info(sw, now):
+    """The newest report's header facts, the one source of the page's header (owner 2026-12-04): at, age, heartbeat limit, osNext and its
+    minutes from at, and stale = older than 2 x the longer of supervise.heartbeatMinutes and the report's own NEXT gap (or no report)."""
+    import re
+    nx = re.search(r'(\d+(?:\.\d+)?)', str(_SWEEP_SEEN['next'] or ''))
+    hb = max(float(kit_param('supervise.heartbeatMinutes') or 0), float(nx.group(1)) if nx else 0) or 15.0
+    age, osn = _age_s(sw, now), _SWEEP_SEEN['os']
+    return {'at': sw, 'age': age, 'hb': hb, 'osNext': osn, 'stale': age is None or age > 2 * hb * 60}
 
 
 def section_versions():
@@ -196,8 +219,8 @@ def live_data(now=None):
     Reads only, no file written."""
     now = now or time.time()
     sw = _last_sweep_at()
-    return {'at': kit_stamp(), 'refresh': float(kit_param('dashboard.refreshSeconds') or 30), 'sweep': {'at': sw, 'age': _age_s(sw, now)},
-            'sections': section_versions(), 'checked': {n: _COLL['checked'].get(n) or sw for n in SECTIONS}}
+    return {'at': kit_stamp(), 'refresh': float(kit_param('dashboard.refreshSeconds') or 30), 'sweep': sweep_info(sw, now),
+            'sections': section_versions(), 'checked': {n: _later(_COLL['checked'].get(n), sw) for n in SECTIONS}}
 
 
 @route('GET', '/api/live')
