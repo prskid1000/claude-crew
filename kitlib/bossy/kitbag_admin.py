@@ -14,7 +14,7 @@ scan, token cost and releases.
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
 Sections: L23 helpers · L62 setup · L172 config · L459 recover · L604 release · L655 cost · L765 scan · L849 faults ·
-  L1088 popups · L1209 characters · L1244 tools · L1386 org layer
+  L1088 popups · L1209 characters · L1244 tools · L1390 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -1258,10 +1258,14 @@ def write_tools(kit=None):
             t = fh.read()
         t2 = set_tools_line(t, line)
         if t2 != t:
-            with open(p + '.tmp', 'w', encoding='utf-8', newline='') as fh:
-                fh.write(t2)
-            os.replace(p + '.tmp', p)   # a session never reads a half-written agent file
-            done.append(p)
+            try:
+                with open(p + '.tmp', 'w', encoding='utf-8', newline='') as fh:
+                    fh.write(t2)
+                os.replace(p + '.tmp', p)   # a session never reads a half-written agent file
+                done.append(p)
+            except OSError:   # a locked file: skip it, never leave the .tmp or abort the rest (the stat refresh in tools_deploy)
+                if osp.exists(p + '.tmp'):
+                    os.remove(p + '.tmp')
     return done
 
 def tools_filter(mode, path):
@@ -1288,7 +1292,7 @@ def tools_deploy():
         return
     py = Path(sys.executable).as_posix()
     for verb in ('clean', 'smudge'):
-        want = f'"{py}" -X utf8 kitlib/bossy/kitbag.py tools --filter {verb} --file %f'
+        want = f'"{py}" -X utf8 "{Path(__file__).resolve().parent.as_posix()}/kitbag.py" tools --filter {verb} --file %f'   # absolute: a linked worktree on an older commit has no kitlib/ in its cwd
         if git_quiet('config', '--local', f'filter.{FILTER}.{verb}').stdout.strip() != want:
             git_quiet('config', '--local', f'filter.{FILTER}.{verb}', want)
     for p in write_tools(KIT_DIR):   # a re-add refreshes the stat cache (update-index --refresh keeps the file M); same blob only
