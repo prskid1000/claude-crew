@@ -599,7 +599,7 @@ def lint_hook(k, problems, flags):
             continue
         problems += [('NAME-PADDED', f'{f}:{i}', 'a padded counter or a date in a made name (owner 2026-11-24): <kind>-<words> (kitbag.py naming next name), '
                       '<kind>-<n> only to break a tie (next id)') for i, s in enumerate(lines, 1) if PAD_RX.search(s)]
-        problems += [('NAME-NUMBER', f'{f}:{i}', 'a counter as a name (owner 2026-11-25): New-KitName <kind> <topic> / next_name; a number only where '
+        problems += [('NAME-NUMBER', f'{f}:{i}', 'a counter as a name (owner 2026-11-25): kitbag.py naming next name <kind> <topic> / next_name; a number only where '
                       'nothing names it: say why on the line (# NAME-NUMBER: <why>)') for i, s in enumerate(lines, 1)
                      if NUM_RX.search(s) and 'NAME-NUMBER:' not in s and not re.match(r'\s*(?:#|def |function |//|\*)', s)]
 

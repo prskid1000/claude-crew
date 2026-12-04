@@ -199,3 +199,20 @@ def test_code_reads_envy_opt_prefix(tmp_path):
     import kitbag
     got = {k: v for k, v in kitbag.plugin('settings').code_reads(str(tmp_path), list(files)).items() if k.startswith('localEnv.')}
     assert got == {'localEnv.ports.base': 'skills/envy/lib/a.py:1', 'localEnv.lanes.max': 'skills/envy/lib/a.py:2'}, got
+
+
+def test_default_drift_and_unit_spellings(tmp_path):
+    """SET-DEFAULT: a code fallback off the registry default (0 and `default-ok:` exempt); SET-UNIT: a time key spelt Min / Seconds over the baseline."""
+    files = {'skills/x/a.py': "a = param('k.waitSec', 9)\nb = float(fparam('k.waitSec') or 5)\nc = param('k.waitSec') or 0\nd = param('k.waitSec', 9)   # default-ok: test\ne = param('k.other', 3)\n"}
+    for rel, text in files.items():
+        os.makedirs(osp.dirname(osp.join(tmp_path, rel)), exist_ok=True)
+        with open(osp.join(tmp_path, rel), 'w', encoding='utf-8') as fh:
+            fh.write(text)
+    sys.path.insert(0, osp.join(SRC, 'skills', 'bossy'))
+    import kitbag
+    ks = kitbag.plugin('settings')
+    cat = {'k.waitSec': {'default': 5, 'unit': 's'}, 'k.other': {'default': 3}, 'k.setupMin': {'unit': 'min'}, 'k.patternMin': {'unit': 'count'}, 'k.pollSeconds': {}}
+    assert [w for _, w, _ in ks.default_drift(str(tmp_path), cat, list(files))] == ['skills/x/a.py:1']
+    assert ks.unit_spellings(cat, base=2) == [] and ks.unit_spellings(cat, base=None) == []
+    got = ks.unit_spellings(cat, base=1)
+    assert len(got) == 1 and 'k.pollSeconds, k.setupMin' in got[0][2], got

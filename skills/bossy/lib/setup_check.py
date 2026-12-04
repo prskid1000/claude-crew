@@ -298,7 +298,7 @@ def _cfg_merged(kit):
 def _http_up(url):
     import urllib.error, urllib.request
     try:
-        urllib.request.urlopen(url, timeout=float(params.param('setup.httpProbeSec') or 5)).close()
+        urllib.request.urlopen(url, timeout=float(params.param('setup.httpProbeSec') or 4)).close()
         return True
     except urllib.error.HTTPError:
         return True   # any answer is up (-SkipHttpErrorCheck)
@@ -543,7 +543,7 @@ def port_version(kind, port):
     try:
         if kind == 'elastic':
             import urllib.request
-            with urllib.request.urlopen(f'http://127.0.0.1:{port}', timeout=float(params.param('setup.httpProbeSec') or 5)) as r:
+            with urllib.request.urlopen(f'http://127.0.0.1:{port}', timeout=float(params.param('setup.httpProbeSec') or 4)) as r:
                 return _s(_get(json.loads(r.read().decode('utf-8', 'replace')), 'version', 'number'))
         if kind not in ('mysql', 'redis'):
             return ''

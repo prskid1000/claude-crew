@@ -4,7 +4,7 @@ settings one", facets and a control per type).
   python -X utf8 skills/bossy/kitbag.py settings list [--where <facet>=<v>,<v>]... [--q "<words>"] [--group <g>] [--changed] [--kind <k>] [--repo <r>] [--json]
   python -X utf8 skills/bossy/kitbag.py settings facets [--json]   # counts per facet; dead (unread params) and duplicate (two registries) candidates
   python -X utf8 skills/bossy/kitbag.py settings explain <key> [--kind k] [--repo r] [--json]   # each layer's value and the winner (any config key)
-  python -X utf8 skills/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
+  python -X utf8 skills/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED, SET-DEFAULT, SET-UNIT (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
   python -X utf8 skills/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--layer personal|machine|org] [--decision <id>] [--why "<text>"]
   python -X utf8 skills/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--layer personal|machine|org] [--why "<text>"]
   python -X utf8 skills/bossy/kitbag.py settings dash --json     # the dashboard's Settings data: rows, facets, controls, the page's edit token, edit statuses
@@ -25,9 +25,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L42 catalog · L339 audit · L445 noread ·
-  L546 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L600 rows · L738 check · L798 write ·
-  L936 edits
+Sections: L42 catalog · L339 audit · L446 naming · L476 noread ·
+  L577 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L631 rows · L769 check · L829 write ·
+  L967 edits
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -439,7 +439,38 @@ def settings_check(kit=None, files=None):
     for key, where in key_readers(kit, [k for k in cat if 'judgement:' not in (desc.get(k) or '')], files).items():
         if not where:
             out.append(('SET-NOREAD', key, 'no code reads it (prose alone leaves it to an agent): read it in a script, drop it, or say "judgement: <why>" in its settings.desc.json line'))
+    out += default_drift(kit, cat, files) + unit_spellings(cat, base=facet_rules(kit).get('unitSpellings'))
     return out, und
+
+
+# ---- naming: SET-DEFAULT, SET-UNIT (naming audit 2026-12-04, owner: "audit all settings + variable names ... to make sure corrections")
+FALLBACK_READ = re.compile(r'''\b(?:param|fparam|num|_p|kit_param|pnum|kitParam)\(\s*['"]([A-Za-z]\w*(?:\.\w+)+)['"]\s*(?:,\s*(-?\d+(?:\.\d+)?)\s*\)|\)\)?\s*or\s+(-?\d+(?:\.\d+)?)\b)''')
+UNIT_ODD = {'Min': 'Minutes', 'Mins': 'Minutes', 'Seconds': 'Sec', 'Secs': 'Sec', 'Hrs': 'Hours'}   # the kit's spelling: Minutes, Sec, Hours, Days, Ms
+
+
+def default_drift(kit, cat, files=None):
+    """SET-DEFAULT: a code fallback (a param read's second argument, or `or <n>` after it) that differs from the key's registry default
+    (`default-ok: <why>` exempts)."""
+    out = []
+    for f in files if files is not None else tracked(kit):
+        if not f.endswith(('.py', '.js')) or (f.startswith('tests/') and f != 'tests/kit_tests.py'):
+            continue
+        for ln, line in enumerate(read(osp.join(kit, f)).split('\n'), 1):
+            for m in FALLBACK_READ.finditer(line):
+                key, lit = m.group(1), m.group(2) or m.group(3)
+                d = (cat.get(key) or {}).get('default')
+                if isinstance(d, (int, float)) and not isinstance(d, bool) and float(lit) not in (float(d), 0.0) and 'default-ok:' not in line:
+                    out.append(('SET-DEFAULT', f'{f}:{ln}', f'{key}: code fallback {lit}, registry default {d} -> use the registry default (or `default-ok: <why>`)'))
+    return out
+
+
+def unit_spellings(cat, base=None):
+    """SET-UNIT: keys whose last word spells a unit another way than the kit (Min / Seconds / Hrs), over the _facets.unitSpellings baseline."""
+    odd = sorted(k for k, c in cat.items() for s in UNIT_ODD if k.rsplit('.', 1)[-1].endswith(s) and len(k.rsplit('.', 1)[-1]) > len(s)
+                 and str(c.get('unit') or '') in ('min', 's', 'h', ''))   # a time unit or none given (decide.patternMin: unit count, a minimum)
+    if base is None or len(odd) <= int(base):
+        return []
+    return [('SET-UNIT', odd[0], f'{len(odd)} key(s) spell a unit off the kit form (baseline {base}; Minutes, Sec, Hours, Days, Ms): {", ".join(odd)} -> name a new key with the kit form')]
 
 
 # ---- noread: SET-NOREAD (settings audit 2026-12-04, owner: every setting "used in code ... deterministic, not orphaned or given to agent to think")

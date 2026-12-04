@@ -1185,7 +1185,7 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
     name = hook('bug_name')(name)
     key = re.sub(r'[^\w.-]+', '_', str(key or '')).strip('_')
     if not key:
-        raise ValueError('Add-KitAskBug: -Key (the section key) is required')
+        raise ValueError('add_ask_bug: key (the section key) is required')
     if len(key) > 80:
         key = key[:70] + '-' + hash_text(key, 'SHA256')[:8]
     fmt = hook('format_doc')

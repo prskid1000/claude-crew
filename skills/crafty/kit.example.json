@@ -95,7 +95,7 @@
   "window": 200000, "agentCap": { "_readme": "kit handoff budget per role (tokens; 0 = none): handoff = the first of it and handoffAt x the tool's cap", "default": 400000 }, "handoffAt": 0.8, "runStopAt": 0.8, "runMinutes": 0,
   "instructions": { "_readme": "kit-instruction tokens one agent holds (start load + every kit doc read); cap = min(cap, capPct x the budget window): over watchAt x cap WATCH, over cap ACT + handoff (supervise); lint: a role's kit files at start <= start, start + every doc its skill can read <= watchAt x cap, a SKILL.md <= skillAlways", "cap": 50000, "capPct": 0.375, "watchAt": 0.6, "start": 12000, "skillAlways": 3000 },
   "prices": {"_readme": "USD/1M [in, out, cache read, 5-min write, 1-h (2x in)]; list 2026-11-03",
-   "opus-5-5":[4,20,0.2,5],"sonnet-5-5":[2,10,0.1,2.5],"haiku-5-5":[0.1,0.5,0.01,0.125]},
+   "fable-5-2":[8,40,0.2,10],"opus-5-5":[4,20,0.2,5],"sonnet-5-5":[2,10,0.1,2.5],"haiku-5-5":[0.1,0.5,0.01,0.125]},
   "estimate": { "devy": 70000, "revy": 50000, "checky": 60000, "kitty": 60000, "rechy": 60000, "datay": 50000, "step": 15000, "item": 30000 },
   "defaults": {
    "claude-1m": { "tokens": 967000, "source": "Claude Code docs: 1M models compact at ~967k" },

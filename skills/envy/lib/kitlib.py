@@ -163,7 +163,7 @@ def kit_live(l):
     """Test-KitLive (stand-in: transcript activity read as the board entry's file time)."""
     from _kit import proc
     a = str(l.get('agent') or '')
-    bm = float(param('idle.beatMinutes') or 10)
+    bm = float(param('idle.beatMinutes') or 20)
     if l.get('owner') or (l.get('until') and not a and not l.get('holderPid')):
         m = _ago_min(l.get('until'))
         return m is not None and m < 0
