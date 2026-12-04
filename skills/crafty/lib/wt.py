@@ -126,7 +126,7 @@ def wt(action: Literal['new', 'sync', 'commit', 'status', 'remove', 'list', 'swe
                         prose_ok=prose_ok, mrs=mrs, task=task, override=override, scope=scope, scope_ok=scope_ok, idle_hours=float(idle_hours),
                         dry_run=dry_run, json=json, agent=agent, session=session, wait_minutes=int(wait_minutes), reason=reason, migrate=migrate, sync=sync)
     if action == 'push':   # no push verb: git pushes (tidy-12: wt push tried 4x); the hint names the steps
-        _err('wt push: no such verb: crafty.py wt sync -Dir <wt>, then git -C <wt> push -u origin <branch> (ship.md; a kit worktree: bossy.py land take until HELD, rebase, kit-tests, git -C <wt> push origin HEAD:main, land release)', 2)
+        _err('wt push: no such verb: crafty.py wt sync -Dir <wt>, then git -C <wt> push -u origin <branch> (ship.md; a kit worktree: commit, kit-tests, bossy.py land board: the land train pushes it)', 2)
     if action == 'help':
         return WT_HELP
     try:

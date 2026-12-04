@@ -445,10 +445,13 @@ def step_age_handoff(m, session):
     h = util.fparam('budget.stepHours')
     if h <= 0 or not m.get('joined') or m.get('type') == 'coordinator':
         return None
+    lw = util.need('bossy.lib.kit_admin:land_waiting')(m.get('agent'), session)
+    if lw is True:   # queued or boarded to land: waiting is no step time
+        return None
     ck = util.checkpoint(m.get('agent'), str(m.get('run') or ''))
     if not ck or not ck.get('updated') or ck.get('done'):
         return None
-    age = min(_mins(m['joined']), _mins(ck['updated'])) / 60   # since the later of join and checkpoint
+    age = min(_mins(m['joined']), _mins(ck['updated']), _mins(lw) if lw else float('inf')) / 60   # since the later of join, checkpoint, land wait end
     if age == float('inf'):
         return None
     return handoff_line(m, session, f'one step running {age:.1f} h >= budget.stepHours {util._num(h)}') if age >= h else None
