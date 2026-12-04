@@ -168,6 +168,26 @@ def test_sweep_skipped_sections_go_first_next_round(kit_env):
     assert not sw.within('scope') and sw.learn()['starved'] == ['storage', 'scope']   # heavy not due: both kept
 
 
+def test_dashboard_page_outside_budget(kit_env, monkeypatch):
+    from bossy.lib import supervise as sv
+    sw = sv.Sweep(time.time(), {}, ('essential',), budget=40)
+    assert sv.page_due(sw)   # never written
+    sw.state['pageAt'] = sv.stamp(sw.now - 60)
+    assert not sv.page_due(sw) and sv.page_due(sv.Sweep(time.time(), sw.state, ('essential', 'heavy')))
+    sw.state['pageAt'] = sv.stamp(sw.now - 3600)
+    assert sv.page_due(sw)
+    monkeypatch.setattr(sv, 'SECTIONS', [])
+    monkeypatch.setattr(sv, 'sec_dashboard', lambda s: s.state.__setitem__('pageAt', sv.stamp(s.now)))
+    sw = sv.sweep(('essential', 'heavy'), write=False, budget=0)   # budget spent before the page
+    assert 'dashboard data' in sw.ran and sw.state['pageAt']
+
+    def boom(s):
+        raise OSError('disk full')
+    monkeypatch.setattr(sv, 'sec_dashboard', boom)
+    sw = sv.sweep(('essential', 'heavy'), write=False, budget=0)
+    assert 'dashboard data' in sw.learn()['starved'] and any(f['what'].startswith('dashboard data section failed') for f in sw.flags)
+
+
 def test_supervise_verb_runs(run):
     r = run('bossy', 'supervise', '-Json')
     assert r.returncode == 0, r.stderr
