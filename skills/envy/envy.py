@@ -17,7 +17,7 @@ In: kit.local.json localEnv (envs inherit localEnv.defaults, then envs.<env>.ext
 Out: text; status -Json, envs -Json.
 Exit codes: 0 ok · 1 refused / rejected / rolled back / failed / services not up / seed not green / db presets missing · 2 usage
   (unknown env, no localEnv) · 3 still running (wait -Id; use / task got no lease within -Wait).
-DB parts (docs/reference/adapters.md): db.engine = lib/db_engines.py (kind db-engine); marks, slices, restore, the cascade guard
+DB parts (skills/crafty/parity.json): db.engine = lib/db_engines.py (kind db-engine); marks, slices, restore, the cascade guard
   (db.cascadeGuard) = lib/db_presets.py; tenants.model = lib/tenant_models.py + lib/tenant_schema.py (kind tenant-model);
   db.migrations.tool / migrations.tool = crafty/lib/<tool>.py (kind migration); db.rollback = any tool command, or the tool's
   name for its tag / rollback (only with db.restoreVia tool-then-kit or restore -UseToolRollback).

@@ -5,7 +5,7 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
   python -X utf8 skills/bossy/kitbag.py new adapter <kind> <name> · new adr <title>
   python -X utf8 skills/bossy/kitbag.py rename agent|skill|workflow|rule|event|config-key <old> <new> · remove <kind> <name>
   python -X utf8 skills/bossy/kitbag.py bundle [--check]   # workflows/<name>.js from workflows/<name>/*.js
-  python -X utf8 skills/bossy/kitbag.py refs --dry-run [--ref <rev,...>]|--apply [--root <repo>] [--path <f,...>] [--map <json>] [--json]   # docs/reference/py-port-map.json; lint REF-LEGACY
+  python -X utf8 skills/bossy/kitbag.py refs --dry-run [--ref <rev,...>]|--apply [--root <repo>] [--path <f,...>] [--map <json>] [--json]   # skills/bossy/py-port-map.json; lint REF-LEGACY
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
@@ -501,8 +501,8 @@ def cmd_bundle(a):
             print(f'bundled {rel} from {len(srcs)} sources')
     return 0
 
-# ---- refs: the Python port's reference map (docs/reference/py-port-map.json): rewrite old launchers and script paths
-REF_MAP = 'docs/reference/py-port-map.json'
+# ---- refs: the Python port's reference map (skills/bossy/py-port-map.json): rewrite old launchers and script paths
+REF_MAP = 'skills/bossy/py-port-map.json'
 
 
 def _ref_kind(f):
@@ -546,7 +546,7 @@ def _ref_test_target(kit, name, to, have=None):
 
 
 def ref_rewrite(kit, m, rel, text, rules=None, have=None):
-    """(new text, missing targets) of one file: launchers, then paths, flags, tests (docs/reference/py-port-map.json).
+    """(new text, missing targets) of one file: launchers, then paths, flags, tests (skills/bossy/py-port-map.json).
     have: the file set targets are checked against (--ref trees), else this kit's files. A line with ref-ok: stays as it is."""
     rules = rules or _ref_rules(kit, m)
     if 'ref-ok:' in text:

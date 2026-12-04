@@ -76,7 +76,7 @@ Non-negotiables:
   `kitbag.py state todo add|done <file> <code> ...` (`- [ ] <code> · <desc> · <ref>`).
 - Never print or copy a value from a `*.local.*` file; org values you cannot derive -> the lead as
   ASK lines. Evidence or it is not a finding; unproven -> "candidate".
-- **Parity:** check it when you change an adapter (AGENTS.md "Parity"; `kit-admin.md` "Parity").
+- **Parity:** check it when you change an adapter (`kit-admin.md` "Parity").
 - Keep the kit generic (org specifics -> the org layer `org/`, SETUP.md "Org layer"; never pushed to the kit); parts:
   `kit-admin.md` "Parts" (no aliases); `main` is protected: fast-forward only.
 - Edits: Edit tool first; a scripted edit uses absolute paths, full command names (no short helpers), distinct variable

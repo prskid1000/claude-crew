@@ -1,5 +1,5 @@
-"""Dashboard files and live refresh (port of bossy/lib/dash_live.py; owner 2026-12-03, disk writes; docs/reference/dashboard.md
-"Live"): the cheap collectors both entry points share (dash_live), the local server's Runs refresh (update_dash_sections; bossy.py
+"""Dashboard files and live refresh (port of bossy/lib/dash_live.py; owner 2026-12-03, disk writes; kit-admin.md
+"Dashboard"): the cheap collectors both entry points share (dash_live), the local server's Runs refresh (update_dash_sections; bossy.py
 supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack), the
 shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
 Usage: imported by bossy.lib.supervise (-Collect) and supervise_resources (the report). Exit codes: collect() returns 3 = skipped.
@@ -309,7 +309,7 @@ def save_dash_row_cache(c, full=False):
             fh.write(''.join(x + '\n' for x in c['add']))
 
 
-# ---- live: the served page's event stream (GET /events) and in-place swap (docs/reference/dashboard.md "Live")
+# ---- live: the served page's event stream (GET /events) and in-place swap (kit-admin.md "Dashboard")
 LIVE_JS = r"""(function(){var d=document,c=d.getElementById('lvs'),a=d.getElementById('age');if(!c||!a)return;var t0=window.KC_T0||Date.now(),rs=Math.max(5,+c.dataset.rs||30)*1e3,c0=c.textContent,tm,es=null,gone=0,fails=0,ok=Date.now(),sw=0,pend=0,at0=a.dataset.at,nx=d.getElementById('nx');
 function kcT(s){var t=new Date(s);return ('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2)}
 function kcHm(s){return isNaN(new Date(s))?'':'as of '+kcT(s)}

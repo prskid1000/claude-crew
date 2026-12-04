@@ -14,6 +14,12 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
 ```
 
 **Rules**
+- **Checks** (owner 2026-12-03: a prose rule gets a check): edits in a product worktree get `lint_changed.py` (eslint,
+  prettier, `repos[].lint`, changed lines); every agent commit `commit.env`, `commit.precommitStrict` and `precheck --staged`;
+  precheck / finish SECRET, ID-COMMENT, LINT + typecheck. The repo's own tools first: `repos[].ownChecks` = precheck skips the
+  kit's copy. Product CI and lint configs change only through the repo owners' MRs. Not added: a staged vs unstaged refusal,
+  per-edit formatting or typecheck. Next: org `precommitStrict.needs` (gitleaks, semgrep, PMD) -> the owner installs missing
+  tools -> repo MRs (layering, OSV / Trivy, Knip, SpotBugs, PIT, SonarQube).
 - **Ship:** contracts: a scope change stamped after your head commit is still yours; append-only when you write to it. One
   MR per repo, title `<tag><task>` (`tracker.branchTag`); force-push only your own branch. Task over 2+ repos: open all
   its MRs together (supervise MR-SPREAD), merge each once green, producers (DB/API/library) first (`track add -MergeAfter`
@@ -22,7 +28,9 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
   fixes).
 - **Tracker:** only `crafty.py tracker`: `inProgress` -> `review` (MR and `process.docs` posted) -> `promoted` (`track`,
   all merged; `process.gates.promote`) -> `inTest` (coordinator, after deploy). Never set `inTest`, `closed`, a parent's
-  (= least open child) or a step back (new code round: `-Back`).
+  (= least open child) or a step back (new code round: `-Back`). review -> failedReview (rejected) or inProgress;
+  failedReview, failedTesting -> inProgress; forward skips pass; other moves, a sibling's write while the round owner is live
+  and stale QA results are refused. Live names per scope: `tracker roles <scope>` (`tracker.statusMap` overrides).
 - **Publish once per key:** docs, evidence: `devtools.py doc|evidence --key <task|run>:<kind>` (dated section per round);
   comments: `tracker comment -Kind <kind>` (edits the last kit one; decisions: `decide` only); `mr` edits the open MR.
 - **Dev-env change** (owner 2026-11-26): product-repo change serving only the dev env (lane settings, defaults unchanged)
@@ -47,3 +55,18 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
   mergeState; merged=true ONLY for MERGED. WAIT: rerun ~2 min later (max 3); "waiting for producer <ref>": report WAIT, no
   rerun. Others: say why.
 - `GROUPED TASKS`: one MR per repo; finish each.
+
+## Rule examples (a new repo's conventions, bossy E14)
+Copy the block into the org layer's `rules/<name>.md` (personal: `rules/<name>.local.md`) and adapt it; a `paths:` rule
+loads only when a matching file is opened.
+```markdown
+---
+paths: ["**/liquibase/**", "**/db/migration/**", "**/Migrations/**", "**/migrations/**", "**/alembic/versions/**", "**/prisma/migrations/**"]
+---
+# Database migrations
+- Only the id/timestamp range your brief assigns; never edit a merged migration; a rollback / down for every change the tool supports.
+- Liquibase: the repo's file naming and include layout; append-only master conflicts: `python <kit>/skills/crafty/devtools.py keepboth <file>`;
+  `crafty.py check -Step migrations` = ISSUES 0 before every push.
+- Flyway `V<range>__desc.sql` · Alembic: re-point `down_revision` after a rebase (one head) · EF Core / Prisma / Django: regenerate
+  on top of the latest after a rebase, never a merge migration.
+```

@@ -83,7 +83,7 @@ def _base(v):
 
 
 def config_doc(key, docs, readme):
-    """A config key's doc: the docs/reference/configuration.md row (_doc) naming it or its parent, else the nearest _readme; a long shared text
+    """A config key's doc: the skills/crafty/configuration.md row (_doc) naming it or its parent, else the nearest _readme; a long shared text
     is cut to the clauses naming the key's last word."""
     best = ''
     for names, text in docs.items():

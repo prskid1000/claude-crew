@@ -574,7 +574,7 @@ def preflight_cmd(tid, argv):
     the run on the task (cases.preflightRun); exit 1 on a gap."""
     cf, c = pf_cfg(), (DT.state_read(DT.task_file(tid)) or {}).get('cases') or {}
     if not cf:
-        print('preflight: qa.preflight is not set (docs/reference/configuration.md): nothing to run')
+        print('preflight: qa.preflight is not set (skills/crafty/configuration.md): nothing to run')
         return 0
     if sg := pf_spec_gaps(c):
         print('\n'.join(f'GAP {tid}: {g}' for g in sg))

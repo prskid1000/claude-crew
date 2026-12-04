@@ -21,8 +21,8 @@ description: "Load when: you write, fix, test or ship code in a repo of this wor
 | `spec.py` | step 4: `check -Step test` runs it for a web project with no unit-test target |
 | `spec.mjs` | step 4: spec.py runs it under node (ref-ok: stays JS, owner 2026-12-04) |
 | `module-audit.md` | `revy` kind module (`devtools.py findings`) |
-| `kit.example.json` | setup (`bossy.py setup -WriteLocal`; keys: docs/reference/configuration.md); `_paths`: every state path |
-| `parity.json` | a new adapter verb (AGENTS.md "Parity"; `kitbag.py parity`) |
+| `kit.example.json`, `configuration.md` | setup (`bossy.py setup -WriteLocal`); every key's row: `configuration.md`; `_paths`: every state path |
+| `parity.json` | a new adapter verb (kit-admin.md "Parity"; `kitbag.py parity`) |
 | `vocab.json` | built-in defaults (statuses, tracker vendor ids and links, testing docs); config overrides them |
 
 ## Steps (every devy; your brief wins where it differs)
@@ -74,6 +74,11 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
   repo and branch (all busy: queues); `wt release -Agent <id>` when done (uncommitted work -> WIP commit, or the patch file
   `wt lease -Branch` prints). Fix round, resume, handoff: lease the same branch again (never shared). `wt new` only for env,
   deploy merge, kit. Deps-differ warning -> `-LinkFrom <target checkout>`. `wt sync` before editing, every push, merging.
+- **Dependency stores:** one install per target, `<worktree root>/_deps-<repo>-<target>[-<product>]` (`/` as `-`), named in
+  `repos[].linkFromByTarget.<target>` (a path or list; older `linkFrom`); worktrees link, never copy or install. Make:
+  `git worktree add --detach <store> origin/<target>` + a frozen-lockfile install + the entry. Delete only an orphan (no
+  entry, no link: `bossy.py storage -Folders`); rename (no run live): `git worktree move` + the entry. Maven, Gradle, .NET:
+  the tool's user cache.
 - **Gate:** `crafty.py check` (or `gate -Cmd "<cmd>"`); waits and kills are normal. Run it in the background (bounded, no
   stdin read, killed before `leave`), then Read its output (600 s foreground wait denied). Still queued when you must stop:
   push, Draft MR `Not run: <gate>`, report NOT_MERGED. No dev servers by hand; at most one headless browser; Docker / WSL /

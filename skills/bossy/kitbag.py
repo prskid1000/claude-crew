@@ -43,7 +43,7 @@ if not os.environ.get('GIT_CONFIG_COUNT'):   # no auto maintenance per kit fetch
 
 # ---- coverage: the python capture of the wide kit-tests runs
 def _cov_hook(d, seg, seen):
-    """Wide kit-tests runs (KIT_COV_DIR, docs/reference/test-policy.md): each function this process runs, once (sys.monitoring)."""
+    """Wide kit-tests runs (KIT_COV_DIR, crafty testing.md Test policy): each function this process runs, once (sys.monitoring)."""
     mon = sys.monitoring
     def hit(code, _off):
         seen.add((code.co_filename, code.co_name))
@@ -433,13 +433,13 @@ ASSETS = ('assets/',)   # outside the token budget and the file caps
 PLUMBING = ('LICENSE', '.gitignore', '.gitattributes', '.githooks/', '.github/', 'settings.json')
 START_CAP = 12000   # what one role loads at start (always-loaded + its agent file + its skill + its lessons; lint START-BUDGET)
 
-CONF_DOC = 'docs/reference/configuration.md'   # every config key's row (lint CONFIG-UNDOC, scaffold, audit scan)
+CONF_DOC = 'skills/crafty/configuration.md'   # every config key's row (lint CONFIG-UNDOC, scaffold, audit scan)
 DOCS = ('README.md', 'docs/')   # people's docs: README and its reference pages (budget 'doc', no Files-index pointer)
 
 def size_tokens(kdir, f):   # git blob size (LF: a CRLF checkout must not count more)
     t = read(os.path.join(kdir, f))
     if f == CONF_DOC:   # the Configuration table is reference, read by lint and people, never loaded at start
-        t = re.sub(r'(?ms)^## Configuration\n.*?(?=^## |\Z)', '', t)
+        t = re.sub(r'(?ms)^## Configuration\r?\n.*?(?=^## |\Z)', '', t)
     return len(t.encode('utf-8')) // 4
 
 def counted_files(kdir):
@@ -539,7 +539,7 @@ def read_rows(k, sizes):
         docs['skills/crafty/templates.md'] = sizes.get('skills/crafty/templates.md', 0)
         rows.append((role, always + own + sum(docs.values()), [f for f, _ in sorted(docs.items(), key=lambda x: -x[1])]))
     return rows
-# token budgets (UTF-8 bytes / 4), docs/reference/extending.md; skill = its always-part (budget.instructions.skillAlways): the rest in references
+# token budgets (UTF-8 bytes / 4), kit-admin.md "Hard rules"; skill = its always-part (budget.instructions.skillAlways): the rest in references
 BUDGETS = {'always': 3500, 'skill': 3000, 'agent': 2400, 'rule': 900, 'template': 2600, 'templates': 4000, 'doc': 7000, 'lessons': 30000,
   'workflow': 17000, 'ps1': 58000, 'py': 77000, 'mjs': 8000, 'json': 7000, 'config': 11100, 'tests': 16000, 'desc': 22500}   # desc: settings.desc.json measured 20.3k + 10% (2026-12-02); tests 9000 -> 16000: split areas merged back (owner 2026-11-27); config +5% (retro 1549: 3-6 lint rounds per new key), +100 models.mode / models.local (2026-11-27), +100 models.override + local-<x> budget rows (2026-12-02), +925 models.runOn: every run unit listed; workflow +500: settings read at launch (owner 2026-12-01 configurable steps)
 
@@ -918,7 +918,7 @@ def graph(k):
             return 'calls'
         if ks in ('reference', 'template') and skill_of(src) == skill_of(dst) and kd in ('reference', 'template', 'script'):
             return 'index'
-        if ks == 'doc' and kd == 'doc':   # README "Where to go next" indexes docs/reference/*
+        if ks == 'doc' and kd == 'doc':   # README indexes the other people's docs
             return 'index'
         return 'mention'
 
@@ -1284,13 +1284,13 @@ def lint(k, g=None, org_terms=None):
             if f.startswith('skills/bossy/') and re.search(r'\bos\.walk\(', line) and not re.search(r'walk-ok|dn\[:\]', '\n'.join(ls[i:i + 4])) \
                     and re.search(r'qa-runs|\bwork\b|\bcache\b|\blanes\b|\baudit\b|kit_path\(|\brt\b', line):
                 bad('DEEP-WALK', f'{f}:{i + 1}', 'an os.walk over the runtime trees with no depth bound: bound it (the qa-runs file helper) or mark the line "# walk-ok: <why>"')
-    # ---- every lease or hold is written with its holder (docs/reference/leases.md)
+    # ---- every lease or hold is written with its holder
     for f in counted:
         if f.endswith('.py') and not f.startswith('tests/'):
             ls = k.texts.get(f, '').splitlines()
             for i, line in enumerate(ls):
                 if re.search(r"""\[['"](leases|holds)['"]\]\[[^\]]+\]\s*=\s*\{""", line) and not re.search(r'new_(?:kit_)?lease|holder', '\n'.join(ls[i:i + 6])):
-                    bad('LEASE-HOLDER', f'{f}:{i + 1}', 'a lease or hold written without _kit.leases.new_lease: nothing would free it (docs/reference/leases.md)')
+                    bad('LEASE-HOLDER', f'{f}:{i + 1}', 'a lease or hold written without _kit.leases.new_lease: nothing would free it')
     # ---- writing standards: kit files, lessons, History lines
     try:
         wkinds, wbanned = writing_standards(k.dir)
@@ -1689,7 +1689,7 @@ def cmd_ui_check(a):
         print(f'  LANE-ID {ln}')
     if bad or lane_bad:
         print(f'kitbag ui-check: {bad + len(lane_bad)} issue(s): content wraps, never truncates; lanes show as <product>·<Bird> '
-              '(docs/reference/dashboard.md, docs/reference/worktrees.md)')
+              '(kit-admin.md "Dashboard", envy reference.md "Names")')
         return 1
     stamp = ui_check_stamp()
     os.makedirs(osp.dirname(stamp), exist_ok=True)
@@ -2035,7 +2035,7 @@ def yaml_problems(text):
         out.append(((mk.line + 1) if mk else 0, str(e).split('\n')[0]))
     return out
 
-# ---- parity: every adapter x its family's verbs (AGENTS.md "Parity", skills/crafty/parity.json)
+# ---- parity: every adapter x its family's verbs (kit-admin.md "Parity", skills/crafty/parity.json)
 # a registration: Register-KitAdapter <kind> <name> <@{...} | $var[.Clone()]> (ps1) or ADAPTERS['<kind>']['<name>'] = {...} (py)
 AD_REG = re.compile(r"""\bregister\(\s*['"]([\w-]+)['"],\s*['"]([\w-]+)['"],\s*|ADAPTERS(?:\[['"]([\w-]+)['"]\]|\.setdefault\(['"]([\w-]+)['"],\s*\{\}\))\[['"]([\w-]+)['"]\]\s*=""")
 AD_KEY = re.compile(r"""(['"]?)([\w.*-]+)\1\s*(=(?!=)|:)""")   # a key of an adapter's hashtable / dict
@@ -2261,7 +2261,7 @@ def adapter_matrix(k, fam, a, bad=None):
                 s = 'fallback' if v in fb else 'MISSING'
             if s == 'MISSING':
                 bad('PARITY', f, f'{fam}/{n}/{v}: {"a required verb" if v in verbs else "an optional verb"} with no native code, '
-                    f'fallback or declared gap: add the verb, or a fallback / gaps entry in {PARITY_JSON} adapters.{fam} (AGENTS.md "Parity")')
+                    f'fallback or declared gap: add the verb, or a fallback / gaps entry in {PARITY_JSON} adapters.{fam} (kit-admin.md "Parity")')
             row[v] = s
         known = set(allv) | {kebab(x) for x in allv} | {x for v in ck.values() for x in v.split()} | {'*', 'caps'}
         for x in sorted({x for x, code in tops.items() if code} - known):
@@ -2284,7 +2284,7 @@ def adapter_matrix(k, fam, a, bad=None):
     return out
 
 def adapter_lint(k, man, bad):
-    """PARITY: every adapter family (AGENTS.md "Parity")."""
+    """PARITY: every adapter family (kit-admin.md "Parity")."""
     fams = man.get('adapters') or {}
     for fam, a in fams.items():
         if isinstance(a, dict):
@@ -2341,7 +2341,7 @@ def parity_next(k, man, cfg):
     return sorted(out)
 
 def cmd_parity(a):
-    """parity [--json] | parity next [--n 3]: the family x adapter x verb matrix (docs/reference/adapters.md);
+    """parity [--json] | parity next [--n 3]: the family x adapter x verb matrix (skills/crafty/parity.json);
     next: the cells to close first (kit-admin.md "Parity")."""
     k = load(KIT_DIR)
     probs, man = [], manifest(KIT_DIR)
@@ -2439,7 +2439,7 @@ def registry_lint(k, bad):
     # the literal each regex needs: a substring test skips the scan (22 s of a 54 s lint without it)
     pats = [(o, old_name_rx(o), o) for o in olds]
     for f in k.files:
-        if '.local.' in f or f == 'docs/reference/py-port-map.json' or any(f == x or f.startswith(x + '/') for x in k.local_only):
+        if '.local.' in f or f == 'skills/bossy/py-port-map.json' or any(f == x or f.startswith(x + '/') for x in k.local_only):
             continue   # the port map names every old source on purpose
         t = k.texts.get(f) or ''
         if f == PATHS_JSON:
@@ -3327,7 +3327,7 @@ def sec_check(f, text):
         return [], None
     marks = sec_marks(lines, cm)
     if not marks:
-        return [('SECTION-MAP', f, f'no section markers: a `{cm} ---- <name>: <what>` line opens each part (docs/reference/extending.md)')], None
+        return [('SECTION-MAP', f, f'no section markers: a `{cm} ---- <name>: <what>` line opens each part (kit-admin.md "Shapes")')], None
     if not mp:
         return [('SECTION-MAP', f, 'no "Sections:" line in the first 40 lines: add one to the header, then kitbag.py sections --fix')], None
     i, j, pre, have, tail = mp
@@ -3549,7 +3549,7 @@ def cmd_migrate(a):
 # own old values (hosts, branch names, stack, tracker patterns) go in the git-ignored LEGACY_LOCAL next to kit.local.json.
 CONFIG_VERSION = 5
 # legacy-defaults:start
-LEGACY_DEFAULTS = {   # version -> {dotted key -> the default before it} (docs/reference/configuration.md has today's)
+LEGACY_DEFAULTS = {   # version -> {dotted key -> the default before it} (skills/crafty/configuration.md has today's)
     2: {
         'process.gates': {'promote': 'builtin:testingDocs', 'merge': 'builtin:testingDocs', 'finish': 'builtin:testingDocs', 'mrBody': 'builtin:testingDocs', 'bugFix': 'builtin:reproRow'},
         'mr.footer': '\U0001f916 Generated with [Claude Code](https://claude.com/claude-code)',

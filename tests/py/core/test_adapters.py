@@ -1,4 +1,4 @@
-"""tests/py/core/test_adapters.py in pytest: adapter contracts (docs/reference/adapters.md): caps (has_cap, UNSUPPORTED, fallbacks), tags parity,
+"""tests/py/core/test_adapters.py in pytest: adapter contracts (skills/crafty/parity.json): caps (has_cap, UNSUPPORTED, fallbacks), tags parity,
 tracker retag, the secret store, deploy run kinds, data stores, transcripts, the device registry, browser engines, login surfaces,
 local-env caps off. Vendor CLIs faked (fake_exe); verbs not ported yet are xfail (kitfn / cli).
 Usage: python -X utf8 -m pytest tests/py/core/test_adapters.py (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""

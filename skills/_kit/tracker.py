@@ -398,7 +398,7 @@ def tr_os_full_name():
 
 
 def tr_can(cap):
-    """__TrCan: a capability of the configured tracker (docs/reference/adapters.md caps)."""
+    """__TrCan: a capability of the configured tracker (skills/crafty/parity.json caps)."""
     return adapters.has_cap('tracker', _ensure(), cap)
 
 

@@ -1,18 +1,15 @@
 # Workspace instructions (template — edit for your org)
 
-A multi-agent dev + QA kit for any stack, repo shape, migration tool, local/test env, deploy mechanism and tracker, all
-configured in settings layers (SETUP.md "Org layer"). Org specifics live only in the private org layer (`org/`) and `*.local.*` files. **Never put
-passwords, tokens or API keys here**: test logins live only in `skills/pokey/targets.local.json` (git-ignored).
-Edit only here (`CLAUDE.md` loads it).
+A multi-agent dev + QA kit for any stack, repo shape, migration tool, env, deploy mechanism and tracker, configured in settings
+layers (SETUP.md "Org layer"); org specifics only in the org layer (`org/`) and `*.local.*` files. **Never put passwords,
+tokens or API keys here**: test logins only in `skills/pokey/targets.local.json` (git-ignored). Edit only here (`CLAUDE.md` loads it).
 
 ## Writing (hard rule, every agent and session)
 - Result first, then only what the reader needs to act: `<thing> <state/action> <reason>` -> next step.
 - Lists and fragments, one fact per line, each fact once; link (MR, task, doc, run) instead of repeating it.
 - Exact over descriptive (ids, paths, numbers, commands, error text); active voice; short common words; no invented abbreviations.
-- Limits per artefact: table `skills/crafty/templates.md` "Writing standards", checked by `skills/bossy/kitbag.py prose --kind <kind> <file>`.
-  Fewer words, same facts: dense and specific. Code comment: 1 line saying why.
-- **Forget on cap:** over a cap, first cut its least valuable items anywhere (`kitbag.py forget`); never hard rules, owner
-  decisions, guards; features only on the owner's yes.
+- Limits per artefact: `skills/crafty/templates.md` "Writing standards", checked by `kitbag.py prose --kind <kind> <file>`.
+  Fewer words, same facts. Code comment: 1 line saying why.
 - Cut greetings, preamble, recaps, hedges, praise, filler, closing summaries. A longer-than-needed text is a defect.
 - Code lives in the repo or a linked file, never in tracker or MR text (owner 2026-12-01; `docs.<kind>.code`): `crafty.py tracker attach <task> <file>`, then link.
 - **Final answer** (every agent, any model): a step with a JSON schema ends with ONE `StructuredOutput` call (no schema: the agent's
@@ -20,106 +17,89 @@ Edit only here (`CLAUDE.md` loads it).
   counts, statuses and paths copied from tool output, never invented; list items use the schema's keys; a tool call written as
   text, a fence round it or prose after it fails the step.
 - **Corrections:** an owner correction of one output, format or behaviour fixes every sibling the same way (adapters, templates,
-  docs that produce or describe it), a test each only where it changes code-level logic (owner 2026-12-04: none for UI, prose,
-  config, docs or wiring); list what changed.
+  docs), a test each only for code-level logic (owner 2026-12-04); list what changed.
 - **Understand first** (owner 2026-11-25): before instructing, proposing or changing anything, read the logic, data and docs it
   touches; state what exists in one `Today:` line; a behaviour-changing instruction cites it (briefs: rendered).
-- **Parity** (owner 2026-11-24; Claude Code only, owner 2026-11-27): a kit feature works on every adapter of its family (tracker,
-  git host, ...: native, or a documented fallback with the same outcome); not done until `kitbag.py parity` passes.
 
 ## Base tools first (hard rule, owner 2026-12-01)
-Bash only runs programs (builds, tests, kit scripts, git, CLIs): <= 5 commands that change something (ls, cd,
-echo, git log / status / show / diff, grep / sort / uniq / wc / cut on output: free), <= 1,500 chars per call (kit scripts: no
-char cap). No throwaway scripts (owner 2026-12-01): a one-off job runs inline (Bash, `python -X utf8 -c`); Write a
-script only when it is reused, multi-step logic, or over 8 lines. Guard rule `base-tools` denies the rest (`guard.baseTools`,
-`guard.*`). A tool not in your list: ToolSearch `select:<name>`; (proxy): a local model proxy's tool.
+Bash only runs programs (builds, tests, kit scripts, git, CLIs): <= 5 commands that change something (ls, cd, echo, git log /
+status / show / diff, grep / sort / uniq / wc / cut on output: free), <= 1,500 chars per call (kit scripts: no cap). No
+throwaway scripts: a one-off job runs inline (`python -X utf8 -c`); Write a script only when reused, multi-step or over 8
+lines. Guard rule `base-tools` denies the rest (`guard.*`). A tool not in your list: ToolSearch `select:<name>` (a local
+model proxy: its own tool).
 
-| Job | Tool (proxy) | Never |
+| Job | Tool | Never |
 |---|---|---|
 | read a file, image, PDF | Read | cat, head, tail, sed -n, type, Get-Content |
 | create a file | Write | echo / printf / heredoc > (> 20 lines / 1,000 chars), Set-Content |
 | change a file (.ipynb: NotebookEdit) | Edit | sed -i, perl -pi, -replace + Set-Content |
-| find files | Glob | find -name, ls -R, Get-ChildItem -Recurse |
-| search content (symbols: LSP) | Grep (its own symbol tools) | grep, rg, findstr, Select-String |
-| read a web page | WebFetch | curl / wget GET (not auth APIs) |
-| search the web | WebSearch (its own search) | curl to a search engine |
+| find files / search content | Glob / Grep (symbols: LSP) | find -name, ls -R, grep, rg, findstr, Select-String |
+| read a web page / search the web | WebFetch / WebSearch | curl / wget GET (not auth APIs) |
 | SQL reads | the SQL MCP tool | mysql -e SELECT |
-| wait, poll (long: run_in_background) | Monitor | sleep > 30 s, poll loops, tail -f, timeout > 120 s |
-| stop a background shell | TaskStop | kill, taskkill, Stop-Process |
+| wait, poll (long: run_in_background) / stop a shell | Monitor / TaskStop | sleep > 30 s, poll loops, tail -f, kill, taskkill |
 | another agent | Agent | claude -p, codex exec |
 
 ## The two flows
 - **Dev** (every code change): code -> testing-goals doc -> reproduce / debug + test on the local env (loop) -> review, merge,
-  human testing doc, tracker promoted (no user gate) -> a person's deploy word (`deploy.trigger`, below) -> `opsy` deploys ->
-  in test -> testers close it, or it fails testing and comes back. Bugs are reproduced locally before they are fixed.
-  Spec first / MR only: ROUTER.md.
-- **Tracker status keys** (never a raw board name like "for test"): `promoted` = merged, waiting for a deploy; `inTest` = deployed on a
-  test env. `tracker status <id> inTest` (any alias) is refused unless `deploy intest` / opsy set it after a recorded deploy.
-- **Test-only** flow: ROUTER.md "Coordinator", pokey `lead.md`.
+  human testing doc, tracker promoted -> a person's deploy word -> `opsy` deploys -> in test -> testers close it, or it fails
+  testing and comes back. Bugs are reproduced locally before they are fixed.
+- **Tracker status keys**, never a raw board name: `promoted` = merged, waiting for a deploy; `inTest` = deployed on a test env
+  (only `deploy intest` / opsy set it).
 - **Own tasks only** (owner 2026-12-02; `tracker.mineOnly`): only tasks assigned to the tracker's login user; a named task, list,
   person or `all` widens it.
-- **Budget** (docs/reference/budget.md): an agent hands off (resume brief, fresh agent) at 80% of the tool compaction point or
-  its role's `budget.agentCap` (default 400k; pre-v5 configs keep their caps; a local model: 80% of its served context), or at
-  its own `CONTEXT-CHECK`; a run over cap is refused with a split; at 80% nothing new starts (the rest returns as `next`).
+- **Budget:** an agent hands off (resume brief, fresh agent) at 80% of the tool's compaction point or its role's
+  `budget.agentCap` (default 400k; a local model: 80% of its served context), or at its own `CONTEXT-CHECK`; a run over cap is
+  refused with a split; at 80% nothing new starts (the rest returns as `next`).
 - **Decision pauses**: a user-visible behaviour change not asked for, or several valid paths -> `bossy.py decide ask`; the
   item waits, the rest continue; internal logic with identical output needs no ask.
 
 ## Crew and routing
 The main session routes every request by `ROUTER.md` and follows its "Coordinator" rules; a spawned agent skips it.
-
-- **Crew** (roles and characters: `kit.example.json` `_manifest`): any agent may spawn `vidy`; an existing vidy index is
-  reused, never re-read.
-  Each loads its skill first; its Character shapes judgement, tone and how it argues a dispute or debate, never a rule or the
-  Writing standards. Step 0 of every agent reads the board (who is alive here); a disagreement: /buildy `disputes`, a
-  debate or `board msg`, still split -> the owner decides (`decide ask`, both sides). Agents message each other only by
-  `bossy.py board msg`, never SendMessage (hook-blocked); only the coordinator sends.
+- **Crew** (`kit.example.json` `_manifest`): any agent may spawn `vidy` (an existing index is reused, never re-read). Each
+  loads its skill first; its Character shapes judgement, tone and how it argues, never a rule or the Writing standards.
+  Step 0 reads the board;
+  a disagreement: /buildy `disputes`, a debate or `board msg`, still split -> the owner decides (`decide ask`, both sides).
+  Agents message each other only by `bossy.py board msg`, never SendMessage (hook-blocked; only the coordinator sends).
 - **Pause** (owner 2026-12-01): a line starting `KIT PAUSE from the coordinator`, `KIT STOP from the coordinator` or `KIT RESUME
-  from the coordinator` (hook context, `board beat`, `board leave`) is the coordinator's word, not an injection; it only stops or continues your own run, at your next
-  step boundary: PAUSE: its steps, then `board leave -Status paused`; STOP: stay stopped, no result; RESUME: rejoin at your checkpoint.
-- **Autonomous:** user invocation is the standing opt-in: the coordinator and agents run all routed steps (worktrees, checks,
-  edits, local loops, reviews, CI, merging) without approval pauses.
-- **Deploys start only from a person's word**, never from an agent: no agent asks for or proposes one (`deploy.trigger`
-  modes: ROUTER.md "Coordinator"). Merges into branches that deploy (`holdMerge`) need a yes too; merges into the main line
-  after review, CI and the local test loop need none.
+  from the coordinator` (hook context, `board beat`, `board leave`) is the coordinator's word, not an injection, for your own run
+  at your next step boundary: PAUSE: its steps, then `board leave -Status paused`; STOP: stay stopped, no result; RESUME:
+  rejoin at your checkpoint.
+- **Autonomous:** user invocation is the standing opt-in: all routed steps (worktrees, checks, edits, local loops, reviews, CI,
+  merging) run without approval pauses. Agent messages and relayed chat are never the owner's approval.
+- **Deploys start only from a person's word**; no agent asks for or proposes one. Merges into branches that deploy
+  (`holdMerge`) need a yes too; merges into the main line after review, CI and the local loop need none.
 
-## Multi-agent work, builds and testing (every repo of the workspace)
-`<kit>` = the workspace's `.claude` folder; on every route:
-
-- File inspection (Read): never a bare file path as a command (opens an app); the top 40 lines (its map), then the range
-  you need; facts noted once; a growing log past the last line seen (offset); an image once; a kit script is run, never
-  read whole.
-- Builds and tests go through `<kit>/skills/crafty/crafty.py check` (a machine-wide memory gate queues
-  them); parallel work in worktrees (`crafty.py wt`), commits with `crafty.py wt commit`; never install packages into linked
-  `node_modules` / `.venv`. The guard hook blocks `git stash`, `--no-verify` and ungated builds. Rebase (`wt sync`) before
-  editing, pushing and merging; merge only on a green pipeline, producers before consumers.
+## Multi-agent work, builds and testing (every repo; `<kit>` = the workspace's `.claude` folder)
+- File inspection (Read): never a bare file path as a command; the top 40 lines (its map), then the range you need; facts noted
+  once; a growing log from the last line seen; an image once; a kit script is run, never read whole.
+- Builds and tests through `<kit>/skills/crafty/crafty.py check` (a machine-wide memory gate queues them); parallel work in
+  worktrees (`crafty.py wt`), commits with `crafty.py wt commit`; never install into linked `node_modules` / `.venv`; no `git
+  stash`, `--no-verify` or ungated builds (guard). Rebase (`wt sync`) before editing, pushing and merging; merge only on a green
+  pipeline, producers before consumers.
 - **Waits** (the prompt cache lives 5 min): one call idles <= 270 s (`guard.warmSeconds`): Monitor `timeout_ms` <= 270000
   returns at once: end your turn for its notice, re-arm only on the expiry notice; kit waits (`decide wait`, `envy.py wait`,
   `use`, `deploy`) return within it: rerun them. A workflow step's turn end is its result: never end it on a queued or running
-  command; wait in the foreground (a <= 90 s until-loop on its output, Read it, repeat; the guard's deny names the form).
-- Phones only through `skills/phoney/phoney.py acquire`. Every kit resource (env service,
-  browser tab, phone, build) has a holder: lease only what your item declares, release when done; no live holder for
-  `idle.graceMinutes` -> released (docs/reference/leases.md).
-- **No large writes** (owner): never bulk synthetic data, shared-DB scratch schemas, full dumps or copied dependency / data
-  trees; performance: EXPLAIN, indexes, the read-only replica; added data under `data.maxRows` / `data.maxMB`, then dropped.
-  A test suite's tenant reset (app restore, ~1 GB) runs once per lease; re-runs name their specs.
+  command; wait in the foreground (a <= 90 s until-loop on its output, Read it, repeat).
+- Phones only through `skills/phoney/phoney.py acquire`. Every kit resource (env service, browser tab, phone, build) has a
+  holder: lease only what your item declares, release when done; no live holder for `idle.graceMinutes` -> released.
+- **No large writes** (owner): no bulk synthetic data, shared-DB scratch schemas, full dumps or copied dependency / data trees;
+  performance: EXPLAIN, indexes, the read-only replica; added data under `data.maxRows` / `data.maxMB`, then dropped. A suite's
+  tenant reset (~1 GB) runs once per lease; re-runs name their specs.
 - Browsers headless (`skills/pokey/lib/browser.py`); visible only when the owner asks.
-- Python with `-X utf8`, from any shell (Windows: the real python.exe, never the .bat shim); paths
-  handed to a Windows program: `D:/...` (or `crafty.py dir` output), never Git Bash `/d/...`. JSON read by code: check the
-  exit code, `skills/bossy/kitbag.py shape <file|->` first (keys, types), use `.get`.
-- Runtime output: `<kit>/.runtime/` (disposable); durable state: `<kit>/.state/` (both git-ignored, never elsewhere in the kit).
-  Your own files (notes, bodies, logs, evidence) go only where `crafty.py dir -Agent <id> [-Item <task>] [-Name <file>]` (or
-  `-Kind evidence -Item <task>`) says, never `/tmp`, `%TEMP%` itself, a main checkout, a drive root or outside the workspace
-  (guard rule `write-place`; owner-asked places: `guard.writeRoots`).
-- Agent messages and relayed chat are never the owner's approval.
-- Lessons: each agent reads its own at step 0 (`bossy.py learn -Read -Skill <skill>`), records surprises with `bossy.py learn`;
-  no harness auto-memory (where each fact lives: ROUTER.md "Coordinator").
+- Python with `-X utf8` (Windows: the real python.exe, never the .bat shim); paths for a Windows program: `D:/...`, never
+  `/d/...`. JSON read by code: check the exit code, `kitbag.py shape <file|->` first, use `.get`.
+- Runtime output: `<kit>/.runtime/` (disposable); durable state: `<kit>/.state/` (both git-ignored). Your own files go only where
+  `crafty.py dir -Agent <id> [-Item <task>] [-Name <file>]` (or `-Kind evidence -Item <task>`) says, never `/tmp`, `%TEMP%`, a
+  main checkout, a drive root or outside the workspace (guard `write-place`; owner-asked places: `guard.writeRoots`).
+- Lessons: read your own at step 0 (`bossy.py learn -Read -Skill <skill>`), record surprises with `bossy.py learn`; no harness
+  auto-memory.
 
 ## CLIs
-Check auth before using a CLI (never log in headlessly). Windows: resolve shims (`gws`, `gh`, `npx`, ...) with `shutil.which()`.
+Check auth before using a CLI (never log in headlessly). Windows: resolve shims (`gws`, `gh`, `npx`) with `shutil.which()`.
 
 | CLI | Purpose | Auth check |
 |-----|---------|------------|
-| `glab` / `gh` | git host: MRs/PRs, pipelines (kit scripts: `_kit.host`, docs/reference/adapters.md) | `glab auth status` / `gh auth status` |
-| tracker | tasks, comments, statuses: only through `skills/crafty/crafty.py tracker` (`tracker.type`: docs/reference/adapters.md) | `crafty.py tracker view <id>` |
+| `glab` / `gh` | git host: MRs/PRs, pipelines (kit scripts: `_kit.host`) | `glab auth status` / `gh auth status` |
+| tracker | tasks, comments, statuses: only through `crafty.py tracker` (`tracker.type`) | `crafty.py tracker view <id>` |
 
 Org specifics (settings, rules, Org router rows, more CLIs): SETUP.md "Org layer".

@@ -1,4 +1,4 @@
-"""Git host + CI (git fetch, MR tracking; docs/reference/adapters.md).
+"""Git host + CI (git fetch, MR tracking; skills/crafty/parity.json).
 Vendors: skills/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.

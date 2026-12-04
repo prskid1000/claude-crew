@@ -191,7 +191,7 @@ def user_recipe(target):
         if isinstance(v, dict) and v.get('targets') and re.search(str(v['targets']), target, re.I):
             return {**copy.deepcopy(v), 'name': k}
     raise RuntimeError(f"no kit.local.json qa.userRecipes entry matches target '{target}' (each: targets regex, find, create, deactivate, "
-                       'roles, app; docs/reference/configuration.md)')
+                       'roles, app; skills/crafty/configuration.md)')
 
 
 def user_steps(rc, role, step):

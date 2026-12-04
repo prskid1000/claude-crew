@@ -13,7 +13,7 @@ machine by a lock file, started detached outside the caller's job object by heal
 when down; it restarts itself when its code (skills/bossy/kitbag*.py) or dashboard.port changes. The access check (peer
 127.0.0.1, Host 127.0.0.1:<port> or localhost:<port>, an Origin header must be that origin: no DNS rebinding, no other site's
 page), the token check (a POST body is the page's signed edits doc: kitbag_settings.py check_edit_file), routes in ROUTES
-(@route; docs/reference/dashboard.md "Local server"; /api/live and the /events stream: each section file's version, no section
+(@route; kit-admin.md "Dashboard"; /api/live and the /events stream: each section file's version, no section
 value computed here), a watcher thread (folder change events: section files -> /events, code -> restart, Runs sources ->
 collector), the collector (a thread: only while a page is open, one gather at a time, bossy.py supervise -Collect: the sweep's own
 collectors, no actions). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port, started, key}
@@ -218,7 +218,7 @@ def section_versions():
 
 
 def live_data(now=None):
-    """Each section file's version and when its data was last gathered (docs/reference/dashboard.md "Live": a newer file, the page
+    """Each section file's version and when its data was last gathered (kit-admin.md "Dashboard": a newer file, the page
     swaps in place). No section value is computed here: the sweep's collectors build each one (owner 2026-12-03, one code path).
     Reads only, no file written."""
     now = now or time.time()
@@ -238,7 +238,7 @@ def _live(req, path, body):
     return 200, 'application/json', live_data()
 
 
-# ---- events: a file watcher, the live bus, GET /events (server-sent events; docs/reference/dashboard.md "Live")
+# ---- events: a file watcher, the live bus, GET /events (server-sent events; kit-admin.md "Dashboard")
 _BUS = threading.Condition()   # notify_all on a new live version; streams wait on it
 _EV = {'seq': 0, 'ver': None, 'clients': 0}
 _WAKE = threading.Event()      # a Runs source changed or a page opened: the collector's wake

@@ -212,7 +212,7 @@ def _process_gate_run(gate, payload):
     if m:
         ad = adapters.ADAPTERS.get('process-gate', {}).get(m.group(1))
         if not (ad and gate in ad):
-            return res(False, f'process.gates.{gate} = {how}: no such built-in for this gate (built-ins: docs/reference/adapters.md process-gate)')
+            return res(False, f'process.gates.{gate} = {how}: no such built-in for this gate (built-ins: skills/crafty/parity.json process-gate)')
         r = ad[gate](payload, gate)
         return res(r.get('ok'), r.get('why'))
     from _kit.net import split_command

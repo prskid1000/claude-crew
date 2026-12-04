@@ -657,7 +657,7 @@ def _localenv(action, op, from_, tenant, as_, mask, env_name, agent, branch, rep
     if service and not services:
         services = [service]
     if not config.env_names() and action != 'envs':
-        raise RuntimeError('No local environments configured: add "localEnv": { "envs": { "<env>": { "services": [...] } } } to kit.local.json (see docs/reference/configuration.md, localEnv).')
+        raise RuntimeError('No local environments configured: add "localEnv": { "envs": { "<env>": { "services": [...] } } } to kit.local.json (see skills/crafty/configuration.md, localEnv).')
     if env_name:   # -Env takes the id or the shown name (shop·Kestrel, shop-kestrel)
         env_name = _from_lane_label(env_name)
     clash = list(lane_standard.test_port_clash() or [])

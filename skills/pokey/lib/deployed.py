@@ -1,4 +1,4 @@
-"""pokey deployed + the deploy-kind registry (lib/deployed.py; docs/reference/adapters.md deploy-kind).
+"""pokey deployed + the deploy-kind registry (lib/deployed.py; skills/crafty/parity.json deploy-kind).
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, invoke_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
@@ -944,7 +944,7 @@ def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None):
             except Exception as e:   # one kind's failure is that row's UNKNOWN
                 k_row = c.row(d, 'UNKNOWN', f'deploy kind {kd}: {e}')
             if not k_row:
-                k_row = c.row(d, 'UNKNOWN', f'deploy kind {kd} has no isDeployed check (docs/reference/adapters.md deploy-kind)' if kd else
+                k_row = c.row(d, 'UNKNOWN', f'deploy kind {kd} has no isDeployed check (skills/crafty/parity.json deploy-kind)' if kd else
                               'no deploy kind: set deploys[].kind or branch + job, ssh, probe, tag, awsStack, manual, command')
             # NOT-DEPLOYED only while the merge is not on the branch: on it, a deploy job or host install finishes with the head unchanged
             if k_row['state'] == 'DEPLOYED' or (k_row['state'] == 'NOT-DEPLOYED' and fnmatch.fnmatch(_s(k_row['detail']).lower(), 'not on * yet')):

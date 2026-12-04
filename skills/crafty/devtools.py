@@ -362,7 +362,7 @@ def set_status(tid, status):
     return _tracker('status', tid, status)
 
 
-# ---- process: gates + testing docs (crafty lib/process_gates.py is the twin; docs/reference/configuration.md process)
+# ---- process: gates + testing docs (crafty lib/process_gates.py is the twin; skills/crafty/configuration.md process)
 def docs():
     """process.docs (an empty list = none), else vocab.json docs -> [{key, label, mrLabel, linkRx, headerRx, required}]."""
     pc = CFG.get('process') if isinstance(CFG.get('process'), dict) else {}
@@ -1551,7 +1551,7 @@ def redact_files(files):
 
 def make_evidence(name, files, folder=None, parent=None, key=None, dry=False):
     """Host evidence files -> {folderId, folderLink, label, files}; {} = they stay in the run folder; key: reuse its folder.
-    Store (docs/reference/adapters.md): reports.evidence report (default: the report host) | local | command (reports.evidenceCommand).
+    Store (skills/crafty/parity.json): reports.evidence report (default: the report host) | local | command (reports.evidenceCommand).
     dry: the store resolved and the files checked, nothing redacted or uploaded; links are dry-run:<path>."""
     st = str(RCFG.get('evidence') or 'report').lower()
     ad = ADAPTERS['report'].get(REPORT_TYPE)
