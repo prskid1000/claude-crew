@@ -41,10 +41,11 @@ def test_as_list_gitlab_group_and_none_safe_reads(kit_env, monkeypatch):
         fh.write('[1, 2]')   # a config that is not an object reads as {}
     config.reload()
     assert config.effective() == {} and config.value('x', 3) == 3
-    f = tracker.hook('format_doc')
-    with pytest.raises(NotImplementedError, match='format_doc'):
+    f = tracker.hook('no_such_hook')   # format_doc is ported (crafty.lib.process_gates): an unknown name is the falsy stub
+    with pytest.raises(NotImplementedError, match='no_such_hook'):
         f('bug-section', {})
-    assert not f and tracker.hook('new_name')('desc', '', str(kit_env)) and tracker.hook('bug_name')('x') == 'x'
+    assert tracker.hook('format_doc')
+    assert not f and tracker.hook('new_name')('desc', '', str(kit_env)) and tracker.hook('bug_name')('x') == '[Bug] x'   # ported Format-KitBugName
     assert params._dt('not a time') is None and params._days(params.now(), None) == float('inf')
     assert leases._minutes(leases._now(), leases._dt('garbage')) == float('inf')
     assert params.rec({'how': 'quantile', 'min': 0, 'k': 1.5, 'q': 0.95, 'up': 0.25}, [], 10, params.now()) is None   # min 0, no values
@@ -126,8 +127,8 @@ def test_fake_tracker_fixture(fake_tracker):
     assert adapters.invoke('tracker', 'fake', 'view', {'id': 'T1'})['status'] == 'open' and fake_tracker.calls[0][0] == 'view'
 
 
-def test_entry_runs_ported_and_pending(run, kit):
+def test_entry_runs_ported_and_pending(run, kit, capsys):
     r = run('crafty', 'dir', '-Agent', 'A 1', '-Name', 'n.md')
     assert r.returncode == 0 and r.stdout.strip() == osp.join(kit, '.runtime', 'work', 'agents', 'a-1', 'n.md')
-    r = run('bossy', 'board', 'show')
-    assert r.returncode == 2 and 'porter area bossy' in r.stderr
+    rc = cli.dispatch('x.py', {'board': 'pending:bossy'}, ['board', 'show'], 'usage')   # every shipped verb is ported: a stub entry
+    assert rc == 2 and 'porter area bossy' in capsys.readouterr().err
