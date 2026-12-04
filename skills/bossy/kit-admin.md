@@ -74,19 +74,7 @@ vendor adapter sits in its skill's `adapters/`, runs only when config selects it
 ## Dashboard (`kitbag_serve.py`, `lib/dash_live.py`)
 - Served at `127.0.0.1:<dashboard.port>`, always up (owner 2026-12-03: only `tick.py` stops it); a changing POST is signed;
   no section value computed in the server [SERVE-SECTION]; files written only when their bytes change.
-- Routes: `GET /` (shell), `GET /<file>` (report folder), `/health`, `/api/live` (scripts), `/events`, `POST /api/settings`.
-  Add one: `@route(method, '/api/<name>')` on `def h(req, path, body)` -> `(code, type, body)`; a changing POST checks a signed doc;
-  a test in `tests/py/supervise/test_supervise_flags.py` "dashboard server".
-- Live (owner 2026-12-04): a visible tab holds `GET /events` (server-sent): `/api/live`'s body at once and on each change (folder
-  events on `supervise-data/`, a 60 s check), `ping` every `dashboard.keepAliveSeconds` (was `refreshSeconds`; `kitbag.py migrate`).
-  A newer section swaps in place, never during a dialog, edit row or typing. Chip `live` / `stale` (no event for 3 pings, or the
-  report older than 2 x the longer of `supervise.heartbeatMinutes` and its NEXT) / `new data`. Each tab holds 1 of 6 connections.
-- Collector: a server thread while a page is open, event-woken, one gather at a time: sweep data older than
-  `dashboard.collectSeconds` -> `supervise -Collect -Brief` (skipped under the memory floor); a Runs source changed or a page
-  opened -> `-Collect -Sections runs`, at most once per `dashboard.sectionSeconds`. Its code folder changing restarts it.
-- Land train: `land board` (default) boards a green committed branch; one `land conduct` (holder of `kit-land`) cherry-picks
-  boarded branches onto `kit/train` (`-After` deps, `-Alone`), reruns red areas, retries a failed one once (FLAKY), bisects, bounces
-  the culprit, pushes ff; LANDED / BOUNCED msgs. A leased worktree slot is kept while its session's row beat within `board.rowHours`.
+- Live (owner 2026-12-04): a tab holds `GET /events` (SSE, ping `dashboard.keepAliveSeconds`).
 - Owner layout rules (2026-11-13..24): each number once, in the order the owner acts on; flags one table, ACT first; short
   items in the one grid (`.cg`); 4.5:1 contrast in both themes; no parity panel; no request leaves the machine; every value HTML-escaped.
 

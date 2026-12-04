@@ -37,13 +37,14 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
 3. **Test each check:**
    - API: `pokey.py api -Target <t> -As <user> -Method <M> -Path '/...' [-Body '<json>'] [-Save <name> -OutDir <abs dir>]`
      (exit 1 on HTTP 0 / >= 400, body still printed).
-   - Web: `lib/browser.py` (`session(path=...)`: its screen first; `ui_checks.wait_for(page, text | {selector, gone, url})`, never a
-     fixed sleep; `mark`, `shot`, `sheet` (many shots, one Read); `save_net`, `hover_sel`; independent checks: parallel
+   - Web: `lib/browser.py` (`session(path=...)`: its screen first; `ui_checks.wait_for(page, text | {selector, gone, url})`,
+     never a fixed sleep; `mark`, `shot`, `sheet` (many shots, one Read); `save_net`, `hover_sel`; independent checks: parallel
      runs). UI checks at each variant the change needs, all at once in one browser: `devtools.py matrix-scope <task> --dir
      <wt>` first, then `python -X utf8 lib/matrix.py --task <id> --case <id> --script <case.py> --out <dir> --agent <you>`
      (a context per variant, per-variant results + the `Matrix:` line; a narrow variant opens its collapsed nav first:
      `ui_checks.open_nav(page)`) + `layout_issues(page)`; stated qualities measured (`contrast()`, timings).
-   - App: `pokey.py ui dump|tap|tapid|type|swipe|shot|shotmark|wait|log` (`ANDROID_SERIAL=<serial>` on the command). E2e: `check -Step e2e`.
+   - App: `pokey.py ui dump|tap|tapid|type|swipe|shot|shotmark|wait|log` (`ANDROID_SERIAL=<serial>` on the command).
+     E2e: `check -Step e2e`.
    - A human doc row: from the UI only, as its steps say (`api` for setup data only). Check id = guide row id; variants
      (V1, V2): `case: <row id>`; rows covered earlier need no NOT_TESTED filler.
 4. **Evidence** (below): name each file when you save it; mark every FAIL screenshot (`ui shotmark`, `mark()`, `pokey.py
