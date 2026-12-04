@@ -11,8 +11,8 @@ cards of supervise-stats / usage / task-clock / settings-edit by dynamic scope; 
 dash_live.write_dash_files, which renders once that renderer is ported.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L1003 shells · L1437 page · L2761 release ·
-  L2882 lines · L2923 cleanup · L3058 launch · L3171 pause · L3448 origin · L3490 page assets
+Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L984 shells · L1418 page · L2742 release ·
+  L2863 lines · L2904 cleanup · L3039 launch · L3152 pause · L3429 origin · L3471 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -837,25 +837,6 @@ def no_mrs(started, results, label, result, summary, tracking=None):
                 if not repos or any(x == rp or x.endswith(f'-{rp}') for x in repos):
                     return False
     return True
-
-
-def status_wait_resources():
-    """Get-KitStatusWaitResources: status rows of agents waiting for the build gate, a test lock or a phone lane."""
-    for t in _ledger_entries(True):
-        if t.get('owner'):
-            yield {'agent': t['owner'], 'why': f"build gate: RAM for {t.get('kind')}", 'at': t.get('since'), 'next': 'the gate starts it when RAM frees'}
-    for w in lock_state().get('waiting') or []:
-        yield {'agent': w.get('holder'), 'why': f"{'landing queue' if w.get('session') else 'test lock'} {w.get('lock')}", 'at': w.get('at'),
-               'next': 'bossy.py land: its turn comes as a board msg LAND HELD' if w.get('session') else 'crafty.py check takes it when its holder ends'}
-    for f in sorted(glob.glob(osp.join(glob.escape(osp.join(paths.kit_path('phones'), 'wait')), '*.json'))):
-        if (time.time() - osp.getmtime(f)) / 60 >= _p('supervise.waitFreshMinutes'):
-            continue
-        w = jsonio.read_json(f)
-        if isinstance(w, dict):
-            lane = f" {w['lane']}" if w.get('lane') else ''
-            cap = f" (cap {w['cap']})" if w.get('cap') else ''
-            yield {'agent': w.get('agent'), 'why': f'phone lane{lane}{cap}',
-                   'at': _stamp(datetime.datetime.fromtimestamp(osp.getmtime(f), UTC)), 'next': 'phoney.py acquire hands it a lane'}
 
 
 def resource_rows(since=None):
@@ -2502,7 +2483,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     due_at = (at + datetime.timedelta(minutes=num(due_min))).strftime('%H:%M')
     head_sec = (f"<div class=meta><span id=age class=chip title='Last sweep {at.strftime('%Y-%m-%d %H:%M')} (times: UTC{io[-6:]})' data-at='{io}' data-next='{e(next_min)}'></span>"
                 f"<span id=nx title='{e(j.get('next'))}' data-due='{due_at}' data-dn='{e(due_min)}' data-tail='{e(nx_tail)}'>next {due_at}</span>"
-                f"<span id=lvs class=chip data-rs='{rnd(num(ss.param('dashboard.keepAliveSeconds')))}' title='the last sweep'>as of {at.strftime('%H:%M')}</span></div>"
+                f"<span id=lvs class=chip data-rs='{rnd(num(ss.param('dashboard.keepAliveSec')))}' title='the last sweep'>as of {at.strftime('%H:%M')}</span></div>"
                 f"<nav class=jl aria-label='Sections'>{''.join(f'<a href={chr(39)}#sec-{a}{chr(39)}>{b}</a>' for a, b in (('flags', 'Flags'), ('runs', 'Runs'), ('machine', 'Machine'), ('trends', 'Trends'), ('internals', 'Kit internals')))}"
                 f"<span class='chip lv ACT'>{n_act} ACT</span><span class='chip lv WATCH'>{n_watch} WATCH</span></nav><span id=kc-title hidden>{e(title)}</span>{ps(sx_p.get('keys'))}")
     tbar = ("<div class=sp></div>"

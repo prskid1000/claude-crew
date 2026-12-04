@@ -34,7 +34,7 @@ derived from the answer the cloud run returned (cloud.json). Nothing runs tools:
 writes a tool call as text scores tool-call-text. Store: <state>/local-bench/<set>/tasks/<id>/ (set) and
 <state>/local-bench/<set>/<model>/ (runs/<id>.json, results.json, score.json); re-running ids overwrites only those ids.
 Transcripts: Claude Code subagent transcripts (the transcript adapter's root, */subagents/**). Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage.
-Sections: L53 store · L105 runon · L242 reply parsing · L287 outcome · L439 build · L590 contract · L672 curate · L892 run
+Sections: L53 store · L105 runon · L242 reply parsing · L287 outcome · L439 build · L590 contract · L663 curate · L883 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, time
 import os.path as osp
@@ -588,15 +588,6 @@ def tasks_of(a):
 
 
 # ---- contract: what a production agent already has as system text (AGENTS.md "Final answer", StructuredOutput's schema)
-def final_rule():
-    try:
-        with open(osp.join(KIT_DIR, 'AGENTS.md'), encoding='utf-8') as fh:
-            m = re.search(r'^- \*\*Final answer\*\*.*?(?=^- \*\*|^## |\Z)', fh.read(), re.S | re.M)
-    except OSError:
-        m = None
-    return re.sub(r'\s+', ' ', m.group(0)).strip() if m else 'End with ONE StructuredOutput call: every required key, values copied from the tool outputs.'
-
-
 def deep_schema(v):
     """The answer's shape with the keys of list items and nested objects (the production schema names them; a type-only one hides them)."""
     names = {bool: 'boolean', int: 'number', float: 'number', str: 'string'}

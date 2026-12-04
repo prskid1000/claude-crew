@@ -522,7 +522,7 @@ def in_workflow(sub):
 
 def warm_rule(tn, ti, sub):
     """Subagents only: the main session writes its cache with a 1 h life."""
-    w = param('guard.warmSeconds') if sub else 0
+    w = param('guard.warmSec') if sub else 0
     if not w:
         return
     w = _js(w)
@@ -532,7 +532,7 @@ def warm_rule(tn, ti, sub):
               f"foreground: a kit wait (decide wait, envy wait), or Bash timeout {fg} bash -c 'until <done>; do sleep 2; done', then Read"
               f" the background command's output file; repeat "
               f"until it exits, then finish the step")
-    how = [f'wait in slices of <= {w} s (guard.warmSeconds): a Monitor with timeout_ms <= {_js(float(w) * 1000)} (it returns at once: end your turn for its '
+    how = [f'wait in slices of <= {w} s (guard.warmSec): a Monitor with timeout_ms <= {_js(float(w) * 1000)} (it returns at once: end your turn for its '
            f'notice, re-arm only on the expiry notice); a long command: run_in_background, then that Monitor; kit waits (decide wait, envy wait) return within it, rerun them']
 
     def wf():   # read only on a deny path

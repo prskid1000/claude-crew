@@ -88,7 +88,7 @@ def deploy_touched(d, files):
 
 # ---- probe: version probe, ssh (bounded, memoised per run)
 def bounded_ssh(args, sec):
-    """Invoke-BoundedSsh: ssh bounded by sec (deploy.sshTimeoutSeconds); a timeout returns []."""
+    """Invoke-BoundedSsh: ssh bounded by sec (deploy.sshTimeoutSec); a timeout returns []."""
     if not which('ssh'):
         return []
     r = run_exe('ssh', args, timeout=sec)
@@ -443,7 +443,7 @@ def _ssh_last(a, v):
     su = 'sudo -n ' if ssh_sudo(s) else ''
     c = (f"{su}stat -c %Y {sq(s['shaFile'])} 2>/dev/null || " if _g(s, 'shaFile') else '') + \
         f"git -C {sq(_s(_g(s, 'repoDir')).rstrip('/'))} log -g -1 --date=unix --format=%gd HEAD 2>/dev/null"
-    o = ' '.join(bounded_ssh(_ssh_opts(s, ssh_key(s)) + [c], int(param('deploy.sshTimeoutSeconds'))))
+    o = ' '.join(bounded_ssh(_ssh_opts(s, ssh_key(s)) + [c], int(param('deploy.sshTimeoutSec'))))
     n = re.search(r'\b\d{9,11}\b', o)
     if not n:
         return None
@@ -457,8 +457,8 @@ def _ssh_running(a, v):
     lk = sq(_lock(a['d']))
     c = 'p=$(cat ' + lk + ' 2>/dev/null); if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then echo KIT_RUN=yes; else echo KIT_RUN=no; fi'
     t0 = time.time()
-    o = ' '.join(bounded_ssh(_ssh_opts(s, ssh_key(s)) + [c], int(param('deploy.sshTimeoutSeconds'))))
-    add_elapsed('deploy.sshTimeoutSeconds', time.time() - t0, failed='KIT_RUN=' not in o)
+    o = ' '.join(bounded_ssh(_ssh_opts(s, ssh_key(s)) + [c], int(param('deploy.sshTimeoutSec'))))
+    add_elapsed('deploy.sshTimeoutSec', time.time() - t0, failed='KIT_RUN=' not in o)
     return True if 'KIT_RUN=yes' in o else (False if 'KIT_RUN=no' in o else None)
 
 
@@ -747,12 +747,12 @@ class Probe:
                 self.memo[k] = {**h, 'anc': on}
                 return self.memo[k]
         b64 = base64.b64encode(ssh_script(s, sha).encode('utf-8')).decode()
-        sec = int(param('deploy.sshTimeoutSeconds'))
+        sec = int(param('deploy.sshTimeoutSec'))
         t0 = time.time()
         lines = bounded_ssh(['-i', ssh_key(s), '-o', 'BatchMode=yes', '-o', f'ConnectTimeout={min(15, sec)}', '-o', 'StrictHostKeyChecking=accept-new',
                              _s(_g(s, 'host')), f'echo {b64} | base64 -d | bash'], sec)
         ok = any(x.startswith('RC=') for x in lines)
-        add_elapsed('deploy.sshTimeoutSeconds', time.time() - t0, failed=not ok)
+        add_elapsed('deploy.sshTimeoutSec', time.time() - t0, failed=not ok)
 
         def first(p, default=''):
             return next((x[len(p):] for x in lines if x.startswith(p)), default)
@@ -772,7 +772,7 @@ class Probe:
             s = d['ssh']
             st = self.ssh_state(s, sha)
             if not st:
-                return self.row(d, 'UNKNOWN', f"no answer from {_s(_g(s, 'host'))} over ssh within {_s(param('deploy.sshTimeoutSeconds'))} s "
+                return self.row(d, 'UNKNOWN', f"no answer from {_s(_g(s, 'host'))} over ssh within {_s(param('deploy.sshTimeoutSec'))} s "
                                               f'(key {ssh_key(s)}; the host needs bash, git, base64)')
             where = f"host HEAD {st['head']}" + (f", service up since {st['svc']}" if st.get('svc') else '')
             if _g(s, 'shaFile'):   # a CI deploy writes the commit it installed: live = the merge is its ancestor

@@ -24,7 +24,7 @@ a data shape (docs.shapes: small compact, medium detailed, large full), plus the
 a gate block always shows (empty: its why). Existing text (--into): origin kit = replaced; origin person = untouched, the kit's
 region (<!-- kit:<kind> --> ... <!-- /kit:<kind> -->) updated in place or appended (formats.origin.body: append-blocks | comment-only | off).
 Exit codes: 0 ok · 1 invalid data / definition, a golden differs · 2 usage error.
-Sections: L32 model · L104 conditions · L169 detail · L222 render · L330 existing · L374 tests · L443 commands
+Sections: L32 model · L104 conditions · L169 detail · L222 render · L330 existing · L365 tests · L434 commands
 """
 import json, math, os, re, shutil, subprocess, sys
 import os.path as osp
@@ -351,15 +351,6 @@ def merge_existing(kind, existing, rendered, origin='person', mode=None):
     if region_rx(kind).search(existing or ''):
         return region_rx(kind).sub(lambda _: reg, existing, count=1)
     return (existing or '').rstrip('\n') + ('\n\n' if (existing or '').strip() else '') + reg
-
-
-def merge_title(old, new, origin='person', mode='keep'):
-    """Title: origin kit = new; person: keep (default) | prefix-only (the new text's [..] prefix added once) | rewrite."""
-    if origin == 'kit' or mode == 'rewrite':
-        return new
-    if mode == 'prefix-only' and (m := re.match(r'^(\[[^\]]+\]\s*)', new or '')) and not (old or '').startswith(m.group(1)):
-        return m.group(1) + (old or '')
-    return old
 
 
 def read_doc(text):

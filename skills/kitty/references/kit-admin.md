@@ -74,7 +74,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 ## Dashboard (`kitbag_serve.py`, `lib/dash_live.py`)
 - Served at `127.0.0.1:<dashboard.port>`, always up (owner 2026-12-03: only `tick.py` stops it); a changing POST is signed;
   no section value computed in the server [SERVE-SECTION]; files written only when their bytes change.
-- Live (owner 2026-12-04): a tab holds `GET /events` (SSE, ping `dashboard.keepAliveSeconds`).
+- Live (owner 2026-12-04): a tab holds `GET /events` (SSE, ping `dashboard.keepAliveSec`).
 - Owner layout rules (2026-11-13..24): each number once, in the order the owner acts on; flags one table, ACT first; short
   items in the one grid (`.cg`); 4.5:1 contrast in both themes; no parity panel; no request leaves the machine; every value HTML-escaped.
 

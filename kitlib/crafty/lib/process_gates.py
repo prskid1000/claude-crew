@@ -3,7 +3,7 @@ devtools.py process_gate is the python twin of process_gate. process.gates.<gate
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: crafty gate (keep_free_gb), bossy decide (rec_list, word_block,
 format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16 steps · L64 gate · L240 process docs · L387 waits · L438 api budget · L483 deploy words
+Sections: L16 steps · L64 gate · L240 process docs · L387 waits · L427 deploy words
 """
 import contextlib, datetime as dt, glob, importlib.util, json, os, os.path as osp, re, subprocess, time
 
@@ -406,17 +406,6 @@ def wait_backoff(state, seen, base, end):
     time.sleep(int(max(1.0, min(state['wait'], end - time.time() + 1))))
 
 
-def wait_file_change(f, seconds):
-    """Wait-KitFileChange: sleep up to seconds; a write to f after the first 2 s ends it."""
-    def mt():
-        return osp.getmtime(f) if osp.exists(f) else 0
-    t0 = mt()
-    for i in range(int(seconds)):
-        time.sleep(1)
-        if i >= 2 and mt() != t0:
-            return
-
-
 def log_lines(f, since=None):
     """Get-KitLogLines: binary search past rows older than since - log.sinceSlackMinutes; the non-empty lines from there."""
     from _kit.jsonio import read_text
@@ -433,51 +422,6 @@ def log_lines(f, since=None):
         else:
             hi = mid
     return [l for l in lines[lo:] if l]
-
-
-# ---- api budget: host / ci / tracker calls of one supervise beat (KIT_API_LEDGER): "<kind> <verb> <caller>"
-def add_api_call(kind, verb, who='script'):
-    """Add-KitApiCall (from _kit.adapters invoke): a shared append, never fails a call."""
-    if kind not in ('git-host', 'ci', 'tracker') or verb in ('url', 'mr.url') or not os.environ.get('KIT_API_LEDGER'):
-        return
-    with contextlib.suppress(OSError), open(os.environ['KIT_API_LEDGER'], 'a', encoding='utf-8') as h:
-        h.write(f'{kind} {verb} {who}\n')
-
-
-def start_api_beat():
-    """Start-KitApiBeat: an empty ledger and a beat name for shared host answers; old memo folders go -> the ledger path."""
-    import shutil
-    ld = osp.join(paths.kit_path('cache', create=True), 'supervise-api.txt')
-    with contextlib.suppress(OSError):
-        os.remove(ld)
-    os.environ['KIT_API_LEDGER'] = ld
-    os.environ['KIT_API_BEAT'] = f'{os.getpid()}-{time.time_ns() // 100}'
-    for d in glob.glob(osp.join(paths.kit_path('cache'), 'api-memo', '*')):
-        if osp.isdir(d) and osp.getmtime(d) < time.time() - 3600:
-            shutil.rmtree(d, ignore_errors=True)
-    return ld
-
-
-def api_beat_flag(ledger):
-    """Get-KitApiBeatFlag: over supervise.apiCallsPerBeat -> one WATCH naming the top 3 callers; None otherwise."""
-    import shutil
-    from _kit.jsonio import read_text
-    calls = [l for l in (read_text(ledger) or '').splitlines() if l]
-    with contextlib.suppress(OSError):
-        os.remove(ledger)
-    if os.environ.get('KIT_API_BEAT'):
-        shutil.rmtree(osp.join(paths.kit_path('cache'), 'api-memo', os.environ.pop('KIT_API_BEAT')), ignore_errors=True)
-    params.add_obs('supervise.apiCallsPerBeat', len(calls))
-    cap = params.num('supervise.apiCallsPerBeat')
-    if len(calls) <= cap:
-        return None
-    by = {}
-    for c in calls:
-        k = (c.split(' ', 2) + ['', ''])[2]
-        by[k] = by.get(k, 0) + 1
-    top = [f'{k} {n}' for k, n in sorted(by.items(), key=lambda x: -x[1])[:3]]
-    return {'level': 'WATCH', 'what': f"API budget: {len(calls)} host / tracker adapter verbs this beat (supervise.apiCallsPerBeat {cap:g}): {', '.join(top)}",
-            'action': 'Cache or back off the top caller (kitty kind fix); raise the cap in kit.local.json only for a real need.'}
 
 
 # ---- deploy words: single use, pins (decide check, deploy holds / merge / run / schedule)
