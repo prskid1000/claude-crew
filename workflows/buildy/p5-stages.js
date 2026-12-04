@@ -25,7 +25,7 @@ const results = await pipeline(
   r = await goOnIn(r, PH.code)
   if (phaseNext(r) && ['NONE', undefined].includes(ltOf(r).status)) r = await phase(r, PH.local, 'loop', {})
   let o = await localLoop(a, r, stepOf('steps.buildy.local.rounds', a, 1), 'Build')
-  if (phaseNext(o)) o = { ...(await phase(o, PH.ship + (holdsMerge(o.localTest, a) ? PH.held : ''), 'docs', pick('docs'))), localTest: o.localTest }
+  if (phaseNext(o)) { if (holdsMerge(o.localTest, a, o)) await ruleWaiver(o.localTest, a, o); o = { ...(await phase(o, PH.ship + (holdsMerge(o.localTest, a, o) ? PH.held : ''), 'docs', pick('docs'))), localTest: o.localTest } }
   return dbt ? debated(o, a.debate.item, await dbt, a.debate.question) : o
   })
  }),

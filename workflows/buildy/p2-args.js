@@ -35,7 +35,10 @@ const skips = (a, s) => [].concat((RES[a.id] || {}).skip || []).includes(s)
 const allDone = (a) => STEPS.every((s) => skips(a, s))
 if (!['feature', 'bugfix', 'resume'].includes(MODE)) throw new Error(`args.mode '${MODE}' is not supported`)
 const unk = (o, keys, pre = '') => Object.keys(o).filter((k) => !keys.split(' ').includes(k)).map((k) => pre + k)
-const badArgs = [...unk(A0, 'brief agents openQuestions mandate mode resume complex phases holdMerge learn batch kitDir runtimeDir run label debateModels task config argsFile steps stepsDecision'), ...A.agents.flatMap((a) => [...unk(a, 'id items area paths note kind complex model effort dependsOn migrations branch branches debate task tasks shipAlone', `agents.${a.id}.`),
+const DEC_ID = /^(?:dec-[a-z0-9]+(?:-[a-z0-9]+)*|d-\d{14}-[\w-]+)$/
+const badId = (v, k) => v !== undefined && !DEC_ID.test(v) ? [`${k} (a decide id: dec-... or d-...)`] : []
+const badArgs = [...unk(A0, 'brief agents openQuestions mandate mode resume complex phases holdMerge learn batch kitDir runtimeDir run label debateModels task config argsFile steps stepsDecision localWaiver'), ...badId(A0.localWaiver, 'localWaiver'), ...A.agents.flatMap((a) => [...unk(a, 'id items area paths note kind complex model effort dependsOn migrations branch branches debate task tasks shipAlone localWaiver', `agents.${a.id}.`),
+ ...badId(a.localWaiver, `agents.${a.id}.localWaiver`),
  ...(a.debate && ls(a.debate.options).length !== 2 ? [`agents.${a.id}.debate.options (2)`] : [])])]
 if (badArgs.length) throw new Error(`buildy.js args refused: unknown ${badArgs.join(', ')}; free text: agents[].note or the brief; devtools.py render writes valid args (migrationRange -> migrations, startAfter -> dependsOn / note)`)
 if (!A.mandate || !A.mandate.length) log('WARNING: no args.mandate (owner words): agents may drop items for the latest chat message.')
@@ -69,7 +72,7 @@ const REPORT = {
   needsEnvFix: arr(obj({ item: S, envFixId: dsc('decide ask -Kind envfix id'), need: S }), 'items waiting on a coordinator env fix'),
   localTest: { type: 'object', properties: {
    status: { ...S, enum: ['PASS', 'FAIL', 'BLOCKED', 'NONE'], description: 'PASS goals met, clean logs · FAIL · BLOCKED owner / remote-only · NONE no local env' },
-   decisionId: dsc('NONE: decide id allowing the merge'),
+   decisionId: dsc('NONE: the decide id (dec-... or d-...) your agent note names, copied exactly; empty only when the note names none (the merge is then held)'),
    fallback: { ...S, enum: ['ci', 'unit'], description: 'NONE: the localFallback that passed' },
    unitRun: { ...obj({ command: S, result: S }), description: 'fallback unit: check + result' },
    blockedKind: { ...S, enum: ['decision', 'remote'], description: 'BLOCKED: owner / remote-only system' },
@@ -149,7 +152,7 @@ function takeConfig(out) {
  // args.config wins (a resume replays the cached CONFIG)
  const ov = A0.config || {}; setStr(TIERS, c.tiers); setStr(MT, c.models); setStr(TIERS, ov.tiers); setStr(MT, ov.models); tierModels()
  CFG.roles = c.roles || {}; CFG.serial = ls(c.serial)
- CFG.local = c.local || {}; CFG.humanDoc = c.humanDoc; if (c.runOn) RUNON = c.runOn
+ CFG.local = c.local || {}; CFG.humanDoc = c.humanDoc; CFG.localWaiverRule = c.localWaiverRule; if (c.runOn) RUNON = c.runOn
  hold(c.holdMerge); CFG.steps = c.steps || {}
  WAIT_SLICES = Math.ceil(stepOf('ask.waitMinutes', null, 300) / 9); ENV_FIX_CYCLES = stepOf('ask.envFixCycles', null, 2)
  const rl = [ov.relaunchTries, c.relaunchTries].find(Number.isFinite); if (rl !== undefined) RELAUNCH = Math.max(0, Math.min(5, Math.round(rl)))

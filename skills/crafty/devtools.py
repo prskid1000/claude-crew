@@ -2782,7 +2782,7 @@ def wave_files(s, brief_path):
     """{path: text} beside the brief: <name>.contracts.md and <name>.args.json (/buildy launch args); same spec, no retyping."""
     stem, s = os.path.splitext(brief_path)[0], wave_ids(s)
     con = plugin('docs').render('contracts', contracts_data(s))
-    keep = ('id', 'items', 'area', 'paths', 'note', 'kind', 'complex', 'model', 'effort', 'dependsOn', 'migrations', 'branch', 'branches', 'debate', 'task', 'tasks', 'shipAlone')   # buildy's agent keys
+    keep = ('id', 'items', 'area', 'paths', 'note', 'kind', 'complex', 'model', 'effort', 'dependsOn', 'migrations', 'branch', 'branches', 'debate', 'task', 'tasks', 'shipAlone', 'localWaiver')   # buildy's agent keys
     if not s.get('run') and naming_on() and (n := naming()):   # buildy-<brief name words> (owner 2026-11-24), once per brief (a re-render keeps its args' run)
         old = ''
         with contextlib.suppress(OSError, ValueError, AttributeError), open(f'{stem}.args.json', encoding='utf-8') as fh:
@@ -2799,7 +2799,7 @@ def wave_files(s, brief_path):
             **({'run': s['run']} if s.get('run') else {}),   # buildy reads `run`, never `name` (its args check refuses unknown keys)
             **({'label': lb} if (lb := s.get('label') or run_label(s)) else {}),   # N3 '<KEY> <short title>': board show, dashboard
             'openQuestions': [q['question'] for q in map(_oq, s.get('openQuestions') or []) if q['question'] and (q.get('answers') or '') == 'rechy'],
-            **({'holdMerge': s['holdMerge']} if s.get('holdMerge') else {}), **({'kitDir': s['kitDir']} if s.get('kitDir') else {})}
+            **({'holdMerge': s['holdMerge']} if s.get('holdMerge') else {}), **({'localWaiver': s['localWaiver']} if s.get('localWaiver') else {}), **({'kitDir': s['kitDir']} if s.get('kitDir') else {})}
     return {f'{stem}.contracts.md': con, f'{stem}.args.json': json.dumps(args, ensure_ascii=False, indent=1) + '\n',
             f'{stem}.order.json': json.dumps(order_tasks(s), ensure_ascii=False, indent=1) + '\n'}
 
