@@ -1816,9 +1816,9 @@ def part_hit(nd, text):
     return bool(re.search(r'(?<![\w.-])' + re.escape(lab) + r'(?![\w-])', text, re.I))
 
 def named_areas(texts, path):
-    """The test areas whose file names path (file_rx) or is it."""
+    """The test areas whose file names path (file_rx) or is it (a removed or renamed test file: none, its area is gone)."""
     rx = file_rx(path, list(texts))
-    return sorted({area_of(path)} if AREA_RX.match(path) else set()) + sorted({a for a, t in area_texts(texts).items() if area_path(texts, a) != path and rx.search(t)})
+    return sorted({area_of(path)} if AREA_RX.match(path) and path in texts else set()) + sorted({a for a, t in area_texts(texts).items() if area_path(texts, a) != path and rx.search(t)})
 
 def merge_base(kit, base='origin/main'):
     rc, mb, _ = git(kit, 'merge-base', 'HEAD', base, timeout=20)
