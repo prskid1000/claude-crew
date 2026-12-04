@@ -4,8 +4,8 @@ test-run results, flags per hour, agent shell progress, the statistics reset (bo
 The HTML cards / drawer / popover renderers stay with the page generator (Write-KitSuperviseHtml, supervise_resources).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L21 helpers · L140 gate · L251 waits · L339 cpu · L462 writes (owner 2026-11-18 · L1362 flags · L1416 shells ·
-  L1573 parity + faults · L1651 cards · L3039 page assets
+Sections: L21 helpers · L140 gate · L251 waits · L339 cpu · L462 writes (owner 2026-11-18 · L1362 flags · L1418 shells ·
+  L1575 parity + faults · L1653 cards · L3041 page assets
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -1384,6 +1384,8 @@ def flag_hour(h):
 def update_flag_hours(prior, now, flags):
     """Update-KitFlagHours: this hour's distinct flags added (120 an hour at most), hours older than 24 dropped."""
     from bossy.lib import supervise_tick as tk
+    now = dt(now)   # flag_hour() is naive local: an aware sweep time raised TypeError
+    now = now or _D.now()
     hk = _hk(now)
     h0 = hour0(now)
     prior = [b for b in (prior or []) if b]
