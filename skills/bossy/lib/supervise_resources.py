@@ -194,7 +194,7 @@ def land_agents(state=None):
 
 def _norm_dir(s):
     """A path or command text compared across shells: lower case, forward slashes, Git Bash /d/x -> d:/x."""
-    return re.sub(r'(^|[\s"\'=])/([a-z])/', r'\1\2:/', str(s or '').replace('\\', '/').lower())
+    return re.sub(r'(^|[\s"\'=(;&|])/([a-z])/',r'\1\2:/', str(s or '').replace('\\', '/').lower())
 
 
 def held_dirs(board, state=None):
@@ -214,7 +214,7 @@ def reap_ok(owner, land=None, pid=None, made=None, cmd='', dirs=()):
     if str(owner.get('name') or '') in land or (owner.get('session') and str(owner['session']) in land):
         return False
     c = _norm_dir(cmd)
-    if any(d + '/' in c or c.endswith(d) or d + ' ' in c or d + '"' in c for d in dirs):
+    if any(re.search(re.escape(d) + r'(?=$|[/\s"\';&|)])', c) for d in dirs):
         return False
     if pid is not None and made is not None and not proc.pid_alive(pid, made):
         return False
