@@ -292,6 +292,21 @@ def test_gate_runs(mkit, tmp_path):
     assert re.search(r'(?m)^gradlew "-Dorg\.gradle\.jvmargs=-Xmx\d+g .*" build', out), out
 
 
+def test_check_lane_port_files_glob(mkit, tmp_path):
+    """A portFiles glob rewrites every tracked file it matches (lane 1 port -> the lane's) and the restore puts them back."""
+    use, restore = kitfn('crafty.lib.check', 'use_lane_port_files', 'crafty'), kitfn('crafty.lib.check', 'restore_lane_port_files', 'crafty')
+    rp = tmp_path / 'pf-repo'
+    (rp / 'specs').mkdir(parents=True)
+    for n in ('a.cy.ts', 'b.cy.ts'):
+        (rp / 'specs' / n).write_text("const API = 'http://localhost:8443';\n")
+    (rp / 'specs' / 'c.txt').write_text('//localhost:8443\n')
+    save_git_repo(rp, 'i')
+    use(str(rp), ['specs/*.cy.ts'], lambda t: t.replace(':8443', ':8543'))
+    assert [(rp / 'specs' / n).read_text().count(':8543') for n in ('a.cy.ts', 'b.cy.ts', 'c.txt')] == [1, 1, 0]
+    restore(str(rp))
+    assert (rp / 'specs' / 'a.cy.ts').read_text().count(':8443') == 1
+
+
 def test_check_exclusive_tests(mkit, tmp_path):
     """Two ADb runs share lock db (serial: 'sese'), C runs free, a 0.03 min wait cap = exit 3 naming the holder, a dead holder dropped."""
     lock_state = kitfn('_kit.gate', 'lock_state', 'core')
