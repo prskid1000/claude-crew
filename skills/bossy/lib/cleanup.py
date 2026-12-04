@@ -147,6 +147,7 @@ def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, w
             actions.append({'mb': 0, 'why': 'forgotten items past retention', 'path': re.sub(r'^(would delete|deleted) ', '', pl)})
     summary = f"{'[dry run] would free' if dry_run else 'freed'} {round(ctx.freed / 2 ** 20, 1)} MB in {len(actions)} action(s)"
     groups = {}
+    actions[:] = [a if isinstance(a, dict) else {'mb': 0, 'why': str(a), 'path': ''} for a in actions]   # hooks append text lines (killed browser, idle daemon)
     for a in actions:
         g = groups.setdefault(str(a.get('why')), {'why': str(a.get('why')), 'n': 0, 'mb': 0.0, 'first': a.get('path')})
         g['n'] += 1
