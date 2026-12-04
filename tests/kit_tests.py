@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/tests/kit_tests.py [--area a[,b]] [--marker core[,cr
  (none): the picked areas with their why and WARN lines. An area = one tests/py/<marker>/test_<name>.py (area name: _ as -).
  rule-full-near (owner 2026-12-01): --full, --set, --marker and an --area list over kitTests.maxAreas run only with KIT_TESTS_WIDE=1 (the idle runs of
  adapters/kit-admin, or a person); else exit 2. One run at a time: slots in <state>/kit-tests (run.lock.N), a wide run takes all; queued 60 min -> exit 3.
-Outputs: the picked areas and why, per area "== <area> (<s> s): N passed[, M failed][, K pending]" (a failed area: its failure text), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total.
+Outputs: the picked areas and why, per area "== <area> (<s> s): N passed[, M failed][, K pending]" (a failed area: its first 40 failure lines, all with --detail; the rest in kit-tests-last.txt), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total.
  Every run writes <runtime>/logs/kit-tests-last.txt, the area receipt <runtime>/logs/kit-tests-areas.jsonl (the pre-push gate reads it) and the
  history (kitbag.py tests record); a failed area keeps <runtime>/logs/kit-tests-fail/<area>-<yyyyMMdd-HHmmss>-<pid>.txt (newest 20): header, slot
  holders, per-check seconds / result / name, output. Not ported from kit_tests.py: TEST-WRITE (a test kit is a copy, never a hard link), coverage (KIT_COV_DIR).
@@ -24,6 +24,15 @@ EXTENDED = ('android-swarm', 'api-auth', 'bossy-generic', 'context', 'crafty-che
             'media-evidence', 'mysql-base-move', 'naming', 'os-timer', 'outcomes', 'params', 'pokey-visual', 'qa-config', 'render', 'reversy',
             'runtimes', 'scaffold', 'specs', 'supervise-flags', 'supervise-generic', 'task-clock', 'task-rollup', 'testplan', 'tools',
             'tracker-adapters', 'tracker-adapters-2')   # not on each change (the essential set is every other area)
+AREA_PRINT_LINES = 40   # failure lines printed per area; the log file holds all
+def area_print(out_lines, area, cap=AREA_PRINT_LINES):
+    """A failed area's failure text as printed lines: each cut to 200 chars, at most cap (None: all), then a pointer to the full logs."""
+    shown = [x[:200] for t in out_lines for x in t.splitlines()]
+    if cap is None or len(shown) <= cap:
+        return shown
+    return shown[:cap] + [f'  ... {len(shown) - cap} more line(s) of {area}: the failed-area log under kit-tests-fail/ or kit-tests-last.txt (read a range)']
+
+
 MARKERS = ('core', 'crafty', 'bossy', 'supervise', 'envs', 'pokey_node', 'refs', 'compare', 'runner')
 
 
@@ -373,8 +382,8 @@ def run(argv=None, out=print):
         log_lines += [line, *r['out']]
         out(line)
         if bad or o.detail:
-            for t in r['out']:
-                out(t)
+            for x in area_print(r['out'], a, None if o.detail else AREA_PRINT_LINES):
+                out(x)
     if proc.returncode not in (0, 1) or (not res and proc.returncode):   # a collection error / usage error of pytest itself
         out((proc.stdout + proc.stderr).strip()[-1500:])
         if proc.returncode not in (0, 1):

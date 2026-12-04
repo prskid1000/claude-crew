@@ -48,6 +48,13 @@ def test_junit_tables_and_pending(kt, tmp_path):
     assert (a['pass'], a['fail'], a['pending'], round(a['s'], 1)) == (1, 1, 1, 2.0) and a['out'][0].startswith('FAIL test_b') and a['checks'][1] == (0.5, 'F', 'test_b')
 
 
+def test_area_print_caps_lines_and_points_to_the_logs(kt):
+    text = ['FAIL t\n' + '\n'.join('x' * 300 for _ in range(50))]
+    capped = kt.area_print(text, 'c')
+    assert len(capped) == kt.AREA_PRINT_LINES + 1 and len(capped[1]) == 200 and '11 more line(s) of c' in capped[-1]
+    assert len(kt.area_print(text, 'c', None)) == 51
+
+
 def test_failed_area_log_header_rows_and_prune(kt, tmp_path):
     """carry-in kit-testplan-flaky-2: a failed area keeps <area>-<yyyyMMdd-HHmmss>-<pid>.txt: header (seconds, RAM, slot), holders, rows, output; newest 20 stay."""
     d = tmp_path / 'kit-tests-fail'
