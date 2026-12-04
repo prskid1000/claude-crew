@@ -114,7 +114,7 @@ def secret_store():
 def secret_op(verb, name, value=None):
     """Get-KitSecret / Set-KitSecret / Remove-KitSecret through the core secret_store vendor."""
     m = _store_mod()
-    fn = m and getattr(m, verb, None)
+    fn = m and getattr(m, {'set': 'set_', 'delete': 'remove'}.get(verb, verb), None)
     if not fn:
         raise NotImplementedError(f'area core: _kit.vendors.secret_store.{verb} (store {secret_store()})')
     return fn(name) if value is None else fn(name, value)
@@ -216,7 +216,7 @@ def add_qa_parent(parent):
 
 def new_kit_name(kind, topic='', dir_='', cap=12):
     """New-KitName: kitbag.py naming next name <kind> <topic> -> '<kind>-<words>'."""
-    if f := _hook('new_kit_name'):
+    if f := _hook('new_name'):
         return f(kind, topic, dir_, cap)
     from _kit.proc import python_exe, run_exe
     r = run_exe(python_exe(), ['-X', 'utf8', osp.join(paths.SKILLS, 'bossy', 'kitbag.py'), 'naming', 'next', 'name', kind, topic, '--cap', str(cap)]

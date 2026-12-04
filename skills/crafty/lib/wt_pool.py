@@ -633,7 +633,7 @@ def build_owner(leaf, repo, top):
     tn = str(top or '').replace('\\', '/').rstrip('/')
     if tn:
         for s in status.read_json_files(paths.kit_path('wt-slots')):
-            if s.get('slot') and s.get('agent') and not s.get('parked') and str(s.get('path') or '').replace('\\', '/').rstrip('/').lower() == tn.lower():
+            if isinstance(s, dict) and s.get('slot') and s.get('agent') and not s.get('parked') and str(s.get('path') or '').replace('\\', '/').rstrip('/').lower() == tn.lower():
                 return str(s['agent'])
     o = leaf[:len(leaf) - len(repo) - 1] if repo and len(leaf) > len(repo) + 1 and leaf.lower().endswith(f'-{repo}'.lower()) else leaf.split('-')[0]
     m = re.match(r'^lane-(.+)$', o)
@@ -2311,7 +2311,7 @@ def agent_progress_at(entry, step, now=None):
                     break
             return best
         wts = list(dict.fromkeys(str(w) for w in list(entry.get('worktrees') or []) + [x['path'] for x in status.read_json_files(paths.kit_path('wt-slots'))
-                                                                                     if x.get('agent') == entry.get('agent') and x.get('path')] if w and osp.exists(osp.join(str(w), '.git'))))
+                                                                                     if isinstance(x, dict) and x.get('agent') == entry.get('agent') and x.get('path')] if w and osp.exists(osp.join(str(w), '.git'))))
         at = [clock.parse((step or {}).get('created'), naive=True)]
         for w in wts:
             parts, skip = (git('', '--no-optional-locks', '-C', w, 'status', '--porcelain', '-z', '--untracked-files=all', timeout=60).out or '').split('\0')[:400], False

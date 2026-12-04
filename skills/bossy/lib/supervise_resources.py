@@ -666,7 +666,7 @@ def supervise_guard_resources(auto_fix=False, sw=None):
             continue
         held = next((x for x in phones if x.get('agent') == w.get('agent')), None)
         rows.append({'name': f"phone {held['lane'] if held else (w.get('lane') or 'next lane')}", 'by': f"{w.get('agent')} {'(waiting for RAM)' if held else '(waiting for a lane)'}", 'gb': 0})
-    for sl in (s for s in _json_files(paths.kit_path('wt-slots')) if s.get('slot')):
+    for sl in (s for s in _json_files(paths.kit_path('wt-slots')) if isinstance(s, dict) and s.get('slot')):
         rows.append({'name': f"slot {sl['slot']}", 'by': f"parked: {sl.get('branch')}" if sl.get('parked') else f"{sl.get('agent')} ({sl.get('branch')})", 'gb': 0})
     label = _need('crafty.lib.wt_pool:pool_label')
     for ev in (e for e in env_status or [] if e.get('env')):
@@ -2617,8 +2617,8 @@ def release_agent(agents, reason='agent finished', session=''):
         has_pw = _has_playwright()
         for a in agents:
             n = 0
-            phones = lambda: _json_files(paths.kit_path('phones'))
-            slots = lambda: [s for s in _json_files(paths.kit_path('wt-slots')) if s.get('slot') and s.get('agent') == a]
+            phones = lambda: [p for p in _json_files(paths.kit_path('phones')) if isinstance(p, dict)]
+            slots = lambda: [s for s in _json_files(paths.kit_path('wt-slots')) if isinstance(s, dict) and s.get('slot') and s.get('agent') == a]   # lanes.json there is a list
             if kit_cmd('swarm') and any(p.get('agent') == a for p in phones()):
                 out.append(f"{a} phone: {sub('swarm', ['release', '-Agent', a])}")
                 n += 1

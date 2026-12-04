@@ -41,7 +41,7 @@ HOOK_DEFAULTS: dict = {   # bare dict: each hook returns what its crafty functio
     'status_write': lambda i, status, back, was: '', 'in_test_write': lambda i, raw, status, proof, scope, say=True: status,
     'complete_status_write': lambda i, status, r, was, back: None, 'send_queued_status': lambda i, status: _set_status_raw(i, status),
     'process_gate': lambda gate, payload=None: {'ok': True, 'why': ''}, 'assert_code': lambda kind, text, ref='': None,
-    'step': lambda key: setting(key), 'task_text_gaps': lambda name, desc, subtask=False: [],
+    'get_step': lambda key: setting(key), 'task_text_gaps': lambda name, desc, subtask=False: [],
     'resolve_task_name': lambda name, parent='', area='', no_allocate=False: name, 'name_meta': lambda: None,
     'shape_meta': lambda d, key: {}, 'task_meta': lambda desc: {}, 'set_task_meta': lambda desc, meta: desc,
     'new_task_tags': lambda i, parent='': None, 'sync_tracker_parent': lambda i='', status='', parent_id='', new_child=False: None,
@@ -140,7 +140,7 @@ def resolve_status(key, scope=''):
 def status_off(key):
     """Test-TrackerStatusOff: null role or steps.tracker.<role> off."""
     k = status_key(key)
-    return (k in statuses() and not statuses()[k]) or str(hook('step')(f'steps.tracker.{k}')) == 'off'
+    return (k in statuses() and not statuses()[k]) or str(hook('get_step')(f'steps.tracker.{k}')) == 'off'
 
 
 def status_is(status, logical, scope=''):

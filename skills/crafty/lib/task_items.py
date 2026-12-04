@@ -1702,7 +1702,7 @@ def send_code_file(id, file, text=''):
     from _kit.proc import python_exe, run_exe
     if not osp.isfile(file):
         raise RuntimeError(f'tracker attach: no such file {file}')
-    sink, leaf, dry = _s((tracker.hook('step') or setting)('docs.codeSink')),osp.basename(file), bool(tracker.DRY)
+    sink, leaf, dry = _s((tracker.hook('get_step') or setting)('docs.codeSink')),osp.basename(file), bool(tracker.DRY)
     if sink == 'none':
         raise RuntimeError(f'tracker attach refused: docs.codeSink none: keep {leaf} in the repo and link it')
     if sink == 'attach' and tracker.tr_can('attach') and not dry:
