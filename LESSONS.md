@@ -21,7 +21,7 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 
 ## crafty
 - an MR is opened or a branch is behind target -> wt sync before precheck and re-check the head sha after any rebase (precheck BEHIND blocked 4 MRs; rate-strip head changed after its green pipeline)
-- waiting with a sleep-only Monitor -> use a Bash run_in_background loop on the output line count, not file size (Monitor returned at once, 89 guard denies)
+- waiting with a sleep-only Monitor -> Monitor an until-loop on the output's line count (<= 270 s; a workflow step: a foreground <= 90 s until-loop), never a bare sleep (Monitor returned at once, 89 guard denies)
 - a long build or test run starts in the foreground with timeout > 120 s -> start it with run_in_background, then wait in <=90 s until-loops on its output (guard fgTimeoutMaxSec refused it 300+ times, each a wasted round trip)
 - [local] a lane status shows a service at main <sha> -> check the artifact build time against the merge; redeploy that service if built earlier (3 signals: the artifact predated the merge, the release rebuilt another service)
 - [code|local] a unit spec mocks the client request shape -> assert the shape against the server's reader (field names, multipart keys) or run one lane call before merge (6 signals: spec passed with files doc<i> while server read doc[i].file; 400 found only in the lane) (2×)
@@ -44,10 +44,9 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - [code] Optional context, expiry or revert logic -> never gate the main action on optional context; set the terminal state only when the revert completes; read structured data, not regex; anchor expiry to the source timestamp; clear a stored reason with its state (each broke a flow once). (5×)
 
 ## pokey
-- a results patch JSON is over 1500 chars -> Write it to a file under crafty.py dir and pass the file, never inline -Patch (guard refused inline patches 6 times)
 - Background publish/finalize shows no EXIT line -> Run without a pipe, write to a file, read EXIT=0 from it; check the tracker before re-running (silent 15-30 min, publish state unknown (T6, T12, T22)
 - results patch -Check on observed / what_was_done -> keep observed <= 40 words and what_was_done <= 25 before patching (T11 needed a second patch after prose limit failure) (3×)
-- patching results.json with text holding quotes or apostrophes -> write the patch to a file and pass the file, never JSON argv through Bash (T1, T2, T13 lost apostrophes, reworded text, needed second patches)
+- patching results.json with quotes, apostrophes or over 1500 chars -> Write the patch to a file under crafty.py dir and pass the file, never inline -Patch (T1, T2, T13 lost apostrophes; guard refused 6 inline patches) (2×)
 - a hung own script needs killing -> kill only your own PID, never taskkill /IM node.exe (killed 3 node processes incl. other testers scripts)
 - a lib/browser.py script is killed by timeout or Stop-Process -> release its tab lease (browser release) before the next session() (tab stays leased; later session() blocks 300 s with all 8 tabs busy)
 - run dir is under <kit>/.claude/.runtime and lib/browser.py shot()/save_net refuse it -> set CLAUDE_RUNTIME to that dir before running lib/browser.py; use crafty.py dir for run files (seen 3x: shot refused, Write guard-denied)

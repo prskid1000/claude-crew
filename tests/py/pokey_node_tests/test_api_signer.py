@@ -30,5 +30,13 @@ def test_command_signer_missing_program_gives_no_headers():
 
 
 def test_http_module_not_shadowed_by_the_sender():
+    import http
     from pokey.lib import api   # login() builds http.cookiejar.CookieJar: a function named http broke it (retro tidy-17)
-    assert api.http.cookiejar.CookieJar and api.send_http('GET', 'http://127.0.0.1:9/', {}, None, '', 2)[0] == 0
+    assert api.http is http
+
+
+def test_send_http_gives_code_0_when_nothing_answers():
+    import urllib.request
+    from pokey.lib import api
+    op = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # no proxy: stays local
+    assert api.send_http('GET', 'http://127.0.0.1:9/', {}, None, '', 2, opener=op)[0] == 0
