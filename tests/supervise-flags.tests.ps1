@@ -253,9 +253,10 @@ global.fetch=function(){return Promise.resolve({ok:true,json:function(){return P
 function run(l){live=l;return new Promise(function(r){eval(process.env.KC_JS);set(r,30)})}
 var now=Date.now(),iso=function(m){return new Date(now+m*6e4).toISOString()},hm=function(m){var t=new Date(now+m*6e4);return('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2)},o=[];
 run({sweep:{at:iso(-1),hb:5,osNext:iso(8),stale:false},sections:{}}).then(function(){o.push(c.textContent,a.dataset.at==iso(-1)||a.dataset.at.slice(0,16)==iso(-1).slice(0,16),nx.dataset.due==hm(8),Math.round(nx.dataset.dn));
- return run({sweep:{at:iso(-120),hb:15,osNext:iso(-110),stale:true},sections:{}})}).then(function(){o.push(c.textContent,/server up, last data \d\d:\d\d/.test(c.title),nx.dataset.due==hm(-110));console.log(o.join('|'));process.exit(0)})
+ return run({sweep:{at:iso(-120),hb:15,osNext:iso(-110),stale:true},sections:{}})}).then(function(){o.push(c.textContent,/server up, last data \d\d:\d\d/.test(c.title),nx.dataset.due==hm(-110));
+ return run({sweep:{at:iso(-1),hb:15,nextMin:5,osNext:null,stale:false},sections:{}})}).then(function(){o.push(nx.dataset.due==hm(4),a.dataset.next);console.log(o.join('|'));process.exit(0)})
 '@
 $kh = node -e $khJs
-Expect "header and chip: a poll sets updated and next from the newest report's sweep (osNext) even with no swap; a report older than 2 x heartbeat shows stale + why (server up, last data HH:MM), a new one live ($kh)" ("$kh" -eq 'live|true|true|9|stale|true|true')
+Expect "header and chip: a poll sets updated and next from the newest report's sweep (osNext) even with no swap; a report older than 2 x heartbeat shows stale + why (server up, last data HH:MM), a new one live ($kh)" ("$kh" -eq 'live|true|true|9|stale|true|true|true|5')
 Remove-TestKit $k
 Complete-Tests

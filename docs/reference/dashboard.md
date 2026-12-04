@@ -105,7 +105,9 @@ page's signed edits doc (`kitbag_settings.py` check_edit_file). Routes: `GET /` 
 folder), `GET /health`, `GET /api/live`, `POST /api/settings`. State: `<runtime>/cache/dash-server.json`; no request log.
 - **Live** (owner 2026-12-03): the served page polls `GET /api/live` every `dashboard.refreshSeconds` (one at a time, tab
   visible): each section file's version and gather time. A newer file swaps in place (folds, filters, scroll kept; never during
-  a dialog, edit row or typing).
+  a dialog, edit row or typing). The header (updated, next) follows the poll's `sweep` (newest report, its `osNext`) even when a
+  swap waits. Chip: `live`; `stale` (server silent for 3 polls, or the report older than 2 x the longer of
+  `supervise.heartbeatMinutes` and the report's NEXT; tooltip: why); `new data` (a swap waits). Polls time out.
 - **Collector**: a server thread, only while a page polls, one gather at a time: sweep data older than `dashboard.collectSeconds`
   -> `supervise -Collect -Brief` (no action; skipped under the memory floor), else `-Collect -Sections runs` every
   `dashboard.sectionSeconds`; both learned (10x the p95 run time). A render builds only the sections asked for; ended runs' rows
