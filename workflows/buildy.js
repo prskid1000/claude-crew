@@ -68,7 +68,7 @@ const has = (f, u) => new RegExp(u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?!
 const nu = (u) => String(u || '').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase()
 const uniqMr = (l) => l.filter((m, i) => l.findIndex((n) => nu(n.url) === nu(m.url)) === i).map((m) => ({ ...m, merged: l.every((n) => nu(n.url) !== nu(m.url) || n.merged) }))
 const ENV = (name) => PATHS + AGENT_ENV(name), AGENT_ENV = (name) => `
-AGENT NAME: start every shell command with  $env:CLAUDE_AGENT='${name}';  (Bash: export CLAUDE_AGENT='${name}';) - the build gate's
+AGENT NAME: start every shell command with  export CLAUDE_AGENT='${name}';  - the build gate's
 owner name for your builds (shell state does not persist).`
 
 const S = { type: 'string' }, SA = { type: 'array', items: S }, B = { type: 'boolean' }, N = { type: 'number' }, dsc = (d, t = S) => ({ ...t, description: d }), arr = (i, d) => (d ? { type: 'array', items: i, description: d } : { type: 'array', items: i }), obj = (p, req = Object.keys(p)) => ({ type: 'object', properties: p, required: req })

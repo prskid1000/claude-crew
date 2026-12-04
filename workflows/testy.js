@@ -167,7 +167,7 @@ const RUNTAG = () => { const lf = (R.runDir || '').split(/[\\/]/).pop(); return 
 function seatBlock(it, label0) {
  const kind = kindOf(it), label = `${label0}@${RUNTAG()}`, sT = tgt(it) ? ` -Target "${tgt(it)}"${it.role ? ` -Role ${it.role}` : ''}` : ''
  return `
-AGENT NAME: start every shell command with  $env:CLAUDE_AGENT='${label}'; $env:KIT_QA_TARGETS='${[tgt(it), ...[].concat(R.alsoTargets || [])].filter(Boolean).join(',')}';  (Bash: export the same) - pokey.py api refuses other targets; the build/memory
+AGENT NAME: start every shell command with  export CLAUDE_AGENT='${label}' KIT_QA_TARGETS='${[tgt(it), ...[].concat(R.alsoTargets || [])].filter(Boolean).join(',')}'; - pokey.py api refuses other targets; the build/memory
 gate queues your work under this owner name (shell state does not persist between commands).
 SEAT (memory + item claim) - your FIRST command, before anything else:
  ${PY} ${Q} seat acquire -Agent "${label}" -Kind ${kind} -RunDir "${R.runDir}" -Code ${it.code} -Owner ${OWNER}${sT}
@@ -289,7 +289,7 @@ PHONE lane ${L.n} "${L.name}", serial ${L.serial}${L.user ? `, test login ${L.us
 - ${SWARM}/SKILL.md A1-A4 with lease id ${LEASE(L)}: acquire right before your first phone check (web / API checks and reading first),
   release right after your last one (the workflow's release after the lane's last item is only the backstop):
   ${PY} '${SWARM}/phoney.py' acquire -Agent ${LEASE(L)} -Lane ${L.name}   ...   ${PY} '${SWARM}/phoney.py' release -Agent ${LEASE(L)}
-  every command starts with $env:ANDROID_SERIAL='${L.serial}';  (Bash: export ANDROID_SERIAL='${L.serial}';)
+  every command starts with export ANDROID_SERIAL='${L.serial}';
 - UI: ${PY} ${Q} ui <verb> (verbs: pokey.py -h). Data prefix "QA-L${L.n}-<CODE>"; environment-wide settings only via the API (PASS_WITH_NOTE).`
 }
 const API = `
