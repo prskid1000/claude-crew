@@ -1,5 +1,6 @@
 """Sessions from the OS process list (bossy/lib/sessions.py process_sessions, owner 2026-12-04): this kit's claude processes joined to
-their live-sessions rows; unregistered ones listed; claude outside the kit apart; the desktop app and gone rows dropped.
+their live-sessions rows; only hook-registered rows listed; claude outside the kit apart; the desktop app and gone rows dropped;
+one row per process when the hook id and CLAUDE_CODE_SESSION_ID differ.
 Usage: pytest tests/py -m bossy. Exit codes: pytest's."""
 import datetime
 import json
@@ -29,19 +30,34 @@ def test_process_sessions(kit_env, tmp_path, monkeypatch):
     monkeypatch.setattr(util, 'holder_alive', lambda r: str(r.get('holderPid')) == '100')
     monkeypatch.setattr(sessions, '_ROWS', None)
     monkeypatch.setattr(sessions, '_ME', {'holderPid': 100, 'holderStart': ''})
-    procs = [_p(100, 'claude.exe', r'C:\u\.local\bin\claude.exe'), _p(101, 'node.exe', 'node x.js', ppid=100),
+    procs = [_p(100, 'claude.exe.old.1764838000.100', r'C:\u\.local\bin\claude.exe'), _p(101, 'node.exe', 'node x.js', ppid=100),
              _p(200, 'node.exe', r'node C:\npm\node_modules\@anthropic-ai\claude-code\cli.js'),
              _p(300, 'claude.exe'), _p(400, 'claude.exe', r'C:\AnthropicClaude\claude.exe --type=renderer'),
              _p(600, 'claude', f'claude --add-dir "{clone}"'), _p(700, 'node.exe', r'python -X utf8 D:\x\.claude\skills\pokey\lib\browser.py')]
     cwd = {100: str(tmp_path), 200: os.path.join(kit_env, 'skills'), 300: other, 600: ''}
     r = sessions.process_sessions(procs, cwd_of=lambda pid: cwd.get(pid, ''))
     by = {s['holderPid']: s for s in r['sessions']}
-    assert set(by) == {100, 200, 600}   # 999's process is gone, 300 is outside the kit, 400 the desktop app, 700 a kit script
-    assert by[100]['name'] == 'codebase-s1' and by[100]['registered'] and by[100]['me'] and by[100]['ram'] == 2.0
-    assert by[200]['name'] == 'unregistered' and not by[200]['registered'] and by[200]['cwd'].endswith('skills')
-    assert by[600]['cwd'] == str(clone)   # the command line when the cwd is unreadable: a kit clone counts
+    # only hook-registered rows: 200 / 600 (kit, no row) never listed; 999 gone, 300 outside the kit, 400 the desktop app, 700 a script
+    assert set(by) == {100}
+    assert by[100]['name'] == 'codebase-s1' and by[100]['registered'] and by[100]['me'] and by[100]['ram'] == 2.0   # renamed exe joins
     assert [(o['pid'], o['cwd']) for o in r['other']] == [(300, other)]
     json.dumps(r)   # the report writes it as is
+
+
+def test_register_two_ids_one_row(kit_env, monkeypatch):
+    from _kit import paths, proc
+    from bossy.lib import sessions, util
+    monkeypatch.setattr(sessions, '_ME', {'holderPid': 100, 'holderStart': ''})
+    monkeypatch.setattr(proc, 'pid_alive', lambda pid, start=None: str(pid) == '100')
+    monkeypatch.setattr(util, 'holder_alive', lambda r: str(r.get('holderPid')) == '100')
+    monkeypatch.setenv('CLAUDE_CODE_SESSION_ID', 'env-id')
+    d = paths.kit_path('live-sessions', create=True)
+    sessions.register_session({'session_id': 'hook-id', 'cwd': kit_env})
+    for beat in (False, True, False):   # health by hand, a heartbeat, again: the hook's row stays the one row
+        sessions.register_session(beat=beat)
+        assert [r['session'] for r in util.read_json_files(d)] == ['hook-id']
+    sessions.register_session({'session_id': 'new-id', 'cwd': kit_env})   # /clear: the hook's new id replaces it
+    assert [r['session'] for r in util.read_json_files(d)] == ['new-id']
 
 
 def test_kit_of(kit_env, tmp_path):

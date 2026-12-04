@@ -3,7 +3,7 @@
 supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack), the
 shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
 Usage: imported by bossy.lib.supervise (-Collect) and supervise_resources (the report). Exit codes: collect() returns 3 = skipped.
-Sections: L15 collect · L71 json · L153 files · L251 rows · L305 live
+Sections: L15 collect · L71 json · L153 files · L247 rows · L301 live
 """
 import json, os, re
 import os.path as osp
@@ -21,7 +21,7 @@ def _js(o):
 def dash_live():
     """Get-KitDashLive: the live board rows and the usage pass result (the Runs section)."""
     board = util.need('bossy.lib.usage:board_live')
-    sel, res, cut = (util.need(f'bossy.lib.usage:{x}') for x in ('select_usage_since', 'read_usage_result', 'stats_cutoff'))
+    sel, res, cut = (util.need(f'bossy.lib.usage:{x}') for x in ('usage_since', 'read_usage_result', 'stats_cutoff'))
     keys = ('agent', 'type', 'run', 'area', 'transcript', 'joined', 'beat', 'spend')
     return {'boardLive': [{k: b.get(k) for k in keys} for b in board()], 'usage': sel(res(), cut())}
 
@@ -205,10 +205,6 @@ def write_dash_files(j, d, only=()):
         put(osp.join(dd, f'{sk}.js'), f"kcSec({_js(sk)},{_js(tm['h'])},{_js(tm['t'])})")
     if not only:
         put(osp.join(dd, 'index.html'), lane(pt['shell']))
-        try:
-            os.remove(osp.join(d, 'supervise-report.html'))   # the old file page (owner 2026-12-03: served only)
-        except OSError:
-            pass
         for f in os.listdir(dd):   # a section the shell no longer loads
             if f.endswith('.js') and f[:-3] not in pt['names']:
                 try:

@@ -339,7 +339,7 @@ def lease_waits(now=None, stats_from=None):
 # ---- cpu: CPU % per lane process tree, agent sessions, kit scripts and the top other processes, from one snapshot per sweep
 def update_cpu_stats(prior, now=None, shells=(), resources=(), dirs=None):
     """Update-KitCpuStats: a sample {at, s, all, g, m, top, o, u?} per sweep against the last snapshot (60 s..2 h apart); 24 h kept."""
-    now = now or _D.now()
+    now = dt(now) or _D.now()   # naive local like the stamps and process starts (the sweep passes an aware time)
     prior = prior if isinstance(prior, dict) else {}
     dirs = kit_dirs() if dirs is None else dirs
     all0 = [p for p in sweep_procs() if p.get('Cpu') is not None]

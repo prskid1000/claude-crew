@@ -7,9 +7,7 @@ Reference behind the [README](../../README.md).
   `supervise.osTimerTickMinutes` (5) with `skills/bossy/tick.py`: no Claude Code and no live run -> the dashboard server stops,
   else it runs once the last sweep is a beat old (a session skips one under half a beat), `lib/os_timer.py`) writes the dashboard (below; alone: `bossy.py status [-Watch]`). Its stdout (`supervise.output`):
   `html` (default) = the page link `http://127.0.0.1:<dashboard.port>/`, one line per ACT / WATCH and auto-fix, a count line;
-  `chat` = the tables; `both`. `supervise.publish` (unset = off): a command run detached after each write,
-  `$env:KIT_SUPERVISE_HTML` = the shell, `$env:KIT_SUPERVISE_RUNS` = its run pages folder (the bytes never pass through the
-  model). After a restart: `bossy.py resume -All`. Every script prints its usage without arguments.
+  `chat` = the tables; `both`. After a restart: `bossy.py resume -All`. Every script prints its usage without arguments.
 
 ## Live supervisor dashboard
 <p align="center"><img src="../../assets/dashboard-dark.png" alt="supervisor dashboard, dark theme, sample data" width="900"></p>

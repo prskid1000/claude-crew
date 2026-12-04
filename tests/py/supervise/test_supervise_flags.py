@@ -9,6 +9,15 @@ from bossy.lib import supervise_resources as sr  # noqa: E402
 from bossy.lib import supervise_stats as ss  # noqa: E402
 
 
+def test_days_and_cpu_take_aware_times(kit_env):
+    # no stats reset = datetime.min (astimezone: Errno 22 on Windows); the sweep's aware time vs naive stamps
+    at = datetime.datetime.now().astimezone()
+    days = sr.supervise_days([], at, days=2, stats_from=datetime.datetime.min.replace(tzinfo=datetime.timezone.utc))
+    assert [d['day'] for d in days][0] == at.strftime('%Y-%m-%d') and all(d['failed'] is None for d in days)
+    prior = {'at': ss.dt(at - datetime.timedelta(minutes=5)).isoformat(), 'samples': [{'at': ss.dt(at).isoformat()}]}
+    assert isinstance(ss.update_cpu_stats(prior, at, dirs=[]), dict)
+
+
 def _question(kit, run):
     from _kit import paths
     d = osp.join(paths.kit_path('qa-runs'), run)

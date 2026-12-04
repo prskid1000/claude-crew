@@ -3,7 +3,7 @@ registers, each heartbeat beats), run owners for pause / resume / recover / laun
 owner and its health lines, a stepped-aside session's own flags, task claims, the step-age and instruction handoffs.
 Usage: from bossy.lib import sessions; health runs hooks 'register_session' and 'sessions_line'.
 Exit codes: none (library).
-Sections: L14 heartbeat · L90 sessions · L231 claude processes · L429 handoffs"""
+Sections: L14 heartbeat · L90 sessions · L234 claude processes · L433 handoffs"""
 import os, re, sys
 import os.path as osp
 
@@ -180,14 +180,17 @@ def register_session(hook=None, beat=False):
         same = sorted((o for o in rows if str(o.get('holderPid')) == str(m['holderPid']) and proc.pid_alive(o['holderPid'], o.get('holderStart'))),
                       key=lambda o: util.parse_at(o.get('started')) or util.now())
         hook = hook or {}
-        sid = str(hook.get('session_id') or (same[-1]['session'] if beat and same else None) or os.environ.get('CLAUDE_CODE_SESSION_ID') or f"holder{m['holderPid']}")
+        # one row per process: only the hook's session_id replaces it; a call without one (a beat, health by hand: CLAUDE_CODE_SESSION_ID
+        # can differ from the hook's id) keeps the process's row, so two ids never delete each other's row
+        sid = str(hook.get('session_id') or (same[-1]['session'] if same else None) or os.environ.get('CLAUDE_CODE_SESSION_ID') or f"holder{m['holderPid']}")
         for o in rows:
             h = util.holder_alive(o)
             if (o.get('session') != sid and o in same) or h is False or (h is None and not session_fresh(o)):
-                try:
-                    os.remove(o['_file'])
-                except OSError:
-                    pass
+                for gone in (o['_file'], o['_file'] + '.lock'):
+                    try:
+                        os.remove(gone)
+                    except OSError:
+                        pass
         old = next((o for o in rows if o.get('session') == sid), {})
         leaf = re.sub(r'[^\w]+', '-', osp.basename(str(hook.get('cwd') or osp.dirname(paths.KIT_DIR)))).lower()
         name = old.get('name')
@@ -238,7 +241,8 @@ def is_claude(p):
     n, cl = str(p.get('Name') or ''), f"{p.get('CommandLine') or ''} {p.get('Path') or ''}"
     if _DESKTOP.search(cl):
         return False
-    return bool(re.fullmatch(r'(?i)claude(\.exe)?', n) or (re.fullmatch(r'(?i)node(\.exe)?', n) and _CLAUDE_CLI.search(cl)))
+    return bool(re.fullmatch(r'(?i)claude(\.exe)?(\.old\.[\w.]+)?', n) or   # a self-update renames the running exe claude.exe.old.<ts>.<pid>
+                (re.fullmatch(r'(?i)node(\.exe)?', n) and _CLAUDE_CLI.search(cl)))
 
 
 def kit_of(cwd, kit_dir=None):
@@ -311,8 +315,9 @@ def claude_procs(procs=None, cwd_of=None, kit_dir=None):
 
 
 def process_sessions(procs=None, cwd_of=None, kit_dir=None):
-    """Sessions from the process list: {sessions: registered live rows + this kit's unregistered claude processes, other: claude
-    processes outside this kit [{pid, created, cwd, ram}]}. A row joins its process by holderPid + start time (2 s)."""
+    """Sessions from the process list: {sessions: the live rows the kit's SessionStart hook registered (owner 2026-12-04: never an
+    unregistered process), other: claude processes outside this kit [{pid, created, cwd, ram}]}. A row joins its process by
+    holderPid + start time (2 s) for its cwd and ram."""
     cps = claude_procs(procs, cwd_of, kit_dir)
     rows = session_rows()
     joined = set()
@@ -345,7 +350,7 @@ def sessions(full=False):
 
 
 def sessions_now(rows=False, cps=None):
-    """cps (process_sessions): adds each row's cwd, ram, registered and this kit's unregistered claude processes (name 'unregistered')."""
+    """cps (process_sessions): adds each row's cwd, ram and registered."""
     bm, rh, at = util.fparam('idle.beatMinutes'), util.fparam('board.rowHours'), util.now()
     bd = [b for b in (util.read_json_files(paths.kit_path('board'), '*.json', -(-int(bm) // 60)) if rows else [])   # whole hours: the beat age decides
           if b.get('status') not in ('left', 'crashed') and str(b.get('type') or '') != 'coordinator' and b.get('holderPid') and _mins(b.get('beat'), at) < bm]
@@ -356,7 +361,6 @@ def sessions_now(rows=False, cps=None):
     out, by = [], {str(c['pid']): c for c in cps or []}
     srcs = list(session_rows()) if cps is None else [c['row'] for c in cps if c.get('row')] + [
         r for r in session_rows() if str(r.get('holderPid')) not in by]   # a row on a non-claude host (a test, a detached shell) stays
-    srcs += [{'session': '', 'name': 'unregistered', 'holderPid': c['pid'], 'started': _iso(c['created'])} for c in cps or [] if c['kit'] and not c.get('row')]
     for s in srcs:
         hp = str(s.get('holderPid'))
         ag = [b for b in bd if str(b.get('holderPid')) == hp]

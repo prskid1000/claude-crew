@@ -11,8 +11,8 @@ cards of supervise-stats / usage / task-clock / settings-edit by dynamic scope; 
 dash_live.write_dash_files, which renders once that renderer is ported.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L28 helpers · L175 land · L195 reap · L207 builds · L296 supervise · L981 shells · L1390 page · L2563 release ·
-  L2684 lines · L2725 cleanup · L2860 launch · L2973 pause · L3250 origin · L3292 page assets
+Sections: L28 helpers · L175 land · L195 reap · L207 builds · L296 supervise · L981 shells · L1390 page · L2555 release ·
+  L2676 lines · L2717 cleanup · L2852 launch · L2965 pause · L3242 origin · L3284 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -1457,7 +1457,7 @@ def supervise_flags_dash(auto_fix=False):
 def supervise_days(prev, now, days=7, stats_from=None):
     """Get-KitSuperviseDays: agents failed / left a day from the calls logs (board leave -Status failed / blocked / error)."""
     today = now.astimezone().strftime('%Y-%m-%d')
-    cut = stats_from.astimezone().strftime('%Y-%m-%d') if stats_from else '0000-00-00'
+    cut = stats_from.astimezone().strftime('%Y-%m-%d') if stats_from and stats_from.year > 1970 else '0000-00-00'   # no reset: datetime.min (astimezone: Errno 22)
     kept = {str(p['day']): {'day': str(p['day']), 'final': True, 'failed': p['failed'], 'left': p['left'], 'v': 2}
             for p in prev or [] if p and p.get('final') and p.get('failed') is not None and p.get('left') is not None and int(p.get('v') or 0) >= 2}
     out = []
@@ -1739,13 +1739,15 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
                             'disks': {x['drive']: x['free'] for x in now_t['disks']}, 'res': rs})
         serr = []
         stats_from = _try(serr, 'cutoff', lambda: _need('bossy.lib.usage:stats_cutoff')())
+        at_n = _stats('dt')(at)   # supervise_stats compares naive local times (its dt()); no reset (datetime.min): None
+        sf_n = _stats('dt')(stats_from) if stats_from and stats_from.year > 1970 else None
         dlive = _try(serr, 'live', lambda: _need(f'{dl_mod}:dash_live')(), {}) or {}
         usage = dlive.get('usage')
         st = {'keepFree': d.get('keepFree'), 'usage': usage, 'repos': _try(None, 'repos', lambda: host.repo_sweep()),
               'sync': _try(serr, 'repo sync', lambda: list(_need('crafty.lib.wt_pool:repo_sync_state')()), []),
               'days': _try(serr, 'days', lambda: supervise_days(pst.get('days'), at, stats_from=stats_from), []),
               'disks': series['disks'], 'now': now_t, 'live': samples,
-              'paramDays': _try(serr, 'param days', lambda: list(_stats('param_days')(at)), []),
+              'paramDays': _try(serr, 'param days', lambda: list(_stats('param_days')(at_n)), []),
               'params': _try(serr, 'params', lambda: _params_rows(), [])}
         st['settings'] = _try(serr, 'settings', lambda: _need('bossy.lib.settings_edit:supervise_settings')(st['params']))
         kb = osp.join(paths.SKILLS, 'bossy', 'kitbag.py')
@@ -1759,8 +1761,8 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
         st['tests'] = _try(serr, 'kit tests', lambda: kitbag_json(['tests', 'stats', '--json'], 1, 'tests stats'))
         keep = ('tag', 'why', 'role', 'who', 'run', 'kind', 'tokens', 'what', 'runs')
         st['waste'] = _try(serr, 'waste', lambda: [{k: w.get(k) for k in keep} for w in _need('bossy.lib.usage:waste_items')(list(_need('bossy.lib.usage:context_steps')(usage)))], [])
-        st['gate'] = _try(serr, 'gate', lambda: _stats('gate_stats')(at, list(d.get('resources') or []), stats_from=stats_from))
-        st['waits'] = _try(None, 'waits', lambda: _stats('lease_waits')(at, stats_from=stats_from))
+        st['gate'] = _try(serr, 'gate', lambda: _stats('gate_stats')(at_n, list(d.get('resources') or []), stats_from=sf_n))
+        st['waits'] = _try(None, 'waits', lambda: _stats('lease_waits')(at_n, stats_from=sf_n))
         st['qa'] = _try(None, 'qa', lambda: _need('bossy.lib.outcomes:qa_days')(at, stats_from=stats_from))
         st['plan'] = _try(None, 'plan', lambda: _need('bossy.lib.testplan:plan_days')(at))
         st['cpu'] = _try(serr, 'cpu', lambda: _stats('update_cpu_stats')(pst.get('cpu'), at, list(d.get('shells') or []), list(d.get('resources') or [])), pst.get('cpu'))
@@ -1777,7 +1779,7 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
                         hist_rows.append(json.loads(line))
                     except ValueError:
                         pass
-            return _stats('write_view')(list(wc.get('samples') or []), hist_rows, at)
+            return _stats('write_view')(list(wc.get('samples') or []), hist_rows, at_n)
         st['writes'] = _try(None, 'writes', writes)
         st['flagHours'] = _try(serr, 'flag hours', lambda: _stats('update_flag_hours')(pst.get('flagHours'), at, fl), list(pst.get('flagHours') or []))
         # a failed source keeps its last data or none: the sweep says which, never a silent stale section
@@ -1796,16 +1798,6 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
              'sessionHistory': _try(None, 'session history', lambda: _need('bossy.lib.session_history:history')(at)), 'history': hist, 'stats': st}
         _need(f'{dl_mod}:write_dash_json')(pj, j)
         _need(f'{dl_mod}:write_dash_files')(j, osp.dirname(pj))   # changed files only
-        rpd = osp.join(osp.dirname(pj), 'supervise-runs')
-        pub = str(config.setting('supervise.publish', '') or '')   # the bytes never pass through the model
-        if pub.strip():
-            env = dict(os.environ, KIT_SUPERVISE_HTML=page, KIT_SUPERVISE_RUNS=rpd)
-            try:
-                subprocess.Popen(pub, shell=True, env=env,   # the OS shell runs the person's command as written
-                                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                 creationflags=0x08000000 if IS_WIN else 0, start_new_session=not IS_WIN)
-            except OSError as e:
-                print(f'WARNING: supervise.publish failed to start: {e}', file=sys.stderr)
         return page
     except Exception as e:
         w = flag('WATCH', f'supervise page failed: {e}', 'Fix skills/bossy/lib/supervise_resources.py write_supervise_html.')
