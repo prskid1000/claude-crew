@@ -8,7 +8,7 @@ Outputs: plain: '=== supervise HH:mm ===', summary lines, status table, '--- FLA
 (<why>)'; -Brief: the ACT / WATCH lines + stderr NEXT= / HEARTBEAT_PROMPT=; -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack refused · 2 usage · 3 -Collect stepped aside.
 Sections: L22 helpers · L85 context · L204 workflows · L336 board · L418 status · L492 tracker · L603 QA · L695 decisions ·
-  L750 retro · L805 anomalies · L829 sweep · L945 tick · L982 verb
+  L750 retro · L805 anomalies · L836 sweep · L956 tick · L993 verb
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -816,6 +816,13 @@ def sec_dashboard(sw):
     """Write-KitSuperviseHtml (supervise_resources): the page and its data files, heavy tier (unchanged text is not rewritten)."""
     d = dict(report(sw), at=datetime.datetime.fromtimestamp(sw.now).astimezone())
     sw.page = fn('bossy.lib.supervise_resources:Write-KitSuperviseHtml')(d, sw.lines, getattr(sw, 'next_line', ''), sw.flags)
+    sw.state['pageAt'] = stamp(sw.now)
+
+
+def page_due(sw):
+    """The page is the owner's main view: written every heavy round or once it is supervise.fullSweepMinutes old, outside the
+    sweep budget."""
+    return 'heavy' in sw.tiers or sw.now - ts(sw.state.get('pageAt')) >= 60 * (param('supervise.fullSweepMinutes', 20) or 20)
 
 
 # order = the ps1 sweep's order; names = supervise_tick's tier table
@@ -835,8 +842,8 @@ def report(sw):
     return {'rows': sw.rows, 'at': stamp(sw.now), 'mem': sw.mem, 'keepFree': sw.keep_free, 'resources': sw.res, 'shells': sw.shell_rows, 'flags': sw.flags, 'info': sw.owner_info}
 
 
-def _run(sw, name, f):
-    if not sw.within(name):
+def _run(sw, name, f, force=False):
+    if not force and not sw.within(name):
         return
     sw.cur, t0 = name, time.time()
     try:
@@ -888,8 +895,6 @@ def sweep(tiers, auto_fix=False, me='', write=True, budget=240, scope=''):
     for name, f in SECTIONS:
         _run(sw, name, f)
     late = [s for s in sw.skipped if s not in sw.ran]
-    if write:   # the collector's gather is not a sweep
-        log.write_log('calls', 'sweep', {'secs': {k: v for k, v in sw.ran.items() if v >= 0.5}, 'skipped': late, 'timedOut': list(sw.timed_out)})
     if late or sw.timed_out:
         slow = ', '.join(f'{k} {v:.0f} s' for k, v in sorted(sw.ran.items(), key=lambda kv: -kv[1])[:3])
         sw.flag('WATCH', f"sweep hit its {sw.budget} s budget: skipped {', '.join(late + [f'{t} (timed out)' for t in sw.timed_out])}; slowest: {slow}",
@@ -913,10 +918,16 @@ def sweep(tiers, auto_fix=False, me='', write=True, budget=240, scope=''):
     state['nextBeat'] = sw.n
     sw.next_line = f'NEXT {sw.n} min ({sw.why})'
     sw.line(f"sweep: {int(time.time() - now)} s ({' + '.join(sw.tiers)})")
-    if sw.within('dashboard data'):
-        _run(sw, 'dashboard data', sec_dashboard)
-    state['sweep'] = sw.learn()   # after the page: a skipped 'dashboard data' is starved too
-    if write:
+    if page_due(sw):
+        p0 = state.get('pageAt')
+        _run(sw, 'dashboard data', sec_dashboard, force=True)
+        if state.get('pageAt') == p0 and 'dashboard data' not in sw.skipped:   # failed (its WATCH is in the flags): logged, starved
+            sw.skipped.append('dashboard data')
+            sw.ran.pop('dashboard data', None)
+    state['sweep'] = sw.learn()
+    if write:   # the collector's gather is not a sweep
+        log.write_log('calls', 'sweep', {'secs': {k: v for k, v in sw.ran.items() if v >= 0.5},
+                                         'skipped': [s for s in sw.skipped if s not in sw.ran], 'timedOut': list(sw.timed_out)})
         jsonio.write_atomic(state_file(), jsonio.dumps(state))
         tk.write_wake(sw.wake)
     return sw
