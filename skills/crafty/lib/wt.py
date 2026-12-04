@@ -227,7 +227,7 @@ def _sync(o):
             return
     r = _git(d, 'rebase', f'origin/{t}')
     _echo(r)
-    why = P.sync_generated(d, t, head0) if r.code else ''   # '' (no regenerate) is still a conflict
+    why = P.sync_generated(d, t, head0, o.mrs or '') if r.code else ''   # '' (no regenerate) is still a conflict
     if why.startswith('regenerated '):
         print(why)
     elif r.code:
