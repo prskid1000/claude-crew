@@ -7,9 +7,9 @@ set_standing_rule_answer), param (invoke_param_verb), launch -Done / -Self / -Ta
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L20 helpers · L124 outcomes · L426 summary · L785 patterns · L903 rules · L1206 retro due · L1235 tidy ·
-  L1543 collisions · L1575 decisions · L1662 run end · L1841 decision loops · L2202 params · L2311 ci tasks · L2425 planned ·
-  L2493 qa
+Sections: L20 helpers · L124 outcomes · L426 summary · L785 patterns · L909 rules · L1218 retro due · L1247 tidy ·
+  L1555 collisions · L1587 decisions · L1674 run end · L1853 decision loops · L2214 params · L2323 ci tasks · L2437 planned ·
+  L2505 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -860,9 +860,15 @@ def same_choice(a, b, min_=None):
     return len([x for x in a if x in b]) / min(len(a), len(b)) >= min_
 
 
+def rule_never_word(text):
+    """The first never word of text, '' when none; one right after 'local' (the agent's own disposable env: 'local tenant') is none."""
+    t = _s(text)
+    return next((m.group(0) for m in rule_never_rx().finditer(t) if not re.search(r'(?i)\blocal\s+$', t[:m.start()])), '')
+
+
 def rule_sensitive(gate, question):
     """Test-KitRuleSensitive."""
-    return gate in RULE_NEVER_GATES or bool(rule_never_rx().search(_s(question)))
+    return gate in RULE_NEVER_GATES or bool(rule_never_word(question))
 
 
 def _q(d):
@@ -998,8 +1004,10 @@ def ask_gap(kind, context, question, opts, recommend, option_text, diagnostic, d
         miss.append('-Context "today: <what happens now, a short example>; why it comes up"')
     if len(opts) < 2:
         miss.append('two or more -Options')
-    if any(not o.get('description') and len(_s(o.get('label')).split()) < 6 for o in opts):
-        miss.append('each option "<key>: <label> — <its effect on users / business / cost / risk, plain words>"')
+    bad = [o for o in opts if not o.get('description') and len(_s(o.get('label')).split()) < 6]
+    if bad:
+        miss.append('each option "<key>: <label> — <its effect on users / business / cost / risk, plain words>" (no effect: '
+                    + '; '.join(f'"{_s(o.get("key")) + ": " if o.get("key") else ""}{_s(o.get("label"))}"' for o in bad) + ')')
     if not recommend:
         miss.append('-Recommend <key> (the default when the owner is not sure)')
     if miss:
@@ -1014,7 +1022,7 @@ def standing_rule_answer(ask, rule_id='', context=''):
     qc = f"{_s(ask.get('question'))} {context}"
     if rule_sensitive(_s(ask.get('gate')), qc):   # a named rule that stays silent says why
         if rule_id:
-            sw = f"gate {ask.get('gate')}" if _s(ask.get('gate')) in RULE_NEVER_GATES else f"the word '{rule_never_rx().search(qc).group(0)}'"
+            sw = f"gate {ask.get('gate')}" if _s(ask.get('gate')) in RULE_NEVER_GATES else f"the word '{rule_never_word(qc)}'"
             _warn(f'-Rule {rule_id}: {sw} makes this a deploy / prod / data / customer-visible ask, never answered by a rule: asking the owner')
         return None
     me = person_id()
@@ -1048,21 +1056,25 @@ def standing_rule_answer(ask, rule_id='', context=''):
             rg = _s(next((r for r in auto if r.get('id') == rule_id), {}).get('gate'))
             _warn(f"-Rule {rule_id}: the question shares too few words with the rule's (decide rules shows it){f'; an ask of its gate passes -Gate {rg}' if rg and _s(ask.get('gate')) != rg else ''}; asking the owner")
         return None
-    r = cands[0][0]
-    rw = choice_words(r.get('answer'))
     opts = _list(ask.get('options'))
     if not opts:
+        r = cands[0][0]
         return f"{_s(r.get('answer'))} (standing rule {r['id']})", r['id']
-    fit = []
-    for o in opts:
-        hd = re.split(r' - | — |;', _s(o.get('label')))[0]
-        ow = choice_words(hd)
-        ok = (bool(re.search(r['pick'], hd)) and not re.search(r'(?i)^\W*(no|not|never|don.?t|skip|cancel)', hd)) if r.get('pick') else same_choice(ow, rw)
-        if ok:
-            fit.append((o, overlap(ow, rw)))
-    fit.sort(key=lambda x: -x[1])
-    if not (fit and (len(fit) == 1 or fit[0][1] > fit[1][1])):
-        _warn(f"standing rule {r['id']} matches but {'two options fit' if fit else 'no option makes its choice'} (the coordinator sets it: decide rules -Rule {r['id']} -PickRx '<regex of the wanted option label>')")
+    miss = []
+    for r, _sc in cands:   # best match first; one that cannot pick an option passes to the next
+        rw, fit = choice_words(r.get('answer')), []
+        for o in opts:
+            hd = re.split(r' - | — |;', _s(o.get('label')))[0]
+            ow = choice_words(hd)
+            ok = (bool(re.search(r['pick'], hd)) and not re.search(r'(?i)^\W*(no|not|never|don.?t|skip|cancel)', hd)) if r.get('pick') else same_choice(ow, rw)
+            if ok:
+                fit.append((o, overlap(ow, rw)))
+        fit.sort(key=lambda x: -x[1])
+        if fit and (len(fit) == 1 or fit[0][1] > fit[1][1]):
+            break
+        miss.append(f"{r['id']} ({'two options fit' if fit else 'no option makes its choice'})")
+    else:
+        _warn(f"standing rules match but none picks an option: {', '.join(miss)} (the coordinator sets one: decide rules -Rule <id> -PickRx '<regex of the wanted option label>')")
         return None
     with jsonio.locked(paths.kit_path('standing-rules')):
         rules = read_standing_rules()

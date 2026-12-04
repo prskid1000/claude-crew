@@ -52,7 +52,7 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
 #   6-9. ship (MR, docs, merge, deploy batch, leave): ship.md
 ```
 - D1. **Decision pause** (AGENTS.md "Decision pauses"; design, data handling, migration strategy, UX):
-  `python -X utf8 $O decide ask -Run <run> -Agent <id> -Item <item> -Question "<q>" -Options "A: <label> — <why>","B: .."
+  `python -X utf8 $O decide ask -Run <run> -Agent <id> -Item <item> -Question "<q>" -Options "A: <label> — <why>" "B: .."
   -Recommend <A|B> -Contracts <brief>.contracts.md` (`-Fyi`: no wait), stop THAT item (`needsDecision`), go on;
   the answer lands in the contracts file
   (`decide wait -Id <id>`). NO-WORD (`decide check`): wait or build only the brief text, never an open option. A standing

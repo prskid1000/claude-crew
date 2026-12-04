@@ -154,6 +154,7 @@ def _ps(v):
     return ' '.join(str(x) for x in v) if isinstance(v, list) else '' if v is None else str(v)
 
 
+@cli.whole('options')
 def debate(action: Literal['start', 'brief', 'ask'] = None, *, file='', run='', agent='coordinator', item='', question='', options: list = None,
            why='owner', owner=False, side: Literal['A', 'B', 'revy'] = 'A', round_: int = 0):
     """Invoke-Debate."""

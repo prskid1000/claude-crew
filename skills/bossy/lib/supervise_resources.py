@@ -11,8 +11,8 @@ cards of supervise-stats / usage / task-clock / settings-edit by dynamic scope; 
 dash_live.write_dash_files, which renders once that renderer is ported.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L998 shells · L1425 page · L2590 release ·
-  L2711 lines · L2752 cleanup · L2887 launch · L3000 pause · L3277 origin · L3319 page assets
+Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L998 shells · L1432 page · L2597 release ·
+  L2718 lines · L2759 cleanup · L2894 launch · L3007 pause · L3284 origin · L3326 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -1103,7 +1103,7 @@ def _stats(fn):
 
 def find_shell_transcripts(want):
     """Find-KitShellTranscripts: per new shell (key -> {cmd, created}) the transcript whose tool call ran it, nearest its start."""
-    out, frags = {}, {}
+    out, frags, seen = {}, {}, {}
     for k, w in want.items():
         fs = sorted(re.findall(r'[^"\\\r\n\t]{8,}', w['cmd']), key=len, reverse=True)
         if fs:
@@ -1140,8 +1140,12 @@ def find_shell_transcripts(want):
                     if not u:
                         continue
                     gap = abs((_dt(o['timestamp']) - want[k]['created']).total_seconds()) if o.get('timestamp') else 119
+                    if gap <= 120:
+                        seen.setdefault(k, set()).add(_full(f))
                     if gap <= 120 and (k not in out or gap < out[k]['gap']):
                         out[k] = {'file': f, 'bg': u['bg'], 'mon': u['mon'], 'gap': gap, 'tuid': u['id'], 'out': out_path(text, u['id']) if kind == 'claude' else ''}
+    for k, v in out.items():
+        v['shared'] = len(seen.get(k, ())) > 1   # the same command in two transcripts at that moment: owner unproven
     return out
 
 
@@ -1371,8 +1375,8 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
 
 def stop_left_shells(entry, procs=None, hits=None, kill=None, board=None, land_state=None):
     """Stop-KitLeftShells: board leave: only the leaving session's own background shells (its row's transcript, started after
-    it joined) killed with their trees; never one whose transcript another live row or the coordinator shares, nor one working in
-    a land queue or another live row's worktree (reap_ok)."""
+    it joined, child of its holder process) killed with their trees; never one whose transcript another live row or the coordinator
+    shares, whose command another transcript ran at that moment, nor one working in a land queue or another live row's worktree (reap_ok)."""
     tx, ses = str(entry.get('transcript') or ''), str(entry.get('session') or '')
     if not tx or not ses:
         return []
@@ -1384,9 +1388,10 @@ def stop_left_shells(entry, procs=None, hits=None, kill=None, board=None, land_s
         return []   # a shared transcript: no shell is provably this session's
     me = {'name': entry.get('agent'), 'session': ses}
     keep = held_dirs(others, land_state)   # land entries' dirs (its own too: a handoff's successor lands there) + live rows' worktrees
-    joined = _dt(entry.get('joined'))
+    joined, hp = _dt(entry.get('joined')), str(entry.get('holderPid') or '')
     procs = sweep_procs() if procs is None else procs
     kill = kill or (lambda pid: _kill_shell(pid, [pid]))
+    hp = hp if any(str(q['pid']) == hp and agent_cli(q) for q in procs) else ''   # a holder that is no agent CLI proves nothing
     sh = agent_shells(procs)
     want = {str(p['pid']): {'cmd': shell_command(p['cmd']), 'created': p.get('created') or util.now()} for p in sh}
     if hits is None:
@@ -1395,8 +1400,10 @@ def stop_left_shells(entry, procs=None, hits=None, kill=None, board=None, land_s
     for p in sh:
         h = hits.get(str(p['pid']))
         w = want[str(p['pid'])]
-        if not h or not h.get('bg') or _full(h['file']) != _full(tx):
+        if not h or not h.get('bg') or h.get('shared') or _full(h['file']) != _full(tx):
             continue
+        if hp and str(p.get('ppid')) != hp:
+            continue   # another agent process's shell (pid ancestry: its parent is not this row's holder)
         if joined and w['created'] < joined - datetime.timedelta(minutes=1):
             continue   # older than this session's join: another holder's
         if not reap_ok(me, set(), p['pid'], w['created'].isoformat() if p.get('created') else None, w['cmd'], keep):
