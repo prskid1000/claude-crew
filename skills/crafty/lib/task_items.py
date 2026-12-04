@@ -2,8 +2,8 @@
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
 Sections: L19 helpers · L66 kinds · L137 the kit table (dec-60) · L225 naming (owner 2026-11-24) · L421 branches ·
-  L477 tags (kitbag.py naming tags) · L770 items · L958 move · L1057 status roles · L1418 task text · L1486 track lines ·
-  L1505 task ids · L1569 order · L1669 files
+  L477 tags (kitbag.py naming tags) · L770 items · L958 move · L1057 status roles · L1419 task text · L1487 track lines ·
+  L1506 task ids · L1570 order · L1670 files
 """
 import contextlib, io, os, os.path as osp, re, sys
 
@@ -1094,7 +1094,8 @@ def scope_roles(scope, refresh=False):
             c = json.load(open(f, encoding='utf-8-sig'))
         except (OSError, ValueError):
             c = None
-    live = list(c.get('statuses') or []) if c else None
+    c = c if isinstance(c, dict) else None
+    live = [x for x in c.get('statuses') or [] if isinstance(x, dict)] if c else None   # a null / non-object entry (old or test cache) is skipped
     ad = _d(adapters.ADAPTERS.get('tracker', {}).get(ty))
     if not c and not tracker.DRY and ad and (tracker.tr_can('statuses') or ('*' in ad and ty != 'command')):
         try:
