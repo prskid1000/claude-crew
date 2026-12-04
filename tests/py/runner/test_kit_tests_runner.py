@@ -37,6 +37,8 @@ def test_real_smokes_of_the_picked_marker_folders_only(kt, tmp_path):
         (tmp_path / d / f).write_text(src)
     assert kt.real_smokes(['tests/py/core/test_a.py'], str(tmp_path)) == {'b': ['tests/py/core/test_b.py::test_w'], 'c': ['tests/py/core/test_c.py']}
     assert kt.real_smokes(['tests/py/core/test_b.py'], str(tmp_path)) == {'c': ['tests/py/core/test_c.py']}
+    have = {'a': ['tests/py/core/test_a.py'], 'd': ['tests/py/refs/test_d.py']}
+    assert kt.smoke_areas(['tests/py/core/test_b.py::test_w'], ['a', 'd'], have) == ['a']   # a red core smoke fails core's picked areas only
 
 
 def test_wide_runs_refused_without_kit_tests_wide(kt):

@@ -109,13 +109,19 @@ def real_smokes(files, py_root=PYTESTS):
                 continue
             with open(osp.join(d, f), encoding='utf-8') as fh:
                 tree = ast.parse(fh.read())
-            whole = any(isinstance(n, ast.Assign) and any(getattr(t, 'id', '') == 'pytestmark' for t in n.targets) and 'real' in ast.dump(n.value)
+            whole = any(isinstance(n, ast.Assign) and any(getattr(t, 'id', '') == 'pytestmark' for t in n.targets) and 'mark.real' in ast.unparse(n.value)
                         for n in tree.body)
             ids = [rel] if whole else [f'{rel}::{n.name}' for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')
                                        and any('mark.real' in ast.unparse(dec) for dec in n.decorator_list)]
             if ids:
                 out.setdefault(f[5:-3].replace('_', '-'), []).extend(ids)
     return out
+
+
+def smoke_areas(ids, areas, have):
+    """The picked areas sharing a marker folder with the smoke node ids (a red smoke fails them)."""
+    folders = {i.split('/')[2] for i in ids}
+    return [p for p in areas if any(f.split('/')[2] in folders for f in have.get(p, []))]
 
 
 def pytest_args(areas, files, markers, slow, detail, junit):
@@ -411,11 +417,15 @@ def run(argv=None, out=print):
             for x in area_print(r['out'], a, None if o.detail else AREA_PRINT_LINES):
                 out(x)
     for a in smokes:
-        r = res.get(a) or {'s': 0, 'pass': 0, 'fail': 1, 'out': ['no test result (collection error or crash)']}
+        r = res.get(a) or {'s': 0, 'pass': 0, 'fail': 1, 'pending': 0, 'out': ['no test result (collection error or crash)']}
         fails += r['fail']
-        out(f'== {a} real smoke ({int(r["s"])} s): {r["pass"]} passed' + (f', {r["fail"]} failed' if r['fail'] else ''))
+        out(f'== {a} real smoke ({int(r["s"])} s): {r["pass"]} passed' + (f', {r["fail"]} failed' if r['fail'] else '')
+            + (f', {r.get("pending")} pending' if r.get('pending') else ''))
         for x in area_print(r['out'], a, None if o.detail else AREA_PRINT_LINES) if r['fail'] else []:
             out(x)
+        if r['fail']:   # a red smoke fails the picked areas of its folder: the push gate reads the receipt
+            for p in smoke_areas(smokes[a], areas, have):
+                state[p] = 'fail'
     if proc.returncode not in (0, 1) or (not res and proc.returncode):   # a collection error / usage error of pytest itself
         out((proc.stdout + proc.stderr).strip()[-1500:])
         if proc.returncode not in (0, 1):
