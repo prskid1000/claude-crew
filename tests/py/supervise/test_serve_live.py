@@ -89,11 +89,11 @@ def test_collect_tick_needs_a_viewer_and_a_dirty_runs_source(sv, monkeypatch):
     now = time.time()
     (sv.rd / 'supervise-report.json').write_text(json.dumps({'at': _kb().kit_stamp()}), encoding='utf-8')
     monkeypatch.setattr(sv, '_COLL', {'viewer': 0.0, 'full': now, 'runs': 0.0, 'checked': {}, 'last': ''})
-    monkeypatch.setattr(sv, '_EV', {'seq': 0, 'ver': None, 'clients': 0})
     ran = []
     run = lambda args, limit: ran.append(args) or 0
+    monkeypatch.setattr(sv, 'viewers', lambda now=None: 0)
     assert sv.collect_tick(now, run) == ''   # nobody watching
-    sv._EV['clients'] = 1
+    monkeypatch.setattr(sv, 'viewers', lambda now=None: 1)
     assert sv.collect_tick(now, run, dirty=False) == ''   # nothing changed, full gather not due
     assert sv.collect_tick(now, run, dirty=True) == 'runs' and ran == [['-Sections', 'runs']]
     sv._COLL['full'] = 0.0

@@ -19,7 +19,7 @@ collector), the collector (a thread: only while a page is open, one gather at a 
 collectors, no actions). No request log, no file written but its state <runtime>/cache/dash-server.json {pid, port, started, key}
 (key: stop only) and its lock file (once).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L27 core · L105 routes · L240 events · L439 lifecycle
+Sections: L27 core · L105 routes · L241 events · L448 lifecycle
 """
 import json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -234,6 +234,7 @@ def keep_alive():
 @route('GET', '/api/live')
 def _live(req, path, body):
     _COLL['viewer'] = time.time()   # a script or a page from before /events: the collector gathers while this is recent
+    _WAKE.set()
     return 200, 'application/json', live_data()
 
 
@@ -320,8 +321,7 @@ def _events(req, path, body):
         req.wfile.write(b'retry: 3000\n\n')
         while not getattr(req.server, 'done', False):   # flow: as long as the page stays; a failed write or srv.done ends it
             with _BUS:
-                if _EV['seq'] == seen:
-                    _BUS.wait(ka)
+                _BUS.wait_for(lambda: _EV['seq'] != seen or getattr(req.server, 'done', False), ka)
                 seq = _EV['seq']
             if getattr(req.server, 'done', False):
                 break
@@ -395,6 +395,8 @@ def collector(srv):   # flow: runs for the server's life (owner 2026-12-03: alwa
         if _WAKE.wait(min(cs, max(1.0, min(due, default=now + cs) - now))):
             _WAKE.clear()
             dirty = True
+        if getattr(srv, 'done', False):   # shutdown or restart: no gather beside the next server's
+            break
         try:
             if collect_tick(dirty=dirty):
                 dirty = False
@@ -411,19 +413,26 @@ def watcher(srv, cap=60.0):   # flow: runs for the server's life (owner 2026-12-
         runs = runs_sources()
     except Exception:
         runs = []
-    dw = DirWatch([osp.join(report_dir(), 'supervise-data'), code, *runs])
     try:
-        while not getattr(srv, 'done', False):
-            hit = dw.wait(cap)
-            if 0 in hit or not hit:
-                time.sleep(0.3 if hit else 0)   # a gather writes several files: one event for all
-                publish()
-            if any(i >= 2 for i in hit):
-                _WAKE.set()
-            if (1 in hit or not hit) and (why := stale(srv)):
-                srv.restart = why
-                srv.shutdown()
-                return
+        dw = DirWatch([osp.join(report_dir(), 'supervise-data'), code, *runs])
+    except OSError:   # a folder that cannot be made: timed checks
+        dw = DirWatch([])
+        dw.n = 3
+    try:
+        while not getattr(srv, 'done', False):   # flow: runs for the server's life; srv.done or a restart ends it
+            try:
+                hit = dw.wait(cap)
+                if 0 in hit or not hit:
+                    time.sleep(0.3 if hit else 0)   # a gather writes several files: one event for all
+                    publish()
+                if any(i >= 2 for i in hit):
+                    _WAKE.set()
+                if (1 in hit or not hit) and (why := stale(srv)):
+                    srv.restart = why
+                    srv.shutdown()
+                    return
+            except Exception:   # a failed check never ends the thread
+                continue
     finally:
         dw.close()
 
