@@ -741,7 +741,7 @@ def port_lint(kit, files=None):
 
 PORT_LIT = re.compile(r'''['"]((?:_kit|bossy|crafty|pokey|phoney|envy|reversy)(?:\.\w+)+):([a-z_]\w*)['"]''')
 PORT_MOD = r'''((?:_kit|bossy|crafty|pokey|phoney|envy|reversy)(?:\.\w+)+)'''
-PORT_CONST = re.compile(rf'''^\s*([A-Za-z_]\w*)\s*=\s*['"]{PORT_MOD}['"]\s*$''', re.M)   # module-level or local
+PORT_CONST = re.compile(rf'''^\s*([A-Za-z_]\w*)\s*=\s*['"]{PORT_MOD}['"]\s*(?:#[^\n]*)?$''', re.M)   # module-level or local; a trailing comment allowed
 PORT_FSTR = re.compile(r'''f['"]\{([A-Za-z_]\w*)\}:([a-z_]\w*)['"]''')
 PORT_LOOP = re.compile(rf'''f['"]{PORT_MOD}:\{{(\w+)\}}['"]\)?\s*\)?\s*for\s+(\w+)\s+in\s+\(([^)]*)\)''')   # f'm:{x}' for x in ('a', 'b')
 PORT_WRAP = re.compile(rf'''^def\s+(\w+)\((\w+)\):(?:\n[^\n]*){{1,3}}?need\(f['"]{PORT_MOD}:\{{\2\}}['"]\)''', re.M)   # def _pg(name): ...need(f'm:{name}')
