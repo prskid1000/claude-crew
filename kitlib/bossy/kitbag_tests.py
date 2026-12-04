@@ -891,7 +891,7 @@ def cmd_policy(flags):
         print(f"  removal proposals: {res['remove']} (tests audit lists them)")
     return 0
 
-# ---- lint TEST-REAL (owner 2026-12-04): logic tests fake; a new test that spawns the kit, git or mysqld says so with @pytest.mark.real
+# ---- lint TEST-REAL (owner 2026-12-04): logic tests fake; a test that spawns the kit, git or mysqld says so with @pytest.mark.real
 REAL_FIXTURES = {'run', 'cli', 'git_kit', 'mysqld'}
 
 def unmarked_real_tests(src):
@@ -928,11 +928,13 @@ def prefix_problems(files, texts, runner_text=''):
     out, areas = [], set()
     for f in sorted(x for x in files if x.startswith('kitlib/tests/') and x.endswith('.py')):
         p, name = f.split('/'), osp.basename(f)
-        is_test = len(p) == 4 and name.startswith('test_')
-        if is_test:
+        is_test = name.startswith('test_')
+        if is_test and len(p) != 4:   # pytest collects it, the runner's areas never do
+            out.append(('NAME-TESTPREFIX', f, f'{name}: tests sit one folder deep: kitlib/tests/<pkg>_tests/test_<module>[_<topic>].py (conftest.py header)'))
+        elif is_test:
             areas.add(name[5:-3].replace('_', '-'))
             pkg = TEST_FOLDERS.get(p[2]) or (p[2][:-6] if p[2].endswith('_tests') else '')
-            if p[2] != 'compare' and not any(name[5:-3] == m or name[5:-3].startswith(m.lstrip('_') + '_') for m in mods.get(pkg, ()) if m != '__init__'):
+            if p[2] != 'compare' and not any(name[5:-3] == m.strip('_') or name[5:-3].startswith(m.strip('_') + '_') for m in mods.get(pkg, ()) if m != '__init__'):
                 out.append(('NAME-TESTPREFIX', f, f'{name}: tests mirror kitlib: kitlib/tests/<pkg>_tests/test_<module>[_<topic>].py for kitlib/<pkg>/../<module>.py '
                                                   f'(core: kitlib/_kit, runner: kitlib/tests; conftest.py header)'))
         try:

@@ -1,4 +1,5 @@
-"""scaffold: kitbag.py new / rename / remove (agent, event, adr, skill, adapter) and bundle on one throw-away git copy of the kit. the cases run in order on one shared copy (a module fixture), as the old script did.
+"""scaffold: kitbag.py new / rename / remove (agent, event, adr, skill, adapter) and bundle on one throw-away git copy of the kit.
+The cases run in order on one shared copy (a module fixture).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-scaffold. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, re, shutil, subprocess, sys
 import os.path as osp

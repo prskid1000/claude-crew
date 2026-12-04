@@ -1,4 +1,4 @@
-"""the github host + ci vendor on recorded gh answers (gh faked behind _kit.proc.run_exe), the github
+"""The github host + ci vendor on recorded gh answers (gh faked behind _kit.proc.run_exe), the github
 tracker, inTest only after a recorded deploy (CLI + Set-TrackerStatus), MR keys.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area host-github. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, re
