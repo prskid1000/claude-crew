@@ -144,6 +144,22 @@ def test_fake_tracker_fixture(fake_tracker):
     assert adapters.invoke('tracker', 'fake', 'view', {'id': 'T1'})['status'] == 'open' and fake_tracker.calls[0][0] == 'view'
 
 
+def test_fakes_fail_closed():
+    """A fake asked for a verb or path it holds no answer for raises and fails its test (owner 2026-12-04: no silent None)."""
+    import pytest
+    from conftest import Fake, FakeMiss
+    from helpers import gitlab_shim
+    f = Fake('tracker', {'view': None})
+    v = f.verbs()['*']
+    assert v({'id': 'T1'}, 'view') is None and not f.misses
+    with pytest.raises(FakeMiss, match="no answer for verb 'edit'"):
+        v({'id': 'T1'}, 'edit')
+    with pytest.raises(AssertionError, match='tracker edit'):
+        f.check()
+    with pytest.raises(AssertionError, match='no canned answer for mr.get'):
+        gitlab_shim({})('mr.get', {'repo': 'g/r', 'n': 1})
+
+
 def test_entry_runs_ported_and_pending(run, kit, capsys):
     r = run('crafty', 'dir', '-Agent', 'A 1', '-Name', 'n.md')
     assert r.returncode == 0 and r.stdout.strip() == osp.join(kit, '.runtime', 'work', 'agents', 'a-1', 'n.md')
