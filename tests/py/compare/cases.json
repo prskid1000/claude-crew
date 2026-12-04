@@ -43,7 +43,7 @@
     {"id": "bossy-setup-check-layer8", "skill": "bossy", "args": ["setup", "-Check", "-Quick", "-Layer", "8"]},
     {"id": "bossy-setup-size-16", "skill": "bossy", "args": ["setup", "-Size", "-Machine", "{\"ramGB\":16,\"freeGB\":80}"],
      "seed": {"skills/crafty/kit.local.json": "{\"pool\":{\"size\":9},\"localEnv\":{\"envs\":{\"a\":{\"lanes\":{\"max\":4}}}}}"}},
-    {"id": "bossy-setup-services-detect", "skill": "bossy", "args": ["setup", "-Services", "-Detect", "{\"ports\":[3306],\"services\":[\"MySQL80\"],\"versions\":{\"mysql\":\"8.0.36\"}}"],
+    {"id": "bossy-setup-services-detect", "skill": "bossy", "sortLines": true, "args": ["setup", "-Services", "-Detect", "{\"ports\":[3306],\"services\":[\"MySQL80\"],\"versions\":{\"mysql\":\"8.0.36\"}}"],
      "seed": {"skills/crafty/kit.local.json": "{\"localEnv\":{\"defaults\":{\"services\":[{\"name\":\"mysql\",\"port\":3306},{\"name\":\"redis\"}]},\"envs\":{\"a\":{}}}}"}},
     {"id": "bossy-backup-local-usage", "skill": "bossy", "args": ["backup-local"]},
     {"id": "bossy-board-join-usage", "skill": "bossy", "args": ["board", "join"]},
