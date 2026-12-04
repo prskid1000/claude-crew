@@ -14,36 +14,36 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
 ```
 
 **Rules**
-- **Ship:** contracts: a scope change stamped after your head commit is still yours; append-only when you write to it.
-  One MR per repo, title `<tag><task>` (`tracker.branchTag`); force-push only your own branch. A task over 2+ repos: open
-  all its MRs together (supervise MR-SPREAD), merge each once green, producers (DB/API/library) first (`track add
-  -MergeAfter` holds a consumer). MR state in any text: only from the host at write time (`host mr.get`, merge's last
-  line). Over the prose limit, `wt commit`, `tracker comment`, `mr` refuse: rewrite (`-ProseOk` / `--prose-ok` only for a
-  format the brief fixes).
-- **Tracker:** only `crafty.py tracker`: `inProgress` -> `review` (MR and `process.docs` posted) -> `promoted` (`track`, all
-  merged; `process.gates.promote`) -> `inTest` (coordinator, after deploy). Never set `inTest`, `closed`, a parent's (= least
-  open child) or a step back (new code round: `-Back`).
-- **Publish once per key:** docs, evidence: `devtools.py doc|evidence --key <task|run>:<kind>` (a dated section per round);
+- **Ship:** contracts: a scope change stamped after your head commit is still yours; append-only when you write to it. One
+  MR per repo, title `<tag><task>` (`tracker.branchTag`); force-push only your own branch. Task over 2+ repos: open all
+  its MRs together (supervise MR-SPREAD), merge each once green, producers (DB/API/library) first (`track add -MergeAfter`
+  holds a consumer). MR state in any text: only from the host at write time (`host mr.get`, merge's last line). Over the
+  prose limit `wt commit`, `tracker comment`, `mr` refuse: rewrite (`-ProseOk` / `--prose-ok` only for a format the brief
+  fixes).
+- **Tracker:** only `crafty.py tracker`: `inProgress` -> `review` (MR and `process.docs` posted) -> `promoted` (`track`,
+  all merged; `process.gates.promote`) -> `inTest` (coordinator, after deploy). Never set `inTest`, `closed`, a parent's
+  (= least open child) or a step back (new code round: `-Back`).
+- **Publish once per key:** docs, evidence: `devtools.py doc|evidence --key <task|run>:<kind>` (dated section per round);
   comments: `tracker comment -Kind <kind>` (edits the last kit one; decisions: `decide` only); `mr` edits the open MR.
-- **Dev-env change** (owner 2026-11-26): a product-repo change serving only the dev env (lane settings, defaults unchanged)
+- **Dev-env change** (owner 2026-11-26): product-repo change serving only the dev env (lane settings, defaults unchanged)
   keeps its task (tags chore + dev-env): no testing docs, QA or deploy request; closed on merge, never `promoted`.
 
 ## In a /buildy wave (devy, from every goal PASS on)
-- Every goal PASS: the step-5 `checkpoint -Step loop` (owner-waived rerun: `-Evidence "PASS owner word: <words>"`; precheck
+- Every goal PASS: step-5 `checkpoint -Step loop` (owner-waived rerun: `-Evidence "PASS owner word: <words>"`; precheck
   and merge refuse a head changed since the PASS), push, MRs (templates.md "MR spec"), `finish <task> cases review --ai
-  cases`, then `mr` again (doc links). A fix round (review, CI, failedTesting): a new round in the same AI doc and MR
-  after its own PASS; never a new doc, never an earlier round removed.
-- FIX round (blocking review findings, CI; should-fix: the MR's Follow-ups): the task goes `failedReview`, then
-  `inProgress`. Fix or contest each in `disputes` (never a silent skip); every goal's local loop again before the push;
-  in it: cases result / round + `doc "<t>" cases --key <task>:testing-ai`, cases add for new checks, `mr --spec` again.
-  An already-merged MR: a follow-up MR from a new branch off the target.
+  cases`, `mr` again (doc links). Fix round (review, CI, failedTesting): a new round in the same AI doc and MR after its
+  own PASS; never a new doc or an earlier round removed.
+- FIX round (blocking review findings, CI; should-fix: the MR's Follow-ups): task `failedReview`, then `inProgress`. Fix
+  or contest each in `disputes` (never a silent skip); every goal's local loop again before the push: cases result / round
+  + `doc "<t>" cases --key <task>:testing-ai`, cases add for new checks, `mr --spec` again. Already-merged MR: a follow-up
+  MR from a new branch off the target.
 - SHIP step (prompt-authorized; never ask): before each merge and on a merge CONFLICT: `$D wt sync -Dir <wt> -Mrs <iid>`
-  ("regenerated ...": it pushed repos[].regenerate files -> merge again; "rebase skipped": no push, merge on its CI run). A
-  conflict ONLY in append-only files (changelog includes, route/nav lists, i18n keys, barrel/DI lists): `python $P keepboth
+  ("regenerated ...": it pushed repos[].regenerate files -> merge again; "rebase skipped": no push, merge on its CI run).
+  Conflict ONLY in append-only files (changelog includes, route/nav lists, i18n keys, barrel/DI lists): `python $P keepboth
   <file>`, no marker left, git add, `git -c core.editor=true rebase --continue`, `$D check -Dir <module>`, `git push
   --force-with-lease`, merge again. In real code: `git rebase --abort`, report mergeState CONFLICT, files.
   `repos[].appendOnly`: one area at a time, the next after the first merged.
 - Merge results: the LAST line of `merge` (MERGED / SCHEDULED / WAIT / CONFLICT / PIPELINE_FAILED / NOT_MERGED) is the
-  mergeState; merged=true ONLY for MERGED. WAIT: rerun ~2 min later (max 3); "waiting for producer <ref>": report WAIT,
-  no rerun. Others: say why.
+  mergeState; merged=true ONLY for MERGED. WAIT: rerun ~2 min later (max 3); "waiting for producer <ref>": report WAIT, no
+  rerun. Others: say why.
 - `GROUPED TASKS`: one MR per repo; finish each.

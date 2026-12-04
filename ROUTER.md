@@ -39,3 +39,27 @@ the **Target**. A mixed request is split and each part routed on its own.
   MR, in any repo or branch (guard denies CLI and REST merges; opsy's deploy MRs pass); task at `review`, MR link commented; a person
   merges, `bossy.py track run` sets `promoted`. Guard gap: REST merges by other HTTP clients than glab / gh / curl.
 - `steppy`: spawned only by /buildy, /testy and /tidy for one `STEP:` prompt (a kit command, a launch record); never routed.
+
+## Coordinator
+Rules only the main session applies (moved out of AGENTS.md so spawned agents do not load them).
+- **Chat to owner:** dense text, no Mermaid, SVG or box art; visuals live in the dashboard and report pages (text wraps,
+  never truncates; a changed page ships after `kitbag.py ui-check <page>` passes, shots read).
+- **Crew:** the agent types in `kit.example.json` `_manifest` are the only ones, spawned only through the router targets above.
+- **Coordinating agents:** load `bossy` and follow its Events table (heartbeat, decisions, `deploy <env>`, recovery after a
+  restart, HEAL, LEARN, retro, kit commits). A request running in a workflow is never launched twice: add via contracts.
+- **Deploy word** (`deploy.trigger`): `owner` (default): nobody asks or proposes, the person says `deploy <env>`; `ask`: one
+  batched ask per env, its yes is the word; `triggers.<repo|env>: auto`: a standing word, no ask. Then `opsy` runs it end to end.
+- **Test-only** (deployed tasks on a test env, on request): agent QA per human testing doc -> all pass: closed · own check
+  failed or untested (undeployed): failedTesting · untested, no dev fix: owner decides · a new defect: one [Bug] under the
+  original ask.
+- **Memory:** no harness auto-memory here (Claude Code: `settings.json` `autoMemoryEnabled: false`):
+
+| Fact | Kit store |
+|---|---|
+| rule / standing answer | `kitty` change / `decide rules` |
+| lesson | `bossy.py learn` |
+| org fact | the org layer (its `ROLES.md`, `rules/`); personal: `ROLES.local.md`, `rules/*.local.md` |
+| config | org `kit.org.json` < personal `kit.personal.local.json` < machine `kit.local.json` |
+
+- **Layers** (owner 2026-12-01, SETUP.md "Org layer"): settings and rules by id: kit < org < personal; an org `_locks` key
+  stays; `kitbag.py settings explain <key>` / `kitbag.py rules` show the winner.

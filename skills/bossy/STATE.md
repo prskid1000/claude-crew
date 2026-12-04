@@ -4,27 +4,31 @@ Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lin
 
 ## Rules
 - **One file per key** (task, session, decision, run, publish key); a shared map only with one owning writer.
-- **Writes:** `Write-KitState` / `state_write`: temp + move, `schemaVersion`, `updated`, `holder`;
-  read-modify-write inside `Invoke-KitLocked` / `locked()`. Log lines: kitlog only.
+- **Writes:** `Write-KitState` / `state_write`: temp + move, `schemaVersion`, `updated`, `holder`; read-modify-write inside
+  `Invoke-KitLocked` / `locked()`. Log lines: kitlog only.
 - **Reads:** `Read-KitState` / `state_read`: `$null` / `None` when missing or broken; unknown fields kept.
 - **Times:** `Get-KitStamp` / `kit_stamp` (UTC ISO ms, shown `yyyy-MM-dd HH:mm`), never in a name; readers accept older forms.
 - **Ids:** stable, file-safe; task = tracker id; names: `kitbag.py naming next name <kind> <topic>` (<= 12 chars, tie -2).
 - **Format:** JSON for scripts, markdown for people.
 - **Change a schema:** bump `v<n>` in its row and the writer; readers accept `n-1`. New file: a `_paths` name + a row.
   Deleting state in use: owner decides.
-- **Lifecycle:** `.runtime` ages out by `_paths.keep`; `.state` trims only Inventory logs
-  by age and size; deletes `tracking.json.migrated`.
+- **Lifecycle:** `.runtime` ages out by `_paths.keep`; `.state` trims only Inventory logs by age and size; deletes
+  `tracking.json.migrated`.
 
 ## Indexes
-- `.state/tasks/<id>.json`: `track` (`bossy.py track`: MRs in merge order, mergeAfter, onMerged, done, `removed[]`, `routes[]`), `docs.<kind>` (url,
-  key, type: `devtools.py doc --key <id>:<kind>`), `comments.<kind>` (edited by `tracker comment -Kind`), `envRuns[]`
-  (env, run, code, pass, fail, notTested, doc: `pokey.py finalize`), `cases` (`devtools.py cases`); `rollup` (`lib/task_rollup.py`; a parent: sections, milestones,
-  `parentClosed`, `closedByRollup`, `closeHold`), `itemIds` / `itemsFrom` / `itemsSig` / `itemsFinal` (the Items checklist), `itemsDropped` (`track forget-item`), `itemsOpenMrs` (open MRs -> ids), `heldNote` (held ids, unticked in the parent).
+- `.state/tasks/<id>.json`:
+  - `track` (`bossy.py track`: MRs in merge order, mergeAfter, onMerged, done, `removed[]`, `routes[]`).
+  - `docs.<kind>` (url, key, type: `devtools.py doc --key <id>:<kind>`); `comments.<kind>` (`tracker comment -Kind`).
+  - `envRuns[]` (env, run, code, pass, fail, notTested, doc: `pokey.py finalize`); `cases` (`devtools.py cases`).
+  - `rollup` (`lib/task_rollup.py`; a parent: sections, milestones, `parentClosed`, `closedByRollup`, `closeHold`).
+  - Items checklist: `itemIds` / `itemsFrom` / `itemsSig` / `itemsFinal`; `itemsDropped` (`track forget-item`);
+    `itemsOpenMrs` (open MRs -> ids); `heldNote` (held ids, unticked in the parent).
 - `<qa run>/index.json`: `items.<code>` -> tasks, doc, pubKey, pass, fail (`pokey.py finalize`); build run: `waves`.
 
 ## Inventory
-Schema: `<form>[=<glob>] v<n>: <required keys> [+ <allowed keys>]` (a list: another key = drift, BAD); a `<name>:<part>` row = another file kind in that folder; form json (one object), dir (one JSON per key, default `*.json`), jsonl (one
-object a line; the last is checked), text; v0 = no schemaVersion yet.
+Schema: `<form>[=<glob>] v<n>: <required keys> [+ <allowed keys>]` (another key = drift, BAD); a `<name>:<part>` row =
+another file kind in that folder. Forms: json (one object), dir (one JSON per key, default `*.json`), jsonl (one object a
+line; the last checked), text; v0 = no schemaVersion yet.
 
 | Name | Owner | Schema | Lifecycle |
 |---|---|---|---|
@@ -81,9 +85,11 @@ object a line; the last is checked), text; v0 = no schemaVersion yet.
 
 ## Artefacts (drift guard)
 Each agent-written kind (templates.md "Writing standards", run files): writer (renderer or `free: <who> (<plan>)`), place,
-shape (`md <first-line regex>`, `todo <regex>` + `- [ ] <code> · <desc> · <ref>` items, `json <keys>`, `any`; the longest
-matching place decides). `kitbag.py lint` [ARTEFACT]: a kind without a row fails. `state lint`: an unlisted `.md` / `.json` in
-`work/briefs|waves` or a QA run's folder = BAD; in `work/docs`, agent scratch (`work/agents/<id>/`) or loose in `work/` = WARN.
+shape (`md <first-line regex>`, `todo <regex>` + `- [ ] <code> · <desc> · <ref>` items, `json <keys>`, `any`; longest
+matching place decides).
+- `kitbag.py lint` [ARTEFACT]: a kind without a row fails.
+- `state lint`: an unlisted `.md` / `.json` in `work/briefs|waves` or a QA run's folder = BAD; in `work/docs`, agent scratch
+  (`work/agents/<id>/`) or loose in `work/` = WARN.
 
 | Kind | Writer | Where (runtime) | Shape |
 |---|---|---|---|
