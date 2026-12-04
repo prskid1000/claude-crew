@@ -11,11 +11,12 @@ orphans.ps1: ORPHAN WORK in bossy.ps1 supervise and health (dot-sourced by bossy
 - An origin kit/* branch with commits not on the kit branch, no worktree, no live row, its last commit idle.graceMinutes old: ACT.
 - Never committed: secret-named untracked files; a merge, cherry-pick or rebase in progress (record only). Paused rows and rows
   whose process lives count as live. A kit/* branch of another author (shared origin) is not this person's.
-- A record stays an ACT ORPHAN (and a SessionStart health line, bossy E13) until its branch is on the kit branch or gone. Its
+- Unpushed = on no origin ref (a branch pushed under another name is pushed). A record stays an ACT ORPHAN (and a SessionStart
+  health line, bossy E13) until its branch is on the kit branch, gone, or its tip on an origin ref not its own or its rescue's. Its
   relaunch is a ready Agent call: the dead board row's type, run, checkpoint and handoff; no row (a kitty that never joined): kitty recover.
 Usage: dot-sourced by bossy.ps1; supervise runs Get-KitSuperviseFlagsOrphans, health Get-KitHealthLinesOrphans.
 Exit codes: none (functions only).
-Sections: L20 orphans
+Sections: L21 orphans
 #>
 # ---- orphans: find, rescue, record, flag
 function Get-KitOrphanBase([string]$Kit) {
@@ -39,8 +40,7 @@ function Get-KitOrphanWork([datetime]$Now = (Get-Date), [switch]$AutoFix, [strin
     $p = $w.path; $b = $w.branch; if ($b) { $seen[$b] = 1 }
     if ([IO.Path]::GetFullPath($p).TrimEnd('\', '/').ToLower() -eq $mainP -or -not (Test-Path -LiteralPath $p) -or -not $b -or $b -eq $base) { continue }
     $dirty = @(git -C $p status --porcelain -uall 2>$null | Where-Object { $_ })
-    $up = if (git -C $Kit rev-parse -q --verify "refs/remotes/origin/$b" 2>$null) { "origin/$b" } else { "origin/$base" }
-    $ahead = [int]"$(git -C $p rev-list --count "$up..HEAD" 2>$null)"
+    $ahead = [int]"$(git -C $p rev-list --count HEAD --not --remotes=origin 2>$null)"   # on no origin ref (pushed under another name counts as pushed)
     if ((-not $dirty.Count -and -not $ahead) -or (Test-KitOrphanLive $p $b $rows)) { continue }
     $ts = @(@("$(if ($ahead) { git -C $p log -1 --format=%cI 2>$null })" | Where-Object { $_ } | ForEach-Object { [datetime]$_ }) + @($dirty | ForEach-Object { (Get-Item -LiteralPath (Join-Path $p (($_.Substring(3).Trim('"') -split ' -> ')[-1])) -ErrorAction SilentlyContinue).LastWriteTime } | Where-Object { $_ }))
     $min = if ($ts.Count) { [int]($Now - ($ts | Sort-Object -Descending)[0]).TotalMinutes } else { [int]$GraceMin }; if ($min -lt $GraceMin) { continue }
@@ -96,7 +96,9 @@ function Get-KitOrphanRecords([string]$Kit = $KitConf.Kit) {
     $refs = @("refs/remotes/origin/$($o.branch)", "refs/heads/$($o.branch)", "refs/remotes/origin/wip/$($o.branch)" | Where-Object { git -C $repo rev-parse -q --verify $_ 2>$null })   # wip: until checkpoint -Step done deletes it
     $tgt = if ($o.target) { "$($o.target)" } else { $base }
     $left = ($o.path -and (Test-Path -LiteralPath "$($o.path)") -and @(git -C "$($o.path)" status --porcelain 2>$null).Count) -or ($o.patch -and (Test-Path -LiteralPath "$($o.patch)"))
-    if (-not $left -and (-not $refs.Count -or -not @($refs | Where-Object { [int]"$(git -C $repo rev-list --count "origin/$tgt..$_" 2>$null)" }).Count)) { Remove-Item -LiteralPath $f.FullName -Force; continue }
+    # a kit worktree whose tip is on an origin ref other than its own or its rescue's (pushed under another name): nothing to lose
+    $onOrigin = $o.kind -eq 'kit worktree' -and (git -C $repo rev-parse -q --verify "refs/heads/$($o.branch)" 2>$null) -and -not [int]"$(git -C $repo rev-list --count "refs/heads/$($o.branch)" --not --exclude="origin/$($o.branch)" --exclude="origin/wip/$($o.branch)" --remotes=origin 2>$null)"
+    if (-not $left -and ($onOrigin -or -not $refs.Count -or -not @($refs | Where-Object { [int]"$(git -C $repo rev-list --count "origin/$tgt..$_" 2>$null)" }).Count)) { Remove-Item -LiteralPath $f.FullName -Force; continue }
     $o | Add-Member -Force NoteProperty file $f.FullName; $o
   }
 }

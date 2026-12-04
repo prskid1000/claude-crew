@@ -2,7 +2,7 @@
 <#
 orphans.tests.ps1: ORPHAN WORK (owner 2026-12-03): a killed agent's kit worktree is rescued by supervise -AutoFix with no model
 (WIP commit, push to its own branch, record, ACT with the relaunch prompt, health line); a live row keeps it; fresh work waits; an
-idle origin kit/* branch is flagged; a landed branch closes its record.
+idle origin kit/* branch is flagged; a landed branch, or one pushed under another name, closes its record.
 Usage: pwsh -NoProfile -File <kit>/tests/orphans.tests.ps1 (or tests/kit-tests.ps1 -Area orphans).
 Exit codes: 0 pass · 1 a check failed.
 #>
@@ -43,6 +43,16 @@ Expect "orphans: a live row's, a paused row's and a young worktree are left alon
 Expect "orphans: an idle origin kit/* branch with commits not on main is an ACT ORPHAN; health prints open records ($($orOut.health))" (
   $orOut.recs -contains 'kit branch|kit/old|False' -and @($orOut.act | Where-Object { $_ -match '^ACT ORPHAN: kit branch kit-old .*1 commit\(s\) not on main' }).Count -eq 1 -and $orOut.health -match '^ORPHAN WORK: 4 open')
 Expect "orphans: a record closes once its branch is on main or gone and no dirty work is left ($($orOut.after -join ','))" ("$($orOut.after)" -eq 'kit/merge kit/norow')
+# a clean worktree pushed under another name (wip/pushed as wip/kit/pushed, 3 h old): no record, no rescue push; an old record of it closes
+$puW = Join-Path $orR 'pushed-.claude'; $null = git -C $orC worktree add -q -b wip/pushed $puW origin/main 2>&1
+$env:GIT_COMMITTER_DATE = (Get-Date).AddHours(-3).ToString('o'); $null = git -C $puW commit -q --allow-empty -m pu 2>&1; Remove-Item Env:GIT_COMMITTER_DATE
+$null = git -C $puW push -q origin HEAD:refs/heads/wip/kit/pushed 2>&1; $null = git -C $orC fetch -q origin 2>&1
+$puOut = & { . $O; $puF = Join-Path (Get-KitPath orphans -Create) 'pushed-.claude.json'; $null = Get-KitOrphanWork -AutoFix -Kit $orC -Board $orBoard; $made = Test-Path -LiteralPath $puF
+  $null = Save-KitOrphan ([ordered]@{ name = 'pushed-.claude'; kind = 'kit worktree'; path = $puW; branch = 'wip/pushed'; files = @(); idleMin = 200; done = '1 unpushed commit(s)'; rescued = $true; patch = ''; relaunch = '' })
+  [pscustomobject]@{ made = $made; open = @(Get-KitOrphanRecords $orC | Where-Object branch -eq 'wip/pushed').Count; kept = Test-Path -LiteralPath $puF } }
+Expect "orphans: a clean worktree pushed under another name is no orphan and its old record closes (made $($puOut.made), open $($puOut.open))" (
+  -not $puOut.made -and -not "$(git -C $orG branch --list 'wip/pushed')" -and $puOut.open -eq 0 -and -not $puOut.kept)
+$null = git -C $orC push -q origin :wip/kit/pushed 2>&1   # the checkpoint check below expects no origin wip/*
 # checkpoint -Dir (any agent): the worktree as it is goes to origin wip/<branch>; branch, index and files untouched; a secret stays out; done deletes it
 $ckW = Join-Path $orR 'ck'; $null = git -C $orC worktree add -q -b feat/ck $ckW 2>&1; 'c' | Set-Content "$ckW/conf.json"; $null = git -C $ckW add conf.json; $null = git -C $ckW commit -q -m conf 2>&1; Move-Item "$ckW/conf.json" "$ckW/db-credential.json"   # a rename into a secret name
 'a' | Set-Content "$ckW/a.txt"; 'k' | Set-Content "$ckW/api-token.json"; $ckH = "$(git -C $ckW rev-parse HEAD)"
