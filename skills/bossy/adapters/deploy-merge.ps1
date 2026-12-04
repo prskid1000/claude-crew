@@ -4,7 +4,7 @@
 # Merges the main line into a deploy branch through a deploy MR (-Mr: deploy/<env> pushed, reused per env; MR per deploy.mergeMethod, merged on
 # green), or tags it (deploys[].tag, {n} = the deployed head's sha7; -Push pushes the tag). A deploy branch itself is never pushed to. Owner
 # 2026-11-24: no date or counter in a ref (the time is in the tag message and the commit); old deploy/<env>-<n> branches still resume.
-# Sections: L8 merge · L139 mr · L179 resume
+# Sections: L8 merge · L140 mr · L180 resume
 # ---- merge: tag or trunk, the merge in a worktree
 function Invoke-DeployMerge {
 param(
@@ -132,7 +132,8 @@ foreach ($f in $conf) {
 if ($left.Count) { "UNRESOLVED (deploy branch has its own changes): "; $left | ForEach-Object { "  $_" }; "Resolve in $wt (a devy or a person: git add, crafty.ps1 wt commit -Dir $wt -NoStage; no push), then hand it back: the same deploy merge command again resumes this worktree, pushes $br and opens the deploy MR; never push to $To."; exit 2 }
 $msg = if ($ct) { $ct.Replace('{from}', $From).Replace('{to}', $To).Replace('{env}', $envName) + $(if ($conf.Count) { "`n`nAdd/add conflicts (old squash merge): took the source's version over each older deploy copy." }) }   # <= 100 chars a line (prose commit)
 else { Format-KitDoc merge-commit @{ from = $From; to = $To; env = "$envName"; conflicts = [bool]$conf.Count } }
-& $KitCmd.dev wt commit -Dir $wt -NoStage -Message $msg $(if ($ProseOk) { '-ProseOk', $ProseOk })   # -ProseOk: a commitTemplate over the prose limits
+$proseArgs = @(if ($ProseOk) { '-ProseOk', $ProseOk })   # a splat: $(...) would pass one array value, glued onto -Message
+& $KitCmd.dev wt commit -Dir $wt -NoStage -Message $msg @proseArgs   # -ProseOk: a commitTemplate over the prose limits
 if ($LASTEXITCODE) { "commit FAILED (hooks?) in $wt"; exit 1 }
 }
 if ($Check) { & $KitCmd.dev check -Dir (Join-Path $wt $Check); if ($LASTEXITCODE) { "compile FAILED - not pushing"; exit 1 } }
