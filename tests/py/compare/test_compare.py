@@ -66,7 +66,7 @@ def canon(text):
 def norm(text, kit):
     """Line endings, the kit path, script names (.ps1 = .py), stamps, durations: never a behaviour difference."""
     t = (text or '').replace('\r\n', '\n').replace(kit, '<kit>').replace(kit.replace('\\', '/'), '<kit>')
-    t = re.sub(r'\b(\w+)\.ps1\b', r'\1.py', t)
+    t = re.sub(r'(?<=[\w>])\.ps1\b', '.py', t)   # name.ps1 and <placeholder>.ps1
     t = re.sub(r'(?m)^(\s*)(& |python -X utf8 )(<kit>/)', r'\1\3', t)   # a usage line's run form
     t = re.sub(r'(?m)^Sections: L\d+ .*(\n  L\d+ .*)*', '', t)   # the header's own line map (one per file)
     t = re.sub(r'\d{4}-\d\d-\d\d[T ]\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)?', '<t>', t)
@@ -120,6 +120,8 @@ def side(kit, home, pristine, case, new):
     o = norm(canon(stdout) or stdout, kit)
     for m in masks:
         o = re.sub(m, '<m>', o)
+    if case.get('sortLines'):   # a row order the old script took from a hashtable: never a behaviour difference
+        o = '\n'.join(sorted(o.split('\n')))
     return {'rc': r.returncode, 'out': o, 'warn': warn, 'err': norm(r.stderr, kit).split('\n')[0], 'files': snapshot(kit)}
 
 

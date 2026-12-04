@@ -250,7 +250,7 @@ def test_wt_usage_pipes_checkpoint(mkit, outer, tmp_path):
         wn = [wt(mkit, outer, 'new', '-Repo', rn, '-Branch', 'b9', '-Target', 'main', '-Name', 'n9').out for rn in ('nosuch', 'shop')]
     finally:
         local_cfg(mkit, None)
-    pu = crafty(mkit, 'pipes', cwd=tmp_path)
+    pu = crafty(mkit, 'pipes', cwd=tmp_path, env={'GIT_CEILING_DIRECTORIES': str(tmp_path.parent)})   # a temp dir inside a wt worktree would find its branch
     crafty(mkit, 'checkpoint', '-Agent', 'c9', '-Step', 'build')
     cr = get_json(osp.join(mkit, '.runtime', 'work', 'agents', 'c9', 'resume-adhoc-c9.json'))
     from pathlib import Path   # calls is a dated audit stream: <state>/audit/<day>/calls.jsonl
