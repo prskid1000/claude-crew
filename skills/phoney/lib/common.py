@@ -1,7 +1,7 @@
 """phoney shared helpers: local stand-ins for the _kit functions phoney.py calls (processes, memory, leases, GPU, gate, kit scripts).
 Stand-ins until area core fills _kit (each names its _kit original); lib/android_sdk.py Get-AndroidSdk, lib/wt_pool.py Get-KitBirdName.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21 base · L129 processes · L158 memory · L171 kit scripts · L186 leases · L274 files · L327 GPU · L417 mutex"""
+Sections: L21 base · L129 processes · L158 memory · L171 kit scripts · L186 leases · L274 files · L328 GPU · L418 mutex"""
 import datetime, hashlib, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
 
@@ -313,11 +313,12 @@ def split_command(line, a=None):
 def start_detached(path, args, cwd, log_file=None, stdout=None):
     """Start-Detached / WMI Win32_Process Create: no child of ours (survives tool timeouts), no window; -> the pid."""
     if IS_WIN:
-        fl = 0x00000008 | 0x00000200 | 0x08000000 | 0x01000000   # DETACHED, NEW_GROUP, NO_WINDOW, BREAKAWAY_FROM_JOB
+        from _kit.proc import spawn_hidden
+        kw = dict(cwd=cwd, stdin=subprocess.DEVNULL, stdout=stdout or subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
-            p = subprocess.Popen([path, *map(str, args)], cwd=cwd, creationflags=fl, stdin=subprocess.DEVNULL, stdout=stdout or subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            p = spawn_hidden([path, *map(str, args)], extra=0x01000000, **kw)   # BREAKAWAY_FROM_JOB
         except OSError:
-            p = subprocess.Popen([path, *map(str, args)], cwd=cwd, creationflags=fl & ~0x01000000, stdin=subprocess.DEVNULL, stdout=stdout or subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            p = spawn_hidden([path, *map(str, args)], **kw)   # a job without breakaway rights
         return p.pid
     out = stdout or open(log_file or os.devnull, 'w')   # POSIX has no console window (the Windows branch above: CREATE_NO_WINDOW)
     p = subprocess.Popen([path, *map(str, args)], cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)

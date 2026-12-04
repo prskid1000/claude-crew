@@ -306,3 +306,20 @@ def test_switch_hooks_and_tools_are_python():
     assert r.returncode == 0 and 'Traceback' not in r.stderr, r.stderr   # the pre-push hook passes git's <remote> <url>
     tools = [ln for f in Path(SRC, 'agents').glob('*.md') for ln in f.read_text(encoding='utf-8').splitlines() if ln.startswith('tools:')]
     assert tools and not [t for t in tools if ' PowerShell' in t]   # ref-ok: the check that the tool is gone
+
+
+def test_hidden_window_hits(mods):
+    """HIDDEN-WINDOW: a detached spawn or a bare Popen of python hits; proc.spawn_hidden and a hidden-flag Popen miss (owner 2026-12-04 popup)."""
+    hits = lambda *ls: [n for n, _ in mods[0].hidden_window_hits('.py', list(ls))]
+    assert hits("p = subprocess.Popen(a, creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW)") == [1]   # hidden-ok
+    assert hits("subprocess.Popen(cmd, creationflags=0x08 | 0x08000000)") == [1]   # hidden-ok
+    assert hits("p = subprocess.Popen([sys.executable, '-c', x],", "  stdout=PIPE)") == [1]   # hidden-ok
+    assert hits("fl = 0x00000008 | 0x00000200   # x") == [1]   # hidden-ok
+    assert hits("p = Popen(a, creationflags=DETACHED_PROCESS)") == [1]   # hidden-ok
+    assert hits("0x08: ('Param', ['2'])") == []
+    assert hits("p = subprocess.Popen([python_exe(), 'a.py'],", "  creationflags=NO_WINDOW)") == []
+    assert hits("proc.spawn_hidden([proc.python_exe(), 'a.py'], stdout=PIPE)", "# subprocess.DETACHED_PROCESS") == []   # hidden-ok
+    sys.path.insert(0, osp.join(SRC, 'skills'))
+    from _kit import proc
+    fl = proc.hidden_flags(extra=0x40)
+    assert fl == (0x08000000 | 0x200 | 0x40 if os.name == 'nt' else 0) and not fl & 0x08   # never DETACHED_PROCESS; hidden-ok

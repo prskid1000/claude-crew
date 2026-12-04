@@ -5,7 +5,7 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
 Sections: L20 helpers · L53 health · L71 mirrors · L142 org layer · L302 browser policy · L392 impact gate · L504 prepush ·
-  L579 land · L721 land train · L1122 weekly tests · L1231 state lint · L1261 precommit · L1316 health verb"""
+  L579 land · L721 land train · L1122 weekly tests · L1230 state lint · L1260 precommit · L1315 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -1201,11 +1201,10 @@ def weekly_tests(idle):
     st = dict(at=paths.kit_stamp() if kind == 'full' else str(s.get('at') or ''), read=False, greenAt=str(s.get('greenAt') or ''), set=kind, tree=tree,
               essTree=str(s.get('essTree') or ''), essAt=paths.kit_stamp())   # a full run's try counts for essential too
     try:
-        fl = (subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS | subprocess.DETACHED_PROCESS) if os.name == 'nt' else 0
         os.makedirs(osp.dirname(lf), exist_ok=True)
         with open(lf, 'w', encoding='utf-8') as log_fh:   # the child keeps its own handle
-            p = subprocess.Popen(cmd, env=env, creationflags=fl, stdin=subprocess.DEVNULL, stdout=log_fh, stderr=subprocess.STDOUT,
-                                 start_new_session=os.name != 'nt')
+            p = proc.spawn_hidden(cmd, group=os.name != 'nt', extra=getattr(subprocess, 'BELOW_NORMAL_PRIORITY_CLASS', 0), env=env,
+                                  stdin=subprocess.DEVNULL, stdout=log_fh, stderr=subprocess.STDOUT)
         if os.name != 'nt':
             os.setpriority(os.PRIO_PROCESS, p.pid, 10)
         st.update(pid=p.pid, start=proc.pid_start(p.pid))

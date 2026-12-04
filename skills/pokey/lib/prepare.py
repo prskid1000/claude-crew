@@ -369,7 +369,7 @@ def _prepare(job, job_file, job_base):
 def wait_prepare(job, base, seconds):
     """Wait-QaPrepare: a slow prepare in a step's foreground gave no RUN line; an agent's background shell dies with it."""
     from _kit.params import param
-    from _kit.proc import pid_alive, pid_start, python_exe
+    from _kit.proc import pid_alive, pid_start, python_exe, spawn_hidden
     if not base:
         raise RuntimeError('prepare -Wait needs -Job <file>')
     out_f, pid_f, log_f = f'{base}.run', f'{base}.pid', f'{base}.log'
@@ -387,10 +387,9 @@ def wait_prepare(job, base, seconds):
         lo = read_json(pid_f)
         return lo if isinstance(lo, dict) and lo.get('pid') and pid_alive(lo['pid'], lo.get('start')) else None
     if not osp.exists(out_f) and not holder():
-        flags = (subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW) if os.name == 'nt' else 0
         with open(log_f, 'w') as lo, open(log_f + '.err', 'w') as le:
-            p = subprocess.Popen([python_exe(), '-X', 'utf8', POKEY_PY, 'prepare', '-Job', job], stdin=subprocess.DEVNULL, stdout=lo, stderr=le,
-                                 creationflags=flags, start_new_session=os.name != 'nt', close_fds=True)
+            p = spawn_hidden([python_exe(), '-X', 'utf8', POKEY_PY, 'prepare', '-Job', job], stdin=subprocess.DEVNULL, stdout=lo, stderr=le,
+                             close_fds=True)
         write_atomic(pid_f, json.dumps({'pid': p.pid, 'start': pid_start(p.pid)}))
     until = time.time() + min(seconds, float(param('guard.fgTimeoutMaxSec') or 120) - 30)   # returns under the cap: the step reruns it
     while not osp.exists(out_f) and holder() and time.time() < until:

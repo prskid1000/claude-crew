@@ -322,7 +322,7 @@ def test_check_exclusive_tests(mkit, tmp_path):
                      'gate': {'keepFreeGB': 0}})   # the lock is under test, not the RAM floor: a busy machine must not queue it past the timeout
     from conftest import clean_env
     env = clean_env(osp.join(osp.dirname(mkit), 'home'), {'LOCK_LOG': str(log_), 'KIT_PARAM_GATE_WAITMINUTES': '5'})
-    cp = lambda t: subprocess.Popen([sys.executable, '-X', 'utf8', osp.join(mkit, 'skills', 'crafty', 'crafty.py'), 'check', '-Dir', str(lr / 'api'),
+    cp = lambda t: subprocess.Popen([sys.executable, '-X', 'utf8', osp.join(mkit, 'skills', 'crafty', 'crafty.py'), 'check', '-Dir', str(lr / 'api'),   # hidden-ok: the runner's console
                                      '-Step', 'test', '-Tests', t, '-Force'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     try:
         p1, p2 = cp('ADb'), cp('ADb#m')

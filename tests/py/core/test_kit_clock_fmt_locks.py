@@ -18,6 +18,17 @@ def test_clock_parse_now_minutes(monkeypatch):
     assert leases._now() == clock.now()   # parity: _kit.clock.now honours the fake clock in leases too
 
 
+def test_proc_hidden_flags(monkeypatch):
+    assert proc.hidden_flags() == (proc.NO_WINDOW | getattr(__import__('subprocess'), 'CREATE_NEW_PROCESS_GROUP', 0) if os.name == 'nt' else 0)
+    assert proc.hidden_flags(group=False, extra=8) == (proc.NO_WINDOW | 8 if os.name == 'nt' else 0)
+    monkeypatch.setattr(proc, 'has_console', lambda: True)
+    assert proc.fg_flags() == 0
+    monkeypatch.setattr(proc, 'has_console', lambda: False)
+    assert proc.fg_flags() == proc.NO_WINDOW
+    p = proc.spawn_hidden([proc.python_exe(), '-c', 'pass'], stdout=-3)
+    assert p.wait(30) == 0
+
+
 def test_fmt_forms():
     assert fmt.ps_num(90.0) == 90 and fmt.ps_num('2.5') == 2.5 and fmt.ps_num('x') == 'x'
     assert fmt.ps_num(0.1 + 0.2, text=True) == '0.30000000000000004' and fmt.ps_num(0.1 + 0.2, text=True, digits=15) == '0.3'

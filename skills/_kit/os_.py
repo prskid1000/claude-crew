@@ -2,14 +2,14 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L19 files · L71 processes · L188 spend · L249 links · L399 tools · L459 env · L519 flagged
+Sections: L19 files · L71 processes · L188 spend · L249 links · L399 tools · L457 env · L517 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import base64, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
 from . import paths
 from .config import conf, setting
-from .proc import python_exe, run_exe, which
+from .proc import python_exe, run_exe, spawn_hidden, which
 
 IS_WINDOWS = os.name == 'nt'                    # $KitIsWindows
 IS_MAC = sys.platform == 'darwin'               # $KitIsMac
@@ -444,10 +444,8 @@ def start_detached(file_path, args=(), cwd=None, log=''):
     or <tmp>/kit-bg-<name>-<pid>.log) -> pid (POSIX: the sh wrapper's)."""
     cwd = cwd or os.getcwd()
     if os.name == 'nt':
-        flags = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.DETACHED_PROCESS | subprocess.CREATE_NO_WINDOW
-        p = subprocess.Popen([file_path, *map(str, args)], cwd=cwd, creationflags=flags, close_fds=True,
-                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        return p.pid
+        return spawn_hidden([file_path, *map(str, args)], cwd=cwd, close_fds=True,
+                            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid
     if not log:
         log = osp.join(temp_dir(), f'kit-bg-{osp.splitext(osp.basename(file_path))[0]}-{os.getpid()}.log')
     script = 'cd "$1" || exit 1; log=$2; shift 2; s=; command -v setsid >/dev/null 2>&1 && s=setsid; $s nohup "$@" >"$log" 2>&1 </dev/null &'

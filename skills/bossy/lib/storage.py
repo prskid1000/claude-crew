@@ -4,7 +4,7 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L20 helpers · L71 storage · L666 verb · L728 orphans · L875 starts · L931 logs
+Sections: L20 helpers · L71 storage · L665 verb · L727 orphans · L874 starts · L930 logs
 """
 import ctypes, datetime, json, os, re, subprocess, sys, threading, time
 import os.path as osp
@@ -426,9 +426,8 @@ def start_storage_scan(drive):
     set_storage_state(lambda s: s.setdefault('scanAt', {}).__setitem__(drive, stamp()))   # a failing scan waits the cooldown
     a = [proc.python_exe(), '-X', 'utf8', osp.join(paths.SKILLS, 'bossy', 'bossy.py'), 'storage', '-Scan', '-Drive', drive]
     try:
-        fl = (0x00000008 | 0x00000200 | 0x08000000 | 0x00000040) if IS_WIN else 0   # detached, new group, no window, idle priority
-        p = subprocess.Popen(a, creationflags=fl, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                             start_new_session=not IS_WIN, preexec_fn=None if IS_WIN else (lambda: os.nice(19)))
+        p = proc.spawn_hidden(a, extra=0x00000040 if IS_WIN else 0, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,   # idle priority
+                              stderr=subprocess.DEVNULL, preexec_fn=None if IS_WIN else (lambda: os.nice(19)))
     except OSError:
         try:
             os.remove(lk)
