@@ -9,7 +9,7 @@
 function Invoke-DeployMerge {
 param(
   [Parameter(Mandatory)][string]$Repo, [Parameter(Mandatory)][string]$To, [string]$From, [string]$Commit, [string]$Branch,
-  [string]$Check, [switch]$Push, [switch]$Mr, [string[]]$Mrs = @(), [string]$Decision, [int]$WaitMinutes = 8, [int]$History = 300, [string]$Agent
+  [string]$Check, [switch]$Push, [switch]$Mr, [string[]]$Mrs = @(), [string]$Decision, [int]$WaitMinutes = 8, [int]$History = 300, [string]$Agent, [string]$ProseOk
 )
 $ErrorActionPreference = 'Stop'
 $rp = (Resolve-Path $Repo).Path.TrimEnd('\', '/')
@@ -130,9 +130,9 @@ foreach ($f in $conf) {
 if ($left.Count) { "UNRESOLVED (deploy branch has its own changes): "; $left | ForEach-Object { "  $_" }; "Resolve in $wt (a devy or a person: git add, crafty.ps1 wt commit -Dir $wt -NoStage; no push), then hand it back: the same deploy merge command again resumes this worktree, pushes $br and opens the deploy MR; never push to $To."; exit 2 }
 # formats/merge-commit.json; the legacy deploys[].commitTemplate (deploy.commitTemplate: {from} {to} {env}) wins when set
 $ct = [string]$(if ($dep.commitTemplate) { $dep.commitTemplate } else { Get-KitSetting 'deploy.commitTemplate' '' })
-$msg = if ($ct) { $ct.Replace('{from}', $From).Replace('{to}', $To).Replace('{env}', $envName) + $(if ($conf.Count) { "`n`nAdd/add conflicts (old squash merge): $To held older $From versions; took $From's." }) }
+$msg = if ($ct) { $ct.Replace('{from}', $From).Replace('{to}', $To).Replace('{env}', $envName) + $(if ($conf.Count) { "`n`nAdd/add conflicts (old squash merge): took the source's version over each older deploy copy." }) }   # <= 100 chars a line (prose commit)
 else { Format-KitDoc merge-commit @{ from = $From; to = $To; env = "$envName"; conflicts = [bool]$conf.Count } }
-& $KitCmd.dev wt commit -Dir $wt -NoStage -Message $msg
+& $KitCmd.dev wt commit -Dir $wt -NoStage -Message $msg $(if ($ProseOk) { '-ProseOk', $ProseOk })   # -ProseOk: a commitTemplate over the prose limits
 if ($LASTEXITCODE) { "commit FAILED (hooks?) in $wt"; exit 1 }
 }
 if ($Check) { & $KitCmd.dev check -Dir (Join-Path $wt $Check); if ($LASTEXITCODE) { "compile FAILED - not pushing"; exit 1 } }

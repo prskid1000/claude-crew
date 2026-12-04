@@ -17,6 +17,8 @@ $bad = foreach ($x in $asts) { foreach ($c in $x[1].FindAll({ $args[0] -is [Mana
 Expect "static: no keyword / unknown command, no nested helper called outside its function ($($bad -join ', '))" (-not $bad)
 $out = "Merge branch 'feature/long-branch-name-for-testing' into deploy/staging-longer-name" | python -X utf8 (Join-Path $src 'skills/bossy/kitbag.py') prose --kind merge-commit - | Out-String
 Expect 'prose: merge-commit kind (no conv, no 72-char subject)' ($LASTEXITCODE -eq 0)
+$out = python -X utf8 (Join-Path $src 'skills/bossy/kitbag.py') doc render merge-commit --set from=master --set to=rm-staging-mobile-support-example-org-2 --set conflicts=true | python -X utf8 (Join-Path $src 'skills/bossy/kitbag.py') prose --kind commit - 2>&1 | Out-String
+Expect "prose: deploy merge's conflict commit passes wt commit's check (long branch names; $out)" ($LASTEXITCODE -eq 0)
 $KT = Join-Path $src 'skills/bossy/kitbag.py'; $pf = Join-Path $k 'mr.md'
 function KtPy($code) { python -X utf8 -c "import sys; sys.path.insert(0, r'$(Split-Path $KT)'); import kitbag as k; $code" }   # kitbag internals
 "## Summary`nhttps://t.example.com/T-1 — keep the offset`n## Changes`n- ISO dates`n## How tested`n- tests ``ExportTest```n## Risks`n- n/a — a date format only`n## Links`n- doc" | Set-Content $pf

@@ -316,7 +316,7 @@ function Format-KitInTestSummary([int]$Total, [int]$FromKit, [int]$FromLists, [i
 function Invoke-Deploy {  param([Parameter(Position = 0)][ValidateSet('plan', 'request', 'record', 'merge', 'intest', 'restart', 'run', 'schedule', 'watch')][string]$Action = 'plan',
     [string]$Env, [string[]]$Mrs = @(), [string]$Run, [string]$Note, [string]$By = 'owner', [switch]$Json, [string]$Offline, [int]$Days = 14,
     [object]$Repo, [string]$To, [string]$From, [string]$Commit, [string]$Branch, [string]$Check, [switch]$Push, [switch]$Mr, [string]$Decision, [int]$WaitMinutes = 45, [int]$History = 300,
-    [string]$Service, [int]$RecheckSeconds = 120, [switch]$Ungated, [string]$Agent,
+    [string]$Service, [int]$RecheckSeconds = 120, [switch]$Ungated, [string]$Agent, [string]$ProseOk,
     [string[]]$After = @(), [string[]]$Strict = @(), [string]$Mode, [string[]]$Started = @(), [string[]]$Finished = @(),
     [switch]$Apply, [switch]$Quiet, [Alias('Item', 'Tasks')][string[]]$Task = @(), [Alias('TimeoutSeconds')][int]$TimeoutSec = (Get-KitParam 'deploy.deployedTimeoutSec'))
   if ($Action -in 'schedule', 'watch') {
@@ -328,8 +328,8 @@ function Invoke-Deploy {  param([Parameter(Position = 0)][ValidateSet('plan', 'r
     if (-not $Env) { 'usage: deploy restart -Env <target>[,<target>..] [-Service <a,b>] [-WaitMinutes 20] [-Ungated] [-Agent <ids>]'; exit 2 }
     Invoke-DeployRestart @(Split-KitList @($Env)) $Service $(if ($PSBoundParameters.ContainsKey('WaitMinutes')) { $WaitMinutes } else { 20 }) $RecheckSeconds -Ungated:$Ungated -Agent $Agent; return
   }
-  if ($Action -eq 'merge' -and (-not $Repo -or -not $To)) { throw "deploy merge: -$(if (-not $Repo) { 'Repo' } else { 'To' }) missing. Usage: bossy.ps1 deploy merge -Repo <checkout> -To <env|deploy branch> [-Branch <its row's branch>] [-From <branch>] [-Commit <sha>] -Mr [-Mrs <refs>] [-Decision <id> -Agent <you>] (tag deploys: -Push)" }
-  if ($Action -eq 'merge') { Invoke-DeployMerge -Repo "$Repo" -To $To -Branch $Branch -From $From -Commit $Commit -Check $Check -Push:$Push -Mr:$Mr -Mrs $Mrs -Decision $Decision -WaitMinutes $(if ($PSBoundParameters.ContainsKey('WaitMinutes')) { $WaitMinutes } else { 8 }) -History $History -Agent $Agent; return }   # 8 min: one call fits an agent shell (10 min); a re-run resumes the open MR
+  if ($Action -eq 'merge' -and (-not $Repo -or -not $To)) { throw "deploy merge: -$(if (-not $Repo) { 'Repo' } else { 'To' }) missing. Usage: bossy.ps1 deploy merge -Repo <checkout> -To <env|deploy branch> [-Branch <its row's branch>] [-From <branch>] [-Commit <sha>] -Mr [-Mrs <refs>] [-Decision <id> -Agent <you>] [-ProseOk '<why>'] (tag deploys: -Push)" }
+  if ($Action -eq 'merge') { Invoke-DeployMerge -Repo "$Repo" -To $To -Branch $Branch -From $From -Commit $Commit -Check $Check -Push:$Push -Mr:$Mr -Mrs $Mrs -Decision $Decision -WaitMinutes $(if ($PSBoundParameters.ContainsKey('WaitMinutes')) { $WaitMinutes } else { 8 }) -History $History -Agent $Agent -ProseOk $ProseOk; return }   # 8 min: one call fits an agent shell (10 min); a re-run resumes the open MR
   if ($Action -eq 'run') { if (-not $To) { 'usage: deploy run -To <target> [-Repo <name>] [-Mrs <refs>] [-Decision <id> -Agent <you>]'; exit 2 }; Invoke-DeployRun $To "$Repo" @(Split-KitList $Mrs) $Decision $Agent; return }
   if ($Action -eq 'intest') { Invoke-MarkInTest -Apply:$Apply -Quiet:$Quiet -Task $Task -Days $Days -FromMrs @(Split-KitList $Mrs) -Env @(Split-KitList @($Env)) -TimeoutSec $TimeoutSec; return }
   $Mrs = @(Split-KitList $Mrs)

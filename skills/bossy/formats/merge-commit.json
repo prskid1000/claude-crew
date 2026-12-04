@@ -4,7 +4,7 @@
  "fields": { "from": { "type": "string", "required": true }, "to": { "type": "string", "required": true }, "env": { "type": "string" }, "conflicts": { "type": "bool" } },
  "blocks": [
   { "id": "subject", "type": "text", "gate": true, "text": "chore(deploy): merge {{from}} into {{to}}" },
-  { "id": "conflicts", "type": "text", "needs": "conflicts", "text": "Add/add conflicts (old squash merge): {{to}} held older {{from}} versions; took {{from}}'s." }
+  { "id": "conflicts", "type": "text", "needs": "conflicts", "text": "Add/add conflicts (old squash merge): took the source's version over each older deploy copy." }
  ],
  "destinations": ["commit"]
 }
