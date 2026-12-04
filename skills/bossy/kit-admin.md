@@ -57,6 +57,8 @@ vendor adapter sits in its skill's `adapters/`, runs only when config selects it
   plan + budget gate (config `budget`); ends with Learn + cleanup; check with `node --check` and `cost --steps`. Models
   (`MODELS`, owner 2026-11-26; `agents[].model` / `items[].model` win): build, fix, docs, test, debate, complex sonnet;
   review, verify, audit, spike, a stronger retry opus; steps haiku.
+- **Test** [TEST-REAL]: logic tests fake and in-process; `@pytest.mark.real` only for wiring proof (`tests/py/conftest.py` header), one
+  or more per marker folder (kit_tests.py runs them on a change there); a fake's answers keep its contract (`tests/py/contracts.py`).
 - **Rule**: always-loaded only for short hard rules; else `paths:` front matter (crafty ship.md "Rule examples").
 - **Text** [PROSE]: a row in templates.md "Writing standards" per artefact type.
 - **Config key** [CONFIG-UNDOC]: optional, a `skills/crafty/configuration.md` row, a `kit.example.json` sample.

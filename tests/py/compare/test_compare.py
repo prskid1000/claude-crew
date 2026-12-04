@@ -1,17 +1,21 @@
 """COMPARE: each case runs `pwsh <skill>.ps1 <args>` and `python <skill>.py <args>` on the same fresh fixture kit and diffs stdout,
 the warnings (pwsh: stdout, Python: stderr), stderr's first line class, the exit code and the files written under the state and runtime work folders. A verb still 'pending'
 in the entry's VERBS: xfail (it turns into a real check the moment its porter maps it). Cases: cases.json.
+The legacy side is the outside tool (frozen at LEGACY_REF): its answer per case is recorded (kit-tests-compare, the main clone's state) and
+replayed; pwsh runs live when no record exists, when the Python side differs from the record (a stale record is re-checked, never trusted
+for a failure) and in the wide runs (KIT_TESTS_WIDE=1), each refreshing the record.
 Usage: python -X utf8 -m pytest tests/py -m compare -n auto (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
-import io, json, os, re, runpy, shutil, subprocess, sys, tarfile
+import hashlib, io, json, os, re, runpy, shutil, subprocess, sys, tarfile
 import os.path as osp
 
 import pytest
 
-from conftest import SRC, clean_env, copy_kit
+from conftest import SRC, KitTemplate, clean_env, kit_template
 
 CASES = [c for f in ('cases.json', 'cases.harvest.json') if osp.isfile(osp.join(osp.dirname(__file__), f))   # harvest: harvest.py output
          for c in json.load(open(osp.join(osp.dirname(__file__), f), encoding='utf-8'))['cases']]
 PWSH = shutil.which('pwsh')
+WIDE = os.environ.get('KIT_TESTS_WIDE') == '1'
 WATCH = ('.state', osp.join('.runtime', 'work'))   # written files compared here; logs, cache, tmp differ by design
 VOLATILE_KEYS = {'updated', 'at', 'holder', 'pid', 'pidStart', 'holderPid', 'holderStart', 'ms', 'joined', 'beat'}
 VOLATILE = re.compile(r'"(' + '|'.join(sorted(VOLATILE_KEYS)) + r')"\s*:\s*("[^"]*"|\{[^}]*\}|-?\d+|null)')
@@ -20,13 +24,13 @@ VOLATILE = re.compile(r'"(' + '|'.join(sorted(VOLATILE_KEYS)) + r')"\s*:\s*("[^"
 LEGACY_REF = os.environ.get('KIT_COMPARE_REF', 'c4245615')   # the last tree with the .ps1 entries (py-port-int before the switch)
 
 
-def legacy_tree(dest):
-    """The old side's kit: this tree plus LEGACY_REF's .ps1 / .psm1 / .mjs scripts (the switch deleted them; docs and registries stay
-    the same on both sides), or None when this clone lacks the ref."""
+def legacy_tree(dest, new):
+    """The old side's kit: the new pristine (copy2: the same mtimes, so a reset between sides moves only the scripts) plus LEGACY_REF's
+    .ps1 / .psm1 / .mjs scripts (the switch deleted them; docs and registries stay the same on both sides), or None when this clone lacks the ref."""
     r = subprocess.run(['git', '-C', SRC, 'archive', '--format=tar', LEGACY_REF, 'skills'], capture_output=True)
     if r.returncode:
         return None
-    copy_kit(dest)
+    shutil.copytree(new, dest)
     with tarfile.open(fileobj=io.BytesIO(r.stdout)) as t:
         t.extractall(dest, members=[m for m in t.getmembers() if m.name.endswith(('.ps1', '.psm1', '.mjs'))])
     return dest
@@ -34,12 +38,40 @@ def legacy_tree(dest):
 
 @pytest.fixture(scope='session')
 def fixture_kit(tmp_path_factory):
-    """(kit, home, (old pristine, new pristine)): each side starts from a fresh copy of its pristine (nothing one side wrote reaches the other)."""
+    """(kit, home, (old template, new template)): each side starts from its pristine (a reset, nothing one side wrote reaches the other)."""
     base = tmp_path_factory.mktemp('cmp')
-    old = legacy_tree(str(base / 'legacy'))
+    new = kit_template(tmp_path_factory)
+    old = legacy_tree(str(base / 'legacy'), new.dir)
     if not old:
         pytest.skip(f'{LEGACY_REF} not in this clone: nothing to compare against')
-    return str(base / '.claude'), str(base / 'home'), (old, copy_kit(str(base / 'pristine')))
+    return str(base / '.claude'), str(base / 'home'), (KitTemplate(old), new)
+
+
+def record_path(case):
+    """The recorded legacy answer of a case: <state>/kit-tests/compare/<id>-<hash of LEGACY_REF + the case>.json in the main clone."""
+    from _kit import paths
+    key = hashlib.sha1(json.dumps([LEGACY_REF, case], sort_keys=True).encode('utf-8')).hexdigest()[:12]
+    return osp.join(paths.kit_path('kit-tests-compare', create=True, kit=paths.main_clone(SRC)), f"{case['id']}-{key}.json")
+
+
+def recorded(case):
+    try:
+        with open(record_path(case), encoding='utf-8') as fh:
+            return json.load(fh)
+    except (OSError, ValueError):
+        return None
+
+
+def record(case, old):
+    p = record_path(case)
+    with open(f'{p}.{os.getpid()}.tmp', 'w', encoding='utf-8', newline='\n') as fh:
+        json.dump(old, fh, ensure_ascii=False, sort_keys=True)
+    os.replace(f'{p}.{os.getpid()}.tmp', p)
+
+
+def same(new, old):
+    return (new['rc'], new['out'], new['warn'], new['files']) == (old['rc'], old['out'], old['warn'], old['files']) \
+        and (not old['rc'] or bool(new['err']) == bool(old['err']))   # a failing side says why on stderr on both sides
 
 
 def _unvolatile(o):
@@ -65,7 +97,9 @@ def canon(text):
 
 def norm(text, kit):
     """Line endings, the kit path, script names (.ps1 = .py), stamps, durations: never a behaviour difference."""
-    t = (text or '').replace('\r\n', '\n').replace(kit, '<kit>').replace(kit.replace('\\', '/'), '<kit>')
+    home = osp.join(osp.dirname(kit), 'home')   # a session temp folder: never part of a recorded answer
+    t = (text or '').replace('\r\n', '\n').replace(home, '<home>').replace(home.replace('\\', '/'), '<home>')
+    t = t.replace(kit, '<kit>').replace(kit.replace('\\', '/'), '<kit>')
     t = re.sub(r'(?<=[\w>])\.ps1\b', '.py', t)   # name.ps1 and <placeholder>.ps1
     t = re.sub(r'(?m)^(\s*)(& |python -X utf8 )(<kit>/)', r'\1\3', t)   # a usage line's run form
     t = re.sub(r'(?m)^Sections: L\d+ .*(\n  L\d+ .*)*', '', t)   # the header's own line map (one per file)
@@ -111,9 +145,9 @@ def snapshot(kit):
 
 
 def side(kit, home, pristine, case, new):
-    for d in (x for x in (kit, home) if osp.exists(x)):
-        shutil.rmtree(d, onexc=lambda fn, p, _e: (os.chmod(p, 0o666), fn(p)))   # git's read-only objects (Windows)
-    shutil.copytree(pristine[1] if new else pristine[0], kit)
+    if osp.exists(home):
+        shutil.rmtree(home, onexc=lambda fn, p, _e: (os.chmod(p, 0o666), fn(p)))   # git's read-only objects (Windows)
+    (pristine[1] if new else pristine[0]).fresh(kit)
     os.makedirs(home)
     for rel, text in (case.get('seed') or {}).items():
         os.makedirs(osp.dirname(osp.join(kit, rel)), exist_ok=True)
@@ -149,13 +183,18 @@ def pending(case):
     return isinstance(target, str) and target.startswith('pending:')
 
 
-@pytest.mark.skipif(not PWSH, reason='pwsh not installed: nothing to compare against')
 @pytest.mark.parametrize('case', CASES, ids=[c['id'] for c in CASES])
 def test_compare(case, fixture_kit):
     if pending(case):
         pytest.xfail(f"{case['skill']} {case['args'][0]}: still pending")
     kit, home, pristine = fixture_kit
-    old, new = side(kit, home, pristine, case, False), side(kit, home, pristine, case, True)
+    new = side(kit, home, pristine, case, True)
+    old = None if WIDE else recorded(case)
+    if old is None or not same(new, old):   # no record, a wide run, or a difference: the legacy side runs live (a stale record never fails a case)
+        if not PWSH:
+            pytest.skip('pwsh not installed and no matching recorded legacy answer: nothing to compare against')
+        old = side(kit, home, pristine, case, False)
+        record(case, old)
     assert (new['rc'], new['out'], new['warn'], new['files']) == (old['rc'], old['out'], old['warn'], old['files'])
     if old['rc']:
         assert bool(new['err']) == bool(old['err'])   # a failing side says why on stderr on both sides

@@ -15,7 +15,7 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L24 store · L125 stability · L324 record · L415 audit · L579 policy
+Sections: L24 store · L125 stability · L324 record · L415 audit · L579 policy · L892 lint TEST-REAL (owner 2026-12-04)
 """
 import contextlib, datetime, hashlib, json, os, re, statistics, sys
 import os.path as osp
@@ -889,6 +889,37 @@ def cmd_policy(flags):
     if res.get('remove'):
         print(f"  removal proposals: {res['remove']} (tests audit lists them)")
     return 0
+
+# ---- lint TEST-REAL (owner 2026-12-04): logic tests fake; a new test that spawns the kit, git or mysqld says so with @pytest.mark.real
+REAL_FIXTURES = {'run', 'cli', 'git_kit', 'mysqld'}
+
+def unmarked_real_tests(src):
+    """{test name: line}: module-level tests taking run / cli / git_kit / mysqld or calling entry(), without a `real` mark (module pytestmark counts)."""
+    import ast
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return {}
+    real = lambda nodes: any('mark.real' in ast.unparse(n) for n in nodes)
+    if real(n.value for n in tree.body if isinstance(n, ast.Assign) and any(getattr(t, 'id', '') == 'pytestmark' for t in n.targets)):
+        return {}
+    return {n.name: n.lineno for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_') and not real(n.decorator_list)
+            and ({a.arg for a in n.args.args} & REAL_FIXTURES or any(isinstance(c, ast.Call) and getattr(c.func, 'id', '') == 'entry' for c in ast.walk(n)))}
+
+def lint_hook(k, problems, flags):
+    """TEST-REAL: such a test that origin/main's version of its file lacks (no origin/main: nothing checked)."""
+    code, base, _ = git(k.dir, 'ls-tree', '-r', '--name-only', 'origin/main', '--', 'tests/py')
+    if code:
+        return
+    old_files = set(base.splitlines())
+    for f in sorted(x for x in k.files if re.match(r'tests/py/(.+/)?test_[^/]+\.py$', x)):
+        now = unmarked_real_tests(k.texts.get(f) or '')
+        if not now:
+            continue
+        old = unmarked_real_tests(git(k.dir, 'show', f'origin/main:{f}')[1]) if f in old_files else {}
+        problems += [('TEST-REAL', f'{f}:{ln}', f'{name} uses run / cli / entry / git_kit / mysqld without @pytest.mark.real: make it an in-process '
+                      'fake test (kit_env, fake_exe, fake_tracker, fake_host) or mark it real (tests/py/conftest.py header)')
+                     for name, ln in now.items() if name not in old]
 
 # ---- command
 def cmd_tests(a):

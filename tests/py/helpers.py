@@ -150,12 +150,15 @@ def gitlab_path(verb, a):
 
 
 def gitlab_shim(canned):
-    """A fake_host answer function: verb + args -> canned[<gitlab path>] (a dict path -> value | callable(path)); mr.url as adapters/gitlab."""
+    """A fake_host answer function: verb + args -> canned[<gitlab path>] (a dict path -> value | callable(path)); mr.url as adapters/gitlab.
+    A path with no canned answer fails closed (AssertionError naming verb and path), never a silent None."""
     def answer(verb, a):
         if verb == 'mr.url':
             return f'https://git.example/{a.get("repo")}/-/merge_requests/{a.get("n")}'
         path = gitlab_path(verb, a)
-        v = canned.get(path)
+        if path not in canned:
+            raise AssertionError(f'gitlab_host: no canned answer for {verb} -> {path} (args {dict(a)})')
+        v = canned[path]
         return v(path) if callable(v) else v
     return answer
 

@@ -32,11 +32,19 @@ def text(kc, rel):
     return Path(kc, rel).read_text(encoding='utf-8')
 
 
+def kitbag_mod():
+    import importlib
+    from conftest import SRC
+    sys.path.insert(0, osp.join(SRC, 'skills', 'bossy'))
+    return importlib.import_module('kitbag')
+
+
 def test_new_agent(kc):
     kb(kc, 'new', 'agent', 'zappy', '--skill', 'crafty')
-    lint = kb(kc, 'lint', '--no-flow')
+    k, found = kitbag_mod(), []
+    k.registry_lint(k.load(kc), lambda code, where, msg: found.append(code))   # lint's TODO-STUB rule in-process (a whole lint run: test_bundle)
     assert osp.isfile(osp.join(kc, 'agents', 'zappy.md')) and manifest(kc)['agents'].get('zappy')
-    assert re.search(r'\| R\d+ \| TODO\(new\).*`zappy` agent', text(kc, 'ROUTER.md')) and 'TODO-STUB' in lint.stdout + lint.stderr
+    assert re.search(r'\| R\d+ \| TODO\(new\).*`zappy` agent', text(kc, 'ROUTER.md')) and 'TODO-STUB' in found
 
 
 def test_rename_agent(kc):
@@ -78,6 +86,16 @@ def test_new_adapter(kc):
     assert re.search(r"Register-KitAdapter 'secret-store' 'vaultx'|register\('secret-store', 'vaultx'", text(kc, 'skills/_kit/vendors/secret_store.py'))
 
 
+def test_lint_test_real_flags_unmarked_spawning_tests():
+    """TEST-REAL (owner 2026-12-04): run / cli / git_kit / mysqld args or an entry() call without @pytest.mark.real; pytestmark covers a module."""
+    t = kitbag_mod().plugin('tests')
+    src = ('import pytest\ndef test_a(run):\n    pass\n@pytest.mark.real\ndef test_b(cli):\n    pass\ndef test_c(x):\n    entry(x)\n'
+           'def test_d(kit_env, fake_exe):\n    pass\ndef test_e(git_kit, mysqld):\n    pass\n')
+    assert t.unmarked_real_tests(src) == {'test_a': 2, 'test_c': 7, 'test_e': 11}
+    assert t.unmarked_real_tests('import pytest\npytestmark = [pytest.mark.real]\n' + src) == {} and t.unmarked_real_tests('def (') == {}
+
+
+@pytest.mark.real   # the area's whole `kitbag.py lint` run (wiring: plugins' lint hooks, exit code, output)
 def test_bundle(kc):
     srcs = sorted(Path(kc, 'workflows', 'buildy').glob('*.js'), key=lambda p: int(re.sub(r'^p(\d+).*', r'\1', p.name)))
     assert kb(kc, 'bundle', '--check').returncode == 0

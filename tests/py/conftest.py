@@ -1,5 +1,9 @@
 """Shared fixtures (tests/py/conftest.py in Python): an isolated temp kit, a CLI runner, fake tracker + git host.
 Markers: a test under tests/py/<area>/ gets the <area> marker (pytest.ini); run one area: python -X utf8 -m pytest tests/py -m <area> -n auto.
+Rule (owner 2026-12-04): logic tests are fake: in-process (kit_env, fake_exe, fake_tracker, fake_host, kit_conf), no child process, kit copy,
+git repo or mysqld; `real` tests (@pytest.mark.real) prove the wiring end to end (run / cli / entry, git_kit, mysqld), a few per area.
+Lint TEST-REAL refuses a new test using run / cli / entry / git_kit / mysqld without the mark. Kit copies come from one template per worker
+(kit_template), never from git per test.
 Usage: python -X utf8 -m pytest (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os, re, shutil, subprocess, sys
 import os.path as osp
@@ -53,6 +57,55 @@ def copy_kit(dest, prefixes=None, src=SRC):
     return dest
 
 
+class KitTemplate:
+    """One pristine kit copy (copy_kit once); fresh(dest) = a working copy: copied the first time, then reset to the pristine by a stat
+    manifest (extra files and folders removed, changed ones copied back): 20 ms instead of a 0.3-0.4 s copy per use."""
+    def __init__(self, pristine):
+        self.dir, self.files, self.dirs = pristine, {}, set()
+        for root, ds, names in os.walk(pristine):
+            rel = osp.relpath(root, pristine)
+            self.dirs.update(osp.normpath(osp.join(rel, d)) for d in ds)
+            for n in names:
+                st = os.stat(osp.join(root, n))
+                self.files[osp.normpath(osp.join(rel, n))] = (st.st_size, st.st_mtime_ns)
+
+    def fresh(self, dest):
+        if not osp.isdir(dest):
+            shutil.copytree(self.dir, dest)   # copy2: the copies keep the manifest's mtimes
+            return dest
+        seen = set()
+        for root, ds, names in os.walk(dest):
+            rel = osp.relpath(root, dest)
+            for d in list(ds):
+                if osp.normpath(osp.join(rel, d)) not in self.dirs:
+                    ds.remove(d)
+                    shutil.rmtree(osp.join(root, d), onexc=lambda fn, p, _e: (os.chmod(p, 0o666), fn(p)))   # git's read-only objects
+            for n in names:
+                r, p = osp.normpath(osp.join(rel, n)), osp.join(root, n)
+                st = os.stat(p)
+                if r not in self.files:
+                    os.chmod(p, 0o666)
+                    os.remove(p)
+                elif (st.st_size, st.st_mtime_ns) != self.files[r]:
+                    shutil.copy2(osp.join(self.dir, r), p)
+                seen.add(r)
+        for r in set(self.files) - seen:
+            os.makedirs(osp.dirname(osp.join(dest, r)), exist_ok=True)
+            shutil.copy2(osp.join(self.dir, r), osp.join(dest, r))
+        return dest
+
+
+_TEMPLATES = {}
+
+
+def kit_template(tmp_path_factory, prefixes=None):
+    """The worker's KitTemplate of copy_kit(prefixes): built once per session and worker."""
+    key = tuple(prefixes or ())
+    if key not in _TEMPLATES:
+        _TEMPLATES[key] = KitTemplate(copy_kit(str(tmp_path_factory.mktemp('kit-template') / '.claude'), prefixes))
+    return _TEMPLATES[key]
+
+
 def clean_agent_text(text):
     """The filter's clean fallback (kitbag_admin tools_filter): `, mcp__x` grants dropped from the tools line, line endings kept."""
     return re.sub(r'(?m)^(tools:[^\r\n]*?)(?:,\s*mcp__[\w*-]+)+(?=\r?$)', r'\1', text)
@@ -70,9 +123,9 @@ def clean_env(home, extra=None):
 
 
 @pytest.fixture
-def kit(tmp_path):
-    """A temp kit: skills/ + the kit's root files, its own .state / .runtime, no org layer, no local config."""
-    k = copy_kit(str(tmp_path / '.claude'), ['skills/', 'ROUTER.md', 'AGENTS.md'])
+def kit(tmp_path, tmp_path_factory):
+    """A temp kit: skills/ + the kit's root files, its own .state / .runtime, no org layer, no local config (a copy of the worker's template)."""
+    k = kit_template(tmp_path_factory, ['skills/', 'ROUTER.md', 'AGENTS.md']).fresh(str(tmp_path / '.claude'))
     os.makedirs(osp.join(tmp_path, 'home'), exist_ok=True)
     return k
 
@@ -112,44 +165,59 @@ def kit_env(tmp_path, monkeypatch):
     _kit.config.reload()
 
 
+class FakeMiss(AssertionError):
+    """A fake asked for a verb it holds no answer for (fail closed: never a silent None)."""
+
+
 class Fake:
-    """A fake adapter: records (verb, args) and answers from a dict verb -> value | callable(a)."""
+    """A fake adapter: records (verb, args) and answers from a dict verb -> value | callable(a); an explicit None answer is allowed.
+    A verb with no answer raises FakeMiss and lands in .misses: the fixture fails the test even when kit code swallowed the error."""
     def __init__(self, kind, answers=None):
-        self.kind, self.calls, self.answers = kind, [], dict(answers or {})
+        self.kind, self.calls, self.answers, self.misses = kind, [], dict(answers or {}), []
 
     def verbs(self):
         def any_verb(a, verb):
             self.calls.append((verb, dict(a)))
-            ans = self.answers.get(verb)
+            if verb not in self.answers:
+                self.misses.append(f'{self.kind} {verb} {dict(a)}')
+                raise FakeMiss(f'fake {self.kind}: no answer for verb {verb!r} (args {dict(a)}): set .answers[{verb!r}]')
+            ans = self.answers[verb]
             return ans(a) if callable(ans) else ans
         return {'*': any_verb}
+
+    def check(self):
+        assert not self.misses, f'fake {self.kind} asked for verbs it holds no answer for: {self.misses[:5]}'
 
 
 @pytest.fixture
 def fake_tracker(kit_env, monkeypatch):
-    """tracker.type fake: _kit.adapters routes every tracker verb here; .answers sets replies, .calls records them."""
+    """tracker.type fake: _kit.adapters routes every tracker verb here; .answers sets replies, .calls records them; a verb without an answer fails the test."""
     import _kit.adapters
     f = Fake('tracker')
     monkeypatch.setitem(_kit.adapters.ADAPTERS, 'tracker', {'fake': f.verbs()})
     monkeypatch.setenv('KIT_TRACKER_TYPE', 'fake')
-    return f
+    yield f
+    f.check()
 
 
 @pytest.fixture
 def fake_host(kit_env, monkeypatch):
-    """gitHost fake: every host / ci verb recorded and answered from .answers."""
+    """gitHost fake: every host / ci verb recorded and answered from .answers; a verb without an answer fails the test."""
     import _kit.adapters
     f = Fake('host')
     monkeypatch.setitem(_kit.adapters.ADAPTERS, 'host', {'fake': f.verbs()})
-    return f
+    yield f
+    f.check()
 
 
 # ---- the tests area (py/conftest.py helpers in Python): git kit copy, GitLab-path host, the one test mysqld, linked kit, local test API
-@pytest.fixture
-def git_kit(tmp_path):
-    """New-GitKitCopy: factory git_kit(push=False) -> a kit copy as a git repo (one commit on main) with the bare origin.git next to it."""
-    def make(push=False):
-        base = tmp_path / 'gk'
+_GIT_TEMPLATES = {}
+
+
+def _git_template(tmp_path_factory, push):
+    """The worker's git kit template (built once per push value): <base>/.claude (one commit on main) + the bare <base>/origin.git."""
+    if push not in _GIT_TEMPLATES:
+        base = tmp_path_factory.mktemp('git-kit-template')
         kc = copy_kit(str(base / '.claude'))
         for a in (['init', '-q', '-b', 'main'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', 'feat: base']):
             subprocess.run(['git', '-C', kc, *a], check=True, capture_output=True)
@@ -158,6 +226,19 @@ def git_kit(tmp_path):
         if push:
             subprocess.run(['git', '-C', kc, 'push', '-q', 'origin', 'main'], check=True, capture_output=True)
             subprocess.run(['git', '-C', kc, 'fetch', '-q', 'origin'], check=True, capture_output=True)
+        _GIT_TEMPLATES[push] = str(base)
+    return _GIT_TEMPLATES[push]
+
+
+@pytest.fixture
+def git_kit(tmp_path, tmp_path_factory):
+    """New-GitKitCopy: factory git_kit(push=False) -> a kit copy as a git repo (one commit on main) with the bare origin.git next to it
+    (a copy of the worker's template, origin re-pointed: no copy_kit, add or commit per test)."""
+    def make(push=False):
+        base = tmp_path / 'gk'
+        shutil.copytree(_git_template(tmp_path_factory, push), base)
+        kc = str(base / '.claude')
+        subprocess.run(['git', '-C', kc, 'remote', 'set-url', 'origin', str(base / 'origin.git')], check=True, capture_output=True)
         return kc
     return make
 
