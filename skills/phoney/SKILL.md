@@ -38,7 +38,7 @@ Output (APKs, logs, `swarm.json`): `<runtime>/cache/android-swarm/` (`outDir` ov
   module such as the ML Kit document scanner, which installs through it): `-Cap play` instead of `-Lane` (the lane whose
   `caps` holds `play`; none configured -> refused: NOT_TESTED `phone-only`); other checks
   get it only when no plain lane is free or it is the one already running.
-- A2. `$env:ANDROID_SERIAL='<serial>'` on every command; touch only your phone; never `adb kill-server`, never
+- A2. `ANDROID_SERIAL='<serial>'` before every command (Bash); touch only your phone; never `adb kill-server`, never
   `up`/`down`/`install` for others. Relaunch / clear: `phoney.py launch -Serial <s> [-Clear]`. Logs: `pokey.py ui log <tag>`.
   Camera: the app's camera icon, then `pokey.py ui photo [shutterId]`. Voice: start the app's listening, then
   `pokey.py ui mic <16-bit PCM wav | phrase>` (a phrase: Windows speech); on-device speech also needs the language pack

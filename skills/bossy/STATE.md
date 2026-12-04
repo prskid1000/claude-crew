@@ -28,11 +28,11 @@ object a line; the last is checked), text; v0 = no schemaVersion yet.
 
 | Name | Owner | Schema | Lifecycle |
 |---|---|---|---|
-| `tasks` | `_kit.jsonio.update_tracking`` / `Update-KitTaskIndex`, `devtools.py publish`, `pokey.py finalize` | `dir v1: task` | keep |
+| `tasks` | `_kit.jsonio.update_tracking`, `devtools.py doc --key`, `pokey.py finalize` | `dir v1: task` | keep |
 | `tracking` | none (legacy) | `json v0: tasks` | until in `tasks` |
 | `automerge` | `devtools.py merge`, `bossy.py track run` | `json v1: refs` | an entry until its MR merges |
 | `mr-ignore` | `bossy.py track ignore` | `json v1: mrs` | keep |
-| `published` | `devtools.py publish`, `crafty.py tracker create -Key` | `dir v1: key` | keep |
+| `published` | `devtools.py doc --key`, `crafty.py tracker create -Key` | `dir v1: key` | keep |
 | `desc-backups` | `Set-TrackerDescription` | `text v0` | newest 10 per task |
 | `wip-patches` | `wt release` | `text v0` | until applied |
 | `param-state` | `_kit.params` | `json v0: byKey` | keep (raw obs 14 d, hourly sketches 90 d) |

@@ -5,7 +5,7 @@
 # runtime (disposable: work/ cache/ logs/) and durable local state (tracking, learning, deploy log, tracker-none, local env secrets)
 /.runtime/
 /.state/
-# the old layout (bossy.py setup -Migrate moves it)
+# the old layout (kitbag.py migrate moves it)
 /.claude-runtime/
 /.claude/
 

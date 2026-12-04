@@ -1,6 +1,5 @@
 """crafty.py: crafty commands (SKILL.md steps 1-8). python -X utf8 <kit>/skills/crafty/crafty.py <verb> [args]
-Port of crafty.py in progress (.state/plans/kit-py-design.md): a verb maps to 'crafty.lib.<module>:<function>' once ported,
-'pending:<area>' until then (exit 2). Flags, stdout lines and exit codes match crafty.py (tests/py/compare).
+A verb maps to 'crafty.lib.<module>:<function>'. Flags, stdout lines and exit codes match the former crafty entry (tests/py/compare).
 Exit codes: 0 ok · 1 problem · 2 usage.
 """
 import os, sys

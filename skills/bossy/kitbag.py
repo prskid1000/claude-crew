@@ -782,7 +782,7 @@ def load(kit):
             elif f.lower() in RESERVED:
                 junk.append((rel, 'reserved-name file (delete it)'))
             elif f.lower().endswith(JUNK_EXT):
-                junk.append((rel, 'runtime output among the kit files (runtime belongs in <kit>/.runtime: Get-KitPath; delete it once unused)'))
+                junk.append((rel, 'runtime output among the kit files (runtime belongs in <kit>/.runtime: paths.kit_path; delete it once unused)'))
             else:
                 allf.append(rel)
     k.all = sorted(allf)
@@ -1337,7 +1337,7 @@ def lint(k, g=None, org_terms=None):
                 continue   # the workflow helper itself
             for rx, what in raw:
                 if rx.search(line):
-                    bad('RUNTIME-RAW', f'{f}:{ln}', f'{what}: use Get-KitPath / kit_path / kitPath / rp(<name>) (names in {PATHS_JSON})')
+                    bad('RUNTIME-RAW', f'{f}:{ln}', f'{what}: use paths.kit_path(<name>), workflows rp(<name>) (names in {PATHS_JSON})')
                     break
     # ---- log lines only through Write-KitLog / kitlog: no append to a .log / .jsonl / *-log / signals target
     app = re.compile(r'Add-Content|Out-File\b[^|\n]*-Append|AppendAllText|appendFile|\bopen\([^)]*[\'"]a[\'"]|(?<!>)>>(?!>)')
@@ -2706,7 +2706,7 @@ def param_unmeasured(k=None, texts=None):
 def nosrc_warns(k):
     """WARN PARAM-NOSRC: one line naming the learned params no code observes yet (learning: collecting)."""
     todo = param_unmeasured(k)
-    return [('PARAM-NOSRC', PARAMS_JSON, f'{len(todo)} learned param(s) with no Add-KitParamObs site (learning: collecting): {", ".join(todo[:6])}'
+    return [('PARAM-NOSRC', PARAMS_JSON, f'{len(todo)} learned param(s) with no params.add_obs site (learning: collecting): {", ".join(todo[:6])}'
              f'{" ..." if len(todo) > 6 else ""} -> log its src= measurement where the value is used')] if todo else []
 
 
@@ -2729,7 +2729,7 @@ def literal_warns(k, ratchet=False):
         base = new
     base = base or {}
     return [('PARAM-LITERAL', f,f'{len(v)} tunable literal(s), baseline {base.get(f, 0)}: lines {", ".join(map(str, v[:8]))}{" ..." if len(v) > 8 else ""} '
-             f'-> a {PARAMS_JSON} key + Get-KitParam') for f, v in sorted(sites.items()) if len(v) > base.get(f, 0)]
+             f'-> a {PARAMS_JSON} key + params.param(<key>)') for f, v in sorted(sites.items()) if len(v) > base.get(f, 0)]
 
 # ---- arch lint: ARCH-* (core stays neutral: defaults, enums, vendor calls, platform calls, lessons, dead keys); vocab in VOCAB_JSON
 VOCAB_JSON = 'skills/bossy/lint-vocab.json'

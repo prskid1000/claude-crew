@@ -109,9 +109,9 @@ def proof_gaps(c, tid='', me=''):
                 out.append(f'check {gid} (ui): no PASS case with UI evidence (screenshot, video, trace) of the testing doc steps; API or stub'
                            ' proof and NOT_TESTED_LOCAL prove no ui goal (staging: "preverify": "<link>"; owner: "waiver": "<decision id>")')
             elif not at:
-                out.append(f'check {gid} (ui): not run at the testers\' screen {want} (lib/browser.py testerScreen(); cases result ... viewport={want})')
+                out.append(f'check {gid} (ui): not run at the testers\' screen {want} (lib/browser.py tester_screen(); cases result ... viewport={want})')
             elif not any(str(x.get('hit') or '').upper() == 'PASS' for x in at):
-                out.append(f'check {gid} (ui): no hit test of the controls touched (lib/browser.py hitTest(); cases result ... hit=PASS)')
+                out.append(f'check {gid} (ui): no hit test of the controls touched (lib/ui_checks.py hit_test(); cases result ... hit=PASS)')
             elif len(rs := task_repos(tid)) > 1 and not any(rs <= set(str(x.get('repos') or '').split(',')) for x in at):   # owner 2026-11-26
                 out.append(f'check {gid} (ui): the task spans {", ".join(sorted(rs))}: run every branch together on one lane through this'
                            f' path (cases result ... repos={",".join(sorted(rs))})')

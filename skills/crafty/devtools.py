@@ -1245,7 +1245,7 @@ def _auto_merge(worktree, iid, max_wait):
     if waiting:
         lines =[f'waiting for producer {ref} ({st}; task {tid}): {proj}!{iid} merges only after it' for ref, st, tid in waiting]
         if any(st == 'closed' for _, st, _ in waiting):
-            return '\n'.join(lines) + '\nproducer MR closed: fix the merge order (bossy.py track mergeAfter) with the coordinator\nNOT_MERGED'
+            return '\n'.join(lines) + '\nproducer MR closed: fix the merge order (bossy.py track add -Task <t> -MergeAfter <producer>) with the coordinator\nNOT_MERGED'
         return '\n'.join(lines) + '\nnot merged now: bossy.py track run (supervise) merges it once the producer merged\nWAIT'
     H = _mr_api(host, proj, iid)
     for i in range(2):   # one retry: a blip must not cost an agent round
@@ -1868,7 +1868,7 @@ def case_gaps(ai_md, human_md=None, task_md='', prior=(), where='testing-ai', hu
             print(f'[{where}] --quality-ok waives {miss}: {QUALITY_OK}', file=sys.stderr)
         elif miss:
             out.append(f'the task states {", ".join(repr(t) for t in miss)}: add a case per term measuring it, a threshold in'
-                       ' Expected (contrast() >= 3, layoutIssues() count = 0, p95 of 5 runs <= the bound)')
+                       ' Expected (contrast() >= 3, layout_issues() count = 0, p95 of 5 runs <= the bound)')
     return out
 
 
