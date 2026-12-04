@@ -471,11 +471,11 @@ def test_web_login(kit_conf, monkeypatch):
 
     def step(pg, s, f):
         filled.extend(f(v) for v in (s.get('fill') or {}).values())
-    h = {'nav': lambda *a: None, 'onLogin': lambda *a: True, 'step': step,
+    h = {'nav': lambda *a: None, 'on_login': lambda *a: True, 'step': step,
          'fill': lambda s, u, p, tn: str(s).replace('{user}', u).replace('{pass}', p).replace('{tenant}', tn)}
     t = {'web': 'http://x', 'webLogin': {'fields': {'#u': '{user}', '#p': '{pass}@{tenant}'}, 'submit': '#go'}, **TARGET}
     login = kitfn(m, 'login', 'pokey_node')
-    tq, ta = login({'page': {}, 't': t, 'tenant': '', 'as': 'qa'}, h), login({'page': {}, 't': t, 'tenant': '', 'as': 'admin'}, h)
+    tq, ta = login({}, t, '', 'qa', h), login({}, t, '', 'admin', h)
     assert '|'.join([','.join(filled), str(tq or ''), str(ta or ''), kitfn(m, 'resolve_secret', 'pokey_node')('plain')]) == 'qa,W-1@,root,W-1@acme||acme|plain'
 
 
