@@ -7,8 +7,8 @@
   {"id": "allow-pwsh", "files": ["settings.json"], "rx": "\\r?\\n[ \\t]*\"(?:Bash|PowerShell)\\((?:pwsh|node|&) [^\"]*\",", "to": "", "why": "permission allows for pwsh / node launchers: python ones exist"},
   {"id": "githook-check", "files": [".githooks/*"], "rx": "command -v pwsh", "to": "command -v python", "why": "git hooks: the interpreter probe"},
   {"id": "githook-missing", "files": [".githooks/*"], "rx": "pwsh 7 is not installed(.*?)Install pwsh,", "to": "Python 3 is not installed\\1Install Python 3,", "why": "git hooks: the missing-interpreter message"},
-  {"id": "pwsh-file", "rx": "\\b(?:pwsh|powershell)(?:\\.exe)?\\s+(?:-(?:NoProfile|NonInteractive|NoLogo)\\s+|-ExecutionPolicy\\s+\\w+\\s+)*-File\\s+", "to": "python -X utf8 ", "why": "pwsh [-NoProfile ...] -File <script>"},
-  {"id": "call-path", "rx": "(?<![\\w&])&\\s+(['\"]?)([^\\s'\"`|;()]+?\\.ps1)\\1(?=[\\s'\"`|;),.]|$)", "to": "python -X utf8 \\1\\2\\1", "why": "& '<kit>/skills/X/X.ps1' verb"},
+  {"id": "pwsh-file", "rx": "\\b(?:pwsh|powershell)(?:\\.exe)?\\s+(?:-(?:NoProfile|NonInteractive|NoLogo)\\s+|-ExecutionPolicy\\s+\\w+\\s+)*-File\\s+(?=\\\\?['\"]?[^\\s'\"]*skills[/\\\\]+(?:_kit|bossy|crafty|envy|phoney|pokey|reversy)[/\\\\])", "to": "python -X utf8 ", "why": "pwsh [-NoProfile ...] -File <kit script> (any other .ps1, e.g. .state/localenv or an org skill's, stays pwsh)"},
+  {"id": "call-path", "rx": "(?<![\\w&])&\\s+(['\"]?)([^\\s'\"`|;()]*?skills[/\\\\]+(?:_kit|bossy|crafty|envy|phoney|pokey|reversy)[/\\\\][^\\s'\"`|;()]+?\\.ps1)\\1(?=[\\s'\"`|;),.]|$)", "to": "python -X utf8 \\1\\2\\1", "why": "& '<kit>/skills/X/X.ps1' verb"},
   {"id": "call-var", "rx": "(?<![\\w&])&\\s+(\\$\\{\\w+\\}|\\$(?:O|D|L)\\b)(?![/\\\\.{])", "to": "python -X utf8 \\1", "why": "& $O / & ${ORCH}: a variable holding a script path (skill steps $O $D $L, workflow ORCH DEV Q; the path itself is renamed by files)"},
   {"id": "regex-name", "rx": "\\b(bossy|crafty|envy|phoney|pokey)(\\\\{1,2})\\.ps1\\b", "to": "\\1\\2.py", "why": "an entry name inside a regex literal (workflows unitRan: crafty\\.ps1\\W+check)"},
   {"id": "node-mjs", "rx": "\\bnode\\s+(['\"]?)([^\\s'\"`]+?\\.mjs)\\1", "to": "python -X utf8 \\1\\2\\1", "why": "node <script>.mjs"}
@@ -116,7 +116,8 @@
   {"rx": "REF-LEGACY", "why": "a line that describes this check"},
   {"rx": "\"[\\w-]+\\.ps1\": \"\\w+\\.py\"", "files": ["skills/crafty/kit.example.json"], "why": "_manifest renamed: old names map to their successors (lint OLD-NAME)"},
   {"rx": ".", "files": ["skills/bossy/formats/tests/*.json", "tests/docs-vectors.json"], "why": "format test vectors: sample file names in sample text, not references"},
-  {"rx": "\\bBash\\b\\W{1,4}PowerShell\\b|\\bPowerShell\\b\\W{1,4}(?:Bash|Edit|Monitor|Read|Write|TaskStop)\\b|\"PowerShell\"", "why": "the PowerShell tool in a tool list or matcher (a Claude Code tool, not a script)"}
+  {"rx": "\\bBash\\b\\W{1,4}PowerShell\\b|\\bPowerShell\\b\\W{1,4}(?:Bash|Edit|Monitor|Read|Write|TaskStop)\\b|\"PowerShell\"", "why": "the PowerShell tool in a tool list or matcher (a Claude Code tool, not a script)"},
+  {"rx": "\\.state[/\\\\]+localenv[/\\\\]+[\\w.-]+\\.ps1", "why": "a person's own local-env script (git-ignored state, run by pwsh), not a kit script"}
  ],
  "outside": [
   {"place": "org layer repo (<kit>/org: rules/org/*.md, ROLES.md, LESSONS.md, README.md, kit.org.json, projects/*.md, skills/*/SKILL.md)", "refs": "54 in 12 files (2026-12-04), incl. org skill scripts skills/new-relic/apps.ps1, nrql.ps1", "how": "kitbag.py refs --dry-run --root <kit>/org, then --apply --root <kit>/org; the org scripts .ps1 -> port or keep (owner); commit + push in the org repo"},

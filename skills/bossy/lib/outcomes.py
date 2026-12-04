@@ -1726,7 +1726,7 @@ def close_run_rows(files, rows=False, by='launch -Done'):
             if rpw:
                 rpw(ag)
         rel = util.need('bossy.lib.supervise_resources:release_agent')
-        out += _list(rel(agent=ids, reason=f'run closed ({by})'))
+        out += _list(rel(ids, reason=f'run closed ({by})'))
     return out
 
 

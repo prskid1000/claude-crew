@@ -1330,7 +1330,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
             hold[t] = wait_of(t, d)
         elif kind == 'yes':
             if used is None:
-                used = _pg('get_used_words')(now - datetime.timedelta(days=wd))
+                used = _pg('used_words')(now - datetime.timedelta(days=wd))
             if str(d.get('id')) in used:
                 ub = used[str(d.get('id'))]
                 if ub and any(str(b.get('agent')) == ub and b.get('status') != 'left' for b in util.read_json_files(paths.kit_path('board'))):
@@ -1428,7 +1428,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
                 continue
             if qa_by_task is None:
                 qa_by_task = {}
-                for rf in _pg('get_qa_run_files')('run.json'):
+                for rf in _pg('qa_run_files')('run.json'):
                     rf = str(rf)
                     j = jsonio.read_json(rf) or {}
                     ids = [str(s.get('id')) for it in _ls(j.get('items')) if isinstance(it, dict) for s in _ls(it.get('subtasks')) if isinstance(s, dict)] + [str((j.get('tracker') or {}).get('parent') or '')]

@@ -106,6 +106,9 @@ when since is 0; prints issues + 'ISSUES <n>', exit 1 if n."""
 def keepboth(paths):
     """Resolve conflict blocks as OURS then THEIRS; append-only files only (changelog includes, route/nav lists, i18n keys,
     DI registrations, barrel exports, requirements.txt), never real code. A plugin verb (devtools.py token cap): devtools.py keepboth <file> [...]."""
+    if not paths or paths[0] in ('-h', '--help', 'help'):   # a help ask is never read as a file
+        print(keepboth.__doc__)
+        return 0 if paths else 2
     left = 0
 
     pat = re.compile(r'<<<<<<< [^\r\n]*\r?\n(.*?)(?:\|\|\|\|\|\|\| [^\r\n]*\r?\n.*?)?=======\r?\n(.*?)>>>>>>> [^\r\n]*(?:\r?\n|\Z)', re.S)   # last block may end the file

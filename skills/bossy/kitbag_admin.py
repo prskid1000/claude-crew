@@ -13,8 +13,8 @@ scan, token cost and releases.
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest, start_rows,
 _sub_file).
-Sections: L23 helpers · L62 setup · L172 config · L420 recover · L565 release · L616 cost · L726 scan · L810 faults ·
-  L1049 popups · L1170 characters · L1205 tools · L1347 org layer
+Sections: L23 helpers · L62 setup · L172 config · L459 recover · L604 release · L655 cost · L765 scan · L849 faults ·
+  L1088 popups · L1209 characters · L1244 tools · L1386 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, tempfile, time
@@ -243,6 +243,45 @@ def cmd_config(kit, fill, ack=False):
         top = key.split('.')[0]
         if top not in documented and f'`{top}' not in doc:
             out('ACT', 'CONFIG-UNDOC', where, f'script reads kit.local.json "{key}", not documented in docs/reference/configuration.md (nor kit.example.json)')
+    legacy_refs(kit, fill)
+
+
+def legacy_refs(kit, fill):
+    """CONFIG-LEGACY: a git-ignored file (*.local.*, localOnly paths) that still calls a deleted entry (old launcher); --fill rewrites it
+    per the port map (a backup in the runtime cache). A nested repo (the org layer) is only reported: it commits its own change."""
+    sc = plugin('scaffold')
+    mp = osp.join(OWN, sc.REF_MAP)
+    if not osp.isfile(mp):
+        return
+    m = json.loads(read(mp))
+    rules, pub = sc._ref_rules(OWN, m), set(tracked(kit))
+    files = sc.ref_files(kit, m, True)
+    nested = {osp.realpath(osp.join(kit, t)) + os.sep for t in {f.split('/')[0] for f in files} if osp.exists(osp.join(kit, t, '.git'))}
+    seen = set()
+    for rel in files:
+        p = osp.join(kit, rel)
+        if rel in pub or osp.realpath(p) in seen:   # a linked folder (skills/<x> -> org/skills/<x>): once
+            continue
+        seen.add(osp.realpath(p))
+        raw = read(p, raw=True)
+        new, _ = sc.ref_rewrite(OWN, m, rel, raw, rules)
+        left = len(sc.ref_legacy(rel, new.replace('\r', ''), rules))
+        if new == raw and not left:
+            continue
+        n = sum(a != b for a, b in zip(raw.split('\n'), new.split('\n')))
+        repo = next((r for r in nested if osp.realpath(p).startswith(r)), None)   # also through a link (skills/<x> -> org/skills/<x>)
+        if repo:
+            out('ACT', 'CONFIG-LEGACY', rel, f'{n} old launcher line(s), {left} unmapped (in the repo {repo.rstrip(os.sep)})',
+                f'kitbag.py refs --apply --local --root {repo.rstrip(os.sep)}, then commit and push there; unmapped: rewrite or ref-ok: <why>')
+        elif new != raw and fill:
+            bak = bak_name(osp.join(kit_path('cache', create=True, kit=kit), osp.basename(rel)))
+            shutil.copyfile(p, bak)
+            with open(p, 'w', encoding='utf-8', newline='') as fh:
+                fh.write(new)
+            out('FIX', 'CONFIG-LEGACY', rel, f'{n} old launcher line(s) rewritten (backup {bak})' + (f'; {left} unmapped left' if left else ''))
+        else:
+            out('ACT' if new != raw else 'WARN', 'CONFIG-LEGACY', rel, f'{n} old launcher line(s), {left} unmapped',
+                'kitbag.py audit config --fill' if new != raw else 'rewrite it, or ref-ok: <why> on the line')
 
 # capabilities: optional features (off in the generic kit) as this config resolves them; a capability the baseline had on and
 # the config now resolves off = ACT CAPS-LOST (a kit change switched a feature off here). Baseline: <state>/caps-baseline.json

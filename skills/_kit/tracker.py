@@ -7,7 +7,7 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: skills/_kit/vendors/tracker_local.py (command, none; always), skills/_kit/vendors/tracker_clickup.py,
 skills/_kit/vendors/tracker_jira.py (jira, jira-server), skills/_kit/vendors/tracker_azure.py, skills/_kit/vendors/tracker_linear.py,
 skills/_kit/vendors/tracker_youtrack.py (the last four share skills/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L32 hooks · L84 setup · L167 helpers · L418 reads · L585 writes · L1035 prior · L1143 ask bugs
+Sections: L32 hooks · L84 setup · L168 helpers · L419 reads · L586 writes · L1036 prior · L1144 ask bugs
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -124,9 +124,10 @@ def tracker_repo():
 
 
 def status_key(name):
-    """ConvertTo-TrackerStatusKey: in-test, in test -> inTest; not a role: as given."""
-    n = re.sub(r'[\s_-]', '', str(name or ''))
-    return next((k for k in statuses() if k.lower() == n.lower()), name)
+    """ConvertTo-TrackerStatusKey: in-test, in test -> inTest; a role's default name (inReview, 'for review') -> review; else as given."""
+    n = _word(name)
+    st = statuses()
+    return next((k for k in st if k.lower() == n), None) or next((k for k, v in st.items() if n and any(_word(x) == n for x in v)), name)
 
 
 def resolve_status(key, scope=''):

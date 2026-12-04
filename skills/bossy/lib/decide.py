@@ -1,7 +1,7 @@
 """decide (port of bossy.py Invoke-Decide): decision pauses; only the asking item waits. Actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision · 2 usage.
-Sections: L18 helpers · L78 ask · L124 list · L147 answer · L206 wait · L225 record · L250 check · L344 verb"""
+Sections: L18 helpers · L79 ask · L125 list · L148 answer · L207 wait · L226 record · L251 check · L345 verb"""
 import os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -46,7 +46,8 @@ def _save(d, o):
 
 
 def _note(file, text):
-    if file and osp.isdir(osp.dirname(file) or '.'):
+    # a bare name ('none' for no contracts file) wrote a stray file into the caller's cwd (.state/none): a path with a folder only
+    if file and osp.dirname(file) and osp.basename(file).lower() not in ('none', 'null', 'undefined') and osp.isdir(osp.dirname(file)):
         with open(file, 'a', encoding='utf-8') as fh:
             fh.write(f'\n{text}\n')
 
