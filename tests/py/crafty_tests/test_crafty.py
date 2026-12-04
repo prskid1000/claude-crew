@@ -55,9 +55,11 @@ def test_guard_runtime_root_files(mkit):
     calls = [('Bash', {'command': f'echo x > "{rt}/a.log"'}), ('Bash', {'command': f'pytest 2>&1 | tee "{rt}/work/b.txt"'}),
              ('Write', {'file_path': osp.join(rt, 'work', 'c.md'), 'content': 'x'}),
              ('Bash', {'command': f'echo x > "{rt}/work/agents/c9/x.log"'}), ('Write', {'file_path': osp.join(rt, 'work', 'agents', 'c9', 'd.md'), 'content': 'x'}),
-             ('Bash', {'command': f'mkdir -p "{rt}/work/agents"'})]
+             ('Bash', {'command': f'mkdir -p "{rt}/work/agents"'}), ('Bash', {'command': f'mkdir "{rt}/agents"'}),
+             ('Bash', {'command': f'cd "{rt}" && echo x > a.log'}), ('Bash', {'command': f'cp a.txt "{rt}/work/e.txt"'}),
+             ('Bash', {'command': f'mkdir "{rt}/work/qa-seats"'})]   # agents: a work/ name at the wrong level; qa-seats: a layout name not on disk
     got = [str('only kit folders live there' in crafty(mkit, 'guard', '-Json', json.dumps({'tool_name': t, 'cwd': mkit, 'tool_input': ti})).out) for t, ti in calls]
-    assert ' '.join(got) == 'True True True False False False'
+    assert ' '.join(got) == 'True True True False False False True True True False'
 
 
 # ---- wt commit / remove / sync (CLAUDE_WT_ROOT = <tmp>/git/wt)
