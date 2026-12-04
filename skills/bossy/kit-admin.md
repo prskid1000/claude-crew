@@ -45,8 +45,9 @@ vendor adapter sits in its skill's `adapters/`, runs only when config selects it
   `Sections:` line (`kitbag.py sections --fix`; a section over 600 lines: SECTION-BIG); docstring header: `<file>: <purpose>`,
   usage line, `Verbs:`, `Inputs:` / `Outputs:`, `Sections:` and `Exit codes:`
   (0 ok · 1 problem · 2 usage); shared params `-Env -Run -Item -Repo -Dir -Agent -Mr -Text -DryRun -Json -Quiet`; a failed
-  call is UNKNOWN; paths via `Get-KitPath` / `kit_path` / `kitPath` / `rp()`; bounded network calls; no desktop opens
-  without `--open` / `-Open`.
+  call is UNKNOWN; paths via `kit_path` / `rp()`; `encoding='utf-8'`, `shutil.which` for shims, bounded calls; no desktop
+  opens without `--open`. State writes atomic (temp + rename) or append-only; a lease, gate slot or board row keeps pid +
+  its start time (a reused pid holds nothing).
 - **Skill** [SKILL-DESC, SKILL-BLOCK, FILES-*]: `description: "Load when: ... Not when: ... -> <sibling>."`; blocks Load
   when, Not when, Hands off to, Files (each file with its step), steps, Rules, Learn.
 - **Agent** [AGENT-SPAWN, AGENT-SKILL, TOOLS-SCOPE]: description with "Spawned by", "Precondition", "Not for"; `tools`: the
@@ -87,7 +88,7 @@ vendor adapter sits in its skill's `adapters/`, runs only when config selects it
   boarded branches onto `kit/train` (`-After` deps, `-Alone`), reruns red areas, retries a failed one once (FLAKY), bisects, bounces
   the culprit, pushes ff; LANDED / BOUNCED msgs. A leased worktree slot is kept while its session's row beat within `board.rowHours`.
 - Owner layout rules (2026-11-13..24): each number once, in the order the owner acts on; flags one table, ACT first; short
-  items in the one grid (`.cg`); 4.5:1 contrast in both themes; no parity panel; no request leaves the machine.
+  items in the one grid (`.cg`); 4.5:1 contrast in both themes; no parity panel; no request leaves the machine; every value HTML-escaped.
 
 ## kitty steps 1-3 (`$A` = `python -X utf8 <wt>/skills/bossy/kitbag.py audit`)
 1. **Setup:** `setup -Check` first (SETUP.md; a new check: an id in lib/setup_check.py and SETUP.md). `$A setup` (clone,
@@ -116,10 +117,6 @@ vendor adapter sits in its skill's `adapters/`, runs only when config selects it
 | test-only | Router -> `testy.js` (prepare, load-run, test, audit, verify, close) -> `checky` lead / test / verify -> `pokey.py seat/deployed/api/finalize` -> result rule -> `bossy.py supervise` (failedTesting, [Bug]) -> bugfix /buildy |
 | coordinator | `bossy.py supervise -AutoFix -Brief` -> board, track, decide, launch, recover, outbox, report, cleanup; adapter hooks |
 | kit | `settings.json` hooks (`crafty.py guard`, `bossy.py health/guard-sendmessage`, `bossy.py cleanup -IfDue`), `.githooks`, `kitbag.py lint/flow`, `kitty` -> `revy` -> push main |
-
-## Script pitfalls
-Python: `encoding='utf-8'`, `shutil.which` for shims, timeouts. JS workflows: no `Date.now()` / `new Date()`, LF only,
-every `agentType` a crew literal in the `agent()` call (lint AGENT-TYPE).
 
 ## Audit report
 Saved to `<runtime>/logs/kitty-audits/<run>.md` (kitty step 9).

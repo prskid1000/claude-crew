@@ -434,12 +434,12 @@ PLUMBING = ('LICENSE', '.gitignore', '.gitattributes', '.githooks/', '.github/',
 START_CAP = 12000   # what one role loads at start (always-loaded + its agent file + its skill + its lessons; lint START-BUDGET)
 
 CONF_DOC = 'skills/crafty/configuration.md'   # every config key's row (lint CONFIG-UNDOC, scaffold, audit scan)
-DOCS = ('README.md', 'docs/')   # people's docs: README and its reference pages (budget 'doc', no Files-index pointer)
+DOCS = ('README.md', 'docs/')   # people's docs: README ('docs/' reserved) (budget 'doc', no Files-index pointer)
 
 def size_tokens(kdir, f):   # git blob size (LF: a CRLF checkout must not count more)
     t = read(os.path.join(kdir, f))
     if f == CONF_DOC:   # the Configuration table is reference, read by lint and people, never loaded at start
-        t = re.sub(r'(?ms)^## Configuration\r?\n.*?(?=^## |\Z)', '', t)
+        t = re.sub(r'(?ms)^## Configuration\n.*?(?=^## |\Z)', '', t)
     return len(t.encode('utf-8')) // 4
 
 def counted_files(kdir):

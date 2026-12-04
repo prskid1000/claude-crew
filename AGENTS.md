@@ -89,7 +89,7 @@ The main session routes every request by `ROUTER.md` and follows its "Coordinato
 - Python with `-X utf8` (Windows: the real python.exe, never the .bat shim); paths for a Windows program: `D:/...`, never
   `/d/...`. JSON read by code: check the exit code, `kitbag.py shape <file|->` first, use `.get`.
 - Runtime output: `<kit>/.runtime/` (disposable); durable state: `<kit>/.state/` (both git-ignored). Your own files go only where
-  `crafty.py dir -Agent <id> [-Item <task>] [-Name <file>]` (or `-Kind evidence -Item <task>`) says, never `/tmp`, `%TEMP%`, a
+  `crafty.py dir -Agent <id> [-Item <task>] [-Name <file>]` (or `-Kind evidence -Item <task>`) says (lowercase-kebab, ISO dates; evidence `<agent>-<what>.<ext>`), never `/tmp`, `%TEMP%` itself, a
   main checkout, a drive root or outside the workspace (guard `write-place`; owner-asked places: `guard.writeRoots`).
 - Lessons: read your own at step 0 (`bossy.py learn -Read -Skill <skill>`), record surprises with `bossy.py learn`; no harness
   auto-memory.
