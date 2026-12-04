@@ -86,7 +86,7 @@ at launch (`AREA TASK` lines); one item, one area or a bug under a bug: the task
 migrationRange -> `migrations`, startAfter -> `dependsOn` / `note`; + kind, branch(es); debate: { item, question, options: [A, B], owner }), `mode`
 (feature | bugfix | resume), `mandate`, `task`, `openQuestions`, `holdMerge`, `kitDir`, `label`, `debateModels`, `resume` +
 `config` (`bossy.py recover`), `complex`, `phases`, `learn` (+ `'auto'`), `batch`, `runtimeDir`, `run`, `argsFile`, `steps`
-(class b: + `stepsDecision`; c: refused).
+(class b: + `stepsDecision`; c: refused), `localWaiver`.
 Returns: outcome, `{ resumedDone }` / `{ refused, batch | taskGaps, next }` / `{ spikeOpen, next }`.
 
 ## Spec

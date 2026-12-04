@@ -1,7 +1,7 @@
 """decide (port of bossy.py Invoke-Decide): decision pauses; only the asking item waits. Actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision · 2 usage.
-Sections: L18 helpers · L86 ask · L132 list · L155 answer · L214 wait · L233 record · L258 check · L352 verb"""
+Sections: L18 helpers · L86 ask · L132 list · L155 answer · L214 wait · L233 record · L275 check · L370 verb"""
 import os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -231,7 +231,24 @@ def _wait(d, a):
 
 
 # ---- record: the coordinator records a person's word (gate, item, verbatim answer, source)
+def _rule_fill(a):
+    """-Rule <id>: the approved standing rule named in steps.buildy.localWaiverRule is the word of a proof gate (never scope, merge, deploy or data): fills the args; '' or the refusal."""
+    rid, g = a['rule'], a['gate'] or 'proof'
+    me = util.need(f'{OUT}:person_id')()
+    r = next((x for x in util.need(f'{OUT}:read_standing_rules')() if x.get('id') == rid and x.get('status') == 'approved' and (not x.get('person') or str(x['person']) == me)), None)
+    q = a['question'] or f'Waive the local test proof of this area (standing rule {rid})?'
+    if not r or g != 'proof' or not a['item'] or rid != str(config.setting('steps.buildy.localWaiverRule', '') or '') or util.need(f'{OUT}:rule_sensitive')(g, q):
+        return f'refused: -Rule {rid} needs -Item, gate proof, an approved rule of yours (decide rules) that steps.buildy.localWaiverRule names, and a question with no deploy / prod / data / customer word'
+    a.update(gate=g, question=q, answer=str(r.get('text') or r.get('answer') or r.get('question')), source='rule', by=f'standing rule {rid}')
+    return ''
+
+
 def _record(d, a, crew):
+    if a['rule']:
+        why = _rule_fill(a)
+        if why:
+            print(why)
+            return 2
     g, item, q, ans, src, by = a['gate'], a['item'], a['question'], a['answer'], a['source'], a['by']
     if not (g in GATES and item and q and ans and src):
         print(f"usage: decide record -Gate {'|'.join(GATES)} -Item <env|task|MR> -Question <q> -Answer <pick, verbatim> -Source askuser|chat [-By <person>] [-Mrs | -Commit] [-Task] [-Supersedes <ids>] [-NoPublish]")
@@ -296,7 +313,8 @@ def _check(d, a, crew):
 
     for dd in [r for r in answered if ok(r)]:
         sens = _opt(f'{OUT}:rule_sensitive')
-        rule_word = dd.get('source') == 'rule' and gates and not [g for g in gates if g not in ('proof', 'scope')] and \
+        # a rule's word: a proof record (the -Gate list is "any of"), or a scope record asked with proof / scope gates only
+        rule_word = dd.get('source') == 'rule' and gates and (dd.get('gate') == 'proof' or (dd.get('gate') == 'scope' and not [g for g in gates if g not in ('proof', 'scope')])) and \
             not (sens(str(dd.get('gate') or ''), f"{dd.get('question') or ''} {dd.get('ask') or ''}") if sens else True)
         if re.search(crew, str(dd.get('by') or '')) or (dd.get('source') == 'rule' and not rule_word):
             why.append(f"{dd['id']} answered by {dd.get('by')}, no person")

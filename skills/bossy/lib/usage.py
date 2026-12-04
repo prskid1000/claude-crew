@@ -7,7 +7,7 @@ Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usag
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
 Sections: L21 helpers · L136 usage · L419 runs · L562 pass · L975 page · L1268 context · L1903 context flags · L2138 waste ·
-  L2291 split · L2450 budget · L2646 handoffs · L2752 limits · L2802 workflow config · L2915 dead runs · L2928 reset
+  L2291 split · L2450 budget · L2646 handoffs · L2752 limits · L2802 workflow config · L2917 dead runs · L2930 reset
 """
 import contextlib, datetime, glob, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -2905,6 +2905,8 @@ def workflow_config(run_args, leaf=''):
         wc['runOn'] = ro
     if leaf:
         wc['steps'] = workflow_steps(run_args, leaf)
+        if leaf == 'buildy.js' and config.setting('steps.buildy.localWaiverRule', ''):
+            wc['localWaiverRule'] = str(config.setting('steps.buildy.localWaiverRule'))   # a standing rule id (a free string: no steps.registry mode)
     mo = _ext('crafty.lib.process_gates:mr_only')
     hm = True if (mo and mo()) else config.setting('holdMerge', None)
     if hm:

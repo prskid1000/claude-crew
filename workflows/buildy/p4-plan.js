@@ -72,15 +72,35 @@ const unitRan = (u) => /crafty\.py\W+check\b/.test(String((u || {}).command)) &&
 const fallbackOk = (lt, r) => (lt.fallback !== 'unit' || unitRan(lt.unitRun)) && (((r && r.mrs) || []).length ? r.mrs.every((m) => [lt.fallback || 'ci', 'ci'].includes(repoNames(m).map((n) => CFG.local[n]).find(Boolean))) : !!Object.keys(CFG.local)[0])
 // BLOCKED, a FAIL beyond env gaps; with a: a code area's NONE, no decide id or fallback
 const noneGated = (lt, a, r) => !!a && !!lt && lt.status === 'NONE' && !['doc', 'spike', 'repro'].includes(a.kind) && !fallbackOk(lt, r)
-const holdsMerge = (lt, a, r) => !!lt && (lt.status === 'BLOCKED' || (lt.status === 'FAIL' && !lt.envGap) || (noneGated(lt, a, r) && !/^(?:dec-[a-z0-9]+(?:-[a-z0-9]+)*|d-\d{14}-[\w-]+)$/.test(lt.decisionId)))
+const RULE_WAIVED = {}
+// NONE's decide ids, in turn: the devy's own, the area's / run's args.localWaiver, the record made from steps.buildy.localWaiverRule
+const noneIds = (lt, a) => [lt.decisionId, a.localWaiver, A.localWaiver, RULE_WAIVED[a.id]].filter((x, i, l) => DEC_ID.test(x) && l.indexOf(x) === i)
+const holdsMerge = (lt, a, r) => !!lt && (lt.status === 'BLOCKED' || (lt.status === 'FAIL' && !lt.envGap) || (noneGated(lt, a, r) && !noneIds(lt, a).length))
+// no id passes: the configured standing rule is the owner's word, recorded once per area
+async function ruleWaiver(lt, a, r) {
+ const rule = String(CFG.localWaiverRule || '').replace(/[^\w-]/g, '')
+ if (!rule || !noneGated(lt, a, r) || a.id in RULE_WAIVED) return
+ RULE_WAIVED[a.id] = ''
+ const out = String(((await runStep(`python -X utf8 ${ORCH} decide record -Rule '${rule}' -Item '${String(a.id).replace(/['"`$\r\n]/g, '')}' -Run ${RUN} -NoPublish`, `rule-waiver:${a.id}`, 'Review', { ok: 'when it prints RECORDED' })) || {}).output || '').trim()
+ const id = (/^RECORDED (\S+)/.exec(out) || [])[1]
+ if (id) { RULE_WAIVED[a.id] = id; say(a, `localTest NONE without a decisionId: standing rule ${rule} recorded as ${id}`) } else say(a, `localTest NONE, standing rule ${rule} not recorded (${out.slice(0, 200)})`)
+}
 // NONE: a person's word on this area
 async function noneWordOk(a, r, id) {
  const its = [a.id, a.task, AREA_TASK[a.id], a.branch, ...ls(a.branches), ...String(a.items).split(','), ...r.mrs.flatMap((x) => repoNames(x).map((n) => `${n}!${(/(\d+)\/?$/.exec(nu(x.url)) || [])[1]}`))]
- const out = String(((await runStep(`python -X utf8 ${ORCH} decide check -Id ${id} -Gate 'merge,scope,other' -Item '${its.filter(Boolean).map((s) => String(s).trim()).join(',').replace(/['"`$\r\n]/g, '')}' -MaxHours 720`, `none-word:${a.id}`, 'Review', { ok: 'when it prints WORD' })) || {}).output || '').trim()
+ const out = String(((await runStep(`python -X utf8 ${ORCH} decide check -Id ${id} -Gate 'merge,scope,other,proof' -Item '${its.filter(Boolean).map((s) => String(s).trim()).join(',').replace(/['"`$\r\n]/g, '')}' -MaxHours 720`, `none-word:${a.id}`, 'Review', { ok: 'when it prints WORD' })) || {}).output || '').trim()
  if (!/^WORD /.test(out)) say(a, `localTest NONE, decisionId ${id} refused (${out.slice(0, 200)})`)
  return /^WORD /.test(out)
 }
-const mergeHeld = async (lt, a, r) => holdsMerge(lt, a, r) || (noneGated(lt, a, r) && !(await noneWordOk(a, r, lt.decisionId)))
+async function mergeHeld(lt, a, r) {
+ if (!noneGated(lt, a, r)) return holdsMerge(lt, a, r)
+ const tried = []
+ for (let pass = 0; pass < 2; pass++) {
+  for (const id of noneIds(lt, a)) if (!tried.includes(id)) { tried.push(id); if (await noneWordOk(a, r, id)) return false }
+  if (!pass) await ruleWaiver(lt, a, r)
+ }
+ return true
+}
 // a fix round's local loop; held: why the merge waits
 const fixLoop = async (a, b, r5, n) => { const rep = await releasing(a, 'Fix', () => localLoop(a, mergeReports(b, r5, n), 0, 'Fix')), l = ltOf(rep); return { rep, held: (await mergeHeld(l, a, rep)) && `local test ${l.status} after ${n.toLowerCase()}` } }
 const LEARN_NOW = LEARN === false ? '' : ` First record its notable events (failures, rounds, blockers, decisions) as signals: python -X utf8 ${ORCH} learn -Skill <skill> -Kind <kind> -Text "<what + fix>" -Ref ${RUN} -Source workflow.`
