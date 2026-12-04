@@ -48,6 +48,7 @@ object a line; the last is checked), text; v0 = no schemaVersion yet.
 | `disk-writes` | `bossy.py supervise` | `jsonl v0: at m k o + d` | 35 d |
 | `kit-tests-db` | `tests/py/mysqld.py` | `json v0: server port key holders` | keep |
 | `kit-tests-history` | `kitbag.py tests` | `jsonl v0: at tr k a x + s c n` | age |
+| `kit-tests-compare` | `test_compare.py` | `dir v0` | keep |
 | `outcomes-sweep` | `lib/outcomes.py` | `text v0` | 30 d |
 | `signals` | `bossy.py learn` | `jsonl v0: at skill kind text + run script verb ref source` | `logs.keepDays`, then `logs-summary` (retired: kept) |
 | `decisions-log` | `kitlog` | `jsonl v0: at` | `logs.keepDays`, then `logs-summary` |

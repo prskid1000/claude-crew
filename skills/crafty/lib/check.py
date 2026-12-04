@@ -60,7 +60,7 @@ def use_lock(name, holder, d='', wait_minutes=-1.0, pid=None):
                 params.add_obs('gate.waitMinutes', wait_minutes, ctx, 'timeout', 90)
             REFUSED['by'] = by
             return False
-        time.sleep(15)
+        time.sleep(min(15, params.num('gate.queuePollSec')))   # the gate's queue poll; never slower than 15 s
 
 
 # ---- repo: git facts of the checked folder

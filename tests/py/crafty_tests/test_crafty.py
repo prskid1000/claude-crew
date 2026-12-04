@@ -305,7 +305,8 @@ def test_check_exclusive_tests(mkit, tmp_path):
     save_git_repo(lr, 'i')
     local_cfg(mkit, {'repos': [{'name': 'lr', 'checkout': str(lr), 'exclusiveTests': [{'dir': 'api', 'match': 'BaseDb', 'lock': 'db'}]}]})
     from conftest import clean_env
-    env = clean_env(osp.join(osp.dirname(mkit), 'home'), {'LOCK_LOG': str(log_), 'KIT_PARAM_GATE_WAITMINUTES': '5'})
+    env = clean_env(osp.join(osp.dirname(mkit), 'home'), {'LOCK_LOG': str(log_), 'KIT_PARAM_GATE_WAITMINUTES': '5',
+                                                          'KIT_PARAM_GATE_QUEUEPOLLSEC': '0.2'})   # zero-ish waits: a 15 s lock poll before
     cp = lambda t: subprocess.Popen([sys.executable, '-X', 'utf8', osp.join(mkit, 'skills', 'crafty', 'crafty.py'), 'check', '-Dir', str(lr / 'api'),
                                      '-Step', 'test', '-Tests', t, '-Force'], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     try:

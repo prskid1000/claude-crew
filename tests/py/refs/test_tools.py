@@ -1,7 +1,7 @@
 """tools: crew tool allowlists, the kittools git filter, MCP lines, Character blocks (kitbag.py tools), adapter parity.
 Usage: python -X utf8 -m pytest tests/py/refs/test_tools.py. Exit codes: pytest's.
 The parity cases read the adapters' source text (today the old script adapters; area refs re-aims kitbag's adapter_lint to the .py ones)."""
-import hashlib, importlib.util, io, json, os, subprocess, sys
+import hashlib, importlib.util, io, json, os, re, subprocess, sys
 import os.path as osp
 from pathlib import Path
 
@@ -240,19 +240,36 @@ def test_tools_write_idempotent(kit):
     assert Path(ag).read_bytes().decode('utf-8') == before
 
 
-def test_precommit_stages_regenerated_tools(git_kit, run):
+def test_precommit_stages_regenerated_tools(git_kit, fake_exe, monkeypatch):
+    """pre-commit in-process on a git kit: `tools --write` and git run real; its whole-kit lint is faked (its call asserted; lint's own
+    run: scaffold test_bundle)."""
+    import importlib, _kit.paths, _kit.proc
+    monkeypatch.setattr(sys, 'path', [p for p in sys.path if osp.basename(p.rstrip('\\/')) != 'bossy'])   # mods put skills/bossy first: bossy.py
+    if not hasattr(sys.modules.get('bossy'), '__path__'):   # would shadow the bossy package
+        monkeypatch.delitem(sys.modules, 'bossy', raising=False)
+    kit_admin = importlib.import_module('bossy.lib.kit_admin')
     kc = git_kit()
     mfx = osp.join(kc, 'skills', 'crafty', 'kit.example.json')
     mj = json.loads(Path(mfx).read_text(encoding='utf-8'))
-    mj['_manifest']['agents']['devy']['tools'] += ', WebFetch'
-    mj['_manifest']['agents']['revy']['tools'] += ', WebFetch'
+    mj['_manifest']['agents']['devy']['tools'] += ', NotebookEdit'   # a tool devy lacks (WebFetch it had: the check passed unstaged)
+    mj['_manifest']['agents']['revy']['tools'] += ', NotebookEdit'
     Path(mfx).write_text(json.dumps(mj, indent=2), encoding='utf-8')
     git(kc, 'add', '--', mfx)
     with open(osp.join(kc, 'agents', 'revy.md'), 'a', encoding='utf-8') as fh:
         fh.write('person edit\n')
-    subprocess.run([sys.executable, '-X', 'utf8', osp.join(kc, 'skills', 'bossy', 'bossy.py'), 'precommit'], cwd=kc, capture_output=True)
+    linted = []
+
+    def python(args, stdin):
+        if 'lint' not in args:
+            return _kit.proc.run_exe.kit_real(sys.executable, args, timeout=300)
+        linted.append(args)
+        Path(args[args.index('--json') + 1]).write_text('[]', encoding='utf-8')   # no problems
+        return 0, '', ''
+    fake_exe(re.sub(r'(?i)\.exe$', '', osp.basename(_kit.proc.python_exe())), python)
+    monkeypatch.setattr(_kit.paths, 'KIT_DIR', kc)
+    assert kit_admin.precommit() == 0 and linted and '--no-flow' in linted[0]
     staged = git(kc, 'show', ':agents/devy.md').stdout
-    assert any(ln.startswith('tools:') and 'WebFetch' in ln for ln in staged.splitlines())
+    assert any(ln.startswith('tools:') and 'NotebookEdit' in ln for ln in staged.splitlines())
     assert 'agents/revy.md' not in git(kc, 'diff', '--cached', '--name-only').stdout.split()
     assert 'person edit' in Path(kc, 'agents', 'revy.md').read_text(encoding='utf-8')
 
@@ -293,8 +310,11 @@ def test_copy_source_drops_rendered_grants():
     assert clean_agent_text(src) == '---\r\ntools: Read, Bash\r\nmodel: opus\r\n---\r\n'
 
 
-def test_switch_hooks_and_tools_are_python():
-    """The switch: every settings.json hook and .githooks gate runs python; no crew tools line grants the old shell tool."""
+@pytest.mark.real   # the git hook entry as git calls it
+def test_switch_hooks_and_tools_are_python(tmp_path):
+    """The switch: every settings.json hook and .githooks gate runs python; no crew tools line grants the old shell tool. The pre-push run
+    gets the test env (an empty org layer: no org terms, so no whole-kit org-term lint: 77 s of the caller's own terms before)."""
+    from conftest import clean_env
     hooks = json.loads(Path(SRC, 'settings.json').read_text(encoding='utf-8'))['hooks']
     cmds = [h for ev in ('SessionStart', 'PreToolUse', 'PostToolUse') for blk in hooks.get(ev, []) for h in blk['hooks']]
     assert cmds and all(h['command'] == 'python' and h['args'][:2] == ['-X', 'utf8'] and h['args'][2].endswith('.py') for h in cmds)
@@ -302,7 +322,7 @@ def test_switch_hooks_and_tools_are_python():
         t = Path(SRC, '.githooks', g).read_text(encoding='utf-8')
         assert 'bossy.py' in t or 'kitbag.py' in t, g
     r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(SRC, 'skills', 'bossy', 'bossy.py'), 'prepush', 'origin', 'https://h/x'], input='',
-                       capture_output=True, text=True, encoding='utf-8', cwd=SRC)
+                       capture_output=True, text=True, encoding='utf-8', cwd=SRC, env=clean_env(str(tmp_path / 'home')))
     assert r.returncode == 0 and 'Traceback' not in r.stderr, r.stderr   # the pre-push hook passes git's <remote> <url>
     tools = [ln for f in Path(SRC, 'agents').glob('*.md') for ln in f.read_text(encoding='utf-8').splitlines() if ln.startswith('tools:')]
     assert tools and not [t for t in tools if ' PowerShell' in t]   # ref-ok: the check that the tool is gone

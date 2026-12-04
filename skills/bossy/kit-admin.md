@@ -43,6 +43,7 @@ adapter sits in its skill's `adapters/` and runs only when config selects it.
   `_manifest` allowlist; body: Character, Kind, Load first, non-negotiables (+ Budget), `STEP:` rule, report, self-improvement.
 - **Workflow** [WF-WHEN, WF-CLOCK, WF-CRLF]: `whenToUse` = its router row; every arg in the header; no clock calls; LF; plan +
   budget gate (config `budget`); ends with Learn + cleanup; check with `node --check` and `cost --steps`.
+- **Test** [TEST-REAL]: logic tests fake and in-process; `@pytest.mark.real` only for wiring proof (`tests/py/conftest.py` header).
 - **Rule**: always-loaded only for short hard rules; else `paths:` front matter (docs/reference/extending.md "Rule examples"). **Text** [PROSE]: a row
   in templates.md "Writing standards" per artefact type. **Config key** [CONFIG-UNDOC]: optional, a docs/reference/configuration.md row, a
   `kit.example.json` sample. **Hook**: `python -X utf8` exec form, SessionStart < 2 s, slow work async.
