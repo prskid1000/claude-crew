@@ -111,7 +111,7 @@ class Sweep:
         elif name == self.cur or tk.tier_of(name) != 'heavy':   # a step inside the running section: its cost was charged at its start
             go = left > 0
         else:
-            hold = sum(float(self.cost.get(x) or 0) for x in self.starved if x not in (name, self.cur) and x not in self.ran and tk.runs(x, self.tiers))
+            hold = sum(float(self.cost.get(x) or 0) for x in self.starved if x not in (name, self.cur, 'dashboard data') and x not in self.ran and tk.runs(x, self.tiers))
             go = left > 0 and left >= float(self.cost.get(name) or 0) + min(0.5 * left, hold)
         if not go and name not in self.skipped:
             self.skipped.append(name)
