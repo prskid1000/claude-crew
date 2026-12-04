@@ -3,6 +3,7 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 (adds the org layer's `org/LESSONS.md` and a personal LESSONS.local.md). Retired lines: `bossy.py learn -History` (git + `.state`). Managed by `bossy.py learn` (`-When -Do -Why`).
 
 ## bossy
+- a proof waiver rests on a standing rule -> decide record -Gate proof per task first; id in the brief (finish reads standing-rule answers as NO-WORD; 6x on 12-05)
 - a testy / buildy run is closed with launch -Done -> let its Learn phase finish first; -Done before it keeps only an auto friction signal, not the agents' lessons (3 runs in 2026-11-27 (testy-deploy3, buildy-site-theme, testy-overnight-silverline) (2×)
 - a deploy plan or script whose final JSON you need -> run it in the foreground with a timeout, not as a background task (background run lost the JSON 3x; monitor waited on unsettled output, ENOENT on the task file)
 - supervise flags a SHELL ORPHAN whose owner agent still shows on the board -> check the board row and its last beat before taskkill /T; kill only when the agent is gone (taskkill /T on checky-R2 pid 32160 cut a live agent)
