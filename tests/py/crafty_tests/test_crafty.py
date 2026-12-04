@@ -370,6 +370,7 @@ def test_guard_adapter_note(tmp_path):
 
 
 # ---- lib
+@pytest.mark.real   # the area's smoke: a real git kit and its linked worktree
 def test_lib_linked_worktree(git_kit, monkeypatch, tmp_path):
     import _kit.config, _kit.paths
     fetch = kitfn('_kit.host', 'git_fetch', 'core')

@@ -1,0 +1,134 @@
+{
+ "gh pulls?": {
+  "source": "gh api repos/<kit origin>/pulls?state=closed&per_page=1 (github.com, the kit's own repo)",
+  "recorded": "2026-12-04",
+  "value": [
+   {
+    "number": 1,
+    "title": "<title>",
+    "state": "closed",
+    "head": {
+     "ref": "kit/simplify-flow",
+     "sha": "370ca05a06ba6997adcc163f809abb0882637e14"
+    },
+    "base": {
+     "ref": "main",
+     "sha": "faf625c203ceb1992cc07d5df2c1db4ca63f199d"
+    },
+    "merged_at": "2026-10-15T16:39:26Z",
+    "merge_commit_sha": "2fabf07102a09a8ad45bc18f75ad8f23a3547097",
+    "html_url": "https://github.com/o/r/pull/1",
+    "draft": false,
+    "user": {
+     "login": "<login>"
+    },
+    "body": null,
+    "auto_merge": null,
+    "created_at": "2026-10-15T16:39:14Z",
+    "updated_at": "2026-10-16T02:41:01Z"
+   }
+  ]
+ },
+ "gh pulls/<n>": {
+  "source": "gh api repos/<kit origin>/pulls/1 (github.com, the kit's own repo)",
+  "recorded": "2026-12-04",
+  "value": {
+   "number": 1,
+   "title": "<title>",
+   "state": "closed",
+   "head": {
+    "ref": "kit/simplify-flow",
+    "sha": "370ca05a06ba6997adcc163f809abb0882637e14"
+   },
+   "base": {
+    "ref": "main",
+    "sha": "faf625c203ceb1992cc07d5df2c1db4ca63f199d"
+   },
+   "merged_at": "2026-10-15T16:39:26Z",
+   "merge_commit_sha": "2fabf07102a09a8ad45bc18f75ad8f23a3547097",
+   "html_url": "https://github.com/o/r/pull/1",
+   "draft": false,
+   "mergeable": null,
+   "mergeable_state": "unknown",
+   "user": {
+    "login": "<login>"
+   },
+   "body": null,
+   "auto_merge": null,
+   "created_at": "2026-10-15T16:39:14Z",
+   "updated_at": "2026-10-16T02:41:01Z"
+  }
+ },
+ "gh pulls/<n>/files": {
+  "source": "gh api repos/<kit origin>/pulls/1/files (github.com, the kit's own repo)",
+  "recorded": "2026-12-04",
+  "value": [
+   {
+    "filename": "dir/file.md"
+   },
+   {
+    "filename": "dir/file.md"
+   }
+  ]
+ },
+ "gh compare/<a>...<b>": {
+  "source": "gh api repos/<kit origin>/compare/faf625c203ceb1992cc07d5df2c1db4ca63f199d...370ca05a06ba6997adcc163f809abb0882637e14 (github.com, the kit's own repo)",
+  "recorded": "2026-12-04",
+  "value": {
+   "merge_base_commit": {
+    "sha": "faf625c203ceb1992cc07d5df2c1db4ca63f199d"
+   },
+   "files": [
+    {
+     "filename": "dir/file.md"
+    },
+    {
+     "filename": "dir/file.md"
+    }
+   ]
+  }
+ },
+ "gh commits/<ref>": {
+  "source": "gh api repos/<kit origin>/commits/main (github.com, the kit's own repo)",
+  "recorded": "2026-12-04",
+  "value": {
+   "sha": "299583b93fe6a605f61044f23e8687b6cb2b0935",
+   "commit": {
+    "committer": {
+     "date": "2026-12-04T14:01:15Z"
+    }
+   }
+  }
+ },
+ "gh actions/runs?": {
+  "source": "gh api repos/<kit origin>/actions/runs?branch=main&per_page=1 (github.com, the kit's own repo)",
+  "recorded": "2026-12-04",
+  "value": {
+   "workflow_runs": [
+    {
+     "id": 47359963861,
+     "head_sha": "299583b93fe6a605f61044f23e8687b6cb2b0935",
+     "status": "completed",
+     "conclusion": "success",
+     "created_at": "2026-12-04T15:00:18Z",
+     "updated_at": "2026-12-04T15:01:14Z"
+    }
+   ]
+  }
+ },
+ "gh actions/runs/<id>/jobs": {
+  "source": "gh api repos/<kit origin>/actions/runs/47359963861/jobs (github.com, the kit's own repo)",
+  "recorded": "2026-12-04",
+  "value": {
+   "jobs": [
+    {
+     "id": 145134547950,
+     "name": "lint",
+     "status": "completed",
+     "conclusion": "success",
+     "completed_at": "2026-12-04T15:01:14Z"
+    }
+   ]
+  }
+ }
+}

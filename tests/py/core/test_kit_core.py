@@ -123,7 +123,7 @@ def test_adapters_caps(kit_env):
 
 
 def test_fake_tracker_fixture(fake_tracker):
-    fake_tracker.answers['view'] = lambda a: {'id': a['id'], 'status': 'open'}
+    fake_tracker.answers['view'] = lambda a: {'id': a['id'], 'name': 'One', 'status': 'open'}   # the task contract (tests/py/contracts.py)
     assert adapters.invoke('tracker', 'fake', 'view', {'id': 'T1'})['status'] == 'open' and fake_tracker.calls[0][0] == 'view'
 
 
