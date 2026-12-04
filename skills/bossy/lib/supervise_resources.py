@@ -936,6 +936,7 @@ def untracked_mr_flag(state, now, within=lambda: True):
                 state['hostUser'] = {'at': _stamp(now), 'v': hu}
         if hu and hu != um.get('user'):
             um = {'user': hu, 'repos': {}, 'ci': {}}
+        tr0 = jsonio.read_tracking()
         for rp in (due if hu else []):
             if not within():
                 break
@@ -948,7 +949,7 @@ def untracked_mr_flag(state, now, within=lambda: True):
                 ck = f"{rp}!{m['iid']}"
                 ci = bool(re.match(r'^ci(\(.+?\))?!?:', str(m.get('title') or '')))
                 au = (m.get('author') or {}).get('username') if isinstance(m.get('author'), dict) else None
-                if not ci and au == hu:
+                if not ci and au == hu and not host.mr_tracked(rp, m['iid'], tr0):   # a tracked MR never flags: no changes call (~1 s each)
                     if um['ci'].get(ck) is None:
                         if not within():
                             cut = True

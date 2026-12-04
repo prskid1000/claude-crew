@@ -7,8 +7,8 @@ guessed. ACTs go through the wake state (supervise_tick.update_acts).
 Outputs: plain: '=== supervise HH:mm ===', summary lines, status table, '--- FLAGS' '[LEVEL] what' '        -> action', 'NEXT <n> min
 (<why>)'; -Brief: the ACT / WATCH lines + stderr NEXT= / HEARTBEAT_PROMPT=; -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack refused · 2 usage · 3 -Collect stepped aside.
-Sections: L22 helpers · L85 context · L181 workflows · L313 board · L395 status · L469 tracker · L580 QA · L672 decisions ·
-  L727 retro · L782 anomalies · L806 sweep · L919 tick · L956 verb
+Sections: L22 helpers · L85 context · L204 workflows · L336 board · L418 status · L492 tracker · L603 QA · L695 decisions ·
+  L750 retro · L805 anomalies · L829 sweep · L945 tick · L982 verb
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -95,16 +95,39 @@ class Sweep:
         self.err_run, self.mem, self.keep_free, self.idle_min = '', {}, 0.0, param('supervise.stuckMinutes')
         self.dt = datetime.datetime.fromtimestamp(now)   # Get-Date (naive local) for _kit and the ported helpers
         self.board_active, self.shell_rows, self.env_status = [], [], None   # shell_rows: supervise_guard_shells ($script:KitShellRows)
+        sv = state.get('sweep') if isinstance(state.get('sweep'), dict) else {}
+        self.cost = dict(sv.get('cost') or {}) if sv.get('v') == 2 else {}   # seconds per section and call (EWMA 0.3)
+        self.starved = [x for x in sv.get('starved') or [] if isinstance(x, str) and x]   # skipped last round
+        self.went = set()   # names within() let run
 
     def within(self, name):
-        """Within: the name's tier is due in this process and the budget is not spent (else it goes first next round)."""
+        """Within: the name's tier is due and time is left: a starved name (skipped last round) runs up to 10 s past the
+        deadline; a heavy one also needs its learned cost plus the due starved names' cost (at most half the time left)."""
         if not tk.runs(name, self.tiers):
             return False
-        if time.time() > self.deadline:
-            if name not in self.skipped:
-                self.skipped.append(name)
-            return False
-        return True
+        left = self.deadline - time.time()
+        if name in self.starved:
+            go = left > -10
+        elif tk.tier_of(name) != 'heavy':
+            go = left > 0
+        else:
+            hold = sum(float(self.cost.get(x) or 0) for x in self.starved if x not in (name, self.cur) and x not in self.ran and tk.runs(x, self.tiers))
+            go = left > 0 and left >= float(self.cost.get(name) or 0) + min(0.5 * left, hold)
+        if not go and name not in self.skipped:
+            self.skipped.append(name)
+        elif go:
+            self.went.add(name)
+        return go
+
+    def learn(self):
+        """Complete-KitSweep: section costs (EWMA 0.3) and the starved list for the next round (a starved name not reached,
+        e.g. its tier not due, keeps its place)."""
+        for n, s in self.ran.items():
+            c = self.cost.get(n)
+            self.cost[n] = round(0.7 * float(c) + 0.3 * s if c is not None else s, 2)
+        late = [x for x in self.skipped if x not in self.ran]
+        kept = [x for x in self.starved if x not in late and x not in self.went and x not in self.ran]
+        return {'v': 2, 'cost': {k: v for k, v in self.cost.items() if '.ps1' not in k}, 'starved': late + kept}   # ref-ok: drops the old scripts' call costs
 
     def left(self):
         return max(5, int(self.deadline - time.time()))
@@ -142,8 +165,8 @@ class Sweep:
         return list(fn('crafty.lib.supervise_report:Invoke-KitBackground')(name, kit_script(skill), list(a)) or [])
 
     def __getitem__(self, key):
-        """The ps1 sweep hashtable keys crafty's sweep_call reads: deadline (naive local), cost (this sweep's call seconds), timedOut."""
-        return {'deadline': lambda: datetime.datetime.fromtimestamp(self.deadline), 'cost': lambda: self.cache.setdefault('callCost', {}),
+        """The ps1 sweep hashtable keys crafty's sweep_call reads: deadline (naive local), cost (learned call seconds), timedOut."""
+        return {'deadline': lambda: datetime.datetime.fromtimestamp(self.deadline), 'cost': lambda: self.cost,
                 'timedOut': lambda: self.timed_out}[key]()
 
     def bounded(self, skill, a):
@@ -865,6 +888,9 @@ def sweep(tiers, auto_fix=False, me='', write=True, budget=240, scope=''):
     for name, f in SECTIONS:
         _run(sw, name, f)
     late = [s for s in sw.skipped if s not in sw.ran]
+    state['sweep'] = sw.learn()
+    if write:   # the collector's gather is not a sweep
+        log.write_log('calls', 'sweep', {'secs': {k: v for k, v in sw.ran.items() if v >= 0.5}, 'skipped': late, 'timedOut': list(sw.timed_out)})
     if late or sw.timed_out:
         slow = ', '.join(f'{k} {v:.0f} s' for k, v in sorted(sw.ran.items(), key=lambda kv: -kv[1])[:3])
         sw.flag('WATCH', f"sweep hit its {sw.budget} s budget: skipped {', '.join(late + [f'{t} (timed out)' for t in sw.timed_out])}; slowest: {slow}",
