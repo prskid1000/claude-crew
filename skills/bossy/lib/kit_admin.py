@@ -5,7 +5,7 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
 Sections: L20 helpers · L53 health · L71 mirrors · L142 org layer · L302 browser policy · L392 impact gate · L504 prepush ·
-  L579 land · L721 land train · L1122 weekly tests · L1230 state lint · L1260 precommit · L1315 health verb"""
+  L579 land · L721 land train · L1121 weekly tests · L1229 state lint · L1259 precommit · L1314 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -887,14 +887,13 @@ def ensure_conductor():
     if os.environ.get('KIT_TESTS_SNAPSHOT') or s.get('stopped') or proc.pid_alive(r.get('pid'), r.get('start')):
         return ''
     lf = osp.join(main_path('logs'), 'land-train.log')
-    fl = (subprocess.CREATE_NO_WINDOW | subprocess.DETACHED_PROCESS) if os.name == 'nt' else 0
     os.makedirs(osp.dirname(lf), exist_ok=True)
     cmd = [proc.python_exe(), '-X', 'utf8', osp.join(main_root(), 'skills', 'bossy', 'bossy.py'), 'land', 'conduct']
     with open(lf, 'a', encoding='utf-8') as log_fh:
-        for f in ([fl | subprocess.CREATE_BREAKAWAY_FROM_JOB] if os.name == 'nt' else []) + [fl]:   # out of the caller's job: outlives its shell
+        for brk in ([subprocess.CREATE_BREAKAWAY_FROM_JOB] if os.name == 'nt' else []) + [0]:   # out of the caller's job: outlives its shell
             try:
-                subprocess.Popen(cmd, cwd=main_root(), creationflags=f, stdin=subprocess.DEVNULL, stdout=log_fh, stderr=subprocess.STDOUT,
-                                 start_new_session=os.name != 'nt')
+                proc.spawn_hidden(cmd, group=False, extra=brk, cwd=main_root(), stdin=subprocess.DEVNULL, stdout=log_fh,
+                                  stderr=subprocess.STDOUT, start_new_session=os.name != 'nt')
                 break
             except OSError:   # a job that forbids breakaway
                 continue
