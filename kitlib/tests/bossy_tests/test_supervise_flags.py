@@ -16,6 +16,13 @@ def test_days_and_cpu_take_aware_times(kit_env):
     assert isinstance(ss.update_cpu_stats(prior, at, dirs=[]), dict)
 
 
+def test_flag_hours_take_aware_now():
+    at = datetime.datetime.now().astimezone()
+    old = {'h': (ss.dt(at) - datetime.timedelta(hours=2)).strftime('%Y%m%d%H'), 'f': []}
+    out = ss.update_flag_hours([old], at, [{'level': 'WATCH', 'what': 'DEMO thing broke'}])
+    assert [b['h'] for b in out] == [old['h'], ss.dt(at).strftime('%Y%m%d%H')] and out[-1]['f'][0]['l'] == 'WATCH'
+
+
 def _question(kit, run):
     from _kit import paths
     d = osp.join(paths.kit_path('qa-runs'), run)
