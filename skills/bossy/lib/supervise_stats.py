@@ -1875,7 +1875,7 @@ def _ix(v, i):
 
 def day_heat(rows, dates, what, tot_label='7 d'):
     """Format-KitDayHeat: THE day heatmap: rows = series, columns = dates (the last = today), the row total right; row groups
-    ({hd, g, cn, ex}) fold; idle rows fold per group. A row: {n, sub, subh, title, v, t, tips, fmt, cls, zero, tx, dd, dt, sh, sb, sk, so, ft, fv, keep, gl, mk, id}."""
+    ({hd, g, cn, ex}) fold; idle rows fold per group. A row: {n, sub, subh, title, v, t, tips, fmt, cls, zero, tx, dd, dt, sh, sb, sk, so, ft, fv, keep, gl, mk, id, quiet}."""
     nd = len(dates or [])
     if not nd:
         return ''
@@ -1930,7 +1930,7 @@ def day_heat(rows, dates, what, tot_label='7 d'):
                     cells.append(f"<i class='sdc{' hi' if a0 >= 55 else ''}{nw}' style='--a:{a0}%;--sb:linear-gradient(90deg,{','.join(stops)})' title='{enc(tp)}'>{enc(txt)}</i>")
                     continue
             sh = int(num(_ix(r['sh'], i))) if r.get('sh') else (0 if v is None else heat_shade(num(v) / mx))
-            c = heat_cell(sh, tx, tp, i == nd - 1)
+            c = heat_cell(sh, tx, tp, i == nd - 1 and not (r.get('quiet') and v is None))   # quiet: an idle today is not outlined
             if r.get('dd') and ps(_ix(r['dd'], i)):
                 c = re.sub('^<i', f"<i data-d={_ix(r['dd'], i)}", c)
             if r.get('dt') and ps(_ix(r['dt'], i)):

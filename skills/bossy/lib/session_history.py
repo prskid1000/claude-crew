@@ -4,7 +4,7 @@ Heavy tier only (write_supervise_html); incremental: a per-transcript cache keye
 No message bodies kept: titles (the transcript's ai-title, else the first owner prompt) cut to 80 chars.
 Usage: from bossy.lib import session_history as sh; sh.history(now[, dirs, starts]) -> {at, days, sessions, totals}
 Exit codes: none (library).
-Sections: L14 parse · L179 rows"""
+Sections: L14 parse · L193 rows"""
 import datetime, glob, json, os, re
 import os.path as osp
 
@@ -12,7 +12,9 @@ from _kit import jsonio, paths
 from bossy.lib.util import fparam, parse_at
 
 # ---- parse: transcript lines -> one session record
-V = 1   # cache record version: a change re-reads every transcript
+V = 2   # cache record version: a change re-reads every transcript
+_EP = re.compile(r'"entrypoint":"([^"]+)"')
+_STEP = re.compile(r'STEP \(([\w-]+)[^)]*\):\s*((?:[^\\"]|\\[^rn])*)')   # a workflow step session's task: role + its first line
 _TS = re.compile(r'"timestamp":"([^"]+)"')
 _VER = re.compile(r'"version":"([^"]+)"')
 _TOOL = re.compile(r'"type":"tool_use","id":"[^"]*","name":"([^"]+)"')
@@ -43,7 +45,8 @@ def project_dirs(root=None):
 
 def _new():
     return {'v': V, 'off': 0, 'size': 0, 'mt': 0.0, 'ai': '', 'fp': '', 'ver': '', 'lt': 0.0, 'st': 0.0, 'long': 0.0, 'act': 0.0,
-            'turns': 0, 'comp': 0, 'agents': 0, 'tools': {}, 'tok': {}, 'lastId': '', 'lastU': [0] * 5, 'segs': [], 'd': {}, 'h': {}}
+            'turns': 0, 'comp': 0, 'agents': 0, 'tools': {}, 'tok': {}, 'lastId': '', 'lastU': [0] * 5, 'segs': [], 'd': {}, 'h': {},
+            'ep': '', 'step': '', 'calls': 0, 'ctx': 0, 'ctxPk': 0}
 
 
 def _day(t):
@@ -79,6 +82,8 @@ def _line(rec, ln, gap):
     if not at:
         return
     t, dk = at.timestamp(), _day(at.timestamp())
+    if not rec['ep'] and (em := _EP.search(ln)):
+        rec['ep'] = em.group(1)
     day = rec['d'].setdefault(dk, [0.0, 0, 0])   # [active s, tokens, turns]
     vm = _VER.search(ln)
     if not rec['segs'] or (vm and rec['ver'] and vm.group(1) != rec['ver']):   # a new CLI process (version change) = a resume
@@ -104,6 +109,9 @@ def _line(rec, ln, gap):
             day[2] += 1
             if not rec['fp']:
                 rec['fp'] = _prompt(ln)
+                sm = _STEP.search(ln) if rec['fp'].startswith('[Workflow harness') else None
+                if sm:
+                    rec['step'] = f"{sm.group(1)} · {sm.group(2).strip()[:80]}"
         return
     for name in _TOOL.findall(ln):
         rec['tools'][name] = rec['tools'].get(name, 0) + 1
@@ -121,6 +129,9 @@ def _line(rec, ln, gap):
     for i in range(5):
         tv[i] += dv[i]
     day[1] += sum(dv[:4])
+    rec['calls'] += not (mid and mid == rec['lastId'])   # context per call = what the model read: fresh in + cache read + cache write
+    rec['ctx'] += dv[0] + dv[2] + dv[3]
+    rec['ctxPk'] = max(rec['ctxPk'], uu[0] + uu[2] + uu[3])
     rec['lastId'], rec['lastU'] = mid, uu
 
 
@@ -161,15 +172,18 @@ def _split(segs, s):
 
 
 def _cost(tok):
+    """(USD of the priced models, tokens of models budget.prices lacks, those model names); a call with no model name: the session's main model."""
     from bossy.lib import usage
-    c, unpriced = 0.0, False
+    main = max(((m, sum(v[:4])) for m, v in tok.items() if m), key=lambda x: x[1], default=('', 0))[0]
+    c, unp, um = 0.0, 0, []
     for model, v in tok.items():
-        x = usage.usage_cost(v, model)
-        if x is None:
-            unpriced = unpriced or any(v)
-        else:
+        x = usage.usage_cost(v, model or main)
+        if x is None and sum(v[:4]):
+            unp += sum(v[:4])
+            um.append((model or main or '(no model)').replace('claude-', ''))
+        elif x is not None:
             c += x
-    return None if unpriced and not c else round(c, 2)
+    return round(c, 2), unp, um
 
 
 def _iso(t):
@@ -185,12 +199,20 @@ def summary(sid, rec, folder='', starts=()):
     tok = [sum(v[i] for v in rec['tok'].values()) for i in range(5)]
     turns = rec['turns']
     tools = sorted(rec['tools'].items(), key=lambda kv: -kv[1])
-    return {'id': sid, 'title': rec['ai'] or rec['fp'] or sid[:8], 'dir': folder, 'resumes': max(0, len(segs) - 1),
+    cost, unp, um = _cost(rec['tok'])
+    read = tok[0] + tok[2] + tok[3]
+    harness = rec['fp'].startswith('[Workflow harness')
+    kind = ('workflow' if harness or rec.get('step') else 'headless' if rec.get('ep', '').startswith('sdk') else
+            'empty' if not turns and not sum(tok[:4]) else 'coordinator' if rec['agents'] else 'interactive')
+    return {'id': sid, 'title': rec['ai'] or ('' if harness else rec['fp']) or rec.get('step') or sid[:8], 'dir': folder, 'resumes': max(0, len(segs) - 1),
+            'kind': kind, 'step': rec.get('step') or '', 'hidden': rec['act'] < 120 and not sum(tok[:4]), 'calls': rec.get('calls') or 0,
+            'ctx': round(rec.get('ctx', 0) / rec['calls']) if rec.get('calls') else None, 'ctxPk': rec.get('ctxPk') or 0,
+            'hit': round(100 * tok[2] / read, 1) if read else None, 'unpriced': unp, 'unpricedModels': um,
             'active': round(rec['act']), 'longest': round(rec['long']), 'turns': turns,
             'perTurn': round(rec['act'] / turns) if turns else None,
             'tok': {'out': tok[1], 'in': tok[0], 'cr': tok[2], 'cw': tok[3]}, 'perTurnTok': round(sum(tok[:4]) / turns) if turns else None,
             'compactions': rec['comp'], 'agents': rec['agents'], 'tools': sum(rec['tools'].values()), 'top': [list(x) for x in tools[:3]],
-            'first': _iso(segs[0][0]) if segs else '', 'last': _iso(rec['lt']) if rec['lt'] else '', 'cost': _cost(rec['tok']),
+            'first': _iso(segs[0][0]) if segs else '', 'last': _iso(rec['lt']) if rec['lt'] else '', 'cost': cost,
             'segs': [[_iso(a), _iso(b), round(b - a)] for a, b in segs],
             'days': {k: [round(v[0] / 60, 1), v[1], v[2]] for k, v in rec['d'].items()},
             'hours': {k: round(v / 60, 1) for k, v in rec['h'].items()}, 'partial': rec['off'] < rec['size']}
@@ -211,13 +233,14 @@ def history(now=None, dirs=None, starts=None, cache_file=None, days=14, budget=S
     for f in files:
         rec = scan_file(f, cache.get(f), left, gap)
         keep[f] = rec
-        if rec['lt'] >= cut and rec['act'] >= 60:   # under a minute active (one-shot headless calls): noise, not a session
+        if rec['lt'] >= cut:   # under 2 min with no tokens: kept, marked hidden (the page folds them behind its idle-rows toggle)
             sid = osp.splitext(osp.basename(f))[0]
             out.append(summary(sid, rec, osp.basename(osp.dirname(f)), (starts or {}).get(sid)))
     jsonio.write_atomic(cf, json.dumps(keep, separators=(',', ':')))
     out.sort(key=lambda s: s['last'], reverse=True)
     dk = [(now - datetime.timedelta(days=i)).strftime('%Y-%m-%d') for i in range(days - 1, -1, -1)]
-    tot = {k: sum(s[k] for s in out) for k in ('resumes', 'active', 'turns', 'compactions', 'agents', 'tools')}
-    tot.update({k: sum(s['tok'][k] for s in out) for k in ('out', 'in', 'cr', 'cw')})
-    tot['cost'] = round(sum(s['cost'] or 0 for s in out), 2)
+    shown = [s for s in out if not s['hidden']]
+    tot = {k: sum(s[k] for s in shown) for k in ('resumes', 'active', 'turns', 'compactions', 'agents', 'tools', 'unpriced')}
+    tot.update({k: sum(s['tok'][k] for s in shown) for k in ('out', 'in', 'cr', 'cw')})
+    tot['cost'] = round(sum(s['cost'] or 0 for s in shown), 2)
     return {'at': now.isoformat(timespec='seconds'), 'days': dk, 'sessions': out, 'totals': tot}
