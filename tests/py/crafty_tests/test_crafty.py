@@ -253,7 +253,8 @@ def test_wt_usage_pipes_checkpoint(mkit, outer, tmp_path):
     pu = crafty(mkit, 'pipes', cwd=tmp_path)
     crafty(mkit, 'checkpoint', '-Agent', 'c9', '-Step', 'build')
     cr = get_json(osp.join(mkit, '.runtime', 'work', 'agents', 'c9', 'resume-adhoc-c9.json'))
-    calls = [json.loads(x) for x in open(osp.join(mkit, '.runtime', 'logs', 'calls.jsonl'), encoding='utf-8') if '"pipes"' in x]
+    from pathlib import Path   # calls is a dated audit stream: <state>/audit/<day>/calls.jsonl
+    calls = [json.loads(x) for f in sorted(Path(mkit, '.state', 'audit').glob('*/calls.jsonl')) for x in open(f, encoding='utf-8') if '"pipes"' in x]
     assert '-MessageFile <file>' in wm and 'no repo nosuch' in wn[0] and 'no repo' not in wn[1]
     assert pu.returncode == 2 and 'Usage: pipes -Mrs' in pu.out and 'Usage: pipes' in str(calls[-1].get('error')) and cr['run'] == 'adhoc-c9'
 
@@ -283,8 +284,12 @@ def test_gate_runs(mkit, tmp_path):
     sd = tmp_path / 'stack-only'
     sd.mkdir()
     (sd / '.claude-stack.json').write_text('{ "stack": "custom", "commands": { "compile": "echo ok" } }')
-    out = crafty(mkit, 'gate', '-Dir', sd, '-Cmd', 'echo gradlew build').out
-    assert re.search('(?m)^gradlew build', out) and 'jvmargs' not in out
+    local_cfg(mkit, {'gate': {'startHeapGB': {'gradle': 1}}})   # the heap cap is built in (lib/build_heap.py): a small one never queues
+    try:
+        out = crafty(mkit, 'gate', '-Dir', sd, '-Cmd', 'echo gradlew build').out
+    finally:
+        local_cfg(mkit, None)
+    assert re.search(r'(?m)^gradlew "-Dorg\.gradle\.jvmargs=-Xmx\d+g .*" build', out), out
 
 
 def test_check_exclusive_tests(mkit, tmp_path):
@@ -360,7 +365,7 @@ def test_guard_adapter_note(tmp_path):
     with open(na, 'w', encoding='utf-8') as fh:   # the Python adapter shape (_kit.adapters.register)
         fh.write("from _kit import adapters\nadapters.register('guard', 'note', {'check': lambda a: {'note': 'lease noted'} if 'notecmd' in a.get('cmd', '') else None})\n")
     gn = entry(k, 'crafty', 'guard', '-Json', '{"tool_name":"Bash","tool_input":{"command":"notecmd x"}}').out
-    assert '"additionalContext":"lease noted"' in gn.replace(' ', '') and 'permissionDecision' not in gn
+    assert '"additionalContext":"lease noted"' in re.sub(r'([:,])\s+', r'\1', gn) and 'permissionDecision' not in gn
 
 
 # ---- lib
@@ -371,6 +376,7 @@ def test_lib_linked_worktree(git_kit, monkeypatch, tmp_path):
     set_json(osp.join(main, 'skills', 'crafty', 'kit.local.json'), {'tracker': {'type': 'jira'}, 'zz': [{'p': 'q'}]})
     lw = tmp_path / 'main kit wt' / '.claude'
     git(main, 'worktree', 'add', '-q', '-b', 'lw', str(lw))
+    git(main, 'remote', 'remove', 'origin')   # git_kit adds a reachable bare origin; this check needs none
     monkeypatch.setattr(_kit.paths, 'KIT_DIR', str(lw))
     _kit.config.reload()
     try:

@@ -83,8 +83,17 @@ def kit_env(tmp_path, monkeypatch):
     import _kit.config, _kit.paths
     k = tmp_path / '.claude'
     (k / 'skills' / 'crafty').mkdir(parents=True)
-    shutil.copyfile(osp.join(SRC, 'skills', 'crafty', 'kit.example.json'), k / 'skills' / 'crafty' / 'kit.example.json')
+    for f in ('kit.example.json', 'vocab.json'):   # vocab: tracker status roles
+        shutil.copyfile(osp.join(SRC, 'skills', 'crafty', f), k / 'skills' / 'crafty' / f)
     monkeypatch.setattr(_kit.paths, 'KIT_DIR', str(k))
+    tr, hst = sys.modules.get('_kit.tracker'), sys.modules.get('_kit.host')   # type, statuses, host and memos are per process: a test starts clean
+    if hst:
+        monkeypatch.setattr(hst, '_ST', {'ctx': None, 'warned': False, 'names': None})
+        monkeypatch.setattr(hst, 'MEMO', {})
+    if tr:
+        monkeypatch.setattr(tr, '_ST', {'owner': None, 'me': None, 'statuses': None, 'init': False})
+        monkeypatch.setattr(tr, '_MEMO', {})
+        monkeypatch.setattr(tr, '_URLS', {})
     monkeypatch.setenv('KIT_ORG_DIR', str(tmp_path / 'org'))
     for v in ('CLAUDE_RUNTIME', 'KIT_AGENT', 'KIT_RUN', 'KIT_SESSION', 'KIT_TRACKER_TYPE', 'KIT_REPORT_TYPE'):
         monkeypatch.delenv(v, raising=False)
@@ -242,9 +251,13 @@ def fake_exe(monkeypatch):
             return r
         code, out, err = r if isinstance(r, tuple) else (0, '' if r is None else str(r), '')
         return proc.ExeResult(code, out, err)
+    fake_run.kit_fake = True   # a module imported mid-test keeps that test's fake: the next test replaces it too
+    real = getattr(real, 'kit_real', real)
+    fake_run.kit_real = real
     monkeypatch.setattr(proc, 'run_exe', fake_run)
     for mod in list(sys.modules.values()):
-        if mod is not proc and getattr(mod, 'run_exe', None) is real:
+        ex = getattr(mod, 'run_exe', None)
+        if mod is not proc and (ex is real or getattr(ex, 'kit_fake', False)):
             monkeypatch.setattr(mod, 'run_exe', fake_run)
 
     def add(name, answer):

@@ -99,7 +99,7 @@ def _view(a, v):
 
     def sub(x):
         s = tracker.tr_json(gh_cli(['issue', 'view', x, '-R', r, '--json', 'number,title,state,labels'])) or {}
-        return tracker.tr_tags(tracker.tr_sub(str(x), s.get('title'), tracker.tr_label_status(_names(s.get('labels')), s.get('state') == 'CLOSED'), tracker.url(x)), _names(s.get('labels')))
+        return tracker.tr_tags(tracker.tr_sub(str(x), s.get('title'), tracker.tr_label_status(_names(s.get('labels')), s.get('state') == 'CLOSED'), tracker.url(f'{r}#{x}')), _names(s.get('labels')))
     return tracker.tr_tags(tracker.tr_issue(j['number'], j.get('title'), tracker.tr_label_status(_names(j.get('labels')), j.get('state') == 'CLOSED'), j.get('url'),
                                             [x.get('login') for x in j.get('assignees') or []], r, _s(j.get('body')), sub), _names(j.get('labels')))
 

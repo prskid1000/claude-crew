@@ -1,8 +1,8 @@
 """guard.py: the PreToolUse guard: a deny, a rewrite, a note or nothing per tool call (port of crafty.py Invoke-Guard
-L1117-1869). The rule modules (guard_scripts, guard_localenv, runtimes) import the pure helpers below.
+L1117-1869). The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L23 helpers · L165 shell parse · L217 ps parse · L423 guard state · L1817 entry"""
+Sections: L23 helpers · L185 shell parse · L237 ps parse · L443 guard state · L1838 entry"""
 import copy, json, os, re, sys, time
 import os.path as osp
 
@@ -30,6 +30,26 @@ def is_win():
 def kit_cmd(name):
     """$KitCmd.<name>: the kit script path with the OS separator."""
     return osp.join(config.conf().kit, *_KIT_CMD[name].split('/'))   # Join-Path: the OS separator throughout
+
+
+_ADAPTER_FILES = []
+
+
+def load_guard_adapters():
+    """skills/crafty/adapters/*.py that register a guard rule (adapters.register('guard', ...)), imported once per process."""
+    import glob, importlib.util
+    for f in sorted(glob.glob(osp.join(K, 'adapters', '*.py'))):
+        if f in _ADAPTER_FILES:
+            continue
+        _ADAPTER_FILES.append(f)
+        with open(f, encoding='utf-8', errors='replace') as fh:
+            if not re.search(r'''register\(\s*['"]guard['"]''', fh.read()):
+                continue
+        spec = importlib.util.spec_from_file_location('kit_guard_adapter_' + osp.splitext(osp.basename(f))[0], f)
+        try:
+            spec.loader.exec_module(importlib.util.module_from_spec(spec))
+        except Exception as e:   # a broken org rule never blocks every tool call
+            write_log('calls', 'error', {'error': f'guard adapter {osp.basename(f)}: {type(e).__name__}: {e}'})
 
 
 def net_rx(rx):
@@ -1697,6 +1717,7 @@ class _Guard:
                 __import__(mod)
             except ImportError:
                 pass
+        load_guard_adapters()
         rules = adapters.ADAPTERS.get('guard', {}) or {}
         ad_raw = self.rw_cmd if self.rw_cmd is not None else self.raw
         ad_cmd = strip_data(self.rw_cmd) if self.rw_cmd is not None else self.cmd
