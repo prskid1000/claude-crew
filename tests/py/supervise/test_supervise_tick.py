@@ -86,7 +86,8 @@ def test_reap_guard_land_queue(kit_env):
     keep = sr.held_dirs([{'status': 'working', 'worktrees': ['D:/wt/devy-2']}, {'status': 'left', 'worktrees': ['D:/wt/old']}], st)
     assert not sr.reap_ok({'name': 'kitty'}, land, cmd='cd /d/wt/kitty-7 && python -X utf8 tests/kit_tests.py', dirs=keep)
     assert not sr.reap_ok({'name': 'kitty'}, land, cmd='python D:/wt/devy-2/tests/kit_tests.py', dirs=keep)
-    for c in ("cd '/d/wt/kitty-7' && python tests/kit_tests.py", 'cd /d/wt/kitty-7;python x.py', 'x=$(cd /d/wt/kitty-7&&pwd)'):
+    for c in ("cd '/d/wt/kitty-7' && python tests/kit_tests.py", 'cd /d/wt/kitty-7;python x.py', 'x=$(cd /d/wt/kitty-7&&pwd)',
+              'a >/d/wt/kitty-7/log', 'pushd /D/WT/KITTY-7>nul'):
         assert not sr.reap_ok({'name': 'kitty'}, land, cmd=c, dirs=keep), c
     assert sr.reap_ok({'name': 'kitty'}, land, cmd='cd /d/wt/kitty-70 && python x.py', dirs=keep)
     assert sr.reap_ok({'name': 'kitty'}, land, cmd='cd /d/wt/old && python x.py', dirs=keep)
@@ -102,6 +103,7 @@ def test_land_kept_while_dir_tests_run(tmp_path):
         assert kit_admin.dir_tests_running(str(tmp_path), h) and h['graceLeft'] is None
     finally:
         p.kill()
+        p.wait(5)
 
 
 def test_tick_pid_alive_checks_start():

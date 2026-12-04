@@ -580,7 +580,7 @@ def dir_tests_running(d, h=None):
             if not re.match(r'(?i)^python', p.info['name'] or ''):
                 continue
             args = [a for a in p.cmdline()[1:] if a.endswith('kit_tests.py')]
-            if args and any(osp.normcase(osp.abspath(osp.join(p.cwd(), a))) == want for a in args):
+            if args and any(osp.normcase(osp.abspath(a if osp.isabs(a) else osp.join(p.cwd(), a))) == want for a in args):   # cwd() can be denied
                 on = True
                 break
         except (psutil.Error, OSError):

@@ -194,14 +194,14 @@ def land_agents(state=None):
 
 def _norm_dir(s):
     """A path or command text compared across shells: lower case, forward slashes, Git Bash /d/x -> d:/x."""
-    return re.sub(r'(^|[\s"\'=(;&|])/([a-z])/',r'\1\2:/', str(s or '').replace('\\', '/').lower())
+    return re.sub(r'(^|[\s"\'=(;&|<>`:{,])/([a-z])/', r'\1\2:/', str(s or '').replace('\\', '/').lower())
 
 
 def held_dirs(board, state=None):
     """Worktrees a shell must keep: land queue entries' dir and live board rows' worktrees (a subagent's shell often has no
     board row of its own: its name and session do not match the land entry)."""
     ds = [e.get('dir') for e in land_line(state)]
-    ds += [w for b in board if b.get('status') not in ('left', 'crashed') for w in (b.get('worktrees') or [])]
+    ds += [w for b in board if b.get('status') != 'left' and util.holder_alive(b) is not False for w in (b.get('worktrees') or [])]
     return {_norm_dir(d).rstrip('/') for d in ds if d and len(str(d)) > 3}
 
 
@@ -214,7 +214,7 @@ def reap_ok(owner, land=None, pid=None, made=None, cmd='', dirs=()):
     if str(owner.get('name') or '') in land or (owner.get('session') and str(owner['session']) in land):
         return False
     c = _norm_dir(cmd)
-    if any(re.search(re.escape(d) + r'(?=$|[/\s"\';&|)])', c) for d in dirs):
+    if any(re.search(re.escape(d) + r'(?=$|[/\s"\';&|)<>`},])', c) for d in dirs):
         return False
     if pid is not None and made is not None and not proc.pid_alive(pid, made):
         return False
