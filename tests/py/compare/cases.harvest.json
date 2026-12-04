@@ -33,7 +33,7 @@
     {"id": "h-crafty-checkpoint-1", "skill": "crafty", "args": ["checkpoint", "-Agent", "kitty-arch-2", "-Read"], "area": "crafty", "calls": 20, "rc": "0"},
     {"id": "h-envy-events-1", "skill": "envy", "args": ["events", "-Env", "rm-falcon"], "area": "envs", "calls": 18, "rc": "0"},
     {"id": "h-bossy-decide-list-3", "skill": "bossy", "args": ["decide", "list", "-Ask", "-Json"], "area": "bossy", "calls": 15, "rc": "0"},
-    {"id": "h-pokey-seat-capacity-1", "skill": "pokey", "args": ["seat", "capacity", "-Kind", "web"], "area": "pokey", "calls": 14, "rc": "0"},
+    {"id": "h-pokey-seat-capacity-1", "skill": "pokey", "args": ["seat", "capacity", "-Kind", "web", "-KeepFreeGB", "500"], "area": "pokey", "calls": 14, "rc": "0"},
     {"id": "h-envy-help-1", "skill": "envy", "args": ["help"], "area": "envs", "calls": 13, "rc": "0", "mask": ["(?:(?:crafty/)?(?:adapters|lib)/)?[\\w<>-]+\\.(?:py|ps1)\\b", "\\(kind\\s+migration\\);\\s*", "(?:docs/reference/adapters\\.md|skills/crafty/parity\\.json)"]},
     {"id": "h-bossy-track-show-2", "skill": "bossy", "args": ["track", "show"], "area": "bossy", "calls": 12, "rc": "0"},
     {"id": "h-bossy-board-list-4", "skill": "bossy", "args": ["board", "list"], "area": "bossy", "calls": 12, "rc": "0"},

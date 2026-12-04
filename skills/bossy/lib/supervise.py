@@ -507,7 +507,7 @@ def _owner_of(sw, repo, iid):
     """An active agent with the MR's source branch checked out."""
     from _kit import host
     c = config.conf()
-    proj = f'{c.GitHostGroup}/{repo}' if getattr(c, 'GitHostGroup', '') else repo
+    proj = f'{c.git_host_group}/{repo}' if c.git_host_group else repo   # was GitHostGroup: no conf has it
     try:
         src = (host.invoke('mr.get', {'repo': proj, 'n': iid}) or {}).get('source_branch')
     except Exception:
@@ -516,7 +516,7 @@ def _owner_of(sw, repo, iid):
         return None
     for e in (e for e in sw.entries if e.get('status') != 'left' and (sw.now - ts(e.get('beat'))) / 60 < 30):
         for w in e.get('worktrees') or []:
-            for wp in ([str(w)] if osp.isabs(str(w)) else [osp.join(r, str(w)) for r in (getattr(c, 'WorktreeRoots', None) or [])]):
+            for wp in ([str(w)] if osp.isabs(str(w)) else [osp.join(r, str(w)) for r in (c.worktree_roots or [])]):
                 if osp.isdir(wp) and proc.run_exe('git', ['-C', wp, 'branch', '--show-current'], timeout=10).out.strip() == src:
                     return e.get('agent')
     return None
