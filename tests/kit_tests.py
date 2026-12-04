@@ -1,7 +1,8 @@
 """kit_tests.py: the kit's offline tests on pytest (the port of tests/kit_tests.py): the areas `kitbag.py flow --impact-diff` picks for the
 change since origin/main (the pre-push gate requires the same pick), or named areas / markers; pytest -n auto --dist loadfile in one process.
 Usage: python -X utf8 <kit>/tests/kit_tests.py [--area a[,b]] [--marker core[,crafty]] [--set essential|extended|all] [--full] [--slow] [--detail] [--detached]
- (none): the picked areas with their why and WARN lines. An area = one tests/py/<marker>/test_<name>.py (area name: _ as -).
+ (none): the picked areas with their why and WARN lines, plus the `real` tests of each picked file's marker folder ("real smoke").
+ An area = one tests/py/<marker>/test_<name>.py (area name: _ as -).
  rule-full-near (owner 2026-12-01): --full, --set, --marker and an --area list over kitTests.maxAreas run only with KIT_TESTS_WIDE=1 (the idle runs of
  adapters/kit-admin, or a person); else exit 2. One run at a time: slots in <state>/kit-tests (run.lock.N), a wide run takes all; queued 60 min -> exit 3.
 Outputs: the picked areas and why, per area "== <area> (<s> s): N passed[, M failed][, K pending]" (a failed area: its first 40 failure lines, all with --detail; the rest in kit-tests-last.txt), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total.
@@ -93,6 +94,28 @@ def pick(kit=KIT):
     if r.returncode or not data:
         raise RuntimeError(f'kit_tests.py: kitbag.py flow --impact-diff failed (exit {r.returncode}): {(r.stdout + r.stderr).strip()[:200]}')
     return list(data.get('areas') or []), list(data.get('why') or []), data.get('changed'), data.get('base')
+
+
+def real_smokes(files, py_root=PYTESTS):
+    """The `real` tests (@pytest.mark.real, a module pytestmark) of each marker folder a picked file sits in, outside the picked files:
+    a change to an area's code runs its wiring smoke too (owner 2026-12-04) -> {area: [node id]}."""
+    import ast
+    out = {}
+    for m in sorted({f.split('/')[2] for f in files if f.count('/') >= 3}):
+        d = osp.join(py_root, m)
+        for f in sorted(os.listdir(d)) if osp.isdir(d) else []:
+            rel = f'tests/py/{m}/{f}'
+            if not (f.startswith('test_') and f.endswith('.py')) or rel in files:
+                continue
+            with open(osp.join(d, f), encoding='utf-8') as fh:
+                tree = ast.parse(fh.read())
+            whole = any(isinstance(n, ast.Assign) and any(getattr(t, 'id', '') == 'pytestmark' for t in n.targets) and 'real' in ast.dump(n.value)
+                        for n in tree.body)
+            ids = [rel] if whole else [f'{rel}::{n.name}' for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_')
+                                       and any('mark.real' in ast.unparse(dec) for dec in n.decorator_list)]
+            if ids:
+                out.setdefault(f[5:-3].replace('_', '-'), []).extend(ids)
+    return out
 
 
 def pytest_args(areas, files, markers, slow, detail, junit):
@@ -349,6 +372,9 @@ def run(argv=None, out=print):
         out('no area file to run')
         return 0
     files = sorted({f for a in areas for f in have[a]})
+    smokes = real_smokes(files) if kind == 'pick' else {}
+    for a, ids in smokes.items():
+        out(f'  real smoke {a}: {len(ids)} test(s) of a picked marker folder (never counted as an area pass)')
     started = time.time()
     tree, clean = work_tree()
     main = __import__('_kit.paths', fromlist=['x']).main_clone(KIT)
@@ -360,7 +386,7 @@ def run(argv=None, out=print):
     junit = osp.join(tempfile.mkdtemp(prefix='kit-tests-'), 'junit.xml')
     env = {**os.environ, 'KIT_TESTS_RUNNER': str(os.getpid())}
     try:
-        proc = subprocess.run(pytest_args(areas, files, markers, o.slow, o.detail, junit), cwd=KIT, capture_output=True, text=True, encoding='utf-8', env=env)
+        proc = subprocess.run(pytest_args(areas, files + [i for ids in smokes.values() for i in ids], markers, o.slow, o.detail, junit), cwd=KIT, capture_output=True, text=True, encoding='utf-8', env=env)
     finally:
         if slots:
             slots.release()
@@ -384,6 +410,12 @@ def run(argv=None, out=print):
         if bad or o.detail:
             for x in area_print(r['out'], a, None if o.detail else AREA_PRINT_LINES):
                 out(x)
+    for a in smokes:
+        r = res.get(a) or {'s': 0, 'pass': 0, 'fail': 1, 'out': ['no test result (collection error or crash)']}
+        fails += r['fail']
+        out(f'== {a} real smoke ({int(r["s"])} s): {r["pass"]} passed' + (f', {r["fail"]} failed' if r['fail'] else ''))
+        for x in area_print(r['out'], a, None if o.detail else AREA_PRINT_LINES) if r['fail'] else []:
+            out(x)
     if proc.returncode not in (0, 1) or (not res and proc.returncode):   # a collection error / usage error of pytest itself
         out((proc.stdout + proc.stderr).strip()[-1500:])
         if proc.returncode not in (0, 1):

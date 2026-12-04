@@ -4,7 +4,10 @@ import json
 import os.path as osp
 import subprocess
 
+import pytest
 
+
+@pytest.mark.real   # the area's smoke: bossy.py setup as a child process on a kit copy
 def test_plain_setup_not_a_clone(run, kit):
     r = run('bossy', 'setup')
     assert r.returncode == 0, r.stderr
