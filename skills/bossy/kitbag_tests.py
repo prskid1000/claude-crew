@@ -15,7 +15,7 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L24 store · L125 stability · L324 record · L415 audit · L579 policy · L892 lint TEST-REAL (owner 2026-12-04)
+Sections: L24 store · L125 stability · L324 record · L415 audit · L579 policy · L893 lint TEST-REAL (owner 2026-12-04)
 """
 import contextlib, datetime, hashlib, json, os, re, statistics, sys
 import os.path as osp
