@@ -21,6 +21,13 @@ slots; only owner holds (`envy.py up -Owner`, phone `manual`) keep minutes, with
   `kit_tests.py` and pushes main. `land take` -> HELD (exit 0) or QUEUED #n (exit 3: keep working, no rebase or tests);
   `land release` (or `board leave`) passes it to the next in line with a board msg `LAND HELD`; a dead holder: the grace rule
   above (supervise sweeps). Pre-push blocks a `kit/*` push to main while another branch is first in line.
+- **Land train** (`land board`, the default): a committed branch whose pick is green on HEAD boards; one detached `land
+  conduct` takes `kit-land` (pid holder, its first boarding's place), cherry-picks the boarded branches onto origin/main on
+  `kit/train` (`-After` deps, an `-Alone` entry rides by itself), runs only the red areas of the union (an area green on a tree
+  nothing touched is reused; chunks of `kitTests.maxAreas`), retries a failed area once (pass = FLAKY msg), bisects the rest,
+  bounces the culprit or a conflict, pushes ff, moves each lander's branch to its landed commit; LANDED / BOUNCED / TRAIN
+  STOPPED board msgs; `land status` shows it. Queued or boarded time is no `budget.stepHours` step time; the orphan sweep
+  skips boarded worktrees.
 
 ## End, activity and log
 - **End:** an agent ends with `bossy.py release -Agent <id>` (every lease of that id: lane + its emulator, env and its layers,

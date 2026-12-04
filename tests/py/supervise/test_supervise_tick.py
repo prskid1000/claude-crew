@@ -1,4 +1,4 @@
-"""Supervise tiers, ACT wake state, waiter, land-queue reap guard, tick.py pid reuse (area supervise).
+"""Supervise tiers, ACT wake state, waiter, land-queue reap guard, land train (order, bisect, area reuse, wait not step time), tick.py pid reuse (area supervise).
 Usage: python -X utf8 -m pytest tests/py -m supervise (through crafty.py gate). Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, subprocess, sys, threading, time
 import os.path as osp
@@ -131,6 +131,117 @@ def test_land_kept_while_dir_tests_run(tmp_path):
     finally:
         p.kill()
         p.wait(5)
+
+
+def test_train_order_alone_and_after():
+    from bossy.lib import kit_admin as ka
+    e = [{'branch': 'kit/a', 'at': '1', 'after': ['kit/c']}, {'branch': 'kit/b', 'at': '2'}, {'branch': 'kit/c', 'at': '3'}, {'branch': 'kit/d', 'at': '0', 'after': ['kit/gone']}]
+    assert [x['branch'] for x in ka.train_order(e)] == ['kit/d', 'kit/b', 'kit/c', 'kit/a']   # an unboarded dep is ignored
+    assert [x['branch'] for x in ka.next_train(e + [{'branch': 'kit/split', 'at': '9', 'alone': True}])] == ['kit/split']
+
+
+def test_train_bisect_blames_only_the_culprit():
+    from bossy.lib import kit_admin as ka
+    e = [{'b': n, 'areas': ar} for n, ar in (('a', {'x'}), ('b', {'y'}), ('c', {'x'}), ('d', {'x'}), ('e', {'x'}))]
+    runs = []
+
+    def retest(sub, areas, bad='d'):
+        runs.append([x['b'] for x in sub])
+        return set(areas) if any(x['b'] == bad for x in sub) else set()
+    assert ka.train_bisect(e, {'x'}, lambda x: x['areas'], retest)['b'] == 'd' and all('b' in r for r in runs)   # y-only branch always kept
+    assert ka.train_bisect(e, {'x'}, lambda x: x['areas'], lambda s, a: set(a)) is None   # fails without any suspect: main red, nobody bounced
+    assert ka.train_bisect(e, {'z'}, lambda x: x['areas'], retest) is None
+
+
+def test_red_areas_reuse_green_of_untouched_tree(tmp_path):
+    from bossy.lib import kit_admin as ka
+    recs = [{'tree': 'T0', 'areas': {'a': 'pass', 'b': 'pass', 'c': 'fail'}}]
+    diff = lambda t1, t2: (0, ['skills/x.py'])   # main or another boarded branch changed x.py, which area b covers
+    assert ka._red_areas(str(tmp_path), ['a', 'b', 'c'], {'skills/x.py': ['b']}, 'T1', recs=recs, diff=diff) == ['b', 'c']
+    assert ka._red_areas(str(tmp_path), ['a'], {}, 'T0', recs=recs, diff=diff) == []
+
+
+def test_land_wait_is_no_step_time(kit_env, monkeypatch):
+    from _kit import gate
+    from bossy.lib import kit_admin as ka, sessions, util
+    with open(gate.lock_file(), 'w', encoding='utf-8') as fh:
+        json.dump({'held': {'kit-land': {'lock': 'kit-land', 'agent': 'k1', 'session': 's1'}}, 'waiting': [{'lock': 'kit-land', 'agent': 'k2', 'session': 's2'}]}, fh)
+    from _kit import paths
+    now = paths.kit_stamp()
+    ka.train_state(lambda s: s.update(boarded=[{'agent': 'k3', 'session': 's3', 'branch': 'kit/k3'}],
+                                      trains=[{'id': 't', 'at': 't', 'branches': [{'agent': 'k4', 'session': 's4', 'result': 'LANDED', 'at': now}]}]))
+    assert ka.land_waiting('k2', 's2') is True and ka.land_waiting('k3', 's3') is True and not ka.land_waiting('k1', 's1')   # the solo holder works
+    assert ka.land_waiting('k4', 's4') == now   # landed: step time counts again from the train's word
+    monkeypatch.setattr(util, 'fparam', lambda k, *a, **kw: 2.0)
+    monkeypatch.setattr(util, 'checkpoint', lambda *a: {'updated': '2026-01-01T00:00:00Z'})
+    m = {'agent': 'k2', 'joined': '2026-01-01T00:00:00Z', 'run': 'r'}
+    assert sessions.step_age_handoff(m, 's2') is None and 'HANDOFF' in sessions.step_age_handoff(dict(m, agent='k1'), 's1')
+    assert sessions.step_age_handoff(dict(m, agent='k4'), 's4') is None
+
+
+def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatch):
+    from bossy.lib import kit_admin as ka
+    env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t')
+    g = lambda d, *a: subprocess.run(['git', '-C', str(d), *a], env=env, capture_output=True, text=True, check=True).stdout.strip()
+    o, w = tmp_path / 'o.git', tmp_path / 'w'
+    subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(o)], check=True)
+    subprocess.run(['git', 'clone', '-q', str(o), str(w)], check=True, capture_output=True)
+    g(w, 'checkout', '-q', '-b', 'main')
+    (w / 'f.txt').write_text('base\n')
+    g(w, 'add', '.'), g(w, 'commit', '-qm', 'base'), g(w, 'push', '-q', 'origin', 'main')
+    heads = {}
+    for b, txt in (('kit/a', 'a\n'), ('kit/b', 'b\n'), ('kit/c', None)):
+        g(w, 'checkout', '-q', '-b', b, 'origin/main')
+        (w / ('f.txt' if txt else 'c.txt')).write_text(txt or 'c\n')
+        g(w, 'add', '.'), g(w, 'commit', '-qm', b)
+        heads[b] = g(w, 'rev-parse', 'HEAD')
+    ents = [{'branch': b, 'head': h} for b, h in heads.items()]
+    out = ka.train_build(str(w), ents)
+    assert [e['branch'] for e, _ in out] == ['kit/b'] and 'conflict' in out[0][1]   # b conflicts with a: only b bounces
+    assert ents[2]['files'] == ['c.txt'] and g(w, 'rev-parse', 'HEAD') == ents[2]['tip'] and g(w, 'show', 'HEAD~1:f.txt') == 'a'
+    ka.train_state(lambda s: s.update(boarded=[dict(ents[0], agent='k', session='s', dir=str(w), at='2026-12-04T10:00:00Z')],
+                                      trains=[{'at': '2026-12-04T09:00:00Z', 'minutes': 3, 'branches': [{'branch': 'kit/z', 'result': 'BOUNCED', 'why': 'conflict'}]}]))
+    lines = ka.train_lines()
+    assert any(x.startswith('BOARDED #1 k kit/a') for x in lines) and any(x.startswith('BOUNCED kit/z conflict') for x in lines)
+    dirs, brs = ka.land_busy()
+    assert osp.normcase(str(w)) in dirs and {'kit/a', ka.TRAIN_BRANCH} <= brs
+    rf = osp.join(ka.main_path('work'), 'impact', 'kit-a.json')
+    os.makedirs(osp.dirname(rf), exist_ok=True)
+    with open(rf, 'w', encoding='utf-8') as fh:
+        json.dump({'receipts': [{'files': {'x.py': 'b1'}, 'fileAreas': {'x.py': ['sessions']}, 'areas': ['sessions']}]}, fh)
+    assert ka.receipt_cover('kit/a', {'x.py': 'b1', 'y.py': 'b2'})[1:] == (['sessions'], {'x.py': ['sessions']}, ['y.py'])
+    g(w, 'checkout', '-q', '-f', 'kit/c')
+    assert ka.lander_red(str(w), 'kit/c') == ([], ['c.txt'])   # no receipt: not ready
+    assert ka.land_board('k', 's', str(w), 'kit/c', [], False) == 1 and 'kit/c' not in {e['branch'] for e in ka.train_state()['boarded']}
+
+
+def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkeypatch):
+    from types import SimpleNamespace as NS
+    from bossy.lib import kit_admin as ka
+    cur, sent, push = [], [], {'code': 0}
+    ents = [{'branch': 'kit/a', 'head': 'ha', 'f': ['x.py'], 'agent': 'ka', 'dir': str(tmp_path / 'none')},
+            {'branch': 'kit/b', 'head': 'hb', 'f': ['y.py'], 'agent': 'kb', 'dir': str(tmp_path / 'none')}]
+
+    def build(wt, es):
+        cur[:] = [e['branch'] for e in es]
+        for e in es:
+            e.update(tip=e['head'] * 6, files=e['f'])
+        return []
+    monkeypatch.setattr(ka, '_train_wt', lambda: str(tmp_path))
+    monkeypatch.setattr(ka, '_git', lambda *a, **k: (0, []))
+    monkeypatch.setattr(ka, '_git1', lambda *a, **k: 'same')
+    monkeypatch.setattr(ka, 'train_build', build)
+    monkeypatch.setattr(ka, 'train_areas', lambda wt: (['X', 'Y'], {'x.py': ['X'], 'y.py': ['Y']}))
+    monkeypatch.setattr(ka, 'train_test', lambda wt, areas: {'X'} & set(areas) if 'kit/a' in cur else set())
+    monkeypatch.setattr(ka, '_notify', lambda e, t: sent.append(t.split(':')[0]))
+    monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **k: NS(code=push['code'], out='', err='rejected'))
+    ka.train_state(lambda s: s.update(boarded=[dict(e) for e in ents]))
+    assert ka.run_train([dict(e) for e in ents]) is True
+    assert sent == ['BOUNCED kit/a', 'LANDED kit/b hbhbhbhbhbhb'] and not ka.train_state()['boarded']   # a retried once, then blamed alone
+    assert [x['result'] for x in ka.train_state()['trains'][-1]['branches']] == ['BOUNCED', 'LANDED']
+    push['code'], sent[:] = 1, []
+    ka.train_state(lambda s: s.update(boarded=[dict(ents[1])]))
+    assert ka.run_train([dict(ents[1])]) is False and 'push refused' in ka.train_state()['stopped']['why'] and ka.train_state()['boarded']   # a gate refusal: stop, keep boarded
 
 
 def test_tick_pid_alive_checks_start():

@@ -6,12 +6,13 @@ only on disk is rescued by the script, no model needed.
   to its own origin branch (never the kit branch).
 - A pool slot lease with no live holder past the grace (orphan_slot): its work to origin wip/<branch>, a record, then wt release.
 - An origin kit/* branch with commits not on the kit branch, no worktree, no live row, idle idle.graceMinutes: ACT.
+- Skipped: worktrees and branches boarded on the land train, the train worktree while its conductor lives (kit_admin.land_busy).
 - Never committed: secret-named untracked files; a merge, cherry-pick or rebase in progress (record only).
 - A record stays ACT until its work is on origin: its local branch on an origin ref not its own or its rescue's, its remote copy
   (a rescue) on the kit branch or another origin branch, or both gone (a remote-only record asks origin: ls-remote).
 Usage: from bossy.lib import orphans; hooks supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents.
 Exit codes: none (library).
-Sections: L22 helpers · L89 work · L193 slot · L215 records · L248 flags · L272 status agents"""
+Sections: L23 helpers · L90 work · L198 slot · L220 records · L253 flags · L277 status agents"""
 import datetime, json, os, re
 import os.path as osp
 
@@ -102,6 +103,10 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
     base, main_p = orphan_base(kit), _full(kit)
     all_ = list(board) if board is not None else util.read_json_files(paths.kit_path('board'))
     rows = _live_rows(all_, now, grace)
+    try:   # boarded on the land train: the conductor owns them, the lander may have left
+        t_dirs, t_brs = util.need('bossy.lib.kit_admin:land_busy')()
+    except Exception:
+        t_dirs, t_brs = set(), set()
     wts, seen = [], set()
     for ln in _g(kit, 'worktree', 'list', '--porcelain')[1]:
         if ln.startswith('worktree '):
@@ -116,7 +121,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
             continue
         dirty = _g(p, 'status', '--porcelain', '-uall')[1]
         ahead = _count(p, 'HEAD', '--not', f'--exclude=origin/wip/{b}', '--remotes=origin')   # unpushed = on no origin branch but its checkpoint copy (pushed elsewhere = pushed)
-        if (not dirty and not ahead) or orphan_live(p, b, rows):
+        if (not dirty and not ahead) or orphan_live(p, b, rows) or b in t_brs or osp.normcase(osp.abspath(p)) in t_dirs:
             continue
         ts = []
         if ahead:
@@ -175,7 +180,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
     for ln in _g(kit, 'for-each-ref', '--format=%(refname:short) %(committerdate:iso-strict) %(authoremail)', 'refs/remotes/origin/kit/')[1]:
         rb, rt, ra = (ln.split(' ', 2) + ['', ''])[:3]
         b = re.sub(r'^origin/', '', rb)
-        if b in seen or (me and ra.strip('<>') != me) or orphan_live('', b, rows):
+        if b in seen or b in t_brs or (me and ra.strip('<>') != me) or orphan_live('', b, rows):
             continue
         mins = int(util.minutes_since(rt, now) or 0)
         n = _count(kit, f'origin/{base}..{rb}')

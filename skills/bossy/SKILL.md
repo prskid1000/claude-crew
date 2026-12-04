@@ -94,8 +94,8 @@ Only these dev paths need you (the workflow handles the rest: `workflows/buildy.
   live clone), keeps the kit generic (org values in `kit.local.json`), prefers a script check over a rule; its run id
   (HANDOFF: pass it on). A queued kit item (`- [ ]` in `work/agents/kitty/kit-*.md`) = a kitty spawned now or live.
 - K2. Its checks and `revy` (kind kit) on the diff: kitty step 8.
-- K3. It commits (pre-commit regenerates, lints), lands in turn (`land take`, then rebase, tests,
-  fast-forward push, `land release`; pre-push blocks org terms, local files, out-of-turn pushes), retires the fixed lesson
+- K3. It commits (pre-commit regenerates, lints), boards the land train (`land board`; LANDED / BOUNCED msgs; TRAIN STOPPED:
+  fix main, `land conduct`; pre-push blocks org terms, local files, out-of-turn pushes), retires the fixed lesson
   (`learn -Fixed`). You pull the live clone when idle, relay ASK lines.
 
 **Learn:** `bossy.py learn -Skill bossy -Kind <kind> -Text "<what + fix>"`.
