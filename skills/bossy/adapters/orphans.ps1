@@ -11,12 +11,13 @@ orphans.ps1: ORPHAN WORK in bossy.ps1 supervise and health (dot-sourced by bossy
 - An origin kit/* branch with commits not on the kit branch, no worktree, no live row, its last commit idle.graceMinutes old: ACT.
 - Never committed: secret-named untracked files; a merge, cherry-pick or rebase in progress (record only). Paused rows and rows
   whose process lives count as live. A kit/* branch of another author (shared origin) is not this person's.
-- Unpushed = on no origin ref (a branch pushed under another name is pushed). A record stays an ACT ORPHAN (and a SessionStart
-  health line, bossy E13) until its branch is on the kit branch, gone, or its tip on an origin ref not its own or its rescue's. Its
+- Unpushed = on no origin ref but its checkpoint copy wip/<branch> (pushed under another name is pushed). A record stays an ACT
+  ORPHAN (and a SessionStart health line, bossy E13) until its branch is on the kit branch, gone, or its tip on an origin ref not
+  its own or its rescue's. Its
   relaunch is a ready Agent call: the dead board row's type, run, checkpoint and handoff; no row (a kitty that never joined): kitty recover.
 Usage: dot-sourced by bossy.ps1; supervise runs Get-KitSuperviseFlagsOrphans, health Get-KitHealthLinesOrphans.
 Exit codes: none (functions only).
-Sections: L21 orphans
+Sections: L22 orphans
 #>
 # ---- orphans: find, rescue, record, flag
 function Get-KitOrphanBase([string]$Kit) {
@@ -40,7 +41,7 @@ function Get-KitOrphanWork([datetime]$Now = (Get-Date), [switch]$AutoFix, [strin
     $p = $w.path; $b = $w.branch; if ($b) { $seen[$b] = 1 }
     if ([IO.Path]::GetFullPath($p).TrimEnd('\', '/').ToLower() -eq $mainP -or -not (Test-Path -LiteralPath $p) -or -not $b -or $b -eq $base) { continue }
     $dirty = @(git -C $p status --porcelain -uall 2>$null | Where-Object { $_ })
-    $ahead = [int]"$(git -C $p rev-list --count HEAD --not --remotes=origin 2>$null)"   # on no origin ref (pushed under another name counts as pushed)
+    $ahead = [int]"$(git -C $p rev-list --count HEAD --not --exclude="origin/wip/$b" --remotes=origin 2>$null)"   # on no origin ref but its checkpoint copy (another name counts as pushed)
     if ((-not $dirty.Count -and -not $ahead) -or (Test-KitOrphanLive $p $b $rows)) { continue }
     $ts = @(@("$(if ($ahead) { git -C $p log -1 --format=%cI 2>$null })" | Where-Object { $_ } | ForEach-Object { [datetime]$_ }) + @($dirty | ForEach-Object { (Get-Item -LiteralPath (Join-Path $p (($_.Substring(3).Trim('"') -split ' -> ')[-1])) -ErrorAction SilentlyContinue).LastWriteTime } | Where-Object { $_ }))
     $min = if ($ts.Count) { [int]($Now - ($ts | Sort-Object -Descending)[0]).TotalMinutes } else { [int]$GraceMin }; if ($min -lt $GraceMin) { continue }
