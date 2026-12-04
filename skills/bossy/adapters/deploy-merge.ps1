@@ -89,6 +89,8 @@ if ($Mr) {   # host project + adapter from the origin URL (else repos[].name and
   $listed = try { @(Invoke-HostVerb 'mr.list' ($ha + @{ state = 'opened'; target_branch = $To; per_page = 50 }) -NoMemo) } catch { "deploy merge: open deploy MRs unreadable ($($_.Exception.Message)): nothing done, run it again"; exit 1 }
   $open = @($listed | Where-Object { $_ -and "$($_.source_branch)" -match "^$([regex]::Escape("$bp$envSlug"))(?:-(?:\d{8}-\d{6}|\d{4,}))?$" -and "$($_.target_branch)" -eq $To } | Sort-Object { [long]"$($_.iid)" } -Descending)[0]   # a dated branch (old) too
 }
+# formats/merge-commit.json; the legacy deploys[].commitTemplate (deploy.commitTemplate: {from} {to} {env}) wins when set; set here: a resumed worktree skips the commit (2026-12-04)
+$ct = [string]$(if ($dep.commitTemplate) { $dep.commitTemplate } else { Get-KitSetting 'deploy.commitTemplate' '' })
 if ($open) {
   $iid = "$($open.iid)"; $br = "$($open.source_branch)"; $made = $null
   git -C $Repo fetch -q origin $From $br 2>$null; git -C $Repo merge-base --is-ancestor $src "origin/$br" 2>$null
@@ -128,8 +130,6 @@ foreach ($f in $conf) {
   else { $left += $f }
 }
 if ($left.Count) { "UNRESOLVED (deploy branch has its own changes): "; $left | ForEach-Object { "  $_" }; "Resolve in $wt (a devy or a person: git add, crafty.ps1 wt commit -Dir $wt -NoStage; no push), then hand it back: the same deploy merge command again resumes this worktree, pushes $br and opens the deploy MR; never push to $To."; exit 2 }
-# formats/merge-commit.json; the legacy deploys[].commitTemplate (deploy.commitTemplate: {from} {to} {env}) wins when set
-$ct = [string]$(if ($dep.commitTemplate) { $dep.commitTemplate } else { Get-KitSetting 'deploy.commitTemplate' '' })
 $msg = if ($ct) { $ct.Replace('{from}', $From).Replace('{to}', $To).Replace('{env}', $envName) + $(if ($conf.Count) { "`n`nAdd/add conflicts (old squash merge): took the source's version over each older deploy copy." }) }   # <= 100 chars a line (prose commit)
 else { Format-KitDoc merge-commit @{ from = $From; to = $To; env = "$envName"; conflicts = [bool]$conf.Count } }
 & $KitCmd.dev wt commit -Dir $wt -NoStage -Message $msg $(if ($ProseOk) { '-ProseOk', $ProseOk })   # -ProseOk: a commitTemplate over the prose limits
@@ -147,7 +147,7 @@ $refs = @(Split-KitList $Mrs | ForEach-Object { ConvertTo-MrRef $_ })
 $trk = Read-KitTracking; $taskIds = @($trk.tasks.Keys | Where-Object { @(@($trk.tasks[$_].mrs) | Where-Object { $_ -in $refs }).Count } | Sort-Object)
 $mrw = [string]$(if ("$(Get-KitMember $script:KitVocab.mrWord $script:HostType)") { Get-KitMember $script:KitVocab.mrWord $script:HostType } else { 'MR' })   # vocab.json mrWord: PR off GitLab
 $body = "Deploy ${mrw}: $From into $To (bossy.ps1 deploy merge; $dmmText).`n`n- Env: $envName`n- ${mrw}s: $(if ($refs.Count) { $refs -join ', ' } else { 'none given' })`n- Tasks: $(if ($taskIds.Count) { $taskIds -join ', ' } else { 'none tracked' })`n- Deploy decision: $(if ($Decision) { $Decision } else { 'none given (deploy.trigger rule)' })`n- Commits from ${From}: $ahead$(if ($pin) { "`n- Pinned commit: $pin" })"
-$made = Invoke-HostVerb 'mr.create' ($ha + @{ source = $br; target = $To; title = ($ct.Replace('{from}', $From).Replace('{to}', $To).Replace('{env}', $envName) -replace '\bmerge (?=\S+ into)', '') + " ($envName)"; body = $body; method = $dmm })
+$made = Invoke-HostVerb 'mr.create' ($ha + @{ source = $br; target = $To; title = ($(if ($ct) { $ct.Replace('{from}', $From).Replace('{to}', $To).Replace('{env}', $envName) } else { @("$((Format-KitDoc merge-commit @{ from = $From; to = $To; env = "$envName"; conflicts = $false }) -join "`n")" -split "\r?\n" | Where-Object { $_ })[0] }) -replace '\bmerge (?=\S+ into)', '') + " ($envName)"; body = $body; method = $dmm })
 $iid = "$($made.iid)"; if (-not $iid) { "deploy MR create FAILED for $br -> $To (host $hostType, repo $hostRepo): open it by hand ($dmmText); worktree kept: $wt"; exit 1 }
 $url = if ($made.web_url) { $made.web_url } else { Invoke-HostVerb 'mr.url' ($ha + @{ n = $iid }) }
 "deploy MR: $url ($br -> $To)"
