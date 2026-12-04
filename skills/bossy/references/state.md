@@ -67,7 +67,7 @@ line; the last checked), text; v0 = no schemaVersion yet.
 | `programs` | `bossy.py program` | `dir v1: updated` | keep |
 | `browser-ports` | `lib/browser.py` | `json v0` | keep |
 | `owner-apps` | `bossy.py supervise` | `json v0` | keep |
-| `runtimes` | `crafty.py runtime` | `dir v0: leases` | keep |
+| `runtimes` | `crafty.py runtime`, `land` | `dir v0` | keep |
 | `locks` | `_kit.gate` (`repos[].exclusiveTests`) | `json v0: held waiting` | keep |
 | `board` | `bossy.py board` | `dir v1: agent session run beat status` | 14 d |
 | `live-sessions` | `bossy.py health` | `dir v1: session holderPid` | `board.rowHours` |

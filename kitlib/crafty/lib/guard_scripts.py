@@ -5,7 +5,7 @@ under timeout, /tmp in python / node code, sed -i on .py, cd to a missing folder
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L24 helpers · L483 edits · L516 commands · L774 reads · L826 base tools"""
+Sections: L24 helpers · L491 edits · L524 commands · L782 reads · L834 base tools"""
 import base64
 import json
 import os
@@ -471,7 +471,15 @@ def py_file_read(code, dir_, raw):
     except OSError:
         return None
     miss = json_keys(doc, want) if want else []
-    if not miss:
+    if not miss:   # a key found deeper only: indexed straight off the loaded document, the top level must hold it (faults 2026-12-04: KeyError 'checks')
+        v = re.search(r'\b(\w+)\s*=\s*json\.load\(\s*open\(', code)
+        head = rf'\b{re.escape(v.group(1))}' if v else r'json\.load\(\s*open\([^)]*\)\s*\)'
+        again = v and len(re.findall(rf'\b{re.escape(v.group(1))}\s*=(?!=)', code)) > 1   # a reassigned name is no longer the document
+        top = [] if again else [m.group(2) for m in re.finditer(head + r'\[\s*([\'"])([^\'"\r\n]{1,80})\1\s*\]', code) if not own(m.group(2))]
+        miss = [k for k in dict.fromkeys(top) if not isinstance(doc, dict) or k not in doc]
+        if miss:
+            tl = f'top level keys: {", ".join(map(str, list(doc)[:12]))}' if isinstance(doc, dict) else f'a top level {type(doc).__name__}, not an object'
+            return {'note': f'kit guard: {f}[{miss[0]!r}]: the top level has no such key ({tl}); kitbag.py shape {f} prints the tree (script-fault data-shape).'}
         return None
     shape = json_shape(doc)
     if _ulen(shape) > 400:
