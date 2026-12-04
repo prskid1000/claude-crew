@@ -554,7 +554,7 @@ def sec_tracker_checks(sw):
 
 
 def sec_untracked_mrs(sw):
-    if str(getattr(config.conf(), 'TrackerType', '') or '') == 'none':
+    if str(config.conf().tracker_type or '') == 'none':   # was a TrackerType attr no conf has
         return
     x = fn('bossy.lib.supervise_resources:Get-KitUntrackedMrFlag')(sw.state, sw.dt, lambda: sw.within('untracked MRs'))   # one flag or None
     if x:
