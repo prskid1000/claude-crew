@@ -28,7 +28,7 @@ import os, sys
 sys.path[0] = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))   # skills/: _kit + envy.lib, never this folder
 from _kit import cli
 
-VERBS = {v: 'envy.lib.verbs:verb_' + v.strip('_') for v in ('envs', 'status', 'doctor', 'deploy', 'wait', 'use', 'release', 'promote', 'task', 'logs', 'events',
+VERBS = {v: 'envy.lib.verbs:verb_' + v.strip('_') for v in ('envs', 'status', 'doctor', 'deploy', 'wait', 'use', 'release', 'promote', 'task', 'logs', 'events',   # ref-ok: verb_ is a prefix
                                                              'migrations', 'sql', 'dbtemp', 'mark', 'marks', 'seed', 'drop', 'up', 'unhold', 'restart', 'down',
                                                              'refresh', 'teardown', 'restore', 'tenant', 'cleanup', 'lanes', 'priority', '_exec')}
 VERBS['_daemon'] = 'envy.lib.daemon:invoke_daemon'
