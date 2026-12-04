@@ -231,7 +231,7 @@ run(args, agent, (m) => logs.push(m), () => {}, null).then(() => {
 '@
 $res = Invoke-Js tc-select $js2 $wf
 Expect-Each $res 'testy select: #' 'prepare', 'record', 'item-target' -Show 5
-# 2026-12-01: -Job JSON and a 29-item -Plan outgrew the 1,500-char cap, step agents wrap echoes in prose: job via a file, plan summed, RECORDED / RUN found anywhere
+# -Job JSON and a 29-item -Plan outgrew the 1,500-char cap; echoes come wrapped in prose: job via a file, plan summed, RECORDED / RUN found anywhere
 $jsEcho = @'
 const B = 'BUDGET {"cap":1,"estimate":1,"stopAt":0.8}', C = 'CONFIG ' + _CFG.replace(/^CONFIG /, ''), wrapRec = '  Done, here it is:\n```\n  RECORDED testy.js testy-local (fnv 1)\n  ' + B + '\n  ' + C + '\n  SUM ' + _sum(B + '\n' + C) + '\n```'
 const items = [1, 2, 3].map((n) => _item(`E${n}`, 'api')), runJ = { runDir: 'C:/rt/work/qa-runs/testy-local', target: 'local-a', items }
