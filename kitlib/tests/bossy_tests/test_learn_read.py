@@ -1,5 +1,5 @@
 """learn -Read (bossy.lib.learn show_lessons): a headings-only section prints nothing; over the cap, the most-hit lessons + one '(N more' line.
-Usage: python -X utf8 -m pytest kitlib/tests/bossy_tests/test_learn_read.py. Exit codes: pytest's."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area learn-read. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os.path as osp
 
 

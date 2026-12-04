@@ -1,12 +1,10 @@
 """Supervise flags: QA QUESTION only for a held run, NO MRS on a one-record tracking entry; page renderers smoke (area supervise).
-Usage: python -X utf8 -m pytest kitlib/tests -m supervise (through crafty.py gate). Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, os, sys
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-flags. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import datetime, os
 import os.path as osp
 
-SKILLS = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'kitlib')
-sys.path.insert(0, SKILLS)
-from bossy.lib import supervise_resources as sr  # noqa: E402
-from bossy.lib import supervise_stats as ss  # noqa: E402
+from bossy.lib import supervise_resources as sr
+from bossy.lib import supervise_stats as ss
 
 
 def test_days_and_cpu_take_aware_times(kit_env):

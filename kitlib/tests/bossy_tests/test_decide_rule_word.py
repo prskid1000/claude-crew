@@ -1,5 +1,5 @@
 """decide record -Rule (bossy/lib/decide.py): the standing rule named in steps.buildy.localWaiverRule is the owner's word of a proof gate,
-so /buildy can waive a devy's missing local proof. Usage: pytest kitlib/tests -m bossy. Exit codes: pytest's."""
+so /buildy can waive a devy's missing local proof. Usage: python -X utf8 kitlib/tests/kit_tests.py --area decide-rule-word. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os.path as osp
 import re
 
@@ -137,6 +137,7 @@ def test_buildy_refuses_a_bad_waiver_id():
     assert 'localWaiver (a decide id' in bad and 'agents.a.localWaiver (a decide id' in bad
 
 
+@pytest.mark.real
 def test_unconfigured_rule_is_refused(cli, kit):
     call = lambda *a: cli('bossy', 'decide', *a, env=ENV)
     rid = re.search(r'APPROVED (\S+):', _text(call('rules', '-Text', 'another rule: waive the local screen proof'))).group(1)

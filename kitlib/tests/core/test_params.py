@@ -1,10 +1,11 @@
 """params: _kit.params (registry, load tags, sketches, trigger queue, learn pass, params-changes), bossy.lib.outcomes param verbs
-(show, pin), bossy.lib.storage log trim.Usage: python -X utf8 kitlib/tests/kit_tests.py --area params. Exit codes: pytest's."""
+(show, pin), bossy.lib.storage log trim.Usage: python -X utf8 kitlib/tests/kit_tests.py --area params. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime as dt
 import json, os, re
 import os.path as osp
 
 import pytest
+from helpers import kit_import_path
 
 
 T = dt.datetime(2026, 3, 1, 8, 0).astimezone()
@@ -333,9 +334,8 @@ def test_no_mrs():
 # ---- merged settings (owner 2026-12-04 "similar settings can be also merged"): each reader keeps its value
 def _migrated(tmp_path, kit_conf, layer):
     """The layer written as kit.local.json after kitbag.py migrate's rename (params.registry.json _renamed)."""
-    import importlib, sys
-    from conftest import SRC
-    sys.path.insert(0, osp.join(SRC, 'kitlib', 'bossy'))
+    import importlib
+    kit_import_path('bossy')
     f = tmp_path / 'layer.json'
     f.write_text(json.dumps(layer), encoding='utf-8')
     moved = importlib.import_module('kitbag').rename_keys(str(f))

@@ -1,6 +1,6 @@
 """_kit.cli after the skeleton review: string annotations, Optional, comma lists, printed returns, ON_ERROR, *args-only verbs,
 former-shell flag names and the ' Usage:' suffix of a binding error.
-Usage: python -X utf8 -m pytest kitlib/tests/core/test_kit_cli.py (through crafty.py gate). Exit codes: 0 pass · 1 a test failed."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area cli. Exit codes: pytest's (0 pass, 1 a test failed)."""
 from __future__ import annotations
 
 from typing import Literal, Optional

@@ -1,5 +1,5 @@
 """Smoke of the ported supervise verbs on a temp kit (CONVERT phase: no traceback, the parsed shapes; full suites: test phase).
-Usage: python -X utf8 -m pytest kitlib/tests -m supervise (through crafty.py gate). Exit codes: pytest's (0 pass, 1 a test failed)."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-verbs. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os
 import os.path as osp
 
@@ -38,6 +38,7 @@ def test_supervise_second_run_steps_aside_or_essential(first):
 
 
 @pytest.mark.parametrize('args', [['usage', '-Context', '-Json'], ['stats'], ['storage']])
+@pytest.mark.real
 def test_verbs_run(run, args):
     r = run('bossy', *args, timeout=300)
     assert 'Traceback' not in r.stderr, r.stderr

@@ -1,6 +1,6 @@
 """liquibase: devtools.py lbcheck on a small changelog (re-added column, no rollback, empty "not reversible" rollback, rollback beside
-tagDatabase) and crafty.py check -Step migrations running it. Port of kitlib/tests/crafty_tests/test_liquibase.py.
-Usage: python -X utf8 kitlib/tests/kit_tests.py --area liquibase. Exit codes: pytest's."""
+tagDatabase) and crafty.py check -Step migrations running it.
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area liquibase. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os
 import os.path as osp
 

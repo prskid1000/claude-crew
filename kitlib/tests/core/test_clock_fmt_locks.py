@@ -1,5 +1,5 @@
 """_kit.clock, _kit.fmt, _kit.locks, _kit.proc.git (the shared core of the simplify pass).
-Usage: python -X utf8 -m pytest (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area clock-fmt-locks. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime as dt
 import os
 import os.path as osp

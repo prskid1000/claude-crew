@@ -15,7 +15,8 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L24 store · L125 stability · L324 record · L415 audit · L579 policy · L894 lint TEST-REAL (owner 2026-12-04)
+Sections: L25 store · L126 stability · L325 record · L416 audit · L579 policy · L894 lint TEST-REAL (owner 2026-12-04) ·
+  L915 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import contextlib, datetime, hashlib, json, os, re, statistics, sys
 import os.path as osp
@@ -527,9 +528,8 @@ def audit(kit, flags):
     pick.update({'logged': len(real), 'loggedAreas': round(statistics.fmean([len(v) for v in real]), 1) if real else 0,
                  'loggedSeconds': round(statistics.fmean([cost(v) for v in real]), 1) if real else 0,
                  'loggedWall': round(statistics.fmean([wall(v) for v in real]), 1) if real else 0})
-    with contextlib.suppress(OSError), open(osp.join(kit, 'kitlib', 'tests', 'kit_tests.py'), encoding='utf-8-sig') as fh:   # the essential set: every area not in $extended
-        m = re.search(r"(?m)^\$extended = @\(([^)]*)\)", fh.read())
-        ess = sorted(a for a in texts if a not in re.findall(r"'([\w-]+)'", m.group(1) if m else ''))
+    with contextlib.suppress(OSError), open(osp.join(kit, 'kitlib', 'tests', 'kit_tests.py'), encoding='utf-8-sig') as fh:   # the essential set: every area not in EXTENDED
+        ess = sorted(a for a in texts if a not in extended_areas(fh.read()))
         pick.update({'essAreas': len(ess), 'essSeconds': round(cost(ess)), 'essAfterAreas': len([a for a in ess if a not in tier]),
                      'essAfterSeconds': round(cost([a for a in ess if a not in tier]))})
     flaky = [f for f in st['fix'] if f['kind'] == 'flaky']
@@ -907,21 +907,55 @@ def unmarked_real_tests(src):
     return {n.name: n.lineno for n in tree.body if isinstance(n, ast.FunctionDef) and n.name.startswith('test_') and not real(n.decorator_list)
             and ({a.arg for a in n.args.args} & REAL_FIXTURES or any(isinstance(c, ast.Call) and getattr(c.func, 'id', '') == 'entry' for c in ast.walk(n)))}
 
-def lint_hook(k, problems, flags):
-    """TEST-REAL: such a test that origin/main's version of its file lacks (no origin/main: nothing checked)."""
-    code, base, _ = git(k.dir, 'ls-tree', '-r', '--name-only', 'origin/main', '--', 'kitlib/tests', 'tests/py')
-    if code:
-        return
-    old_files = set(base.splitlines())
-    for f in sorted(x for x in k.files if re.match(r'kitlib/tests/(.+/)?test_[^/]+\.py$', x)):
-        now = unmarked_real_tests(k.texts.get(f) or '')
-        if not now:
+def extended_areas(runner_text):
+    """The area names of kit_tests.py's EXTENDED tuple."""
+    m = re.search(r'(?m)^EXTENDED = \(([^)]*)\)', runner_text)
+    return re.findall(r"'([\w-]+)'", m.group(1)) if m else []
+
+# ---- lint NAME-TESTPREFIX (owner 2026-12-04): kitlib/tests mirrors kitlib, tests are test_<unit>_<behaviour> (conftest.py header)
+TEST_FOLDERS = {'core': '_kit', 'runner': 'tests'}   # else <pkg>_tests -> kitlib/<pkg>; compare/ is exempt (it runs whole entries)
+
+def prefix_problems(files, texts, runner_text=''):
+    """NAME-TESTPREFIX: a test file outside the mirror (folder not core / runner / compare / <pkg>_tests, or a name not
+    test_<module>[_<topic>] of that package); a test named with one word (test_<unit>_<behaviour>); a test_* function outside a
+    test file (pytest collects a fixture or helper so named); an EXTENDED area with no test file."""
+    import ast
+    mods = {}
+    for f in files:
+        p = f.split('/')
+        if len(p) >= 3 and p[0] == 'kitlib' and f.endswith('.py') and (p[1] != 'tests' or len(p) == 3):
+            mods.setdefault(p[1], set()).add(p[-1][:-3])
+    out, areas = [], set()
+    for f in sorted(x for x in files if x.startswith('kitlib/tests/') and x.endswith('.py')):
+        p, name = f.split('/'), osp.basename(f)
+        is_test = len(p) == 4 and name.startswith('test_')
+        if is_test:
+            areas.add(name[5:-3].replace('_', '-'))
+            pkg = TEST_FOLDERS.get(p[2]) or (p[2][:-6] if p[2].endswith('_tests') else '')
+            if p[2] != 'compare' and not any(name[5:-3] == m or name[5:-3].startswith(m.lstrip('_') + '_') for m in mods.get(pkg, ()) if m != '__init__'):
+                out.append(('NAME-TESTPREFIX', f, f'{name}: tests mirror kitlib: kitlib/tests/<pkg>_tests/test_<module>[_<topic>].py for kitlib/<pkg>/../<module>.py '
+                                                  f'(core: kitlib/_kit, runner: kitlib/tests; conftest.py header)'))
+        try:
+            tree = ast.parse(texts.get(f) or '')
+        except SyntaxError:
             continue
-        was = f if f in old_files else 'tests/py/' + f[len('kitlib/tests/'):]   # the path before the kitlib split
-        old = unmarked_real_tests(git(k.dir, 'show', f'origin/main:{was}')[1]) if was in old_files else {}
+        for n in ast.walk(tree):
+            if isinstance(n, ast.FunctionDef) and n.name.startswith('test_') and n.col_offset == 0:
+                if not is_test:
+                    out.append(('NAME-TESTPREFIX', f'{f}:{n.lineno}', f'{n.name}: test_* names only tests; rename this helper or fixture'))
+                elif '_' not in n.name[5:].strip('_'):
+                    out.append(('NAME-TESTPREFIX', f'{f}:{n.lineno}', f'{n.name}: name a test test_<unit>_<behaviour>'))
+    out += [('NAME-TESTPREFIX', 'kitlib/tests/kit_tests.py', f'EXTENDED names area {a!r}: no kitlib/tests/*/test_{a.replace("-", "_")}.py')
+            for a in extended_areas(runner_text) if a not in areas]
+    return out
+
+def lint_hook(k, problems, flags):
+    """NAME-TESTPREFIX and TEST-REAL on every test file (every existing wiring test carries its mark since kitty-test-std)."""
+    problems += prefix_problems(k.files, k.texts, k.texts.get('kitlib/tests/kit_tests.py') or '')
+    for f in sorted(x for x in k.files if re.match(r'kitlib/tests/(.+/)?test_[^/]+\.py$', x)):
         problems += [('TEST-REAL', f'{f}:{ln}', f'{name} uses run / cli / entry / git_kit / mysqld without @pytest.mark.real: make it an in-process '
                       'fake test (kit_env, fake_exe, fake_tracker, fake_host) or mark it real (kitlib/tests/conftest.py header)')
-                     for name, ln in now.items() if name not in old]
+                     for name, ln in unmarked_real_tests(k.texts.get(f) or '').items()]
 
 # ---- command
 def cmd_tests(a):

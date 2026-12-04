@@ -1,5 +1,5 @@
 """bossy setup without -Check / -Size / ... (port of bossy.py Invoke-Setup, bossy/lib/setup.py) on a temp kit; no real setup, no host calls.
-Usage: pytest kitlib/tests/bossy_tests/test_setup_plain.py. Exit codes: pytest's."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area setup-plain. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json
 import os.path as osp
 import subprocess
@@ -17,6 +17,7 @@ def test_plain_setup_not_a_clone(run, kit):
     assert not osp.exists(osp.join(kit, 'skills', 'crafty', 'kit.local.json'))
 
 
+@pytest.mark.real
 def test_write_local_and_quiet(run, kit):
     r = run('bossy', 'setup', '-WriteLocal', '-Quiet')
     assert r.returncode == 0 and r.stdout == '', r.stdout + r.stderr
@@ -24,6 +25,7 @@ def test_write_local_and_quiet(run, kit):
     assert '_manifest' not in cfg and 'localFiles' not in cfg
 
 
+@pytest.mark.real
 def test_allow_keeps_own_entries(run, kit):
     sl = osp.join(kit, 'settings.local.json')
     with open(sl, 'w', encoding='utf-8') as fh:
@@ -35,6 +37,7 @@ def test_allow_keeps_own_entries(run, kit):
     assert run('bossy', 'setup', '-Allow').stdout == ''   # unchanged: no line
 
 
+@pytest.mark.real
 def test_exclude_block(run, kit):
     subprocess.run(['git', '-C', kit, 'init', '-q'], check=True, capture_output=True)
     with open(osp.join(kit, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:

@@ -1,12 +1,10 @@
 """launch -Done (bossy/lib/outcomes.py complete_launch_done): workflows.relaunchTries is observed once per run, never for a record
 already completed; every record file gets its completed stamp.
-Usage: python -X utf8 -m pytest kitlib/tests/bossy_tests/test_launch_done.py. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, sys
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area launch-done. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import json
 import os.path as osp
 
-SKILLS = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'kitlib')
-sys.path.insert(0, SKILLS)
-from bossy.lib import outcomes  # noqa: E402
+from bossy.lib import outcomes
 
 
 def test_relaunch_obs_once_per_run(kit_env, tmp_path, monkeypatch):

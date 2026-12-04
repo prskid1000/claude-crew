@@ -1,12 +1,9 @@
 """supervise _owner_of (bossy/lib/supervise.py): the MR is looked up under gitHostGroup, and an agent's relative worktree resolves under
 worktreeRoots (both read conf attrs that did not exist, main 2026-12-05).
-Usage: python -X utf8 -m pytest kitlib/tests/supervise/test_owner_of.py. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, sys, time
-import os.path as osp
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-owner-of. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import datetime, time
 from types import SimpleNamespace
 
-SKILLS = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'kitlib')
-sys.path.insert(0, SKILLS)
 
 
 def test_group_prefix_and_relative_worktree(kit_conf, tmp_path, monkeypatch):

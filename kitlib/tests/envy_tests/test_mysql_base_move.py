@@ -1,6 +1,5 @@
 """mysql-base-move: envy/lib/mysql_base_move.py (lane ini, the kit.local.json edit, dry run and refusals, -Rename / -Rollback, -Ids nn),
-envy lane ids (laneIds bird / nn) and the lane standard rows, kitlib/tests/mysqld.py (the one test mysqld: lock takeover, holder exit, strays).
-Port of kitlib/tests/envs/test_mysql_base_move.py. Usage: python -X utf8 -m pytest kitlib/tests/envs/test_mysql_base_move.py. Exit codes: pytest's."""
+envy lane ids (laneIds bird / nn) and the lane standard rows, kitlib/tests/mysqld.py (the one test mysqld: lock takeover, holder exit, strays). Usage: python -X utf8 kitlib/tests/kit_tests.py --area mysql-base-move. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import glob, json, os, re, socket, subprocess, sys, time
 import os.path as osp
 
@@ -415,14 +414,14 @@ def test_mysqld_exit_holder(tmp_path):
 
 def test_mysqld_nested_home(tmp_path, monkeypatch):
     import mysqld
-    outer = mysqld.test_mysql_home()
+    outer = mysqld.mysql_home()
     nest = tmp_path / 'nest'
     (nest / 'kitlib' / 'crafty').mkdir(parents=True)
     subprocess.run(['git', '-C', str(nest), 'init', '-q'], check=True)
     with open(osp.join(SRC, 'kitlib', 'crafty', 'kit.example.json'), 'rb') as a, open(nest / 'kitlib' / 'crafty' / 'kit.example.json', 'wb') as b:
         b.write(a.read())
     monkeypatch.setenv('KIT_TEST_MYSQL_HOME', outer)
-    got = mysqld.test_mysql_home(str(nest))
+    got = mysqld.mysql_home(str(nest))
     assert got == outer and not got.startswith(str(nest))
 
 

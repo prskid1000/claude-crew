@@ -1,5 +1,5 @@
 """deploy merge (bossy/lib/deploy_merge.py): the MR title on every path; a resumed, resolved worktree opens its deploy MR (2026-12-04:
-lib/deploy_merge.py crashed on the unset template there and the MR was opened by hand). Usage: pytest kitlib/tests -m bossy. Exit codes: pytest's.
+lib/deploy_merge.py crashed on the unset template there and the MR was opened by hand). Usage: python -X utf8 kitlib/tests/kit_tests.py --area deploy-merge. Exit codes: pytest's (0 pass, 1 a test failed).
 Folder bossy_tests: a kitlib/tests/bossy folder shadows the skills/bossy package under --import-mode=importlib."""
 import pytest
 

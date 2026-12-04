@@ -1,22 +1,14 @@
 """settings-check: every reader goes through the layers (video.py, ctx_hook), kitbag.py settings check (SET-LAYER, SET-MISSPELT,
 SET-UNDECLARED, explain on an unknown key), launch -Check writes a live models.override into run args, budget rows per local model,
-every over-long sentence reported. Port of kitlib/tests/refs/test_settings_check.py.
-Usage: python -X utf8 kitlib/tests/kit_tests.py --area settings-check. Exit codes: pytest's."""
+every over-long sentence reported.
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-settings-check. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, re, subprocess, sys
 import os.path as osp
 
 import pytest
 
-from conftest import SRC, clean_env, copy_kit
-from helpers import entry, kitfn, save_git_repo, set_json
-
-
-@pytest.fixture(scope='module')
-def sk(tmp_path_factory):
-    base = tmp_path_factory.mktemp('setcheck')
-    k = copy_kit(str(base / '.claude'), ['skills/', 'kitlib/', 'AGENTS.md', 'ROUTER.md'])
-    os.makedirs(base / 'home', exist_ok=True)
-    return k
+from conftest import SRC, clean_env
+from helpers import entry, kit_import_path, kitfn, save_git_repo, set_json
 
 
 def layer(k, name):
@@ -29,11 +21,11 @@ def _env(k):
 
 # ---- S1: a value only in the personal layer reaches video.py (media) and ctx_hook (budget.window)
 @pytest.fixture(scope='module')
-def s1(sk):
-    set_json(layer(sk, 'machine'), {'gitHost': 'git.test'})
-    set_json(layer(sk, 'personal'), {'media': {'stt': {'model': 'p-model'}}, 'budget': {'window': 10000}})
-    yield sk
-    os.remove(layer(sk, 'personal'))
+def s1(module_kit):
+    set_json(layer(module_kit, 'machine'), {'gitHost': 'git.test'})
+    set_json(layer(module_kit, 'personal'), {'media': {'stt': {'model': 'p-model'}}, 'budget': {'window': 10000}})
+    yield module_kit
+    os.remove(layer(module_kit, 'personal'))
 
 
 def test_s1_video(s1):
@@ -58,18 +50,18 @@ v = kit_param('zeta.unknownKey', 1)
 
 
 @pytest.fixture(scope='module')
-def lint(sk):
-    os.makedirs(osp.join(sk, 'skills', 'extra'), exist_ok=True)
-    with open(osp.join(sk, 'skills', 'extra', 'bad.py'), 'w', encoding='utf-8') as fh:
+def lint(module_kit):
+    os.makedirs(osp.join(module_kit, 'skills', 'extra'), exist_ok=True)
+    with open(osp.join(module_kit, 'skills', 'extra', 'bad.py'), 'w', encoding='utf-8') as fh:
         fh.write(BAD)
-    set_json(layer(sk, 'machine'), {'gitHost': 'git.test', 'pool': {'sise': 3}, 'supervise': {'briefSeconds': 30}})
-    reg = osp.join(sk, 'kitlib', 'bossy', 'steps.registry.json')   # the test kit holds few readers
+    set_json(layer(module_kit, 'machine'), {'gitHost': 'git.test', 'pool': {'sise': 3}, 'supervise': {'briefSeconds': 30}})
+    reg = osp.join(module_kit, 'kitlib', 'bossy', 'steps.registry.json')   # the test kit holds few readers
     with open(reg, encoding='utf-8') as fh:
         t = fh.read()
     with open(reg, 'w', encoding='utf-8', newline='') as fh:
         fh.write(re.sub(r'"undeclared":\s*\d+', '"undeclared": 0', t))
-    save_git_repo(sk, 'init')
-    r = entry(sk, 'bossy', 'settings', 'check', '--json', script='kitbag.py')
+    save_git_repo(module_kit, 'init')
+    r = entry(module_kit, 'bossy', 'settings', 'check', '--json', script='kitbag.py')
     return r.returncode, json.loads(r.stdout)
 
 
@@ -90,8 +82,9 @@ def test_set_undeclared(lint):
     assert len([p for p in j['problems'] if p['code'] == 'SET-UNDECLARED' and f"baseline {j['baseline']}" in p['problem']]) == 1
 
 
-def test_settings_explain(sk):
-    bad, ok = (entry(sk, 'bossy', 'settings', 'explain', key, script='kitbag.py') for key in ('pool.sizee', 'pool.size'))
+@pytest.mark.real
+def test_settings_explain(module_kit):
+    bad, ok = (entry(module_kit, 'bossy', 'settings', 'explain', key, script='kitbag.py') for key in ('pool.sizee', 'pool.size'))
     assert bad.returncode == 2 and 'pool.sizee: not a setting, nearest: pool.size' in bad.out and ok.returncode == 0
 
 
@@ -169,7 +162,7 @@ def test_prose_two_sentences(tmp_path):
 # ---- settings lifecycle (plan 5c): delete unread, merge near-duplicates, inline only over a full log window
 def test_lifecycle_pick():
     import datetime as dt
-    sys.path.insert(0, osp.join(SRC, 'kitlib', 'bossy'))
+    kit_import_path('bossy')
     import kitbag
     pick = kitbag.plugin('settings').lifecycle_pick
     c = lambda g, d, **kw: {'group': g, 'base': 'number', 'unit': 'min', 'default': d, 'origin': 'config', **kw}
@@ -195,7 +188,7 @@ def test_code_reads_envy_opt_prefix(tmp_path):
         os.makedirs(osp.dirname(osp.join(tmp_path, rel)), exist_ok=True)
         with open(osp.join(tmp_path, rel), 'w', encoding='utf-8') as fh:
             fh.write(text)
-    sys.path.insert(0, osp.join(SRC, 'kitlib', 'bossy'))
+    kit_import_path('bossy')
     import kitbag
     got = {k: v for k, v in kitbag.plugin('settings').code_reads(str(tmp_path), list(files)).items() if k.startswith('localEnv.')}
     assert got == {'localEnv.ports.base': 'kitlib/envy/lib/a.py:1', 'localEnv.lanes.max': 'kitlib/envy/lib/a.py:2'}, got
@@ -204,7 +197,7 @@ def test_code_reads_envy_opt_prefix(tmp_path):
 def test_explain_map_merges_over_kit(kit_env):
     """explain shows a merged map for a key its reader merges (budget.prices), the layer's own value for any other."""
     set_json(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), {'budget': {'prices': {'fable-5-2': [8, 40, 0.2, 10]}}})
-    sys.path.insert(0, osp.join(SRC, 'kitlib', 'bossy'))
+    kit_import_path('bossy')
     import kitbag
     r = kitbag.settings_explain('budget.prices', kit_env)
     assert r['winner'] == 'machine (merged over kit)' and 'opus-5-5' in r['value'] and r['value']['fable-5-2'] == [8, 40, 0.2, 10], r
@@ -217,7 +210,7 @@ def test_default_drift_and_unit_spellings(tmp_path):
         os.makedirs(osp.dirname(osp.join(tmp_path, rel)), exist_ok=True)
         with open(osp.join(tmp_path, rel), 'w', encoding='utf-8') as fh:
             fh.write(text)
-    sys.path.insert(0, osp.join(SRC, 'kitlib', 'bossy'))
+    kit_import_path('bossy')
     import kitbag
     ks = kitbag.plugin('settings')
     cat = {'k.waitSec': {'default': 5, 'unit': 's'}, 'k.other': {'default': 3}, 'k.setupMin': {'unit': 'min'}, 'k.patternMin': {'unit': 'count'}, 'k.pollSeconds': {}}

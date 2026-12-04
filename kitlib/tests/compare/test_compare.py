@@ -4,7 +4,7 @@ in the entry's VERBS: xfail (it turns into a real check the moment its porter ma
 The legacy side is the outside tool (frozen at LEGACY_REF): its answer per case is recorded (kit-tests-compare, the main clone's state) and
 replayed; pwsh runs live when no record exists, when the Python side differs from the record (a stale record is re-checked, never trusted
 for a failure) and in the wide runs (KIT_TESTS_WIDE=1), each refreshing the record.
-Usage: python -X utf8 -m pytest kitlib/tests -m compare -n auto (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area compare. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import hashlib, io, json, os, re, runpy, shutil, subprocess, sys, tarfile
 import os.path as osp
 
@@ -195,7 +195,7 @@ def pending(case):
 
 @pytest.mark.real   # every case runs the new entry as a child process (the area's smoke is the area)
 @pytest.mark.parametrize('case', CASES, ids=[c['id'] for c in CASES])
-def test_compare(case, fixture_kit):
+def test_compare_case_matches_legacy(case, fixture_kit):
     if pending(case):
         pytest.xfail(f"{case['skill']} {case['args'][0]}: still pending")
     kit, home, pristine = fixture_kit

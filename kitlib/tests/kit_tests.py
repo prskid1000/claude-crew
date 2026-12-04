@@ -19,12 +19,8 @@ import xml.etree.ElementTree as ET
 KIT = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 PYTESTS = osp.join(KIT, 'kitlib', 'tests')
 sys.path[:0] = [osp.join(KIT, 'kitlib'), PYTESTS]   # _kit, and kitlib/tests/mysqld.py
-EXTENDED = ('android-swarm', 'api-auth', 'bossy-generic', 'context', 'crafty-check-slow', 'crafty-slow', 'db-engine-presets', 'db-engine-presets-2',
-            'db-generic', 'devtools', 'disk-writes', 'flow-map', 'github', 'host-generic', 'host-rest', 'kit-admin', 'kitbag', 'layout', 'lint-arch',
-            'liquibase', 'local-bench', 'local-env', 'local-env-2', 'local-env-3', 'local-env-4', 'local-env-5', 'local-env-6', 'local-model',
-            'media-evidence', 'mysql-base-move', 'naming', 'os-timer', 'outcomes', 'params', 'pokey-visual', 'qa-config', 'render', 'reversy',
-            'runtimes', 'scaffold', 'specs', 'supervise-flags', 'supervise-generic', 'task-clock', 'task-rollup', 'testplan', 'tools',
-            'tracker-adapters', 'tracker-adapters-2')   # not on each change (the essential set is every other area)
+EXTENDED = ('host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-scaffold', 'liquibase', 'mysql-base-move', 'params', 'supervise-flags',
+            'task-clock')   # areas (test file names) not on each change: the essential set is every other area; lint NAME-TESTPREFIX refuses a stale one
 AREA_PRINT_LINES = 40   # failure lines printed per area; the log file holds all
 def area_print(out_lines, area, cap=AREA_PRINT_LINES):
     """A failed area's failure text as printed lines: each cut to 200 chars, at most cap (None: all), then a pointer to the full logs."""
@@ -34,7 +30,7 @@ def area_print(out_lines, area, cap=AREA_PRINT_LINES):
     return shown[:cap] + [f'  ... {len(shown) - cap} more line(s) of {area}: the failed-area log under kit-tests-fail/ or kit-tests-last.txt (read a range)']
 
 
-MARKERS = ('core', 'crafty', 'bossy', 'supervise', 'envs', 'pokey_node', 'refs', 'compare', 'runner')
+MARKERS = ('core', 'bossy', 'crafty', 'envy', 'phoney', 'pokey', 'compare', 'runner')   # the folder markers (conftest.py AREAS)
 
 
 # ---- areas and pick
@@ -354,7 +350,7 @@ def run(argv=None, out=print):
     elif named:
         areas = named
     elif markers:
-        areas = sorted(a for a, fs in have.items() if any(osp.basename(osp.dirname(f)) in markers for f in fs))
+        areas = sorted(a for a, fs in have.items() if any(osp.basename(osp.dirname(f)).removesuffix('_tests') in markers for f in fs))   # bossy_tests/ = marker bossy
     else:
         try:
             areas, why, changed, base = pick()
@@ -436,9 +432,9 @@ def run(argv=None, out=print):
                 out(f'TEST-ROOT {osp.join(dr, nw)}: new at a drive root during this run (a test or another process; a test\'s "<empty>/<name>": build it under tmp_path)')
                 fails += 1
     try:
-        from mysqld import exit_holder, test_mysql_home
-        if osp.isfile(osp.join(test_mysql_home(), 'server.json')):
-            my = exit_holder(test_mysql_home(), os.getpid())
+        from mysqld import exit_holder, mysql_home
+        if osp.isfile(osp.join(mysql_home(), 'server.json')):
+            my = exit_holder(mysql_home(), os.getpid())
             if my['starts'] > 1:
                 out(f'TEST-MYSQLD this run started the test mysqld {my["starts"]} times (at most 1: kitlib/tests/mysqld.py)')
                 fails += 1

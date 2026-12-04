@@ -1,7 +1,7 @@
 """The fakes' contracts (kitlib/tests/contracts.py): recorded real outputs keep them and say where and when they were recorded; the github
 adapter on those recordings (fake gh) answers the git-host / ci contracts; fake_host, fake_tracker and fake_exe refuse an answer that
 breaks one; the `real` tests run the same checks on the live gh, the live github adapter and the local tracker.
-Usage: python -X utf8 -m pytest kitlib/tests/core/test_contracts.py (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area contracts. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, json, shutil, subprocess
 
 import pytest

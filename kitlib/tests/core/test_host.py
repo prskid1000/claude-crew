@@ -1,6 +1,6 @@
 """_kit.host + vendors (host_github, host_gitlab, host_gitea, host_bitbucket, host_azure, ci_jenkins, secret_store): pure helpers,
 invoke() memo / failure flags, vendor verb shaping with run_exe / net mocked (no network, no git).
-Usage: pytest kitlib/tests/core/test_kit_host.py. Exit codes: pytest's."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area host. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json
 import os
 import sys

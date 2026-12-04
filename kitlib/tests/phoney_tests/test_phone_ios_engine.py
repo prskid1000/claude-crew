@@ -1,6 +1,5 @@
 """phoney: devices.type ios runs phone.py's one lease engine; pins the two drift fixes of the old ios copy
-(wait file named by the agent's slug, acquire / release lines in leases.jsonl). Usage: python -X utf8 -m pytest kitlib/tests -m envs.
-Exit codes: pytest's."""
+(wait file named by the agent's slug, acquire / release lines in leases.jsonl). Usage: python -X utf8 kitlib/tests/kit_tests.py --area phone-ios-engine. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os
 import os.path as osp
 
