@@ -1718,6 +1718,15 @@ def _agg(steps):
     return o
 
 
+def _run_of(s, runs):
+    """A workflow step session's run: its start inside the run (5 min slack); overlapping runs: the step's role first, then the latest start."""
+    from bossy.lib import supervise_stats as ss
+    t0, role = ss.dt(s.get('first')), ss.ps(s.get('step')).split(' · ')[0]
+    pad = datetime.timedelta(minutes=5)
+    c = [r for r in runs if t0 and (r0 := ss.dt(r.get('started'))) and r0 - pad <= t0 <= (ss.dt(r.get('at')) or t0) + pad]
+    return max(c, key=lambda r: (bool(role) and role in ss.ps(r.get('roles')), ss.dt(r.get('started'))), default=None)
+
+
 def _history_html(h, hx, usage, board, live):
     from bossy.lib import supervise_stats as ss
     e, ps, sh, n, cn = ss.enc, ss.ps, ss.heat_shade, ss.num, ss.compact_num
@@ -1801,8 +1810,7 @@ def _history_html(h, hx, usage, board, live):
     wf_s = [s for s in sess if s.get('kind') == 'workflow']
     fold_of, left = {}, []
     for s in wf_s:
-        t0 = ss.dt(s.get('first'))
-        r = next((r for r in runs if t0 and ss.dt(r.get('started')) and ss.dt(r.get('started')) - datetime.timedelta(minutes=5) <= t0 <= (ss.dt(r.get('at')) or t0) + datetime.timedelta(minutes=5)), None) if t0 else None
+        r = _run_of(s, runs)
         (fold_of.setdefault(r['id'], []) if r else left).append(s)
     rows.append({'hd': 'Workflow runs', 'g': 'runs', 'cn': len(runs),
                  'ex': e(f"{len(runs)} runs{win} · {sum(int(n(r.get('done'))) for r in runs)}/{sum(int(n(r.get('total'))) for r in runs)} steps · "
@@ -1848,13 +1856,15 @@ def _history_html(h, hx, usage, board, live):
     md = med(act)
     tc_cost = sum(n(s.get('cost')) for s in top)
     rc = sum(n(r.get('cost')) for r in runs)
+    wf_cost = sum(n(s.get('cost')) for s in wf_s)
     cx_c = ctx_of(top)
     hit_all = (100 * (sum(n(s['tok']['cr']) for s in top) + ag['cr']) / (sum(n(s['tok']['in']) + n(s['tok']['cr']) + n(s['tok']['cw']) for s in top) + ag['rd'])
                if sum(n(s['tok']['in']) + n(s['tok']['cr']) + n(s['tok']['cw']) for s in top) + ag['rd'] else None)
     comp = sum(s['compactions'] for s in top) + ag['comp']
     kt = [{'v': _dur(md) if md is not None else '—', 'l': 'median session', 'tip': f"median active time of {len(act)} coordinator sessions · avg {_dur(sum(act) / len(act)) if act else '—'}"},
           {'v': _hrs(tc) or '0 m', 'l': f'coordinator · {_usd(tc_cost)}', 'tip': f"coordinator sessions: {_hrs(tc)} active, est. {_usd(tc_cost)} ({len(dates)} d)"},
-          {'v': str(len(steps)), 'l': f"agents · {_usd(ag['cost'] + rc)}", 'tip': f"{len(steps)} Agent-tool spawns + {len(runs)} workflow runs{win}: est. {_usd(ag['cost'])} + {_usd(rc)}"},
+          {'v': str(len(steps)), 'l': f"agents · {_usd(ag['cost'] + rc + wf_cost)}",
+           'tip': f"{len(steps)} Agent-tool spawns + {len(runs)} workflow runs{win} + {len(wf_s)} step sessions: est. {_usd(ag['cost'])} + {_usd(rc)} + {_usd(wf_cost)}"},
           {'v': cn(cx_c) if cx_c else '—', 'l': 'context per call · coordinator', 'tip': 'call-weighted avg tokens the model read per call (fresh in + cache read + cache write)'},
           {'v': cn(ag['ctx']) if ag['ctx'] else '—', 'l': 'context per call · agents', 'tip': f"avg over {ss.rnd(ag['cxn'])} agent calls{win}"},
           {'v': f'{round(hit_all)}' if hit_all is not None else '—', 'u': '%', 'l': 'cache hit', 'tip': 'cache read / all tokens read, coordinator + agents'},

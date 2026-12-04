@@ -129,7 +129,7 @@ def _line(rec, ln, gap):
     for i in range(5):
         tv[i] += dv[i]
     day[1] += sum(dv[:4])
-    rec['calls'] += not (mid and mid == rec['lastId'])   # context per call = what the model read: fresh in + cache read + cache write
+    rec['calls'] += bool(sum(uu[:4])) and not (mid and mid == rec['lastId'])   # a synthetic 0-token message is no call; context per call = what the model read: fresh in + cache read + cache write
     rec['ctx'] += dv[0] + dv[2] + dv[3]
     rec['ctxPk'] = max(rec['ctxPk'], uu[0] + uu[2] + uu[3])
     rec['lastId'], rec['lastU'] = mid, uu

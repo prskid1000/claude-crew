@@ -1,5 +1,6 @@
 """Session history (owner 2026-12-04): 2 fake transcripts, one resumed (a CLI version change), one compacted; the second read
-parses only new lines; the History block tints its cells and offers `claude --resume`.
+parses only new lines; a workflow step session, a hidden one, context per call, unpriced tokens; the History block's copy chip,
+folded groups and the step session -> run match.
 Usage: pytest tests/py/supervise. Exit codes: pytest's."""
 import datetime, json
 import pytest
@@ -35,9 +36,17 @@ def test_session_history(kit_env, tmp_path):
          _user('09:04', 'summary of the earlier part', isCompactSummary=True), _asst('09:05', 'msg_10')]
     (d / 'sa.jsonl').write_text('\n'.join(a) + '\n', encoding='utf-8')
     (d / 'sb.jsonl').write_text('\n'.join(b) + '\n', encoding='utf-8')
+    nl = chr(13) + chr(10)
+    w = [_user('11:00', '[Workflow harness - computed task] x' + nl + '  STEP (devy, role lead): fix T2.' + nl + ' more'),
+         _ln('assistant', '11:01', message={'id': 'm_w', 'model': 'acme-x', 'content': [], 'usage': {'input_tokens': 5, 'output_tokens': 1, 'cache_read_input_tokens': 0, 'cache_creation_input_tokens': 0}})]
+    (d / 'sw.jsonl').write_text('\n'.join(w) + '\n', encoding='utf-8')
+    (d / 'sh.jsonl').write_text(_user('11:30', 'hi') + '\n', encoding='utf-8')
     cf = str(tmp_path / 'cache.json')
     hx = sh.history(NOW, dirs=[str(d)], cache_file=cf)
     s = {x['id']: x for x in hx['sessions']}
+    assert s['sa']['kind'] == 'coordinator' and s['sa']['calls'] == 3 and s['sa']['ctx'] == 1060 and s['sa']['ctxPk'] == 1060 and s['sa']['hit'] == 94.3
+    assert s['sw']['kind'] == 'workflow' and s['sw']['step'] == 'devy · fix T2.' and s['sw']['unpriced'] == 6 and s['sw']['unpricedModels'] == ['acme-x'] and s['sw']['cost'] == 0.0
+    assert s['sh']['hidden'] and hx['totals']['turns'] == 4   # sa 2 + sb 1 + sw 1; the hidden session is not counted
     assert s['sa']['resumes'] == 1 and len(s['sa']['segs']) == 2 and s['sa']['turns'] == 2
     assert s['sa']['title'] == 'fix the login bug ' + 'x' * 62 and len(s['sa']['title']) == 80
     assert s['sa']['agents'] == 1 and s['sa']['tools'] == 2 and s['sa']['tok']['out'] == 300   # msg_1 streamed twice: counted once
@@ -51,4 +60,7 @@ def test_session_history(kit_env, tmp_path):
     assert {x['id']: x for x in hx['sessions']}['sb']['turns'] == 2 and off > 0
     h = sr.page_helpers({'at': NOW.isoformat()})
     html = sr.history_html(h, hx)
-    assert 'claude --resume sa' in html and "class='ht" in html and 'median' in html and 'id=sh-hours' in html
+    assert "data-cp='claude --resume sa'" in html and 'Median session' in html and "class='rgg cl' data-g='dg-other'" in html and 'id=sh-hours' in html
+    runs = [{'id': 'A', 'started': '2026-12-04T08:00:00', 'at': '2026-12-04T12:00:00', 'roles': 'checky 2'},
+            {'id': 'B', 'started': '2026-12-04T08:55:00', 'at': '2026-12-04T09:40:00', 'roles': 'devy 1'}]
+    assert sr._run_of({'first': '2026-12-04T09:00:00', 'step': 'devy · fix'}, runs)['id'] == 'B'   # overlapping runs: the step's role, then the latest start
