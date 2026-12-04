@@ -15,7 +15,7 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
 
 **Rules**
 - **Checks** (owner 2026-12-03: a prose rule gets a check): edits in a product worktree get `lint_changed.py` (eslint,
-  prettier, `repos[].lint`, changed lines); every agent commit `commit.env`, `commit.precommitStrict` and `precheck --staged`;
+  prettier, `repos[].lint`, changed lines); every agent commit `commit.env` and `commit.precommitStrict` (lane commits: no repo hook), `wt commit` also `precheck --staged`;
   precheck / finish SECRET, ID-COMMENT, LINT + typecheck. The repo's own tools first: `repos[].ownChecks` = precheck skips the
   kit's copy. Product CI and lint configs change only through the repo owners' MRs. Not added: a staged vs unstaged refusal,
   per-edit formatting or typecheck. Next: org `precommitStrict.needs` (gitleaks, semgrep, PMD) -> the owner installs missing

@@ -23,8 +23,8 @@ charge of deploys.
 4. `bossy.py setup -Check` lists what is missing and how to fix it. New machine, teammate or org layer: [SETUP.md](SETUP.md).
 5. Open Claude Code in the workspace and ask, e.g. "fix task 123" or "test the deployed tasks".
 
-Settings layers (later wins): kit `skills/crafty/kit.example.json` < org `<kit>/org` < personal `*.local.*` < machine
-`kit.local.json`; `kitbag.py settings explain <key>` shows the winner, `kitbag.py settings set <key> <value>` or the dashboard
+Settings layers (later wins): kit `skills/crafty/kit.example.json` < org `<kit>/org` < personal `kit.personal.local.json` <
+machine `kit.local.json`; `kitbag.py settings explain <key>` shows the winner, `kitbag.py settings set <key> <value>` or the dashboard
 changes one. Every script prints its usage with no arguments.
 
 ## Folder structure
@@ -86,7 +86,7 @@ friction (`kitty`), a new repo or stack, a recorded deploy (`watchy` windows).
 - **Decisions:** a Monitor on `bossy.py decide watch` relays agents' questions at once.
 
 ## Contributing
-- Change the kit through `kitty`, or by hand in a kit worktree (`crafty.py wt new -Repo <kit> -Branch kit/<name>`), never in
+- Change the kit through `kitty`, or by hand in a kit worktree (`crafty.py wt new -Repo <kit> -Branch kit/<name> -Target main`), never in
   the live clone runs execute. Rules, part shapes and lint codes: `skills/bossy/kit-admin.md`.
 - Before a push: `python -X utf8 skills/bossy/kitbag.py lint` = 0, `tests/kit_tests.py` (the areas the change touches),
   a `revy` review; Conventional Commits; `main` takes fast-forward pushes only.
