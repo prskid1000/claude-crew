@@ -329,6 +329,7 @@
   "steps.buildy.local.strong": "Local tests still FAIL after the rounds: on = one more round on the stronger retest model; off = no extra round (mode)",
   "steps.buildy.merge": "Who merges: auto = agents merge after review, CI and the local loop; mr-only = agents only raise MRs, every agent merge is denied (mode)",
   "steps.buildy.review": "Review findings: blocking = revy's blocking findings get fix rounds; advisory = they become Follow-ups, no fix round; failed CI still blocks (mode)",
+  "steps.buildy.localWaiverRule": "The approved standing rule id that /buildy records as the owner's word for a local-proof waiver (proof gates only); empty = none (text)",
   "steps.buildy.spec": "Spec timing: spec-first = briefy spec before each coding task; by-size = features, migrations, cross-repo; current = none first; judgement: the router reads it (mode)",
   "steps.flags.parity": "Supervise parity flag: on = an ACT to spawn a parity kitty when adapters lack parity; off = none, parity checked by hand (mode)",
   "steps.flags.watch": "Supervise WATCH flags: on = shown; info = shown as INFO; off = dropped; ACT flags always show (mode)",
