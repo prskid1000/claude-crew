@@ -53,7 +53,7 @@ switch ($v) {
 }
 '@
 $hostCmd = { param($v, $a) "pwsh -NoProfile -File `"$hostPs`" $v $a" }
-@{ gitHostType = 'command'; gitHostApi = @{ commands = @{ 'mr.create' = (& $hostCmd create '{source} {target} {method} "{body}"'); 'mr.get' = (& $hostCmd get '{n}'); 'mr.merge' = (& $hostCmd merge '{n} {method} {sha}'); 'mr.list' = (& $hostCmd list '{state}') } }; ci = @{ type = 'command'; commands = @{ status = (& $hostCmd ci '{sha}') } }
+@{ gitHostType = 'command'; gitHostApi = @{ commands = @{ 'mr.create' = (& $hostCmd create '{source} {target} {method} "{body}" "{title}"'); 'mr.get' = (& $hostCmd get '{n}'); 'mr.merge' = (& $hostCmd merge '{n} {method} {sha}'); 'mr.list' = (& $hostCmd list '{state}') } }; ci = @{ type = 'command'; commands = @{ status = (& $hostCmd ci '{sha}') } }
    repos = @(@{ name = 'shop'; checkout = "$r/repo"; target = 'main'; deploys = @(@{ target = 'st'; branch = 'staging' }) }) } | ConvertTo-Json -Depth 6 | Set-Content $kl
 'c' | Set-Content "$r/repo/c.txt"; git -C "$r/repo" add -A; git -C "$r/repo" commit -q -m 'feat: c'; git -C "$r/repo" push -q origin main 2>$null
 Get-ChildItem "$r/wt" -Directory -Filter 'deploymerge-*' -ErrorAction SilentlyContinue | ForEach-Object { git -C "$r/repo" worktree remove --force $_.FullName 2>$null }
@@ -99,6 +99,12 @@ git -C "$r/repo" push -q origin main~1:refs/heads/deploy/st-20260101-121212 2>$n
 Set-Content "$hostLog.open" '[{"iid":8,"source_branch":"deploy/st-20260101-121212","target_branch":"staging","state":"opened"}]'; $o6s = pwsh @np $O deploy merge -Repo "$r/repo" -To st -Mr -WaitMinutes 1 2>&1 | Out-String
 Expect "deploy merge -Mr: an open deploy MR lacking origin/main = stale, refused ($($o6s.Trim()))" ($o6s -match 'lacks origin/main \(stale\)' -and $o6s -notmatch 'merged deploy MR')
 Remove-Item "$hostLog.open"
+# 2026-12-04 live crash: a prepared deploy worktree (run without -Mr), no open MR: -Mr resumes it, opens the MR titled from merge-commit.json
+'e' | Set-Content "$r/repo/e.txt"; git -C "$r/repo" add -A; git -C "$r/repo" commit -q -m 'feat: e'; git -C "$r/repo" push -q origin main 2>$null
+Get-ChildItem "$r/wt" -Directory -Filter 'deploymerge-*' -ErrorAction SilentlyContinue | ForEach-Object { git -C "$r/repo" worktree remove --force $_.FullName 2>$null }
+Remove-Item "$hostLog.merged", $hostLog -ErrorAction SilentlyContinue; $rsPrep = pwsh @np $O deploy merge -Repo "$r/repo" -To st 2>&1 | Out-String
+$rsOut = pwsh @np $O deploy merge -Repo "$r/repo" -To st -Mr -WaitMinutes 1 2>&1 | Out-String; $rsLog = if (Test-Path $hostLog) { Get-Content $hostLog -Raw } else { '' }
+Expect "deploy merge -Mr after a prepared worktree, no open MR: resumed, MR opened with the merge-commit subject as title, merged ($($rsPrep.Trim()) | $($rsOut.Trim()) | $rsLog)" ($rsPrep -match 'ready \(nothing pushed\)' -and $rsOut -match 'resumed: its committed' -and $rsOut -match 'merged deploy MR' -and $rsLog -match '(?s)create deploy/st \| staging \| merge \| .* \| chore\(deploy\): main into staging \(st\)')
 # -Commit <sha>: one main-line commit deploys (no hand-pushed pin branch); unknown or off-main commits refused
 'd' | Set-Content "$r/repo/d.txt"; git -C "$r/repo" add -A; git -C "$r/repo" commit -q -m 'feat: d'; git -C "$r/repo" push -q origin main 2>$null
 $pinSha = "$(git -C "$r/repo" rev-parse main~1)".Trim(); $offSha = "$(git -C "$r/repo" commit-tree 'HEAD^{tree}' -m side)".Trim()
