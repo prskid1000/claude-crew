@@ -45,7 +45,7 @@ HOOK_DEFAULTS: dict = {   # bare dict: each hook returns what its crafty functio
     'resolve_task_name': lambda name, parent='', area='', no_allocate=False: name, 'name_meta': lambda: None,
     'shape_meta': lambda d, key: {}, 'task_meta': lambda desc: {}, 'set_task_meta': lambda desc, meta: desc,
     'new_task_tags': lambda i, parent='': None, 'sync_tracker_parent': lambda i='', status='', parent_id='', new_child=False: None,
-    'update_parent_meta': lambda parent: None, 'new_name': lambda kind, topic, d: _new_name_default(kind, topic, d),
+    'update_parent_meta': lambda parent: None, 'new_name': lambda kind, topic='', d='', cap=12: _new_name_default(kind, topic, d),
     'doc_label_rx': lambda: '', 'rename_name': lambda i, name: name,
     'bug_name': lambda name: name, 'bug_task': lambda t: '[bug]' in str((t or {}).get('name') or '').lower(),
     'same_area': lambda t, ask: True,
