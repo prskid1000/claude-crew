@@ -2002,9 +2002,7 @@ def build(kit, public=False):
         home = f"{os.environ.get('GITHUB_SERVER_URL', 'https://github.com')}/{repo}" if repo else ''
         data['kit'], data['repoUrl'], data['home'] = '', (f'{home}/blob/{sha}' if home and sha else ''), home
         data['readme'] = f'{home}#readme' if home else ''
-    else:
-        data['readme'] = 'file:///' + data['kit'].lstrip('/') + '/README.md'
-    return data
+    return data   # local page: no README link (D.home unset hides it; a file:// link never opened from the served page)
 
 def render(kit, out, quiet=False, data=None, public=False):
     data = data or build(kit, public)
