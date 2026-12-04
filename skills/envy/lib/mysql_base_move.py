@@ -505,10 +505,6 @@ def _no_pwd_env():
     return e
 
 
-def _hidden():
-    return {'creationflags': 0x08000000} if os.name == 'nt' else {}   # CREATE_NO_WINDOW
-
-
 def _apply_copy(*, plan, ini_from, mysql, mysqld, mysqldump, bin, donor_port, verify_port, admin_schema, pool_table):
     """An empty datadir with the lane ini, the donor's accounts, only the kept schemas (mysqldump | mysql), verify, point the pool."""
     with open(ini_from, encoding='utf-8-sig') as f:
@@ -532,7 +528,7 @@ def _apply_copy(*, plan, ini_from, mysql, mysqld, mysqldump, bin, donor_port, ve
         t0 = time.time()
         print(f"{p['env']}: empty datadir {p['dir']}")
         # a background server polled for its writes: run_exe blocks, so Popen (Start-Process -PassThru, hidden)
-        ip = subprocess.Popen([mysqld, f"--defaults-file={p['ini']}", '--initialize-insecure', '--innodb-redo-log-capacity=8M'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **_hidden())
+        ip = proc.spawn_hidden([mysqld, f"--defaults-file={p['ini']}", '--initialize-insecure', '--innodb-redo-log-capacity=8M'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, group=False)
         init_mb, until = 0, time.time() + 600
         while ip.poll() is None and time.time() < until:
             init_mb = max(init_mb, _tree_write_mb(ip.pid))
@@ -543,8 +539,8 @@ def _apply_copy(*, plan, ini_from, mysql, mysqld, mysqldump, bin, donor_port, ve
         if ip.returncode:
             _fail(f"mysqld --initialize-insecure failed for {p['env']} (exit {ip.returncode}, see {p['dir']}/lane.err)")
         # start on the verify port (the final one may be the donor's) with the load settings; the kept data in own files (droppable)
-        pr = subprocess.Popen([mysqld, f"--defaults-file={p['ini']}", f'--port={verify_port}', '--sql-mode=NO_ENGINE_SUBSTITUTION', '--innodb-flush-log-at-trx-commit=0', '--skip-log-bin', '--innodb-file-per-table=ON'],
-                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **_hidden())
+        pr = proc.spawn_hidden([mysqld, f"--defaults-file={p['ini']}", f'--port={verify_port}', '--sql-mode=NO_ENGINE_SUBSTITUTION', '--innodb-flush-log-at-trx-commit=0', '--skip-log-bin', '--innodb-file-per-table=ON'],
+                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, group=False)
         load_mb = 0
         try:
             until = time.time() + 300
@@ -565,10 +561,10 @@ def _apply_copy(*, plan, ini_from, mysql, mysqld, mysqldump, bin, donor_port, ve
             for s in [s for s in p['keep'] if s.lower() in want_names]:
                 # a byte pipe dump -> load (GBs: never held in memory, so Popen, not run_exe)
                 with open(dump_err, 'wb') as ef:
-                    dp = subprocess.Popen([mysqldump, '-h', '127.0.0.1', '-P', str(donor_port), '-u', 'root', '--single-transaction', '--no-tablespaces', '--routines', '--triggers', '--events',
-                                           '--hex-blob', '--set-gtid-purged=OFF', '--databases', s], stdout=subprocess.PIPE, stderr=ef, **_hidden())
-                    lp = subprocess.Popen([mysql, '-h', '127.0.0.1', '-P', str(verify_port), '-u', 'root', '--init-command=SET unique_checks=0, foreign_key_checks=0, sql_log_bin=0'],
-                                          stdin=dp.stdout, stdout=subprocess.DEVNULL, **_hidden())
+                    dp = proc.spawn_hidden([mysqldump, '-h', '127.0.0.1', '-P', str(donor_port), '-u', 'root', '--single-transaction', '--no-tablespaces', '--routines', '--triggers', '--events',
+                                           '--hex-blob', '--set-gtid-purged=OFF', '--databases', s], stdout=subprocess.PIPE, stderr=ef, group=False)
+                    lp = proc.spawn_hidden([mysql, '-h', '127.0.0.1', '-P', str(verify_port), '-u', 'root', '--init-command=SET unique_checks=0, foreign_key_checks=0, sql_log_bin=0'],
+                                          stdin=dp.stdout, stdout=subprocess.DEVNULL, group=False)
                     dp.stdout.close()
                     lp.wait()
                     dp.wait()

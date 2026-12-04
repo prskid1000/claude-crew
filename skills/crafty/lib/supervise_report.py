@@ -2,7 +2,7 @@
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
 Sections: L18 helpers · L51 report · L131 flags · L245 board messages · L368 inbox · L388 supervise out · L437 tool what ·
-  L463 tails · L515 transcripts · L623 doing · L668 sweep · L804 status rows
+  L463 tails · L515 transcripts · L623 doing · L668 sweep · L803 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -794,9 +794,8 @@ def background_call(name, script, a, on_seconds=None, cost=0.0):
                     os.remove(base + x)
             # _kit gap: Start-Process -RedirectStandardOutput/-Error (os_.start_detached has one log): own files, no inherited stdout
             with open(base + '.out', 'wb') as fo, open(base + '.err', 'wb') as fe:
-                fl = (subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP) if os.name == 'nt' else 0
-                p = subprocess.Popen(_entry_argv(script, [s_(x) for x in a or []]), stdin=subprocess.DEVNULL,
-                                     stdout=fo, stderr=fe, creationflags=fl, start_new_session=os.name != 'nt', close_fds=True)
+                from _kit.proc import spawn_hidden
+                p = spawn_hidden(_entry_argv(script, [s_(x) for x in a or []]), stdin=subprocess.DEVNULL, stdout=fo, stderr=fe, close_fds=True)
             write_atomic(base + '.json', json.dumps({'pid': p.pid, 'start': pid_start(p.pid), 'at': paths.kit_stamp()}, separators=(',', ':')))
     return out
 

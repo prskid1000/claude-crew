@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25 crash · L121 plain · L199 warm · L262 context · L496 idle
+Sections: L25 crash · L121 plain · L206 warm · L269 context · L503 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -149,20 +149,28 @@ def answer(s):
         return False
 
 
+def kit_proc():
+    """_kit.proc, loaded on the cold path only (its import also hides the window of every later child)."""
+    if osp.dirname(HERE) not in sys.path:
+        sys.path.append(osp.dirname(HERE))
+    from _kit import proc
+    return proc
+
+
 def start_server():
     """A detached server outside this hook's job (a Python child does not die with it), for the next call."""
     import subprocess
     kw = dict(stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
-    nt = os.name == 'nt'
-    flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP if os.name == 'nt' else 0
+    proc = kit_proc()
     try:
-        subprocess.Popen(_guard_cmd(True), creationflags=flags | (subprocess.CREATE_BREAKAWAY_FROM_JOB if nt else 0), start_new_session=not nt, **kw)
+        proc.spawn_hidden(_guard_cmd(True), extra=0x01000000 if os.name == 'nt' else 0, **kw)   # CREATE_BREAKAWAY_FROM_JOB
     except OSError:   # a job without breakaway rights
-        subprocess.Popen(_guard_cmd(True), creationflags=flags, start_new_session=not nt, **kw)
+        proc.spawn_hidden(_guard_cmd(True), **kw)
 
 
 def plain(start):
     import subprocess
+    kit_proc()   # no window for the cold guard
     if start and (noload() or left() < 1500):
         start = False   # a crafty that did not load: no server per call until it changes (K67r)
     if start and os.environ.get('KIT_GUARD_WARM') != '0':
@@ -176,8 +184,7 @@ def plain(start):
     p0 = time.time()
     slow, r, err = False, None, None
     try:
-        r = subprocess.run(_guard_cmd(False), input=INPUT.encode('utf-8'), capture_output=True, timeout=ms / 1000,
-                           creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
+        r = subprocess.run(_guard_cmd(False), input=INPUT.encode('utf-8'), capture_output=True, timeout=ms / 1000)
     except subprocess.TimeoutExpired:
         slow = True
     except OSError as e:

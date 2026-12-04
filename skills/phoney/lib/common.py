@@ -312,16 +312,16 @@ def split_command(line, a=None):
 
 def start_detached(path, args, cwd, log_file=None, stdout=None):
     """Start-Detached / WMI Win32_Process Create: no child of ours (survives tool timeouts), no window; -> the pid."""
+    from _kit.proc import spawn_hidden
     if IS_WIN:
-        from _kit.proc import spawn_hidden
         kw = dict(cwd=cwd, stdin=subprocess.DEVNULL, stdout=stdout or subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
             p = spawn_hidden([path, *map(str, args)], extra=0x01000000, **kw)   # BREAKAWAY_FROM_JOB
         except OSError:
             p = spawn_hidden([path, *map(str, args)], **kw)   # a job without breakaway rights
         return p.pid
-    out = stdout or open(log_file or os.devnull, 'w')   # POSIX has no console window (the Windows branch above: CREATE_NO_WINDOW)
-    p = subprocess.Popen([path, *map(str, args)], cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+    out = stdout or open(log_file or os.devnull, 'w')   # POSIX: own session, no console window
+    p = spawn_hidden([path, *map(str, args)], cwd=cwd, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT)
     return p.pid
 
 

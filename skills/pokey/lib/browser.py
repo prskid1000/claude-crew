@@ -903,7 +903,7 @@ def record(s, file):
                     h.write(f"file '{frames[-1][0].replace(chr(92), '/')}'\n")
                 codec = ['-c:v', 'libvpx-vp9'] if file.lower().endswith('.webm') else ['-c:v', 'libx264', '-pix_fmt', 'yuv420p']
                 subprocess.run([ff, '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', lst, '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', *codec, file],
-                               check=True, capture_output=True, timeout=600, creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
+                               check=True, capture_output=True, timeout=600)
         finally:
             shutil.rmtree(d, ignore_errors=True)
         v = s.page.viewport_size or {}

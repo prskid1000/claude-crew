@@ -57,7 +57,7 @@ def _shell_tail(n):
 
 def _gate(d, cmd, on_line=None):
     """& $KitCmd.dev gate -Dir d -Cmd cmd *>&1 (crafty.py): each output line to on_line -> exit code."""
-    p = subprocess.Popen([proc.python_exe(), '-X', 'utf8', osp.join(paths.SKILLS, 'crafty', 'crafty.py'), 'gate', '-Dir', d, '-Cmd', cmd], creationflags=proc.fg_flags(),
+    p = subprocess.Popen([proc.python_exe(), '-X', 'utf8', osp.join(paths.SKILLS, 'crafty', 'crafty.py'), 'gate', '-Dir', d, '-Cmd', cmd],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True, encoding='utf-8', errors='replace')
     for ln in p.stdout:
         if on_line:

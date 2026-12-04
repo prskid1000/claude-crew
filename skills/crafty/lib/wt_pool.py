@@ -2,7 +2,7 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L15 git · L29 slots · L81 worktrees · L124 lanes · L442 names · L645 helpers · L717 branches · L1108 sweep ·
-  L1141 pool · L1273 lease · L1587 release · L1712 sync · L1952 pool verb · L2068 sweep verb · L2293 progress
+  L1141 pool · L1273 lease · L1587 release · L1712 sync · L1953 pool verb · L2069 sweep verb · L2294 progress
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
@@ -1930,8 +1930,9 @@ def sync_repo(repo, dry_run=False):
             if os.name == 'nt':
                 import subprocess
                 try:
-                    subprocess.Popen(['git', '-C', _full(repo), 'maintenance', 'run', '--auto', '--quiet'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                     stderr=subprocess.DEVNULL, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0))
+                    from _kit.proc import spawn_hidden
+                    spawn_hidden(['git', '-C', _full(repo), 'maintenance', 'run', '--auto', '--quiet'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                 stderr=subprocess.DEVNULL)
                     r['maint'] = True
                 except OSError:
                     r['maint'] = False

@@ -16,4 +16,8 @@ Areas (each def's docstring names its old function, e.g. Get-KitStamp):
 Vendors: _kit/vendors/<kind>_<name>.py register themselves (adapters.register) when adapters.load() imports them.
 Tests: tests/py/core/test_kit_core.py.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
+Import side effect: proc.hide_console_children (Windows: no child of a console-less kit process opens a window).
 """
+from .proc import hide_console_children
+
+hide_console_children()
