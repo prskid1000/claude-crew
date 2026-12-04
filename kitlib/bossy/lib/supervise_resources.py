@@ -11,8 +11,8 @@ cards of supervise-stats / usage / task-clock / settings-edit by dynamic scope; 
 dash_live.write_dash_files, which renders once that renderer is ported.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L1003 shells · L1437 page · L2761 release ·
-  L2882 lines · L2923 cleanup · L3058 launch · L3171 pause · L3448 origin · L3490 page assets
+Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L1011 shells · L1445 page · L2769 release ·
+  L2890 lines · L2931 cleanup · L3066 launch · L3179 pause · L3456 origin · L3498 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -381,9 +381,11 @@ def qa_question_flags(now=None, held=None):
                        kind='QA QUESTION', who=f"{run} {q['c']}", age=f'{int(age)} min', problem=q['x'])
 
 
-def qa_left_out_flags(now=None):
-    """Get-KitQaLeftOutFlags: LEFT-OUT tasks with a fix route until a newer run covers them; IN TEST UNTESTED past qa.untestedHours."""
+def qa_left_out_flags(now=None, cleared=None):
+    """Get-KitQaLeftOutFlags: LEFT-OUT tasks with a fix route until a newer run covers them or the live task no longer has the
+    gap (cleared(id, reason) -> bool, default prepare.left_out_cleared; run.json is a snapshot); IN TEST UNTESTED past qa.untestedHours."""
     now = _dt(now) or util.now()
+    cleared = cleared or _need('pokey.lib.prepare:left_out_cleared')
     last = {}
     runs = []
     for rf in _need('crafty.lib.process_gates:qa_run_files')('run.json', 3):
@@ -403,6 +405,12 @@ def qa_left_out_flags(now=None):
                 last[str(lo['id'])] = {'run': r['kitRunName'], 'reason': str(lo.get('reason') or ''), 'fix': str(lo['fix'])}
     for i in sorted(k for k in last if last[k].get('fix')):
         lo = last[i]
+        try:
+            if cleared(i, lo['reason']):
+                last[i] = {}
+                continue
+        except Exception:
+            pass   # tracker unreachable: keep the flag
         yield flag('WATCH', f"LEFT-OUT {i} ({lo['run']}): {lo['reason']}", f"{lo['fix']}; then /testy again (bossy E6)", kind='LEFT-OUT', who=f"{i} ({lo['run']})", problem=lo['reason'])
     hrs = _p('qa.untestedHours')
     for tf in sorted(glob.glob(osp.join(glob.escape(paths.kit_path('tasks')), '*.json'))):

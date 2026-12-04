@@ -1,7 +1,7 @@
 """pokey prepare: a test-only run from a job (lead.md L1 Selection): run.json, lead-notes.md skeleton, Left out; -RunDir: print it;
 -Wait: detached once per job text (pokey.py L1398-1584). Usage: verb `prepare` (pokey.py VERBS). Last line RUN <run JSON>.
 Exit codes: 0 ok (WAITING too) · 1 crash · 2 usage.
-Sections: L14 guide doc · L85 deploy rows · L368 wait"""
+Sections: L14 guide doc · L115 deploy rows · L395 wait"""
 import json, os, os.path as osp, re, shutil, subprocess, sys, time
 
 from _kit import paths
@@ -39,6 +39,36 @@ def guide_doc_url(description, track, spec):
     docs = (track or {}).get('docs') if isinstance(track, dict) else None
     v = (mem(docs, spec['key']) or mem(docs, spec['legacy'])) if docs else None
     return str(v) if v else None
+
+
+def task_mrs(description, track):
+    """The task's MRs: tracking file first, else MR links in its text."""
+    from _kit.host import mr_url_parts
+    mrs = [x for x in (((track or {}).get('track') or {}).get('mrs') or []) if x]
+    if not mrs:
+        mrs = list(dict.fromkeys(f"{mu['repo'].split('/')[-1]}!{mu['n']}" for u in re.findall(r'https?://\S+?/(?:-/merge_requests|pulls?|pull-requests)/\d+', description or '')
+                                 if (mu := mr_url_parts(u))))
+    return mrs
+
+
+def left_out_cleared(tid, reason, task=None):
+    """True when a run's saved left-out reason ('no MRs' / 'no "<doc>" link') no longer holds on the live task (the run.json snapshot is old)."""
+    why = str(reason or '')
+    if not re.match(r'^(no MRs|no ".*" link)', why, re.I):
+        return False
+    from _kit import tracker
+    task = (tracker.get_task(str(tid)) if task is None else task) or {}
+    if not task.get('name'):
+        return False
+    if tracker.status_is(str(task.get('status') or ''), 'closed'):
+        return True   # nothing left to test
+    trk = read_json(paths.task_file(tid))
+    trk = trk if isinstance(trk, dict) else None
+    desc = str(task.get('description') or '')
+    if not task_mrs(desc, trk):
+        return False
+    spec = guide_doc_spec()
+    return not spec or bool(guide_doc_url(desc, trk, spec))
 
 
 def left_out_fix(tid, why):
@@ -165,7 +195,7 @@ def _prepare(job, job_file, job_base):
     from _kit.markdown import format_doc
     from pokey.lib.common import kit_cmd, new_kit_name, remove_name_key, task_key
     from pokey.lib.targets import qa_lanes, target_local_env
-    from _kit.host import host_project, invoke, mr_url_parts
+    from _kit.host import host_project, invoke
     jb = json.loads(read_text(job) if job_file else job)
     if not isinstance(jb, dict) or not (jb.get('runFolder') and jb.get('target')):
         raise RuntimeError('prepare: the job needs runFolder and target')
@@ -243,10 +273,7 @@ def _prepare(job, job_file, job_base):
         # 2. MRs (tracking, else MR links in the description) and the human testing doc
         trk = read_json(paths.task_file(tid))
         trk = trk if isinstance(trk, dict) else None
-        mrs = [x for x in (((trk or {}).get('track') or {}).get('mrs') or []) if x]
-        if not mrs:
-            mrs = list(dict.fromkeys(f"{mu['repo'].split('/')[-1]}!{mu['n']}" for u in re.findall(r'https?://\S+?/(?:-/merge_requests|pulls?|pull-requests)/\d+', str(tk.get('description') or ''))
-                                     if (mu := mr_url_parts(u))))
+        mrs = task_mrs(str(tk.get('description') or ''), trk)
         doc = guide_doc_url(str(tk.get('description') or ''), trk, g_spec)
         if not mrs:
             out('no MRs (tracking or task links)')
