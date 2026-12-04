@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L20 helpers · L124 outcomes · L426 summary · L785 patterns · L910 rules · L1219 retro due · L1248 tidy ·
-  L1560 collisions · L1592 decisions · L1679 run end · L1858 decision loops · L2219 params · L2328 ci tasks · L2442 planned ·
-  L2510 qa
+  L1563 collisions · L1595 decisions · L1682 run end · L1861 decision loops · L2222 params · L2331 ci tasks · L2445 planned ·
+  L2513 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
