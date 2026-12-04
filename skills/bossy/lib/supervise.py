@@ -471,10 +471,10 @@ TRACK_RULES = [
     (r'^ATTENTION \S+: no tracker id', 'ACT', None, 'Register its MRs under the real task id (the command in the line).'),
     (r'^(DONE|COMMENTED|DROPPED|MOVED|RELEASED)', 'INFO', 'auto-fixed: ', 'Tracker moved the task; nothing to do.'),
     (r'^CONFIG', 'INFO', None, 'A kit.local.json key is missing for this task; add it or register its MRs by hand.'),
-    (r'^LAG', 'ACT', None, "Promote it (& {dev} tracker status <id> <status>) or hold it on purpose (bossy.py track add -Task <id> -HoldPromotion '<why>')."),
+    (r'^LAG', 'ACT', None, "Promote it (python -X utf8 {dev} tracker status <id> <status>) or hold it on purpose (bossy.py track add -Task <id> -HoldPromotion '<why>')."),
     (r'^HOLD \S+: .*\(stale: ', 'ACT', None, 'Its run ended with the area never started: relaunch the area, or drop the hold (the command in the line).'),
     (r'^HOLD', 'INFO', None, 'Merge/promotion waits for the review or fix round; it resumes by itself.'),
-    (r'^ATTENTION \S+: could not set status', 'ACT', None, 'MRs merged, the tracker refused the status (track retries each round): check auth and tracker.statuses (& {dev} tracker view <id>), or set it by hand.'),
+    (r'^ATTENTION \S+: could not set status', 'ACT', None, 'MRs merged, the tracker refused the status (track retries each round): check auth and tracker.statuses (python -X utf8 {dev} tracker view <id>), or set it by hand.'),
     (r'^ATTENTION \S+: MRs merged, task id not readable', 'ACT', None, 'Re-track its MRs under the native id: track add -Task <id> -Mrs <refs>; track remove -Task <key> -Mrs <refs>.'),
     (r'^ATTENTION .*no testing-doc link', 'ACT', None, 'Add the testing doc links to the task: python -X utf8 <kit>/skills/crafty/devtools.py finish <id> <testing doc> --ai <ai doc> (the description\'s links block).'),
 ]
@@ -621,7 +621,7 @@ def sec_qa_bugs(sw):
         lst = '; '.join(f"{s.get('id')} {str(s.get('name'))[:70]}" for s in new)
         note = f' (run {open_runs[par]} is still testing: later bugs go into the next wave)' if open_runs.get(par) else ''
         sw.flag('ACT', f'{len(new)} new QA bug task(s) not being fixed{note}: {lst}',
-                f"ONE wave now: & {orch} bugbrief -Task <id> -Agent B-<code> -Repos <repos> -Mandate '<owner words>' [-Hints ...] per task (brief, tracking, /buildy args), the briefs in one file (a section per agent), one /buildy; fixed in a running wave instead: & {orch} track route -From <id> -To <task | run>.", ackNeeds='ref')
+                f"ONE wave now: python -X utf8 {orch} bugbrief -Task <id> -Agent B-<code> -Repos <repos> -Mandate '<owner words>' [-Hints ...] per task (brief, tracking, /buildy args), the briefs in one file (a section per agent), one /buildy; fixed in a running wave instead: python -X utf8 {orch} track route -From <id> -To <task | run>.", ackNeeds='ref')
     for v in (qb.get('views') or {}).values():   # cut short: no view outlives the sweep
         if v and v.get('pid'):
             proc.kill_tree(v['pid'])
@@ -663,7 +663,7 @@ def sec_failed_testing(sw):
     if back:
         orch = kit_script('bossy')
         sw.flag('ACT', f"{len(back)} task(s) failed testing, back to the dev flow, no fix MR linked: {'; '.join(back)}",
-                f"Fixed in another task's or run's wave: & {orch} track route -From <id> -To <task | run> [-Items <check ids>] [-Mrs <its fix MRs>], or & {orch} track add -Task <id> -Mrs <fix MRs>; not fixed yet: ONE /buildy mode 'bugfix' for all: & {orch} bugbrief -Task <id> -Agent B-<code> -Repos <repos> -Mandate '<owner words>' per task (reproduce locally first), then launch.",
+                f"Fixed in another task's or run's wave: python -X utf8 {orch} track route -From <id> -To <task | run> [-Items <check ids>] [-Mrs <its fix MRs>], or python -X utf8 {orch} track add -Task <id> -Mrs <fix MRs>; not fixed yet: ONE /buildy mode 'bugfix' for all: python -X utf8 {orch} bugbrief -Task <id> -Agent B-<code> -Repos <repos> -Mandate '<owner words>' per task (reproduce locally first), then launch.",
                 kind='FAILED TESTING', who=', '.join(b.split(' ')[0] for b in back), problem=f"no fix MR linked: {'; '.join(back)}", ackNeeds='ref')
     for w in fn('crafty.lib.task_items:Get-KitScopeWatch')() or []:   # live status names of no role
         sw.flag('WATCH', w['what'], w['action'])
@@ -685,7 +685,7 @@ def sec_decisions(sw):
     for d in (d for d in pd if d.get('kind') == 'envfix'):
         mins = f"{int((sw.now - ts(d.get('at'))) / 60)} min"
         sw.flag('ACT', f"ENV-FIX {d.get('id')} waiting {mins} ({d.get('run')}/{d.get('agent')}, item {d.get('item')}): {d.get('question')}",
-                f"Fix it (you or kitty kind env: config, paths, a hung train, shared DB repair; never start a service no live lease or person asked for), then & {orch} decide answer -Id {d.get('id')} -By coordinator -Answer 'done: <what you did>' (cannot: 'cannot: <why>')",
+                f"Fix it (you or kitty kind env: config, paths, a hung train, shared DB repair; never start a service no live lease or person asked for), then python -X utf8 {orch} decide answer -Id {d.get('id')} -By coordinator -Answer 'done: <what you did>' (cannot: 'cannot: <why>')",
                 kind='ENV-FIX', who=f"{d.get('agent')} ({d.get('run')}), item {d.get('item')}", age=mins, problem=d.get('question'))
     dd = [d for d in pd if d.get('kind') != 'envfix']
     blk, fyi = [d for d in dd if d.get('blocking') is not False], [d for d in dd if d.get('blocking') is False]

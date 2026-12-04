@@ -160,7 +160,7 @@ def env_rows(envs, now):
             h1 = next((h for h in (ev.get('holds') or []) if sv['service'] in (h.get('services') or []) and h.get('at') and (now - _at(h['at'])).total_seconds() / 60 >= hold_watch), None)
             if h1 and why and not [w for w in why if not str(w).startswith('hold:')]:
                 fl.append(_watch(f"{ev['env']} {sv['service']} kept up only by {h1.get('who')}'s hold for {int((now - _at(h1['at'])).total_seconds() / 60)} min (no lease)",
-                                 f"Done with it: & {_local()} unhold -Env {ev['env']} -Agent {h1.get('who')}"))
+                                 f"Done with it: python -X utf8 {_local()} unhold -Env {ev['env']} -Agent {h1.get('who')}"))
         for h in (h for h in (ev.get('holds') or []) if h.get('owner')):
             own.append(f"owner hold {ev['env']} [{','.join(h.get('services') or [])}] until {h.get('until')} (unhold -Env {ev['env']} -Agent {h.get('who')} when done)")
         # K20n: a down service a live (not grace) holder needs flags; a planned stop (why idle...) restarts on demand: WATCH until
@@ -173,7 +173,7 @@ def env_rows(envs, now):
             lvl = 'WATCH' if d1.get('state') == 'blocked' or (planned and not stale) else 'ACT'
             if lh:
                 act = (f"Nothing to do: it starts on its holder's next use (ACT if still down after {util._num(pd_min)} min of use)" if lvl == 'WATCH' and planned else
-                       f"kitty kind env: & {_local()} logs -Env {ev['env']} -Service {d1['service']}, then restart -Env {ev['env']} -Services {d1['service']}")
+                       f"kitty kind env: python -X utf8 {_local()} logs -Env {ev['env']} -Service {d1['service']}, then restart -Env {ev['env']} -Services {d1['service']}")
                 wy = f" ({d1['why']})" if d1.get('why') else ''
                 fl.append({'level': lvl, 'what': f"SERVICE DOWN: {ev['env']} {d1['service']} is {d1.get('state')}{wy} while {', '.join(lh)} hold{'s' if len(lh) == 1 else ''} it", 'action': act})
         if down:
@@ -269,12 +269,12 @@ def spike_flag(lg, envs, auto_fix=False, known=(), sw=None):
             r = run_kit('envy', ['restart', '-Env', ev['env'], '-Services', svc, '-Agent', 'supervise'], min(120.0, _left(sw)))
             return {'level': 'ACT' if r.code else 'INFO',
                     'what': f"{'ERROR SPIKE' if r.code else 'auto-fixed'}: {where} failed to start while {lg['dep']} was down; it is up now: restarted once" + (f' - FAILED: {str(r.out).strip()}' if r.code else ''),
-                    'action': f"& {_local()} logs -Env {ev['env']} -Service {svc}"}
+                    'action': f"python -X utf8 {_local()} logs -Env {ev['env']} -Service {svc}"}
         if not up:
             return {'level': 'ACT', 'what': f"ERROR SPIKE: {where} failed to start: {lg['dep']} is down: {lg['first']}", 'action': f"Bring {lg['dep']} up; the next heartbeat restarts {svc} once (-AutoFix).",
                     'kind': cells['kind'], 'who': cells['who'], 'problem': f"{svc} failed to start: {lg['dep']} is down", 'next': f"bring {lg['dep']} up"}
     return {'level': 'ACT', 'what': f"ERROR SPIKE: {where}, {cnt} new error line(s), {lg['cls']}: {lg['first']}",
-            'action': f"& {_local()} logs -Env {ev['env'] if ev else '<env>'} -Service {svc}; a branch layer in that release caused it -> its agent (board msg), else kitty kind env", **cells}
+            'action': f"python -X utf8 {_local()} logs -Env {ev['env'] if ev else '<env>'} -Service {svc}; a branch layer in that release caused it -> its agent (board msg), else kitty kind env", **cells}
 
 
 # ---- status: envy status -Json, cached by what it reads; prefetched at sweep start
@@ -439,7 +439,7 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
     _STATUS = _STATUS_ERR = None
     er = env_rows(envs, now)
     if se:
-        out.append(_watch(f'LOCAL ENV STATUS unread this sweep: {se} (down services cannot flag)', f'& {_local()} status; slow or failing: kitty kind env'))
+        out.append(_watch(f'LOCAL ENV STATUS unread this sweep: {se} (down services cannot flag)', f'python -X utf8 {_local()} status; slow or failing: kitty kind env'))
     if not early:
         out += er['rows']
     out += er['flags'] + [{'info': o} for o in er['owner']]
@@ -453,7 +453,7 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
         for s in (s for s in ev.get('services') or [] if s.get('waitMin') is not None and int(s['waitMin']) >= stuck_min):
             ls = ', '.join(x for x in (l.get('agent') for l in ev.get('leases') or []) if x)
             out.append(_watch(f"START WAITS: {e} {s['service']} {s.get('state')} for {s['waitMin']} min; leases: {ls}",
-                              f"free RAM: & {kit_cmd('bossy')} cleanup (idle services, browsers), stop idle lanes; & {_local()} status -Env {e}"))
+                              f"free RAM: python -X utf8 {kit_cmd('bossy')} cleanup (idle services, browsers), stop idle lanes; python -X utf8 {_local()} status -Env {e}"))
         for s in (s for s in ev.get('services') or [] if int(s.get('restarts30') or 0) > 2):
             out.append(_watch(f"RESTART LOOP: {e} {s['service']} restarted {s['restarts30']} times in 30 min", f"evidence envy.py logs -Env {e} -Service {s['service']}"))
         tr = ev.get('train')
@@ -467,7 +467,7 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
             fl = [x for x in td.get('failed') or [] if x]
             out.append({'level': 'ACT', 'what': f"TRAIN STALLED: {e} train {td.get('id')} in '{td.get('phase')}' ended {util.hhmm(td.get('at'))}: {td.get('why')}; {len(td.get('requests') or [])} request(s) requeued"
                         + (f", {', '.join(fl)} failed (stalled twice or died 3 times)" if fl else ''),
-                        'action': f"& {_local()} status -Env {e} (the next train runs them); " + ('failed: their agents look at the build log and redeploy; ' if fl else '') + f'repeats: kitty kind env with envy.py logs -Env {e}'})
+                        'action': f"python -X utf8 {_local()} status -Env {e} (the next train runs them); " + ('failed: their agents look at the build log and redeploy; ' if fl else '') + f'repeats: kitty kind env with envy.py logs -Env {e}'})
         hr = ev.get('halfRestored')
         if hr:
             out.append({'level': 'ACT', 'what': f"HALF-RESTORED: {e} restore to {hr.get('mark')} failed part way {util.hhmm(hr.get('at'))}: {hr.get('why')}",
@@ -502,7 +502,7 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
                       and b.get('beat') and _at(b['beat']) and _at(b['beat']) > now - datetime.timedelta(minutes=bm))
         if mp_n >= mp_max:
             out.append(_watch(f'MEMORY PRESSURE: {mp_n} lane service stop(s) under memory pressure in 60 min (localEnv.pressureStopsPerHour {mp_max}), {mp_live} devy / checky agent(s) live',
-                              f"Start no new run, agent or lane until it clears (agent cap now: {max(1, mp_live - 1)}); free RAM: & {kit_cmd('bossy')} cleanup"))
+                              f"Start no new run, agent or lane until it clears (agent cap now: {max(1, mp_live - 1)}); free RAM: python -X utf8 {kit_cmd('bossy')} cleanup"))
     # no large writes (owner 2026-11-18): a schema grown past data.maxRows / data.maxMB since its baseline -> WATCH (sizes: a background
     # envy sql -Query schemaSizes; rows may be estimates, so a row flag also needs 1 MB more)
     dc_rows, dc_mb, dc_base_h, dc_at = fparam('data.maxRows', 10000), fparam('data.maxMB'), fparam('localEnv.dataBaselineHours', 24), stamp(now)

@@ -236,7 +236,7 @@ def check(j, out):
     k = lambda n: f'{int(n / 1000 + 0.5)}k'
     out.append(f"CONTEXT-CHECK: context {k(ctx)} (self-check at {k(th)}, next at {k(th + every)}): decide now: continue when the rest of this "
                f"phase fits (reads in ranges, no new phase), else hand off at the phase end (crafty.py checkpoint -Brief, board leave -Handoff, "
-               f"a fresh agent); record it: & '{orch}' board check -Decision continue|handoff -Reason '<why>' -Ctx {key}")
+               f"a fresh agent); record it: python -X utf8 '{orch}' board check -Decision continue|handoff -Reason '<why>' -Ctx {key}")
 
 
 def main():
