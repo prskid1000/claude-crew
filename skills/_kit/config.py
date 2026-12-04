@@ -118,8 +118,11 @@ def _empty(v):
 
 
 def setting(key, default=None, kit=None):
-    """Get-KitSetting: the value at a dotted key; missing, None, '' or an empty list -> default."""
+    """The value at a dotted key; missing, None, '' or an empty list -> default. A map (dict) default merges per key under the layers'
+    map: a layer adds or overrides entries, never drops the kit's others (budget.prices with one model kept the rest priced)."""
     v = cfg_at(effective(kit), key)
+    if isinstance(default, dict) and isinstance(v, dict):
+        return merge_config(default, v)
     return default if _empty(v) else v
 
 

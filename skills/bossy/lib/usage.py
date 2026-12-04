@@ -319,12 +319,12 @@ _PRICES = [None]
 
 
 def usage_cost_split(tok, model):
-    """Get-KitUsageCostSplit: [in, out, cache read, cache write] USD; None = not priced."""
-    pr = config.setting('budget.prices', None)
-    if not pr:
-        if _PRICES[0] is None:
-            _PRICES[0] = (_example().get('budget') or {}).get('prices') or {}
-        pr = _PRICES[0]
+    """Get-KitUsageCostSplit: [in, out, cache read, cache write] USD; None = not priced; a local/<model> = 0 (runs on this machine)."""
+    if re.match(r'^local/', model or ''):
+        return [0.0, 0.0, 0.0, 0.0]
+    if _PRICES[0] is None:
+        _PRICES[0] = (_example().get('budget') or {}).get('prices') or {}
+    pr = config.setting('budget.prices', dict(_PRICES[0]))   # a layer's prices add to the kit's, per model
     if not pr or not model:
         return None
     mid = re.sub('^claude-', '', re.sub(r'\[[^\]]*\]$', '', model.lower()))

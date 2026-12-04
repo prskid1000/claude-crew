@@ -28,7 +28,7 @@ a non-kit dir).
 
 Sections: L44 coverage · L62 paths · L71 state · L119 the one name normaliser (owner 2026-11-25) · L298 kitlog · L427 load ·
   L1005 lint · L1425 lint command · L1712 audit · L1841 registry · L1902 runOn · L1961 tools · L2049 parity · L2745 arch lint ·
-  L2981 prose · L3088 code · L3280 sections · L3404 budget · L3425 migrate · L3673 plugins · L3842 state lint · L4030 main
+  L2981 prose · L3088 code · L3280 sections · L3404 budget · L3425 migrate · L3673 plugins · L3845 state lint · L4033 main
 """
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
@@ -3789,8 +3789,11 @@ def settings_explain(key, kit=None):
         lv, lw = plugin('settings')._learned_now(key, kd, load_json(kit_path('param-state', kit=kit))[0] or {}, str(cfg_at(resolve_config(layers), 'params.learning') or 'on') == 'on')
         if lw != 'default':
             rows, won, kd = rows + [(lw, lv)], lw, lv
+    val = kd if won in ('kit', 'learned', 'pinned') else cfg_at(resolve_config(layers), key)
+    if isinstance(kd, dict) and isinstance(val, dict) and won not in ('kit', 'learned', 'pinned'):   # a map merges per key over the kit's (_kit.config.setting)
+        val, won = merge_config(kd, val), f'{won} (merged over kit)'
     return {'key': key, 'layers': [{'layer': n, 'value': v} for n, v in rows], 'winner': won, 'locked': lock,
-            'value': kd if won in ('kit', 'learned', 'pinned') else cfg_at(resolve_config(layers), key),
+            'value': val,
             'example': smp if smp is not None and plugin('settings')._sample(ex, key, smp) else None}
 
 def local_config(kit, fname):

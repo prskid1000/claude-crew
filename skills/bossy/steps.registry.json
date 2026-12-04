@@ -29,7 +29,7 @@
   "maps": ["repoAliases", "naming.products", "gitHostApi.commands", "tracker.statusMap", "qa.seatGB", "qa.testerViewport", "deploy.minIntervalHours", "browsers.chromePolicies",
    "setup", "budget.agentCap", "budget.prices", "budget.estimate", "budget.defaults", "models.tiers", "models.runOn", "tools.roles", "commit.precommitStrict"],
   "ordered": ["worktreeRoots", "tests.maven.testFor"],
-  "skip": ["configVersion", "localFiles"], "undeclared": 0,
+  "skip": ["configVersion", "localFiles"], "undeclared": 0, "unitSpellings": 11,
   "views": { "QA on this machine": { "audience": ["qa"], "layer": ["machine"] }, "org-locked": { "state": ["locked"] }, "changed this week": { "state": ["week"] },
    "dev steps": { "audience": ["dev"], "kind": ["step", "policy"] }, "machine resources": { "audience": ["machine"] } }
  },

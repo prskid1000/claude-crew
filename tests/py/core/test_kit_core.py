@@ -28,6 +28,23 @@ def test_setting_empty_values_give_default(kit_env):
     assert config.setting('s', 'd') == 'd' and config.setting('l', ['d']) == ['d'] and config.setting('z', 7) == 0 and config.setting('f', True) is False
 
 
+def test_map_setting_merges_over_kit_default(kit_env):
+    with open(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:
+        fh.write(json.dumps({'budget': {'prices': {'fable-5-2': [8, 40, 0.2, 10], 'opus-5-5': [5, 25, 0.5, 6]}}}))
+    config.reload()
+    kit = {'opus-5-5': [4, 20, 0.2, 5], 'haiku-5-5': [0.1, 0.5, 0.01, 0.125]}
+    assert config.setting('budget.prices', kit) == {'opus-5-5': [5, 25, 0.5, 6], 'haiku-5-5': [0.1, 0.5, 0.01, 0.125], 'fable-5-2': [8, 40, 0.2, 10]}
+    assert kit == {'opus-5-5': [4, 20, 0.2, 5], 'haiku-5-5': [0.1, 0.5, 0.01, 0.125]}   # the caller's default is not changed
+    assert config.setting('budget.none', kit) == kit and config.setting('budget.prices') == {'fable-5-2': [8, 40, 0.2, 10], 'opus-5-5': [5, 25, 0.5, 6]}
+    from bossy.lib import usage
+    old, usage._PRICES[0] = usage._PRICES[0], kit
+    try:   # the kit's haiku price stays under a machine layer that names only fable + opus; a local model costs 0
+        assert usage.usage_cost_split([1e6, 0, 0, 0, 0], 'claude-haiku-5-5') == [0.1, 0, 0, 0]
+        assert usage.usage_cost_split([1e6, 1e6, 0, 0, 0], 'local/qwen3') == [0.0, 0.0, 0.0, 0.0]
+    finally:
+        usage._PRICES[0] = old
+
+
 def test_as_list_gitlab_group_and_none_safe_reads(kit_env, monkeypatch):
     from _kit import leases, params, tracker
     with open(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), 'w', encoding='utf-8') as fh:

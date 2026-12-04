@@ -492,7 +492,7 @@ def local(client: Literal['claude', 'desktop', 'code', 'status', 'bench', 'resol
             return _js(rs)
         print(f"{rs['on']}   {unit} ({rs['why']})")
         if rs['launch']:
-            print(f"launch: {rs['launch']}; refused or exit 3: spawn it on the cloud and say so (Add-KitRunOnFallback logs a workflow step's)")
+            print(f"launch: {rs['launch']}; refused or exit 3: spawn it on the cloud and say so (add_run_on_fallback logs a workflow step's)")
         return 0
     if client == 'run':
         return _run_job(job_file, fnv, deadline_sec, agent)
