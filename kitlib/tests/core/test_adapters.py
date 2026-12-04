@@ -1,7 +1,7 @@
-"""kitlib/tests/core/test_adapters.py in pytest: adapter contracts (kitlib/crafty/parity.json): caps (has_cap, UNSUPPORTED, fallbacks), tags parity,
+"""adapter contracts (kitlib/crafty/parity.json): caps (has_cap, UNSUPPORTED, fallbacks), tags parity,
 tracker retag, the secret store, deploy run kinds, data stores, transcripts, the device registry, browser engines, login surfaces,
 local-env caps off. Vendor CLIs faked (fake_exe); verbs not ported yet are xfail (kitfn / cli).
-Usage: python -X utf8 -m pytest kitlib/tests/core/test_adapters.py (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area adapters. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, re, sys
 import os.path as osp
 
@@ -67,7 +67,7 @@ CAPS = {'declOff': lambda c, t: not _fk(c, t)[0].has_cap('tracker', 'fk', 'check
 
 
 @pytest.mark.parametrize('check', list(CAPS))
-def test_caps(kit_conf, tmp_path, check):
+def test_caps_case_holds(kit_conf, tmp_path, check):
     assert CAPS[check](kit_conf, tmp_path)
 
 
@@ -151,6 +151,7 @@ def test_tags_parity(tags, check):
     assert TAGS[check](tags)
 
 
+@pytest.mark.real
 def test_tracker_retag(kit, cli):
     tnd = osp.join(kit, '.state', 'tracker-none')
     set_json(osp.join(kit, 'skills', 'crafty', 'kit.local.json'), TAG_CONF)
@@ -480,6 +481,7 @@ def test_web_login(kit_conf, monkeypatch):
 
 
 # ---- local-env caps off (no localEnv, no devices, no tenants): supervise and health print no WATCH / ACT for lanes, marks, partitions, phones
+@pytest.mark.real
 def test_local_env_caps_off(cli):
     rx = re.compile(r'(?i)lane|mark|tenant|partition|phone|device|local env|envy')
     j = json.loads(cli('bossy', 'supervise', '-Json', env={'KIT_TRACKER_TYPE': 'none'}).stdout)

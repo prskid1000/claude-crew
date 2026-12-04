@@ -1,7 +1,7 @@
 """Session history (owner 2026-12-04): 2 fake transcripts, one resumed (a CLI version change), one compacted; the second read
 parses only new lines; a workflow step session, a hidden one, context per call, unpriced tokens; the History block's copy chip,
 folded groups and the step session -> run match.
-Usage: pytest kitlib/tests/supervise. Exit codes: pytest's."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area session-history. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, json
 import pytest
 

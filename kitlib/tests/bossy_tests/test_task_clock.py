@@ -1,22 +1,12 @@
 """task-clock: clock phases (vocab clockPhases), the per-task clock (bossy.lib.task_clock), supervise TASK CLOCK, the wave-brief split
-check, dead-workflow holds (track run), dev-env tags / close / precheck, the USAGE LIMIT ACT, check python -Tests <folder>.
-Port of kitlib/tests/bossy_tests/test_task_clock.py. Usage: python -X utf8 kitlib/tests/kit_tests.py --area task-clock. Exit codes: pytest's."""
+check, dead-workflow holds (track run), dev-env tags / close / precheck, the USAGE LIMIT ACT, check python -Tests <folder>. Usage: python -X utf8 kitlib/tests/kit_tests.py --area task-clock. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, json, os, subprocess, sys
 import os.path as osp
 
 import pytest
 
-from conftest import clean_env, copy_kit
+from conftest import clean_env
 from helpers import kitfn, save_git_repo, set_json, git
-
-
-@pytest.fixture(scope='module')
-def mkit(tmp_path_factory):
-    """One kit copy for the subprocess checks (devtools.py, kitbag.py, crafty.py)."""
-    base = tmp_path_factory.mktemp('tc')
-    k = copy_kit(str(base / '.claude'), ['skills/', 'kitlib/', 'ROUTER.md', 'AGENTS.md'])
-    os.makedirs(base / 'home', exist_ok=True)
-    return k
 
 
 def _py(kit, script, *args):
@@ -35,12 +25,12 @@ def test_clock_phase():
     assert clock_phase('crafty.py', 'check', {'Step': 'e2e'})['phase'] == 'local'
 
 
-def test_clock_rows(mkit, monkeypatch):
-    set_json(osp.join(mkit, '.state', 'tasks', 'T7.json'), {'task': 'T7', 'schemaVersion': 1})
+def test_clock_rows(module_kit, monkeypatch):
+    set_json(osp.join(module_kit, '.state', 'tasks', 'T7.json'), {'task': 'T7', 'schemaVersion': 1})
     for a in (['proof', 'T7'], ['docgaps'], ['mr', 'T7', '--check']):
-        _py(mkit, 'kitlib/crafty/devtools.py', *a)
+        _py(module_kit, 'kitlib/crafty/devtools.py', *a)
     import _kit.config, _kit.log, _kit.paths
-    monkeypatch.setattr(_kit.paths, 'KIT_DIR', mkit)
+    monkeypatch.setattr(_kit.paths, 'KIT_DIR', module_kit)
     _kit.config.reload()
     try:
         rows = list(_kit.log.read_log(['clock'], datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=5)))
@@ -143,10 +133,10 @@ def test_flags_budget(clock):
 
 
 # ---- wave-brief split check (owner 2026-11-25): shared files or same repo + task in sequence = refused, nothing written; disjoint = rendered
-def test_wave_brief_split(mkit, tmp_path):
+def test_wave_brief_split(module_kit, tmp_path):
     def case(nm, ags, ov=''):
         j, md = set_json(tmp_path / f'{nm}.json', {'name': nm, 'today': 'x', 'mandate': ['m'], 'task': 'T1', 'overlaps': ov, 'agents': ags}), tmp_path / f'{nm}.md'
-        r = _py(mkit, 'kitlib/crafty/devtools.py', 'render', 'wave-brief', j, str(md))
+        r = _py(module_kit, 'kitlib/crafty/devtools.py', 'render', 'wave-brief', j, str(md))
         return f"{'wave-brief refused' in r.stdout + r.stderr}/{md.exists()}"
     A = lambda i, it, ar, rp, ps, **kw: dict(id=i, items=it, area=ar, paths=ps, **({'repos': rp} if rp else {}), **kw)
     got = [case('share', [A('web-a', 'A1', 'a', 'web', ['src/app/**']), A('web-b', 'A2', 'b', 'web', ['src/app/x.ts'])]),
@@ -165,13 +155,13 @@ def test_track_dead_hold(kit_env):
     assert finished() is not None and track_add is not None   # the journal set-up comes with the bossy track port (the old script 'dead-hold' block)
 
 
-def test_naming_tags_dev_env(mkit):
-    cfg = osp.join(mkit, 'skills', 'crafty', 'kit.local.json')
+def test_naming_tags_dev_env(module_kit):
+    cfg = osp.join(module_kit, 'skills', 'crafty', 'kit.local.json')
     with open(cfg, 'w', encoding='utf-8') as fh:
         json.dump({'steps': {'tags': {'kind': 'on', 'flow': 'on'}}}, fh)
     try:
-        ok = _py(mkit, 'kitlib/bossy/kitbag.py', 'naming', 'tags', '--have', 'feature,website', 'kind=chore', 'flow=dev-env')
-        bad = _py(mkit, 'kitlib/bossy/kitbag.py', 'naming', 'tags', 'flow=staging')
+        ok = _py(module_kit, 'kitlib/bossy/kitbag.py', 'naming', 'tags', '--have', 'feature,website', 'kind=chore', 'flow=dev-env')
+        bad = _py(module_kit, 'kitlib/bossy/kitbag.py', 'naming', 'tags', 'flow=staging')
     finally:
         os.remove(cfg)
     assert ','.join(json.loads(ok.stdout)['tags']) == 'chore,dev-env,website'
@@ -183,7 +173,7 @@ def test_track_on_merged_closed(kit_env):
     assert track_add is not None   # set-up: host verb merged, tracker status review, Set-TrackerStatus recorded (the old script 'dev-env-close' block)
 
 
-def test_precheck_dev_env(mkit, tmp_path):
+def test_precheck_dev_env(module_kit, tmp_path):
     repo = tmp_path / 'dv-repo'
     repo.mkdir()
     (repo / 'app.cfg').write_text('retries = 3\n', encoding='utf-8')
@@ -195,7 +185,7 @@ def test_precheck_dev_env(mkit, tmp_path):
                                               'risks': [{'text': 'none: one key'}]})
 
     def pc(*kind):
-        r = _py(mkit, 'kitlib/crafty/devtools.py', 'precheck', 'DV9', '--dir', str(repo), '--spec', spec, *kind, '--json')
+        r = _py(module_kit, 'kitlib/crafty/devtools.py', 'precheck', 'DV9', '--dir', str(repo), '--spec', spec, *kind, '--json')
         j = json.loads(r.stdout or '[]')
         return [x.get('code') for x in (j if isinstance(j, list) else [j])]
     (repo / 'app.cfg').write_text('retries = 3\nlane_host = lane\n', encoding='utf-8')
@@ -204,7 +194,7 @@ def test_precheck_dev_env(mkit, tmp_path):
     (repo / 'app.cfg').write_text('retries = 5\nlane_host = lane\n', encoding='utf-8')
     save_git_repo(repo, 'chore: more retries')
     chg, plain = pc('--kind', 'dev-env'), pc()
-    bad = _py(mkit, 'kitlib/crafty/devtools.py', 'precheck', 'DV9', '--kind', 'staging').returncode
+    bad = _py(module_kit, 'kitlib/crafty/devtools.py', 'precheck', 'DV9', '--kind', 'staging').returncode
     assert 'DEFAULTS' not in new and 'LOOP' in new and 'DEFAULTS' in chg and 'DEFAULTS' not in plain and 'LOOP' in plain and bad == 2, (new, chg, plain, bad)
 
 
@@ -239,21 +229,21 @@ def py_val(tmp_path_factory):
     return str(d)
 
 
-def _check_show(mkit, d, tests):
-    r = _py(mkit, 'kitlib/crafty/crafty.py', 'check', '-Dir', d, '-Step', 'test', '-Tests', tests, '-Show')
+def _check_show(module_kit, d, tests):
+    r = _py(module_kit, 'kitlib/crafty/crafty.py', 'check', '-Dir', d, '-Step', 'test', '-Tests', tests, '-Show')
     out = r.stdout + r.stderr
     if 'not ported' in out or 'pending' in out.lower():
         pytest.xfail('awaiting crafty porter: crafty.py check')
     return out
 
 
-def test_check_tests_folder_cases(mkit, py_val):
+def test_check_tests_folder_cases(module_kit, py_val):
     import re
-    out = _check_show(mkit, py_val, 'cases')
+    out = _check_show(module_kit, py_val, 'cases')
     assert re.search(r'test\s*:.*\bcases\b', out) and 'test_c.py' not in out, out
 
 
-def test_check_tests_folder_scripts(mkit, py_val):
+def test_check_tests_folder_scripts(module_kit, py_val):
     import re
-    out = _check_show(mkit, py_val, 'validation')
+    out = _check_show(module_kit, py_val, 'validation')
     assert re.search(r'test\s*:.*"validation/test_alpha\.py"', out) and not re.search(r'unittest|helper\.py', out), out

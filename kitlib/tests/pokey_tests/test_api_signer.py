@@ -1,5 +1,4 @@
-"""pokey api: the 'command' auth signer runs as an argument list, through the shell only with | > < & ^. Usage: python -X utf8 -m pytest kitlib/tests -m pokey_node.
-Exit codes: pytest's."""
+"""pokey api: the 'command' auth signer runs as an argument list, through the shell only with | > < & ^. Usage: python -X utf8 kitlib/tests/kit_tests.py --area api-signer. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import sys
 
 import pytest

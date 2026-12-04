@@ -1,5 +1,5 @@
 """kitlib/_kit shared core: config layers, paths, state io, kitlog, the CLI flag parser, adapters.
-Usage: python -X utf8 -m pytest (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area config. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os
 import os.path as osp
 from typing import Literal
@@ -160,6 +160,7 @@ def test_fakes_fail_closed():
         gitlab_shim({})('mr.get', {'repo': 'g/r', 'n': 1})
 
 
+@pytest.mark.real
 def test_entry_runs_ported_and_pending(run, kit, capsys):
     r = run('crafty', 'dir', '-Agent', 'A 1', '-Name', 'n.md')
     assert r.returncode == 0 and r.stdout.strip() == osp.join(kit, '.runtime', 'work', 'agents', 'a-1', 'n.md')

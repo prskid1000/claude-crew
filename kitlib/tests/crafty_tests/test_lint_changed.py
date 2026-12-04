@@ -1,10 +1,11 @@
 """crafty lint_changed.py flat_cfg_dir: eslint runs where the nearest eslint.config.* sits; none up to the root (a legacy
 .eslintrc) -> the package's own cwd.
-Usage: python -X utf8 -m pytest kitlib/tests/crafty_tests/test_lint_changed.py. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import sys
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area lint-changed. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os.path as osp
 
-sys.path.insert(0, osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'kitlib', 'crafty'))
+from helpers import kit_import_path
+
+kit_import_path('crafty')
 import lint_changed as L  # noqa: E402
 
 

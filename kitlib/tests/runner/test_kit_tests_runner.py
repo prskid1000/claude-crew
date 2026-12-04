@@ -1,6 +1,6 @@
 """runner: kitlib/tests/kit_tests.py (the port of kitlib/tests/kit_tests.py): area names, rule-full-near refusal, junit tables, the failed-area log
 (carry-in kit-testplan-flaky-2: <runtime>/logs/kit-tests-fail, newest 20), receipts, and one end-to-end run on a throw-away kit.
-Usage: python -X utf8 -m pytest kitlib/tests/runner. Exit codes: pytest's."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area kit-tests-runner. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import importlib.util, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
 from pathlib import Path
@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from conftest import SRC, clean_env
+from helpers import kit_import_path
 
 
 @pytest.fixture(scope='module')
@@ -147,7 +148,7 @@ def test_end_to_end_wide_refused_exit_2(mini_kit, tmp_path):
 
 def test_impact_pick_counts_only_edited_lines_of_a_moved_file(tmp_path):
     """kitbag_flow diff_u0: a renamed file, or one copied behind a forwarder at its old path, changes only its edited lines."""
-    sys.path.insert(0, osp.join(SRC, 'kitlib', 'bossy'))
+    kit_import_path('bossy')
     import kitbag
     fl, r = kitbag.plugin('flow'), str(tmp_path)
     g = lambda *a: subprocess.run(['git', '-C', r, *a], capture_output=True, text=True, check=True).stdout

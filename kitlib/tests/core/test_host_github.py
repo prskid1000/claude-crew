@@ -1,6 +1,6 @@
-"""kitlib/tests/core/test_github.py in pytest: the github host + ci vendor on recorded gh answers (gh faked behind _kit.proc.run_exe), the github
+"""the github host + ci vendor on recorded gh answers (gh faked behind _kit.proc.run_exe), the github
 tracker, inTest only after a recorded deploy (CLI + Set-TrackerStatus), MR keys.
-Usage: python -X utf8 -m pytest kitlib/tests/core/test_github.py (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area host-github. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, re
 import os.path as osp
 
@@ -136,6 +136,7 @@ def test_github_tracker_comment_ids_edit_delete_and_move(kit_conf, fake_exe):
     assert m1 == 'moved #8 under #5' and len([x for x in log if x.startswith('issue edit 5')]) == 1 and m2 == 'moved #6 under #5' and m3.startswith('moved #8 to o/r2')
 
 
+@pytest.mark.real
 def test_tracker_comment_file_is_the_body(cli, tmp_path):
     f = tmp_path / 'c.md'
     f.write_text('body text\n', encoding='utf-8')
@@ -214,12 +215,6 @@ def _track(kit, monkeypatch, task, mrs):
     jsonio.update_task_index(task, lambda x: x.update(track={'task': task, 'mrs': mrs}))
 
 
-def _record(kit, target, mrs):
-    from datetime import datetime
-    with open(osp.join(kit, '.state', 'deploys.jsonl'), 'a', encoding='utf-8') as fh:
-        fh.write(json.dumps({'at': datetime.now().isoformat(timespec='seconds'), 'event': 'record', 'target': target, 'mrs': mrs}) + '\n')
-
-
 def test_intest_refused_without_deploy(tr):
     it1 = tr.new('qa-fx-tracker-intest', 'T intest')
     raw = tr('status', it1, 'for test')
@@ -253,9 +248,9 @@ def test_intest_needs_every_tracked_mr(tr, kit, monkeypatch):
     it3 = tr.new('qa-fx-tracker-intest3', 'T intest 3')
     _track(kit, monkeypatch, it3, ['web!5', 'web!6'])
     m0 = tr('status', it3, 'inTest', '-Deployed', 'stage')
-    _record(kit, 'stage', ['web!5'])
+    add_deploy_record(kit, 'stage', ['web!5'])
     m1 = tr.out(tr('status', it3, 'inTest', '-Deployed', 'stage'))
-    _record(kit, 'stage', ['grp/web!6'])
+    add_deploy_record(kit, 'stage', ['grp/web!6'])
     m2 = tr.out(tr('status', it3, 'inTest', '-Deployed', 'stage'))
     assert m0.returncode != 0 and 'lists its MR(s) webapp!5, webapp!6' in tr.out(m0) and 'lists its MR(s) webapp!6' in m1 and 'webapp!5,' not in m1
     assert 'not set' not in m2 and tr.status(it3) == 'in test'
@@ -264,7 +259,7 @@ def test_intest_needs_every_tracked_mr(tr, kit, monkeypatch):
 def test_intest_match_forms(tr, kit, monkeypatch):
     it4 = tr.new('qa-fx-tracker-intest4', 'T intest 4')
     _track(kit, monkeypatch, it4, ['web!5,web!6'])
-    _record(kit, 'prodx', ['https://git.example.com/grp/webapp/-/merge_requests/5', 'webapp!6'])
+    add_deploy_record(kit, 'prodx', ['https://git.example.com/grp/webapp/-/merge_requests/5', 'webapp!6'])
     r = tr('status', it4, 'inTest', '-Deployed', 'prodx')
     assert r.returncode == 0 and 'not set' not in tr.out(r) and tr.status(it4) == 'in test'
 

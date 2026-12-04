@@ -1,10 +1,12 @@
 """kitlib/crafty/guard_server.py: one request answered in the caller's env, stop ends it, an unloadable guard exits 1 + marks.
-Usage: python -X utf8 -m pytest kitlib/tests/core/test_kit_guard_server.py (through crafty.py gate). Exit codes: 0 pass · 1 a test failed."""
-import json, os, sys, threading, time
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-server. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import json, os, threading, time
 import os.path as osp
 
-sys.path.insert(0, osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'kitlib', 'crafty'))
-import guard_server   # noqa: E402
+from helpers import kit_import_path
+
+kit_import_path('crafty')
+import guard_server  # noqa: E402
 
 
 def test_guard_server_answers_and_stops(kit_env, monkeypatch):

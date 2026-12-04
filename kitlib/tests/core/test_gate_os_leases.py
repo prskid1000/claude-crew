@@ -1,5 +1,5 @@
 """_kit.gate, _kit.os_, _kit.leases (_kit OS, gate, GPU, locks, leases) + the skeleton's config / jsonio / paths helpers.
-Usage: python -X utf8 -m pytest (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area gate-os-leases. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime as dt
 import json
 import os

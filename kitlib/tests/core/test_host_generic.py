@@ -1,7 +1,7 @@
-"""kitlib/tests/core/test_host_generic.py in pytest: the kit on a non-GitLab stack (Gitea host, command / ssh-docker / unregistered deploy kinds,
+"""the kit on a non-GitLab stack (Gitea host, command / ssh-docker / unregistered deploy kinds,
 no host at all), GitLab natives, crafty scope, devtools scope word, tracker outbox, supervise CI-only MRs, pipes, host failures.
 Offline: HTTP, ssh, glab and gh faked (fake_exe, _kit.net.http patched).
-Usage: python -X utf8 -m pytest kitlib/tests/core/test_host_generic.py (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area host-generic. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import base64, datetime as dt, json, os, re, subprocess, sys
 import os.path as osp
 
@@ -249,7 +249,7 @@ def _outbox(kit_env, monkeypatch):
 
 
 @pytest.mark.parametrize('check', ['queued', 'sent', 'real'])
-def test_outbox(kit_env, monkeypatch, check):
+def test_outbox_case_holds(kit_env, monkeypatch, check):
     assert _outbox(kit_env, monkeypatch)[check]
 
 
@@ -353,6 +353,7 @@ def test_prior_foreign_tag(kit_conf):
 
 
 # ---- RT2 (retro 1508): pipes -Repo -Branch reads the branch's newest pipeline and names its failed job; -Branch alone = usage
+@pytest.mark.real
 def test_pipes_branch(kit_env, monkeypatch, capsys, cli):
     from _kit import host as khost
     calls = []
@@ -374,6 +375,7 @@ def test_pipes_branch(kit_env, monkeypatch, capsys, cli):
 
 
 # ---- a failed host call says why on stderr (devtools.py mr printed "MR not created: null", retro 2026-11-25)
+@pytest.mark.real
 def test_host_failure_and_one_mr_list(kit, cli, tmp_path):
     hf, hl = tmp_path / 'hf.py', tmp_path / 'hl.py'
     hf.write_text("import sys\nsys.stderr.write('409 branch already has an MR\\n')\nsys.exit(3)\n", encoding='utf-8')

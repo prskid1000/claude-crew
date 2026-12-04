@@ -1,13 +1,9 @@
 """crafty wt_pool lane names (port of lib/wt_pool.py Get-KitLaneMap / Alias / Names, ConvertTo-KitLaneId / Text) on fixture settings.
-Usage: pytest kitlib/tests/crafty/test_lane_names.py. Exit codes: pytest's."""
-import os.path as osp
-import sys
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area wt-pool-lane-names. Exit codes: pytest's (0 pass, 1 a test failed)."""
 
 import pytest
-
-sys.path.insert(0, osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'kitlib'))
-from _kit import config  # noqa: E402
-from crafty.lib import wt_pool as P  # noqa: E402
+from _kit import config
+from crafty.lib import wt_pool as P
 
 
 def _cfg(monkeypatch, scheme, envs):

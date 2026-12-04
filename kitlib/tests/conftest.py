@@ -1,10 +1,13 @@
 """Shared fixtures (kitlib/tests/conftest.py in Python): an isolated temp kit, a CLI runner, fake tracker + git host.
-Markers: a test under kitlib/tests/<area>/ gets the <area> marker (pytest.ini); run one area: python -X utf8 -m pytest kitlib/tests -m <area> -n auto.
+Layout (lint NAME-TESTPREFIX): kitlib/<pkg>/[lib|adapters|vendors/]<module>.py -> kitlib/tests/<pkg>_tests/test_<module>[_<topic>].py
+(a <pkg> folder would shadow the package under --import-mode=importlib); kitlib/_kit -> core/, kitlib/tests itself -> runner/, compare/ apart.
+A test is test_<unit>_<behaviour>. A file's folder gives its marker (<pkg>_tests -> <pkg>); its basename its area (test_<name> -> <name>, _ as -).
+State: in-process tests write only under kit_env / kit (never the real .state); shared helpers live here or in helpers.py, never per file.
 Rule (owner 2026-12-04): logic tests are fake: in-process (kit_env, fake_exe, fake_tracker, fake_host, kit_conf), no child process, kit copy,
 git repo or mysqld; `real` tests (@pytest.mark.real) prove the wiring end to end (run / cli / entry, git_kit, mysqld), a few per area.
-Lint TEST-REAL refuses a new test using run / cli / entry / git_kit / mysqld without the mark. Kit copies come from one template per worker
+Lint TEST-REAL refuses a test using run / cli / entry / git_kit / mysqld without the mark. Kit copies come from one template per worker
 (kit_template), never from git per test. Every fake answer keeps its contract (kitlib/tests/contracts.py: the same check runs on the real
-adapter in core/test_contracts.py).
+adapter in runner/test_contracts.py).
 Usage: python -X utf8 -m pytest (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, re, shutil, subprocess, sys
 import os.path as osp
@@ -12,7 +15,7 @@ import os.path as osp
 import pytest
 
 SRC = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))   # the kit under test
-AREAS = {'core', 'crafty', 'bossy', 'supervise', 'envs', 'pokey_node', 'refs', 'compare', 'runner'}
+AREAS = {'core', 'bossy', 'crafty', 'envy', 'phoney', 'pokey', 'compare', 'runner'}   # the folder markers (pytest.ini)
 KEEP_ENV = ('SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'PATH', 'PATHEXT', 'COMSPEC', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'PROGRAMFILES',
             'PROGRAMDATA', 'PSMODULEPATH', 'NUMBER_OF_PROCESSORS', 'PROCESSOR_ARCHITECTURE', 'OS', 'LANG', 'PYTHONPATH')
 
@@ -29,7 +32,7 @@ def pytest_unconfigure(config):
 
 def pytest_collection_modifyitems(items):
     for it in items:
-        area = osp.basename(osp.dirname(str(it.fspath))).removesuffix('_tests')   # kitlib/tests/<area>_tests: never a skill's package name
+        area = osp.basename(osp.dirname(str(it.fspath))).removesuffix('_tests')
         if area in AREAS:
             it.add_marker(getattr(pytest.mark, area))
 
@@ -123,11 +126,23 @@ def clean_env(home, extra=None):
     return env
 
 
+KIT_PREFIXES = ['skills/', 'kitlib/', 'ROUTER.md', 'AGENTS.md']
+
+
 @pytest.fixture
 def kit(tmp_path, tmp_path_factory):
     """A temp kit: skills/ + the kit's root files, its own .state / .runtime, no org layer, no local config (a copy of the worker's template)."""
-    k = kit_template(tmp_path_factory, ['skills/', 'kitlib/', 'ROUTER.md', 'AGENTS.md']).fresh(str(tmp_path / '.claude'))
+    k = kit_template(tmp_path_factory, KIT_PREFIXES).fresh(str(tmp_path / '.claude'))
     os.makedirs(osp.join(tmp_path, 'home'), exist_ok=True)
+    return k
+
+
+@pytest.fixture(scope='module')
+def module_kit(tmp_path_factory):
+    """The kit fixture shared by one test module (its tests see each other's writes): <base>/.claude + <base>/home."""
+    base = tmp_path_factory.mktemp('module-kit')
+    k = kit_template(tmp_path_factory, KIT_PREFIXES).fresh(str(base / '.claude'))
+    os.makedirs(base / 'home', exist_ok=True)
     return k
 
 
@@ -274,52 +289,11 @@ def gitlab_host(fake_host):
 @pytest.fixture(scope='module')
 def mysqld():
     """The ONE kit-test mysqld (kitlib/tests/mysqld.py): a started Server (.port, .sql(q)); skipped where mysqld / mysql are not on PATH."""
-    from mysqld import have_mysqld, test_mysql
+    from mysqld import have_mysqld, kit_mysql
     if not have_mysqld():
         pytest.skip('mysqld / mysql not on PATH')
-    with test_mysql() as srv:
+    with kit_mysql() as srv:
         yield srv
-
-
-@pytest.fixture
-def test_api():
-    """Start-TestApi: start(sha='') -> {port, base}: a local JSON API for pokey api: /login gives a token + cookie, other paths answer 200
-    only with their auth (Bearer tok or sid=1), /v returns sha. In-process http.server on an OS-picked port (the old script ran a node server)."""
-    import http.server, json as _json, threading
-    servers = []
-
-    def start(sha=''):
-        class H(http.server.BaseHTTPRequestHandler):
-            def log_message(self, *a):
-                pass
-
-            def _send(self, code, body, headers=()):
-                data = _json.dumps(body).encode()
-                self.send_response(code)
-                self.send_header('Content-Type', 'application/json')
-                for k, v in headers:
-                    self.send_header(k, v)
-                self.end_headers()
-                self.wfile.write(data)
-
-            def do_GET(self):
-                if self.path.startswith('/v'):
-                    return self._send(200, {'sha': sha})
-                ok = 'Bearer tok' in (self.headers.get('Authorization') or '') or 'sid=1' in (self.headers.get('Cookie') or '')
-                self._send(200 if ok else 401, {'ok': ok})
-
-            def do_POST(self):
-                if self.path.startswith('/login'):
-                    return self._send(200, {'token': 'tok', 'refresh': 'ref'}, [('Set-Cookie', 'sid=1; Path=/')])
-                self._send(404, {})
-        srv = http.server.ThreadingHTTPServer(('127.0.0.1', 0), H)
-        threading.Thread(target=srv.serve_forever, daemon=True).start()
-        servers.append(srv)
-        return {'port': srv.server_address[1], 'base': f'http://127.0.0.1:{srv.server_address[1]}'}
-    yield start
-    for s in servers:
-        s.shutdown()
-        s.server_close()
 
 
 # ---- area core tests: a CLI verb still pending in its entry, a vendor CLI faked behind _kit.proc.run_exe, a config layer in place

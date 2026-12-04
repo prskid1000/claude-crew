@@ -2,7 +2,7 @@
 once and never deleted, shared by every area, run and worktree; takers go in turn (a machine-wide lock), a take drops the last holder's schemas
 and resets binlogs and globals; stopped (data kept) when the run that started it or the last holder ends. server.json keeps the old
 harness format (server, port, key, data, holders, owner, lock, starts, strays, baseline) so old and new runs share it.
-Usage: `with test_mysql() as srv:` (srv.port, srv.data, srv.home); the `mysqld` fixture in conftest.py does it per test module.
+Usage: `with kit_mysql() as srv:` (srv.port, srv.data, srv.home); the `mysqld` fixture in conftest.py does it per test module.
 Exit codes: none (functions only; a failure raises RuntimeError)."""
 import contextlib, hashlib, json, os, shutil, socket, subprocess, sys, time
 import os.path as osp
@@ -39,7 +39,7 @@ def have_mysqld():
     return bool(shutil.which('mysqld') and shutil.which('mysql'))
 
 
-def test_mysql_home(kit=SRC):
+def mysql_home(kit=SRC):
     """Get-TestMySqlHome: the main clone's state dir, so every worktree shares it; KIT_TEST_MYSQL_HOME wins (a nested suite inherits it)."""
     if os.environ.get('KIT_TEST_MYSQL_HOME'):
         return os.environ['KIT_TEST_MYSQL_HOME']
@@ -211,12 +211,12 @@ def kill_tree(p):
         p.wait(10)
 
 
-def start_test_mysql():
+def start_kit_mysql():
     """Start-TestMySql: the lock, a live server reused (or started on the one data dir), the baseline reset; returns a Server holding the lock."""
     exe = shutil.which('mysqld')
     if not exe:
         raise RuntimeError('Start-TestMySql: mysqld not on PATH')
-    home = test_mysql_home()
+    home = mysql_home()
     os.makedirs(home, exist_ok=True)
     lock = enter_lock(home)
     try:
@@ -299,7 +299,7 @@ def _reset_baseline(srv, st):
         raise RuntimeError(f"Start-TestMySql: not at the baseline after the reset (schemas '{now}', {logs} binlog(s))")
 
 
-def stop_test_mysql(srv):
+def stop_kit_mysql(srv):
     """Stop-TestMySql: the area is done: the lock goes to the next area; the holder leaves (the server stops when it was the last or the owner)."""
     if not srv:
         return
@@ -340,12 +340,11 @@ def exit_holder(home, holder_pid, locked=False, wait_minutes=2.0):
 
 
 @contextlib.contextmanager
-def test_mysql():
-    srv = start_test_mysql()
+def kit_mysql():
+    srv = start_kit_mysql()
     try:
         yield srv
     finally:
-        stop_test_mysql(srv)
+        stop_kit_mysql(srv)
 
 
-test_mysql.__test__ = False

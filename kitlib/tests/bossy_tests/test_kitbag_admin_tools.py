@@ -1,5 +1,5 @@
 """tools: crew tool allowlists, the kittools git filter, MCP lines, Character blocks (kitbag.py tools), adapter parity.
-Usage: python -X utf8 -m pytest kitlib/tests/refs/test_tools.py. Exit codes: pytest's.
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-admin-tools. Exit codes: pytest's (0 pass, 1 a test failed).
 The parity cases read the adapters' source text (today the old script adapters; area refs re-aims kitbag's adapter_lint to the .py ones)."""
 import hashlib, importlib.util, io, json, os, re, subprocess, sys
 import os.path as osp
@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from conftest import SRC, copy_kit
-from helpers import git
+from helpers import git, kit_import_path
 
 
 def _load(name, path, shared=None):
@@ -22,7 +22,7 @@ def _load(name, path, shared=None):
 @pytest.fixture(scope='module')
 def mods():
     """kitbag.py and kitbag_admin.py loaded together (the admin module shares kitbag's names)."""
-    sys.path.insert(0, osp.join(SRC, 'kitlib', 'bossy'))
+    kit_import_path('bossy')
     kt = _load('kitbag_t', osp.join(SRC, 'kitlib', 'bossy', 'kitbag.py'))
     pt = _load('kitbag_admin_t', osp.join(SRC, 'kitlib', 'bossy', 'kitbag_admin.py'), {n: v for n, v in vars(kt).items() if not n.startswith('__')})
     return kt, pt
@@ -240,6 +240,7 @@ def test_tools_write_idempotent(kit):
     assert Path(ag).read_bytes().decode('utf-8') == before
 
 
+@pytest.mark.real
 def test_precommit_stages_regenerated_tools(git_kit, fake_exe, monkeypatch):
     """pre-commit in-process on a git kit: `tools --write` and git run real; its whole-kit lint is faked (its call asserted; lint's own
     run: scaffold test_bundle)."""
@@ -348,7 +349,6 @@ def test_hidden_window_hits(mods):
     js = lambda *ls: hits("import { spawn } from 'node:child_process'", *ls, ext='.mjs', path='skills/x.mjs')   # ref-ok: node test input
     assert js("spawn('git', ['status'])") == [2] and js("spawn('git', ['status'], {", "  windowsHide: true })") == []
     assert js("const m = /x/.exec(s)") == [] and js("cp.spawn(a, { detached: true, windowsHide: true })") == [2]   # hidden-ok
-    sys.path.insert(0, osp.join(SRC, 'kitlib'))
     from _kit import proc
     fl = proc.hidden_flags(extra=0x40)
     assert fl == (0x08000000 | 0x200 | 0x40 if os.name == 'nt' else 0) and not fl & 0x08   # never DETACHED_PROCESS; hidden-ok

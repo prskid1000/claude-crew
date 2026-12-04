@@ -14,7 +14,7 @@ Areas (each def's docstring names its old function, e.g. Get-KitStamp):
   Get-KitProps / Get-KitMember / Set-KitProp: plain dict access (d.get(k)); Get-KitStamp: paths.kit_stamp;
   Invoke-KitExe: proc.run_exe; Get-Python: proc.python_exe; Test-KitPid: proc.pid_alive; Stop-KitProcessTree: proc.kill_tree
 Vendors: _kit/vendors/<kind>_<name>.py register themselves (adapters.register) when adapters.load() imports them.
-Tests: kitlib/tests/core/test_kit_core.py.
+Tests: kitlib/tests/core/test_<module>.py (core/test_config.py: config, paths, jsonio, log).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Import side effect: proc.hide_console_children (Windows: no child of a console-less kit process opens a window).
 """

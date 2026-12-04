@@ -1,6 +1,6 @@
 """Dashboard Sessions = sessions + shells in one section (owner 2026-12-04): shells nest under their session's agent by host process,
 the session's own shells apart, Other shells for no live session; a flagged group opens; claude outside the kit folds to one line.
-Usage: pytest kitlib/tests/supervise. Exit codes: pytest's."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area sessions-section. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import pytest
 
 pytestmark = pytest.mark.supervise

@@ -1,7 +1,7 @@
 """contracts.py: what each fake promises (owner 2026-12-04: "we are faking in a proper manner right so any problem gets caught up").
 A contract = the fields kit code reads from one fake's answer, their types or words; '!' marks a field the answer must fill. check() runs
 on every fake answer each pass (conftest Fake: fake_tracker, fake_host, gitlab_host; fake_exe) and on the real adapter or CLI in the `real` tests
-(core/test_contracts.py): a field that differs fails loudly with its path. recorded.json: real gh outputs (pruned to the contract, free
+(runner/test_contracts.py): a field that differs fails loudly with its path. recorded.json: real gh outputs (pruned to the contract, free
 text redacted), each with its source and recorded date; the fake side replays them through the real github adapter.
 Usage: python -X utf8 kitlib/tests/contracts.py --record   (read-only gh api calls on the kit's own GitHub origin; gh logged in)
 Exit codes: 0 recorded · 1 a gh call failed or broke its contract · 2 usage (origin not on GitHub, gh missing)."""

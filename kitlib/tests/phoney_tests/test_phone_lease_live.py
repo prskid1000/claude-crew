@@ -1,5 +1,5 @@
 """phoney: a phone lease's liveness is the full _kit.leases.live (parity fix: the reduced copy missed a running workflow step).
-Usage: python -X utf8 -m pytest kitlib/tests -m envs. Exit codes: pytest's."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area phone-lease-live. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os
 import os.path as osp
 

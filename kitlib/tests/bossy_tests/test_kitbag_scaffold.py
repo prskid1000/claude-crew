@@ -1,6 +1,5 @@
-"""scaffold: kitbag.py new / rename / remove (agent, event, adr, skill, adapter) and bundle on one throw-away git copy of the kit.
-Port of kitlib/tests/refs/test_scaffold.py: the cases run in order on one shared copy (a module fixture), as the old script did.
-Usage: python -X utf8 -m pytest kitlib/tests/refs/test_scaffold.py. Exit codes: pytest's."""
+"""scaffold: kitbag.py new / rename / remove (agent, event, adr, skill, adapter) and bundle on one throw-away git copy of the kit. the cases run in order on one shared copy (a module fixture), as the old script did.
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-scaffold. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, re, shutil, subprocess, sys
 import os.path as osp
 from pathlib import Path
@@ -8,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from conftest import copy_kit
-from helpers import git, save_git_repo
+from helpers import git, kit_import_path, save_git_repo
 
 
 @pytest.fixture(scope='module')
@@ -34,8 +33,7 @@ def text(kc, rel):
 
 def kitbag_mod():
     import importlib
-    from conftest import SRC
-    sys.path.insert(0, osp.join(SRC, 'kitlib', 'bossy'))
+    kit_import_path('bossy')
     return importlib.import_module('kitbag')
 
 
@@ -86,17 +84,8 @@ def test_new_adapter(kc):
     assert re.search(r"Register-KitAdapter 'secret-store' 'vaultx'|register\('secret-store', 'vaultx'", text(kc, 'kitlib/_kit/vendors/secret_store.py'))
 
 
-def test_lint_test_real_flags_unmarked_spawning_tests():
-    """TEST-REAL (owner 2026-12-04): run / cli / git_kit / mysqld args or an entry() call without @pytest.mark.real; pytestmark covers a module."""
-    t = kitbag_mod().plugin('tests')
-    src = ('import pytest\ndef test_a(run):\n    pass\n@pytest.mark.real\ndef test_b(cli):\n    pass\ndef test_c(x):\n    entry(x)\n'
-           'def test_d(kit_env, fake_exe):\n    pass\ndef test_e(git_kit, mysqld):\n    pass\n')
-    assert t.unmarked_real_tests(src) == {'test_a': 2, 'test_c': 7, 'test_e': 11}
-    assert t.unmarked_real_tests('import pytest\npytestmark = [pytest.mark.real]\n' + src) == {} and t.unmarked_real_tests('def (') == {}
-
-
 @pytest.mark.real   # the area's whole `kitbag.py lint` run (wiring: plugins' lint hooks, exit code, output)
-def test_bundle(kc):
+def test_bundle_check_flags_and_rebuilds_stale(kc):
     srcs = sorted(Path(kc, 'workflows', 'buildy').glob('*.js'), key=lambda p: int(re.sub(r'^p(\d+).*', r'\1', p.name)))
     assert kb(kc, 'bundle', '--check').returncode == 0
     with open(srcs[-1], 'ab') as fh:
@@ -117,8 +106,7 @@ def test_bundle(kc):
 def test_port_target_names_a_missing_function(tmp_path):
     """PORT-TARGET: a 'pkg.mod:fn' lookup (literal or f'{CONST}:fn') the module does not define; ref-ok lines skip."""
     import importlib
-    from conftest import SRC
-    sys.path.insert(0, osp.join(SRC, 'kitlib', 'bossy'))
+    kit_import_path('bossy')
     sc = importlib.import_module('kitbag').plugin('scaffold')
     Path(tmp_path, 'kitlib', 'bossy', 'lib').mkdir(parents=True)
     Path(tmp_path, 'kitlib', 'bossy', 'lib', 'usage.py').write_text('X = 1\ndef model_note():\n    pass\n', encoding='utf-8')
@@ -134,8 +122,7 @@ def test_port_target_names_a_missing_function(tmp_path):
 def test_refs_rewrite_keeps_ref_ok_lines(tmp_path):
     """refs --apply: a line carrying ref-ok: is never rewritten (spec.py names spec.mjs on purpose)."""
     import importlib
-    from conftest import SRC
-    sys.path.insert(0, osp.join(SRC, 'kitlib', 'bossy'))
+    kit_import_path('bossy')
     sc = importlib.import_module('kitbag').plugin('scaffold')
     rules = ([(re.compile(r'x\.mjs'), 'x.py', None)], [], [], None, None, [])   # ref-ok: test vector
     new, _ = sc.ref_rewrite(str(tmp_path), {}, 'a.md', 'run x.mjs\r\nkeep x.mjs # ref-ok: js\r\nrun x.mjs\r\n', rules)
@@ -153,7 +140,7 @@ def test_refs_rewrite_keeps_ref_ok_lines(tmp_path):
 
 
 def _plugin(name):
-    sys.path.insert(0, osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'kitlib', 'bossy'))
+    kit_import_path('bossy')
     import kitbag
     return kitbag.plugin(name)
 

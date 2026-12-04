@@ -1,18 +1,18 @@
 """/api/live sweep data (kitbag_serve.py live_data, owner 2026-12-04): stale = report older than 2 x heartbeat, osNext carried, a
 section's checked never older than the sweep; /events sends a live event on a section write; the collector gathers only for a
 viewer and a changed Runs source; dash_live's rows. Data only: UI changes are proved by kitbag.py ui-check (owner 2026-12-04).
-Usage: python -X utf8 -m pytest kitlib/tests/supervise/test_serve_live.py. Exit codes: pytest's (0 pass, 1 a test failed)."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-serve-live. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import importlib.util, json, sys
 import os.path as osp
 
 import pytest
+from conftest import SRC
 
-SKILLS = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'kitlib')
 
 
 def _kb():
     if 'kitbag' not in sys.modules:   # by path: skills/bossy on sys.path would shadow the bossy package with bossy.py
-        spec = importlib.util.spec_from_file_location('kitbag', osp.join(SKILLS, 'bossy', 'kitbag.py'))
+        spec = importlib.util.spec_from_file_location('kitbag', osp.join(SRC, 'kitlib', 'bossy', 'kitbag.py'))
         sys.modules['kitbag'] = m = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(m)
     return sys.modules['kitbag']

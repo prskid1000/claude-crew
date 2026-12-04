@@ -1,14 +1,13 @@
 """Supervise tiers, ACT wake state, waiter, land-queue reap guard, land train (order, bisect, area reuse, wait not step time), tick.py pid reuse (area supervise).
-Usage: python -X utf8 -m pytest kitlib/tests -m supervise (through crafty.py gate). Exit codes: pytest's (0 pass, 1 a test failed)."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-tick. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, subprocess, sys, threading, time
 import os.path as osp
 
 import pytest
 
-SKILLS = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'kitlib')
-sys.path.insert(0, SKILLS)
-from bossy.lib import supervise_resources as sr  # noqa: E402
-from bossy.lib import supervise_tick as tk  # noqa: E402
+from bossy.lib import supervise_resources as sr
+from bossy.lib import supervise_tick as tk
+from helpers import kit_import_path
 
 
 def test_tiers_disjoint():
@@ -274,7 +273,7 @@ def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkey
 
 
 def test_tick_pid_alive_checks_start():
-    sys.path.insert(0, osp.join(SKILLS, 'bossy'))
+    kit_import_path('bossy')
     import tick
     from _kit import proc
     me = os.getpid()
@@ -328,6 +327,7 @@ def test_dashboard_page_outside_budget(kit_env, monkeypatch):
     assert 'dashboard data' in sw.learn()['starved'] and any(f['what'].startswith('dashboard data section failed') for f in sw.flags)
 
 
+@pytest.mark.real
 def test_supervise_verb_runs(run):
     r = run('bossy', 'supervise', '-Json')
     assert r.returncode == 0, r.stderr

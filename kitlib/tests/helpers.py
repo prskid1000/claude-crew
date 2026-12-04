@@ -1,17 +1,12 @@
-"""Test helpers (kitlib/tests/conftest.py + py/conftest.py in Python): kitfn / awaiting (a verb another porter has not landed), JSON + git
-fixtures, the GitLab-path host shim.
-Usage: `from helpers import kitfn, set_json, save_git_repo` in a kitlib/tests/<area>/test_*.py (pytest.ini puts kitlib/tests on the path).
+"""Test helpers shared by every test file (fixtures: conftest.py): kitfn (a verb another porter has not landed), JSON + git + import-path
+helpers, the GitLab-path host shim. A helper two test files need lives here, never as a per-file copy.
+Usage: `from helpers import kitfn, set_json, save_git_repo` in a kitlib/tests/<folder>/test_*.py (pytest.ini puts kitlib/tests on the path).
 Exit codes: none (functions only)."""
-import contextlib, json, os, subprocess, time
+import json, os, subprocess, time
 import os.path as osp
 import urllib.parse
 
 import pytest
-
-
-def awaiting(area, what=''):
-    """xfail(strict=False): the code under test is another area's, not ported yet; the test phase removes the mark."""
-    return pytest.mark.xfail(strict=False, reason=f'awaiting {area} porter' + (f': {what}' if what else ''))
 
 
 def kitfn(module, name, area='core'):
@@ -29,6 +24,17 @@ def kitfn(module, name, area='core'):
         except NotImplementedError as e:
             pytest.xfail(f'awaiting {area} porter: {module}.{name} ({e})')
     return call
+
+
+def kit_import_path(*parts):
+    """kitlib/<parts> first on sys.path (a script folder: kitlib/bossy for kitbag_*.py, kitlib/crafty for guard_server.py); kitlib itself is on
+    it already (pytest.ini pythonpath)."""
+    import sys
+    from conftest import SRC
+    p = osp.join(SRC, 'kitlib', *parts)
+    if sys.path[:1] != [p]:
+        sys.path.insert(0, p)
+    return p
 
 
 def set_json(path, obj):
@@ -51,9 +57,9 @@ def get_json(path, retries=20):
             time.sleep(0.1)
 
 
-def git(repo, *args, check=True):
-    """One git call in a test repo (author + template come from clean_env / the test process env)."""
-    r = subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True, encoding='utf-8')
+def git(repo, *args, check=True, env=None):
+    """One git call in a test repo (author + template come from clean_env / the test process env; env: extra vars) -> CompletedProcess."""
+    r = subprocess.run(['git', '-C', str(repo), *args], capture_output=True, text=True, encoding='utf-8', env={**os.environ, **env} if env else None)
     if check and r.returncode:
         raise RuntimeError(f'git {" ".join(args)}: {r.stderr.strip()}')
     return r
@@ -67,50 +73,19 @@ def save_git_repo(repo, message):
     git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', message)
 
 
-def assert_test_path(path, home):
-    """Assert-TestPath: a test write lands under the test home, never at a drive root or outside it."""
-    if not path:
-        raise ValueError('assert_test_path: the dir is empty (the write would land at the drive root)')
-    full, base = osp.realpath(str(path)), osp.realpath(str(home))
-    if full != base and not full.startswith(base + os.sep):
-        raise ValueError(f'assert_test_path: {path} is outside the test home {base}')
-    return str(path)
-
-
-def test_bound(seconds, below=0.0):
-    """Get-TestBound: a "returns soon" bound in seconds, stretched by the run's CPU load (KIT_TESTS_SLACK 1-3); below: never at or above it."""
-    try:
-        slack = float(os.environ.get('KIT_TESTS_SLACK', '1'))
-    except ValueError:
-        slack = 1.0
-    b = seconds * min(3.0, max(1.0, slack))
-    return below - 1 if below and b >= below else b
-
-
-test_bound.__test__ = False   # a helper named test_*, not a test
-
-
-def add_deploy_record(kit, target='test'):
-    """Add-TestDeployRecord: a recorded deploy in a test kit, the proof `tracker status <id> inTest -Deployed test` needs."""
+def add_deploy_record(kit, target='test', mrs=None):
+    """Add-TestDeployRecord: a recorded deploy (of mrs) in a test kit, the proof `tracker status <id> inTest -Deployed test` needs."""
     from datetime import datetime
     p = osp.join(str(kit), '.state', 'deploys.jsonl')
     os.makedirs(osp.dirname(p), exist_ok=True)
     with open(p, 'a', encoding='utf-8', newline='\n') as fh:
-        fh.write(json.dumps({'at': datetime.now().isoformat(timespec='seconds'), 'event': 'record', 'target': target}) + '\n')
+        fh.write(json.dumps({'at': datetime.now().isoformat(timespec='seconds'), 'event': 'record', 'target': target, **({'mrs': mrs} if mrs is not None else {})}) + '\n')
 
 
 def file_lock_held(path):
     """Test-FileLockHeld: <file>.lock held by a process now (the kit's byte-0 lock)."""
     from _kit import jsonio
     return jsonio.lock_held(str(path))
-
-
-@contextlib.contextmanager
-def env_set(monkeypatch, **kv):
-    """Environment values for one block (None = unset)."""
-    for k, v in kv.items():
-        monkeypatch.delenv(k, raising=False) if v is None else monkeypatch.setenv(k, str(v))
-    yield
 
 
 # ---- py/conftest.py: GitLab-path mocks behind host verbs

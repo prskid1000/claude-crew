@@ -1,5 +1,5 @@
 """_kit.params (_kit "params"): specs, clamps, quantiles, sketches, windows, recommendations, resolve order, the learn pass.
-Usage: python -X utf8 -m pytest kitlib/tests/core/test_kit_params.py (through crafty.py gate). Exit codes: 0 pass · 1 a test failed."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area params-core. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime as dt
 import json
 import os.path as osp

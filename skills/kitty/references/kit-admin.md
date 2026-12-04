@@ -22,7 +22,7 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 ## Hard rules
 - **Doc and plumbing file caps** (`_manifest.caps`) [FILE-CAP, PLUMBING-CAP]: docs = tracked `.md` files; plumbing =
   LICENSE, .gitignore, .gitattributes, .githooks/*, .github/*, settings.json. Templates fold into a SKILL.md, an agent or
-  `skills/crafty/references/templates.md`; tests in `kitlib/tests/<area>/test_<name>.py`.
+  `skills/crafty/references/templates.md`; tests mirror `kitlib` (conftest.py header) [NAME-TESTPREFIX].
 - **Token budgets** (UTF-8 bytes / 4): a role's start load (always-loaded + its agent file, skill and lessons)
   [START-BUDGET, 12000], each file by type [BUDGET] (kitbag `BUDGETS`, `kitbag.py budget`; LESSONS.md: 40 lines per skill).
   Over (forget on cap): `kitbag.py forget` first (least valuable items anywhere; never hard rules, owner decisions, guards;

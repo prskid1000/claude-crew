@@ -1,14 +1,10 @@
 """decide ask (bossy/lib/decide.py option_parts, _kit/cli.py @whole, bossy/lib/outcomes.py ask_gap, rule_sensitive,
 standing_rule_answer): an option label keeps its commas, the refusal names the bad option, a 'local' never word stays askable
 by a rule, and a matching rule that cannot pick passes to the next one.
-Usage: python -X utf8 -m pytest kitlib/tests/bossy_tests/test_decide_ask.py. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import sys
-import os.path as osp
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area decide-ask. Exit codes: pytest's (0 pass, 1 a test failed)."""
 
-SKILLS = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'kitlib')
-sys.path.insert(0, SKILLS)
-from _kit import cli, decisions  # noqa: E402
-from bossy.lib import decide, outcomes  # noqa: E402
+from _kit import cli, decisions
+from bossy.lib import decide, outcomes
 
 
 def test_option_label_keeps_its_comma():

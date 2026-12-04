@@ -1,6 +1,6 @@
 """_kit.tracker + tracker vendors (_kit "tracker"; tracker vendors): pure helpers, the local store flow, and the
 request each REST vendor builds (net.http recorded, no network).
-Usage: python -X utf8 -m pytest kitlib/tests/core/test_kit_tracker.py (through crafty.py gate). Exit codes: 0 pass · 1 a test failed."""
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area tracker. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import importlib
 import json
 
