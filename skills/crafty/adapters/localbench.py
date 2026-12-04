@@ -922,7 +922,8 @@ def cmd_run(a):
         argv = [sys.executable, '-X', 'utf8', crafty, 'local', 'claude', '-Model', real, '-Agent', a.agent, '-WaitMinutes', '0', '-PromptFile', osp.join(td, tid, 'prompt.md')] + rest
         t0 = time.time()
         from _kit.proc import spawn_hidden
-        pr = spawn_hidden(argv, group=os.name != 'nt', cwd=osp.join(td, tid), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        pr = (subprocess.Popen(argv, cwd=osp.join(td, tid), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) if os.name == 'nt'   # shares the console: Ctrl+C reaches it
+              else spawn_hidden(argv, cwd=osp.join(td, tid), env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE))
         try:
             out, err = pr.communicate(timeout=a.timeoutsec)
             rc = pr.returncode

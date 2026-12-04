@@ -1026,10 +1026,10 @@ HIDDEN_JS = [(r'\bdetached:\s*true', r"platform\s*!==\s*'win32'", 'a detached ch
              (r'(?:\bchild_process\.|\bcp\.|(?<![.\w$]))(?:spawn|spawnSync|exec|execSync|execFile|execFileSync|fork)\(', r'windowsHide:\s*true',
               'a child_process start without windowsHide: true')]
 HIDDEN_RX = {   # (hit, its pass from 2 lines above to 3 below, tests/ too); arch-ok: flag names
-    '.py': [(r'(?:\bsubprocess\.|[=|(,]\s*|\bimport\s+[\w, ]*)(?:DETACHED_PROCESS|CREATE_NEW_CONSOLE)\b|\b(?:creationflags|fl|flags)\s*=(?!=).*\b0x0*(?:8|10)\b|\bcreationflags\s*=\s*(?:8|16)\b', None,   # hidden-ok: the rule
-             'DETACHED_PROCESS / CREATE_NEW_CONSOLE voids CREATE_NO_WINDOW (its console children each open a window)', True),   # arch-ok: flag names
-            (r'\b(?:creationflags|start_new_session)\s*=(?!=)', None, 'per-call window flags (_kit/proc.py spawn_hidden(group, extra) owns them)', False),
-            (r'\bos\.system\(', None, 'os.system skips the _kit hidden default (subprocess or proc.run_exe)', True)],
+    '.py': [(r'''(?:\bsubprocess\.|[=|(,'"]\s*|\bimport\s+[\w, ]*)(?:DETACHED_PROCESS|CREATE_NEW_CONSOLE)\b|\b(?:creationflags|fl|flags)\s*=(?!=)[^#]*\b0x0*(?:8|10)\b(?!\w)|\bcreationflags['"]?\]?\s*[=:]\s*(?:0x0*(?:8|10)|8|16)\b''', None,   # hidden-ok: the rule
+             'DETACHED_PROCESS / CREATE_NEW_CONSOLE voids CREATE_NO_WINDOW (its console children each open a window)', True),   # arch-ok: flag names; hidden-ok: the message
+            (r'''\b(?:creationflags|start_new_session)['"]?\]?\s*[=:](?!=)''', None, 'per-call window flags (_kit/proc.py spawn_hidden(group, extra) owns them)', False),
+            (r'\bos\.(?:system|spawn[lv]p?e?|exec[lv]p?e?)\(', None, 'os.system / spawn* / exec* skip the _kit hidden default (subprocess or proc.spawn_hidden)', True)],
     '.js': HIDDEN_JS, '.mjs': HIDDEN_JS, '.cjs': HIDDEN_JS}   # ref-ok: node file kinds
 
 def hidden_window_hits(ext, ls, path=''):
@@ -1043,8 +1043,8 @@ def hidden_window_hits(ext, ls, path=''):
                 continue
             if re.search(hit, line, re.I) and not (ok and re.search(ok, '\n'.join(ls[max(0, i - 2):i + 4]), re.I)):
                 out.append((i + 1, why))
-    spawn = next((i for i, x in enumerate(ls) if re.search(r'\bsubprocess\.\w+\(|\bos\.popen\(', x) and not re.match(r'\s*#', x)), None)
-    if ext == '.py' and not test and spawn is not None and not re.search(r'\b_kit\b|\bkitbag\b|^from \.', text, re.M):
+    spawn = next((i for i, x in enumerate(ls) if re.search(r'\bsubprocess\.(?:Popen|run|call|check_call|check_output)\(|\bos\.popen\(', x) and not re.match(r'\s*#', x)), None)
+    if ext == '.py' and not test and spawn is not None and not re.search(r'^\s*(?:from|import)\s+(?:_kit|kitbag\w*|\.)', text, re.M) and not osp.basename(path).startswith('kitbag'):
         out.append((spawn + 1, 'spawns without importing _kit (its hidden default: no window from a console-less parent)'))
     return out
 
