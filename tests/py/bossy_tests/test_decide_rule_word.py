@@ -98,6 +98,30 @@ def test_buildy_none_ids_in_turn(tmp_path):
     assert [(g['held'], g['steps']) for g in got] == [(h, s) for _, h, s in CASES]
 
 
+# fixLoop: a fix round reporting no loop keeps the review-stage verdict (it held 3 runs' MRs open); its own FAIL still holds
+FIX_HARNESS = HARNESS.replace("return mergeHeld(LT, AG, { mrs: [] })`",
+                              "${/^const keepLocal = .*$/m.exec(src)[0]}\\n${/^const fixLoop = .*$/m.exec(src)[0]}\\n"
+                              "return (await fixLoop(AG, { mrs: [], localTest: LT }, WORDS.fix, 'Fix round')).held`").replace(
+    "fallbackOk = () => false", "fallbackOk = () => false, ltOf = (r) => r.localTest || {}, releasing = (a, p, fn) => fn(), localLoop = async (a, r) => r, mergeReports = (x, r2) => ({ ...x, ...r2 })")
+FIX_CASES = [   # (review-stage verdict, fix round report, held)
+    ({'status': 'PASS'}, {'mrs': [], 'localTest': NONE}, False),
+    ({'status': 'PASS'}, {'mrs': []}, False),
+    ({'status': 'FAIL', 'envGap': True}, {'mrs': [], 'localTest': NONE}, False),
+    ({**NONE, 'decisionId': 'dec-own-1'}, {'mrs': [], 'localTest': NONE}, False),
+    ({'status': 'PASS'}, {'mrs': [], 'localTest': {'status': 'FAIL'}}, 'local test FAIL after fix round'),
+]
+
+
+def test_buildy_fix_round_keeps_review_verdict():
+    import json
+    import subprocess
+    cases = [{'lt': lt, 'words': {'ok': ['dec-own-1'], 'fix': fix}} for lt, fix, _ in FIX_CASES]
+    out = subprocess.run(['node', '-', osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js'), json.dumps(cases)],
+                         input=FIX_HARNESS, capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr
+    assert [g['held'] for g in json.loads(out.stdout)] == [h for _, _, h in FIX_CASES]
+
+
 def test_buildy_refuses_a_bad_waiver_id():
     import json
     import subprocess
