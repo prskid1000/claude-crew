@@ -9,12 +9,16 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L21 helpers · L77 new · L251 shared · L272 rename · L393 remove · L453 bundle · L500 refs · L697 port lint (audit S6)
+Sections: L25 helpers · L81 new · L255 shared · L276 rename · L397 remove · L457 bundle · L504 refs · L701 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
 
 from _kit import proc
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here for pyright only
+    from kitbag import (BUNDLE_SRC, CONF_DOC, KIT_DIR, PARITY_JSON, PATHS_JSON, PLUGINS, TEXT_EXT, _sub_file, cfg_at, defaultdict, load_json,
+                        local_config, manifest, old_name_rx, parse_opts, read, role_tools, sec_check, section, set_tools_line, tracked)
 
 TODO = 'TODO(new)'
 

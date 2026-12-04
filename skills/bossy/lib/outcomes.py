@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L20 helpers · L124 outcomes · L426 summary · L785 patterns · L910 rules · L1219 retro due · L1248 tidy ·
-  L1556 collisions · L1588 decisions · L1675 run end · L1854 decision loops · L2215 params · L2324 ci tasks · L2438 planned ·
-  L2506 qa
+  L1561 collisions · L1593 decisions · L1680 run end · L1859 decision loops · L2220 params · L2329 ci tasks · L2443 planned ·
+  L2511 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1361,6 +1361,10 @@ def invoke_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detac
         pn = [x for x in py(['parity', 'next', '--n', '3']) if not x.startswith('parity next:')]   # parity proposals (owner 2026-11-24)
     except Exception:
         pn = []
+    try:
+        sl = py(['settings', 'lifecycle'])   # plan 5c: settings to delete, merge or inline; merge / inline need the owner's yes
+    except Exception:
+        sl = []
     sig = []
     for l in _signal_lines():
         try:
@@ -1436,6 +1440,7 @@ def invoke_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detac
     part('Outcomes, 30 days (worst areas, most fix rounds, repeat causes: lesson or rule candidates)', oc)
     part('Standing rules proposed (owner answers repeated 3+ times; the owner approves in one decide ask)', srs)
     part('Parity next (proposals; a parity kitty closes them: supervise PARITY)', pn)
+    part('Settings lifecycle (delete: kitty applies in the retro; merge / inline: one batched decide ask to the owner)', sl)
     part('Guard blocks', top(deny, lambda x: _cut(x.get('why'), 110)))
     wt = _opt('bossy.lib.supervise_resources:wasted_trips')
     part('Wasted round trips per agent (guard denies)', _list(wt(deny, [], 10)) if deny and wt else [])
@@ -1651,7 +1656,7 @@ def add_scope_keys(rec):
     areas = _uniq([x for b in on for x in (_s(b.get('area')), _s(b.get('agent'))) if x])
     if not areas:
         return
-    slots = [s for s in _json_files('wt-slots') if isinstance(s, dict) and not s.get('parked')]
+    slots = [s for s in _json_files('wt-slots') if isinstance(s, dict) and not s.get('parked')]   # wt-slots/lanes.json (legacy) is a list
     foreign = [_s(s.get('path')).replace('\\', '/') for s in slots if s.get('agent') not in areas]
     br = _uniq([x for x in [s.get('branch') for s in slots if s.get('agent') in areas]
                 + [_branch_of(w) for b in on if _s(b.get('status')) != 'left' for w in _list(b.get('worktrees')) if str(w).replace('\\', '/') not in foreign and osp.exists(w)] if x])
