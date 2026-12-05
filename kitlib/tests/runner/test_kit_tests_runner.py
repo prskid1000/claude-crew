@@ -211,3 +211,13 @@ def test_gap_counts_a_pure_function_rename_as_renamed(tmp_path):
          "+    from a import b as sr\n+    x = sr.pause_flags(1)\n+    y = sr.close_stale_pauses()\n+    z = sr.other_flags(2)\n"
     assert fl.rename_lines(lk, {}) == {2, 3}   # the import line and a different target (other_flags) are not renames
     assert fl.ps_snake('Get-KitPauseFlags') == 'get_pause_flags'
+
+
+def test_gap_skips_docstring_and_comment_lines():
+    """kitbag_tests doc_lines: a docstring-only or comment-only edit is no code line for the coverage gap; code beside a docstring is."""
+    kit_import_path('bossy')
+    import kitbag
+    doc_lines = kitbag.plugin('tests').doc_lines
+    src = '"""Mod.\nSections: L4 a"""\nimport os\n# ---- a\ndef f(x):\n    """Why,\n    two lines."""\n    return x  # tail\ndef g(): """same line"""; return 1\n'
+    assert doc_lines(src) == {1, 2, 4, 6, 7, 10}   # 9: code before the docstring; 10: the trailing empty line
+    assert doc_lines('def (') == set()
