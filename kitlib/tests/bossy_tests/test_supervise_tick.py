@@ -241,6 +241,22 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatc
     g(w, 'checkout', '-q', '-f', 'kit/c')
     assert ka.lander_red(str(w), 'kit/c') == ([], ['c.txt'])   # no receipt: not ready
     assert ka.land_board('k', 's', str(w), 'kit/c', [], False) == 1 and 'kit/c' not in {e['branch'] for e in ka.train_state()['boarded']}
+    g(w, 'push', '-q', 'origin', f"{ents[2]['tip']}:main")   # a and c land as cherry-picks (new shas): their boarded entries are stale
+    monkeypatch.setattr(ka, 'main_root', lambda: str(w))
+    ka.train_state(lambda s: s.update(boarded=[dict(e, agent=e['branch'][-1]) for e in ents], stopped={'why': 'x'}))
+    assert [ka.on_main(e, str(w)) for e in ents] == [True, False, True]
+    assert ka.land_unboard() == 0 and [e['branch'] for e in ka.train_state()['boarded']] == ['kit/b'] and ka.train_state()['stopped']
+    assert ka.land_unboard('b') == 0 and not ka.train_state()['boarded'] and 'stopped' not in ka.train_state()   # empty: the stop goes
+
+
+def test_train_test_runs_kitlib_runner_and_stops_with_stderr(kit_env, tmp_path, monkeypatch):
+    from types import SimpleNamespace as NS
+    from bossy.lib import kit_admin as ka
+    seen = []
+    monkeypatch.setattr(ka.proc, 'run_exe', lambda exe, args, **k: seen.append(args[2]) or NS(code=2, out='', err="python: can't open file 'x'"))
+    with pytest.raises(ka.TrainStop, match="can't open file"):
+        ka.train_test(str(tmp_path), ['a'])
+    assert seen == [osp.join(str(tmp_path), 'kitlib', 'tests', 'kit_tests.py')]
 
 
 def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkeypatch):

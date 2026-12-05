@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L21 helpers · L117 outcomes · L419 summary · L778 patterns · L903 rules · L1212 retro due · L1241 tidy ·
-  L1556 collisions · L1588 decisions · L1675 run end · L1854 decision loops · L2215 params · L2324 ci tasks · L2438 planned ·
-  L2506 qa
+  L1558 collisions · L1590 decisions · L1677 run end · L1856 decision loops · L2217 params · L2326 ci tasks · L2440 planned ·
+  L2508 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -1409,7 +1409,8 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
     else:
         srs = [f"{r['id']} (ask {_s(r.get('askId'))}): asked \"{_cut(r.get('question'))}\" -> \"{_cut(r.get('answer'), 90)}\"" for r in read_standing_rules() if r.get('status') == 'proposed']
     failed = [s for s in steps if s['state'] == 'failed']
-    work = len(new) + len(deny) + len(errs) + len(back) + lp + len(failed) + len([x for x in oc if x.startswith('cause ')]) + len(srs)
+    pend = (_opt('bossy.lib.learn:pending') or list)()
+    work = len(new) + len(deny) + len(errs) + len(back) + lp + len(failed) + len([x for x in oc if x.startswith('cause ')]) + len(srs) + len(pend)
     mn = util.fparam('tidy.judgeMinutes')
     def hit(g):
         refs = f" refs {','.join(_s(r) for r in g['refs'])}" if g['refs'] else ''
@@ -1432,6 +1433,7 @@ def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=F
     d.append(f'Since the last retro ({since_tx}): '
              f'{len(new)} signal(s), {len(deny)} guard block(s), {len(errs)} script error(s), {len(runs) + len(b_runs)} run(s) ({len(b_runs)} outside a workflow), {len(qa)} QA run(s).')
     part('Signal groups (2+ = lesson candidate; a matched lesson = bump it)', [f"{g['n']}x {g['skill']} [{g['kinds']}] {hit(g)}" for g in groups if g['n'] >= 2][:25])
+    part('Pending lessons (step 1 folds them: learn -Fold)', [f"{_s(p.get('skill'))}: {_cut(p.get('lesson'))}" for p in pend])
     part('Single signals', [f"{g['skill']} [{g['kinds']}] {hit(g)}" for g in groups if g['n'] < 2][:30])
     part('Retired lessons seen again (regression candidates)', back[:10])
     part('Outcomes, 30 days (worst areas, most fix rounds, repeat causes: lesson or rule candidates)', oc)

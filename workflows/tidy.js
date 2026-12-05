@@ -76,7 +76,7 @@ const JP = `Kind retro (judge): you maintain the kit (${C}). The script step did
 Time box: ${P.minutes || 3} min. Read ${P.digest} (nothing else unless a line needs its source to decide).
 
 0. Worktree (${C} is the live clone: a changed tracked file there blocks the coordinator's pull): python -X utf8 ${C}/kitlib/crafty/crafty.py wt new -Repo ${C} -Branch kit/${RUN} -Target main -Name ${RUN}; W = its dir. Steps 1-3 and 5 use W's copies (W/kitlib/bossy/bossy.py learn, W/kitlib/bossy/kitbag.py, edits in W), never ${C}'s.
-1. Lessons (python -X utf8 W/kitlib/bossy/bossy.py learn): a "Signal groups" line with "-> lesson" = -Skill <s> -Bump "<words of that lesson>";
+1. Lessons (python -X utf8 W/kitlib/bossy/bossy.py learn): first -Fold (the live clone's pending lessons into W's LESSONS.md); a "Signal groups" line with "-> lesson" = -Skill <s> -Bump "<words of that lesson>";
  a group without one = -Skill <s> -When "<situation>" -Do "<how to avoid it>" -Why "<the cost seen>" (one line <= 50 words) (org-, project- or vendor-specific (names a product, host, tracker, DB or tool our config picks): add -Project <name>, it goes to LESSONS.local.md);
  a single signal only when it is a clear win or a hard failure; a "seen again" line = a regression: list it as a script-change proposal.
  Then -Skill <s> -Trim for every skill you touched (never delete lessons by hand), then python -X utf8 W/kitlib/bossy/kitbag.py forget --target over-cap --apply
