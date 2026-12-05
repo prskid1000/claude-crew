@@ -1,7 +1,7 @@
 """decide (port of bossy.py Invoke-Decide): decision pauses; only the asking item waits. Actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision · 2 usage.
-Sections: L18 helpers · L86 ask · L132 list · L155 answer · L214 wait · L233 record · L275 check · L370 verb"""
+Sections: L18 helpers · L86 ask · L132 list · L155 answer · L215 wait · L234 record · L276 check · L371 verb"""
 import os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -191,6 +191,7 @@ def _answer(d, a, crew):
         yes = re.search(r'(?i)\b(record|approve|allow|widen|yes|ok|add|update|include|accept|change|extend)\b', said) or as_is
         if not re.search(deny, said) and ((yes and (pick or not re.search(deny, ans))) or (re.search(r'(?i)\bscope[- ]?ok\b', ans) and not re.search(deny, ans))):
             now = paths.kit_stamp()
+            # `branches` is a decisions schema key (skills/bossy/references/state.md): outcomes.py matches the scope word by it
             sc = {'id': util.need(f'{TI}:new_name')('dec', f'scope {sc_item}', d, cap=16), 'kind': 'decision', 'run': o.get('run'), 'agent': 'coordinator',
                   'item': sc_item, 'gate': 'scope', 'question': o.get('question'), 'options': [], 'blocking': False, 'status': 'answered', 'at': now,
                   'task': str(o.get('task') or ''), 'mrs': list(o.get('mrs') or []), 'branches': sc_br, 'answer': ans, 'by': by, 'source': 'chat',
