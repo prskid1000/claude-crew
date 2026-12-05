@@ -4,8 +4,8 @@ Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | land board|t
 Land: `board` puts a ready branch on the train (a detached `land conduct` lands boarded branches together: one build, one test pass, bisect,
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
-Sections: L20 helpers · L53 health · L71 mirrors · L142 org layer · L302 browser policy · L392 impact gate · L504 prepush ·
-  L579 land · L723 land train · L1170 weekly tests · L1278 state lint · L1308 precommit · L1363 health verb"""
+Sections: L20 helpers · L53 health · L71 mirrors · L142 org layer · L302 browser policy · L392 impact gate · L520 prepush ·
+  L595 land · L752 land train · L1199 weekly tests · L1307 state lint · L1337 precommit · L1392 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal

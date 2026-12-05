@@ -179,7 +179,7 @@
   "kitAudit.liveBeatMinutes": "How recent a kitty agent's heartbeat must be to hold back the audit nudge; higher = nudge waits longer after kitty work (min)",
   "lint.refLegacy": "Kit lint fails on a legacy script mention left after the Python port (REF-LEGACY; on since the switch commit) (on / off)",
   "kitTests.fullEveryDays": "Days between full kit suite runs started while the kit is idle; higher = rarer full runs; 0 = off (d)",
-  "kitTests.landHoldMinutes": "Minutes a kit branch may hold the landing turn (rebase, tests, push) while others wait before it goes to the end of the line; higher = longer turns; 0 = no cap (min)",
+  "kitTests.landHoldMinutes": "Longest kit landing turn while others wait; 0 = no cap (min)",
   "kitTests.maxAreas": "Most areas a targeted kit test run may name before the guard refuses it as near-full; higher = wider runs allowed (count)",
   "kitTests.parallel": "Kit test runs allowed at once machine-wide (1-4, drops after a run hits the RAM line); higher = faster, more RAM; lower = more queueing (runs)",
   "kitTests.retryHours": "Wait before an idle kit suite run (full or essential) that did not go green is tried again; higher = fewer retries (h)",
