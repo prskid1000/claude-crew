@@ -15,10 +15,10 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L25 store · L126 stability · L325 record · L416 audit · L579 policy · L903 lint TEST-REAL (owner 2026-12-04) ·
-  L924 lint NAME-TESTPREFIX (owner 2026-12-04)
+Sections: L25 store · L126 stability · L325 record · L416 audit · L579 policy · L919 lint TEST-REAL (owner 2026-12-04) ·
+  L940 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
-import contextlib, datetime, hashlib, json, os, re, statistics, sys
+import ast, contextlib, datetime, hashlib, json, os, re, statistics, sys
 import os.path as osp
 from collections import defaultdict
 
@@ -728,6 +728,20 @@ def changed_units(kit, data, path, mb, skip=()):
         out[u] = out.get(u, 0) + 1
     return out
 
+def doc_lines(text):
+    """Line numbers of a Python text that hold only a docstring, a comment or nothing: no code, so the gap never counts them."""
+    try:
+        tree = ast.parse(text)
+    except SyntaxError:
+        return set()
+    lines, out = text.split('\n'), set()
+    for n in [tree] + [x for x in ast.walk(tree) if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))]:
+        d = n.body[0] if n.body else None
+        if isinstance(d, ast.Expr) and isinstance(d.value, ast.Constant) and isinstance(d.value.value, str) \
+                and not lines[d.lineno - 1][:d.col_offset].strip() and lines[d.end_lineno - 1][d.end_col_offset:].strip()[:1] in ('', '#'):
+            out.update(range(d.lineno, d.end_lineno + 1))
+    return out | {i for i, ln in enumerate(lines, 1) if not ln.strip() or ln.lstrip().startswith('#')}
+
 AREA_F = re.compile(r'kitlib/tests/\w+/test_(\w+)\.py$')
 _GUARD = {}
 
@@ -760,7 +774,7 @@ def diff_gap(kit, data, texts, changed, mb):
     """Changed code lines: covered (a check ran the function, or ran it under its old name), named (no map entry: a test names it, a
     direct caller or the verb it serves: the hub pick's rule, kitbag_flow.py pick_areas; a map built before the function cannot hold
     it), renamed (the line only applies function renames, kitbag_flow.py diff_renames: no new test; the impact pick's green run is
-    the rename's one-time proof), gap (none of these)."""
+    the rename's one-time proof), gap (none of these). Docstring, comment and blank lines are no code lines (doc_lines)."""
     m, fl = load_map('kit', kit), plugin('flow')
     at, nodes, files = fl.area_texts(texts), data['nodes'], [x['id'] for x in data['files']]
     if '_inn' not in data:   # the same inbound index pick_areas builds
@@ -780,7 +794,9 @@ def diff_gap(kit, data, texts, changed, mb):
             out['lines'] += len(rl)
             out['renamed'] += len(rl)
             out['renames'] = rn
-        for u, n in changed_units(kit, data, f, mb, rl).items():
+        with open(osp.join(kit, f), encoding='utf-8-sig', errors='replace') as fh:
+            doc = doc_lines(fh.read()) if f.endswith('.py') else set()   # docstring / comment lines: no code to cover
+        for u, n in changed_units(kit, data, f, mb, rl | doc).items():
             fn = u.split('#', 1)[1]
             out['lines'] += n
             callers = [nodes[c] for k, nd in enumerate(nodes) if nd[2] == fi and nd[1] == 'fn' and str(nd[0]).removesuffix('()') == fn
