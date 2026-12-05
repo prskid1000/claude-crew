@@ -5,7 +5,7 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
 Sections: L20 helpers · L53 health · L71 mirrors · L142 org layer · L302 browser policy · L392 impact gate · L551 prepush ·
-  L626 land · L783 land train · L1249 weekly tests · L1357 state lint · L1387 precommit · L1442 health verb"""
+  L626 land · L783 land train · L1288 weekly tests · L1396 state lint · L1426 precommit · L1481 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -854,7 +854,7 @@ def land_waiting(agent='', session=''):
     except Exception:
         st = {}
     s = train_state()
-    if any(hit(x) for x in [w for w in st.get('waiting') or [] if w.get('lock') == LAND] + ([] if s.get('stopped') else list(s.get('boarded') or []))):
+    if any(hit(x) for x in [w for w in st.get('waiting') or [] if w.get('lock') == LAND] + ([] if s.get('stopped') and not s['stopped'].get('transient') else list(s.get('boarded') or []))):
         return True
     h = (st.get('held') or {}).get(LAND)
     ends = [str(h.get('at') or '')] if h and hit(h) else []
@@ -1007,8 +1007,10 @@ def land_unboard(agent=''):
 def ensure_conductor():
     """Start-KitTrainConductor: one detached `land conduct` per machine unless one lives or the train is stopped; '' or a note."""
     s = train_state()
-    r = s.get('run') or {}
-    if os.environ.get('KIT_TESTS_SNAPSHOT') or s.get('stopped') or proc.pid_alive(r.get('pid'), r.get('start')):
+    r, stp = s.get('run') or {}, s.get('stopped') or {}
+    t_stop = util.parse_at(stp.get('at'))
+    held = stp and not (stp.get('transient') and t_stop and (util.now() - t_stop).total_seconds() > 600)   # a network stop resumes after 10 min
+    if os.environ.get('KIT_TESTS_SNAPSHOT') or held or not s.get('boarded') or proc.pid_alive(r.get('pid'), r.get('start')):
         return ''
     lf = osp.join(main_path('logs'), 'land-train.log')
     os.makedirs(osp.dirname(lf), exist_ok=True)
@@ -1164,6 +1166,28 @@ def train_test(wt, areas):
     return failed
 
 
+TRANSIENT_PUSH = re.compile(r'Could not resolve host|Failed to connect|Connection (timed out|reset|refused)|Operation timed out|'
+                            r'remote end hung up|early EOF|RPC failed|SSL|TLS|HTTP 5\d\d|returned error: 5\d\d', re.I)
+PUSH_BACKOFF_SEC = (30, 90, 240)
+
+
+def gate_areas(text):
+    """The kit-test areas a refused push's IMPACT line names (impact_gate: 'no green kit-tests run of this tree for area(s) a, b:')."""
+    m = re.search(r'for area\(s\) ([\w, -]+?):', text or '')
+    return [a.strip() for a in m.group(1).split(',') if a.strip()] if m else []
+
+
+def train_push(wt):
+    """git push origin HEAD:main; a network error (TRANSIENT_PUSH) retries after each PUSH_BACKOFF_SEC wait; -> the last result."""
+    for wait in (*PUSH_BACKOFF_SEC, None):
+        r = proc.run_exe('git', ['-C', wt, 'push', 'origin', 'HEAD:main'], timeout=600)
+        if not r.code or wait is None or not TRANSIENT_PUSH.search((r.out or '') + (r.err or '')):
+            return r
+        _say(f'push: network error, retry in {wait} s:', ((r.out or '') + (r.err or '')).strip()[-200:])
+        time.sleep(wait)
+    return r
+
+
 def run_train(train):
     """One train: build, test the red areas, retry once, bisect, bounce, push ff; False = stopped (main red, no test result, push refused)."""
     t0, wt, tid = util.now(), _train_wt(), paths.kit_stamp()
@@ -1190,9 +1214,10 @@ def run_train(train):
         record(e, result='BOUNCED', why=why)
         _notify(e, f"BOUNCED {e['branch']}: {why}")
 
-    def stop(why):
-        train_state(lambda s: s.update(stopped=dict(at=paths.kit_stamp(), why=why)))
-        _notify({'agent': 'coordinator'}, f"TRAIN STOPPED: {why}; boarded branches stay; fix, then bossy.py land conduct")
+    def stop(why, transient=False):
+        train_state(lambda s: s.update(stopped=dict(at=paths.kit_stamp(), why=why, **({'transient': True} if transient else {}))))
+        _notify({'agent': 'coordinator'}, f"TRAIN STOPPED: {why}; boarded branches stay; "
+                + ('it resumes by itself in 10 min (supervise)' if transient else 'fix, then bossy.py land conduct'))
         return False
 
     def retest(entries, areas):
@@ -1228,10 +1253,24 @@ def run_train(train):
             continue
         _phase('push')
         om = _git1('rev-parse', 'origin/main', root=wt)
-        r = proc.run_exe('git', ['-C', wt, 'push', 'origin', 'HEAD:main'], timeout=600)
+        r = train_push(wt)
+        if r.code and TRANSIENT_PUSH.search((r.out or '') + (r.err or '')):   # the network stayed down: the train waits, nobody bounced
+            return stop(f"push failed on the network after {len(PUSH_BACKOFF_SEC) + 1} tries: {((r.out or '') + (r.err or '')).strip()[-200:]}", transient=True)
         if r.code:
             pushes += 1
             _say('push refused:', (r.out or '') + (r.err or ''))
+            gated = gate_areas((r.out or '') + (r.err or ''))
+            if gated and pushes <= 2:   # the pre-push gate named areas: test them on this tree; red -> bisect every branch, bounce the culprit only
+                try:
+                    failed = train_test(wt, gated)
+                    c = train_bisect(kept, failed, lambda e: set(failed), retest) if failed else None
+                except TrainStop as x:
+                    return stop(str(x))
+                if failed and c is None:
+                    return stop(f"area(s) {','.join(sorted(failed))} fail on origin/main alone (main red): fix main, then bossy.py land conduct")
+                if c:
+                    bounce(c, f"area(s) {','.join(sorted(failed))} fail with this branch (pre-push gate): python -X utf8 kitlib/tests/kit_tests.py --area {','.join(sorted(failed))} after a rebase, then land board again")
+                continue   # green now: the same tree pushes with its fresh records
             _git('fetch', '-q', 'origin', root=main_root(), timeout=180)
             if pushes > 2 or _git1('rev-parse', 'origin/main', root=wt) == om:   # main did not move: a gate refused it
                 return stop(f"push refused: {((r.out or '') + (r.err or '')).strip()[-300:]}")

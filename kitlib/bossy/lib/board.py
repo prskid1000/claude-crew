@@ -2,7 +2,7 @@
 Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, leave, msg, inbox, help.
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, refused leave, failed release) · 2 usage · 3 beat: unknown session.
-Sections: L21 helpers · L326 check · L491 verbs"""
+Sections: L21 helpers · L341 check · L506 verbs"""
 import json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -124,12 +124,27 @@ def _live(row):
 
 
 # ---- join
+def area_overlap(typ, run, area, live):
+    """Kitties run in parallel on disjoint kit areas (-Area: files / folders): a WATCH per live kitty of another run naming the same path or a parent."""
+    def parts(s):
+        return {p.strip('/').lower() for p in re.split(r'[\s,]+', str(s or '').replace('\\', '/')) if p.strip('/')}
+    mine = parts(area)
+    out = []
+    for e in live if typ == 'kitty' and mine else []:
+        hit = sorted(m for m in mine for o in parts(e.get('area')) if e.get('type') == 'kitty' and str(e.get('run') or '') != run
+                     and (m == o or m.startswith(o + '/') or o.startswith(m + '/')))
+        if hit:
+            out.append(f"WATCH area overlap with {e.get('agent')} ({', '.join(hit)}): bossy.py board msg {e.get('agent')} to split the files before editing")
+    return out
+
+
 def _join(a, d, stale):
     agent, typ, run, area = a['agent'], a['type'], a['run'], a['area']
     if not (agent or typ):
         print('usage: bossy.py board join -Type <role> [-Run] [-Subject <words>] [-Area] [-Items] [-Claims] (-Agent <id>: legacy)')
         return 2
     notes, every = [], rows()
+    notes += area_overlap(typ, run, area, [e for e in every if e.get('status') != 'left' and util.holder_alive(e) is not False and _age(e, util.now()) < stale])
     auto = bool(typ) and typ != 'coordinator' and agent in ('', typ)   # one coordinator per session: its role is its name
     if auto:   # a legacy row (area id or <type>-<run>) keeps its id
         old = sorted([e for e in every if run and area and e.get('type') == typ and e.get('run') == run and e.get('area') == area
