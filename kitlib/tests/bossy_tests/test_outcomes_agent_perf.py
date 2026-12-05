@@ -32,8 +32,10 @@ def test_perf_samples_roles_and_owner_corrections():
     sig = [{'at': at, 'skill': 'kitty', 'kind': 'rule-violation', 'text': 'owner 2026-12-05: never X'},
            {'at': at, 'skill': 'kitty', 'kind': 'friction', 'text': 'owner said'}]
     sm = outcomes.perf_samples(tasks, sig, D)
-    assert sm[('devy', 'first')] == sm[('all agents', 'first')] == [(D, True)]
-    assert sm[('devy', 'cost')] == [(D, 900)] and sm[('kitty', 'owner')] == [(D, 1)]
+    assert sm[('all agents', 'first')] == [(D, True)] and ('devy', 'first') not in sm
+    assert sm[('all agents', 'cost')] == [(D, 900)] and sm[('kitty', 'owner')] == [(D, 1)]
+    r = outcomes.perf_rollup({('kitty', 'owner'): [(D - datetime.timedelta(days=8), 1)]}, D)[('kitty', 'owner')]
+    assert r['cells'][-1]['v'] == 0.0 and r['now'] == 0.0 and r['arrow'] == 'down'
 
 
 def test_naive_stats_cutoff_is_aware():

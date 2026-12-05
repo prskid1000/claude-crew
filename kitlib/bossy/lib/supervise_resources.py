@@ -1683,7 +1683,7 @@ def _try(errs, name, fn, default=None):
 
 def write_supervise_html(d, sweep_lines, nxt, flags=None):
     """Write-KitSuperviseHtml: the dashboard data (heavy tier): supervise-report.json + the section files (dash_live.write_dash_files:
-    tuning.js / runs.js / machine.js written only when their text changed). Returns the page path; failure: a WATCH and ''.
+    runs.js / machine.js / trends.js written only when their text changed). Returns the page path; failure: a WATCH and ''.
     d: {at (datetime), flags, info, rows, resources, shells, mem, keepFree}; flags: the verb's list (a WATCH appended)."""
     dl_mod = 'bossy.lib.dash_live'
     try:

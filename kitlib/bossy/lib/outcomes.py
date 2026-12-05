@@ -7,9 +7,9 @@ set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L21 helpers · L124 outcomes · L426 summary · L912 patterns · L1037 rules · L1346 retro due · L1375 tidy ·
-  L1692 collisions · L1724 decisions · L1811 run end · L1990 decision loops · L2351 params · L2460 ci tasks · L2574 planned ·
-  L2642 qa
+Sections: L21 helpers · L124 outcomes · L426 summary · L914 patterns · L1039 rules · L1348 retro due · L1377 tidy ·
+  L1694 collisions · L1726 decisions · L1813 run end · L1992 decision loops · L2353 params · L2462 ci tasks · L2576 planned ·
+  L2644 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -497,23 +497,25 @@ def perf_rollup(samples, today, days=14):
         for i in range(days - 1, -1, -1):
             d = today - datetime.timedelta(days=i)
             vs = [v for x, v in sm if x == d]
-            cells.append({'day': d.isoformat(), 'v': perf_value(k, vs), 'n': len(vs)})
+            cells.append({'day': d.isoformat(), 'v': 0.0 if k == 'count' and not vs else perf_value(k, vs), 'n': len(vs)})   # a count: no event = 0
         cur = [v for x, v in sm if 0 <= (today - x).days < 7]
         pre = [v for x, v in sm if 7 <= (today - x).days < 14]
         a, b = perf_value(k, cur, 7), perf_value(k, pre, 7)
+        if k == 'count':
+            a, b = a or 0.0, b or 0.0
         out[(role, met)] = {'cells': cells, 'now': a, 'prev': b, 'n': len(cur),
                             'arrow': '' if a is None or b is None else 'up' if a > b else 'down' if a < b else 'flat'}
     return out
 
 
 def perf_samples(tasks, signals, today, days=14):
-    """The stored records -> perf_rollup samples: outcome tasks (devy builds them; first pass, rounds, came back, tokens, start to
-    promoted) and learn signals (owner corrections = rule-violation naming the owner, per skill). Steps and guard blocks: not
-    recorded per role yet ('—')."""
+    """The stored records -> perf_rollup samples: outcome tasks (first pass, rounds, came back, run tokens per task, start to
+    promoted; rows carry area agents, not roles: 'all agents' only) and learn signals (owner corrections = rule-violation naming
+    the owner, per skill). Steps and guard blocks: not recorded per role yet ('—')."""
     sm = {}
 
     def add(role, met, d, v):
-        for r in (role, 'all agents'):
+        for r in ((role,) if role else ()) + ('all agents',):
             sm.setdefault((r, met), []).append((d, v))
     lo = today - datetime.timedelta(days=days - 1)
     for t in tasks:
@@ -522,15 +524,15 @@ def perf_samples(tasks, signals, today, days=14):
         if not d or d < lo or d > today:
             continue
         if t.get('qa'):
-            add('devy', 'first', d, bool(t.get('firstPass')))
+            add(None, 'first', d, bool(t.get('firstPass')))
         if t.get('qa') or t.get('back'):
-            add('devy', 'back', d, bool(t.get('back')))
+            add(None, 'back', d, bool(t.get('back')))
         if t.get('rounds') is not None:
-            add('devy', 'rounds', d, t['rounds'])
+            add(None, 'rounds', d, t['rounds'])
         if t.get('done') and t.get('spend'):
-            add('devy', 'cost', d, t['spend'])
+            add(None, 'cost', d, t['spend'])
         if t.get('hStart') is not None:
-            add('devy', 'promo', d, t['hStart'])
+            add(None, 'promo', d, t['hStart'])
     for s in signals:
         a = _at(s.get('at'))
         d = a.astimezone().date() if a else None
