@@ -324,6 +324,8 @@ def history(now=None, dirs=None, starts=None, cache_file=None, days=14, budget=S
                 for a in glob.glob(osp.join(glob.escape(f[:-6]), 'subagents', pat)) if osp.getmtime(a) >= a_cut] for f in files if osp.getmtime(f) >= a_cut}
     unread = lambda f: osp.getsize(f) - int((cache.get(f) or {}).get('off') or 0)   # least unread first: one huge file never starves the rest
     every = sorted(files, key=unread) + sorted((a for v in subs.values() for a in v), key=unread)   # sessions (Trends) before agents
+    if not cache or any((r or {}).get('v') != V for r in cache.values()):
+        budget = 10 ** 12   # a version bump re-reads every transcript: one go (~20 s once), so the map never shows half-read hours for ~10 sweeps
     left, out, keep, agents = [budget], [], {}, []
     for f in every:
         rec = scan_file(f, cache.get(f), left, gap)
