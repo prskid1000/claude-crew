@@ -1,11 +1,11 @@
 """Session history (owner 2026-12-04): per Claude Code session of this kit's project folders, active time, resumes, turns, tokens,
 compactions, agents spawned, tool calls and cost, read from its transcript for the dashboard's Trends coordinator-hours row (supervise_resources.coord_day_row);
-its agents' transcripts (hours, tokens, shell calls) for the Sessions map (supervise_resources.session_map).
+its own and its agents' hours, tokens, time split and shell calls for the Runs map (supervise_stats.runs_timeline: Sessions group, Shells rows).
 Heavy tier only (write_supervise_html); incremental: a per-transcript cache keyed by size + mtime, only new whole lines parsed.
 No message bodies kept: titles (the transcript's ai-title, else the first owner prompt) cut to 80 chars.
 Usage: from bossy.lib import session_history as sh; sh.history(now[, dirs, starts]) -> {at, days, sessions, totals}
 Exit codes: none (library).
-Sections: L15 parse · L266 rows"""
+Sections: L15 parse · L352 rows"""
 import datetime, glob, json, os, re, shlex
 import os.path as osp
 
@@ -13,7 +13,8 @@ from _kit import jsonio, paths
 from bossy.lib.util import fparam, parse_at
 
 # ---- parse: transcript lines -> one session record
-V = 3   # cache record version: a change re-reads every transcript
+V = 4   # cache record version: a change re-reads every transcript
+_CWD = re.compile(r'"cwd":"((?:[^"\\]|\\.)*)"')
 _EP = re.compile(r'"entrypoint":"([^"]+)"')
 _STEP = re.compile(r'STEP \(([\w-]+)[^)]*\):\s*((?:[^\\"]|\\[^rn])*)')   # a workflow step session's task: role + its first line
 _TS = re.compile(r'"timestamp":"([^"]+)"')
@@ -51,12 +52,56 @@ def cmd_label(cmd):
     """A shell command's row name (cmd decoded): its first real program (cd, env assignments, loop heads and helpers such as ls, echo
     or cat skipped; x=$(...) and loop bodies unwrapped); an interpreter (python, shells): script + verb; git, npm and the like: + their verb;
     only helpers: 'other'."""
+    return _labelled(cmd)[0]
+
+
+def _labelled(cmd):
+    """(cmd_label, the part it names or '', the cd dir before that part or '')."""
     parts = [re.sub(r'^\s*[({]+\s*|^\s*(?:if|while|until|!)\s+', '', x) for x in re.split(r'\s*(?:&&|\|\||;|\||\n)\s*', cmd or '')]   # (sub)shell, condition: its command
-    parts = [x for x in parts if x.strip() and not re.match(r'(?i)^\s*(?:cd|export|set|for|foreach|case|done|fi|esac|set-location)\b|^\s*\$env:\w+\s*=|^\s*\w+=\S*\s*$', x)]
-    labs = [lb for lb in (_part_label(x) for x in parts) if lb]
+    labs, d = [], ''
+    for x in parts:
+        cd = re.match(r'(?i)^\s*(?:cd|pushd|set-location)\s+("[^"]*"|\'[^\']*\'|\S+)', x)
+        if cd:
+            d = _join(d, cd.group(1).strip('"\''))
+        if x.strip() and not re.match(r'(?i)^\s*(?:cd|export|set|for|foreach|case|done|fi|esac|set-location)\b|^\s*\$env:\w+\s*=|^\s*\w+=\S*\s*$', x):
+            lb = _part_label(x)
+            if lb:
+                labs.append((lb, x, d))
     if not labs:
-        return 'shell'
-    return next((lb for lb in labs if lb.split(' ')[0].lower() not in _HELPERS and not lb.startswith(('-', '$', '}', ')'))), 'other')
+        return 'shell', '', ''
+    return next((t for t in labs if t[0].split(' ')[0].lower() not in _HELPERS and not t[0].startswith(('-', '$', '}', ')'))), ('other', '', ''))
+
+
+def _join(d, p):
+    p = re.sub(r'^/([A-Za-z])/', r'\1:/', p.replace('\\', '/'))   # Git Bash /d/x -> d:/x
+    return p if re.match(r'^([A-Za-z]:)?/', p) else (osp.join(d, p).replace('\\', '/') if d else p)
+
+
+_ROOTS = {}
+
+
+def _kit_root(p):
+    """True when path p sits under a kit clone's (or kit worktree's) kitlib/, skills/ or workflows/ folder: the folder above holds kitlib/_kit."""
+    m = re.match(r'^(.*?)/(?:kitlib|skills|workflows)/', p.replace('\\', '/'))
+    if not m or not re.match(r'^([A-Za-z]:)?/', m.group(1) + '/'):
+        return False
+    r = m.group(1)
+    if r not in _ROOTS:
+        _ROOTS[r] = osp.isfile(osp.join(r, 'kitlib', '_kit', 'paths.py'))
+    return _ROOTS[r]
+
+
+def cmd_group(cmd, cwd=''):
+    """'kit' when the labelled part's program or script resolves (its cd dirs, then the transcript's cwd) to a file of a kit clone (_kit_root);
+    else 'other' (git, hosts, builds, python on other files)."""
+    _lb, part, d = _labelled(cmd)
+    base = _join(cwd, d) if d else _join('', cwd) if cwd else ''
+    try:
+        words = shlex.split(part.replace('\\', '/'), posix=True)
+    except ValueError:
+        words = part.replace('\\', '/').split()
+    cand = words[:1] + [w for w in words[1:8] if re.search(r'\.(py|ps1|sh|js|mjs)$', w)]
+    return 'kit' if any(_kit_root(_join(base, w)) for w in cand if w) else 'other'
 
 
 _VERB_TOOLS = ('git', 'gh', 'glab', 'npm', 'npx', 'pnpm', 'yarn', 'docker', 'kubectl', 'adb', 'mvn', 'gradle', 'dotnet', 'pip')   # their 2nd word is the verb
@@ -127,6 +172,15 @@ def _line(rec, ln, gap):
     if not at:
         return
     t, dk = at.timestamp(), _day(at.timestamp())
+    tm0 = list(rec.get('tm') or [0.0] * 6)
+    rec.setdefault('tmd', {})
+    _usage().step_usage_time(rec, ln, m.group(1))   # tm (tmd per day): seconds [model, builds, CI, browser, other tool, waiting] (the Runs rule)
+    if rec.get('tm') and rec['tm'] != tm0:   # per clock hour too: a 24 h row shows only its window
+        hk0 = datetime.datetime.fromtimestamp(t).strftime('%Y-%m-%d %H')
+        th = rec.setdefault('tmh', {})
+        th[hk0] = [round(a + b - c, 1) for a, b, c in zip(th.get(hk0) or [0.0] * 6, rec['tm'], tm0)]
+    if (cm := _CWD.search(ln)) and not rec.get('cwd'):
+        rec['cwd'] = cm.group(1).replace('\\\\', '/')
     if not rec['ep'] and (em := _EP.search(ln)):
         rec['ep'] = em.group(1)
     day = rec['d'].setdefault(dk, [0.0, 0, 0])   # [active s, tokens, turns]
@@ -155,12 +209,14 @@ def _line(rec, ln, gap):
             body = {}
         for x in ids:   # a shell call ended: its running seconds and est. tokens (bytes / 4) in and out, by its start hour
             t0, tin, lab = rec['pend'].pop(x)
-            hs = rec.setdefault('sh', {}).setdefault(datetime.datetime.fromtimestamp(t0).strftime('%Y-%m-%d %H'), {}).setdefault(lab, [0.0, 0, 0, 0])
+            hk = datetime.datetime.fromtimestamp(t0).strftime('%Y-%m-%d %H')
+            hs = rec.setdefault('sh', {}).setdefault(hk, {}).setdefault(lab, [0.0, 0, 0, 0, 0.0, 0, 0.0])   # + CPU-busy s, calls with a CPU sample, their wall s
             hs[0] += max(0.0, t - t0)
             hs[1] += tin
             out = body.get(x) if isinstance(body.get(x), str) else json.dumps(body.get(x) or '', ensure_ascii=False)
             hs[2] += (len(out.encode('utf-8')) + 3) // 4
             hs[3] += 1
+            rec.setdefault('tu', {})[x] = [hk, lab, round(max(0.0, t - t0), 1)]   # waits for the shell sweep's CPU record (merge_cpu)
         if '"isCompactSummary":true' in ln:
             rec['comp'] += 1
         elif '"tool_result"' not in ln and '"isMeta":true' not in ln:
@@ -181,7 +237,7 @@ def _line(rec, ln, gap):
                 cmd = json.loads(f'"{raw}"')   # the JSON-escaped command, decoded
             except ValueError:
                 cmd = raw
-            rec['pend'][sid] = [t, (len(cmd.encode('utf-8')) + 3) // 4, cmd_label(cmd)]
+            rec['pend'][sid] = [t, (len(cmd.encode('utf-8')) + 3) // 4, f"{cmd_group(cmd, rec.get('cwd') or '')}|{cmd_label(cmd)}"]
     if '"usage"' not in ln:
         return
     mm, md = _MID.search(ln), _MODEL.search(ln)
@@ -196,8 +252,8 @@ def _line(rec, ln, gap):
         tv[i] += dv[i]
     day[1] += sum(dv[:4])
     hk = datetime.datetime.fromtimestamp(t).strftime('%Y-%m-%d %H')
-    ht = rec.setdefault('ht', {})   # tokens per clock hour (a record from before: fills from its next line on)
-    ht[hk] = ht.get(hk, 0) + sum(dv[:4])
+    ht = rec.setdefault('ht', {})   # tokens per clock hour: [fresh in, out, cache read, cache write]
+    ht[hk] = [a + b for a, b in zip(ht.get(hk) or [0] * 4, dv[:4])]
     rec['calls'] += bool(sum(uu[:4])) and not (mid and mid == rec['lastId'])   # a synthetic 0-token message is no call; context per call = what the model read: fresh in + cache read + cache write
     rec['ctx'] += dv[0] + dv[2] + dv[3]
     rec['ctxPk'] = max(rec['ctxPk'], uu[0] + uu[2] + uu[3])
@@ -228,12 +284,42 @@ def scan_file(path, rec, left, gap):
     rec['size'], rec['mt'] = size, mt
     cut = _day(datetime.datetime.now().timestamp() - 15 * 86400)
     rec['d'] = {k: v for k, v in rec['d'].items() if k >= cut}
+    rec['tmd'] = {k: v for k, v in (rec.get('tmd') or {}).items() if k >= cut}
     h_cut = _day(datetime.datetime.now().timestamp() - 2 * 86400)
     rec['h'] = {k: v for k, v in rec['h'].items() if k >= h_cut}
     rec['ht'] = {k: v for k, v in (rec.get('ht') or {}).items() if k >= h_cut}
+    rec['tmh'] = {k: v for k, v in (rec.get('tmh') or {}).items() if k >= h_cut}
     rec['sh'] = {k: v for k, v in (rec.get('sh') or {}).items() if k >= h_cut}
     rec['pend'] = {k: v for k, v in (rec.get('pend') or {}).items() if v[0] >= datetime.datetime.now().timestamp() - 86400}   # a call with no result in a day: dropped
+    rec['tu'] = {k: v for k, v in (rec.get('tu') or {}).items() if v[0] >= h_cut}   # gone with its hour's entry: never sampled
     return rec
+
+
+_US = []
+
+
+def _usage():
+    if not _US:
+        from bossy.lib import usage
+        _US.append(usage)
+    return _US[0]
+
+
+def cpu_file():
+    """The shell sweep's CPU records of ended shells: {tool_use id: [CPU-busy s, ended epoch s]} (supervise_resources.shell_sweep writes)."""
+    return osp.join(paths.kit_path('cache', create=True), 'shell-cpu.json')
+
+
+def merge_cpu(recs, cpu):
+    """A shell call whose CPU record exists: its busy seconds, one sampled call and its wall seconds join its hour + command entry."""
+    for rec in recs:
+        for x in [x for x in (rec.get('tu') or {}) if x in cpu]:
+            hk, lab, wall = rec['tu'].pop(x)
+            hs = ((rec.get('sh') or {}).get(hk) or {}).get(lab)
+            if hs and len(hs) >= 7:
+                hs[4] += float(cpu[x][0])
+                hs[5] += 1
+                hs[6] += wall
 
 
 def _split(segs, s):
@@ -288,8 +374,26 @@ def summary(sid, rec, folder='', starts=()):
             'first': _iso(segs[0][0]) if segs else '', 'last': _iso(rec['lt']) if rec['lt'] else '', 'cost': cost,
             'segs': [[_iso(a), _iso(b), round(b - a)] for a, b in segs],
             'days': {k: [round(v[0] / 60, 1), v[1], v[2]] for k, v in rec['d'].items()},
-            'hours': {k: round(v / 60, 1) for k, v in rec['h'].items()}, 'hourTok': dict(rec.get('ht') or {}),
-            'shells': {k: {lb: [round(x[0] / 60, 1)] + x[1:] for lb, x in v.items()} for k, v in (rec.get('sh') or {}).items()}, 'partial': rec['off'] < rec['size']}
+            'hours': {k: round(v / 60, 1) for k, v in rec['h'].items()}, 'hourTok': dict(rec.get('ht') or {}), 'tm': _tm(rec), **_split_by(rec),
+            'shells': _shells(rec), 'partial': rec['off'] < rec['size']}
+
+
+def _tm(rec):
+    """The time split in minutes [model, builds, CI, browser, other tool, waiting]; None: a record from before it was counted."""
+    return [round(float(x) / 60, 1) for x in rec['tm']] if isinstance(rec.get('tm'), list) and len(rec['tm']) == 6 else None
+
+
+def _split_by(rec):
+    """The main model and the time split per day and per clock hour (minutes): a row of one day or 24 h shows only its window."""
+    mn = lambda d: {k: [round(float(x) / 60, 1) for x in v] for k, v in (d or {}).items()}
+    return {'model': max(((m, sum(v[:4])) for m, v in rec['tok'].items() if m), key=lambda x: x[1], default=('', 0))[0],
+            'tmd': mn(rec.get('tmd')), 'tmh': mn(rec.get('tmh'))}
+
+
+def _shells(rec):
+    """{hour: {'kit|label' or 'other|label': [min, in, out, calls, CPU-busy min, sampled calls, their wall min]}}."""
+    return {k: {lb: [round(x[0] / 60, 1)] + x[1:4] + ([round(x[4] / 60, 2), x[5], round(x[6] / 60, 2)] if len(x) >= 7 else []) for lb, x in v.items()}
+            for k, v in (rec.get('sh') or {}).items()}
 
 
 def agent_row(f, rec):
@@ -303,15 +407,17 @@ def agent_row(f, rec):
     meta = meta if isinstance(meta, dict) else {}
     m = re.search(r'([^\\/]+)[\\/]subagents[\\/](?:workflows[\\/]([^\\/]+)[\\/])?agent-', f)
     quiet = bool(rec['lt']) and datetime.datetime.now().timestamp() - rec['lt'] > fparam('idle.beatMinutes') * 60   # a workflow meta has no 'finished'
+    tok = [sum(v[i] for v in rec['tok'].values()) for i in range(4)]
     return {'id': osp.splitext(osp.basename(f))[0], 'parent': m.group(1) if m else '', 'wf': (m.group(2) or '') if m else '', 'tf': f,
             'role': str(meta.get('agentType') or ''), 'desc': str(meta.get('description') or '')[:40], 'done': bool(meta.get('finished')) or quiet,
-            'last': _iso(rec['lt']) if rec['lt'] else '', 'hours': {k: round(v / 60, 1) for k, v in rec['h'].items()}, 'hourTok': dict(rec.get('ht') or {}),
-            'shells': {k: {lb: [round(x[0] / 60, 1)] + x[1:] for lb, x in v.items()} for k, v in (rec.get('sh') or {}).items()}}
+            'first': _iso(rec['segs'][0][0]) if rec['segs'] else '', 'last': _iso(rec['lt']) if rec['lt'] else '', 'hours': {k: round(v / 60, 1) for k, v in rec['h'].items()},
+            'hourTok': dict(rec.get('ht') or {}), 'tok': {'in': tok[0], 'out': tok[1], 'cr': tok[2], 'cw': tok[3]}, 'cost': _cost(rec['tok'])[0], 'ctxPk': rec.get('ctxPk') or 0,
+            'tm': _tm(rec), **_split_by(rec), 'shells': _shells(rec)}
 
 
 def history(now=None, dirs=None, starts=None, cache_file=None, days=14, budget=SWEEP_BYTES):
     """The page data: sessions active in the last `days` days (newest first), the day keys, totals, and their agents of the last
-    25 hours (agent_row; the Sessions map). starts: {session id: [epoch s]}."""
+    25 hours (agent_row; the Runs map). starts: {session id: [epoch s]}."""
     now = now or datetime.datetime.now().astimezone()
     cf = cache_file or osp.join(paths.kit_path('cache', create=True), 'session-history.json')
     cache = jsonio.read_json(cf, {}) or {}
@@ -331,6 +437,9 @@ def history(now=None, dirs=None, starts=None, cache_file=None, days=14, budget=S
         rec = scan_file(f, cache.get(f), left, gap)
         if rec:   # None: the file went between glob and read
             keep[f] = rec
+    cpu = jsonio.read_json(osp.join(osp.dirname(cf), 'shell-cpu.json'), {})   # cpu_file() beside the cache
+    if isinstance(cpu, dict) and cpu:
+        merge_cpu(keep.values(), cpu)
     for f in [f for f in files if f in keep]:
         rec = keep[f]
         if rec['lt'] >= cut:   # under 2 min with no tokens: kept, marked hidden (the page folds them behind its idle-rows toggle)
