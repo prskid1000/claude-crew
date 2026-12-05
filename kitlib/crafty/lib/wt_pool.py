@@ -1273,7 +1273,7 @@ def slot_board_holder(l):
 # ---- lease: wt lease (o = Invoke-Wt's parameters)
 def new_branch_clash(repo, branch):
     """ref_name_clash against the local branches and what origin has now (a stale origin/<x> ref is not trusted)."""
-    names = _lines(_git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads').out) + [x.split('\t')[-1] for x in _lines(_git(repo, 'ls-remote', '--heads', 'origin').out)]
+    names = _lines(_git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads')) + [x.split('\t')[-1] for x in _lines(_git(repo, 'ls-remote', '--heads', 'origin'))]
     return ref_name_clash(branch, names)
 
 

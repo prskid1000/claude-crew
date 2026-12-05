@@ -58,6 +58,14 @@ def test_ref_name_clash_parent_and_child():
     assert P.ref_name_clash('fix/other', refs) == '' and P.ref_name_clash('feature', refs) == ''
 
 
+def test_new_branch_clash_reads_a_real_repo(tmp_path):
+    import subprocess
+    r = str(tmp_path)
+    for a in (['init', '-q', '-b', 'main'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'i'], ['branch', 'fix/14z-x']):
+        subprocess.run(['git', '-C', r, *a], check=True, capture_output=True)   # no origin: its ls-remote adds nothing
+    assert P.new_branch_clash(r, 'fix') == 'fix/14z-x' and P.new_branch_clash(r, 'fix/other') == ''
+
+
 def test_build_owner_skips_a_list_file_in_wt_slots(monkeypatch, tmp_path):
     """build_owner: a slot lease's agent owns its build; a JSON list there (legacy wt-slots/lanes.json) is skipped, never a crash."""
     (tmp_path / 'lanes.json').write_text('[{"lane": "rm", "repo": "x"}]', encoding='utf-8')

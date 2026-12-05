@@ -37,6 +37,26 @@ def test_pushed_elsewhere_and_checkpoint_copy(kit_env, tmp_path):
     assert git(org, 'log', '-1', '--format=%s', 'kit/ck2').stdout.strip() == 'c2'
 
 
+def test_the_land_train_branch_is_no_orphan(kit_env, tmp_path):
+    org, kc = tmp_path / 'origin.git', tmp_path / 'kit'
+    subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(org)], check=True)
+    subprocess.run(['git', 'clone', '-q', str(org), str(kc)], check=True, capture_output=True)
+    for k, v in (('user.name', 't'), ('user.email', 't@t')):
+        git(kc, 'config', k, v)
+    git(kc, 'commit', '-q', '--allow-empty', '-m', 'init')
+    git(kc, 'push', '-q', 'origin', 'main')
+    git(kc, 'remote', 'set-head', 'origin', 'main')
+    old = {'GIT_COMMITTER_DATE': (datetime.datetime.now() - datetime.timedelta(hours=3)).isoformat()}
+    git(kc, 'commit', '-q', '--allow-empty', '-m', 'train work', env=old)
+    git(kc, 'push', '-q', 'origin', 'HEAD:refs/heads/kit/train')   # commits not on main: the train's own tip
+    git(kc, 'reset', '-q', '--hard', 'origin/main')
+    git(kc, 'fetch', '-q', 'origin')
+    orphans.orphan_work(kit=str(kc), board=[], grace_min=10)
+    assert not osp.exists(osp.join(orphans.paths.kit_path('orphans'), 'kit-train.json'))
+    orphans.save({'name': 'kit-train', 'kind': 'kit branch', 'path': '', 'branch': 'kit/train', 'files': [], 'idleMin': 200, 'done': 'x', 'rescued': False, 'relaunch': ''})
+    assert [r for r in orphans.orphan_records(str(kc)) if r['branch'] == 'kit/train'] == []
+
+
 def test_closed_run_rows_release_their_agents(kit_env, tmp_path, monkeypatch):
     """launch -Done: a closed run's board rows are left, then release_agent(agents, reason) frees their leases (it took agent=: a crash)."""
     from bossy.lib import outcomes
