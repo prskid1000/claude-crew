@@ -82,7 +82,8 @@ def refuse_wide(full, set_, n_areas, marker_run, env=None):
     max_areas = int(param('kitTests.maxAreas', 10))
     if (full or set_ or marker_run or n_areas > max_areas) and not wide_ok(env):
         return (f'kit_tests.py: refused (rule-full-near): {n_areas} area(s) to run; --full, --set, --marker and runs over {max_areas} areas (kitTests.maxAreas) are the '
-                'idle run\'s or a person\'s in a terminal. Commit, then bossy.py land board (the train runs the areas in chunks), or split the change')
+                'idle run\'s or a person\'s in a terminal. Run them in chunks: kit_tests.py --area <a,b,..> (at most that many each; each counts for the push gate), '
+                'or split the change')
     return ''
 
 
@@ -262,6 +263,9 @@ def run_temp(kit=KIT):
         with contextlib.suppress(OSError):
             if now - osp.getmtime(osp.join(root, d)) > FAIL_TEMP_HOURS * 3600:
                 shutil.rmtree(osp.join(root, d), ignore_errors=True)
+    kept = sorted((osp.join(root, x) for x in os.listdir(root)), key=osp.getmtime, reverse=True)
+    for old in kept[2:]:   # with the new run at most 3, as pytest's own retention
+        shutil.rmtree(old, ignore_errors=True)
     d = osp.join(root, f'{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}')
     os.makedirs(d, exist_ok=True)
     return d
@@ -441,7 +445,7 @@ def run(argv=None, out=print):
     roots0, ram0 = drive_roots(), ram_used_pct()
     rt = run_temp()
     junit = osp.join(rt, 'junit.xml')
-    env = {**os.environ, 'KIT_TESTS_RUNNER': str(os.getpid())}
+    env = {**os.environ, 'KIT_TESTS_RUNNER': str(os.getpid()), 'GIT_CEILING_DIRECTORIES': os.pathsep.join(filter(None, [rt, os.environ.get('GIT_CEILING_DIRECTORIES')]))}   # a test's tmp dir never resolves to the kit's repo
     try:
         proc = subprocess.run(pytest_args(areas, files + [i for ids in smokes.values() for i in ids], markers, o.slow, o.detail, junit, first_fail=kind == 'pick', basetemp=osp.join(rt, 'tmp')), cwd=KIT, capture_output=True, text=True, encoding='utf-8', env=env)
     finally:
@@ -451,7 +455,7 @@ def run(argv=None, out=print):
     res = parse_junit(junit)
     fails, state, log_lines = 0, {}, []
     wall = time.time() - started
-    stopped = kind == 'pick' and proc.returncode == 1 and any(r['fail'] for r in res.values())   # -x: the other areas did not finish
+    stopped = kind == 'pick' and proc.returncode in (1, 2) and any(r['fail'] for r in res.values())   # -x (xdist: exit 2 Interrupted): the other areas did not finish
     for a in areas:
         r = res.get(a)
         if stopped and not (r or {}).get('fail'):
@@ -472,6 +476,9 @@ def run(argv=None, out=print):
             for x in area_print(r['out'], a, None if o.detail else AREA_PRINT_LINES):
                 out(x)
     for a in smokes:
+        if stopped and a not in res:
+            out(f'== {a} real smoke: stopped (-x)')
+            continue
         r = res.get(a) or {'s': 0, 'pass': 0, 'fail': 1, 'pending': 0, 'out': ['no test result (collection error or crash)']}
         fails += r['fail']
         out(f'== {a} real smoke ({int(r["s"])} s): {r["pass"]} passed' + (f', {r["fail"]} failed' if r['fail'] else '')
@@ -481,7 +488,7 @@ def run(argv=None, out=print):
         if r['fail']:   # a red smoke fails the picked areas of its folder: the push gate reads the receipt
             for p in smoke_areas(smokes[a], areas, have):
                 state[p] = 'fail'
-    if proc.returncode not in (0, 1) or (not res and proc.returncode):   # a collection error / usage error of pytest itself
+    if not stopped and (proc.returncode not in (0, 1) or (not res and proc.returncode)):   # a collection error / usage error of pytest itself
         out((proc.stdout + proc.stderr).strip()[-1500:])
         if proc.returncode not in (0, 1):
             fails += 1

@@ -449,9 +449,10 @@ def branch_receipts(br):
 
 
 def reusable_areas(root, areas, tree, br):
-    """kit_tests.py reuse: the areas green on this tree or a tree no change of theirs touches (the push gate's rule, _red_areas)."""
+    """kit_tests.py reuse: the areas green on this tree or a tree no change of theirs touches (_red_areas strict: any kit file the
+    branch's newest pick never mapped, e.g. one a rebase brought, blocks reuse)."""
     f_area = (branch_receipts(br) or [{}])[-1].get('fileAreas') or {}
-    red = _red_areas(root, areas, f_area, tree)
+    red = _red_areas(root, areas, f_area, tree, strict=True)
     return [a for a in areas if a not in red]
 
 
@@ -470,7 +471,7 @@ def receipt_cover(br, blobs):
     return rcpt, need, f_area, miss
 
 
-def _red_areas(root, need, f_area, tree, recs=None, diff=None):
+def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False):
     """Areas without a green kit-tests record of this tree, or of another tree whose differing files none of them touch.
     recs / diff(tree_a, tree_b) -> (code, files): the area records and the tree diff (tests pass their own)."""
     if recs is None:
@@ -506,7 +507,8 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None):
         if t not in diffs:
             c, o = diff(t, tree)
             diffs[t] = ['?'] if c else o
-        return not [f for f in diffs[t] if f == '?' or f in (rel(a), 'kitlib/tests/conftest.py', 'kitlib/tests/kit_tests.py') or a in f_area.get(f, []) or named(a, f)]
+        return not [f for f in diffs[t] if f == '?' or f in (rel(a), 'kitlib/tests/conftest.py', 'kitlib/tests/kit_tests.py') or a in f_area.get(f, []) or named(a, f)
+                    or (strict and f.startswith('kitlib/') and f not in f_area)]   # strict: a kit file the pick never mapped has an unknown impact
     red = []
     for a in need:
         ok = [r for r in recs if isinstance(r.get('areas'), dict) and a in r['areas'] and a not in (r.get('reused') or []) and on_tree(r, a)]   # only a real run counts
