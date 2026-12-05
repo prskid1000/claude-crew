@@ -1,13 +1,14 @@
 """crafty runtime: leases on machine runtimes agents start (container engine, WSL distro, VM); the kit stops only what it started (port of lib/runtimes.py).
 Usage: crafty runtime use -Name <runtime> [-Agent a] [-Session s] · release [-Name n] [-Agent a] [-Session s] · status [-Name n] [-Json]
 Exit codes: 0 ok · 1 problem (not configured, up or down failed) · 2 usage.
-Sections: L17 state · L85 leases · L197 verb · L241 guard · L278 supervise
+Sections: L18 state · L81 leases · L193 verb · L237 guard · L274 supervise
 """
 import base64, contextlib, json, os, os.path as osp, re, sys, time
 from typing import Literal
 
 from _kit import adapters, cli, leases, net, params, paths
 from _kit.config import conf, setting
+from _kit.fmt import num_text as _n
 from _kit.jsonio import dumps, lock_held, locked, read_json, write_atomic
 from _kit.os_ import start_detached
 from _kit.proc import run_exe
@@ -71,11 +72,6 @@ def runtime_lease_live(l):
         used = clock.parse(l.get('used'), naive=True)
         return bool(used) and (clock.now(naive=True) - used).total_seconds() / 60 < params.num('idle.beatMinutes') and leases.holder_alive(l) is not False
     return bool(leases.live(l))
-
-
-def _n(v):
-    """A number as text (12, not 12.0)."""
-    return str(int(v)) if isinstance(v, float) and v.is_integer() else str(v)
 
 
 def _first_line(r):

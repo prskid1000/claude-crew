@@ -235,9 +235,9 @@ return r || {{ ok: false, summary: 'the agent returned nothing' }}
         ad = man.get(ak)
         if not ad or not re.match(r'^[a-z][a-z0-9-]*$', name):
             sys.exit(f'kitbag new adapter <kind> <name>: kinds {sorted(x for x in man if x[0] != "_")}')
-        py, end = ad['file'].endswith('.py'), f'# adapter-end:{ak}'
-        body = '\n'.join((f"  '{v}': lambda a: _todo('{v}')," if py else f"  '{v}' = {{ param($a) throw '{TODO}: {v}' }}") for v in ad['verbs'].split())
-        blk = f"# adapter:{ak}/{name}: {TODO} what it talks to\n" + (f"ADAPTERS.setdefault('{ak}', {{}})['{name}'] = {{" if py else f"Register-KitAdapter '{ak}' '{name}' @{{") + f"\n{body}\n}}\n"
+        end = f'# adapter-end:{ak}'   # every adapter file is Python
+        body = '\n'.join(f"  '{v}': lambda a: _todo('{v}')," for v in ad['verbs'].split())
+        blk = f"# adapter:{ak}/{name}: {TODO} what it talks to\n" + f"ADAPTERS.setdefault('{ak}', {{}})['{name}'] = {{" + f"\n{body}\n}}\n"
         _sub_file(kit, ad['file'], lambda t: t.replace(end, blk + end, 1) if end in t else t.rstrip('\n') + '\n' + blk)
         def add_name(t):   # parity.json is json.dumps(indent=2) shaped: a load / dump round trip keeps it
             reg = json.loads(t); fam = reg['adapters'][ak]
@@ -523,14 +523,6 @@ def _ref_rules(kit, m):
     flg = [(re.compile(r'(?<![\w-])(' + re.escape(osp.basename(t)) + r'''['"]?)((?:[ \t]+-[A-Za-z]\w*(?:[ \t]+(?!-)[^\s`'"|;)]+)?)*)'''), fl)
            for t, fl in (m.get('flags') or {}).items()]
     tst = m.get('tests') or {}
-    fns = {}   # old Verb-KitName -> _kit.<module>.<def>: each _kit def's docstring opens with the function it ports
-    for dp, _, fs in os.walk(osp.join(kit, 'kitlib', '_kit')):
-        for fn in fs:
-            if fn.endswith('.py'):
-                mod = osp.relpath(osp.join(dp, fn[:-3]), osp.join(kit, 'kitlib')).replace(os.sep, '.')
-                for d, ps in re.findall(r'^def (\w+)\([^\n]*\n\s+"""([A-Z][a-z]+-Kit\w+)', read(osp.join(dp, fn)), re.M):
-                    fns.setdefault(ps, f'{mod}.{d}')
-    lau.append((re.compile(r'''\blib\.ps1(['`]?\s+['`]?)([A-Z][a-z]+-Kit\w+)'''), lambda mt: fns[mt.group(2)] + '`' * ('`' in mt.group(1)) if mt.group(2) in fns else mt.group(0), None))   # ref-ok: the refs rewriter names its legacy input
     return lau, paths, flg, (re.compile(tst['rx']), tst['to']) if tst.get('rx') else None, re.compile(m['legacy']), [(re.compile(a['rx']), a.get('files')) for a in m.get('allow', [])]
 
 

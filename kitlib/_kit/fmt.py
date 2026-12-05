@@ -18,6 +18,11 @@ def ps_num(x, text=False, digits=0):
     return str(int(f)) if f.is_integer() else (f'{f:.{digits}g}' if digits else repr(f))
 
 
+def num_text(v):
+    """A number as text (12, not 12.0); anything else str(v)."""
+    return str(int(v)) if isinstance(v, float) and v.is_integer() else str(v)
+
+
 def ps_str(v):
     """"$v" as the legacy kit printed it: None '', True 'True', 3.0 '3', NaN, 1E+20 exponents, a list space-joined."""
     if v is None:

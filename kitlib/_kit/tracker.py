@@ -1190,7 +1190,7 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
         key = key[:70] + '-' + hash_text(key, 'SHA256')[:8]
     fmt = hook('format_doc')
     if not fmt:
-        raise NotImplementedError('add_ask_bug: format_doc (crafty process-gates Format-KitDoc) is not ported yet')
+        raise NotImplementedError('add_ask_bug: format_doc (crafty process_gates.format_doc) is not ported yet')
     with locked(osp.join(temp_dir(), 'claude-kit-bug-' + re.sub(r'[^\w.-]', '_', ask or key))):
         def open_(i):
             if not i:

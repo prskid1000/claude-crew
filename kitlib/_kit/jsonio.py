@@ -1,5 +1,5 @@
 """JSON + state io (Read-/Write-KitState, Write-KitAtomic, Invoke-KitLocked, Update-KitTaskIndex).
-Sections: L9 io · L88 state · L131 tracking
+Sections: L9 io · L96 state · L139 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, sys, time
 import os.path as osp
@@ -18,6 +18,14 @@ def read_text(path):
             return fh.read()
     except (OSError, TypeError):
         return None
+
+
+def loads_or_text(s):
+    """JSON text -> its value; text that is not JSON as given."""
+    try:
+        return json.loads(s)
+    except ValueError:
+        return s
 
 
 def read_json(path, default=None):

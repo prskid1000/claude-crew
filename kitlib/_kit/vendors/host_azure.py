@@ -1,13 +1,13 @@
 """azure: Azure DevOps Repos git host + Azure Pipelines CI (port of kitlib/_kit/vendors/host_azure.py; gitHostType / ci
 azure): REST 7.1, repo = org/project/repo, env AZURE_DEVOPS_EXT_PAT (basic); auto-complete = merge-when-green.
 Registers git-host/azure, ci/azure at import.
-Sections: L14 git-host · L187 ci
+Sections: L14 git-host · L181 ci
 Usage: import _kit.vendors.host_azure (no CLI). Exit codes: none (library)."""
 import datetime as dt
 import json, re
 
 from .. import adapters, host
-from ..config import value
+from ..config import dig as _g, value
 from ..host import _s, enc
 
 
@@ -26,12 +26,6 @@ def az(repo, path, method='GET', body=None):
 
 def _list(x):
     return [] if x is None else (x if isinstance(x, list) else [x])
-
-
-def _g(o, *ks):
-    for k in ks:
-        o = o.get(k) if isinstance(o, dict) else None
-    return o
 
 
 def _when(s):

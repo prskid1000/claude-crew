@@ -1,13 +1,13 @@
 """phoney install + launch: phoney.py L492-538 (Invoke-Install, Invoke-Launch).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17 install · L79 launch"""
+Sections: L17 install · L74 launch"""
 import os.path as osp
 import re
 
 from _kit.config import split_list
 from _kit.jsonio import read_json
 
-from .common import Throw, as_list, exe, exe_all, say, swarm, throws, warn
+from .common import Throw, as_list, exe, exe_all, say, show_output as _show, swarm, throws, warn
 from .config import swarm_config
 
 _CLASH = r'INSTALL_FAILED_(UPDATE_INCOMPATIBLE|VERSION_DOWNGRADE)|SIGNATURES_DO_NOT_MATCH|INCONSISTENT_CERTIFICATES'
@@ -18,11 +18,6 @@ _ALL_ABIS = []   # $script:AllAbis: the all-ABI rebuild runs once per call
 def _last(path, args):
     lines, _ = exe_all(path, args, timeout=600)
     return lines[-1] if lines else ''
-
-
-def _show(r):
-    for x in ((r.out or '') + ('\n' if r.out and r.err else '') + (r.err or '')).splitlines():
-        print(x, flush=True)
 
 
 @throws('Install')

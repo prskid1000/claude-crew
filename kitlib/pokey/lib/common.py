@@ -1,10 +1,11 @@
 """pokey shared helpers: _kit / crafty adapter functions pokey calls (Get-KitMember, Get-FreeGB, Get-KitKeepFreeGB, Get-KitBirdName,
 Get-KitTestMark, Update-KitLease, the secret store, $KitCmd). Each calls the _kit name once core fills it, else a local stand-in
 (crafty/lib/kitx.py pattern); area refs drops the stand-ins. Usage: import from pokey.lib modules (no CLI). Exit codes: none (library).
-Sections: L10 values · L38 machine · L83 leases · L101 secrets · L129 kit commands · L137 crafty hooks"""
+Sections: L11 values · L39 machine · L73 leases · L91 secrets · L119 kit commands · L127 crafty hooks"""
 import contextlib, importlib, os, os.path as osp, platform, re, sys
 
 from _kit import paths
+from _kit.config import BIRDS, bird_name   # noqa: F401  (pokey targets imports bird_name from here)
 
 
 # ---- values: former-shell member access and number text on plain JSON data
@@ -52,17 +53,6 @@ def keep_free_gb():
     from _kit.config import setting
     import psutil
     return float(setting('gate.keepFreeGB', max(6, round(psutil.virtual_memory().total / 2 ** 30 * 0.15))))
-
-
-BIRDS = ['Falcon', 'Kestrel', 'Osprey', 'Heron', 'Merlin', 'Harrier', 'Kite', 'Swift', 'Raven', 'Wren', 'Egret', 'Ibis', 'Lark', 'Owl',
-         'Petrel', 'Robin', 'Shrike', 'Tern', 'Finch', 'Plover']   # lib/wt_pool.py $KitBirds
-
-
-def bird_name(n):
-    """Get-KitBirdName: lane n's bird (pool.names), else 'Bird<n>'."""
-    from _kit.config import setting
-    b = list(setting('pool.names', BIRDS) or BIRDS)
-    return str(b[n - 1]) if 1 <= n <= len(b) else f'Bird{n}'
 
 
 def test_mark():

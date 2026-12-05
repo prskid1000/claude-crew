@@ -18,6 +18,13 @@ def test_clock_parse_now_minutes(monkeypatch):
     assert leases._now() == clock.now()   # parity: _kit.clock.now honours the fake clock in leases too
 
 
+def test_clock_epoch_fmt_num_text():
+    from _kit.clock import epoch
+    from _kit.fmt import num_text
+    assert epoch('1970-01-01T00:01:00Z') == 60.0 and epoch('junk') == 0.0 and epoch(None) == 0.0
+    assert num_text(12.0) == '12' and num_text(1.5) == '1.5' and num_text(None) == 'None' and num_text('12.0') == '12.0'
+
+
 def test_proc_hidden_flags(monkeypatch):
     assert proc.hidden_flags() == (proc.NO_WINDOW | getattr(__import__('subprocess'), 'CREATE_NEW_PROCESS_GROUP', 0) if os.name == 'nt' else 0)
     assert proc.hidden_flags(group=False, extra=8) == (proc.NO_WINDOW | 8 if os.name == 'nt' else 0)

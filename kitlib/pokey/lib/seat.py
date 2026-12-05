@@ -1,11 +1,11 @@
 """pokey seat: item claim (first claimer owns <run>/<code>) + a gate memory turn + seat logins (pokey.py Invoke-Seat L151-306).
 Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again).
-Sections: L15 records · L107 logins · L177 verb"""
+Sections: L15 records · L101 logins · L171 verb"""
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re
 from typing import Literal
 
 from _kit import paths
-from _kit.config import setting
+from _kit.config import dig as mem_, setting
 from _kit.jsonio import locked, read_json, write_atomic
 from _kit.proc import holder
 from pokey.lib.common import free_gb, keep_free_gb, kit_cmd, num, update_lease
@@ -96,12 +96,6 @@ def _mutex():
     finally:
         k32.ReleaseMutex(ctypes.c_void_p(h))
         k32.CloseHandle(ctypes.c_void_p(h))
-
-
-def mem_(o, *keys):
-    for k in keys:
-        o = o.get(k) if isinstance(o, dict) else None
-    return o
 
 
 # ---- logins: qa.userRecipes.<r>.seats, an own login per parallel tester (user create / deactivate)

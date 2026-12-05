@@ -1,7 +1,7 @@
 """phoney shared helpers: local stand-ins for the _kit functions phoney.py calls (processes, memory, leases, GPU, gate, kit scripts).
 Stand-ins until area core fills _kit (each names its _kit original); lib/android_sdk.py Get-AndroidSdk, lib/wt_pool.py Get-KitBirdName.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21 base · L129 processes · L158 memory · L171 kit scripts · L186 leases · L274 files · L328 GPU · L418 mutex"""
+Sections: L21 base · L129 processes · L158 memory · L171 kit scripts · L192 leases · L280 files · L334 GPU · L424 mutex"""
 import datetime, hashlib, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
 
@@ -176,6 +176,12 @@ def swarm(*args, timeout=LONG):
 
 def swarm_lines(r):
     return [x for x in ((r.out or '') + ('\n' if r.out and r.err else '') + (r.err or '')).splitlines()]
+
+
+def show_output(r):
+    """A child run's out then err lines, printed as they come."""
+    for x in swarm_lines(r):
+        print(x, flush=True)
 
 
 def gate(*args, timeout=LONG):

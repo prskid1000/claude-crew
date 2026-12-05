@@ -9,6 +9,7 @@ import datetime, json, math, os, re, shutil, socket, subprocess, sys, time, zipf
 import os.path as osp
 
 from _kit import config, host, jsonio, log, os_, params, paths, proc
+from _kit.config import dig as _get
 
 
 # ---- machine+presets: RAM, cores, GPU, disk -> a preset class; recommended counts (SETUP.md "Presets")
@@ -27,12 +28,6 @@ def _s(v):
 
 def _num(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
-
-
-def _get(o, *keys):
-    for k in keys:
-        o = o.get(k) if isinstance(o, dict) else None
-    return o
 
 
 def _props(o):

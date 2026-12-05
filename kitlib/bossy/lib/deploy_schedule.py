@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running · 2 usage.
-Sections: L13 timing · L94 shape · L191 migrations · L248 schedule · L393 watch"""
+Sections: L13 timing · L92 shape · L189 migrations · L246 schedule · L391 watch"""
 import datetime, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
@@ -11,9 +11,7 @@ from bossy.lib.deploys import _dk, _pg, _c, _ls, _repos
 
 
 # ---- timing: past runs of a deploy row
-def offset(v):
-    """ConvertTo-KitOffset: a host or log time -> aware datetime; None when unreadable."""
-    return util.parse_at(v)
+offset = util.parse_at   # a host or log time -> aware datetime; None when unreadable
 
 
 def minutes(a, b):

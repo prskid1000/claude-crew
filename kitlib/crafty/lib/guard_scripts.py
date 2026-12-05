@@ -6,7 +6,7 @@ module its sys.path lacks).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L25 helpers · L576 edits · L609 commands · L867 reads · L919 base tools"""
+Sections: L26 helpers · L571 edits · L604 commands · L862 reads · L914 base tools"""
 import base64
 import json
 import os
@@ -18,17 +18,12 @@ from _kit.config import setting
 from _kit.fmt import ps_num
 from _kit.params import num as pnum, param
 from _kit.proc import run_exe, which
+from crafty.lib.guard_localenv import _g
 
 _WIN = os.name == 'nt'
 
 
 # ---- helpers: guard scope, Windows paths, bash words, the python shim, Git Bash, parsers
-def _g(name):
-    """A guard-scope helper of crafty.lib.guard (imported late: it imports this module)."""
-    from crafty.lib import guard
-    return getattr(guard, name)
-
-
 def _int(key):
     """[int](Get-KitParam key): rounded, 0 when unset."""
     return int(round(pnum(key)))
