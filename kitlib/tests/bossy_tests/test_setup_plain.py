@@ -50,8 +50,13 @@ def test_exclude_block(run, kit):
     assert 'excluded' not in run('bossy', 'setup', '-Exclude').stdout   # second run: same file
 
 
-def test_real_python():
+def test_real_python(tmp_path):
     from bossy.lib.setup_check import real_python
+    store = tmp_path / 'WindowsApps'
+    store.mkdir()
+    assert not real_python(str(store / 'python.exe'))   # the stub: no package folder
+    (store / 'PythonSoftwareFoundation.Python.3.12_x').mkdir()
+    assert real_python(str(store / 'python.exe'))
     assert real_python(r'C:\Users\x\.pyenv\pyenv-win\versions\3.12.1\python.EXE')
     assert real_python('/usr/bin/python')
     assert not real_python(None)
