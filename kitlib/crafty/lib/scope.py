@@ -14,7 +14,7 @@ TEST_PATH_RX = re.compile(r'(?i)(^|/)(tests?|__tests__|specs?|cypress|e2e|fixtur
 
 
 def glob_rx(g):
-    """** any folders, * ? in one name, {a,b}, a trailing / all below -> an anchored regex."""
+    """** any folders, * ? in one name, {a,b} (spaces after a comma ignored), a trailing / all below -> an anchored regex."""
     g = re.sub(r'^\./', '', g.strip().replace('\\', '/'))
     if g.endswith('/'):
         g += '**'
@@ -27,7 +27,7 @@ def glob_rx(g):
     bits = []
     for b in re.split(r'(\{[^{}]*\})', g):
         m = re.fullmatch(r'\{(.*)\}', b)
-        bits.append('(?:' + '|'.join(part(x) for x in m.group(1).split(',')) + ')' if m else part(b))
+        bits.append('(?:' + '|'.join(part(x.strip()) for x in m.group(1).split(',')) + ')' if m else part(b))
     return '^' + ''.join(bits) + r'\Z'
 
 

@@ -15,7 +15,7 @@
   mr: a text over its prose limits is refused (exit 1); --prose-ok keeps a format the brief fixes; code over docs.<kind>.code: --code-ok "<owner's words>"
  finish / mr / doc --key <task>:testing-*: the prior-work gate (crafty.py prior -Task <id> first); --override "<why>" passes, logged
  python -X utf8 devtools.py followups <findings.json> <mr url> ...   non-blocking review findings -> each MR's "## Follow-ups"
- mr / merge [--scope "<glob>,.."] [--scope-ok <decision id>]: a diff outside the area (--scope, else the wt lease / new -Scope record)
+ mr / merge [--scope "<glob>,.."] [--scope-ok <decision id>]: a diff outside the area (--scope, else the wt lease / new -Scope record; merge: both)
   is refused naming the files; --scope-ok = a person's decide record -Gate scope -Item <branch>, logged
  python -X utf8 devtools.py merge <worktree> <iid> [--override "<why>"] [--no-docs "<why>"]   merge now (per repos[].mergeMethod; green / no CI) or arm merge-when-green; waits <= 90 s;
   last line: a merge_word (_auto_merge; NOT_MERGED also: a bug fix with no local reproduction in its AI doc; --override
@@ -29,8 +29,8 @@
  python -X utf8 devtools.py keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L48 config · L87 run · L175 tracker · L365 process · L594 git host · L667 scope · L774 MR · L1002 merge · L1337 docs ·
-  L1578 publish · L2152 render · L2807 spec · L3356 plugins · L3370 selftest · L4116 CLI
+Sections: L48 config · L87 run · L175 tracker · L365 process · L594 git host · L667 scope · L774 MR · L1002 merge · L1336 docs ·
+  L1577 publish · L2151 render · L2806 spec · L3355 plugins · L3369 selftest · L4118 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 CLIs: shutil.which.
@@ -671,7 +671,7 @@ def glob_rx(g):
     g = re.sub(r'^\./', '', g.strip().replace('\\', '/'))
     g = g + '**' if g.endswith('/') else g
     part = lambda s: ''.join({'**/': '(?:.*/)?', '**': '.*', '*': '[^/]*', '?': '[^/]'}.get(p, re.escape(p)) for p in re.split(r'(\*\*/?|\*|\?)', s))
-    return re.compile(''.join('(?:' + '|'.join(part(x) for x in p[1:-1].split(',')) + ')' if p.startswith('{') and p.endswith('}') else part(p)
+    return re.compile(''.join('(?:' + '|'.join(part(x.strip()) for x in p[1:-1].split(',')) + ')' if p.startswith('{') and p.endswith('}') else part(p)
                               for p in re.split(r'(\{[^{}]*\})', g)) + r'\Z')
 
 
@@ -688,10 +688,10 @@ def _json_or_none(line):
         return None
 
 
-def scope_dropped(given, recorded):
-    """The recorded area's globs (the STEP's) a given --scope leaves out."""
-    want = scope_of('', given) if given else []
-    return [g for g in recorded() if g not in want] if want else []
+def merge_scope(given, recorded):
+    """merge's area: the recorded globs (the STEP's) plus a given --scope; a hand-cut --scope never narrows it (MR 6826; tidy-17:
+    a cut list dropped ai/**, liquibase/** and the merge refused in-area files)."""
+    return list(dict.fromkeys((scope_of('', given) if given else []) + list(recorded)))
 
 
 def scope_of(worktree, given='', mr='', log=None, branch=''):
@@ -1203,9 +1203,10 @@ def _repro_gap(m, proj, iid):
         return ''
     if how != 'builtin:reproRow':
         return f'!{iid}: process.gates.bugFix ({how}): {why}; --override "<why>" passes, logged\nNOT_MERGED'
-    return (f'!{iid}: {why}: reproduce it first (envy SKILL.md "Debug locally"),'
-            f' add a "repro" row (the bug before the fix, the same steps after; not reproducible locally: the row says why),'
-            f' devtools.py doc --key {tid}:testing-ai, merge again; --override "<why>" passes, logged\nNOT_MERGED')
+    nd = ' (--no-docs exempts the testing docs, not this bug-fix proof)' if NO_DOCS else ''   # !709: --no-docs alone read as enough
+    return (f'!{iid}: the miss is the "repro" row of {tid}:testing-ai only{nd}: {why}. Reproduce it first (envy SKILL.md "Debug locally"),'
+            f' add the row (the bug before the fix, the same steps after; not reproducible locally: the row says why),'
+            f' devtools.py doc --key {tid}:testing-ai, merge again; or --override "<the repro evidence>" passes, logged\nNOT_MERGED')
 
 
 def _merge_docs(m, proj, iid, H, body):
@@ -1261,9 +1262,7 @@ def _auto_merge(worktree, iid, max_wait):
     if m.get('state') != 'opened':
         return f'!{iid} is {m.get("state")}, not open\nNOT_MERGED'
     ref = f'{proj.rsplit("/", 1)[-1]}!{iid}'
-    if gone := scope_dropped(SCOPE, lambda: scope_of(worktree, '', ref, branch=m.get('source_branch') or '')):   # hand-cut (MR 6826)
-        return f'!{iid}: --scope drops {", ".join(gone)} of the STEP\'s area: pass it unchanged or none\nNOT_MERGED'
-    if globs := scope_of(worktree, SCOPE, ref, branch=m.get('source_branch') or ''):   # the host's diff: what merges
+    if globs := merge_scope(SCOPE, scope_of(worktree, '', ref, branch=m.get('source_branch') or '')):   # the host's diff: what merges
         ch = H('mr.changes')
         ch = ch if isinstance(ch, dict) else {}
         files = sorted({p for c in ch.get('changes') or [] for p in (c.get('new_path'), c.get('old_path')) if p})
@@ -3400,6 +3399,9 @@ def selftest():
            scope_outside(diff, spec_only) == diff[2:] and scope_outside(diff, []) == [] and scope_outside(['a/b/c.ts'], ['a/']) == []
            and scope_outside(['a/x.ts', 'a/b/x.ts'], ['a/*.ts']) == ['a/b/x.ts'] and scope_outside(['x/test/y.ts', 'test/z.ts'], ['**/test/**']) == []
            and scope_outside(['s/a.ts', 's/b/c.html', 's/d.css', 'S/a.ts'], ['s/**/*.{ts,html}']) == ['s/d.css', 'S/a.ts'])   # {a,b}, case kept
+    expect('scope: {a, b} with a space matches; merge --scope widens the STEP\'s area, never narrows it',
+           scope_outside(['p/b/x', 'p/c/x'], ['p/{a, b}/*']) == ['p/c/x'] and merge_scope('ai/**', ['db/**', 'ai/**']) == ['ai/**', 'db/**']
+           and merge_scope('', ['db/**']) == ['db/**'])
     no = scope_refusal(diff, spec_only, 'f/t1-specs', what='merge')
     expect('scope: the refusal names the files, the area and the decision path', 'merge refused: 2 file(s)' in no and 'InventoryService.java' in no
            and '-Gate scope -Item f/t1-specs' in no and scope_refusal(diff[:2], spec_only, 'b') == '')

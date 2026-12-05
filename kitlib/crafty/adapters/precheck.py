@@ -24,11 +24,12 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L37 rules · L324 diff checks · L498 context · L658 verb · L710 selftest · L860 areas"""
-import contextlib, io, json, os, re, subprocess, sys
+Sections: L38 rules · L325 diff checks · L499 context · L667 verb · L729 selftest · L879 areas"""
+import contextlib, io, json, os, re, subprocess, sys, time
 
 DT = None
-WIP = re.compile(r'(?i)^(wip|chore\(wip\))[:(]|released with uncommitted work')
+PHASES = {}   # phase -> seconds this run: the timing line + calls log precheck-timing (tidy-17: 4-8 min runs named no phase)
+WIP =re.compile(r'(?i)^(wip|chore\(wip\))[:(]|released with uncommitted work')
 BAD_MARK = re.compile(r'(❌|✗|:x:)\s*\**\s*PASS\b|(✅|✔|:white_check_mark:)\s*\**\s*FAIL\b')
 DOC_ONLY = re.compile(r'(?i)\.(md|txt|rst|adoc)$')
 OWNER_WORD = re.compile(r'(?i)\bowner word\b')
@@ -460,10 +461,10 @@ def diff_facts(gdir, base, head, repo=''):
         except (re.error, TypeError) as e:
             c['idErr'] = f'mr.commentIds {idrx!r} is no valid regex ({e})'
     if own.get('secrets') != []:   # [] = the hook scans every file: no kit scan
-        gl, c['secretErr'] = gitleaks(gdir, f'{base}..{head}', staged)
+        gl, c['secretErr'] = timed('secrets', gitleaks, gdir, f'{base}..{head}', staged)
         c['secretHits'] = [h for h in (gl if gl is not None else secret_hits(diff)) if not covered(own, 'secrets', h[0])]
     if not staged and DT.step('steps.policy.precheck.LINT', DT.CFG) != 'off':
-        c['lintHits'], c['lintErr'] = lint_facts(gdir, base, head, own)
+        c['lintHits'], c['lintErr'] = timed('lint', lint_facts, gdir, base, head, own)
     return c
 
 
@@ -496,6 +497,14 @@ def run_rules(c):
 
 
 # ---- context: texts from the host or the spec, facts from git and the kit's records
+def timed(phase, fn, *a, **k):
+    t0 = time.monotonic()
+    try:
+        return fn(*a, **k)
+    finally:
+        PHASES[phase] = PHASES.get(phase, 0) + time.monotonic() - t0
+
+
 def _std():
     from kitbag import writing_standards, prose_check
     kinds, banned = writing_standards(DT.KIT_DIR)
@@ -542,13 +551,13 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
     dk = DT.docs() if DT.gate_how('mrBody') == 'builtin:testingDocs' or DT.gate_how('finish') == 'builtin:testingDocs' else []
     docs = [{'label': d['mrLabel'], 'rx': DT.doc_link_rx(d), 'url': DT._pub_read(f'{tid}:{d["key"]}').get('url') if tid else ''} for d in dk if d['required'] and tid]
     text = counted(body, DT.FOOTER, [DT.doc_label_rx(d) for d in DT.docs()])
-    c = {'task': tid, 'title': title, 'body': body, 'titleFormat': DT.CFG.get('mrTitleFormat') or '', 'tag': DT.TAG, 'key': DT.task_key(tid) if tid else '',
+    c = {'task': tid, 'title': title, 'body': body, 'titleFormat': DT.CFG.get('mrTitleFormat') or '', 'tag': DT.TAG, 'key': timed('tracker', DT.task_key, tid) if tid else '',
          'repo': ref.split('!')[0] if '!' in ref else '', 'sections': list(DT.MR_SECTIONS), 'sectionGaps': DT.doc_section_gaps('mr-body', text), 'docs': docs, 'taskLink': DT.task_link(),
          'prose': {k: f for k, f in (('mr-title', prose('mr-title', title)), ('mr-body', prose('mr-body', text))) if f},
          'requiredLines': [str(x) for x in DT.cfg('mr.requiredLines', None) or [] if str(x).strip()]}
     if gdir and base and head and DT.step('steps.policy.precheck.BEHIND', DT.CFG) != 'off':
         n = git(gdir, 'rev-list', '--count', f'{head}..{base}').strip()
-        c['behind'], (c['conflicts'], err) = int(n) if n.isdigit() else 0, merge_conflicts(gdir, base, head)
+        c['behind'], (c['conflicts'], err) = int(n) if n.isdigit() else 0, timed('behind', merge_conflicts, gdir, base, head)
         c['behindErr'] = '; '.join(x for x in ('' if n.isdigit() else f'git rev-list {head}..{base} unread', err) if x)
     if gdir and base and head:
         c.update(diff_facts(gdir, base, head, c['repo']))
@@ -570,7 +579,7 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
             c.pop('codeFiles', None)
         if 'proof' in DT.VERBS:
             with contextlib.redirect_stdout(io.StringIO()) as o:
-                DT.VERBS['proof']([tid])
+                timed('proof', DT.VERBS['proof'], [tid])
             c['proofGaps'] = [ln.split(': ', 1)[1] for ln in o.getvalue().splitlines() if ln.startswith('GAP ')]
     return c
 
@@ -685,7 +694,14 @@ def precheck_cmd(argv):
     if not kind and tid and ((DT.read_tracking().get('tasks') or {}).get(tid) or {}).get('onMerged') == ['closed']:
         kind = 'dev-env'   # its track record (track add -OnMerged closed): revy's plain precheck reads the same rules
         print(f'precheck {tid}: kind dev-env from its track record (onMerged closed): DOCS and PROOF off, DEFAULTS on', file=sys.stderr)
-    found, warned, todo = [], [], mr_targets(tid, refs, wt, opt('--spec'))
+    t0 = time.monotonic()
+    import threading   # the task's tracker read (task_key, memoized) overlaps the fetch + host reads: 2.9 of 7.7 s measured
+    pre = threading.Thread(target=DT.task_key, args=(tid,), daemon=True) if tid else None
+    if pre:
+        pre.start()
+    found, warned, todo = [], [], timed('targets', mr_targets, tid, refs, wt, opt('--spec'))
+    if pre:
+        timed('tracker', pre.join)
     if not todo:
         print(f'precheck {tid}: no MR (pass --mr, --dir with an open MR, or --spec mr.json)', file=sys.stderr)
         return 2
@@ -704,6 +720,9 @@ def precheck_cmd(argv):
         for f in found:
             print(f"PRECHECK {f['mr']} {f['code']}: {f['problem']} -> {f['fix']}")
         print(f'precheck {tid or "-"}: {len(found)} problem(s) in {len(todo)} MR(s)' + ('' if found else ' - ask for review'))
+    took = {k: round(v, 1) for k, v in sorted(PHASES.items(), key=lambda kv: -kv[1])}
+    print(f'precheck timing: {time.monotonic() - t0:.1f} s (' + ' · '.join(f'{k} {v:g} s' for k, v in took.items()) + ')', file=sys.stderr)
+    DT.kitlog('calls', 'precheck-timing', {'task': tid, 'mrs': len(todo), 'total': round(time.monotonic() - t0, 1), **took})
     return 1 if found else 0
 
 

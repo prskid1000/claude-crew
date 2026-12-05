@@ -13,9 +13,13 @@ KIT = osp.dirname(osp.dirname(HERE))
 RECORDED = osp.join(HERE, 'recorded.json')
 S, OS = (str,), (str, None)
 CI_WORDS = ('success', 'skipped', 'canceled', 'failed', 'manual', 'scheduled', 'pending', 'running')
+# GitLab's raw pipeline / job words (its API docs): head_pipeline.status keeps them, devtools merge branches on them, host.ci_word maps each
+GITLAB_CI_WORDS = {'created': 'pending', 'waiting_for_resource': 'pending', 'preparing': 'pending', 'pending': 'pending', 'running': 'running',
+                   'success': 'success', 'failed': 'failed', 'canceling': 'canceled', 'canceled': 'canceled', 'skipped': 'skipped', 'manual': 'manual',
+                   'scheduled': 'scheduled'}
 MR = {'!iid': (int,), 'title': S, '!state': ('opened', 'merged', 'closed', 'locked'), '!source_branch': S, '!target_branch': S, 'sha': OS,
       'merge_commit_sha': OS, 'merged_at': OS, 'created_at': OS, 'updated_at': OS, 'draft': (bool,), 'has_conflicts': (bool,),
-      'detailed_merge_status': S, 'merge_when_pipeline_succeeds': (bool,), '!web_url': S, 'head_pipeline': (dict, None)}
+      'detailed_merge_status': S, 'merge_when_pipeline_succeeds': (bool,), '!web_url': S, 'head_pipeline': ({'!status': tuple(GITLAB_CI_WORDS)}, None)}
 FILE = {'!new_path': S, 'old_path': S}
 COMMIT = {'!id': S, 'committed_date': S}
 TASK = {'!id': (str, int), '!name': S, '!status': S, 'url': OS, 'parent': (str, int, None), 'assignees': (list,), 'list': (str, dict, None),

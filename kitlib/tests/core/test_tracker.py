@@ -112,6 +112,8 @@ def test_tracker_azure_requests(tr, monkeypatch):
     assert calls[-1][1].endswith('/comments?api-version=7.1-preview.4')
     assert Z.to_html("- a\n- b\n\nx's") == '<ul><li>a</li><li>b</li></ul><div>x&#39;s</div>'
     assert Z.un_html(Z.to_html('| a | b |\n|---|---|\n| 1 | 2 |')) == '| a | b |\n|---|---|\n| 1 | 2 |'
+    html = Z.to_html(T.to_markers(T.set_desc_section('intro', 'items', 'body')))   # an HTML comment would be escaped into visible text
+    assert '&lt;!--' not in html and '<!-- kit:items -->\nbody\n<!-- /kit:items -->' in T.from_markers(Z.un_html(html))
     assert adapters.invoke('tracker', 'azure', 'status', {'id': '7', 'status': 'Done'}) == 'status of 7: Done'
     assert calls[-1][2] == [{'op': 'add', 'path': '/fields/System.State', 'value': 'Done'}]
 
@@ -159,6 +161,22 @@ def test_tracker_youtrack_requests(tr, monkeypatch):
     assert calls[-1][2]['query'] == 'State {Fixed}'
     adapters.invoke('tracker', 'youtrack', 'list', {'list': 'P', 'status': 'Open'})
     assert 'issues?query=project%3A%20%7BP%7D%20State%3A%20%7BOpen%7D' in calls[-1][1]
+
+
+def test_tracker_image_token_only_to_own_host(tr, monkeypatch):
+    from _kit.vendors import tracker_rest
+    got = []
+    monkeypatch.setattr(tracker_rest, 'image_file', lambda vendor, url, file, hd, host_rx: got.append((url, bool(hd), host_rx)) or {})
+    monkeypatch.setenv('YOUTRACK_URL', 'https://yt.example')
+    monkeypatch.setenv('YOUTRACK_TOKEN', 'tok')
+    monkeypatch.setenv('LINEAR_API_KEY', 'key')
+    tr('youtrack')
+    adapters.invoke('tracker', 'youtrack', 'image', {'url': '/api/files/1-2?sign=s', 'file': 'f.png'})
+    tr('linear')
+    adapters.invoke('tracker', 'linear', 'image', {'url': 'https://uploads.linear.app/a/b', 'file': 'f.png'})
+    (yu, yt_auth, yrx), (lu, l_auth, lrx) = got
+    assert yu == 'https://yt.example/api/files/1-2?sign=s' and yt_auth and yrx == r'^yt\.example$'
+    assert lu == 'https://uploads.linear.app/a/b' and l_auth and lrx == r'^uploads\.linear\.app$'
 
 
 def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):

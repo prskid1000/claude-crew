@@ -22,8 +22,8 @@ Non-negotiables (pokey tester steps 0-6 hold in full; these never bend):
   ends (phone after the app checks, env after the local checks, tab `s.done()`); at the end `bossy.py release -Agent <your
   id>` (backstop: lane, env, GPU, build, tabs; the workflow repeats it), stop your monitors and background shells, `board leave`.
 - **Budget and checkpoints:** `crafty.py checkpoint` after each check (pokey step 4) and `board beat` (spend / budget; KIT
-  PAUSE: AGENTS.md "Pause"); HANDOFF -> `crafty.py checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`, WIP
-  commit, `board leave -Handoff <brief>`, return `handoff` = that path, stop; CHECKPOINT on join -> start at that check,
+  PAUSE: AGENTS.md "Pause"); HANDOFF -> WIP commit, `crafty.py checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`,
+  `board leave -Handoff <brief>`, return `handoff` = that path, stop; CHECKPOINT on join -> start at that check,
   never retest done ones.
 - PASS only for behaviour you saw, with its evidence; any defect is FAIL (`defect: own` | `new`, or `knownBug: <task id>`
   when an open task tracks it), never a note; NOT_TESTED only when truly impossible, with `cause` (never "no time"); a

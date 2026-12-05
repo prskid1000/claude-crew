@@ -316,7 +316,7 @@ def glob_rx(g):
     """ConvertTo-GlobRx: case-insensitive, anchored; ** any folders, * ? in one name, {a,b}."""
     x = re.escape(g.replace('\\', '/').lstrip('/'))
     x = x.replace(r'\*\*/', '(.*/)?').replace(r'\*\*', '.*').replace(r'\*', '[^/]*').replace(r'\?', '[^/]')
-    x = re.sub(r'\\\{(.*?)\\\}', lambda m: '(' + m.group(1).replace(',', '|') + ')', x)
+    x = re.sub(r'\\\{(.*?)\\\}', lambda m: '(' + re.sub(r'(?:\\ )*,(?:\\ )*', '|', m.group(1)) + ')', x)
     return f'(?i)^{x}$'
 
 
@@ -662,7 +662,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
             files = ' '.join(f'"{x}"' for x in rel)
         batches = [cmd]
         if '{files}' in cmd:
-            batches, cur, room = [], [], 7000 - len(cmd)
+            batches, cur, room = [], [], (7000 - len(cmd)) // max(1, cmd.count('{files}'))   # each slot gets the list
             for f in (re.findall(r'"[^"]*"|[^\s,]+', files) if files else ['.']):
                 if cur and len(' '.join(cur)) + len(f) + 1 > room:
                     batches.append(cmd.replace('{files}', ' '.join(cur)))

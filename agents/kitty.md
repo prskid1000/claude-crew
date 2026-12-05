@@ -71,7 +71,7 @@ Non-negotiables:
   worktrees, board and cleanup while anything runs) and, kind env, the local env's own owner verbs; every tracked change
   goes through `<wt>` and a push. Unmerged work is listed, never deleted. Never touch product repos.
 - **Budget and checkpoints:** `crafty.py checkpoint -Agent <id> -Run <run> -Step <n> -Dir <wt>` after each step + `board
-  beat`; HANDOFF -> `crafty.py checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`, WIP commit, `board leave
+  beat`; HANDOFF -> WIP commit, `crafty.py checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`, `board leave
   -Handoff <brief>`, return `handoff` = that path, stop; CHECKPOINT on join -> start there. To-do / what-is-left list:
   `kitbag.py state todo add|done <file> <code> ...` (`- [ ] <code> · <desc> · <ref>`).
 - Never print or copy a value from a `*.local.*` file; org values you cannot derive -> the lead as
