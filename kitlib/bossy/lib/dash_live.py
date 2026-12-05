@@ -3,7 +3,7 @@
 supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack), the
 shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
 Usage: imported by bossy.lib.supervise (-Collect) and supervise_resources (the report). Exit codes: collect() returns 3 = skipped.
-Sections: L15 collect · L82 json · L164 files · L258 rows · L312 live
+Sections: L15 collect · L82 json · L164 files · L285 rows · L339 live
 """
 import json, os, re
 import os.path as osp
@@ -236,19 +236,46 @@ def write_dash_files(j, d, only=()):
     return {'files': w['n'], 'bytes': w['b'], 'dir': dd}
 
 
+def unpack_sec(text):
+    """A section file's text (kcSec(name, html, tooltips)) -> (name, html with tooltips and idle cells back) or None."""
+    m = re.match(r'^kcSec\(("(?:[^"\\]|\\.)*"),("(?:[^"\\]|\\.)*"),(\[.*\])\)$', text or '', re.S)
+    if not m:
+        return None
+    t = json.loads(m.group(3))
+    h = re.sub(r' data-ti=(\d+)', lambda x: f" title='{t[int(x.group(1))]}'", json.loads(m.group(2)))
+    return json.loads(m.group(1)), re.sub('(\\d+)', lambda x: '<i></i>' * int(x.group(1)), h)
+
+
+def read_dash_secs(dd=None):
+    """{section: its html} from the section files."""
+    dd = dd or osp.dirname(dash_shell())
+    return dict(x for x in (unpack_sec(jsonio.read_text(osp.join(dd, f))) for f in os.listdir(dd) if f.endswith('.js')) if x)
+
+
+def sec_fields(html):
+    """The fields a section renders: data-f / data-mk keys, tile captions, heat row names (lower case)."""
+    import html as hl
+    norm = lambda s: re.sub(r'\s+', ' ', hl.unescape(re.sub(r'<small>.*?</small>|<[^>]+>', '', s))).strip().lower()
+    out = {f'key:{m}' for m in re.findall(r"data-(?:f|mk)='?([\w.:-]+)", html)}
+    out |= {f'tile:{norm(m)}' for m in re.findall(r"<div class='tl[^>]*>.*?</b><span>(.*?)</span>", html, re.S)}
+    out |= {f'row:{norm(m)}' for m in re.findall(r'<span class=gn[ >](.*?)</span>', html, re.S)}
+    return {x for x in out if not x.endswith(':')}
+
+
+def section_dupes(secs):
+    """The dashboard's each-fact-once check (owner 2026-12-05): [(field, [sections])] for a field 2+ sections render."""
+    by = {}
+    for name, html in (secs or {}).items():
+        for f in sec_fields(str(html or '')):
+            by.setdefault(f, []).append(name)
+    return sorted((f, sorted(n)) for f, n in by.items() if len(n) > 1)
+
+
 def read_dash_page(html=None):
     """Read-KitDashPage: the page as one string from its files (the shell's layout with each section's file unpacked)."""
     html = html or dash_shell()
     sh = jsonio.read_text(html)
-    dd, sec = osp.dirname(html), {}
-    for f in os.listdir(dd):
-        if not f.endswith('.js'):
-            continue
-        m = re.match(r'^kcSec\(("(?:[^"\\]|\\.)*"),("(?:[^"\\]|\\.)*"),(\[.*\])\)$', jsonio.read_text(osp.join(dd, f)), re.S)
-        if m:
-            t = json.loads(m.group(3))
-            h = re.sub(r' data-ti=(\d+)', lambda x: f" title='{t[int(x.group(1))]}'", json.loads(m.group(2)))
-            sec[json.loads(m.group(1))] = re.sub('(\\d+)', lambda x: '<i></i>' * int(x.group(1)), h)
+    sec = read_dash_secs(osp.dirname(html))
     mm = re.search(r'var L=("(?:[^"\\]|\\.)*")', sh)
     lay = json.loads(mm.group(1)) if mm else ''
     body = re.sub(r'<!--kc:(\w+)-->', lambda x: sec.get(x.group(1), ''), lay)
@@ -313,9 +340,9 @@ def save_dash_row_cache(c, full=False):
 LIVE_JS = r"""(function(){var d=document,c=d.getElementById('lvs'),a=d.getElementById('age');if(!c||!a)return;var t0=window.KC_T0||Date.now(),rs=Math.max(5,+c.dataset.rs||30)*1e3,c0=c.textContent,tm,es=null,gone=0,fails=0,ok=Date.now(),sw=0,pend=0,at0=a.dataset.at,nx=d.getElementById('nx');
 function kcT(s){var t=new Date(s);return ('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2)}
 function kcHm(s){return isNaN(new Date(s))?'':'as of '+kcT(s)}
-function kcState(n,ok,at,hb,rs){return n-ok>3*rs+1e4?'the dashboard server did not answer since '+kcT(ok):n-new Date(at)>2*hb*6e4?'server up, last data '+kcT(at)+' (older than 2 x '+hb+' min heartbeat)':''}
-function kcChip(){if(fails)return;var w=kcState(Date.now(),ok,sw&&sw.at?sw.at:at0,sw?sw.hb:+a.dataset.next||15,rs);c.textContent=w?'stale':pend?'new data':'live';c.className=w||pend?'chip warn':'chip ok';
- c.title=w?'stale: '+w:pend?'newer data is ready: auto-refresh is off or a field is being edited; reload to show it':'live: a section refreshes in place when the local server gathers new data for it'}
+function kcState(n,ok,at,hb,rs){return n-ok>3*rs+1e4?'the dashboard server did not answer since '+kcT(ok):n-new Date(at)>(hb+2)*6e4?'server up, last data '+kcT(at)+' (older than the '+hb+' min heartbeat + 2 min)':''}
+function kcChip(){if(fails)return;var w=kcState(Date.now(),ok,sw&&sw.at?sw.at:at0,sw?sw.hb:+a.dataset.next||15,rs);c.hidden=!(w||pend);c.textContent=w?'stale':pend?'new data':'';c.className='chip warn';
+ c.title=w?'stale: '+w:pend?'newer data is ready: auto-refresh is off or a field is being edited; reload to show it':''}   // owner 2026-12-05: no 'live' chip; the updated chip is the one status, this one only says stale / new data / offline
 function kcHead(s){if(!s||!s.at)return;a.dataset.at=s.at;if(s.nextMin)a.dataset.next=s.nextMin;var dn=s.osNext?(new Date(s.osNext)-new Date(s.at))/6e4:s.nextMin;if(nx&&dn){nx.dataset.dn=dn;nx.dataset.due=kcT(new Date(s.at).getTime()+dn*6e4)}if(window.kcU)kcU()}
 function kcAsOf(ck,at){[].forEach.call(d.querySelectorAll('details.sec>summary>.asof'),function(s){var n=s.parentNode.parentNode.id.slice(4);s.textContent=kcHm(ck&&(ck[n]||n=='internals'&&ck.trends)||at)})}
 function kcNewer(sec,t0){for(var n in sec)if(sec[n]&&sec[n][0]/1e6>t0)return n;return ''}
@@ -326,7 +353,7 @@ function kcDraw(j){sw=j.sweep||0;ok=Date.now();kcHead(sw);var nw=kcNewer(j.secti
 function kcSig(){return window.AbortSignal&&AbortSignal.timeout?AbortSignal.timeout(rs):null}
 function kcSwap(){return fetch('/',{cache:'no-store',signal:kcSig()}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){if(kcBusy())return;
   if(window.kcTipOff)kcTipOff();kcKeep();kcShut();gone=1;for(var i=setTimeout(function(){},0);i>0;i--){clearTimeout(i);clearInterval(i)}d.open();d.write(h);d.close()})}
-function kcDown(){c.textContent=c0;c.className='chip';c.title='the last data: the dashboard server is down (the kit starts it again)'}
+function kcDown(){c.hidden=false;c.textContent='offline';c.className='chip warn';c.title='the last data: the dashboard server is down (the kit starts it again)'}
 function kcWait(rs,fails){return rs*Math.min(10,Math.pow(2,fails))}
 function kcShut(){clearTimeout(tm);if(es)es.close();es=null}
 function kcOpen(){clearTimeout(tm);if(gone||d.hidden||es||!window.EventSource)return;es=new EventSource('/events');es.onmessage=function(m){fails=0;try{kcDraw(JSON.parse(m.data))}catch(x){}};
@@ -337,3 +364,16 @@ d.addEventListener('visibilitychange',function(){if(d.hidden)kcShut();else kcOpe
 def live_js():
     """Get-KitLiveJs."""
     return LIVE_JS
+
+
+def served_dupes(url):
+    """section_dupes on the section files a served dashboard (http://127.0.0.1:<port>/) loads."""
+    import urllib.request
+    base = re.match(r'http://127\.0\.0\.1:\d+/', url).group(0)
+    get = lambda p: urllib.request.urlopen(base + p, timeout=30).read().decode('utf-8')
+    return section_dupes(dict(x for x in (unpack_sec(get(f'supervise-data/{n}.js')) for n in re.findall(r'/supervise-data/(\w+)\.js', get(''))) if x))
+
+
+if __name__ == '__main__':   # kitbag.py ui-check: python -X utf8 -m bossy.lib.dash_live dupes <served url> -> one JSON line [[field, [sections]]]
+    import sys
+    print(json.dumps(served_dupes(sys.argv[2]) if sys.argv[1:2] == ['dupes'] and len(sys.argv) == 3 else sys.exit('usage: -m bossy.lib.dash_live dupes <url>')))

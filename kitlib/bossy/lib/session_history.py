@@ -1,10 +1,10 @@
 """Session history (owner 2026-12-04): per Claude Code session of this kit's project folders, active time, resumes, turns, tokens,
-compactions, agents spawned, tool calls and cost, read from its transcript for the dashboard's folded Sessions > History block.
+compactions, agents spawned, tool calls and cost, read from its transcript for the dashboard's Trends coordinator-hours row (supervise_resources.coord_day_row).
 Heavy tier only (write_supervise_html); incremental: a per-transcript cache keyed by size + mtime, only new whole lines parsed.
 No message bodies kept: titles (the transcript's ai-title, else the first owner prompt) cut to 80 chars.
 Usage: from bossy.lib import session_history as sh; sh.history(now[, dirs, starts]) -> {at, days, sessions, totals}
 Exit codes: none (library).
-Sections: L14 parse · L193 rows"""
+Sections: L14 parse · L232 rows"""
 import datetime, glob, json, os, re
 import os.path as osp
 
@@ -19,6 +19,29 @@ _TS = re.compile(r'"timestamp":"([^"]+)"')
 _VER = re.compile(r'"version":"([^"]+)"')
 _TOOL = re.compile(r'"type":"tool_use","id":"[^"]*","name":"([^"]+)"')
 _MID = re.compile(r'"id":"(msg_[^"]+)"')
+_SHELL = re.compile(r'"type":"tool_use","id":"([^"]+)","name":"(?:Bash|PowerShell)","input":\{"command":"((?:[^"\\]|\\.)*)"')   # a shell call
+_RESULT = re.compile(r'"tool_use_id":"([^"]+)"')
+
+
+def cmd_label(cmd):
+    """A shell command's row name: its first real program (cd / env assignments skipped); python: script + verb."""
+    parts = [x for x in re.split(r'\s*(?:&&|\|\||;|\|)\s*', re.sub(r'\\[nrt]', ' ', cmd or '')) if x.strip() and not re.match(r'^\s*(?:cd|export|set)\b|^\s*\w+=\S*\s*$', x)]
+    words = [w.strip('"\'') for w in re.sub(r'^\s*(?:\w+=\S+\s+)+', '', parts[0] if parts else '').split()]
+    if not words:
+        return 'shell'
+    while len(words) > 1 and words[0] in ('timeout', 'time', 'env', 'nice'):   # a wrapper: the program it runs
+        words = words[2:] if words[0] == 'timeout' and len(words) > 2 else words[1:]
+    prog = re.sub(r'\.exe$', '', osp.basename(words[0].replace('\\\\', '/')), flags=re.I)
+    if re.match(r'^(python3?|py)$', prog, re.I):
+        i = next((k for k, w in enumerate(words) if w.endswith('.py')), None)
+        if i is not None:
+            return ' '.join([osp.basename(words[i].replace('\\\\', '/'))] + [w for w in words[i + 1:i + 2] if not w.startswith('-')])
+        mc = next((w for w in words[1:] if w in ('-c', '-m')), '')
+        return f"python {mc}{' ' + words[words.index('-m') + 1] if mc == '-m' and words.index('-m') + 1 < len(words) else ''}".strip()
+    return f'{prog} {words[1]}' if prog in _VERB_TOOLS and len(words) > 1 and re.match(r'^[a-z][\w-]*$', words[1]) else prog
+
+
+_VERB_TOOLS = ('git', 'gh', 'glab', 'npm', 'npx', 'pnpm', 'yarn', 'docker', 'kubectl', 'adb', 'mvn', 'gradle', 'dotnet', 'pip')   # their 2nd word is the verb
 _MODEL = re.compile(r'"model":"([^"]+)"')
 _TITLE = re.compile(r'"aiTitle":"((?:[^"\\]|\\.)*)"')
 _NUM = [re.compile(rf'"{k}":(\d+)') for k in ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens', 'ephemeral_1h_input_tokens')]
@@ -102,6 +125,13 @@ def _line(rec, ln, gap):
         rec['st'] = t
     rec['lt'] = max(rec['lt'], t)
     if is_u:
+        done = [p for p in (rec.get('pend', {}).pop(x, None) for x in _RESULT.findall(ln)) if p] if '"tool_result"' in ln and rec.get('pend') else []
+        for t0, tin, lab in done:   # a shell call ended: its running seconds and est. tokens (bytes / 4) in and out, by its start hour
+            hs = rec.setdefault('sh', {}).setdefault(datetime.datetime.fromtimestamp(t0).strftime('%Y-%m-%d %H'), {}).setdefault(lab, [0.0, 0, 0, 0])
+            hs[0] += max(0.0, t - t0)
+            hs[1] += tin
+            hs[2] += (len(ln.encode('utf-8')) // len(done) + 3) // 4
+            hs[3] += 1
         if '"isCompactSummary":true' in ln:
             rec['comp'] += 1
         elif '"tool_result"' not in ln and '"isMeta":true' not in ln:
@@ -116,6 +146,8 @@ def _line(rec, ln, gap):
     for name in _TOOL.findall(ln):
         rec['tools'][name] = rec['tools'].get(name, 0) + 1
         rec['agents'] += name in ('Agent', 'Task')
+    for sid, cmd in _SHELL.findall(ln):   # a streamed message repeats its tool_use: the first start counts
+        rec.setdefault('pend', {}).setdefault(sid, [t, (len(cmd.encode('utf-8')) + 3) // 4, cmd_label(cmd)])
     if '"usage"' not in ln:
         return
     mm, md = _MID.search(ln), _MODEL.search(ln)
@@ -129,6 +161,9 @@ def _line(rec, ln, gap):
     for i in range(5):
         tv[i] += dv[i]
     day[1] += sum(dv[:4])
+    hk = datetime.datetime.fromtimestamp(t).strftime('%Y-%m-%d %H')
+    ht = rec.setdefault('ht', {})   # tokens per clock hour (a record from before: fills from its next line on)
+    ht[hk] = ht.get(hk, 0) + sum(dv[:4])
     rec['calls'] += bool(sum(uu[:4])) and not (mid and mid == rec['lastId'])   # a synthetic 0-token message is no call; context per call = what the model read: fresh in + cache read + cache write
     rec['ctx'] += dv[0] + dv[2] + dv[3]
     rec['ctxPk'] = max(rec['ctxPk'], uu[0] + uu[2] + uu[3])
@@ -159,7 +194,11 @@ def scan_file(path, rec, left, gap):
     rec['size'], rec['mt'] = size, mt
     cut = _day(datetime.datetime.now().timestamp() - 15 * 86400)
     rec['d'] = {k: v for k, v in rec['d'].items() if k >= cut}
-    rec['h'] = {k: v for k, v in rec['h'].items() if k >= _day(datetime.datetime.now().timestamp() - 2 * 86400)}
+    h_cut = _day(datetime.datetime.now().timestamp() - 2 * 86400)
+    rec['h'] = {k: v for k, v in rec['h'].items() if k >= h_cut}
+    rec['ht'] = {k: v for k, v in (rec.get('ht') or {}).items() if k >= h_cut}
+    rec['sh'] = {k: v for k, v in (rec.get('sh') or {}).items() if k >= h_cut}
+    rec['pend'] = {k: v for k, v in (rec.get('pend') or {}).items() if v[0] >= datetime.datetime.now().timestamp() - 86400}   # a call with no result in a day: dropped
     return rec
 
 
@@ -215,7 +254,8 @@ def summary(sid, rec, folder='', starts=()):
             'first': _iso(segs[0][0]) if segs else '', 'last': _iso(rec['lt']) if rec['lt'] else '', 'cost': cost,
             'segs': [[_iso(a), _iso(b), round(b - a)] for a, b in segs],
             'days': {k: [round(v[0] / 60, 1), v[1], v[2]] for k, v in rec['d'].items()},
-            'hours': {k: round(v / 60, 1) for k, v in rec['h'].items()}, 'partial': rec['off'] < rec['size']}
+            'hours': {k: round(v / 60, 1) for k, v in rec['h'].items()}, 'hourTok': dict(rec.get('ht') or {}),
+            'shells': {k: {lb: [round(x[0] / 60, 1)] + x[1:] for lb, x in v.items()} for k, v in (rec.get('sh') or {}).items()}, 'partial': rec['off'] < rec['size']}
 
 
 def history(now=None, dirs=None, starts=None, cache_file=None, days=14, budget=SWEEP_BYTES):
