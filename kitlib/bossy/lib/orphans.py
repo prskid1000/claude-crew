@@ -12,7 +12,7 @@ only on disk is rescued by the script, no model needed.
   (a rescue) on the kit branch or another origin branch, or both gone (a remote-only record asks origin: ls-remote).
 Usage: from bossy.lib import orphans; hooks supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents.
 Exit codes: none (library).
-Sections: L23 helpers · L90 work · L198 slot · L220 records · L253 flags · L277 status agents"""
+Sections: L23 helpers · L94 work · L202 slot · L224 records · L260 flags · L284 status agents"""
 import datetime, json, os, re
 import os.path as osp
 
@@ -44,6 +44,10 @@ def _full(x):
         return osp.abspath(str(x)).rstrip('\\/').lower()
     except (TypeError, ValueError):
         return str(x).lower()
+
+
+def _train():
+    return util.need('bossy.lib.kit_admin:TRAIN_BRANCH')
 
 
 def orphan_base(kit):
@@ -97,7 +101,7 @@ def _path_of(line):
 
 def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, rescue_min=None):
     """Get-KitOrphanWork: finds, rescues (auto_fix) and records orphans."""
-    now, kit = now or util.now(), kit or paths.KIT_DIR
+    now, kit, train = now or util.now(), kit or paths.KIT_DIR, _train()
     grace = float(config.setting('idle.graceMinutes', 10) if grace_min is None else grace_min)
     rescue = max(grace, util.fparam('supervise.stuckMinutes')) if rescue_min is None else rescue_min
     base, main_p = orphan_base(kit), _full(kit)
@@ -117,7 +121,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
         p, b = w['path'], w['branch']
         if b:
             seen.add(b)
-        if _full(p) == main_p or not osp.exists(p) or not b or b == base:
+        if _full(p) == main_p or not osp.exists(p) or not b or b in (base, train):
             continue
         dirty = _g(p, 'status', '--porcelain', '-uall')[1]
         ahead = _count(p, 'HEAD', '--not', f'--exclude=origin/wip/{b}', '--remotes=origin')   # unpushed = on no origin branch but its checkpoint copy (pushed elsewhere = pushed)
@@ -180,7 +184,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
     for ln in _g(kit, 'for-each-ref', '--format=%(refname:short) %(committerdate:iso-strict) %(authoremail)', 'refs/remotes/origin/kit/')[1]:
         rb, rt, ra = (ln.split(' ', 2) + ['', ''])[:3]
         b = re.sub(r'^origin/', '', rb)
-        if b in seen or b in t_brs or (me and ra.strip('<>') != me) or orphan_live('', b, rows):
+        if b in seen or b == train or b in t_brs or (me and ra.strip('<>') != me) or orphan_live('', b, rows):
             continue
         mins = int(util.minutes_since(rt, now) or 0)
         n = _count(kit, f'origin/{base}..{rb}')
@@ -229,6 +233,9 @@ def orphan_records(kit=None):
     base, out = orphan_base(kit), []
     for o in util.read_json_files(paths.kit_path('orphans')):
         f, repo, b = o.pop('_file'), str(o.get('repo') or '') or kit, str(o.get('branch') or '')
+        if b == _train():   # the land train's own branch is never orphan work
+            os.remove(f)
+            continue
         heads = [x for x in (f'refs/heads/{b}',) if _g1(repo, 'rev-parse', '-q', '--verify', x)]
         remotes = [x for x in (f'refs/remotes/origin/{b}', f'refs/remotes/origin/wip/{b}') if _g1(repo, 'rev-parse', '-q', '--verify', x)]
         if remotes and not heads and not o.get('path') and _remote_gone(repo, b):
