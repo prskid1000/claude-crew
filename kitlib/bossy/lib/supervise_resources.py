@@ -11,8 +11,8 @@ cards of supervise-stats / usage / task-clock / settings-edit by dynamic scope; 
 dash_live.write_dash_files, which renders once that renderer is ported.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L1016 shells · L1459 page · L2462 release ·
-  L2584 lines · L2625 cleanup · L2760 launch · L2875 pause · L3152 origin · L3194 page assets
+Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L1017 shells · L1460 page · L2463 release ·
+  L2585 lines · L2626 cleanup · L2761 launch · L2876 pause · L3153 origin · L3195 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -706,8 +706,9 @@ def supervise_guard_resources(auto_fix=False, sw=None):
     lks = lock_state()
     if auto_fix:
         try:   # a train stopped on the network resumes (kit_admin.ensure_conductor: boarded, transient stop > 10 min)
+            tr = _need('bossy.lib.kit_admin:train_state')().get('stopped') or {}
             if _need('bossy.lib.kit_admin:ensure_conductor')():
-                out.append(flag('INFO', 'auto-fixed: the land train resumed after a network stop', 'Nothing to do.'))
+                out.append(flag('INFO', 'auto-fixed: the land train resumed ' + ('after a network stop' if tr.get('transient') else '(no live conductor, branches boarded)'), 'Nothing to do.'))
         except NotImplementedError:
             pass
     if land_line(lks):
