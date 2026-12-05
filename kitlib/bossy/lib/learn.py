@@ -1,8 +1,9 @@
 """learn (port of bossy.py Invoke-Learn + lib/kit_admin.py section learn): signals, lessons -Read with its org role rules,
 -Show; kitty's tools -Stats, -History, -Lesson / -When -Do -Why, -Bump [-Append], -Fixed, -Trim (LESSONS.md, the org layer's, LESSONS.local.md).
-Usage: bossy.py learn -Skill <s> -Kind <k> -Text <t> | -Read -Skill <s>[,..] [-Phase] [-Project] [-Max] | -Show [-Last] | kit-admin flags.
+A new LESSONS.md lesson from the live clone waits in .state/lessons-pending.jsonl (-Read shows it); -Fold (a kit worktree, /tidy) writes it in.
+Usage: bossy.py learn -Skill <s> -Kind <k> -Text <t> | -Read -Skill <s>[,..] [-Phase] [-Project] [-Max] | -Show [-Last] | -Fold | kit-admin flags.
 Exit codes: 0 ok · 1 -Bump / -Fixed matched not exactly one lesson, forget failed · 2 usage.
-Sections: L14 lines · L33 read · L138 record · L154 admin · L328 verb"""
+Sections: L15 lines · L34 read · L162 record · L178 admin · L379 verb"""
 import json, os, re
 import os.path as osp
 from typing import Literal
@@ -100,10 +101,33 @@ def role_rules(skill, phase='', project=''):
     return f"(org rules for {skill}: org/ROLES.md < ROLES.local.md)\n" + '\n'.join(ro) if len(ro) > 1 else ''
 
 
+def pending_file():
+    """The main clone's .state/lessons-pending.jsonl: lessons the live clone records (its LESSONS.md stays clean for pulls); /tidy folds them."""
+    return paths.kit_path('lessons-pending', kit=paths.main_clone())
+
+
+def pending():
+    """[{at, skill, lesson, project}] not yet folded into LESSONS.md."""
+    out = []
+    for line in lesson_lines(pending_file()):
+        try:
+            p = json.loads(line) if line.strip() else None
+        except ValueError:
+            continue
+        if isinstance(p, dict) and p.get('skill') and p.get('lesson'):
+            out.append(p)
+    return out
+
+
 def show_lessons(skill, phase='', project='', max_=-1):
     """Show-KitLessons: per skill the most-hit lessons of each file (learn.readCap / -Max) + its org rules (each once per call)."""
     out, shown = [], set()
     pub = osp.join(paths.KIT_DIR, 'LESSONS.md')
+    pend = pending()
+    for sk in config.split_list([skill]):
+        mine = [f"- {p['lesson']}" for p in pend if util.has(p['skill'], [sk]) and (not project or not p.get('project') or util.has(p['project'], config.split_list([project])))]
+        if mine:
+            out.append(f'## {sk} (pending, /tidy folds them into LESSONS.md)\n' + '\n'.join(mine))
     for sk in config.split_list([skill]):
         for f in (pub, osp.join(config.org_dir(), 'LESSONS.md'), osp.join(paths.KIT_DIR, 'LESSONS.local.md')):
             L = lesson_lines(f)
@@ -253,6 +277,17 @@ def _admin(f, skill, lesson, project, fixed, bump, append, max_):
             fh.write('# Kit lessons - org / project (LOCAL ONLY, never published)\nShape of LESSONS.md; learn -Read prints both.\n')
     if org_word and not project:
         print('org term: written to ' + (f'the org layer LESSONS.md (commit + push it: git -C {config.org_dir()})' if tf == org_les else 'LESSONS.local.md'))
+    if lesson and tf == pub and not (bump or fixed) and not osp.isfile(osp.join(paths.KIT_DIR, '.git')):   # the live clone: a dirty LESSONS.md blocks its pull
+        pf = pending_file()
+        with jsonio.locked(pf):
+            if any(p['skill'] == skill and p['lesson'] == lesson for p in pending()):
+                print(f'lesson already pending for ## {skill}')
+                return 0
+            os.makedirs(osp.dirname(pf), exist_ok=True)
+            with open(pf, 'a', encoding='utf-8', newline='\n') as fh:
+                fh.write(json.dumps({'at': paths.kit_stamp(), 'skill': skill, 'lesson': lesson, 'project': project}, ensure_ascii=False) + '\n')
+        print(f'lesson pending for ## {skill} ({osp.basename(pf)}; /tidy folds it into LESSONS.md; learn -Read shows it)')
+        return 0
     rc = 0
     with jsonio.locked(tf):   # concurrent learners lost lines
         L = lesson_lines(tf)
@@ -325,11 +360,29 @@ def _admin(f, skill, lesson, project, fixed, bump, append, max_):
     return rc
 
 
+def _fold(f):
+    """learn -Fold (/tidy, in its kit worktree): each pending lesson into this checkout's LESSONS.md, then off the pending file."""
+    if not osp.isfile(osp.join(paths.KIT_DIR, '.git')):
+        print('learn -Fold: run it from a kit worktree (W/kitlib/bossy/bossy.py), never the live clone')
+        return 2
+    done = []
+    for p in pending():
+        if _admin(f, p['skill'], p['lesson'], p.get('project') or '', '', '', '', 40) == 0:
+            done.append((p['skill'], p['lesson']))
+    with jsonio.locked(pending_file()):
+        rest = [p for p in pending() if (p['skill'], p['lesson']) not in done]
+        jsonio.write_atomic(pending_file(), ''.join(json.dumps(p, ensure_ascii=False) + '\n' for p in rest))
+    print(f'folded {len(done)} pending lesson(s); {len(rest)} left')
+    return 0 if not rest else 1
+
+
 # ---- verb: bossy.py learn
 def learn(*, skill='', kind='', text='', ref='', source='agent', show=False, last: int = 30, stats=False, read=False, history=False, grep='',
           lesson='', when='', do='', why='', project='', fixed='', bump='', append='', trim=False, max_: int = None,
-          phase: Literal['', 'code', 'local', 'ship'] = ''):
+          phase: Literal['', 'code', 'local', 'ship'] = '', fold=False):
     f = paths.kit_path('signals', create=True)
+    if fold:
+        return _fold(f)
     if stats or history or lesson or when or fixed or bump or trim:   # the retro's tools (kitty, /tidy)
         if when or do or why:
             if not (when and do and why):
