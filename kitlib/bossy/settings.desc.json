@@ -600,7 +600,6 @@
   "storage.toolCaches": "Tool cache folders sized by the storage scan when disk runs low",
   "supervise.osTimer": "OS heartbeat scheduler: unset = offered, true = installed, false = off, or a scheduler name",
   "supervise.output": "Supervise -Brief result target: html link, chat tables, or both",
-  "supervise.publish": "Background command after each report page write (KIT_SUPERVISE_HTML, _RUNS); empty = none",
   "testing.depth": "Test plan case caps per strategy, scaled by doc detail min..max; an entry replaces built-ins",
   "testing.depth.*": "{entry} = strategy -> cap name to number or {min, max, curve}; higher = more cases",
   "tracker.branchRx": "Regex finding a task id (group id) in a branch or MR title; empty = built from branchTag",

@@ -26,8 +26,8 @@ checks token, signature, expiry and replay, applies each edit as the owner's cli
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
 Sections: L42 catalog · L339 audit · L448 naming · L517 noread ·
-  L618 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L672 rows · L810 check · L870 write ·
-  L1008 edits
+  L621 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L675 rows · L813 check · L873 write ·
+  L1011 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -583,10 +583,12 @@ def _js_blank(t):
 
 def key_readers(kit, keys, files=None):
     """{key: first 'file:line' that reads it, or ''}: the full key quoted, a built family (prefix.$x, prefix.{x}, 'prefix.' +), its last
-    two words as a member chain or index pair, or its last word quoted / a member in a file that names its first word."""
+    two words as a member chain or index pair, or its last word quoted (no dict key, no compare) / a member in a file that names
+    its first word. Test files are no readers; a runner under kitlib/tests/ (kit_tests.py) is."""
     texts = {}
     for f in files if files is not None else tracked(kit):
-        if f.endswith(('.py', '.js')) and not f.startswith('kitlib/tests/') and f not in NOREAD_SKIP:
+        test = f.startswith('kitlib/tests/') and re.match(r'(test_\w+|conftest|helpers)\.py$', osp.basename(f))
+        if f.endswith(('.py', '.js')) and not test and f not in NOREAD_SKIP:
             texts[f] = _code_text(f, read(osp.join(kit, f)))
     words = {f: set(re.findall(r'[A-Za-z_][\w-]*', t)) for f, t in texts.items()}
     q, out = r'''['"`]''', {}
@@ -598,7 +600,8 @@ def key_readers(kit, keys, files=None):
             rx += [re.escape(key.rsplit('.', 1)[0]) + r'''\.(?:\$|\{|['"`]\s*\+)''', r'(?<![\w-])' + a + r'\??\.' + b + r'(?![\w-])',
                    q + a + q + r'\s*\]\s*\[\s*' + q + b + q, r'''get\(\s*['"]''' + a + r'''['"].*get\(\s*['"]''' + b + "['\"]"]
             rx += [q + r'\.'.join(re.escape(x) if j != i else r'(?:\{[^}\n]*\}|\$\(?[\w.]+\)?)' for j, x in enumerate(s)) + q for i in range(1, len(s) - 1)]   # docs.{k}.code, "docs.$kind.code"
-        strong, weak = re.compile('|'.join(rx)), re.compile(q + re.escape(s[-1]) + q + r'|[.$]' + re.escape(s[-1]) + r'(?![\w-])')
+        # weak: the last word quoted or a member; a dict literal's key ('w': ...) or a compare (== 'w') is no read
+        strong, weak = re.compile('|'.join(rx)), re.compile(r'(?<![=!]=)(?<![=!]= )' + q + re.escape(s[-1]) + q + r'(?!\s*:)|[.$]' + re.escape(s[-1]) + r'(?![\w-])')
         for f, t in texts.items():
             if s[-1] not in words[f] and (len(s) < 2 or s[-2] not in words[f]):
                 continue
