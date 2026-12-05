@@ -1179,7 +1179,7 @@ def write_view(samples, hist, now, top=8):
 
     def sum_d(nm, n):
         return sum(val(dm.get((today - _TD(days=i)).strftime('%Y-%m-%d')), nm) for i in range(n))
-    kit_n = {r['n'] for s in samples if s for r in write_rows(s) if r['k']}
+    kit_n = {r['n'] for s in samples if s for r in write_rows(s) if r['k']} | {n for d in dm.values() for n in d['o'] if n.startswith('kit files')}
     sd = param('supervise.statsDays', 7)
     names = list(dict.fromkeys(nm for d in dm if _D.strptime(d, '%Y-%m-%d') > today - _TD(days=sd) for nm in dm[d]['o']))
     names = [n for n in names if n in kit_n or sum_d(n, 7) >= 0.05]

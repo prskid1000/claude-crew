@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Port of crafty.py Invoke-Wt. Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr, or 'Wt FAILED: <why>') · 2 usage (wt push).
-Sections: L24 helpers · L75 deps · L118 verb · L377 remove
+Sections: L24 helpers · L75 deps · L118 verb · L380 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -188,6 +188,9 @@ def _new(o):
         g(o.repo, 'worktree', 'add', '-b', o.branch, path, f'origin/{o.branch}')
         print(f'branch {o.branch} on origin: checked out')
     else:
+        clash = P.new_branch_clash(o.repo, o.branch)
+        if clash:
+            raise WtError(f"wt new: branch '{o.branch}' clashes with the existing branch '{clash}' (git cannot hold both: a branch name is a path): pass the full branch name")
         g(o.repo, 'worktree', 'add', '-b', o.branch, path, f'origin/{o.target}')
     set_meta(path, 'target', o.target)
     if o.scope:   # brief agents[].paths
