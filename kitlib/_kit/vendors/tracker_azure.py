@@ -322,15 +322,16 @@ def checklist(a, v=''):
         if f:
             az_set(i['id'], f)
             n += 1
-    md = un_html((j.get('fields') or {}).get('System.Description'))
+    md = T.from_markers(un_html((j.get('fields') or {}).get('System.Description')))
     nm = re.escape(str(a.get('name') or '').lower())
     sx = rf'(?s)\n*<!-- kit:{nm} -->.*?<!-- /kit:{nm} -->'
     if re.search(sx, md):   # the fallback's copy, now stale
-        az_set(a['id'], {'System.Description': to_html(re.sub(sx, '', md).strip())})
+        az_set(a['id'], {'System.Description': to_html(T.to_markers(re.sub(sx, '', md).strip()))})
     return f"checklist {a.get('name')} on {a['id']}: {n} change(s), {rm} removed"
 
 
 adapters.register('tracker', 'azure', {
+    'caps': {'linkMarkers': True},   # the description HTML escapes a <!-- kit:x --> comment into visible text; a zero-width link survives
     'url': lambda a, v='': f"https://dev.azure.com/{setting('tracker.org', '<tracker.org>')}/{setting('tracker.project', '<tracker.project>')}/_workitems/edit/{a['id']}",
     'view': view, 'status': status, 'statuses': statuses, 'comment': comment, 'comments': comments, 'comment-edit': comment_edit,
     'comment-delete': comment_delete, 'create': create, 'describe': describe, 'rename': rename, 'labels': labels, 'dependencies': dependencies,

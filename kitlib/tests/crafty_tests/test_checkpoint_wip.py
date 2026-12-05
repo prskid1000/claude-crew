@@ -1,4 +1,5 @@
-"""crafty checkpoint: the wip snapshot of porters' local wip/py-port-* branches (_kit/host.py wip_snapshot), on a temp repo + bare origin.
+"""crafty checkpoint: the wip snapshot of porters' local wip/py-port-* branches (_kit/host.py wip_snapshot), a handoff refused on a dirty
+worktree, on a temp repo + bare origin.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area checkpoint-wip. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import subprocess
 
@@ -30,3 +31,11 @@ def test_wip_snapshot_takes_porter_branches(kit_env, tmp_path):
 def test_wip_snapshot_skips_other_wip_branches(kit_env, tmp_path):
     d, _ = _repo(tmp_path, 'wip/feat-x')
     assert host.wip_snapshot(str(d)) == 'wip: not a work branch'
+
+
+def test_handoff_checkpoint_refuses_uncommitted_work(kit_env, tmp_path, capsys):
+    from crafty.lib.checkpoint import checkpoint
+    d, _ = _repo(tmp_path, 'f/x')
+    brief = tmp_path / 'brief.md'
+    assert checkpoint(agent='c7', run='r7', step='loop', dir=str(d), brief=str(brief)) == 1
+    assert 'uncommitted changes' in capsys.readouterr().out and not brief.exists()

@@ -28,8 +28,8 @@ Non-negotiables:
   checks); at the end `bossy.py release -Agent <your id>` (backstop: lane, env, GPU, build, tabs), stop your monitors and
   background shells, `leave`.
 - **Budget and checkpoints:** crafty Rules "Checkpoint", `board beat` after each; code done -> the step-5 local loop before
-  any handoff; HANDOFF -> `crafty.py checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`, WIP commit,
-  `board leave -Handoff <brief>`, return `handoff` = that path, stop.
+  any handoff; HANDOFF -> WIP commit, `crafty.py checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`
+  (refuses a dirty worktree), `board leave -Handoff <brief>`, return `handoff` = that path, stop.
 - A leased pool slot (`crafty.py wt lease`), never a main checkout; `wt commit` only; builds, tests, dev servers, Docker /
   WSL: crafty Rules "Gate", "Builds".
 - Every testing goal passes on the local env before the MR (crafty step 5); max 3

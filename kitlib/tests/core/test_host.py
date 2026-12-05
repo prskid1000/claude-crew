@@ -70,6 +70,11 @@ def test_pure_kinds_urls_ci_words(hst):
     assert hst.ci_job(1, 'n', 'failed') == {'id': 1, 'name': 'n', 'status': 'failed'}
 
 
+def test_gitlab_raw_ci_words_contract(hst):
+    from contracts import CI_WORDS, GITLAB_CI_WORDS
+    assert {w: hst.ci_word(w) for w in GITLAB_CI_WORDS} == GITLAB_CI_WORDS and set(GITLAB_CI_WORDS.values()) <= set(CI_WORDS)
+
+
 def test_pure_helpers_shapes(hst):
     assert hst.enc('a/b c') == 'a%2Fb%20c' and hst.query('a=1&b=x%2Fy') == {'a': '1', 'b': 'x/y'}
     assert hst.host_json(['{"a":', '1}']) == {'a': 1} and hst.host_json('nope') is None and hst.host_json('') is None

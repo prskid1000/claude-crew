@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L29 basics · L48 kinds · L160 helpers · L363 verbs · L496 refs · L582 repos
+Sections: L29 basics · L58 kinds · L169 helpers · L372 verbs · L505 refs · L591 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -45,6 +45,16 @@ def _fail(msg):
     LAST_FAILED, LAST_ERROR = True, msg
 
 
+def _git_timed(key, args, env=None):
+    """git <args> under the params registry time limit `key`; its duration feeds that key's learning."""
+    from . import params
+    from .proc import run_exe
+    t0 = time.monotonic()
+    r = run_exe('git', args, timeout=params.param(key), env=env)
+    params.add_elapsed(key, time.monotonic() - t0, failed=bool(r.code) and not r.timed_out)
+    return r
+
+
 # ---- kinds: host kind, host type, MR URLs, repos
 def host_kind(hostname=''):
     """Get-HostKind: host name -> gitlab | github | gitea | bitbucket | azure | '' (self-hosted on its own name: gitHostType)."""
@@ -59,12 +69,11 @@ def _ctx():
     """(git host, host type): gitHost, else the first repos[].checkout's origin host; gitHostType, else its kind; no host: the
     vendor's public host (resolved once)."""
     if _ST['ctx'] is None:
-        from .proc import run_exe
         gh = conf().git_host
         if not gh:
             co = next((r.get('checkout') for r in value('repos', []) or [] if isinstance(r, dict) and r.get('checkout') and osp.exists(r['checkout'])), None)
             if co:
-                m = re.match(r'^(?:\w+://)?(?:[^@/]+@)?(?:ssh\.)?([^/:]+)', run_exe('git', ['-C', co, 'remote', 'get-url', 'origin'], timeout=20).out.strip())
+                m = re.match(r'^(?:\w+://)?(?:[^@/]+@)?(?:ssh\.)?([^/:]+)', _git_timed('flow.gitTimeoutSec', ['-C', co, 'remote', 'get-url', 'origin']).out.strip())
                 gh = m.group(1) if m else ''
         ht = str(value('gitHostType', host_kind(gh)) or '').lower()
         if not gh:
@@ -271,9 +280,9 @@ def ci_word(w):
     """__CiWord: a vendor CI word -> success | skipped | canceled | failed | manual | scheduled | pending | running."""
     w = _s(w)
     for rx, k in ((r'^(success|successful|succeeded|neutral|passed)$', 'success'), (r'^(skipped|not_built|not_executed)$', 'skipped'),
-                  (r'^(cancel+ed|aborted|stopped)$', 'canceled'),
+                  (r'^(cancel+(ed|ing)|aborted|stopped)$', 'canceled'),
                   (r'^(fail|failure|failed|error|errored|broken|infrastructure_fail|timed_out|action_required|startup_failure|unstable|partiallysucceeded)$', 'failed'),
-                  (r'^(manual|paused|blocked|waiting)$', 'manual'), (r'^scheduled$', 'scheduled'), (r'^(pending|queued|created|notstarted|postponed)$', 'pending')):
+                  (r'^(manual|paused|blocked|waiting)$', 'manual'), (r'^scheduled$', 'scheduled'), (r'^(pending|queued|created|notstarted|postponed|preparing|waiting_for_resource)$', 'pending')):
         if re.search(rx, w, re.I):
             return k
     return 'running'
@@ -583,8 +592,7 @@ def host_cli():
 def merged_mrs(d, branch='', target='', state='merged', iid=''):
     """Get-MergedMrs: from the host (a squash merge's tip is never in the target): the origin's MRs of branch [into target]
     in state; iid: that MR in that state."""
-    from .proc import run_exe
-    url = run_exe('git', ['-C', d, 'remote', 'get-url', 'origin'], timeout=20).out.strip()
+    url = _git_timed('flow.gitTimeoutSec', ['-C', d, 'remote', 'get-url', 'origin']).out.strip()
     m = re.match(r'^(?:https?://(?:[^@/]+@)?(?P<h1>[^/]+)/|[^@]+@(?P<h2>[^:]+):)(?P<path>.+?)(?:\.git)?/?$', url, re.I)
     if not m:
         return []
@@ -654,10 +662,11 @@ def deploy_mr(repo, source, target):
 def wip_snapshot(d, why='checkpoint'):
     """Push-KitWipSnapshot (owner 2026-12-03): the worktree (no secret-named file) as a commit on HEAD via a temp index ->
     origin wip/<branch>; returns its one 'wip: ...' line."""
+    from . import params
     from .proc import run_exe
 
-    def g(*args, env=None):
-        return run_exe('git', ['-C', d, *args], timeout=120, env=env).out.strip()
+    def g(*args, env=None):   # quick steps under the same limit; only add -A and push feed its learning
+        return run_exe('git', ['-C', d, *args], timeout=params.param('flow.gitTreeSec'), env=env).out.strip()
     br = g('branch', '--show-current')
     wip = br.startswith('wip/') and not br.startswith('wip/py-port-')   # porters' local wip/py-port-* branches are work branches
     if not br or wip or f'origin/{br}' == g('symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'):
@@ -668,12 +677,12 @@ def wip_snapshot(d, why='checkpoint'):
         import shutil
         shutil.copyfile(idx, ti)
         env = dict(os.environ, GIT_INDEX_FILE=ti)
-        run_exe('git', ['-C', d, 'add', '-A'], timeout=300, env=env)
-        added = run_exe('git', ['-C', d, '-c', 'core.quotepath=off', 'diff', '--cached', '--name-only', '--no-renames', '--diff-filter=A'], timeout=120, env=env).out.splitlines()
+        _git_timed('flow.gitTreeSec', ['-C', d, 'add', '-A'], env=env)
+        added = g('-c', 'core.quotepath=off', 'diff', '--cached', '--name-only', '--no-renames', '--diff-filter=A', env=env).splitlines()
         sec = [x for x in added if re.search(r'\.(pem|key|p12|pfx|jks|keystore)$|^\.env(\.|$)|^id_(rsa|ed25519|ecdsa)$', osp.basename(x), re.I)
                or re.search(r'(?i)secret|credential|token', osp.basename(x))]
         if sec:
-            run_exe('git', ['-C', d, 'rm', '-q', '--cached', '--', *sec], timeout=120, env=env)
+            g('rm', '-q', '--cached', '--', *sec, env=env)
         tree = g('write-tree', env=env)
     except OSError:
         pass
@@ -693,7 +702,7 @@ def wip_snapshot(d, why='checkpoint'):
         return f'wip: origin/wip/{br} already at {at[:8]}'
     sha = head if same else g('commit-tree', tree, '-p', head, '-m', f'wip({why}): {br}')
     skip = ['-o', 'ci.skip'] if host_kind(g('remote', 'get-url', 'origin')) == 'gitlab' else []
-    r = run_exe('git', ['-C', d, 'push', '-q', *skip, 'origin', f'+{sha}:refs/heads/wip/{br}'], timeout=300)
+    r = _git_timed('flow.gitTreeSec', ['-C', d, 'push', '-q', *skip, 'origin', f'+{sha}:refs/heads/wip/{br}'])
     if r.code:
         po = [x for x in f'{r.out}\n{r.err}'.splitlines() if x.strip()]
         first = next((x for x in po if re.match(r'^(fatal|error|remote: error|! \[)', x)), po[-1] if po else '')

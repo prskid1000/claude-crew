@@ -70,7 +70,7 @@
     {"id": "crafty-stack-node", "skill": "crafty", "args": ["stack", "-Dir", "{kit}/fx-node"],
      "seed": {"fx-node/package.json": "{\"scripts\":{\"build\":\"tsc\",\"dev\":\"vite\"},\"devDependencies\":{\"jest\":\"1\",\"eslint\":\"1\",\"react\":\"1\"}}"}},
     {"id": "crafty-stack-python-json", "skill": "crafty", "args": ["stack", "-Dir", "{kit}/fx-py", "-Json"],
-     "seed": {"fx-py/pyproject.toml": "[tool.ruff]\n[tool.mypy]\n"}},
+     "seed": {"fx-py/pyproject.toml": "[tool.ruff]\n[tool.mypy]\n"}, "mask": ["\"compile\": ?\"(?:[^\"\\\\]|\\\\.)*\""]},
     {"id": "crafty-stack-none", "skill": "crafty", "args": ["stack", "-Dir", "{kit}/skills/crafty"]},
     {"id": "phoney-none-up", "skill": "phoney", "args": ["up"]},
     {"id": "phoney-events-off", "skill": "phoney", "args": ["events", "start", "-Serial", "emulator-5554"], "seed": {"skills/crafty/kit.local.json": "{\"devices\":{\"type\":\"android\"}}", "skills/phoney/swarm.config.json": "{\"lanes\":[],\"app\":{\"package\":\"x.y\"}}"}},

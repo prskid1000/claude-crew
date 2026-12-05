@@ -1,6 +1,6 @@
 """crafty checkpoint (crafty.py Invoke-Checkpoint, Remove-KitWipSnapshot): resume-<run>.json + .md per step, atomic; -Brief writes the
 resume brief (a hand-written one is kept, the generated part goes to <name>.generated.md); the worktree leaves the disk as a wip snapshot.
-Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok · 2 usage.
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok · 1 refused (-Brief with uncommitted work) · 2 usage.
 Sections: L19 wip · L41 verb"""
 import contextlib, os, re
 import os.path as osp
@@ -78,6 +78,12 @@ def checkpoint(*, agent='', run='', step='', evidence='', item='', next='', dir=
     if not isinstance(c, dict) or (run and str(c.get('run') or '') != run):   # another run's: start over
         c = {'agent': agent, 'run': run, 'steps': [], 'worktrees': [], 'leases': []}
     c.setdefault('steps', [])
+    own = osp.abspath(dir) if dir else ([r.get('dir') for r in c['steps'] if r.get('dir')] or [''])[-1]   # the last step's; an older slot may be another agent's now (next: a parameter here)
+    wts = [own] if brief and own and osp.isdir(own) else []
+    if dirty := [w for w in wts if _git(w, 'status', '--porcelain')[1]]:   # 22 handoffs left code uncommitted (tidy-17): the successor starts from the branch
+        print(f"checkpoint refused: {dirty[0]} has uncommitted changes; a handoff commits them first: crafty.py wt commit -Dir {dirty[0]} -Message "
+              f"'chore(wip): handoff at {step}', then this checkpoint again")
+        return 1
     gap = _gap_hours(agent, c)
     s = {'step': step, 'evidence': evidence, 'item': item, 'at': kit_stamp('stored', clock.now(naive=True).astimezone())}
     if dir:
