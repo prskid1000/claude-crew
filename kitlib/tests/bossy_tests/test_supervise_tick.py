@@ -430,8 +430,8 @@ def test_os_beat_reregisters_a_moved_tick_script(kit_env, monkeypatch):
     assert ot.stale_script(f'conhost --headless "py" -X utf8 "{old}"', tp) and not ot.stale_script(f'"py" -X utf8 "{tp}"', tp)
     assert not ot.stale_script('', tp)   # no command known: left alone
     from bossy.lib import scheduler_windows as sw
-    monkeypatch.setattr(ot, 'sched_cmd', lambda exe, args=(), stdin=None: {'code': 0, 'out': f'Status: Ready\nTask To Run: conhost "py" "{old}"'})
-    assert ot.stale_script(sw.status({'name': 'x'})['command'], tp)   # the scheduler reports the task's command
+    monkeypatch.setattr(ot, 'sched_cmd', lambda exe, args=(), stdin=None: {'code': 0, 'out': f'Status: Ready\n<Command>conhost</Command><Arguments>&quot;py&quot; &quot;{old}&quot;</Arguments>'})
+    assert sw.status({'name': 'x'})['command'] == f'conhost "py" "{old}"'   # from the task XML (no localized label)
     jsonio.write_state(ot.beat_file(), {'installed': True, 'gate': 'tick-py', 'minutes': 5, 'lastTick': '2026-01-01T00:00:00Z'})
     monkeypatch.setattr(ot, 'adapter_name', lambda: 'windows')
     monkeypatch.setattr(ot, '_is_worktree', lambda: False)
