@@ -116,7 +116,7 @@ def _glob(pat):
         return glob.glob(pat)
 
 
-def invoke_env_cleanup(quick=False, dry_run=False):
+def env_cleanup(quick=False, dry_run=False):
     """Prints one line per item removed / kept and the total line (like the old script's output)."""
     verb = 'would remove' if dry_run else 'removed'
     cf = kc.conf()
@@ -190,7 +190,7 @@ def invoke_env_cleanup(quick=False, dry_run=False):
                 if dry_run:
                     print(f"  would run ({q.get('name')}): {q['cmd']}")
                 else:
-                    rc = db.invoke_shell(config.expand_placeholders(str(q['cmd']), '', {'port': ''}, cf.workspace, ''), config.log_file('cleanup', 'quick'), None, 600)
+                    rc = db.run_shell(config.expand_placeholders(str(q['cmd']), '', {'port': ''}, cf.workspace, ''), config.log_file('cleanup', 'quick'), None, 600)
                     print(f"  ran ({q.get('name')}): {f'FAILED ({db.get_shell_why(rc)})' if rc else 'ok'}")
     mb = round(freed[0] / MB, 1)
     print(f"localenv cleanup{' -Quick' if quick else ''}: {verb} {int(mb) if mb.is_integer() else mb} MB{' (dry run)' if dry_run else ''}")

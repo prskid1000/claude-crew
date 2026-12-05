@@ -207,7 +207,7 @@ def test_mig_verb(tool, verb):
     return bool(ad and callable(ad.get(verb)))
 
 
-def invoke_mig_verb(tool, verb, a):
+def mig_verb(tool, verb, a):
     if not test_mig_verb(tool, verb):
         raise RuntimeError(f'migration {tool}: verb {verb} not implemented')
     return adapters.invoke('migration', tool, verb, a)
@@ -238,13 +238,13 @@ def resolve_mig_sets(e):
     hist = None   # scopes holding the tool's history table: a registry row without schema or history is none
     if sets and tool != 'none' and test_mig_verb(tool, 'historyScopes'):
         try:
-            hist = _arr(invoke_mig_verb(tool, 'historyScopes', {'e': e}))
+            hist = _arr(mig_verb(tool, 'historyScopes', {'e': e}))
         except Exception:
             hist = None
     if not sets:
         if tool == 'none' or not test_mig_verb(tool, 'discover'):
             return []
-        return _arr(invoke_mig_verb(tool, 'discover', {'e': e, 'dirs': dirs, 'registry': reg}))
+        return _arr(mig_verb(tool, 'discover', {'e': e, 'dirs': dirs, 'registry': reg}))
     out = []
     for s in sets:
         rel = str(s.get('changelog') or s.get('dir') or '')
@@ -253,7 +253,7 @@ def resolve_mig_sets(e):
         full = lambda x: osp.abspath(osp.join(b['dir'], str(x))) if x and b else None
         sc = [str(x) for x in _arr(s.get('schemas')) if x]
         if s.get('schemasQuery'):
-            sc += [r[0] for r in _arr(db_presets.invoke_db_sql(e, str(s['schemasQuery'])))]
+            sc += [r[0] for r in _arr(db_presets.db_sql(e, str(s['schemasQuery'])))]
         sc = list(dict.fromkeys(x for x in sc if x and (hist is None or x in hist)))
         out.append({'name': str(s.get('name') or ''), 'tool': str(s['tool']).lower() if s.get('tool') else tool, 'repo': b['repo'] if b else None,
                     'base': b['dir'] if b else None, 'changelog': full(s.get('changelog')), 'dir': full(s.get('dir')), 'searchPath': full(s.get('searchPath')),
@@ -287,7 +287,7 @@ def test_mig_tool_rollback(e):
     return bool(rb and t != 'none' and rb in ('tool', t) and test_mig_verb(t, 'tag'))
 
 
-def invoke_mig_tag_rollback(e, verb, tag):
+def mig_tag_rollback(e, verb, tag):
     try:
         sets = get_ordered_mig_sets(e, rollback=(verb == 'rollback'))
     except Exception as ex:
@@ -297,7 +297,7 @@ def invoke_mig_tag_rollback(e, verb, tag):
     done = []
     for s in sets:
         try:
-            err = invoke_mig_verb(s['tool'], verb, {'e': e, 'set': s, 'tag': tag})
+            err = mig_verb(s['tool'], verb, {'e': e, 'set': s, 'tag': tag})
         except Exception as ex:
             err = str(ex)
         if err:
@@ -321,7 +321,7 @@ def get_mig_touched(e, rn, base, head):
     if dbc.get('migrateSql'):
         f = osp.join(mig_root(e), f'pending-{rn}.sql')
         os.makedirs(osp.dirname(f), exist_ok=True)
-        c = db.invoke_shell(f"{config.expand_placeholders(str(dbc['migrateSql']), e, s if s else {'port': ''}, d, '')} > \"{f}\"",
+        c = db.run_shell(f"{config.expand_placeholders(str(dbc['migrateSql']), e, s if s else {'port': ''}, d, '')} > \"{f}\"",
                             config.log_file(e, 'migrations'), config.env_vars(e, {}), 600)
         if not c and osp.exists(f):
             files, via = [f], ['db.migrateSql']
@@ -330,7 +330,7 @@ def get_mig_touched(e, rn, base, head):
             f = osp.join(mig_root(e), f"pending-{rn}-{paths.slug(ms['name'])}.sql")
             os.makedirs(osp.dirname(f), exist_ok=True)
             try:
-                err = invoke_mig_verb(ms['tool'], 'pendingSql', {'e': e, 'set': ms, 'out': f})
+                err = mig_verb(ms['tool'], 'pendingSql', {'e': e, 'set': ms, 'out': f})
             except Exception as ex:
                 err = str(ex)
             if not err and osp.exists(f) and osp.getsize(f):
@@ -354,7 +354,7 @@ def get_mig_touched(e, rn, base, head):
         via = [f'{len(files)} migration file(s)']
     if not files:
         return {'items': [], 'unknown': True, 'via': 'nothing found'}
-    j = db_presets.invoke_db_fb(e, 'touched', ['--files', ','.join(files)])
+    j = db_presets.db_fb(e, 'touched', ['--files', ','.join(files)])
     items = _arr((j or {}).get('items'))
     return {'items': items, 'unknown': not items, 'via': ', '.join(via)}
 
@@ -363,21 +363,21 @@ def reset_edited_checksums(e, env_repos, cur, new_layers):
     """The tool's resetEdited verb: a rebuilt layer edited an applied migration unit -> notes."""
     tool = get_mig_tool(e)
     if test_mig_verb(tool, 'resetEdited'):
-        return _arr(invoke_mig_verb(tool, 'resetEdited', {'e': e, 'envRepos': env_repos, 'cur': cur, 'newLayers': new_layers}))
+        return _arr(mig_verb(tool, 'resetEdited', {'e': e, 'envRepos': env_repos, 'cur': cur, 'newLayers': new_layers}))
     return []
 
 
-def invoke_restore_after(e, mark, migrations=False):
+def restore_after(e, mark, migrations=False):
     """restore.after: derived state outside the DB, after a restore and before a release with migrations (unless onMigrations false) -> lines."""
     out = []
     c = config.get_env_cfg(e)
     if [x for x in _arr((c.get('tenants') or {}).get('links')) if x]:   # a tenant reset since the mark leaves admin rows pointing at no row
         try:
-            out += [str(x) for x in _arr(tenant_models.invoke_tenant_model(e, 'orphans', {'noMark': True}))]
+            out += [str(x) for x in _arr(tenant_models.tenant_model(e, 'orphans', {'noMark': True}))]
         except Exception as ex:
             out.append(f"tenant orphans: FAILED {str(ex).split(chr(10))[0]}")
     for h in [h for h in _arr((c.get('restore') or {}).get('after')) if h and h.get('cmd') and not (migrations and h.get('onMigrations') is False)]:
-        code_ = db.invoke_shell(config.expand_placeholders(str(h['cmd']).replace('{mark}', mark), e, {'port': ''}, kc.conf().workspace, ''),
+        code_ = db.run_shell(config.expand_placeholders(str(h['cmd']).replace('{mark}', mark), e, {'port': ''}, kc.conf().workspace, ''),
                                 config.log_file(e, 'restore'), config.env_vars(e, {}), 1800)
         so = _arr(getattr(db, 'SHELL_OUT', None))
         if code_:
@@ -400,7 +400,7 @@ def save_slices(e, mark, by_repo):
     sf = osp.join(d, 'spec.json')
     with open(sf, 'w', encoding='utf-8') as fh:
         json.dump(spec, fh, indent=2, ensure_ascii=False)
-    j = db_presets.invoke_db_fb(e, 'slice', ['--spec', sf, '--out', d, '--objects', ','.join(schemas)], fail=True)   # + view / routine / trigger / event definitions
+    j = db_presets.db_fb(e, 'slice', ['--spec', sf, '--out', d, '--objects', ','.join(schemas)], fail=True)   # + view / routine / trigger / event definitions
     res['bytes'] = int(j.get('bytes') or 0)
     res['noPk'] = _arr(j.get('noPk'))
 
@@ -492,7 +492,7 @@ def sync_repo(e, r, layers, no_fetch=False, base=None, keep_running=False):
         sd = config.svc_dir(e, s)
         cd = f'cd /d "{sd}"' if os.name == 'nt' else f'cd "{sd}"'
         t0 = time.monotonic()
-        c = db.invoke_shell(f"{cd} && {config.expand_placeholders(str(s['prepare']), e, s, sd, '')}", config.log_file(e, f"{s['name']}-build"),
+        c = db.run_shell(f"{cd} && {config.expand_placeholders(str(s['prepare']), e, s, sd, '')}", config.log_file(e, f"{s['name']}-build"),
                             config.env_vars(e, s), int(float(kitlib.param('localEnv.prepareTimeoutSec') or 0)))
         _param_elapsed('localEnv.prepareTimeoutSec', t0, failed=bool(c))
         if c:
@@ -718,7 +718,7 @@ def expand_artifact(e, s, file, to):
     tmp = osp.join(osp.dirname(to), '_unpack')
     shutil.rmtree(tmp, ignore_errors=True)
     t0 = time.monotonic()
-    c = db.invoke_shell(config.expand_placeholders(str(s['unpack']), e, s, config.svc_dir(e, s), file).replace('{out}', tmp),
+    c = db.run_shell(config.expand_placeholders(str(s['unpack']), e, s, config.svc_dir(e, s), file).replace('{out}', tmp),
                         config.log_file(e, f"{s['name']}-build"), config.env_vars(e, s), int(float(kitlib.param('localEnv.buildTimeoutSec') or 0)))
     _param_elapsed('localEnv.buildTimeoutSec', t0, failed=bool(c))
     if c:
@@ -755,7 +755,7 @@ def start_aot_train(e, s, artifact):
     state.update_state(e, ch)
 
 
-def invoke_aot_train(e, s, artifact):
+def aot_train(e, s, artifact):
     f = aot_file(artifact)
     tmp = f'{f}.tmp'
     try:

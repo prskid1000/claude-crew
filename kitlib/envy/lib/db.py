@@ -2,8 +2,8 @@
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
 $script: values: SHELL_OUT, HOOK_OUT (last shell / hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD, GONE_MARKS, MISCONFIGURED,
-MARK_MAX (computed on first use). Functions whose old-script output a caller captured return it (update_marks, invoke_restore_fallback:
-a string; invoke_seed: its lines): the verb prints them.
+MARK_MAX (computed on first use). Functions whose old-script output a caller captured return it (update_marks, restore_fallback:
+a string; run_seed: its lines): the verb prints them.
 Sections: L26 base · L109 hooks · L230 marks · L489 seed"""
 import copy, datetime, json, os, re, subprocess, time
 import os.path as osp
@@ -107,7 +107,7 @@ def _x(v):
 
 
 # ---- hooks: db query / exec / rollback / applied / tag, smoke checks; db.timeoutSec = seconds for every hook or { <hook>: seconds }
-def invoke_shell(cmd, log, vars_=None, timeout_sec=1800):
+def run_shell(cmd, log, vars_=None, timeout_sec=1800):
     """A shell command, time-bounded (tree killed), output appended to log and kept in SHELL_OUT; -1 = timed out."""
     global SHELL_OUT
     with config.with_env(vars_ or {}):
@@ -150,13 +150,13 @@ def get_hook_cmd(e, name, vars_=None):
     return cmd
 
 
-def invoke_hook(e, name, vars_=None):
+def run_hook(e, name, vars_=None):
     """The env's db.<name> hook (no query hook: the engine's sql verb) -> None = ok, else the error line."""
     global HOOK_OUT
     vars_ = vars_ or {}
     cmd = get_hook_cmd(e, name, vars_)
-    if not cmd and name == 'query' and _has(db_presets, 'invoke_db_query_verb') and callable((db_presets.get_db_engine(e) or {}).get('sql')):
-        return db_presets.invoke_db_query_verb(e, str(vars_.get('sql') or ''))
+    if not cmd and name == 'query' and _has(db_presets, 'db_query_verb') and callable((db_presets.get_db_engine(e) or {}).get('sql')):
+        return db_presets.db_query_verb(e, str(vars_.get('sql') or ''))
     if not cmd:
         return f'no db.{name} hook configured'
     log = config.log_file(e, 'db')
@@ -164,7 +164,7 @@ def invoke_hook(e, name, vars_=None):
     hv = config.env_vars(e, {})
     if 'KIT_DB_URI' in cmd:   # mongosh: db.uri off argv
         hv['KIT_DB_URI'] = str((config.get_env_cfg(e).get('db') or {}).get('uri') or '')
-    code_ = invoke_shell(cmd, log, hv, hook_timeout(e, name))
+    code_ = run_shell(cmd, log, hv, hook_timeout(e, name))
     HOOK_OUT = list(SHELL_OUT)
     config.event(e, f'db-{name}', {'code': code_, 'vars': vars_})
     if code_:
@@ -215,7 +215,7 @@ def test_smoke(e):
                     os.remove(slog)
                 except OSError:
                     pass
-                code_ = invoke_shell(cmd, slog, config.env_vars(e, {}), int(max(5.0, until - time.monotonic())))
+                code_ = run_shell(cmd, slog, config.env_vars(e, {}), int(max(5.0, until - time.monotonic())))
                 final = code_ in MISCONFIGURED
                 why = f"{get_shell_why(code_)} : {' | '.join(_last([x for x in SHELL_OUT if str(x).strip()], 3))}" if code_ else None
             if not why or final or time.monotonic() > until:
@@ -243,7 +243,7 @@ def get_data_scopes(e):
     d = c.get('db') or {}
     s = [str(x) for x in _x(d.get('schemas'))]
     if d.get('schemasQuery'):
-        s += [r[0] for r in db_presets.invoke_db_sql(e, str(d['schemasQuery']))]
+        s += [r[0] for r in db_presets.db_sql(e, str(d['schemasQuery']))]
     if not s and d.get('name'):
         s = [str(d['name'])]
     m = str((c.get('tenants') or {}).get('model') or '').lower()
@@ -357,7 +357,7 @@ def update_marks(e):
     if snap_on(e):
         return db_presets.update_snap_marks(e)
     logs = list(db_presets.get_db_binlogs(e) or [])
-    sec = float(db_presets.invoke_db_sql(e, "SHOW GLOBAL VARIABLES LIKE 'binlog_expire_logs_seconds'")[0][1])
+    sec = float(db_presets.db_sql(e, "SHOW GLOBAL VARIABLES LIKE 'binlog_expire_logs_seconds'")[0][1])
     o = {'gone': []}
 
     def upd(x):
@@ -391,10 +391,10 @@ def _qt(t):
 
 # a restore's DB part (writers stopped): [db.rollback] renames, structure, created tables dropped, objects, row flashback; inexact
 # tables -> RESTORE_FALLBACK (seeded); range recorded undone, its marks dropped (unless no row written); None = ok
-def invoke_restore_db(e, m, schemas, plan, use_tool=False):
+def restore_db(e, m, schemas, plan, use_tool=False):
     global RESTORE_FALLBACK, GONE_MARKS
     if snap_on(e):
-        return db_presets.invoke_snap_restore_db(e, m, schemas)
+        return db_presets.snap_restore_db(e, m, schemas)
     st = state.read_state(e)
     dc = config.get_env_cfg(e).get('db') or {}
     plan = plan or {}
@@ -404,43 +404,43 @@ def invoke_restore_db(e, m, schemas, plan, use_tool=False):
     if not schemas:
         return 'restore has no schemas'
     inl = ', '.join("'" + str(s).replace("'", "''") + "'" for s in schemas)
-    ev = list(db_presets.invoke_db_sql(e, f"SELECT EVENT_SCHEMA, EVENT_NAME FROM information_schema.EVENTS WHERE STATUS = 'ENABLED' AND EVENT_SCHEMA IN ({inl})") or [])
+    ev = list(db_presets.db_sql(e, f"SELECT EVENT_SCHEMA, EVENT_NAME FROM information_schema.EVENTS WHERE STATUS = 'ENABLED' AND EVENT_SCHEMA IN ({inl})") or [])
     try:
         for x in ev:   # no writer while it runs; a failed one: the finally enables them all again
-            db_presets.invoke_db_sql(e, f'ALTER EVENT `{x[0]}`.`{x[1]}` DISABLE')
+            db_presets.db_sql(e, f'ALTER EVENT `{x[0]}`.`{x[1]}` DISABLE')
         if use_tool or str(dc.get('restoreVia') or '') == 'tool-then-kit':
             if not dc.get('rollback'):
                 return 'restoreVia tool-then-kit needs db.rollback'
             if code.test_mig_tool_rollback(e):
-                err = code.invoke_mig_tag_rollback(e, 'rollback', f"release-{m.get('release')}")
+                err = code.mig_tag_rollback(e, 'rollback', f"release-{m.get('release')}")
             else:
-                err = invoke_hook(e, 'rollback', {'mark': m.get('name'), 'release': str(m.get('release')), 'tag': f"release-{m.get('release')}"})
+                err = run_hook(e, 'rollback', {'mark': m.get('name'), 'release': str(m.get('release')), 'tag': f"release-{m.get('release')}"})
             if err:
                 return (f'db.rollback failed part way (the DB is partly rolled back; restore again or seed): {err}' if re.search('; PARTLY: ', str(err), re.I)
                         else f'db.rollback failed, the DB is unchanged by the kit: {err}')
         for r in _x(plan.get('renames')):
             try:
-                db_presets.invoke_db_sql(e, f"RENAME TABLE {_qt(r.get('to'))} TO `{r.get('schema')}`.`{r.get('table')}`")
+                db_presets.db_sql(e, f"RENAME TABLE {_qt(r.get('to'))} TO `{r.get('schema')}`.`{r.get('table')}`")
             except Exception:
                 pass
         for s in _x(plan.get('steps')):
-            j = db_presets.invoke_db_fb(e, 'structure', ['--dir', s.get('dir'), '--tables', ','.join(_x(s.get('tables'))), '--apply']) or {}
+            j = db_presets.db_fb(e, 'structure', ['--dir', s.get('dir'), '--tables', ','.join(_x(s.get('tables'))), '--apply']) or {}
             RESTORE_FALLBACK += _x(j.get('fallback'))
             if j.get('error') or not j.get('verified'):
                 return f"structure back to mark {s.get('mark')} failed: {j['error'] if j.get('error') else 'still differs: ' + ', '.join(_x(j.get('differs')))}"
         # one session, FK checks off: post-mark tables reference each other (mysql 3730)
         drop_list = ', '.join(_qt(d) for d in _x(plan.get('drops')))
         if drop_list:
-            db_presets.invoke_db_sql(e, f'SET FOREIGN_KEY_CHECKS = 0; DROP TABLE IF EXISTS {drop_list}; SET FOREIGN_KEY_CHECKS = 1')
+            db_presets.db_sql(e, f'SET FOREIGN_KEY_CHECKS = 0; DROP TABLE IF EXISTS {drop_list}; SET FOREIGN_KEY_CHECKS = 1')
         for k in _x(plan.get('objectDrops')):
             t, n = (str(k).split(':', 1) + [''])[:2]
-            db_presets.invoke_db_sql(e, f'DROP {t} IF EXISTS {_qt(n)}')
+            db_presets.db_sql(e, f'DROP {t} IF EXISTS {_qt(n)}')
         for o in _x(plan.get('objects')):
-            db_presets.invoke_db_fb(e, 'objects', ['--dir', o.get('dir'), '--names', ','.join(_x(o.get('names'))), '--apply'], True)
+            db_presets.db_fb(e, 'objects', ['--dir', o.get('dir'), '--names', ','.join(_x(o.get('names'))), '--apply'], True)
         ex = [f.get('table') for f in RESTORE_FALLBACK]
         pre_fb = db_presets.get_db_pos(e)
         try:
-            fb = db_presets.invoke_db_flashback(e, m.get('pos'), plan.get('to'), schemas, _x(st.get('undone')), ex, True) or {}
+            fb = db_presets.run_db_flashback(e, m.get('pos'), plan.get('to'), schemas, _x(st.get('undone')), ex, True) or {}
         except Exception as x:
             no_rows = db_presets.get_db_pos(e) == pre_fb
             return f'row flashback failed: {_first_line(x)}'
@@ -453,7 +453,7 @@ def invoke_restore_db(e, m, schemas, plan, use_tool=False):
     finally:
         for x in ev:
             try:
-                db_presets.invoke_db_sql(e, f'ALTER EVENT `{x[0]}`.`{x[1]}` ENABLE')
+                db_presets.db_sql(e, f'ALTER EVENT `{x[0]}`.`{x[1]}` ENABLE')
             except Exception:
                 pass
         end = db_presets.get_db_pos(e)
@@ -470,7 +470,7 @@ def invoke_restore_db(e, m, schemas, plan, use_tool=False):
     return None
 
 
-def invoke_restore_fallback(e):
+def restore_fallback(e):
     """The tables a restore could not bring back exactly: the seed items that name them, else the whole seed -> a note (None: none)."""
     global SEED_BAD
     t = list(dict.fromkeys(f.get('table') for f in RESTORE_FALLBACK))
@@ -478,7 +478,7 @@ def invoke_restore_fallback(e):
         return None
     SEED_BAD = False
     try:
-        out = list(invoke_seed(e, tables=t))
+        out = list(run_seed(e, tables=t))
     except Exception as ex:
         out = [f'seed failed: {_first_line(ex)}']
         SEED_BAD = True
@@ -499,11 +499,11 @@ def test_seed_item(e, it):
     log = config.log_file(e, 'seed')
     ck = it.get('check') or {}
     if ck.get('cmd'):
-        code_ = invoke_shell(config.expand_placeholders(str(ck['cmd']), e, _NONE, _ws(), ''), log, config.env_vars(e, {}), 120)
+        code_ = run_shell(config.expand_placeholders(str(ck['cmd']), e, _NONE, _ws(), ''), log, config.env_vars(e, {}), 120)
         return {'state': {0: 'ok', 1: 'missing'}.get(code_, 'error'), 'got': f'exit {code_}'}
     if not ck.get('sql'):
         return {'state': 'error', 'got': 'no check'}
-    err = invoke_hook(e, 'query', {'sql': str(ck['sql'])})
+    err = run_hook(e, 'query', {'sql': str(ck['sql'])})
     if err:
         return {'state': 'error', 'got': err}
     v = str(next((x for x in HOOK_OUT if str(x).strip()), '')).strip()
@@ -538,7 +538,7 @@ def get_missing_routines(e):
     """The tool's missingRoutines verb: routines a scope's applied migrations made that it lacks -> [{schema; names; files}]."""
     tool = code.get_mig_tool(e)
     if code.test_mig_verb(tool, 'missingRoutines'):
-        return code.invoke_mig_verb(tool, 'missingRoutines', {'e': e})
+        return code.mig_verb(tool, 'missingRoutines', {'e': e})
     return None
 
 
@@ -546,11 +546,11 @@ def reset_missing_routines(e, s):
     """rerunRoutines: a scope's missing routines made pending -> notes."""
     tool = code.get_mig_tool(e)
     if code.test_mig_verb(tool, 'rerunRoutines'):
-        return code.invoke_mig_verb(tool, 'rerunRoutines', {'e': e, 'schema': s})
+        return code.mig_verb(tool, 'rerunRoutines', {'e': e, 'schema': s})
     return None
 
 
-def invoke_seed(e, check=False, tables=None):
+def run_seed(e, check=False, tables=None):
     """Seed check / create -> its output lines. tables (a restore's fallback): the items naming one (schema.table or table) + their needs."""
     global SEED_BAD
     f = seed_file(e)
@@ -573,7 +573,7 @@ def invoke_seed(e, check=False, tables=None):
         why = get_seed_skip_why(it, r) if not check and r['state'] != 'ok' else None
         cr = it.get('create') or {}
         if not check and r['state'] in ('missing', 'drift') and not why:
-            code_ = invoke_shell(config.expand_placeholders(str(cr.get('cmd')), e, _NONE, _ws(), ''), config.log_file(e, 'seed'), config.env_vars(e, {}), 600)
+            code_ = run_shell(config.expand_placeholders(str(cr.get('cmd')), e, _NONE, _ws(), ''), config.log_file(e, 'seed'), config.env_vars(e, {}), 600)
             if code_:
                 r = {'state': 'error', 'got': f"create {get_shell_why(code_)}: {' | '.join(_last(SHELL_OUT, 2))}"}
             else:

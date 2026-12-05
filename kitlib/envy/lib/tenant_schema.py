@@ -1,5 +1,5 @@
 """envy schema tenant model (lib/tenant_schema.py L5-167 tenants, L169-350 tenant import): one schema per tenant + a registry
-(mysql / mariadb). Line producers (invoke_tenant_drop, clear_tenant_orphans, invoke_tenant_import) are generators: their lines come out
+(mysql / mariadb). Line producers (tenant_drop, clear_tenant_orphans, tenant_import) are generators: their lines come out
 one by one like a former-shell pipeline, and a raise after them keeps the lines already given.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L18 small helpers · L84 tenants · L398 tenant import"""
@@ -62,7 +62,7 @@ def _count(rows):
 
 
 def _sql(e, q, sec=None):
-    return list(db_presets.invoke_db_sql(e, q) if sec is None else db_presets.invoke_db_sql(e, q, sec))
+    return list(db_presets.db_sql(e, q) if sec is None else db_presets.db_sql(e, q, sec))
 
 
 def _q(v):
@@ -288,7 +288,7 @@ def _delete_sql(adm, dels):
                      + ['COMMIT', 'SET FOREIGN_KEY_CHECKS = 1'])
 
 
-def invoke_tenant_drop(e, names, dry_run=False):
+def tenant_drop(e, names, dry_run=False):
     """Invoke-TenantDrop (a generator of lines): refused for a kept tenant or while any lease, hold or train is on; per tenant one
     transaction (children first, foreign key checks off inside it), the schema after it commits; then a recount, smoke checks and
     tenants.verify ({tenant}) of the kept tenants."""
@@ -350,7 +350,7 @@ def invoke_tenant_drop(e, names, dry_run=False):
         raise RuntimeError(f'[{e}] tenant drop: smoke check failed after it: {sf}')
     okv, bad = [], []
     for k in [r['name'] for r in lst if t.get('verify') and r.get('keep') and r.get('registry')]:
-        rc = db.invoke_shell(config.expand_placeholders(str(t['verify']), e, _no_port(), kc.conf().workspace, '').replace('{tenant}', k),
+        rc = db.run_shell(config.expand_placeholders(str(t['verify']), e, _no_port(), kc.conf().workspace, '').replace('{tenant}', k),
                              config.log_file(e, 'tenant'), config.env_vars(e, {}), 120)
         if rc:
             bad.append(f'{k} ({db.get_shell_why(rc)}: {_shell_tail(1)})')
@@ -463,7 +463,7 @@ def get_import_source(e, frm):
     return c
 
 
-def invoke_src_sql(c, e, sql):
+def src_sql(c, e, sql):
     """Invoke-SrcSql: read-only statements on the source -> rows (the end marker as in Invoke-DbSql)."""
     stdin = sql.rstrip().rstrip(';') + ";\nSELECT '__kit_rows_end__';\n"   # stdin: no command-line cap
     with config.with_env({'MYSQL_PWD': c['password']}):
@@ -565,7 +565,7 @@ def _write_text(f, text):
         fh.write(text)
 
 
-def invoke_tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=False):
+def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=False):
     """Invoke-TenantImport (a generator of lines): refused for a production or writable source, a taken name, a missing template, a
     schema over maxMB, or while any lease, hold or train is on; dry_run: the checks and the plan, no data read; a failed load or
     registration drops the new schema again."""
@@ -600,13 +600,13 @@ def invoke_tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, ref
             raise RuntimeError(f'[{e}] tenant import refused: the env is in use ({_busy_why(st)}): run it with no lease, hold or train')
     if not dry_run:
         busy()
-    ro = invoke_src_sql(c, e, 'SELECT @@read_only')[0][0]
+    ro = src_sql(c, e, 'SELECT @@read_only')[0][0]
     rro = c['cfg'].get('requireReadOnly')
     if not (rro is False or _ieq(rro, 'false')) and str(ro) != '1':
         raise RuntimeError(f"[{e}] tenant import refused: source '{frm}' is writable (@@read_only = {ro}): import only from a read-only replica (requireReadOnly: false for a scratch copy)")
-    sz = list(invoke_src_sql(c, e, "SELECT COUNT(*), ROUND(IFNULL(SUM(DATA_LENGTH + INDEX_LENGTH), 0) / 1048576, 1), SUM(TABLE_TYPE = 'BASE TABLE') "
+    sz = list(src_sql(c, e, "SELECT COUNT(*), ROUND(IFNULL(SUM(DATA_LENGTH + INDEX_LENGTH), 0) / 1048576, 1), SUM(TABLE_TYPE = 'BASE TABLE') "
                                    f'FROM information_schema.TABLES WHERE TABLE_SCHEMA = {_q(tenant)}')[0])
-    cs = invoke_src_sql(c, e, f'SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = {_q(tenant)}')
+    cs = src_sql(c, e, f'SELECT DEFAULT_CHARACTER_SET_NAME, DEFAULT_COLLATION_NAME FROM information_schema.SCHEMATA WHERE SCHEMA_NAME = {_q(tenant)}')
     if not cs or not int(sz[0]):
         raise RuntimeError(f"[{e}] tenant import: no schema {tenant} with tables on source '{frm}'")
     mx = float(c['cfg']['maxMB']) if c['cfg'].get('maxMB') else 500   # TODO-PARAM (fixed default)
@@ -615,7 +615,7 @@ def invoke_tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, ref
     idc, nmc = t['idColumns'], t['nameColumns']
     set_ = {}
     src_adm = str(c['cfg']['adminSchema']) if c['cfg'].get('adminSchema') else adm
-    sid = [r[0] for r in invoke_src_sql(c, e, f"SELECT {_id(key)} FROM {_id(src_adm)}.{_id(t['table'])} WHERE {_id(nm)} = {_q(tenant)}")]
+    sid = [r[0] for r in src_sql(c, e, f"SELECT {_id(key)} FROM {_id(src_adm)}.{_id(t['table'])} WHERE {_id(nm)} = {_q(tenant)}")]
     for pn, v in (ic.get('set') or {}).items():   # {tenant} = the new name; {source:<table>.<column>} = that value of the tenant's source registry rows
         m = re.match(r'^\{source:(\w+)\.(\w+)\}$', v, re.I) if isinstance(v, str) else None
         if m:
@@ -623,9 +623,9 @@ def invoke_tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, ref
             if _ieq(tb, t['table']):
                 w = f'{_id(nm)} = {_q(tenant)}'
             else:
-                sc = [r[0] for r in invoke_src_sql(c, e, f'SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = {_q(src_adm)} AND TABLE_NAME = {_q(tb)}')]
+                sc = [r[0] for r in src_sql(c, e, f'SELECT COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = {_q(src_adm)} AND TABLE_NAME = {_q(tb)}')]
                 w = ' OR '.join(x for x in [sql_in(x, sid) for x in sc if _ci_in(x, idc)] + [sql_in(x, [tenant]) for x in sc if _ci_in(x, nmc)] if x != '1 = 0')
-            got = invoke_src_sql(c, e, f'SELECT {_id(col)} FROM {_id(src_adm)}.{_id(tb)} WHERE {w} ORDER BY 1 DESC LIMIT 1') if w else []
+            got = src_sql(c, e, f'SELECT {_id(col)} FROM {_id(src_adm)}.{_id(tb)} WHERE {w} ORDER BY 1 DESC LIMIT 1') if w else []
             if not got:
                 raise RuntimeError(f"[{e}] tenants.import.set {pn}: no {src_adm}.{tb} row of {tenant} on '{frm}'")
             v = None if _ieq(got[0][0], 'NULL') else got[0][0]
@@ -720,7 +720,7 @@ def invoke_tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, ref
             _write_text(f'{f}.meta.json', kitlib.compress({'tables': have}))
             want = have
         if reg_cmd:
-            rc = db.invoke_shell(reg_cmd, config.log_file(e, 'tenant'), config.env_vars(e, {}), 600)   # TODO-PARAM (fixed default)
+            rc = db.run_shell(reg_cmd, config.log_file(e, 'tenant'), config.env_vars(e, {}), 600)   # TODO-PARAM (fixed default)
             if rc:
                 raise RuntimeError(f'tenants.import.register failed ({db.get_shell_why(rc)}): {_shell_tail(2)}')
         else:
@@ -760,7 +760,7 @@ def invoke_tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, ref
             yield f'[{e}] {n}'
     except Exception as ex:
         yield f'[{e}] missing routines of {as_} not checked: {_first_line(ex)} (seed -Check lists them)'
-    for n in _list(code.invoke_restore_after(e, f'tenant-import-{as_}', migrations=True)):   # e.g. a migration skip marker the template's rows carried
+    for n in _list(code.restore_after(e, f'tenant-import-{as_}', migrations=True)):   # e.g. a migration skip marker the template's rows carried
         yield f'[{e}] {n}'
     if db_presets.test_cascade_guard(e):
         try:

@@ -116,7 +116,7 @@ def schemas(e):
     ins = ', '.join("'" + s.replace("'", "''") + "'" for s in db.env_schemas(e))
     if not ins:
         return []
-    return [r[0] for r in dp.invoke_db_sql(e, f"SELECT TABLE_SCHEMA FROM information_schema.TABLES WHERE LOWER(TABLE_NAME) = 'databasechangelog' AND TABLE_SCHEMA IN ({ins}) ORDER BY 1") or []]
+    return [r[0] for r in dp.db_sql(e, f"SELECT TABLE_SCHEMA FROM information_schema.TABLES WHERE LOWER(TABLE_NAME) = 'databasechangelog' AND TABLE_SCHEMA IN ({ins}) ORDER BY 1") or []]
 
 
 def env_liquibase(e, s, scs, verb, out=''):
@@ -134,7 +134,7 @@ def env_liquibase(e, s, scs, verb, out=''):
         log = config.log_file(e, 'db')
         with open(log, 'a', encoding='utf-8') as f:
             f.write(f"== {config.now()} liquibase {verb} ({sc}, set {s.get('name')})\n")
-        code_ = db.invoke_shell(cmd + (f' > "{out}"' if out else ''), log, v, 1800)
+        code_ = db.run_shell(cmd + (f' > "{out}"' if out else ''), log, v, 1800)
         if code_:
             part = f"; PARTLY: already done on {', '.join(done)}" if done else ''
             return f"liquibase {verb} on {sc} failed ({db.get_shell_why(code_)}): {' | '.join(db.SHELL_OUT[-3:])}{part}"
@@ -207,7 +207,7 @@ def reset_edited(e, env_repos, cur, new_layers):
                 for sc in scs or schemas(e):
                     try:
                         for c in ids:
-                            dp.invoke_db_sql(e, f"UPDATE {eng.sql_id(sc)}.DATABASECHANGELOG SET MD5SUM = NULL WHERE ID = {eng.sql_q(c['id'])} AND AUTHOR = {eng.sql_q(c['author'])} "
+                            dp.db_sql(e, f"UPDATE {eng.sql_id(sc)}.DATABASECHANGELOG SET MD5SUM = NULL WHERE ID = {eng.sql_q(c['id'])} AND AUTHOR = {eng.sql_q(c['author'])} "
                                                 f"AND (FILENAME = {eng.sql_q(leaf)} OR FILENAME LIKE {eng.sql_q(like)})")
                     except Exception as x:
                         bad.append(f"{sc} ({str(x).splitlines()[0] if str(x) else ''})")
@@ -314,7 +314,7 @@ def missing_routines(e, schema=''):
             return made[hit[0]] if len(hit) == 1 else None
         for s in [x for x in ms.get('schemas') or [] if not schema or x == schema]:
             want, frm = {}, {}
-            for r in dp.invoke_db_sql(e, f"SELECT FILENAME, MAX(ORDEREXECUTED) o FROM `{s}`.DATABASECHANGELOG WHERE EXECTYPE IN ('EXECUTED', 'RERAN') GROUP BY FILENAME ORDER BY o") or []:
+            for r in dp.db_sql(e, f"SELECT FILENAME, MAX(ORDEREXECUTED) o FROM `{s}`.DATABASECHANGELOG WHERE EXECTYPE IN ('EXECUTED', 'RERAN') GROUP BY FILENAME ORDER BY o") or []:
                 m = find(str(r[0]))
                 if not m:
                     continue
@@ -322,7 +322,7 @@ def missing_routines(e, schema=''):
                     want[n], frm[n] = str(r[0]), m['by'].get(n)
                 for n in m['drop']:
                     want.pop(n, None)
-            have = {str(r[0]) for r in dp.invoke_db_sql(e, "SELECT LOWER(ROUTINE_NAME) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = '" + s.replace("'", "''") + "'") or []}
+            have = {str(r[0]) for r in dp.db_sql(e, "SELECT LOWER(ROUTINE_NAME) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = '" + s.replace("'", "''") + "'") or []}
             gone = [n for n in want if n not in have]
             css, keep = {}, {}   # a changeSet re-runs whole: only one holding nothing but routine DDL, each routine it creates missing or dropped first
             for n in gone:
@@ -352,7 +352,7 @@ def rerun_routines(e, schema=''):
         w = [f"(FILENAME = {eng.sql_q(c['file'])} AND AUTHOR = {eng.sql_q(c['author'])} AND ID = {eng.sql_q(c['id'])})" for c in g['changeSets']]
         if not w:
             continue
-        dp.invoke_db_sql(e, f"DELETE FROM {eng.sql_id(g['schema'])}.DATABASECHANGELOG WHERE {' OR '.join(w)}")
+        dp.db_sql(e, f"DELETE FROM {eng.sql_id(g['schema'])}.DATABASECHANGELOG WHERE {' OR '.join(w)}")
         notes.append(f"routines {', '.join(n for n in g['names'] if n not in g['kept'])} missing in {g['schema']}: {len(w)} changeSet row(s) deleted from DATABASECHANGELOG; "
                      'the next migration run creates them')
     return notes
@@ -375,7 +375,7 @@ def unmerged(e):
                     r'''(?m)^\s*-?\s*changeSet:\s*\r?\n\s*id:\s*["']?(?P<id>[^"'\r\n]+?)["']?\s*\r?\n\s*author:\s*["']?(?P<au>[^"'\r\n]+?)["']?\s*$''', t)]
                 have |= {f'{k}@{n}'.lower() for k in keys for n in names}
         for s in [x for x in ms.get('schemas') or [] if x] or schemas(e):   # a set naming no scope: every scope with a history table
-            miss = [f"{r[0]}:{r[1]}@{file_key(str(r[2])).split('/')[-1]}" for r in dp.invoke_db_sql(e, f'SELECT AUTHOR, ID, FILENAME FROM {eng.sql_id(s)}.DATABASECHANGELOG') or []]
+            miss = [f"{r[0]}:{r[1]}@{file_key(str(r[2])).split('/')[-1]}" for r in dp.db_sql(e, f'SELECT AUTHOR, ID, FILENAME FROM {eng.sql_id(s)}.DATABASECHANGELOG') or []]
             miss = [x for x in miss if x.lower() not in have]
             if miss:
                 out.append({'schema': s, 'set': str(ms.get('name') or ''), 'count': len(miss), 'sample': miss[:3]})
