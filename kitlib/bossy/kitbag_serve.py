@@ -166,7 +166,7 @@ def _age_s(stamp, now):
 
 
 _SWEEP_SEEN = {'key': None, 'at': None, 'os': None, 'next': None}
-SECTIONS = ('head', 'flags', 'runs', 'machine', 'trends', 'tuning')   # lib/dash_live.py Write-KitDashFiles' files
+SECTIONS = ('head', 'flags', 'runs', 'machine', 'trends')   # lib/dash_live.py Write-KitDashFiles' files
 _COLL = {'viewer': 0.0, 'full': 0.0, 'runs': 0.0, 'checked': {}, 'last': ''}
 _GATHER = threading.Lock()   # one gather at a time (single-flight)
 

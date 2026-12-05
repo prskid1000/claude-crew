@@ -1,0 +1,42 @@
+"""Agent performance rollups (bossy/lib/outcomes.py perf_value / perf_rollup / perf_samples) and the stats cutoff that left the
+Trends KPIs at n 0 (a naive supervise_stats cutoff vs aware rows).
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area outcomes-agent-perf. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import datetime
+
+from bossy.lib import outcomes
+
+D = datetime.date(2026, 12, 5)
+
+
+def test_perf_value_rollups():
+    assert outcomes.perf_value('pct', [True, False, True, True]) == 75
+    assert outcomes.perf_value('median', [3, 1, 2, 4]) == outcomes._lower_median([1.0, 2.0, 3.0, 4.0])
+    assert outcomes.perf_value('mean', [10, 20]) == 15.0
+    assert outcomes.perf_value('ratio', [(3, 2), (1, 2)]) == 1.0
+    assert outcomes.perf_value('count', [1, 1, 1], 3) == 1.0
+    assert outcomes.perf_value('pct', []) is None and outcomes.perf_value('ratio', [(1, 0)]) is None
+
+
+def test_perf_rollup_cells_and_arrow():
+    sm = {('devy', 'first'): [(D, True), (D, False), (D - datetime.timedelta(days=8), False)]}
+    r = outcomes.perf_rollup(sm, D)[('devy', 'first')]
+    assert len(r['cells']) == 14 and r['cells'][-1] == {'day': '2026-12-05', 'v': 50, 'n': 2}
+    assert r['cells'][0]['v'] is None and r['now'] == 50 and r['prev'] == 0 and r['arrow'] == 'up'
+    assert outcomes.perf_rollup({('devy', 'first'): [(D, True)]}, D)[('devy', 'first')]['arrow'] == ''
+
+
+def test_perf_samples_roles_and_owner_corrections():
+    at = '2026-12-05T06:00:00Z'
+    tasks = [{'at': at, 'qa': True, 'firstPass': True, 'back': False, 'rounds': 2, 'done': True, 'spend': 900, 'hStart': 5.0},
+             {'at': '2026-10-01T06:00:00Z', 'qa': True, 'firstPass': False, 'back': True, 'rounds': 1}]
+    sig = [{'at': at, 'skill': 'kitty', 'kind': 'rule-violation', 'text': 'owner 2026-12-05: never X'},
+           {'at': at, 'skill': 'kitty', 'kind': 'friction', 'text': 'owner said'}]
+    sm = outcomes.perf_samples(tasks, sig, D)
+    assert sm[('devy', 'first')] == sm[('all agents', 'first')] == [(D, True)]
+    assert sm[('devy', 'cost')] == [(D, 900)] and sm[('kitty', 'owner')] == [(D, 1)]
+
+
+def test_naive_stats_cutoff_is_aware():
+    assert outcomes._aware(datetime.datetime.min) is None and outcomes._aware(None) is None
+    v = outcomes._aware(datetime.datetime(2026, 11, 26, 11, 1))
+    assert v.tzinfo is not None and v > outcomes.MIN
