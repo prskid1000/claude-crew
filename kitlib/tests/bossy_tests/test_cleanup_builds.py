@@ -14,3 +14,13 @@ def test_live_names_come_from_checkout_folders(tmp_path):
 def test_orphan_needs_no_checkout_and_idle():
     idle = {'live-idle': True, 'gone-idle': True, 'gone-fresh': False}
     assert cleanup.orphan_builds(list(idle), {'live-idle'}, idle.get) == ['gone-idle']
+
+
+def test_gone_removes_read_only_files(tmp_path):
+    f = tmp_path / 'b' / 'obj'
+    f.parent.mkdir()
+    f.write_text('x')
+    f.chmod(0o444)
+    ctx = cleanup._ctx(False)
+    ctx.gone(str(f.parent), 'test')
+    assert not f.parent.exists() and ctx.freed == 1
