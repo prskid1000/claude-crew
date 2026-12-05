@@ -2,7 +2,7 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L15 git · L29 slots · L81 worktrees · L124 lanes · L442 names · L645 helpers · L717 branches · L1108 sweep ·
-  L1141 pool · L1273 lease · L1597 release · L1722 sync · L1963 pool verb · L2079 sweep verb · L2304 progress
+  L1141 pool · L1273 lease · L1603 release · L1728 sync · L1969 pool verb · L2085 sweep verb · L2310 progress
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
@@ -1271,6 +1271,12 @@ def slot_board_holder(l):
 
 
 # ---- lease: wt lease (o = Invoke-Wt's parameters)
+def new_branch_clash(repo, branch):
+    """ref_name_clash against the local branches and what origin has now (a stale origin/<x> ref is not trusted)."""
+    names = _lines(_git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads').out) + [x.split('\t')[-1] for x in _lines(_git(repo, 'ls-remote', '--heads', 'origin').out)]
+    return ref_name_clash(branch, names)
+
+
 def ref_name_clash(branch, refnames):
     """A new branch name that is a parent or a child path of an existing branch (`fix` vs `fix/x`) -> that branch, else ''."""
     have = {re.sub(r'^refs/(?:heads|remotes/origin)/', '', r) for r in refnames}
@@ -1382,7 +1388,7 @@ def wt_lease(o):
     remote_branch = _git(repo, 'ls-remote', '--heads', 'origin', f'refs/heads/{o.branch}').out.strip()
     local_branch = _git(repo, 'show-ref', '--verify', '--quiet', f'refs/heads/{o.branch}').code == 0
     if not local_branch and not remote_branch:   # a new branch: its name must not clash with a ref path, then wt new's prior-work gate
-        clash = ref_name_clash(o.branch, _lines(_git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes/origin').out))
+        clash = new_branch_clash(repo, o.branch)
         if clash:
             raise WtError(f"wt lease: branch '{o.branch}' clashes with the existing branch '{clash}' (git cannot hold both: a branch name is a path): pass the full branch name (-Branch <kind>/<task>-<slug>) or -Task")
         try:

@@ -17,7 +17,7 @@ export const meta = {
  mandate: ['<the owner words, verbatim>'],  // as for every workflow (bossy step 3): the judge reads it as WHY
  model: '<model>',  // every step on it (a live models.override: supervise names it); default haiku / sonnet
 } */
-const A = args || {}
+const A = (typeof args === 'string' ? JSON.parse(args) : args) || {}
 const badArgs = Object.keys(A).filter((k) => !['applyScripts', 'kitDir', 'runtimeDir', 'mandate', 'model'].includes(k))   // refused, never dropped
 if (badArgs.length) throw new Error(`tidy.js args refused: unknown ${badArgs.join(', ')}`)
 const C = (A.kitDir || '.claude').replace(/[\\/]+$/, '')
