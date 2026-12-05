@@ -5,7 +5,7 @@
 Inputs: supervise.osTimer (unset: health offers it · true: health keeps it installed · false: off · or a scheduler name).
 Outputs: <state>/programs/os-timer.json (installed adapter name minutes at lastTick result); one OS task per kit folder.
 Exit codes: 0 ok · 1 install / uninstall / tick failed, status missing or stale · 2 usage.
-Sections: L17 adapters · L132 state · L218 verb"""
+Sections: L17 adapters · L134 state · L220 verb"""
 import contextlib, datetime, hashlib, os, os.path as osp, re, sys, time
 from typing import Literal
 from xml.sax.saxutils import escape
@@ -109,7 +109,9 @@ def _ld_status(a):
         return {'installed': False, 'state': 'plist not loaded' if osp.exists(p) else 'no plist'}
     txt = jsonio.read_text(p) or ''
     m = re.search(r'<key>StartInterval</key><integer>(\d+)</integer>', txt)
-    return {'installed': True, 'state': 'Ready', 'every': int(int(m.group(1)) / 60) if m else None, 'command': txt}
+    args = re.search(r'<key>ProgramArguments</key>\s*<array>(.*?)</array>', txt, re.S)
+    cmd = ' '.join(re.findall(r'<string>(.*?)</string>', args.group(1))) if args else ''
+    return {'installed': True, 'state': 'Ready', 'every': int(int(m.group(1)) / 60) if m else None, 'command': cmd}
 
 
 def _none(a, verb):
@@ -265,8 +267,9 @@ def os_beat_health():
         st = {}
     if st.get('installed') is False:
         return f'OS heartbeat was missing: {set_beat(True, m)}'
-    if st.get('installed') and stale_script(st.get('command'), beat_args(m)['script']) and not _is_worktree():   # tick.py moved
-        return f"OS heartbeat ran a moved tick.py ({st.get('command')}): re-registered: {set_beat(True, m)}"
+    a = beat_args(m)
+    if st.get('installed') and (stale_script(st.get('command'), a['script']) or stale_script(st.get('command'), a['exe'])) and not _is_worktree():   # tick.py or python moved
+        return f"OS heartbeat ran a moved tick.py or python ({st.get('command')}): re-registered: {set_beat(True, m)}"
     fmt = (lambda t: t.astimezone().strftime('%m-%d %H:%M') if t else '')
     when = fmt(last) if s.get('lastTick') else f'never (installed {fmt(last)})'
     return f"OS heartbeat stale: last tick {when}{' (' + str(s['result']) + ')' if s.get('result') else ''}, task {st.get('state')}: python -X utf8 '{orch}' heartbeat status"
