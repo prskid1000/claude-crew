@@ -1,7 +1,7 @@
 """track: task <-> MRs; promoted once all merge (bossy.py track section + lib/track.py).
 Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] [-Area] | run [-Detail] | show|status [-Task] | ignore -Mrs -Reason
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
-  Library: invoke_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
+  Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
 Sections: L15 helpers · L55 refs · L111 track · L899 rebuild · L945 verb"""
 import contextlib, datetime, io, os, re
@@ -115,7 +115,7 @@ _FLAGS = {'since': '', 'reason': '', 'from': '', 'to': '', 'item': [], 'rebuild'
           'apply': False, 'area': ''}
 
 
-def invoke_track(action='show', **kw):
+def run_track(action='show', **kw):
     """Invoke-Track: flags by any case (on_merged = OnMerged = onMerged); bound = the flags given (PSBoundParameters)."""
     f = dict(_FLAGS)
     bound = {}
@@ -470,7 +470,7 @@ class _Track:
                  + f" -> on all merged: {' -> '.join(s.get('onMerged') or [])}" + (f" (promotion HELD: {s['holdPromotion']})" if s.get('holdPromotion') else '')
                  + (' (no MR found yet: every run looks again)' if f['discover'] and not s.get('mrs') else ''))
         if s.get('mrs') and all(self.mr_state(r) == 'merged' for r in s['mrs']):
-            self.out.extend(invoke_track('run', task=task, detail=f['detail'], quiet=f['quiet']))
+            self.out.extend(run_track('run', task=task, detail=f['detail'], quiet=f['quiet']))
         if refs:
             with contextlib.suppress(NotImplementedError):
                 self.say(*_lines(util.need('bossy.lib.outcomes:add_area_subtask_track')(task, f['area'], refs, b)))
@@ -543,7 +543,7 @@ class _Track:
         self.say(f'routed {frm} -> {kind} {to}' + (f" (checks {', '.join(rt['items'])})" if rt['items'] else '')
                  + f": its new MRs join {frm}; all merged -> {frm} {' -> '.join(o.get('onMerged') or [])}"
                  + (f" (already merged there, not counted: {', '.join(rt['base'])})" if rt['base'] else ''))
-        self.out.extend(invoke_track('run', task=frm, detail=True, quiet=f['quiet']))
+        self.out.extend(run_track('run', task=frm, detail=True, quiet=f['quiet']))
 
     def do_run(self):
         f, quiet = self.f, self.f['quiet']
@@ -954,5 +954,5 @@ def track(action: Literal['add', 'run', 'show', 'status', 'rebuild', 'ignore', '
         kw['on_merged'] = on_merged
     if hold_promotion is not None:
         kw['hold_promotion'] = hold_promotion
-    util.emit(invoke_track(action, **kw))
+    util.emit(run_track(action, **kw))
     return 0

@@ -39,7 +39,7 @@ def ps_str(v):
 _ISO = re.compile(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:\d\d)?$')
 
 
-def ps_dt(v):
+def fmt_dt(v):
     """[datetime] of a value ConvertFrom-Json parsed: 'Z' stays UTC (shown as UTC), an offset becomes naive local time."""
     if isinstance(v, datetime.datetime):
         return v
@@ -80,7 +80,7 @@ def json_date(s):
     m = _ISO.match(s)
     if not m:
         return s
-    t = ps_dt(s)
+    t = fmt_dt(s)
     fr = (t.strftime('%f') + '0').rstrip('0')
     body = t.strftime('%Y-%m-%dT%H:%M:%S') + ('.' + fr if fr else '')
     if m.group(3) == 'Z':
@@ -91,7 +91,7 @@ def json_date(s):
     return body
 
 
-def ps_json(v, compress=False, lvl=0):
+def json_text(v, compress=False, lvl=0):
     """ConvertTo-Json (the legacy Newtonsoft layout: 2-space indent, '"k": v', [] and {} empty, doubles with .0)."""
     if v is None:
         return 'null'
@@ -110,9 +110,9 @@ def ps_json(v, compress=False, lvl=0):
     if isinstance(v, dict):
         if not v:
             return '{}'
-        return '{' + nl + (',' + nl).join(f'{pad}{json_str(str(k))}{sep}{ps_json(x, compress, lvl + 1)}' for k, x in v.items()) + nl + end + '}'
+        return '{' + nl + (',' + nl).join(f'{pad}{json_str(str(k))}{sep}{json_text(x, compress, lvl + 1)}' for k, x in v.items()) + nl + end + '}'
     if isinstance(v, (list, tuple, set)):
         if not v:
             return '[]'
-        return '[' + nl + (',' + nl).join(pad + ps_json(x, compress, lvl + 1) for x in v) + nl + end + ']'
+        return '[' + nl + (',' + nl).join(pad + json_text(x, compress, lvl + 1) for x in v) + nl + end + ']'
     return json_str(str(v))

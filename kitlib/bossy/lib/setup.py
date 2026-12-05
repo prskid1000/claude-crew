@@ -153,7 +153,7 @@ def _origin_protection():
     return list(set_origin_protection() or [])
 
 
-def invoke_setup(exclude=False, quiet=False, write_local=False, allow=False, browser_policy=False, undo=False, clean=False):
+def run_setup(exclude=False, quiet=False, write_local=False, allow=False, browser_policy=False, undo=False, clean=False):
     """Invoke-Setup: prints its lines (none with -Quiet), exit 0."""
     from bossy.lib import hooks
     kit = config.conf().kit

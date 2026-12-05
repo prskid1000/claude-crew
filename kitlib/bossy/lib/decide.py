@@ -390,7 +390,7 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
     if action == 'answer':
         return _answer(d, a, crew)
     if action == 'rules':
-        rc = util.need(f'{OUT}:invoke_standing_rules')(propose=propose, approve=approve, revoke=revoke, by=by, json_=json_, rule=rule, pick=pick_rx, text=text)
+        rc = util.need(f'{OUT}:standing_rules')(propose=propose, approve=approve, revoke=revoke, by=by, json_=json_, rule=rule, pick=pick_rx, text=text)
         return rc if isinstance(rc, int) else util.emit(rc)   # it prints its lines and returns the exit code
     if action == 'publish':
         pt = util.norm_task(task)

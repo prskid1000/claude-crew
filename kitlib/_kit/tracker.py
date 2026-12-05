@@ -732,7 +732,7 @@ def _cid(r):
     return r.get('id') if isinstance(r, dict) else None
 
 
-def set_kit_comment(task_id, kind, text, heading='', match=None):
+def set_comment(task_id, kind, text, heading='', match=None):
     """Set-TrackerKitComment: ONE kit comment per kind: edit it, else post + delete the old, else post; heading: by heading."""
     from .os_ import temp_dir
     from .paths import task_file

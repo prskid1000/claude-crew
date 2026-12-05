@@ -948,8 +948,8 @@ def setup(*rest, check=False, layer='', quick=False, json_=False, size=False, ap
         return setup_size(apply, preset, machine, json_)
     if rest:
         raise ValueError(f"setup: unknown argument(s) {' '.join(map(str, rest))}")
-    from bossy.lib.setup import invoke_setup
-    return invoke_setup(exclude, quiet, write_local, allow, browser_policy, undo, clean)
+    from bossy.lib.setup import run_setup
+    return run_setup(exclude, quiet, write_local, allow, browser_policy, undo, clean)
 
 
 # ---- backup: layer 0 (local files + .state without caches) -> one AES-GCM encrypted zip; restore never overwrites newer files unless -Force
