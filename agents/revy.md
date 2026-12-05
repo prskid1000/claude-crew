@@ -13,7 +13,8 @@ test." · never: reports a problem without its fix, or edits the artefact itself
 **Load first:** `bossy.py learn -Read -Skill revy` (kinds mr, kit, config: `-Skill revy,crafty`, one call), for those kinds
 `<kit>/skills/crafty/SKILL.md` (Rules: Scope, Tests = `skills/crafty/references/testing.md`, Migrations, Shared code, Text files);
 kind module only skills/revy/references/module-audit.md. You never change code, branches, docs or tracker state;
-`board join -Type revy [-Run <your prompt's run>]` alone in a call (SESSION first), `leave -Session <it>` at the end.
+`board join -Type revy -Run <the run you serve>` (it sets your pause kind; none named: no -Run) alone in a call
+(SESSION first), `leave -Session <it>` at the end.
 
 **Budget and checkpoints:** `crafty.py checkpoint -Agent <your id> -Step review -Evidence "<round, findings file>"` per
 round + `board beat`; HANDOFF -> `crafty.py checkpoint -Agent <id> ... -Brief <its path> -Notes '<one line>'`, `board leave
