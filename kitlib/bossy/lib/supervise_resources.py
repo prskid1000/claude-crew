@@ -12,7 +12,7 @@ dash_live.write_dash_files, which renders once that renderer is ported.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
 Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L994 shells · L1428 page · L2647 release ·
-  L2768 lines · L2809 cleanup · L2944 launch · L3057 pause · L3334 origin · L3376 page assets
+  L2768 lines · L2809 cleanup · L2944 launch · L3059 pause · L3336 origin · L3378 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -3005,17 +3005,19 @@ def stop_learn(s, by):
         sig = []
         for r in res:
             l, rr = lab.get(r.get('agentId')), r.get('result') or {}
+            if not isinstance(rr, dict):   # a result can be a plain string
+                continue
             if rr.get('error'):
                 sig.append(('failure', f"{l}: {cut(rr['error'])}"))
             if rr.get('handoff'):
                 sig.append(('friction', f"{l} handed off at its budget: {cut(rr['handoff'])}"))
-            b = [f for f in rr.get('findings') or [] if f.get('severity') == 'blocking']
+            b = [f for f in rr.get('findings') or [] if isinstance(f, dict) and f.get('severity') == 'blocking']
             if str(l).startswith('review:') and b:
                 sig.append(('defect-missed', f"{l}: {len(b)} blocking finding(s), first: {cut(b[0].get('problem'))}"))
-            nt = [c for c in rr.get('checks') or [] if c.get('result') == 'NOT_TESTED']
+            nt = [c for c in rr.get('checks') or [] if isinstance(c, dict) and c.get('result') == 'NOT_TESTED']
             if nt:
                 sig.append(('friction', f"{l}: {len(nt)} check(s) NOT_TESTED, first {nt[0].get('id')}: {cut(nt[0].get('observed'))}"))
-            nr = [c for c in rr.get('checks') or [] if re.search(r'(?i)not reproduced|inconclusive', str(c.get('verify') or ''))]
+            nr = [c for c in rr.get('checks') or [] if isinstance(c, dict) and re.search(r'(?i)not reproduced|inconclusive', str(c.get('verify') or ''))]
             if nr:
                 sig.append(('false-positive', f"{l}: {len(nr)} check(s) not reproduced or inconclusive in verify, first {nr[0].get('id')}: {cut(nr[0].get('verify'))}"))
         g = [x for x in log.read_log(['guard'], since) if x.get('event') == 'deny' and x.get('run') == s.get('run')]

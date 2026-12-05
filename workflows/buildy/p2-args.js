@@ -1,6 +1,6 @@
 // ---- args: the run's input, checked
 // args, outcome: crafty templates.md "buildy.js args"
-const A0 = args || {}
+const A0 = (typeof args === 'string' ? JSON.parse(args) : args) || {}   // a large object can arrive as its JSON text
 const cnt = (x) => (x || []).length, ltOf = (r) => r.localTest || {}, ls = (x) => [].concat(x || []), say = (a, s) => log(`${a.id}: ${s}`), halt = (x) => ({ ...x, budgetStopped: true }), urls = (l, s = ', ') => l.map((m) => m.url).join(s)
 const BATCH = A0.batch > 0 && Array.isArray(A0.agents) && A0.agents.length > A0.batch ? A0.batch : 0
 const IN = BATCH ? A0.agents.slice(0, BATCH) : A0.agents || []
