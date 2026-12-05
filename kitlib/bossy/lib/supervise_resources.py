@@ -1768,7 +1768,7 @@ def shells_map(hx, at):
     groups, mx = [], [1]
     data = []
     for s in _l((hx or {}).get('sessions')):
-        sh = (s or {}).get('shells') or {}
+        sh = (s or {}).get('shells') or {} if (s or {}).get('kind', 'interactive') in ('coordinator', 'interactive') and not (s or {}).get('hidden') else {}   # Sessions' rows
         labs = {}
         for i, k in enumerate(keys):
             for lb, x in (sh.get(k) or {}).items():

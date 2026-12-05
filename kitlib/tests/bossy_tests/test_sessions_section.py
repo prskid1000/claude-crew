@@ -65,7 +65,8 @@ def test_session_rollup():
 
 def test_cmd_label():
     from bossy.lib.session_history import cmd_label
-    cases = {'cd D:/x && python -X utf8 D:/k/kitlib/bossy/bossy.py board beat -S': 'bossy.py board', 'git -C D:/x status': 'git',
+    cases = {'cd D:/x && python -X utf8 D:/k/kitlib/bossy/bossy.py board beat -S': 'bossy.py board', 'git -C D:/x status': 'git status',
+             '"C:/v/Scripts/python.exe" -X utf8 "D:/k/tool.py" check': 'tool.py check', 'd=$(node -e 1 dir)': 'node',
              'git status --short': 'git status', 'for m in 1 2; do echo; done': 'for', 'python -X utf8 -c "print(1)"': 'python -c',
              'FOO=1 npm test': 'npm test', 'py -m pytest -q': 'python -m pytest', 'timeout 115 python -X utf8 k.py ui-check': 'k.py ui-check', '': 'shell'}
     assert {c: cmd_label(c) for c in cases} == cases

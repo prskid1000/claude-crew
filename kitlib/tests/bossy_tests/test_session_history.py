@@ -67,10 +67,10 @@ def test_shell_calls_per_hour(kit_env, tmp_path):
     d.mkdir()
     call = _ln('assistant', '08:00', message={'id': 'm1', 'role': 'assistant', 'model': 'claude-opus-4-1', 'usage': {'input_tokens': 5, 'output_tokens': 7},
                                               'content': [{'type': 'tool_use', 'id': 'tu1', 'name': 'Bash', 'input': {'command': 'git status --short'}}]})
-    res = _user('08:02', [{'type': 'tool_result', 'tool_use_id': 'tu1', 'content': 'M a.py ' * 40}])
+    res = _user('08:02', [{'type': 'tool_result', 'tool_use_id': 'tu1', 'content': 'M a.py ' * 40}], toolUseResult={'stdout': 'M a.py ' * 400, 'stderr': ''})
     (d / 'sc.jsonl').write_text('\n'.join([_user('07:59', 'go'), call, res]) + '\n', encoding='utf-8')
     s = sh.history(NOW, dirs=[str(d)], cache_file=str(tmp_path / 'c.json'))['sessions'][0]
     (hk, cmds), = s['shells'].items()
     mins, tin, tout, n = cmds['git status']
-    assert mins == 2.0 and n == 1 and tin == 5 and tout > 70 and sum(s['hourTok'].values()) == 12   # 18 chars in: 5 tokens; the result line: bytes / 4
+    assert mins == 2.0 and n == 1 and tin == 5 and tout == 70 and sum(s['hourTok'].values()) == 12   # 18 chars in: 5 tokens; out: the 280-char result only, never toolUseResult
     assert 'M a.py' not in open(tmp_path / 'c.json', encoding='utf-8').read()   # the cache keeps labels and counts, never output
