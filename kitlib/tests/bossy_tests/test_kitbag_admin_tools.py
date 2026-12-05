@@ -339,9 +339,10 @@ def test_copy_source_drops_rendered_grants():
 
 
 @pytest.mark.real   # the git hook entry as git calls it
-def test_switch_hooks_and_tools_are_python(tmp_path):
+def test_switch_hooks_and_tools_are_python(kit, tmp_path):
     """The switch: every settings.json hook and .githooks gate runs python; no crew tools line grants the old shell tool. The pre-push run
-    gets the test env (an empty org layer: no org terms, so no whole-kit org-term lint: 77 s of the caller's own terms before)."""
+    gets the test env (an empty org layer: no org terms, so no whole-kit org-term lint: 77 s of the caller's own terms before) and a kit copy
+    (its writes stay in the copy's .runtime)."""
     from conftest import clean_env
     hooks = json.loads(Path(SRC, 'settings.json').read_text(encoding='utf-8'))['hooks']
     cmds = [h for ev in ('SessionStart', 'PreToolUse', 'PostToolUse') for blk in hooks.get(ev, []) for h in blk['hooks']]
@@ -349,8 +350,8 @@ def test_switch_hooks_and_tools_are_python(tmp_path):
     for g in ('pre-commit', 'pre-push', 'post-merge'):
         t = Path(SRC, '.githooks', g).read_text(encoding='utf-8')
         assert 'bossy.py' in t or 'kitbag.py' in t, g
-    r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(SRC, 'kitlib', 'bossy', 'bossy.py'), 'prepush', 'origin', 'https://h/x'], input='',
-                       capture_output=True, text=True, encoding='utf-8', cwd=SRC, env=clean_env(str(tmp_path / 'home')))
+    r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(kit, 'kitlib', 'bossy', 'bossy.py'), 'prepush', 'origin', 'https://h/x'], input='',
+                       capture_output=True, text=True, encoding='utf-8', cwd=kit, env=clean_env(str(tmp_path / 'home')))
     assert r.returncode == 0 and 'Traceback' not in r.stderr, r.stderr   # the pre-push hook passes git's <remote> <url>
     tools = [ln for f in Path(SRC, 'agents').glob('*.md') for ln in f.read_text(encoding='utf-8').splitlines() if ln.startswith('tools:')]
     assert tools and not [t for t in tools if ' PowerShell' in t]   # ref-ok: the check that the tool is gone

@@ -3,9 +3,12 @@ change since origin/main (the pre-push gate requires the same pick), or named ar
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker core[,crafty]] [--set essential|extended|all] [--full] [--slow] [--detail] [--detached]
  (none): the picked areas with their why and WARN lines, plus the `real` tests of each picked file's marker folder ("real smoke").
  An area = one kitlib/tests/<folder>/test_<name>.py (folder core, runner, compare or <pkg>_tests; area name: _ as -).
- rule-full-near (owner 2026-12-01): --full, --set, --marker and an --area list over kitTests.maxAreas run only with KIT_TESTS_WIDE=1 (the idle runs of
- adapters/kit-admin, or a person); else exit 2. One run at a time: slots in <state>/kit-tests (run.lock.N), a wide run takes all; queued 60 min -> exit 3.
+ rule-full-near (owner 2026-12-01, 2026-12-04): --full, --set, --marker and over kitTests.maxAreas areas left to run (a pick too) run only with
+ KIT_TESTS_WIDE=idle (the idle run) or KIT_TESTS_WIDE=1 outside an agent session (no CLAUDECODE); else exit 2. A pick or --area run reuses an area
+ green on a tree whose differences it does not touch (the push gate's rule: kit_admin.reusable_areas); a pick stops at the first failure (-x).
+ One run at a time: slots in <state>/kit-tests (run.lock.N), a wide run takes all; queued 60 min -> exit 3.
 Outputs: the picked areas and why, per area "== <area> (<s> s): N passed[, M failed][, K pending]" (a failed area: its first 40 failure lines, all with --detail; the rest in kit-tests-last.txt), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total.
+ pytest's temp is <runtime>/tmp/kit-tests/<run> (--basetemp; removed on a pass, a failed run's kept FAIL_TEMP_HOURS).
  Every run writes <runtime>/logs/kit-tests-last.txt, the area receipt <runtime>/logs/kit-tests-areas.jsonl (the pre-push gate reads it) and the
  history (kitbag.py tests record); a failed area keeps <runtime>/logs/kit-tests-fail/<area>-<yyyyMMdd-HHmmss>-<pid>.txt (newest 20): header, slot
  holders, per-check seconds / result / name, output. Not ported from kit_tests.py: TEST-WRITE (a test kit is a copy, never a hard link), coverage (KIT_COV_DIR).
@@ -22,6 +25,7 @@ sys.path[:0] = [osp.join(KIT, 'kitlib'), PYTESTS]   # _kit, and kitlib/tests/mys
 EXTENDED = ('host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-scaffold', 'liquibase', 'mysql-base-move', 'params', 'supervise-flags',
             'task-clock')   # areas (test file names) not on each change: the essential set is every other area; lint NAME-TESTPREFIX refuses a stale one
 AREA_PRINT_LINES = 40   # failure lines printed per area; the log file holds all
+FAIL_TEMP_HOURS = 24   # a failed run's pytest temp (0.2-0.6 GB) is kept this long for debugging
 def area_print(out_lines, area, cap=AREA_PRINT_LINES):
     """A failed area's failure text as printed lines: each cut to 200 chars, at most cap (None: all), then a pointer to the full logs."""
     shown = [x[:200] for t in out_lines for x in t.splitlines()]
@@ -67,13 +71,18 @@ def param(key, fallback, kit=KIT):
     return fallback
 
 
-def refuse_wide(full, set_, n_areas, marker_run, env=None):
-    """rule-full-near: the refusal text of a wide run (-Full, -Set, a --marker run, an --area list over kitTests.maxAreas) without KIT_TESTS_WIDE=1, else ''."""
+def wide_ok(env=None):
+    """rule-full-near: a wide run is the idle run's (KIT_TESTS_WIDE=idle) or a person's in a terminal (KIT_TESTS_WIDE=1, no CLAUDECODE)."""
     env = os.environ if env is None else env
+    return env.get('KIT_TESTS_WIDE') == 'idle' or (env.get('KIT_TESTS_WIDE') == '1' and not env.get('CLAUDECODE'))
+
+
+def refuse_wide(full, set_, n_areas, marker_run, env=None):
+    """rule-full-near: the refusal text of a wide run (--full, --set, a --marker run, more than kitTests.maxAreas areas left to run, a pick too) unless wide_ok, else ''."""
     max_areas = int(param('kitTests.maxAreas', 10))
-    if (full or set_ or marker_run or n_areas > max_areas) and env.get('KIT_TESTS_WIDE') != '1':
-        return (f'kit_tests.py: refused (rule-full-near): --full, --set, --marker and --area lists over {max_areas} areas run only in the idle runs '
-                f'(supervise -AutoFix, KIT_TESTS_WIDE=1). Run your change\'s pick: kit_tests.py with no --area (kitbag.py flow --impact-diff picks the areas)')
+    if (full or set_ or marker_run or n_areas > max_areas) and not wide_ok(env):
+        return (f'kit_tests.py: refused (rule-full-near): {n_areas} area(s) to run; --full, --set, --marker and runs over {max_areas} areas (kitTests.maxAreas) are the '
+                'idle run\'s or a person\'s in a terminal. Commit, then bossy.py land board (the train runs the areas in chunks), or split the change')
     return ''
 
 
@@ -120,10 +129,11 @@ def smoke_areas(ids, areas, have):
     return [p for p in areas if any(f.split('/')[2] in folders for f in have.get(p, []))]
 
 
-def pytest_args(areas, files, markers, slow, detail, junit):
-    """The pytest command line: the area files (or -m markers), xdist by file, junit xml for the result tables."""
+def pytest_args(areas, files, markers, slow, detail, junit, first_fail=False, basetemp=''):
+    """The pytest command line: the area files (or -m markers), xdist by file, junit xml for the result tables; first_fail: -x;
+    basetemp: the run's own temp folder (run_temp), never the OS temp's pytest-of-<user>."""
     args = [sys.executable, '-X', 'utf8', '-m', 'pytest', '-q', '-rfE', '-p', 'no:randomly', f'--junitxml={junit}', '--tb=short', '--dist', 'loadfile',
-            '-n', os.environ.get('KIT_TESTS_WORKERS', 'auto')]
+            '-n', os.environ.get('KIT_TESTS_WORKERS', 'auto')] + (['-x'] if first_fail else []) + ([f'--basetemp={basetemp}'] if basetemp else [])
     if not slow:
         args += ['-m', 'not slow' if not markers else f'({" or ".join(markers)}) and not slow']
     elif markers:
@@ -240,6 +250,23 @@ def logs_dir(kit=KIT):
     return paths.kit_path('logs', create=True, kit=paths.main_clone(kit))
 
 
+def run_temp(kit=KIT):
+    """A new <main runtime>/tmp/kit-tests/<yyyyMMdd-HHmmss>-<pid>: the run's pytest --basetemp (tmp/) and junit xml; a passed run removes it,
+    a failed run's stays for debugging; kept ones older than FAIL_TEMP_HOURS go here."""
+    from _kit import paths
+    import shutil
+    root = osp.join(paths.kit_path('tmp', create=True, kit=paths.main_clone(kit)), 'kit-tests')
+    os.makedirs(root, exist_ok=True)
+    now = time.time()
+    for d in os.listdir(root):
+        with contextlib.suppress(OSError):
+            if now - osp.getmtime(osp.join(root, d)) > FAIL_TEMP_HOURS * 3600:
+                shutil.rmtree(osp.join(root, d), ignore_errors=True)
+    d = osp.join(root, f'{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}')
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
 def prune_fail_logs(directory, keep=20):
     files = sorted((osp.join(directory, f) for f in os.listdir(directory) if osp.isfile(osp.join(directory, f))), key=osp.getmtime, reverse=True)
     for old in files[keep:]:
@@ -285,9 +312,21 @@ def work_tree(kit=KIT):
             os.remove(tmp)
 
 
-def write_receipt(logs, tree, clean, branch, state, keep=500):
+def reusable(tree, areas, kit=KIT):
+    """The areas green on this tree or a tree no change of theirs touches (bossy kit_admin.reusable_areas, the push gate's rule); [] when unknown."""
+    try:
+        from bossy.lib import kit_admin
+        br = subprocess.run(['git', '-C', kit, 'rev-parse', '--abbrev-ref', 'HEAD'], capture_output=True, text=True).stdout.strip()
+        return kit_admin.reusable_areas(kit, areas, tree, br) if tree else []
+    except Exception:   # no receipts or no bossy lib: every area runs
+        return []
+
+
+def write_receipt(logs, tree, clean, branch, state, keep=500, reused=()):
+    """One row {at, tree, clean, branch, areas, reused}: reused areas are copied passes the push gate never counts as a run."""
     f = osp.join(logs, 'kit-tests-areas.jsonl')
-    rec = json.dumps({'at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'tree': tree, 'clean': clean, 'branch': branch, 'areas': state}, separators=(',', ':'))
+    rec = json.dumps({'at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'tree': tree, 'clean': clean, 'branch': branch, 'areas': state,
+                      **({'reused': sorted(reused)} if reused else {})}, separators=(',', ':'))
     old = []
     with contextlib.suppress(OSError):
         with open(f, encoding='utf-8') as fh:
@@ -338,7 +377,7 @@ def run(argv=None, out=print):
     if o.set_ and named:
         out('kit_tests.py: --set and --area are exclusive')
         return 2
-    msg = refuse_wide(full, o.set_, len(named), bool(markers))
+    msg = refuse_wide(full, o.set_, 0, bool(markers))   # an area count is checked after reuse
     if msg:
         out(msg)
         return 2
@@ -373,22 +412,38 @@ def run(argv=None, out=print):
     if not areas:
         out('no area file to run')
         return 0
+    started = time.time()
+    tree, clean = work_tree()
+    narrow = kind in ('pick', 'area')   # the idle run's wide runs run every area to its end
+    reused = reusable(tree, areas) if narrow else []
+    if reused:
+        out(f'reused: {len(reused)} area(s) green on a tree whose differences none of them touch (the push gate\'s rule): {",".join(reused)}')
+    areas = [a for a in areas if a not in reused]
+    msg = refuse_wide(False, '', len(areas), False) if narrow else ''
+    if msg:
+        out(msg)
+        return 2
+    if not areas:
+        with contextlib.suppress(Exception):
+            write_receipt(logs_dir(), tree, clean, subprocess.run(['git', '-C', KIT, 'rev-parse', '--abbrev-ref', 'HEAD'], capture_output=True, text=True).stdout.strip(),
+                          {a: 'pass' for a in reused}, reused=reused)
+        out(f'0 failure(s) in 0 area(s), {len(reused)} reused')
+        return 0
     files = sorted({f for a in areas for f in have[a]})
     smokes = real_smokes(files) if kind == 'pick' else {}
     for a, ids in smokes.items():
         out(f'  real smoke {a}: {len(ids)} test(s) of a picked marker folder (never counted as an area pass)')
-    started = time.time()
-    tree, clean = work_tree()
     main = __import__('_kit.paths', fromlist=['x']).main_clone(KIT)
     slots = None
     if not os.environ.get('KIT_TESTS_RUNNER_OUTER'):
-        slots = Slots(osp.join(main, '.state', 'kit-tests'), wide=os.environ.get('KIT_TESTS_WIDE') == '1')
+        slots = Slots(osp.join(main, '.state', 'kit-tests'), wide=wide_ok())
         slots.take(out)
     roots0, ram0 = drive_roots(), ram_used_pct()
-    junit = osp.join(tempfile.mkdtemp(prefix='kit-tests-'), 'junit.xml')
+    rt = run_temp()
+    junit = osp.join(rt, 'junit.xml')
     env = {**os.environ, 'KIT_TESTS_RUNNER': str(os.getpid())}
     try:
-        proc = subprocess.run(pytest_args(areas, files + [i for ids in smokes.values() for i in ids], markers, o.slow, o.detail, junit), cwd=KIT, capture_output=True, text=True, encoding='utf-8', env=env)
+        proc = subprocess.run(pytest_args(areas, files + [i for ids in smokes.values() for i in ids], markers, o.slow, o.detail, junit, first_fail=kind == 'pick', basetemp=osp.join(rt, 'tmp')), cwd=KIT, capture_output=True, text=True, encoding='utf-8', env=env)
     finally:
         if slots:
             slots.release()
@@ -396,8 +451,12 @@ def run(argv=None, out=print):
     res = parse_junit(junit)
     fails, state, log_lines = 0, {}, []
     wall = time.time() - started
+    stopped = kind == 'pick' and proc.returncode == 1 and any(r['fail'] for r in res.values())   # -x: the other areas did not finish
     for a in areas:
         r = res.get(a)
+        if stopped and not (r or {}).get('fail'):
+            out(f'== {a}: stopped (-x: a check failed first; not recorded, runs next time)')
+            continue
         if not r:
             state[a] = 'fail'
             fails += 1
@@ -458,22 +517,26 @@ def run(argv=None, out=print):
         out(f"every area's output: {osp.join(logs, 'kit-tests-last.txt')}")
         if tree:
             branch = subprocess.run(['git', '-C', KIT, 'rev-parse', '--abbrev-ref', 'HEAD'], capture_output=True, text=True).stdout.strip()
-            write_receipt(logs, tree, clean, branch, state)
+            write_receipt(logs, tree, clean, branch, {**state, **{a: 'pass' for a in reused}}, reused=reused)
         rows = []
-        for a in areas:
+        for a in state:
             r = res.get(a) or {'s': 0, 'checks': [], 'fail': 1}
             rows.append({'a': a, 's': int(r['s']), 'x': int(state[a] == 'fail'),
                          'c': [{'n': n, 's': round(s, 1), 'r': r_} for s, r_, n in r['checks'] if r_ != 'S']})
         note = record_history(KIT, tree, kind, rows)
         if note:
             out(note)
-        for a in areas:
+        for a in state:
             if state[a] == 'fail' and res.get(a):
                 p = write_fail_log(osp.join(logs, 'kit-tests-fail'), a, res[a], {'seconds': wall, 'tree': tree, 'slot': slots.slot if slots else 0, 'par': slots.par if slots else 0,
                                                                                     'ram_start': ram0, 'ram_end': ram1, 'holders': slots.holders() if slots else []})
                 out(p if p.startswith('failed area log not') else f'failed area log: {p}')
     except Exception as e:
         out(f'kit-tests: logs not written: {type(e).__name__}: {e}')
+    if fails:
+        out(f'pytest temp kept {FAIL_TEMP_HOURS} h: {rt}')
+    else:
+        __import__('shutil').rmtree(rt, ignore_errors=True)
     return 1 if fails else 0
 
 

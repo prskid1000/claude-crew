@@ -443,10 +443,21 @@ def impact_gate(stage, blobs, tree='', sha=''):
     return hits
 
 
+def branch_receipts(br):
+    """The branch's impact receipts (flow --impact[-diff] writes <work>/impact/<branch>.json), oldest first."""
+    return (jsonio.read_json(osp.join(main_path('work'), 'impact', re.sub(r'[^\w.-]', '-', br) + '.json')) or {}).get('receipts') or []
+
+
+def reusable_areas(root, areas, tree, br):
+    """kit_tests.py reuse: the areas green on this tree or a tree no change of theirs touches (the push gate's rule, _red_areas)."""
+    f_area = (branch_receipts(br) or [{}])[-1].get('fileAreas') or {}
+    red = _red_areas(root, areas, f_area, tree)
+    return [a for a in areas if a not in red]
+
+
 def receipt_cover(br, blobs):
     """(receipts, need areas, {file: areas}, files no receipt holds as blobs has them) from the branch's impact receipts."""
-    rf = osp.join(main_path('work'), 'impact', re.sub(r'[^\w.-]', '-', br) + '.json')
-    rcpt = (jsonio.read_json(rf) or {}).get('receipts') or []
+    rcpt = branch_receipts(br)
     need, f_area, miss = [], {}, []
     for f in blobs:
         cov = [r for r in rcpt if (r.get('files') or {}).get(f) is not None and str(r['files'][f]) == str(blobs[f])]
@@ -483,7 +494,10 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None):
     def named(a, f):
         if a not in a_txt:
             a_txt[a] = (jsonio.read_text(osp.join(root, rel(a))) or '') if rel(a) else ''
-        return re.search(r'(?<![\w.-])' + re.escape(f.split('/')[-1]) + r'(?![\w-])', a_txt[a]) is not None
+        if re.search(r'(?<![\w.-])' + re.escape(f.split('/')[-1]) + r'(?![\w-])', a_txt[a]):
+            return True
+        pkg, _, mod = (f[7:-3].replace('/', '.') if f.startswith('kitlib/') and f.endswith('.py') else '').rpartition('.')   # kitfn('crafty.lib.gate'), from crafty.lib import gate
+        return bool(mod) and re.search(rf'(?<![\w.]){re.escape(pkg)}\.{mod}\b|from {re.escape(pkg)} import [^\n]*\b{mod}\b', a_txt[a]) is not None
 
     def on_tree(r, a):
         t = str(r.get('tree') or '')
@@ -495,7 +509,7 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None):
         return not [f for f in diffs[t] if f == '?' or f in (rel(a), 'kitlib/tests/conftest.py', 'kitlib/tests/kit_tests.py') or a in f_area.get(f, []) or named(a, f)]
     red = []
     for a in need:
-        ok = [r for r in recs if isinstance(r.get('areas'), dict) and a in r['areas'] and on_tree(r, a)]
+        ok = [r for r in recs if isinstance(r.get('areas'), dict) and a in r['areas'] and a not in (r.get('reused') or []) and on_tree(r, a)]   # only a real run counts
         if not ok or ok[-1]['areas'][a] != 'pass':
             red.append(a)
     return red
@@ -636,6 +650,13 @@ def update_land(action, agent='', session='', branch='', dir_='', pid=0, at=''):
                 gate.LAND_SWEEP = False
             gone = [x for x in gate._LOCK['dropped'] if x.get('lock') == LAND]
             gate._LOCK['dropped'] = [x for x in gate._LOCK['dropped'] if x.get('lock') != LAND]
+            hd0, back = st['held'].get(LAND), None
+            t0, cap = util.parse_at((hd0 or {}).get('at')), util.fparam('kitTests.landHoldMinutes', 20)
+            if t0 and cap > 0 and len(land_line(st)) > 1 and (util.now() - t0).total_seconds() / 60 > cap and not hd0.get('pid') \
+                    and not dir_tests_running(str(hd0.get('dir') or '')):   # over the cap with others waiting, no test run of its own: to the line's end
+                back = st['held'].pop(LAND)
+                back.update(at=paths.kit_stamp(), requeued=int(back.get('requeued') or 0) + 1)
+                st['waiting'].append(back)
             if action == 'take' and not [x for x in land_line(st) if mine(x)]:
                 me = leases.new_lease(agent, session, pid=pid)
                 me.update(seen=paths.kit_stamp(), lock=LAND, holder=agent, branch=branch, dir=dir_)
@@ -654,8 +675,14 @@ def update_land(action, agent='', session='', branch='', dir_='', pid=0, at=''):
                 hd['at'] = paths.kit_stamp()
                 st['held'][LAND] = nxt = hd
             gate.save_lock_state(st)
-            return dict(line=land_line(st), next=nxt, out=out, gone=gone)
+            return dict(line=land_line(st), next=nxt, out=out, gone=gone, back=back)
     r = _with_main(body)
+    if r['back'] and not mine(r['back']):
+        try:
+            util.need('crafty.lib.supervise_report:send_board_msg')(agent or 'supervise', r['back'].get('holder'),
+                                                                    f"LAND REQUEUED ({r['back'].get('branch')}): held over kitTests.landHoldMinutes with others waiting; you are last in line: no push, wait for LAND HELD", 'note', 'kit-land')
+        except Exception as e:
+            print(f"land: {r['back'].get('holder')} not messaged ({e})", file=sys.stderr)
     for o in r['out'] + r['gone']:
         leases.write_lease_log('release', 'land', LAND, dict(agent=o.get('holder'), session=o.get('session'), branch=o.get('branch'), at=o.get('at'), seen=o.get('seen')),
                                'reclaim: quiet past idle.graceMinutes' if o in r['gone'] else '')
@@ -1051,7 +1078,7 @@ def train_areas(wt):
         need = json.loads(r.out or '{}').get('areas') or []
     except ValueError:
         need = None
-    rc = ((jsonio.read_json(osp.join(main_path('work'), 'impact', 'kit-train.json')) or {}).get('receipts') or [{}])[-1]
+    rc = (branch_receipts(TRAIN_BRANCH) or [{}])[-1]
     f_area = rc.get('fileAreas') or {}
     if need is None:
         return None, f_area
@@ -1245,7 +1272,7 @@ def weekly_tests(idle):
     else:
         return out
     cmd = [sys.executable, '-X', 'utf8', kt, *(['--full'] if kind == 'full' else ['--set', 'essential']), '--detached']
-    env = dict(os.environ, KIT_PRIORITY='background', KIT_TESTS_WIDE='1')
+    env = dict(os.environ, KIT_PRIORITY='background', KIT_TESTS_WIDE='idle')   # 'idle': wide even when the heartbeat runs in an agent session
     st = dict(at=paths.kit_stamp() if kind == 'full' else str(s.get('at') or ''), read=False, greenAt=str(s.get('greenAt') or ''), set=kind, tree=tree,
               essTree=str(s.get('essTree') or ''), essAt=paths.kit_stamp())   # a full run's try counts for essential too
     try:

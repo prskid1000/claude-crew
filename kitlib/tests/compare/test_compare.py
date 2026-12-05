@@ -3,7 +3,7 @@ the warnings (pwsh: stdout, Python: stderr), stderr's first line class, the exit
 in the entry's VERBS: xfail (it turns into a real check the moment its porter maps it). Cases: cases.json.
 The legacy side is the outside tool (frozen at LEGACY_REF): its answer per case is recorded (kit-tests-compare, the main clone's state) and
 replayed; pwsh runs live when no record exists, when the Python side differs from the record (a stale record is re-checked, never trusted
-for a failure) and in the wide runs (KIT_TESTS_WIDE=1), each refreshing the record.
+for a failure) and in the wide runs (KIT_TESTS_WIDE=1 or idle), each refreshing the record.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area compare. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import hashlib, io, json, os, re, runpy, shutil, subprocess, sys, tarfile
 import os.path as osp
@@ -15,7 +15,7 @@ from conftest import SRC, KitTemplate, clean_env, kit_template
 CASES = [c for f in ('cases.json', 'cases.harvest.json') if osp.isfile(osp.join(osp.dirname(__file__), f))   # harvest: harvest.py output
          for c in json.load(open(osp.join(osp.dirname(__file__), f), encoding='utf-8'))['cases']]
 PWSH = shutil.which('pwsh')
-WIDE = os.environ.get('KIT_TESTS_WIDE') == '1'
+WIDE = os.environ.get('KIT_TESTS_WIDE') in ('1', 'idle')
 WATCH = ('.state', osp.join('.runtime', 'work'))   # written files compared here; logs, cache, tmp differ by design
 VOLATILE_KEYS = {'updated', 'at', 'holder', 'pid', 'pidStart', 'holderPid', 'holderStart', 'ms', 'joined', 'beat'}
 VOLATILE = re.compile(r'"(' + '|'.join(sorted(VOLATILE_KEYS)) + r')"\s*:\s*("[^"]*"|\{[^}]*\}|-?\d+|null)')

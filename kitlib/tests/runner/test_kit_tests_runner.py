@@ -49,6 +49,8 @@ def test_wide_runs_refused_without_kit_tests_wide(kt):
     assert 'refused (rule-full-near)' in kt.refuse_wide(False, '', 0, True, env={})
     assert 'refused (rule-full-near)' in kt.refuse_wide(False, '', 99, False, env={})
     assert kt.refuse_wide(True, '', 0, False, env={'KIT_TESTS_WIDE': '1'}) == '' and kt.refuse_wide(False, '', 2, False, env={}) == ''
+    assert 'refused' in kt.refuse_wide(False, '', 99, False, env={'KIT_TESTS_WIDE': '1', 'CLAUDECODE': '1'})   # never an agent session's
+    assert kt.refuse_wide(True, '', 0, False, env={'KIT_TESTS_WIDE': 'idle', 'CLAUDECODE': '1'}) == ''   # the idle run's
 
 
 def test_junit_tables_and_pending(kt, tmp_path):
@@ -101,6 +103,15 @@ def test_receipt_keeps_the_newest_500_rows(kt, tmp_path):
     assert [r['tree'] for r in rows] == ['tree1', 'tree2'] and rows[0]['areas'] == {'a': 'pass'}
 
 
+def test_run_temp_is_kit_owned_and_old_kept_ones_pruned(kt, tmp_path):
+    d1 = kt.run_temp(str(tmp_path))
+    assert osp.isdir(d1) and osp.basename(osp.dirname(d1)) == 'kit-tests' and str(tmp_path) in d1
+    assert '--basetemp=' + osp.join(d1, 'tmp') in kt.pytest_args(['a'], ['f.py'], [], False, False, 'j.xml', basetemp=osp.join(d1, 'tmp'))
+    os.utime(d1, (0, 0))   # a failed run's folder past FAIL_TEMP_HOURS
+    d2 = kt.run_temp(str(tmp_path))
+    assert not osp.exists(d1) and osp.isdir(d2)
+
+
 @pytest.fixture(scope='module')
 def mini_kit(tmp_path_factory):
     """A throw-away kit with the runner, _kit and two areas: g (green) and c (fails); a git repo so the receipt has a tree."""
@@ -131,8 +142,11 @@ def test_end_to_end_green_writes_no_fail_log_red_keeps_one(mini_kit, tmp_path):
     green = _run(mini_kit, tmp_path, '--area', 'g')
     assert green.returncode == 0, green.stdout + green.stderr
     assert re.search(r'(?m)^== g \(\d+ s\): 1 passed$', green.stdout) and '0 failure(s) in 1 area(s)' in green.stdout and not osp.exists(fail_dir)
+    temps = osp.join(mini_kit, '.runtime', 'tmp', 'kit-tests')
+    assert os.listdir(temps) == []   # a passed run's pytest temp is gone
     red = _run(mini_kit, tmp_path, '--area', 'c')
     assert red.returncode == 1, red.stdout + red.stderr
+    assert len(os.listdir(temps)) == 1 and 'pytest temp kept' in red.stdout
     logs = [f for f in os.listdir(fail_dir) if re.fullmatch(r'c-\d{8}-\d{6}-\d+\.txt', f)]
     assert len(logs) == 1 and 'failed area log: ' in red.stdout and '[c] test_boom' in red.stdout
     body = Path(fail_dir, logs[0]).read_text(encoding='utf-8')
