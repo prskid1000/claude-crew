@@ -470,7 +470,7 @@ def reusable_areas(root, areas, tree, br):
             return None
         fl, k, data, texts, mb = cache['m']
         try:
-            return fl.pick_areas(root, data, texts, f, mb)[0]
+            return fl.pick_areas(root, data, texts, f, mb)[0] or None   # []: no hunk since the merge-base (a rebase-brought hub): unknown, blocks
         except Exception:
             return None
     red = _red_areas(root, areas, f_area, tree, strict=True, pick=pick)

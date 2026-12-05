@@ -205,9 +205,10 @@ def test_reusable_areas_picks_unmapped_file(monkeypatch):
     from bossy.lib import kit_admin as ka
     root, seen = os.path.dirname(paths.KITLIB), {}
     monkeypatch.setattr(ka, 'branch_receipts', lambda br: [{'fileAreas': {}}])
-    monkeypatch.setattr(ka, '_red_areas', lambda r, need, fa, tree, strict, pick: seen.update(a=pick('kitlib/bossy/lib/kit_admin.py'), b=pick('kitlib/bossy/lib/kit_admin.py')) or [])
+    monkeypatch.setattr(ka, '_red_areas', lambda r, need, fa, tree, strict, pick: seen.update(a=pick('kitlib/bossy/lib/kit_admin.py'), b=pick('kitlib/bossy/lib/kit_admin.py'), hub=pick('kitlib/bossy/kitbag.py')) or [])
     assert ka.reusable_areas(root, ['x'], 'T', 'kit/none') == ['x']
     assert 'supervise-tick' in seen['a'] and seen['a'] == seen['b']   # the unmapped file's blast radius, from one loaded model
+    assert seen['hub'] is None   # an unchanged hub picks no area (no hunk since the merge-base): unknown, blocks reuse
 
 
 def test_land_wait_is_no_step_time(kit_env, monkeypatch):
