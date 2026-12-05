@@ -5,8 +5,8 @@ browser server per login reused across calls: `playwright launch-server`, exits 
 touching <used>, within 5 s once <used> is gone). quiet_profile: the Local State every kit Chrome profile starts with; no caching
 service worker unless browser.diskCache; spawn_hidden: a background process with no console window. Headless always.
 Exit codes: none (a module) · serve: 0 idle end · 1 the port is taken or the browser did not start (<used>.err names the fix).
-Sections: L19 profile · L48 engine · L121 server ·
-  L235 registry (parity.json browser-engine; browser.py session() picks by browser.engine; context"""
+Sections: L20 profile · L41 engine · L114 server ·
+  L228 registry (parity.json browser-engine; browser.py session() picks by browser.engine; context"""
 import json, os, os.path as osp, secrets, socket, subprocess, sys, time
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
@@ -14,28 +14,21 @@ if SKILLS not in sys.path:
     sys.path.insert(0, SKILLS)
 KIT = osp.dirname(SKILLS)
 from _kit import proc   # noqa: E402  (spawn_hidden; its import hides every child's window)
+from _kit.jsonio import read_json   # noqa: E402
 
 
 # ---- profile: the quiet Chrome Local State
-def _read_json(f):
-    try:
-        with open(f, encoding='utf-8-sig') as h:
-            return json.load(h)
-    except (OSError, ValueError):
-        return {}
-
-
 def quiet_profile(d, bo=None):
     """Chrome fetches prediction models despite the quiet flags; the Local State pref of policy ComponentUpdatesEnabled stops it (no
     admin); bo given without browser.diskCache: the service-worker cache (~60 MB an app) is dropped, logins stay."""
-    seed = _read_json(osp.join(SKILLS, 'crafty', 'vocab.json')).get('chromeLocalState') or {}
+    seed = read_json(osp.join(SKILLS, 'crafty', 'vocab.json'), {}).get('chromeLocalState') or {}
     if bo is not None and not bo.get('diskCache'):
         import shutil
         for n in ('Service Worker', 'CacheStorage'):
             shutil.rmtree(osp.join(d, 'Default', n), ignore_errors=True)
     os.makedirs(d, exist_ok=True)
     f = osp.join(d, 'Local State')
-    st = _read_json(f)
+    st = read_json(f, {})
     was = json.dumps(st, sort_keys=True)
     for k, v in seed.items():
         st[k] = {**(st.get(k) or {}), **v}

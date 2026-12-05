@@ -4,11 +4,12 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L14 machine+presets · L281 check · L497 services · L762 template · L955 backup"""
+Sections: L15 machine+presets · L276 check · L492 services · L757 template · L950 backup"""
 import datetime, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
 from _kit import config, host, jsonio, log, os_, params, paths, proc
+from _kit.config import dig as _get
 
 
 # ---- machine+presets: RAM, cores, GPU, disk -> a preset class; recommended counts (SETUP.md "Presets")
@@ -27,12 +28,6 @@ def _s(v):
 
 def _num(v):
     return isinstance(v, (int, float)) and not isinstance(v, bool)
-
-
-def _get(o, *keys):
-    for k in keys:
-        o = o.get(k) if isinstance(o, dict) else None
-    return o
 
 
 def _props(o):

@@ -24,10 +24,12 @@ a data shape (docs.shapes: small compact, medium detailed, large full), plus the
 a gate block always shows (empty: its why). Existing text (--into): origin kit = replaced; origin person = untouched, the kit's
 region (<!-- kit:<kind> --> ... <!-- /kit:<kind> -->) updated in place or appended (formats.origin.body: append-blocks | comment-only | off).
 Exit codes: 0 ok · 1 invalid data / definition, a golden differs · 2 usage error.
-Sections: L32 model · L104 conditions · L169 detail · L222 render · L330 existing · L365 tests · L434 commands
+Sections: L34 model · L106 conditions · L171 detail · L224 render · L332 existing · L367 tests · L436 commands
 """
 import json, math, os, re, shutil, subprocess, sys
 import os.path as osp
+
+from _kit.jsonio import loads_or_text
 
 # ---- model: definitions, overrides, data
 FORMATS_FILE = 'skills/bossy/assets/formats.json'   # kind -> definition (one registry)
@@ -512,13 +514,6 @@ def _opts(argv, name):
     return [argv[i + 1] for i, x in enumerate(argv) if x == name and i + 1 < len(argv)]
 
 
-def _value(s):
-    try:
-        return json.loads(s)
-    except ValueError:
-        return s
-
-
 def _detail_args(argv):
     return (float(_opt(argv, '--detail')) if _opt(argv, '--detail') is not None else None), _opt(argv, '--level')
 
@@ -681,7 +676,7 @@ def cmd_doc(argv):
     data = load(_opt(rest, '--json') or (_opt(rest, '--data') if verb == 'render' else None))
     for kv in _opts(rest, '--set'):
         k, _, v = kv.partition('=')
-        data[k] = _value(v)
+        data[k] = loads_or_text(v)
     dt = detail_of(d, data, det, lev)
     errs = validate(d, data, dt)
     if errs:

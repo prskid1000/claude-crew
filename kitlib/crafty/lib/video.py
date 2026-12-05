@@ -1,12 +1,13 @@
 """pokey evidence: the video flow passthrough to kitlib/pokey/video.py plus the local STT server lease (port of crafty/lib/video.py).
 Usage: pokey evidence <verb> [args] -> python video.py <verb> [args] · evidence stt <key> [-WaitMinutes 30] [-Agent a] [-Refresh] (JSON)
 Exit codes: 0 ok · 1 problem (video.py's) · 2 usage.
-Sections: L16 lease · L149 stt · L185 verb
+Sections: L17 lease · L145 stt · L181 verb
 """
 import contextlib, json, math, os, os.path as osp, subprocess, sys, time
 
 from _kit import clock, leases, net, params, paths
 from _kit.config import conf, setting
+from _kit.fmt import num_text as _n
 from _kit.jsonio import dumps, locked, read_json, write_atomic
 from _kit.proc import kit_cmd, pid_alive, pid_start, python_exe, run_exe
 
@@ -98,11 +99,6 @@ def remove_local_ai(name):
         return g
     for g in update_local_ai(name, drop):
         leases.write_lease_log('release', 'local-ai', name, g)
-
-
-def _n(v):
-    """A number as text (12, not 12.0)."""
-    return str(int(v)) if isinstance(v, float) and v.is_integer() else str(v)
 
 
 def supervise_guard_local_ai(auto_fix=False):

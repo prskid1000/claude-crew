@@ -1,5 +1,5 @@
 """Settings layers (SETUP.md "Org layer"): caller default < org < personal < machine; org _locks win.
-Sections: L13 layers · L101 read
+Sections: L13 layers · L116 read
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import functools, os, re, types
 import os.path as osp
@@ -31,11 +31,26 @@ def merge_config(base, over):
     return over
 
 
-def cfg_at(o, key):
-    """Get-KitCfgAt: the value at a dotted key, None when any part is missing."""
-    for part in key.split('.'):
-        o = o.get(part) if isinstance(o, dict) else None
+def dig(o, *keys):
+    """The value under nested keys, None when any part is missing or not a dict."""
+    for k in keys:
+        o = o.get(k) if isinstance(o, dict) else None
     return o
+
+
+def cfg_at(o, key):
+    """The value at a dotted key, None when any part is missing."""
+    return dig(o, *key.split('.'))
+
+
+BIRDS = ['Falcon', 'Kestrel', 'Osprey', 'Heron', 'Merlin', 'Harrier', 'Kite', 'Swift', 'Raven', 'Wren', 'Egret', 'Ibis', 'Lark', 'Owl', 'Petrel',
+         'Robin', 'Shrike', 'Tern', 'Finch', 'Plover']   # lane names when pool.names is unset
+
+
+def bird_name(n):
+    """Lane n's name: pool.names[n-1], else Bird<n>."""
+    b = list(setting('pool.names', BIRDS) or BIRDS)
+    return str(b[n - 1]) if 1 <= n <= len(b) else f'Bird{n}'
 
 
 def set_cfg_at(o, key, val):

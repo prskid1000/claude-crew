@@ -72,6 +72,16 @@ def test_split_list():
     assert config.split_list(['a,b c', "'x y',\"z\""]) == ['a', 'b', 'c', 'x y', 'z']
 
 
+def test_dig_bird_name_loads_or_text(kit_env):
+    """The shared helpers that replaced per-module copies (naming lint NAME-DUP-HELPER)."""
+    from _kit.config import bird_name, cfg_at, dig
+    from _kit.jsonio import loads_or_text
+    assert dig({'a': {'b': 1}}, 'a', 'b') == 1 and dig({'a': 1}, 'a', 'b') is None and dig(None, 'a') is None and dig({'x': 3}) == {'x': 3}
+    assert cfg_at({'a': {'b': [2]}}, 'a.b') == [2]
+    assert bird_name(1) == 'Falcon' and bird_name(0) == 'Bird0' and bird_name(99) == 'Bird99'
+    assert loads_or_text('{"a": 1}') == {'a': 1} and loads_or_text('plain') == 'plain' and loads_or_text('2') == 2
+
+
 def test_uniq_keeps_first_seen():
     """First-seen order; ci folds string case; an unhashable item (a dict) is compared by ==."""
     assert config.uniq(['b', 'a', 'b', 'A']) == ['b', 'a', 'A'] and config.uniq(['b', 'a', 'B', 'A'], ci=True) == ['b', 'a']

@@ -1,13 +1,14 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L15 git · L29 slots · L81 worktrees · L124 lanes · L442 names · L645 helpers · L717 branches · L1108 sweep ·
-  L1141 pool · L1273 lease · L1587 release · L1712 sync · L1953 pool verb · L2069 sweep verb · L2294 progress
+Sections: L16 git · L30 slots · L82 worktrees · L125 lanes · L443 names · L637 helpers · L709 branches · L1100 sweep ·
+  L1133 pool · L1265 lease · L1579 release · L1704 sync · L1945 pool verb · L2061 sweep verb · L2286 progress
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
 
 from _kit import clock, host, leases, os_, params, paths, status
+from _kit.config import BIRDS, bird_name   # noqa: F401  (envy kitlib re-exports both from here)
 from _kit.jsonio import locked, read_json, read_state, write_atomic
 from _kit.proc import git, kit_cmd, run_exe
 
@@ -440,15 +441,6 @@ def lane_resync(dry_run=False):
 
 
 # ---- names: slots, lanes (map, alias, id, shown text) and build owners
-BIRDS = ['Falcon', 'Kestrel', 'Osprey', 'Heron', 'Merlin', 'Harrier', 'Kite', 'Swift', 'Raven', 'Wren', 'Egret', 'Ibis', 'Lark', 'Owl', 'Petrel',
-         'Robin', 'Shrike', 'Tern', 'Finch', 'Plover']
-
-
-def bird_name(n):
-    """Get-KitBirdName: pool.names[n-1], else Bird<n>."""
-    from _kit.config import setting
-    b = list(setting('pool.names', BIRDS) or BIRDS)
-    return str(b[n - 1]) if 1 <= n <= len(b) else f'Bird{n}'
 
 
 def _nn():

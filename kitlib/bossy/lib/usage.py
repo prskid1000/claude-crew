@@ -6,14 +6,14 @@ Cross-area calls (crafty task_items shown names, supervise_stats heat cells, out
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L21 helpers · L136 usage · L419 runs · L562 pass · L975 page · L1268 context · L1903 context flags · L2138 waste ·
-  L2291 split · L2450 budget · L2646 handoffs · L2752 limits · L2802 workflow config · L2917 dead runs · L2930 reset
+Sections: L21 helpers · L131 usage · L414 runs · L557 pass · L970 page · L1263 context · L1898 context flags · L2133 waste ·
+  L2286 split · L2445 budget · L2641 handoffs · L2747 limits · L2797 workflow config · L2912 dead runs · L2925 reset
 """
 import contextlib, datetime, glob, html, importlib, json, math, os, re, sys, time
 import os.path as osp
 from typing import Literal
 
-from _kit import adapters, cli, clock, config, fmt, jsonio, locks, log, paths, proc
+from _kit import adapters, cli, clock, config, fmt, jsonio, leases, locks, log, paths, proc
 from bossy.lib import util
 from bossy.lib.util import fparam, param, parse_at, read_json_files
 
@@ -126,11 +126,6 @@ def transcript_root():
         return str((adapters.invoke('transcript', 'claude', 'root') or {}).get('dir') or '')
     except (LookupError, NotImplementedError):
         return config.conf().claude_project_dir
-
-
-def _beat_minutes():
-    fn = util._core('leases', 'beat_minutes')
-    return float(fn()) if fn else fparam('supervise.heartbeatMinutes', 15)
 
 
 # ---- usage: one transcript's totals since its last read offset (append-only files); per message id; vector [in, out, cr, cw, cw1]
@@ -376,7 +371,7 @@ def show_usage(seconds, json_=False):
 
 def usage_host_mrs(since, now, prev):
     """Get-KitUsageHostMrs: this login's merged MRs since `since` (deploy MRs left out), cached 2 beats; None = no login / repos."""
-    if prev and str(prev.get('since')) == since.strftime('%Y-%m-%d') and parse_at(prev.get('at')) and (now - parse_at(prev['at'])).total_seconds() / 60 < 2 * _beat_minutes():
+    if prev and str(prev.get('since')) == since.strftime('%Y-%m-%d') and parse_at(prev.get('at')) and (now - parse_at(prev['at'])).total_seconds() / 60 < 2 * leases.beat_minutes():
         return prev
     kc = config.conf()
     repos = [r for r in (getattr(kc, 'tracker_repos', None) or [x.get('name') for x in (config.value('repos', []) or []) if isinstance(x, dict)]) if r]
@@ -1937,7 +1932,7 @@ def context_flags(steps, now, observe=False):
     """Get-KitContextFlags: WATCH per live agent (top 8), ACTs per repeated signal; observe: ended agents teach the norms."""
     fl = []
     big, rr_w, fac, n_act = fparam('usage.context.bigResultTokens', 8000), int(fparam('usage.context.rereadWatch', 3)), fparam('usage.context.startFactor', 1.5), int(fparam('usage.context.actRuns'))
-    beat = _beat_minutes()
+    beat = leases.beat_minutes()
     ss = [s for s in steps if s.get('cx') and str(s.get('role')) != 'coordinator']
 
     def is_live(s):

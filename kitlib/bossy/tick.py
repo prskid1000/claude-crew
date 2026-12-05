@@ -10,9 +10,9 @@ supervise.fullSweepMinutes; due ACT lines -> the wake file). No child process.
 Inputs: idle.beatMinutes, board.rowHours, supervise.fullSweepMinutes; KIT_TICK_CLAUDE=0|1 (tests: the process check's answer).
 Outputs: the sweep's last line; idle: <state>/programs/os-timer.json lastTick + result; --wait: the ACT lines + 'WAKE seq <n>: ...'.
 Exit codes: 0 ok · 1 the sweep failed · 2 usage error.
-Sections: L26 state · L52 live · L130 tick
+Sections: L27 state · L44 live · L122 tick
 """
-import datetime, json, os, subprocess, sys, time
+import json, os, subprocess, sys, time
 import os.path as osp
 
 HERE = osp.dirname(osp.abspath(__file__))
@@ -21,6 +21,7 @@ sys.path.insert(0, osp.dirname(HERE))   # skills/: _kit + bossy.lib (the in-proc
 import bossy.lib   # noqa: E402  the namespace package, bound before kitbag's folder joins the path
 sys.path.append(HERE)
 import kitbag as kb   # noqa: E402  paths, params, the serve plugin
+from _kit.clock import epoch as ts   # noqa: E402
 
 
 # ---- state: small JSON files
@@ -31,15 +32,6 @@ def read_json(p, default=None):
         return v if isinstance(v, dict) else default
     except (OSError, ValueError):
         return default
-
-
-def ts(s):
-    """A stored stamp (ISO, Z or offset) -> epoch seconds; 0 when unreadable."""
-    try:
-        d = datetime.datetime.fromisoformat(str(s).replace('Z', '+00:00'))
-        return (d if d.tzinfo else d.astimezone()).timestamp()
-    except ValueError:
-        return 0.0
 
 
 def param(key):

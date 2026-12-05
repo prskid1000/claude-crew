@@ -2090,7 +2090,7 @@ _ICONS = {'run': "<path fill=currentColor stroke=none d='M5 3.2v9.6L12.8 8z'/>",
 def format_icon(name, label=None):
     """Format-KitIcon: one inline SVG of the page's icon set (currentColor), its <title> = the tooltip."""
     if name not in _ICONS:
-        raise ValueError(f"Format-KitIcon: unknown icon '{name}'")
+        raise ValueError(f"format_icon: unknown icon '{name}'")
     lb = enc(name if label is None else label)
     return f"<svg class='ic i-{name} hit' viewBox='0 0 16 16' role=img aria-label='{lb}'><title>{lb}</title>{_ICONS[name]}</svg>"
 

@@ -10,14 +10,7 @@ import os.path as osp
 if osp.dirname(osp.dirname(osp.abspath(__file__))) not in sys.path:   # a hook imports this as a sibling: _kit lives in skills/
     sys.path.append(osp.dirname(osp.dirname(osp.abspath(__file__))))
 from _kit import config as _config, paths as _paths
-
-
-def _read_json(f):
-    try:
-        with open(f, encoding='utf-8-sig') as h:
-            return json.load(h)
-    except (OSError, ValueError):
-        return {}
+from _kit.jsonio import read_json
 
 
 merge_cfg = _config.merge_config
@@ -49,7 +42,7 @@ def param_hot(sf, hf):
     """_kit.params.hot: the small copy of the param state when built from the state as it is now (src = .NET ticks | size)."""
     try:
         st = os.stat(sf)
-        h = _read_json(hf)
+        h = read_json(hf, {})
         return h if h.get('src') == f'{st.st_mtime_ns // 100 + 621355968000000000}|{st.st_size}' else None
     except OSError:
         return None
@@ -109,7 +102,7 @@ def kit_param(kit, key):
     if _num(v):
         return v
     rf = osp.join(kit, 'kitlib', 'bossy', 'params.registry.json')
-    m = re.search(r'default=([\d.]+)', str((_once(rf, lambda: _read_json(rf)).get('params') or {}).get(key) or ''))
+    m = re.search(r'default=([\d.]+)', str((_once(rf, lambda: read_json(rf, {})).get('params') or {}).get(key) or ''))
     try:
         return float(m.group(1)) if m and '.' in m.group(1) else int(m.group(1)) if m else 0
     except ValueError:
