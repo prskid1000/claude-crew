@@ -4,7 +4,7 @@ import datetime, os
 import os.path as osp
 
 from bossy.lib import supervise_resources as sr
-from bossy.lib import supervise_stats as ss
+from bossy.lib import supervise_stats as ss   # supervise_stats.py: its page CSS is checked by ui-check, not here
 
 
 def test_days_and_cpu_take_aware_times(kit_env):
