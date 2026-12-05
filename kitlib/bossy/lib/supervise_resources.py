@@ -11,8 +11,8 @@ cards of supervise-stats / usage / task-clock / settings-edit by dynamic scope; 
 dash_live.write_dash_files, which renders once that renderer is ported.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L994 shells · L1428 page · L2752 release ·
-  L2873 lines · L2914 cleanup · L3049 launch · L3162 pause · L3439 origin · L3481 page assets
+Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L994 shells · L1428 page · L2647 release ·
+  L2768 lines · L2809 cleanup · L2944 launch · L3057 pause · L3334 origin · L3376 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -1639,258 +1639,155 @@ def claude_sessions(procs):
     return _need('bossy.lib.sessions:process_sessions')(rows)
 
 
-def _dur(s):
-    m = int(round((s or 0) / 60))
-    return f'{m} min' if m < 60 else f'{m // 60} h {m % 60:02d}'
-
-
-def history_html(h, hx, usage=None, board=None, live=None):
-    """Sessions > History (owner 2026-12-04, refined): tiles (medians, coordinator vs agents, context per call, cache hit), ONE day
-    heatmap in hours whose row groups (Coordinator, Agents by role, Workflow runs, Other) each lead with a prose line + chips, then
-    a details drawer (numbers table, resume timelines) and the 24 h toggle. Same components as Resources / Trends; text carries every value."""
-    try:
-        return _history_html(h, hx, usage or {}, _l(board), _l(live))
-    except Exception as ex:   # a failed block says so, never a silent gap
-        return f"<p class=m>History view failed: {h.e(str(ex))}</p>"
-
-
-def _hrs(v):
-    """Hours as cells and totals show them: 21 h, 2.5 h, 25 m; none: ''."""
-    v = float(v or 0)
-    if v <= 0:
-        return ''
-    if v < 1:
-        return f'{max(1, round(v * 60))} m'
-    return f'{round(v)} h' if v >= 9.95 else f"{v:.1f}".rstrip('0').rstrip('.') + ' h'
-
-
-def _usd(v):
-    v = float(v or 0)
-    return f'${v / 1000:.1f}k' if v >= 1000 else f'${v:.0f}' if v >= 100 else f'${v:.2f}'
-
-
-def _step_days(st):
-    """An agent step's active hours per local day: its active minutes spread by its tokens per clock hour (an estimate)."""
+def coord_day_row(hx, dates):
+    """Trends > Usage: the owner's coordinator and interactive sessions' active hours per day (session_history; owner 2026-12-05: the
+    one day heatmap holds it, Sessions keeps only the supervising session + shells)."""
     from bossy.lib import supervise_stats as ss
-    m = ss.num(st.get('act') if st.get('act') is not None else st.get('min'))
-    per = {}
-    for k, hv in (st.get('hrs') or {}).items():
-        per[str(k)[:10]] = per.get(str(k)[:10], 0) + sum(ss.num(x) for x in _l(hv)[:4])
-    tot = sum(per.values())
-    if not tot:
-        t = ss.dt(st.get('at'))
-        return {t.strftime('%Y-%m-%d'): m / 60} if t and m else {}
-    return {d: m / 60 * v / tot for d, v in per.items()}
+    top = [s for s in _l((hx or {}).get('sessions')) if s and not s.get('hidden') and s.get('kind', 'interactive') in ('coordinator', 'interactive')]
+    if not top:
+        return []
+    v = [sum(ss.num((_l((s.get('days') or {}).get(d)) or [0])[0]) for s in top) / 60 or None for d in dates]   # a day: [active min, tokens, turns]
+    t = sum(x for x in v if x)
+    return [{'n': 'Coordinator h', 'mk': 'coordinator-hours-day', 'd': dates, 'v': v, 'fmt': ss.n1, 't': ss.n1(t) if t else '—', 'quiet': True,
+             'title': f"hours the owner's {len(top)} coordinator and interactive sessions were active that day; 7 d: sum"}]
 
 
-def _agg(steps):
-    """Agent steps (usage agentSteps / a run's steps) -> one row's numbers: cost, unpriced tokens + models, context per call, cache hit, compactions, hours per day."""
+def session_rollup(hx, usage, keys):
+    """Per coordinator / interactive session over the hour keys ('%Y-%m-%d %H', local): minutes running (m), tokens incl. its
+    subagents (t), agents by role {role: {m, t, n}}. An Agent-tool spawn joins its session by transcript path (<session>/subagents);
+    a workflow run step joins the session busiest in that hour (est.)."""
     from bossy.lib import supervise_stats as ss
     n, ps = ss.num, ss.ps
-    o = {'cost': 0.0, 'unp': 0, 'um': set(), 'cxn': 0, 'cxs': 0, 'pk': 0, 'comp': 0, 'cr': 0, 'rd': 0, 'days': {}, 'tok': 0}
-    for s in steps:
-        o['tok'] += n(s.get('tok'))
-        if s.get('cost') is None:
-            o['unp'] += n(s.get('tok'))
-            o['um'].add(re.sub('^claude-', '', ps(s.get('model')) or '(no model)'))
-        else:
-            o['cost'] += n(s['cost'])
-        cx = s.get('cx') if isinstance(s.get('cx'), dict) else {}
-        o['cxn'] += n(cx.get('n'))
-        o['cxs'] += n(cx.get('sum'))
-        o['pk'] = max(o['pk'], n(cx.get('pk')))
-        o['comp'] += n(cx.get('cmp'))
-        o['cr'] += n(s.get('cr'))
-        o['rd'] += n(s.get('in')) + n(s.get('cr')) + n(s.get('cw'))
-        for d, v in _step_days(s).items():
-            o['days'][d] = o['days'].get(d, 0) + v
-    o['ctx'] = o['cxs'] / o['cxn'] if o['cxn'] else None
-    o['hit'] = 100 * o['cr'] / o['rd'] if o['rd'] else None
-    return o
+    nk = len(keys)
+    rows = {}
+    for s in _l((hx or {}).get('sessions')):
+        if s and not s.get('hidden') and s.get('kind', 'interactive') in ('coordinator', 'interactive'):
+            hm, ht = s.get('hours') or {}, s.get('hourTok') or {}
+            rows[ps(s.get('id'))] = {'s': s, 'm': [n(hm.get(k)) for k in keys], 't': [n(ht.get(k)) for k in keys], 'roles': {}}
+    busiest = [max(rows.values(), key=lambda r, i=i: r['m'][i]) if any(r['m'][i] for r in rows.values()) else None for i in range(nk)]
+    steps = [(st, re.search(r'([0-9a-f]{8}-[0-9a-f-]{27})[\\/]subagents[\\/]', ps(st.get('tf')))) for st in _l((usage or {}).get('agentSteps')) if isinstance(st, dict)]
+    steps += [(st, None) for r in _l((usage or {}).get('runs')) if isinstance(r, dict) for st in _l(r.get('steps')) if isinstance(st, dict)]
+    for si, (st, mt) in enumerate(steps):
+        hrs = st.get('hrs') if isinstance(st.get('hrs'), dict) else {}
+        tok_of = lambda k: sum(n(x) for x in _l(hrs.get(k))[:4])   # in, out, cache read, cache write
+        tot = sum(tok_of(k) for k in hrs)
+        act = n(st.get('act') if st.get('act') is not None else st.get('min'))
+        for i, k in enumerate(keys):
+            tk = tok_of(k)
+            r = (rows.get(mt.group(1)) if mt else busiest[i]) if tk else None
+            if not r:
+                continue
+            rl = r['roles'].setdefault(ps(st.get('role')) or 'agent', {'m': [0.0] * nk, 't': [0.0] * nk, 'n': set()})
+            r['t'][i] += tk
+            rl['t'][i] += tk
+            rl['m'][i] += act * tk / tot if tot else 0
+            rl['n'].add(si)
+    return rows
 
 
-def _run_of(s, runs):
-    """A workflow step session's run: its start inside the run (5 min slack); overlapping runs: the step's role first, then the latest start."""
+def _map_h0(at):
+    """The resource map's 24 clock hours: the first hour and the 'YYYY-MM-DD HH' keys (local)."""
     from bossy.lib import supervise_stats as ss
-    t0, role = ss.dt(s.get('first')), ss.ps(s.get('step')).split(' · ')[0]
-    pad = datetime.timedelta(minutes=5)
-    c = [r for r in runs if t0 and (r0 := ss.dt(r.get('started'))) and r0 - pad <= t0 <= (ss.dt(r.get('at')) or t0) + pad]
-    return max(c, key=lambda r: (bool(role) and role in ss.ps(r.get('roles')), ss.dt(r.get('started'))), default=None)
+    at = ss.dt(at) or datetime.datetime.now()
+    h0 = at.replace(minute=0, second=0, microsecond=0) - datetime.timedelta(hours=23)
+    return h0, [(h0 + datetime.timedelta(hours=i)).strftime('%Y-%m-%d %H') for i in range(24)]
 
 
-def _history_html(h, hx, usage, board, live):
+def _map_line(h0, name, sub, hv, tip, cell, vals, title=''):
+    """One row of a 24 h map (the Resources map's row): name, 24 split cells (heat_cells), the right-hand values."""
     from bossy.lib import supervise_stats as ss
-    e, ps, sh, n, cn = ss.enc, ss.ps, ss.heat_shade, ss.num, ss.compact_num
-    sess = [s for s in _l((hx or {}).get('sessions')) if s]
-    if not sess:
+    e = ss.enc
+    cells = ss.heat_cells(hv, h0, f'{name}, per hour, last 24 h', lambda x: f'{name} · {tip(x)}', cell, 'sp')
+    gc = ''.join(f"<span class='gc{' z' if v in ('0', '') else ''}'>{e(v)}</span>" for v in vals)
+    return {'busy': any(x[0] or x[1] for x in hv), 'html': f"<div class=gk><span class=gn title='{e(title or name)}'>{e(name)}{f'<small>{e(sub)}</small>' if sub else ''}</span>{cells}{gc}</div>"}
+
+
+def _map_group(gid, name, cnt, rows, what, open_=False, chip='', top=0):
+    """A folding row group of a 24 h map (the Resources map's rgg); no rows: none (an empty group is never drawn); top: rows past it
+    fold behind one "N more" line."""
+    from bossy.lib import supervise_stats as ss
+    if not rows:
         return ''
-    dates = list(hx.get('days') or [])
-    top = [s for s in sess if not s.get('hidden') and s.get('kind', 'interactive') in ('coordinator', 'interactive')]
-    steps = [s for s in _l(usage.get('agentSteps')) if isinstance(s, dict)]
-    runs = [r for r in _l(usage.get('runs')) if isinstance(r, dict)]
-    since = ss.dt(usage.get('since'))
-    win = f" since {since.strftime('%m-%d')}" if since else ''
-
-    def chips(cost, unp=0, um=(), ctx=None, hit=None, comp=0, pk=0):
-        c = [f"<span class='chip ls' title='est. cost (budget.prices)'>{e(_usd(cost))}</span>"]
-        if unp:
-            c.append(f"<span class='chip warn' title='{e('not in budget.prices: ' + ', '.join(sorted(um)))}'>+{e(cn(unp))} tokens unpriced</span>")
-        if ctx:
-            c.append(f"<span class='chip ls' title='avg tokens the model read per call (fresh in + cache read + cache write){f' · peak {cn(pk)}' if pk else ''}'>context {e(cn(ctx))}</span>")
-        if hit is not None:
-            c.append(f"<span class='chip ls' title='cache read / all tokens read'>{round(hit)}% cache</span>")
-        if comp:
-            c.append(f"<span class='chip warn' title='context compactions: the context filled up'>{ss.rnd(comp)} compactions</span>")
-        return ''.join(c)
-
-    def day_row(name, sub, tip, days, keep=True, cls=''):   # days: {date: [hours, tokens, turns] or hours}
-        vv = [days.get(d) for d in dates]
-        hv = [(x[0] if isinstance(x, (list, tuple)) else x) or None for x in vv]
-        tips = [(f"{_hrs(x[0]) or '0 m'} active · {cn(x[1]) or 0} tokens · {x[2]} turns" if isinstance(x, (list, tuple)) else f'{_hrs(x)} active (est.)') if x else 'idle' for x in vv]
-        return {'n': name, 'subh': sub, 'title': tip, 'v': hv if keep else [None] * len(dates), 'tips': tips, 'fmt': _hrs, 'keep': keep, 'cls': cls, 'quiet': True,
-                't': _hrs(sum(n(x) for x in hv if x))}
-
-    def ctx_of(ss_):   # call-weighted context per call of sessions
-        c = sum(n(s.get('calls')) for s in ss_ if s.get('ctx'))
-        return sum(n(s['ctx']) * n(s.get('calls')) for s in ss_ if s.get('ctx')) / c if c else None
-
-    def hit_of(ss_):
-        rd = sum(n(s['tok']['in']) + n(s['tok']['cr']) + n(s['tok']['cw']) for s in ss_)
-        return 100 * sum(n(s['tok']['cr']) for s in ss_) / rd if rd else None
-    now_by, live_role = {}, {}
-    for b in board:   # live board agents: by role, and under their session (the transcript sits in <session>/subagents)
-        who = ps(b.get('agent')) + (f" ({ps(b.get('run'))})" if b.get('run') else '')
-        live_role.setdefault(ps(b.get('type')), []).append(who)
-        m = re.search(r'([0-9a-f]{8}-[0-9a-f-]{27})[\\/]subagents', ps(b.get('transcript')))
-        if m:
-            now_by.setdefault(m.group(1), []).append(who)
-    lname = {ps(x.get('session')): ps(x.get('name')) for x in live if isinstance(x, dict) and x.get('session')}
-    rows = []
-    # coordinator: the owner's interactive sessions; role + live name, Claude's title under it, the resume command on a copy chip
-    c_days = lambda s: {d: [v[0] / 60, v[1], v[2]] for d, v in (s.get('days') or {}).items()}
-    tc = sum(s['active'] for s in top) / 3600
-    rows.append({'hd': 'Coordinator', 'g': 'coord', 'cn': len(top),
-                 'ex': e(f"{len(top)} sessions · {_hrs(tc) or '0 m'} active · {sum(s['turns'] for s in top)} turns · {sum(s['resumes'] for s in top)} resumes · "
-                         f"{sum(s['agents'] for s in top)} agents spawned") + chips(sum(n(s.get('cost')) for s in top), sum(n(s.get('unpriced')) for s in top),
-                                                                                   {m for s in top for m in _l(s.get('unpricedModels'))}, ctx_of(top), hit_of(top), sum(s['compactions'] for s in top))})
-    for s in top:
-        nw = now_by.get(s['id'])
-        cp = f"<code class=cp data-cp='claude --resume {e(s['id'])}' title='click: copy claude --resume {e(s['id'])}'>copy resume</code>"
-        sub = (e(s['title']) + (f" · now: {e(', '.join(nw))}" if nw else '') + f" · last {h.when(s['last'])} · {cp}"
-               + chips(s.get('cost'), s.get('unpriced'), _l(s.get('unpricedModels')), s.get('ctx'), None, s['compactions'], s.get('ctxPk')))
-        lab = s.get('kind', 'interactive') + (f" · {lname[s['id']]}" if s['id'] in lname else '')
-        rows.append(day_row(lab, sub, f"session {s['id']} · {s['title']}", c_days(s)))
-    # agents by role: the Agent-tool spawns of the usage pass (its window); live board agents named
-    by_role = {}
-    for s in steps:
-        by_role.setdefault(ps(s.get('role')) or 'agent', []).append(s)
-    ag = _agg(steps)
-    rows.append({'hd': 'Agents by role', 'g': 'agents', 'cn': len(steps),
-                 'ex': e(f"{len(steps)} spawns in {len(by_role)} roles{win} · {_hrs(sum(ag['days'].values())) or '0 m'} agent time (est.)")
-                 + chips(ag['cost'], ag['unp'], ag['um'], ag['ctx'], ag['hit'], ag['comp'], ag['pk'])})
-    for role, ss_ in sorted(by_role.items(), key=lambda kv: -len(kv[1])):
-        a = _agg(ss_)
-        last = max(ss_, key=lambda s: ps(s.get('at')))
-        lr = live_role.get(role)
-        sub = e(f"{len(ss_)} spawns") + (f" · now: {e(', '.join(lr))}" if lr else '') + chips(a['cost'], a['unp'], a['um'], comp=a['comp'])
-        hit = f" · {round(a['hit'])}% cache" if a['hit'] is not None else ''
-        tip = (f"{role}: {len(ss_)} Agent-tool spawns{win} · latest: {ps(last.get('label'))} · context {cn(a['ctx']) or '—'} per call{hit}"
-               ' · cells: active hours spread by tokens per hour (est.)')
-        rows.append(day_row(role, sub, tip, a['days']))
-    # workflow runs: one row per run; its workflow step sessions (a harness-started CLI) fold into it by time
-    wf_s = [s for s in sess if s.get('kind') == 'workflow']
-    fold_of, left = {}, []
-    for s in wf_s:
-        r = _run_of(s, runs)
-        (fold_of.setdefault(r['id'], []) if r else left).append(s)
-    rows.append({'hd': 'Workflow runs', 'g': 'runs', 'cn': len(runs),
-                 'ex': e(f"{len(runs)} runs{win} · {sum(int(n(r.get('done'))) for r in runs)}/{sum(int(n(r.get('total'))) for r in runs)} steps · "
-                         f"{sum(int(n(r.get('merged'))) for r in runs)} MRs merged · {len(wf_s) - len(left)} step sessions folded in"
-                         + (f', {len(left)} matched no run' if left else ''))
-                 + chips(sum(n(r.get('cost')) for r in runs) + sum(n(s.get('cost')) for s in wf_s))})
-    for r in runs:
-        a = _agg(_l(r.get('steps')) or [r])
-        fs = fold_of.get(r['id'], [])
-        for s in fs:
-            for d, v in c_days(s).items():
-                a['days'][d] = a['days'].get(d, 0) + v[0]
-        tasks = ', '.join(ps(t) for t in _l(r.get('tasks'))[:3])
-        sub = (e(f"{ps(r.get('status'))} · {ps(r.get('done'))}/{ps(r.get('total'))} steps" + (f' · +{len(fs)} step sessions' if fs else ''))
-               + chips(a['cost'] + sum(n(s.get('cost')) for s in fs), a['unp'], a['um'], comp=a['comp']))
-        tip = ' · '.join(x for x in (f"run {ps(r.get('run'))} ({ps(r.get('id'))})", ps(r.get('label')), tasks and f'task {tasks}', ps(r.get('roles')),
-                                     f"context {cn(a['ctx'])} per call" if a['ctx'] else '', 'cells: active hours (est.)') if x)
-        rows.append(day_row(ps(r.get('run')), sub, tip, a['days'], cls='fh l-fixed'))
-    if left:
-        sub = e(f"{len(left)} sessions · roles: {', '.join(sorted({ps(s.get('step')).split(' · ')[0] for s in left if s.get('step')})) or '—'}") + chips(sum(n(s.get('cost')) for s in left))
-        dd = {}
-        for s in left:
-            for d, v in c_days(s).items():
-                dd[d] = dd.get(d, 0) + v[0]
-        rows.append(day_row('step sessions, no run matched', sub, 'workflow step sessions whose start falls in no run of the usage window', dd))
-    # other: headless calls, empty sessions; under 2 min with no tokens: folded behind the idle-rows toggle
-    oth = [s for s in sess if s not in top and s.get('kind') != 'workflow']
-    rows.append({'hd': 'Other', 'g': 'other', 'cn': len(oth),
-                 'ex': e(f"{len([s for s in oth if s.get('kind') == 'headless'])} headless calls · {len([s for s in oth if s.get('kind') == 'empty'])} empty · "
-                         f"{len([s for s in oth if s.get('hidden')])} under 2 min with no tokens (folded)")})
-    for s in oth:
-        rows.append(day_row(f"{s.get('kind', 'session')} · {ps(s['title'])[:30]}", '', f"session {s['id']} · {s['title']} · {_usd(s.get('cost'))}", c_days(s), keep=False))
-    heat = ss.day_heat(rows, dates, 'Sessions — active per day', f'{len(dates)} d')
-    heat = re.sub(r"<div class=rgg data-g='dg-(agents|runs|other)'><div class='gk rgh dgh'><button type=button class=rgb aria-expanded=true>",   # Resources' pattern: later groups start folded
-                  r"<div class='rgg cl' data-g='dg-\1'><div class='gk rgh dgh'><button type=button class=rgb aria-expanded=false>", heat)
-    leg = h.legend('cell = active hours that day · agents and runs: est.', 'a cell = active hours that day (gaps over idle.beatMinutes not counted); agent and run rows spread each spawn\'s '
-                   'active minutes over its hours by tokens (an estimate); right column = the window total · chips: est. cost (budget.prices), avg context per model call, cache hit, compactions')
-    # tiles: medians first, coordinator vs agents, context per call, cache hit
-    def med(xs):
-        xs = sorted(n(x) for x in xs if x is not None)
-        return (xs[len(xs) // 2] if len(xs) % 2 else (xs[len(xs) // 2 - 1] + xs[len(xs) // 2]) / 2) if xs else None
-    act = [s['active'] for s in top]
-    md = med(act)
-    tc_cost = sum(n(s.get('cost')) for s in top)
-    rc = sum(n(r.get('cost')) for r in runs)
-    wf_cost = sum(n(s.get('cost')) for s in wf_s)
-    cx_c = ctx_of(top)
-    hit_all = (100 * (sum(n(s['tok']['cr']) for s in top) + ag['cr']) / (sum(n(s['tok']['in']) + n(s['tok']['cr']) + n(s['tok']['cw']) for s in top) + ag['rd'])
-               if sum(n(s['tok']['in']) + n(s['tok']['cr']) + n(s['tok']['cw']) for s in top) + ag['rd'] else None)
-    comp = sum(s['compactions'] for s in top) + ag['comp']
-    kt = [{'v': _dur(md) if md is not None else '—', 'l': 'median session', 'tip': f"median active time of {len(act)} coordinator sessions · avg {_dur(sum(act) / len(act)) if act else '—'}"},
-          {'v': _hrs(tc) or '0 m', 'l': f'coordinator · {_usd(tc_cost)}', 'tip': f"coordinator sessions: {_hrs(tc)} active, est. {_usd(tc_cost)} ({len(dates)} d)"},
-          {'v': str(len(steps)), 'l': f"agents · {_usd(ag['cost'] + rc + wf_cost)}",
-           'tip': f"{len(steps)} Agent-tool spawns + {len(runs)} workflow runs{win} + {len(wf_s)} step sessions: est. {_usd(ag['cost'])} + {_usd(rc)} + {_usd(wf_cost)}"},
-          {'v': cn(cx_c) if cx_c else '—', 'l': 'context per call · coordinator', 'tip': 'call-weighted avg tokens the model read per call (fresh in + cache read + cache write)'},
-          {'v': cn(ag['ctx']) if ag['ctx'] else '—', 'l': 'context per call · agents', 'tip': f"avg over {ss.rnd(ag['cxn'])} agent calls{win}"},
-          {'v': f'{round(hit_all)}' if hit_all is not None else '—', 'u': '%', 'l': 'cache hit', 'tip': 'cache read / all tokens read, coordinator + agents'},
-          {'v': str(ss.rnd(comp)), 'l': 'compactions', 't': 'watch' if comp else None, 'tip': 'context compactions: coordinator + agents'}]
-    at = h.at
-    h0 = (at - datetime.timedelta(hours=23)).replace(minute=0, second=0, microsecond=0)
-    hk = lambda s, i: n((s.get('hours') or {}).get((h0 + datetime.timedelta(hours=i)).strftime('%Y-%m-%d %H')))
-    hrs = ''.join(f"<div class=gk><span class=gn title='{e(s['title'])}'>{e(s.get('kind', 'session'))}<small>{e(ps(s['title'])[:40])}</small></span>"
-                  + ss.heat_cells([[hk(s, i)] for i in range(24)], h0, f"{s['title']} active minutes per hour", lambda hv: f'{ss.heat_num(hv[0]) or 0} min active',
-                                  cell=lambda hv: [sh(n(hv[0]) / 60), ss.heat_num(hv[0])])
-                  + f"<span class=gc>{_hrs(sum(hk(s, i) for i in range(24)) / 60)}</span></div>" for s in top)
-    hrs = f"<div id=sh-hours class='gks w1' hidden>{hrs}</div>"
-
-    def detail(s):
-        segs = _l(s.get('segs'))
-        lm = max([n(x[2]) for x in segs] + [1])
-        tl = ''.join(f"<div class=shr><span class=shl>{e(_hm(a, '%m-%d %H:%M'))} → {e(_hm(b, '%m-%d %H:%M'))}</span><span class=shb><i class={'hi' if sh(n(m) / lm) >= 55 else ''} "
-                     f"style='--a:{sh(n(m) / lm)}%;width:{max(2, round(100 * n(m) / lm))}%'></i></span><b>{e(_dur(m))}</b></div>" for a, b, m in segs)
-        return h.fold(f"sh-{re.sub(r'[^\w-]', '', ps(s['id']))[:12]}", ps(s['title']), {'h': f"{s['resumes']} resumes · {e(_dur(s['active']))}"},
-                      f"<p class=m>Resume timeline (process start → end)</p><div class=sht>{tl}</div>", tag='h4', cls='sub')
-    pt = lambda v: '—' if v is None else (f'{ss.rnd(v / 60)} min' if v >= 60 else f'{ss.rnd(v)} s')
-    table = h.table(['~Session', 'Resumes', 'Active', 'Longest', 'Turns', 'Per turn', 'Out', 'Cache read', 'Cache write', 'Context', 'Compactions', 'Agents', 'Tools', 'Cost'],
-                    [[{'h': f"<b>{e(s.get('kind', 'session'))}</b> {e(s['title'])}"}, s['resumes'], _dur(s['active']), _dur(s['longest']), s['turns'], pt(s.get('perTurn')),
-                      cn(s['tok']['out']) or '0', cn(s['tok']['cr']) or '0', cn(s['tok']['cw']) or '0', cn(s.get('ctx')) or '—', s['compactions'], s['agents'],
-                      {'h': f"<span title='{e(' · '.join(f'{a} {b}' for a, b in _l(s.get('top'))))}'>{e(cn(s['tools']) or '0')}</span>"}, _usd(s.get('cost'))] for s in top])
-    drawer = h.fold('sh-details', 'Session details', len(top), f"<div class='sxb shx'>{table}</div>{''.join(detail(s) for s in top)}", tag='h4', cls='sub')
-    inner = (f"{ss.tiles(kt)}{heat}{leg}<button type=button class=ga data-tg=sh-hours aria-expanded=false>24 h</button>{hrs}{drawer}")
-    return h.fold('ss-history', 'History', f"{len(top)} coordinator sessions · {len(steps)} agent spawns · {len(runs)} runs · {len(dates)} d", inner, cls='sub')
+    more = rows[top:] if top else []
+    body = ss.heat_rows(rows[:top] if top else rows, what, '24 h') + (
+        f"<button type=button class=gkx data-k='{ss.enc(what)}-more' aria-expanded=false>{len(more)} more {ss.enc(what)}</button><div class=gki>{''.join(r['html'] for r in more)}</div>" if more else '')
+    return (f"<div class='rgg{'' if open_ else ' cl'}' data-g='{gid}'><div class='gk rgh'><button type=button class=rgb aria-expanded={'true' if open_ else 'false'}>"
+            f"<span class=gn0>{ss.enc(name)}</span><span class=gcn>{ss.enc(cnt)}</span>{chip}</button></div>{body}</div>")
 
 
-HISTORY_CSS = ('.shx .ht,.shs .ht{background:color-mix(in srgb,var(--slate) var(--a),var(--sf2))}.shx .ht{display:block;padding:1px 4px;border-radius:2px;'
-               'font-variant-numeric:tabular-nums;white-space:nowrap}.shx .ht.hi,.shs .ht.hi,.shs .ht.hi>*{color:var(--hmt,var(--fg))}'
-               '.sht{display:grid;gap:3px;margin:4px 0 8px}.shr{display:grid;grid-template-columns:minmax(0,22em) 1fr auto;gap:8px;align-items:center}'
-               '.shb{display:block;height:12px;background:var(--sf2);border-radius:2px}.shb i{display:block;height:100%;border-radius:2px;'
-               'background:color-mix(in srgb,var(--slate) var(--a),var(--sf2))}@media(max-width:700px){.shr{grid-template-columns:1fr auto}.shb{grid-column:1/-1;order:1}}')
+def _map_frame(h0, what, cols, mk, groups, lg):
+    from bossy.lib import supervise_stats as ss
+    head = (f"<div class='gk gh'><span class=gn>{ss.enc(what)}</span><span class='gs0 hrs' aria-hidden=true>{ss.hour_head(h0)}</span>"
+            + ''.join(f'<span class=gc><small>{c}</small></span>' for c in cols) + '</div>')
+    return f"<div class='gks w5 cpg rsh' data-mk={mk}>{head}{''.join(groups)}</div>{lg}"
+
+
+def _mins(m):
+    """now / peak / avg minutes of 24 hours (avg over the hours it ran)."""
+    from bossy.lib import supervise_stats as ss
+    nz = [x for x in m if x]
+    return [ss.heat_num(m[-1]) or '0', ss.heat_num(max(m)) if nz else '0', ss.heat_num(sum(nz) / len(nz)) if nz else '0']
+
+
+def usage_map(hx, usage, at):
+    """Sessions (owner 2026-12-05: "like cpu and ram map"): row = a coordinator session, cell = minutes running (top) / tokens incl.
+    subagents (bottom); its agents by role in a folded group; right: now / peak / avg min, tokens 24 h, agents."""
+    from bossy.lib import supervise_stats as ss
+    from bossy.lib.usage import legend
+    cn = ss.compact_num
+    h0, keys = _map_h0(at)
+    rows = {k: r for k, r in session_rollup(hx, usage, keys).items() if any(r['m']) or any(r['t'])}
+    if not rows:
+        return ''
+    mx_t = max([x for r in rows.values() for x in r['t']] + [1])
+    tip = lambda x: f"{ss.heat_num(x[0]) or 0} min running · {cn(x[1]) or 0} tokens incl. subagents"
+    cell = lambda x: [ss.heat_shade(x[0] / 60), ss.heat_num(x[0]), ss.heat_shade(x[1] / mx_t), cn(x[1]) if x[1] else '']
+    line = lambda name, sub, r, n_ag, title='': _map_line(h0, name, sub, [[r['m'][i], r['t'][i]] for i in range(24)], tip, cell,
+                                                          _mins(r['m']) + [cn(sum(r['t'])) or '0', str(n_ag)], title)
+    order = sorted(rows.items(), key=lambda kv: -sum(kv[1]['t']))
+    title_of = lambda k, r: ss.ps(r['s'].get('title')) or k[:8]
+    comp = sum(int(ss.num(r['s'].get('compactions'))) for r in rows.values())
+    chip = f"<span class='chip s-oth' title='context compactions: the context filled up'>{comp} compactions</span>" if comp else ''
+    groups = [_map_group('ug-sessions', 'coordinator sessions', len(rows), [line(title_of(k, r), ss.ps(r['s'].get('kind')), r, sum(len(x['n']) for x in r['roles'].values()),
+                                                                                 f'session {k}') for k, r in order], 'sessions', True, chip)]
+    groups += [_map_group(f"ug-{re.sub(r'[^0-9a-f-]', '', k)[:12]}", f'agents of {title_of(k, r)}', f"{len(r['roles'])} roles",
+                          [line(rn, '', x, len(x['n']), f'{rn}: agent minutes spread over its hours by tokens (est.)') for rn, x in sorted(r['roles'].items(), key=lambda kv: -sum(kv[1]['t']))], 'roles')
+               for k, r in order]
+    lg = legend('cell = minutes running / tokens incl. subagents', 'top = minutes the session ran that clock hour, bottom = tokens it and its agents used '
+                '(fresh in + output + cache read + cache write; a workflow step joins the busiest session of its hour) · outlined = now')
+    return _map_frame(h0, 'session · agent role · hour', ('now min', 'peak min', 'avg min', 'tokens', 'agents'), 'usage-hour', groups, lg)
+
+
+def shells_map(hx, at):
+    """Shells (owner 2026-12-05): row = a shell command (session_history cmd_label) under its session, cell = minutes running (top) /
+    est. tokens in (the command the model sent) and out (the result it got back) (bottom); right: now / peak / avg min, in, out."""
+    from bossy.lib import supervise_stats as ss
+    from bossy.lib.usage import legend
+    cn = ss.compact_num
+    h0, keys = _map_h0(at)
+    groups, mx = [], [1]
+    data = []
+    for s in _l((hx or {}).get('sessions')):
+        sh = (s or {}).get('shells') or {}
+        labs = {}
+        for i, k in enumerate(keys):
+            for lb, x in (sh.get(k) or {}).items():
+                labs.setdefault(lb, [[0.0, 0, 0, 0] for _ in range(24)])[i] = [ss.num(v) for v in _l(x)[:4]]
+        if labs:
+            data.append((s, labs))
+            mx += [c[2] for v in labs.values() for c in v]
+    mo = max(mx)
+    tip = lambda x: f"{ss.heat_num(x[0]) or 0} min running · {int(x[3])} calls · in {cn(x[1]) or 0} · out {cn(x[2]) or 0} tokens (est.)"
+    cell = lambda x: [ss.heat_shade(x[0] / 60), ss.heat_num(x[0]), ss.heat_shade(x[2] / mo), f'{cn(x[1])}↓ {cn(x[2])}↑' if x[1] or x[2] else '']
+    for s, labs in sorted(data, key=lambda d: -sum(c[0] for v in d[1].values() for c in v)):
+        rows = [_map_line(h0, lb, '', v, tip, cell, _mins([c[0] for c in v]) + [cn(sum(c[1] for c in v)) or '0', cn(sum(c[2] for c in v)) or '0'])
+                for lb, v in sorted(labs.items(), key=lambda kv: -sum(c[0] for c in kv[1]))]
+        groups.append(_map_group(f"us-{re.sub(r'[^0-9a-f-]', '', ss.ps(s.get('id')))[:12]}", ss.ps(s.get('title')) or ss.ps(s.get('id'))[:8], f'{len(rows)} commands', rows, 'commands', not groups, top=12))
+    if not groups:
+        return ''
+    lg = legend('cell = minutes running / tokens in ↓ out ↑ (est.)', 'top = minutes its calls ran, from the call to its result, by the start hour; bottom = est. tokens '
+                '(bytes / 4) the model sent (the command) and got back (the result) · outlined = now')
+    return _map_frame(h0, 'session · command · hour', ('now min', 'peak min', 'avg min', 'in', 'out'), 'shells-hour', groups, lg)
 
 
 def _try(errs, name, fn, default=None):
@@ -2399,7 +2296,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
             dr['d'] = d7   # Trends aligns the rows by date
         fd_w = sorted([{'d': d7[i], 'n': ii} for i in range(7) for ii in [rnd(num(fd[i]))] if ii], key=lambda x: -x['n'])[:1]
         kh_ex = f"{s7(fd)} agents failed, most on {fd_w[0]['d']} ({fd_w[0]['n']})" if fd_w else 'all green: no agent failed'
-        day_more = (list(ss.qa_day_rows(h, st.get('qa')) or []) + list(_try_need('bossy.lib.testplan:plan_day_rows', st.get('plan'), default=[]) or []) + list(up.get('dayRows') or [])
+        day_more = (list(ss.qa_day_rows(h, st.get('qa')) or []) + list(_try_need('bossy.lib.testplan:plan_day_rows', st.get('plan'), default=[]) or []) + list(up.get('dayRows') or []) + coord_day_row(j.get('sessionHistory'), d7)
                     + [{'hd': 'Kit health', 'g': 'kit', 'ex': e(kh_ex)}] + h_rows + list(ss.disk_day_rows(h, st.get('writes'), disk_w, d_days) or [])
                     + list(ss.repo_day_rows(h, st.get('repos'), st.get('sync'), lv, d7, r_tot) or []))
 
@@ -2459,33 +2356,29 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
 
     def sh_flag(rows):   # STALLED / ORPHAN (stuck, idle reap): its group opens itself
         return any(ps(x.get('state')) not in ('', 'running') for x in rows)
+    # owner 2026-12-05: two sections, each a 24 h map like Resources: Sessions (minutes / tokens incl. subagents), Shells (minutes / est. tokens
+    # in and out); the lists keep only what the maps lack: the supervising session's live state, the live shells (PID, state, command)
+    sup = (next((s for s in sess_l if s.get('me')), None) or max((s for s in sess_l if s.get('coordinating')), key=lambda s: ps(s.get('beat')), default=None)
+           or (sess_l[0] if sess_l else None))
+    sup_line = ''
+    if sup:
+        sup_line = (f"<p class=m data-f=session.state>supervising: <b>{e(ps(sup.get('name')) + (' ' + ps(sup.get('holderPid')) if not sup.get('session') else ''))}</b> · "
+                    f"{'coordinating' if sup.get('coordinating') else 'interactive'} · started {when(sup.get('started'))} · beat {when(sup.get('beat'))}"
+                    + (f" · RAM {n1(sup['ram'])} GB" if sup.get('ram') is not None else '') + '</p>')
 
-    def k_id(*xs):   # a fold's id: stable across sweeps, so its open state survives the in-place refresh (kc-open)
-        return 'ss-' + '-'.join(re.sub(r'[^\w-]+', '-', ps(x)).strip('-').lower()[:48] for x in xs)
-
-    def sess_fold(s):
-        own, ags = _l(s.get('shells')), s['agents']
-        n_sh = sum(len(_l(a.get('shells'))) for a in ags) + len(own)
-        rl = [ps(x) for x in _l(s.get('runs')) if x]
-        name = ps(s.get('name')) + (f" {ps(s.get('holderPid'))}" if not s.get('session') else '')
-        cnt = (f"{'coordinating' if s.get('coordinating') else 'interactive'} · {len(rl)} runs{': ' + e(', '.join(rl)) if rl else ''} · {len(ags)} agents · "
-               f"started {when(s.get('started'))} · beat {when(s.get('beat'))} · {n_sh} shells" + (f" · RAM {n1(s['ram'])} GB" if s.get('ram') is not None else ''))
-        body = (f"<p class=m>cwd {e(s['cwd'])}</p>" if s.get('cwd') and not s.get('session') else '') + ''.join(
-            fold(k_id(s.get('session') or s.get('holderPid'), a['name']), ps(a['name']), len(_l(a.get('shells'))), sh_table(_l(a.get('shells'))), open=sh_flag(_l(a.get('shells'))), tag='h4', cls='sub')
-            for a in ags) + fold(k_id(s.get('session') or s.get('holderPid'), 'own'), 'session shells', len(own), sh_table(own), open=sh_flag(own), tag='h4', cls='sub')
-        return fold(k_id(s.get('session') or s.get('holderPid')), name + (' (supervising)' if s.get('me') else ''), {'h': cnt}, body, open=sh_flag(sh_rows_of(s)), cls='sub')
-
-    def sh_rows_of(s):
-        return [x for a in s['agents'] for x in _l(a.get('shells'))] + _l(s.get('shells'))
-    c_oth = _l(j.get('claude_other'))
-    sess_html = (''.join(sess_fold(s) for s in sess_l)
-                 + fold('ss-other', 'Other shells', len(sh_other), sh_table(sh_other), open=sh_flag(sh_other), cls='sub')
-                 + (fold('ss-claude-other', 'other claude (not this kit)', len(c_oth), table(['PID', 'Started', '~Dir', 'RAM GB'], [[x.get('pid'), {'h': when(x.get('created'))}, ps(x.get('cwd')), n1(x.get('ram'))] for x in c_oth]), cls='sub') if c_oth else '')
-                 + history_html(h, j.get('sessionHistory'), st.get('usage'), j.get('boardLive'), sess_l))
+    def map_view(fn, what, none):
+        try:
+            return fn() or f'<p class=m>{none}</p>'
+        except Exception as ex:   # a failed block says so, never a silent gap
+            return f'<p class=m>{what} failed: {e(str(ex))}</p>'
+    hx = j.get('sessionHistory')
+    sess_html = sup_line + map_view(lambda: usage_map(hx, st.get('usage'), at), 'Sessions map', 'no session ran in 24 h')
+    shells_html = ((fold('ss-live', 'Live shells', len(sh_rows), sh_table(sh_rows), open=sh_flag(sh_rows), cls='sub') if sh_rows else '')
+                   + map_view(lambda: shells_map(hx, at), 'Shells map', 'no shell call in 24 h'))
     sx_p, set_html = {'json': None, 'keys': None}, ''
     if want('tuning'):
         set_html, sx_p = _tuning_html(h, st)
-    css = PAGE_CSS + ss.STATS_CSS + HISTORY_CSS
+    css = PAGE_CSS + ss.STATS_CSS
     fav = f"<link rel=icon href='data:image/svg+xml,{urllib.parse.quote(mark, safe='-_.~')}'>" if mark else ''
     title = f"Supervisor {at.strftime('%H:%M')}" + (f' · {n_act} ACT' if n_act else '')
     brand = f'<header class=top><div class=brand>{mark}<span>claude-crew</span><small>Supervisor</small></div>'
@@ -2493,8 +2386,8 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     due_at = (at + datetime.timedelta(minutes=num(due_min))).strftime('%H:%M')
     head_sec = (f"<div class=meta><span id=age class=chip title='Last sweep {at.strftime('%Y-%m-%d %H:%M')} (times: UTC{io[-6:]})' data-at='{io}' data-next='{e(next_min)}'></span>"
                 f"<span id=nx title='{e(j.get('next'))}' data-due='{due_at}' data-dn='{e(due_min)}' data-tail='{e(nx_tail)}'>next {due_at}</span>"
-                f"<span id=lvs class=chip data-rs='{rnd(num(ss.param('dashboard.keepAliveSec')))}' title='the last sweep'>as of {at.strftime('%H:%M')}</span></div>"
-                f"<nav class=jl aria-label='Sections'>{''.join(f'<a href={chr(39)}#sec-{a}{chr(39)}>{b}</a>' for a, b in (('flags', 'Flags'), ('runs', 'Runs'), ('machine', 'Machine'), ('trends', 'Trends'), ('internals', 'Kit internals')))}"
+                f"<span id=lvs class=chip data-rs='{rnd(num(ss.param('dashboard.keepAliveSec')))}' hidden></span></div>"
+                f"<nav class=jl aria-label='Sections'>{''.join(f'<a href={chr(39)}#sec-{a}{chr(39)}>{b}</a>' for a, b in (('flags', 'Flags'), ('runs', 'Runs'), ('sessions', 'Sessions'), ('shells', 'Shells'), ('machine', 'Machine'), ('trends', 'Trends'), ('internals', 'Kit internals')))}"
                 f"<span class='chip lv ACT'>{n_act} ACT</span><span class='chip lv WATCH'>{n_watch} WATCH</span></nav><span id=kc-title hidden>{e(title)}</span>{ps(sx_p.get('keys'))}")
     tbar = ("<div class=sp></div>"
             "<div class=tb><input id=q type=search placeholder='Filter  ( / )' aria-label='Filter the page'><button id=ar class=ib type=button aria-pressed=true aria-label='Auto-refresh on each new sweep' title='Auto-refresh on each new sweep'>"
@@ -2542,7 +2435,9 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
         cnt = (f"{ps(up.get('nRunning'))} running · " if up.get('nRunning') else '') + (ps(up.get('runsN')) if up.get('runsN') else 'none ended in 7 days')
         secs['runs'] = section('runs', 'Runs', cnt, f'<p class=fclr hidden>Runs: <b></b> <button type=button>Clear</button></p>{ps(runs_h)}', open=True, extra=as_of)
     if want('sessions'):
-        secs['sessions'] = section('sessions', 'Sessions', f'{len(sess_l)} sessions · {len(sh_rows)} shells', sess_html, open=sh_flag(sh_rows), extra=as_of)   # owner 2026-12-04: sessions + shells, one section
+        secs['sessions'] = section('sessions', 'Sessions', '', sess_html, extra=as_of)   # owner 2026-12-05: two maps, Sessions and Shells
+    if want('shells'):
+        secs['shells'] = section('shells', 'Shells', f'{len(sh_rows)} live' if sh_rows else '', shells_html, open=sh_flag(sh_rows), extra=as_of)
     if want('machine'):
         secs['machine'] = section('machine', 'Machine and resources', '', ps(machine_html), extra=as_of)
     if want('trends'):
@@ -2550,7 +2445,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     if want('tuning'):
         secs['tuning'] = set_html
     secs = {k: ss.label_case(v) for k, v in secs.items()}
-    lay = ss.label_case(f'{brand}<!--kc:head-->{tbar}<main class=wrap><!--kc:flags--><!--kc:runs--><!--kc:sessions--><!--kc:machine-->'
+    lay = ss.label_case(f'{brand}<!--kc:head-->{tbar}<main class=wrap><!--kc:flags--><!--kc:runs--><!--kc:sessions--><!--kc:shells--><!--kc:machine-->'
                         + section('internals', 'Kit internals', '', '<!--kc:trends--><!--kc:tuning-->', extra=as_of) + '<p id=nm class=empty hidden>No match.</p></main>')
     top = (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{'Supervisor' if parts else e(title)}</title>{fav}<style>{css}</style>"
            "<script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body>")
@@ -2558,7 +2453,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     tail = f'<script>{PAGE_JS}</script><script>{ss.STATS_JS}</script><script>{pop_js}</script><script>{dl.live_js()}</script><script>{ps(edit_js)}</script></body></html>'
     if not parts:
         return top + re.sub(r'<!--kc:(\w+)-->', lambda m: ps(secs.get(m.group(1))), lay) + tail
-    names = ['head', 'flags', 'runs', 'sessions', 'machine', 'trends', 'tuning']   # the shell: each section's file by a script tag, then the layout
+    names = ['head', 'flags', 'runs', 'sessions', 'shells', 'machine', 'trends', 'tuning']   # the shell: each section's file by a script tag, then the layout
     shell = (top + "<noscript>This page needs JavaScript.</noscript><script>window.KC_SEC={};KC_T0=Date.now();function kcSec(n,h,t){KC_SEC[n]=[h,t||[]]}</script>"
              + ''.join(f"<script src='/supervise-data/{n}.js'></script>" for n in names) + f'<script>{dl.boot_js(lay)}</script>' + tail)
     return {'shell': shell, 'secs': secs, 'names': names}

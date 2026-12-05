@@ -1,6 +1,6 @@
 """Session history (owner 2026-12-04): 2 fake transcripts, one resumed (a CLI version change), one compacted; the second read
-parses only new lines; a workflow step session, a hidden one, context per call, unpriced tokens; the History block's copy chip,
-folded groups and the step session -> run match.
+parses only new lines; a workflow step session, a hidden one, context per call, unpriced tokens; the Trends coordinator-hours row
+(coordinator + interactive sessions only).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area session-history. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, json
 NOW = datetime.datetime(2026, 12, 4, 12, 0).astimezone()
@@ -55,9 +55,22 @@ def test_session_history(kit_env, tmp_path):
     off = json.load(open(cf, encoding='utf-8'))[str(d / 'sb.jsonl')]['off']
     hx = sh.history(NOW, dirs=[str(d)], cache_file=cf)
     assert {x['id']: x for x in hx['sessions']}['sb']['turns'] == 2 and off > 0
-    h = sr.page_helpers({'at': NOW.isoformat()})
-    html = sr.history_html(h, hx)
-    assert "data-cp='claude --resume sa'" in html and 'Median session' in html and "class='rgg cl' data-g='dg-other'" in html and 'id=sh-hours' in html
-    runs = [{'id': 'A', 'started': '2026-12-04T08:00:00', 'at': '2026-12-04T12:00:00', 'roles': 'checky 2'},
-            {'id': 'B', 'started': '2026-12-04T08:55:00', 'at': '2026-12-04T09:40:00', 'roles': 'devy 1'}]
-    assert sr._run_of({'first': '2026-12-04T09:00:00', 'step': 'devy · fix'}, runs)['id'] == 'B'   # overlapping runs: the step's role, then the latest start
+    s = {x['id']: x for x in hx['sessions']}
+    day = next(iter(s['sa']['days']))
+    want = sum(s[k]['days'].get(day, [0])[0] for k in ('sa', 'sb')) / 60   # coordinator + interactive; the workflow and hidden ones left out
+    assert sr.coord_day_row(hx, [day])[0]['v'] == [want] and want > 0
+
+
+def test_shell_calls_per_hour(kit_env, tmp_path):
+    from bossy.lib import session_history as sh
+    d = tmp_path / 'proj'
+    d.mkdir()
+    call = _ln('assistant', '08:00', message={'id': 'm1', 'role': 'assistant', 'model': 'claude-opus-4-1', 'usage': {'input_tokens': 5, 'output_tokens': 7},
+                                              'content': [{'type': 'tool_use', 'id': 'tu1', 'name': 'Bash', 'input': {'command': 'git status --short'}}]})
+    res = _user('08:02', [{'type': 'tool_result', 'tool_use_id': 'tu1', 'content': 'M a.py ' * 40}])
+    (d / 'sc.jsonl').write_text('\n'.join([_user('07:59', 'go'), call, res]) + '\n', encoding='utf-8')
+    s = sh.history(NOW, dirs=[str(d)], cache_file=str(tmp_path / 'c.json'))['sessions'][0]
+    (hk, cmds), = s['shells'].items()
+    mins, tin, tout, n = cmds['git status']
+    assert mins == 2.0 and n == 1 and tin == 5 and tout > 70 and sum(s['hourTok'].values()) == 12   # 18 chars in: 5 tokens; the result line: bytes / 4
+    assert 'M a.py' not in open(tmp_path / 'c.json', encoding='utf-8').read()   # the cache keeps labels and counts, never output
