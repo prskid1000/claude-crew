@@ -204,6 +204,8 @@ def test_gap_counts_a_pure_function_rename_as_renamed(tmp_path):
     assert fl.rename_lines(fl.diff_u0(r, mb, 'm.py'), rn) == {1}
     assert fl.rename_lines(fl.diff_u0(r, mb, 'c.py'), rn) == {2}   # line 3 also changes + 1 -> + 2
     assert fl.rename_lines(fl.diff_u0(r, mb, 'c.py'), {}) == set()
+    (tmp_path / 'm.py').write_text('def run_shell(cmd, log=None):\n    return cmd + 1\n\n\ndef keep(a):\n    return a\n', encoding='utf-8')
+    assert fl.diff_renames(r, mb, ['m.py']) == {}   # same signature, new body: new logic under a new name, no rename
     # a by-name lookup made a direct call: same target (verb_name or name), the rest equal
     lk = "@@ -1,3 +1,4 @@\n-    x = fn('a.b:Get-KitPauseFlags')(1)\n-    y = fn(f'{m}:Close-KitStalePauses')()\n-    z = fn('a.b:Get-KitPauseFlags')(2)\n" \
          "+    from a import b as sr\n+    x = sr.pause_flags(1)\n+    y = sr.close_stale_pauses()\n+    z = sr.other_flags(2)\n"
