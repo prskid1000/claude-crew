@@ -4,8 +4,8 @@ Heavy tier only (write_supervise_html); incremental: a per-transcript cache keye
 No message bodies kept: titles (the transcript's ai-title, else the first owner prompt) cut to 80 chars.
 Usage: from bossy.lib import session_history as sh; sh.history(now[, dirs, starts]) -> {at, days, sessions, totals}
 Exit codes: none (library).
-Sections: L14 parse · L232 rows"""
-import datetime, glob, json, os, re
+Sections: L14 parse · L251 rows"""
+import datetime, glob, json, os, re, shlex
 import os.path as osp
 
 from _kit import jsonio, paths
@@ -24,20 +24,27 @@ _RESULT = re.compile(r'"tool_use_id":"([^"]+)"')
 
 
 def cmd_label(cmd):
-    """A shell command's row name: its first real program (cd / env assignments skipped); python: script + verb."""
-    parts = [x for x in re.split(r'\s*(?:&&|\|\||;|\|)\s*', re.sub(r'\\[nrt]', ' ', cmd or '')) if x.strip() and not re.match(r'^\s*(?:cd|export|set)\b|^\s*\w+=\S*\s*$', x)]
-    words = [w.strip('"\'') for w in re.sub(r'^\s*(?:\w+=\S+\s+)+', '', parts[0] if parts else '').split()]
+    """A shell command's row name (cmd decoded): its first real program (cd / env assignments skipped, x=$(...) unwrapped);
+    python: script + verb; git, npm and the like: + their verb."""
+    parts = [x for x in re.split(r'\s*(?:&&|\|\||;|\||\n)\s*', re.sub(r'^\s*\w+=\$\(', '', cmd or '')) if x.strip() and not re.match(r'^\s*(?:cd|export|set)\b|^\s*\w+=\S*\s*$', x)]
+    first = re.sub(r'^\s*(?:\w+=\S+\s+)+', '', parts[0] if parts else '')
+    try:
+        words = shlex.split(first.replace('\\', '/'), posix=True)
+    except ValueError:   # an open quote: plain words
+        words = [w.strip('"\'') for w in first.replace('\\', '/').split()]
     if not words:
         return 'shell'
     while len(words) > 1 and words[0] in ('timeout', 'time', 'env', 'nice'):   # a wrapper: the program it runs
         words = words[2:] if words[0] == 'timeout' and len(words) > 2 else words[1:]
-    prog = re.sub(r'\.exe$', '', osp.basename(words[0].replace('\\\\', '/')), flags=re.I)
+    prog = re.sub(r'\.exe$', '', osp.basename(words[0].rstrip('/')), flags=re.I) or 'shell'
     if re.match(r'^(python3?|py)$', prog, re.I):
         i = next((k for k, w in enumerate(words) if w.endswith('.py')), None)
         if i is not None:
-            return ' '.join([osp.basename(words[i].replace('\\\\', '/'))] + [w for w in words[i + 1:i + 2] if not w.startswith('-')])
+            return ' '.join([osp.basename(words[i])] + [w for w in words[i + 1:i + 2] if not w.startswith('-')])
         mc = next((w for w in words[1:] if w in ('-c', '-m')), '')
         return f"python {mc}{' ' + words[words.index('-m') + 1] if mc == '-m' and words.index('-m') + 1 < len(words) else ''}".strip()
+    while prog == 'git' and len(words) > 2 and words[1] in ('-C', '-c'):   # git -C <dir> <verb>: the verb
+        words = words[:1] + words[3:]
     return f'{prog} {words[1]}' if prog in _VERB_TOOLS and len(words) > 1 and re.match(r'^[a-z][\w-]*$', words[1]) else prog
 
 
@@ -125,12 +132,19 @@ def _line(rec, ln, gap):
         rec['st'] = t
     rec['lt'] = max(rec['lt'], t)
     if is_u:
-        done = [p for p in (rec.get('pend', {}).pop(x, None) for x in _RESULT.findall(ln)) if p] if '"tool_result"' in ln and rec.get('pend') else []
-        for t0, tin, lab in done:   # a shell call ended: its running seconds and est. tokens (bytes / 4) in and out, by its start hour
+        ids = [x for x in _RESULT.findall(ln) if x in (rec.get('pend') or {})] if '"tool_result"' in ln else []
+        try:   # only the tool_result content the model got back, never the line's toolUseResult copy or its metadata
+            body = {b.get('tool_use_id'): b.get('content') for b in ((json.loads(ln).get('message') or {}).get('content') or [])
+                    if isinstance(b, dict) and b.get('type') == 'tool_result'} if ids else {}
+        except (ValueError, AttributeError):
+            body = {}
+        for x in ids:   # a shell call ended: its running seconds and est. tokens (bytes / 4) in and out, by its start hour
+            t0, tin, lab = rec['pend'].pop(x)
             hs = rec.setdefault('sh', {}).setdefault(datetime.datetime.fromtimestamp(t0).strftime('%Y-%m-%d %H'), {}).setdefault(lab, [0.0, 0, 0, 0])
             hs[0] += max(0.0, t - t0)
             hs[1] += tin
-            hs[2] += (len(ln.encode('utf-8')) // len(done) + 3) // 4
+            out = body.get(x) if isinstance(body.get(x), str) else json.dumps(body.get(x) or '', ensure_ascii=False)
+            hs[2] += (len(out.encode('utf-8')) + 3) // 4
             hs[3] += 1
         if '"isCompactSummary":true' in ln:
             rec['comp'] += 1
@@ -146,8 +160,13 @@ def _line(rec, ln, gap):
     for name in _TOOL.findall(ln):
         rec['tools'][name] = rec['tools'].get(name, 0) + 1
         rec['agents'] += name in ('Agent', 'Task')
-    for sid, cmd in _SHELL.findall(ln):   # a streamed message repeats its tool_use: the first start counts
-        rec.setdefault('pend', {}).setdefault(sid, [t, (len(cmd.encode('utf-8')) + 3) // 4, cmd_label(cmd)])
+    for sid, raw in _SHELL.findall(ln):   # a streamed message repeats its tool_use: the first start counts
+        if sid not in rec.setdefault('pend', {}):
+            try:
+                cmd = json.loads(f'"{raw}"')   # the JSON-escaped command, decoded
+            except ValueError:
+                cmd = raw
+            rec['pend'][sid] = [t, (len(cmd.encode('utf-8')) + 3) // 4, cmd_label(cmd)]
     if '"usage"' not in ln:
         return
     mm, md = _MID.search(ln), _MODEL.search(ln)
