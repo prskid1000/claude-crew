@@ -86,8 +86,24 @@ def test_shell_calls_per_hour(kit_env, tmp_path):
                                               'content': [{'type': 'tool_use', 'id': 'tu1', 'name': 'Bash', 'input': {'command': 'git status --short'}}]})
     res = _user('08:02', [{'type': 'tool_result', 'tool_use_id': 'tu1', 'content': 'M a.py ' * 40}], toolUseResult={'stdout': 'M a.py ' * 400, 'stderr': ''})
     (d / 'sc.jsonl').write_text('\n'.join([_user('07:59', 'go'), call, res]) + '\n', encoding='utf-8')
+    (tmp_path / 'shell-cpu.json').write_text('{"tu1": [30, 1]}', encoding='utf-8')   # the sweep sampled it: 30 s CPU-busy
     s = sh.history(NOW, dirs=[str(d)], cache_file=str(tmp_path / 'c.json'))['sessions'][0]
     (hk, cmds), = s['shells'].items()
-    mins, tin, tout, n = cmds['git status']
-    assert mins == 2.0 and n == 1 and tin == 5 and tout == 70 and sum(s['hourTok'].values()) == 12   # 18 chars in: 5 tokens; out: the 280-char result only, never toolUseResult
+    mins, tin, tout, n, busy, sampled, s_wall = cmds['other|git status']
+    assert mins == 2.0 and n == 1 and tin == 5 and tout == 70 and [sum(v) for v in s['hourTok'].values()] == [12]   # 18 chars in: 5 tokens; out: the 280-char result only, never toolUseResult
+    assert (busy, sampled, s_wall) == (0.5, 1, 2.0)   # active 0.5 min, waiting 1.5 min of the sampled call
+    assert s['tm'] == [1.0, 0.0, 0.0, 0.0, 2.0, 0.0]   # model 08:00 after the prompt, the shell call as other tool time
     assert 'M a.py' not in open(tmp_path / 'c.json', encoding='utf-8').read()   # the cache keeps labels and counts, never output
+
+
+def test_cmd_group(tmp_path):
+    from bossy.lib.session_history import cmd_group
+    kit = tmp_path / 'kit'
+    (kit / 'kitlib' / '_kit').mkdir(parents=True)
+    (kit / 'kitlib' / '_kit' / 'paths.py').write_text('', encoding='utf-8')
+    k, other = kit.as_posix(), (tmp_path / 'app').as_posix()
+    assert cmd_group(f'python -X utf8 {k}/kitlib/bossy/bossy.py land board') == 'kit'
+    assert cmd_group(f'cd {k} && python -X utf8 kitlib/crafty/crafty.py check') == 'kit'   # relative: its cd dir
+    assert cmd_group('python -X utf8 kitlib/bossy/kitbag.py lint', cwd=k) == 'kit'   # relative: the transcript's cwd
+    assert cmd_group('python -X utf8 kitlib/bossy/kitbag.py lint', cwd=other) == 'other'   # same name, no kit there
+    assert cmd_group(f'cd {k} && git status') == 'other' and cmd_group(f'python {other}/tools/x.py') == 'other'
