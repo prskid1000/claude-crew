@@ -1,6 +1,6 @@
 """pokey deployed + the deploy-kind registry (lib/deployed.py; kitlib/crafty/parity.json deploy-kind).
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
-bossy deploys imports deploy_kind, invoke_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
+bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
 Sections: L18 helpers · L89 probe · L237 kinds · L614 deployed"""
 import base64, datetime, fnmatch, json, os, re, subprocess, time
@@ -247,7 +247,7 @@ def deploy_kind(d):
     return 'ci-job' if _g(d, 'branch') else ''
 
 
-def invoke_deploy_kind(d, verb, a=None):
+def run_deploy_kind(d, verb, a=None):
     """Invoke-KitDeployKind: the row's kind's verb; None = the kind lacks it (UNKNOWN), never another kind's check."""
     ad = adapters.ADAPTERS.get('deploy-kind', {}).get(deploy_kind(d))
     if not ad or verb not in ad:
@@ -940,7 +940,7 @@ def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None):
                 continue
             kd = deploy_kind(d)
             try:
-                k_row = invoke_deploy_kind(d, 'isDeployed', {'ctx': c})
+                k_row = run_deploy_kind(d, 'isDeployed', {'ctx': c})
             except Exception as e:   # one kind's failure is that row's UNKNOWN
                 k_row = c.row(d, 'UNKNOWN', f'deploy kind {kd}: {e}')
             if not k_row:

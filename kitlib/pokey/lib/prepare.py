@@ -193,14 +193,14 @@ def _prepare(job, job_file, job_base):
     from _kit.status import limit_words
     from _kit.clock import now, parse as parse_time
     from _kit.markdown import format_doc
-    from pokey.lib.common import kit_cmd, new_kit_name, remove_name_key, task_key
+    from pokey.lib.common import kit_cmd, naming_next, remove_name_key, task_key
     from pokey.lib.targets import qa_lanes, target_local_env
     from _kit.host import host_project, invoke
     jb = json.loads(read_text(job) if job_file else job)
     if not isinstance(jb, dict) or not (jb.get('runFolder') and jb.get('target')):
         raise RuntimeError('prepare: the job needs runFolder and target')
     nz = lambda v: [x for x in (v if isinstance(v, list) else [v]) if x]
-    new_run_id = lambda kind: new_kit_name(kind, str(jb.get('name') or ''))
+    new_run_id = lambda kind: naming_next(kind, str(jb.get('name') or ''))
     target = str(jb['target'])
     # <testy-id> -> testy-<name words>; a date placeholder or a leading '-': the testy run name, never a date
     if m := re.search(r'<(?P<k>[a-z]+)-id>', str(jb['runFolder']), re.I):

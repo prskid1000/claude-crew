@@ -18,7 +18,7 @@ UTC = datetime.timezone.utc
 
 # ---- helpers: fixtures, MR refs, deploy targets, child probes
 def _dk(name):
-    """pokey's deploy-kind registry (deploy_kind, invoke_deploy_kind, deploy_paths, deploy_touched, ssh_*): one copy."""
+    """pokey's deploy-kind registry (deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_*): one copy."""
     return util.need(f'pokey.lib.deployed:{name}')
 
 
@@ -871,9 +871,9 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
                 for d in [d for d in _ls(r.get('deploys')) if d.get('target') == t and (_dk('deploy_kind')(d) != 'ci-job' or (d.get('branch') and d.get('job')))]:
                     ka = {'repo': host.host_project(r['name'], raw=True), 'name': str(r['name'])}
                     try:
-                        if _dk('invoke_deploy_kind')(d, 'isRunning', ka):
+                        if _dk('run_deploy_kind')(d, 'isRunning', ka):
                             running = True
-                        ld = _dk('invoke_deploy_kind')(d, 'lastDeploy', ka) or {}
+                        ld = _dk('run_deploy_kind')(d, 'lastDeploy', ka) or {}
                         la = util.parse_at(ld.get('at')) if isinstance(ld, dict) else None
                         if la and (not last or la > last):
                             last, src = la, str(ld.get('source') or '')
@@ -1074,7 +1074,7 @@ def deploy_run(to, repo, mrs, decision, agent):
         cmd_deploy = bool((d.get('command') or {}).get('deploy')) and kd != 'command'
         has = adapters.has_cap('deploy-kind', kd, 'deploy')
         if not has and not cmd_deploy:
-            print(f"UNSUPPORTED deploy-kind/{kd}/deploy {r.get('name')} -> {to}: a person deploys ({_dk('invoke_deploy_kind')(d, 'plan')}), then deploy record -Env {to}")
+            print(f"UNSUPPORTED deploy-kind/{kd}/deploy {r.get('name')} -> {to}: a person deploys ({_dk('run_deploy_kind')(d, 'plan')}), then deploy record -Env {to}")
             continue
         rf = osp.join(paths.kit_path('deploys', create=True), f'running-{paths.slug(to)}.json')
         jsonio.write_atomic(rf, json.dumps({'pid': os.getpid(), 'start': paths.kit_stamp(), 'kind': kd, 'repo': str(r.get('name'))}))
@@ -1083,7 +1083,7 @@ def deploy_run(to, repo, mrs, decision, agent):
                 co = str(_dk('_cmd')(d, 'deploy', {'sha': _dk('_head')(r, d), 'repo': str(r.get('name')), 'mr': ','.join(mrs)}) or '').strip()
                 o = {'id': co or 'command.deploy'}
             else:
-                o = _dk('invoke_deploy_kind')(d, 'deploy', {'repo': r, 'env': to, 'mrs': mrs, 'decision': decision}) or {}
+                o = _dk('run_deploy_kind')(d, 'deploy', {'repo': r, 'env': to, 'mrs': mrs, 'decision': decision}) or {}
         except Exception as e:
             o = {'note': str(e)}
         finally:
@@ -1103,7 +1103,7 @@ def deploy_restart(targets, service='', wait_minutes=20, recheck_seconds=120, un
         cmd_r = (d or {}).get('command', {}) or {}
         if d and kd != 'ssh' and (kd == 'command' or not cmd_r.get('restart')) and adapters.has_cap('deploy-kind', kd, 'restart'):
             try:
-                o = _dk('invoke_deploy_kind')(d, 'restart', {'service': service, 'agent': agent})
+                o = _dk('run_deploy_kind')(d, 'restart', {'service': service, 'agent': agent})
             except Exception as e:
                 o, err = None, str(e)
             if not (isinstance(o, dict) and o.get('skip')):

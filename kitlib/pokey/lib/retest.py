@@ -14,7 +14,7 @@ from _kit.paths import kit_stamp
 def retest(*, run_dir, task, code, title='', mrs='', only: list = None, lane=''):
     """Invoke-Retest: the task's text + comments become its guide; -Only (else the ### ids of its newest text) are re-run."""
     from _kit import tracker
-    from pokey.lib.common import kind_prefix, new_kit_name
+    from pokey.lib.common import kind_prefix, naming_next
     from pokey.lib.targets import qa_lanes, resolve_qa_lane
     lanes = qa_lanes()
     lane = mem_name(resolve_qa_lane(lane)) if lane else list(lanes)[0]
@@ -47,7 +47,7 @@ def retest(*, run_dir, task, code, title='', mrs='', only: list = None, lane='')
         h.write(md + '\n')
     old = [p for p in (osp.join(f'{run_dir}/{code}', n) for n in ('finalize.json', 'held.json', 'results.json')) if osp.exists(p)]
     if old:   # reused code: archive the earlier round
-        arc = osp.join(f'{run_dir}/{code}', new_kit_name('round', '', f'{run_dir}/{code}'))
+        arc = osp.join(f'{run_dir}/{code}', naming_next('round', '', f'{run_dir}/{code}'))
         os.makedirs(arc, exist_ok=True)
         for f in old:
             shutil.move(f, arc)
