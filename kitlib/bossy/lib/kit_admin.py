@@ -1167,7 +1167,7 @@ def train_test(wt, areas):
 
 
 TRANSIENT_PUSH = re.compile(r'Could not resolve host|Failed to connect|Connection (timed out|reset|refused)|Operation timed out|'
-                            r'remote end hung up|early EOF|RPC failed|SSL|TLS|HTTP 5\d\d|returned error: 5\d\d', re.I)
+                            r'remote end hung up|early EOF|RPC failed; (HTTP 5\d\d|curl (18|55|56))|\b(SSL|TLS)\b.*(handshake|connect)|returned error: 5\d\d', re.I)
 PUSH_BACKOFF_SEC = (30, 90, 240)
 
 

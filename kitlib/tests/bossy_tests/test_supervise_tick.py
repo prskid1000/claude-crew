@@ -274,7 +274,8 @@ def test_land_log_row_without_queue_entry_is_gone(kit_env):
     assert sr.land_log_gone(row, [{'agent': 'k1'}]) == []
 
 
-@pytest.mark.parametrize('err,calls,code', [('fatal: Could not resolve host: github.com', 3, 0), ('! [remote rejected] HEAD -> main (pre-receive hook declined)', 1, 1)])
+@pytest.mark.parametrize('err,calls,code', [('fatal: Could not resolve host: github.com', 3, 0), ('! [remote rejected] HEAD -> main (pre-receive hook declined)', 1, 1),
+                                             ('error: RPC failed; HTTP 403 curl 22 The requested URL returned error: 403', 1, 1)])
 def test_train_push_retries_a_network_error_only(kit_env, monkeypatch, err, calls, code):
     from types import SimpleNamespace as NS
     from bossy.lib import kit_admin as ka
