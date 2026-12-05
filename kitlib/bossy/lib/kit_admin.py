@@ -1,11 +1,11 @@
 """kit-admin (port of lib/kit_admin.py minus learn, which is lib/learn.py): the kit's git hooks, the landing queue, health
 and setup lines (weekly audit, mirrors, org layer, browser policy), the weekly kit tests, the state-lint supervise flag.
-Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | land board|take -Agent -Session -Dir [-After b,..] [-Alone] | release -Agent [-Session] | status | conduct.
+Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | land board|take -Agent -Session -Dir [-After b,..] [-Alone] | release -Agent [-Session] | status | conduct | unboard [-Agent].
 Land: `board` puts a ready branch on the train (a detached `land conduct` lands boarded branches together: one build, one test pass, bisect,
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
 Sections: L20 helpers · L53 health · L71 mirrors · L142 org layer · L302 browser policy · L392 impact gate · L504 prepush ·
-  L579 land · L721 land train · L1121 weekly tests · L1229 state lint · L1259 precommit · L1314 health verb"""
+  L579 land · L723 land train · L1163 weekly tests · L1271 state lint · L1301 precommit · L1356 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -682,10 +682,12 @@ def land_gate(branch):
     return None
 
 
-def land(action: Literal['board', 'take', 'release', 'status', 'conduct'], *, agent='', session='', dir_='', after: list = None, alone: bool = False):
+def land(action: Literal['board', 'take', 'release', 'status', 'conduct', 'unboard'], *, agent='', session='', dir_='', after: list = None, alone: bool = False):
     if action in ('take', 'board') and not (agent and session and dir_):
         cli.stop('usage: bossy.py land board|take -Agent <RUN-ID> -Session <board session> -Dir <kit worktree> [-After <branch,..>] [-Alone]'
-                 ' | release -Agent <RUN-ID> [-Session <s>] | status | conduct')
+                 ' | release -Agent <RUN-ID> [-Session <s>] | status | conduct | unboard [-Agent <RUN-ID>]')
+    if action == 'unboard':
+        return land_unboard(agent)
     if action == 'release' and not agent:
         cli.stop('usage: bossy.py land release -Agent <RUN-ID> [-Session <board session>]')
     br = _git1('rev-parse', '--abbrev-ref', 'HEAD', root=dir_) if dir_ else ''
@@ -820,7 +822,7 @@ def train_lines():
     s = train_state()
     out, r = [], s.get('run') or {}
     if s.get('stopped'):
-        out.append(f"TRAIN STOPPED {util.hhmm(s['stopped'].get('at'))}: {s['stopped'].get('why')} (fix main, then bossy.py land conduct)")
+        out.append(f"TRAIN STOPPED {util.hhmm(s['stopped'].get('at'))}: {s['stopped'].get('why')} (fix main, then bossy.py land conduct; a stale BOARDED entry: land unboard [-Agent])")
     if r and proc.pid_alive(r.get('pid'), r.get('start')):
         out.append(f"TRAIN running since {util.hhmm(r.get('at'))}: {r.get('phase')}: {', '.join(r.get('branches') or [])}")
     out += [f"BOARDED #{i + 1} {e.get('agent')} {e.get('branch')} {str(e.get('head'))[:8]} since {util.hhmm(e.get('at'))}"
@@ -877,6 +879,42 @@ def land_board(agent, session, dir_, br, after, alone):
         return 3
     print(f'LAND BOARDED #{pos} {br} {head[:8]}{started}: the train lands it; leave this worktree as is. End your turn or keep working elsewhere:'
           ' a board msg brings LANDED <sha> (then crafty.py wt remove) or BOUNCED <why> (fix, test, land board again); land status shows the train')
+    return 0
+
+
+def on_main(e, root):
+    """True: every commit of the boarded entry is on origin/main already (same patch: it landed by `land take` or another train)."""
+    h = e.get('head')
+    if not h or _git('cat-file', '-e', f'{h}^{{commit}}', root=root)[0]:
+        return False
+    if not _git('merge-base', '--is-ancestor', h, 'origin/main', root=root)[0]:
+        return True
+    c, out = _git('cherry', 'origin/main', h, root=root)
+    return not c and bool(out) and all(x.startswith('-') for x in out)
+
+
+def drop_landed():
+    """Remove boarded entries whose commits are on origin/main; -> the dropped entries."""
+    root = main_root()
+    _git('fetch', '-q', 'origin', root=root, timeout=180)
+    gone = [e for e in train_state().get('boarded') or [] if on_main(e, root)]
+    heads = {(e.get('branch'), e.get('head')) for e in gone}
+    if heads:
+        train_state(lambda s: s.update(boarded=[x for x in s.get('boarded') or [] if (x.get('branch'), x.get('head')) not in heads]))
+    return gone
+
+
+def land_unboard(agent=''):
+    """land unboard: -Agent drops that agent's entries; none drops entries already on origin/main. An empty train loses its stop."""
+    gone = drop_landed()
+    if agent:
+        mine = [x for x in train_state().get('boarded') or [] if x.get('agent') == agent]
+        train_state(lambda s: s.update(boarded=[x for x in s.get('boarded') or [] if x.get('agent') != agent]))
+        gone += mine
+    cleared = train_state(lambda s: bool(s.pop('stopped', None)) if not s.get('boarded') else False)
+    for e in gone:
+        print(f"LAND UNBOARDED {e.get('branch')} {str(e.get('head'))[:8]} ({e.get('agent')})")
+    print(f"{len(gone)} unboarded{'; train stop cleared (nothing boarded)' if cleared else ''}")
     return 0
 
 
@@ -939,6 +977,8 @@ def conduct():
     sess = f'{TRAIN_AGENT}-{me["pid"]}'
     try:
         while True:
+            for e in drop_landed():
+                _notify(e, f"UNBOARDED {e['branch']}: its commits are on origin/main already; crafty.py wt remove -Dir {e.get('dir')}")
             boarded = train_state().get('boarded') or []
             if not boarded:
                 return 0
@@ -1023,15 +1063,17 @@ def train_test(wt, areas):
         part = areas[i:i + n]
         for _ in range(3):   # exit 3: queued 60 min behind another run
             _phase(f"test {','.join(part)}")
-            r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(wt, 'tests', 'kit_tests.py'), '--area', ','.join(part)], cwd=wt, timeout=3 * 3600)
-            _say(f'kit_tests exit {r.code}:', '\n'.join((r.out or '').splitlines()[-8:]))
+            r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(wt, 'kitlib', 'tests', 'kit_tests.py'), '--area', ','.join(part)], cwd=wt, timeout=3 * 3600)
+            err = '\n'.join((r.err or '').splitlines()[-8:]) if r.code else ''
+            _say(f'kit_tests exit {r.code}:', '\n'.join((r.out or '').splitlines()[-8:]), *(['\nstderr:', err] if err else []))
             if r.code != 3:
                 break
         lf = osp.join(main_path('logs'), 'kit-tests-areas.jsonl')
         recs = [json.loads(x) for x in (jsonio.read_text(lf) or '').splitlines()[-20:] if x.strip().startswith('{')]
         rec = next((x for x in reversed(recs) if x.get('branch') == TRAIN_BRANCH and set(part) <= set(x.get('areas') or {})), None)
         if r.code not in (0, 1) or not rec:
-            raise TrainStop(f"kit_tests.py --area {','.join(part)}: exit {r.code}, no area record (see {osp.join(main_path('logs'), 'land-train.log')})")
+            tail = (err.splitlines() or [''])[-1][:200]
+            raise TrainStop(f"kit_tests.py --area {','.join(part)}: exit {r.code}, no area record{f' ({tail})' if tail else ''} (see {osp.join(main_path('logs'), 'land-train.log')})")
         failed |= {a for a in part if rec['areas'].get(a) != 'pass'}
     return failed
 
