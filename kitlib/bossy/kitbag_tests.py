@@ -15,8 +15,8 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L25 store · L126 stability · L325 record · L416 audit · L579 policy · L894 lint TEST-REAL (owner 2026-12-04) ·
-  L915 lint NAME-TESTPREFIX (owner 2026-12-04)
+Sections: L25 store · L126 stability · L325 record · L416 audit · L579 policy · L903 lint TEST-REAL (owner 2026-12-04) ·
+  L924 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import contextlib, datetime, hashlib, json, os, re, statistics, sys
 import os.path as osp
@@ -714,14 +714,15 @@ def load_map(project='kit', kit=None):
         _MAP[key] = m if isinstance(m, dict) and m.get('units') else None
     return _MAP[key]
 
-def changed_units(kit, data, path, mb):
-    """{unit: changed line count} of one code file since mb: each line's innermost function (flow graph), else '(main)'."""
+def changed_units(kit, data, path, mb, skip=()):
+    """{unit: changed line count} of one code file since mb (lines in skip left out): each line's innermost function (flow graph),
+    else '(main)'."""
     fl = plugin('flow')
     files = [f['id'] for f in data['files']]
     fi = files.index(path) if path in files else -1
     fns = [nd for nd in data['nodes'] if nd[2] == fi and nd[1] == 'fn' and nd[6]]
     out = {}
-    for ln in fl.hunk_lines(kit, mb, path):
+    for ln in (x for x in fl.hunk_lines(kit, mb, path) if x not in skip):
         hold = [nd for nd in fns if nd[3] <= ln <= nd[6]]
         u = f"{path}#{str(min(hold, key=lambda nd: nd[6] - nd[3])[0]).removesuffix('()')}" if hold else f'{path}#(main)'
         out[u] = out.get(u, 0) + 1
@@ -756,8 +757,10 @@ def cover_pick(kit, data, texts, path, mb, cap, whole=()):
                                                  + (f'; guards {",".join(g)}' if g else '') + (f'; not in the map {",".join(un)}' if un else '')]
 
 def diff_gap(kit, data, texts, changed, mb):
-    """Changed code lines: covered (a check ran the function), named (no map entry: a test names it, a direct caller or the verb it
-    serves: the hub pick's rule, kitbag_flow.py pick_areas; a map built before the function cannot hold it), gap (neither)."""
+    """Changed code lines: covered (a check ran the function, or ran it under its old name), named (no map entry: a test names it, a
+    direct caller or the verb it serves: the hub pick's rule, kitbag_flow.py pick_areas; a map built before the function cannot hold
+    it), renamed (the line only applies function renames, kitbag_flow.py diff_renames: no new test; the impact pick's green run is
+    the rename's one-time proof), gap (none of these)."""
     m, fl = load_map('kit', kit), plugin('flow')
     at, nodes, files = fl.area_texts(texts), data['nodes'], [x['id'] for x in data['files']]
     if '_inn' not in data:   # the same inbound index pick_areas builds
@@ -765,18 +768,24 @@ def diff_gap(kit, data, texts, changed, mb):
         for e in data['edges']:
             if e[2] != 'has':
                 data['_inn'][e[1]].add(e[0])
-    out = {'lines': 0, 'covered': 0, 'named': 0, 'gap': 0, 'units': []}
-    for f in changed:
-        if not f.endswith(CODE_EXT) or f.startswith('kitlib/tests/') or not osp.isfile(osp.join(kit, f)):
-            continue
+    out = {'lines': 0, 'covered': 0, 'named': 0, 'renamed': 0, 'gap': 0, 'units': [], 'renames': {}}
+    code = [f for f in changed if f.endswith(CODE_EXT) and not f.startswith('kitlib/tests/') and osp.isfile(osp.join(kit, f))]
+    rn = fl.diff_renames(kit, mb, code) if mb else {}
+    was = {v: k for k, v in rn.items()}
+    for f in code:
         fi = files.index(f) if f in files else -1
         old = fl.renamed_from(kit, mb, f)   # a moved file: the map knows its units by the old path
-        for u, n in changed_units(kit, data, f, mb).items():
+        rl = fl.rename_lines(fl.diff_u0(kit, mb, f), rn) if mb else set()
+        if rl:
+            out['lines'] += len(rl)
+            out['renamed'] += len(rl)
+            out['renames'] = rn
+        for u, n in changed_units(kit, data, f, mb, rl).items():
             fn = u.split('#', 1)[1]
             out['lines'] += n
             callers = [nodes[c] for k, nd in enumerate(nodes) if nd[2] == fi and nd[1] == 'fn' and str(nd[0]).removesuffix('()') == fn
                        for c in data['_inn'][k] if nodes[c][1] in ('fn', 'cmd')] if fn != '(main)' else []
-            if m and (u in m['by'] or old and f'{old}#{fn}' in m['by']):
+            if m and (u in m['by'] or old and f'{old}#{fn}' in m['by'] or fn in was and f'{old or f}#{was[fn]}' in m['by']):
                 out['covered'] += n
             elif (fn == '(main)' and fl.named_areas(texts, f)) or (fn != '(main)' and any(re.search(r'(?<![\w$.-])' + re.escape(fn) + r'(?![\w-])', t) for t in at.values())) \
                     or any(fl.part_hit(c, t) for c in callers for t in at.values()):

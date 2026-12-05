@@ -182,3 +182,30 @@ def test_impact_pick_counts_only_edited_lines_of_a_moved_file(tmp_path):
     g('add', '-A')
     assert fl.renamed_from(r, mb, 'lib/a.py') == 'a.py' and fl.hunk_lines(r, mb, 'lib/a.py') == []
     assert fl.renamed_from(r, mb, 'lib/b.py') == 'b.py' and fl.hunk_lines(r, mb, 'lib/b.py') == [8]
+
+
+def test_gap_counts_a_pure_function_rename_as_renamed(tmp_path):
+    """kitbag_flow diff_renames / rename_lines: a def renamed with the same signature and its call sites are rename lines (no new
+    test asked); a line that also changes logic, or a def whose signature changed, is not."""
+    kit_import_path('bossy')
+    import kitbag
+    fl, r = kitbag.plugin('flow'), str(tmp_path)
+    g = lambda *a: subprocess.run(['git', '-C', r, *a], capture_output=True, text=True, check=True).stdout
+    (tmp_path / 'm.py').write_text('def invoke_shell(cmd, log=None):\n    return cmd\n\n\ndef keep(a):\n    return a\n', encoding='utf-8')
+    (tmp_path / 'c.py').write_text('import m\nx = m.invoke_shell("a")\ny = m.invoke_shell("b") + 1\nz = "m:invoke_shell_x"\n', encoding='utf-8')
+    g('init', '-q')
+    g('add', '-A')
+    g('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'base')
+    mb = g('rev-parse', 'HEAD').strip()
+    (tmp_path / 'm.py').write_text('def run_shell(cmd, log=None):\n    return cmd\n\n\ndef kept(a, b=0):\n    return a\n', encoding='utf-8')
+    (tmp_path / 'c.py').write_text('import m\nx = m.run_shell("a")\ny = m.run_shell("b") + 2\nz = "m:invoke_shell_x"\n', encoding='utf-8')
+    rn = fl.diff_renames(r, mb, ['m.py', 'c.py'])
+    assert rn == {'invoke_shell': 'run_shell'}   # keep -> kept changed its signature: not a rename
+    assert fl.rename_lines(fl.diff_u0(r, mb, 'm.py'), rn) == {1}
+    assert fl.rename_lines(fl.diff_u0(r, mb, 'c.py'), rn) == {2}   # line 3 also changes + 1 -> + 2
+    assert fl.rename_lines(fl.diff_u0(r, mb, 'c.py'), {}) == set()
+    # a by-name lookup made a direct call: same target (verb_name or name), the rest equal
+    lk = "@@ -1,3 +1,4 @@\n-    x = fn('a.b:Get-KitPauseFlags')(1)\n-    y = fn(f'{m}:Close-KitStalePauses')()\n-    z = fn('a.b:Get-KitPauseFlags')(2)\n" \
+         "+    from a import b as sr\n+    x = sr.pause_flags(1)\n+    y = sr.close_stale_pauses()\n+    z = sr.other_flags(2)\n"
+    assert fl.rename_lines(lk, {}) == {2, 3}   # the import line and a different target (other_flags) are not renames
+    assert fl.ps_snake('Get-KitPauseFlags') == 'get_pause_flags'

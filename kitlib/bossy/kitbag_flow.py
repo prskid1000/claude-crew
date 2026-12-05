@@ -1759,6 +1759,9 @@ def cmd_impact_diff(kit, flags):
         gap = plugin('tests').diff_gap(kit, data, texts, changed, mb)
     except (OSError, ImportError, AttributeError, KeyError, ValueError, IndexError, TypeError):
         gap = None
+    if gap and gap.get('renamed'):   # a rename's one-time proof: this pick's green run, no new test
+        why.append(f"RENAME {gap['renamed']} changed line(s) only rename what they call ({len(gap['renames'])} def rename(s)"
+                   + ''.join(f', {o} -> {n}' for o, n in list(gap['renames'].items())[:6]) + ', or by-name lookups made direct): proof = these areas green')
     if gap and gap['gap']:
         why.append(f"GAP {gap['gap']} of {gap['lines']} changed code line(s) no check runs or names ({gap['pct']} % covered): "
                    + ', '.join(gap['units'][:8]) + ': add a case to the area that owns each')
@@ -1843,6 +1846,56 @@ def hunk_lines(kit, mb, path):
     """The new-side lines git diff -U0 changes in path since mb (a pure deletion: the line after it)."""
     out = diff_u0(kit, mb, path)
     return [ln for m in re.finditer(r'^@@ -\S+ \+(\d+)(?:,(\d+))? @@', out, re.M) for ln in range(int(m.group(1)), int(m.group(1)) + max(1, int(m.group(2) or 1)))]
+
+DEF_LINE = re.compile(r'^[-+]\s*(?:async\s+)?def\s+(\w+)\s*(\(.*?)\s*$')
+
+def diff_renames(kit, mb, paths):
+    """{old: new} python function renames since mb: one file's diff removes `def old(<sig>` and adds `def new(<sig>` (same signature,
+    one of each per signature)."""
+    out = {}
+    for p in (p for p in paths if p.endswith('.py')):
+        gone, made = defaultdict(list), defaultdict(list)
+        for ln in diff_u0(kit, mb, p).split('\n'):
+            if (m := DEF_LINE.match(ln)) and not ln.startswith(('---', '+++')):
+                (gone if ln[0] == '-' else made)[m.group(2)].append(m.group(1))
+        for sig, olds in gone.items():
+            o, n = [x for x in olds if x not in made[sig]], [x for x in made[sig] if x not in olds]
+            if len(o) == 1 and len(n) == 1:
+                out[o[0]] = n[0]
+    return out
+
+LOOKUP = re.compile(r"""\b\w+\(f?(['"])[\w.{}]*:([A-Za-z]+-[A-Za-z]+)\1\)""")   # fn('pkg.mod:Verb-KitName'): a by-name resolver call
+
+def ps_snake(ps):
+    """Verb-KitName -> verb_name (the shell-port resolver's rule)."""
+    return re.sub(r'(?<!^)(?=[A-Z])', '_', ps.replace('-Kit', '-').replace('-', '')).lower()
+
+def lookup_twin(a, b):
+    """b calls directly (<alias>.<name>) what a reached through by-name lookups (LOOKUP: name = verb_name or name); the rest equal."""
+    parts, pos = [], 0
+    for m in LOOKUP.finditer(a):
+        s = ps_snake(m.group(2))
+        parts += [re.escape(a[pos:m.start()]), r'(?:\w+\.)?(?:' + '|'.join(map(re.escape, {s, s.split('_', 1)[-1]})) + ')']
+        pos = m.end()
+    return bool(parts) and re.fullmatch(''.join(parts) + re.escape(a[pos:]), b) is not None
+
+def rename_lines(diff, renames):
+    """New-side line numbers of a -U0 diff whose change only renames what it calls: an added line equal to a removed line of its
+    hunk once every old name ({old: new}, word-bounded) is swapped, or once its by-name lookups are direct calls (lookup_twin)."""
+    rx = re.compile(r'(?<![\w-])(' + '|'.join(map(re.escape, sorted(renames, key=len, reverse=True))) + r')(?!\w)') if renames else None
+    out = set()
+    for h in re.split(r'(?m)^(?=@@ )', diff):
+        if not (m := re.match(r'@@ -\S+ \+(\d+)(?:,\d+)? @@', h)):
+            continue
+        body = h.split('\n')[1:]
+        old = [rx.sub(lambda x: renames[x.group(1)], x[1:]) if rx else x[1:] for x in body if x.startswith('-')]
+        raw = [x[1:] for x in body if x.startswith('-')]
+        for j, b in enumerate(x[1:] for x in body if x.startswith('+')):
+            i = next((i for i, a in enumerate(old) if a is not None and raw[i] != b and (a == b or lookup_twin(a, b))), None)
+            if i is not None:   # each removed line twins one added line
+                old[i] = None
+                out.add(int(m.group(1)) + j)
+    return out
 
 def json_keys(text, lines):
     """The dotted key paths of a pretty-printed JSON text that hold the given lines (a key's line: that key; an array item: its key)."""
