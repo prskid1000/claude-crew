@@ -61,6 +61,23 @@ def test_session_history(kit_env, tmp_path):
     assert sr.coord_day_row(hx, [day])[0]['v'] == [want] and want > 0
 
 
+def test_agent_rows(kit_env, tmp_path):
+    import os
+    from bossy.lib import session_history as sh
+    d = tmp_path / 'proj'
+    w = d / 'S1' / 'subagents' / 'workflows' / 'wf1'
+    w.mkdir(parents=True)
+    (d / 'S1.jsonl').write_text(_user('08:00', 'go') + '\n' + _asst('08:01', 'm1') + '\n', encoding='utf-8')
+    for n in ('a1', 'a2'):
+        (w / f'agent-{n}.jsonl').write_text(_user('08:02', 'step') + '\n' + _asst('08:03', f'm-{n}') + '\n', encoding='utf-8')
+    (w / 'agent-a1.meta.json').write_text('{"agentType": "devy"}', encoding='utf-8')
+    (w / 'agent-a2.meta.json').write_text('[1]', encoding='utf-8')   # not an object: no role, no crash
+    old = NOW.timestamp() - 26 * 3600
+    os.utime(w / 'agent-a2.jsonl', (old, old))   # out of the 25 h window: no row
+    hx = sh.history(NOW, dirs=[str(d)], cache_file=str(tmp_path / 'c.json'))
+    assert [(a['id'], a['parent'], a['wf'], a['role']) for a in hx['agents']] == [('agent-a1', 'S1', 'wf1', 'devy')] and hx['agents'][0]['hourTok']
+
+
 def test_shell_calls_per_hour(kit_env, tmp_path):
     from bossy.lib import session_history as sh
     d = tmp_path / 'proj'

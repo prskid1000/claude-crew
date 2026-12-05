@@ -1,10 +1,11 @@
 """Session history (owner 2026-12-04): per Claude Code session of this kit's project folders, active time, resumes, turns, tokens,
-compactions, agents spawned, tool calls and cost, read from its transcript for the dashboard's Trends coordinator-hours row (supervise_resources.coord_day_row).
+compactions, agents spawned, tool calls and cost, read from its transcript for the dashboard's Trends coordinator-hours row (supervise_resources.coord_day_row);
+its agents' transcripts (hours, tokens, shell calls) for the Sessions map (supervise_resources.session_map).
 Heavy tier only (write_supervise_html); incremental: a per-transcript cache keyed by size + mtime, only new whole lines parsed.
 No message bodies kept: titles (the transcript's ai-title, else the first owner prompt) cut to 80 chars.
 Usage: from bossy.lib import session_history as sh; sh.history(now[, dirs, starts]) -> {at, days, sessions, totals}
 Exit codes: none (library).
-Sections: L14 parse · L251 rows"""
+Sections: L15 parse · L266 rows"""
 import datetime, glob, json, os, re, shlex
 import os.path as osp
 
@@ -12,7 +13,7 @@ from _kit import jsonio, paths
 from bossy.lib.util import fparam, parse_at
 
 # ---- parse: transcript lines -> one session record
-V = 2   # cache record version: a change re-reads every transcript
+V = 3   # cache record version: a change re-reads every transcript
 _EP = re.compile(r'"entrypoint":"([^"]+)"')
 _STEP = re.compile(r'STEP \(([\w-]+)[^)]*\):\s*((?:[^\\"]|\\[^rn])*)')   # a workflow step session's task: role + its first line
 _TS = re.compile(r'"timestamp":"([^"]+)"')
@@ -23,24 +24,22 @@ _SHELL = re.compile(r'"type":"tool_use","id":"([^"]+)","name":"(?:Bash|PowerShel
 _RESULT = re.compile(r'"tool_use_id":"([^"]+)"')
 
 
-def cmd_label(cmd):
-    """A shell command's row name (cmd decoded): its first real program (cd / env assignments skipped, x=$(...) unwrapped);
-    python: script + verb; git, npm and the like: + their verb."""
-    parts = [x for x in re.split(r'\s*(?:&&|\|\||;|\||\n)\s*', re.sub(r'^\s*\w+=\$\(', '', cmd or '')) if x.strip() and not re.match(r'^\s*(?:cd|export|set)\b|^\s*\w+=\S*\s*$', x)]
-    first = re.sub(r'^\s*(?:\w+=\S+\s+)+', '', parts[0] if parts else '')
+def _part_label(part):
+    """One command part's label (see cmd_label), '' for an empty part."""
+    first = re.sub(r'^\s*(?:\w+=\S+\s+)+', '', re.sub(r'^\s*(?:do|then|else)\s+|^\s*\w+=\$\(', '', part))   # loop body, x=$(...) unwrapped
     try:
         words = shlex.split(first.replace('\\', '/'), posix=True)
     except ValueError:   # an open quote: plain words
         words = [w.strip('"\'') for w in first.replace('\\', '/').split()]
-    if not words:
-        return 'shell'
-    while len(words) > 1 and words[0] in ('timeout', 'time', 'env', 'nice'):   # a wrapper: the program it runs
+    while len(words) > 1 and words[0] in ('timeout', 'time', 'env', 'nice', '&'):   # a wrapper: the program it runs
         words = words[2:] if words[0] == 'timeout' and len(words) > 2 else words[1:]
-    prog = re.sub(r'\.exe$', '', osp.basename(words[0].rstrip('/')), flags=re.I) or 'shell'
+    if not words:
+        return ''
+    prog = re.sub(r'\.exe$', '', osp.basename(words[0].rstrip('/')).rstrip(')'), flags=re.I)
+    script = next((k for k, w in enumerate(words) if re.search(r'\.(py|ps1|sh)$', w)), None) if re.match(r'^(python3?|py|pwsh|powershell|bash|sh)$', prog, re.I) else None   # ref-ok: transcripts hold old calls
+    if script is not None:   # an interpreter: its script + verb
+        return ' '.join([osp.basename(words[script])] + [w for w in words[script + 1:script + 2] if re.match(r'^[a-z][\w-]*$', w)])
     if re.match(r'^(python3?|py)$', prog, re.I):
-        i = next((k for k, w in enumerate(words) if w.endswith('.py')), None)
-        if i is not None:
-            return ' '.join([osp.basename(words[i])] + [w for w in words[i + 1:i + 2] if not w.startswith('-')])
         mc = next((w for w in words[1:] if w in ('-c', '-m')), '')
         return f"python {mc}{' ' + words[words.index('-m') + 1] if mc == '-m' and words.index('-m') + 1 < len(words) else ''}".strip()
     while prog == 'git' and len(words) > 2 and words[1] in ('-C', '-c'):   # git -C <dir> <verb>: the verb
@@ -48,7 +47,23 @@ def cmd_label(cmd):
     return f'{prog} {words[1]}' if prog in _VERB_TOOLS and len(words) > 1 and re.match(r'^[a-z][\w-]*$', words[1]) else prog
 
 
+def cmd_label(cmd):
+    """A shell command's row name (cmd decoded): its first real program (cd, env assignments, loop heads and helpers such as ls, echo
+    or cat skipped; x=$(...) and loop bodies unwrapped); an interpreter (python, shells): script + verb; git, npm and the like: + their verb;
+    only helpers: 'other'."""
+    parts = [re.sub(r'^\s*[({]+\s*|^\s*(?:if|while|until|!)\s+', '', x) for x in re.split(r'\s*(?:&&|\|\||;|\||\n)\s*', cmd or '')]   # (sub)shell, condition: its command
+    parts = [x for x in parts if x.strip() and not re.match(r'(?i)^\s*(?:cd|export|set|for|foreach|case|done|fi|esac|set-location)\b|^\s*\$env:\w+\s*=|^\s*\w+=\S*\s*$', x)]
+    labs = [lb for lb in (_part_label(x) for x in parts) if lb]
+    if not labs:
+        return 'shell'
+    return next((lb for lb in labs if lb.split(' ')[0].lower() not in _HELPERS and not lb.startswith(('-', '$', '}', ')'))), 'other')
+
+
 _VERB_TOOLS = ('git', 'gh', 'glab', 'npm', 'npx', 'pnpm', 'yarn', 'docker', 'kubectl', 'adb', 'mvn', 'gradle', 'dotnet', 'pip')   # their 2nd word is the verb
+_HELPERS = frozenset(('ls', 'echo', 'date', 'printf', 'true', 'false', 'sleep', 'pwd', 'mkdir', 'wc', 'head', 'tail', 'cat', 'which', 'test', '[', '[[', 'exit',
+                      'read', 'sort', 'uniq', 'cut', 'tee', 'tr', 'basename', 'dirname', 'touch', 'type', 'cd', 'export', 'set', 'unset', 'source', '.',
+                      'get-content', 'write-output', 'write-host', 'get-childitem', 'select-object', 'out-null', 'where-object', 'foreach-object',
+                      'measure-object', 'select-string'))   # 'other'
 _MODEL = re.compile(r'"model":"([^"]+)"')
 _TITLE = re.compile(r'"aiTitle":"((?:[^"\\]|\\.)*)"')
 _NUM = [re.compile(rf'"{k}":(\d+)') for k in ('input_tokens', 'output_tokens', 'cache_read_input_tokens', 'cache_creation_input_tokens', 'ephemeral_1h_input_tokens')]
@@ -277,29 +292,55 @@ def summary(sid, rec, folder='', starts=()):
             'shells': {k: {lb: [round(x[0] / 60, 1)] + x[1:] for lb, x in v.items()} for k, v in (rec.get('sh') or {}).items()}, 'partial': rec['off'] < rec['size']}
 
 
+def agent_row(f, rec):
+    """One Agent-tool or workflow agent of a session (its transcript <session>/subagents[/workflows/<run>]/agent-*.jsonl): the 24 h map's
+    hours, tokens and shell calls; role and task from its .meta.json."""
+    try:
+        with open(re.sub(r'\.jsonl$', '.meta.json', f), encoding='utf-8') as fh:
+            meta = json.load(fh)
+    except (OSError, ValueError):
+        meta = {}
+    meta = meta if isinstance(meta, dict) else {}
+    m = re.search(r'([^\\/]+)[\\/]subagents[\\/](?:workflows[\\/]([^\\/]+)[\\/])?agent-', f)
+    quiet = bool(rec['lt']) and datetime.datetime.now().timestamp() - rec['lt'] > fparam('idle.beatMinutes') * 60   # a workflow meta has no 'finished'
+    return {'id': osp.splitext(osp.basename(f))[0], 'parent': m.group(1) if m else '', 'wf': (m.group(2) or '') if m else '', 'tf': f,
+            'role': str(meta.get('agentType') or ''), 'desc': str(meta.get('description') or '')[:40], 'done': bool(meta.get('finished')) or quiet,
+            'last': _iso(rec['lt']) if rec['lt'] else '', 'hours': {k: round(v / 60, 1) for k, v in rec['h'].items()}, 'hourTok': dict(rec.get('ht') or {}),
+            'shells': {k: {lb: [round(x[0] / 60, 1)] + x[1:] for lb, x in v.items()} for k, v in (rec.get('sh') or {}).items()}}
+
+
 def history(now=None, dirs=None, starts=None, cache_file=None, days=14, budget=SWEEP_BYTES):
-    """The page data: sessions active in the last `days` days (newest first), the day keys, totals. starts: {session id: [epoch s]}."""
+    """The page data: sessions active in the last `days` days (newest first), the day keys, totals, and their agents of the last
+    25 hours (agent_row; the Sessions map). starts: {session id: [epoch s]}."""
     now = now or datetime.datetime.now().astimezone()
     cf = cache_file or osp.join(paths.kit_path('cache', create=True), 'session-history.json')
     cache = jsonio.read_json(cf, {}) or {}
     cache = cache if isinstance(cache, dict) else {}
     gap = fparam('idle.beatMinutes') * 60
     files = [f for d in (project_dirs() if dirs is None else dirs) for f in glob.glob(osp.join(glob.escape(d), '*.jsonl'))]
-    cut = now.timestamp() - days * 86400
+    cut, a_cut = now.timestamp() - days * 86400, now.timestamp() - 25 * 3600
     files = [f for f in files if osp.getmtime(f) >= cut]
-    files.sort(key=lambda f: osp.getsize(f) - int((cache.get(f) or {}).get('off') or 0))   # least unread first: one huge file never starves the rest
-    left, out, keep = [budget], [], {}
-    for f in files:
+    subs = {f: [a for pat in ('agent-*.jsonl', osp.join('workflows', '*', 'agent-*.jsonl'))
+                for a in glob.glob(osp.join(glob.escape(f[:-6]), 'subagents', pat)) if osp.getmtime(a) >= a_cut] for f in files if osp.getmtime(f) >= a_cut}
+    unread = lambda f: osp.getsize(f) - int((cache.get(f) or {}).get('off') or 0)   # least unread first: one huge file never starves the rest
+    every = sorted(files, key=unread) + sorted((a for v in subs.values() for a in v), key=unread)   # sessions (Trends) before agents
+    left, out, keep, agents = [budget], [], {}, []
+    for f in every:
         rec = scan_file(f, cache.get(f), left, gap)
-        keep[f] = rec
+        if rec:   # None: the file went between glob and read
+            keep[f] = rec
+    for f in [f for f in files if f in keep]:
+        rec = keep[f]
         if rec['lt'] >= cut:   # under 2 min with no tokens: kept, marked hidden (the page folds them behind its idle-rows toggle)
             sid = osp.splitext(osp.basename(f))[0]
             out.append(summary(sid, rec, osp.basename(osp.dirname(f)), (starts or {}).get(sid)))
-    jsonio.write_atomic(cf, json.dumps(keep, separators=(',', ':')))
+        agents += [agent_row(a, keep[a]) for a in subs.get(f, ()) if a in keep and keep[a]['lt'] >= a_cut]
+    if keep != cache:   # an unchanged cache is not rewritten (disk writes)
+        jsonio.write_atomic(cf, json.dumps(keep, separators=(',', ':')))
     out.sort(key=lambda s: s['last'], reverse=True)
     dk = [(now - datetime.timedelta(days=i)).strftime('%Y-%m-%d') for i in range(days - 1, -1, -1)]
     shown = [s for s in out if not s['hidden']]
     tot = {k: sum(s[k] for s in shown) for k in ('resumes', 'active', 'turns', 'compactions', 'agents', 'tools', 'unpriced')}
     tot.update({k: sum(s['tok'][k] for s in shown) for k in ('out', 'in', 'cr', 'cw')})
     tot['cost'] = round(sum(s['cost'] or 0 for s in shown), 2)
-    return {'at': now.isoformat(timespec='seconds'), 'days': dk, 'sessions': out, 'totals': tot}
+    return {'at': now.isoformat(timespec='seconds'), 'days': dk, 'sessions': out, 'totals': tot, 'agents': agents}

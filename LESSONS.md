@@ -125,7 +125,7 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - A local-env test that creates and drops tenants fails once in a parallel kit-tests run -> rerun that area alone before calling it a regression (areas share the machine). (2x)
 - A crawler or runbook script -> exit non-zero (2) when any page fails (exit 0 with failures made a run look green) (1×)
 - Kit token cap work -> measure the whole pass's headroom first (one trim plan), then one file per agent, never trim a file another agent edits, prove each trim by token or AST equality (parallel trims collided). (4×)
-- When building dashboard sections -> each fact once; Sessions, Shells = 24 h maps like Resources; no empty group (owner 2026-12-05: "need not duplicate information in entire dashboard ... focus on supervisor section + shells ... one heatmap is sufficient") (1×)
+- When building dashboard sections -> each fact once; Sessions = one dense 24 h map (session -> role -> agent -> commands, one-line cells, idle hours narrow, rows by id, titles in tooltips); no empty group (owner 2026-12-05: "combine into single heatmap") (2×)
 - A scripted replace in dash_live / supervise_* misses although the text looks equal -> those files hold invisible private-use marks (U+E000 / U+E001); diff the line by repr first (an Edit and a CRLF replace both matched 0 times) (1×)
 
 ## revy
