@@ -6,7 +6,7 @@ Tools: eslint from the repo's node_modules (JSON, warnings count); hook only: pr
 hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo paths; output lines <path>:<line>[:col] <message>).
 Skipped: the kit, a main checkout (linked worktrees only), steps.policy.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
 Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed).
-Sections: L18 context · L114 changed · L139 tools · L247 main
+Sections: L18 context · L119 changed · L144 tools · L252 main
 """
 import json, os, re, subprocess, sys, time
 import os.path as osp
@@ -106,9 +106,14 @@ def repo_row(root):
 
 
 def glob_rx(g):
-    s = re.sub(r'[.+^${}()|\[\]\\]', lambda m: '\\' + m.group(0), g)
-    s = s.replace('**/', '\0').replace('**', '.*').replace('*', '[^/]*').replace('?', '[^/]').replace('\0', '(?:.*/)?')
-    return re.compile('^' + s + '$')
+    """A repos[].lint glob: the brief-area matcher (crafty lib/scope.py: ** * ? {a,b}), imported only when a lint glob is read."""
+    import importlib.util   # by path: run as a script, the name crafty is kitlib/crafty/crafty.py, not the package
+    m = sys.modules.get('kit_area_scope')
+    if not m:
+        sp = importlib.util.spec_from_file_location('kit_area_scope', osp.join(osp.dirname(osp.abspath(__file__)), 'lib', 'scope.py'))
+        m = sys.modules['kit_area_scope'] = importlib.util.module_from_spec(sp)
+        sp.loader.exec_module(m)
+    return re.compile(m.glob_rx(g))
 
 
 # ---- changed: line numbers each file adds or changes vs base, as the file is on disk ('all': a new untracked file)

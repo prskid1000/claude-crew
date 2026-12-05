@@ -227,10 +227,19 @@ def owner(a, v=''):
     return [me.get('id'), me.get('name')] if a.get('all') else me.get('id')
 
 
+def image(a, v=''):
+    """An inline image: Linear's uploads need the API key, sent only to its upload host, no redirect followed."""
+    if T.DRY:
+        print(f"DRYRUN: GET {a.get('url')}")
+        return {'why': 'dry run'}
+    k = os.environ.get('LINEAR_API_KEY', '')
+    return R.image_file('linear', a.get('url'), a.get('file'), {'Authorization': k} if k else {}, r'^uploads\.linear\.app$')
+
+
 adapters.register('tracker', 'linear', {
     'caps': {'linkMarkers': True},   # owner 2026-12-03: hidden HTML comments never proven live; the zero-width link is
     'url': lambda a, v='': f"https://linear.app/{setting('tracker.org', '<tracker.org>')}/issue/{a['id']}",
     'view': view, 'dependencies': dependencies, 'labels': labels, 'status': status, 'statuses': statuses, 'comment': comment, 'comments': comments,
     'comment-edit': comment_edit, 'comment-delete': comment_delete, 'create': create, 'describe': describe, 'rename': rename, 'move': move,
-    'attach': lambda a, v='': T.tr_attach_text(a), 'list': list_, 'tag-prune': tag_prune, 'owner': owner,
+    'attach': lambda a, v='': T.tr_attach_text(a), 'image': image, 'list': list_, 'tag-prune': tag_prune, 'owner': owner,
 })

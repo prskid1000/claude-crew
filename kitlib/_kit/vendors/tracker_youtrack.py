@@ -2,7 +2,7 @@
 YOUTRACK_TOKEN); fields State / Assignee; changes by commands; list = project short name.
 Sections: L17 rest · L54 tracker
 Usage: imported by _kit.tracker.init when tracker.type is youtrack (registers itself). Exit codes: none (library)."""
-import os, time
+import os, re, time
 from urllib.parse import quote
 
 from .. import adapters
@@ -209,10 +209,23 @@ def owner(a, v=''):
     return str((m or yt('GET', 'users/me?fields=login') or {}).get('login') or '')
 
 
+def image(a, v=''):
+    """An inline image (a /api/files/... path is on YOUTRACK_URL): the token only to that host, no redirect followed."""
+    if T.DRY:
+        print(f"DRYRUN: GET {a.get('url')}")
+        return {'why': 'dry run'}
+    from urllib.parse import urlparse
+    from ..os_ import auth
+    b, u = os.environ.get('YOUTRACK_URL', ''), str(a.get('url') or '')
+    yh = '^' + re.escape(urlparse(b).netloc) + '$' if b.startswith('https://') else '^$'
+    return R.image_file('youtrack', R.base('YOUTRACK_URL') + u if u.startswith('/') else u, a.get('file'),
+                        dict(auth('YOUTRACK_TOKEN')) if os.environ.get('YOUTRACK_TOKEN') else {}, yh)
+
+
 adapters.register('tracker', 'youtrack', {
     'caps': {'linkMarkers': True},   # owner 2026-12-03: hidden HTML comments never proven live; the zero-width link is
     'url': lambda a, v='': f"{R.base('YOUTRACK_URL')}/issue/{a['id']}",
     'view': view, 'status': status, 'statuses': statuses, 'dependencies': dependencies, 'labels': labels, 'comment': comment, 'comments': comments,
     'comment-edit': comment_edit, 'comment-delete': comment_delete, 'create': create, 'describe': describe, 'rename': rename, 'move': move,
-    'attach': attach, 'list': list_, 'tag-prune': tag_prune, 'owner': owner,
+    'attach': attach, 'image': image, 'list': list_, 'tag-prune': tag_prune, 'owner': owner,
 })

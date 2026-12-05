@@ -14,7 +14,7 @@
         "images": "tracker images: the inline image URLs of the description (Markdown / HTML image tags); only a tracker that keeps inline images as attachment nodes with no URL (Jira ADF / wiki) lists its image attachments",
         "checklist": "an Items block in the description (<!-- kit:<name> -->): a markdown task list, the tool's own checklist form where it has no checklist API (Linear, YouTrack: a checklist lives in the description)",
         "dependencies": "a **Waits on:** line in the description",
-        "linkMarkers": "the plain HTML comment markers <!-- kit:<name> -->, hidden where the tool renders HTML comments (GitHub, GitLab, Azure); a tool that shows them as text or is not proven to hide them (ClickUp, Jira ADF / wiki, Linear, YouTrack) sets caps linkMarkers (zero-width link markers; bossy.py track markers migrates old tasks)",
+        "linkMarkers": "the plain HTML comment markers <!-- kit:<name> -->, hidden where the tool renders HTML comments (GitHub, GitLab); a tool that shows them as text or is not proven to hide them (ClickUp, Jira ADF / wiki, Linear, YouTrack, Azure: its description HTML escapes them) sets caps linkMarkers (zero-width link markers; bossy.py track markers migrates old tasks)",
         "tagPrune": "by hand: tracker tags prune says UNSUPPORTED; a person deletes the labels no task carries in the tool's label settings (Jira labels have no catalogue: an unused one is gone on its own)"
       },
       "gaps": {

@@ -2,7 +2,7 @@
 presets (Android Gradle, .NET SDK / legacy MSBuild, Go, Rust, CMake, Make; stack.presets names which run). detect(a): a = {dir, commands
 (filled in place), deps} -> the stack name or None. A local module registers more with adapters.register('stack', <name>, {'detect': fn}).
 Usage: import from crafty.lib.stack (no CLI). Exit codes: none (library).
-Sections: L19 helpers · L130 core · L254 presets"""
+Sections: L19 helpers · L130 core · L255 presets"""
 import fnmatch, json, os, re, shutil, subprocess, sys
 import os.path as osp
 
@@ -219,7 +219,8 @@ def detect_core(a, _verb='detect'):
             py = '.venv/bin/python'
         else:
             py = 'python' if WIN or not shutil.which('python3') else 'python3'
-        c['compile'] = f'{py} -m compileall -q -x "[\\\\/](\\.venv|venv|node_modules|\\.git)[\\\\/]" {{files}}'
+        c['compile'] = (f'{py} -m compileall -q -x "[\\\\/](\\.venv|venv|node_modules|\\.git)[\\\\/]" {{files}}'   # + undefined names: a NameError compileall misses
+                        f' && {py} "{osp.join(KITLIB, "crafty", "lib", "py_names.py")}" {{files}}')
         cfg = ' '.join(read_text(osp.join(d, f)) for f in ('pyproject.toml', 'setup.cfg', 'tox.ini'))
         have = None
         exe = osp.join(d, py) if py.startswith('.venv') else shutil.which(py)
