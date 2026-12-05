@@ -1,7 +1,7 @@
 """Adapters (Register-/Invoke-KitAdapter, Test-KitCap; kitlib/crafty/parity.json): kind -> name -> verb -> fn(a, verb).
 A vendor module (kitlib/_kit/vendors/<kind>_<name>.py) calls register() at import; load() imports the ones config selects.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
-import importlib, logging, re
+import contextlib, importlib, logging, os, re
 
 from .config import setting
 
@@ -53,7 +53,17 @@ def invoke(kind, name, verb, a=None):
     if not f:
         logging.warning('%s (%s): no adapter or verb %s (kitlib/crafty/parity.json)', kind, name, verb)
         return None
+    add_api_call(kind, verb)
     return f(a or {}, verb)
+
+
+def add_api_call(kind, verb):
+    """One line in a supervise beat's ledger (KIT_API_LEDGER: process_gates.api_beat_flag counts it); never fails the call."""
+    ld = os.environ.get('KIT_API_LEDGER')
+    if not ld or kind not in ('git-host', 'ci', 'tracker') or verb in ('url', 'mr.url', 'parseUrl'):
+        return
+    with contextlib.suppress(OSError), open(ld, 'a', encoding='utf-8') as h:
+        h.write(f"{kind} {verb} {os.environ.get('KIT_API_WHO') or 'script'}\n")
 
 
 def has_cap(kind, name, cap):

@@ -397,6 +397,7 @@
   "storage.watchFreeGB": "Free space under which a kit drive shows WATCH and an anomalous fill starts a rescue; higher = earlier warnings (GB)",
   "supervise.ackHideHours": "How long an acknowledged flag stays hidden from the report; higher = hidden longer (h)",
   "supervise.ackRefHours": "How long an acknowledgment citing a reference hides a flag that needs one (untracked MR, error spike); higher = hidden longer (h)",
+  "supervise.apiCallsPerBeat": "Host, CI and tracker calls a heartbeat may make (left-out re-checks stop at it) before a WATCH names the top callers; higher = fewer warnings (calls)",
   "supervise.briefLines": "Most lines the heartbeat brief prints (every ACT, then WATCHes, the rest grouped); higher = more detail (lines)",
   "supervise.briefSec": "Time budget of a heartbeat brief sweep (a full sweep gets 240 s); higher = more sections run (s)",
   "supervise.claimTtlMinutes": "Least time a repo's merged-MR list is cached for the untracked-MR check (at least 2 beats); higher = fewer host calls (min)",

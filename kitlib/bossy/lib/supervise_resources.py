@@ -11,8 +11,8 @@ cards of supervise-stats / usage / task-clock / settings-edit by dynamic scope; 
 dash_live.write_dash_files, which renders once that renderer is ported.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L992 shells · L1426 page · L2750 release ·
-  L2871 lines · L2912 cleanup · L3047 launch · L3160 pause · L3437 origin · L3479 page assets
+Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L994 shells · L1428 page · L2752 release ·
+  L2873 lines · L2914 cleanup · L3049 launch · L3162 pause · L3439 origin · L3481 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -381,11 +381,13 @@ def qa_question_flags(now=None, held=None):
                        kind='QA QUESTION', who=f"{run} {q['c']}", age=f'{int(age)} min', problem=q['x'])
 
 
-def qa_left_out_flags(now=None, cleared=None):
+def qa_left_out_flags(now=None, cleared=None, room=None):
     """Get-KitQaLeftOutFlags: LEFT-OUT tasks with a fix route until a newer run covers them or the live task no longer has the
-    gap (cleared(id, reason) -> bool, default prepare.left_out_cleared; run.json is a snapshot); IN TEST UNTESTED past qa.untestedHours."""
+    gap (cleared(id, reason) -> bool, default prepare.left_out_cleared; run.json is a snapshot; one live tracker call each, so
+    only while room() > 0: the beat's supervise.apiCallsPerBeat, default process_gates.api_room); IN TEST UNTESTED past qa.untestedHours."""
     now = _dt(now) or util.now()
     cleared = cleared or _need('pokey.lib.prepare:left_out_cleared')
+    room = room or _need('crafty.lib.process_gates:api_room')
     last = {}
     runs = []
     for rf in _need('crafty.lib.process_gates:qa_run_files')('run.json', 3):
@@ -406,7 +408,7 @@ def qa_left_out_flags(now=None, cleared=None):
     for i in sorted(k for k in last if last[k].get('fix')):
         lo = last[i]
         try:
-            if cleared(i, lo['reason']):
+            if room() > 0 and cleared(i, lo['reason']):   # budget spent: the flag stays until a beat with room
                 last[i] = {}
                 continue
         except Exception:

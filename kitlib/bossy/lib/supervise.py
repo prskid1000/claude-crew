@@ -7,8 +7,8 @@ guessed. ACTs go through the wake state (supervise_tick.update_acts).
 Outputs: plain: '=== supervise HH:mm ===', summary lines, status table, '--- FLAGS' '[LEVEL] what' '        -> action', 'NEXT <n> min
 (<why>)'; -Brief: the ACT / WATCH lines + stderr NEXT= / HEARTBEAT_PROMPT=; -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack refused · 2 usage · 3 -Collect stepped aside.
-Sections: L22 helpers · L85 context · L204 workflows · L336 board · L418 status · L492 tracker · L603 QA · L695 decisions ·
-  L750 retro · L805 anomalies · L836 sweep · L956 tick · L993 verb
+Sections: L22 helpers · L85 context · L204 workflows · L336 board · L451 status · L525 tracker · L636 QA · L728 decisions ·
+  L783 retro · L838 anomalies · L869 sweep · L997 tick · L1034 verb
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -413,6 +413,39 @@ def sec_board(sw):
             sw.flag('INFO', f'auto-fixed: {x}', 'Nothing to do.')
     for x in fn(f'{srs}:Get-KitPauseFlags')(json_files('pauses'), active, sw.run_total) or []:
         sw.flag(x['level'], x['what'], x['action'])
+    from bossy.lib import kit_admin as ka
+    from _kit import gate
+    try:
+        held = (ka._with_main(gate.lock_state).get('held') or {}).get(ka.LAND)
+    except Exception:
+        held = None
+    run = ka.train_state().get('run') or {}
+    gone = land_gone(held, entries, sw.now, quiet, lambda d: ka.dir_tests_running(d), proc.pid_alive(run.get('pid'), run.get('start')) if run else False)
+    if gone:
+        h = held.get('holder')
+        act = ('Restart it: bossy.py land conduct, or free the queue: bossy.py land release -Agent ' + ka.TRAIN_AGENT if h == ka.TRAIN_AGENT
+               else f"Wake it (SendMessage to {h}: rebase, kit-tests once, push, land release) or free the queue: bossy.py land release -Agent {h} -Session {held.get('session')}")
+        sw.flag('ACT', f"LAND HELD by a gone agent: {h} ({held.get('branch')}) holds the kit land queue, not live for {gone} min", act,
+                kind='LAND HELD', who=h, age=f'{gone} min', problem='land holder not live')
+
+
+LAND_GONE_MIN = 5   # owner 2026-12-05: a HELD holder not live this long is woken or released
+
+
+def land_gone(held, entries, now, quiet, tests_running, train_alive):
+    """Minutes the land queue's HELD holder has not been live (>= LAND_GONE_MIN), else None. Live: the train while its conductor
+    runs; an agent whose board session beats or writes (quiet(e) < LAND_GONE_MIN) or runs kit-tests in its worktree."""
+    if not held:
+        return None
+    since = (now - ts(held.get('at'))) / 60
+    if held.get('holder') == 'land-train':
+        q = 0 if train_alive else since
+    elif tests_running(held.get('dir')):
+        return None
+    else:
+        mine = [e for e in entries if e.get('session') == held.get('session') and e.get('status') != 'left']
+        q = min([quiet(e) for e in mine] + [since]) if mine else since
+    return int(q) if q >= LAND_GONE_MIN else None
 
 
 # ---- status: rows, memory, guards, storage, guard log (L1305-1329)
@@ -846,6 +879,7 @@ def _run(sw, name, f, force=False):
     if not force and not sw.within(name):
         return
     sw.cur, t0 = name, time.time()
+    os.environ['KIT_API_WHO'] = name   # the API ledger's caller (children inherit it)
     try:
         f(sw)
     except NotImplementedError as e:
@@ -880,6 +914,9 @@ def sweep(tiers, auto_fix=False, me='', write=True, budget=240, scope=''):
     now = time.time()
     state = jsonio.read_json(state_file(), {}) or {}
     sw = Sweep(now, state, tiers, auto_fix, me, budget, scope)
+    from crafty.lib import process_gates as pg
+    pg.start_api_beat()   # every host / ci / tracker adapter call of this beat counts against supervise.apiCallsPerBeat
+    os.environ['KIT_API_WHO'] = 'prefetch'
     hooks.run('supervise_prefetch', sweep=sw, sw=sw)   # slow children start now, their sections read them
     if sw.within('budget usage'):
         _run(sw, 'budget usage', lambda s: s.bounded('bossy', ['budget', '-Usage']))
@@ -901,6 +938,10 @@ def sweep(tiers, auto_fix=False, me='', write=True, budget=240, scope=''):
                 'Partial result: the skipped sections go first next round; a repeat: speed up the slowest (calls log "sweep" lines).')
     if sw.pending:
         sw.line(f"pending port: {', '.join(sw.pending)}")
+    os.environ.pop('KIT_API_WHO', None)
+    ab = pg.api_beat_flag()
+    if ab:
+        sw.flag(ab['level'], ab['what'], ab['action'])
     _acks(sw)
     due = tk.update_acts(state, sw.flags, now, set(sw.ran), sw.act_sec, param('supervise.ownerRecheckHours', 4))
     sw.wake = [tk.act_line(f) for f in due]
