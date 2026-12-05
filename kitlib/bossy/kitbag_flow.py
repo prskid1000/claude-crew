@@ -1849,10 +1849,19 @@ def hunk_lines(kit, mb, path):
 
 DEF_LINE = re.compile(r'^[-+]\s*(?:async\s+)?def\s+(\w+)\s*(\(.*?)\s*$')
 
+def def_dumps(src):
+    """{name: ast dump of its args + body} of every function in a python text ({} when it does not parse)."""
+    import ast
+    try:
+        tree = ast.parse(src or '')
+    except (SyntaxError, ValueError):
+        return {}
+    return {n.name: ast.dump(n.args) + ast.dump(ast.Module(n.body, [])) for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
+
 def diff_renames(kit, mb, paths):
     """{old: new} python function renames since mb: one file's diff removes `def old(<sig>` and adds `def new(<sig>` (same signature,
-    one of each per signature)."""
-    out = {}
+    one of each per signature) and both bodies match once every found rename is swapped (new logic under a new name is no rename)."""
+    cand, dumps = {}, {}
     for p in (p for p in paths if p.endswith('.py')):
         gone, made = defaultdict(list), defaultdict(list)
         for ln in diff_u0(kit, mb, p).split('\n'):
@@ -1861,7 +1870,16 @@ def diff_renames(kit, mb, paths):
         for sig, olds in gone.items():
             o, n = [x for x in olds if x not in made[sig]], [x for x in made[sig] if x not in olds]
             if len(o) == 1 and len(n) == 1:
-                out[o[0]] = n[0]
+                cand[o[0]] = n[0]
+                if p not in dumps:
+                    dumps[p] = (def_dumps(git(kit, 'show', f'{mb}:{renamed_from(kit, mb, p) or p}')[1]), def_dumps(read(osp.join(kit, p))))
+                dumps.setdefault('of', {})[o[0]] = p
+    rx = re.compile("'(" + '|'.join(map(re.escape, cand)) + ")'") if cand else None
+    out = {}
+    for o, n in cand.items():
+        was, now = dumps[dumps['of'][o]]
+        if o in was and n in now and rx.sub(lambda x: f"'{cand[x.group(1)]}'", was[o]) == now[n]:
+            out[o] = n
     return out
 
 LOOKUP = re.compile(r"""\b\w+\(f?(['"])[\w.{}]*:([A-Za-z]+-[A-Za-z]+)\1\)""")   # fn('pkg.mod:Verb-KitName'): a by-name resolver call
