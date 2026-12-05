@@ -280,6 +280,10 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatc
     assert not ka.on_main(dict(ents[0], head='0' * 40), str(w)) and not ka.on_main(dict(ents[0], head=''), str(w))   # unknown head: kept
     assert ka.land_unboard() == 0 and [e['branch'] for e in ka.train_state()['boarded']] == ['kit/b'] and ka.train_state()['stopped']
     assert ka.land_unboard('b') == 0 and not ka.train_state()['boarded'] and 'stopped' not in ka.train_state()   # empty: the stop goes
+    g(w, 'checkout', '-q', '-B', 'redo', 'origin/main')
+    (w / 'f.txt').write_text('b, redone\n')
+    g(w, 'commit', '-qam', 'kit/b'), g(w, 'push', '-q', 'origin', 'redo:main'), g(w, 'fetch', '-q')
+    assert ka.on_main(ents[1], str(w))   # re-made on a moved main (other patch): same subject and files
 
 
 def test_train_test_runs_kitlib_runner_and_stops_with_stderr(kit_env, tmp_path, monkeypatch):

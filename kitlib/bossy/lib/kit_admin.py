@@ -5,7 +5,7 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
 Sections: L20 helpers · L53 health · L71 mirrors · L142 org layer · L302 browser policy · L392 impact gate · L520 prepush ·
-  L595 land · L752 land train · L1199 weekly tests · L1307 state lint · L1337 precommit · L1392 health verb"""
+  L595 land · L752 land train · L1213 weekly tests · L1321 state lint · L1351 precommit · L1406 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -912,14 +912,28 @@ def land_board(agent, session, dir_, br, after, alone):
 
 
 def on_main(e, root):
-    """True: every commit of the boarded entry is on origin/main already (same patch: it landed by `land take` or another train)."""
+    """True: every commit of the boarded entry is on origin/main already: same patch, or (re-made by a rebase onto a moved main)
+    a main commit since the merge-base with the same subject and files."""
     h = e.get('head')
     if not h or _git('cat-file', '-e', f'{h}^{{commit}}', root=root)[0]:
         return False
     if not _git('merge-base', '--is-ancestor', h, 'origin/main', root=root)[0]:
         return True
     c, out = _git('cherry', 'origin/main', h, root=root)
-    return not c and bool(out) and all(x.startswith('-') for x in out)
+    if not c and out and all(x.startswith('-') for x in out):
+        return True
+    base = _git1('merge-base', h, 'origin/main', root=root)
+
+    def commits(ref):
+        rows = []
+        for ln in _git('-c', 'core.quotepath=off', 'log', '--no-merges', '--format=@@%s', '--name-only', f'{base}..{ref}', root=root)[1] if base else []:
+            if ln.startswith('@@'):
+                rows.append([ln[2:], set()])
+            elif rows:
+                rows[-1][1].add(ln.strip())
+        return {(s, frozenset(f)) for s, f in rows}
+    mine = commits(h)
+    return bool(mine) and mine <= commits('origin/main')
 
 
 def drop_landed():
