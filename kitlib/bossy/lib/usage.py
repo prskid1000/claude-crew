@@ -6,8 +6,8 @@ Cross-area calls (crafty task_items shown names, supervise_stats heat cells, out
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
-Sections: L21 helpers · L136 usage · L419 runs · L562 pass · L975 page · L1268 context · L1903 context flags · L2138 waste ·
-  L2291 split · L2450 budget · L2646 handoffs · L2752 limits · L2802 workflow config · L2917 dead runs · L2930 reset
+Sections: L21 helpers · L136 usage · L426 runs · L569 pass · L982 page · L1275 context · L1910 context flags · L2145 waste ·
+  L2298 split · L2457 budget · L2653 handoffs · L2759 limits · L2809 workflow config · L2924 dead runs · L2937 reset
 """
 import contextlib, datetime, glob, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -292,8 +292,15 @@ def step_usage_time(rec, ln, ts):
     rec['tm'], rec['tL'] = tm, ts
 
 
+_TK_WORDS = ('"monitor"', '"schedulewakeup"', '"askuserquestion"', 'decide ask', 'phoney.py', 'lease', 'wt train', 'merge-wait', 'start-sleep', 'sleep ',
+             'crafty.py', 'kit_tests.py', 'glab', 'gh ', 'pipeline', 'devtools.py', 'browser.py', 'pokey.py', 'mcp__')
+
+
 def tool_time_kind(ln):
     """Get-KitToolTimeKind: 5 waiting · 1 builds + tests · 2 CI · 3 browser / QA / phones · 4 other."""
+    lo = ln.lower()
+    if not any(w in lo for w in _TK_WORDS):   # every pattern below needs one of these words: no regex scan over a long line
+        return 4
     if re.search(r'(?i)"name":"(Monitor|ScheduleWakeup|AskUserQuestion)"|decide ask|phoney\.py\S*\s+acquire|\blease\b|wt train|merge-wait|Start-Sleep|\bsleep \d', ln):
         return 5
     if re.search(r'(?i)crafty\.py\S*\s+(check|gate)\b|kit_tests\.py', ln):
