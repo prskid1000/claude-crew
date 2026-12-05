@@ -91,6 +91,7 @@ def test_land_gone_holder(kit_env):
     assert sv.land_gone(held, rows, t, lambda e: 30, lambda d: d == 'D:/w', False) is None   # its kit-tests run
     assert sv.land_gone(dict(held, at=at(2)), rows, t, lambda e: 30, no, False) is None      # HELD 2 min ago: not yet
     assert sv.land_gone(held, [dict(rows[0], status='left')], t, lambda e: 1, no, False) == 12   # left the board
+    assert sv.land_gone(held, [{'session': 's10', 'agent': 'kitty-9', 'status': 'active'}], t, lambda e: 1, no, False) is None   # re-joined
     train = {'holder': 'land-train', 'at': at(8)}
     assert sv.land_gone(train, [], t, lambda e: 0, no, True) is None and sv.land_gone(train, [], t, lambda e: 0, no, False) == 8
 
@@ -114,6 +115,9 @@ def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
     f = pg.api_beat_flag()
     assert f['level'] == 'WATCH' and 'API budget: 3 ' in f['what'] and 'flags 3' in f['what']
     assert not osp.exists(ld) and 'KIT_API_LEDGER' not in os.environ and 'KIT_API_BEAT' not in os.environ
+    os.environ['KIT_API_LEDGER'] = ld   # a detached child of the ended beat
+    adapters.invoke('tracker', 'apifake', 'view', {'id': 9})
+    assert not osp.exists(ld)
     pg.start_api_beat()
     assert pg.api_beat_flag() is None   # under the cap
 

@@ -135,6 +135,9 @@ def test_beat_prompt_one_source_and_old_cron_path():
     old = osp.join(paths.KIT_DIR, 'skills', 'bossy', 'bossy.py')
     r = subprocess.run([sys.executable, '-X', 'utf8', old, 'supervise', '-Bogus'], capture_output=True, text=True, timeout=60)
     assert r.returncode == 2 and 'supervise: unknown or ambiguous parameter -Bogus' in r.stdout + r.stderr   # reached the new entry's verb
+
+
+def test_next_beat_pace_and_live_cache(kit_env):
     nb = leases.next_beat
     assert nb(15, 15, 1, 0, False, 0, 2, 1, 1) == {'min': 5, 'why': 'fast pace: 1 new ACT'}
     assert nb(15, 15, 0, 2, False, 0, 2, 1, 1)['why'] == 'fast pace: 2 new ENV-FIX'

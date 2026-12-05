@@ -7,8 +7,8 @@ guessed. ACTs go through the wake state (supervise_tick.update_acts).
 Outputs: plain: '=== supervise HH:mm ===', summary lines, status table, '--- FLAGS' '[LEVEL] what' '        -> action', 'NEXT <n> min
 (<why>)'; -Brief: the ACT / WATCH lines + stderr NEXT= / HEARTBEAT_PROMPT=; -Json: {at, seconds, summary, flags, report, nextBeat}.
 Exit codes: 0 ok · 1 -Ack refused · 2 usage · 3 -Collect stepped aside.
-Sections: L22 helpers · L85 context · L204 workflows · L336 board · L451 status · L525 tracker · L636 QA · L728 decisions ·
-  L783 retro · L838 anomalies · L869 sweep · L997 tick · L1034 verb
+Sections: L22 helpers · L85 context · L204 workflows · L336 board · L452 status · L526 tracker · L637 QA · L729 decisions ·
+  L784 retro · L839 anomalies · L870 sweep · L1014 tick · L1051 verb
 """
 import datetime, importlib, json, os, re, sys, time
 import os.path as osp
@@ -434,7 +434,8 @@ LAND_GONE_MIN = 5   # owner 2026-12-05: a HELD holder not live this long is woke
 
 def land_gone(held, entries, now, quiet, tests_running, train_alive):
     """Minutes the land queue's HELD holder has not been live (>= LAND_GONE_MIN), else None. Live: the train while its conductor
-    runs; an agent whose board session beats or writes (quiet(e) < LAND_GONE_MIN) or runs kit-tests in its worktree."""
+    runs; an agent whose board row (its session, or its RUN-ID after a re-join) beats or writes (quiet(e) < LAND_GONE_MIN) or runs
+    kit-tests in its worktree."""
     if not held:
         return None
     since = (now - ts(held.get('at'))) / 60
@@ -443,7 +444,7 @@ def land_gone(held, entries, now, quiet, tests_running, train_alive):
     elif tests_running(held.get('dir')):
         return None
     else:
-        mine = [e for e in entries if e.get('session') == held.get('session') and e.get('status') != 'left']
+        mine = [e for e in entries if e.get('status') != 'left' and (e.get('session') == held.get('session') or e.get('agent') == held.get('holder'))]
         q = min([quiet(e) for e in mine] + [since]) if mine else since
     return int(q) if q >= LAND_GONE_MIN else None
 
@@ -886,6 +887,7 @@ def _run(sw, name, f, force=False):
         sw.pending.append(f'{name} ({e})')
     except Exception as e:   # one section never takes the sweep down
         sw.flag('WATCH', f'{name} section failed: {type(e).__name__}: {e}', 'Fix kitlib/bossy/lib/supervise.py (the calls log has the stack).')
+    os.environ.pop('KIT_API_WHO', None)
     sw.ran[name] = round(time.time() - t0, 2)
     sw.cur = ''
 
@@ -914,8 +916,24 @@ def sweep(tiers, auto_fix=False, me='', write=True, budget=240, scope=''):
     now = time.time()
     state = jsonio.read_json(state_file(), {}) or {}
     sw = Sweep(now, state, tiers, auto_fix, me, budget, scope)
-    from crafty.lib import process_gates as pg
-    pg.start_api_beat()   # every host / ci / tracker adapter call of this beat counts against supervise.apiCallsPerBeat
+    try:
+        pg = importlib.import_module('crafty.lib.process_gates')
+        pg.start_api_beat()   # every host / ci / tracker adapter call of this beat counts against supervise.apiCallsPerBeat
+    except ImportError:
+        pg = None
+    try:
+        _beat(sw, auto_fix)
+    finally:
+        os.environ.pop('KIT_API_WHO', None)
+        ab = pg.api_beat_flag() if pg else None   # ends the beat: ledger and memo gone, even after a crash
+    if ab:
+        sw.flag(ab['level'], ab['what'], ab['action'])
+    _acks(sw)
+    return _finish(sw, state, now, me, write)
+
+
+def _beat(sw, auto_fix):
+    """The beat's prefetch and due sections."""
     os.environ['KIT_API_WHO'] = 'prefetch'
     hooks.run('supervise_prefetch', sweep=sw, sw=sw)   # slow children start now, their sections read them
     if sw.within('budget usage'):
@@ -938,11 +956,10 @@ def sweep(tiers, auto_fix=False, me='', write=True, budget=240, scope=''):
                 'Partial result: the skipped sections go first next round; a repeat: speed up the slowest (calls log "sweep" lines).')
     if sw.pending:
         sw.line(f"pending port: {', '.join(sw.pending)}")
-    os.environ.pop('KIT_API_WHO', None)
-    ab = pg.api_beat_flag()
-    if ab:
-        sw.flag(ab['level'], ab['what'], ab['action'])
-    _acks(sw)
+
+
+def _finish(sw, state, now, me, write):
+    """ACT wake lines, next beat, the page, state and log."""
     due = tk.update_acts(state, sw.flags, now, set(sw.ran), sw.act_sec, param('supervise.ownerRecheckHours', 4))
     sw.wake = [tk.act_line(f) for f in due]
     try:
