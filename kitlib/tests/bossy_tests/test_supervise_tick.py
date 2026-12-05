@@ -195,6 +195,19 @@ def test_red_areas_reuse_green_of_untouched_tree(tmp_path):
     unmapped = lambda t1, t2: (0, ['kitlib/crafty/lib/wt.py'])   # a rebase brought a kit file the pick never mapped
     assert ka._red_areas(str(tmp_path), ['a'], {}, 'T1', recs=recs, diff=unmapped, strict=True) == ['a']
     assert ka._red_areas(str(tmp_path), ['a'], {'kitlib/crafty/lib/wt.py': ['b']}, 'T1', recs=recs, diff=unmapped, strict=True) == []
+    hit = lambda f: ['a', 'x']   # the blast-radius pick of the unmapped file: only the areas it hits re-run, the rest are reused
+    assert ka._red_areas(str(tmp_path), ['a', 'b'], {}, 'T1', recs=[{'tree': 'T0', 'areas': {'a': 'pass', 'b': 'pass'}}], diff=unmapped, strict=True, pick=hit) == ['a']
+    assert ka._red_areas(str(tmp_path), ['b'], {}, 'T1', recs=[{'tree': 'T0', 'areas': {'b': 'pass'}}], diff=unmapped, strict=True, pick=lambda f: None) == ['b']   # a failed pick blocks
+
+
+def test_reusable_areas_picks_unmapped_file(monkeypatch):
+    from _kit import paths
+    from bossy.lib import kit_admin as ka
+    root, seen = os.path.dirname(paths.KITLIB), {}
+    monkeypatch.setattr(ka, 'branch_receipts', lambda br: [{'fileAreas': {}}])
+    monkeypatch.setattr(ka, '_red_areas', lambda r, need, fa, tree, strict, pick: seen.update(a=pick('kitlib/bossy/lib/kit_admin.py'), b=pick('kitlib/bossy/lib/kit_admin.py')) or [])
+    assert ka.reusable_areas(root, ['x'], 'T', 'kit/none') == ['x']
+    assert 'supervise-tick' in seen['a'] and seen['a'] == seen['b']   # the unmapped file's blast radius, from one loaded model
 
 
 def test_land_wait_is_no_step_time(kit_env, monkeypatch):

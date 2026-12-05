@@ -452,7 +452,28 @@ def reusable_areas(root, areas, tree, br):
     """kit_tests.py reuse: the areas green on this tree or a tree no change of theirs touches (_red_areas strict: any kit file the
     branch's newest pick never mapped, e.g. one a rebase brought, blocks reuse)."""
     f_area = (branch_receipts(br) or [{}])[-1].get('fileAreas') or {}
-    red = _red_areas(root, areas, f_area, tree, strict=True)
+    cache = {}
+
+    def pick(f):
+        """The areas the blast-radius pick (kitbag_flow pick_areas) maps for one unmapped file; None when the pick fails (blocks reuse)."""
+        if 'm' not in cache:
+            try:
+                bd = osp.join(paths.KITLIB, 'bossy')
+                if bd not in sys.path:
+                    sys.path.append(bd)
+                import kitbag
+                fl, k = kitbag.plugin('flow'), kitbag.load(root)
+                cache['m'] = (fl, k, fl.page_data(k, []), {x: k.texts.get(x, '') for x in k.files}, fl.merge_base(root))
+            except Exception:
+                cache['m'] = None
+        if not cache['m']:
+            return None
+        fl, k, data, texts, mb = cache['m']
+        try:
+            return fl.pick_areas(root, data, texts, f, mb)[0]
+        except Exception:
+            return None
+    red = _red_areas(root, areas, f_area, tree, strict=True, pick=pick)
     return [a for a in areas if a not in red]
 
 
@@ -471,9 +492,10 @@ def receipt_cover(br, blobs):
     return rcpt, need, f_area, miss
 
 
-def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False):
+def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pick=None):
     """Areas without a green kit-tests record of this tree, or of another tree whose differing files none of them touch.
-    recs / diff(tree_a, tree_b) -> (code, files): the area records and the tree diff (tests pass their own)."""
+    recs / diff(tree_a, tree_b) -> (code, files): the area records and the tree diff (tests pass their own).
+    strict: a kit file the receipt never mapped touches every area, or only those pick(file) -> [area] | None (None: unknown) names."""
     if recs is None:
         recs = []
         lf = osp.join(main_path('logs'), 'kit-tests-areas.jsonl')
@@ -500,6 +522,15 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False):
         pkg, _, mod = (f[7:-3].replace('/', '.') if f.startswith('kitlib/') and f.endswith('.py') else '').rpartition('.')   # kitfn('crafty.lib.gate'), from crafty.lib import gate
         return bool(mod) and re.search(rf'(?<![\w.]){re.escape(pkg)}\.{mod}\b|from {re.escape(pkg)} import [^\n]*\b{mod}\b', a_txt[a]) is not None
 
+    picked = {}
+
+    def unmapped_hit(a, f):
+        if pick is None:
+            return True
+        if f not in picked:
+            picked[f] = pick(f)
+        return picked[f] is None or a in picked[f]
+
     def on_tree(r, a):
         t = str(r.get('tree') or '')
         if t == tree:
@@ -508,7 +539,7 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False):
             c, o = diff(t, tree)
             diffs[t] = ['?'] if c else o
         return not [f for f in diffs[t] if f == '?' or f in (rel(a), 'kitlib/tests/conftest.py', 'kitlib/tests/kit_tests.py') or a in f_area.get(f, []) or named(a, f)
-                    or (strict and f.startswith('kitlib/') and f not in f_area)]   # strict: a kit file the pick never mapped has an unknown impact
+                    or (strict and f.startswith('kitlib/') and f not in f_area and unmapped_hit(a, f))]   # strict: a kit file the pick never mapped
     red = []
     for a in need:
         ok = [r for r in recs if isinstance(r.get('areas'), dict) and a in r['areas'] and a not in (r.get('reused') or []) and on_tree(r, a)]   # only a real run counts
