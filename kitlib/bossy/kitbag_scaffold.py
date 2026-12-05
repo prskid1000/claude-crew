@@ -9,7 +9,7 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L25 helpers · L81 new · L255 shared · L276 rename · L397 remove · L457 bundle · L504 refs · L701 port lint (audit S6)
+Sections: L25 helpers · L81 new · L255 shared · L276 rename · L397 remove · L457 bundle · L504 refs · L697 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
@@ -682,7 +682,7 @@ def _ref_on(kit):
 
 def lint_hook(k, problems, flags):
     """BUNDLE-STALE: a generated workflow that differs from its sources (an edit in the bundle is lost at the next bundle).
-    REF-LEGACY (lint.refLegacy on): a .ps1 / .mjs / pwsh / PowerShell mention no py-port-map allow rule covers."""
+    AMP-PY: a printed "& <script>" hint. REF-LEGACY (lint.refLegacy on): a .ps1 / .mjs / pwsh / PowerShell mention no py-port-map allow rule covers."""
     problems += [('BUNDLE-STALE', rel, f'{why}: edit workflows/<name>/*.js, then kitbag.py bundle') for rel, why in bundle_stale(k.dir, getattr(k, 'files', None))]   # a caller may pass only dir
     if _ref_on(k.dir) and osp.isfile(osp.join(k.dir, REF_MAP)):
         m = json.loads(read(osp.join(k.dir, REF_MAP)))
@@ -691,11 +691,7 @@ def lint_hook(k, problems, flags):
             problems += [('REF-LEGACY', f'{f}:{n}', f'{ln.strip()[:120]}: kitbag.py refs --apply, or rewrite it (a deliberate one: ref-ok: <why> on the line)')
                          for n, ln in ref_legacy(f, read(osp.join(k.dir, f)), rules)]
     problems += port_lint(k.dir)
-
-
-def warn_hook(k):
-    """AMP-PY stays a warning until supervise_resources.py's 7 hints land (dashboard area); then it moves into lint_hook."""
-    return amp_lint(k.dir)
+    problems += amp_lint(k.dir)
 
 
 # ---- port lint (audit S6): the run-time shapes the port left behind and REF-LEGACY cannot see
