@@ -44,6 +44,37 @@ def test_qa_question_only_for_a_held_run(kit_env, monkeypatch):
     assert list(sr.qa_question_flags(naive, held=lambda run: False)) == []   # miss
 
 
+def test_left_out_rechecks_the_live_task(kit_env, monkeypatch):
+    import json
+    from _kit import paths, tracker
+    from pokey.lib import prepare
+    d = osp.join(paths.kit_path('qa-runs'), 'testy-lo-1')
+    os.makedirs(d, exist_ok=True)
+    left = [{'id': 'A1', 'reason': 'no "Testing doc (human):" link', 'fix': 'devy'}, {'id': 'B2', 'reason': 'no MRs (tracking or task links)', 'fix': 'devy'},
+            {'id': 'C3', 'reason': 'no MRs (tracking or task links)', 'fix': 'devy'}]
+    with open(osp.join(d, 'run.json'), 'w', encoding='utf-8') as f:
+        json.dump({'started': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'items': [], 'left': left}, f)
+    monkeypatch.setattr(sr, '_p', lambda k, d=0.0: {'qa.untestedHours': 9999}.get(k, d))
+    assert [x['who'] for x in sr.qa_left_out_flags(cleared=lambda i, r: False)] == ['A1 (testy-lo-1)', 'B2 (testy-lo-1)', 'C3 (testy-lo-1)']   # real gaps flag
+    assert [x['who'] for x in sr.qa_left_out_flags(cleared=lambda i, r: i == 'B2')] == ['A1 (testy-lo-1)', 'C3 (testy-lo-1)']
+    # the real check: MRs in the tracking file / links in the text, doc link in the text
+    monkeypatch.setattr(prepare, 'guide_doc_spec', lambda: {'rx': r'Testing doc \(human\)', 'label': 'Testing doc (human)', 'key': 'human', 'legacy': 'human'})
+    live = {'A1': {'name': 'a', 'description': '**Testing doc (human):** [open](https://h/1)\nhttps://git.x/g/repo-a/-/merge_requests/7'},
+            'B2': {'name': 'b', 'description': 'no links'}, 'C3': {'name': 'c', 'description': 'https://git.x/g/repo-a/-/merge_requests/9'}}
+    monkeypatch.setattr(tracker, 'get_task', lambda i: live.get(i))
+    why = {'A1': left[0]['reason'], 'B2': left[1]['reason'], 'C3': left[0]['reason']}
+    assert prepare.left_out_cleared('A1', why['A1']) is True       # doc + MR now there
+    assert prepare.left_out_cleared('B2', why['B2']) is False      # still no MRs
+    assert prepare.left_out_cleared('C3', why['C3']) is False      # MR, still no doc
+    assert prepare.left_out_cleared('A1', 'not live on rm-staging') is False
+    live['B2']['description'] = 'https://git.x/g/repo-a/-/merge_requests/9'
+    assert prepare.left_out_cleared('B2', why['B2']) is False      # MRs now, doc still missing: prepare would leave it out again
+    assert len(list(sr.qa_left_out_flags(cleared=lambda i, r: 1 / 0))) == 3   # tracker error keeps the flags
+    assert [x['who'] for x in sr.qa_left_out_flags()] == ['B2 (testy-lo-1)', 'C3 (testy-lo-1)']   # default wiring: A1 cleared live
+    live['B2']['status'] = 'Closed'
+    assert prepare.left_out_cleared('B2', why['B2']) is True       # closed: nothing to test
+
+
 def test_no_mrs_reads_one_tracking_record():
     res = {'mrs': [], 'done': ['T9'], 'worktrees': ['D:/w/x-web']}
     trk = {'tasks': {'T9': {'done': False, 'mrs': ['web!12']}}}   # one record, not a list
