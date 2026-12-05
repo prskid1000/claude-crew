@@ -1350,7 +1350,7 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
     fin_min = _p('supervise.finishedMinutes')
     cpu_done = {}
     for k, g in old.items():
-        if k not in new and isinstance(g, dict) and g.get('tuid') and g.get('cpu') is not None and not g.get('cpuSaved'):
+        if k not in new and isinstance(g, dict) and g.get('tuid') and g.get('cpu') is not None and not g.get('cpuSaved') and not g.get('bg'):   # a background call's result came at its start: no wall to split
             cpu_done[g['tuid']] = [round(float(g['cpu']), 1), round(now.timestamp())]   # its tree's CPU seconds at the last sample: the call's busy time
             g['cpuSaved'] = True
         if k in new or not isinstance(g, dict) or not g.get('listed'):

@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers stay with the page generator (Write-
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L22 helpers · L141 gate · L252 waits · L340 cpu · L463 writes (owner 2026-11-18 · L1337 flags · L1393 shells ·
-  L1550 parity + faults · L1628 cards · L3229 page assets
+  L1550 parity + faults · L1628 cards · L3235 page assets
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -2935,10 +2935,12 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
     part_of = {}
     for s in ss_all:   # the launch transcript a resume replaced within minutes of the live process start: the same session, one row
         f0, l0 = t_of(s.get('first')), t_of(s.get('last'))
-        for sid, lv in lv_by.items():
-            st0 = t_of(lv.get('started'))
-            if sid != s['id'] and f0 and l0 and st0 and abs((f0 - st0).total_seconds()) <= 600 and (l0 - st0).total_seconds() <= 300:
-                part_of[s['id']] = sid
+        if s['id'] in lv_by or not (f0 and l0):   # a live session is never another's launch transcript
+            continue
+        near = [(abs((f0 - st0).total_seconds()), sid) for sid, lv in lv_by.items() for st0 in [t_of(lv.get('started'))]
+                if st0 and abs((f0 - st0).total_seconds()) <= 600 and (l0 - st0).total_seconds() <= 300]
+        if near:
+            part_of[s['id']] = min(near)[1]   # the nearest start only
     sgrp = {}
     for s in ss_all:
         sgrp.setdefault(part_of.get(s['id'], s['id']), []).append(s)
@@ -2971,7 +2973,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
                                    'spans': merge_sp([p for x in rest for p in x['spans']]), 'sp': dict(rs, tmN=0, tmAll=1),
                                    'tip': f"summed: {', '.join(_uniq([x['n'] for x in rest]))} (agents of no board run)"}]
         act = hour_spans(mins, at if lv else None)
-        sh = [p.get('shells') or {} for p in parts] + [a.get('shells') or {} for a in loose.get(sid, [])]
+        sh = [p.get('shells') or {} for p in parts] + [a.get('shells') or {} for i in ids for a in loose.get(i, [])]
         if act or lv or any(sh_x for sh_x in sh):
             s0 = t_of(lv.get('started')) if lv else None
             s0 = max(s0, h_ax) if s0 else (act[0][0] if act else h_ax)
@@ -2990,7 +2992,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
                     continue
                 ov = [k for k in ax_keys if k.startswith(d)]
                 m_d = num(_ix(dv, 0)) - sum(num((p.get('hours') or {}).get(k)) for k in ov)
-                t_d = num(_ix(dv, 1)) - sum(sum(num(x) for x in ((p.get('hourTok') or {}).get(k) or [])) for k in ov)
+                t_d = num(_ix(dv, 1)) - sum((lambda v: sum(num(x) for x in v) if isinstance(v, list) else num(v))((p.get('hourTok') or {}).get(k)) for k in ov)   # a pre-V4 report: ints
                 tmd = (p.get('tmd') or {}).get(d)
                 tm_d = [num(_ix(tmd, i)) - sum(num(_ix((p.get('tmh') or {}).get(k), i)) for k in ov) for i in range(6)] if tmd else None
                 if m_d <= 0 and t_d <= 0:
@@ -3016,6 +3018,9 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         cm = shell_cmds(it.get('sh') or [], keys)
         chips = {}
         for c in it.get('chips') or []:
+            o = 'other' if c['g'] == 'kit' else 'kit'
+            if c['lb'] not in cm[c['g']] and c['lb'] in cm[o]:
+                c['g'] = o   # the same command counted in the other group (a live shell's cwd is unknown)
             chips.setdefault((c['g'], c['lb']), []).append(c)
             cm[c['g']].setdefault(c['lb'], [[0.0] * 7 for _ in range(24)])
         if not any(cm.values()):
@@ -3083,7 +3088,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
     def run_row(it, h0, now_at, kids=None, end=False):
         cl = lambda nm, hv0, has_t: cells(nm, hv0, has_t, h0, now_at)   # noqa: E731
         sp = (it.get('own') if kids is None else None) or it.get('sp') or {}   # a session: its own turns (its agents: their rows)
-        rsp = [x for x in it.get('act') or [] if x] or [[it['s'], it['e']]]
+        rsp = [x for x in it.get('act') or [] if x] or ([[it['s'], it['e']]] if it.get('s') else [])   # a Sessions day group: no hours
         if kids is not None:   # a kind group: its header row = the group's sums, its runs under it
             hv_g = hrs(rsp, h0, sp.get('hrs'))
             m_sum = [0.0] * 24
@@ -3135,7 +3140,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
     def head(h0, clock=False):
         return (f"<div class='gk gh'><span class=gn>run · agent · hour</span><span class='gs0 hrs' aria-hidden=true>{hour_head(h0, clock)}</span>"
                 "<span class='gc cxc'><small>context peak</small></span><span class=gc><small>tokens · cost</small></span><span class=gc><small>time</small></span></div>")
-    # an ended run's row: rendered once, kept in the row cache; it draws no hour cell, so neither the hour nor the axis is in its key
+    # an ended run's row: rendered once, kept in the row cache; only its Shells block draws hour cells, so only then the axis is in its key
     rc_ver = ''
     if row_c:
         rc_ver = paths.hash_text(''.join(jsonio.read_text(f) or '' for f in (__file__, us.__file__)))
@@ -3144,7 +3149,8 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         if not row_c:
             return run_row(it, h0, now_at, None, True)
         from bossy.lib import dash_live as dl
-        rk = f"row|py|{rc_ver}|{ps(it['id'] in (pages or ()))}|{'' if it.get('sp') else ps(usage_at)}|{json.dumps(it, default=str, separators=(',', ':'))}"
+        ax = f"{h0:%Y-%m-%d %H}|{now_at}" if it.get('sh') or it.get('chips') else ''   # a Shells block draws hour cells: its axis is in the key
+        rk = f"row|py|{rc_ver}|{ax}|{ps(it['id'] in (pages or ()))}|{'' if it.get('sp') else ps(usage_at)}|{json.dumps(it, default=str, separators=(',', ':'))}"
         rh = dl.dash_row(row_c, rk)
         return dl.add_dash_row(row_c, rk, run_row(it, h0, now_at, None, True)) if rh is None else rh
     # two equal labels in one group (live, or one day): each gets its run's counter
@@ -3189,7 +3195,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             gsp = sp_of(kp) if kp else None
             if gsp:
                 gsp['wall'] = kw
-            acts = [[a for a in x.get('act') or [] if a] or [[x['s'], x['e']]] for x in ks]
+            acts = [[a for a in x.get('act') or [] if a] or ([] if x.get('grp') == 'sessions' else [[x['s'], x['e']]]) for x in ks]   # a session day row has no hours
             gi = {'id': f"{kn}-{d0.strftime('%Y-%m-%d')}", 'label': kn, 'n': len(ks), 'open': kn == new_k, 'sp': gsp, 'wall': kw,
                   'tip': f'{kn}: {len(ks)} ended · a cell = their minutes active in that hour (added up) under their output tokens · tokens, cost and time: their sums',
                   'kAct': acts, 'act': merge_sp([a for x in acts for a in x]), 'oc': oc_of(ks), 'fk': fk_of(ks)}

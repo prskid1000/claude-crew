@@ -20,6 +20,18 @@ def test_supervising_pick(kit_env):
     assert 'supervising: <b>later 200</b>' in _runs(sess)   # no own session: the coordinating one that beat last
 
 
+def test_session_join(kit_env):
+    from bossy.lib import supervise_resources as sr
+    ses = lambda i, t, f: {'id': i * 8, 'kind': 'coordinator', 'title': t, 'first': f'2026-12-04T{f}', 'last': '2026-12-04T09:29:00', 'hours': {'2026-12-04 09': 4},
+                           'hourTok': {'2026-12-04 09': [1, 2, 3, 4]}}
+    hx = {'sessions': [ses('a', 'TA', '09:25:10'), ses('b', 'TB', '09:26:05'), dict(ses('l', 'TL', '09:25:01'), last='2026-12-04T09:25:30')], 'agents': []}
+    live = [{'session': 'a' * 8, 'name': 'sa', 'started': '2026-12-04T09:25:00'}, {'session': 'b' * 8, 'name': 'sb', 'started': '2026-12-04T09:26:00'}]
+    j = {'at': '2026-12-04T09:30:00', 'next': '', 'flags': [], 'agents': [], 'sessions': live, 'shells': [], 'stats': {}, 'sessionHistory': hx}
+    s = sr.format_supervise_html(j, parts=True, only=('runs',))['secs']['runs']
+    ra, rb = s.split("data-g='rr-sess-aaaaaaaa'")[1].split("data-g='rr-sess-")[0], s.split("data-g='rr-sess-bbbbbbbb'")[1].split("data-g='rr-sess-")[0]
+    assert 'TA' in ra and 'TL' in ra and 'TB' in rb and 'TA' not in rb and 'rr-sess-llllllll' not in s   # no swap; the launch joins the nearest start
+
+
 def test_own_and_total():
     from bossy.lib.supervise_stats import own_and_total
     agent = {'own': {'tok': 50, 'in': 5, 'out': 5, 'cr': 30, 'cw': 10, 'cost': 0.5, 'min': 10, 'tm': [1, 0, 0, 0, 2, 7], 'hrs': {'h': [5, 5, 30, 10]}}}

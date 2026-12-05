@@ -179,7 +179,7 @@ def _line(rec, ln, gap):
         hk0 = datetime.datetime.fromtimestamp(t).strftime('%Y-%m-%d %H')
         th = rec.setdefault('tmh', {})
         th[hk0] = [round(a + b - c, 1) for a, b, c in zip(th.get(hk0) or [0.0] * 6, rec['tm'], tm0)]
-    if (cm := _CWD.search(ln)) and not rec.get('cwd'):
+    if cm := _CWD.search(ln):   # the latest cwd: a main session's cd persists across calls
         rec['cwd'] = cm.group(1).replace('\\\\', '/')
     if not rec['ep'] and (em := _EP.search(ln)):
         rec['ep'] = em.group(1)
