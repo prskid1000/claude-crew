@@ -7,9 +7,9 @@ set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L21 helpers · L117 outcomes · L419 summary · L778 patterns · L903 rules · L1212 retro due · L1241 tidy ·
-  L1558 collisions · L1590 decisions · L1677 run end · L1856 decision loops · L2217 params · L2326 ci tasks · L2440 planned ·
-  L2508 qa
+Sections: L21 helpers · L124 outcomes · L426 summary · L912 patterns · L1037 rules · L1346 retro due · L1375 tidy ·
+  L1692 collisions · L1724 decisions · L1811 run end · L1990 decision loops · L2351 params · L2460 ci tasks · L2574 planned ·
+  L2642 qa
 """
 import datetime, getpass, glob, json, math, os, re, subprocess, sys, time
 import os.path as osp
@@ -25,6 +25,13 @@ UTC = datetime.timezone.utc
 
 def _at(v):
     return util.parse_at(v)
+
+
+def _aware(v):
+    """A stats cutoff -> aware datetime, None for none / datetime.min (supervise_stats.stats_cutoff gives naive local: KPI n 0)."""
+    if not isinstance(v, datetime.datetime) or v.replace(tzinfo=None) <= MIN.replace(tzinfo=None):
+        return None
+    return v if v.tzinfo else v.astimezone()
 
 
 def _opt(target, call=None):
@@ -456,12 +463,138 @@ def _kpi(ts):
             'hoursOf': len(h), 'start': _lower_median(hs), 'startOf': len(hs), 'one': _lower_median(h1), 'oneOf': len(h1), 'multi': _lower_median(hm), 'multiOf': len(hm)}
 
 
+# Agent performance (dashboard band, owner 2026-12-05): metric -> label, rollup, unit, better direction (+1 higher, -1 lower)
+PERF_METRICS = (('first', 'First-pass rate', 'pct', '%', 1), ('rounds', 'Fix rounds per task (median)', 'median', '', -1),
+                ('back', 'Came back', 'pct', '%', -1), ('cost', 'Tokens per finished task', 'mean', '', -1),
+                ('promo', 'Start to promoted p50', 'median', 'h', -1), ('failed', 'Failed / stopped steps', 'pct', '%', -1),
+                ('guard', 'Guard blocks per agent-hour', 'ratio', '', -1), ('owner', 'Owner corrections per day', 'count', '', -1))
+
+
+def perf_value(kind, vals, ndays=1):
+    """One rollup of samples: pct (0/1 -> %), median, mean, ratio ((num, den) pairs), count (per day over ndays); None when no sample."""
+    if not vals:
+        return None
+    if kind == 'pct':
+        return round(100 * sum(1 for v in vals if v) / len(vals))
+    if kind == 'median':
+        return _lower_median(sorted(float(v) for v in vals))
+    if kind == 'mean':
+        return round(sum(float(v) for v in vals) / len(vals), 1)
+    if kind == 'ratio':
+        den = sum(float(d) for _, d in vals)
+        return round(sum(float(n) for n, _ in vals) / den, 2) if den else None
+    return round(len(vals) / max(1, ndays), 1)
+
+
+def perf_rollup(samples, today, days=14):
+    """samples {(role, metric): [(date, value)]} -> {(role, metric): {cells: [{day, v, n}] x days, now, prev, arrow}};
+    arrow compares the last 7 days with the 7 before ('up' / 'down' / 'flat' / '' when either side has no sample)."""
+    kinds = {m[0]: m[2] for m in PERF_METRICS}
+    out = {}
+    for (role, met), sm in samples.items():
+        k = kinds[met]
+        cells = []
+        for i in range(days - 1, -1, -1):
+            d = today - datetime.timedelta(days=i)
+            vs = [v for x, v in sm if x == d]
+            cells.append({'day': d.isoformat(), 'v': perf_value(k, vs), 'n': len(vs)})
+        cur = [v for x, v in sm if 0 <= (today - x).days < 7]
+        pre = [v for x, v in sm if 7 <= (today - x).days < 14]
+        a, b = perf_value(k, cur, 7), perf_value(k, pre, 7)
+        out[(role, met)] = {'cells': cells, 'now': a, 'prev': b, 'n': len(cur),
+                            'arrow': '' if a is None or b is None else 'up' if a > b else 'down' if a < b else 'flat'}
+    return out
+
+
+def perf_samples(tasks, signals, today, days=14):
+    """The stored records -> perf_rollup samples: outcome tasks (devy builds them; first pass, rounds, came back, tokens, start to
+    promoted) and learn signals (owner corrections = rule-violation naming the owner, per skill). Steps and guard blocks: not
+    recorded per role yet ('—')."""
+    sm = {}
+
+    def add(role, met, d, v):
+        for r in (role, 'all agents'):
+            sm.setdefault((r, met), []).append((d, v))
+    lo = today - datetime.timedelta(days=days - 1)
+    for t in tasks:
+        a = _at(t.get('at'))
+        d = a.astimezone().date() if a else None
+        if not d or d < lo or d > today:
+            continue
+        if t.get('qa'):
+            add('devy', 'first', d, bool(t.get('firstPass')))
+        if t.get('qa') or t.get('back'):
+            add('devy', 'back', d, bool(t.get('back')))
+        if t.get('rounds') is not None:
+            add('devy', 'rounds', d, t['rounds'])
+        if t.get('done') and t.get('spend'):
+            add('devy', 'cost', d, t['spend'])
+        if t.get('hStart') is not None:
+            add('devy', 'promo', d, t['hStart'])
+    for s in signals:
+        a = _at(s.get('at'))
+        d = a.astimezone().date() if a else None
+        if d and lo <= d <= today and s.get('kind') == 'rule-violation' and re.search(r'(?i)\bowner\b', _s(s.get('text'))):
+            add(_s(s.get('skill')) or 'unknown', 'owner', d, 1)
+    return sm
+
+
+def agent_perf(tasks, now=None, days=14):
+    """The Agent performance band's data: rows = roles + 'all agents', a perf_rollup per metric; signals from learning.jsonl."""
+    today = (now or util.now()).astimezone().date()
+    sig = []
+    f = paths.kit_path('signals')
+    if osp.isfile(f):
+        with open(f, encoding='utf-8', errors='replace') as fh:
+            for ln in fh:
+                try:
+                    sig.append(json.loads(ln))
+                except ValueError:
+                    pass
+    ro = perf_rollup(perf_samples(tasks, sig, today, days), today, days)
+    roles = sorted({r for r, _ in ro if r != 'all agents'}) + ['all agents']
+    return {'roles': roles, 'rollup': ro, 'days': days}
+
+
+def format_agent_perf_html(p, h, runs_href='#sec-runs'):
+    """Agent performance: one small table per metric, rows = roles + all agents, 14 day cells + 7 d vs previous 7 d arrow;
+    '—' = not recorded, n < 5 faded, the tooltip gives n and the value, each cell links to the runs."""
+    e = h.e
+
+    def fv(v):   # tokens as k / M, whole numbers without a decimal
+        if v is None:
+            return '—'
+        v = float(v)
+        return f'{v / 1e6:.1f}M' if v >= 1e6 else f'{v / 1e3:.0f}k' if v >= 1e4 else str(int(v)) if v == int(v) else str(v)
+    out = []
+    for met, label, _, unit, better in PERF_METRICS:
+        rows = [r for r in p['roles'] if (r, met) in p['rollup']]
+        if not rows:
+            out.append(f"<h4 class=pm>{e(label)}</h4><p class=m>— not recorded yet</p>")
+            continue
+        days = p['rollup'][(rows[0], met)]['cells']
+        head = ''.join(f"<th>{e(c['day'][8:])}</th>" for c in days)
+        body = []
+        for r in rows:
+            x = p['rollup'][(r, met)]
+            tds = ''.join(f"<td{' class=fd' if c['n'] < 5 else ''}><a href='{runs_href}' title='{e(r)} · {c['day']} · n {c['n']} · "
+                          f"{e(fv(c['v']) + (unit if c['v'] is not None else ''))}'>{e(fv(c['v']))}</a></td>" for c in x['cells'])
+            good = x['arrow'] and x['arrow'] != 'flat' and ((x['arrow'] == 'up') == (better > 0))
+            arr = {'up': '▲', 'down': '▼', 'flat': '▶'}.get(x['arrow'], '—')
+            tip = (f"7 d {fv(x['now'])}{unit if x['now'] is not None else ''} vs previous 7 d {fv(x['prev'])}{unit if x['prev'] is not None else ''}"
+                   f" · n {x['n']}")
+            body.append(f"<tr><th scope=row>{e(r)}</th>{tds}<td class='pa{' ok' if good else ' bad' if x['arrow'] not in ('', 'flat') else ''}' title='{e(tip)}'>{arr}</td></tr>")
+        out.append(f"<h4 class=pm>{e(label)}</h4><table class='tbl pf'><thead><tr><th>Role</th>{head}<th title='7 d vs previous 7 d'>7 d</th></tr></thead>"
+                   f"<tbody>{''.join(body)}</tbody></table>")
+    return '<style>.pf{table-layout:fixed;width:100%}.pf th:first-child{width:9em}.pf td.fd{opacity:.45}.pf td.pa.ok{color:#2a8}.pf td.pa.bad{color:#d55}.pf td a{color:inherit;text-decoration:none}</style>' + ''.join(out)
+
+
 def outcome_stats(days=None, stats_from=None):
     """Get-KitOutcomeStats: the window's rows, per area / agent, repeat causes, the dashboard's tasks / repos / KPIs / stageDays."""
     days = int(days if days is not None else util.fparam('outcomes.days'))
     now = util.now()
     since = now - datetime.timedelta(days=days)
-    sf = stats_from if stats_from and stats_from > MIN else None
+    sf = _aware(stats_from)
     if sf and sf > since:
         since = sf
     last, all_rows = {}, read_outcome_rows()
@@ -529,7 +662,8 @@ def outcome_stats(days=None, stats_from=None):
                       'rounds': _rounds(r) if outcome_rounds(r) else None, 'week': int(math.floor((now - (_at(w0) or now)).total_seconds() / 86400 / 7)),
                       'at': outcome_iso(w0), 'closedAt': outcome_iso(r.get('closedAt')), 'backAt': outcome_iso(r.get('backAt')), 'firstPass': bool(r.get('qaFirstPass')),
                       'qa': _int(r.get('qaRuns')) > 0, 'back': bool(r.get('cameBack')), 'why': _s(r.get('backWhy')), 'backChecks': _s(r.get('backChecks')),
-                      'hPromoted': r.get('hPromoted'), 'hStart': r.get('hStart'), 'nMr': _int(r.get('mrs')), 'stage': _s(r.get('stage')), 'startAt': sa})
+                      'hPromoted': r.get('hPromoted'), 'hStart': r.get('hStart'), 'nMr': _int(r.get('mrs')), 'stage': _s(r.get('stage')), 'startAt': sa,
+                      'spend': _int(r.get('spend')), 'done': bool(r.get('doneAt'))})
     rg = {}
     for t in tasks:
         for rp in t['repos']:
@@ -2513,6 +2647,7 @@ def qa_days(now=None, days=7, stats_from=None):
     """Get-KitQaDays: {days: [{day, pass, fail, nt, oos, runs}], causes: {cause: n}}."""
     now = (now or datetime.datetime.now()).astimezone()
     frm = now.replace(hour=0, minute=0, second=0, microsecond=0) - datetime.timedelta(days=days - 1)
+    stats_from = _aware(stats_from)
     if stats_from and stats_from > frm:
         frm = stats_from
     by_day = {(now - datetime.timedelta(days=i)).strftime('%Y-%m-%d'): {} for i in range(days - 1, -1, -1)}

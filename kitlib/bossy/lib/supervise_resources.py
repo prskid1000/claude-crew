@@ -11,8 +11,8 @@ cards of supervise-stats / usage / task-clock / settings-edit by dynamic scope; 
 dash_live.write_dash_files, which renders once that renderer is ported.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L1017 shells · L1460 page · L2463 release ·
-  L2585 lines · L2626 cleanup · L2761 launch · L2876 pause · L3153 origin · L3195 page assets
+Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L1017 shells · L1460 page · L2296 release ·
+  L2418 lines · L2459 cleanup · L2594 launch · L2709 pause · L2986 origin · L3028 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -2193,9 +2193,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
         sup_line = (f"<p class=m data-f=session.state>supervising: <b>{e(ps(sup.get('name')) + (' ' + ps(sup.get('holderPid')) if not sup.get('session') else ''))}</b> · "
                     f"{'coordinating' if sup.get('coordinating') else 'interactive'} · started {when(sup.get('started'))} · beat {when(sup.get('beat'))}"
                     + (f" · RAM {n1(sup['ram'])} GB" if sup.get('ram') is not None else '') + '</p>')
-    sx_p, set_html = {'json': None, 'keys': None}, ''
-    if want('tuning'):
-        set_html, sx_p = _tuning_html(h, st)
+    sx_p = {'json': None, 'keys': None}   # the Tuning / Settings tables left the page (owner 2026-12-05); the data stays
     css = PAGE_CSS + ss.STATS_CSS
     fav = f"<link rel=icon href='data:image/svg+xml,{urllib.parse.quote(mark, safe='-_.~')}'>" if mark else ''
     title = f"Supervisor {at.strftime('%H:%M')}" + (f' · {n_act} ACT' if n_act else '')
@@ -2205,7 +2203,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     head_sec = (f"<div class=meta><span id=age class=chip title='Last sweep {at.strftime('%Y-%m-%d %H:%M')} (times: UTC{io[-6:]})' data-at='{io}' data-next='{e(next_min)}'></span>"
                 f"<span id=nx title='{e(j.get('next'))}' data-due='{due_at}' data-dn='{e(due_min)}' data-tail='{e(nx_tail)}'>next {due_at}</span>"
                 f"<span id=lvs class=chip data-rs='{rnd(num(ss.param('dashboard.keepAliveSec')))}' hidden></span></div>"
-                f"<nav class=jl aria-label='Sections'>{''.join(f'<a href={chr(39)}#sec-{a}{chr(39)}>{b}</a>' for a, b in (('flags', 'Flags'), ('runs', 'Runs'), ('machine', 'Machine'), ('trends', 'Trends'), ('internals', 'Kit internals')))}"
+                f"<nav class=jl aria-label='Sections'>{''.join(f'<a href={chr(39)}#sec-{a}{chr(39)}>{b}</a>' for a, b in (('flags', 'Flags'), ('runs', 'Runs'), ('machine', 'Machine'), ('internals', 'Agent performance')))}"
                 f"<span class='chip lv ACT'>{n_act} ACT</span><span class='chip lv WATCH'>{n_watch} WATCH</span></nav><span id=kc-title hidden>{e(title)}</span>{ps(sx_p.get('keys'))}")
     tbar = ("<div class=sp></div>"
             "<div class=tb><input id=q type=search placeholder='Filter  ( / )' aria-label='Filter the page'><button id=ar class=ib type=button aria-pressed=true aria-label='Auto-refresh on each new sweep' title='Auto-refresh on each new sweep'>"
@@ -2220,7 +2218,11 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
                 oc = outcomes.outcome_stats(stats_from=ss.stats_cutoff())
             except Exception:
                 oc = None
-            trends = outcomes.format_delivery_html(oc, up, day_more, ps(up.get('spend')), h=h)
+            try:
+                perf = outcomes.format_agent_perf_html(outcomes.agent_perf((oc or {}).get('tasks') or []), h)
+            except Exception as ex:
+                perf = f'<p class=m>Agent performance failed: {e(str(ex))}</p>'
+            trends = perf + outcomes.format_delivery_html(oc, up, day_more, ps(up.get('spend')), h=h)
         except Exception as ex:
             trends = f'<p class=m>Trends view failed: {e(str(ex))}</p>'
     row_full, runs_h = False, None
@@ -2258,188 +2260,19 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
         secs['machine'] = section('machine', 'Machine and resources', '', ps(machine_html), extra=as_of)
     if want('trends'):
         secs['trends'] = fold('trends', 'Trends', '', ps(trends), cls='sub')
-    if want('tuning'):
-        secs['tuning'] = set_html
     secs = {k: ss.label_case(v) for k, v in secs.items()}
     lay = ss.label_case(f'{brand}<!--kc:head-->{tbar}<main class=wrap><!--kc:flags--><!--kc:runs--><!--kc:machine-->'
-                        + section('internals', 'Kit internals', '', '<!--kc:trends--><!--kc:tuning-->', extra=as_of) + '<p id=nm class=empty hidden>No match.</p></main>')
+                        + section('internals', 'Agent performance', '', '<!--kc:trends-->', extra=as_of) + '<p id=nm class=empty hidden>No match.</p></main>')
     top = (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{'Supervisor' if parts else e(title)}</title>{fav}<style>{css}</style>"
            "<script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body>")
     edit_js = _try_need('bossy.lib.settings_edit:edit_js', default='')
     tail = f'<script>{PAGE_JS}</script><script>{ss.STATS_JS}</script><script>{pop_js}</script><script>{dl.live_js()}</script><script>{ps(edit_js)}</script></body></html>'
     if not parts:
         return top + re.sub(r'<!--kc:(\w+)-->', lambda m: ps(secs.get(m.group(1))), lay) + tail
-    names = ['head', 'flags', 'runs', 'machine', 'trends', 'tuning']   # the shell: each section's file by a script tag, then the layout
+    names = ['head', 'flags', 'runs', 'machine', 'trends']   # the shell: each section's file by a script tag, then the layout
     shell = (top + "<noscript>This page needs JavaScript.</noscript><script>window.KC_SEC={};KC_T0=Date.now();function kcSec(n,h,t){KC_SEC[n]=[h,t||[]]}</script>"
              + ''.join(f"<script src='/supervise-data/{n}.js'></script>" for n in names) + f'<script>{dl.boot_js(lay)}</script>' + tail)
     return {'shell': shell, 'secs': secs, 'names': names}
-
-
-def _tuning_html(h, st):
-    """Format-KitSuperviseHtml's Tuning block: Settings tiles per key group (settings_edit rows), changed keys x day, copy as TSV -> (html, sx_p)."""
-    from bossy.lib import supervise_stats as ss
-    from bossy.lib.usage import legend
-    e, ps, at, fold, dt, num = h.e, ss.ps, h.at, h.fold, ss.dt, ss.num
-    set_rows = list((st.get('settings') or {}).items())
-    prm = _l(st.get('params'))
-    hm = lambda x: (dt(x).strftime('%m-%d %H:%M') if dt(x) else ps(x)) if x else ''   # '' keeps the cell
-
-    def tv(v):
-        if v is None:
-            return ''
-        if isinstance(v, (str, int, float, bool)):
-            return ps(v)
-        return json.dumps(v, separators=(',', ':'), ensure_ascii=False, default=lambda x: x.isoformat() if hasattr(x, 'isoformat') else str(x))
-
-    def t_src(s, note, dflt):   # state (· suffix: config) -> words; pinned / frozen / shadow kept
-        if re.search(r'· |config|override|local', s, re.I):
-            return 'local config' + (f' (default {ps(dflt)})' if ps(dflt) != '' else '')
-        if re.match('^(live|approved|learned)', s, re.I):
-            return f"learned ({s}{f', {note}' if note else ''})"
-        if re.match('^default', s, re.I):
-            return 'default'
-        return s + (f' ({note})' if note else '')
-    sx_p = util.need('bossy.lib.settings_edit:edit_parts')(st.get('setx'), e, prm)
-    sx_r, sx_f, sx_ly, prm_k = sx_p.get('rows') or {}, sx_p.get('f'), sx_p.get('ly'), sx_p.get('prmK') or {}
-    prm_e = {}
-    tun = []
-    for p in prm:
-        key, ctx = ps(p.get('key')), ps(p.get('ctx'))
-        if not (ctx not in ('', '_') or prm_k.get(key) or not sx_r.get(key)):
-            continue
-        p1 = sx_r.get(key)
-        top = ctx in ('', '_')
-        pe = None if top else sx_r.get(f'{key}.{ctx}')
-        if pe:
-            prm_e[pe.get('k')] = 1
-        s1 = t_src(ps(p.get('source')), ps(p.get('learned')), None)
-        if top and p1 and not _sx_call(sx_ly, p1) and s1.lower().startswith('local config'):
-            s1 = 'default'   # no layer sets it
-        try:
-            chg_at = paths.kit_stamp('stored', dt(p.get('changed'))) if dt(p.get('changed')) else ''
-        except Exception:
-            chg_at = ''
-        c7 = bool(dt(p.get('changed')) and dt(p.get('changed')) >= at - datetime.timedelta(days=num(ss.param('supervise.statsDays'))))
-        src = pe or p1 or {}
-        tun.append({'key': key, 'ctx': '' if top else ctx, 'ent': ps(pe.get('e')) if pe else None, 'ek': ps(pe.get('k')) if pe else None, 'val': tv(p.get('value')), 'dflt': tv(p.get('default')),
-                    'src': s1, 'chg': hm(p.get('changed')), 'chgAt': chg_at, 'c7': c7, 'why': ps(p.get('why')), 'f': _sx_call(sx_f, pe or p1),
-                    'ed': bool((top and p1 and not p1.get('lk')) or (pe and not pe.get('lk'))), 'lk': ps(src.get('lk')), 'ly': _sx_call(sx_ly, pe or p1), 'ds': ps(src.get('ds')), 'lr': ps(src.get('lr')),
-                    'ln': 'learning: collecting' if top and p1 and p1.get('rule') and re.match('^default', ps(p.get('source')), re.I) else None})
-    if sx_r:
-        tun += list(util.need('bossy.lib.settings_edit:key_rows')(sx_p, prm_e, tv, hm) or [])
-    else:
-        for sk, sv in set_rows:
-            if prm_k.get(sk):
-                continue
-            has_src = isinstance(sv, dict) and 'source' in sv
-            tun.append({'key': sk, 'ctx': '', 'val': tv(sv.get('value') if has_src else sv), 'dflt': tv(sv.get('default')) if has_src else '',
-                        'src': t_src(ps(sv.get('source')), '', sv.get('default')) if has_src else '', 'chg': '', 'why': ''})
-    is_num = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool)
-    pv = lambda v: 'default' if v is None or ps(v) == '' else ss.fnum(v, '0.##') if is_num(v) else tv(v)
-    pvc = lambda v: ss.compact_num(v) if is_num(v) and abs(v) >= 1e4 else pv(v)   # a cell: 154k (the tooltip keeps the full value)
-
-    def p_scope(c):
-        out = []
-        for part in [x for x in ps(c).split('|') if x and x != '_']:
-            pp = [x for x in re.split(r'[\\/]', part) if x]
-            out.append('/'.join(pp[-2:]) if len(pp) > 2 else '/'.join(pp))
-        return ' · '.join(out)
-    pd = [p for p in _l(st.get('paramDays')) if p.get('key') and p.get('last') is not None]
-    pd_dates = [h.day_key(i) for i in range(6, -1, -1)]
-    drift = None
-    if pd:   # changed keys: a row per key + scope, the latest change first; a day cell = old→new
-        rows = []
-        for pr in pd:
-            dys = list(pr.get('days') or [])
-            ds = [dys[i] if i < len(dys) else None for i in range(7)]
-            has = lambda x: x not in (None, '')
-            sc = p_scope(ps(pr.get('ctx')))
-            full = ps(pr.get('key')) + (f" [{ps(pr.get('ctx'))}]" if ps(pr.get('ctx')) not in ('', '_') else '')
-
-            def ddir(x):
-                if not has(x):
-                    return ''
-                if x.get('t') is None or ps(x.get('t')) == '':
-                    return 'rs'
-                if is_num(x.get('f')) and is_num(x.get('t')) and float(x['t']) != float(x['f']):
-                    return 'up' if float(x['t']) > float(x['f']) else 'dn'
-                return 'ch'
-            rows.append({'n': ps(pr.get('key')).split('.')[-1] + (f' · {sc}' if sc else ''), 'id': True,
-                         'title': f"{full} = {pv(pr.get('cur'))} · {ps(pr.get('n'))} change(s) in 7 days, last {hm(pr.get('last'))}" + (f": {ps(pr.get('why'))}" if pr.get('why') else ''),
-                         'mk': f"param-day-{ps(pr.get('key'))}-{ps(pr.get('ctx'))}", 'cls': 'pd', 'keep': True,
-                         'v': [ss.rnd(num(x.get('c'))) if has(x) else None for x in ds], 'sh': [45 if has(x) else 0 for x in ds], 't': pv(pr.get('cur')),
-                         'tx': ['' if not has(x) else '→default' if x.get('t') is None or ps(x.get('t')) == '' else f"→{pvc(x.get('t'))}" if x.get('f') is None else f"{pvc(x.get('f'))}→​{pvc(x.get('t'))}" for x in ds],
-                         'dd': [ddir(x) for x in ds],
-                         'tips': ['no change' if not has(x) else f"{pv(x.get('f'))} → {pv(x.get('t'))}" + (f" ({ps(x.get('c'))} changes)" if num(x.get('c')) > 1 else '') for x in ds]})
-        drift = ss.day_heat(rows, pd_dates, 'changed key · day', 'now')
-    src_k = lambda s: 'l' if s.lower().startswith('learned') else 's' if s.lower().startswith('shadow') else 'c' if s.lower().startswith('local') else 'd' if s.lower() in ('', 'default') else 'o'
-    src_w = {'l': 'learned', 's': 'shadow', 'c': 'local', 'd': 'default'}
-    pd_last = {f"{ps(pr.get('key'))}|{'' if ps(pr.get('ctx')) in ('', '_') else ps(pr.get('ctx'))}".lower(): f"{pv(pr.get('lf'))} → {pv(pr.get('cur'))}" for pr in pd}
-
-    def ctx_p(c):   # a scope 'kind|path' -> kind and path columns; a lone path-like scope -> path
-        if not c:
-            return ['', '']
-        if '|' in c:
-            return c.split('|', 1)
-        return ['', c] if re.search(r'[\\/]|^\.', c) else [c, '']
-    c7_first = lambda g: (-int(any(r.get('c7') for r in g[1])), g[0].lower())
-    tun_g = []
-    for gname, grp in sorted(ss._group(tun, lambda r: ps(r['key']).split('.')[0]), key=c7_first):
-        gp = f'{gname}.'
-        gid = e(re.sub(r'[^\w-]', '-', gname))
-        g7 = len(ss._uniq([r['key'] for r in grp if r.get('c7')]))
-        g_n = len(ss._uniq([r['key'] for r in grp]))   # keys, not rows
-        gk = ['c' if src_k(ps(r.get('src'))) == 'o' else src_k(ps(r.get('src'))) for r in grp]   # pinned / env: counted as local
-        g_mix = [{'k': k, 'l': src_w[k], 'n': gk.count(k)} for k in ('l', 's', 'c', 'd')]
-        g_say = f"{gname}: {g_n} key{'' if g_n == 1 else 's'}, {f'{g7} changed this week' if g7 else 'none changed this week'}, {', '.join(f'{x[chr(110)]} {x[chr(108)]}' for x in g_mix if x['n'])}"
-        g_bar = f"<span class=tgx aria-hidden=true>{''.join(f'<i class=p{x[chr(107)]} style={chr(39)}flex-grow:{x[chr(110)]}{chr(39)}></i>' for x in g_mix if x['n'])}</span>"
-        cp_of = lambda r: [ps(r.get('ent')), ''] if r.get('ent') else ctx_p(ps(r.get('ctx')))
-        cps = [cp_of(r) for r in grp]
-        has_k, has_p = any(c[0] for c in cps), any(c[1] for c in cps)
-        rows_g = []
-        for _, kg in sorted(ss._group(grp, lambda r: r['key']), key=c7_first):
-            sk_s = lambda x: (x is None, ps(x).lower())
-            rows_g += sorted(kg, key=lambda r: (int(not r.get('hd')), -int(bool(r.get('c7'))), sk_s(r.get('ctx')), sk_s(r.get('ent'))))
-        trs = []
-        for r in rows_g:
-            sk = src_k(ps(r.get('src')))
-            cp = cp_of(r)
-            ft = pd_last.get(f"{ps(r['key'])}|{ps(r.get('ctx'))}".lower())
-            sl = r['ly'] if r.get('ly') and sk in ('c', 'o') else src_w.get(sk) or re.split(r'[\s(]', ps(r.get('src')))[0]
-            kk = r.get('ek') or r['key']
-            trs.append(f"<tr class='f{' c7' if r.get('c7') else ''}{' thd' if r.get('hd') else ''}' data-k='{e(kk)}'{f' data-f={chr(39)}{e(r.get(chr(102)))}{chr(39)}' if r.get('f') else ''}"
-                       f"{f' data-ln={chr(39)}{e(r.get(chr(108) + chr(110)))}{chr(39)}' if r.get('ln') else ''}><td class=tk data-s='{e(r['key'])}' title='{e(ps(kk) + (f' · {ps(r.get(chr(119) + chr(104) + chr(121)))}' if r.get('why') else ''))}'>"
-                       f"{'<i class=cmk aria-hidden=true></i>' if r.get('c7') else ''}{e(r['key'][len(gp):] if ps(r['key']).startswith(gp) else r['key'])}</td>"
-                       f"<td class=tds>{e(r.get('ds'))}</td><td class=tds>{e(r.get('lr'))}</td>"
-                       + (f'<td class=pth>{e(cp[0])}</td>' if has_k else '') + (f"<td class=pth{f' title={chr(39)}{e(cp[1])}{chr(39)}' if cp[1] else ''}>{e(cp[1])}</td>" if has_p else '')
-                       + f"<td class='tv{' tve' if r.get('ed') else ''}'{' tabindex=0' if r.get('ed') else (f' title={chr(39)}' + e('read-only: ' + ps(r.get('lk'))) + chr(39)) if r.get('lk') else ''}>"
-                       f"{'<i class=slk aria-hidden=true></i>' if r.get('lk') else ''}{e(r.get('val'))}</td><td class=tv>{e(r.get('dflt'))}</td>"
-                       + ('<td></td>' if r.get('hd') else f"<td title='{e(r.get('src') or 'default')}'><i class='lgk p{'c' if sk == 'o' else sk}'></i>{e(sl)}</td>")
-                       + f"<td{f' data-s={chr(39)}{e(r.get(chr(99) + chr(104) + chr(103) + chr(65) + chr(116)))}{chr(39)}' if r.get('chgAt') else ''}>{e(ps(r.get('chg')) + (f' · {ft}' if ft else '')) if r.get('chg') else ''}</td></tr>")
-        cols = ['key|11%', 'what it does|21%', "how it's learned|21%"] + (['scope|7%'] if has_k else []) + (['path|auto'] if has_p else []) + ['value|9%', 'default|8%', 'source|7%', f"changed · from → to|{'10%' if has_p else 'auto'}"]
-        tbl = (f"<div class=tw><table class=tkt><colgroup>{''.join(f'<col style={chr(39)}width:{c.split(chr(124))[1]}{chr(39)}>' for c in cols)}</colgroup><thead><tr>"
-               f"{''.join(f'<th aria-sort=none><button type=button class=tks>{e(c.split(chr(124))[0])}</button></th>' for c in cols)}</tr></thead><tbody>{''.join(trs)}</tbody></table></div>")
-        bdg = f'<span class=bdg>{g7} changed</span>' if g7 else ''
-        tun_g.append(f"<button type=button class='tgb{' c7g' if g7 else ''}' id=tg-{gid} aria-expanded=false aria-controls=tp-{gid} aria-label='{e(g_say)}'><span class=tgh><span class=tgn title='{e(gname)}'>{e(gname)}</span><small>{g_n}</small></span>"
-                     f"<span class=tgm>{bdg}</span>{g_bar}</button>"
-                     f"<section class='tgp f{' c7g' if g7 else ''}' id=tp-{gid} data-t=tg-{gid} aria-label='{e(gname)} keys'><div class=tph><b>{e(ss.format_label(gname, humanize=True))}</b><small>{g_n} key{'' if g_n == 1 else 's'}</small>{bdg}"
-                     f"<button type=button class=tpx aria-label='Close {e(gname)}' title='Close (Esc)'>×</button></div>{tbl}</section>")
-    n_keys = len(ss._uniq([r['key'] for r in tun]))
-    n_c7 = len(ss._uniq([r['key'] for r in tun if r.get('c7')]))
-    tg_bar = ("<div class=tgc><input id=tgq type=search placeholder='Search keys' aria-label='Search settings keys'><button type=button class=tgk data-tga=ch aria-pressed=false>Changed only</button>"
-              "<button type=button class=tgk data-tga=all aria-pressed=false>Expand all</button><button type=button class=tgk data-tga=none>Collapse all</button>"
-              + (f'<span class=tgst><span class=pill>{n_keys} keys</span><span class=pill>{n_c7} changed this week</span></span>' if tun else '') + '</div>')
-    t_leg = legend("bar: <i class='lgk pl'></i>learned <i class='lgk ps'></i>shadow <i class='lgk pc'></i>local <i class='lgk pd'></i>default · <span class=bdg>n changed</span> = in 7 days",
-                   'a tile = a key group; its bar = the share of its keys from each source (shadow = proposed, not applied; local = set in config or pinned) · tap a tile or press Enter: its keys open under its row; '
-                   'again or Esc closes · Expand all = every group as a list · tap a table header to sort · chips filter')
-    t_tsv = "key\twhat it does\thow it's learned\tscope\tpath\tvalue\tdefault\tsource\tchanged · from → to\twhy"   # header only: the page JS reads the rows from the tables
-    t_copy = f"<button type=button class='chip tsv' data-tsv='{e(t_tsv)}' title='the {len(tun)} rows as tab-separated text'>copy as TSV</button>"
-    t_set = fold('settings', 'Settings', '' if tun else 0, f"{tg_bar}{ps(sx_p.get('chips'))}{ps(sx_p.get('note'))}<div class=tgs data-mk=params-now>{''.join(tun_g)}</div>{t_leg}", cls='sub')
-    pdh = ''
-    if drift:
-        pdh = fold('param-day', 'Changed key · day', len(pd), f"<div class=pdk data-mk=param-day>{drift}</div>" + legend("<i class='lgk pu'></i>up <i class='lgk pw'></i>down · →default = reset",
-                                                                                                                             'now = the value today · hover a row for the full key, scope and why'), cls='sub')
-    return fold('tuning', 'Tuning', len(tun), pdh + t_set, cls='sub', extra=t_copy), sx_p
 
 
 def _params_rows():
