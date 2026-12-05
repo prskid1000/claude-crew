@@ -1457,7 +1457,7 @@ def supervise_guard_shells(auto_fix=False, sw=None):
         return [flag('WATCH', f'shell sweep failed: {e}', 'Fix kitlib/bossy/lib/supervise_resources.py shell_sweep.')]
 
 
-# ---- page: dashboard data (the server renders; supervise.output, publish)
+# ---- page: dashboard data (the server renders; supervise.output)
 def dash_url():
     """Get-KitDashUrl: http://127.0.0.1:<dashboard.port>/."""
     dp = int(_p('dashboard.port'))
