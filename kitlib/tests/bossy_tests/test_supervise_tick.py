@@ -211,6 +211,16 @@ def test_reusable_areas_picks_unmapped_file(monkeypatch):
     assert seen['hub'] is None   # an unchanged hub picks no area (no hunk since the merge-base): unknown, blocks reuse
 
 
+def test_lander_red_accepts_a_reusable_area(monkeypatch):
+    from bossy.lib import kit_admin as ka
+    monkeypatch.setattr(ka, '_git', lambda *a, root=None: (0, ['x.py']))
+    monkeypatch.setattr(ka, '_git1', lambda *a, root=None: 'T')
+    monkeypatch.setattr(ka, 'receipt_cover', lambda br, pb: ([], ['a', 'b'], {}, []))
+    monkeypatch.setattr(ka, '_red_areas', lambda *a, **k: ['a', 'b'])
+    monkeypatch.setattr(ka, 'reusable_areas', lambda root, areas, tree, br: ['a'])   # kit_tests.py's reuse rule keeps `a`
+    assert ka.lander_red('w', 'kit/x') == (['b'], [])
+
+
 def test_land_wait_is_no_step_time(kit_env, monkeypatch):
     from _kit import gate
     from bossy.lib import kit_admin as ka, sessions, util

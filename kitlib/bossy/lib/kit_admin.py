@@ -5,7 +5,7 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
 Sections: L20 helpers · L53 health · L71 mirrors · L142 org layer · L302 browser policy · L392 impact gate · L551 prepush ·
-  L626 land · L783 land train · L1244 weekly tests · L1352 state lint · L1382 precommit · L1437 health verb"""
+  L626 land · L783 land train · L1249 weekly tests · L1357 state lint · L1387 precommit · L1442 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -904,7 +904,12 @@ def lander_red(dir_, br):
     if not pf:
         return [], ['(nothing ahead of origin/main)']
     _, need, f_area, miss = receipt_cover(br, pb)
-    return (_red_areas(dir_, need, f_area, _git1('rev-parse', 'HEAD^{tree}', root=dir_)) if need else []), miss
+    tree = _git1('rev-parse', 'HEAD^{tree}', root=dir_)
+    red = _red_areas(dir_, need, f_area, tree) if need else []
+    if red:   # kit_tests.py reuses a pass for an area the tree's changes do not touch: the same rule lets the train board it
+        ok = reusable_areas(dir_, red, tree, br)
+        red = [a for a in red if a not in ok]
+    return red, miss
 
 
 def land_board(agent, session, dir_, br, after, alone):
