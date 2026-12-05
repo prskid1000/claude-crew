@@ -103,7 +103,9 @@ def test_receipt_keeps_the_newest_500_rows(kt, tmp_path):
     assert [r['tree'] for r in rows] == ['tree1', 'tree2'] and rows[0]['areas'] == {'a': 'pass'}
 
 
-def test_run_temp_is_kit_owned_and_old_kept_ones_pruned(kt, tmp_path):
+def test_run_temp_is_kit_owned_and_old_kept_ones_pruned(kt, tmp_path, monkeypatch):
+    from _kit import paths
+    monkeypatch.setattr(paths, 'kit_path', lambda name, create=False, kit=None: str(tmp_path / '.runtime' / name))   # never the caller's runtime
     d1 = kt.run_temp(str(tmp_path))
     assert osp.isdir(d1) and osp.basename(osp.dirname(d1)) == 'kit-tests' and str(tmp_path) in d1
     assert '--basetemp=' + osp.join(d1, 'tmp') in kt.pytest_args(['a'], ['f.py'], [], False, False, 'j.xml', basetemp=osp.join(d1, 'tmp'))
