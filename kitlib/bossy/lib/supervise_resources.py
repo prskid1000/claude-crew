@@ -90,7 +90,7 @@ def kit_cmd(name):
 def kit_cmd_text(name):
     """The command as hint text (the entry's path)."""
     skill = {'orch': 'bossy', 'dev': 'crafty', 'local': 'envy', 'swarm': 'phoney', 'qa': 'pokey'}.get(name, name)
-    return osp.join(paths.KITLIB, skill, f'{skill}.py')
+    return osp.join(paths.KITLIB, skill, f'{skill}.py').replace('\\', '/')   # pasted into Bash: backslashes vanish
 
 
 def run_cmd(name, args, timeout=180):
