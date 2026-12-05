@@ -166,7 +166,9 @@ def test_settings_precommit_strict(module_kit):
 
 @pytest.fixture(scope='module')
 def worktrees(module_kit, outer):
-    """a, ab, c-1, c-2 worktrees of outer under <git>/wt (module order: the remove checks run after the commit ones)."""
+    """a, ab, c-1, c-2 worktrees of outer under <git>/wt, branched from a commit that tracks stray.txt (alone or after the commit checks)."""
+    git(outer / 'outer', 'add', '-A')
+    git(outer / 'outer', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'worktrees base')
     for n in ('a', 'ab', 'c-1', 'c-2'):
         git(outer / 'outer', 'worktree', 'add', '-q', '-b', n, str(outer / 'wt' / f'{n}-outer'), check=False)
     return outer

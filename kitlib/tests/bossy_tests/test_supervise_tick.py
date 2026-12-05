@@ -187,6 +187,11 @@ def test_red_areas_reuse_green_of_untouched_tree(tmp_path):
     diff = lambda t1, t2: (0, ['skills/x.py'])   # main or another boarded branch changed x.py, which area b covers
     assert ka._red_areas(str(tmp_path), ['a', 'b', 'c'], {'skills/x.py': ['b']}, 'T1', recs=recs, diff=diff) == ['b', 'c']
     assert ka._red_areas(str(tmp_path), ['a'], {}, 'T0', recs=recs, diff=diff) == []
+    assert ka._red_areas(str(tmp_path), ['a'], {}, 'T0', recs=[{**recs[0], 'reused': ['a']}], diff=diff) == ['a']   # a copied pass is no run
+    (tmp_path / 'kitlib' / 'tests' / 'core').mkdir(parents=True)
+    (tmp_path / 'kitlib' / 'tests' / 'core' / 'test_a.py').write_text("f = kitfn('crafty.lib.gate', 'x')\nfrom _kit import clock, paths\n", encoding='utf-8')
+    for f, red in (('kitlib/crafty/lib/gate.py', ['a']), ('kitlib/_kit/paths.py', ['a']), ('kitlib/crafty/lib/wt.py', [])):   # a module the test imports by name
+        assert ka._red_areas(str(tmp_path), ['a'], {}, 'T1', recs=recs, diff=lambda t1, t2: (0, [f])) == red, f
 
 
 def test_land_wait_is_no_step_time(kit_env, monkeypatch):
@@ -205,6 +210,20 @@ def test_land_wait_is_no_step_time(kit_env, monkeypatch):
     m = {'agent': 'k2', 'joined': '2026-01-01T00:00:00Z', 'run': 'r'}
     assert sessions.step_age_handoff(m, 's2') is None and 'HANDOFF' in sessions.step_age_handoff(dict(m, agent='k1'), 's1')
     assert sessions.step_age_handoff(dict(m, agent='k4'), 's4') is None
+
+
+def test_land_turn_over_hold_cap_goes_to_line_end(kit_env, monkeypatch):
+    from _kit import gate, paths
+    from bossy.lib import kit_admin as ka, util
+    old, now, sent = '2026-01-01T00:00:00Z', paths.kit_stamp(), []
+    with open(gate.lock_file(), 'w', encoding='utf-8') as fh:
+        json.dump({'held': {'kit-land': {'lock': 'kit-land', 'agent': 'k1', 'holder': 'k1', 'session': 's1', 'at': old, 'seen': now}},
+                   'waiting': [{'lock': 'kit-land', 'agent': 'k2', 'holder': 'k2', 'session': 's2', 'at': old, 'seen': now}]}, fh)
+    monkeypatch.setattr(gate, 'lock_holder_ok', lambda *a, **kw: True, raising=False)
+    monkeypatch.setattr(util, 'need', lambda name: lambda *a: sent.append(a))
+    line = ka.update_land('sweep', 'k3', 's3')
+    assert [x.get('holder') for x in line] == ['k2', 'k1'] and line[1].get('requeued') == 1
+    assert any('LAND REQUEUED' in str(a) and 'k1' in a for a in sent) and any('LAND HELD' in str(a) and 'k2' in a for a in sent)
 
 
 def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatch):
