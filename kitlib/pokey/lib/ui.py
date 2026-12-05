@@ -56,7 +56,7 @@ def _run(action, args, emit):
 
 
 # ---- verb: pokey ui
-def invoke_ui(action='dump', arg='', arg2='', arg3='', arg4=''):
+def run_ui(action='dump', arg='', arg2='', arg3='', arg4=''):
     """Invoke-Ui: one action, its lines printed as they come."""
     return _run(action, [arg, arg2, arg3, arg4], lambda x: print(x, flush=True))
 
@@ -64,7 +64,7 @@ def invoke_ui(action='dump', arg='', arg2='', arg3='', arg4=''):
 def ui(*tokens):
     """The ui verb: `ui login ...` -> users.ui_login, else an action."""
     from pokey.lib.users import ui_login
-    fn = ui_login if tokens and str(tokens[0]).lower() == 'login' else invoke_ui
+    fn = ui_login if tokens and str(tokens[0]).lower() == 'login' else run_ui
     args, named = cli.parse(fn, list(tokens[1:] if fn is ui_login else tokens), 'ui')
     return fn(*args, **named)
 
@@ -80,7 +80,7 @@ def ui_call(action, *args):
     return out
 
 
-_UI = lambda a, v: invoke_ui(v, *(str(a.get(k) or '') for k in ('arg', 'arg2', 'arg3', 'arg4')))   # noqa: E731
+_UI = lambda a, v: run_ui(v, *(str(a.get(k) or '') for k in ('arg', 'arg2', 'arg3', 'arg4')))   # noqa: E731
 ANDROID = ('dump', 'tap', 'tapid', 'tapxy', 'type', 'clear', 'key', 'swipe', 'openurl', 'shot', 'shotmark', 'wait', 'photo', 'log', 'mic')
 adapters.register('device', 'android', {v: _UI for v in ANDROID})   # parity.json device: android all, ios all but photo / mic
 adapters.register('device', 'ios', {v: _UI for v in ANDROID if v not in ('photo', 'mic')})

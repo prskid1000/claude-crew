@@ -214,7 +214,7 @@ def add_qa_parent(parent):
         write_atomic(qf, json.dumps(q, separators=(',', ':')))
 
 
-def new_kit_name(kind, topic='', dir_='', cap=12):
+def naming_next(kind, topic='', dir_='', cap=12):
     """New-KitName: kitbag.py naming next name <kind> <topic> -> '<kind>-<words>'."""
     if f := _hook('new_name'):
         return f(kind, topic, dir_, cap)

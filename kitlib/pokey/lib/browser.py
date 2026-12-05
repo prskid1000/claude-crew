@@ -7,8 +7,8 @@ webkit (lib/engine_playwright.py).
   b.save_net(s, f) (s.net['failed']); stop = b.record(s, 'x.mp4'); stop(); b.matrix(s, fn); s.done(); waits <= 20 s, no sleeps
 CLI (supervise, bossy release): python -X utf8 <kit>/kitlib/pokey/lib/browser.py sweep [<agent>] -> the count of tabs closed ·
 kill <port> -> a login's browser closed. Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L23 config · L91 login · L254 browsers · L335 tabs · L524 session · L656 actions · L787 ui checks · L804 evidence ·
-  L922 cli"""
+Sections: L23 config · L85 login · L248 browsers · L329 tabs · L518 session · L650 actions · L781 ui checks · L798 evidence ·
+  L916 cli"""
 import atexit, base64, datetime as dt, json, os, os.path as osp, re, shutil, subprocess, sys, threading, time, weakref
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
@@ -21,12 +21,6 @@ KIT = osp.dirname(SKILLS)
 
 
 # ---- config: targets.local.json, kit paths, the browser binary
-def local_file(rel, kit=KIT):
-    """A worktree: the main clone's *.local.* files."""
-    own, alt = osp.join(kit, rel), osp.join(_paths.main_clone(kit), rel)
-    return own if osp.exists(own) or not osp.exists(alt) else alt
-
-
 def _read_json(f, d=None):
     try:
         with open(f, encoding='utf-8-sig') as h:

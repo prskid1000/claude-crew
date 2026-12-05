@@ -16,7 +16,7 @@ from bossy.lib.supervise_tick import flag_key, sorted_lists   # one home: Get-Ki
 
 
 # ---- helpers: number text, lists, minutes, optional imports
-def _ps(v):
+def num_text(v):
     """A number as text: 4.0 -> '4'."""
     if isinstance(v, float) and v.is_integer():
         return str(int(v))
@@ -24,7 +24,7 @@ def _ps(v):
 
 
 def _n1(x):
-    return _ps(round(float(x or 0), 1))
+    return num_text(round(float(x or 0), 1))
 
 
 def _l(v):
@@ -71,7 +71,7 @@ def report_data(d, full=False, sweep=(), next_=''):
         c = flag_cells(f, fill=f.get('level') != 'INFO')
         flags.append({'level': s_(f.get('level')), 'flag': fc(c['kind']), 'who': fc(c['who']), 'age': fc(c['age']), 'problem': fc(c['problem']), 'step': fc(c['action'])})
     o = {'status': kst.status_cells(d.get('rows'), d.get('at'), cap=80), 'used': _n1(total - avail), 'total': _n1(total), 'free': _n1(avail),
-         'low': avail < float(d.get('keepFree') or 0), 'keepFree': _ps(d.get('keepFree')), 'flags': flags,
+         'low': avail < float(d.get('keepFree') or 0), 'keepFree': num_text(d.get('keepFree')), 'flags': flags,
          'resHead': ['Resource', 'Used by', 'RAM'] * gs, 'res': res, 'shells': shell_cells(d.get('shells'))}
     if full:
         rows, dflags = d.get('rows') or [], d.get('flags') or []
@@ -83,8 +83,8 @@ def report_data(d, full=False, sweep=(), next_=''):
                  versions=sorted(s_(v) for v in (d.get('versions') or {}).values()), agents=ag(False), finished=ag(True), sweep=[s_(x) for x in sweep or []],
                  allFlags=[{'level': md_cell(f.get('level')), 'flag': md_cell(f.get('what')), 'action': md_cell(f.get('action'))} for f in dflags]
                  + [{'level': 'INFO', 'flag': md_cell(x), 'action': '—'} for x in d.get('info') or [] if x],
-                 resFull=[{'name': md_cell(r.get('name')), 'holder': md_cell(r.get('by')), 'gb': md_cell(_ps(r.get('gb')))} for r in d.get('resources') or []],
-                 shellsFull=[{k: md_cell(_ps(s.get(k))) for k in ('pid', 'owner', 'age', 'state', 'quiet', 'dir', 'last', 'next')}
+                 resFull=[{'name': md_cell(r.get('name')), 'holder': md_cell(r.get('by')), 'gb': md_cell(num_text(r.get('gb')))} for r in d.get('resources') or []],
+                 shellsFull=[{k: md_cell(num_text(s.get(k))) for k in ('pid', 'owner', 'age', 'state', 'quiet', 'dir', 'last', 'next')}
                              | {'cmd': md_cell(re.sub(r'\r?\n', r' \\n ', s_(s.get('cmd'))))} for s in d.get('shells') or []])
     return o
 
@@ -95,7 +95,7 @@ def shell_cells(shells):
     out = []
     for s in sorted([x for x in shells or [] if x], key=lambda x: (x.get('state') == 'running', -float(x.get('age') or 0))):
         age = float(s.get('age') or 0)
-        out.append({'shell': cut(s.get('short'), 60), 'owner': cut(s.get('owner'), 40), 'age': f'{_n1(age / 60)} h' if age >= 120 else f"{_ps(s.get('age'))} min",
+        out.append({'shell': cut(s.get('short'), 60), 'owner': cut(s.get('owner'), 40), 'age': f'{_n1(age / 60)} h' if age >= 120 else f"{num_text(s.get('age'))} min",
                     'state': s_(s.get('state')), 'next': cut(s.get('next'), 80)})
     return out
 

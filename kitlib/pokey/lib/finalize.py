@@ -953,7 +953,7 @@ def _publish(x, files, v_changed, tr, no_tracker, force):
             if report_file:
                 posted = try_say(lambda: tracker.add_attachment(st['id'], report_file, text) or True, f"post the report on {st.get('id')}")
             else:   # edits the last result comment
-                posted = try_say(lambda: tracker.set_kit_comment(st['id'], 'qa-result', text) or True, f"comment on {st.get('id')}")
+                posted = try_say(lambda: tracker.set_comment(st['id'], 'qa-result', text) or True, f"comment on {st.get('id')}")
             out['subtasks'].append(rec)
             if not posted:   # comment failed: post next run
                 rec.update(commentFailed=True, keptOpen='the results comment was not posted (see warning): re-run finalize')
