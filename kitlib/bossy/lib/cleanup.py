@@ -25,12 +25,14 @@ def _size(p):
 
 
 def _unlock(fn, path, _exc):
+    if fn not in (os.unlink, os.rmdir, os.remove):
+        raise _exc[1] if isinstance(_exc, tuple) else _exc
     os.chmod(path, 0o700)   # git object files are read-only on Windows
     fn(path)
 
 
 def _live_builds(dirs):
-    """Build-cache names (crafty build_heap: slug of '<parent>-<folder>') of every checkout under dirs (two levels, no deps or build output)."""
+    """Build-cache names (crafty build_heap: slug of '<parent>-<folder>') of every folder up to three levels under dirs (no deps or build output)."""
     skip, out = {'node_modules', '.git', '__pycache__', '.runtime', '.state', 'target', 'build', 'dist'}, set()
 
     def walk(d, depth):
@@ -112,7 +114,12 @@ def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, w
                     gone(p, f'{name} > {v[0]} h')
         bd = osp.join(paths.kit_path('tmp'), 'build')   # keep.tmp checks tmp/build itself (always fresh): prune per checkout
         if osp.isdir(bd):
-            live = _live_builds([config.conf().workspace] + list(roots))
+            live = _live_builds([config.conf().workspace, *config.conf().worktree_roots, *roots])
+            for f in (p for p in _ls(gate.gate_ledger()) if p.endswith('.json')):   # a running build's dir may sit outside the roots
+                e = jsonio.read_json(f)
+                if isinstance(e, dict) and e.get('dir') and proc.pid_alive(e.get('pid'), e.get('start')):
+                    a = osp.abspath(e['dir'])
+                    live.add(paths.slug(f'{osp.basename(osp.dirname(a))}-{osp.basename(a)}'))
             for n in orphan_builds(os.listdir(bd), live, lambda n: old(osp.join(bd, n), 2)):
                 gone(osp.join(bd, n), 'build cache of a removed checkout > 2 h')
         for r in (p for p in _ls(paths.kit_path('qa-runs')) if osp.isdir(p) and old(p, 168)):   # QA run media: 7 d after report, 30 d without
