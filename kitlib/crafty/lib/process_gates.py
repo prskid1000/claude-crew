@@ -3,7 +3,7 @@ devtools.py process_gate is the python twin of process_gate. process.gates.<gate
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: crafty gate (keep_free_gb), bossy decide (rec_list, word_block,
 format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16 steps · L64 gate · L240 process docs · L387 waits · L427 api budget · L475 deploy words
+Sections: L16 steps · L64 gate · L240 process docs · L387 waits · L427 api budget · L479 deploy words
 """
 import contextlib, datetime as dt, glob, importlib.util, json, os, os.path as osp, re, subprocess, time
 
@@ -429,8 +429,12 @@ def start_api_beat():
     """An empty ledger + a beat name for shared host answers (deployed.py memo); memo folders over 1 h old go -> the ledger path."""
     import shutil
     ld = osp.join(paths.kit_path('cache', create=True), f'supervise-api-{os.getpid()}.txt')
-    with contextlib.suppress(OSError):
-        os.remove(ld)
+    for old in glob.glob(osp.join(glob.escape(osp.dirname(ld)), 'supervise-api-*.txt')):
+        if osp.getmtime(old) < time.time() - 3600:
+            with contextlib.suppress(OSError):
+                os.remove(old)
+    with open(ld, 'w', encoding='utf-8'):
+        pass   # exists = the beat is on (adapters.add_api_call)
     os.environ['KIT_API_LEDGER'] = ld
     os.environ['KIT_API_BEAT'] = f'{os.getpid()}-{time.time_ns() // 100}'
     for d in glob.glob(osp.join(paths.kit_path('cache'), 'api-memo', '*')):

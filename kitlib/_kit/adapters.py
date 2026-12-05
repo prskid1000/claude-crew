@@ -60,8 +60,8 @@ def invoke(kind, name, verb, a=None):
 def add_api_call(kind, verb):
     """One line in a supervise beat's ledger (KIT_API_LEDGER: process_gates.api_beat_flag counts it); never fails the call."""
     ld = os.environ.get('KIT_API_LEDGER')
-    if not ld or kind not in ('git-host', 'ci', 'tracker') or verb in ('url', 'mr.url', 'parseUrl'):
-        return
+    if not ld or kind not in ('git-host', 'ci', 'tracker') or verb in ('url', 'mr.url', 'parseUrl', 'mr.parseRef') or not os.path.exists(ld):
+        return   # local verbs; a beat already over (a detached child outlives it): no orphan ledger
     with contextlib.suppress(OSError), open(ld, 'a', encoding='utf-8') as h:
         h.write(f"{kind} {verb} {os.environ.get('KIT_API_WHO') or 'script'}\n")
 
