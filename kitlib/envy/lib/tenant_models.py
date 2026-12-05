@@ -36,7 +36,7 @@ def get_tenant_model(e):
     return m or 'none'
 
 
-def invoke_tenant_model(e, verb, a=None):
+def tenant_model(e, verb, a=None):
     """Invoke-TenantModel: the model's verb fn(a, verb); line verbs return a generator."""
     a = {} if a is None else a
     m = get_tenant_model(e)
@@ -62,7 +62,7 @@ def _schema_scopes(a, verb=None):
         return []
     try:
         t = tenant_schema.tenant_cfg(e)
-        have = [str(r[0]) for r in db_presets.invoke_db_sql(e, 'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA')]
+        have = [str(r[0]) for r in db_presets.db_sql(e, 'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA')]
         return [x for x in [str(t['schema'])] + [str(r['name']) for r in tenant_schema.get_tenant_rows(e)] if _ci_in(x, have)]
     except Exception as ex:
         kitlib.warn(f'[{e}] tenant scopes: {ex} (db.name only)')
@@ -72,9 +72,9 @@ def _schema_scopes(a, verb=None):
 _SCHEMA = {
     'list': lambda a, v=None: tenant_schema.get_tenant_list(a['e']),
     'footprint': lambda a, v=None: tenant_schema.get_tenant_plan(a['e'], a.get('name'), [], no_users=True),
-    'drop': lambda a, v=None: tenant_schema.invoke_tenant_drop(a['e'], _list(a.get('names')), dry_run=_flag(a, 'dryRun', 'dry_run')),
+    'drop': lambda a, v=None: tenant_schema.tenant_drop(a['e'], _list(a.get('names')), dry_run=_flag(a, 'dryRun', 'dry_run')),
     'orphans': lambda a, v=None: tenant_schema.clear_tenant_orphans(a['e'], dry_run=_flag(a, 'dryRun', 'dry_run'), no_mark=_flag(a, 'noMark', 'no_mark')),
-    'import': lambda a, v=None: tenant_schema.invoke_tenant_import(a['e'], a.get('from'), a.get('tenant'), a.get('as'), a.get('mask'),
+    'import': lambda a, v=None: tenant_schema.tenant_import(a['e'], a.get('from'), a.get('tenant'), a.get('as'), a.get('mask'),
                                                                    dry_run=_flag(a, 'dryRun', 'dry_run'), refresh=_flag(a, 'refresh')),
     'scopes': _schema_scopes,
 }
@@ -96,7 +96,7 @@ def _col_list(a, verb=None):
     c = t.get('column') or {}
     if not c.get('table') or not c.get('column') or not re.match(r'^[\w.]+$', f"{c['table']}{c['column']}"):
         raise RuntimeError(f'[{e}] {_COL_NEED}')
-    vals = [str(r[0]) for r in db_presets.invoke_db_sql(e, f"SELECT DISTINCT {c['column']} FROM {c['table']}")]
+    vals = [str(r[0]) for r in db_presets.db_sql(e, f"SELECT DISTINCT {c['column']} FROM {c['table']}")]
     return [{'name': x, 'registry': True, 'keep': 'tenants.keep' if _ci_in(x, _list(t.get('keep'))) else None, 'mb': 0}
             for x in vals if x and x.lower() != 'null']
 
@@ -110,7 +110,7 @@ def _col_footprint(a, verb=None):
     n = str(a.get('name') or '')
     v = db_engines.sql_q(n) if db_presets.test_db_marks(e) else "'" + n.replace("'", "''") + "'"
     steps = [{'table': tb, 'where': f"{c['column']} = {v}",
-              'rows': _count(db_presets.invoke_db_sql(e, f"SELECT COUNT(*) FROM {tb} WHERE {c['column']} = {v}"))}
+              'rows': _count(db_presets.db_sql(e, f"SELECT COUNT(*) FROM {tb} WHERE {c['column']} = {v}"))}
              for tb in get_tenant_column_tables(e)]
     return {'steps': steps, 'schema': None, 'mb': 0}
 
@@ -124,7 +124,7 @@ def _col_drop(a, verb=None):
         if _ci_in(n, _list(t.get('keep'))):
             yield f'[{e}] tenant {n} kept (tenants.keep): not dropped'
             continue
-        fp = invoke_tenant_model(e, 'footprint', {'name': n})
+        fp = tenant_model(e, 'footprint', {'name': n})
         todo = sorted([s for s in fp['steps'] if s.get('rows')], key=lambda s: s['table'].split('.')[-1].lower() == reg)   # the registry table last
         if _flag(a, 'dryRun', 'dry_run'):
             parts = ', '.join('%s row(s) from %s' % (s['rows'], s['table']) for s in todo)
@@ -135,7 +135,7 @@ def _col_drop(a, verb=None):
             left = []
             for s in todo:
                 try:
-                    db_presets.invoke_db_sql(e, f"DELETE FROM {s['table']} WHERE {s['where']}", 600)
+                    db_presets.db_sql(e, f"DELETE FROM {s['table']} WHERE {s['where']}", 600)
                 except Exception:
                     left.append(s)
             todo, p = left, p + 1
@@ -168,7 +168,7 @@ def clear_tenant_key_orphans(e, steps, live, dry_run=False, no_mark=False):
     is_q = isinstance(live, str)
     inn = live if is_q else ', '.join(db_engines.sql_q(str(x)) for x in _list(live))
     # no live tenant at all = a broken registry or config, never "every row is an orphan"
-    if not inn or (is_q and not _count(db_presets.invoke_db_sql(e, f'SELECT COUNT(*) FROM ({live}) live_t'))):
+    if not inn or (is_q and not _count(db_presets.db_sql(e, f'SELECT COUNT(*) FROM ({live}) live_t'))):
         yield f'[{e}] tenant orphans: refused: no live tenant found (check the registry / tenants config)'
         return
     plan = []
@@ -176,7 +176,7 @@ def clear_tenant_key_orphans(e, steps, live, dry_run=False, no_mark=False):
         if not re.match(r'^[\w.$]+$', f"{s.get('table')}{s.get('column')}"):
             continue
         w = f"{s['column']} IS NOT NULL AND {s['column']} NOT IN ({inn or 'NULL'})"
-        n = _count(db_presets.invoke_db_sql(e, f"SELECT COUNT(*) FROM {s['table']} WHERE {w}"))
+        n = _count(db_presets.db_sql(e, f"SELECT COUNT(*) FROM {s['table']} WHERE {w}"))
         if n:
             plan.append({'table': s['table'], 'rows': n, 'where': w})
     if not plan:
@@ -191,7 +191,7 @@ def clear_tenant_key_orphans(e, steps, live, dry_run=False, no_mark=False):
         if mk:
             yield f'[{e}] mark {mk}: envy.py restore -Env {e} -Mark {mk} brings them back'
     for p in plan:
-        db_presets.invoke_db_sql(e, f"DELETE FROM {p['table']} WHERE {p['where']}", 600)
+        db_presets.db_sql(e, f"DELETE FROM {p['table']} WHERE {p['where']}", 600)
         config.event(e, 'tenant-orphans', {'table': p['table'], 'rows': p['rows']})
     yield f"[{e}] tenant orphans deleted: {sum(p['rows'] for p in plan)} row(s)"
 
@@ -206,7 +206,7 @@ def get_tenant_column_tables(e):
            "('information_schema', 'mysql', 'performance_schema', 'sys', 'pg_catalog')")
     if db_presets.test_db_marks(e):
         sql += f" AND TABLE_SCHEMA IN ({', '.join(db_engines.sql_q(x) for x in db.get_data_scopes(e))})"
-    return [x for x in (f'{r[0]}.{r[1]}' for r in db_presets.invoke_db_sql(e, sql)) if re.match(r'^[\w.$]+$', x)]
+    return [x for x in (f'{r[0]}.{r[1]}' for r in db_presets.db_sql(e, sql)) if re.match(r'^[\w.$]+$', x)]
 
 
 # ---- instance: one server per tenant (tenants.instances [{ name, db }])
@@ -241,19 +241,19 @@ def _tenant_run(a, verb=None):
     e, op = a['e'], a.get('op') or ''
     dry = _flag(a, 'dry_run', 'dryRun')
     if op == 'orphans':
-        _print_all(invoke_tenant_model(e, 'orphans', {'dryRun': dry}))
+        _print_all(tenant_model(e, 'orphans', {'dryRun': dry}))
         return None
     if op == 'drop':
         tn = kc.split_list(a.get('name') or '')
         if not tn:
             raise RuntimeError('tenant drop needs -Name <tenant>[,<tenant>]')
-        _print_all(invoke_tenant_model(e, 'drop', {'names': tn, 'dryRun': dry}))
+        _print_all(tenant_model(e, 'drop', {'names': tn, 'dryRun': dry}))
         return None
     if op == 'import':
         return _tenant_import(a, e, dry)
     if op and op != 'list':
         raise RuntimeError(f'tenant {op} : unknown (list, drop, import, orphans)')
-    for x in invoke_tenant_model(e, 'list'):
+    for x in tenant_model(e, 'list'):
         why = x.get('keep') or ('schema without a registry row' if not x.get('registry') else 'nobody keeps it')
         print(f"  {'KEEP' if x.get('keep') else 'DROP':<5} {str(x.get('name')):<28} {float(x.get('mb') or 0):>9,.1f} MB  {why}")
     return None
@@ -261,7 +261,7 @@ def _tenant_run(a, verb=None):
 
 def _tenant_import(a, e, dry):
     # then migrations for the new tenant (db.migrations.runAt: start = tenants.import.restart services, cmd = db.migrations.cmd), tenants.verify, seed -Check
-    _print_all(invoke_tenant_model(e, 'import', {'from': a.get('from'), 'tenant': a.get('tenant'), 'as': a.get('as'), 'mask': a.get('mask'),
+    _print_all(tenant_model(e, 'import', {'from': a.get('from'), 'tenant': a.get('tenant'), 'as': a.get('as'), 'mask': a.get('mask'),
                                                  'dryRun': dry, 'refresh': _flag(a, 'refresh')}))
     if dry:
         return None
@@ -275,7 +275,7 @@ def _tenant_import(a, e, dry):
     if run_at == 'cmd':
         if not mg.get('cmd'):
             raise RuntimeError(f'[{e}] db.migrations.runAt cmd needs db.migrations.cmd ({{tenant}} = the new tenant)')
-        rc = db.invoke_shell(config.expand_placeholders(str(mg['cmd']), e, {'port': ''}, ws, '').replace('{tenant}', nt),
+        rc = db.run_shell(config.expand_placeholders(str(mg['cmd']), e, {'port': ''}, ws, '').replace('{tenant}', nt),
                              config.log_file(e, 'migrations'), config.env_vars(e, {}), 1800)
         if rc:
             raise RuntimeError(f'[{e}] tenant {nt} imported, but db.migrations.cmd failed ({db.get_shell_why(rc)}: {_shell_tail(2)})')
@@ -290,7 +290,7 @@ def _tenant_import(a, e, dry):
         def hold(x):
             for s in rs:
                 state.clear_start_backoff((x.get('services') or {}).get(s), 'tenant import')
-            x['holds'][ag] = {'services': names, **kitlib.new_kit_lease(ag, a.get('session') or '')}
+            x['holds'][ag] = {'services': names, **kitlib.new_lease(ag, a.get('session') or '')}
             x['suppress'] = None
         state.update_state(e, hold)
         verbs.ensure_loop(e)
@@ -311,7 +311,7 @@ def _tenant_import(a, e, dry):
     else:
         print(f'[{e}] db.migrations.runAt none: run the migrations for {nt} yourself')
     if tc.get('verify'):
-        rc = db.invoke_shell(config.expand_placeholders(str(tc['verify']), e, {'port': ''}, ws, '').replace('{tenant}', nt),
+        rc = db.run_shell(config.expand_placeholders(str(tc['verify']), e, {'port': ''}, ws, '').replace('{tenant}', nt),
                              config.log_file(e, 'tenant'), config.env_vars(e, {}), 120)
         if rc:
             raise RuntimeError(f'[{e}] tenant {nt} imported, but tenants.verify fails ({db.get_shell_why(rc)}: {_shell_tail(1)})')
@@ -320,7 +320,7 @@ def _tenant_import(a, e, dry):
     if not osp.exists(sf):
         print(f'[{e}] no seed file {sf}: seed -Check skipped')
         return None
-    db.invoke_seed(e, check=True)
+    db.run_seed(e, check=True)
     if getattr(db, 'SEED_BAD', False):
         print(f'[{e}] tenant {nt} imported; seed -Check not green: point the seed file at it, then envy.py seed -Env {e}')
         return 1

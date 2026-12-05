@@ -132,7 +132,7 @@ def _ago_min(at):
 ago_min = _ago_min   # minutes since an ISO stamp (None when unparsable)
 
 
-def new_kit_lease(agent, session='', owner_minutes=0, process_id=0):
+def new_lease(agent, session='', owner_minutes=0, process_id=0):
     """New-KitLease -> {agent, session, at, holderPid, holderStart[, run][, owner, until][, pid, pidStart]}."""
     from _kit import proc
     l = {'agent': agent, 'session': session, 'at': paths.kit_stamp(), **proc.holder()}

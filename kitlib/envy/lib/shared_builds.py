@@ -1,12 +1,14 @@
 """envy shared builds (envy/lib/shared_builds.py L5-498): shared builds, java incremental, lane pick, start room, thin artifacts, lane priority (+ the envy verb priority), static server, restore plan.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L20 small helpers · L137 private _kit stand-ins · L267 shared builds · L552 java incremental · L689 lane pick ·
-  L782 start room · L900 thin artifacts · L1006 lane priority · L1131 static server · L1171 restore plan"""
+Sections: L22 small helpers · L129 private _kit stand-ins · L254 shared builds · L539 java incremental · L676 lane pick ·
+  L769 start room · L887 thin artifacts · L993 lane priority · L1118 static server · L1158 restore plan"""
 import datetime, glob, hashlib, importlib, json, os, platform, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
 
 from _kit import adapters, jsonio, log, paths, proc
+from _kit.gate import gate_start_ok as _gate_start_ok
+from _kit.config import uniq as _uniq
 from _kit import config as kc
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, db_engines, db_presets, lane_standard, tenant_models, tenant_schema  # noqa: F401
 from envy.lib import kitlib
@@ -64,16 +66,6 @@ def _dt(v):
 
 def _mtime(f):
     return datetime.datetime.fromtimestamp(osp.getmtime(f), datetime.timezone.utc)
-
-
-def _uniq(xs, ci=False):
-    seen, out = set(), []
-    for x in xs:
-        k = x.lower() if ci and isinstance(x, str) else x
-        if k not in seen:
-            seen.add(k)
-            out.append(x)
-    return out
 
 
 def _ci_in(x, seq):
@@ -194,11 +186,6 @@ def _sys_mem():
 def _gate_avail_gb(m):
     """Get-GateAvailGB: half the file cache counts; commit over gate.commitRatio x RAM is used."""
     return round(float(m['AvailGB']) + 0.5 * float(m['CacheGB']) - max(0.0, float(m['CommitGB']) - float(kitlib.param('gate.commitRatio') or 0) * float(m['TotalGB'])), 1)
-
-
-def _gate_start_ok(left, keep_free, waited_min, total_gb):
-    """Test-GateStart: after 20 min waiting, a start needs only a hard floor."""
-    return left >= keep_free or (waited_min >= 20 and left >= max(3.0, total_gb * 0.05))
 
 
 def _sys_procs():
@@ -1183,7 +1170,7 @@ def get_restore_plan(e, m, schemas, tag=''):
         return db_presets.get_snap_restore_plan(e, m, schemas)
     st = state.read_state(e)
     to = db_presets.get_db_pos(e)
-    p = db_presets.invoke_db_flashback(e, m['pos'], to, schemas, _list(st.get('undone')))
+    p = db_presets.run_db_flashback(e, m['pos'], to, schemas, _list(st.get('undone')))
     ddl = [d for d in _list(p.get('ddl')) if d]
     p.update(to=to, steps=[], drops=[], objects=[], objectDrops=[])
     p['renames'] = sorted([d for d in ddl if d.get('kind') == 'rename'], key=lambda d: _pos_key(d.get('at')), reverse=True)

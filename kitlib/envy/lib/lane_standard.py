@@ -540,7 +540,7 @@ def resolve_lane_keep_both(e, r, d, files, hooks_dir):
         if len(lu) != 2 or not re.search(r'(?m)^<<<<<<< ', txt):
             return False
         if not ([g for g in globs if fnmatch.fnmatchcase(rel.lower(), g.replace('\\', '/').lower())]
-                or (code.test_mig_verb(tool, 'appendOnly') and code.invoke_mig_verb(tool, 'appendOnly', {'file': osp.join(d, f)}))):
+                or (code.test_mig_verb(tool, 'appendOnly') and code.mig_verb(tool, 'appendOnly', {'file': osp.join(d, f)}))):
             return False
     kb = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(kc.conf().kit, 'kitlib', 'crafty', 'devtools.py'), 'keepboth', *[osp.join(d, f) for f in files]], 300)
     if kb.code:
@@ -945,7 +945,7 @@ def add_seed_baseline(e, by):
         if [i for i in sd.get('items') or [] if i and not (i.get('check') or {}).get('sql')]:
             return f'[{e}] no baseline mark: its seed has non-SQL checks (envy.py seed -Env {e} once the env is up)'
         db.SEED_BAD = False
-        db.invoke_seed(e, check=True)
+        db.run_seed(e, check=True)
         if db.SEED_BAD:
             return f'[{e}] no baseline mark: the seed check is not green (envy.py seed -Env {e})'
         return f"[{e}] mark {db.new_mark(e, _new_kit_name('baseline', e), 'baseline')} (seed check green at the {by} start)"
@@ -991,11 +991,11 @@ def get_baseline_block(e, donor=False):
     if not cl:
         return f'no test-data check: {f} has no clean items ({{ name, sql, expect }})'
     db.SEED_BAD = False
-    db.invoke_seed(e, check=True)
+    db.run_seed(e, check=True)
     if db.SEED_BAD:
         return 'the seed check is not green (a cmd check needs its service up)'
     for c in cl:
-        err = db.invoke_hook(e, 'query', {'sql': str(c['sql'])})
+        err = db.run_hook(e, 'query', {'sql': str(c['sql'])})
         if err:
             return f"clean check {c.get('name')} failed: {err}"
         v = next((str(x).strip() for x in _lines(getattr(db, 'HOOK_OUT', None)) if str(x).strip()), '')
@@ -1005,7 +1005,7 @@ def get_baseline_block(e, donor=False):
     if tool != 'none' and not code.test_mig_verb(tool, 'unmerged'):
         return f'migration tool {tool} has no unmerged verb'
     if tool != 'none':
-        um = [x for x in _as_list(code.invoke_mig_verb(tool, 'unmerged', {'e': e})) if x]
+        um = [x for x in _as_list(code.mig_verb(tool, 'unmerged', {'e': e})) if x]
         if um:
             return "applied migration(s) its changelog lacks: " + '; '.join(f"{x.get('schema')} {x.get('count')} ({', '.join(str(y) for y in _as_list(x.get('sample')))})" for x in um)
     return None

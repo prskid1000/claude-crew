@@ -1,11 +1,12 @@
 """envy processes (envy.py L1039-1399): CPU, port owners, service pids, logs, health, start / stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L20 base · L265 processes"""
+Sections: L21 base · L261 processes"""
 import datetime, glob, json, math, os, re, socket, ssl, subprocess, sys, time
 import os.path as osp
 import urllib.error, urllib.request
 
 from _kit import config as kc, jsonio, log, paths, proc
+from _kit.gate import gate_start_ok as _gate_start
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, db_presets, lane_standard, \
     tenant_models, tenant_schema, kitlib
 
@@ -156,11 +157,6 @@ def _sys_mem():
 def _gate_avail_gb(m):
     """Get-GateAvailGB: avail + half the file cache - commit over gate.commitRatio x RAM."""
     return round(float(m['AvailGB']) + 0.5 * float(m['CacheGB']) - max(0.0, float(m['CommitGB']) - float(kitlib.param('gate.commitRatio') or 0) * float(m['TotalGB'])), 1)
-
-
-def _gate_start(left, keep_free, waited_min, total_gb):
-    """Test-GateStart: after 20 min waiting, a start needs only a hard floor."""
-    return left >= keep_free or (waited_min >= 20 and left >= max(3.0, total_gb * 0.05))
 
 
 def _param_obs(key, value, ctx='', result='ok', default=0.0):
@@ -779,7 +775,7 @@ def start_svc_once(e, s, release, artifact, latest=False):
             fh.write(f'== {config.now()} init: {ic}\n')
         print(f'[{e}] {name}: init (once; log {ilog})')
         t0i = time.time()
-        rc = db.invoke_shell(ic, ilog, config.env_vars(e, s), int(ini.get('timeoutSec') or 1800))
+        rc = db.run_shell(ic, ilog, config.env_vars(e, s), int(ini.get('timeoutSec') or 1800))
         if rc:
             config.event(e, 'init-failed', {'service': name, 'why': db.get_shell_why(rc)})
             raise RuntimeError(f"[{e}] {name}: init failed ({db.get_shell_why(rc)}): {' | '.join(list(getattr(db, 'SHELL_OUT', None) or [])[-5:])}. Log: {ilog}")
@@ -909,14 +905,14 @@ def start_svc_once(e, s, release, artifact, latest=False):
 
 
 # baseline marks (the first at a DB start, promotion, a lane init's donor): lane_standard "baseline"
-def invoke_db_chores(e, st, at):
+def db_chores(e, st, at):
     """Invoke-DbChores: temp watchdog and buffer pool once a minute (TODO-PARAM), baseline each 10 min, mark expiry once a day; all rest
     while the env's own DB service is down. at: {temp, pool, base, marks} -> datetime of the last run."""
     if db.db_svc_down(e):
         return
     nw = datetime.datetime.now()
     since = lambda k: (nw - at[k]).total_seconds() if at.get(k) else float('inf')
-    watch, use, pool = (getattr(db_presets, n, None) for n in ('invoke_db_temp_watch', 'test_db_temp_use', 'invoke_db_pool'))
+    watch, use, pool = (getattr(db_presets, n, None) for n in ('db_temp_watch', 'test_db_temp_use', 'run_db_pool'))
     if since('temp') >= 60 and watch and (db_presets.test_db_temp(e) or (use and use(e))):
         at['temp'] = nw   # the top temp user above db.tempMaxGB is killed; one gone before the KILL: said
         try:

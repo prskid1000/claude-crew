@@ -490,7 +490,7 @@ def run_train():
                 if rp.get('refused'):
                     err = f"refused: {'; '.join(list(rp['refused'])[:3])}"
                 else:
-                    err = db.invoke_restore_db(e, rm, sch, rp)
+                    err = db.restore_db(e, rm, sch, rp)
             except Exception as ex:
                 err = _first(ex)
             notes.append(f"db restore to mark {rel_mark} FAILED, the DB keeps the migrations' changes: {err}" if err else
@@ -545,7 +545,7 @@ def run_train():
             notes.append(f'mark release-{new_n} failed (no restore point): {_first(ex)}')
             rel_mark = None
         if rel_mark and mig_repos and code.test_mig_tool_rollback(e):   # opt-in tool rollback: its tag
-            te = code.invoke_mig_tag_rollback(e, 'tag', f'release-{new_n}')
+            te = code.mig_tag_rollback(e, 'tag', f'release-{new_n}')
             if te:
                 notes.append(f'{code.get_mig_tool(e)} tag release-{new_n} failed (restore -UseToolRollback cannot use it): {te}')
         if rel_mark and mig_repos:
@@ -571,7 +571,7 @@ def run_train():
             reset = list(code.reset_edited_checksums(e, env_repos, cur, sub) or [])
         except Exception as ex:
             reset = [f'checksum reset failed: {_first(ex)}']
-        for n in reset + list(code.invoke_restore_after(e, f'release-{new_n}', migrations=True) or []):
+        for n in reset + list(code.restore_after(e, f'release-{new_n}', migrations=True) or []):
             notes.append(n)
             with open(config.log_file(e, 'migrations'), 'a', encoding='utf-8') as fh:
                 fh.write(f'== {config.now()} {n}\n')
@@ -617,7 +617,7 @@ def run_train():
         except Exception as ex:
             notes.append(f'cascade guard re-install failed (a restore past a cascading delete seeds the child tables): {_first(ex)}')
     if flag['fallback']:
-        fbn = db.invoke_restore_fallback(e)
+        fbn = db.restore_fallback(e)
         if fbn:
             notes.append(fbn)
     record_train(t)
@@ -710,7 +710,7 @@ def run_restore(st, req, reqs=None):
     else:
         plan = p2
         try:
-            err = db.invoke_restore_db(e, m, schemas, plan, use_tool=bool(req.get('useTool')))
+            err = db.restore_db(e, m, schemas, plan, use_tool=bool(req.get('useTool')))
         except Exception as ex:
             err = f'restore crashed part way (the DB is half-restored): {_first(ex)}'
     if err and 'the DB is unchanged' in str(err):
@@ -730,10 +730,10 @@ def run_restore(st, req, reqs=None):
     sf = db.test_smoke(e) if stop and (config.get_env_cfg(e) or {}).get('smoke') else None
     if sf:
         notes.append(f'smoke check failed after the restore: {sf}')
-    fbn = db.invoke_restore_fallback(e) if not err else None
+    fbn = db.restore_fallback(e) if not err else None
     if fbn:
         notes.append(fbn)
-    for n in list(code.invoke_restore_after(e, m.get('name')) or []):
+    for n in list(code.restore_after(e, m.get('name')) or []):
         notes.append(n)
     if err:
         results[req['id']] = {'outcome': 'failed', 'message': err}
@@ -813,7 +813,7 @@ def say(m):
 
 
 # ==== entry
-def invoke_daemon(env, train='', start='', aot='', release=0, artifact=''):
+def run_daemon(env, train='', start='', aot='', release=0, artifact=''):
     """Invoke-Daemon: -Train = train worker, -Start = start worker, -Aot = AOT worker, else the env loop (logs <logs>/<env>-loop.log, -train.log)."""
     global E, TRAIN, PHASES, SAY_LOG
     E, TRAIN, PHASES = env, train or '', []
@@ -858,7 +858,7 @@ def invoke_daemon(env, train='', start='', aot='', release=0, artifact=''):
         return
     if aot:   # AOT training worker: one run for one artifact, gated, off the loop and the start lock
         try:
-            code.invoke_aot_train(e, config.svc(e, aot), artifact)
+            code.aot_train(e, config.svc(e, aot), artifact)
         except Exception as ex:
             say(f'aot training of {aot} failed: {_first(ex)}')
         return
@@ -1109,7 +1109,7 @@ def _loop(e):
                     state.update_state(e, ch)
                     say('queued a refresh: a needed service has no build yet')
 
-                for k in list(procs.invoke_db_chores(e, st, chore_at) or []):
+                for k in list(procs.db_chores(e, st, chore_at) or []):
                     say(k)
 
                 # ---- exit when idle
@@ -1120,9 +1120,9 @@ def _loop(e):
                 if busy:
                     quiet_since = time.time()
                 elif (time.time() - quiet_since) / 60 >= config.LOOP_EXIT_M:
-                    if hasattr(db_presets, 'invoke_db_pool') and not db.db_svc_down(e):
+                    if hasattr(db_presets, 'run_db_pool') and not db.db_svc_down(e):
                         try:
-                            for k in list(db_presets.invoke_db_pool(e, now=True) or []):
+                            for k in list(db_presets.run_db_pool(e, now=True) or []):
                                 say(k)
                         except Exception:
                             pass

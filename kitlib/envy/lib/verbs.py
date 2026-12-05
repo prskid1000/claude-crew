@@ -1,11 +1,12 @@
 """envy verbs (envy.py L1954-2412: Test-EnvyVerb, Invoke-LocalEnv, Ensure-Loop, New-Request, Exit-Request, Wait-Until, Wait-Request, Wait-Up, Show-Status, the verb switch).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L12 base · L44 former-shell value rendering · L173 lane names in shown text ·
-  L261 private _kit stand-ins / lib/wt_pool.py · L334 verb helpers · L614 the verb · L726 verb bodies · L1369 entry verbs"""
+Sections: L13 base · L45 former-shell value rendering · L93 lane names in shown text ·
+  L181 private _kit stand-ins / lib/wt_pool.py · L254 verb helpers · L534 the verb · L646 verb bodies · L1289 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
 from _kit import adapters, cli, config as kc, log, paths, proc
+from _kit.fmt import fmt_dt, json_text
 from envy.lib import config, kitlib, state
 
 
@@ -64,29 +65,8 @@ def _s(v):
     return str(v)
 
 
-_ISO = re.compile(r'^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(\.\d+)?(Z|[+-]\d\d:\d\d)?$')
-
-
-def _ps_dt(v):
-    """[datetime] of a value ConvertFrom-Json parsed: 'Z' stays UTC (shown as UTC), an offset becomes local time."""
-    if isinstance(v, datetime.datetime):
-        return v
-    m = _ISO.match(str(v or ''))
-    if not m:
-        try:
-            return datetime.datetime.fromisoformat(str(v))
-        except (TypeError, ValueError):
-            return None
-    t = datetime.datetime.fromisoformat(m.group(1) + (m.group(2) or '')[:7])
-    if m.group(3) == 'Z':
-        return t.replace(tzinfo=datetime.timezone.utc)
-    if m.group(3):
-        return datetime.datetime.fromisoformat(m.group(1) + (m.group(2) or '')[:7] + m.group(3)).astimezone().replace(tzinfo=None)
-    return t
-
-
 def _hm(v, fmt='%H:%M'):
-    d = _ps_dt(v)
+    d = fmt_dt(v)
     return d.strftime(fmt) if d else ''
 
 
@@ -94,66 +74,6 @@ def _min_since(v):
     """[int]((Get-Date) - [datetime]v).TotalMinutes (banker's rounding like [int])."""
     m = kitlib.ago_min(v)
     return None if m is None else round(m)
-
-
-def _json_str(s):
-    out = []
-    for ch in s:
-        o = ord(ch)
-        if ch == '"':
-            out.append('\\"')
-        elif ch == '\\':
-            out.append('\\\\')
-        elif ch in '\b\t\n\f\r':
-            out.append({'\b': '\\b', '\t': '\\t', '\n': '\\n', '\f': '\\f', '\r': '\\r'}[ch])
-        elif o < 0x20 or ch in '\u0085\u2028\u2029':
-            out.append('\\u%04x' % o)
-        else:
-            out.append(ch)
-    return '"' + ''.join(out) + '"'
-
-
-def _json_date(s):
-    """A date string as ConvertTo-Json writes the DateTime ConvertFrom-Json made of it (yyyy-MM-ddTHH:mm:ss.FFFFFFFK)."""
-    m = _ISO.match(s)
-    if not m:
-        return s
-    t = _ps_dt(s)
-    fr = (t.strftime('%f') + '0').rstrip('0')
-    body = t.strftime('%Y-%m-%dT%H:%M:%S') + ('.' + fr if fr else '')
-    if m.group(3) == 'Z':
-        return body + 'Z'
-    if m.group(3):
-        off = t.astimezone().strftime('%z')
-        return body + off[:3] + ':' + off[3:]
-    return body
-
-
-def json_text(v, compress=False, lvl=0):
-    """ConvertTo-Json (the former shell / Newtonsoft layout: 2-space indent, '"k": v', [] and {} empty, doubles with .0)."""
-    if v is None:
-        return 'null'
-    if isinstance(v, bool):
-        return 'true' if v else 'false'
-    if isinstance(v, int):
-        return str(v)
-    if isinstance(v, float):
-        r = repr(v).replace('e', 'E')
-        return r if ('.' in r or 'E' in r or 'n' in r) else r + '.0'
-    if isinstance(v, str):
-        return _json_str(_json_date(v))
-    if isinstance(v, (datetime.datetime, datetime.date)):
-        return _json_str(v.isoformat())
-    pad, end, sep, nl = ('', '', ':', '') if compress else ('  ' * (lvl + 1), '  ' * lvl, ': ', '\n')
-    if isinstance(v, dict):
-        if not v:
-            return '{}'
-        return '{' + nl + (',' + nl).join(f'{pad}{_json_str(str(k))}{sep}{json_text(x, compress, lvl + 1)}' for k, x in v.items()) + nl + end + '}'
-    if isinstance(v, (list, tuple, set)):
-        if not v:
-            return '[]'
-        return '[' + nl + (',' + nl).join(pad + json_text(x, compress, lvl + 1) for x in v) + nl + end + ']'
-    return _json_str(str(v))
 
 
 def _json_out(items, as_array=False):
@@ -819,7 +739,7 @@ def _v_restore(p):   # owner / coordinator: DB (flashback + rollbacks) and code 
 
 
 def _v_seed(p):
-    _say(db.invoke_seed(p['e'], check=p['check']))
+    _say(db.run_seed(p['e'], check=p['check']))
     if getattr(db, 'SEED_BAD', False):
         raise SystemExit(1)
 
@@ -837,7 +757,7 @@ def _v_lanes(p):   # owner / supervise / wt pool -Sync
 
 
 def _v_cleanup(p):   # owner / coordinator: orphans of envs no longer configured; -Quick: old releases + cleanup.quick
-    _say(cleanup.invoke_env_cleanup(quick=p['quick'], dry_run=p['dry_run']))
+    _say(cleanup.env_cleanup(quick=p['quick'], dry_run=p['dry_run']))
 
 
 def _v_teardown(p):   # owner: the cascade guard's triggers and journal schema removed (doctor installs them again)
@@ -1019,7 +939,7 @@ def _v_use(p):
                 x['leases'][ag] = {'services': list(dict.fromkeys(s for s in list((old or {}).get('services') or []) + names if s)),
                                    'repos': [r for r in ((old or {}).get('repos') or []) if r], 'release': config._int(x['release'].get('n')),
                                    'note': p['note'] or _s((old or {}).get('note')), 'lastUse': config.now(),
-                                   **kitlib.new_kit_lease(ag, p['session'], mn if p['owner'] else 0)}   # no live holder: Prune frees it
+                                   **kitlib.new_lease(ag, p['session'], mn if p['owner'] else 0)}   # no live holder: Prune frees it
                 o.update(ok=True, rel=x['release'].get('n'))
             else:
                 o['why'] = f"train {_s(x['train'].get('id'))} is switching {', '.join(blocked)} ({_s(x['train'].get('phase'))})"
@@ -1069,7 +989,7 @@ def _v_up(p):   # -Owner: the owner's hold for -Minutes (120); else a hold that 
     state.wake_deferred(e, until_done=True)
 
     def ch(x):
-        x['holds'][ag] = {'services': names, **kitlib.new_kit_lease(ag, p['session'], mn if p['owner'] else 0)}
+        x['holds'][ag] = {'services': names, **kitlib.new_lease(ag, p['session'], mn if p['owner'] else 0)}
         x['suppress'] = None
     state.update_state(e, ch)
     _say(f"[{e}] holding {', '.join(names)} for {ag} {f'(owner) for {mn} min: unhold when done' if p['owner'] else 'while it is live (board beat / step / pid): unhold when done'}")
@@ -1184,7 +1104,7 @@ def _v_task(p):
             state.prune(x, e)
             if rn not in ((x.get('train') or {}).get('blockRepos') or []):
                 x['leases'][key] = {'services': [], 'repos': [rn], 'release': config._int(x['release'].get('n')), 'note': f'task {tk}',
-                                    **kitlib.new_kit_lease(ag, p['session'], process_id=os.getpid())}
+                                    **kitlib.new_lease(ag, p['session'], process_id=os.getpid())}
                 o['ok'] = True
         state.update_state(e, ch)
         if o.get('ok'):
@@ -1248,7 +1168,7 @@ def _v_sql(p):   # read-only via db.query (engine preset or env hook); -Query sc
         _say(down)
         raise SystemExit(1)
     if p['fix']:
-        _say(db_presets.invoke_db_sql_fix(e, q, state.AGENT))
+        _say(db_presets.db_sql_fix(e, q, state.AGENT))
         return
     eng = (db_presets.get_db_engine(e) or {}) if _has('db_presets') else {}
     if q == 'schemaSizes' and callable(eng.get('sizes')):
@@ -1260,7 +1180,7 @@ def _v_sql(p):   # read-only via db.query (engine preset or env hook); -Query sc
             raise RuntimeError(f'engine {db_presets.get_db_engine_name(e)}: no schemaSizes query (lib/db_engines.py)')
     if not cleanup.test_read_only_sql(q):
         raise RuntimeError('sql needs -Query with ONE read-only statement (select / show / explain / with ...)')
-    err = db.invoke_hook(e, 'query', {'sql': q})
+    err = db.run_hook(e, 'query', {'sql': q})
     _say(list(getattr(db, 'HOOK_OUT', None) or []))
     if err:
         raise RuntimeError(err)

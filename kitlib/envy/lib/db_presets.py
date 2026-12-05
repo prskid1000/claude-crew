@@ -116,7 +116,7 @@ def get_db_engine(e):
     return (adapters.ADAPTERS.get('db-engine') or {}).get(n) if n else None
 
 
-def invoke_db_engine(e, verb, a=None):
+def db_engine(e, verb, a=None):
     a = {} if a is None else a
     n, ad = get_db_engine_name(e), get_db_engine(e)
     if not ad or not callable(ad.get(verb)):
@@ -125,11 +125,11 @@ def invoke_db_engine(e, verb, a=None):
     return ad[verb](a, verb)
 
 
-def invoke_db_sql(e, sql, sec=120):
-    return invoke_db_engine(e, 'sql', {'sql': sql, 'sec': sec})
+def db_sql(e, sql, sec=120):
+    return db_engine(e, 'sql', {'sql': sql, 'sec': sec})
 
 
-def invoke_db_sql_fix(e, q, who):
+def db_sql_fix(e, q, who):
     """envy.py sql -Fix (ENV-FIX): one DML statement with WHERE by the coordinator, kitty or datay, on a lane DB this machine runs."""
     c = config.get_env_cfg(e)
     dbc = c.get('db') or {}
@@ -162,16 +162,16 @@ def invoke_db_sql_fix(e, q, who):
     mk = db.new_mark(e, 'before-sql-fix', 'owner')
     if not mk:
         raise RuntimeError(f'sql -Fix refused: [{e}] no DB mark possible (an engine with marks): nothing to restore from')
-    rows = list(invoke_db_sql(e, f'{body}; SELECT ROW_COUNT()', 600) or [])
+    rows = list(db_sql(e, f'{body}; SELECT ROW_COUNT()', 600) or [])
     n = rows[-1][0] if rows and isinstance(rows[-1], (list, tuple)) else (rows[-1] if rows else None)
     config.event(e, 'sql-fix', {'by': who, 'mark': mk, 'rows': _s(n), 'sql': log.mask(q)})
     return f'[{e}] sql -Fix: {_s(n)} row(s); mark {mk}: envy.py restore -Env {e} -Mark {mk} undoes it'
 
 
-def invoke_db_query_verb(e, sql):
+def db_query_verb(e, sql):
     """Invoke-Hook query with no db.query line (oracle: no one-line client): the engine's sql verb -> None | the error; rows in db.HOOK_OUT."""
     try:
-        db.HOOK_OUT = ['\t'.join(_s(x) for x in (r if isinstance(r, (list, tuple)) else [r])) for r in (invoke_db_sql(e, sql, db.hook_timeout(e, 'query')) or [])]
+        db.HOOK_OUT = ['\t'.join(_s(x) for x in (r if isinstance(r, (list, tuple)) else [r])) for r in (db_sql(e, sql, db.hook_timeout(e, 'query')) or [])]
         return None
     except Exception as ex:
         db.HOOK_OUT = [str(ex)]
@@ -179,11 +179,11 @@ def invoke_db_query_verb(e, sql):
 
 
 def get_db_pos(e):
-    return invoke_db_engine(e, 'pos')
+    return db_engine(e, 'pos')
 
 
 def get_db_binlogs(e):
-    return list(invoke_db_engine(e, 'binlogs') or [])
+    return list(db_engine(e, 'binlogs') or [])
 
 
 # ---- marks: binlog positions (mysql / mariadb); a mark costs zero bytes, the binlog keeps the changes after it
@@ -209,7 +209,7 @@ def test_db_pos_before(a, b):
     return x[0] < y[0] or (x[0] == y[0] and x[1] < y[1])
 
 
-def invoke_db_fb(e, verb, rest, fail=False):
+def db_fb(e, verb, rest, fail=False):
     """db_flashback.py <verb> (plan / apply / slice / structure / touched) -> its JSON; fail: a refusal or error raises."""
     c = db_engines.db_conn(e) or {}
     rest = list(rest or [])
@@ -241,7 +241,7 @@ def invoke_db_fb(e, verb, rest, fail=False):
     return j
 
 
-def invoke_db_flashback(e, from_, to, schemas, skip=None, exclude=None, apply=False):
+def run_db_flashback(e, from_, to, schemas, skip=None, exclude=None, apply=False):
     a = ['--from', from_, '--schemas', ','.join(schemas or [])]
     if to:
         a += ['--to', to]
@@ -250,7 +250,7 @@ def invoke_db_flashback(e, from_, to, schemas, skip=None, exclude=None, apply=Fa
     ex = [x for x in (exclude or []) if x]
     if ex:
         a += ['--exclude', ','.join(ex)]
-    return invoke_db_fb(e, 'apply' if apply else 'plan', a)
+    return db_fb(e, 'apply' if apply else 'plan', a)
 
 
 def install_db_guard(e, remove=False):
@@ -258,7 +258,7 @@ def install_db_guard(e, remove=False):
     a = ['--schemas', ','.join(str(x) for x in (db.env_schemas(e) or []))]
     if remove:
         a.append('--remove')
-    return invoke_db_fb(e, 'guard', a, fail=True)
+    return db_fb(e, 'guard', a, fail=True)
 
 
 def get_db_mark_doctor(e):
@@ -267,7 +267,7 @@ def get_db_mark_doctor(e):
         return []
     out, w = [], {}
     try:
-        for row in invoke_db_sql(e, "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('log_bin', 'binlog_format', 'binlog_row_image', 'binlog_row_metadata', 'binlog_expire_logs_seconds')") or []:
+        for row in db_sql(e, "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('log_bin', 'binlog_format', 'binlog_row_image', 'binlog_row_metadata', 'binlog_expire_logs_seconds')") or []:
             w[row[0]] = row[1]
     except Exception as ex:
         return [_row('WARN', f'db marks: {_first(ex)}')]
@@ -312,7 +312,7 @@ def get_db_snap_file(e, pos, ext):
     return osp.join(d, f"{pos.split(':')[0]}{ext}")
 
 
-def invoke_db_snap_rest(e, method, path, body=None):
+def db_snap_rest(e, method, path, body=None):
     c = db_engines.db_conn(e) or {}
     url = f"http://{_s(c.get('host'))}:{_s(c.get('port'))}/_snapshot/kit-marks/{path}"
     data, hd = None, {}
@@ -331,7 +331,7 @@ def invoke_db_snap_rest(e, method, path, body=None):
 
 def add_db_snap(e, pos, scopes):
     if callable((get_db_engine(e) or {}).get('snap')):
-        return invoke_db_engine(e, 'snap', {'pos': pos, 'scopes': scopes})
+        return db_engine(e, 'snap', {'pos': pos, 'scopes': scopes})
     return None
 
 
@@ -340,7 +340,7 @@ def update_snap_marks(e):
     ad = get_db_engine(e) or {}
     if not callable(ad.get('binlogs')):
         return f"[{e}] marks: {len([m for m in (state.read_state(e).get('marks') or []) if m])} kept (an SCN mark past the undo retention is refused at restore)"
-    live = list(invoke_db_engine(e, 'binlogs') or [])
+    live = list(db_engine(e, 'binlogs') or [])
     o = {'gone': [], 'held': []}
 
     def change(x):
@@ -357,7 +357,7 @@ def update_snap_marks(e):
         m = re.match(r'^kitsnap(\d+)$', _s(t), re.I)
         if m and int(m.group(1)) < young and t not in o['held']:
             try:
-                invoke_db_engine(e, 'unsnap', {'pos': f'{t}:0'})
+                db_engine(e, 'unsnap', {'pos': f'{t}:0'})
             except Exception:
                 pass
     gone = f", expired (snapshot gone): {', '.join(_s(m.get('name')) for m in o['gone'])}" if o['gone'] else ''
@@ -368,15 +368,15 @@ def get_snap_restore_plan(e, m, schemas):
     """A snapshot restore's plan (RestorePlanText shape): the scopes back whole; refused when its snapshot is gone."""
     p = {'statements': 0, 'tables': {}, 'steps': [], 'drops': [], 'renames': [], 'objects': [], 'objectDrops': [], 'fallback': [], 'warnings': [],
          'refused': [], 'bytes': 0, 'to': '', 'snapshot': f"{', '.join(schemas or [])} back whole to mark {_s(m.get('name'))} ({_s(m.get('pos'))})"}
-    if callable((get_db_engine(e) or {}).get('binlogs')) and _s(m.get('pos')).split(':')[0] not in list(invoke_db_engine(e, 'binlogs') or []):
+    if callable((get_db_engine(e) or {}).get('binlogs')) and _s(m.get('pos')).split(':')[0] not in list(db_engine(e, 'binlogs') or []):
         p['refused'] = [f"mark {_s(m.get('name'))}: its snapshot is gone"]
     return p
 
 
-def invoke_snap_restore_db(e, m, schemas):
-    """Writers stopped: the engine's revert; its fallback tables seed (db.invoke_restore_fallback); marks after it dropped; None = ok."""
+def snap_restore_db(e, m, schemas):
+    """Writers stopped: the engine's revert; its fallback tables seed (db.restore_fallback); marks after it dropped; None = ok."""
     try:
-        r = invoke_db_engine(e, 'revert', {'pos': m.get('pos'), 'scopes': schemas}) or {}
+        r = db_engine(e, 'revert', {'pos': m.get('pos'), 'scopes': schemas}) or {}
     except Exception as ex:
         return f'snapshot revert failed: {_first(ex)}'
     db.RESTORE_FALLBACK = [x for x in (r.get('fallback') or []) if x]
@@ -384,7 +384,7 @@ def invoke_snap_restore_db(e, m, schemas):
     for x in later:
         try:
             if callable((get_db_engine(e) or {}).get('unsnap')):
-                invoke_db_engine(e, 'unsnap', {'pos': x.get('pos')})
+                db_engine(e, 'unsnap', {'pos': x.get('pos')})
         except Exception:
             pass
     names = [x.get('name') for x in later]
@@ -408,7 +408,7 @@ def get_db_temp_use(e):
     if not test_db_temp_use(e):
         return []
     try:
-        rows = list(invoke_db_sql(e, _s(get_db_engine(e).get('tempSql'))) or [])
+        rows = list(db_sql(e, _s(get_db_engine(e).get('tempSql'))) or [])
     except Exception as ex:
         if not re.search(r'Unknown column|does not exist|Invalid column|invalid identifier', str(ex), re.I):
             raise
@@ -419,7 +419,7 @@ def get_db_temp_use(e):
 
 
 def stop_db_conn(e, id_):
-    return invoke_db_engine(e, 'kill', {'id': id_})
+    return db_engine(e, 'kill', {'id': id_})
 
 
 def _temp_max(e):
@@ -427,7 +427,7 @@ def _temp_max(e):
     return _d(t if t else kitlib.param('localEnv.db.tempMaxGB'))
 
 
-def invoke_db_temp_watch(e):
+def db_temp_watch(e):
     """The controller's watchdog: the connection using the most temp above db.tempMaxGB is killed -> its line, else None."""
     mx = _temp_max(e)
     use = get_db_temp_use(e)
@@ -462,7 +462,7 @@ def get_db_temp_doctor(e):
         return []
     w = {}
     try:
-        for row in invoke_db_sql(e, "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('temptable_max_ram', 'temptable_max_mmap', 'innodb_temp_data_file_path', 'max_execution_time', 'slow_query_log', 'log_output', 'datadir')") or []:
+        for row in db_sql(e, "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('temptable_max_ram', 'temptable_max_mmap', 'innodb_temp_data_file_path', 'max_execution_time', 'slow_query_log', 'log_output', 'datadir')") or []:
             w[row[0]] = row[1]
     except Exception as ex:
         return [_row('WARN', f'db temp: {_first(ex)}')]
@@ -497,7 +497,7 @@ def get_db_temp_doctor(e):
     if dd and not [x for x in wt if dd.lower().startswith(x.lower())]:
         bad.append(f"storage.watch lacks the db datadir {dd.rstrip(chr(92))} (kit.local.json storage.watch): the disk guard does not size it")
     try:
-        r = list(invoke_db_sql(e, "SELECT COUNT(*) FROM information_schema.USER_PRIVILEGES WHERE PRIVILEGE_TYPE IN ('PROCESS', 'SUPER')") or [])
+        r = list(db_sql(e, "SELECT COUNT(*) FROM information_schema.USER_PRIVILEGES WHERE PRIVILEGE_TYPE IN ('PROCESS', 'SUPER')") or [])
         pv = _s(r[0]) if r else ''
     except Exception:
         pv = ''
@@ -515,12 +515,12 @@ def get_db_temp_doctor(e):
 #      server, idleMB (256) once none was for idle.graceMinutes; online, chunk-aligned, one resize at a time, never mid switch-over
 def get_db_pool_vars(e):
     v = {}
-    for r in invoke_db_sql(e, "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('innodb_buffer_pool_size', 'innodb_buffer_pool_chunk_size', 'innodb_buffer_pool_instances')") or []:
+    for r in db_sql(e, "SHOW GLOBAL VARIABLES WHERE Variable_name IN ('innodb_buffer_pool_size', 'innodb_buffer_pool_chunk_size', 'innodb_buffer_pool_instances')") or []:
         v[r[0]] = _l(r[1])
     return v
 
 
-def invoke_db_pool(e, now=False):
+def run_db_pool(e, now=False):
     global DB_POOL_IDLE_SINCE
     b = _db(e).get('bufferPool')
     if not b or not test_db_temp(e):
@@ -550,14 +550,14 @@ def invoke_db_pool(e, now=False):
     if want == v.get('innodb_buffer_pool_size'):
         return None
     rs = {}
-    for r in invoke_db_sql(e, "SHOW GLOBAL STATUS LIKE 'Innodb_buffer_pool_resize_status%'") or []:
+    for r in db_sql(e, "SHOW GLOBAL STATUS LIKE 'Innodb_buffer_pool_resize_status%'") or []:
         rs[r[0]] = _s(r[1])
     code_ = _ci_get(rs, 'Innodb_buffer_pool_resize_status_code')
     has_code = any(k.lower() == 'innodb_buffer_pool_resize_status_code' for k in rs)
     st = _ci_get(rs, 'Innodb_buffer_pool_resize_status')
     if (code_ not in ('0', '') if has_code else (st and not re.match(r'^Completed', st, re.I))):
         return None
-    invoke_db_sql(e, f'SET GLOBAL innodb_buffer_pool_size = {want}')
+    db_sql(e, f'SET GLOBAL innodb_buffer_pool_size = {want}')
     return f"db pool: innodb_buffer_pool_size {_l(_d(v.get('innodb_buffer_pool_size')) / MB)} -> {_l(want / MB)} MB ({'a lease or train is live' if busy else 'idle'})"
 
 
@@ -606,7 +606,7 @@ def get_db_expect_doctor(e):
     cur = {}
     try:
         names = ', '.join("'" + k.replace("'", "''") + "'" for k in want)
-        for r in invoke_db_sql(e, f'SHOW GLOBAL VARIABLES WHERE Variable_name IN ({names})') or []:
+        for r in db_sql(e, f'SHOW GLOBAL VARIABLES WHERE Variable_name IN ({names})') or []:
             cur[_s(r[0]).lower()] = r[1]
     except Exception as ex:
         return [_row('WARN', f'db.expect: {_first(ex)}')]
