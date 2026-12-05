@@ -104,6 +104,6 @@ def supervise_settings(params=()):
             except NotImplementedError:
                 rd = None
             was = {'value': rd} if rd is not None else None
-        out[key] = {'value': '(set)' if k == 'publish' else js(v), 'source': 'local',
+        out[key] = {'value': js(v), 'source': 'local',
                     'default': was['value'] if was and str(was['value']) != str(js(v)) else None}
     return out

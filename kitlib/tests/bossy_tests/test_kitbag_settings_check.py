@@ -194,6 +194,20 @@ def test_code_reads_envy_opt_prefix(tmp_path):
     assert got == {'localEnv.ports.base': 'kitlib/envy/lib/a.py:1', 'localEnv.lanes.max': 'kitlib/envy/lib/a.py:2'}, got
 
 
+def test_key_readers_bare_quoted_word_is_no_read(tmp_path):
+    """SET-NOREAD: a dict literal or compare naming the last word is no read; get('w') / ['w'] in a file naming the section is."""
+    files = {'kitlib/a/x.py': "s = setting('supervise')\nA = {'publish': 1}\nif k == 'publish':\n    pass\n",
+             'kitlib/b/y.py': "s = setting('supervise')\nv = s.get('output')\n"}
+    for rel, text in files.items():
+        os.makedirs(osp.dirname(osp.join(tmp_path, rel)), exist_ok=True)
+        with open(osp.join(tmp_path, rel), 'w', encoding='utf-8') as fh:
+            fh.write(text)
+    kit_import_path('bossy')
+    import kitbag
+    got = kitbag.plugin('settings').key_readers(str(tmp_path), ['supervise.publish', 'supervise.output'], list(files))
+    assert got == {'supervise.publish': '', 'supervise.output': 'kitlib/b/y.py:2'}, got
+
+
 def test_explain_map_merges_over_kit(kit_env):
     """explain shows a merged map for a key its reader merges (budget.prices), the layer's own value for any other."""
     set_json(osp.join(kit_env, 'skills', 'crafty', 'kit.local.json'), {'budget': {'prices': {'fable-5-2': [8, 40, 0.2, 10]}}})

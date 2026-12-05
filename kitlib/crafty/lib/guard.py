@@ -2,7 +2,7 @@
 L1117-1869). The rule modules (guard_scripts, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L24 helpers · L176 shell parse · L228 ps parse · L434 guard state · L1836 entry"""
+Sections: L24 helpers · L176 shell parse · L228 ps parse · L434 guard state · L1839 entry"""
 import copy, json, os, re, sys, time
 import os.path as osp
 
@@ -957,11 +957,14 @@ class _Guard:
                 continue
             # only written paths; reads pass
             wrote = [x.group('t') for x in re.finditer(r'(?<![\d&>])>{1,2}(?!&)\s*(?P<t>\S+)', seg)]
+            redir = set(wrote)   # a redirect's or tee's target is a file, bare word or not (2026-12-05: `> summary` left a stray at the runtime root)
             if re.search(r'(^|[\s(`])(cp|mv|Copy-Item|Move-Item)\s', seg, re.I):
                 wrote.append(re.split(r'\s+', seg.rstrip())[-1])
             m = re.search(r'(^|[\s(`])(?P<v>mkdir|md|New-Item|ni|touch|tee|Out-File|Set-Content|Add-Content)\s+(?P<a>.*)$', seg, re.I)
             if m:
-                wrote += [x for x in re.split(r'\s+', m.group('a')) if x and not x.startswith('-')]
+                args = [x for x in re.split(r'\s+', m.group('a')) if x and not x.startswith('-')]
+                wrote += args
+                redir.update(args if m.group('v').lower() == 'tee' else [])
             wrote += [x.group('t') for x in re.finditer(r'(?i)::(Write|Append)All\w*\(\s*(?P<t>[^,\s)]+)', seg)]
             # git init <dir> / git clone <url> <dir> make a repo there (no -C: a relative dir is the cwd's)
             git_dest = []
@@ -979,7 +982,7 @@ class _Guard:
                     git_dest = [pos[-1]]
                     wrote += git_dest
             for x in _uniq(wrote):
-                pw = self.write_place_why(x.strip('\'"'), seg_base, bare=not re.search(r'[\\/.]', x) and x.lower() not in [g.lower() for g in git_dest])
+                pw = self.write_place_why(x.strip('\'"'), seg_base, bare=not re.search(r'[\\/.]', x) and x not in redir and x.lower() not in [g.lower() for g in git_dest])
                 if pw:
                     self.deny(f'kit guard: {x} {pw}: {self.place_fix}')
 
