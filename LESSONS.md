@@ -21,6 +21,7 @@ Active rules, one line each `- <when> -> <do> (<why>)`, newest first, `(n×)` = 
 - Splitting work into agents -> group by AREA (screens / packages), not item count; overlaps and contracts in the brief; ~15 parallel devy; each area its own file prefix and number range; overlap checks list every path any commit touched (net diffs hid overlaps; the memory gate fits ~15). (2×)
 
 ## crafty
+- a test asserts formatted dates, times or currency (AM/PM, AED 12.50) -> pin the locale in the test or assert on the locale-independent value (assertions passed only on en-US runners after formatting moved to visitor locale (2x)
 - an MR is opened or a branch is behind target -> wt sync before precheck and re-check the head sha after any rebase (precheck BEHIND blocked 4 MRs; rate-strip head changed after its green pipeline)
 - waiting with a sleep-only Monitor -> Monitor an until-loop on the output's line count (<= 270 s; a workflow step: a foreground <= 90 s until-loop), never a bare sleep (Monitor returned at once, 89 guard denies)
 - a long build or test run starts in the foreground with timeout > 120 s -> start it with run_in_background, then wait in <=90 s until-loops on its output (guard fgTimeoutMaxSec refused it 300+ times, each a wasted round trip)
