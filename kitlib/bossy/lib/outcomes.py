@@ -2,8 +2,8 @@
 one row per state change), their summary (tidy prep digest, dashboard Delivery band), owner decision patterns -> standing rule
 proposals (approved rules answer matching decide asks; never deploy, data, prod or customer-visible), retro due, the tidy verb body,
 collisions, decision records, run end, decision loops, launch tasks, the param verb body, CI-raised tasks, planned areas, QA days.
-Usage: library of bossy.py verbs: tidy (invoke_tidy), decide rules (invoke_standing_rules), decide ask (ask_gap, standing_rule_answer,
-set_standing_rule_answer), param (invoke_param_verb), launch -Done / -Self / -Tasks / -Check (complete_launch_done, launch_task_steps,
+Usage: library of bossy.py verbs: tidy (run_tidy), decide rules (standing_rules), decide ask (ask_gap, standing_rule_answer,
+set_standing_rule_answer), param (param_verb), launch -Done / -Self / -Tasks / -Check (complete_launch_done, launch_task_steps,
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
@@ -1109,7 +1109,7 @@ def _decide_ask(args):
     return (r.out or '').splitlines()
 
 
-def invoke_standing_rules(propose=False, approve='', revoke='', by='owner', json_=False, rule='', pick='', text=''):
+def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False, rule='', pick='', text=''):
     """Invoke-KitStandingRules (bossy.py decide rules): prints its lines, returns the exit code."""
     f = paths.kit_path('standing-rules', create=True)
     show = lambda r: f'"{r["text"]}" (owner words)' if r.get('text') else f'asked "{_s(r.get("question"))}" -> "{_s(r.get("answer"))}"'
@@ -1250,7 +1250,7 @@ def digest_file(folder, t0):
 
 
 @cli.aliases(prep_run=['Run'])
-def invoke_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=False):
+def run_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detach=False):
     """Invoke-Tidy (bossy.py tidy prep | done): prints its lines, returns the exit code."""
     if action == 'done':   # signals up to the prep time count as reviewed
         t = _at(at)
@@ -1352,7 +1352,7 @@ def invoke_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detac
     run('cleanup', lambda: opt('bossy.lib.cleanup:cleanup', lambda fn: _list(fn(dry_run=dry_run))[:6]))
     run('worktree prune', prune)
     run('outcomes', lambda: ['skip: dry run'] if dry_run else [f'{update_outcomes()} new row(s)'])
-    run('standing rules', lambda: ['skip: dry run'] if dry_run else _capture(lambda: invoke_standing_rules(propose=True)))
+    run('standing rules', lambda: ['skip: dry run'] if dry_run else _capture(lambda: standing_rules(propose=True)))
     run('lint', lint)
     try:
         pn = [x for x in py(['parity', 'next', '--n', '3']) if not x.startswith('parity next:')]   # parity proposals (owner 2026-11-24)
@@ -1466,7 +1466,7 @@ def invoke_tidy(action='', at='', dry_run=False, json_=False, prep_run='', detac
         fh.write('\n'.join(d) + '\n')
     stamped = not work and not dry_run and not failed
     if stamped:   # nothing to judge
-        _capture(lambda: invoke_tidy('done', at=_stamp(t0)))
+        _capture(lambda: run_tidy('done', at=_stamp(t0)))
     o = {'digest': file, 'at': _stamp(t0), 'work': work, 'groups': len([g for g in groups if g['n'] >= 2]), 'minutes': util._num(mn), 'stamped': stamped, 'parity': pn,
          'sec': round((util.now() - t0).total_seconds(), 1), 'steps': [f"{s['step']} {s['state']} {_s(s['sec'])}s" for s in steps]}
     if pf:   # -Detach reads it
@@ -1573,7 +1573,7 @@ def select_open_collisions(collisions, delivered_at):
 def track_add_per_task(refs, bound):
     """Invoke-KitTrackAddPerTask: track add without -Task, MRs titled for 2+ tasks: one add per task; an MR naming no task -> NOTE."""
     task_of_mr = util.need('bossy.lib.track:task_of_mr')
-    invoke_track = util.need('bossy.lib.track:invoke_track')
+    run_track = util.need('bossy.lib.track:run_track')
     by = {r: task_of_mr(r) for r in refs}
     out = []
     un = [r for r in refs if not by[r]]
@@ -1581,7 +1581,7 @@ def track_add_per_task(refs, bound):
         out.append(f"NOTE: {', '.join(un)} name(s) no task in title or branch: not registered (track add -Task <id> -Mrs ...)")
     sp = {k: v for k, v in bound.items() if k not in ('Mrs', 'Task', 'Action')}
     for t in _uniq([t for t in by.values() if t]):
-        out += _list(invoke_track('add', task=t, mrs=[r for r in refs if by[r] == t], **sp))
+        out += _list(run_track('add', task=t, mrs=[r for r in refs if by[r] == t], **sp))
     return out
 
 
@@ -2118,7 +2118,7 @@ def add_area_subtask_track(task, area, refs, bound):
         err = str(ex)
     if err:
         return [f'WARNING area subtask {sub} not tracked (the item is): {err}']
-    return _list(util.need('bossy.lib.track:invoke_track')('add', **ax))
+    return _list(util.need('bossy.lib.track:run_track')('add', **ax))
 
 
 def supervise_flags_area_tasks(auto_fix=False):
@@ -2213,7 +2213,7 @@ def launch_tasks_verb(run='', args_file='', d=''):
 
 
 # ---- params: the bossy.py param verbs (audited in history and params-changes.jsonl)
-def invoke_param_verb(action, key='', value='', context='', json_=False):
+def param_verb(action, key='', value='', context='', json_=False):
     """Invoke-KitParamVerb: history | show | pin | unpin | approve | freeze | reset -> lines or a JSON text (the verb prints them)."""
     from _kit import params
     st = params.read_params()
@@ -2428,7 +2428,7 @@ def close_ci_task(task, ci, mrs):
     except Exception as ex:
         return {'state': 'error', 'why': f"could not set status 'closed' (retried next run): {ex}"}
     try:   # formats/status-comment.json
-        tracker.set_kit_comment(task, 'qa-result', markdown.format_doc('status-comment', {'event': 'ci-pass', 'job': _s(cj['name']), 'branch': _s(ci['branch']),
+        tracker.set_comment(task, 'qa-result', markdown.format_doc('status-comment', {'event': 'ci-pass', 'job': _s(cj['name']), 'branch': _s(ci['branch']),
                                                                                       'mrs': [_s(host.format_mr_link(m)) for m in mrs], 'url': _s(cj['url'])}))
     except Exception as ex:
         _warn(f'QA comment of {task} not written: {ex}')

@@ -53,7 +53,7 @@ def test_slot_dir(d):
     return bool(gd and osp.exists(osp.join(gd, 'claude-slot')))
 
 
-def get_kit_slot_foreign(d, agent=''):
+def slot_foreign(d, agent=''):
     """Get-KitSlotForeign: a pool slot leased to another agent -> the reason; '' = the caller's slot, a free one, no slot or no id."""
     agent = agent or next((v for v in (os.environ.get('KIT_AGENT'), os.environ.get('CLAUDE_AGENT')) if (v or '').strip()), '')
     if not d or not agent:
@@ -72,7 +72,7 @@ def get_kit_slot_foreign(d, agent=''):
 
 def assert_slot_own(d, agent, verb):
     """Assert-KitSlotOwn: a foreign slot -> '<verb> refused: <why>' on stderr, exit 1."""
-    why = get_kit_slot_foreign(d, agent)
+    why = slot_foreign(d, agent)
     if why:
         print(f'{verb} refused: {why}', file=sys.stderr)
         raise SystemExit(1)
@@ -206,7 +206,7 @@ def _state_locked(sm, f):
 _BUILD_OUT = re.compile(r'(^!! |/)(target|node_modules|build|dist|out|bin|obj|\.gradle|\.angular|\.idea|\.vscode|__pycache__|\.venv)/?$')
 
 
-def invoke_lane_migrate(lanes_only=False, dry_run=False):
+def lane_migrate(lanes_only=False, dry_run=False):
     """Invoke-LaneMigrate: idle lanes to the new names; stray localenv/* branches, [gone] merged and backup branches removed -> lines."""
     cfg, sm, _, kl = _envy()
     out, repos, lanes = [], {}, list(cfg.env_names())
@@ -343,7 +343,7 @@ def _rev(d, ref='HEAD'):
     return _git(d, 'rev-parse', ref).out.strip()
 
 
-def invoke_lane_resync(dry_run=False):
+def lane_resync(dry_run=False):
     """Invoke-LaneResync: every idle lane x repo rebuilt as Sync-Repo does (origin/<target> + open layers + prepare) -> lines."""
     cfg, sm, code, _ = _envy()
     from _kit.paths import kit_stamp

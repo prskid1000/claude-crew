@@ -2735,7 +2735,7 @@ def _params_rows():
     """The Tuning rows: param show -Json, source = approved | state (· config source)."""
     from _kit import params
     apv = (params.read_params() or {}).get('approved') or {}
-    rows = json.loads(_need('bossy.lib.outcomes:invoke_param_verb')('show', json_=True) or '[]')
+    rows = json.loads(_need('bossy.lib.outcomes:param_verb')('show', json_=True) or '[]')
     iso = _need('bossy.lib.outcomes:outcome_iso')
     out = []
     for r in rows:

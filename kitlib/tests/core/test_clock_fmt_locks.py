@@ -50,8 +50,8 @@ def test_fmt_forms():
     assert fmt.ps_num(0.1 + 0.2, text=True) == '0.30000000000000004' and fmt.ps_num(0.1 + 0.2, text=True, digits=15) == '0.3'
     assert fmt.ps_num(None, text=True) == '' and fmt.ps_num(True, text=True) == 'True' and fmt.ps_num(3.0, text=True) == '3'
     assert fmt.ps_str([1.0, None, True, float('nan'), 1e20]) == '1  True NaN 1E+20'
-    assert fmt.ps_json({'a': [1, 2.0], 'b': {}}) == '{\n  "a": [\n    1,\n    2.0\n  ],\n  "b": {}\n}'
-    assert fmt.ps_json({'a': 'x '}, compress=True) == '{"a":"x\\u2028"}'
+    assert fmt.json_text({'a': [1, 2.0], 'b': {}}) == '{\n  "a": [\n    1,\n    2.0\n  ],\n  "b": {}\n}'
+    assert fmt.json_text({'a': 'x '}, compress=True) == '{"a":"x\\u2028"}'
 
 
 def test_locks_try_and_hold(tmp_path):

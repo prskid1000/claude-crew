@@ -404,7 +404,7 @@ def _tracker(argv):
                       f'fixes (code: attach it, crafty.py tracker attach {tid} <file>, and link)')
                 return 1
         try:   # one-per-task kinds edit in place, others append; code (docs.<kind>.code) is checked there
-            _say(tracker.set_kit_comment(tid, g('Kind'), ct) if keyed_comment(g('Kind')) else tracker.add_comment(tid, ct, k))
+            _say(tracker.set_comment(tid, g('Kind'), ct) if keyed_comment(g('Kind')) else tracker.add_comment(tid, ct, k))
         except Exception as e:
             if re.match(r'^tracker text refused', str(e)):
                 print(f'tracker comment refused: {e}')

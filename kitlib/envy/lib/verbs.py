@@ -129,7 +129,7 @@ def _json_date(s):
     return body
 
 
-def ps_json(v, compress=False, lvl=0):
+def json_text(v, compress=False, lvl=0):
     """ConvertTo-Json (the former shell / Newtonsoft layout: 2-space indent, '"k": v', [] and {} empty, doubles with .0)."""
     if v is None:
         return 'null'
@@ -148,11 +148,11 @@ def ps_json(v, compress=False, lvl=0):
     if isinstance(v, dict):
         if not v:
             return '{}'
-        return '{' + nl + (',' + nl).join(f'{pad}{_json_str(str(k))}{sep}{ps_json(x, compress, lvl + 1)}' for k, x in v.items()) + nl + end + '}'
+        return '{' + nl + (',' + nl).join(f'{pad}{_json_str(str(k))}{sep}{json_text(x, compress, lvl + 1)}' for k, x in v.items()) + nl + end + '}'
     if isinstance(v, (list, tuple, set)):
         if not v:
             return '[]'
-        return '[' + nl + (',' + nl).join(pad + ps_json(x, compress, lvl + 1) for x in v) + nl + end + ']'
+        return '[' + nl + (',' + nl).join(pad + json_text(x, compress, lvl + 1) for x in v) + nl + end + ']'
     return _json_str(str(v))
 
 
@@ -161,7 +161,7 @@ def _json_out(items, as_array=False):
     items = list(items)
     if not items:
         return
-    print(ps_json(items if as_array or len(items) > 1 else items[0]))
+    print(json_text(items if as_array or len(items) > 1 else items[0]))
 
 
 def _one(xs):
@@ -253,7 +253,7 @@ def _say(x):
             _say(y)
         return
     if isinstance(x, dict):
-        print(ps_json(x))
+        print(json_text(x))
         return
     print(_lane_text(str(x)) if LANE_OUT else str(x))
 
@@ -302,7 +302,7 @@ def _lease_last_text(o):
 def _slot_foreign(d, agent):
     """Get-KitSlotForeign (lib/wt_pool.py): the crafty port's when present, else '' (no pool slot check)."""
     try:
-        return importlib.import_module('crafty.lib.wt_pool').get_kit_slot_foreign(d, agent) or ''
+        return importlib.import_module('crafty.lib.wt_pool').slot_foreign(d, agent) or ''
     except (ImportError, AttributeError):
         return ''
 
@@ -312,7 +312,7 @@ def _lane_pool(fn, *a, **k):
     try:
         f = getattr(importlib.import_module('crafty.lib.wt_pool'), fn)
     except (ImportError, AttributeError):
-        args = ['lanes'] + (['-Sync'] if fn == 'invoke_lane_resync' else ['-Migrate'] + (['-LanesOnly'] if k.get('lanes_only') else [])) + (['-DryRun'] if k.get('dry_run') else [])
+        args = ['lanes'] + (['-Sync'] if fn == 'lane_resync' else ['-Migrate'] + (['-LanesOnly'] if k.get('lanes_only') else [])) + (['-DryRun'] if k.get('dry_run') else [])
         return subprocess.run([proc.python_exe(), '-X', 'utf8', osp.join(paths.KITLIB, 'envy', 'envy.py'), *args]).returncode
     return f(*a, **k)
 
@@ -826,9 +826,9 @@ def _v_seed(p):
 
 def _v_lanes(p):   # owner / supervise / wt pool -Sync
     if p['sync']:
-        r = _lane_pool('invoke_lane_resync', dry_run=p['dry_run'])
+        r = _lane_pool('lane_resync', dry_run=p['dry_run'])
     elif p['migrate']:
-        r = _lane_pool('invoke_lane_migrate', lanes_only=p['lanes_only'], dry_run=p['dry_run'])
+        r = _lane_pool('lane_migrate', lanes_only=p['lanes_only'], dry_run=p['dry_run'])
     else:
         raise RuntimeError('usage: envy.py lanes -Migrate [-LanesOnly] [-DryRun] | -Sync [-DryRun]')
     if isinstance(r, int) and not isinstance(r, bool):
@@ -1308,7 +1308,7 @@ def _v_events(p):
     if not ev:
         _say('no events yet')
     for x in ev:
-        _say(ps_json({k: v for k, v in x.items() if k != 'stream'}, compress=True))
+        _say(json_text({k: v for k, v in x.items() if k != 'stream'}, compress=True))
 
 
 def _v_exec(p):

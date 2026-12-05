@@ -21,7 +21,7 @@ VERBS.update(launch='bossy.lib.launch:launch', budget='bossy.lib.launch:budget',
             pause='bossy.lib.recover:pause', resume='bossy.lib.recover:resume')
 VERBS.update(supervise='bossy.lib.supervise:supervise', status='bossy.lib.supervise:status', stats='bossy.lib.usage:stats',
              storage='bossy.lib.storage:storage', usage='bossy.lib.usage:usage', shells='bossy.lib.supervise_stats:shells',
-             tidy='bossy.lib.outcomes:invoke_tidy')   # the dashboard server: kitbag.py serve
+             tidy='bossy.lib.outcomes:run_tidy')   # the dashboard server: kitbag.py serve
 
 if __name__ == '__main__':
     sys.exit(cli.dispatch('bossy.py', VERBS, sys.argv[1:], __doc__))

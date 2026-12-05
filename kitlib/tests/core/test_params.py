@@ -91,7 +91,7 @@ def test_window_sketches(pk):
 
 
 def test_learn_pass(pk, monkeypatch):
-    from bossy.lib.outcomes import invoke_param_verb
+    from bossy.lib.outcomes import param_verb
     _busy_load()
     m = dt.timedelta(minutes=1)
     for i in range(6):
@@ -107,12 +107,12 @@ def test_learn_pass(pk, monkeypatch):
     w = p['byKey']['gate.waitMinutes']['w']
     assert 'gate.waitMinutes|w' not in p['queue'] and w['cad']['lastTrig'].startswith('deploy ') and w['byLoad']['busy']['n'] == 6
     # show + pin
-    sh = ' '.join(invoke_param_verb('show', 'gate.waitMinutes'))
+    sh = ' '.join(param_verb('show', 'gate.waitMinutes'))
     assert re.search(r'cadence 15 min, due \d\d-\d\d \d\d:\d\d, trigger deploy; p90 by load: busy 30', sh), sh
-    al = list(invoke_param_verb('show'))
+    al = list(param_verb('show'))
     assert '| Trigger | Effect |' in al
     assert len([x for x in al if re.match(r'^supervise\.stuckMinutes: 20 \(default; collecting: quantile .*src=elapsed.*, window 14 d, clamp 5\.\.80\)', x)]) == 1
-    invoke_param_verb('pin', 'idle.graceMinutes', '9')
+    param_verb('pin', 'idle.graceMinutes', '9')
     assert len([x for x in pk.changes(T) if re.match(r'^SETTINGS: idle\.graceMinutes \[_\] default -> 9 \(pin by', x)]) == 1
     # urgent: a 1 d cadence key with a fail trigger is evaluated after 15 min; a frozen key's trigger drains
     s = pk.read_params()
