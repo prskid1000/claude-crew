@@ -19,7 +19,7 @@
   python -X utf8 kitbag.py migrate         # one-time: retired install records out (.githooks/post-merge runs it)
   python -X utf8 kitbag.py state lint [--since <min>] [--json] | state writers | state todo add|done|lint <file> ...   # state files vs STATE.md Inventory; run files vs its Artefacts (drift guard)
   python -X utf8 kitbag.py tests record|stats|audit ...   # kit test history: per-check results, stable / flaky / failing, the stable tier (kitbag_tests.py)
-  python -X utf8 kitbag.py ui-check <page.html> [--widths 1920,1366,900,390] [--click 'sel,sel;sel']   # headless shots (<shots>/ui-check) + clipped text
+  python -X utf8 kitbag.py ui-check <page.html> [--widths 1920,1366,900,390] [--click 'sel,sel;sel']   # headless shots (<shots>/ui-check) + clipped text; the served dashboard: each fact in one section
 
 lint problem codes: each message says what is wrong and the fix; skills/kitty/references/kit-admin.md lists them.
 audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK | WARN | INFO.
@@ -27,8 +27,8 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L43 coverage · L61 paths · L74 state · L122 the one name normaliser (owner 2026-11-25) · L292 kitlog · L411 load ·
-  L998 lint · L1425 lint command · L1712 audit · L1841 registry · L1902 runOn · L1961 tools · L2049 parity · L2745 arch lint ·
-  L2981 prose · L3088 code · L3280 sections · L3404 budget · L3425 migrate · L3689 plugins · L3832 state lint · L4020 main"""
+  L998 lint · L1425 lint command · L1724 audit · L1853 registry · L1914 runOn · L1973 tools · L2061 parity · L2757 arch lint ·
+  L2993 prose · L3100 code · L3292 sections · L3416 budget · L3437 migrate · L3701 plugins · L3844 state lint · L4032 main"""
 import ast, base64, contextlib, datetime, fnmatch, functools, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import defaultdict, deque
@@ -1660,6 +1660,15 @@ def lane_ids_shown(page, kit=None):
     text = html.unescape(re.sub(r'<[^>]+>', ' ', re.sub(r'(?is)<(script|style)\b.*?</\1>', ' ', page_html)))
     return [f'{m.group(0)}: ...{text[max(0, m.start() - 30):m.end() + 30].strip()}...' for m in re.finditer('|'.join(alts), text)][:20]
 
+def served_dupes(url):
+    """The served dashboard's each-fact-once check (owner 2026-12-05; dash_live.section_dupes) on the section files it serves."""
+    code, out, err = run([sys.executable, '-X', 'utf8', '-m', 'bossy.lib.dash_live', 'dupes', url], cwd=osp.join(KIT_DIR, 'kitlib'), timeout=120)
+    try:
+        return [tuple(x) for x in json.loads(out.splitlines()[-1])]
+    except (ValueError, IndexError):
+        return [(f'check failed (exit {code}): {(err or out).strip()[-200:]}', ['?'])]
+
+
 def cmd_ui_check(a):
     """ui-check <page.html> [--widths 1920,1366,900,390] [--click 'sel,sel;sel']: PAGE_JS (light + dark; each --click state after
     the page as loaded); exit 1 on clipped text, a failed click, a layout box (window.uiBoxes) off-screen or overlapping, an svg over a sibling tile or a [data-fit]
@@ -1698,9 +1707,12 @@ def cmd_ui_check(a):
     lane_bad = [] if url else lane_ids_shown(rest[0])   # served: the same file, checked as a file
     for ln in lane_bad:
         print(f'  LANE-ID {ln}')
-    if bad or lane_bad:
-        print(f'kitbag ui-check: {bad + len(lane_bad)} issue(s): content wraps, never truncates; lanes show as <product>·<Bird> '
-              '(kit-admin.md "Dashboard", envy reference.md "Names")')
+    dup_bad = served_dupes(rest[0]) if url else []
+    for fld, secs in dup_bad:
+        print(f"  DUP-FACT {fld}: {', '.join(secs)}")
+    if bad or lane_bad or dup_bad:
+        print(f'kitbag ui-check: {bad + len(lane_bad) + len(dup_bad)} issue(s): content wraps, never truncates; lanes show as <product>·<Bird>; '
+              'each fact in one section (kit-admin.md "Dashboard", envy reference.md "Names")')
         return 1
     stamp = ui_check_stamp()
     os.makedirs(osp.dirname(stamp), exist_ok=True)
