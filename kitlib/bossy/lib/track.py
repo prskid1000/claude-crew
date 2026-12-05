@@ -58,7 +58,7 @@ def _uniq(xs):
 
 
 def _member(d, k):
-    """Get-KitMember: a dict key, case-insensitive."""
+    """A dict key, case-insensitive."""
     if not isinstance(d, dict):
         return None
     return next((v for kk, v in d.items() if str(kk).lower() == str(k).lower()), None)
@@ -239,7 +239,7 @@ class _Track:
         jsonio.update_tracking(change)
 
     def set_items(self, i):
-        """Set-KitTaskMrItems: Items checklist + links block (task_rollup)."""
+        """Items checklist + links block (task_rollup)."""
         try:
             fn = util.need('bossy.lib.task_rollup:update_task_items')
         except NotImplementedError:

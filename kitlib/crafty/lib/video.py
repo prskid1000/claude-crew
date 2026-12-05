@@ -1,7 +1,7 @@
 """pokey evidence: the video flow passthrough to kitlib/pokey/video.py plus the local STT server lease (port of crafty/lib/video.py).
 Usage: pokey evidence <verb> [args] -> python video.py <verb> [args] · evidence stt <key> [-WaitMinutes 30] [-Agent a] [-Refresh] (JSON)
 Exit codes: 0 ok · 1 problem (video.py's) · 2 usage.
-Sections: L17 lease · L145 stt · L181 verb
+Sections: L17 lease · L144 stt · L179 verb
 """
 import contextlib, json, math, os, os.path as osp, subprocess, sys, time
 
@@ -16,7 +16,6 @@ _DROPPED = []   # $script:KitAiDropped: leases of ended jobs, logged by update_l
 
 # ---- lease: local-stt, one job at a time per server, bound to the job's process
 def local_ai_file(name):
-    """Get-KitLocalAiFile."""
     try:
         root = paths.kit_path('media', create=True)
     except KeyError:   # an older core without _paths.media
@@ -31,7 +30,7 @@ def _alive(x):
 
 
 def local_ai_state(name):
-    """Get-KitLocalAiState: {leases, waiting}, dead pids pruned."""
+    """{leases, waiting}, dead pids pruned."""
     global _DROPPED
     s = read_json(local_ai_file(name))
     if not isinstance(s, dict):
@@ -43,7 +42,7 @@ def local_ai_state(name):
 
 
 def update_local_ai(name, change):
-    """Update-KitLocalAi: change(st) under the lock; returns its result."""
+    """change(st) under the lock; returns its result."""
     global _DROPPED
     f = local_ai_file(name)
     with locked(f):
@@ -57,7 +56,7 @@ def update_local_ai(name, change):
 
 
 def use_local_ai(name, agent=None, session='', wait_minutes=30.0, max_=0):
-    """Use-KitLocalAi: True held · False timed out (waiting); max_: local_model seats."""
+    """True held · False timed out (waiting); max_: local_model seats."""
     agent = agent or os.environ.get('CLAUDE_AGENT') or 'main'
     mx = max_ if max_ > 0 else max(1, int(setting('media.stt.maxConcurrent', 1) or 0))
     pid = os.getpid()
@@ -89,7 +88,7 @@ def use_local_ai(name, agent=None, session='', wait_minutes=30.0, max_=0):
 
 
 def remove_local_ai(name):
-    """Remove-KitLocalAi: this process's lease and wait."""
+    """This process's lease and wait."""
     pid = os.getpid()
 
     def drop(st):
@@ -102,7 +101,7 @@ def remove_local_ai(name):
 
 
 def supervise_guard_local_ai(auto_fix=False):
-    """Get-KitSuperviseGuardLocalAi: who holds the local STT server or a local model seat, who waits (a wait is fine)."""
+    """Who holds the local STT server or a local model seat, who waits (a wait is fine)."""
     out = []
     for n in ('local-stt', 'local-model'):
         seats = None
@@ -144,7 +143,6 @@ def _mins(now, at):
 
 # ---- stt: the transcribe stage under the lease and the memory gate; a wait past the limit degrades (JSON on the last line)
 def video_stt(key, wait_minutes, agent, refresh=False):
-    """Invoke-KitVideoStt."""
     vp = osp.join(conf().kit, 'kitlib/pokey/video.py')
     ix = None
     with contextlib.suppress(Exception):

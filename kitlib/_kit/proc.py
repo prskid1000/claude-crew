@@ -1,4 +1,4 @@
-"""Processes (Invoke-KitExe, Resolve-Tool, Get-Python, Get-KitHolder, Get-KitPidStart, Test-KitPid, spawn_hidden).
+"""Processes (run_exe, Resolve-Tool, Get-Python, holder, pid_start, pid_alive, spawn_hidden).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L9 tools · L35 windows · L81 run · L136 pids"""
 import datetime, os, re, shutil, subprocess, sys
@@ -8,7 +8,7 @@ SHELLS = re.compile(r'^(pwsh|powershell|bash|sh|zsh|dash|fish|cmd|conhost|env|ti
 
 # ---- tools: results, programs on PATH, this interpreter
 class ExeResult:
-    """A child's result: code (127 missing, -1 timed out), out, err (trailing whitespace trimmed, as Invoke-KitExe), timed_out."""
+    """A child's result: code (127 missing, -1 timed out), out, err (trailing whitespace trimmed, as run_exe), timed_out."""
     __slots__ = ('code', 'out', 'err', 'timed_out')
 
     def __init__(self, code, out, err, timed_out=False):
@@ -80,7 +80,7 @@ POPEN_INIT = getattr(subprocess.Popen.__init__, 'kit_orig', subprocess.Popen.__i
 
 # ---- run: a program to its end, captured
 def run_exe(exe, args=(), timeout=60, cwd=None, stdin=None, env=None, raw=''):
-    """Invoke-KitExe: run a program, capture UTF-8 out / err; code 127 when missing, -1 + timed_out on timeout (tree killed).
+    """Run a program, capture UTF-8 out / err; code 127 when missing, -1 + timed_out on timeout (tree killed).
     raw: the argument string as is (-Raw; Windows command line, else shell-split); stdin: text fed to the child (-In)."""
     path = exe if os.path.isabs(exe) else which(exe)
     if not path:
@@ -117,7 +117,7 @@ def kit_cmd(skill, *args, timeout=900):
 
 
 def run_probe(probe, timeout=20, key=''):
-    """Invoke-KitSetupProbe: a config probe (isUp, verify, needsOwnerClickIf) -> ExeResult (code 124 on timeout).
+    """A config probe (isUp, verify, needsOwnerClickIf) -> ExeResult (code 124 on timeout).
     A list [exe, args..] or {exe, args} runs directly; a string is shell text of an older config (compatibility, logged)."""
     if isinstance(probe, dict):
         exe, args = probe.get('exe') or '', list(probe.get('args') or [])
@@ -135,7 +135,7 @@ def run_probe(probe, timeout=20, key=''):
 
 # ---- pids: trees, start times, holders
 def kill_tree(pid):
-    """Stop-KitProcessTree: the process and its children."""
+    """The process and its children."""
     import psutil
     try:
         root = psutil.Process(pid)
@@ -149,7 +149,7 @@ def kill_tree(pid):
 
 
 def pid_start(pid):
-    """Get-KitPidStart: the process start time as .NET 'o' UTC (2026-12-04T07:56:12.1234560Z; '' when gone): old and new
+    """The process start time as .NET 'o' UTC (2026-12-04T07:56:12.1234560Z; '' when gone): old and new
     processes compare the same strings during the switch."""
     import psutil
     try:
@@ -160,7 +160,7 @@ def pid_start(pid):
 
 
 def pid_alive(pid, start=None):
-    """Test-KitPid: the pid runs and (start given) started within 2 s of it (a reused pid is not the same process)."""
+    """The pid runs and (start given) started within 2 s of it (a reused pid is not the same process)."""
     import psutil
     try:
         p = psutil.Process(int(pid))
@@ -176,7 +176,7 @@ def pid_alive(pid, start=None):
 
 
 def holder():
-    """Get-KitHolder: the first non-shell ancestor (the agent's host process) -> {holderPid, holderStart}."""
+    """The first non-shell ancestor (the agent's host process) -> {holderPid, holderStart}."""
     import psutil
     try:
         p = psutil.Process(os.getpid())

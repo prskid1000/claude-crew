@@ -1,4 +1,4 @@
-"""kitlog (Protect-KitValue, Get-KitWho, Write-/Read-KitLog): one masked JSON line per event, never raises.
+"""kitlog (mask, who, Write-/read_log): one masked JSON line per event, never raises.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, json, os, re, time
 import os.path as osp
@@ -11,7 +11,7 @@ CALL = {'script': '', 'verb': '', 'who': None}   # the running verb (cli.run_ver
 
 
 def mask(v, d=0):
-    """Protect-KitValue: secret-named keys -> [redacted], strings through the mask patterns (5 levels)."""
+    """secret-named keys -> [redacted], strings through the mask patterns (5 levels)."""
     if isinstance(v, str):
         for rx, r in _MASKS:
             v = rx.sub(r, v)
@@ -26,7 +26,7 @@ def mask(v, d=0):
 
 
 def log_file(stream, day=None, create=False):
-    """Get-KitLogFile: a durable stream's own file, else <audit>/<yyyy-MM-dd>/<stream>.jsonl."""
+    """A durable stream's own file, else <audit>/<yyyy-MM-dd>/<stream>.jsonl."""
     if stream not in LOG['streams']:
         raise KeyError(f'kitlog: unknown stream {stream!r} (kit.example.json _paths.log.streams)')
     if stream in MAP['durable']:
@@ -38,7 +38,7 @@ def log_file(stream, day=None, create=False):
 
 
 def who(named=None):
-    """Get-KitWho: run / agent / task from the verb's -Run -Agent -Task, else the board entry (-Session, or one claiming -Dir /
+    """Run / agent / task from the verb's -Run -Agent -Task, else the board entry (-Session, or one claiming -Dir /
     -Worktree), else KIT_AGENT / KIT_RUN."""
     n = {str(k).lower(): v for k, v in (named or {}).items()}
     w = {'run': str(n.get('run') or ''), 'agent': str(n.get('agent') or ''), 'task': str(n.get('task') or '')}
@@ -73,7 +73,7 @@ def who(named=None):
 
 
 def write_log(stream, event='', fields=None, who_=None):
-    """Write-KitLog: {at, run?, agent?, task?, script, verb, event?, **fields} compact, appended (retried); never raises."""
+    """{at, run?, agent?, task?, script, verb, event?, **fields} compact, appended (retried); never raises."""
     try:
         f = mask(fields) if isinstance(fields, dict) else {'data': mask(fields)} if fields else {}   # never a lost line
         w = who_ or CALL.get('who') or who()
@@ -98,7 +98,7 @@ def write_log(stream, event='', fields=None, who_=None):
 
 
 def read_log(streams=None, since=None):
-    """Read-KitLog: dicts with 'stream' added, at >= since (default 24 h ago); bad lines skipped."""
+    """Dicts with 'stream' added, at >= since (default 24 h ago); bad lines skipped."""
     since = since or datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=1)
     if since.tzinfo is None:
         since = since.astimezone()

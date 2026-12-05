@@ -17,7 +17,7 @@ def _leaf(p):
 
 
 def _member(d, k):
-    """Get-KitMember: a key, case-insensitive."""
+    """A key, case-insensitive."""
     if not isinstance(d, dict):
         return None
     return d[k] if k in d else next((v for x, v in d.items() if str(x).lower() == str(k).lower()), None)
@@ -41,7 +41,7 @@ def _launches(create=True):
 
 # ---- budget: agent budget (tool compaction point), plan run cap, run spend
 def plan_cap(plan, tool=''):
-    """Get-KitPlanCap: 'role/model:n,...' (no /model: estimate unit, no budget; /@<phase>=<default>: models.<phase>)."""
+    """'role/model:n,...' (no /model: estimate unit, no budget; /@<phase>=<default>: models.<phase>)."""
     ex = (jsonio.read_json(osp.join(paths.KIT_DIR, 'kitlib', 'crafty', 'kit.example.json')) or {}).get('budget') or {}
     cap, est, memo = 0, 0.0, {}
     rx = r'^\s*([\w-]+)(?:/([^:]*))?:(\d+)\s*$'
@@ -101,7 +101,7 @@ def budget(*, tool='', model='', window: int = 0, plan='', run='', json_=False, 
 
 # ---- names: args canon, run names, resume keys
 def args_canon(v):
-    """Get-KitArgsCanon: a parsed args JSON as sorted leaf lines, hashed (= buildy.js canon; top-level argsFile skipped)."""
+    """A parsed args JSON as sorted leaf lines, hashed (= buildy.js canon; top-level argsFile skipped)."""
     out = []
 
     def walk(x, p):
@@ -157,12 +157,12 @@ def launch_run_name(a):
 
 
 def resume_keys(s):
-    """Get-KitResumeKeys: recover writes <slug>.resume.md, a relaunch's brief."""
+    """Recover writes <slug>.resume.md, a relaunch's brief."""
     return [f'{paths.slug(x)}.resume.md' for x in (s.get('runId'), s.get('run')) if x]
 
 
 def parent_key(a):
-    """Get-KitParentKey: the resume brief a relaunch's args name, lower case."""
+    """The resume brief a relaunch's args name, lower case."""
     lf = re.split(r'[\\/]', str((a or {}).get('brief') or '') if isinstance(a, dict) else '')[-1]
     return lf.lower() if re.search(r'\.resume\.md$', lf) else None
 
@@ -171,7 +171,7 @@ _ARGS = {}
 
 
 def run_args(s):
-    """Get-KitRunArgs: the self record's args (read once), else the launch record's."""
+    """The self record's args (read once), else the launch record's."""
     if s.get('selfFile'):
         if s['selfFile'] not in _ARGS:
             _ARGS[s['selfFile']] = (jsonio.read_json(s['selfFile']) or {}).get('args')
@@ -180,7 +180,7 @@ def run_args(s):
 
 
 def agent_keys(a):
-    """Get-KitAgentKeys: '<id>|<item>' per agent item; () notes dropped ('a, b (fix round 2)' repeats 'a, b')."""
+    """'<id>|<item>' per agent item; () notes dropped ('a, b (fix round 2)' repeats 'a, b')."""
     out = []
     for g in [g for g in ((a or {}).get('agents') or [] if isinstance(a, dict) else []) if g]:
         for i in re.split(r',(?![^()]*\))', str(g.get('items') or '')):
@@ -192,7 +192,7 @@ def agent_keys(a):
 
 
 def lineage(s, wf_dirs=()):
-    """Get-KitLineage: a relaunch's ancestors -> {since, runs, ids}."""
+    """A relaunch's ancestors -> {since, runs, ids}."""
     al = [o for o in util.read_json_files(paths.kit_path('launches')) if o.get('script') and o.get('at')]
     o = {'since': util.parse_at(s.get('at')), 'runs': [s.get('run')], 'ids': [x for x in [s.get('runId')] if x]}
     a, before = run_args(s), util.parse_at(s.get('at'))
@@ -371,7 +371,7 @@ def _grep(f, rx):
 
 
 def resolve_run_id(s, wf_dirs, fnv_only=False):
-    """Resolve-KitRunId: the workflow folder whose transcript recorded this launch; fnv_only: run name in 2+ transcripts = unknown."""
+    """The workflow folder whose transcript recorded this launch; fnv_only: run name in 2+ transcripts = unknown."""
     k = f"{s.get('selfFile')}|{fnv_only}"
     if k in _RUN_IDS:
         return _RUN_IDS[k]

@@ -1,7 +1,7 @@
 """crafty runtime: leases on machine runtimes agents start (container engine, WSL distro, VM); the kit stops only what it started (port of lib/runtimes.py).
 Usage: crafty runtime use -Name <runtime> [-Agent a] [-Session s] · release [-Name n] [-Agent a] [-Session s] · status [-Name n] [-Json]
 Exit codes: 0 ok · 1 problem (not configured, up or down failed) · 2 usage.
-Sections: L18 state · L81 leases · L193 verb · L237 guard · L274 supervise
+Sections: L18 state · L79 leases · L191 verb · L235 guard · L272 supervise
 """
 import base64, contextlib, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -17,18 +17,16 @@ from _kit import clock
 
 # ---- state: names, state file, probes
 def runtime_names():
-    """Get-KitRuntimeNames: configured runtimes with an isUp line."""
+    """Configured runtimes with an isUp line."""
     r = setting('runtimes', None)
     return [k for k, v in r.items() if not k.startswith('_') and isinstance(v, dict) and v.get('isUp')] if isinstance(r, dict) else []
 
 
 def runtime_file(name):
-    """Get-KitRuntimeFile."""
     return osp.join(paths.kit_path('runtimes', create=True), f'{name}.json')
 
 
 def runtime_state(name):
-    """Get-KitRuntimeState."""
     s = read_json(runtime_file(name))
     if not isinstance(s, dict):
         s = {'name': name, 'startedByKit': False}
@@ -37,7 +35,7 @@ def runtime_state(name):
 
 
 def update_runtime_state(name, change):
-    """Update-KitRuntimeState: one writer at a time, so a use never races a stop."""
+    """One writer at a time, so a use never races a stop."""
     f = runtime_file(name)
     with locked(f):
         st = runtime_state(name)
@@ -46,13 +44,13 @@ def update_runtime_state(name, change):
 
 
 def runtime_cmd(line, timeout_sec):
-    """Invoke-KitRuntimeCmd: the configured line (runtimes.<name>.isUp / up / down) as shell text."""
+    """The configured line (runtimes.<name>.isUp / up / down) as shell text."""
     os.environ['WSL_UTF8'] = '1'   # wsl.exe prints UTF-8 instead of UTF-16
     return run_exe('pwsh', ['-NoProfile', '-NonInteractive', '-Command', line], int(round(timeout_sec)))   # ref-ok: runtimes.* lines in the settings layers are PowerShell text
 
 
 def runtime_up(name, timeout_sec=None):
-    """Test-KitRuntimeUp: True running · False not · None unknown (timed out: never starts or stops anything)."""
+    """True running · False not · None unknown (timed out: never starts or stops anything)."""
     if timeout_sec is None:
         timeout_sec = params.num('runtimeProbe.isUpSec')
     timeout_sec = int(round(timeout_sec))
@@ -67,7 +65,7 @@ def runtime_up(name, timeout_sec=None):
 
 
 def runtime_lease_live(l):
-    """Test-KitRuntimeLease: an auto lease lives while its agent keeps running matching commands; else the idle.graceMinutes rule."""
+    """An auto lease lives while its agent keeps running matching commands; else the idle.graceMinutes rule."""
     if l.get('auto'):
         used = clock.parse(l.get('used'), naive=True)
         return bool(used) and (clock.now(naive=True) - used).total_seconds() / 60 < params.num('idle.beatMinutes') and leases.holder_alive(l) is not False
@@ -80,7 +78,7 @@ def _first_line(r):
 
 # ---- leases: use, release, stop
 def stop_runtime(name, st):
-    """Stop-KitRuntime: under the state lock; a failed down keeps startedByKit (supervise retries after idle.graceMinutes)."""
+    """Under the state lock; a failed down keeps startedByKit (supervise retries after idle.graceMinutes)."""
     down = setting(f'runtimes.{name}.down', '')
     if not down:
         return f'runtime {name}: no lease left; no runtimes.{name}.down: left running'
@@ -95,7 +93,7 @@ def stop_runtime(name, st):
 
 
 def use_runtime(name, agent, session='', auto=False, no_wait=False):
-    """Use-KitRuntime: lease; down -> start it (no_wait: detached, for the guard hook). Raises RuntimeError when it never answers."""
+    """Lease; down -> start it (no_wait: detached, for the guard hook). Raises RuntimeError when it never answers."""
     box = {}
 
     def change(st):
@@ -144,7 +142,7 @@ def use_runtime(name, agent, session='', auto=False, no_wait=False):
 
 
 def runtime_owner_notice(name, agent, no_wait=False):
-    """Send-KitRuntimeOwnerNotice: a start that waits on a person -> one hold msg to the coordinator per start window; returns the step ('' none)."""
+    """A start that waits on a person -> one hold msg to the coordinator per start window; returns the step ('' none)."""
     need = setting(f'runtimes.{name}.needsOwnerClick', False)
     if not need:
         return ''
@@ -172,7 +170,7 @@ def runtime_owner_notice(name, agent, no_wait=False):
 
 
 def remove_runtime_lease(name, which, why='released'):
-    """Remove-KitRuntimeLease: drop the leases `which` picks; never an immediate down (supervise -AutoFix stops it after idle.graceMinutes)."""
+    """Drop the leases `which` picks; never an immediate down (supervise -AutoFix stops it after idle.graceMinutes)."""
     box = {'msg': ''}
 
     def change(st):
@@ -236,7 +234,7 @@ def _state_word(running):
 
 # ---- guard: a command matching runtimes.<n>.match from an agent without a lease -> an auto lease (started if down), one line
 def guard_check(a):
-    """Register-KitAdapter guard runtimes check."""
+    """Guard runtimes check."""
     raw, rts = str(a.get('raw') or ''), runtime_names()
     if not rts or re.search(r'''crafty\.py["']?\s+runtime\b''', raw, re.I):
         return None
@@ -273,7 +271,7 @@ adapters.register('guard', 'runtimes', {'check': lambda a, v: guard_check(a)})
 
 # ---- supervise: idle leases, kit-started runtimes
 def supervise_guard_runtimes(auto_fix=False):
-    """Get-KitSuperviseGuardRuntimes: lease liveness; auto_fix releases dead leases and stops a kit-started runtime nobody holds."""
+    """Lease liveness; auto_fix releases dead leases and stops a kit-started runtime nobody holds."""
     grace, out = params.num('idle.graceMinutes', 10), []
     for n in runtime_names():
         if not osp.exists(runtime_file(n)):

@@ -1,5 +1,5 @@
-"""pokey shared helpers: _kit / crafty adapter functions pokey calls (Get-KitMember, Get-FreeGB, Get-KitKeepFreeGB, Get-KitBirdName,
-Get-KitTestMark, Update-KitLease, the secret store, $KitCmd). Each calls the _kit name once core fills it, else a local stand-in
+"""pokey shared helpers: _kit / crafty adapter functions pokey calls (mem, Get-FreeGB, keep_free_gb, bird_name,
+test_mark, update_lease, the secret store, $KitCmd). Each calls the _kit name once core fills it, else a local stand-in
 (crafty/lib/kitx.py pattern); area refs drops the stand-ins. Usage: import from pokey.lib modules (no CLI). Exit codes: none (library).
 Sections: L11 values · L39 machine · L73 leases · L91 secrets · L119 kit commands · L127 crafty hooks"""
 import contextlib, importlib, os, os.path as osp, platform, re, sys
@@ -10,7 +10,7 @@ from _kit.config import BIRDS, bird_name   # noqa: F401  (pokey targets imports 
 
 # ---- values: former-shell member access and number text on plain JSON data
 def mem(o, name, default=None):
-    """Get-KitMember: o.<name> on a dict (case-insensitive like a PSObject), else default."""
+    """o.<name> on a dict (case-insensitive like a PSObject), else default."""
     if not isinstance(o, dict) or name is None:
         return default
     if name in o:
@@ -47,7 +47,7 @@ def free_gb():
 
 
 def keep_free_gb():
-    """Get-KitKeepFreeGB: CLAUDE_GATE_KEEP_FREE_GB, else gate.keepFreeGB, else max(6, 15% of RAM)."""
+    """CLAUDE_GATE_KEEP_FREE_GB, else gate.keepFreeGB, else max(6, 15% of RAM)."""
     if os.environ.get('CLAUDE_GATE_KEEP_FREE_GB'):
         return float(os.environ['CLAUDE_GATE_KEEP_FREE_GB'])
     from _kit.config import setting
@@ -56,7 +56,7 @@ def keep_free_gb():
 
 
 def test_mark():
-    """Get-KitTestMark: {id, headers, ua} every test call sends (testTraffic.*), None when testTraffic.mark is false."""
+    """{id, headers, ua} every test call sends (testTraffic.*), None when testTraffic.mark is false."""
     fn = core('os_', 'test_mark')
     if fn:
         return fn()
@@ -70,9 +70,9 @@ def test_mark():
     return {'id': ident, 'headers': {hn: ident}, 'ua': f"Mozilla/5.0 Python/{platform.python_version()} {setting('testTraffic.userAgent', 'kit-test')} ({ident})"}
 
 
-# ---- leases: Update-KitLease on a seat / claim record
+# ---- leases: update_lease on a seat / claim record
 def update_lease(lease):
-    """Update-KitLease: True while the holder lives (seen refreshed once a minute), else False (seen = first time dead)."""
+    """True while the holder lives (seen refreshed once a minute), else False (seen = first time dead)."""
     fn = core('leases', 'update_lease')
     if fn:
         return bool(fn(lease))
@@ -96,13 +96,13 @@ def _store_mod():
 
 
 def secret_store():
-    """Get-KitSecretStore: secrets.store, lower case ('file' = the logins file itself)."""
+    """secrets.store, lower case ('file' = the logins file itself)."""
     from _kit.config import setting
     return str(setting('secrets.store', 'file')).lower()
 
 
 def secret_op(verb, name, value=None):
-    """Get-KitSecret / Set-KitSecret / Remove-KitSecret through the core secret_store vendor."""
+    """Through the core secret_store vendor."""
     m = _store_mod()
     fn = m and getattr(m, {'set': 'set_', 'delete': 'remove'}.get(verb, verb), None)
     if not fn:
@@ -111,7 +111,7 @@ def secret_op(verb, name, value=None):
 
 
 def resolve_secret_ref(v):
-    """Resolve-KitSecretRef: 'secret:<name>' -> the stored value, anything else as is."""
+    """'secret:<name>' -> the stored value, anything else as is."""
     m = re.match(r'^secret:(.+)$', str(v)) if isinstance(v, str) else None
     return secret_op('get', m.group(1)) if m else v
 
@@ -131,7 +131,7 @@ def _hook(name):
 
 
 def kind_prefix(kind):
-    """Get-KitKindPrefix: tracker.kindPrefixes.<kind>, bug: tracker.bugPrefix, else '[Kind]'."""
+    """tracker.kindPrefixes.<kind>, bug: tracker.bugPrefix, else '[Kind]'."""
     if f := _hook('kind_prefix'):
         return f(kind)
     from _kit.config import setting
@@ -145,14 +145,14 @@ def kind_prefix(kind):
 
 
 def remove_name_key(name):
-    """Remove-KitNameKey: a task name without its leading '<KEY> ' naming key."""
+    """A task name without its leading '<KEY> ' naming key."""
     if f := _hook('remove_name_key'):
         return f(name)
     return re.sub(r'^[A-Z]{2,6}-[A-Z]{2,6}-\d{2,}(?:\.\d+)?\s+', '', str(name or '').lstrip())
 
 
 def process_docs():
-    """Get-KitProcessDocs: process.docs (an empty list = none), else vocab.json docs -> [{key, label, mrLabel, linkRx, headerRx, required}]."""
+    """process.docs (an empty list = none), else vocab.json docs -> [{key, label, mrLabel, linkRx, headerRx, required}]."""
     if f := _hook('process_docs'):
         return f()
     from _kit.config import effective, vocab
@@ -164,7 +164,7 @@ def process_docs():
 
 
 def task_doc_link(task):
-    """Test-KitTaskDocLink: every required doc linked in the task description: True / False / None (unread = unknown)."""
+    """Every required doc linked in the task description: True / False / None (unread = unknown)."""
     if f := _hook('task_doc_link'):
         return f(task)
     from _kit import tracker
@@ -179,7 +179,7 @@ def task_doc_link(task):
 
 
 def add_qa_parent(parent):
-    """Add-KitQaParent: the QA parents index (cache/qa-parents.json, qa.parentsKeepDays) gets the parent at now."""
+    """The QA parents index (cache/qa-parents.json, qa.parentsKeepDays) gets the parent at now."""
     if f := _hook('add_qa_parent'):
         return f(parent)
     if not parent:
@@ -205,7 +205,7 @@ def add_qa_parent(parent):
 
 
 def naming_next(kind, topic='', dir_='', cap=12):
-    """New-KitName: kitbag.py naming next name <kind> <topic> -> '<kind>-<words>'."""
+    """kitbag.py naming next name <kind> <topic> -> '<kind>-<words>'."""
     if f := _hook('new_name'):
         return f(kind, topic, dir_, cap)
     from _kit.proc import python_exe, run_exe
@@ -219,7 +219,7 @@ def naming_next(kind, topic='', dir_='', cap=12):
 
 
 def task_key(task_id):
-    """Get-KitTaskKey: the kit key of a task (its kit:meta Code row, else the name's leading key), '' for none."""
+    """The kit key of a task (its kit:meta Code row, else the name's leading key), '' for none."""
     if f := _hook('task_key'):
         return f(task_id)
     if not task_id or task_id == '-':
@@ -237,7 +237,7 @@ def task_key(task_id):
 
 
 def task_waits_on(tid, tk=None):
-    """Get-KitTaskWaitsOn: the task ids it waits on (task index order.waitsOn + the description's kit:order block)."""
+    """The task ids it waits on (task index order.waitsOn + the description's kit:order block)."""
     if f := _hook('task_waits_on'):
         return f(tid, tk)
     from _kit.jsonio import read_state

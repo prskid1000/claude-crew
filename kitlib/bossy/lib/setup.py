@@ -59,7 +59,7 @@ def set_memory(kit):
 
 # ---- allow-list: vendor CLI + OS-only allows into settings.local.json from the configured adapters
 def allow_catalogue():
-    """Get-KitAllowCatalogue: host:<type> -> a host CLI's allow (else '<noun> *' + 'auth status*'), report:gdocs, os:windows."""
+    """host:<type> -> a host CLI's allow (else '<noun> *' + 'auth status*'), report:gdocs, os:windows."""
     cat = {}
     for hx in host.host_cli():
         own = next((k for k, v in host._HOST_CLI.items() if v == hx), '')
@@ -71,7 +71,7 @@ def allow_catalogue():
 
 
 def set_allow_list(kit):
-    """Set-KitAllowList: generated entries for the configured host, the kit's own host, the report type and the OS; own entries kept."""
+    """Generated entries for the configured host, the kit's own host, the report type and the OS; own entries kept."""
     if _linked(kit):
         return 'allow: a linked kit worktree - generated only in the main clone'
     cat = allow_catalogue()
@@ -117,7 +117,7 @@ def update_exclude(kit):
             return [f'kit.local.json is not valid JSON: {e}']
     sk = osp.join(config.conf().org_dir, 'skills')
     org = [f'skills/{n}' for n in (sorted(os.listdir(sk)) if osp.isdir(sk) else []) if osp.isfile(osp.join(sk, n, 'SKILL.md')) and not _git(kit, 'ls-files', '--', f'skills/{n}')]
-    ps = list(dict.fromkeys(ps + org))   # org skill links (Update-KitOrgSkills); a kit-tracked one stays
+    ps = list(dict.fromkeys(ps + org))   # org skill links; a kit-tracked one stays
     old = ''
     if osp.exists(ex):
         with open(ex, encoding='utf-8-sig', errors='replace', newline='') as fh:   # Get-Content -Raw: line ends kept

@@ -32,7 +32,7 @@ def _dt(v):
 
 def _now():
     from .clock import now
-    return now()   # KIT_NOW honoured (Get-KitNow)
+    return now()   # KIT_NOW honoured (now)
 
 
 def _minutes(a, b):
@@ -65,20 +65,20 @@ def supervise_owner(session=''):
 
 
 def boot_time():
-    """Get-KitBootTime: local aware datetime of the last boot."""
+    """Local aware datetime of the last boot."""
     import psutil
     return datetime.datetime.fromtimestamp(psutil.boot_time()).astimezone()
 
 
 def holder_alive(o):
-    """Test-KitHolder: True | False; None when o has no holderPid."""
+    """True | False; None when o has no holderPid."""
     if not o or not o.get('holderPid'):
         return None
     return pid_alive(o['holderPid'], o.get('holderStart'))
 
 
 def pause_covers(p, run=''):
-    """Test-KitPauseCovers: a pause's scope: its run, or '*' minus released runs; kind product spares kit runs, kind kit the rest."""
+    """A pause's scope: its run, or '*' minus released runs; kind product spares kit runs, kind kit the rest."""
     if str(p.get('run') or '') != '*':
         return str(p.get('run') or '') == run
     kr = bool(re.match(r'^(kitty|tidy|kit)-', run or ''))
@@ -86,7 +86,7 @@ def pause_covers(p, run=''):
 
 
 def pause_at(ref=None):
-    """Get-KitPauseAt: a launch record's paused = its pause file (any name) -> that pause's at; an older record's time as is."""
+    """A launch record's paused = its pause file (any name) -> that pause's at; an older record's time as is."""
     vals = [x for x in (ref if isinstance(ref, (list, tuple)) else [ref]) if x]
     v = str(vals[0]) if vals else ''
     if not v:
@@ -101,7 +101,7 @@ def pause_at(ref=None):
 
 # ---- leases: new, live, update, release by grace, lease log
 def new_lease(agent, session='', owner_minutes=0, pid=0):
-    """New-KitLease: {agent, session, at, holderPid, holderStart, run?, owner?, until?, pid?, pidStart?}."""
+    """{agent, session, at, holderPid, holderStart, run?, owner?, until?, pid?, pidStart?}."""
     l = {'agent': agent, 'session': session, 'at': paths.kit_stamp(), **holder()}
     lease_back(agent)
     rn = ((CALL.get('who') or {}).get('run')) or os.environ.get('KIT_RUN', '')
@@ -117,7 +117,7 @@ def new_lease(agent, session='', owner_minutes=0, pid=0):
 
 
 def agent_busy(agent):
-    """Test-KitAgentBusy: a gated build / test of the agent runs or queues, or a browser session (busy-<pid>.json) lives."""
+    """A gated build / test of the agent runs or queues, or a browser session (busy-<pid>.json) lives."""
     if not agent:
         return False
     from .gate import gate_ledger
@@ -130,7 +130,7 @@ def agent_busy(agent):
 
 
 def live_cached(k, fn):
-    """Get-KitLiveCached: fn() cached 15 s per key."""
+    """fn() cached 15 s per key."""
     c = LIVE_CACHE.get(k)
     if not c or time.time() - c['at'] > 15:
         c = LIVE_CACHE[k] = {'at': time.time(), 'v': fn()}
@@ -148,7 +148,7 @@ def _json_dir(d):
 
 
 def live(l):
-    """Test-KitLive: the lease's holder lives: owner hold minutes, its pid, its running workflow step, its gated command, a fresh
+    """The lease's holder lives: owner hold minutes, its pid, its running workflow step, its gated command, a fresh
     board entry, the coordinator's heartbeat, else its holder pid."""
     from .params import param
     from .gate import gate_ledger
@@ -199,7 +199,7 @@ def live(l):
 
 
 def beat_minutes():
-    """Get-KitBeatMinutes: the last supervise NEXT; one older than 2 beats = coordinator stopped -> supervise.heartbeatMinutes."""
+    """The last supervise NEXT; one older than 2 beats = coordinator stopped -> supervise.heartbeatMinutes."""
     s = read_json(paths.kit_path('supervise-state')) or {}
     nb, at = s.get('nextBeat') if isinstance(s, dict) else None, _dt(((s.get('report') or {}) if isinstance(s, dict) else {}).get('at'))
     if nb and at and _minutes(_now(), at) < 2 * float(nb):
@@ -209,7 +209,7 @@ def beat_minutes():
 
 
 def beat_prompt():
-    """Get-KitBeatPrompt: the bossy E1 heartbeat prompt."""
+    """The bossy E1 heartbeat prompt."""
     orch = osp.join(paths.KIT_DIR, 'kitlib', 'bossy', 'bossy.py').replace('\\', '/')
     return (f"Run python -X utf8 {orch} supervise -AutoFix -Brief. Act on every ACT and WATCH line; no live run or agent left: stop this heartbeat. "
             'Reply = 1-4 lines of the actions taken this beat, plus one line only when an ACT needs the owner; never paste the stdout '
@@ -217,7 +217,7 @@ def beat_prompt():
 
 
 def next_beat(prev, base, act, env_fix, storage, build_fails, agents, live_, running):
-    """Get-KitNextBeat -> {min (5-30), why}: fast on NEW ACT / ENV-FIX, quick on trouble, slow when idle, else back to base."""
+    """-> {min (5-30), why}: fast on NEW ACT / ENV-FIX, quick on trouble, slow when idle, else back to base."""
     from .params import add_obs, param
     many = int(param('supervise.manyAgents'))
     if agents > 0:
@@ -249,7 +249,7 @@ def _fmt(x):
 
 
 def update_lease(l):
-    """Update-KitLease: live -> seen refreshed (once a minute), grace cleared, True; dead -> grace counts down from the first
+    """Live -> seen refreshed (once a minute), grace cleared, True; dead -> grace counts down from the first
     dead sighting; past it the agent's lease is released by grace (params released.<agent>) -> False."""
     from .params import add_obs, now as kit_now, param
     now = _now()
@@ -281,7 +281,7 @@ def update_lease(l):
 
 
 def _slot_mover():
-    """(Move-KitSlotLease, Get-KitSlotBoardHolder) of crafty wt pool; (None, None) when that module is missing."""
+    """(move_slot_lease, slot_board_holder) of crafty wt pool; (None, None) when that module is missing."""
     try:
         from crafty.lib.wt_pool import move_slot_lease, slot_board_holder
         return move_slot_lease, slot_board_holder
@@ -290,7 +290,7 @@ def _slot_mover():
 
 
 def release_lease(agent, r):
-    """Set-KitLeaseReleased: params.json released.<agent> = r (None: removed); never fails a lease; params.learning off: nothing."""
+    """params.json released.<agent> = r (None: removed); never fails a lease; params.learning off: nothing."""
     from .config import setting
     if str(setting('params.learning', 'on')) == 'off':
         return
@@ -311,7 +311,7 @@ def release_lease(agent, r):
 
 
 def lease_back(agent):
-    """Test-KitLeaseBack: leasing again within 3 graces of a grace release -> it was alive, the grace too short (observed)."""
+    """Leasing again within 3 graces of a grace release -> it was alive, the grace too short (observed)."""
     if not agent:
         return
     from .params import add_obs, now as kit_now, read_params
@@ -325,7 +325,7 @@ def lease_back(agent):
 
 
 def write_lease_log(event, kind, name, lease=None, reason=''):
-    """Write-KitLeaseLog: one leases-stream line {kind, name, branch, agent, session, holder, run, since, seen, reason, by} (empty
+    """One leases-stream line {kind, name, branch, agent, session, holder, run, since, seen, reason, by} (empty
     fields dropped); a 'reclaim*' release logs as reclaim; the file is halved past 1 MB."""
     lease = lease or {}
     reason = reason or os.environ.get('KIT_LEASE_REASON', '')
@@ -350,7 +350,7 @@ def write_lease_log(event, kind, name, lease=None, reason=''):
 
 @contextlib.contextmanager
 def lease_reason(reason):
-    """Invoke-KitLeaseReason: KIT_LEASE_REASON = reason inside the with block (lease log lines carry it)."""
+    """KIT_LEASE_REASON = reason inside the with block (lease log lines carry it)."""
     o = os.environ.get('KIT_LEASE_REASON')
     os.environ['KIT_LEASE_REASON'] = reason
     try:
@@ -363,7 +363,7 @@ def lease_reason(reason):
 
 
 def lease_last():
-    """Get-KitLeaseLast: '<kind>|<name>' -> its newest release / reclaim line (status 'last used'); parsed once per log change."""
+    """'<kind>|<name>' -> its newest release / reclaim line (status 'last used'); parsed once per log change."""
     lf = log_file('leases')
     try:
         st = os.stat(lf)
@@ -387,7 +387,7 @@ def lease_last():
 
 
 def format_lease_last(o):
-    """Format-KitLeaseLast: 'MM-dd HH:mm by <agent> (<event>: <reason>)' | 'never'."""
+    """'MM-dd HH:mm by <agent> (<event>: <reason>)' | 'never'."""
     if not o:
         return 'never'
     at = _dt(o.get('at'))

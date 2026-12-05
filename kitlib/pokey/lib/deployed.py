@@ -96,7 +96,7 @@ def bounded_ssh(args, sec):
 
 
 def ssh_service_cmd(s, verb, svc):
-    """Get-KitSshServiceCmd: ssh.manager systemd | docker | pm2 | custom (ssh.<verb>Cmd); {svc} = the service, quoted."""
+    """ssh.manager systemd | docker | pm2 | custom (ssh.<verb>Cmd); {svc} = the service, quoted."""
     m = _s(_g(s, 'manager')).lower()
     if not m and (_g(s, 'restartCmd') or _g(s, 'statusCmd')):
         m = 'custom'
@@ -111,12 +111,12 @@ def ssh_service_cmd(s, verb, svc):
 
 
 def ssh_sudo(s):
-    """Test-KitSshSudo: ssh.sudo, else deploy.ssh.sudo (default false)."""
+    """ssh.sudo, else deploy.ssh.sudo (default false)."""
     return _g(s, 'sudo') is True if _g(s, 'sudo') is not None else setting('deploy.ssh.sudo', False) is True
 
 
 def ssh_key(s):
-    """Get-KitSshKey: ssh.key, else deploy.ssh.key; ~ = home."""
+    """ssh.key, else deploy.ssh.key; ~ = home."""
     return re.sub(r'^~', lambda _: osp.expanduser('~'), _s(_g(s, 'key') or setting('deploy.ssh.key', '')))
 
 
@@ -237,7 +237,7 @@ def beat_shared(key, call):
 # ---- kinds: deploy-kind registry. Verbs: isDeployed (a row; a['ctx'] = the deployed probe), lastDeploy ({at, source} | None),
 # isRunning (True | False | None), restart, plan (a hint line), deploy ({id, note}). A verb a kind lacks = UNKNOWN.
 def deploy_kind(d):
-    """Get-KitDeployKind: deploys[].kind, else the row's keys (laneApk, ssh, tag, probe, manual, awsStack, command; branch = ci-job)."""
+    """deploys[].kind, else the row's keys (laneApk, ssh, tag, probe, manual, awsStack, command; branch = ci-job)."""
     if _g(d, 'kind'):
         return _s(d['kind'])
     for k in ('laneApk', 'ssh', 'tag', 'probe', 'manual', 'awsStack', 'command'):
@@ -248,7 +248,7 @@ def deploy_kind(d):
 
 
 def run_deploy_kind(d, verb, a=None):
-    """Invoke-KitDeployKind: the row's kind's verb; None = the kind lacks it (UNKNOWN), never another kind's check."""
+    """The row's kind's verb; None = the kind lacks it (UNKNOWN), never another kind's check."""
     ad = adapters.ADAPTERS.get('deploy-kind', {}).get(deploy_kind(d))
     if not ad or verb not in ad:
         return None

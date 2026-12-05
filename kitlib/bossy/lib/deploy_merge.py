@@ -13,7 +13,7 @@ from bossy.lib import util
 
 # ---- helpers: pins, texts
 def decision_pin(id_):
-    """Get-KitDecisionPin: the decision record, else its answered log line; none -> ValueError (fail closed); no id -> None."""
+    """The decision record, else its answered log line; none -> ValueError (fail closed); no id -> None."""
     if not id_:
         return None
     f = osp.join(paths.kit_path('decisions'), f'{id_}.json')
@@ -414,7 +414,7 @@ def _merge_on_green(c, iid, url, made, ahead):
 
 # ---- resume: an UNRESOLVED merge's worktree, resolved and committed by a devy or a person, handed back (2026-12-02)
 def deploy_resolved(repo, br, src, to):
-    """Get-KitDeployResolved: its path when it holds origin/<to> and src, clean; a REFUSED line when its own commits would be lost; '' when none."""
+    """Its path when it holds origin/<to> and src, clean; a REFUSED line when its own commits would be lost; '' when none."""
     p = cur = ''
     for line in util.git('worktree', 'list', '--porcelain', cwd=repo).out.splitlines():
         if line.startswith('worktree '):

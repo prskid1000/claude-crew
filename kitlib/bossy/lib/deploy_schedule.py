@@ -25,7 +25,7 @@ def _iso(v):
 
 
 def run_split(project, run, row):
-    """Get-KitRunSplit: one finished run's total, build (to the last non-deploy job) and deploy minutes."""
+    """One finished run's total, build (to the last non-deploy job) and deploy minutes."""
     tot = minutes(run.get('created_at'), run.get('updated_at'))
     rx = str(config.setting('deploy.schedule.deployJobRx', '(?i)deploy|release|rollout'))
     try:
@@ -40,7 +40,7 @@ def run_split(project, run, row):
 
 
 def history(repo, row, runs=None):
-    """Get-KitDeployHistory: the host's green runs on the deploy branch (cached), then the kit's timing records; newest first."""
+    """The host's green runs on the deploy branch (cached), then the kit's timing records; newest first."""
     runs = runs or int(util.fparam('deploy.schedule.historyRuns'))
     out, seen = [], set()
     if row.get('branch') and _dk('deploy_kind')(row) in ('ci-job', 'branch-mr'):
@@ -75,7 +75,7 @@ def history(repo, row, runs=None):
 
 
 def timing(repo, row, runs=None):
-    """Get-KitDeployTiming: p50 / p90 / fastest of a row's history; n 0 = no timing."""
+    """p50 / p90 / fastest of a row's history; n 0 = no timing."""
     h = history(repo, row, runs)
 
     def q(f, p):
@@ -91,7 +91,7 @@ def timing(repo, row, runs=None):
 
 # ---- shape: gates, predicted start / finish, stages
 def shape(items, mode='auto', max_parallel=0, margin=2.0):
-    """Get-KitDeployShape (items changed in place: gates, start, finish)."""
+    """items changed in place: gates, start, finish: ."""
     names = [i['name'] for i in items]
     by = {i['name']: i for i in items}
     why = []
@@ -171,7 +171,7 @@ def shape(items, mode='auto', max_parallel=0, margin=2.0):
 
 
 def gate_ok(gate, dep, now):
-    """Test-KitDeployGate: <dep> live, or its predicted time left <= lead (past its p90: wait for live)."""
+    """<dep> live, or its predicted time left <= lead (past its p90: wait for live)."""
     if dep.get('status') == 'success':
         return {'ok': True, 'text': f"{dep['name']} is live"}
     if dep.get('status') != 'running' or gate['kind'] == 'live':
@@ -194,7 +194,7 @@ _BRK = (r"(?i)\b(dropColumn|dropTable|dropView|renameColumn|renameTable|renameVi
 
 
 def migration_kind(checkout, branch, src):
-    """Get-KitMigrationKind -> {kind, files, hit, note}."""
+    """-> {kind, files, hit, note}."""
     def res(k, f, h, n):
         return {'kind': k, 'files': list(f), 'hit': h, 'note': n}
     if not checkout or not branch or not src or not osp.exists(checkout):

@@ -1,5 +1,5 @@
 """envy / phoney _kit stand-ins and crafty/lib/wt_pool.py functions _kit does not hold yet (area core / crafty own the real
-ones; switch to them once landed). Names: the former-shell name in snake_case (Get-KitBirdName -> bird_name).
+ones; switch to them once landed). Names: the former-shell name in snake_case (bird_name -> bird_name).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L13 params · L65 lanes · L85 files and logs · L122 leases"""
 import datetime, glob, json, os, re
@@ -19,7 +19,7 @@ def _param_reg():
 
 
 def param_spec(key):
-    """Get-KitParamSpec (the fields envy reads: default, how)."""
+    """the fields envy reads: default, how: ."""
     r = _param_reg().get(key)
     if r is None:
         return None
@@ -38,7 +38,7 @@ def param_spec(key):
 
 
 def param(key, default=None, context=''):
-    """Get-KitParam (hot state: <cache>/params-hot.json, the file _kit keeps); a registered default beats the call's (audit P1)."""
+    """hot state: <cache>/params-hot.json, the file _kit keeps: a registered default beats the call's (audit P1)."""
     try:
         reg = (param_spec(key) or {}).get('default')
         default = reg if reg is not None else default
@@ -71,7 +71,7 @@ def lane_ids():
 
 
 def lane_worktree(lane, checkout, old=False, new=False):
-    """Get-KitLaneWorktree: <worktreeRoot>/lane-<slug>-<repo leaf>; an older scheme's path while it still serves."""
+    """<worktreeRoot>/lane-<slug>-<repo leaf>; an older scheme's path while it still serves."""
     rt = config.conf().worktree_roots[0]
     lf = osp.basename(str(checkout).rstrip('\\/'))
     nw = osp.join(rt, f'lane-{lane_slug(lane)}-{lf}')
@@ -84,7 +84,7 @@ def lane_worktree(lane, checkout, old=False, new=False):
 
 # ---- files and logs: files and logs
 def read_json_files(d, pattern='*.json', max_age_hours=0):
-    """Read-KitJsonFiles: every JSON object of a folder (broken files skipped)."""
+    """Every JSON object of a folder (broken files skipped)."""
     if not d or not osp.isdir(d):
         return []
     out, old = [], datetime.datetime.now().timestamp() - max_age_hours * 3600
@@ -98,7 +98,7 @@ def read_json_files(d, pattern='*.json', max_age_hours=0):
 
 
 def lease_log(event, kind, name, lease=None, reason=''):
-    """Write-KitLeaseLog: leases.jsonl acquire / release / reclaim rows (newest half kept past 1 MB); never raises."""
+    """leases.jsonl acquire / release / reclaim rows (newest half kept past 1 MB); never raises."""
     lease = lease or {}
     reason = reason or os.environ.get('KIT_LEASE_REASON', '')
     if event == 'release' and reason.startswith('reclaim'):
@@ -133,7 +133,7 @@ ago_min = _ago_min   # minutes since an ISO stamp (None when unparsable)
 
 
 def new_lease(agent, session='', owner_minutes=0, process_id=0):
-    """New-KitLease -> {agent, session, at, holderPid, holderStart[, run][, owner, until][, pid, pidStart]}."""
+    """-> {agent, session, at, holderPid, holderStart[, run][, owner, until][, pid, pidStart]}."""
     from _kit import proc
     l = {'agent': agent, 'session': session, 'at': paths.kit_stamp(), **proc.holder()}
     rn = (log.CALL.get('who') or {}).get('run') or os.environ.get('KIT_RUN', '')
@@ -148,7 +148,7 @@ def new_lease(agent, session='', owner_minutes=0, process_id=0):
 
 
 def agent_busy(agent):
-    """Test-KitAgentBusy: a gated build / test or a browser session of the agent runs."""
+    """A gated build / test or a browser session of the agent runs."""
     from _kit import proc
     if not agent:
         return False
@@ -160,7 +160,7 @@ def agent_busy(agent):
 
 
 def kit_live(l):
-    """Test-KitLive (stand-in: transcript activity read as the board entry's file time)."""
+    """stand-in: transcript activity read as the board entry's file time: ."""
     from _kit import proc
     a = str(l.get('agent') or '')
     bm = float(param('idle.beatMinutes') or 20)
@@ -192,7 +192,7 @@ def kit_live(l):
 
 
 def update_kit_lease(l):
-    """Update-KitLease: True while the holder lives (seen stamped once a minute); dead: the grace runs, False past it."""
+    """True while the holder lives (seen stamped once a minute); dead: the grace runs, False past it."""
     now = paths.kit_stamp()
     if kit_live(l):
         if not l.get('seen') or (_ago_min(l['seen']) or 0) >= 1:

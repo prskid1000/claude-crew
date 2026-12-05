@@ -298,7 +298,7 @@ def lane_slug(i, birds):
 
 
 def nn_pairs(envs, birds):
-    """-Ids nn: the rule of lib/wt_pool.py Get-KitLaneMap: lane k of the i-th base env = lane-<10i+k> (one env: k)."""
+    """-Ids nn: the rule of lib/wt_pool.py lane_map: lane k of the i-th base env = lane-<10i+k> (one env: k)."""
     al = list(envs)
     bn = [_bird(birds, n) for n in range(1, 41)]
     low = [a.lower() for a in al]

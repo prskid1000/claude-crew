@@ -443,7 +443,7 @@ def _j(o):
 
 
 def _pool_size(repo):
-    """Get-KitPoolSize (lib/wt_pool.py L323)."""
+    """lib/wt_pool.py L323: ."""
     from crafty.lib import wt_pool
     fn = getattr(wt_pool, 'pool_size', None)
     if fn:

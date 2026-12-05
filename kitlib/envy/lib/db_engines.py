@@ -49,7 +49,7 @@ def _http(method, url, body=None, timeout=30, headers=None, raise_errors=True):
 
 
 def _param_elapsed(key, t0, failed=False):
-    """Add-KitParamElapsed stand-in: a measurement never breaks the call it measures (no params store in Python yet)."""
+    """stand-in: a measurement never breaks the call it measures (no params store in Python yet)."""
     return None
 
 

@@ -135,13 +135,13 @@ JAVA_INC_FLAG = '-Dmaven.compiler.useIncrementalCompilation=false'
 
 
 def main_mark(d):
-    """Get-KitMainMark: the compiler plugin's list files' write ticks."""
+    """The compiler plugin's list files' write ticks."""
     b = osp.join(d, 'target/maven-status/maven-compiler-plugin/compile/default-compile')
     return ','.join(str(int(osp.getmtime(f) * 10 ** 7) + 621355968000000000) for f in (osp.join(b, x) for x in ('inputFiles.lst', 'createdFiles.lst')) if osp.exists(f))
 
 
 def main_skip(d, cmd, force=False, ck=None):
-    """Get-KitMainSkip: '-Dmaven.main.skip=true' or '' (a run that may rewrite target/classes drops target/kit-main.key)."""
+    """'-Dmaven.main.skip=true' or '' (a run that may rewrite target/classes drops target/kit-main.key)."""
     ck = ck if ck is not None else {}
     st = ck.setdefault('state', {})
     st['main_skip'] = None
@@ -176,7 +176,7 @@ def _has_tests_run(log):
 
 
 def save_main_key(ck=None, rc=0, log=''):
-    """Save-KitMainKey: a run that compiled main records key + mark; edits during a skipped step drop it."""
+    """A run that compiled main records key + mark; edits during a skipped step drop it."""
     st = (ck or {}).setdefault('state', {}) if ck is not None else {}
     m, ji = st.get('main_skip'), st.get('java_inc')
     st['main_skip'] = st['java_inc'] = None
@@ -202,7 +202,7 @@ def save_main_key(ck=None, rc=0, log=''):
 
 
 def main_slot(slot, ck=None):
-    """Get-KitMainSlot: a skipped or incremental step keeps the stamp slot of its command without the kit's flags."""
+    """A skipped or incremental step keeps the stamp slot of its command without the kit's flags."""
     c = str((ck or {}).get('cmd') or '')
     plain = c.replace(' -Dmaven.main.skip=true', '').replace(f' {JAVA_INC_FLAG}', '')
     return f"{slot.split('|')[0]}|{hash12(plain)}" if slot and plain != c else slot
@@ -215,7 +215,7 @@ def java_inc_conf(d):
 
 
 def java_inc_deps(d):
-    """Get-KitJavaIncDeps: one hash of the local-repo jars of the reactor modules d depends on; '' = none."""
+    """One hash of the local-repo jars of the reactor modules d depends on; '' = none."""
     from crafty.lib import container_tests as ct
     rp, mine = ct.reactor_poms(d), ct.pom_info(osp.join(d, 'pom.xml'))
     if not rp.get('root') or not mine:
@@ -232,7 +232,7 @@ def java_inc_deps(d):
 
 
 def java_inc_check(d, cmd, force=False, ck=None):
-    """Get-KitJavaIncCheck: the step's command (+ the flag on an incremental compile)."""
+    """The step's command (+ the flag on an incremental compile)."""
     from crafty.lib import container_tests as ct
     ck = ck if ck is not None else {}
     st = ck.setdefault('state', {})
@@ -267,7 +267,7 @@ def java_inc_check(d, cmd, force=False, ck=None):
 
 
 def save_java_inc(p, rc, log, good):
-    """Save-KitJavaInc: a good compile is the next baseline; a failed incremental one says the way out."""
+    """A good compile is the next baseline; a failed incremental one says the way out."""
     from crafty.lib import container_tests as ct
     if rc and p.get('mode') != 'full' and log:
         m = re.search(r'COMPILATION ERROR|(NoSuchMethodError|NoSuchFieldError|NoClassDefFoundError|IncompatibleClassChangeError|AbstractMethodError)', read_text(log) or '')
@@ -295,7 +295,7 @@ def save_java_inc(p, rc, log, good):
 
 # ---- ci runs: tests.ciRuns = "<repo>/<module>" globs whose MR pipeline runs the full build + suite
 def exit_ci_runs(ck, step, touched=False):
-    """Exit-KitCiRuns: the step left to CI -> SystemExit(0)."""
+    """The step left to CI -> SystemExit(0)."""
     from _kit.config import setting
     from crafty.lib.scope import glob_rx
     if ck.get('force') or ck.get('show') or not (step == 'build' or (step == 'test' and ck.get('all_tests') and not ck.get('tests') and not touched)):
@@ -322,7 +322,7 @@ def _cut(x):
 
 
 def run_digest(path, code):
-    """Write-KitRunDigest -> lines: a short log whole; else failure lines (+2 each) up to check.printLines, the last 10, the path."""
+    """-> lines: a short log whole; else failure lines (+2 each) up to check.printLines, the last 10, the path."""
     ls = (read_text(path) or '').splitlines()
     cap, out = int(params.num('check.printLines')), []
     if len(ls) <= min(cap, int(params.num('check.wholeLines'))):
@@ -350,13 +350,13 @@ def run_digest(path, code):
 
 
 def write_run_digest(path, code):
-    """Write-KitRunDigest: prints run_digest."""
+    """Prints run_digest."""
     for l in run_digest(path, code):
         print(l, flush=True)
 
 
 def run_failures(lines):
-    """Get-KitRunFailures: '[gate] first failures:' + up to 8 compile-then-test lines."""
+    """'[gate] first failures:' + up to 8 compile-then-test lines."""
     cmp_ = r'(?i)(\.(java|kt|scala|cs|ts|tsx|py|go|rs)[:(\[]\s*\d+.*\b(error|cannot find symbol|does not exist|incompatible)\b|\berror (TS|CS)\d+\b|COMPILATION ERROR|\bSyntaxError\b|\bcannot find symbol\b)'
     tst = r'(?i)(Tests run:.*(Failures: [1-9]|Errors: [1-9])|<<< (FAIL|ERROR)|^\s*(FAIL|FAILED|not ok)\b|^\s*●|AssertionError|\bexpected\b.*\b(but|to (be|equal))\b|(?-i:^E\s))'
     got = [l for l in lines if re.search(cmp_, l)] + [l for l in lines if re.search(tst, l) and not re.search(cmp_, l) and not re.search(DIGEST_NOISE, l)]

@@ -1,4 +1,4 @@
-"""JSON + state io (Read-/Write-KitState, Write-KitAtomic, Invoke-KitLocked, Update-KitTaskIndex).
+"""JSON + state io (Read-/write_state, write_atomic, locked, update_task_index).
 Sections: L9 io · L96 state · L139 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, sys, time
@@ -9,7 +9,7 @@ from .paths import kit_stamp, task_file
 # ---- io: text, JSON, atomic writes, locks
 
 def read_text(path):
-    """Read-KitText: the text, None when missing; a file that is not UTF-8 is read with replacement chars (never raises)."""
+    """The text, None when missing; a file that is not UTF-8 is read with replacement chars (never raises)."""
     try:
         with open(path, encoding='utf-8-sig') as fh:
             return fh.read()
@@ -53,7 +53,7 @@ def dumps(data):
 
 
 def write_atomic(path, text, volatile=None):
-    """Write-KitAtomic: temp + replace in one folder; same text: no write (an old file's time is touched after 5 min);
+    """Temp + replace in one folder; same text: no write (an old file's time is touched after 5 min);
     volatile=<regex>: only that part changed -> only the file time moves."""
     import re
     p = osp.abspath(path)
@@ -95,7 +95,7 @@ from .locks import _lock_byte, lock_held, locked   # noqa: F401  (moved to locks
 
 # ---- state: state files, task index
 def read_state(path):
-    """Read-KitState: a state file's dict; None when missing or not an object (never raises; a bad file logs calls state-bad)."""
+    """A state file's dict; None when missing or not an object (never raises; a bad file logs calls state-bad)."""
     t = read_text(path) if path else None
     if t is None or not t.strip():
         return None
@@ -109,7 +109,7 @@ def read_state(path):
 
 
 def write_state(path, data, version=1):
-    """Write-KitState: schemaVersion, updated, holder {agent (the running verb's who), session, pid, pidStart, holderPid,
+    """schemaVersion, updated, holder {agent (the running verb's who), session, pid, pidStart, holderPid,
     holderStart}; atomic."""
     from .log import CALL
     from .proc import holder, pid_start
@@ -121,7 +121,7 @@ def write_state(path, data, version=1):
 
 
 def update_task_index(task, change):
-    """Update-KitTaskIndex: change(x) on .state/tasks/<id>.json under its lock; docs / comments dicts and envRuns list ensured."""
+    """change(x) on .state/tasks/<id>.json under its lock; docs / comments dicts and envRuns list ensured."""
     if not task or task.startswith('-') or task[0].isspace():
         raise ValueError(f"not a task id: '{task}' (a flag where the task id goes?)")
     f = task_file(task)
@@ -138,14 +138,14 @@ def update_task_index(task, change):
 
 # ---- tracking: tracked tasks (.state/tasks, automerge.json)
 def bak_name(file):
-    """Get-KitBakName: <file>.bak (latest); the one before moves to <file>.bak.prev (lint NAME-BACKUP)."""
+    """<file>.bak (latest); the one before moves to <file>.bak.prev (lint NAME-BACKUP)."""
     if osp.isfile(file + '.bak'):
         os.replace(file + '.bak', file + '.bak.prev')
     return file + '.bak'
 
 
 def read_tracking(strict=False):
-    """Read-KitTracking: {tasks: {id: track}, automerge: {ref: ...}} from .state/tasks/*.json + automerge.json; a legacy
+    """{tasks: {id: track}, automerge: {ref: ...}} from .state/tasks/*.json + automerge.json; a legacy
     tracking.json is read until the first write migrates it. strict: an unreadable file is copied aside (tracking.json: raises)."""
     import glob, logging, shutil
     from .paths import kit_path
@@ -176,7 +176,7 @@ def read_tracking(strict=False):
 
 
 def update_tracking(change):
-    """Update-KitTracking: change(t) on read_tracking() under one lock; changed tracks go to each task's index file, removed
+    """change(t) on read_tracking() under one lock; changed tracks go to each task's index file, removed
     ones drop their 'track' (docs and comments stay); automerge.json rewritten when changed; a legacy tracking.json is deleted."""
     from .paths import kit_path
     lk, f = osp.join(kit_path('tasks', create=True), '_tracking'), kit_path('tracking')
@@ -197,7 +197,7 @@ def update_tracking(change):
 
 
 def remove_gone_task(task, err):
-    """Remove-KitGoneTask: a task deleted in the tracker (404 + 'not found', not an outage) is dropped from tracking -> True."""
+    """A task deleted in the tracker (404 + 'not found', not an outage) is dropped from tracking -> True."""
     import re
     from .log import write_log
     if not re.search(r'(?is)(?=.*\b404\b)(?=.*\b(task|issue|item|ticket)\b[^.]{0,30}\b(not found|does not exist|deleted)\b)|could not resolve to an? issue', str(err)):
@@ -211,12 +211,12 @@ def remove_gone_task(task, err):
 
 
 def set_task_fields(task, fields):
-    """Set-KitTaskFields: fields into a tracked task's track (untracked: nothing)."""
+    """Fields into a tracked task's track (untracked: nothing)."""
     update_tracking(lambda t: t['tasks'][task].update(fields) if t['tasks'].get(task) else None)
 
 
 def env_change_rx():
-    """Get-KitEnvChangeRx: deployed-env change commands (vocab.json envChangeCommands + guard.envChangeCommands); '' = none."""
+    """deployed-env change commands (vocab.json envChangeCommands + guard.envChangeCommands); '' = none."""
     from .config import setting, vocab
     alts = [a for a in list(vocab().get('envChangeCommands') or []) + list(setting('guard.envChangeCommands', []) or []) if a]
     if not alts:

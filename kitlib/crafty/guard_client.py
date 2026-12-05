@@ -48,7 +48,7 @@ def guard_log(stream='guard'):
 
 
 def log_line(fields, stream='guard'):
-    """guard.jsonl in Write-KitLog's line shape; a write error never blocks."""
+    """guard.jsonl in write_log's line shape; a write error never blocks."""
     try:
         import datetime
         f = guard_log(stream)
@@ -99,7 +99,7 @@ def crashed(rc, err, event='crash', path='plain'):
     h = hashlib.sha1(key.encode('utf-8')).hexdigest()[:12]
     why = re.sub(r'\s+', ' ', re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', str(err or ''))).strip()
     why = re.sub(r'(?i)(bearer|basic|token|passw\w*|secret|api[-_]?key|authoriz\w*|cookie)[^\s=:]*(?:\s*[=:]\s*|\s+)(?:(?:bearer|basic)\s+)?[^\s;]+(?:;\s*[^\s;]+)*;?',
-                 r'\1 [redacted]', why)[:160]   # Write-KitLog masks; this line skips it
+                 r'\1 [redacted]', why)[:160]   # write_log masks; this line skips it
     bypass = os.environ.get('KIT_GUARD_BYPASS') == '1'
     if event == 'timeout':   # the same input slow a third time: a hang, not load
         try:
@@ -190,7 +190,7 @@ def plain(start):
     except OSError as e:
         err = e
     pv = (time.time() - p0) * 1000
-    censored = slow and pv >= 0.9 * param('guard.plainMs')   # as Add-KitParamElapsed: a short cutoff and a fast crash say nothing
+    censored = slow and pv >= 0.9 * param('guard.plainMs')   # as add_elapsed: a short cutoff and a fast crash say nothing
     if censored or (r is not None and r.returncode in (0, 2)):
         param_obs('guard.plainMs', pv, 'timeout' if censored else 'ok')
     if slow:

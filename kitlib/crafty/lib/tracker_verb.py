@@ -1,10 +1,10 @@
-"""crafty tracker verb + task spec (crafty.py L1998-2206: Test-KitTaskSpec, Get-KitSpecName, ConvertTo-KitTaskData / Render,
-Publish-KitTaskSpec, Add-TrackerScope, Remove-TrackerComment, Invoke-Tracker). Spec = facts (JSON), never task markdown (doc schema task):
+"""crafty tracker verb + task spec (crafty.py L1998-2206: spec_gaps, spec_name, task_data / Render,
+publish_task_spec, Add-TrackerScope, Remove-TrackerComment, Invoke-Tracker). Spec = facts (JSON), never task markdown (doc schema task):
 {kind, shape, title, code, parent, list, assignee, priority, newTask, problem, goal, items: [{code, desc, mrs, done}], acceptance, links,
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage.
-Sections: L21 spec · L107 publish · L234 scope · L265 the verb
+Sections: L21 spec · L106 publish · L233 scope · L264 the verb
 """
 import copy, glob, json, os, re, sys, time
 import os.path as osp
@@ -32,7 +32,7 @@ def _l(x):
 
 
 def spec_gaps(spec):
-    """Test-KitTaskSpec: what a spec lacks (bug: title + problem), a link or MR no full URL."""
+    """What a spec lacks (bug: title + problem), a link or MR no full URL."""
     bug = bool(re.match(r'(?i)^bug$', _s(spec.get('kind')))) or ti.is_bug_name(_s(spec.get('title')))
     out = [k for k in ('title', 'problem') if not _s(spec.get(k)).strip()]
     if not bug:
@@ -51,7 +51,7 @@ def spec_gaps(spec):
 
 
 def spec_name(spec):
-    """Get-KitSpecName: tracker.nameFormat with prefix = tracker.kindPrefixes[kind]; a typed known kind prefix is swapped, another [..] stays."""
+    """tracker.nameFormat with prefix = tracker.kindPrefixes[kind]; a typed known kind prefix is swapped, another [..] stays."""
     if spec.get('key'):
         nk = {k: v for k, v in spec.items() if k != 'key'}
         return ti.format_keyed_name(spec_name(nk), _s(spec['key']))
@@ -69,7 +69,7 @@ def spec_name(spec):
 
 
 def _doc_url(spec, doc, at):
-    """Get-KitSpecDocUrl: docs.<doc key>, else the legacy docs.human / docs.ai."""
+    """docs.<doc key>, else the legacy docs.human / docs.ai."""
     docs = _d(spec.get('docs'))
     u = docs.get(_s(doc['key']))
     o = {'testing-doc': 'human', 'testing-ai': 'ai'}.get(_s(doc['key'])) if _s(doc['key']).startswith('testing-') else (['human', 'ai'][at] if at < 2 else None)
@@ -79,7 +79,7 @@ def _doc_url(spec, doc, at):
 
 
 def task_data(spec):
-    """ConvertTo-KitTaskData (formats/task.json): doc links (process.docs, once they exist), then the tracker.taskTemplate sections."""
+    """formats/task.json: doc links (process.docs, once they exist), then the tracker.taskTemplate sections."""
     from crafty.lib.process_gates import process_docs
     dk = process_docs()
     docs = [{'label': _s(d['label']), 'url': u} for i, d in enumerate(dk) for u in [_doc_url(spec, d, i)] if u]
@@ -91,12 +91,11 @@ def task_data(spec):
 
 
 def task_text(spec):
-    """Format-KitTaskText."""
     return markdown.format_doc('task', task_data(spec))
 
 
 def task_render(spec, task=''):
-    """ConvertTo-KitTaskRender: name, description, checklists (Items with MR URLs; Decisions)."""
+    """Name, description, checklists (Items with MR URLs; Decisions)."""
     from _kit.decisions import decision_items
     dec = [{'id': _s(x['id']), 'question': _s(x.get('question')), 'answer': _s(x.get('answer')), 'by': _s(x.get('by')), 'at': _s(x.get('at')),
             'status': 'answered' if x.get('answer') else 'pending'} for x in _l(spec.get('decisions')) if _d(x).get('id')]
@@ -111,7 +110,7 @@ def _prose(text):
 
 
 def publish_task_spec(spec, task='', dry_run=False, replace_items=False, force=False):
-    """Publish-KitTaskSpec: create (no task) or update by key (merged into the stored spec); refused on gaps or prose findings;
+    """Create (no task) or update by key (merged into the stored spec); refused on gaps or prose findings;
     replace_items: items not in this spec leave the spec and the Items checklist, a done one stays unless force."""
     spec = spec if isinstance(spec, dict) else {}
     old = _d(read_state(task_file(task))).get('spec') if task else None
@@ -233,12 +232,12 @@ def publish_task_spec(spec, task='', dry_run=False, replace_items=False, force=F
 
 # ---- scope: Add-TrackerScope, comment helpers
 def decision_text(text):
-    """Test-KitDecisionText: a hand-written decision record; 'Decision needed for X' passes."""
+    """A hand-written decision record; 'Decision needed for X' passes."""
     return bool(re.match(r'(?i)^\W{0,3}decisions?\W*(\(|:|\r?\n|$)', _s(text).strip()))
 
 
 def keyed_comment(kind):
-    """Test-KitKeyedComment: one-per-task kinds, edited in place."""
+    """one-per-task kinds, edited in place."""
     k = _s(kind)
     return k == 'qa-result' or k.startswith('mrs-') or k.startswith('watch-')
 
@@ -316,7 +315,7 @@ def tracker_(*argv):
         return _tracker(list(argv))
     except Stop:
         raise
-    except Exception as e:   # a throw in Invoke-Tracker: Invoke-KitVerb's 'Tracker FAILED: <msg>'
+    except Exception as e:   # a throw in Invoke-Tracker: run_verb's 'Tracker FAILED: <msg>'
         cli.fail('Tracker', str(e))
 
 

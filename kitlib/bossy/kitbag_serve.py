@@ -111,7 +111,7 @@ def report_dir():
     return osp.dirname(kit_path('supervise-report'))
 
 
-SHELL = 'supervise-data/index.html'   # the page's shell (lib/dash_live.py Write-KitDashFiles), served at / only
+SHELL = 'supervise-data/index.html'   # the page's shell (lib/dash_live.py write_dash_files), served at / only
 
 
 @route('GET', '/health')
@@ -166,7 +166,7 @@ def _age_s(stamp, now):
 
 
 _SWEEP_SEEN = {'key': None, 'at': None, 'os': None, 'next': None}
-SECTIONS = ('head', 'flags', 'runs', 'sessions', 'shells', 'machine', 'trends', 'tuning')   # lib/dash_live.py Write-KitDashFiles' files
+SECTIONS = ('head', 'flags', 'runs', 'sessions', 'shells', 'machine', 'trends', 'tuning')   # lib/dash_live.py write_dash_files' files
 _COLL = {'viewer': 0.0, 'full': 0.0, 'runs': 0.0, 'checked': {}, 'last': ''}
 _GATHER = threading.Lock()   # one gather at a time (single-flight)
 
@@ -638,7 +638,7 @@ def cmd_serve(argv):
         except OSError as x:
             lock.close()
             why = f'port {port_param()} taken ({x}); set dashboard.port to a free one'
-            with open(_state_file()[:-len('.json')] + '.err', 'w', encoding='utf-8') as fh:   # Start-KitDashServer flags it (a detached run prints to no one)
+            with open(_state_file()[:-len('.json')] + '.err', 'w', encoding='utf-8') as fh:   # start_dash_server flags it (a detached run prints to no one)
                 fh.write(why)
             print(f'DOWN: {why}')
             return 1

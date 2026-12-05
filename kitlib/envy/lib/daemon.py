@@ -58,7 +58,7 @@ def _uniq(xs):
 
 # ---- _kit stand-ins: area core
 def _proc_snap():
-    """Get-KitProcSnap: {procs: pid -> working set, kids: ppid -> [pid], names: pid -> name}."""
+    """{procs: pid -> working set, kids: ppid -> [pid], names: pid -> name}."""
     import psutil
     snap = {'procs': {}, 'kids': {}, 'names': {}}
     for p in psutil.process_iter(['pid', 'ppid', 'name', 'memory_info']):
@@ -85,7 +85,7 @@ def _gate_avail_gb(m):
 
 
 def _param_obs(key, value, context='', result='ok'):
-    """Add-KitParamObs (no sampling, no load tags): one params obs row; never fails the caller."""
+    """no sampling, no load tags: one params obs row; never fails the caller."""
     try:
         sp = kitlib.param_spec(key)
         if not sp or sp.get('how') == 'config' or str(kc.setting('params.learning', 'on')) == 'off':
@@ -97,7 +97,7 @@ def _param_obs(key, value, context='', result='ok'):
 
 
 def _wait_file_change(f, seconds):
-    """Wait-KitFileChange: up to seconds, back early (after 2 s) once the file's write time moves."""
+    """Up to seconds, back early (after 2 s) once the file's write time moves."""
     def mt():
         try:
             return os.path.getmtime(f)

@@ -1,7 +1,7 @@
 """ctx_hook.py: the PostToolUse hook (settings.json, Claude Code): the context self-check of every agent, workflow agent and the
 coordinator (owner 2026-11-23; port of ctx_hook.py). At budget.reviewAt x budget.window tokens, then every budget.reviewEvery, it adds
 one CONTEXT-CHECK line to the agent's context; the agent decides continue or a fresh agent and records it (bossy.py board check
--Decision). Same record and line as lib/usage.py Get-KitCtxCheckLine. Also the event queue: a joined agent's unread board msgs
+-Decision). Same record and line as lib/usage.py ctx_check_line. Also the event queue: a joined agent's unread board msgs
 (inbox_lines) and, while a pause covers it, the KIT PAUSE line (pause_line). Runs after every tool call: stdlib imports only, the
 settings layers only once a check is due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input. Exit codes: 0 always (a check never blocks a call).
@@ -115,7 +115,7 @@ def pause_line(row, d):
 
 
 def _key(m):
-    """= Read-KitInboxNew $key: epoch ms | from | FNV-1a over the text's UTF-16 units."""
+    """= read_inbox_new $key: epoch ms | from | FNV-1a over the text's UTF-16 units."""
     h = 0x811c9dc5
     b = str(m.get('text')).encode('utf-16-le', 'surrogatepass')
     for i in range(0, len(b), 2):

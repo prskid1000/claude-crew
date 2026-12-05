@@ -12,7 +12,7 @@ ORG_PERSONAL = ('tracker.owner', 'memory', 'guard.writeRoots', 'setup.ownerOnly'
 
 # ---- layers: merge, dotted keys, org / personal / machine files
 def merge_config(base, over):
-    """Merge-KitConfig: objects per key, lists of named objects per name, anything else: over wins."""
+    """Objects per key, lists of named objects per name, anything else: over wins."""
     if base is None:
         return over
     if over is None:
@@ -54,7 +54,7 @@ def bird_name(n):
 
 
 def set_cfg_at(o, key, val):
-    """Set-KitCfgAt: None removes the key; missing parents are made."""
+    """None removes the key; missing parents are made."""
     *head, last = key.split('.')
     for h in head:
         if not isinstance(o.get(h), dict):
@@ -67,7 +67,7 @@ def set_cfg_at(o, key, val):
 
 
 def org_dir(kit=None):
-    """Get-KitOrgDir: KIT_ORG_DIR, else <kit>/org, else (a worktree) the main clone's org/."""
+    """KIT_ORG_DIR, else <kit>/org, else (a worktree) the main clone's org/."""
     if os.environ.get('KIT_ORG_DIR'):
         return os.environ['KIT_ORG_DIR']
     k = kit or paths.KIT_DIR
@@ -84,7 +84,7 @@ def config_file(kit=None):
 
 
 def read_org_config(d=None):
-    """Read-KitOrgConfig: org/kit.org.json minus person-keyed settings (and their locks); None when absent."""
+    """org/kit.org.json minus person-keyed settings (and their locks); None when absent."""
     oc = read_json(osp.join(d or org_dir(), 'kit.org.json'))
     if not isinstance(oc, dict):
         return None
@@ -97,7 +97,7 @@ def read_org_config(d=None):
 
 
 def resolve_config(org, personal, machine):
-    """Resolve-KitConfig: merged layers, then each org _locks key set back to the org value."""
+    """Merged layers, then each org _locks key set back to the org value."""
     eff = merge_config(merge_config(org, personal), machine)
     if isinstance(eff, dict) and isinstance(org, dict):
         for key in (org.get('_locks') or {}):
@@ -142,20 +142,20 @@ def setting(key, default=None, kit=None):
 
 
 def value(name, default=None, kit=None):
-    """Get-KitValue: a top-level key; None or '' -> default (lists stay whole)."""
+    """A top-level key; None or '' -> default (lists stay whole)."""
     v = effective(kit).get(name)
     return default if v is None or (isinstance(v, str) and v == '') else v
 
 
 def as_list(name, default=None, kit=None):
-    """@(Get-KitValue <name> <default>): a top-level key as a list; None, '' or [] -> default; a str stays one item."""
+    """@(value <name> <default>): a top-level key as a list; None, '' or [] -> default; a str stays one item."""
     v = effective(kit).get(name)
     v = default if v is None or v == '' or v == [] else v
     return [] if v is None else list(v) if isinstance(v, (list, tuple)) else [v]
 
 
 def split_list(values, sep=r'[\s,]+'):
-    """Split-KitList: 'a,b' / 'a b' / quoted items -> a flat list without blanks."""
+    """'a,b' / 'a b' / quoted items -> a flat list without blanks."""
     out = []
     for v in values if isinstance(values, (list, tuple)) else [values]:
         v = '' if v is None else str(v)

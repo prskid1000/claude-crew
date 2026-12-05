@@ -27,7 +27,7 @@ def _pg(name):
 
 
 def _mem(o, k):
-    """Get-KitMember: a key of a dict, case-insensitive; None when absent."""
+    """A key of a dict, case-insensitive; None when absent."""
     if not isinstance(o, dict) or k is None:
         return None
     if k in o:
@@ -68,7 +68,7 @@ def _nt(t, lanes=False):
 
 
 def qa_run_start(run):
-    """Get-KitQaRunStart: run.json started, else a legacy folder date; None when none."""
+    """run.json started, else a legacy folder date; None when none."""
     if not re.match(r'^\d{4}-', run or ''):
         st = (jsonio.read_json(osp.join(paths.kit_path('qa-runs'), run or '', 'run.json')) or {}).get('started')
         return util.parse_at(st)
@@ -98,7 +98,7 @@ _MR_TB = None
 
 
 def mr_tb_memo():
-    """Get-KitMrTbMemo: MR -> target branch, seeded once from pokey's merged-MR cache."""
+    """MR -> target branch, seeded once from pokey's merged-MR cache."""
     global _MR_TB
     if _MR_TB is None:
         _MR_TB = {}
@@ -298,7 +298,7 @@ def _cursor_hash(s):
 
 # ---- intest: promoted tasks live on a test env -> inTest
 def intest_probe_sec(budget_sec, timeout_sec, start):
-    """Get-KitInTestProbeSec: what the budget leaves, never under one -TimeoutSec round; no budget: 10 x -TimeoutSec (K31)."""
+    """What the budget leaves, never under one -TimeoutSec round; no budget: 10 x -TimeoutSec (K31)."""
     return max(timeout_sec + 10.0, budget_sec - (time.time() - start)) if budget_sec > 0 else 10.0 * timeout_sec
 
 
@@ -608,7 +608,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
 
 
 def intest_summary(total, from_kit, from_lists, days, named, tally, sweep):
-    """Format-KitInTestSummary: 'mark-in-test: <n> tasks checked (<where from>): <n> <outcome>, ...' + the page line."""
+    """'mark-in-test: <n> tasks checked (<where from>): <n> <outcome>, ...' + the page line."""
     src = 'the tasks named (-Task / -Mrs / -Env)' if named else ', '.join(
         ([f'{from_kit} promoted by the kit in {days} d, subtasks included'] if from_kit else []) + ([f'{from_lists} more assigned to you in trackerLists'] if from_lists else []))
     order = ['moved to in test', 'would move to in test (no -Apply)', 'already closed', 'already in test'] + [k for k in tally if k.startswith('now ')] + \
@@ -686,7 +686,7 @@ def _pend_edit(pf, change):
 
 
 def deploy_running(to):
-    """Test-KitDeployRunning: a deploy run of the target in flight (its marker's process alive)."""
+    """A deploy run of the target in flight (its marker's process alive)."""
     j = jsonio.read_json(osp.join(paths.kit_path('deploys'), f'running-{paths.slug(to)}.json'))
     if not isinstance(j, dict) or not j.get('pid'):
         return False
@@ -1030,7 +1030,7 @@ def _probe_plan(cand, repos, targets, t_of, days, timeout_sec, json_, rows, fail
 
 
 def plan_data(plan_, host_err):
-    """ConvertTo-KitDeployPlanData: the deploy-plan doc's data, values as text."""
+    """The deploy-plan doc's data, values as text."""
     def hm(v):
         t = util.parse_at(v)
         return t.astimezone().strftime('%Y-%m-%d %H:%M') if t else ''
@@ -1190,7 +1190,7 @@ def deploy_restart_ssh(t, d, service='', wait_minutes=20, recheck_seconds=120, u
 
 # ---- supervise: inTest moves, the cached plan, deploy words
 def deploy_word_kind(answer):
-    """Get-KitDeployWordKind: wait | no | noAll | yes | unclear (deploy.answerWords first)."""
+    """Wait | no | noAll | yes | unclear (deploy.answerWords first)."""
     a = str(answer or '').strip()
     aw = config.setting('deploy.answerWords', None)
     for k in ('noAll', 'no', 'wait', 'yes'):
@@ -1211,7 +1211,7 @@ def deploy_word_kind(answer):
 
 
 def deploy_run_records():
-    """Get-KitDeployRunRecords: launch records (not args files) with their run name."""
+    """Launch records (not args files) with their run name."""
     out = []
     for r in util.read_json_files(paths.kit_path('launches')):
         if osp.basename(str(r.get('_file'))).startswith('args-'):
@@ -1224,7 +1224,7 @@ def deploy_run_records():
 
 
 def deploy_condition(answer):
-    """Get-KitDeployCondition: 'until run <r> done' | 'until tasks <ids> merged' | 'until <phrase> is merged' naming one run; else None."""
+    """'until run <r> done' | 'until tasks <ids> merged' | 'until <phrase> is merged' naming one run; else None."""
     a = str(answer or '')
     m = re.search(r'(?i)\buntil\s+run\s+(?P<r>[\w.-]+)\s+(is\s+)?(done|finished|ended|merged)\b', a)
     if m:
@@ -1245,7 +1245,7 @@ def deploy_condition(answer):
 
 
 def deploy_condition_met(cond):
-    """Test-KitDeployCondition: run launched with every newest record completed; tasks: each tracked with all MRs merged or done."""
+    """Run launched with every newest record completed; tasks: each tracked with all MRs merged or done."""
     if cond['kind'] == 'run':
         newest = {}
         for r in [r for r in deploy_run_records() if r['run'] == cond['id']]:
@@ -1267,7 +1267,7 @@ def _sid(d):
 
 
 def deploy_holds(cache, cache_file='', now=None, fold=False):
-    """Get-KitDeployHolds: env -> hold {target, state (held | waiting | due | until | met | asked | go | ask), sid, text, ...}."""
+    """Env -> hold {target, state (held | waiting | due | until | met | asked | go | ask), sid, text, ...}."""
     now = now or util.now()
     hold = {}
     if not cache:
@@ -1362,7 +1362,7 @@ _HEADS = {}
 
 
 def deploy_heads(names):
-    """Get-KitDeployHeads: repo -> its deploy branches' heads ('<sha>\\trefs/heads/<b>;...'), one ls-remote a repo, side by side; None = unknown."""
+    """Repo -> its deploy branches' heads ('<sha>\\trefs/heads/<b>;...'), one ls-remote a repo, side by side; None = unknown."""
     runs = {}
     for n in _uniq([n for n in names if n and n not in _HEADS]):
         _HEADS[n] = None
@@ -1386,12 +1386,12 @@ def deploy_heads(names):
 
 
 def deploy_rows_settled(rows):
-    """Test-KitDeployRowsSettled: every row live, n/a, or not on its deploy branch yet."""
+    """Every row live, n/a, or not on its deploy branch yet."""
     return bool(rows) and not [r for r in rows if r.get('state') not in ('DEPLOYED', 'N/A') and not (r.get('state') == 'NOT-DEPLOYED' and re.match(r'^not on .* yet$', str(r.get('detail') or '')))]
 
 
 def supervise_flags_deploys(auto_fix=False, sw=None):
-    """Get-KitSuperviseFlagsDeploys -> flag rows {level, what, action} and {info} rows."""
+    """-> flag rows {level, what, action} and {info} rows."""
     now = util.now()
     within = sw.within if sw else (lambda n: True)
     bounded = sw.bounded if sw else (lambda skill, a: util.kit_cmd(skill, a).out.splitlines())

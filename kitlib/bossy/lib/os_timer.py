@@ -25,7 +25,7 @@ def adapter_name():
 
 
 def beat_args(minutes):
-    """Get-KitOsBeatArgs: one task per kit folder (several workspaces share a machine); the task runs python tick.py (owner 2026-12-03)."""
+    """One task per kit folder (several workspaces share a machine); the task runs python tick.py (owner 2026-12-03)."""
     py = proc.python_exe()
     tp = osp.join(paths.KITLIB, 'bossy', 'tick.py')
     tick = f'-X utf8 "{tp}"'
@@ -34,13 +34,13 @@ def beat_args(minutes):
 
 
 def sched_cmd(exe, args=(), stdin=None):
-    """Invoke-KitSchedCmd: tests replace it (no real scheduling) -> {code, out}."""
+    """Tests replace it (no real scheduling) -> {code, out}."""
     r = proc.run_exe(exe, list(args), timeout=60, stdin=stdin)
     return {'code': r.code, 'out': '\n'.join(x for x in (r.out, r.err) if x).strip()}
 
 
 def cron_lines(name):
-    """Get-KitCronLines: the table minus this kit's line (no table yet: crontab -l exits 1)."""
+    """The table minus this kit's line (no table yet: crontab -l exits 1)."""
     r = sched_cmd('crontab', ['-l'])
     return [x for x in r['out'].splitlines() if x and not re.search(r'#\s*' + re.escape(name) + r'\s*$', x)] if r['code'] == 0 else []
 
@@ -138,7 +138,7 @@ def aside_minutes():
 
 
 def next_sweep(at, now=None):
-    """Get-KitOsBeatNextSweep: its first tick (lastTick + k x minutes) at least a beat after at; None when off or not ticking."""
+    """Its first tick (lastTick + k x minutes) at least a beat after at; None when off or not ticking."""
     import math
     now = now or util.now()
     s = read_beat()
@@ -156,7 +156,7 @@ def _is_worktree():
 
 
 def set_beat(on, minutes=0):
-    """Set-KitOsBeat: install / uninstall -> one line, never raises (health calls it)."""
+    """Install / uninstall -> one line, never raises (health calls it)."""
     ad = adapter_name()
     a = beat_args(minutes or util.param('supervise.osTimerTickMinutes'))
     if on and _is_worktree():
@@ -176,7 +176,7 @@ def set_beat(on, minutes=0):
 
 
 def tick():
-    """Invoke-KitOsBeatTick: a paused kit skips; supervise in a child (its -Brief exits); no model call anywhere."""
+    """A paused kit skips; supervise in a child (its -Brief exits); no model call anywhere."""
     s = read_beat()
     s['lastTick'] = paths.kit_stamp()
     with contextlib.suppress(Exception):   # paused or stepped aside too: the dashboard stays served (owner 2026-12-03)
@@ -236,7 +236,7 @@ def heartbeat(action: Literal['install', 'uninstall', 'status', 'tick'], *, minu
 
 
 def os_beat_health():
-    """Get-KitOsBeatHealth (SessionStart): ticked within 2 intervals; gone -> reinstalled; never installed -> the install line; else None."""
+    """SessionStart: ticked within 2 intervals; gone -> reinstalled; never installed -> the install line; else None."""
     ad, s = adapter_name(), read_beat()
     orch = osp.join(paths.KITLIB, 'bossy', 'bossy.py')
     if ad == 'none' or s.get('installed') is False:   # off, or removed on purpose

@@ -145,7 +145,7 @@ def _gradle(c, android, gw, task, build_args, java_home, local, clean, log, t0):
 
 
 def _put(apk, apk_dir, x, to):
-    """Put: a file via Copy-KitFile (same bytes: a link or nothing); a .app folder replaced by a recursive copy."""
+    """Put: a file via copy_file (same bytes: a link or nothing); a .app folder replaced by a recursive copy."""
     dst = osp.join(apk_dir, to)
     if osp.isfile(apk):
         copy_file(apk, dst, peers=[p for p in glob.glob(osp.join(apk_dir, f'*{x}')) if osp.isfile(p)])

@@ -1334,7 +1334,7 @@ def format_label(text, humanize=False):
 
 # ---- flags: distinct ACT / WATCH / FIXED flags per clock hour, 24 h: [{h: yyyyMMddHH, f: [{l, k = kind, y = key, t = text}]}]
 def flag_kind(what, kind=''):
-    """Get-KitFlagCells(...).kind: the flag's kind, else its leading CAPS words."""
+    """The flag cell's kind: the flag's kind, else its leading CAPS words."""
     try:
         from crafty.lib import supervise_report
         return str(supervise_report.flag_cells({'what': what, 'kind': kind}).get('kind') or '').strip()
@@ -2997,7 +2997,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=()):
 
 
 # ---- page assets: verbatim (byte-equal pages)
-# card CSS (Get-KitStatsCss)
+# card CSS
 STATS_CSS = (
     '@media(min-width:700px){.gks.w1{grid-template-columns:minmax(0,max-content) minmax(120px,1fr) max-content}.gks.w3{grid-template-columns:minmax(0,max-content) minmax(120px,1fr) repeat(3,max-content)}'
     '.gks.w5{grid-template-columns:minmax(0,max-content) minmax(120px,1fr) repeat(5,max-content)}}:is(.gks.w1,.gks.w3,.gks.w5) .gn{white-space:normal;overflow-wrap:anywhere;max-width:260px}'
@@ -3128,7 +3128,7 @@ STATS_CSS = (
     '.ru>.rh .ks{margin-left:6px}.kh{display:block;margin-top:2px}.hrs.dy .kh .kq,.kh .kq.kt{--a:0%;color:var(--mt);font-size:9px;font-weight:500;align-items:center;white-space:nowrap;overflow:hidden}'
 )
 
-# card JS (Get-KitStatsJs): idle-row folds, the in-page drawer
+# card JS: idle-row folds, the in-page drawer
 STATS_JS = (
     '(function(){var d=document;'
     "function gxk(b){var s=b.parentNode.closest('.rgg[data-g],details[id]'),bs=[].filter.call((s||d).querySelectorAll('.gkx'),function(z){return z.parentNode.closest('.rgg[data-g],details[id]')==s});"
@@ -3157,7 +3157,7 @@ STATS_JS = (
     "if(m)d.querySelectorAll('.rgx').forEach(function(r){rp(r,m)})}catch(e){}d.querySelectorAll('.rtg').forEach(function(b){b.setAttribute('aria-expanded',!b.closest('.rgg').classList.contains('cl'))})})()"
 )
 
-# popover CSS (Get-KitPopoverCss)
+# popover CSS
 POPOVER_CSS = (
     '#tip{position:fixed;z-index:20;left:0;top:0;width:max-content;max-width:min(420px,calc(100vw - 16px));padding:9px 11px;border-radius:10px;background:var(--pop);color:var(--fg);'
     'border:1px solid var(--ln);box-shadow:0 10px 30px rgba(0,0,0,.22),0 2px 6px rgba(0,0,0,.1);font-size:12px;line-height:1.4;text-align:left;font-variant-numeric:tabular-nums;pointer-events:none;'

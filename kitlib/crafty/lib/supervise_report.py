@@ -12,7 +12,7 @@ from _kit.jsonio import locked, read_json, read_state, read_tracking, write_atom
 from _kit.markdown import format_doc, md_cell, s_
 from _kit.params import add_obs as param_obs, num as pnum
 from _kit.status import _ctime, _dt, _mtime, _now, cell, limit_cell
-from bossy.lib.supervise_tick import flag_key, sorted_lists   # one home: Get-KitFlagKey / Get-KitSortedLists
+from bossy.lib.supervise_tick import flag_key, sorted_lists   # one home
 
 
 # ---- helpers: number text, lists, minutes, optional imports
@@ -43,19 +43,19 @@ def _opt(mod, fn):
 
 
 def lane_text(text):
-    """ConvertTo-KitLaneText (lib/wt_pool.py): shown lane names; as given until the wt-pool port has it."""
-    fn = _opt('crafty.lib.wt_pool', 'lane_text')   # _kit gap: ConvertTo-KitLaneText
+    """lib/wt_pool.py: shown lane names; as given until the wt-pool port has it."""
+    fn = _opt('crafty.lib.wt_pool', 'lane_text')   # _kit gap: lane_text
     return fn(text) if fn and text else text
 
 
 # ---- report: -Brief, no LLM step; pure on d, so fixtures test it
 def format_report(d):
-    """Format-KitReport: formats/supervise-report.json over report_data -> lines."""
+    """formats/supervise-report.json over report_data -> lines."""
     return format_doc('supervise-report', report_data(d)).split('\n')
 
 
 def report_data(d, full=False, sweep=(), next_=''):
-    """ConvertTo-KitReportData: the report's data, cells cut and escaped; full: the report file's whole-cell sections."""
+    """The report's data, cells cut and escaped; full: the report file's whole-cell sections."""
     rank = {'ACT': 0, 'WATCH': 1}
     fl = sorted([f for f in d.get('flags') or [] if f.get('level') != 'INFO'], key=lambda f: rank.get(f.get('level'), -1))
     fl += [{'level': 'INFO', 'what': x, 'action': ''} for x in d.get('info') or []]
@@ -90,7 +90,7 @@ def report_data(d, full=False, sweep=(), next_=''):
 
 
 def shell_cells(shells):
-    """Get-KitShellCells: Get-KitShellSweep rows, problems first, then oldest; cells cut and escaped."""
+    """shell_sweep rows, problems first, then oldest; cells cut and escaped."""
     cut = lambda t, n: limit_cell(cell(t, exact=True), n) if s_(t).strip() else '—'
     out = []
     for s in sorted([x for x in shells or [] if x], key=lambda x: (x.get('state') == 'running', -float(x.get('age') or 0))):
@@ -101,7 +101,7 @@ def shell_cells(shells):
 
 
 def anomalies(c, p):
-    """Get-KitAnomalies: pure -> {flags: WATCH flags, state: next state}."""
+    """Pure -> {flags: WATCH flags, state: next state}."""
     f, p = [], p or {}
     if p.get('outbox') is not None and (c.get('outbox') or 0) > int(p['outbox']):
         f.append({'level': 'WATCH', 'what': f"SILENT FAILURE: tracker outbox grew to {c.get('outbox')} write(s)", 'action': 'evidence .state/outbox.jsonl: tracker auth / network'})
@@ -111,14 +111,14 @@ def anomalies(c, p):
 
 
 def write_supervise_report(d, sweep=(), next_=''):
-    """Write-KitSuperviseReport: supervise -Brief's report file, whole cells, one table per section, shown lane names (K55)."""
+    """Supervise -Brief's report file, whole cells, one table per section, shown lane names (K55)."""
     lines = [lane_text(x) for x in format_doc('supervise-report', report_data(d, full=True, sweep=sweep, next_=next_)).split('\n')]
     write_atomic(paths.kit_path('supervise-report', create=True), os.linesep.join(lines) + os.linesep)   # Set-Content: a line end per line
 
 
 # ---- flags: cells, keys, acks
 def flag_cells(f, fill=False):
-    """Get-KitFlagCells: no producer kind: an upper-case lead is the kind, an id-like '<subject>:' the who; fill: kind = first word, who = coordinator."""
+    """No producer kind: an upper-case lead is the kind, an id-like '<subject>:' the who; fill: kind = first word, who = coordinator."""
     kind, problem, who, what = f.get('kind'), f.get('problem'), f.get('who'), s_(f.get('what'))
     m = None if kind else re.match(r'^([A-Z]{3,}(?:[ -](?:[A-Z]{3,}|MR|PR))*):?\s+(.+)$', what)
     if m:
@@ -137,14 +137,14 @@ def flag_cells(f, fill=False):
 
 
 def ack_text(text, no_sort=False):
-    """ConvertTo-KitAckText: -Ack text pasted from the -Brief table, normalised (wraps, escapes, counts, shown lane names)."""
+    """-Ack text pasted from the -Brief table, normalised (wraps, escapes, counts, shown lane names)."""
     t = s_(lane_text(s_(text))).lower()
     t = t if no_sort else sorted_lists(t)
     return re.sub('[\\s\\\\|…·\'"`]', '', re.sub(r'\b\d+\b', '#', t))
 
 
 def ack_wholes(flag, no_sort=False):
-    """Get-KitAckWholes: the flag's whole line, its cells, its kind + who."""
+    """The flag's whole line, its cells, its kind + who."""
     c = flag_cells(flag)
     k, w = s_(c['kind']), s_(c['who'])
     out = [ack_text(s_(flag.get('what')), no_sort), ack_text(f"{k} {w} {s_(c['problem'])}", no_sort), ack_text(f'{k} {w}', no_sort) if c['kind'] and c['who'] else '']
@@ -152,7 +152,7 @@ def ack_wholes(flag, no_sort=False):
 
 
 def acked(flag, keys):
-    """Test-KitAcked: a key matches a whole or (12+ chars) is part of the line or cells; sorted, then as typed."""
+    """A key matches a whole or (12+ chars) is part of the line or cells; sorted, then as typed."""
     for ns in (False, True):
         c = flag_cells(flag)
         w, cells = ack_text(s_(flag.get('what')), ns), ack_text(f"{s_(c['kind'])} {s_(c['who'])} {s_(c['problem'])}", ns)
@@ -163,13 +163,13 @@ def acked(flag, keys):
 
 
 def ack_whole(ack):
-    """Test-KitAckWhole: a short -Ack is allowed when it is a last-round flag's whole text or its kind + who."""
+    """A short -Ack is allowed when it is a last-round flag's whole text or its kind + who."""
     s0, a = read_json(paths.kit_path('supervise-state')), ack_text(ack)
     return bool(a and any(f and a in ack_wholes(f) for f in (s0 or {}).get('lastFlags') or [] if isinstance(f, dict)))
 
 
 def ack_ref(reason):
-    """Test-KitAckRef: the reason names a recorded decision id or an MR some task tracks."""
+    """The reason names a recorded decision id or an MR some task tracks."""
     for m in re.finditer(r'\b(?:(?:dec|envfix)-[a-z0-9]+(?:-[a-z0-9]+)*|d-\d{8,}-[\w-]+)\b', s_(reason)):
         if osp.exists(osp.join(paths.kit_path('decisions'), m.group(0) + '.json')):
             return True
@@ -181,7 +181,7 @@ def ack_ref(reason):
 
 
 def select_flags(flags, acks, now):
-    """Select-KitFlags: one flag per key; an acknowledged one hides supervise.ackHideHours (ackNeeds: a ref'd ack, ackRefHours)."""
+    """One flag per key; an acknowledged one hides supervise.ackHideHours (ackNeeds: a ref'd ack, ackRefHours)."""
     now, acks = _now(now), acks or {}
     ack_h, ref_h = pnum('supervise.ackHideHours'), pnum('supervise.ackRefHours')
     hours = lambda k: (_mins(now, (acks[k] or {}).get('at')) or float('inf')) / 60
@@ -203,7 +203,7 @@ def select_flags(flags, acks, now):
 
 
 def add_flag_ack(ack, reason=''):
-    """Add-KitFlagAck: store an ack (refs flags: the refs as known) in supervise-state -> the 2-line result text (REFUSED: 1 line)."""
+    """Store an ack (refs flags: the refs as known) in supervise-state -> the 2-line result text (REFUSED: 1 line)."""
     sf0, k0 = paths.kit_path('supervise-state', create=True), flag_key(ack)
     cut90 = lambda f: s_(f.get('what'))[:90]
     with locked(sf0):
@@ -252,7 +252,7 @@ def _board_rows(days):
 
 
 def msg_target(to):
-    """Resolve-KitMsgTarget: an agent with no live row -> the one live row of its run, area and type; else as addressed."""
+    """An agent with no live row -> the one live row of its run, area and type; else as addressed."""
     rows = [r for r in _board_rows(2) if r.get('agent')]
     if any(s_(r['agent']) == to and r.get('status') != 'left' for r in rows):
         return to
@@ -287,7 +287,7 @@ def _msg_key(x):
 
 
 def read_inbox_new(agent, all_=False):
-    """Read-KitInboxNew: the unread messages as lines ('HH:mm from X [kind]: text (ref r)'), then marked read; all_: the read ones too."""
+    """The unread messages as lines ('HH:mm from X [kind]: text (ref r)'), then marked read; all_: the read ones too."""
     if not agent:
         return []
     f = inbox_file(agent)
@@ -326,12 +326,12 @@ def read_inbox_new(agent, all_=False):
 
 
 def board_agent(agent):
-    """Test-KitBoardAgent: the agent has a live board row written within a day."""
+    """The agent has a live board row written within a day."""
     return any(s_(r.get('agent')) == agent and r.get('status') != 'left' for r in _board_rows(1))
 
 
 def show_verb_inbox(verb_args):
-    """Show-KitVerbInbox: the caller's own unread messages on stderr (-Agent when it is KIT_AGENT / CLAUDE_AGENT or neither is set)."""
+    """The caller's own unread messages on stderr (-Agent when it is KIT_AGENT / CLAUDE_AGENT or neither is set)."""
     args = [s_(a) for a in verb_args or []]
     lo = [a.lower() for a in args]
     if os.environ.get('KIT_NO_INBOX') or '-read' in lo or (lo[:1] and lo[0] in ('release', 'sweep')):
@@ -362,7 +362,7 @@ def _board(fn):
 
 
 def show_gate_inbox(owner):
-    """Show-KitGateInbox: an agent's new board messages, printed by its gated build."""
+    """An agent's new board messages, printed by its gated build."""
     is_agent, inbox = _board('board_agent'), _board('read_inbox_new')
     if not os.environ.get('CLAUDE_AGENT') and not (is_agent and is_agent(owner)):
         return
@@ -375,13 +375,13 @@ def show_gate_inbox(owner):
 
 # ---- supervise out: -Brief stdout (supervise.output): html = link, ACT / WATCH / fix lines, counts; chat = tables; both
 def format_supervise_out(d, shown, path=''):
-    """Format-KitSuperviseOut -> lines: at most supervise.briefLines (every ACT, then WATCH; past it one WATCH line per kind)."""
+    """-> lines: at most supervise.briefLines (every ACT, then WATCH; past it one WATCH line per kind)."""
     o = s_(config.setting('supervise.output', 'html')).strip().lower() if path else 'chat'
     o = o if o in ('chat', 'both') else 'html'
     out = format_report(shown) if o != 'html' else []
     if o == 'chat':
         return out
-    dl = _opt('bossy.lib.supervise_resources', 'dash_link')   # _kit gap: Get-KitDashLink (the served dashboard): none -> ''
+    dl = _opt('bossy.lib.supervise_resources', 'dash_link')   # _kit gap: dash_link (the served dashboard): none -> ''
     lk = lambda f: s_(dl(f)) if dl else ''
     flags = d.get('flags') or []
     out.append(f"report: {lk(path)} (updated {_dt(d.get('at')).strftime('%H:%M')}) · detail: {lk('supervise-report.json')}")
@@ -429,7 +429,7 @@ def _pt(p):
 
 
 def tool_what(u):
-    """Get-KitToolWhat: its description, else a file + folder tail, a workflow / skill name, a search pattern, the command (masked, 160)."""
+    """Its description, else a file + folder tail, a workflow / skill name, a search pattern, the command (masked, 160)."""
     from _kit.log import mask
     i, n = (u or {}).get('input') or {}, (u or {}).get('name') or ''
     if str(i.get('description') or '').strip():
@@ -453,7 +453,7 @@ _TAILS = {'cache': None, 'dirty': False}
 
 
 def tail_cached(kind, f):
-    """Get-KitTailCached -> the transcript adapter's last dict | None."""
+    """-> the transcript adapter's last dict | None."""
     from _kit import adapters
     if kind != 'claude' or not f:
         return adapters.invoke('transcript', kind, 'last', {'file': f}) if f else None
@@ -484,7 +484,7 @@ def tail_cached(kind, f):
 
 
 def save_tail_cache():
-    """Save-KitTailCache: a day unseen or a gone file dropped; written only when changed."""
+    """A day unseen or a gone file dropped; written only when changed."""
     if not _TAILS['dirty'] or _TAILS['cache'] is None:
         return
     import datetime as dt
@@ -539,7 +539,7 @@ def _tail_lines(f, n=2):
 
 
 def find_transcript(marker, filter_='*.jsonl', root=''):
-    """Find-KitTranscript: the newest transcript (24 h; this session's first) holding the marker -> path | None."""
+    """The newest transcript (24 h; this session's first) holding the marker -> path | None."""
     from _kit import adapters
     root = root or ((adapters.invoke('transcript', 'claude', 'root') or {}).get('dir') or '')
     sid, cut, fs = os.environ.get('CLAUDE_CODE_SESSION_ID', ''), dt.datetime.now().timestamp() - 86400, []
@@ -552,7 +552,7 @@ def find_transcript(marker, filter_='*.jsonl', root=''):
 
 
 def transcript_marker(file, marker):
-    """Test-KitTranscriptMarker: the marker in the transcript, or (a join line) in a persisted tool output it names."""
+    """The marker in the transcript, or (a join line) in a persisted tool output it names."""
     m = re.match(r'^\(pass -Session (\S+) to beat$', marker, re.I)
     if m:
         return m.group(1) in transcript_sessions(file)
@@ -560,7 +560,7 @@ def transcript_marker(file, marker):
 
 
 def find_caller_session(verb='board leave', rows=None):
-    """Find-KitCallerSession: a bare board verb's caller = this session's one transcript (2 min) whose tail runs verb -> its board row's session."""
+    """A bare board verb's caller = this session's one transcript (2 min) whose tail runs verb -> its board row's session."""
     from _kit import adapters
     r = adapters.invoke('transcript', 'claude', 'root') or {}
     sid = os.environ.get('CLAUDE_CODE_SESSION_ID', '')
@@ -578,7 +578,7 @@ def find_caller_session(verb='board leave', rows=None):
 
 
 def transcript_sessions(file):
-    """Get-KitTranscriptSessions: every session a transcript's join lines name (its text + the persisted outputs it names); memo per file + size + time."""
+    """Every session a transcript's join lines name (its text + the persisted outputs it names); memo per file + size + time."""
     try:
         st = os.stat(file)
         mk = f'{file}|{st.st_size}|{st.st_mtime_ns}'
@@ -610,7 +610,7 @@ def transcript_sessions(file):
 
 # ---- doing: the board's Doing · next (no agent reports it)
 def format_doing(t, step_now=''):
-    """Format-KitDoing: '<phase / checkpoint step> · <what now>' (the newest tool call's description or file, else its text)."""
+    """'<phase / checkpoint step> · <what now>' (the newest tool call's description or file, else its text)."""
     t = t or {}
     tool, what, say = s_(t.get('tool')), s_(t.get('what')), s_(t.get('say'))
     now0 = (what if what.startswith(f'{tool} ') else f'{tool}: {what}') if what else f'{tool}: {say}' if say else tool
@@ -618,7 +618,7 @@ def format_doing(t, step_now=''):
 
 
 def checkpoint_now(agent, run=''):
-    """Get-KitCheckpointNow: the agent's checkpoint of this run -> {step (last step, round, item, short evidence), next} | None."""
+    """The agent's checkpoint of this run -> {step (last step, round, item, short evidence), next} | None."""
     from _kit.log import mask
     c = None
     with contextlib.suppress(Exception):
@@ -637,7 +637,7 @@ _PHASES = {}
 
 
 def next_phase(script, phase):
-    """Get-KitNextPhase: the phase after phase in the workflow script's meta.phases titles (read once per process) | None."""
+    """The phase after phase in the workflow script's meta.phases titles (read once per process) | None."""
     if not script or not phase:
         return None
     if script not in _PHASES:
@@ -661,7 +661,7 @@ def _entry_argv(script, a):
 
 
 def sweep_call(sw, name, script, a, background=False, job='', detached=False):
-    """Invoke-KitSweepCall: inline within the time left; background over half of it, or detached: last finished result now -> lines."""
+    """Inline within the time left; background over half of it, or detached: last finished result now -> lines."""
     from _kit.proc import run_exe
     left, c = max(5, int((sw['deadline'] - dt.datetime.now()).total_seconds())), sw['cost'].get(name)
     if not detached and (not background or c is None or float(c) <= left / 2):
@@ -680,7 +680,7 @@ def sweep_call(sw, name, script, a, background=False, job='', detached=False):
 
 
 def sweep_mode(a):
-    """Get-KitSweepMode: detached = last result now, a fresh run behind; background = inline under half the time left; else inline."""
+    """Detached = last result now, a fresh run behind; background = inline under half the time left; else inline."""
     v = ' '.join(s_(x) for x in (a or [])[:2]).lower()
     if v in ('deploy plan', 'deployed -mrs', 'deploy intest', 'budget -usage', 'report -run', 'tracker statuses', 'scope', 'wt pool'):
         return 'detached'
@@ -688,7 +688,7 @@ def sweep_mode(a):
 
 
 def background_call(name, script, a, on_seconds=None, cost=0.0):
-    """Invoke-KitBackground: the last finished result's lines (+ WATCH lines: hung past max(10 x cost, 30 min) = stopped, failed); a fresh run started."""
+    """The last finished result's lines (+ WATCH lines: hung past max(10 x cost, 30 min) = stopped, failed); a fresh run started."""
     from _kit.proc import kill_tree, pid_alive, pid_start
     sl = paths.slug(name)
     if len(sl) > 100:   # stay within MAX_PATH
@@ -728,7 +728,7 @@ def background_call(name, script, a, on_seconds=None, cost=0.0):
 
 # ---- status rows: one row per board agent, workflow run and uncovered running step (supervise, board show)
 TX_VERSIONS = {}    # $script:KitTxVersions: transcript versions seen by the last status_rows
-STATUS_WAITS = []   # _kit gap: Get-KitStatusWait* (adapter wait hooks: build gate, phone lanes): callables -> [{agent, why, at, next}]
+STATUS_WAITS = []   # _kit gap: status waits (adapter wait hooks: build gate, phone lanes): callables -> [{agent, why, at, next}]
 
 
 def _tok(n):
@@ -746,12 +746,12 @@ def _meta_type(tf):
 
 
 def status_rows(now=None, session=''):
-    """Get-KitStatusRows: board entries, workflow runs (2 h after last write, 48 h unfinished), running steps no entry covers -> rows (set_status_state)."""
+    """Board entries, workflow runs (2 h after last write, 48 h unfinished), running steps no entry covers -> rows (set_status_state)."""
     from _kit.gate import gpu_state
     from _kit.leases import holder_alive, pause_at, pause_covers
     now, stuck, rows = _now(now), pnum('supervise.stuckMinutes'), []
     TX_VERSIONS.clear()
-    progress_at = _opt('crafty.lib.wt_pool', 'agent_progress_at')   # _kit gap: Get-KitAgentProgressAt (lib/wt_pool.py): none -> the step's start
+    progress_at = _opt('crafty.lib.wt_pool', 'agent_progress_at')   # _kit gap: agent_progress_at (lib/wt_pool.py): none -> the step's start
 
     def last(tool, file):
         t = tail_cached(kst.transcript_kind(tool), file) if file else None

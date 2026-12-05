@@ -3,7 +3,7 @@ Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_
 Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
 state: {main_skip, java_inc}} (Invoke-Check's $st, $Tests, $AllTests, $Show, $Force, script vars).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN).
-Sections: L15 poms · L157 reactor · L217 engine · L319 java incremental
+Sections: L15 poms · L157 reactor · L217 engine · L318 java incremental
 """
 import contextlib, datetime as dt, fnmatch, hashlib, importlib, os, re
 import os.path as osp
@@ -34,7 +34,7 @@ def _txt(el, name):
 
 
 def pom_info(pom):
-    """Get-KitPomInfo: {dir, key, g, a, v, pk, deps ['<groupId>|<artifactId>'], mods}; None when unreadable."""
+    """{dir, key, g, a, v, pk, deps ['<groupId>|<artifactId>'], mods}; None when unreadable."""
     try:
         x = ET.parse(pom).getroot()
     except (OSError, ET.ParseError):
@@ -62,7 +62,7 @@ def _up(d):
 
 
 def reactor_poms(d):
-    """Get-KitReactorPoms: the topmost aggregator above module folder d (up to the git root) -> {root, all: artifactId -> pom info}."""
+    """The topmost aggregator above module folder d (up to the git root) -> {root, all: artifactId -> pom info}."""
     root, cur, al = None, _up(d), {}
     for _ in range(12):
         if not cur:
@@ -87,7 +87,7 @@ def reactor_poms(d):
 
 
 def reactor_needs(mine, al):
-    """Get-KitReactorNeeds: the modules of al that mine depends on (transitively) -> artifactId -> pom info."""
+    """The modules of al that mine depends on (transitively) -> artifactId -> pom info."""
     need, todo = {}, list((mine or {}).get('deps') or [])
     while todo:
         dg, _, k = todo.pop(0).partition('|')
@@ -100,7 +100,7 @@ def reactor_needs(mine, al):
 
 
 def reactor_between(need, mods):
-    """Get-KitReactorBetween: keys of need in mods (same folder) or depending, within need, on one."""
+    """Keys of need in mods (same folder) or depending, within need, on one."""
     keep = {}
 
     def visit(k):
@@ -123,7 +123,7 @@ def _mtime(f):
 
 
 def reactor_stale(need, wt=''):
-    """Get-KitReactorStale: need modules with no local-repo artefact or a pom / src/main file newer than it; wt: its last commit time."""
+    """Need modules with no local-repo artefact or a pom / src/main file newer than it; wt: its last commit time."""
     repo = os.environ.get('MAVEN_REPO_LOCAL') or osp.join(osp.expanduser('~'), '.m2', 'repository')
     stale = {}
     for p in need.values():
@@ -163,7 +163,7 @@ def _stamps(fn):
 
 
 def add_reactor_test_flags(cmd, ck):
-    """Add-KitReactorTestFlags: the step's command, built in one reactor with its stale deps (never installed)."""
+    """The step's command, built in one reactor with its stale deps (never installed)."""
     stt = ck.setdefault('state', {})
     stt['main_skip'] = stt['java_inc'] = None   # armed per step: a non-Maven step records nothing
     d = ck['dir']
@@ -216,12 +216,11 @@ def add_reactor_test_flags(cmd, ck):
 
 # ---- engine: a container engine answers before Testcontainers tests (a configured runtime is leased)
 def jvm_test_prep(ck):
-    """Invoke-KitJvmTestPrep."""
     return test_docker_for_container_tests(ck)
 
 
 def exit_container_local(only_container, ck):
-    """Exit-KitContainerLocal: tests.containerWhen {"<repo>/<module>" glob: [path globs]}: no persistence change -> NOT RUN (exit 0)."""
+    """tests.containerWhen {"<repo>/<module>" glob: [path globs]}: no persistence change -> NOT RUN (exit 0)."""
     from _kit.config import setting
     from crafty.lib.scope import glob_rx
     cw = setting('tests.containerWhen', None)
@@ -483,7 +482,7 @@ def _touch(wt, fs):
 
 
 def java_inc_plan(wt, d, cmd, o, rec, deps, with_tests=False):
-    """Get-KitJavaIncPlan: {mode incremental | verify | full, cmd, base, why, head, n, touched, ...} of module d in worktree wt."""
+    """{mode incremental | verify | full, cmd, base, why, head, n, touched, ...} of module d in worktree wt."""
     rec = rec or {}
     rel = osp.relpath(d, wt).replace('\\', '/')
     src = 'src/main/java' if rel == '.' else f'{rel}/src/main/java'

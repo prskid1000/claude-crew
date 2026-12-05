@@ -14,7 +14,7 @@ RESULT_ROW_KEYS = ('id', 'subtask_id', 'case', 'screen', 'result', 'defect', 'kn
 
 
 def use_retry_results(d):
-    """Use-KitRetryResults: a scoped retry's file is the item's result when the first attempt wrote no results.json."""
+    """A scoped retry's file is the item's result when the first attempt wrote no results.json."""
     rj, rr = osp.join(d, 'results.json'), osp.join(d, 'results-retry.json')
     if not osp.exists(rj) and osp.exists(rr):
         shutil.copyfile(rr, rj)

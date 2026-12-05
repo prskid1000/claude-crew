@@ -1,7 +1,7 @@
 """envy verbs (envy.py L1954-2412: Test-EnvyVerb, Invoke-LocalEnv, Ensure-Loop, New-Request, Exit-Request, Wait-Until, Wait-Request, Wait-Up, Show-Status, the verb switch).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L13 base · L45 former-shell value rendering · L93 lane names in shown text ·
-  L181 private _kit stand-ins / lib/wt_pool.py · L254 verb helpers · L534 the verb · L646 verb bodies · L1289 entry verbs"""
+  L181 private _kit stand-ins / lib/wt_pool.py · L253 verb helpers · L533 the verb · L645 verb bodies · L1288 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -90,7 +90,7 @@ def _one(xs):
     return None if not xs else xs[0] if len(xs) == 1 else xs
 
 
-# ---- lane names in shown text: lib/wt_pool.py Get-KitLaneNames, Get-KitLaneAlias, ConvertTo-KitLaneText, ConvertFrom-KitLaneLabel
+# ---- lane names in shown text: lib/wt_pool.py lane_names, lane_alias, _lane_text, from_lane_label
 def _lane_names():
     envs = kc.setting('localEnv.envs', None)
     if not envs:
@@ -132,7 +132,7 @@ def _lane_alias():
 
 
 def _lane_text(text):
-    """ConvertTo-KitLaneText: <env><k> as a word, a base env before ' · ' or after 'env ' / 'lane ' -> its pool label."""
+    """<env><k> as a word, a base env before ' · ' or after 'env ' / 'lane ' -> its pool label."""
     global _LANE_RX
     if not text:
         return text
@@ -180,7 +180,7 @@ def _say(x):
 
 # ---- private _kit stand-ins / lib/wt_pool.py: private _kit stand-ins / lib/wt_pool.py
 def _proc_snap():
-    """Get-KitProcSnap: {procs: pid -> working set, kids: ppid -> [pid], names: pid -> name}."""
+    """{procs: pid -> working set, kids: ppid -> [pid], names: pid -> name}."""
     import psutil
     snap = {'procs': {}, 'kids': {}, 'names': {}}
     for p in psutil.process_iter(['pid', 'ppid', 'memory_info', 'name']):
@@ -192,7 +192,7 @@ def _proc_snap():
 
 
 def _lease_last():
-    """Get-KitLeaseLast: '<kind>|<name>' -> its newest release / reclaim line."""
+    """'<kind>|<name>' -> its newest release / reclaim line."""
     m = {}
     t = None
     try:
@@ -211,7 +211,6 @@ def _lease_last():
 
 
 def _lease_last_text(o):
-    """Format-KitLeaseLast."""
     if not o:
         return 'never'
     r, ev = _s(o.get('reason')), _s(o.get('event'))
@@ -220,7 +219,7 @@ def _lease_last_text(o):
 
 
 def _slot_foreign(d, agent):
-    """Get-KitSlotForeign (lib/wt_pool.py): the crafty port's when present, else '' (no pool slot check)."""
+    """lib/wt_pool.py: the crafty port's when present, else '' (no pool slot check)."""
     try:
         return importlib.import_module('crafty.lib.wt_pool').slot_foreign(d, agent) or ''
     except (ImportError, AttributeError):
@@ -238,7 +237,7 @@ def _lane_pool(fn, *a, **k):
 
 
 def _poll(sec):
-    """Wait-KitPoll: KIT_POLL_MS is the tests' fake clock."""
+    """KIT_POLL_MS is the tests' fake clock."""
     ms = os.environ.get('KIT_POLL_MS')
     time.sleep(int(ms) / 1000 if ms else sec)
 

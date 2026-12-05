@@ -47,13 +47,13 @@ def _full(x):
 
 
 def orphan_base(kit):
-    """Get-KitOrphanBase: kitBranch, else origin/HEAD's branch, else main."""
+    """kitBranch, else origin/HEAD's branch, else main."""
     kb = str(config.setting('kitBranch', '') or '').strip() or re.sub(r'^origin/', '', _g1(kit, 'symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD'))
     return kb or 'main'
 
 
 def orphan_live(path, branch, rows):
-    """Test-KitOrphanLive: a live row runs the run the folder or branch names, or claims the worktree."""
+    """A live row runs the run the folder or branch names, or claims the worktree."""
     p = _full(path) if path else ''
     names = [x.lower() for x in (re.sub(r'-?\.claude$', '', osp.basename(str(path).rstrip('\\/'))) if path else '', re.sub(r'^kit/', '', branch or '')) if x]
     return any(str(r.get('run') or '').lower() in names or (p and any(_full(w) == p for w in config.split_list(r.get('worktrees') or [])))
@@ -74,12 +74,12 @@ def _live_rows(rows, now, grace):
 
 
 def format_agent(type_, desc, prompt):
-    """Format-KitOrphanAgent: the ACT line's relaunch, a ready Agent call."""
+    """The ACT line's relaunch, a ready Agent call."""
     return 'Agent(' + json.dumps({'subagent_type': type_, 'description': desc, 'prompt': prompt}, ensure_ascii=False, separators=(',', ':')) + ')'
 
 
 def save(rec):
-    """Save-KitOrphan: one record per orphan ('since' kept); returns the file."""
+    """One record per orphan ('since' kept); returns the file."""
     f = osp.join(paths.kit_path('orphans', create=True), re.sub(r'[^\w.-]', '_', rec['name']) + '.json')
     old = jsonio.read_json(f) if osp.exists(f) else None
     rec['since'] = str((old or {}).get('since') or '') or paths.kit_stamp()
@@ -96,7 +96,7 @@ def _path_of(line):
 
 
 def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, rescue_min=None):
-    """Get-KitOrphanWork: finds, rescues (auto_fix) and records orphans."""
+    """Finds, rescues (auto_fix) and records orphans."""
     now, kit = now or util.now(), kit or paths.KIT_DIR
     grace = float(config.setting('idle.graceMinutes', 10) if grace_min is None else grace_min)
     rescue = max(grace, util.fparam('supervise.stuckMinutes')) if rescue_min is None else rescue_min
@@ -197,7 +197,7 @@ def _dev():
 
 # ---- slot: a pool slot lease with no live holder past the grace (supervise -AutoFix)
 def orphan_slot(ls):
-    """Invoke-KitOrphanSlot: WIP to origin wip/<branch>, a record with the relaunch line, then wt release; returns its line."""
+    """WIP to origin wip/<branch>, a record with the relaunch line, then wt release; returns its line."""
     from _kit import host, leases
     path, br, repo, agent = str(ls.get('path') or ''), str(ls.get('branch') or ''), str(ls.get('repo') or ''), str(ls.get('agent') or '')
     wip = host.wip_snapshot(path, 'orphan') if br and osp.exists(path) else ''
@@ -224,7 +224,7 @@ def _remote_gone(repo, branch):
 
 
 def orphan_records(kit=None):
-    """Get-KitOrphanRecords: open records (each with 'file')."""
+    """Open records (each with 'file')."""
     kit = kit or paths.KIT_DIR
     base, out = orphan_base(kit), []
     for o in util.read_json_files(paths.kit_path('orphans')):
@@ -252,7 +252,7 @@ def orphan_records(kit=None):
 
 # ---- flags: supervise and SessionStart
 def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None):
-    """Get-KitSuperviseFlagsOrphans: ACT ORPHAN per open record (after a find / rescue pass)."""
+    """ACT ORPHAN per open record (after a find / rescue pass)."""
     kit, at = kit or paths.KIT_DIR, at or util.now()
     if not kit:
         return []
@@ -266,7 +266,7 @@ def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None):
 
 
 def health_lines_orphans(kit=None):
-    """Get-KitHealthLinesOrphans: a dead session's orphans are seen by the next one."""
+    """A dead session's orphans are seen by the next one."""
     n = orphan_records(kit)
     if not n:
         return None
@@ -276,7 +276,7 @@ def health_lines_orphans(kit=None):
 
 # ---- status agents: bossy status -Agents (claims vs what lives)
 def status_agents(now=None, board=None, grace_min=None):
-    """Get-KitStatusAgents: live = a beat or transcript write within the grace; STALLED = holder lives, agent silent; DEAD = holder gone."""
+    """Live = a beat or transcript write within the grace; STALLED = holder lives, agent silent; DEAD = holder gone."""
     now = now or util.now()
     grace = float(config.setting('idle.graceMinutes', 10) if grace_min is None else grace_min)
     rows = [r for r in (board if board is not None else util.read_json_files(paths.kit_path('board'))) if str(r.get('status')) != 'left']
@@ -296,7 +296,6 @@ def status_agents(now=None, board=None, grace_min=None):
 
 
 def format_status_agents(rows):
-    """Format-KitStatusAgents."""
     if not rows:
         return ['agents: no board row claims to run']
     fmt = '{:<28} {:<24} {:<8} {:<7} {:<6} {}'

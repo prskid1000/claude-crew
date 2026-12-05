@@ -35,7 +35,7 @@ _ENV_DEC = re.compile(r'\bKIT_DECISION\s*=\s*[\'"]?(?P<d>dec(?:-[a-z0-9]+)*|d-\d
 
 
 def check_deployed_env(a, verb=None):
-    """Register-KitAdapter guard deployed-env: a deployed env's config or runtime changed by hand needs KIT_DECISION=<id> (K56)."""
+    """Guard deployed-env: a deployed env's config or runtime changed by hand needs KIT_DECISION=<id> (K56)."""
     # 2026-11-17: a tester's env-option toggle restarted a test env twice; quoted text is data, a -c / -Command payload a command
     env_chg = env_change_rx()
     if not env_chg:
@@ -92,7 +92,7 @@ _LW_ARCHIVE = re.compile(r'\bgit\b(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?))*\s+ar
 
 
 def check_large_writes(a, verb=None):
-    """Register-KitAdapter guard large-writes: a row generator past data.maxRows, a shared-DB scratch schema, a big import, a full dump, a copied tree."""
+    """Guard large-writes: a row generator past data.maxRows, a shared-DB scratch schema, a big import, a full dump, a copied tree."""
     lw = str(a.get('raw') or '')
     # cheap first: no trigger word, no rule; a lone envy.py call (its own SQL) passes
     if not lw or not _LW_TRIG.search(lw) or (_LW_ENVY.search(lw) and not re.search(r'[;&|]', lw)):
@@ -169,7 +169,7 @@ def _pw_hit(text):
 
 
 def login_literal(path, text):
-    """Test-KitLoginLiteral: a work/agents file with a password literal next to a login -> the deny text, else ''."""
+    """A work/agents file with a password literal next to a login -> the deny text, else ''."""
     path, text = str(path or ''), str(text or '')
     # a browser's --user-data-dir is no login (retro tidy-6); a key or a form word / verdict value is no secret (audit 2026-11-27)
     if (not re.search(r'[\\/]work[\\/]agents[\\/]', path, re.I)
@@ -193,7 +193,7 @@ _SEC_MSG = [
 
 
 def check_secrets(a, verb=None):
-    """Register-KitAdapter guard secrets: no command reads or prints the secret store's files."""
+    """Guard secrets: no command reads or prints the secret store's files."""
     sec_cmd = str(a.get('raw') or '')
     if re.search(r'\bcommit\b', sec_cmd, re.I):
         for rx, rep in _SEC_MSG:
@@ -219,7 +219,7 @@ adapters.register('guard', 'secrets', {'check': check_secrets})
 
 # ---- full-tests: rule-full-near (owner 2026-12-01 "dont allow full test run"): an agent runs its change's areas and named tests
 def check_full_tests(a, verb=None):
-    """Register-KitAdapter guard full-tests: no wide kit-tests run or whole product suite by an agent (the idle runs or a person's)."""
+    """Guard full-tests: no wide kit-tests run or whole product suite by an agent (the idle runs or a person's)."""
     if not str((a.get('hook') or {}).get('agent_id') or ''):
         return None   # the main session: a person's word runs there
     ft = str(a.get('cmd') or '')   # quoted text dropped: a message naming the flags is no run

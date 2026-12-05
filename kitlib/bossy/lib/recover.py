@@ -2,7 +2,7 @@
 resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py recover [-RunId <id>] [-Run a,b] [-Hours 24] [-MaxSeconds 150] [-Takeover] | pause ... | resume -Run <run> | -All.
 Exit codes: 0 ok · 1 OFFLINE · 2 usage.
-Sections: L18 area · L178 recover · L379 pause · L400 resume"""
+Sections: L18 area · L178 recover · L379 pause · L399 resume"""
 import datetime, glob, json, os, re, select, socket
 import os.path as osp
 
@@ -30,7 +30,7 @@ def _try(fn):
 
 
 def online(host_name=None, ms=5000, port=None):
-    """Test-KitOnline: a TCP connect to the git host, all addresses at once (a single connect hung on dead IPv6)."""
+    """A TCP connect to the git host, all addresses at once (a single connect hung on dead IPv6)."""
     if os.environ.get('KIT_OFFLINE'):
         return os.environ['KIT_OFFLINE'] == '0'
     host_name = host_name or config.conf().git_host
@@ -61,7 +61,7 @@ def online(host_name=None, ms=5000, port=None):
 
 
 def area_state(ag, stored=(), wts=(), since=None, others=(), reported=()):
-    """Get-KitAreaState: each item's done steps from MRs (pinned, reported, area branch, task, mention), tracker, testing doc;
+    """Each item's done steps from MRs (pinned, reported, area branch, task, mention), tracker, testing doc;
     MRs created before since are earlier work."""
     from _kit import host, tracker
     txt = f"{ag.get('items') or ''} {ag.get('note') or ''}"
@@ -378,7 +378,6 @@ def recover(*, run_id='', run: list = None, hours: int = 24, max_seconds: int = 
 
 # ---- pause: checkpoint, commit WIP, release leases, stop (the finisher: supervise_resources start_pause)
 def wt_state(d):
-    """Get-KitWtState."""
     if not osp.exists(d):
         return {'dir': d, 'gone': True, 'dirty': []}
     return {'dir': d, 'branch': _git1(d, 'branch', '--show-current'), 'head': _git1(d, 'rev-parse', '--short', 'HEAD'),
@@ -386,7 +385,7 @@ def wt_state(d):
 
 
 def set_launch_field(files, name, value):
-    """Set-KitLaunchField: one field on launch records (None removes it)."""
+    """One field on launch records (None removes it)."""
     for x in [f for f in files if f and osp.exists(f)]:
         util.update_entry(x, lambda j: {**{k: v for k, v in j.items() if k != name}, **({} if value is None else {name: value})})
 
@@ -402,7 +401,7 @@ _MR_NOW = {}   # one fresh read per MR per resume: agents share MRs
 
 
 def step_evidence(st):
-    """Test-KitStepEvidence: an MR step -> its live state; a sha -> present in the worktree; else 'recorded'."""
+    """An MR step -> its live state; a sha -> present in the worktree; else 'recorded'."""
     from _kit import host
     e = str(st.get('evidence') or '').strip()
     u = None

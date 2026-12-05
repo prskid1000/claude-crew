@@ -24,7 +24,7 @@ _WIN = os.name == 'nt'
 
 # ---- helpers: guard scope, Windows paths, bash words, the python shim, Git Bash, parsers
 def _int(key):
-    """[int](Get-KitParam key): rounded, 0 when unset."""
+    """[int](param key): rounded, 0 when unset."""
     return int(round(pnum(key)))
 
 
@@ -97,7 +97,7 @@ def _ls(d, dirs):
 
 
 def _bash_word(text, at):
-    """Get-KitBashWord: the bash word at `at`, quotes removed ($vars kept): (value, next index); value None = an open quote."""
+    """The bash word at `at`, quotes removed ($vars kept): (value, next index); value None = an open quote."""
     sb, i, n = [], at, len(text)
     while i < n and not text[i].isspace() and text[i] not in ';|&<>()':
         ch = text[i]
@@ -127,7 +127,7 @@ def _bash_word(text, at):
 
 
 def bash_words(text, source=False):
-    """Get-KitBashWords: every bash word of one command segment; source: as written (quotes kept)."""
+    """Every bash word of one command segment; source: as written (quotes kept)."""
     out, i, text = [], 0, text or ''
     while i < len(text):
         while i < len(text) and text[i].isspace():
@@ -145,13 +145,13 @@ def bash_words(text, source=False):
 
 
 def bash_expansion(word):
-    """Get-KitBashExpansion: what Bash expands in a word as written: '`' (command substitution), '$', or ''."""
+    """What Bash expands in a word as written: '`' (command substitution), '$', or ''."""
     live = re.sub(r'\\[$`"\\]', '', re.sub(r"'[^']*'", '', word))
     return '`' if '`' in live else '$' if re.search(r'\$[\w{(?@*#!-]', live) else ''
 
 
 def py_code(words):
-    """Get-KitPyCode: the -c code of a bare python / python3 / py call (its options first), else None."""
+    """The -c code of a bare python / python3 / py call (its options first), else None."""
     at = next((k for k, w in enumerate(words) if re.match(r'^py(thon[\d.]*)?(\.exe)?$', w, re.I)), -1)
     if at < 0:
         return None
@@ -174,7 +174,7 @@ _SHIM = {}
 
 
 def py_shim():
-    """Get-KitPyShim: the python on PATH when it is a .bat / .cmd shim (pyenv-win); KIT_PY_SHIM: tests ('0' = none)."""
+    """The python on PATH when it is a .bat / .cmd shim (pyenv-win); KIT_PY_SHIM: tests ('0' = none)."""
     if 'v' not in _SHIM:
         ev = os.environ.get('KIT_PY_SHIM', '')
         if ev:
@@ -186,7 +186,7 @@ def py_shim():
 
 
 def py_real():
-    """Get-KitPyReal: the python.exe behind the shim, / separators, '' = unknown; cached a day (cache/python-exe.txt: shim, exe). KIT_PY_REAL: tests."""
+    """The python.exe behind the shim, / separators, '' = unknown; cached a day (cache/python-exe.txt: shim, exe). KIT_PY_REAL: tests."""
     if os.environ.get('KIT_PY_SHIM'):
         return os.environ.get('KIT_PY_REAL', '').replace('\\', '/')
     shim = py_shim()
@@ -226,7 +226,7 @@ _GITBASH = {}
 
 
 def git_bash():
-    """Get-KitGitBash: Git for Windows' bash.exe (never WSL's System32 bash); elsewhere /bin/bash."""
+    """Git for Windows' bash.exe (never WSL's System32 bash); elsewhere /bin/bash."""
     if 'v' not in _GITBASH:
         if not _WIN:
             _GITBASH['v'] = '/bin/bash'
@@ -239,7 +239,7 @@ def git_bash():
 
 
 def bash_parse(text):
-    """Test-KitBashParse: bash -n's first error line ('' = parses, no bash, or no answer within guard.bashParseMs)."""
+    """Bash -n's first error line ('' = parses, no bash, or no answer within guard.bashParseMs)."""
     exe = git_bash()
     if not exe:
         return ''
@@ -302,13 +302,13 @@ def _ps(op, texts):
 
 
 def ps_parse_error(text):
-    """Get-KitPsParseError: the first parse error: 'line <n>: <message>' ('' = parses or no parser)."""
+    """The first parse error: 'line <n>: <message>' ('' = parses or no parser)."""
     r = _ps('parse', [text])
     return str(r[0] or '') if r else ''
 
 
 def ps_case_clash(*texts):
-    """Find-KitPsCaseClash: per text, the variables assigned under two spellings in one scope ('$a (line 3) / $A (line 9)')."""
+    """Per text, the variables assigned under two spellings in one scope ('$a (line 3) / $A (line 9)')."""
     r = _ps('clash', texts) or [[] for _ in texts]
     return [[str(x) for x in (v if isinstance(v, list) else [v] if v else [])] for v in r]
 
@@ -325,7 +325,7 @@ def ps_cmd_asts(text):
 
 
 def ansi_cr(text):
-    """Find-KitAnsiCr: a $'..\\r..' inside $(...): Git Bash drops the CR, two in one "..." fail (eval: unexpected EOF); bash -n passes."""
+    """A $'..\\r..' inside $(...): Git Bash drops the CR, two in one "..." fail (eval: unexpected EOF); bash -n passes."""
     stack, i, n = [], 0, len(text)
     while i < n:
         ch = text[i]
@@ -364,7 +364,7 @@ _NET_TYPE = {str: 'String', bool: 'Boolean', int: 'Int64', float: 'Double', dict
 
 
 def json_shape(node, depth=0):
-    """Get-KitJsonShape: one-line shape of parsed JSON: {a, b: [3] of {c, d}} (2 levels, 10 keys each)."""
+    """one-line shape of parsed JSON: {a, b: [3] of {c, d}} (2 levels, 10 keys each)."""
     if isinstance(node, dict):
         ks = [f'{k}: {json_shape(v, depth + 1)}' if depth < 1 and isinstance(v, (dict, list)) else str(k) for k, v in list(node.items())[:10]]
         return '{' + ', '.join(ks) + (', ...' if len(node) > 10 else '') + '}'
@@ -378,7 +378,7 @@ def json_shape(node, depth=0):
 
 
 def json_keys(node, want):
-    """Get-KitJsonKeys: the wanted keys found nowhere in parsed JSON (keys or string values: Counter / groupby keys), early stop."""
+    """The wanted keys found nowhere in parsed JSON (keys or string values: Counter / groupby keys), early stop."""
     left = list(want)
     stack = [node]
     while stack and left:
@@ -402,7 +402,7 @@ _PY_WANT = re.compile(r'(?<=[\w)\]])\[\s*(?P<q1>[\'"])(?P<k1>[^\'"\r\n]{1,80})(?
 
 
 def py_file_read(code, dir_, raw):
-    """Test-KitPyFileRead: a missing literal file -> {'deny'} with near names; one json.load without a key the code indexes -> {'note'}; else None."""
+    """A missing literal file -> {'deny'} with near names; one json.load without a key the code indexes -> {'note'}; else None."""
     if re.search(r'\b(exists|isfile|is_file|glob)\(|\bexcept\b|\bwalk\(|listdir\(', code, re.I):
         return None   # the code checks or lists itself
     opens = [m.group('f') for m in _PY_OPEN.finditer(code)
@@ -485,7 +485,7 @@ def py_file_read(code, dir_, raw):
 
 # ---- edits: Write / Edit / MultiEdit content of an agent's own script (case clash); only new problems count
 def script_edit(path, tool_input):
-    """Test-KitScriptEdit: a Write / Edit of an existing notebook, or an agent script edit that adds a case clash -> deny text, else None."""
+    """A Write / Edit of an existing notebook, or an agent script edit that adds a case clash -> deny text, else None."""
     ti = tool_input or {}
     fp = str(ti.get('file_path') or '')
     if re.search(r'\.ipynb$', fp, re.I) and os.path.isfile(fp) and base_mode('notebook') == 'on':
@@ -532,7 +532,7 @@ def _py_risky(code):
 
 
 def check_script_faults(a, verb=None):
-    """Register-KitAdapter guard script-faults: deny (or rewrite) commands that fail the same way again and again; each names its fix."""
+    """Guard script-faults: deny (or rewrite) commands that fail the same way again and again; each names its fix."""
     raw, rw = str(a.get('raw') or ''), str(a.get('rw') or '')
     hook = a.get('hook') or {}
     tool = str(hook.get('tool_name') or '')
@@ -780,7 +780,7 @@ _FD_CD = re.compile(r'(?:^|[;&\n])\s*cd\s+(?P<d>"[^"]+"|\'[^\']+\'|[^\s;&|]+)')
 
 
 def check_file_dumps(a, verb=None):
-    """Register-KitAdapter guard file-dumps: a whole-file cat / type / Get-Content over guard.kitReadLines / guard.readMaxLines."""
+    """Guard file-dumps: a whole-file cat / type / Get-Content over guard.kitReadLines / guard.readMaxLines."""
     hook = a.get('hook') or {}
     cwd = str(hook.get('cwd') or '') or os.getcwd()
     body = re.sub(r'\s\d?>&\d|\s\d>\s*\S+', ' ', _DOC_BODY.sub(r'<<doc\3', str(a.get('raw') or '')))   # 2>&1, 2>/dev/null: stderr only
@@ -832,7 +832,7 @@ _DEFERRED = ('webfetch', 'websearch', 'notebookedit', 'lsp', 'monitor', 'tasksto
 
 
 def base_mode(cls):
-    """Get-KitBaseMode: on | warn | off for a base-tool class."""
+    """On | warn | off for a base-tool class."""
     if os.environ.get('KIT_GUARD_BASETOOLS'):
         return os.environ['KIT_GUARD_BASETOOLS']
     m = str(setting(f'guard.baseTools.{cls}', '') or '').lower()
@@ -840,7 +840,7 @@ def base_mode(cls):
 
 
 def base_tool(tool):
-    """Get-KitBaseTool: the tool's name here (a local model proxy on loopback may serve its own: guard.baseTools.local.<Tool>)."""
+    """The tool's name here (a local model proxy on loopback may serve its own: guard.baseTools.local.<Tool>)."""
     if re.match(r'^https?://(localhost|127\.[\d.]+|\[::1\])(:|/|$)', os.environ.get('ANTHROPIC_BASE_URL', ''), re.I) and (
             own := str(setting(f'guard.baseTools.local.{tool}', '') or '')):
         return own
@@ -850,7 +850,7 @@ def base_tool(tool):
 
 
 def in_workflow(hook):
-    """Test-KitInWorkflow: a workflow step agent (its turn end is its result: a Monitor notice never reaches it)."""
+    """A workflow step agent (its turn end is its result: a Monitor notice never reaches it)."""
     sub, tp = str((hook or {}).get('agent_id') or ''), str((hook or {}).get('transcript_path') or '')
     if not sub or not tp:
         return False
@@ -870,7 +870,7 @@ def in_workflow(hook):
 
 
 def format_base_call(cls, p, cwd, head):
-    """Format-KitBaseCall: the exact base-tool call for a denied command: its own pattern, paths and limits (retro tidy-13)."""
+    """The exact base-tool call for a denied command: its own pattern, paths and limits (retro tidy-13)."""
     av = list(p.get('args') or [])
     hl = f' head_limit {head}' if head else ''
     leaf, text = p.get('leaf') or '', p.get('text') or ''
@@ -991,7 +991,7 @@ def format_base_call(cls, p, cwd, head):
 
 
 def split_shell_statements(text, tool):
-    """Split-KitShellStatements: statements (; && || & newline), each a list of its pipeline's commands (|)."""
+    """Statements (; && || & newline), each a list of its pipeline's commands (|)."""
     out, cmds, sb, q, bash, piped = [], [], [], '', tool == 'Bash', False
     esc = '\\' if bash else '`'
 
@@ -1068,7 +1068,7 @@ def split_shell_statements(text, tool):
 
 
 def free_step(p):
-    """Test-KitFreeStep: a chain step that changes nothing (free under guard.chainMaxSegments, owner 2026-12-01)."""
+    """A chain step that changes nothing (free under guard.chainMaxSegments, owner 2026-12-01)."""
     text, leaf, av = p.get('text') or '', p.get('leaf') or '', list(p.get('args') or [])
     if re.search(r'^\$\w+\s*=\s*(\'[^\']*\'|"[^"]*")$', text, re.I) or (leaf == '' and not re.search(r'\$\(|`', text)):
         return True
@@ -1100,7 +1100,7 @@ def _size(t):
 
 
 def check_base_tools(a, verb=None):
-    """Register-KitAdapter guard base-tools: a Bash / PowerShell command doing a base tool's job is denied (or noted) with that tool."""
+    """Guard base-tools: a Bash / PowerShell command doing a base tool's job is denied (or noted) with that tool."""
     hook = a.get('hook') or {}
     tool = str(hook.get('tool_name') or '')
     if tool not in ('Bash', 'PowerShell'):

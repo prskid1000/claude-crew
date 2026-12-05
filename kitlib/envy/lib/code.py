@@ -73,7 +73,7 @@ def _add_tool_flags(cmd, flags):
 
 
 def _param_elapsed(key, t0, failed=False, context=''):
-    """Add-KitParamElapsed (_kit.params): a timing observation (params obs) unless it failed short of the timeout; never raises."""
+    """_kit.params: a timing observation (params obs) unless it failed short of the timeout; never raises."""
     try:
         u = {'ms': 1000, 's': 1, 'min': 1 / 60, 'h': 1 / 3600}.get(str((kitlib.param_spec(key) or {}).get('unit')))
         if not u:
@@ -90,7 +90,7 @@ def _param_elapsed(key, t0, failed=False, context=''):
 
 
 def _set_commit_env():
-    """Set-KitCommitEnv (crafty/lib/process_gates.py): commit.env vars + the precommitStrict variable -> the earlier values."""
+    """crafty/lib/process_gates.py: commit.env vars + the precommitStrict variable -> the earlier values."""
     vs = {str(k): str(v) for k, v in (kc.setting('commit.env', None) or {}).items()}
     ps = kc.setting('commit.precommitStrict', None)
     ps = ps if isinstance(ps, dict) else {}
@@ -129,7 +129,7 @@ def _merged_mrs(d, branch, target):
 
 
 def _rebased_copy(d, sha, mr_sha):
-    """Test-KitRebasedCopy (crafty/lib/wt_pool.py): each own non-merge commit has a same-subject commit on the MR's side."""
+    """crafty/lib/wt_pool.py: each own non-merge commit has a same-subject commit on the MR's side."""
     norm = lambda s: re.sub(r'(\s+[^\w\s(\[][^\s]*)+$', '', s).strip()
     r = _git(d, 'log', '--no-merges', '--format=%s', f'{mr_sha}..{sha}', timeout=60)
     mine = [norm(x) for x in _lines(r.out)]

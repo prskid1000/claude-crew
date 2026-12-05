@@ -1,5 +1,5 @@
 """Shared helpers of the REST tracker vendors (tracker_jira, tracker_azure, tracker_linear, tracker_youtrack: their ps1s each held a
-copy of __TrHttp / __TrBase / __TrPrioName; lib/task_items.py Get-KitTagPruneRows). Not an adapter: registers nothing.
+copy of __TrHttp / __TrBase / __TrPrioName; lib/task_items.py tag_prune_rows). Not an adapter: registers nothing.
 Usage: imported by the tracker vendors. Exit codes: none (library)."""
 import json, mimetypes, os, uuid
 import os.path as osp
@@ -63,7 +63,7 @@ def _raw(method, uri, body, hd, file, ctype, timeout):
 
 
 def tag_prune_rows(space, have, names, count, delete, keep=''):
-    """Get-KitTagPruneRows (lib/task_items.py; crafty.lib.task_items.tag_prune_rows when ported): per tag {space, tag, uses, result};
+    """lib/task_items.py; crafty.lib.task_items.tag_prune_rows when ported: per tag {space, tag, uses, result};
     count(t) -> n | None, delete(t); in use or a status label: skipped; dry run: 'would delete'."""
     f = T.hook('tag_prune_rows')
     if f:

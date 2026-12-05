@@ -367,7 +367,7 @@ META_RX = re.compile(r'\\?<!-- kit:meta -->(.*?)\\?<!-- /kit:meta -->', re.S)   
 
 def meta_read(desc):
     """dec-60: a description's kit table as {key (row Code), area, product, parent, run, ...} (the last table wins; lib/task_items.py
-    Get-KitTaskMeta / Set-KitTaskMeta; Markdown and Jira wiki rows)."""
+    task_meta / set_task_meta; Markdown and Jira wiki rows)."""
     ms = META_RX.findall(str(desc or '').replace('\r\n', '\n'))
     rows = [m for ln in re.sub(r'\\(?=[\W_])', '', ms[-1]).split('\n') if (m := re.match(r'^\s*\|\|?\s*([^|]+?)\s*\|\|?\s*([^|]*?)\s*\|\|?\s*$', ln))] if ms else []
     return {('key' if (n := re.sub(r'\W+', '', m[1].lower())) == 'code' else n): m[2].strip() for m in rows if not re.match(r'^(?:Kit|:?-+:?)$', m[1]) and m[2].strip()}
@@ -453,7 +453,7 @@ def plan_rows(plan, cfg):
                 bad.append(f'naming.titleStrip {rx!r}: {e}')
         title = make('title', {'key': key, 'type': ty, 'outcome': re.sub(r'\s{2,}', ' ', outcome)}, cfg) + (' ' + tail.strip() if tail.strip() else '')
         bad += [f'new title {w}' for w in [name_problem('title', title, cfg, key)] if w]
-        meta = {'key': key, 'area': tag_value('area', key.split('-')[1], cfg), 'product': tag_value('product', key.split('-')[0], cfg)}   # lib/task_items.py New-KitKeyMeta
+        meta = {'key': key, 'area': tag_value('area', key.split('-')[1], cfg), 'product': tag_value('product', key.split('-')[0], cfg)}   # lib/task_items.py key_meta
         wave = next((m[1] for h in live if (m := re.match(r'(?i)wave\b.*?(\d+)\s*$', str(h)))), '') or it.get('wave') or ''   # a live label, else the kit's order record
         try:
             tg = tags({'key': key, 'kind': ty, **({'level': it['level']} if it.get('level') else {})}, live, cfg)
@@ -502,7 +502,7 @@ def cmd_naming(rest):
             return 1
         print(n)
         return 0
-    if verb == 'tags':   # JSON for the adapters (lib/task_items.py Set-KitTaskTags, devtools.py doc / MR labels)
+    if verb == 'tags':   # JSON for the adapters (lib/task_items.py set_task_tags, devtools.py doc / MR labels)
         hv = rest[rest.index('--have') + 1] if '--have' in rest and rest.index('--have') + 1 < len(rest) else ''
         try:
             print(json.dumps(tags(dict(x.split('=', 1) for x in a[1:] if '=' in x), [h for h in hv.split(',') if h.strip()], cfg), ensure_ascii=False))
@@ -581,7 +581,7 @@ def lint_hook(k, problems, flags):
     """NAME-CONFIG: a naming registry entry that is no 2-6 letter code (the live names: `naming scan`, WARN-level).
     NAME-FILE: a script name off its language's rule (py snake_case; ps1 / mjs / js kebab-case), except hook entry points (hook_entry_names).
     NAME-PADDED: kit code making a name with a padded counter or a date (PAD_RX).
-    NAME-NUMBER: kit code making a counter name (New-KitId / next_id) with no `NAME-NUMBER: <why>` on the line (owner 2026-11-25)."""
+    NAME-NUMBER: kit code making a counter name (new_id / next_id) with no `NAME-NUMBER: <why>` on the line (owner 2026-11-25)."""
     c = local_config(k.dir, 'kit.local.json').get('naming') or {}
     for reg in ('products', 'areas'):
         for code in (c.get(reg) or {}):
@@ -605,7 +605,7 @@ def lint_hook(k, problems, flags):
 
 
 def warn_hook(k):
-    """NAME-BACKUP: a backup beside the live config other than `<file>.bak` (latest) / `<file>.bak.prev` (Get-KitBakName, owner
+    """NAME-BACKUP: a backup beside the live config other than `<file>.bak` (latest) / `<file>.bak.prev` (bak_name, owner
     2026-11-24: no counter, no date; the old `.bak-<nnnn>` / `.bak-<yyyyMMdd-HHmmss>` pass)."""
     out = []
     for base in {k.dir, main_clone(k.dir)}:

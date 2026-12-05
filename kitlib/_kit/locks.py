@@ -1,4 +1,4 @@
-"""Locks (_kit.locks.locked, Test-KitLockHeld, New-KitGateMutex): machine-wide named mutexes and lock files.
+"""Locks (_kit.locks.locked, lock_held, gate_mutex): machine-wide named mutexes and lock files.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, os, re, sys, time
 import os.path as osp
@@ -17,7 +17,7 @@ def _lock_byte(fd, on=True):
 
 @contextlib.contextmanager
 def locked(path, stale=120):
-    """Invoke-KitLocked: <path>.lock, byte 0 held (the OS frees it when the holder dies); never runs unlocked: TimeoutError
+    """<path>.lock, byte 0 held (the OS frees it when the holder dies); never runs unlocked: TimeoutError
     after stale + 10 s. macOS: create-new + delete, a stale lock taken over."""
     lock, fd, end = path + '.lock', None, time.time() + stale + 10
     os.makedirs(osp.dirname(osp.abspath(lock)), exist_ok=True)
@@ -63,7 +63,7 @@ def locked(path, stale=120):
 
 
 def lock_held(path):
-    """Test-KitLockHeld: another process holds <path>.lock now."""
+    """Another process holds <path>.lock now."""
     lock = path + '.lock'
     if not osp.exists(lock):
         return False

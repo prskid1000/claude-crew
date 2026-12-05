@@ -18,12 +18,12 @@ PROC_MEMO = None   # $script:KitProcMemo: status.sweep_memo() sets {} -> the fir
 
 # ---- files: kit temp, copies with the fewest writes
 def temp_dir():
-    """Get-KitTemp: kit scratch in <runtime>/tmp, never the OS temp (lint ARCH-TEMP)."""
+    """Kit scratch in <runtime>/tmp, never the OS temp (lint ARCH-TEMP)."""
     return paths.kit_path('tmp', create=True)
 
 
 def new_temp_file(extension='.tmp'):
-    """New-KitTempFile: an empty kit-<pid>-<8 hex><ext> in temp_dir() -> path."""
+    """An empty kit-<pid>-<8 hex><ext> in temp_dir() -> path."""
     f = osp.join(temp_dir(), f'kit-{os.getpid()}-{uuid.uuid4().hex[:8]}{extension}')
     open(f, 'w', encoding='utf-8').close()
     return f
@@ -38,7 +38,7 @@ def _sha1(f):
 
 
 def copy_file(src, dst, peers=()):
-    """Copy-KitFile: dst already equal (size + SHA1) -> 'same'; an equal file among peers -> hard link 'linked'; else 'copied'.
+    """Dst already equal (size + SHA1) -> 'same'; an equal file among peers -> hard link 'linked'; else 'copied'.
     dst is removed first, never written through a link."""
     n, memo = osp.getsize(src), {}
 
@@ -128,7 +128,7 @@ def sys_procs(name='', no_command_line=False):
 
 
 def proc_snap():
-    """Get-KitProcSnap: one snapshot shared by many tree_gb calls -> {procs: {pid: bytes}, kids: {ppid: [pid]}, names: {pid: name}}."""
+    """One snapshot shared by many tree_gb calls -> {procs: {pid: bytes}, kids: {ppid: [pid]}, names: {pid: name}}."""
     snap = {'procs': {}, 'kids': {}, 'names': {}}
     for p in sys_procs(no_command_line=True):
         snap['procs'][p['Id']] = p['WorkingSet']
@@ -138,7 +138,7 @@ def proc_snap():
 
 
 def tree_gb(root, snap=None):
-    """Get-KitTreeGB: working set of a process and all its descendants, GB (a reused parent id or pid 0 never loops)."""
+    """Working set of a process and all its descendants, GB (a reused parent id or pid 0 never loops)."""
     snap = snap or proc_snap()
     total, stack, seen = 0.0, [int(root)], set()
     while stack:
@@ -152,7 +152,7 @@ def tree_gb(root, snap=None):
 
 
 def tcp_rows():
-    """Get-KitTcpRows: Windows TCP rows (v4 + v6) from netstat -ano -> [{LocalPort, RemoteAddress, RemotePort, State, OwningProcess}]."""
+    """Windows TCP rows (v4 + v6) from netstat -ano -> [{LocalPort, RemoteAddress, RemotePort, State, OwningProcess}]."""
     out = []
     for l in run_exe('netstat', ['-ano'], 30).out.splitlines():
         f = l.strip().split()
@@ -175,7 +175,7 @@ def stop_process(pid):
 
 # ---- spend: a transcript's token use
 def _spend_lines(t):
-    """Read-KitSpendLines: the newest line with message.usage -> {spend, model}."""
+    """The newest line with message.usage -> {spend, model}."""
     for l in reversed(t):
         if '"usage"' not in l:
             continue
@@ -192,7 +192,7 @@ def _spend_lines(t):
 
 
 def spend(file):
-    """Get-KitSpend: the last usage line of a transcript (reads the last 512 KB, then 8 MB) -> {spend, model}; no usage fields:
+    """The last usage line of a transcript (reads the last 512 KB, then 8 MB) -> {spend, model}; no usage fields:
     bytes / 4 after the last compaction -> {spend, model: '', estimated: True}; None when nothing."""
     if not file or not osp.isfile(file):
         return None
@@ -224,7 +224,7 @@ def spend(file):
 
 
 def memo(cache, key, ttl_sec, getter):
-    """Get-KitMemo: cache[key] while younger than ttl_sec; getter() otherwise (a None result is not memoized)."""
+    """cache[key] while younger than ttl_sec; getter() otherwise (a None result is not memoized)."""
     c = cache.get(key)
     if c and time.time() - c['at'] < ttl_sec:
         return c['v']
@@ -391,7 +391,7 @@ def resolve_tool(*names):
 
 
 def prose_check(kind, text='', path='', warn_skip=False, target='', code_only=False, drop=''):
-    """Test-KitProse: kitbag.py prose --kind <kind> --json -> findings (each also a '[prose] ...' warning on stderr); an unrun
+    """kitbag.py prose --kind <kind> --json -> findings (each also a '[prose] ...' warning on stderr); an unrun
     check -> [] (warn_skip: says why). drop = a regex of findings another check owns. target / code_only: docs.<kind>.code."""
     def skip(why):
         if warn_skip:
@@ -444,7 +444,7 @@ def start_detached(file_path, args=(), cwd=None, log=''):
 
 # ---- env: test-traffic mark, auth headers, worktree roots, origin host
 def test_mark():
-    """Get-KitTestMark: testTraffic mark of kit requests to an env -> {id, headers, ua}; None when testTraffic.mark is false."""
+    """testTraffic mark of kit requests to an env -> {id, headers, ua}; None when testTraffic.mark is false."""
     if setting('testTraffic.mark', True) is False:
         return None
     ag = os.environ.get('CLAUDE_AGENT') or os.environ.get('KIT_AGENT')
@@ -457,7 +457,7 @@ def test_mark():
 
 
 def auth(env, kind='bearer'):
-    """Get-KitAuth: the Authorization header from env var <env> ({} when unset): bearer | token | basic ('user:pass' or ':token')."""
+    """The Authorization header from env var <env> ({} when unset): bearer | token | basic ('user:pass' or ':token')."""
     t = os.environ.get(env or '')
     if not t:
         return {}
@@ -467,7 +467,7 @@ def auth(env, kind='bearer'):
 
 
 def wt_root_for(repo):
-    """Get-KitWtRootFor: wt new's root = the first worktree root; for the kit itself, when that root sits under a folder with
+    """Wt new's root = the first worktree root; for the kit itself, when that root sits under a folder with
     CLAUDE.md / AGENTS.md (it would load them), the kit worktree root instead."""
     c = conf()
     fp = lambda x: osp.abspath(x).rstrip('\\/')

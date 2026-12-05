@@ -13,7 +13,7 @@ from bossy.lib import util
 
 # ---- heartbeat: the E1 cron call, an overdue coordinator (health)
 def beat_prompt():
-    """Get-KitBeatPrompt: the heartbeat cron's prompt, word for word (one source: _kit.leases; old crons naming skills/bossy/bossy.py
+    """The heartbeat cron's prompt, word for word (one source: _kit.leases; old crons naming skills/bossy/bossy.py
     run through its forwarder)."""
     from _kit import leases
     return leases.beat_prompt()
@@ -24,7 +24,7 @@ def _supervise_state():
 
 
 def beat_arm_line(at=None, arm=False):
-    """Get-KitBeatArmLine: a coordinator beat within one interval = a heartbeat cron fires: never a second CronCreate."""
+    """A coordinator beat within one interval = a heartbeat cron fires: never a second CronCreate."""
     at = at or util.now()
     bmin = util.fparam('supervise.heartbeatMinutes', 15)
     hb = beat_holder()
@@ -42,7 +42,7 @@ def beat_arm_line(at=None, arm=False):
 
 
 def last_activity(tx, entry, tool=''):
-    """Get-KitLastActivity (core): the newest of the transcript's last write and the row's beat."""
+    """core: the newest of the transcript's last write and the row's beat."""
     ts = [util.parse_at(entry.get('beat'))] if entry and entry.get('beat') else []
     if tx and osp.isfile(tx):
         import datetime
@@ -58,7 +58,7 @@ def _mins(x, at=None):
 
 
 def beat_overdue(at=None):
-    """Get-KitBeatOverdue: the coordinator's beat passed while agents live."""
+    """The coordinator's beat passed while agents live."""
     at = at or util.now()
     s = _supervise_state()
     if not (s.get('report') or {}).get('at'):
@@ -91,7 +91,7 @@ _ME = None
 
 
 def me():
-    """Get-KitMe: this session's process (KIT_HOLDER_PID: tests, a detached shell)."""
+    """This session's process (KIT_HOLDER_PID: tests, a detached shell)."""
     global _ME
     if _ME is None:
         hp = os.environ.get('KIT_HOLDER_PID')
@@ -105,7 +105,7 @@ def is_mine(r):
 
 
 def run_owner(s):
-    """Get-KitRunOwner: None = mine (or nobody's); else the live session's label."""
+    """None = mine (or nobody's); else the live session's label."""
     recs = [s.get('record')]
     sf = s.get('selfFile')
     if sf and osp.exists(sf):
@@ -126,7 +126,7 @@ def session_label(o):
 
 
 def foreign_runs(items):
-    """Get-KitForeignRuns: per run, its launch records decide; board rows only for a run without one. {run: owner label}."""
+    """Per run, its launch records decide; board rows only for a run without one. {run: owner label}."""
     f, groups = {}, {}
     for x in items or []:
         if x and x.get('run'):
@@ -143,7 +143,7 @@ _TOOK_OVER = set()
 
 
 def owned_line(s, everyone):
-    """Get-KitOwnedLine: a live coordinator's run is relaunched only by it (-Everyone: anyway, logged once)."""
+    """A live coordinator's run is relaunched only by it (-Everyone: anyway, logged once)."""
     o = run_owner(s)
     if not o:
         return None
@@ -157,7 +157,7 @@ def owned_line(s, everyone):
 
 
 def coordinator_beat():
-    """Update-KitCoordinatorBeat: every heartbeat beats this session's coordinator row, then the registry."""
+    """Every heartbeat beats this session's coordinator row, then the registry."""
     hp = str(me().get('holderPid') or '')
     for e in util.read_json_files(paths.kit_path('board')):
         if e.get('type') == 'coordinator' and e.get('status') != 'left' and e.get('holderPid') and str(e['holderPid']) == hp:
@@ -169,7 +169,7 @@ def coordinator_beat():
 
 
 def register_session(hook=None, beat=False):
-    """Register-KitSession: one row per session process (SessionStart health, each heartbeat); never raises."""
+    """One row per session process (SessionStart health, each heartbeat); never raises."""
     try:
         m = me()
         if not m.get('holderPid'):
@@ -209,7 +209,7 @@ def register_session(hook=None, beat=False):
 
 
 def session_fresh(s):
-    """Test-KitSessionFresh: a row without a checkable process lives board.rowHours after its last sign."""
+    """A row without a checkable process lives board.rowHours after its last sign."""
     t = next((s.get(k) for k in ('beat', 'seen', 'started') if s.get(k)), None)
     return _mins(t) / 60 < util.fparam('board.rowHours')
 
@@ -218,7 +218,7 @@ _ROWS = None
 
 
 def session_rows():
-    """Get-KitSessionRows: live sessions, the newest row per process."""
+    """Live sessions, the newest row per process."""
     global _ROWS
     if _ROWS is None:
         by = {}
@@ -340,7 +340,7 @@ _SESS_FULL = False
 
 
 def sessions(full=False):
-    """Get-KitSessions: each live session with the runs and agents it owns now (one session: no board read)."""
+    """Each live session with the runs and agents it owns now (one session: no board read)."""
     global _SESS, _SESS_FULL
     if _SESS is None or (full and not _SESS_FULL):
         _SESS_FULL = full or len(session_rows()) >= 2
@@ -375,7 +375,7 @@ def sessions_now(rows=False, cps=None):
 
 
 def format_sessions_line(s=None):
-    """Format-KitSessionsLine (hook sessions_line): 2+ live sessions -> one line."""
+    """hook sessions_line: 2+ live sessions -> one line."""
     s = [x for x in (sessions() if s is None else s) if x]
     if len(s) < 2:
         return None
@@ -384,7 +384,7 @@ def format_sessions_line(s=None):
 
 
 def beat_holder(late=False):
-    """Get-KitBeatHolder: the heartbeat's one owner when this session coordinates nothing (late: its last beat over 3 intervals ago)."""
+    """The heartbeat's one owner when this session coordinates nothing (late: its last beat over 3 intervals ago)."""
     ss = sessions()
     if not any(x['me'] for x in ss) or any(x['me'] and x['coordinating'] for x in ss):
         return None
@@ -397,7 +397,7 @@ def beat_holder(late=False):
 
 
 def aside_flags(me_session=''):
-    """Get-KitAsideFlags: a session that stepped aside prints that sweep's flags of its own runs."""
+    """A session that stepped aside prints that sweep's flags of its own runs."""
     st = _supervise_state()
     if not st.get('lastFlags'):
         return []
@@ -415,7 +415,7 @@ def aside_flags(me_session=''):
 
 
 def task_claims(run):
-    """Get-KitTaskClaims: tasks an active builder of another run works on -> {task: 'run <r> (agent <a>, beat HH:mm)'}."""
+    """Tasks an active builder of another run works on -> {task: 'run <r> (agent <a>, beat HH:mm)'}."""
     bm, c = util.fparam('idle.beatMinutes'), {}
     act = [b for b in util.read_json_files(paths.kit_path('board')) if b.get('status') != 'left' and str(b.get('type') or '') in ('devy', '') and b.get('run')
            and b['run'] != run and _mins(b.get('beat')) < bm and util.holder_alive(b) is not False]
@@ -431,7 +431,6 @@ def task_claims(run):
 
 # ---- handoffs: board beat's HANDOFF line (spend at the handoff point, a step longer than budget.stepHours, kit instructions over the cap)
 def handoff_line(m, session, why):
-    """Get-KitHandoffLine."""
     hb = osp.join(paths.kit_path('briefs', create=True), paths.slug(f"handoff-{m.get('agent')}-{session}") + '.md')
     run = f" -Run {m['run']}" if str(m.get('run') or '') else ''
     return (f"HANDOFF: {why}: code changed since your last check -> crafty.py check -Dir <worktree> first, its result in -Notes; write a resume brief: "
@@ -440,7 +439,7 @@ def handoff_line(m, session, why):
 
 
 def step_age_handoff(m, session):
-    """Get-KitStepAgeHandoff: one step running past budget.stepHours (agents that checkpoint their steps)."""
+    """One step running past budget.stepHours (agents that checkpoint their steps)."""
     h = util.fparam('budget.stepHours')
     if h <= 0 or not m.get('joined') or m.get('type') == 'coordinator':
         return None
@@ -457,7 +456,7 @@ def step_age_handoff(m, session):
 
 
 def instr_handoff(m, session, transcript, cache):
-    """Get-KitInstrHandoff: kit instructions in context over the cap = HANDOFF, over watch = WATCH (usage area computes them)."""
+    """Kit instructions in context over the cap = HANDOFF, over watch = WATCH (usage area computes them)."""
     budget = float(m['budget']) if m.get('budget') else float(util.need('bossy.lib.usage:budget')()['budget'])
     ic = util.need('bossy.lib.usage:instr_cap')(budget)
     try:

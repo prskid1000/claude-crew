@@ -1,4 +1,4 @@
-"""board + release (port of bossy.py Invoke-Board, Invoke-Release, Set-KitBoardCrashed): who is alive; one writer per worktree.
+"""board + release (port of bossy.py Invoke-Board, Invoke-Release, set_crashed): who is alive; one writer per worktree.
 Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, leave, msg, inbox, help.
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, refused leave, failed release) · 2 usage · 3 beat: unknown session.
@@ -108,7 +108,7 @@ def _set(path, **kv):
 
 
 def set_crashed():
-    """Set-KitBoardCrashed: a row whose holder process is gone (crash, reboot) -> left + crashed. Returns those rows."""
+    """A row whose holder process is gone (crash, reboot) -> left + crashed. Returns those rows."""
     out = []
     for e in rows():
         if e.get('status') != 'left' and util.holder_alive(e) is False:
@@ -118,7 +118,7 @@ def set_crashed():
 
 
 def _live(row):
-    """Test-KitLive @{session}: core's leases.live, else the row's holder does not look gone."""
+    """@{session}: core's leases.live, else the row's holder does not look gone."""
     fn = util._core('leases', 'live')
     return fn({'session': row.get('session')}) if fn else util.holder_alive(row) is not False
 
@@ -522,7 +522,7 @@ def board(action: Literal['join', 'beat', 'show', 'list', 'check', 'leave', 'msg
 
 
 def release(agent: list = None, reason='agent finished'):
-    """Invoke-Release: every lease of those agents (lib/supervise_resources.py Invoke-KitReleaseAgent); a failed one -> exit 1."""
+    """Invoke-Release: every lease of those agents (lib/supervise_resources.py release_agent); a failed one -> exit 1."""
     ids = config.split_list(agent or [])
     if not ids:
         cli.stop('usage: bossy.py release -Agent <id>[,<id>] [-Reason <why>]')

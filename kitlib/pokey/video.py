@@ -67,7 +67,7 @@ def kit_config(kit=None):
     return resolve_config(config_layers(kit or KIT))
 
 def model_override(models, now=None):
-    """models.override {model, until} while live (lib/usage.py Get-KitModelOverride; KIT_NOW: the tests' clock), else ''."""
+    """models.override {model, until} while live (lib/usage.py model_override; KIT_NOW: the tests' clock), else ''."""
     from datetime import datetime
     ov = models.get('override') if isinstance(models, dict) else None
     if not isinstance(ov, dict) or not re.match(r'\d{4}-\d\d-\d\d', str(ov.get('until') or '')):   # ISO only, as lib/usage.py

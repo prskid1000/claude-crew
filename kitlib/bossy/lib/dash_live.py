@@ -3,7 +3,7 @@
 supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack), the
 shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
 Usage: imported by bossy.lib.supervise (-Collect) and supervise_resources (the report). Exit codes: collect() returns 3 = skipped.
-Sections: L15 collect · L82 json · L164 files · L285 rows · L339 live
+Sections: L15 collect · L82 json · L164 files · L285 rows · L338 live
 """
 import json, os, re
 import os.path as osp
@@ -25,7 +25,7 @@ def _iso(v):
 
 
 def dash_live():
-    """Get-KitDashLive: the live board rows and the usage pass result (the Runs section)."""
+    """The live board rows and the usage pass result (the Runs section)."""
     board = util.need('bossy.lib.usage:board_live')
     sel, res, cut = (util.need(f'bossy.lib.usage:{x}') for x in ('usage_since', 'read_usage_result', 'stats_cutoff'))
     keys = ('agent', 'type', 'run', 'area', 'transcript', 'joined', 'beat', 'spend')
@@ -47,7 +47,7 @@ def _avail_gb():
 
 
 def collect(sections=''):
-    """Invoke-KitCollectGate (supervise -Collect): 3 = skipped (memory pressure, or the sections' own skip); None = go on with the
+    """supervise -Collect: 3 = skipped (memory pressure, or the sections' own skip); None = go on with the
     full gather (no -Sections); 0 = the sections refreshed here (their line is the output)."""
     pressure = os.environ.get('KIT_COLLECT_PRESSURE') == '1'
     if not pressure:
@@ -66,7 +66,7 @@ def collect(sections=''):
 
 
 def update_dash_sections(names=('runs',), now=None):
-    """Update-KitDashSections: the last sweep's data with dash_live's values, those sections rendered and written on change."""
+    """The last sweep's data with dash_live's values, those sections rendered and written on change."""
     pj = osp.splitext(paths.kit_path('supervise-report', create=True))[0] + '.json'
     j = jsonio.read_json(pj)
     if not isinstance(j, dict):
@@ -102,7 +102,7 @@ def read_dash_roll(d, name):
 
 
 def write_dash_roll(d, name, items):
-    """Write-KitDashRoll: items = the list now, oldest first; the file's longest tail that starts items is kept, the rest appended."""
+    """Items = the list now, oldest first; the file's longest tail that starts items is kept, the rest appended."""
     f = osp.join(d, f'supervise-{name}.jsonl')
     hv = [_js(x) for x in read_dash_roll(d, name)]
     wv = [_js(x) for x in items if x]
@@ -126,7 +126,7 @@ def write_dash_roll(d, name, items):
 
 
 def read_dash_json(path):
-    """Read-KitDashJson: the json with its rolls merged back; none or unreadable: None."""
+    """The json with its rolls merged back; none or unreadable: None."""
     j = jsonio.read_json(path)
     if not isinstance(j, dict):
         return None
@@ -144,7 +144,7 @@ def read_dash_json(path):
 
 
 def write_dash_json(path, j):
-    """Write-KitDashJson: compact, no copy of usage.result.json or the settings rows; the rolls first."""
+    """Compact, no copy of usage.result.json or the settings rows; the rolls first."""
     d = osp.dirname(path)
     st = j.get('stats') or {}
     fh = [x for x in (st.get('flagHours') or []) if x]
@@ -163,7 +163,7 @@ def write_dash_json(path, j):
 
 # ---- files: a section's data file and the shell, written on change
 def boot_js(layout):
-    """Get-KitDashBootJs: the layout with each section (a missing one says so), tooltips back from the section's map, the title."""
+    """The layout with each section (a missing one says so), tooltips back from the section's map, the title."""
     lj = _js(layout).replace('<', '\\u003c')
     return ("(function(){var L=" + lj + ",S=window.KC_SEC;function ex(s){var t=s[1];return s[0].replace(/ data-ti=(\\d+)/g,function(m,i){return \" title='\"+t[+i]+\"'\"})"
             ".replace(/\\uE000(\\d+)\\uE001/g,function(m,n){return new Array(+n+1).join('<i></i>')})}"
@@ -172,7 +172,7 @@ def boot_js(layout):
 
 
 def sec_pack(html):
-    """ConvertTo-KitSecPack: tooltips into one map (title='x' -> data-ti=<n>), idle heat cell runs -> U+E000 n U+E001."""
+    """Tooltips into one map (title='x' -> data-ti=<n>), idle heat cell runs -> U+E000 n U+E001."""
     ix, tl = {}, []
 
     def ti(m):
@@ -187,12 +187,12 @@ def sec_pack(html):
 
 
 def dash_shell():
-    """Get-KitDashShell: what the local server serves at / (kitbag_serve.py SHELL)."""
+    """What the local server serves at / (kitbag_serve.py SHELL)."""
     return osp.join(osp.dirname(paths.kit_path('supervise-report', create=True)), 'supervise-data', 'index.html')
 
 
 def write_dash_files(j, d, only=()):
-    """Write-KitDashFiles: a section's file and the shell written only when their bytes changed -> {files, bytes, dir};
+    """A section's file and the shell written only when their bytes changed -> {files, bytes, dir};
     only: those sections (the server's cheap refresh)."""
     fmt = util.need('bossy.lib.supervise_resources:format_supervise_html')
     lane = util.need('crafty.lib.wt_pool:lane_text')
@@ -272,7 +272,7 @@ def section_dupes(secs):
 
 
 def read_dash_page(html=None):
-    """Read-KitDashPage: the page as one string from its files (the shell's layout with each section's file unpacked)."""
+    """The page as one string from its files (the shell's layout with each section's file unpacked)."""
     html = html or dash_shell()
     sh = jsonio.read_text(html)
     sec = read_dash_secs(osp.dirname(html))
@@ -284,7 +284,6 @@ def read_dash_page(html=None):
 
 # ---- rows: ended runs' rendered rows and step tables, kept between renders (<cache>/runs-rows.jsonl, one {k, h} line per block)
 def open_dash_row_cache():
-    """Open-KitDashRowCache."""
     f = osp.join(paths.kit_path('cache', create=True), 'runs-rows.jsonl')
     c = {'f': f, 'h': {}, 'n': 0, 'used': set(), 'add': []}
     try:
@@ -310,7 +309,7 @@ def dash_row_key(text):
 
 
 def dash_row(c, text):
-    """Get-KitDashRow: the kept html, None = render it and add_dash_row."""
+    """The kept html, None = render it and add_dash_row."""
     k = dash_row_key(text)
     c['used'].add(k)
     return c['h'].get(k)
@@ -325,7 +324,7 @@ def add_dash_row(c, text, html):
 
 
 def save_dash_row_cache(c, full=False):
-    """Save-KitDashRowCache: full = Runs was rendered, so unused lines may go."""
+    """Full = Runs was rendered, so unused lines may go."""
     live = [k for k in c['used'] if k in c['h']]
     gone = c['n'] + len(c['add']) - len(live)
     if full and gone > 0 and gone >= len(live):
@@ -362,7 +361,6 @@ d.addEventListener('visibilitychange',function(){if(d.hidden)kcShut();else kcOpe
 
 
 def live_js():
-    """Get-KitLiveJs."""
     return LIVE_JS
 
 

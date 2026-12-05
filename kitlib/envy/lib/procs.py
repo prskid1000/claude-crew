@@ -56,12 +56,12 @@ def _first(ex):
 
 
 def _poll(sec):
-    """Wait-KitPoll: KIT_POLL_MS is the tests' fake clock."""
+    """KIT_POLL_MS is the tests' fake clock."""
     time.sleep(int(os.environ['KIT_POLL_MS']) / 1000 if os.environ.get('KIT_POLL_MS') else sec)
 
 
 def _proc_snap():
-    """Get-KitProcSnap: {procs: pid -> working set bytes, kids: ppid -> [pid], names: pid -> name}."""
+    """{procs: pid -> working set bytes, kids: ppid -> [pid], names: pid -> name}."""
     import psutil
     snap = {'procs': {}, 'kids': {}, 'names': {}}
     for p in psutil.process_iter(['pid', 'ppid', 'name', 'memory_info']):
@@ -94,7 +94,7 @@ def _stop_sys_process(pid):
 
 
 def _tcp_rows():
-    """Get-KitTcpRows: TCP rows {LocalPort, RemoteAddress, RemotePort, State, OwningProcess} (psutil)."""
+    """TCP rows {LocalPort, RemoteAddress, RemotePort, State, OwningProcess} (psutil)."""
     import psutil
     rows = []
     for c in psutil.net_connections(kind='tcp'):
@@ -160,7 +160,7 @@ def _gate_avail_gb(m):
 
 
 def _param_obs(key, value, ctx='', result='ok', default=0.0):
-    """Add-KitParamObs (no load / wake tags): one params obs line; never raises."""
+    """no load / wake tags: one params obs line; never raises."""
     try:
         sp = kitlib.param_spec(key)
         if not sp or sp.get('how') == 'config' or str(kc.setting('params.learning', 'on')) == 'off':
@@ -181,7 +181,7 @@ def _param_obs(key, value, ctx='', result='ok', default=0.0):
 
 
 def _param_elapsed(key, sec, failed=False, ctx=''):
-    """Add-KitParamElapsed: a guarded call's duration in the param's unit; at 90% of the value: a timeout."""
+    """A guarded call's duration in the param's unit; at 90% of the value: a timeout."""
     try:
         u = {'ms': 1000, 's': 1, 'min': 1 / 60, 'h': 1 / 3600}.get(str((kitlib.param_spec(key) or {}).get('unit')))
         if not u:
@@ -196,7 +196,7 @@ def _param_elapsed(key, sec, failed=False, ctx=''):
 
 
 def _new_kit_name(kind, topic=''):
-    """New-KitName: kitbag.py naming next name <kind> <topic> --cap 12."""
+    """kitbag.py naming next name <kind> <topic> --cap 12."""
     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'naming', 'next', 'name', kind, topic, '--cap', '12'], timeout=60)
     nid = (r.out.strip().splitlines() or [''])[-1].strip()
     if r.code:
@@ -612,7 +612,7 @@ def start_pwsh(a, d, match='', lg=''):
     if os.name == 'nt':   # a hidden console the service's children inherit (no window per child)
         return proc.spawn_hidden(argv, cwd=d, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True).pid
     if not lg:
-        lg = osp.join(paths.kit_path('tmp', create=True), f'kit-bg-envy-{os.getpid()}.log')   # Start-Detached's default (Get-KitTemp)
+        lg = osp.join(paths.kit_path('tmp', create=True), f'kit-bg-envy-{os.getpid()}.log')   # Start-Detached's default (temp_dir)
     with open(lg, 'w') as out:   # POSIX: own session, no console window
         p = proc.spawn_hidden(argv, cwd=d, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, close_fds=True)
     return p.pid

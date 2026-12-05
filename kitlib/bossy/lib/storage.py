@@ -4,7 +4,7 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L21 helpers · L67 storage · L661 verb · L723 orphans · L870 starts · L926 logs
+Sections: L21 helpers · L67 storage · L659 verb · L721 orphans · L868 starts · L924 logs
 """
 import ctypes, datetime, json, os, re, subprocess, sys, threading, time
 import os.path as osp
@@ -37,7 +37,7 @@ def fparam(key, default=0.0, context=''):
 
 
 def obs(key, value, context=''):
-    """Add-KitParamObs; a no-op while _kit.params is a stub."""
+    """A no-op while _kit.params is a stub."""
     fn = util._core('params', 'add_obs')
     if fn:
         try:
@@ -66,7 +66,6 @@ def epoch():
 
 # ---- storage: free space trend, folder scans, rescue (kit.example.json storage)
 def storage_conf():
-    """Get-KitStorageConf."""
     d = {'watch': [], 'sampleSec': 60, 'keepDays': 30, 'watchFreeGB': 50, 'actHours': 1, 'factor': 10, 'minRateGBh': 5, 'scanDropGB': 1,
          'scanCooldownMinutes': 30, 'scanHours': 24, 'drillGB': 1, 'flatDays': 7, 'holdMinutes': 60}
     for k in list(d):
@@ -96,7 +95,7 @@ def _bus_type(letter):
 
 
 def internal_letters():
-    """Get-KitInternalLetters: drive letters on internal disks (not USB, 1394, SD, MMC); cached 1 h; None = unknown (all count)."""
+    """Drive letters on internal disks (not USB, 1394, SD, MMC); cached 1 h; None = unknown (all count)."""
     if not IS_WIN:
         return None
     cf = osp.join(paths.kit_path('cache', create=True), 'internal-drives.json')
@@ -120,7 +119,7 @@ def internal_letters():
 
 
 def drives():
-    """Get-KitDrives: fixed drives on internal disks; kit = holds the workspace, runtime, temp, profile, a worktree root or watch[]."""
+    """Fixed drives on internal disks; kit = holds the workspace, runtime, temp, profile, a worktree root or watch[]."""
     import psutil, tempfile
     il = internal_letters()
     ds = []
@@ -163,7 +162,7 @@ def storage_state():
 
 
 def set_storage_state(change):
-    """Set-KitStorageState: locked read, change(s) (its return value is passed back), written."""
+    """Locked read, change(s) (its return value is passed back), written."""
     f = _state_file()
     with jsonio.locked(f):
         s = storage_state()
@@ -187,7 +186,7 @@ def storage_samples(drive, tail=0):
 
 
 def disk_normal(xs):
-    """Get-KitDiskNormal: median of filling hours (GB/h, min 0.1)."""
+    """Median of filling hours (GB/h, min 0.1)."""
     h = {}
     for x in sorted(xs, key=lambda x: x['t']):
         h.setdefault(x['t'] // 3600, x)
@@ -197,7 +196,7 @@ def disk_normal(xs):
 
 
 def disk_verdict(xs, c, normal=0.1, kit=True, beat_sec=840):
-    """Get-KitDiskVerdict: fill rate over 10 min (both halves), hours to full, level."""
+    """Fill rate over 10 min (both halves), hours to full, level."""
     xs = sorted(xs, key=lambda x: x['t'])
     if not xs:
         return None
@@ -219,7 +218,7 @@ def disk_verdict(xs, c, normal=0.1, kit=True, beat_sec=840):
 
 
 def top_writers(count=3):
-    """Get-KitTopWriters: two snapshots 2 s apart: a rate, not lifetime totals."""
+    """Two snapshots 2 s apart: a rate, not lifetime totals."""
     import psutil
 
     def snap():
@@ -238,7 +237,7 @@ def top_writers(count=3):
 
 
 def held_deleted_gb(root):
-    """Get-KitHeldDeletedGB: <root>\\$Extend\\$Deleted, rarely readable."""
+    """<root>\\$Extend\\$Deleted, rarely readable."""
     if not IS_WIN:
         return None
     d = osp.join(root, '$Extend', '$Deleted')
@@ -253,7 +252,7 @@ def held_deleted_gb(root):
 
 
 def shell_line(cmd, sec=5):
-    """Invoke-KitShellLine: a config command line through the OS shell -> proc.ExeResult."""
+    """A config command line through the OS shell -> proc.ExeResult."""
     try:
         r = subprocess.run(f'cmd.exe /d /s /c "{cmd}"' if os.name == 'nt' else ['/bin/sh', '-c', cmd], capture_output=True, text=True, encoding='utf-8',
                            errors='replace', timeout=sec)
@@ -263,7 +262,7 @@ def shell_line(cmd, sec=5):
 
 
 def db_queries(c):
-    """Get-KitDbQueries: storage.db.use; 5 s max (a full-disk db hangs), a timeout skips storage.dbDownRetryMinutes."""
+    """storage.db.use; 5 s max (a full-disk db hangs), a timeout skips storage.dbDownRetryMinutes."""
     db = c.get('db') or {}
     if not db.get('use'):
         return []
@@ -284,7 +283,6 @@ def db_queries(c):
 
 
 def stop_db_query(c, q, why):
-    """Stop-KitDbQuery."""
     db = c.get('db') or {}
     if not db.get('kill') or not q:
         return None
@@ -344,7 +342,7 @@ def storage_tick(force=False):
 
 
 def disk_rescue(c, v, q):
-    """Invoke-KitDiskRescue: sustained fill (10 min a drive): kill a temp db query, hold builds, disk_writer hooks."""
+    """Sustained fill (10 min a drive): kill a temp db query, hold builds, disk_writer hooks."""
     from bossy.lib import hooks
     why = f"disk {v['drive']}: {n(v['free'])} GB free, filling {n(v['rate'])} GB/h, full in {n(v['ttf'])} h"
 
@@ -366,7 +364,7 @@ def disk_rescue(c, v, q):
 
 
 def tool_caches(h, la):
-    """Get-KitToolCaches: storage.toolCaches (~ = home, {localAppData}); default = common caches of many stacks."""
+    """storage.toolCaches (~ = home, {localAppData}); default = common caches of many stacks."""
     d = ['~/.gradle', '~/.m2', '~/.cache', '~/.nuget', '~/.npm', '~/.cargo', '~/.docker', '{localAppData}/Yarn', '{localAppData}/npm-cache',
          '{localAppData}/pip', '{localAppData}/Docker', '{localAppData}/Temp']
     out = []
@@ -378,7 +376,7 @@ def tool_caches(h, la):
 
 
 def storage_defaults(root):
-    """Get-KitStorageDefaults: scan candidates under root (missing ones skipped)."""
+    """Scan candidates under root (missing ones skipped)."""
     import tempfile
     h = osp.expanduser('~')
     la, ra = os.environ.get('LOCALAPPDATA', ''), os.environ.get('APPDATA', '')
@@ -400,7 +398,7 @@ def storage_defaults(root):
 
 
 def start_storage_scan(drive):
-    """Start-KitStorageScan: a detached idle-priority `bossy.py storage -Scan -Drive <d>`, one per drive (scan.lock)."""
+    """A detached idle-priority `bossy.py storage -Scan -Drive <d>`, one per drive (scan.lock)."""
     if os.environ.get('KIT_STORAGE_SCAN') == '0':   # tests: no real drive scans
         return
     lk = storage_file(drive, 'scan.lock')
@@ -442,7 +440,7 @@ def _reparse(e):
 
 
 def measure_folders(root, tracked):
-    """Measure-KitFolders: one pass, rolled up to tracked folders and their children (reparse points skipped)."""
+    """One pass, rolled up to tracked folders and their children (reparse points skipped)."""
     dirs, stack = {}, [root]
     while stack:
         d = stack.pop()
@@ -481,7 +479,7 @@ def measure_folders(root, tracked):
 
 
 def update_tracked(fo, scan, prev, c, now=None):
-    """Update-KitTracked: a grown child of a grown folder is tracked; flat for flatDays drops out."""
+    """A grown child of a grown folder is tracked; flat for flatDays drops out."""
     if not prev:
         return []
     now = now or util.now()
@@ -508,7 +506,7 @@ def update_tracked(fo, scan, prev, c, now=None):
 
 
 def storage_scan(drive):
-    """Invoke-KitStorageScan: sizes of the tracked folders of a drive -> folders.json; its one-line summary."""
+    """Sizes of the tracked folders of a drive -> folders.json; its one-line summary."""
     try:
         c = storage_conf()
         d = next((x for x in drives() if x['name'] == drive), None)
@@ -565,7 +563,7 @@ def storage_scan(drive):
 
 
 def folder_growth(drive, top=3):
-    """Get-KitFolderGrowth: growth over the last two scans vs normal (GB/day)."""
+    """Growth over the last two scans vs normal (GB/day)."""
     fo = jsonio.read_json(storage_file(drive, 'folders.json'))
     s = (fo or {}).get('scans') or []
     if len(s) < 2:
@@ -587,7 +585,7 @@ def _hm(v):
 
 
 def storage_round():
-    """Get-KitStorageRound (supervise section 'storage'): a line per drive; ACT / WATCH naming writers, db temp, grown folders."""
+    """supervise section 'storage': a line per drive; ACT / WATCH naming writers, db temp, grown folders."""
     c = storage_conf()
     vs = storage_tick(force=True)
     st = storage_state()
@@ -658,7 +656,7 @@ def storage_round():
     return out
 
 
-# ---- verb: bossy.py storage (Invoke-Storage -> Show-KitStorage)
+# ---- verb: bossy.py storage
 def _since(s):
     mm = re.fullmatch(r'(\d+)([mhd]?)', s or '')
     if mm:
@@ -741,7 +739,7 @@ def _older(par, d):
 
 
 def scratch_orphans(procs=None, at=None):
-    """Get-KitScratchOrphans: mysqld / mariadbd with a data dir in a kit runtime's work/ whose launcher is gone for idle.graceMinutes
+    """Mysqld / mariadbd with a data dir in a kit runtime's work/ whose launcher is gone for idle.graceMinutes
     (Windows mysqld = a monitor + its worker child: the worker goes too)."""
     procs = sys_procs() if procs is None else procs
     at = at or util.now()
@@ -790,7 +788,7 @@ def _net_ticks(pid):
 
 
 def stop_test_mysql_unheld(dry_run=False):
-    """Stop-KitTestMySqlUnheld: the kit-tests mysqld with no live owner or holder, untouched for idle.graceMinutes -> clean shutdown."""
+    """The kit-tests mysqld with no live owner or holder, untouched for idle.graceMinutes -> clean shutdown."""
     if os.environ.get('KIT_KEEP_DAEMONS'):
         return []
     sf = paths.kit_path('kit-tests-db')
@@ -821,7 +819,7 @@ def stop_test_mysql_unheld(dry_run=False):
 
 
 def suspended_orphans(procs=None, at=None, is_suspended=None):
-    """Get-KitSuspendedOrphans (K86): git / glab / gh children left suspended by a parent killed mid-spawn."""
+    """K86: git / glab / gh children left suspended by a parent killed mid-spawn."""
     import psutil
 
     def susp(pid):
@@ -854,12 +852,12 @@ def stop_suspended_orphans(dry_run=False):
 
 
 def cleanup_scratch(dry_run=False):
-    """Invoke-KitCleanupScratch (cleanup hook): its lines join cleanup's actions."""
+    """cleanup hook: its lines join cleanup's actions."""
     return stop_scratch_orphans(dry_run) + stop_test_mysql_unheld(dry_run) + stop_suspended_orphans(dry_run)
 
 
 def cleanup_seat_logins(dry_run=False):
-    """Invoke-KitCleanupSeatLogins (cleanup hook): pokey seat cleanup deactivates seat logins a crashed run left."""
+    """cleanup hook: pokey seat cleanup deactivates seat logins a crashed run left."""
     rec = config.setting('qa.userRecipes', None)
     if not isinstance(rec, dict) or not any(isinstance(v, dict) and v.get('seats') for v in rec.values()):
         return []
@@ -873,7 +871,7 @@ _STARTS = None
 
 
 def supervise_prefetch_proc_starts(names=('git', 'pwsh', 'python', 'node'), seconds=10.0):   # ref-ok: machine process names, not kit scripts
-    """Start-KitSupervisePrefetchProcStarts: process starts per name on the machine."""
+    """Process starts per name on the machine."""
     global _STARTS
     if not IS_WIN:   # the registry write per start (BAM) is Windows only
         return None
@@ -908,7 +906,7 @@ def supervise_prefetch_proc_starts(names=('git', 'pwsh', 'python', 'node'), seco
 
 
 def supervise_flags_proc_starts(auto_fix=False):
-    """Get-KitSuperviseFlagsProcStarts: the INFO line of the prefetch's counts."""
+    """The INFO line of the prefetch's counts."""
     global _STARTS
     s, _STARTS = _STARTS, None
     if not s:
@@ -933,7 +931,7 @@ def _by(o, keys, i):
 
 
 def log_trim(dry_run=False, now=None):
-    """Invoke-KitLogTrim -> [{stream, rolled, kept, days}]."""
+    """-> [{stream, rolled, kept, days}]."""
     now = now or util.now()
     out = []
     rs = paths.kit_path('last-retro')
@@ -1021,7 +1019,7 @@ def log_trim(dry_run=False, now=None):
 
 
 def limit_log_file(file, ctx, dry_run=False):
-    """Limit-KitLogFile: a line file over logs.maxMB loses its oldest lines until half the cap is left -> MB cut, else None."""
+    """A line file over logs.maxMB loses its oldest lines until half the cap is left -> MB cut, else None."""
     ln = osp.getsize(file) if osp.exists(file) else 0
     cap = fparam('logs.maxMB', ctx) * MB
     if cap <= 0 or ln <= cap:
@@ -1056,7 +1054,7 @@ def _files(d, exts, recurse):
 
 
 def log_caps(actions, dry_run=False, gone=None, size=None):
-    """Invoke-KitLogCaps (cleanup's caps pass): every kit log and history file capped by age and size; actions gets
+    """cleanup's caps pass: every kit log and history file capped by age and size; actions gets
     {mb, why, path} rows; gone(path, why) / size(path) = cleanup's Gone / Size. -> (notes lines, freed bytes)."""
     notes, freed = [], 0
     env_logs = osp.abspath(paths.kit_path('localenv-logs'))   # local env rotates these (logMaxMB): a rewrite races the writer

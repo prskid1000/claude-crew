@@ -1,8 +1,8 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L16 git · L30 slots · L82 worktrees · L125 lanes · L443 names · L637 helpers · L709 branches · L1100 sweep ·
-  L1133 pool · L1265 lease · L1579 release · L1704 sync · L1945 pool verb · L2061 sweep verb · L2286 progress
+Sections: L16 git · L30 slots · L81 worktrees · L124 lanes · L442 names · L636 helpers · L708 branches · L1099 sweep ·
+  L1132 pool · L1264 lease · L1578 release · L1703 sync · L1944 pool verb · L2060 sweep verb · L2285 progress
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
@@ -29,12 +29,11 @@ def _last(r):
 
 # ---- slots: wt-slots/<leaf>.json leases; a slot = a worktree whose git dir holds claude-slot
 def slot_file(leaf):
-    """Get-KitSlotFile."""
     return osp.join(paths.kit_path('wt-slots', create=True), f'{leaf}.json')
 
 
 def read_slot_lease(f):
-    """Read-KitSlotLease: the lease dict, None when missing or broken."""
+    """The lease dict, None when missing or broken."""
     o = read_json(f) if osp.exists(f) else None
     return o if isinstance(o, dict) else None
 
@@ -49,13 +48,13 @@ def _gitdir(d):
 
 
 def test_slot_dir(d):
-    """Test-KitSlotDir: a worktree whose git dir holds claude-slot."""
+    """A worktree whose git dir holds claude-slot."""
     gd = _gitdir(d)
     return bool(gd and osp.exists(osp.join(gd, 'claude-slot')))
 
 
 def slot_foreign(d, agent=''):
-    """Get-KitSlotForeign: a pool slot leased to another agent -> the reason; '' = the caller's slot, a free one, no slot or no id."""
+    """A pool slot leased to another agent -> the reason; '' = the caller's slot, a free one, no slot or no id."""
     agent = agent or next((v for v in (os.environ.get('KIT_AGENT'), os.environ.get('CLAUDE_AGENT')) if (v or '').strip()), '')
     if not d or not agent:
         return ''
@@ -72,7 +71,7 @@ def slot_foreign(d, agent=''):
 
 
 def assert_slot_own(d, agent, verb):
-    """Assert-KitSlotOwn: a foreign slot -> '<verb> refused: <why>' on stderr, exit 1."""
+    """A foreign slot -> '<verb> refused: <why>' on stderr, exit 1."""
     why = slot_foreign(d, agent)
     if why:
         print(f'{verb} refused: {why}', file=sys.stderr)
@@ -81,7 +80,7 @@ def assert_slot_own(d, agent, verb):
 
 # ---- worktrees: held by a live board agent or a running process
 def wt_held_test():
-    """Get-KitWtHeldTest: a test path -> 'a board agent' | 'a running process' | ''."""
+    """A test path -> 'a board agent' | 'a running process' | ''."""
     now, hours = clock.now(naive=True), float(params.param('board.rowHours') or 0)
     claimed = []
     for r in status.read_json_files(paths.kit_path('board')):
@@ -106,7 +105,7 @@ def wt_held_test():
 
 
 def save_branch_backup(repo, branch, dry_run=False):
-    """Save-KitBranchBackup: commits on no remote kept as tag backup/<branch>-<sha> -> {n, tag, err}."""
+    """Commits on no remote kept as tag backup/<branch>-<sha> -> {n, tag, err}."""
     c = _git(repo, 'rev-list', '--count', f'refs/heads/{branch}', '--not', '--remotes')
     if c.code or not c.out.strip():
         return {'n': 0, 'tag': '', 'err': 'rev-list failed: commits unknown'}
@@ -133,7 +132,7 @@ def _when(d):
 
 
 def test_kit_rebased_copy(d, sha, mr_sha):
-    """Test-KitRebasedCopy: every own non-merge commit has a same-subject commit on the MR's side."""
+    """Every own non-merge commit has a same-subject commit on the MR's side."""
     def norm(s):
         return re.sub(r'(\s+[^\w\s(\[]\S*)+$', '', s).strip()
     r = _git(d, 'log', '--no-merges', '--format=%s', f'{mr_sha}..{sha}')
@@ -194,7 +193,7 @@ def move_lane_worktree(e, co, busy=''):
 
 @contextlib.contextmanager
 def _state_locked(sm, f):
-    """Invoke-KitLocked (StateFile) with envy's state-lock flag set (Read-State inside it skips its own lock)."""
+    """StateFile: with envy's state-lock flag set (Read-State inside it skips its own lock)."""
     with locked(f):
         was = getattr(sm, '_STATE_LOCKED', False)
         sm._STATE_LOCKED = True
@@ -290,7 +289,7 @@ def lane_migrate(lanes_only=False, dry_run=False):
 
 
 def set_index_format(d, fmt):
-    """Set-KitIndexFormat: repos[].indexFormat 'v4' | 'split' | 'v4+split' | '' once per worktree (gitdir claude-index)."""
+    """repos[].indexFormat 'v4' | 'split' | 'v4+split' | '' once per worktree (gitdir claude-index)."""
     gd = _git(d, 'rev-parse', '--path-format=absolute', '--git-dir').out.strip()
     if not gd:
         return
@@ -316,7 +315,7 @@ def set_index_format(d, fmt):
 
 
 def lane_sync_key(d, target, layers, prepare=''):
-    """Get-KitLaneSyncKey: origin/<target> sha + each layer's sha (else its tip) + the prepare commands' hash."""
+    """origin/<target> sha + each layer's sha (else its tip) + the prepare commands' hash."""
     ts = _git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{target}').out.strip()
     if not ts:
         return ''
@@ -334,7 +333,7 @@ def lane_sync_key(d, target, layers, prepare=''):
 
 
 def lane_sync_file():
-    """Get-KitLaneSyncFile: wt-slots/lanes/lanes.json."""
+    """wt-slots/lanes/lanes.json."""
     d = osp.join(paths.kit_path('wt-slots', create=True), 'lanes')
     os.makedirs(d, exist_ok=True)
     return osp.join(d, 'lanes.json')
@@ -454,12 +453,12 @@ def _nn2(n):
 
 
 def slot_leaf(n, rl):
-    """Get-KitSlotLeaf: folder <bird>-<repo> (laneIds nn: slot-<nn>-<repo>)."""
+    """Folder <bird>-<repo> (laneIds nn: slot-<nn>-<repo>)."""
     return f'slot-{_nn2(n)}-{rl}' if _nn() else f'{bird_name(n)}-{rl}'.lower()
 
 
 def slot_name(n, rl):
-    """Get-KitSlotName: shown <repo>·<Bird> (laneIds nn: <repo>·slot-<nn>)."""
+    """Shown <repo>·<Bird> (laneIds nn: <repo>·slot-<nn>)."""
     return f'{rl}·slot-{_nn2(n)}' if _nn() else f'{rl}·{bird_name(n)}'
 
 
@@ -485,7 +484,7 @@ def _lanes_max(v):
 
 
 def lane_map():
-    """Get-KitLaneMap: laneIds nn -> [{id, env, k, old, bird}]: lane k of the i-th base env = lane-<10i+k> (one env: k); other schemes: []."""
+    """laneIds nn -> [{id, env, k, old, bird}]: lane k of the i-th base env = lane-<10i+k> (one env: k); other schemes: []."""
     envs = _envs()
     if _lane_scheme() != 'nn' or not envs:
         return []
@@ -499,12 +498,12 @@ def lane_map():
 
 
 def lane_row(lane):
-    """Get-KitLaneRow: the lane_map row of an id, else None."""
+    """The lane_map row of an id, else None."""
     return next((r for r in lane_map() if r['id'] == lane), None)
 
 
 def pool_label(kind, name):
-    """Get-KitPoolLabel: env lane -> <env>·<Bird> (nn id, bird id, <env><k>: the shortest base wins); else the name."""
+    """Env lane -> <env>·<Bird> (nn id, bird id, <env><k>: the shortest base wins); else the name."""
     if kind != 'env':
         return name
     lr = lane_row(name)
@@ -523,17 +522,17 @@ def pool_label(kind, name):
 
 
 def lane_slug(lane):
-    """Get-KitLaneSlug: nn id -> <nn>; else the pool label as a slug (shop·Kestrel -> shop-kestrel)."""
+    """Nn id -> <nn>; else the pool label as a slug (shop·Kestrel -> shop-kestrel)."""
     return lane[5:] if lane_row(lane) else re.sub(r'[·\s]+', '-', pool_label('env', lane)).lower()
 
 
 def lane_branch(lane):
-    """Get-KitLaneBranch: lane/<slug>."""
+    """lane/<slug>."""
     return f'lane/{lane_slug(lane)}'
 
 
 def lane_names():
-    """Get-KitLaneNames: configured lanes: nn ids; bird: <env>-<bird> per lane; else each env and <env><k> for k = 2..lanes.max."""
+    """Configured lanes: nn ids; bird: <env>-<bird> per lane; else each env and <env><k> for k = 2..lanes.max."""
     envs = _envs()
     if not envs:
         return []
@@ -556,7 +555,7 @@ def lane_names():
 
 
 def lane_alias():
-    """Get-KitLaneAlias: an older scheme's lane ids -> today's (nn: <env>, <env><k>, <env>-<bird> -> lane-<nn>; bird: <env>, <env><k> -> <env>-<bird>)."""
+    """An older scheme's lane ids -> today's (nn: <env>, <env><k>, <env>-<bird> -> lane-<nn>; bird: <env>, <env><k> -> <env>-<bird>)."""
     al = {}
     for r in lane_map():
         al[r['old']], al[r['bird']] = r['id'], r['id']
@@ -572,7 +571,7 @@ def lane_alias():
 
 
 def lane_id(name):
-    """ConvertTo-KitLaneId: a record's resource name (<lane> · <service>, lane <lane>, <lane>) with an old lane id -> today's id."""
+    """A record's resource name (<lane> · <service>, lane <lane>, <lane>) with an old lane id -> today's id."""
     al = {k.lower(): v for k, v in lane_alias().items()}   # a PS hashtable: keys case-insensitive
     m = re.match(r'^(?P<pre>lane )?(?P<id>[^\s·]+)(?P<rest> · .*)?$', str(name or ''), re.I)
     if al and m and m.group('id').lower() in al:
@@ -584,7 +583,7 @@ _LANE_RX = {}
 
 
 def lane_text(text):
-    """ConvertTo-KitLaneText: shown text with pool labels for lane ids (<env><k> as a word; a base env or lane-<nn> before ' · ' or after
+    """Shown text with pool labels for lane ids (<env><k> as a word; a base env or lane-<nn> before ' · ' or after
     'env ' / 'lane '); state and logs keep the ids. kitbag.py ui-check LANE-ID."""
     if not text:
         return text
@@ -612,7 +611,7 @@ def lane_text(text):
 
 
 def from_lane_label(name):
-    """ConvertFrom-KitLaneLabel: a shown lane name (shop·Kestrel, shop-kestrel, any case) or an older id (nn: shop2, shop-kestrel) -> its id."""
+    """A shown lane name (shop·Kestrel, shop-kestrel, any case) or an older id (nn: shop2, shop-kestrel) -> its id."""
     n = str(name or '').lower()
     for l in lane_names():
         if n in (pool_label('env', l).lower(), lane_slug(l).lower()):
@@ -621,7 +620,7 @@ def from_lane_label(name):
 
 
 def build_owner(leaf, repo, top):
-    """Get-KitBuildOwner: a pool slot's build is its lease holder's, a lane worktree's 'lane <env>·<Bird>'; else the name before -<repo>."""
+    """A pool slot's build is its lease holder's, a lane worktree's 'lane <env>·<Bird>'; else the name before -<repo>."""
     tn = str(top or '').replace('\\', '/').rstrip('/')
     if tn:
         for s in status.read_json_files(paths.kit_path('wt-slots')):
@@ -770,7 +769,7 @@ def sync_generated(d, t, head0, mrs=''):
 
 
 def keep_branch_rx(repo):
-    """Get-KitKeepBranchRx: protected, configured lanes (lane/*, localenv/*), main lines, deploy branches, origin/HEAD."""
+    """Protected, configured lanes (lane/*, localenv/*), main lines, deploy branches, origin/HEAD."""
     from _kit.host import main_lines, protected_branches
     name = _origin_name(repo)
     lanes = [x for l in lane_names() for x in (f'localenv/{l}', lane_branch(l), f'{lane_branch(l)}-*')]
@@ -780,7 +779,7 @@ def keep_branch_rx(repo):
 
 
 def branch_verdict(repo, branch, ctx, idle_hours=2.0, ignore_checkout=False):
-    """Get-KitBranchVerdict: may a local branch go -> {branch, delete, why}; ctx caches per repo (keep, out, bases, refs, merged, mrRefs)."""
+    """May a local branch go -> {branch, delete, why}; ctx caches per repo (keep, out, bases, refs, merged, mrRefs)."""
     import time
     from _kit.host import merged_mrs
 
@@ -949,7 +948,7 @@ def dep_source(rp, tg):
 
 
 def dep_stores(links=False):
-    """Get-KitDepStores: [{path, exists, refs, links}] for repos[].linkFrom / linkFromByTarget sources and _deps-* folders."""
+    """[{path, exists, refs, links}] for repos[].linkFrom / linkFromByTarget sources and _deps-* folders."""
     from _kit.os_ import _is_link, _link_target
     from _kit.paths import common_dir
     st: dict = {}
@@ -1004,13 +1003,13 @@ def dep_stores(links=False):
 
 
 def dep_stores_unnamed():
-    """Get-KitDepStoresUnnamed: stores on disk no config names, with their links."""
+    """Stores on disk no config names, with their links."""
     un = [x for x in dep_stores() if x['exists'] and not x['refs']]
     return [x for x in dep_stores(links=True) if x['exists'] and not x['refs']] if un else []
 
 
 def format_dep_store(s):
-    """Format-KitDepStore: one line per store."""
+    """One line per store."""
     ls = s['links']
     return (f"{s['path']}: " + ('' if s['exists'] else 'MISSING on disk; ') + (f"named by {', '.join(s['refs'])}" if s['refs'] else 'no repos[].linkFrom / linkFromByTarget names it')
             + f'; {len(ls)} worktree link(s) into it' + (f" ({', '.join(ls[:2])}{', ...' if len(ls) > 2 else ''})" if ls else '')
@@ -1099,7 +1098,7 @@ def wt_dirty(d):
 
 # ---- sweep: repos and their worktrees (the rest of the sweep: see the handoff)
 def repo_dirs():
-    """Get-KitRepoDirs: one checkout per repo (repos[].checkout, git checkouts under reposRoot, the kit)."""
+    """One checkout per repo (repos[].checkout, git checkouts under reposRoot, the kit)."""
     from _kit.paths import common_dir
     c, seen, out = _conf(), set(), []
     cand = [str(r.get('checkout') or '') for r in _repos()]
@@ -1114,7 +1113,7 @@ def repo_dirs():
 
 
 def worktrees(repo):
-    """Get-KitWorktrees: git worktree list -> [{path (forward slashes), branch ('' = detached), head}]."""
+    """Git worktree list -> [{path (forward slashes), branch ('' = detached), head}]."""
     out, cur = [], None
     for l in (_git(repo, 'worktree', 'list', '--porcelain').out or '').splitlines() + ['']:
         if l.startswith('worktree '):
@@ -1132,7 +1131,7 @@ def worktrees(repo):
 
 # ---- pool: pool size, slots, waits, lease rows
 def checkout_name(repo):
-    """Get-KitCheckoutName: the repos[] entry whose checkout it is, else origin's last segment, else the folder."""
+    """The repos[] entry whose checkout it is, else origin's last segment, else the folder."""
     for x in _repos():
         if x.get('name') and x.get('checkout') and osp.exists(str(x['checkout'])) and _same(x['checkout'], repo):
             return str(x['name'])
@@ -1140,7 +1139,7 @@ def checkout_name(repo):
 
 
 def pool_size(repo):
-    """Get-KitPoolSize: repos[].poolSize, else pool.size (learned per repo); the kit's own clone: 0."""
+    """repos[].poolSize, else pool.size (learned per repo); the kit's own clone: 0."""
     if _same(repo, _conf().kit):
         return 0
     n = host.repo_conf(checkout_name(repo), 'poolSize', None)
@@ -1148,7 +1147,7 @@ def pool_size(repo):
 
 
 def slots(repo):
-    """Get-KitSlots: worktrees marked <git dir>/claude-slot, by n -> [{n, name, path, branch, head, gitDir, file}]."""
+    """Worktrees marked <git dir>/claude-slot, by n -> [{n, name, path, branch, head, gitDir, file}]."""
     rl, out = osp.basename(_full(repo)), []
     for w in worktrees(repo):
         gd = _gitdir(w['path'])
@@ -1168,7 +1167,7 @@ def _lease_alive(o):
 
 
 def use_pool_total(repo, reserve):
-    """Use-KitPoolTotal: pool.total room -> reserve() under the total.pool lock, ''; else the wait reason."""
+    """pool.total room -> reserve() under the total.pool lock, ''; else the wait reason."""
     t = int(params.num('pool.total'))
     if t < 1:
         reserve()
@@ -1187,7 +1186,7 @@ def use_pool_total(repo, reserve):
 
 
 def remove_pool_waits(agent):
-    """Remove-KitPoolWaits: the agent's queued wt lease waits removed -> their names."""
+    """The agent's queued wt lease waits removed -> their names."""
     wd, out = osp.join(paths.kit_path('wt-slots', create=True), 'wait'), []
     for n in sorted(os.listdir(wd)) if osp.isdir(wd) else []:
         f = osp.join(wd, n)
@@ -1199,14 +1198,14 @@ def remove_pool_waits(agent):
 
 
 def pool_waiter_gone(agent, since):
-    """Test-KitPoolWaiterGone: no live board row of the agent, one beat after its wait began."""
+    """No live board row of the agent, one beat after its wait began."""
     rows = [r for r in status.read_json_files(paths.kit_path('board')) if agent and str(r.get('agent') or '') == agent]
     s = clock.parse(since, naive=True) or clock.parse('0001-01-01', naive=True)
     return not any(str(r.get('status') or '') != 'left' for r in rows) and any((clock.parse(r.get('beat'), naive=True) or s) >= s and r.get('beat') for r in rows)
 
 
 def move_slot_lease(l):
-    """Move-KitSlotLease: a dead holder's slot lease moves to the live agent whose board row lists the slot -> True."""
+    """A dead holder's slot lease moves to the live agent whose board row lists the slot -> True."""
     from _kit.leases import write_lease_log
     from _kit.proc import pid_alive
     from _kit.status import last_activity
@@ -1237,7 +1236,7 @@ def move_slot_lease(l):
 
 
 def lease_session(agent, verb):
-    """Resolve-KitLeaseSession: the caller's board session, else the one live row named agent or <role>-agent."""
+    """The caller's board session, else the one live row named agent or <role>-agent."""
     rows = [r for r in status.read_json_files(paths.kit_path('board')) if str(r.get('status') or '') != 'left' and r.get('session')]
     with contextlib.suppress(Exception):
         s = importlib.import_module('crafty.lib.supervise_report').find_caller_session(verb, rows)
@@ -1248,7 +1247,7 @@ def lease_session(agent, verb):
 
 
 def live_lease_row(l):
-    """Get-KitLiveLeaseRow: the live board row of the session that leased l, else None."""
+    """The live board row of the session that leased l, else None."""
     if not str(l.get('session') or ''):
         return None
     r = read_json(osp.join(paths.kit_path('board'), f"{l['session']}.json"))
@@ -1256,7 +1255,7 @@ def live_lease_row(l):
 
 
 def slot_board_holder(l):
-    """Get-KitSlotBoardHolder: the live board row (live_lease_row, beat within board.rowHours) holding slot l, else None."""
+    """The live board row (live_lease_row, beat within board.rowHours) holding slot l, else None."""
     r = live_lease_row(l) if l.get('slot') else None
     b = clock.parse((r or {}).get('beat') or (r or {}).get('joined'), naive=True)
     return r if b and (clock.now(naive=True) - b).total_seconds() / 3600 < params.num('board.rowHours') else None
@@ -1264,7 +1263,7 @@ def slot_board_holder(l):
 
 # ---- lease: wt lease (o = Invoke-Wt's parameters)
 def prior_named_override(task):
-    """Get-KitPriorNamedOverride: a launch-named task whose prior check found only like-titled tasks -> the reason, else ''."""
+    """A launch-named task whose prior check found only like-titled tasks -> the reason, else ''."""
     import time
     np = (read_state(paths.task_file(task)) or {}).get('prior') or {} if task else {}
     nf = [f for f in np.get('found') or [] if f and f.get('kind') not in ('', None, 'doc', 'qa')]
@@ -1293,7 +1292,7 @@ def _dump(o):
 
 
 def _prior_gate(o, repo, what):
-    """wt new / lease's prior-work gate + the task index claim (Assert-KitPrior, Update-KitTaskIndex)."""
+    """wt new / lease's prior-work gate + the task index claim (assert_prior, update_task_index)."""
     from _kit.jsonio import update_task_index
     from _kit.tracker import assert_prior, task_tag_rx
     tx = task_tag_rx()
@@ -1704,7 +1703,7 @@ def wt_release(o):
 # ---- sync: every pooled repo (wt pool; supervise every sync.everyMinutes): fetch, fast-forward branches strictly behind, prune lane
 # branches no worktree holds and gone-upstream merged ones; diverged or dirty: listed only; free clean slots detached at origin/<target>
 def pool_usage(repo, size, default, slot_list, now=None, shrunk=False):
-    """Update-KitPoolUsage (K40, rule-data-driven): warm = p90 of pool.sampleDays + 1; slots unleased over pool.shrinkWindowMonths
+    """K40, rule-data-driven: warm = p90 of pool.sampleDays + 1; slots unleased over pool.shrinkWindowMonths
     beyond that window's peak + warm -> drop (one a day) -> {warm, target, drop[, held]}."""
     import datetime as dt
     from _kit.jsonio import write_state
@@ -1759,7 +1758,7 @@ def _wt_remove_cli(d):
 
 
 def sync_repo(repo, dry_run=False):
-    """Sync-KitRepo -> {repo, at, ff, diverged, dirty, pruned, warmed, maint, err[, warm, shrunk, maintLock]}; written to wt-slots/sync/<repo>.json."""
+    """-> {repo, at, ff, diverged, dirty, pruned, warmed, maint, err[, warm, shrunk, maintLock]}; written to wt-slots/sync/<repo>.json."""
     import time
     from _kit.leases import new_lease
     from _kit.proc import pid_start
@@ -1938,7 +1937,7 @@ def sync_repo(repo, dry_run=False):
 
 
 def repo_sync_state():
-    """Get-KitRepoSyncState: the last sync per repo (the dashboard's Branches tile)."""
+    """The last sync per repo (the dashboard's Branches tile)."""
     return status.read_json_files(osp.join(paths.kit_path('wt-slots', create=True), 'sync'))
 
 
@@ -2072,7 +2071,7 @@ def _walk_files(d, depth=None):
 
 
 def leftover_verdict(d, repo_list):
-    """Get-KitLeftoverVerdict: a worktree-root folder no repo lists goes if all files are runtime, ignored or in a repo's objects -> {delete, why}."""
+    """A worktree-root folder no repo lists goes if all files are runtime, ignored or in a repo's objects -> {delete, why}."""
     from _kit.paths import common_dir
     dk = d.replace('\\', '/').rstrip('/')
     ds = next((s for s in dep_stores() if s['path'] == dk), None)
@@ -2105,7 +2104,7 @@ def leftover_verdict(d, repo_list):
 
 
 def remove_leftover(d):
-    """Remove-KitLeftover: links first (never followed), then the folder."""
+    """Links first (never followed), then the folder."""
     import shutil
     from _kit.os_ import _is_link
     for root, dirs, fs in os.walk(d):
@@ -2125,7 +2124,7 @@ def _tree_bytes(p):
 
 
 def kit_sweep(roots, idle_hours=2.0, dry_run=False):
-    """Invoke-KitSweep: worktree-root folders, then repo branches; counts -> repo-sweep -> {actions [{bytes, why, path}], kept, notes}."""
+    """worktree-root folders, then repo branches; counts -> repo-sweep -> {actions [{bytes, why, path}], kept, notes}."""
     import datetime as dt
     from _kit.host import git_fetch
     from _kit.os_ import _is_link
@@ -2285,7 +2284,7 @@ def kit_sweep(roots, idle_hours=2.0, dry_run=False):
 
 # ---- progress: an agent's last progress (_kit.status rows)
 def agent_progress_at(entry, step, now=None):
-    """Get-KitAgentProgressAt: newest of the step's start, its worktrees' changed files and HEAD log, its QA run item dirs, its work dir."""
+    """Newest of the step's start, its worktrees' changed files and HEAD log, its QA run item dirs, its work dir."""
     import datetime as dt
     from _kit.leases import live_cached
     if not entry or entry.get('status') == 'left':

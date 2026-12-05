@@ -62,7 +62,7 @@ def _num(v):
 
 
 def kit_param(kit, key):
-    try:   # this kit: _kit.params.param (Get-KitParam); another kit path (tests, a worktree): the local read below
+    try:   # this kit: _kit.params.param (param); another kit path (tests, a worktree): the local read below
         from _kit import params as _params, paths as _kp
         if osp.normcase(osp.normpath(kit)) == osp.normcase(osp.normpath(_kp.KIT_DIR)):
             return _params.param(key)

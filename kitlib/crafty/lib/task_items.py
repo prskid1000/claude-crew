@@ -1,15 +1,15 @@
 """Task items (port of crafty/lib/task_items.py): naming, the kit table, kind prefixes, task branches, tags; the _kit.tracker
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
-Sections: L19 helpers · L66 kinds · L137 the kit table (dec-60) · L225 naming (owner 2026-11-24) · L421 branches ·
-  L477 tags (kitbag.py naming tags) · L762 items · L950 move · L1049 status roles · L1411 task text · L1479 track lines ·
-  L1498 task ids · L1562 order · L1662 files
+Sections: L19 helpers · L65 kinds · L135 the kit table (dec-60) · L222 naming (owner 2026-11-24) · L416 branches ·
+  L472 tags (kitbag.py naming tags) · L756 items · L942 move · L1041 status roles · L1402 task text · L1470 track lines ·
+  L1488 task ids · L1552 order · L1652 files
 """
 import contextlib, io, os, os.path as osp, re, sys
 
 from _kit import tracker
 from _kit.config import conf, setting, split_list
-from _kit.jsonio import bak_name  # noqa: F401  Get-KitBakName, re-exported
+from _kit.jsonio import bak_name  # noqa: F401  bak_name, re-exported
 from _kit.jsonio import locked, read_state, update_task_index, write_state
 from _kit.paths import KITLIB, kit_path, task_file
 
@@ -43,7 +43,7 @@ def _kb():
 
 
 def naming(argv):
-    """Invoke-KitNaming: kitbag.py naming <verb> ... in process -> its last stdout line; a refusal raises with its output."""
+    """kitbag.py naming <verb> ... in process -> its last stdout line; a refusal raises with its output."""
     out, err, rc = io.StringIO(), io.StringIO(), 0
     try:
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
@@ -59,13 +59,12 @@ def naming(argv):
 
 
 def naming_on():
-    """Test-KitNamingOn."""
     return bool(_d(setting('naming.areas', None)))
 
 
 # ---- kinds: prefixes and the task template (tracker.kindPrefixes, bugPrefix, taskTemplate)
 def kind_prefix(kind):
-    """Get-KitKindPrefix: feature -> [Feature]; bug: tracker.bugPrefix."""
+    """Feature -> [Feature]; bug: tracker.bugPrefix."""
     kp = _d(setting('tracker.kindPrefixes', None))
     p = next((_s(v) for k, v in kp.items() if k.lower() == _s(kind).lower()), '')
     if p:
@@ -76,7 +75,7 @@ def kind_prefix(kind):
 
 
 def is_kind_name(name):
-    """Test-KitKindName: a kit-rendered kind (not bug)."""
+    """A kit-rendered kind (not bug)."""
     kp = _d(setting('tracker.kindPrefixes', None))
     ks = [k for k in dict.fromkeys(['feature', 'chore'] + list(kp)) if k.lower() != 'bug']
     n = _s(name).lstrip()
@@ -84,7 +83,7 @@ def is_kind_name(name):
 
 
 def name_kind(name):
-    """Get-KitNameKind -> {kind, rest}: a configured prefix, else a leading [Kind], else Feature (a kit key first is skipped)."""
+    """-> {kind, rest}: a configured prefix, else a leading [Kind], else Feature (a kit key first is skipped)."""
     kp = _d(setting('tracker.kindPrefixes', None))
     n = remove_name_key(name)
     for k in dict.fromkeys(list(kp) + ['Feature', 'Bug', 'Chore']):
@@ -96,7 +95,7 @@ def name_kind(name):
 
 
 def bug_name(name):
-    """Format-KitBugName: a typed [Bug] / [Kind] prefix swapped for tracker.kindPrefixes.bug."""
+    """A typed [Bug] / [Kind] prefix swapped for tracker.kindPrefixes.bug."""
     bp = kind_prefix('bug')
     ky = (name_key(name) + ' ').lstrip()
     n = remove_name_key(name).strip()
@@ -108,14 +107,13 @@ def bug_name(name):
 
 
 def is_bug_name(name):
-    """Test-KitBugName."""
     p = kind_prefix('bug')
     n = remove_name_key(name)
     return bool((p and n.lower().startswith(p.lower())) or re.match(r'^\W*Bug\]', n, re.I))
 
 
 def task_template():
-    """Get-KitTaskTemplate: tracker.taskTemplate, else Problem, Goal, Items (alt Bugs; subtasks), Acceptance, Links."""
+    """tracker.taskTemplate, else Problem, Goal, Items (alt Bugs; subtasks), Acceptance, Links."""
     t = [x for x in (setting('tracker.taskTemplate', None) or []) if isinstance(x, dict) and x.get('label')]
     if t:
         return t
@@ -125,7 +123,7 @@ def task_template():
 
 
 def items_label(all_=False):
-    """Get-KitItemsLabel: the items section's label (all_: + its alt labels)."""
+    """The items section's label (all_: + its alt labels)."""
     s = next((x for x in task_template() if _s(x.get('key')) == 'items'), None)
     lb = _s(s.get('label')) if s else 'Items'
     if not all_:
@@ -139,18 +137,17 @@ META_RX = r'(?s)\\?<!-- kit:meta -->(.*?)\\?<!-- /kit:meta -->'   # ClickUp read
 
 
 def name_key(name):
-    """Get-KitNameKey: an old title's <P>-<A>-<nn> prefix, else ''."""
+    """An old title's <P>-<A>-<nn> prefix, else ''."""
     m = re.match(r'^([A-Z]{2,6}-[A-Z]{2,6}-\d{2,})(?:\.\d+)?(?=\s|$)', _s(name).lstrip())
     return m.group(1) if m else ''
 
 
 def remove_name_key(name):
-    """Remove-KitNameKey."""
     return re.sub(r'^[A-Z]{2,6}-[A-Z]{2,6}-\d{2,}(?:\.\d+)?\s+', '', _s(name).lstrip(), count=1)
 
 
 def task_meta(desc):
-    """Get-KitTaskMeta: the last kit table's rows -> {key, area, product, parent, children, run, ...}."""
+    """The last kit table's rows -> {key, area, product, parent, children, run, ...}."""
     mo = {}
     mb = list(re.finditer(META_RX, _s(desc).replace('\r\n', '\n')))
     if not mb:
@@ -164,7 +161,7 @@ def task_meta(desc):
 
 
 def set_task_meta(desc, fields):
-    """Set-KitTaskMeta: fields win over the table's own; '' keeps the old value, '-' drops the row; the table kept last."""
+    """Fields win over the table's own; '' keeps the old value, '-' drops the row; the table kept last."""
     mm = task_meta(desc)
     for mk, v in list(_d(fields).items()):
         mv = _s(v).strip().replace('|', '/')
@@ -182,7 +179,7 @@ def set_task_meta(desc, fields):
 
 
 def key_meta(key):
-    """New-KitKeyMeta: {key, area, product} as their registry names, slugged like their tags."""
+    """{key, area, product} as their registry names, slugged like their tags."""
     m = re.match(r'^([A-Z]{2,6})-([A-Z]{2,6})-\d+$', _s(key))
     if not m:
         return {}
@@ -194,7 +191,7 @@ def key_meta(key):
 
 
 def shape_meta(t, key):
-    """Get-KitShapeMeta: child Code, Area, Parent · parent Code, Product, Children · standalone Code, Area, Product ('-' drops)."""
+    """Child Code, Area, Parent · parent Code, Product, Children · standalone Code, Area, Product ('-' drops)."""
     sm = key_meta(key)
     if not sm:
         return sm
@@ -210,7 +207,7 @@ def shape_meta(t, key):
 
 
 def task_key(task, or_id=False):
-    """Get-KitTaskKey: its kit table, else an old title prefix, else '' (or_id: the tracker id); task: an id or a read."""
+    """Its kit table, else an old title prefix, else '' (or_id: the tracker id); task: an id or a read."""
     if isinstance(task, str) or task is None:
         t = tracker.get_task(task) if task and task != '-' else None
     elif _d(task).get('id') and 'description' not in task:
@@ -224,7 +221,7 @@ def task_key(task, or_id=False):
 
 # ---- naming (owner 2026-11-24): a name says what it is, a number only breaks a tie; never a date or padding
 def new_name(kind, topic='', dir='', cap=12):
-    """New-KitName: <kind>-<topic> <= cap chars (tie -2; dir: vs that folder's records)."""
+    """<kind>-<topic> <= cap chars (tie -2; dir: vs that folder's records)."""
     nid = naming(['next', 'name', kind, topic, '--cap', str(cap)] + (['--dir', dir] if dir else []))
     if not re.match(rf'^{re.escape(kind)}(?:-[a-z0-9]+)*$', nid, re.I):
         raise RuntimeError(f"kitbag.py naming next name {kind} gave '{nid}'")
@@ -232,7 +229,7 @@ def new_name(kind, topic='', dir='', cap=12):
 
 
 def register_shown_names(rows):
-    """Register-KitShownNames: one batch for a page's rows [kind, name, topic, role] -> memo (no python: the name as given)."""
+    """One batch for a page's rows [kind, name, topic, role] -> memo (no python: the name as given)."""
     rows = list(rows or [])
     if rows and isinstance(rows[0], str):
         rows = [rows]
@@ -256,7 +253,7 @@ def register_shown_names(rows):
 
 
 def shown_name(kind, name, topic='', role=''):
-    """Get-KitShownName: '<role>-<topic words> · <plain words>' (memo; a miss: one call)."""
+    """'<role>-<topic words> · <plain words>' (memo; a miss: one call)."""
     if not name:
         return ''
     sk = '\t'.join(_s(x) for x in (kind, name, topic, role))
@@ -266,7 +263,7 @@ def shown_name(kind, name, topic='', role=''):
 
 
 def new_agent_id(type_, legacy='', area='', items=(), subject=''):
-    """New-KitAgentId: <role>-<area, subject or item words>, else <role>-<n> (never a live id); legacy -> aliases."""
+    """<role>-<area, subject or item words>, else <role>-<n> (never a live id); legacy -> aliases."""
     from _kit.status import read_json_files
     f, role = kit_path('naming', create=True), _s(type_).lower()
     ar = re.sub(r'(?i)^area-', '', _s(area)).lower().strip()
@@ -293,13 +290,12 @@ def new_agent_id(type_, legacy='', area='', items=(), subject=''):
 
 
 def resolve_agent_alias(aid):
-    """Resolve-KitAgentAlias."""
     a = _d(read_state(kit_path('naming'))).get('aliases')
     return _s(a[aid]) if isinstance(a, dict) and a.get(aid) else aid
 
 
 def new_id(kind, dir='', number=False):
-    """New-KitId: <kind>-<n> where no word names it (dir: skips one whose <id>, .json or .md exists)."""
+    """<kind>-<n> where no word names it (dir: skips one whose <id>, .json or .md exists)."""
     for _ in range(100):
         nid = naming(['next', 'id', kind])
         if not re.match(rf'^{re.escape(kind)}-[1-9]\d*$', nid, re.I):
@@ -310,7 +306,7 @@ def new_id(kind, dir='', number=False):
 
 
 def resolve_id_alias(id, dir):
-    """Resolve-KitIdAlias: dec-12 <-> dec-0012, whichever <id>[.json|.md] exists in dir; none: id as given."""
+    """dec-12 <-> dec-0012, whichever <id>[.json|.md] exists in dir; none: id as given."""
     def has(c):
         return any(osp.exists(osp.join(dir, x)) for x in (c, c + '.json', c + '.md'))
     m = re.match(r'^(?P<k>[a-z]+(?:-[a-z]+)*)-0*(?P<n>\d+)$', _s(id), re.I) if id and dir else None
@@ -321,7 +317,7 @@ def resolve_id_alias(id, dir):
 
 
 def rename_name(id, name):
-    """Resolve-KitRenameName (Set-TrackerName, dec-60): the new name plain; a typed or old-title key moves to the kit table first."""
+    """Set-TrackerName, dec-60: the new name plain; a typed or old-title key moves to the kit table first."""
     if not naming_on():
         return name
     t = _d(tracker.get_task(id))
@@ -336,7 +332,7 @@ def rename_name(id, name):
 
 
 def new_task_key(name, parent='', area='', no_allocate=False):
-    """Get-KitNewTaskKey: its own, else allocated from area ('AREA' / 'PRODUCT-AREA') or the parent's key; '' with a warning."""
+    """Its own, else allocated from area ('AREA' / 'PRODUCT-AREA') or the parent's key; '' with a warning."""
     k = name_key(name)
     tk = _s(_S['title_key'].get(_s(name).strip().lower()))
     if not k and tk.endswith('-000'):
@@ -361,7 +357,7 @@ def new_task_key(name, parent='', area='', no_allocate=False):
 
 
 def format_keyed_name(name, key):
-    """Format-KitKeyedName: the plain <outcome> (kitbag.py naming make title); a re-format keeps kind and key."""
+    """The plain <outcome> (kitbag.py naming make title); a re-format keeps kind and key."""
     if not key:
         return name
     bare = remove_name_key(name).strip()
@@ -378,7 +374,7 @@ def format_keyed_name(name, key):
 
 
 def kept_name(task, spec, rendered, key=''):
-    """Get-KitKeptName: an existing task keeps its live name unless the spec types a title."""
+    """An existing task keeps its live name unless the spec types a title."""
     live = ''
     if task:
         tracker.clear_memo(task)
@@ -387,12 +383,11 @@ def kept_name(task, spec, rendered, key=''):
 
 
 def save_keyed_task(file, key, id):
-    """Save-KitKeyedTask."""
     write_state(file, {'key': key, 'id': id, 'name': _s(_d(tracker.get_task(id)).get('name'))})
 
 
 def update_keyed_task(file, old, live, name, key):
-    """Update-KitKeyedTask: renamed while it holds the recorded name; an older record only learns the live name."""
+    """Renamed while it holds the recorded name; an older record only learns the live name."""
     old = _d(old)
     if old.get('name') and live == _s(old['name']):
         tracker.set_name(old.get('id'), name)
@@ -401,7 +396,7 @@ def update_keyed_task(file, old, live, name, key):
 
 
 def resolve_task_name(name, parent='', area='', no_allocate=False):
-    """Resolve-KitTaskName: naming off -> the name as given; else keyed (name_meta() / name_tags() then hold its rows)."""
+    """Naming off -> the name as given; else keyed (name_meta() / name_tags() then hold its rows)."""
     _S['name_tags'], _S['name_meta'] = [], None
     if not naming_on():
         return name
@@ -420,7 +415,7 @@ def name_tags():
 
 # ---- branches: task branches, same area, spec key
 def task_branch(task):
-    """Get-KitTaskBranch: <feat|fix>/<KEY>-<tracker tag><id>-<slug> (kitbag.py naming make branch); no key: raise (pass -Branch)."""
+    """<feat|fix>/<KEY>-<tracker tag><id>-<slug> (kitbag.py naming make branch); no key: raise (pass -Branch)."""
     t = _d(tracker.get_task(task))
     nm, ky = _s(t.get('name')), task_key(t)
     if not ky and not re.search(r'^$|\{key\}', _s(setting('naming.branchFormat', '')), re.I):
@@ -432,7 +427,7 @@ def task_branch(task):
 
 
 def test_task_branch(task, branch):
-    """Test-KitTaskBranch: an explicit -Branch off the standard -> a warning (old-style names accepted one version)."""
+    """An explicit -Branch off the standard -> a warning (old-style names accepted one version)."""
     if not (task and naming_on()):
         return
     tag = f'{conf().tracker_tag}{task}'
@@ -446,7 +441,7 @@ def test_task_branch(task, branch):
 
 
 def same_area(t, ask):
-    """Test-KitSameArea: naming on and the ask keyed: t's key has the ask key's AREA; else True."""
+    """Naming on and the ask keyed: t's key has the ask key's AREA; else True."""
     if not (naming_on() and ask and ask != '-'):
         return True
     ak = task_key(ask)
@@ -457,7 +452,7 @@ def same_area(t, ask):
 
 
 def set_spec_key(spec, task='', allocate=False):
-    """Set-KitSpecKey: the live task's key, the spec's own, the title's, else allocated on create (allocate)."""
+    """The live task's key, the spec's own, the title's, else allocated on create (allocate)."""
     if not naming_on():
         return
     if task:
@@ -476,7 +471,6 @@ def set_spec_key(spec, task='', allocate=False):
 
 # ---- tags (kitbag.py naming tags): native labels when the adapter can, else a "**Tags:** a, b" description line
 def task_tags(task, t=None):
-    """Get-KitTaskTags."""
     if not t:
         tracker.clear_memo(task)
         t = tracker.get_task(task)
@@ -488,7 +482,7 @@ def task_tags(task, t=None):
 
 
 def bug_task(t):
-    """Test-KitBugTask: a bug-prefixed name or a bug tag (live or in the task index)."""
+    """A bug-prefixed name or a bug tag (live or in the task index)."""
     t = _d(t)
     if is_bug_name(_s(t.get('name'))):
         return True
@@ -502,7 +496,7 @@ def bug_task(t):
 
 
 def set_task_tags(task, parts, soft=False):
-    """Set-KitTaskTags: group=value | group=a,b | group=- | group=-value; key=<KEY> gives product + area -> 'tags of <id>: ...'."""
+    """group=value | group=a,b | group=- | group=-value; key=<KEY> gives product + area -> 'tags of <id>: ...'."""
     import json
     parts = [p for p in parts or [] if _s(p).strip()]
     if not (task and parts and naming_on()):
@@ -529,7 +523,7 @@ def set_task_tags(task, parts, soft=False):
 
 
 def write_task_tags(task, t, j):
-    """Write-KitTaskTags: {tags, add, remove} onto the task: the labels verb, else its description line; the task index keeps the set."""
+    """{tags, add, remove} onto the task: the labels verb, else its description line; the task index keeps the set."""
     if not (len(j.get('add') or []) + len(j.get('remove') or [])):
         return
     if tracker.tr_can('labels'):
@@ -543,7 +537,7 @@ def write_task_tags(task, t, j):
 
 
 def tag_gap_flag():
-    """Get-KitTagGapFlag: ONE WATCH for kit tasks off the tag rule (kitbag.py naming scan) -> dict or None."""
+    """ONE WATCH for kit tasks off the tag rule (kitbag.py naming scan) -> dict or None."""
     import json
     try:
         out = io.StringIO()
@@ -563,7 +557,7 @@ def tag_gap_flag():
 
 
 def set_shape_tags(task):
-    """Set-KitShapeTags: tags (and kit table rows) by the task's shape from a fresh read."""
+    """Tags (and kit table rows) by the task's shape from a fresh read."""
     if not naming_on():
         return None
     tracker.clear_memo(task)
@@ -581,7 +575,7 @@ def set_shape_tags(task):
 
 
 def new_task_tags(task, parent=''):
-    """Set-KitNewTaskTags: a subtask kind + area, its parent then kind + product."""
+    """A subtask kind + area, its parent then kind + product."""
     if task and _S['name_tags']:
         set_task_tags(task, _S['name_tags'] + [f"level={'sub' if parent else 'solo'}"], soft=True)
         if parent:
@@ -589,7 +583,7 @@ def new_task_tags(task, parent=''):
 
 
 def tag_verb(verb, id, rest, opt=None):
-    """Invoke-KitTagVerb: tracker tags <id> <group=value> ... | tags prune | retag <parent>[,<parent>] [-DryRun] -> output lines."""
+    """Tracker tags <id> <group=value> ... | tags prune | retag <parent>[,<parent>] [-DryRun] -> output lines."""
     import json
     from _kit.jsonio import write_atomic
     opt = opt or {}
@@ -705,7 +699,7 @@ def _naming_lines(argv):
 
 
 def tag_prune(names, list_='', unused=False, json_=False):
-    """Invoke-KitTagPrune: tracker tags prune -Unused [-Name] [-List] [-DryRun] [-Json] -> output lines (exit 1 on a failed delete / count)."""
+    """Tracker tags prune -Unused [-Name] [-List] [-DryRun] [-Json] -> output lines (exit 1 on a failed delete / count)."""
     import json
     from _kit.config import value
     if not unused:
@@ -729,7 +723,7 @@ def tag_prune(names, list_='', unused=False, json_=False):
 
 
 def tag_prune_rows(space, have, names, count, delete, keep=''):
-    """Get-KitTagPruneRows: per tag {space, tag, uses, result}; status labels never; any use or a failed count: skipped."""
+    """Per tag {space, tag, uses, result}; status labels never; any use or a failed count: skipped."""
     rows = []
     for t0 in (names if names else have) or []:
         t = next((h for h in have or [] if _s(h).lower() == _s(t0).lower()), None)
@@ -768,7 +762,7 @@ def _item_key(text):
 
 
 def set_task_checklist(task, name, items, prune=False, keep_done=False):
-    """Set-KitTaskChecklist: a named checklist ({text, done}): adapter verb checklist, else a description section."""
+    """A named checklist ({text, done}): adapter verb checklist, else a description section."""
     seen, its = set(), []
     for i in items or []:
         k = _item_key(_d(i).get('text'))
@@ -782,7 +776,7 @@ def set_task_checklist(task, name, items, prune=False, keep_done=False):
 
 
 def set_desc_checklist(task, name, items, keep_done=False):
-    """Set-KitDescChecklist: the checklist as a markdown task list in a <!-- kit:<name> --> section (the whole list)."""
+    """The checklist as a markdown task list in a <!-- kit:<name> --> section (the whole list)."""
     tracker.clear_memo(task)
     tk = _d(tracker.get_task(task))
     if not tk.get('name'):
@@ -805,7 +799,7 @@ def set_desc_checklist(task, name, items, keep_done=False):
 
 
 def item_holds(task, items, tracking=None):
-    """Get-KitItemHolds: id -> 'held: <why>' / 'not delivered: <area>'; key '' = the task-level reason."""
+    """Id -> 'held: <why>' / 'not delivered: <area>'; key '' = the task-level reason."""
     from _kit.jsonio import read_tracking
     if not tracking:
         tracking = _d(_d(read_tracking()).get('tasks'))
@@ -841,7 +835,7 @@ def item_holds(task, items, tracking=None):
             else:
                 free.append(p)
     try:
-        from bossy.lib.outcomes import planned_areas   # Get-KitPlannedAreas (bossy port), when present
+        from bossy.lib.outcomes import planned_areas   # planned_areas (bossy port), when present
         pl = planned_areas(task, _d(tracking.get(task)).get('planReleased')) if task in tracking else []
     except ImportError:
         pl = []
@@ -858,7 +852,7 @@ def item_holds(task, items, tracking=None):
 
 
 def set_item_holds(items, holds):
-    """Set-KitItemHolds: a held item unticked with its reason last; the task-level reason as one 'held' line."""
+    """A held item unticked with its reason last; the task-level reason as one 'held' line."""
     holds = holds or {}
     out = []
     for i in items or []:
@@ -872,20 +866,18 @@ def set_item_holds(items, holds):
 
 
 def held_note(holds):
-    """Get-KitHeldNote."""
     k = [x for x in (holds or {}) if x]
     return f"held: {', '.join(k)}" if k else _s((holds or {}).get(''))
 
 
 def spec_items(spec, task=''):
-    """ConvertTo-KitSpecItems."""
     its = [{'id': _s(i.get('code')), 'desc': _s(i.get('desc')), 'text': tracker.item_text(_s(i.get('code')), _s(i.get('desc')), list(i.get('mrs') or [])),
             'done': bool(i.get('done'))} for i in (_d(spec).get('items') or []) if _d(i).get('code')]
     return set_item_holds(its, item_holds(task, its)) if task and its else its
 
 
 def update_parent_items(parent, pt=None, code_of=None):
-    """Update-KitParentItems: spec items + one line per subtask, ticked once closed and not held -> 'parent items ...' or None."""
+    """Spec items + one line per subtask, ticked once closed and not held -> 'parent items ...' or None."""
     from _kit.markdown import letters
     code_of = code_of or {}
     if not pt:
@@ -914,7 +906,7 @@ def update_parent_items(parent, pt=None, code_of=None):
 
 
 def update_parent_meta(parent, pt=None):
-    """Update-KitParentMeta: a keyed parent's Children count and shape follow its subtasks."""
+    """A keyed parent's Children count and shape follow its subtasks."""
     if not pt:
         tracker.clear_memo(parent)
         pt = tracker.get_task(parent)
@@ -928,7 +920,7 @@ def update_parent_meta(parent, pt=None):
 
 
 def merge_task_spec(old, new):
-    """Merge-KitTaskSpec: items / subtasks by code, decisions by id; any other field replaces; an entry without its key is kept."""
+    """Items / subtasks by code, decisions by id; any other field replaces; an entry without its key is kept."""
     m = dict(old or {})
     for k, v in (new or {}).items():
         key = {'items': 'code', 'subtasks': 'code', 'decisions': 'id'}.get(k)
@@ -949,7 +941,7 @@ def merge_task_spec(old, new):
 
 # ---- move: tracker move and group
 def move_task(id, parent='', list_='', top=False, dry_run=False):
-    """Move-KitTask (K54): the adapter's move, then the task state and both parents' Items and tags."""
+    """K54: the adapter's move, then the task state and both parents' Items and tags."""
     from _kit.paths import kit_stamp
     frm = _s(_d(tracker.get_task(id)).get('parent'))
     out = tracker.move_task(id, parent, list_, top)
@@ -979,7 +971,7 @@ def move_task(id, parent='', list_='', top=False, dry_run=False):
 
 
 def task_group(parent, tasks, spec, dry_run=False):
-    """Invoke-KitTaskGroup (K54): tasks under one parent (moved, or an Items link from another list) -> output lines."""
+    """K54: tasks under one parent (moved, or an Items link from another list) -> output lines."""
     from crafty.lib.tracker_verb import publish_task_spec
     if not parent:
         if dry_run:
@@ -1054,19 +1046,18 @@ _SCOPES = {'roles': {}, 'all': None, 'set': {}}
 
 
 def status_edge(frm, to):
-    """Test-KitStatusEdge: a role transition (a role the kit cannot read: True)."""
+    """A role transition (a role the kit cannot read: True)."""
     if frm not in STATUS_RANK or to not in STATUS_RANK:
         return True
     return to in STATUS_EDGES.get(frm, ()) or (to not in ('failedReview', 'failedTesting') and STATUS_RANK[to] > STATUS_RANK[frm])
 
 
 def status_word(name):
-    """ConvertTo-KitStatusWord."""
     return re.sub(r'[\W_]', '', _s(name)).lower()
 
 
 def scope_roles(scope, refresh=False):
-    """Get-KitScopeRoles: live names (adapter verb statuses, cached tracker.statusCacheHours) -> roles; None without a scope."""
+    """Live names (adapter verb statuses, cached tracker.statusCacheHours) -> roles; None without a scope."""
     import json, time
     from _kit import adapters
     from _kit.params import param
@@ -1107,7 +1098,7 @@ def scope_roles(scope, refresh=False):
 
 
 def to_scope_roles(scope, live):
-    """ConvertTo-KitScopeRoles: an override, else the role's default names found live, else (open, closed) the tracker's own type."""
+    """An override, else the role's default names found live, else (open, closed) the tracker's own type."""
     from _kit.config import vocab
     ov = _d(_d(setting('tracker.statusMap', None)).get(scope))
     st = tracker.statuses()
@@ -1140,7 +1131,7 @@ def label_live(labels):
 
 
 def show_scope_roles(scope):
-    """Show-KitScopeRoles: tracker roles <scope> (read live) -> lines; unmapped names exit 1."""
+    """Tracker roles <scope> (read live) -> lines; unmapped names exit 1."""
     if not scope:
         print('tracker: usage: tracker roles <scope: list / project / team id, repo>')
         sys.exit(2)
@@ -1157,14 +1148,14 @@ def show_scope_roles(scope):
 
 
 def scope_watch():
-    """Get-KitScopeWatch: one WATCH per cached scope with live names of no role."""
+    """One WATCH per cached scope with live names of no role."""
     return [{'what': f"tracker scope {m['scope']}: status(es) {', '.join(repr(x) for x in m['unmapped'])} map to no role",
              'action': f"kit.local.json tracker.statusMap.{m['scope']}.<role> = '<name>' (.other: names that are no role); check: crafty.py tracker roles {m['scope']}"}
             for m in cached_scope_roles() if m.get('unmapped')]
 
 
 def failed_live(ids, trk, cache):
-    """Select-KitFailedLive: ids still back in the dev flow (a cached view -> the live role decides; the live view renews the cache)."""
+    """Ids still back in the dev flow (a cached view -> the live role decides; the live view renews the cache)."""
     from _kit.paths import kit_stamp
 
     def bk(i, st, sc=''):
@@ -1187,7 +1178,7 @@ def failed_live(ids, trk, cache):
 
 
 def cached_scope_roles():
-    """Get-KitCachedScopeRoles: every cached scope of this tracker type."""
+    """Every cached scope of this tracker type."""
     import glob, json
     if _SCOPES['all'] is None:
         tracker._ensure()
@@ -1204,7 +1195,7 @@ def cached_scope_roles():
 
 
 def scope_status(scope, status):
-    """Test-KitScopeStatus: a raw status name the scope's live list lacks -> the refusal ('' = fine)."""
+    """A raw status name the scope's live list lacks -> the refusal ('' = fine)."""
     if not scope or status in tracker.statuses():
         return ''
     m = scope_roles(scope)
@@ -1214,7 +1205,7 @@ def scope_status(scope, status):
 
 
 def role_names(role, scope=''):
-    """Get-KitRoleNames: a role's names in a scope ([] = the scope lacks it), else the default names."""
+    """A role's names in a scope ([] = the scope lacks it), else the default names."""
     m = scope_roles(scope) if scope else None
     if m and role in m['roles']:
         return list(m['roles'][role])
@@ -1244,14 +1235,14 @@ def tracker_status_key(name, scope=''):
 
 
 def status_writer():
-    """Get-KitStatusWriter: the writing agent ('' for the coordinator, supervise, people)."""
+    """The writing agent ('' for the coordinator, supervise, people)."""
     from _kit.log import who
     a = _s(_d(who()).get('agent'))
     return a if a and not re.match(r'^(main|coordinator|supervise)$', a, re.I) else ''
 
 
 def status_write(id, status, back, was):
-    """Test-KitStatusWrite: why a status write is skipped ('' = write): UNCHANGED / SKIPPED lines."""
+    """Why a status write is skipped ('' = write): UNCHANGED / SKIPPED lines."""
     from _kit.leases import live
     was = _d(was)
     sc = _s(was.get('list'))
@@ -1273,7 +1264,7 @@ def status_write(id, status, back, was):
 
 
 def in_test_write(id, raw, status, proof, scope, say=True):
-    """Resolve-KitInTestWrite: an inTest alias is refused without a deploy proof ('deploy-intest' or a deploy-log record listing its MRs)."""
+    """An inTest alias is refused without a deploy proof ('deploy-intest' or a deploy-log record listing its MRs)."""
     import datetime as dt
     from _kit.host import mr_keys
     from _kit.jsonio import read_tracking
@@ -1300,7 +1291,7 @@ def in_test_write(id, raw, status, proof, scope, say=True):
 
 
 def send_queued_status(id, status):
-    """Send-KitQueuedStatus: a queued status checked again when sent."""
+    """A queued status checked again when sent."""
     try:
         tracker.clear_memo(id)
         w = tracker.get_task(id)
@@ -1313,7 +1304,7 @@ def send_queued_status(id, status):
 
 
 def complete_status_write(id, status, r, was, back):
-    """Complete-KitStatusWrite: this process's memo, the round's owner, inTestAt, then the parent follows its children."""
+    """This process's memo, the round's owner, inTestAt, then the parent follows its children."""
     from _kit.paths import kit_stamp
     if re.match(r'^QUEUED', _s(r)) or tracker.DRY:
         return
@@ -1345,7 +1336,7 @@ def complete_status_write(id, status, r, was, back):
 
 
 def parent_status_target(parent_key, child_keys, new_child=False, reopen=False):
-    """Get-KitParentStatusTarget: the least advanced open subtask's role (failed -> inProgress); a closed parent reopens on a new child."""
+    """The least advanced open subtask's role (failed -> inProgress); a closed parent reopens on a new child."""
     if parent_key not in STATUS_RANK:
         return ''
     opn = [k for k in child_keys if k and k in STATUS_RANK and k != 'closed']
@@ -1359,7 +1350,7 @@ def parent_status_target(parent_key, child_keys, new_child=False, reopen=False):
 
 
 def tracker_key(id):
-    """ConvertTo-KitTrackerKey: '...#id' and the branch tag cut -> the bare id."""
+    """'...#id' and the branch tag cut -> the bare id."""
     v = re.sub(r'^.*#', '', _s(id).strip())
     tag = conf().tracker_tag
     return re.sub('^' + re.escape(tag), '', v, flags=re.I) if tag else v
@@ -1410,7 +1401,7 @@ def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=Fa
 
 # ---- task text: the task template's gaps, legacy fill
 def task_text_gaps(name, text, subtask=False, bug=False):
-    """Get-KitTaskTextGaps: missing labels of a task text (subtask: Items too); a [Bug] keeps its own shape."""
+    """Missing labels of a task text (subtask: Items too); a [Bug] keeps its own shape."""
     if not _s(text).strip():
         return ['a description']
     if bug or is_bug_name(name):
@@ -1429,7 +1420,7 @@ def task_text_gaps(name, text, subtask=False, bug=False):
 
 
 def legacy_fill(text, gaps):
-    """Get-KitLegacyFill: the missing sections derived from a legacy Background / Summary / doc links -> {Fill, Done, Text}."""
+    """The missing sections derived from a legacy Background / Summary / doc links -> {Fill, Done, Text}."""
     d, fill = _s(text).replace('\r\n', '\n'), {}
 
     def first(rx):
@@ -1457,7 +1448,7 @@ def legacy_fill(text, gaps):
 
 
 def resolve_legacy_gap(id, t, gap, file=''):
-    """Resolve-KitLegacyGap -> {Line, Gap, T}: the derived sections appended (file set: a dry run)."""
+    """-> {Line, Gap, T}: the derived sections appended (file set: a dry run)."""
     t = _d(t)
     no = {'Line': [], 'Gap': list(gap or []), 'T': t}
     lg = legacy_fill(_s(t.get('description')), gap or [])
@@ -1478,13 +1469,12 @@ def resolve_legacy_gap(id, t, gap, file=''):
 
 # ---- track lines: ATTENTION / LAG lines a hold or a later status makes stale
 def held_line(line, held):
-    """Test-KitHeldLine."""
     m = re.match(r'^(LAG|ATTENTION) (?P<tid>[^\s:]+):', _s(line), re.I)
     return bool(m and m.group('tid') in held and (re.match('^LAG', line, re.I) or re.search(r'no (testing-doc link)|task id not readable', line, re.I)))
 
 
 def track_line_stale(line):
-    """Test-KitTrackLineStale: a cached missing-doc ATTENTION whose task moved on since."""
+    """A cached missing-doc ATTENTION whose task moved on since."""
     m = re.match(r'^ATTENTION (?P<t>\S+): .*(no testing-doc link|task id not readable)', _s(line), re.I)
     if not m:
         return False
@@ -1533,7 +1523,7 @@ def save_tracker_key(task):
 
 
 def clock_phase(script, verb, named=None):
-    """Get-KitClockPhase: a verb in vocab.json clockPhases -> {phase, task?} ('<script> <verb>:<step>' first)."""
+    """A verb in vocab.json clockPhases -> {phase, task?} ('<script> <verb>:<step>' first)."""
     import subprocess
     from _kit.config import vocab
     named = named or {}
@@ -1561,7 +1551,7 @@ def clock_phase(script, verb, named=None):
 
 # ---- order: waits-on links and wave tags (owner 2026-11-23)
 def set_task_order(task, waits_on, wave=''):
-    """Set-KitTaskOrder: native dependencies / wave tag when the tracker can, else a <!-- kit:order --> section -> 'order of ...'."""
+    """Native dependencies / wave tag when the tracker can, else a <!-- kit:order --> section -> 'order of ...'."""
     waits_on = list(dict.fromkeys(x for x in (_s(w).strip() for w in waits_on or []) if x and x != task))
     nat, wave = [], _s(wave).strip()
     m = re.search(r'(\d+)\s*$', wave)
@@ -1600,7 +1590,7 @@ def set_task_order(task, waits_on, wave=''):
 
 
 def task_waits_on(id, tk=None):
-    """Get-KitTaskWaitsOn -> {waitsOn, wave}."""
+    """-> {waitsOn, wave}."""
     tk = _d(tk if tk is not None else tracker.get_task(id))
     ix = _d(_d(read_state(task_file(id))).get('order'))
     m = re.search(r'(?s)<!-- kit:order -->\n(.*?)\n<!-- /kit:order -->', _s(tk.get('description')).replace('\r\n', '\n'))
@@ -1615,7 +1605,7 @@ def task_waits_on(id, tk=None):
 
 
 def task_order(parent):
-    """Get-KitTaskOrder: a parent's subtasks as waves (Kahn) + CYCLE / MISSING / OUTSIDE flags."""
+    """A parent's subtasks as waves (Kahn) + CYCLE / MISSING / OUTSIDE flags."""
     tracker.clear_memo(parent)
     pt = _d(tracker.get_task(parent))
     if not pt.get('name'):
@@ -1648,7 +1638,7 @@ def task_order(parent):
 
 
 def format_task_order(order):
-    """Format-KitTaskOrder: one row per wave (its tasks run in parallel), then the flags -> lines."""
+    """One row per wave (its tasks run in parallel), then the flags -> lines."""
     from _kit.markdown import md_table
     groups = {}
     for t in order.get('tasks') or []:
@@ -1669,7 +1659,7 @@ def code_ok(why):
 
 
 def assert_code(kind, text, ref='', target='tracker'):
-    """Assert-KitCode: docs.<kind>.code on a tracker text (code lives in the repo or a linked file); raises on code."""
+    """docs.<kind>.code on a tracker text (code lives in the repo or a linked file); raises on code."""
     from _kit.log import write_log
     from _kit.os_ import prose_check
     if not _s(text).strip():
@@ -1690,7 +1680,7 @@ def assert_code(kind, text, ref='', target='tracker'):
 
 
 def send_code_file(id, file, text=''):
-    """Send-KitCodeFile: tracker attach <task> <file>: docs.codeSink attach | drive | none (Drive only per reports.share domain:<d>)."""
+    """Tracker attach <task> <file>: docs.codeSink attach | drive | none (Drive only per reports.share domain:<d>)."""
     import json
     from _kit.proc import python_exe, run_exe
     if not osp.isfile(file):

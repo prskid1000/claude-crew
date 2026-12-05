@@ -250,7 +250,7 @@ def learn_text(c, layer='default'):
     q, k, d, unit = n('q', .95), n('k', 1.5), _num(sp.get('default')) or 0, sp.get('unit', '')
     if src not in LEARN_SRC or how not in ('quantile', 'peak', 'ewma', 'aimd'):
         return ''
-    if c.get('key') in _CAND.get(KIT_DIR + '|nosrc', set()):   # no Add-KitParamObs site: the rule below never runs
+    if c.get('key') in _CAND.get(KIT_DIR + '|nosrc', set()):   # no add_obs site: the rule below never runs
         return f'Not learning yet: no code measures {LEARN_SRC[src]}; its default is used (rule when it does: {how})'
     safe_up = sp.get('safe', 'up') != 'down'
     method = {'quantile': f'p{_num(round(100 * q))} of {LEARN_SRC[src]} × {k}' + (f' (p90 × {_num(2 * k)} under {round(5 / (1 - q))} samples)' if q > .9 else ''),
@@ -477,7 +477,7 @@ def unit_spellings(cat, base=None):
     return [('SET-UNIT', odd[0], f'{len(odd)} key(s) spell a unit off the kit form (baseline {base}; Minutes, Sec, Hours, Days, Ms): {", ".join(odd)} -> name a new key with the kit form')]
 
 
-LEGACY_NAME = re.compile(r'\b[A-Z][a-z]+(?:[A-Z][a-z]+)?-Kit[A-Z]\w*')   # Get-KitParam, ConvertTo-KitLaneText: the retired shell port's names
+LEGACY_NAME = re.compile(r'\b[A-Z][a-z]+(?:[A-Z][a-z]+)?-Kit[A-Z]\w*')   # param, lane_text: the retired shell port's names
 
 
 def _code_files(kit, files):
@@ -485,7 +485,7 @@ def _code_files(kit, files):
 
 
 def legacy_names(kit, files=None, base=None):
-    """NAME-LEGACY: Verb-KitName words in Python (code, strings, docstrings, comments) over the _facets.legacyNames baseline (ratchet down)."""
+    """NAME-LEGACY: shell-port names (Verb-Kit<Name>) in Python (code, strings, docstrings, comments) over the _facets.legacyNames baseline (ratchet down)."""
     hits = [(f, ln) for f in _code_files(kit, files) for ln, line in enumerate(read(osp.join(kit, f)).split('\n'), 1) for _ in LEGACY_NAME.finditer(line)]
     if base is None or len(hits) <= int(base):
         return []
@@ -726,7 +726,7 @@ def _sets(key, ly, alias=None):
 
 
 def _learned_now(key, dflt, st, learn_on=True):
-    """A learned key no layer sets, as Get-KitParam reads it (no context): (value, 'pinned' | 'learned' | 'default'); st = param state."""
+    """A learned key no layer sets, as param reads it (no context): (value, 'pinned' | 'learned' | 'default'); st = param state."""
     env = os.environ.get('KIT_PARAM_' + re.sub(r'\W', '_', key).upper())
     pin = ((st.get('pins') or {}).get(key + '|') or {}).get('value')
     lv = (((st.get('byKey') or {}).get(key) or {}).get('_') or {}).get('value')
@@ -763,7 +763,7 @@ def rows(group=None, changed=False, kind=None, repos=(), dead_check=True):
             value, cls = cfg_at(eff, key) if sets else None, 'a'
             value = c['default'] if value is None else value
             src = f'org (locked: {lock})' if lock and 'org' in sets else sets[-1] if sets and not lock else 'default'
-            if c.get('learned') and not sets:   # what Get-KitParam returns: a param pin, else the learned value (was: the registry default)
+            if c.get('learned') and not sets:   # what param returns: a param pin, else the learned value (was: the registry default)
                 value, src = _learned_now(key, value, pall, learn_on)
         if changed and src == 'default':
             continue
@@ -934,7 +934,7 @@ def org_push(key):
     d = org_dir(KIT_DIR)
     ce = (resolve_config(config_layers(KIT_DIR)).get('commit') or {}).get('env') or {}
     os.environ.update({str(k): str(v) for k, v in (ce.items() if isinstance(ce, dict) else ())})   # commit.env: the repo's hooks see it
-    try:   # commit.precommitStrict: on only while its tools run (lib/process_gates.py Get-KitPrecommitStrict writes this)
+    try:   # commit.precommitStrict: on only while its tools run (lib/process_gates.py precommit_strict writes this)
         st = load_json(osp.join(kit_path('cache'), 'precommit-strict.json'))[0] or {}
         if st.get('on') and st.get('var'):
             os.environ[str(st['var'])] = '1'
@@ -1122,7 +1122,7 @@ def dash_payload(now=None):
     pr = (load_json(osp.join(KIT_DIR, PARAMS_JSON))[0] or {}).get('params') or {}
     ly, last = config_layers(KIT_DIR), last_changes()
     rs = []
-    for r in rows():   # with the code scan: the unused chip and collecting (no Add-KitParamObs site) as settings facets counts them
+    for r in rows():   # with the code scan: the unused chip and collecting (no add_obs site) as settings facets counts them
         sp = pr.get(r['key'])
         row = {'k': r['key'], 'v': r['value'], 'd': r['default'], **{k: v for k, v in (
             ('ly', r['layer']), ('lys', r['layers']), ('c', r['class']), ('a', r['audience']), ('kd', r['kind']), ('s', r['state']), ('ct', r['control']),

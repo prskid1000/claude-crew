@@ -34,7 +34,7 @@ def _list(v):
 
 
 def _member(o, k):
-    """Get-KitMember on a JSON object: the key, else a case-insensitive match."""
+    """On a JSON object: the key, else a case-insensitive match."""
     if not isinstance(o, dict):
         return None
     if k in o:
@@ -413,7 +413,7 @@ def _match(pat, s):
 
 
 def _run_raw_cmd(cmdline, timeout):
-    """Invoke-KitExe 'cmd.exe' -Raw stand-in: the command line passed as is (no list quoting)."""
+    """'cmd.exe' -Raw stand-in: the command line passed as is (no list quoting)."""
     try:
         argv = f'cmd.exe /d /s /c "{cmdline}"' if os.name == 'nt' else ['/bin/sh', '-c', cmdline]   # the other-OS shell runs the same line
         r = subprocess.run(argv, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout)

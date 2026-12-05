@@ -2,12 +2,12 @@
 "Usage") and bossy.py budget -Usage; context per model call; waste; split cells; budgets; handoffs; usage limits; workflow config;
 dead runs; stats reset. Verbs: usage (-Context), stats; hooks: supervise_flags_context / model_override / usage_limit.
 Cross-area calls (crafty task_items shown names, supervise_stats heat cells, outcomes, dash_live) resolve when those modules land
-(util.need / _ext); page helpers of Format-KitSuperviseHtml come in as `h` (a dict: e, n1, table, bar, fold, when, task_a, mr_a, row_c).
+(util.need / _ext); page helpers of page_helpers come in as `h` (a dict: e, n1, table, bar, fold, when, task_a, mr_a, row_c).
 Usage: from bossy.lib import usage; usage.get_usage(seconds=60) · bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
   · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: usage: 0 ok · 1 no usage pass / no agent matches · 2 usage. stats: 0.
 Sections: L21 helpers · L131 usage · L414 runs · L557 pass · L970 page · L1263 context · L1898 context flags · L2133 waste ·
-  L2286 split · L2445 budget · L2641 handoffs · L2747 limits · L2797 workflow config · L2912 dead runs · L2925 reset
+  L2286 split · L2444 budget · L2640 handoffs · L2746 limits · L2796 workflow config · L2911 dead runs · L2923 reset
 """
 import contextlib, datetime, glob, html, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -73,7 +73,7 @@ def _dump(o):
 
 
 def compact_num(v):
-    """Format-KitCompactNum (supervise_stats): 10k+ compact (12k, 3.4M, 1.2B), else a short number."""
+    """supervise_stats: 10k+ compact (12k, 3.4M, 1.2B), else a short number."""
     fn = _ext('bossy.lib.supervise_stats:compact_num')
     if fn:
         return fn(v)
@@ -102,7 +102,7 @@ def _example():
 
 
 def _shown(row):
-    """Get-KitShownName @row (crafty task_items); fallback: the topic, else the name."""
+    """@row (crafty task_items); fallback: the topic, else the name."""
     fn = _ext('crafty.lib.task_items:shown_name')
     if fn:
         return fn(*row)
@@ -121,7 +121,7 @@ def _git(*a):
 
 
 def transcript_root():
-    """(Invoke-KitAdapter transcript claude root).dir; adapter not ported yet: KitConf.ClaudeProjectDir (its value)."""
+    """(invoke transcript claude root).dir; adapter not ported yet: KitConf.ClaudeProjectDir (its value)."""
     try:
         return str((adapters.invoke('transcript', 'claude', 'root') or {}).get('dir') or '')
     except (LookupError, NotImplementedError):
@@ -144,7 +144,7 @@ def _read_chunk(path, off, n):
 
 
 def update_usage_file(path, rec, left, cache=None):
-    """Update-KitUsageFile: rec advanced over the new whole lines; left = [bytes left] (shared budget)."""
+    """Rec advanced over the new whole lines; left = [bytes left] (shared budget)."""
     if not osp.isfile(path):
         return rec
     size = osp.getsize(path)
@@ -229,7 +229,7 @@ def _first_uuid(f):
 
 
 def usage_copy_ids(path, cache):
-    """Get-KitUsageCopyIds: a resumed subagent's copy of its sibling's transcript -> the sibling's message ids (counted there)."""
+    """A resumed subagent's copy of its sibling's transcript -> the sibling's message ids (counted there)."""
     if not cache or not re.search(r'[\\/]subagents[\\/]', path):
         return []
     root = _first_uuid(path)
@@ -251,7 +251,7 @@ def usage_copy_ids(path, cache):
 
 
 def step_usage_time(rec, ln, ts):
-    """Step-KitUsageTime: tm = seconds [model, build, ci, browser, other tool, waiting]; tmd the same per day."""
+    """Tm = seconds [model, build, ci, browser, other tool, waiting]; tmd the same per day."""
     if '"type":"api-request' in ln:
         return
     is_a, is_r = '"role":"assistant"' in ln, '"tool_result"' in ln
@@ -288,7 +288,7 @@ def step_usage_time(rec, ln, ts):
 
 
 def tool_time_kind(ln):
-    """Get-KitToolTimeKind: 5 waiting · 1 builds + tests · 2 CI · 3 browser / QA / phones · 4 other."""
+    """5 waiting · 1 builds + tests · 2 CI · 3 browser / QA / phones · 4 other."""
     if re.search(r'(?i)"name":"(Monitor|ScheduleWakeup|AskUserQuestion)"|decide ask|phoney\.py\S*\s+acquire|\blease\b|wt train|merge-wait|Start-Sleep|\bsleep \d', ln):
         return 5
     if re.search(r'(?i)crafty\.py\S*\s+(check|gate)\b|kit_tests\.py', ln):
@@ -301,7 +301,7 @@ def tool_time_kind(ln):
 
 
 def usage_parts(rec, day_keys):
-    """Get-KitUsageParts: [{day, model, v}] of the given days."""
+    """[{day, model, v}] of the given days."""
     out = []
     for k, v in ((rec or {}).get('days') or {}).items():
         dk, _, md = str(k).partition('|')
@@ -314,7 +314,7 @@ _PRICES = [None]
 
 
 def usage_cost_split(tok, model):
-    """Get-KitUsageCostSplit: [in, out, cache read, cache write] USD; None = not priced; a local/<model> = 0 (runs on this machine)."""
+    """[in, out, cache read, cache write] USD; None = not priced; a local/<model> = 0 (runs on this machine)."""
     if re.match(r'^local/', model or ''):
         return [0.0, 0.0, 0.0, 0.0]
     if _PRICES[0] is None:
@@ -339,13 +339,13 @@ def usage_cost_split(tok, model):
 
 
 def usage_cost(tok, model):
-    """Get-KitUsageCost: the summed USD or None."""
+    """The summed USD or None."""
     cs = usage_cost_split(tok, model)
     return sum(cs) if cs is not None else None
 
 
 def show_usage(seconds, json_=False):
-    """Show-KitUsage (budget -Usage): the one summary line, or the result JSON."""
+    """budget -Usage: the one summary line, or the result JSON."""
     u = get_usage(seconds=seconds) or {}
     if json_:
         print(_dump(u))
@@ -370,7 +370,7 @@ def show_usage(seconds, json_=False):
 
 
 def usage_host_mrs(since, now, prev):
-    """Get-KitUsageHostMrs: this login's merged MRs since `since` (deploy MRs left out), cached 2 beats; None = no login / repos."""
+    """This login's merged MRs since `since` (deploy MRs left out), cached 2 beats; None = no login / repos."""
     if prev and str(prev.get('since')) == since.strftime('%Y-%m-%d') and parse_at(prev.get('at')) and (now - parse_at(prev['at'])).total_seconds() / 60 < 2 * leases.beat_minutes():
         return prev
     kc = config.conf()
@@ -406,14 +406,14 @@ def usage_host_mrs(since, now, prev):
 
 
 def pct(vals, p):
-    """Get-KitPct: the p-quantile (floor index) or None."""
+    """The p-quantile (floor index) or None."""
     s = sorted(float(v) for v in _l(vals) if v is not None)
     return s[int(min(len(s) - 1, math.floor(p * len(s))))] if s else None
 
 
 # ---- runs: names, topics, board runs outside workflows
 def run_topic(a, run_dir=''):
-    """Get-KitRunTopic: args.label, run.json label, else the QA name · target, brief name, mandate, first agent's area."""
+    """args.label, run.json label, else the QA name · target, brief name, mandate, first agent's area."""
     a = a or {}
     lb = str(a.get('label') or '').strip()
     rd = run_dir or str(a.get('runDir') or '')
@@ -452,7 +452,7 @@ _LAUNCH = {'at': 0.0, 'recs': None}
 
 
 def run_shown_row(run, subject=''):
-    """Get-KitRunShownRow: (run, id, topic, role) from the run's newest launch record; no record: subject."""
+    """(run, id, topic, role) from the run's newest launch record; no record: subject."""
     if _LAUNCH['recs'] is None or time.time() - _LAUNCH['at'] > 30:
         _LAUNCH['at'] = time.time()
         _LAUNCH['recs'] = sorted(read_json_files(paths.kit_path('launches'), 'self-*.json'), key=lambda r: parse_at(r.get('at')) or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc))
@@ -464,7 +464,7 @@ def run_shown_row(run, subject=''):
 
 
 def board_run_topic(rows):
-    """Get-KitBoardRunTopic: the first -Subject, else the first agent's area."""
+    """The first -Subject, else the first agent's area."""
     for v in [str(r.get('subject') or '') for r in rows] + [re.sub('(?i)^area-', '', str(r.get('area') or '')) for r in rows]:
         if v.strip():
             return v
@@ -481,7 +481,7 @@ def run_mandate(a):
 
 
 def board_runs(since, u=None, all_=False, run='', no_label=False):
-    """Get-KitBoardRuns: runs outside a workflow -> [{run, label, kind, started, at, live, spend, agents, rows}]."""
+    """Runs outside a workflow -> [{run, label, kind, started, at, live, spend, agents, rows}]."""
     cut_s = datetime.datetime.min.replace(tzinfo=datetime.timezone.utc) if all_ else stats_cutoff()
     wfn = _ext('bossy.lib.outcomes:workflow_run_names')
     wf = (wfn(u) if wfn else {}) or {}
@@ -509,7 +509,7 @@ def board_runs(since, u=None, all_=False, run='', no_label=False):
 
 
 def board_live():
-    """Get-KitBoardLive: working board rows now (not left, a fresh beat, a live holder; no coordinator)."""
+    """Working board rows now (not left, a fresh beat, a live holder; no coordinator)."""
     bm = fparam('idle.beatMinutes')
     n = util.now()
     rows = [b for b in read_json_files(paths.kit_path('board')) if b.get('agent') and b.get('status') != 'left' and str(b.get('type')) != 'coordinator' and b.get('beat')
@@ -518,7 +518,7 @@ def board_live():
 
 
 def board_run_agents(board_runs_, agents, live=()):
-    """Get-KitBoardRunAgents: status rows + a row per live board agent of a run without one + a finished row per ended agent."""
+    """Status rows + a row per live board agent of a run without one + a finished row per ended agent."""
     out = list(agents or [])
     have = {f"{a.get('run')}|{str(a.get('name') or '').split(' ')[0]}" for a in out}
     runs_live = {str(a.get('run')) for a in out if a and not re.search(r'\(workflow\)$', str(a.get('name') or '')) and not re.match(r'^(FINISHED|STOPPED|CRASHED)', str(a.get('state') or ''))}
@@ -537,7 +537,7 @@ def board_run_agents(board_runs_, agents, live=()):
 
 
 def write_board_run_budget(run, json_=False):
-    """Write-KitBoardRunBudget (budget -Run of a run outside a workflow): prints, returns the exit code."""
+    """budget -Run of a run outside a workflow: prints, returns the exit code."""
     brs = board_runs(datetime.datetime.min.replace(tzinfo=datetime.timezone.utc), all_=True, run=run, no_label=True)
     if not brs:
         print(f'no launch record or board agent for run {run}')
@@ -548,13 +548,13 @@ def write_board_run_budget(run, json_=False):
 
 
 def step_empty(r):
-    """Test-KitStepEmpty: no field but ok, or only null / blank-text fields."""
+    """No field but ok, or only null / blank-text fields."""
     if not isinstance(r, dict):
         return False
     return not [k for k, v in r.items() if k != 'ok' and v is not None and (not isinstance(v, str) or v.strip())]
 
 
-# ---- pass: Get-KitUsage (runs, steps, background agents, coordinator sessions of the last `days` days)
+# ---- pass: get_usage (runs, steps, background agents, coordinator sessions of the last `days` days)
 def _status(name):
     fn = util._core('status', name)
     if not fn:
@@ -605,7 +605,7 @@ def _roles_line(ss):
 
 
 def get_usage(now=None, days=7, seconds=60.0):
-    """Get-KitUsage: parse transcripts for at most `seconds` (cached offsets), write the cache + result; another pass holds the lock -> its last result."""
+    """Parse transcripts for at most `seconds` (cached offsets), write the cache + result; another pass holds the lock -> its last result."""
     now = now or clock.now()
     cf = paths.kit_path('usage-cache', create=True)
     all_ = jsonio.read_json(cf) or {}
@@ -963,13 +963,13 @@ def get_usage(now=None, days=7, seconds=60.0):
 
 
 def read_usage_result():
-    """Read-KitUsageResult: the last budget -Usage result, None when none."""
+    """The last budget -Usage result, None when none."""
     return jsonio.read_json(re.sub(r'\.json$', '.result.json', paths.kit_path('usage-cache')))
 
 
-# ---- page: Format-KitUsageHtml (Trends tiles, day rows, spend heatmap, run pages); h = the page writer's helpers
+# ---- page: format_usage_html (Trends tiles, day rows, spend heatmap, run pages); h = the page writer's helpers
 def format_usage_html(u, h, runs_only=False):
-    """Format-KitUsageHtml: {runsN, nRunning, tpm, boardRuns, dayRuns, days, mrs, tiles, ocList, dayRows, spend, pages, usageN}."""
+    """{runsN, nRunning, tpm, boardRuns, dayRuns, days, mrs, tiles, ocList, dayRows, spend, pages, usageN}."""
     if not u or not (u.get('days') or []):
         return {'runsN': None, 'tiles': '', 'dayRows': [], 'spend': '<p class=empty>No usage yet: bossy.py budget -Usage runs each sweep.</p>', 'pages': {}}
     e, n1, table, bar = h['e'], h['n1'], h['table'], h.get('bar')
@@ -1267,7 +1267,7 @@ _CTX_DEF = {'imageTokens': 1600, 'compactMinTokens': 50000, 'compactDrop': 0.5, 
 
 
 def context_param(key):
-    """Get-KitContextParam: usage.context.<key>, read once per process."""
+    """usage.context.<key>, read once per process."""
     if key not in _CTX_P:
         _CTX_P[key] = fparam(f'usage.context.{key}', _CTX_DEF.get(key, 0))
     return _CTX_P[key]
@@ -1279,7 +1279,7 @@ def new_context_rec():
 
 
 def context_cat(name, key):
-    """Get-KitContextCat: 0 kit instructions · 1 task input · 2 code reads · 3 kit data · 4 build + test · 5 other tool · 6 web + docs."""
+    """0 kit instructions · 1 task input · 2 code reads · 3 kit data · 4 build + test · 5 other tool · 6 web + docs."""
     if re.match(r'^(Skill|skill)$', name):
         return 0
     if re.search(r'(?i)^(WebFetch|WebSearch)$|^mcp__.*(doc|drive|gws|google)', name):
@@ -1292,7 +1292,7 @@ def context_cat(name, key):
 
 
 def context_path_cat(p, else_):
-    """Get-KitContextPathCat: the kit (.claude or <name>-.claude) .md = instructions, .state / .runtime = kit data; briefs = task input."""
+    """The kit (.claude or <name>-.claude) .md = instructions, .state / .runtime = kit data; briefs = task input."""
     p = str(p or '').replace('\\', '/')
     task = bool(re.search(r'(?i)resume-[\w.-]+\.md$|/briefs?/|/contracts?[\w-]*\.(md|json)$|/lead-notes[\w.-]*\.md$|/mandate[\w.-]*\.(md|json)$', p))
     if re.search(r'(?i)[/-]\.claude(/|$)', p):
@@ -1312,7 +1312,7 @@ _TOOL_RX = (r'^(?:(?:pwsh|powershell)\S*(?:\s+-\w+)*\s+-c\w*\s+["\']?(?:&\s+)?|t
 
 
 def context_cmd_cat(c):
-    """Get-KitContextCmdCat: a shell command's category (a build = a chain step that runs the tool, never an operand)."""
+    """A shell command's category (a build = a chain step that runs the tool, never an operand)."""
     c = str(c or '')
     c1 = re.sub(r'(?i)^\s*cd\s+\S+\s*(&&|;)\s*', '', c)
     c1 = re.sub(r'^\s*((\w+=\S*)\s+)+', '', c1)
@@ -1346,7 +1346,7 @@ def context_cmd_cat(c):
 
 
 def context_tok(c):
-    """Measure-KitContextTok: text bytes / 4, an image usage.context.imageTokens."""
+    """Text bytes / 4, an image usage.context.imageTokens."""
     if c is None:
         return 0.0
     if isinstance(c, str):
@@ -1377,7 +1377,7 @@ def add_context_tok(cx, cat, tok, day):
 
 
 def add_context_call(cx, ctx, day):
-    """Add-KitContextCall: call 1 sets the start load, a big drop = a compaction; the mix scaled to ctx and carried."""
+    """Call 1 sets the start load, a big drop = a compaction; the mix scaled to ctx and carried."""
     if ctx <= 0:
         return
     lv = cx['live']
@@ -1421,7 +1421,7 @@ def add_context_call(cx, ctx, day):
 
 
 def reset_context_live(cx):
-    """Reset-KitContextLive: a compaction marker; the start load stays."""
+    """A compaction marker; the start load stays."""
     if not _i(cx['n']) or _i(cx['cut']):
         return
     cx['cmp'] = _i(cx['cmp']) + 1
@@ -1440,7 +1440,7 @@ def _mask(s):
 
 
 def add_context_result(cx, pend, tok, day):
-    """Add-KitContextResult: a tool result's tokens + the waste signals (w, rmax, top)."""
+    """A tool result's tokens + the waste signals (w, rmax, top)."""
     p = (str(pend or '').split('|', 2) + ['', '', ''])[:3]
     cat = int(p[0]) if re.fullmatch(r'\d', p[0]) else 5
     tool, rk = p[1], p[2]
@@ -1475,7 +1475,7 @@ def add_context_result(cx, pend, tok, day):
 
 
 def context_pend(name, inp):
-    """Get-KitContextPend: a tool call's pending entry 'cat|tool|key' ($In = a dict or JSON text)."""
+    """A tool call's pending entry 'cat|tool|key' ($In = a dict or JSON text)."""
     if isinstance(inp, str):
         try:
             inp = json.loads(inp)
@@ -1503,7 +1503,7 @@ def context_pend(name, inp):
 
 
 def context_segments(ln, id_key):
-    """Get-KitContextSegments: tool results sized between their ids (images at usage.context.imageTokens)."""
+    """Tool results sized between their ids (images at usage.context.imageTokens)."""
     stop = ln.find('"toolUseResult"')
     stop = len(ln) if stop < 0 else stop
     ms = [m for m in re.finditer(rf'"{id_key}":"([^"]+)"', ln) if m.start() < stop]
@@ -1518,7 +1518,7 @@ def context_segments(ln, id_key):
 
 
 def step_context_line(cx, ln):
-    """Step-KitContextLine: one Claude Code transcript line."""
+    """One Claude Code transcript line."""
     if len(ln) < 20 or '"type":"api-request' in ln:
         return
     ti = ln.find('"timestamp":"')
@@ -1602,7 +1602,7 @@ def step_context_line(cx, ln):
 
 
 def update_context_file(path, rec, left):
-    """Update-KitContextFile: the context pass of one usage record, up to the token pass's offset."""
+    """The context pass of one usage record, up to the token pass's offset."""
     if not rec or rec.get('off') is None:
         return rec
     if rec.get('cx') and _i(rec['cx'].get('v')) != 2 and left[0] <= 0:
@@ -1630,7 +1630,7 @@ def update_context_file(path, rec, left):
 
 
 def instr_live(file, cache=''):
-    """Get-KitInstrLive: kit-instruction tokens in an agent's context now (kit start + kit docs read and still held)."""
+    """kit-instruction tokens in an agent's context now (kit start + kit docs read and still held)."""
     if not file or not osp.exists(file):
         return 0
     rec = jsonio.read_json(cache) if cache and osp.exists(cache) else None
@@ -1650,7 +1650,7 @@ def ctx_check_file(key):
 
 
 def ctx_check_line(transcript, ctx, design):
-    """Get-KitCtxCheckLine: the CONTEXT-CHECK line at budget.reviewAt x design, then every budget.reviewEvery tokens (once per threshold)."""
+    """The CONTEXT-CHECK line at budget.reviewAt x design, then every budget.reviewEvery tokens (once per threshold)."""
     if not transcript or ctx <= 0:
         return None
     key = osp.splitext(osp.basename(transcript))[0]
@@ -1674,7 +1674,7 @@ def ctx_check_line(transcript, ctx, design):
 
 
 def set_ctx_check(key, decision, reason, board_file=''):
-    """Set-KitCtxCheck: the agent's answer -> its record, the board row and a calls line; returns the line to print."""
+    """The agent's answer -> its record, the board row and a calls line; returns the line to print."""
     cf = ctx_check_file(key)
     rec = jsonio.read_json(cf)
     if not isinstance(rec, dict):
@@ -1690,7 +1690,7 @@ def set_ctx_check(key, decision, reason, board_file=''):
 
 
 def read_ctx_checks():
-    """Read-KitCtxChecks: transcript (lower case) -> its record."""
+    """Transcript (lower case) -> its record."""
     m = {}
     for f in sorted(glob.glob(osp.join(glob.escape(osp.join(paths.kit_path('cache'), 'ctx-checks')), '*.json'))):
         r = jsonio.read_json(f)
@@ -1707,7 +1707,7 @@ def context_whole(cx):
 
 
 def context_summary(cx, day_keys=()):
-    """Get-KitContextSummary: a step's context numbers; a session older than the window: added, carried, sum, peak, calls from its days in it."""
+    """A step's context numbers; a session older than the window: added, carried, sum, peak, calls from its days in it."""
     if not cx or not _i(cx.get('n')):
         return None
     o = context_whole(cx)
@@ -1736,7 +1736,7 @@ def context_summary(cx, day_keys=()):
 
 
 def join_context(lst):
-    """Join-KitContext: summaries added up (sums, highest peak and reread, the 3 largest results; s0 averaged)."""
+    """Summaries added up (sums, highest peak and reread, the 3 largest results; s0 averaged)."""
     ls = [x for x in lst or [] if x and _i(x.get('n'))]
     if not ls:
         return None
@@ -1749,7 +1749,7 @@ def join_context(lst):
 
 
 def context_waste(cx):
-    """Get-KitContextWaste: the top 3 waste signals, worst first."""
+    """The top 3 waste signals, worst first."""
     if not cx:
         return []
     w, rr = _l(cx.get('w')) + [0] * 6, _l(cx.get('rr')) + [0, '']
@@ -1767,7 +1767,7 @@ def context_waste(cx):
 
 
 def context_tip(cx, head=''):
-    """Get-KitContextTip: sizes, carried and added per category, waste, the largest results."""
+    """Sizes, carried and added per category, waste, the largest results."""
     if not cx:
         return f"{f'{head}{chr(10)}' if head else ''}context not recorded"
     car, add = _l(cx.get('car')), _l(cx.get('add'))
@@ -1791,7 +1791,7 @@ def context_tip(cx, head=''):
 
 
 def context_gradient(v):
-    """Get-KitContextGradient: a category vector as one stacked bar (CSS gradient stops)."""
+    """A category vector as one stacked bar (CSS gradient stops)."""
     v = _l(v)
     t = sum(_f(x) for x in v)
     if t <= 0:
@@ -1805,7 +1805,7 @@ def context_gradient(v):
 
 
 def context_cell(cx, head=''):
-    """Format-KitContextCell: the Runs band cell (peak over a slim stacked bar)."""
+    """The Runs band cell (peak over a slim stacked bar)."""
     enc = lambda s: html.escape(str(s))
     if not cx or not _i(cx.get('n')):
         return "<span class='gc cxc z' title='context not recorded (no model call read yet)'>—</span>"
@@ -1816,7 +1816,7 @@ def context_cell(cx, head=''):
 
 
 def context_steps(u):
-    """Get-KitContextSteps: workflow steps, agents outside workflows, coordinator sessions; each with a context record."""
+    """Workflow steps, agents outside workflows, coordinator sessions; each with a context record."""
     u = u or {}
     ss = [s for r in u.get('runs') or [] for s in r.get('steps') or []] + list(u.get('agentSteps') or [])
     ss += [{'label': f"session {c.get('session')}", 'role': 'coordinator', 'run': '', 'model': c.get('model'), 'at': c.get('at'), 'cx': c.get('cx'), 'tf': ''} for c in u.get('coord') or []]
@@ -1831,7 +1831,7 @@ def _mix(c):
 
 @cli.aliases()
 def usage(*, context: bool = False, agent='', run='', type_='', since='7d', json_: bool = False, refresh: bool = False):
-    """Invoke-KitContextUsage: bossy.py usage -Context [-Agent <id> | -Run <run> | -Type <role>] [-Since 24h|7d] [-Json] [-Refresh]."""
+    """bossy.py usage -Context [-Agent <id> | -Run <run> | -Type <role>] [-Since 24h|7d] [-Json] [-Refresh]."""
     if not context:
         cli.stop('usage: bossy.py usage -Context [-Agent <id> | -Run <run> | -Type <role>] [-Since 24h|7d] [-Json] [-Refresh]', 2)
     if re.fullmatch(r'\d+', since):
@@ -1897,7 +1897,7 @@ def usage(*, context: bool = False, agent='', run='', type_='', since='7d', json
 
 # ---- context flags: a WATCH per live agent, an ACT when a signal repeats in usage.context.actRuns+ agents
 def supervise_flags_context(auto_fix: bool = False, sw=None):
-    """Get-KitSuperviseFlagsContext (hook supervise_flags)."""
+    """hook supervise_flags: ."""
     if sw is not None and hasattr(sw, 'within') and not sw.within('context'):
         return []
     u = read_usage_result()
@@ -1907,7 +1907,7 @@ def supervise_flags_context(auto_fix: bool = False, sw=None):
 
 
 def _resolve_learned(p, role):
-    """Resolve-KitParam p for a role: the value only when learned or pinned (never the default)."""
+    """P for a role: the value only when learned or pinned (never the default)."""
     fn = util._core('params', 'resolve')
     if not fn:
         return None
@@ -1929,7 +1929,7 @@ _FIX = {4: 'trim build / test output to the failure lines at the source (crafty.
 
 
 def context_flags(steps, now, observe=False):
-    """Get-KitContextFlags: WATCH per live agent (top 8), ACTs per repeated signal; observe: ended agents teach the norms."""
+    """WATCH per live agent (top 8), ACTs per repeated signal; observe: ended agents teach the norms."""
     fl = []
     big, rr_w, fac, n_act = fparam('usage.context.bigResultTokens', 8000), int(fparam('usage.context.rereadWatch', 3)), fparam('usage.context.startFactor', 1.5), int(fparam('usage.context.actRuns'))
     beat = leases.beat_minutes()
@@ -2064,7 +2064,7 @@ def _obs(key, v, ctx=''):
 
 
 def add_context_norm_obs(ended):
-    """Add-KitContextNormObs: ended agents' start sizes -> usage.context.startNorm per type, each transcript once (at most 25 a sweep)."""
+    """Ended agents' start sizes -> usage.context.startNorm per type, each transcript once (at most 25 a sweep)."""
     sf = osp.join(paths.kit_path('cache', create=True), 'context-norm-seen.json')
     seen = jsonio.read_json(sf)
     seen = seen if isinstance(seen, dict) else {}
@@ -2092,7 +2092,7 @@ def add_context_norm_obs(ended):
 
 
 def add_context_flag_obs(s):
-    """Add-KitContextFlagObs: an ended session's values behind the flags' thresholds."""
+    """An ended session's values behind the flags' thresholds."""
     c, r = s['cx'], str(s.get('role') or '')
     _obs('usage.context.startAim', _f(c.get('s0')))
     _obs('usage.context.rereadWatch', _f(_l(c.get('rr'))[0]))
@@ -2111,7 +2111,7 @@ def add_context_flag_obs(s):
 
 
 def context_role_cells(role, tk):
-    """Get-KitContextRoleCells: avg start, avg peak, start / peak, then each source's share of the re-sent tokens."""
+    """Avg start, avg peak, start / peak, then each source's share of the re-sent tokens."""
     c = role.get('cx')
     if not c or not _i(c.get('n')):
         return {'v': [None] * 11, 'tx': [''] * 11, 'tips': ['context not recorded'] * 11, 'ag': 0}
@@ -2152,7 +2152,7 @@ def _waste_signals():
 
 
 def waste_fixes(signals=None):
-    """Get-KitWasteFixes: fixed waste keys -> {sha, at} (a win signal 'fixed in <sha>' or a Waste-Fix: commit trailer)."""
+    """Fixed waste keys -> {sha, at} (a win signal 'fixed in <sha>' or a Waste-Fix: commit trailer)."""
     signals = _waste_signals() if signals is None else signals
     fixed = {}
     for g in (g for g in signals if g and str(g.get('kind')) == 'win'):
@@ -2174,7 +2174,7 @@ def waste_fixes(signals=None):
 
 
 def waste_items(steps, signals=None):
-    """Get-KitWasteItems: [{role, who, run, kind, tokens, what, key, at, tag, why, runs}], most urgent first."""
+    """[{role, who, run, kind, tokens, what, key, at, tag, why, runs}], most urgent first."""
     mn, n_act, aim = fparam('usage.context.wasteMinTokens'), int(fparam('usage.context.actRuns')), fparam('usage.context.startAim')
     signals = _waste_signals() if signals is None else signals
     raised, closed, fixed = {}, {}, waste_fixes(signals)
@@ -2237,7 +2237,7 @@ def waste_items(steps, signals=None):
 
 
 def add_waste_signals(items):
-    """Add-KitWasteSignals: a pattern in actRuns+ runs, neither raised nor fixed -> ONE retro signal; returns the count."""
+    """A pattern in actRuns+ runs, neither raised nor fixed -> ONE retro signal; returns the count."""
     n_act, n = int(fparam('usage.context.actRuns')), 0
     g = {}
     for i in (i for i in items if i['tag'] == 'fixable' and i['runs'] >= n_act):
@@ -2250,7 +2250,7 @@ def add_waste_signals(items):
 
 
 def group_waste_items(items):
-    """Group-KitWasteItems: one item per role + kind (its most urgent tag, its runs, tokens summed)."""
+    """One item per role + kind (its most urgent tag, its runs, tokens summed)."""
     rk = {'fixable': 0, 'open': 1, 'fixed': 2, 'ignored': 3}
     g = {}
     for i in (i for i in items if i):
@@ -2266,7 +2266,7 @@ def group_waste_items(items):
 
 
 def waste_role_cells(items):
-    """Get-KitWasteRoleCells: role -> {v: 3 counts, tx, tips, ignored}."""
+    """Role -> {v: 3 counts, tx, tips, ignored}."""
     by, rg = {}, {}
     for i in group_waste_items(items):
         rg.setdefault(i['role'], []).append(i)
@@ -2285,7 +2285,7 @@ def waste_legend(days=WASTE_DAYS):
 
 # ---- split: tokens, cost and time by type in one stacked form
 def split_parts(o, kind):
-    """Get-KitSplitParts: {ok, p4, p2} (p = {k, l, v, c})."""
+    """{ok, p4, p2} (p = {k, l, v, c})."""
     o = o or {}
     p = lambda k, lbl, v: {'k': k, 'l': lbl, 'v': _f(v) if v is not None else None, 'c': None}
     none = {'ok': False, 'p4': [], 'p2': []}
@@ -2317,7 +2317,6 @@ def split_parts(o, kind):
 
 
 def split_num(v, kind):
-    """Format-KitSplitNum."""
     if v is None:
         return '—'
     d = _f(v)
@@ -2329,7 +2328,7 @@ def split_num(v, kind):
 
 
 def split_tip(o, head=''):
-    """Get-KitSplitTip: tokens + cost per type and totals, then the time split or 'split not recorded'."""
+    """Tokens + cost per type and totals, then the time split or 'split not recorded'."""
     o = o or {}
     tk, cs = split_parts(o, 'tokens'), split_parts(o, 'cost')
     cn = lambda i: f" · {split_num(cs['p4'][i]['v'], 'cost')}" if cs['ok'] else ''
@@ -2359,7 +2358,7 @@ def split_tip(o, head=''):
 
 
 def split_total(o, kind, sp):
-    """Get-KitSplitTotal: the parts' sum (and cost); time: the elapsed minutes when known."""
+    """The parts' sum (and cost); time: the elapsed minutes when known."""
     s = sum(_f(x['v']) for x in sp['p4'])
     el = o['wall'] if o.get('wall') is not None else o.get('min')
     cs = [x['c'] for x in sp['p4'] if x.get('c') is not None]
@@ -2374,7 +2373,7 @@ def _heat_shade(r):
 
 
 def split_cell(o, kind, tip, peaks=None, heat=False, now=False):
-    """Format-KitSplitCell: a row of small tiles per part + the total (wide p4, medium p2, narrow total over a bar)."""
+    """A row of small tiles per part + the total (wide p4, medium p2, narrow total over a bar)."""
     o = o or {}
     enc = lambda s: html.escape(str(s))
     sp = split_parts(o, kind)
@@ -2411,7 +2410,7 @@ def split_cell(o, kind, tip, peaks=None, heat=False, now=False):
 
 
 def split_peaks(objs, kind):
-    """Get-KitSplitPeaks: per part key (and tot), the peak over objs."""
+    """Per part key (and tot), the peak over objs."""
     pk = {}
     for o in (o for o in objs if o):
         sp = split_parts(o, kind)
@@ -2436,7 +2435,7 @@ def split_head(kind):
 
 
 def legend(keys, info=''):
-    """Format-KitLegend: one short line of swatches; the explanation in an (i) tooltip."""
+    """One short line of swatches; the explanation in an (i) tooltip."""
     from bossy.lib.supervise_stats import enc as _enc   # WebUtility.HtmlEncode: ' -> &#39;, not html.escape's &#x27;
     enc = _enc(info)
     return f"<div class=hk>{keys}{f' <span class=hki tabindex=0 role=note title={chr(39)}{enc}{chr(39)} aria-label={chr(39)}{enc}{chr(39)}>&#9432;</span>' if info else ''}</div>"
@@ -2444,7 +2443,7 @@ def legend(keys, info=''):
 
 # ---- budget: a tool + model's token budget, its handoff and run-stop fractions
 def board_spend(e):
-    """Format-KitBoardSpend: '<spend>k/<cap>k' or '—'."""
+    """'<spend>k/<cap>k' or '—'."""
     if e.get('spend') is None:
         return '—'
     cap = e['handoff'] if _f(e.get('handoff')) > 0 else e.get('budget')
@@ -2452,7 +2451,7 @@ def board_spend(e):
 
 
 def update_board_spend(active, board):
-    """Update-KitBoardSpend: a live row's spend re-read between beats, written when it moved 5k+."""
+    """A live row's spend re-read between beats, written when it moved 5k+."""
     for e in (e for e in active if e and e.get('session')):
         tf1 = str(e.get('transcript') or '') or str((jsonio.read_json(osp.join(board, f"{e['session']}.json")) or {}).get('transcript') or '')
         sp1 = None
@@ -2468,7 +2467,7 @@ def update_board_spend(active, board):
 
 
 def show_board_rows(act):
-    """Show-KitBoardRows: board show / join lines per run (returns the lines)."""
+    """Board show / join lines per run (returns the lines)."""
     if not act:
         return ['board: no other active agents']
     out = ['board (active agents):']
@@ -2494,7 +2493,7 @@ def show_board_rows(act):
 
 
 def instr_cap(window):
-    """Get-KitInstrCap: {start, cap, watch} of a budget window."""
+    """{start, cap, watch} of a budget window."""
     ei = (_example().get('budget') or {}).get('instructions') or {}
     s = lambda k: _f(config.setting(f'budget.instructions.{k}', ei.get(k)))
     cap, pc = s('cap'), s('capPct')
@@ -2506,7 +2505,7 @@ def instr_cap(window):
 
 
 def tool(model=''):
-    """Get-KitTool: local · claude · KIT_TOOL · claude (CLAUDECODE) · unknown."""
+    """Local · claude · KIT_TOOL · claude (CLAUDECODE) · unknown."""
     if re.match(r'^local/', model or '') or os.environ.get('KIT_TOOL') == 'local':
         return 'local'
     if re.match(r'(?i)^(claude|fable|opus|sonnet|haiku)', model or ''):
@@ -2515,7 +2514,7 @@ def tool(model=''):
 
 
 def model_override():
-    """Get-KitModelOverride: {model, until} while now < until (ISO), else None."""
+    """{model, until} while now < until (ISO), else None."""
     m = str(config.setting('models.override.model', '') or '').strip()
     u = config.setting('models.override.until', '')
     if not m or not u or not re.match(r'^\d{4}-\d\d-\d\d', str(u)):
@@ -2532,7 +2531,7 @@ def _until(ov):
 
 
 def tiers(tool_=''):
-    """Get-KitTiers: models.tiers.<tool> (local over the example); a missing tier = the next stronger; override wins for claude."""
+    """models.tiers.<tool> (local over the example); a missing tier = the next stronger; override wins for claude."""
     tool_ = tool_ or tool()
     ex = (((_example().get('models') or {}).get('tiers') or {}).get(tool_)) or {}
     lo = config.setting(f'models.tiers.{tool_}', None)
@@ -2563,7 +2562,7 @@ def resolve_plan_model(model, tool_=''):
 
 
 def supervise_flags_model_override(auto_fix: bool = False):
-    """Get-KitSuperviseFlagsModelOverride (hook supervise_flags): one INFO while the override is live."""
+    """hook supervise_flags: one INFO while the override is live."""
     ov = model_override()
     if not ov:
         return []
@@ -2575,7 +2574,7 @@ def supervise_flags_model_override(auto_fix: bool = False):
 
 
 def budget(tool='', model='', window=0, role=''):
-    """Get-KitBudget: {tool, model, row, budget, handoff, capBy, handoffAt, design, instrCap, instrWatch, runStopAt, source, mismatch}."""
+    """{tool, model, row, budget, handoff, capBy, handoffAt, design, instrCap, instrWatch, runStopAt, source, mismatch}."""
     ex = _example().get('budget') or {}
 
     def row(n):
@@ -2644,21 +2643,21 @@ def _items(s):
 
 
 def run_lineage(ho, row):
-    """Test-KitRunLineage: same run, or same type + area on the next letter suffix."""
+    """Same run, or same type + area on the next letter suffix."""
     strip = lambda r: re.sub(r'(?<=\d)[a-z]$', '', str(r or ''))
     return str(row.get('run')) == str(ho.get('run')) or bool(ho.get('run') and ho.get('type') and row.get('type') == ho.get('type') and str(row.get('area') or '') == str(ho.get('area') or '')
                                                                 and strip(row.get('run')) == strip(ho.get('run')))
 
 
 def area_heir(ho, row):
-    """Test-KitAreaHeir: same run, another agent of its type on its area, items or worktree."""
+    """Same run, another agent of its type on its area, items or worktree."""
     return (str(row.get('run')) == str(ho.get('run')) and row.get('agent') != ho.get('agent') and (not ho.get('type') or not row.get('type') or row['type'] == ho['type'])
             and ((str(ho.get('area') or '') and str(row.get('area') or '') == str(ho['area'])) or (str(ho.get('items') or '') and _items(row.get('items')) == _items(ho['items']))
                  or any(w and w in _l(row.get('worktrees')) for w in _l(ho.get('worktrees')))))
 
 
 def handoffs(hours=48, except_='', close=False):
-    """Get-KitHandoffs: open handoffs (no successor, not done); close marks the done ones continuedBy 'closed: <why>'."""
+    """Open handoffs (no successor, not done); close marks the done ones continuedBy 'closed: <why>'."""
     rows, tr = read_json_files(paths.kit_path('board')), None
     n = util.now()
     out = []
@@ -2686,7 +2685,7 @@ def _unmerged(run):
 
 
 def handoff_done(ho, rows, tr, except_=''):
-    """Get-KitHandoffDone: why a handoff has nothing left to continue ('' = still open)."""
+    """Why a handoff has nothing left to continue ('' = still open)."""
     tasks = (tr or {}).get('tasks') or {}
     its = _items(ho.get('items'))
     if not its and ho.get('handoffBrief'):
@@ -2722,7 +2721,7 @@ def handoff_done(ho, rows, tr, except_=''):
 
 
 def handoff_by_workflow(hh):
-    """Test-KitHandoffByWorkflow: True while its open buildy / testy run lives (they start the fresh agent themselves)."""
+    """True while its open buildy / testy run lives (they start the fresh agent themselves)."""
     t = str(hh.get('transcript') or '')
     m = re.search(r'[\\/]workflows[\\/](wf_[^\\/]+)[\\/]agent-[^\\/]+\.jsonl$', t)
     if not m:
@@ -2746,12 +2745,12 @@ def handoff_by_workflow(hh):
 
 # ---- limits: a model's usage limit -> one ACT per limit with its reset time
 def usage_limits(hours=3, tail_bytes=65536):
-    """Get-KitUsageLimits: [{text, models, runs, at}] from the tail of each agent transcript written in `hours`."""
+    """[{text, models, runs, at}] from the tail of each agent transcript written in `hours`."""
     cut = clock.now() - datetime.timedelta(hours=hours)
     got = {}
     try:
         wds = _l(_status('recent_workflow_dirs')(hours=hours))
-    except NotImplementedError:   # core's Get-KitRecentWorkflowDirs not filled yet: <root>/*/subagents/workflows/* written in `hours`
+    except NotImplementedError:   # core's recent_workflow_dirs not filled yet: <root>/*/subagents/workflows/* written in `hours`
         wds = [d for d in glob.glob(osp.join(glob.escape(transcript_root()), '*', 'subagents', 'workflows', '*')) if osp.isdir(d) and _mtime(d) > cut]
     for wd in wds:
         wdp = wd if isinstance(wd, str) else getattr(wd, 'path', None) or str(wd)
@@ -2784,7 +2783,7 @@ def usage_limits(hours=3, tail_bytes=65536):
 
 
 def supervise_flags_usage_limit(auto_fix: bool = False, hours=3):
-    """Get-KitSuperviseFlagsUsageLimit (hook supervise_flags)."""
+    """hook supervise_flags: ."""
     out = []
     for lm in usage_limits(hours):
         ms = ', '.join(lm['models'])
@@ -2796,7 +2795,7 @@ def supervise_flags_usage_limit(auto_fix: bool = False, hours=3):
 
 # ---- workflow config: the CONFIG line of launch -Self
 def add_resume_config(aj, leaf):
-    """Add-KitResumeConfig: a recovered run's args + today's config (only a LAST config key is replaced)."""
+    """A recovered run's args + today's config (only a LAST config key is replaced)."""
     t = str(aj).rstrip()
     if leaf not in ('buildy.js', 'testy.js') or not re.fullmatch(r'\{[\s\S]*\S[\s\S]*\}', t):
         return aj
@@ -2812,7 +2811,7 @@ def add_resume_config(aj, leaf):
 
 
 def add_launch_override(file, leaf=''):
-    """Add-KitLaunchOverride: a live models.override written into the args file as its LAST key; returns the line or None."""
+    """A live models.override written into the args file as its LAST key; returns the line or None."""
     ov = model_override() if tool() == 'claude' else None
     if not ov or not file or not osp.exists(file):
         return None
@@ -2836,14 +2835,14 @@ def add_launch_override(file, leaf=''):
 
 
 def workflow_steps(run_args, leaf):
-    """Get-KitWorkflowSteps: {_: base values, by: {agent id: differing values}, refused: [...]} (kitbag.step resolves a key)."""
+    """{_: base values, by: {agent id: differing values}, refused: [...]} (kitbag.step resolves a key)."""
     bd = osp.join(paths.KITLIB, 'bossy')
     if bd not in sys.path:
         sys.path.append(bd)
     import kitbag
     reg = kitbag.steps_registry()
     ly = dict(kitbag.config_layers(kitbag.KIT_DIR))
-    info = lambda k, run: kitbag.step_resolve(k, reg, ly['machine'], {'kind': None, 'repos': [], 'run': run, 'org': ly['org'], 'personal': ly['personal']})   # Get-KitStep -Info
+    info = lambda k, run: kitbag.step_resolve(k, reg, ly['machine'], {'kind': None, 'repos': [], 'run': run, 'org': ly['org'], 'personal': ly['personal']})   # get_step -Info
     wf = re.sub(r'\.js$', '', leaf)
     keys = [k for k, v in reg.items() if not k.startswith('_') and (k.startswith(f'steps.{wf}.') or k.startswith('ask.') or k.startswith('testing.') or (leaf and f'workflows/{leaf}' in _l((v or {}).get('reads') if isinstance(v, dict) else None)))]
     ra = run_args or {}
@@ -2869,7 +2868,7 @@ def workflow_steps(run_args, leaf):
 
 
 def workflow_config(run_args, leaf=''):
-    """Get-KitWorkflowConfig: models, tiers, repo roles, local fallbacks, serial repos, humanDoc, qaLanes, ... (+ steps with leaf)."""
+    """Models, tiers, repo roles, local fallbacks, serial repos, humanDoc, qaLanes, ... (+ steps with leaf)."""
     roles, local, serial = {}, {}, []
     for r in (r for r in _l(config.setting('repos', [])) if isinstance(r, dict)):
         nm = [str(n).lower() for n in _l(r.get('name')) + _l(r.get('aliases')) if n]
@@ -2911,7 +2910,6 @@ def workflow_config(run_args, leaf=''):
 
 # ---- dead runs: a wave whose run is marked done, or whose workflow folder is quiet 3x supervise.stuckMinutes
 def wave_dead(w):
-    """Test-KitWaveDead."""
     fr = _ext('bossy.lib.supervise:finished_runs')
     if fr and str(w.get('run')) in (fr() or []):
         return True
@@ -2924,7 +2922,7 @@ def wave_dead(w):
 
 # ---- reset: bossy.py stats [-Reset] (the files only the page's charts read); stats reset deletes the history
 def stats_files():
-    """Get-KitStatsFiles: [{path, rel}] of the chart-only files."""
+    """[{path, rel}] of the chart-only files."""
     rt = paths.runtime_dir()
     sd = osp.dirname(paths.kit_path('disk-writes'))
     cache = paths.kit_path('cache')
@@ -2939,7 +2937,7 @@ def stats_files():
 
 
 def _new_name(kind, folder):
-    """New-KitName stats-reset '' <folder>: stats-reset, a tie -2, -3 ..."""
+    """stats-reset '' <folder>: stats-reset, a tie -2, -3 ..."""
     fn = _ext('crafty.lib.task_items:new_name')
     if fn:
         return fn(kind, '', folder)
@@ -2951,7 +2949,7 @@ def _new_name(kind, folder):
 
 
 def stats_cutoff():
-    """Get-KitStatsCutoff: the newest stats-reset folder's creation time (aware), else the minimum."""
+    """The newest stats-reset folder's creation time (aware), else the minimum."""
     fg = paths.kit_path('forgotten')
     ts = sorted(datetime.datetime.fromtimestamp(osp.getctime(osp.join(fg, d))).astimezone() for d in (os.listdir(fg) if osp.isdir(fg) else [])
                 if re.fullmatch(r'stats-reset(?:-\d+)*', d) and osp.isdir(osp.join(fg, d)))
@@ -2959,7 +2957,7 @@ def stats_cutoff():
 
 
 def remove_stats_history(dry_run=False):
-    """Remove-KitStatsHistory: delete outcomes + clock streams, set the outcomes sweep stamp and the stats cutoff to now."""
+    """Delete outcomes + clock streams, set the outcomes sweep stamp and the stats cutoff to now."""
     oc = paths.kit_path('outcomes')
     gone = [oc, oc + '.lock']
     ad = paths.kit_path('audit')
@@ -3023,7 +3021,7 @@ def stats(action: Literal['show', 'reset'] = 'show', *, reset: bool = False, dry
 
 
 def usage_since(u, stats_from):
-    """Select-KitUsageSince: a usage result without what came before stats_from (runs, days, MRs; rates recounted)."""
+    """A usage result without what came before stats_from (runs, days, MRs; rates recounted)."""
     if not u or stats_from == datetime.datetime.min.replace(tzinfo=datetime.timezone.utc):
         return u
     cut_day = stats_from.astimezone().strftime('%Y-%m-%d')

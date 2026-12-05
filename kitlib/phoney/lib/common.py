@@ -1,5 +1,5 @@
 """phoney shared helpers: local stand-ins for the _kit functions phoney.py calls (processes, memory, leases, GPU, gate, kit scripts).
-Stand-ins until area core fills _kit (each names its _kit original); lib/android_sdk.py Get-AndroidSdk, lib/wt_pool.py Get-KitBirdName.
+Stand-ins until area core fills _kit (each names its _kit original); lib/android_sdk.py Get-AndroidSdk, lib/wt_pool.py bird_name.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L21 base · L129 processes · L158 memory · L171 kit scripts · L192 leases · L280 files · L334 GPU · L424 mutex"""
 import datetime, hashlib, json, os, re, shutil, subprocess, sys, time
@@ -24,7 +24,7 @@ class Throw(RuntimeError):
 
 
 def throws(fn_name):
-    """Decorator: a Throw / RuntimeError raised in the verb -> '<fn_name> FAILED: msg', exit 1 (Invoke-KitVerb's catch)."""
+    """Decorator: a Throw / RuntimeError raised in the verb -> '<fn_name> FAILED: msg', exit 1 (run_verb's catch)."""
     import functools
 
     def wrap(f):
@@ -79,7 +79,7 @@ def json_c(o):
 
 
 def props(o):
-    """Get-KitProps: (name, value) pairs of a dict."""
+    """(name, value) pairs of a dict."""
     return list(o.items()) if isinstance(o, dict) else []
 
 
@@ -103,13 +103,13 @@ def android_sdk():
 
 
 def bird_name(n):
-    """Get-KitBirdName (lib/wt_pool.py): the n-th pool name."""
+    """lib/wt_pool.py: the n-th pool name."""
     b = as_list(setting('pool.names', BIRDS))
     return str(b[n - 1]) if 1 <= n <= len(b) else f'Bird{n}'
 
 
 def wait_poll(sec):
-    """Wait-KitPoll: KIT_POLL_MS is the tests' fake clock."""
+    """KIT_POLL_MS is the tests' fake clock."""
     ms = os.environ.get('KIT_POLL_MS')
     time.sleep(int(ms) / 1000 if ms else sec)
 
@@ -189,7 +189,7 @@ def gate(*args, timeout=LONG):
     return run_exe(sys.executable, ['-X', 'utf8', CRAFTY_PY, 'gate', *[str(a) for a in args]], timeout=timeout)
 
 
-# ---- leases: New-KitLease, Update-KitLease, Write-KitLeaseLog, Get-KitLeaseLast, Format-KitLeaseLast
+# ---- leases: new_lease, update_lease, lease_log, lease_last, format_lease_last
 def new_lease(agent, session='', owner_minutes=0, process_id=0):
     l = {'agent': agent, 'session': session, 'at': kit_stamp(), **holder()}
     rn = (log.CALL.get('who') or {}).get('run') or os.environ.get('KIT_RUN', '')
@@ -214,13 +214,13 @@ def _json_files(d):
 
 
 def lease_live(l):
-    """Test-KitLive: the full _kit.leases.live (a running workflow step, the coordinator's heartbeat, a quiet board entry: parity)."""
+    """The full _kit.leases.live (a running workflow step, the coordinator's heartbeat, a quiet board entry: parity)."""
     from _kit.leases import live
     return live(l)
 
 
 def update_lease(l):
-    """Update-KitLease: live -> seen moved (once a minute), True; dead -> its grace (idle.graceMinutes) runs down from seen."""
+    """Live -> seen moved (once a minute), True; dead -> its grace (idle.graceMinutes) runs down from seen."""
     now = datetime.datetime.now()
     if lease_live(l):
         s = to_dt(l.get('seen'))
@@ -243,7 +243,7 @@ def update_lease(l):
 
 
 def lease_log(event, kind, name, lease=None, reason=''):
-    """Write-KitLeaseLog: one leases.jsonl line (empty fields dropped)."""
+    """One leases.jsonl line (empty fields dropped)."""
     lease = lease or {}
     reason = reason or os.environ.get('KIT_LEASE_REASON', '')
     if event == 'release' and reason.startswith('reclaim'):
@@ -255,7 +255,7 @@ def lease_log(event, kind, name, lease=None, reason=''):
 
 
 def lease_last():
-    """Get-KitLeaseLast: '<kind>|<name>' -> its newest release / reclaim line."""
+    """'<kind>|<name>' -> its newest release / reclaim line."""
     m = {}
     t = read_text(log.log_file('leases'))
     for x in (t or '').splitlines():
@@ -277,7 +277,7 @@ def lease_last_text(o):
     return f"{at.strftime('%m-%d %H:%M') if at else ''} by {o.get('agent') or '?'} ({why})"
 
 
-# ---- files: Copy-KitFile, Split-KitCommand, Start-Detached
+# ---- files: copy_file, split_command, Start-Detached
 def _sha1(p):
     h = hashlib.sha1()
     with open(p, 'rb') as fh:
@@ -287,7 +287,7 @@ def _sha1(p):
 
 
 def copy_file(src, dst, peers=()):
-    """Copy-KitFile: same bytes -> 'same'; a peer with the same bytes -> hard link; else a copy."""
+    """Same bytes -> 'same'; a peer with the same bytes -> hard link; else a copy."""
     ln, hs = osp.getsize(src), None
     if osp.isfile(dst):
         hs = _sha1(src)
@@ -308,7 +308,7 @@ def copy_file(src, dst, peers=()):
 
 
 def split_command(line, a=None):
-    """Split-KitCommand: quotes group, {name} = a[name]."""
+    """Quotes group, {name} = a[name]."""
     a = a or {}
     out = []
     for m in re.finditer(r'"([^"]*)"|\'([^\']*)\'|(\S+)', line):
@@ -331,7 +331,7 @@ def start_detached(path, args, cwd, log_file=None, stdout=None):
     return p.pid
 
 
-# ---- GPU: Use-KitGpu, Get-KitGpuBusy, Get-KitGpuProbe; gpu.exclusive
+# ---- GPU: use_gpu, gpu_busy, gpu_probe; gpu.exclusive
 GPU_REFUSED = {}
 
 
@@ -372,7 +372,7 @@ def _gpu_busy(kind, min_free):
 
 
 def use_gpu(kind, holder_name, process_id=None, wait_minutes=30.0, min_free_mb=0):
-    """Use-KitGpu: True when this kind may use the GPU now (a lease in runtimes/gpu.json), False after wait_minutes."""
+    """True when this kind may use the GPU now (a lease in runtimes/gpu.json), False after wait_minutes."""
     GPU_REFUSED.clear()
     pid = process_id or os.getpid()
     ex = setting('gpu.exclusive', None)

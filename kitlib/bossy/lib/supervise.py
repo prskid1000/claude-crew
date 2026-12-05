@@ -20,7 +20,7 @@ from bossy.lib import supervise_tick as tk
 
 # ---- helpers: params, stamps, files, other areas' functions
 def param(key, default=None):
-    """Get-KitParam as a float (bossy.lib.util.fparam: _kit.params once filled; default None = the registry default)."""
+    """As a float (bossy.lib.util.fparam: _kit.params once filled; default None = the registry default)."""
     try:
         return float(util.fparam(key, default))
     except Exception:
@@ -41,7 +41,7 @@ def json_files(name):
 
 
 def holder_alive(o):
-    """Test-KitHolder: True / False, None when the row names no holder (PID reuse: holderStart must match)."""
+    """True / False, None when the row names no holder (PID reuse: holderStart must match)."""
     if not o or not o.get('holderPid'):
         return None
     return proc.pid_alive(o['holderPid'], o.get('holderStart') or None)
@@ -51,7 +51,7 @@ def kit_script(skill):
     return osp.join(paths.KITLIB, skill, f'{skill}.py')
 
 
-# ---- context: one sweep's flags, lines, state, tier gate and budget (New-KitSweep / Test-KitSweep / Add-KitResult)
+# ---- context: one sweep's flags, lines, state, tier gate and budget
 class Sweep:
     def __init__(self, now, state, tiers, auto_fix=False, me='', budget=240, scope=''):
         self.now, self.state, self.tiers, self.auto_fix, self.me, self.scope = now, state, tuple(tiers), auto_fix, me, scope
@@ -89,7 +89,7 @@ class Sweep:
         return go
 
     def learn(self):
-        """Complete-KitSweep: section costs (EWMA 0.3) and the starved list for the next round (a starved name not reached,
+        """Section costs (EWMA 0.3) and the starved list for the next round (a starved name not reached,
         e.g. its tier not due, keeps its place)."""
         for n, s in self.ran.items():
             c = self.cost.get(n)
@@ -117,7 +117,7 @@ class Sweep:
         self.lines.append(s)
 
     def add(self, x):
-        """Add-KitResult: a line, a flag, owner info, a build's RAM need, or a resource row."""
+        """A line, a flag, owner info, a build's RAM need, or a resource row."""
         if isinstance(x, str):
             self.line(x)
         elif isinstance(x, dict) and x.get('level'):
@@ -130,7 +130,7 @@ class Sweep:
             self.res.append(x)
 
     def background(self, name, skill, a):
-        """Invoke-KitBackground (crafty supervise-report): the last finished result's lines; this one starts detached."""
+        """crafty supervise-report: the last finished result's lines; this one starts detached."""
         from crafty.lib import supervise_report as srep
         return list(srep.background_call(name, kit_script(skill), list(a)) or [])
 
@@ -140,7 +140,7 @@ class Sweep:
                 'timedOut': lambda: self.timed_out}[key]()
 
     def bounded(self, skill, a):
-        """Invoke-Bounded: Invoke-KitSweepCall with the call's sweep mode (budget -Run 90 s; plan, deployed, intest, scope inline)."""
+        """Invoke-Bounded: sweep_call with the call's sweep mode (budget -Run 90 s; plan, deployed, intest, scope inline)."""
         from crafty.lib import supervise_report as srep
         call = srep.sweep_call
         mode = srep.sweep_mode(list(a))
@@ -285,7 +285,7 @@ def sec_workflows(sw):
 
 
 def finished_runs():
-    """Get-KitFinishedRuns (bossy.py L1140): completed launch records' run ids, or their workflow folder when none is still open."""
+    """bossy.py L1140: completed launch records' run ids, or their workflow folder when none is still open."""
     lr = json_files('launches')
     wl = lambda x: osp.basename(str(x.get('wfDir')).rstrip('\\/')) if x.get('wfDir') else ''
     open_ = {wl(x) for x in lr if not x.get('completed')}
@@ -810,7 +810,7 @@ def sec_anomalies(sw):
 
 
 def sec_dashboard(sw):
-    """Write-KitSuperviseHtml (supervise_resources): the page and its data files, heavy tier (unchanged text is not rewritten)."""
+    """supervise_resources: the page and its data files, heavy tier (unchanged text is not rewritten)."""
     d = dict(report(sw), at=datetime.datetime.fromtimestamp(sw.now).astimezone())
     sw.page = sr.write_supervise_html(d, sw.lines, getattr(sw, 'next_line', ''), sw.flags)
     sw.state['pageAt'] = stamp(sw.now)
@@ -948,7 +948,7 @@ def _finish(sw, state, now, me, write):
 
 
 def next_beat(sw):
-    """Get-KitNextBeat (_kit.leases) once core fills it; until then the base heartbeat, 'new ACT' when one woke."""
+    """_kit.leases: once core fills it; until then the base heartbeat, 'new ACT' when one woke."""
     base = param('supervise.heartbeatMinutes', 15)
     try:
         from _kit import leases
@@ -967,9 +967,9 @@ def next_beat(sw):
         return int(base), 'base' if not sw.wake else 'new ACT'
 
 
-# ---- tick: tick.py's in-process run (Invoke-KitOsBeatTick, no child process)
+# ---- tick: tick.py's in-process run (tick, no child process)
 def active_pause(run=''):
-    """Get-KitActivePause: the newest unresumed pause covering run ('' = the OS timer: run '*' not of kind kit)."""
+    """The newest unresumed pause covering run ('' = the OS timer: run '*' not of kind kit)."""
     ps = [p for p in json_files('pauses') if p.get('state') != 'resumed' and (str(p.get('run')) == run if str(p.get('run')) != '*' else
           (run not in (p.get('released') or []) and str(p.get('kind') or '') != 'kit'))]
     return sorted(ps, key=lambda p: ts(p.get('at')))[-1] if ps else None
@@ -980,7 +980,7 @@ def lock_file():
 
 
 def last_sweep_at():
-    """Get-KitLastSweepAt: the lock's live sweep start (its pid started no later than at + 5 s) or the last report."""
+    """The lock's live sweep start (its pid started no later than at + 5 s) or the last report."""
     lk = jsonio.read_json(lock_file(), {}) or {}
     ra = ts(((jsonio.read_json(state_file(), {}) or {}).get('report') or {}).get('at'))
     at = ts(lk.get('at'))
@@ -1006,7 +1006,7 @@ def tick_sweep(now=None):
 
 # ---- verb: bossy.py supervise (L1149-1494)
 def _aside(me, takeover):
-    """Invoke-KitLocked supervise.lock: another live session swept under half a beat ago -> its line (this run steps aside); else
+    """supervise.lock: another live session swept under half a beat ago -> its line (this run steps aside); else
     the lock names this process."""
     lk = lock_file()
     holder = proc.holder()

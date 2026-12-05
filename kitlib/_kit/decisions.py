@@ -1,7 +1,7 @@
 """Decision texts and payloads: bossy decide, ask payloads, task decision rows. Texts render through the
 document engine (kitlib/bossy/kitbag_docs.py render, in process; _kit.decisions._doc ran `kitbag.py doc batch`).
 Each def names its old function.
-Sections: L11 texts · L80 rows
+Sections: L11 texts · L78 rows
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, re
 
@@ -10,7 +10,7 @@ from .markdown import letters, md_cell, s_
 
 # ---- texts: choices, request and list texts
 def _doc(kind, data):
-    """Format-KitDoc (crafty lib/process_gates.py): one formats/<kind>.json text."""
+    """crafty lib/process_gates.py: one formats/<kind>.json text."""
     import os.path as osp, sys
     from .paths import KITLIB
     d = osp.join(KITLIB, 'bossy')
@@ -21,7 +21,7 @@ def _doc(kind, data):
 
 
 def choices(options, recommend=''):
-    """Get-KitDecisionChoices: "A: <label> — <trade-off>" -> [{key, label, description, recommended}]."""
+    """Choices "A: <label> — <trade-off>" -> [{key, label, description, recommended}]."""
     out = []
     for o in [options] if isinstance(options, str) else options or []:
         m = re.match(r'^\s*(\w+)\s*[:)]\s*(.*)$', s_(o))
@@ -33,7 +33,7 @@ def choices(options, recommend=''):
 
 
 def order(d):
-    """Get-KitDecisionOrder: a decision's choices, recommended first (a v1 record holds "A: ..." strings)."""
+    """A decision's choices, recommended first (a v1 record holds "A: ..." strings)."""
     ch = []
     for o in d.get('options') or []:
         ch += choices([o], d.get('recommend')) if isinstance(o, str) else [o]
@@ -41,7 +41,7 @@ def order(d):
 
 
 def decision_text(d):
-    """Format-KitDecision: formats/decision-request.json (contracts note, the fallback for a CLI with no question tool)."""
+    """formats/decision-request.json (contracts note, the fallback for a CLI with no question tool)."""
     return _doc('decision-request', request_data(d))
 
 
@@ -50,7 +50,6 @@ def _false(b):
 
 
 def request_data(d):
-    """ConvertTo-KitDecisionRequestData."""
     return {'id': s_(d.get('id')), 'agent': s_(d.get('agent')), 'item': s_(d.get('item')), 'task': s_(d.get('task')),
             'mrs': [s_(x) for x in (d.get('mrs') if isinstance(d.get('mrs'), list) else [d.get('mrs')]) if x], 'question': s_(d.get('question')),
             'fyi': _false(d.get('blocking')), 'recommend': s_(d.get('recommend')),
@@ -59,17 +58,16 @@ def request_data(d):
 
 
 def fyi_list(decisions):
-    """Format-KitFyiList: numbered so the owner answers "1 A, 2 B"; None when empty."""
+    """Numbered so the owner answers "1 A, 2 B"; None when empty."""
     return decision_list(decisions, 'fyi') if decisions else None
 
 
 def decision_list(decisions, style=''):
-    """Format-KitDecisionList: decide list (log) and the FYI list (formats/decision-list.json)."""
+    """Decide list (log) and the FYI list (formats/decision-list.json)."""
     return _doc('decision-list', decision_list_data(decisions, style))
 
 
 def decision_list_data(decisions, style=''):
-    """ConvertTo-KitDecisionListData."""
     out = []
     for n, d in enumerate(decisions or [], 1):
         out.append({'n': n, 'state': s_(d.get('status')).upper(), **{k: s_(d.get(k)) for k in ('id', 'run', 'agent', 'item', 'task', 'question', 'recommend', 'answer', 'rationale')},
@@ -79,7 +77,7 @@ def decision_list_data(decisions, style=''):
 
 # ---- rows: task decisions, checklist items, ask payloads
 def task_rows(task):
-    """Get-KitTaskDecisionRows: one task's decisions: the last publish, the log, live records (newest state wins)."""
+    """One task's decisions: the last publish, the log, live records (newest state wins)."""
     from .jsonio import read_state
     from .log import read_log
     from .paths import kit_path, kit_stamp, task_file
@@ -109,7 +107,7 @@ def _dto(at):
 
 
 def utc_ticks(at):
-    """Get-KitUtcTicks: .NET UtcTicks of a time (0 when unreadable)."""
+    """.NET UtcTicks of a time (0 when unreadable)."""
     try:
         t = _dto(at).astimezone(datetime.timezone.utc).replace(tzinfo=None)
         dl = t - datetime.datetime(1, 1, 1)
@@ -119,7 +117,7 @@ def utc_ticks(at):
 
 
 def decision_items(rows, link='', task=''):
-    """Format-KitDecisionItems: [{text, done}] (formats/decision-item.json); None when there are none."""
+    """[{text, done}] (formats/decision-item.json); None when there are none."""
     its = decision_data(rows, link, task)
     if not its:
         return None
@@ -127,7 +125,7 @@ def decision_items(rows, link='', task=''):
 
 
 def decision_data(rows, link='', task=''):
-    """ConvertTo-KitDecisionData: templates.md decisions items (open | answered | superseded by an answer to the same question)."""
+    """templates.md decisions items (open | answered | superseded by an answer to the same question)."""
     rows = rows or []
     ans = [r for r in rows if r.get('status') == 'answered' and r.get('answer')]
     tk, sup = {s_(r.get('id')): utc_ticks(r.get('at')) for r in ans}, {}
@@ -177,7 +175,7 @@ def decision_data(rows, link='', task=''):
 
 
 def ask_payload(decisions, max_=4):
-    """ConvertTo-KitAskPayload: blocking decisions as ONE native question call (4 questions, 2-4 options, header <= 12 chars)."""
+    """Blocking decisions as ONE native question call (4 questions, 2-4 options, header <= 12 chars)."""
     ds = [d for d in decisions or [] if len(order(d)) >= 2][:max_]
     qs = []
     for d in ds:

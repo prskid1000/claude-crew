@@ -63,7 +63,7 @@ def _add_content(log, lines):
 
 
 def _shell_exe(cmd, timeout):
-    """Invoke-KitExe 'cmd.exe' -Raw '/d /s /c "<cmd>"' (Windows: the line as typed, no argv quoting) or /bin/sh -c; tree killed on timeout."""
+    """'cmd.exe' -Raw '/d /s /c "<cmd>"' (Windows: the line as typed, no argv quoting) or /bin/sh -c; tree killed on timeout."""
     if os.name == 'nt':
         args = f'cmd.exe /d /s /c "{cmd}"'
     else:
@@ -82,7 +82,7 @@ def _shell_exe(cmd, timeout):
 
 
 def _new_kit_name(kind, topic='', cap=12):
-    """New-KitName (crafty/lib/task_items.py): kitbag.py naming next name <kind> <topic> --cap <cap>."""
+    """crafty/lib/task_items.py: kitbag.py naming next name <kind> <topic> --cap <cap>."""
     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'naming', 'next', 'name', kind, topic, '--cap', cap], 60)
     o = [x for x in ((r.out or '') + '\n' + (r.err or '')).splitlines() if x.strip()]
     if r.code:

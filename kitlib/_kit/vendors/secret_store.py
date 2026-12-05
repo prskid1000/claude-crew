@@ -15,12 +15,12 @@ from ..host import _s
 
 # ---- store: the configured backend, the verbs callers use
 def store():
-    """Get-KitSecretStore: secrets.store (default file)."""
+    """secrets.store (default file)."""
     return _s(setting('secrets.store', 'file')).lower()
 
 
 def get(name):
-    """Get-KitSecret: the value; missing raises."""
+    """The value; missing raises."""
     s = store()
     v = adapters.invoke('secret-store', s, 'get', {'name': name})
     if v is None or _s(v) == '':
@@ -29,7 +29,7 @@ def get(name):
 
 
 def set_(name, value):
-    """Set-KitSecret -> 'stored <name> (store <s>, value not shown)'."""
+    """-> 'stored <name> (store <s>, value not shown)'."""
     s = store()
     if not adapters.has_cap('secret-store', s, 'write'):
         raise adapters.Unsupported(f'UNSUPPORTED secret-store/{s}/set: store {name} in {s} by hand')
@@ -38,14 +38,14 @@ def set_(name, value):
 
 
 def remove(name):
-    """Remove-KitSecret (a store without write: nothing)."""
+    """a store without write: nothing: ."""
     s = store()
     if adapters.has_cap('secret-store', s, 'write'):
         adapters.invoke('secret-store', s, 'delete', {'name': name})
 
 
 def names(prefix=''):
-    """Get-KitSecretNames: names only, never values."""
+    """Names only, never values."""
     s = store()
     if adapters.has_cap('secret-store', s, 'list'):
         return [x for x in (adapters.invoke('secret-store', s, 'list', {'prefix': prefix}) or []) if _s(x).startswith(prefix)]
@@ -53,18 +53,18 @@ def names(prefix=''):
 
 
 def resolve_ref(v):
-    """Resolve-KitSecretRef: 'secret:<name>' -> the value; else v."""
+    """'secret:<name>' -> the value; else v."""
     m = re.match(r'^secret:(.+)$', _s(v))
     return get(m.group(1)) if m else v
 
 
 def secret_paths():
-    """Get-KitSecretPaths: files whose reads the guard denies (the logins file + secrets.<store>.paths)."""
+    """Files whose reads the guard denies (the logins file + secrets.<store>.paths)."""
     return list(dict.fromkeys(x for x in ['skills/pokey/targets.local.json'] + list(setting(f'secrets.{store()}.paths', []) or []) if x))
 
 
 def secret_file():
-    """Get-KitSecretFile: <kit>/skills/pokey/targets.local.json, else the main clone's (next to the config file's kit)."""
+    """<kit>/skills/pokey/targets.local.json, else the main clone's (next to the config file's kit)."""
     f = osp.join(paths.SKILLS, 'pokey', 'targets.local.json')
     if osp.exists(f):
         return f

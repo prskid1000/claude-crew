@@ -1,4 +1,4 @@
-"""bossy shared helpers (bossy.py small functions: NormTask, Get-KitItemTasks) and the _kit names bossy code still reads here
+"""bossy shared helpers (bossy.py small functions: NormTask, item_tasks) and the _kit names bossy code still reads here
 (clock, params, leases, status with the '_file' alias); new code imports _kit directly.
 Usage: from bossy.lib import util. Exit codes: none (library).
 Sections: L19 core · L29 time · L56 files · L87 params · L112 tasks"""
@@ -28,7 +28,7 @@ def _core(mod, name):
 
 # ---- time: stored stamps (UTC ISO 'Z') <-> aware datetimes
 def now():
-    """Get-KitNow: KIT_NOW (the tests' fake clock) or now, aware UTC."""
+    """KIT_NOW (the tests' fake clock) or now, aware UTC."""
     return clock.now().astimezone(datetime.timezone.utc)
 
 
@@ -55,12 +55,12 @@ def need(target):
 
 # ---- files: folders of JSON state
 def read_json_files(d, pattern='*.json', max_age_hours=0):
-    """Read-KitJsonFiles (_kit.status) with the '_file' alias bossy code reads."""
+    """_kit.status: with the '_file' alias bossy code reads."""
     return [{**o, '_file': o.get('file')} if isinstance(o, dict) else o for o in _read_json_files(d, pattern, max_age_hours)]
 
 
 def write_state(path, data):
-    """Write-KitState of an object read by read_json_files ('_file' is not stored)."""
+    """Of an object read by read_json_files ('_file' is not stored)."""
     jsonio.write_state(path, {k: v for k, v in data.items() if k != '_file' and not (k == 'file' and v == data.get('_file'))})
 
 
@@ -84,7 +84,7 @@ def append_jsonl(path, row):
         fh.write(json.dumps(row, ensure_ascii=False, separators=(',', ':')) + '\n')
 
 
-# ---- params: Get-KitParam as a float
+# ---- params: param as a float
 def fparam(key, default=None, context=''):
     """A param as a float; default None = the registry default (was 0.0: every unset key read 0), 0.0 when none."""
     try:
@@ -94,14 +94,14 @@ def fparam(key, default=None, context=''):
 
 
 def active_pause(run):
-    """Get-KitActivePause: the newest pause not resumed that covers run."""
+    """The newest pause not resumed that covers run."""
     ps = [p for p in read_json_files(paths.kit_path('pauses')) if p.get('state') != 'resumed' and pause_covers(p, run)]
     ps.sort(key=lambda p: parse_at(p.get('at')) or now())
     return ps[-1] if ps else None
 
 
 def checkpoint(agent, run=''):
-    """Get-KitCheckpoint: the agent's checkpoint JSON or None."""
+    """The agent's checkpoint JSON or None."""
     return jsonio.read_json(paths.checkpoint_file(agent, run))
 
 
@@ -135,7 +135,7 @@ def mr_ref(m):
 
 
 def id_alias(i, d):
-    """Resolve-KitIdAlias (crafty task-items): dec-12 <-> dec-0012, whichever <id>[.json|.md] exists in d; else i. Local until crafty ports it."""
+    """crafty task-items: dec-12 <-> dec-0012, whichever <id>[.json|.md] exists in d; else i. Local until crafty ports it."""
     try:
         return need('crafty.lib.task_items:resolve_id_alias')(i, d)
     except NotImplementedError:
@@ -178,7 +178,7 @@ def kit_cmd(script, args, timeout=900):
 
 
 def item_tasks(text):
-    """Get-KitItemTasks: task ids in an items string (letters and digits, >= 5 chars)."""
+    """Task ids in an items string (letters and digits, >= 5 chars)."""
     out = []
     for x in re.split(r'[\s,;()]+', str(text or '')):
         n = norm_task(x)

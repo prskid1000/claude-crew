@@ -96,7 +96,7 @@ def _git1(wt, *args):
 
 
 def _hash(text, alg='sha1'):
-    """Get-KitHash: hex of the UTF-8 bytes (callers lower it)."""
+    """Hex of the UTF-8 bytes (callers lower it)."""
     return hashlib.new(alg, text.encode('utf-8')).hexdigest().upper()
 
 
@@ -128,7 +128,7 @@ def _ct(fn):
 
 # ---- private _kit stand-ins: area core
 def _copy_file(src, dst, peers=()):
-    """Copy-KitFile: same -> 'same'; a hard link to a same-content peer -> 'linked'; else 'copied'."""
+    """Same -> 'same'; a hard link to a same-content peer -> 'linked'; else 'copied'."""
     ln, memo = osp.getsize(src), {}
 
     def sha(f):
@@ -199,7 +199,7 @@ def _sys_procs():
 
 
 def _read_params(strict=False):
-    """Read-KitParams: the param state (strict: a broken file raises)."""
+    """The param state (strict: a broken file raises)."""
     f = paths.kit_path('param-state')
     if strict and not osp.exists(f):
         return {}
@@ -213,7 +213,7 @@ def _read_params(strict=False):
 
 
 def _param_state():
-    """Get-KitParamState: params-hot.json while its src matches the param state, else the state itself."""
+    """params-hot.json while its src matches the param state, else the state itself."""
     f = paths.kit_path('param-state')
     try:
         st = os.stat(f)
@@ -227,7 +227,7 @@ def _param_state():
 
 
 def _high_agents():
-    """Get-KitHighAgents: params priority (until ahead) + live board agents of priorityRuns."""
+    """Params priority (until ahead) + live board agents of priorityRuns."""
     s, now = _param_state(), _now()
     p, r = s.get('priority'), s.get('priorityRuns')
     runs = [k for k in (r if isinstance(r, dict) else {}) if (_dt(r[k]) or now) > now]
@@ -238,7 +238,7 @@ def _high_agents():
 
 
 def _add_param_obs(key, value, context='', result='ok', default=0.0):
-    """Add-KitParamObs (no sampling, load or wake tags): a params obs line; never raises."""
+    """no sampling, load or wake tags: a params obs line; never raises."""
     try:
         sp = kitlib.param_spec(key)
         if not sp or sp.get('how') == 'config' or _s(kc.setting('params.learning', 'on')) == 'off':

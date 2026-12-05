@@ -1,4 +1,4 @@
-"""Entry CLI (_kit.cli.run_verb, Stop-KitVerb): -Flag style flags on Python functions, byte-compatible exits.
+"""Entry CLI (_kit.cli.run_verb, stop): -Flag style flags on Python functions, byte-compatible exits.
 
 A verb is a function; its parameters are the flags: `def board(sub: Literal['join', 'show'] = '', *, agent='', run='', claims: bool = False,
 mrs: list = None)` takes `board join -Agent a -Run r -Claims -Mrs a,b`. Matching: case-insensitive, `_` ignored (auto_fix = -AutoFix),
@@ -23,7 +23,7 @@ class Stop(Exception):
 
 
 def stop(msg, code=2):
-    """Stop-KitVerb: the verb's own refusal -> msg on stderr, the calls log, exit code."""
+    """The verb's own refusal -> msg on stderr, the calls log, exit code."""
     raise Stop(msg, code)
 
 
@@ -54,7 +54,7 @@ def quiet(fn):
     return fn
 
 
-# ---- parse: tokens -> positional + named (Invoke-KitVerb)
+# ---- parse: tokens -> positional + named (run_verb)
 def _norm(s):
     return s.replace('_', '').replace('-', '').lower()
 
@@ -113,7 +113,7 @@ def _convert(p, v, verb):
 
 
 def call_args(tokens):
-    """ConvertTo-KitArgs: masked, a secret-named flag's value [redacted], a token over 120 chars / the line over 500 cut with '...'."""
+    """Masked, a secret-named flag's value [redacted], a token over 120 chars / the line over 500 cut with '...'."""
     def cut(s, n):
         return s[:n - 3] + '...' if len(s) > n else s
     out, hide = [], False
@@ -125,7 +125,7 @@ def call_args(tokens):
 
 
 def parse(fn, tokens, verb):
-    """tokens -> (positional, named) per fn's signature; raises Stop (usage) like Invoke-KitVerb."""
+    """tokens -> (positional, named) per fn's signature; raises Stop (usage) like run_verb."""
     sig = _sig(fn)
     own = {n: p for n, p in sig.parameters.items() if p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)}
     if not own:   # no parameters (only *args): every token is passed as is
@@ -195,7 +195,7 @@ def parse(fn, tokens, verb):
 
 # ---- run: one verb between its calls lines
 def run_verb(script, verb, fn, tokens, usage=''):
-    """Invoke-KitVerb: parse, log calls start / end, run; returns the exit code."""
+    """Parse, log calls start / end, run; returns the exit code."""
     tokens = list(tokens)
     sub = bool(tokens) and bool(re.match(r'(?i)^[a-z][\w-]*$', str(tokens[0])))
     log.CALL.update(script=script, verb=f'{verb} {tokens[0]}'.lower() if sub else verb.lower())

@@ -1,7 +1,7 @@
 """crafty local: Claude Code, Claude Desktop or VS Code on a local model server (models.local), one seat per client (port of lib/local_model.py).
 Usage: crafty local <claude|desktop|code> [-Model id] [-Print] [-Json] [-Unsafe] [-WaitMinutes m] [-- <client args>] · claude -PromptFile f [-SchemaFile f] [-AgentType t] · status [-Json] · resolve -Unit u [-Json] · run -JobFile f [-Fnv h] [-DeadlineSec 540] · bench <sub> ...
 Exit codes: 0 ok · 1 refused (forbidden model, RAM, server down, model not served, client missing) · 2 usage · 3 no seat, run: fall back to the cloud · 4 run: MISMATCH · else the client's (its 1-3 as 11-13).
-Sections: L20 config · L269 checks · L364 verb
+Sections: L20 config · L267 checks · L362 verb
 """
 import contextlib, datetime as dt, fnmatch, json, os, os.path as osp, re, shutil, subprocess, sys, time, urllib.request
 from typing import Literal
@@ -19,13 +19,13 @@ IS_WIN, IS_MAC = os.name == 'nt', sys.platform == 'darwin'
 
 # ---- config: models.mode, models.local, the token, each client's env and arguments
 def model_mode():
-    """Get-KitModelMode: cloud | local | mixed (env KIT_MODEL_MODE wins)."""
+    """Cloud | local | mixed (env KIT_MODEL_MODE wins)."""
     mm = str(os.environ.get('KIT_MODEL_MODE') or setting('models.mode', 'cloud') or '').lower()
     return mm if mm in ('cloud', 'local', 'mixed') else 'cloud'
 
 
 def run_on_map():
-    """Get-KitRunOnMap: models.runOn per run unit -> local | cloud (anything else, unset: cloud)."""
+    """models.runOn per run unit -> local | cloud (anything else, unset: cloud)."""
     ro = {}
     m = setting('models.runOn', None)
     for k, v in (m.items() if isinstance(m, dict) else []):
@@ -37,7 +37,7 @@ def run_on_map():
 
 
 def resolve_run_on(unit):
-    """Resolve-KitRunOn: models.mode cloud | local forces it, mixed follows models.runOn; an unknown unit runs on the cloud."""
+    """models.mode cloud | local forces it, mixed follows models.runOn; an unknown unit runs on the cloud."""
     mo, mp = model_mode(), run_on_map()
     if mo != 'mixed':
         on, why = mo, f'models.mode {mo}'
@@ -49,7 +49,7 @@ def resolve_run_on(unit):
 
 
 def run_on_config():
-    """Get-KitRunOnConfig: CONFIG runOn for the workflows; None when every unit is cloud."""
+    """CONFIG runOn for the workflows; None when every unit is cloud."""
     mo, mp = model_mode(), run_on_map()
     units = ['*'] if mo == 'local' else [k for k, v in mp.items() if v == 'local'] if mo == 'mixed' else []
     if not units:
@@ -66,7 +66,7 @@ def run_on_config():
 
 
 def add_run_on_fallback(unit, why):
-    """Add-KitRunOnFallback: one JSON line; the file keeps its last 2000 lines past 1 MB."""
+    """One JSON line; the file keeps its last 2000 lines past 1 MB."""
     lf = paths.kit_path('local-fallbacks', create=True)
     ln = json.dumps({'at': dt.datetime.now().strftime('%Y-%m-%dT%H:%M:%S'), 'unit': unit, 'why': re.sub(r'\s+', ' ', str(why).strip())}, ensure_ascii=False, separators=(',', ':'))
     with open(lf, 'a', encoding='utf-8') as h:
@@ -79,7 +79,7 @@ def add_run_on_fallback(unit, why):
 
 
 def run_on_fallbacks(hours=24.0):
-    """Get-KitRunOnFallbacks: the fallback lines of the last hours."""
+    """The fallback lines of the last hours."""
     lf = paths.kit_path('local-fallbacks')
     if not osp.exists(lf):
         return []
@@ -95,7 +95,7 @@ def run_on_fallbacks(hours=24.0):
 
 
 def run_on_counts():
-    """Get-KitRunOnCounts: status and the dashboard Machine row; None without models.runOn."""
+    """Status and the dashboard Machine row; None without models.runOn."""
     mp, mo = run_on_map(), model_mode()
     if not mp and mo != 'local':
         return None
@@ -107,7 +107,6 @@ def run_on_counts():
 
 
 def local_model_config():
-    """Get-KitLocalModelConfig."""
     lc = setting('models.local', None)
     cmds = {'claude': ['claude'], 'code': ['code', 'code-insiders'], 'desktop': []}
     for k, v in ((lc or {}).get('commands') or {}).items() if isinstance(lc, dict) else []:
@@ -133,7 +132,7 @@ def _user_env(name):
 
 
 def local_model_token(ref):
-    """Get-KitLocalModelToken: the token's value, never printed: env:<VAR> (process, then user) | secret:<name>."""
+    """The token's value, never printed: env:<VAR> (process, then user) | secret:<name>."""
     m = re.match(r'^env:(\w+)$', ref or '', re.I)
     if m:
         tv = os.environ.get(m.group(1)) or ''
@@ -151,13 +150,12 @@ def local_model_token(ref):
 
 
 def local_secret_name(name):
-    """Test-KitLocalSecretName."""
     return bool(re.search(r'(^|_)(AUTH_TOKEN|API_KEY|TOKEN|KEY|SECRET|PASSWORD)$', name, re.I))
 
 
 def local_model_env(client, cfg, token, model):
-    """Get-KitLocalModelEnv: the client's env (KIT_TOOL / KIT_MODEL_MODE local, base URL, token, local-server switches, models.local.env)."""
-    ev = {'KIT_TOOL': 'local', 'KIT_MODEL_MODE': 'local'}   # kit budgets (lib/usage.py Get-KitTool) and mode see the session as local
+    """The client's env (KIT_TOOL / KIT_MODEL_MODE local, base URL, token, local-server switches, models.local.env)."""
+    ev = {'KIT_TOOL': 'local', 'KIT_MODEL_MODE': 'local'}   # kit budgets (lib/usage.py tool) and mode see the session as local
     ev['ANTHROPIC_BASE_URL'] = cfg['baseUrl']
     ev['ANTHROPIC_AUTH_TOKEN'] = token or 'local'   # the client needs a non-empty key; a server without auth ignores it
     # a local server: no prompt-cache markers, telemetry, betas, 1M window or tool search; slow tokens: long shell timeouts
@@ -181,7 +179,7 @@ def _ps_str(v):
 
 
 def local_model_ids(env_map, rest, model):
-    """Get-KitLocalModelIds: every model id a start would use (-Model, ANTHROPIC_*MODEL / subagent env, --model, -m, --fallback-model)."""
+    """Every model id a start would use (-Model, ANTHROPIC_*MODEL / subagent env, --model, -m, --fallback-model)."""
     mids = [model] if model else []
     for ek in dict.fromkeys(list(env_map) + list(os.environ)):
         if re.match(r'^(ANTHROPIC_(\w+_)?MODEL|CLAUDE_CODE_SUBAGENT_MODEL)$', ek, re.I):
@@ -199,12 +197,12 @@ def local_model_ids(env_map, rest, model):
 
 
 def format_token_ref(ref):
-    """Format-KitLocalTokenRef: a value put there by mistake is never shown."""
+    """A value put there by mistake is never shown."""
     return ref if re.match(r'^(env|secret):\w', ref or '', re.I) else '<a value, ignored: use env:<VAR> | secret:<name>>' if ref else ''
 
 
 def local_model_agent_json(agent_type):
-    """Get-KitLocalModelAgentJson: the crew file handed over inline (--agent alone drops StructuredOutput and swaps the model)."""
+    """The crew file handed over inline (--agent alone drops StructuredOutput and swaps the model)."""
     af = osp.join(paths.KIT_DIR, 'agents', f'{agent_type}.md')
     if not osp.isfile(af):
         return None
@@ -226,7 +224,7 @@ def local_model_agent_json(agent_type):
 
 
 def local_model_args(client, cfg, model, unsafe, prompt_file, schema_file, agent_type, rest):
-    """Get-KitLocalModelArgs: the client's arguments (headless claude -p --output-format json, schema, inline agent)."""
+    """The client's arguments (headless claude -p --output-format json, schema, inline agent)."""
     av = []
     skip = os_.unsafe_flag(client) if unsafe else ''
     if client == 'claude':
@@ -248,7 +246,7 @@ def local_model_args(client, cfg, model, unsafe, prompt_file, schema_file, agent
 
 
 def resolve_local_model_exe(client, cfg):
-    """Resolve-KitLocalModelExe: commands.<client> (first one found); desktop: the Claude Desktop app install."""
+    """commands.<client> (first one found); desktop: the Claude Desktop app install."""
     for cn in cfg['commands'].get(client) or []:
         gc = shutil.which(cn)
         if gc:
@@ -275,7 +273,7 @@ def _get(url, token):
 
 
 def local_model_resident(cfg, token, model):
-    """Test-KitLocalModelResident: GET /v1/models/active (alive, active_model); a model in memory needs no new RAM."""
+    """GET /v1/models/active (alive, active_model); a model in memory needs no new RAM."""
     try:
         ac = _get(f"{cfg['baseUrl']}/v1/models/active", token)
     except Exception:
@@ -285,7 +283,7 @@ def local_model_resident(cfg, token, model):
 
 
 def local_model_ram(cfg, token='', model=''):
-    """Test-KitLocalModelRam: {ok, resident, availGB, needGB, keepFreeGB}."""
+    """{ok, resident, availGB, needGB, keepFreeGB}."""
     avl = gate.gate_avail_gb(gate.sys_mem())
     flo = keep_free_gb()
     ok, res = avl - cfg['needGB'] >= flo, False
@@ -296,7 +294,7 @@ def local_model_ram(cfg, token='', model=''):
 
 
 def local_model_served(cfg, token):
-    """Get-KitLocalModelServed: GET <baseUrl>/v1/models -> {up, ids, error}."""
+    """GET <baseUrl>/v1/models -> {up, ids, error}."""
     t0 = time.time()
     try:
         rs = _get(f"{cfg['baseUrl']}/v1/models", token)
@@ -309,7 +307,7 @@ def local_model_served(cfg, token):
 
 
 def local_model_ctx(cfg, token, model):
-    """Get-KitLocalModelCtx: a model's served context in tokens (0: the server does not say)."""
+    """A model's served context in tokens (0: the server does not say)."""
     def pick(po):
         for pf in ('ctx_size', 'n_ctx', 'context_length'):
             pv = po.get(pf) if isinstance(po, dict) else None
@@ -338,12 +336,12 @@ def local_model_ctx(cfg, token, model):
 
 
 def local_model_forbidden(cfg, mid):
-    """Test-KitLocalModelForbidden: models.local.forbiddenModels wildcards (case-insensitive, as -like)."""
+    """models.local.forbiddenModels wildcards (case-insensitive, as -like)."""
     return any(fnmatch.fnmatchcase(str(mid).lower(), str(p).lower()) for p in cfg['forbidden'])
 
 
 def local_model_seats():
-    """Get-KitLocalModelSeats: supervise and the dashboard Machine row; None while the mode is cloud and nothing holds a seat."""
+    """Supervise and the dashboard Machine row; None while the mode is cloud and nothing holds a seat."""
     mo, st = model_mode(), local_ai_state('local-model')
     if mo == 'cloud' and not st['leases']:
         return None
@@ -353,7 +351,7 @@ def local_model_seats():
 
 
 def format_local_env(env_map, token):
-    """Format-KitLocalEnv: secret-named values redacted."""
+    """secret-named values redacted."""
     return {k: (v if not local_secret_name(k) else '<redacted>' if token else '<placeholder: no token>') for k, v in env_map.items()}
 
 

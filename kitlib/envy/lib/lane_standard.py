@@ -63,7 +63,7 @@ def _as_list(v):
 
 
 def _kitbag_naming(argv):
-    """Invoke-KitNaming (lib/task_items.py): kitbag.py naming <argv>, its last line."""
+    """lib/task_items.py: kitbag.py naming <argv>, its last line."""
     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(kc.conf().kit, 'kitlib', 'bossy', 'kitbag.py'), 'naming', *argv], 60)
     o = [x for x in (r.out + '\n' + r.err).splitlines()]
     if r.code:
@@ -72,7 +72,7 @@ def _kitbag_naming(argv):
 
 
 def _new_kit_name(kind, topic='', cap=12):
-    """New-KitName (lib/task_items.py)."""
+    """lib/task_items.py: ."""
     nid = _kitbag_naming(['next', 'name', kind, topic, '--cap', str(cap)])
     if not re.match(f'^{re.escape(kind)}(?:-[a-z0-9]+)*$', nid, re.I):
         raise RuntimeError(f"kitbag.py naming next name {kind} gave '{nid}'")
@@ -80,7 +80,7 @@ def _new_kit_name(kind, topic='', cap=12):
 
 
 def _new_kit_id(kind, number=False):
-    """New-KitId (lib/task_items.py) without -Dir."""   # NAME-NUMBER: an id counter is the old script's contract (kitbag naming next id)
+    """lib/task_items.py: without -Dir."""   # NAME-NUMBER: an id counter is the old script's contract (kitbag naming next id)
     nid = _kitbag_naming(['next', 'id', kind])
     if not re.match(f'^{re.escape(kind)}-[1-9]\\d*$', nid, re.I):
         raise RuntimeError(f"kitbag.py naming next id {kind} gave '{nid}'")
@@ -98,7 +98,7 @@ def _repo_conf(repo, key, default):
 
 
 def _commit_env():
-    """Set-KitCommitEnv (lib/process_gates.py): commit.env plus the precommit-strict variable, as env overrides (no cache)."""
+    """lib/process_gates.py: commit.env plus the precommit-strict variable, as env overrides (no cache)."""
     vars_ = {str(k): str(v) for k, v in (kc.setting('commit.env', None) or {}).items()}
     cfg = kc.setting('commit.precommitStrict', None) or {}
     want = not (cfg and cfg.get('on') is False)
@@ -301,7 +301,7 @@ def _set_node_modules(to, frm, src_root, wt_root):
 
 
 def _dep_stores(links=False):
-    """Get-KitDepStores (lib/wt_pool.py): dependency stores (config names, _deps-* folders), with -Links the worktree links into them."""
+    """lib/wt_pool.py: dependency stores (config names, _deps-* folders), with -Links the worktree links into them."""
     st = {}
     key = lambda p: str(p).replace('\\', '/').rstrip('/').lower()
     repos = kc.value('repos', []) or []
@@ -349,13 +349,13 @@ def _dep_stores(links=False):
 
 
 def _dep_stores_unnamed():
-    """Get-KitDepStoresUnnamed (lib/wt_pool.py): stores on disk no config names (links read only when there is one)."""
+    """lib/wt_pool.py: stores on disk no config names (links read only when there is one)."""
     un = lambda x: [s for s in x if s['exists'] and not s['refs']]
     return un(_dep_stores(links=True)) if un(_dep_stores()) else []
 
 
 def _format_dep_store(s):
-    """Format-KitDepStore (lib/wt_pool.py)."""
+    """lib/wt_pool.py: ."""
     t = f"{s['path']}: " + ('' if s['exists'] else 'MISSING on disk; ')
     t += f"named by {', '.join(s['refs'])}" if s['refs'] else 'no repos[].linkFrom / linkFromByTarget names it'
     t += f"; {len(s['links'])} worktree link(s) into it"

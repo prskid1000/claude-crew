@@ -63,7 +63,7 @@ def production_target(target, t):
 
 # ---- lane targets: '<target>-<bird>' = that lane of a local env (envy envs -Json), cached by config + envy times
 def envy_lanes():
-    """Get-KitEnvyLanes: [{env, group, lane, ports}] from envy envs -Json, cached per kit.local.json + envy times."""
+    """[{env, group, lane, ports}] from envy envs -Json, cached per kit.local.json + envy times."""
     from pokey.lib.common import kit_cmd
     envy = osp.join(paths.KITLIB, 'envy', 'envy.py')
     if not osp.isfile(envy):
@@ -237,7 +237,7 @@ def new_test_password(length=20):
 
 # ---- login pairs (parity.json login): api and app read a target user the same way; web: browser
 def login_pair(t, as_):
-    """Get-KitLoginPair -> {u: [login, password], pf: profile | None}; profiles.<As> (login, secret) over users.<As>."""
+    """-> {u: [login, password], pf: profile | None}; profiles.<As> (login, secret) over users.<As>."""
     pf = mem(mem(t, 'profiles'), as_)
     if pf:
         return {'u': [str(pf.get('login') or as_), secret_op('get', str(pf['secret'])) if pf.get('secret') else None], 'pf': pf}

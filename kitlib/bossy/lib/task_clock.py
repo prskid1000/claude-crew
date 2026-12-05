@@ -1,4 +1,4 @@
-"""Task clock (port of bossy lib/task_clock.py + crafty lib/task_items.py Get-KitClockPhase): each task's clock, first kit
+"""Task clock (port of bossy lib/task_clock.py + crafty lib/task_items.py clock_phase): each task's clock, first kit
 call -> done (owner 2026-11-25: every task under budget.taskMinutes). The verbs in crafty/vocab.json clockPhases write a start and an
 end row of their phase (_kit.cli.run_verb calls clock_phase). Per task: elapsed (time with a live agent), the phase it is in, minutes
 per phase, MR opened, done. supervise: ACT past budget.taskMrMinutes with no MR or past budget.taskMinutes not done, naming the
@@ -16,7 +16,7 @@ NEXT = {'investigate': 'investigate', 'code': 'code', 'build': 'code', 'lane': '
         'ci': 'review', 'merge': 'merge', 'decision': 'code'}   # a phase between calls: the one its last call leads to
 
 
-# ---- phase: the clock row a verb writes (Get-KitClockPhase)
+# ---- phase: the clock row a verb writes (clock_phase)
 _VOCAB = None
 
 
@@ -52,7 +52,7 @@ def clock_phase(script, verb, named):
 
 # ---- clock: clock rows -> one dict per task {task, agent, run, start, min, done, doneAt, mrAt, mrMin, now, nowMin, open, spent, stopped, idle}
 def span_minutes(spans, frm, to):
-    """Measure-KitClockSpan: minutes covered by (start, end) intervals inside [frm, to] (overlaps count once)."""
+    """Minutes covered by (start, end) intervals inside [frm, to] (overlaps count once)."""
     total, reach = 0.0, frm
     for s0, s1 in sorted((s for s in spans if s), key=lambda s: s[0]):
         s, x = max(s0, reach), min(s1, to)
@@ -74,7 +74,7 @@ _MEMO = {}
 
 
 def task_clock(at=None, hours=24.0, rows=None, board=None):
-    """Get-KitTaskClock: elapsed = time with a live agent; stops at done (track.doneAt) or merged (track.mergedSeenAt)."""
+    """Elapsed = time with a live agent; stops at done (track.doneAt) or merged (track.mergedSeenAt)."""
     at = at or util.now()
     if rows is None and board is None:
         mk = (at.strftime('%Y%m%d%H%M'), hours)
@@ -188,7 +188,7 @@ def task_clock(at=None, hours=24.0, rows=None, board=None):
 
 # ---- flags: one ACT per task over budget, its blocker phase and the coordinator's move
 def clock_move(c, pending):
-    """Get-KitTaskClockMove -> {wait, move}."""
+    """-> {wait, move}."""
     dec = next((d for d in pending or [] if d and (str(d.get('task') or '') == c['task'] or (c['agent'] and str(d.get('agent') or '') == c['agent']))), None)
     if dec:
         return {'wait': f"decision {dec.get('id')}", 'move': f"Answer decision {dec.get('id')} now (bossy.py decide list -Ask); the item's agent goes on with the rest meanwhile"}
@@ -210,7 +210,7 @@ def clock_move(c, pending):
 
 
 def supervise_flags_task_clock(auto_fix=False, pending=None, at=None, clock=None):
-    """Get-KitSuperviseFlagsTaskClock (hook supervise_flags)."""
+    """hook supervise_flags: ."""
     cap_t, cap_m, cap_i = util.fparam('budget.taskMinutes'), util.fparam('budget.taskMrMinutes'), util.fparam('budget.investigateMinutes')
     cs = sorted((c for c in (clock if clock is not None else task_clock(at)) if not c['done'] and not c['idle']), key=lambda c: -c['min'])
     for c in cs:
@@ -240,7 +240,7 @@ TONE = {'investigate': '--slate', 'code': '--sage', 'build': '--k3', 'lane': '--
 
 
 def format_cell(c, bar, budget=None, e=html.escape):
-    """Format-KitTaskClockCell: elapsed bar vs the budget, now, MR at, a labelled phase strip. bar(value, max, label, tone) -> html."""
+    """Elapsed bar vs the budget, now, MR at, a labelled phase strip. bar(value, max, label, tone) -> html."""
     budget = util.fparam('budget.taskMinutes') if budget is None else float(budget)
     tot = max(0.1, sum(float(v) for v in c['spent'].values()))
     seg = ''.join(f"<i title='{e(f'{p} {round(m, 1)} min')}' style='display:inline-block;border-radius:0;width:{round(100 * m / tot, 1)}%;background:var({TONE.get(p, '--mt')})'></i>"
@@ -255,7 +255,7 @@ def format_cell(c, bar, budget=None, e=html.escape):
 
 
 def clock_line(clock, budget=None):
-    """Get-KitTaskClockLine: the Delivery group line's clock part."""
+    """The Delivery group line's clock part."""
     budget = util.fparam('budget.taskMinutes') if budget is None else float(budget)
     cs = [c for c in clock or [] if c]
     if not cs:

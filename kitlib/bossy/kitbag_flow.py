@@ -420,7 +420,7 @@ def parse_code(p, f, text):
             tup = '\n'.join(lines[i:i + 6])
             for v in re.findall(r"'([\w-]+)'", tup[tup.index('in', tup.index('for')):tup.index(')')]):
                 p.part(f'{f}#>{v}', f'{base} {v}', 'cmd', i + 1, l.strip())
-    # ps1 dispatch: each case of `switch ($__verb)` is a verb (`'v' {` or `{ $_ -in 'a', 'b' } {`); its function = the case's first Invoke-KitVerb
+    # ps1 dispatch: each case of `switch ($__verb)` is a verb (`'v' {` or `{ $_ -in 'a', 'b' } {`); its function = the case's first run_verb
     for i, l in enumerate(lines):
         if lg != 'ps1' or not re.match(r'\s*switch\s*\(\s*\$__verb\s*\)\s*\{', l):
             continue
@@ -1882,10 +1882,10 @@ def diff_renames(kit, mb, paths):
             out[o] = n
     return out
 
-LOOKUP = re.compile(r"""\b\w+\(f?(['"])[\w.{}]*:([A-Za-z]+-[A-Za-z]+)\1\)""")   # fn('pkg.mod:Verb-KitName'): a by-name resolver call
+LOOKUP = re.compile(r"""\b\w+\(f?(['"])[\w.{}]*:([A-Za-z]+-[A-Za-z]+)\1\)""")   # fn('pkg.mod:Verb-Kit<Name>'): a by-name resolver call
 
 def ps_snake(ps):
-    """Verb-KitName -> verb_name (the shell-port resolver's rule)."""
+    """Verb-Kit<Name> -> verb_name (the shell-port resolver's rule)."""
     return re.sub(r'(?<!^)(?=[A-Z])', '_', ps.replace('-Kit', '-').replace('-', '')).lower()
 
 def lookup_twin(a, b):

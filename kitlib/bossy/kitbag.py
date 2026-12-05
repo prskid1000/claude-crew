@@ -71,7 +71,7 @@ from _kit.paths import task_file   # noqa: E402,F401
 with contextlib.suppress(OSError):   # a read-only kit keeps the OS default rather than failing every import
     tempfile.tempdir = kit_path('tmp', create=True)   # every tempfile.* call of a kit script (it imports kitbag): <runtime>/tmp, never the OS temp
 
-# ---- state: skills/bossy/references/state.md (Read-/Write-KitState, Update-KitTaskIndex, Read-KitTracking)
+# ---- state: skills/bossy/references/state.md (Read-/write_state, update_task_index, read_tracking)
 def state_read(path):
     """A state file's object; None when missing or unreadable (tolerant reader: state-lint flags the bad file)."""
     try:
@@ -106,7 +106,7 @@ def _counter(group):
         return x[group]
 
 def next_id(kind):
-    """<kind>-<n>, unpadded (owner 2026-11-24: a number only where no word names it; old <kind>-<nnnn> ids resolve, Resolve-KitIdAlias)."""
+    """<kind>-<n>, unpadded (owner 2026-11-24: a number only where no word names it; old <kind>-<nnnn> ids resolve, id_alias)."""
     if not re.match(r'^[a-z]+(?:-[a-z]+)*$', kind):
         raise SystemExit(f'naming next id: kind {kind!r}: lowercase words joined by -')
     live = board_live('run')
@@ -339,7 +339,7 @@ def kitlog(stream, event='', fields=None, who=None):
         pass
 
 def clock_of(script, argv, task_of=None):
-    """crafty lib/task_items.py Get-KitClockPhase (task clock): a verb in crafty/vocab.json clockPhases -> {phase, task?}; the
+    """crafty lib/task_items.py clock_phase (task clock): a verb in crafty/vocab.json clockPhases -> {phase, task?}; the
     task: a worktree argument's branch, a branch argument (task_of) or a tracked task id argument; a dry run (--check, --dry-run): none."""
     m = (load_json(osp.join(KIT_DIR, 'kitlib', 'crafty', 'vocab.json'))[0] or {}).get('clockPhases') or {}
     ph = argv and not {'--check', '--dry-run'} & set(argv) and (m.get(f'{script} {" ".join(argv[:2])}') or m.get(f'{script} {argv[0]}'))
@@ -1350,7 +1350,7 @@ def lint(k, g=None, org_terms=None):
                 if rx.search(line):
                     bad('RUNTIME-RAW', f'{f}:{ln}', f'{what}: use paths.kit_path(<name>), workflows rp(<name>) (names in {PATHS_JSON})')
                     break
-    # ---- log lines only through Write-KitLog / kitlog: no append to a .log / .jsonl / *-log / signals target
+    # ---- log lines only through write_log / kitlog: no append to a .log / .jsonl / *-log / signals target
     app = re.compile(r'Add-Content|Out-File\b[^|\n]*-Append|AppendAllText|appendFile|\bopen\([^)]*[\'"]a[\'"]|(?<!>)>>(?!>)')
     tgt = re.compile(r'\.jsonl\b|\.log\b|[\w-]-log\b|\bsignals\b', re.I)
     for f in k.files:
@@ -2059,20 +2059,20 @@ def yaml_problems(text):
     return out
 
 # ---- parity: every adapter x its family's verbs (kit-admin.md "Parity", kitlib/crafty/parity.json)
-# a registration: Register-KitAdapter <kind> <name> <@{...} | $var[.Clone()]> (ps1) or ADAPTERS['<kind>']['<name>'] = {...} (py)
+# a registration: check_deployed_env <kind> <name> <@{...} | $var[.Clone()]> (ps1) or ADAPTERS['<kind>']['<name>'] = {...} (py)
 AD_REG = re.compile(r"""\bregister\(\s*['"]([\w-]+)['"],\s*['"]([\w-]+)['"],\s*|ADAPTERS(?:\[['"]([\w-]+)['"]\]|\.setdefault\(['"]([\w-]+)['"],\s*\{\}\))\[['"]([\w-]+)['"]\]\s*=""")
 AD_KEY = re.compile(r"""(['"]?)([\w.*-]+)\1\s*(=(?!=)|:)""")   # a key of an adapter's hashtable / dict
 AD_DELEGATE = re.compile(r"""\$KitAdapters(?:\.([\w-]+)|\[['"]([\w-]+)['"]\])(?:\.([\w-]+)|\[['"]([\w-]+)['"]\])""")   # '*' = another adapter's verbs
 ktext = lambda k, rel: k.texts.get(rel) or read(osp.join(k.dir, rel))   # settings.json: not in every k.texts
 AD_EXT, AD_COMMENT = ('.py',), r'(?m)^[ \t]*(#|//).*$'   # adapters.register(kind, name, {...}) or ADAPTERS['<kind>']['<name>'] = {...} (lib/browser.py)
-kebab = lambda v: re.sub('([A-Z])', r'-\1', v).lower()   # Test-KitCap: cap commentEdit = verb comment-edit
+kebab = lambda v: re.sub('([A-Z])', r'-\1', v).lower()   # has_cap: cap commentEdit = verb comment-edit
 # a verb whose whole body only refuses: { [param(..)] throw 'UNSUPPORTED ..' | '..not supported' } (ps1), lambda ..: sys.exit / raise (py)
 AD_STUB = re.compile(r"""(?:\{\s*(?:param\([^)]*\)\s*;?\s*)?throw|lambda[^:\n]*:\s*(?:sys\.exit|raise\s+\w+)\()\s*\(?\s*[f$]?['"][^'"\n]*(?:UNSUPPORTED|not supported)[^\n]*""", re.I)
 AD_ROUTERS = {'Invoke-HostVerb': ('git-host', {'ci.': 'ci'})}   # a dispatcher whose family is computed, not literal: (family, {verb prefix: family})
 
 def adapter_calls(k):
     """{family: {verb: 'file:line'}} of every literal verb or cap the kit's code dispatches (owner 2026-11-24: cells from code, not
-    only parity.json): Invoke-KitAdapter <fam> <name> <verb>, Test-KitCap <fam> <name> <cap>, any function that forwards $Verb /
+    only parity.json): invoke <fam> <name> <verb>, has_cap <fam> <name> <cap>, any function that forwards $Verb /
     $Cap to them (found, never listed: __TrA, __TrCan), AD_ROUTERS, and Python `<var> = ADAPTERS['<fam>']...` then <var>['<verb>']
     / .get('<verb>') within 15 lines."""
     out, texts = {}, {f: re.sub(AD_COMMENT, '', t) for f, t in k.texts.items() if re.match(r'(skills|kitlib(?!/tests/)|workflows)/', f) and f.endswith(AD_EXT)
@@ -2481,7 +2481,7 @@ def registry_lint(k, bad):
         if m:
             bad('NON-CREW', ln(m), f'"{m.group(0)}": only crew agents ({", ".join(sorted(crew))}) are spawned')
 
-# Get-KitParam / Add-KitParamObs / kitParam keys registered, no other site default; code literals (PS AST, py ast,
+# param / add_obs / kitParam keys registered, no other site default; code literals (PS AST, py ast,
 # js regex, TODO-PARAM) ratchet down from _literals
 PARAMS_JSON = 'kitlib/bossy/params.registry.json'
 PARAM_HOWS = {'quantile', 'peak', 'ewma', 'aimd', 'config'}
@@ -2687,7 +2687,7 @@ def params_lint(k, bad):
                 bad('PARAM-DEFAULT', where, f'{key}: {lit} here, default={param_spec(params[key])["default"]} in the registry: drop the literal')
 
 def literal_sites(k):
-    """{file: sorted line numbers} of tunable literals in the core's code files (registered keys read through Get-KitParam are none)."""
+    """{file: sorted line numbers} of tunable literals in the core's code files (registered keys read through param are none)."""
     files = [f for f in k.files if f.endswith(('.py', '.js')) and not f.startswith(('kitlib/tests/', '.githooks/')) and not is_bundle(f, k.files)]   # a bundle's literals: its sources'
     hits = defaultdict(set)
     for f in files:
@@ -2716,7 +2716,7 @@ OBS_SITE = re.compile(r'''(?:Add-KitParam(?:Obs|Elapsed)\s+|param_obs\(f?|\bpara
 
 
 def param_unmeasured(k=None, texts=None):
-    """Learned registry keys no code observes (Add-KitParamObs '<key>' / param_obs('<key>'), or a built family "<prefix>.$x"): collecting."""
+    """Learned registry keys no code observes (add_obs '<key>' / param_obs('<key>'), or a built family "<prefix>.$x"): collecting."""
     keys, fams = set(), set()
     for f, t in (texts if texts is not None else k.texts).items():
         if f.endswith('.py') and not f.startswith('kitlib/tests/'):
@@ -2896,7 +2896,7 @@ def arch_lint(k):
             if not arch_guarded(f, ls, i, grd):
                 probs.append(('ARCH-PLATFORM', f'{f}:{n}', f'Windows-only "{h.group(0).strip()[:30]}" without a platform check: '
                               'wrap it in if ($KitIsWindows) / os.name == "nt" with an other-OS branch'))
-    # ARCH-TEMP: kit scratch lives in <runtime>/tmp (Get-KitTemp / New-KitTempFile, kitPath('tmp'); kitbag sets tempfile.tempdir)
+    # ARCH-TEMP: kit scratch lives in <runtime>/tmp (temp_dir / new_temp_file, kitPath('tmp'); kitbag sets tempfile.tempdir)
     trx, pyt = [re.compile(p) for p in voc.get('osTemp') or []], re.compile(r'\btempfile\.\w+|\bgettempdir\(|\bfrom\s+tempfile\s+import\b')
     for f in code:
         kb = osp.basename(f).startswith('kitbag') or re.search(r'^\s*(?:from kitbag import|import kitbag)', k.texts.get(f) or read(osp.join(k.dir, f)), re.M)
@@ -3472,7 +3472,7 @@ def retire_ports(kit):
     return out + ['ports-deployed.json: removed']
 
 def person_id(kit=KIT_DIR):
-    """The person this kit acts for (lib/outcomes.py Get-KitPersonId): tracker.owner, else the kit's git user.email, else the OS user."""
+    """The person this kit acts for (lib/outcomes.py person_id): tracker.owner, else the kit's git user.email, else the OS user."""
     p = str((local_config(kit, 'kit.local.json').get('tracker') or {}).get('owner') or '')
     if not p:
         rc, out, _ = git(kit, 'config', 'user.email', timeout=10)
@@ -3784,7 +3784,7 @@ def settings_explain(key, kit=None):
     lock = (org.get('_locks') or {}).get(key)
     rows = [('kit', kd)] + [(n, cfg_at(v, key)) for n, v in layers]
     won = 'org (locked)' if lock is not None and cfg_at(org, key) is not None else next((n for n, v in reversed(rows) if v is not None), 'none')
-    if won in ('kit', 'none') and key in ((load_json(osp.join(kit, PARAMS_JSON))[0] or {}).get('params') or {}):   # a learned key: what Get-KitParam reads
+    if won in ('kit', 'none') and key in ((load_json(osp.join(kit, PARAMS_JSON))[0] or {}).get('params') or {}):   # a learned key: what param reads
         lv, lw = plugin('settings')._learned_now(key, kd, load_json(kit_path('param-state', kit=kit))[0] or {}, str(cfg_at(resolve_config(layers), 'params.learning') or 'on') == 'on')
         if lw != 'default':
             rows, won, kd = rows + [(lw, lv)], lw, lv

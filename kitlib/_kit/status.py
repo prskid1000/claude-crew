@@ -11,7 +11,7 @@ from . import adapters
 from .markdown import s_
 
 _JSON_MEMO = None   # $script:KitJsonMemo: on during one sweep (sweep_memo)
-_LIVE = {}          # Get-KitLiveCached: 15 s per key
+_LIVE = {}          # live_cached: 15 s per key
 
 
 # ---- times: datetime reads
@@ -62,7 +62,7 @@ def _stuck_min():
 
 # ---- workflows: runs under <Claude project dir>/<session>/subagents/workflows/<run>
 def workflow_dirs(session=''):
-    """Get-KitWorkflowDirs: workflow run folders (paths) of every session, or of one."""
+    """Workflow run folders (paths) of every session, or of one."""
     r = adapters.invoke('transcript', 'claude', 'root') or {}
     out = []
     for root in [r.get('dir')] if r.get('dir') else []:
@@ -74,7 +74,7 @@ def workflow_dirs(session=''):
 
 
 def workflow_records(d, events=None, launches=None):
-    """Get-KitWorkflowRecords: launch records by run id or wfDir, plus the record-args step's "RECORDED <leaf> <run> (fnv <h>)"
+    """Launch records by run id or wfDir, plus the record-args step's "RECORDED <leaf> <run> (fnv <h>)"
     within 30 min of the folder's creation."""
     name, launches = osp.basename(str(d)).lower(), launches or []
     out = [l for l in launches if s_(l.get('runId')).lower() == name or (l.get('wfDir') and osp.basename(str(l['wfDir'])).lower() == name)]
@@ -92,7 +92,7 @@ def workflow_records(d, events=None, launches=None):
 
 
 def _run_live(d, records):
-    """Test-KitRunLive (bossy lib/supervise_resources.py): a holder lives or the folder was written within stuckMinutes."""
+    """bossy lib/supervise_resources.py: a holder lives or the folder was written within stuckMinutes."""
     from .leases import holder_alive
     if any(r and holder_alive(r) is True for r in records or []):
         return True
@@ -101,7 +101,7 @@ def _run_live(d, records):
 
 
 def workflow_stop(d, records=None):
-    """Get-KitWorkflowStop: no end marker: 'completed', 'session gone' (quiet and every holder gone) or None."""
+    """No end marker: 'completed', 'session gone' (quiet and every holder gone) or None."""
     from .leases import holder_alive
     records = records or []
     if any(r.get('completed') for r in records):
@@ -118,14 +118,14 @@ def workflow_stop(d, records=None):
 
 
 def workflow_last_write(d):
-    """Get-KitWorkflowLastWrite: the folder's newest *.jsonl write, else its creation time."""
+    """The folder's newest *.jsonl write, else its creation time."""
     ts = [_mtime(f) for f in glob.glob(osp.join(glob.escape(str(d)), '*.jsonl')) if osp.isfile(f)]
     ts = [t for t in ts if t]
     return max(ts) if ts else _ctime(d)
 
 
 def recent_workflow_dirs(session='', hours=48, max_=12):
-    """Get-KitRecentWorkflowDirs: folders written within hours, newest write last (paths)."""
+    """Folders written within hours, newest write last (paths)."""
     cut = datetime.datetime.now() - datetime.timedelta(hours=hours)
     got = []
     for d in workflow_dirs(session):
@@ -142,7 +142,7 @@ def _open_steps(events):
 
 
 def run_state(d, records=None, events=None, now=None):
-    """Get-KitRunState: ended | paused | stopped | running | stuck | stale."""
+    """Ended | paused | stopped | running | stuck | stale."""
     ev, records, now = events or [], records or [], _now(now)
     if any(e.get('type') in ('finished', 'completed', 'done') for e in ev) or any(r.get('completed') for r in records):
         return 'ended'
@@ -160,7 +160,7 @@ def run_state(d, records=None, events=None, now=None):
 
 
 def run_closeable(d, records=None, events=None, now=None):
-    """Test-KitRunCloseable: a stale run with no open step and no live session, or quiet 6x stuckMinutes."""
+    """A stale run with no open step and no live session, or quiet 6x stuckMinutes."""
     from .leases import holder_alive
     now = _now(now)
     if run_state(d, records, events, now) != 'stale' or _open_steps(events):
@@ -170,7 +170,7 @@ def run_closeable(d, records=None, events=None, now=None):
 
 
 def claude_starts():
-    """Get-KitClaudeStarts: start times of claude* processes."""
+    """Start times of claude* processes."""
     import psutil
     out = []
     for p in psutil.process_iter(['name', 'create_time']):
@@ -181,7 +181,7 @@ def claude_starts():
 
 # ---- files: JSON folders, sweep memo, journals
 def read_json_files(d, filter_='*.json', max_age_hours=0):
-    """Read-KitJsonFiles: each file's JSON (a broken one skipped) with 'file' = its path; max_age_hours: written within it.
+    """Each file's JSON (a broken one skipped) with 'file' = its path; max_age_hours: written within it.
     During a sweep (sweep_memo) a file is parsed again only when its time or size changed; callers get copies."""
     if not d or not osp.isdir(d):
         return []
@@ -220,7 +220,7 @@ def read_json_files(d, filter_='*.json', max_age_hours=0):
 
 
 def sweep_memo():
-    """Start-KitSweepMemo: one supervise sweep reuses parsed JSON files and one process snapshot (os_.PROC_MEMO)."""
+    """One supervise sweep reuses parsed JSON files and one process snapshot (os_.PROC_MEMO)."""
     global _JSON_MEMO
     from . import os_
     _JSON_MEMO = {}
@@ -251,7 +251,7 @@ def label_names(l):
 
 # ---- transcripts: tails, liveness (adapters: vendors/transcript_*.py)
 def transcript_tail(file, want, each=None):
-    """Read-KitTranscriptTail: the last 512 KB, newest line first; each(o, s) returns True when done -> s (None: no file)."""
+    """The last 512 KB, newest line first; each(o, s) returns True when done -> s (None: no file)."""
     if not file or not osp.isfile(file):
         return None
     fp = osp.abspath(file)
@@ -275,7 +275,7 @@ def transcript_tail(file, want, each=None):
 
 
 def session_start_text(text, hook=None, context=''):
-    """Format-KitSessionStart: SessionStart hook JSON (additionalContext; systemMessage = text); context first; None when empty."""
+    """SessionStart hook JSON (additionalContext; systemMessage = text); context first; None when empty."""
     al = '\n\n'.join(x for x in (context, text) if x)
     if not al:
         return None
@@ -286,7 +286,7 @@ def session_start_text(text, hook=None, context=''):
 
 
 def transcript_kind(tool):
-    """Get-KitTranscriptKind: '' -> claude; a registered transcript adapter; else none."""
+    """'' -> claude; a registered transcript adapter; else none."""
     return 'claude' if not tool else tool if adapters.load('transcript', tool) else 'none'
 
 
@@ -299,7 +299,7 @@ def _tail_cached(kind, file):
 
 
 def last_activity(tx, entry=None, tool=''):
-    """Get-KitLastActivity: the newest board beat or transcript (+ task output) write; None when neither."""
+    """The newest board beat or transcript (+ task output) write; None when neither."""
     t = None
     if tx and osp.isfile(tx):
         fp = osp.abspath(tx)
@@ -309,7 +309,7 @@ def last_activity(tx, entry=None, tool=''):
 
 
 def set_status_state(r, now=None, stuck_min=0):
-    """Set-KitStatusState: STOPPED · FINISHED · WAITING · ACTIVE (progress within stuck_min) · STUCK; sets state, since, next -> r."""
+    """STOPPED · FINISHED · WAITING · ACTIVE (progress within stuck_min) · STUCK; sets state, since, next -> r."""
     now, last = _now(now), _dt(r.get('last'))
     s = ('STOPPED' if r.get('stopped') else 'FINISHED' if r.get('done') else 'WAITING' if r.get('wait')
          else 'ACTIVE' if last and (now - last).total_seconds() / 60 < stuck_min else 'STUCK')
@@ -321,7 +321,7 @@ def set_status_state(r, now=None, stuck_min=0):
 
 
 def live_transcripts(now=None, minutes=0, kind='claude'):
-    """Get-KitLiveTranscripts: agent transcript files written within minutes; the session-folder walk is cached 60 s."""
+    """Agent transcript files written within minutes; the session-folder walk is cached 60 s."""
     from .jsonio import read_json, write_atomic
     from .paths import kit_path, kit_stamp
     now = _now(now)
@@ -367,7 +367,7 @@ def _hi(ch):
 
 
 def cell(text, max_=12, exact=False):
-    """Format-KitCell: words over max_ chars split at - _ . : , ; / \\ = or camelCase, then hard; pipes escaped."""
+    """Words over max_ chars split at - _ . : , ; / \\ = or camelCase, then hard; pipes escaped."""
     t = re.sub(r'[\r\n]+', ' ', s_(text))
     if not exact:
         t = re.sub(r'\b20\d\d-\d\d-\d\d-(?=\S)', '', re.sub(r'\bwf_([0-9a-f]{8})[0-9a-f-]*', r'\1', t, flags=re.I))
@@ -397,13 +397,13 @@ def cell(text, max_=12, exact=False):
 
 
 def limit_words(text, max_, tail='…'):
-    """Limit-KitWords: at most max_ words; cut: the first max_-1 words + tail."""
+    """At most max_ words; cut: the first max_-1 words + tail."""
     ws = [w for w in re.split(r'\s+', s_(text)) if w]
     return ' '.join(ws) if len(ws) <= max_ else f"{' '.join(ws[:max(0, max_ - 1)])} {tail}"
 
 
 def limit_cell(text, max_=80):
-    """Limit-KitCell: a cell over max_ chars cut at a clause end, else a word + ' …'; a kit script by its name."""
+    """A cell over max_ chars cut at a clause end, else a word + ' …'; a kit script by its name."""
     t = re.sub(r'(?:&\s*|\bpython3?(?:\.exe)?\s+-X\s+utf8\s+)\S*[\\/](\w+\.py)\b', r'\1', re.sub(r'\s+', ' ', s_(text)), flags=re.I).strip()
     t16 = _to16(t)
     if max_ <= 0 or len(t16) <= max_:
@@ -420,7 +420,7 @@ def limit_cell(text, max_=80):
 
 
 def status_table(rows, now=None, versions=None, cap=0):
-    """Format-KitStatusTable: the markdown table, worst states first (lines joined by newline)."""
+    """The markdown table, worst states first (lines joined by newline)."""
     out = ['| Agent | Task / run | State | Since | Last progress | Next |', '|---|---|---|---|---|---|']
     out += [f"| {c['agent']} | {c['task']} | {c['state']} | {c['since']} | {c['last']} | {c['next']} |" for c in status_cells(rows, now, cap)]
     if versions:
@@ -429,7 +429,7 @@ def status_table(rows, now=None, versions=None, cap=0):
 
 
 def status_cells(rows, now=None, cap=0):
-    """Get-KitStatusCells: the status table's cells, cut and escaped (formats/supervise-report.json)."""
+    """The status table's cells, cut and escaped (formats/supervise-report.json)."""
     now, rows = _now(now), rows or []
 
     def cut(t):
