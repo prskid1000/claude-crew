@@ -58,7 +58,8 @@ cleanup; return the count):
    `kit_tests.py` once on the committed HEAD, no `-Area` (runs `flow --impact-diff`'s pick; never `-Full` / `-Set`),
    `cost --steps` after a workflow change; a page generator changed (dashboard, reports, flow graph): `kitbag.py ui-check <page>`
    0 clipped, then read its shots (overlap, gaps, contrast; graphs before vs after: never a graph traded for text, every bar
-   and sparkline labelled); spawn one `revy` (kind kit) on the branch and sha before pushing (no diff file: it reads per file).
+   and sparkline labelled); spawn one `revy` (kind kit; its prompt names `<run>`: a product pause spares it) on the branch
+   and sha before pushing (no diff file: it reads per file).
 9. **Ship:** `crafty.py wt commit` (Conventional Commits, the org's author rules); after revy, `$O land board -Agent <id>
    -Session <yours> -Dir <wt>` (`-After <branch>`: a producer first; `-Alone`: a split). BOARDED: the train tests and pushes
    it; end your turn, never touch `<wt>`; a board msg brings LANDED <sha> (`crafty.py wt remove -Dir <wt>`) or BOUNCED
