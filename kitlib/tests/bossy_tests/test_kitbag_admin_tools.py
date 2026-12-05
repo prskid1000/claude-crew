@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from conftest import SRC, copy_kit
+from conftest import SRC, clean_agent_text, copy_kit
 from helpers import git, kit_import_path
 
 
@@ -300,7 +300,8 @@ def test_kittools_filter_in_a_repo(tmp_path):
         shutil.copyfile(f, tg / 'kitlib' / 'bossy' / osp.basename(f))
     shutil.copytree(osp.join(SRC, 'kitlib', '_kit'), tg / 'kitlib' / '_kit', ignore=shutil.ignore_patterns('__pycache__'))   # kitbag.py imports _kit
     shutil.copyfile(osp.join(SRC, 'kitlib', 'crafty', 'kit.example.json'), tg / 'kitlib' / 'crafty' / 'kit.example.json')
-    shutil.copyfile(osp.join(SRC, 'agents', 'devy.md'), tg / 'agents' / 'devy.md')
+    with open(osp.join(SRC, 'agents', 'devy.md'), encoding='utf-8', newline='') as fh:   # a live clone's file carries rendered grants: commit it clean
+        (tg / 'agents' / 'devy.md').write_bytes(clean_agent_text(fh.read()).encode('utf-8'))
     shutil.copyfile(osp.join(SRC, '.gitattributes'), tg / '.gitattributes')
     (tg / 'AGENTS.md').write_text('x')
     (tg / '.gitignore').write_text('\n'.join(['*.local.*', '.' + 'runtime/', '.state/', '__pycache__/', '']))
