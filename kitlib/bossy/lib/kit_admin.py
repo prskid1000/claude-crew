@@ -5,7 +5,7 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
 Sections: L20 helpers · L53 health · L71 mirrors · L142 org layer · L302 browser policy · L392 impact gate · L504 prepush ·
-  L579 land · L723 land train · L1163 weekly tests · L1271 state lint · L1301 precommit · L1356 health verb"""
+  L579 land · L723 land train · L1170 weekly tests · L1278 state lint · L1308 precommit · L1363 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -908,9 +908,16 @@ def land_unboard(agent=''):
     """land unboard: -Agent drops that agent's entries; none drops entries already on origin/main. An empty train loses its stop."""
     gone = drop_landed()
     if agent:
-        mine = [x for x in train_state().get('boarded') or [] if x.get('agent') == agent]
-        train_state(lambda s: s.update(boarded=[x for x in s.get('boarded') or [] if x.get('agent') != agent]))
-        gone += mine
+        r = train_state().get('run') or {}
+        live = set(r.get('branches') or []) if proc.pid_alive(r.get('pid'), r.get('start')) else set()   # the running train pushes its own list
+
+        def take(s):
+            out = [x for x in s.get('boarded') or [] if x.get('agent') == agent and x.get('branch') not in live]
+            s['boarded'] = [x for x in s.get('boarded') or [] if x not in out]
+            return out
+        gone += train_state(take)
+        for x in [x for x in train_state().get('boarded') or [] if x.get('agent') == agent]:
+            print(f"LAND BUSY {x.get('branch')}: in the running train ({r.get('phase')}); unboard after it ends")
     cleared = train_state(lambda s: bool(s.pop('stopped', None)) if not s.get('boarded') else False)
     for e in gone:
         print(f"LAND UNBOARDED {e.get('branch')} {str(e.get('head'))[:8]} ({e.get('agent')})")

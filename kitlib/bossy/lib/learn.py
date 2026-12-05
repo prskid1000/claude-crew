@@ -3,7 +3,7 @@
 A new LESSONS.md lesson from the live clone waits in .state/lessons-pending.jsonl (-Read shows it); -Fold (a kit worktree, /tidy) writes it in.
 Usage: bossy.py learn -Skill <s> -Kind <k> -Text <t> | -Read -Skill <s>[,..] [-Phase] [-Project] [-Max] | -Show [-Last] | -Fold | kit-admin flags.
 Exit codes: 0 ok · 1 -Bump / -Fixed matched not exactly one lesson, forget failed · 2 usage.
-Sections: L15 lines · L34 read · L162 record · L178 admin · L379 verb"""
+Sections: L15 lines · L34 read · L167 record · L183 admin · L384 verb"""
 import json, os, re
 import os.path as osp
 from typing import Literal
@@ -119,13 +119,18 @@ def pending():
     return out
 
 
+def _line(p):
+    return '- ' + re.sub(r'^-\s*', '', p['lesson'].strip())
+
+
 def show_lessons(skill, phase='', project='', max_=-1):
     """Show-KitLessons: per skill the most-hit lessons of each file (learn.readCap / -Max) + its org rules (each once per call)."""
     out, shown = [], set()
     pub = osp.join(paths.KIT_DIR, 'LESSONS.md')
-    pend = pending()
+    pub_txt = jsonio.read_text(pub) or '' if osp.exists(pub) else ''
+    pend = [p for p in pending() if _line(p) not in pub_txt]   # folded and pulled: LESSONS.md shows it
     for sk in config.split_list([skill]):
-        mine = [f"- {p['lesson']}" for p in pend if util.has(p['skill'], [sk]) and (not project or not p.get('project') or util.has(p['project'], config.split_list([project])))]
+        mine = [_line(p) for p in pend if util.has(p['skill'], [sk]) and (not project or not p.get('project') or util.has(p['project'], config.split_list([project])))]
         if mine:
             out.append(f'## {sk} (pending, /tidy folds them into LESSONS.md)\n' + '\n'.join(mine))
     for sk in config.split_list([skill]):
@@ -365,15 +370,15 @@ def _fold(f):
     if not osp.isfile(osp.join(paths.KIT_DIR, '.git')):
         print('learn -Fold: run it from a kit worktree (W/kitlib/bossy/bossy.py), never the live clone')
         return 2
-    done = []
-    for p in pending():
-        if _admin(f, p['skill'], p['lesson'], p.get('project') or '', '', '', '', 40) == 0:
-            done.append((p['skill'], p['lesson']))
-    with jsonio.locked(pending_file()):
-        rest = [p for p in pending() if (p['skill'], p['lesson']) not in done]
+    on = proc.git(paths.KIT_DIR, 'show', 'origin/main:LESSONS.md').out or ''
+    with jsonio.locked(pending_file()):   # a pending line leaves only once origin/main holds it: a refused push loses nothing
+        rest = [p for p in pending() if _line(p) not in on]
         jsonio.write_atomic(pending_file(), ''.join(json.dumps(p, ensure_ascii=False) + '\n' for p in rest))
-    print(f'folded {len(done)} pending lesson(s); {len(rest)} left')
-    return 0 if not rest else 1
+    have = jsonio.read_text(osp.join(paths.KIT_DIR, 'LESSONS.md')) or ''
+    todo = [p for p in rest if _line(p) not in have]   # a rerun adds no duplicate
+    bad = [p for p in todo if _admin(f, p['skill'], p['lesson'], p.get('project') or '', '', '', '', 40)]
+    print(f'folded {len(todo) - len(bad)} pending lesson(s), {len(bad)} failed; each leaves the pending file once it is on origin/main')
+    return 1 if bad else 0
 
 
 # ---- verb: bossy.py learn

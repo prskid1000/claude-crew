@@ -3,17 +3,16 @@ Read by kitty, revy (kind kit), task-linked agents (Indexes).
 Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lint`; BAD = supervise WATCH).
 
 ## Rules
-- **One file per key** (task, session, decision, run, publish key); a shared map only with one owning writer.
+- **One file per key** (task, session, decision, run, publish key); a shared map: one owning writer.
 - **Writes:** `Write-KitState` / `state_write`: temp + move, `schemaVersion`, `updated`, `holder`; read-modify-write inside
   `Invoke-KitLocked` / `locked()`. Log lines: kitlog only.
-- **Reads:** `Read-KitState` / `state_read`: `$null` / `None` when missing or broken; unknown fields kept.
-- **Times:** `Get-KitStamp` / `kit_stamp` (UTC ISO ms, shown `yyyy-MM-dd HH:mm`), never in a name; readers accept older forms.
+- **Reads:** `Read-KitState` / `state_read`: `None` when missing or broken; unknown fields kept.
+- **Times:** `Get-KitStamp` / `kit_stamp` (UTC ISO ms), never in a name; readers accept older forms.
 - **Ids:** stable, file-safe; task = tracker id; names: `kitbag.py naming next name <kind> <topic>` (<= 12 chars, tie -2).
 - **Format:** JSON for scripts, markdown for people.
 - **Change a schema:** bump `v<n>` in its row and the writer; readers accept `n-1`. New file: a `_paths` name + a row.
   Deleting state in use: owner decides.
-- **Lifecycle:** `.runtime` ages out by `_paths.keep`; `.state` trims only Inventory logs by age and size; deletes
-  `tracking.json.migrated`.
+- **Lifecycle:** `.runtime` ages out by `_paths.keep`; `.state` trims only Inventory logs (age, size), deletes `tracking.json.migrated`.
 
 ## Indexes
 - `.state/tasks/<id>.json`:
@@ -55,6 +54,7 @@ line; the last checked), text; v0 = no schemaVersion yet.
 | `kit-tests-compare` | `test_compare.py` | `dir v0` | keep |
 | `outcomes-sweep` | `lib/outcomes.py` | `text v0` | 30 d |
 | `signals` | `bossy.py learn` | `jsonl v0: at skill kind text + run script verb ref source` | `logs.keepDays`, then `logs-summary` (retired: kept) |
+| `lessons-pending` | `learn` | `jsonl v0: at skill lesson project` | main |
 | `decisions-log` | `kitlog` | `jsonl v0: at` | `logs.keepDays`, then `logs-summary` |
 | `deploy-log` | `kitlog` | `jsonl v0: at` | `logs.keepDays`, then `logs-summary` |
 | `scope-log` | `kitlog` | `jsonl v0: at` | `logs.keepDays`, then `logs-summary` |

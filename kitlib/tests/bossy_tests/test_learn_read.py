@@ -36,5 +36,6 @@ def test_live_clone_lesson_waits_pending_then_folds(kit_env, monkeypatch):
     monkeypatch.setattr(learn.paths, 'main_clone', lambda kit=None: kit_env)
     with open(osp.join(kit_env, '.git'), 'w', encoding='utf-8') as fh:
         fh.write('gitdir: x\n')   # a worktree checkout
-    assert learn._fold(sig) == 0 and learn.pending() == []
-    assert '- new -> do it (cost)' in open(osp.join(kit_env, 'LESSONS.md'), encoding='utf-8').read()
+    assert learn._fold(sig) == 0 and learn._fold(sig) == 0 and len(learn.pending()) == 1   # stays pending until origin/main has it
+    assert open(osp.join(kit_env, 'LESSONS.md'), encoding='utf-8').read().count('- new -> do it (cost)') == 1   # a rerun adds no duplicate
+    assert not any('pending' in x for x in learn.show_lessons('kitty', max_=5))   # in LESSONS.md now: shown once, from there
