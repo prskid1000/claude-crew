@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers stay with the page generator (Write-
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L22 helpers · L141 gate · L252 waits · L340 cpu · L463 writes (owner 2026-11-18 · L1337 flags · L1393 shells ·
-  L1550 parity + faults · L1628 cards · L3235 page assets
+  L1550 parity + faults · L1628 cards · L3250 page assets
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -2336,6 +2336,21 @@ def repo_day_rows(h, repos, sync, live, dates, total=()):
 
 
 _MACH = ('whole machine', 'kit-owned', 'other processes', 'agent sessions', 'kit scripts', 'exited between sweeps · kernel · protected')
+OP_TOP = 5   # Other processes: rows per kind before one "N more · by CPU" row (owner 2026-12-05)
+OP_KINDS = (('op-av', 'Antivirus / OS', r'msmpeng|mssense|nissrv|mpdefender\w*|securityhealth\w*|smartscreen|svchost|system|idle|registry|memcompression|memory compression'
+             r'|csrss|lsass|services|wininit|winlogon|dwm|explorer|search\w*|wmiprvse|runtimebroker|tiworker|trustedinstaller|msiexec|compattelrunner|audiodg|spoolsv'
+             r'|sihost|taskhostw|ctfmon|fontdrvhost|wudfhost|\w*experiencehost|textinputhost|applicationframehost|backgroundtaskhost|conhost|dllhost|lockapp|wlanext'
+             r'|onedrive|widgets|crossdeviceservice|usocoreworker|mousocoreworker|sgrmbroker|smss|lsaiso'),
+            ('op-br', 'Browsers', r'chrome|msedge|msedgewebview2|firefox|brave|opera|vivaldi|iexplore|chromium|headless_shell'),
+            ('op-ide', 'IDEs / editors', r'code|code - insiders|cursor|windsurf|idea64|pycharm64|webstorm64|rider64|goland64|clion64|datagrip64|studio64|devenv'
+             r'|sublime_text|notepad\+\+|zed|eclipse|nvim|vim|emacs|fleet'),
+            ('op-oth', 'Other', r''))
+
+
+def proc_kind(name):
+    """Other processes sub-group of one process name ('MsMpEng.exe' -> 'op-av'); none matches -> 'op-oth'."""
+    n = re.sub(r'\.exe$', '', ps(name).strip().lower())
+    return next((k for k, _, rx in OP_KINDS if rx and re.fullmatch(rx, n)), 'op-oth')
 
 
 def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, waits=None, gate=None, head_html=''):
@@ -2398,6 +2413,24 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
             if s.get('u') is not None:
                 syn_c['exited between sweeps · kernel · protected'] = num(s['u'])
             syn_r = {'kit-owned': km}
+    op_pk = {}   # other processes the sweeps listed (supervise.topProcPct+): peak % per name -> a row each, top OP_TOP per kind
+    for s in ss:
+        for t in [t for t in s.get('top') or [] if t and ps(t.get('n')).strip()]:
+            op_pk[ps(t['n']).strip()] = max(op_pk.get(ps(t['n']).strip(), 0.0), num(t.get('p')))
+    op_lane = {}
+    for kd, kl, _ in OP_KINDS:
+        ns = sorted((n for n in op_pk if proc_kind(n) == kd), key=lambda n: -op_pk[n])
+        for i, n in enumerate(ns):
+            op_lane[n] = (n if i < OP_TOP else f'{kl} · {len(ns) - OP_TOP} more · by CPU', kd)
+    for s in ss:
+        acc = {}
+        for t in [t for t in s.get('top') or [] if t and ps(t.get('n')).strip() in op_lane]:
+            ln0, kd = op_lane[ps(t['n']).strip()]
+            acc[(ln0, kd)] = acc.get((ln0, kd), 0.0) + num(t.get('p'))
+        for (ln0, kd), v in acc.items():
+            w = row(ln0)
+            w['grp'] = kd
+            add_c(w, s, v)
     for x in ls:
         hi = hr_of(x['at'])
         if x.get('mem') is not None and total_gb:
@@ -2503,7 +2536,7 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
         qvals = [str(rnd(qr.get('n'))), n1(qr.get('min')), n1(qr.get('max')), '', ''] if qr else ['—', '—', '—', '', '']
         is_disk = bool(re.match('^disk ', nm, re.I))
         gm = re.match(r'^(build|slot|phone|browser|lock|lane)\b', nm, re.I)
-        gk = ('machine' if nm in _MACH or (wr and is_disk) else 'shared' if r0 and r0.get('shared') else 'shell' if wr and ps(wr.get('a')) == 'shell'
+        gk = w.get('grp') or ('machine' if nm in _MACH or (wr and is_disk) else 'shared' if r0 and r0.get('shared') else 'shell' if wr and ps(wr.get('a')) == 'shell'
               else re.sub('^lane$', 'env', gm.group(1), flags=re.I) if gm else 'env' if '·' in nm else 'other')
         has = is_m or is_disk or any(rnd(hv[0]) for hv in hours) or any(x[0] > 0 for x in wh) or bool(qr and rnd(qr.get('n')))
         busy = (is_m or bool(r0) or heat_busy(hours, lambda c: num(c[1]) >= 0.1 or num(c[3]) > 0, 24) or bool(wr and num(wr.get('day')) > 0) or bool(qr and rnd(qr.get('n'))))
@@ -2564,29 +2597,11 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
                 + cv_sp + wv_sp + qv_sp + '</div>')
         items.append({'dk': r['dk'], 'busy': r['busy'] and r['has'], 'has': r['has'], 'grp': r['grp'], 'tone': r['tone'], 'orphan': r['orphan'],
                       'wl': 2 if wn >= hard else (1 if wn >= soft else 0), 'ql': dnum(r['qvals'][2]) >= 30, 'html': html})
-    tg = {}
-    for s in ss:
-        for t in [t for t in s.get('top') or [] if t]:
-            tg.setdefault(f"{ps(t.get('pid'))}|{ps(t.get('n'))}", []).append({'n': t.get('n'), 'pid': t.get('pid'), 'p': num(t.get('p')), 'o': ps(t.get('o')), 'c': ps(t.get('c')),
-                                                                               'at': dt(s.get('at')), 's': s.get('s'), 'nowS': s is last})
-    tops = []
-    for gp in tg.values():
-        gp = sorted(gp, key=lambda x: x['at'])
-        os_ = [x['o'] for x in gp if x['o']]
-        tops.append({'n': gp[-1]['n'], 'pid': gp[-1]['pid'], 'o': os_[-1] if os_ else None, 'c': gp[-1]['c'], 'now': gp[-1]['p'] if gp[-1]['nowS'] else None,
-                     'pk': max(x['p'] for x in gp), 'hot': any(hot(x['p'], x['s']) for x in gp)})
-    tops = sorted(tops, key=lambda t: -t['pk'])[:8]
-    tpp = ps(param('supervise.topProcPct'))
-    if tops:
-        tl = ''.join(f"<div class='cpo f{' hot' if t['hot'] else ''}' title='{enc(t['c'] if t['c'] else t['n'])}'><span class=cn0>{enc(t['n'])} <small>pid {ps(t['pid'])}{f' · {t['o']}' if t['o'] else ''}</small></span>"
-                     f"<span class=gc>now {f'{n1(t['now'])}%' if t['now'] is not None else '—'}</span><span class=gc>24 h peak {n1(t['pk'])}%</span></div>" for t in tops)
-        top_html = h.fold('cpu-top', 'Top other processes', len(tops), f"<div class=cpt><div class=s>{tpp}%+ of the machine between two sweeps; none: the sweep's biggest from 1%</div>{tl}</div>",
-                          open=any(t['now'] is not None for t in tops), tag='h4', cls='sub')
-    else:
-        top_html = f'<div class=s>No other process over {tpp}% of the machine in 24 h</div>'
+    op_tip = f" title='{enc(f'''processes listed when one used {ps(param('supervise.topProcPct'))}%+ of the machine between two sweeps (none: the sweep's biggest from 1%); top {OP_TOP} by peak CPU, the rest summed''')}'"
     lg = legend("<i class='lgk c'></i>CPU % <i class='lgk r'></i>RAM · dashed = no holder",
                 f'top half = avg CPU % of the machine ({os.cpu_count()} cores), bottom half = avg RAM (full = the biggest peak, {n1(ram_top)} GB; the machine: its {n1(total_gb)} GB) · outlined = now · tap a cell for both values, holders and (machine row) the top other processes · dashed = no live holder (released after idle.graceMinutes)')
-    gl = {'machine': 'machine', 'env': 'env services', 'build': 'builds', 'slot': 'worktree slots', 'phone': 'phones · emulators', 'browser': 'browser tabs', 'shell': 'agent shells', 'lock': 'locks', 'shared': 'shared', 'other': 'other'}
+    gl = {'machine': 'machine', 'env': 'env services', 'build': 'builds', 'slot': 'worktree slots', 'phone': 'phones · emulators', 'browser': 'browser tabs', 'shell': 'agent shells', 'lock': 'locks', 'shared': 'shared', 'other': 'other',
+          **{k: f'other processes · {lb}' for k, lb, _ in OP_KINDS}}
     gh0 = dt(gate.get('h0')) or h0
     kinds = []
     for kr in [k for k in gate.get('rows') or [] if k]:
@@ -2615,7 +2630,7 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
         hr_g = heat_rows([{'busy': (x['busy'] or x['grp'] == 'machine') and x['has'], 'html': x['html']} for x in gi], 'rows', '24 h')
         hr_k = heat_rows(kb, 'kinds', '24 h').replace('class=gkx ', "class='gkx mb' ")
         groups.append(f"<div class='rgg{'' if op else ' cl'}{' hb' if kb else ''}{'' if gi else ' ob'}' data-g='rg-{gk0}'><div class='gk rgh'><button type=button class=rgb aria-expanded={'true' if op else 'false'}>"
-                      f"<span class=gn0>{gn}</span><span class=gcn>{len(gi) if gi else f'{len(kb)} kinds'}</span>{f'<span class={chr(39)}chip {wst[0]}{chr(39)}>{wst[1]}</span>' if wst else ''}</button></div>{hr_g}{hr_k}</div>")
+                      f"<span class=gn0{op_tip if gk0.startswith('op-') else ''}>{gn}</span><span class=gcn>{len(gi) if gi else f'{len(kb)} kinds'}</span>{f'<span class={chr(39)}chip {wst[0]}{chr(39)}>{wst[1]}</span>' if wst else ''}</button></div>{hr_g}{hr_k}</div>")
     w_est = ' est.' if ps(writes.get('src')) != 'tracer' else ''
     tabs = "<div class=rgt role=group aria-label='metric'>" + ''.join(f"<button type=button data-m={k} aria-pressed={'true' if k == 'c' else 'false'}>{t}</button>"
                                                                        for k, t in (('c', 'CPU · RAM'), ('w', f'Writes GB{w_est}'), ('q', 'Waits min'), ('b', 'Builds min'))) + '</div>'
@@ -2625,7 +2640,7 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
     leg_b = (re.sub('^<div class=hk>', '<div class=hk data-mv=b>', legend('cell = build min / hour', 'a cell = busy build minutes in that hour (the build gate per kind) · tap a cell for builds and waits'))
              if kinds else '<div class=hk data-mv=b>no gated build in 24 h</div>')
     inner = (f"<div class=rgx data-m=c>{head_html}{tabs}<div class='gks w5 cpg rsh' data-mk=res-hour>{head}{''.join(groups)}</div>"
-             f"{re.sub('^<div class=hk>', '<div class=hk data-mv=c>', lg)}{leg_w}{leg_q}{leg_b}</div>{top_html}")
+             f"{re.sub('^<div class=hk>', '<div class=hk data-mv=c>', lg)}{leg_w}{leg_q}{leg_b}</div>")
     return h.fold('res24', 'Resources · 24 h', heat_count(items), inner, open=True, tag='h4', cls=f"sub st cpu{' hot' if last and hot(last.get('all'), last.get('s')) else ''}")
 
 
