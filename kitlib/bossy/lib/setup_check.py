@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L14 machine+presets · L281 check · L497 services · L762 template · L955 backup"""
+Sections: L14 machine+presets · L281 check · L503 services · L768 template · L961 backup"""
 import datetime, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -306,6 +306,12 @@ def _http_up(url):
         return False
 
 
+def real_python(path):
+    """The `python` the hooks run (settings.json) is a real interpreter: not missing, a .bat / .cmd shim or the Store stub."""
+    p = str(path or '').lower().replace('\\', '/')
+    return bool(p) and not p.endswith(('.bat', '.cmd')) and '/windowsapps/' not in p
+
+
 def setup_items(layer=(), quick=False):
     """Get-KitSetupItems: rows {layer, id, status, what, fix}."""
     items, kit = [], _root()
@@ -342,7 +348,7 @@ def setup_items(layer=(), quick=False):
     # L1 base tools
     if on(1):
         add(1, 'L1.git', pf(has('git')), 'git', f'{inst} Git.Git')
-        add(1, 'L1.python', pf(sys.version_info >= (3, 8)), 'Python 3.8+ (a real python.exe first on PATH, not the Store stub or a .bat shim)',
+        add(1, 'L1.python', pf(sys.version_info >= (3, 8) and real_python(shutil.which('python'))), 'Python 3.8+ (a real python.exe first on PATH, not the Store stub or a .bat shim)',
             f'{inst} Python.Python.3.12 (pyenv-win: pyenv install 3.12; pyenv global 3.12)')
         nv = '' if quick or not has('node') else re.sub(r'^v(\d+).*', r'\1', proc.run_exe('node', ['-v'], 20).out.strip())
         add(1, 'L1.node', pf(has('node') if quick else nv.isdigit() and int(nv) >= 18), 'Node 18+', f'{inst} OpenJS.NodeJS.LTS (or nvm install lts)')

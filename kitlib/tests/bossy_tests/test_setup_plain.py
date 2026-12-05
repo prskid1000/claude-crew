@@ -48,3 +48,12 @@ def test_exclude_block(run, kit):
     ex = open(osp.join(kit, '.git', 'info', 'exclude'), encoding='utf-8').read()
     assert '/skills/secret\n/rules/x.md\n# <<< kit localOnly' in ex
     assert 'excluded' not in run('bossy', 'setup', '-Exclude').stdout   # second run: same file
+
+
+def test_real_python():
+    from bossy.lib.setup_check import real_python
+    assert real_python(r'C:\Users\x\.pyenv\pyenv-win\versions\3.12.1\python.EXE')
+    assert real_python('/usr/bin/python')
+    assert not real_python(None)
+    assert not real_python(r'C:\Users\x\.pyenv\pyenv-win\shims\python.BAT')
+    assert not real_python(r'C:\Users\x\AppData\Local\Microsoft\WindowsApps\python.exe')
