@@ -3,7 +3,7 @@ registers, each heartbeat beats), run owners for pause / resume / recover / laun
 owner and its health lines, a stepped-aside session's own flags, task claims, the step-age and instruction handoffs.
 Usage: from bossy.lib import sessions; health runs hooks 'register_session' and 'sessions_line'.
 Exit codes: none (library).
-Sections: L14 heartbeat · L90 sessions · L234 claude processes · L433 handoffs"""
+Sections: L14 heartbeat · L89 sessions · L233 claude processes · L432 handoffs"""
 import os, re, sys
 import os.path as osp
 
@@ -13,11 +13,10 @@ from bossy.lib import util
 
 # ---- heartbeat: the E1 cron call, an overdue coordinator (health)
 def beat_prompt():
-    """Get-KitBeatPrompt: the heartbeat cron's prompt, word for word."""
-    orch = osp.join(paths.KITLIB, 'bossy', 'bossy.py').replace('\\', '/')
-    return (f"Run python -X utf8 {orch} supervise -AutoFix -Brief. Act on every ACT and WATCH line; no live run or agent left: stop this heartbeat. Reply = 1-4 "
-            "lines of the actions taken this beat, plus one line only when an ACT needs the owner; never paste the stdout (detail: the dashboard URL "
-            "it prints) (bossy E1).")
+    """Get-KitBeatPrompt: the heartbeat cron's prompt, word for word (one source: _kit.leases; old crons naming skills/bossy/bossy.py
+    run through its forwarder)."""
+    from _kit import leases
+    return leases.beat_prompt()
 
 
 def _supervise_state():

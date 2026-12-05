@@ -73,6 +73,49 @@ def test_left_out_rechecks_the_live_task(kit_env, monkeypatch):
     assert [x['who'] for x in sr.qa_left_out_flags()] == ['B2 (testy-lo-1)', 'C3 (testy-lo-1)']   # default wiring: A1 cleared live
     live['B2']['status'] = 'Closed'
     assert prepare.left_out_cleared('B2', why['B2']) is True       # closed: nothing to test
+    seen = []
+    assert len(list(sr.qa_left_out_flags(cleared=lambda i, r: seen.append(i) or True, room=lambda: 1 - len(seen)))) == 2   # 1 call left: A1 only
+    assert seen == ['A1']
+
+
+def test_land_gone_holder(kit_env):
+    from bossy.lib import supervise as sv
+    now = datetime.datetime.now(datetime.timezone.utc)
+    at = lambda m: (now - datetime.timedelta(minutes=m)).isoformat()
+    held = {'holder': 'kitty-9', 'session': 's9', 'dir': 'D:/w', 'at': at(12)}
+    rows = [{'session': 's9', 'status': 'active'}]
+    t, no = now.timestamp(), (lambda d: False)
+    assert sv.land_gone(None, rows, t, lambda e: 99, no, False) is None
+    assert sv.land_gone(held, rows, t, lambda e: 1, no, False) is None          # beats: live
+    assert sv.land_gone(held, rows, t, lambda e: 30, no, False) == 12          # turn ended before HELD: gone since HELD
+    assert sv.land_gone(held, rows, t, lambda e: 30, lambda d: d == 'D:/w', False) is None   # its kit-tests run
+    assert sv.land_gone(dict(held, at=at(2)), rows, t, lambda e: 30, no, False) is None      # HELD 2 min ago: not yet
+    assert sv.land_gone(held, [dict(rows[0], status='left')], t, lambda e: 1, no, False) == 12   # left the board
+    train = {'holder': 'land-train', 'at': at(8)}
+    assert sv.land_gone(train, [], t, lambda e: 0, no, True) is None and sv.land_gone(train, [], t, lambda e: 0, no, False) == 8
+
+
+def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
+    from _kit import adapters, params
+    from crafty.lib import process_gates as pg
+    adapters.register('tracker', 'apifake', {'view': lambda a, v: {'id': a.get('id')}, 'url': lambda a, v: 'u'})
+    monkeypatch.setattr(params, 'num', lambda k, d=None, c='': 2 if k == 'supervise.apiCallsPerBeat' else d)
+    monkeypatch.setattr(params, 'add_obs', lambda *a, **k: None)
+    for k in ('KIT_API_LEDGER', 'KIT_API_BEAT', 'KIT_API_WHO'):
+        monkeypatch.delenv(k, raising=False)   # start_api_beat sets them: undone after the test
+    adapters.invoke('tracker', 'apifake', 'view', {'id': 1})   # no beat: nothing recorded
+    assert pg.api_calls() == [] and pg.api_room() == 2
+    ld = pg.start_api_beat()
+    os.environ['KIT_API_WHO'] = 'flags'
+    for i in range(3):
+        adapters.invoke('tracker', 'apifake', 'view', {'id': i})
+    adapters.invoke('tracker', 'apifake', 'url', {'id': 1})   # no call made: not counted
+    assert pg.api_calls() == ['tracker view flags'] * 3 and pg.api_room() == 0
+    f = pg.api_beat_flag()
+    assert f['level'] == 'WATCH' and 'API budget: 3 ' in f['what'] and 'flags 3' in f['what']
+    assert not osp.exists(ld) and 'KIT_API_LEDGER' not in os.environ and 'KIT_API_BEAT' not in os.environ
+    pg.start_api_beat()
+    assert pg.api_beat_flag() is None   # under the cap
 
 
 def test_no_mrs_reads_one_tracking_record():
