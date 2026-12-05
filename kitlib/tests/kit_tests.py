@@ -252,7 +252,7 @@ def logs_dir(kit=KIT):
 
 
 def run_temp(kit=KIT):
-    """A new <main runtime>/tmp/kit-tests/<yyyyMMdd-HHmmss>-<pid>: the run's pytest --basetemp (tmp/) and junit xml; a passed run removes it,
+    """A new <main runtime>/tmp/kit-tests/<yyyyMMdd-HHmmss>-<pid>-<x>: the run's pytest --basetemp (tmp/) and junit xml; a passed run removes it,
     a failed run's stays for debugging; kept ones older than FAIL_TEMP_HOURS go here."""
     from _kit import paths
     import shutil
@@ -266,9 +266,7 @@ def run_temp(kit=KIT):
     kept = sorted((osp.join(root, x) for x in os.listdir(root)), key=osp.getmtime, reverse=True)
     for old in kept[2:]:   # with the new run at most 3, as pytest's own retention
         shutil.rmtree(old, ignore_errors=True)
-    d = osp.join(root, f'{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}')
-    os.makedirs(d, exist_ok=True)
-    return d
+    return tempfile.mkdtemp(prefix=f'{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}-', dir=root)   # unique within a second too
 
 
 def prune_fail_logs(directory, keep=20):
