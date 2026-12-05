@@ -24,6 +24,31 @@ def _size(p):
     return n
 
 
+def _unlock(fn, path, _exc):
+    os.chmod(path, 0o700)   # git object files are read-only on Windows
+    fn(path)
+
+
+def _live_builds(dirs):
+    """Build-cache names (crafty build_heap: slug of '<parent>-<folder>') of every checkout under dirs (two levels, no deps or build output)."""
+    skip, out = {'node_modules', '.git', '__pycache__', '.runtime', '.state', 'target', 'build', 'dist'}, set()
+
+    def walk(d, depth):
+        for n in (os.listdir(d) if osp.isdir(d) and depth else []):
+            p = osp.join(d, n)
+            if n not in skip and osp.isdir(p):
+                out.add(paths.slug(f'{osp.basename(d)}-{n}'))
+                walk(p, depth - 1)
+    for d in dirs:
+        walk(osp.abspath(d), 3)
+    return out
+
+
+def orphan_builds(names, live, is_idle):
+    """tmp/build/<name> caches whose checkout is gone (not in live) and idle (is_idle(name))."""
+    return [n for n in names if n not in live and is_idle(n)]
+
+
 def _ctx(dry_run):
     ctx = types.SimpleNamespace(now=util.now(), dry_run=dry_run, actions=[], freed=0)
 
@@ -33,7 +58,7 @@ def _ctx(dry_run):
         sz = _size(path)
         if not dry_run:
             try:
-                shutil.rmtree(path) if osp.isdir(path) and not osp.islink(path) else os.remove(path)
+                shutil.rmtree(path, onerror=_unlock) if osp.isdir(path) and not osp.islink(path) else os.remove(path)
             except OSError as e:
                 ctx.actions.append({'mb': 0, 'why': f'FAILED {why}', 'path': f'{path}: {e}'})
                 return
@@ -85,6 +110,11 @@ def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, w
             for p in sorted(items, key=osp.getmtime, reverse=True)[n:]:
                 if old(p, float(v[0])):
                     gone(p, f'{name} > {v[0]} h')
+        bd = osp.join(paths.kit_path('tmp'), 'build')   # keep.tmp checks tmp/build itself (always fresh): prune per checkout
+        if osp.isdir(bd):
+            live = _live_builds([config.conf().workspace] + list(roots))
+            for n in orphan_builds(os.listdir(bd), live, lambda n: old(osp.join(bd, n), 2)):
+                gone(osp.join(bd, n), 'build cache of a removed checkout > 2 h')
         for r in (p for p in _ls(paths.kit_path('qa-runs')) if osp.isdir(p) and old(p, 168)):   # QA run media: 7 d after report, 30 d without
             all_ = old(r, 720)
             for root, dirs, _ in os.walk(r):
