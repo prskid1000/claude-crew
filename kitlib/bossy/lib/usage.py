@@ -2403,7 +2403,7 @@ def split_cell(o, kind, tip, peaks=None, heat=False, now=False):
         if heat:
             v = _heat_shade(_f(pt['v']) / _f(peaks[pt['k']])) if peaks and _f(peaks.get(pt['k'])) > 0 and _f(pt['v']) > 0 else 0
             sh = f" style='--a:{_num(v)}%'"
-        vx = '0' if _f(pt['v']) <= 0 else split_num(pt['v'], nk)
+        vx = '—' if pt['v'] is None else '0' if _f(pt['v']) <= 0 else split_num(pt['v'], nk)   # never recorded: a dash, never 0
         cost = '<small>' + enc(split_num(pt['c'], 'cost')) + '</small>' if pt.get('c') is not None else ''
         return f"<b class='kq k-{pt['k']} {cl}'{sh}>{enc(vx)}{cost}</b>"
 

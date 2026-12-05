@@ -5,7 +5,7 @@ The HTML cards / drawer / popover renderers stay with the page generator (Write-
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L22 helpers · L141 gate · L252 waits · L340 cpu · L463 writes (owner 2026-11-18 · L1337 flags · L1393 shells ·
-  L1550 parity + faults · L1628 cards · L3001 page assets
+  L1550 parity + faults · L1628 cards · L3229 page assets
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -2647,10 +2647,46 @@ def _in(v, xs):
     return any(ps(x).lower() == v for x in xs)
 
 
-def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=()):
+MAP_TOP = 3   # Runs map: commands per Kit / Other group before one summed "N more" row (page weight: the section file is re-sent on change)
+_SUM = ('tok', 'in', 'out', 'cr', 'cw', 'cost', 'min')
+
+
+def own_and_total(row):
+    """A row's total (owner 2026-12-05: each token and minute counted once): its own record + each child's total, once. row =
+    {'own': {tok, in, out, cr, cw, cost, min, tm, cs, hrs}, 'kids': [rows]}; a key no part recorded stays None; a split (tm, cs) only when every part has one."""
+    parts = [row.get('own') or {}] + [own_and_total(k) for k in row.get('kids') or []]
+    out = {k: (sum(num(p.get(k)) for p in parts) if any(p.get(k) is not None for p in parts) else None) for k in _SUM}
+    for k, n in (('tm', 6), ('cs', 4)):
+        out[k] = [sum(num(_ix(p[k], i)) for p in parts) for i in range(n)] if all(p.get(k) is not None for p in parts) else None
+    hrs = {}
+    for p in parts:
+        for hk, v in (p.get('hrs') or {}).items():
+            hrs[hk] = [num(_ix(hrs.get(hk), i)) + num(_ix(v, i)) for i in range(max(len(v), len(hrs.get(hk) or [])))]
+    out['hrs'] = hrs or None
+    return out
+
+
+def shell_cmds(shell_maps, keys):
+    """Shell calls of one Shells row over the axis keys: {'kit': {label: 24 x [min, in, out, calls, CPU-busy min, sampled calls, their
+    wall min]}, 'other': {...}} (session_history keys 'kit|label' / 'other|label')."""
+    out = {'kit': {}, 'other': {}}
+    for sh in shell_maps:
+        for i, k in enumerate(keys):
+            for key, x in ((sh or {}).get(k) or {}).items():
+                g, _, lb = key.partition('|')
+                c = out['kit' if g == 'kit' else 'other'].setdefault(lb or g, [[0.0] * 7 for _ in range(24)])[i]
+                for n, v in enumerate(list(x)[:7] if isinstance(x, (list, tuple)) else []):
+                    c[n] += num(v)
+    return out
+
+
+def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=None, sessions=(), shells=(), coord=()):
     """Format-KitRunsTimeline (D9): one runs x hour heatmap; a row per run (workflow runs from usage; board agents outside one by their
     run), a cell = its minutes in that clock hour; agents under a run on expand; live runs on top (last 24 h), ended ones by day and kind.
-    pages: run ids with a steps page; h.row_c (dash_live.open_dash_row_cache) keeps ended rows."""
+    pages: run ids with a steps page; h.row_c (dash_live.open_dash_row_cache) keeps ended rows. Owner 2026-12-05 (the one map): hx
+    (session_history) adds a Sessions group (a main chat session's own turns, its agents of no run under it) and a Shells row per run and
+    session (commands by Kit / Other); sessions: the live sessions (names, the launch transcript a resume replaced); shells: live shells
+    (chips); coord: usage's coordinator context records."""
     import urllib.parse
     from bossy.lib import usage as us
     e, when, st_cls, is_fin, at = h.e, h.when, h.st_cls, h.is_fin, h.at
@@ -2799,7 +2835,8 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=()):
                       'mandate': ps(r.get('mandate')), 'kind': ps(r['kind']) if r.get('kind') else 'test' if re.search('checky', roles, re.I) else 'kit' if re.match('kitty', roles, re.I) else 'build',
                       'live': live, 'state': 'limit' if lim and not live else ps(r.get('state')), 'lastAt': r.get('lastAt'), 'act': merge_sp([sp for x in subs for sp in x['spans']]),
                       's': s0, 'e': e0, 'tok': r.get('tok'), 'cost': r.get('cost'), 'wall': r.get('wall'), 'sp': sp_of(r.get('steps'), r),
-                      'oc': ' '.join(_uniq([ps(s.get('result')) for s in r.get('steps') or [] if s and ps(s.get('result'))])), 'subs': subs})
+                      'oc': ' '.join(_uniq([ps(s.get('result')) for s in r.get('steps') or [] if s and ps(s.get('result'))])), 'subs': subs,
+                      'wfs': [ps(i) for i in lst(r.get('ids')) + [r.get('id')] if i], 'tfs': [ps(a.get('tx')) for a in r_ag if a.get('tx')], 'names': [code(a.get('name')) for a in r_ag]})
     # board-only agents: tokens from their own transcript (usage agentSteps), matched by path, else by file name
     tx_key = lambda p: ps(p).lower().replace('\\', '/')
     ax_path, ax_leaf = {}, {}
@@ -2838,7 +2875,182 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=()):
             items.append({'id': f'board-{rn}' if rn else f'board-other-{o_key}', 'run': rn, 'label': (tp0 or rn) if rn else 'Other', 'grp': None if rn else 'agents',
                           'kind': ps(subs[0]['sub']) if len(u_sub) == 1 else 'agents', 'live': lv,
                           'state': 'limit' if not lv and any(_in(wf_dir(x['tf']), lim_ids) for x in subs if wf_dir(x['tf'])) else None,
-                          's': s0, 'e': e0, 'tok': (rsp or {}).get('tok'), 'cost': (rsp or {}).get('cost'), 'wall': rnd((e0 - s0).total_seconds() / 60), 'sp': rsp, 'oc': '', 'subs': subs})
+                          's': s0, 'e': e0, 'tok': (rsp or {}).get('tok'), 'cost': (rsp or {}).get('cost'), 'wall': rnd((e0 - s0).total_seconds() / 60), 'sp': rsp, 'oc': '', 'subs': subs,
+                          'names': [x['n'] for x in subs]})
+
+    # sessions + shells (owner 2026-12-05: the Sessions section merged in): a run's agents' shell calls on its Shells row; agents of no
+    # run under their session; a session row = its own turns only (each token and minute once: own_and_total)
+    from bossy.lib.session_history import cmd_group, cmd_label
+    hx = hx or {}
+    h_ax = at.replace(hour=0, minute=0, second=0, microsecond=0) + _TD(hours=at.hour - 23)
+    ax_keys = [(h_ax + _TD(hours=i)).strftime('%Y-%m-%d %H') for i in range(24)]
+    wf_item, tx_item, nm_item = {}, {}, {}
+    for it in items:
+        for w in it.pop('wfs', None) or []:
+            wf_item.setdefault(w, it)
+        for t in (it.pop('tfs', None) or []) + [ps(sb.get('tf')) for sb in it['subs']]:
+            if t:
+                tx_item.setdefault(tx_key(t), it)
+                tx_item.setdefault(tx_key(t).rsplit('/', 1)[-1], it)
+        for n in it.pop('names', None) or []:
+            nm_item.setdefault(ps(n).lower(), it)
+    loose = {}
+    for a in [x for x in hx.get('agents') or [] if x]:
+        k = tx_key(a.get('tf'))
+        it = wf_item.get(ps(a.get('wf'))) or tx_item.get(k) or tx_item.get(k.rsplit('/', 1)[-1])
+        if it:
+            it.setdefault('sh', []).append(a.get('shells') or {})
+        else:
+            loose.setdefault(ps(a.get('parent')), []).append(a)
+
+    def hour_spans(mins, live_end=None):   # {hour key: minutes} on the axis -> spans (a cell = those minutes)
+        out = []
+        for i, k in enumerate(ax_keys):
+            m = num(mins.get(k))
+            if m > 0:
+                a0 = h_ax + _TD(hours=i)
+                out.append([a0, live_end if live_end and i == 23 else a0 + _TD(minutes=min(60.0, m))])
+        return out
+
+    def rec_of(xs, model):   # session / agent transcripts -> the columns' record over the axis (tokens per hour priced by the main model)
+        hrs_, t4, tm, mins = {}, [0] * 4, [0.0] * 6, {}
+        has_tm = any(x.get('tmh') is not None for x in xs)
+        for x in xs:
+            for k in ax_keys:
+                m, v = num((x.get('hours') or {}).get(k)), (x.get('hourTok') or {}).get(k)
+                if m:
+                    mins[k] = num(mins.get(k)) + m
+                if isinstance(v, list) and any(v):
+                    c4 = us.usage_cost_split(list(v[:4]) + [0], model) or [0.0] * 4
+                    hrs_[k] = [num(_ix(hrs_.get(k), i)) + num(_ix(v, i)) for i in range(4)] + [num(_ix(hrs_.get(k), 4 + i)) + c4[i] for i in range(4)]
+                    t4 = [t4[i] + num(_ix(v, i)) for i in range(4)]
+                th = (x.get('tmh') or {}).get(k)
+                if th:
+                    tm = [tm[i] + num(_ix(th, i)) for i in range(6)]
+        cs = [sum(num(_ix(v, 4 + i)) for v in hrs_.values()) for i in range(4)] if hrs_ and us.usage_cost_split([1, 1, 1, 1, 0], model) else None
+        return {'tok': float(sum(t4)), 'in': t4[0], 'out': t4[1], 'cr': t4[2], 'cw': t4[3], 'cs': cs, 'cost': sum(cs) if cs else None,
+                'tm': [round(x, 1) for x in tm] if has_tm else None, 'min': round(sum(mins.values()), 1), 'hrs': hrs_ or None}, mins
+    lv_by = {ps(s.get('session')): s for s in sessions or [] if s and s.get('session')}
+    ss_all = [s for s in hx.get('sessions') or [] if s and not s.get('hidden') and s.get('kind', 'interactive') in ('coordinator', 'interactive')]
+    part_of = {}
+    for s in ss_all:   # the launch transcript a resume replaced within minutes of the live process start: the same session, one row
+        f0, l0 = t_of(s.get('first')), t_of(s.get('last'))
+        for sid, lv in lv_by.items():
+            st0 = t_of(lv.get('started'))
+            if sid != s['id'] and f0 and l0 and st0 and abs((f0 - st0).total_seconds()) <= 600 and (l0 - st0).total_seconds() <= 300:
+                part_of[s['id']] = sid
+    sgrp = {}
+    for s in ss_all:
+        sgrp.setdefault(part_of.get(s['id'], s['id']), []).append(s)
+    cx_by = {ps(c.get('session')): c.get('cx') for c in coord or [] if c and c.get('session')}
+    me_it = None
+    for sid, parts in sgrp.items():
+        lv = lv_by.get(sid) or {}
+        name = ps(lv.get('name')) or sid[:8]
+        ids = _uniq([sid] + [p['id'] for p in parts])
+        model = next((p.get('model') for p in parts if p.get('model')), '')
+        ttl = f"{' · '.join(_uniq([ps(p.get('title')) for p in parts if p.get('title')]))}\nsession {', '.join(ids)}"
+        own, mins = rec_of(parts, model)
+        own['cx'] = next((cx_by[i] for i in ids if cx_by.get(i)), None)
+        kids, subs = [], []
+        for a in loose.get(sid, []) + [a for i in ids[1:] for a in loose.get(i, [])]:
+            ar, am = rec_of([a], a.get('model') or model)
+            if not am and not ar['tok']:
+                continue
+            kids.append({'own': ar})
+            nm = ps(a.get('role')) or 'agent'
+            subs.append({'tf': ps(a.get('tf')), 'n': nm, 'sub': None, 'ar': '', 'st': '' if a.get('done') else 'running', 'live': not a.get('done'), 'since': None,
+                         'spans': hour_spans(am), 'tip': f"{nm} · {ps(a.get('desc'))} · no run on the board\ntranscript {ps(a.get('tf'))}", 'tok': ar['tok'], 'sp': ar})
+        tot = own_and_total({'own': own, 'kids': kids})
+        subs.sort(key=lambda x: (not x['live'], -num(x['tok'])))   # the busiest agents; the rest summed in one row (page weight)
+        keep = max(MAP_TOP, sum(1 for x in subs if x['live']))
+        if len(subs) > keep + 1:
+            rest = subs[keep:]
+            rs = own_and_total({'kids': [{'own': x['sp']} for x in rest]})
+            subs = subs[:keep] + [{'tf': '', 'n': 'more', 'lb': f'{len(rest)} more agents', 'more': True, 'sub': None, 'ar': '', 'st': '', 'live': False, 'since': None, 'tok': rs['tok'],
+                                   'spans': merge_sp([p for x in rest for p in x['spans']]), 'sp': dict(rs, tmN=0, tmAll=1),
+                                   'tip': f"summed: {', '.join(_uniq([x['n'] for x in rest]))} (agents of no board run)"}]
+        act = hour_spans(mins, at if lv else None)
+        sh = [p.get('shells') or {} for p in parts] + [a.get('shells') or {} for a in loose.get(sid, [])]
+        if act or lv or any(sh_x for sh_x in sh):
+            s0 = t_of(lv.get('started')) if lv else None
+            s0 = max(s0, h_ax) if s0 else (act[0][0] if act else h_ax)
+            e0 = at if lv else (act[-1][1] if act else s0)
+            it = {'id': f'sess-{sid[:8]}', 'run': name, 'label': name, 'mandate': ttl, 'kind': 'session', 'grp': 'sessions', 'live': bool(lv), 'state': None, 'lastAt': None,
+                  'act': act, 's': s0, 'e': e0, 'tok': tot['tok'], 'cost': tot['cost'], 'wall': rnd((e0 - s0).total_seconds() / 60), 'sp': dict(own, **tot, cx=own['cx']), 'own': own,
+                  'oc': '', 'subs': subs, 'sh': sh, 'sid': sid}
+            items.append(it)
+            nm_item.setdefault(name.lower(), it)
+            if lv.get('me') or (lv and not me_it):
+                me_it = it
+        for p in parts:   # older days: a row per day of the session's own turns (the day before the axis: only its hours before it)
+            for d, dv in (p.get('days') or {}).items():
+                d0 = _D.strptime(d, '%Y-%m-%d').replace(tzinfo=at.tzinfo) if at.tzinfo else _D.strptime(d, '%Y-%m-%d')
+                if d0.date() >= at.date() or (at - d0).days > 7:
+                    continue
+                ov = [k for k in ax_keys if k.startswith(d)]
+                m_d = num(_ix(dv, 0)) - sum(num((p.get('hours') or {}).get(k)) for k in ov)
+                t_d = num(_ix(dv, 1)) - sum(sum(num(x) for x in ((p.get('hourTok') or {}).get(k) or [])) for k in ov)
+                tmd = (p.get('tmd') or {}).get(d)
+                tm_d = [num(_ix(tmd, i)) - sum(num(_ix((p.get('tmh') or {}).get(k), i)) for k in ov) for i in range(6)] if tmd else None
+                if m_d <= 0 and t_d <= 0:
+                    continue
+                e1 = min(at, d0 + _TD(hours=23, minutes=59))
+                items.append({'id': f"sess-{p['id'][:8]}-{d}", 'run': name, 'label': name, 'mandate': ttl, 'kind': 'session', 'grp': 'sessions', 'live': False, 'state': None,
+                              'lastAt': None, 'act': [], 's': d0, 'e': e1, 'tok': t_d, 'cost': None, 'wall': None, 'oc': '', 'subs': [],
+                              'sp': {'tok': t_d, 'min': round(m_d, 1), 'tm': tm_d, 'tmN': 1 if tm_d else 0, 'tmAll': 1, 'wall': round(m_d, 1)}})
+    for c in [x for x in shells or [] if x]:   # a live shell: a chip on its command's row, under its agent's run or its session
+        it = nm_item.get(ps(c.get('owner')).lower()) or me_it
+        if it is not None:
+            it.setdefault('chips', []).append(dict(c, lb=cmd_label(ps(c.get('cmd'))), g=cmd_group(ps(c.get('cmd')), ps(c.get('dir')))))
+
+    def chip_of(c):   # a live shell's chip (hover: PID, state, command, progress)
+        st = ps(c.get('state')) or 'running'
+        tip = f"PID {ps(c.get('pid'))} · {st} · {ps(c.get('age'))} min · {ps(c.get('owner'))}" + (f" · {ps(c.get('dir'))}" if c.get('dir') else '') + f"\n{ps(c.get('cmd'))}"
+        tip += ''.join(f'\n{x}' for x in (f"› {ps(c.get('last'))}" if ps(c.get('last')).strip() else '', f"CPU {ps(c['cpuNow'])}%" if c.get('cpuNow') is not None else '',
+                                          f"quiet {ps(c['quiet'])} min" if c.get('quiet') else '', f"next: {ps(c.get('next'))}" if ps(c.get('next')).strip() else '') if x)
+        return f"<span class='chip {'s-act' if st == 'running' else 's-oth'}' title='{e(tip)}'>{e(st.lower())} {e(ps(c.get('age')))}m</span>"
+
+    def shells_html(it, h0, now_at, gid):   # one Shells row -> Kit / Other (by the program's resolved path) -> commands, the Runs cells and columns
+        keys = [(h0 + _TD(hours=i)).strftime('%Y-%m-%d %H') for i in range(24)]
+        cm = shell_cmds(it.get('sh') or [], keys)
+        chips = {}
+        for c in it.get('chips') or []:
+            chips.setdefault((c['g'], c['lb']), []).append(c)
+            cm[c['g']].setdefault(c['lb'], [[0.0] * 7 for _ in range(24)])
+        if not any(cm.values()):
+            return ''
+        sum7 = lambda rows: [[sum(r[i][j] for r in rows) for j in range(7)] for i in range(24)]
+
+        def line(cls, lb, c24, chp, tip, btn=False, small=''):
+            t7 = [sum(c[j] for c in c24) for j in range(7)]
+            tm = [0.0, 0.0, 0.0, 0.0, round(t7[4], 1), round(max(0.0, t7[6] - t7[4]), 1)] if t7[5] else None
+            o = {'tok': t7[1] + t7[2], 'in': t7[2], 'out': t7[1], 'cr': None, 'cw': None, 'cost': None, 'tm': tm, 'tmN': 1 if tm else 0, 'tmAll': 1, 'wall': round(t7[0], 1), 'cx': None}
+            tip = f"{tip}: {int(t7[3])} calls" + (f' · CPU sampled on {int(t7[5])}' if t7[5] else ' · no CPU sample')
+            hv = [[int(c[0] > 0), min(60.0, c[0]), None] for c in c24]   # minutes only: a call's tokens are estimates (the columns)
+            nm = f"<button type=button class=rtg aria-expanded=false>{e(lb)}</button>" if btn else f'<span translate=no>{e(lb)}</span>'
+            return (f"<div class='gk ag {cls}{' rgh rr' if btn else ''} f'><span class=gn title='{e(tip)}'>{nm}{f'<small>{small}</small>' if small else ''}{''.join(chip_of(c) for c in chp)}</span>"
+                    f"{cells(lb, hv, False, h0, now_at)}{vcol(o, us.split_tip(o), o['wall'])}</div>")
+        grp_h, all_c, n_live = [], [], 0
+        for g, gl in (('kit', 'Kit'), ('other', 'Other')):
+            rows = sorted(cm[g].items(), key=lambda kv: (not chips.get((g, kv[0])), -sum(c[0] for c in kv[1]), -sum(c[3] for c in kv[1])))
+            if not rows:
+                continue
+            keep = max(MAP_TOP, sum(1 for lb, _ in rows if chips.get((g, lb))))
+            shown, rest = (rows, []) if len(rows) <= keep + 1 else (rows[:keep], rows[keep:])
+            body = ''.join(line('sh3', lb, c, chips.get((g, lb), []), lb) for lb, c in shown)
+            if rest:
+                body += line('sh3', f'{len(rest)} more', sum7([c for _, c in rest]), [], f"summed: {', '.join(lb for lb, _ in rest[:12])}")
+            gc = sum7([c for _, c in rows])
+            all_c.append(gc)
+            nl = sum(len(v) for (g2, _), v in chips.items() if g2 == g)
+            n_live += nl
+            grp_h.append(f"<div class='rgg cl' data-g='{gid}-{g}'>{line('sh2', gl, gc, [], gl, True, f'{len(rows)} commands' + (f' · {nl} live' if nl else ''))}{body}</div>")
+        tc = sum7(all_c)
+        n_cmd = sum(len(v) for v in cm.values())
+        sm = f'{n_cmd} commands' + (f' · {n_live} live' if n_live else '')
+        return (f"<div class='rgg cl' data-g='{gid}'>{line('sh1', 'Shells', tc, [], 'Shells', True, sm)}"
+                f"{''.join(grp_h)}</div>")
 
     def vcol(o, tip, wall, s1=None):   # tokens · cost and time: one split cell each; no transcript: its elapsed time, no tokens
         if not o:
@@ -2850,25 +3062,27 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=()):
         return (f"{us.context_cell(o.get('cx'), tip.split(chr(10))[0])}{us.split_cell(o, 'tc', tip)}"
                 f"{us.split_cell(o, 'time', us.split_tip({k: o.get(k) for k in ('tm', 'tmN', 'tmAll', 'min', 'wall')}))}")
 
+    def cells(nm, hv0, has_t, h0, now_at):   # an hour cell: minutes active (lower) under that hour's output tokens (upper; the row's peak)
+        pk = max(1.0, _max0(num(_ix(hv[2], 1)) for hv in hv0))
+        if not has_t:
+            return re.sub(r"<i style='--a:0%' title='[^']*'></i>", '<i></i>', heat_cells(hv0, h0, f'{ps(nm)}, minutes active per hour', lambda hv: f'{ps(nm)} · {rnd(hv[1])} min active', None, 'rn', now_at))
+
+        def tip(hv):
+            s = f'{ps(nm)} · {rnd(hv[1])} min active'
+            if hv[2] is not None:
+                t8 = list(hv[2])
+                s += '\n' + us.split_tip({'in': _ix(t8, 0), 'out': _ix(t8, 1), 'cr': _ix(t8, 2), 'cw': _ix(t8, 3), 'cs': t8[4:8], 'tok': 1})
+            return s
+
+        def cell(hv):
+            o1 = num(_ix(hv[2], 1))
+            return [heat_shade(o1 / pk) if o1 > 0 else 0, compact_num(o1) if o1 > 0 else '', heat_shade(num(hv[1]) / 60), heat_num(hv[1])]
+        return re.sub(r"<i style='--a:0%;--b:0%' title='[^']*'><span class='t'></span><span class='u'></span></i>", '<i></i>',
+                      heat_cells(hv0, h0, f'{ps(nm)}, output tokens over minutes active per hour', tip, cell, 'sp rs', now_at))
+
     def run_row(it, h0, now_at, kids=None, end=False):
-        def cl(nm, hv0, has_t):   # an hour cell: minutes active (lower) under that hour's output tokens (upper; the row's peak)
-            pk = max(1.0, _max0(num(_ix(hv[2], 1)) for hv in hv0))
-            if not has_t:
-                return re.sub(r"<i style='--a:0%' title='[^']*'></i>", '<i></i>', heat_cells(hv0, h0, f'{ps(nm)}, minutes active per hour', lambda hv: f'{ps(nm)} · {rnd(hv[1])} min active', None, 'rn', now_at))
-
-            def tip(hv):
-                s = f'{ps(nm)} · {rnd(hv[1])} min active'
-                if hv[2] is not None:
-                    t8 = list(hv[2])
-                    s += '\n' + us.split_tip({'in': _ix(t8, 0), 'out': _ix(t8, 1), 'cr': _ix(t8, 2), 'cw': _ix(t8, 3), 'cs': t8[4:8], 'tok': 1})
-                return s
-
-            def cell(hv):
-                o1 = num(_ix(hv[2], 1))
-                return [heat_shade(o1 / pk) if o1 > 0 else 0, compact_num(o1) if o1 > 0 else '', heat_shade(num(hv[1]) / 60), heat_num(hv[1])]
-            return re.sub(r"<i style='--a:0%;--b:0%' title='[^']*'><span class='t'></span><span class='u'></span></i>", '<i></i>',
-                          heat_cells(hv0, h0, f'{ps(nm)}, output tokens over minutes active per hour', tip, cell, 'sp rs', now_at))
-        sp = it.get('sp') or {}
+        cl = lambda nm, hv0, has_t: cells(nm, hv0, has_t, h0, now_at)   # noqa: E731
+        sp = (it.get('own') if kids is None else None) or it.get('sp') or {}   # a session: its own turns (its agents: their rows)
         rsp = [x for x in it.get('act') or [] if x] or [[it['s'], it['e']]]
         if kids is not None:   # a kind group: its header row = the group's sums, its runs under it
             hv_g = hrs(rsp, h0, sp.get('hrs'))
@@ -2882,21 +3096,24 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=()):
             return (f"<div class='rgg rkg{'' if it.get('open') else ' cl'}' data-g='rk-{e(it['id'])}' data-oc='{e(it['oc'])}' data-fk='{e(it['fk'])}'><div class='gk rgh rr rkh f'>"
                     f"<span class=gn title='{e(it['tip'])}'><button type=button class=rtg aria-expanded={'true' if it.get('open') else 'false'}>{e(it['label'])}</button><small>{it['n']} ended</small></span>"
                     f"{cl(it['label'], hv_g, bool(sp.get('hrs')))}{vc}</div>{kids}</div>")
-        # an ended run: one link row to its steps page, its sums; its hours and agents live on that page and in its kind group's row
+        # an ended run: one link row to its steps page, its sums and its Shells row; its hours and agents live on that page and in its kind group's row
         pg = it['id'] in (pages or ())
+        link = lambda txt: f"<a class=rk href='supervise-runs/{urllib.parse.quote(it['id'], safe='-_.~')}.html' data-dw='{e('Run ' + ps(it['label']))}'>{txt}</a>"
+        sh_html = shells_html(it, h0, now_at, e(f"rr-{it['id']}-sh")) if (it.get('sh') or it.get('chips')) and (not end or now_at == 23) else ''   # ended: today's block only
         sub_h = []
-        for sb in sorted([x for x in ([] if end else it.get('subs') or []) if x], key=lambda x: (0, x['spans'][0][0]) if x['spans'] else (1, at)):
+        for sb in sorted([x for x in ([] if end else it.get('subs') or []) if x], key=lambda x: (bool(x.get('more')), 0, x['spans'][0][0]) if x['spans'] else (bool(x.get('more')), 1, at)):
             sbp = sb.get('sp') or {}
             sb_h = hrs(sb['spans'], h0, sbp.get('hrs'))
             chip = ''
             if sb.get('st'):
                 k = 'ACTIVE' if re.search('run|act', sb['st'], re.I) else 'STUCK' if re.search('fail|stuck', sb['st'], re.I) else sb['st']
                 chip = f"<span class='chip {st_cls(k)}'>{e(sb['st'])}</span>"
-            sub_h.append(f"<div class='gk ag f'><span class=gn title='{e(sb['tip'])}'>{e(agent_label(sb))}{f"<small>{when(sb.get('since'))}</small>" if sb.get('since') else ''}{chip}</span>"
+            sub_h.append(f"<div class='gk ag f'><span class=gn title='{e(sb['tip'])}'>{link(e(sb.get('lb') or agent_label(sb))) if pg else e(sb.get('lb') or agent_label(sb))}"
+                         f"{f"<small>{when(sb.get('since'))}</small>" if sb.get('since') else ''}{chip}</span>"
                          f"{cl(sb['n'], sb_h, bool(sbp.get('hrs')))}{vcol(sb.get('sp'), us.split_tip(sb.get('sp'), sb['n']), None)}</div>")
-        link = lambda txt: f"<a class=rk href='supervise-runs/{urllib.parse.quote(it['id'], safe='-_.~')}.html' data-dw='{e('Run ' + ps(it['label']))}'>{txt}</a>"
-        ttl = e(f"{ps(it['label'])} · {ps(it['run'])} · {ps(it['id'])}" + (f"\n{it['mandate']}" if it.get('mandate') else ''))
-        name = f"<button type=button class=rtg aria-expanded=false>{e(it['label'])}</button>" if not end else link(e(it['label'])) if pg else e(it['label'])
+        ttl = e(it['mandate'] if it.get('grp') == 'sessions' else f"{ps(it['label'])} · {ps(it['run'])} · {ps(it['id'])}" + (f"\n{it['mandate']}" if it.get('mandate') else ''))
+        exp = not end or bool(sh_html)   # an ended run with shell calls opens to its Shells row
+        name = f"<button type=button class=rtg aria-expanded=false>{e(it['label'])}</button>" if exp else link(e(it['label'])) if pg else e(it['label'])
         stc = ''
         if it['live']:
             stc = "<span class='chip s-act'>running</span>"
@@ -2906,14 +3123,14 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=()):
             la = dt(it.get('lastAt'))
             stc = (f"<span class='chip s-oth' title='{e('last write ' + (la.strftime('%m-%d %H:%M') if la else '?'))}'>"
                    f"{'paused' if ps(it['state']).lower() == 'paused' else 'stale · no end record'}</span>")
-        steps = link('steps') if pg and not end else ''
+        steps = link('steps') if pg and exp else ''
         s = it['s']
         started = (f"<small title='{s.strftime('%Y-%m-%d %H:%M')}'>started {s.strftime('%H:%M' if s.date() == at.date() else '%m-%d %H:%M')} · "
                    f"{sum(1 for x in it.get('subs') or [] if x.get('live'))} agents</small>") if it['live'] else ''
         hc = '<span class=gs0 aria-hidden=true></span>' if end else cl(it['label'], hrs(rsp, h0, sp.get('hrs')), bool(sp.get('hrs')))
         return (f"<div class='rgg cl' data-g='rr-{e(it['id'])}' data-oc='{e(it['oc'])}' data-fk='d{s.strftime('%Y-%m-%d')}'><div class='gk rgh rr f'><span class=gn title='{ttl}'>"
                 f"{name}<span class='chip k-{e(it['kind'])}'>{e(it['kind'])}</span>{stc}{steps}{started}</span>"
-                f"{hc}{vcol(it.get('sp'), us.split_tip(it.get('sp'), it['label']), it.get('wall'), s)}</div>{''.join(sub_h)}</div>")
+                f"{hc}{vcol(sp, us.split_tip(sp, it['label']), it.get('wall'), s)}</div>{''.join(sub_h)}{sh_html}</div>")
 
     def head(h0, clock=False):
         return (f"<div class='gk gh'><span class=gn>run · agent · hour</span><span class='gs0 hrs' aria-hidden=true>{hour_head(h0, clock)}</span>"
@@ -2946,7 +3163,15 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=()):
             if re.search(rx, k, re.I):
                 return v
         return 'agents'
-    k_ord = ['build', 'test', 'kit', 'deploy', 'agents']
+    k_ord = ['sessions', 'build', 'test', 'kit', 'deploy', 'agents']
+
+    def hg_of(xs, h0, now_at):   # the block's grid: a busy hour 1fr, an idle one .3fr (owner 2026-12-05: idle hours narrow)
+        busy = [hi == now_at for hi in range(24)]
+        for x in xs:
+            for sp in [a for a in x.get('act') or [] if a] or ([[x['s'], x['e']]] if not x.get('grp') else []):
+                for hi, hv in enumerate(hrs([sp], h0)):
+                    busy[hi] = busy[hi] or hv[1] > 0
+        return f" style='--hg:{' '.join('minmax(0,1fr)' if b else 'minmax(0,.3fr)' for b in busy)}'"
     oc_of = lambda xs: ' '.join(_uniq([o for x in xs for o in ps(x['oc']).split(' ') if o]))
     fk_of = lambda xs: ' '.join(_uniq([f"d{x['s'].strftime('%Y-%m-%d')}" for x in xs]))
     day_g = []
@@ -2970,7 +3195,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=()):
                   'kAct': acts, 'act': merge_sp([a for x in acts for a in x]), 'oc': oc_of(ks), 'fk': fk_of(ks)}
             k_h.append(run_row(gi, h_d, n_d, ''.join(row_of(x, h_d, n_d) for x in ks)))
         sg = sp_of([x['sp'] for x in rs if x.get('sp')])   # the day's ended runs: tokens by type and cost
-        day_g.append(f"<div class='rgg rdg{'' if td else ' cl'}' data-g='rd-{dn}' data-oc='{e(oc_of(rs))}' data-fk='{fk_of(rs)}'><div class='gk rgh'><button type=button class=rgb aria-expanded={'true' if td else 'false'}>"
+        day_g.append(f"<div class='rgg rdg{'' if td else ' cl'}' data-g='rd-{dn}' data-oc='{e(oc_of(rs))}' data-fk='{fk_of(rs)}'{hg_of(rs, h_d, n_d)}><div class='gk rgh'><button type=button class=rgb aria-expanded={'true' if td else 'false'}>"
                      f"<span class=gn0>{'Today' if td else d0.strftime('%a %d %b')}</span><span class=gcn title='{e(us.split_tip(sg))}'>{len(rs)} ended"
                      f"{f' · {tk(sg.get("tok"))} tok · {usd(sg.get("cost"))}' if num(sg.get('tok')) > 0 else ''}</span></button></div>"
                      f"{head(h_d, clock=not td)}{''.join(k_h)}</div>")
@@ -2986,7 +3211,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=()):
         n_ag = sum(1 for x in live_r for s in x.get('subs') or [] if s.get('live'))
         spend = f" · {tk(lsp['tok'])} tok · {usd(lsp.get('cost'))} so far" if num(lsp.get('tok')) > 0 else ''
         ttl = f" title='{e(us.split_tip(lsp))}'" if num(lsp.get('tok')) > 0 else ''
-        live_g = (f"<div class='rgg rdg' data-g='rd-live' data-oc='{e(oc_of(live_r))}' data-fk='{fk_of(live_r)}'><div class='gk rgh'><button type=button class=rgb aria-expanded=true>"
+        live_g = (f"<div class='rgg rdg' data-g='rd-live' data-oc='{e(oc_of(live_r))}' data-fk='{fk_of(live_r)}'{hg_of(live_r, h_l, 23)}><div class='gk rgh'><button type=button class=rgb aria-expanded=true>"
                   f"<span class=gn0>Today (running)</span><span class=gcn{ttl}>{len(live_r)} running · {n_ag} agents{spend}</span></button></div>"
                   f"{head(h_l)}{''.join(run_row(x, h_l, 23) for x in live_r)}</div>")
     leg = us.legend(f'Cell: output / minutes · {us.split_legend()} · Context: {us.context_legend()}',
@@ -2994,7 +3219,10 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=()):
                     'hover: the hour\'s tokens and cost by type) · tokens · cost and time: a tile per type and the total (time: elapsed, wall clock); a narrower cell shows work / cache, '
                     'then the total over a bar · context peak: the largest context of one model call, over the mix of what each call re-sent (hover: tokens per source, waste signals; '
                     'bossy.py usage -Context) · tap a run for its agents · running and ended today: the last 24 h (now at the right), older days: their clock day · '
-                    'ended runs by kind: tap a kind for its runs')
+                    'ended runs by kind: tap a kind for its runs · Sessions: a main chat session\'s own turns (its agents of no run under it; workflows and board agents: '
+                    'their runs; totals count each once) · Shells: the shell calls of a run\'s agents or a session, Kit (a kit clone\'s kitlib / skills / workflows scripts) '
+                    'and Other, a command: minutes running per hour, est. tokens (bytes / 4: in = its output fed to the model, out = the command text), time: '
+                    'tools = CPU-busy, waiting = the rest of the sampled calls · narrow column: an idle hour · — = never recorded')
     return f"{u_old}<div class='gks w2 rtl' data-mk=runs-hour>{live_g}{''.join(day_g)}</div>{leg}"
 
 
@@ -3101,7 +3329,9 @@ STATS_CSS = (
     'cursor:pointer;font-weight:600;overflow-wrap:anywhere;flex:0 1 auto;min-width:0}.rtl .rr>.gn>:not(:is(.rtg,.rk)){flex:none}.rtl .rr>.gn>.rk{min-width:0}.rtg::before{content:"\\25B8 ";color:var(--mt)}'
     '.rgg:not(.cl)>.rr .rtg::before{content:"\\25BE "}.rtl .gk.ag>.gn{padding-left:16px;white-space:normal;overflow-wrap:anywhere}.rtl .gk.ag .chip{margin-left:6px}:is(.rdg,.rkg).cl>.rgg{display:none}'
     '.rkh .gn small{font-weight:500}.rtl .rkg>.rgg>.rr>.gn{padding-left:16px}.rtl .rkg .gk.ag>.gn{padding-left:32px}.hm.rn i{--a:0%;background:color-mix(in srgb,var(--sage2) var(--a),var(--sf2))}'
-    '.rtl .rk{font-size:11px}.gks.w0{grid-template-columns:minmax(0,max-content) minmax(160px,1fr)}.mhw .gks.w0{min-width:calc(var(--n) * 50px + 172px + var(--xw,0px))}'
+    '.rtl .rgg.cl>.rgg{display:none}.rtl .rdg[style] :is(.hm,.hrs){grid-template-columns:var(--hg)}.rtl .gk.sh1>.gn{padding-left:16px}.rtl .gk.sh2>.gn{padding-left:28px}'
+    '.rtl .gk.sh3>.gn{padding-left:40px;font-weight:500}.rtl .rkg .gk.sh1>.gn{padding-left:32px}.rtl .rkg .gk.sh2>.gn{padding-left:44px}.rtl .rkg .gk.sh3>.gn{padding-left:56px}'
+    '.rtl .gk.sh2 .rtg{font-weight:500}.rtl .rk{font-size:11px}.gks.w0{grid-template-columns:minmax(0,max-content) minmax(160px,1fr)}.mhw .gks.w0{min-width:calc(var(--n) * 50px + 172px + var(--xw,0px))}'
     '.mhw .hm.dy,.mhw .hrs.dy{grid-template-columns:var(--gt,repeat(var(--n),minmax(48px,1fr)))}:is(.hm.mh,.hm.dy) i[data-t=warn]{background:color-mix(in srgb,var(--watch) 60%,var(--sf2))}'
     ':is(.hm.mh,.hm.dy) i[data-t=act]{background:color-mix(in srgb,var(--act) 60%,var(--sf2))}.gn small .rdw{color:color-mix(in srgb,var(--watch) 70%,var(--fg));font-weight:650}'
     '.gn small .rdv{color:color-mix(in srgb,var(--act) 70%,var(--fg));font-weight:650}.dyh .dgh>.rgb{margin-top:4px}.mgh b{border-bottom:2px solid var(--sage2);text-align:center;font-weight:650;'
