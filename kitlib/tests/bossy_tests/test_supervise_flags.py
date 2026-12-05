@@ -129,6 +129,36 @@ def test_no_mrs_reads_one_tracking_record():
     assert sr.no_mrs([], [], 'build:T9', res, 'not done', tracking={'tasks': {'T9': [{'done': True, 'mrs': ['web!12']}]}}) is True
 
 
+def test_stop_learn_takes_string_findings(kit_env, monkeypatch, tmp_path):
+    import json
+    from _kit import log, status
+    wf = tmp_path / 'wf_x'
+    wf.mkdir()
+    rows = [{'type': 'started', 'agentId': 'a1', 'label': 'review:x'},
+            {'type': 'result', 'agentId': 'a1', 'result': {'findings': ['plain text', {'severity': 'blocking', 'problem': 'p'}], 'checks': ['c']}},
+            {'type': 'result', 'agentId': 'a1', 'result': 'a plain string result'}]   # a paused run's agents return strings
+    (wf / 'journal.jsonl').write_text('\n'.join(json.dumps(r) for r in rows), encoding='utf-8')
+    rec = tmp_path / 'rec.json'
+    rec.write_text('{}', encoding='utf-8')
+    got = []
+    monkeypatch.setattr(status, 'workflow_dirs', lambda: [str(wf)])
+    monkeypatch.setattr(log, 'write_log', lambda *a, **k: got.append(a[2]))
+    monkeypatch.setattr(sr, 'run_cmd', lambda *a, **k: '')
+    monkeypatch.setattr(sr, '_bossy', lambda fn: (lambda *a, **k: None))
+    sr.stop_learn({'run': 'testy-x', 'runId': 'wf_x', 'file': str(rec), 'leaf': ''}, 'pause')
+    assert any(g['kind'] == 'defect-missed' for g in got)
+
+
+def test_write_budget_names_only_kit_writers(monkeypatch):
+    monkeypatch.setattr(ss, 'param', lambda k, d=0: 10)
+    rows = [{'n': 'NTFS metadata C:', 'a': 'tracer', 'k': 0, 'day': 18.0}, {'n': 'kit files · a / b', 'a': 'tracer', 'k': 1, 'day': 7.0},
+            {'n': 'python · bossy.py', 'a': 'kit', 'k': 1, 'day': 1.5}]
+    fl = ss.write_budget_flag({'days': [{'k': 14.0, 'm': 70.0}], 'rows': rows, 'more': []})
+    assert 'kit files · a / b 7 GB' in fl['what'] and 'NTFS' not in fl['what']
+    cls = ss.write_class({'f': 'D:\\work\\kit\\x\\y', 'p': 'git', 'x': 'a.txt'}, ['D:/work/kit'])
+    assert cls == ['kit files · work / kit', 1]
+
+
 def test_page_renderers_smoke(kit_env):
     now = datetime.datetime.now().replace(microsecond=0)
     h = sr.page_helpers({'at': now.isoformat(), 'next': '15 min'})

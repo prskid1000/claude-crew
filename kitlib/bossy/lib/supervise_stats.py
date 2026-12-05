@@ -4,8 +4,8 @@ test-run results, flags per hour, agent shell progress, the statistics reset (bo
 The HTML cards / drawer / popover renderers stay with the page generator (Write-KitSuperviseHtml, supervise_resources).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L22 helpers · L141 gate · L252 waits · L340 cpu · L463 writes (owner 2026-11-18 · L1335 flags · L1391 shells ·
-  L1548 parity + faults · L1626 cards · L2999 page assets
+Sections: L22 helpers · L141 gate · L252 waits · L340 cpu · L463 writes (owner 2026-11-18 · L1337 flags · L1393 shells ·
+  L1550 parity + faults · L1628 cards · L3001 page assets
 """
 import datetime, json, os, re, sys, time
 import os.path as osp
@@ -651,8 +651,10 @@ def write_class(w, dirs):
         return ['pagefile', 0]
     if re.search(r'(?i)\\System Volume Information(\\|$)', f):
         return ['restore points', 0]
-    if f and [d for d in dirs if d] and write_folder_in(f, [str(d).replace('/', '\\') for d in dirs if d]):
-        return ['kit files', 1]
+    ds = [str(d).replace('/', '\\').rstrip('\\') for d in dirs if d]
+    hit = next((d for d in ds if f and write_folder_in(f, [d])), None)
+    if hit:   # which kit folder (its last two parts) the unowned writes landed in
+        return [f"kit files · {' / '.join(hit.split(chr(92))[-2:])}", 1]
     if re.search(r'(?i)\.(vhdx?|qcow2|vmdk)$', str(w.get('x') or '')) or re.search(r'(?i)\.avd$', f):
         return ['VM disks', 0]
     return [f"{w.get('p')} · tracer", 0]
@@ -1019,7 +1021,7 @@ def write_budget_flag(view):
     td = (view.get('days') or [None])[0]
     if bud <= 0 or not td or num(td.get('k')) < bud:
         return None
-    top = sorted((r for r in list(view.get('rows') or []) + list(view.get('more') or []) if r and r['n'] not in ('whole machine', 'kit-owned', 'others') and num(r.get('day')) > 0),
+    top = sorted((r for r in list(view.get('rows') or []) + list(view.get('more') or []) if r and r.get('k') and r['n'] not in ('whole machine', 'kit-owned', 'others') and num(r.get('day')) > 0),
                  key=lambda r: -num(r['day']))[:3]
     tops = ', '.join(f"{r['n']}{f' ({r['a']})' if r.get('a') else ''} {_g(r['day'])} GB" for r in top)
     return {'level': 'ACT', 'kind': 'WRITES', 'who': 'kit today',
@@ -1188,7 +1190,7 @@ def write_view(samples, hist, now, top=8):
     def mk(label, nm, tag, hours, nw, d1, d7, d30):
         hs0 = [round(max(0.0, num(h)), 3) for h in hours]
         n3 = round(max(0.0, num(nw)), 3)
-        return {'n': label, 'a': tag, 'c': str(cmds.get(nm, '')), 'h': hs0, 'now': n3, 'peak': float(max(hs0 + [n3])), 'avg': round(sum(hs0) / 24, 3),
+        return {'n': label, 'a': tag, 'k': int(nm in kit_n), 'c': str(cmds.get(nm, '')), 'h': hs0, 'now': n3, 'peak': float(max(hs0 + [n3])), 'avg': round(sum(hs0) / 24, 3),
                 'day': round(max(0.0, d1), 2), 'd7': round(max(0.0, d7), 2), 'd30': round(max(0.0, d30), 2)}
 
     def line(nm):

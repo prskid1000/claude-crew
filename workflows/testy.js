@@ -36,7 +36,7 @@ let RELAUNCH = 2   // dead: no result, a throw, no checks (owner 2026-12-03)
 const dead = (r, o) => r == null || (/^([\w-]*test|handoff):/.test(o.label) && !r.skipped && !r.handoff && !(r.checks || []).length)
 try { agent = async (p, o = {}) => { let r = null; const t = TRY2.test(o.label) ? RELAUNCH : 0; for (let n = 0; n <= t && dead(r, o); n++) { if (n) log(`RETRY ${o.label} (${n}/${t})`)
  r = await agentUp(n ? `RELAUNCH ${n} of ${t}: the last try died or had no checks: ${PY} ${K0}/kitlib/crafty/crafty.py checkpoint -Agent <your RUN-ID> -Read first; wait in the foreground.\n${p}` : p, n ? { ...o, label: `${o.label}~retry${n}` } : o).catch((e) => { if (n === t || LIMIT.test(String(e.message || e))) throw e; return null }) } return dead(r, o) ? null : r } } catch { log('WARNING: no retry') }
-const ARGS0 = args || {}   // recorded as given: a resume needs them byte-exact
+const ARGS0 = (typeof args === 'string' ? JSON.parse(args) : args) || {}   // recorded as given: a resume needs them byte-exact
 let R = ARGS0
 // an unknown arg is refused, never dropped: forms 1-3 + run.json keys (STATE.md qa-runs:run)
 const ARG_KEYS = 'maxMinutes select name label started only instance batch runtimeDir envFixWaitMinutes title runDir items kitDir tracker target mandate steps stepsDecision left lanes tester envLines localEnv envFixCycles webParallel apiParallel verify learn context contextFiles alsoTargets outOfScope runSettings devices skipClose driveParent config'.split(' ')

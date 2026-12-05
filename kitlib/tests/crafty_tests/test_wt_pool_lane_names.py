@@ -51,6 +51,13 @@ def test_bird_and_plain(monkeypatch):
     assert P.lane_branch('shop2') == 'lane/shop-kestrel'
 
 
+def test_ref_name_clash_parent_and_child():
+    refs = ['refs/heads/fix/14z-x', 'refs/remotes/origin/f/a', 'refs/heads/main']
+    assert P.ref_name_clash('fix', refs) == 'fix/14z-x'   # `fix` cannot sit beside `fix/...`
+    assert P.ref_name_clash('f/a/b', refs) == 'f/a'
+    assert P.ref_name_clash('fix/other', refs) == '' and P.ref_name_clash('feature', refs) == ''
+
+
 def test_build_owner_skips_a_list_file_in_wt_slots(monkeypatch, tmp_path):
     """build_owner: a slot lease's agent owns its build; a JSON list there (legacy wt-slots/lanes.json) is skipped, never a crash."""
     (tmp_path / 'lanes.json').write_text('[{"lane": "rm", "repo": "x"}]', encoding='utf-8')

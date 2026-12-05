@@ -18,7 +18,7 @@ Paths: `kit.example.json` `_paths`; schemas: the Inventory (`kitbag.py state lin
 - `.state/tasks/<id>.json`:
   - `track` (`bossy.py track`: MRs in merge order, mergeAfter, onMerged, done, `removed[]`, `routes[]`).
   - `docs.<kind>` (url, key, type: `devtools.py doc --key <id>:<kind>`); `comments.<kind>` (`tracker comment -Kind`).
-  - `envRuns[]` (env, run, code, pass, fail, notTested, doc: `pokey.py finalize`); `cases` (`devtools.py cases`).
+  - `envRuns[]` (env, run, code, pass, fail, notTested, doc: `pokey.py finalize`); `cases`.
   - `rollup` (`lib/task_rollup.py`; a parent: sections, milestones, `parentClosed`, `closedByRollup`, `closeHold`).
   - Items checklist: `itemIds` / `itemsFrom` / `itemsSig` / `itemsFinal`; `itemsDropped` (`track forget-item`);
     `itemsOpenMrs` (open MRs -> ids); `heldNote` (held ids, unticked in the parent).
@@ -73,7 +73,7 @@ line; the last checked), text; v0 = no schemaVersion yet.
 | `live-sessions` | `bossy.py health` | `dir v1: session holderPid` | `board.rowHours` |
 | `launches` | `bossy.py launch`, workflows (`args-*`) | `dir=self-*.json v1: script run args` | 3 d |
 | `agents` | `crafty.py checkpoint` | `dir=*/resume*.json v1: agent run steps` | 7 d |
-| `decisions` | `bossy.py decide` | `dir v2: id status question + kind run agent item options blocking contracts at task mrs answer by answeredAt recommend commit parentId gate source usedAt usedBy supersedes scopeId rationale ask` | 14 d |
+| `decisions` | `bossy.py decide` | `dir v2: id status question + kind run agent item options blocking contracts at task mrs answer by answeredAt recommend commit parentId gate source usedAt usedBy supersedes scopeId rationale ask branches` | 14 d |
 | `qa-runs` | `testy.js`, `pokey.py finalize` | `dir=*/index.json v1: run items` | 14 d |
 | `qa-runs:run` | `pokey.py prepare`, `retest` | `dir=*/run.json v0: title runDir items + name label started kitDir tracker target mandate left lanes tester envLines localEnv envFixCycles webParallel apiParallel verify learn context contextFiles alsoTargets outOfScope runSettings devices skipClose driveParent` | 14 d |
 | `qa-runs:results` | the tester (testy.js CHECKS_SCHEMA), `pokey.py results patch` | `dir=*/*/results.json v0: code checks + findings setup_changes data_created skipped handoff` | 14 d |

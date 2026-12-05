@@ -2,7 +2,7 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L15 git · L29 slots · L81 worktrees · L124 lanes · L442 names · L645 helpers · L717 branches · L1108 sweep ·
-  L1141 pool · L1273 lease · L1587 release · L1712 sync · L1953 pool verb · L2069 sweep verb · L2294 progress
+  L1141 pool · L1273 lease · L1597 release · L1722 sync · L1963 pool verb · L2079 sweep verb · L2304 progress
 """
 import contextlib, importlib, json, os, re, sys
 import os.path as osp
@@ -1271,6 +1271,13 @@ def slot_board_holder(l):
 
 
 # ---- lease: wt lease (o = Invoke-Wt's parameters)
+def ref_name_clash(branch, refnames):
+    """A new branch name that is a parent or a child path of an existing branch (`fix` vs `fix/x`) -> that branch, else ''."""
+    have = {re.sub(r'^refs/(?:heads|remotes/origin)/', '', r) for r in refnames}
+    parts = branch.split('/')
+    return next((n for n in sorted(have) if n.startswith(branch + '/') or n in {'/'.join(parts[:i]) for i in range(1, len(parts))}), '')
+
+
 def prior_named_override(task):
     """Get-KitPriorNamedOverride: a launch-named task whose prior check found only like-titled tasks -> the reason, else ''."""
     import time
@@ -1374,7 +1381,10 @@ def wt_lease(o):
     g(repo, 'fetch', '-q', 'origin', o.target)
     remote_branch = _git(repo, 'ls-remote', '--heads', 'origin', f'refs/heads/{o.branch}').out.strip()
     local_branch = _git(repo, 'show-ref', '--verify', '--quiet', f'refs/heads/{o.branch}').code == 0
-    if not local_branch and not remote_branch:   # a new branch: wt new's prior-work gate
+    if not local_branch and not remote_branch:   # a new branch: its name must not clash with a ref path, then wt new's prior-work gate
+        clash = ref_name_clash(o.branch, _lines(_git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads', 'refs/remotes/origin').out))
+        if clash:
+            raise WtError(f"wt lease: branch '{o.branch}' clashes with the existing branch '{clash}' (git cannot hold both: a branch name is a path): pass the full branch name (-Branch <kind>/<task>-<slug>) or -Task")
         try:
             _prior_gate(o, repo, 'wt lease')
         except RuntimeError as e:
