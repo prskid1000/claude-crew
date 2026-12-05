@@ -263,6 +263,40 @@ def test_land_turn_over_hold_cap_goes_to_line_end(kit_env, monkeypatch, guard):
         assert any('LAND REQUEUED' in str(a) and 'k1' in a for a in sent) and any('LAND HELD' in str(a) and 'k2' in a for a in sent)
 
 
+def test_land_log_row_without_queue_entry_is_gone(kit_env):
+    """A land acquire row whose agent left the lock state (land release found nothing) is stale, not a live hold."""
+    from _kit import gate, leases, paths
+    with open(gate.lock_file(), 'w', encoding='utf-8') as fh:
+        json.dump({'held': {}, 'waiting': []}, fh)
+    leases.write_lease_log('acquire', 'land', 'kit-land', {'agent': 'k1', 'session': 's1', 'at': paths.kit_stamp()})
+    row = next(r for r in sr.resource_rows() if r['key'] == 'land|kit-land')
+    assert row['agents'] == ['k1'] and sr.land_log_gone(row, sr.land_line(sr.lock_state())) == ['k1']
+    assert sr.land_log_gone(row, [{'agent': 'k1'}]) == []
+
+
+@pytest.mark.parametrize('err,calls,code', [('fatal: Could not resolve host: github.com', 3, 0), ('! [remote rejected] HEAD -> main (pre-receive hook declined)', 1, 1)])
+def test_train_push_retries_a_network_error_only(kit_env, monkeypatch, err, calls, code):
+    from types import SimpleNamespace as NS
+    from bossy.lib import kit_admin as ka
+    seen, waits = [], []
+    monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **kw: seen.append(a) or (NS(code=0, out='', err='') if len(seen) == 3 else NS(code=1, out='', err=err)))
+    monkeypatch.setattr(ka.time, 'sleep', waits.append)
+    r = ka.train_push('wt')
+    assert len(seen) == calls and r.code == code and waits == list(ka.PUSH_BACKOFF_SEC[:calls - 1])
+
+
+def test_push_gate_areas_bisect_to_the_culprit(kit_env):
+    """A refused push names red areas: every branch is a suspect; only the one that turns them red bounces, main red bounces none."""
+    from bossy.lib import kit_admin as ka
+    txt = 'IMPACT      no green kit-tests run of this tree for area(s) supervise-flags, supervise-owner-of: python -X utf8 kitlib/tests/kit_tests.py'
+    gated = ka.gate_areas(txt)
+    assert gated == ['supervise-flags', 'supervise-owner-of'] and ka.gate_areas('! [rejected] main (fetch first)') == []
+    a, b, c = ({'branch': f'kit/{x}'} for x in 'abc')
+    red = lambda es, ar: set(ar) if b in es else set()
+    assert ka.train_bisect([a, b, c], gated, lambda e: set(gated), red) is b
+    assert ka.train_bisect([a, b, c], gated, lambda e: set(gated), lambda es, ar: set(ar)) is None   # main red
+
+
 def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatch):
     from bossy.lib import kit_admin as ka
     env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t')

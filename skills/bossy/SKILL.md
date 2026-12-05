@@ -7,7 +7,7 @@ description: "Load when: you are the main session routed here: launching or supe
 **Not when:** you are `devy` -> `crafty`; `checky` -> `pokey`; `revy` / `kitty` -> their agent steps; one small change ->
 `crafty`.
 **Hands off to:** `/buildy` (spawns `devy` + `revy`), `/testy` (spawns `checky` lead / test / verify), `/tidy`
-(`kitty`), one `kitty` (kit changes, audits, ENV-FIX), the owner (decisions, debates).
+(`kitty`), `kitty` (parallel, disjoint `-Area`s; audit / setup alone), the owner (decisions, debates).
 **Files** (each only at its step or event row):
 
 | File | Read / run at |

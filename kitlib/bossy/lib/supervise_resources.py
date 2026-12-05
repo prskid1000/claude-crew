@@ -11,8 +11,8 @@ cards of supervise-stats / usage / task-clock / settings-edit by dynamic scope; 
 dash_live.write_dash_files, which renders once that renderer is ported.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library; start_pause / show_pause return (lines, code)).
-Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L994 shells · L1437 page · L2440 release ·
-  L2561 lines · L2602 cleanup · L2737 launch · L2852 pause · L3129 origin · L3171 page assets
+Sections: L28 helpers · L175 land · L208 reap · L224 builds · L313 supervise · L1016 shells · L1459 page · L2462 release ·
+  L2584 lines · L2625 cleanup · L2760 launch · L2875 pause · L3152 origin · L3194 page assets
 """
 import datetime, glob, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
@@ -704,6 +704,12 @@ def supervise_guard_resources(auto_fix=False, sw=None):
         p = by_id.get(int(t['pid']))
         rows.append({'name': f"build {osp.basename(str(t.get('dir') or ''))} {t.get('kind')}", 'by': t.get('owner'), 'gb': max(_tree_gb(p, kids, seen), 0.1) if p else float(t.get('need') or 0), 'pid': int(t['pid'])})
     lks = lock_state()
+    if auto_fix:
+        try:   # a train stopped on the network resumes (kit_admin.ensure_conductor: boarded, transient stop > 10 min)
+            if _need('bossy.lib.kit_admin:ensure_conductor')():
+                out.append(flag('INFO', 'auto-fixed: the land train resumed after a network stop', 'Nothing to do.'))
+        except NotImplementedError:
+            pass
     if land_line(lks):
         try:
             _need('bossy.lib.kit_admin:update_land')('sweep')   # saves the grace clock, passes a dead holder's turn on
@@ -727,6 +733,16 @@ def supervise_guard_resources(auto_fix=False, sw=None):
     for ir in resource_rows(now - datetime.timedelta(hours=_p('supervise.windowHours'))):
         if ir.get('quiet') is None:
             continue
+        if ir['key'].startswith('land|'):   # the lock state is the land store: a log row it no longer holds is closed, never flagged
+            gone_l = land_log_gone(ir, land_line(lks))
+            if gone_l and auto_fix:
+                from _kit import leases
+                for a in gone_l:
+                    leases.write_lease_log('release', 'land', ir['key'].split('|', 1)[1], {'agent': a}, 'reclaim: not in the land queue (log row closed)')
+                out.append(flag('INFO', f"auto-fixed: closed {ir['resource']} log rows of {', '.join(gone_l)} (not in the land queue)", 'Nothing to do.'))
+            if len(gone_l) == len(ir['agents']):
+                id_new.pop(ir['resource'], None)
+                continue
         id_at = _dt(id_old.get(ir['resource'])) or now
         id_new[ir['resource']] = _stamp(id_at)
         q = int(min(float(ir['quiet']), _min(now, id_at)))
@@ -847,6 +863,12 @@ def no_mrs(started, results, label, result, summary, tracking=None):
                 if not repos or any(x == rp or x.endswith(f'-{rp}') for x in repos):
                     return False
     return True
+
+
+def land_log_gone(row, line):
+    """Agents a land row of leases.jsonl names that the land queue (lock state) no longer holds."""
+    on = {str(e.get('agent')) for e in line}
+    return [a for a in row['agents'] if a not in on]
 
 
 def resource_rows(since=None):
@@ -2543,7 +2565,8 @@ def release_agent(agents, reason='agent finished', session=''):
                 n += 1
                 swept = True
             # a hold only the leases log still has: kinds whose stores were checked above and hold nothing of a
-            kinds = ['env', 'env-layer', 'gpu'] + (['tab'] if swept or not mine_tabs else []) + ([] if slots() else ['slot']) + ([] if any(p.get('agent') == a for p in phones()) else ['lane'])
+            kinds = ['env', 'env-layer', 'gpu'] + (['tab'] if swept or not mine_tabs else []) + ([] if slots() else ['slot']) + ([] if any(p.get('agent') == a for p in phones()) else ['lane']) \
+                + ([] if any(e.get('agent') == a for e in land_line(lock_state())) else ['land'])
             lo = [x for x in resource_rows(util.now() - datetime.timedelta(hours=_p('supervise.windowHours'))) if x['key'].split('|')[0] in kinds and a in x['agents']]
             for x in lo:
                 xk, xn = x['key'].split('|', 1)
