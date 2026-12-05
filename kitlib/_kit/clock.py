@@ -36,6 +36,15 @@ def parse(v, naive=False):
     return t.astimezone().replace(tzinfo=None) if naive else t
 
 
+def epoch(s):
+    """A stored stamp (ISO, Z or offset) -> epoch seconds; 0.0 when unreadable."""
+    try:
+        d = dt.datetime.fromisoformat(str(s).replace('Z', '+00:00'))
+        return (d if d.tzinfo else d.astimezone()).timestamp()
+    except ValueError:
+        return 0.0
+
+
 def now(naive=False):
     """Get-KitNow: KIT_NOW (the tests' fake clock) or the local time, aware (naive: without tzinfo)."""
     t = parse(os.environ.get('KIT_NOW')) or dt.datetime.now().astimezone()

@@ -25,14 +25,16 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L42 catalog · L339 audit · L448 naming · L517 noread ·
-  L621 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L675 rows · L813 check · L873 write ·
-  L1011 edits
+Sections: L44 catalog · L341 audit · L450 naming · L519 noread ·
+  L623 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L677 rows · L815 check · L875 write ·
+  L1013 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
 from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING
+
+from _kit.jsonio import loads_or_text
 if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here for pyright only
     from kitbag import (KIT_DIR, ORG_PERSONAL, PARAMS_JSON, PARAM_FIXED, PARAM_WINDOWS, PERSONAL_JSON, STEPS_JSON, USER_MAPS, bak_name, cfg_at,
                         code_line, config_layers, git, key_paths, kit_path, kit_stamp, kitlog, load_json, local_config_path, locked, log_file,
@@ -487,7 +489,7 @@ def legacy_names(kit, files=None, base=None):
     hits = [(f, ln) for f in _code_files(kit, files) for ln, line in enumerate(read(osp.join(kit, f)).split('\n'), 1) for _ in LEGACY_NAME.finditer(line)]
     if base is None or len(hits) <= int(base):
         return []
-    return [('NAME-LEGACY', f'{hits[0][0]}:{hits[0][1]}', f'{len(hits)} shell-port name(s) (Verb-KitName) in Python, baseline {base} -> say the Python name or the job '
+    return [('NAME-LEGACY', f'{hits[0][0]}:{hits[0][1]}', f'{len(hits)} shell-port name(s) (Verb-Kit<Name>) in Python, baseline {base} -> say the Python name or the job '
              '(pattern: kitbag_settings.py LEGACY_NAME)')]
 
 
@@ -1200,13 +1202,6 @@ def explain_text(key, kind=None, repos=()):
 
 
 # ---- command
-def _val(s):
-    try:
-        return json.loads(s)
-    except ValueError:
-        return s
-
-
 def cmd_settings(argv):
     verb, rest = (argv[0], argv[1:]) if argv else ('', [])
     opt = lambda n, d=None: rest[rest.index(n) + 1] if n in rest and rest.index(n) + 1 < len(rest) else d
@@ -1273,7 +1268,7 @@ def cmd_settings(argv):
         print(explain_text(pos[0], opt('--kind'), repos))
         return 0
     if verb in ('set', 'reset') and pos and (verb == 'reset' or len(pos) > 1):
-        rc, msg, _ = set_setting(pos[0], None if verb == 'reset' else _val(pos[1]), opt('--kind'), repos[0] if repos else None, opt('--layer'),
+        rc, msg, _ = set_setting(pos[0], None if verb == 'reset' else loads_or_text(pos[1]), opt('--kind'), repos[0] if repos else None, opt('--layer'),
                                  opt('--decision', ''), opt('--why', ''), 'cli', verb == 'reset')   # ui = the panel's own click only
         print(msg, file=sys.stderr if rc else sys.stdout)
         return rc

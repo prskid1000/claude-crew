@@ -5,12 +5,13 @@ both due -> one process runs both, no section twice. ACT wake: a new ACT wakes t
 tick wakes again, then turns red (no more wakes); an owner ACT (decision, deploy ask) wakes again every supervise.ownerRecheckHours;
 gone -> dropped; WATCH never wakes. The tick writes the due lines to <cache>/supervise-wake.json; tick.py --wait prints them.
 Usage: imported by bossy.lib.supervise and tick.py (no CLI). Exit codes: none (library).
-Sections: L15 tiers · L49 keys · L63 acts · L106 wake file · L128 waiter
+Sections: L16 tiers · L42 keys · L56 acts · L99 wake file · L121 waiter
 """
 import datetime, json, os, re, time
 import os.path as osp
 
 from _kit import jsonio, paths, proc
+from _kit.clock import epoch as _ts
 
 # ---- tiers: section name -> tier (the sweep's Within / Phase names); a name in both is a bug (test_supervise_tick)
 ESSENTIAL = ('prefetch', 'workflows', 'run records', 'wave reports', 'board', 'status rows', 'memory', 'guards', 'shells', 'guard log',
@@ -38,15 +39,7 @@ def runs(section, tiers):
     return tier_of(section) in tiers
 
 
-def _ts(s):
-    try:
-        d = datetime.datetime.fromisoformat(str(s).replace('Z', '+00:00'))
-        return (d if d.tzinfo else d.astimezone()).timestamp()
-    except ValueError:
-        return 0.0
-
-
-# ---- keys: one ACT = one key across sweeps (crafty lib/supervise_report.py Get-KitFlagKey; moves to _kit once core ports it)
+# ---- keys: one ACT = one key across sweeps
 def sorted_lists(t):
     return re.sub(r'(?<![\w.-])[\w.-]*\w(?:\s*,\s*[\w.-]*\w)+', lambda m: ', '.join(sorted(re.split(r'\s*,\s*', m.group(0)))), t)
 

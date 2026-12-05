@@ -1,13 +1,14 @@
 """crafty local: Claude Code, Claude Desktop or VS Code on a local model server (models.local), one seat per client (port of lib/local_model.py).
 Usage: crafty local <claude|desktop|code> [-Model id] [-Print] [-Json] [-Unsafe] [-WaitMinutes m] [-- <client args>] · claude -PromptFile f [-SchemaFile f] [-AgentType t] · status [-Json] · resolve -Unit u [-Json] · run -JobFile f [-Fnv h] [-DeadlineSec 540] · bench <sub> ...
 Exit codes: 0 ok · 1 refused (forbidden model, RAM, server down, model not served, client missing) · 2 usage · 3 no seat, run: fall back to the cloud · 4 run: MISMATCH · else the client's (its 1-3 as 11-13).
-Sections: L19 config · L268 checks · L368 verb
+Sections: L20 config · L269 checks · L364 verb
 """
 import contextlib, datetime as dt, fnmatch, json, os, os.path as osp, re, shutil, subprocess, sys, time, urllib.request
 from typing import Literal
 
 from _kit import cli, clock, gate, os_, params, paths
 from _kit.config import setting
+from _kit.fmt import num_text as _n
 from _kit.proc import kit_cmd, pid_start, run_exe, spawn_hidden
 from crafty.lib.process_gates import keep_free_gb
 from crafty.lib.video import local_ai_state, remove_local_ai, update_local_ai, use_local_ai
@@ -354,11 +355,6 @@ def local_model_seats():
 def format_local_env(env_map, token):
     """Format-KitLocalEnv: secret-named values redacted."""
     return {k: (v if not local_secret_name(k) else '<redacted>' if token else '<placeholder: no token>') for k, v in env_map.items()}
-
-
-def _n(v):
-    """A number as text (12, not 12.0)."""
-    return str(int(v)) if isinstance(v, float) and v.is_integer() else str(v)
 
 
 def _js(o):

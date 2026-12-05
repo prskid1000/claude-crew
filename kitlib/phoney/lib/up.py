@@ -1,6 +1,6 @@
 """phoney up: phoney.py L634-734 (Invoke-Up: boot lanes, slim once, settings, install, swarm.json; run by acquire).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19 helpers · L43 up"""
+Sections: L19 helpers · L38 up"""
 import datetime, json, os, re
 import os.path as osp
 from typing import Literal
@@ -12,7 +12,7 @@ from _kit.paths import kit_path
 from _kit.proc import pid_start
 
 from . import arrange as arrange_mod
-from .common import GPU_REFUSED, Throw, as_list, exe, free_gb, gate, num, say, start_detached, stop_proc, swarm, throws, use_gpu, wait_poll, warn
+from .common import GPU_REFUSED, Throw, as_list, exe, free_gb, gate, num, say, show_output as _show, start_detached, stop_proc, swarm, throws, use_gpu, wait_poll, warn
 from .config import PHONE_GB, avd_elsewhere, emu_procs, lane_avd, lane_cap, lane_up, resolve_lane, snapshot_flag, swarm_config
 
 
@@ -33,11 +33,6 @@ def _turn(c, what, name, gb):
 def _visible(c, l, show_all):
     """A window only with -ShowAll or headless: false (lane, else swarm.config.json)."""
     return bool(show_all or l.get('headless') is False or (l.get('headless') is None and c.get('headless') is False))
-
-
-def _show(r):
-    for x in ((r.out or '') + ('\n' if r.out and r.err else '') + (r.err or '')).splitlines():
-        print(x, flush=True)
 
 
 # ---- up: boot (gate + GPU turn), wait, slim, settings, swarm.json, arrange, install
