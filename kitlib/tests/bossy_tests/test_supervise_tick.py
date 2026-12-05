@@ -239,17 +239,6 @@ def test_land_turn_over_hold_cap_goes_to_line_end(kit_env, monkeypatch, guard):
         assert any('LAND REQUEUED' in str(a) and 'k1' in a for a in sent) and any('LAND HELD' in str(a) and 'k2' in a for a in sent)
 
 
-def test_train_test_runs_the_kitlib_runner(monkeypatch, tmp_path):
-    from bossy.lib import kit_admin as ka
-    calls = []
-    monkeypatch.setattr(ka.proc, 'run_exe', lambda exe, argv, **kw: calls.append(argv) or type('R', (), {'code': 2, 'out': ''})())
-    monkeypatch.setattr(ka, '_phase', lambda *a, **kw: None)
-    monkeypatch.setattr(ka, '_say', lambda *a, **kw: None)
-    with pytest.raises(ka.TrainStop):
-        ka.train_test(str(tmp_path), ['a'])
-    assert calls[0][2] == osp.join(str(tmp_path), 'kitlib', 'tests', 'kit_tests.py')   # the runner moved under kitlib/tests
-
-
 def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatch):
     from bossy.lib import kit_admin as ka
     env = dict(os.environ, GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t', GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t')

@@ -15,7 +15,7 @@ from conftest import SRC, KitTemplate, clean_env, kit_template
 CASES = [c for f in ('cases.json', 'cases.harvest.json') if osp.isfile(osp.join(osp.dirname(__file__), f))   # harvest: harvest.py output
          for c in json.load(open(osp.join(osp.dirname(__file__), f), encoding='utf-8'))['cases']]
 PWSH = shutil.which('pwsh')
-WIDE = os.environ.get('KIT_TESTS_WIDE') == '1'
+WIDE = os.environ.get('KIT_TESTS_WIDE') in ('1', 'idle')
 WATCH = ('.state', osp.join('.runtime', 'work'))   # written files compared here; logs, cache, tmp differ by design
 VOLATILE_KEYS = {'updated', 'at', 'holder', 'pid', 'pidStart', 'holderPid', 'holderStart', 'ms', 'joined', 'beat'}
 VOLATILE = re.compile(r'"(' + '|'.join(sorted(VOLATILE_KEYS)) + r')"\s*:\s*("[^"]*"|\{[^}]*\}|-?\d+|null)')
