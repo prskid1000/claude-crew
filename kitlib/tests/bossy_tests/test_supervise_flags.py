@@ -154,7 +154,7 @@ def test_write_budget_names_only_kit_writers(monkeypatch):
     rows = [{'n': 'NTFS metadata C:', 'a': 'tracer', 'k': 0, 'day': 18.0}, {'n': 'kit files · a / b', 'a': 'tracer', 'k': 1, 'day': 7.0},
             {'n': 'python · bossy.py', 'a': 'kit', 'k': 1, 'day': 1.5}]
     fl = ss.write_budget_flag({'days': [{'k': 14.0, 'm': 70.0}], 'rows': rows, 'more': []})
-    assert 'kit files · a / b 7 GB' in fl['what'] and 'NTFS' not in fl['what']
+    assert 'kit files · a / b (tracer) 7 GB' in fl['what'] and 'NTFS' not in fl['what']
     cls = ss.write_class({'f': 'D:\\work\\kit\\x\\y', 'p': 'git', 'x': 'a.txt'}, ['D:/work/kit'])
     assert cls == ['kit files · work / kit', 1]
 
