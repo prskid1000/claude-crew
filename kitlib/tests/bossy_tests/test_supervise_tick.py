@@ -245,6 +245,7 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, tmp_path, monkeypatc
     monkeypatch.setattr(ka, 'main_root', lambda: str(w))
     ka.train_state(lambda s: s.update(boarded=[dict(e, agent=e['branch'][-1]) for e in ents], stopped={'why': 'x'}))
     assert [ka.on_main(e, str(w)) for e in ents] == [True, False, True]
+    assert not ka.on_main(dict(ents[0], head='0' * 40), str(w)) and not ka.on_main(dict(ents[0], head=''), str(w))   # unknown head: kept
     assert ka.land_unboard() == 0 and [e['branch'] for e in ka.train_state()['boarded']] == ['kit/b'] and ka.train_state()['stopped']
     assert ka.land_unboard('b') == 0 and not ka.train_state()['boarded'] and 'stopped' not in ka.train_state()   # empty: the stop goes
 
