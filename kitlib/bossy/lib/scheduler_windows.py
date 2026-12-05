@@ -56,7 +56,8 @@ def status(a, verb=None):
     m = re.search(r'<Interval>PT(?:(\d+)H)?(?:(\d+)M)?</Interval>', _cmd(['/Query', '/TN', a['name'], '/XML'])['out'])
     last = util.parse_at(kv.get('Last Run Time'))
     return {'installed': True, 'state': kv.get('Status', ''), 'lastRun': last if last and last.year > 2000 else None, 'lastResult': kv.get('Last Result'),
-            'nextRun': util.parse_at(kv.get('Next Run Time')), 'every': 60 * int(m.group(1) or 0) + int(m.group(2) or 0) if m else None}
+            'nextRun': util.parse_at(kv.get('Next Run Time')), 'every': 60 * int(m.group(1) or 0) + int(m.group(2) or 0) if m else None,
+            'command': kv.get('Task To Run', '')}
 
 
 adapters.register('scheduler', 'windows', {'install': install, 'uninstall': uninstall, 'status': status})

@@ -1078,12 +1078,16 @@ def status(*, watch: bool = False, seconds: int = 30, json_: bool = False, sessi
         time.sleep(seconds)
 
 
-def _beat_prompt():
+def _print_beat_prompt():
+    """stderr HEARTBEAT_PROMPT=<text> only when there is one (an empty line made the coordinator CronCreate a blank prompt)."""
     try:
         from bossy.lib import sessions
-        return sessions.beat_prompt()
-    except Exception:
-        return ''
+        p = sessions.beat_prompt()
+    except Exception as e:   # noqa: BLE001 (said on stderr)
+        p = ''
+        print(f'HEARTBEAT_PROMPT unavailable: {type(e).__name__}: {e}', file=sys.stderr)
+    if p:
+        print(f'HEARTBEAT_PROMPT={p}', file=sys.stderr)
 
 
 @cli.aliases(takeover=['resume'])
@@ -1123,7 +1127,7 @@ def supervise(*, session='', json_: bool = False, auto_fix: bool = False, brief:
             pass
         if brief:
             print(f"NEXT={int(param('supervise.heartbeatMinutes', 15))}", file=sys.stderr)
-            print(f'HEARTBEAT_PROMPT={_beat_prompt()}', file=sys.stderr)
+            _print_beat_prompt()
         else:
             print(f"NEXT {int(param('supervise.heartbeatMinutes', 15))} min (another session supervises)")
         return 0
@@ -1142,7 +1146,7 @@ def supervise(*, session='', json_: bool = False, auto_fix: bool = False, brief:
         for x in srep.format_supervise_out(report(sw), report(sw), getattr(sw, 'page', '')) or []:
             print(x)
         print(f'NEXT={sw.n}', file=sys.stderr)
-        print(f'HEARTBEAT_PROMPT={_beat_prompt()}', file=sys.stderr)
+        _print_beat_prompt()
         return 0
     print(f"=== supervise {datetime.datetime.now().strftime('%H:%M')} ===")
     for x in sw.lines:

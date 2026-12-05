@@ -5,7 +5,7 @@
 Inputs: supervise.osTimer (unset: health offers it · true: health keeps it installed · false: off · or a scheduler name).
 Outputs: <state>/programs/os-timer.json (installed adapter name minutes at lastTick result); one OS task per kit folder.
 Exit codes: 0 ok · 1 install / uninstall / tick failed, status missing or stale · 2 usage.
-Sections: L17 adapters · L124 state · L210 verb"""
+Sections: L17 adapters · L132 state · L218 verb"""
 import contextlib, datetime, hashlib, os, os.path as osp, re, sys, time
 from typing import Literal
 from xml.sax.saxutils import escape
@@ -30,7 +30,14 @@ def beat_args(minutes):
     tp = osp.join(paths.KITLIB, 'bossy', 'tick.py')
     tick = f'-X utf8 "{tp}"'
     name = 'claude-crew-heartbeat-' + hashlib.sha1(paths.KIT_DIR.lower().encode('utf-8')).hexdigest()[:8]
-    return {'name': name, 'minutes': int(max(1, float(minutes or 0))), 'exe': py, 'tick': tick, 'argv': ['-X', 'utf8', tp], 'command': f'"{py}" {tick}'}
+    return {'name': name, 'minutes': int(max(1, float(minutes or 0))), 'exe': py, 'tick': tick, 'argv': ['-X', 'utf8', tp], 'command': f'"{py}" {tick}',
+            'script': tp}
+
+
+def stale_script(command, script):
+    """The OS task runs another tick.py than this kit's (moved in a kit change): True; no command known: False."""
+    norm = lambda x: osp.normcase(str(x).replace('/', '\\' if os.name == 'nt' else '/'))   # noqa: E731
+    return bool(command) and norm(script) not in norm(command)
 
 
 def sched_cmd(exe, args=(), stdin=None):
@@ -61,7 +68,7 @@ def _cron_status(a):
     if not line:
         return {'installed': False, 'state': 'no crontab line'}
     m, h = re.match(r'^\*/(\d+) ', line), re.match(r'^0 \*/(\d+) ', line)
-    return {'installed': True, 'state': 'Ready', 'every': int(m.group(1)) if m else 60 * int(h.group(1)) if h else None}
+    return {'installed': True, 'state': 'Ready', 'every': int(m.group(1)) if m else 60 * int(h.group(1)) if h else None, 'command': line}
 
 
 def launch_agent_dir():   # tests replace it
@@ -100,8 +107,9 @@ def _ld_status(a):
     r = sched_cmd('launchctl', ['list', a['name']])
     if r['code'] or not osp.exists(p):
         return {'installed': False, 'state': 'plist not loaded' if osp.exists(p) else 'no plist'}
-    m = re.search(r'<key>StartInterval</key><integer>(\d+)</integer>', jsonio.read_text(p) or '')
-    return {'installed': True, 'state': 'Ready', 'every': int(int(m.group(1)) / 60) if m else None}
+    txt = jsonio.read_text(p) or ''
+    m = re.search(r'<key>StartInterval</key><integer>(\d+)</integer>', txt)
+    return {'installed': True, 'state': 'Ready', 'every': int(int(m.group(1)) / 60) if m else None, 'command': txt}
 
 
 def _none(a, verb):
@@ -236,7 +244,7 @@ def heartbeat(action: Literal['install', 'uninstall', 'status', 'tick'], *, minu
 
 
 def os_beat_health():
-    """Get-KitOsBeatHealth (SessionStart): ticked within 2 intervals; gone -> reinstalled; never installed -> the install line; else None."""
+    """Get-KitOsBeatHealth (SessionStart): ticked within 2 intervals; gone or running a moved tick.py -> reinstalled; never installed -> the install line; else None."""
     ad, s = adapter_name(), read_beat()
     orch = osp.join(paths.KITLIB, 'bossy', 'bossy.py')
     if ad == 'none' or s.get('installed') is False:   # off, or removed on purpose
@@ -257,6 +265,8 @@ def os_beat_health():
         st = {}
     if st.get('installed') is False:
         return f'OS heartbeat was missing: {set_beat(True, m)}'
+    if st.get('installed') and stale_script(st.get('command'), beat_args(m)['script']) and not _is_worktree():   # tick.py moved
+        return f"OS heartbeat ran a moved tick.py ({st.get('command')}): re-registered: {set_beat(True, m)}"
     fmt = (lambda t: t.astimezone().strftime('%m-%d %H:%M') if t else '')
     when = fmt(last) if s.get('lastTick') else f'never (installed {fmt(last)})'
     return f"OS heartbeat stale: last tick {when}{' (' + str(s['result']) + ')' if s.get('result') else ''}, task {st.get('state')}: python -X utf8 '{orch}' heartbeat status"

@@ -422,6 +422,25 @@ def test_tick_pid_alive_checks_start():
     assert tick.holder_alive({'holderPid': me, 'holderStart': '2001-01-01T00:00:00Z', 'pid': me}) is False
 
 
+def test_os_beat_reregisters_a_moved_tick_script(kit_env, monkeypatch):
+    from _kit import jsonio
+    from bossy.lib import os_timer as ot
+    tp = ot.beat_args(5)['script']
+    old = tp.replace(osp.join('kitlib', 'bossy', 'tick.py'), osp.join('skills', 'bossy', 'tick.py'))
+    assert ot.stale_script(f'conhost --headless "py" -X utf8 "{old}"', tp) and not ot.stale_script(f'"py" -X utf8 "{tp}"', tp)
+    assert not ot.stale_script('', tp)   # no command known: left alone
+    from bossy.lib import scheduler_windows as sw
+    monkeypatch.setattr(ot, 'sched_cmd', lambda exe, args=(), stdin=None: {'code': 0, 'out': f'Status: Ready\nTask To Run: conhost "py" "{old}"'})
+    assert ot.stale_script(sw.status({'name': 'x'})['command'], tp)   # the scheduler reports the task's command
+    jsonio.write_state(ot.beat_file(), {'installed': True, 'gate': 'tick-py', 'minutes': 5, 'lastTick': '2026-01-01T00:00:00Z'})
+    monkeypatch.setattr(ot, 'adapter_name', lambda: 'windows')
+    monkeypatch.setattr(ot, '_is_worktree', lambda: False)
+    monkeypatch.setattr(ot.adapters, 'invoke', lambda *a: {'installed': True, 'state': 'Ready', 'command': f'"py" "{old}"'})
+    seen = []
+    monkeypatch.setattr(ot, 'set_beat', lambda on, m=0: seen.append(on) or 'installed: x')
+    assert 'moved tick.py' in ot.os_beat_health() and seen == [True]
+
+
 def test_sweep_skipped_sections_go_first_next_round(kit_env):
     from bossy.lib import supervise as sv
     st = {'sweep': {'v': 2, 'cost': {'stats': 30, 'tags': 5, 'storage': 15}, 'starved': []}}
