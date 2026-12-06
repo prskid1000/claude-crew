@@ -186,5 +186,5 @@ def test_other_processes_rows_by_kind(kit_env):
     cpu = {'samples': [{'at': (now - datetime.timedelta(minutes=30)).isoformat(), 's': 300, 'all': 90, 'g': {}, 'm': {}, 'top': top}]}
     out = ss.res_heat(h, cpu, [], [], 16, 8)
     assert [ss.proc_kind(x) for x in ('MsMpEng.exe', 'chrome', 'Code.exe', 'tool1.exe')] == ['op-av', 'op-br', 'op-ide', 'op-oth']
-    assert "data-g='rg-op-av'" in out and "data-g='rg-op-br'" in out and 'tool4.exe' in out and 'tool5.exe' not in out
+    assert "data-g='rg-op'" in out and '<small>Antivirus / OS</small>' in out and '<small>Browsers</small>' in out and 'tool4.exe' in out and 'tool5.exe' not in out
     assert 'Other &#183; 2 more &#183; by CPU' in out and 'Top other processes' not in out   # tool5 + tool6 summed into one row
