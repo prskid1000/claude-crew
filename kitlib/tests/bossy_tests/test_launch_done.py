@@ -23,6 +23,19 @@ def test_relaunch_obs_once_per_run(kit_env, tmp_path, monkeypatch):
     assert all(json.loads(open(f, encoding='utf-8').read()).get('completed') for f in files)
 
 
+def test_done_run_id_given_a_run_name(kit_env, tmp_path, monkeypatch, capsys):   # -RunId finish-1206-r11 printed "no record"
+    from bossy.lib import launch
+    from _kit import status
+    rec = tmp_path / 'launch-r11.json'
+    rec.write_text('{}', encoding='utf-8')
+    monkeypatch.setattr(launch, 'stopped_runs', lambda **k: [{'run': 'r11', 'runId': 'wf_x', 'leaf': 'buildy.js', 'file': str(rec), 'selfFile': None, 'last': None}])
+    monkeypatch.setattr(status, 'workflow_dirs', lambda: [])
+    got = []
+    monkeypatch.setattr(outcomes, 'complete_launch_done', lambda hit, files: got.append((hit, files)) or [])
+    launch._launch_done('r11', '', str(tmp_path), lambda x: x)
+    assert 'no record' not in capsys.readouterr().out and got and str(rec) in got[0][1]
+
+
 def test_tidy_digest_name_takes_the_folder(kit_env, tmp_path):   # new_name(kind, topic, dir): a `d=` keyword crashed tidy prep
     import datetime
     first = outcomes.digest_file(str(tmp_path), datetime.datetime(2026, 12, 5))

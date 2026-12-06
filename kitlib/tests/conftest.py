@@ -61,9 +61,20 @@ def copy_kit(dest, prefixes=None, src=SRC):
     return dest
 
 
+def _link_or_copy(src, dst):
+    """A read-only pristine file (.py) is hard-linked (no data written; an in-place write fails loudly), anything else copied with its mtime."""
+    if not os.access(src, os.W_OK):
+        try:
+            os.link(src, dst)
+            return dst
+        except OSError:
+            pass
+    return shutil.copy2(src, dst)
+
+
 class KitTemplate:
-    """One pristine kit copy (copy_kit once); fresh(dest) = a working copy: copied the first time, then reset to the pristine by a stat
-    manifest (extra files and folders removed, changed ones copied back): 20 ms instead of a 0.3-0.4 s copy per use."""
+    """One pristine kit copy (copy_kit once per run, its .py read-only); fresh(dest) = a working copy: linked the first time (.py) or
+    copied, then reset to the pristine by a stat manifest (extra files and folders removed, changed ones put back)."""
     def __init__(self, pristine):
         self.dir, self.files, self.dirs = pristine, {}, set()
         for root, ds, names in os.walk(pristine):
@@ -75,7 +86,7 @@ class KitTemplate:
 
     def fresh(self, dest):
         if not osp.isdir(dest):
-            shutil.copytree(self.dir, dest)   # copy2: the copies keep the manifest's mtimes
+            shutil.copytree(self.dir, dest, copy_function=_link_or_copy)   # links and copy2 keep the manifest's mtimes
             return dest
         seen = set()
         for root, ds, names in os.walk(dest):
@@ -91,22 +102,55 @@ class KitTemplate:
                     os.chmod(p, 0o666)
                     os.remove(p)
                 elif (st.st_size, st.st_mtime_ns) != self.files[r]:
-                    shutil.copy2(osp.join(self.dir, r), p)
+                    os.chmod(p, 0o666)
+                    os.remove(p)   # never copy2 onto a link: it would write the pristine
+                    _link_or_copy(osp.join(self.dir, r), p)
                 seen.add(r)
         for r in set(self.files) - seen:
             os.makedirs(osp.dirname(osp.join(dest, r)), exist_ok=True)
-            shutil.copy2(osp.join(self.dir, r), osp.join(dest, r))
+            _link_or_copy(osp.join(self.dir, r), osp.join(dest, r))
         return dest
 
 
 _TEMPLATES = {}
 
 
+def _run_root(tmp_path_factory):
+    """The session's temp root, shared by every xdist worker (their basetemps are its popen-gw<n> children)."""
+    base = tmp_path_factory.getbasetemp()
+    return base.parent if os.environ.get('PYTEST_XDIST_WORKER') else base
+
+
+def _build_once(root, name, build):
+    """root/name built by the first worker of the run (an atomic mkdir lock); the others wait for its done marker."""
+    import time
+    final, lock = osp.join(root, name), osp.join(root, f'{name}.lock')
+    try:
+        os.mkdir(lock)
+    except FileExistsError:
+        for _ in range(1800):
+            if osp.isfile(osp.join(lock, 'done')):
+                return final
+            time.sleep(0.1)
+        raise TimeoutError(f'{final}: another worker never finished building it')
+    build(final)
+    open(osp.join(lock, 'done'), 'w').close()
+    return final
+
+
 def kit_template(tmp_path_factory, prefixes=None):
-    """The worker's KitTemplate of copy_kit(prefixes): built once per session and worker."""
+    """The run's KitTemplate of copy_kit(prefixes): built once per session for all workers, its .py read-only (hard-link sources)."""
     key = tuple(prefixes or ())
     if key not in _TEMPLATES:
-        _TEMPLATES[key] = KitTemplate(copy_kit(str(tmp_path_factory.mktemp('kit-template') / '.claude'), prefixes))
+        def build(d):
+            import compileall
+            compileall.compile_dir(copy_kit(osp.join(d, '.claude'), prefixes), quiet=2)   # linked .pyc: a child never compiles a module
+            for root, _, names in os.walk(d):
+                for n in names:
+                    if n.endswith(('.py', '.pyc')):
+                        os.chmod(osp.join(root, n), 0o444)
+        name = 'kit-template-' + re.sub(r'\W+', '-', '-'.join(key) or 'all').strip('-')
+        _TEMPLATES[key] = KitTemplate(osp.join(_build_once(str(_run_root(tmp_path_factory)), name, build), '.claude'))
     return _TEMPLATES[key]
 
 
@@ -119,7 +163,8 @@ def clean_env(home, extra=None):
     """The child env: system vars only, an own HOME, no KIT_* / CLAUDE_* from the caller (py/conftest.py does the same)."""
     env = {k: v for k, v in os.environ.items() if k.upper() in KEEP_ENV}
     os.makedirs(osp.join(home, 'org'), exist_ok=True)
-    env.update(HOME=home, CLAUDE_CONFIG_DIR=home, TEMP=home, TMP=home, PYTHONIOENCODING='utf-8', KIT_ORG_DIR=osp.join(home, 'org'),
+    env.update(HOME=home, CLAUDE_CONFIG_DIR=home, TEMP=home, TMP=home, PYTHONIOENCODING='utf-8', PYTHONDONTWRITEBYTECODE='1',   # kit copies link the template's .pyc
+               KIT_ORG_DIR=osp.join(home, 'org'),
                KIT_SERVE='0', KIT_STORAGE_SCAN='0', KIT_GUARD_BASETOOLS='off', GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@t',
                GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@t', GIT_CEILING_DIRECTORIES=osp.dirname(home))
     env.update(extra or {})

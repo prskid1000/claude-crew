@@ -254,19 +254,31 @@ def logs_dir(kit=KIT):
 def run_temp(kit=KIT):
     """A new <main runtime>/tmp/kit-tests/<yyyyMMdd-HHmmss>-<pid>-<x>: the run's pytest --basetemp (tmp/) and junit xml; a passed run removes it,
     a failed run's stays for debugging; kept ones older than FAIL_TEMP_HOURS go here."""
-    from _kit import paths
-    import shutil
+    from _kit import paths, proc
     root = osp.join(paths.kit_path('tmp', create=True, kit=paths.main_clone(kit)), 'kit-tests')
     os.makedirs(root, exist_ok=True)
     now = time.time()
     for d in os.listdir(root):
         with contextlib.suppress(OSError):
             if now - osp.getmtime(osp.join(root, d)) > FAIL_TEMP_HOURS * 3600:
-                shutil.rmtree(osp.join(root, d), ignore_errors=True)
+                rm_tree(osp.join(root, d))
     kept = sorted((osp.join(root, x) for x in os.listdir(root)), key=osp.getmtime, reverse=True)
-    for old in kept[2:]:   # with the new run at most 3, as pytest's own retention
-        shutil.rmtree(old, ignore_errors=True)
+    for old in kept[2:]:   # with the new run at most 3, as pytest's own retention; a parallel run's live temp stays
+        m = re.match(r'^\d{8}-\d{6}-(\d+)-', osp.basename(old))
+        if not (m and proc.pid_alive(int(m.group(1)))):
+            rm_tree(old)
     return tempfile.mkdtemp(prefix=f'{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}-', dir=root)   # unique within a second too
+
+
+def rm_tree(path):
+    """Remove a run temp, read-only files too (git objects, the kit template's .py): ignore_errors alone left 1.5 GB behind."""
+    import shutil
+
+    def again(fn, p, _e):
+        with contextlib.suppress(OSError):   # a file a live process holds stays: the next prune takes it
+            os.chmod(p, 0o666)
+            fn(p)
+    shutil.rmtree(path, onexc=again)
 
 
 def prune_fail_logs(directory, keep=20):
@@ -541,7 +553,7 @@ def run(argv=None, out=print):
     if fails:
         out(f'pytest temp kept {FAIL_TEMP_HOURS} h: {rt}')
     else:
-        __import__('shutil').rmtree(rt, ignore_errors=True)
+        rm_tree(rt)
     return 1 if fails else 0
 
 
