@@ -111,7 +111,7 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
   (exit 5 = UNRUN: say so in the MR). Local DB drift (leftover table, missing user): report it, never "fix" the shared DB.
 - **Evidence:** UI -> screenshots, backend -> `pokey.py api -Save` JSON (names: pokey SKILL.md "Evidence"); never
   production; 404/405 on an endpoint that exists on the target branch = stale deploy, not a code bug.
-- **Ship, Tracker, Publish:** ship.md; re-read `<brief>.contracts.md` and the brief's bottom before the local loop and every
-  push.
+- **Ship, Tracker, Publish:** ship.md; read `<brief>.contracts.md` and the brief from your last line seen (offset)
+  before the local loop and every push.
 
 A guard hook block names the right command.

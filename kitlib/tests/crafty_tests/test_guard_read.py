@@ -28,3 +28,5 @@ def test_whole_reread_noted_then_denied_ranged_passes(tmp_path, monkeypatch):
         guard_client.read_rule({'file_path': str(f)}, 'w1')
     assert guard_client.read_rule({'file_path': str(f), 'offset': 5}, 'w1') is None   # a range is never counted
     assert guard_client.read_rule({'file_path': str(f)}, 'w2') is None   # another agent's count is its own
+    monkeypatch.setattr(guard_client, 'param', lambda k: 1.2 if k == 'usage.context.rereadWatch' else 0)
+    assert 'whole Read 2' in guard_client.read_rule({'file_path': str(f)}, 'w2')   # a low learned value: still a note, never a deny before the 3rd
