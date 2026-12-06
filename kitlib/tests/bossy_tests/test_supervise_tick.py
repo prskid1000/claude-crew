@@ -208,7 +208,8 @@ def test_reusable_areas_picks_unmapped_file(monkeypatch):
     monkeypatch.setattr(ka, '_red_areas', lambda r, need, fa, tree, strict, pick: seen.update(a=pick('kitlib/bossy/lib/kit_admin.py'), b=pick('kitlib/bossy/lib/kit_admin.py'), hub=pick('kitlib/bossy/kitbag.py')) or [])
     assert ka.reusable_areas(root, ['x'], 'T', 'kit/none') == ['x']
     assert 'supervise-tick' in seen['a'] and seen['a'] == seen['b']   # the unmapped file's blast radius, from one loaded model
-    assert seen['hub'] is None   # an unchanged hub picks no area (no hunk since the merge-base): unknown, blocks reuse
+    changed = subprocess.run(['git', '-C', root, 'diff', '--quiet', 'origin/main...HEAD', '--', 'kitlib/bossy/kitbag.py']).returncode   # a branch that edits the hub
+    assert (seen['hub'] is None) == (not changed)   # an unchanged hub picks no area (no hunk since the merge-base): unknown, blocks reuse
 
 
 def test_lander_red_accepts_a_reusable_area(monkeypatch):
