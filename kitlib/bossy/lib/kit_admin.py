@@ -5,7 +5,7 @@ Land: `board` puts a ready branch on the train (a detached `land conduct` lands 
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
 Sections: L20 helpers · L53 health · L71 mirrors · L142 org layer · L302 browser policy · L392 impact gate · L551 prepush ·
-  L626 land · L783 land train · L1288 weekly tests · L1396 state lint · L1426 precommit · L1481 health verb"""
+  L631 land · L788 land train · L1297 weekly tests · L1405 state lint · L1435 precommit · L1490 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -549,6 +549,17 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
 
 
 # ---- prepush: local files, org paths, org terms, impact gate (the kit's .githooks/pre-push)
+def push_blobs(base, head, root=None):
+    """{path: blob sha ('' = deleted)} of the files head changes over base: the impact gate's input (prepush, the land train)."""
+    pf = _git('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', base, head, root=root)[1] if base else []
+    pb = {f: '' for f in pf}
+    for ln in _git('-c', 'core.quotepath=off', 'ls-tree', '-r', head, '--', *pf, root=root)[1] if pf else []:
+        m = re.match(r'^\S+ blob (\w+)\t(.+)$', ln)
+        if m:
+            pb[m.group(2)] = m.group(1)
+    return pb
+
+
 def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
     root, zero, hits = _root(), '0' * 40, []
     raw = '' if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
@@ -580,13 +591,7 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
                      for f in files if re.match(r'^(org|rules/org)/', f) or re.search(r'(^|/)kit\.(org|personal\.local)\.json$', f)]
     for u in [u for u in ups if u['rref'] == 'refs/heads/main'][-1:]:
         pbase = u['rsha'] if u['rsha'] != zero else _git1('merge-base', u['lsha'], 'origin/main')
-        pf = _git('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', pbase, u['lsha'])[1] if pbase else []
-        pb = {f: '' for f in pf}
-        for ln in _git('-c', 'core.quotepath=off', 'ls-tree', '-r', u['lsha'], '--', *pf)[1] if pf else []:
-            m = re.match(r'^\S+ blob (\w+)\t(.+)$', ln)
-            if m:
-                pb[m.group(2)] = m.group(1)
-        hits += impact_gate('push', pb, _git1('rev-parse', f"{u['lsha']}^{{tree}}"), u['lsha'])
+        hits += impact_gate('push', push_blobs(pbase, u['lsha']), _git1('rev-parse', f"{u['lsha']}^{{tree}}"), u['lsha'])
     terms = [t for t in os.environ.get('KIT_ORG_TERMS', '').split(',') if t.strip()] or list(util.need('bossy.lib.learn:org_terms')())
     if not terms:
         print('pre-push: no orgTerms (org layer kit.org.json or kit.local.json) - org-term scan skipped')
@@ -1126,7 +1131,8 @@ def train_build(wt, entries):
 
 
 def train_areas(wt):
-    """(red areas, {file: areas}) of the train tree: the impact pick (receipt for kit/train) minus areas green on a tree no change touches."""
+    """(red areas, {file: areas}) of the train tree: the impact pick (receipt for kit/train) minus areas green on a tree no change touches,
+    plus every area the pre-push gate will call red for this tree (receipt_cover's per-blob need: a pass one branch ran alone does not count)."""
     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(wt, 'kitlib', 'bossy', 'kitbag.py'), 'flow', wt, '--impact-diff', '--json'], timeout=900)
     try:
         need = json.loads(r.out or '{}').get('areas') or []
@@ -1136,7 +1142,10 @@ def train_areas(wt):
     f_area = rc.get('fileAreas') or {}
     if need is None:
         return None, f_area
-    return _red_areas(wt, need, f_area, _git1('rev-parse', 'HEAD^{tree}', root=wt)), f_area
+    tree = _git1('rev-parse', 'HEAD^{tree}', root=wt)
+    red = _red_areas(wt, need, f_area, tree)
+    _, p_need, p_area, _ = receipt_cover(TRAIN_BRANCH, push_blobs(_git1('rev-parse', 'origin/main', root=wt), 'HEAD', root=wt))
+    return red + [a for a in _red_areas(wt, p_need, p_area, tree) if a not in red], f_area
 
 
 class TrainStop(Exception):
