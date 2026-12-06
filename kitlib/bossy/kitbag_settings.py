@@ -26,8 +26,8 @@ checks token, signature, expiry and replay, applies each edit as the owner's cli
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
 Sections: L44 catalog · L341 audit · L450 naming · L519 noread ·
-  L623 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L677 rows · L815 check · L875 write ·
-  L1013 edits
+  L637 lifecycle (plan 5c, owner 2026-12-04 "we cant do 100+ settings each time") · L691 rows · L829 check · L889 write ·
+  L1027 edits
 """
 import ast, datetime, json, os, re, sys, time
 import os.path as osp
@@ -592,22 +592,36 @@ def key_readers(kit, keys, files=None):
         test = f.startswith('kitlib/tests/') and re.match(r'(test_\w+|conftest|helpers)\.py$', osp.basename(f))
         if f.endswith(('.py', '.js')) and not test and f not in NOREAD_SKIP:
             texts[f] = _code_text(f, read(osp.join(kit, f)))
-    words = {f: set(re.findall(r'[A-Za-z_][\w-]*', t)) for f, t in texts.items()}
+    word_rx = re.compile(r'[A-Za-z_][\w-]*')
+    dyn_rx = re.compile(r'[\w.-]+\.(?:\$|\{|[\'"`]\s*\+)')
+    words = {f: set(word_rx.findall(t)) for f, t in texts.items()}
+    dyn = {f: '\n'.join(dyn_rx.findall(t)) for f, t in texts.items()}
     q, out = r'''['"`]''', {}
     for key in keys:
         s, hit = key.split('.'), ''
+        last = s[-1]
+        is_w = bool(word_rx.fullmatch(last))
+        pref_dot = key.rsplit('.', 1)[0] + '.' if len(s) > 1 else ''
+        w0_ok, w2_ok = not word_rx.fullmatch(s[0]), len(s) > 1 and not word_rx.fullmatch(s[-2])
         rx = [q + re.escape(key) + r'''['"`.]''']
         if len(s) > 1:
-            a, b = re.escape(s[-2]), re.escape(s[-1])
+            a, b = re.escape(s[-2]), re.escape(last)
             rx += [re.escape(key.rsplit('.', 1)[0]) + r'''\.(?:\$|\{|['"`]\s*\+)''', r'(?<![\w-])' + a + r'\??\.' + b + r'(?![\w-])',
                    q + a + q + r'\s*\]\s*\[\s*' + q + b + q, r'''get\(\s*['"]''' + a + r'''['"].*get\(\s*['"]''' + b + "['\"]"]
             rx += [q + r'\.'.join(re.escape(x) if j != i else r'(?:\{[^}\n]*\}|\$\(?[\w.]+\)?)' for j, x in enumerate(s)) + q for i in range(1, len(s) - 1)]   # docs.{k}.code, "docs.$kind.code"
         # weak: the last word quoted or a member; a dict literal's key ('w': ...) or a compare (== 'w') is no read
-        strong, weak = re.compile('|'.join(rx)), re.compile(r'(?<![=!]=)(?<![=!]= )' + q + re.escape(s[-1]) + q + r'(?!\s*:)|[.$]' + re.escape(s[-1]) + r'(?![\w-])')
+        strong, weak = re.compile('|'.join(rx)), re.compile(r'(?<![=!]=)(?<![=!]= )' + q + re.escape(last) + q + r'(?!\s*:)|[.$]' + re.escape(last) + r'(?![\w-])')
         for f, t in texts.items():
-            if s[-1] not in words[f] and (len(s) < 2 or s[-2] not in words[f]):
-                continue
-            m = strong.search(t) or (weak.search(t) if s[0] in words[f] and (len(s) < 3 or s[-2] in words[f]) else None)   # a section read: its parent named too
+            wf = words[f]
+            has_last = not is_w or last in wf
+            if len(s) == 1:
+                if not has_last:
+                    continue
+            else:
+                has_pair = has_last and (w2_ok or s[-2] in wf or w0_ok or s[0] in wf)
+                if not has_pair and (not dyn[f] or pref_dot not in dyn[f]):
+                    continue
+            m = strong.search(t) or (weak.search(t) if has_last and (w0_ok or s[0] in wf) and (len(s) < 3 or w2_ok or s[-2] in wf) else None)   # a section read: its parent named too
             if m:
                 hit = f'{f}:{t.count(chr(10), 0, m.start()) + 1}'
                 break
