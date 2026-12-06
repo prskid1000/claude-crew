@@ -496,7 +496,10 @@ def test_migration_verbs_take_a_and_verb():
     import importlib, inspect
     from _kit import adapters
     lb = importlib.import_module('crafty.lib.liquibase')   # kitlib/crafty/lib/liquibase.py
-    bad = [f'{n}.{v}' for n, ad in adapters.ADAPTERS.get('migration', {}).items() for v, fn in ad.items()
+    if 'liquibase' not in adapters.ADAPTERS.get('migration', {}):
+        importlib.reload(lb)   # first imported under another test's swapped registry
+    assert adapters.invoke('migration', 'liquibase', 'appendOnly', {'file': 'x.xml'}) is False   # the fn(a, verb) path seed hit
+    bad =[f'{n}.{v}' for n, ad in adapters.ADAPTERS.get('migration', {}).items() for v, fn in ad.items()
            if callable(fn) and not _binds(inspect.signature(fn), {}, 'v')]
     assert not bad and _binds(inspect.signature(lb.repo_check), {}) and _binds(inspect.signature(lb.discovered_set), {})   # check.py: check(a)
 
