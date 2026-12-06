@@ -556,9 +556,68 @@ def agent_perf(tasks, now=None, days=14):
     return {'roles': roles, 'rollup': ro, 'days': days}
 
 
+def perf_day_rows(tasks, dk, now=None):
+    """Daily series rows from agent_perf merged into existing Per day heatmap groups (Outcomes, Delivery, Usage, Kit health);
+    skips metrics already shown natively (e.g. came back) and omits unrecorded series."""
+    if not dk:
+        return {}
+    p = agent_perf(tasks, now=now, days=max(14, len(dk)))
+    ro, nd = p['rollup'], len(dk)
+
+    def fv(v, unit=''):
+        if v is None:
+            return '—'
+        v = float(v)
+        s = f'{v / 1e6:.1f}M' if v >= 1e6 else f'{v / 1e3:.0f}k' if v >= 1e4 else str(int(v)) if v == int(v) else str(v)
+        return f'{s}{unit}'
+
+    def mk(grp, name, met, role, kind, unit, cls='', title=''):
+        x = ro.get((role, met))
+        if not x:
+            return None
+        by_d = {c['day']: c for c in x['cells']}
+        vals = [by_d[d]['v'] if d in by_d else None for d in dk]
+        if not any(v is not None for v in vals):
+            return None
+        num_v = [float(v) for v in vals if v is not None]
+        if kind == 'pct':
+            tot = f"{round(sum(num_v) / len(num_v))}%"
+        elif kind == 'count':
+            tot = fv(sum(num_v), unit)
+        else:
+            tot = fv(round(sum(num_v) / len(num_v), 1), unit)
+        tips = [f"{fv(by_d[d]['v'], unit)} · n {by_d[d]['n']}" if d in by_d and by_d[d]['v'] is not None else 'no sample' for d in dk]
+        return {'grp': grp, 'n': name, 'mk': f'perf-{met}-{role.replace(" ", "-")}', 'cls': cls, 'd': list(dk),
+                'v': [float(v) if v is not None else None for v in vals], 'tx': [fv(v, unit) if v is not None else '' for v in vals],
+                't': tot, 'title': title or f'{name} ({role}); right column: {"sum" if kind == "count" else "period avg"}', 'tips': tips}
+
+    by_grp = {'out': [], 'mr': [], 'usage': [], 'kit': []}
+    for spec in (
+        ('out', 'first-pass rate', 'first', 'all agents', 'pct', '%', 'ws', 'QA first pass rate % per day; right column: average'),
+        ('out', 'fix rounds (median)', 'rounds', 'all agents', 'median', '', 'fh l-watch', 'Median fix rounds per task per day'),
+        ('mr', 'start to promoted p50', 'promo', 'all agents', 'median', ' h', '', 'Median hours from start to promoted per day'),
+        ('usage', 'tokens per finished task', 'cost', 'all agents', 'mean', '', '', 'Mean tokens per finished task per day'),
+        ('kit', 'failed / stopped steps', 'failed', 'all agents', 'pct', '%', 'fh l-act', 'Failed / stopped step rate % per day'),
+        ('kit', 'guard blocks / h', 'guard', 'all agents', 'ratio', '', 'fh l-act', 'Guard blocks per agent-hour per day'),
+    ):
+        r = mk(*spec)
+        if r:
+            by_grp[r.pop('grp')].append(r)
+    owner_roles = [r for r in p['roles'] if (r, 'owner') in ro and any(c['v'] for c in ro[(r, 'owner')]['cells'] if c['day'] in dk)]
+    if owner_roles:
+        ordered = (['all agents'] if 'all agents' in owner_roles else []) + [r for r in owner_roles if r != 'all agents']
+        for i, role in enumerate(ordered):
+            nm = 'owner corrections' if i == 0 else f'owner corrections · {role}'
+            r = mk('kit', nm, 'owner', role, 'count', '', 'fh l-act', f'Owner corrections logged per day ({role})')
+            if r:
+                r.pop('grp')
+                by_grp['kit'].append(r)
+    return by_grp
+
+
 def format_agent_perf_html(p, h, runs_href='#sec-runs'):
-    """Agent performance: one compact heatmap per metric, rows = roles + all agents, 14 day cells + 7 d vs previous 7 d arrow;
-    '—' = not recorded, n < 5 faded, today outlined, the tooltip gives n and the value, each cell links to the runs."""
+    """Agent performance: one unified dashboard heatmap (.gks.w1.dyh / .hm.dy), rows = metrics & roles + all agents, 14 day cells
+    + 7 d vs previous 7 d arrow; '—' = not recorded, n < 5 faded, today outlined, cell tooltip gives n & value and links to runs."""
     e = h.e
 
     def fv(v):   # tokens as k / M, whole numbers without a decimal
@@ -567,52 +626,59 @@ def format_agent_perf_html(p, h, runs_href='#sec-runs'):
         v = float(v)
         return f'{v / 1e6:.1f}M' if v >= 1e6 else f'{v / 1e3:.0f}k' if v >= 1e4 else str(int(v)) if v == int(v) else str(v)
 
-    def pct(v, mx, better, kind):
+    def pct(v, mx, kind):
         if v is None or float(v) <= 0:
             return 0
         s = float(v) / 100.0 if kind == 'pct' else (float(v) / mx if mx > 0 else 0.0)
         return min(85, max(12, round(15 + 70 * max(0.0, min(1.0, s)))))
 
-    out = []
+    def sort_roles(rs):
+        return (['all agents'] if 'all agents' in rs else []) + [r for r in rs if r != 'all agents']
+
+    ref_days = next((p['rollup'][(r, met)]['cells'] for met, _, _, _, _ in PERF_METRICS for r in p['roles'] if (r, met) in p['rollup']), None)
+    if not ref_days:
+        return "<p class=m>— not recorded yet</p>"
+    nd = len(ref_days)
+    last_i = nd - 1
+    heads = ''.join(f"<b{' class=nw' if i == last_i else ''}>{'Today' if i == last_i else e(c['day'][8:])}</b>" for i, c in enumerate(ref_days))
+    grid_head = f"<div class='gk gh'><span class=gn>metric · role</span><span class='gs0 hrs dy' style='--n:{nd}' aria-hidden=true>{heads}</span><span class=gc title='7 d vs previous 7 d'><small>7 d</small></span></div>"
+    empty_cells = f"<span class='gs hm dy' style='--n:{nd}' aria-hidden=true>{'<i></i>' * nd}</span>"
+    rows_html = []
     for met, label, kind, unit, better in PERF_METRICS:
-        rows = [r for r in p['roles'] if (r, met) in p['rollup']]
-        if not rows:
-            out.append(f"<h4 class=pm>{e(label)}</h4><p class=m>— not recorded yet</p>")
+        roles = sort_roles([r for r in p['roles'] if (r, met) in p['rollup']])
+        if not roles:
+            rows_html.append(f"<div class='gk gl0 pf-nr'><span class=gn>{e(label)}<small>not recorded yet</small></span>{empty_cells}<span class='gc z'>—</span></div>")
             continue
-        days = p['rollup'][(rows[0], met)]['cells']
-        vals = [float(c['v']) for r in rows for c in p['rollup'][(r, met)]['cells'] if c['v'] is not None]
+        vals = [float(c['v']) for r in roles for c in p['rollup'][(r, met)]['cells'] if c['v'] is not None]
         mx = max(vals) if vals else 0.0
         tone = 'g' if better > 0 else 'b'
-        last_i = len(days) - 1
-        head = ''.join(f"<th{' class=nw' if i == last_i else ''}>{'Today' if i == last_i else e(c['day'][8:])}</th>" for i, c in enumerate(days))
-        body = []
-        for r in rows:
+        multi = len(roles) > 1
+        for ri, r in enumerate(roles):
             x = p['rollup'][(r, met)]
-            tds = []
+            cells = []
             for i, c in enumerate(x['cells']):
-                a = pct(c['v'], mx, better, kind)
+                a = pct(c['v'], mx, kind)
                 cls = ' '.join(k for k in (tone if a else '', 'fd' if c['v'] is not None and c['n'] < 5 else '',
                                             'nw' if i == last_i else '', 'hi' if a >= 55 else '') if k)
                 st = f" style='--a:{a}%'" if a else ''
-                tds.append(f"<td{' class=' + repr(cls) if ' ' in cls else (' class=' + cls if cls else '')}{st}>"
-                           f"<a href='{runs_href}' title='{e(r)} · {c['day']} · n {c['n']} · "
-                           f"{e(fv(c['v']) + (unit if c['v'] is not None else ''))}'>{e(fv(c['v']))}</a></td>")
+                tip = f"{e(label)} · {e(r)} · {c['day']} · n {c['n']} · {e(fv(c['v']) + (unit if c['v'] is not None else ''))}"
+                cells.append(f"<i{' class=' + repr(cls) if ' ' in cls else (' class=' + cls if cls else '')}{st}><a href='{runs_href}' title='{tip}'>{e(fv(c['v']))}</a></i>")
             good = x['arrow'] and x['arrow'] != 'flat' and ((x['arrow'] == 'up') == (better > 0))
             arr = {'up': '▲', 'down': '▼', 'flat': '▶'}.get(x['arrow'], '—')
-            tip = (f"7 d {fv(x['now'])}{unit if x['now'] is not None else ''} vs previous 7 d {fv(x['prev'])}{unit if x['prev'] is not None else ''}"
-                   f" · n {x['n']}")
-            body.append(f"<tr><th scope=row>{e(r)}</th>{''.join(tds)}<td class='pa{' ok' if good else ' bad' if x['arrow'] not in ('', 'flat') else ''}' title='{e(tip)}'>{arr}</td></tr>")
-        out.append(f"<h4 class=pm>{e(label)}</h4><table class='tbl pf'><thead><tr><th>Role</th>{head}<th title='7 d vs previous 7 d'>7 d</th></tr></thead>"
-                   f"<tbody>{''.join(body)}</tbody></table>")
-    css = ("<style>.pf{table-layout:fixed;width:100%;border-collapse:separate;border-spacing:2px}.pf th,.pf td{border:0;padding:1px 2px}"
-           ".pf th:first-child,.pf tbody th{width:9em;text-align:left;padding-right:6px}.pf thead th{text-align:center}.pf thead th:first-child{text-align:left}"
-           ".pf thead th.nw{color:var(--sage2)}.pf td:not(.pa){border-radius:3px;text-align:center;font-size:11px;line-height:19px;"
-           "font-weight:600;background:var(--sf2);--a:0%}.pf td.g{background:color-mix(in srgb,var(--sage2) var(--a),var(--sf2))}"
-           ".pf td.b{background:color-mix(in srgb,var(--act) var(--a),var(--sf2))}.pf td.hi{color:var(--hmt,var(--fg))}"
-           ".pf td.nw{box-shadow:inset 0 0 0 1.5px var(--sage2)}.pf td:not(.pa):hover{box-shadow:inset 0 0 0 1.5px var(--fg)}"
-           ".pf td.fd{opacity:.48}.pf td.pa{text-align:center}.pf td.pa.ok{color:var(--sage2)}.pf td.pa.bad{color:var(--act)}"
-           ".pf td a{display:block;color:inherit;text-decoration:none}</style>")
-    return css + ''.join(out)
+            tip = f"7 d {fv(x['now'])}{unit if x['now'] is not None else ''} vs previous 7 d {fv(x['prev'])}{unit if x['prev'] is not None else ''} · n {x['n']}"
+            gn = f"{e(label)}<small>{e(r)}</small>" if ri == 0 else e(r)
+            rc = 'gk gl0' if ri == 0 else ('gk fk' if multi else 'gk')
+            rows_html.append(f"<div class='{rc}'><span class=gn>{gn}</span>"
+                             f"<span class='gs hm dy' style='--n:{nd}' role=img aria-label='{e(label)} {e(r)}'>{''.join(cells)}</span>"
+                             f"<span class='gc pa{' ok' if good else ' bad' if x['arrow'] not in ('', 'flat') else ''}' title='{e(tip)}'>{arr}</span></div>")
+    css = ("<style>.pf .hm.dy{height:22px}.pf .hm.dy i{line-height:22px;font-size:11px;font-weight:600;--a:0%;background:var(--sf2);border-radius:3px}"
+           ".pf .hm.dy i.g{background:color-mix(in srgb,var(--sage2) var(--a),var(--sf2))}.pf .hm.dy i.b{background:color-mix(in srgb,var(--act) var(--a),var(--sf2))}"
+           ".pf .hm.dy i.hi{color:var(--hmt,var(--fg))}.pf .hm.dy i.fd{opacity:.48}.pf .hm.dy i.nw{box-shadow:inset 0 0 0 1.5px var(--sage2)}"
+           ".pf .hm.dy i:hover{box-shadow:inset 0 0 0 1.5px var(--fg)}.pf .hm.dy i a{display:block;color:inherit;text-decoration:none}"
+           ".pf .gc.pa{text-align:center}.pf .gc.pa.ok{color:var(--sage2)}.pf .gc.pa.bad{color:var(--act)}.pf .hrs.dy b.nw{color:var(--sage2)}"
+           ".pf .pf-nr .gn{color:var(--mt)}.pf .lgk.b{background:var(--act)}</style>")
+    lg = "<div class=hk><span><i class='lgk r'></i>higher is better · <i class='lgk b'></i>lower is better · outlined = today · faded = n &lt; 5 · 7 d arrow = vs prior 7 d</span></div>"
+    return f"{css}<div class='tw mhw pf'><div class='gks w1 dyh fhm' data-mk=agent-perf style='--n:{nd}'>{grid_head}{''.join(rows_html)}</div>{lg}</div>"
 
 
 def outcome_stats(days=None, stats_from=None):
@@ -882,10 +948,22 @@ def format_delivery_html(s, up, more=(), blocks='', clock=None, h=None):
         more = [m for m in (more or []) if m]
         qa_h = next((m for m in more if m.get('g') == 'qa' and m.get('hd')), None)
         more = [m for m in more if not (m.get('g') == 'qa' and m.get('hd'))]
+        p_grp = perf_day_rows(s.get('tasks') or [], dk, now=at)
+        more_merged = []
+        for idx_m, m in enumerate(more):
+            more_merged.append(align(m))
+            if not m.get('hd') and (idx_m + 1 == len(more) or more[idx_m + 1].get('hd')):
+                cur_g = next((more[j].get('g') for j in range(idx_m, -1, -1) if more[j].get('hd')), '')
+                if cur_g in ('usage', 'kit') and p_grp.get(cur_g):
+                    more_merged.extend(p_grp.pop(cur_g))
         grp = lambda gname, hd, cn, ex='': {'hd': hd, 'g': gname, 'cn': cn, 'ex': ex}
+        for gk_x, g_label in (('usage', 'Usage'), ('kit', 'Kit health')):
+            if p_grp.get(gk_x):
+                more_merged.extend([grp(gk_x, g_label, '')] + p_grp[gk_x])
         qa_ex = f" &#183; {e(_s(qa_h.get('cn')) + ' checks')} {_s(qa_h.get('ex'))}" if qa_h else ''
-        all_rows = ([grp('mr', 'Delivery', '', e(dl_ex))] + repo_rows + sum_rows + f_rows
-                    + [grp('out', 'Outcomes and test checks' if qa_h else 'Tasks by outcome', len(stasks), f'{e(ob_ex)}{qa_ex}')] + ob_rows + [align(m) for m in more])
+        all_rows = ([grp('mr', 'Delivery', '', e(dl_ex))] + repo_rows + sum_rows + f_rows + p_grp.get('mr', [])
+                    + [grp('out', 'Outcomes and test checks' if qa_h else 'Tasks by outcome', len(stasks), f'{e(ob_ex)}{qa_ex}')]
+                    + ob_rows + p_grp.get('out', []) + more_merged)
         legend = h.legend(f'outlined = today · {h.split_legend()}', "a cell = that day's value, shaded by the row's peak · the right column: 7 days (sum, or as the row's tooltip says) · a group header folds its rows · a click on a task row's cell or runs started filters the tasks and runs · est. cost and tokens: a tile per type, each shaded by its own 7-day peak; a narrow cell shows the total over a bar · hover a cell for every value and its cost")
         day_card = h.fold('dl-days', 'Per day', f"{len(mrs)} MRs{f' · lead time p50 {n1(lead_all)} h' if lead_all is not None else ''}",
                           f"{h.day_heat(all_rows, dk, 'series · day')}{legend}{f'<p class=m>{no_mr} task(s) without an MR (outcome rows: no MR)</p>' if no_mr else ''}",

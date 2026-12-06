@@ -2194,37 +2194,27 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     head_sec = (f"<div class=meta><span id=age class=chip title='Last sweep {at.strftime('%Y-%m-%d %H:%M')} (times: UTC{io[-6:]})' data-at='{io}' data-next='{e(next_min)}'></span>"
                 f"<span id=nx title='{e(j.get('next'))}' data-due='{due_at}' data-dn='{e(due_min)}' data-tail='{e(nx_tail)}'>next {due_at}</span>"
                 f"<span id=lvs class=chip data-rs='{rnd(num(ss.param('dashboard.keepAliveSec')))}' hidden></span></div>"
-                f"<nav class=jl aria-label='Sections'>{''.join(f'<a href={chr(39)}#sec-{a}{chr(39)}>{b}</a>' for a, b in (('flags', 'Flags'), ('runs', 'Runs'), ('machine', 'Machine'), ('perf', 'Agent performance'), ('trends', 'Per day'), ('tuning', 'Tuning')))}"
+                f"<nav class=jl aria-label='Sections'>{''.join(f'<a href={chr(39)}#sec-{a}{chr(39)}>{b}</a>' for a, b in (('flags', 'Flags'), ('runs', 'Runs'), ('machine', 'Machine'), ('trends', 'Per day'), ('tuning', 'Tuning')))}"
                 f"<span class='chip lv ACT'>{n_act} ACT</span><span class='chip lv WATCH'>{n_watch} WATCH</span></nav><span id=kc-title hidden>{e(title)}</span>{ps(sx_p.get('keys'))}")
     tbar = ("<div class=sp></div>"
             "<div class=tb><input id=q type=search placeholder='Filter  ( / )' aria-label='Filter the page'><button id=ar class=ib type=button aria-pressed=true aria-label='Auto-refresh on each new sweep' title='Auto-refresh on each new sweep'>"
             "<svg viewBox='0 0 24 24' width=16 height=16 aria-hidden=true><path d='M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4' fill=none stroke=currentColor stroke-width=2 stroke-linecap=round /></svg></button>"
             "<button id=xa class=ga type=button>Expand all</button><button id=xc class=ga type=button>Collapse all</button><button id=tt class=ib type=button aria-label='Toggle theme' title='Toggle theme'>"
             "<svg viewBox='0 0 24 24' width=16 height=16 aria-hidden=true><path d='M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z' fill=currentColor /></svg></button></div></header>")
-    oc, perf, trends = None, None, None
-    if want('perf') or want('trends'):
+    oc, trends = None, None
+    if want('trends'):
         try:
             from bossy.lib import outcomes
             try:
                 oc = outcomes.outcome_stats(stats_from=ss.stats_cutoff())
             except Exception:
                 oc = None
-            if want('perf'):
-                try:
-                    perf = outcomes.format_agent_perf_html(outcomes.agent_perf((oc or {}).get('tasks') or []), h)
-                except Exception as ex:
-                    perf = f'<p class=m>Agent performance failed: {e(str(ex))}</p>'
-            if want('trends'):
-                try:
-                    trends = outcomes.format_delivery_html(oc, up, day_more, ps(up.get('spend')), h=h)
-                except Exception as ex:
-                    trends = f'<p class=m>Trends view failed: {e(str(ex))}</p>'
+            try:
+                trends = outcomes.format_delivery_html(oc, up, day_more, ps(up.get('spend')), h=h)
+            except Exception as ex:
+                trends = f'<p class=m>Trends view failed: {e(str(ex))}</p>'
         except Exception as ex:
-            err_h = f'<p class=m>Trends view failed: {e(str(ex))}</p>'
-            if want('perf'):
-                perf = perf or err_h
-            if want('trends'):
-                trends = trends or err_h
+            trends = f'<p class=m>Trends view failed: {e(str(ex))}</p>'
     row_full, runs_h = False, None
     if want('runs'):
         try:
@@ -2258,14 +2248,12 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
         secs['runs'] = section('runs', 'Runs', cnt, f'<p class=fclr hidden>Runs: <b></b> <button type=button>Clear</button></p>{ps(runs_h)}', open=True, extra=as_of)
     if want('machine'):
         secs['machine'] = section('machine', 'Machine and resources', '', ps(machine_html), extra=as_of)
-    if want('perf'):
-        secs['perf'] = section('perf', 'Agent performance', '', ps(perf), extra=as_of)
     if want('trends'):
         secs['trends'] = section('trends', 'Per day', '', ps(trends), extra=as_of)
     if want('tuning'):
         secs['tuning'] = section('tuning', 'Tuning', '', ps(tun_body), extra=tun_copy + as_of)
     secs = {k: ss.label_case(v) for k, v in secs.items()}
-    lay = ss.label_case(f'{brand}<!--kc:head-->{tbar}<main class=wrap><!--kc:flags--><!--kc:runs--><!--kc:machine--><!--kc:perf--><!--kc:trends--><!--kc:tuning-->'
+    lay = ss.label_case(f'{brand}<!--kc:head-->{tbar}<main class=wrap><!--kc:flags--><!--kc:runs--><!--kc:machine--><!--kc:trends--><!--kc:tuning-->'
                         + '<p id=nm class=empty hidden>No match.</p></main>')
     top = (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{'Supervisor' if parts else e(title)}</title>{fav}<style>{css}</style>"
            "<script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body>")
@@ -2273,7 +2261,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     tail = f'<script>{PAGE_JS}</script><script>{ss.STATS_JS}</script><script>{pop_js}</script><script>{dl.live_js()}</script><script>{ps(edit_js)}</script></body></html>'
     if not parts:
         return top + re.sub(r'<!--kc:(\w+)-->', lambda m: ps(secs.get(m.group(1))), lay) + tail
-    names = ['head', 'flags', 'runs', 'machine', 'perf', 'trends', 'tuning']   # the shell: each section's file by a script tag, then the layout
+    names = ['head', 'flags', 'runs', 'machine', 'trends', 'tuning']   # the shell: each section's file by a script tag, then the layout
     shell = (top + "<noscript>This page needs JavaScript.</noscript><script>window.KC_SEC={};KC_T0=Date.now();function kcSec(n,h,t){KC_SEC[n]=[h,t||[]]}</script>"
              + ''.join(f"<script src='/supervise-data/{n}.js'></script>" for n in names) + f'<script>{dl.boot_js(lay)}</script>' + tail)
     return {'shell': shell, 'secs': secs, 'names': names}

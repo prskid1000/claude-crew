@@ -31,7 +31,7 @@ def sv(kit_env, tmp_path, monkeypatch):
 
 
 def test_sweep_stale_osnext_and_checked(sv):
-    assert tuple(sv.SECTIONS) == ('head', 'flags', 'runs', 'machine', 'perf', 'trends', 'tuning')
+    assert tuple(sv.SECTIONS) == ('head', 'flags', 'runs', 'machine', 'trends', 'tuning')
     (sv.rd / 'supervise-report.json').write_text(json.dumps({'at': '2020-01-01T00:00:00Z'}), encoding='utf-8')
     sw0 = sv.live_data()['sweep']
     assert sw0['stale'] and sw0['age'] > 3600

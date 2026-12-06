@@ -50,4 +50,22 @@ def test_format_agent_perf_heatmap():
                                ('kitty', 'owner'): [(D, 1), (D, 1)]}, D)
     h = types.SimpleNamespace(e=lambda x: str(x or ''))
     out = outcomes.format_agent_perf_html({'roles': ['kitty', 'all agents'], 'rollup': ro, 'days': 14}, h)
-    assert 'style=\'--a:' in out and 'td.g{' in out and 'td.b{' in out and 'nw' in out
+    assert "data-mk=agent-perf" in out and "style='--a:" in out and '.hm.dy i.g{' in out and '.hm.dy i.b{' in out and 'nw' in out
+
+
+def test_perf_day_rows_merged_into_per_day():
+    import pathlib
+    at = '2026-12-05T06:00:00Z'
+    tasks = [{'at': at, 'qa': True, 'firstPass': True, 'back': False, 'rounds': 2, 'done': True, 'spend': 900, 'hStart': 5.0}]
+    dk = ['2026-12-04', '2026-12-05']
+    now = datetime.datetime(2026, 12, 5, 12, 0, tzinfo=datetime.timezone.utc)
+    orig_kp = outcomes.paths.kit_path
+    outcomes.paths.kit_path = lambda k: str(pathlib.Path('/nonexistent/signals.jsonl'))
+    try:
+        grp = outcomes.perf_day_rows(tasks, dk, now=now)
+    finally:
+        outcomes.paths.kit_path = orig_kp
+    assert [r['n'] for r in grp['out']] == ['first-pass rate', 'fix rounds (median)']
+    assert [r['n'] for r in grp['mr']] == ['start to promoted p50']
+    assert [r['n'] for r in grp['usage']] == ['tokens per finished task']
+    assert grp['kit'] == []

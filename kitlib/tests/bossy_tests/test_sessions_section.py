@@ -34,7 +34,7 @@ def test_stale_usage_callout(kit_env):
 def test_perf_per_day_and_tuning_split(kit_env):
     from bossy import kitbag_serve as ks
     from bossy.lib import dash_live as dl, supervise_resources as sr
-    assert tuple(ks.SECTIONS) == ('head', 'flags', 'runs', 'machine', 'perf', 'trends', 'tuning')
+    assert tuple(ks.SECTIONS) == ('head', 'flags', 'runs', 'machine', 'trends', 'tuning')
     j = {'at': '2026-12-06T16:00:00', 'next': 'NEXT 5 min', 'flags': [], 'agents': [], 'sessions': SESS, 'shells': [],
          'stats': {'params': [
              {'key': 'supervise.heartbeatMinutes', 'ctx': '_', 'value': 15, 'default': 15, 'source': 'default'},
@@ -46,14 +46,37 @@ def test_perf_per_day_and_tuning_split(kit_env):
               'why': 'test', 'days': [{'f': 10, 't': 15, 'c': 1}, {'f': 20, 't': 10, 'c': 1}, {'f': 'a', 't': 'b', 'c': 1}, {'f': 10, 't': None, 'c': 1}, None, {}, {'f': 1, 't': 2, 'c': 1}]},
          ], 'settings': {'misc.flag': {'value': True, 'default': False, 'source': 'local'}}}}
     pt = sr.format_supervise_html(j, parts=True)
-    assert pt['names'] == ['head', 'flags', 'runs', 'machine', 'perf', 'trends', 'tuning']
-    assert 'id=sec-perf' in pt['secs']['perf'] and 'Agent performance' in pt['secs']['perf']
-    assert 'id=sec-trends' in pt['secs']['trends'] and 'Per day' in pt['secs']['trends'] and 'id=trends' not in pt['secs']['perf']
+    assert pt['names'] == ['head', 'flags', 'runs', 'machine', 'trends', 'tuning']
+    assert 'perf' not in pt['secs'] and 'id=sec-trends' in pt['secs']['trends'] and 'Per day' in pt['secs']['trends']
     tun = pt['secs']['tuning']
     assert 'id=sec-tuning' in tun and 'id=sec-param-day' in tun and 'Settings' in tun and 'supervise.heartbeatMinutes' in tun and '[1,2]' in tun
     assert dl.section_dupes(pt['secs']) == []
     body, copy_btn, _ = sr._tuning_html(sr.page_helpers(j), j['stats'])
     assert 'Changed key' in body and 'copy as TSV' in copy_btn
+
+
+def test_machine_group_rollups_and_single_other_procs(kit_env):
+    from bossy.lib import supervise_resources as sr, supervise_stats as ss
+    assert ss.agent_cli({'Name': 'claude.exe.old.12345.67'})
+    soft = float(ss.param('writes.softGBPerHour'))
+    hard = float(ss.param('writes.hardGBPerHour'))
+    j = {'at': '2026-12-06T16:00:00Z', 'next': 'NEXT 5 min', 'flags': [], 'agents': [], 'sessions': SESS, 'shells': [],
+         'resources': [{'name': 'build web-ui', 'gb': 2.5, 'by': 'web-ui'}, {'name': 'slot 1', 'gb': 1.0, 'by': 'worker'}],
+         'stats': {'cpu': {'samples': [{'at': '2026-12-06T15:55:00Z', 's': 60, 'all': 25.0, 'o': 10.0,
+                                        'g': {'build web-ui': 5.0, 'slot 1': 2.0}, 'm': {'build web-ui': 2.5},
+                                        'top': [{'n': 'MsMpEng', 'p': 4.0}, {'n': 'chrome', 'p': 3.0}]}]},
+                   'writes': {'rows': [{'n': 'build web-ui', 'a': '', 'c': '', 'h': [hard + 1.0] * 24, 'now': hard + 1.0, 'peak': hard + 1.0, 'avg': hard + 1.0, 'day': hard + 1.0, 'd7': hard + 1.0},
+                                       {'n': 'slot 1', 'a': '', 'c': '', 'h': [soft + 0.1] * 24, 'now': soft + 0.1, 'peak': soft + 0.1, 'avg': soft + 0.1, 'day': soft + 0.1, 'd7': soft + 0.1}]},
+                   'gate': {'h0': '2026-12-05T17:00:00', 'rows': [{'name': 'web build', 'done': 2, 'min': 5, 'failed': 0, 'waitAvg': 0.5, 'waitMax': 1.0, 'hours': [[1, 2.0, 0.5]] * 24}]}}}
+    mh = sr.format_supervise_html(j, parts=True, only=('machine',))['secs']['machine']
+    assert "data-g='rg-op'" in mh and "data-g='rg-op-av'" not in mh and 'rgh-f' in mh and 'hot' in mh and 'warn' in mh
+    # Group header rows carry aggregated heatmap spans right on .rgh
+    for g in ('rg-build', 'rg-slot', 'rg-op'):
+        seg = mh.split(f"data-g='{g}'")[1].split('</div>')[0]
+        assert "<span data-mv=c class='gs hm sp'" in seg
+    # Whole machine comes first, no separate Other processes inside rg-machine
+    mach_seg = mh.split("data-g='rg-machine'")[1].split("data-g='rg-")[0]
+    assert mach_seg.index('Whole machine') < mach_seg.index('kit-owned') and 'Other processes' not in mach_seg
 
 
 def test_session_join(kit_env):
