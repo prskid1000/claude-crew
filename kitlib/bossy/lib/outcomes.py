@@ -557,8 +557,8 @@ def agent_perf(tasks, now=None, days=14):
 
 
 def format_agent_perf_html(p, h, runs_href='#sec-runs'):
-    """Agent performance: one small table per metric, rows = roles + all agents, 14 day cells + 7 d vs previous 7 d arrow;
-    '—' = not recorded, n < 5 faded, the tooltip gives n and the value, each cell links to the runs."""
+    """Agent performance: one compact heatmap per metric, rows = roles + all agents, 14 day cells + 7 d vs previous 7 d arrow;
+    '—' = not recorded, n < 5 faded, today outlined, the tooltip gives n and the value, each cell links to the runs."""
     e = h.e
 
     def fv(v):   # tokens as k / M, whole numbers without a decimal
@@ -566,27 +566,53 @@ def format_agent_perf_html(p, h, runs_href='#sec-runs'):
             return '—'
         v = float(v)
         return f'{v / 1e6:.1f}M' if v >= 1e6 else f'{v / 1e3:.0f}k' if v >= 1e4 else str(int(v)) if v == int(v) else str(v)
+
+    def pct(v, mx, better, kind):
+        if v is None or float(v) <= 0:
+            return 0
+        s = float(v) / 100.0 if kind == 'pct' else (float(v) / mx if mx > 0 else 0.0)
+        return min(85, max(12, round(15 + 70 * max(0.0, min(1.0, s)))))
+
     out = []
-    for met, label, _, unit, better in PERF_METRICS:
+    for met, label, kind, unit, better in PERF_METRICS:
         rows = [r for r in p['roles'] if (r, met) in p['rollup']]
         if not rows:
             out.append(f"<h4 class=pm>{e(label)}</h4><p class=m>— not recorded yet</p>")
             continue
         days = p['rollup'][(rows[0], met)]['cells']
-        head = ''.join(f"<th>{e(c['day'][8:])}</th>" for c in days)
+        vals = [float(c['v']) for r in rows for c in p['rollup'][(r, met)]['cells'] if c['v'] is not None]
+        mx = max(vals) if vals else 0.0
+        tone = 'g' if better > 0 else 'b'
+        last_i = len(days) - 1
+        head = ''.join(f"<th{' class=nw' if i == last_i else ''}>{'Today' if i == last_i else e(c['day'][8:])}</th>" for i, c in enumerate(days))
         body = []
         for r in rows:
             x = p['rollup'][(r, met)]
-            tds = ''.join(f"<td{' class=fd' if c['n'] < 5 else ''}><a href='{runs_href}' title='{e(r)} · {c['day']} · n {c['n']} · "
-                          f"{e(fv(c['v']) + (unit if c['v'] is not None else ''))}'>{e(fv(c['v']))}</a></td>" for c in x['cells'])
+            tds = []
+            for i, c in enumerate(x['cells']):
+                a = pct(c['v'], mx, better, kind)
+                cls = ' '.join(k for k in (tone if a else '', 'fd' if c['v'] is not None and c['n'] < 5 else '',
+                                            'nw' if i == last_i else '', 'hi' if a >= 55 else '') if k)
+                st = f" style='--a:{a}%'" if a else ''
+                tds.append(f"<td{' class=' + repr(cls) if ' ' in cls else (' class=' + cls if cls else '')}{st}>"
+                           f"<a href='{runs_href}' title='{e(r)} · {c['day']} · n {c['n']} · "
+                           f"{e(fv(c['v']) + (unit if c['v'] is not None else ''))}'>{e(fv(c['v']))}</a></td>")
             good = x['arrow'] and x['arrow'] != 'flat' and ((x['arrow'] == 'up') == (better > 0))
             arr = {'up': '▲', 'down': '▼', 'flat': '▶'}.get(x['arrow'], '—')
             tip = (f"7 d {fv(x['now'])}{unit if x['now'] is not None else ''} vs previous 7 d {fv(x['prev'])}{unit if x['prev'] is not None else ''}"
                    f" · n {x['n']}")
-            body.append(f"<tr><th scope=row>{e(r)}</th>{tds}<td class='pa{' ok' if good else ' bad' if x['arrow'] not in ('', 'flat') else ''}' title='{e(tip)}'>{arr}</td></tr>")
+            body.append(f"<tr><th scope=row>{e(r)}</th>{''.join(tds)}<td class='pa{' ok' if good else ' bad' if x['arrow'] not in ('', 'flat') else ''}' title='{e(tip)}'>{arr}</td></tr>")
         out.append(f"<h4 class=pm>{e(label)}</h4><table class='tbl pf'><thead><tr><th>Role</th>{head}<th title='7 d vs previous 7 d'>7 d</th></tr></thead>"
                    f"<tbody>{''.join(body)}</tbody></table>")
-    return '<style>.pf{table-layout:fixed;width:100%}.pf th:first-child{width:9em}.pf td.fd{opacity:.45}.pf td.pa.ok{color:#2a8}.pf td.pa.bad{color:#d55}.pf td a{color:inherit;text-decoration:none}</style>' + ''.join(out)
+    css = ("<style>.pf{table-layout:fixed;width:100%;border-collapse:separate;border-spacing:2px}.pf th,.pf td{border:0;padding:1px 2px}"
+           ".pf th:first-child,.pf tbody th{width:9em;text-align:left;padding-right:6px}.pf thead th{text-align:center}.pf thead th:first-child{text-align:left}"
+           ".pf thead th.nw{color:var(--sage2)}.pf td:not(.pa){border-radius:3px;text-align:center;font-size:11px;line-height:19px;"
+           "font-weight:600;background:var(--sf2);--a:0%}.pf td.g{background:color-mix(in srgb,var(--sage2) var(--a),var(--sf2))}"
+           ".pf td.b{background:color-mix(in srgb,var(--act) var(--a),var(--sf2))}.pf td.hi{color:var(--hmt,var(--fg))}"
+           ".pf td.nw{box-shadow:inset 0 0 0 1.5px var(--sage2)}.pf td:not(.pa):hover{box-shadow:inset 0 0 0 1.5px var(--fg)}"
+           ".pf td.fd{opacity:.48}.pf td.pa{text-align:center}.pf td.pa.ok{color:var(--sage2)}.pf td.pa.bad{color:var(--act)}"
+           ".pf td a{display:block;color:inherit;text-decoration:none}</style>")
+    return css + ''.join(out)
 
 
 def outcome_stats(days=None, stats_from=None):
