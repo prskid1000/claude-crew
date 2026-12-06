@@ -5,7 +5,7 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest; the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) · 2 usage · 3 restart refused: the host stayed busy.
-Sections: L19 helpers · L299 intest · L635 deploy · L697 plan · L1046 run · L1097 restart · L1191 supervise"""
+Sections: L19 helpers · L299 intest · L635 deploy · L697 plan · L1046 run · L1099 restart · L1193 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -650,12 +650,12 @@ def deploy(action: str = 'plan', *, env: list = None, mrs: list = None, run='', 
     if action in ('schedule', 'watch'):
         from bossy.lib import deploy_schedule as ds
         if not envs:
-            print('usage: deploy schedule -Env <target>[,..] [-Mrs <refs> | -Repo <names>] [-After <consumer>=<producer>,..] [-Strict ..] [-Mode auto|parallel|serial] [-Decision <id>] [-Json] · deploy watch -Env <target>[,..] [-Started <name>=<sha>,..] [-Finished <name>=success|failed,..] [-WaitMinutes]')
+            print('usage: deploy schedule -Env <target>[,..] [-Mrs <refs> | -Repo <names>] [-After <consumer>=<producer>,..] [-Strict ..] [-Mode auto|parallel|serial] [-Decision <id>] [-Json] · deploy watch -Env <target>[,..] [-Started <name>=<sha>,..] [-Finished <name>=success|failed|skipped,..] [-Note <why skipped>] [-WaitMinutes]')
             return 2
         if action == 'schedule':
             return ds.schedule(envs, mrs_l, config.split_list(repo or []), config.split_list(after or []), config.split_list(strict or []), mode, decision, json_)
         return ds.watch(envs, config.split_list(started or []), config.split_list(finished or []),
-                        wait_minutes if wait_minutes is not None else util.fparam('deploy.pipelineWaitMinutes'), json_)
+                        wait_minutes if wait_minutes is not None else util.fparam('deploy.pipelineWaitMinutes'), json_, note)
     if action == 'restart':
         if not envs:
             print('usage: deploy restart -Env <target>[,<target>..] [-Service <a,b>] [-WaitMinutes 20] [-Ungated] [-Agent <ids>]')
@@ -1050,9 +1050,9 @@ def deploy_run(to, repo, mrs, decision, agent):
     if not rows:
         print(f"deploy run: no repos[].deploys[] row with target {to}{f' in {repo}' if repo else ''}")
         return 2
-    word = ''
-    if decision:
-        r = util.kit_cmd('orch', ['decide', 'check', '-Id', decision, '-Gate', 'deploy', '-Item', to] + (['-Use', '-Agent', agent] if agent else []))
+    word, chk = '', ['decide', 'check', '-Id', decision, '-Gate', 'deploy', '-Item', to]
+    if decision:   # checked here, used only once a target's deploy starts: a run that fails first leaves the word unused
+        r = util.kit_cmd('orch', chk + (['-Agent', agent] if agent else []))
         word = ' '.join(r.out.split('\n'))
     if not word.startswith('WORD '):
         print(f"REFUSED deploy run -To {to}: no person's deploy word (decide record -Gate deploy -Item {to}, then -Decision <id>){f': {word}' if word else ''}")
@@ -1092,6 +1092,8 @@ def deploy_run(to, repo, mrs, decision, agent):
         ref = next((x for x in (o.get('url'), o.get('id')) if x), '')
         note = f" · {o['note']}" if o.get('note') else ''
         print(f"{'DEPLOY' if o.get('id') else 'FAILED'} {r.get('name')} -> {to} ({kd}){f': {ref}' if o.get('id') else ''}{note}")
+        if o.get('id') and o.get('id') != 'manual' and agent:   # manual: only waits for a person
+            util.kit_cmd('orch', chk + ['-Use', '-Agent', agent])
 
 
 # ---- restart: an ssh deploy's services, gated by its busy check right before each restart

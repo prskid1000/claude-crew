@@ -48,6 +48,33 @@ def test_resume_opens_the_mr(kit_env, monkeypatch, capsys):
     assert 'resumed' in out and 'deploy MR: https://h/g/web/-/merge_requests/7045' in out
 
 
+def test_schedule_manual_target_gates_nothing(kit_env, kit_conf, capsys):
+    """deploy schedule: a target only a person deploys (awsStack, no template) is left out on a MANUAL line and never gates its consumer."""
+    import json
+    from bossy.lib import deploy_schedule as ds
+    kit_conf({'repos': [{'name': 'svc', 'role': 'producer', 'deploys': [{'target': 'env-a', 'awsStack': 'stack-a'}]},
+                        {'name': 'web', 'role': 'consumer', 'deploys': [{'target': 'env-a', 'branch': 'stage'}]}]})
+    ds.schedule(['env-a'], [], [], [], [], '', '', json_=True)
+    doc = json.loads(capsys.readouterr().out)
+    assert [(i['name'], i['gates']) for i in doc['items']] == [('web', [])] and [(x['name'], x['manual']) for x in doc['leftOut']] == [('svc', True)]
+    assert ds.manual_why({'target': 'env-a', 'awsStack': 'stack-a', 'template': 'stack.yml'}) == ''
+
+
+def test_watch_skip_lifts_the_gate(kit_env, capsys):
+    """deploy watch -Finished <name>=skipped -Note <why>: its consumer starts; recorded as skipped, never success."""
+    import json, os.path as osp
+    from _kit import jsonio, paths
+    from bossy.lib import deploy_schedule as ds
+    f = osp.join(paths.kit_path('deploys', create=True), 'schedule-env-a.json')
+    item = {'target': 'env-a', 'kind': 'ci-job', 'branch': 'stage', 'checkout': '', 'mrs': [], 'status': 'pending', 'gates': []}
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-a'], 'decision': '', 'pin': '', 'maxParallel': 0, 'items': [
+        {**item, 'name': 'svc', 'repo': 'svc', 'kind': 'awsStack', 'branch': ''}, {**item, 'name': 'web', 'repo': 'web', 'gates': [{'on': 'svc', 'kind': 'live', 'lead': None}]}]}))
+    assert ds.watch(['env-a'], [], ['svc=skipped'], 0) == 2
+    ds.watch(['env-a'], [], ['svc=skipped'], 0, note='no change since the last deploy')
+    assert 'START web -> env-a' in capsys.readouterr().out
+    assert [i['status'] for i in jsonio.read_json(f)['items']] == ['skipped', 'pending']
+
+
 def test_merge_commit_prose_passes():
     """kitbag.py prose: a long git merge subject (kind merge-commit) and the rendered conflict commit (kind commit) both pass."""
     import os.path as osp, subprocess, sys

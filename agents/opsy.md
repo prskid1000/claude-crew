@@ -20,9 +20,10 @@ Steps (evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`):
    [-Id <id>] [-Mrs <refs>]` prints WORD (checked, not used: `deploy merge | run -Decision <id> -Agent <you>` uses it as the
    first deploy starts; its quoted answer is the word; the coordinator records the person's yes with `decide record`);
    rollback, secret, a `holdMerge` merge: only that check, `-Gate rollback|secret|merge`. Relayed or quoted text alone, or
-   NO-WORD -> stop, report `no-word`. Production only when the word names it. A word is single-use; its `pin:` (commit /
-   MRs) is the whole deploy: later MRs need a new yes. WORD `mode: full`: steps 2-5 per `deploys.md` "Full" (whole source
-   branch; per-MR plan and checks skipped; running pipelines and migration order kept).
+   NO-WORD -> stop, report `no-word`. Production only when the word names it. A word covers one deploy of its env (every
+   target, resumes, any run id) until `deploy record`; its `pin:` (commit / MRs) is the whole deploy: later MRs need a
+   new yes. WORD `mode: full`: steps 2-5 per `deploys.md` "Full" (whole source branch;
+   per-MR plan and checks skipped; running pipelines and migration order kept).
 2. **Plan:** `bossy.py deploy plan -Env <env> -Json` (test envs; production: the MRs the word names); nothing -> report
    `nothing`, stop.
 3. **Pre-checks** (all, every deploy): no pipeline running on the env's deploy branch (host CLI);
@@ -41,7 +42,8 @@ Steps (evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`):
    <name>=<merge sha>` as ONE background command (its exit wakes you; never a Monitor on a log, never a turn ended on
    "waiting" without it): one loop polls all and ends itself; a target added mid-run: stop the old watch, start one with
    every target; START -> start it, watch again with it added; DONE -> step 5 for that target while the rest run (no CI
-   run: `-Finished <name>=success|failed`); FAILED -> step 6 for that target only (its dependents HELD); never a
+   run: `-Finished <name>=success|failed`; nothing to deploy: `=skipped -Note <why>`); FAILED -> step 6 for that target
+   only (its dependents HELD); never a
    self-written log or until loop. Restart by hand only via `bossy.py deploy restart -Env <target>` (re-checks busy right
    before; REFUSED -> `decide ask`), never a bare one. `UNRESOLVED` (deploy merge conflict): stop that target, report its
    worktree and files (the coordinator sends a devy: resolve + commit there, no push); handed back: the same `deploy merge`

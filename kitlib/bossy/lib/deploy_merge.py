@@ -143,7 +143,7 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         pinned = list(wp.get('mrs') or []) + [f'not {x}' for x in wp.get('not') or []]
         print(f"deploy merge: word {decision} does not cover {', '.join(wo)} (its pin: {', '.join(pinned)}); nothing merged")
         return 2
-    # the word is used here, at the first merge, never at opsy's pre-check; -Agent: its re-runs and later targets pass
+    # the word is used here, at the first merge, never at opsy's pre-check; its env's later targets and resumes (any run id) pass until deploy record
     if decision:
         w_env = str(dep.get('target') or to)
         wd = util.kit_cmd('orch', ['decide', 'check', '-Id', decision, '-Gate', 'deploy', '-Item', w_env] + (['-Use', '-Agent', agent] if agent else [])).out.strip()
