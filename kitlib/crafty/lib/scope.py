@@ -1,5 +1,5 @@
-"""crafty scope (crafty.py Invoke-Scope, ConvertTo-KitGlobRx, Get-KitScopeOutside): brief area globs (agents[].paths) vs a diff;
--Mrs: each MR's files and OUT-OF-AREA; none: one WATCH line for MRs merged outside their logged area (devtools.py glob_rx alike).
+"""crafty scope: evaluate brief area globs (agents[].paths) against changed diffs;
+-Mrs: each MR's files and OUT-OF-AREA; none: one WATCH line for MRs merged outside their logged area.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0."""
 import datetime as dt, glob, json, re, time
 import os.path as osp

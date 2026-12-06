@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
-Port of crafty.py Invoke-Wt. Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
+Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr, or 'Wt FAILED: <why>') · 2 usage (wt push).
-Sections: L24 helpers · L75 deps · L118 verb · L380 remove
+Sections: L24 helpers · L75 deps · L118 verb · L381 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -115,12 +115,13 @@ def set_wt_deps(path, rp, tg, from_):
     return out
 
 
-# ---- verb: crafty.py wt <action> (crafty.py Invoke-Wt; a throw -> 'Wt FAILED: <why>', exit 1)
+# ---- verb: crafty.py wt <action> (a throw -> 'Wt FAILED: <why>', exit 1)
 @cli.aliases(message=['Text'], mrs=['Mr'], task=['Item'])
 def wt(action: Literal['new', 'sync', 'commit', 'status', 'remove', 'list', 'sweep', 'lease', 'release', 'pool', 'help', 'push'], *, repo='', branch='',
        target='', name='', link_from='', root='', dir='', message='', message_file='', spec='', force=False, no_stage=False, paths: list | None = None,
        allow_empty=False, prose_ok='', mrs='', task='', override='', scope='', scope_ok='', idle_hours=2.0, dry_run=False, json=False, agent='',
        session='', wait_minutes=60, reason='', migrate=False, sync=False):
+    """Execute a `crafty wt <action>` worktree or pool management command."""
     o = SimpleNamespace(repo=repo, branch=branch, target=target, name=name, link_from=link_from, root=root, dir=dir, message=message,
                         message_file=message_file, spec=spec, force=force, no_stage=no_stage, paths=list(paths or []), allow_empty=allow_empty,
                         prose_ok=prose_ok, mrs=mrs, task=task, override=override, scope=scope, scope_ok=scope_ok, idle_hours=float(idle_hours),

@@ -29,7 +29,7 @@ def _last(r):
 
 # ---- slots: wt-slots/<leaf>.json leases; a slot = a worktree whose git dir holds claude-slot
 def slot_file(leaf):
-    """Get-KitSlotFile."""
+    """Return path to a slot's lease file."""
     return osp.join(paths.kit_path('wt-slots', create=True), f'{leaf}.json')
 
 
@@ -49,13 +49,13 @@ def _gitdir(d):
 
 
 def test_slot_dir(d):
-    """Test-KitSlotDir: a worktree whose git dir holds claude-slot."""
+    """Return True if worktree dir contains a claude-slot metadata file."""
     gd = _gitdir(d)
     return bool(gd and osp.exists(osp.join(gd, 'claude-slot')))
 
 
 def slot_foreign(d, agent=''):
-    """Get-KitSlotForeign: a pool slot leased to another agent -> the reason; '' = the caller's slot, a free one, no slot or no id."""
+    """Return reason if pooled slot d is leased to another agent, else '' (owned, free, non-slot, or no agent ID)."""
     agent = agent or next((v for v in (os.environ.get('KIT_AGENT'), os.environ.get('CLAUDE_AGENT')) if (v or '').strip()), '')
     if not d or not agent:
         return ''
@@ -81,7 +81,7 @@ def assert_slot_own(d, agent, verb):
 
 # ---- worktrees: held by a live board agent or a running process
 def wt_held_test():
-    """Get-KitWtHeldTest: a test path -> 'a board agent' | 'a running process' | ''."""
+    """Classify open test worktree path owner: 'a board agent', 'a running process', or ''."""
     now, hours = clock.now(naive=True), float(params.param('board.rowHours') or 0)
     claimed = []
     for r in status.read_json_files(paths.kit_path('board')):
@@ -133,7 +133,7 @@ def _when(d):
 
 
 def test_kit_rebased_copy(d, sha, mr_sha):
-    """Test-KitRebasedCopy: every own non-merge commit has a same-subject commit on the MR's side."""
+    """Return True if every non-merge commit ahead of MR target has a matching subject commit on MR source."""
     def norm(s):
         return re.sub(r'(\s+[^\w\s(\[]\S*)+$', '', s).strip()
     r = _git(d, 'log', '--no-merges', '--format=%s', f'{mr_sha}..{sha}')
@@ -194,7 +194,7 @@ def move_lane_worktree(e, co, busy=''):
 
 @contextlib.contextmanager
 def _state_locked(sm, f):
-    """Invoke-KitLocked (StateFile) with envy's state-lock flag set (Read-State inside it skips its own lock)."""
+    """Execute fn under a file lock on state_file while setting envy state-lock bypass flag."""
     with locked(f):
         was = getattr(sm, '_STATE_LOCKED', False)
         sm._STATE_LOCKED = True
@@ -208,7 +208,7 @@ _BUILD_OUT = re.compile(r'(^!! |/)(target|node_modules|build|dist|out|bin|obj|\.
 
 
 def lane_migrate(lanes_only=False, dry_run=False):
-    """Invoke-LaneMigrate: idle lanes to the new names; stray localenv/* branches, [gone] merged and backup branches removed -> lines."""
+    """Migrate idle lane worktrees to current names and prune stray localenv/*, [gone], and backup branches -> output lines."""
     cfg, sm, _, kl = _envy()
     out, repos, lanes = [], {}, list(cfg.env_names())
     for e in lanes:
@@ -290,7 +290,7 @@ def lane_migrate(lanes_only=False, dry_run=False):
 
 
 def set_index_format(d, fmt):
-    """Set-KitIndexFormat: repos[].indexFormat 'v4' | 'split' | 'v4+split' | '' once per worktree (gitdir claude-index)."""
+    """Apply repos[].indexFormat ('v4' | 'split' | 'v4+split' | '') once per worktree using gitdir marker."""
     gd = _git(d, 'rev-parse', '--path-format=absolute', '--git-dir').out.strip()
     if not gd:
         return
@@ -316,7 +316,7 @@ def set_index_format(d, fmt):
 
 
 def lane_sync_key(d, target, layers, prepare=''):
-    """Get-KitLaneSyncKey: origin/<target> sha + each layer's sha (else its tip) + the prepare commands' hash."""
+    """Compute lane sync fingerprint from origin/<target> SHA, open layer SHAs, and prepare command hash."""
     ts = _git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{target}').out.strip()
     if not ts:
         return ''
@@ -334,7 +334,7 @@ def lane_sync_key(d, target, layers, prepare=''):
 
 
 def lane_sync_file():
-    """Get-KitLaneSyncFile: wt-slots/lanes/lanes.json."""
+    """Return path to wt-slots/lanes/lanes.json sync state file."""
     d = osp.join(paths.kit_path('wt-slots', create=True), 'lanes')
     os.makedirs(d, exist_ok=True)
     return osp.join(d, 'lanes.json')
@@ -345,7 +345,7 @@ def _rev(d, ref='HEAD'):
 
 
 def lane_resync(dry_run=False):
-    """Invoke-LaneResync: every idle lane x repo rebuilt as Sync-Repo does (origin/<target> + open layers + prepare) -> lines."""
+    """Rebuild every idle lane x repo to origin/<target> + open layers + prepare commands -> output lines."""
     cfg, sm, code, _ = _envy()
     from _kit.paths import kit_stamp
     out, rows = [], []
@@ -454,12 +454,12 @@ def _nn2(n):
 
 
 def slot_leaf(n, rl):
-    """Get-KitSlotLeaf: folder <bird>-<repo> (laneIds nn: slot-<nn>-<repo>)."""
+    """Return folder name <bird>-<repo> (or slot-<nn>-<repo> under laneIds='nn') for a pool slot."""
     return f'slot-{_nn2(n)}-{rl}' if _nn() else f'{bird_name(n)}-{rl}'.lower()
 
 
 def slot_name(n, rl):
-    """Get-KitSlotName: shown <repo>·<Bird> (laneIds nn: <repo>·slot-<nn>)."""
+    """Return human-readable pool slot display name (<repo>·<Bird> or <repo>·slot-<nn>)."""
     return f'{rl}·slot-{_nn2(n)}' if _nn() else f'{rl}·{bird_name(n)}'
 
 
@@ -485,7 +485,7 @@ def _lanes_max(v):
 
 
 def lane_map():
-    """Get-KitLaneMap: laneIds nn -> [{id, env, k, old, bird}]: lane k of the i-th base env = lane-<10i+k> (one env: k); other schemes: []."""
+    """Build laneIds='nn' slot mapping [{id, env, k, old, bird}] from configured base envs."""
     envs = _envs()
     if _lane_scheme() != 'nn' or not envs:
         return []
@@ -499,12 +499,12 @@ def lane_map():
 
 
 def lane_row(lane):
-    """Get-KitLaneRow: the lane_map row of an id, else None."""
+    """Look up lane_map row by lane id, else return None."""
     return next((r for r in lane_map() if r['id'] == lane), None)
 
 
 def pool_label(kind, name):
-    """Get-KitPoolLabel: env lane -> <env>·<Bird> (nn id, bird id, <env><k>: the shortest base wins); else the name."""
+    """Format pool label <env>·<Bird> from env/lane name, preserving shortest env base."""
     if kind != 'env':
         return name
     lr = lane_row(name)
@@ -523,17 +523,17 @@ def pool_label(kind, name):
 
 
 def lane_slug(lane):
-    """Get-KitLaneSlug: nn id -> <nn>; else the pool label as a slug (shop·Kestrel -> shop-kestrel)."""
+    """Normalize lane identifier into slug form (<nn> or <env>-<bird>)."""
     return lane[5:] if lane_row(lane) else re.sub(r'[·\s]+', '-', pool_label('env', lane)).lower()
 
 
 def lane_branch(lane):
-    """Get-KitLaneBranch: lane/<slug>."""
+    """Return canonical lane git branch name `lane/<slug>`."""
     return f'lane/{lane_slug(lane)}'
 
 
 def lane_names():
-    """Get-KitLaneNames: configured lanes: nn ids; bird: <env>-<bird> per lane; else each env and <env><k> for k = 2..lanes.max."""
+    """Return configured lane identifier list across active scheme (nn, bird, or indexed fallback)."""
     envs = _envs()
     if not envs:
         return []
@@ -556,7 +556,7 @@ def lane_names():
 
 
 def lane_alias():
-    """Get-KitLaneAlias: an older scheme's lane ids -> today's (nn: <env>, <env><k>, <env>-<bird> -> lane-<nn>; bird: <env>, <env><k> -> <env>-<bird>)."""
+    """Normalize legacy lane aliases (<env>, <env><k>, <env>-<bird>) to the current lane naming scheme."""
     al = {}
     for r in lane_map():
         al[r['old']], al[r['bird']] = r['id'], r['id']
@@ -621,7 +621,7 @@ def from_lane_label(name):
 
 
 def build_owner(leaf, repo, top):
-    """Get-KitBuildOwner: a pool slot's build is its lease holder's, a lane worktree's 'lane <env>·<Bird>'; else the name before -<repo>."""
+    """Attribute a build worktree path to its slot lease holder, lane label, or folder prefix."""
     tn = str(top or '').replace('\\', '/').rstrip('/')
     if tn:
         for s in status.read_json_files(paths.kit_path('wt-slots')):
@@ -634,7 +634,7 @@ def build_owner(leaf, repo, top):
     return f"lane {pool_label('env', from_lane_label(m.group(1)))}"
 
 
-# ---- helpers: wt refusals, git meta files, repo names (crafty.py Invoke-Wt's G, GitDir, Meta)
+# ---- helpers: wt refusals, git metadata files, and repo directory lookups
 class WtError(Exception):
     """A failure inside a wt verb: crafty wt prints 'Wt FAILED: <msg>', exit 1."""
 
@@ -770,7 +770,7 @@ def sync_generated(d, t, head0, mrs=''):
 
 
 def keep_branch_rx(repo):
-    """Get-KitKeepBranchRx: protected, configured lanes (lane/*, localenv/*), main lines, deploy branches, origin/HEAD."""
+    """Build regex matching protected branches (lanes, main lines, deploy branches, origin/HEAD)."""
     from _kit.host import main_lines, protected_branches
     name = _origin_name(repo)
     lanes = [x for l in lane_names() for x in (f'localenv/{l}', lane_branch(l), f'{lane_branch(l)}-*')]
@@ -780,7 +780,7 @@ def keep_branch_rx(repo):
 
 
 def branch_verdict(repo, branch, ctx, idle_hours=2.0, ignore_checkout=False):
-    """Get-KitBranchVerdict: may a local branch go -> {branch, delete, why}; ctx caches per repo (keep, out, bases, refs, merged, mrRefs)."""
+    """Decide whether a local branch can be pruned -> {branch, delete, why} using cached repo refs and MR state."""
     import time
     from _kit.host import merged_mrs
 
@@ -949,7 +949,7 @@ def dep_source(rp, tg):
 
 
 def dep_stores(links=False):
-    """Get-KitDepStores: [{path, exists, refs, links}] for repos[].linkFrom / linkFromByTarget sources and _deps-* folders."""
+    """Inspect configured repos[].linkFrom / linkFromByTarget and _deps-* stores -> [{path, exists, refs, links}]."""
     from _kit.os_ import _is_link, _link_target
     from _kit.paths import common_dir
     st: dict = {}
@@ -1004,7 +1004,7 @@ def dep_stores(links=False):
 
 
 def dep_stores_unnamed():
-    """Get-KitDepStoresUnnamed: stores on disk no config names, with their links."""
+    """Discover dependency store folders on disk not matched by config alongside their active links."""
     un = [x for x in dep_stores() if x['exists'] and not x['refs']]
     return [x for x in dep_stores(links=True) if x['exists'] and not x['refs']] if un else []
 
@@ -1099,7 +1099,7 @@ def wt_dirty(d):
 
 # ---- sweep: repos and their worktrees (the rest of the sweep: see the handoff)
 def repo_dirs():
-    """Get-KitRepoDirs: one checkout per repo (repos[].checkout, git checkouts under reposRoot, the kit)."""
+    """List primary git checkouts across repos[].checkout, reposRoot, and the kit itself."""
     from _kit.paths import common_dir
     c, seen, out = _conf(), set(), []
     cand = [str(r.get('checkout') or '') for r in _repos()]
@@ -1114,7 +1114,7 @@ def repo_dirs():
 
 
 def worktrees(repo):
-    """Get-KitWorktrees: git worktree list -> [{path (forward slashes), branch ('' = detached), head}]."""
+    """Return git worktrees for repo as [{path, branch, head}] with forward slashes."""
     out, cur = [], None
     for l in (_git(repo, 'worktree', 'list', '--porcelain').out or '').splitlines() + ['']:
         if l.startswith('worktree '):
@@ -1132,7 +1132,7 @@ def worktrees(repo):
 
 # ---- pool: pool size, slots, waits, lease rows
 def checkout_name(repo):
-    """Get-KitCheckoutName: the repos[] entry whose checkout it is, else origin's last segment, else the folder."""
+    """Resolve configured repo display name for checkout directory d (repos[] match, origin leaf, or folder)."""
     for x in _repos():
         if x.get('name') and x.get('checkout') and osp.exists(str(x['checkout'])) and _same(x['checkout'], repo):
             return str(x['name'])
@@ -1140,7 +1140,7 @@ def checkout_name(repo):
 
 
 def pool_size(repo):
-    """Get-KitPoolSize: repos[].poolSize, else pool.size (learned per repo); the kit's own clone: 0."""
+    """Return pool slot capacity for repo (repos[].poolSize, pool.size, or 0 for the kit itself)."""
     if _same(repo, _conf().kit):
         return 0
     n = host.repo_conf(checkout_name(repo), 'poolSize', None)
@@ -1148,7 +1148,7 @@ def pool_size(repo):
 
 
 def slots(repo):
-    """Get-KitSlots: worktrees marked <git dir>/claude-slot, by n -> [{n, name, path, branch, head, gitDir, file}]."""
+    """List pooled worktree slots under repo marked by <gitDir>/claude-slot ordered by slot n."""
     rl, out = osp.basename(_full(repo)), []
     for w in worktrees(repo):
         gd = _gitdir(w['path'])
@@ -1187,7 +1187,7 @@ def use_pool_total(repo, reserve):
 
 
 def remove_pool_waits(agent):
-    """Remove-KitPoolWaits: the agent's queued wt lease waits removed -> their names."""
+    """Remove queued wt lease waits held by agent and return cleaned slot names."""
     wd, out = osp.join(paths.kit_path('wt-slots', create=True), 'wait'), []
     for n in sorted(os.listdir(wd)) if osp.isdir(wd) else []:
         f = osp.join(wd, n)
@@ -1199,7 +1199,7 @@ def remove_pool_waits(agent):
 
 
 def pool_waiter_gone(agent, since):
-    """Test-KitPoolWaiterGone: no live board row of the agent, one beat after its wait began."""
+    """Return True if an agent holding a queued pool wait has disappeared from the board."""
     rows = [r for r in status.read_json_files(paths.kit_path('board')) if agent and str(r.get('agent') or '') == agent]
     s = clock.parse(since, naive=True) or clock.parse('0001-01-01', naive=True)
     return not any(str(r.get('status') or '') != 'left' for r in rows) and any((clock.parse(r.get('beat'), naive=True) or s) >= s and r.get('beat') for r in rows)
@@ -1248,7 +1248,7 @@ def lease_session(agent, verb):
 
 
 def live_lease_row(l):
-    """Get-KitLiveLeaseRow: the live board row of the session that leased l, else None."""
+    """Look up live board row matching lease session ID, else None."""
     if not str(l.get('session') or ''):
         return None
     r = read_json(osp.join(paths.kit_path('board'), f"{l['session']}.json"))
@@ -1256,13 +1256,13 @@ def live_lease_row(l):
 
 
 def slot_board_holder(l):
-    """Get-KitSlotBoardHolder: the live board row (live_lease_row, beat within board.rowHours) holding slot l, else None."""
+    """Return live board row holding slot l within board.rowHours, else None."""
     r = live_lease_row(l) if l.get('slot') else None
     b = clock.parse((r or {}).get('beat') or (r or {}).get('joined'), naive=True)
     return r if b and (clock.now(naive=True) - b).total_seconds() / 3600 < params.num('board.rowHours') else None
 
 
-# ---- lease: wt lease (o = Invoke-Wt's parameters)
+# ---- lease: wt lease / pool slot allocation (o = parsed wt CLI namespace)
 def new_branch_clash(repo, branch):
     """ref_name_clash against the local branches and what origin has now (a stale origin/<x> ref is not trusted)."""
     names = _lines(_git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads')) + [x.split('\t')[-1] for x in _lines(_git(repo, 'ls-remote', '--heads', 'origin'))]
@@ -1277,7 +1277,7 @@ def ref_name_clash(branch, refnames):
 
 
 def prior_named_override(task):
-    """Get-KitPriorNamedOverride: a launch-named task whose prior check found only like-titled tasks -> the reason, else ''."""
+    """Return override reason when prior-work check found only sibling launch-named tasks, else ''."""
     import time
     np = (read_state(paths.task_file(task)) or {}).get('prior') or {} if task else {}
     nf = [f for f in np.get('found') or [] if f and f.get('kind') not in ('', None, 'doc', 'qa')]
@@ -1322,7 +1322,7 @@ def _prior_gate(o, repo, what):
 
 
 def wt_lease(o):
-    """Invoke-WtLease: a free slot of the repo's pool on o.branch (fair queue when all are leased) -> prints its lines."""
+    """Lease a pooled worktree slot for o.branch (queuing fairly when busy) and return summary lines."""
     import uuid
     from _kit import log as klog
     from _kit.host import resolve_target
@@ -1624,7 +1624,7 @@ def _secret_named(leaf, sk):
 
 
 def wt_release(o):
-    """Invoke-WtRelease: o.agent's slots (o.repo: of one repo) or the slot at o.dir; uncommitted work -> a WIP commit, a patch, else parked."""
+    """Release agent's leased pool slot(s) (preserving dirty changes via WIP commit or patch) and return summary lines."""
     import fnmatch
     from _kit import log as klog
     from _kit.leases import write_lease_log
@@ -1954,7 +1954,7 @@ def sync_repo(repo, dry_run=False):
 
 
 def repo_sync_state():
-    """Get-KitRepoSyncState: the last sync per repo (the dashboard's Branches tile)."""
+    """Return last mirror/sync state per repo displayed in the dashboard Branches tile."""
     return status.read_json_files(osp.join(paths.kit_path('wt-slots', create=True), 'sync'))
 
 
@@ -1967,7 +1967,7 @@ def _new_name(prefix, leaf, d, cap):
 
 
 def _capture(fn, *a, **kw):
-    """fn's stdout lines (PS: Invoke-Wt ... 2>&1 captured)."""
+    """Execute fn while capturing stdout lines into a list."""
     import io
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
@@ -1976,7 +1976,7 @@ def _capture(fn, *a, **kw):
 
 
 def wt_pool(o):
-    """Invoke-WtPool: slots per pooled repo; -Migrate [-DryRun]: per-task worktrees of pooled repos go when nothing is lost; -Sync: syncs."""
+    """Manage pooled worktree slots (-Migrate and -Sync) across configured pooled repos."""
     from crafty.lib import wt as W
     repos = [resolve_wt_repo(o.repo)] if o.repo else [d for d in repo_dirs() if pool_size(d) > 0]
     if o.migrate:
@@ -2088,7 +2088,7 @@ def _walk_files(d, depth=None):
 
 
 def leftover_verdict(d, repo_list):
-    """Get-KitLeftoverVerdict: a worktree-root folder no repo lists goes if all files are runtime, ignored or in a repo's objects -> {delete, why}."""
+    """Evaluate leftover unregistered worktree dir -> {delete, why} when only runtime/ignored/git-object files remain."""
     from _kit.paths import common_dir
     dk = d.replace('\\', '/').rstrip('/')
     ds = next((s for s in dep_stores() if s['path'] == dk), None)
@@ -2121,7 +2121,7 @@ def leftover_verdict(d, repo_list):
 
 
 def remove_leftover(d):
-    """Remove-KitLeftover: links first (never followed), then the folder."""
+    """Delete leftover worktree dir after unlinking directory junctions/symlinks safely."""
     import shutil
     from _kit.os_ import _is_link
     for root, dirs, fs in os.walk(d):
@@ -2141,7 +2141,7 @@ def _tree_bytes(p):
 
 
 def kit_sweep(roots, idle_hours=2.0, dry_run=False):
-    """Invoke-KitSweep: worktree-root folders, then repo branches; counts -> repo-sweep -> {actions [{bytes, why, path}], kept, notes}."""
+    """Sweep stale unregistered worktrees and merged branches -> {actions [{bytes, why, path}], kept, notes}."""
     import datetime as dt
     from _kit.host import git_fetch
     from _kit.os_ import _is_link
@@ -2301,7 +2301,7 @@ def kit_sweep(roots, idle_hours=2.0, dry_run=False):
 
 # ---- progress: an agent's last progress (_kit.status rows)
 def agent_progress_at(entry, step, now=None):
-    """Get-KitAgentProgressAt: newest of the step's start, its worktrees' changed files and HEAD log, its QA run item dirs, its work dir."""
+    """Return newest activity timestamp across step start, agent worktrees, QA runs, and work dir."""
     import datetime as dt
     from _kit.leases import live_cached
     if not entry or entry.get('status') == 'left':

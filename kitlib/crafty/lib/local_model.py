@@ -19,13 +19,13 @@ IS_WIN, IS_MAC = os.name == 'nt', sys.platform == 'darwin'
 
 # ---- config: models.mode, models.local, the token, each client's env and arguments
 def model_mode():
-    """Get-KitModelMode: cloud | local | mixed (env KIT_MODEL_MODE wins)."""
+    """Return model mode ('cloud' | 'local' | 'mixed'); env KIT_MODEL_MODE overrides config."""
     mm = str(os.environ.get('KIT_MODEL_MODE') or setting('models.mode', 'cloud') or '').lower()
     return mm if mm in ('cloud', 'local', 'mixed') else 'cloud'
 
 
 def run_on_map():
-    """Get-KitRunOnMap: models.runOn per run unit -> local | cloud (anything else, unset: cloud)."""
+    """Return normalized models.runOn map per run unit -> 'local' or 'cloud' (default 'cloud')."""
     ro = {}
     m = setting('models.runOn', None)
     for k, v in (m.items() if isinstance(m, dict) else []):
@@ -49,7 +49,7 @@ def resolve_run_on(unit):
 
 
 def run_on_config():
-    """Get-KitRunOnConfig: CONFIG runOn for the workflows; None when every unit is cloud."""
+    """Build CONFIG runOn mapping for workflow execution, or None when every unit is cloud."""
     mo, mp = model_mode(), run_on_map()
     units = ['*'] if mo == 'local' else [k for k, v in mp.items() if v == 'local'] if mo == 'mixed' else []
     if not units:
@@ -66,7 +66,7 @@ def run_on_config():
 
 
 def add_run_on_fallback(unit, why):
-    """Add-KitRunOnFallback: one JSON line; the file keeps its last 2000 lines past 1 MB."""
+    """Append a JSON line recording a runOn fallback event (capped at 2000 lines above 1 MB)."""
     lf = paths.kit_path('local-fallbacks', create=True)
     ln = json.dumps({'at': dt.datetime.now().strftime('%Y-%m-%dT%H:%M:%S'), 'unit': unit, 'why': re.sub(r'\s+', ' ', str(why).strip())}, ensure_ascii=False, separators=(',', ':'))
     with open(lf, 'a', encoding='utf-8') as h:
@@ -79,7 +79,7 @@ def add_run_on_fallback(unit, why):
 
 
 def run_on_fallbacks(hours=24.0):
-    """Get-KitRunOnFallbacks: the fallback lines of the last hours."""
+    """Read fallback event log records from the trailing hours window."""
     lf = paths.kit_path('local-fallbacks')
     if not osp.exists(lf):
         return []
@@ -95,7 +95,7 @@ def run_on_fallbacks(hours=24.0):
 
 
 def run_on_counts():
-    """Get-KitRunOnCounts: status and the dashboard Machine row; None without models.runOn."""
+    """Summarize local vs cloud unit counts and recent fallbacks for status and dashboard Machine row, or None when unset."""
     mp, mo = run_on_map(), model_mode()
     if not mp and mo != 'local':
         return None
@@ -107,7 +107,7 @@ def run_on_counts():
 
 
 def local_model_config():
-    """Get-KitLocalModelConfig."""
+    """Return effective models.local configuration dict."""
     lc = setting('models.local', None)
     cmds = {'claude': ['claude'], 'code': ['code', 'code-insiders'], 'desktop': []}
     for k, v in ((lc or {}).get('commands') or {}).items() if isinstance(lc, dict) else []:
@@ -133,7 +133,7 @@ def _user_env(name):
 
 
 def local_model_token(ref):
-    """Get-KitLocalModelToken: the token's value, never printed: env:<VAR> (process, then user) | secret:<name>."""
+    """Resolve secret API token for local model backend from env:<VAR> or secret:<name> without printing it."""
     m = re.match(r'^env:(\w+)$', ref or '', re.I)
     if m:
         tv = os.environ.get(m.group(1)) or ''
@@ -151,12 +151,12 @@ def local_model_token(ref):
 
 
 def local_secret_name(name):
-    """Test-KitLocalSecretName."""
+    """Validate secret key identifier characters for local model token lookups."""
     return bool(re.search(r'(^|_)(AUTH_TOKEN|API_KEY|TOKEN|KEY|SECRET|PASSWORD)$', name, re.I))
 
 
 def local_model_env(client, cfg, token, model):
-    """Get-KitLocalModelEnv: the client's env (KIT_TOOL / KIT_MODEL_MODE local, base URL, token, local-server switches, models.local.env)."""
+    """Build environment variable overrides for running Claude CLI against configured local model endpoint."""
     ev = {'KIT_TOOL': 'local', 'KIT_MODEL_MODE': 'local'}   # kit budgets (lib/usage.py Get-KitTool) and mode see the session as local
     ev['ANTHROPIC_BASE_URL'] = cfg['baseUrl']
     ev['ANTHROPIC_AUTH_TOKEN'] = token or 'local'   # the client needs a non-empty key; a server without auth ignores it
@@ -181,7 +181,7 @@ def _ps_str(v):
 
 
 def local_model_ids(env_map, rest, model):
-    """Get-KitLocalModelIds: every model id a start would use (-Model, ANTHROPIC_*MODEL / subagent env, --model, -m, --fallback-model)."""
+    """Collect distinct configured model IDs a session launch may request (-Model, ANTHROPIC_*MODEL, --model, --fallback-model)."""
     mids = [model] if model else []
     for ek in dict.fromkeys(list(env_map) + list(os.environ)):
         if re.match(r'^(ANTHROPIC_(\w+_)?MODEL|CLAUDE_CODE_SUBAGENT_MODEL)$', ek, re.I):
@@ -204,7 +204,7 @@ def format_token_ref(ref):
 
 
 def local_model_agent_json(agent_type):
-    """Get-KitLocalModelAgentJson: the crew file handed over inline (--agent alone drops StructuredOutput and swaps the model)."""
+    """Serialize agent crew JSON inline when launching headless Claude so StructuredOutput and model settings stay intact."""
     af = osp.join(paths.KIT_DIR, 'agents', f'{agent_type}.md')
     if not osp.isfile(af):
         return None
@@ -226,7 +226,7 @@ def local_model_agent_json(agent_type):
 
 
 def local_model_args(client, cfg, model, unsafe, prompt_file, schema_file, agent_type, rest):
-    """Get-KitLocalModelArgs: the client's arguments (headless claude -p --output-format json, schema, inline agent)."""
+    """Build headless `claude -p` CLI arguments (output-format json, schema, inline agent) for local model invocation."""
     av = []
     skip = os_.unsafe_flag(client) if unsafe else ''
     if client == 'claude':
@@ -268,14 +268,14 @@ def resolve_local_model_exe(client, cfg):
 
 # ---- checks: RAM, the server's models, seats (lease local-model)
 def _get(url, token):
-    """# _kit gap: Invoke-RestMethod -TimeoutSec (net.http retries and has no timeout): one GET, parsed JSON; raises on any failure."""
+    """Single HTTP GET with timeout returning parsed JSON; raises on connection error, HTTP error, or invalid JSON."""
     hd = {'Authorization': f'Bearer {token}', 'x-api-key': token} if token else {}
     with urllib.request.urlopen(urllib.request.Request(url, headers=hd), timeout=int(round(params.num('models.local.probeSec')))) as r:
         return json.loads(r.read().decode('utf-8-sig'))
 
 
 def local_model_resident(cfg, token, model):
-    """Test-KitLocalModelResident: GET /v1/models/active (alive, active_model); a model in memory needs no new RAM."""
+    """Query GET /v1/models/active to check whether a model is already loaded in resident RAM."""
     try:
         ac = _get(f"{cfg['baseUrl']}/v1/models/active", token)
     except Exception:
@@ -285,7 +285,7 @@ def local_model_resident(cfg, token, model):
 
 
 def local_model_ram(cfg, token='', model=''):
-    """Test-KitLocalModelRam: {ok, resident, availGB, needGB, keepFreeGB}."""
+    """Return local model memory readiness check {ok, resident, availGB, needGB, keepFreeGB}."""
     avl = gate.gate_avail_gb(gate.sys_mem())
     flo = keep_free_gb()
     ok, res = avl - cfg['needGB'] >= flo, False
@@ -296,7 +296,7 @@ def local_model_ram(cfg, token='', model=''):
 
 
 def local_model_served(cfg, token):
-    """Get-KitLocalModelServed: GET <baseUrl>/v1/models -> {up, ids, error}."""
+    """Query GET <baseUrl>/v1/models -> {up, ids, error}."""
     t0 = time.time()
     try:
         rs = _get(f"{cfg['baseUrl']}/v1/models", token)
@@ -309,7 +309,7 @@ def local_model_served(cfg, token):
 
 
 def local_model_ctx(cfg, token, model):
-    """Get-KitLocalModelCtx: a model's served context in tokens (0: the server does not say)."""
+    """Return served context length in tokens for model from local server metadata (0 if unreported)."""
     def pick(po):
         for pf in ('ctx_size', 'n_ctx', 'context_length'):
             pv = po.get(pf) if isinstance(po, dict) else None
@@ -338,12 +338,12 @@ def local_model_ctx(cfg, token, model):
 
 
 def local_model_forbidden(cfg, mid):
-    """Test-KitLocalModelForbidden: models.local.forbiddenModels wildcards (case-insensitive, as -like)."""
+    """Return matching models.local.forbiddenModels wildcard pattern if model ID is forbidden."""
     return any(fnmatch.fnmatchcase(str(mid).lower(), str(p).lower()) for p in cfg['forbidden'])
 
 
 def local_model_seats():
-    """Get-KitLocalModelSeats: supervise and the dashboard Machine row; None while the mode is cloud and nothing holds a seat."""
+    """Return active local model lease seats for supervise/dashboard, or None when mode is cloud and no seats are held."""
     mo, st = model_mode(), local_ai_state('local-model')
     if mo == 'cloud' and not st['leases']:
         return None
@@ -470,7 +470,7 @@ def local(client: Literal['claude', 'desktop', 'code', 'status', 'bench', 'resol
           wait_minutes: float = -1.0, set_='', roles='', ids='', against='', n: int = 0, since='', transcripts='', timeout_sec: int = 0, force: bool = False,
           add: bool = False, degrade='', judge='', write='', write_runon_evidence: bool = False, min_: int = 0, curate: int = 0, keep='', unfreeze: bool = False,
           by_tier: bool = False):
-    """Invoke-Local."""
+    """Run a local-model management action (status, preflight, seats, env, run)."""
     agent = agent or os.environ.get('CLAUDE_AGENT') or 'main'
     rest = [x for x in rest if x is not None]
     if client == 'bench':

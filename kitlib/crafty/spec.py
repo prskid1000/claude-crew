@@ -7,6 +7,7 @@ import os, shutil, subprocess, sys
 
 
 def main(argv):
+    """Run JS/TS test specs via the Node spec runner with configured timeout."""
     node = shutil.which('node')
     if not node:
         print('spec.py: node is not on PATH (the TypeScript specs run under node)', file=sys.stderr)

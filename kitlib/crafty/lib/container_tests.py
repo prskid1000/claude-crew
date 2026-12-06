@@ -1,7 +1,7 @@
-"""Maven reactor walk, container-engine check and Java incremental compile (port of crafty/lib/container_tests.py).
+"""Maven reactor walk, container-engine check and Java incremental compile.
 Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_inc_*) and crafty check steps.
 Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
-state: {main_skip, java_inc}} (Invoke-Check's $st, $Tests, $AllTests, $Show, $Force, script vars).
+state: {main_skip, java_inc}}.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN).
 Sections: L15 poms · L157 reactor · L217 engine · L319 java incremental
 """
@@ -34,7 +34,7 @@ def _txt(el, name):
 
 
 def pom_info(pom):
-    """Get-KitPomInfo: {dir, key, g, a, v, pk, deps ['<groupId>|<artifactId>'], mods}; None when unreadable."""
+    """Parse pom.xml into {dir, key, g, a, v, pk, deps, mods}, or None when unreadable."""
     try:
         x = ET.parse(pom).getroot()
     except (OSError, ET.ParseError):
@@ -62,7 +62,7 @@ def _up(d):
 
 
 def reactor_poms(d):
-    """Get-KitReactorPoms: the topmost aggregator above module folder d (up to the git root) -> {root, all: artifactId -> pom info}."""
+    """Find the topmost aggregator POM above module folder d (up to git root) -> {root, all: artifactId -> pom info}."""
     root, cur, al = None, _up(d), {}
     for _ in range(12):
         if not cur:
@@ -87,7 +87,7 @@ def reactor_poms(d):
 
 
 def reactor_needs(mine, al):
-    """Get-KitReactorNeeds: the modules of al that mine depends on (transitively) -> artifactId -> pom info."""
+    """Collect transitive reactor module dependencies of mine within reactor map al."""
     need, todo = {}, list((mine or {}).get('deps') or [])
     while todo:
         dg, _, k = todo.pop(0).partition('|')
@@ -100,7 +100,7 @@ def reactor_needs(mine, al):
 
 
 def reactor_between(need, mods):
-    """Get-KitReactorBetween: keys of need in mods (same folder) or depending, within need, on one."""
+    """Return keys of need in mods (same folder) or transitively depending on a stale module within need."""
     keep = {}
 
     def visit(k):
@@ -123,7 +123,7 @@ def _mtime(f):
 
 
 def reactor_stale(need, wt=''):
-    """Get-KitReactorStale: need modules with no local-repo artefact or a pom / src/main file newer than it; wt: its last commit time."""
+    """Identify need modules with no local-repo artifact or newer pom/src/main files than their artifact."""
     repo = os.environ.get('MAVEN_REPO_LOCAL') or osp.join(osp.expanduser('~'), '.m2', 'repository')
     stale = {}
     for p in need.values():
@@ -150,20 +150,20 @@ TOOL_RX = re.compile(r'((?:^|&&|\|\||;|\||\()\s*(?:call\s+)?(?:cmd(?:\.exe)?\s+/
 
 
 def add_tool_flags(cmd, flags):
-    """Add-ToolFlags: flags after every mvn / mvnw / mvnd / gradle(w) that starts a command step."""
+    """Insert flags right after each mvn/mvnw/mvnd/gradle(w) invocation starting a command segment."""
     return TOOL_RX.sub(lambda m: f'{m.group(0)} {flags}', cmd)
 
 
 # ---- reactor: a Maven test step's cmd + '-f <aggregator> -pl :<module> -am' over the stale reactor deps and those between
 def _stamps(fn):
-    """lib/check_stamps.py helpers (crafty.lib.check_stamps), None until ported."""
+    """Return stamp/incremental helper function from crafty.lib.check_stamps, or None if unavailable."""
     with contextlib.suppress(ImportError, AttributeError):
         return getattr(importlib.import_module('crafty.lib.check_stamps'), fn)
     return None
 
 
 def add_reactor_test_flags(cmd, ck):
-    """Add-KitReactorTestFlags: the step's command, built in one reactor with its stale deps (never installed)."""
+    """Rewrite Maven test command to build stale reactor dependencies in one reactor without installing."""
     stt = ck.setdefault('state', {})
     stt['main_skip'] = stt['java_inc'] = None   # armed per step: a non-Maven step records nothing
     d = ck['dir']
@@ -216,12 +216,12 @@ def add_reactor_test_flags(cmd, ck):
 
 # ---- engine: a container engine answers before Testcontainers tests (a configured runtime is leased)
 def jvm_test_prep(ck):
-    """Invoke-KitJvmTestPrep."""
+    """Prepare container runtime if required before Testcontainers JVM tests run."""
     return test_docker_for_container_tests(ck)
 
 
 def exit_container_local(only_container, ck):
-    """Exit-KitContainerLocal: tests.containerWhen {"<repo>/<module>" glob: [path globs]}: no persistence change -> NOT RUN (exit 0)."""
+    """Skip container-dependent module step with exit 0 when changed files match no tests.containerWhen globs."""
     from _kit.config import setting
     from crafty.lib.scope import glob_rx
     cw = setting('tests.containerWhen', None)

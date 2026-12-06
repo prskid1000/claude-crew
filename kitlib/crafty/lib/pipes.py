@@ -1,4 +1,4 @@
-"""crafty pipes: wait for MR / PR pipelines, print one JSON line (port of crafty.py Invoke-Pipes).
+"""crafty pipes: wait for MR / PR pipelines and print one JSON status line.
 No -Mrs: a wt worktree's open MRs of its branch, else the open MRs of tracked tasks (-Run: its wave); -Branch: a deploy branch's newest run.
 Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] [-Run <run>] [-Repo <r> -Branch <b> [-Sha <sha>]] [-Findings]
 Exit codes: 0 printed · 2 usage (no MR found).
@@ -15,7 +15,7 @@ BUSY = ('created', 'pending', 'running', 'waiting_for_resource', 'preparing', 's
 
 # ---- state: one MR (or branch:<repo>@<branch>) -> {mr, status[, job, error]}
 def pipe_failure(o, rq, pid):
-    """Get-PipeFailure: a failed pipeline's failed job and the last 8 error lines of its log."""
+    """Attach failed job name and last 8 error lines from its trace when pipeline status is failed."""
     if o.get('status') == 'failed' and pid:
         job = next((j for j in host.invoke('ci.jobs', {**rq, 'id': pid}) or [] if 'failed' in (str(j.get('status')), str(j.get('state')))), None)
         if job:

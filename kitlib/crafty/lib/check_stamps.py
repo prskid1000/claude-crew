@@ -135,13 +135,13 @@ JAVA_INC_FLAG = '-Dmaven.compiler.useIncrementalCompilation=false'
 
 
 def main_mark(d):
-    """Get-KitMainMark: the compiler plugin's list files' write ticks."""
+    """Return comma-joined Windows file-time mtimes for maven-compiler-plugin inputFiles/createdFiles lists."""
     b = osp.join(d, 'target/maven-status/maven-compiler-plugin/compile/default-compile')
     return ','.join(str(int(osp.getmtime(f) * 10 ** 7) + 621355968000000000) for f in (osp.join(b, x) for x in ('inputFiles.lst', 'createdFiles.lst')) if osp.exists(f))
 
 
 def main_skip(d, cmd, force=False, ck=None):
-    """Get-KitMainSkip: '-Dmaven.main.skip=true' or '' (a run that may rewrite target/classes drops target/kit-main.key)."""
+    """Return '-Dmaven.main.skip=true' when main sources are unchanged, else clear kit-main.key and return ''."""
     ck = ck if ck is not None else {}
     st = ck.setdefault('state', {})
     st['main_skip'] = None
@@ -202,7 +202,7 @@ def save_main_key(ck=None, rc=0, log=''):
 
 
 def main_slot(slot, ck=None):
-    """Get-KitMainSlot: a skipped or incremental step keeps the stamp slot of its command without the kit's flags."""
+    """Normalize stamp slot key by stripping injected skip/incremental flags from ck['cmd']."""
     c = str((ck or {}).get('cmd') or '')
     plain = c.replace(' -Dmaven.main.skip=true', '').replace(f' {JAVA_INC_FLAG}', '')
     return f"{slot.split('|')[0]}|{hash12(plain)}" if slot and plain != c else slot
@@ -215,7 +215,7 @@ def java_inc_conf(d):
 
 
 def java_inc_deps(d):
-    """Get-KitJavaIncDeps: one hash of the local-repo jars of the reactor modules d depends on; '' = none."""
+    """Compute MD5 hash of local-repo artifact sizes and mtimes for transitive reactor dependencies of d."""
     from crafty.lib import container_tests as ct
     rp, mine = ct.reactor_poms(d), ct.pom_info(osp.join(d, 'pom.xml'))
     if not rp.get('root') or not mine:
@@ -232,7 +232,7 @@ def java_inc_deps(d):
 
 
 def java_inc_check(d, cmd, force=False, ck=None):
-    """Get-KitJavaIncCheck: the step's command (+ the flag on an incremental compile)."""
+    """Return step command augmented with Java incremental compilation flags when eligible."""
     from crafty.lib import container_tests as ct
     ck = ck if ck is not None else {}
     st = ck.setdefault('state', {})
@@ -356,7 +356,7 @@ def write_run_digest(path, code):
 
 
 def run_failures(lines):
-    """Get-KitRunFailures: '[gate] first failures:' + up to 8 compile-then-test lines."""
+    """Extract '[gate] first failures:' header and up to 8 compile/test failure lines from step output."""
     cmp_ = r'(?i)(\.(java|kt|scala|cs|ts|tsx|py|go|rs)[:(\[]\s*\d+.*\b(error|cannot find symbol|does not exist|incompatible)\b|\berror (TS|CS)\d+\b|COMPILATION ERROR|\bSyntaxError\b|\bcannot find symbol\b)'
     tst = r'(?i)(Tests run:.*(Failures: [1-9]|Errors: [1-9])|<<< (FAIL|ERROR)|^\s*(FAIL|FAILED|not ok)\b|^\s*●|AssertionError|\bexpected\b.*\b(but|to (be|equal))\b|(?-i:^E\s))'
     got = [l for l in lines if re.search(cmp_, l)] + [l for l in lines if re.search(tst, l) and not re.search(cmp_, l) and not re.search(DIGEST_NOISE, l)]

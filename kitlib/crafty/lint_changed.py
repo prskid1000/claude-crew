@@ -6,7 +6,7 @@ Tools: eslint from the repo's node_modules (JSON, warnings count); hook only: pr
 hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo paths; output lines <path>:<line>[:col] <message>).
 Skipped: the kit, a main checkout (linked worktrees only), steps.policy.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
 Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed).
-Sections: L18 context · L119 changed · L144 tools · L252 main
+Sections: L18 context · L120 changed · L146 tools · L257 main
 """
 import json, os, re, subprocess, sys, time
 import os.path as osp
@@ -36,6 +36,7 @@ def key(p):
 
 
 def git(d, args):
+    """Run git -C d <args> cleanly and return stdout on exit 0, else ''."""
     try:
         r = subprocess.run(['git', '-C', d, '-c', 'core.quotepath=false', *args], capture_output=True, timeout=60)
     except (OSError, subprocess.TimeoutExpired):
@@ -118,6 +119,7 @@ def glob_rx(g):
 
 # ---- changed: line numbers each file adds or changes vs base, as the file is on disk ('all': a new untracked file)
 def changed_lines(root, base, rels):
+    """Return per-file set of changed line numbers vs base (or 'all' for untracked files)."""
     out, cur = {}, None
     for ln in git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', base, '--', *rels]).split('\n'):
         if ln.startswith('+++ '):
@@ -143,6 +145,7 @@ def on_changed(changed, rel, line):
 
 # ---- tools: each returns [{file (repo path), line, msg, always}] ('always': a parse error, wherever it is)
 def pkg_bin(frm, root, pkg, name=None):
+    """Walk upward from frm to root to locate node_modules/<pkg> binary entry and package cwd."""
     d = frm
     while True:
         j = _read_json(osp.join(d, 'node_modules', pkg, 'package.json'))
@@ -185,6 +188,7 @@ def flat_cfg_dir(root, rel, dflt):
 
 
 def eslint(root, rels, ms):
+    """Run project eslint on changed JS/TS files per eslint.config.* directory and collect findings."""
     out, node = [], 'node'
     for pg in by_package(root, [f for f in rels if JS.search(f)], 'eslint'):
         cwds = {}
@@ -243,6 +247,7 @@ def custom(root, rels, row, ms):
 
 
 def lint(root, rels, base, hook):
+    """Run eslint, prettier (in hook mode), and custom repos[].lint filtered to changed lines."""
     ms = 25000 if hook else 300000
     row, changed = repo_row(root), changed_lines(root, base, rels)
     found = eslint(root, rels, ms) + (prettier(root, rels, ms) if hook else []) + custom(root, rels, row, ms)
@@ -251,6 +256,7 @@ def lint(root, rels, base, hook):
 
 # ---- main: hook input on stdin, or --dir/--base
 def main(argv):
+    """CLI/PostToolUse hook entry point running line-scoped linters on edited or branched files."""
     def opt(k):
         return argv[argv.index(k) + 1] if k in argv and argv.index(k) + 1 < len(argv) else ''
     if ((CFG.get('steps') or {}).get('policy') or {}).get('precheck', {}).get('LINT') == 'off':

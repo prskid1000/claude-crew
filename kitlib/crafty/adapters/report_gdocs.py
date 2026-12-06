@@ -3,13 +3,14 @@
 reports.share (anyone (default) | domain:<domain> | none); evidence = a Drive folder (reports.driveParent / driveParent), one
 image src per file. Loaded by devtools.py from kitlib/crafty/adapters/."""
 import json, os, re, sys, time
-# Sections: L11 drive · L60 publish · L95 selftest
+# Sections: L11 drive · L61 publish · L98 selftest
 
 dt = None   # devtools.py, set by register
 
 
 # ---- drive: gws calls, share, create, update, tag properties
 def gws(*args, params=None, body=None, upload=None, sec=None):
+    """Invoke `gws` Google Workspace CLI with optional JSON params/body or upload file."""
     if not dt.GWS:
         raise SystemExit('reports.type is gdocs but the gws CLI is not on PATH (or set "reports": {"type": "markdown"})')
     cmd = [dt.GWS, *args] + (['--params', json.dumps(params)] if params is not None else []) + (['--json', json.dumps(body)] if body is not None else [])
@@ -59,6 +60,7 @@ def _tag_props(fid, a):
 
 # ---- publish: a doc, its evidence folder
 def publish(a):
+    """Create or update a Google Docs report using gws CLI."""
     m = re.search(r'docs\.google\.com/document/d/([\w-]+)', a.get('url') or '')
     if m:   # an earlier publish of this key: the same doc and link
         html = dt._html_of(a)
@@ -80,6 +82,7 @@ def publish(a):
 
 
 def evidence(a):
+    """Upload QA evidence files to a Google Drive folder via gws CLI."""
     fid, link, out = a.get('folder'), None, {}
     if not fid:
         f = _create(a['name'], 'application/vnd.google-apps.folder', a.get('parent') or dt.CFG.get('driveParent'))

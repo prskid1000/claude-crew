@@ -1,4 +1,4 @@
-"""crafty check: gated stack steps (port of crafty.py Invoke-Check L717-1046, Use-KitLock L1979, lib/wt_pool.py e2e lane helpers L739-779).
+"""crafty check: gated stack steps (step runners, Use-Lock coordination, and E2E lane helpers).
 Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|build|format|migrations] [-Tests t] [-Files f] [-AllTests]
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
@@ -21,7 +21,7 @@ REFUSED = {}
 
 
 def use_lock(name, holder, d='', wait_minutes=-1.0, pid=None):
-    """Use-KitLock: True once held; False after the wait cap (REFUSED['by'] = the holder ahead)."""
+    """Acquire named machine-wide gate lock; returns True when held, False after wait cap (setting REFUSED['by'])."""
     from _kit import gate as G, params
     from _kit.jsonio import locked
     from _kit.leases import write_lease_log
@@ -73,7 +73,7 @@ def _lines(d, *a):
 
 
 def wt_target(d):
-    """Get-WtTarget: the worktree's claude-target meta."""
+    """Return tracked target branch stored in worktree's claude-target metadata file."""
     rc, g = _git(d, 'rev-parse', '--git-dir')
     g = g.strip()
     if rc or not g:
@@ -83,7 +83,7 @@ def wt_target(d):
 
 
 def changed_files(d):
-    """Get-ChangedFiles: changed since the merge base with the target (else origin/HEAD, @{upstream}) + untracked, full paths."""
+    """List absolute paths of existing files added/modified since merge-base plus untracked files."""
     top = _git(d, 'rev-parse', '--show-toplevel')[1].strip()
     t = wt_target(d)
     refs = [x for x in (f'origin/{t}' if t else '', (_lines(d, 'symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD') or [''])[0], '@{upstream}') if x]
@@ -202,13 +202,13 @@ def write_py_stale_env(d, py, stale):
     print(f'[check] ENV-FIX to kitty (shared venv, when no build uses it; never run it from a worktree): "{vpy}" -m pip install -c "{cons}" {quoted}')
 
 
-# ---- e2e lanes: the run's lane ports in its recipe and portFiles (lib/wt_pool.py L739-779; check is their only caller)
+# ---- e2e lanes: manage lane ports in recipe portFiles around check runs
 def port_files_mark(d):
     return osp.join(paths.kit_path('work', create=True), f'e2e-portfiles-{cs.hash12(osp.abspath(d).lower())}.json')
 
 
 def restore_lane_port_files(d):
-    """Restore-KitLanePortFiles: the files a run wrote put back (git checkout)."""
+    """Restore E2E portFiles modified for a check run using git checkout."""
     mf = port_files_mark(d)
     if not osp.exists(mf):
         return
@@ -218,7 +218,7 @@ def restore_lane_port_files(d):
 
 
 def use_lane_port_files(d, files, fix):
-    """Use-KitLanePortFiles: each tracked, unedited file rewritten by fix (marked for the restore)."""
+    """Rewrite tracked, clean portFiles with fix() and record them for post-run restore."""
     restore_lane_port_files(d)
     use, done = [], []
     names = []
@@ -247,7 +247,7 @@ def use_lane_port_files(d, files, fix):
 
 
 def e2e_runs(d, runs, port_files, fix):
-    """Invoke-KitE2eRuns: each run through the gate (its own log), the lane's portFiles around them -> the last failing exit."""
+    """Execute E2E commands under the gate while managing temporary lane portFiles, returning last non-zero exit code."""
     from crafty.lib.gate import gate
     rc = 0
     try:
@@ -267,7 +267,7 @@ def e2e_runs(d, runs, port_files, fix):
 
 
 def branch_lane(lane, branch):
-    """Get-KitBranchLane: -Lane, else the local-env lane whose release holds the branch -> {env, why, ports, map (lane-1 port -> lane port)}."""
+    """Resolve -Lane or find the local-env lane matching branch -> {env, why, ports, map}."""
     import json
     from _kit.proc import python_exe, run_exe
     why = 'named -Lane'
@@ -542,7 +542,7 @@ FREE_RC = (3, 4, 5, 124, 130, 137, 143)   # gate / unrun / kill: no stamp
 def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'test', 'e2e', 'build', 'format', 'migrations'] = 'quick', tests='',
           files='', all_tests: bool = False, since='', show: bool = False, touched: bool = False, real_angular: bool = False, force: bool = False,
           lane=''):
-    """Invoke-Check."""
+    """Run the `crafty check` verb across detected project stack steps."""
     from crafty.lib.gate import gate
     from crafty.lib.stack import find_stack
     from crafty.lib.ts_typecheck import typecheck

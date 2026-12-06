@@ -34,7 +34,7 @@ derived from the answer the cloud run returned (cloud.json). Nothing runs tools:
 writes a tool call as text scores tool-call-text. Store: <state>/local-bench/<set>/tasks/<id>/ (set) and
 <state>/local-bench/<set>/<model>/ (runs/<id>.json, results.json, score.json); re-running ids overwrites only those ids.
 Transcripts: Claude Code subagent transcripts (the transcript adapter's root, */subagents/**). Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage.
-Sections: L53 store · L105 runon · L242 reply parsing · L287 outcome · L439 build · L590 contract · L663 curate · L883 run
+Sections: L53 store · L108 runon · L248 reply parsing · L296 outcome · L451 build · L608 contract · L682 curate · L903 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, signal, statistics, subprocess, sys, time
 import os.path as osp
@@ -74,6 +74,7 @@ def refused(a, st):
 
 
 def bench_dir(st, model=None, create=False):
+    """Return local-bench directory path for task set st (and optional model subdir)."""
     p = osp.join(kit_path('local-bench', create=create), re.sub(r'[^\w.-]', '_', st))
     if model:
         p = osp.join(p, re.sub(r'[^\w.-]', '_', model))
@@ -83,6 +84,7 @@ def bench_dir(st, model=None, create=False):
 
 
 def rjson(p, default=None):
+    """Read UTF-8 JSON file p, returning default on OSError or parse failure."""
     try:
         with open(p, encoding='utf-8') as fh:
             return json.load(fh)
@@ -95,6 +97,7 @@ def sha(text):
 
 
 def wjson(p, v):
+    """Atomically write value v as pretty-printed UTF-8 JSON to path p."""
     os.makedirs(osp.dirname(p), exist_ok=True)
     tmp = p + '.tmp'
     with open(tmp, 'w', encoding='utf-8') as fh:
@@ -134,6 +137,7 @@ def members(text, start):
 
 
 def runon_text(ro, ind, nl):
+    """Format models.runOn dictionary cleanly with compact JSON entries."""
     parts, line, out = [f'{json.dumps(u)}: {json.dumps(v, ensure_ascii=False, separators=(", ", ": "))}' for u, v in ro.items()], '', []
     for p in parts:
         if line and len(line) + len(p) > 150:
@@ -178,6 +182,7 @@ def write_runon(path, ro, drop_use=False):
 
 
 def cmd_runon(a):
+    """Recommend models.runOn unit assignments from local-bench scores."""
     units = runon_units()
     src = a.write or local_config_path(KIT_DIR, 'kit.local.json')
     conf = rjson(src, {}) if src else {}
@@ -215,6 +220,7 @@ def set_names(a):
 
 
 def cmd_coverage(a):
+    """Report benchmark task coverage across run units and curated sets."""
     units, sets = runon_units(), set_names(a)
     cnt, unmapped = {u: {s: 0 for s in sets} for u in units}, {}
     for s in sets:
@@ -241,6 +247,7 @@ def cmd_coverage(a):
 
 # ---- reply parsing: strict (the whole reply), repairable (fence / raw newlines), lenient (the longest object anywhere)
 def json_object(t):
+    """Extract the largest balanced JSON object substring from text t, or None."""
     dec, best, span = json.JSONDecoder(strict=False), None, -1
     for m in re.finditer(r'\{', t or ''):
         try:
@@ -253,6 +260,7 @@ def json_object(t):
 
 
 def parse_reply(t):
+    """Parse structured JSON reply from raw model output (handling code fences or embedded objects)."""
     t = (t or '').strip()
     tool_rx = r'<tool_call>|<function=|"tool_calls"|"name"\s*:\s*"(Bash|PowerShell|Read|Grep|Glob|Edit|Write|ToolSearch|shell)"'
     out = {'strict': None, 'repairable': None, 'lenient': None, 'toolText': bool(re.search(tool_rx, t))}
@@ -270,6 +278,7 @@ def parse_reply(t):
 
 
 def valid(v, s):
+    """Validate decoded benchmark answer v against JSON schema fragment s."""
     t = s.get('type')
     if t == 'object':
         return isinstance(v, dict) and all(k in v for k in s.get('required', [])) and all(valid(v[k], ps) for k, ps in (s.get('properties') or {}).items() if k in v)
@@ -286,6 +295,7 @@ def derive_schema(v):
 
 # ---- outcome: the same decision as the cloud answer, by the answer's shape
 def facts(text):
+    """Extract deterministic factual tokens (URLs, counts, status words, IDs) from output text."""
     t = str(text)
     fs = set(re.findall(r'https?://\S+?(?=[\s)\]`\'",;]|$)', t)) | set(re.findall(r'\b\d+/\d+\b', t))
     lead = re.match(r'\s*([A-Z][A-Z_]{3,})\b', t)   # a step's status word (RECORDED, READY, OVERFLOW)
@@ -322,6 +332,7 @@ JUDGE = None   # set by score: (reference, candidate) -> bool | None (None: no v
 
 
 def text_same(c, l):
+    """Compare cloud vs local step output text parity via extracted factual tokens."""
     if not str(l or '').strip():
         return False
     r = recall(c, l)
@@ -410,6 +421,7 @@ def compare(cloud, loc):
 
 
 def outcome(loc, cloud):
+    """Evaluate local vs cloud task reply parity (structural JSON fields or output facts)."""
     if set(cloud) == {'ok', 'output'}:   # a step's {ok, output}: same ok, the output's URLs, counts and status word
         if loc.get('ok') != cloud.get('ok'):
             return False, f"ok {loc.get('ok')} vs {cloud.get('ok')}"
@@ -438,6 +450,7 @@ def outcome(loc, cloud):
 
 # ---- build: recorded subagent transcripts -> tasks
 def transcript_root(arg):
+    """Resolve Claude Code session transcript root directory from arg or defaults."""
     if arg:
         return arg
     ws = osp.dirname(KIT_DIR)   # the workspace: the kit is its .claude folder
@@ -445,6 +458,7 @@ def transcript_root(arg):
 
 
 def read_transcript(path):
+    """Parse Claude JSONL transcript into tool-call sequence, final output, model, and prompt."""
     pend, seq, final, model, prompt, last_text = {}, [], None, '', '', ''
     with open(path, encoding='utf-8', errors='replace') as fh:
         for ln in fh:
@@ -481,6 +495,7 @@ def cut(s, n):
 
 
 def replay(seq):
+    """Format parsed transcript tool-call sequence for offline benchmark replay."""
     parts = [f'[{i}] {nm}: {cut(str(inp.get("command") if isinstance(inp, dict) and "command" in inp else json.dumps(inp, ensure_ascii=False)), CUT_CMD)}\noutput:\n{cut(res, CUT_RES)}\n'
              for i, (nm, inp, res) in enumerate(seq, 1)]
     while len('\n'.join(parts)) > CUT_ALL and len(parts) > 3:   # keep the first call and the latest ones
@@ -489,6 +504,7 @@ def replay(seq):
 
 
 def role_of(meta, path):
+    """Infer agent role/unit name from subagent metadata dict or transcript filename."""
     t = meta.get('agentType') or ''
     if os.sep + 'workflows' + os.sep in path or '/workflows/' in path.replace('\\', '/'):
         return f"{t}:{re.split(r'[:@ ]', meta.get('description') or '')[0]}"
@@ -514,6 +530,7 @@ def wanted(want, role):
 
 
 def cmd_build(a):
+    """Build curated local-bench task fixtures from recorded transcripts."""
     root = transcript_root(a.transcripts)
     if refused(a, a.set):
         print(refused(a, a.set)); return 1
@@ -578,6 +595,7 @@ def cmd_build(a):
 
 
 def tasks_of(a):
+    """Load filtered benchmark task definitions and IDs for set a.set."""
     td = osp.join(bench_dir(a.set), 'tasks')
     ids = sorted(os.listdir(td)) if osp.isdir(td) else []
     if a.ids:
@@ -626,6 +644,7 @@ def degrade(body, mode):
 
 
 def cmd_degrade(a):
+    """Generate controlled degraded-input variants of an existing benchmark task set."""
     src, dst = osp.join(bench_dir(a.degrade), 'tasks'), osp.join(bench_dir(a.set, create=True), 'tasks')
     if not osp.isdir(src):
         print(f'build: no set {a.degrade} to degrade'); return 1
@@ -755,6 +774,7 @@ def quotas(n, strata):
 
 
 def cmd_curate(a):
+    """Curate top representative benchmark tasks per unit from raw transcripts."""
     root = transcript_root(a.transcripts)
     if refused(a, a.set):
         print(refused(a, a.set)); return 1
@@ -882,6 +902,7 @@ def cmd_curate(a):
 
 # ---- run: each task through crafty.py local claude (the launcher's checks, seat and env), no tools, one id at a time
 def cmd_run(a):
+    """Execute curated benchmark tasks against local model backend and save raw replies."""
     td, ids = tasks_of(a)
     if not ids:
         print(f'run: no tasks in set {a.set} (local bench build first)'); return 1
@@ -940,6 +961,7 @@ def cmd_run(a):
 
 
 def reply_of(path):
+    """Read raw text reply saved from a model benchmark run."""
     raw = open(path, encoding='utf-8', errors='replace').read().strip() if osp.exists(path) else ''
     for ln in reversed(raw.splitlines()):
         try:
@@ -952,6 +974,7 @@ def reply_of(path):
 
 
 def cmd_score(a):
+    """Score saved local model replies against cloud baselines (and optional judge)."""
     global JUDGE
     td, ids = tasks_of(a)
     md = bench_dir(a.set, a.model)
@@ -983,6 +1006,7 @@ def cmd_score(a):
 
 
 def summary(sc):
+    """Aggregate benchmark score metrics grouped by role/unit."""
     roles = {}
     for s in sc.values():
         roles.setdefault(s['role'], []).append(s)
@@ -1030,6 +1054,7 @@ def write_evidence(a, sc):
 
 
 def cmd_report(a):
+    """Print summary table of local-bench scoring results."""
     sc = rjson(osp.join(bench_dir(a.set, a.model), 'score.json'), {}) or {}
     if not sc:
         print(f'report: no score for {a.set}/{a.model} (local bench score first)'); return 1
@@ -1084,6 +1109,7 @@ def last_baseline(st, model):
 
 
 def cmd_baseline(a):
+    """Record current benchmark scores as the baseline snapshot for set/model."""
     src = bench_dir(a.set, a.model)
     if not osp.exists(osp.join(src, 'score.json')):
         print(f'baseline: no score for {a.set}/{a.model} (local bench score first)'); return 1
@@ -1098,6 +1124,7 @@ def cmd_baseline(a):
 
 
 def cmd_diff(a):
+    """Compare current benchmark scores against a baseline model or snapshot."""
     if not a.against:
         a.against = last_baseline(a.set, a.model)
         if not a.against:
@@ -1122,6 +1149,7 @@ def cmd_diff(a):
 
 
 def main(argv):
+    """CLI entrypoint for `crafty.py local bench` subcommands."""
     ap = argparse.ArgumentParser(prog='crafty.py local bench', add_help=True)
     ap.add_argument('verb', choices=['build', 'run', 'score', 'report', 'diff', 'coverage', 'runon', 'baseline'])
     ap.add_argument('-Set', '--set', dest='set', default='')

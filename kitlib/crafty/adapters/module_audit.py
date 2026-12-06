@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/crafty/devtools.py findings <verb> ...
 Exit codes: 0 ok · 1 invalid findings · 2 usage error."""
 import argparse, json, os, re
 from collections import Counter
-# Sections: L11 schema · L53 validate · L112 summary · L156 entry
+# Sections: L11 schema · L53 validate · L113 summary · L158 entry
 
 CFG = {}   # devtools.py's kit.local.json, set by register
 
@@ -52,6 +52,7 @@ Project profile (<kit>/org/projects/<project>.md, the org layer, else <kit>/skil
 
 # ---- validate: findings files against the schema
 def validate(argv):
+    """CLI handler validating JSON module audit report rows against schema keys and required fields."""
     KEYS = ['id', 'module', 'layer', 'type', 'in_scope', 'subtype', 'title', 'area', 'severity', 'current', 'expected',
       'business_impact', 'root_cause', 'why_today', 'why_not_prod', 'customer_impact', 'db_migration', 'suggested_fix',
       'code_location', 'product_decision', 'effort', 'existing_notes', 'source']
@@ -111,6 +112,7 @@ def validate(argv):
 
 # ---- summary: counts and the report
 def summary(argv):
+    """CLI handler formatting a Markdown summary from validated module audit findings."""
     ap = argparse.ArgumentParser()
     ap.add_argument('file')
     ap.add_argument('--sources', default='')

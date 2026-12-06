@@ -8,7 +8,7 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16 gaps · L194 wraps · L285 matrix scope · L383 preflight · L611 verb"""
+Sections: L16 gaps · L194 wraps · L291 matrix scope · L389 preflight · L618 verb"""
 import json, os, re, sys
 
 DT = None
@@ -193,6 +193,7 @@ def proof_of(g, c):
 
 # ---- wraps: devtools.py functions this plugin gates (register)
 def wrap_finish(orig):
+    """Wrap devtools `finish` step to verify loop review, doc gaps, and case proofs."""
     def run(p):
         ok, why = orig(p)
         if ok and (g := proof_gaps((p.get('ts') or {}).get('cases') or {}, p.get('task') or '', DT.me_agent())):
@@ -202,6 +203,7 @@ def wrap_finish(orig):
 
 
 def wrap_mr(orig):
+    """Wrap devtools `mr` creation to enforce proof-of-testing prerequisites."""
     def run(worktree, title, body_md, tgt=None, check=False):   # no --override here: a wave's prior-work override must not pass it
         if not check and on() and not DRAFT.match(title or ''):
             tid = DT.task_of_branch(DT._run(['git', '-C', worktree, 'rev-parse', '--abbrev-ref', 'HEAD']))
@@ -213,6 +215,7 @@ def wrap_mr(orig):
 
 
 def wrap_render(orig):
+    """Wrap devtools `render` command to inject testing-doc case proof status."""
     def run(c, kind, tid=''):
         out = orig(c, kind, tid)
         if kind != 'goals':
@@ -232,6 +235,7 @@ def wrap_render(orig):
 
 
 def wrap_cases(orig):
+    """Wrap devtools `cases` generation with proof-token and run validation."""
     def run(a):
         a = list(a)
         if len(a) >= 2 and a[1] in ('add', 'result') and a[0] not in ('add', 'result', 'round', 'render', 'show'):
@@ -258,6 +262,7 @@ def wrap_cases(orig):
 
 
 def wrap_fill(orig):
+    """Wrap devtools fill/context helper to enrich testing proof fields."""
     def run(c):
         old = {id(g) for g in c.get('checks') or []}
         notes = orig(c)
@@ -268,6 +273,7 @@ def wrap_fill(orig):
 
 
 def wrap_merge(orig):
+    """Wrap devtools `merge` to verify MR head proof, CI status, and approvals."""
     def run(worktree, iid, *k):   # merge ... --head <sha>: the reviewed head (buildy early review); the host MR must still be at it
         want = (sys.argv[sys.argv.index('--head') + 1] if '--head' in sys.argv[:-1] else '').strip().lower()
         if want:
@@ -557,6 +563,7 @@ def preflight_gaps(c):
 
 
 def wrap_loop_gap(orig):
+    """Wrap devtools merge loop-gap check alongside task preflight checks."""
     def run(m, proj, iid, worktree):   # devtools.py merge: precheck's LOOP rule, then the task's preflight
         if gap := orig(m, proj, iid, worktree):
             return gap
@@ -610,6 +617,7 @@ def preflight_cmd(tid, argv):
 
 # ---- verb: proof <task> [--preflight [<results.json>]] | --branch <b> --impact | selftest
 def proof_cmd(argv):
+    """CLI entrypoint for `devtools.py proof` and selftest."""
     if argv[:1] == ['selftest']:
         return selftest()
     br = argv[argv.index('--branch') + 1] if '--branch' in argv[:-1] else ''
@@ -877,6 +885,7 @@ def _selftest():
 
 
 def register(dt):
+    """Register proof wrappers and commands with devtools module dt."""
     global DT
     DT = dt
     dt.VERBS['proof'] = proof_cmd

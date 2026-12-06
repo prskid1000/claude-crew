@@ -16,7 +16,7 @@ _DROPPED = []   # $script:KitAiDropped: leases of ended jobs, logged by update_l
 
 # ---- lease: local-stt, one job at a time per server, bound to the job's process
 def local_ai_file(name):
-    """Get-KitLocalAiFile."""
+    """Return path to local-AI lease state file (<media>/_leases/<name>.json)."""
     try:
         root = paths.kit_path('media', create=True)
     except KeyError:   # an older core without _paths.media
@@ -31,7 +31,7 @@ def _alive(x):
 
 
 def local_ai_state(name):
-    """Get-KitLocalAiState: {leases, waiting}, dead pids pruned."""
+    """Read local-AI leases and waiting queue for name with dead holder PIDs pruned."""
     global _DROPPED
     s = read_json(local_ai_file(name))
     if not isinstance(s, dict):
@@ -43,7 +43,7 @@ def local_ai_state(name):
 
 
 def update_local_ai(name, change):
-    """Update-KitLocalAi: change(st) under the lock; returns its result."""
+    """Run change(state) under lock on local-AI state, logging any released dead-holder leases."""
     global _DROPPED
     f = local_ai_file(name)
     with locked(f):
@@ -57,7 +57,7 @@ def update_local_ai(name, change):
 
 
 def use_local_ai(name, agent=None, session='', wait_minutes=30.0, max_=0):
-    """Use-KitLocalAi: True held · False timed out (waiting); max_: local_model seats."""
+    """Acquire a local-AI slot (local-stt or local-model), waiting bounded minutes, else return False."""
     agent = agent or os.environ.get('CLAUDE_AGENT') or 'main'
     mx = max_ if max_ > 0 else max(1, int(setting('media.stt.maxConcurrent', 1) or 0))
     pid = os.getpid()
@@ -89,7 +89,7 @@ def use_local_ai(name, agent=None, session='', wait_minutes=30.0, max_=0):
 
 
 def remove_local_ai(name):
-    """Remove-KitLocalAi: this process's lease and wait."""
+    """Release the current process's local-AI lease and waiting entry for name."""
     pid = os.getpid()
 
     def drop(st):
@@ -102,7 +102,7 @@ def remove_local_ai(name):
 
 
 def supervise_guard_local_ai(auto_fix=False):
-    """Get-KitSuperviseGuardLocalAi: who holds the local STT server or a local model seat, who waits (a wait is fine)."""
+    """Report local-STT / local-model lease utilization and WATCH flags for long-waiting STT callers."""
     out = []
     for n in ('local-stt', 'local-model'):
         seats = None
@@ -144,7 +144,7 @@ def _mins(now, at):
 
 # ---- stt: the transcribe stage under the lease and the memory gate; a wait past the limit degrades (JSON on the last line)
 def video_stt(key, wait_minutes, agent, refresh=False):
-    """Invoke-KitVideoStt."""
+    """Run speech-to-text transcription stage for key under local-stt lease and memory gate."""
     vp = osp.join(conf().kit, 'kitlib/pokey/video.py')
     ix = None
     with contextlib.suppress(Exception):
@@ -180,7 +180,7 @@ def video_stt(key, wait_minutes, agent, refresh=False):
 
 # ---- verb: pokey evidence (raw arguments: video.py parses them)
 def evidence(*args):
-    """Invoke-Evidence."""
+    """CLI handler forwarding `pokey evidence` subcommands (stt via local gate, or video.py)."""
     a = [str(x) for x in args]
     if a[:1] == ['stt']:
         wait, agent, i = 30.0, os.environ.get('CLAUDE_AGENT') or 'main', 2

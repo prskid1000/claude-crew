@@ -1,5 +1,5 @@
-"""crafty tracker verb + task spec (crafty.py L1998-2206: Test-KitTaskSpec, Get-KitSpecName, ConvertTo-KitTaskData / Render,
-Publish-KitTaskSpec, Add-TrackerScope, Remove-TrackerComment, Invoke-Tracker). Spec = facts (JSON), never task markdown (doc schema task):
+"""crafty tracker verb + task spec: Spec validation, formatting, TaskSpec publishing,
+scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), never task markdown (doc schema task):
 {kind, shape, title, code, parent, list, assignee, priority, newTask, problem, goal, items: [{code, desc, mrs, done}], acceptance, links,
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
@@ -32,7 +32,7 @@ def _l(x):
 
 
 def spec_gaps(spec):
-    """Test-KitTaskSpec: what a spec lacks (bug: title + problem), a link or MR no full URL."""
+    """Validate task spec fields (title/problem, goal/items/acceptance unless bug, full URLs) and return list of missing items."""
     bug = bool(re.match(r'(?i)^bug$', _s(spec.get('kind')))) or ti.is_bug_name(_s(spec.get('title')))
     out = [k for k in ('title', 'problem') if not _s(spec.get(k)).strip()]
     if not bug:
@@ -51,7 +51,7 @@ def spec_gaps(spec):
 
 
 def spec_name(spec):
-    """Get-KitSpecName: tracker.nameFormat with prefix = tracker.kindPrefixes[kind]; a typed known kind prefix is swapped, another [..] stays."""
+    """Format tracker task name using tracker.nameFormat and kindPrefixes (with key prefix when spec.key set)."""
     if spec.get('key'):
         nk = {k: v for k, v in spec.items() if k != 'key'}
         return ti.format_keyed_name(spec_name(nk), _s(spec['key']))
@@ -69,7 +69,7 @@ def spec_name(spec):
 
 
 def _doc_url(spec, doc, at):
-    """Get-KitSpecDocUrl: docs.<doc key>, else the legacy docs.human / docs.ai."""
+    """Resolve spec document URL for doc key (falling back to legacy docs.human / docs.ai)."""
     docs = _d(spec.get('docs'))
     u = docs.get(_s(doc['key']))
     o = {'testing-doc': 'human', 'testing-ai': 'ai'}.get(_s(doc['key'])) if _s(doc['key']).startswith('testing-') else (['human', 'ai'][at] if at < 2 else None)
@@ -231,20 +231,20 @@ def publish_task_spec(spec, task='', dry_run=False, replace_items=False, force=F
     return o
 
 
-# ---- scope: Add-TrackerScope, comment helpers
+# ---- scope: task scope extension and comment deletion helpers
 def decision_text(text):
-    """Test-KitDecisionText: a hand-written decision record; 'Decision needed for X' passes."""
+    """Return True if text matches a hand-written decision record heading ('Decision needed for ...' passes)."""
     return bool(re.match(r'(?i)^\W{0,3}decisions?\W*(\(|:|\r?\n|$)', _s(text).strip()))
 
 
 def keyed_comment(kind):
-    """Test-KitKeyedComment: one-per-task kinds, edited in place."""
+    """Return True for single-per-task keyed comment kinds updated in place (qa-result, mrs-*, watch-*)."""
     k = _s(kind)
     return k == 'qa-result' or k.startswith('mrs-') or k.startswith('watch-')
 
 
 def add_scope(task, item):
-    """Add-TrackerScope: appends a dated scope section; the old text stays."""
+    """Append a dated scope extension section to task description while preserving existing text."""
     from _kit.log import write_log
     t = _d(tracker.get_task(task))
     if not t.get('name'):
@@ -255,14 +255,14 @@ def add_scope(task, item):
 
 
 def remove_comment(task, comment):
-    """Remove-TrackerComment."""
+    """Delete tracker comment by ID via adapter verb (raises if tracker lacks commentDelete)."""
     if not tracker.tr_can('commentDelete'):
         raise RuntimeError(f'tracker ({tracker.TYPE}): the adapter has no comment-delete verb: remove comment {comment} by hand')
     tracker.clear_memo(task)
     return tracker.tr_a('comment-delete', {'id': task, 'comment': comment})
 
 
-# ---- the verb: Invoke-Tracker and its -Flag parser
+# ---- the verb: CLI tracker dispatcher and flag parser
 SWITCHES = ('DryRun', 'Json', 'NoParent', 'ReplaceItems', 'Force', 'Unused', 'All')
 VALUED = ('Type', 'List', 'Name', 'Description', 'Parent', 'Assignee', 'Priority', 'Text', 'File', 'Kind', 'ProseOk', 'CodeOk', 'Key', 'NewTask',
           'Related', 'Task', 'Tasks', 'Add', 'Signature', 'Spec', 'Back', 'Deployed', 'Area', 'Product', 'Shape', 'Apply')
@@ -271,7 +271,7 @@ USAGE = ('usage: crafty.py tracker view|statuses|status|comment|comments|uncomme
 
 
 def _out(o):
-    """__TrOut: JSON of a value, nothing for None."""
+    """Print JSON representation of value o when non-None."""
     if o is not None:
         print(dumps(o))
 
@@ -311,7 +311,7 @@ def _parse(argv):
 
 
 def tracker_(*argv):
-    """crafty tracker <verb> ... (Invoke-Tracker)."""
+    """CLI entrypoint for `crafty tracker <verb> ...` commands."""
     try:
         return _tracker(list(argv))
     except Stop:

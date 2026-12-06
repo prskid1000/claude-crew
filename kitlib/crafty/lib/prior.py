@@ -1,4 +1,4 @@
-"""crafty prior: a task's work of the last prior.lookbackDays (port of crafty.py Invoke-Prior, _kit.tracker.assert_prior).
+"""crafty prior: inspect prior work for a task within prior.lookbackDays.
 Similar tasks, MRs, branches and commits tagged with the task, code hits of -Symbol, own docs and QA runs; the result is kept on the task.
 Usage: crafty.py prior -Task <id> [-Repo <r>] [-Query <words>] [-Symbol <s>] [-Json]
 Exit codes: 0 nothing that stops · 1 FOUND prior work · 2 usage.
@@ -18,7 +18,7 @@ def _git(d, *a):
 
 @cli.aliases(task=['Item'])
 def prior(*, task='', repo='', query='', symbol='', json_: bool = False):
-    """Invoke-Prior."""
+    """Search recent tasks, MRs, branches, commits, symbols, docs, and QA runs for prior work on task."""
     if not task:
         print('usage: crafty.py prior -Task <id> [-Repo <r>] [-Query <words>] [-Symbol <s>] [-Json]')
         return 2

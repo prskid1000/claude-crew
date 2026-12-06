@@ -41,6 +41,7 @@ def pyflakes_names(files):
 
 
 def main(argv):
+    """CLI entrypoint running ruff, flake8, or pyflakes F821/F822/F823 undefined-name checks on Python paths."""
     if not argv or argv[0] in ('-h', '--help'):
         print(__doc__.strip(), file=sys.stderr)
         return 2

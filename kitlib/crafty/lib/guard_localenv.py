@@ -35,7 +35,7 @@ _ENV_DEC = re.compile(r'\bKIT_DECISION\s*=\s*[\'"]?(?P<d>dec(?:-[a-z0-9]+)*|d-\d
 
 
 def check_deployed_env(a, verb=None):
-    """Register-KitAdapter guard deployed-env: a deployed env's config or runtime changed by hand needs KIT_DECISION=<id> (K56)."""
+    """Guard adapter checking whether a command alters a deployed env without an owner decision (K56)."""
     # 2026-11-17: a tester's env-option toggle restarted a test env twice; quoted text is data, a -c / -Command payload a command
     env_chg = env_change_rx()
     if not env_chg:
@@ -92,7 +92,7 @@ _LW_ARCHIVE = re.compile(r'\bgit\b(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?))*\s+ar
 
 
 def check_large_writes(a, verb=None):
-    """Register-KitAdapter guard large-writes: a row generator past data.maxRows, a shared-DB scratch schema, a big import, a full dump, a copied tree."""
+    """Guard adapter blocking bulk row generation past data.maxRows, scratch schemas, big imports, dumps, or tree copies."""
     lw = str(a.get('raw') or '')
     # cheap first: no trigger word, no rule; a lone envy.py call (its own SQL) passes
     if not lw or not _LW_TRIG.search(lw) or (_LW_ENVY.search(lw) and not re.search(r'[;&|]', lw)):

@@ -1,5 +1,5 @@
-"""crafty checkpoint (crafty.py Invoke-Checkpoint, Remove-KitWipSnapshot): resume-<run>.json + .md per step, atomic; -Brief writes the
-resume brief (a hand-written one is kept, the generated part goes to <name>.generated.md); the worktree leaves the disk as a wip snapshot.
+"""crafty checkpoint: atomic per-step resume-<run>.json + .md checkpoints and WIP snapshot pruning; -Brief writes
+the resume brief (preserving hand-written briefs and writing generated sections to <name>.generated.md).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok · 1 refused (-Brief with uncommitted work) · 2 usage.
 Sections: L19 wip · L41 verb"""
 import contextlib, os, re

@@ -29,8 +29,8 @@
  python -X utf8 devtools.py keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  python -X utf8 devtools.py selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L48 config · L87 run · L175 tracker · L365 process · L594 git host · L667 scope · L774 MR · L1002 merge · L1336 docs ·
-  L1577 publish · L2151 render · L2806 spec · L3355 plugins · L3369 selftest · L4118 CLI
+Sections: L48 config · L87 run · L175 tracker · L365 process · L594 git host · L667 scope · L774 MR · L1002 merge · L1337 docs ·
+  L1578 publish · L2152 render · L2807 spec · L3356 plugins · L3370 selftest · L4119 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 CLIs: shutil.which.
@@ -362,7 +362,7 @@ def set_status(tid, status):
     return _tracker('status', tid, status)
 
 
-# ---- process: gates + testing docs (crafty lib/process_gates.py is the twin; skills/crafty/references/configuration.md process)
+# ---- process: gates + testing docs (crafty lib/process_gates.py is the twin; configuration.md process)
 def docs():
     """process.docs (an empty list = none), else vocab.json docs -> [{key, label, mrLabel, linkRx, headerRx, required}]."""
     pc = CFG.get('process') if isinstance(CFG.get('process'), dict) else {}
@@ -402,7 +402,7 @@ BUILTIN_GATES = {}   # adapter kind process-gate: builtin name -> {gate: fn(payl
 
 
 def process_gate(gate, payload):
-    """Test-KitProcessGate's twin -> (ok, why, how) under steps.policy.<gate>: block | warn (a failure passes) | off."""
+    """Evaluate process gate gate against payload -> (ok, why, how) under steps.policy.<gate> (block | warn | off)."""
     pol = step(f'steps.policy.{gate}', CFG)
     ok, why, how = (True, f'steps.policy.{gate} off', 'off') if pol == 'off' else _gate_run(gate, payload)
     return (True, f'WARN (steps.policy.{gate} warn): {why}', how) if not ok and pol == 'warn' else (ok, why, how)
@@ -1159,6 +1159,7 @@ def no_mr_pipelines(proj):
 
 
 def auto_merge(worktree, iid, max_wait=90):
+    """Enable auto-merge on MR/PR iid inside worktree within max_wait seconds."""
     STOP_AT[0] = time.time() + max_wait   # 10 s floor per call
     try:
         return _auto_merge(worktree, iid, max_wait)

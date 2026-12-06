@@ -1,5 +1,5 @@
-"""crafty stack (crafty.py Invoke-Stack): build / test / run commands of a module: the nearest folder a preset detects, up to the git
-root; .claude-stack.json overrides (stack, commands, deps). Presets: crafty.lib.stack_presets (core first, then stack.presets).
+"""crafty stack: detect project build / test / run commands up to the git root;
+.claude-stack.json overrides (stack, commands, deps). Presets: crafty.lib.stack_presets (core first, then stack.presets).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok, a FAILED stop = 1."""
 import json, os
 import os.path as osp
@@ -67,6 +67,7 @@ def find_stack(d):
 
 
 def stack(*, dir='', json_: bool = False):
+    """Detect and print stack metadata and step commands for dir (or cwd)."""
     try:
         hit, d = find_stack(dir or os.getcwd())
     except (LookupError, FileNotFoundError) as e:

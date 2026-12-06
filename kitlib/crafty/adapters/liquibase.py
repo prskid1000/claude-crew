@@ -125,6 +125,7 @@ def keepboth(paths):
 
 
 def register(dt):
+    """Register Liquibase devtools commands with devtools module dt."""
     global _DT
     _DT = dt
     dt.VERBS['lbcheck'] = lbcheck

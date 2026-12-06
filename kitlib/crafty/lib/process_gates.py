@@ -3,7 +3,7 @@ devtools.py process_gate is the python twin of process_gate. process.gates.<gate
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: crafty gate (keep_free_gb), bossy decide (rec_list, word_block,
 format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16 steps · L64 gate · L240 process docs · L387 waits · L427 api budget · L479 deploy words
+Sections: L16 steps · L64 gate · L241 process docs · L389 waits · L429 api budget · L481 deploy words
 """
 import contextlib, datetime as dt, glob, importlib.util, json, os, os.path as osp, re, subprocess, time
 
@@ -31,7 +31,7 @@ def step_registry():
 
 
 def get_step(key, kind='', repos=(), run=None, info=False):
-    """Get-KitStep: a setting's value for this kit; info=True: {value, source, class, refused, replacement}."""
+    """Read a steps setting for this kit; when info=True, return {value, source, class, refused, replacement}."""
     from _kit.config import effective, layers
     ly = dict(layers())
     r = _kitbag().step_resolve(key, step_registry(), effective(), {'kind': kind, 'repos': list(repos or []), 'run': run,
@@ -40,12 +40,12 @@ def get_step(key, kind='', repos=(), run=None, info=False):
 
 
 def mr_only():
-    """Test-KitMrOnly: steps.buildy.merge mr-only (no agent merges)."""
+    """Return True if steps.buildy.merge is configured to 'mr-only' (agent merges disallowed)."""
     return str(get_step('steps.buildy.merge')) == 'mr-only'
 
 
 def merge_held(repo):
-    """Test-KitMergeHeld: mr-only, or holdMerge true / a repo list (names, repoAliases, paths)."""
+    """Return True if merges are held (mr-only or matching holdMerge bool/repo list)."""
     if mr_only():
         return True
     h = setting('holdMerge', None)
@@ -79,7 +79,7 @@ def assert_merge_allowed(a):
 
 
 def stdin_exe(exe, args, text, timeout_sec=120):
-    """Invoke-KitStdinExe: {code, out, err}; 127 not on PATH, -1 timed out."""
+    """Execute exe feeding stdin text and returning {code, out, err} (127 missing, -1 timeout)."""
     from _kit.proc import which
     p = which(exe)
     if not p:
@@ -96,7 +96,7 @@ def _checkout_name(repo):
 
 
 def commit_style(repo, message):
-    """Test-KitCommitStyle: '' or why repos[].commitStyle refuses the subject."""
+    """Validate commit subject against repos[].commitStyle, returning '' or refusal reason."""
     cs = str(host.repo_conf(_checkout_name(repo), 'commitStyle', '') or '')
     sj = re.split(r'\r?\n', str(message))[0]
     if not cs or re.match(r'^(wip|chore\(wip\))[:(]', str(message)):
@@ -108,7 +108,7 @@ def commit_style(repo, message):
 
 
 def commit_marker(repo, d, code):
-    """Test-KitCommitMarker: the commit's code, or 1 (stderr) when repos[].commitMarker is missing from the message."""
+    """Check repos[].commitMarker requirement on commit message, returning 0 or 1 (stderr on failure)."""
     import sys
     mk = str(host.repo_conf(_checkout_name(repo), 'commitMarker', '') or '')
     if code or not mk:
@@ -122,7 +122,7 @@ def commit_marker(repo, d, code):
 
 
 def set_commit_env():
-    """Set-KitCommitEnv: commit.env (+ the strict switch) into this process -> the earlier values."""
+    """Apply commit.env and precommitStrict env vars to os.environ, returning prior values for restore."""
     vars_ = {str(k): str(v) for k, v in (setting('commit.env', None) or {}).items()}
     st = precommit_strict()
     if st['on']:
@@ -135,6 +135,7 @@ def set_commit_env():
 
 
 def restore_commit_env(prev):
+    """Restore os.environ variables captured by set_commit_env()."""
     for n, v in (prev or {}).items():
         if v is None:
             os.environ.pop(n, None)
@@ -143,7 +144,7 @@ def restore_commit_env(prev):
 
 
 def precommit_strict(refresh=False):
-    """Get-KitPrecommitStrict: {on, var, missing [{tool, install, why}], want}; cached 6 h in cache/precommit-strict.json."""
+    """Return {on, var, missing [{tool, install, why}], want} for precommit strict checks, cached 6 h in cache/precommit-strict.json."""
     from _kit.proc import run_exe
     cfg = setting('commit.precommitStrict', None) or {}
     want = cfg.get('on') is not False
@@ -188,7 +189,7 @@ def supervise_flags_precommit_strict(auto_fix=False):
 
 
 def process_gate(gate, payload=None):
-    """Test-KitProcessGate -> {ok, why, how}; steps.policy.<gate>: block (default) | warn | off."""
+    """Run process gate with payload -> {ok, why, how} respecting steps.policy.<gate> (block | warn | off)."""
     if gate not in ('promote', 'merge', 'finish', 'bugFix', 'mrBody'):
         raise ValueError(f'process gate {gate}: not one of promote, merge, finish, bugFix, mrBody')
     pol = get_step(f'steps.policy.{gate}')
@@ -239,7 +240,7 @@ with contextlib.suppress(Exception):
 
 # ---- process docs: testing docs (process.docs, else vocab.json), bug-run args, QA run gaps
 def process_docs():
-    """Get-KitProcessDocs: process.docs (an empty list = none), else vocab.json docs; required defaults to true."""
+    """Return normalized process.docs list (defaulting to vocab.json docs; required defaults true)."""
     from _kit.config import effective
     p = (effective() or {}).get('process') or {}
     d = p['docs'] if isinstance(p, dict) and 'docs' in p else (vocab() or {}).get('docs')
@@ -254,7 +255,7 @@ def doc_label_rx():
 
 
 def task_doc_link(task):
-    """Test-KitTaskDocLink: every required doc linked in the description: True / False / None (unread)."""
+    """Verify whether all required process docs are linked in task description -> True / False / None."""
     from _kit import tracker
     try:
         tt = tracker.get_task(task)
@@ -279,7 +280,7 @@ def bug_wf_args(brief, run_name, agent, items, area, mandate, complex_, kit_dir)
 
 
 def qa_run_gap(run_dir):
-    """Get-KitQaRunGap: finalize writes <run>/<item>/report.md per tested item."""
+    """Identify tested QA run items lacking report.md."""
     items = [e for e in sorted(os.listdir(run_dir)) if osp.isfile(osp.join(run_dir, e, 'results.json'))] if osp.isdir(run_dir) else []
     if not items:
         return ', no item tested'
@@ -288,7 +289,7 @@ def qa_run_gap(run_dir):
 
 
 def update_qa_parents(change):
-    """Update-KitQaParents: cache/qa-parents.json {<parent>: {at, seen}} under a lock; change(q) edits it; -> q."""
+    """Update cache/qa-parents.json under lock via change(q), pruning entries past qa.parentsKeepDays."""
     qf = osp.join(paths.kit_path('cache', create=True), 'qa-parents.json')
     with locked(qf):
         q = read_json(qf) or {}
@@ -303,6 +304,7 @@ def update_qa_parents(change):
 
 
 def add_qa_parent(parent, at=None):
+    """Record parent task timestamp in cache/qa-parents.json if newer than stored entry."""
     at = at or clock.now(naive=True)
 
     def ch(q):
@@ -315,7 +317,7 @@ def add_qa_parent(parent, at=None):
 
 
 def qa_run_files(name, since_days=0):
-    """Get-KitQaRunFiles: qa-runs/<run>/run.json or <run>/<code>/finalize.json at their fixed depth."""
+    """Discover qa-runs/<run>/run.json and <run>/<code>/finalize.json files at expected depths."""
     root = paths.kit_path('qa-runs')
     if not osp.isdir(root):
         return []
@@ -328,7 +330,7 @@ _QA_BUGS = {}
 
 
 def start_supervise_prefetch_qa_bugs():
-    """Start-KitSupervisePrefetchQaBugs: the beat's QA parents and their tracker views started (read by qa_bug_subtasks)."""
+    """Start background prefetch of active QA parent tasks and their subtasks for qa_bug_subtasks."""
     from _kit import net
     from_now = clock.now(naive=True)
     q_recent, q_older = params.num('qa.bugsRecentDays'), params.num('qa.bugsOlderHours')
@@ -365,7 +367,7 @@ def _python():
 
 
 def qa_bug_subtasks(parent, wait_sec=20):
-    """Get-KitQaBugSubtasks: a prefetched parent's subtasks; a timed-out one: none this beat."""
+    """Return prefetched subtasks for QA parent task tid (empty if timed out this beat)."""
     from _kit import net, tracker
     v = (_QA_BUGS.get('views') or {}).get(parent)
     if v:
@@ -386,7 +388,7 @@ format_doc = markdown.format_doc   # Format-KitDoc as tracker.hook('format_doc')
 
 # ---- waits: poll backoff, file-change wake, kit log lines, the memory floor
 def keep_free_gb():
-    """Get-KitKeepFreeGB: the memory gate's floor (crafty gate, pokey seat capacity)."""
+    """Return gate keep-free RAM floor in GB (shared by crafty gate and pokey seat capacity)."""
     if os.environ.get('CLAUDE_GATE_KEEP_FREE_GB'):
         return float(os.environ['CLAUDE_GATE_KEEP_FREE_GB'])
     from _kit import gate
@@ -394,7 +396,7 @@ def keep_free_gb():
 
 
 def wait_backoff(state, seen, base, end):
-    """Wait-KitBackoff: seen unchanged doubles the wait up to poll.maxSec, a change resets it to base; never past end (epoch s)."""
+    """Exponentially back off sleep interval up to poll.maxSec when seen is unchanged, bounded by end epoch seconds."""
     if state.get('wait') and seen != state.get('seen'):
         if state.get('since'):
             params.add_obs('poll.maxSec', time.time() - state['since'])
@@ -407,7 +409,7 @@ def wait_backoff(state, seen, base, end):
 
 
 def log_lines(f, since=None):
-    """Get-KitLogLines: binary search past rows older than since - log.sinceSlackMinutes; the non-empty lines from there."""
+    """Binary-search log file for non-empty lines since `since - log.sinceSlackMinutes`."""
     from _kit.jsonio import read_text
     lines = re.split(r'\r?\n', read_text(f) or '')
     cut = since - dt.timedelta(minutes=params.num('log.sinceSlackMinutes')) if since else None
@@ -478,7 +480,7 @@ def api_beat_flag():
 
 # ---- deploy words: single use, pins (decide check, deploy holds / merge / run / schedule)
 def used_words(since=None):
-    """Get-KitUsedWords: id -> the agent that used it (a used event, or usedAt on its record)."""
+    """Map used decision record IDs to the agent that consumed them."""
     from _kit import log
     u = {}
     t = since if isinstance(since, dt.datetime) else dt.datetime.fromtimestamp(since) if since else dt.datetime(2000, 1, 1)
@@ -500,7 +502,7 @@ def pin_ref(r):
 
 
 def deploy_word_pin(d):
-    """Get-KitDeployWordPin: {commit, mrs, not, pinned, full}; per clause refs after except / without / not are out."""
+    """Parse commit/MR/exclusion pins from a deploy decision word text into {commit, mrs, not, pinned, full}."""
     ans, sha = str(d.get('answer') or ''), str(d.get('commit') or '').strip().lower()
     rx = r'(?:https?://\S+?/-/merge_requests/\d+|https?://\S+?/pull/\d+|[\w./-]*![0-9]+)'
     if not sha:
@@ -552,13 +554,13 @@ def watch_decisions(d, max_minutes):
 
 
 def rec_list(d):
-    """Get-KitRecList: an ask's list item without the '<gate>-' prefix (list) and its MR refs (refs)."""
+    """Strip '<gate>-' prefix from a decision word item and extract MR refs -> {list, refs}."""
     l = [x.strip() for x in re.sub('^' + re.escape(str(d.get('gate') or '')) + '-', '', str(d.get('item') or '')).split(',') if x.strip()]
     return {'list': l, 'refs': [pin_ref(x) for x in l if re.search(r'!\d+$', x)]}
 
 
 def env_word_hint(answered, since):
-    """Get-KitEnvWordHint -> lines: an env word (no MRs) serves only with -Item <env>. since: epoch seconds."""
+    """Format hint lines when an env-scoped decision word matches without an MR pin -> lines."""
     ew = [a for a in answered or [] if a.get('gate') == 'deploy' and not a.get('mrs') and a.get('item')
           and (clock.parse(a.get('answeredAt'), naive=True) or dt.datetime.min) >= dt.datetime.fromtimestamp(since)]
     words = ', '.join(f"{a.get('id')} (deploy {a.get('item')})" for a in ew)
@@ -584,7 +586,7 @@ def deploy_session_open(d, items):
 
 
 def word_block(d, want_mrs, commit, since, agent, items=None):
-    """Get-KitWordBlock: why a found word does not serve (used outside its deploy session, or asked MRs / commit outside its pin), else ''. since: epoch seconds."""
+    """Return reason an otherwise matching decision word cannot apply (session mismatch or MR/commit outside pin), else ''."""
     ub = used_words(since).get(str(d.get('id')))
     if d.get('usedAt') and not ub:
         ub = str(d.get('usedBy') or '')
@@ -611,7 +613,7 @@ def format_word_pin(d):
 
 
 def deploy_pin_covers(pin, mr):
-    """Test-KitDeployPinCovers: an MR in a pin's lists ('!12' matches any repo's !12)."""
+    """Return True if MR ref appears in a deploy word pin list (matching '!12' across repos)."""
     def cn(x):
         with contextlib.suppress(Exception):
             from bossy.lib.deploys import canon_mr
