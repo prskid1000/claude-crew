@@ -900,11 +900,11 @@ def sweep(tiers, auto_fix=False, me='', write=True, budget=240, scope=''):
         pass
     kstatus.sweep_memo()
     try:
-        pg = importlib.import_module('crafty.lib.process_gates')
-        pg.start_api_beat()   # every host / ci / tracker adapter call of this beat counts against supervise.apiCallsPerBeat
-    except ImportError:
-        pg = None
-    try:
+        try:
+            pg = importlib.import_module('crafty.lib.process_gates')
+            pg.start_api_beat()   # every host / ci / tracker adapter call of this beat counts against supervise.apiCallsPerBeat
+        except ImportError:
+            pg = None
         try:
             _beat(sw, auto_fix)
         finally:
