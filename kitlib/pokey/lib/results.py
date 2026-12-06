@@ -33,7 +33,7 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', why=''
         return f'held {code}: {why}'
     p = json.loads(patch or '{}') or {}
     if not isinstance(p, dict):
-        raise RuntimeError('results patch refused: -Patch is a JSON object { set, add, top }; nothing written')
+        raise RuntimeError('results patch refused: -Patch is a JSON object { set, add, top, force }; nothing written')
     f = osp.join(d, osp.basename(results))
     add = [x for x in (p.get('add') or []) if x is not None]
     if osp.basename(results) == 'results.json':
@@ -63,6 +63,11 @@ def results(action: Literal['patch', 'hold'], *, run_dir, code, patch='', why=''
     miss = [i for i in set_ids if i not in seen]
     if miss:
         raise RuntimeError(f"results patch refused: no check {', '.join(miss)} in {f}; nothing written")
+    cut = [f'{i}.{k}' for i, row in [(i, st[i]) for i in set_ids] + [(c['id'], c) for c in add if c['id'] in seen] for k, v in row.items()
+           if (isinstance(o := seen[i].get(k), list) and isinstance(v, list) and set(map(str, o)) - set(map(str, v)))
+           or (isinstance(o, str) and isinstance(v, str) and len(v) < len(o) and o.startswith(v.rstrip('. ')))]   # a re-run cut the [basis] and Note (retro 2026-12-05)
+    if cut and not p.get('force'):
+        raise RuntimeError(f"results patch refused: {', '.join(cut)} would drop evidence or cut text: keep the given items and text ({{\"force\": true}} for a deliberate removal); nothing written")
     for i in set_ids:
         seen[i].update(st[i])
     for c in add:
