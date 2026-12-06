@@ -740,6 +740,12 @@ def _first(xs):
     return next((x for x in xs if x), None)
 
 
+def merged_at(trk, items, joined):
+    """When every tracked item's MRs merged (track doneAt / mergedSeenAt), if all merged after joined; else None."""
+    ats = [_dt((trk.get(i) or {}).get('mergedSeenAt') or (trk.get(i) or {}).get('doneAt')) for i in re.split(r'[,\s]+', s_(items)) if i]
+    return max(ats) if ats and joined and all(a and a >= joined for a in ats) else None
+
+
 def _meta_type(tf):
     o = read_json(re.sub(r'\.jsonl$', '.meta.json', tf))
     return s_(o.get('agentType')) if isinstance(o, dict) else ''
@@ -953,6 +959,7 @@ def status_rows(now=None, session=''):
             w = {'why': s_(e.get('status')), 'at': e.get('beat'), 'next': ''}   # its own words while it beats
         w = w or {}
         tn = None
+        merged = merged_at(trk, e.get('items'), joined)
         for i in re.split(r'[,\s]+', s_(e.get('items'))):
             o = trk.get(i) if i and trk else None
             if o and not o.get('done'):
@@ -988,6 +995,8 @@ def status_rows(now=None, session=''):
             done = 'handoff'
         elif (left and not e.get('paused')) or (st and st.get('result') and joined and st['jt'] and joined <= st['jt']):
             done = outcome(st)
+        elif merged and not w.get('why') and (_mins(now, latest([e.get('beat'), t.get('at')])) or 0) >= stuck:
+            done = f'MR merged {merged:%H:%M}'   # its work landed after it joined: quiet = finished, never STUCK
         else:
             done = 'turn complete' if t.get('ended') else None
         cc = e.get('ctxCheck') if isinstance(e.get('ctxCheck'), dict) else None

@@ -1080,6 +1080,7 @@ def deploy_run(to, repo, mrs, decision, agent):
             print(f"UNSUPPORTED deploy-kind/{kd}/deploy {r.get('name')} -> {to}: a person deploys ({_dk('run_deploy_kind')(d, 'plan')}), then deploy record -Env {to}")
             continue
         rf = osp.join(paths.kit_path('deploys', create=True), f'running-{paths.slug(to)}.json')
+        t0 = util.now().astimezone().isoformat()
         jsonio.write_atomic(rf, json.dumps({'pid': os.getpid(), 'start': paths.kit_stamp(), 'kind': kd, 'repo': str(r.get('name'))}))
         try:
             if not has:
@@ -1095,6 +1096,9 @@ def deploy_run(to, repo, mrs, decision, agent):
         ref = next((x for x in (o.get('url'), o.get('id')) if x), '')
         note = f" · {o['note']}" if o.get('note') else ''
         print(f"{'DEPLOY' if o.get('id') else 'FAILED'} {r.get('name')} -> {to} ({kd}){f': {ref}' if o.get('id') else ''}{note}")
+        if o.get('id') != 'manual':   # no CI run to poll: the schedule item takes this run's own clock
+            from bossy.lib.deploy_schedule import mark_run
+            mark_run(to, str(r.get('name')), t0, bool(o.get('id')))
         if o.get('id') and o.get('id') != 'manual' and agent:   # manual: only waits for a person
             util.kit_cmd('orch', chk + ['-Use', '-Agent', agent])
 

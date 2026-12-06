@@ -1049,7 +1049,7 @@ def title_words(text):
 
 
 def similar_tasks(name, list_id='', parent='', related=(), skip=()):
-    """Find-KitSimilarTasks: score = shared key words (2+) / the shorter title's, over tracker.duplicateScore -> [{id, name, score}]."""
+    """Find-KitSimilarTasks: score = shared key words (2+) / the shorter title's, over tracker.duplicateScore -> [{id, name, score, status, assignees}]."""
     from .params import param
     mine = title_words(name)
     if not mine:
@@ -1083,8 +1083,16 @@ def similar_tasks(name, list_id='', parent='', related=(), skip=()):
                 w, me2 = w2, m3
         n, lo = len([y for y in w if y in me2]), max(2, min(len(w), len(me2)))
         if n >= 2 and n / lo >= mn:
-            out.append({'id': str(x.get('id')), 'name': x.get('name'), 'score': round(n / lo, 2)})
+            out.append({'id': str(x.get('id')), 'name': x.get('name'), 'score': round(n / lo, 2), 'status': str(x.get('status') or ''), 'assignees': x.get('assignees') or []})
     return sorted(out, key=lambda r: -r['score'])
+
+
+def prior_weight(hit, own_assignees):
+    """Why a similar task is no duplicate in flight ('' = it is one): closed or shipped, or only another person's."""
+    if status_is(str(hit.get('status') or ''), ['closed', 'promoted', 'inTest']):
+        return f"status {hit.get('status')}"
+    who = [v for x in own_assignees or [] for v in ([x] if isinstance(x, str) else [x.get('id'), x.get('username')] if isinstance(x, dict) else []) if v]
+    return "another person's" if who and hit.get('assignees') and not assigned(hit['assignees'], who) else ''
 
 
 def sibling_tasks(task_id):
