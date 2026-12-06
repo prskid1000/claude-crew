@@ -1,7 +1,7 @@
-"""envy state (envy.py L244-477): one JSON per env under its lock, process ownership, layer drops, leases, idle services.
-Module globals = envy.py $script: state (ENV_LEASE_WHY, PREEMPTED, LEASE_WAIT0).
+"""envy state: per-env JSON state under file lock, process ownership, layer drops, leases, and idle services.
+Module globals hold runtime state (ENV_LEASE_WHY, PREEMPTED, LEASE_WAIT0).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22 base · L27 state · L148 layer drops · L296 leases"""
+Sections: L22 base · L27 state · L148 layer drops · L298 leases"""
 import datetime, json, os, re, subprocess, time, uuid
 import os.path as osp
 
@@ -30,7 +30,7 @@ def state_file(e):
 
 
 def read_state(e):
-    """Read-State: the env's state with every section ensured (a broken file: a fresh state + a warning)."""
+    """Read env e's JSON state ensuring required sections (unreadable JSON falls back to a fresh state with a warning)."""
     f, st = state_file(e), None
     if osp.exists(f):
         try:
@@ -62,7 +62,7 @@ def read_state(e):
 
 
 def update_state(e, change):
-    """Update-State: change(state) under the file's lock; no change -> no write; lease / hold comings and goings -> leases.jsonl."""
+    """Update env state under lock cleanly (no write if unchanged) and emit acquire/release entries to leases.jsonl."""
     global _STATE_LOCKED, ENV_LEASE_WHY
     f = state_file(e)
     with jsonio.locked(f):
@@ -147,7 +147,7 @@ def layers(st, rn):
 
 # ---- layer drops: layer drops
 def test_parked(a):
-    """Test-Parked: paused or handed off (newest board entry), or an open PAUSE covers its run."""
+    """Return True if env is paused/handed off on the board or covered by an active PAUSE."""
     rows = sorted([b for b in kitlib.read_json_files(paths.kit_path('board')) if b.get('agent') == a], key=lambda b: str(b.get('beat') or ''))
     if not rows:
         return False
@@ -186,6 +186,7 @@ def add_layer_drops(e, drops):
 
 
 def write_layer_log(e, rn, was, kept, reqs, drop_why):
+    """Log acquire/release events in leases.jsonl for added or dropped branch layers."""
     kept_b = [l.get('branch') for l in kept or []]
     was_b = [l.get('branch') for l in was or []]
     for l in [l for l in kept or [] if l.get('branch') not in was_b]:
@@ -200,7 +201,7 @@ def write_layer_log(e, rn, was, kept, reqs, drop_why):
 
 
 def get_layer_drops(e):
-    """Get-LayerDrops: the env's last 3 layer drops from leases.jsonl ('layer <reason> (<agent>, HH:mm)')."""
+    """Return the env's last 3 layer drops from leases.jsonl ('layer <reason> (<agent>, HH:mm)')."""
     lf = log.log_file('leases')
     if not osp.exists(lf):
         return []
@@ -226,6 +227,7 @@ def get_layer_drops(e):
 
 
 def wake_deferred(e, until_done=False):
+    """Promote deferred requests in env e back to queued and trigger the daemon loop."""
     from envy.lib import verbs
     ids = []
 
@@ -243,7 +245,7 @@ def wake_deferred(e, until_done=False):
 
 
 def get_stale_layers(e, dry_run=False):
-    """Get-StaleLayers: merged into the target, gone from origin, or no live holder past the grace (paused / handed off: kept)."""
+    """Find active branch layers that are merged into target, deleted on origin, or expired without a live holder (paused/handed-off kept)."""
     from envy.lib import code
     st, env_repos, why = read_state(e), config.env_repos(e), {}
     pending = prune_requests_pending(st)
@@ -344,6 +346,7 @@ def prune(st, e=''):
 
 
 def train_quiet_min(t, e):
+    """Minutes since the last phase change or write across env e's train/build/migration logs."""
     d = paths.kit_path('localenv-logs', create=True)
     rx = re.compile(rf'^{re.escape(e)}-(train(-\w+)?|.+-build|migrations|smoke)\.log$')
     ts = [osp.getmtime(osp.join(d, n)) for n in os.listdir(d) if rx.match(n)]
@@ -356,6 +359,7 @@ def train_quiet_min(t, e):
 
 
 def train_stall(st, e):
+    """Return stall diagnostic string if a running train exceeded localEnv.trainStallMinutes without progress."""
     t = st.get('train') or {}
     beat = (st.get('loop') or {}).get('beat')
     if str(t.get('phase') or '').startswith('waiting for leases') or not beat or (kitlib.ago_min(beat) or 0) >= 3:
@@ -373,7 +377,7 @@ def set_notice(st, a, text):
 
 
 def touch_lease(e, a):
-    """Touch-Lease: a use of the lease resets its idle clock (at most every 30 s)."""
+    """Refresh lastUse timestamp on agent a's lease (throttled to at most once every 30 s)."""
     l = read_state(e)['leases'].get(a)
     if not l or l.get('owner') or (l.get('lastUse') and (kitlib.ago_min(l['lastUse']) or 0) * 60 < 30):
         return
@@ -385,6 +389,7 @@ def touch_lease(e, a):
 
 
 def send_lease_notice(e, keys, text):
+    """Record lease notice in env state and notify owning agents on the board."""
     who = {}
 
     def ch(x):
@@ -399,7 +404,7 @@ def send_lease_notice(e, keys, text):
 
 
 def wait_leases(e, services, repos, skip_agents, say=print):
-    """Wait-Leases: a train waits leaseMinutes (a running check: maxLeaseMinutes) for holders, then tells them and deploys."""
+    """Wait up to leaseMinutes (or maxLeaseMinutes for running checks) for lease holders, then notify and proceed."""
     global LEASE_WAIT0, PREEMPTED
     from envy.lib import shared_builds
     said, held, w0 = None, [], None
@@ -476,7 +481,7 @@ def get_idle_block(st, e):
 
 
 def get_idle_services(e, st, need, block, pressure):
-    """Get-IdleServices: up, unneeded, no dependent up / starting / waiting / blocked, past the idle grace (any under pressure); biggest first."""
+    """Return unneeded running services past their idle grace period (or any under RAM pressure), largest first."""
     from envy.lib import procs
     out = []
     for s in config.env_services(e):

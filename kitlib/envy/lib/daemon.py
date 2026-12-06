@@ -1,4 +1,4 @@
-"""envy daemon (envy.py L1400-1881): Invoke-Daemon -> env loop, train worker, start worker, AOT worker.
+"""envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L17 small helpers · L59 _kit stand-ins"""
 import datetime, json, math, os, socket, sys, time, traceback, uuid
@@ -14,7 +14,7 @@ PHASES = []   # the release event's phases: where a train's minutes went
 SAY_LOG = ''
 
 
-# ---- small helpers: small helpers
+# ---- small helpers: state and timing accessors
 def _first(x):
     return str(x).split('\n')[0]
 
@@ -58,7 +58,7 @@ def _uniq(xs):
 
 # ---- _kit stand-ins: area core
 def _proc_snap():
-    """Get-KitProcSnap: {procs: pid -> working set, kids: ppid -> [pid], names: pid -> name}."""
+    """Return {procs: pid -> rss bytes, kids: ppid -> [pid], names: pid -> name} across live processes."""
     import psutil
     snap = {'procs': {}, 'kids': {}, 'names': {}}
     for p in psutil.process_iter(['pid', 'ppid', 'name', 'memory_info']):
@@ -70,7 +70,7 @@ def _proc_snap():
 
 
 def _sys_mem():
-    """Get-SysMem (psutil): TotalGB, AvailGB, CacheGB, CommitGB."""
+    """Return host memory stats in GB via psutil: {TotalGB, AvailGB, CacheGB, CommitGB}."""
     import psutil
     vm, sw = psutil.virtual_memory(), psutil.swap_memory()
     g = 1024 ** 3
@@ -79,13 +79,13 @@ def _sys_mem():
 
 
 def _gate_avail_gb(m):
-    """Get-GateAvailGB."""
+    """Compute available GB for memory gating from avail RAM, half of cache, and excess commit ratio."""
     ratio = float(kitlib.param('gate.commitRatio') or 0)
     return round(float(m['AvailGB']) + 0.5 * float(m['CacheGB']) - max(0.0, float(m['CommitGB']) - ratio * float(m['TotalGB'])), 1)
 
 
 def _param_obs(key, value, context='', result='ok'):
-    """Add-KitParamObs (no sampling, no load tags): one params obs row; never fails the caller."""
+    """Record one parameter observation row in params log when learning is enabled; never fails caller."""
     try:
         sp = kitlib.param_spec(key)
         if not sp or sp.get('how') == 'config' or str(kc.setting('params.learning', 'on')) == 'off':
@@ -97,7 +97,7 @@ def _param_obs(key, value, context='', result='ok'):
 
 
 def _wait_file_change(f, seconds):
-    """Wait-KitFileChange: up to seconds, back early (after 2 s) once the file's write time moves."""
+    """Poll up to seconds, returning early (after >= 2s) if file f's mtime changes."""
     def mt():
         try:
             return os.path.getmtime(f)
@@ -174,7 +174,7 @@ class _Tee:
 
 
 class _SaySink:
-    """Start-Svc ... | ForEach-Object { Say "$_" }: each output line to the loop log."""
+    """Line-buffered writer forwarding complete lines to the daemon loop logger."""
     def __init__(self):
         self.buf = ''
 
@@ -196,6 +196,7 @@ class _SaySink:
 
 # ==== train worker
 def phase(p, block_services=(), block_repos=()):
+    """Update the active train phase and blocked services/repos in env state."""
     def ch(x):
         t = x.get('train')
         if t:
@@ -216,6 +217,7 @@ def _keys(ls):
 
 
 def run_train():
+    """Execute the queued train requests for env E: restore, layer build/sync, service start, and smoke checks."""
     e = E
     st = state.read_state(e)
     if not st.get('train') or st['train'].get('id') != TRAIN:
@@ -814,7 +816,7 @@ def say(m):
 
 # ==== entry
 def run_daemon(env, train='', start='', aot='', release=0, artifact=''):
-    """Invoke-Daemon: -Train = train worker, -Start = start worker, -Aot = AOT worker, else the env loop (logs <logs>/<env>-loop.log, -train.log)."""
+    """Run train, service-start, AOT worker, or the main env loop daemon (logs under <logs>/<env>-loop.log / -train.log)."""
     global E, TRAIN, PHASES, SAY_LOG
     E, TRAIN, PHASES = env, train or '', []
     e = env

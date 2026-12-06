@@ -1,4 +1,4 @@
-"""phoney iOS-Simulator variant (lib/ios.py L1-805): device lanes + the app under test when devices.type is ios (macOS hosts).
+"""phoney iOS-Simulator variant: device lanes + the app under test when devices.type is ios (macOS hosts).
 Usage: phoney.py forwards here when devices.type is ios (main(argv)). Exit codes: 0 ok · 1 problem · 2 usage error.
 Sections: L80 build · L241 install · L279 launch · L307 avd · L409 up · L530 down · L571 slim · L598 arrange · L668 main"""
 import datetime, glob, json, os, re, shutil, time
@@ -34,7 +34,7 @@ Exit codes: 0 ok · 1 problem (no phone, boot / install / build failed) · 2 usa
 Sections: L21 config · L121 phone · L325 build · L474 install · L501 launch · L515 avd · L604 up · L696 down · L726 slim ·
   L753 arrange"""
 _NL = '\r\n' if IS_WIN else '\n'   # Set-Content line ends
-# the old script's own AVD template (hw.audioInput=no, unlike phoney.py's)
+# iOS-variant AVD template keeps hw.audioInput=no
 AVD_TEMPLATE = r"""AvdId={{NAME}}
 PlayStore.enabled={{PLAY}}
 abi.type={{ABI}}
@@ -186,7 +186,7 @@ def _publish(c, apk, app_dir, task, branch, commit, local, shared, t0d):
 @throws('Build')
 def build(*, app_dir: str = None, task='', build_args: str = None, clean: bool = False, java_home='', no_update: bool = False, local: bool = False,
           shared: bool = False, any_branch: bool = False):
-    """Invoke-Build: -AppDir, -Task (-Item), -BuildArgs, -Clean, -JavaHome, -NoUpdate, -Local, -Shared, -AnyBranch."""
+    """Build and publish the app (-AppDir, -Task/-Item, -BuildArgs, -Clean, -JavaHome, -NoUpdate, -Local, -Shared, -AnyBranch)."""
     c = swarm_config()
     app = c['app']
     app_dir_given = app_dir is not None
@@ -241,7 +241,7 @@ def build(*, app_dir: str = None, task='', build_args: str = None, clean: bool =
 # ---- install: APK onto phones (one signing key keeps app data)
 @throws('Install')
 def install(*, apk='', serials: list = None, launch: bool = False):
-    """Invoke-Install: -Apk (default apk/app.<apk|app>), -Serials (default every lane in swarm.json), -Launch."""
+    """Install the built APK or .app bundle onto target serials (-Apk, -Serials default all lanes, -Launch)."""
     c = swarm_config()
     adb, pkg, ios = c['adb'], str(c['app'].get('package') or ''), c['kind'] == 'ios'
     serials = split_list(serials or [])
@@ -279,7 +279,7 @@ def install(*, apk='', serials: list = None, launch: bool = False):
 # ---- launch: (re)start or clear the app on one phone
 @throws('Launch')
 def launch(*, serial: str, no_force_stop: bool = False, clear: bool = False, stop: bool = False):
-    """Invoke-Launch: -Serial, -NoForceStop, -Clear, -Stop (close the app)."""
+    """Launch, clear, or force-stop (-Stop) the configured app on a Simulator or Android serial."""
     c = swarm_config()
     adb, pkg, ios = c['adb'], str(c['app'].get('package') or ''), c['kind'] == 'ios'
     if stop:
@@ -342,7 +342,7 @@ def _stop_lane(l):
 @throws('Avd')
 def avd(action: Literal['list', 'create', 'reset'], *, lanes: list = None, level: Literal['cold', 'snapshots', 'wipe', 'recreate'] = 'cold',
         no_boot: bool = False, force: bool = False):
-    """Invoke-Avd: list | create | reset; -Lanes, -Level, -NoBoot (create/reset: no boot afterwards), -Force (even if leased)."""
+    """List, create, or reset Android lane AVDs (-Lanes, -Level cold|snapshots|wipe|recreate, -NoBoot, -Force)."""
     lanes = split_list(lanes or [])
     c = swarm_config()
     if c['kind'] == 'ios':
@@ -448,7 +448,7 @@ def _boot_emulator(c, l, name, serial, cold_boot, headless, show_all, ledger):
 @cli.aliases(lanes=['Lane'])
 @throws('Up')
 def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Literal['Release', 'None'] = 'Release', headless: bool = False, show_all: bool = False):
-    """Invoke-Up: -Count (0 = all lanes) or -Lanes, -ColdBoot, -Mode Release|None, -Headless, -ShowAll."""
+    """Boot device lanes (-Count or -Lanes, -ColdBoot, -Mode Release|None, -Headless, -ShowAll) and install if Mode=Release."""
     c = swarm_config()
     adb, lanes_all = c['adb'], c['lanes']
     lanes = split_list(lanes or [])
@@ -531,7 +531,7 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
 @cli.aliases(lanes=['Lane'])
 @throws('Down')
 def down(*, lanes: list = None, keep_browsers: bool = False):
-    """Invoke-Down: -Lanes (default all), -KeepBrowsers."""
+    """Stop running Simulator/emulator lanes (-Lanes, default all) and kill headless browsers unless -KeepBrowsers."""
     lanes = split_list(lanes or [])
     c = swarm_config()
     adb = c['adb']
@@ -577,7 +577,7 @@ _SLIM_OFF = ['com.android.vending'] + ['com.google.android.' + x for x in (
 
 @throws('Slim')
 def slim(*, serial: str):
-    """Invoke-Slim: disable heavy Google extras once (undo: adb shell pm enable <package>), automation settings."""
+    """Disable heavy Google extras (undo via `adb shell pm enable <pkg>`) and set automation defaults on serial."""
     adb = swarm_config()['adb']
     a = lambda *args: exe_all(adb, ['-s', serial, 'shell', *args])[0]
     installed = [re.sub('^package:', '', x) for x in a('pm', 'list', 'packages')]
@@ -603,7 +603,7 @@ def _no_arrange():
 
 @throws('Arrange')
 def arrange(*, gap: int = 16, height_share: float = 0.78):
-    """Invoke-Arrange: a lane-order row of equal windows centred on the main monitor (physical px); Windows only."""
+    """Tile visible emulator windows across the primary monitor (-Gap, -HeightShare); Windows only."""
     if os.name != 'nt': return _no_arrange()   # Win32 APIs only
     import ctypes
     from ctypes import wintypes as W
@@ -665,12 +665,13 @@ def arrange(*, gap: int = 16, height_share: float = 0.78):
     return 0
 
 
-# ---- main: the old script's dispatch (non-macOS refusal first)
+# ---- main: CLI dispatch (rejecting devices.type=none or non-macOS ios hosts before verb lookup)
 VERBS = {'acquire': acquire, 'ensure': ensure, 'release': release, 'status': status, 'build': build, 'install': install, 'launch': launch, 'avd': avd,
          'up': up, 'down': down, 'slim': slim, 'arrange': arrange}
 
 
 def main(argv) -> int:
+    """Dispatch a phoney CLI command for iOS/macOS or non-Android fallback modes."""
     argv = list(argv)
     verb = argv[0] if argv else ''
     dt = str(setting('devices.type', 'none'))

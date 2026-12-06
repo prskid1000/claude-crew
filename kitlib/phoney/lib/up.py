@@ -1,4 +1,4 @@
-"""phoney up: phoney.py L634-734 (Invoke-Up: boot lanes, slim once, settings, install, swarm.json; run by acquire).
+"""phoney up: boot lanes, run slim once, apply settings, install the APK, and update swarm.json (run by acquire).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L19 helpers · L38 up"""
 import datetime, json, os, re
@@ -40,7 +40,7 @@ def _visible(c, l, show_all):
 @throws('Up')
 def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Literal['Release', 'None'] = 'Release', headless: bool = False,
        show_all: bool = False):
-    """Invoke-Up: -Count (0 = all lanes) or -Lanes, -ColdBoot, -Mode Release|None, -Headless, -ShowAll (owner asked)."""
+    """Boot lanes (-Count or -Lanes, -ColdBoot, -Mode Release|None, -Headless, -ShowAll) and install if Mode=Release."""
     c = swarm_config()
     adb = c['adb']
     on_gpu = bool(re.match(r'^(host|auto|)$', str(c['avd'].get('gpu') or '')))   # software rendering uses no GPU memory: no GPU lease

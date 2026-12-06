@@ -17,7 +17,7 @@ Never stops, starts or reconfigures the service: the last steps print for the co
 statement on the donor (-Force: ignore).
 Exit codes: 0 ok · 1 refused or failed.
 Sections: L35 small helpers standing in for former-shell built-ins · L160 names · L165 ini and config edit · L277 rename helpers ·
-  L494 sql"""
+  L495 sql"""
 import datetime, glob, json, os, re, shutil, socket, subprocess, sys, time
 from typing import Literal
 
@@ -54,7 +54,7 @@ def _try_cfg(path, *keys):
 
 
 def _write_json(path, data):
-    # Set-Content -Encoding utf8: no BOM, a trailing newline
+    # write UTF-8 JSON without BOM and with a trailing newline
     _set_content(path, json.dumps(data, indent=2, ensure_ascii=False), 'utf-8')
 
 
@@ -70,12 +70,12 @@ def _get_raw(path):
 
 
 def _num(x):
-    """[double] in a former-shell string: 12.0 -> '12'."""
+    """Format integral float cleanly without trailing '.0'."""
     return str(int(x)) if float(x).is_integer() else str(x)
 
 
 def _now_o():
-    """Get-Date -Format o (7 fractional digits, local offset)."""
+    """Return current local ISO timestamp with 7 fractional digits and timezone offset."""
     d = datetime.datetime.now().astimezone()
     s = d.isoformat(timespec='microseconds')
     return s[:26] + '0' + s[26:]
@@ -86,7 +86,7 @@ def _ieq(a, b):
 
 
 def _join(*parts):
-    """Join-Path: native separators throughout."""
+    """Join and normalize path segments with platform separators."""
     return os.path.normpath(os.path.join(*parts))
 
 
@@ -125,7 +125,7 @@ def _tree_write_mb(pid):
 
 
 def _service_info(name):
-    """Get-Service: '<Status>, start <StartType>' or None when not found."""
+    """Query OS service status/start type -> '<Status>, start <StartType>', or None when missing."""
     if IS_WIN:
         q = proc.run_exe('sc', ['query', name], timeout=30)
         m = re.search(r'STATE\s*:\s*\d+\s+(\w+)', q.out)
@@ -147,7 +147,7 @@ def _service_info(name):
 
 
 def _free_mb(lanes):
-    """(Get-PSDrive <first char of Lanes>).Free in MB."""
+    """Return free disk space in MB for the drive holding lanes."""
     root = f'{lanes[0]}:/' if IS_WIN and lanes[:1].isalpha() else os.path.abspath(os.sep)
     return round(shutil.disk_usage(root).free / 1048576)
 
@@ -280,6 +280,7 @@ def _lanes_max(e):
 
 
 def lane_ids(envs):
+    """Expand base env configs into ordered list of lane ids (e.g. rm, rm2, rm3)."""
     out = []
     for n in list(envs):
         m = re.match(r'^(\D+)(\d+)$', n)
@@ -298,7 +299,7 @@ def lane_slug(i, birds):
 
 
 def nn_pairs(envs, birds):
-    """-Ids nn: the rule of lib/wt_pool.py Get-KitLaneMap: lane k of the i-th base env = lane-<10i+k> (one env: k)."""
+    """Assign numeric lane aliases (`-Ids nn`: lane k of i-th base env -> lane-<10i+k>, or k when single env)."""
     al = list(envs)
     bn = [_bird(birds, n) for n in range(1, 41)]
     low = [a.lower() for a in al]
@@ -527,7 +528,7 @@ def _apply_copy(*, plan, ini_from, mysql, mysqld, mysqldump, bin, donor_port, ve
         _set_content(p['ini'], os.linesep.join(new_base_ini(tmpl, p['port'], p['dir'])), 'ascii')
         t0 = time.time()
         print(f"{p['env']}: empty datadir {p['dir']}")
-        # a background server polled for its writes: run_exe blocks, so Popen (Start-Process -PassThru, hidden)
+        # spawn detached with hidden window so polled I/O progress can be tracked while initializing
         ip = proc.spawn_hidden([mysqld, f"--defaults-file={p['ini']}", '--initialize-insecure', '--innodb-redo-log-capacity=8M'], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, group=False)
         init_mb, until = 0, time.time() + 600
         while ip.poll() is None and time.time() < until:
@@ -632,6 +633,7 @@ def _move_search(*, plan, config_file, lanes, birds):
 def main(*, targets: list = None, donor_port: int = 0, lanes='', ini_from='', bin='', service='', verify_port: int = 0, config_file='', admin_schema='',
          registry_table='', pool_table='', only: list = None, config: bool = False, runtime='', pokey_file='', rename: bool = False, rollback: bool = False,
          birds: list = None, ids: Literal['bird', 'nn'] = 'bird', apply: bool = False, replace: bool = False, force: bool = False):
+    """Plan or execute MySQL/OpenSearch base data cloning from donor port into per-lane data directories."""
     lanes_given = bool(lanes)
     lanes = (lanes or os.path.join(KIT_DIR, '.state/localenv/lanes')).replace('\\', '/').rstrip('/')
     if not ini_from:

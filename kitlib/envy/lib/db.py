@@ -1,10 +1,9 @@
-"""envy db hooks, smoke, marks, restore, seed (envy.py L764-1037).
+"""envy db hooks, smoke checks, marks, restore, and seed operations.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-$script: values: SHELL_OUT, HOOK_OUT (last shell / hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD, GONE_MARKS, MISCONFIGURED,
-MARK_MAX (computed on first use). Functions whose old-script output a caller captured return it (update_marks, restore_fallback:
-a string; run_seed: its lines): the verb prints them.
-Sections: L26 base · L109 hooks · L230 marks · L489 seed"""
+Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
+GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
+Sections: L25 base · L108 hooks · L232 marks · L491 seed"""
 import copy, datetime, json, os, re, subprocess, time
 import os.path as osp
 
@@ -34,7 +33,7 @@ def __getattr__(name):
 
 # ---- private stand-ins for _kit
 def _has(mod, name):
-    """Get-Command <name> -ErrorAction SilentlyContinue: the sibling module defines it."""
+    """Return True if sibling module mod defines callable name."""
     return callable(getattr(mod, name, None))
 
 
@@ -47,13 +46,13 @@ def _first_line(ex):
 
 
 def _last(xs, n):
-    """Select-Object -Last n (n <= 0: none)."""
+    """Return the last n items of xs (or [] when n <= 0)."""
     xs = list(xs)
     return xs[-n:] if n > 0 else []
 
 
 def _num(v):
-    """A former-shell double as text: a whole one without '.0'."""
+    """Format an integral float without '.0', else str(v)."""
     return str(int(v)) if isinstance(v, float) and v.is_integer() else str(v)
 
 
@@ -63,7 +62,7 @@ def _add_content(log, lines):
 
 
 def _shell_exe(cmd, timeout):
-    """Invoke-KitExe 'cmd.exe' -Raw '/d /s /c "<cmd>"' (Windows: the line as typed, no argv quoting) or /bin/sh -c; tree killed on timeout."""
+    """Execute cmd raw through cmd.exe /d /s /c (Windows) or /bin/sh -c, killing the process tree on timeout."""
     if os.name == 'nt':
         args = f'cmd.exe /d /s /c "{cmd}"'
     else:
@@ -82,7 +81,7 @@ def _shell_exe(cmd, timeout):
 
 
 def _new_kit_name(kind, topic='', cap=12):
-    """New-KitName (crafty/lib/task_items.py): kitbag.py naming next name <kind> <topic> --cap <cap>."""
+    """Allocate a new formatted name via `kitbag.py naming next name <kind> <topic> --cap <cap>`."""
     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'naming', 'next', 'name', kind, topic, '--cap', cap], 60)
     o = [x for x in ((r.out or '') + '\n' + (r.err or '')).splitlines() if x.strip()]
     if r.code:
@@ -124,6 +123,7 @@ def run_shell(cmd, log, vars_=None, timeout_sec=1800):
 
 
 def get_shell_why(code_):
+    """Human-readable failure reason for a DB hook exit code."""
     if code_ == -1:
         return 'timed out'
     if code_ in MISCONFIGURED:
@@ -132,6 +132,7 @@ def get_shell_why(code_):
 
 
 def hook_timeout(e, name):
+    """Return timeout seconds for DB hook name on env e from db.timeoutSec or role defaults."""
     t = (config.get_env_cfg(e).get('db') or {}).get('timeoutSec')
     if isinstance(t, dict):
         t = t.get(name)
@@ -141,6 +142,7 @@ def hook_timeout(e, name):
 
 
 def get_hook_cmd(e, name, vars_=None):
+    """Expand DB hook command template for name on env e with optional {var} substitutions."""
     d = config.get_env_cfg(e).get('db') or {}
     cmd = config.expand_placeholders(str(d[name]), e, _NONE, _ws(), '') if d.get(name) else None
     if not cmd:
@@ -375,6 +377,7 @@ def update_marks(e):
 
 
 def find_mark(st, mark, release):
+    """Find mark dict in env state by slug name or release-<n>, raising if expired or pending."""
     n = paths.slug(mark) if mark else f'release-{release}'
     m = next((x for x in _x(st.get('marks')) if x.get('name') == n), None)
     if not m:
@@ -389,9 +392,8 @@ def _qt(t):
     return '`' + '`.`'.join(str(t).split('.', 1)) + '`'
 
 
-# a restore's DB part (writers stopped): [db.rollback] renames, structure, created tables dropped, objects, row flashback; inexact
-# tables -> RESTORE_FALLBACK (seeded); range recorded undone, its marks dropped (unless no row written); None = ok
 def restore_db(e, m, schemas, plan, use_tool=False):
+    """Restore env e's DB to mark m across schemas using plan (snapshots, tool rollback, DDL/structure, or binlog flashback)."""
     global RESTORE_FALLBACK, GONE_MARKS
     if snap_on(e):
         return db_presets.snap_restore_db(e, m, schemas)

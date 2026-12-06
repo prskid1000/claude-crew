@@ -1,4 +1,4 @@
-"""phoney arrange: phoney/lib/arrange.py L1-40 (Invoke-Arrange: visible emulator windows in a row on the main monitor, Windows).
+"""phoney arrange: tile visible emulator windows in a row on the main monitor (Windows).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L10 windows · L31 arrange"""
 import os, re
@@ -30,7 +30,7 @@ def _emulator_windows(user32, wt):
 
 # ---- arrange: lane-order row of equal windows centred on the main monitor (physical px)
 def arrange(*, gap: int = 16, height_share: float = 0.78):
-    """Invoke-Arrange: -Gap px between windows, -HeightShare of the monitor's height."""
+    """Tile emulator windows across the primary monitor (-Gap px apart, -HeightShare of monitor height)."""
     if os.name != 'nt': return say('window arranging is Windows-only (Win32 APIs): skipped - place emulator windows by hand or use phoney.py up -Headless')
     import ctypes
     from ctypes import wintypes as wt

@@ -1,4 +1,4 @@
-"""phoney events: phoney.py L766-821 (ConvertTo-LaneEvents, Invoke-Events: lane actions for a recording's sidecar; swarm.config.json events: true).
+"""phoney events: capture lane input taps and UI accessibility events for recording sidecars (swarm.config.json events: true).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L16 convert · L61 events"""
 import math, os, re, time
@@ -15,7 +15,7 @@ _UI_KINDS = {'TYPE_VIEW_CLICKED': 'click', 'TYPE_VIEW_LONG_CLICKED': 'click', 'T
 
 # ---- convert: touch input dump -> tap / swipe; uiautomator events -> click (its text), type, screen; device uptime -> epoch ms
 def convert_to_lane_events(input_lines, ui_events, uptime, at, size, mx):
-    """ConvertTo-LaneEvents: -InputLines, -UiEvents, -Uptime, -At, -Size, -Max -> events sorted by at."""
+    """Correlate getevent touch lines with uiautomator accessibility events -> events sorted by epoch ms."""
     ms = lambda sec: round(at + (sec - uptime) * 1000)
     size, mx = as_list(size), as_list(mx)
     sx = size[0] / (mx[0] + 1) if mx and mx[0] else 1
@@ -61,7 +61,7 @@ def convert_to_lane_events(input_lines, ui_events, uptime, at, size, mx):
 # ---- events: start (capture taps + ui events in the background) | stop (write <Out>.events.json)
 @throws('Events')
 def events(action: Literal['start', 'stop'], *, serial, out=''):
-    """Invoke-Events: start | stop -Serial <s> [-Out <recording>]."""
+    """Start or stop lane event capture for serial, writing <out>.events.json on stop."""
     c = swarm_config()
     adb = c['adb']
     if not c.get('events'):

@@ -1,4 +1,4 @@
-"""phoney config (phoney.py L24-133): swarm.config.json with its defaults, lane helpers, the lane AVD template.
+"""phoney config: swarm.config.json loading with defaults, lane resolution helpers, and the lane AVD template.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L60 base"""
 import os, platform, re
@@ -66,7 +66,7 @@ def host_arm():
 
 
 def swarm_config():
-    """Get-SwarmConfig: swarm.config.json + defaults (app kind, build task, apk glob, presets, sdk tools, out dirs, lane AVD)."""
+    """Load and cache swarm.config.json with app, SDK tool, output, and lane AVD defaults."""
     global _CFG
     if _CFG is not None:
         return _CFG
@@ -120,7 +120,7 @@ def lane_names(c):
 
 
 def resolve_lane(name):
-    """Resolve-PhoneLane: lane-<nn> = the nn-th lane; the n-th bird name = the n-th lane; else as given."""
+    """Map lane-<nn> or the n-th bird name to the corresponding configured lane name, else return name."""
     pl = swarm_config()['lanes']
     if not name or name in lane_names(swarm_config()):
         return name
@@ -169,7 +169,7 @@ def lane_cap(l, cap):
 
 
 def lane_limits(l):
-    """Get-LaneLimits: what a lane offers and cannot do (SKILL.md "Lane capabilities")."""
+    """Return capability summary (play, camera, push, unsupported) for a lane."""
     if swarm_config()['kind'] == 'ios':
         return {'play': 'none (a Simulator has no Play Store)', 'camera': 'none (no Simulator camera)', 'push': 'simctl push (no device token)',
                 'unsupported': 'hardware barcode scanner, Bluetooth printer, NFC, real GPS: a tester on a real device'}
@@ -178,14 +178,14 @@ def lane_limits(l):
 
 
 def lane_waiter(w, names):
-    """Test-LaneWaiter: its -Cap lanes, else its -Lane, else any."""
+    """Return True if waiter w accepts any lane in names (-Cap lanes, else -Lane, else any)."""
     if w.get('lanes'):
         return any(x in names for x in as_list(w['lanes']))
     return not w.get('lane') or w['lane'] in names
 
 
 def lane_up(l):
-    """Test-LaneUp: a booted Simulator (ios) or an adb 'device' emulator."""
+    """Return True if lane l is currently booted (Simulator udid booted on ios, or adb 'device' online)."""
     c = swarm_config()
     if c['kind'] == 'ios':
         return str(l.get('udid') or '') in ' '.join(simctl('list', 'devices', 'booted', timeout=60).out.splitlines())

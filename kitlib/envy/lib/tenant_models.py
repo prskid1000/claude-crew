@@ -1,8 +1,7 @@
-"""envy tenant models (lib/tenant_models.py L11-82 models, L84-124 the envy verb `tenant`): kind tenant-model none / schema /
-database / column / instance and the envy-verb `tenant` (list / drop / import / orphans). Line verbs (drop, orphans, import) are
-generators: like a former-shell pipeline, their lines come out one by one and a raise after them keeps the lines already given.
+"""envy tenant models: tenant-model adapter registrations (none / schema / database / column / instance) and `tenant` helpers.
+Line-producing verbs (drop, orphans, import) are generators yielding lines sequentially so prior output survives errors.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14 base · L33 models · L85 column · L212 instance · L230 envy.py tenant"""
+Sections: L13 base · L32 models · L84 column · L210 instance · L228 envy.py tenant"""
 import os.path as osp
 import re
 
@@ -13,7 +12,7 @@ from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, sha
 
 # ---- base: shared helpers of this module
 def _ci_in(v, xs):
-    """former-shell -in: case-insensitive string match."""
+    """Return True if string v matches any item in xs case-insensitively."""
     v = str(v).lower()
     return any(str(x).lower() == v for x in (xs or []) if x is not None)
 
@@ -37,7 +36,7 @@ def get_tenant_model(e):
 
 
 def tenant_model(e, verb, a=None):
-    """Invoke-TenantModel: the model's verb fn(a, verb); line verbs return a generator."""
+    """Dispatch verb to env e's configured tenant-model adapter (line verbs return a generator)."""
     a = {} if a is None else a
     m = get_tenant_model(e)
     kinds = adapters.ADAPTERS.get('tenant-model', {})
@@ -163,8 +162,7 @@ adapters.register('tenant-model', 'column', {'list': _col_list, 'footprint': _co
 
 
 def clear_tenant_key_orphans(e, steps, live, dry_run=False, no_mark=False):
-    """Clear-TenantKeyOrphans: rows in steps ({table, column}) whose tenant value is no live tenant (live: a query, or the names);
-    a mark first unless no_mark (a generator of lines)."""
+    """Generator deleting rows across steps ({table, column}) with no matching live tenant, taking a restore mark first."""
     is_q = isinstance(live, str)
     inn = live if is_q else ', '.join(db_engines.sql_q(str(x)) for x in _list(live))
     # no live tenant at all = a broken registry or config, never "every row is an orphan"
@@ -197,7 +195,7 @@ def clear_tenant_key_orphans(e, steps, live, dry_run=False, no_mark=False):
 
 
 def get_tenant_column_tables(e):
-    """Get-TenantColumnTables: tenants.column.tables, else information_schema.COLUMNS of the env's own scopes."""
+    """Return configured tenants.column.tables, or query information_schema.COLUMNS for tables holding the tenant column."""
     c = _col_cfg(e)
     tl = [x for x in _list(c.get('tables')) if x]
     if tl:

@@ -2,9 +2,9 @@
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
 Props per engine: defaultPort, passwordEnv, supportsMarks, supportsTemp, query / exec / jdbc (command presets), schemaSizes, tempSql;
-verbs fn(a, verb): sql @{e; sql; sec[; db]} -> rows, pos, binlogs, snap, unsnap, revert, sizes, kill.
-Sections: L18 private stand-ins · L56 mysql / mariadb · L98 other clients (postgres, sqlserver, sqlite, oracle, mongodb) ·
-  L123 engines"""
+verbs fn(a, verb): sql {e, sql, sec[, db]} -> rows, pos, binlogs, snap, unsnap, revert, sizes, kill.
+Sections: L18 private stand-ins · L56 mysql / mariadb · L99 other clients (postgres, sqlserver, sqlite, oracle, mongodb) ·
+  L125 engines"""
 import glob, json, os, re, ssl, time, urllib.error, urllib.request
 import os.path as osp
 
@@ -17,7 +17,7 @@ DB_ALIAS = {'postgresql': 'postgres', 'pg': 'postgres', 'mssql': 'sqlserver', 'm
 
 # ---- private stand-ins: _kit
 def _ps_str(v):
-    """"$v" of the former shell: $null -> '', a whole double without '.0'."""
+    """Format scalar value consistently: None -> '', integral float without '.0'."""
     if v is None:
         return ''
     if isinstance(v, float) and v.is_integer():
@@ -26,7 +26,7 @@ def _ps_str(v):
 
 
 def _http(method, url, body=None, timeout=30, headers=None, raise_errors=True):
-    """Invoke-RestMethod / Invoke-WebRequest stand-in (certificate checks off) -> (status, parsed JSON or text)."""
+    """HTTP JSON/text helper with TLS verification disabled for local/test endpoints -> (status, parsed JSON or text)."""
     data = None
     h = dict(headers or {})
     if body is not None:
@@ -49,7 +49,7 @@ def _http(method, url, body=None, timeout=30, headers=None, raise_errors=True):
 
 
 def _param_elapsed(key, t0, failed=False):
-    """Add-KitParamElapsed stand-in: a measurement never breaks the call it measures (no params store in Python yet)."""
+    """No-op timing hook placeholder kept for adapter call compatibility."""
     return None
 
 
@@ -63,6 +63,7 @@ def sql_id(n):
 
 
 def db_conn(e):
+    """Resolve host, port, credentials, db name, and MySQL client binaries for env e."""
     d = config.get_env_cfg(e).get('db') or {}
     b = str(d['bin']) if d.get('bin') else ''
     eng = db_presets.get_db_engine(e) or {}
@@ -111,6 +112,7 @@ def get_db_size_rows(e, statement):
 
 
 def mysql_pos(e):
+    """Query current binlog file:pos on env e (supporting MySQL 8.0 and 8.4+), raising if log_bin is off."""
     try:
         row = (mysql_statement(e, 'SHOW MASTER STATUS') or [None])[0]
     except Exception:   # 8.4+ renamed it

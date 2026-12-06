@@ -1,4 +1,4 @@
-"""phoney avd: phoney.py L540-632 (Invoke-Avd: list | create | reset lane emulators from the template).
+"""phoney avd: list, create, and reset Android emulator AVDs from the lane template.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L17 helpers · L70 avd"""
 import os, re, shutil
@@ -72,7 +72,7 @@ def _stop_lane(l):
 @throws('Avd')
 def avd(action: Literal['list', 'create', 'reset'], *, lanes: list = None, level: Literal['cold', 'snapshots', 'wipe', 'recreate'] = 'cold',
         no_boot: bool = False, force: bool = False, wipe_adopted: bool = False):
-    """Invoke-Avd: list | create | reset [-Lanes] [-Level] [-NoBoot] [-Force] [-WipeAdopted (the owner's word: wipe an adopted AVD)]."""
+    """List, create, or reset lane AVDs (-Lanes, -Level cold|snapshots|wipe|recreate, -NoBoot, -Force, -WipeAdopted)."""
     lanes = [resolve_lane(x) for x in split_list(as_list(lanes)) if x]
     c = swarm_config()
     sdk, avd_home = osp.dirname(osp.dirname(c['adb'])), c['avdDir']

@@ -1,4 +1,4 @@
-"""envy lane standard (lib/lane_standard.py L1-358): lane standard rows, port clashes, lane worktrees, dep links, sparse shared files, doctor, seed baseline.
+"""envy lane standard: lane standard checks, port clashes, lane worktrees, dep links, sparse shared files, doctor, baseline.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15 small helpers · L367 lane standard · L446 lane worktrees · L794 doctor · L934 baseline"""
 import contextlib, datetime, fnmatch, glob, io, json, os, re, shutil, stat, subprocess
@@ -12,7 +12,7 @@ TREE_STOPPED = set()   # services a train's sync stopped (they hold the env work
 resolve_env_alias = config.resolve_env_alias
 
 
-# ---- small helpers: small helpers
+# ---- small helpers: git, path normalization, links, and naming helpers
 def _git(d, *args, timeout=300):
     return proc.git(d, *args, timeout=timeout)
 
@@ -63,7 +63,7 @@ def _as_list(v):
 
 
 def _kitbag_naming(argv):
-    """Invoke-KitNaming (lib/task_items.py): kitbag.py naming <argv>, its last line."""
+    """Run `kitbag.py naming <argv>` and return its trimmed last output line."""
     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(kc.conf().kit, 'kitlib', 'bossy', 'kitbag.py'), 'naming', *argv], 60)
     o = [x for x in (r.out + '\n' + r.err).splitlines()]
     if r.code:
@@ -72,7 +72,7 @@ def _kitbag_naming(argv):
 
 
 def _new_kit_name(kind, topic='', cap=12):
-    """New-KitName (lib/task_items.py)."""
+    """Allocate a new slug name via `kitbag.py naming next name <kind>`."""
     nid = _kitbag_naming(['next', 'name', kind, topic, '--cap', str(cap)])
     if not re.match(f'^{re.escape(kind)}(?:-[a-z0-9]+)*$', nid, re.I):
         raise RuntimeError(f"kitbag.py naming next name {kind} gave '{nid}'")
@@ -80,7 +80,7 @@ def _new_kit_name(kind, topic='', cap=12):
 
 
 def _new_kit_id(kind, number=False):
-    """New-KitId (lib/task_items.py) without -Dir."""   # NAME-NUMBER: an id counter is the old script's contract (kitbag naming next id)
+    """Allocate a new sequential id via `kitbag.py naming next id <kind>` (or numeric suffix if number=True)."""
     nid = _kitbag_naming(['next', 'id', kind])
     if not re.match(f'^{re.escape(kind)}-[1-9]\\d*$', nid, re.I):
         raise RuntimeError(f"kitbag.py naming next id {kind} gave '{nid}'")
@@ -88,7 +88,7 @@ def _new_kit_id(kind, number=False):
 
 
 def _repo_conf(repo, key, default):
-    """Get-RepoConf (_kit)."""
+    """Look up config field key on repo entry in kit.local.json repos[] (falling back to default)."""
     n = str(repo).split('/')[-1]
     for r in kc.value('repos', []) or []:
         v = r.get(key)
@@ -98,7 +98,7 @@ def _repo_conf(repo, key, default):
 
 
 def _commit_env():
-    """Set-KitCommitEnv (lib/process_gates.py): commit.env plus the precommit-strict variable, as env overrides (no cache)."""
+    """Return commit.env overrides + precommitStrict env var without modifying os.environ."""
     vars_ = {str(k): str(v) for k, v in (kc.setting('commit.env', None) or {}).items()}
     cfg = kc.setting('commit.precommitStrict', None) or {}
     want = not (cfg and cfg.get('on') is False)
@@ -117,7 +117,7 @@ def _commit_env():
 
 
 def _get_lane_busy(e, st):
-    """Get-LaneBusy (lib/wt_pool.py): why a lane is in use ('' = idle)."""
+    """Return comma-separated reason string if lane e is busy (services up, leases, holds, train, queued), else ''."""
     sv = st.get('services') or {}
     up = [n for n, v in sv.items() if (v or {}).get('status') in ('up', 'starting', 'waiting') and (not v.get('pid') or proc.pid_alive(v['pid'], v.get('pstart')))]
     out = []
@@ -135,7 +135,7 @@ def _get_lane_busy(e, st):
 
 
 def _move_lane_worktree(e, co, busy=''):
-    """Move-LaneWorktree (lib/wt_pool.py): a lane's old worktree / branch names -> today's; a message or None."""
+    """Migrate a lane's legacy worktree path and branch name to the current pool naming scheme."""
     ow, nw = kitlib.lane_worktree(e, co, old=True), kitlib.lane_worktree(e, co, new=True)
     rl = osp.basename(str(co).rstrip('\\/'))
     lr = kitlib.lane_row(e)
@@ -181,7 +181,7 @@ def _link_target(p):
 
 
 def _new_dir_link(path, target):
-    """New-DirLink (_kit)."""
+    """Create a directory junction (Windows) or symlink (POSIX) from path -> target."""
     if os.name == 'nt':
         r = proc.run_exe('cmd', ['/c', 'mklink', '/J', path, target], 60)
         if r.code:
@@ -191,7 +191,7 @@ def _new_dir_link(path, target):
 
 
 def _remove_dir_link(path):
-    """Remove-DirLink (_kit)."""
+    """Remove directory junction (Windows rmdir) or symlink without deleting target contents."""
     if IS_WIN:
         proc.run_exe('cmd', ['/c', 'rmdir', path], 60)
     else:
@@ -202,7 +202,7 @@ def _remove_dir_link(path):
 
 
 def _get_dir_links(d, depth=4):
-    """Get-DirLinks (_kit): folder links up to depth levels below d (links are not entered)."""
+    """Walk directory d up to depth levels (not following links) and return paths of directory links."""
     out = []
     def walk(p, lvl):
         try:
@@ -220,7 +220,7 @@ def _get_dir_links(d, depth=4):
 
 
 def _remove_node_modules(path):
-    """Remove-NodeModules (_kit): a link or a link farm only."""
+    """Remove a node_modules directory link or symlink/junction farm safely (refuses real directories)."""
     if not osp.lexists(path):
         return
     if _is_link(path):
@@ -250,7 +250,7 @@ def _remove_node_modules(path):
 
 
 def _set_node_modules(to, frm, src_root, wt_root):
-    """Set-NodeModules (_kit): node_modules linked whole, or a link farm when it holds links into its source tree; True when changed."""
+    """Link node_modules whole or mirror a workspace link farm; return True if updated."""
     to, frm, src_root, wt_root = (osp.abspath(x).rstrip('\\/') for x in (to, frm, src_root, wt_root))
     in_src = lambda x: x.lower().startswith(src_root.lower() + os.sep) or x.lower().startswith(src_root.lower() + '/')
     ls = lambda d: [osp.join(d, n) for n in os.listdir(d)] if osp.isdir(d) else []
@@ -301,7 +301,7 @@ def _set_node_modules(to, frm, src_root, wt_root):
 
 
 def _dep_stores(links=False):
-    """Get-KitDepStores (lib/wt_pool.py): dependency stores (config names, _deps-* folders), with -Links the worktree links into them."""
+    """Enumerate dependency stores (configured paths and _deps-* directories), optionally scanning active worktree links."""
     st = {}
     key = lambda p: str(p).replace('\\', '/').rstrip('/').lower()
     repos = kc.value('repos', []) or []
@@ -349,13 +349,13 @@ def _dep_stores(links=False):
 
 
 def _dep_stores_unnamed():
-    """Get-KitDepStoresUnnamed (lib/wt_pool.py): stores on disk no config names (links read only when there is one)."""
+    """Return existing dependency stores not referenced by any configured linkFrom/linkFromByTarget."""
     un = lambda x: [s for s in x if s['exists'] and not s['refs']]
     return un(_dep_stores(links=True)) if un(_dep_stores()) else []
 
 
 def _format_dep_store(s):
-    """Format-KitDepStore (lib/wt_pool.py)."""
+    """Format human-readable diagnostic summary of dependency store s."""
     t = f"{s['path']}: " + ('' if s['exists'] else 'MISSING on disk; ')
     t += f"named by {', '.join(s['refs'])}" if s['refs'] else 'no repos[].linkFrom / linkFromByTarget names it'
     t += f"; {len(s['links'])} worktree link(s) into it"
@@ -366,13 +366,13 @@ def _format_dep_store(s):
 
 # ---- lane standard: doctor rows, port clashes, env aliases
 def get_lane_path_args(text):
-    """Get-LanePathArgs: data / log path arguments of a command line."""
+    """Extract data and log directory path arguments from a service command line."""
     return [{'key': m.group(1).lower(), 'path': m.group(2).replace('\\', '/').rstrip('/')}
             for m in re.finditer(r'(path\.data|path\.logs|datadir|data[-_]dir|log[-_]dir|log-error|defaults-file)[= ]\s*"?([^\s"]+)', str(text or ''), re.I)]
 
 
 def get_lane_standard_rows(e):
-    """Get-LaneStandardRows: one row per lane service standard breach (level localEnv.laneStandard)."""
+    """Check lane service naming and isolated path isolation standards (localEnv.laneStandard) for env e."""
     sys_drive = os.environ.get('SystemDrive', '')   # Windows only: POSIX data paths have no system drive rule
     lvl = str(config.opt('laneStandard', 'WARN'))
     out = []
@@ -423,7 +423,7 @@ def get_lane_standard_rows(e):
 
 
 def test_port_clash():
-    """Test-PortClash: 'port <p> is claimed by ...' per port two envs / services claim (one shared external service is fine)."""
+    """Report ports claimed by multiple envs/services (shared unstarted external services allowed)."""
     by = {}
     envs = (config.le() or {}).get('envs') or {}
     for n in config.env_names():
@@ -445,7 +445,7 @@ def test_port_clash():
 
 # ---- lane worktrees: a lane repo's worktree and its dependency links
 def stop_tree_holders(e, r):
-    """Stop-TreeHolders: services running from the env worktree stopped before a train's sync (Windows keeps their files open)."""
+    """Stop services running out of env worktree r['wt'] before syncing so Windows file locks clear."""
     st = state.read_state(e)
     for s in [s for s in config.env_services(e) if s.get('repo') and not s.get('artifact') and config.managed(s) and config.repo_of(e, s) == r['name']]:
         x = st['services'].get(s.get('name')) or {}
@@ -457,7 +457,7 @@ def stop_tree_holders(e, r):
 
 
 def restart_tree_stopped(e, new_repos=(), new_release=0, keep=()):
-    """Restart-TreeStopped: the sync's stopped services started again (keep: repos whose switch-over starts them); its lines."""
+    """Restart services previously stopped by stop_tree_holders (excluding keep repos handled by release switch-over)."""
     out = []
     for n in list(TREE_STOPPED):
         s = config.svc(e, n)
@@ -476,7 +476,7 @@ def restart_tree_stopped(e, new_repos=(), new_release=0, keep=()):
 
 
 def ensure_worktree(e, r):
-    """Ensure-Worktree: the lane repo's worktree made (crafty.py wt new) or moved to today's name; raises when not made."""
+    """Create or migrate env repo r's worktree to the current naming layout, moving dead folders aside."""
     co = (r.get('cfg') or {}).get('checkout', '')
     old = kitlib.lane_worktree(e, co, old=True)
     if _same(r['wt'], old) and not osp.exists(osp.join(r['wt'], '.git')):   # lanes -Migrate moved it since EnvRepos
@@ -515,7 +515,7 @@ def ensure_worktree(e, r):
 
 
 def test_lane_worktree(d):
-    """Test-LaneWorktree: d is its own git worktree's top folder."""
+    """Return True if d is the top-level directory of its own git worktree."""
     if not d or not osp.isdir(d):
         return False
     top = _git(d, 'rev-parse', '--show-toplevel').out.strip()
@@ -523,7 +523,7 @@ def test_lane_worktree(d):
 
 
 def resolve_lane_keep_both(e, r, d, files, hooks_dir):
-    """Resolve-LaneKeepBoth: a merge conflicting only in append-only files -> both sides kept and committed (True); else False, untouched."""
+    """Resolve conflicts that only touch configured appendOnly files by keeping both sides and committing."""
     files = [str(f) for f in (files or [])]
     if not files:
         return False
@@ -555,7 +555,7 @@ def resolve_lane_keep_both(e, r, d, files, hooks_dir):
 
 
 def test_dead_lane_dir(d):
-    """Test-DeadLaneDir: no .git, or a .git file whose gitdir is gone (safe to move aside)."""
+    """Return True if d has no .git entry or points to a removed worktree gitdir."""
     g = osp.join(d, '.git')
     if not osp.lexists(g):
         return True
@@ -570,7 +570,7 @@ def test_dead_lane_dir(d):
 
 
 def get_lane_dep_sources(r):
-    """Get-LaneDepSources: linkFromByTarget.<t> (a path or a list), else linkFrom (its target), else the checkout."""
+    """Return configured dependency source paths (linkFromByTarget, linkFrom, or checkout)."""
     c = r.get('cfg') or {}
     lfbt = c.get('linkFromByTarget') or {}
     if lfbt and lfbt.get(r.get('target')):
@@ -583,7 +583,7 @@ def get_lane_dep_sources(r):
 
 
 def get_lane_worktree_rows(e, fix=False, repos=None):
-    """Get-LaneWorktreeRows: doctor rows for missing dep sources and lane paths that are not their own worktree (fix: made again when idle)."""
+    """Collect doctor rows for missing dep sources or broken lane worktree folders (recreating when fix=True and idle)."""
     out = []
     if repos is None:
         try:
@@ -642,7 +642,7 @@ def sync_dep_links(e, r):
 
 # services[].sharedFiles (owner 2026-12-01, disk wear F): tracked read-only files kept out of the checkout, hard-linked per blob
 def get_lane_shared_files(e, r):
-    """Get-LaneSharedFiles: worktree-relative sharedFiles of the repo's services (outside or pattern characters: skipped)."""
+    """Return worktree-relative sharedFiles configured on repo r's services (skipping outside paths/globs)."""
     out = []
     for s in [s for s in config.env_services(e) if s.get('sharedFiles') and s.get('repo') and config.repo_of(e, s) == r['name']]:
         for f in _as_list(s['sharedFiles']):
@@ -660,14 +660,14 @@ def get_lane_shared_files(e, r):
 
 
 def remove_lane_file(lf):
-    """Remove-LaneFile: a read-only linked copy made writable, then deleted (Sync-LaneShared sets it back)."""
+    """Make a read-only shared hard-link file writable and delete it."""
     if osp.lexists(lf):
         os.chmod(lf, stat.S_IWRITE | stat.S_IREAD)
         os.remove(lf)
 
 
 def set_lane_sparse(e, r):
-    """Set-LaneSparse: before a sync's reset the shared files leave the checkout (sparse-checkout), or sparse goes off when none."""
+    """Update git sparse-checkout exclusions for repo r so sharedFiles are omitted before worktree reset."""
     want, d = get_lane_shared_files(e, r), r['wt']
     on = _git(d, 'config', '--worktree', '--get', 'core.sparseCheckout').out.strip() == 'true'
     if not want:
@@ -699,7 +699,7 @@ def set_lane_sparse(e, r):
 
 
 def sync_lane_shared(e, r):
-    """Sync-LaneShared: after a sync each shared file hard-linked from <localenv>/shared/<blob>/ (one write per new blob)."""
+    """Hard-link each sharedFile from <localenv>/shared/<blob>/ into repo worktree r (falling back to checkout on error)."""
     d = r['wt']
     root = osp.join(paths.kit_path('localenv'), 'shared')
     for w in get_lane_shared_files(e, r):
@@ -766,14 +766,14 @@ def sync_lane_shared(e, r):
 
 
 def get_svc_config_error(e, s):
-    """Get-SvcConfigError: a service config that cannot start (a target with no repo), else None."""
+    """Return config error message if service s specifies a target without a repo, else None."""
     if not s.get('repo') and s.get('target'):
         return f"[{e}] {s.get('name')}: config: target {s['target']} needs a repo (kit.local.json localEnv.envs.{e}.services[{s.get('name')}].repo): not started, no retry until the config changes"
     return None
 
 
 def resolve_svc_dir(e, s):
-    """Resolve-SvcDir: a service's start dir; its lane worktree made when no train made it yet (a second target)."""
+    """Resolve service s's start directory, creating its lane worktree and dep links on demand if needed."""
     ce = get_svc_config_error(e, s)
     if ce:
         raise RuntimeError(ce)
@@ -797,7 +797,7 @@ _SCRIPT = re.compile(r'"([^"]+\.(?:ps1|py|sh|cmd|bat|mjs|js|exe))"|(?<![\w"\'])(
 
 
 def get_doctor(e, fix=False):
-    """Get-Doctor: rows {level, env, what} for config, env file, scripts, JAVA_HOME, builds, ports, health."""
+    """Run env diagnostics for env e and return list of {level, env, what} rows."""
     c = config.get_env_cfg(e)
     rows = []
     add = lambda lvl, what: rows.append({'level': lvl, 'env': e, 'what': what})
@@ -954,7 +954,7 @@ def add_seed_baseline(e, by):
 
 
 def get_baseline_busy(e, donor=False):
-    """Get-BaselineBusy: why the env's state is no clean baseline now (None = none); donor: a hold is allowed."""
+    """Return reason why env e cannot act as a clean baseline due to active train/layers/leases/holds, else None."""
     st = state.read_state(e)
     if st.get('train') or [q for q in st.get('requests') or [] if q.get('status') not in ('done', 'deferred')]:
         return 'a train or request is open'
@@ -974,7 +974,7 @@ def get_baseline_busy(e, donor=False):
 
 
 def get_baseline_block(e, donor=False):
-    """Get-BaselineBlock: why the env's DB is no clean baseline now, cheapest check first (None = clean)."""
+    """Return reason why env e's DB is not a clean baseline (seed, clean SQL checks, unmerged migrations), else None."""
     if not donor and not db.marks_on(e):
         return 'no marks here (db.engine)'
     busy = get_baseline_busy(e, donor=donor)
@@ -1012,7 +1012,7 @@ def get_baseline_block(e, donor=False):
 
 
 def update_baseline(e, st, checked=False):
-    """Update-Baseline: the loop's chore (every 10 min): a clean env past its newest baseline -> a new baseline mark; its line or None."""
+    """Periodic chore: capture a new baseline mark when env e is clean past its previous baseline, or record hold reason."""
     if not db.marks_on(e):
         return None
     bs = [m for m in st.get('marks') or [] if m and m.get('kind') == 'baseline']
@@ -1049,7 +1049,7 @@ def update_baseline(e, st, checked=False):
 
 
 def assert_init_donor(e, s, copied=False, marker=''):
-    """Assert-InitDonor: services[].init.donor must be a clean baseline before (and after, copied) the init's copy; raises, else its lines."""
+    """Verify services[].init.donor is a clean baseline before/after copying, cleaning marker and raising if not."""
     init = s.get('init') if isinstance(s.get('init'), dict) else {}
     d = str(init.get('donor') or '')
     if not d:

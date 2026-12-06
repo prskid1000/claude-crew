@@ -1,4 +1,4 @@
-"""phoney down: phoney.py L736-764 (Invoke-Down: stop lanes, reverses removed, lib/browser.py headless browsers killed).
+"""phoney down: stop running lanes, remove adb port reverses, and kill headless test browsers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15 down"""
 import re
@@ -16,7 +16,7 @@ _BROWSERS = r'(?i)^(chrome|msedge|chromium(-browser)?|chrome-headless-shell|head
 @cli.aliases(lanes=['Lane'])
 @throws('Down')
 def down(*, lanes: list = None, keep_browsers: bool = False):
-    """Invoke-Down: -Lanes (default all), -KeepBrowsers."""
+    """Shut down running lanes (-Lanes, default all) and kill headless browsers unless -KeepBrowsers."""
     lanes = [resolve_lane(x) for x in split_list(as_list(lanes)) if x]
     c = swarm_config()
     adb = c['adb']

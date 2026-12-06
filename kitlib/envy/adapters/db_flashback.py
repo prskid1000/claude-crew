@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42 binlog · L275 row events · L407 flashback · L664 touched · L701 slices · L762 structure · L856 objects ·
-  L908 guard · L977 mask
+Sections: L42 binlog · L277 row events · L409 flashback · L667 touched · L706 slices · L768 structure · L863 objects ·
+  L916 guard · L987 mask
 """
 import argparse, base64, gzip, hashlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -50,6 +50,7 @@ def q(n): return '`' + n.replace('`', '``') + '`'
 
 
 def unquote(b):
+    """Unescape C-style byte escape sequences inside a mysqlbinlog string literal."""
     out, i = bytearray(), 0
     while i < len(b):
         c = b[i]
@@ -73,6 +74,7 @@ def value(raw):
 
 
 class Db:
+    """Thin subprocess wrapper for invoking mysql client queries and scripts against host/port/user."""
     def __init__(s, a): s.a = a
     def base(s, exe): return [exe, '-h', s.a.host, '-P', str(s.a.port), '-u', s.a.user]
     def rows(s, sql):
@@ -555,6 +557,7 @@ def journal_map(db):
 
 
 def flashback(a, db, schemas, frm, to, skips):
+    """Plan or apply reverse SQL/BINLOG flashback over binlog events from --from to --to, verifying FK and unique invariants."""
     m = meta(db, schemas)
     fb = {}   # table -> why: left out of the flashback, seed restores it (envy.py)
     for t in [x for x in (a.exclude or '').split(',') if x]: fb[t] = 'left out by the restore plan'
@@ -663,6 +666,7 @@ def flashback(a, db, schemas, frm, to, skips):
 
 # ---- touched: which tables / columns pending migrations change (their SQL, else their files' text: a superset)
 def touched_sql(sql, out):
+    """Parse DDL statements in SQL text and append touched table/column slice descriptors to out."""
     sql = re.sub(r'/\*.*?\*/', ' ', sql, flags=re.S)
     for st in (' '.join(x.split()) for x in '\n'.join(l for l in sql.splitlines() if not l.strip().startswith('--')).split(';')):
         for d in ddl_of(st, ''):
@@ -674,6 +678,7 @@ def touched_sql(sql, out):
 
 
 def touched_cmd(a):
+    """Inspect migration files (SQL or Liquibase XML/YAML/JSON) and return normalized per-table slice items."""
     out = []
     for f in [x for x in (a.files or '').split(',') if x]:
         text = open(f, encoding='utf-8', errors='replace').read()
@@ -727,6 +732,7 @@ def stream_gz(cmd, f, end, what):
 
 
 def slice_cmd(a, db):
+    """Capture pre-migration CREATE TABLE DDL, table dumps, altered-column slices, and routines/triggers into --out/index.json."""
     spec = json.load(open(a.spec, encoding='utf-8'))
     os.makedirs(a.out, exist_ok=True)
     items, total = [], 0
@@ -795,6 +801,7 @@ def inverse_alter(sch, t, cur, old):
 
 
 def structure_cmd(a, db):
+    """Revert altered/dropped/created tables back to their sliced CREATE definitions and refill preserved row slices."""
     d = a.dir; idx = json.load(open(os.path.join(d, 'index.json'), encoding='utf-8'))
     want = {x for x in (a.tables or '').split(',') if x}
     sql, fk_last, done, fb = ["SET SESSION sql_log_bin = 0; SET SESSION foreign_key_checks = 0; SET NAMES utf8mb4; SET SESSION time_zone = '+00:00';"], [], [], {}
@@ -859,6 +866,7 @@ OBJ = {'VIEW': ('SHOW CREATE VIEW', 1, None, 2), 'PROCEDURE': ('SHOW CREATE PROC
 
 
 def objects_of(db, schemas):
+    """Dump CREATE definitions for views, routines, non-guard triggers, and events across schemas."""
     s = inl(schemas); found = []
     found += [('VIEW', r[0], r[1]) for r in db.rows(f'SELECT TABLE_SCHEMA, TABLE_NAME FROM information_schema.VIEWS WHERE TABLE_SCHEMA IN ({s})')]
     found += [(r[2], r[0], r[1]) for r in db.rows(f'SELECT ROUTINE_SCHEMA, ROUTINE_NAME, ROUTINE_TYPE FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA IN ({s})')]
@@ -908,6 +916,7 @@ def objects_cmd(a, db):
 # ---- guard: BEFORE DELETE / key-UPDATE triggers on parents of CASCADE / SET NULL foreign keys copy the child rows (the whole
 #      tree) into kit_journal mirrors, so the binlog has what InnoDB cascades change without logging
 def guard_paths(m, parent, op, path=(), depth=0):
+    """Collect cascading FK chains (CASCADE / SET NULL) rooted at parent table for BEFORE DELETE/UPDATE triggers."""
     out = []
     for f in m['fks']:
         rule = f['del'] if op == 'd' else f['upd']
@@ -918,6 +927,7 @@ def guard_paths(m, parent, op, path=(), depth=0):
 
 
 def guard_cmd(a, db, schemas):
+    """Install, prune, or remove cascade-guard BEFORE triggers and kit_journal mirror tables across schemas."""
     have = {(r[0], r[1]): r[2] for r in db.rows(f"SELECT TRIGGER_SCHEMA, TRIGGER_NAME, ACTION_STATEMENT FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA IN ({inl(schemas)}) AND TRIGGER_NAME LIKE 'kit\\_cg\\_%'")}
     if a.remove:
         sql = [f'DROP TRIGGER IF EXISTS {q(s)}.{q(n)};' for s, n in sorted(have)]
@@ -998,6 +1008,7 @@ SQL_UNESC = {'0': '\0', "'": "'", '"': '"', 'b': '\b', 'n': '\n', 'r': '\r', 't'
 
 
 class Masker:
+    """Streaming SQL dump PII masker applying deterministic salted SHA-256 replacements per rule/column."""
     def __init__(s, prof):
         import fnmatch
         s.fn = fnmatch.fnmatchcase
@@ -1124,6 +1135,7 @@ class Masker:
 
 
 def mask_cmd(a):
+    """Run Masker on --in dump or streamed mysqldump from --schema and write sanitized SQL atomically to --out."""
     prof = json.load(open(a.profile, encoding='utf-8')) if a.profile else {}
     mk = Masker(prof); mk.schema = a.schema
     part = f'{a.out}.{os.getpid()}.part'   # one per run: two lanes dumping the same key never interleave
@@ -1154,6 +1166,7 @@ def mask_cmd(a):
 
 # ---- cli
 def main(argv):
+    """CLI entry point for db_flashback.py commands (plan, apply, slice, structure, objects, guard, touched, mask)."""
     ap = argparse.ArgumentParser(prog='db_flashback.py', fromfile_prefix_chars='@')   # @<file>: options one per line, past the command-line limit
     ap.add_argument('cmd', choices=['plan', 'apply', 'slice', 'structure', 'objects', 'guard', 'touched', 'mask'])
     for o in ('--from', '--to', '--schemas', '--host', '--port', '--user', '--skip', '--out', '--spec', '--dir', '--tables', '--files', '--exclude', '--objects', '--names', '--schema', '--profile', '--in'): ap.add_argument(o)

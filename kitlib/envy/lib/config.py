@@ -1,9 +1,8 @@
-"""envy config (envy.py L36-243): kit.local.json localEnv, envs + lanes resolved, env / repo / service lookups, placeholders,
-env vars, logs and events. Module constants = envy.py $script: values in UPPER_SNAKE (LEASE_MIN = $script:LeaseMin), computed on first use.
-Every envy function -> envy.lib.<module>.<snake_name> (envy.py L36 config ... L1954 verbs); siblings are imported as modules
-(`from envy.lib import state`) and called at run time (cycles are fine).
+"""envy config: kit.local.json localEnv loading, env/lane resolution, env/repo/service lookups, placeholders,
+env vars, logs, and events. Module constants are in UPPER_SNAKE and computed on first use; siblings import
+module objects (e.g. `from envy.lib import state`) to allow mutual calls at runtime.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22 merge + lanes · L198 lookups"""
+Sections: L21 merge + lanes · L197 lookups"""
 import copy, importlib, json, os, re, socket
 import os.path as osp
 
@@ -19,9 +18,9 @@ _STACKS = {}
 _LAN_IP = None
 
 
-# ---- merge + lanes: merge + lanes
+# ---- merge + lanes: config merging and per-lane resolution
 def merge_cfg(base, over):
-    """Merge-Cfg: objects deep, lists of named objects by name ([] clears), anything else: over wins."""
+    """Deep-merge config values: dicts merge recursively, named-item lists merge by name ([] clears), scalars overwrite."""
     if base is None:
         return over
     if over is None:
@@ -41,7 +40,7 @@ def merge_cfg(base, over):
 
 
 def resolve_env_cfg(n, seen=()):
-    """Resolve-EnvCfg: localEnv.defaults <- envs.<extends> <- its own keys (a copy)."""
+    """Resolve config for env n by merging localEnv.defaults -> extends chain -> env n's keys."""
     if n in seen:
         raise RuntimeError(f"localEnv.envs.{n}.extends loops ({' -> '.join(list(seen) + [n])})")
     own = (_LE.get('envs') or {}).get(n)
@@ -53,7 +52,7 @@ def resolve_env_cfg(n, seen=()):
 
 
 def update_cfg_text(o, fix):
-    """Update-CfgText: every string of a config rewritten by fix."""
+    """Recursively rewrite every string inside nested dict/list o using fix(str)."""
     if isinstance(o, dict):
         for k, v in o.items():
             if isinstance(v, str):
@@ -76,7 +75,7 @@ def _int(v, d=0):
 
 
 def get_lane_cfg(base, g, k, over):
-    """Get-LaneCfg: lane k of env g: ports + (k-1) x portStep, then the lane's own keys, then {lane} / {bird} / {port:<svc>} / :<old port>."""
+    """Build config for lane k of env g: shift ports by (k-1)*portStep, merge overrides, and expand lane/port placeholders."""
     c = copy.deepcopy(base)
     off = (k - 1) * _int(((base.get('lanes') or {}).get('portStep')) or 100)
     for s in [s for s in (c.get('services') or []) if s and not (s.get('external') and not s.get('start'))]:
@@ -109,7 +108,7 @@ def get_lane_cfg(base, g, k, over):
 
 
 def le():
-    """$script:LE: localEnv with envs resolved per lane (None without localEnv)."""
+    """Return cached localEnv config with envs resolved per lane (None when localEnv is unset)."""
     global _LE, ENV_KEYS_RAW
     if _LE is not None:
         return _LE or None
@@ -206,7 +205,7 @@ def env_names():
 
 
 def resolve_env_alias(n):
-    """Resolve-EnvAlias (lib/lane_standard.py): an old lane id -> today's, with a warning."""
+    """Resolve deprecated lane id alias n via ENV_ALIAS with a warning, else return n."""
     L = le() or {}
     if n and n in ENV_ALIAS and not (L.get('envs') or {}).get(n):
         kitlib.warn(f"old lane id '{n}': use {ENV_ALIAS[n]} (accepted for now)")
@@ -215,6 +214,7 @@ def resolve_env_alias(n):
 
 
 def get_env_cfg(e):
+    """Return resolved config dict for env e (accepting ENV_ALIAS fallback), or raise on unknown env."""
     envs = (le() or {}).get('envs') or {}
     c = envs.get(e) or envs.get(resolve_env_alias(e))
     if not c:
@@ -228,6 +228,7 @@ def lane_names(e):
 
 
 def get_repo_cfg(name):
+    """Look up repo entry in kit.local.json repos[] by name or alias (stripping @ref suffix)."""
     name = str(name).split('@', 1)[0]
     r = next((r for r in (kc.value('repos', []) or []) if r.get('name') == name or name in (r.get('aliases') or [])), None)
     if not r:
@@ -363,6 +364,7 @@ def stack_of(d):
 
 
 def start_cmd(e, s, artifact):
+    """Build expanded shell command to start service s in env e (using start, static server, or stack commands.run)."""
     from envy.lib import shared_builds
     d = svc_dir(e, s)
     if s.get('start'):
@@ -383,7 +385,7 @@ def start_cmd(e, s, artifact):
 
 
 def env_vars(e, item):
-    """EnvVars: <group>.env then <lane>.env (or envFile), then env + item env; placeholders expanded."""
+    """Collect env vars from <group>.env, <lane>.env (or envFile), env config, and item env, expanding placeholders."""
     item = item or {}
     v = {}
     c = get_env_cfg(e)
@@ -406,7 +408,7 @@ def env_vars(e, item):
 
 
 def set_env_var(k, v):
-    """Set-EnvVar: '' or None unsets."""
+    """Set process env var k to str(v), or unset it when v is None or ''."""
     if v is None or str(v) == '':
         os.environ.pop(k, None)
     else:
