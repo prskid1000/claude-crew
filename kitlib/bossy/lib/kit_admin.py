@@ -4,8 +4,8 @@ Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | land board|t
 Land: `board` puts a ready branch on the train (a detached `land conduct` lands boarded branches together: one build, one test pass, bisect,
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage · 3 land take: queued.
-Sections: L20 helpers · L53 health · L71 mirrors · L142 org layer · L302 browser policy · L392 impact gate · L551 prepush ·
-  L631 land · L788 land train · L1297 weekly tests · L1405 state lint · L1435 precommit · L1490 health verb"""
+Sections: L20 helpers · L53 health · L71 mirrors · L142 org layer · L302 browser policy · L392 impact gate · L552 prepush ·
+  L632 land · L789 land train · L1298 weekly tests · L1406 state lint · L1436 precommit · L1491 health verb"""
 import datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -451,7 +451,8 @@ def branch_receipts(br):
 def reusable_areas(root, areas, tree, br):
     """kit_tests.py reuse: the areas green on this tree or a tree no change of theirs touches (_red_areas strict: any kit file the
     branch's newest pick never mapped, e.g. one a rebase brought, blocks reuse)."""
-    f_area = (branch_receipts(br) or [{}])[-1].get('fileAreas') or {}
+    rc = (branch_receipts(br) or [{}])[-1]
+    f_area = {f: [x for x in (v or rc.get('areas') or []) if x] for f, v in (rc.get('fileAreas') or {}).items()}   # receipt_cover's map: a no-area file touches every area, as the push gate sees it
     cache = {}
 
     def pick(f):

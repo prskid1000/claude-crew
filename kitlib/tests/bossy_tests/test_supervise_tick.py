@@ -355,18 +355,24 @@ def test_train_test_runs_kitlib_runner_and_stops_with_stderr(kit_env, tmp_path, 
     assert seen == [osp.join(str(tmp_path), 'kitlib', 'tests', 'kit_tests.py')]
 
 
-def test_train_areas_adds_what_the_prepush_gate_calls_red(kit_env, monkeypatch):
+def test_train_and_reuse_count_an_area_as_the_push_gate_does(kit_env, tmp_path, monkeypatch):
     from types import SimpleNamespace as NS
     from bossy.lib import kit_admin as ka
-    seen = []
+    lf = osp.join(ka.main_path('logs'), 'kit-tests-areas.jsonl')
+    os.makedirs(osp.dirname(lf), exist_ok=True)
+    with open(lf, 'w', encoding='utf-8') as fh:
+        fh.write(json.dumps({'tree': 'T1', 'branch': 'kit/a', 'areas': {'a': 'pass'}}) + '\n')   # a ran green on branch a alone
+    rc = {'files': {'d.md': 'b1', 'x.py': 'b2'}, 'fileAreas': {'d.md': [], 'x.py': ['a']}, 'areas': ['a']}   # branch b brought d.md
+    monkeypatch.setattr(ka, 'branch_receipts', lambda br: [rc])
+    monkeypatch.setattr(ka, '_git', lambda *a, **k: (0, ['d.md']))   # T1 vs the train tree T2
+    monkeypatch.setattr(ka, '_git1', lambda *a, **k: 'T2')
+    monkeypatch.setattr(ka, 'push_blobs', lambda base, head, root=None: dict(rc['files']))
     monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **k: NS(code=0, out='{"areas": ["a"]}', err=''))
-    monkeypatch.setattr(ka, '_git1', lambda *a, **k: 'T')
-    monkeypatch.setattr(ka, 'branch_receipts', lambda br: [{'fileAreas': {'x.py': ['a']}}])
-    monkeypatch.setattr(ka, 'push_blobs', lambda base, head, root=None: seen.append((base, head, root)) or {'d.md': 'b1'})
-    monkeypatch.setattr(ka, 'receipt_cover', lambda br, pb: seen.append((br, pb)) or ([], ['a', 'b'], {'d.md': ['a', 'b']}, []))
-    monkeypatch.setattr(ka, '_red_areas', lambda root, need, f_area, tree, **k: [x for x in need if x in f_area.get('d.md', [])])
-    assert ka.train_areas('W') == (['a', 'b'], {'x.py': ['a']})   # the pick saw a green, the gate wants a and b: both run on the train tree
-    assert seen == [('T', 'HEAD', 'W'), (ka.TRAIN_BRANCH, {'d.md': 'b1'})]
+    wt = str(tmp_path)
+    assert ka._red_areas(wt, ['a'], rc['fileAreas'], 'T2') == []   # the bare pick reused a ...
+    assert ka._red_areas(wt, *ka.receipt_cover(ka.TRAIN_BRANCH, rc['files'])[1:3], 'T2') == ['a']   # ... the gate does not
+    assert ka.train_areas(wt) == (['a'], rc['fileAreas'])   # the train runs it on the merged tree
+    assert ka.reusable_areas(wt, ['a'], 'T2', ka.TRAIN_BRANCH) == []   # and kit_tests --area runs it, never copies the pass
 
 
 def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkeypatch):
