@@ -98,7 +98,7 @@ def sweep_procs():
 def agent_cli(p):
     """Return True if a process record is an agent CLI process (claude or node running claude-code)."""
     n, c = str(p.get('Name') or ''), str(p.get('CommandLine') or '')
-    return bool(re.match(r'(?i)^claude(\.exe)?$', n) or (re.match(r'(?i)^node(\.exe)?$', n) and re.search(r'(?i)claude-code|@anthropic-ai[\\/]claude|[\\/]claude(\.exe|\.js|\.mjs)?(\s|"|$)', c)))   # ref-ok: the agent CLI's own file names
+    return bool(re.match(r'(?i)^claude(\.exe(\.old\.\d+\.\d+)?)?$', n) or (re.match(r'(?i)^node(\.exe)?$', n) and re.search(r'(?i)claude-code|@anthropic-ai[\\/]claude|[\\/]claude(\.exe|\.js|\.mjs)?(\s|"|$)', c)))   # ref-ok: the agent CLI's own file names
 
 
 def stats_cutoff():
@@ -2335,7 +2335,7 @@ def repo_day_rows(h, repos, sync, live, dates, total=()):
     return [{'hd': 'Repos', 'g': 'repos', 'cn': len(rr), 'ex': enc(f"{sm[0]} branches · {sm[1]} worktrees · {sm[2]} kept{f' · {sm[3]} dirty' if sm[3] else ''}{f' · {sm[4]} diverged' if sm[4] else ''}{asof}")}] + list(total or []) + rows
 
 
-_MACH = ('whole machine', 'kit-owned', 'other processes', 'agent sessions', 'kit scripts', 'exited between sweeps · kernel · protected')
+_MACH = ('whole machine', 'kit-owned', 'agent sessions', 'kit scripts', 'exited between sweeps · kernel · protected')
 OP_TOP = 5   # Other processes: rows per kind before one "N more · by CPU" row (owner 2026-12-05)
 OP_KINDS = (('op-av', 'Antivirus / OS', r'msmpeng|mssense|nissrv|mpdefender\w*|securityhealth\w*|smartscreen|svchost|system|idle|registry|memcompression|memory compression'
              r'|csrss|lsass|services|wininit|winlogon|dwm|explorer|search\w*|wmiprvse|runtimebroker|tiworker|trustedinstaller|msiexec|compattelrunner|audiodg|spoolsv'
@@ -2536,13 +2536,26 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
         qvals = [str(rnd(qr.get('n'))), n1(qr.get('min')), n1(qr.get('max')), '', ''] if qr else ['—', '—', '—', '', '']
         is_disk = bool(re.match('^disk ', nm, re.I))
         gm = re.match(r'^(build|slot|phone|browser|lock|lane)\b', nm, re.I)
-        gk = w.get('grp') or ('machine' if nm in _MACH or (wr and is_disk) else 'shared' if r0 and r0.get('shared') else 'shell' if wr and ps(wr.get('a')) == 'shell'
+        op_lbl = next((lb for k, lb, _ in OP_KINDS if w.get('grp') == k), '')
+        gk = ('op' if nm == 'other processes' or w.get('grp') in {k for k, _, _ in OP_KINDS}
+              else 'machine' if nm in _MACH or (wr and is_disk)
+              else 'shared' if r0 and r0.get('shared') else 'shell' if wr and ps(wr.get('a')) == 'shell'
               else re.sub('^lane$', 'env', gm.group(1), flags=re.I) if gm else 'env' if '·' in nm else 'other')
+        if not sub and op_lbl:
+            sub = op_lbl
         has = is_m or is_disk or any(rnd(hv[0]) for hv in hours) or any(x[0] > 0 for x in wh) or bool(qr and rnd(qr.get('n')))
         busy = (is_m or bool(r0) or heat_busy(hours, lambda c: num(c[1]) >= 0.1 or num(c[3]) > 0, 24) or bool(wr and num(wr.get('day')) > 0) or bool(qr and rnd(qr.get('n'))))
-        rows.append({'nm': nm, 'grp': gk, 'has': has, 'busy': busy, 'dk': ps((wr or {}).get('tone')) if is_disk else None, 'tone': tone,
+        rows.append({'nm': nm, 'grp': gk, 'subk': w.get('grp') or '', 'has': has, 'busy': busy, 'dk': ps((wr or {}).get('tone')) if is_disk else None, 'tone': tone,
                      'orphan': bool(r0) and not r0.get('shared') and bool(re.search(r'^$|\(grace|^no lease$', by, re.I)), 'sub': sub, 'bt': bt, 'vals': vals, 'hours': hours,
-                     'wh': wh, 'wvals': wvals, 'wc': ps((wr or {}).get('c')), 'qh': list(qr.get('hours') or []) if qr else [], 'qvals': qvals})
+                     'wh': wh, 'wvals': wvals, 'wc': ps((wr or {}).get('c')), 'qh': list(qr.get('hours') or []) if qr else [], 'qvals': qvals, 'cv': list(w['cv']), 'r_raw': r_all, 'r_now': r_now, 'c_now': c_now, 'c_avg': c_avg})
+    mach_ord = {'whole machine': 0, 'kit-owned': 1, 'agent sessions': 2, 'kit scripts': 3, 'exited between sweeps · kernel · protected': 4}
+    op_ord = {k: i for i, (k, _, _) in enumerate(OP_KINDS)}
+    rows.sort(key=lambda r: (0 if r['grp'] == 'machine' else 1,
+                             mach_ord.get(r['nm'], 5 if re.match('^disk ', r['nm'], re.I) else 6),
+                             op_ord.get(r.get('subk'), 9) if r['grp'] == 'op' else 0,
+                             r['nm'].lower()))
+    op_tot = next((r for r in rows if r['nm'] == 'other processes'), None)
+    rows = [r for r in rows if r['nm'] != 'other processes']
     cols = ['now %', 'peak %', 'avg %', 'now GB', 'peak GB']
     mc = [('c', cols), ('w', ['now', 'peak', 'avg', 'today', '7 d']), ('q', ['waits', 'min', 'longest', '', '']), ('b', ['today', 'build-min', 'failed', 'wait avg', 'wait peak'])]
     head = (f"<div class='gk gh'><span class=gn>resource · holder · hour</span><span class='gs0 hrs' aria-hidden=true>{hour_head(h0)}</span>"
@@ -2551,18 +2564,12 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
     wmx = lambda rs: max(hard, _max0([x[0] for r in rs for x in r['wh']]))
     wsc_m, wsc_o = wmx([r for r in rows if r['grp'] == 'machine']), wmx([r for r in rows if r['grp'] != 'machine'])
     dnum = lambda s: num(s.replace('—', '0') or 0)
-    lane, items = '', []
-    for r in rows:
-        nm = r['nm']
-        ln = nm.split(' · ')[0]
-        first = nm != 'whole machine' and ln != lane
-        lane = ln
-        wsc = wsc_m if r['grp'] == 'machine' else wsc_o
-        is_disk = bool(re.match('^disk ', nm, re.I))
-        wn = 0 if r['grp'] == 'machine' else dnum(r['wvals'][0])
+    no_tip = lambda x: x in ('—', '')   # a no-data cell: its tip would only repeat the row and column
+
+    def fmt_row_bits(nm, r, wsc, is_disk=False, sub_t=''):
         v = r['vals']
-        ttl = (f"{nm}{f' · {r['sub']}' if r['sub'] else ''}: "
-               + (f"{r['wc']} · Writes GB: what it filled per hour" if r['grp'] == 'machine' and is_disk else
+        ttl = (f"{nm}{f' · {sub_t}' if sub_t else ''}: "
+               + (f"{r['wc']} · Writes GB: what it filled per hour" if r.get('grp') == 'machine' and is_disk else
                   (f'CPU now {v[0]}% · 24 h peak {v[1]}% · avg {v[2]}% · ' if v[0] != '—' else 'CPU not sampled: not running, or no process tree of its own (lease, slot, lock, external) · '))
                + (f'RAM now {v[3]} GB · 24 h peak {v[4]} GB' if v[3] != '—' else ('RAM: not running now' if not is_disk else '')))
 
@@ -2574,36 +2581,50 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
         c_cells = heat_cells(r['hours'], h0, f'{nm}, CPU % and RAM GB per hour, last 24 h', tip_c,
                              lambda hv: [heat_shade(num(hv[1]) / 100), heat_num(hv[1]), heat_shade(_div(hv[3], hv[6])), heat_num(hv[3])], 'sp')
         w_cells = heat_cells(r['wh'], h0, f'{nm}, GB written per hour, last 24 h',
-                             lambda hv, nm=nm, wc=r['wc'], d=is_disk: f"{nm} · {gv(hv[0])} GB {'filled (free space dropped)' if d else 'written'}{f' · {wc}' if wc else ''}",
+                             lambda hv, nm=nm, wc=r.get('wc', ''), d=is_disk: f"{nm} · {gv(hv[0])} GB {'filled (free space dropped)' if d else 'written'}{f' · {wc}' if wc else ''}",
                              lambda hv, wsc=wsc: [heat_shade(_div(hv[0], wsc)), heat_num(hv[0])], 'ws')
         q_cells = heat_cells(r['qh'], h0, f'{nm}, minutes waited per hour, last 24 h',
                              lambda hv: f"{rnd(hv[0])} waits · {n1(_ix(hv, 1))} min · longest {n1(_ix(hv, 2))} min{f' · {_ix(hv, 3)}' if ps(_ix(hv, 3)) else ''}")
-        no_tip = lambda x: x in ('—', '')   # a no-data cell: its tip would only repeat the row and column
         cv_sp = ''.join(f"<span class='gc{' z' if v[ci] in ('0', '—') else ''}' data-mv=c" + ('' if no_tip(v[ci]) else f" title='{enc(f'{nm}: {re.sub(r' (%|GB)$', '', cols[ci])} {'CPU' if ci < 3 else 'RAM'} {v[ci]} {'%' if ci < 3 else 'GB'}')}'") + f">{v[ci]}</span>" for ci in range(5))
 
         def wcls(ci, r=r):
             z = ' z' if r['wvals'][ci] in ('0', '—') else ''
-            if ci == 0 and r['grp'] != 'machine' and dnum(r['wvals'][0]) >= hard:
+            if ci == 0 and r.get('grp') != 'machine' and dnum(r['wvals'][0]) >= hard:
                 return z + ' hot'
-            if ci == 0 and r['grp'] != 'machine' and dnum(r['wvals'][0]) >= soft:
+            if ci == 0 and r.get('grp') != 'machine' and dnum(r['wvals'][0]) >= soft:
                 return z + ' warn'
             return z
         wv_sp = ''.join(f"<span class='gc{wcls(ci)}' data-mv=w" + ('' if no_tip(r['wvals'][ci]) else f" title='{enc(f'{nm}: {mc[1][1][ci]} {r['wvals'][ci]} GB')}'") + f">{r['wvals'][ci]}</span>" for ci in range(5))
         qv_sp = ''.join(f"<span class='gc{' z' if r['qvals'][ci] in ('0', '—', '') else ''}' data-mv=q>{r['qvals'][ci]}</span>" for ci in range(5))
+        return ttl, c_cells, w_cells, q_cells, cv_sp, wv_sp, qv_sp
+
+    lane, sub_prev, items = '', '', []
+    for r in rows:
+        nm = r['nm']
+        ln = r.get('subk') or nm.split(' · ')[0] if r['grp'] == 'op' else nm.split(' · ')[0]
+        first = r['grp'] != 'machine' and ln != (sub_prev if r['grp'] == 'op' else lane)
+        if r['grp'] == 'op':
+            sub_prev = ln
+        else:
+            lane = ln
+        wsc = wsc_m if r['grp'] == 'machine' else wsc_o
+        is_disk = bool(re.match('^disk ', nm, re.I))
+        wn = 0 if r['grp'] == 'machine' else dnum(r['wvals'][0])
+        ttl, c_cells, w_cells, q_cells, cv_sp, wv_sp, qv_sp = fmt_row_bits(nm, r, wsc, is_disk, r['sub'])
         cls = f"gk{' gl0' if first else ''}{f' {r['tone']}' if r['tone'] else ''}{' orphan' if r['orphan'] else ''}{f' {r['dk']}' if r['dk'] else ''}"
         html = (f"<div{' data-mv=w' if is_disk else ''} class='{cls}'><span class=gn title='{enc(ttl)}'>{enc(nm)}{f'<small>{enc(r['sub'])}</small>' if r['sub'] else ''}"
                 f"{f'<small class=bt>{enc(r['bt'])}</small>' if r['bt'] else ''}</span>"
                 + re.sub('^<span ', '<span data-mv=c ', c_cells) + re.sub('^<span ', '<span data-mv=w ', w_cells) + re.sub('^<span ', '<span data-mv=q ', q_cells)
                 + cv_sp + wv_sp + qv_sp + '</div>')
         items.append({'dk': r['dk'], 'busy': r['busy'] and r['has'], 'has': r['has'], 'grp': r['grp'], 'tone': r['tone'], 'orphan': r['orphan'],
-                      'wl': 2 if wn >= hard else (1 if wn >= soft else 0), 'ql': dnum(r['qvals'][2]) >= 30, 'html': html})
+                      'wl': 2 if wn >= hard else (1 if wn >= soft else 0), 'ql': dnum(r['qvals'][2]) >= 30, 'html': html, 'raw': r})
     op_tip = f" title='{enc(f'''processes listed when one used {ps(param('supervise.topProcPct'))}%+ of the machine between two sweeps (none: the sweep's biggest from 1%); top {OP_TOP} by peak CPU, the rest summed''')}'"
     lg = legend("<i class='lgk c'></i>CPU % <i class='lgk r'></i>RAM · dashed = no holder",
                 f'top half = avg CPU % of the machine ({os.cpu_count()} cores), bottom half = avg RAM (full = the biggest peak, {n1(ram_top)} GB; the machine: its {n1(total_gb)} GB) · outlined = now · tap a cell for both values, holders and (machine row) the top other processes · dashed = no live holder (released after idle.graceMinutes)')
-    gl = {'machine': 'machine', 'env': 'env services', 'build': 'builds', 'slot': 'worktree slots', 'phone': 'phones · emulators', 'browser': 'browser tabs', 'shell': 'agent shells', 'lock': 'locks', 'shared': 'shared', 'other': 'other',
-          **{k: f'other processes · {lb}' for k, lb, _ in OP_KINDS}}
+    gl = {'machine': 'machine', 'build': 'builds', 'slot': 'worktree slots', 'shell': 'agent shells', 'env': 'env services',
+          'browser': 'browser tabs', 'phone': 'phones · emulators', 'lock': 'locks', 'shared': 'shared', 'other': 'other', 'op': 'other processes'}
     gh0 = dt(gate.get('h0')) or h0
-    kinds = []
+    kinds, kinds_raw = [], []
     for kr in [k for k in gate.get('rows') or [] if k]:
         kn = ps(kr.get('name'))
         kv = [str(rnd(kr.get('done'))), str(rnd(kr.get('min'))), str(rnd(kr.get('failed'))), n1(kr.get('waitAvg')), n1(kr.get('waitMax'))]
@@ -2615,11 +2636,80 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
         kc = heat_cells(kr.get('hours'), gh0, f'{kn}, builds per hour, last 24 h', lambda hv, kn=kn: f'{kn} · {rnd(hv[0])} builds · {n1(_ix(hv, 1))} build-min · max wait {n1(_ix(hv, 2))} min')
         ksp = ''.join("<span class=gc data-mv=b><span class='chip s-stuck'>" + kv[2] + '</span></span>' if ci == 2 and kv[2] != '0' else f"<span class='gc{' z' if kv[ci] == '0' else ''}' data-mv=b>{kv[ci]}</span>" for ci in range(5))
         kinds.append({'busy': not k_idle, 'html': f"<div class='gk mb'><span class=gn title='{kt}'>{enc(kn)}{chips}</span>" + re.sub('^<span ', '<span data-mv=b ', kc) + ksp + '</div>'})
+        kinds_raw.append(kr)
+
+    def grp_rollup_cells(gk0, gn, gi, kb_rows):
+        if gk0 == 'machine':
+            return ''
+        if gk0 == 'op' and op_tot is not None:
+            agg = dict(op_tot, wc=op_tot.get('wc', ''))
+        else:
+            raws = [x['raw'] for x in gi]
+            hrs, r_now_s, c_now_s, c_avg_s = [], 0.0, 0.0, 0.0
+            any_rn = any_cn = any_ca = False
+            g_scale = total_gb if total_gb else ram_top
+            for hi in range(24):
+                mh = [rr['hours'][hi] for rr in raws]
+                n_s = sum(hv[0] for hv in mh)
+                cs = [hv[1] for hv in mh if hv[1] is not None]
+                pks = [hv[2] for hv in mh if hv[1] is not None]
+                rs = [hv[3] for hv in mh if hv[3] is not None]
+                hrs.append([n_s, sum(cs) if cs else None, sum(pks) if pks else 0.0, sum(rs) if rs else None, '', '', g_scale])
+            for rr in raws:
+                if rr['c_now'] is not None:
+                    any_cn = True
+                    c_now_s += num(rr['c_now'])
+                if rr['c_avg'] is not None:
+                    any_ca = True
+                    c_avg_s += num(rr['c_avg'])
+                if rr['r_now'] is not None:
+                    any_rn = True
+                    r_now_s += num(rr['r_now'])
+            any_cpk = any_ca or any_cn or any(hv[1] is not None for hv in hrs)
+            c_pk_s = max(c_now_s if any_cn else 0.0, _max0([hv[2] for hv in hrs]))
+            r_hr_vals = [hv[3] for hv in hrs if hv[3] is not None]
+            any_r = any_rn or bool(r_hr_vals) or any(rr['vals'][4] != '—' for rr in raws)
+            r_pk_s = max(r_now_s if any_rn else 0.0, _max0(r_hr_vals), sum(num(rr['vals'][4].replace('—', '0')) for rr in raws) if not r_hr_vals else 0.0)
+            wh_list = [rr['wh'] for rr in raws if rr['wh']]
+            w_hrs = [[sum(num(_ix(wh[hi], 0)) for wh in wh_list)] for hi in range(24)] if wh_list else []
+            wvals = [gv(sum(dnum(rr['wvals'][ci]) for rr in raws if rr['wvals'][ci] != '—')) if any(rr['wvals'][ci] != '—' for rr in raws) else '—' for ci in range(5)]
+            if w_hrs:
+                wvals[1] = gv(_max0([x[0] for x in w_hrs]))
+                wvals[2] = gv(sum(x[0] for x in w_hrs) / 24)
+            qh_list = [rr['qh'] for rr in raws if rr['qh']]
+            q_hrs = [[sum(rnd(_ix(_ix(qh, hi), 0)) for qh in qh_list), sum(num(_ix(_ix(qh, hi), 1)) for qh in qh_list), _max0(num(_ix(_ix(qh, hi), 2)) for qh in qh_list), ''] for hi in range(24)] if qh_list else []
+            has_q = any(rr['qvals'][0] != '—' for rr in raws)
+            qvals = [str(sum(rnd(dnum(rr['qvals'][0])) for rr in raws if rr['qvals'][0] != '—')),
+                     n1(sum(dnum(rr['qvals'][1]) for rr in raws if rr['qvals'][1] != '—')),
+                     n1(_max0(dnum(rr['qvals'][2]) for rr in raws if rr['qvals'][2] != '—')), '', ''] if has_q else ['—', '—', '—', '', '']
+            agg = {'grp': gk0, 'hours': hrs, 'wh': w_hrs, 'wvals': wvals, 'wc': '', 'qh': q_hrs, 'qvals': qvals,
+                   'vals': [n1(c_now_s) if any_cn else '—', n1(c_pk_s) if any_cpk else '—', n1(c_avg_s) if any_ca else '—',
+                            n1(r_now_s) if any_rn else '—', n1(r_pk_s) if any_r else '—']}
+        cells_h = ''
+        if gi or (gk0 == 'op' and op_tot is not None):
+            _, cc, wc, qc, cv, wv_h, qv_h = fmt_row_bits(gn, agg, wsc_o, False)
+            cells_h = re.sub('^<span ', '<span data-mv=c ', cc) + re.sub('^<span ', '<span data-mv=w ', wc) + re.sub('^<span ', '<span data-mv=q ', qc) + cv + wv_h + qv_h
+        b_cells_h = ''
+        if kb_rows:
+            b_hrs = [[sum(rnd(_ix(_ix(kr.get('hours'), hi), 0)) for kr in kb_rows),
+                      sum(num(_ix(_ix(kr.get('hours'), hi), 1)) for kr in kb_rows),
+                      _max0(num(_ix(_ix(kr.get('hours'), hi), 2)) for kr in kb_rows)] for hi in range(24)]
+            b_dn = sum(rnd(kr.get('done')) for kr in kb_rows)
+            b_mn = sum(rnd(kr.get('min')) for kr in kb_rows)
+            b_fl = sum(rnd(kr.get('failed')) for kr in kb_rows)
+            b_wa = [num(kr.get('waitAvg')) for kr in kb_rows if rnd(kr.get('done')) > 0]
+            b_kv = [str(b_dn), str(b_mn), str(b_fl), n1(sum(b_wa) / len(b_wa)) if b_wa else '0', n1(_max0(num(kr.get('waitMax')) for kr in kb_rows))]
+            bkc = heat_cells(b_hrs, gh0, f'{gn}, builds per hour, last 24 h', lambda hv, gn=gn: f'{gn} · {rnd(hv[0])} builds · {n1(_ix(hv, 1))} build-min · max wait {n1(_ix(hv, 2))} min')
+            bksp = ''.join("<span class=gc data-mv=b><span class='chip s-stuck'>" + b_kv[2] + '</span></span>' if ci == 2 and b_kv[2] != '0' else f"<span class='gc{' z' if b_kv[ci] == '0' else ''}' data-mv=b>{b_kv[ci]}</span>" for ci in range(5))
+            b_cells_h = re.sub('^<span ', '<span data-mv=b ', bkc) + bksp
+        return cells_h + b_cells_h
+
     groups = []
     for gk0, gn in gl.items():
         gi = [x for x in items if x['grp'] == gk0]
         kb = kinds if gk0 == 'build' else []
-        if not gi and not kb:
+        kbr = kinds_raw if gk0 == 'build' else []
+        if not gi and not kb and not (gk0 == 'op' and op_tot is not None):
             continue
         op = gk0 == 'machine'
         orph = len([x for x in gi if x['orphan']])
@@ -2629,8 +2719,11 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
                else ('s-oth', f'{orph} no live holder') if orph else ('s-oth', 'CPU peak over 80%') if any(x['tone'] == 'warn' for x in gi) else None)
         hr_g = heat_rows([{'busy': (x['busy'] or x['grp'] == 'machine') and x['has'], 'html': x['html']} for x in gi], 'rows', '24 h')
         hr_k = heat_rows(kb, 'kinds', '24 h').replace('class=gkx ', "class='gkx mb' ")
-        groups.append(f"<div class='rgg{'' if op else ' cl'}{' hb' if kb else ''}{'' if gi else ' ob'}' data-g='rg-{gk0}'><div class='gk rgh'><button type=button class=rgb aria-expanded={'true' if op else 'false'}>"
-                      f"<span class=gn0{op_tip if gk0.startswith('op-') else ''}>{gn}</span><span class=gcn>{len(gi) if gi else f'{len(kb)} kinds'}</span>{f'<span class={chr(39)}chip {wst[0]}{chr(39)}>{wst[1]}</span>' if wst else ''}</button></div>{hr_g}{hr_k}</div>")
+        cnt_html = (f"<span class='gcn gcn-c'>{len(gi) if gi else (1 if op_tot is not None else 0)}</span><span class='gcn gcn-b'>{len(kb)} kinds</span>"
+                    if kb and gi else f"<span class=gcn>{len(gi) if gi else f'{len(kb)} kinds'}</span>")
+        rgh_extra = grp_rollup_cells(gk0, gn, gi, kbr)
+        groups.append(f"<div class='rgg{'' if op else ' cl'}{' hb' if kb else ''}{'' if gi else ' ob'}' data-g='rg-{gk0}'><div class='gk rgh{'' if rgh_extra else ' rgh-f'}'><span class=gn><button type=button class=rgb aria-expanded={'true' if op else 'false'}>"
+                      f"<span class=gn0{op_tip if gk0 == 'op' else ''}>{gn}</span>{cnt_html}{f'<span class={chr(39)}chip {wst[0]}{chr(39)}>{wst[1]}</span>' if wst else ''}</button></span>{rgh_extra}</div>{hr_g}{hr_k}</div>")
     w_est = ' est.' if ps(writes.get('src')) != 'tracer' else ''
     tabs = "<div class=rgt role=group aria-label='metric'>" + ''.join(f"<button type=button data-m={k} aria-pressed={'true' if k == 'c' else 'false'}>{t}</button>"
                                                                        for k, t in (('c', 'CPU · RAM'), ('w', f'Writes GB{w_est}'), ('q', 'Waits min'), ('b', 'Builds min'))) + '</div>'
@@ -3304,7 +3397,7 @@ STATS_CSS = (
     '.lgk.r{background:var(--sage2)}.rsh .gn small.bt{display:block;margin-left:0}.rgg.gio>.gki{display:contents}.rgg.cl>:is(.gkx,.gki){display:none}'
     '.rgx[data-m=b] .gkx:not(.mb),.rgx:not([data-m=b]) .gkx.mb{display:none}.och{display:inline-flex;flex-wrap:wrap;gap:3px;margin-left:6px;vertical-align:1px}.och .chip{font-size:10.5px;padding:0 6px;'
     'font-weight:500}'
-    '.rgx:not([data-m=b]) [data-mv=b],.rgx:not([data-m=b]) .gk.mb,.rgx:not([data-m=b]) .rgg.ob,.rgx[data-m=b] [data-mv=c],.rgx[data-m=b] [data-mv=w],.rgx[data-m=b] [data-mv=q],.rgx[data-m=b] .rgg:not(.hb),.rgx[data-m=b] .rgg .gk:not(.rgh):not(.mb){display:none}'
+    ".rgx:not([data-m=b]) .gcn-b,.rgx[data-m=b] .gcn-c,.rgx:not([data-m=b]) [data-mv=b],.rgx:not([data-m=b]) .gk.mb,.rgx:not([data-m=b]) .rgg.ob,.rgx[data-m=b] [data-mv=c],.rgx[data-m=b] [data-mv=w],.rgx[data-m=b] [data-mv=q],.rgx[data-m=b] .rgg:not(.hb),.rgx[data-m=b] .rgg .gk:not(.rgh):not(.mb){display:none}"
     '.rgx[data-m=b] .rgg.hb.cl>.gk.mb{display:contents}button.tl{display:block;border:0;font:inherit;color:inherit;text-align:left;cursor:pointer}.tl.ocb b{margin-left:0}'
     'button.tl[aria-pressed=true]{box-shadow:inset 0 0 0 1.5px var(--sage2)}.tl span i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:4px}.tls{display:flex;flex-wrap:wrap;gap:6px;'
     'margin:2px 0 6px}.tl{background:var(--sf2);border-radius:6px;padding:4px 10px;min-width:76px}.tl b{display:block;font-size:16px;font-weight:650;font-variant-numeric:tabular-nums}'
@@ -3315,8 +3408,8 @@ STATS_CSS = (
     'font-weight:600}.mtw{margin:4px 0 6px}.mtb{font-size:12px;border-collapse:collapse}.mtb th{color:var(--mt);font-weight:500;padding:2px 10px;text-align:right}.mtb td{padding:2px 10px;'
     'border-top:1px solid var(--ln);text-align:right;font-variant-numeric:tabular-nums}.mtb th:first-child,.mtb td:first-child{text-align:left;overflow-wrap:anywhere}'
     '.rgx[data-m=c] [data-mv=w],.rgx[data-m=c] [data-mv=q],.rgx[data-m=w] [data-mv=c],.rgx[data-m=w] [data-mv=q],.rgx[data-m=q] [data-mv=c],.rgx[data-m=q] [data-mv=w]{display:none}.rgg{display:contents}'
-    '.rgg.cl>.gk:not(.rgh){display:none}.rgh>.rgb{grid-column:1/-1}.rgb{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;'
-    'border-top:1px solid var(--ln);padding-top:4px}.rgb::before{content:"\\25B8";color:var(--mt)}.rgg:not(.cl) .rgb::before{content:"\\25BE"}.rgb .gn0{font-weight:650}.rgb .gcn{color:var(--mt)}'
+    ".rgg.cl>.gk:not(.rgh){display:none}.rgh>*{border-top:1px solid var(--ln);padding-top:4px}.rgh>.rgb,.rgh.rgh-f>.gn{grid-column:1/-1}.rgh>.gn{display:flex;align-items:center}.rgb{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 10px;"
+    "width:100%}.rgb::before{content:\"\\25B8\";color:var(--mt)}.rgg:not(.cl) .rgb::before{content:\"\\25BE\"}.rgb .gn0{font-weight:650}.rgb .gcn{color:var(--mt)}"
     '.rgb:focus-visible{outline:2px solid var(--sage);outline-offset:2px}.rgt{display:flex;flex-wrap:wrap;gap:4px;margin:2px 0 4px}.rgt button{all:unset;cursor:pointer;padding:1px 9px;'
     'border:1px solid var(--ln);border-radius:10px;font-size:11.5px;color:var(--mt)}.rgt button[aria-pressed=true]{background:var(--sf2);color:var(--fg);border-color:var(--sage2)}'
     '.rgt button:focus-visible{outline:2px solid var(--sage)}.rsh .gc.hot{color:color-mix(in srgb,var(--act) 60%,var(--fg));font-weight:650}'
