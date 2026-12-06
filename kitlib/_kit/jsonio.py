@@ -1,4 +1,4 @@
-"""JSON + state io (Read-/Write-KitState, Write-KitAtomic, Invoke-KitLocked, Update-KitTaskIndex).
+"""JSON + state io (locked state read/write, atomic writes, and task index updates).
 Sections: L9 io · L96 state · L139 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, sys, time
@@ -138,7 +138,7 @@ def update_task_index(task, change):
 
 # ---- tracking: tracked tasks (.state/tasks, automerge.json)
 def bak_name(file):
-    """Get-KitBakName: <file>.bak (latest); the one before moves to <file>.bak.prev (lint NAME-BACKUP)."""
+    """Rotate `<file>.bak.prev` and return `<file>.bak` path for safe backup writes."""
     if osp.isfile(file + '.bak'):
         os.replace(file + '.bak', file + '.bak.prev')
     return file + '.bak'
@@ -197,7 +197,7 @@ def update_tracking(change):
 
 
 def remove_gone_task(task, err):
-    """Remove-KitGoneTask: a task deleted in the tracker (404 + 'not found', not an outage) is dropped from tracking -> True."""
+    """Drop deleted tracker task state on 404/'not found' error (ignoring transient outages), returning True if removed."""
     import re
     from .log import write_log
     if not re.search(r'(?is)(?=.*\b404\b)(?=.*\b(task|issue|item|ticket)\b[^.]{0,30}\b(not found|does not exist|deleted)\b)|could not resolve to an? issue', str(err)):
@@ -211,12 +211,12 @@ def remove_gone_task(task, err):
 
 
 def set_task_fields(task, fields):
-    """Set-KitTaskFields: fields into a tracked task's track (untracked: nothing)."""
+    """Update track fields on an existing tracked task record (no-op if untracked)."""
     update_tracking(lambda t: t['tasks'][task].update(fields) if t['tasks'].get(task) else None)
 
 
 def env_change_rx():
-    """Get-KitEnvChangeRx: deployed-env change commands (vocab.json envChangeCommands + guard.envChangeCommands); '' = none."""
+    """Build combined regex of deployed-env mutation commands from vocab and guard config ('' if none)."""
     from .config import setting, vocab
     alts = [a for a in list(vocab().get('envChangeCommands') or []) + list(setting('guard.envChangeCommands', []) or []) if a]
     if not alts:

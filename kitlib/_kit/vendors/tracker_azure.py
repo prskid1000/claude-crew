@@ -109,6 +109,7 @@ def un_html(t):
 
 # ---- tracker: the azure verbs
 def view(a, v=''):
+    """Fetch Azure Boards work item details and relations mapped to canonical task shape."""
     j = az('GET', f"wit/workitems/{a['id']}?$expand=relations") or {}
     if not isinstance(j, dict) or not j.get('id'):
         return None
@@ -161,6 +162,7 @@ def comment_delete(a, v=''):
 
 
 def create(a, v=''):
+    """Create a new Azure Boards work item (with optional parent link) and return created ID/URL."""
     pr = int(a['priority']) if re.fullmatch(r'[1-4]', str(a.get('priority') or '')) else None
     fs = {'System.Title': a.get('name'), 'System.Description': to_html(a.get('description')), 'System.AreaPath': a.get('list'),
           'System.AssignedTo': a.get('assignee'), 'Microsoft.VSTS.Common.Priority': pr}
@@ -217,6 +219,7 @@ def move(a, v=''):
 
 
 def attach(a, v=''):
+    """Upload file attachment to Azure Boards and link it to work item a['id']."""
     u = az('POST', f"wit/attachments?fileName={quote(str(a.get('leaf') or ''), safe='')}", None, 'application/octet-stream', a['file'])
     az('PATCH', f"wit/workitems/{a['id']}", [{'op': 'add', 'path': '/relations/-', 'value': {'rel': 'AttachedFile', 'url': (u or {}).get('url') if isinstance(u, dict) else None}}],
        'application/json-patch+json')
@@ -239,6 +242,7 @@ def _q(s):
 
 
 def list_(a, v=''):
+    """Query Azure Boards work items matching target status via WIQL."""
     q = (f"SELECT [System.Id] FROM workitems WHERE [System.TeamProject] = @project AND NOT [System.Tags] CONTAINS 'kit-checklist' AND [System.State] = "
          f"'{_q(a.get('status'))}'" + (f" AND [System.AreaPath] UNDER '{_q(a['list'])}'" if a.get('list') else ''))
     w = az('POST', 'wit/wiql?$top=200', {'query': q}) or {}

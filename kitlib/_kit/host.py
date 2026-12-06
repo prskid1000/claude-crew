@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L29 basics · L58 kinds · L169 helpers · L372 verbs · L505 refs · L591 repos
+Sections: L29 basics · L58 kinds · L169 helpers · L372 verbs · L503 refs · L589 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, time
 import os.path as osp
@@ -88,7 +88,7 @@ def git_host():
 
 
 def host_type():
-    """$script:HostType: gitHostType or the git host's kind, lower case ('' = unknown)."""
+    """Return configured gitHostType or inferred git host kind in lowercase ('' if unknown)."""
     return _ctx()[1]
 
 
@@ -121,7 +121,7 @@ def repo_conf(repo, key='', default=None):
 
 
 def main_lines(repo):
-    """Get-KitMainLines: repos[].target + repos[].targets[].branch, unique."""
+    """Return deduplicated list of main target branches configured across repos[]."""
     t = repo_conf(repo, 'targets', []) or []
     out = [repo_conf(repo, 'target', '')] + [x.get('branch') for x in (t if isinstance(t, list) else [t]) if isinstance(x, dict)]
     return list(dict.fromkeys(str(x) for x in out if x))
@@ -145,7 +145,7 @@ def resolve_target(repo, paths_=()):
 
 
 def ci_type(repo, host_t=None):
-    """Get-KitCiType: repos[].ci (a type or {type}); external -> ci.type; host -> the git host type."""
+    """Resolve CI backend type for repo path/name (repos[].ci override, external ci.type, or git host kind)."""
     rc = repo_conf(repo, 'ci', 'host')
     c = str(rc if isinstance(rc, str) else (rc.get('type') if isinstance(rc, dict) and rc.get('type') else 'host')).lower()
     if c == 'external':
@@ -154,7 +154,7 @@ def ci_type(repo, host_t=None):
 
 
 def repo_name(name):
-    """Get-KitRepoName: a repo alias or host path leaf -> the repos[] name; unknown: as given."""
+    """Resolve repos[] canonical name from alias or host path leaf (returning input if unmatched)."""
     if _ST['names'] is None:
         _ST['names'] = {}
         for rp in value('repos', []) or []:
@@ -395,9 +395,7 @@ def _crafty(fn):
 
 
 def invoke(verb, a=None, no_memo=False):
-    """Invoke-HostVerb: a git-host verb (mr.get, ...) or ci.<verb> of the configured / given type; memo 90 s (writes clear it);
-    no host known: None, one warning, LAST_FAILED. a: {repo, n, type?, ...} (mr.merge / mr.create get method; a is changed).
-    LAST_FAILED / LAST_ERROR are reset first, so they always describe this call (callers need not reset them)."""
+    """Invoke git-host (`mr.*`) or CI (`ci.*`) adapter verb with 90 s read memoization; resets LAST_FAILED/LAST_ERROR."""
     global LAST_FAILED, LAST_ERROR
     LAST_FAILED, LAST_ERROR = False, ''
     a = a if a is not None else {}
@@ -444,7 +442,7 @@ def invoke(verb, a=None, no_memo=False):
 
 
 def ci_failure(a, job=None):
-    """Get-KitCiFailure: run a['id']'s first failed job (job: the one a vendor's failure verb picked) + its log excerpt."""
+    """Fetch first failed CI job and log excerpt for pipeline/run id a['id']."""
     h = {'repo': a.get('repo'), 'type': a.get('type')}
     j = job
     if not j:
@@ -459,7 +457,7 @@ def ci_failure(a, job=None):
 
 
 def api(path, method='GET', fields=None, no_memo=False):
-    """Invoke-HostApi: LEGACY shim, a GitLab REST path -> a host verb (crafty scope still calls it)."""
+    """Translate legacy GitLab REST path query into host adapter verb calls (kept for scope callers)."""
     fields = fields or {}
     m = re.match(r'^projects/(?P<p>[^/?]+)/?(?P<rest>[^?]*)\??(?P<q>.*)$', str(path))
     if not m:
@@ -549,7 +547,7 @@ def format_mr_link(ref):
 
 
 def mr_link(ref):
-    """Get-KitMrLink: MR ref / URL -> {text: <repo>!<n> | <repo>#<n> | ref, url} (no web URL: url '')."""
+    """Format MR ref or URL into {text, url} display link metadata."""
     r = _s(ref).strip()
     p = parse_mr_ref(r)
     if not p:
@@ -560,7 +558,7 @@ def mr_link(ref):
 
 
 def task_link(task_id):
-    """Get-KitTaskLink: {text: id, url (tracker URL or '')}."""
+    """Return tracker link metadata {text: id, url} for task id."""
     i = _s(task_id).strip()
     u = ''
     if i:
@@ -584,7 +582,7 @@ def mr_keys(mrs):
 
 
 def host_cli():
-    """Get-KitHostCli: the MR CLIs the guard and setup -Allow read (+ gitHostApi.hostCli)."""
+    """Collect allowed/known host CLI tool names from defaults and gitHostApi.hostCli."""
     return [dict(v) for v in _HOST_CLI.values()] + [dict(x) for x in (host_set('hostCli', []) or []) if isinstance(x, dict) and x.get('exe')]
 
 
@@ -612,7 +610,7 @@ def merged_mrs(d, branch='', target='', state='merged', iid=''):
 
 
 def mr_ignore(mrs, reason):
-    """Add-KitMrIgnore (bossy track ignore): MRs the untracked-MR watch skips -> the printed lines."""
+    """Manage untracked-MR ignore entries (`bossy track ignore`) and return formatted status lines."""
     from .cli import stop
     from .jsonio import locked, read_state, write_state
     mrs = list(mrs or []) if isinstance(mrs, (list, tuple)) else [mrs]
@@ -628,7 +626,7 @@ def mr_ignore(mrs, reason):
 
 
 def host_user():
-    """Get-KitHostUser: this machine's host login (verb whoami); '' = unknown."""
+    """Return current authenticated host username via `whoami` verb, or '' if unknown."""
     try:
         return _s(invoke('whoami', {}, no_memo=True))
     except Exception:
@@ -641,14 +639,14 @@ def _net_escape(s):
 
 
 def protected_branches(rx=False, any_='.+'):
-    """Get-KitProtectedBranches: protectedBranchesBase (mode replace: none) + protectedBranches globs; rx: one alternation, * = any_."""
+    """Compile protected branch regex from protectedBranchesBase and protectedBranches globs."""
     base = [] if setting('protectedBranchesMode', '') == 'replace' else list(setting('protectedBranchesBase', ['main', 'master', 'develop', 'release/*']) or [])
     al = list(dict.fromkeys(_s(x) for x in base + list(conf().protected_branches or []) if x))
     return '|'.join(_net_escape(x).replace(r'\*', any_) for x in al) if rx else al
 
 
 def deploy_mr(repo, source, target):
-    """Test-KitDeployMr: a protected or deploy/* source, or a repos[].deploys[].branch target other than the main lines."""
+    """Return True if MR targets a deploy branch or non-main deploy target, or originates from protected/deploy/* source."""
     prx = protected_branches(rx=True)
     if re.match('^(?:deploy/.+' + (f'|{prx}' if prx else '') + ')$', _s(source), re.I):
         return True
@@ -711,7 +709,7 @@ def wip_snapshot(d, why='checkpoint'):
 
 
 def repo_sweep():
-    """Get-KitRepoSweep: the last cleanup's counts per repo; at = the file time (None when missing)."""
+    """Read last repo cleanup sweep counts per repo alongside file modification time (or None)."""
     import datetime as dt
     from .jsonio import read_json
     rf = paths.kit_path('repo-sweep')
@@ -725,7 +723,7 @@ def repo_sweep():
 
 
 def mr_tracked(repo, iid, tracking=None):
-    """Test-KitMrTracked: repo!iid in some task's track (repos match on the last path segment, via repoAliases)."""
+    """Return True if repo!iid is tracked on any open task (matching repo leaf and aliases)."""
     from .jsonio import read_tracking
     tracking = tracking or read_tracking()
     al = {str(k).lower(): str(v) for k, v in (conf().repo_aliases or {}).items()}
@@ -747,7 +745,7 @@ def mr_tracked(repo, iid, tracking=None):
 
 
 def git_fetch(d, timeout=60, refs=()):
-    """Invoke-GitFetch: git fetch -q --prune origin [refs], memoized 10 min per common dir + refs (a failure is not memoized)."""
+    """Run `git fetch -q --prune origin [refs]`, memoized 10 min per git common dir and refs (failures uncached)."""
     from .proc import run_exe
     common = paths.common_dir(d)
     if not common:

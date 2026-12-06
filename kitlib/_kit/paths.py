@@ -18,7 +18,7 @@ os.environ.setdefault('GIT_SSH_COMMAND', 'ssh -o BatchMode=yes -o ConnectTimeout
 
 
 def kit_stamp(kind='stored', t=None):
-    """Get-KitStamp: stored UTC ISO ms 'Z' · file UTC yyyyMMdd-HHmmss · day yyyyMMdd · display local yyyy-MM-dd HH:mm."""
+    """Format timestamp as stored UTC ISO ms ('Z'), UTC filename stamp, day stamp, or local HH:MM display."""
     t = t or datetime.datetime.now(datetime.timezone.utc)
     if t.tzinfo is None:
         t = t.astimezone()
@@ -29,7 +29,7 @@ def kit_stamp(kind='stored', t=None):
 
 
 def runtime_dir(kit=None):
-    """Get-KitRuntime: CLAUDE_RUNTIME (absolute; relative: to the kit, '<kit name>/..': to the workspace), else <kit>/<runtimeDir>."""
+    """Resolve kit runtime directory (CLAUDE_RUNTIME env override, else <kit>/<runtimeDir>)."""
     k = osp.normpath(kit or KIT_DIR)
     rt = os.environ.get('CLAUDE_RUNTIME') or MAP['runtimeDir']
     if osp.isabs(rt):
@@ -43,7 +43,7 @@ def runtime_dir(kit=None):
 
 
 def kit_path(name, create=False, kit=None):
-    """Get-KitPath: absolute path of a named runtime or durable entry; create=True makes the folder (a file: its parent)."""
+    """Return absolute path for a named runtime or durable kit entry (optionally creating parent dirs)."""
     if name == 'runtime':
         p, is_dir = runtime_dir(kit), True
     elif name in MAP['runtime']:
@@ -66,7 +66,7 @@ def slug(text):
 
 
 def fnv(s):
-    """Get-KitFnv: FNV-1a of the UTF-16 code units, 8 hex (the workflows' fnv(): launch -Self args, local run jobs)."""
+    """Compute 8-hex FNV-1a hash of UTF-16LE code units (matching workflow job/step IDs)."""
     h, b = 2166136261, str(s).encode('utf-16-le')
     for i in range(0, len(b), 2):
         h = ((h ^ (b[i] | b[i + 1] << 8)) * 16777619) % 4294967296
@@ -74,23 +74,23 @@ def fnv(s):
 
 
 def hash_text(text, algorithm='SHA256'):
-    """Get-KitHash (_kit/os_.py hash): upper hex of the UTF-8 bytes; MD5 | SHA1 | SHA256."""
+    """Compute uppercase hex digest (MD5 | SHA1 | SHA256) of UTF-8 text."""
     import hashlib
     return hashlib.new(algorithm.lower(), str(text or '').encode('utf-8')).hexdigest().upper()
 
 
 def task_id_ok(task):
-    """Test-KitTaskId: not a flag ('--help', '-Task') or blank taken as the id."""
+    """Return True if value looks like a task ID rather than a flag name or blank string."""
     return bool(re.match(r'^[^-\s]', str(task or '')))
 
 
 def task_file(task):
-    """Get-KitTaskFile: .state/tasks/<id>.json."""
+    """Return path to `.state/tasks/<id>.json`."""
     return osp.join(kit_path('tasks'), re.sub(r'[^\w.-]', '_', str(task)) + '.json')
 
 
 def checkpoint_file(agent, run='', write=False):
-    """Get-KitCheckpointFile: agents/<agent>/resume-<run>.json; an old resume.json is still read."""
+    """Return path to `agents/<agent>/resume-<run>.json` checkpoint file."""
     from .jsonio import read_state
     d = osp.join(kit_path('agents'), slug(agent))
     rf = osp.join(d, f'resume-{slug(run)}.json') if run else None
@@ -103,7 +103,7 @@ def checkpoint_file(agent, run='', write=False):
 
 
 def common_dir(d):
-    """Get-KitCommonDir: a repo's git common dir from .git (no git process); None when not a repo."""
+    """Resolve git common directory for a checkout from `.git` without spawning git (None if not a repo)."""
     dot = osp.join(d, '.git')
     try:
         if osp.isdir(dot):
@@ -127,5 +127,5 @@ def main_clone(kit=None):
 
 
 def wt_kit_root(kit=None):
-    """Get-KitWtKitRoot: <workspace>/.kit-worktrees."""
+    """Return `<workspace>/.kit-worktrees` root for kit worktrees."""
     return osp.join(osp.dirname(main_clone(kit)), '.kit-worktrees')

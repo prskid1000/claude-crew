@@ -65,20 +65,20 @@ def supervise_owner(session=''):
 
 
 def boot_time():
-    """Get-KitBootTime: local aware datetime of the last boot."""
+    """Return local timezone-aware boot datetime."""
     import psutil
     return datetime.datetime.fromtimestamp(psutil.boot_time()).astimezone()
 
 
 def holder_alive(o):
-    """Test-KitHolder: True | False; None when o has no holderPid."""
+    """Return True/False if holderPid is alive/dead, or None when holderPid is absent."""
     if not o or not o.get('holderPid'):
         return None
     return pid_alive(o['holderPid'], o.get('holderStart'))
 
 
 def pause_covers(p, run=''):
-    """Test-KitPauseCovers: a pause's scope: its run, or '*' minus released runs; kind product spares kit runs, kind kit the rest."""
+    """Return True if pause scope covers run id (filtering by product/kit kind and exclusions)."""
     if str(p.get('run') or '') != '*':
         return str(p.get('run') or '') == run
     kr = bool(re.match(r'^(kitty|tidy|kit)-', run or ''))
@@ -86,7 +86,7 @@ def pause_covers(p, run=''):
 
 
 def pause_at(ref=None):
-    """Get-KitPauseAt: a launch record's paused = its pause file (any name) -> that pause's at; an older record's time as is."""
+    """Resolve active pause timestamp for a paused launch record (or its stored timestamp fallback)."""
     vals = [x for x in (ref if isinstance(ref, (list, tuple)) else [ref]) if x]
     v = str(vals[0]) if vals else ''
     if not v:
@@ -101,7 +101,7 @@ def pause_at(ref=None):
 
 # ---- leases: new, live, update, release by grace, lease log
 def new_lease(agent, session='', owner_minutes=0, pid=0):
-    """New-KitLease: {agent, session, at, holderPid, holderStart, run?, owner?, until?, pid?, pidStart?}."""
+    """Construct standard lease payload {agent, session, at, holderPid, holderStart, ...}."""
     l = {'agent': agent, 'session': session, 'at': paths.kit_stamp(), **holder()}
     lease_back(agent)
     rn = ((CALL.get('who') or {}).get('run')) or os.environ.get('KIT_RUN', '')
@@ -117,7 +117,7 @@ def new_lease(agent, session='', owner_minutes=0, pid=0):
 
 
 def agent_busy(agent):
-    """Test-KitAgentBusy: a gated build / test of the agent runs or queues, or a browser session (busy-<pid>.json) lives."""
+    """Return True if agent has an active gated build/test or open browser session."""
     if not agent:
         return False
     from .gate import gate_ledger
@@ -130,7 +130,7 @@ def agent_busy(agent):
 
 
 def live_cached(k, fn):
-    """Get-KitLiveCached: fn() cached 15 s per key."""
+    """Call fn() and memoize result per key for 15 s."""
     c = LIVE_CACHE.get(k)
     if not c or time.time() - c['at'] > 15:
         c = LIVE_CACHE[k] = {'at': time.time(), 'v': fn()}
@@ -148,8 +148,7 @@ def _json_dir(d):
 
 
 def live(l):
-    """Test-KitLive: the lease's holder lives: owner hold minutes, its pid, its running workflow step, its gated command, a fresh
-    board entry, the coordinator's heartbeat, else its holder pid."""
+    """Return True if lease holder remains active across owner hold, pid, workflow step, gated command, board beat, or coordinator heartbeat."""
     from .params import param
     from .gate import gate_ledger
     now, bm, a = _now(), float(param('idle.beatMinutes')), str(l.get('agent') or '')
@@ -199,7 +198,7 @@ def live(l):
 
 
 def beat_minutes():
-    """Get-KitBeatMinutes: the last supervise NEXT; one older than 2 beats = coordinator stopped -> supervise.heartbeatMinutes."""
+    """Read seconds/minutes interval until next supervise heartbeat (reverting to heartbeatMinutes if coordinator is stale)."""
     s = read_json(paths.kit_path('supervise-state')) or {}
     nb, at = s.get('nextBeat') if isinstance(s, dict) else None, _dt(((s.get('report') or {}) if isinstance(s, dict) else {}).get('at'))
     if nb and at and _minutes(_now(), at) < 2 * float(nb):
@@ -209,7 +208,7 @@ def beat_minutes():
 
 
 def beat_prompt():
-    """Get-KitBeatPrompt: the bossy E1 heartbeat prompt."""
+    """Return bossy supervise heartbeat prompt text."""
     orch = osp.join(paths.KIT_DIR, 'kitlib', 'bossy', 'bossy.py').replace('\\', '/')
     return (f"Run python -X utf8 {orch} supervise -AutoFix -Brief. Act on every ACT and WATCH line; no live run or agent left: stop this heartbeat. "
             'Reply = 1-4 lines of the actions taken this beat, plus one line only when an ACT needs the owner; never paste the stdout '
@@ -217,7 +216,7 @@ def beat_prompt():
 
 
 def next_beat(prev, base, act, env_fix, storage, build_fails, agents, live_, running):
-    """Get-KitNextBeat -> {min (5-30), why}: fast on NEW ACT / ENV-FIX, quick on trouble, slow when idle, else back to base."""
+    """Compute adaptive next supervise interval -> {min (5-30), why} from NEW ACT/ENV-FIX, open flags, or idle cadence."""
     from .params import add_obs, param
     many = int(param('supervise.manyAgents'))
     if agents > 0:
@@ -281,7 +280,7 @@ def update_lease(l):
 
 
 def _slot_mover():
-    """(Move-KitSlotLease, Get-KitSlotBoardHolder) of crafty wt pool; (None, None) when that module is missing."""
+    """Return (move_slot_lease, slot_board_holder) helpers from crafty.lib.wt_pool, or (None, None) if unavailable."""
     try:
         from crafty.lib.wt_pool import move_slot_lease, slot_board_holder
         return move_slot_lease, slot_board_holder
@@ -290,7 +289,7 @@ def _slot_mover():
 
 
 def release_lease(agent, r):
-    """Set-KitLeaseReleased: params.json released.<agent> = r (None: removed); never fails a lease; params.learning off: nothing."""
+    """Record or clear released.<agent> timestamp in params.json (no-op when params.learning is off)."""
     from .config import setting
     if str(setting('params.learning', 'on')) == 'off':
         return
@@ -311,7 +310,7 @@ def release_lease(agent, r):
 
 
 def lease_back(agent):
-    """Test-KitLeaseBack: leasing again within 3 graces of a grace release -> it was alive, the grace too short (observed)."""
+    """Observe whether an agent re-leased shortly after a grace reclaim, indicating the grace window was too short."""
     if not agent:
         return
     from .params import add_obs, now as kit_now, read_params
@@ -350,7 +349,7 @@ def write_lease_log(event, kind, name, lease=None, reason=''):
 
 @contextlib.contextmanager
 def lease_reason(reason):
-    """Invoke-KitLeaseReason: KIT_LEASE_REASON = reason inside the with block (lease log lines carry it)."""
+    """Context manager setting KIT_LEASE_REASON for lease audit log lines."""
     o = os.environ.get('KIT_LEASE_REASON')
     os.environ['KIT_LEASE_REASON'] = reason
     try:
@@ -363,7 +362,7 @@ def lease_reason(reason):
 
 
 def lease_last():
-    """Get-KitLeaseLast: '<kind>|<name>' -> its newest release / reclaim line (status 'last used'); parsed once per log change."""
+    """Look up newest release/reclaim log summary for '<kind>|<name>' (re-parsed only on log change)."""
     lf = log_file('leases')
     try:
         st = os.stat(lf)

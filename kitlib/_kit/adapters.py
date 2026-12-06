@@ -1,4 +1,4 @@
-"""Adapters (Register-/Invoke-KitAdapter, Test-KitCap; kitlib/crafty/parity.json): kind -> name -> verb -> fn(a, verb).
+"""Adapters (registry dispatch, capability checks; kitlib/crafty/parity.json): kind -> name -> verb -> fn(a, verb).
 A vendor module (kitlib/_kit/vendors/<kind>_<name>.py) calls register() at import; load() imports the ones config selects.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, importlib, logging, os, re
@@ -41,8 +41,7 @@ def load(kind, name):
 
 
 def invoke(kind, name, verb, a=None):
-    """Invoke-KitAdapter: the verb's fn (or '*'); unknown adapter raises, a caps adapter lacking the verb raises Unsupported,
-    else a warning and None."""
+    """Dispatch registered adapter verb (or '*' fallback); raises on unknown adapter or missing capability."""
     load(kind, name)
     ad = ADAPTERS.get(kind, {}).get(name)
     if not ad and name:
@@ -67,7 +66,7 @@ def add_api_call(kind, verb):
 
 
 def has_cap(kind, name, cap):
-    """Test-KitCap: config <kind>.caps.<cap> false -> off; else the adapter's caps entry; else its kebab verb exists."""
+    """Check capability flag from `<kind>.caps.<cap>`, adapter caps metadata, or registered verb existence."""
     load(kind, name)
     ad = ADAPTERS.get(kind, {}).get(name)
     if not ad or setting(f'{kind}.caps.{cap}', True) is False:

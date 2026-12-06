@@ -343,7 +343,7 @@ def _owner(a, v):
 
 
 def _tag_prune(a, v):
-    """tag-prune (task-items Invoke-KitTagPrune): the project's labels with counts, each re-read live (issues any state + open MRs)."""
+    """Fetch repository labels with open issue/MR usage counts for `tracker tags prune`."""
     r = tracker.tracker_repo()
     if not r:
         raise RuntimeError('tracker (gitlab) tags prune: set tracker.repo')

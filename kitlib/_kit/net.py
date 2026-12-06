@@ -1,7 +1,6 @@
 """Network calls and child programs: async exe, transient retry, net timeouts and counts, HTTP,
-config commands. The blocking run is proc.run_exe (Invoke-KitExe). Failures set host.LAST_FAILED / LAST_ERROR ($KitHostFailed,
-$KitHostError) and HTTP_CODE here ($KitHttpCode). Each def names its old function.
-Sections: L17 exe · L53 net · L195 http
+config commands. The blocking run is proc.run_exe. Failures set host.LAST_FAILED / LAST_ERROR and HTTP_CODE here.
+Sections: L16 exe · L51 net · L191 http
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, json, logging, os, re, subprocess, sys, threading, time
 import os.path as osp
@@ -16,8 +15,7 @@ _BACKOFF = False       # $script:KitNetBackoff: a timeout -> the next call waits
 
 # ---- exe: a child started now, collected later
 def start_exe(path, args=(), raw='', cwd=None, feed=False):
-    """Start-KitExe: an application started now (readers on threads: a full pipe never blocks it) -> handle for receive_exe;
-    feed: its stdin stays open (handle['p'].stdin)."""
+    """Start a child program immediately with piped thread readers -> handle for receive_exe (feed keeps stdin open)."""
     if not osp.isabs(path):
         path = which(path) or path
     if raw:
@@ -38,7 +36,7 @@ def start_exe(path, args=(), raw='', cwd=None, feed=False):
 
 
 def receive_exe(h, timeout=60):
-    """Receive-KitExe: Invoke-KitExe's result; timeout counts from now (tree killed on expiry)."""
+    """Wait up to timeout seconds for a started handle to exit (killing process tree on expiry) -> ExeResult."""
     p = h['p']
     try:
         p.wait(timeout)
@@ -52,7 +50,7 @@ def receive_exe(h, timeout=60):
 
 # ---- net: transient errors, timeouts, budget, retries
 def transient(text, connect=False):
-    """Test-KitTransient: a transient network error (connect: only could-not-connect ones) in an exception or a text."""
+    """Return True if exception chain or error text matches transient network failure patterns (or connect-only when connect=True)."""
     import socket
     if isinstance(text, BaseException):
         x = text
@@ -70,7 +68,7 @@ def transient(text, connect=False):
 
 
 def net_timeout(cli=''):
-    """Get-KitNetTimeout: KIT_NET_TIMEOUT_SEC, else net.timeoutSec learned per CLI."""
+    """Resolve network timeout in seconds from KIT_NET_TIMEOUT_SEC or learned net.timeoutSec per CLI."""
     if os.environ.get('KIT_NET_TIMEOUT_SEC'):
         return int(os.environ['KIT_NET_TIMEOUT_SEC'])
     from .params import param
@@ -78,7 +76,7 @@ def net_timeout(cli=''):
 
 
 def net_exe(exe, args=(), bucket=''):
-    """Invoke-KitNetExe: run_exe with net.timeoutSec learned per CLI or bucket; a timeout -> the next call waits x1.5."""
+    """Run executable bounded by net.timeoutSec per CLI/bucket, applying 1.5x backoff after timeouts."""
     global _BACKOFF
     from .params import add_obs
     cli = bucket or osp.splitext(osp.basename(exe))[0].lower()
@@ -98,8 +96,7 @@ def net_exe(exe, args=(), bucket=''):
 
 
 def net_count(retry=False, check=False):
-    """Add-KitNetCount: count a call (retry: a hang retry) per minute over 10 min; check: retries stay under 10 % of the calls
-    (at least 1 a minute) -> False when the budget is spent. Lock busy: best effort, True."""
+    """Track per-minute call and retry counts over a 10 min window; returns False when retry budget (>=10%) is exhausted."""
     from .jsonio import read_json, write_atomic
     from .locks import _lock_byte, try_hold
     from .paths import kit_path
@@ -146,7 +143,7 @@ def net_count(retry=False, check=False):
 
 
 def rate_wait(text, default):
-    """Get-KitRateWait: 0, or the seconds (1-90) to wait after a rate limit (429): Retry-After, X-RateLimit-Reset, else default."""
+    """Extract rate-limit wait seconds (1-90) from 429 headers/text, else default."""
     t = '' if text is None else str(text)
     if not re.search(r'(?i)(?:\bhttp|\bstatus(?: code)?|\bcode|\berror)\W{0,3}429\b|(?<![\w-])429\W{0,3}too many|too many requests|rate limit (?:reached|exceeded)', t):
         return 0   # never a task id that ends in -429
@@ -165,13 +162,12 @@ def rate_wait(text, default):
 
 
 def poll_wait(seconds):
-    """Wait-KitPoll: sleep seconds (KIT_POLL_MS: the tests' fake clock)."""
+    """Sleep for configured poll interval seconds (KIT_POLL_MS overrides duration in tests)."""
     time.sleep(int(os.environ['KIT_POLL_MS']) / 1000 if os.environ.get('KIT_POLL_MS') else seconds)
 
 
 def retry(call, tries=None, connect=False):
-    """Invoke-KitRetry: call() -> ExeResult again on transient errors (connect: could-not-connect only), 2 / 6 / 18 s apart;
-    a 429 waits its rate wait (6 max, never counted as a try); hang retries capped by net_count."""
+    """Retry call() -> ExeResult on transient errors (2/6/18 s backoff) and rate-limit waits (up to 6x, within retry budget)."""
     tries = tries if tries is not None else int(os.environ.get('KIT_NET_TRIES') or 3)
     delay, rl, i = 2, 0, 1
     while True:
@@ -199,8 +195,7 @@ def _fail(msg):
 
 
 def http(method, uri, body=None, headers=None):
-    """Invoke-KitHttp: JSON body in, parsed JSON (or text) out; GET retried twice 3 s apart; a 429 waits its headers (6 max);
-    failure -> None, host.LAST_FAILED / LAST_ERROR, HTTP_CODE and a warning."""
+    """Send HTTP request with JSON body/response handling, GET retries, and 429 backoff; sets LAST_FAILED/HTTP_CODE on error."""
     import urllib.error, urllib.request
     global HTTP_CODE
     hd = dict(headers or {})
@@ -257,7 +252,7 @@ def split_command(line, a):
 
 
 def run_command(kind, commands, verb, a):
-    """Invoke-KitCommand: the config command for verb (kit.local.json commands.<verb>) through retry + net_exe; JSON parsed."""
+    """Execute configured command for verb (commands.<verb>) through retry + net_exe and return parsed JSON."""
     line = str((commands or {}).get(verb) or '') if isinstance(commands, dict) else ''
     if not line:
         logging.warning('%s (command): no commands.%s in kit.local.json', kind, verb)

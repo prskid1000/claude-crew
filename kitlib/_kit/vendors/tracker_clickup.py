@@ -144,6 +144,7 @@ def dependencies(a, v=''):
 
 
 def labels(a, v=''):
+    """Add and remove ClickUp tags on task a['id']."""
     for meth, ls in (('POST', a.get('add') or []), ('DELETE', a.get('remove') or [])):
         for l in [x for x in ls if x]:
             u = f"{API}/task/{a['id']}/tag/{quote(str(l).lower(), safe='-_.~')}"
@@ -193,6 +194,7 @@ def tag_prune(a, v=''):
 
 
 def view(a, v=''):
+    """Fetch ClickUp task details mapped to canonical task shape."""
     j = _view_json(a['id'])
     if not j.get('id'):
         return None
@@ -204,6 +206,7 @@ def view(a, v=''):
 
 
 def status(a, v=''):
+    """Update ClickUp task status using the first candidate status accepted by ClickUp."""
     names = [n for n in a.get('names') or [] if n] or [a.get('status')]
     for n in names:
         out = _cli('status', 'set', n, a['id'])
@@ -332,6 +335,7 @@ def image(a, v=''):
 
 
 def list_(a, v=''):
+    """List ClickUp tasks in list a['list'] matching target status."""
     if not a.get('list'):
         raise RuntimeError('tracker list needs -List <id> (or tracker.list / trackerLists in kit.local.json)')
     out = []

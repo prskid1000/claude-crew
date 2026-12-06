@@ -140,6 +140,7 @@ def jira(method, path, body=None, file=''):
 
 # ---- tracker: the jira / jira-server verbs
 def view(a, v=''):
+    """Fetch Jira issue details mapped to canonical task shape."""
     j = jira('GET', f"issue/{a['id']}?fields=summary,status,parent,assignee,subtasks,project,description,labels") or {}
     if not isinstance(j, dict) or not j.get('key'):
         return None
@@ -152,6 +153,7 @@ def view(a, v=''):
 
 
 def status(a, v=''):
+    """Transition Jira issue a['id'] to target status name via matching workflow transition."""
     i, name = a['id'], str(a.get('status') or '')
     t = jira('GET', f'issue/{i}/transitions') or {}
     trs = t.get('transitions') or [] if isinstance(t, dict) else []
@@ -195,6 +197,7 @@ def comment_delete(a, v=''):
 
 
 def create(a, v=''):
+    """Create a Jira issue or subtask in project a['list'] and return created key/URL."""
     f = {'project': {'key': a.get('list')}, 'summary': a.get('name'), 'description': jdoc(a.get('description')),
          'issuetype': {'name': setting('tracker.subtaskType', 'Subtask') if a.get('parent') else setting('tracker.issueType', 'Task')}}
     if a.get('parent'):
@@ -251,6 +254,7 @@ def image(a, v=''):
 
 
 def list_(a, v=''):
+    """Search Jira issues matching project and status via JQL."""
     q = quote(f"project = \"{a.get('list')}\" AND status = \"{a.get('status')}\"", safe='')
     j = jira('GET', f"{'search/jql' if T.TYPE == 'jira' else 'search'}?jql={q}&fields=summary,assignee&maxResults=200") or {}
     out = []

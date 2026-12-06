@@ -21,7 +21,7 @@ def _doc(kind, data):
 
 
 def choices(options, recommend=''):
-    """Get-KitDecisionChoices: "A: <label> — <trade-off>" -> [{key, label, description, recommended}]."""
+    """Parse decision choices ('A: <label> — <trade-off>') into [{key, label, description, recommended}]."""
     out = []
     for o in [options] if isinstance(options, str) else options or []:
         m = re.match(r'^\s*(\w+)\s*[:)]\s*(.*)$', s_(o))
@@ -33,7 +33,7 @@ def choices(options, recommend=''):
 
 
 def order(d):
-    """Get-KitDecisionOrder: a decision's choices, recommended first (a v1 record holds "A: ..." strings)."""
+    """Return ordered decision choices with recommended choice first (handling v1 string entries)."""
     ch = []
     for o in d.get('options') or []:
         ch += choices([o], d.get('recommend')) if isinstance(o, str) else [o]
@@ -79,7 +79,7 @@ def decision_list_data(decisions, style=''):
 
 # ---- rows: task decisions, checklist items, ask payloads
 def task_rows(task):
-    """Get-KitTaskDecisionRows: one task's decisions: the last publish, the log, live records (newest state wins)."""
+    """Collect live and logged decision rows for task_id (newest state wins)."""
     from .jsonio import read_state
     from .log import read_log
     from .paths import kit_path, kit_stamp, task_file
@@ -109,7 +109,7 @@ def _dto(at):
 
 
 def utc_ticks(at):
-    """Get-KitUtcTicks: .NET UtcTicks of a time (0 when unreadable)."""
+    """Convert timestamp string to .NET UTC ticks integer (0 when unreadable)."""
     try:
         t = _dto(at).astimezone(datetime.timezone.utc).replace(tzinfo=None)
         dl = t - datetime.datetime(1, 1, 1)
