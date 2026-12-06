@@ -373,6 +373,14 @@ def test_train_and_reuse_count_an_area_as_the_push_gate_does(kit_env, tmp_path, 
     assert ka._red_areas(wt, *ka.receipt_cover(ka.TRAIN_BRANCH, rc['files'])[1:3], 'T2') == ['a']   # ... the gate does not
     assert ka.train_areas(wt) == (['a'], rc['fileAreas'])   # the train runs it on the merged tree
     assert ka.reusable_areas(wt, ['a'], 'T2', ka.TRAIN_BRANCH) == []   # and kit_tests --area runs it, never copies the pass
+    rs = [{'files': {'skills/x/SKILL.md': 's1', 'kitlib/y.py': 'y1'}, 'fileAreas': {'skills/x/SKILL.md': [], 'kitlib/y.py': ['a']}, 'areas': ['a', 'b']},
+          {'files': {'kitlib/y.py': 'y1'}, 'fileAreas': {'kitlib/y.py': ['a']}, 'areas': ['a']}]   # a newer one-file receipt drops SKILL.md
+    with open(lf, 'a', encoding='utf-8') as fh:
+        fh.write(json.dumps({'tree': 'T1', 'branch': 'kit/b', 'areas': {'b': 'pass'}}) + '\n')
+    monkeypatch.setattr(ka, 'branch_receipts', lambda br: rs)
+    monkeypatch.setattr(ka, '_git', lambda *a, **k: (0, ['skills/x/SKILL.md']))
+    monkeypatch.setattr(ka, 'push_blobs', lambda base, head, root=None: dict(rs[0]['files']))
+    assert ka.reusable_areas(wt, ['b'], 'T2', 'kit/b') == []   # the gate's per-blob map (the older receipt) still counts
 
 
 def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkeypatch):
