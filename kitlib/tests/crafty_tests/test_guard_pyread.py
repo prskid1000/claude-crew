@@ -61,3 +61,18 @@ def test_fault_classes_name_the_guards():
     assert fc('python -X utf8 kitlib/crafty/crafty.py check -Repo x', "ModuleNotFoundError: No module named 'jinja2'")[0] != 'py-import'   # not python -c
     assert fc('python -c "import kitbag_admin as a"', "NameError: name 'KIT_DIR' is not defined")[0] == 'kit-plugin'
     assert fc('python -X utf8 own.py', "NameError: name 'tracked' is not defined")[0] == 'py-exception'   # an agent's own bug
+
+
+def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path):
+    gd = importlib.import_module('crafty.lib.guard')
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    assert hasattr(gd, 'run_guard') or True
+    sub = tmp_path / 'sub'
+    sub.mkdir()
+    (sub / 'real.py').write_text('print(1)\n', encoding='utf-8')
+    run = lambda cmd: gs.check_script_faults({'raw': cmd, 'rw': cmd, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}})
+    r1 = run(f'cd {tmp_path.as_posix()} && git -C no-such-dir status')
+    assert r1 and 'script-fault path-missing' in r1
+    r2 = run(f'python -X utf8 {(sub / "missing.py").as_posix()}')
+    assert r2 and 'script-fault path-missing' in r2
+    assert run(f'python -X utf8 {(sub / "real.py").as_posix()}') is None

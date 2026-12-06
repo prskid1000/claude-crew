@@ -789,14 +789,25 @@ def check_script_faults(a, verb=None):
             pm_dir = words[pm_at].replace('\\', '/')
             if win:
                 pm_dir = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', pm_dir)
-            if re.match(r'^([A-Za-z]:)?/', pm_dir) and not re.search(r'[$*?~`]', pm_dir) and not os.path.isdir(pm_dir):
-                pm_up = _split_path(pm_dir)
+            pm_abs = pm_dir if re.match(r'^([A-Za-z]:)?/', pm_dir) else (_join_path(cwd, pm_dir) if cwd and not _rooted(pm_dir) else '')
+            if pm_abs and not re.search(r'[$*?~`]', pm_dir) and not os.path.isdir(pm_abs):
+                pm_up = _split_path(pm_abs)
                 while pm_up and not os.path.isdir(pm_up):
                     pm_up = _split_path(pm_up)
                 if pm_up and _split_path(pm_up):   # a guess inside a real folder (a root: a made-up path, left to the shell)
                     pm_has = ', '.join(_ls(pm_up, True)[:15])
                     return (f'kit guard: {pm_dir} does not exist ({pm_up} holds: {pm_has}): {leaf} to the real folder (repo folders: the repos setting, '
                             'kitbag.py settings explain repos) (script-fault path-missing).')
+        if is_bash and re.match(r'^(python[\d.]*|py)$', leaf) and not pm_probe and not py_code(words):
+            py_arg = next((w for w in words[wi + 1:] if not w.startswith('-') and not re.match(r'^utf8$', w, re.I)), '')
+            py_f = re.sub(r'^/([A-Za-z])(?=/)', r'\1:', py_arg.replace('\\', '/'))
+            if (py_f.lower().endswith('.py') and '/' in py_f and not re.search(r'[$*?~`]', py_f) and raw.count(_leaf_name(py_f)) == 1
+                    and not any(w in ('-m', '-c') for w in words[wi + 1:words.index(py_arg) if py_arg in words else len(words)])):
+                py_abs = py_f if re.match(r'^[A-Za-z]:|^/', py_f) else (_join_path(cwd, py_f) if cwd and not _rooted(py_f) else '')
+                py_up = _split_path(py_abs) if py_abs else ''
+                if py_abs and py_up and os.path.isdir(py_up) and not os.path.isfile(py_abs):
+                    near = [x for x in _ls(py_up, False) if x.lower().endswith('.py')][:10]
+                    return f"kit guard: python script {py_arg} does not exist ({py_up} holds: {', '.join(near)}): run the real script (script-fault path-missing)."
         if is_bash and (pc := py_code(words)) and (fr := py_file_read(pc, cwd, raw)):
             if fr.get('deny'):
                 return fr['deny']
