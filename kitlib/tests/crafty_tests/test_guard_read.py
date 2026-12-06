@@ -1,0 +1,30 @@
+"""kitlib/crafty/guard_client.py read_rule: whole re-reads of one file are noted one read before usage.context.rereadWatch and denied
+from it (the offset after the last seen line); ranged Reads pass.
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-read. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import pytest
+
+from helpers import kit_import_path
+
+kit_import_path('crafty')
+import guard_client  # noqa: E402
+
+
+class Denied(Exception):
+    pass
+
+
+def test_whole_reread_noted_then_denied_ranged_passes(tmp_path, monkeypatch):
+    monkeypatch.setattr(guard_client, 'cache_dir', lambda: str(tmp_path / 'cache'))
+    monkeypatch.setattr(guard_client, 'param', lambda k: 3 if k == 'usage.context.rereadWatch' else 0)
+    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
+    f = tmp_path / 'run.log'
+    f.write_text('a\nb\n', encoding='utf-8')
+    assert guard_client.read_rule({'file_path': str(f)}, 'w1') is None
+    f.write_text('a\nb\nc\nd\n', encoding='utf-8')
+    note = guard_client.read_rule({'file_path': str(f)}, 'w1')
+    assert 'whole Read 2' in note and 'offset 5' in note
+    f.write_text('a\nb\nc\nd\ne\n', encoding='utf-8')
+    with pytest.raises(Denied, match=r'whole Read 3 .*offset 5 \(the lines after your last read; 5 now\)'):
+        guard_client.read_rule({'file_path': str(f)}, 'w1')
+    assert guard_client.read_rule({'file_path': str(f), 'offset': 5}, 'w1') is None   # a range is never counted
+    assert guard_client.read_rule({'file_path': str(f)}, 'w2') is None   # another agent's count is its own
