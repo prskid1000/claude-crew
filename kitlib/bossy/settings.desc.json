@@ -492,7 +492,7 @@
   "usage.context.imageTokens": "Tokens counted per image in a transcript when context use is measured; higher = images weigh more (tokens)",
   "usage.context.logTokens": "Build or test output size that counts as a pasted full log and is flagged; higher = bigger logs allowed (tokens)",
   "usage.context.peakWatch": "Share of its context budget at which a live agent gets a hand-off-now watch; higher = later warning (ratio 0-1)",
-  "usage.context.rereadWatch": "Whole reads of one file by one agent before it is noted and watched; higher = more rereads allowed (count)",
+  "usage.context.rereadWatch": "Whole reads of one file by one agent: the guard notes the one before and denies this one (ranged reads pass), supervise watches it; higher = more rereads allowed (count)",
   "usage.context.slice.bt": "A role's usual build and test output per session; an agent over it by the slice factor is flagged; higher = fewer flags (tokens)",
   "usage.context.slice.cd": "A role's usual code reads per session; an agent over it by the slice factor is flagged; higher = fewer flags (tokens)",
   "usage.context.slice.kd": "A role's usual kit data reads per session; an agent over it by the slice factor is flagged; higher = fewer flags (tokens)",
