@@ -198,25 +198,26 @@ def test_skeleton_config_jsonio_paths(kit_env):
 
 
 def test_sweep_memo_serves_one_process_scan(kit_env, monkeypatch):
+    import types
+    import psutil
     from _kit import status
-    from _kit.proc import ExeResult
     scans = []
-    monkeypatch.setattr(os_, 'IS_WINDOWS', False)   # the ps path (no psutil): count scans through run_exe
-    monkeypatch.setitem(sys.modules, 'psutil', None)
-    monkeypatch.setattr(os_, 'run_exe', lambda exe, a, t=30: scans.append(a) or ExeResult(
-        0, '  7 node\n  8 python' if len(a) == 5 else '  7 1 100 01:00 node app.js\n  8 1 200 01:00 python x.py', ''))
+    monkeypatch.setattr(os_, 'IS_WINDOWS', False)
+    procs = [types.SimpleNamespace(info={'pid': pid, 'ppid': 1, 'name': n, 'cmdline': [n, arg], 'memory_info': None})
+             for pid, n, arg in ((7, 'node', 'app.js'), (8, 'python', 'x.py'))]
+    monkeypatch.setattr(psutil, 'process_iter', lambda attrs, **kw: scans.append(attrs) or procs)
     monkeypatch.setattr(os_, 'PROC_MEMO', None)
     monkeypatch.setattr(status, '_JSON_MEMO', None)
     os_.sys_procs(), os_.sys_procs()
-    assert len(scans) == 4   # no memo: each call scans (names + rows)
+    assert len(scans) == 2   # no memo: each call scans
     scans.clear()
     status.sweep_memo()   # Start-KitSweepMemo: one snapshot for the whole sweep
     assert os_.PROC_MEMO == {} and status._JSON_MEMO == {}
     assert [p['Id'] for p in os_.sys_procs('node', no_command_line=True)] == [7] and [p['Name'] for p in os_.sys_procs()] == ['node', 'python']
-    assert len(scans) == 2 and os_.PROC_MEMO['all'][0]['CommandLine'] == 'node app.js'   # a memo scan always has command lines
+    assert len(scans) == 1 and 'cmdline' in scans[0] and os_.PROC_MEMO['all'][0]['CommandLine'] == 'node app.js'   # a memo scan always has command lines
     os_.stop_process(DEAD)   # a kill drops the snapshot: the next call scans again
     os_.sys_procs()
-    assert len(scans) == 4
+    assert len(scans) == 2
 
 
 def test_os_flagged_verbs(kit_env, tmp_path, monkeypatch):
