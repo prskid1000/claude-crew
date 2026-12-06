@@ -1,5 +1,5 @@
 """bossy.py supervise (port of bossy.py Invoke-Supervise L1149-1494) + tick_sweep for tick.py.
-  supervise [-AutoFix] [-Brief] [-Json] [-Takeover] [-Session] [-Full] | -Ack '<flag start>' [-Reason] | -Collect [-Sections runs]
+  supervise [-AutoFix] [-Brief] [-Json] [-Takeover] [-Session] [-Full] | -Ack '<flag start>' [-Reason] | -Collect [-Sections runs] [-Out <dir>: render there + page.html, a worktree's proof]
 One sweep runs the due tiers (supervise_tick: essential every tick, heavy every supervise.fullSweepMinutes, -Full both) in one
 process; each section is a function in SECTIONS, run once when its tier is due; sub-steps gate on sw.within(name) (same tier
 table); section helpers are direct imports (lazy, per section). ACTs go through the wake state (supervise_tick.update_acts).
@@ -1092,11 +1092,11 @@ def _print_beat_prompt():
 
 @cli.aliases(takeover=['resume'])
 def supervise(*, session='', json_: bool = False, auto_fix: bool = False, brief: bool = False, takeover: bool = False, ack='', reason='',
-              collect: bool = False, sections='', full: bool = False):
+              collect: bool = False, sections='', full: bool = False, out=''):
     from bossy.lib import dash_live
     from crafty.lib import supervise_report as srep
     if collect:   # dash-live: 3 skipped, 0 sections refreshed, None -> the full gather (no action, lock or state write)
-        r = dash_live.collect(sections)
+        r = dash_live.collect(sections, out)
         if r is not None:
             return r
         sw = sweep(('essential', 'heavy'), me='collector', write=False)
