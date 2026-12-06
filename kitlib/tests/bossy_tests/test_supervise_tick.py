@@ -490,28 +490,28 @@ def test_dashboard_page_outside_budget(kit_env, monkeypatch):
 def test_sweep_calls_process_scanner_once(kit_env, monkeypatch):
     import types
     import psutil
-    from _kit import os_, proc
+    from _kit import os_
     from bossy.lib import supervise as sv, supervise_resources as sr, supervise_stats as sstats
-    scans = []
-    if os_.IS_WINDOWS:
-        fake_p = types.SimpleNamespace(info={'pid': 7, 'ppid': 1, 'name': 'node.exe', 'cmdline': ['node.exe', 'app.js'],
-                                             'exe': 'node.exe', 'create_time': 1700000000.0, 'memory_info': types.SimpleNamespace(rss=1024, private=512),
-                                             'cpu_times': types.SimpleNamespace(user=1.0, system=0.5)})
-        monkeypatch.setattr(psutil, 'process_iter', lambda *a, **kw: scans.append(1) or [fake_p])
-    else:
-        monkeypatch.setattr(os_, 'run_exe', lambda exe, a, t=30: scans.append(a) or proc.ExeResult(
-            0, '  7 node' if len(a) == 5 else '  7 1 100 01:00 node app.js', ''))
+    scans, got = [], {}
+    fake_p = types.SimpleNamespace(info={'pid': 7, 'ppid': 1, 'name': 'node.exe', 'cmdline': ['node.exe', 'app.js'],
+                                         'exe': 'node.exe', 'create_time': 1700000000.0, 'memory_info': types.SimpleNamespace(rss=1024, private=512),
+                                         'cpu_times': types.SimpleNamespace(user=1.0, system=0.5)})
+    monkeypatch.setattr(psutil, 'process_iter', lambda *a, **kw: scans.append(1) or [fake_p])
 
-    def readers(s):
-        assert len(sr.sweep_procs()) == 1 and len(sstats.sweep_procs()) == 1 and len(os_.sys_procs()) == 1
+    def readers(s):   # _run turns an exception into a flag: collect here, assert after the sweep
+        got.update(r=sr.sweep_procs(), s=sstats.sweep_procs(), o=os_.sys_procs())
+        got['f'] = sr.sweep_procs(fresh=True)
 
     monkeypatch.setattr(sv, 'SECTIONS', [('readers', readers)])
     monkeypatch.setattr(sv, 'sec_dashboard', lambda s: None)
     sv.sweep(('essential', 'heavy'), write=False)
-    one_sweep = 1 if os_.IS_WINDOWS else 2
-    assert len(scans) == one_sweep and os_.PROC_MEMO is None   # all three readers share one scan; cleared after sweep
+    assert len(scans) == 2 and os_.PROC_MEMO is None   # three readers share one scan, fresh=True rescans; cleared after sweep
+    r, st = got['r'][0], got['s'][0]
+    assert set(r) == {'pid', 'ppid', 'name', 'cmd', 'created', 'ws', 'cpu'} and r['created'].tzinfo is not None and r['cpu'] == 1.5
+    assert set(st) == {'Id', 'ParentId', 'Name', 'CommandLine', 'Created', 'Cpu', 'WorkingSet'} and st['Created'].tzinfo is None
+    assert st['Name'] == 'node' and st['WorkingSet'] == 1024 and len(got['o']) == 1 and len(got['f']) == 1
     sv.sweep(('essential', 'heavy'), write=False)
-    assert len(scans) == 2 * one_sweep   # never cached across sweeps
+    assert len(scans) == 4   # never cached across sweeps
 
 
 @pytest.mark.real

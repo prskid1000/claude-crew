@@ -2,7 +2,7 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L19 files · L71 processes · L176 spend · L236 links · L386 tools · L442 env · L481 flagged
+Sections: L19 files · L71 processes · L181 spend · L241 links · L391 tools · L447 env · L486 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import base64, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
@@ -92,15 +92,20 @@ def sys_procs(name='', no_command_line=False):
     if pm is not None:
         no_command_line = False
     rows = []
-    if IS_WINDOWS:
-        import psutil
+    try:
+        import psutil   # every platform when present: stable create_time and cpu_times (the sweep's CPU keys)
+    except ImportError:
+        psutil = None
+    if psutil is not None:
         attrs = ['pid', 'ppid', 'name', 'memory_info'] + ([] if no_command_line else ['cmdline', 'exe', 'create_time', 'cpu_times'])
         for p in psutil.process_iter(attrs, ad_value=None):
             i = p.info
             mi, ct = i.get('memory_info'), i.get('cpu_times')
-            cl = i.get('cmdline')
-            rows.append({'Id': i['pid'], 'ParentId': i.get('ppid') or 0, 'Name': i.get('name'),
-                         'CommandLine': subprocess.list2cmdline(cl) if cl else None, 'Path': i.get('exe'),
+            cl, n = i.get('cmdline'), i.get('name') or ''
+            if not IS_WINDOWS and len(n) >= 15 and cl and osp.basename(cl[0]).startswith(n):
+                n = osp.basename(cl[0])   # Linux comm is cut at 15 chars (as in the ps branch)
+            rows.append({'Id': i['pid'], 'ParentId': i.get('ppid') or 0, 'Name': n,
+                         'CommandLine': (subprocess.list2cmdline(cl) if IS_WINDOWS else ' '.join(cl)) if cl else None, 'Path': i.get('exe'),
                          'WorkingSet': float(mi.rss) if mi else 0.0,
                          'Created': datetime.datetime.fromtimestamp(i['create_time']) if i.get('create_time') else None,
                          'Private': float(getattr(mi, 'private', 0) or 0) if mi else 0.0,

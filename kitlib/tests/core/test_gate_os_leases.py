@@ -201,7 +201,8 @@ def test_sweep_memo_serves_one_process_scan(kit_env, monkeypatch):
     from _kit import status
     from _kit.proc import ExeResult
     scans = []
-    monkeypatch.setattr(os_, 'IS_WINDOWS', False)   # the ps path: count scans through run_exe
+    monkeypatch.setattr(os_, 'IS_WINDOWS', False)   # the ps path (no psutil): count scans through run_exe
+    monkeypatch.setitem(sys.modules, 'psutil', None)
     monkeypatch.setattr(os_, 'run_exe', lambda exe, a, t=30: scans.append(a) or ExeResult(
         0, '  7 node\n  8 python' if len(a) == 5 else '  7 1 100 01:00 node app.js\n  8 1 200 01:00 python x.py', ''))
     monkeypatch.setattr(os_, 'PROC_MEMO', None)
