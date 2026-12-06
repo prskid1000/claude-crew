@@ -4,7 +4,7 @@
 A new LESSONS.md lesson from the live clone waits in .state/lessons-pending.jsonl (-Read shows it); -Fold (a kit worktree, /tidy) writes it in.
 Usage: bossy.py learn -Skill <s> -Kind <k> -Text <t> | -Read -Skill <s>[,..] [-Phase] [-Project] [-Max] | -Show [-Last] | -Fold | kit-admin flags.
 Exit codes: 0 ok · 1 -Bump / -Fixed matched not exactly one lesson, forget failed · 2 usage.
-Sections: L16 lines · L35 read · L168 record · L184 admin · L403 verb"""
+Sections: L16 lines · L35 read · L168 record · L184 admin · L406 verb"""
 import json, os, re
 import os.path as osp
 from typing import Literal
@@ -377,10 +377,13 @@ def fix_signals(f, skill, words, ref):
     if not hit:
         print(f'-Fixed -Ref: no open {skill} signal holds "{words}" (learn -Show lists them)')
         return 1
-    at = util.now().astimezone().strftime('%Y-%m-%dT%H:%M:%S')
-    for t in hit:
-        log.write_log('signals', '', {'at': at, 'skill': skill, 'kind': 'retired', 'text': t, 'ref': f'fixed {ref}', 'source': 'learn'})
-    print(f'{len(hit)} {skill} signal(s) marked fixed in kit ({ref})')
+    ls = '\n'.join(f'  {t[:100]}' for t in hit)
+    if len(hit) > 5:   # a short word would retire unrelated signals
+        print(f'-Fixed -Ref: "{words}" is in {len(hit)} {skill} signals; use more of its words:\n{ls}')
+        return 1
+    for t in hit:   # the log's own time: later than the signals it retires
+        log.write_log('signals', '', {'skill': skill, 'kind': 'retired', 'text': t, 'ref': f'fixed {ref}', 'source': 'learn'})
+    print(f'{len(hit)} {skill} signal(s) marked fixed in kit ({ref}):\n{ls}')
     return 0
 
 

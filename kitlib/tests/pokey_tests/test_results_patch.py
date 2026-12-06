@@ -19,5 +19,7 @@ def test_patch_refuses_cut_text_and_dropped_evidence(tmp_path):
     for row in ({'observed': 'list sorted'}, {'evidence': ['a.png']}):
         with pytest.raises(RuntimeError, match='drop evidence or cut text'):
             results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': row}}))
-    assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'evidence': ['a.png', 'b.log', 'c.png']}}}))
-    assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'evidence': ['a.png']}}, 'force': True}))
+    assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'evidence': ['a.png', 'b.log', 'c.png'], 'result': 'PASS_WITH_NOTE'}}}))
+    assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'result': 'PASS'}}}))   # an enum, not cut text
+    assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'evidence': ['r.png'], 'firstAttempt': 'NOT_TESTED'}}}))   # an adopted retry
+    assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'evidence': []}}, 'force': True}))

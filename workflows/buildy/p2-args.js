@@ -57,6 +57,7 @@ AGENT NAME: start every shell command with  export CLAUDE_AGENT='${name}';  - th
 owner name for your builds (shell state does not persist).`
 
 const S = { type: 'string' }, SA = { type: 'array', items: S }, B = { type: 'boolean' }, N = { type: 'number' }, dsc = (d, t = S) => ({ ...t, description: d }), arr = (i, d) => (d ? { type: 'array', items: i, description: d } : { type: 'array', items: i }), obj = (p, req = Object.keys(p)) => ({ type: 'object', properties: p, required: req })
+const GUIDE_RX = '^(https?://|[A-Za-z]:[\\\\/]|/|n/a: \\S)'   // a doc link, a kept file (reports.type markdown / html) or n/a with its why
 const REPORT = {
  type: 'object',
  properties: {
@@ -82,7 +83,7 @@ const REPORT = {
    failing: dsc('failing goal ids, a line each', SA),
    goalsDoc: dsc('cases render <task> goals path') }, required: ['status', 'env', 'rounds', 'failing', 'goalsDoc'] },
   needsLiveCheck: SA,
-  testerGuide: { ...S, pattern: '^(https?://|n/a: \\S)', description: 'human testing doc link (devtools.py finish publishes it), or "n/a: <why>" (handoff, no UI change); never empty or MISSING' },
+  testerGuide: { ...S, pattern: GUIDE_RX, description: 'human testing doc link or kept file path (devtools.py finish publishes it), or "n/a: <why>" (handoff, no UI change); never empty or MISSING' },
   seed: dsc('seed after deploy', SA),
   foreignHooks: SA,
   summary: dsc('<=200 words; merge state: mrs'),

@@ -51,3 +51,7 @@ def test_fixed_ref_marks_signals_and_tidy_lists_the_rest(kit_env):
     sig = learn._signals(f)
     left = outcomes.unfixed_signals([s for s in sig if s.get('kind') != 'retired'], sig)
     assert [s['text'] for s in left] == ['wt lease crashed on a new branch'], left
+    assert outcomes.regressions([s for s in sig if s.get('kind') != 'retired'], sig) == []   # its own pre-fix signal is no regression
+    learn.learn(skill='kitty', kind='friction', text='land slot lapsed while waiting again')
+    sig = learn._signals(f)
+    assert len(outcomes.regressions([s for s in sig if s.get('text', '').endswith('again')], sig)) == 1

@@ -101,6 +101,6 @@ Authorized for this run (${SW} SHIP step, Merge results, conflicts). Merge in TH
 ${toShip(r).map((m, i) => `${i + 1}. ${m.url} (${m.repo}, ${roleOf(m) || 'independent'}${((EARLY[a.id] || {}).pin || []).includes(nu(m.url) + m.head) ? `; merge --head ${m.head}` : ''})`).join('\n')}
 Per MR: python -X utf8 ${DEV} wt lease -Repo <its repo> -Branch <its source branch> -Agent ${RID(a)} (its "worktree:" line = <wt>; last: ${r.worktrees.join(', ')}), then python ${DT} merge <wt> <iid>${globs(a) && ` --scope '${globs(a)}'`}${isFnd(a) ? ` --no-docs '${a.kind} ${a.id}'` : ''}; at the end python -X utf8 ${DEV} wt release -Agent ${RID(a)}. The merge order is registered (bossy.py track):
 a consumer whose producer is not merged prints WAIT "waiting for producer": report WAIT, never merge it another way.
-Return the report with the same MRs and testerGuide "${r.testerGuide || 'n/a: none reported'}".${HOLD_NOTE}`
+Return the report with the same MRs and testerGuide "${new RegExp(GUIDE_RX).test(r.testerGuide || '') ? r.testerGuide : 'n/a: none reported'}".${HOLD_NOTE}`
 }
 
