@@ -3,7 +3,7 @@
 supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack), the
 shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
 Usage: imported by bossy.lib.supervise (-Collect) and supervise_resources (the report). Exit codes: collect() returns 3 = skipped.
-Sections: L15 collect · L82 json · L164 files · L285 rows · L339 live
+Sections: L15 collect · L97 json · L179 files · L300 rows · L356 live
 """
 import json, os, re
 import os.path as osp
@@ -46,9 +46,13 @@ def _avail_gb():
     return psutil.virtual_memory().available / 1024 ** 3
 
 
-def collect(sections=''):
+def collect(sections='', out=''):
     """Invoke-KitCollectGate (supervise -Collect): 3 = skipped (memory pressure, or the sections' own skip); None = go on with the
-    full gather (no -Sections); 0 = the sections refreshed here (their line is the output)."""
+    full gather (no -Sections); 0 = the sections refreshed here (their line is the output). out: render into that folder (update_dash_sections)."""
+    if out:
+        us = update_dash_sections(config.split_list(sections or 'runs'), out=out)
+        print(us)
+        return 3 if str(us).startswith('SKIP') else 0
     pressure = os.environ.get('KIT_COLLECT_PRESSURE') == '1'
     if not pressure:
         try:
@@ -65,8 +69,11 @@ def collect(sections=''):
     return 3 if str(us).startswith('SKIP') else 0
 
 
-def update_dash_sections(names=('runs',), now=None):
-    """Update-KitDashSections: the last sweep's data with dash_live's values, those sections rendered and written on change."""
+def update_dash_sections(names=('runs',), now=None, out=''):
+    """Update-KitDashSections: the last sweep's data with dash_live's values, those sections rendered and written on change. out: a
+    worktree's proof (a page generator change, ui-check on live data): those sections, the shell and one inlined page.html into that
+    folder; the served page's files and the row cache untouched (run with CLAUDE_RUNTIME = the live clone's runtime)."""
+    global _OUT
     pj = osp.splitext(paths.kit_path('supervise-report', create=True))[0] + '.json'
     j = jsonio.read_json(pj)
     if not isinstance(j, dict):
@@ -75,8 +82,16 @@ def update_dash_sections(names=('runs',), now=None):
     j['boardLive'] = dl['boardLive']
     j.setdefault('stats', {})['usage'] = dl['usage']
     j['at'] = paths.kit_stamp('stored', now)   # in memory: the json stays the sweep's
-    r = write_dash_files(j, osp.dirname(pj), only=list(names))
+    _OUT = osp.abspath(out) if out else ''
+    r = write_dash_files(j, _OUT or osp.dirname(pj), only=list(names))
+    if _OUT:
+        pg = osp.join(_OUT, 'page.html')
+        jsonio.write_atomic(pg, read_dash_page(osp.join(r['dir'], 'index.html')))
+        return f"sections {','.join(names)}: page {pg}"
     return f"sections {','.join(names)}: {r['files']} file(s), {r['bytes']} bytes written"
+
+
+_OUT = ''   # update_dash_sections(out=...): no row cache, the shell written too
 
 
 # ---- json: the sweep's data; its rolling parts in jsonl files
@@ -214,7 +229,7 @@ def write_dash_files(j, d, only=()):
     for sk, html in pt['secs'].items():
         tm = sec_pack(lane(html))
         put(osp.join(dd, f'{sk}.js'), f"kcSec({_js(sk)},{_js(tm['h'])},{_js(tm['t'])})")
-    if not only:
+    if not only or _OUT:
         put(osp.join(dd, 'index.html'), lane(pt['shell']))
         for f in os.listdir(dd):   # a section the shell no longer loads
             if f.endswith('.js') and f[:-3] not in pt['names']:
@@ -285,6 +300,8 @@ def read_dash_page(html=None):
 # ---- rows: ended runs' rendered rows and step tables, kept between renders (<cache>/runs-rows.jsonl, one {k, h} line per block)
 def open_dash_row_cache():
     """Open-KitDashRowCache."""
+    if _OUT:
+        raise RuntimeError('render to a folder: no row cache')
     f = osp.join(paths.kit_path('cache', create=True), 'runs-rows.jsonl')
     c = {'f': f, 'h': {}, 'n': 0, 'used': set(), 'add': []}
     try:

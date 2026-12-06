@@ -417,7 +417,8 @@ def agent_row(f, rec):
 
 def history(now=None, dirs=None, starts=None, cache_file=None, days=14, budget=SWEEP_BYTES):
     """The page data: sessions active in the last `days` days (newest first), the day keys, totals, and their agents of the last
-    25 hours (agent_row; the Runs map). starts: {session id: [epoch s]}."""
+    25 hours (agent_row; the Runs map), wfSess {workflow run id: session id} (its folder <session>/subagents/workflows/<run>).
+    starts: {session id: [epoch s]}."""
     now = now or datetime.datetime.now().astimezone()
     cf = cache_file or osp.join(paths.kit_path('cache', create=True), 'session-history.json')
     cache = jsonio.read_json(cf, {}) or {}
@@ -454,4 +455,5 @@ def history(now=None, dirs=None, starts=None, cache_file=None, days=14, budget=S
     tot = {k: sum(s[k] for s in shown) for k in ('resumes', 'active', 'turns', 'compactions', 'agents', 'tools', 'unpriced')}
     tot.update({k: sum(s['tok'][k] for s in shown) for k in ('out', 'in', 'cr', 'cw')})
     tot['cost'] = round(sum(s['cost'] or 0 for s in shown), 2)
-    return {'at': now.isoformat(timespec='seconds'), 'days': dk, 'sessions': out, 'totals': tot, 'agents': agents}
+    wf_sess = {osp.basename(w): osp.splitext(osp.basename(f))[0] for f in files for w in glob.glob(osp.join(glob.escape(f[:-6]), 'subagents', 'workflows', '*'))}
+    return {'at': now.isoformat(timespec='seconds'), 'days': dk, 'sessions': out, 'totals': tot, 'agents': agents, 'wfSess': wf_sess}
