@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25 crash · L122 plain · L209 warm · L273 context · L510 idle
+Sections: L25 crash · L122 plain · L209 warm · L273 context · L523 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -271,7 +271,7 @@ def ask(tries):
 
 
 # ---- context: Read and SQL calls answered here (owner 2026-11-22: big whole-file Reads and wide SQL results filled agents' context):
-# a Read of a text file over guard.readMaxLines lines, guard.readMaxKB or usage.context.bigResultTokens; a SELECT * over 10 rows or a
+# a Read of a text file over guard.readMaxLines lines, guard.readMaxKB or usage.context.bigResultTokens, the usage.context.rereadWatch-th whole Read of one file; a SELECT * over 10 rows or a
 # row SELECT without LIMIT <= guard.sqlMaxRows (aggregates, SHOW, DESCRIBE, EXPLAIN pass). Pins: kit.local.json guard.<key>.
 def deny(why):
     """A deny here is logged like crafty guard's (bossy audit, supervise WATCH); test runs (no session_id) are not."""
@@ -297,9 +297,14 @@ def cache_dir():
 
 def seen_count(who, ext, key):
     """One agent's read log (guard-reads/<who><ext>): its prior lines equal to key, then key appended; a new session prunes (48 h)."""
+    return len(seen_lines(who, ext, key, key))
+
+
+def seen_lines(who, ext, key, rec=None):
+    """The read log's prior lines whose part before a tab equals key; rec (when given) appended."""
     cache = cache_dir()
     if not cache:
-        return 0
+        return []
     log = osp.join(cache, 'guard-reads', re.sub(r'[^\w.-]', '_', who) + ext)
     try:
         with open(log, encoding='utf-8') as h:
@@ -315,13 +320,14 @@ def seen_count(who, ext, key):
                         os.unlink(fx)
             except OSError:
                 pass
-    try:
-        os.makedirs(osp.dirname(log), exist_ok=True)
-        with open(log, 'a', encoding='utf-8', newline='\n') as h:
-            h.write(key + '\n')
-    except OSError:
-        pass
-    return seen.split('\n').count(key)
+    if rec is not None:
+        try:
+            os.makedirs(osp.dirname(log), exist_ok=True)
+            with open(log, 'a', encoding='utf-8', newline='\n') as h:
+                h.write(rec + '\n')
+        except OSError:
+            pass
+    return [x for x in seen.split('\n') if x.split('\t', 1)[0] == key]
 
 
 def image_rule(f, who):
@@ -446,12 +452,19 @@ def read_rule(ti, who=''):
         how = f'Read offset {frm} with limit {fit} or less' if fit else "read its section map (top 40 lines; a .md: Grep '^#' for its headings) then the range you need (offset / limit)"
         deny(f"kit guard: {f}{rng} is {f'{lines} lines / ' if lines else ''}{kb} KB / ~{tok} tokens (cap {_js(max_l)} lines / {_js(max_kb)} KB / {_js(max_t)} tokens: "
              f'usage.context.bigResultTokens, AGENTS.md "File inspection"): {how}; note what you need from it once (your crafty.py dir notes)')
-    # whole re-reads (owner 2026-12-01): a note, never a deny; from the read before usage.context.rereadWatch
+    # whole re-reads: a note one read before usage.context.rereadWatch, a deny from it (notes alone left 4 agents at 3+ re-reads, supervise 2026-12-06)
     rr_w = param('usage.context.rereadWatch')
-    n = seen_count(who, '.whole.txt', rf.lower()) + 1 if not ranged and who and rr_w else 0
+    if ranged or not who or not rr_w:
+        return None
+    prev = seen_lines(who, '.whole.txt', rf.lower())
+    n, seen_n = len(prev) + 1, ([int(x.split('\t')[1]) for x in prev if re.match(r'^[^\t]*\t\d+$', x)] or [0])[-1]
+    if n >= rr_w:
+        deny(f'kit guard: whole Read {n} of {f} by you (ranged Reads are not counted): a growing log or task output: Read offset {seen_n + 1} (the lines after your '
+             f'last read; {lines} now), or wait on it with Monitor; any other file: use the facts you noted (crafty.py dir notes) or Read the range you need (offset / limit)')
+    seen_lines(who, '.whole.txt', rf.lower(), f'{rf.lower()}\t{lines}')
     if n > 1 and n >= rr_w - 1:
         return (f'kit guard: whole Read {n} of {f} by you ({lines} lines now): a growing log or task output: next time Read offset {lines + 1} (only the new '
-                'lines), or wait on it with Monitor; any other file: note its facts once (crafty.py dir notes), then read ranges (offset / limit)')
+                f'lines), or wait on it with Monitor; any other file: note its facts once (crafty.py dir notes), then read ranges (offset / limit); whole Read {_js(rr_w)} is denied')
     return None
 
 
