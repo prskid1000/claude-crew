@@ -100,7 +100,7 @@ const REPORT = {
    failing: dsc('failing goal ids, a line each', SA),
    goalsDoc: dsc('cases render <task> goals path') }, required: ['status', 'env', 'rounds', 'failing', 'goalsDoc'] },
   needsLiveCheck: SA,
-  testerGuide: dsc('human testing doc link'),
+  testerGuide: { ...S, pattern: '^(https?://|n/a: \\S)', description: 'human testing doc link (devtools.py finish publishes it), or "n/a: <why>" (handoff, no UI change); never empty or MISSING' },
   seed: dsc('seed after deploy', SA),
   foreignHooks: SA,
   summary: dsc('<=200 words; merge state: mrs'),
@@ -321,7 +321,7 @@ Authorized for this run (${SW} SHIP step, Merge results, conflicts). Merge in TH
 ${toShip(r).map((m, i) => `${i + 1}. ${m.url} (${m.repo}, ${roleOf(m) || 'independent'}${((EARLY[a.id] || {}).pin || []).includes(nu(m.url) + m.head) ? `; merge --head ${m.head}` : ''})`).join('\n')}
 Per MR: python -X utf8 ${DEV} wt lease -Repo <its repo> -Branch <its source branch> -Agent ${RID(a)} (its "worktree:" line = <wt>; last: ${r.worktrees.join(', ')}), then python ${DT} merge <wt> <iid>${globs(a) && ` --scope '${globs(a)}'`}${isFnd(a) ? ` --no-docs '${a.kind} ${a.id}'` : ''}; at the end python -X utf8 ${DEV} wt release -Agent ${RID(a)}. The merge order is registered (bossy.py track):
 a consumer whose producer is not merged prints WAIT "waiting for producer": report WAIT, never merge it another way.
-Return the report with the same MRs and testerGuide "${r.testerGuide || 'none reported'}".${HOLD_NOTE}`
+Return the report with the same MRs and testerGuide "${r.testerGuide || 'n/a: none reported'}".${HOLD_NOTE}`
 }
 
 // ---- plan: the budget gate before any agent
@@ -379,7 +379,7 @@ function mergeReports(x, r2, note) {
  for (const f in o) o[f] = byKey(both(f), o[f])
  for (const f of ['done', 'needsLiveCheck', 'seed', 'foreignHooks']) o[f] = uniq(both(f))
  return { ...x, ...r2, ...o, mrs, worktrees: uniqPath(both('worktrees')), deferred: byId(both('deferred')).filter((d) => !(r2.done || []).includes(d.id)),
-  testerGuide: r2.testerGuide && !/^none/i.test(r2.testerGuide) ? r2.testerGuide : x.testerGuide, summary: `${x.summary}\n\n${note}: ${r2.summary}` }
+  testerGuide: r2.testerGuide && !/^(none|n\/a)/i.test(r2.testerGuide) ? r2.testerGuide : x.testerGuide, summary: `${x.summary}\n\n${note}: ${r2.summary}` }
 }
 const settleOnThrow = async (a, fn) => { try { return await fn() } catch (e) { SETTLED[a.id].done(null); throw e } }
 // leases are held by the board RUN-ID devy-<area> (RID): the bare area id released nothing
@@ -777,7 +777,7 @@ const resMap = Object.fromEntries(out.filter((x) => x.budgetStopped).map((x) => 
 if (leftover.length) { outcome.next = nextCall(leftover, Object.keys(resMap).length ? { mode: 'resume', resume: resMap } : {}); log(`NEXT: ${leftover.length} area(s) continue in a new run: ${leftover.map((g) => g.id).join(', ')} (outcome.next)`) }
 const held = out.filter((x) => x.waitFor)
 if (held.length) outcome.afterMerge = { waitFor: uniq(held.flatMap((x) => x.waitFor)), next: nextCall(held.map((x) => orig(x.id))) }
-for (const g of outcome.testerGuides) if (g.docsExempt) log(`${g.agent}: ${g.guide}`); else if (CFG.humanDoc !== false && (!g.guide || g.guide === 'MISSING' || /^none/i.test(g.guide))) log(`${g.agent}: no human testing doc (${g.guide}): the coordinator gets one before testers start`)
+for (const g of outcome.testerGuides) if (g.docsExempt) log(`${g.agent}: ${g.guide}`); else if (CFG.humanDoc !== false && (!g.guide || g.guide === 'MISSING' || /^(none|n\/a)/i.test(g.guide))) log(`${g.agent}: no human testing doc (${g.guide}): the coordinator gets one before testers start`)
 
 // ---- deploy: merged work joins the deploy batch (bossy E5)
 phase('Deploy')
