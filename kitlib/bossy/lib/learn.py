@@ -1,9 +1,10 @@
 """learn: record/inspect signals and LESSONS.md entries (with org role rules),
--Show; kitty's tools -Stats, -History, -Lesson / -When -Do -Why, -Bump [-Append], -Fixed, -Trim (LESSONS.md, the org layer's, LESSONS.local.md).
+-Show; kitty's tools -Stats, -History, -Lesson / -When -Do -Why, -Bump [-Append], -Fixed, -Trim (LESSONS.md, the org layer's, LESSONS.local.md);
+-Fixed <words> -Ref <sha>: the open signals holding <words> are fixed in kit (a retired row each).
 A new LESSONS.md lesson from the live clone waits in .state/lessons-pending.jsonl (-Read shows it); -Fold (a kit worktree, /tidy) writes it in.
 Usage: bossy.py learn -Skill <s> -Kind <k> -Text <t> | -Read -Skill <s>[,..] [-Phase] [-Project] [-Max] | -Show [-Last] | -Fold | kit-admin flags.
 Exit codes: 0 ok · 1 -Bump / -Fixed matched not exactly one lesson, forget failed · 2 usage.
-Sections: L15 lines · L34 read · L167 record · L183 admin · L384 verb"""
+Sections: L16 lines · L35 read · L168 record · L184 admin · L403 verb"""
 import json, os, re
 import os.path as osp
 from typing import Literal
@@ -365,6 +366,24 @@ def _admin(f, skill, lesson, project, fixed, bump, append, max_):
     return rc
 
 
+def fix_signals(f, skill, words, ref):
+    """learn -Skill <s> -Fixed <words> -Ref <sha>: a retired row per open signal of <s> holding <words> (tidy prep: kit-fixed; seen later: regression)."""
+    if not skill:
+        print('need -Skill <skill> with -Fixed <words> -Ref <sha>')
+        return 2
+    sig = _signals(f)
+    done = {str(s.get('text')) for s in sig if s.get('kind') == 'retired'}
+    hit = sorted({str(s.get('text')) for s in sig if s.get('skill') == skill and s.get('kind') != 'retired' and words in str(s.get('text') or '')} - done)
+    if not hit:
+        print(f'-Fixed -Ref: no open {skill} signal holds "{words}" (learn -Show lists them)')
+        return 1
+    at = util.now().astimezone().strftime('%Y-%m-%dT%H:%M:%S')
+    for t in hit:
+        log.write_log('signals', '', {'at': at, 'skill': skill, 'kind': 'retired', 'text': t, 'ref': f'fixed {ref}', 'source': 'learn'})
+    print(f'{len(hit)} {skill} signal(s) marked fixed in kit ({ref})')
+    return 0
+
+
 def _fold(f):
     """learn -Fold (/tidy, in its kit worktree): each pending lesson into this checkout's LESSONS.md, then off the pending file."""
     if not osp.isfile(osp.join(paths.KIT_DIR, '.git')):
@@ -389,6 +408,8 @@ def learn(*, skill='', kind='', text='', ref='', source='agent', show=False, las
     f = paths.kit_path('signals', create=True)
     if fold:
         return _fold(f)
+    if fixed and ref:
+        return fix_signals(f, skill, fixed, ref)
     if stats or history or lesson or when or fixed or bump or trim:   # the retro's tools (kitty, /tidy)
         if when or do or why:
             if not (when and do and why):
