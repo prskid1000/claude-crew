@@ -3,7 +3,7 @@
 supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack), the
 shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
 Usage: imported by bossy.lib.supervise (-Collect) and supervise_resources (the report). Exit codes: collect() returns 3 = skipped.
-Sections: L15 collect · L97 json · L179 files · L300 rows · L356 live
+Sections: L15 collect · L100 json · L182 files · L303 rows · L359 live
 """
 import json, os, re
 import os.path as osp
@@ -83,11 +83,14 @@ def update_dash_sections(names=('runs',), now=None, out=''):
     j.setdefault('stats', {})['usage'] = dl['usage']
     j['at'] = paths.kit_stamp('stored', now)   # in memory: the json stays the sweep's
     _OUT = osp.abspath(out) if out else ''
-    r = write_dash_files(j, _OUT or osp.dirname(pj), only=list(names))
-    if _OUT:
-        pg = osp.join(_OUT, 'page.html')
-        jsonio.write_atomic(pg, read_dash_page(osp.join(r['dir'], 'index.html')))
-        return f"sections {','.join(names)}: page {pg}"
+    try:
+        r = write_dash_files(j, _OUT or osp.dirname(pj), only=list(names))
+        if _OUT:
+            pg = osp.join(_OUT, 'page.html')
+            jsonio.write_atomic(pg, read_dash_page(osp.join(r['dir'], 'index.html')))
+            return f"sections {','.join(names)}: page {pg}"
+    finally:
+        _OUT = ''   # a long-lived server process: the next refresh writes the served files again
     return f"sections {','.join(names)}: {r['files']} file(s), {r['bytes']} bytes written"
 
 
