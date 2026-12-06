@@ -489,3 +489,21 @@ def test_local_env_caps_off(cli):
     h = cli('bossy', 'health', env={'KIT_TRACKER_TYPE': 'none'})
     hl = [x for x in (h.stdout + h.stderr).splitlines() if re.search(r'\b(WATCH|ACT)\b', x) and rx.search(x)]
     assert j.get('flags') is not None and not [x for x in fl if rx.search(x)] and not hl
+
+
+# ---- invoke calls fn(a, verb): every migration verb takes both (a one-arg lambda broke seed's routines check)
+def test_migration_verbs_take_a_and_verb():
+    import importlib, inspect
+    from _kit import adapters
+    lb = importlib.import_module('crafty.lib.liquibase')   # kitlib/crafty/lib/liquibase.py
+    bad = [f'{n}.{v}' for n, ad in adapters.ADAPTERS.get('migration', {}).items() for v, fn in ad.items()
+           if callable(fn) and not _binds(inspect.signature(fn), {}, 'v')]
+    assert not bad and _binds(inspect.signature(lb.repo_check), {}) and _binds(inspect.signature(lb.discovered_set), {})   # check.py: check(a)
+
+
+def _binds(sig, *args):
+    try:
+        sig.bind(*args)
+        return True
+    except TypeError:
+        return False

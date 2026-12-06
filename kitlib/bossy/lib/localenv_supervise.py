@@ -4,7 +4,7 @@ status -Json (never the env's state files) except the controller beat (status wa
 Hooks (bossy.lib.hooks): supervise_prefetch_local_env, supervise_guard_local_env, supervise_flags_local_env (sw = the Sweep: now,
 state, within, deadline), pause_local_env (bossy.py pause), cpu_groups_local_env, status_wait_local_env (status rows).
 Usage: imported by the hooks, no CLI. Exit codes: none (library).
-Sections: L19 helpers · L61 logs · L140 rows · L196 pause · L213 spike · L280 status · L557 waits · L579 cpu
+Sections: L19 helpers · L61 logs · L140 rows · L196 pause · L213 spike · L280 status · L558 waits · L580 cpu
 """
 import datetime, json, os, re, socket, subprocess, sys, time
 import os.path as osp
@@ -379,7 +379,8 @@ def dep_source_flags():
     out = []
     for rc in config.value('repos', []) or []:
         lb = rc.get('linkFromByTarget') or {}
-        srcs = sorted({str(x) for x in ([lb[t] for t in lb] if isinstance(lb, dict) else []) + [rc.get('linkFrom')] if x})
+        vals = [lb[t] for t in lb] if isinstance(lb, dict) else []
+        srcs = sorted({str(x) for v in vals + [rc.get('linkFrom')] for x in (v if isinstance(v, list) else [v]) if x})   # a path or a list
         for src in (s for s in srcs if not osp.exists(s)):
             out.append(_watch(f"DEP SOURCE MISSING: {rc.get('name')} {src} (kit.local.json repos[].linkFrom / linkFromByTarget): wt new of that target fails",
                               'create it (git worktree add --detach <path> origin/<target> + frozen-lockfile install) or fix kit.local.json; envy.py doctor names the lanes it blocks'))

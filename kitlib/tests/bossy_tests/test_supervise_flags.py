@@ -159,6 +159,15 @@ def test_write_budget_names_only_kit_writers(monkeypatch):
     assert cls == ['kit files · work / kit', 1]
 
 
+def test_dep_source_list_is_paths(monkeypatch, tmp_path):   # kitlib/bossy/lib/localenv_supervise.py dep_source_flags
+    from _kit import config
+    from bossy.lib import localenv_supervise as ls, util
+    have, gone = str(tmp_path), str(tmp_path / 'gone')
+    monkeypatch.setattr(config, 'value', lambda k, d=None: [{'name': 'web', 'linkFromByTarget': {'main': [have, gone], 'rel': have}}] if k == 'repos' else d)
+    monkeypatch.setattr(util, 'need', lambda n: (_ for _ in ()).throw(NotImplementedError(n)))
+    assert [f['what'].split(' (')[0] for f in ls.dep_source_flags()] == [f'DEP SOURCE MISSING: web {gone}']   # a list names paths, not its repr
+
+
 def test_page_renderers_smoke(kit_env):
     now = datetime.datetime.now().replace(microsecond=0)
     h = sr.page_helpers({'at': now.isoformat(), 'next': '15 min'})
