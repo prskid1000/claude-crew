@@ -5,8 +5,8 @@ A test is test_<unit>_<behaviour>. A file's folder gives its marker (<pkg>_tests
 State: in-process tests write only under kit_env / kit (never the real .state); shared helpers live here or in helpers.py, never per file.
 Rule (owner 2026-12-04): logic tests are fake: in-process (kit_env, fake_exe, fake_tracker, fake_host, kit_conf), no child process, kit copy,
 git repo or mysqld; `real` tests (@pytest.mark.real) prove the wiring end to end (run / cli / entry, git_kit, mysqld), a few per area.
-Lint TEST-REAL refuses a test using run / cli / entry / git_kit / mysqld without the mark. Kit copies come from one template per worker
-(kit_template), never from git per test. Every fake answer keeps its contract (kitlib/tests/contracts.py: the same check runs on the real
+Lint TEST-REAL refuses a test using run / cli / entry / git_kit / mysqld without the mark. Kit copies come from one template per run
+(kit_template, shared by every xdist worker; its .py / .pyc read-only, hard-linked into each copy: never write a kit .py in place), never from git per test. Every fake answer keeps its contract (kitlib/tests/contracts.py: the same check runs on the real
 adapter in runner/test_contracts.py).
 Usage: python -X utf8 -m pytest (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, re, shutil, subprocess, sys
@@ -84,31 +84,45 @@ class KitTemplate:
                 st = os.stat(osp.join(root, n))
                 self.files[osp.normpath(osp.join(rel, n))] = (st.st_size, st.st_mtime_ns)
 
+    def protect(self):
+        """Read-only again: a chmod through any link is the pristine's own (one file, many names)."""
+        for r in self.files:
+            if r.endswith(('.py', '.pyc')):
+                os.chmod(osp.join(self.dir, r), 0o444)
+
     def fresh(self, dest):
         if not osp.isdir(dest):
             shutil.copytree(self.dir, dest, copy_function=_link_or_copy)   # links and copy2 keep the manifest's mtimes
             return dest
-        seen = set()
+        seen, linked = set(), []
+
+        def drop(fn, p, _e=None):
+            if osp.isfile(p):
+                linked.append(os.stat(p).st_nlink > 1)
+            os.chmod(p, 0o666)
+            fn(p)
         for root, ds, names in os.walk(dest):
             rel = osp.relpath(root, dest)
             for d in list(ds):
                 if osp.normpath(osp.join(rel, d)) not in self.dirs:
                     ds.remove(d)
-                    shutil.rmtree(osp.join(root, d), onexc=lambda fn, p, _e: (os.chmod(p, 0o666), fn(p)))   # git's read-only objects
+                    shutil.rmtree(osp.join(root, d), onexc=drop)   # git's read-only objects
             for n in names:
                 r, p = osp.normpath(osp.join(rel, n)), osp.join(root, n)
                 st = os.stat(p)
                 if r not in self.files:
-                    os.chmod(p, 0o666)
-                    os.remove(p)
+                    drop(os.remove, p)
                 elif (st.st_size, st.st_mtime_ns) != self.files[r]:
-                    os.chmod(p, 0o666)
-                    os.remove(p)   # never copy2 onto a link: it would write the pristine
+                    if st.st_nlink > 1 and osp.samefile(p, osp.join(self.dir, r)):
+                        raise AssertionError(f'{r}: the kit template changed through a hard link (a write or utime of a kit file): fix the writer')
+                    drop(os.remove, p)   # never copy2 onto a link: it would write the pristine
                     _link_or_copy(osp.join(self.dir, r), p)
                 seen.add(r)
         for r in set(self.files) - seen:
             os.makedirs(osp.dirname(osp.join(dest, r)), exist_ok=True)
             _link_or_copy(osp.join(self.dir, r), osp.join(dest, r))
+        if any(linked):
+            self.protect()
         return dest
 
 
@@ -131,9 +145,17 @@ def _build_once(root, name, build):
         for _ in range(1800):
             if osp.isfile(osp.join(lock, 'done')):
                 return final
+            if osp.isfile(osp.join(lock, 'failed')):
+                with open(osp.join(lock, 'failed'), encoding='utf-8') as fh:
+                    raise RuntimeError(f'{final}: the building worker failed: {fh.read()}')
             time.sleep(0.1)
         raise TimeoutError(f'{final}: another worker never finished building it')
-    build(final)
+    try:
+        build(final)
+    except BaseException as e:   # the waiting workers fail at once, not after 180 s each
+        with open(osp.join(lock, 'failed'), 'w', encoding='utf-8') as fh:
+            fh.write(f'{type(e).__name__}: {e}')
+        raise
     open(osp.join(lock, 'done'), 'w').close()
     return final
 
