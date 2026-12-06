@@ -5,7 +5,7 @@
 supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest; the plan cached (DEPLOY ASK / GO / RETRY, held / waiting lines).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) · 2 usage · 3 restart refused: the host stayed busy.
-Sections: L19 helpers · L300 intest · L636 deploy · L698 plan · L1049 run · L1102 restart · L1196 supervise"""
+Sections: L19 helpers · L300 intest · L649 deploy · L711 plan · L1062 run · L1122 restart · L1216 supervise"""
 import base64, datetime, glob, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -298,6 +298,19 @@ def _cursor_hash(s):
 
 
 # ---- intest: promoted tasks live on a test env -> inTest
+def track_blocker(task_id, trk=None):
+    """Why a tracked task is not promoted yet, as ' (<why>; track ...)' from its track record; '' when untracked."""
+    o = ((trk if trk is not None else jsonio.read_tracking()) or {}).get('tasks', {}).get(task_id)
+    if not isinstance(o, dict):
+        return ' (not tracked: bossy.py track add -Task ' + task_id + ')'
+    mrs = [m for m in _ls(o.get('mrs')) if m]
+    why = (f"promotion held: {o['holdPromotion']}" if o.get('holdPromotion') else 'no MRs tracked (fix MRs: track add)' if not mrs
+           else str(o.get('lagLine') or '') or ('all MRs merged, promotion pending' if o.get('mergedSeenAt') else f"open MR(s): {', '.join(mrs)}"))
+    rts = [str(x.get('to')) for x in _ls(o.get('routes')) if isinstance(x, dict) and x.get('to')]
+    route = f"; routed to {', '.join(rts)}, no fix MR yet" if rts and not any(_ls(o.get('routedMrs'))) else ''
+    return f' ({why}{route}; bossy.py track show {task_id})'
+
+
 def intest_probe_sec(budget_sec, timeout_sec, start):
     """Compute bounded probe timeout in seconds from budget headroom (floor: one round; unbudgeted: 10x round per K31)."""
     return max(timeout_sec + 10.0, budget_sec - (time.time() - start)) if budget_sec > 0 else 10.0 * timeout_sec
@@ -453,7 +466,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         if not tracker.status_is(st, src_role):
             add('already closed' if tracker.status_is(st, 'closed') else 'already in test' if tracker.status_is(st, 'inTest') else f"now '{st}'", id_)
             if task:
-                out(f"SKIP  {id_}  status '{st}', not {src_role}")
+                out(f"SKIP  {id_}  status '{st}', not {src_role}{track_blocker(id_) if not tracker.status_is(st, ['closed', 'inTest']) else ''}")
             continue
         name = info.get('name') or cand[id_]['name'] or ''
         short = name[:70]
@@ -1080,6 +1093,7 @@ def deploy_run(to, repo, mrs, decision, agent):
             print(f"UNSUPPORTED deploy-kind/{kd}/deploy {r.get('name')} -> {to}: a person deploys ({_dk('run_deploy_kind')(d, 'plan')}), then deploy record -Env {to}")
             continue
         rf = osp.join(paths.kit_path('deploys', create=True), f'running-{paths.slug(to)}.json')
+        t0 = util.now().astimezone().isoformat()
         jsonio.write_atomic(rf, json.dumps({'pid': os.getpid(), 'start': paths.kit_stamp(), 'kind': kd, 'repo': str(r.get('name'))}))
         try:
             if not has:
@@ -1097,6 +1111,12 @@ def deploy_run(to, repo, mrs, decision, agent):
         print(f"{'DEPLOY' if o.get('id') else 'FAILED'} {r.get('name')} -> {to} ({kd}){f': {ref}' if o.get('id') else ''}{note}")
         if o.get('id') and o.get('id') != 'manual' and agent:   # manual: only waits for a person
             util.kit_cmd('orch', chk + ['-Use', '-Agent', agent])
+        if o.get('id') != 'manual':   # no CI run to poll: the schedule item takes this run's own clock
+            from bossy.lib.deploy_schedule import mark_run
+            try:
+                mark_run(to, str(r.get('name')), t0, bool(o.get('id')))
+            except (OSError, ValueError, TimeoutError) as e:
+                print(f'deploy run: schedule not updated ({e}): deploy watch -Finished {r.get("name")}=success|failed')
 
 
 # ---- restart: an ssh deploy's services, gated by its busy check right before each restart

@@ -2,8 +2,8 @@
 staggered | mixed) from p50 / p90 pipeline history (host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json. watch: one bounded poll loop: START · DONE · FAILED (dependents held) · WAIT.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running · 2 usage.
-Sections: L13 timing · L92 shape · L189 migrations · L246 schedule · L391 watch"""
-import datetime, json, os.path as osp, re, sys, time
+Sections: L13 timing · L95 shape · L192 migrations · L249 schedule · L394 watch"""
+import datetime, glob, json, os.path as osp, re, sys, time
 
 from _kit import config, host, jsonio, log, params, paths, proc
 from bossy.lib import util
@@ -67,7 +67,10 @@ def history(repo, row, runs=None):
             except OSError:
                 pass
     since = util.now() - datetime.timedelta(days=util.fparam('deploy.schedule.historyDays'))
-    for t in log.read_log(['deploy-log'], since):
+    ci = _dk('deploy_kind')(row) in ('ci-job', 'branch-mr')
+    for t in log.read_log(['deploy-log'], since):   # a hand-marked finish times the person, not the deploy; no CI: only deploy run's own clock
+        if t.get('measured') is False or (not ci and not t.get('measured')):
+            continue
         if t.get('event') == 'timing' and str(t.get('repo')) == repo and str(t.get('target')) == str(row.get('target')) and t.get('status') == 'success' and str(t.get('sha')) not in seen:
             out.append({'at': _iso(t.get('at')), 'sha': str(t.get('sha')), 'total': t.get('totalMin'), 'build': t.get('buildMin'), 'deploy': t.get('deployMin'), 'src': 'log'})
     out.sort(key=lambda x: offset(x['at']) or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc), reverse=True)
@@ -389,6 +392,22 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
 
 
 # ---- watch: the saved schedule's started pipelines polled in one bounded loop
+def mark_run(target, repo, started, ok):
+    """deploy run (no CI run to poll, e.g. ssh) finished: its open schedule items take the run's own start and end; watch records the timing."""
+    fs = sorted(glob.glob(osp.join(glob.escape(paths.kit_path('deploys', create=True)), 'schedule-*.json')), key=osp.getmtime, reverse=True)
+    for f in fs:   # one plan owns this run: a running item, else a pending one of the newest plan (an old plan never flips)
+        with jsonio.locked(f):
+            doc = jsonio.read_json(f) or {}
+            its = [i for i in _ls(doc.get('items')) if i.get('target') == target and i.get('repo') == repo
+                   and (i.get('status') == 'running' or (i.get('status') == 'pending' and f == fs[0]))
+                   and not (i.get('branch') and i.get('kind') in ('ci-job', 'branch-mr'))]
+            for i in its:
+                i.update(status='success' if ok else 'failed', startedAt=started, finishedAt=util.now().astimezone().isoformat(), recorded=False, measured=True)
+            if its:
+                jsonio.write_atomic(f, json.dumps(doc, separators=(',', ':'), default=str))
+                return
+
+
 def watch(envs, started, finished, wait_minutes, json_=False, note=''):
     """Poll scheduled deploy targets until live or skipped (`-Finished <name>=skipped -Note <why>`)."""
     f = osp.join(paths.kit_path('deploys', create=True), f"schedule-{paths.slug('-'.join(envs))}.json")
@@ -419,8 +438,8 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
         elif v == 'skipped':
             i.update(status='skipped', finishedAt=util.now().astimezone().isoformat(), skipReason=note, recorded=True)
             log.write_log('deploy-log', 'skip', {'target': i['target'], 'repo': i['repo'], 'reason': note})
-        else:
-            i.update(status=v, finishedAt=util.now().astimezone().isoformat(), recorded=False)
+        else:   # a hand mark: its clock is when someone typed it, never a timing sample
+            i.update(status=v, finishedAt=util.now().astimezone().isoformat(), recorded=False, measured=False)
     out, end, bk, pz = [], time.time() + wait_minutes * 60, {}, ''
 
     def held(bad):
@@ -445,11 +464,12 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
         for i in [i for i in doc['items'] if i.get('status') in ('success', 'failed') and i.get('recorded') is False]:
             sp = run_split(host.host_project(i['repo'], raw=True), i['run'], {'job': i.get('job')}) if i.get('run') else {'total': minutes(i.get('startedAt'), i.get('finishedAt'))}
             tot = sp['total'] if i.get('run') and sp.get('total') is not None else minutes(i.get('startedAt'), i.get('finishedAt'))
+            ms = bool(i.get('run')) or i.get('measured') is not False
             log.write_log('deploy-log', 'timing', {'target': i['target'], 'repo': i['repo'], 'sha': i.get('sha'), 'status': i['status'], 'startedAt': i.get('startedAt'),
-                                                   'totalMin': tot, 'buildMin': sp.get('build'), 'deployMin': sp.get('deploy'), 'predictedMin': i.get('p50'), 'p90Min': i.get('p90')})
+                                                   'totalMin': tot, 'buildMin': sp.get('build'), 'deployMin': sp.get('deploy'), 'predictedMin': i.get('p50'), 'p90Min': i.get('p90'), 'measured': ms})
             i['recorded'], i['actual'] = True, tot
             i.pop('run', None)
-            if i['status'] == 'success' and tot is not None:
+            if i['status'] == 'success' and tot is not None and ms:
                 try:
                     params.add_obs('deploy.pipelineWaitMinutes', float(tot))
                     if i.get('p50') is not None:
@@ -478,7 +498,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
         live = [x for x in run_l if x.get('branch') and x.get('kind') in ci]
         if go or not live or out or time.time() > end:
             break
-        _pg('wait_backoff')(bk, pq, 30, datetime.datetime.fromtimestamp(end))
+        _pg('wait_backoff')(bk, pq, 30, end)   # epoch seconds (a datetime crashed it: datetime minus float)
     for i in go:
         how = (f"merge -Repo {i['checkout']} -To {i['target']} -Mr{' -Commit ' + doc['pin'] if doc.get('pin') else ''}" if i.get('kind') in ci else f"run -To {i['target']} -Repo {i['repo']}")
         out.append(f"START {i['name']} -> {i['target']} now ({i.get('wait') or 'no gate'}): bossy.py deploy {how}{' -Mrs ' + ','.join(i['mrs']) if i.get('mrs') else ''}"
@@ -486,7 +506,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
     for i in [i for i in doc['items'] if i.get('status') == 'pending' and i not in go]:
         out.append(f"WAIT {i['name']}: {i.get('wait')}")
     for i in [i for i in doc['items'] if i.get('status') == 'running' and not (i.get('branch') and i.get('kind') in ci)]:
-        out.append(f"RUNNING {i['name']}: no CI run to poll ({i.get('kind')}): deploy watch -Finished {i['name']}=success|failed once it returns")
+        out.append(f"RUNNING {i['name']}: no CI run to poll ({i.get('kind')}): bossy.py deploy run marks it done with its own clock; deployed another way: deploy watch -Finished {i['name']}=success|failed (no timing sample)")
     rank = {'pending': 0, 'running': 1, 'success': 2, 'failed': 2, 'held': 2, 'skipped': 2}
     with jsonio.locked(f):
         disk = jsonio.read_json(f) or {}

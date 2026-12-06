@@ -129,6 +129,16 @@ def test_no_mrs_reads_one_tracking_record():
     assert sr.no_mrs([], [], 'build:T9', res, 'not done', tracking={'tasks': {'T9': [{'done': True, 'mrs': ['web!12']}]}}) is True
 
 
+def test_merged_items_finish_a_quiet_row():   # crafty/lib/supervise_report.py merged_at: FINISHED, never STUCK
+    from crafty.lib.supervise_report import merged_at
+    j = datetime.datetime(2026, 12, 6, 10, 0)
+    trk = {'T1': {'mergedSeenAt': '2026-12-06T11:00:00'}, 'T2': {'done': True, 'doneAt': '2026-12-06T12:00:00'}, 'T3': {'mergedSeenAt': '2026-12-06T09:00:00'}}
+    assert merged_at(trk, 'T1, T2', j) == datetime.datetime(2026, 12, 6, 12, 0)
+    assert merged_at(trk, 'T1 T9', j) is None and merged_at(trk, '', j) is None   # one not merged / no items
+    assert merged_at(trk, 'T3', j) is None   # merged before it joined: a fix round
+    assert merged_at({'T4': {'mergedSeenAt': '2026-12-06T11:00:00', 'reopenedAt': '2026-12-06T12:00:00'}}, 'T4', j) is None   # reopened after
+
+
 def test_stop_learn_takes_string_findings(kit_env, monkeypatch, tmp_path):
     import json
     from _kit import log, status

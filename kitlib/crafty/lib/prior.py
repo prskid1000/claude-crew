@@ -28,14 +28,15 @@ def prior(*, task='', repo='', query='', symbol='', json_: bool = False):
     claimed = [c for c in (((jsonio.read_state(paths.task_file(task)) or {}).get('prior') or {}).get('claimed') or []) if c]
     hits = []
 
-    def add(kind, r, ref, title='', tagged=False, br=None):
+    def add(kind, r, ref, title='', tagged=False, br=None, weak=''):
         hits.append({'kind': kind, 'repo': r, 'ref': ref, 'title': str(title or ''), 'tagged': bool(tagged),
-                     'proj': host.host_project(r, raw=True).split('/')[-1] if r else None, 'branches': [b for b in (br or []) if b]})
+                     'proj': host.host_project(r, raw=True).split('/')[-1] if r else None, 'branches': [b for b in (br or []) if b], 'weak': weak})
     id_rx = re.compile(re.escape(tag) + r'(?![A-Za-z0-9])', re.I)   # CU-12 is no hit for CU-123
     tt = tracker.get_task(task) or {}
     words = query or tt.get('name') or ''
     for d in tracker.similar_tasks(words, tt.get('list') or '', tt.get('parent') or '', (), (task,)) or []:
-        add('task', '', d.get('id'), f"{d.get('name')} (score {d.get('score')})")
+        wk = tracker.prior_weight(d, tt.get('assignees'))
+        add('task', '', d.get('id'), f"{d.get('name')} (score {d.get('score')}{f'; {wk}' if wk else ''})", weak=wk)
     repos = [repo] if repo else (list(kc.tracker_repos or []) or [x.get('name') for x in (config.value('repos', []) or []) if isinstance(x, dict)])
     for r in [x for x in repos if x]:
         n = re.split(r'[\\/]', r)[-1]
@@ -85,7 +86,7 @@ def prior(*, task='', repo='', query='', symbol='', json_: bool = False):
     wave = bool(tt.get('parent')) and tt.get('parent') != '-'   # similar tasks: its wave siblings (checked at create)
 
     def own(h):   # gate passed once: tagged branches are the same wave's
-        return h['kind'] in ('doc', 'qa') or (wave and h['kind'] == 'task') or (bool(claimed) and h['kind'] == 'branch' and bool(id_rx.search(str(h['ref']))))
+        return h['kind'] in ('doc', 'qa') or bool(h.get('weak')) or (wave and h['kind'] == 'task') or (bool(claimed) and h['kind'] == 'branch' and bool(id_rx.search(str(h['ref']))))
     gate = [h for h in hits if not own(h)]
 
     def change(x):

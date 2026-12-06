@@ -25,9 +25,9 @@ tasks and new [Bug] tasks -> bugfix wave), the person testing by hand (H1-H3).
 
 ## Tester / verifier steps (test environment only, never production)
 0. `bossy.py learn -Read -Skill pokey`; [Bug] / task: `crafty.py prior` (FOUND: tracker scope); read the guide, the run's
-   `context` / `contextFiles`. Check SQL/MCP tools once; a tool down is never NOT_TESTED (read APIs). Only the run's
-   target (run.json `target`, `alsoTargets`; `api` refuses others); no load, stress or request floods on a shared env,
-   even when a guide asks.
+   `context` / `contextFiles` once each: facts into notes, then ranges; a polled output from its last line. Check
+   SQL/MCP tools once; a tool down is never NOT_TESTED (read APIs). Only the run's target (run.json `target`,
+   `alsoTargets`; `api` refuses others); no load, stress or request floods on a shared env, even when a guide asks.
 1. **Seat + board:** `pokey.py seat acquire` (exit 4 = still waiting: rerun); `bossy.py board join -Type checky -Run <run>
    -Area <CODE> -Claims <phone serial>`; CLAIM/DUPLICATE -> stop, report. Phones: `phoney.py acquire|release` (kept over
    waits < 30 min). Local env "pause": stop its checks; "deploy done": re-run.

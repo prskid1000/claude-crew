@@ -42,8 +42,8 @@ Steps (evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`):
    <name>=<merge sha>` as ONE background command (its exit wakes you; never a Monitor on a log, never a turn ended on
    "waiting" without it): one loop polls all and ends itself; a target added mid-run: stop the old watch, start one with
    every target; START -> start it, watch again with it added; DONE -> step 5 for that target while the rest run (no CI
-   run: `-Finished <name>=success|failed`; nothing to deploy: `=skipped -Note <why>`); FAILED -> step 6 for that target
-   only (its dependents HELD); never a
+   run: `deploy run` marks it; else `-Finished <name>=success|failed`; nothing to deploy: `=skipped -Note <why>`);
+   FAILED -> step 6 for that target only (its dependents HELD); never a
    self-written log or until loop. Restart by hand only via `bossy.py deploy restart -Env <target>` (re-checks busy right
    before; REFUSED -> `decide ask`), never a bare one. `UNRESOLVED` (deploy merge conflict): stop that target, report its
    worktree and files (the coordinator sends a devy: resolve + commit there, no push); handed back: the same `deploy merge`

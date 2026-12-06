@@ -2,11 +2,11 @@
 script-faults (owner 2026-11-25): agents' commands that fail the same way again and again (python -c through a .bat shim, bash -n
 failures, shell -Command payloads that do not parse, Git Bash /x arguments, bare java tools, case-clashing agent scripts, decide wait
 under timeout, /tmp in python / node code, sed -i on .py, cd to a missing folder, python -c opening a missing file or key or importing a
-module its sys.path lacks).
+module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps. base-tools: a shell command doing a base tool's job.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L26 helpers · L570 edits · L603 commands · L872 reads · L924 base tools"""
+Sections: L26 helpers · L642 edits · L675 commands · L948 reads · L1000 base tools"""
 import base64
 import json
 import os
@@ -95,6 +95,28 @@ def _ls(d, dirs):
             return [e.name for e in it if (e.is_dir() if dirs else e.is_file())]
     except OSError:
         return []
+
+
+def rev_miss(gw, cwd, win):
+    """git [-C dir] rev-parse <ref>: (ref, dir, [refs it starts]) when the repo lacks the ref but has longer ones (a cut name), else None."""
+    d = cwd
+    if gw[:1] == ['-C'] and len(gw) > 1:
+        d, gw = re.sub(r'^/([A-Za-z])(?=/|$)', r'\1:', gw[1]) if win else gw[1], gw[2:]
+        d = d if _rooted(d) or not cwd else _join_path(cwd, d)
+    if gw[:1] != ['rev-parse'] or {'-q', '--quiet', '--'} & set(gw):
+        return None   # a quiet probe never fails loud
+    opt_arg = {'--git-path', '--resolve-git-dir', '--prefix', '--default', '--show-object-format', '--since', '--until', '--after', '--before'}
+    refs = [w for k, w in enumerate(gw[1:], 1) if not w.startswith('-') and gw[k - 1] not in opt_arg and re.match(r'^[\w./-]+$', w)]
+    if not refs or not d or not os.path.isdir(d):
+        return None
+    for ref in refs:
+        if run_exe('git', ['-C', d, 'rev-parse', '--verify', '-q', ref], timeout=10).code == 0:
+            continue
+        r = run_exe('git', ['-C', d, 'for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes', 'refs/tags'], timeout=10)
+        near = [x for x in (r.out or '').splitlines() if x.startswith(ref) and x != ref][:8] if r.code == 0 else []
+        if near:
+            return ref, d, near
+    return None
 
 
 def _bash_word(text, at):
@@ -405,6 +427,52 @@ _PY_SYSPATH = re.compile(r'sys\.path\.(?P<op>insert)\(\s*0\s*,\s*r?(?P<q>[\'"])(
                          r'|sys\.path\[\s*:\s*0\s*\]\s*=\s*\[(?P<l>(?:\s*r?[\'"][^\'"\r\n]*[\'"]\s*,?)*)\]')
 
 
+def py_attr_miss(code, n, origin):
+    """from <n> import x / <n or its alias>.x of a name the local module file does not define -> deny text (faults 2026-12-04: a guessed
+    helper name); a package, a module with __getattr__ / import *, or an unreadable file -> ''."""
+    import ast
+    import difflib
+    f = origin
+    for part in n.split('.')[1:]:
+        d = os.path.dirname(f or '')
+        f = next((x for x in (os.path.join(d, part + '.py'), os.path.join(d, part, '__init__.py')) if d and os.path.isfile(x)), None)
+    if not f or not f.endswith('.py') or f.endswith('__init__.py'):
+        return ''
+    try:
+        with open(f, encoding='utf-8') as fh:
+            src = fh.read()
+        tree = ast.parse(src)
+    except (OSError, SyntaxError, ValueError):
+        return ''
+    if re.search(r'\bglobals\(\)|\bsetattr\(|sys\.modules\[', src):
+        return ''   # names it makes at run time
+    have = set()
+    for s in tree.body:
+        if isinstance(s, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            have.add(s.name)
+        elif isinstance(s, (ast.Import, ast.ImportFrom)):
+            if any(a.name == '*' for a in s.names):
+                return ''
+            have |= {(a.asname or a.name).split('.')[0] for a in s.names}
+        else:   # names an if / try at the top makes
+            have |= {x.id for x in ast.walk(s) if isinstance(x, ast.Name) and isinstance(x.ctx, ast.Store)}
+            have |= {x.name for x in ast.walk(s) if isinstance(x, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))}
+            have |= {a.asname or a.name.split('.')[0] for x in ast.walk(s) if isinstance(x, (ast.Import, ast.ImportFrom)) for a in x.names}
+    if '__getattr__' in have:
+        return ''
+    q = re.escape(n)
+    want = [w for m in re.finditer(rf'\bfrom\s+{q}\s+import[ \t]+([\w \t,]+)', code) for w in re.findall(r'(\w+)(?:\s+as\s+\w+)?', m.group(1)) if w != 'as']
+    for m in re.finditer(rf'\bimport\s+{q}(?:\s+as\s+(\w+))?(?![\w.])', code):
+        al = m.group(1) or (n if '.' not in n else '')
+        want += re.findall(rf'(?<![\w.]){re.escape(al)}\.(\w+)\b', code) if al else []
+        have |= set(re.findall(rf'(?<![\w.]){re.escape(al)}\.(\w+)\s*=(?!=)', code)) if al else set()   # al.x = ...: the caller sets it
+    for w in dict.fromkeys(want):
+        if w not in have and not w.startswith('__'):
+            near = difflib.get_close_matches(w, sorted(have), 3, 0.5)
+            return f"kit guard: {n} ({f}) defines no {w}{'; near: ' + ', '.join(near) if near else ''}: use a name it defines (Grep 'def ' in it) (script-fault py-attr)."
+    return ''
+
+
 def py_import_miss(code, dir_, raw):
     """A python -c import that cannot load -> {'deny'} naming where the module lives (faults 2026-12-05: No module named, 'bossy' is not
     a package, NameError from a kitbag_<x> plugin imported straight); a guess (non-literal sys.path, try / except, cwd unknown) -> None."""
@@ -414,6 +482,8 @@ def py_import_miss(code, dir_, raw):
     for m in _PY_IMP.finditer(code):
         names += [m.group('f')] if m.group('f') else [re.split(r'\s+as\s+', x.strip())[0] for x in m.group('i').split(',')]
     names = [n for n in dict.fromkeys(names) if n and not n.startswith('.')]
+    if re.search(r'(?<!from )\bimportlib\.util\.', code) and not re.search(r'\bimport\s+importlib\.util\b|\bfrom\s+importlib(\.util)?\s+import\b', code):
+        return {'deny': 'kit guard: import importlib does not load importlib.util (AttributeError): import importlib.util (script-fault py-attr).'}
     plug = next((n for n in names if re.match(r'kitbag_\w+$', n)), None)
     if plug:
         return {'deny': f"kit guard: {plug} is a kitbag plugin: it gets kitbag's names (KIT_DIR, load_json, read) only through kitbag: "
@@ -447,6 +517,8 @@ def py_import_miss(code, dir_, raw):
                 up = os.path.dirname(os.path.dirname(spec.origin))
                 return {'deny': f'kit guard: {n}: {spec.origin} is a module, not the package {top}/ (its folder is on sys.path before {up}): put only '
                                 f'{up} on sys.path, or with {os.path.dirname(spec.origin)} on it import the part straight (script-fault py-import).'}
+            if (miss := py_attr_miss(code, n, spec.origin)):
+                return {'deny': miss}
             continue
         if (any(f.find_spec(top, None) for f in sys.meta_path if f is not pf and hasattr(f, 'find_spec'))
                 or pf.find_spec(top, env) or pf.find_spec(top, back)):
@@ -808,6 +880,10 @@ def check_script_faults(a, verb=None):
                 if py_abs and py_up and os.path.isdir(py_up) and not os.path.isfile(py_abs):
                     near = [x for x in _ls(py_up, False) if x.lower().endswith('.py')][:10]
                     return f"kit guard: python script {py_arg} does not exist ({py_up} holds: {', '.join(near)}): run the real script (script-fault path-missing)."
+        # git rev-parse of a cut or mistyped ref (fatal: Needed a single revision, faults 2026-12-06): the refs it starts
+        if is_bash and leaf == 'git' and not pm_probe and (rv := rev_miss(words[wi + 1:], cwd, win)):
+            return (f"kit guard: ref {rv[0]} is not in {rv[1]}; refs it starts: {', '.join(rv[2])}: name the whole ref "
+                    '(script-fault ref-missing).')
         if is_bash and (pc := py_code(words)) and (fr := py_file_read(pc, cwd, raw)):
             if fr.get('deny'):
                 return fr['deny']

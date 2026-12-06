@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L15 helpers · L55 refs · L111 track · L918 rebuild · L965 verb"""
+Sections: L15 helpers · L55 refs · L129 track · L950 rebuild · L997 verb"""
 import contextlib, datetime, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -76,6 +76,24 @@ def norm_ref(r):
     m = re.fullmatch(r'([\w.-]+)!(\d+)', r)
     al = _member(config.conf().repo_aliases, m.group(1)) if m else None
     return f'{al}!{m.group(2)}' if m and al else r
+
+
+MR_REF = re.compile(r'[\w./-]+!\d+')
+_ROUTE_LIVE = {}
+
+
+def route_target_live(waves, rt):
+    """A route's target still exists: a run's waves/<run>.json, or a task the tracker reads (one read per process)."""
+    to = str(rt.get('to') or '')
+    if rt.get('kind') == 'run' or osp.exists(osp.join(waves, f'{to}.json')):
+        return osp.exists(osp.join(waves, f'{to}.json'))
+    if to not in _ROUTE_LIVE:
+        try:
+            v = tracker.get_task(to) or {}
+            _ROUTE_LIVE[to] = bool(v.get('name') or v.get('status'))
+        except Exception as e:   # unreadable now (auth, network): not called gone
+            _ROUTE_LIVE[to] = not re.search(r'(?i)not found|\b404\b|invalid|does not exist|no such|Team not a', str(e))   # ClickUp: an id outside the workspace answers 401 Team not a...
+    return _ROUTE_LIVE[to]
 
 
 def task_of_mr(ref):
@@ -419,6 +437,9 @@ class _Track:
         f, b = self.f, self.bound
         given, task = f['task'], util.norm_task(f['task'])
         refs = _uniq(norm_ref(x) for x in re.split(r'\s*,\s*', ','.join(f['mrs'] or [])))
+        if [r for r in refs if r and not MR_REF.fullmatch(r)]:
+            raise _Fail(f"track add: {', '.join(r for r in refs if r and not MR_REF.fullmatch(r))} is no MR ref: give <repo>!<iid> (an MR URL with the project path works too)")
+        refs = [r for r in refs if r]
         titled = _uniq(task_of_mr(r) for r in refs)
         if task:
             if titled and task not in titled:
@@ -530,6 +551,8 @@ class _Track:
             to = util.norm_task(to)
             if not to or to == frm:
                 raise _Fail(f"route: -To {f['to']} is neither a run (no waves/{f['to']}.json) nor another task id")
+            if not route_target_live(self.waves, {'to': to, 'kind': kind}):   # an ended run's name stored as a task held its source forever
+                raise _Fail(f"route: -To {to}: no run (waves/{to}.json) and no tracker task by that id: nothing routed (a live run or task id)")
         given = _uniq(norm_ref(x) for x in config.split_list(f['mrs']))
         o = self.load(frm) or {'task': frm, 'mrs': [], 'onMerged': ['promoted'], 'done': False, 'created': _stamp()}
         if o.get('done'):
@@ -722,10 +745,19 @@ class _Track:
                 o['routedMrs'] = _uniq(list(o.get('routedMrs') or []) + new)
                 self.save(o, run=True)
                 self.set_items(tk)
+            gone = [str(x.get('to')) for x in o['routes'] if x and not route_target_live(self.waves, x)]
+            if gone and not any(o.get('routedMrs') or []):
+                self.hold(f"DANGLING {tk}: routed to {', '.join(gone)}, which no run or task holds: re-route (bossy.py track route -From {tk} -To <run | task>) "
+                          f'or attach its fix MRs (bossy.py track add -Task {tk} -Mrs <ref>)')
+                return
             if not any(o.get('routedMrs') or []):
                 self.hold(f"HOLD {tk}: routed to {', '.join(str(x.get('to')) for x in o['routes'] if x)}, no new fix MR there yet "
                           f'(one merged already: bossy.py track add -Task {tk} -Mrs <it>)')
                 return
+        bad = [r for r in o['mrs'] if not MR_REF.fullmatch(str(r))]   # a URL norm_ref cannot map stayed unmerged forever, silently
+        if bad:
+            self.hold(f"BADREF {tk}: {', '.join(bad)} is no <repo>!<iid> ref: bossy.py track remove -Task {tk} -Mrs <it>, then track add -Task {tk} -Mrs <repo>!<iid>")
+            return
         if o.get('discover'):
             if not config.conf().tracker_repos and not o['mrs'] and not quiet:
                 self.say(f'CONFIG {tk}: -Discover needs "trackerRepos" in kit.local.json (or register MRs: bossy.py track add -Task {tk} -Mrs <repo>!<iid>)')

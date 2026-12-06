@@ -163,6 +163,16 @@ def test_tracker_youtrack_requests(tr, monkeypatch):
     assert 'issues?query=project%3A%20%7BP%7D%20State%3A%20%7BOpen%7D' in calls[-1][1]
 
 
+def test_prior_weight_status_and_assignee(monkeypatch):   # crafty prior: only an open task of the same person stops
+    monkeypatch.setattr(T, 'status_is', lambda s, ls, scope='': s.lower() in ('closed', 'in test') and bool({'closed', 'inTest'} & set(ls)))
+    me = ['Ann']
+    assert T.prior_weight({'status': 'Closed', 'assignees': ['Ann']}, me) == 'status Closed'
+    assert T.prior_weight({'status': 'in test', 'assignees': []}, me) == 'status in test'
+    assert T.prior_weight({'status': 'open', 'assignees': [{'id': '7', 'username': 'Bob'}]}, me) == "another person's"
+    assert T.prior_weight({'status': 'open', 'assignees': [{'id': '7', 'username': 'ann'}]}, me) == ''   # rows: {id, username}
+    assert T.prior_weight({'status': 'open', 'assignees': ['Bob']}, []) == ''   # unassigned task: any open match stops
+
+
 def test_tracker_image_token_only_to_own_host(tr, monkeypatch):
     from _kit.vendors import tracker_rest
     got = []

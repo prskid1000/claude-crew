@@ -61,6 +61,28 @@ def test_fault_classes_name_the_guards():
     assert fc('python -X utf8 kitlib/crafty/crafty.py check -Repo x', "ModuleNotFoundError: No module named 'jinja2'")[0] != 'py-import'   # not python -c
     assert fc('python -c "import kitbag_admin as a"', "NameError: name 'KIT_DIR' is not defined")[0] == 'kit-plugin'
     assert fc('python -X utf8 own.py', "NameError: name 'tracked' is not defined")[0] == 'py-exception'   # an agent's own bug
+    assert fc('python -X utf8 -c "import helpers"', "AttributeError: module 'helpers' has no attribute 'copy_kit'")[0] == 'py-attr'
+    assert fc('cd r && git rev-parse --short origin/rm/x', 'fatal: Needed a single revision')[0] == 'ref-missing'
+
+
+def test_guessed_module_names_and_cut_refs(tmp_path):
+    import subprocess
+    gs = importlib.import_module('crafty.lib.guard_scripts')
+    d = str(tmp_path)
+    (tmp_path / 'hmod_x3.py').write_text('import os\nfrom json import loads as jl\ndef copy_tree(a):\n    pass\nTOP = 1\n', encoding='utf-8')
+    miss = gs.py_file_read('import hmod_x3\nhmod_x3.copy_kit(1)', d, '')
+    assert miss and 'defines no copy_kit' in miss['deny'] and 'copy_tree' in miss['deny']
+    assert gs.py_file_read('from hmod_x3 import TOP, jl, os\nimport hmod_x3 as h\nh.copy_tree(h.TOP); h.extra = 2', d, '') is None   # defined, imported, set by the caller
+    assert 'importlib.util' in gs.py_file_read('import importlib\nimportlib.util.find_spec("x")', d, '')['deny']
+    assert gs.py_file_read('import importlib.util\nimportlib.util.find_spec("x")', d, '') is None
+    assert gs.py_file_read('from importlib.util import find_spec\nfind_spec("x")', d, '') is None
+    assert gs.py_file_read('import hmod_x3 as h\nh.extra = 2\nprint(h.extra)', d, '') is None   # set, then read
+    for c in (['init', '-q', '-b', 'rel/next-support'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--allow-empty', '-m', 'x']):
+        subprocess.run(['git', '-C', d, *c], check=True)
+    assert gs.rev_miss(['rev-parse', '--short', 'rel/next-s'], d, False) == ('rel/next-s', d, ['rel/next-support'])
+    assert gs.rev_miss(['rev-parse', '--verify', '-q', 'rel/next-s'], d, False) is None   # a quiet probe
+    assert gs.rev_miss(['rev-parse', '--git-path', 'rm'], d, False) is None   # an option's argument, no ref
+    assert gs.rev_miss(['-C', d, 'rev-parse', 'rel/next-support'], '', False) is None and gs.rev_miss(['rev-parse', 'zz/none'], d, False) is None
 
 
 def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path):

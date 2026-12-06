@@ -75,6 +75,62 @@ def test_watch_skip_lifts_the_gate(kit_env, capsys):
     assert [i['status'] for i in jsonio.read_json(f)['items']] == ['skipped', 'pending']
 
 
+def test_ssh_deploy_run_times_itself(kit_env, monkeypatch):
+    """deploy run (ssh, no CI run): the schedule item takes the run's own clock; a hand -Finished is no timing sample."""
+    import json, os.path as osp
+    from _kit import jsonio, log, paths
+    from bossy.lib import deploy_schedule as ds
+    f = osp.join(paths.kit_path('deploys', create=True), 'schedule-env-s.json')
+    it = {'target': 'env-s', 'kind': 'ssh', 'branch': 'staging/x', 'checkout': '', 'mrs': [], 'gates': [], 'status': 'running', 'startedAt': '2026-11-27T10:00:00+05:30'}
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'py', 'repo': 'py'}, {**it, 'name': 'mc', 'repo': 'mc'}]}))
+    ds.mark_run('env-s', 'py', '2026-12-02T18:00:00+05:30', True)
+    got = []
+    monkeypatch.setattr(log, 'write_log', lambda n, e, o: got.append(o))
+    ds.watch(['env-s'], [], ['mc=success'], 0)
+    assert [(o['repo'], o['measured']) for o in got] == [('py', True), ('mc', False)]
+    assert [i['status'] for i in jsonio.read_json(f)['items']] == ['success', 'success']
+    rows = [{'event': 'timing', 'repo': 'py', 'target': 'env-s', 'status': 'success', 'sha': str(n), 'totalMin': t, **m} for n, (t, m) in enumerate(
+        [(3.2, {'measured': True}), (7679.4, {}), (22.7, {'measured': False})])]
+    monkeypatch.setattr(log, 'read_log', lambda names, since: rows)
+    assert [h['total'] for h in ds.history('py', {'target': 'env-s', 'kind': 'ssh'})] == [3.2]   # unflagged old ssh samples dropped
+
+
+def test_wait_backoff_takes_a_datetime_end(monkeypatch):
+    """deploy watch passed a datetime end: 'datetime minus float' (process_gates.wait_backoff); both forms sleep bounded."""
+    import datetime, time
+    from crafty.lib import process_gates as pg
+    slept = []
+    monkeypatch.setattr(time, 'sleep', slept.append)
+    monkeypatch.setattr(pg.params, 'num', lambda k, *a, **kw: 300)
+    end = time.time() + 5
+    pg.wait_backoff({}, 'a', 30, datetime.datetime.fromtimestamp(end))
+    pg.wait_backoff({}, 'a', 30, end)
+    assert len(slept) == 2 and all(1 <= s <= 6 for s in slept)
+
+
+def test_intest_skip_names_the_track_blocker():
+    from bossy.lib.deploys import track_blocker
+    trk = {'tasks': {'A': {'mrs': ['w!1'], 'holdPromotion': 'deferred G1'}, 'B': {'mrs': []}, 'C': {'mrs': ['w!2', 'j!3']},
+                     'D': {'mrs': ['w!4'], 'routes': [{'to': 'run-x'}], 'routedMrs': []}}}
+    assert 'promotion held: deferred G1' in track_blocker('A', trk) and 'no MRs tracked' in track_blocker('B', trk)
+    assert 'open MR(s): w!2, j!3' in track_blocker('C', trk) and 'routed to run-x, no fix MR yet' in track_blocker('D', trk)
+    assert 'not tracked' in track_blocker('Z', trk)
+
+
+def test_track_refs_and_dangling_routes(kit_env, monkeypatch, tmp_path):
+    from _kit import tracker
+    from bossy.lib import track
+    assert not track.MR_REF.fullmatch(track.norm_ref('https://gitlab.example/-/project/1234/merge_requests/71'))   # refused on add, BADREF on run
+    assert track.MR_REF.fullmatch(track.norm_ref('https://gitlab.example/g/shop-web/-/merge_requests/71'))
+    (tmp_path / 'run-live.json').write_text('{}', encoding='utf-8')
+    err = {'run-old': '404 Not Found', 'run-ended-b': 'ClickUp API error (HTTP 401): {"err":"Team not authorized"}', 'T2': 'timed out'}
+    monkeypatch.setattr(tracker, 'get_task', lambda i: {'name': 'x'} if i == 'T1' else (_ for _ in ()).throw(RuntimeError(err[i])))
+    w = str(tmp_path)
+    assert track.route_target_live(w, {'to': 'run-live', 'kind': 'run'}) and not track.route_target_live(w, {'to': 'run-gone', 'kind': 'run'})
+    assert track.route_target_live(w, {'to': 'T1', 'kind': 'task'}) and not track.route_target_live(w, {'to': 'run-ended-b', 'kind': 'task'})
+    assert not track.route_target_live(w, {'to': 'run-old', 'kind': 'task'}) and track.route_target_live(w, {'to': 'T2', 'kind': 'task'})   # network: not gone
+
+
 def test_merge_commit_prose_passes():
     """kitbag.py prose: a long git merge subject (kind merge-commit) and the rendered conflict commit (kind commit) both pass."""
     import os.path as osp, subprocess, sys
