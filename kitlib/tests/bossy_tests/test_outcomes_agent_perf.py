@@ -42,3 +42,12 @@ def test_naive_stats_cutoff_is_aware():
     assert outcomes._aware(datetime.datetime.min) is None and outcomes._aware(None) is None
     v = outcomes._aware(datetime.datetime(2026, 11, 26, 11, 1))
     assert v.tzinfo is not None and v > outcomes.MIN
+
+
+def test_format_agent_perf_heatmap():
+    import types
+    ro = outcomes.perf_rollup({('all agents', 'first'): [(D, True), (D - datetime.timedelta(days=1), False)],
+                               ('kitty', 'owner'): [(D, 1), (D, 1)]}, D)
+    h = types.SimpleNamespace(e=lambda x: str(x or ''))
+    out = outcomes.format_agent_perf_html({'roles': ['kitty', 'all agents'], 'rollup': ro, 'days': 14}, h)
+    assert 'style=\'--a:' in out and 'td.g{' in out and 'td.b{' in out and 'nw' in out
