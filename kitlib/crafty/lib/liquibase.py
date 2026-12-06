@@ -54,7 +54,7 @@ def lb_check(top, ms, since, d='', show=False):
     return out if show else rc
 
 
-def repo_check(a):
+def repo_check(a, _verb=None):
     """Invoke-LiquibaseRepoCheck: other tools' files and YAML / SQL masters = UNRUN (exit 5 when nothing else ran)."""
     top = a['top']
     ms = masters(top)
@@ -143,7 +143,7 @@ def env_liquibase(e, s, scs, verb, out=''):
     return None
 
 
-def discovered_set(a):
+def discovered_set(a, _verb=None):
     """Get-LiquibaseDiscoveredSet: one set over every master the env's service folders hold; several -> ambiguous."""
     e = a['e']
     m = list(dict.fromkeys(f for x in a.get('dirs') or [] for f in master_files(x.get('dir'))))
@@ -393,17 +393,17 @@ def append_only(f):
     return not [l for b in bl for l in re.split(r'\r?\n', b) if not re.search(ok, l)]
 
 
-# ---- register: kind migration, name liquibase
+# ---- register: kind migration, name liquibase (adapters.invoke calls fn(a, verb); check.py calls check(a))
 adapters.register('migration', 'liquibase', {
-    'appendOnly': lambda a: append_only(a['file']),
+    'appendOnly': lambda a, _verb=None: append_only(a['file']),
     'check': repo_check,
     'discover': discovered_set,
-    'pendingSql': lambda a: env_liquibase(a['e'], a['set'], (a['set'].get('schemas') or [])[:1], 'update-sql', a.get('out') or ''),
-    'tag': lambda a: env_liquibase(a['e'], a['set'], a['set'].get('schemas') or [], f"tag --tag={a['tag']}"),
-    'rollback': lambda a: env_liquibase(a['e'], a['set'], a['set'].get('schemas') or [], f"rollback --tag={a['tag']}"),
-    'resetEdited': lambda a: reset_edited(a['e'], a['envRepos'], a['cur'], a['newLayers']),
-    'missingRoutines': lambda a: missing_routines(a['e'], a.get('schema') or ''),
-    'rerunRoutines': lambda a: rerun_routines(a['e'], a.get('schema') or ''),
-    'historyScopes': lambda a: schemas(a['e']),
-    'unmerged': lambda a: unmerged(a['e']),
+    'pendingSql': lambda a, _verb=None: env_liquibase(a['e'], a['set'], (a['set'].get('schemas') or [])[:1], 'update-sql', a.get('out') or ''),
+    'tag': lambda a, _verb=None: env_liquibase(a['e'], a['set'], a['set'].get('schemas') or [], f"tag --tag={a['tag']}"),
+    'rollback': lambda a, _verb=None: env_liquibase(a['e'], a['set'], a['set'].get('schemas') or [], f"rollback --tag={a['tag']}"),
+    'resetEdited': lambda a, _verb=None: reset_edited(a['e'], a['envRepos'], a['cur'], a['newLayers']),
+    'missingRoutines': lambda a, _verb=None: missing_routines(a['e'], a.get('schema') or ''),
+    'rerunRoutines': lambda a, _verb=None: rerun_routines(a['e'], a.get('schema') or ''),
+    'historyScopes': lambda a, _verb=None: schemas(a['e']),
+    'unmerged': lambda a, _verb=None: unmerged(a['e']),
 })
